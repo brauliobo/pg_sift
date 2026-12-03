@@ -310,6 +310,7 @@ typedef struct SiftGranuleView
 	const char *rec;
 	uint32		len;
 	const SiftGranuleHeader *hdr;
+	const char *const *chunks;	/* optional per-chunk buffers [hdr->nchunks]; NULL: rec + hdr->chunks[idx].off */
 	const struct SiftPartDicts *dicts;	/* the dictionaries of the part the granule is in, when a chunk is coded by them */
 	Relation	dict_rel;
 	const SiftPart *dict_part;
@@ -557,6 +558,7 @@ typedef struct SiftRows
 	int			compress_alg;	/* of SiftGranuleIn */
 	const struct SiftPartDicts *adopt_dicts;	/* the dictionaries of a part that holds most of these rows, whose tables the part may keep (NULL: train them) */
 	const struct SiftF2KllCols *kll;	/* the columns a part of level 1 and up keeps a quantile sketch of (SEC_KLL), NULL: none */
+	const uint8 *skip_decl;		/* per-column SIFT_SKIP_DECL_* bitmask declared via skip_index DDL, NULL: auto only */
 	const SiftPartColIdentity *col_ids;	/* ncol_ids == ncols of them: written in SEC_SCHEMA with SIFT_SCHEMA_EXT_ATTNUM (NULL: none) */
 	int			ncol_ids;
 	bool		bulk_tail;		/* SiftPartIn.bulk_tail of the part written (a direct write of the cold tier) */

@@ -47,6 +47,20 @@ sift_exc_entries(const SiftExcHeader *h)
 	return (const SiftVariantExcEntry *) ((const char *) h + sizeof(SiftExcHeader) + SIFT_EXC_MASK_BYTES(h));
 }
 
+static inline const char *
+sift_granule_chunk_ptr(const SiftGranuleView *v, int idx)
+{
+	if (v->chunks != NULL)
+	{
+		if (v->hdr->chunks[idx].len == 0)
+			return v->rec;
+		if (v->chunks[idx] == NULL)
+			SIFT_FAIL_INVALID("sift: chunk %d is not loaded in the granule view", idx);
+		return v->chunks[idx];
+	}
+	return v->rec + v->hdr->chunks[idx].off;
+}
+
 extern void sift_chunk_open(const SiftGranuleView *v, int idx, SiftChunk *c);
 
 static inline void

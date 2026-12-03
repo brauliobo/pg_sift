@@ -51,11 +51,10 @@ sift_f2_call_gran_sink(F2Scan *s, Relation rel, SiftF2PartPin *pin, const SiftCo
 	return ok;
 }
 
-/* Whether the scan loads every chunk of the granules it reads: the prefetch reads whole granule records, the lazy reads of a narrower scan take only its chunks */
-static bool
-reads_whole_granules(const F2Scan *s, const SiftColSchema *schema)
+/* Collect the column leaves the scan reads (predicates, returned columns, sink leaves, and parent group leaves). */
+static int
+collect_used_cols(const F2Scan *s, const SiftColSchema *schema, bool *used, bool *all_used)
 {
-	bool	   *used = palloc0(schema->ncols);
 	int			n = 0;
 
 	for (int k = 0; k < s->npreds; k++)
@@ -65,8 +64,15 @@ reads_whole_granules(const F2Scan *s, const SiftColSchema *schema)
 		n += !used[s->ret_leaf[j]] && (used[s->ret_leaf[j]] = true);
 	for (int j = 0; j < s->nsink_leaves; j++)
 		n += !used[s->sink_leaves[j]] && (used[s->sink_leaves[j]] = true);
-	pfree(used);
-	return n == schema->ncols;
+	for (int c = 0; c < schema->ncols; c++)
+		if (used[c] && schema->cols[c].parent >= 0)
+		{
+			int			par = schema->cols[c].parent;
+
+			n += !used[par] && (used[par] = true);
+		}
+	*all_used = n == schema->ncols;
+	return n;
 }
 
 /* Offer surviving granules of the window to gran_sink (SEC_PREAGG) before prefetching SEC_GRANULES for the ones left */
@@ -110,23 +116,30 @@ sift_f2_prefetch_window(Relation rel, F2Scan *s, SiftF2PartPin *pin, const SiftC
 				w->skipped[i] = true;
 		}
 	}
-	if (s->survey || dir == NULL || !sift_pf_window_wanted(w->base - g0, s->router != NULL || sift_afilt_dense(&s->lf.af)) ||
-		!reads_whole_granules(s, schema))
+	if (s->survey || dir == NULL || !sift_pf_window_wanted(w->base - g0, s->router != NULL || sift_afilt_dense(&s->lf.af)))
 		return;
 	ns = sift_pf_survivor_spans(w->skipped, w->base, wn, spans);
 	if (ns > 0)
 	{
-		const uint64 pf = sift_f2_prefetch_spans(rel, pin->part, dir, (const uint32 (*)[2]) spans, ns);
+		bool	   *used = palloc0(Max(schema->ncols, 1));
+		bool		all_used = false;
+		int			nused = collect_used_cols(s, schema, used, &all_used);
 
-		if (pf > 0)
+		if (nused > 0 || !s->tids_unneeded)
 		{
-			F2_STAT_ADD(prefetched, pf);
-			if (s->grans != NULL)
+			const uint64 pf = sift_f2_prefetch_cols(rel, pin->part, dir, (const uint32 (*)[2]) spans, ns, all_used ? NULL : used, !s->tids_unneeded);
+
+			if (pf > 0)
 			{
-				s->grans->aio_batches++;
-				s->grans->aio_blocks += pf;
+				F2_STAT_ADD(prefetched, pf);
+				if (s->grans != NULL)
+				{
+					s->grans->aio_batches++;
+					s->grans->aio_blocks += pf;
+				}
 			}
 		}
+		pfree(used);
 	}
 }
 

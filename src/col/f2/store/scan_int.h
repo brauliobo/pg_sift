@@ -10,12 +10,16 @@
 
 #include "col/f2/f2.h"
 #include "col/f2/gbuf/gbuf.h"
+#include "col/f2/lazy.h"
+#include "col/f2/point_dir.h"
 #include "col/f2/pred/pred.h"
 #include "col/f2/store/scan.h"
 #include "col/f2/view.h"
 #include "col/f2/key/plan.h"
 #include "col/f2/del/pend.h"
 #include "col/f2/pin_win.h"
+#include "col/granule/filter.h"
+#include "col/skip/skip.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "table/f2/tbl.h"
 
@@ -25,6 +29,14 @@ typedef struct RowVis
 	void		(*granule) (SiftStorePart *p);
 	bool		(*row) (SiftStorePart *p, uint16 r);
 } RowVis;
+
+typedef enum SiftStorePrune
+{
+	SIFT_STORE_PRUNE_KEEP = 0,
+	SIFT_STORE_PRUNE_SILENT,
+	SIFT_STORE_PRUNE_ZONE,
+	SIFT_STORE_PRUNE_SKIP
+} SiftStorePrune;
 
 struct SiftStoreScan
 {
@@ -42,16 +54,20 @@ struct SiftStoreScan
 	SiftColDeltaScan *delta;	/* a sift_table */
 	const SiftPendDelIndex *staged_px;	/* the deletes of the transaction not yet in a pending delete, as a set: a sift_col scan reads them from the stage, a parallel table scan is given them */
 	struct MorselPart *morsel;	/* a parallel table scan: the part the last run of granules was of */
-	bool	   *want;
-	bool	   *pred_want;		/* the leaves of o->preds, loaded before row filtering */
+	bool	   *want;			/* all leaves needed (out_want | pred_want) */
+	bool	   *out_want;		/* projected output leaves only (Stage 3) */
+	bool	   *pred_want;		/* the leaves of o->preds, loaded lazily during Stage 2 */
 	SiftPredSet *psets;			/* the constants of each IN predicate, hashed when the list is long */
+	SiftCfiltPred *cf;			/* compiled compressed-chunk predicates [o->npreds] */
+	bool	   *cf_ok;			/* which predicates support compressed-chunk filtering */
+	SiftLazyFilter lf;			/* adaptive PREWHERE lazy filter across granules */
 	int		   *check_cols;		/* the wanted leaves that are not NaN leaves: the ones whose unsure cells a table scan refuses */
 	int			ncheck;
 	bool		possible;
 	SiftF2Sink	sink;			/* sift_f2_store_scan_sink: where the granules a thread left go */
 	void	   *sink_arg;
 	bool		replaying;		/* the granules of the window are being read: none goes back to it */
-	bool	   *offer_decided;	/* a sift_table with a granule sink: what no zone or skipping index of the table decides, per predicate (never a predicate) */
+	bool	   *offer_decided;	/* a sift_table with a granule sink: which predicates zones/skip already decided */
 	const SiftZone **offer_zones;
 	bool	   *offer_exceptions;
 	const SiftPlanSnapshot *view;
@@ -71,8 +87,22 @@ typedef struct SiftPartRead
 	uint32		g;				/* the next granule of the span */
 	int			pf_span;		/* lookahead prefetch cursor across spans */
 	uint32		pf_g;
+	uint32		pf_win;			/* lookahead prefetch window counter */
 	const int16 *phys;			/* a sift_table with a granule sink: the column of the part that holds each leaf as it is (SiftF2GranOffer.phys) */
 	const bool *phys_want;		/* the physical columns of the part needed by the scan */
+	const bool *phys_pred_want;	/* physical columns of predicates only (for selective PREWHERE prefetch) */
+	bool		all_phys_want;	/* true when every physical column of the part is needed */
+	bool		has_out_only;	/* true when output leaves include columns outside pred_want */
+	SiftColPred *phys_preds;	/* copy of o->preds with col remapped to physical column */
+	SiftCfiltPred *cf;			/* part-local compressed-chunk predicates with part dicts attached */
+	bool	   *cf_ok;
+	SiftSkipReader *skip;		/* SEC_SKIP_INDEX of this part (NULL if none) */
+	SiftSkipQuery **sq;			/* compiled skip queries [o->npreds] */
+	SiftPointCands cands;		/* SEC_POINT candidate rows for this part */
+	bool		has_cands;
+	bool		part_pruned;	/* part dictionary ruled out every row of this part */
+	bool	   *decided;		/* per-predicate decided flags for the loaded granule */
+	bool	   *exceptions;		/* per-predicate exception/col_delta flags for the loaded granule */
 	SiftF2GranuleBuf *gb;
 	const uint64 *tids;
 	int		   *active;			/* the check_cols of the scan that carry tags in the granule loaded */
@@ -102,11 +132,25 @@ struct SiftStorePart
 	int64		rank;			/* a scan with a bound: the rank of the best granule of the part (granule_rank), its place among the parts of the run */
 };
 
-/* The views of the wanted columns of the granule loaded, from the columns the part holds, the column deltas and the cells a part lacks */
-extern void sift_store_scan_load_views(SiftStorePart *p, const bool *want, const uint64 *mask);
+/* scan_views.c */
+extern void sift_store_ensure_want_chunks(SiftStorePart *p, const bool *want, bool need_tids);
+extern void sift_store_scan_load_views(SiftStorePart *p, const bool *want, const uint64 *mask, const uint16 *rows, int nrows);
 extern void sift_store_scan_init_phys(SiftStorePart *p);
 extern void sift_store_scan_refuse_unsure(SiftStorePart *p);
-extern void sift_store_prefetch_window(SiftStorePart *p);
+
+/* scan_filter.c */
+extern void sift_store_filter_compile(SiftStoreScan *s);
+extern bool sift_store_filter_part_init(SiftStorePart *p);
+extern SiftStorePrune sift_store_granule_prune(SiftStorePart *p, uint32 g, bool count_stats, bool *out_decided, bool *out_exceptions);
+extern uint32 sift_store_filter_chunks(SiftStorePart *p, uint32 g, uint64 *active);
+extern bool sift_store_pred_likely_selective(const SiftStorePart *p);
+extern bool sift_store_init_point_cands(SiftStorePart *p, int n, uint64 *candidates);
+extern int	sift_store_extract_sparse_rows(const uint64 *mask, uint32 live, int n, uint16 *rows);
+extern void sift_store_filter_deferred_pdel(SiftStorePart *p, int n, bool is_table);
+extern void sift_store_eval_undecided(SiftStorePart *p, int n, uint32 live, uint64 *candidates);
+
+/* prefetch.c */
+extern void sift_store_prefetch_window(SiftStorePart *p, uint32 cur_g);
 extern void sift_store_prefetch_morsel(SiftStorePart *p, uint32 g_lo, uint32 g_hi);
 
 #endif							/* SIFT_COL_F2_STORE_SCAN_INT_H */

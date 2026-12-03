@@ -319,3 +319,4 @@ BC_MAX_BUCKETS	per-shard hash directory upper bound (65536 buckets x 64 shards =
 SIFT_DHASH_MAX_BUCKETS	per-shard dynamic DSA hash table bucket ceiling (65536 buckets x 64 shards in core/shm/dhash.h): extra entries chain cleanly without refusing inserts
 SIFT_TID_DYN_CHUNK_SLOTS	slots per dynamic DSA chunk (4096 in core/shm/tid_dyn.h): internal allocation granularity of the overflow TID lease directory
 SIFT_TID_DYN_MAX_CHUNKS	chunk pointer directory cap (1024 chunks = 4M dynamic TID slots in core/shm/tid_dyn.h): relations past capacity fall back to unleased tracking without refusing writes
+SIFT_PF_COLS_MAX_GRANULES	maximum granules prefetched per batch in sift_f2_prefetch_cols (32 in col/f2/prefetch/pg.c): larger windows prefetch in consecutive batches without changing rows

@@ -341,7 +341,7 @@ sift_point_dir_build(const SiftRows *rows, const int *gstart, int ng, uint64 par
 	SiftPointHdr hdr = {.magic = SIFT_POINT_MAGIC,.version = SIFT_POINT_VERSION};
 	SiftPointCol cols[SIFT_POINT_MAX_COLS] = {0};
 
-	if (rows->ncol_ids > 0 || rows->nrows < SIFT_POINT_MIN_ROWS ||
+	if (rows->nrows < SIFT_POINT_MIN_ROWS ||
 		ng <= 0 || (uint64) ng > (UINT64CONST(1) << (32 - SIFT_POINT_ROW_BITS)))
 		return false;
 	nkeys = point_keys(rows, keys, lengthof(keys));

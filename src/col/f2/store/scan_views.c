@@ -1,5 +1,5 @@
 /*
- * col/f2/store/scan_views.c - the columns of a granule of a sift_table as the scan reads them: decoded from the part, widened from scaled integers, or the constant of a column the part lacks
+ * col/f2/store/scan_views.c - the columns of a granule of a sift_table as the scan reads them: decoded from the part (full or sparse-row), widened from scaled integers, or the constant of a column the part lacks
  * (col/f2/store/scan_int.h).
  */
 #include "postgres.h"
@@ -20,23 +20,37 @@ unsupported_form(const SiftF2Store *store, int leaf)
 					errhint("VACUUM (FREEZE) the table to rewrite its old parts, or run the statement with sift.enable_agg = off.")));
 }
 
+static bool
+leaf_has_col_delta(const SiftStorePart *p, int leaf)
+{
+	const SiftF2GranuleBuf *gb = p->r->gb;
+	const SiftColDeltaGranMap *gm;
+
+	if (gb->patch == NULL || gb->patch_arg == NULL)
+		return false;
+	gm = (const SiftColDeltaGranMap *) gb->patch_arg;
+	return (gm->attnum_bloom & sift_cd_att_bit(p->s->store->leaf_attno[leaf])) != 0;
+}
+
 static ColView
-constant_view(SiftStorePart *p, int leaf, const SiftF2ColMap *map)
+constant_view(SiftStorePart *p, int leaf, const SiftF2ColMap *map, const uint16 *rows, int nrows)
 {
 	SiftF2GranuleBuf *gb = p->r->gb;
 	int			n = gb->nrows;
 	int16		attno = p->s->store->leaf_attno[leaf];
 	SiftCellKind kind = p->s->store->kinds[leaf];
 	ColView		v = {.kind = kind};
-	bool	   *isnull = MemoryContextAlloc(p->r->gcx, n);
+	bool	   *isnull = MemoryContextAllocZero(p->r->gcx, n);
 	uint8	   *tags = map->missing_cell[leaf].tag != 0 ? MemoryContextAllocZero(p->r->gcx, n) : NULL;
-	int64	   *ints = kind == SIFT_CELL_INT ? MemoryContextAlloc(p->r->gcx, sizeof(int64) * n) : NULL;
-	double	   *fs = kind == SIFT_CELL_F8 ? MemoryContextAlloc(p->r->gcx, sizeof(double) * n) : NULL;
-	const char **ss = kind == SIFT_CELL_STR ? MemoryContextAlloc(p->r->gcx, sizeof(char *) * n) : NULL;
-	uint32	   *lens = kind == SIFT_CELL_STR ? MemoryContextAlloc(p->r->gcx, sizeof(uint32) * n) : NULL;
+	int64	   *ints = kind == SIFT_CELL_INT ? MemoryContextAllocZero(p->r->gcx, sizeof(int64) * n) : NULL;
+	double	   *fs = kind == SIFT_CELL_F8 ? MemoryContextAllocZero(p->r->gcx, sizeof(double) * n) : NULL;
+	const char **ss = kind == SIFT_CELL_STR ? MemoryContextAllocZero(p->r->gcx, sizeof(char *) * n) : NULL;
+	uint32	   *lens = kind == SIFT_CELL_STR ? MemoryContextAllocZero(p->r->gcx, sizeof(uint32) * n) : NULL;
+	int			count = rows != NULL ? nrows : n;
 
-	for (int r = 0; r < n; r++)
+	for (int j = 0; j < count; j++)
 	{
+		int			r = rows != NULL ? rows[j] : j;
 		const SiftColDeltaPatch *patch = gb->patch != NULL ? sift_col_delta_find_row(gb->patch_arg, attno, (uint16) r) : NULL;
 		SiftCell	c = map->missing_cell[leaf];
 
@@ -92,12 +106,59 @@ codes_view(SiftStorePart *p, int phys, ColView *out, const uint64 *mask)
 }
 
 static ColView
-decoded_view(SiftStorePart *p, int leaf, int phys, SiftCellKind kind, const uint64 *mask)
+sparse_decoded_view(SiftStorePart *p, int leaf, int phys, SiftCellKind kind, const uint16 *rows, int nrows)
+{
+	const SiftStoreScan *s = p->s;
+	SiftF2GranuleBuf *gb = p->r->gb;
+	const bool	want_codes = kind == SIFT_CELL_STR && s->o->dict_leaves != NULL && s->o->dict_leaves[leaf] && gb->patch == NULL;
+	MemoryContext old = MemoryContextSwitchTo(p->r->gcx);
+	ColView		v = sift_f2_decode_view(&s->store->schema->cols[leaf], &gb->view, phys, gb->nrows, want_codes, rows, nrows);
+
+	if (v.dcode != NULL && v.tag != NULL)
+	{
+		bool		has_blob = false;
+
+		for (int j = 0; j < nrows && !has_blob; j++)
+			has_blob = v.tag[rows[j]] == SIFT_COLTAG_WIDE_BLOB;
+		if (has_blob)
+			v = sift_f2_decode_view(&s->store->schema->cols[leaf], &gb->view, phys, gb->nrows, false, rows, nrows);
+	}
+	if (kind == SIFT_CELL_STR && v.dcode == NULL && v.tag != NULL)
+	{
+		Form_pg_attribute att = TupleDescAttr(RelationGetDescr(s->o->rel), s->store->leaf_attno[leaf] - 1);
+
+		for (int j = 0; j < nrows; j++)
+		{
+			int			r = rows[j];
+
+			if (v.tag[r] == SIFT_COLTAG_WIDE_BLOB)
+			{
+				uint32		len;
+				const char *ref = sift_granule_exc_payload(&gb->view, phys, r, &len);
+				struct varlena *val = (struct varlena *) DatumGetPointer(s->store->host->read_wide_blob(s->o->rel, ref, len, att->atttypid, att->attlen, p->r->gcx));
+
+				((const char **) v.s)[r] = (const char *) val;
+				((uint32 *) v.slen)[r] = VARSIZE_ANY(val);
+				((bool *) v.isnull)[r] = false;
+			}
+		}
+	}
+	if (sift_f2_leaf_is_path(s->store, leaf) && v.tag != NULL)
+		sift_f2_decode_payloads(&gb->view, phys, &v);
+	MemoryContextSwitchTo(old);
+	return v;
+}
+
+static ColView
+decoded_view(SiftStorePart *p, int leaf, int phys, SiftCellKind kind, const uint64 *mask, const uint16 *rows, int nrows)
 {
 	const SiftStoreScan *s = p->s;
 	SiftF2GranuleBuf *gb = p->r->gb;
 	ColView		v = {.kind = kind};
 
+	if (rows != NULL && nrows > 0 && !gb->col_decoded[phys] && !leaf_has_col_delta(p, leaf) &&
+		s->store->schema->cols[leaf].parent < 0 && s->store->schema->cols[leaf].kind != SIFT_COLK_GROUP)
+		return sparse_decoded_view(p, leaf, phys, kind, rows, nrows);
 	if (kind == SIFT_CELL_STR && s->o->dict_leaves != NULL && s->o->dict_leaves[leaf] && gb->patch == NULL && codes_view(p, phys, &v, mask))
 		return v;
 	if (!gb->col_decoded[phys])
@@ -143,22 +204,23 @@ decoded_view(SiftStorePart *p, int leaf, int phys, SiftCellKind kind, const uint
 
 /* A numeric column that ALTER TABLE .. TYPE left unconstrained or wide keeps the parts written as scaled integers: their values are read as the numerics they hold, a NaN from its exception */
 static ColView
-widened_view(SiftStorePart *p, int leaf, int phys, uint8 scale, const uint64 *mask)
+widened_view(SiftStorePart *p, int leaf, int phys, uint8 scale, const uint64 *mask, const uint16 *rows, int nrows)
 {
 	SiftF2GranuleBuf *gb = p->r->gb;
 	int			n = gb->nrows;
-	const char **ss = MemoryContextAlloc(p->r->gcx, sizeof(char *) * n);	/* check-memory: allow the rows of one granule (SIFT_GRANULE_ROWS at most) */
-	uint32	   *lens = MemoryContextAlloc(p->r->gcx, sizeof(uint32) * n);
-	bool	   *nulls = MemoryContextAlloc(p->r->gcx, n);
+	const char **ss = MemoryContextAllocZero(p->r->gcx, sizeof(char *) * n);	/* check-memory: allow the rows of one granule (SIFT_GRANULE_ROWS at most) */
+	uint32	   *lens = MemoryContextAllocZero(p->r->gcx, sizeof(uint32) * n);
+	bool	   *nulls = MemoryContextAllocZero(p->r->gcx, n);
+	bool		sparse = rows != NULL && nrows > 0 && !leaf_has_col_delta(p, leaf);
 	MemoryContext old;
 	ColView		v;
+	int			count = sparse ? nrows : n;
 
-	if (!gb->col_decoded[phys])
-		sift_f2_gbuf_decode(gb, phys, SIFT_CELL_INT);
-	v = decoded_view(p, leaf, phys, SIFT_CELL_INT, mask);
+	v = decoded_view(p, leaf, phys, SIFT_CELL_INT, mask, sparse ? rows : NULL, sparse ? nrows : 0);
 	old = MemoryContextSwitchTo(p->r->gcx);
-	for (int r = 0; r < n; r++)
+	for (int j = 0; j < count; j++)
 	{
+		int			r = sparse ? rows[j] : j;
 		const bool	exc = v.tag != NULL && v.tag[r] != 0;
 
 		nulls[r] = v.isnull[r] && !exc;
@@ -176,7 +238,8 @@ widened_view(SiftStorePart *p, int leaf, int phys, uint8 scale, const uint64 *ma
 			lens[r] = VARSIZE_ANY(ss[r]);
 		}
 	}
-	sift_col_delta_patch_widened(gb, p->s->store->leaf_attno[leaf], scale, nulls, ss, lens);
+	if (!sparse)
+		sift_col_delta_patch_widened(gb, p->s->store->leaf_attno[leaf], scale, nulls, ss, lens);
 	MemoryContextSwitchTo(old);
 	return (ColView) {.kind = SIFT_CELL_STR,.isnull = nulls,.s = ss,.slen = lens};
 }
@@ -195,7 +258,42 @@ element_view(SiftStorePart *p, int leaf, int phys)
 }
 
 void
-sift_store_scan_load_views(SiftStorePart *p, const bool *want, const uint64 *mask)
+sift_store_ensure_want_chunks(SiftStorePart *p, const bool *want, bool need_tids)
+{
+	const SiftStoreScan *s = p->s;
+	const SiftF2ColMap *map = p->pin->col_map;
+	int		   *chunks = palloc(sizeof(int) * (s->store->ncols * 2 + 1));
+	int			nc = 0;
+
+	if (need_tids)
+		chunks[nc++] = SIFT_COL_TID_IDX;
+	if (want != NULL)
+		for (int leaf = 0; leaf < s->store->ncols; leaf++)
+		{
+			int			phys,
+						par;
+
+			if (!want[leaf] || p->r->views[leaf].isnull != NULL)
+				continue;
+			phys = map != NULL ? map->phys_col[leaf] : leaf;
+			if (phys >= 0)
+				chunks[nc++] = phys + 1;
+			par = s->store->schema->cols[leaf].parent;
+			if (par >= 0)
+			{
+				int			pphys = map != NULL ? map->phys_col[par] : par;
+
+				if (pphys >= 0)
+					chunks[nc++] = pphys + 1;
+			}
+		}
+	if (nc > 0)
+		(void) sift_f2_gbuf_ensure_chunks(s->o->rel, p->r->gb, chunks, nc);
+	pfree(chunks);
+}
+
+void
+sift_store_scan_load_views(SiftStorePart *p, const bool *want, const uint64 *mask, const uint16 *rows, int nrows)
 {
 	const SiftStoreScan *s = p->s;
 	const SiftF2ColMap *map = p->r->gb->pin->col_map;
@@ -209,14 +307,51 @@ sift_store_scan_load_views(SiftStorePart *p, const bool *want, const uint64 *mas
 		if (phys < 0 && sift_f2_leaf_is_path(s->store, leaf))
 			unsupported_form(s->store, leaf);
 		else if (phys < 0)
-			p->r->views[leaf] = constant_view(p, leaf, map);
+			p->r->views[leaf] = constant_view(p, leaf, map, rows, nrows);
 		else if (s->store->schema->cols[leaf].parent >= 0)
 			p->r->views[leaf] = element_view(p, leaf, phys);
 		else if (map != NULL && map->phys_kind[leaf] == SIFT_CELL_INT && s->store->kinds[leaf] == SIFT_CELL_STR)
-			p->r->views[leaf] = widened_view(p, leaf, phys, map->old_scale[leaf], mask);
+			p->r->views[leaf] = widened_view(p, leaf, phys, map->old_scale[leaf], mask, rows, nrows);
 		else
-			p->r->views[leaf] = decoded_view(p, leaf, phys, s->store->kinds[leaf], mask);
+			p->r->views[leaf] = decoded_view(p, leaf, phys, s->store->kinds[leaf], mask, rows, nrows);
 	}
+}
+
+static bool *
+build_phys_bitmap(SiftStorePart *p, const bool *logical_want, int *nset)
+{
+	const SiftStoreScan *s = p->s;
+	const SiftF2ColMap *map = p->pin->col_map;
+	int			pncols = p->pin->part->hdr.ncols;
+	bool	   *pw = MemoryContextAllocZero(p->cx, Max(pncols, 1));
+	int			cnt = 0;
+
+	for (int leaf = 0; leaf < s->store->ncols; leaf++)
+	{
+		const int	phys = map != NULL ? map->phys_col[leaf] : leaf;
+		const int	par = s->store->schema->cols[leaf].parent;
+
+		if (!logical_want[leaf])
+			continue;
+		if (phys >= 0 && phys < pncols && !pw[phys])
+		{
+			pw[phys] = true;
+			cnt++;
+		}
+		if (par >= 0)
+		{
+			const int	pphys = map != NULL ? map->phys_col[par] : par;
+
+			if (pphys >= 0 && pphys < pncols && !pw[pphys])
+			{
+				pw[pphys] = true;
+				cnt++;
+			}
+		}
+	}
+	if (nset != NULL)
+		*nset = cnt;
+	return pw;
 }
 
 void
@@ -224,33 +359,19 @@ sift_store_scan_init_phys(SiftStorePart *p)
 {
 	const SiftStoreScan *s = p->s;
 	const SiftF2ColMap *map = p->pin->col_map;
+	int			nwant = 0;
 
 	p->r->phys = sift_f2_store_part_phys(s->store, map, p->cx);
-	if (map == NULL && !s->store->has_groups)
-		p->r->phys_want = s->want;
-	else
-	{
-		bool	   *pw = MemoryContextAllocZero(p->cx, Max(p->pin->part->hdr.ncols, 1));
-
-		for (int leaf = 0; leaf < s->store->ncols; leaf++)
+	p->r->phys_want = build_phys_bitmap(p, s->want, &nwant);
+	p->r->phys_pred_want = build_phys_bitmap(p, s->pred_want, NULL);
+	p->r->all_phys_want = nwant == p->pin->part->hdr.ncols;
+	p->r->has_out_only = false;
+	for (int leaf = 0; leaf < s->store->ncols; leaf++)
+		if (s->out_want[leaf] && !s->pred_want[leaf])
 		{
-			const int	phys = map != NULL ? map->phys_col[leaf] : leaf;
-			const int	par = s->store->schema->cols[leaf].parent;
-
-			if (!s->want[leaf])
-				continue;
-			if (phys >= 0)
-				pw[phys] = true;
-			if (par >= 0)
-			{
-				const int	pphys = map != NULL ? map->phys_col[par] : par;
-
-				if (pphys >= 0)
-					pw[pphys] = true;
-			}
+			p->r->has_out_only = true;
+			break;
 		}
-		p->r->phys_want = pw;
-	}
 }
 
 void

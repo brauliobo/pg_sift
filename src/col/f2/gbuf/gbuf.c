@@ -520,13 +520,12 @@ gbuf_gone(void *arg)
 }
 
 static SiftF2GranuleBuf *
-gbuf_make(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, MemoryContext parent, bool lazy, const bool *want)
+gbuf_make(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, MemoryContext parent, bool lazy, const bool *want, bool load_chunks)
 {
 	MemoryContext cx = sift_mem_allocset_create(parent, lazy ? "sift cache f2 granule" : "sift f2 granule");
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	SiftF2GranuleBuf *gb = palloc0(sizeof(SiftF2GranuleBuf));
 	MemoryContextCallback *gone = palloc(sizeof(MemoryContextCallback));
-	char	   *rec;
 
 	gb->refcnt = 1;
 	gb->cx = cx;
@@ -541,20 +540,14 @@ gbuf_make(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, Memory
 		gb->lazy = palloc(sizeof(SiftLazyGranule));
 		sift_lazy_granule_open_desc(rel, pin->part, g, &pin->gdir[g], gb->lazy);
 		gb->gdesc = gb->lazy->gd;
-		rec = gb->lazy->rec;
+		gb->rec = gb->lazy->rec;
+		gb->view = sift_granule_open_part(rel, pin->part, gb->rec, gb->gdesc.data_len, &gb->gdesc);
 	}
 	else
 	{
-		SiftPart part = *pin->part;
-
-		/* Keep the metadata page available across full granule reads. */
-		part.read_page = NULL;
 		gb->gdesc = pin->gdir[g];
-		rec = palloc(gb->gdesc.data_len);
-		sift_part_read_granule_into(rel, &part, g, want, &gb->gdesc, rec);
+		sift_f2_gbuf_init_sliced(rel, gb, want, load_chunks);
 	}
-	gb->rec = rec;
-	gb->view = sift_granule_open_part(rel, pin->part, rec, gb->gdesc.data_len, &gb->gdesc);
 	gb->nrows = gb->gdesc.nrows;
 	gb->ncols = pin->part->hdr.ncols;
 	gb->is_all_frozen = (gb->gdesc.flags & SIFT_GDESC_ALL_FROZEN) != 0;
@@ -588,7 +581,15 @@ sift_f2_gbuf_load_cols(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uin
 {
 	if (!pin->uncached)
 		pin->entry->scan_touched = true;
-	return gbuf_make(rel, store, pin, g, TopTransactionContext, false, want);
+	return gbuf_make(rel, store, pin, g, TopTransactionContext, false, want, true);
+}
+
+SiftF2GranuleBuf *
+sift_f2_gbuf_open_sliced(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g)
+{
+	if (!pin->uncached)
+		pin->entry->scan_touched = true;
+	return gbuf_make(rel, store, pin, g, TopTransactionContext, false, NULL, false);
 }
 
 void
@@ -607,7 +608,7 @@ sift_f2_pin_granule_tids(Relation rel, SiftF2PartPin *pin, uint32 g, uint64 *out
 SiftF2GranuleBuf *
 sift_f2_gbuf_load_lazy(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, MemoryContext parent)
 {
-	SiftF2GranuleBuf *gb = gbuf_make(rel, store, pin, g, parent, true, NULL);
+	SiftF2GranuleBuf *gb = gbuf_make(rel, store, pin, g, parent, true, NULL, false);
 	const int	tid_chunk = SIFT_COL_TID_IDX;
 
 	sift_lazy_granule_load(rel, gb->lazy, &tid_chunk, 1);

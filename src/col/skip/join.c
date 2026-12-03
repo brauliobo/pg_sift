@@ -23,9 +23,10 @@ typedef struct PartSkip
 typedef struct JoinKey
 {
 	uint16		col;
-	uint8 kind;
-	uint16 param;
-	uint32 seq;                 /* the order the entries came in: of the entries of one (col, kind) the first one's param is kept */
+	uint8		kind;
+	uint8		flags;
+	uint16		param;
+	uint32		seq;			/* the order the entries came in: of the entries of one (col, kind) the first one's param is kept */
 } JoinKey;
 
 static const PartSkip *
@@ -136,7 +137,7 @@ sift_skip_join(Relation rel, SiftPart *const *src, int n, const SiftAuxBudget *a
 	for (int i = 0; i < n; i++)
 		for (uint32 e = 0; e < ps[i].nentries; e++)
 		{
-			keys[nkeys] = (JoinKey) {ps[i].desc[e].col, ps[i].desc[e].kind, ps[i].desc[e].param, (uint32) nkeys};
+			keys[nkeys] = (JoinKey) {ps[i].desc[e].col, ps[i].desc[e].kind, ps[i].desc[e].flags, ps[i].desc[e].param, (uint32) nkeys};
 			nkeys++;
 		}
 	qsort(keys, nkeys, sizeof(JoinKey), cmp_key);
@@ -146,6 +147,8 @@ sift_skip_join(Relation rel, SiftPart *const *src, int n, const SiftAuxBudget *a
 		for (int k = 0; k < nkeys; k++)
 			if (m == 0 || keys[m - 1].col != keys[k].col || keys[m - 1].kind != keys[k].kind)
 				keys[m++] = keys[k];
+			else
+				keys[m - 1].flags |= keys[k].flags;
 		nkeys = m;
 	}
 	if (!any)
@@ -153,10 +156,12 @@ sift_skip_join(Relation rel, SiftPart *const *src, int n, const SiftAuxBudget *a
 	{
 		const uint64 off_max = (uint64) sift_limit(skip_off_max, SIFT_SKIP_MAX_OFF);
 		const uint64 budget = aux != NULL ? sift_aux_skip_budget(aux) : PG_UINT32_MAX;
-		const uint64 cap = Min(budget, off_max);
+		const uint64 auto_cap = Min(budget, off_max);
+		const uint64 exp_cap = Min(Max(budget, SIFT_AUX_EXPLICIT_SKIP_CAP), off_max);
 		SiftSkipIndexHeader h = {.magic = SIFT_SKIP_MAGIC,.version = SIFT_SKIP_VERSION,.ngranules = (uint32) ng};
 		uint64		at = sizeof(h) + (uint64) nkeys * sizeof(SiftSkipColDesc),
-					meta = MAXALIGN((ng + 1) * 4 + ng);
+					meta = MAXALIGN((ng + 1) * 4 + ng),
+					auto_used = 0;
 		SiftSkipColDesc *desc = palloc0(Max(nkeys, 1) * sizeof(SiftSkipColDesc));
 		SiftPartBuf body = {0};
 		uint32	   *off = palloc((ng + 1) * sizeof(uint32));
@@ -169,11 +174,21 @@ sift_skip_join(Relation rel, SiftPart *const *src, int n, const SiftAuxBudget *a
 			uint64		total = 0;
 			uint64		g0 = 0;
 			uint64		limit;
+			bool		is_exp = (keys[k].flags & SIFT_SKIP_DESC_EXPLICIT) != 0;
 			bool		fit = true;
 
-			if (at + body.len + meta > cap)
-				break;
-			limit = cap - (at + body.len + meta);
+			if (is_exp)
+			{
+				if (at + body.len + meta > exp_cap)
+					continue;
+				limit = exp_cap - (at + body.len + meta);
+			}
+			else
+			{
+				if (at + auto_used + meta > auto_cap || at + body.len + meta > off_max)
+					continue;
+				limit = Min(auto_cap - (at + auto_used + meta), off_max - (at + body.len + meta));
+			}
 			off[0] = 0;
 			for (int i = 0; i < n && fit; i++)
 			{
@@ -182,12 +197,15 @@ sift_skip_join(Relation rel, SiftPart *const *src, int n, const SiftAuxBudget *a
 				fit = append_entry(rel, &ps[i], d, &data, &total, off + g0 + 1, flags + g0, limit);
 				g0 += src[i]->hdr.ngranules;
 			}
-			if (!fit || at + body.len + meta + data.len > cap)
+			if (!fit || (is_exp ? at + body.len + meta + data.len > exp_cap :
+						 (at + auto_used + meta + data.len > auto_cap || at + body.len + meta + data.len > off_max)))
 			{
 				sift_part_buf_free(&data);
 				continue;
 			}
-			desc[kept++] = (SiftSkipColDesc) {.col = keys[k].col,.kind = keys[k].kind,.param = keys[k].param,.meta_off = (uint32) (at + body.len),.data_off = (uint32) (at + body.len + meta)};
+			if (!is_exp)
+				auto_used += meta + data.len;
+			desc[kept++] = (SiftSkipColDesc) {.col = keys[k].col,.kind = keys[k].kind,.flags = keys[k].flags,.param = keys[k].param,.meta_off = (uint32) (at + body.len),.data_off = (uint32) (at + body.len + meta)};
 			sift_part_buf_append(&body, off, (ng + 1) * 4);
 			sift_part_buf_append(&body, flags, ng);
 			sift_part_buf_pad8(&body);

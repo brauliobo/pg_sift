@@ -175,7 +175,8 @@ sift_test_s55_point_dir(PG_FUNCTION_ARGS)
 	resetStringInfo(&out);
 	failures += expect(!sift_point_dir_build(&rows, gstart, ng, (uint64) n * 8, &out));
 	rows.ncol_ids = 1;
-	failures += expect(!sift_point_dir_build(&rows, gstart, ng, (uint64) n * 1000, &out));
+	resetStringInfo(&out);
+	failures += expect(sift_point_dir_build(&rows, gstart, ng, (uint64) n * 1000, &out));
 	rows.ncol_ids = 0;
 	rows.nrows = SIFT_POINT_MIN_ROWS - 1;
 	failures += expect(!sift_point_dir_build(&rows, gstart, ng, (uint64) n * 1000, &out));

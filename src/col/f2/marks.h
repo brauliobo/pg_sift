@@ -53,5 +53,7 @@ extern void sift_f2_seed_filter(Relation rel, const SiftPart *part, const SiftPa
 
 /* The read ahead of the pages of the granules [spans) of a part (col/f2/prefetch/prefetch.h): the pages asked of the storage */
 extern uint64 sift_f2_prefetch_spans(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, const uint32 spans[][2], int nspans);
+/* Column-projected read ahead: prefetches only the pages of wanted chunks (want[c] for column c, plus _tid when want_tids; want == NULL delegates to sift_f2_prefetch_spans). */
+extern uint64 sift_f2_prefetch_cols(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, const uint32 spans[][2], int nspans, const bool *want, bool want_tids);
 
 #endif							/* SIFT_F2_MARKS_H */

@@ -143,9 +143,12 @@ SELECT (s -> 'I/O and Memory' ->> 'Async Read Batches')::bigint > 0 AS aio_batch
        (s -> 'I/O and Memory' ->> 'Async Read Blocks')::bigint >= 16 AS aio_blocks_ge16
 FROM explain_json($$SELECT blk % 3, count(*), sum(rnd), sum(id), sum(grp), max(lbl) FROM f2c WHERE pad LIKE '%a%' GROUP BY blk % 3$$) AS s;
 
--- A scan of some of the columns reads only their chunks: no prefetch of whole granules
-SELECT (s -> 'I/O and Memory' ->> 'Async Read Batches')::bigint = 0 AS no_prefetch_batches
-FROM explain_json($$SELECT blk % 3, count(*), sum(rnd) FROM f2c WHERE pad LIKE '%a%' GROUP BY blk % 3$$) AS s;
+-- A scan of a subset of columns prefetches only the projected column chunks (fewer blocks than all columns)
+SELECT (s -> 'I/O and Memory' ->> 'Async Read Blocks')::bigint AS full_aio_blocks
+FROM explain_json($$SELECT blk % 3, count(*), sum(rnd), sum(id), sum(grp), max(lbl) FROM f2c WHERE pad LIKE '%a%' GROUP BY blk % 3$$) AS s \gset
+SELECT (s -> 'I/O and Memory' ->> 'Async Read Batches')::bigint > 0 AS proj_aio_batches_gt0,
+       (s -> 'I/O and Memory' ->> 'Async Read Blocks')::bigint < :full_aio_blocks AS proj_aio_fewer_blocks
+FROM explain_json($$SELECT blk % 3, count(*), sum(rnd) FROM f2c WHERE rnd >= 0 GROUP BY blk % 3$$) AS s;
 
 -- 5b. Separate rows_log_vetted vs rows_heap_vetted in EXPLAIN
 SET sift.test_create_format1 = on;

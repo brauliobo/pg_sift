@@ -1,0 +1,215 @@
+/*
+ * test/unit/col/f2/gbuf_wide_slice.c - wide-table granule loading in gbuf.c allocates per-column slices instead of monolithic gd->data_len (avoiding 1 GiB MaxAllocSize crash).
+ */
+#define SIFT_S49_STANDALONE 1
+
+#include "postgres.h"
+
+#undef printf
+#undef fprintf
+#undef snprintf
+#undef qsort
+
+#include "core/limits.h"
+#include "test/common/check.h"
+#include "test/common/pgshim.h"
+
+#include "col/f2/gbuf/gbuf.c"
+#include "col/f2/gbuf/slice.c"
+
+int64_t		sift_limit_eff[SIFT_LIM_COUNT];
+int			sift_backend_cache_kb = 0;
+MemoryContext TopTransactionContext = (MemoryContext) 1;
+
+static SiftGranuleHeader *mock_hdr;
+static uint32 mock_hdrlen;
+static uint32 mock_chunk_len;
+static uint32 mock_sec_off = 4096;
+static SiftSecDirEntry mock_gs;
+static int	read_bytes_calls;
+static int	read_ranges_calls;
+static uint64 total_bytes_read;
+
+MemoryContext
+sift_mem_allocset_create(MemoryContext parent, const char *name)
+{
+	return CurrentMemoryContext;
+}
+
+void
+sift_mem_release_os(Size freed)
+{
+}
+
+Size
+MemoryContextMemAllocated(MemoryContext context, bool recurse)
+{
+	return pgshim_live_bytes();
+}
+
+const SiftSecDirEntry *
+sift_part_section(const SiftPart *part, uint16 tag)
+{
+	return tag == SEC_GRANULES ? &mock_gs : NULL;
+}
+
+static void
+fill_mock_bytes(uint64 off, uint32 len, char *dst)
+{
+	uint64		rel = off - mock_gs.off;
+
+	if (rel < mock_hdrlen)
+	{
+		uint32		take = (uint32) Min((uint64) len, mock_hdrlen - rel);
+
+		memcpy(dst, (const char *) mock_hdr + rel, take);
+		if (take < len)
+			memset(dst + take, 0x5A, len - take);
+	}
+	else
+		memset(dst, 0x5A, len);
+	total_bytes_read += len;
+}
+
+void
+sift_part_read_bytes(Relation rel, const SiftPart *part, uint64 off, uint64 len, void *dst)
+{
+	read_bytes_calls++;
+	fill_mock_bytes(off, (uint32) len, dst);
+}
+
+void
+sift_part_read_ranges(Relation rel, const SiftPart *part, const SiftByteRange *ranges, int n, char *dst, SiftIoMode mode)
+{
+	read_ranges_calls++;
+	for (int i = 0; i < n; i++)
+		fill_mock_bytes(ranges[i].off, ranges[i].len, dst + ranges[i].dst_off);
+}
+
+void
+sift_part_read_granule_into(Relation rel, const SiftPart *part, uint32 g, const bool *want, const SiftGranuleDesc *d, char *rec)
+{
+	/* Legacy monolithic path: would touch full rec[0..d->data_len). */
+	memcpy(rec, mock_hdr, mock_hdrlen);
+}
+
+SiftGranuleView
+sift_granule_open_part(Relation rel, const SiftPart *part, const char *rec, uint32 len, const SiftGranuleDesc *desc)
+{
+	return (SiftGranuleView) {.rec = rec,.len = len,.hdr = (const SiftGranuleHeader *) rec,.dict_rel = rel,.dict_part = part};
+}
+
+typedef struct LoadCallArg
+{
+	SiftF2PartPin *pin;
+	const bool *want;
+	bool		full;
+	SiftF2GranuleBuf *out;
+} LoadCallArg;
+
+static void
+run_load_call(void *arg)
+{
+	LoadCallArg *a = arg;
+
+	a->out = a->full ? sift_f2_gbuf_load(NULL, NULL, a->pin, 0) : sift_f2_gbuf_load_cols(NULL, NULL, a->pin, 0, a->want);
+}
+
+static void
+test_wide_granule_over_max_alloc(void)
+{
+	const uint16 ncols = 200;
+	const uint32 nchunks = ncols + 1;
+	const uint32 huge_data_len = (uint32) MaxAllocSize + (64U << 20);
+	const uint32 stride = 5U << 20;	/* > 1 GiB across 201 chunks */
+	SiftPart	part = {0};
+	SiftGranuleDesc gd = {0};
+	SiftF2PartPin pin = {0};
+	bool		want[200] = {false};
+	LoadCallArg call;
+	SiftF2GranuleBuf *gb = NULL;
+	size_t		before_live;
+	bool		ok;
+
+	mock_hdrlen = (uint32) (offsetof(SiftGranuleHeader, chunks) + nchunks * sizeof(SiftChunkRef));
+	mock_chunk_len = 2048;
+	mock_hdr = palloc0(mock_hdrlen);
+	mock_hdr->magic = SIFT_GRANULE_MAGIC;
+	mock_hdr->nrows = 128;
+	mock_hdr->nchunks = nchunks;
+	for (uint32 c = 0; c < nchunks; c++)
+	{
+		mock_hdr->chunks[c].off = MAXALIGN(mock_hdrlen) + c * stride;
+		mock_hdr->chunks[c].len = mock_chunk_len;
+	}
+	mock_gs = (SiftSecDirEntry) {.tag = SEC_GRANULES,.off = mock_sec_off,.len = (uint64) huge_data_len + 4096};
+	part.hdr.ncols = ncols;
+	part.hdr.ngranules = 1;
+	gd.nrows = 128;
+	gd.data_off = 0;
+	gd.data_len = huge_data_len;
+	gd.flags = SIFT_GDESC_ALL_FROZEN;
+	pin.part = &part;
+	pin.gdir = &gd;
+	pin.uncached = true;
+	pin.refcnt = 1;
+
+	/* Project only 2 of 200 columns on a >1 GiB granule: must NOT trip MaxAllocSize or allocate >1 MiB. */
+	want[3] = true;
+	want[197] = true;
+	read_bytes_calls = read_ranges_calls = 0;
+	total_bytes_read = 0;
+	before_live = pgshim_live_bytes();
+
+	call = (LoadCallArg) {.pin = &pin,.want = want,.full = false,.out = NULL};
+	ok = pgshim_try(run_load_call, &call);
+	gb = call.out;
+
+	SIFT_CHECKF(ok && gb != NULL, "projected load on >1 GiB wide granule must not trip MaxAllocSize");
+	if (gb != NULL)
+	{
+		size_t		delta = pgshim_live_bytes() - before_live;
+
+		SIFT_CHECKF(delta < (1U << 20), "projected 2/200 col load allocated %zu bytes (expected < 1 MiB)", delta);
+		SIFT_CHECKF(gb->view.chunks != NULL, "sliced gbuf must populate view.chunks");
+		if (gb->view.chunks != NULL)
+		{
+			SIFT_CHECKF(gb->view.chunks[0] != NULL, "_tid slice must be loaded");
+			SIFT_CHECKF(gb->view.chunks[4] != NULL, "wanted col 3 slice must be loaded");
+			SIFT_CHECKF(gb->view.chunks[198] != NULL, "wanted col 197 slice must be loaded");
+			SIFT_CHECKF(gb->view.chunks[1] == NULL && gb->view.chunks[100] == NULL, "unwanted col slices must remain NULL");
+			SIFT_CHECKF((unsigned char) gb->view.chunks[4][0] == 0x5A, "loaded col 3 slice bytes must match");
+		}
+		SIFT_CHECKF(total_bytes_read < (64U << 10), "projected read touched %llu bytes (expected < 64 KiB)", (unsigned long long) total_bytes_read);
+		pin.refcnt++;
+		sift_f2_gbuf_unref(gb);
+	}
+
+	/* Full load (want == NULL) on the same >1 GiB wide granule: per-column slices must avoid MaxAllocSize crash. */
+	before_live = pgshim_live_bytes();
+	call = (LoadCallArg) {.pin = &pin,.want = NULL,.full = true,.out = NULL};
+	ok = pgshim_try(run_load_call, &call);
+	gb = call.out;
+
+	SIFT_CHECKF(ok && gb != NULL, "full load on >1 GiB wide granule must not trip MaxAllocSize");
+	if (gb != NULL)
+	{
+		size_t		delta = pgshim_live_bytes() - before_live;
+
+		SIFT_CHECKF(delta < (2U << 20), "full per-column slice load allocated %zu bytes (expected < 2 MiB)", delta);
+		SIFT_CHECKF(gb->view.chunks != NULL && gb->view.chunks[0] != NULL && gb->view.chunks[ncols] != NULL,
+					"full load must populate all per-column slices");
+		pin.refcnt++;
+		sift_f2_gbuf_unref(gb);
+	}
+
+	pfree(mock_hdr);
+	pgshim_reset();
+}
+
+int
+main(void)
+{
+	test_wide_granule_over_max_alloc();
+	return sift_check_summary();
+}

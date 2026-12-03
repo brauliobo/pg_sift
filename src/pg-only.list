@@ -357,6 +357,7 @@ col/f2/drop/plan.c
 col/f2/dv_join.c
 col/f2/dv_join.h
 col/f2/gbuf/gbuf.c
+col/f2/gbuf/slice.c
 col/f2/gbuf/gbuf.h
 col/f2/gbuf/int.h
 col/f2/gbuf/pin.c
@@ -466,6 +467,7 @@ col/f2/store/prefetch.c
 col/f2/store/prune.c
 col/f2/store/quals.c
 col/f2/store/scan.c
+col/f2/store/scan_filter.c
 col/f2/store/scan.h
 col/f2/store/schema.c
 col/f2/store/schema.h
