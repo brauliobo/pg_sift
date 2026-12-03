@@ -248,9 +248,8 @@ reclaim_kept(void)
 	}
 }
 
-/* The MultiXactId of the entry of the row names no running holder: it goes, and the entry with it when nothing else keeps it (the entry may have changed since the caller read the members) */
-static void
-clear_overflow(const SiftRowLockKey *k, MultiXactId mx)
+void
+sift_tbl_rowlock_clear_overflow(const SiftRowLockKey *k, MultiXactId mx)
 {
 	int			si = sift_rowlock_stripe_of(k);
 	uint8	   *tag = NULL;
@@ -275,7 +274,7 @@ retire_overflow(const SiftRowLockKey *k, MultiXactId mx)
 
 	sift_mx_read(&members, mx);
 	if (!sift_mx_live(&members, true))
-		clear_overflow(k, mx);
+		sift_tbl_rowlock_clear_overflow(k, mx);
 	sift_mx_free(&members);
 }
 
@@ -934,69 +933,3 @@ sift_tbl_rowlock_drop_rel(const RelFileLocator *loc)
 	sift_esc_drop_rel(loc);
 	sweep_all(in_relation, (void *) loc);
 }
-
-typedef struct OverflowRef
-{
-	SiftRowLockKey key;
-	MultiXactId mx;
-} OverflowRef;
-
-typedef struct OverflowRefs
-{
-	const RelFileLocator *loc;
-	OverflowRef *refs;
-	int			n;
-	int			cap;
-} OverflowRefs;
-
-static bool
-collect_overflow(SiftRowLockEntry *e, void *arg)
-{
-	OverflowRefs *r = arg;
-
-	if (!MultiXactIdIsValid(e->overflow_mxid) || !RelFileLocatorEquals(e->key.locator, *r->loc))
-		return false;
-	if (r->n == r->cap)
-	{
-		/* check-memory: allow the overflows of one stripe, the entries of a stripe and of its chunks that hold more holders than an entry has room for */
-		r->cap = Max(16, r->cap * 2);
-		r->refs = r->refs == NULL ? palloc(sizeof(OverflowRef) * r->cap) : repalloc(r->refs, sizeof(OverflowRef) * r->cap);
-	}
-	r->refs[r->n++] = (OverflowRef) {e->key, e->overflow_mxid};
-	return false;
-}
-
-MultiXactId
-sift_tbl_rowlock_vacuum_mxid(Relation rel, MultiXactId oldest_mxact)
-{
-	MultiXactId floor = oldest_mxact;
-	OverflowRefs found = {.loc = &rel->rd_locator};
-
-	if (!tier1_ready())
-		return floor;
-	for (int si = 0; si < SIFT_ROWLOCK_PARTITIONS; si++)
-	{
-		CHECK_FOR_INTERRUPTS();
-		found.n = 0;
-		if (sift_rowlock_stripe_empty(rows, si))
-			continue;
-		sift_rowlock_stripe_acquire(rows, si, LW_EXCLUSIVE);
-		sift_rowlock_sweep(rows, si, collect_overflow, &found);
-		stripe_unlock(si);
-		for (int i = 0; i < found.n; i++)
-		{
-			SiftMxMembers members = SIFT_MX_NONE;
-
-			sift_mx_read(&members, found.refs[i].mx);
-			if (!sift_mx_live(&members, false))
-				clear_overflow(&found.refs[i].key, found.refs[i].mx);
-			else if (MultiXactIdPrecedes(found.refs[i].mx, floor))
-				floor = found.refs[i].mx;
-			sift_mx_free(&members);
-		}
-	}
-	if (found.refs != NULL)
-		pfree(found.refs);
-	return floor;
-}
-

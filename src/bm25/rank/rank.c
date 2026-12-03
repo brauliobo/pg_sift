@@ -40,6 +40,10 @@ sift_rank_end(SiftRanker *r)
 	MemoryContextDelete(r->tmpcx);
 }
 
+void sift_rank_ties(SiftRanker *r) { Assert(r->k > 0 && !r->searched); r->ties = true; }
+bool sift_rank_tied(const SiftRanker *r) { return r->ties; }
+void sift_rank_group_floor(SiftRanker *r, float4 *cell) { Assert(!r->searched); r->group_floor = cell; }
+
 /* Fills the dense offset masks of the term's pages in block b; false when it has none */
 static bool
 term_mask(const sift_grp *g, int b, BlockMask out)

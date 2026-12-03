@@ -79,4 +79,7 @@ extern SiftRowLockTable *sift_tbl_rowlock_map(void);
 /* The entry goes where it holds nothing (the stripe locked), and the row is no longer one that xid (of this transaction) touched */
 extern void sift_tbl_rowlock_drop_idle(int si, SiftRowLockEntry *e, uint8 *tag, TransactionId xid);
 
+/* The MultiXactId of the entry of the row names no running holder: it goes, and the entry with it when nothing else keeps it (the entry may have changed since the caller read the members) */
+extern void sift_tbl_rowlock_clear_overflow(const SiftRowLockKey *k, MultiXactId mx);
+
 #endif
