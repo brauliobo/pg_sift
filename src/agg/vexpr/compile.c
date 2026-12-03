@@ -898,7 +898,7 @@ comp_bool_node(Comp *c, const SiftVexprNode *n, int act)
 			emit(c, o);
 			return ms;
 		case SVX_IN:
-			c->fail |= !ti_finite(n->args[0], 0, &t);
+			c->fail |= !ti_of(n->args[0], 0, &t) || !orders_infinity(&t, &t);
 			o = op_of(VOP_IN, t.type, act);
 			o.a = (uint8) comp_val(c, n->args[0], act);
 			c->nregs = o.a;
@@ -979,7 +979,7 @@ sift_vexpr_value_type(const SiftVexprNode *n, SiftVecType *type, int *scale)
 {
 	TI			t;
 
-	return ti_finite(n, 0, &t) && (*type = t.type, *scale = t.scale, true);
+	return ti_of(n, 0, &t) && orders_infinity(&t, &t) && (*type = t.type, *scale = t.scale, true);
 }
 
 bool

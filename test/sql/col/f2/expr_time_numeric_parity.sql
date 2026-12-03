@@ -1,7 +1,8 @@
 -- The vectorized expressions, the calendar steps, the streaming aggregate and the compute threads answer as PostgreSQL does. Each case prints whether the rows (or the error) with
 -- sift.enable_agg on and off agree, and the Sift node that ran it. IN over a computed numeric is typed by its result (scale, width); a NaN of a numeric counts in count(x) and makes the sum,
 -- the average and the max NaN; date_trunc or date_bin of a GROUP BY that is not the last key is no stream; a nested calendar call of a timestamptz on two clocks keeps the inner step; the epoch
--- of a timestamp past 294246 AD, which no 64-bit numeric holds, is refused. PostgreSQL refuses an infinity in numeric(p, s); a row comparison of two temporal types is the heap's.
+-- of a timestamp past 294246 AD, which no 64-bit numeric holds, is refused. PostgreSQL refuses an infinity in numeric(p, s); a row comparison of two temporal types is the heap's. IN over
+-- EXTRACT(YEAR or EPOCH) of an infinite timestamp or date matches an infinite constant and no finite one, a NULL, NaN or an empty list as PostgreSQL does.
 -- requires: build col
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -73,6 +74,33 @@ INSERT INTO cases (label, q) VALUES
  ('table wide NaN', 'SELECT g, count(*) FROM nt WHERE w >= 50 GROUP BY g');
 SELECT n, label, same(q), sift_node(q) FROM cases ORDER BY n;
 
+-- IN and NOT IN over EXTRACT(YEAR or EPOCH) of a timestamp, a timestamptz and a date with infinite rows: an infinity in the list, a finite constant at the int64 bounds the infinite rows
+-- are computed as, NULL, NaN and an empty list, in the FILTER of a streaming aggregate
+CREATE TABLE xi (id int, ts timestamp, tz timestamptz, d date) WITH (autovacuum_enabled = false);
+INSERT INTO xi SELECT i, CASE i % 50 WHEN 0 THEN 'infinity' WHEN 1 THEN '-infinity' WHEN 2 THEN NULL ELSE timestamp '2020-01-01' + make_interval(days => i) END,
+	CASE i % 50 WHEN 0 THEN 'infinity' WHEN 1 THEN '-infinity' WHEN 2 THEN NULL ELSE timestamptz '2020-01-01 00:00+00' + make_interval(days => i) END,
+	CASE i % 50 WHEN 0 THEN 'infinity' WHEN 1 THEN '-infinity' WHEN 2 THEN NULL ELSE date '2020-01-01' + i END
+FROM generate_series(1, 3000) i;
+CREATE INDEX xi_col ON xi USING sift_col (id, ts, tz, d) WITH (key_order = 'ts');
+VACUUM (FREEZE, ANALYZE) xi;
+DELETE FROM cases;
+INSERT INTO cases (label, q) SELECT replace(f, '@', e), format('SELECT date_trunc(''day'', ts) d, count(*) FILTER (WHERE %s) FROM xi GROUP BY 1 ORDER BY 1', replace(f, '@', e)) FROM (VALUES
+ ('extract(year FROM ts)'), ('extract(epoch FROM ts)'), ('extract(year FROM tz)'), ('extract(epoch FROM d)'), ('extract(year FROM d)')) x(e), (VALUES
+ ('@ IN (2020, 2021)'),
+ ('@ IN (''Infinity'', 2021)'),
+ ('@ IN (''-Infinity'')'),
+ ('@ IN (9223372036854775807, -9223372036854775808)'),
+ ('@ IN (9223372036854.775807, -9223372036854.775808)'),
+ ('@ NOT IN (2021, 2022)'),
+ ('@ NOT IN (''Infinity'', ''-Infinity'')'),
+ ('@ NOT IN (2021, NULL)'),
+ ('@ IN (2021, NULL)'),
+ ('@ IN (2021, ''NaN'')'),
+ ('@ NOT IN (''NaN'')'),
+ ('@ = ANY (''{}''::numeric[])'),
+ ('@ <> ALL (''{}''::numeric[])')) v(f);
+SELECT n, label, same(q), sift_node(q) FROM cases ORDER BY n;
+
 -- a row comparison of a date key against a timestamp, of a timestamptz key against a timestamp
 CREATE TABLE rx (tz timestamptz, d date, id int4) WITH (autovacuum_enabled = false);
 INSERT INTO rx SELECT t, t::date, i FROM generate_series(1, 3000) i, LATERAL (SELECT timestamp '2020-01-01' + make_interval(hours => i * 7)) x(t);
@@ -91,9 +119,12 @@ END $$;
 SELECT k, colq(q, true) = colq(q, false) AS same FROM (VALUES
  (1, 'SELECT d, id FROM rx WHERE (d, id) > (timestamp ''2021-03-01 12:00'', 5) ORDER BY d, id LIMIT 20'),
  (2, 'SELECT tz, id FROM rx WHERE (tz, id) > (timestamp ''2021-03-01 00:00'', 5) ORDER BY tz, id LIMIT 20'),
- (3, 'SELECT count(*), max(id) FROM rx WHERE (d, id) <= (timestamptz ''2021-03-01 12:00+00'', 5)')) v(k, q) ORDER BY k;
+ (3, 'SELECT count(*), max(id) FROM rx WHERE (d, id) <= (timestamptz ''2021-03-01 12:00+00'', 5)'),
+ (4, 'SELECT tz, id FROM rx WHERE (tz, id) >= (date ''2021-03-01'', 5) ORDER BY tz, id LIMIT 20'),
+ (5, 'SELECT d, id FROM rx WHERE (d, id) > (date ''2021-03-01'', 5) ORDER BY d, id LIMIT 20')) v(k, q) ORDER BY k;
 
--- the compute threads over a numeric(p, 0) with NaNs in every granule, and a float4 path read with a test of its JSON type
+-- the compute threads fold the leaves of plain integer columns; a numeric(p, 0), whose NaN in every granule the leaf holds out of line, is read by the scan alone (par_plain_col, as pin_begin);
+-- a float4 path read with a test of its JSON type keeps the normal plan, as a float8 one does (a string the test leaves out raises in the cast)
 RESET sift.test_limits;
 SET max_parallel_workers_per_gather = 2;
 SET parallel_setup_cost = 10000000;
@@ -109,11 +140,12 @@ CREATE TABLE jx (id int, g int, doc jsonb) WITH (autovacuum_enabled = false);
 INSERT INTO jx SELECT i, i % 5, CASE WHEN i % 10 = 0 THEN jsonb_build_object('v', 'x' || i) ELSE jsonb_build_object('v', (i % 13) / 4.0) END FROM generate_series(1, 3000) i;
 CREATE INDEX jx_col ON jx USING sift_col (id, g, doc) WITH (paths = 'doc.v float4');
 VACUUM (FREEZE, ANALYZE) px, jx;
-SELECT same(q), threaded(q) FROM (VALUES ('SELECT k, count(n0) FROM px GROUP BY k')) v(q);
+SELECT q, same(q), threaded(q) FROM (VALUES ('SELECT k, count(id), sum(id) FROM px GROUP BY k'), ('SELECT k, count(n0) FROM px GROUP BY k'),
+	('SELECT k, count(id), count(n0) FROM px GROUP BY k'), ('SELECT k, count(DISTINCT n0) FROM px GROUP BY k')) v(q);
 SELECT k, same(q), sift_node(q) FROM (VALUES
  (1, 'SELECT count(n0), count(DISTINCT n0), max(n0) FROM px'),
  (2, 'SELECT g, sum((doc->>''v'')::float4) FILTER (WHERE jsonb_typeof(doc->''v'') = ''number'') FROM jx GROUP BY g'),
  (3, 'SELECT g, max((doc->>''v'')::float4) FROM jx GROUP BY g')) v(k, q) ORDER BY k;
 
-DROP TABLE ex, cases, nh, nt, rx, px, jx;
+DROP TABLE ex, cases, xi, nh, nt, rx, px, jx;
 DROP FUNCTION sift_node(text), threaded(text), refusal(text), colq(text, bool), same(text), runq(text, bool), outcome(text, bool), runs_in_scan(text), pushed(text);

@@ -36,10 +36,11 @@ par_add_leaf(ParShape *sh, int leaf, bool codes)
 	return sh->nleaves++;
 }
 
+/* a column the threads read as its leaf stores it: no derived, JSON, scaled or numeric value (the leaf holds the NaN of a numeric out of line, as pin_begin of col/f2/agg/scan.c says) */
 bool
 par_plain_col(const SiftAggCol *c)
 {
-	return c->src == SAGG_SRC_ATTR && c->derive == 0 && c->jleaf == 0 && c->scale == 0 && c->attno > 0 && c->attno < SIFT_AGG_IXPR_VATT;
+	return c->src == SAGG_SRC_ATTR && c->derive == 0 && c->jleaf == 0 && c->scale == 0 && c->attno > 0 && c->attno < SIFT_AGG_IXPR_VATT && c->typid != NUMERICOID;
 }
 
 bool
