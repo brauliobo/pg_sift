@@ -71,12 +71,17 @@ sift_dyn_part_build_sec(Relation rel, const SiftPartIn *in, SiftSecInput *secs, 
 		gdir_sec->len != (uint64) in->ngranules * sizeof(SiftGranuleDesc))
 		return false;
 
+	store = sift_f2_store_open(rel);
+	if (store == NULL)
+		return false;
+
 	tupdesc = RelationGetDescr(rel);
-	for (int a = 1; a <= tupdesc->natts; a++)
+	for (int a = 1; a <= tupdesc->natts && a <= store->natts; a++)
 	{
 		Form_pg_attribute att = TupleDescAttr(tupdesc, a - 1);
 
-		if (!att->attisdropped && att->atttypid == JSONBOID)
+		if (!att->attisdropped && att->atttypid == JSONBOID &&
+			(store->path_first == NULL || store->path_first[a] < 0))
 		{
 			jsonb_att = a;
 			break;
@@ -85,9 +90,6 @@ sift_dyn_part_build_sec(Relation rel, const SiftPartIn *in, SiftSecInput *secs, 
 	if (jsonb_att == 0)
 		return false;
 
-	store = sift_f2_store_open(rel);
-	if (store == NULL || jsonb_att > store->natts)
-		return false;
 	jsonb_col = store->att_first[jsonb_att];
 	if (jsonb_col < 0 || jsonb_col >= in->ncols || store->kinds[jsonb_col] != SIFT_CELL_STR)
 		return false;

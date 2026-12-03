@@ -256,11 +256,13 @@ read_stream_span(Relation rel, const SiftPart *part, uint32 stream_id, uint64 ra
 		uint32		take = (uint32) Min(len, (uint64) (bs - boff));
 		SiftBlockCacheKey key = {
 			.locator = rel->rd_locator,
+			.header_blk = part->header_blk,
 			.part_id = part->hdr.part_id,
 			.part_gen = part->hdr.part_gen,
 			.stream_id = stream_id,
 			.block_idx = bidx,
-			.cacheable = rel->rd_rel->relpersistence != RELPERSISTENCE_TEMP && part->hdr.part_gen != 0,
+			.cacheable = rel->rd_rel->relpersistence != RELPERSISTENCE_TEMP &&
+				part->header_blk != InvalidBlockNumber && part->hdr.part_gen != 0,
 			.cache_put = cache_put
 		};
 		WideBlockLoadCtx ctx = {

@@ -18,6 +18,7 @@
 #define SIFT_WIDE_STREAM_MAGIC			UINT32_C(0x53465753)	/* "SFWS" */
 #define SIFT_WIDE_IDX_MAGIC				UINT32_C(0x53465749)	/* "SFWI" */
 #define SIFT_WIDE_FORMAT_VER			2
+#define SIFT_WIDE_MIN_COLS				32		/* minimum columns for automatic Format 2.1 wide column-stream parts */
 #define SIFT_WIDE_DEFAULT_GRANULE_BYTES	(UINT32_C(10) << 20)	/* 10 MiB adaptive granule target */
 
 /* Inline payload of SEC_WIDE_STREAMS stored in the SIFT_PT_PARTHDR page */

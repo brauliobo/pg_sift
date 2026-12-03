@@ -395,7 +395,9 @@
 	X(probe_batch_bytes, "-", "col/f2/heap_probe.c", MaxAllocSize, "bytes", \
 	  "validation TID batch and sort workspace before flushing in heap block order", "a full batch flushes in heap block order and continues", "maintenance_work_mem", 1) \
 	X(probe_vm_bytes, "-", "col/f2/heap_probe.c", MaxAllocSize, "bytes", \
-	  "validation visibility bitset cache before falling back to per-block VM reads", "VM pages beyond the cached range are checked in heap block order", "maintenance_work_mem", 1)
+	  "validation visibility bitset cache before falling back to per-block VM reads", "VM pages beyond the cached range are checked in heap block order", "maintenance_work_mem", 1) \
+	X(wide_part_min_cols, "SIFT_WIDE_MIN_COLS", "col/f2/part/wide.h", 32, "columns", \
+	  "minimum columns in a Format 2.1 L1+ part before switching from compact PAX to wide column-stream layout", "narrower parts stay compact PAX", "-", 1)
 
 typedef enum SiftLimitId
 {

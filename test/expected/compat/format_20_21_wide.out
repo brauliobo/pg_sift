@@ -9,6 +9,8 @@
 CREATE EXTENSION pg_sift_test CASCADE;
 NOTICE:  installing required extension "pg_sift"
 CREATE EXTENSION pg_sift_helpers;
+SET sift.test_create_format1 = off;
+SET sift.test_limits = 'wide_part_min_cols=1';
 SET client_min_messages = warning;
 \set VERBOSITY terse
 CREATE FUNCTION wide_part_bytes(rel regclass) RETURNS int8

@@ -8,6 +8,8 @@
 --    all wide extents with zero leaks, and sift.check() reports 0 errors.
 CREATE EXTENSION pg_sift_test CASCADE;
 CREATE EXTENSION pg_sift_helpers;
+SET sift.test_create_format1 = off;
+SET sift.test_limits = 'wide_part_min_cols=1';
 SET client_min_messages = warning;
 \set VERBOSITY terse
 

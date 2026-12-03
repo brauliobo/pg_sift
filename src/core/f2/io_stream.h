@@ -100,6 +100,7 @@ extern void sift_ios_exec_slices(Relation rel, const SiftBlockReq *reqs, uint32 
 typedef struct SiftBlockCacheKey
 {
 	RelFileLocator locator;
+	BlockNumber header_blk;		/* physical part header block: unique per live part */
 	uint32		part_id;
 	uint64		part_gen;
 	uint32		stream_id;		/* 0..nchunks-1 for columns, SIFT_WIDE_STREAM_HDR for headers/meta */

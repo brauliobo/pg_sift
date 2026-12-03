@@ -45,7 +45,7 @@ static bool dshm_failed,
 static Size
 ring_bytes(bool *capped)
 {
-	Size		bytes = TYPEALIGN(DSHM_ALIGN, sift_shm_pool_bytes(SIFT_SHM_COL_DICT));
+	Size		bytes = sift_shm_pool_bytes(SIFT_SHM_COL_DICT) & ~(Size) (DSHM_ALIGN - 1);
 
 	*capped = false;
 #ifdef SIFT_TESTING
@@ -54,7 +54,7 @@ ring_bytes(bool *capped)
 
 		if (cap > 0 && cap < 4096)
 		{
-			Size		room = TYPEALIGN(DSHM_ALIGN, (Size) cap * 1024);
+			Size		room = ((Size) cap * 1024) & ~(Size) (DSHM_ALIGN - 1);
 
 			if (bytes > room)
 			{

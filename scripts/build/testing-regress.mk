@@ -390,6 +390,7 @@ TESTING_REGRESS += col/f2/delta_unnest_pull
 TESTING_REGRESS += col/f2/dv_aborted_deleter_fold
 TESTING_REGRESS += col/f2/dyn_jsonb_messy
 TESTING_REGRESS += col/f2/ext_safety
+TESTING_REGRESS += col/f2/f21_join_wide_shm_regress
 TESTING_REGRESS += col/f2/float_zones
 TESTING_REGRESS += col/f2/flush_slab_turnover
 TESTING_REGRESS += col/f2/framed_chunks

@@ -193,21 +193,28 @@ sift_ios_wide_read_block(const SiftBlockCacheKey *key, uint32 slice_off, uint32 
 	wide_io_stats.raw_bytes_served += slice_len;
 	if (use_bc)
 	{
-		sift_shm_block_key_init(&bkey, &key->locator, key->part_gen, key->block_idx,
+		uint64		key_gen = ((uint64) key->header_blk << 32) | (uint32) key->part_gen;
+		uint32		gen_hi = (uint32) (key->part_gen >> 32);
+
+		sift_shm_block_key_init(&bkey, &key->locator, key_gen, key->block_idx,
 								key->stream_id, SIFT_SHM_BLK_CHUNK,
 								SIFT_SHM_BLK_F_DECODED | SIFT_SHM_BLK_F_F21);
 		if (sift_shm_block_cache_get(&bkey, &pin))
 		{
-			uint32		hit_blks = (pin.bytes + BLCKSZ - 1) / BLCKSZ;
+			if (pin.codec_tag == key->part_id && pin.aux_meta == gen_hi)
+			{
+				uint32		hit_blks = (pin.bytes + BLCKSZ - 1) / BLCKSZ;
 
-			wide_io_stats.cache_hits++;
-			SIFT_INVARIANT(slice_off + slice_len <= pin.bytes,
-						   "sift: wide stream %u block %u cached %u bytes, need [%u, +%u)",
-						   key->stream_id, key->block_idx, pin.bytes, slice_off, slice_len);
-			memcpy(dst, (const char *) pin.data + slice_off, slice_len);
+				wide_io_stats.cache_hits++;
+				SIFT_INVARIANT(slice_off + slice_len <= pin.bytes,
+							   "sift: wide stream %u block %u cached %u bytes, need [%u, +%u)",
+							   key->stream_id, key->block_idx, pin.bytes, slice_off, slice_len);
+				memcpy(dst, (const char *) pin.data + slice_off, slice_len);
+				sift_shm_block_cache_unpin(&pin);
+				pgBufferUsage.shared_blks_hit += hit_blks;
+				return;
+			}
 			sift_shm_block_cache_unpin(&pin);
-			pgBufferUsage.shared_blks_hit += hit_blks;
-			return;
 		}
 	}
 	raw = palloc(SIFT_WIDE_BLOCK_SIZE);
@@ -217,7 +224,7 @@ sift_ios_wide_read_block(const SiftBlockCacheKey *key, uint32 slice_off, uint32 
 				   key->stream_id, key->block_idx, got, slice_off, slice_len);
 	memcpy(dst, raw + slice_off, slice_len);
 	if (use_bc && key->cache_put && got > 0)
-		(void) sift_shm_block_cache_put(&bkey, raw, got, key->part_id, key->stream_id, NULL);
+		(void) sift_shm_block_cache_put(&bkey, raw, got, key->part_id, (uint32) (key->part_gen >> 32), NULL);
 	pfree(raw);
 }
 

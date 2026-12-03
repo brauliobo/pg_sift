@@ -311,16 +311,21 @@ check "post-TRUNCATE counts (5000|5000) and GROUP BY + LIKE parity match PG SeqS
 	test "$post_check" = "5000|5000|true|true|true"
 
 # ============================================================================
-# Phase 3: DROP TABLE -> SHM returns to baseline, 0 leaked bytes, 0 dict pins
+# Phase 3: DROP TABLE -> dynamic pools & live SHM caches return to 0, 0 dict pins
 # ============================================================================
 sql shm "DROP TABLE facts, facts_tbl" >/dev/null || bail "drop failed"
 
 end_pools=$(sql shm "SELECT string_agg(pool || '=' || used_bytes || '/' || limit_bytes, ', ' ORDER BY pool) FROM sift.shared_memory_pools()")
+end_live=$(sql shm "SELECT coalesce((SELECT used_bytes FROM sift.shared_memory_pools() WHERE pool = 'manifest'), -1) || '|' ||
+	coalesce((SELECT used_bytes FROM sift.shared_memory_pools() WHERE pool = 'col_leaf'), -1) || '|' ||
+	coalesce((SELECT used_bytes FROM sift.shared_memory() WHERE name = 'sift_col_dict_ring'), 0) || '|' ||
+	coalesce((SELECT used_bytes FROM sift.shared_memory() WHERE name = 'sift_shm_block_cache'), 0) || '|' ||
+	(SELECT count(*) FILTER (WHERE limit_bytes > 0 AND used_bytes > limit_bytes) FROM sift.shared_memory_pools())")
 pinned=$(sql shm "SELECT records || '|' || pins FROM sift._test_col_dict_pinned()")
-diag "after DROP TABLE: pools=[$end_pools] (baseline=[$base_pools]), dict_pinned=$pinned"
+diag "after DROP TABLE: pools=[$end_pools] live=[$end_live] (baseline=[$base_pools]), dict_pinned=$pinned"
 
-check "after DROP TABLE facts, facts_tbl: shared_memory_pools() returns to baseline (0 leaked SHM bytes)" \
-	test "$end_pools" = "$base_pools"
+check "after DROP TABLE facts, facts_tbl: dynamic SHM pools & live dict/block caches return to 0 (live=$end_live)" \
+	test "$end_live" = "0|0|0|0|0"
 check "after DROP TABLE: sift._test_col_dict_pinned() is 0|0 (got $pinned)" \
 	test "$pinned" = "0|0"
 

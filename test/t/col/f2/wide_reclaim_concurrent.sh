@@ -11,13 +11,15 @@ max_wal_senders = 4
 max_replication_slots = 4
 shared_preload_libraries = 'pg_sift'
 sift.async_maintenance = off
-sift.format_version = '2.1'"
+sift.format_version = '2.1'
+sift.test_limits = 'wide_part_min_cols=1'"
 node_start wr1 || bail "start failed"
 
 # Clone hot standby BEFORE creating any Format 2.1 wide parts so all wide extents arrive via WAL
 node_clone wr1 wr1_stby 93 "shared_preload_libraries = 'pg_sift'
 sift.async_maintenance = off
-sift.format_version = '2.1'"
+sift.format_version = '2.1'
+sift.test_limits = 'wide_part_min_cols=1'"
 node_start wr1_stby || bail "standby start failed"
 
 sql wr1 "

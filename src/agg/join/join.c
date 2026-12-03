@@ -270,7 +270,7 @@ sift_agg_join_path_info(const CustomPath *cp, JoinType *jointype, Relids *outer_
 	if (cp->methods != &sift_agg_join_path_methods || list_length(cp->custom_private) < 7 || cp->custom_paths == NIL)
 		return false;
 	*jointype = (JoinType) intVal(list_nth(cp->custom_private, 5));
-	*outer_relids = linitial_node(Path, cp->custom_paths)->parent->relids;
+	*outer_relids = ((const Path *) linitial(cp->custom_paths))->parent->relids;
 	*restrictlist = (List *) list_nth(cp->custom_private, 6);
 	return true;
 }
