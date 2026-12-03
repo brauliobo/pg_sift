@@ -57,6 +57,12 @@ sift_manifest_lock_part(Relation rel, uint64 *part_id, const uint8 **key_lo, Sif
 	*locked = entry;
 }
 
+bool
+LockHeldByMe(const LOCKTAG *locktag, LOCKMODE lockmode, bool sessionLock)
+{
+	return false;
+}
+
 SiftPendDelRec *
 sift_pend_del_read_unsettled(Relation rel, uint64 part_id, BlockNumber head, BlockNumber *settled, int *n, BlockNumber **pages, int *npages,
 							BlockNumber **released, int *nreleased)

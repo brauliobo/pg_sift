@@ -638,6 +638,18 @@ sift_pend_del_settle(Relation rel, uint64 part_id, BlockNumber settled, const Si
 	return settled;
 }
 
+BlockNumber
+sift_pend_del_chain(Relation rel, uint64 part_id, BlockNumber below, const SiftPendDelRec *recs, int n)
+{
+	SiftNewPageLog log = SIFT_NEWLOG_BEGIN(rel);
+	int			pages = 0;
+
+	for (int done = 0; done < n;)
+		done += write_next_page(&log, (uint32) part_id, &below, ++pages, 0, recs + done, n - done);
+	sift_newlog_end(&log);
+	return below;
+}
+
 /* A page above the settled ones has a delete a fold takes: the settled pages below, which only a fold drops (sift_pend_del_read_unsettled), are not walked by every statement that appends */
 static bool
 chain_foldable(Relation rel, uint32 part_id, BlockNumber head)

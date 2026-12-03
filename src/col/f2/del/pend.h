@@ -135,6 +135,9 @@ extern void sift_pend_del_settle_pages(Relation rel, uint64 part_id, const Block
 
 /* The pairs kept by a fold as settled pages above settled; the newest page (settled itself when there are none) */
 extern BlockNumber sift_pend_del_settle(Relation rel, uint64 part_id, BlockNumber settled, const SiftPendDelRec *recs, int n);
+
+/* Unsettled records chained above below before committing the manifest, avoiding a crash window between clearing old pending deletes and re-appending waiting ones */
+extern BlockNumber sift_pend_del_chain(Relation rel, uint64 part_id, BlockNumber below, const SiftPendDelRec *recs, int n);
 #ifdef SIFT_TESTING
 extern uint64 sift_pend_del_reads;
 #endif
