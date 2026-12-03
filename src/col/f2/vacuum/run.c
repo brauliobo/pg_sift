@@ -26,6 +26,7 @@
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/f2.h"
 #include "col/f2/del/slab.h"
+#include "col/f2/gbuf/gbuf.h"
 #include "col/f2/proj/proj.h"
 #include "col/f2/scope/bridge.h"
 #include "col/f2/scope/scope.h"
@@ -48,25 +49,88 @@
 #include "core/maint/vacuum.h"
 #include "core/memtrack.h"
 #include "core/sift.h"
+#include "core/wal_conflict.h"
 #include "core/worker.h"
 #include "core/xid_cache.h"
 #include "table/f2/col_delta/col_delta.h"
 
-/* Whether a part of the list may be sealed: read without the partition lock, which only the partitions that have one take */
 static bool
-has_unsealed(Relation rel, const SiftPartitionEntry *e)
+dv_settle_due(const SiftPartDesc *d, FullTransactionId horizon)
+{
+	return d->dv_blk != InvalidBlockNumber && (d->flags & SIFT_PART_FLAG_DV_SETTLED) == 0 &&
+		(!FullTransactionIdIsValid(d->dv_max_xid) || FullTransactionIdPrecedes(d->dv_max_xid, horizon));
+}
+
+/* Strips committed xmaxes older than horizon (and drops aborted deletes) from a part's DV so it becomes SIFT_PART_FLAG_DV_SETTLED */
+static void
+settle_part_dv(Relation rel, const SiftPartitionEntry *e, SiftPartDesc *d, FullTransactionId horizon, SiftExtent **release, int *nrelease, int *rel_cap)
+{
+	SiftF2Store *store = sift_f2_store_open(rel);
+	SiftF2PartPin *pin = sift_f2_pin_open_uncached(rel, store, d, (uint32) e->part_id);
+	MemoryContext old = CurrentMemoryContext;
+	MemoryContext scx = AllocSetContextCreate(old, "sift dv settle", ALLOCSET_SMALL_SIZES);
+	FullTransactionId stripped = InvalidFullTransactionId;
+	SiftDv	   *settled;
+
+	PG_TRY();
+	{
+		MemoryContextSwitchTo(scx);
+		settled = sift_dv_settle(sift_f2_pin_dv(rel, pin), horizon, &stripped);
+		MemoryContextSwitchTo(old);
+		if (FullTransactionIdIsValid(stripped))
+			sift_wal_snapshot_conflict(rel, d->dv_blk, stripped);
+		sift_dv_extents_push(rel, d, release, nrelease, rel_cap);
+		if (settled->ndirty == 0)
+		{
+			d->dv_blk = InvalidBlockNumber;
+			d->dv_nblocks = 0;
+			d->dv_gen = 0;
+			d->dv_max_xid = InvalidFullTransactionId;
+			d->ndead = 0;
+			d->flags &= ~(SIFT_PART_FLAG_DV_SETTLED | SIFT_PART_FLAG_HAS_DELTA_TAIL | SIFT_PART_FLAG_DV_TAIL_KNOWN);
+		}
+		else
+		{
+			MemoryContextSwitchTo(scx);
+			settled->dv_gen = sift_manifest_new_gen(rel, 1);
+			sift_dv_write(rel, settled, (uint32) e->part_id, d);
+			MemoryContextSwitchTo(old);
+		}
+	}
+	PG_FINALLY();
+	{
+		MemoryContextSwitchTo(old);
+		MemoryContextDelete(scx);
+		sift_f2_pin_release(pin);
+	}
+	PG_END_TRY();
+}
+
+/* Whether a part of the list may be sealed or have its DV settled: read without the partition lock, which only the partitions that have one take */
+static bool
+has_unsealed(Relation rel, const SiftPartitionEntry *e, FullTransactionId horizon)
 {
 	int			np;
 	SiftPartDesc *parts = sift_manifest_read_parts(rel, e, &np);
 	bool		any = false;
 
 	for (int p = 0; p < np && !any; p++)
-		any = (parts[p].flags & SIFT_PART_FLAG_UNFROZEN) && !(parts[p].flags & SIFT_PART_FLAG_ALL_VISIBLE);
+	{
+		if ((parts[p].flags & SIFT_PART_FLAG_UNFROZEN) && !(parts[p].flags & SIFT_PART_FLAG_ALL_VISIBLE))
+			any = true;
+		else if (parts[p].dv_blk != InvalidBlockNumber && !(parts[p].flags & SIFT_PART_FLAG_DV_SETTLED))
+		{
+			SiftPartDesc d = parts[p];
+
+			(void) sift_dv_refresh_desc(rel, &d);
+			any = dv_settle_due(&d, horizon);
+		}
+	}
 	pfree(parts);
 	return any;
 }
 
-/* Seals the parts of partition part_id (0: of every partition) that every inserter of committed (sift_part_try_seal): their descriptors change in the manifest, not a page of them */
+/* Seals the parts of partition part_id (0: of every partition) whose inserters or deleters have all settled past horizon */
 static void
 seal_parts(Relation rel, FullTransactionId horizon, uint64 part_id)
 {
@@ -78,13 +142,16 @@ seal_parts(Relation rel, FullTransactionId horizon, uint64 part_id)
 	{
 		SiftPartitionEntry e;
 		int			np,
-					nsealed = 0;
+					nsealed = 0,
+					nrelease = 0,
+					rel_cap = 0;
 		SiftPartDesc *parts,
 				   *sealed,
 				   *expect;
+		SiftExtent *release = NULL;
 
 		sift_vacuum_delay_point();
-		if ((part_id != 0 && mr.entries[i].part_id != part_id) || !has_unsealed(rel, &mr.entries[i]))
+		if ((part_id != 0 && mr.entries[i].part_id != part_id) || !has_unsealed(rel, &mr.entries[i], horizon))
 			continue;
 		LockPage(rel, SIFT_PART_LOCK_BLKNO(mr.entries[i].part_id), ExclusiveLock);
 		if (sift_manifest_find_entry(rel, mr.entries[i].part_id, mr.entries[i].key_lo, &e))
@@ -95,18 +162,35 @@ seal_parts(Relation rel, FullTransactionId horizon, uint64 part_id)
 			for (int p = 0; p < np; p++)
 			{
 				SiftPartDesc d = parts[p];
+				bool		changed = false;
 
+				if (d.dv_blk != InvalidBlockNumber && !(d.flags & SIFT_PART_FLAG_DV_SETTLED))
+				{
+					SiftPartDesc cur = d;
+
+					(void) sift_dv_refresh_desc(rel, &cur);
+					if (dv_settle_due(&cur, horizon))
+					{
+						d = cur;
+						settle_part_dv(rel, &e, &d, horizon, &release, &nrelease, &rel_cap);
+						changed = true;
+					}
+				}
 				if (sift_part_try_seal(rel, (uint32) e.part_id, &d, &hc))
+					changed = true;
+				if (changed)
 				{
 					expect[nsealed] = parts[p];
 					sealed[nsealed++] = d;
 				}
 			}
 			if (nsealed > 0)
-				sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = e.part_id,.key_lo = e.key_lo,.update_parts = sealed,.expect_parts = expect,.nupdate = nsealed});
+				sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = e.part_id,.key_lo = e.key_lo,.update_parts = sealed,.expect_parts = expect,.nupdate = nsealed,.release = release,.nrelease = nrelease});
 			pfree(parts);
 			pfree(sealed);
 			pfree(expect);
+			if (release != NULL)
+				pfree(release);
 		}
 		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(mr.entries[i].part_id), ExclusiveLock);
 	}

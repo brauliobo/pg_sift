@@ -19,19 +19,20 @@ cache_superblock(SiftTblGroupScan *g, uint32 sb)
 		for (int k = 0; k < g->ncu; k++)
 		{
 			if (g->cu[k].tid)
-			{
 				pfree(g->cu[k].tid);
+			if (g->cu[k].ord)
 				pfree(g->cu[k].ord);
-			}
-			if (g->cu[k].ix)
+			if (g->cu[k].live)
 				pfree(g->cu[k].live);
 			if (g->cu[k].xmin)
-			{
 				pfree(g->cu[k].xmin);
+			if (g->cu[k].cmin)
 				pfree(g->cu[k].cmin);
-			}
 		}
 		pfree(g->cu);
+		g->cu = NULL;
+		g->ncu = 0;
+		g->cache_sb = PG_UINT32_MAX;
 	}
 	old = MemoryContextSwitchTo(g->cxt);
 	g->cu = palloc(cap * sizeof(UnitTids));
@@ -322,48 +323,65 @@ gscan_find(SiftTblGroupScan *g, ItemPointer tid, int *k, uint32 *pos)
 bool
 sift_tbl_group_locate(Relation rel, SiftTblRel *st, ItemPointer tid, SiftTblGroupScan **g, uint32 *token, uint32 *pos)
 {
+	SiftTblGroupScan *volatile scan;
+	volatile bool found = false;
 	int			k;
 
 	if (!st->initialized || ItemPointerGetBlockNumberNoCheck(tid) >= SIFT_TBL_NEXT_VBLOCK(&st->dir->meta))
 		return false;
-	*g = fetch_scan(rel, st, ItemPointerGetBlockNumberNoCheck(tid) / SIFT_SB_PAGES);
-	if (!gscan_find(*g, tid, &k, pos))
+	scan = fetch_scan(rel, st, ItemPointerGetBlockNumberNoCheck(tid) / SIFT_SB_PAGES);
+	*g = scan;
+	/* Cached fetch scans outlive the Portal; always park before unwinding so abort does not leave stale buffer pins in them */
+	PG_TRY();
 	{
-		gscan_park(*g);
-		return false;
+		if (gscan_find(scan, tid, &k, pos))
+		{
+			unit_load(scan, k, ItemPointerGetBlockNumberNoCheck(tid) / SIFT_SB_PAGES);
+			*token = scan->token;
+			found = true;
+		}
 	}
-	unit_load(*g, k, ItemPointerGetBlockNumberNoCheck(tid) / SIFT_SB_PAGES);
-	*token = (*g)->token;
-	gscan_park(*g);
-	return true;
+	PG_FINALLY();
+	{
+		gscan_park(scan);
+	}
+	PG_END_TRY();
+	return found;
 }
 
 bool
 sift_tbl_group_fetch(Relation rel, SiftTblRel *st, ItemPointer tid, SiftTblRowVer *rv, bool lazy)
 {
-	SiftTblGroupScan *g;
+	SiftTblGroupScan *volatile g;
 	int			k;
 	uint32		pos;
-	bool		has;
+	volatile bool has = false;
 
 	if (!st->initialized || ItemPointerGetBlockNumberNoCheck(tid) >= SIFT_TBL_NEXT_VBLOCK(&st->dir->meta))
 		return false;
 	g = fetch_scan(rel, st, ItemPointerGetBlockNumberNoCheck(tid) / SIFT_SB_PAGES);
-	has = gscan_find(g, tid, &k, &pos);
 	*rv = (SiftTblRowVer) {.key = sift_key_from_tid(tid),.wbuf = false};
-	if (has)
+	PG_TRY();
 	{
-		if (g->cu[k].xmin)
+		has = gscan_find(g, tid, &k, &pos);
+		if (has)
 		{
-			rv->xmin = g->cu[k].xmin[pos];
-			rv->cmin = g->cu[k].cmin[pos];
-		}
-		if (!lazy)
-		{
-			unit_load(g, k, ItemPointerGetBlockNumberNoCheck(tid) / SIFT_SB_PAGES);
-			rv->tuple = row_tuple(g, pos, tid);
+			if (g->cu[k].xmin)
+			{
+				rv->xmin = g->cu[k].xmin[pos];
+				rv->cmin = g->cu[k].cmin[pos];
+			}
+			if (!lazy)
+			{
+				unit_load(g, k, ItemPointerGetBlockNumberNoCheck(tid) / SIFT_SB_PAGES);
+				rv->tuple = row_tuple(g, pos, tid);
+			}
 		}
 	}
-	gscan_park(g);
+	PG_FINALLY();
+	{
+		gscan_park(g);
+	}
+	PG_END_TRY();
 	return has;
 }
