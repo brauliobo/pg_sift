@@ -215,6 +215,114 @@ SELECT
 	parity_diff('SELECT region_id, count(*), sum(metric_a), min(metric_a), max(metric_a) FROM facts_tbl WHERE category_id = 2 GROUP BY region_id') AS tbl_cd_mm_diff;
 
 DROP TABLE facts, facts_tbl;
-DROP FUNCTION plan_proj(text), analyze_proj(text), parity_diff(text);
+
+-- 3. key_order = 'dim_id, id': SIFT_PROJ_AGG must beat Sift Streaming Aggregate
+-- on both sift_col and sift_table for unordered GROUP BY, ordered GROUP BY, and
+-- after drop_projection -> DML -> create_projection -> VACUUM.
+SET enable_seqscan = on;
+SET sift.agg_force = off;
+SET max_parallel_workers_per_gather = 0;
+
+CREATE FUNCTION analyze_proj_json(q text)
+RETURNS TABLE(provider text, proj text, proj_parts bigint, base_parts bigint)
+LANGUAGE plpgsql AS $$
+DECLARE
+	j jsonb;
+BEGIN
+	EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ' || q INTO j;
+	provider := coalesce(jsonb_path_query_first(j, '$.**."Custom Plan Provider"') #>> '{}', 'none');
+	proj := coalesce(jsonb_path_query_first(j, '$.**."Projection"') #>> '{}', 'none');
+	proj_parts := coalesce((jsonb_path_query_first(j, '$.**."Projection Parts Used"') #>> '{}')::bigint, 0);
+	base_parts := coalesce((jsonb_path_query_first(j, '$.**."Base Parts Read"') #>> '{}')::bigint, 0);
+	RETURN NEXT;
+END $$;
+
+CREATE TABLE facts (
+	id bigint PRIMARY KEY,
+	dim_id int NOT NULL,
+	metric int NOT NULL
+) WITH (autovacuum_enabled = false);
+
+INSERT INTO facts
+SELECT i, i % 4000, (i * 17) % 500
+FROM generate_series(1, 12000) i;
+
+CREATE INDEX facts_idx ON facts
+	USING sift_col (id, dim_id, metric)
+	WITH (key_order = 'dim_id, id');
+
+SELECT sift.create_projection('facts_idx', 'by_dim',
+	'GROUP BY dim_id MEASURES count(*), sum(metric)');
+VACUUM (FREEZE, ANALYZE) facts;
+
+CREATE TABLE facts_tbl (
+	id bigint PRIMARY KEY,
+	dim_id int NOT NULL,
+	metric int NOT NULL
+) USING sift_table WITH (autovacuum_enabled = false);
+SELECT sift.table_set_option('facts_tbl', 'key_order', 'dim_id, id');
+
+INSERT INTO facts_tbl SELECT id, dim_id, metric FROM facts;
+SELECT sift.promote('facts_tbl');
+SELECT sift.create_projection('facts_tbl', 'by_dim',
+	'GROUP BY dim_id MEASURES count(*), sum(metric)');
+VACUUM (FREEZE, ANALYZE) facts_tbl;
+
+-- Clean parts: both GROUP BY dim_id and GROUP BY dim_id ORDER BY dim_id pick Sift Aggregate (Projection: by_dim)
+SELECT 'col_gb' AS tag, provider, proj, proj_parts > 0 AS parts_used, base_parts = 0 AS zero_base_parts
+FROM analyze_proj_json('SELECT dim_id, count(*), sum(metric) FROM facts GROUP BY dim_id')
+UNION ALL
+SELECT 'col_ord', provider, proj, proj_parts > 0, base_parts = 0
+FROM analyze_proj_json('SELECT dim_id, count(*), sum(metric) FROM facts GROUP BY dim_id ORDER BY dim_id')
+UNION ALL
+SELECT 'tbl_gb', provider, proj, proj_parts > 0, base_parts = 0
+FROM analyze_proj_json('SELECT dim_id, count(*), sum(metric) FROM facts_tbl GROUP BY dim_id')
+UNION ALL
+SELECT 'tbl_ord', provider, proj, proj_parts > 0, base_parts = 0
+FROM analyze_proj_json('SELECT dim_id, count(*), sum(metric) FROM facts_tbl GROUP BY dim_id ORDER BY dim_id');
+
+SELECT parity_diff('SELECT dim_id, count(*), sum(metric) FROM facts GROUP BY dim_id') AS col_gb_diff;
+SELECT parity_diff('SELECT dim_id, count(*), sum(metric) FROM facts GROUP BY dim_id ORDER BY dim_id') AS col_ord_diff;
+SELECT parity_diff('SELECT dim_id, count(*), sum(metric) FROM facts_tbl GROUP BY dim_id') AS tbl_gb_diff;
+SELECT parity_diff('SELECT dim_id, count(*), sum(metric) FROM facts_tbl GROUP BY dim_id ORDER BY dim_id') AS tbl_ord_diff;
+
+-- Drop projection -> DML (INSERT/UPDATE/DELETE) -> recreate projection -> VACUUM on both tables
+SELECT sift.drop_projection('facts_idx', 'by_dim');
+SELECT sift.drop_projection('facts_tbl', 'by_dim');
+
+INSERT INTO facts SELECT 20000 + i, i % 4000, (i * 13) % 500 FROM generate_series(1, 200) i;
+UPDATE facts SET metric = metric + 7 WHERE id BETWEEN 1 AND 80;
+DELETE FROM facts WHERE id BETWEEN 81 AND 160;
+
+INSERT INTO facts_tbl SELECT 20000 + i, i % 4000, (i * 13) % 500 FROM generate_series(1, 200) i;
+UPDATE facts_tbl SET metric = metric + 7 WHERE id BETWEEN 1 AND 80;
+DELETE FROM facts_tbl WHERE id BETWEEN 81 AND 160;
+
+SELECT sift.create_projection('facts_idx', 'by_dim',
+	'GROUP BY dim_id MEASURES count(*), sum(metric)');
+SELECT sift.create_projection('facts_tbl', 'by_dim',
+	'GROUP BY dim_id MEASURES count(*), sum(metric)');
+VACUUM facts;
+VACUUM facts_tbl;
+
+SELECT 'col_gb_re' AS tag, provider, proj, proj_parts > 0 AS parts_used
+FROM analyze_proj_json('SELECT dim_id, count(*), sum(metric) FROM facts GROUP BY dim_id')
+UNION ALL
+SELECT 'col_ord_re', provider, proj, proj_parts > 0
+FROM analyze_proj_json('SELECT dim_id, count(*), sum(metric) FROM facts GROUP BY dim_id ORDER BY dim_id')
+UNION ALL
+SELECT 'tbl_gb_re', provider, proj, proj_parts > 0
+FROM analyze_proj_json('SELECT dim_id, count(*), sum(metric) FROM facts_tbl GROUP BY dim_id')
+UNION ALL
+SELECT 'tbl_ord_re', provider, proj, proj_parts > 0
+FROM analyze_proj_json('SELECT dim_id, count(*), sum(metric) FROM facts_tbl GROUP BY dim_id ORDER BY dim_id');
+
+SELECT parity_diff('SELECT dim_id, count(*), sum(metric) FROM facts GROUP BY dim_id') AS col_gb_re_diff;
+SELECT parity_diff('SELECT dim_id, count(*), sum(metric) FROM facts GROUP BY dim_id ORDER BY dim_id') AS col_ord_re_diff;
+SELECT parity_diff('SELECT dim_id, count(*), sum(metric) FROM facts_tbl GROUP BY dim_id') AS tbl_gb_re_diff;
+SELECT parity_diff('SELECT dim_id, count(*), sum(metric) FROM facts_tbl GROUP BY dim_id ORDER BY dim_id') AS tbl_ord_re_diff;
+
+DROP TABLE facts, facts_tbl;
+DROP FUNCTION plan_proj(text), analyze_proj(text), analyze_proj_json(text), parity_diff(text);
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

@@ -189,7 +189,7 @@ granule_worker_budget(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spe
 	return ceil(rows / Max(per_granule, 1.0)) / SIFT_PAR_MIN_GRANULES_PER_W - parallel_leader_participation;
 }
 
-/* The attribute of the table that attribute attno of the index is: 0 for an expression, or a virtual attribute of the scan (a leaf of a document) */
+/* The attribute of the table that attribute attno of the index is: 0 for an expression, a virtual attribute of the scan (a leaf of a document), or an index dropped concurrently */
 static AttrNumber
 index_heap_attno(Oid indexoid, int attno)
 {
@@ -197,9 +197,10 @@ index_heap_attno(Oid indexoid, int attno)
 	Form_pg_index ix;
 	AttrNumber	att;
 
-	SIFT_INVARIANT(HeapTupleIsValid(tup), "cache lookup failed for index %u", indexoid);
+	if (!HeapTupleIsValid(tup))
+		return 0;
 	ix = (Form_pg_index) GETSTRUCT(tup);
-	att = attno <= ix->indnatts ? ix->indkey.values[attno - 1] : 0;
+	att = attno >= 1 && attno <= ix->indnatts ? ix->indkey.values[attno - 1] : 0;
 	ReleaseSysCache(tup);
 	return att;
 }

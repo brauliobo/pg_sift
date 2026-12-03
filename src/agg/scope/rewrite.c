@@ -11,6 +11,7 @@
 
 #include "access/relation.h"
 #include "catalog/pg_class_d.h"
+#include "catalog/pg_index.h"
 #include "catalog/pg_type_d.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
@@ -20,6 +21,7 @@
 #include "utils/hsearch.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
+#include "utils/syscache.h"
 
 #include "agg/scope/scope.h"
 #include "core/catalog.h"
@@ -56,6 +58,19 @@ add_scopes(ScopeRels *s, Relation index)
 	}
 }
 
+static bool
+index_is_valid(Oid ix)
+{
+	HeapTuple	tup = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(ix));
+	bool		ok;
+
+	if (!HeapTupleIsValid(tup))
+		return false;
+	ok = ((Form_pg_index) GETSTRUCT(tup))->indisvalid && ((Form_pg_index) GETSTRUCT(tup))->indislive;
+	ReleaseSysCache(tup);
+	return ok;
+}
+
 /* The sift_col indexes of heap a plan may read: a build in progress (CREATE INDEX CONCURRENTLY, REINDEX CONCURRENTLY) has not recorded the relations of its scopes yet */
 List *
 sift_scope_read_indexes(Relation heap)
@@ -63,8 +78,10 @@ sift_scope_read_indexes(Relation heap)
 	const Oid	col_am = sift_catalog()->col_am;
 	List	   *ixs = NIL;
 
+	if (!OidIsValid(col_am))
+		return NIL;
 	foreach_oid(ix, RelationGetIndexList(heap))
-		if (get_rel_relam(ix) == col_am && get_index_isvalid(ix))
+		if (get_rel_relam(ix) == col_am && index_is_valid(ix))
 			ixs = lappend_oid(ixs, ix);
 	return ixs;
 }
@@ -76,10 +93,12 @@ add_table(ScopeRels *s, Oid relid)
 
 	foreach_oid(ix, sift_scope_read_indexes(heap))
 	{
-		Relation	index = index_open(ix, AccessShareLock);
+		Relation	index = try_relation_open(ix, AccessShareLock);
 
+		if (index == NULL)
+			continue;
 		add_scopes(s, index);
-		index_close(index, AccessShareLock);
+		relation_close(index, AccessShareLock);
 	}
 	relation_close(heap, AccessShareLock);
 }
