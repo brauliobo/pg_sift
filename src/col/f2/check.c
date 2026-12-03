@@ -66,6 +66,8 @@ part_spec(Relation rel, const SiftPartSpec *spec, const SiftPart *part, uint16 *
 	uint16		hdr[2];
 	Size		off;
 
+	if (schema == NULL)
+		SIFT_CORRUPT(rel, "Part %llu: it has no schema.", (unsigned long long) part->hdr.part_gen);
 	if (len < sizeof(hdr))
 		SIFT_CORRUPT(rel, "Part %llu: its schema is %llu bytes.", (unsigned long long) part->hdr.part_gen, (unsigned long long) len);
 	memcpy(hdr, schema, sizeof(hdr));
@@ -80,19 +82,23 @@ part_spec(Relation rel, const SiftPartSpec *spec, const SiftPart *part, uint16 *
 	return own;
 }
 
-/* The auxiliary sections a reader trusts once their checksum matches, checked whole (col/f2/check_aux.h), then the skipping indexes, the delete vector and the address sections */
+/*
+ * The auxiliary sections a reader trusts once their checksum matches, checked whole (col/f2/check_aux.h) and the row versions its granules need, then the skipping indexes, the delete vector and
+ * the address sections. The key marks are of the sort order of the part (spec), which its writer kept them in.
+ */
 static void
-check_sections(Relation rel, const SiftPartDesc *d, const SiftPart *part, uint32 part_id, const uint16 *granule_rows, const SiftKeySpec *km_spec)
+check_sections(Relation rel, const SiftPartSpec *spec, const SiftPartDesc *d, const SiftPart *part, uint32 part_id, const uint16 *granule_rows)
 {
-	const SiftAuxPart ap = {.ngranules = part->hdr.ngranules,.ncols = part->hdr.ncols,.km_spec = km_spec,
+	SiftKeySpec km;
+	const SiftAuxPart ap = {.ngranules = part->hdr.ngranules,.ncols = part->hdr.ncols,.km_spec = sift_f2_part_key_spec(spec, &km) ? &km : NULL,
 		.dir = part->hdr.ngranules > 0 ? sift_part_granule_dir(rel, part) : NULL};
+	const char *err;
 
 	for (int i = 0; i < part->hdr.nsec; i++)
 	{
 		uint16		tag = part->secdir[i].tag;
 		uint64		len;
 		void	   *sec;
-		const char *err;
 
 		if (!sift_aux_checked(tag))
 			continue;
@@ -101,6 +107,8 @@ check_sections(Relation rel, const SiftPartDesc *d, const SiftPart *part, uint32
 			SIFT_CORRUPT(rel, "Part %llu: section 0x%04x: %s.", (unsigned long long) d->part_gen, tag, err);
 		pfree(sec);
 	}
+	if (sift_part_section(part, SEC_VERS) == NULL && (err = sift_aux_check_absent(&ap, SEC_VERS)) != NULL)
+		SIFT_CORRUPT(rel, "Part %llu: %s.", (unsigned long long) d->part_gen, err);
 	if (sift_part_section(part, SEC_SKIP_INDEX) != NULL)
 		sift_skip_check(rel, part);
 	if (d->dv_blk != InvalidBlockNumber)
@@ -112,7 +120,7 @@ check_sections(Relation rel, const SiftPartDesc *d, const SiftPart *part, uint32
 }
 
 static void
-check_part(Relation rel, const SiftPartSpec *current, const SiftKeySpec *km_spec, const SiftPartitionEntry *e, const SiftPartDesc *d, uint64 *granules, uint64 *rows)
+check_part(Relation rel, const SiftPartSpec *current, const SiftPartitionEntry *e, const SiftPartDesc *d, uint64 *granules, uint64 *rows)
 {
 	SiftPart   *part = sift_part_open_desc(rel, d, (uint32) e->part_id);
 	uint16		sort_cols[SIFT_KEY_ORDER_MAX];
@@ -201,17 +209,14 @@ check_part(Relation rel, const SiftPartSpec *current, const SiftKeySpec *km_spec
 	if (have_prev && (memcmp(least, d->key_lo, SIFT_BOUND_BYTES) != 0 || memcmp(greatest, d->key_hi, SIFT_BOUND_BYTES) != 0))
 		SIFT_CORRUPT(rel, "Part %llu: its key range in the manifest is not that of its least and greatest row.", (unsigned long long) d->part_gen);
 	check_sketches(rel, spec, part, d);
-	check_sections(rel, d, part, (uint32) e->part_id, granule_rows, km_spec);
+	check_sections(rel, spec, d, part, (uint32) e->part_id, granule_rows);
 }
 
 char *
 sift_f2_check_keys(Relation rel)
 {
 	const bool	is_index = rel->rd_rel->relkind == RELKIND_INDEX;
-	const SiftF2Rel f = is_index ? *sift_f2_rel(rel) : sift_f2_store_rel(sift_f2_store_open(rel));
 	const SiftPartSpec *spec = is_index ? &sift_f2_rel(rel)->spec : &sift_f2_store_open(rel)->spec;
-	SiftKeySpec km;
-	const SiftKeySpec *km_spec = sift_f2_rel_key_spec(&f, &km) ? &km : NULL;
 	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
 	MemoryContext part_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 check part");
 	uint64		parts = 0,
@@ -227,7 +232,7 @@ sift_f2_check_keys(Relation rel)
 		{
 			MemoryContext old = MemoryContextSwitchTo(part_cx);
 
-			check_part(rel, spec, km_spec, &mr.entries[i], &pd[p], &granules, &rows);
+			check_part(rel, spec, &mr.entries[i], &pd[p], &granules, &rows);
 			MemoryContextSwitchTo(old);
 			MemoryContextReset(part_cx);
 		}

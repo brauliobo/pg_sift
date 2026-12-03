@@ -4,7 +4,9 @@
  *   - a filter of a part whose bits for each key differ from the dominant part's;
  *   - the key marks: none for one granule, for a granule whose key rows the marks cannot order, or for marks that do not ascend;
  *   - the pre-aggregates: a granule over the budget keeps no cells and is flagged SIFT_GDESC_PREAGG_SKIP, a declared cube keeps them;
- *   - the dictionary plan: a string column a cube reads needs the union dictionary, so a plan that cannot build it gives up.
+ *   - the dictionary plan: a string column a cube reads needs the union dictionary, so a plan that cannot build it gives up;
+ *   - the key rows of a re-encoded slice the marks cannot order (a NaN, a variant exception), and the pre-aggregate cells rolled back past preagg_off_max.
+ * The sources that read sift_limit are included with SIFT_TESTING, so that the test lowers the ceiling.
  */
 #include "postgres.h"
 
@@ -17,7 +19,11 @@
 #include "test/common/pgshim.h"
 
 #include "col/f2/compact/hybrid_dict.c"
+#include "col/f2/compact/hybrid_encode.c"
 #include "col/f2/compact/hybrid_splice.c"
+#include "col/f2/preagg/v2_read.c"
+
+int64_t		sift_limit_eff[SIFT_LIM_COUNT];
 
 MemoryContext
 sift_mem_allocset_create(MemoryContext parent, const char *name)
@@ -277,6 +283,67 @@ test_preagg_budget(void)
 	h = out;
 	first = (const uint32 *) ((const char *) out + ((const SiftPreaggCubeDesc *) ((const char *) out + h->cubes_off))->gran_dir_off);
 	SIFT_CHECKF(first[1] == 40 && first[2] == 80 && !(dir[0].flags & SIFT_GDESC_PREAGG_SKIP), "a declared cube keeps its cells (%u, %u)", first[1], first[2]);
+
+	/* past preagg_off_max even a declared cube's cells are rolled back: the granule directory would start past the ceiling */
+	dir[0].flags = dir[1].flags = 0;
+	sift_limit_eff[SIFT_LIM_preagg_off_max] = sizeof(SiftPreaggSecHdr);
+	out = sift_hybrid_splice_preagg(&f.hx, f.grans, 2, dir, &len);
+	h = out;
+	first = (const uint32 *) ((const char *) out + ((const SiftPreaggCubeDesc *) ((const char *) out + h->cubes_off))->gran_dir_off);
+	SIFT_CHECKF(first[2] == 0 && (dir[0].flags & SIFT_GDESC_PREAGG_SKIP) && (dir[1].flags & SIFT_GDESC_PREAGG_SKIP),
+				"cells past preagg_off_max are rolled back and the granules flagged (cells %u)", first[2]);
+	sift_limit_eff[SIFT_LIM_preagg_off_max] = SIFT_PREAGG_MAX_OFF;
+	pgshim_reset();
+}
+
+/* The ceilings of sift_preagg_v2_cells_fit: the count of cells in 32 bits, the stream of distinct values and the directory of the last cube under preagg_off_max */
+static void
+test_preagg_cells_fit(void)
+{
+	SiftPartBuf cells[2] = {{.len = 64}, {.len = 64}},
+				dist = {.len = 16};
+	const uint64 dir_last = sizeof(SiftPreaggSecHdr) + 2 * sizeof(SiftPreaggCubeDesc) + MAXALIGN(3 * sizeof(uint32)) + 64;
+
+	SIFT_CHECK(sift_preagg_v2_cells_fit(2, 2, cells, &dist, 8));
+	SIFT_CHECKF(!sift_preagg_v2_cells_fit(2, 2, cells, &dist, (uint64) PG_UINT32_MAX + 1), "more cells than 32 bits count do not fit");
+	sift_limit_eff[SIFT_LIM_preagg_off_max] = 15;
+	SIFT_CHECKF(!sift_preagg_v2_cells_fit(1, 2, cells, &dist, 8), "a stream of distinct values past the ceiling does not fit");
+	sift_limit_eff[SIFT_LIM_preagg_off_max] = dir_last;
+	SIFT_CHECKF(sift_preagg_v2_cells_fit(2, 2, cells, &dist, 8), "the directory of the last cube at the ceiling fits");
+	cells[0].len++;
+	SIFT_CHECKF(!sift_preagg_v2_cells_fit(2, 2, cells, &dist, 8), "the directory of the last cube a byte past the ceiling does not fit");
+	sift_limit_eff[SIFT_LIM_preagg_off_max] = SIFT_PREAGG_MAX_OFF;
+}
+
+/* A slice of a float key column: a NaN, not a NULL, leaves it unorderable, as does a variant exception tag of any key column */
+static void
+test_key_rows_unorderable(void)
+{
+	SpliceFixture f;
+	const uint16 sort_cols[1] = {0};
+	double		fv[3] = {1.0, 2.0, 3.0};
+	bool		nulls[3] = {false, false, false};
+	int64		iv[3] = {1, 2, 3};
+	uint8		tags[3] = {0, 0, 0};
+	SiftColIn	fcol = {.kind = SIFT_CELL_F8,.f = fv,.isnull = nulls},
+				icol = {.kind = SIFT_CELL_INT,.i = iv,.tag = tags};
+
+	fixture(&f, 0);
+	f.spec.nsort = 1;
+	f.spec.sort_cols = sort_cols;
+	f.hx.km_spec = (SiftKeySpec) {.ncols = 1,.key_bytes = 16,.cols = {{.kind = SIFT_KK_FLOAT8}}};
+	SIFT_CHECKF(!key_rows_unorderable(&f.hx, &fcol, 3), "finite floats are ordered");
+	fv[1] = NAN;
+	SIFT_CHECKF(key_rows_unorderable(&f.hx, &fcol, 3), "a NaN key row is not ordered");
+	SIFT_CHECKF(!key_rows_unorderable(&f.hx, &fcol, 1), "the rows before the NaN are ordered");
+	nulls[1] = true;
+	SIFT_CHECKF(!key_rows_unorderable(&f.hx, &fcol, 3), "a NULL row whose float slot holds a NaN is ordered");
+	f.hx.km_spec.cols[0].kind = SIFT_KK_INT8;
+	SIFT_CHECKF(!key_rows_unorderable(&f.hx, &icol, 3), "integers without tags are ordered");
+	tags[2] = 1;
+	SIFT_CHECKF(key_rows_unorderable(&f.hx, &icol, 3), "a key row with a variant exception tag is not ordered");
+	f.hx.km_spec.ncols = 0;
+	SIFT_CHECKF(!key_rows_unorderable(&f.hx, &icol, 3), "with no key marks nothing is unorderable");
 	pgshim_reset();
 }
 
@@ -325,10 +392,14 @@ test_dict_plan_preagg_needs_union(void)
 int
 main(void)
 {
+	sift_limit_eff[SIFT_LIM_preagg_off_max] = SIFT_PREAGG_MAX_OFF;
+	sift_limit_eff[SIFT_LIM_skip_off_max] = SIFT_SKIP_MAX_OFF;
 	test_skip_dict_bitset_remapped();
 	test_skip_filter_other_param();
 	test_key_marks();
 	test_preagg_budget();
+	test_preagg_cells_fit();
+	test_key_rows_unorderable();
 	test_dict_plan_preagg_needs_union();
 	return sift_check_summary();
 }

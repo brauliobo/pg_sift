@@ -101,8 +101,8 @@ LIB_col/f2/card_zones_skip = col/f2/scan/zones.c col/f2/compact/hybrid_splice.c 
 
 TESTS += col/f2/compact/hybrid_splice
 AUTOSTUB += col/f2/compact/hybrid_splice
-XFLAGS_col/f2/compact/hybrid_splice = -D_GNU_SOURCE -Wno-unused-function
-LIB_col/f2/compact/hybrid_splice = col/f2/preagg/v2.c col/f2/preagg/v2_read.c col/f2/key/enc.c col/f2/key/marks.c col/f2/aux_budget.c col/f2/stats.c
+XFLAGS_col/f2/compact/hybrid_splice = -D_GNU_SOURCE -DSIFT_TESTING -Wno-unused-function
+LIB_col/f2/compact/hybrid_splice = col/f2/preagg/v2.c col/f2/key/enc.c col/f2/key/marks.c col/f2/aux_budget.c col/f2/stats.c
 
 TESTS += col/f2/check_aux
 AUTOSTUB += col/f2/check_aux

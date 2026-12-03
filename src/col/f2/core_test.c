@@ -599,8 +599,8 @@ sift_test_f2_parts(PG_FUNCTION_ARGS)
 
 	for (int i = 0; i < n; i++)
 	{
-		Datum		v[9];
-		bool		nl[9] = {0};
+		Datum		v[10];
+		bool		nl[10] = {0};
 
 		v[0] = Int64GetDatum(parts[i].part_gen);
 		v[1] = Int32GetDatum(parts[i].level);
@@ -611,6 +611,7 @@ sift_test_f2_parts(PG_FUNCTION_ARGS)
 		v[6] = bound_datum(parts[i].key_lo, &nl[6]);
 		v[7] = bound_datum(parts[i].key_hi, &nl[7]);
 		v[8] = BoolGetDatum(FullTransactionIdIsValid(parts[i].min_xid));
+		v[9] = Int32GetDatum(parts[i].ext_flags);
 		f2t_srf_put(rsi, v, nl);
 	}
 	index_close(rel, NoLock);

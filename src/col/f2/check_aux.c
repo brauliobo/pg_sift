@@ -4,6 +4,7 @@
  */
 #include "core/host.h"
 
+#include "col/compress.h"
 #include "col/f2/check_aux.h"
 #include "col/f2/part/format.h"
 #include "col/f2/point_dir.h"
@@ -51,15 +52,22 @@ check_tid_offsets(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 	return NULL;
 }
 
-static const char *
-check_vers(const SiftAuxPart *p, const uint8 *sec, uint64 len)
+/* The rows whose versions SEC_VERS keeps: those of the granules neither frozen nor of one transaction and command */
+static uint64
+vers_rows(const SiftAuxPart *p)
 {
 	uint64		rows = 0;
 
 	for (uint32 g = 0; g < p->ngranules; g++)
 		if (!(p->dir[g].flags & (SIFT_GDESC_ALL_FROZEN | SIFT_GDESC_SINGLE_XACT)))
 			rows += p->dir[g].nrows;
-	return len == rows * sizeof(SiftRowVer) ? NULL : "the row versions are not one for each row of the granules that keep them";
+	return rows;
+}
+
+static const char *
+check_vers(const SiftAuxPart *p, const uint8 *sec, uint64 len)
+{
+	return len == vers_rows(p) * sizeof(SiftRowVer) ? NULL : "the row versions are not one for each row of the granules that keep them";
 }
 
 /* Entries of size bytes whose first uint32 is a granule and next uint16 a column: inside the part and by ascending granule */
@@ -136,7 +144,7 @@ check_key_marks(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 	const char *err;
 
 	if (p->km_spec == NULL)
-		return "the part has key marks and the index has no key they can be of";
+		return "the part has key marks and its sort order has no key they can be of";
 	err = sift_key_marks_open(sec, len, p->km_spec, p->ngranules, &km);
 	return err != NULL ? err : sift_key_marks_check(&km);
 }
@@ -145,19 +153,27 @@ static const char *
 check_dicts(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 {
 	uint32		hdr[2];
+	uint64		table;
 
 	if (len < sizeof(hdr))
 		return "the dictionaries are shorter than their header";
 	memcpy(hdr, sec, sizeof(hdr));
-	if (!sift_range_within(sizeof(hdr), (uint64) hdr[0] * sizeof(SiftDictsEntry), len))
-		return "the directory of the dictionaries is past their end";
+	table = sizeof(hdr) + (uint64) hdr[0] * sizeof(SiftDictsEntry);
+	if (hdr[0] > p->ncols || table > len)
+		return "the directory of the dictionaries has more entries than the part has columns, or is past their end";
 	for (uint32 i = 0; i < hdr[0]; i++)
 	{
 		SiftDictsEntry e;
+		SiftDictKind kind;
 
 		memcpy(&e, sec + sizeof(hdr) + (uint64) i * sizeof(e), sizeof(e));
-		if (e.col >= p->ncols || SIFT_DICT_ENTRY_KIND(e.nchunks) > SIFT_DICT_KIND_ZSTD || !sift_range_within(e.off, e.len, len))
-			return "a dictionary names a column or a kind the part does not have, or lies past their end";
+		kind = SIFT_DICT_ENTRY_KIND(e.nchunks);
+		if (e.col >= p->ncols || kind > SIFT_DICT_KIND_ZSTD || e.off < table || !sift_range_within(e.off, e.len, len))
+			return "a dictionary names a column or a kind the part does not have, or lies outside its bytes";
+		if (kind == SIFT_DICT_KIND_STR && e.n == 0)
+			return "a dictionary of strings holds none";
+		if (kind == SIFT_DICT_KIND_ZSTD && (e.len != e.n || e.len < SIFT_ZSTD_DICT_MIN_BYTES || e.len > SIFT_ZSTD_DICT_MAX_BYTES))
+			return "a zstd dictionary has a length this build does not read";
 	}
 	return NULL;
 }
@@ -228,8 +244,9 @@ check_cells_dist(const SiftPreaggSecHdr *h, const SiftPreaggCubeDesc *cd, const 
 			SiftPreaggDistRef ref;
 
 			memcpy(&ref, sec + cd->cells_off + (i + 1) * csize - (uint64) (nd - d) * sizeof(ref), sizeof(ref));
-			if ((ref.mode & SIFT_PDIST_MODE_MASK) > SIFT_PDIST_OVERFLOW ||
-				(ref.len > 0 && (h->dist_off == 0 || !sift_range_within(h->dist_off + (uint64) ref.off, ref.len, len))))
+			if (ref.mode > SIFT_PDIST_OVERFLOW)
+				return "a set of distinct values of the pre-aggregates has a mode this build does not read";
+			if (ref.len > 0 && (h->dist_off == 0 || !sift_range_within(ref.off, ref.len, len - h->dist_off)))
 				return "a set of distinct values of the pre-aggregates lies past their end";
 		}
 	return NULL;
@@ -253,6 +270,8 @@ check_preagg(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 		const char *err;
 
 		memcpy(&cd, sec + h.cubes_off + (uint64) k * sizeof(cd), sizeof(cd));
+		if (cd.bin_meas > cd.nmeasures || (cd.bin_meas != 0 && (!isfinite(cd.bin_cut[0]) || !isfinite(cd.bin_cut[1]) || !(cd.bin_cut[0] < cd.bin_cut[1]))))
+			return "a cube of the pre-aggregates has bins of no measure or cuts that are not finite and ascending";
 		if (cd.ndims > SIFT_PREAGG_MAX_DIMS || cd.nmeasures > SIFT_PREAGG_MAX_MEAS || cd.ndistinct > SIFT_PREAGG_MAX_DIST ||
 			!sift_range_within(cd.gran_dir_off, ((uint64) h.ngranules + 1) * sizeof(uint32), len))
 			return "a cube of the pre-aggregates lies past their end";
@@ -295,6 +314,12 @@ sift_aux_checked(uint16 tag)
 		if (checks[i].tag == tag)
 			return true;
 	return false;
+}
+
+const char *
+sift_aux_check_absent(const SiftAuxPart *p, uint16 tag)
+{
+	return tag == SEC_VERS && vers_rows(p) > 0 ? "the part has no row versions and some of its granules keep them" : NULL;
 }
 
 const char *

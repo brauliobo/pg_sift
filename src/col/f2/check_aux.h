@@ -16,11 +16,14 @@ typedef struct SiftAuxPart
 	uint32		ngranules;
 	uint16		ncols;
 	const SiftGranuleDesc *dir;
-	const SiftKeySpec *km_spec;	/* the key of the marks the reader opens them with; NULL: the index has no such key */
+	const SiftKeySpec *km_spec;	/* the key of the marks, of the sort order of the part; NULL: it sorts by no such key */
 } SiftAuxPart;
 
 /* What is wrong with section tag of the part, NULL when nothing is or the tag is not one checked here */
 extern const char *sift_aux_check(const SiftAuxPart *p, uint16 tag, const void *sec, uint64 len);
+
+/* What is wrong with the part having no section tag, NULL when nothing is: granules that keep row versions need SEC_VERS */
+extern const char *sift_aux_check_absent(const SiftAuxPart *p, uint16 tag);
 
 /* Whether sift_aux_check validates section tag, for its caller to read it */
 extern bool sift_aux_checked(uint16 tag);
