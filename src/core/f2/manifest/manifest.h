@@ -207,6 +207,20 @@ typedef struct SiftPartDesc
 
 #define SIFT_PARTDESC_LEGACY_SIZE 224
 #define SIFT_PARTLIST_FLAG_GRANULES (UINT16_C(1) << 1)
+#define SIFT_PARTLIST_FLAG_DELTA	(UINT16_C(1) << 2)	/* Format 2.1 append-only manifest delta page (SIFT_F21_LOG_MANIFEST) */
+#define SIFT_PARTLIST_DELTA_MAX_DEPTH 64
+
+typedef struct SiftPartListDeltaHdr
+{
+	uint64		prev_gen;		/* manifest_gen of next_blk (0 when next_blk == InvalidBlockNumber) */
+	uint16		delta_depth;	/* 1 for first delta over checkpoint, +1 per prepended delta */
+	uint16		ndrop;			/* dropped part_gen count following this header */
+	uint16		nadd;			/* added SiftPartDesc count following drops */
+	uint16		nupdate;		/* updated SiftPartDesc count following adds */
+	uint32		pad[4];
+} SiftPartListDeltaHdr;
+
+StaticAssertDecl(sizeof(SiftPartListDeltaHdr) == 32, "SiftPartListDeltaHdr must be 32 bytes");
 
 StaticAssertDecl(offsetof(SiftPartDesc, ngranules) == SIFT_PARTDESC_LEGACY_SIZE, "legacy part descriptor prefix");
 StaticAssertDecl(sizeof(SiftPartDesc) == 312, "SiftPartDesc must be 312 bytes");

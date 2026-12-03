@@ -36,6 +36,8 @@ typedef struct SiftAggProjCtx
  * metapage are read until they are of one version: from there on a commit of any other backend cannot change what the statement reads, so nothing has to be checked after the scan.
  */
 extern bool sift_agg_proj_ctx_open(SiftAggProjCtx *c, const SiftAggProjHost *h, SiftProjKind kind);
+/* Read-only plan-time open: never flushes staged rows or L0 slabs. */
+extern bool sift_agg_proj_ctx_open_plan(SiftAggProjCtx *c, const SiftAggProjHost *h, SiftProjKind kind);
 
 /* The cheapest source for the query: ch->cand indexes c->src, -1 for the relation */
 extern SiftAggProjChoice sift_agg_proj_ctx_choose(const SiftAggProjCtx *c, const SiftAggProjQuery *q);

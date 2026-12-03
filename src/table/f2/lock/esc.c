@@ -776,13 +776,16 @@ sift_esc_should_escalate(const RelFileLocator *loc, uint64 part_id, LockTupleMod
 {
 	const SiftLocalLock *pl = find_lock(loc, part_id),
 			   *rl = find_lock(loc, SIFT_ESC_PART_ALL);
+	uint32		part_cap,
+				rel_cap;
 
 	if (pglm || stripe_full)
 		return true;
 	if ((rl->esc_mode >= 0 && (int) mode > rl->esc_mode) || (pl->esc_mode >= 0 && (int) mode > pl->esc_mode))
 		return true;
-	return (pl->tier1_rows >= sift_limit(rowlock_escalate_at, SIFT_ROWLOCK_ESCALATE_AT) && pl->tier1_rows >= pl->retry_at) ||
-		(rl->tier1_rows >= rel_row_cap() && rl->tier1_rows >= rl->retry_at);
+	sift_esc_eff_caps(rel_row_cap(), &part_cap, &rel_cap);
+	return (pl->tier1_rows >= part_cap && pl->tier1_rows >= pl->retry_at) ||
+		(rl->tier1_rows >= rel_cap && rl->tier1_rows >= rl->retry_at);
 }
 
 /* ---- holding a partition or a relation ---- */
@@ -843,7 +846,8 @@ sift_esc_promote(Relation rel, uint64 part_id, uint32 nparts, LockTupleMode mode
 {
 	SiftLocalLock *rl = lock_of(rel, SIFT_ESC_PART_ALL);
 	SiftLocalLock *pl = lock_of(rel, part_id);
-	bool		whole = rl->esc_mode >= 0 || rl->n_esc_parts >= SIFT_ROWLOCK_PART_TO_REL_AT || nparts <= 1;
+	bool		whole = rl->esc_mode >= 0 || rl->n_esc_parts >= SIFT_ROWLOCK_PART_TO_REL_AT ||
+		sift_esc_allow_rel_whole(nparts, stripe_full, pglm);
 	SiftLocalLock *t = whole ? rl : pl;
 	LockTupleMode esc_mode = (LockTupleMode) Max(Max((int) mode, t->held_max), t->esc_mode);
 	bool		must = stripe_full || pglm || (t->esc_mode >= 0 && (int) mode > t->esc_mode);
@@ -990,7 +994,6 @@ sift_esc_xact_end(XactEvent event)
 	lock_ix = NULL;
 	sublog = NULL;
 	sub_bucket = NULL;
-	nlocks = caplocks = ixcap = 0;
-	nsub = capsub = 0;
+	nlocks = caplocks = ixcap = nsub = capsub = 0;
 	pglm = false;
 }

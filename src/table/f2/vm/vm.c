@@ -906,9 +906,12 @@ sift_tbl_vm_vacuum(Relation rel, FullTransactionId oldest, FullTransactionId fre
 	uint32		now_orphans;
 	bool		orphan_flag;
 
-	if (!sift_tbl_vm_active(rel))
+	const bool	vm_on = sift_tbl_vm_active(rel);
+
+	if (rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP || RecoveryInProgress())
 		return;
-	(void) sift_ttl_rearm_rocompat(rel);
+	if (vm_on)
+		(void) sift_ttl_rearm_rocompat(rel);
 	if (!vm_plan_start(rel, &plan, &meta))
 		return;
 	now_orphans = sift_shm_tid_vm_orphan_read(&rel->rd_locator);
@@ -922,73 +925,58 @@ sift_tbl_vm_vacuum(Relation rel, FullTransactionId oldest, FullTransactionId fre
 	MemoryContextSwitchTo(old);
 	if (plan.incomplete)
 	{
-		ereport(WARNING, (errmsg("the visibility map of \"%s\" is left as it was: the parts take more memory than this VACUUM has", RelationGetRelationName(rel)),
-						  errhint("Raise maintenance_work_mem.")));
-		if (now_orphans != 0 && !(meta.state_flags & SIFT_META_FLAG_VM_ORPHANS))
-			sift_vm_store_counts(rel, false, 0, 0, 0, SIFT_META_FLAG_VM_ORPHANS, 0);
+		if (vm_on)
+		{
+			ereport(WARNING, (errmsg("the visibility map of \"%s\" is left as it was: the parts take more memory than this VACUUM has", RelationGetRelationName(rel)),
+							  errhint("Raise maintenance_work_mem.")));
+			if (now_orphans != 0 && !(meta.state_flags & SIFT_META_FLAG_VM_ORPHANS))
+				sift_vm_store_counts(rel, false, 0, 0, 0, SIFT_META_FLAG_VM_ORPHANS, 0);
+		}
 	}
 	else
 	{
-		const Size	row_bytes = sizeof(VmPartial) + SIFT_TBL_OFFMASK_WORDS * sizeof(uint64);
-		VmPartials	partial = {.max = Min(Max(budget / 4 / row_bytes, 1), MaxAllocSize / row_bytes)};
-		bool		need_sweep = orphan_flag && !(already_swept && now_orphans == seen_orphans);
-		VmFlushCtx	fc = {.rel = rel,.store = store,.plan = &plan,.partial = &partial,.indexes = indexes,.nindexes = nindexes,.stats = stats,.bstrategy = bstrategy,.sweep = need_sweep};
-		uint32		set_flags = 0,
-					clear_flags = 0;
-		VmSweep		sw = {0};
+		if (vm_on)
+		{
+			const Size	row_bytes = sizeof(VmPartial) + SIFT_TBL_OFFMASK_WORDS * sizeof(uint64);
+			VmPartials	partial = {.max = Min(Max(budget / 4 / row_bytes, 1), MaxAllocSize / row_bytes)};
+			bool		need_sweep = orphan_flag && !(already_swept && now_orphans == seen_orphans);
+			VmFlushCtx	fc = {.rel = rel,.store = store,.plan = &plan,.partial = &partial,.indexes = indexes,.nindexes = nindexes,.stats = stats,.bstrategy = bstrategy,.sweep = need_sweep};
+			uint32		set_flags = 0, clear_flags = 0;
+			VmSweep		sw = {0};
 
-		plan_prepare(&plan);
-		MemoryContextSwitchTo(cx);
-		if (!(meta.common.ro_compat_flags & SIFT_ROCOMPAT_TABLE_VM))
-			sift_vm_store_counts(rel, false, 0, 0, 0, 0, 0);
-		for (uint64 base = sweep_next_base(&plan, &sw, 0); base < plan.limit; base = sweep_next_base(&plan, &sw, base + SIFT_VM_BLOCKS_PER_PAGE))
-		{
-			sift_vacuum_delay_point();
-			if (base < win.base || base >= win.base + win.nvblocks)
-				window_open(&win, (base / win.nvblocks) * win.nvblocks);
-			total += set_page(rel, store, &plan, &sw, base, &win, &partial, &fc, old, NULL);
+			plan_prepare(&plan);
+			MemoryContextSwitchTo(cx);
+			if (!(meta.common.ro_compat_flags & SIFT_ROCOMPAT_TABLE_VM))
+				sift_vm_store_counts(rel, false, 0, 0, 0, 0, 0);
+			for (uint64 base = sweep_next_base(&plan, &sw, 0); base < plan.limit; base = sweep_next_base(&plan, &sw, base + SIFT_VM_BLOCKS_PER_PAGE))
+			{
+				sift_vacuum_delay_point();
+				if (base < win.base || base >= win.base + win.nvblocks)
+					window_open(&win, (base / win.nvblocks) * win.nvblocks);
+				total += set_page(rel, store, &plan, &sw, base, &win, &partial, &fc, old, NULL);
+			}
+			if (sw.active != NULL)
+				pfree(sw.active);
+			flush_partial(&fc, old);
+			MemoryContextSwitchTo(old);
+			visibilitymap_count(rel, &all_visible, &all_frozen);
+			if (plan.floor >= Min(plan.limit, sift_lease_vblock_cursor(&rel->rd_locator)))
+			{
+				sift_shm_tid_vm_orphan_clear(&rel->rd_locator, now_orphans);
+				clear_flags = SIFT_META_FLAG_VM_ORPHANS;
+			}
+			else if (now_orphans != 0)
+				set_flags = SIFT_META_FLAG_VM_ORPHANS;
+			sift_vm_store_counts(rel, true, all_visible, all_frozen, total, set_flags, clear_flags);
 		}
-		if (sw.active != NULL)
-			pfree(sw.active);
-		flush_partial(&fc, old);
-		MemoryContextSwitchTo(old);
-		visibilitymap_count(rel, &all_visible, &all_frozen);
-		if (plan.floor >= Min(plan.limit, sift_lease_vblock_cursor(&rel->rd_locator)))
+		if (plan.floor > 0 && (!orphan_flag || already_swept || nindexes == 0))
 		{
-			sift_shm_tid_vm_orphan_clear(&rel->rd_locator, now_orphans);
-			clear_flags = SIFT_META_FLAG_VM_ORPHANS;
+			int nocc = plan.clean.n + plan.unfit.n;
+			SiftVmClearRange *occ = MemoryContextAlloc(cx, Max(nocc, 1) * sizeof(SiftVmClearRange));
+			for (int i = 0; i < plan.clean.n; i++) occ[i] = (SiftVmClearRange) {plan.clean.v[i].lo, plan.clean.v[i].hi};
+			for (int i = 0; i < plan.unfit.n; i++) occ[plan.clean.n + i] = (SiftVmClearRange) {plan.unfit.v[i].lo, plan.unfit.v[i].hi};
+			sift_tbl_vm_recycle_sweep(rel, Min(plan.floor, plan.limit), occ, nocc);
 		}
-		else if (now_orphans != 0)
-			set_flags = SIFT_META_FLAG_VM_ORPHANS;
-		sift_vm_store_counts(rel, true, all_visible, all_frozen, total, set_flags, clear_flags);
 	}
 	MemoryContextDelete(cx);
-}
-
-void
-sift_tbl_vm_fractions(Relation rel, BlockNumber nblocks, BlockNumber *allvisible, BlockNumber *allfrozen, double *allvisfrac)
-{
-	SiftShmIndexMeta peek;
-	SiftColMetaPageData meta;
-	double		total,
-				visible,
-				frozen;
-
-	*allvisible = *allfrozen = 0;
-	*allvisfrac = 0.0;
-	if (!sift_vm_rmgr_active())
-		return;
-	if (!sift_shm_manifest_peek(&rel->rd_locator, &peek))
-	{
-		meta = sift_col_meta_read(rel);
-		peek = sift_col_meta_shm(rel, &meta);
-	}
-	total = (double) peek.vm_total_vblocks;
-	visible = peek.vm_all_visible_vblocks;
-	frozen = peek.vm_all_frozen_vblocks;
-	if (total <= 0)
-		return;
-	*allvisfrac = Min(visible / total, 1.0);
-	*allvisible = (BlockNumber) rint(nblocks * *allvisfrac);
-	*allfrozen = (BlockNumber) rint(nblocks * Min(frozen / total, *allvisfrac));
 }

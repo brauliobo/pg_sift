@@ -149,8 +149,19 @@ vblock_chunk(void *arg, uint64 want, uint64 *got)
 static void
 tid_refill(Relation rel, SiftTblTidPool *p, uint64 vblocks, uint64 min)
 {
-	uint64		got;
+	uint64		got = 0;
+	BlockNumber recycled = sift_tbl_vm_recycle_pop(rel, vblocks, &got);
 
+	if (recycled != InvalidBlockNumber && got >= min)
+	{
+		p->next_vblock = recycled;
+		p->end_vblock = (uint64) recycled + got;
+		p->next_off = FirstOffsetNumber;
+		sift_tbl_vm_lease_set(rel, p->next_vblock);
+		return;
+	}
+	if (recycled != InvalidBlockNumber && got > 0)
+		sift_tbl_vm_recycle_push(rel, recycled, (uint32) got);
 	p->next_vblock = sift_lease_take(SIFT_LEASE_VBLOCK, &rel->rd_locator, vblocks, min, vblock_chunk, rel, &got);
 	p->end_vblock = p->next_vblock + got;
 	p->next_off = FirstOffsetNumber;

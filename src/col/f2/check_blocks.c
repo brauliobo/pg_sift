@@ -268,19 +268,22 @@ claim_partition(BlockMap *m, const SiftPartitionEntry *e)
 	SiftPartDesc *parts;
 	int			np;
 	uint32		listed = 0;
+	bool		has_delta = false;
 
 	for (BlockNumber blk = e->manifest_blk; blk != InvalidBlockNumber;)
 	{
 		Page		p = read_page(m, blk, SIFT_PT_PARTLIST, SIFT_PARTLIST_MAGIC, true, "part list page");
 		const SiftPartListPageData *l = (const SiftPartListPageData *) SiftPageGetData(p);
+		bool		delta = (l->flags & SIFT_PARTLIST_FLAG_DELTA) != 0;
 
-		if (l->part_id != e->part_id || l->nparts == 0 || (listed += l->nparts) > e->nparts)
+		has_delta |= delta;
+		if (l->part_id != e->part_id || (!delta && l->nparts == 0) || (!has_delta && (listed += l->nparts) > e->nparts))
 			SIFT_CORRUPT(m->rel, "The part list page at block %u is not partition %llu's.", blk, (unsigned long long) e->part_id);
 		claim(m, OWN_LIST, blk, 1);
 		blk = l->next_blk;
 		pfree(p);
 	}
-	if (listed != e->nparts)
+	if (!has_delta && listed != e->nparts)
 		SIFT_CORRUPT(m->rel, "Partition %llu lists %u parts and its entry counts %u.", (unsigned long long) e->part_id, listed, (unsigned) e->nparts);
 	parts = sift_manifest_read_parts(m->rel, e, &np);
 	for (int i = 0; i < np; i++)

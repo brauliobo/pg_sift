@@ -9,7 +9,11 @@
 #include "agg/engine.h"
 #include "core/store/ops.h"
 #include "col/f2/agg/proj/host.h"
+#include "col/f2/agg/proj/proj.h"
 #include "col/f2/proj/proj.h"
+
+/* Translate a SiftAggSpec + host predicates into a SiftAggProjQuery; false when unsupported by projections. */
+extern bool sift_agg_proj_query_of(const SiftAggProjHost *h, const SiftAggSpec *spec, SiftAggProjQuery *q);
 
 /* false: no projection answers the statement, read the relation (nothing was changed); true: the groups are in out, allocated in cx. h->preds are the statement's predicates. */
 extern bool sift_agg_proj_serve_agg(const SiftAggProjHost *h, const SiftAggSpec *spec, MemoryContext cx, SiftProjResult *out);

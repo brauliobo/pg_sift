@@ -21,28 +21,26 @@
 #include "col/f2/f2.h"
 #include "col/f2/part/pin_scan.h"
 #include "col/f2/uniq/parts.h"
+#include "col/f2/uniq/persist.h"
 #include "col/granule/granule.h"
 #include "core/cachebudget.h"
 #include "core/hash.h"
 #include "core/memtrack.h"
 
-#define PART_ROWS_MAX	16384		/* a part of more rows is read by the scan: the keys of a compacted part are not worth the heap reads */
-#define COVERED_MAX		4096
-#define STALE_SLACK		4096
-#define BLOOM_BITS_PER_KEY	16
-#define BLOOM_PROBES	4
-#define UNION_BLOCK_WORDS	8		/* a block of the filter of the index is a cache line */
-#define UNION_BLOCKS_MIN	1024
-#define UNION_BLOCKS_MAX	65536
-#define UNION_BITS_PER_KEY	8		/* the keys it takes: its bits over this, so that a tag it does not hold is wrongly found in 3 of 100 */
+#define PART_ROWS_MAX			1048576	/* cover large compacted parts up to 1M rows via persistent per-part Bloom */
+#define DIRECT_ROWS_THRESHOLD	16384	/* parts above this keep a persisted per-part Bloom without retaining raw tag arrays */
+#define COVERED_MAX				4096
+#define STALE_SLACK				4096
+#define BLOOM_BITS_PER_KEY		16
+#define BLOOM_LARGE_BITS_PER_KEY 8
+#define BLOOM_MAX_BYTES			(1024U * 1024U)
+#define BLOOM_PROBES			4
+#define UNION_BLOCK_WORDS		8		/* a block of the filter of the index is a cache line */
+#define UNION_BLOCKS_MIN		1024
+#define UNION_BLOCKS_MAX		262144
+#define UNION_BITS_PER_KEY		8		/* the keys it takes: its bits over this, so that a tag it does not hold is wrongly found in 3 of 100 */
 
-/* A part by what names it: its generation, and the block and first transaction that tell a part of a file that began again from one of the same generation */
-typedef struct PartId
-{
-	uint64		gen;
-	uint64		xmin;
-	BlockNumber blk;
-} PartId;
+typedef SiftUniqPartId PartId;
 
 typedef struct Covered
 {
@@ -68,6 +66,7 @@ typedef struct Filter
 	bool		tombstone;		/* collapsed to a 128 B tombstone after !sift_cache_commit() */
 	bool		parts_fp_valid;
 	bool		all_covered;
+	bool		has_direct;		/* true when any covered part uses direct per-part Bloom (tags == NULL) */
 	int			tomb_budget_kb;
 	int			npartitions;
 	Covered    *covered;		/* ascending by generation */
@@ -164,10 +163,11 @@ bloom_bit(uint32 tag, int j, uint32 mask)
 static uint64 *
 bloom_make(Filter *f, const uint32 *tags, uint32 n, Size extra_bytes, uint32 *mask)
 {
+	const uint64 bpk = n > DIRECT_ROWS_THRESHOLD * 4 ? BLOOM_LARGE_BITS_PER_KEY : BLOOM_BITS_PER_KEY;
 	uint64		bits = 64;
 	uint64	   *words;
 
-	while (bits < (uint64) n * BLOOM_BITS_PER_KEY)
+	while (bits < (uint64) n * bpk && bits / 8 < BLOOM_MAX_BYTES)
 		bits <<= 1;
 	if (!sift_cache_room(bits / 8 + extra_bytes))
 		return NULL;
@@ -283,28 +283,59 @@ read_part(Relation index, Relation heap, uint64 partition_id, const SiftPartDesc
 static bool
 cover(Filter *f, Relation index, Relation heap, uint64 partition_id, int partition, int part_idx, const SiftPartDesc *d, SiftUniqSlabKeyFn key_fp, void *arg, Covered *c)
 {
+	const PartId id = part_id(d);
+	const bool	large = d->nrows > DIRECT_ROWS_THRESHOLD;
 	PartTags	tags = {.cap = d->nrows};
 	bool		ok;
 	Size		tag_bytes;
 
-	tags.tag = palloc(Max(tags.cap, 1) * sizeof(uint32));
-	ok = read_part(index, heap, partition_id, d, key_fp, arg, &tags);
-	ok = ok && f->count + tags.n <= union_capacity(f);
-	tag_bytes = (Size) Max(tags.n, 1) * sizeof(uint32);
-	c->bloom = ok ? bloom_make(f, tags.tag, tags.n, tag_bytes, &c->mask) : NULL;
-	ok = c->bloom != NULL;
-	if (ok)
+	if (large && sift_uniq_persist_load(&index->rd_locator, &id, f->cx, &c->bloom, &c->mask, &c->ntags))
 	{
-		c->tags = MemoryContextAlloc(f->cx, tag_bytes);
-		if (tags.n > 0)
-			memcpy(c->tags, tags.tag, tags.n * sizeof(uint32));
-		c->ntags = tags.n;
-		for (uint32 i = 0; i < tags.n; i++)
-			union_put(f, tags.tag[i]);
-		c->id = part_id(d);
+		c->tags = NULL;
+		c->id = id;
 		c->partition = partition;
 		c->part_idx = part_idx;
 		c->desc = *d;
+		f->has_direct = true;
+		return true;
+	}
+	tags.tag = palloc(Max(tags.cap, 1) * sizeof(uint32));
+	ok = read_part(index, heap, partition_id, d, key_fp, arg, &tags);
+	if (large)
+	{
+		c->bloom = ok ? bloom_make(f, tags.tag, tags.n, 0, &c->mask) : NULL;
+		ok = c->bloom != NULL;
+		if (ok)
+		{
+			sift_uniq_persist_store(&index->rd_locator, &id, c->bloom, c->mask, tags.n);
+			c->tags = NULL;
+			c->ntags = tags.n;
+			c->id = id;
+			c->partition = partition;
+			c->part_idx = part_idx;
+			c->desc = *d;
+			f->has_direct = true;
+		}
+	}
+	else
+	{
+		ok = ok && f->count + tags.n <= union_capacity(f);
+		tag_bytes = (Size) Max(tags.n, 1) * sizeof(uint32);
+		c->bloom = ok ? bloom_make(f, tags.tag, tags.n, tag_bytes, &c->mask) : NULL;
+		ok = c->bloom != NULL;
+		if (ok)
+		{
+			c->tags = MemoryContextAlloc(f->cx, tag_bytes);
+			if (tags.n > 0)
+				memcpy(c->tags, tags.tag, tags.n * sizeof(uint32));
+			c->ntags = tags.n;
+			for (uint32 i = 0; i < tags.n; i++)
+				union_put(f, tags.tag[i]);
+			c->id = id;
+			c->partition = partition;
+			c->part_idx = part_idx;
+			c->desc = *d;
+		}
 	}
 	f->full |= !ok;
 	pfree(tags.tag);
@@ -352,6 +383,8 @@ union_reset(Filter *f, uint32 blocks, const Covered *keep, int nkeep)
 		cap = union_capacity(f);
 		for (int k = 0; k < nkeep && !f->full; k++)
 		{
+			if (keep[k].tags == NULL)
+				continue;
 			if (f->count + keep[k].ntags > cap)
 			{
 				f->full = true;
@@ -483,7 +516,8 @@ refresh(Filter *f, Relation index, Relation heap, const SiftPlanSnapshot *plan, 
 
 			if (!eligible(d))
 				continue;
-			rows += d->nrows;
+			if (d->nrows <= DIRECT_ROWS_THRESHOLD)
+				rows += d->nrows;
 			if (n < COVERED_MAX)
 			{
 				PartId		id = part_id(d);
@@ -516,6 +550,9 @@ refresh(Filter *f, Relation index, Relation heap, const SiftPlanSnapshot *plan, 
 	f->covered = MemoryContextAlloc(f->cx, Max(n, 1) * sizeof(Covered));
 	memcpy(f->covered, now, n * sizeof(Covered));
 	f->ncovered = n;
+	f->has_direct = false;
+	for (int k = 0; k < n; k++)
+		f->has_direct |= f->covered[k].tags == NULL;
 	pfree(now);
 	build_rest_partlists(f, plan);
 	f->parts_fp = pfp;
@@ -729,5 +766,13 @@ sift_uniq_parts_prune(Relation index, Relation heap, const SiftPlanSnapshot *pla
 		build_rest_partlists(f, plan);
 	if (f->full && f->ncovered == 0)
 		return plan;
-	return f->ubits != NULL && union_has(f, tag) ? narrowed(f, plan, tag, cx) : shallow_snapshot(plan, f->rest_partlists, cx);
+	{
+		bool		hit = f->ubits != NULL && union_has(f, tag);
+
+		if (!hit && f->has_direct)
+			for (int i = 0; i < f->ncovered && !hit; i++)
+				if (f->covered[i].tags == NULL && bloom_has(&f->covered[i], tag))
+					hit = true;
+		return hit ? narrowed(f, plan, tag, cx) : shallow_snapshot(plan, f->rest_partlists, cx);
+	}
 }

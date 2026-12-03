@@ -117,16 +117,21 @@ settle_slabs(const SiftAggProjHost *h)
 	return true;
 }
 
-bool
-sift_agg_proj_ctx_open(SiftAggProjCtx *c, const SiftAggProjHost *h, SiftProjKind kind)
+static bool
+ctx_open_common(SiftAggProjCtx *c, const SiftAggProjHost *h, SiftProjKind kind, bool readonly)
 {
 	SiftProjDef *defs;
 	int			ndefs;
 
 	*c = (SiftAggProjCtx) {.h = h};
-	if (!RecoveryInProgress() && sift_stage_has_pending(h->rel))
-		sift_stage_flush(h->rel);
-	if (!settle_slabs(h) || !pin_version(c))
+	if (!readonly)
+	{
+		if (!RecoveryInProgress() && sift_stage_has_pending(h->rel))
+			sift_stage_flush(h->rel);
+		if (!settle_slabs(h))
+			return false;
+	}
+	if (!pin_version(c))
 		return false;
 	c->cols = sift_proj_columns_of_store(h->rel, h->store);
 	defs = sift_proj_defs_load(h->rel, &c->cols, &ndefs);
@@ -135,6 +140,18 @@ sift_agg_proj_ctx_open(SiftAggProjCtx *c, const SiftAggProjHost *h, SiftProjKind
 		return false;
 	c->nsrc = sources(c, defs, ndefs, kind, &c->src);
 	return c->nsrc > 0;
+}
+
+bool
+sift_agg_proj_ctx_open(SiftAggProjCtx *c, const SiftAggProjHost *h, SiftProjKind kind)
+{
+	return ctx_open_common(c, h, kind, false);
+}
+
+bool
+sift_agg_proj_ctx_open_plan(SiftAggProjCtx *c, const SiftAggProjHost *h, SiftProjKind kind)
+{
+	return ctx_open_common(c, h, kind, true);
 }
 
 /* The key_order of the relation as a sort spec: what its own parts give the statement for nothing, so that a projection is chosen only when it gives more */

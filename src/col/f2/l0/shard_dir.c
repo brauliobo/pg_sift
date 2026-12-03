@@ -555,8 +555,8 @@ note_flush(const SiftL0ShardDirData *d, SiftL0ShardShm *shm)
 		rows += d->slab_rows[s];
 		pages += d->slab_pages[s];
 	}
-	want = pages >= 2 * SIFT_L0_SLAB_MAX_PAGES ? SIFT_L0_FLUSH_NOW :
-		(rows >= 2 * sift_limit(l0_slab_flush_rows, SIFT_L0_SLAB_FLUSH_ROWS) || pages >= SIFT_L0_SLAB_MAX_PAGES) ? SIFT_L0_FLUSH_ASYNC : SIFT_L0_FLUSH_NONE;
+	want = pages >= SIFT_L0_SLAB_ADAPT_MAX_PAGES ? SIFT_L0_FLUSH_NOW :
+		(rows >= 2 * sift_limit(l0_slab_flush_rows, SIFT_L0_SLAB_FLUSH_ROWS) || pages >= SIFT_L0_SLAB_WATCHDOG_PAGES) ? SIFT_L0_FLUSH_ASYNC : SIFT_L0_FLUSH_NONE;
 	cur = pg_atomic_read_u32(&shm->flush_wanted);
 	while (cur < SIFT_L0_FLUSH_RUNNING && want > cur && !pg_atomic_compare_exchange_u32(&shm->flush_wanted, &cur, want))
 		;

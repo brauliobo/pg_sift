@@ -178,7 +178,8 @@ mark_small_if_adj(ClassItem *items, const uint32 *p2i, const SiftGranuleDesc *di
 static bool
 init_inputs(SiftHybridCtx *hx, const SiftPartDesc *const *at, SiftPart *const *parts_in, const SiftCompactDead *deads)
 {
-	static const uint16 forbid[] = {SEC_PREAGG_SUPER, SEC_PREAGG_ROLLUP, SEC_PREAGG_EXCEPT, SEC_SETS, SEC_HLL, SEC_KTAB, SEC_RUNS, SEC_ROW_PACK};
+	/* Only SEC_ROW_PACK requires full row-pack rebuild; optional legacy aux sections do not block hybrid. */
+	static const uint16 forbid[] = {SEC_ROW_PACK};
 	Relation	rel = hx->rel;
 	int			nc = hx->spec->ncols;
 	int			dom = -1;
@@ -232,15 +233,12 @@ init_inputs(SiftHybridCtx *hx, const SiftPartDesc *const *at, SiftPart *const *p
 		in->tstride_sec = sift_part_read_section(rel, in->part, SEC_GRANULE_TSTRIDE, &in->tstride_len);
 		hx->has_tstride |= in->tstride_sec != NULL;
 		hx->any_tid_hash |= sift_part_section(in->part, SEC_TID_HASH) != NULL;
-		if (at[i]->level >= SIFT_MAX_PART_LEVEL && at[i]->nrows > best_l2)
+		if (!in->force_rewrite && (!hx->spec->preagg || in->pp != NULL))
 		{
-			best_l2 = at[i]->nrows;
-			dom = i;
-		}
-		if (at[i]->nrows > best_any && best_l2 == 0)
-		{
-			best_any = at[i]->nrows;
-			dom = i;
+			if (at[i]->level >= SIFT_MAX_PART_LEVEL && at[i]->nrows > best_l2)
+				best_l2 = at[i]->nrows, dom = i;
+			if (at[i]->nrows > best_any && best_l2 == 0)
+				best_any = at[i]->nrows, dom = i;
 		}
 	}
 	hx->dp.dominant = dom >= 0 ? dom : 0;
@@ -323,7 +321,7 @@ classify_granules(SiftHybridCtx *hx, ClassItem **out_items, uint32 *out_total)
 		{
 			bool		ep_ok = true;
 			bool		rew = in->force_rewrite || !in->km_ok || !preagg_ok ||
-				!(in->dir[g].flags & SIFT_GDESC_ALL_FROZEN) ||
+				!sift_hybrid_granule_xid_passable(hx, &in->dir[g]) ||
 				granule_row_dead(&in->dead, g) ||
 				in->tix == NULL || in->tid_end == NULL || in->zones == NULL ||
 				(hx->has_tstride && in->tstride_sec == NULL);
@@ -631,13 +629,14 @@ encode_rew_slice(SiftHybridCtx *hx, SiftRowBuf *rb, int from, int to, int64 epoc
 		if (hx->dp.dicts[c] != NULL && sl.dcode == NULL)
 		{
 			int			nv = sl.group1 > 0 ? (int) (rows.cols[sl.group1 - 1].eoff[to] - rows.cols[sl.group1 - 1].eoff[from]) : cnt;
-			uint32	   *dc = palloc(Max(nv, 1) * sizeof(uint32));
+			uint32	   *dc = sift_hybrid_encode_col_dcodes(hx->dp.dicts[c], &sl, nv);
 
-			for (int r = 0; r < nv; r++)
-				dc[r] = (sl.isnull != NULL && sl.isnull[r]) ? 0 : sift_dict_code(hx->dp.dicts[c], sl.s[r], sl.slen[r]);
-			dcodes[c] = dc;
-			sl.dcode = dc;
-			sl.pdict = hx->dp.dicts[c];
+			if (dc != NULL)
+			{
+				dcodes[c] = dc;
+				sl.dcode = dc;
+				sl.pdict = hx->dp.dicts[c];
+			}
 		}
 		gcols[c] = sl;
 	}
@@ -861,6 +860,7 @@ interleave_side(SiftHybridCtx *hx, const ClassItem *items, uint32 total, SiftRow
 			og->src_g = it->g;
 			og->epoch_id = epoch_id;
 			og->gd = in->dir[it->g];
+			sift_hybrid_pass_freeze_gd(hx, &og->gd, res);
 			og->tix = in->tix[it->g];
 			memcpy(og->key_lo, it->lo, kb);
 			memcpy(og->key_hi, it->hi, kb);
@@ -960,7 +960,9 @@ sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPartDesc *cons
 		MemoryContextDelete(hcx);
 		return false;
 	}
-	outs = MemoryContextAlloc(old, (Size) Max(he.nbuckets, 1) * 2 * sizeof(SiftPartDesc));
+	hx.out_cx = old;
+	hx.out_cap = Max(he.nbuckets, 1) * 4;
+	outs = MemoryContextAlloc(old, (Size) hx.out_cap * sizeof(SiftPartDesc));
 	for (int e = 0; e < he.nbuckets; e++)
 	{
 		uint32		ng_s = 0;

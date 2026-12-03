@@ -83,6 +83,9 @@ sift_pd_set_chain_pages(uint16 flags, uint16 pages)
 
 /* Appends the records to the chain of the partition (created on the first); returns the pages the chain has now */
 extern int	sift_pend_del_append(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec *recs, int n);
+extern void sift_pd_xlog_append(Relation rel, Buffer buf, uint64 gen, uint32 part_id, BlockNumber prev_blk,
+								uint16 take, uint16 held, uint16 add_flags, bool is_new,
+								FullTransactionId min_xid, FullTransactionId max_xid, const SiftPendDelRec *enc);
 
 /* The records as the last of the tail page of the chain at head, registered in x with its buffer locked; false, with nothing registered, when they do not fit it or the chain has the pages that fold it */
 /*

@@ -415,6 +415,12 @@ l2_overlap_epoch_ok(const EpochFilter *ef, const SiftPartDesc *parts, const Sift
 	return cand->time_max[0] >= tmin && cand->time_min[0] <= tmax;
 }
 
+extern void sift_compact_select_l2_overlaps(const SiftPartDesc *const *cands, const int *cand_idx, int ncands,
+											uint64 grp_bytes, uint64 budget, bool *taken,
+											const SiftPartDesc **at, int *n);
+extern int	sift_compact_pick_tiered(const SiftPartDesc *const *cands, const int *cand_idx, int ncands,
+									 uint64 budget, bool *taken, const SiftPartDesc **out_at);
+
 static void
 attach_l2_overlaps(const SiftPartDesc *parts, int nparts, bool cold, bool *taken,
 				   const SiftPartDesc **at, int *n, uint64 budget, const EpochFilter *ef)
@@ -422,8 +428,9 @@ attach_l2_overlaps(const SiftPartDesc *parts, int nparts, bool cold, bool *taken
 	bool		keyed = true;
 	uint8		min_lo[SIFT_BOUND_BYTES],
 				max_hi[SIFT_BOUND_BYTES];
-	uint64		grp_bytes = 0,
-				ov_bytes = 0;
+	uint64		grp_bytes = 0;
+	const SiftPartDesc **cands = NULL;
+	int		   *cand_idx = NULL;
 	int			nov = 0;
 	bool		have_trange = false;
 	int64		tmin = PG_INT64_MAX,
@@ -448,30 +455,50 @@ attach_l2_overlaps(const SiftPartDesc *parts, int nparts, bool cold, bool *taken
 			tmax = Max(tmax, at[i]->time_max[0]);
 		}
 	}
-	for (int i = 0; keyed && i < nparts; i++)
+	if (!keyed)
+		return;
+	cands = palloc(Max(nparts, 1) * sizeof(*cands));
+	cand_idx = palloc(Max(nparts, 1) * sizeof(*cand_idx));
+	for (int i = 0; i < nparts; i++)
 		if (!taken[i] && plannable(&parts[i], SIFT_MAX_PART_LEVEL, cold) &&
 			!(parts[i].flags & SIFT_PART_FLAG_UNKEYED) && !(parts[i].flags & SIFT_PART_FLAG_UNFROZEN) &&
 			l2_overlap_epoch_ok(ef, parts, &parts[i], have_trange, tmin, tmax) &&
 			memcmp(parts[i].key_lo, max_hi, SIFT_BOUND_BYTES) <= 0 &&
 			memcmp(min_lo, parts[i].key_hi, SIFT_BOUND_BYTES) <= 0)
 		{
-			ov_bytes += parts[i].nbytes;
+			cands[nov] = &parts[i];
+			cand_idx[nov] = i;
 			nov++;
 		}
-	if (nov > 0 && grp_bytes + ov_bytes <= budget)
-	{
-		for (int i = 0; i < nparts; i++)
-			if (!taken[i] && plannable(&parts[i], SIFT_MAX_PART_LEVEL, cold) &&
-				!(parts[i].flags & SIFT_PART_FLAG_UNKEYED) && !(parts[i].flags & SIFT_PART_FLAG_UNFROZEN) &&
-				l2_overlap_epoch_ok(ef, parts, &parts[i], have_trange, tmin, tmax) &&
-				memcmp(parts[i].key_lo, max_hi, SIFT_BOUND_BYTES) <= 0 &&
-				memcmp(min_lo, parts[i].key_hi, SIFT_BOUND_BYTES) <= 0)
-			{
-				taken[i] = true;
-				at[(*n)++] = &parts[i];
-			}
-		qsort(at, *n, sizeof(SiftPartDesc *), by_size);
-	}
+	if (nov > 0)
+		sift_compact_select_l2_overlaps(cands, cand_idx, nov, grp_bytes, budget, taken, at, n);
+	pfree(cands);
+	pfree(cand_idx);
+}
+
+static void
+plan_l2_tiered(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *parts, int nparts,
+			   bool *taken, bool cold, const SiftPartDesc **at, uint64 budget, const EpochFilter *ef)
+{
+	const SiftPartDesc **cands = palloc(Max(nparts, 1) * sizeof(*cands));
+	int		   *cand_idx = palloc(Max(nparts, 1) * sizeof(*cand_idx));
+	int			nc = 0,
+				picked;
+
+	for (int i = 0; i < nparts; i++)
+		if (!taken[i] && plannable(&parts[i], SIFT_MAX_PART_LEVEL, cold) &&
+			!(parts[i].flags & SIFT_PART_FLAG_UNFROZEN) && ef_match(ef, parts, &parts[i]) &&
+			parts[i].nbytes < SIFT_HYBRID_PART_MAX_BYTES)
+		{
+			cands[nc] = &parts[i];
+			cand_idx[nc] = i;
+			nc++;
+		}
+	picked = sift_compact_pick_tiered(cands, cand_idx, nc, budget, taken, at);
+	if (picked >= 2)
+		add_group(out, ngroups, cap, at, picked, false, NULL);
+	pfree(cands);
+	pfree(cand_idx);
 }
 
 /* Level-2 parts past the target that together stay under the floor: one small rewrite makes them one part, which the next plan leaves alone */
@@ -554,6 +581,8 @@ plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *
 		plan_join(out, ngroups, cap, parts, nparts, taken, level, cold, sx, budget, ef);
 		if (!rewrites && level == SIFT_MAX_PART_LEVEL && *ngroups == before_join)
 			plan_l2_small(out, ngroups, cap, parts, nparts, taken, cold, at, ef);
+		if (!rewrites && level == SIFT_MAX_PART_LEVEL && *ngroups == before_join)
+			plan_l2_tiered(out, ngroups, cap, parts, nparts, taken, cold, at, budget, ef);
 	}
 }
 

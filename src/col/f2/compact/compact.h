@@ -25,9 +25,12 @@ extern PGDLLIMPORT int sift_test_compact_delete;
 #define SIFT_COMPACT_FLOOR_BYTES	(256 * 1024)
 /* A part above level 0 under this is a stray (a row an UPDATE moved in the key): the VACUUM of a table merges it with the last-level parts it overlaps */
 #define SIFT_COMPACT_STRAY_BYTES	(SIFT_COMPACT_FLOOR_BYTES / 16)
-/* Last-level subrange target and per-partition count target (Invariants I1-I2). */
+/* Last-level subrange target, max part cap, and ClickHouse-style size-ratio tiered compaction parameters. */
 #define SIFT_HYBRID_PART_TARGET_BYTES	(UINT64_C(128) << 20)
+#define SIFT_HYBRID_PART_MAX_BYTES		(UINT64_C(512) << 20)
 #define SIFT_L2_TARGET_PARTS			2
+#define SIFT_TIERED_SIZE_RATIO			4
+#define SIFT_TIERED_MIN_PARTS			6
 
 /*
  * The parts of level 0 wait for this many of them or this many bytes before they are merged (a part written once is not rewritten at once), and no part is of a level above SIFT_MAX_PART_LEVEL.

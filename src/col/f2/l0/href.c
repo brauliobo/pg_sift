@@ -248,7 +248,10 @@ dir_chain_read(const SiftL0PageIO *io, BlockNumber anchor, uint32 *n, BlockNumbe
 SiftL0HeapRef *
 sift_l0_href_chain_read(const SiftL0PageIO *io, BlockNumber tail, uint32 *n, BlockNumber **pages, uint32 *npages, const char **why, BlockNumber *bad_blk)
 {
-	Segment		seg[2 * SIFT_L0_SLAB_MAX_PAGES];
+	uint32		seg_cap = 64,
+				seg_max = 2 * SIFT_L0_SLAB_ADAPT_MAX_PAGES;
+	/* check-memory: allow bounded to one adaptive L0 href chain */
+	Segment	   *seg = palloc(seg_cap * sizeof(Segment));
 	uint32		np = 0,
 				total = 0;
 	SiftL0HeapRef *out;
@@ -257,16 +260,25 @@ sift_l0_href_chain_read(const SiftL0PageIO *io, BlockNumber tail, uint32 *n, Blo
 
 	io->read_unlock(io->ctx, tail);
 	if (is_dir)
+	{
+		pfree(seg);
 		return dir_chain_read(io, tail, n, pages, npages, why, bad_blk);
+	}
 	*why = NULL;
 	for (BlockNumber blk = tail, cur; blk != InvalidBlockNumber && *why == NULL;)
 	{
 		const char *pg = io->read_lock(io->ctx, cur = blk, SIFT_PT_L0_SLAB);
 		const SiftL0SlabPageData *sl = (const SiftL0SlabPageData *) SiftPageGetData(pg);
 
-		*why = np == lengthof(seg) ? "the chain is longer than a chain can be" : sift_l0_href_verify(pg);
+		*why = np == seg_max ? "the chain is longer than a chain can be" : sift_l0_href_verify(pg);
 		if (*why == NULL)
 		{
+			if (np == seg_cap)
+			{
+				seg_cap = Min(seg_cap * 2, seg_max);
+				/* check-memory: allow bounded to one adaptive L0 href chain */
+				seg = repalloc(seg, seg_cap * sizeof(Segment));
+			}
 			/* check-memory: allow the references of one page of a chain, at most its page capacity */
 			seg[np] = (Segment) {cur, sl->page_rows, palloc(Max(sl->page_rows, 1) * sizeof(SiftL0HeapRef))};
 			memcpy(seg[np].refs, SIFT_L0_HREF_PTR(pg), sl->page_rows * sizeof(SiftL0HeapRef));
@@ -292,6 +304,7 @@ sift_l0_href_chain_read(const SiftL0PageIO *io, BlockNumber tail, uint32 *n, Blo
 	}
 	for (uint32 i = 0; i < np; i++)
 		pfree(seg[i].refs);
+	pfree(seg);
 	if (npages != NULL)
 		*npages = np;
 	if (*why != NULL)

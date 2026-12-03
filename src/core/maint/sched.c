@@ -1,6 +1,7 @@
 /*
  * core/maint/sched.c - see maint_sched.h
  */
+#include "core/maint/pool.h"
 #include "core/maint/sched_pick.h"
 
 #include "datatype/timestamp.h"
@@ -680,16 +681,6 @@ sift_maint_mode(bool async_maintenance, bool preloaded, bool table_ok, int effec
 	return preloaded ? SIFT_MAINT_MODE_LAUNCHER : SIFT_MAINT_MODE_DYNAMIC;
 }
 
-static int
-workers_taken(const SiftMaintShmem *m)
-{
-	int			n = 0;
-
-	for (int w = 0; w < SIFT_MAINT_MAX_WORKERS; w++)
-		n += m->worker[w].state != 0;
-	return n;
-}
-
 /* A reservation given back: its slot may have been reaped and reserved again meanwhile, when the caller held no lock */
 static void
 ticket_free_locked(SiftMaintShmem *m, SiftMaintTicket t)
@@ -699,21 +690,20 @@ ticket_free_locked(SiftMaintShmem *m, SiftMaintTicket t)
 }
 
 static SiftMaintTicket
-reserve_locked(SiftMaintShmem *m, Oid db, SiftPacerTier tier, TimestampTz now, int effective_max)
+reserve_locked(SiftMaintShmem *m, Oid db, SiftPacerTier tier, TimestampTz now, int effective_max, SiftMaintPool pool)
 {
 	int			limit = Min(effective_max, (int) pg_atomic_read_u32(&m->max_workers));
 
-	if (tier > SIFT_TIER_P1 && limit >= 2)
-		limit--;
-	if (workers_taken(m) >= limit)
+	if ((tier > SIFT_TIER_P1 && limit >= 2 && workers_taken(m) >= limit - 1) ||
+		!sift_maint_pool_has_slot(m, limit, pool))
 		return (SiftMaintTicket) {-1};
 	for (int w = 0; w < SIFT_MAINT_MAX_WORKERS; w++)
 	{
 		if (m->worker[w].state != 0)
 			continue;
-		m->worker[w] = (SiftMaintWorkerSlot) {.state = 1, .gen = m->worker[w].gen + 1, .db = db, .lease_until = now + SIFT_MAINT_LEASE_US};
+		m->worker[w] = (SiftMaintWorkerSlot) {.state = 1, .pool = (uint8) pool, .gen = m->worker[w].gen + 1, .db = db, .lease_until = now + SIFT_MAINT_LEASE_US};
 		pg_atomic_fetch_add_u32(&m->active_workers, 1);
-		return (SiftMaintTicket) {w, m->worker[w].gen};
+		return (SiftMaintTicket) {w, m->worker[w].gen, (uint8) pool};
 	}
 	return (SiftMaintTicket) {-1};
 }
@@ -751,7 +741,7 @@ sift_maint_worker_reserve(SiftMaintShmem *m, const SiftMaintHost *host, Oid db)
 	SiftMaintTicket t;
 
 	sift_maint_begin(m);
-	t = reserve_locked(m, db, SIFT_TIER_P0, now, cap);
+	t = reserve_locked(m, db, SIFT_TIER_P0, now, cap, SIFT_MPOOL_FAST);
 	sift_maint_end(m);
 	return t.worker >= 0 && reserve_over_shared_limit(m, host, t) ? (SiftMaintTicket) {-1} : t;
 }
@@ -767,7 +757,7 @@ sift_maint_worker_started(SiftMaintShmem *m, SiftMaintTicket t, Oid db, int pid,
 	if (ok && ws->state == 0)
 		pg_atomic_fetch_add_u32(&m->active_workers, 1);
 	if (ok)
-		*ws = (SiftMaintWorkerSlot) {.state = 2, .gen = t.gen, .pid = pid, .procno = procno, .db = db};
+		*ws = (SiftMaintWorkerSlot) {.state = 2, .pool = t.pool, .gen = t.gen, .pid = pid, .procno = procno, .db = db};
 	sift_maint_end(m);
 	return ok;
 }
@@ -913,9 +903,14 @@ sift_maint_kick(SiftMaintShmem *m, const SiftMaintHost *host)
 		sift_maint_begin(m);
 		lower_claimed = sift_maint_has_lower_claim(m, tier);
 		if (rescan)
-			res = (!m->rescan_needed || worker_for(m, db) >= 0) ? SIFT_KICK_NONE : (t = reserve_locked(m, db, tier, now, cap)).worker >= 0 ? SIFT_KICK_SPAWNED : SIFT_KICK_NOSLOT;
+			res = (!m->rescan_needed || worker_for(m, db) >= 0) ? SIFT_KICK_NONE : (t = reserve_locked(m, db, tier, now, cap, SIFT_MPOOL_HEAVY)).worker >= 0 ? SIFT_KICK_SPAWNED : SIFT_KICK_NOSLOT;
 		else
-			res = !sift_maint_needs_worker(m, db, cold_ok, now) ? SIFT_KICK_WOKE : (t = reserve_locked(m, db, tier, now, cap)).worker >= 0 ? SIFT_KICK_SPAWNED : SIFT_KICK_NOSLOT;
+		{
+			SiftMaintPool pool = sift_maint_pool_of_tier(tier);
+			bool		need = sift_maint_needs_worker(m, db, cold_ok, now) || (pool == SIFT_MPOOL_FAST && sift_maint_pool_needs_fast(m, db));
+
+			res = !need ? SIFT_KICK_WOKE : (t = reserve_locked(m, db, tier, now, cap, pool)).worker >= 0 ? SIFT_KICK_SPAWNED : SIFT_KICK_NOSLOT;
+		}
 		sift_maint_end(m);
 	}
 	if (res == SIFT_KICK_SPAWNED && reserve_over_shared_limit(m, host, t))

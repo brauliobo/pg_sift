@@ -373,19 +373,22 @@ hold_partition(Sweep *s, const SiftPartitionEntry *e)
 	SiftColDeltaAnchor a;
 	int			np;
 	uint32		listed = 0;
+	bool		has_delta = false;
 
 	for (BlockNumber blk = e->manifest_blk; blk != InvalidBlockNumber;)
 	{
 		Page		p = read_page(s->rel, blk, SIFT_PT_PARTLIST, SIFT_PARTLIST_MAGIC, true);
 		const SiftPartListPageData *l = p != NULL ? (const SiftPartListPageData *) SiftPageGetData(p) : NULL;
+		bool		delta = l != NULL && (l->flags & SIFT_PARTLIST_FLAG_DELTA) != 0;
 
-		if (l == NULL || l->part_id != e->part_id || l->nparts == 0 || (listed += l->nparts) > e->nparts)
+		has_delta |= delta;
+		if (l == NULL || l->part_id != e->part_id || (!delta && l->nparts == 0) || (!has_delta && (listed += l->nparts) > e->nparts))
 			return give_up(s, "a part list page is not the partition's");
 		hold(s, NAMED_LIST, blk, 1);
 		blk = l->next_blk;
 		pfree(p);
 	}
-	if (listed != e->nparts)
+	if (!has_delta && listed != e->nparts)
 		return give_up(s, "a partition lists other parts than its entry counts");
 	parts = sift_manifest_read_parts(s->rel, e, &np);
 	for (int i = 0; i < np; i++)

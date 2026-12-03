@@ -11,13 +11,17 @@ static BlockNumber
 list_hi(Relation rel, const SiftPartitionEntry *e)
 {
 	BlockNumber hi = 0;
+	uint64		expect_gen = e->manifest_gen;
 
 	for (BlockNumber blk = e->manifest_blk; blk != InvalidBlockNumber;)
 	{
-		Page		p = sift_mf_read_page(rel, blk, SIFT_PT_PARTLIST, SIFT_PARTLIST_MAGIC, e->manifest_gen, (uint32) e->part_id, NULL);
+		Page		p = sift_mf_read_page(rel, blk, SIFT_PT_PARTLIST, SIFT_PARTLIST_MAGIC, expect_gen, (uint32) e->part_id, NULL);
+		const SiftPartListPageData *l = PLIST(p);
 
 		hi = Max(hi, blk);
-		blk = PLIST(p)->next_blk;
+		if ((l->flags & SIFT_PARTLIST_FLAG_DELTA) != 0)
+			expect_gen = ((const SiftPartListDeltaHdr *) l->parts)->prev_gen;
+		blk = l->next_blk;
 		pfree(p);
 	}
 	return hi;
