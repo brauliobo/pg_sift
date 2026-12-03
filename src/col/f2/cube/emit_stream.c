@@ -19,8 +19,13 @@ struct SiftEmitStream
 {
 	MemoryContext caller_mcxt;
 	MemoryContext mcxt;
+	MemoryContext peak_root;
+	uint64	   *peak_bytes;
 	MemoryContextCallback reset_cb;
 	bool		closed;
+	bool		in_key;
+	uint32		key_l1_first;
+	uint32		key_l1_count;
 
 	SiftScopeWrite local_out;
 	SiftScopeWrite *out;
@@ -213,11 +218,9 @@ init_pool(SiftScopePool *p, SiftScopeWrite *wr, bool *flag, MemoryContext mcxt, 
 	*flag = true;
 }
 
-static void
-stream_and_close_pool(SiftScopeWrite *out, SiftScopePool *p, bool *flag)
+void
+sift_scpool_stream_and_close(SiftScopeWrite *out, SiftScopePool *p)
 {
-	if (!*flag)
-		return;
 	if (p->file == NULL)
 	{
 		if (p->len > 0)
@@ -261,6 +264,14 @@ stream_and_close_pool(SiftScopeWrite *out, SiftScopePool *p, bool *flag)
 		pfree(raw);
 	}
 	sift_scpool_close(p);
+}
+
+static void
+stream_and_close_pool(SiftScopeWrite *out, SiftScopePool *p, bool *flag)
+{
+	if (!*flag)
+		return;
+	sift_scpool_stream_and_close(out, p);
 	*flag = false;
 }
 
@@ -437,36 +448,68 @@ ensure_l1_hi_pool(SiftEmitStream *st, uint32 zeros_before)
 	}
 }
 
+static inline void
+stream_sample_peak(const SiftEmitStream *st)
+{
+	if (st->peak_bytes != NULL && st->peak_root != NULL)
+	{
+		uint64		cur = (uint64) MemoryContextMemAllocated(st->peak_root, true);
+
+		if (cur > *st->peak_bytes)
+			*st->peak_bytes = cur;
+	}
+}
+
 void
-sift_emit_stream_key(SiftEmitStream *st, SiftKeyRec *rec)
+sift_emit_stream_set_peak(SiftEmitStream *st, MemoryContext root_cx, uint64 *peak_bytes)
+{
+	st->peak_root = root_cx;
+	st->peak_bytes = peak_bytes;
+}
+
+void
+sift_emit_stream_key_begin(SiftEmitStream *st)
+{
+	SIFT_INVARIANT(!st->in_key, "scope emit stream: nested key_begin");
+	st->in_key = true;
+	st->key_l1_first = st->nnodes;
+	st->key_l1_count = 0;
+}
+
+void
+sift_emit_stream_l1_node(SiftEmitStream *st, const SiftKeyNodeRec *nr)
+{
+	MemoryContext prev_cx;
+	SiftScopeL1Node d;
+	uint32		hi = 0;
+
+	SIFT_INVARIANT(st->in_key, "scope emit stream: l1_node without key_begin");
+	prev_cx = MemoryContextSwitchTo(st->caller_mcxt);
+	sift_emit_l1_node(st->out, st->l1_start, st->nnodes, st->nkeys, nr, &d, &hi, &st->l1_off64);
+	sift_scpool_append(&st->l1_desc_pool, &d, sizeof(d));
+	if (st->l1_off64)
+	{
+		if (!st->has_l1_hi_pool)
+			ensure_l1_hi_pool(st, st->nnodes);
+		sift_scpool_append(&st->l1_hi_pool, &hi, sizeof(hi));
+	}
+	st->nnodes++;
+	st->key_l1_count++;
+	if ((st->key_l1_count & 15) == 0 || st->key_l1_count == 1)
+		stream_sample_peak(st);
+	MemoryContextSwitchTo(prev_cx);
+}
+
+void
+sift_emit_stream_key_finish(SiftEmitStream *st, SiftKeyRec *rec)
 {
 	const uint32 key_ord = st->nkeys;
 	SiftScopeL2Root root = rec->root;
 
-	/* 1. SEC_SCOPE_L1 (payload streamed directly to st->out in caller_mcxt; descriptors to pool) */
-	root.l1_first = st->nnodes;
-	root.l1_count = rec->nnodes;
-	if (rec->nnodes > 0)
-	{
-		MemoryContext prev_cx = MemoryContextSwitchTo(st->caller_mcxt);
-
-		for (uint32 j = 0; j < rec->nnodes; j++)
-		{
-			SiftScopeL1Node d;
-			uint32		hi = 0;
-
-			sift_emit_l1_node(st->out, st->l1_start, st->nnodes, key_ord, &rec->nodes[j], &d, &hi, &st->l1_off64);
-			sift_scpool_append(&st->l1_desc_pool, &d, sizeof(d));
-			if (st->l1_off64)
-			{
-				if (!st->has_l1_hi_pool)
-					ensure_l1_hi_pool(st, st->nnodes);
-				sift_scpool_append(&st->l1_hi_pool, &hi, sizeof(hi));
-			}
-			st->nnodes++;
-		}
-		MemoryContextSwitchTo(prev_cx);
-	}
+	SIFT_INVARIANT(st->in_key, "scope emit stream: key_finish without key_begin");
+	st->in_key = false;
+	root.l1_first = st->key_l1_first;
+	root.l1_count = st->key_l1_count;
 
 	/* 2. SEC_SCOPE_TOPK */
 	stream_topk_key(st, rec, &root);
@@ -560,6 +603,17 @@ sift_emit_stream_key(SiftEmitStream *st, SiftKeyRec *rec)
 			st->keydir = stream_grow_huge(st->mcxt, st->keydir, &st->cap_keydir, sizeof(*st->keydir), 16);
 		st->keydir[st->nkeydir++] = root.scope_key;
 	}
+	if ((key_ord & 63) == 0)
+		stream_sample_peak(st);
+}
+
+void
+sift_emit_stream_key(SiftEmitStream *st, SiftKeyRec *rec)
+{
+	sift_emit_stream_key_begin(st);
+	for (uint32 j = 0; j < rec->nnodes; j++)
+		sift_emit_stream_l1_node(st, &rec->nodes[j]);
+	sift_emit_stream_key_finish(st, rec);
 }
 
 static void
@@ -648,6 +702,7 @@ sift_emit_stream_finish(SiftEmitStream *st, SiftEmit *em)
 	uint64		s,
 				pool;
 
+	SIFT_INVARIANT(!st->in_key, "scope emit stream: unfinished key at stream finish");
 	SIFT_INVARIANT(st->wide == (hdr.total_granules > SIFT_TOPK_COMPACT_GRANS) &&
 				   st->nrings == sift_hdr_rings(&hdr) &&
 				   st->has_time == (hdr.time_leaf >= 0) &&

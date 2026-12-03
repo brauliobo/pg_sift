@@ -18,6 +18,14 @@ typedef struct SiftEmitStream SiftEmitStream;
 extern SiftEmitStream *sift_emit_stream_begin(StringInfo flat, SiftScopeWrite *stream,
 											  const SiftEmit *em, uint64 pool_limit);
 
+/* Optional: track peak allocated bytes of root_cx tree during streaming L1/key emission */
+extern void sift_emit_stream_set_peak(SiftEmitStream *st, MemoryContext root_cx, uint64 *peak_bytes);
+
+/* O(1) L1-RAM streaming per-key emission: emit one L1 node at a time directly to st->out, then finish the key */
+extern void sift_emit_stream_key_begin(SiftEmitStream *st);
+extern void sift_emit_stream_l1_node(SiftEmitStream *st, const SiftKeyNodeRec *nr);
+extern void sift_emit_stream_key_finish(SiftEmitStream *st, SiftKeyRec *rec);
+
 /* Streams one key's L1 directly to out and TopK, MonthMap, L2, Year, DayBlock, Excl into section pools */
 extern void sift_emit_stream_key(SiftEmitStream *st, SiftKeyRec *rec);
 
@@ -26,6 +34,35 @@ extern void sift_emit_stream_finish(SiftEmitStream *st, SiftEmit *em);
 
 /* Closes all open section pools and deletes the stream's MemoryContext without writing output */
 extern void sift_emit_stream_abort(SiftEmitStream *st);
+
+/* Streams a SiftScopePool sequentially to out and closes it immediately */
+extern void sift_scpool_stream_and_close(SiftScopeWrite *out, SiftScopePool *p);
+
+/* Streaming join/copy & L1 coalescing helpers (join.c / join_coal.c) */
+typedef enum SiftCoalMemMode
+{
+	SIFT_COAL_MEM_EXACT = 0,
+	SIFT_COAL_MEM_BLOOM = 1,
+	SIFT_COAL_MEM_RANGE = 2
+} SiftCoalMemMode;
+
+extern void sift_l1_encode_full(StringInfo blk, SiftScopeL1Node *d, const SiftScopeGranRef *refs, uint32 nrefs,
+								const int64 *members, uint32 nmembers, const char *raw_bloom, uint32 raw_bloom_len,
+								const SiftScopeCubeAcc *all, const SiftScopeMonthTable *months, const SiftScopeDayTable *days,
+								const SiftScopeCubeAcc *excl_all, const SiftScopeMonthTable *excl_months,
+								const SiftScopeDayTable *excl_days);
+extern bool sift_join_coalescible_state(SiftCoalMemMode amode, uint32 arefs, uint32 abloom_len, uint64 amembers,
+										const SiftScopeL1Node *b);
+extern bool sift_join_coalescible_pair(const SiftScopeL1Node *a, const SiftScopeL1Node *b);
+extern void sift_join_coal_fold_members(const SiftScopeL1Node *nd, const char *blk, uint32 blk_len, bool first,
+										SiftCoalMemMode *mode, int64 **cmembers, uint32 *ncmembers, uint32 *cmembers_cap,
+										char **cbloom, uint32 *cbloom_len, uint64 *cbloom_members);
+extern bool sift_join_key_has_coalescible(const SiftScopeMeta *m, const SiftScopeL2Root *root);
+extern void sift_join_rec_copy_stream(SiftEmitStream *st, const SiftScopeMeta *m, uint32 ord,
+									  const SiftScopeL2Root *root, SiftJoinRefFn ref_fn, void *ref_arg);
+extern bool sift_join_key_stream(SiftEmitStream *st, const SiftScopeBuildSpec *spec, int64 key,
+								 const SiftJoinSrc *src, uint32 nsrc, const uint32 *depth, uint32 nrings,
+								 bool wide, bool coalesce_nodes, SiftJoinRefFn ref_fn, void *ref_arg);
 
 /* Explicitly frees heap allocations owned by a SiftKeyRec (free_node_blocks: true when nr->block was palloc'd) */
 extern void sift_key_rec_free(SiftKeyRec *rec, bool free_node_blocks);
