@@ -278,7 +278,7 @@ SELECT name, hy_dir(q) AS direction, (hy_same(q)).* FROM hy_acl ORDER BY name;
  acl_empty     | Columnar filter first |    0 |    0
  acl_large     | none                  | 2000 |    0
  acl_mid       | Columnar filter first |  151 |    0
- acl_notexists | none                  |  399 |    0
+ acl_notexists | Columnar filter first |  399 |    0
  acl_small     | Columnar filter first |   12 |    0
  acl_two       | Columnar filter first |   51 |    0
 (7 rows)

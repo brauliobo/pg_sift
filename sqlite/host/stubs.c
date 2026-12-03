@@ -84,6 +84,12 @@ sift_attr_src(SiftWriteTarget *wt, MemoryContext mcxt)
 	return NULL;
 }
 
+bool
+sift_wt_bm25_f21(const SiftWriteTarget *wt)
+{
+	return false;
+}
+
 /*
  * ---------- bytes of a segment (bm25/segcache.c) and docmap directories (bm25/docdir.c): kept for the next query ----------
  *

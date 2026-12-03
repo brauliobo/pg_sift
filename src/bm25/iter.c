@@ -462,7 +462,7 @@ iter_merge_wbuf(SiftMatchIter *it, uint32 sb)
 			it->pages[page / 64] |= UINT64CONST(1) << (page & 63);
 		}
 		it->om[page][off / 64] |= UINT64CONST(1) << (off & 63);
-		if (p->nphr > 0)
+		if (p->mhit[it->mpos].needs_heap)
 			it->heap[page / 64] |= UINT64CONST(1) << (page & 63);
 	}
 }

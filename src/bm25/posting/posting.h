@@ -67,6 +67,20 @@
 #define SIFT_POS_EVERY			32	/* postings per position checkpoint */
 #define SIFT_POS_SHIFT			5
 
+/* Format 2.1: Tantivy-style fixed 128-doc BMW block header with exact (max_tf, min_dl) */
+#define SIFT_BMW128_SHIFT		7
+#define SIFT_BMW128_SIZE		128
+#define SIFT_BMW128_COUNT(df)	(((uint64) (df) + SIFT_BMW128_SIZE - 1) >> SIFT_BMW128_SHIFT)
+
+typedef struct SiftBmw128
+{
+	uint8		max_tf;			/* exact max tf in this 128-posting block (1..255) */
+	uint8		flags;			/* reserved (0) */
+	uint16		min_dl;			/* exact min dl in this 128-posting block (0..65535) */
+} SiftBmw128;
+
+StaticAssertDecl(sizeof(SiftBmw128) == 4, "SiftBmw128 must be 4 bytes");
+
 #define SIFT_GS_ALL_TF1			0x01	/* no L1 member in the group */
 #define SIFT_GS_BLKBOUND		0x02
 
@@ -90,13 +104,16 @@ typedef struct SiftScoreRef
 /* SIFT_GROUPED_MIN_DF; the sift.grouped_min_df GUC overrides it in SIFT_TESTING builds */
 extern PGDLLIMPORT int sift_grouped_min_df;
 
-/* The postings of a term take at most this many bytes (the length is a uint32); sift.test_blob_max lowers it in SIFT_TESTING builds */
+/* The postings of a term take at most this many bytes (32-bit in formats 1..9, 64-bit in Format 2.1) */
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_blob_max;
-#define SIFT_BLOB_MAX	((uint64) (sift_test_blob_max > 0 ? sift_test_blob_max : PG_UINT32_MAX))
+#define SIFT_BLOB_MAX		((uint64) (sift_test_blob_max > 0 ? sift_test_blob_max : PG_UINT32_MAX))
+#define SIFT_BLOB_MAX_64	((uint64) (sift_test_blob_max > 0 ? sift_test_blob_max : (UINT64CONST(256) << 30)))
 #else
-#define SIFT_BLOB_MAX	((uint64) PG_UINT32_MAX)
+#define SIFT_BLOB_MAX		((uint64) PG_UINT32_MAX)
+#define SIFT_BLOB_MAX_64	(UINT64CONST(256) << 30)
 #endif
+#define sift_blob_max(fmt64)	((fmt64) ? SIFT_BLOB_MAX_64 : SIFT_BLOB_MAX)
 
 extern uint8 sift_bound_u8(const SiftScoreRef *ref, uint32 tf, uint32 dl);
 
@@ -130,6 +147,7 @@ extern void sift_postw_expect(SiftPostingWriter *w, uint64 df);
 extern void sift_postw_field(SiftPostingWriter *w, int field);
 extern void sift_postw_pack(SiftPostingWriter *w);
 extern void sift_postw_posblk(SiftPostingWriter *w);
+extern void sift_postw_f21(SiftPostingWriter *w);
 
 /*
  * Finishes the term: encodes, writes the blob (unless inline) and fills every
@@ -196,6 +214,10 @@ extern void sift_post_rewind(SiftPostingCursor *c);
 
 /* Groups of a GROUPED term and how many of them carry a block bound row (0, 0 for the others): the byte accounting of sift_seg_walk */
 extern void sift_post_group_stats(const SiftPostingCursor *c, uint32 *ng, uint32 *nrows);
+/* Format 2.1: 128-doc BMW exact (max_tf, min_dl) upper bound over posting ranks [rank_lo, rank_hi), or -1 if absent */
+extern bool sift_post_has_bmw128(const SiftPostingCursor *c);
+extern float4 sift_post_bmw128_ub(SiftPostingCursor *c, uint32 rank_lo, uint32 rank_hi,
+								  float4 k1, float4 b, float4 avgdl, float4 w_scale);
 
 /* Scoring view of a group (bound, blk bounds) */
 typedef struct SiftGroupBounds

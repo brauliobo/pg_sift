@@ -109,9 +109,12 @@ sift_merge_to_run(SiftRun **runs, int nruns, Size budget, RunHome *home)
 	SiftRun    *out = run_new(CurrentMemoryContext, home->fileset, home->worker, home->nfiles++);
 	MemoryContext cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift run merge");
 	MemoryContext old = MemoryContextSwitchTo(cxt);
-	MergeOut	mo = {.run = out,.io = {.file = out->file,.buf = palloc(IO_BUF)}};
+	MergeOut	mo = {.run = out};
 	bool		positions;
-	RunReader  *rd = runs_open_readers(runs, nruns, budget, &positions, &out->ndocs);
+	RunReader  *rd;
+
+	io_init_write(&mo.io, out->file, true);
+	rd = runs_open_readers(runs, nruns, budget, &positions, &out->ndocs);
 
 	io_varint(&mo.io, out->ndocs);
 	io_varint(&mo.io, positions);

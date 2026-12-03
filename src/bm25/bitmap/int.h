@@ -8,6 +8,8 @@
 
 static inline uint32_t ld32(const uint8_t *p) { uint32_t x; memcpy(&x, p, 4); return x; }
 static inline void st32(uint8_t *p, uint32_t x) { memcpy(p, &x, 4); }
+static inline uint64_t ld64u(const uint8_t *p) { uint64_t x; memcpy(&x, p, 8); return x; }
+static inline void st64u(uint8_t *p, uint64_t x) { memcpy(p, &x, 8); }
 static inline uint32_t nbits(uint64_t x) { return x ? 64 - (uint32_t)__builtin_clzll(x) : 0; }
 static inline int pages_empty(const uint64_t *p) { return !(p[0] | p[1] | p[2] | p[3]); }
 

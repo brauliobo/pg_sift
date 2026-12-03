@@ -182,7 +182,7 @@ rank_candidate(SiftRanker *r, SiftTopK *tk, SiftKey key, float4 score, int seg)
 	SiftKey		vis;
 	text	   *doc = NULL;
 	MemoryContext old;
-	bool		ok, heap = seg == -1 ? p->recheck || p->nphr > 0 : seg >= 0 && p->nphr > 0 && p->segheap[seg];
+	bool		ok, heap = seg == -1 ? p->recheck || p->wbuf_heap : seg >= 0 && p->nphr > 0 && p->segheap[seg];
 
 	if (!sift_kern_topk_admits(tk, score, (key & ~UINT64CONST(0xFFFF)) | 1) && !tie_hit(r, tk, score))
 		return;
@@ -436,7 +436,7 @@ block_seek(SiftPlan *p, RankSeg *rs, uint32 gid, int b)
 }
 
 /* Each participant's k-th score bounds the global k-th score from below. */
-static inline float4
+float4
 rank_theta(const SiftRanker *r, const SiftTopK *tk)
 {
 	float4		theta = sift_kern_topk_theta(tk);
@@ -444,7 +444,7 @@ rank_theta(const SiftRanker *r, const SiftTopK *tk)
 	return r->par_active ? Max(theta, sift_par_theta(r->par)) : theta;
 }
 
-static void
+void
 rank_unit(SiftRanker *r, const Unit *u, SiftTopK *tk)
 {
 	SiftPlan   *p = r->plan;
@@ -568,7 +568,6 @@ rank_wbuf(SiftRanker *r, SiftTopK *tk)
 			(p->bridge == NULL || sift_tidbridge_probe_tid(p->bridge, p->mhit[i].key, NULL) != SIFT_TIDPROBE_NO))
 			rank_candidate(r, tk, p->mhit[i].key, p->mhit[i].score, -1);
 }
-
 static void
 rank_zero(SiftRanker *r, SiftTopK *tk)
 {
@@ -596,14 +595,9 @@ rank_zero(SiftRanker *r, SiftTopK *tk)
 	}
 	sift_iter_end(it);
 }
+static inline bool unit_before(const Unit *a, const Unit *b) { return a->seg != b->seg ? a->seg < b->seg : a->gid < b->gid; }
 #define RANK_FIRST_BATCH	4
 #define RANK_BATCH			16
-
-static inline bool
-unit_before(const Unit *a, const Unit *b)
-{
-	return a->seg != b->seg ? a->seg < b->seg : a->gid < b->gid;
-}
 
 /*
  * BATCH_BMW: the units by descending bound, a batch at a time (the first one small, so the threshold rises at once); a batch runs in
@@ -709,6 +703,16 @@ rank_units_shared(SiftRanker *r, SiftTopK *tk)
 		else
 			rank_wbuf(r, tk);
 		sift_par_raise_theta(r->par, sift_kern_topk_theta(tk));
+	}
+	if (!r->plan->complement && r->par_seg)
+	{
+		int			nchunks = 1;
+		int64		ntasks = rank_par_seg_plan(r, &nchunks), task;
+
+		while (sift_par_next_task(r->par, ntasks, &task))
+			rank_par_seg_run(r, tk, nchunks, task);
+		r->par_active = false;
+		return;
 	}
 	while (!r->plan->complement && reachable && sift_par_next_units(r->par, r->nunit, &lo, &hi))
 		for (int64 u = lo; u < hi && reachable; u++)
@@ -837,7 +841,7 @@ rank_merge_shared(SiftRanker *r)
 		}
 		pfree(all);
 	}
-	if (!r->plan->complement)
+	if (!r->plan->complement && !r->par_seg)
 		rank_skip_units(r, sift_par_units_claimed(r->par, r->nunit), r->nunit);
 }
 

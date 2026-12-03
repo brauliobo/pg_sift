@@ -12,6 +12,11 @@ ROUTE_META_CACHE_SLOTS	slots in the per-backend scope summary reader cache (boun
 SPARSE_PART_MAX_GRANULES	maximum kept granules per part for the sparse point-read fast path; parts with more take the full pin path
 ESTIMATE_MEMO_MAX_KEY	size of the key of a planner memo: an internal cache bound with no visible effect
 MERGE_MAX_BYTES	no caller left: delete it in a cleanup
+MERGE_MAX_BYTES_F21	per-segment merge size cap for 64-bit Format 1.10 BM25 segments (16 GB): a compaction split threshold, the rows are the same
+FST_MAX_DEPTH	maximum trie depth of the FST dictionary builder (SIFT_MAX_TERM_BYTES + 1): a term cannot exceed SIFT_MAX_TERM_BYTES
+NFA_MAX_STATES	maximum states of an FST query automaton (256): queries with more states fall back to dictionary prefix or range scan, the rows are the same
+SIFT_BLOB_MAX_64	sanity bound on a 64-bit BM25 posting blob length (64 GB): a layout constant and corruption check, not a limit a user can reach
+SIFT_DICT_MAX_64	sanity bound on a 64-bit BM25 dictionary stream length (16 GB): a layout constant and corruption check, not a limit a user can reach
 ORDER_MAX_ROWS	the most rows of a key-cut unit, the maximum of sift.col_unit_rows (the directory of a unit is read with the head of its record)
 PAGG_MAX_TUPLES	decoder bound for a rollup blob (a corruption check), derived from rollup_tuples
 PD_MAX_RECS	the pending deletes one page stands for (col/f2/del/pend.c): its count is 16 bits, a run of pairs ends there and the next page holds the rest; no statement is refused

@@ -11,6 +11,7 @@
 #include "bm25/kernels/kernels.h"
 #include "bm25/wbuf.h"
 #include "core/f1/store/store.h"
+#include "core/varint.h"
 
 /*
  * Write buffers are not indexed by term: their docs are matched one by
@@ -147,11 +148,16 @@ wbuf_tab_find(const SiftPlan *p, const WbufTab *tab, uint32 hash, const char *t,
 }
 
 static bool
-doc_matches(const SiftPlan *p, const EvalNode *n, const bool *hit)
+doc_matches(const SiftPlan *p, const EvalNode *n, const bool *hit, const bool *ph_ok)
 {
 	check_stack_depth();
-	if (n->phrase >= 0 && p->phr[n->phrase].exclude)
-		return false;
+	if (n->phrase >= 0)
+	{
+		if (ph_ok != NULL)
+			return ph_ok[n->phrase];
+		if (p->phr[n->phrase].exclude)
+			return false;
+	}
 	switch (n->kind)
 	{
 		case EN_NOTHING:
@@ -161,15 +167,15 @@ doc_matches(const SiftPlan *p, const EvalNode *n, const bool *hit)
 		case EN_LEAF:
 			return hit[n->leaf];
 		case EN_NOT:
-			return !doc_matches(p, n->child[0], hit);
+			return !doc_matches(p, n->child[0], hit, ph_ok);
 		case EN_AND:
 			for (int i = 0; i < n->nchild; i++)
-				if (!doc_matches(p, n->child[i], hit))
+				if (!doc_matches(p, n->child[i], hit, ph_ok))
 					return false;
 			return true;
 		case EN_OR:
 			for (int i = 0; i < n->nchild; i++)
-				if (doc_matches(p, n->child[i], hit))
+				if (doc_matches(p, n->child[i], hit, ph_ok))
 					return true;
 			return false;
 	}
@@ -241,7 +247,118 @@ typedef struct DocHits
 	uint8	   *best;
 	int32	   *touched;
 	int			ntouched;
+	const uint8 **pos;			/* [nleaves] pointer to inline wbuf pos record for exact leaf */
+	uint16	   *poslen;			/* [nleaves] byte length of pos record */
 } DocHits;
+
+static bool
+wbuf_decode_pos(const uint8 *rec, uint16 len, SiftPosBuf *pb)
+{
+	const uint8 *p = rec,
+			   *end = rec + len;
+	uint64		v;
+	uint32		cnt = 1,
+				pos;
+
+	pb->n = 0;
+	if (len == 0)
+		return false;
+	p = sift_get_varint64_n(p, end, &v);
+	if (!p)
+		return false;
+	pos = (uint32) (v >> 1);
+	if (v & 1)
+	{
+		p = sift_get_varint64_n(p, end, &v);
+		if (!p)
+			return false;
+		cnt = (uint32) v + 2;
+	}
+	if (cnt > pb->cap)
+	{
+		pb->cap = Min(Max(cnt, Max(16u, pb->cap * 2)), (uint32) PG_UINT16_MAX + 1);
+		pb->v = pb->v ? repalloc(pb->v, (Size) pb->cap * sizeof(uint32)) :
+			MemoryContextAlloc(pb->mcxt, (Size) pb->cap * sizeof(uint32));
+	}
+	pb->v[0] = pos;
+	for (uint32 i = 1; i < cnt; i++)
+	{
+		p = sift_get_varint64_n(p, end, &v);
+		if (!p)
+			return false;
+		pos += (uint32) v + 1;
+		pb->v[i] = pos;
+	}
+	pb->n = cnt;
+	return true;
+}
+
+static bool
+wbuf_pos_has(const SiftPosBuf *pb, uint32 want)
+{
+	uint32		lo = 0,
+				hi = pb->n;
+
+	while (lo < hi)
+	{
+		uint32		mid = lo + (hi - lo) / 2;
+
+		if (pb->v[mid] < want)
+			lo = mid + 1;
+		else if (pb->v[mid] > want)
+			hi = mid;
+		else
+			return true;
+	}
+	return false;
+}
+
+static bool
+wbuf_phrase_holds(const PhraseCheck *ph, const DocHits *h, SiftPosBuf *pbs)
+{
+	uint32		o0 = ph->offs ? ph->offs[0] : 0;
+
+	for (int j = 0; j < ph->nterms; j++)
+	{
+		int			lf = ph->leaf[j];
+
+		if (!h->hit[lf] || h->pos[lf] == NULL || h->poslen[lf] == 0)
+			return false;
+		if (!wbuf_decode_pos(h->pos[lf], h->poslen[lf], &pbs[j]))
+			return false;
+	}
+	for (uint32 i = 0; i < pbs[0].n; i++)
+	{
+		uint32		base;
+		bool		all = true;
+
+		if (pbs[0].v[i] < o0)
+			continue;
+		base = pbs[0].v[i] - o0;
+		for (int j = 1; j < ph->nterms; j++)
+		{
+			uint32		oj = ph->offs ? ph->offs[j] : (uint32) j;
+
+			if (!wbuf_pos_has(&pbs[j], base + oj))
+			{
+				all = false;
+				break;
+			}
+		}
+		if (all)
+			return true;
+	}
+	return false;
+}
+
+static bool
+wbuf_all_required_phrases_hold(const SiftPlan *p, const DocHits *h, SiftPosBuf *pbs, const bool *ph_ok)
+{
+	for (int i = 0; i < p->nphr; i++)
+		if (p->phr[i].required && !ph_ok[i])
+			return false;
+	return true;
+}
 
 static void
 note_tf(DocHits *h, int leaf, uint8 tf)
@@ -260,12 +377,15 @@ static void
 doc_hits(SiftPlan *p, const WbufTab *tab, const SiftWbufDoc *d, DocHits *h)
 {
 	const char *t = d->terms;
+	const uint8 *pos = d->pos;
 
 	memset(h->hit, 0, Max(p->nleaves, 1));
+	if (h->pos)
+		memset(h->pos, 0, Max(p->nleaves, 1) * sizeof(const uint8 *));
 	for (int i = 0; i < h->ntouched; i++)
 		h->best[h->touched[i]] = 0;
 	h->ntouched = 0;
-	for (int j = 0; j < d->nterms; t += d->len[j++])
+	for (int j = 0; j < d->nterms; t += d->len[j], pos += d->has_pos ? d->poslen[j] : 0, j++)
 	{
 		int			li = tab->nexact > 0 ? wbuf_tab_find(p, tab, d->hash[j], t, d->len[j]) : -1;
 
@@ -273,6 +393,11 @@ doc_hits(SiftPlan *p, const WbufTab *tab, const SiftWbufDoc *d, DocHits *h)
 		for (int k = li; k >= 0; k = tab->next[k])
 		{
 			h->hit[k] = true;
+			if (h->pos && d->has_pos && d->poslen[j] > 0)
+			{
+				h->pos[k] = pos;
+				h->poslen[k] = d->poslen[j];
+			}
 			if (p->leaves[k].scoring && p->scoring)
 			{
 				if (h->ent[k] == NULL)
@@ -340,9 +465,22 @@ bind_wbuf(SiftPlan *p)
 	int64		cap = 0;
 	int			nl = Max(p->nleaves, 1);
 	DocHits		h = {.hit = palloc(nl * sizeof(bool)),.ent = palloc0(nl * sizeof(WbufTermEnt *)),.best = palloc0(nl),
-					 .touched = palloc(nl * sizeof(int32))};
+					 .touched = palloc(nl * sizeof(int32)),
+					 .pos = p->nphr > 0 ? palloc0(nl * sizeof(const uint8 *)) : NULL,
+					 .poslen = p->nphr > 0 ? palloc0(nl * sizeof(uint16)) : NULL};
 	WbufTab		tab;
+	bool	   *ph_ok = p->nphr > 0 ? palloc(p->nphr * sizeof(bool)) : NULL;
+	SiftPosBuf *pbs = NULL;
+	int			max_pterms = 0;
 
+	for (int i = 0; i < p->nphr; i++)
+		max_pterms = Max(max_pterms, p->phr[i].nterms);
+	if (max_pterms > 0)
+	{
+		pbs = palloc0(max_pterms * sizeof(SiftPosBuf));
+		for (int i = 0; i < max_pterms; i++)
+			pbs[i].mcxt = CurrentMemoryContext;
+	}
 	wbuf_tab_build(p, &tab);
 
 	for (int i = 0; i < p->nwbuf && !p->capped; i++)
@@ -360,7 +498,8 @@ bind_wbuf(SiftPlan *p)
 		while (sift_wbuf_next(r, &doc))
 		{
 			SiftKey		key = sift_key_from_tid(&doc.tid);
-			bool		candidate;
+			bool		candidate,
+						decided = false;
 
 			if ((++seen & 1023) == 0)
 				CHECK_FOR_INTERRUPTS();
@@ -380,14 +519,27 @@ bind_wbuf(SiftPlan *p)
 
 			if (candidate || p->scoring)
 				doc_hits(p, &tab, &doc, &h);
-			if (!candidate || !doc_matches(p, p->root, h.hit))
+			if (!candidate || !doc_matches(p, p->root, h.hit, NULL))
 				continue;
+			if (p->nphr > 0 && doc.has_pos && !p->rescore)
+			{
+				decided = true;
+				for (int ph = 0; ph < p->nphr; ph++)
+					ph_ok[ph] = wbuf_phrase_holds(&p->phr[ph], &h, pbs);
+				if (!wbuf_all_required_phrases_hold(p, &h, pbs, ph_ok) || !doc_matches(p, p->root, h.hit, ph_ok))
+					continue;
+			}
+			if (p->nphr > 0 && !decided)
+				p->wbuf_heap = true;
 			if (p->nmhit == cap)
 			{
 				cap = Max(64, 2 * cap);
 				SIFT_REGROW_HUGE_IN(p->mcxt, p->mhit, cap * sizeof(WbufHit));
 			}
-			p->mhit[p->nmhit++] = (WbufHit) {key, 0, p->scoring ? wbuf_tfs(p->mcxt, &doc, &h) : NULL};
+			p->mhit[p->nmhit++] = (WbufHit) {
+				.key = key, .score = 0, .needs_heap = p->nphr > 0 && !decided,
+				.tfs = p->scoring ? wbuf_tfs(p->mcxt, &doc, &h) : NULL
+			};
 		}
 		if (!p->no_reads)
 			sift_wbuf_note_walked(r);
@@ -406,10 +558,27 @@ bind_wbuf(SiftPlan *p)
 		for (int64 j = 1; j < p->nmhit; j++)
 			if (p->mhit[j].key != p->mhit[k - 1].key)
 				p->mhit[k++] = p->mhit[j];
-			else if (p->mhit[j].tfs)
-				pfree(p->mhit[j].tfs);
+			else
+			{
+				p->mhit[k - 1].needs_heap |= p->mhit[j].needs_heap;
+				if (p->mhit[j].tfs)
+					pfree(p->mhit[j].tfs);
+			}
 		p->nmhit = k;
 	}
+	if (pbs)
+	{
+		for (int i = 0; i < max_pterms; i++)
+			if (pbs[i].v)
+				pfree(pbs[i].v);
+		pfree(pbs);
+	}
+	if (ph_ok)
+		pfree(ph_ok);
+	if (h.pos)
+		pfree(h.pos);
+	if (h.poslen)
+		pfree(h.poslen);
 	pfree(h.hit);
 	pfree(h.ent);
 	pfree(h.best);
@@ -448,7 +617,7 @@ sift_plan_export(const SiftPlan *p, Size *len)
 	at += h.dir_len;
 	for (int64 i = 0; i < p->nmhit; i++)
 	{
-		SharedHit	sh = {p->mhit[i].key, p->mhit[i].score};
+		SharedHit	sh = {p->mhit[i].key, p->mhit[i].score, p->mhit[i].needs_heap};
 
 		memcpy(at, &sh, sizeof(sh));
 		at += sizeof(sh);
@@ -515,7 +684,8 @@ import_wbuf(SiftPlan *p, const SharedBind *h)
 		SharedHit	sh;
 
 		memcpy(&sh, at, sizeof(sh));
-		p->mhit[i] = (WbufHit) {sh.key, sh.score, NULL};
+		p->mhit[i] = (WbufHit) {.key = sh.key, .score = sh.score, .needs_heap = sh.needs_heap, .tfs = NULL};
+		p->wbuf_heap |= sh.needs_heap;
 	}
 	for (int i = 0; i < p->nleaves; i++)
 	{

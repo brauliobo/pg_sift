@@ -38,7 +38,14 @@ extern uint32 bridge_first_sb(const SiftTidBridge *br, uint32 sb);
 /* rank_stream.c */
 extern int rank_seed_units(SiftRanker *r, Unit *seed);
 extern UnitStream *unit_stream_open(SiftRanker *r, int s, const Unit *seed, int nseed);
+extern UnitStream *unit_stream_open_range(SiftRanker *r, int s, uint32 sb_lo, uint32 sb_hi, const Unit *seed, int nseed);
 extern bool unit_stream_next(UnitStream *st, const SiftTopK *tk, Unit *u);
+extern bool unit_stream_next_theta(UnitStream *st, float4 theta, Unit *u);
+extern int64 rank_par_seg_plan(const SiftRanker *r, int *out_nchunks);
+extern void rank_par_seg_bounds(const SiftRanker *r, int nchunks, int64 task, int *seg, uint32 *sb_lo, uint32 *sb_hi);
+extern void rank_par_seg_run(SiftRanker *r, SiftTopK *tk, int nchunks, int64 task);
+extern void rank_unit(SiftRanker *r, const Unit *u, SiftTopK *tk);
+extern float4 rank_theta(const SiftRanker *r, const SiftTopK *tk);
 
 extern void rank_sort_units(SiftRanker *r);
 extern void rank_widen(SiftRanker *r, float4 theta);

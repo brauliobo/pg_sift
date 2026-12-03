@@ -172,6 +172,20 @@ sift_par_next_units(SiftPar *par, int64 nunit, int64 *lo, int64 *hi)
 	return true;
 }
 
+bool
+sift_par_next_task(SiftPar *par, int64 ntasks, int64 *task)
+{
+	uint64		m;
+
+	if (par->slot == LATE)
+		return false;
+	m = pg_atomic_fetch_add_u64(&par->sh->next, 1);
+	if ((int64) m >= ntasks)
+		return false;
+	*task = (int64) m;
+	return true;
+}
+
 int64
 sift_par_units_claimed(const SiftPar *par, int64 nunit)
 {

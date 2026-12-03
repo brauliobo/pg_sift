@@ -24,3 +24,16 @@ sift_hybrid_agg_b(SiftHybridRun *run, SiftHybridHitFn hits, void *hits_arg, bool
 	}
 	return chunks;
 }
+
+uint64
+sift_hybrid_agg_b_pages(SiftHybridRun *run, SiftHybridPageFn pages, void *pages_arg, SiftHybridSink fold, void *fold_arg)
+{
+	uint64		chunks = 0;
+
+	while (sift_hybrid_b_chunk_pages(run, pages, pages_arg))
+	{
+		sift_hybrid_b_emit(run, fold, fold_arg);
+		chunks++;
+	}
+	return chunks;
+}

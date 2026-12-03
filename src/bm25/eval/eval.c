@@ -436,12 +436,6 @@ expand_add(Expand *e, const char *term, int len, const SiftTermInfo *info)
 }
 
 static bool
-expand_skip(void *arg, const char *term, int len, const char **next, int *nextlen)
-{
-	return sift_matcher_skip(((Expand *) arg)->matcher, term, len, next, nextlen);
-}
-
-static bool
 expand_visit(void *arg, const char *term, int len, const SiftTermInfo *info)
 {
 	Expand	   *e = arg;
@@ -516,15 +510,7 @@ expand_bounded(SiftPlan *p, EvalLeaf *l, int s, bool live_only, int limit, int m
 			expand_add(&e, l->node->text, l->node->textlen, &info);
 	}
 	else
-	{
-		const char *lo,
-				   *hi;
-		int			lolen,
-					hilen;
-
-		sift_matcher_bounds(l->m, &lo, &lolen, &hi, &hilen);
-		sift_dict_scan_skipping(seg->dict, lo, lolen, hi, hilen, sift_matcher_skips(l->m) ? expand_skip : NULL, expand_visit, &e);
-	}
+		sift_dict_scan_matcher(seg->dict, l->m, expand_visit, &e);
 	sift_sr_release(&seg->sr);
 	l->nterms[s] = e.n;
 	l->terms[s] = e.terms;
@@ -709,7 +695,7 @@ phrase_prepare(SiftPlan *p)
 			p->segheap[s] |= !ok;
 		}
 	}
-	p->heap |= p->nmhit > 0;
+	p->heap |= p->wbuf_heap;
 	for (int s = 0; s < p->nsegs; s++)
 		p->heap |= p->segheap[s];
 	pfree(seen);

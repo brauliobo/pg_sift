@@ -239,6 +239,11 @@ static const sift_grp *packed_seek(sift_cur *c, uint32_t gid, uint32_t w, const 
 	return found(c, gid, w, pages, c->buf, base, n);
 }
 
+static inline uint64_t gr_poff(const sift_cur *c, uint32_t i)
+{
+	return c->gr.poff_is_64 ? ld64u(c->gr.poff64 + (uint64_t) i * 8) : (uint64_t) c->gr.poff[i];
+}
+
 static const sift_grp *gr_seek(sift_cur *c, uint32_t target)
 {
 	if (c->state == 2) return NULL;
@@ -248,17 +253,17 @@ static const sift_grp *gr_seek(sift_cur *c, uint32_t target)
 	c->gr.i = i;
 	uint32_t key = c->gr.key[i], packed = (key & 0xff) >= PACKED_TYPE, w = packed ? packed_w_of(key) : key & 0x7f;
 	uint32_t base = c->gr.base[i], n = c->gr.base[i + 1] - base;
-	uint32_t lo = c->gr.poff[i], hi = c->gr.poff[i + 1], plen = c->gr.plen;
+	uint64_t lo = gr_poff(c, i), hi = gr_poff(c, i + 1), plen = c->gr.plen;
 	const uint8_t *p;
 	/* the group lies inside the payload and its width and posting count are possible: what follows reads only [p, p + hi - lo) */
-	if (!group_width_ok(w) || lo >= hi || hi > plen || c->gr.base[i + 1] <= base ||
+	if (!group_width_ok(w) || lo >= hi || hi > plen || hi - lo > UINT32_MAX || c->gr.base[i + 1] <= base ||
 	    c->gr.base[i + 1] > c->gr.base[c->gr.ng])
 		sift_codec_corrupt("GROUPED group extents are out of order");
-	p = c->group_read ? c->group_read(c, lo, hi - lo) : c->gr.payload + lo;
+	p = c->group_read ? c->group_read(c, lo, (uint32_t)(hi - lo)) : c->gr.payload + lo;
 	/* software prefetch 4 groups ahead: groups are small and visited in order */
 	if (!c->group_read && i + 4 < c->gr.ng)
-		for (uint32_t q = c->gr.poff[i + 4], e = c->gr.poff[i + 5] < plen ? c->gr.poff[i + 5] : plen; q < e; q += 64) __builtin_prefetch(c->gr.payload + q);
-	if (packed) return packed_seek(c, key >> 8, w, p, hi - lo, base, n);
+		for (uint64_t q = gr_poff(c, i + 4), e = gr_poff(c, i + 5) < plen ? gr_poff(c, i + 5) : plen; q < e; q += 64) __builtin_prefetch(c->gr.payload + q);
+	if (packed) return packed_seek(c, key >> 8, w, p, (uint32_t)(hi - lo), base, n);
 	if (!(key & 0x80)) {
 		uint64_t pages[4];
 		if (hi - lo < 32) sift_codec_corrupt("GROUPED bitmap group is shorter than its page mask");
@@ -466,34 +471,42 @@ void sift_cur_tids(sift_cur *c, const sift_tid *t, uint32_t n, uint8_t *buf)
 }
 
 void sift_cur_grouped(sift_cur *c, const uint8_t *blob, size_t len, uint8_t *buf,
-					  const uint8_t *(*read)(sift_cur *, uint32_t, uint32_t))
+					  const uint8_t *(*read)(sift_cur *, uint64_t, uint32_t))
 {
-	int wtf = blob[0] >> 4 & SIFT_F_TF;
-	uint64_t n = ld32(blob + 4), ng = ld32(blob + 8), tables = SIFT_GROUPED_TABLE_BYTES(ng), plen;
+	int wtf = blob[0] >> 4 & SIFT_F_TF, p64 = (blob[0] >> 4 & SIFT_F_POFF64) != 0;
+	uint64_t n = ld32(blob + 4), ng = ld32(blob + 8), tables = p64 ? SIFT_GROUPED64_TABLE_BYTES(ng) : SIFT_GROUPED_TABLE_BYTES(ng), plen;
 	if (ng > n) sift_codec_corrupt("GROUPED group count is out of range");
 	if (tables > len) sift_codec_corrupt("GROUPED tables overrun the blob");
 	cur_init(c, gr_seek, buf);
 	c->group_read = read;
-	c->gr.ng = (uint32_t)ng, c->gr.i = 0;
+	c->gr.ng = (uint32_t)ng, c->gr.i = 0, c->gr.poff_is_64 = (uint8_t)p64;
 	c->gr.key = (const uint32_t *)(blob + 12);
-	c->gr.poff = c->gr.key + ng;
-	c->gr.base = c->gr.poff + ng + 1;
+	if (p64) {
+		c->gr.base = c->gr.key + ng;
+		c->gr.poff64 = (const uint8_t *)(c->gr.base + ng + 1);
+		c->gr.poff = NULL;
+	} else {
+		c->gr.poff = c->gr.key + ng;
+		c->gr.base = c->gr.poff + ng + 1;
+		c->gr.poff64 = NULL;
+	}
 	c->gr.payload = read ? NULL : blob + tables;
-	plen = c->gr.poff[ng];
+	plen = gr_poff(c, (uint32_t)ng);
 	if (plen > len - tables || (wtf && len - tables - plen < 9 * ng + (n + 1) / 2)) sift_codec_corrupt("GROUPED payload overruns the blob");
-	if (c->gr.poff[0] != 0 || c->gr.base[0] != 0 || c->gr.base[ng] != n) sift_codec_corrupt("GROUPED offsets do not start at zero and end at the count");
-	c->gr.plen = (uint32_t)plen;
+	if (gr_poff(c, 0) != 0 || c->gr.base[0] != 0 || c->gr.base[ng] != n) sift_codec_corrupt("GROUPED offsets do not start at zero and end at the count");
+	c->gr.plen = plen;
 	if (wtf) c->ub = c->gr.payload + plen, c->blk = c->ub + ng, c->tf = c->blk + 8 * ng;
 }
 
 void sift_cur_blob(sift_cur *c, const uint8_t *blob, size_t len, uint8_t *buf)
 {
 	const uint8_t *end = blob + len;
-	if (len < 3 || blob[0] >> 4 & ~SIFT_F_TF) sift_codec_corrupt("blob header is invalid");
+	if (len < 3 || (blob[0] >> 4 & ~(SIFT_F_TF | SIFT_F_POFF64))) sift_codec_corrupt("blob header is invalid");
 	int wtf = blob[0] >> 4 & SIFT_F_TF;
 	if (sift_blob_kind(blob) == SIFT_LIST) {
 		uint64_t nn;
 		const uint8_t *p;
+		if (blob[0] >> 4 & SIFT_F_POFF64) sift_codec_corrupt("blob header is invalid");
 		if (blob[1] > SIFT_LIST_OB_MAX) sift_codec_corrupt("LIST offset bits out of range");
 		if (!(p = sift_get_varint_n(blob + 2, end, &nn)) || nn > UINT32_MAX || (wtf && p >= end)) sift_codec_corrupt("LIST header overruns the blob");
 		uint32_t n = (uint32_t)nn;
@@ -556,7 +569,8 @@ uint32_t sift_cur_peek_gid(sift_cur *c, uint32_t target) { return peek_gid_lim(c
 int sift_cur_peek_pages(const sift_cur *c, uint64_t pages_out[4])
 {
 	if (c->seek != gr_seek || c->group_read) return 0;
-	uint32_t i = c->gr.pi, key = c->gr.key[i], lo = c->gr.poff[i], hi = c->gr.poff[i + 1], skip;
+	uint32_t i = c->gr.pi, key = c->gr.key[i], skip;
+	uint64_t lo = gr_poff(c, i), hi = gr_poff(c, i + 1);
 	if ((key & 0xff) >= PACKED_TYPE) skip = 1;
 	else if (!(key & 0x80)) skip = 0;
 	else return 0;

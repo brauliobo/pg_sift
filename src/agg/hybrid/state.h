@@ -58,7 +58,8 @@ typedef struct HybridState
 	bool		ranked,
 				ties,
 				scored;				/* a column of the scan is sift.score */
-	ExprState  *query;
+	ExprState **queries;
+	int			nqueries;
 	List	   *std_quals;			/* the index quals, over the columns of the store's index */
 	List	   *pushed_quals;
 	List	   *ext;				/* SiftHybExt of the others */
@@ -115,8 +116,9 @@ typedef struct HybridState
 	double		est[SIFT_NHYBE];
 	bool		residual;
 	SiftIndexState *ist;
-	SiftQuery  *bound_query;
+	SiftQuery **bound_queries;
 	SiftPlan   *plan;
+	SiftPar		par;
 	SiftRanker *rank;
 	SiftMatchKeys matches;			/* B without a score to read: the matches in heap order */
 	SiftVis		vis;

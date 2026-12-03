@@ -129,6 +129,9 @@ extern void *sift_par_units_attach(SiftPar *par, int64 *nunit);
 /* Ranked: the next morsel of units [lo, hi) of nunit; false when all are claimed */
 extern bool sift_par_next_units(SiftPar *par, int64 nunit, int64 *lo, int64 *hi);
 
+/* Format 2.1: per-segment/superblock-range parallel ranked dispatch (no serial Unit[] materialization) */
+extern bool sift_par_next_task(SiftPar *par, int64 ntasks, int64 *task);
+
 /* Ranked: units claimed so far, at most nunit */
 extern int64 sift_par_units_claimed(const SiftPar *par, int64 nunit);
 

@@ -294,12 +294,6 @@ union_spill_start(Union *u)
 	u->spilled = true;
 }
 
-static bool
-union_skip(void *arg, const char *term, int len, const char **next, int *nextlen)
-{
-	return sift_matcher_skip(((Union *) arg)->m, term, len, next, nextlen);
-}
-
 /* The postings of one matching term, opened strictly once and spilled by superblock range past budget. */
 static void
 union_postings(Union *u, const SiftTermInfo *info)
@@ -545,18 +539,12 @@ union_emit(Union *u, uint32 gid)
 static void
 union_scan(Union *u, uint32 from, uint32 to)
 {
-	const char *lo,
-			   *hi;
-	int			lolen,
-				hilen;
-
 	u->from = from;
 	u->to = to;
 	u->total = 0;
 	UNION_STAT(true, passes, sift_prefix_stats.passes + 1);
 	UNION_STAT(true, dict_scans, sift_prefix_stats.dict_scans + 1);
-	sift_matcher_bounds(u->m, &lo, &lolen, &hi, &hilen);
-	sift_dict_scan_skipping(u->seg->dict, lo, lolen, hi, hilen, sift_matcher_skips(u->m) ? union_skip : NULL, union_term, u);
+	sift_dict_scan_matcher(u->seg->dict, u->m, union_term, u);
 	sift_sr_release(&u->seg->sr);
 	UNION_STAT(!union_direct(u) && !u->spilled && u->total > sift_prefix_stats.peak, peak, u->total);
 }
