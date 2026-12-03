@@ -602,7 +602,11 @@ write_stage(Relation rel, SiftTxnStage *st, bool at_end)
 		SiftPartitionEntry entry;
 
 		if (sift_manifest_find_entry(rel, flushed[i].part_id, flushed[i].key_lo, &entry))
+		{
 			sift_f2_maint_note_parts(rel, &entry, 1, NULL, NULL);
+			if (entry.l0_count > SIFT_COMPACT_L0_FANOUT)
+				(void) sift_f2_maint_wake(rel, SIFT_MK_COMPACT_PART, entry.part_id);
+		}
 	}
 	if (flushed != NULL)
 		pfree(flushed);

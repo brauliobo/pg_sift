@@ -814,6 +814,8 @@ sift_l0_slab_flush_at(Relation rel, uint64 part_id, const uint8 *key_lo, const S
 	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
 	UnlockPage(rel, flush_lock, ExclusiveLock);
 	sift_f2_maint_note_parts(rel, &entry, 1, NULL, NULL);
+	if (entry.l0_count > SIFT_COMPACT_L0_FANOUT)
+		(void) sift_f2_maint_wake(rel, SIFT_MK_COMPACT_PART, entry.part_id);
 	return true;
 }
 
