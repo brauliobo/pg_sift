@@ -276,8 +276,9 @@ wbuf_decode_pos(const uint8 *rec, uint16 len, SiftPosBuf *pb)
 	}
 	if (cnt > pb->cap)
 	{
-		pb->cap = Max(cnt, Max(16u, pb->cap * 2));
-		SIFT_REGROW_HUGE_IN(pb->mcxt, pb->v, (Size) pb->cap * sizeof(uint32));
+		pb->cap = Min(Max(cnt, Max(16u, pb->cap * 2)), (uint32) PG_UINT16_MAX + 1);
+		pb->v = pb->v ? repalloc(pb->v, (Size) pb->cap * sizeof(uint32)) :
+			MemoryContextAlloc(pb->mcxt, (Size) pb->cap * sizeof(uint32));
 	}
 	pb->v[0] = pos;
 	for (uint32 i = 1; i < cnt; i++)

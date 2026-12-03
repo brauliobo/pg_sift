@@ -78,6 +78,7 @@ typedef struct BuildState
 	uint32		analyzer_hash;
 	char		analyzer_config[SIFT_TSCONFIG_BYTES];	/* the stemmer's text search configuration, for the metapage */
 	bool		positions;
+	bool		f21;			/* Format 2.1 64-bit BM25 snapshot captured at CREATE INDEX */
 	/* a parallel build's runs go to files of the fileset, which its participants read: the shared state, NULL when it is serial */
 	struct SiftBuildShared *shared;
 	RunHome		home;
@@ -134,6 +135,7 @@ typedef struct SiftBuildShared
 	double		reltuples;
 	double		indexed;
 	int			peak_kb;			/* the most memory a participant allocated (SIFT_TESTING) */
+	bool		f21;				/* Format 2.1 64-bit BM25 enabled for this build/merge */
 	SiftBuildRanges ranges;
 	/* the parallel table scan descriptor follows */
 } SiftBuildShared;

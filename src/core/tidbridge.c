@@ -186,7 +186,7 @@ open_sb(SiftTidBridge *br, uint32 sb)
 }
 
 static uint32
-new_page(SiftTidBridge *br, BlockNumber blk)
+alloc_page_slot(SiftTidBridge *br, BlockNumber blk)
 {
 	uint32		i;
 	bool		grow = br->npages == br->page_cap;
@@ -198,16 +198,25 @@ new_page(SiftTidBridge *br, BlockNumber blk)
 	}
 	if (grow || br->pblk == NULL)
 		SIFT_REGROW_HUGE_IN(br->mcxt, br->pblk, (Size) br->page_cap * sizeof(uint32));
+	i = br->npages++;
+	br->pblk[i] = blk;
+	map_put(br->mcxt, &br->page_map, blk, i);
+	return i;
+}
+
+static uint32
+new_page(SiftTidBridge *br, BlockNumber blk)
+{
+	uint32		i;
+
 	if (br->array_len + SIFT_TIDP_ARRAY_MAX > br->array_cap)
 	{
 		br->array_cap = Max(SIFT_TIDP_ARRAY_MAX * 64, 2 * br->array_cap);
 		SIFT_REGROW_HUGE_IN(br->mcxt, br->array_pool, (Size) br->array_cap * sizeof(uint16));
 	}
-	i = br->npages++;
+	i = alloc_page_slot(br, blk);
 	br->pages[i] = (SiftTidBridgePage) {.kind = SIFT_TIDP_ARRAY, .page_in_sb = page_of(blk), .payload_off = br->array_len};
 	br->array_len += SIFT_TIDP_ARRAY_MAX;
-	br->pblk[i] = blk;
-	map_put(br->mcxt, &br->page_map, blk, i);
 	return i;
 }
 
@@ -355,20 +364,9 @@ add(SiftTidBridge *br, SiftKey key, uint32 has, float4 score, SiftTidRowLoc loc)
 static uint32
 new_bitmap_page(SiftTidBridge *br, BlockNumber blk)
 {
-	uint32		i;
-	bool		grow = br->npages == br->page_cap;
+	uint32		i = alloc_page_slot(br, blk);
 
-	if (grow)
-	{
-		br->page_cap = Max(64, 2 * br->page_cap);
-		SIFT_REGROW_HUGE_IN(br->mcxt, br->pages, (Size) br->page_cap * sizeof(SiftTidBridgePage));
-	}
-	if (grow || br->pblk == NULL)
-		SIFT_REGROW_HUGE_IN(br->mcxt, br->pblk, (Size) br->page_cap * sizeof(uint32));
-	i = br->npages++;
-	br->pages[i] = (SiftTidBridgePage) {.kind = SIFT_TIDP_BITMAP,.page_in_sb = page_of(blk),.payload_off = new_bitmap(br)};
-	br->pblk[i] = blk;
-	map_put(br->mcxt, &br->page_map, blk, i);
+	br->pages[i] = (SiftTidBridgePage) {.kind = SIFT_TIDP_BITMAP, .page_in_sb = page_of(blk), .payload_off = new_bitmap(br)};
 	return i;
 }
 

@@ -16,7 +16,7 @@ SELECT i,
 		'item' || lpad((i % 200)::text, 3, '0'),
 		'metric' || (i % 40))
 FROM generate_series(1, 2000) i;
--- Build legacy Format 2.0 segment first
+-- Build legacy Format 2.0 (1.9) index first
 SET sift.format_version = '2.0';
 SET client_min_messages = warning;
 CREATE INDEX docs_body_idx ON docs USING sift (body);
@@ -28,15 +28,59 @@ SELECT format <= 9 AS is_f20_legacy FROM sift._test_segment_formats('docs_body_i
  t
 (1 row)
 
--- Switch to Format 2.1: new rows land in Format 10 write buffer with inline positions
+-- Strict 1.9/2.0 isolation: switching session GUC to '2.1' MUST NOT silently upgrade existing 1.9 index
+-- on subsequent inserts, write-buffer seals, promotions, VACUUM, or merges.
 SET sift.format_version = '2.1';
+INSERT INTO docs
+SELECT i,
+	concat_ws(' ',
+		'alpha beta',
+		'stay20_' || lpad((i % 10)::text, 2, '0'),
+		'item' || lpad((i % 200)::text, 3, '0'))
+FROM generate_series(2001, 2050) i;
+SELECT format <= 9 AS wbuf_stayed_f20 FROM sift._test_segment_formats('docs_body_idx') WHERE kind = 'buffer';
+ wbuf_stayed_f20 
+-----------------
+ t
+(1 row)
+
+SELECT sift.promote('docs_body_idx') IS NOT NULL AS promoted_f20;
+ promoted_f20 
+--------------
+ t
+(1 row)
+
+VACUUM docs;
+SELECT sift.merge('docs_body_idx', true) >= 0 AS merged_f20;
+ merged_f20 
+------------
+ t
+(1 row)
+
+SELECT bool_and(format <= 9) AS all_segs_stayed_f20,
+	   max(format) FILTER (WHERE kind = 'metapage minor') <= 9 AS meta_stayed_f20
+FROM sift._test_segment_formats('docs_body_idx');
+ all_segs_stayed_f20 | meta_stayed_f20 
+---------------------+-----------------
+ t                   | t
+(1 row)
+
+-- Explicit in-place opt-in upgrade to Format 2.1 (1.10) preserves legacy segments without rewriting
+SELECT sift._test_bm25_upgrade_format('docs_body_idx') AS upgraded_to_f21,
+	   sift._test_bm25_upgrade_format('docs_body_idx') AS upgrade_idempotent;
+ upgraded_to_f21 | upgrade_idempotent 
+-----------------+--------------------
+ t               | f
+(1 row)
+
+-- Post-upgrade writes land in Format 10 write buffer with inline positions
 INSERT INTO docs
 SELECT i,
 	concat_ws(' ',
 		'alpha beta',
 		'fresh' || lpad((i % 20)::text, 3, '0'),
 		'item' || lpad((i % 200)::text, 3, '0'))
-FROM generate_series(2001, 2100) i;
+FROM generate_series(2051, 2150) i;
 -- Phrase query over open Format 2.1 write buffer requires zero heap checks
 CREATE FUNCTION bm25_heap_checks(q text) RETURNS bigint LANGUAGE plpgsql AS $$
 DECLARE j jsonb;

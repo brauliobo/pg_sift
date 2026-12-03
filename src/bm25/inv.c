@@ -64,6 +64,7 @@ struct SiftInvBuf
 	uint32	   *doc_terms;		/* term indexes of the doc being added */
 	int			maxdoc_terms;
 	bool		positions;		/* docs carry position records */
+	bool		f21;			/* Format 2.1 64-bit segment limits */
 };
 
 static uint32
@@ -131,13 +132,22 @@ sift_inv_create(Size budget, MemoryContext mcxt, bool positions)
 	b->parent = mcxt;
 	b->budget = Max(Min(budget, INV_MAX_BUDGET), 1024 * 1024);
 	b->maxdf_full = Max(Min(Min(Max(sift_seg_postings(b->budget) / 2, MIN_RUN_POSTINGS),
-								sift_blob_max(sift_bm25_f21_enabled()) / (4 * BLOB_POSTING_BYTES)),
+								sift_blob_max(false) / (4 * BLOB_POSTING_BYTES)),
 							PG_INT32_MAX), 1);
 	b->pool_room = Max(pool_max() / 32, 3);
 	b->small_doc = (Size) (b->pool_room - 2) * POOL_BLOCK / SMALL_DOC_BYTES;
 	b->mcxt = sift_mem_allocset_create(mcxt, "sift inverted buffer");
 	inv_init(b);
 	return b;
+}
+
+void
+sift_inv_f21(SiftInvBuf *b, bool f21)
+{
+	b->f21 = f21;
+	b->maxdf_full = Max(Min(Min(Max(sift_seg_postings(b->budget) / 2, MIN_RUN_POSTINGS),
+								sift_blob_max(f21) / (4 * BLOB_POSTING_BYTES)),
+							PG_INT32_MAX), 1);
 }
 
 static void inv_reset(SiftInvBuf *b);
@@ -169,7 +179,7 @@ inv_full(const SiftInvBuf *b)
 {
 	return inv_mem(b) >= b->budget || b->nblocks + b->pool_room >= pool_max() ||
 		b->ndocs >= TEST_KNOB(sift_test_run_docs, PG_INT32_MAX / 2) ||
-		b->term_full || b->tlen + (Size) b->nterms * DICT_ENTRY_BYTES >= sift_dict_max(sift_bm25_f21_enabled()) / 4;
+		b->term_full || b->tlen + (Size) b->nterms * DICT_ENTRY_BYTES >= sift_dict_max(b->f21) / 4;
 }
 
 bool

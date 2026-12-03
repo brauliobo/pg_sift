@@ -1,4 +1,4 @@
--- Track 61-F: Format 2.1 co-partitioned hybrid Text + f2 OLAP (partitions, joins, multi-@@>,
+-- Track 61-F: Format 2.1 parallel superblock hybrid Text + f2 OLAP (partitions, joins, multi-@@>,
 -- unbounded compact-bitmap single-chunk scans, parallel execution) and sift.facets() on f2 doc-values.
 SET client_min_messages = warning;
 CREATE EXTENSION pg_sift;

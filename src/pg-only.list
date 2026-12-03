@@ -29,7 +29,7 @@ agg/hybrid/hybrid.c
 agg/hybrid/hybrid.h
 agg/hybrid/core.c
 agg/hybrid/core.h
-agg/hybrid/copart_plan.c
+agg/hybrid/par_plan.c
 agg/hybrid/exec_fold.c
 agg/hybrid/exec.c
 agg/hybrid/int.h

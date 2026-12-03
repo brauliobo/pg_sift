@@ -127,7 +127,8 @@ nfa_eps_closure(const Nfa *nfa, NfaBits *set)
 
 	for (int wi = 0; wi < NFA_WORDS; wi++)
 		for (uint64 m = set->w[wi]; m; m &= m - 1)
-			stk[top++] = wi * 64 + __builtin_ctzll(m);
+			if (top < NFA_MAX_STATES)
+				stk[top++] = wi * 64 + __builtin_ctzll(m);
 	while (top > 0)
 	{
 		int			s = stk[--top];
@@ -135,9 +136,9 @@ nfa_eps_closure(const Nfa *nfa, NfaBits *set)
 
 		if (st->kind != NFA_EPS)
 			continue;
-		if (st->out1 >= 0 && !nfa_has(set, st->out1))
+		if (st->out1 >= 0 && !nfa_has(set, st->out1) && top < NFA_MAX_STATES)
 			nfa_set(set, st->out1), stk[top++] = st->out1;
-		if (st->out2 >= 0 && !nfa_has(set, st->out2))
+		if (st->out2 >= 0 && !nfa_has(set, st->out2) && top < NFA_MAX_STATES)
 			nfa_set(set, st->out2), stk[top++] = st->out2;
 	}
 }

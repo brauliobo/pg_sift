@@ -50,6 +50,7 @@ extern void sift_wbuf_stage_init(void);
  * a fresh one; returns the sealed gen or 0.
  */
 extern uint64 sift_wbuf_seal(Relation index, bool force);
+extern uint64 sift_wbuf_rotate(Relation index);
 
 /* Seals the active segment once it holds a quarter of write_buffer_limit (VACUUM); returns the sealed gen or 0 */
 extern uint64 sift_wbuf_seal_vacuum(Relation index);

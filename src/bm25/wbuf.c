@@ -57,7 +57,11 @@ new_format(Relation index)
 
 	if (sift_test_wbuf_narrow)
 		return 0;
-	if (sift_bm25_f21_enabled() && opts->positions)
+	if (sift_store_meta_has_flag(index, SIFT_META_BM25_64BIT) && opts->positions
+#ifdef SIFT_TESTING
+		&& !sift_test_no_heap_positions
+#endif
+		)
 	{
 		sift_analyzer_config_from_options(opts, &cfg);
 		if (!cfg.keyword)
@@ -81,6 +85,14 @@ sift_wbuf_seal(Relation index, bool force)
 	uint16		format = new_format(index);
 
 	return sift_lane_seal(index, force, hdr_size(format), format, 0, limit_pages(index), sift_wbuf_has_docs);
+}
+
+uint64
+sift_wbuf_rotate(Relation index)
+{
+	uint16		format = new_format(index);
+
+	return sift_lane_rotate(index, hdr_size(format), format, 0);
 }
 
 /*

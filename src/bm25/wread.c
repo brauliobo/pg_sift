@@ -225,7 +225,9 @@ asm_piece(SiftWbufReader *r, const SiftWbufDocData *d, bool *has_pos)
 		SIFT_REGROW_HUGE_IN(r->mcxt, r->ahash, r->asmcap * sizeof(uint32));
 		SIFT_REGROW_HUGE_IN(r->mcxt, r->atf, r->asmcap);
 		SIFT_REGROW_HUGE_IN(r->mcxt, r->alen, r->asmcap);
-		SIFT_REGROW_HUGE_IN(r->mcxt, r->aposlen, r->asmcap * sizeof(uint16));
+		/* check-memory: allow bounded to one write-buffer document */
+		r->aposlen = r->aposlen ? repalloc(r->aposlen, Min((Size) r->asmcap * sizeof(uint16), MaxAllocSize)) :
+			MemoryContextAlloc(r->mcxt, Min((Size) r->asmcap * sizeof(uint16), MaxAllocSize));
 	}
 	if (r->asmbytes + d->termbytes > r->asmbytescap)
 	{
@@ -244,8 +246,9 @@ asm_piece(SiftWbufReader *r, const SiftWbufDocData *d, bool *has_pos)
 
 		if (r->asmpos + pb > r->asmposcap)
 		{
-			r->asmposcap = Max(2 * r->asmposcap, r->asmpos + pb);
-			SIFT_REGROW_HUGE_IN(r->mcxt, r->apos, r->asmposcap);
+			r->asmposcap = Min(Max(2 * r->asmposcap, r->asmpos + pb), (Size) MaxAllocSize);
+			/* check-memory: allow bounded to one write-buffer document */
+			r->apos = r->apos ? repalloc(r->apos, r->asmposcap) : MemoryContextAlloc(r->mcxt, r->asmposcap);
 		}
 		memcpy(r->aposlen + r->nasm, pl, d->nterms * sizeof(uint16));
 		if (pb > 0)

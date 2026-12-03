@@ -70,15 +70,21 @@ extern bool sift_match_page_next(SiftPageMatch *pm, int *word, SiftKey *key);
 
 extern PGDLLIMPORT const CustomScanMethods sift_hybrid_plan_methods;
 extern PGDLLIMPORT const CustomScanMethods sift_hybrid_agg_plan_methods;
-extern PGDLLIMPORT const CustomPathMethods sift_hybrid_path_methods;
 extern void sift_hybrid_semi_init(void);
 
-/* agg/hybrid/copart_plan.c: Format 2.1 co-partitioned hybrid planning (partitions, joins, parallel scans) */
-extern bool sift_hybrid_copart_shape_ok(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte, bool for_agg);
-extern bool sift_hybrid_copart_can_parallel(PlannerInfo *root, RelOptInfo *rel, bool disjunct, bool ranked, int64 k,
-											Expr *keyset, List *queries, List *quals, List *clauses);
-extern void sift_hybrid_copart_add_partial(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *text,
-										   const CustomPath *serial, double cost, double rows);
+/* agg/hybrid/par_plan.c: Format 2.1 parallel superblock hybrid planning (partitions, joins, parallel scans) */
+extern bool sift_hybrid_par_shape_ok(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte, bool for_agg);
+extern bool sift_hybrid_par_can_parallel(PlannerInfo *root, RelOptInfo *rel, bool disjunct, bool ranked, int64 k,
+										 Expr *keyset, List *queries, List *quals, List *clauses);
+extern void sift_hybrid_par_add_partial(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *text,
+										const CustomPath *serial, double cost, double rows);
+
+static inline bool
+sift_hybrid_is_key_set(Expr *clause)
+{
+	return IsA(clause, BooleanTest) && ((BooleanTest *) clause)->booltesttype == IS_NOT_UNKNOWN &&
+		IsA(((BooleanTest *) clause)->arg, ScalarArrayOpExpr);
+}
 
 /* The numbers of the estimate that go to the executor, in order: rows, granules, col_granules, heap_fetch, sel_col, limit, allvisfrac, heap_blocks */
 #define SIFT_NHYBE		8

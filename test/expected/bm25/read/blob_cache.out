@@ -136,10 +136,10 @@ SELECT sift.promote('docs_a_idx') > 0 AS promoted;
 SELECT gen, kind, ndocs, sb_lo, sb_hi, postings_bytes FROM sift.segments('docs_a_idx'::regclass) ORDER BY gen;
  gen |   kind    | ndocs | sb_lo | sb_hi | postings_bytes 
 -----+-----------+-------+-------+-------+----------------
-   1 | immutable | 40960 |     0 |    15 |         262523
-   4 | immutable | 40960 |    16 |    31 |         262601
+   1 | immutable | 40960 |     0 |    15 |         294818
+   4 | immutable | 40960 |    16 |    31 |         294918
    5 | buffer    |     0 |     0 |     0 |               
-   6 | immutable | 40960 |    32 |    47 |         262601
+   6 | immutable | 40960 |    32 |    47 |         294938
 (4 rows)
 
 SELECT q, top('docs_a', q, false) AS newest_first FROM qs WHERE q IN ('dim_a0', 'dim_a1 OR dim_a2');

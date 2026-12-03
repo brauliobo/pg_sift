@@ -104,7 +104,7 @@ write_one(SiftBuildShared *shared, Relation index, int gen, int i, Size budget)
 	BufFile    *post = BufFileCreateFileSet(&shared->fileset.fs, range_file(gen, i, 'p'));
 	BufFile    *ent = BufFileCreateFileSet(&shared->fileset.fs, range_file(gen, i, 'e'));
 	SiftStreamWriter *sw = sift_sw_begin_spool(post);
-	SiftSegmentWriter *rw = sift_segw_begin_range(sw, ent, &rg->ref, cxt);
+	SiftSegmentWriter *rw = sift_segw_begin_range(sw, ent, &rg->ref, cxt, shared->f21);
 
 	sift_segw_spool(rw, sift_merge_term_postings(budget));
 	/* the plan stays as it is until the ranges taken are done */

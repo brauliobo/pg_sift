@@ -216,7 +216,16 @@ sift_dict_writer_finish(SiftDictWriter *w, SiftSegHeaderData *hdr)
 	sift_sw_write(w->sw, w->root, hdr->dictroot_n * sizeof(uint64));
 	if (w->fst)
 	{
-		sift_fst_builder_finish(w->fst, w->sw);
+		/* Skip persisting FST when high-entropy terms (e.g., random hashes) make it larger than the dictionary itself */
+		if (sift_fst_builder_bytes(w->fst) <= w->dict_len)
+			sift_fst_builder_finish(w->fst, w->sw);
+		else
+		{
+			SiftFstHeader empty = {SIFT_FST_MAGIC, SIFT_FST_VERSION, 0};
+
+			sift_fst_builder_abort(w->fst);
+			sift_sw_write(w->sw, &empty, sizeof(empty));
+		}
 		w->fst = NULL;
 	}
 	pfree(w->root);

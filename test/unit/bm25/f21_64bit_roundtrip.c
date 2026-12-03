@@ -19,6 +19,7 @@
 
 #include "bm25/dict/dict.h"
 #include "bm25/dict/fst.h"
+#include "bm25/dict/fst_int.h"
 #include "bm25/posting/posting.h"
 #include "bm25/posting/int.h"
 #include "bm25/bitmap/bitmap.h"
@@ -414,6 +415,94 @@ test_fst_automata(void)
 	membuf_reset();
 }
 
+/* ---- 3b. FST suffix dedup under forced hash collisions (exact memcmp prevents false merges) ---- */
+static uint64
+fst_const_hash(const uint8 *p, Size n)
+{
+	(void) p;
+	(void) n;
+	return UINT64CONST(42);
+}
+
+static uint64
+fst_two_bucket_hash(const uint8 *p, Size n)
+{
+	return n > 0 ? (uint64) ((p[0] ^ p[n - 1]) & 1u) : 1u;
+}
+
+static void
+run_fst_collision_case(SiftFstHashFn hfn)
+{
+	static uint64 dummy_sw[8];
+	SiftFstBuilder *fb = sift_fst_builder_begin();
+	SiftStreamWriter *sw = (SiftStreamWriter *) dummy_sw;
+	SiftFst    *fst;
+	SiftFstHeader hdr;
+	char		term[32];
+	uint64		total,
+				blk;
+
+	membuf_reset();
+	sift_fst_builder_set_hash(fb, hfn);
+
+	/*
+	 * 32 prefixes x 64 suffixes = 2,048 sorted terms with identical byte-length suffixes
+	 * and distinct values; half share identical suffix patterns, half have unique suffixes.
+	 * Without memcmp in compile_node(), every equal-length state collides on the same slot
+	 * and silently merges distinct branches.
+	 */
+	for (int p = 0; p < 32; p++)
+	{
+		for (int c = 0; c < 4; c++)
+		{
+			for (int s = 0; s < 16; s++)
+			{
+				int			tlen = snprintf(term, sizeof(term), "p%02d_%c%02d", p, 'a' + c, s);
+				uint64		val = (uint64) p * 1000ULL + (uint64) ((c * 16 + s) * 7 + (p & 3));
+
+				sift_fst_builder_add(fb, term, tlen, val);
+			}
+		}
+	}
+	total = sift_fst_builder_finish(fb, sw);
+	SIFT_CHECK(total > sizeof(SiftFstHeader) && total == (uint64) g_buf.len);
+	memcpy(&hdr, g_buf.data, sizeof(hdr));
+	SIFT_CHECK(hdr.magic == SIFT_FST_MAGIC && hdr.version == SIFT_FST_VERSION);
+	fst = sift_fst_open_mem(g_buf.data + sizeof(SiftFstHeader), hdr.fst_bytes, CurrentMemoryContext);
+
+	/* Every inserted term must resolve to its exact value with zero false merges */
+	for (int p = 0; p < 32; p++)
+	{
+		for (int c = 0; c < 4; c++)
+		{
+			for (int s = 0; s < 16; s++)
+			{
+				int			tlen = snprintf(term, sizeof(term), "p%02d_%c%02d", p, 'a' + c, s);
+				uint64		exp = (uint64) p * 1000ULL + (uint64) ((c * 16 + s) * 7 + (p & 3));
+
+				SIFT_CHECKF(sift_fst_lookup(fst, term, tlen, &blk) && blk == exp,
+							"collision lookup failed for %s: got %llu exp %llu",
+							term, (unsigned long long) blk, (unsigned long long) exp);
+			}
+		}
+		/* Non-existent sibling with same length must NOT match */
+		{
+			int			tlen = snprintf(term, sizeof(term), "p%02d_z99", p);
+
+			SIFT_CHECKF(!sift_fst_lookup(fst, term, tlen, &blk),
+						"collision false positive for %s", term);
+		}
+	}
+	membuf_reset();
+}
+
+static void
+test_fst_hash_collision_dedup(void)
+{
+	run_fst_collision_case(fst_const_hash);
+	run_fst_collision_case(fst_two_bucket_hash);
+}
+
 /* ---- 4. Compact SiftTidBridge page-mask round-trip ---- */
 static void
 test_tidbridge_compact_pages(void)
@@ -459,6 +548,7 @@ main(void)
 	test_dict_64bit_offsets();
 	test_bmw128_bounds();
 	test_fst_automata();
+	test_fst_hash_collision_dedup();
 	test_tidbridge_compact_pages();
 	return sift_check_summary();
 }

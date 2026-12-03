@@ -5,9 +5,11 @@
 #include "bm25/dict/fst_int.h"
 #include "core/damage.h"
 
-#define FST_REG_BITS		14
+#define FST_REG_BITS		11
 #define FST_REG_SIZE		(1u << FST_REG_BITS)
 #define FST_REG_MASK		(FST_REG_SIZE - 1u)
+#define FST_REG_BUF_INIT	((uint32) (8 * 1024))
+#define FST_REG_BUF_MAX		((uint32) (64 * 1024))
 #define FST_MAX_DEPTH		(SIFT_MAX_TERM_BYTES + 1)
 
 /* ---- Builder ---- */
@@ -32,8 +34,9 @@ typedef struct FstRegSlot
 {
 	uint64		hash;
 	uint64		off;
-	uint32		len;
-	uint32		used;
+	uint32		canon_off;		/* offset inside reg_buf for exact memcmp verification */
+	uint32		canon_len;
+	uint32		epoch;			/* matches builder->reg_epoch when slot is live */
 } FstRegSlot;
 
 struct SiftFstBuilder
@@ -46,9 +49,20 @@ struct SiftFstBuilder
 	int			prevlen;
 	bool		has_terms;
 	FstRegSlot *reg;
+	uint8	   *reg_buf;		/* bounded arena of canonical node encodings for memcmp */
+	uint32		reg_used;
+	uint32		reg_cap;
+	uint32		reg_epoch;
+	SiftFstHashFn hash_fn;
 	uint8	   *tmp;
 	Size		tmpcap;
 };
+
+void
+sift_fst_builder_set_hash(SiftFstBuilder *b, SiftFstHashFn fn)
+{
+	b->hash_fn = fn;
+}
 
 static inline uint64
 fst_hash_bytes(const uint8 *p, Size n)
@@ -73,7 +87,7 @@ node_add_arc(SiftFstBuilder *b, FstBuildNode *nd, uint8 label, uint64 target, ui
 {
 	if (nd->narcs == nd->cap)
 	{
-		nd->cap = nd->cap ? nd->cap * 2 : 4;
+		nd->cap = Min(nd->cap ? nd->cap * 2 : 4, 256);
 		nd->arcs = nd->arcs ? repalloc(nd->arcs, (Size) nd->cap * sizeof(FstBuildArc)) :
 			MemoryContextAlloc(b->mcxt, (Size) nd->cap * sizeof(FstBuildArc));
 	}
@@ -109,13 +123,49 @@ compile_node(SiftFstBuilder *b, FstBuildNode *nd)
 		p = sift_put_varint(p, nd->arcs[i].out);
 	}
 	canon_len = (Size) (p - canon);
-	h = fst_hash_bytes(canon, canon_len);
+	h = b->hash_fn ? b->hash_fn(canon, canon_len) : fst_hash_bytes(canon, canon_len);
 	slot = &b->reg[h & FST_REG_MASK];
-	if (slot->used && slot->hash == h && slot->len == (uint32) canon_len)
+	/* Exact canonical byte check via memcmp prevents any hash collision from false-merging distinct states */
+	if (slot->epoch == b->reg_epoch && slot->hash == h &&
+		slot->canon_len == (uint32) canon_len &&
+		memcmp(b->reg_buf + slot->canon_off, canon, canon_len) == 0)
 	{
 		off = slot->off;
 		node_reset(nd);
 		return off;
+	}
+
+	/* Cache canonical bytes before tmp is reused for relative-delta serialization */
+	if (canon_len <= FST_REG_BUF_MAX)
+	{
+		if (b->reg_used + (uint32) canon_len > b->reg_cap)
+		{
+			if (b->reg_cap < FST_REG_BUF_MAX)
+			{
+				uint32		ncap = Max(b->reg_cap ? b->reg_cap * 2 : FST_REG_BUF_INIT,
+									   b->reg_used + (uint32) canon_len);
+
+				if (ncap > FST_REG_BUF_MAX)
+					ncap = FST_REG_BUF_MAX;
+				b->reg_buf = b->reg_buf ? repalloc(b->reg_buf, ncap) : MemoryContextAlloc(b->mcxt, ncap);
+				b->reg_cap = ncap;
+			}
+			if (b->reg_used + (uint32) canon_len > b->reg_cap)
+			{
+				b->reg_used = 0;
+				if (++b->reg_epoch == 0)
+				{
+					memset(b->reg, 0, (Size) FST_REG_SIZE * sizeof(FstRegSlot));
+					b->reg_epoch = 1;
+				}
+			}
+		}
+		memcpy(b->reg_buf + b->reg_used, canon, canon_len);
+		slot->canon_off = b->reg_used;
+		slot->canon_len = (uint32) canon_len;
+		slot->hash = h;
+		slot->epoch = b->reg_epoch;
+		b->reg_used += (uint32) canon_len;
 	}
 
 	off = b->len;
@@ -144,10 +194,8 @@ compile_node(SiftFstBuilder *b, FstBuildNode *nd)
 	sift_spool_write(b->spool, b->tmp, (Size) (p - b->tmp));
 	b->len += (uint64) (p - b->tmp);
 
-	slot->hash = h;
-	slot->off = off;
-	slot->len = (uint32) canon_len;
-	slot->used = 1;
+	if (canon_len <= FST_REG_BUF_MAX)
+		slot->off = off;
 	node_reset(nd);
 	return off;
 }
@@ -160,6 +208,7 @@ sift_fst_builder_begin(void)
 	b->mcxt = CurrentMemoryContext;
 	b->spool = sift_spool_begin();
 	b->reg = palloc0((Size) FST_REG_SIZE * sizeof(FstRegSlot));
+	b->reg_epoch = 1;
 	return b;
 }
 
@@ -223,6 +272,34 @@ sift_fst_builder_add(SiftFstBuilder *b, const char *term, int len, uint64 val)
 }
 
 uint64
+sift_fst_builder_bytes(const SiftFstBuilder *b)
+{
+	return sizeof(SiftFstHeader) + b->len + sizeof(uint64);
+}
+
+static void
+fst_builder_free(SiftFstBuilder *b)
+{
+	for (int i = 0; i <= FST_MAX_DEPTH; i++)
+		if (b->frontier[i].arcs)
+			pfree(b->frontier[i].arcs);
+	pfree(b->reg);
+	if (b->reg_buf)
+		pfree(b->reg_buf);
+	if (b->tmp)
+		pfree(b->tmp);
+	pfree(b);
+}
+
+void
+sift_fst_builder_abort(SiftFstBuilder *b)
+{
+	if (b->spool)
+		sift_spool_close(b->spool);
+	fst_builder_free(b);
+}
+
+uint64
 sift_fst_builder_finish(SiftFstBuilder *b, SiftStreamWriter *sw)
 {
 	uint64		root_off = PG_UINT64_MAX,
@@ -249,14 +326,8 @@ sift_fst_builder_finish(SiftFstBuilder *b, SiftStreamWriter *sw)
 	sift_sw_write(sw, &hdr, sizeof(hdr));
 	sift_sw_write_spool(sw, b->spool);
 
-	for (int i = 0; i <= FST_MAX_DEPTH; i++)
-		if (b->frontier[i].arcs)
-			pfree(b->frontier[i].arcs);
-	pfree(b->reg);
-	if (b->tmp)
-		pfree(b->tmp);
 	total = sizeof(hdr) + b->len;
-	pfree(b);
+	fst_builder_free(b);
 	return total;
 }
 
@@ -281,6 +352,7 @@ sift_fst_open_mem(const uint8 *data, uint64 len, MemoryContext mcxt)
 SiftFst *
 sift_fst_open_stream(SiftStreamReader *sr, uint64 off, uint64 len, MemoryContext mcxt)
 {
+	/* check-memory: allow bounded by per-segment FST dictionary stream length (SIFT_DICT_MAX_64) */
 	uint8	   *buf = MemoryContextAllocHuge(mcxt, Max((Size) len, 1));
 	const void *src = sift_sr_get(sr, off, (Size) len, buf);
 

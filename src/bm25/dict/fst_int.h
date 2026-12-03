@@ -12,6 +12,10 @@
 #define FST_FLAG_ONE_ARC	0x04
 #define FST_ARC_OUT			0x01
 
+/* Optional hash override for collision testing in unit tests */
+typedef uint64 (*SiftFstHashFn) (const uint8 *p, Size n);
+extern void sift_fst_builder_set_hash(SiftFstBuilder *b, SiftFstHashFn fn);
+
 struct SiftFst
 {
 	const uint8 *data;

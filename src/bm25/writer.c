@@ -76,9 +76,9 @@ sw_pad4(SiftStreamWriter *sw)
 }
 
 static int
-write_segfmt(void)
+write_segfmt(bool f21)
 {
-	int			fmt = sift_bm25_f21_enabled() ? SIFT_SEGFMT_F21 : SIFT_WRITE_SEGFMT;
+	int			fmt = f21 ? SIFT_SEGFMT_F21 : SIFT_WRITE_SEGFMT;
 
 #ifdef SIFT_TESTING
 	if (sift_test_segfmt > 0)
@@ -95,7 +95,7 @@ sift_segw_begin(SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref, Memory
 
 	w->wt = wt;
 	w->gen = gen;
-	w->fmt = write_segfmt();
+	w->fmt = write_segfmt(sift_wt_bm25_f21(wt));
 	w->mcxt = mcxt;
 	w->ref = *ref;
 	w->positions = positions;
@@ -656,12 +656,12 @@ sift_segw_end_term(SiftSegmentWriter *w)
 }
 
 SiftSegmentWriter *
-sift_segw_begin_range(SiftStreamWriter *post, BufFile *ent, const SiftScoreRef *ref, MemoryContext mcxt)
+sift_segw_begin_range(SiftStreamWriter *post, BufFile *ent, const SiftScoreRef *ref, MemoryContext mcxt, bool f21)
 {
 	MemoryContext old = MemoryContextSwitchTo(mcxt);
 	SiftSegmentWriter *w = palloc0(sizeof(SiftSegmentWriter));
 
-	w->fmt = write_segfmt();
+	w->fmt = write_segfmt(f21);
 	w->mcxt = mcxt;
 	w->ref = *ref;
 	w->sw = post;

@@ -76,17 +76,8 @@ extern PGDLLIMPORT bool sift_test_no_roots;	/* testing: write as before the flag
 #define SIFT_SEGFMT_F21			10
 #if defined(SIFT_HOST_SQLITE) || defined(SIFT_HOST_MARIADB)
 #define SIFT_WRITE_SEGFMT		SIFT_SEGFMT_RANKBITS
-#define sift_bm25_f21_enabled()	(false)
 #else
 #define SIFT_WRITE_SEGFMT		SIFT_SEGFMT_POSBLK
-#if defined(SIFT_TEST_CHECK_H)
-#ifndef SIFT_TEST_FORMAT_VERSION
-#define SIFT_TEST_FORMAT_VERSION SIFT_F2_FMT_2_1
-#endif
-#define sift_bm25_f21_enabled()	((SIFT_TEST_FORMAT_VERSION) >= SIFT_F2_FMT_2_1)
-#else
-#define sift_bm25_f21_enabled()	(sift_format_version >= SIFT_F2_FMT_2_1)
-#endif
 #endif
 
 /* Heap geometry: superblock (SB) = 256 pages, scoring block = 16 pages. make SIFT_TESTING=1 SIFT_SB_SHIFT=3 builds a test flavour with 8-page superblocks (and

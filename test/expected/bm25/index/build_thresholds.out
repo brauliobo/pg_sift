@@ -181,7 +181,7 @@ SELECT sift._test_poke('g_list', 6, 4000, -1, 8);
 (1 row)
 
 SELECT sift.verify('g_list');
-ERROR:  sift: term blob at 35620 is malformed
+ERROR:  sift: term blob at 36104 is malformed
 DETAIL:  LIST block high bits do not count its postings.
 CONTEXT:  sift index "public.g_list", segment 1
 REINDEX INDEX g_list;

@@ -93,7 +93,7 @@ extern void sift_segw_end_term(SiftSegmentWriter *w);
  * term order (avgdl: what the ranges were scored with, which the docs must come to): the blobs of a range after the padding to 4 bytes the stream of a single writer has, the entries to the dictionary with
  * the offsets of the blobs moved to where they landed. The segment is the one a single writer makes, byte for byte.
  */
-extern SiftSegmentWriter *sift_segw_begin_range(SiftStreamWriter *post, BufFile *ent, const SiftScoreRef *ref, MemoryContext mcxt);
+extern SiftSegmentWriter *sift_segw_begin_range(SiftStreamWriter *post, BufFile *ent, const SiftScoreRef *ref, MemoryContext mcxt, bool f21);
 extern uint64 sift_segw_range_terms(const SiftSegmentWriter *w);
 extern void sift_segw_adopt_range(SiftSegmentWriter *w, BufFile *post, uint64 post_len, BufFile *ent, uint64 nterms, float4 avgdl);
 

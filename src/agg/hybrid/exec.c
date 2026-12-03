@@ -727,7 +727,7 @@ hybrid_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 static void
 hybrid_prepare_shared(HybridState *st, int nworkers, bool rescan)
 {
-	uint32		nsb = ((uint64) sift_vis_nblocks(st->heap) + SIFT_SB_PAGES - 1) >> SIFT_SB_SHIFT;
+	uint32		nsb = (uint32) (((uint64) sift_vis_nblocks(st->heap) + SIFT_SB_PAGES - 1) / SIFT_SB_PAGES);
 	MemoryContext tmp = sift_mem_allocset_create(CurrentMemoryContext, "sift hybrid par dir");
 	MemoryContext old = MemoryContextSwitchTo(tmp);
 	SiftIndexState *ist = sift_state_open(st->text_index, tmp);

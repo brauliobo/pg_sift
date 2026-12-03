@@ -90,6 +90,9 @@ typedef struct SiftMetaPageData
 #define SIFT_META_FAILURES_MASK	0xFF
 /* flags bit 8, set by sift_store_init_meta (the build of a sift index, BM25) from 5.0 on: a word over 255 bytes is stored as a prefix and a hash (3.3's rule). An earlier build leaves it clear, which does not say it cut a word */
 #define SIFT_META_LONG_WORDS	0x00000100
+/* flags bit 11 (matches SIFT_F21_BM25_64BIT = 1 << 11): Format 2.1 64-bit BM25 segments, 128-doc BMW, FST dict, inline wbuf positions; persisted on block 0 so legacy 1.9/2.0 indexes stay strictly 1.9 regardless of session GUC */
+#define SIFT_META_BM25_64BIT	0x00000800
+StaticAssertDecl(SIFT_META_BM25_64BIT == (UINT32_C(1) << 11), "SIFT_META_BM25_64BIT must match SIFT_F21_BM25_64BIT bit 11");
 /* The bytes of a metapage of a build without the note and the configuration */
 #define SIFT_META_BASE_SIZE		offsetof(SiftMetaPageData, maint_failed_at)
 /* Does the metapage hold a byte past its base, so that pd_lower must cover all of the struct: whatever the tail holds, a field of a later build included, the log carries only what pd_lower covers */

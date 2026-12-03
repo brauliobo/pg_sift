@@ -265,6 +265,12 @@ doctext_fetch(DocText *d, const ItemPointerData *tid)
 	return doctext_fetch_any(d, tid);
 }
 
+bool
+sift_doctext_exists(DocText *d, const ItemPointerData *tid)
+{
+	return doctext_fetch(d, tid);
+}
+
 /* The text and unique key of the doc at tid, detoasted, valid until the next call; NULL when its row or its doc is gone */
 static text *
 doctext_read(DocText *d, const ItemPointerData *tid, uint64 *ukey, bool *has_ukey)

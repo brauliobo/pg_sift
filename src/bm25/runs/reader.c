@@ -25,7 +25,7 @@ io_init_write(RunIO *io, BufFile *file, bool compress)
 	io->file = file;
 	io->buf = palloc(IO_BUF);
 #ifdef SIFT_HAVE_LZ4
-	if (compress && sift_bm25_f21_enabled())
+	if (compress)
 	{
 		uint32		magic = RUN_LZ4_MAGIC;
 

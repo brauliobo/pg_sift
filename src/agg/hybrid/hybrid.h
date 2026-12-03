@@ -62,7 +62,7 @@ typedef struct SiftHybridEst
 	double		bm25_dict_cost;			/* the text index's dictionary lookups, which every direction and the standard plan pay */
 	double		allvisfrac;				/* fraction of the heap's pages that are all-visible: the rows of those pages need no heap check */
 	double		heap_blocks;			/* blocks of the heap's pages that the ranker scores one at a time (SIFT_BLK_PAGES) */
-	bool		copart;					/* Format 2.1 co-partitioned covered scan (allows unscored B without structured quals) */
+	bool		wide_scan;				/* Format 2.1 expanded covered scan (partitions, joins, multi-@@> without structured quals) */
 } SiftHybridEst;
 
 typedef struct SiftHybridCosts

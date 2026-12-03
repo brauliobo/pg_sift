@@ -163,7 +163,7 @@ sift_hybrid_choose(const SiftHybridEst *e, SiftHybridCosts *costs)
 
 	if (quals && (!scores_hits(e) || bounded || e->rows * e->sel_col * e->sel_bm25 * HYB_HIT_BYTES <= e->hit_budget))
 		c.col_to_bm25 = cost_col_to_bm25(e);
-	if ((quals ? e->covered || e->host == SIFT_HYB_HOST_COL : (e->agg_mode || e->copart) && e->covered) &&
+	if ((quals ? e->covered || e->host == SIFT_HYB_HOST_COL : (e->agg_mode || e->wide_scan) && e->covered) &&
 		(!scores_hits(e) || bounded || e->rows * e->sel_bm25 * HYB_HIT_BYTES <= e->hit_budget))
 		c.bm25_to_col = cost_bm25_to_col(e);
 	if (sift_hybrid_beats(c.col_to_bm25, &c) || sift_hybrid_beats(c.bm25_to_col, &c))

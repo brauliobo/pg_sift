@@ -3,6 +3,7 @@
 -- ERRCODE_INDEX_CORRUPTED) and never read or write outside the blob: stored bytes set to other values, in LIST and GROUPED blobs
 -- (bitmap and array containers, with and without tf nibbles and escapes). Meaningful under SANITIZE=1 (make check SANITIZE=1)
 CREATE EXTENSION pg_sift_test CASCADE;
+SET sift.format_version = '2.0';
 CREATE TABLE rc (id serial, body text);
 INSERT INTO rc (body)
 SELECT 'dense' || CASE WHEN i % 4 = 0 THEN ' quarter' ELSE '' END

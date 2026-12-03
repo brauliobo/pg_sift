@@ -363,6 +363,7 @@ inv_create_for(Relation index, Size budget, MemoryContext cx, bool positions)
 	SiftInvBuf *inv = sift_inv_create(budget, cx, positions);
 	SiftAnalyzerConfig cfg;
 
+	sift_inv_f21(inv, sift_store_meta_has_flag(index, SIFT_META_BM25_64BIT));
 	sift_analyzer_config_from_index(index, &cfg);
 	if (cfg.nfields)
 		sift_inv_fields(inv, cfg.nfields);
@@ -386,7 +387,7 @@ write_docs(Relation index, SiftWriteTarget *wt, Tuplesortstate *sort, DocText *d
 					len = 0;
 		uint32		dl;
 
-		if (dt != NULL && dt->wcx != NULL && dt->wpos == dt->nwin)
+		if (dt != NULL && !with_pos && dt->wcx != NULL && dt->wpos == dt->nwin)
 			sift_doctext_prime(dt, &c);
 		if (!sift_doc_next(&c))
 			break;
@@ -395,9 +396,14 @@ write_docs(Relation index, SiftWriteTarget *wt, Tuplesortstate *sort, DocText *d
 		nterms = c.nterms;
 		dl = c.dl;
 		sift_key_to_tid(c.key, &tid);
-		if (dt != NULL && !sift_doctext_terms(dt, &tid, &terms, &nterms, &dl, &len))
+		if (with_pos)
+		{
+			if (dt != NULL && !sift_doctext_exists(dt, &tid))
+				continue;
+		}
+		else if (dt != NULL && !sift_doctext_terms(dt, &tid, &terms, &nterms, &dl, &len))
 			continue;
-		inv_add_doc(inv, &runs, dt, &tid, terms, nterms, dl, len);
+		inv_add_doc(inv, &runs, with_pos ? NULL : dt, &tid, terms, nterms, dl, len);
 	}
 	sift_doctext_close(dt);
 	if (runs.n == 0 && sift_inv_empty(inv))
@@ -445,14 +451,14 @@ promote_one(Relation index, SiftWriteTarget *wt, const void *arg)
 	sift_lane_flag_sealed(index, sealed);
 	pages = sift_lane_extents(index, sealed, &npages);
 	sift_wt_expect(wt, extents_bytes(pages, npages));
-	if (sealed->format >= SIFT_WBUF_FORMAT_POS)
+	if (sealed->format >= SIFT_WBUF_FORMAT_POS
+#ifdef SIFT_TESTING
+		&& !sift_test_no_heap_positions
+#endif
+		)
 	{
 		sort = sort_docs(index, sealed, NULL, &wbuf_pos);
-		if (!wbuf_pos)
-		{
-			/* Fallback: some record lacked inline positions (e.g. >64KB pos payload); fetch from heap */
-			dt = sift_doctext_open(index, true);
-		}
+		dt = sift_doctext_open(index, !wbuf_pos);
 	}
 	else
 	{
@@ -617,9 +623,9 @@ pick_smallest(const SiftDirSnapshot *snap, int want, int fanin, uint64 hard, Mer
 #define MERGE_MAX_BYTES_F21		(UINT64CONST(256) << 30)
 
 static uint64
-merge_hard_cap(void)
+merge_hard_cap(Relation index)
 {
-	bool		f21 = sift_bm25_f21_enabled();
+	bool		f21 = sift_store_meta_has_flag(index, SIFT_META_BM25_64BIT);
 	uint64		mcap = merge_max_bytes();
 	uint64		cap;
 
@@ -653,7 +659,7 @@ pick_merge(Relation index, const SiftDirSnapshot *snap, bool force, SiftMergeGoa
 	bool		counted = goal != SIFT_GOAL_ANY && !force;
 	int			n;
 	uint64		total = 0,
-				hard = merge_hard_cap(),
+				hard = merge_hard_cap(index),
 				soft = merge_soft_cap(goal);
 	int			k = 0,
 				fanin = merge_fanin_cap();

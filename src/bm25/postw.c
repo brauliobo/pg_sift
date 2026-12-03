@@ -528,12 +528,17 @@ postw_encode(SiftPostingWriter *w, SiftTermInfo *info)
 		return NULL;
 	}
 	opts.ctype = w->ctype;
-	opts.poff64 = w->fmt64 ? 1 : 0;
+	opts.poff64 = 0;
 	/* STOR[STOR-BM25-01]: cost-based LIST vs GROUPED selection (avoids 24-40B/SB metadata on sparse df>=8192) */
 	opts.kind = n >= w->grouped_min && grouped_pays(w, n, &opts, &ng, &nrows) ? SIFT_GROUPED : SIFT_LIST;
 	if (opts.kind == SIFT_LIST)
 		info->flags |= SIFT_TERM_SPARSE, ng = nrows = 0;
 	clen = sift_encode(w->keys, NULL, NULL, n, &opts, NULL);
+	if (opts.kind == SIFT_GROUPED && w->fmt64 && clen > PG_UINT32_MAX)
+	{
+		opts.poff64 = 1;
+		clen = sift_encode(w->keys, NULL, NULL, n, &opts, NULL);
+	}
 	if (w->fmt64 && n >= SIFT_BMW128_SIZE)
 		info->flags |= SIFT_TERM_BMW128;
 	{
@@ -835,10 +840,13 @@ spool_end(SiftPostingWriter *w, SiftTermInfo *info)
 				nck,
 				nbmw = 0,
 				ckpt_sz = w->fmt64 ? sizeof(uint64) : sizeof(uint32);
-	uint8		hdr[3 * sizeof(uint32)] = {SIFT_GROUPED | (w->fmt64 ? (SIFT_F_POFF64 << 4) : 0)};
+	bool		poff64;
+	uint8		hdr[3 * sizeof(uint32)] = {0};
 
 	spool_stage(w, w->n);
 	sp = w->sp;
+	poff64 = w->fmt64 && sp->npayload > PG_UINT32_MAX;
+	hdr[0] = SIFT_GROUPED | (poff64 ? (SIFT_F_POFF64 << 4) : 0);
 	n = sp->nstaged;
 	nck = (n + SIFT_POS_EVERY - 1) / SIFT_POS_EVERY;
 	if (w->haspos && w->posblk)
@@ -861,7 +869,7 @@ spool_end(SiftPostingWriter *w, SiftTermInfo *info)
 		}
 		SIFT_INVARIANT(sp->nbmw == nbmw, "sift: spooled BMW128 count mismatch %u != %llu", sp->nbmw, (unsigned long long) nbmw);
 	}
-	clen = (w->fmt64 ? SIFT_GROUPED64_TABLE_BYTES(sp->ng) : SIFT_GROUPED_TABLE_BYTES(sp->ng)) + sp->npayload;
+	clen = (poff64 ? SIFT_GROUPED64_TABLE_BYTES(sp->ng) : SIFT_GROUPED_TABLE_BYTES(sp->ng)) + sp->npayload;
 	total = ALIGN4(clen) + (uint64) sp->ng * sizeof(SiftGroupScore) + (uint64) sp->nrows * SIFT_BLKS_PER_SB +
 		nbmw * sizeof(SiftBmw128) +
 		(sp->nnib ? (n + 7) / 8 + (sp->nnib + 1) / 2 + sp->nesc : 0);
@@ -883,7 +891,7 @@ spool_end(SiftPostingWriter *w, SiftTermInfo *info)
 	sp->base[sp->ng] = n;
 	sift_sw_write(w->sw, hdr, sizeof(hdr));
 	sift_sw_write(w->sw, sp->key, (Size) sp->ng * sizeof(uint32));
-	if (w->fmt64)
+	if (poff64)
 	{
 		sift_sw_write(w->sw, sp->base, (Size) (sp->ng + 1) * sizeof(uint32));
 		sift_sw_write(w->sw, sp->poff, (Size) (sp->ng + 1) * sizeof(uint64));
