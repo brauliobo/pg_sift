@@ -8,6 +8,8 @@
 #include "access/stratnum.h"
 #include "access/sysattr.h"
 #include "catalog/pg_aggregate.h"
+#include "catalog/pg_index.h"
+#include "catalog/pg_statistic.h"
 #include "catalog/pg_type_d.h"
 #include "nodes/bitmapset.h"
 #include "nodes/nodeFuncs.h"
@@ -182,18 +184,31 @@ sift_agg_open_cost(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *
 	return (ops != NULL && ops->cached_open != NULL && ops->cached_open(relid) ? SIFT_CACHED_OPEN_OPS : SIFT_OPEN_OPS) * cpu_operator_cost;
 }
 
+/* Single-key NDV from pg_statistic when F2 column stats lack NDV (small parts or Format 1). */
 double
-sift_agg_join_fanout(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec)
+sift_agg_key_pg_ndv(Oid relid, bool is_table, int attno, double rows)
 {
-	const double base_rows = rel != NULL ? Max(rel->rows, 1.0) : 1.0;
-	double		fanout = 1.0;
+	Oid			tbl = is_table ? relid : InvalidOid;
+	AttrNumber	att = is_table ? (AttrNumber) attno : InvalidAttrNumber;
+	HeapTuple	tp;
+	double		ndv = 0;
 
-	if (root == NULL || rel == NULL || spec == NULL || spec->ext == NULL)
-		return 1.0;
-	foreach_ptr(RelOptInfo, jr, root->join_rel_list)
-		if (bms_is_member(rel->relid, jr->relids))
-			fanout = Max(fanout, jr->rows / base_rows);
-	return fanout;
+	if (!is_table && HeapTupleIsValid(tp = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(relid))))
+	{
+		const Form_pg_index ix = (Form_pg_index) GETSTRUCT(tp);
+
+		tbl = ix->indrelid;
+		att = attno >= 1 && attno <= ix->indnatts ? ix->indkey.values[attno - 1] : InvalidAttrNumber;
+		ReleaseSysCache(tp);
+	}
+	if (OidIsValid(tbl) && att > 0 && HeapTupleIsValid(tp = SearchSysCache3(STATRELATTINH, ObjectIdGetDatum(tbl), Int16GetDatum(att), BoolGetDatum(false))))
+	{
+		const float4 d = ((Form_pg_statistic) GETSTRUCT(tp))->stadistinct;
+
+		ndv = d < 0 ? -d * rows : Min((double) d, rows);
+		ReleaseSysCache(tp);
+	}
+	return ndv;
 }
 
 void

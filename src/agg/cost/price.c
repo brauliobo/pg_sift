@@ -904,7 +904,6 @@ sift_agg_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, c
 	price_addresses(&b, ix);
 	price.in = scan_inputs(&b);
 	price.in.n_groups = Max(groups, 1.0);
-	price.in.f_join = sift_agg_join_fanout(root, rel, spec);
 	price.in.qual_row = pg_qual_cost(root, ix, spec->vqual) + in_lists_cost(b.view, ix, true, spec->indexqual) +
 		image_ops(root, rel, ix, bms_union(filter, measure), true) * cpu_operator_cost;
 	price.selectivity = Min(b.surv / (price.in.g_eff * sift_f2_granule_rows()), 1.0);
@@ -954,23 +953,46 @@ sift_agg_scan_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, 
 	sift_agg_choose_workers(&in, Min(b.surv / (in.g_eff * sift_f2_granule_rows()), 1.0), false, false, *open, 0, &startup, total);
 }
 
-/*
- * The spill of the groups of a scan that do not fit the memory of a hash aggregate (work_mem x hash_mem_multiplier): the table holds a slot and the accumulators of a group, in a capacity that
- * is a power of two filled to 7/8 and doubled as it grows (SIFT_AGG_GROUP_HEADROOM), and the rows of the groups it has no room for go to files and are read back (agg/group/rows.c), a record of
- * a few bytes and a value for each key and aggregate. Those pages and rows are priced as PostgreSQL prices the spill of its own hash aggregate (cost_agg), so that the two spills compare.
- * Only the groups of one key are charged, the distinct values its statistics count: the groups of several keys are estimated as a product of the values of each, which overcounts
- * keys that vary together many times over (three keys of 11,334 groups are estimated 170,000), and a spill charged on it would refuse a scan five times faster than the normal plan
- */
+/* Bound multi-key spill groups by the proven single-key NDV floor so correlated key products do not cause false spills. */
+static double
+spill_groups_bound(const SiftAggSpec *spec, double groups, double rows)
+{
+	const SiftCardStatsView *view;
+	double		total,
+				bound = 0;
+
+	if (spec->nkeys <= 1 || !OidIsValid(spec->relid))
+		return groups;
+	view = sift_agg_rel_card_view(spec->relid, spec->is_table);
+	total = view != NULL ? Max((double) view->total_live_rows, 1.0) : Max(rows, 1.0);
+	for (int i = 0; i < spec->nkeys; i++)
+	{
+		const SiftAggCol k = spec->key[i];
+		const bool	plain = k.src == SAGG_SRC_ATTR && k.derive == 0 && k.attno > 0 && k.attno < SIFT_AGG_ELEM_VATT;
+		const int	leaf = view == NULL ? -1 : k.jleaf > 0 ? k.jleaf - 1 :
+			(plain ? (spec->is_table ? k.attno - 1 : sift_agg_rel_card_leaf(spec->relid, k.attno - 1)) : -1);
+		const SiftColCardStats *c = leaf >= 0 ? sift_card_col(view, (uint32) leaf) : NULL;
+
+		if (c != NULL && (c->flags & SIFT_CSTAT_HAS_NDV) && c->ndv_est > 0)
+			bound = Max(bound, sift_card_ndv(c->ndv_est, total, Max(rows, 1.0)));
+		else if (plain && k.jleaf == 0)
+			bound = Max(bound, sift_agg_key_pg_ndv(spec->relid, spec->is_table, k.attno, Max(rows, 1.0)));
+	}
+	return Min(groups, bound);
+}
+
+/* Spill cost of groups exceeding hash memory (work_mem * hash_mem_multiplier), priced like PostgreSQL cost_agg. */
 Cost
 sift_agg_group_spill_cost(const SiftAggSpec *spec, double groups, double rows, double *need_bytes)
 {
-	const double per_group = sizeof(SiftAggSlot64) + 1 + Max(spec->nkeys - 1, 0) * sizeof(int64) + Max(spec->naggs, 1) * sizeof(AggAcc),
+	const double eff = spill_groups_bound(spec, groups, rows),
+				per_group = sizeof(SiftAggSlot64) + 1 + Max(spec->nkeys - 1, 0) * sizeof(int64) + Max(spec->naggs, 1) * sizeof(AggAcc),
 				budget = (double) get_hash_memory_limit(),
 				held = budget / (per_group * SIFT_AGG_GROUP_HEADROOM),
-				spilled = groups > held ? rows * (1.0 - held / groups) : 0,
+				spilled = eff > held ? rows * (1.0 - held / eff) : 0,
 				pages = spilled * (SIFT_AGG_SPILL_ROW_FIXED + SIFT_AGG_SPILL_VALUE_BYTES * (spec->nkeys + spec->naggs)) / BLCKSZ;
 
-	*need_bytes = groups * per_group;
+	*need_bytes = eff * per_group;
 	if (*need_bytes <= budget || spec->nkeys == 0 || spec->nsets > 1)
 		return 0;
 	return pages * 2.0 * (random_page_cost + seq_page_cost) + spilled * 2.0 * cpu_tuple_cost;

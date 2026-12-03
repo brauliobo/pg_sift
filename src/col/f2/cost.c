@@ -41,7 +41,8 @@
 #include "storage/bufmgr.h"
 #include "utils/syscache.h"
 
-#define F2_ROW_CPU_FACTOR	0.5
+#define F2_RETURN_ROW_FACTOR	3.0
+#define F2_SCATTERED_IN_MIN		16.0
 
 /* the clauses of the index scan on one column of the index */
 static List *
@@ -312,7 +313,7 @@ scattered_in_mark(PlannerInfo *root, const IndexPath *path, const SiftColSchema 
 			double		nvals = IsA(arr, Const) ? (double) sift_agg_const_array_len(arr) :
 								(double) estimate_array_length(root, (Node *) arr);
 
-			if (nvals > 1.0)
+			if (nvals > F2_SCATTERED_IN_MIN)
 			{
 				has_in = true;
 				max_in = Max(max_in, nvals);
@@ -375,7 +376,8 @@ sift_f2_amcostestimate(PlannerInfo *root, IndexPath *path, double loop_count, Co
 	}
 	*indexStartupCost = c.startup;
 	*indexTotalCost = c.total + (lists == NIL ? 0.0 : sift_agg_in_lists_cost(index, lists) * rows * in.f_prune);
-	*indexTotalCost = Max(*indexStartupCost, *indexTotalCost - cpu_index_tuple_cost * (SIFT_COST_ROW_OPS - F2_ROW_CPU_FACTOR) * rows * sel);
+	if (index_only)
+		*indexTotalCost += cpu_index_tuple_cost * F2_RETURN_ROW_FACTOR * Max(sel * rows, 1.0);
 	*indexSelectivity = sel;
 	*indexCorrelation = path->path.pathkeys != NIL && index->sortopfamily != NULL ? lead_correlation(root, index) : 0.0;
 	if (path->path.pathkeys != NIL)
