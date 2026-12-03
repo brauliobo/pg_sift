@@ -15,7 +15,7 @@
 if [[ ${SIFT_FORMAT:-2} == 1 ]]; then echo '1..0 # SKIP Format 2 only'; exit 0; fi
 [[ -n ${SIFT_TESTING:-} ]] || { echo '1..0 # SKIP needs pg_sift_test'; exit 0; }
 
-plan 13
+plan 16
 node_init f21 1 "shared_preload_libraries = 'pg_sift'
 sift.format_version = '2.1'
 sift.test_create_format1 = off
@@ -122,6 +122,80 @@ check "32-shard DSM FileCache active, evicted under 16 MB budget, 0 orphans (shm
 	test "${fc_shm:-0}" -ge 1 -a "${chk_count:-0}" -gt 0 -a "${chk_bytes:-0}" -lt "${tier_bytes:-0}" -a "${tmp_orphans:-1}" -eq 0
 check "facts_tier passes sift.check() with 0 errors ($tier_chk)" \
 	test "${tier_chk:-1}" -eq 0
+
+# (a2) Concurrent pg_cancel_backend() + tight statement_timeout churn against 3+ file:// readers
+# Exercises PG_TRY/PG_FINALLY unpin on ERROR/cancel so no slot sticks in SIFT_FC_EVICTING past budget.
+cat >"$D/tier_churn.sql" <<SQL
+SET sift.enable_agg = on;
+SET statement_timeout = '30ms'; -- # timeout-ok: short timeout churn verifies FileCache pin release on cancel
+SELECT count(*), sum(metric), sum(octet_length(pad)) FROM facts_tier;
+SQL
+
+cpids=()
+for i in 1 2 3 4; do
+	(
+		for _ in 1 2 3 4 5; do
+			psql -X -At -q -h "$(node_sock f21)" -p "$(port f21)" -U postgres -d "$(node_db f21)" \
+				-f "$D/tier_churn.sql" >/dev/null 2>&1 || true
+		done
+	) &
+	cpids+=($!)
+done
+(
+	for _ in 1 2 3 4 5 6 7 8 9 10; do
+		psql -X -At -q -h "$(node_sock f21)" -p "$(port f21)" -U postgres -d "$(node_db f21)" \
+			-c "SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND state = 'active' AND query LIKE '%facts_tier%'" >/dev/null 2>&1 || true
+		sleep 0.05
+	done
+) &
+canceller=$!
+for p in "${cpids[@]}"; do wait "$p" 2>/dev/null || true; done
+wait "$canceller" 2>/dev/null || true
+
+# Post-churn clean reads across 3 concurrent sessions must evict within budget with 0 orphans & 0 EXCEPT ALL diff
+ppids=()
+for i in 1 2 3; do
+	psql_sess -f "$D/tier_reader.sql" >"$D/tp.$i.out" 2>"$D/tp.$i.err" &
+	ppids+=($!)
+done
+p_errs=0
+p_diff=0
+for i in 1 2 3; do
+	if ! wait "${ppids[$((i - 1))]}" || ! grep -qx DONE "$D/tp.$i.out"; then
+		p_errs=$((p_errs + 1))
+		diag "post-churn tier reader $i failed: $(cat "$D/tp.$i.err")"
+		continue
+	fi
+	h1=$(sed -n 's/^H1|//p' "$D/tp.$i.out" | tail -n 1)
+	h2=$(sed -n 's/^H2|//p' "$D/tp.$i.out" | tail -n 1)
+	[[ $h1 == "$ref_tier" && $h2 == "$ref_tier" ]] || { p_diff=$((p_diff + 1)); diag "post-churn tier reader $i mismatch: $h1 $h2 vs $ref_tier"; }
+done
+
+post_tier_parity=$(psql_sess <<-SQL
+	CREATE TEMP TABLE _ft_on AS $Q_TIER;
+	SET sift.enable_agg = off;
+	SET sift.enable_col_scan = off;
+	CREATE TEMP TABLE _ft_off AS $Q_TIER;
+	SELECT count(*) FROM ((TABLE _ft_on EXCEPT ALL TABLE _ft_off) UNION ALL (TABLE _ft_off EXCEPT ALL TABLE _ft_on)) d;
+SQL
+)
+p_chk_count=0
+p_chk_bytes=0
+p_tmp_orphans=0
+if [[ -n $cache_dir && -d $cache_dir ]]; then
+	p_chk_count=$(find "$cache_dir" -name '*.chk' | wc -l)
+	p_chk_bytes=$(find "$cache_dir" -name '*.chk' -printf '%s\n' | awk '{s+=$1} END {print s+0}')
+	p_tmp_orphans=$(find "$cache_dir" -name '*.tmp.*' | wc -l)
+fi
+post_tier_chk=$(sql f21 "SELECT count(*) FROM sift.check('facts_tier')")
+diag "FileCache post cancel/timeout churn: errs=$p_errs diff=$p_diff parity=$post_tier_parity chk_count=$p_chk_count chk_bytes=$p_chk_bytes remote_bytes=$tier_bytes orphans=$p_tmp_orphans check_errs=$post_tier_chk"
+
+check "post cancel/timeout churn: 3 concurrent tiered readers succeeded with 0 errors and 0 EXCEPT ALL diff (errs=$p_errs diff=$p_diff parity=$post_tier_parity)" \
+	test "$p_errs" -eq 0 -a "$p_diff" -eq 0 -a "${post_tier_parity:-1}" -eq 0
+check "post cancel/timeout churn: FileCache still evicts cleanly within budget with 0 orphan .tmp files (chk_bytes=$p_chk_bytes < remote=$tier_bytes, orphans=$p_tmp_orphans)" \
+	test "${p_chk_count:-0}" -gt 0 -a "${p_chk_bytes:-0}" -lt "${tier_bytes:-0}" -a "${p_tmp_orphans:-1}" -eq 0
+check "post cancel/timeout churn: facts_tier passes sift.check() with 0 errors ($post_tier_chk)" \
+	test "${post_tier_chk:-1}" -eq 0
 
 # ============================================================================
 # (b) Format 2.1 sift_table churn + pinned REPEATABLE READ reader + vblock recycling

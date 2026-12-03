@@ -973,7 +973,7 @@ sift_shm_tid_lease_floor(const RelFileLocator *locator, uint64 next_vblock, uint
 	/* the cursor before the runs with no slot: a run counted after the cursor was read starts at it or later */
 	*floor = Min(next_vblock, sift_lease_vblock_cursor(locator));
 	pg_read_barrier();
-	if (pg_atomic_read_u32(unleased_of(t, locator)) > 0 || unleased_has_exact(lt, locator))
+	if (lt == NULL || pg_atomic_read_u32(unleased_of(t, locator)) > 0 || unleased_has_exact(lt, locator))
 		*floor = 0;
 	sh = tid_shard_of(locator);
 	if (lt != NULL && pg_atomic_read_u32(&lt->tid_idx.overflow[sh]) == 0)

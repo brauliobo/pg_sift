@@ -161,6 +161,15 @@ unlink_evicted_victim(const SiftFcEvicted *v)
 			 (unsigned long long) v->hash_hi, (unsigned long long) v->hash_lo, v->idx);
 	unlink(path);
 }
+
+static void
+fc_shm_unpin_unlink(uint64 dir_hash, uint64 hi, uint64 lo, uint32 idx)
+{
+	SiftFcEvicted vic;
+
+	if (sift_fc_shm_unpin(dir_hash, hi, lo, idx, &vic))
+		unlink_evicted_victim(&vic);
+}
 #endif
 
 /* Takes e out of the index and the directory */
@@ -297,8 +306,7 @@ adopt_shard(SiftTierCache *c, uint8 shard, Found **f, int *nf, int *cap)
 	{
 		char		path[600];
 		struct stat st;
-		unsigned long long hi,
-					lo;
+		unsigned long long hi, lo;
 		unsigned	idx;
 		int			len = 0;
 
@@ -331,8 +339,7 @@ static void
 adopt_shards(SiftTierCache *c, DIR *root, bool initial)
 {
 	Found	   *f = NULL;
-	int			nf = 0,
-				cap = 0;
+	int			nf = 0, cap = 0;
 
 	if (initial)
 	{
@@ -514,31 +521,19 @@ chunk_fd(SiftTierCache *c, Chunk *e, char **scratch)
 		return NULL;
 	}
 	if (fstat(fd, &st) != 0 || st.st_size != (off_t) (e->bytes + sizeof(t)))
-	{
-		close(fd);
-		ReleaseExternalFD();
-		return NULL;
-	}
+		goto fail_close;
 	if (!e->verified || e->dev != st.st_dev || e->ino != st.st_ino)
 	{
-		if (*scratch == NULL)
+		if (*scratch == NULL && (*scratch = MemoryContextAllocExtended(CurrentMemoryContext, c->chunk_bytes, MCXT_ALLOC_NO_OOM)) == NULL)
 		{
-			*scratch = MemoryContextAllocExtended(CurrentMemoryContext, c->chunk_bytes, MCXT_ALLOC_NO_OOM);
-			if (*scratch == NULL)
-			{
-				close(fd);
-				ReleaseExternalFD();
-				ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY), errmsg("out of memory")));
-			}
+			close(fd);
+			ReleaseExternalFD();
+			ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY), errmsg("out of memory")));
 		}
 		if (pread(fd, *scratch, e->bytes, 0) != (ssize_t) e->bytes ||
 			pread(fd, &t, sizeof(t), e->bytes) != sizeof(t) || t.magic != CHUNK_MAGIC ||
 			t.crc32c != sift_tier_crc32c_extend(0, *scratch, e->bytes))
-		{
-			close(fd);
-			ReleaseExternalFD();
-			return NULL;
-		}
+			goto fail_close;
 		e->verified = true;
 		e->dev = st.st_dev;
 		e->ino = st.st_ino;
@@ -546,29 +541,40 @@ chunk_fd(SiftTierCache *c, Chunk *e, char **scratch)
 	e->mtime = sift_stat_mtime(&st);
 	*oldest = (ChunkFd) {e, fd, ++c->fd_clock};
 	return oldest;
+
+fail_close:
+	close(fd);
+	ReleaseExternalFD();
+	return NULL;
 }
 
 static bool
 serve_hit(SiftTierCache *c, Chunk *e, uint32 from, uint32 n, char *dst, char **scratch)
 {
-	ChunkFd    *slot;
+	ChunkFd    *volatile slot = NULL;
 	time_t		now;
-	bool		ok;
+	volatile bool ok = false;
 #ifndef SIFT_S49_STANDALONE
-	bool		pinned = c->use_shm && sift_fc_shm_pin(c->dir_hash, e->hash_hi, e->hash_lo, e->idx, NULL);
-#endif
-
-	slot = chunk_fd(c, e, scratch);
-	ok = slot != NULL && pread(slot->fd, dst, n, from) == n;
-#ifndef SIFT_S49_STANDALONE
-	if (pinned)
+	if (c->use_shm && sift_fc_shm_pin(c->dir_hash, e->hash_hi, e->hash_lo, e->idx, NULL))
 	{
-		SiftFcEvicted vic;
-
-		if (sift_fc_shm_unpin(c->dir_hash, e->hash_hi, e->hash_lo, e->idx, &vic))
-			unlink_evicted_victim(&vic);
+		PG_TRY();
+		{
+			CHECK_FOR_INTERRUPTS();
+			slot = chunk_fd(c, e, scratch);
+			ok = slot != NULL && pread(slot->fd, dst, n, from) == n;
+		}
+		PG_FINALLY();
+		{
+			fc_shm_unpin_unlink(c->dir_hash, e->hash_hi, e->hash_lo, e->idx);
+		}
+		PG_END_TRY();
 	}
+	else
 #endif
+	{
+		slot = chunk_fd(c, e, scratch);
+		ok = slot != NULL && pread(slot->fd, dst, n, from) == n;
+	}
 	if (!ok)
 		return false;
 	slot->used = ++c->fd_clock;
@@ -585,9 +591,8 @@ serve_hit(SiftTierCache *c, Chunk *e, uint32 from, uint32 n, char *dst, char **s
 static bool
 write_chunk_file(const char *tmp, const char *path, const char *payload, uint32 bytes, const ChunkTrailer *t, struct stat *st)
 {
-	int			fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL, 0600);
+	int			fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL, 0600), saved;
 	bool		ok;
-	int			saved;
 
 	if (fd < 0)
 		return false;
@@ -609,9 +614,7 @@ static void
 store_chunk(SiftTierCache *c, uint64 hi, uint64 lo, uint32 idx, const char *payload, uint32 bytes)
 {
 	Chunk		probe = {.hash_hi = hi, .hash_lo = lo, .idx = idx, .bytes = bytes};
-	char		dir[sizeof(c->dir) + 4],
-				path[600],
-				tmp[700];
+	char		dir[sizeof(c->dir) + 4], path[600], tmp[700];
 	struct stat st;
 	Chunk	   *e;
 	ChunkTrailer t = {sift_tier_crc32c_extend(0, payload, bytes), CHUNK_MAGIC};
@@ -670,7 +673,8 @@ chunk_bytes_of(const SiftTierCache *c, const SiftTierPartRef *ref, uint32 idx)
 static Chunk *
 lookup(SiftTierCache *c, const SiftTierPartRef *ref, uint32 idx)
 {
-	Chunk	   *e = find(c, ref->obj_hash[0], ref->obj_hash[1], idx);
+	uint64		hi = ref->obj_hash[0], lo = ref->obj_hash[1];
+	Chunk	   *e = find(c, hi, lo, idx);
 
 	if (e != NULL)
 		return e;
@@ -679,33 +683,38 @@ lookup(SiftTierCache *c, const SiftTierPartRef *ref, uint32 idx)
 	{
 		uint32		sbytes = 0;
 
-		if (sift_fc_shm_pin(c->dir_hash, ref->obj_hash[0], ref->obj_hash[1], idx, &sbytes))
+		if (sift_fc_shm_pin(c->dir_hash, hi, lo, idx, &sbytes))
 		{
-			SiftFcEvicted vic;
+			Chunk	   *volatile pe = NULL;
 
-			e = adopt_peer(c, ref->obj_hash[0], ref->obj_hash[1], idx, sbytes);
-			if (sift_fc_shm_unpin(c->dir_hash, ref->obj_hash[0], ref->obj_hash[1], idx, &vic))
-				unlink_evicted_victim(&vic);
-			if (e != NULL)
+			PG_TRY();
+			{
+				CHECK_FOR_INTERRUPTS();
+				pe = adopt_peer(c, hi, lo, idx, sbytes);
+			}
+			PG_FINALLY();
+			{
+				fc_shm_unpin_unlink(c->dir_hash, hi, lo, idx);
+			}
+			PG_END_TRY();
+			if (pe != NULL)
 			{
 				c->st.shared_hits++;
-				return e;
+				return pe;
 			}
-			(void) sift_fc_shm_remove(c->dir_hash, ref->obj_hash[0], ref->obj_hash[1], idx);
+			(void) sift_fc_shm_remove(c->dir_hash, hi, lo, idx);
 			return NULL;
 		}
 	}
 #endif
-	return adopt_peer(c, ref->obj_hash[0], ref->obj_hash[1], idx, chunk_bytes_of(c, ref, idx));
+	return adopt_peer(c, hi, lo, idx, chunk_bytes_of(c, ref, idx));
 }
 
 /* Copies the part of [off, off + len) that chunk idx holds into dst (which starts at off); chunk holds the bytes of chunk idx */
 static void
 copy_slice(const SiftTierCache *c, uint64 off, uint64 len, uint32 idx, char *dst, const char *chunk)
 {
-	uint64		start = (uint64) idx * c->chunk_bytes,
-				lo = Max(off, start),
-				hi = Min(off + len, start + c->chunk_bytes);
+	uint64		start = (uint64) idx * c->chunk_bytes, lo = Max(off, start), hi = Min(off + len, start + c->chunk_bytes);
 
 	if (hi > lo)
 		memcpy(dst + (lo - off), chunk + (lo - start), hi - lo);
@@ -726,13 +735,9 @@ sift_tier_cache_forget(SiftTierCache *c, const SiftTierPartRef *ref, uint64 off,
 SiftTierStatus
 sift_tier_cache_read(SiftTierCache *c, SiftTierBackend *be, const char *key, const SiftTierPartRef *ref, uint64 off, uint64 len, void *dst, SiftTierErr *err)
 {
-	uint64		hi = ref->obj_hash[0],
-				lo = ref->obj_hash[1];
-	uint32		first,
-				last;
-	char	   *scratch = NULL,
-			   *out = dst;
-	char	   *run = NULL;
+	uint64		hi = ref->obj_hash[0], lo = ref->obj_hash[1];
+	uint32		first, last;
+	char	   *scratch = NULL, *out = dst, *run = NULL;
 	SiftTierStatus st = SIFT_TIER_OK;
 
 	if (len == 0)
@@ -745,16 +750,13 @@ sift_tier_cache_read(SiftTierCache *c, SiftTierBackend *be, const char *key, con
 	{
 		Chunk	   *e;
 		uint32		end;
-		uint64		run_from,
-					run_bytes;
+		uint64		run_from, run_bytes;
 
 		CHECK_FOR_INTERRUPTS();
 		e = lookup(c, ref, i);
 		if (e != NULL)
 		{
-			uint64		start = (uint64) i * c->chunk_bytes,
-						a = Max(off, start),
-						z = Min(off + len, start + e->bytes);
+			uint64		start = (uint64) i * c->chunk_bytes, a = Max(off, start), z = Min(off + len, start + e->bytes);
 
 			if (serve_hit(c, e, a - start, z - a, out + (a - off), &scratch))
 			{
@@ -796,8 +798,7 @@ SiftTierStatus
 sift_tier_cache_prime(SiftTierCache *c, SiftTierBackend *be, const char *const *keys, const SiftTierPartRef *refs, int n, SiftTierErr *err)
 {
 	SiftTierRangeGet gets[SIFT_TIER_FETCH_BATCH];
-	int			where[SIFT_TIER_FETCH_BATCH];
-	int			count = 0;
+	int			where[SIFT_TIER_FETCH_BATCH], count = 0;
 	uint64		bytes = 0;
 	SiftTierStatus st = SIFT_TIER_OK;
 

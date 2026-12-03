@@ -128,33 +128,40 @@ dyn_leave(int code, Datum arg)
 	for (uint32 s = 0; s < SIFT_TID_DYN_SHARDS; s++)
 		LWLockAcquire(&c->shard[s].grow_lock, LW_EXCLUSIVE);
 	LWLockAcquire(&c->area_lock, LW_EXCLUSIVE);
-	if (--c->area_users == 0 && !c->area_pinned)
 	{
-		for (uint32 s = 0; s < SIFT_TID_DYN_SHARDS; s++)
+		bool		cleared = false;
+
+		if (--c->area_users == 0 && !c->area_pinned)
 		{
-			uint32		nc = pg_atomic_read_u32(&c->shard[s].nchunks);
-
-			for (uint32 k = 0; k < nc; k++)
+			for (uint32 s = 0; s < SIFT_TID_DYN_SHARDS; s++)
 			{
-				dsa_pointer dp = pg_atomic_exchange_u64(&c->shard[s].chunk_dp[k], InvalidDsaPointer);
+				uint32		nc = pg_atomic_read_u32(&c->shard[s].nchunks);
 
-				if (dp != InvalidDsaPointer)
-					dsa_free(dyn_area, dp);
+				for (uint32 k = 0; k < nc; k++)
+				{
+					dsa_pointer dp = pg_atomic_exchange_u64(&c->shard[s].chunk_dp[k], InvalidDsaPointer);
+
+					if (dp != InvalidDsaPointer)
+						dsa_free(dyn_area, dp);
+				}
+				pg_atomic_write_u32(&c->shard[s].nchunks, 0);
 			}
-			pg_atomic_write_u32(&c->shard[s].nchunks, 0);
+			c->area_handle = DSA_HANDLE_INVALID;
+			cleared = true;
 		}
-		c->area_handle = DSA_HANDLE_INVALID;
+		dsa_detach(dyn_area);
+		dyn_area = NULL;
+		if (dyn_cx != NULL)
+		{
+			MemoryContextDelete(dyn_cx);
+			dyn_cx = NULL;
+		}
+		LWLockRelease(&c->area_lock);
+		for (int s = (int) SIFT_TID_DYN_SHARDS - 1; s >= 0; s--)
+			LWLockRelease(&c->shard[s].grow_lock);
+		if (cleared)
+			sift_dsm_note_mapped_bytes(TID_DYN_NAME, 0);
 	}
-	dsa_detach(dyn_area);
-	dyn_area = NULL;
-	if (dyn_cx != NULL)
-	{
-		MemoryContextDelete(dyn_cx);
-		dyn_cx = NULL;
-	}
-	LWLockRelease(&c->area_lock);
-	for (int s = (int) SIFT_TID_DYN_SHARDS - 1; s >= 0; s--)
-		LWLockRelease(&c->shard[s].grow_lock);
 }
 
 static dsa_area *
@@ -179,6 +186,10 @@ dyn_area_attach(TidDynCtrl *c, bool create)
 	holdoff = InterruptHoldoffCount;
 	PG_TRY();
 	{
+#if defined(SIFT_TESTING) && !defined(SIFT_BC_STANDALONE)
+		if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "tid_dyn_area") != NULL)
+			ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_RESOURCES), errmsg("sift test: dynamic TID lease area attach failed (tid_dyn_area)")));	/* check-errors: allow */
+#endif
 		if (c->area_handle != DSA_HANDLE_INVALID)
 			a = dsa_attach(c->area_handle);
 		else if (create && !IsInParallelMode())
@@ -350,6 +361,7 @@ sift_tid_dyn_acquire(uint32 sh, const RelFileLocator *loc, uint64 *seq)
 			pg_write_barrier();
 			pg_atomic_write_u32(&shard->nchunks, nc + 1);
 			LWLockRelease(&shard->grow_lock);
+			sift_dsm_note_mapped_bytes(TID_DYN_NAME, dsa_get_total_size(a));
 			if (dyn_claim_entry(&chunk[0], 0, loc, seq))
 				return dyn_slot_handle(sh, nc, 0);
 			/* Rare race where another backend claimed slot 0 immediately: scan chunk */
@@ -403,23 +415,38 @@ sift_tid_dyn_scan_floor(uint32 sh, const RelFileLocator *loc, uint64 *floor)
 	uint32		nc;
 	dsa_area   *a;
 
+	/* Fail closed if the DSM control segment could not be attached or shard is invalid */
 	if (c == NULL || sh >= SIFT_TID_DYN_SHARDS)
+	{
+		*floor = 0;
 		return;
+	}
 	shard = &c->shard[sh];
 	nc = pg_atomic_read_u32(&shard->nchunks);
 	if (nc == 0)
 		return;
+	if (nc > SIFT_TID_DYN_MAX_CHUNKS)
+	{
+		*floor = 0;
+		return;
+	}
 	pg_read_barrier();
 	a = dyn_area_attach(c, false);
 	if (a == NULL)
+	{
+		*floor = 0;
 		return;
+	}
 	for (uint32 k = 0; k < nc; k++)
 	{
 		dsa_pointer dp = pg_atomic_read_u64(&shard->chunk_dp[k]);
 		SiftShmTidLease *chunk;
 
 		if (dp == InvalidDsaPointer)
-			continue;
+		{
+			*floor = 0;
+			return;
+		}
 		chunk = dyn_chunk_ptr(a, dp);
 		for (uint32 i = 0; i < SIFT_TID_DYN_CHUNK_SLOTS; i++)
 		{

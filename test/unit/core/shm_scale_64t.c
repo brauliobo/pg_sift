@@ -764,7 +764,61 @@ test_tid_dyn_64t(void)
 	floor = 999999;
 	sift_tid_dyn_scan_floor(sample_sh, &sample, &floor);
 	SIFT_CHECKF(floor == 999999, "after releasing all 5,120 leases, floor advanced to %llu", (unsigned long long) floor);
-	printf("tid_dyn 64t: %d concurrent active leases verified (0 overflow, 0 floor=0 stall)\n", NTHREADS * TID_PER_THREAD);
+
+	/* Verify normal 0-overflow shard does NOT get stuck at floor=0 */
+	{
+		uint32		empty_sh = SIFT_TID_DYN_SHARDS;
+
+		for (uint32 s = 0; s < SIFT_TID_DYN_SHARDS; s++)
+			if (pg_atomic_read_u32(&dyn_ctrl->shard[s].nchunks) == 0)
+			{
+				empty_sh = s;
+				break;
+			}
+		SIFT_CHECK(empty_sh < SIFT_TID_DYN_SHARDS);
+		floor = 999999;
+		sift_tid_dyn_scan_floor(empty_sh, &sample, &floor);
+		SIFT_CHECKF(floor == 999999, "0-overflow shard must keep floor=999999 (got %llu)", (unsigned long long) floor);
+	}
+
+	/* Verify fail-closed (*floor = 0) on DSM failure, nc > 0 with a == NULL, and InvalidDsaPointer */
+	{
+		TidDynCtrl *saved_ctrl = dyn_ctrl;
+		dsa_area   *saved_area = dyn_area;
+		dsa_handle	saved_handle = saved_ctrl->area_handle;
+		dsa_pointer saved_dp = pg_atomic_read_u64(&saved_ctrl->shard[sample_sh].chunk_dp[0]);
+
+		/* 1. DSM control attach failure (c == NULL) -> fail-closed */
+		dyn_ctrl = NULL;
+		dyn_tried = true;
+		floor = 999999;
+		sift_tid_dyn_scan_floor(sample_sh, &sample, &floor);
+		SIFT_CHECKF(floor == 0, "DSM failure (c == NULL) must fail closed to floor=0 (got %llu)", (unsigned long long) floor);
+		dyn_ctrl = saved_ctrl;
+
+		/* 2. nc > 0 && dyn_area_attach(c, false) == NULL -> fail-closed */
+		SIFT_CHECK(pg_atomic_read_u32(&saved_ctrl->shard[sample_sh].nchunks) > 0);
+		dyn_area = NULL;
+		saved_ctrl->area_handle = DSA_HANDLE_INVALID;
+		floor = 999999;
+		sift_tid_dyn_scan_floor(sample_sh, &sample, &floor);
+		SIFT_CHECKF(floor == 0, "nc > 0 with NULL DSA area must fail closed to floor=0 (got %llu)", (unsigned long long) floor);
+		saved_ctrl->area_handle = saved_handle;
+		dyn_area = saved_area;
+
+		/* 3. k < nc && dp == InvalidDsaPointer -> fail-closed */
+		pg_atomic_write_u64(&saved_ctrl->shard[sample_sh].chunk_dp[0], InvalidDsaPointer);
+		floor = 999999;
+		sift_tid_dyn_scan_floor(sample_sh, &sample, &floor);
+		SIFT_CHECKF(floor == 0, "InvalidDsaPointer for k < nc must fail closed to floor=0 (got %llu)", (unsigned long long) floor);
+		pg_atomic_write_u64(&saved_ctrl->shard[sample_sh].chunk_dp[0], saved_dp);
+
+		/* 4. Restored healthy state resumes normal floor advancement */
+		floor = 999999;
+		sift_tid_dyn_scan_floor(sample_sh, &sample, &floor);
+		SIFT_CHECKF(floor == 999999, "healthy state after fail-closed checks must advance floor to 999999 (got %llu)", (unsigned long long) floor);
+	}
+	printf("tid_dyn 64t: %d concurrent active leases verified (0 overflow, 0 floor=0 stall, fail-closed ok)\n", NTHREADS * TID_PER_THREAD);
 }
 
 int

@@ -172,7 +172,7 @@ tap-shell-agg/par_cancel_and_manifest_err
 
 # Format 2.0 core SHM/lease tests (Batch 12A).
 installcheck-core/lease_retired_eviction installcheck-core/shm_manifest_leak_ddl
-tap-shell-core/shm_multitenant_registry_f20
+tap-shell-core/shm_multitenant_registry_f20 tap-shell-core/shm_tid_dyn_overflow
 
 # Format 1 prices its scope arm above the single arm and the plain join: these plan-choice tests assert the Format 2 scope reads.
 installcheck-agg/scope/refusals installcheck-agg/scope/small_key_choice installcheck-agg/scope/unread
