@@ -8,16 +8,11 @@ apt_bounded $((APT_UNIT * 3)) curl -fsSL --max-time 25 --retry 5 --retry-all-err
 . /etc/os-release
 echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" |
 	sudo tee /etc/apt/sources.list.d/pgdg.list
-# Scope apt-get update to pgdg.list when the base OS package lists are already present (hosted ubuntu-24.04 runners ship them):
-# refreshing all Ubuntu/Microsoft/third-party repos downloads ~15 MB (11-17 s) on every job. Fall back to a full update when lists are absent.
-has_base_lists=0
-for f in /var/lib/apt/lists/*_Packages*; do
-	if [[ -f $f && $f != *postgresql* ]]; then
-		has_base_lists=1
-		break
-	fi
-done
-if (( has_base_lists )); then
+# Scope apt-get update to pgdg.list only when apt already resolves Ubuntu universe packages from its active pre-baked lists:
+# refreshing all Ubuntu/Microsoft/third-party repos downloads ~15 MB (11-17 s) on every job. Checking /var/lib/apt/lists/*_Packages*
+# alone is insufficient because third-party or mirror-mismatched lists pass the glob while universe packages still lack a candidate;
+# apt-cache madison queries apt's own active source indexes and ignores dpkg status. Fall back to a full update when absent.
+if [[ -n $(apt-cache madison libipc-run-perl 2>/dev/null || true) ]]; then
 	apt_get 3 $((APT_UNIT * 2)) update \
 		-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/pgdg.list \
 		-o Dir::Etc::sourceparts=- \
