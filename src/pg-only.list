@@ -113,6 +113,7 @@ agg/safety.c
 agg/safety.h
 agg/scan_src.h
 agg/scope/dim_compose.c
+agg/scope/ext.h
 agg/scope/keys.c
 agg/scope/marker.c
 agg/scope/marker.h
@@ -1205,6 +1206,7 @@ col/f2/agg/scope/run.c
 col/f2/agg/scope/run_ext.c
 col/f2/agg/scope/run_time.c
 col/f2/agg/scope/topn.c
+col/f2/agg/scope/topn_ext.h
 col/f2/agg/scope/window.c
 col/f2/agg/unnest/arms.c
 col/f2/agg/unnest/run.c
