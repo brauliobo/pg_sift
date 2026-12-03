@@ -120,20 +120,17 @@ floordiv(int64_t a, int64_t b)
 }
 
 static void
-op_time(VM *m, uint32_t op, uint32_t ty, uint32_t dst, uint32_t a, int32_t aux, uint32_t i, bool live)
+op_time(VM *m, uint32_t op, uint32_t ty, uint32_t dst, uint32_t a, int32_t aux)
 {
-	int64_t		x = m->R[a];
-	bool		ok = rv(m, a),
-				date = ty == SIFT_VK_T_I32;
-	int64_t		days = date ? x : floordiv(x, 86400000000LL);
+	bool		date = ty == SIFT_VK_T_I32,
+				inf = date ? m->R[a] == INT32_MAX || m->R[a] == INT32_MIN : m->R[a] == INT64_MAX || m->R[a] == INT64_MIN,
+				ok = rv(m, a);
+	int64_t		x = inf ? 0 : m->R[a],
+				sign_inf = m->R[a] > 0 ? INT64_MAX : INT64_MIN,
+				days = date ? x : floordiv(x, 86400000000LL);
 	time_t		t = (time_t) (days * 86400 + 946684800);
 	struct tm	tm = {0};
 
-	if (ok && !date && live && (x == INT64_MAX || x == INT64_MIN))
-	{
-		err(m, SIFT_VK_PE_TIME, i);
-		ok = false;
-	}
 	gmtime_r(&t, &tm);
 	if (op == SIFT_VK_OP_DATE_TRUNC)
 	{
@@ -168,7 +165,7 @@ op_time(VM *m, uint32_t op, uint32_t ty, uint32_t dst, uint32_t a, int32_t aux, 
 			s = timegm(&u);
 			r = ((int64_t) s - 946684800) * 1000000LL;
 		}
-		rset(m, dst, r, ok);
+		rset(m, dst, inf ? sign_inf : r, ok);
 	}
 	else
 	{
@@ -177,7 +174,7 @@ op_time(VM *m, uint32_t op, uint32_t ty, uint32_t dst, uint32_t a, int32_t aux, 
 
 		switch (aux)
 		{
-			case 0: r = tm.tm_year + 1900; break;
+			case 0: r = tm.tm_year + 1900 > 0 ? tm.tm_year + 1900 : tm.tm_year + 1899; break;
 			case 1: r = tm.tm_mon / 3 + 1; break;
 			case 2: r = tm.tm_mon + 1; break;
 			case 3: r = tm.tm_mday; break;
@@ -188,7 +185,7 @@ op_time(VM *m, uint32_t op, uint32_t ty, uint32_t dst, uint32_t a, int32_t aux, 
 			case 8: r = (tod / 60000000LL) % 60; break;
 			default: r = date ? (days + 10957) * 86400 : x + 946684800000000LL; break;
 		}
-		rset(m, dst, r, ok);
+		rset(m, dst, inf ? sign_inf : r, ok && (!inf || aux == 0 || aux == 9));
 	}
 }
 
@@ -235,7 +232,7 @@ vm_op(VM *m, const SiftVkJob *job, const TGran *g, uint32_t row, uint32_t i)
 				bool		ok = rv(m, a);
 
 				if (tt == SIFT_VK_T_F64 && ty != SIFT_VK_T_F64)
-					rset(m, dst, bitsd(ty == SIFT_VK_T_NUM ? (double) v / P10[scale] : (double) v), ok);
+					rset(m, dst, bitsd(ty == SIFT_VK_T_NUM ? (double) v / P10[aux] : (double) v), ok);
 				else if (tt == SIFT_VK_T_NUM && ty != SIFT_VK_T_NUM && ty != SIFT_VK_T_F64)
 				{
 					int64_t		r;
@@ -276,7 +273,7 @@ vm_op(VM *m, const SiftVkJob *job, const TGran *g, uint32_t row, uint32_t i)
 						z = op == SIFT_VK_OP_ADD ? p + q : op == SIFT_VK_OP_SUB ? p - q : op == SIFT_VK_OP_MUL ? p * q : p / q;
 						if (check && isinf(z) && !isinf(p) && !isinf(q))
 							err(m, SIFT_VK_PE_FLOAT_OVF, i);
-						if (check && (op == SIFT_VK_OP_MUL || op == SIFT_VK_OP_DIV) && z == 0 && p != 0 && (op == SIFT_VK_OP_DIV || q != 0))
+						if (check && (op == SIFT_VK_OP_MUL || op == SIFT_VK_OP_DIV) && z == 0 && p != 0 && (op == SIFT_VK_OP_DIV ? !isinf(q) : q != 0))
 							err(m, SIFT_VK_PE_FLOAT_UNF, i);
 					}
 					r = bitsd(z);
@@ -407,7 +404,7 @@ vm_op(VM *m, const SiftVkJob *job, const TGran *g, uint32_t row, uint32_t i)
 			}
 		case SIFT_VK_OP_DATE_TRUNC:
 		case SIFT_VK_OP_EXTRACT:
-			op_time(m, op, ty, dst, a, aux, i, live);
+			op_time(m, op, ty, dst, a, aux);
 			break;
 		case SIFT_VK_OP_MASK_BLEND:
 			if (mt(m, c))
@@ -817,7 +814,7 @@ ref_topn(const TData *d, const SiftVkJob *job, RefCand *out, uint32_t cap)
 				continue;
 			if (n == alloc)
 				all = realloc(all, (alloc *= 2) * sizeof(RefCand));
-			all[n++] = (RefCand) {.key = isnull ? 0 : (job->sort_float ? f8_key(dbl(m.R[job->sort_reg])) : m.R[job->sort_reg]),
+			all[n++] = (RefCand) {.key = isnull ? 0 : (job->sort_float ? f8_sort_key(dbl(m.R[job->sort_reg])) : m.R[job->sort_reg]),
 				.gran = d->g[gi].id,.row = r,.isnull = isnull};
 		}
 	g_desc = job->topn_desc;
@@ -838,6 +835,6 @@ ref_row_key(const TData *d, const SiftVkJob *job, uint32_t gran, uint32_t row, i
 	if (gran >= d->ngran || !vm_run(&m, job, &d->g[gran], row))
 		return false;
 	*isnull = !rv(&m, job->sort_reg);
-	*key = *isnull ? 0 : (job->sort_float ? f8_key(dbl(m.R[job->sort_reg])) : m.R[job->sort_reg]);
+	*key = *isnull ? 0 : (job->sort_float ? f8_sort_key(dbl(m.R[job->sort_reg])) : m.R[job->sort_reg]);
 	return true;
 }

@@ -58,7 +58,7 @@ $(OUT)/codec/pgshim.o: $(WTI)/test/common/pgshim.c
 	$(CC) $(CCFLAGS) -c -o $@ $<
 
 # ---- the tests and the benchmark ----
-TESTOBJ   = $(OUT)/tests/gen.o $(OUT)/tests/oracle.o $(OUT)/tests/agg.o $(OUT)/tests/finish.o
+TESTOBJ   = $(OUT)/tests/gen.o $(OUT)/tests/oracle.o $(OUT)/tests/agg.o $(OUT)/tests/finish.o $(OUT)/tests/parity.o
 # T10: the engine's own expression compiler and the translator the server runs (src/agg/gpu/emit.c)
 EMITOBJ   = $(OUT)/tests/emit.o $(OUT)/agg/gpu/emit.o $(OUT)/codec/agg/vexpr/compile.o
 TCFLAGS   = -std=gnu11 -O2 -g $(WARN) -DSIFT_VULKAN -I$(ROOT)/src -I$(HERE)/tests -I$(SRC) -I$(WTI) -I$(WTI)/tools/colcodec -I$(PGINC) $(SIFT_PGCPP) $(SIFT_BASE_ISA) -ffp-contract=off $(SANFLAGS)

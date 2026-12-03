@@ -34,6 +34,15 @@ bool row_dead(uint gi, uint row)
 	return g_dead != DC_ALL_VALID && ((ctl[ctl[J_DEAD] + g_dead + (row >> 5)] >> (row & 31u)) & 1u) != 0u;
 }
 
+/* the codes of an error (agg/vk/layout.h SiftVkProgErr) */
+#define VE_INT4		1u		/* integer out of range */
+#define VE_INT8		2u		/* bigint out of range */
+#define VE_DIV0		3u		/* division by zero */
+#define VE_FLOAT_OVF	4u	/* value out of range: overflow */
+#define VE_FLOAT_UNF	5u	/* value out of range: underflow */
+#define VE_UNSUP	6u		/* an operation the machine does not run */
+#define VE_RANGE	7u		/* a key outside the range of the dense table */
+
 void report_error(uint row, uint code, uint op)
 {
 	atomicMin(res[RES_ERR], int64_t((uint64_t(g_gran_id) << 40) | (uint64_t(row) << 24) | (uint64_t(op) << 16) | uint64_t(code)));

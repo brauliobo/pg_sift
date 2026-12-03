@@ -29,7 +29,7 @@ void main()
 
 			if (pass && !isnull)
 			{
-				x = is_float ? f8_key(dbl(R[sreg])) : R[sreg];
+				x = is_float ? f8_sort_key(dbl(R[sreg])) : R[sreg];
 				if (has_theta && (desc ? x < theta : x > theta))
 					pass = false;
 			}

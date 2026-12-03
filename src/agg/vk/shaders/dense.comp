@@ -97,7 +97,7 @@ void main()
 			}
 			if (bad)
 			{
-				report_error(r, 8u, 0u);
+				report_error(r, VE_RANGE, 0u);
 				continue;
 			}
 			uint base = gid * S;

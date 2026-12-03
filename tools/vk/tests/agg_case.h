@@ -28,5 +28,7 @@ bool case_check(const char *name, Case *c, const TData *d, double ftol);
 void test_emit(SiftVk *dev, Rng *rng);
 /* T12 (finish.c) */
 void test_finish(SiftVk *dev, Rng *rng);
+/* T16 (parity.c) */
+void test_parity(SiftVk *dev);
 
 #endif
