@@ -178,6 +178,20 @@ struct ScopeChunkReader
 	ScopeSubIdxWin idx_win[SIFT_SCOPE_IDX_WIN_SLOTS];
 };
 
+/* In-memory plan entry for one chunk in a hot or cold stream */
+typedef struct ScopeStreamChunkPlan
+{
+	uint64		off;
+	uint32		rlen;
+	uint64		old_off;
+	uint32		old_len;
+	uint32		old_crc;
+	bool		can_reuse;
+	uint8		action;
+	uint32		job_idx;
+	uint32		crc;
+} ScopeStreamChunkPlan;
+
 extern int	sift_scope_plane_spans(const SiftScopeSection *obj, ScopePlaneSpan *spans);
 /*
  * [start, start + raw_len) of the raw object as a blob of ZSTD sub-chunks of SIFT_SCOPE_CHUNK_BYTES (each transposed by spans when they cover it): the count, the index, the bytes. The
@@ -185,6 +199,17 @@ extern int	sift_scope_plane_spans(const SiftScopeSection *obj, ScopePlaneSpan *s
  */
 extern void sift_scope_pack_subs(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len, const ScopePlaneSpan *spans, uint32 nspans, int level, StringInfo out, uint32 *raw_crc_out);
 extern uint64 sift_scope_pack_subs_to(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len, const ScopePlaneSpan *spans, uint32 nspans, int level, SiftScopeWrite *out, uint32 *raw_crc_out, ScopeSubIndexPatch *patch);
+extern void sift_scope_align_chunk_out(SiftScopeWrite *out, uint32 len);
+extern uint64 sift_scope_copy_reused_chunk(SiftScopeWrite *out, ScopeChunkReader *old, uint64 old_off, uint32 old_len, bool align_page);
+extern bool sift_scope_pack_par_ready(uint32 nitems);
+extern void sift_scope_pack_small_run(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
+									  ScopeStreamChunkPlan *plan, uint16 nplan, uint64 cold_end,
+									  const ScopePlaneSpan *spans, uint32 nspans, int level,
+									  bool is_hot, ScopeChunkReader *old_ctree, ScopeKeyRangeChunk *chunks);
+extern uint64 sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len,
+											int level, SiftScopeWrite *out, ScopeChunkReader *old_ctree,
+											uint64 old_blob_off, uint64 old_blob_len, uint64 old_raw_len,
+											ScopeSubIndexPatch *patch);
 extern bool sift_scope_chunk_planes(char *to, const char *from, uint64 off, uint32 len,
 									const ScopePlaneSpan *spans, uint32 nspans, bool put);
 extern bool sift_scope_l1_exact_delta(char *to, const char *from, uint64 off, uint32 len, uint64 cold_end,
