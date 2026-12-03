@@ -182,6 +182,7 @@ extern Query *sift_agg_match_two_paths(const Query *q, const SiftScopeLeg legs[2
 struct ArrayType;
 struct SiftAggScanSrc;
 extern void sift_agg_scope_member_key(ScanKey key, AttrNumber col, struct ArrayType *members);
+extern bool sift_agg_par_shareable(const SiftAggSpec *spec);
 extern int sift_agg_par_run(const struct SiftAggScanSrc *src, SiftAggGroup *group, struct ArrayType *members, AttrNumber member_col, Snapshot snap, SiftAggScanStats *stats);
 
 /* plan.c */
