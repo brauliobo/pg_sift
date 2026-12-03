@@ -32,6 +32,14 @@ hyb_fill_cb(void *arg, uint64 off, uint64 n, char *out)
 {
 	HybFill	   *f = arg;
 
+	if (off < f->dir[f->at].data_off)
+	{
+		if (f->own_rec && f->rec != NULL)
+			pfree(f->rec);
+		f->rec = NULL;
+		f->own_rec = false;
+		f->at = 0;
+	}
 	while (n > 0)
 	{
 		uint64		end;

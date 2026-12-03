@@ -55,6 +55,8 @@ sift_dyn_part_build_sec(Relation rel, const SiftPartIn *in, SiftSecInput *secs, 
 	uint8	   *tags;
 	char	   *jbuf = NULL;
 	uint32		jbuf_cap = 0;
+	char	   *gbuf = NULL;
+	uint32		gbuf_cap = 0;
 	uint64		non_empty = 0;
 	void	   *wire = NULL;
 	uint64		wire_len = 0;
@@ -67,8 +69,8 @@ sift_dyn_part_build_sec(Relation rel, const SiftPartIn *in, SiftSecInput *secs, 
 		return false;
 	gdir_sec = find_sec(secs, *nsec, SEC_GRANULE_DIR);
 	gran_sec = find_sec(secs, *nsec, SEC_GRANULES);
-	if (gdir_sec == NULL || gran_sec == NULL || gdir_sec->fill != NULL || gran_sec->fill != NULL ||
-		gdir_sec->data == NULL || gran_sec->data == NULL ||
+	if (gdir_sec == NULL || gran_sec == NULL || gdir_sec->fill != NULL ||
+		gdir_sec->data == NULL || (gran_sec->fill == NULL && gran_sec->data == NULL) ||
 		gdir_sec->len != (uint64) in->ngranules * sizeof(SiftGranuleDesc))
 		return false;
 
@@ -146,7 +148,7 @@ sift_dyn_part_build_sec(Relation rel, const SiftPartIn *in, SiftSecInput *secs, 
 		SiftDynConfig cfg = {
 			.max_subcols = SIFT_DYN_SUBCOL_DEFAULT,
 			.min_rows_promote = 2,
-			.granule_rows = Max((uint32) 1, in->granule_rows > 0 ? in->granule_rows : SIFT_DYN_DEFAULT_GRAN_ROWS),
+			.granule_rows = Max((uint32) 1, gdir[0].nrows),
 			.blob_threshold = SIFT_DYN_BLOB_THRESHOLD,
 			.jsonb_att = (int16) jsonb_att
 		};
@@ -158,10 +160,24 @@ sift_dyn_part_build_sec(Relation rel, const SiftPartIn *in, SiftSecInput *secs, 
 		for (uint32 g = 0; g < in->ngranules; g++)
 		{
 			const SiftGranuleDesc *gd = &gdir[g];
-			const char *rec = (const char *) gran_sec->data + gd->data_off;
+			const char *rec;
 			SiftGranuleView v;
 
 			CHECK_FOR_INTERRUPTS();
+			if (gran_sec->fill == NULL)
+				rec = (const char *) gran_sec->data + gd->data_off;
+			else
+			{
+				if (gbuf_cap < gd->data_len)
+				{
+					gbuf = gbuf ? repalloc(gbuf, gd->data_len) : palloc(gd->data_len);
+					gbuf_cap = gd->data_len;
+				}
+				MemoryContextSwitchTo(old);
+				gran_sec->fill(gran_sec->fill_arg, gd->data_off, gd->data_len, gbuf);
+				MemoryContextSwitchTo(scratch);
+				rec = gbuf;
+			}
 			MemoryContextReset(row_cx);
 			MemoryContextSwitchTo(row_cx);
 			v = has_dicts ? sift_granule_open_part(rel, tmp_part, rec, gd->data_len, gd)
@@ -225,6 +241,8 @@ sift_dyn_part_build_sec(Relation rel, const SiftPartIn *in, SiftSecInput *secs, 
 			sift_dyn_part_free(dp);
 		}
 		sift_dyn_builder_free(b);
+		if (gbuf != NULL)
+			pfree(gbuf);
 	}
 	PG_CATCH();
 	{

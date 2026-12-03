@@ -7,6 +7,8 @@
 -- 3. Exercises real persisted SEC_DYN_JSONB inside a Format 2.1 sift_table (NO static paths),
 --    verifying SIFT_PART_F21_DYN_JSONB, SIFT_F21_DYN_JSONB metapage compat bit, SiftF2PartPin
 --    deserialization via sift_f2_pin_dyn(), active zone/skip pruning, and sift.check() = 0.
+-- 4. Keeps SEC_DYN_JSONB and its zone/skip pruning on sift_table parts written by streaming hybrid
+--    compaction (SEC_GRANULES filled granule by granule), with a Format 2.0 control that stays without it.
 CREATE EXTENSION pg_sift_test CASCADE;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
@@ -223,6 +225,78 @@ SELECT * FROM check_dyn_sql(
 SELECT count(*), count(*) FILTER (WHERE length(dims->>'blob') > 5000) FROM docs_dyn;
 SELECT count(*) AS docs_dyn_check_errors FROM sift.check('docs_dyn');
 
+-- Part 4: SEC_DYN_JSONB survives streaming hybrid compaction of three disjoint promoted batches
+SET sift.test_limits = 'f2_granule_rows=256';
+CREATE TABLE docs_dyn_cmp (
+	id int PRIMARY KEY,
+	event_date timestamp NOT NULL,
+	dims jsonb NOT NULL
+) USING sift_table;
+
+CREATE FUNCTION fill_dyn_cmp(rel regclass, lo int, hi int) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+	EXECUTE format($i$INSERT INTO %s
+	SELECT i, timestamp '2024-01-01' + i * interval '1 minute',
+		jsonb_build_object(
+			'score', CASE WHEN i <= 1024 AND i %% 17 = 0 THEN to_jsonb('mixed_' || i) ELSE to_jsonb(i * 10) END,
+			'tag', CASE WHEN i %% 11 = 0 THEN to_jsonb(i) ELSE to_jsonb('cat_' || (i %% 8)) END,
+			'blob', CASE WHEN i %% 160 = 0 THEN to_jsonb(repeat('Z', 10240)) ELSE to_jsonb('s' || i) END,
+			'k_' || ((i * 7) %% 1500), i,
+			'k_' || (((i * 7) + 1) %% 1500), 'v' || i)
+	FROM generate_series(%s, %s) i$i$, rel, lo, hi);
+	PERFORM sift.promote(rel);
+END $$;
+
+SELECT fill_dyn_cmp('docs_dyn_cmp', 1, 1536);
+SELECT fill_dyn_cmp('docs_dyn_cmp', 1537, 3072);
+SELECT fill_dyn_cmp('docs_dyn_cmp', 3073, 4608);
+SELECT sift._test_f2_compact_stats(true) IS NOT NULL AS cmp_stats_reset;
+DELETE FROM docs_dyn_cmp WHERE id % 97 = 0;
+VACUUM (FREEZE) docs_dyn_cmp;
+SELECT sift.merge('docs_dyn_cmp', true) IS NOT NULL AS cmp_merged;
+SELECT calls > 0 AND granules_copied > 0 AS cmp_hybrid_passthrough FROM sift._test_f2_compact_stats();
+ANALYZE docs_dyn_cmp;
+RESET sift.test_limits;
+
+SELECT count(*) >= 1 AS cmp_has_parts,
+       bool_and(hdr_version = 2 AND (fmt21_flags & 2) = 2) AS cmp_parts_keep_dyn_jsonb
+FROM sift._test_f2_part_versions('docs_dyn_cmp');
+
+SELECT * FROM check_dyn_sql(
+	'cmp_dyn_score_typeof_and_gt',
+	$q$SELECT count(*) FROM docs_dyn_cmp WHERE jsonb_typeof(dims->'score') = 'number' AND (dims->>'score')::bigint > 44000$q$,
+	true, false
+);
+SELECT * FROM check_dyn_sql(
+	'cmp_dyn_tag_skip_eq',
+	$q$SELECT count(*) FROM docs_dyn_cmp WHERE dims->>'tag' = 'missing_tag'$q$,
+	false, true
+);
+SELECT count(*), count(*) FILTER (WHERE length(dims->>'blob') > 5000) FROM docs_dyn_cmp;
+SELECT count(*) AS docs_dyn_cmp_check_errors FROM sift.check('docs_dyn_cmp');
+
+SET sift.format_version = '2.0';
+SET sift.test_limits = 'f2_granule_rows=256';
+CREATE TABLE docs_dyn_cmp20 (
+	id int PRIMARY KEY,
+	event_date timestamp NOT NULL,
+	dims jsonb NOT NULL
+) USING sift_table;
+SELECT fill_dyn_cmp('docs_dyn_cmp20', 1, 1536);
+SELECT fill_dyn_cmp('docs_dyn_cmp20', 1537, 3072);
+DELETE FROM docs_dyn_cmp20 WHERE id % 97 = 0;
+VACUUM (FREEZE) docs_dyn_cmp20;
+SELECT sift.merge('docs_dyn_cmp20', true) IS NOT NULL AS cmp20_merged;
+RESET sift.test_limits;
+SELECT count(*) >= 1 AS cmp20_has_parts,
+       bool_and(fmt21_flags = 0) AS cmp20_parts_no_dyn_jsonb
+FROM sift._test_f2_part_versions('docs_dyn_cmp20');
+SELECT sift_helpers.f2_same($$SELECT id FROM docs_dyn_cmp20 WHERE dims->>'tag' = 'cat_3' AND id < 2000$$) AS cmp20_same;
+SELECT count(*) AS docs_dyn_cmp20_check_errors FROM sift.check('docs_dyn_cmp20');
+SET sift.format_version = '2.1';
+
+DROP TABLE docs_dyn_cmp, docs_dyn_cmp20;
+DROP FUNCTION fill_dyn_cmp(regclass, int, int);
 DROP FUNCTION check_dyn_sql(text, text, bool, bool);
 DROP TABLE docs_dyn, facts_jsonb;
 \set rm 'cat >/dev/null && rm -rf ' :tierdir
