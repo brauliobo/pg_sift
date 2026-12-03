@@ -98,3 +98,21 @@ sift_agg_rel_open(EState *estate, const SiftAggInput *in, const SiftAggVexpr *qu
 	SIFT_INVARIANT(ops != NULL, "relation %u is owned by no storage format", in->indexoid);
 	return ops->open(estate, in, quals, sorted);
 }
+
+bool
+sift_agg_rel_par_ok(Oid relid, bool is_table)
+{
+	const SiftStoreOps *ops = sift_store_ops_for_oid(relid, is_table);
+
+	return ops != NULL && ops->par != NULL && ops->par->source_plan != NULL;
+}
+
+void
+sift_agg_rel_par_plan(EState *estate, const SiftAggInput *in, SiftParPlan *out)
+{
+	const SiftStoreOps *ops = sift_store_ops_for_oid(in->indexoid, in->is_table);
+
+	SIFT_INVARIANT(ops != NULL && ops->par != NULL && ops->par->source_plan != NULL,
+				   "relation %u has no parallel source planner", in->indexoid);
+	ops->par->source_plan(estate, in, out);
+}

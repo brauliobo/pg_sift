@@ -12,6 +12,7 @@
 #include "utils/fmgrprotos.h"
 #include "utils/timestamp.h"
 
+#include "agg/scope/ext.h"
 #include "col/f2/agg/scope/int.h"
 #include "core/zoneoff.h"
 
@@ -136,9 +137,17 @@ static BoundVerdict
 eval_bound(ExprContext *ec, Oid coltype, ExprState *e, Oid btype, int strat, bool upper, int64 *out, bool *hi_max)
 {
 	bool		isnull;
-	const Datum d = ExecEvalExprSwitchContext(e, ec, &isnull);
+	Datum		d;
 	bool		neg_inf,
 				pos_inf;
+
+	if (strat & SCOPE_BOUND_UTC_ONLY)
+	{
+		if (!zone_is_utc(session_timezone))
+			return BOUND_FALLBACK;
+		strat &= ~SCOPE_BOUND_UTC_ONLY;
+	}
+	d = ExecEvalExprSwitchContext(e, ec, &isnull);
 
 	if (isnull)
 		return BOUND_EMPTY;

@@ -39,6 +39,17 @@ typedef struct SiftAggInMask
 struct SiftSipFilter;
 struct SiftSipStats;
 
+/* Shared DSM work-stealing descriptor for parallel SiftAggSource scans (NULL for serial) */
+typedef struct SiftSourceParState
+{
+	const void *refs;			/* nrefs pointer-free format refs (ref_bytes stride each) */
+	uint32		nrefs;
+	uint32		ref_bytes;
+	const uint64 *staged_dead;	/* leader transaction's staged dead row addresses */
+	uint32		nstaged;
+	uint64	   *next_unit;		/* atomic cursor in DSM: next logical granule index to claim */
+} SiftSourceParState;
+
 /* The columns and booleans of one scan, in the order the batches give them */
 typedef struct SiftAggInput
 {
@@ -55,6 +66,7 @@ typedef struct SiftAggInput
 	const struct SiftSipFilter *sip;	/* runtime join filter for Layer A granule pruning; NULL: none */
 	int			sip_slot;		/* column slot in col[] carrying the join key */
 	struct SiftSipStats *sip_stats;	/* optional granule probe/prune counters */
+	const SiftSourceParState *par;	/* parallel unit plan & atomic cursor in DSM; NULL: serial */
 } SiftAggInput;
 
 /* One batch of a scan: rows the visibility of the heap and the deletions of the index leave, the columns of the input as vectors (col[i] is input column i), the booleans as bitmaps */

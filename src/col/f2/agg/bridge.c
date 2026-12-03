@@ -21,69 +21,10 @@
 #include "col/f2/agg/scan_int.h"
 #include "col/f2/pred/pred.h"
 #include "col/f2/part/format.h"
+#include "core/f2/par_part.h"
 #include "core/memtrack.h"
 #include "core/popcount.h"
 #include "core/sift.h"
-
-/* ---- the format ---- */
-
-static bool
-plain_leaf(const SiftColDef *d)
-{
-	return d->lane == 0 && d->kind == SIFT_COLK_SCALAR && !(d->flags & (SIFT_COLD_LOSSY | SIFT_COLD_DERIVED)) && d->path[0] == '\0';
-}
-
-static bool
-leaf_serves(const SiftColDef *d, SiftAggClass cls)
-{
-	switch (cls)
-	{
-		case SAGG_C_I32:
-		case SAGG_C_I64:
-		case SAGG_C_BOOL:
-			return d->store == SIFT_COLS_INT && d->lanes <= 1;
-		case SAGG_C_F64:
-			return d->store == SIFT_COLS_F4 || d->store == SIFT_COLS_F8;
-		case SAGG_C_TEXT:
-			return d->store == SIFT_COLS_STR && d->type == SIFT_COLT_TEXT;
-		default:
-			return false;
-	}
-}
-
-SiftF2OrderMatch
-sift_f2_agg_order_match(Oid indexoid, int att, bool want_desc, bool want_nulls_first)
-{
-	Relation	ix = index_open(indexoid, AccessShareLock);
-	const SiftColRel *r = sift_col_rel_private(ix, CurrentMemoryContext);
-	const SiftF2Rel *f = sift_f2_rel(ix);
-	SiftF2OrderMatch m = SF2_ORDER_NONE;
-
-	if (!r->stale && f->nkey >= 1 && r->schema->cols[f->key_cols[0]].attno == att && plain_leaf(&r->schema->cols[f->key_cols[0]]))
-		m = sift_f2_order_match(f->spec.sort_flags[0] & SIFT_KEY_DESC, f->spec.sort_flags[0] & SIFT_KEY_NULLS_FIRST, want_desc, want_nulls_first);
-	index_close(ix, AccessShareLock);
-	return m;
-}
-
-bool
-sift_f2_agg_resolve_path(Oid indexoid, int att, const char *path, SiftAggClass cls, int *leaf_out)
-{
-	Relation	ix = index_open(indexoid, AccessShareLock);
-	const SiftColRel *r = sift_col_rel_private(ix, CurrentMemoryContext);
-	bool		found = false;
-
-	for (int c = 0; !r->stale && !found && c < r->schema->ncols; c++)
-	{
-		const SiftColDef *d = &r->schema->cols[c];
-
-		found = d->attno == att && d->lane == 0 && d->kind == SIFT_COLK_SCALAR && !(d->flags & (SIFT_COLD_LOSSY | SIFT_COLD_DERIVED | SIFT_COLD_ASTEXT)) &&
-			strcmp(d->path, path) == 0 && leaf_serves(d, cls);
-		if (found)
-			*leaf_out = c;
-	}
-	index_close(ix, AccessShareLock);
-	return found;
-}
 
 /* ---- the runs of a partition ---- */
 
@@ -152,6 +93,15 @@ struct F2Src
 	uint64		live_mask[SIFT_VEC_WORDS];
 	uint64		mask[SIFT_VEC_WORDS];
 	uint64		tag[SIFT_VEC_LEN];
+	const SiftSourceParState *par;
+	uint32		par_ref;
+	uint64		par_base;
+	F2Run		par_run;
+	SiftPartitionEntry par_e;
+	SiftPartDesc par_d;
+	uint64		par_px_part;
+	const SiftPendDelIndex *par_px;
+	bool		par_have_px;
 };
 
 typedef struct F2Src F2Src;
@@ -603,12 +553,26 @@ batch_finish(F2Src *s, int n, SiftAggBatch *out)
 /* ---- unsorted: the runs one after the other, a granule in slices ---- */
 
 static int
+slice_granule(F2Src *s, F2Run *r)
+{
+	const int	n = Min(SIFT_VEC_LEN, r->cur.n - r->pos);
+
+	batch_reset(s);
+	fill_rows(s, &r->cur, r->pos, n, 0, false);
+	memset(s->live_mask, 0, sizeof(s->live_mask));
+	memcpy(s->live_mask, r->cur.live + r->pos / 64, (n + 63) / 64 * sizeof(uint64));
+	if (n & 63)
+		s->live_mask[n / 64] &= (UINT64CONST(1) << (n & 63)) - 1;
+	r->pos += n;
+	return n;
+}
+
+static int
 slice_next(F2Src *s)
 {
 	for (;;)
 	{
 		F2Run	   *r;
-		int			n;
 
 		if (s->cur_run >= s->nruns)
 		{
@@ -636,15 +600,104 @@ slice_next(F2Src *s)
 			}
 			continue;
 		}
-		n = Min(SIFT_VEC_LEN, r->cur.n - r->pos);
-		batch_reset(s);
-		fill_rows(s, &r->cur, r->pos, n, 0, false);
-		memset(s->live_mask, 0, sizeof(s->live_mask));
-		memcpy(s->live_mask, r->cur.live + r->pos / 64, (n + 63) / 64 * sizeof(uint64));
-		if (n & 63)
-			s->live_mask[n / 64] &= (UINT64CONST(1) << (n & 63)) - 1;
-		r->pos += n;
-		return n;
+		return slice_granule(s, r);
+	}
+}
+
+static bool
+par_next_granule(F2Src *s)
+{
+	F2Run	   *r = &s->par_run;
+
+	if (s->run_cx == NULL)
+		s->run_cx = sift_mem_allocset_create(s->cx, "sift f2 agg par run");
+	if (s->gran_cx == NULL)
+		s->gran_cx = sift_mem_allocset_create(s->cx, "sift f2 agg par gran");
+	for (;;)
+	{
+		const uint64 u = __atomic_fetch_add(s->par->next_unit, 1, __ATOMIC_RELAXED);
+		const SiftParPartRef *ref = NULL;
+
+		while (s->par_ref < s->par->nrefs)
+		{
+			const SiftParPartRef *cand = (const SiftParPartRef *) ((const char *) s->par->refs + (Size) s->par_ref * s->par->ref_bytes);
+
+			if (u < s->par_base + cand->hdr.ngranules)
+			{
+				ref = cand;
+				break;
+			}
+			s->par_base += cand->hdr.ngranules;
+			s->par_ref++;
+		}
+		if (ref == NULL)
+		{
+			run_close(s, r);
+			return false;
+		}
+		if (!s->par_have_px || s->par_px_part != ref->part_id)
+		{
+			s->par_e = (SiftPartitionEntry) {.part_id = ref->part_id,.l0_slab_blk = ref->l0_slab_blk,.pend_del_blk = ref->pend_del_blk,
+				.flags = ref->entry_flags,.manifest_gen = ref->manifest_gen,.manifest_blk = ref->manifest_blk};
+			s->par_px = f2agg_pending(s->c, &s->par_e);
+			s->par_px_part = ref->part_id;
+			s->par_have_px = true;
+		}
+		if (ref->hdr.flags & SIFT_PAR_PART_L0_SLAB)
+		{
+			MemoryContext old;
+
+			run_close(s, r);
+			MemoryContextReset(s->gran_cx);
+			old = MemoryContextSwitchTo(s->gran_cx);
+			s->par_e.l0_slab_blk = ref->l0_slab_blk;
+			f2agg_slab(s->c, &s->par_e, s->par_px, false, s->leaves, s->nleaves, &r->cur);
+			MemoryContextSwitchTo(old);
+			r->pos = 0;
+			r->live = r->cur.n > 0;
+			if (r->live)
+				return true;
+			continue;
+		}
+		if (!r->opened || s->par_d.part_gen != ref->desc.part_gen || s->par_e.part_id != ref->part_id)
+		{
+			MemoryContext old;
+
+			run_close(s, r);
+			MemoryContextReset(s->run_cx);
+			s->par_e = (SiftPartitionEntry) {.part_id = ref->part_id,.l0_slab_blk = ref->l0_slab_blk,.pend_del_blk = ref->pend_del_blk,
+				.flags = ref->entry_flags,.manifest_gen = ref->manifest_gen,.manifest_blk = ref->manifest_blk};
+			s->par_d = ref->desc;
+			old = MemoryContextSwitchTo(s->run_cx);
+			r->part = f2agg_part_open(s->c, &s->par_e, &s->par_d, s->par_px);
+			r->zones = MemoryContextAllocZero(s->run_cx, Max(s->quals.nbounds, 1) * sizeof(SiftZone *));
+			for (int b = 0; b < s->quals.nbounds; b++)
+				r->zones[b] = f2agg_zones(s->c, r->part, s->bound_leaf[b]);
+			r->sip_zones = s->sip_leaf >= 0 ? f2agg_zones(s->c, r->part, s->sip_leaf) : NULL;
+			r->cx = s->gran_cx;
+			r->opened = true;
+			MemoryContextSwitchTo(old);
+		}
+		{
+			const uint32 g = ref->g_base + (uint32) (u - s->par_base);
+			MemoryContext old;
+
+			if (sift_f2_agg_ruled_out(s, r->zones, g, r->part->dir[g].nrows) ||
+				(r->sip_zones != NULL && sift_zone_has_int_range(&r->sip_zones[g]) &&
+				 !sift_sip_probe_granule(s->in.sip, r->sip_zones[g].min, r->sip_zones[g].max, s->in.sip_stats)))
+			{
+				s->skips.granules++;
+				continue;
+			}
+			MemoryContextReset(s->gran_cx);
+			old = MemoryContextSwitchTo(s->gran_cx);
+			f2agg_granule(s->c, r->part, g, s->leaves, s->nleaves, &r->cur);
+			MemoryContextSwitchTo(old);
+			r->pos = 0;
+			r->live = r->cur.n > 0;
+			if (r->live)
+				return true;
+		}
 	}
 }
 
@@ -777,6 +830,16 @@ src_next(SiftAggSource *base, SiftAggBatch *out)
 {
 	F2Src	   *s = (F2Src *) base;
 
+	if (s->par != NULL)
+	{
+		for (;;)
+		{
+			if ((!s->par_run.live || s->par_run.pos >= s->par_run.cur.n) && !par_next_granule(s))
+				return false;
+			if (batch_finish(s, slice_granule(s, &s->par_run), out))
+				return true;
+		}
+	}
 	for (;;)
 	{
 		int			n;
@@ -800,6 +863,8 @@ src_close(SiftAggSource *base)
 {
 	F2Src	   *s = (F2Src *) base;
 
+	if (s->par != NULL)
+		run_close(s, &s->par_run);
 	f2agg_end(s->c);
 	MemoryContextDelete(s->cx);
 }
@@ -905,8 +970,18 @@ SiftAggSource *
 sift_f2_agg_index_open(EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted)
 {
 	MemoryContext cx = sift_mem_allocset_create(estate->es_query_cxt, "sift f2 agg source");
-	F2Src	   *s = sift_f2_agg_eval_new(cx, f2agg_begin(cx, estate->es_snapshot, in->indexoid), in, quals, sorted);
+	F2AggCtx   *c = f2agg_begin(cx, estate->es_snapshot, in->indexoid);
+	F2Src	   *s;
 
+	if (in->par != NULL)
+	{
+		MemoryContext old = MemoryContextSwitchTo(cx);
+
+		c->staged_px = sift_f2_staged_index(in->par->staged_dead, (int) in->par->nstaged);
+		MemoryContextSwitchTo(old);
+	}
+	s = sift_f2_agg_eval_new(cx, c, in, quals, sorted);
+	s->par = in->par;
 	s->base = (SiftAggSource) {.next = src_next,.fetch = src_fetch,.close = src_close};
 	return &s->base;
 }

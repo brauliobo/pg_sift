@@ -30,6 +30,9 @@ typedef struct SiftScopeDimExt
 	bool	   *pk_nulls;
 	int64	   *fclause_code;			/* per-agg resolved dict code or int64 value for SCOPE_FCLAUSE_DIM_* */
 	bool	   *fclause_missing;		/* per-agg dict string not found in canonical dict */
+	int			njoin_flt[SCOPE_DIM_JOINS_MAX];
+	int64	  **join_flt_keys[SCOPE_DIM_JOINS_MAX];
+	int		   *join_flt_nkeys[SCOPE_DIM_JOINS_MAX];
 } SiftScopeDimExt;
 
 extern bool sift_f2_scope_dim_ext_needed(CustomScanState *css, const ScopeSpec *sp);

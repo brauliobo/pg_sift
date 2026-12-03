@@ -73,6 +73,8 @@ typedef struct SiftSipStats
 extern uint64 sift_sip_budget_bytes(void);
 
 /* An empty filter for about est_ndv distinct keys, its blocks within max_bytes (a power of 2 of blocks, at least SIFT_SIP_MIN_BLOCKS); all in cxt */
+extern Size sift_sip_byte_size(uint64 est_ndv, uint64 max_bytes);
+extern void sift_sip_init_at(SiftSipFilter *sip, SiftVecType key_type, uint64 est_ndv, uint64 max_bytes);
 extern SiftSipFilter *sift_sip_create(MemoryContext cxt, SiftVecType key_type, uint64 est_ndv, uint64 max_bytes);
 extern void sift_sip_free(SiftSipFilter *sip);
 

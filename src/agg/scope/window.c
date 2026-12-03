@@ -117,15 +117,18 @@ ts_unit_bounds(Timestamp ts, ScopeTimeGrain grain, Timestamp *floor_out, Timesta
 
 /*
  * Unwrap timezone-safe / immutable CAST or date_trunc on the time column into an equivalent
- * direct bound on the column itself. Updates *l_io, *r_io, and *strat_io on match.
+ * direct bound (or [lo, hi) pair for '=') on the column itself.
+ * Updates *l_io, *r_io, *strat_io, and optionally sets *hi_r_out / *hi_strat_out for '='.
  */
 static bool
-unwrap_time_expr(const ScopePlan *p, Node **l_io, Node **r_io, int *strat_io)
+unwrap_time_expr(const ScopePlan *p, Node **l_io, Node **r_io, int *strat_io, Node **hi_r_out, int *hi_strat_out)
 {
 	const FuncExpr *fe;
 	const Node *arg;
 	int			nargs;
 
+	*hi_r_out = NULL;
+	*hi_strat_out = 0;
 	if (!IsA(*l_io, FuncExpr))
 		return false;
 	fe = (const FuncExpr *) *l_io;
@@ -138,13 +141,27 @@ unwrap_time_expr(const ScopePlan *p, Node **l_io, Node **r_io, int *strat_io)
 		/* date::timestamp -> direct comparison against the date column */
 		if (fe->funcid == F_TIMESTAMP_DATE && ((const Var *) arg)->vartype == DATEOID)
 		{
+			if (*strat_io == BTEqualStrategyNumber)
+				return false;
 			*l_io = (Node *) arg;
 			return true;
 		}
 		/* timestamp::date or timestamptz::date compared to a DATE bound:
-		 * >= d <=> col >= d; < d <=> col < d; <= d <=> col < d+1; > d <=> col >= d+1 */
+		 * >= d <=> col >= d; < d <=> col < d; <= d <=> col < d+1; > d <=> col >= d+1; = d <=> col >= d AND col < d+1 */
 		if ((fe->funcid == F_DATE_TIMESTAMP || fe->funcid == F_DATE_TIMESTAMPTZ) && exprType(*r_io) == DATEOID)
 		{
+			if (*strat_io == BTEqualStrategyNumber)
+			{
+				Node	   *next = date_plus_one(*r_io);
+
+				if (next == NULL || ((const Const *) *r_io)->constisnull)
+					return false;
+				*strat_io = BTGreaterEqualStrategyNumber;
+				*hi_r_out = next;
+				*hi_strat_out = BTLessStrategyNumber;
+				*l_io = (Node *) arg;
+				return true;
+			}
 			if (*strat_io == BTLessEqualStrategyNumber || *strat_io == BTGreaterStrategyNumber)
 			{
 				Node	   *next = date_plus_one(*r_io);
@@ -159,7 +176,7 @@ unwrap_time_expr(const ScopePlan *p, Node **l_io, Node **r_io, int *strat_io)
 		}
 		return false;
 	}
-	/* Immutable date_trunc('day'|'month'|'year', ts) or date_trunc(..., tstz, 'UTC') vs constant timestamp */
+	/* date_trunc('day'|'month'|'year', ts|tstz) or date_trunc(..., tstz, 'UTC') vs constant timestamp */
 	if ((nargs == 2 || nargs == 3) && get_func_namespace(fe->funcid) == PG_CATALOG_NAMESPACE &&
 		strcmp(sift_func_name(fe->funcid), "date_trunc") == 0 && IsA(*r_io, Const))
 	{
@@ -169,6 +186,7 @@ unwrap_time_expr(const ScopePlan *p, Node **l_io, Node **r_io, int *strat_io)
 					t_floor,
 					t_next,
 					bound;
+		int			tz_flag = 0;
 
 		if (rc->constisnull || (rc->consttype != TIMESTAMPOID && rc->consttype != TIMESTAMPTZOID))
 			return false;
@@ -179,7 +197,11 @@ unwrap_time_expr(const ScopePlan *p, Node **l_io, Node **r_io, int *strat_io)
 			return false;
 		if (nargs == 2)
 		{
-			if (((const Var *) arg)->vartype != TIMESTAMPOID || rc->consttype != TIMESTAMPOID)
+			if (((const Var *) arg)->vartype == TIMESTAMPOID && rc->consttype == TIMESTAMPOID)
+				tz_flag = 0;
+			else if (((const Var *) arg)->vartype == TIMESTAMPTZOID && rc->consttype == TIMESTAMPTZOID)
+				tz_flag = SCOPE_BOUND_UTC_ONLY;
+			else
 				return false;
 		}
 		else
@@ -194,6 +216,18 @@ unwrap_time_expr(const ScopePlan *p, Node **l_io, Node **r_io, int *strat_io)
 		ts = DatumGetTimestamp(rc->constvalue);
 		if (!ts_unit_bounds(ts, grain, &t_floor, &t_next))
 			return false;
+		if (*strat_io == BTEqualStrategyNumber)
+		{
+			const Timestamp lo_ts = (ts == t_floor) ? t_floor : t_next;
+			const Timestamp hi_ts = (ts == t_floor) ? t_next : t_floor;
+
+			*l_io = (Node *) arg;
+			*r_io = (Node *) makeConst(rc->consttype, -1, InvalidOid, sizeof(int64), Int64GetDatum(lo_ts), false, true);
+			*strat_io = BTGreaterEqualStrategyNumber | tz_flag;
+			*hi_r_out = (Node *) makeConst(rc->consttype, -1, InvalidOid, sizeof(int64), Int64GetDatum(hi_ts), false, true);
+			*hi_strat_out = BTLessStrategyNumber | tz_flag;
+			return true;
+		}
 		if (*strat_io == BTGreaterEqualStrategyNumber)
 			bound = (ts == t_floor) ? t_floor : t_next;
 		else if (*strat_io == BTGreaterStrategyNumber)
@@ -208,6 +242,7 @@ unwrap_time_expr(const ScopePlan *p, Node **l_io, Node **r_io, int *strat_io)
 			bound = t_next;
 			*strat_io = BTLessStrategyNumber;
 		}
+		*strat_io |= tz_flag;
 		*l_io = (Node *) arg;
 		*r_io = (Node *) makeConst(rc->consttype, -1, InvalidOid, sizeof(int64), Int64GetDatum(bound), false, true);
 		return true;
@@ -234,16 +269,19 @@ expr_has_time_var(const ScopePlan *p, const Node *n)
 }
 
 /*
- * time >= lo / time > lo and time < hi / time <= hi (and commuted expr OP time, plus safe cast/date_trunc),
- * across date/timestamp/timestamptz, with any runtime-stable bound expression: the window the cubes answer
+ * time >= lo / time > lo and time < hi / time <= hi (and commuted expr OP time, plus safe cast/date_trunc
+ * including '='), across date/timestamp/timestamptz, with any runtime-stable bound expression
  */
 bool
 sift_agg_scope_compile_window_qual(ScopePlan *p, OpExpr *op)
 {
 	Node	   *l = list_length(op->args) == 2 ? sift_agg_strip_relabel(linitial(op->args)) : NULL;
 	Node	   *r = l ? sift_agg_strip_relabel(lsecond(op->args)) : NULL;
+	Node	   *hi_r = NULL;
 	Oid			opno = op->opno;
-	int			strat;
+	int			strat,
+				base_strat,
+				hi_strat = 0;
 
 	if (l == NULL || p->layout.time_col == 0)
 		return false;
@@ -261,16 +299,18 @@ sift_agg_scope_compile_window_qual(ScopePlan *p, OpExpr *op)
 	if (strat == 0 && IsA(l, Var))
 		strat = get_op_opfamily_strategy(opno, sift_agg_scope_opfamily(p, p->layout.time_col));
 	if (strat != BTGreaterEqualStrategyNumber && strat != BTGreaterStrategyNumber &&
-		strat != BTLessStrategyNumber && strat != BTLessEqualStrategyNumber)
+		strat != BTLessStrategyNumber && strat != BTLessEqualStrategyNumber &&
+		!(strat == BTEqualStrategyNumber && !IsA(l, Var)))
 		return false;
-	if (!IsA(l, Var) && !unwrap_time_expr(p, &l, &r, &strat))
+	if (!IsA(l, Var) && !unwrap_time_expr(p, &l, &r, &strat, &hi_r, &hi_strat))
 		return false;
 	if (!IsA(l, Var) || !time_type_ok(((Var *) l)->vartype) ||
 		sift_agg_scope_index_col(p, (Var *) l) != p->layout.time_col ||
 		!time_type_ok(exprType(r)))
 		return false;
 	p->spec.time_type = ((Var *) l)->vartype;
-	if (strat == BTGreaterEqualStrategyNumber || strat == BTGreaterStrategyNumber)
+	base_strat = strat & ~SCOPE_BOUND_UTC_ONLY;
+	if (base_strat == BTGreaterEqualStrategyNumber || base_strat == BTGreaterStrategyNumber)
 	{
 		p->lo_exprs = lappend(p->lo_exprs, r);
 		p->lo_strats = lappend_int(p->lo_strats, strat);
@@ -279,6 +319,11 @@ sift_agg_scope_compile_window_qual(ScopePlan *p, OpExpr *op)
 	{
 		p->hi_exprs = lappend(p->hi_exprs, r);
 		p->hi_strats = lappend_int(p->hi_strats, strat);
+	}
+	if (hi_r != NULL)
+	{
+		p->hi_exprs = lappend(p->hi_exprs, hi_r);
+		p->hi_strats = lappend_int(p->hi_strats, hi_strat);
 	}
 	return true;
 }
