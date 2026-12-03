@@ -143,8 +143,10 @@ extern const SiftFilter *sift_f1_src_tid_pages(SiftF1Src *s);
 /* Narrows the mask of b to the rows of the unit (from vet_from) the snapshot sees, read from the heap for the pages that are not all-visible (col/f1_engine/store_ops_vet.c); false when none is left */
 extern bool sift_f1_src_vet(SiftF1Src *s, SiftAggBatch *b);
 
+/* The jsonb documents of the rows the batch keeps, read from the heap row of each (col/f1_engine/store_ops_heap.c) */
+extern void sift_f1_src_fill_docs(SiftF1Src *s, const SiftAggBatch *b);
 /* The columns of a batch that the leaves cannot hold, read from the heap row of each row the batch keeps (col/f1_engine/store_ops_heap.c): jsonb documents, values of keys, members of maps */
-extern void sift_f1_src_fill_heap(SiftF1Src *s, SiftAggBatch *b);
+extern void sift_f1_src_fill_heap(SiftF1Src *s, SiftAggBatch *b, bool docs);
 /* store_ops_elem.c: the elements of each array of the rows the batch keeps, from the leaves of the unit it is of (a batch of a source that reads elements never spans two) */
 extern void sift_f1_src_fill_elems(SiftF1Src *s, const SiftAggBatch *b);
 /* SiftAggSource.raise: PostgreSQL's error for the cast of column col at the row of the tag, one of the raises of a batch */

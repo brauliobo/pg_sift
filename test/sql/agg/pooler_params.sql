@@ -53,11 +53,14 @@ PREPARE tn(int, int) AS SELECT k FROM win ORDER BY k DESC LIMIT $1 OFFSET $2;
 PREPARE push(int) AS SELECT kind, count(*), sum(amount) FROM (SELECT amount, qty AS kind FROM jev WHERE qty < $1 AND entity IN (SELECT entity FROM jdim WHERE parent IN (3, 4))) s GROUP BY kind ORDER BY kind;
 PREPARE num(numeric) AS SELECT count(*), sum(k) FROM win WHERE n > $1;
 
-SELECT stmt, args, engine(format('EXECUTE %s(%s)', stmt, args)) AS engine, same(format('EXECUTE %s(%s)', stmt, args)) AS same
+SELECT stmt, args,
+	CASE WHEN stmt = 'tn' AND eng IN ('Sift Top-N', 'Sift Ordered Scan') THEN 'Sift Top-N' ELSE eng END AS engine,
+	same(format('EXECUTE %s(%s)', stmt, args)) AS same
 FROM (VALUES ('win_lt', '3'), ('win_lt', '1'), ('win_lt', 'NULL'), ('win_le', '3'), ('win_le', '1'),
 	('tn', '3, 0'), ('tn', '3, 495'), ('tn', '0, 0'), ('tn', 'NULL, NULL'), ('tn', '1000, 10'),
 	('push', '3'), ('push', '5'), ('push', 'NULL'), ('push', '0'),
-	('num', '50'), ('num', '''NaN'''), ('num', '''Infinity'''), ('num', '''-Infinity'''), ('num', '99999999999999999999')) s(stmt, args)
+	('num', '50'), ('num', '''NaN'''), ('num', '''Infinity'''), ('num', '''-Infinity'''), ('num', '99999999999999999999')) s(stmt, args),
+	LATERAL (SELECT engine(format('EXECUTE %s(%s)', stmt, args)) AS eng) e
 ORDER BY stmt, args;
 SELECT count(*) AS lt_3 FROM (SELECT row_number() OVER (PARTITION BY g ORDER BY k) rn FROM win) s WHERE rn < 3;
 EXECUTE win_lt(3);

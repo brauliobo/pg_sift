@@ -195,13 +195,13 @@ SELECT * FROM check_fast('two keys', 'Sift Aggregate', $q$ SELECT adv, ph, count
 
 \echo == ORDER BY .. LIMIT of the rows
 == ORDER BY .. LIMIT of the rows
-SELECT * FROM check_fast('top by time', 'Sift Ordered Scan', $q$ SELECT ph FROM ft WHERE ph <> '' ORDER BY ev LIMIT 10 $q$);
+SELECT * FROM check_fast('top by time', 'Sift Top-N', $q$ SELECT ph FROM ft WHERE ph <> '' ORDER BY ev LIMIT 10 $q$);
     label    | same | on_node | nonempty 
 -------------+------+---------+----------
  top by time | t    | t       | t
 (1 row)
 
-SELECT * FROM check_fast('top by time, descending', 'Sift Ordered Scan', $q$ SELECT ph FROM ft WHERE ph <> '' ORDER BY ev DESC LIMIT 10 $q$);
+SELECT * FROM check_fast('top by time, descending', 'Sift Top-N', $q$ SELECT ph FROM ft WHERE ph <> '' ORDER BY ev DESC LIMIT 10 $q$);
           label          | same | on_node | nonempty 
 -------------------------+------+---------+----------
  top by time, descending | t    | t       | t
@@ -219,7 +219,7 @@ SELECT * FROM check_fast('top by time and text', 'Sift Ordered Scan', $q$ SELECT
  top by time and text | t    | t       | t
 (1 row)
 
-SELECT * FROM check_fast('top of a match, whole rows', 'Sift Ordered Scan', $q$ SELECT * FROM ft WHERE url LIKE '%google%' ORDER BY ev LIMIT 10 $q$);
+SELECT * FROM check_fast('top of a match, whole rows', 'Sift Top-N', $q$ SELECT * FROM ft WHERE url LIKE '%google%' ORDER BY ev LIMIT 10 $q$);
            label            | same | on_node | nonempty 
 ----------------------------+------+---------+----------
  top of a match, whole rows | t    | t       | t

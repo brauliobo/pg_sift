@@ -14,6 +14,7 @@
 #include "agg/distinct/distinct.h"
 #include "agg/spill.h"
 #include "core/hash.h"
+#include "core/memtrack.h"
 
 #define DIST_NO_PART		UINT32_MAX
 #define DIST_MIN_CAP		256
@@ -790,9 +791,11 @@ dist_raw_cmp(const uint8 *a, uint32 alen, uint64 ak0,
 }
 
 static void
-dist_sorted_partition(SiftDistinct *d, uint32 p, uint8 **buf, uint32 *bufcap)
+dist_sorted_partition(SiftDistinct *d, uint32 p, uint64 budget, uint8 **buf, uint32 *bufcap)
 {
-	SiftBlockSort *sort = sift_bsort_begin_raw(d->cx, d->budget, -1, false, true, dist_raw_cmp, NULL);
+	MemoryContext pcx = sift_mem_allocset_create(d->cx, "sift distinct sort");
+	MemoryContext old = MemoryContextSwitchTo(pcx);
+	SiftBlockSort *sort = sift_bsort_begin_raw(pcx, budget, -1, false, true, dist_raw_cmp, NULL);
 	SiftBytes	prev;
 	uint32		len;
 	uint64		tag;
@@ -801,7 +804,7 @@ dist_sorted_partition(SiftDistinct *d, uint32 p, uint8 **buf, uint32 *bufcap)
 	const uint8 *key;
 	uint32		n;
 
-	sift_bytes_init(&prev, d->cx);
+	sift_bytes_init(&prev, pcx);
 	while (sift_spill_get(d->spill, p, &tag, buf, bufcap, &len))
 	{
 		uint8		unpacked[DIST_PACK_MAX];
@@ -821,20 +824,27 @@ dist_sorted_partition(SiftDistinct *d, uint32 p, uint8 **buf, uint32 *bufcap)
 			continue;
 		if (prefix != prev_prefix || memcmp(key, prev.buf, prefix) != 0)
 		{
+			MemoryContextSwitchTo(old);
 			dist_emit_sorted(d, prev.buf, prev_prefix, count);
+			MemoryContextSwitchTo(pcx);
 			count = 0;
 		}
 		memcpy(&slot, key, sizeof(slot));
 		if (slot_is_valued(d, slot))
+		{
+			MemoryContextSwitchTo(old);
 			d->value_visit(d->value_arg, slot, key + sizeof(slot), n - sizeof(slot));
+			MemoryContextSwitchTo(pcx);
+		}
 		count++;
 		prev_prefix = prefix;
 		sift_bytes_reset(&prev);
 		sift_bytes_put(&prev, key, n);
 	}
+	MemoryContextSwitchTo(old);
 	dist_emit_sorted(d, prev.buf, prev_prefix, count);
-	sift_bytes_free(&prev);
 	sift_bsort_end(sort);
+	MemoryContextDelete(pcx);
 	d->st.passes++;
 }
 
@@ -856,27 +866,38 @@ sift_distinct_finish(SiftDistinct *d)
 	if (d->spill == NULL)
 		return;
 	dist_free_table(d);
+	if (d->cache != NULL)
+	{
+		pfree(d->cache);
+		d->cache = NULL;
+	}
+	sift_spill_flush(d->spill);
 	nparts = sift_spill_nparts_of(d->spill);
 	d->st.spilled_records = total = sift_spill_total_records(d->spill);
 	d->st.spilled_bytes = sift_spill_total_bytes(d->spill);
 	for (uint32 p = 0; p < nparts; p++)
 	{
+		MemoryContext pcx;
 		SiftDistinct *c;
 		uint64		tag;
 		uint32		len;
 		const uint64 records = sift_spill_part_records(d->spill, p);
+		const uint64 open_bufs = (uint64) (nparts - p) * 8192;
+		const uint64 child_budget = d->budget > open_bufs + DIST_MIN_BUDGET ? d->budget - open_bufs : DIST_MIN_BUDGET;
+		const uint64 part_need = records * sizeof(DistEntry) + sift_spill_part_bytes(d->spill, p);
 
 		CHECK_FOR_INTERRUPTS();
 		if (records == 0)
 			continue;
 		sift_spill_rewind(d->spill, p);
-		if (d->equal == NULL && (d->level >= SIFT_DISTINCT_MAX_LEVEL - 1 ||
+		if (d->equal == NULL && (d->level >= SIFT_DISTINCT_MAX_LEVEL - 1 || part_need > child_budget ||
 								(d->by_group && records >= total - total / 4 && sift_spill_part_bytes(d->spill, p) > d->budget)))
 		{
-			dist_sorted_partition(d, p, &buf, &bufcap);
+			dist_sorted_partition(d, p, child_budget, &buf, &bufcap);
 			continue;
 		}
-		c = dist_new(d->cx, d->level + 1, d->budget);
+		pcx = sift_mem_allocset_create(d->cx, "sift distinct part");
+		c = dist_new(pcx, d->level + 1, child_budget);
 		c->group_hash = d->group_hash;
 		c->equal = d->equal;
 		c->emit = d->emit;
@@ -898,6 +919,7 @@ sift_distinct_finish(SiftDistinct *d)
 		sift_distinct_finish(c);
 		dist_merge_child(d, c);
 		sift_distinct_free(c);
+		MemoryContextDelete(pcx);
 	}
 	if (buf != NULL)
 		pfree(buf);

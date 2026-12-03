@@ -19,6 +19,8 @@ extern uint32 sift_spill_nparts(uint64 expect_bytes, uint64 budget_bytes);
 extern SiftSpillSet *sift_spill_create(MemoryContext cx, uint32 nparts);
 extern uint32 sift_spill_nparts_of(const SiftSpillSet *s);
 extern void sift_spill_put(SiftSpillSet *s, uint32 part, uint64 tag, const void *bytes, uint32 len);
+/* Flushes and frees all write staging buffers before reading partitions back */
+extern void sift_spill_flush(SiftSpillSet *s);
 /* The partition is complete: the next sift_spill_get reads it from its first record */
 extern void sift_spill_rewind(SiftSpillSet *s, uint32 part);
 /* The next record of the partition into *buf (grown as needed: *cap is its size), false after the last */

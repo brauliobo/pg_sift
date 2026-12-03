@@ -286,10 +286,17 @@ fill_members(SiftF1Src *s, const SiftAggBatch *b)
 }
 
 void
-sift_f1_src_fill_heap(SiftF1Src *s, SiftAggBatch *b)
+sift_f1_src_fill_docs(SiftF1Src *s, const SiftAggBatch *b)
+{
+	fill_docs(s, b);
+}
+
+void
+sift_f1_src_fill_heap(SiftF1Src *s, SiftAggBatch *b, bool docs)
 {
 	memset(s->reread, 0, sizeof(s->reread));
-	fill_docs(s, b);
+	if (docs)
+		fill_docs(s, b);
 	fill_exceptions(s, b);
 	fill_members(s, b);
 	for (int w = 0; w < (b->n + 63) / 64; w++)

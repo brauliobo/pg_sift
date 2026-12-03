@@ -607,9 +607,17 @@ next_batch(SiftF1Src *s, SiftAggBatch *out)
 
 	while ((n = batch_fill(s)) > 0)
 	{
+		const bool	docs_before_quals = s->ndocs > 0 && s->quals != NULL;
+
 		*out = (SiftAggBatch) {.n = (uint16) n,.col = s->vec,.masks = s->masks,.tag = s->tag};
 		if (s->bridge != NULL && !sift_f1_src_bridge_narrow(s, out))
 			continue;
+		if (docs_before_quals)
+		{
+			if (s->vet_from >= 0 && !sift_f1_src_vet(s, out))
+				continue;
+			sift_f1_src_fill_docs(s, out);
+		}
 		if (s->quals != NULL)
 		{
 			sift_agg_vexpr_cover(s->quals, &s->in, out);
@@ -619,9 +627,9 @@ next_batch(SiftF1Src *s, SiftAggBatch *out)
 		}
 		if (s->tid_range && !sift_f1_src_tid_narrow(s, out))
 			continue;
-		if (s->vet_from >= 0 && !sift_f1_src_vet(s, out))
+		if (!docs_before_quals && s->vet_from >= 0 && !sift_f1_src_vet(s, out))
 			continue;
-		sift_f1_src_fill_heap(s, out);
+		sift_f1_src_fill_heap(s, out, !docs_before_quals);
 		sift_f1_src_fill_elems(s, out);
 		return true;
 	}

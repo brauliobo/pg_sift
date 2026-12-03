@@ -72,6 +72,7 @@ read_slice_batch(Relation rel, const SiftPart *part, SiftF2GranuleBuf *gb, const
 		uint32	   *dst_off = n <= SIFT_GBUF_SLICE_STACK_N ? dst_off_s : palloc(sizeof(uint32) * n);
 		int			nr = 0;
 		uint32		stage_len = 0;
+		uint64		read_bytes = 0;
 		char	   *stage = NULL;
 
 		for (int i = 0; i < n; i++)
@@ -83,14 +84,15 @@ read_slice_batch(Relation rel, const SiftPart *part, SiftF2GranuleBuf *gb, const
 				uint32		rem = reqs[i].len - have[i];
 
 				ranges[nr++] = (SiftByteRange) {.off = gb->gran_base + reqs[i].off + have[i],.len = rem,.dst_off = stage_len};
-				stage_len += rem;
+				stage_len = MAXALIGN(stage_len + rem);
+				read_bytes += rem;
 			}
 		}
 		if (nr > 0)
 		{
 			stage = MemoryContextAlloc(gb->cx, stage_len);
 			sift_part_read_ranges(rel, part, ranges, nr, stage, SIFT_IOS_SELECTIVE);
-			total_read = stage_len;
+			total_read = read_bytes;
 		}
 		for (int i = 0; i < n; i++)
 		{

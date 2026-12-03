@@ -18,6 +18,7 @@
 #include "utils/memutils.h"
 
 #include "agg/engine.h"
+#include "agg/expr/pg.h"
 #include "agg/qual/bqual.h"
 #include "agg/topn/rows.h"
 #include "agg/topn/topn.h"
@@ -384,12 +385,20 @@ bool
 sift_agg_topn_table_open(EState *estate, const SiftAggTopNSpec *spec, const SiftAggInput *in, const SiftAggVexpr *quals, List *clauses, SiftAggTopNSource *dst)
 {
 	const SiftStoreOps *ops = sift_store_ops_for_oid(spec->indexoid, true);
-	const bool	use_pruned = ops != NULL && ops->schema != NULL && ops->zone != NULL &&
+	bool		use_pruned = ops != NULL && ops->schema != NULL && ops->zone != NULL &&
 		ops->zone->compile_quals != NULL && ops->zone->bind_quals != NULL &&
 		ops->order != NULL && ops->order->scan_rows != NULL;
 	SiftAggInput kin = *in;
 	int			slots[SIFT_TOURN_MAX_KEYS];
 	TblTopSrc  *s;
+
+	if (use_pruned)
+		foreach_ptr(Expr, clause, clauses)
+			if (sift_agg_pgexpr_exec((const Node *) clause))
+			{
+				use_pruned = false;
+				break;
+			}
 
 	for (int k = 0; k < spec->nkeys; k++)
 	{
