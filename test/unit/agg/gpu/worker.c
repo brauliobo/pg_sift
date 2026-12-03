@@ -41,6 +41,7 @@ static SiftGpuShm *shm;
 static uint64 waited_ms;
 static int	answer_slot = -1;
 static uint64 answer_bytes = MaxAllocSize + 1;
+static int	page_slot = -1;		/* the worker asks this slot for a page of the job, whatever the job holds */
 static uint32 answer_pages;
 static void (*kill_hook) (void);
 static void (*done_hook) (void);
@@ -107,6 +108,8 @@ int
 WaitLatch(Latch *l, int events, long timeout, uint32 wait_event_info)
 {
 	waited_ms += (uint64) timeout;
+	if (page_slot >= 0 && slot_state(page_slot) == SIFT_GPU_S_SUBMITTED)
+		sift_gpu_slot_set(&shm->slot[page_slot], slot_gen(page_slot), SIFT_GPU_S_REQ_PAGE);
 	if (answer_slot >= 0 && (slot_state(answer_slot) == SIFT_GPU_S_SUBMITTED || slot_state(answer_slot) == SIFT_GPU_S_RUNNING))
 	{
 		shm->slot[answer_slot].status = SIFT_VK_OK;
@@ -235,6 +238,22 @@ test_result_spans_pages(void)
 	SIFT_CHECK(slot_state(0) == SIFT_GPU_S_FREE);
 	answer_slot = -1;
 	answer_bytes = MaxAllocSize + 1;
+}
+
+/* A worker that asks for a page past the end of the job gets no answer: the backend gives the slot up, for the worker to drop, and the run falls back */
+static void
+test_page_past_end_abandons(void)
+{
+	uint32		ops[SIFT_VK_OP_WORDS] = {0};
+	SiftVkJob	job = {.ops = ops,.nops = 1};
+	SiftGpuConn conn = {.shm = shm,.rcx = CurrentMemoryContext};
+	SiftVkResult res;
+
+	fresh_shm();
+	page_slot = 0;
+	SIFT_CHECK(remote_run(&conn, &job, &res) == SIFT_VK_LOST);
+	page_slot = -1;
+	SIFT_CHECK(pg_atomic_read_u32(&shm->slot[0].cancelled) == slot_gen(0));
 }
 
 /* The worker takes the job of slot i, as worker_loop does: a job whose backend left is dropped */
@@ -555,6 +574,8 @@ main(void)
 #endif
 	if (unit_wants("gpu_result_pages"))
 		test_result_spans_pages();
+	if (unit_wants("gpu_page_past_end"))
+		test_page_past_end_abandons();
 	if (unit_wants("gpu_abandon_aba"))
 		test_abandon_aba();
 	if (unit_wants("gpu_claim_theft"))

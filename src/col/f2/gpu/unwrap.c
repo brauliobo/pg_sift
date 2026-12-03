@@ -32,6 +32,7 @@ typedef struct Unwrap
 	StringInfo	out;			/* NULL: only look for a zstd wrapper */
 	bool		found;
 	uint32		rows;			/* the values of the node being read: the head of its parent says how many */
+	int			depth;			/* the nodes above the one being read: SIFT_CC_MAXDEPTH at most, as the codec parses them */
 	const char *why;
 } Unwrap;
 
@@ -149,7 +150,7 @@ node_children(Unwrap *u, const uint8 *p, uint32 size, uint32 head, uint32 len_of
 				start = u->out != NULL ? u->out->len - head : 0,
 				mark;
 
-	if ((uint64) head + na + nb > size)
+	if (head > size || (uint64) head + na + nb > size)
 		return fail(u, "a node of a chunk is longer than its parent says");
 	u->rows = rows_a;
 	mark = u->out != NULL ? u->out->len : 0;
@@ -196,12 +197,14 @@ node_wrap(Unwrap *u, const uint8 *p, uint32 size)
 		return fail(u, "a chunk has a wrapper that is neither LZ4 nor zstd");
 	if (16 + (uint64) clen > size)
 		return fail(u, "a wrapper of a chunk is longer than its parent says");
+	if (rawlen < NODE_HEAD || (rawlen & 7) || rawlen > (uint64) u->rows * 9 + 4096 + 64)
+		return fail(u, "a wrapper of a chunk unwraps to a length out of range");
 	u->found = true;
 	if (u->out == NULL)
 		return true;
 	if (!sift_colz_available(SIFT_CC_ALG_ZSTD))
 		return fail(u, "a chunk is wrapped in zstd and this build has no zstd");
-	buf = palloc(Max(rawlen, 1));
+	buf = palloc(rawlen);
 	ok = sift_colz_decompress(SIFT_CC_ALG_ZSTD, p + 16, clen, buf, rawlen) && node(u, buf, rawlen);
 	if (!ok && u->why == NULL)
 		u->why = "a zstd wrapper of a chunk does not unwrap";
@@ -210,7 +213,7 @@ node_wrap(Unwrap *u, const uint8 *p, uint32 size)
 }
 
 static bool
-node(Unwrap *u, const uint8 *p, uint32 size)
+node_at(Unwrap *u, const uint8 *p, uint32 size)
 {
 	switch (p[0])
 	{
@@ -240,16 +243,37 @@ node(Unwrap *u, const uint8 *p, uint32 size)
 	}
 }
 
+static bool
+node(Unwrap *u, const uint8 *p, uint32 size)
+{
+	bool		ok;
+
+	if (u->depth > SIFT_CC_MAXDEPTH)
+		return fail(u, "the nodes of a chunk are nested too deep");
+	if (size < NODE_HEAD)
+		return fail(u, "a node of a chunk is shorter than its head");
+	u->depth++;
+	ok = node_at(u, p, size);
+	u->depth--;
+	return ok;
+}
+
 bool
 sift_gpu_blob_unwrap(const uint8 *blob, uint32 blen, StringInfo out, const char **why)
 {
-	Unwrap		look = {.rows = u32_at(blob + 4)},
-				work = {.out = out,.rows = u32_at(blob + 4)};
+	Unwrap		look = {0},
+				work = {.out = out};
 	uint32		root = blen - BLOB_HEAD - BLOB_TAIL;
 
-	if (blen < BLOB_HEAD + 16 + BLOB_TAIL)
+	if (blen < BLOB_HEAD + NODE_HEAD + BLOB_TAIL)
 	{
 		*why = "a blob of a chunk is shorter than its header";
+		return false;
+	}
+	look.rows = work.rows = u32_at(blob + 4);
+	if (look.rows > SIFT_CC_MAXROWS)
+	{
+		*why = "a blob of a chunk has more rows than a chunk holds";
 		return false;
 	}
 	if (!node(&look, blob + BLOB_HEAD, root))

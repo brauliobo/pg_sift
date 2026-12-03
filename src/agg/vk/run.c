@@ -803,13 +803,54 @@ run_topn(RunCtx *rc, SiftVkResult *res)
 	return SIFT_VK_OK;
 }
 
-/* the chunks the batches in flight put in the cache are not checked (batch_check) by a run that leaves: they go, and the pins of the batches are dropped by the next run, which settles them first */
+/* the chunks the batches in flight put in the cache are not checked (batch_check) by a run that fails or leaves: they go, and the pins of the batches are dropped by the next run, which settles them first */
 static void
 abandon_inflight(RunCtx *rc)
 {
 	for (int k = 0; k < NSLOT; k++)
 		if (rc->vk->slot[k].busy)
 			batch_abandon(rc->vk, &rc->bt[k]);
+}
+
+/* What the run ends with: a run that is not OK gives up the batches it left in flight, whatever ended it, and its result holds nothing to use */
+static SiftVkStatus
+run_status(RunCtx *rc, SiftVkStatus st)
+{
+	SiftVk	   *vk = rc->vk;
+	SiftVkResult *res = rc->res;
+
+	if ((st == SIFT_VK_OK || st == SIFT_VK_PARTIAL) && !sift_vk_sums_finite(rc->job, res))
+	{
+		snprintf(vk->err, sizeof(vk->err), "a sum of floats is not finite");
+		st = SIFT_VK_NONFINITE;
+	}
+	if (st == SIFT_VK_OK && vk->test_lost)
+	{
+		vk->lost = true;
+		snprintf(vk->err, sizeof(vk->err), "the device was lost (injected)");
+		st = SIFT_VK_LOST;
+	}
+	if (st == SIFT_VK_OK && vk->test_timeout)
+	{
+		vk->usable = false;
+		snprintf(vk->err, sizeof(vk->err), "a submission did not finish in time (injected)");
+		st = SIFT_VK_TIMEOUT;
+	}
+	if (st != SIFT_VK_OK)
+		abandon_inflight(rc);
+	if (st != SIFT_VK_OK && vk->cancel)
+	{
+		snprintf(vk->err, sizeof(vk->err), "the query was cancelled");
+		st = SIFT_VK_CANCELLED;
+	}
+	if (st != SIFT_VK_OK && st != SIFT_VK_PARTIAL && st != SIFT_VK_PROG_ERROR)
+	{
+		res->acc = NULL;
+		res->cand = NULL;
+		res->retry = NULL;
+		res->retry_words = 0;
+	}
+	return st;
 }
 
 SiftVkStatus
@@ -879,36 +920,7 @@ sift_vk_run(SiftVk *vk, const SiftVkJob *job, bool (*cancelled) (void), SiftVkRe
 		if (st == SIFT_VK_OK)
 			st = publish_tab(rc);
 	}
-	if ((st == SIFT_VK_OK || st == SIFT_VK_PARTIAL) && !sift_vk_sums_finite(job, res))
-	{
-		snprintf(vk->err, sizeof(vk->err), "a sum of floats is not finite");
-		st = SIFT_VK_NONFINITE;
-	}
-	if (st == SIFT_VK_OK && vk->test_lost)
-	{
-		vk->lost = true;
-		snprintf(vk->err, sizeof(vk->err), "the device was lost (injected)");
-		st = SIFT_VK_LOST;
-	}
-	if (st == SIFT_VK_OK && vk->test_timeout)
-	{
-		vk->usable = false;
-		snprintf(vk->err, sizeof(vk->err), "a submission did not finish in time (injected)");
-		st = SIFT_VK_TIMEOUT;
-	}
-	if (st != SIFT_VK_OK && vk->cancel)
-	{
-		abandon_inflight(rc);
-		snprintf(vk->err, sizeof(vk->err), "the query was cancelled");
-		st = SIFT_VK_CANCELLED;
-	}
-	if (st != SIFT_VK_OK && st != SIFT_VK_PARTIAL && st != SIFT_VK_PROG_ERROR)
-	{
-		res->acc = NULL;
-		res->cand = NULL;
-		res->retry = NULL;
-		res->retry_words = 0;
-	}
+	st = run_status(rc, st);
 	res->fast = rc->plan.fast;
 	res->tab_hit = rc->plan.tab != NULL;
 	plan_free(&rc->plan);

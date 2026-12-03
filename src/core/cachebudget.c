@@ -783,13 +783,14 @@ void
 sift_cache_destroy_hash(HTAB *hash)
 {
 	MemoryContext cx = GetMemoryChunkContext(hash);
+	MemoryContext survivor = cx->parent;
 	bool		tracked;
 
 	RESOLVE_RESETS();
-	tracked = cx != NULL && in_budget(cx);
+	tracked = in_budget(cx);
 	hash_destroy(hash);
 	if (tracked)
-		sift_cache_resync_context(cx);
+		sift_cache_resync_context(survivor);
 }
 
 Size sift_cache_scan_bytes(void) { return Min(sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 1), sift_cache_limit_bytes()); }

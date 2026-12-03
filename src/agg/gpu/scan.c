@@ -278,7 +278,7 @@ cost_in(const Exec *x, const SiftVkJob *j, double pcie_gbps, double cold_share)
 {
 	const bool	of_pairs = j == &x->djob;
 
-	return (SiftGpuCostIn) {.mode = j->mode,.finish = j->finish,.fast = sift_vk_job_is_fast(j),.rows = x->plan->rows,.scan_rows = x->plan->scan_rows,.enc_bytes = x->plan->enc_bytes,
+	return (SiftGpuCostIn) {.mode = j->mode,.finish = j->finish,.fast = sift_vk_job_is_fast(j, x->conn != NULL ? sift_gpu_conn_caps(x->conn)->shared_bytes : SIFT_VK_SHARED_ANY),.rows = x->plan->rows,.scan_rows = x->plan->scan_rows,.enc_bytes = x->plan->enc_bytes,
 		.cold_share = cold_share,.pcie_gbps = pcie_gbps,.groups = of_pairs ? x->pairs : x->groups,.table_words = j->mode == SIFT_VK_HASH ? (double) table_bytes(j) / 8 : 0,
 		.dist_pairs = x->dist && !of_pairs ? x->pairs : 0,.ncols = x->q->ncols,.nops = (int) j->nops,.nkeys = (int) j->nkeys,.naggs = (int) j->naggs,
 		.njobs = sift_gpu_units_to_run(x->units),.parallel_workers = x->q->parallel_workers};
@@ -674,9 +674,13 @@ fold_group(const Exec *x, SiftAggGroup *g, const int64 *key, uint64 nulls, const
 }
 
 static int64
-distinct_of(const Exec *x, uint32 gid)
+distinct_take(const Exec *x, uint32 gid)
 {
-	return x->dist ? x->dcount[gid] & (((int64) 1 << SIFT_VK_COUNT_BITS) - 1) : 0;
+	const int64 n = x->dist ? x->dcount[gid] & (((int64) 1 << SIFT_VK_COUNT_BITS) - 1) : 0;
+
+	if (x->dist)
+		x->dcount[gid] -= n;
+	return n;
 }
 
 /* The groups of a DENSE job (or, with no aggregate beside COUNT(DISTINCT), the groups that have a pair): gid counts the digits of the keys up, a slot at a time, so that no slot costs a division */
@@ -707,7 +711,7 @@ fold_dense(const Exec *x, SiftAggGroup *g, const SiftVkResult *res)
 				key[i] = null_slot ? 0 : j->dense_kmin[i] + (int64) digit[i];
 				nulls |= (uint64) null_slot << i;
 			}
-			fold_group(x, g, key, nulls, w != NULL ? w + 1 : NULL, distinct_of(x, gid));
+			fold_group(x, g, key, nulls, w != NULL ? w + 1 : NULL, distinct_take(x, gid));
 		}
 		for (int i = (int) j->nkeys - 1; i >= 0 && ++digit[i] == j->dense_span[i]; i--)
 			digit[i] = 0;
@@ -735,7 +739,7 @@ take_groups(Exec *x, const SiftVkResult *res, void *arg)
 	SiftAggGroup *g = take_group_set(x, arg);
 
 	if (x->job.mode == SIFT_VK_UNGROUPED)
-		fold_group(x, g, NULL, 0, res->acc + 1, distinct_of(x, 0));
+		fold_group(x, g, NULL, 0, res->acc + 1, distinct_take(x, 0));
 	else if (x->job.mode == SIFT_VK_DENSE)
 		fold_dense(x, g, res);
 	else
@@ -771,7 +775,7 @@ run_aggs(Exec *x, void *arg)
 	if (x->main_job)
 		return x->job.finish == SIFT_VK_FIN_TOPK ? run_whole(x, &x->job, take_groups, t) : run_all(x, &x->job, take_groups, t);
 	if (x->ghi > x->glo && x->job.nkeys == 0)
-		fold_group(x, take_group_set(x, t), NULL, 0, NULL, distinct_of(x, 0));
+		fold_group(x, take_group_set(x, t), NULL, 0, NULL, distinct_take(x, 0));
 	else if (x->ghi > x->glo)
 		fold_dense(x, take_group_set(x, t), NULL);
 	return NULL;

@@ -103,7 +103,7 @@ field_of(const SiftZone *z, SiftCellKind kind, bool all_null, SiftVkChunk *out)
 		out->w = 8;
 		return true;
 	}
-	if ((z->flags & SIFT_ZONE_NONE) || z->min > z->max)
+	if (sift_zone_is_empty(z))
 		return false;
 	range = (uint64) z->max - (uint64) z->min;
 	out->base = z->min;

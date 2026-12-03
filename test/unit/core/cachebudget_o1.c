@@ -11,6 +11,7 @@
 
 #include "access/xact.h"
 #include "utils/guc.h"
+#include "utils/hsearch.h"
 #include "utils/memutils.h"
 #include "test/common/bench.h"
 
@@ -190,7 +191,18 @@ fake_mcxt_alloc_zero(MemoryContext cx, Size n)
 	return p;
 }
 
+static void
+fake_hash_destroy(HTAB *hash)
+{
+	FakeChunk  *ch = (FakeChunk *) hash;
+	MemoryContext cx = ch->cx;
+
+	free(ch);
+	fake_delete_ctx(cx);
+}
+
 #define AllocSetContextCreateInternal fake_create_ctx
+#define hash_destroy fake_hash_destroy
 #define MemoryContextSetParent fake_set_parent
 #define MemoryContextDelete fake_delete_ctx
 #define MemoryContextRegisterResetCallback fake_register_cb
@@ -204,6 +216,7 @@ fake_mcxt_alloc_zero(MemoryContext cx, Size n)
 #include "core/cachebudget.c"
 
 #undef AllocSetContextCreateInternal
+#undef hash_destroy
 #undef MemoryContextSetParent
 #undef MemoryContextDelete
 #undef MemoryContextRegisterResetCallback
@@ -568,11 +581,26 @@ test_container_overflow_past_cap(void)
 				"after deleting all %d containers: tracked=%zu actual=%zu", total, sift_cache_total_bytes(), ground_truth_bytes(watched_root));
 }
 
+static void
+test_destroy_hash_resyncs_survivor(void)
+{
+	MemoryContext entry = fake_create_ctx(TopMemoryContext, "hash_owner", 0, 4096, 65536);
+	MemoryContext hcxt;
+
+	sift_cache_adopt_in(entry, dummy_container);
+	hcxt = fake_create_ctx(entry, "dynahash", 0, 16384, 65536);
+	sift_cache_destroy_hash((HTAB *) fake_chunk_alloc(hcxt, 8192));
+	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
+				"after destroy_hash: tracked=%zu actual=%zu", sift_cache_total_bytes(), ground_truth_bytes(watched_root));
+	sift_cache_delete_context(entry);
+}
+
 int
 main(void)
 {
 	test_o1_churn_and_zero_drift();
 	test_adopt_in_and_resync();
+	test_destroy_hash_resyncs_survivor();
 	test_reset_and_post_track_pfree_drift();
 	test_reparenting_accounting();
 	test_container_overflow_past_cap();

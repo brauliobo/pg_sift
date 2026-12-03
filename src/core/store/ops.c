@@ -1,5 +1,6 @@
 /*
- * core/store/ops.c - multi-format SiftStoreOps registry (Spec 86).
+ * core/store/ops.c - multi-format SiftStoreOps registry (Spec 86), and the capabilities two formats both serve (sift_store_caps_intersect): the entry points of a capability survive when
+ * both formats have them, the functions that describe the planned relation (its leaves, its order, its paths) stay the first's.
  */
 #include "postgres.h"
 
@@ -109,4 +110,98 @@ sift_store_ops_at(int i)
 	if (i < 0 || i >= nregistered_ops)
 		return NULL;
 	return registered_ops[i];
+}
+
+#define BOTH(f)		(b->f != NULL ? a->f : NULL)
+
+static const SiftOrderOps *
+order_intersect(const SiftOrderOps *a, const SiftOrderOps *b, MemoryContext cx)
+{
+	SiftOrderOps *o;
+
+	if (a == b || a == NULL || b == NULL)
+		return a == b ? a : NULL;
+	o = MemoryContextAlloc(cx, sizeof(*o));
+	*o = *a;
+	o->scan_rows = BOTH(scan_rows);
+	o->rows_serves = o->scan_rows != NULL ? a->rows_serves & b->rows_serves : 0;
+	o->topn_open = BOTH(topn_open);
+	return o;
+}
+
+static const SiftZoneOps *
+zone_intersect(const SiftZoneOps *a, const SiftZoneOps *b, MemoryContext cx)
+{
+	SiftZoneOps *o;
+
+	if (a == b || a == NULL || b == NULL)
+		return a == b ? a : NULL;
+	o = MemoryContextAlloc(cx, sizeof(*o));
+	*o = *a;
+	o->table_text = a->table_text && b->table_text;
+	o->table_star = a->table_star && b->table_star;
+	o->table_json = a->table_json && b->table_json;
+	o->batch_cols = a->batch_cols == 0 ? b->batch_cols : b->batch_cols == 0 ? a->batch_cols : Min(a->batch_cols, b->batch_cols);
+	o->in_keys_max = Min(a->in_keys_max, b->in_keys_max);
+	o->scan_table = BOTH(scan_table);
+	o->scan_run = BOTH(scan_run);
+	o->scan_arms = BOTH(scan_arms);
+	return o;
+}
+
+static const SiftJsonbOps *
+jsonb_intersect(const SiftJsonbOps *a, const SiftJsonbOps *b, MemoryContext cx)
+{
+	SiftJsonbOps *o;
+
+	if (a == b || a == NULL || b == NULL)
+		return a == b ? a : NULL;
+	o = MemoryContextAlloc(cx, sizeof(*o));
+	*o = *a;
+#define AND(f)		o->f = a->f && b->f
+	AND(key_exists);
+	AND(key_presence);
+	AND(exact_values);
+	AND(array_length);
+	AND(unnest_keys);
+	AND(int_casts);
+	AND(doc_presence);
+	AND(row_quals);
+	AND(path_casts);
+	AND(raise_after_quals);
+	AND(raise_after_filter);
+	AND(raise_in_groups);
+	AND(unnest_raise_rows);
+	AND(streams);
+	AND(where_flags);
+	AND(table_elems);
+#undef AND
+	o->unnest_run = BOTH(unnest_run);
+	o->unnest_arms = BOTH(unnest_arms);
+	o->unnest_two_level = BOTH(unnest_two_level);
+	o->unnest_par = BOTH(unnest_par);
+	return o;
+}
+
+const SiftStoreOps *
+sift_store_caps_intersect(const SiftStoreOps *a, const SiftStoreOps *b, MemoryContext cx)
+{
+	SiftStoreOps *o;
+
+	if (a == b || a == NULL || b == NULL)
+		return a == b ? a : NULL;
+	o = MemoryContextAlloc(cx, sizeof(*o));
+	*o = *a;
+	o->order = order_intersect(a->order, b->order, cx);
+	o->zone = zone_intersect(a->zone, b->zone, cx);
+	o->jsonb = jsonb_intersect(a->jsonb, b->jsonb, cx);
+	o->preagg = BOTH(preagg);
+	o->proj = BOTH(proj);
+	o->scope = BOTH(scope);
+	o->hybrid = BOTH(hybrid);
+	o->gpu = BOTH(gpu);
+	o->dict = BOTH(dict);
+	o->par = BOTH(par);
+	o->conn = BOTH(conn);
+	return o;
 }

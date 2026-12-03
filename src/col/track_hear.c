@@ -88,6 +88,7 @@ read_trigger(Oid funcoid, Oid toid, List **trigs, bool row)
 			h->name = tg->tgname;
 			h->events = ((tg->tgtype & TRIGGER_TYPE_DELETE) ? HEAR_EVENT(0) : 0) | ((tg->tgtype & TRIGGER_TYPE_UPDATE) ? HEAR_EVENT(1) : 0);
 			h->witness = HeapTupleHeaderGetRawXmin(tp->t_data);
+			h->shape = shape;
 			h->ok = shape && tg->tgenabled == TRIGGER_FIRES_ALWAYS;
 			h->origin = shape && tg->tgenabled == TRIGGER_FIRES_ON_ORIGIN;
 			*trigs = lappend(*trigs, h);
@@ -340,7 +341,9 @@ sift_col_hear_plan(Relation heap, Relation index, List *trigs)
 			int			want = slot_events(index, slot);
 
 			foreach_ptr(HearTrig, t, trigs)
-				if (t->relid == tbl && (t->events & want))
+				if (t->relid == tbl && (t->events & want) && (!t->shape || t->events != want))
+					plan.drop = list_append_unique_ptr(plan.drop, t);
+				else if (t->relid == tbl && (t->events & want))
 				{
 					on++;
 					plan.bad |= t->events != want;

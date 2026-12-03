@@ -31,6 +31,7 @@ installcheck-agg/lateral_flatten_f2 installcheck-agg/unnest/wide_and_xtest_per_g
 installcheck-compat/format_f1_f2
 installcheck-compat/f1/scan_cache installcheck-compat/f1/scan_dict_memory installcheck-compat/f1/table_rewrite
 installcheck-compat/f1/tomb_work_mem installcheck-compat/f1/track_reindex installcheck-compat/f1/vacuum_cap
+installcheck-compat/f1/mixed_part_rows installcheck-compat/f1/upgrade_empty
 installcheck-core/maint_covered_fastpath
 installcheck-table/options_unapplied installcheck-table/paths installcheck-table/wide_dict_limit
 

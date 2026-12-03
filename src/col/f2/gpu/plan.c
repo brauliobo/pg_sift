@@ -303,7 +303,7 @@ width_of(const SiftZone *z, SiftCellKind kind)
 		return 8;
 	if (kind == SIFT_CELL_STR)
 		return 4;
-	if ((z->flags & SIFT_ZONE_NONE) || z->min > z->max)
+	if (sift_zone_is_empty(z))
 		return 0;
 	range = (uint64) z->max - (uint64) z->min;
 	return range == 0 ? 0 : range <= 0xFF ? 1 : range <= 0xFFFF ? 2 : range <= 0xFFFFFFFFu ? 4 : 8;
@@ -323,7 +323,7 @@ fold_zone(SiftGpuPlan *p, int c, const SiftZone *z, uint32 nrows, SiftCellKind k
 		return;
 	if (z->nnull >= nrows)
 		return;
-	if ((z->flags & SIFT_ZONE_NONE) || z->min > z->max)
+	if (sift_zone_is_empty(z))
 	{
 		p->zrange[c] = false;
 		return;
@@ -404,7 +404,7 @@ zone_rules_out(const SiftGpuQuery *q, const Priv *pv, const PlanPart *pp, uint32
 		const SiftGpuZoneCmp *t = &q->zone[i];
 		const SiftZone *z = &pp->zone[t->col][gl];
 
-		if ((z->flags & SIFT_ZONE_NONE) || z->min > z->max)
+		if (sift_zone_is_empty(z))
 			return true;
 		if ((t->op == SCMP_EQ && (t->val < z->min || t->val > z->max)) || (t->op == SCMP_LT && z->min >= t->val) ||
 			(t->op == SCMP_LE && z->min > t->val) || (t->op == SCMP_GT && z->max <= t->val) || (t->op == SCMP_GE && z->max < t->val))
@@ -418,6 +418,8 @@ zone_rules_out(const SiftGpuQuery *q, const Priv *pv, const PlanPart *pp, uint32
 
 		if (in->negate)
 			continue;
+		if (sift_zone_is_empty(z))
+			return true;
 		if (pv->in_sorted[i] != NULL)
 			any = sift_set_meets_i64(pv->in_sorted[i], in->n, z->min, z->max);
 		else

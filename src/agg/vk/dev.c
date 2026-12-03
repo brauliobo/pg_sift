@@ -25,8 +25,17 @@ typedef struct Probe
 	VkPhysicalDevice pd;
 	SiftVkDevInfo info;
 	bool		budget, pcibus;
-	uint32_t	subgroup;
+	uint32_t	subgroup, shared_bytes;
 } Probe;
+
+/* What the kernels need of a device: workgroups of 256 invocations in 16 subgroups at most (common_ungrouped.glsl reduces into 16 slots), the
+ * shared memory of dense.comp (fast_dense.comp takes no more than the device has: SiftVkCaps.shared_bytes), their buffers and push constants */
+typedef struct SiftVkDeviceLimits
+{
+	uint32_t	workgroup, min_subgroup, shared_bytes, storage_buffers, push_bytes, storage_range;
+} SiftVkDeviceLimits;
+
+static const SiftVkDeviceLimits kernel_needs = {256, 16, 32768, 12, 16, (uint32_t) 64 << 20};
 
 static bool
 read_sysfs(const char *dir, const char *file, char *buf, size_t n)
@@ -257,6 +266,7 @@ probe_device(SiftVk *vk, VkPhysicalDevice pd, Probe *p)
 	t = p2.properties.deviceType;
 	d->type = t == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 2 : t == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 1 : t == VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU ? 3 : 4;
 	p->subgroup = sg.subgroupSize;
+	p->shared_bytes = lim->maxComputeSharedMemorySize;
 	if (p->pcibus)
 	{
 		d->pci = true;
@@ -286,8 +296,11 @@ probe_device(SiftVk *vk, VkPhysicalDevice pd, Probe *p)
 	else if (!(sg.supportedOperations & VK_SUBGROUP_FEATURE_ARITHMETIC_BIT) || !(sg.supportedOperations & VK_SUBGROUP_FEATURE_BALLOT_BIT) ||
 			 !(sg.supportedStages & VK_SHADER_STAGE_COMPUTE_BIT))
 		snprintf(d->why, sizeof(d->why), "no subgroup arithmetic and ballot in compute shaders"), d->usable = false;
-	else if (lim->maxComputeWorkGroupSize[0] < 256 || lim->maxComputeSharedMemorySize < 32768 || lim->maxPerStageDescriptorStorageBuffers < 12 ||
-			 lim->maxPushConstantsSize < 16 || lim->maxStorageBufferRange < ((uint32_t) 64 << 20))
+	else if (sg.subgroupSize < kernel_needs.min_subgroup)
+		snprintf(d->why, sizeof(d->why), "subgroups of %u invocations, below the %u of the kernels", sg.subgroupSize, kernel_needs.min_subgroup), d->usable = false;
+	else if (lim->maxComputeWorkGroupSize[0] < kernel_needs.workgroup || lim->maxComputeSharedMemorySize < kernel_needs.shared_bytes ||
+			 lim->maxPerStageDescriptorStorageBuffers < kernel_needs.storage_buffers || lim->maxPushConstantsSize < kernel_needs.push_bytes ||
+			 lim->maxStorageBufferRange < kernel_needs.storage_range)
 		snprintf(d->why, sizeof(d->why), "below the limits of the kernels"), d->usable = false;
 }
 
@@ -590,6 +603,7 @@ sift_vk_open(const char *device, bool allow_software, uint64_t cache_bytes, char
 		vk->caps.ext_budget = pr[pick].budget;
 		vk->caps.ext_pci = pr[pick].pcibus;
 		vk->caps.subgroup_size = pr[pick].subgroup;
+		vk->caps.shared_bytes = pr[pick].shared_bytes;
 		vk->caps.pcie_gbps = d->pcie_gbps;
 		vk->caps.vram_bytes = d->vram_bytes;
 		vk->caps.pci_bus = d->pci_bus;

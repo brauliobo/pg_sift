@@ -756,6 +756,12 @@ sift_zone_has_int_range(const SiftZone *z)
 {
 	return !(z->flags & (SIFT_ZONE_NONE | SIFT_ZONE_FLOAT));
 }
+/* Whether the zone has no least and greatest integer that bound its rows: the rows are all null, or none is an integer */
+static inline bool
+sift_zone_is_empty(const SiftZone *z)
+{
+	return (z->flags & SIFT_ZONE_NONE) || z->min > z->max;
+}
 #define SIFT_ZONE_PROMO_KIND(f)	(((f) >> 8) & 0xF)
 #define SIFT_ZONE_PROMO_PARAM(f) (((f) >> 12) & 0xF)
 #define SIFT_ZONE_PROMO_FLAGS(f) (((f) >> 16) & 0xFF)

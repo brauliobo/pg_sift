@@ -217,9 +217,11 @@ pack(uint32_t *w, uint32_t i, uint32_t v)
 	*w |= (v & 15u) << (4 * i);
 }
 
-/* the words of the accumulators of the groups of a dense job, rounded up to 1024, 2048 or 4096 (the shared memory of a workgroup in vk_agg_fast_dense.comp); 0 when they do not fit */
+#define DENSE_WORD_BYTES	10			/* fast_dense.comp: an int64 of sacc and half a uint of c32 a word */
+
+/* the words of the accumulators of the groups of a dense job, rounded up to 1024, 2048 or 4096 (the shared memory of a workgroup in vk_agg_fast_dense.comp), no more than shared_bytes hold; 0 when they do not fit */
 static uint32_t
-dense_words(const SiftVkJob *job)
+dense_words(const SiftVkJob *job, uint32_t shared_bytes)
 {
 	uint64_t	g = 1,
 				words;
@@ -229,11 +231,14 @@ dense_words(const SiftVkJob *job)
 	for (uint32_t j = 0; j < job->nkeys; j++)
 		g *= job->dense_span[j];
 	words = g * (1 + 3 * job->naggs);
-	return g == 0 || words > 4096 ? 0 : words <= 1024 ? 1024 : words <= 2048 ? 2048 : 4096;
+	for (uint32_t w = 1024; g > 0 && w <= 4096 && (uint64_t) w * DENSE_WORD_BYTES <= shared_bytes; w *= 2)
+		if (words <= w)
+			return w;
+	return 0;
 }
 
 bool
-fast_shape(const SiftVkJob *job, FastShape *fs)
+fast_shape(const SiftVkJob *job, uint32_t shared_bytes, FastShape *fs)
 {
 	Analysis	an;
 	uint32_t	where_leaves = 0;
@@ -292,16 +297,16 @@ fast_shape(const SiftVkJob *job, FastShape *fs)
 	fs->sc[SC_NU] = an.nu;
 	fs->sc[SC_NAGG] = job->naggs;
 	fs->sc[SC_NKEYS] = job->nkeys;
-	fs->sc[SC_WORDS] = job->mode == SIFT_VK_DENSE ? dense_words(job) : 0;
+	fs->sc[SC_WORDS] = job->mode == SIFT_VK_DENSE ? dense_words(job, shared_bytes) : 0;
 	return job->mode != SIFT_VK_DENSE || fs->sc[SC_WORDS] != 0;
 }
 
 bool
-sift_vk_job_is_fast(const SiftVkJob *job)
+sift_vk_job_is_fast(const SiftVkJob *job, uint32_t shared_bytes)
 {
 	FastShape	fs;
 
-	return fast_shape(job, &fs);
+	return fast_shape(job, shared_bytes, &fs);
 }
 
 #ifdef SIFT_VULKAN

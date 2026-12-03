@@ -78,10 +78,30 @@ test_moved_rows_with_pending_deletes(void)
 	SIFT_CHECK(!moved_rows_patch(SIFT_F2_HOST_TABLE, true));
 }
 
+/* a granule whose column holds only nulls has no row an IN list keeps, whatever its zone's least and greatest say */
+static void
+test_in_rules_out_an_empty_zone(void)
+{
+	const int64 vals[] = {0};
+	SiftGpuIn	in = {.col = 0,.n = 1,.vals = vals};
+	SiftGpuQuery q = {.nin = 1,.in = &in};
+	int64	   *sorted[1] = {NULL};
+	Priv		pv = {.in_sorted = sorted};
+	SiftZone	z = {.flags = SIFT_ZONE_NONE};
+	PlanPart	pp = {.zone = {&z}};
+
+	SIFT_CHECK(zone_rules_out(&q, &pv, &pp, 0));
+	z.flags = 0;
+	SIFT_CHECK(!zone_rules_out(&q, &pv, &pp, 0));
+	z.min = 1;
+	SIFT_CHECK(zone_rules_out(&q, &pv, &pp, 0));
+}
+
 int
 main(void)
 {
 	test_read_leaf_named_as_the_delta();
+	test_in_rules_out_an_empty_zone();
 	test_moved_rows_with_pending_deletes();
 	puts("test_gpu_plan: ok");
 	return 0;

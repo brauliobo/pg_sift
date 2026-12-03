@@ -264,7 +264,7 @@ run_query(SiftVk *dev, const TData *d, T10Query *x, SiftVkMode mode, const char 
 		c.j.est_groups = 4096;
 	c.j.nops = c.p.n;
 	c.j.ops = c.p.w;
-	fast = sift_vk_job_is_fast(&c.j);
+	fast = sift_vk_job_is_fast(&c.j, sift_vk_caps(dev)->shared_bytes);
 	CHECK(fast == expect_fast, "%s: the recognizer says %s, expected %s", name, fast ? "fast" : "the machine", expect_fast ? "fast" : "the machine");
 	if (preds)
 	{

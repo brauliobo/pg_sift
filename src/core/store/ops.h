@@ -489,5 +489,10 @@ extern bool sift_store_ops_any(void);
 extern bool sift_store_ops_any_am(void);
 extern int	sift_store_ops_count(void);
 extern const SiftStoreOps *sift_store_ops_at(int i);
+/*
+ * What a plan over the relations of two formats may use: a's functions (they plan its relation), only the capabilities b serves too. A plan over the leaves of a partitioned table of
+ * several formats takes the intersection of them all, never those of its first leaf alone. a when both are one format, else a copy in cx.
+ */
+extern const SiftStoreOps *sift_store_caps_intersect(const SiftStoreOps *a, const SiftStoreOps *b, MemoryContext cx);
 
 #endif							/* SIFT_CORE_STORE_OPS_H */
