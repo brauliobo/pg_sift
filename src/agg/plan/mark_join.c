@@ -30,6 +30,7 @@ typedef struct MarkCtx
 	bool		changed;
 	bool		in_where;
 	bool		top_conj;		/* top-level AND conjunct of WHERE: PG already pulls up EXISTS / IN */
+	bool		pos_bool;		/* strictly positive AND/OR context under WHERE: NULL and FALSE are equivalent */
 	bool		negated;		/* inside NOT: NULL vs FALSE matters for ANY_SUBLINK */
 	List	   *done;			/* pairs of (SubLink copy, replacement Node) */
 } MarkCtx;
@@ -178,7 +179,7 @@ can_mark_in(const MarkCtx *mc, const SubLink *sl, List **eqs, List **rest,
 				rt;
 	Oid			eqop;
 
-	if (sl->subLinkType != ANY_SUBLINK || mc->top_conj || !mc->in_where || mc->negated)
+	if (sl->subLinkType != ANY_SUBLINK || mc->top_conj || !mc->in_where || !mc->pos_bool || mc->negated)
 		return false;
 	if (!IsA(op, OpExpr) || list_length(op->args) != 2 || !IsA(lsecond(op->args), Param))
 		return false;
@@ -193,7 +194,7 @@ can_mark_in(const MarkCtx *mc, const SubLink *sl, List **eqs, List **rest,
 		return false;
 	lt = exprType(lhs);
 	rt = exprType(rhs);
-	if (!op_hashjoinable(op->opno, lt))
+	if (!op_hashjoinable(op->opno, lt) || !op_strict(op->opno))
 		return false;
 	get_sort_group_operators(rt, false, true, false, NULL, &eqop, NULL, NULL);
 	if (!OidIsValid(eqop))
@@ -291,11 +292,12 @@ mark_mutator(Node *n, MarkCtx *mc)
 	if (IsA(n, List))
 		return expression_tree_mutator(n, mark_mutator, mc);
 
-	/* Preserve top_conj across AND; clear it inside OR / NOT / CASE / operators */
+	/* Preserve top_conj across AND; keep pos_bool only across AND/OR under WHERE */
 	if (IsA(n, BoolExpr))
 	{
 		BoolExpr   *be = (BoolExpr *) n;
 		const bool	saved_top = mc->top_conj;
+		const bool	saved_pos = mc->pos_bool;
 		const bool	saved_neg = mc->negated;
 		Node	   *r;
 
@@ -303,10 +305,12 @@ mark_mutator(Node *n, MarkCtx *mc)
 			r = expression_tree_mutator(n, mark_mutator, mc);
 		else if (be->boolop == NOT_EXPR)
 		{
-			/* Top-level NOT EXISTS stays for PG anti-join; NOT inside OR becomes mark-join */
+			/* Top-level NOT EXISTS stays for PG anti-join; NOT inside OR becomes mark-join; NOT breaks 3VL equivalence for IN */
 			mc->negated = !saved_neg;
+			mc->pos_bool = false;
 			r = expression_tree_mutator(n, mark_mutator, mc);
 			mc->negated = saved_neg;
+			mc->pos_bool = saved_pos;
 		}
 		else
 		{
@@ -329,9 +333,10 @@ mark_mutator(Node *n, MarkCtx *mc)
 		Oid			opno = InvalidOid,
 					coll = InvalidOid;
 
-		for (int i = 0; i < list_length(mc->done); i += 2)
-			if (equal(n, list_nth(mc->done, i)))
-				return copyObject(list_nth(mc->done, i + 1));
+		if (sl->subLinkType != ANY_SUBLINK || (mc->in_where && !mc->top_conj && mc->pos_bool && !mc->negated))
+			for (int i = 0; i < list_length(mc->done); i += 2)
+				if (equal(n, list_nth(mc->done, i)))
+					return copyObject(list_nth(mc->done, i + 1));
 
 		/* 1. Non-top-level EXISTS / NOT EXISTS (inside OR / CASE) -> Mark-Join */
 		if (sl->subLinkType == EXISTS_SUBLINK && mc->in_where && !mc->top_conj &&
@@ -381,11 +386,14 @@ mark_mutator(Node *n, MarkCtx *mc)
 
 	{
 		const bool	saved_top = mc->top_conj;
+		const bool	saved_pos = mc->pos_bool;
 		Node	   *r;
 
 		mc->top_conj = false;
+		mc->pos_bool = false;
 		r = expression_tree_mutator(n, mark_mutator, mc);
 		mc->top_conj = saved_top;
+		mc->pos_bool = saved_pos;
 		return r;
 	}
 }
@@ -402,9 +410,11 @@ unnest_level(Query *q, bool apply)
 	flat = !q->hasAggs && q->groupClause == NIL;
 	mc.in_where = true;
 	mc.top_conj = true;
+	mc.pos_bool = true;
 	q->jointree->quals = mark_mutator(q->jointree->quals, &mc);
 	mc.in_where = false;
 	mc.top_conj = false;
+	mc.pos_bool = false;
 	if (flat)
 		q->targetList = (List *) mark_mutator((Node *) q->targetList, &mc);
 	return mc.changed;
@@ -433,7 +443,7 @@ sift_agg_mark_join_unnest(Query *q, bool apply)
 {
 	MarkWalk	w = {.apply = apply};
 
-	if (q->commandType != CMD_SELECT || q->rowMarks != NIL)
+	if (q->commandType != CMD_SELECT || q->rowMarks != NIL || agg_query_reads_rls(q))
 		return false;
 	mark_query_walker((Node *) q, &w);
 	return w.found;

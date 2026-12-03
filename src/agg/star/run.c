@@ -409,6 +409,7 @@ static void
 build_dim(SiftAggStarRun *r, int d, uint32 pass)
 {
 	MemoryContext old = MemoryContextSwitchTo(r->cx);
+	MemoryContext dim_cx;
 	const uint64 budget = dim_budget(r, d);
 	const bool	preserves = sift_star_preserves_dim(r->x->dim[d].mode);
 	StarRead	rd;
@@ -481,10 +482,8 @@ build_dim(SiftAggStarRun *r, int d, uint32 pass)
 	}
 	r->scanned_once[d] = true;
 	read_of(r->x, d, budget, &rd);
-	if (keep)
-		MemoryContextSwitchTo(sift_dimcache_read_cx(r->dc[d]));
-	else if (share != NULL)
-		MemoryContextSwitchTo(sift_agg_shared_dim_cx(share));
+	dim_cx = keep ? sift_dimcache_read_cx(r->dc[d]) : (share != NULL ? sift_agg_shared_dim_cx(share) : r->cx);
+	MemoryContextSwitchTo(dim_cx);
 	sift_star_dim_init(&r->dim[d], &rd.shape);
 
 	/* Single pass over the dimension PlanState */
@@ -556,10 +555,7 @@ build_dim(SiftAggStarRun *r, int d, uint32 pass)
 		load_from_radix(r, d, budget);
 	else
 	{
-		if (keep)
-			MemoryContextSwitchTo(sift_dimcache_read_cx(r->dc[d]));
-		else if (share != NULL)
-			MemoryContextSwitchTo(sift_agg_shared_dim_cx(share));
+		MemoryContextSwitchTo(dim_cx);
 		sift_star_dim_finish(&r->dim[d]);
 		r->dim[d].nnull = r->radix[d] != NULL ? r->radix[d]->nnull : 0;
 		MemoryContextSwitchTo(r->cx);

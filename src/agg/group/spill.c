@@ -19,6 +19,7 @@
 #include "agg/ht/ht.h"
 #include "agg/kern/kern.h"
 #include "agg/group/int.h"
+#include "agg/group/compact.h"
 #include "agg/datum.h"
 #include "agg/gen/gen.h"
 #include "agg/group/rows.h"
@@ -27,6 +28,18 @@
 #define OWN_HDR		24			/* len and kind, the hash, the nulls of the keys */
 
 #define SET_OF(sh)	((AggSet *) ((char *) (sh) - offsetof(AggSet, shape)))
+
+void
+group_note_peak(SiftAggGroup *g)
+{
+	uint64		cur = group_bulk_bytes(g) + group_dist_bytes(g);
+
+	for (int s = 0; s < g->nsets; s++)
+		if (g->set[s].nk > 0)
+			cur += agg_set_bytes(&g->set[s]) + group_compact_bytes(&g->set[s]);
+	if (cur > g->peak_bytes)
+		g->peak_bytes = cur;
+}
 
 uint64
 group_group_bytes(const SiftAggGroup *g)
@@ -39,13 +52,20 @@ group_group_bytes(const SiftAggGroup *g)
 		bytes += sift_strslab_bytes(g->slab);
 	for (int s = 0; s < g->nsets; s++)
 	{
-		const SiftSaltedHT *ht = &g->set[s].ht;
+		const AggSet *set = &g->set[s];
 
-		if (g->set[s].nk == 0)
+		if (set->nk == 0)
 			continue;
-		bytes += sift_ht_bytes(ht);
-		if (ht->count + SIFT_VEC_LEN > ht->grow_at)
-			bytes += 2 * (uint64) ht->capacity * (sizeof(SiftAggSlot64) + 1);
+		if (set->tlht != NULL)
+			bytes += sift_tlht_bytes(set->tlht);
+		else
+		{
+			const SiftSaltedHT *ht = &set->ht;
+
+			bytes += sift_ht_bytes(ht);
+			if (ht->count + SIFT_VEC_LEN > ht->grow_at)
+				bytes += 2 * (uint64) ht->capacity * (sizeof(SiftAggSlot64) + 1);
+		}
 	}
 	return bytes;
 }
@@ -536,16 +556,27 @@ group_spill_own(SiftAggGroup *g)
 }
 
 /*
+ * Per-set buffer budget passed to the single-BufFile SiftGroupSpill (actual staging RAM is
+ * Max(buffer_budget / 2, 64KB) + BLCKSZ, bounded to ~264KB per set).
+ */
+static uint64
+spill_io_budget(const SiftAggGroup *g)
+{
+	const uint64 avail = g->budget > g->dist_budget ? g->budget - g->dist_budget : 0;
+
+	return Max(Min(avail / 4 / Max(g->nsets, 1), (uint64) 512 * 1024), (uint64) 128 * 1024);
+}
+
+/*
  * Memory budget reserved for the resident combining hash tables once spilling starts:
- * keep the work_mem budget minus the spill partition I/O staging buffers active instead
+ * keep the work_mem budget minus the single-file spill staging buffer active instead
  * of shrinking to a fixed 4K-slot cliff, while preserving tight_work_mem ceilings.
  */
 static uint64
 spill_cache_budget(const SiftAggGroup *g)
 {
 	const uint64 avail = g->budget > g->dist_budget ? g->budget - g->dist_budget : 0;
-	const uint64 io_per_set = Min(Max(avail / 2, (uint64) 2 * 1024 * 1024) / Max(g->nsets, 1),
-								  (uint64) SIFT_SPILL_PARTS * (SIFT_SPILL_STAGE_BYTES + BLCKSZ));
+	const uint64 io_per_set = Max(spill_io_budget(g) / 2, (uint64) 64 * 1024) + BLCKSZ;
 	const uint64 total_io = (uint64) g->nsets * io_per_set;
 
 	return avail > total_io + (avail / 4) ? avail - total_io : avail / 2;
@@ -563,140 +594,55 @@ spill_local_cap(const SiftAggGroup *g)
 	return pg_prevpower2_32((uint32) slots);
 }
 
-typedef struct ColdBucket
+static bool
+tlht_eligible(const SiftAggGroup *g, const AggSet *set)
 {
-	uint32		b;
-	uint32		groups;
-	uint64		rows;
-} ColdBucket;
+	const uint64 avail = g->budget > g->dist_budget ? g->budget - g->dist_budget : 0;
+	const uint64 per_slot = sizeof(SiftAggSlot64) + 1 + (set->shape.inline_ext ? 0 : g->stride);
+	const uint64 min_bytes = (uint64) SIFT_TWOLEVEL_BUCKETS * SIFT_HT_MIN_SLOTS * per_slot + sizeof(SiftTwoLevelHT);
 
-static int
-cold_bucket_cmp(const void *a, const void *b)
-{
-	const ColdBucket *ca = a;
-	const ColdBucket *cb = b;
-	/* Lowest rows/group (coldest / one-hit-wonder buckets) first; break ties by largest group count */
-	const uint64 la = ca->rows * (uint64) cb->groups;
-	const uint64 lb = cb->rows * (uint64) ca->groups;
-
-	if (la != lb)
-		return la < lb ? -1 : 1;
-	return ca->groups > cb->groups ? -1 : (ca->groups < cb->groups ? 1 : 0);
+	return g->nsets == 1 && set->nk > 0 && !set->wide && set->ht.lock_at == 0 &&
+		set->cmp == NULL && !g->own_recs && g->ndist == 0 && g->gen == NULL &&
+		!g->frozen && set->shape.flush == NULL && g->budget != UINT64_MAX && avail >= min_bytes * 2;
 }
-
-typedef struct MaskPutArg
-{
-	SiftGroupSpill *sp;
-} MaskPutArg;
 
 static void
-mask_put_cb(void *arg, uint64 hash, const uint8 *rec, uint32 len)
+group_try_twolevel(SiftAggGroup *g, AggSet *set)
 {
-	sift_gspill_put_rec(((MaskPutArg *) arg)->sp, hash, rec, len);
+	const uint64 avail = g->budget > g->dist_budget ? g->budget - g->dist_budget : 0;
+
+	if (set->tlht != NULL || !tlht_eligible(g, set))
+		return;
+	if (set->ht.count < 4096)
+		return;
+	if (set->ht.count < SIFT_TWOLEVEL_THRESHOLD && sift_ht_bytes(&set->ht) < avail / 3)
+		return;
+	{
+		MemoryContext old = MemoryContextSwitchTo(g->cx);
+
+		set->tlht = MemoryContextAllocZero(g->cx, sizeof(SiftTwoLevelHT));
+		sift_tlht_init_from_ht(set->tlht, &set->shape, &set->ht);
+		g->used_twolevel = true;
+		MemoryContextSwitchTo(old);
+	}
+	group_note_peak(g);
 }
 
-/*
- * Two-level 256-bucket cold eviction: evict the coldest ~50% of buckets to the single partitioned
- * spill file while keeping the hottest ~50% of groups resident in work_mem as a combining cache.
- */
-static bool
-group_spill_cold_set(SiftAggGroup *g, AggSet *set)
+static void
+group_spill_twolevel(SiftAggGroup *g, AggSet *set)
 {
-	uint32		b_groups[SIFT_SPILL_PARTS] = {0};
-	uint64		b_rows[SIFT_SPILL_PARTS] = {0};
-	ColdBucket	cands[SIFT_SPILL_PARTS];
-	uint32		ncand = 0;
-	uint64		evict_mask[4] = {0};
-	uint32		hot_cap = Max((uint32) SIFT_HT_MIN_SLOTS, spill_local_cap(g));
-	uint32		keep_max = (hot_cap * 3) / 8;
-	uint32		evict_target;
-	uint32		evicted_groups = 0;
-	uint32		kept_groups;
-	const SiftAggSlot64 *s;
-	SiftSaltedHT hot;
-	SiftRecBuf	rbuf = {0};
-	MemoryContext old;
+	const uint64 target = spill_cache_budget(g) / 2;
 
-	if (set->nk == 0 || set->ht.count < 2048 || set->ht.lock_at != 0 ||
-		g->own_recs || g->ndist > 0 || g->gen != NULL || g->frozen || set->shape.flush != NULL)
-		return false;
-	if ((g->budget <= g->dist_budget) || (g->budget - g->dist_budget) < 512 * 1024)
-		return false;
-	SIFT_HT_FOREACH(&set->ht, s)
-	{
-		const uint32 b = SIFT_HASH_RADIX(s->hash64, 8);
-		const AggAcc *acc = (const AggAcc *) sift_ht_ext(&set->ht, s);
-
-		b_groups[b]++;
-		b_rows[b] += g->spec->naggs > 0 ? (uint64) Max(acc->n, (int64) 1) : 1;
-	}
-	for (uint32 b = 0; b < SIFT_SPILL_PARTS; b++)
-		if (b_groups[b] > 0 && ncand < SIFT_SPILL_PARTS)
-			cands[ncand++] = (ColdBucket) {.b = b,.groups = b_groups[b],.rows = b_rows[b]};
-	if (ncand < 4)
-		return false;
-	qsort(cands, ncand, sizeof(ColdBucket), cold_bucket_cmp);
-	evict_target = (set->ht.count * 3) / 5;
-	if (set->ht.count > keep_max && set->ht.count - keep_max > evict_target)
-		evict_target = set->ht.count - keep_max;
-	for (uint32 i = 0; i < ncand && evicted_groups < evict_target; i++)
-	{
-		const uint32 b = cands[i].b;
-
-		evict_mask[b >> 6] |= UINT64CONST(1) << (b & 63);
-		evicted_groups += cands[i].groups;
-	}
-	kept_groups = set->ht.count - evicted_groups;
-	if (evicted_groups == 0 || kept_groups == 0)
-		return false;
-
-	old = MemoryContextSwitchTo(g->cx);
+	group_note_peak(g);
 	if (set->spill == NULL)
 	{
-		const uint64 buffers = Max((g->budget - g->dist_budget) / 2, (uint64) 256 * 1024);
+		MemoryContext old = MemoryContextSwitchTo(g->cx);
 
-		set->spill = sift_gspill_new(&set->shape, buffers / g->nsets);
+		set->spill = sift_gspill_new(&set->shape, spill_io_budget(g));
+		MemoryContextSwitchTo(old);
 	}
-	{
-		MaskPutArg	mpa = {set->spill};
-
-		sift_rec_flush_ht_mask(&set->ht, &set->shape, &rbuf, evict_mask, mask_put_cb, &mpa);
-	}
-	if (rbuf.p != NULL)
-		pfree(rbuf.p);
-
-	/* Rebuild resident combining cache at full spill_local_cap so hot groups retain headroom */
-	{
-		sift_rec_table_init(&hot, hot_cap, &set->shape);
-		SIFT_HT_FOREACH(&set->ht, s)
-		{
-			const uint32 b = SIFT_HASH_RADIX(s->hash64, 8);
-			SiftAggSlot64 *ns;
-			bool		found;
-
-			if (((evict_mask[b >> 6] >> (b & 63)) & 1) != 0)
-				continue;
-			if (set->ht.key_is_wide)
-			{
-				uint32		klen;
-				const uint8 *kb = sift_ht_wide_key(&set->ht, s, &klen);
-
-				ns = sift_ht_upsert_wide(&hot, s->hash64, kb, klen, s->key.wide.key_nulls, &found);
-			}
-			else
-				ns = sift_ht_upsert(&hot, s->hash64, &s->key, &found);
-			ns->flags = s->flags;
-			if (hot.inline_ext || hot.ext_stride == 0)
-				ns->agg = s->agg;
-			else
-				memcpy(sift_ht_ext(&hot, ns), sift_ht_ext(&set->ht, s), hot.ext_stride);
-		}
-		sift_ht_destroy(&set->ht);
-		set->ht = hot;
-	}
-	MemoryContextSwitchTo(old);
+	sift_tlht_evict_coldest(set->tlht, set->spill, target);
 	g->spilled = true;
-	return true;
 }
 
 static void
@@ -719,6 +665,22 @@ release_set_text(SiftAggGroup *g, const SiftSaltedHT *ht)
 void
 group_spill_set(SiftAggGroup *g, AggSet *set)
 {
+	group_note_peak(g);
+	if (set->tlht != NULL)
+	{
+		if (set->tlht->count == 0)
+			return;
+		if (set->spill == NULL)
+		{
+			MemoryContext old = MemoryContextSwitchTo(g->cx);
+
+			set->spill = sift_gspill_new(&set->shape, spill_io_budget(g));
+			MemoryContextSwitchTo(old);
+		}
+		sift_tlht_flush_to_spill(set->tlht, set->spill, false);
+		g->spilled = true;
+		return;
+	}
 	if (set->nk == 0 || set->ht.count == 0 || set->ht.lock_at != 0)
 		return;
 	group_dist_flush_set(g, set);
@@ -726,10 +688,9 @@ group_spill_set(SiftAggGroup *g, AggSet *set)
 	{
 		if (set->spill == NULL)
 		{
-			const uint64 buffers = Max((g->budget - g->dist_budget) / 2, 2 * 1024 * 1024);
 			MemoryContext old = MemoryContextSwitchTo(g->cx);
 
-			set->spill = sift_gspill_new(&set->shape, buffers / g->nsets);
+			set->spill = sift_gspill_new(&set->shape, spill_io_budget(g));
 			MemoryContextSwitchTo(old);
 		}
 		sift_gspill_put_ht(set->spill, &set->ht);
@@ -796,9 +757,17 @@ in_local_tables(const SiftAggGroup *g)
 
 	for (int s = 0; s < g->nsets; s++)
 	{
-		const SiftSaltedHT *ht = &g->set[s].ht;
+		const AggSet *set = &g->set[s];
 
-		if (g->set[s].nk > 0 && (ht->capacity > cap || ht->count + SIFT_VEC_LEN > ht->grow_at))
+		if (set->nk == 0)
+			continue;
+		if (set->tlht != NULL)
+		{
+			if (sift_tlht_bytes(set->tlht) > spill_cache_budget(g))
+				return false;
+			continue;
+		}
+		if (set->ht.capacity > cap || set->ht.count + SIFT_VEC_LEN > set->ht.grow_at)
 			return false;
 	}
 	return group_payload(g) <= spill_cache_budget(g) && !arena_full(g);
@@ -816,9 +785,18 @@ group_spill_if_over(SiftAggGroup *g)
 {
 	bool		has_ht = false;
 
+	group_note_peak(g);
 	group_mem_check(g, false);
 	if (g->frozen || group_rows_sorting(g))
 		return;
+	if (g->nsets == 1)
+		group_try_twolevel(g, &g->set[0]);
+	if (g->nsets == 1 && g->set[0].tlht != NULL)
+	{
+		if (sift_tlht_bytes(g->set[0].tlht) > spill_cache_budget(g))
+			group_spill_twolevel(g, &g->set[0]);
+		return;
+	}
 	if (g->spilled)
 	{
 		if (in_local_tables(g))
@@ -838,12 +816,7 @@ group_spill_if_over(SiftAggGroup *g)
 		return;
 	}
 	if (g->fold_owed && !g->fold_off)
-	{
-		if (!group_spill_cold_set(g, &g->set[g->fold]))
-			group_spill_set(g, &g->set[g->fold]);
-	}
-	else if (g->nsets == 1 && group_spill_cold_set(g, &g->set[0]))
-		return;
+		group_spill_set(g, &g->set[g->fold]);
 	else
 		group_spill_all(g);
 }
@@ -861,10 +834,13 @@ group_rows_if_over(SiftAggGroup *g, uint64 arena_cap)
 		group_mem_check(g, false);
 		return;
 	}
+	if (g->nsets == 1 && !group_rows_sorting(g))
+		group_try_twolevel(g, &g->set[0]);
+	group_note_peak(g);
 	bytes = group_group_bytes(g);
 	growth = g->tx.cap - Min(g->tx.cap, arena_cap);
-	/* Freezing stops new groups; an overage from growing values needs a state spill. */
-	if (!group_rows_sorting(g) && bytes - growth > lim && bytes <= lim + lim / 2 && !arena_full(g) && group_rows_cheaper(g))
+	/* Freezing stops new groups; an overage from growing values or an active two-level HT needs a state spill. */
+	if (!group_rows_sorting(g) && g->set[0].tlht == NULL && bytes - growth > lim && bytes <= lim + lim / 2 && !arena_full(g) && group_rows_cheaper(g))
 		group_freeze(g);
 	else
 		group_spill_if_over(g);
@@ -873,10 +849,18 @@ group_rows_if_over(SiftAggGroup *g, uint64 arena_cap)
 void
 group_spill_open(SiftAggGroup *g)
 {
+	group_note_peak(g);
 	for (int s = 0; s < g->nsets; s++)
 		if (g->set[s].nk > 0)
 		{
-			sift_ht_destroy(&g->set[s].ht);
+			if (g->set[s].tlht != NULL)
+			{
+				sift_tlht_destroy(g->set[s].tlht);
+				pfree(g->set[s].tlht);
+				g->set[s].tlht = NULL;
+			}
+			else
+				sift_ht_destroy(&g->set[s].ht);
 			if (g->set[s].spill != NULL)
 				g->set[s].it = sift_gspill_iter_begin(g->set[s].spill, g->budget / 4 * 3, true);
 		}
@@ -888,4 +872,30 @@ group_spill_next(AggSet *set)
 	set->emit_at = 0;
 	set->out = set->it != NULL ? sift_gspill_iter_next(set->it) : NULL;
 	return set->out;
+}
+
+const AggAcc *
+group_tlht_next(const SiftAggGroup *g, AggSet *set, Datum *values, bool *isnull)
+{
+	const SiftSaltedHT *bht = NULL;
+	const SiftAggSlot64 *s;
+
+	while (set->tlht_bucket < SIFT_TWOLEVEL_BUCKETS)
+	{
+		if (set->tlht->bucket_init[set->tlht_bucket])
+		{
+			bht = &set->tlht->buckets[set->tlht_bucket];
+			set->emit_at = sift_ht_next_occupied(bht, set->emit_at);
+			if (set->emit_at < bht->capacity)
+				break;
+		}
+		set->tlht_bucket++;
+		set->emit_at = 0;
+		bht = NULL;
+	}
+	if (bht == NULL)
+		return NULL;
+	s = &bht->slots[set->emit_at++];
+	group_key_datums(g, set, bht, s, values, isnull, AGG_KEYS_ALL);
+	return (const AggAcc *) sift_ht_ext(bht, s);
 }

@@ -13,6 +13,7 @@
 #include "agg/ht/ht.h"
 #include "agg/ht/spill.h"
 #include "agg/ht/state.h"
+#include "agg/ht/twolevel.h"
 #include "agg/group/ext.h"
 #include "agg/engine.h"
 #include "agg/acc.h"
@@ -55,6 +56,8 @@ typedef struct AggSet
 	bool		packed;			/* the keys are fixed-width integers that fit one inline key (agg/group/fast.h) */
 	SiftPackSpec pack;
 	SiftSaltedHT ht;
+	SiftTwoLevelHT *tlht;		/* two-level 256-bucket hash table for high-cardinality spillable sets */
+	uint32		tlht_bucket;	/* current bucket during unspilled tlht emit */
 	AggAcc	   *plain;
 	bool		plain_row;		/* the set of no keys has a row to emit: a state of one partition of a parallel run has it only when records of the set were merged into it */
 	uint64		emit_at;
@@ -150,10 +153,12 @@ struct SiftAggGroup
 	uint64		dist_peak_bytes;	/* peak distinct state bytes held across live and freed distinct structures */
 	uint64		dist_spill_puts;	/* the records and bytes the distinct sets wrote to temporary files, kept when the sets are freed */
 	uint64		dist_spill_bytes;
+	uint64		peak_bytes;		/* peak group table memory observed before spills / teardown */
 	uint64		budget;
 	SiftMemTracker mt;			/* the memory of cx, held to the budget the groups spill against (group_mem_begin) */
 	TupleDesc	desc;
 	bool		spilled;
+	bool		used_twolevel;
 	bool		own_recs;		/* the groups go to the spill as records of their values: they point to codes and an arena that the spill gives back (agg/group/spill.c) */
 	SiftHugeBytes kbuf;
 	SiftWideBatch wb;
@@ -324,7 +329,26 @@ extern const uint64 *group_grouped_slots(SiftAggGroup *g, AggSet *set, uint16 n,
 /* The partial state s of aggregate a folded into the state d of a group */
 extern void group_merge_acc(SiftAggGroup *g, const SiftAggCall *a, AggAcc *d, const AggAcc *s);
 
+static inline uint8 *
+agg_set_ext(const AggSet *set, const SiftAggSlot64 *slot)
+{
+	return set->tlht != NULL ? sift_tlht_ext(set->tlht, slot) : sift_ht_ext(&set->ht, slot);
+}
+
+static inline uint64
+agg_set_count(const AggSet *set)
+{
+	return set->tlht != NULL ? set->tlht->count : set->ht.count;
+}
+
+static inline uint64
+agg_set_bytes(const AggSet *set)
+{
+	return set->tlht != NULL ? sift_tlht_bytes(set->tlht) : sift_ht_bytes(&set->ht);
+}
+
 /* the budget the tables of the groups may take: what the distinct sets do not */
+extern void group_note_peak(SiftAggGroup *g);
 extern void group_spill_if_over(SiftAggGroup *g);
 extern void group_rows_if_over(SiftAggGroup *g, uint64 arena_cap);
 /* Every group table of the state to its spill, now, and the values its groups pointed to given back (no batch is in hand) */
@@ -346,6 +370,8 @@ extern void group_update_set(SiftAggGroup *g, int set, const SiftBatchSel *bs, S
 extern void group_spill_open(SiftAggGroup *g);
 /* The table of the next partition of the set (its groups are final), NULL after the last */
 extern const SiftSaltedHT *group_spill_next(AggSet *set);
+/* Next occupied group from an unspilled two-level hash table, NULL at end */
+extern const AggAcc *group_tlht_next(const SiftAggGroup *g, AggSet *set, Datum *values, bool *isnull);
 struct SiftAggStrIn;
 /* The keys of a slot of the set as group_slot_of takes them: the integer or code of each key of the spec it has, the strings of the text ones, bit i of nulls the i-th key of the set */
 extern void group_slot_keys(const SiftAggGroup *g, const AggSet *set, const SiftSaltedHT *ht, const SiftAggSlot64 *s, int64 *key, struct SiftAggStrIn *str, uint64 *nulls);

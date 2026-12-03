@@ -369,8 +369,9 @@ typedef struct BsParSortJob
 	SiftBsRawCmp cmp;
 	void	   *arg;
 	uint64		nrows;
-	int			nthreads;
+	uint32		nslices;
 	int			depth;
+	pg_atomic_uint32 next_slice;
 	pg_atomic_uint32 stop;
 } BsParSortJob;
 
@@ -378,11 +379,24 @@ static void
 bsort_par_worker(int worker, void *ctx)
 {
 	BsParSortJob *j = ctx;
-	uint64		lo = (j->nrows * (uint64) worker) / (uint64) j->nthreads;
-	uint64		hi = (j->nrows * (uint64) (worker + 1)) / (uint64) j->nthreads;
 
-	if (hi > lo)
-		introsort_raw(j->entries, lo, hi, j->depth, j->arena, j->cmp, j->arg, &j->stop);
+	(void) worker;
+	for (;;)
+	{
+		uint32		s;
+		uint64		lo;
+		uint64		hi;
+
+		if (pg_atomic_read_u32(&j->stop) != 0)
+			return;
+		s = pg_atomic_fetch_add_u32(&j->next_slice, 1);
+		if (s >= j->nslices)
+			return;
+		lo = (j->nrows * (uint64) s) / (uint64) j->nslices;
+		hi = (j->nrows * (uint64) (s + 1)) / (uint64) j->nslices;
+		if (hi > lo)
+			introsort_raw(j->entries, lo, hi, j->depth, j->arena, j->cmp, j->arg, &j->stop);
+	}
 }
 
 static void
@@ -454,12 +468,13 @@ bsort_sort_in_memory(SiftBlockSort *s)
 				.cmp = s->raw_cmp,
 				.arg = s->raw_arg,
 				.nrows = s->nrows,
-				.nthreads = nt,
+				.nslices = (uint32) nt,
 				.depth = depth
 			};
 			BsEntry    *tmp;
 			uint64		bounds[SIFT_PAR_MAX_THREADS + 1];
 
+			pg_atomic_init_u32(&job.next_slice, 0);
 			pg_atomic_init_u32(&job.stop, 0);
 			PG_TRY();
 			{

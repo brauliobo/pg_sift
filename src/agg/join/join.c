@@ -35,6 +35,7 @@
 #include "agg/plan/int.h"
 #include "agg/plan/shape.h"
 #include "agg/plan_id.h"
+#include "agg/safety.h"
 #include "agg/settings.h"
 #include "agg/spill.h"
 #include "agg/vexpr.h"
@@ -90,83 +91,16 @@ key_pair_ok(Oid l, Oid r, Oid collation)
 	return sift_distinct_type_ok(l) && sift_distinct_type_ok(r) && key_family(l) == key_family(r) && sift_distinct_collation_ok(collation);
 }
 
-typedef struct JoinVarCheck
-{
-	const PathTarget *ot;
-	const PathTarget *it;
-	bool		allow_inner;
-	bool		ok;
-} JoinVarCheck;
-
-static bool
-join_expr_vars_walker(Node *n, JoinVarCheck *vc)
-{
-	if (n == NULL || !vc->ok)
-		return false;
-	if (IsA(n, Var))
-	{
-		const Var  *v = (const Var *) n;
-
-		if (v->varlevelsup != 0)
-		{
-			vc->ok = false;
-			return false;
-		}
-		if (!sift_agg_target_has(vc->ot, v) && (!vc->allow_inner || !sift_agg_target_has(vc->it, v)))
-			vc->ok = false;
-		return false;
-	}
-	if (IsA(n, SubLink) || IsA(n, SubPlan) || IsA(n, PlaceHolderVar) ||
-		(IsA(n, Param) && ((const Param *) n)->paramkind == PARAM_EXEC))
-	{
-		vc->ok = false;
-		return false;
-	}
-	return expression_tree_walker(n, join_expr_vars_walker, vc);
-}
-
-static bool
-expr_in_targets(Node *n, const PathTarget *ot, const PathTarget *it, bool allow_inner)
-{
-	JoinVarCheck vc = {.ot = ot, .it = it, .allow_inner = allow_inner, .ok = true};
-
-	if (n == NULL)
-		return true;
-	if (contain_volatile_functions(n))
-		return false;
-	join_expr_vars_walker(n, &vc);
-	return vc.ok;
-}
-
-static bool
-relids_have_volatile_rte(PlannerInfo *root, Relids relids)
-{
-	int			rti = -1;
-
-	while ((rti = bms_next_member(relids, rti)) >= 0)
-	{
-		const RangeTblEntry *rte = planner_rt_fetch(rti, root);
-
-		if (rte->rtekind == RTE_SUBQUERY && contain_volatile_functions((Node *) rte->subquery))
-			return true;
-		if (rte->rtekind == RTE_VALUES && contain_volatile_functions((Node *) rte->values_lists))
-			return true;
-		if (rte->rtekind == RTE_FUNCTION && contain_volatile_functions((Node *) rte->functions))
-			return true;
-	}
-	return false;
-}
-
 static bool
 key_expr_ok(Node *n)
 {
 	return !contain_volatile_functions(n) && !checkExprHasSubLink(n);
 }
 
-/* Classify join restrictlist into hashable equi-keys (Var or expression) and residual ON quals */
+/* Classify join restrictlist into hashable equi-keys, residual ON quals, and outer-join post-filter WHERE quals */
 static void
-classify(const RelOptInfo *outerrel, const RelOptInfo *innerrel, const List *restrictlist,
-		 SiftJoinShape *shape, List **okeys, List **ikeys, List **resid)
+classify(const RelOptInfo *joinrel, const RelOptInfo *outerrel, const RelOptInfo *innerrel, JoinType jointype,
+		 const List *restrictlist, SiftJoinShape *shape, List **okeys, List **ikeys, List **resid, List **post)
 {
 	foreach_node(RestrictInfo, ri, (List *) restrictlist)
 	{
@@ -174,6 +108,13 @@ classify(const RelOptInfo *outerrel, const RelOptInfo *innerrel, const List *res
 		Node	   *l,
 				   *r;
 
+		/* Pushed-down clauses on outer/semi/anti joins filter after matching & null-extension, never inside ON */
+		if (jointype != JOIN_INNER && RINFO_IS_PUSHED_DOWN(ri, joinrel->relids))
+		{
+			shape->nother++;
+			*post = lappend(*post, ri->clause);
+			continue;
+		}
 		if (!IsA(ri->clause, OpExpr) || list_length(op->args) != 2 || !OidIsValid(ri->hashjoinoperator))
 		{
 			shape->nother++;
@@ -210,7 +151,7 @@ classify(const RelOptInfo *outerrel, const RelOptInfo *innerrel, const List *res
 
 static bool
 resolvable(const RelOptInfo *joinrel, const Path *op, const Path *ip, SiftJoinType type,
-		   const List *okeys, const List *ikeys, const List *resid)
+		   const List *okeys, const List *ikeys, const List *resid, const List *post)
 {
 	const bool	allow_inner = type != SGJ_SEMI && type != SGJ_ANTI;
 
@@ -228,13 +169,16 @@ resolvable(const RelOptInfo *joinrel, const Path *op, const Path *ip, SiftJoinTy
 			return false;
 	}
 	foreach_ptr(Node, k, okeys)
-		if (!expr_in_targets(k, op->pathtarget, NULL, false))
+		if (!sift_agg_join_expr_in_targets(k, op->pathtarget, NULL, false))
 			return false;
 	foreach_ptr(Node, k, ikeys)
-		if (!expr_in_targets(k, ip->pathtarget, NULL, false))
+		if (!sift_agg_join_expr_in_targets(k, ip->pathtarget, NULL, false))
 			return false;
 	foreach_ptr(Node, q, resid)
-		if (!expr_in_targets(q, op->pathtarget, ip->pathtarget, true))
+		if (!sift_agg_join_expr_in_targets(q, op->pathtarget, ip->pathtarget, true))
+			return false;
+	foreach_ptr(Node, q, post)
+		if (!sift_agg_join_expr_in_targets(q, op->pathtarget, ip->pathtarget, allow_inner))
 			return false;
 	return true;
 }
@@ -270,7 +214,7 @@ const CustomPathMethods sift_agg_join_path_methods = {"Sift Hash Join", join_pla
 
 static CustomPath *
 make_join_path(PlannerInfo *root, RelOptInfo *joinrel, const Path *op, const Path *ip, SiftJoinType type,
-			   const SiftJoinShape *shape, List *okeys, List *ikeys, List *resid,
+			   const SiftJoinShape *shape, List *okeys, List *ikeys, List *resid, List *post,
 			   double build_bytes, double rows, bool parallel_aware, int parallel_workers)
 {
 	const double spilled = build_bytes > shape->work_mem_bytes / 2
@@ -285,7 +229,9 @@ make_join_path(PlannerInfo *root, RelOptInfo *joinrel, const Path *op, const Pat
 	cp->path.pathtype = T_CustomScan;
 	cp->path.parent = joinrel;
 	cp->path.pathtarget = joinrel->reltarget;
+#if PG_VERSION_NUM >= 180000
 	cp->path.disabled_nodes = op->disabled_nodes + ip->disabled_nodes;
+#endif
 	cp->path.rows = clamp_row_est(rows);
 	cp->path.startup_cost = startup;
 	cp->path.total_cost = startup + op->total_cost + (cpu_tuple_cost * cpu_f + cpu_operator_cost * shape->nequi) * op->rows +
@@ -294,9 +240,9 @@ make_join_path(PlannerInfo *root, RelOptInfo *joinrel, const Path *op, const Pat
 	cp->path.parallel_safe = joinrel->consider_parallel && op->parallel_safe && ip->parallel_safe;
 	cp->path.parallel_workers = parallel_workers;
 	cp->custom_paths = list_make2((Path *) op, (Path *) ip);
-	cp->custom_private = list_make4(list_make3_int((int) type, (int) (uint32) (uint64) build_bytes,
+	cp->custom_private = list_make5(list_make3_int((int) type, (int) (uint32) (uint64) build_bytes,
 												   (int) (uint32) ((uint64) build_bytes >> 32)),
-									okeys, ikeys, resid);
+									okeys, ikeys, resid, post);
 	cp->methods = &sift_agg_join_path_methods;
 	return cp;
 }
@@ -307,32 +253,34 @@ sift_agg_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel
 	SiftJoinShape shape = {.type = shape_type(jointype), .work_mem_bytes = (uint64) work_mem * 1024};
 	List	   *okeys = NIL,
 			   *ikeys = NIL,
-			   *resid = NIL;
+			   *resid = NIL,
+			   *post = NIL;
 	const Path *op = outerrel->cheapest_total_path;
 	const Path *ip = innerrel->cheapest_total_path;
 	SiftJoinType type;
 	double		build_bytes;
 
 	if (!sift_enable_agg || root->parse->commandType != CMD_SELECT || root->rowMarks != NIL ||
+		agg_query_has_rls(root) || root->qual_security_level > 0 ||
 		outerrel->lateral_relids != NULL || innerrel->lateral_relids != NULL ||
 		op == NULL || ip == NULL || op->param_info != NULL || ip->param_info != NULL)
 		return;
 	if (!sift_agg_rels_have_index(root, joinrel->relids) &&
 		!sift_agg_path_has_sift(root, op) && !sift_agg_path_has_sift(root, ip))
 		return;
-	if (relids_have_volatile_rte(root, joinrel->relids))
+	if (sift_agg_relids_have_volatile_rte(root, joinrel->relids))
 		return;
 
 	shape.build_rows = ip->rows;
 	shape.build_width = ip->pathtarget->width;
-	classify(outerrel, innerrel, extra->restrictlist, &shape, &okeys, &ikeys, &resid);
+	classify(joinrel, outerrel, innerrel, jointype, extra->restrictlist, &shape, &okeys, &ikeys, &resid, &post);
 	if (sift_shape_join(&shape, &type) != SSV_OK)
 		return;
 
 	build_bytes = (double) sift_shape_build_bytes(ip->rows, ip->pathtarget->width);
-	if (resolvable(joinrel, op, ip, type, okeys, ikeys, resid))
+	if (resolvable(joinrel, op, ip, type, okeys, ikeys, resid, post))
 	{
-		CustomPath *cp = make_join_path(root, joinrel, op, ip, type, &shape, okeys, ikeys, resid,
+		CustomPath *cp = make_join_path(root, joinrel, op, ip, type, &shape, okeys, ikeys, resid, post,
 										build_bytes, joinrel->rows, false, 0);
 
 		sift_agg_force_price(&cp->path);
@@ -347,11 +295,11 @@ sift_agg_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel
 		const Path *pip = ip->parallel_safe ? ip : get_cheapest_parallel_safe_total_inner(innerrel->pathlist);
 
 		if (pop != NULL && pip != NULL && pop->param_info == NULL && pip->param_info == NULL &&
-			pop->parallel_workers > 0 && resolvable(joinrel, pop, pip, type, okeys, ikeys, resid))
+			pop->parallel_workers > 0 && resolvable(joinrel, pop, pip, type, okeys, ikeys, resid, post))
 		{
 			const double prows = joinrel->rows / Max(op->rows / Max(pop->rows, 1.0), 1.0);
 			CustomPath *pcp = make_join_path(root, joinrel, pop, pip, type, &shape, copyObject(okeys), copyObject(ikeys),
-											 copyObject(resid), build_bytes, prows, true, pop->parallel_workers);
+											 copyObject(resid), copyObject(post), build_bytes, prows, true, pop->parallel_workers);
 
 			sift_agg_force_price(&pcp->path);
 			add_partial_path(joinrel, &pcp->path);
@@ -370,10 +318,12 @@ join_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist
 	const List *okeys = lsecond(priv);
 	const List *ikeys = lthird(priv);
 	const List *resid_in = lfourth(priv);
+	const List *post_in = list_nth(priv, 4);
 	List	   *ints = list_make4_int(linitial_int(head), lsecond_int(head), lthird_int(head), list_length(okeys));
 	List	   *oexprs = NIL;
 	List	   *iexprs = NIL;
 	List	   *resid_out = NIL;
+	List	   *post_out = NIL;
 	ListCell   *ol,
 			   *il;
 
@@ -398,12 +348,14 @@ join_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist
 
 		ints = list_concat(ints, o > 0 ? list_make2_int(0, o) : list_make2_int(1, sift_agg_child_resno(ip->targetlist, v)));
 	}
-	if (resid_in != NIL)
+	if (resid_in != NIL || post_in != NIL)
 	{
 		JoinRemap	rm = {.otlist = op->targetlist, .itlist = ip->targetlist, .only_inner = false};
 
 		foreach_ptr(Node, q, resid_in)
 			resid_out = lappend(resid_out, remap_join_vars(copyObject(q), &rm));
+		foreach_ptr(Node, q, post_in)
+			post_out = lappend(post_out, remap_join_vars(copyObject(q), &rm));
 	}
 
 	cs->scan.plan.targetlist = tlist;
@@ -411,7 +363,7 @@ join_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist
 	cs->flags = best->flags;
 	cs->custom_plans = custom_plans;
 	cs->custom_scan_tlist = tlist;
-	cs->custom_private = list_make4(ints, oexprs, iexprs, resid_out);
+	cs->custom_private = list_make5(ints, oexprs, iexprs, resid_out, post_out);
 	cs->methods = &sift_agg_join_plan_methods;
 	return &cs->scan.plan;
 }
@@ -428,6 +380,7 @@ typedef struct AggJoin
 	Oid			ktyp[2][JOIN_MAX_KEYS];
 	ExprState  *kexpr[2][JOIN_MAX_KEYS];
 	ExprState  *resid_qual;
+	ExprState  *post_qual;
 	int			nout;
 	bool	   *inner;
 	AttrNumber *resno;
@@ -472,28 +425,44 @@ load_side(MemoryContext cx, TupleTableSlot *slot, MinimalTuple *buf, Size *cap, 
 }
 
 static bool
-join_resid_match(void *ctx, const SiftJoinPair *pair)
+join_eval_pair_qual(AggJoin *st, const SiftJoinPair *pair, ExprState *qual, bool reset_if_not_live)
 {
-	AggJoin    *st = (AggJoin *) ctx;
 	ExprContext *ecxt = st->css.ss.ps.ps_ExprContext;
 	MemoryContext old;
-	TupleTableSlot *outer;
+	TupleTableSlot *outer,
+			   *inner;
 	bool		ok;
 
-	if (st->probe_live)
+	if (reset_if_not_live && !st->probe_live)
+		ResetExprContext(ecxt);
+	if (pair->probe == NULL)
+		outer = ExecStoreAllNullTuple(st->vslot[0]);
+	else if (st->probe_live)
 		outer = st->vslot[0];
 	else
 	{
 		load_side(st->cx, st->oslot, &st->pbuf, &st->pcap, pair->probe, pair->plen);
 		outer = st->oslot;
 	}
-	load_side(st->cx, st->islot, &st->bbuf, &st->bcap, pair->build, pair->blen);
+	if (pair->build == NULL)
+		inner = ExecStoreAllNullTuple(st->vslot[1]);
+	else
+	{
+		load_side(st->cx, st->islot, &st->bbuf, &st->bcap, pair->build, pair->blen);
+		inner = st->islot;
+	}
 	old = MemoryContextSwitchTo(ecxt->ecxt_per_tuple_memory);
 	ecxt->ecxt_outertuple = outer;
-	ecxt->ecxt_innertuple = st->islot;
-	ok = ExecQual(st->resid_qual, ecxt);
+	ecxt->ecxt_innertuple = inner;
+	ok = ExecQual(qual, ecxt);
 	MemoryContextSwitchTo(old);
 	return ok;
+}
+
+static bool
+join_resid_match(void *ctx, const SiftJoinPair *pair)
+{
+	return join_eval_pair_qual((AggJoin *) ctx, pair, ((AggJoin *) ctx)->resid_qual, false);
 }
 
 static void
@@ -605,39 +574,26 @@ build_from_puller(AggJoin *st, bool to_dsm, bool *dsm_ok)
 }
 
 static void
+build_from_puller_cb(void *arg, bool to_dsm, bool *dsm_ok)
+{
+	build_from_puller((AggJoin *) arg, to_dsm, dsm_ok);
+}
+
+static void
 join_start(AggJoin *st, EState *estate)
 {
+	const uint64 mem_budget = st->par_dsm != NULL
+		? sift_jpar_worker_work_mem(st->par_dsm)
+		: (uint64) work_mem * 1024;
+
 	st->cx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg join");
 	sift_dkey_init(&st->kb, st->cx);
-	st->gj = sift_gjoin_create(st->cx, st->type, (uint64) work_mem * 1024, st->est_build_bytes);
+	st->gj = sift_gjoin_create(st->cx, st->type, mem_budget, st->est_build_bytes);
 	if (st->resid_qual != NULL)
 		sift_gjoin_set_filter(st->gj, join_resid_match, st);
 
 	if (st->par_dsm != NULL)
-	{
-		if (sift_jpar_try_claim_build(st->par_dsm))
-		{
-			bool		dsm_ok = true;
-
-			st->is_builder = true;
-			build_from_puller(st, true, &dsm_ok);
-			sift_jpar_publish(st->par_dsm, dsm_ok);
-		}
-		else if (sift_jpar_wait_build(st->par_dsm) == SJPAR_SHARED_READY)
-		{
-			MemoryContext old = MemoryContextSwitchTo(st->cx);
-
-			sift_jpar_replay_into(st->par_dsm, st->gj);
-			MemoryContextSwitchTo(old);
-		}
-		else
-		{
-			bool		unused = false;
-
-			st->is_builder = !IsParallelWorker();
-			build_from_puller(st, false, &unused);
-		}
-	}
+		sift_jpar_run_build(st->par_dsm, st->gj, st->cx, build_from_puller_cb, st, &st->is_builder);
 	else
 	{
 		bool		unused = false;
@@ -661,9 +617,9 @@ join_probe_done(AggJoin *st)
 	st->probed = true;
 }
 
-/* Produce next joined pair (returns false at EOF) */
+/* Produce next raw joined pair before outer-join post-filter WHERE quals */
 static bool
-join_next_pair(AggJoin *st, SiftJoinPair *pair)
+join_raw_next_pair(AggJoin *st, SiftJoinPair *pair)
 {
 	if (!st->started)
 		join_start(st, st->css.ss.ps.state);
@@ -722,6 +678,16 @@ probe_ready:;
 	return false;
 }
 
+/* Produce next joined pair passing post-join WHERE quals (returns false at EOF) */
+static bool
+join_next_pair(AggJoin *st, SiftJoinPair *pair)
+{
+	while (join_raw_next_pair(st, pair))
+		if (st->post_qual == NULL || join_eval_pair_qual(st, pair, st->post_qual, true))
+			return true;
+	return false;
+}
+
 /* SiftBatchProducer callback: fills up to SIFT_VEC_LEN joined rows into out */
 static bool
 join_batch_next(void *ctx, SiftPipeBatch *out)
@@ -769,6 +735,7 @@ join_begin(CustomScanState *node, EState *estate, int eflags)
 	const List *oexprs = lsecond(priv);
 	const List *iexprs = lthird(priv);
 	List	   *resid = lfourth(priv);
+	List	   *post = list_nth(priv, 4);
 	int			at = 4;
 
 	st->ops = ExecInitNode(linitial(cs->custom_plans), estate, eflags);
@@ -794,6 +761,8 @@ join_begin(CustomScanState *node, EState *estate, int eflags)
 	}
 	if (resid != NIL)
 		st->resid_qual = ExecInitQual(resid, &node->ss.ps);
+	if (post != NIL)
+		st->post_qual = ExecInitQual(post, &node->ss.ps);
 	st->nout = list_nth_int(ints, at++);
 	st->inner = palloc(Max(st->nout, 1) * sizeof(bool));
 	st->resno = palloc(Max(st->nout, 1) * sizeof(AttrNumber));
@@ -899,7 +868,7 @@ join_par_estimate(CustomScanState *node, ParallelContext *pcxt)
 {
 	AggJoin    *st = (AggJoin *) node;
 
-	return sift_jpar_dsm_estimate(st->est_build_bytes);
+	return sift_jpar_dsm_estimate(st->est_build_bytes, pcxt->nworkers);
 }
 
 static void
@@ -907,7 +876,7 @@ join_par_initialize(CustomScanState *node, ParallelContext *pcxt, void *coordina
 {
 	AggJoin    *st = (AggJoin *) node;
 
-	sift_jpar_dsm_init(coordinate, st->est_build_bytes);
+	sift_jpar_dsm_init(coordinate, st->est_build_bytes, pcxt->nworkers);
 	st->par_dsm = (SiftJoinParDsm *) coordinate;
 }
 

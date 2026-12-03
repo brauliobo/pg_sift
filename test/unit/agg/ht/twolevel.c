@@ -165,9 +165,51 @@ test_auto_convert_and_evict(void)
 	SIFT_CHECK(got_sum == expected_sum);
 }
 
+static void
+test_upsert_batch_bucket_growth(void)
+{
+	const uint32 N = 512;
+	SiftTwoLevelHT tl;
+	uint64		hashes[512];
+	SiftInlineKey16 keys[512];
+	SiftAggSlot64 *slots[512];
+
+	sift_tlht_init(&tl, &tl_shape, 64);
+	sift_tlht_convert(&tl);
+	SIFT_CHECK(tl.two_level);
+
+	/* All keys map to bucket 7, forcing multiple bucket table growths mid-batch */
+	for (uint32 i = 0; i < N; i++)
+	{
+		hashes[i] = (UINT64CONST(7) << 56) | (mix64(i + 1) & ((UINT64CONST(1) << 56) - 1));
+		keys[i] = (SiftInlineKey16) {.u64 = {i + 1, 0}};
+	}
+	sift_tlht_upsert_batch(&tl, hashes, keys, N, slots);
+	SIFT_CHECK(tl.count == N);
+	for (uint32 i = 0; i < N; i++)
+	{
+		uint64		v = i + 1;
+
+		SIFT_CHECK(slots[i] != NULL);
+		SIFT_CHECK(slots[i]->key.u64[0] == i + 1);
+		memcpy(sift_tlht_ext(&tl, slots[i]), &v, sizeof(v));
+	}
+	for (uint32 i = 0; i < N; i++)
+	{
+		SiftAggSlot64 *s = sift_ht_find(&tl.buckets[7], hashes[i], &keys[i]);
+		uint64		v = 0;
+
+		SIFT_CHECK(s != NULL);
+		memcpy(&v, sift_ht_ext(&tl.buckets[7], s), sizeof(v));
+		SIFT_CHECK(v == i + 1);
+	}
+	sift_tlht_destroy(&tl);
+}
+
 int
 main(void)
 {
 	test_auto_convert_and_evict();
+	test_upsert_batch_bucket_growth();
 	return sift_check_summary();
 }

@@ -83,8 +83,115 @@ SELECT * FROM check_par_spill(
 	'SELECT entity_id, count(*) AS c, sum(metric_a) AS sa, avg(metric_b) AS ab FROM facts GROUP BY entity_id'
 );
 
+-- Serial two-level SiftTwoLevelHT (256-bucket conversion + cold bucket eviction) under 4MB work_mem
+SET sift.agg_force = on;
+SET work_mem = '4MB';
+SELECT * FROM check_par_spill(
+	'SELECT entity_id, count(*) AS c FROM facts GROUP BY entity_id'
+);
+
+-- Serial two-level SiftTwoLevelHT multi-agg cold eviction under 6MB work_mem
+SET work_mem = '6MB';
+SELECT * FROM check_par_spill(
+	'SELECT entity_id, count(*) AS c, sum(metric_a) AS sa, avg(metric_b) AS ab FROM facts GROUP BY entity_id'
+);
+RESET sift.agg_force;
+
+-- EXPLAIN (ANALYZE, VERBOSE, BUFFERS, FORMAT JSON) execution mechanics:
+-- verify bounded spill/temp usage under work_mem = '512kB' across workers = 2 vs 0,
+-- and confirm two-level hash agg fired (parallel Hash Partitions > 0; serial Two-level hash table).
+CREATE FUNCTION check_twolevel_json(q text, expect_par bool, expect_twolevel_ht bool)
+RETURNS TABLE (
+	has_sift_agg bool,
+	has_pg_sort bool,
+	twolevel_fired bool,
+	workers_ok bool,
+	spill_bounded bool
+)
+LANGUAGE plpgsql AS $$
+DECLARE
+	plan jsonb;
+	sift_node jsonb;
+	grp_mode text;
+	par_parts bigint;
+	peak_b bigint;
+	budget_b bigint;
+	spills bigint;
+	tmp_wr bigint;
+	w_launched int;
+BEGIN
+	PERFORM set_config('sift.enable_agg', 'on', true);
+	EXECUTE 'EXPLAIN (ANALYZE, VERBOSE, BUFFERS, TIMING OFF, SUMMARY OFF, FORMAT JSON) ' || q INTO plan;
+
+	WITH RECURSIVE nodes(n) AS (
+		SELECT plan->0->'Plan'
+		UNION ALL
+		SELECT elem FROM nodes, jsonb_array_elements(COALESCE(n->'Plans', '[]'::jsonb)) elem
+	)
+	SELECT
+		bool_or(n->>'Custom Plan Provider' = 'Sift Aggregate'),
+		bool_or(n->>'Node Type' IN ('Sort', 'Incremental Sort')),
+		max(COALESCE((n->>'Temp Written Blocks')::bigint, 0)),
+		max(COALESCE((n->>'Workers Launched')::int, 0))
+	INTO has_sift_agg, has_pg_sort, tmp_wr, w_launched
+	FROM nodes;
+
+	WITH RECURSIVE nodes(n) AS (
+		SELECT plan->0->'Plan'
+		UNION ALL
+		SELECT elem FROM nodes, jsonb_array_elements(COALESCE(n->'Plans', '[]'::jsonb)) elem
+	)
+	SELECT n INTO sift_node
+	FROM nodes
+	WHERE n->>'Custom Plan Provider' = 'Sift Aggregate'
+	LIMIT 1;
+
+	grp_mode := sift_node->'Sift'->'Execution'->>'Grouping Method';
+	par_parts := COALESCE((sift_node->'Sift'->'Parallel Work'->>'Hash Partitions')::bigint, 0);
+	peak_b := COALESCE((sift_node->'Sift'->'I/O and Memory'->>'Peak Memory')::bigint, 0);
+	budget_b := COALESCE((sift_node->'Sift'->'I/O and Memory'->>'Memory Budget')::bigint, 0);
+	spills := COALESCE((sift_node->'Sift'->'I/O and Memory'->>'Spill Count')::bigint, 0);
+
+	IF expect_par THEN
+		workers_ok := w_launched >= 1;
+		twolevel_fired := par_parts >= 16;
+		spill_bounded := tmp_wr > 0 AND tmp_wr < 10000;
+	ELSIF expect_twolevel_ht THEN
+		workers_ok := w_launched = 0;
+		twolevel_fired := grp_mode = 'Two-level hash table';
+		spill_bounded := spills > 0 AND budget_b > 0 AND peak_b <= budget_b * 2 AND tmp_wr > 0 AND tmp_wr < 10000;
+	ELSE
+		workers_ok := w_launched = 0;
+		twolevel_fired := spills > 0;
+		spill_bounded := spills > 0 AND budget_b > 0 AND peak_b <= budget_b AND tmp_wr > 0 AND tmp_wr < 5000;
+	END IF;
+	RETURN NEXT;
+END $$;
+
+SET work_mem = '512kB';
+SET max_parallel_workers_per_gather = 2;
+SELECT 'par2_512k' AS case_name, * FROM check_twolevel_json(
+	'SELECT entity_id, count(*) AS c, sum(metric_a) AS sa FROM facts GROUP BY entity_id',
+	true, false
+);
+
+SET max_parallel_workers_per_gather = 0;
+SELECT 'serial_512k' AS case_name, * FROM check_twolevel_json(
+	'SELECT entity_id, count(*) AS c, sum(metric_a) AS sa FROM facts GROUP BY entity_id',
+	false, false
+);
+
+SET sift.agg_force = on;
+SET work_mem = '4MB';
+SELECT 'serial_4mb_twolevel_ht' AS case_name, * FROM check_twolevel_json(
+	'SELECT entity_id, dim_id, count(*) AS c FROM facts GROUP BY entity_id, dim_id',
+	false, true
+);
+RESET sift.agg_force;
+
 -- Verify zero leftover temp files after spill cleanup
 SELECT count(*) = 0 AS no_temp_files FROM pg_ls_tmpdir();
 
+DROP FUNCTION check_twolevel_json(text, bool, bool);
 DROP FUNCTION check_par_spill(text);
 DROP TABLE facts;

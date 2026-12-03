@@ -676,6 +676,7 @@ extern void sift_agg_group_finish(SiftAggGroup *g);
 /* The next group as the Datums of the keys then the aggregates; false after the last */
 extern bool sift_agg_group_next(SiftAggGroup *g, Datum *values, bool *isnull);
 extern uint64 sift_agg_group_bytes(const SiftAggGroup *g);
+extern uint64 sift_agg_group_budget(const SiftAggGroup *g);
 extern void sift_agg_group_spill_stats(const SiftAggGroup *g, uint64 *puts, uint64 *bytes);
 extern void sift_agg_group_free(SiftAggGroup *g);
 /* The groups of from, a finished table of the same statement and one set of keys, merged into into by their states; false when into spilled (agg/group/rec.c) */

@@ -434,7 +434,10 @@ group_grouped_slots(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *keyv
 		for (int i = 0; i < set->nk; i++)
 			kvs[i] = keyvec[set->kidx[i]];
 		sift_pack_batch(&set->pack, kvs, g->sel, n, g->hash, g->ikey);
-		sift_ht_upsert_batch(&set->ht, g->hash, g->ikey, n, g->slots);
+		if (set->tlht != NULL)
+			sift_tlht_upsert_batch(set->tlht, g->hash, g->ikey, n, g->slots);
+		else
+			sift_ht_upsert_batch(&set->ht, g->hash, g->ikey, n, g->slots);
 	}
 	else if (set->wide && set->nk == 1 && keyvec[set->kidx[0]]->type == SVEC_STRVIEW)
 		sift_str_batch_upsert(&set->ht, keyvec[set->kidx[0]], g->sel, n, g->hash, g->slots);
@@ -460,7 +463,10 @@ group_grouped_slots(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *keyv
 			g->ikey[k].i64[1] = !valid;
 			g->hash[k] = sift_aggk_hash1((uint64) x);
 		}
-		sift_ht_upsert_batch(&set->ht, g->hash, g->ikey, n, g->slots);
+		if (set->tlht != NULL)
+			sift_tlht_upsert_batch(set->tlht, g->hash, g->ikey, n, g->slots);
+		else
+			sift_ht_upsert_batch(&set->ht, g->hash, g->ikey, n, g->slots);
 	}
 	return g->hash;
 }
@@ -728,6 +734,14 @@ sift_agg_group_recycle(SiftAggGroup *g)
 		group_compact_free(set);
 		if (set->nk == 0)
 			memset(set->plain, 0, Max(g->spec->naggs, 1) * sizeof(AggAcc));
+		else if (set->tlht != NULL)
+		{
+			sift_tlht_destroy(set->tlht);
+			pfree(set->tlht);
+			set->tlht = NULL;
+			set->tlht_bucket = 0;
+			sift_rec_table_init(&set->ht, SET_INIT_SLOTS, &set->shape);
+		}
 		else
 			sift_ht_clear(&set->ht);
 		set->plain_row = false;
@@ -824,10 +838,12 @@ finish_in_cx(SiftAggGroup *g)
 	{
 		AggSet	   *set = &g->set[s];
 
-		Assert(set->cmp == NULL || (set->ht.count == 0 && !g->spilled && !g->frozen));
+		Assert(set->cmp == NULL || (set->ht.count == 0 && set->tlht == NULL && !g->spilled && !g->frozen));
 		set->emit_at = 0;
+		set->tlht_bucket = 0;
 		set->emitted = false;
 	}
+	group_note_peak(g);
 	if (!g->spilled)
 		return;
 	group_spill_all(g);
@@ -851,6 +867,8 @@ next_group(SiftAggGroup *g, AggSet *set, Datum *values, bool *isnull)
 		set->emitted = true;
 		return set->plain;
 	}
+	if (set->tlht != NULL)
+		return group_tlht_next(g, set, values, isnull);
 	for (;;)
 	{
 		if (ht != NULL)
@@ -906,8 +924,14 @@ sift_agg_group_bytes(const SiftAggGroup *g)
 	uint64		bytes = group_bulk_bytes(g) + group_dist_bytes(g);
 
 	for (int s = 0; s < g->nsets; s++)
-		bytes += g->set[s].nk > 0 ? sift_ht_bytes(&g->set[s].ht) + group_compact_bytes(&g->set[s]) : 0;
-	return bytes;
+		bytes += g->set[s].nk > 0 ? agg_set_bytes(&g->set[s]) + group_compact_bytes(&g->set[s]) : 0;
+	return Max(g->peak_bytes, bytes);
+}
+
+uint64
+sift_agg_group_budget(const SiftAggGroup *g)
+{
+	return g->budget == UINT64_MAX ? 0 : g->budget;
 }
 
 void
@@ -940,12 +964,20 @@ sift_agg_group_free(SiftAggGroup *g)
 	if (g->slab != NULL)
 		sift_strslab_free(g->slab);
 	for (int s = 0; s < g->nsets; s++)
+	{
+		if (g->set[s].tlht != NULL)
+		{
+			sift_tlht_destroy(g->set[s].tlht);
+			pfree(g->set[s].tlht);
+			g->set[s].tlht = NULL;
+		}
 		if (g->set[s].spill != NULL)
 		{
 			if (g->set[s].it != NULL)
 				sift_gspill_iter_end(g->set[s].it);
 			sift_gspill_free(g->set[s].spill);
 		}
+	}
 	if (g->tx.chunks != NULL)
 		MemoryContextDelete(g->tx.chunks);
 	if (g->gkeys != NULL)
@@ -955,5 +987,7 @@ sift_agg_group_free(SiftAggGroup *g)
 const char *
 sift_agg_group_mode(const SiftAggGroup *g)
 {
-	return g->spec->nkeys == 0 ? "Global accumulator" : "Hash table";
+	if (g->spec->nkeys == 0)
+		return "Global accumulator";
+	return g->used_twolevel ? "Two-level hash table" : "Hash table";
 }

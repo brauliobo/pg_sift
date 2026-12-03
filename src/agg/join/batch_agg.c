@@ -34,6 +34,7 @@
 #include "agg/join/join.h"
 #include "agg/plan/int.h"
 #include "agg/plan_id.h"
+#include "agg/safety.h"
 #include "agg/settings.h"
 #include "core/memtrack.h"
 
@@ -409,6 +410,7 @@ sift_agg_batch_agg_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *o
 
 	if (!sift_enable_agg || root->parse->commandType != CMD_SELECT || root->parse->groupingSets != NIL ||
 		root->parse->rowMarks != NIL || root->parse->hasWindowFuncs || root->numOrderedAggs > 0 ||
+		agg_query_has_rls(root) || root->qual_security_level > 0 ||
 		(extra != NULL && extra->partial_costs_set) || input_rel == NULL)
 		return;
 	in_path = input_rel->cheapest_total_path;
@@ -475,7 +477,9 @@ sift_agg_batch_agg_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *o
 	cp->path.pathtype = T_CustomScan;
 	cp->path.parent = output_rel;
 	cp->path.pathtarget = output_rel->reltarget;
+#if PG_VERSION_NUM >= 180000
 	cp->path.disabled_nodes = in_path->disabled_nodes;
+#endif
 	cp->path.rows = clamp_row_est(output_rel->rows > 0 ? output_rel->rows : groups);
 	cp->path.startup_cost = startup;
 	cp->path.total_cost = total;
