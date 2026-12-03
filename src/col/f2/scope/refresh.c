@@ -4,8 +4,15 @@
  */
 #include "postgres.h"
 
+#include "access/parallel.h"
 #include "access/table.h"
+#include "access/xact.h"
+#include "access/xlog.h"
 #include "commands/vacuum.h"
+#include "miscadmin.h"
+#include "postmaster/bgworker.h"
+#include "storage/lmgr.h"
+#include "utils/rel.h"
 #include "utils/snapmgr.h"
 
 #include "col/f2/scope/scope.h"
@@ -364,12 +371,43 @@ sift_f2s_refresh_write(Relation heap, Relation rel, SiftF2Store *store, const Si
 	return true;
 }
 
+static bool
+rebuild_par_ok(Relation heap, Relation rel, const SiftF2Store *store)
+{
+	/*
+	 * build_par.c launches PG parallel workers via sift_par_worker_begin(), which opens
+	 * heap with ShareUpdateExclusiveLock and index with RowExclusiveLock when concurrent
+	 * is true. Skip sift_table (index_open rejects non-indexes), single-user/recovery,
+	 * subtransactions, nested parallel mode, local buffers, and bgworkers without a DB
+	 * connection or ShareUpdateExclusiveLock on heap (e.g. partition-parallel compaction,
+	 * avoiding lock escalation / deadlock against concurrent CIC or VACUUM).
+	 */
+	return !sift_f2s_is_table(store) &&
+		IsUnderPostmaster &&
+		!RecoveryInProgress() &&
+		!IsInParallelMode() &&
+		!IsParallelWorker() &&
+		!IsSubTransaction() &&
+		!RelationUsesLocalBuffers(rel) &&
+		max_parallel_workers > 0 &&
+		max_parallel_maintenance_workers > 0 &&
+		(MyBackendType != B_BG_WORKER ||
+		 (MyBgworkerEntry != NULL &&
+		  (MyBgworkerEntry->bgw_flags & BGWORKER_BACKEND_DATABASE_CONNECTION) != 0 &&
+		  CheckRelationLockedByMe(heap, ShareUpdateExclusiveLock, true)));
+}
+
 /* The summary of a scope built again from every part */
 static SiftManifestScopeRef
 rebuild_full(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, Snapshot snap)
 {
-	SiftManifestScopeRef ref = sift_f2s_build_one(heap, rel, store, base, mr, snap);
+	static const SiftF2ScopeRun par_run = {.concurrent = true};
+	SiftF2ScopeCfg cfg = *base;
+	SiftManifestScopeRef ref;
 
+	if (cfg.run == NULL && rebuild_par_ok(heap, rel, store))
+		cfg.run = &par_run;
+	ref = sift_f2s_build_one(heap, rel, store, &cfg, mr, snap);
 	sift_f2_scope_refreshes.full++;
 	SIFT_SCOPE_NOTE("full", false);
 	return ref;
