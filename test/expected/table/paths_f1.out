@@ -278,7 +278,7 @@ SELECT count(*) FROM pt WHERE body->>'ch' = 'a';
 SELECT pt_plan('SELECT count(*) FROM pt WHERE body->>''ch'' = ''a''') AS renamed_plan;
  renamed_plan 
 --------------
- 
+ SiftAgg
 (1 row)
 
 DROP TABLE pt;

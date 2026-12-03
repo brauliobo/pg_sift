@@ -76,9 +76,9 @@ SELECT * FROM check_q($$SELECT id, amount FROM t WHERE kind = 'cat_d' AND ts >= 
 
 -- a text that differs, and a column against a column, are quals no scan key says
 SELECT * FROM check_q($$SELECT id, amount FROM t WHERE kind <> 'cat_a' ORDER BY amount DESC, id LIMIT 10$$);
-       node        | same 
--------------------+------
- Sift Ordered Scan | t
+    node    | same 
+------------+------
+ Sift Top-N | t
 (1 row)
 
 SELECT * FROM check_q($$SELECT id, amount FROM t WHERE kind = 'cat_b' AND amount < qty + 8 ORDER BY amount DESC, id LIMIT 10$$);

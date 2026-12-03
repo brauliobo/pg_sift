@@ -668,7 +668,7 @@ sift_scope_ctree_pack(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 	kl.nkeys = mh.nkeys;
 
 	target = (uint16) choose_nchunks(hot_chunks(raw_obj, cold_end, hot_data_len, spans, (uint32) nspans), cold_data_len);
-	if (target > 1 && kl.nkeys > 1 && (hot_data_len + cold_data_len) > 2 * SIFT_SCOPE_CHUNK_BYTES)
+	if (target > 1 && kl.nkeys > 1 && (hot_data_len + cold_data_len) >= 16 * SIFT_SCOPE_CHUNK_BYTES)
 		target = (uint16) Min((uint32) SIFT_SCOPE_CTREE_MAX_CHUNKS, Max((uint32) target, (uint32) 128));
 	if (old_ctree != NULL && old_ctree->hdr.nchunks > 1 && old_ctree->hdr.nchunks <= SIFT_SCOPE_CTREE_MAX_CHUNKS &&
 		old_ctree->rawlen > 0 && raw_obj->len >= old_ctree->rawlen / 2 && raw_obj->len <= old_ctree->rawlen * 2)

@@ -152,10 +152,14 @@ index_key_type_ok(const SiftAggInCol *c)
 	return c->typid == NUMERICOID ? c->type == SVEC_NUM64 : c->type == SVEC_STRVIEW || int_order_type(c->typid);
 }
 
-/* Text and numeric keys use the query's comparator and collation. */
+/* Text and numeric keys use the query's comparator and collation. Format 1 sift_table stays on Sift Ordered Scan for sorted run heads. */
 static bool
 tournament_keys_ok(const SiftAggTopNSpec *spec)
 {
+	const SiftStoreOps *ops = spec->is_table ? sift_store_ops_for_oid(spec->indexoid, true) : NULL;
+
+	if (spec->is_table && (ops == NULL || strcmp(ops->name, "f2") != 0))
+		return false;
 	for (int k = 0; k < spec->nkeys; k++)
 		if (!int_order_type(spec->key[k].typid))
 			return false;
@@ -372,16 +376,17 @@ leading_key_clustered(const TopNPlan *p)
 
 /* The walk estimate counts OFFSET entries even when the tournament source can skip their heap fetches. */
 static double
-index_walk_rows(TopNPlan *p, double k)
+index_walk_rows(TopNPlan *p, double k, bool allow_quals)
 {
 	const SiftOrderOps *order = p->spec.is_table ? NULL : sift_store_ops_for_oid(p->spec.indexoid, false)->order;
 	SiftAggSpec	walk;
+	const double sel = allow_quals && p->quals != NIL ? Max(p->rel->rows / Max(p->rel->tuples, 1.0), 1e-9) : 1.0;
 
-	if (order == NULL || order->walk_rows == NULL || p->quals != NIL || k <= 0 || k > SIFT_TOURN_MAX_K || p->spec.with_ties)
+	if (order == NULL || order->walk_rows == NULL || (!allow_quals && p->quals != NIL) || k <= 0 || k > SIFT_TOURN_MAX_K || p->spec.with_ties)
 		return -1;
 	walk = (SiftAggSpec) {.relid = p->spec.indexoid,.rows = true,.nkeys = p->spec.nkeys,.key = p->spec.key,.topk = (uint32) k,.ntopk = p->spec.nkeys,
 		.topk_item[0] = {.sortop = p->spec.sortop[0],.collid = p->spec.collation[0],.nulls_first = p->spec.order[0].nulls_first}};
-	return order->walk_rows(&walk, 1.0);
+	return order->walk_rows(&walk, sel);
 }
 
 static double
@@ -390,7 +395,7 @@ index_total(TopNPlan *p, double k, double page)
 	const double sel = Max(p->rel->rows / Max(p->rel->tuples, 1.0), 1e-9);
 	const bool	ordered = leading_key_ordered(&p->spec);
 	const double clustered = leading_key_clustered(p);
-	const double walked = index_walk_rows(p, k);
+	const double walked = index_walk_rows(p, k, false);
 	const double read = clustered * Min(p->rel->tuples, k / sel + 4.0 * SIFT_VEC_LEN) + (1.0 - clustered) * p->rel->tuples;
 	Cost		open,
 				scan;
@@ -523,7 +528,7 @@ sift_agg_topn_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo
 		p.spec.is_table = src[i].is_table;
 		p.spec.rti = input_rel->relid;
 		if (compile_keys(&p) && compile_outputs(&p) && compile_quals(&p) &&
-			(p.spec.is_table || !OidIsValid(p.spec.collation[0]) || index_walk_rows(&p, plan_rows(p.spec.limit, p.spec.offset)) < 0))
+			(p.spec.is_table || !OidIsValid(p.spec.collation[0]) || index_walk_rows(&p, plan_rows(p.spec.limit, p.spec.offset), true) < 0))
 		{
 			p.spec.desc = sift_agg_topn_desc(root, list_length(root->parse->sortClause));
 			p.spec.serial_because = sift_agg_par_rows_serial_why(root, input_rel, false);
@@ -964,13 +969,11 @@ topn_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	if (es->analyze && st->src.fetches != NULL)
 		sift_agg_topn_explain_fetches(es, st->src.fetches(st->src.src));
 	if (st->tourn != NULL)
-		sift_agg_explain_count(es, "Top-N Candidate Rows", (int64) st->spec->rows);
-	if (st->tourn != NULL)
 	{
 		const SiftTournStats *ts = sift_tourn_stats(st->tourn);
-		const SiftAggSkipStats none = {0},
-				   *skips = st->src.skips != NULL ? st->src.skips : &none;
+		const SiftAggSkipStats none = {0}, *skips = st->src.skips != NULL ? st->src.skips : &none;
 
+		sift_agg_explain_count(es, "Top-N Candidate Rows", (int64) st->spec->rows);
 		sift_agg_explain_count(es, "Partitions Skipped", (int64) (ts->partitions_pruned + skips->partitions));
 		sift_agg_explain_count(es, "Storage Parts Skipped", (int64) (ts->parts_pruned + skips->parts));
 		sift_agg_explain_count(es, "Granules Scanned", (int64) ts->granules_scanned);
@@ -979,12 +982,8 @@ topn_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 }
 
 static const CustomExecMethods topn_exec_methods = {
-	.CustomName = "Sift Top-N",
-	.BeginCustomScan = topn_begin,
-	.ExecCustomScan = topn_exec,
-	.EndCustomScan = topn_end,
-	.ReScanCustomScan = topn_rescan,
-	.ExplainCustomScan = topn_explain,
+	.CustomName = "Sift Top-N", .BeginCustomScan = topn_begin, .ExecCustomScan = topn_exec,
+	.EndCustomScan = topn_end, .ReScanCustomScan = topn_rescan, .ExplainCustomScan = topn_explain,
 };
 
 static Node *

@@ -848,13 +848,10 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 			sift_f2_scope_build(heap, index);
 		sift_f2_progress_scopes_done(heap, index);
 	}
-	SIFT_F2_GATE(SIFT_COL_GATE_TAIL);
-	if (info->ii_Concurrent && sift_f2_scoped(index))
-		sift_scope_resolve(heap, index, true, SIFT_JOURNAL_EMPTY);
 	/*
-	 * Finish index-local tail work and cross-table journal setup BEFORE sift_f2_track_install()
-	 * upgrades the fact-table lock to ShareRowExclusiveLock (track_hear.c:lock_to_arm), and mark
-	 * swept_start on fresh init so tail_shrink never triggers a full orphan sweep while holding locks.
+	 * Finish index-local tail work BEFORE sift_scope_resolve() / sift_f2_track_install()
+	 * upgrade relation locks to ShareRowExclusiveLock (make.c / track_hear.c:lock_to_arm),
+	 * and mark swept_start on fresh init so tail_shrink never triggers a full orphan sweep while holding locks.
 	 */
 	sift_fsm_mark_clean_init(index);
 	if (tiny || sift_f2_scoped(index))
@@ -866,6 +863,9 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 #endif
 	sift_f2_say_build(heap, index, start, res->index_tuples, choices);
 	SIFT_TEST_GATE(sift_test_build_gate, 8);
+	SIFT_F2_GATE(SIFT_COL_GATE_TAIL);
+	if (info->ii_Concurrent && sift_f2_scoped(index))
+		sift_scope_resolve(heap, index, true, SIFT_JOURNAL_EMPTY);
 	sift_scope_start(heap, index, info->ii_Concurrent);
 	if (info->ii_Concurrent)
 		sift_f2_connect_build(heap, index);

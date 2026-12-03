@@ -196,7 +196,7 @@ sift_agg_key_pg_ndv(Oid relid, bool is_table, int attno, double rows)
 	if (!is_table)
 	{
 		tp = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(relid));
-		if (tp != NULL && HeapTupleIsValid(tp))
+		if (HeapTupleIsValid(tp))
 		{
 			const Form_pg_index ix = (Form_pg_index) GETSTRUCT(tp);
 
@@ -208,7 +208,7 @@ sift_agg_key_pg_ndv(Oid relid, bool is_table, int attno, double rows)
 	if (OidIsValid(tbl) && att > 0)
 	{
 		tp = SearchSysCache3(STATRELATTINH, ObjectIdGetDatum(tbl), Int16GetDatum(att), BoolGetDatum(false));
-		if (tp != NULL && HeapTupleIsValid(tp))
+		if (HeapTupleIsValid(tp))
 		{
 			const float4 d = ((Form_pg_statistic) GETSTRUCT(tp))->stadistinct;
 

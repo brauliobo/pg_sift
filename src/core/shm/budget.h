@@ -98,6 +98,6 @@ extern void sift_shm_fixed_prepare(void);
 extern void sift_shm_fixed_add(SiftShmPoolId pool, Size bytes);
 extern void sift_shm_fixed_sub(SiftShmPoolId pool, Size bytes);
 extern void sift_shm_fixed_add_locked(SiftShmPoolId pool, Size bytes);
-extern void sift_shm_fixed_sub_locked(SiftShmPoolId pool, Size bytes);
+extern bool sift_shm_fixed_sub_locked(SiftShmPoolId pool, Size bytes);
 
 #endif

@@ -62,7 +62,7 @@ BEGIN
 	IF text_of(replace(q, '@T@', 'qt')) IS DISTINCT FROM text_of(replace(q, '@T@', 'qh')) THEN
 		RAISE EXCEPTION 'FAILED %: the rows of the table are not those of the heap twin', name;
 	END IF;
-	IF plan !~ 'Custom Scan \(Sift (Aggregate|Ordered Scan)\).*Table: qt' OR plan LIKE '%Seq Scan%' THEN RAISE EXCEPTION 'FAILED %: Sift Aggregate did not read the table: %', name, plan; END IF;
+	IF plan !~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Top-N)\).*Table: qt' OR plan LIKE '%Seq Scan%' THEN RAISE EXCEPTION 'FAILED %: Sift Aggregate did not read the table: %', name, plan; END IF;
 	RETURN name || ': ok';
 END $$;
 

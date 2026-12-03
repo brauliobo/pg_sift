@@ -35,13 +35,21 @@ extern void sift_f2s_bridge_abort(int slot);
 /* Clear all bridge entries owned by this backend for rel after sift_f2_scope_refresh commits */
 extern void sift_f2s_bridge_clear_rel(Relation rel);
 
+typedef struct SiftBridgeUnnamed
+{
+	SiftPartDesc desc;
+	uint64		part_id;
+} SiftBridgeUnnamed;
+
 /* Look up a retired part_gen for rel; briefly waits if compaction is mid-commit */
 extern bool sift_f2s_bridge_lookup(Relation rel, uint64 old_gen, SiftPartDesc *out_desc,
-								   uint64 *out_part_id, uint64 *out_old_gens, uint32 *out_nold,
+								   uint64 *out_part_id, SiftPartDesc *out_old_parts, uint32 *out_nold,
 								   uint64 *out_new_gens, uint32 *out_nnew);
 
-/* Per-query backend-local skip set for replacement part_gens (auto-freed on MemoryContext reset/delete) */
+/* Per-query backend-local skip set for replacement part_gens and bridged unnamed inputs (auto-freed on MemoryContext reset/delete) */
 extern void sift_f2s_bridge_mark_replacements(const void *owner, MemoryContext cx, const uint64 *new_gens, uint32 nnew);
 extern bool sift_f2s_bridge_is_replacement(const void *owner, uint64 part_gen);
+extern void sift_f2s_bridge_mark_unnamed(const void *owner, MemoryContext cx, const SiftPartDesc *desc, uint64 part_id);
+extern const SiftBridgeUnnamed *sift_f2s_bridge_unnamed(const void *owner, uint32 *n);
 
 #endif							/* SIFT_F2_SCOPE_BRIDGE_H */

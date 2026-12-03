@@ -257,34 +257,73 @@ label|ok
 5e_pair_edit_by_month_single|t
 5f_pair_edit_by_month_multi|t
 (2 rows)
--- 7. Large IN (5000 ints), large-group (6000 members) streaming hash filter & large join pushdown parity
-SELECT pg_temp.same(
-	'SELECT count(*), sum(amount) FROM facts WHERE entity_id = ANY(ARRAY(SELECT generate_series(1001, 6000)))'
-) AS in_5000_parity;
-in_5000_parity
-t
+-- 7. Large IN (5000 ints), large-group (6000 members) streaming hash filter, large join pushdown & work_mem fallback
+--    EXPLAIN JSON assertions prove each fast path / fallback actually fired alongside exact parity.
+CREATE TABLE entities_nonuniq (
+	entity_id int NOT NULL,
+	tier int NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO entities_nonuniq SELECT entity_id, tier FROM entities;
+ANALYZE entities_nonuniq;
+WITH p AS (
+	SELECT pg_temp.plan_of('SELECT count(*), sum(amount) FROM facts WHERE entity_id = ANY(ARRAY(SELECT generate_series(1001, 6000)))') AS plan
+)
+SELECT jsonb_path_exists(plan, '$.**."Custom Plan Provider" ? (@ == "Sift Aggregate")')
+       AND jsonb_path_exists(plan, '$.**."Pushed Filter" ? (@ like_regex "ANY")') AS in_5000_plan_ok,
+       pg_temp.same('SELECT count(*), sum(amount) FROM facts WHERE entity_id = ANY(ARRAY(SELECT generate_series(1001, 6000)))') AS in_5000_parity
+FROM p;
+in_5000_plan_ok|in_5000_parity
+t|t
 (1 row)
-SELECT pg_temp.same(
-	'SELECT count(*), sum(f.amount) FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 99 AND f.amount > 10'
-) AS large_group_scope_scan_parity;
-large_group_scope_scan_parity
-t
+WITH p AS (
+	SELECT pg_temp.plan_of('SELECT count(*), sum(f.amount) FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 99 AND f.amount > 10') AS plan
+)
+SELECT jsonb_path_exists(plan, '$.**."Custom Plan Provider" ? (@ == "Sift Scope Scan")')
+       AND jsonb_path_exists(plan, '$.**."Scope Source" ? (@ == "Member scan")')
+       AND jsonb_path_exists(plan, '$.**."Scope Members" ? (@ == 6000)')
+       AND NOT jsonb_path_exists(plan, '$.**."Scope Fallback"') AS large_group_scope_scan_plan_ok,
+       pg_temp.same('SELECT count(*), sum(f.amount) FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 99 AND f.amount > 10') AS large_group_scope_scan_parity
+FROM p;
+large_group_scope_scan_plan_ok|large_group_scope_scan_parity
+t|t
 (1 row)
-SELECT pg_temp.same(
-	'SELECT count(*), sum(f.amount) FROM facts f JOIN entities e ON e.entity_id = f.entity_id WHERE e.tier = 2 AND f.amount > 10'
-) AS large_join_pushdown_hash_parity;
-large_join_pushdown_hash_parity
-t
+WITH p AS (
+	SELECT pg_temp.plan_of('SELECT count(*), sum(f.amount) FROM facts f JOIN entities e ON e.entity_id = f.entity_id WHERE e.tier = 2 AND f.amount > 10') AS plan
+)
+SELECT jsonb_path_exists(plan, '$.**."Custom Plan Provider" ? (@ == "Sift Aggregate")')
+       AND jsonb_path_exists(plan, '$.**."Join Key Filters" ? (@ >= 1)')
+       AND jsonb_path_exists(plan, '$.**."Lookup Rows Loaded" ? (@ == 6880)') AS large_join_pushdown_hash_plan_ok,
+       pg_temp.same('SELECT count(*), sum(f.amount) FROM facts f JOIN entities e ON e.entity_id = f.entity_id WHERE e.tier = 2 AND f.amount > 10') AS large_join_pushdown_hash_parity
+FROM p;
+large_join_pushdown_hash_plan_ok|large_join_pushdown_hash_parity
+t|t
+(1 row)
+WITH p AS (
+	SELECT pg_temp.plan_of('SELECT count(*), sum(f.amount) FROM facts f WHERE EXISTS (SELECT 1 FROM entities_nonuniq e WHERE e.entity_id = f.entity_id AND e.tier = 2) AND f.amount > 10') AS plan
+)
+SELECT jsonb_path_exists(plan, '$.**."Custom Plan Provider" ? (@ == "Sift Join Key Aggregate")')
+       AND jsonb_path_exists(plan, '$.**."Join Key Filter" ? (@ == "Pushed into source scan")')
+       AND jsonb_path_exists(plan, '$.**."Join Key Values Pushed" ? (@ == 6880)') AS large_semi_join_key_agg_plan_ok,
+       pg_temp.same('SELECT count(*), sum(f.amount) FROM facts f WHERE EXISTS (SELECT 1 FROM entities_nonuniq e WHERE e.entity_id = f.entity_id AND e.tier = 2) AND f.amount > 10') AS large_semi_join_key_agg_parity
+FROM p;
+large_semi_join_key_agg_plan_ok|large_semi_join_key_agg_parity
+t|t
 (1 row)
 -- Verify work_mem pre-check cleanly falls back when budget is tiny
 SET work_mem = '64kB';
-SELECT pg_temp.same(
-	'SELECT count(*), sum(f.amount) FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 99 AND f.amount > 10'
-) AS tiny_work_mem_fallback_parity;
-tiny_work_mem_fallback_parity
-t
+WITH p AS (
+	SELECT pg_temp.plan_of('SELECT count(*), sum(f.amount) FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 99 AND f.amount > 10') AS plan
+)
+SELECT jsonb_path_exists(plan, '$.**."Custom Plan Provider" ? (@ == "Sift Scope Scan")')
+       AND jsonb_path_exists(plan, '$.**."Scope Source" ? (@ == "Join")')
+       AND jsonb_path_exists(plan, '$.**."Scope Fallback" ? (@ like_regex "work_mem")') AS tiny_work_mem_fallback_plan_ok,
+       pg_temp.same('SELECT count(*), sum(f.amount) FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 99 AND f.amount > 10') AS tiny_work_mem_fallback_parity
+FROM p;
+tiny_work_mem_fallback_plan_ok|tiny_work_mem_fallback_parity
+t|t
 (1 row)
 RESET work_mem;
+DROP TABLE entities_nonuniq;
 -- 8. Wide-span (>600 months) pair-edited member: unbounded falls back cleanly (exact parity); bounded clamps and uses Stored summary
 INSERT INTO entity_groups VALUES (122, 1);
 INSERT INTO facts VALUES
@@ -404,5 +443,61 @@ label|ok
 10e_jnull_slab_where_not|t
 10f_jnull_slab_where_has|t
 (3 rows)
-DROP TABLE facts_jnull;
+-- Confirm NULL jsonb documents exist and are strictly excluded from FILTER (WHERE NOT (metrics ? 'k'))
+SELECT count(*) FILTER (WHERE f.metrics IS NULL) > 0 AS has_null_docs,
+       count(*) FILTER (WHERE NOT (f.metrics ? 'k'))
+           < count(*) - count(*) FILTER (WHERE f.metrics ? 'k') AS null_docs_excluded_from_not_exists
+FROM facts_jnull f JOIN entity_groups g ON g.entity_id = f.entity_id
+WHERE g.group_id = 1;
+has_null_docs|null_docs_excluded_from_not_exists
+t|t
+(1 row)
+-- 11. Non-UTC timezone (America/New_York) parity for timestamptz::date and GROUP BY year|day (including DST boundaries)
+CREATE TABLE facts_tz (
+	id int PRIMARY KEY,
+	entity_id int NOT NULL,
+	event_date timestamptz NOT NULL,
+	amount int NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO facts_tz
+SELECT i,
+       1 + (i % 30),
+       TIMESTAMPTZ '2024-01-01 00:00:00+00' + ((i % 730) * interval '1 day') + ((i % 24) * interval '1 hour'),
+       (i % 40) - 5
+FROM generate_series(1, 2400) i;
+CREATE INDEX facts_tz_scope ON facts_tz USING sift_col (id, entity_id, event_date, amount)
+WITH (
+	key_order = 'entity_id, event_date',
+	scope = 'group_id: entity_id -> entity_groups(entity_id, group_id)',
+	track_changes = 'ctid'
+);
+ANALYZE facts_tz;
+SET TimeZone = 'America/New_York';
+SELECT label, pg_temp.check_summary(q) AS ok FROM (VALUES
+	('11a_tz_cast_date_ge_le',
+	 'SELECT count(*), sum(f.amount) FROM facts_tz f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 1 AND f.event_date::date >= DATE ''2024-06-10'' AND f.event_date::date <= DATE ''2024-09-15'''),
+	('11b_tz_cast_date_gt_lt',
+	 'SELECT count(*), sum(f.amount) FROM facts_tz f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 1 AND f.event_date::date > DATE ''2024-12-31'' AND f.event_date::date < DATE ''2025-03-10''')
+) t(label, q) ORDER BY label;
+label|ok
+11a_tz_cast_date_ge_le|t
+11b_tz_cast_date_gt_lt|t
+(2 rows)
+SELECT label,
+       jsonb_path_exists(pg_temp.plan_of(q), '$.**."Scope Fallback"') AND pg_temp.same(q) AS ok
+FROM (VALUES
+	('11c_tz_group_year',
+	 'SELECT date_trunc(''year'', f.event_date), count(*), sum(f.amount) FROM facts_tz f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 1 GROUP BY 1'),
+	('11d_tz_group_day_spring_dst',
+	 'SELECT date_trunc(''day'', f.event_date), count(*), sum(f.amount) FROM facts_tz f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 1 AND f.event_date >= TIMESTAMPTZ ''2025-03-08 00:00:00-05'' AND f.event_date < TIMESTAMPTZ ''2025-03-12 00:00:00-04'' GROUP BY 1'),
+	('11e_tz_group_day_fall_dst_cast',
+	 'SELECT date_trunc(''day'', f.event_date)::date, count(*), sum(f.amount) FROM facts_tz f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 1 AND f.event_date >= TIMESTAMPTZ ''2024-11-02 00:00:00-04'' AND f.event_date < TIMESTAMPTZ ''2024-11-05 00:00:00-05'' GROUP BY 1')
+) t(label, q) ORDER BY label;
+label|ok
+11c_tz_group_year|t
+11d_tz_group_day_spring_dst|t
+11e_tz_group_day_fall_dst_cast|t
+(3 rows)
+SET TimeZone = 'UTC';
+DROP TABLE facts_tz, facts_jnull;
 DROP TABLE facts, dims, dims_nonuniq, entities, entity_groups;
