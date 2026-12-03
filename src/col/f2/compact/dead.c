@@ -17,9 +17,24 @@ gran_bits(const SiftDvGran *g, uint16 rows)
 }
 
 static uint64 *
-settled_bits(SiftCompactDead *dead, const SiftDvGran *g, uint16 rows, uint64 *all, SiftXidHorizonCache *hc)
+without_row(uint64 *bits, const uint64 *all, uint16 rows, uint16 row)
 {
-	uint64 *bits = all;
+	if (bits == all)
+	{
+		Size bytes = ((rows + 63) / 64) * sizeof(uint64);
+
+		bits = memcpy(palloc(bytes), all, bytes);
+	}
+	bits[row >> 6] &= ~(UINT64CONST(1) << (row & 63));
+	return bits;
+}
+
+static void
+settle_gran(SiftCompactDead *dead, const SiftDvGran *g, uint16 rows, SiftXidHorizonCache *hc)
+{
+	uint64 *all = dead->all[g->granule_id];
+	uint64 *settled = all;
+	uint64 *committed = all;
 
 	for (int i = 0; i < g->ndead; i++)
 	{
@@ -35,15 +50,12 @@ settled_bits(SiftCompactDead *dead, const SiftDvGran *g, uint16 rows, uint64 *al
 			continue;
 		}
 		dead->unsettled |= status != SIFT_H_ABORTED;
-		if (bits == all)
-		{
-			Size bytes = ((rows + 63) / 64) * sizeof(uint64);
-
-			bits = memcpy(palloc(bytes), all, bytes);
-		}
-		bits[g->rows[i] >> 6] &= ~(UINT64CONST(1) << (g->rows[i] & 63));
+		settled = without_row(settled, all, rows, g->rows[i]);
+		if (status != SIFT_H_COMMITTED_NEW)
+			committed = without_row(committed, all, rows, g->rows[i]);
 	}
-	return bits;
+	dead->settled[g->granule_id] = settled;
+	dead->committed[g->granule_id] = committed;
 }
 
 /* Capture the delete vectors before a rewrite can allocate any of its output. */
@@ -62,6 +74,7 @@ sift_compact_bits_of(Relation rel, const SiftPartDesc *d, uint32 ngranules, cons
 		return dead;
 	dead.all = palloc0(Max(ngranules, 1) * sizeof(uint64 *));
 	dead.settled = sealed ? dead.all : palloc0(Max(ngranules, 1) * sizeof(uint64 *));
+	dead.committed = sealed ? dead.all : palloc0(Max(ngranules, 1) * sizeof(uint64 *));
 	if (sealed)
 		dead.stripped = d->dv_max_xid;
 	walk_cx = sift_mem_allocset_create(caller_cx, "sift compact dv walk");
@@ -75,7 +88,7 @@ sift_compact_bits_of(Relation rel, const SiftPartDesc *d, uint32 ngranules, cons
 		MemoryContextSwitchTo(caller_cx);
 		dead.all[id] = gran_bits(&g, grows[id]);
 		if (!sealed)
-			dead.settled[id] = settled_bits(&dead, &g, grows[id], dead.all[id], hc);
+			settle_gran(&dead, &g, grows[id], hc);
 		MemoryContextSwitchTo(walk_cx);
 		sift_dv_gran_free(&g);
 	}

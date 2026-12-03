@@ -187,6 +187,8 @@ extern void sift_shm_manifest_unhold(const RelFileLocator *locator);
 
 /* The index is no longer what the registry says (DROP, REINDEX, a damaged manifest): readers find nothing, the snapshot is released, the lease slot of the file (core/shm/lease.h) is given up; quarantine keeps the slot as one that is not to be trusted */
 extern void sift_shm_manifest_invalidate(const RelFileLocator *locator, bool quarantine);
+/* The same for the abort of a (sub)transaction: it attaches nothing and raises nothing; a snapshot it cannot retire in the area this backend holds goes with the next writer of the slot */
+extern void sift_shm_manifest_forget(const RelFileLocator *locator);
 
 /* The database is gone (DROP DATABASE, DROP EXTENSION): the slots of its indexes and their lease slots are given up, and their snapshots released */
 extern void sift_shm_manifest_invalidate_db(Oid db);

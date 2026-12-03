@@ -21,6 +21,7 @@ PG_FUNCTION_INFO_V1(sift_test_maint_queue_diag);
 PG_FUNCTION_INFO_V1(sift_test_worker_slots);
 PG_FUNCTION_INFO_V1(sift_test_maint_workers_hold);
 PG_FUNCTION_INFO_V1(sift_test_maint_workers);
+PG_FUNCTION_INFO_V1(sift_test_maint_rescan);
 
 static const char *const enq_names[] = {
 	[SIFT_ENQ_QUEUED] = "queued",
@@ -124,6 +125,20 @@ sift_test_maint_workers(PG_FUNCTION_ARGS)
 	bool		n[2] = {0};
 
 	return sift_result_row(fcinfo, v, n);
+}
+
+/* Asks the workers of this database for a rescan of it, as a request the full queue refused does */
+Datum
+sift_test_maint_rescan(PG_FUNCTION_ARGS)
+{
+	SiftMaintShmem *m = sift_maint_table();
+
+	if (m == NULL)
+		elog(ERROR, "the table of the queue is not there");
+	sift_maint_begin(m);
+	sift_maint_db_mark_rescan(m, MyDatabaseId);
+	sift_maint_end(m);
+	PG_RETURN_VOID();
 }
 
 #endif							/* SIFT_TESTING */

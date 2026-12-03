@@ -16,6 +16,7 @@
 #include "utils/snapmgr.h"
 #include "utils/syscache.h"
 
+#include "col/dsmreg.h"
 #include "col/f2/vacuum/run.h"
 #include "core/f2/meta_prefix.h"
 #include "core/f1/page.h"
@@ -103,14 +104,19 @@ sift_maint_rescan_db(void)
 {
 	int			n = 0,
 				cap = 64;
-	Oid		   *oids = palloc((Size) cap * sizeof(Oid));
+	Oid		   *oids;
 	Relation	pg_class;
 	TableScanDesc scan;
 	HeapTuple	tup;
 
 	StartTransactionCommand();
+	oids = palloc((Size) cap * sizeof(Oid));
 	PushActiveSnapshot(GetTransactionSnapshot());
 	pg_class = table_open(RelationRelationId, AccessShareLock);
+#ifdef SIFT_TESTING
+	if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "maint_rescan") != NULL)
+		ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: the rescan of the database fails (maint_rescan)")));	/* check-errors: allow */
+#endif
 	scan = table_beginscan_catalog(pg_class, 0, NULL);
 	while ((tup = heap_getnext(scan, ForwardScanDirection)) != NULL)
 	{

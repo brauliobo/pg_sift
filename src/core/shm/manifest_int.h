@@ -53,7 +53,15 @@ typedef struct Table
 extern Table *sift_shm_registry(void);
 extern Size sift_shm_manifest_area_bytes(void);
 extern SiftShmIndexSlot *sift_shm_slot_at(Table *t, const RelFileLocator *loc, int probe);
-extern dsa_area *sift_shm_area_attach(Table *t, bool create);
+/* HELD: the area only where this backend has it attached already (it raises nothing); ATTACH: attached where there is one; CREATE: made where there is none */
+typedef enum SiftShmAreaMode
+{
+	SIFT_SHM_AREA_HELD,
+	SIFT_SHM_AREA_ATTACH,
+	SIFT_SHM_AREA_CREATE
+} SiftShmAreaMode;
+
+extern dsa_area *sift_shm_area_attach(Table *t, SiftShmAreaMode mode);
 /* The snapshot of the slot goes to dp under the build_lock of the slot: the one it had */
 extern dsa_pointer sift_shm_slot_swap_snap(SiftShmIndexSlot *s, dsa_pointer dp);
 /* The same with the build_lock held: a slot that loses its snapshot may have one made again by the next reader */

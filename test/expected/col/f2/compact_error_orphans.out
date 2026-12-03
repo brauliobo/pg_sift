@@ -1,0 +1,90 @@
+-- A step that fails after it took blocks hands them to the orphan sweep before it gives anything back: a tail move that fails once it wrote below the cut (sift.test_dsm_fail
+-- names tail_move), and a compaction by the participants of a VACUUM (PARALLEL 2) whose leader fails after its shares (compact_par_share) or before
+-- the outputs of the shares are joined (compact_par_join). The next VACUUM sweeps them: the index has no block that nothing names, and its rows are the heap's.
+CREATE EXTENSION pg_sift_test CASCADE;
+NOTICE:  installing required extension "pg_sift"
+SET sift.test_create_format1 = off;
+SET client_min_messages = warning;
+\set VERBOSITY terse
+CREATE FUNCTION pg_temp.state_of(stmt text) RETURNS text LANGUAGE plpgsql AS
+$$ BEGIN EXECUTE stmt; RETURN 'ok'; EXCEPTION WHEN OTHERS THEN RETURN SQLSTATE; END $$;
+CREATE TABLE tm (id int, p text) WITH (autovacuum_enabled = false);
+CREATE INDEX tm_i ON tm USING sift_col (id, p) WITH (compression = 'none');
+SELECT (sift._test_f2_alloc('tm_i', 256)).start AS hole \gset
+INSERT INTO tm SELECT i, md5(i::text) || md5((i * 997)::text) FROM generate_series(1, 8192) i;
+SELECT sift.col_promote('tm_i') IS NOT NULL AS promoted;
+ promoted 
+----------
+ t
+(1 row)
+
+DELETE FROM tm WHERE id % 7 = 0;
+SELECT sift._test_f2_release('tm_i', :hole, 256, 'none') IS NOT NULL AS released;
+ released 
+----------
+ t
+(1 row)
+
+SET sift.test_dsm_fail = 'tail_move';
+SELECT pg_temp.state_of($$SELECT sift._test_f2_tail_relocate('tm_i')$$) AS failed_move;
+ failed_move 
+-------------
+ 53100
+(1 row)
+
+RESET sift.test_dsm_fail;
+VACUUM tm;
+SELECT count(*) AS problems FROM sift.check('tm_i', true);
+ problems 
+----------
+        0
+(1 row)
+
+SELECT count(*) FROM tm WHERE id > 0;
+ count 
+-------
+  7022
+(1 row)
+
+CREATE TABLE tp (id bigint, tenant int, v int) WITH (autovacuum_enabled = false);
+CREATE INDEX tp_i ON tp USING sift_col (id, tenant, v) WITH (key_order = 'id');
+INSERT INTO tp SELECT i, i % 17, i % 100 FROM generate_series(1, 6000) i;
+INSERT INTO tp SELECT i, i % 17, i % 100 FROM generate_series(6001, 12000) i;
+INSERT INTO tp SELECT i, i % 17, i % 100 FROM generate_series(12001, 18000) i;
+INSERT INTO tp SELECT i, i % 17, i % 100 FROM generate_series(18001, 24000) i;
+INSERT INTO tp SELECT i, i % 17, i % 100 FROM generate_series(24001, 30000) i;
+DELETE FROM tp WHERE id % 5 = 0;
+-- 53100 where workers are free; a compaction that finds none runs alone and fails nowhere
+SET sift.test_dsm_fail = 'compact_par_share';
+SELECT pg_temp.state_of($$SELECT sift._test_f2_compact_racing('tp_i', 1, NULL, (SELECT array_agg(part_gen ORDER BY part_gen) FROM sift._test_f2_parts('tp_i', 1, NULL)), 0, false, false, 2)$$)
+	IN ('53100', 'ok') AS failed_after_shares;
+ failed_after_shares 
+---------------------
+ t
+(1 row)
+
+SET sift.test_dsm_fail = 'compact_par_join';
+SELECT pg_temp.state_of($$SELECT sift._test_f2_compact_racing('tp_i', 1, NULL, (SELECT array_agg(part_gen ORDER BY part_gen) FROM sift._test_f2_parts('tp_i', 1, NULL)), 0, false, false, 2)$$)
+	IN ('53100', 'ok') AS failed_before_join;
+ failed_before_join 
+--------------------
+ t
+(1 row)
+
+RESET sift.test_dsm_fail;
+VACUUM tp;
+SELECT count(*) AS problems FROM sift.check('tp_i', true);
+ problems 
+----------
+        0
+(1 row)
+
+SELECT count(*) FROM tp WHERE id > 0;
+ count 
+-------
+ 24000
+(1 row)
+
+DROP TABLE tm, tp;
+DROP EXTENSION pg_sift_test;
+DROP EXTENSION pg_sift;

@@ -28,8 +28,12 @@ extern void sift_test_check_disk_full(BlockNumber nblocks);
 #define sift_test_check_disk_full(nblocks) ((void) 0)
 #endif
 
+/* The lines of the error contexts and the catalog of sift resolved for sift_extension_lock ahead of it: a caller that locks Block 0 first resolves them before Block 0 */
+extern void sift_extension_prepare(Relation rel);
 extern void sift_extension_lock(Relation rel);
 extern void sift_extension_unlock(Relation rel);
+/* The end of sift_extension_prepare or sift_extension_lock on every path, an error before the lock was granted included */
+extern void sift_extension_release(Relation rel);
 
 /* Whether this backend holds the lock taken by sift_extension_lock now (an error or a rolled back subtransaction released it without a call to the unlock) */
 extern bool sift_extension_held(void);

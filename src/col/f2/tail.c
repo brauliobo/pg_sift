@@ -12,6 +12,7 @@
 #include "commands/vacuum.h"
 #include "storage/lmgr.h"
 
+#include "col/dsmreg.h"
 #include "col/f2/compact/compact.h"
 #include "col/f2/f2.h"
 #include "col/f2/proj/proj.h"
@@ -303,6 +304,14 @@ rewrite(Relation rel, const SiftF2Store *store, SiftTailKind kind, const TailIte
 	return false;
 }
 
+/* The blocks a rewrite took of the preferred extents are named by no manifest when it fails: the orphan sweep is told before the rest goes back (a release that fails leaves it to the sweep too) */
+static void
+preferred_failed(Relation rel)
+{
+	sift_fsm_note_orphans(&rel->rd_locator);
+	sift_part_release_preferred(rel);
+}
+
 /* The holder is rewritten into blocks below max_blk, which the allocator reserves first: when the free space under it does not hold it, the file would be no shorter and nothing is rewritten */
 static bool
 move_below(Relation rel, const SiftF2Store *store, const SiftTailSpan *span, const TailItem *it, const SiftTailPick *pick, FullTransactionId horizon, int64 hot_cut, bool *any_rewritten)
@@ -316,16 +325,18 @@ move_below(Relation rel, const SiftF2Store *store, const SiftTailSpan *span, con
 		n = sift_fsm_alloc_below(rel, span->blocks, pick->below_cut, false, ext, max);
 	if (n == 0)
 		return false;
-	sift_part_prefer_extents(rel, ext, n);
 	PG_TRY();
 	{
+		sift_part_prefer_extents(rel, ext, n);
 		rewritten = rewrite(rel, store, span->kind, it, horizon, hot_cut);
 	}
-	PG_FINALLY();
+	PG_CATCH();
 	{
-		sift_part_release_preferred(rel);
+		preferred_failed(rel);
+		PG_RE_THROW();
 	}
 	PG_END_TRY();
+	sift_part_release_preferred(rel);
 	if (rewritten)
 		*any_rewritten = true;
 	return true;
@@ -443,6 +454,10 @@ move_pieces_locked(Relation rel, const TailItem *it, BlockNumber cut, const Sift
 		}
 	}
 	mv = sift_part_move_tail(rel, part, cut, to, nto);
+#ifdef SIFT_TESTING
+	if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "tail_move") != NULL)
+		ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: the pieces were written below the cut and their move failed (tail_move)")));	/* check-errors: allow */
+#endif
 	return publish_move(rel, it, &planned, &mv) ? PIECES_MOVED : PIECES_SKIPPED;
 }
 
@@ -600,19 +615,23 @@ refresh_scopes_below(Relation rel, const Tail *t, BlockNumber high_water)
 		ext = palloc(max * sizeof(SiftExtent));
 		n = sift_fsm_alloc_below(rel, scope_blocks, high_water, false, ext, max);
 	}
-	if (n > 0)
-		sift_part_prefer_extents(rel, ext, n);
 	PG_TRY();
 	{
+		if (n > 0)
+			sift_part_prefer_extents(rel, ext, n);
 		(void) sift_f2_scope_refresh(rel);
 	}
-	PG_FINALLY();
+	PG_CATCH();
 	{
 		if (n > 0)
-			sift_part_release_preferred(rel);
+			preferred_failed(rel);
 		sift_f2s_bridge_clear_rel(rel);
+		PG_RE_THROW();
 	}
 	PG_END_TRY();
+	if (n > 0)
+		sift_part_release_preferred(rel);
+	sift_f2s_bridge_clear_rel(rel);
 	if (ext != NULL)
 		pfree(ext);
 }

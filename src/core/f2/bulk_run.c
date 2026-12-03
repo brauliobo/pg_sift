@@ -131,14 +131,16 @@ sift_bulk_run_start_fresh(Relation rel, const SiftExtent *ext, int next)
 /*
  * One extent of fresh blocks at the end of the file, zero-extended outside the shared buffers, and the high-water mark moved past it. Block 0 is taken before the extension lock, the
  * order of every writer that extends under it (sift_blk_new). Blocks a failed or crashed extension left between the mark and the end of the file are named by nothing: the orphan
- * sweep is told to free them (they may not be written past the shared buffers as fresh blocks of a run).
+ * sweep is told to free them (they may not be written past the shared buffers as fresh blocks of a run), once neither lock is held. The catalog lookups of the extension lock run
+ * before Block 0 (sift_extension_prepare).
  */
 void
 sift_fsm_alloc_bulk_extent(Relation rel, uint32 want_blocks, SiftExtent *out, SiftBulkRun **run_out)
 {
-	FsmCtx		c;
-	uint32		holdoff;
+	Buffer volatile buf0 = InvalidBuffer;
+	uint32 volatile holdoff = 0;
 	BlockNumber volatile eof = 0;
+	bool volatile note_orphans = false;
 
 	if (want_blocks == 0 || RelationUsesLocalBuffers(rel))
 	{
@@ -147,14 +149,17 @@ sift_fsm_alloc_bulk_extent(Relation rel, uint32 want_blocks, SiftExtent *out, Si
 			*run_out = NULL;
 		return;
 	}
-	c = sift_fsm_ctx_open(rel);
-	holdoff = InterruptHoldoffCount;
 	PG_TRY();
 	{
 		SMgrRelation smgr = RelationGetSmgr(rel);
+		FsmCtx		c;
 		BlockNumber hw;
 		SiftXlog	x;
 
+		sift_extension_prepare(rel);
+		c = sift_fsm_ctx_open(rel);
+		buf0 = c.buf0;
+		holdoff = InterruptHoldoffCount;
 		sift_extension_lock(rel);
 		hw = sift_fsm_high_water(&c);
 		eof = sift_extend_zeroed_locked_to(rel, smgrnblocks(smgr, MAIN_FORKNUM), hw);
@@ -171,19 +176,21 @@ sift_fsm_alloc_bulk_extent(Relation rel, uint32 want_blocks, SiftExtent *out, Si
 		x = sift_xlog_start(rel);
 		sift_fsm_set_high_water(&c, &x, eof + want_blocks);
 		sift_xlog_finish(&x);
-		if (eof > hw)
-			sift_fsm_note_orphans(&rel->rd_locator);
+		note_orphans = eof > hw;
 	}
 	PG_FINALLY();
 	{
-		if (sift_extension_held())
-			sift_extension_unlock(rel);
-		/* errfinish() zeroes InterruptHoldoffCount before PG_FINALLY() runs; restore it so UnlockReleaseBuffer() releases c.buf0 cleanly. */
-		if (InterruptHoldoffCount < holdoff)
-			InterruptHoldoffCount = holdoff;
-		sift_fsm_ctx_close(&c);
+		sift_extension_release(rel);
+		if (buf0 != InvalidBuffer)
+		{
+			/* errfinish() zeroes InterruptHoldoffCount before PG_FINALLY() runs; restore it so UnlockReleaseBuffer() releases Block 0 cleanly. */
+			InterruptHoldoffCount = Max(InterruptHoldoffCount, holdoff);
+			sift_fsm_ctx_close(&(FsmCtx) {.rel = rel,.buf0 = buf0});
+		}
 	}
 	PG_END_TRY();
+	if (note_orphans)
+		sift_fsm_note_orphans(&rel->rd_locator);
 	*out = (SiftExtent) {.start = eof,.nblocks = want_blocks};
 	if (run_out != NULL)
 		*run_out = sift_bulk_run_eligible(rel) ? sift_bulk_run_start_fresh(rel, out, 1) : NULL;

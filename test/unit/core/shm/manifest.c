@@ -188,9 +188,13 @@ dsa_get_handle(dsa_area *a)
 	return 1;
 }
 
+static bool attach_fails;
+
 dsa_area *
 dsa_attach(dsa_handle handle)
 {
+	if (attach_fails)
+		ereport(ERROR, (errcode(ERRCODE_INTERNAL_ERROR), errmsg("stub: the area cannot be attached")));
 	return (dsa_area *) &allocs;
 }
 
@@ -575,7 +579,7 @@ test_build_exit_released(void)
 	if (sigsetjmp(exit_jmp, 0) == 0)
 		publish_build(NULL);
 	SIFT_CHECK(!exit_in_alloc);
-	SIFT_CHECK(sift_shm_area_attach(table, true) != NULL);
+	SIFT_CHECK(sift_shm_area_attach(table, SIFT_SHM_AREA_CREATE) != NULL);
 	SIFT_CHECKF(sift_shm_manifest_publish(&build_meta, &spec) && snap_of(&build_meta.locator) != InvalidDsaPointer,
 				"a builder that exited keeps the next reader of the version from making its snapshot");
 }
@@ -732,6 +736,37 @@ test_invalidate_unattached_raises_nothing(void)
 }
 
 static void
+forget_meta(void *arg)
+{
+	sift_shm_manifest_forget(&((SiftShmIndexMeta *) arg)->locator);
+}
+
+/* The abort of a transaction in a backend that holds no area attaches none: an attach that would raise anything (not only a shortage) is never tried, and claim_lock is let go */
+static void
+test_forget_attaches_nothing(void)
+{
+	SiftShmIndexMeta m = meta_of(23, 20903, 3);
+	SiftShmIndexMeta out;
+	dsa_area   *held;
+	bool		raised;
+
+	SIFT_CHECK(published_snap(&m));
+	held = area;
+	area = NULL;
+	attach_fails = true;
+	pgshim_error_hook = throw_error;
+	raised = raises(forget_meta, &m);
+	pgshim_error_hook = NULL;
+	attach_fails = false;
+	SIFT_CHECKF(!raised && area == NULL, "the abort of a transaction attached the area");
+	SIFT_CHECKF(!claim_held(), "the abort of a transaction holds claim_lock");
+	SIFT_CHECKF(!sift_shm_manifest_peek(&m.locator, &out) && snap_of(&m.locator) != InvalidDsaPointer, "the dead slot is served or lost its snapshot");
+	area = held;
+	sift_shm_manifest_invalidate(&m.locator, false);
+	SIFT_CHECKF(snap_of(&m.locator) == InvalidDsaPointer, "a writer with the area retires the snapshot of the dead slot");
+}
+
+static void
 test_hold_evicts_victim_snapshot(void)
 {
 	RelFileLocator target = {.spcOid = 1,.dbOid = 1,.relNumber = 77000};
@@ -776,7 +811,7 @@ main(void)
 {
 	SIFT_CHECK(sift_shm_registry() != NULL);
 	test_unattached_writer_retires_in_area();
-	SIFT_CHECK(sift_shm_area_attach(table, true) != NULL);
+	SIFT_CHECK(sift_shm_area_attach(table, SIFT_SHM_AREA_CREATE) != NULL);
 	test_one_snapshot_per_version();
 	test_slot_refuses_same_version();
 	test_retire_is_fifo();
@@ -796,6 +831,7 @@ main(void)
 	test_failed_drop_releases_claim();
 	test_hold_same_slot_ignores_drop_fail();
 	test_invalidate_unattached_raises_nothing();
+	test_forget_attaches_nothing();
 #endif
 	return sift_check_summary();
 }

@@ -12,6 +12,7 @@
 #include "miscadmin.h"
 #include "postmaster/bgworker.h"
 #include "postmaster/interrupt.h"
+#include "storage/condition_variable.h"
 #include "storage/ipc.h"
 #include "storage/latch.h"
 #include "storage/lmgr.h"
@@ -19,6 +20,7 @@
 #include "storage/procarray.h"
 #include "tcop/tcopprot.h"
 #include "utils/guc.h"
+#include "utils/wait_event.h"
 
 #include "col/dsmreg.h"
 #include "core/compat.h"
@@ -347,16 +349,21 @@ paced_step(const SiftMaintClaim *claim, void *arg)
 	return stepper(claim, arg);
 }
 
-/* The recovery of the main loop of a PostgreSQL background worker from an ERROR, in or out of a transaction: reported, its locks let go, and the loop goes on in its own context cx */
+/*
+ * The recovery of the main loop of a PostgreSQL background worker from an ERROR, in or out of a transaction: its lightweight locks, sleep and wait event let go before the report
+ * (which may wait), the transaction aborted, and the error state flushed once nothing refers to it; the loop goes on in its own context cx
+ */
 static void
 recover_from_error(MemoryContext cx)
 {
 	HOLD_INTERRUPTS();
-	MemoryContextSwitchTo(cx);
-	EmitErrorReport();
-	FlushErrorState();
-	AbortOutOfAnyTransaction();
 	LWLockReleaseAll();
+	ConditionVariableCancelSleep();
+	pgstat_report_wait_end();
+	EmitErrorReport();
+	AbortOutOfAnyTransaction();
+	MemoryContextSwitchTo(cx);
+	FlushErrorState();
 	RESUME_INTERRUPTS();
 }
 
@@ -365,7 +372,7 @@ static int
 run_guarded(SiftMaintShmem *m, Oid db, bool *yielded)
 {
 	MemoryContext cx = CurrentMemoryContext;
-	int			n = 0;
+	int volatile n = 0;
 
 	PG_TRY();
 	{
