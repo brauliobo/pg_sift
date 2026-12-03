@@ -390,6 +390,9 @@ put_chunk(const SiftScopeSection *raw_obj, SiftScopeWrite *out, uint64 start, ui
 	*patch = (ScopeSubIndexPatch) {0};
 	if (rlen == 0)
 		return 0;
+#ifdef SIFT_TESTING
+	sift_f2_scope_chunk_stats.last_total_chunks++;
+#endif
 	if (can_reuse && old != NULL && old_len > 0)
 	{
 		*crc = raw_range_crc(raw_obj, start, rlen);
@@ -420,6 +423,9 @@ put_chunk(const SiftScopeSection *raw_obj, SiftScopeWrite *out, uint64 start, ui
 				}
 				pfree(buf);
 			}
+#ifdef SIFT_TESTING
+			sift_f2_scope_chunk_stats.last_reused_chunks++;
+#endif
 			return old_len;
 		}
 	}
@@ -592,6 +598,10 @@ sift_scope_ctree_pack(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 	ScopeSubIndexPatch patches[2 * SIFT_SCOPE_CTREE_MAX_CHUNKS + 3];
 	uint32		npatches = 0;
 
+#ifdef SIFT_TESTING
+	sift_f2_scope_chunk_stats.last_reused_chunks = 0;
+	sift_f2_scope_chunk_stats.last_total_chunks = 0;
+#endif
 	nspans = sift_scope_plane_spans(raw_obj, spans);
 	SIFT_INVARIANT(nspans >= 0, "scope summary: invalid chunk layout");
 	raw_read(raw_obj, raw_obj->len - sizeof(tr), sizeof(tr), &tr);
@@ -766,6 +776,9 @@ sift_scope_ctree_pack(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 				chunks[0].cold_crc = 0;
 				cth.cold_stream_off = out->len;
 				packed_compact = true;
+#ifdef SIFT_TESTING
+				sift_f2_scope_chunk_stats.last_total_chunks = 1;
+#endif
 			}
 			pfree(compact.data);
 		}

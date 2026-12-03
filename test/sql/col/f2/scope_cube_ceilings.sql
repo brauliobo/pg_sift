@@ -13,9 +13,9 @@ CREATE TABLE grp_map (
 ) WITH (autovacuum_enabled = false);
 
 INSERT INTO grp_map
-SELECT m, 1 + (m - 1) / 15 FROM generate_series(1, 300) m
+SELECT m, 1 + (m - 1) / 2 FROM generate_series(1, 40) m
 UNION
-SELECT m, 1 + ((m - 1) / 15 + 1) % 20 FROM generate_series(1, 300) m WHERE m % 12 = 0;
+SELECT m, 1 + ((m - 1) / 2 + 1) % 20 FROM generate_series(1, 40) m WHERE m % 4 = 0;
 
 CREATE TABLE facts (
 	id int PRIMARY KEY,
@@ -30,13 +30,13 @@ CREATE TABLE facts (
 INSERT INTO facts
 SELECT
 	i,
-	1 + (i - 1) % 300,
-	timestamptz '2023-01-01 00:00:00+00' + ((i % 24) || ' months')::interval + ((i % 25) || ' days')::interval,
+	1 + (i - 1) % 40,
+	timestamptz '2024-01-01 00:00:00+00' + (((i / 40) % 4) || ' months')::interval + ((i % 25) || ' days')::interval,
 	CASE WHEN i % 20 = 0 THEN timestamptz '2025-01-01 00:00:00+00' ELSE NULL END,
 	'kind_' || lpad((i % 24)::text, 2, '0'),
 	'code_' || lpad((i % 60)::text, 3, '0'),
 	(i % 90) + 1
-FROM generate_series(1, 4800) i;
+FROM generate_series(1, 20000) i;
 
 CREATE TABLE facts_heap (LIKE facts INCLUDING ALL) WITH (autovacuum_enabled = false);
 INSERT INTO facts_heap SELECT * FROM facts;
@@ -62,8 +62,8 @@ SELECT count(*) AS problems_tfl0 FROM sift.check('facts_s', heapallindexed => tr
 SELECT
 	nkeys = 20 AS has_20_groups,
 	(regexp_match(sift._test_f2_scope_info('facts_s', 0), 'dict:([0-9]+)'))[1]::bigint > 0 AS has_dict,
-	((('x' || lpad((regexp_match(sift._test_f2_scope_info('facts_s', 0), 'flags=([0-9a-f]+)'))[1], 8, '0'))::bit(32)::int) & 512) <> 0 AS has_dual_excl,
-	((('x' || lpad((regexp_match(sift._test_f2_scope_info('facts_s', 0), 'flags=([0-9a-f]+)'))[1], 8, '0'))::bit(32)::int) & 1024) <> 0 AS has_entity_month
+	((('x' || lpad((regexp_match(sift._test_f2_scope_info('facts_s', 0), 'flags=([0-9a-f]+)'))[1], 8, '0'))::bit(32)::int) & 16384) <> 0 AS has_dual_excl,
+	((('x' || lpad((regexp_match(sift._test_f2_scope_info('facts_s', 0), 'flags=([0-9a-f]+)'))[1], 8, '0'))::bit(32)::int) & 32768) <> 0 AS has_entity_month
 FROM sift.scope_stats('facts_s');
 
 CREATE FUNCTION check_facts_parity() RETURNS boolean LANGUAGE plpgsql AS $$
@@ -113,25 +113,28 @@ END $$;
 SELECT check_facts_parity() AS parity_after_tfl0_build;
 
 -- 2. Refresh (VACUUM) with new dict entries, pair edits, excluded rows, and entity_month merge.
-INSERT INTO grp_map SELECT m, 21 FROM generate_series(1, 20) m ON CONFLICT DO NOTHING;
-DELETE FROM grp_map WHERE item_id BETWEEN 40 AND 45 AND grp_id <> 21;
+INSERT INTO grp_map SELECT m, 21 FROM generate_series(1, 10) m ON CONFLICT DO NOTHING;
+DELETE FROM grp_map WHERE item_id IN (25, 27, 29) AND grp_id <> 21;
 INSERT INTO facts
 SELECT
-	6000 + i,
-	1 + (i % 300),
+	30000 + i,
+	1 + (i % 40),
 	timestamptz '2025-02-01 00:00:00+00' + ((i % 20) || ' days')::interval,
 	CASE WHEN i % 15 = 0 THEN timestamptz '2025-03-01 00:00:00+00' ELSE NULL END,
 	'kind_new_' || (i % 10),
 	'code_new_' || (i % 25),
 	(i % 40) + 1
 FROM generate_series(1, 300) i;
-INSERT INTO facts_heap SELECT * FROM facts WHERE id > 6000;
+INSERT INTO facts_heap SELECT * FROM facts WHERE id > 30000;
 DELETE FROM facts WHERE id BETWEEN 50 AND 120;
 DELETE FROM facts_heap WHERE id BETWEEN 50 AND 120;
 VACUUM facts;
 
 SELECT check_facts_parity() AS parity_after_refresh;
 SELECT count(*) AS problems_after_refresh FROM sift.check('facts_s', heapallindexed => true);
+SELECT
+	((('x' || lpad((regexp_match(sift._test_f2_scope_info('facts_s', 0), 'flags=([0-9a-f]+)'))[1], 8, '0'))::bit(32)::int) & 16384) <> 0 AS has_dual_excl_after_refresh,
+	((('x' || lpad((regexp_match(sift._test_f2_scope_info('facts_s', 0), 'flags=([0-9a-f]+)'))[1], 8, '0'))::bit(32)::int) & 32768) <> 0 AS has_entity_month_after_refresh;
 
 -- 3. Multi-part parallel/fused build (H8 build_fused.c + T3-11 k-way entity_month merge).
 DROP INDEX facts_s;
@@ -147,6 +150,9 @@ CREATE INDEX facts_s ON facts USING sift_col (
 
 SELECT check_facts_parity() AS parity_after_fused_build;
 SELECT count(*) AS problems_after_fused_build FROM sift.check('facts_s', heapallindexed => true);
+SELECT
+	((('x' || lpad((regexp_match(sift._test_f2_scope_info('facts_s', 0), 'flags=([0-9a-f]+)'))[1], 8, '0'))::bit(32)::int) & 16384) <> 0 AS has_dual_excl_after_fused,
+	((('x' || lpad((regexp_match(sift._test_f2_scope_info('facts_s', 0), 'flags=([0-9a-f]+)'))[1], 8, '0'))::bit(32)::int) & 32768) <> 0 AS has_entity_month_after_fused;
 
 RESET sift.test_limits;
 RESET maintenance_work_mem;

@@ -212,4 +212,15 @@ extern bool sift_scope_read_footer_meta(const SiftScopeSection *obj, const SiftS
 extern uint16 sift_scope_partition_stream(const ScopeKeyLayout *kl, const SiftScopeSecEntry *dir, uint32 nsec,
 										  uint64 stream_start, uint64 stream_end, uint16 target, ScopeStreamSeg *segs);
 
+#ifdef SIFT_TESTING
+typedef struct SiftScopeChunkStats
+{
+	int64		last_reused_chunks;
+	int64		last_total_chunks;
+	int64		decompressed_bytes;
+} SiftScopeChunkStats;
+
+extern SiftScopeChunkStats sift_f2_scope_chunk_stats;
+#endif
+
 #endif							/* SIFT_F2_SCOPE_CHUNK_TREE_H */
