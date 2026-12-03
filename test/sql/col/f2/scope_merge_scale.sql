@@ -232,7 +232,91 @@ SELECT :cic_nparts >= 6 AS cic_parts_ge_6,
        :cic_temp_bytes <= :cic_parts_bytes * 3 AS cic_temp_bounded,
        (SELECT count(*) FROM sift.check('facts_scale_cic_idx', heapallindexed => true)) AS cic_check_problems;
 
+SELECT pg_temp.info('facts_scale_cic_idx', 'fused') AS fused_before_scale,
+       pg_temp.info('facts_scale_cic_idx', 'declined') AS declined_before_scale,
+       pg_temp.info('facts_scale_cic_idx', 'reread_granules') AS reread_before_scale \gset
 DROP INDEX facts_scale_cic_idx;
+
+-- 3. 2-point scale-law assertion (N = 64 keys vs 4N = 256 keys, DUAL_EXCL + multi-dim + 12 map measures):
+--    proves O(1 key) streaming merge memory (merge_peak_4N <= 1.5 * merge_peak_N) and bounded
+--    worker stage temp (ambuild_temp_bytes / part_bytes <= 2.0) under forced parallel spill.
+CREATE TABLE entity_groups_64 (
+	entity_id int NOT NULL,
+	group_id int NOT NULL,
+	PRIMARY KEY (entity_id, group_id)
+) WITH (autovacuum_enabled = false);
+INSERT INTO entity_groups_64
+SELECT e, 1 + ((e - 1) * 64) / 1000 FROM generate_series(1, 1000) e
+UNION
+SELECT e, 1 + (((e - 1) * 64) / 1000 + 1) % 64 FROM generate_series(1, 1000) e WHERE e % 5 = 0;
+
+CREATE TABLE entity_groups_256 (
+	entity_id int NOT NULL,
+	group_id int NOT NULL,
+	PRIMARY KEY (entity_id, group_id)
+) WITH (autovacuum_enabled = false);
+INSERT INTO entity_groups_256
+SELECT e, 1 + ((e - 1) * 256) / 1000 FROM generate_series(1, 1000) e
+UNION
+SELECT e, 1 + (((e - 1) * 256) / 1000 + 1) % 256 FROM generate_series(1, 1000) e WHERE e % 5 = 0;
+VACUUM (FREEZE, ANALYZE) entity_groups_64, entity_groups_256;
+
+SET max_parallel_maintenance_workers = 2;
+SET min_parallel_table_scan_size = 0;
+SET maintenance_work_mem = '4MB';
+
+CREATE INDEX facts_scale_n64_idx ON facts USING sift_col (
+	id, entity_id, event_date, deleted_at,
+	kind_id, val1, note, items, metrics
+) WITH (
+	key_order = 'entity_id, event_date',
+	paths = 'items[]{kind text}, metrics.* float8',
+	buckets = 'metrics.*: [4.0, 8.0]',
+	scope = 'group_id: entity_id -> entity_groups_64(entity_id, group_id)',
+	track_changes = 'ctid'
+);
+SELECT pg_temp.info('facts_scale_n64_idx', 'keys') AS keys_n,
+       pg_temp.info('facts_scale_n64_idx', 'fused') AS fused_n,
+       pg_temp.info('facts_scale_n64_idx', 'declined') AS declined_n,
+       pg_temp.info('facts_scale_n64_idx', 'reread_granules') AS reread_n,
+       pg_temp.info('facts_scale_n64_idx', 'merge_peak_bytes') AS peak_n,
+       (('x' || lpad((regexp_match(sift._test_f2_scope_info('facts_scale_n64_idx', 0), 'flags=([0-9a-f]+)'))[1], 8, '0'))::bit(32)::int & 16384) <> 0 AS dual_excl_n,
+       (SELECT ambuild_temp_bytes FROM sift._test_build_stats()) AS stage_temp_n,
+       (SELECT sum(bytes) FROM sift.parts('facts_scale_n64_idx')) AS part_bytes_n \gset
+DROP INDEX facts_scale_n64_idx;
+
+CREATE INDEX facts_scale_n256_idx ON facts USING sift_col (
+	id, entity_id, event_date, deleted_at,
+	kind_id, val1, note, items, metrics
+) WITH (
+	key_order = 'entity_id, event_date',
+	paths = 'items[]{kind text}, metrics.* float8',
+	buckets = 'metrics.*: [4.0, 8.0]',
+	scope = 'group_id: entity_id -> entity_groups_256(entity_id, group_id)',
+	track_changes = 'ctid'
+);
+SELECT pg_temp.info('facts_scale_n256_idx', 'keys') AS keys_4n,
+       pg_temp.info('facts_scale_n256_idx', 'fused') AS fused_4n,
+       pg_temp.info('facts_scale_n256_idx', 'declined') AS declined_4n,
+       pg_temp.info('facts_scale_n256_idx', 'reread_granules') AS reread_4n,
+       pg_temp.info('facts_scale_n256_idx', 'merge_peak_bytes') AS peak_4n,
+       (('x' || lpad((regexp_match(sift._test_f2_scope_info('facts_scale_n256_idx', 0), 'flags=([0-9a-f]+)'))[1], 8, '0'))::bit(32)::int & 16384) <> 0 AS dual_excl_4n,
+       (SELECT ambuild_temp_bytes FROM sift._test_build_stats()) AS stage_temp_4n,
+       (SELECT sum(bytes) FROM sift.parts('facts_scale_n256_idx')) AS part_bytes_4n \gset
+
+\set q_scale_4n 'SELECT f.kind_id, count(*), sum(f.val1), sum((f.metrics->>''m00'')::float8) FROM facts f JOIN entity_groups_256 g ON g.entity_id = f.entity_id WHERE g.group_id = 42 AND f.deleted_at IS NULL GROUP BY 1 ORDER BY 1'
+SELECT :keys_n = 64 AND :keys_4n = 256 AS keys_4x,
+       :'dual_excl_n'::bool AND :'dual_excl_4n'::bool AS scale_dual_excl_active,
+       :fused_n = :fused_before_scale + 1 AND :fused_4n = :fused_n + 1 AS scale_fused_both,
+       :declined_n = :declined_before_scale AND :declined_4n = :declined_before_scale AS scale_declined_zero,
+       :reread_n = :reread_before_scale AND :reread_4n = :reread_before_scale AS scale_reread_zero,
+       :peak_n > 0 AND :peak_4n > 0 AND :peak_4n * 10 <= :peak_n * 15 AS merge_peak_4n_le_1_5x,
+       :stage_temp_n > 0 AND :stage_temp_n <= :part_bytes_n * 2 AS stage_temp_n_le_2x_parts,
+       :stage_temp_4n > 0 AND :stage_temp_4n <= :part_bytes_4n * 2 AS stage_temp_4n_le_2x_parts,
+       pg_temp.plan_uses_summary(:'q_scale_4n') AND pg_temp.same_rows(:'q_scale_4n') AS scale_4n_parity;
+
+DROP INDEX facts_scale_n256_idx;
+DROP TABLE entity_groups_64, entity_groups_256;
 RESET maintenance_work_mem;
 RESET max_parallel_maintenance_workers;
 RESET min_parallel_table_scan_size;

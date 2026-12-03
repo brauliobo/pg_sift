@@ -354,26 +354,15 @@ sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const Si
 		{
 			SiftPartDesc bdesc;
 			uint64		bpart_id;
-			uint64		old_gens[SIFT_BRIDGE_MAX_OLD];
+			uint64		live_part_id;
+			SiftPartDesc old_parts[SIFT_BRIDGE_MAX_OLD];
 			uint64		new_gens[SIFT_BRIDGE_MAX_NEW];
 			uint32		nold = 0,
 						nnew = 0;
 
-			if (!sift_f2s_bridge_lookup(p->rel, e->part_gen, &bdesc, &bpart_id, old_gens, &nold, new_gens, &nnew))
+			if (!sift_f2s_bridge_lookup(p->rel, e->part_gen, &bdesc, &bpart_id, old_parts, &nold, new_gens, &nnew))
 				return e->part_gen;
-			/* Bail safely if any input part compacted with e->part_gen was not named by the summary */
-			if (!meta_map_init)
-			{
-				sift_f2s_meta_map(m, &meta_map);
-				meta_map_init = true;
-			}
-			for (uint32 o = 0; o < nold; o++)
-			{
-				uint32		oat;
-
-				if (!sift_f2s_gen_map_find(&meta_map, old_gens[o], &oat))
-					return e->part_gen;
-			}
+			live_part_id = bpart_id;
 			/* Bail safely if any replacement part is missing from the manifest (e.g. double compaction) or has a folded DV */
 			for (uint32 n = 0; n < nnew; n++)
 			{
@@ -387,9 +376,41 @@ sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const Si
 				nj = (int) plan_where[2 * nat + 1];
 				if (plan->partlists[nk].parts[nj].dv_blk != InvalidBlockNumber)
 					return e->part_gen;
+				live_part_id = plan->partitions[nk].part_id;
+			}
+			if (nnew == 0)
+			{
+				bool		have_part = false;
+
+				for (int pk = 0; pk < plan->npartitions && !have_part; pk++)
+					have_part = plan->partitions[pk].part_id == live_part_id;
+				if (!have_part)
+					return e->part_gen;
+			}
+			/* Check any unnamed input parts compacted alongside e->part_gen: none may still be in plan */
+			if (!meta_map_init)
+			{
+				sift_f2s_meta_map(m, &meta_map);
+				meta_map_init = true;
+			}
+			for (uint32 o = 0; o < nold; o++)
+			{
+				uint32		oat;
+
+				if (!sift_f2s_gen_map_find(&meta_map, old_parts[o].part_gen, &oat) &&
+					sift_f2s_gen_map_find(&plan_map, old_parts[o].part_gen, &oat))
+					return e->part_gen;
 			}
 			sift_f2s_bridge_mark_replacements(p, GetMemoryChunkContext(p), new_gens, nnew);
-			(void) sift_f2s_parts_add(p, &bdesc, bpart_id, e->base_granule_idx, e->ngranules);
+			/* Feed unnamed pre-compaction inputs into add_unnamed_parts so skipping new_gens never drops their rows */
+			for (uint32 o = 0; o < nold; o++)
+			{
+				uint32		oat;
+
+				if (!sift_f2s_gen_map_find(&meta_map, old_parts[o].part_gen, &oat))
+					sift_f2s_bridge_mark_unnamed(p, GetMemoryChunkContext(p), &old_parts[o], live_part_id);
+			}
+			(void) sift_f2s_parts_add(p, &bdesc, live_part_id, e->base_granule_idx, e->ngranules);
 			continue;
 		}
 		k = (int) plan_where[2 * at];

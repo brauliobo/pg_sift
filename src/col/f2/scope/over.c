@@ -743,37 +743,37 @@ sift_f2s_stored_visibility(SiftF2ScopeParts *p, const SiftManifestRead *mr)
 	slots_unseen_lazy(p, mr);
 }
 
+static void
+add_unnamed_slot(SiftF2ScopeParts *p, const SiftPartDesc *d, uint64 part_id)
+{
+	SiftPart   *part = d->ngranules == 0 ? sift_part_open_desc(p->rel, d, (uint32) part_id) : NULL;
+	uint32		ng = part != NULL ? part->hdr.ngranules : d->ngranules;
+
+	if (ng == 0)
+		return;
+	if (p->n + p->nadd == p->cap)
+		p->s = repalloc(p->s, (p->cap = Max(p->cap * 2, 16)) * sizeof(SiftF2ScopeSlot));
+	p->s[p->n + p->nadd++] = (SiftF2ScopeSlot) {.part_gen = d->part_gen,.part_id = part_id,.d = *d,.ng = ng,.part = part};
+}
+
 /* The parts of the manifest the summary does not name, after the ones it does */
 static void
 add_unnamed_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const SiftScopeMeta *m)
 {
 	SiftGenMap	named;
+	uint32		nbu = 0,
+				at;
+	const SiftBridgeUnnamed *bu;
 
 	sift_f2s_meta_map(m, &named);
 	for (int k = 0; k < plan->npartitions; k++)
-	{
-		const int	np = plan->partlists[k].nparts;
-		const SiftPartDesc *parts = plan->partlists[k].parts;
-
-		for (int j = 0; j < np; j++)
-		{
-			SiftPart   *part = NULL;
-			uint32		at,
-						ng = parts[j].ngranules;
-
-			if (sift_f2s_gen_map_find(&named, parts[j].part_gen, &at) || sift_f2s_bridge_is_replacement(p, parts[j].part_gen))
-				continue;
-			if (ng == 0)
-			{
-				part = sift_part_open_desc(p->rel, &parts[j], (uint32) plan->partitions[k].part_id);
-				if ((ng = part->hdr.ngranules) == 0)
-					continue;
-			}
-			if (p->n + p->nadd == p->cap)
-				p->s = repalloc(p->s, (p->cap = Max(p->cap * 2, 16)) * sizeof(SiftF2ScopeSlot));
-			p->s[p->n + p->nadd++] = (SiftF2ScopeSlot) {.part_gen = parts[j].part_gen,.part_id = plan->partitions[k].part_id,.d = parts[j],.ng = ng,.part = part};
-		}
-	}
+		for (int j = 0; j < plan->partlists[k].nparts; j++)
+			if (!sift_f2s_gen_map_find(&named, plan->partlists[k].parts[j].part_gen, &at) &&
+				!sift_f2s_bridge_is_replacement(p, plan->partlists[k].parts[j].part_gen))
+				add_unnamed_slot(p, &plan->partlists[k].parts[j], plan->partitions[k].part_id);
+	bu = sift_f2s_bridge_unnamed(p, &nbu);
+	for (uint32 i = 0; i < nbu; i++)
+		add_unnamed_slot(p, &bu[i].desc, bu[i].part_id);
 }
 
 static bool slot_paths_exact(SiftF2ScopeParts *p, SiftF2ScopeSlot *s);

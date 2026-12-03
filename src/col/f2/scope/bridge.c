@@ -228,7 +228,7 @@ sift_f2s_bridge_clear_rel(Relation rel)
 
 bool
 sift_f2s_bridge_lookup(Relation rel, uint64 old_gen, SiftPartDesc *out_desc,
-					   uint64 *out_part_id, uint64 *out_old_gens, uint32 *out_nold,
+					   uint64 *out_part_id, SiftPartDesc *out_old_parts, uint32 *out_nold,
 					   uint64 *out_new_gens, uint32 *out_nnew)
 {
 	BridgeShm  *s = bridge_get();
@@ -265,8 +265,7 @@ sift_f2s_bridge_lookup(Relation rel, uint64 old_gen, SiftPartDesc *out_desc,
 					*out_desc = e->old_parts[j];
 					*out_part_id = e->part_id;
 					*out_nold = e->nold;
-					for (uint32 k = 0; k < e->nold; k++)
-						out_old_gens[k] = e->old_parts[k].part_gen;
+					memcpy(out_old_parts, e->old_parts, e->nold * sizeof(SiftPartDesc));
 					*out_nnew = e->nnew;
 					if (e->nnew > 0)
 						memcpy(out_new_gens, e->new_gens, e->nnew * sizeof(uint64));
@@ -296,7 +295,7 @@ sift_f2s_bridge_lookup(Relation rel, uint64 old_gen, SiftPartDesc *out_desc,
 	return false;
 }
 
-/* ---- Per-query backend-local skip set for replacement part_gens ---- */
+/* ---- Per-query backend-local skip set for replacement part_gens and bridged unnamed inputs ---- */
 
 typedef struct BridgeSkipSet
 {
@@ -304,6 +303,9 @@ typedef struct BridgeSkipSet
 	uint64	   *gens;
 	uint32		n;
 	uint32		cap;
+	SiftBridgeUnnamed *unnamed;
+	uint32		nunnamed;
+	uint32		unnamed_cap;
 	MemoryContextCallback cb;
 	struct BridgeSkipSet *next;
 } BridgeSkipSet;
@@ -327,29 +329,32 @@ skip_unlink(void *arg)
 	}
 }
 
+static BridgeSkipSet *
+skip_set_get(const void *owner, MemoryContext cx)
+{
+	BridgeSkipSet *set;
+
+	for (set = skip_head; set != NULL; set = set->next)
+		if (set->owner == owner)
+			return set;
+	set = MemoryContextAllocZero(cx, sizeof(*set));
+	set->owner = owner;
+	set->cb.func = skip_unlink;
+	set->cb.arg = set;
+	MemoryContextRegisterResetCallback(cx, &set->cb);
+	set->next = skip_head;
+	skip_head = set;
+	return set;
+}
+
 void
 sift_f2s_bridge_mark_replacements(const void *owner, MemoryContext cx, const uint64 *new_gens, uint32 nnew)
 {
-	BridgeSkipSet *set = NULL;
+	BridgeSkipSet *set;
 
 	if (nnew == 0)
 		return;
-	for (BridgeSkipSet *it = skip_head; it != NULL; it = it->next)
-		if (it->owner == owner)
-		{
-			set = it;
-			break;
-		}
-	if (set == NULL)
-	{
-		set = MemoryContextAllocZero(cx, sizeof(*set));
-		set->owner = owner;
-		set->cb.func = skip_unlink;
-		set->cb.arg = set;
-		MemoryContextRegisterResetCallback(cx, &set->cb);
-		set->next = skip_head;
-		skip_head = set;
-	}
+	set = skip_set_get(owner, cx);
 	for (uint32 i = 0; i < nnew; i++)
 	{
 		bool		dup = false;
@@ -386,4 +391,35 @@ sift_f2s_bridge_is_replacement(const void *owner, uint64 part_gen)
 		return false;
 	}
 	return false;
+}
+
+void
+sift_f2s_bridge_mark_unnamed(const void *owner, MemoryContext cx, const SiftPartDesc *desc, uint64 part_id)
+{
+	BridgeSkipSet *set = skip_set_get(owner, cx);
+
+	for (uint32 j = 0; j < set->nunnamed; j++)
+		if (set->unnamed[j].desc.part_gen == desc->part_gen)
+			return;
+	if (set->nunnamed == set->unnamed_cap)
+	{
+		set->unnamed_cap = Max(set->unnamed_cap * 2, 8);
+		set->unnamed = set->unnamed == NULL
+			? MemoryContextAlloc(cx, set->unnamed_cap * sizeof(SiftBridgeUnnamed))
+			: repalloc(set->unnamed, set->unnamed_cap * sizeof(SiftBridgeUnnamed));
+	}
+	set->unnamed[set->nunnamed++] = (SiftBridgeUnnamed) {.desc = *desc,.part_id = part_id};
+}
+
+const SiftBridgeUnnamed *
+sift_f2s_bridge_unnamed(const void *owner, uint32 *n)
+{
+	for (BridgeSkipSet *it = skip_head; it != NULL; it = it->next)
+		if (it->owner == owner)
+		{
+			*n = it->nunnamed;
+			return it->unnamed;
+		}
+	*n = 0;
+	return NULL;
 }
