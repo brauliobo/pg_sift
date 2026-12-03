@@ -300,6 +300,18 @@ noop_mcxt_delete(MemoryContext cx)
 #define MemoryContextSwitchTo(cx) noop_mcxt_switch(cx)
 #define MemoryContextDelete(cx) noop_mcxt_delete(cx)
 
+static void *
+bc_standalone_alloc(Size sz)
+{
+	return malloc(sz);
+}
+
+static void
+bc_standalone_free(void *p)
+{
+	free(p);
+}
+
 #include "core/shm/block_cache.c"
 #include "core/shm/dhash.c"
 #include "core/shm/tid_dyn.c"
@@ -332,7 +344,7 @@ bc_worker(void *arg)
 		SiftShmBlockPin pin;
 		uint8		expected_byte = (uint8) ((r ^ b ^ kind) & 0xFF);
 
-		sift_shm_block_key_init(&key, &loc, kind, 1, b, 0, 0);
+		sift_shm_block_key_init(&key, &loc, 1, b, 0, (uint8) kind, 0);
 
 		if (sift_shm_block_cache_get(&key, &pin))
 		{
@@ -387,6 +399,28 @@ test_block_cache_64t(void)
 	SIFT_CHECKF(st.hits > 0 && st.live_entries > 0, "block_cache served shared hits across 64 threads (hits=%llu entries=%llu)",
 				(unsigned long long) st.hits, (unsigned long long) st.live_entries);
 
+	/* Verify fork_num uniqueness: fork 0 and fork 1 on the same rel/block never collide */
+	{
+		RelFileLocator loc = {.spcOid = 1663,.dbOid = 5,.relNumber = 99999};
+		SiftShmBlockKey k0,
+					k1;
+		SiftShmBlockPin p0,
+					p1;
+		uint8		b0[64],
+					b1[64];
+
+		memset(b0, 0xA5, sizeof(b0));
+		memset(b1, 0x5A, sizeof(b1));
+		sift_shm_block_key_init_fork(&k0, &loc, 1, 7, 0, SIFT_SHM_BLK_CHUNK, 0, 0);
+		sift_shm_block_key_init_fork(&k1, &loc, 1, 7, 0, SIFT_SHM_BLK_CHUNK, 1, 0);
+		SIFT_CHECK(sift_shm_block_cache_put_or_get(&k0, b0, sizeof(b0), 0, 0, &p0));
+		SIFT_CHECK(sift_shm_block_cache_put_or_get(&k1, b1, sizeof(b1), 0, 0, &p1));
+		SIFT_CHECK(((const uint8 *) p0.data)[0] == 0xA5);
+		SIFT_CHECK(((const uint8 *) p1.data)[0] == 0x5A);
+		sift_shm_block_cache_unpin(&p0);
+		sift_shm_block_cache_unpin(&p1);
+	}
+
 	/* Evict half and then invalidate entire DB -> must return to 0 entries and 0 bytes */
 	SIFT_CHECK(sift_shm_block_cache_evict_bytes(st.live_bytes / 2) > 0);
 	sift_shm_block_cache_invalidate_db(5);
@@ -413,12 +447,19 @@ typedef struct DhVal
 } DhVal;
 
 static void
-dh_init_val(void *val, void *arg)
+dh_touch_cb(void *val, bool created, void *arg)
 {
 	DhVal	   *v = val;
+	Oid			rel = *(const Oid *) arg;
 
-	pg_atomic_init_u32(&v->touches, 0);
-	v->rel = *(const Oid *) arg;
+	if (created)
+	{
+		pg_atomic_init_u32(&v->touches, 0);
+		v->rel = rel;
+		pg_atomic_fetch_add_u64(&dh_created, 1);
+	}
+	SIFT_CHECK(v->rel == rel);
+	pg_atomic_fetch_add_u32(&v->touches, 1);
 }
 
 static void *
@@ -434,13 +475,8 @@ dh_worker(void *arg)
 		Oid			rel = (Oid) (50000 + tid * DH_RELS_PER_THREAD + i);
 		RelFileLocator key = {.spcOid = 1663,.dbOid = 7,.relNumber = rel};
 		uint64		h = sift_fmix64(sift_fold64(((uint64) key.dbOid << 32) | key.spcOid, key.relNumber));
-		bool		created = false;
-		DhVal	   *v = sift_shm_dhash_find_or_insert(&loc, &key, h, dh_init_val, &rel, &created);
 
-		SIFT_CHECK(v != NULL && v->rel == rel);
-		if (created)
-			pg_atomic_fetch_add_u64(&dh_created, 1);
-		pg_atomic_fetch_add_u32(&v->touches, 1);
+		SIFT_CHECK(sift_shm_dhash_mutate(&loc, &key, h, true, dh_touch_cb, &rel, NULL));
 	}
 	return NULL;
 }
@@ -469,11 +505,193 @@ test_dhash_64t(void)
 		Oid			rel = (Oid) (50000 + k);
 		RelFileLocator key = {.spcOid = 1663,.dbOid = 7,.relNumber = rel};
 		uint64		h = sift_fmix64(sift_fold64(((uint64) key.dbOid << 32) | key.spcOid, key.relNumber));
-		DhVal	   *v = sift_shm_dhash_find(&main_loc, &key, h);
+		DhVal		v;
 
-		SIFT_CHECK(v != NULL && v->rel == rel && pg_atomic_read_u32(&v->touches) == 1);
+		SIFT_CHECK(sift_shm_dhash_lookup_copy(&main_loc, &key, h, &v));
+		SIFT_CHECK(v.rel == rel && pg_atomic_read_u32(&v.touches) == 1);
 	}
 	printf("dhash 64t: %llu distinct relations verified with 0 collisions\n", (unsigned long long) total_rels);
+}
+
+/* ---------- 2b. 64-thread concurrent put/take/pin/delete (0 duplicate pops, 0 UAF) ---------- */
+
+#define TAKE_KEYS		8
+#define TAKE_PER_THREAD 128
+#define TAKE_TOTAL_BLKS (NTHREADS * TAKE_PER_THREAD)
+#define TAKE_CAP		32
+
+typedef struct TakeBucketVal
+{
+	uint32		n;
+	BlockNumber blks[TAKE_CAP];
+} TakeBucketVal;
+
+static SiftShmDHashCtrl take_ctrl;
+static pg_atomic_uint32 take_seen[TAKE_TOTAL_BLKS];
+static pg_atomic_uint64 take_dup_errors;
+static pg_atomic_uint64 take_corrupt_errors;
+static pg_atomic_uint64 take_popped_total;
+
+static void
+take_init_val(void *val, void *arg)
+{
+	memset(val, 0, sizeof(TakeBucketVal));
+}
+
+typedef struct TakePushArg
+{
+	BlockNumber blk;
+	bool		pushed;
+} TakePushArg;
+
+static void
+take_push_cb(void *val, bool created, void *arg)
+{
+	TakeBucketVal *v = val;
+	TakePushArg *a = arg;
+
+	if (created)
+		memset(v, 0, sizeof(*v));
+	if (v->n >= TAKE_CAP)
+	{
+		a->pushed = false;
+		return;
+	}
+	v->blks[v->n++] = a->blk;
+	a->pushed = true;
+}
+
+static void
+take_record_bucket(const TakeBucketVal *pop)
+{
+	if (pop->n > TAKE_CAP)
+	{
+		pg_atomic_fetch_add_u64(&take_corrupt_errors, 1);
+		return;
+	}
+	for (uint32 j = 0; j < pop->n; j++)
+	{
+		if (pop->blks[j] >= TAKE_TOTAL_BLKS)
+			pg_atomic_fetch_add_u64(&take_corrupt_errors, 1);
+		else if (pg_atomic_fetch_add_u32(&take_seen[pop->blks[j]], 1) != 0)
+			pg_atomic_fetch_add_u64(&take_dup_errors, 1);
+		pg_atomic_fetch_add_u64(&take_popped_total, 1);
+	}
+}
+
+static void *
+take_worker(void *arg)
+{
+	int			tid = (int) (intptr_t) arg;
+	SiftShmDHashLocal loc = {0};
+
+	tls_procno = tid;
+	SIFT_CHECK(sift_shm_dhash_attach(&loc, &take_ctrl, true, "test take"));
+	for (int i = 0; i < TAKE_PER_THREAD; i++)
+	{
+		BlockNumber blk = (BlockNumber) (tid * TAKE_PER_THREAD + i);
+		uint32		kidx = (uint32) ((tid + i) % TAKE_KEYS);
+		RelFileLocator key = {.spcOid = 1663,.dbOid = 11,.relNumber = (Oid) (90000 + kidx)};
+		uint64		h = sift_fmix64(sift_fold64(((uint64) key.dbOid << 32) | key.spcOid, key.relNumber));
+
+		for (;;)
+		{
+			TakePushArg pa = {.blk = blk,.pushed = false};
+
+			(void) sift_shm_dhash_mutate(&loc, &key, h, true, take_push_cb, &pa, NULL);
+			if (pa.pushed)
+				break;
+			/* Bucket full: atomically take the whole bucket under shard lock to drain */
+			{
+				TakeBucketVal pop;
+
+				if (sift_shm_dhash_take(&loc, &key, h, &pop))
+					take_record_bucket(&pop);
+			}
+		}
+
+		/* Exercise concurrent pin/unpin alongside take/delete on a separate pinned key range */
+		if ((i & 7) == 0)
+		{
+			RelFileLocator pinkey = {.spcOid = 1663,.dbOid = 12,.relNumber = (Oid) (91000 + kidx)};
+			uint64		pinh = sift_fmix64(sift_fold64(((uint64) pinkey.dbOid << 32) | pinkey.spcOid, pinkey.relNumber));
+			SiftShmDHashPin pin;
+
+			if (sift_shm_dhash_pin_or_insert(&loc, &pinkey, pinh, take_init_val, NULL, &pin, NULL))
+			{
+				const TakeBucketVal *v = (const TakeBucketVal *) pin.val;
+
+				if (v->n > TAKE_CAP)
+					pg_atomic_fetch_add_u64(&take_corrupt_errors, 1);
+				if ((i & 15) == 0)
+					(void) sift_shm_dhash_delete(&loc, &pinkey, pinh);
+				/* Memory must remain valid until unpin even if deleted above! */
+				if (v->n > TAKE_CAP)
+					pg_atomic_fetch_add_u64(&take_corrupt_errors, 1);
+				sift_shm_dhash_unpin(&loc, &pin);
+			}
+		}
+
+		/* Atomically take from another key to stress concurrent put/take/delete races */
+		{
+			uint32		pidx = (uint32) ((tid * 3 + i + 1) % TAKE_KEYS);
+			RelFileLocator pkey = {.spcOid = 1663,.dbOid = 11,.relNumber = (Oid) (90000 + pidx)};
+			uint64		ph = sift_fmix64(sift_fold64(((uint64) pkey.dbOid << 32) | pkey.spcOid, pkey.relNumber));
+			TakeBucketVal pop;
+
+			if (sift_shm_dhash_take(&loc, &pkey, ph, &pop))
+				take_record_bucket(&pop);
+		}
+	}
+	return NULL;
+}
+
+static void
+test_dhash_concurrent_take_64t(void)
+{
+	pthread_t	th[NTHREADS];
+	SiftShmDHashLocal main_loc = {0};
+	uint64		missing = 0;
+
+	sift_shm_dhash_ctrl_init(&take_ctrl, 1, sizeof(RelFileLocator), sizeof(TakeBucketVal));
+	for (uint32 i = 0; i < TAKE_TOTAL_BLKS; i++)
+		pg_atomic_init_u32(&take_seen[i], 0);
+	pg_atomic_init_u64(&take_dup_errors, 0);
+	pg_atomic_init_u64(&take_corrupt_errors, 0);
+	pg_atomic_init_u64(&take_popped_total, 0);
+	SIFT_CHECK(sift_shm_dhash_attach(&main_loc, &take_ctrl, true, "test take"));
+
+	for (int i = 0; i < NTHREADS; i++)
+		SIFT_CHECK(pthread_create(&th[i], NULL, take_worker, (void *) (intptr_t) i) == 0);
+	for (int i = 0; i < NTHREADS; i++)
+		SIFT_CHECK(pthread_join(th[i], NULL) == 0);
+
+	/* Drain any remaining items */
+	for (uint32 kidx = 0; kidx < TAKE_KEYS; kidx++)
+	{
+		RelFileLocator key = {.spcOid = 1663,.dbOid = 11,.relNumber = (Oid) (90000 + kidx)};
+		uint64		h = sift_fmix64(sift_fold64(((uint64) key.dbOid << 32) | key.spcOid, key.relNumber));
+		TakeBucketVal pop;
+
+		while (sift_shm_dhash_take(&main_loc, &key, h, &pop))
+			take_record_bucket(&pop);
+	}
+	for (uint32 i = 0; i < TAKE_TOTAL_BLKS; i++)
+		if (pg_atomic_read_u32(&take_seen[i]) != 1)
+			missing++;
+	SIFT_CHECKF(pg_atomic_read_u64(&take_dup_errors) == 0,
+				"dhash concurrent take had %llu duplicate BlockNumber pops",
+				(unsigned long long) pg_atomic_read_u64(&take_dup_errors));
+	SIFT_CHECKF(pg_atomic_read_u64(&take_corrupt_errors) == 0,
+				"dhash concurrent take had %llu corruption errors",
+				(unsigned long long) pg_atomic_read_u64(&take_corrupt_errors));
+	SIFT_CHECKF(missing == 0 && pg_atomic_read_u64(&take_popped_total) == TAKE_TOTAL_BLKS,
+				"dhash concurrent take accounted for all %u unique blocks (popped=%llu missing=%llu)",
+				(unsigned) TAKE_TOTAL_BLKS,
+				(unsigned long long) pg_atomic_read_u64(&take_popped_total),
+				(unsigned long long) missing);
+	printf("dhash take 64t: %u unique BlockNumbers put/taken/pinned with 0 duplicates, 0 UAF\n",
+		   (unsigned) TAKE_TOTAL_BLKS);
 }
 
 /* ---------- 3. 64-thread dynamic TID lease scaling (> 4,096 concurrent active leases) ---------- */
@@ -520,6 +738,8 @@ test_tid_dyn_64t(void)
 	uint32		sample_sh = hash_bytes((const unsigned char *) &sample, sizeof(sample)) & (SIFT_TID_DYN_SHARDS - 1);
 
 	pg_atomic_init_u64(&tid_failures, 0);
+	/* Warm up shared dynamic lease control before spawning 64 threads */
+	sift_tid_dyn_scan_floor(sample_sh, &sample, &floor);
 	for (int i = 0; i < NTHREADS; i++)
 		SIFT_CHECK(pthread_create(&th[i], NULL, tid_worker, (void *) (intptr_t) i) == 0);
 	for (int i = 0; i < NTHREADS; i++)
@@ -552,6 +772,7 @@ main(void)
 {
 	test_block_cache_64t();
 	test_dhash_64t();
+	test_dhash_concurrent_take_64t();
 	test_tid_dyn_64t();
 	return sift_check_summary();
 }

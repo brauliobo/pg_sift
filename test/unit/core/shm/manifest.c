@@ -744,6 +744,50 @@ test_hold_evicts_victim_snapshot(void)
 	SIFT_CHECK(reserved == before_reserved);
 }
 
+static int	inv_rel_calls;
+static int	inv_db_calls;
+
+static void
+test_inv_rel(const RelFileLocator *loc)
+{
+	inv_rel_calls++;
+}
+
+static void
+test_inv_db(Oid db)
+{
+	inv_db_calls++;
+}
+
+/* Rapid rebuilds of the same locator/version must assign strictly increasing snap_uid (preventing ABA UAF on DSA address reuse) and invoke registered invalidators. */
+static void
+test_snap_uid_monotonic_aba(void)
+{
+	SiftShmIndexMeta m = meta_of(23, 21000, 1);
+	SiftShmSnapSpec spec = spec_of(1);
+	uint64		prev_uid = 0;
+
+	inv_rel_calls = inv_db_calls = 0;
+	sift_shm_manifest_register_invalidator(test_inv_rel, test_inv_db);
+	for (int round = 0; round < 16; round++)
+	{
+		SiftShmManifestSnap *s;
+		uint64		uid;
+
+		SIFT_CHECK(sift_shm_manifest_publish(&m, NULL) && sift_shm_manifest_publish(&m, &spec));
+		s = dsa_get_address(area, snap_of(&m.locator));
+		SIFT_CHECK(s != NULL);
+		uid = s->snap_uid;
+		SIFT_CHECKF(uid > prev_uid, "rebuilt manifest snapshot must have strictly increasing snap_uid (%llu > %llu)",
+					(unsigned long long) uid, (unsigned long long) prev_uid);
+		prev_uid = uid;
+		sift_shm_manifest_invalidate(&m.locator, false);
+	}
+	SIFT_CHECKF(inv_rel_calls >= 16, "registered rel invalidator ran on invalidate (%d)", inv_rel_calls);
+	sift_shm_manifest_invalidate_db(23);
+	SIFT_CHECKF(inv_db_calls >= 1, "registered db invalidator ran on invalidate_db (%d)", inv_db_calls);
+}
+
 int
 main(void)
 {
@@ -760,6 +804,7 @@ main(void)
 	test_meta_keeps_snapshot();
 	test_oom_build_released();
 	test_hold_evicts_victim_snapshot();
+	test_snap_uid_monotonic_aba();
 #ifndef __SANITIZE_THREAD__
 	/* one thread; ThreadSanitizer does not find the jmp_buf of a PG_TRY that the ERROR goes to */
 	test_failed_build_released();

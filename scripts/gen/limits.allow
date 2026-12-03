@@ -323,10 +323,11 @@ BLOOM_MAX_BYTES	maximum per-part UNIQUE Bloom filter size (col/f2/uniq/parts.c):
 SIFT_HYBRID_PART_MAX_BYTES	target upper size per split output part in multi-way hybrid compaction (512 MB in col/f2/compact/compact.h): compaction policy only, rows are identical
 SIFT_L0_SLAB_ADAPT_MAX_PAGES	adaptive async L0 slab ceiling (32 MB in col/f2/l0/slab.h): slab flushes asynchronously into micro-parts before exceeding it, never refuses writes
 SIFT_PARTLIST_DELTA_MAX_DEPTH	checkpoint interval (64 delta appends in core/f2/manifest/manifest.h) before Format 2.1 log-structured manifest writes a full snapshot page: internal compaction cadence
-SIFT_VBLK_REL_SLOTS	per-relation vblock recycle ring directory slots (table/f2/vm/recycle.c): overflow falls back to normal vblock allocation without refusing writes
+BC_MAX_SECTION_BYTES	maximum single columnar part section size cached in sift_shm_block_cache (1 MB in col/f2/part/read.c): larger sections read directly from storage without refusing queries
+SIFT_SPILL_MAX_RUNS	maximum sorted-TID BufFile spill runs per transaction (64 in table/f2/lock/spill.c): prevents unbounded temporary file count; extra locks fall back to coarse lock escalation without refusing writes
+SIFT_VBLK_MAX_RESV	per-relation concurrent checkout reservations in vblock recycle pool (64 in table/f2/vm/recycle.c): overflow falls back to normal vblock extension without refusing writes
 UNIQ_PERSIST_MAX_BYTES	maximum cached serialized UNIQUE Bloom size in shared memory (col/f2/uniq/persist.c): larger filters compute on demand without refusing writes
 UNIQ_PERSIST_MAX_WORDS	word count derived from UNIQ_PERSIST_MAX_BYTES (col/f2/uniq/persist.c): internal layout constant
-UNIQ_PERSIST_SLOTS	shared-memory slots for persistent per-part UNIQUE Bloom cache (col/f2/uniq/persist.c): LRU eviction on fill, misses rebuild from part
 WAL_REL_SLOTS	per-relation write-rate tracking slots in maintenance pacer (64 in core/maint/pacer.c): hash collisions conservatively share WAL boost state without refusing statements
 BAGG_MAX_AGGS	maximum aggregate slots in one composable SiftBatchAggregate node (agg/join/batch_agg.c): queries with more fall back to PostgreSQL aggregate, identical rows
 BAGG_MAX_KEYS	maximum GROUP BY keys in one composable SiftBatchAggregate node (agg/join/batch_agg.c): queries with more fall back to PostgreSQL aggregate, identical rows

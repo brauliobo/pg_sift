@@ -34,7 +34,6 @@
 #define BC_SHARDS			64U
 #define BC_INIT_BUCKETS		64U
 #define BC_MAX_BUCKETS		65536U
-#define BC_TICK_LAG			32U
 #define BC_EVICT_BATCH		16
 #define BC_EVICT_SHARD_TRIES 256
 #define BC_PAYLOAD_ALIGN	64U
@@ -112,8 +111,7 @@ BC_LOCAL bool bc_session_pins_init;
 BC_LOCAL MemoryContext bc_pin_cx;
 BC_LOCAL uint32 bc_tick_ops;
 
-static inline void
-bc_ensure_session_list(void)
+static inline void bc_ensure_session_list(void)
 {
 	if (!bc_session_pins_init)
 	{
@@ -126,18 +124,8 @@ static void bc_entry_decref(dsa_area *a, dsa_pointer dp);
 static void bc_area_leave(int code, Datum arg);
 
 #ifndef SIFT_BC_STANDALONE
-static void
-bc_resowner_release(Datum res)
-{
-	if (bc_area != NULL && (dsa_pointer) res != InvalidDsaPointer)
-		bc_entry_decref(bc_area, (dsa_pointer) res);
-}
-
-static char *
-bc_resowner_debug(Datum res)
-{
-	return psprintf("sift shm block cache pin " UINT64_FORMAT, (uint64) res);
-}
+static void bc_resowner_release(Datum res) { if (bc_area != NULL && (dsa_pointer) res != InvalidDsaPointer) bc_entry_decref(bc_area, (dsa_pointer) res); }
+static char *bc_resowner_debug(Datum res) { return psprintf("sift shm block cache pin " UINT64_FORMAT, (uint64) res); }
 
 static const ResourceOwnerDesc bc_pin_desc = {
 	.name = "sift shm block cache pin",
@@ -151,11 +139,8 @@ static const ResourceOwnerDesc bc_pin_desc = {
 static inline SiftShmPoolId
 kind_to_pool(uint16 kind)
 {
-	if (kind == SIFT_SHM_BLK_DICT)
-		return SIFT_SHM_COL_DICT;
-	if (kind == SIFT_SHM_BLK_ZONE_MAP)
-		return SIFT_SHM_COL_LEAF;
-	return SIFT_SHM_MANIFEST;
+	return kind == SIFT_SHM_BLK_DICT ? SIFT_SHM_COL_DICT :
+		(kind == SIFT_SHM_BLK_ZONE_MAP ? SIFT_SHM_COL_LEAF : SIFT_SHM_MANIFEST);
 }
 
 static inline uint64
@@ -163,7 +148,7 @@ key_hash64(const SiftShmBlockKey *k)
 {
 	uint64		h1 = ((uint64) k->locator.dbOid << 32) | k->locator.spcOid;
 	uint64		h2 = ((uint64) k->locator.relNumber << 32) | k->block_id;
-	uint64		h3 = ((uint64) k->sub_id << 32) | ((uint64) k->kind << 16) | k->flags;
+	uint64		h3 = ((uint64) k->sub_id << 32) | ((uint64) k->kind << 24) | ((uint64) k->fork_num << 16) | k->flags;
 
 	return sift_fmix64(sift_fold64(sift_fold64(h1, h2), sift_fold64(k->part_gen, h3)));
 }
@@ -176,16 +161,23 @@ static inline void *entry_payload(BcEntry *e) { return (char *) e + entry_payloa
 static inline uint64
 bc_tick_now(BcCtrl *c)
 {
-	if ((++bc_tick_ops & 63U) == 0)
+	if ((++bc_tick_ops & 7U) == 0)
 		return pg_atomic_add_fetch_u64(&c->clock, 1);
 	return pg_atomic_read_u64(&c->clock);
 }
 
-static BcCtrl *
-ctrl_base(void *raw)
+void
+sift_shm_block_cache_init(void)
 {
-	return (BcCtrl *) TYPEALIGN(PG_CACHE_LINE_SIZE, raw);
+#ifndef SIFT_BC_STANDALONE
+	sift_shm_manifest_register_invalidator(sift_shm_block_cache_invalidate_rel,
+										   sift_shm_block_cache_invalidate_db);
+#endif
 }
+
+static inline BcCtrl *ctrl_base(void *raw) { return (BcCtrl *) TYPEALIGN(PG_CACHE_LINE_SIZE, raw); }
+bool sift_shm_block_cache_enabled(void) { return sift_shared_cache_kb > 0; }
+static Size bc_evictor_cb(Size target_bytes) { return sift_shm_block_cache_evict_bytes(target_bytes); }
 
 static void
 ctrl_init(SIFT_DSM_INIT_ARGS)
@@ -209,20 +201,11 @@ ctrl_init(SIFT_DSM_INIT_ARGS)
 
 		LWLockInitialize(&sh->lock, c->tranche);
 		sh->buckets_dp = InvalidDsaPointer;
-		sh->nbuckets = 0;
-		sh->entries = 0;
-		sh->evict_bucket = 0;
 		pg_atomic_init_u64(&sh->live_bytes, 0);
 		pg_atomic_init_u64(&sh->hits, 0);
 		pg_atomic_init_u64(&sh->misses, 0);
 		pg_atomic_init_u64(&sh->evictions, 0);
 	}
-}
-
-bool
-sift_shm_block_cache_enabled(void)
-{
-	return sift_shared_cache_kb > 0;
 }
 
 static BcCtrl *
@@ -241,12 +224,6 @@ bc_ctrl_get(void)
 		}
 	}
 	return bc_ctrl;
-}
-
-static Size
-bc_evictor_cb(Size target_bytes)
-{
-	return sift_shm_block_cache_evict_bytes(target_bytes);
 }
 
 static dsa_area *
@@ -383,9 +360,15 @@ bc_session_pin_track(dsa_pointer dp, uint32 shard)
 {
 	BcSessionPinNode *n;
 
+#ifdef SIFT_BC_STANDALONE
+	n = bc_standalone_alloc(sizeof(BcSessionPinNode));
+	if (n == NULL)
+		return;
+#else
 	if (bc_pin_cx == NULL)
 		bc_pin_cx = sift_cache_create_context("sift cache block pins");
 	n = MemoryContextAlloc(bc_pin_cx, sizeof(BcSessionPinNode));
+#endif
 	n->entry_dp = dp;
 	n->shard = shard;
 	bc_ensure_session_list();
@@ -404,7 +387,11 @@ bc_session_pin_forget(dsa_pointer dp)
 		if (n->entry_dp == dp)
 		{
 			dlist_delete(&n->node);
+#ifdef SIFT_BC_STANDALONE
+			bc_standalone_free(n);
+#else
 			pfree(n);
+#endif
 			return;
 		}
 	}
@@ -422,7 +409,11 @@ bc_area_leave(int code, Datum arg)
 		dsa_pointer dp = n->entry_dp;
 
 		dlist_delete(&n->node);
+#ifdef SIFT_BC_STANDALONE
+		bc_standalone_free(n);
+#else
 		pfree(n);
+#endif
 		if (bc_area != NULL && dp != InvalidDsaPointer)
 			bc_entry_decref(bc_area, dp);
 	}
@@ -431,9 +422,6 @@ bc_area_leave(int code, Datum arg)
 		MemoryContextDelete(bc_pin_cx);
 		bc_pin_cx = NULL;
 	}
-#ifndef SIFT_BC_STANDALONE
-	AbortOutOfAnyTransaction();
-#endif
 	if (bc_area == NULL || c == NULL)
 		return;
 	LWLockAcquire(&c->area_lock, LW_EXCLUSIVE);
@@ -550,20 +538,49 @@ shard_find_locked(dsa_area *a, BcShard *sh, const SiftShmBlockKey *key, uint64 h
 }
 
 static void
-fill_pin(SiftShmBlockPin *pin, BcEntry *e, bool session_pin)
+fill_pin(SiftShmBlockPin *pin, dsa_area *a, BcEntry *e, bool session_pin)
 {
+#ifndef SIFT_BC_STANDALONE
+	bool		use_resowner = !session_pin && CurrentResourceOwner != NULL;
+#else
+	bool		use_resowner = false;
+#endif
+
 	pin->data = entry_payload(e);
 	pin->bytes = e->payload_bytes;
 	pin->codec_tag = e->codec_tag;
 	pin->aux_meta = e->aux_meta;
 	pin->entry_dp = e->self_dp;
 	pin->shard = e->shard;
-	pin->session_pin = session_pin;
-	if (session_pin)
+	if (!use_resowner)
+	{
+		pin->session_pin = true;
+		pin->owner = NULL;
+#ifdef SIFT_BC_STANDALONE
 		bc_session_pin_track(e->self_dp, e->shard);
+#else
+		PG_TRY();
+		{
+			bc_session_pin_track(e->self_dp, e->shard);
+		}
+		PG_CATCH();
+		{
+			pin->entry_dp = InvalidDsaPointer;
+			pin->data = NULL;
+			pin->bytes = 0;
+			bc_entry_decref(a, e->self_dp);
+			PG_RE_THROW();
+		}
+		PG_END_TRY();
+#endif
+	}
 #ifndef SIFT_BC_STANDALONE
 	else
+	{
+		pin->session_pin = false;
+		pin->owner = CurrentResourceOwner;
 		ResourceOwnerRemember(CurrentResourceOwner, (Datum) e->self_dp, &bc_pin_desc);
+	}
 #endif
 }
 
@@ -587,18 +604,16 @@ bc_get_internal(const SiftShmBlockKey *key, SiftShmBlockPin *pin, bool session_p
 	sid = key_shard(h);
 	sh = &c->shard[sid];
 #ifndef SIFT_BC_STANDALONE
-	if (!session_pin)
+	if (!session_pin && CurrentResourceOwner != NULL)
 		ResourceOwnerEnlarge(CurrentResourceOwner);
 #endif
 	LWLockAcquire(&sh->lock, LW_SHARED);
 	e = shard_find_locked(a, sh, key, h);
 	if (e != NULL)
 	{
-		uint64		now = bc_tick_now(c);
-
 		pg_atomic_fetch_add_u32(&e->refcount, 1);
-		if (now - pg_atomic_read_u64(&e->last_tick) >= BC_TICK_LAG)
-			pg_atomic_write_u64(&e->last_tick, now);
+		if ((++bc_tick_ops & 7U) == 0)
+			(void) pg_atomic_exchange_u64(&e->last_tick, pg_atomic_add_fetch_u64(&c->clock, 1));
 	}
 	LWLockRelease(&sh->lock);
 	if (e == NULL)
@@ -607,7 +622,7 @@ bc_get_internal(const SiftShmBlockKey *key, SiftShmBlockPin *pin, bool session_p
 		return false;
 	}
 	pg_atomic_fetch_add_u64(&sh->hits, 1);
-	fill_pin(pin, e, session_pin);
+	fill_pin(pin, a, e, session_pin);
 	return true;
 }
 
@@ -621,23 +636,9 @@ sift_shm_block_cache_prepare(void)
 	return bc_area_attach(c, !IsInParallelMode()) != NULL;
 }
 
-bool
-sift_shm_block_cache_get(const SiftShmBlockKey *key, SiftShmBlockPin *pin)
-{
-	return bc_get_internal(key, pin, false);
-}
-
-bool
-sift_shm_block_cache_pin(const SiftShmBlockKey *key, SiftShmBlockPin *pin)
-{
-	return bc_get_internal(key, pin, false);
-}
-
-bool
-sift_shm_block_cache_pin_session(const SiftShmBlockKey *key, SiftShmBlockPin *pin)
-{
-	return bc_get_internal(key, pin, true);
-}
+bool sift_shm_block_cache_get(const SiftShmBlockKey *key, SiftShmBlockPin *pin) { return bc_get_internal(key, pin, false); }
+bool sift_shm_block_cache_pin(const SiftShmBlockKey *key, SiftShmBlockPin *pin) { return bc_get_internal(key, pin, false); }
+bool sift_shm_block_cache_pin_session(const SiftShmBlockKey *key, SiftShmBlockPin *pin) { return bc_get_internal(key, pin, true); }
 
 void
 sift_shm_block_cache_unpin(SiftShmBlockPin *pin)
@@ -650,17 +651,18 @@ sift_shm_block_cache_unpin(SiftShmBlockPin *pin)
 	if (pin->session_pin)
 		bc_session_pin_forget(dp);
 #ifndef SIFT_BC_STANDALONE
-	else
-		ResourceOwnerForget(CurrentResourceOwner, (Datum) dp, &bc_pin_desc);
+	else if (pin->owner != NULL)
+		ResourceOwnerForget(pin->owner, (Datum) dp, &bc_pin_desc);
 #endif
 	pin->entry_dp = InvalidDsaPointer;
 	pin->data = NULL;
 	pin->bytes = 0;
+	pin->owner = NULL;
 	if (bc_area != NULL)
 		bc_entry_decref(bc_area, dp);
 }
 
-/* Evict cold unpinned entries from one shard (caller holds no shard lock); returns bytes reclaimed. */
+/* Evict cold unpinned entries from one shard using clock-LRU on last_tick (caller holds no shard lock). */
 static Size
 evict_from_shard(BcCtrl *c, dsa_area *a, uint32 sid, Size want_bytes)
 {
@@ -668,11 +670,15 @@ evict_from_shard(BcCtrl *c, dsa_area *a, uint32 sid, Size want_bytes)
 	dsa_pointer drop[BC_EVICT_BATCH];
 	int			ndrop = 0;
 	Size		freed = 0;
+	uint64		now;
+	uint64		cutoff;
 
 	if (pg_atomic_read_u64(&sh->live_bytes) == 0)
 		return 0;
 	if (!LWLockConditionalAcquire(&sh->lock, LW_EXCLUSIVE))
 		return 0;
+	now = pg_atomic_add_fetch_u64(&c->clock, 1);
+	cutoff = now > 4 ? now - 4 : 0;
 	if (sh->buckets_dp != InvalidDsaPointer && sh->entries > 0)
 	{
 		dsa_pointer *buckets = dsa_get_address(a, sh->buckets_dp);
@@ -680,30 +686,41 @@ evict_from_shard(BcCtrl *c, dsa_area *a, uint32 sid, Size want_bytes)
 		uint32		scan = Min(nb, 32U);
 		uint32		start = sh->evict_bucket & (nb - 1);
 
-		for (uint32 k = 0; k < scan && freed < want_bytes && ndrop < BC_EVICT_BATCH; k++)
+		for (int pass = 0; pass < 2 && freed < want_bytes && ndrop < BC_EVICT_BATCH; pass++)
 		{
-			uint32		bidx = (start + k) & (nb - 1);
-			dsa_pointer *link = &buckets[bidx];
-
-			while (*link != InvalidDsaPointer && freed < want_bytes && ndrop < BC_EVICT_BATCH)
+			for (uint32 k = 0; k < scan && freed < want_bytes && ndrop < BC_EVICT_BATCH; k++)
 			{
-				BcEntry    *e = dsa_get_address(a, *link);
+				uint32		bidx = (start + k) & (nb - 1);
+				dsa_pointer *link = &buckets[bidx];
 
-				if (pg_atomic_read_u32(&e->refcount) == 1)
+				while (*link != InvalidDsaPointer && freed < want_bytes && ndrop < BC_EVICT_BATCH)
 				{
-					dsa_pointer victim = *link;
+					BcEntry    *e = dsa_get_address(a, *link);
 
-					*link = e->next_dp;
-					e->next_dp = InvalidDsaPointer;
-					pg_atomic_write_u32(&e->state, BC_ENT_EVICTED);
-					sh->entries--;
-					bc_account_unlink(c, sh, e);
-					freed += e->total_bytes;
-					if (ndrop < BC_EVICT_BATCH)
-						drop[ndrop++] = victim;
-					continue;
+					if (pg_atomic_read_u32(&e->refcount) == 1)
+					{
+						uint64		lt = pg_atomic_read_u64(&e->last_tick);
+						dsa_pointer victim;
+
+						if (pass == 0 && lt > cutoff)
+						{
+							pg_atomic_write_u64(&e->last_tick, cutoff);
+							link = &e->next_dp;
+							continue;
+						}
+						victim = *link;
+						*link = e->next_dp;
+						e->next_dp = InvalidDsaPointer;
+						pg_atomic_write_u32(&e->state, BC_ENT_EVICTED);
+						sh->entries--;
+						bc_account_unlink(c, sh, e);
+						freed += e->total_bytes;
+						if (ndrop < BC_EVICT_BATCH)
+							drop[ndrop++] = victim;
+						continue;
+					}
+					link = &e->next_dp;
 				}
-				link = &e->next_dp;
 			}
 		}
 		sh->evict_bucket = (start + scan) & (nb - 1);
@@ -805,19 +822,22 @@ bc_put_internal(const SiftShmBlockKey *key, const void *data, uint32 bytes,
 		memcpy(entry_payload(e), data, bytes);
 
 #ifndef SIFT_BC_STANDALONE
-	if (out_pin != NULL && !session_pin)
+	if (out_pin != NULL && !session_pin && CurrentResourceOwner != NULL)
 		ResourceOwnerEnlarge(CurrentResourceOwner);
 #endif
 	LWLockAcquire(&sh->lock, LW_EXCLUSIVE);
 	existing = shard_find_locked(a, sh, key, h);
 	if (existing != NULL)
 	{
+		if (now > pg_atomic_read_u64(&existing->last_tick))
+			pg_atomic_write_u64(&existing->last_tick, now);
 		if (out_pin != NULL)
 			pg_atomic_fetch_add_u32(&existing->refcount, 1);
 		LWLockRelease(&sh->lock);
+		pg_atomic_fetch_add_u64(&sh->hits, 1);
 		bc_entry_free(a, e);
 		if (out_pin != NULL)
-			fill_pin(out_pin, existing, session_pin);
+			fill_pin(out_pin, a, existing, session_pin);
 		return true;
 	}
 	if (!shard_ensure_buckets(a, sh))
@@ -838,20 +858,17 @@ bc_put_internal(const SiftShmBlockKey *key, const void *data, uint32 bytes,
 		pg_atomic_fetch_add_u64(&c->kind_bytes[key->kind], total);
 	}
 	LWLockRelease(&sh->lock);
+	sift_dsm_note_mapped_bytes(BC_DSM_NAME, dsa_get_total_size(a));
 	if (key->kind == SIFT_SHM_BLK_DICT)
 		sift_dsm_note_mapped_bytes("sift_col_dict_ring",
 								   pg_atomic_read_u64(&c->kind_bytes[SIFT_SHM_BLK_DICT]));
 	if (out_pin != NULL)
-		fill_pin(out_pin, e, session_pin);
+		fill_pin(out_pin, a, e, session_pin);
 	return true;
 }
 
-bool
-sift_shm_block_cache_put(const SiftShmBlockKey *key, const void *data, uint32 bytes,
-						 uint32 codec_tag, uint32 aux_meta, SiftShmBlockPin *out_pin)
-{
-	return bc_put_internal(key, data, bytes, codec_tag, aux_meta, out_pin, false);
-}
+bool sift_shm_block_cache_put(const SiftShmBlockKey *key, const void *data, uint32 bytes, uint32 codec_tag, uint32 aux_meta, SiftShmBlockPin *out_pin) { return bc_put_internal(key, data, bytes, codec_tag, aux_meta, out_pin, false); }
+bool sift_shm_block_cache_put_session(const SiftShmBlockKey *key, const void *data, uint32 bytes, uint32 codec_tag, uint32 aux_meta, SiftShmBlockPin *out_pin) { return bc_put_internal(key, data, bytes, codec_tag, aux_meta, out_pin, true); }
 
 bool
 sift_shm_block_cache_put_or_get(const SiftShmBlockKey *key, const void *data, uint32 bytes,
@@ -860,13 +877,6 @@ sift_shm_block_cache_put_or_get(const SiftShmBlockKey *key, const void *data, ui
 	if (out_pin != NULL && bc_get_internal(key, out_pin, false))
 		return true;
 	return bc_put_internal(key, data, bytes, codec_tag, aux_meta, out_pin, false);
-}
-
-bool
-sift_shm_block_cache_put_session(const SiftShmBlockKey *key, const void *data, uint32 bytes,
-								 uint32 codec_tag, uint32 aux_meta, SiftShmBlockPin *out_pin)
-{
-	return bc_put_internal(key, data, bytes, codec_tag, aux_meta, out_pin, true);
 }
 
 static void
@@ -930,17 +940,8 @@ invalidate_matching(const RelFileLocator *loc, Oid db)
 	}
 }
 
-void
-sift_shm_block_cache_invalidate_rel(const RelFileLocator *locator)
-{
-	invalidate_matching(locator, InvalidOid);
-}
-
-void
-sift_shm_block_cache_invalidate_db(Oid db)
-{
-	invalidate_matching(NULL, db);
-}
+void sift_shm_block_cache_invalidate_rel(const RelFileLocator *locator) { invalidate_matching(locator, InvalidOid); }
+void sift_shm_block_cache_invalidate_db(Oid db) { invalidate_matching(NULL, db); }
 
 void
 sift_shm_block_cache_stats(SiftShmBlockCacheStats *stats)

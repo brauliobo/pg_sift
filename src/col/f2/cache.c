@@ -526,18 +526,24 @@ repin_shm_snapshot(SiftPlanSnapshot *s)
 	shm = sift_shm_snap_pin_cache(&s->locator, s->manifest_version);
 	if (shm == NULL)
 		return false;
-	if (shm == s->last_shm_snap)
+	if (shm == s->last_shm_snap && shm->snap_uid == s->last_shm_snap_uid && s->last_shm_snap_uid != 0)
 	{
 		s->shm_snap = shm;
 		return true;
 	}
-	/* Same version was evicted and rebuilt at a new DSA address: verify all borrowed part lists exist before rebinding */
+	/* Same version was evicted and rebuilt (possibly reusing the same DSA address): verify layout & all borrowed part lists before rebinding */
+	if (shm->npartitions != (uint32) s->npartitions || shm->nscopes != (uint32) s->nscopes)
+	{
+		sift_shm_snap_unpin_cache(shm);
+		return false;
+	}
 	for (int i = 0; i < s->npartitions; i++)
 		if (s->partlists[i].shm_borrowed && s->partlists[i].nparts > 0)
 		{
 			const ShmPartList *l = sift_shm_snap_part_list(shm, (uint32) i);
 
-			if (l == NULL || l->manifest_gen != s->partlists[i].manifest_gen)
+			if (l == NULL || l->manifest_gen != s->partlists[i].manifest_gen ||
+				l->nparts != (uint32) s->partlists[i].nparts)
 			{
 				sift_shm_snap_unpin_cache(shm);
 				return false;
@@ -550,6 +556,7 @@ repin_shm_snapshot(SiftPlanSnapshot *s)
 			s->partlists[i].parts = (SiftPartDesc *) ((const ShmPartList *) sift_shm_snap_part_list(shm, (uint32) i))->parts;
 	s->shm_snap = shm;
 	s->last_shm_snap = shm;
+	s->last_shm_snap_uid = shm->snap_uid;
 	return true;
 }
 
@@ -748,6 +755,7 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 			s->shm_owned_arrays = (new_shm != NULL);
 			s->shm_snap = new_shm;
 			s->last_shm_snap = new_shm;
+			s->last_shm_snap_uid = new_shm != NULL ? new_shm->snap_uid : 0;
 			new_shm = NULL;		/* ownership transferred to s->shm_snap */
 			s->manifest_version = meta->manifest_version;
 			s->scope_dir_gen = meta->scope_dir_gen;

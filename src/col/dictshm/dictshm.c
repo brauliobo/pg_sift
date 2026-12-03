@@ -51,7 +51,7 @@ ring_bytes(bool *capped)
 	{
 		const int64 cap = sift_limit(dict_shm_cap_kb, 4096);
 
-		if (cap < 4096)
+		if (cap > 0 && cap < 4096)
 		{
 			Size		room = TYPEALIGN(DSHM_ALIGN, (Size) cap * 1024);
 
@@ -298,6 +298,9 @@ typedef struct ShmPin
 
 static dlist_head pins = DLIST_STATIC_INIT(pins);
 static bool exit_hooked;
+static int	inflight_slot = -1;
+static int	inflight_shard = -1;
+static int	inflight_flight = -1;
 
 static void
 stale_free(Dshm *s, int slot)
@@ -334,8 +337,36 @@ unpin(void *arg)
 }
 
 static void
+abort_inflight(Dshm *s, int sh_idx, int gslot, int flight)
+{
+	DshmRingShard *sh = &s->shard[sh_idx];
+	LWLock	   *block = bucket_lock_of(s, gslot);
+
+	LWLockAcquire(&sh->lock.lock, LW_EXCLUSIVE);
+	LWLockAcquire(block, LW_EXCLUSIVE);
+	if (flight >= 0 && flight < DSHM_FLIGHT)
+		sh->flight[flight].len = 0;
+	if (gslot >= 0 && s->dir[gslot].state == E_INFLIGHT)
+	{
+		s->dir[gslot].state = E_FREE;
+		ord_drop(s, gslot);
+	}
+	LWLockRelease(block);
+	LWLockRelease(&sh->lock.lock);
+}
+
+static void
 unpin_all(int code, Datum arg)
 {
+	if (dshm != NULL && inflight_slot >= 0 && inflight_shard >= 0)
+	{
+		int			sh_idx = inflight_shard;
+		int			gslot = inflight_slot;
+		int			flight = inflight_flight;
+
+		inflight_slot = inflight_shard = inflight_flight = -1;
+		abort_inflight(dshm, sh_idx, gslot, flight);
+	}
 	while (!dlist_is_empty(&pins))
 		unpin(dlist_container(ShmPin, node, dlist_head_node(&pins)));
 }
@@ -530,7 +561,8 @@ ring_busy_until(Dshm *s, DshmRingShard *sh, Size at, Size len, uint64 alloc_gen)
 			break;
 		if (links[cur].gen + 1 == alloc_gen && e->off >= at + len)
 			break;
-		if (e->state != E_FREE && dshm_range_overlaps(e->off, e->len, at, len) && pg_atomic_read_u32(&e->pins) > 0)
+		if (e->state != E_FREE && dshm_range_overlaps(e->off, e->len, at, len) &&
+			(e->state == E_INFLIGHT || pg_atomic_read_u32(&e->pins) > 0))
 			next = Max(next, e->off + e->len);
 	}
 	for (int i = 0; i < DSHM_FLIGHT; i++)
@@ -567,7 +599,7 @@ ring_evict(Dshm *s, DshmRingShard *sh, Size at, Size len, uint64 alloc_gen, int 
 			continue;
 		}
 		LWLockAcquire(lock, LW_EXCLUSIVE);
-		if (pg_atomic_read_u32(&e->pins) > 0)
+		if (e->state == E_INFLIGHT || pg_atomic_read_u32(&e->pins) > 0)
 			pinned_until = e->off + e->len;
 		else
 		{
@@ -703,42 +735,66 @@ admit(Dshm *s, DshmRingShard *sh, const DictKey *k, Size len)
 	return false;
 }
 
+/* Reserve a bucket slot and link an E_INFLIGHT placeholder into the ring at reservation time so ring order is strictly monotonic in (gen, off). */
 static int
-ent_enter(Dshm *s, DshmRingShard *sh, const DictKey *k, uint32 flags, Size off, Size total, uint64 gen, int *evicted)
+ent_reserve(Dshm *s, DshmRingShard *sh, const DictKey *k, uint32 flags, Size off, Size total, uint64 gen, int *evicted)
 {
 	DshmEnt    *b = bucket(s, k);
-	uint32		asks = 0;
-	uint64		orows = 0;
 	int			slot = -1;
+	int			gslot;
 
-	for (int i = 0; i < DSHM_WAYS; i++)
-		if (b[i].state == E_LIVE && memcmp(&b[i].key, k, sizeof(*k)) == 0)
-		{
-			asks = pg_atomic_read_u32(&b[i].asks);
-			orows = pg_atomic_read_u64(&b[i].orows);
-			ent_retire(&b[i]);
-			if (b[i].state == E_FREE)
-				ord_drop(s, (int) (b - s->dir) + i);
-		}
 	for (int i = 0; i < DSHM_WAYS && slot < 0; i++)
 		if (b[i].state == E_FREE)
 			slot = i;
 	if (slot < 0)
 	{
 		for (int i = 0; i < DSHM_WAYS; i++)
-			if (pg_atomic_read_u32(&b[i].pins) == 0 && (slot < 0 || pg_atomic_read_u64(&b[i].tick) < pg_atomic_read_u64(&b[slot].tick)))
+			if (b[i].state != E_INFLIGHT && pg_atomic_read_u32(&b[i].pins) == 0 &&
+				(slot < 0 || pg_atomic_read_u64(&b[i].tick) < pg_atomic_read_u64(&b[slot].tick)))
 				slot = i;
-		*evicted += slot >= 0;
+		if (slot < 0)
+			return -1;
+		*evicted += b[slot].state == E_LIVE;
 	}
-	if (slot >= 0)
-	{
-		int			gslot = (int) (b - s->dir) + slot;
+	gslot = (int) (b - s->dir) + slot;
+	ord_drop(s, gslot);
+	b[slot].key = *k;
+	b[slot].off = off;
+	b[slot].len = total;
+	b[slot].hdr_flags = flags;
+	pg_atomic_write_u32(&b[slot].asks, 0);
+	pg_atomic_write_u32(&b[slot].pins, 0);
+	pg_atomic_write_u64(&b[slot].orows, 0);
+	pg_atomic_write_u64(&b[slot].tick, pg_atomic_read_u64(&s->tick));
+	b[slot].state = E_INFLIGHT;
+	ord_add(s, sh, gslot, gen);
+	return gslot;
+}
 
-		ord_drop(s, gslot);
-		ent_set(&b[slot], k, off, total, flags, asks, orows, pg_atomic_read_u64(&s->tick));
-		ord_add(s, sh, gslot, gen);
-	}
-	return slot;
+/* Promote a reserved E_INFLIGHT slot to E_LIVE in place (keeping its monotonic ring position), retiring any prior live entry of the same key. */
+static void
+ent_publish(Dshm *s, int gslot, const DictKey *k)
+{
+	DshmEnt    *b = bucket(s, k);
+	int			base = (int) (b - s->dir);
+	uint32		asks = 0;
+	uint64		orows = 0;
+	DshmEnt    *e = &s->dir[gslot];
+
+	for (int i = 0; i < DSHM_WAYS; i++)
+		if (base + i != gslot && b[i].state == E_LIVE && memcmp(&b[i].key, k, sizeof(*k)) == 0)
+		{
+			asks = pg_atomic_read_u32(&b[i].asks);
+			orows = pg_atomic_read_u64(&b[i].orows);
+			ent_retire(&b[i]);
+			if (b[i].state == E_FREE)
+				ord_drop(s, base + i);
+		}
+	pg_atomic_write_u32(&e->asks, asks);
+	pg_atomic_write_u64(&e->orows, orows);
+	pg_atomic_write_u64(&e->tick, pg_atomic_read_u64(&s->tick));
+	pg_write_barrier();
+	e->state = E_LIVE;
 }
 
 SiftDictShmWrite
@@ -755,12 +811,17 @@ sift_dictshm_write(const DictKey *k, const SiftCDict *d)
 	uint64		gen;
 	DshmHdr		h = {.magic = DSHM_MAGIC,.key = *k,.n = d->n,.nbytes = d->nbytes,.flags = flags,.nslots = (flags & F_SLOTS) ? d->nslots : 0};
 	char	   *rec;
-	int			slot,
+	int			gslot,
 				flight,
 				evicted = 0;
 
 	if (l.total < (Size) DSHM_MIN_BYTES || d->n == 0 || (s = dshm_get()) == NULL)
 		return SIFT_DICTSHM_SKIPPED;
+	if (!exit_hooked)
+	{
+		before_shmem_exit(unpin_all, 0);
+		exit_hooked = true;
+	}
 	bidx = bucket_idx(s, k);
 	sh_idx = dshm_shard_of_bucket(s, bidx);
 	sh = &s->shard[sh_idx];
@@ -785,9 +846,23 @@ sift_dictshm_write(const DictKey *k, const SiftCDict *d)
 		sift_stat_add(SIFT_STAT_DICT_SHARED_HELD, 1);
 		return SIFT_DICTSHM_DEFERRED;
 	}
+	gen = sh->wrap_gen;
+	LWLockAcquire(&dshm_buckets(s)[bidx].lock.lock, LW_EXCLUSIVE);
+	gslot = ent_reserve(s, sh, k, flags, off, l.total, gen, &evicted);
+	if (gslot < 0)
+	{
+		sh->flight[flight].len = 0;
+		LWLockRelease(&dshm_buckets(s)[bidx].lock.lock);
+		LWLockRelease(&sh->lock.lock);
+		sift_stat_add(SIFT_STAT_DICT_SHARED_HELD, 1);
+		return SIFT_DICTSHM_DEFERRED;
+	}
 	sh->flight[flight].key = *k;
 	sh->flight[flight].flags = flags;
-	gen = sh->wrap_gen;
+	inflight_shard = sh_idx;
+	inflight_slot = gslot;
+	inflight_flight = flight;
+	LWLockRelease(&dshm_buckets(s)[bidx].lock.lock);
 	LWLockRelease(&sh->lock.lock);
 
 	rec = ring + off;
@@ -802,12 +877,13 @@ sift_dictshm_write(const DictKey *k, const SiftCDict *d)
 	LWLockAcquire(&sh->lock.lock, LW_EXCLUSIVE);
 	LWLockAcquire(&dshm_buckets(s)[bidx].lock.lock, LW_EXCLUSIVE);
 	sh->flight[flight].len = 0;
+	inflight_slot = inflight_shard = inflight_flight = -1;
 	pg_atomic_fetch_add_u64(&s->tick, 1);
-	slot = ent_enter(s, sh, k, flags, off, l.total, gen, &evicted);
+	ent_publish(s, gslot, k);
 	LWLockRelease(&dshm_buckets(s)[bidx].lock.lock);
 	LWLockRelease(&sh->lock.lock);
 	sift_shm_note_eviction(SIFT_SHM_COL_DICT, evicted);
-	return slot >= 0 ? SIFT_DICTSHM_KEPT : SIFT_DICTSHM_DEFERRED;
+	return SIFT_DICTSHM_KEPT;
 }
 
 bool

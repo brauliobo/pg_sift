@@ -453,7 +453,7 @@ sift_shm_manifest_publish(const SiftShmIndexMeta *meta, const SiftShmSnapSpec *s
 	return installed;
 }
 
-#define MAX_INVALIDATORS 4
+#define MAX_INVALIDATORS 8
 static struct
 {
 	SiftShmInvalidateRelFn on_rel;
@@ -823,6 +823,7 @@ sift_shm_snap_build(Table *t, dsa_area *a, const RelFileLocator *locator, const 
 	pg_atomic_init_u32(&snap->refcount, 1);
 	pg_atomic_init_u32(&snap->retired, 0);
 	snap->locator = *locator;
+	snap->snap_uid = pg_atomic_fetch_add_u64(&t->next_snap_uid, 1);
 	snap->manifest_version = spec->manifest_version;
 	snap->scope_dir_gen = spec->scope_dir_gen;
 	snap->npartitions = spec->npartitions;

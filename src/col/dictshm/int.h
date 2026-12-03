@@ -37,7 +37,8 @@ typedef enum
 {
 	E_FREE,
 	E_LIVE,
-	E_STALE						/* replaced by a newer record of its key, still read by the backends that pin it */
+	E_STALE,					/* replaced by a newer record of its key, still read by the backends that pin it */
+	E_INFLIGHT					/* ring range reserved and linked in monotonic (gen, off) order; payload copy in progress */
 } EntState;
 
 typedef struct DshmEnt

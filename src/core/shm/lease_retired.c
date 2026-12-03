@@ -51,36 +51,51 @@ retired_ovf_attach(SiftRetiredPools *pools, bool create)
 	return sift_shm_dhash_attach(&retired_ovf_loc, &pools->overflow, create, "sift cache retired overflow");
 }
 
+typedef struct RetiredOvfPutCtx
+{
+	SiftRetiredPools *pools;
+	const BlockNumber *pages;
+	int			n;
+	bool		discarded_self;
+} RetiredOvfPutCtx;
+
+static void
+retired_ovf_put_cb(void *val, bool created, void *arg)
+{
+	RetiredOverflowVal *v = val;
+	RetiredOvfPutCtx *ctx = arg;
+
+	if (created)
+	{
+		v->n = ctx->n;
+		if (ctx->n > 0)
+			memcpy(v->pages, ctx->pages, (Size) ctx->n * sizeof(BlockNumber));
+		pg_atomic_fetch_add_u32(&ctx->pools->overflow_count, 1);
+	}
+	else
+	{
+		int			keep = Min(ctx->n, SIFT_LEASE_PAGES - v->n);
+
+		if (keep > 0)
+			memcpy(v->pages + v->n, ctx->pages, (Size) keep * sizeof(BlockNumber));
+		v->n += keep;
+		if (keep < ctx->n)
+			ctx->discarded_self = true;
+	}
+}
+
 static bool
 retired_ovf_put(SiftRetiredPools *pools, const RelFileLocator *loc, const BlockNumber *pages, int n, bool *discarded_self)
 {
 	uint64		h64 = retired_hash64(loc);
-	bool		created = false;
-	RetiredOverflowVal *v;
+	RetiredOvfPutCtx ctx = {.pools = pools,.pages = pages,.n = n,.discarded_self = false};
 
 	*discarded_self = false;
 	if (!retired_ovf_attach(pools, true))
 		return false;
-	v = sift_shm_dhash_find_or_insert(&retired_ovf_loc, loc, h64, NULL, NULL, &created);
-	if (v == NULL)
+	if (!sift_shm_dhash_mutate(&retired_ovf_loc, loc, h64, true, retired_ovf_put_cb, &ctx, NULL))
 		return false;
-	if (created)
-	{
-		v->n = n;
-		if (n > 0)
-			memcpy(v->pages, pages, (Size) n * sizeof(BlockNumber));
-		pg_atomic_fetch_add_u32(&pools->overflow_count, 1);
-	}
-	else
-	{
-		int			keep = Min(n, SIFT_LEASE_PAGES - v->n);
-
-		if (keep > 0)
-			memcpy(v->pages + v->n, pages, (Size) keep * sizeof(BlockNumber));
-		v->n += keep;
-		if (keep < n)
-			*discarded_self = true;
-	}
+	*discarded_self = ctx.discarded_self;
 	return true;
 }
 
@@ -88,21 +103,17 @@ static int
 retired_ovf_take(SiftRetiredPools *pools, const RelFileLocator *loc, BlockNumber *pages)
 {
 	uint64		h64;
-	RetiredOverflowVal *v;
-	int			n;
+	RetiredOverflowVal v;
 
 	if (pg_atomic_read_u32(&pools->overflow_count) == 0 || !retired_ovf_attach(pools, false))
 		return -1;
 	h64 = retired_hash64(loc);
-	v = sift_shm_dhash_find(&retired_ovf_loc, loc, h64);
-	if (v == NULL)
+	if (!sift_shm_dhash_take(&retired_ovf_loc, loc, h64, &v))
 		return -1;
-	n = v->n;
-	if (n > 0)
-		memcpy(pages, v->pages, (Size) n * sizeof(BlockNumber));
-	if (sift_shm_dhash_delete(&retired_ovf_loc, loc, h64))
-		pg_atomic_fetch_sub_u32(&pools->overflow_count, 1);
-	return n;
+	pg_atomic_fetch_sub_u32(&pools->overflow_count, 1);
+	if (v.n > 0)
+		memcpy(pages, v.pages, (Size) v.n * sizeof(BlockNumber));
+	return v.n;
 }
 
 static void

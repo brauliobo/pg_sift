@@ -150,18 +150,34 @@ static void
 tid_refill(Relation rel, SiftTblTidPool *p, uint64 vblocks, uint64 min)
 {
 	uint64		got = 0;
-	BlockNumber recycled = sift_tbl_vm_recycle_pop(rel, vblocks, &got);
+	uint64		resv_token = 0;
+	BlockNumber recycled = sift_tbl_vm_recycle_pop(rel, vblocks, min, &got, &resv_token);
 
 	if (recycled != InvalidBlockNumber && got >= min)
 	{
-		p->next_vblock = recycled;
-		p->end_vblock = (uint64) recycled + got;
-		p->next_off = FirstOffsetNumber;
-		sift_tbl_vm_lease_set(rel, p->next_vblock);
+		PG_TRY();
+		{
+			if (sift_tbl_vm_active(rel))
+			{
+				SiftVmClearRange r = {.lo = recycled,.hi = recycled + (BlockNumber) got - 1};
+
+				sift_tbl_vm_clear_ranges(rel, &r, 1);
+			}
+			p->next_vblock = recycled;
+			p->end_vblock = (uint64) recycled + got;
+			p->next_off = FirstOffsetNumber;
+			/* Publish active TID lease BEFORE clearing checkout reservation so VACUUM never re-pushes this run */
+			sift_tbl_vm_lease_set(rel, p->next_vblock);
+		}
+		PG_FINALLY();
+		{
+			sift_tbl_vm_recycle_confirm(&rel->rd_locator, resv_token);
+		}
+		PG_END_TRY();
 		return;
 	}
-	if (recycled != InvalidBlockNumber && got > 0)
-		sift_tbl_vm_recycle_push(rel, recycled, (uint32) got);
+	if (resv_token != 0)
+		sift_tbl_vm_recycle_confirm(&rel->rd_locator, resv_token);
 	p->next_vblock = sift_lease_take(SIFT_LEASE_VBLOCK, &rel->rd_locator, vblocks, min, vblock_chunk, rel, &got);
 	p->end_vblock = p->next_vblock + got;
 	p->next_off = FirstOffsetNumber;

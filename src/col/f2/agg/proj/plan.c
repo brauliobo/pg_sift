@@ -1,7 +1,7 @@
 /*
- * col/f2/agg/proj/agg_plan.c - Exposes READY SIFT_PROJ_AGG projections directly to the
- * PostgreSQL planner cost model via create_upper_paths_hook, scaling Sift Aggregate
- * CustomPath costs by the exact projection/base cost ratio without modifying src/agg/.
+ * col/f2/agg/proj/plan.c - Exposes READY SIFT_PROJ_AGG projections directly to the
+ * PostgreSQL planner cost model via create_upper_paths_hook, computing projection-scaled
+ * CustomPath costs BEFORE calling add_path() without modifying src/agg/.
  */
 #include "postgres.h"
 
@@ -9,6 +9,7 @@
 #include "access/relation.h"
 #include "access/table.h"
 #include "nodes/extensible.h"
+#include "optimizer/pathnode.h"
 #include "optimizer/paths.h"
 #include "optimizer/planner.h"
 #include "utils/snapmgr.h"
@@ -25,8 +26,9 @@
 
 static create_upper_paths_hook_type prev_upper_paths_hook = NULL;
 
-static void
-price_agg_path(CustomPath *cp)
+/* Compute projection cost ratio for a Sift Aggregate CustomPath; returns false if no cheaper projection applies. */
+static bool
+proj_agg_cost_ratio(const CustomPath *cp, double *ratio_out)
 {
 	SiftAggSpec *spec;
 	Relation	rel = NULL;
@@ -40,11 +42,12 @@ price_agg_path(CustomPath *cp)
 	SiftAggProjChoice ch;
 	SiftProjSpecPred spreds[SAGG_P_MAX];
 	int			nspreds = 0;
+	bool		found = false;
 
 	if (cp->methods == NULL || cp->methods->CustomName == NULL ||
 		strcmp(cp->methods->CustomName, "Sift Aggregate") != 0 ||
 		cp->custom_private == NIL || !ActiveSnapshotSet())
-		return;
+		return false;
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg proj plan");
 	old = MemoryContextSwitchTo(cx);
 	spec = sift_agg_spec_unpack(linitial(cp->custom_private), NULL);
@@ -76,8 +79,8 @@ price_agg_path(CustomPath *cp)
 			ratio = 0.01;
 		else if (ratio > 0.99)
 			ratio = 0.99;
-		cp->path.startup_cost *= ratio;
-		cp->path.total_cost = Max(cp->path.startup_cost, cp->path.total_cost * ratio);
+		*ratio_out = ratio;
+		found = true;
 	}
 done:
 	if (heap != NULL)
@@ -91,18 +94,42 @@ done:
 	}
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
+	return found;
 }
 
 static void
 agg_proj_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra)
 {
+	List	   *new_paths = NIL;
+
 	if (prev_upper_paths_hook != NULL)
 		prev_upper_paths_hook(root, stage, input_rel, output_rel, extra);
 	if (stage != UPPERREL_GROUP_AGG || output_rel == NULL || output_rel->pathlist == NIL)
 		return;
 	foreach_ptr(Path, path, output_rel->pathlist)
-		if (IsA(path, CustomPath))
-			price_agg_path((CustomPath *) path);
+	{
+		double		ratio = 1.0;
+
+		if (IsA(path, CustomPath) && proj_agg_cost_ratio((const CustomPath *) path, &ratio))
+		{
+			CustomPath *src = (CustomPath *) path;
+			CustomPath *ncp = makeNode(CustomPath);
+
+			*ncp = *src;
+			/* Compute startup_cost and total_cost BEFORE add_path(); never mutate an already-added path in place */
+			ncp->path.startup_cost = src->path.startup_cost * ratio;
+			ncp->path.total_cost = Max(ncp->path.startup_cost, src->path.total_cost * ratio);
+			new_paths = lappend(new_paths, ncp);
+		}
+	}
+	if (new_paths != NIL)
+	{
+		foreach_ptr(Path, np, new_paths)
+			add_path(output_rel, np);
+		list_free(new_paths);
+		if (output_rel->cheapest_total_path != NULL)
+			set_cheapest(output_rel);
+	}
 }
 
 void

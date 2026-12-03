@@ -34,8 +34,10 @@
 #include "core/catalog.h"
 #include "core/cachebudget.h"
 #include "core/dispatch.h"
+#include "core/f2/manifest/manifest.h"
 #include "core/f2/vm_xlog.h"
 #include "core/memtrack.h"
+#include "core/shm/block_cache.h"
 #include "core/shm/budget.h"
 #include "core/sift.h"
 #include "core/explain.h"
@@ -64,6 +66,7 @@
 #include "core/ops.h"
 #include "bm25/prefix.h"
 #include "table/f1/table.h"
+#include "table/f2/vm/vm.h"
 #include "core/visibility/visibility.h"
 #include "bm25/pushdown.h"
 #include "col/shred/shred.h"
@@ -372,6 +375,9 @@ _PG_init(void)
 	sift_explain_init();
 	sift_agg_refuse_init();
 	sift_tbl_init();
+	sift_shm_block_cache_init();
+	sift_mf_combine_init();
+	sift_tbl_vm_recycle_init();
 	sift_vm_xlog_init();
 	sift_dispatch_end();
 #ifdef SIFT_TESTING

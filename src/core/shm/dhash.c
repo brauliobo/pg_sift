@@ -16,6 +16,8 @@ typedef struct DHashNode
 	dsa_pointer self_dp;
 	dsa_pointer next_dp;
 	uint64		hash;
+	pg_atomic_uint32 refcount;	/* 1 for hash-table ownership + 1 per active SiftShmDHashPin */
+	uint32		pad;
 	/* Followed by MAXALIGN(key_size) bytes of key, then MAXALIGN(val_size) bytes of value */
 } DHashNode;
 
@@ -59,6 +61,13 @@ static inline uint32
 dhash_bucket_idx(uint64 hash, uint32 nbuckets)
 {
 	return (uint32) ((hash >> 6) & (nbuckets - 1));
+}
+
+static inline void
+dhash_node_decref(dsa_area *a, dsa_pointer dp, DHashNode *n)
+{
+	if (pg_atomic_sub_fetch_u32(&n->refcount, 1) == 0)
+		dsa_free(a, dp);
 }
 
 void
@@ -202,117 +211,118 @@ dhash_shard_ensure_buckets(dsa_area *a, SiftShmDHashShard *sh)
 	return true;
 }
 
-void *
-sift_shm_dhash_find(SiftShmDHashLocal *loc, const void *key, uint64 hash)
+static DHashNode *
+dhash_find_locked(dsa_area *a, const SiftShmDHashCtrl *ctrl, SiftShmDHashShard *sh, const void *key, uint64 hash)
+{
+	dsa_pointer *buckets;
+	dsa_pointer dp;
+
+	if (sh->buckets_dp == InvalidDsaPointer || sh->nbuckets == 0)
+		return NULL;
+	buckets = dsa_get_address(a, sh->buckets_dp);
+	for (dp = buckets[dhash_bucket_idx(hash, sh->nbuckets)]; dp != InvalidDsaPointer;)
+	{
+		DHashNode  *n = dsa_get_address(a, dp);
+
+		if (n->hash == hash && memcmp(dhash_node_key(n), key, ctrl->key_size) == 0)
+			return n;
+		dp = n->next_dp;
+	}
+	return NULL;
+}
+
+bool
+sift_shm_dhash_lookup_copy(SiftShmDHashLocal *loc, const void *key, uint64 hash, void *out_val)
 {
 	SiftShmDHashCtrl *ctrl = loc->ctrl;
 	SiftShmDHashShard *sh;
-	void	   *found = NULL;
+	DHashNode  *n;
+	bool		found = false;
 
 	if (loc->area == NULL || ctrl == NULL)
-		return NULL;
+		return false;
 	sh = &ctrl->shard[dhash_shard_idx(hash)];
 	LWLockAcquire(&sh->lock, LW_SHARED);
-	if (sh->buckets_dp != InvalidDsaPointer)
+	n = dhash_find_locked(loc->area, ctrl, sh, key, hash);
+	if (n != NULL)
 	{
-		dsa_pointer *buckets = dsa_get_address(loc->area, sh->buckets_dp);
-		dsa_pointer dp = buckets[dhash_bucket_idx(hash, sh->nbuckets)];
-
-		while (dp != InvalidDsaPointer)
-		{
-			DHashNode  *n = dsa_get_address(loc->area, dp);
-
-			if (n->hash == hash && memcmp(dhash_node_key(n), key, ctrl->key_size) == 0)
-			{
-				found = dhash_node_val(ctrl, n);
-				break;
-			}
-			dp = n->next_dp;
-		}
+		if (out_val != NULL && ctrl->val_size > 0)
+			memcpy(out_val, dhash_node_val(ctrl, n), ctrl->val_size);
+		found = true;
 	}
 	LWLockRelease(&sh->lock);
 	return found;
 }
 
-void *
-sift_shm_dhash_find_or_insert(SiftShmDHashLocal *loc, const void *key, uint64 hash,
-							  SiftShmDHashInitValFn init_fn, void *init_arg, bool *created)
+bool
+sift_shm_dhash_mutate(SiftShmDHashLocal *loc, const void *key, uint64 hash, bool insert_if_missing,
+					  SiftShmDHashMutateFn mutate_fn, void *arg, bool *created)
 {
 	SiftShmDHashCtrl *ctrl = loc->ctrl;
 	SiftShmDHashShard *sh;
-	dsa_pointer *buckets;
-	uint32		b;
-	dsa_pointer dp;
 	DHashNode  *node;
-	void	   *val;
+	bool		is_new = false;
 
 	if (created != NULL)
 		*created = false;
 	if (loc->area == NULL || ctrl == NULL)
-		return NULL;
-	/* Fast shared lookup first */
-	if ((val = sift_shm_dhash_find(loc, key, hash)) != NULL)
-		return val;
-
+		return false;
 	sh = &ctrl->shard[dhash_shard_idx(hash)];
 	LWLockAcquire(&sh->lock, LW_EXCLUSIVE);
-	if (!dhash_shard_ensure_buckets(loc->area, sh))
+	node = dhash_find_locked(loc->area, ctrl, sh, key, hash);
+	if (node == NULL)
 	{
-		LWLockRelease(&sh->lock);
-		return NULL;
-	}
-	buckets = dsa_get_address(loc->area, sh->buckets_dp);
-	b = dhash_bucket_idx(hash, sh->nbuckets);
-	for (dp = buckets[b]; dp != InvalidDsaPointer;)
-	{
-		node = dsa_get_address(loc->area, dp);
-		if (node->hash == hash && memcmp(dhash_node_key(node), key, ctrl->key_size) == 0)
+		dsa_pointer *buckets;
+		dsa_pointer dp;
+		uint32		b;
+
+		if (!insert_if_missing || !dhash_shard_ensure_buckets(loc->area, sh))
 		{
-			val = dhash_node_val(ctrl, node);
 			LWLockRelease(&sh->lock);
-			return val;
+			return false;
 		}
-		dp = node->next_dp;
+		dp = dsa_allocate_extended(loc->area, dhash_node_bytes(ctrl), DSA_ALLOC_ZERO | DSA_ALLOC_NO_OOM);
+		if (dp == InvalidDsaPointer)
+		{
+			LWLockRelease(&sh->lock);
+			return false;
+		}
+		node = dsa_get_address(loc->area, dp);
+		node->self_dp = dp;
+		node->hash = hash;
+		pg_atomic_init_u32(&node->refcount, 1);
+		memcpy(dhash_node_key(node), key, ctrl->key_size);
+		buckets = dsa_get_address(loc->area, sh->buckets_dp);
+		b = dhash_bucket_idx(hash, sh->nbuckets);
+		node->next_dp = buckets[b];
+		buckets[b] = dp;
+		sh->entries++;
+		is_new = true;
 	}
-	dp = dsa_allocate_extended(loc->area, dhash_node_bytes(ctrl), DSA_ALLOC_ZERO | DSA_ALLOC_NO_OOM);
-	if (dp == InvalidDsaPointer)
-	{
-		LWLockRelease(&sh->lock);
-		return NULL;
-	}
-	node = dsa_get_address(loc->area, dp);
-	node->self_dp = dp;
-	node->hash = hash;
-	memcpy(dhash_node_key(node), key, ctrl->key_size);
-	val = dhash_node_val(ctrl, node);
-	if (init_fn != NULL)
-		init_fn(val, init_arg);
-	node->next_dp = buckets[b];
-	buckets[b] = dp;
-	sh->entries++;
+	if (mutate_fn != NULL)
+		mutate_fn(dhash_node_val(ctrl, node), is_new, arg);
 	LWLockRelease(&sh->lock);
 	if (created != NULL)
-		*created = true;
-	return val;
+		*created = is_new;
+	return true;
 }
 
 bool
-sift_shm_dhash_delete(SiftShmDHashLocal *loc, const void *key, uint64 hash)
+sift_shm_dhash_take(SiftShmDHashLocal *loc, const void *key, uint64 hash, void *out_val)
 {
 	SiftShmDHashCtrl *ctrl = loc->ctrl;
 	SiftShmDHashShard *sh;
-	dsa_pointer *buckets;
-	dsa_pointer *link;
 	bool		removed = false;
 
 	if (loc->area == NULL || ctrl == NULL)
 		return false;
 	sh = &ctrl->shard[dhash_shard_idx(hash)];
 	LWLockAcquire(&sh->lock, LW_EXCLUSIVE);
-	if (sh->buckets_dp != InvalidDsaPointer)
+	if (sh->buckets_dp != InvalidDsaPointer && sh->nbuckets > 0)
 	{
-		buckets = dsa_get_address(loc->area, sh->buckets_dp);
-		link = &buckets[dhash_bucket_idx(hash, sh->nbuckets)];
+		dsa_pointer *buckets = dsa_get_address(loc->area, sh->buckets_dp);
+		dsa_pointer *link = &buckets[dhash_bucket_idx(hash, sh->nbuckets)];
+
 		while (*link != InvalidDsaPointer)
 		{
 			DHashNode  *n = dsa_get_address(loc->area, *link);
@@ -321,9 +331,12 @@ sift_shm_dhash_delete(SiftShmDHashLocal *loc, const void *key, uint64 hash)
 			{
 				dsa_pointer victim = *link;
 
+				if (out_val != NULL && ctrl->val_size > 0)
+					memcpy(out_val, dhash_node_val(ctrl, n), ctrl->val_size);
 				*link = n->next_dp;
+				n->next_dp = InvalidDsaPointer;
 				sh->entries--;
-				dsa_free(loc->area, victim);
+				dhash_node_decref(loc->area, victim, n);
 				removed = true;
 				break;
 			}
@@ -332,6 +345,101 @@ sift_shm_dhash_delete(SiftShmDHashLocal *loc, const void *key, uint64 hash)
 	}
 	LWLockRelease(&sh->lock);
 	return removed;
+}
+
+bool
+sift_shm_dhash_pin_or_insert(SiftShmDHashLocal *loc, const void *key, uint64 hash,
+							 SiftShmDHashInitValFn init_fn, void *init_arg,
+							 SiftShmDHashPin *pin, bool *created)
+{
+	SiftShmDHashCtrl *ctrl = loc->ctrl;
+	SiftShmDHashShard *sh;
+	DHashNode  *node;
+
+	memset(pin, 0, sizeof(*pin));
+	if (created != NULL)
+		*created = false;
+	if (loc->area == NULL || ctrl == NULL)
+		return false;
+
+	sh = &ctrl->shard[dhash_shard_idx(hash)];
+	/* Fast shared lookup + pin under shard lock */
+	LWLockAcquire(&sh->lock, LW_SHARED);
+	node = dhash_find_locked(loc->area, ctrl, sh, key, hash);
+	if (node != NULL)
+	{
+		pg_atomic_fetch_add_u32(&node->refcount, 1);
+		pin->node_dp = node->self_dp;
+		pin->val = dhash_node_val(ctrl, node);
+		LWLockRelease(&sh->lock);
+		return true;
+	}
+	LWLockRelease(&sh->lock);
+
+	LWLockAcquire(&sh->lock, LW_EXCLUSIVE);
+	if (!dhash_shard_ensure_buckets(loc->area, sh))
+	{
+		LWLockRelease(&sh->lock);
+		return false;
+	}
+	node = dhash_find_locked(loc->area, ctrl, sh, key, hash);
+	if (node != NULL)
+	{
+		pg_atomic_fetch_add_u32(&node->refcount, 1);
+		pin->node_dp = node->self_dp;
+		pin->val = dhash_node_val(ctrl, node);
+		LWLockRelease(&sh->lock);
+		return true;
+	}
+	{
+		dsa_pointer *buckets = dsa_get_address(loc->area, sh->buckets_dp);
+		uint32		b = dhash_bucket_idx(hash, sh->nbuckets);
+		dsa_pointer dp = dsa_allocate_extended(loc->area, dhash_node_bytes(ctrl), DSA_ALLOC_ZERO | DSA_ALLOC_NO_OOM);
+		void	   *val;
+
+		if (dp == InvalidDsaPointer)
+		{
+			LWLockRelease(&sh->lock);
+			return false;
+		}
+		node = dsa_get_address(loc->area, dp);
+		node->self_dp = dp;
+		node->hash = hash;
+		pg_atomic_init_u32(&node->refcount, 2);	/* 1 for table + 1 for caller pin */
+		memcpy(dhash_node_key(node), key, ctrl->key_size);
+		val = dhash_node_val(ctrl, node);
+		if (init_fn != NULL)
+			init_fn(val, init_arg);
+		node->next_dp = buckets[b];
+		buckets[b] = dp;
+		sh->entries++;
+		pin->node_dp = dp;
+		pin->val = val;
+	}
+	LWLockRelease(&sh->lock);
+	if (created != NULL)
+		*created = true;
+	return true;
+}
+
+void
+sift_shm_dhash_unpin(SiftShmDHashLocal *loc, SiftShmDHashPin *pin)
+{
+	dsa_pointer dp;
+
+	if (pin == NULL || pin->node_dp == InvalidDsaPointer)
+		return;
+	dp = pin->node_dp;
+	pin->node_dp = InvalidDsaPointer;
+	pin->val = NULL;
+	if (loc != NULL && loc->area != NULL)
+		dhash_node_decref(loc->area, dp, dsa_get_address(loc->area, dp));
+}
+
+bool
+sift_shm_dhash_delete(SiftShmDHashLocal *loc, const void *key, uint64 hash)
+{
+	return sift_shm_dhash_take(loc, key, hash, NULL);
 }
 
 uint64
@@ -364,8 +472,9 @@ sift_shm_dhash_delete_if(SiftShmDHashLocal *loc, SiftShmDHashMatchFn match_fn, v
 						dsa_pointer victim = *link;
 
 						*link = n->next_dp;
+						n->next_dp = InvalidDsaPointer;
 						sh->entries--;
-						dsa_free(loc->area, victim);
+						dhash_node_decref(loc->area, victim, n);
 						removed++;
 					}
 					else

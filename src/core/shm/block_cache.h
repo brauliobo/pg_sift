@@ -15,6 +15,8 @@
 #include "storage/relfilelocator.h"
 #include "utils/dsa.h"
 
+struct ResourceOwnerData;
+
 typedef enum SiftShmBlockKind
 {
 	SIFT_SHM_BLK_CHUNK = 0,		/* immutable compressed or decoded column chunk */
@@ -30,31 +32,41 @@ typedef enum SiftShmBlockKind
 #define SIFT_SHM_BLK_F_DECODED		(1U << 1)
 #define SIFT_SHM_BLK_F_F21			(1U << 2)
 
-/* Fixed-width zero-padded cache key (32 bytes). Always initialize via sift_shm_block_key_init(). */
+/* Fixed-width zero-padded cache key (32 bytes). Always initialize via sift_shm_block_key_init*(). */
 typedef struct SiftShmBlockKey
 {
 	RelFileLocator locator;
 	uint32		block_id;		/* header_blk, column id, or block number */
 	uint64		part_gen;		/* immutable part / segment generation or stamp */
-	uint32		sub_id;			/* granule, unit, stream, or sub-block id */
-	uint16		kind;			/* SiftShmBlockKind */
+	uint32		sub_id;			/* granule, unit, stream, section tag, or sub-block id */
+	uint8		kind;			/* SiftShmBlockKind */
+	uint8		fork_num;		/* ForkNumber (MAIN_FORKNUM = 0, FSM, VM, INIT) */
 	uint16		flags;			/* SIFT_SHM_BLK_F_* */
 } SiftShmBlockKey;
 
 StaticAssertDecl(sizeof(SiftShmBlockKey) == 32, "SiftShmBlockKey must have no padding");
 
 static inline void
-sift_shm_block_key_init(SiftShmBlockKey *key, const RelFileLocator *loc,
-						uint64 part_gen, uint32 block_id, uint32 sub_id,
-						SiftShmBlockKind kind, uint16 flags)
+sift_shm_block_key_init_fork(SiftShmBlockKey *key, const RelFileLocator *loc,
+							 uint64 part_gen, uint32 block_id, uint32 sub_id,
+							 SiftShmBlockKind kind, uint8 fork_num, uint16 flags)
 {
 	memset(key, 0, sizeof(*key));
 	key->locator = *loc;
 	key->part_gen = part_gen;
 	key->block_id = block_id;
 	key->sub_id = sub_id;
-	key->kind = (uint16) kind;
+	key->kind = (uint8) kind;
+	key->fork_num = fork_num;
 	key->flags = flags;
+}
+
+static inline void
+sift_shm_block_key_init(SiftShmBlockKey *key, const RelFileLocator *loc,
+						uint64 part_gen, uint32 block_id, uint32 sub_id,
+						SiftShmBlockKind kind, uint16 flags)
+{
+	sift_shm_block_key_init_fork(key, loc, part_gen, block_id, sub_id, kind, 0, flags);
 }
 
 /* Zero-copy handle to a pinned block in shared DSA memory. */
@@ -67,6 +79,7 @@ typedef struct SiftShmBlockPin
 	dsa_pointer entry_dp;		/* opaque DSA pointer of entry */
 	uint32		shard;			/* shard index (0 .. SIFT_BC_SHARDS - 1) */
 	bool		session_pin;	/* true: tracked by session exit list, not ResourceOwner */
+	struct ResourceOwnerData *owner;	/* ResourceOwner that remembers this pin when !session_pin */
 } SiftShmBlockPin;
 
 typedef struct SiftShmBlockCacheStats
@@ -82,6 +95,9 @@ typedef struct SiftShmBlockCacheStats
 	uint64		area_bytes;
 	uint32		area_users;
 } SiftShmBlockCacheStats;
+
+/* Register DROP/TRUNCATE/REINDEX/DROP DATABASE invalidators at library load (_PG_init). */
+extern void sift_shm_block_cache_init(void);
 
 /* True when shared caching is enabled (sift.shared_cache_kb > 0). */
 extern bool sift_shm_block_cache_enabled(void);

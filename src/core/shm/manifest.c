@@ -101,6 +101,7 @@ table_init(SIFT_DSM_INIT_ARGS)
 	t->area_handle = DSA_HANDLE_INVALID;
 	pg_atomic_init_u64(&t->clock, 1);
 	pg_atomic_init_u32(&t->evict_hand, 0);
+	pg_atomic_init_u64(&t->next_snap_uid, 1);
 	pg_atomic_init_u32(&t->snaps_live, 0);
 	pg_atomic_init_u64(&t->snap_bytes, 0);
 	pg_atomic_init_u64(&t->list_copies, 0);

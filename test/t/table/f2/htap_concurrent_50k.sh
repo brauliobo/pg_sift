@@ -49,11 +49,57 @@ a_esc=$(head -n 1 "$flag_dir/a.out")
 pg_ctl -D "$(dir htap50k)/data" -m immediate stop >/dev/null 2>&1 || bail "immediate stop failed"
 node_start htap50k || bail "recovery start failed"
 
-plan 5
+# Exercise BufFile sorted-TID spill path (>65,536 rows in one txn) with zero relation lock escalation
+spill_esc=$(sql htap50k "
+BEGIN;
+UPDATE facts SET metric = metric + 1 WHERE id <= 70000;
+SELECT count(*) FROM pg_locks
+ WHERE relation = 'facts'::regclass
+   AND mode IN ('ExclusiveLock', 'AccessExclusiveLock', 'ShareRowExclusiveLock');
+COMMIT;
+" | tail -n 1)
+
+# Concurrent DELETE + VACUUM vs INSERT vblock recycling stress (zero VM wipe, zero duplicate TIDs)
+sql htap50k "
+CREATE TABLE dims (id int, grp int, val text) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO dims SELECT g, g % 20, 'v' || g FROM generate_series(1, 10000) g;
+DELETE FROM dims WHERE id <= 8000;
+" "VACUUM dims" >/dev/null || bail "recycle setup failed"
+
+(
+	sql htap50k "DO \$\$
+	DECLARE i int;
+	BEGIN
+		FOR i IN 1..15 LOOP
+			INSERT INTO dims SELECT 100000 + i * 1000 + g, g % 20, 'ins' || i FROM generate_series(1, 500) g;
+		END LOOP;
+	END \$\$;" >"$flag_dir/ins.out" 2>&1
+) &
+pid_ins=$!
+
+(
+	for i in 1 2 3 4 5 6; do
+		sql htap50k "DELETE FROM dims WHERE id BETWEEN 8000 + ($i - 1) * 200 AND 8000 + $i * 200 - 1" >/dev/null 2>&1 || true
+		sql htap50k "VACUUM dims" >/dev/null 2>&1 || true
+	done
+) &
+pid_vac=$!
+
+wait "$pid_ins" || bail "concurrent insert failed: $(cat "$flag_dir/ins.out")"
+wait "$pid_vac" || bail "concurrent vacuum failed"
+
+dup_tids=$(sql htap50k "SELECT count(*) - count(DISTINCT ctid) FROM dims")
+dims_chk=$(sql htap50k "SELECT count(*) FROM sift.check('dims', true)")
+sql htap50k "TRUNCATE dims; INSERT INTO dims VALUES (1, 1, 'ok'); DROP TABLE dims;" >/dev/null || bail "truncate/drop failed"
+
+plan 8
 check "session A 50K update had zero relation lock escalation" test "$a_esc" == "0"
 check "session B concurrent 50K update had zero relation lock escalation" test "$b_esc" == "0"
 check "all 100K rows preserved after crash recovery" test "$(sql htap50k "SELECT count(*) FROM facts")" == "100000"
-check "exact sum preserved after concurrent 50K updates and crash recovery" test "$(sql htap50k "SELECT sum(metric) FROM facts")" == "5001550000"
+check "exact sum preserved after concurrent 50K + 70K spilled updates and recovery" test "$(sql htap50k "SELECT sum(metric) FROM facts")" == "5001620000"
 check "sift.check reports 0 errors after recovery" test "$(sql htap50k "SELECT count(*) FROM sift.check('facts', true)")" == "0"
+check "70K-row spilled tier-1 update had zero relation lock escalation" test "$spill_esc" == "0"
+check "concurrent VACUUM + INSERT vblock recycle produced 0 duplicate TIDs" test "$dup_tids" == "0"
+check "sift.check reports 0 errors after concurrent vblock recycle" test "$dims_chk" == "0"
 
 finish
