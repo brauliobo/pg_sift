@@ -1,6 +1,5 @@
 # Regress tests the release library cannot run (byte-sorted per block; checked by scripts/check/testing-regress.sh).
-TESTING_REGRESS =
-TESTING_REGRESS += agg/adaptive_star
+TESTING_REGRESS = agg/adaptive_star
 TESTING_REGRESS += agg/bridges
 TESTING_REGRESS += agg/cal_paths
 TESTING_REGRESS += agg/child/input_bound
@@ -39,6 +38,7 @@ TESTING_REGRESS += agg/group/nospill_run
 TESTING_REGRESS += agg/group/rows_257_sets
 TESTING_REGRESS += agg/group/spill_bounds
 TESTING_REGRESS += agg/group/stream
+TESTING_REGRESS += agg/hybrid/par_f21
 TESTING_REGRESS += agg/hybrid/tidbridge_bm25
 TESTING_REGRESS += agg/hybrid/wide_keep_row
 TESTING_REGRESS += agg/hybrid_source_nan

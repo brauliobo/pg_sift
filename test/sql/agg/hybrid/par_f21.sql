@@ -1,7 +1,7 @@
 -- Track 61-F: Format 2.1 parallel superblock hybrid Text + f2 OLAP (partitions, joins, multi-@@>,
 -- unbounded compact-bitmap single-chunk scans, parallel execution) and sift.facets() on f2 doc-values.
 SET client_min_messages = warning;
-CREATE EXTENSION pg_sift;
+CREATE EXTENSION pg_sift_test CASCADE;
 SET sift.format_version = '2.1';
 SET sift.async_maintenance = off;
 RESET client_min_messages;
@@ -171,6 +171,29 @@ ALTER TABLE facts SET (parallel_workers = 2);
 
 SELECT plan_providers('SELECT d.region, count(*) AS cnt, sum(f.metrics) AS total FROM facts f JOIN dims d ON f.dim_id = d.id WHERE f.body @@> ''alpha'' AND f.event_date >= ''2025-04-01'' GROUP BY d.region') AS par_join_provider;
 
+-- Prove parallel workers actually launched on a Parallel Aware Sift Hybrid Scan (not silent serial fallback)
+DO $$
+DECLARE
+	plan jsonb;
+	w_launched int;
+	par_hybrid bool;
+BEGIN
+	EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT JSON) SELECT d.region, count(*) AS cnt, sum(f.metrics) AS total FROM facts f JOIN dims d ON f.dim_id = d.id WHERE f.body @@> ''alpha'' AND f.event_date >= ''2025-04-01'' GROUP BY d.region' INTO plan;
+	WITH RECURSIVE nodes(n) AS (
+		SELECT plan->0->'Plan'
+		UNION ALL
+		SELECT elem FROM nodes, jsonb_array_elements(COALESCE(n->'Plans', '[]'::jsonb)) elem
+	)
+	SELECT
+		max(COALESCE((n->>'Workers Launched')::int, 0)),
+		bool_or(n->>'Custom Plan Provider' = 'Sift Hybrid Scan' AND COALESCE((n->>'Parallel Aware')::bool, false))
+	INTO w_launched, par_hybrid
+	FROM nodes;
+	IF w_launched < 1 OR NOT par_hybrid THEN
+		RAISE EXCEPTION 'expected Parallel Aware Sift Hybrid Scan with >= 1 worker launched, got workers=% par_hybrid=%', w_launched, par_hybrid;
+	END IF;
+END $$;
+
 CREATE TEMP TABLE par_hyb AS
 SELECT d.region, count(*) AS cnt, sum(f.metrics) AS total
 FROM facts f JOIN dims d ON f.dim_id = d.id
@@ -217,10 +240,16 @@ SELECT count(*) AS facets_dml_diff FROM (
 	 SELECT value, count FROM sift.facets('facts_bm25', 'facts_cat_kw', 'alpha', 20, true))
 ) d;
 
--- Format 2.0 fallback produces identical facet counts
+-- Format 2.0 fallback produces identical facet counts; prove f2 fast path fired under 2.1 and fell back under 2.0
+SELECT count(*) > 0 AS f21_facet_reset FROM sift._test_read_stats(true);
 CREATE TEMP TABLE f21_facets AS SELECT value, count FROM sift.facets('facts_bm25', 'facts_cat_kw', 'alpha', 20, true);
+SELECT (SELECT value FROM sift._test_read_stats() WHERE key = 'f2_facets') > 0 AS f21_used_f2_facets,
+	   (SELECT value FROM sift._test_read_stats() WHERE key = 'f2_facet_fallbacks') = 0 AS f21_no_fallback;
 SET sift.format_version = '2.0';
+SELECT count(*) > 0 AS f20_facet_reset FROM sift._test_read_stats(true);
 CREATE TEMP TABLE f20_facets AS SELECT value, count FROM sift.facets('facts_bm25', 'facts_cat_kw', 'alpha', 20, true);
+SELECT (SELECT value FROM sift._test_read_stats() WHERE key = 'f2_facets') = 0 AS f20_skipped_f2_facets,
+	   (SELECT value FROM sift._test_read_stats() WHERE key = 'f2_facet_fallbacks') > 0 AS f20_used_fallback;
 SET sift.format_version = '2.1';
 SELECT count(*) AS f21_vs_f20_facets_diff FROM ((TABLE f21_facets EXCEPT ALL TABLE f20_facets) UNION ALL (TABLE f20_facets EXCEPT ALL TABLE f21_facets)) d;
 DROP TABLE f21_facets, f20_facets;
@@ -241,6 +270,7 @@ CREATE INDEX facts_tbl_bm25 ON facts_tbl USING sift (body);
 CREATE INDEX facts_tbl_cat_kw ON facts_tbl USING sift (category) WITH (analyzer = keyword);
 RESET client_min_messages;
 
+SELECT count(*) > 0 AS tbl_facet_reset FROM sift._test_read_stats(true);
 SELECT count(*) AS facets_tbl_diff FROM (
 	(SELECT value, count FROM sift.facets('facts_tbl_bm25', 'facts_tbl_cat_kw', 'alpha', 20, true)
 	 EXCEPT ALL
@@ -250,7 +280,10 @@ SELECT count(*) AS facets_tbl_diff FROM (
 	 EXCEPT ALL
 	 SELECT value, count FROM sift.facets('facts_tbl_bm25', 'facts_tbl_cat_kw', 'alpha', 20, true))
 ) d;
+SELECT (SELECT value FROM sift._test_read_stats() WHERE key = 'f2_facets') > 0 AS tbl_used_f2_facets,
+	   (SELECT value FROM sift._test_read_stats() WHERE key = 'f2_facet_fallbacks') = 0 AS tbl_no_fallback;
 
 DROP FUNCTION plan_providers(text), plan_batches(text);
 DROP TABLE facts_tbl, facts, facts_part, dims;
+DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

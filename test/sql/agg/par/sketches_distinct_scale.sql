@@ -115,7 +115,9 @@ RETURNS TABLE (
 	has_pg_agg bool,
 	groups_sorted bigint,
 	actual_rows bigint,
-	aggs_pushed bool
+	aggs_pushed bool,
+	peak_mem_bytes bigint,
+	budget_bytes bigint
 )
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -135,8 +137,10 @@ BEGIN
 		bool_or(n->>'Node Type' IN ('Aggregate', 'HashAggregate', 'GroupAggregate')),
 		max(COALESCE((n->>'Groups Sorted')::bigint, 0)),
 		(plan->0->'Plan'->>'Actual Rows')::numeric::bigint,
-		bool_or(jsonb_array_length(COALESCE(n->'Aggregates', '[]'::jsonb)) > 0)
-	INTO has_sift_agg, has_pg_sort, has_pg_agg, groups_sorted, actual_rows, aggs_pushed
+		bool_or(jsonb_array_length(COALESCE(n->'Aggregates', '[]'::jsonb)) > 0),
+		max(COALESCE((n->'Sift'->'I/O and Memory'->>'Peak Memory')::bigint, 0)),
+		max(COALESCE((n->'Sift'->'I/O and Memory'->>'Memory Budget')::bigint, 0))
+	INTO has_sift_agg, has_pg_sort, has_pg_agg, groups_sorted, actual_rows, aggs_pushed, peak_mem_bytes, budget_bytes
 	FROM nodes;
 	RETURN NEXT;
 END $$;
@@ -146,25 +150,25 @@ SET work_mem = '4MB';
 SET sift.agg_force = on;
 
 -- Vectorized HLL execution plan check (Format 2.0 & 2.1)
-SELECT 'hll_f20_mech' AS label, * FROM check_exec_mech(
+SELECT 'hll_f20_mech' AS label, has_sift_agg, has_pg_sort, has_pg_agg, groups_sorted, actual_rows, aggs_pushed FROM check_exec_mech(
 	'SELECT dim_id, sift.approx_count_distinct(entity_id) AS ae, sift.approx_count_distinct(tag) AS at FROM facts_20 GROUP BY dim_id'
 )
 UNION ALL
-SELECT 'hll_f21_mech', * FROM check_exec_mech(
+SELECT 'hll_f21_mech', has_sift_agg, has_pg_sort, has_pg_agg, groups_sorted, actual_rows, aggs_pushed FROM check_exec_mech(
 	'SELECT dim_id, sift.approx_count_distinct(entity_id) AS ae, sift.approx_count_distinct(tag) AS at FROM facts_21 GROUP BY dim_id'
 )
 UNION ALL
 -- Large-group (> 4096 rows/group) T-Digest bracketed percentile_cont + percentile_disc
-SELECT 'tdigest_f20_mech', * FROM check_exec_mech(
+SELECT 'tdigest_f20_mech', has_sift_agg, has_pg_sort, has_pg_agg, groups_sorted, actual_rows, aggs_pushed FROM check_exec_mech(
 	'SELECT dim_id % 4 AS b, percentile_cont(0.5) WITHIN GROUP (ORDER BY metric_f) AS p50, percentile_cont(0.95) WITHIN GROUP (ORDER BY metric_f) AS p95 FROM facts_20 GROUP BY dim_id % 4'
 )
 UNION ALL
 -- Columnar block sort (ORDER BY on Sift Aggregate: Groups Sorted > 0, 0 PG Sort nodes)
-SELECT 'bsort_f20_mech', * FROM check_exec_mech(
+SELECT 'bsort_f20_mech', has_sift_agg, has_pg_sort, has_pg_agg, groups_sorted, actual_rows, aggs_pushed FROM check_exec_mech(
 	'SELECT dim_id, count(*) AS c, sum(metric_i) AS s FROM facts_20 GROUP BY dim_id ORDER BY dim_id DESC'
 )
 UNION ALL
-SELECT 'bsort_f21_mech', * FROM check_exec_mech(
+SELECT 'bsort_f21_mech', has_sift_agg, has_pg_sort, has_pg_agg, groups_sorted, actual_rows, aggs_pushed FROM check_exec_mech(
 	'SELECT dim_id, count(*) AS c, sum(metric_i) AS s FROM facts_21 GROUP BY dim_id ORDER BY dim_id DESC'
 );
 RESET sift.agg_force;
@@ -174,24 +178,34 @@ SELECT 'tdigest_large_grp_parity' AS label, * FROM cmp_exact(
 	'SELECT dim_id % 4 AS b, percentile_cont(0.5) WITHIN GROUP (ORDER BY metric_f) AS p50, percentile_cont(0.95) WITHIN GROUP (ORDER BY metric_f) AS p95, percentile_disc(0.9) WITHIN GROUP (ORDER BY metric_f DESC) AS d90 FROM facts_20 GROUP BY dim_id % 4'
 );
 
--- 2-point scaling check (1/4 slice vs full table): both stay vectorized in Sift Aggregate with 0 PG Sort/Agg
+-- True 2-point group-cardinality scaling check (N = 2000 vs 4N = 8000 groups under fixed tight work_mem):
+-- both stay vectorized in Sift Aggregate with 0 PG Sort/Aggregate, bounded Peak Memory, and exact heap parity.
+SET work_mem = '512kB';
+SET sift.agg_force = on;
 WITH s1 AS (
 	SELECT * FROM check_exec_mech(
-		'SELECT entity_id % 500 AS k, sift.approx_count_distinct(tag) AS ht, percentile_cont(0.5) WITHIN GROUP (ORDER BY metric_f) AS p50 FROM facts_20 WHERE metric_i < 125 GROUP BY entity_id % 500 ORDER BY k'
+		'SELECT entity_id % 2000 AS k, count(*) AS c, sum(metric_i) AS s FROM facts_20 GROUP BY entity_id % 2000 ORDER BY k'
 	)
 ),
 s2 AS (
 	SELECT * FROM check_exec_mech(
-		'SELECT entity_id % 500 AS k, sift.approx_count_distinct(tag) AS ht, percentile_cont(0.5) WITHIN GROUP (ORDER BY metric_f) AS p50 FROM facts_20 GROUP BY entity_id % 500 ORDER BY k'
+		'SELECT entity_id % 8000 AS k, count(*) AS c, sum(metric_i) AS s FROM facts_20 GROUP BY entity_id % 8000 ORDER BY k'
 	)
 )
 SELECT
 	s1.has_sift_agg AND s2.has_sift_agg AS both_sift_agg,
 	NOT s1.has_pg_sort AND NOT s2.has_pg_sort AS zero_pg_sort,
 	NOT s1.has_pg_agg AND NOT s2.has_pg_agg AS zero_pg_agg,
-	s1.groups_sorted > 0 AND s2.groups_sorted >= s1.groups_sorted AS bsort_scaled,
-	s2.actual_rows >= s1.actual_rows AS rows_scaled
+	s1.actual_rows = 2000 AND s2.actual_rows = 8000 AS four_x_groups,
+	s1.groups_sorted = 2000 AND s2.groups_sorted = 8000 AS bsort_four_x,
+	s1.peak_mem_bytes > 0 AND s2.peak_mem_bytes > 0 AND s2.budget_bytes > 0
+		AND s2.peak_mem_bytes <= greatest((s1.peak_mem_bytes * 1.5)::bigint, s2.budget_bytes * 2) AS peak_mem_bounded
 FROM s1, s2;
+RESET sift.agg_force;
+
+SELECT 'scale_8000_parity' AS label, * FROM cmp_exact(
+	'SELECT entity_id % 8000 AS k, count(*) AS c, sum(metric_i) AS s FROM facts_20 GROUP BY entity_id % 8000 ORDER BY k'
+);
 
 -- Verify zero leftover temp files
 SELECT count(*) = 0 AS no_temp_files FROM pg_ls_tmpdir();

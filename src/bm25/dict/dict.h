@@ -181,6 +181,9 @@ extern uint64 sift_dict_fst_bytes(const SiftDict *d);
 extern uint64 sift_dict_probes;
 /* Blocks the dictionary scans decoded */
 extern uint64 sift_dict_scan_blocks;
+/* Format 2.1 FST queries handled by automaton and max FST trailer bytes seen */
+extern uint64 sift_dict_fst_queries;
+extern uint64 sift_dict_fst_bytes_seen;
 #endif
 
 typedef struct SiftTermMatcher SiftTermMatcher;

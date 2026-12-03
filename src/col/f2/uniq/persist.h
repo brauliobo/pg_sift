@@ -20,5 +20,8 @@ typedef struct SiftUniqPartId
 
 extern bool sift_uniq_persist_load(const RelFileLocator *loc, const SiftUniqPartId *id, MemoryContext cx, uint64 **bloom, uint32 *mask, uint32 *ntags);
 extern void sift_uniq_persist_store(const RelFileLocator *loc, const SiftUniqPartId *id, const uint64 *bloom, uint32 mask, uint32 ntags);
+#ifdef SIFT_TESTING
+extern void sift_uniq_persist_stats(uint64 *stores, uint64 *hits);
+#endif
 
 #endif							/* SIFT_COL_F2_UNIQ_PERSIST_H */

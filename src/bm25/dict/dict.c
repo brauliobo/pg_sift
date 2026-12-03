@@ -64,6 +64,10 @@ sift_dict_open_fmt(SiftStreamReader *sr, const SiftSegHeaderData *hdr, bool fmt6
 			{
 				d->fst_off = after + sizeof(fhdr);
 				d->fst_len = fhdr.fst_bytes;
+#ifdef SIFT_TESTING
+				if (fhdr.fst_bytes > sift_dict_fst_bytes_seen)
+					sift_dict_fst_bytes_seen = fhdr.fst_bytes;
+#endif
 			}
 		}
 	}
@@ -290,6 +294,8 @@ sift_dict_track_slots(SiftDict *d)
 #ifdef SIFT_TESTING
 uint64		sift_dict_probes;
 uint64		sift_dict_scan_blocks;
+uint64		sift_dict_fst_queries;
+uint64		sift_dict_fst_bytes_seen;
 #endif
 
 /*
@@ -819,7 +825,12 @@ sift_dict_scan_matcher(SiftDict *d, SiftTermMatcher *m, SiftDictVisit fn, void *
 			if (ctx.buf.data)
 				pfree(ctx.buf.data);
 			if (handled)
+			{
+#ifdef SIFT_TESTING
+				sift_dict_fst_queries++;
+#endif
 				return;
+			}
 		}
 	}
 	{

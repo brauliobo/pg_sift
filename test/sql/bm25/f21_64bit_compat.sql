@@ -104,10 +104,15 @@ SET client_min_messages = warning;
 CREATE INDEX items_body_idx ON items USING sift (body);
 RESET client_min_messages;
 
+SELECT count(*) > 0 AS fst_stats_reset FROM sift._test_read_stats(true);
 SELECT count(*) AS prefix_hits FROM items WHERE body @@> 'k012*';
 SELECT count(*) AS wildcard_hits FROM items WHERE body @@> 'k00?5';
 SELECT count(*) AS regex_hits FROM items WHERE body @@> '/^k00(10|20)$/';
 SELECT count(*) AS fuzzy_hits FROM items WHERE body @@> 'metricalphb~1';
+
+-- Verify FST trailer persisted (>0 bytes) and FST automaton handled all 4 expansion queries
+SELECT (SELECT value FROM sift._test_read_stats() WHERE key = 'dict_fst_bytes') > 0 AS fst_persisted,
+	   (SELECT value FROM sift._test_read_stats() WHERE key = 'dict_fst_queries') >= 4 AS fst_automaton_active;
 
 -- Verify regex, prefix, and fuzzy match exact SQL oracle
 SELECT (SELECT count(*) FROM items WHERE body @@> '/^k00(10|20)$/') =
@@ -141,10 +146,11 @@ SET parallel_tuple_cost = 0;
 SET min_parallel_index_scan_size = 0;
 ALTER TABLE facts SET (parallel_workers = 2);
 
-CREATE FUNCTION top20_parity() RETURNS boolean LANGUAGE plpgsql AS $$
+CREATE FUNCTION top20_parity() RETURNS TABLE (par_rank_matches_serial bool, par_workers_launched bool, par_scan_active bool) LANGUAGE plpgsql AS $$
 DECLARE
 	s_ids int[];
 	p_ids int[];
+	plan jsonb;
 BEGIN
 	PERFORM set_config('max_parallel_workers_per_gather', '0', true);
 	SELECT array_agg(id ORDER BY rn) INTO s_ids FROM (
@@ -153,15 +159,27 @@ BEGIN
 		) a
 	) b;
 	PERFORM set_config('max_parallel_workers_per_gather', '2', true);
+	EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT JSON) SELECT id FROM facts WHERE body @@> ''target'' ORDER BY sift.score(ctid) DESC, id LIMIT 20' INTO plan;
+	WITH RECURSIVE nodes(n) AS (
+		SELECT plan->0->'Plan'
+		UNION ALL
+		SELECT elem FROM nodes, jsonb_array_elements(COALESCE(n->'Plans', '[]'::jsonb)) elem
+	)
+	SELECT
+		max(COALESCE((n->>'Workers Launched')::int, 0)) >= 1,
+		bool_or(COALESCE((n->>'Parallel Aware')::bool, false) AND (n->>'Index Name' = 'facts_body_idx' OR n->>'Custom Plan Provider' LIKE 'Sift%'))
+	INTO par_workers_launched, par_scan_active
+	FROM nodes;
 	SELECT array_agg(id ORDER BY rn) INTO p_ids FROM (
 		SELECT id, row_number() OVER () AS rn FROM (
 			SELECT id FROM facts WHERE body @@> 'target' ORDER BY sift.score(ctid) DESC, id LIMIT 20
 		) a
 	) b;
-	RETURN s_ids IS NOT DISTINCT FROM p_ids AND array_length(s_ids, 1) = 20;
+	par_rank_matches_serial := s_ids IS NOT DISTINCT FROM p_ids AND array_length(s_ids, 1) = 20;
+	RETURN NEXT;
 END $$;
 
-SELECT top20_parity() AS par_rank_matches_serial;
+SELECT * FROM top20_parity();
 
 DROP FUNCTION bm25_heap_checks(text), top20_parity();
 DROP TABLE docs, items, facts;

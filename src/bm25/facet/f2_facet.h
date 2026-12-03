@@ -17,4 +17,9 @@
 extern bool sift_facets_try_f2(ReturnSetInfo *rsinfo, Relation heap, Relation index, Relation findex,
 							   const char *query, int qlen, int64 lim, bool nulls, MemoryContext mcxt);
 
+#ifdef SIFT_TESTING
+extern uint64 sift_facet_f2_hits;
+extern uint64 sift_facet_f2_fallbacks;
+#endif
+
 #endif							/* SIFT_BM25_FACET_F2_H */

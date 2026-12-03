@@ -45,6 +45,8 @@ typedef struct UniqBloomPool
 {
 	int			tranche;
 	pg_atomic_uint64 clock pg_attribute_aligned(PG_CACHE_LINE_SIZE);
+	pg_atomic_uint64 stores;
+	pg_atomic_uint64 hits;
 	UniqBloomShard shard[UNIQ_PERSIST_SHARDS];
 } UniqBloomPool;
 
@@ -67,6 +69,8 @@ uniq_pool_init(SIFT_DSM_INIT_ARGS)
 	memset(u, 0, sizeof(*u));
 	u->tranche = sift_tranche_new(UNIQ_PERSIST_TRANCHE);
 	pg_atomic_init_u64(&u->clock, 0);
+	pg_atomic_init_u64(&u->stores, 0);
+	pg_atomic_init_u64(&u->hits, 0);
 	for (int s = 0; s < UNIQ_PERSIST_SHARDS; s++)
 	{
 		LWLockInitialize(&u->shard[s].lock.lock, u->tranche);
@@ -138,6 +142,7 @@ sift_uniq_persist_load(const RelFileLocator *loc, const SiftUniqPartId *id, Memo
 		{
 			memcpy(copy, s->words, bytes);
 			pg_atomic_write_u64(&s->tick, pg_atomic_fetch_add_u64(&u->clock, 1) + 1);
+			pg_atomic_fetch_add_u64(&u->hits, 1);
 			LWLockRelease(&sh->lock.lock);
 			*bloom = copy;
 			*mask = m;
@@ -199,6 +204,18 @@ sift_uniq_persist_store(const RelFileLocator *loc, const SiftUniqPartId *id, con
 		s->ntags = ntags;
 		pg_atomic_write_u64(&s->tick, pg_atomic_fetch_add_u64(&u->clock, 1) + 1);
 		memcpy(s->words, bloom, bytes);
+		pg_atomic_fetch_add_u64(&u->stores, 1);
 	}
 	LWLockRelease(&sh->lock.lock);
 }
+
+#ifdef SIFT_TESTING
+void
+sift_uniq_persist_stats(uint64 *stores, uint64 *hits)
+{
+	UniqBloomPool *u = uniq_pool_get();
+
+	*stores = u != NULL ? pg_atomic_read_u64(&u->stores) : 0;
+	*hits = u != NULL ? pg_atomic_read_u64(&u->hits) : 0;
+}
+#endif

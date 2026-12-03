@@ -25,12 +25,25 @@ COMMIT;
 SELECT count(*) = 50000 AS facts_rows_ok, sum(metric) = 1250075000 AS facts_sum_ok FROM facts;
 DROP TABLE facts;
 
--- 2. UNIQUE index on >16,384-row part: persistent Bloom covers >16K part & enforces uniqueness.
+-- 2. UNIQUE index on >16,384-row part: persistent Bloom covers >16K part across fresh connections & enforces uniqueness.
 CREATE TABLE entities (id int, code int, metric int) WITH (autovacuum_enabled = false);
 CREATE UNIQUE INDEX entities_code_uniq ON entities USING sift_col (code);
 INSERT INTO entities SELECT g, g, g % 10 FROM generate_series(1, 20000) g;
 SELECT max(rows) > 16384 AS has_large_part FROM sift.parts('entities_code_uniq') WHERE kind = 'immutable';
+SELECT value AS bloom_stores_0 FROM sift._test_read_stats() WHERE key = 'uniq_bloom_stores' \gset
 INSERT INTO entities SELECT g, g, g % 10 FROM generate_series(20001, 20500) g;
+SELECT value > :bloom_stores_0 AS bloom_published_to_shm FROM sift._test_read_stats() WHERE key = 'uniq_bloom_stores';
+-- Reconnect as a fresh backend (empty private cache) and verify sift_uniq_bloom_1 hits on non-duplicate inserts.
+\c -
+\pset format unaligned
+SET client_min_messages = warning;
+SET sift.test_create_format1 = off;
+SET sift.async_maintenance = off;
+SET max_parallel_workers_per_gather = 0;
+SET jit = off;
+SELECT value AS bloom_hits_0 FROM sift._test_read_stats() WHERE key = 'uniq_bloom_hits' \gset
+INSERT INTO entities SELECT g, g, g % 10 FROM generate_series(20501, 21000) g;
+SELECT value > :bloom_hits_0 AS fresh_conn_bloom_hit FROM sift._test_read_stats() WHERE key = 'uniq_bloom_hits';
 DO $$
 BEGIN
 	INSERT INTO entities VALUES (99999, 10000, 1);
@@ -38,7 +51,7 @@ BEGIN
 EXCEPTION WHEN unique_violation THEN
 	NULL;
 END $$;
-SELECT count(*) = 20500 AS uniq_rows_ok FROM entities;
+SELECT count(*) = 21000 AS uniq_rows_ok FROM entities;
 DROP TABLE entities;
 
 -- 3. Vblock recycling stops monotonic VM bloat across delete + VACUUM + insert cycles.
@@ -114,6 +127,22 @@ SELECT pg_temp.uses_proj('SELECT date_trunc(''day'', event_ts), entity_id, count
        pg_temp.agg_parity('SELECT date_trunc(''second'', event_ts), entity_id, count(*), sum(metric) FROM event_facts GROUP BY 1, 2') AS sec_parity;
 
 SELECT pg_temp.plan_cost('SELECT date_trunc(''day'', event_ts), entity_id, count(*), sum(metric) FROM event_facts GROUP BY 1, 2') AS cost_with_proj \gset
+
+-- UPDATE, DELETE, and rolled-back INSERT must leave zero ghost counts and keep exact parity.
+UPDATE event_facts SET metric = metric + 10 WHERE id % 20 = 0;
+DELETE FROM event_facts WHERE id % 25 = 0;
+BEGIN;
+INSERT INTO event_facts
+SELECT 20000 + g, g % 10, timestamp '2026-01-05 12:00:00', 500
+FROM generate_series(1, 200) g;
+ROLLBACK;
+
+SELECT count(*) = 9600 AS no_ghost_rows_after_rollback,
+       pg_temp.agg_parity('SELECT date_trunc(''day'', event_ts), entity_id, count(*), sum(metric) FROM event_facts GROUP BY 1, 2') AS day_parity_after_dml,
+       pg_temp.agg_parity('SELECT date_trunc(''month'', event_ts), entity_id, count(*), sum(metric) FROM event_facts GROUP BY 1, 2') AS month_parity_after_dml,
+       pg_temp.agg_parity('SELECT date_trunc(''second'', event_ts), entity_id, count(*), sum(metric) FROM event_facts GROUP BY 1, 2') AS sec_parity_after_dml
+FROM event_facts;
+
 SELECT sift.drop_projection('event_facts', 'daily_metrics') AS dropped_proj;
 SELECT pg_temp.plan_cost('SELECT date_trunc(''day'', event_ts), entity_id, count(*), sum(metric) FROM event_facts GROUP BY 1, 2') AS cost_without_proj \gset
 SELECT :cost_with_proj < :cost_without_proj AS planner_sees_proj_cost;

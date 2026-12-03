@@ -426,6 +426,20 @@ finish_sort(F2FacetCtx *c, ReturnSetInfo *rsinfo, int64 lim, bool nulls)
 	tuplesort_end(sort);
 }
 
+#ifdef SIFT_TESTING
+uint64		sift_facet_f2_hits;
+uint64		sift_facet_f2_fallbacks;
+#endif
+
+static inline bool
+facet_f2_miss(void)
+{
+#ifdef SIFT_TESTING
+	sift_facet_f2_fallbacks++;
+#endif
+	return false;
+}
+
 bool
 sift_facets_try_f2(ReturnSetInfo *rsinfo, Relation heap, Relation index, Relation findex,
 				   const char *query, int qlen, int64 lim, bool nulls, MemoryContext mcxt)
@@ -443,15 +457,15 @@ sift_facets_try_f2(ReturnSetInfo *rsinfo, Relation heap, Relation index, Relatio
 	uint32		lo_sb = 0;
 
 	if (sift_format_version < SIFT_F2_FMT_2_1)
-		return false;
+		return facet_f2_miss();
 	if (IndexRelationGetNumberOfKeyAttributes(findex) != 1 || findex->rd_index->indkey.values[0] <= 0)
-		return false;
+		return facet_f2_miss();
 	attno = findex->rd_index->indkey.values[0];
 	typid = TupleDescAttr(RelationGetDescr(heap), attno - 1)->atttypid;
 	if (typid != TEXTOID && typid != VARCHAROID)
-		return false;
+		return facet_f2_miss();
 	if (!find_f2_store(heap, attno, &ops, &col_idx, &leaf, &is_table))
-		return false;
+		return facet_f2_miss();
 
 	c.mcxt = mcxt;
 	c.chunkcx = sift_mem_allocset_create(mcxt, "sift f2 facet chunk");
@@ -527,5 +541,8 @@ sift_facets_try_f2(ReturnSetInfo *rsinfo, Relation heap, Relation index, Relatio
 	ExecDropSingleTupleTableSlot(c.in_slot);
 	if (col_idx != NULL)
 		index_close(col_idx, AccessShareLock);
+#ifdef SIFT_TESTING
+	sift_facet_f2_hits++;
+#endif
 	return true;
 }
