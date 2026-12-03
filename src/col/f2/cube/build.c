@@ -22,6 +22,12 @@
 #define RING_ADAPT_KEYS		16
 #define RING_BIG_KEY_ROWS	2000
 #define RING_DEPTH_EXTRA	12
+/*
+ * Cap distinct members tracked per open L1 node so few-key/high-cardinality scopes
+ * stay O(1) in build memory and avoid oversized L1 Bloom filters; once exceeded,
+ * the node falls back to its [member_lo, member_hi] range check.
+ */
+#define L1_MEMBERS_CAP		4096
 
 /* STOR[STOR-SCOPE-02]: ring depth at keys >= 16: ring 0 32 or 16, extras 12 (12 B*depth*keys) */
 uint32
@@ -230,10 +236,28 @@ member_note(KeyAcc *k, int64 member, bool coded)
 	k->last_member = member;
 	if (coded)
 	{
+		if (k->nmembers > 0 && k->members[k->nmembers - 1] == member)
+			return;
 		if (k->nmembers == k->capmembers)
 		{
-			k->capmembers = k->capmembers == 0 ? 64 : k->capmembers * 2;
-			k->members = k->members == NULL ? palloc(k->capmembers * sizeof(int64)) : repalloc(k->members, k->capmembers * sizeof(int64));
+			if (k->capmembers >= L1_MEMBERS_CAP)
+			{
+				k->nmembers = sift_i64_sort_unique(k->members, k->nmembers);
+				if (k->nmembers > (L1_MEMBERS_CAP * 3) / 4)
+				{
+					pfree(k->members);
+					k->members = NULL;
+					k->nmembers = 0;
+					k->capmembers = 0;
+					k->members_unknown = true;
+					return;
+				}
+			}
+			else
+			{
+				k->capmembers = k->capmembers == 0 ? 64 : Min(k->capmembers * 2, L1_MEMBERS_CAP);
+				k->members = k->members == NULL ? palloc(k->capmembers * sizeof(int64)) : repalloc(k->members, k->capmembers * sizeof(int64));
+			}
 		}
 		k->members[k->nmembers++] = member;
 	}
