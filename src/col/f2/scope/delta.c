@@ -62,14 +62,14 @@ sift_f2_scope_key_cube(SiftF2Scope *sc, int64 key, const SiftScopeQueryNeeds *q,
 
 		if (r == NULL)
 			return sc->entity.added_cube != NULL && sc->entity.added_cube(sc->entity.arg, key, sift_scope_span_month(qq.month), out);
-		if (!sift_f2s_live_cube_lookup(mp, key, qq.month, qq.unfiltered_excl, out, &have))
+		if (!sift_f2s_live_cube_lookup(mp, key, qq.month, qq.unfiltered_excl, qq.distinct, out, &have))
 		{
 			have = sift_scope_object_cube_live(&sc->meta, r, &qq, &sc->entity, out, &stats);
 			*exact = !stats.aborted;
 			if (!*exact)
 				return false;
 			if (stats.node_descents > 0 || stats.granule_scans > 0 || stats.surgical > 0)
-				sift_f2s_live_cube_store(mp, key, qq.month, qq.unfiltered_excl, have ? out : NULL);
+				sift_f2s_live_cube_store(mp, key, qq.month, qq.unfiltered_excl, qq.distinct, have ? out : NULL);
 		}
 		if (sc->entity.added_cube != NULL)
 		{

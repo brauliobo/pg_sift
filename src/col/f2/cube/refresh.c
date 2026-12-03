@@ -602,8 +602,7 @@ compact_full_rebuild(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, S
 	};
 	uint32		cur = 0;
 
-	if (old->hdr.flags & SIFT_SMETA_ENTITY_MONTH)
-		bs.flags |= SIFT_SMETA_ENTITY_MONTH;
+	bs.flags |= old->hdr.flags & (SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_L1_MEAS_ONLY);
 	b = sift_scope_build_begin(&bs, pm);
 	sift_scope_build_seed_dict(b, old);
 	for (uint32 i = 0; i < nparts; i++)

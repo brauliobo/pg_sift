@@ -147,6 +147,7 @@ static void
 decode_end_block(const SiftScopeBuild *b, const SiftScopeL1Node *nd, const char *blk, uint32 blk_len,
 				 SiftScopeCubeAcc *c_all, SiftScopeMonthTable *c_months, SiftScopeDayTable *c_days, KeyExclAcc **c_excl)
 {
+	const SiftScopeShape l1_sh = sift_sbld_l1_shape(b);
 	SiftScopeCubeAcc c;
 
 	SIFT_INVARIANT(nd->all_cube_off <= blk_len && nd->all_cube_len <= blk_len - nd->all_cube_off &&
@@ -171,7 +172,7 @@ decode_end_block(const SiftScopeBuild *b, const SiftScopeL1Node *nd, const char 
 			SIFT_INVARIANT(cell.cube_off <= blk_len && cell.cube_len <= blk_len - cell.cube_off &&
 						   sift_scube_read(blk + cell.cube_off, cell.cube_len, &c),
 						   "scope build: damaged L1 month cube during coalesce");
-			sift_smonth_merge_cube(c_months, b->spec.shape, cell.month_id, &c, NULL);
+			sift_smonth_merge_cube(c_months, l1_sh, cell.month_id, &c, NULL);
 			sift_scube_free(&c);
 		}
 	}
@@ -195,13 +196,13 @@ decode_end_block(const SiftScopeBuild *b, const SiftScopeL1Node *nd, const char 
 		if (*c_excl == NULL)
 		{
 			*c_excl = palloc0(sizeof(KeyExclAcc));
-			sift_scube_init(&(*c_excl)->all, b->spec.shape);
+			sift_scube_init(&(*c_excl)->all, l1_sh);
 			sift_smonth_init(&(*c_excl)->months);
 			sift_sday_init(&(*c_excl)->days);
 		}
 		sift_scube_merge(&(*c_excl)->all, &ea, NULL);
-		sift_smonth_merge(&(*c_excl)->months, b->spec.shape, &em, NULL);
-		sift_sday_merge(&(*c_excl)->days, b->spec.shape, &ed, NULL);
+		sift_smonth_merge(&(*c_excl)->months, l1_sh, &em, NULL);
+		sift_sday_merge(&(*c_excl)->days, l1_sh, &ed, NULL);
 		sift_scube_free(&ea);
 		sift_smonth_free(&em);
 		sift_sday_free(&ed);
@@ -305,7 +306,7 @@ coalesce_end_run(const SiftScopeBuild *b, const SiftScopeSection *l1_sec, const 
 
 	memset(out, 0, sizeof(*out));
 	out->first_arrival = knodes[start].first_arrival;
-	sift_scube_init(&c_all, b->spec.shape);
+	sift_scube_init(&c_all, sift_sbld_l1_shape(b));
 	sift_smonth_init(&c_months);
 	sift_sday_init(&c_days);
 	d->flags = SIFT_L1_ALL_PURE;

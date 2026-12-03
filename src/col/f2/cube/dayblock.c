@@ -879,3 +879,49 @@ sift_scube_flatten_leaves(SiftScopeCubeAcc *a)
 	a->shape = flat;
 }
 
+/* Merge only row_count, time bounds, and per-measure leaf aggregates; dst and src may differ in dims/rollups/dsets */
+void
+sift_scube_merge_leaves(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src)
+{
+	const SiftScopeShape s = dst->shape;
+
+	SIFT_INVARIANT(s.nmeas == src->shape.nmeas && s.float_meas == src->shape.float_meas &&
+				   s.bin_meas == src->shape.bin_meas,
+				   "scope cube leaf merge: measure shapes differ");
+	for (uint32 m = 0; m < s.nmeas; m++)
+	{
+		SiftScopeLeafAgg *l = &dst->leaf[m];
+		const SiftScopeLeafAgg *o = &src->leaf[m];
+		bool		dst_has,
+					src_has;
+
+		if (o->zflags & SIFT_SLA_SKIP)
+		{
+			l->zflags |= SIFT_SLA_SKIP;
+			continue;
+		}
+		dst_has = dst->row_count > l->nnull;
+		src_has = src->row_count > o->nnull;
+		if (src_has && (!dst_has || day_meas_less(s, m, o->min, l->min)))
+			l->min = o->min;
+		if (src_has && (!dst_has || day_meas_less(s, m, l->max, o->max)))
+			l->max = o->max;
+		l->nnull += o->nnull;
+		l->sum += o->sum;
+		l->sum_f += o->sum_f;
+		l->zflags |= o->zflags & SIFT_SLA_SUMSQ_OVF;
+		if (__builtin_add_overflow(l->sumsq, o->sumsq, &l->sumsq))
+			l->zflags |= SIFT_SLA_SUMSQ_OVF;
+		sift_scube_leaf_bin_merge(l, o);
+	}
+	if (src->has_time)
+	{
+		if (!dst->has_time || src->time_min < dst->time_min)
+			dst->time_min = src->time_min;
+		if (!dst->has_time || src->time_max > dst->time_max)
+			dst->time_max = src->time_max;
+		dst->has_time = true;
+	}
+	dst->row_count += src->row_count;
+}
+

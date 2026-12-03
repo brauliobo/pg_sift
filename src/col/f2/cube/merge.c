@@ -131,7 +131,7 @@ sift_scope_merge_key_range(const SiftScopeMergeJob *job, const uint32 *slice_bas
 			const SiftScopeMeta *m = job->src[s].meta;
 			const SiftScopeL2Root *r = cursor[s] < m->hdr.nkeys ? sift_scope_root_at(m, cursor[s], &rbuf[s]) : NULL;
 
-			js[s] = (SiftJoinSrc) {.meta = m,.gidx_shift = job->src[s].gidx_shift,
+			js[s] = (SiftJoinSrc) {.meta = m,.root_ord = cursor[s],.gidx_shift = job->src[s].gidx_shift,
 				.part_gidx_map = job->src[s].part_gidx_map,.npart_gidx_map = job->src[s].npart_gidx_map,
 				.slice_base = slice_base[s]};
 			if (r == NULL || r->scope_key != key)

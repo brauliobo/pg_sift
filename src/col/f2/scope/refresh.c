@@ -328,7 +328,7 @@ sift_f2s_refresh_write(Relation heap, Relation rel, SiftF2Store *store, const Si
 	sift_f2s_spec_init(rel, store, &cfg, snap, gen, &spec);
 	spec.flags |= old->hdr.flags & (SIFT_SMETA_CLUSTERED | SIFT_SMETA_CODED_MEM |
 									SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL |
-									SIFT_SMETA_ENTITY_MONTH);
+									SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_L1_MEAS_ONLY);
 	if (spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL))
 		spec.null_filter_leaf = sift_scope_null_filter_leaf(old);
 	if (old->ndims_meta > 0)
@@ -362,7 +362,7 @@ sift_f2s_refresh_write(Relation heap, Relation rel, SiftF2Store *store, const Si
 		bool	   *chunk_dirty = refresh_object(old, &spec, pm, diff, changed, &src, NULL);
 
 		sift_f2s_obj_close(&rebuilt);
-		*ref = sift_f2s_write_object(rel, cfg.ord, &out, output.len, gen, pm->nkeys, (ScopeChunkReader *) old->chunk_reader, chunk_dirty);
+		*ref = sift_f2s_write_object(rel, cfg.ord, &out, output.len, gen, pm->nkeys, spec.flags, (ScopeChunkReader *) old->chunk_reader, chunk_dirty);
 		if (chunk_dirty != NULL)
 			pfree(chunk_dirty);
 	}

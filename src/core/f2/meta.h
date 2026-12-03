@@ -45,7 +45,8 @@ typedef enum SiftAmKind
 #define SIFT_F21_DYN_JSONB			(UINT64CONST(1) << 10)	/* dynamic per-part JSONB subcolumn shredding */
 #define SIFT_F21_BM25_64BIT			(UINT64CONST(1) << 11)	/* 64-bit BM25 segments, 128-doc BMW, FST dict, wbuf positions */
 #define SIFT_F21_COPART_HYBRID		(UINT64CONST(1) << 12)	/* co-partitioned BM25 + f2 columnar parts sharing local uint32 rowids */
-#define SIFT_F21_COMPAT_MASK		(SIFT_F21_WIDE_PARTS | SIFT_F21_LOG_MANIFEST | SIFT_F21_DYN_JSONB | SIFT_F21_BM25_64BIT | SIFT_F21_COPART_HYBRID)
+#define SIFT_F21_L1_MEAS_ONLY		(UINT64CONST(1) << 13)	/* scope summaries keep L1 node cubes measure-only (dims/rollups/dsets on L2/L0) */
+#define SIFT_F21_COMPAT_MASK		(SIFT_F21_WIDE_PARTS | SIFT_F21_LOG_MANIFEST | SIFT_F21_DYN_JSONB | SIFT_F21_BM25_64BIT | SIFT_F21_COPART_HYBRID | SIFT_F21_L1_MEAS_ONLY)
 #define SIFT_KNOWN_COMPAT_MASK		(SIFT_COMPAT_PARTITIONED | SIFT_COMPAT_NATIVE_MVCC | SIFT_COMPAT_TRACK_DELETES | SIFT_COMPAT_SCOPES | SIFT_COMPAT_TIME_BOUNDS | SIFT_COMPAT_REMOTE_PARTS | SIFT_COMPAT_NATIVE_STRINGS | SIFT_COMPAT_COL_DELTA_DIR | SIFT_F21_COMPAT_MASK)
 
 /* Required to write: a bit this build does not know leaves the index readable and refuses a write or maintenance step */

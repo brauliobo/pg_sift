@@ -47,6 +47,7 @@ typedef struct SiftScopeMeta SiftScopeMeta;
 #define SIFT_SMETA_CHUNKED		(1U << 16)	/* chunked Hot/Cold page-tree layout */
 #define SIFT_SMETA_L0_OFF64		(1U << 17)	/* SEC_SCOPE_L0_SLICE footer carries uint32 hi[nl0_slices] */
 #define SIFT_SMETA_L1_OFF64		(1U << 18)	/* SEC_SCOPE_L1 footer carries uint32 hi[nl1_nodes] */
+#define SIFT_SMETA_L1_MEAS_ONLY		(1U << 19)	/* Format 2.1: L1 node cubes omit dims, rollups, and dsets (measure-only) */
 #define SIFT_SMETA_CLUSTERED		(SIFT_SMETA_CLUSTERED_11 | SIFT_SMETA_CLUSTERED_PP)
 
 /* A scope that is not asked to cluster is clustered by primary key when at least this share of its members has one key */
@@ -162,6 +163,18 @@ typedef struct SiftScopeShape
 	SiftScopeRollupDef rollup[SIFT_SCOPE_ROLLUPS_CAP];
 } SiftScopeShape;
 
+static inline SiftScopeShape
+sift_scope_meas_only_shape(SiftScopeShape s)
+{
+	return (SiftScopeShape) {
+		.nmeas = s.nmeas,
+		.float_meas = s.float_meas,
+		.bin_meas = s.bin_meas,
+		.bin_cut = s.bin_cut,
+		.minmax = s.minmax
+	};
+}
+
 #define SIFT_SLA_FLOAT				1
 #define SIFT_SLA_SUMSQ_OVF			2
 #define SIFT_SLA_SKIP				4
@@ -248,6 +261,8 @@ typedef struct SiftScopeCubeAcc
 	SiftScopeDim rollup[SIFT_SCOPE_ROLLUPS_CAP];
 	SiftScopeDSet *dset[SIFT_SCOPE_DSETS_CAP];
 } SiftScopeCubeAcc;
+
+extern void sift_scube_merge_leaves(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src);
 
 /* part-local dictionary code -> canonical code, for the dims that are dictionary-coded text (NULL entry: the key is a value) */
 typedef struct SiftScopeDictMap
@@ -863,6 +878,15 @@ typedef struct SiftScopeQueryNeeds
 	SiftScopeNeedMask need;
 	bool		unfiltered_excl; /* true when reading Live+Excluded merged on SIFT_SMETA_DUAL_EXCL */
 } SiftScopeQueryNeeds;
+
+/* True when L1 node cubes carry every group/set the query reads (always true in Format 2.0) */
+static inline bool
+sift_scope_l1_can_serve(const SiftScopeMeta *m, const SiftScopeQueryNeeds *q)
+{
+	if (!(m->hdr.flags & SIFT_SMETA_L1_MEAS_ONLY))
+		return true;
+	return q != NULL && !q->distinct && q->has_need && q->need.dim_mask == 0;
+}
 
 typedef struct SiftScopeDeltaStats
 {

@@ -314,6 +314,8 @@ sift_f2_scope_fuse_decide(SiftF2ScopeFuse *fz, const SiftBuildSharedCodecs *code
 			ok = false;
 			break;
 		}
+		if (sift_f2s_use_l1_meas_only(fz->index, &fs->spec.shape))
+			fs->spec.flags |= SIFT_SMETA_L1_MEAS_ONLY;
 		fs->spec.map_meas = NULL;
 		fs->spec.shape.bin_cut = NULL;
 		fs->spec.output = fs->spec.scratch = NULL;
@@ -627,6 +629,8 @@ holds(SiftF2ScopeFuse *fz, SiftF2Store *store, int s, SiftF2ScopeParts *p, SiftS
 	/* Keep the fused clustering decision if legal for pm; avoid discarding fused work on heuristic granule-count drift. */
 	excl = sift_f2s_decide(&shapes, &cfg, store, fcl, &spec);
 	p->excl_leaf = excl;
+	if (sift_f2s_use_l1_meas_only(fz->index, &fs->spec.shape))
+		spec.flags |= SIFT_SMETA_L1_MEAS_ONLY;
 	if (excl != fs->excl_leaf || spec.flags != fs->spec.flags || spec.ntopk_rings != fs->spec.ntopk_rings ||
 		memcmp(spec.extra_leaf, fs->spec.extra_leaf, sizeof(spec.extra_leaf)) != 0 ||
 		sift_f2s_parts_rows(p) != fs->spec.nrows || !sift_f2s_dims_hold(p, &cfg, &fs->spec))
@@ -715,7 +719,7 @@ merge_scope(SiftF2ScopeFuse *fz, int s, SiftF2ScopeParts *p, SiftScopePairMap *p
 	}
 	PG_END_TRY();
 	sift_f2s_fuse_srcs_close(&srcs);
-	ref = sift_f2s_write_object(fz->index, fs->ord, &out, output.len, fs->gen, pm->nkeys, NULL, NULL);
+	ref = sift_f2s_write_object(fz->index, fs->ord, &out, output.len, fs->gen, pm->nkeys, fs->spec.flags, NULL, NULL);
 	return ref;
 }
 

@@ -128,6 +128,7 @@ typedef struct SiftLiveCubeKey
 	int			ord;
 	int			excl_leaf;
 	bool		unfiltered_excl;
+	bool		distinct;
 	int64		scope_key;
 	int32		month_id;
 	SiftScopeNeedMask need;

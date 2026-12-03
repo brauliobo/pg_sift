@@ -184,7 +184,7 @@ sift_f2s_obj_limit(void)
 
 SiftManifestScopeRef
 sift_f2s_write_object(Relation rel, int ord, ScopeObjectOutput *obj, uint64 len, uint64 gen, uint32 nkeys,
-			 ScopeChunkReader *old_ctree, const bool *chunk_dirty)
+					  uint32 smeta_flags, ScopeChunkReader *old_ctree, const bool *chunk_dirty)
 {
 	SiftSecInput section = {.tag = SEC_SCOPE_HDR,.flags = SIFT_SEC_FLAG_REQUIRED};
 	PackedObjectOutput packed = {.limit = obj->limit};
@@ -193,6 +193,10 @@ sift_f2s_write_object(Relation rel, int ord, ScopeObjectOutput *obj, uint64 len,
 	SiftManifestScopeRef ref;
 
 	(void) len;
+	if ((smeta_flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 &&
+		RelationGetNumberOfBlocks(rel) > 0 && sift_meta_is_f2(rel) &&
+		(sift_col_meta_read(rel).common.compat_flags & SIFT_F21_L1_MEAS_ONLY) == 0)
+		sift_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_1, SIFT_F21_L1_MEAS_ONLY);
 	initStringInfo(&packed.bytes);
 	sift_scope_ctree_pack(&raw, &pw, old_ctree, chunk_dirty);
 	sift_f2s_obj_close(obj);
@@ -481,6 +485,8 @@ build_summary(Relation heap, Relation rel, SiftF2Store *store, const SiftF2Scope
 	excl_leaf = sift_f2s_decide(&shapes, &cfg, store, sift_f2s_clustering(p, pm), &spec);
 	p->excl_leaf = excl_leaf;
 	sift_f2s_dims_infer(p, &cfg, &spec, &dim_plan);
+	if (sift_f2s_use_l1_meas_only(rel, &spec.shape))
+		spec.flags |= SIFT_SMETA_L1_MEAS_ONLY;
 	spec.nrows = sift_f2s_parts_rows(p);
 	sift_f2s_obj_init(&out, sift_f2s_obj_limit());
 	spec.output = &output;
@@ -493,7 +499,7 @@ build_summary(Relation heap, Relation rel, SiftF2Store *store, const SiftF2Scope
 	}
 	for (int i = 0; i < p->n; i++)
 		sift_f2_scope_refreshes.reread_granules += p->s[i].ng;
-	ref = sift_f2s_write_object(rel, cfg.ord, &out, output.len, gen, pm->nkeys, NULL, NULL);
+	ref = sift_f2s_write_object(rel, cfg.ord, &out, output.len, gen, pm->nkeys, spec.flags, NULL, NULL);
 	sift_spm_free(pm);
 	MemoryContextDelete(p->gcx);
 	return ref;

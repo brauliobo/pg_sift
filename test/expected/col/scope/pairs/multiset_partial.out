@@ -36,7 +36,7 @@ HINT:  One index over the union of their columns is smaller at the same read cos
 NOTICE:  sift_col index "soft_pairs_dim_a_id_tenant_id_sift_journal": 1 automatic choice (track_changes)
 DETAIL:  track_changes = ctid
 HINT:  Reasons, costs and how to turn each off: SELECT * FROM sift.index_choices('soft_pairs_dim_a_id_tenant_id_sift_journal');
-NOTICE:  sift_col "events_col": built 6,000 rows (192.0 KB, 32.8 B/row, 4.8x vs heap, 1 parts, 1 granules, codecs: 2 delta, 2 packed, 1 coded)
+NOTICE:  sift_col "events_col": built 6,000 rows (184.0 KB, 31.4 B/row, 5.0x vs heap, 1 parts, 1 granules, codecs: 2 delta, 2 packed, 1 coded)
 DETAIL:  Chosen from the data: scope.
 HINT:  Inspect layout with SELECT * FROM sift.status('public.events_col');
 SET client_min_messages = warning;

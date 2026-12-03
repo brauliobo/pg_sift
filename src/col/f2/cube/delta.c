@@ -78,6 +78,15 @@ sift_scope_cube_take_out(SiftScopeCubeAcc *acc, const SiftScopeCubeAcc *sub, con
 	return sub_ok(sift_scube_sub_masked(acc, sub, meas_mask), q);
 }
 
+static inline void
+fold_gran_cube(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, const SiftScopeDictMap *map)
+{
+	if (dst->shape.ndims == 0 && dst->shape.nrollups == 0 && dst->shape.ndsets == 0)
+		sift_scube_merge_leaves(dst, src);
+	else
+		sift_scube_merge(dst, src, map);
+}
+
 /* The contribution of one granule to the key's cube as the object holds it: its pre-aggregate cube, or the key's slice of it, else its rows */
 static void
 granule_gross(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeGranRef *ref, const SiftScopeQueryNeeds *q, const SiftScopeEntity *e, SiftScopeShape shape, SiftScopeCubeAcc *out)
@@ -91,12 +100,22 @@ granule_gross(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeG
 		sift_scube_init(out, shape);
 		if (e->granule_cube(e->arg, ref->global_granule_idx, month, &c, &map))
 		{
-			sift_scube_merge(out, &c, map);
+			fold_gran_cube(out, &c, map);
 			sift_scube_free(&c);
 		}
 	}
 	else if (month == SIFT_SCOPE_NO_MONTH && SIFT_SCOPE_REF_SLICED(ref->slice_id) && !q->unfiltered_excl && sift_scope_slice_cube(m, ref->slice_id, &c))
-		*out = c;
+	{
+		if (shape.ndims == 0 && shape.nrollups == 0 && shape.ndsets == 0 &&
+			(c.shape.ndims > 0 || c.shape.nrollups > 0 || c.shape.ndsets > 0))
+		{
+			sift_scube_init(out, shape);
+			sift_scube_merge_leaves(out, &c);
+			sift_scube_free(&c);
+		}
+		else
+			*out = c;
+	}
 	else
 		rows_cube(m, r, ref, q, e, ROWS_ALL, shape, out);
 }
@@ -154,7 +173,7 @@ granule_contribution(const SiftScopeMeta *m, const SiftScopeL2Root *r, const Sif
 	{
 		if (e->granule_cube(e->arg, ref->global_granule_idx, month, &c, &map))
 		{
-			sift_scube_merge(acc, &c, map);
+			fold_gran_cube(acc, &c, map);
 			sift_scube_free(&c);
 		}
 		return;
@@ -163,7 +182,7 @@ granule_contribution(const SiftScopeMeta *m, const SiftScopeL2Root *r, const Sif
 	{
 		if (month == SIFT_SCOPE_NO_MONTH)
 		{
-			sift_scube_merge(acc, &c, NULL);
+			fold_gran_cube(acc, &c, NULL);
 			sift_scube_free(&c);
 			return;
 		}
@@ -184,7 +203,7 @@ granule_contribution(const SiftScopeMeta *m, const SiftScopeL2Root *r, const Sif
 			if (lo_m == month && hi_m == month &&
 				(r->flags & SIFT_L2_NULL_TIME_KNOWN) && !(r->flags & SIFT_L2_HAS_NULL_TIME))
 			{
-				sift_scube_merge(acc, &c, NULL);
+				fold_gran_cube(acc, &c, NULL);
 				sift_scube_free(&c);
 				return;
 			}
@@ -299,6 +318,8 @@ node_live(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeL1Nod
 static void
 sum_nodes(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeGranRef *refs, const uint8 *want, const uint32 *dc, const uint32 *nr, const SiftScopeQueryNeeds *q, const SiftScopeEntity *e, SiftScopeCubeAcc *sum, SiftScopeDeltaStats *st)
 {
+	const bool	l1_meas = (m->hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
+	const bool	l1_ok = sift_scope_l1_can_serve(m, q);
 	uint32		at = 0;
 
 	for (uint32 n = 0; n < r->l1_count; n++)
@@ -307,11 +328,23 @@ sum_nodes(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeGranR
 		SiftScopeCubeAcc nc;
 		uint64		nd_dead = 0;
 
+		if (!l1_ok)
+		{
+			for (uint32 i = 0; i < nd->nrefs; i++)
+				if (want == NULL || want[at + i])
+					granule_contribution(m, r, &refs[at + i], dc[at + i], q, e, sum->shape, sum, st);
+			st->node_descents++;
+			at += nd->nrefs;
+			continue;
+		}
 		for (uint32 i = 0; i < nd->nrefs; i++)
 			nd_dead += dc[at + i];
 		if (nd_dead == 0 ? sift_scope_node_gross_cube(m, nd, q, &nc) : node_live(m, r, nd, refs + at, want != NULL ? want + at : NULL, dc + at, nr + at, nd_dead, q, e, &nc, st))
 		{
-			sift_scube_merge(sum, &nc, NULL);
+			if (l1_meas)
+				sift_scube_merge_leaves(sum, &nc);
+			else
+				sift_scube_merge(sum, &nc, NULL);
 			sift_scube_free(&nc);
 		}
 		if (nd_dead > 0)
@@ -630,17 +663,28 @@ sift_scope_cube_dedupe(SiftScopeCubeAcc *acc, const SiftScopeQueryNeeds *q, cons
 void
 sift_scope_cube_untouched(const SiftScopeMeta *m, const SiftScopeL2Root *r, int32 month, const int64 *changed, uint32 nchanged, SiftScopeCubeAcc *out, bool *touched)
 {
+	const bool	l1_meas = (m->hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
+	const bool	need_full = out->shape.ndims > 0 || out->shape.nrollups > 0 || out->shape.ndsets > 0;
+
 	for (uint32 n = 0; n < r->l1_count; n++)
 	{
 		const SiftScopeL1Node *nd = sift_scope_node_at(m, r->l1_first + n, &(SiftScopeL1Node) {0});
 		SiftScopeCubeAcc c;
 
+		if (l1_meas && need_full)
+		{
+			touched[n] = true;
+			continue;
+		}
 		touched[n] = false;
 		for (uint32 i = 0; i < nchanged && !touched[n]; i++)
 			touched[n] = sift_scope_node_has_member(m, nd, changed[i]);
 		if (!touched[n] && sift_scope_node_cube(m, nd, month, &c))
 		{
-			sift_scube_merge(out, &c, NULL);
+			if (l1_meas)
+				sift_scube_merge_leaves(out, &c);
+			else
+				sift_scube_merge(out, &c, NULL);
 			sift_scube_free(&c);
 		}
 	}

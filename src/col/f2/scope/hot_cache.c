@@ -861,6 +861,7 @@ live_key_base_eq(const SiftLiveCubeKey *a, const SiftLiveCubeKey *b)
 		a->meta_gen == b->meta_gen && a->dv_sig == b->dv_sig &&
 		a->ord == b->ord && a->excl_leaf == b->excl_leaf &&
 		a->unfiltered_excl == b->unfiltered_excl &&
+		a->distinct == b->distinct &&
 		a->scope_key == b->scope_key && a->month_id == b->month_id;
 }
 

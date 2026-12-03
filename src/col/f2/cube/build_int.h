@@ -121,8 +121,24 @@ struct SiftScopeBuild
 		MemoryContextSwitchTo(o_); \
 	} while (0)
 
+static inline bool
+sift_sbld_l1_meas_only(const SiftScopeBuild *b)
+{
+	return (b->spec.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
+}
+
+static inline SiftScopeShape
+sift_sbld_l1_shape(const SiftScopeBuild *b)
+{
+	return sift_sbld_l1_meas_only(b) ? sift_scope_meas_only_shape(b->spec.shape) : b->spec.shape;
+}
+
 /* Writes the open node of a key to the level-1 pool and folds its cubes into the level-2 ones; release: the arrays of the node go back to the allocator */
 extern void sift_sbld_flush_l1(SiftScopeBuild *b, KeyAcc *k, bool release);
+extern void sift_sbld_ensure_excl(const SiftScopeBuild *b, KeyAcc *k);
+extern void sift_sbld_fold_gran_l1_meas(const SiftScopeBuild *b, KeyAcc *k, const SiftScopeGranCube *gc, bool all_excl);
+extern void sift_sbld_cut_excl_l1_meas(const SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows, const uint32 *sel, uint32 nsel, const SiftScopeDictMap *map);
+extern void sift_sbld_cut_dset_l1_meas(const SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows, const uint32 *sel, uint32 nsel, const SiftScopeDictMap *map, const SiftScopeCubeAcc *thin);
 /* Buffers impure rows in compact form until L1 flush (or fold cap) */
 extern void sift_sbld_l1_push_rows(SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows, const uint32 *sel, uint32 nsel, const SiftScopeDictMap *map);
 extern void sift_sbld_l1_materialize(SiftScopeBuild *b, KeyAcc *k);
