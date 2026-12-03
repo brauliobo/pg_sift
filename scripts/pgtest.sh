@@ -317,7 +317,7 @@ create_preinstalled_db() {
 all_regress_tests() {
 	local t p pats=()
 	if [[ -z $SIFT_TESTING && -f $REPO/scripts/build/testing-regress.mk ]]; then
-		while IFS= read -r p; do [[ -z $p ]] || pats+=("$p"); done < <(sed -En 's/^TESTING_REGRESS \+?= //p' "$REPO/scripts/build/testing-regress.mk" | tr ' ' '\n')
+		while IFS= read -r p; do [[ -z $p ]] || pats+=("$p"); done < <(sed -En 's/^TESTING_REGRESS \+?= //p' "$REPO"/scripts/build/testing-regress{.mk,/*.mk} | tr ' ' '\n')
 	fi
 	for t in $(cd "$REPO/test/sql" && find . -name '*.sql' | sed 's|^\./||; s|\.sql$||' | LC_ALL=C sort); do
 		if (( ${#pats[@]} )); then
