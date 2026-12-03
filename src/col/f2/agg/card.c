@@ -134,6 +134,7 @@ typedef struct F2CardView
 	bool		all_parts;
 	bool		needs_chosen;
 	bool		has_shm_key;
+	bool		sample_stale;
 	uint32		nchosen;
 	uint32		granules;
 	uint32		stride;
@@ -288,7 +289,7 @@ typedef struct LeafFold
 } LeafFold;
 
 static void
-fold_leaf(Relation index, const F2CardPart *parts, int nparts, int leaf, LeafFold *lf, SiftF2ZoneFold *zf)
+fold_leaf(Relation index, const F2CardPart *parts, int nparts, int leaf, uint32 max_granules, LeafFold *lf, SiftF2ZoneFold *zf)
 {
 	lf->ints = lf->zones = lf->key_known = true;
 	lf->n = 0;
@@ -304,7 +305,7 @@ fold_leaf(Relation index, const F2CardPart *parts, int nparts, int leaf, LeafFol
 			lf->zones = false;
 			continue;
 		}
-		for (uint32 g = 0; g < parts[k].ng; g++)
+		for (uint32 g = 0; g < parts[k].ng && lf->n < max_granules; g++)
 		{
 			const uint32 nr = parts[k].gnrows[g];
 
@@ -404,23 +405,11 @@ view_size(uint32 ncols, uint32 nparts, uint32 nsample)
 		MAXALIGN(nsample * sizeof(SiftSampleGranule)) + MAXALIGN(ncols) + MAXALIGN(ncols * sizeof(SiftCardZone *));
 }
 
-static void
-hydrate_chosen(Relation rel, F2CardView *fv, MemoryContext work)
+static uint64
+copy_chosen_parts(F2CardView *fv, const CardPart *chosen, int nchosen, int ncols)
 {
-	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, work);
-	const CardRel cr = card_rel(rel, fv->is_table);
-	CardPart	chosen[SIFT_AGG_CARD_PARTS];
-	uint32		total_parts = 0;
-	uint64		read_rows = 0;
 	uint64		granules = 0;
-	int			nchosen;
-	MemoryContext prev;
 
-	memset(chosen, 0, sizeof(chosen));
-	for (int i = 0; i < plan->npartitions; i++)
-		total_parts += plan->partlists[i].nparts;
-	nchosen = choose_parts(rel, cr.store, plan, chosen, total_parts, &read_rows);
-	prev = MemoryContextSwitchTo(fv->cx);
 	for (int k = 0; k < nchosen; k++)
 	{
 		F2CardPart *fp = &fv->chosen[k];
@@ -434,12 +423,47 @@ hydrate_chosen(Relation rel, F2CardView *fv, MemoryContext work)
 			fp->gnrows[g] = chosen[k].dir[g].nrows;
 		if (chosen[k].phys != NULL)
 		{
-			fp->phys = palloc(Max(cr.ncols, 1) * sizeof(int16));
-			memcpy(fp->phys, chosen[k].phys, cr.ncols * sizeof(int16));
+			fp->phys = palloc(Max(ncols, 1) * sizeof(int16));
+			memcpy(fp->phys, chosen[k].phys, ncols * sizeof(int16));
 		}
 		granules += chosen[k].ng;
 	}
+	return granules;
+}
+
+static void
+hydrate_chosen(Relation rel, F2CardView *fv, MemoryContext work)
+{
+	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, work);
+	const CardRel cr = card_rel(rel, fv->is_table);
+	CardPart	chosen[SIFT_AGG_CARD_PARTS];
+	uint32		total_parts = 0;
+	uint64		read_rows = 0,
+				granules;
+	int			nchosen;
+	MemoryContext prev;
+
+	memset(chosen, 0, sizeof(chosen));
+	if (fv->has_shm_key && (cr.schema_hash != fv->shm_key.schema_hash || (uint32) cr.ncols != fv->view.ncols))
+	{
+		fv->nchosen = fv->granules = 0;
+		fv->needs_chosen = fv->has_shm_key = false;
+		fv->sample_stale = true;
+		return;
+	}
+	for (int i = 0; i < plan->npartitions; i++)
+		total_parts += plan->partlists[i].nparts;
+	nchosen = choose_parts(rel, cr.store, plan, chosen, total_parts, &read_rows);
+	prev = MemoryContextSwitchTo(fv->cx);
+	granules = copy_chosen_parts(fv, chosen, nchosen, cr.ncols);
 	MemoryContextSwitchTo(prev);
+	if (fv->has_shm_key && (plan->manifest_version != fv->shm_key.manifest_version || granules != fv->granules))
+	{
+		fv->has_shm_key = false;
+		fv->sample_stale = true;
+		fv->live = plan->total_rows > plan->total_dead ? plan->total_rows - plan->total_dead : 0;
+		fv->all_parts = (uint32) nchosen == total_parts && !fv->view.has_l0;
+	}
 	fv->nchosen = (uint32) nchosen;
 	fv->granules = (uint32) granules;
 	fv->needs_chosen = false;
@@ -451,8 +475,7 @@ ensure_col(const SiftCardStatsView *s, uint32 col)
 	F2CardView *fv = (F2CardView *) s;
 	SiftColCardStats *cs;
 	SiftF2ZoneFold zf = {0};
-	MemoryContext work;
-	MemoryContext old;
+	MemoryContext work, old;
 	LeafFold	lf;
 	SiftF2Step *scratch;
 	Relation	rel;
@@ -476,28 +499,27 @@ ensure_col(const SiftCardStatsView *s, uint32 col)
 	{
 		lf = (LeafFold) {.ints = true,.zones = true,.key_known = true};
 		fill_leaf(cs, &lf, &zf, fv->all_parts, fv->live, NULL);
-		fv->col_loaded[col] = 1;
-		MemoryContextSwitchTo(old);
-		MemoryContextDelete(work);
-		relation_close(rel, AccessShareLock);
-		return;
 	}
-	lf.z = palloc(Max(fv->granules, 1) * sizeof(SiftCardZone));
-	lf.nrows = palloc(Max(fv->granules, 1) * sizeof(uint32));
-	lf.weights = palloc(Max(fv->granules, 1) * sizeof(double));
-	scratch = palloc(Max(fv->granules, 1) * 2 * sizeof(SiftF2Step));
-	fold_leaf(rel, fv->chosen, fv->nchosen, (int) col, &lf, &zf);
-	fill_leaf(cs, &lf, &zf, fv->all_parts, fv->live, scratch);
-	if (lf.zones && lf.n == fv->granules && fv->view.n_sample > 0)
+	else
 	{
-		SiftCardZone *cz = MemoryContextAlloc(fv->cx, fv->view.n_sample * sizeof(SiftCardZone));
+		lf.z = palloc(Max(fv->granules, 1) * sizeof(SiftCardZone));
+		lf.nrows = palloc(Max(fv->granules, 1) * sizeof(uint32));
+		lf.weights = palloc(Max(fv->granules, 1) * sizeof(double));
+		scratch = palloc(Max(fv->granules, 1) * 2 * sizeof(SiftF2Step));
+		fold_leaf(rel, fv->chosen, fv->nchosen, (int) col, fv->granules, &lf, &zf);
+		fill_leaf(cs, &lf, &zf, fv->all_parts, fv->live, scratch);
+		if (!fv->sample_stale && lf.zones && lf.n == fv->granules && fv->view.n_sample > 0 &&
+			fv->stride > 0 && (uint64) (fv->view.n_sample - 1) * fv->stride < lf.n)
+		{
+			SiftCardZone *cz = MemoryContextAlloc(fv->cx, fv->view.n_sample * sizeof(SiftCardZone));
 
-		for (uint32 i = 0; i < fv->view.n_sample; i++)
-			cz[i] = lf.z[(uint64) i * fv->stride];
-		fv->col_zones[col] = cz;
+			for (uint32 i = 0; i < fv->view.n_sample; i++)
+				cz[i] = lf.z[(uint64) i * fv->stride];
+			fv->col_zones[col] = cz;
+		}
 	}
 	fv->col_loaded[col] = 1;
-	if (fv->has_shm_key)
+	if (fv->has_shm_key && fv->nchosen > 0)
 		card_shm_update_col(rel, fv, col);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(work);
@@ -607,23 +629,7 @@ build_view(Relation index, const CardRel *f, const SiftPlanSnapshot *plan, Memor
 	fv->stride = stride;
 	fv->live = live;
 	fv->represented_rows = represented_rows;
-	for (int k = 0; k < nchosen; k++)
-	{
-		F2CardPart *fp = &fv->chosen[k];
-
-		fp->d = *chosen[k].d;
-		fp->part_id = chosen[k].part_id;
-		fp->rows = chosen[k].rows;
-		fp->ng = chosen[k].ng;
-		fp->gnrows = palloc(Max(fp->ng, 1) * sizeof(uint32));
-		for (uint32 g = 0; g < fp->ng; g++)
-			fp->gnrows[g] = chosen[k].dir[g].nrows;
-		if (chosen[k].phys != NULL)
-		{
-			fp->phys = palloc(Max(f->ncols, 1) * sizeof(int16));
-			memcpy(fp->phys, chosen[k].phys, f->ncols * sizeof(int16));
-		}
-	}
+	(void) copy_chosen_parts(fv, chosen, nchosen, f->ncols);
 	MemoryContextSwitchTo(work);
 	v->total_live_rows = live;
 	v->total_granules = full_granules;
@@ -775,6 +781,7 @@ card_shm_load(Relation rel, const CardShmKey *key, bool is_table, MemoryContext 
 	int			idx;
 	CardShmSlot *sl;
 	uint32		s1;
+	CardShmKey	k;
 	CardShmData *copy;
 	F2CardView *fv;
 	SiftCardStatsView *v;
@@ -788,11 +795,13 @@ card_shm_load(Relation rel, const CardShmKey *key, bool is_table, MemoryContext 
 	s1 = pg_atomic_read_u32(&sl->seq);
 	if (s1 == 0 || (s1 & 1) != 0)
 		return NULL;
-	pg_read_barrier();
 	copy = palloc(sizeof(CardShmData));
+	pg_read_barrier();
+	k = sl->key;
 	memcpy(copy, &sl->data, sizeof(CardShmData));
 	pg_read_barrier();
-	if (pg_atomic_read_u32(&sl->seq) != s1 || !card_shm_key_eq(&sl->key, key))
+	if (pg_atomic_read_u32(&sl->seq) != s1 || !card_shm_key_eq(&k, key) ||
+		copy->ncols > CARD_SHM_MAX_COLS || copy->nparts > CARD_SHM_MAX_PARTS || copy->n_sample > SIFT_CARD_SAMPLE_GRANULES)
 	{
 		pfree(copy);
 		return NULL;
@@ -923,7 +932,7 @@ card_shm_update_col(Relation rel, const F2CardView *fv, uint32 col)
 	{
 		sl->data.cols[col] = fv->view.cols[col];
 		sl->data.col_loaded[col] = 1;
-		if (fv->col_zones[col] != NULL && sl->data.n_sample > 0)
+		if (fv->col_zones[col] != NULL && sl->data.n_sample > 0 && sl->data.n_sample == fv->view.n_sample)
 		{
 			int8		zs = sl->data.col_zslot[col];
 

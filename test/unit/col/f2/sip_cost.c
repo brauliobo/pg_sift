@@ -111,12 +111,60 @@ test_scan_cost_fanout(void)
 	SIFT_CHECKF(t4 > t1, "4x join fanout total cost (%.2f) must exceed 1x (%.2f)", t4, t1);
 }
 
+static void
+test_sip_hash_only_no_false_prune(void)
+{
+	/* Hash-only SIP filter (composite/string hashes): sift_sip_probe_granule must NEVER falsely prune via min/max/exact/bloom range checks. */
+	SiftSipFilter *sip = sift_sip_create(CurrentMemoryContext, SVEC_I64, 128, sift_sip_budget_bytes());
+	SiftSipStats st = {0};
+	int			pruned = 0;
+
+	sip->hash_only = true;
+	sip->exact_open = false;
+	for (int i = 0; i < 100; i++)
+	{
+		sift_sbbf_insert(sift_sip_blocks(sip), sip->n_blocks, sift_aggk_hash1((uint64) (0xCAFE0000ULL + (uint64) i)));
+		sip->n_inserted++;
+	}
+	sift_sip_finalize(sip);
+	SIFT_CHECK((sift_sip_flags(sip) & SIFT_SIP_FLAG_HAS_RANGE) == 0);
+	SIFT_CHECK((sift_sip_flags(sip) & SIFT_SIP_FLAG_HAS_BLOOM) != 0);
+	for (int g = 0; g < 80; g++)
+	{
+		int64		lo = (int64) g * 1000 + 200;
+		int64		hi = lo + 15;
+
+		if (!sift_sip_probe_granule(sip, lo, hi, &st))
+			pruned++;
+	}
+	SIFT_CHECKF(pruned == 0, "hash_only SIP must prune 0 granules on integer range probe, got %d", pruned);
+	sift_sip_free(sip);
+
+	/* Even if exact_open was left true on a hash_only filter, finalize must not set HAS_EXACT and probe must not prune. */
+	sip = sift_sip_create(CurrentMemoryContext, SVEC_I64, 64, sift_sip_budget_bytes());
+	sip->hash_only = true;
+	sift_sbbf_insert(sift_sip_blocks(sip), sip->n_blocks, UINT64CONST(0x123456789ABCDEF0));
+	sip->n_inserted = 1;
+	sift_sip_finalize(sip);
+	SIFT_CHECK((sift_sip_flags(sip) & SIFT_SIP_FLAG_HAS_EXACT) == 0);
+	SIFT_CHECKF(sift_sip_probe_granule(sip, 1, 5, NULL), "hash_only SIP with exact_open must not falsely prune");
+	sift_sip_free(sip);
+
+	/* Empty hash_only filter (0 build rows) still prunes via SIFT_SIP_FLAG_EMPTY. */
+	sip = sift_sip_create(CurrentMemoryContext, SVEC_I64, 64, sift_sip_budget_bytes());
+	sip->hash_only = true;
+	sift_sip_finalize(sip);
+	SIFT_CHECKF(!sift_sip_probe_granule(sip, 1, 5, NULL), "empty hash_only SIP must still prune");
+	sift_sip_free(sip);
+}
+
 int
 main(void)
 {
 	sift_cpu_init();
 	sift_aggkern_init();
 	test_sip_bloom_small_span_prunes();
+	test_sip_hash_only_no_false_prune();
 	test_multikey_spill_cost_nonzero();
 	test_scan_cost_fanout();
 	return sift_check_summary();

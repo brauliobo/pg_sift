@@ -58,6 +58,10 @@ SELECT 'tbl_exact' AS kind, * FROM sip_check('SELECT f.id, d.label FROM facts_tb
 SELECT 'col_bloom' AS kind, * FROM sip_check('SELECT f.id, d.label FROM facts f JOIN dims d ON d.id = f.dim_id WHERE d.id <= 35 OR d.id >= 465');
 SELECT 'tbl_bloom' AS kind, * FROM sip_check('SELECT f.id, d.label FROM facts_tbl f JOIN dims d ON d.id = f.dim_id WHERE d.id <= 35 OR d.id >= 465');
 
+-- Combined SIP + normal zone-map predicate on sift_col & sift_table (passing SIP must not bypass zone-map pruning)
+SELECT 'col_sip_plus_zone' AS kind, * FROM sip_check('SELECT f.id, d.label FROM facts f JOIN dims d ON d.id = f.dim_id WHERE d.id <= 20 AND f.amount > 1000');
+SELECT 'tbl_sip_plus_zone' AS kind, * FROM sip_check('SELECT f.id, d.label FROM facts_tbl f JOIN dims d ON d.id = f.dim_id WHERE d.id <= 20 AND f.amount > 1000');
+
 -- SSP_EXACT star-key pushdown on sift_table (granule pruning before decode + exact parity)
 CREATE FUNCTION star_tbl_check(q text)
 RETURNS TABLE (used_agg bool, pruned_gt0 bool, parity_ok bool)
@@ -158,6 +162,19 @@ EXPLAIN (COSTS OFF) SELECT count(*) FROM facts WHERE dim_id > 10;
 SELECT
 	(SELECT value FROM sift.stats() WHERE name = 'leaf_stats_built') = :built0 AS card_zero_rebuild,
 	(SELECT value FROM sift.stats() WHERE name = 'leaf_stats_shared') > :shared0 AS card_shm_hit;
+
+-- Manifest shrink after SHM card load: ensure_col() must not read past shrunk granules
+CREATE TABLE shrink_tbl (id int NOT NULL, k1 int NOT NULL, k2 int NOT NULL) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO shrink_tbl SELECT g, g % 50, g % 100 FROM generate_series(1, 50000) g;
+VACUUM (FREEZE, ANALYZE) shrink_tbl;
+EXPLAIN (COSTS OFF) SELECT count(*) FROM shrink_tbl WHERE k1 > 10;
+DISCARD ALL;
+SET max_parallel_workers_per_gather = 0;
+SET jit = off;
+DELETE FROM shrink_tbl WHERE id > 500;
+VACUUM (FREEZE, ANALYZE) shrink_tbl;
+SELECT count(*) FROM shrink_tbl WHERE k2 > 10;
+DROP TABLE shrink_tbl;
 
 -- 3b. jsonb_paths_exact & jsonb_float8_paths_bounded cache avoids repeated part opens
 CREATE TABLE metrics (id int, dim_id int NOT NULL, payload jsonb) USING sift_table;

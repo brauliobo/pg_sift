@@ -191,7 +191,84 @@ FROM pg_temp.sift_metrics(
  t                  | t                  | t
 (1 row)
 
-DROP TABLE facts, metrics;
+-- 3. sift_col explicit skip_index DDL survives small-table auto-budget cap and compaction.
+CREATE TABLE col_sk (
+	id int NOT NULL,
+	k_code int NOT NULL,
+	dim_note text NOT NULL,
+	metric_val int NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO col_sk
+SELECT g, ((g * 7919) % 3000) * 2,
+	CASE WHEN g = 2500 THEN 'find_rare_token_77' ELSE 'plain_row_' || g END,
+	(g * 13) % 4096
+FROM generate_series(1, 4096) g;
+CREATE INDEX col_sk_idx ON col_sk USING sift_col (id, k_code, dim_note, metric_val)
+	WITH (key_order = 'id', skip_index = 'k_code: bloom, dim_note: trigram');
+SELECT EXISTS (SELECT 1 FROM sift.index_choices('col_sk_idx') WHERE choice = 'skip_index') AS col_skip_built;
+ col_skip_built 
+----------------
+ t
+(1 row)
+
+INSERT INTO col_sk
+SELECT g, ((g * 7919) % 3000) * 2, 'plain_row_' || g, (g * 13) % 4096
+FROM generate_series(4097, 6144) g;
+VACUUM (FREEZE, ANALYZE) col_sk;
+SELECT EXISTS (SELECT 1 FROM sift.index_choices('col_sk_idx') WHERE choice = 'skip_index') AS col_skip_after_compact;
+ col_skip_after_compact 
+------------------------
+ t
+(1 row)
+
+SELECT
+	parity AS col_bloom_parity,
+	pruned_skip > 0 AS col_bloom_pruned,
+	scanned = 0 AS col_bloom_zero_scanned
+FROM pg_temp.sift_metrics(
+	'SELECT count(*), sum(metric_val) FROM col_sk WHERE k_code = 1501');
+ col_bloom_parity | col_bloom_pruned | col_bloom_zero_scanned 
+------------------+------------------+------------------------
+ t                | t                | t
+(1 row)
+
+SELECT
+	parity AS col_trigram_parity,
+	pruned_skip > 0 AS col_trigram_pruned,
+	scanned = 0 AS col_trigram_zero_scanned
+FROM pg_temp.sift_metrics(
+	'SELECT count(*), sum(metric_val) FROM col_sk WHERE dim_note LIKE ''%never_exists_zz9%''');
+ col_trigram_parity | col_trigram_pruned | col_trigram_zero_scanned 
+--------------------+--------------------+--------------------------
+ t                  | t                  | t
+(1 row)
+
+-- 4. Deferred pdel on sift_table filters deleted rows before undecided qual evaluation (no spurious FEATURE_NOT_SUPPORTED or missed deletes).
+CREATE TABLE pdel_tbl (
+	id int NOT NULL,
+	grp int NOT NULL,
+	payload jsonb
+) USING sift_table WITH (autovacuum_enabled = false);
+SELECT sift.table_set_paths('pdel_tbl', 'payload', 'payload->v int') IS NOT NULL AS pdel_paths_set;
+ pdel_paths_set 
+----------------
+ t
+(1 row)
+
+INSERT INTO pdel_tbl
+SELECT g, g % 10, CASE WHEN g = 500 THEN '{"v":"not_an_int"}'::jsonb ELSE jsonb_build_object('v', g % 50) END
+FROM generate_series(1, 2000) g;
+VACUUM (FREEZE, ANALYZE) pdel_tbl;
+DELETE FROM pdel_tbl WHERE id = 500;
+SELECT parity AS pdel_undecided_parity
+FROM pg_temp.sift_metrics(
+	'SELECT count(*) FROM pdel_tbl WHERE grp = 0 AND (payload->>''v'')::int = 1');
+ pdel_undecided_parity 
+-----------------------
+ t
+(1 row)
+
+DROP TABLE pdel_tbl, col_sk, facts, metrics;
 RESET jit;
 RESET max_parallel_maintenance_workers;
 RESET max_parallel_workers_per_gather;
