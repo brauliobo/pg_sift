@@ -466,6 +466,10 @@ sift_tier_cache_open(const char *dir, uint64 budget_bytes, uint32 chunk_bytes, S
 #endif
 	if (!c->use_shm)
 		sync_directory(c, true);
+#ifndef SIFT_S49_STANDALONE
+	else
+		sift_fc_sweep_dead_tmp_files(c->dir);
+#endif
 	return c;
 }
 
@@ -479,11 +483,7 @@ sift_tier_cache_close(SiftTierCache *c)
 	pfree(c);
 }
 
-const SiftTierCacheStats *
-sift_tier_cache_stats(const SiftTierCache *c)
-{
-	return &c->st;
-}
+const SiftTierCacheStats *sift_tier_cache_stats(const SiftTierCache *c) { return &c->st; }
 
 static ChunkFd *
 chunk_fd(SiftTierCache *c, Chunk *e, char **scratch)

@@ -27,7 +27,7 @@
 
 typedef struct WideSpool
 {
-	BufFile    *file;
+	BufFile *volatile file;
 	char	   *mem;
 	Size		len;
 	Size		cap;
@@ -42,15 +42,32 @@ wide_spool_write(WideSpool *sp, const void *src, uint32 len, int *fileno, off_t 
 		BufFileWrite(sp->file, src, len);
 		return;
 	}
+	if (sp->len + len > SIFT_WIDE_MEM_SPOOL_BYTES && temp_file_limit != 0)
+	{
+		sp->file = BufFileCreateTemp(false);
+		if (sp->len > 0)
+			BufFileWrite(sp->file, sp->mem, sp->len);
+		if (sp->mem != NULL)
+		{
+			pfree(sp->mem);
+			sp->mem = NULL;
+			sp->cap = 0;
+		}
+		BufFileTell(sp->file, fileno, off);
+		BufFileWrite(sp->file, src, len);
+		return;
+	}
 	*fileno = 0;
 	*off = (off_t) sp->len;
 	if (sp->len + len > sp->cap)
 	{
 		Size		ncap = sp->cap ? sp->cap : 65536;
+		Size		need = sp->len + len;
 
-		while (ncap < sp->len + len)
+		while (ncap < need && ncap < MaxAllocSize / 2)
 			ncap *= 2;
-		/* check-memory: allow-alloc bounded by SIFT_WIDE_MEM_SPOOL_BYTES (16 MB) */
+		if (ncap < need)
+			ncap = Min(need, MaxAllocSize);
 		sp->mem = sp->mem ? repalloc(sp->mem, ncap) : palloc(ncap);
 		sp->cap = ncap;
 	}
@@ -399,7 +416,6 @@ sift_wide_write(Relation rel, const SiftPartIn *in, SiftSecInput *secs, SiftSecD
 	char	   *comp_buf;
 	pg_crc32c	gran_crc;
 	WideSpool	spool = {0};
-	BufFile    *volatile tmp_file = NULL;
 	WidePageEmitter wpe;
 	MemoryContext scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift wide write");
 	MemoryContext old = MemoryContextSwitchTo(scratch);
@@ -416,7 +432,7 @@ sift_wide_write(Relation rel, const SiftPartIn *in, SiftSecInput *secs, SiftSecD
 					ninline;
 
 		if (stream_bytes > SIFT_WIDE_MEM_SPOOL_BYTES && temp_file_limit != 0)
-			tmp_file = spool.file = BufFileCreateTemp(false);
+			spool.file = BufFileCreateTemp(false);
 		comp_buf = palloc(comp_cap);
 		wsw_init(&hdr_w, SIFT_WIDE_STREAM_HDR);
 		col_w = palloc0((Size) nstreams * sizeof(WideStreamWriter));
@@ -671,18 +687,21 @@ sift_wide_write(Relation rel, const SiftPartIn *in, SiftSecInput *secs, SiftSecD
 			sift_bulk_run_end(wpe.run);
 			wpe.run = NULL;
 		}
-		if (tmp_file != NULL)
+		if (spool.file != NULL)
 		{
-			BufFileClose(tmp_file);
-			tmp_file = spool.file = NULL;
+			BufFileClose(spool.file);
+			spool.file = NULL;
 		}
 	}
 	PG_CATCH();
 	{
 		if (wpe.run != NULL)
 			sift_bulk_run_abort(wpe.run);
-		if (tmp_file != NULL)
-			BufFileClose(tmp_file);
+		if (spool.file != NULL)
+		{
+			BufFileClose(spool.file);
+			spool.file = NULL;
+		}
 		MemoryContextSwitchTo(old);
 		MemoryContextDelete(scratch);
 		PG_RE_THROW();

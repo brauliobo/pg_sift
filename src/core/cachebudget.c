@@ -603,11 +603,10 @@ sift_cache_root_context(void)
 }
 
 /* MEM[MEM-CORE-12]: cachebudget child ctx factory (1 KB init / 256 KB max; small sizes) */
-MemoryContext
-sift_cache_create_context_in(MemoryContext parent, const char *name)
-{
-	return AllocSetContextCreateInternal(parent, name, ALLOCSET_SMALL_MINSIZE, ALLOCSET_SMALL_INITSIZE, CACHE_BLOCK_MAX);
-}
+MemoryContext sift_cache_create_context_in(MemoryContext parent, const char *name) { return AllocSetContextCreateInternal(parent, name, ALLOCSET_SMALL_MINSIZE, ALLOCSET_SMALL_INITSIZE, CACHE_BLOCK_MAX); }
+#ifndef SIFT_TEST_CHECK_H
+MemoryContext sift_shm_create_context(const char *name) { return AllocSetContextCreateInternal(TopMemoryContext, name, ALLOCSET_SMALL_SIZES); }
+#endif
 
 MemoryContext
 sift_cache_create_context(const char *name)

@@ -965,4 +965,7 @@ sift_scope_hot_cache_forget(const RelFileLocator *locator)
 	for (int i = 0; i < HOT_LIVE_SLOTS; i++)
 		if (live_slots[i].in_use && RelFileLocatorEquals(live_slots[i].key.locator, *locator))
 			live_drop(&live_slots[i]);
+#ifndef PGSHIM_H
+	sift_shm_block_cache_invalidate_rel(locator);
+#endif
 }

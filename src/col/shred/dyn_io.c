@@ -139,7 +139,7 @@ subcol_read_row(const SiftDynPart *p, const DynSubcol *sc, uint32 row, SiftDynVa
 			out->b = sc->iv[row] != 0;
 		else if (tag == SIFT_DYN_FLOAT64)
 			out->f = sc->fv[row];
-		else if (tag == SIFT_DYN_STRING)
+		else if (tag == SIFT_DYN_STRING || tag == SIFT_DYN_ARRAY || tag == SIFT_DYN_OBJECT)
 		{
 			out->s = p->str_arena + sc->soff[row];
 			out->slen = sc->slen[row];
@@ -327,6 +327,10 @@ sift_dyn_reconstruct_jsonb(const SiftDynPart *p, uint32 row)
 #define SIFT_DYN_SC_UNIFORM_TAG		0x01u
 #define SIFT_DYN_SC_INT8			0x02u
 #define SIFT_DYN_SC_INT32			0x04u
+#define SIFT_DYN_SC_SOFF_U16		0x08u
+#define SIFT_DYN_SC_SOFF_U32		0x10u
+#define SIFT_DYN_SC_SLEN_U8			0x20u
+#define SIFT_DYN_SC_SLEN_U16		0x40u
 
 typedef struct DynWireHdr
 {
@@ -436,6 +440,28 @@ sift_dyn_serialize(const SiftDynPart *p, uint64 *len_out)
 				sc_flags |= SIFT_DYN_SC_INT32;
 		}
 
+		else if (sc->dominant_tag != SIFT_DYN_BOOL && sc->dominant_tag != SIFT_DYN_FLOAT64 && p->stats.nrows > 0)
+		{
+			uint64		max_off = 0;
+			uint32		max_len = 0;
+
+			for (uint32 r = 0; r < p->stats.nrows; r++)
+			{
+				if (sc->soff[r] > max_off)
+					max_off = sc->soff[r];
+				if (sc->slen[r] > max_len)
+					max_len = sc->slen[r];
+			}
+			if (max_off <= PG_UINT16_MAX)
+				sc_flags |= SIFT_DYN_SC_SOFF_U16;
+			else if (max_off <= PG_UINT32_MAX)
+				sc_flags |= SIFT_DYN_SC_SOFF_U32;
+			if (max_len <= 255U)
+				sc_flags |= SIFT_DYN_SC_SLEN_U8;
+			else if (max_len <= PG_UINT16_MAX)
+				sc_flags |= SIFT_DYN_SC_SLEN_U16;
+		}
+
 		{
 			DynWireSubcol ws = {sc->name_off, sc->name_len, sc->dominant_tag, sc_flags, sc->type_mask, sc->nvariants};
 
@@ -479,8 +505,47 @@ sift_dyn_serialize(const SiftDynPart *p, uint64 *len_out)
 			buf_write(&raw, &raw_len, &raw_cap, sc->fv, (uint64) p->stats.nrows * sizeof(double));
 		else
 		{
-			buf_write(&raw, &raw_len, &raw_cap, sc->soff, (uint64) p->stats.nrows * sizeof(uint64));
-			buf_write(&raw, &raw_len, &raw_cap, sc->slen, (uint64) p->stats.nrows * sizeof(uint32));
+			if (sc_flags & SIFT_DYN_SC_SOFF_U16)
+			{
+				uint16	   *o16 = palloc((Size) Max(p->stats.nrows, 1) * sizeof(uint16));
+
+				for (uint32 r = 0; r < p->stats.nrows; r++)
+					o16[r] = (uint16) sc->soff[r];
+				buf_write(&raw, &raw_len, &raw_cap, o16, (uint64) p->stats.nrows * sizeof(uint16));
+				pfree(o16);
+			}
+			else if (sc_flags & SIFT_DYN_SC_SOFF_U32)
+			{
+				uint32	   *o32 = palloc((Size) Max(p->stats.nrows, 1) * sizeof(uint32));
+
+				for (uint32 r = 0; r < p->stats.nrows; r++)
+					o32[r] = (uint32) sc->soff[r];
+				buf_write(&raw, &raw_len, &raw_cap, o32, (uint64) p->stats.nrows * sizeof(uint32));
+				pfree(o32);
+			}
+			else
+				buf_write(&raw, &raw_len, &raw_cap, sc->soff, (uint64) p->stats.nrows * sizeof(uint64));
+
+			if (sc_flags & SIFT_DYN_SC_SLEN_U8)
+			{
+				uint8	   *l8 = palloc(Max(p->stats.nrows, 1));
+
+				for (uint32 r = 0; r < p->stats.nrows; r++)
+					l8[r] = (uint8) sc->slen[r];
+				buf_write(&raw, &raw_len, &raw_cap, l8, p->stats.nrows);
+				pfree(l8);
+			}
+			else if (sc_flags & SIFT_DYN_SC_SLEN_U16)
+			{
+				uint16	   *l16 = palloc((Size) Max(p->stats.nrows, 1) * sizeof(uint16));
+
+				for (uint32 r = 0; r < p->stats.nrows; r++)
+					l16[r] = (uint16) sc->slen[r];
+				buf_write(&raw, &raw_len, &raw_cap, l16, (uint64) p->stats.nrows * sizeof(uint16));
+				pfree(l16);
+			}
+			else
+				buf_write(&raw, &raw_len, &raw_cap, sc->slen, (uint64) p->stats.nrows * sizeof(uint32));
 		}
 		buf_write(&raw, &raw_len, &raw_cap, sc->variants, (uint64) sc->nvariants * sizeof(DynVariantSlot));
 		buf_write(&raw, &raw_len, &raw_cap, sc->zones, (uint64) p->stats.ngranules * sizeof(SiftDynZone));
@@ -498,7 +563,7 @@ sift_dyn_serialize(const SiftDynPart *p, uint64 *len_out)
 			if (bound > 0 && bound <= MaxAllocSize - sizeof(DynWireHdr) - sizeof(uint64))
 			{
 				char	   *out = MemoryContextAlloc(CurrentMemoryContext, sizeof(DynWireHdr) + sizeof(uint64) + bound);
-				Size		clen = sift_colz_compress(alg, alg == SIFT_CC_ALG_ZSTD ? SIFT_ZSTD_L2_LEVEL : 0,
+				Size		clen = sift_colz_compress(alg, alg == SIFT_CC_ALG_ZSTD ? 1 : 0,
 													  raw, (Size) raw_len,
 													  out + sizeof(DynWireHdr) + sizeof(uint64), bound);
 
@@ -725,8 +790,62 @@ sift_dyn_deserialize(const void *buf, uint64 len)
 			{
 				sc->soff = palloc((Size) Max(hdr.nrows, 1) * sizeof(uint64));
 				sc->slen = palloc((Size) Max(hdr.nrows, 1) * sizeof(uint32));
-				if (!buf_read(src, src_len, &pos, sc->soff, (uint64) hdr.nrows * sizeof(uint64)) ||
-					!buf_read(src, src_len, &pos, sc->slen, (uint64) hdr.nrows * sizeof(uint32)))
+				if (ws.sc_flags & SIFT_DYN_SC_SOFF_U16)
+				{
+					uint16	   *o16 = palloc((Size) Max(hdr.nrows, 1) * sizeof(uint16));
+
+					if (!buf_read(src, src_len, &pos, o16, (uint64) hdr.nrows * sizeof(uint16)))
+					{
+						pfree(o16);
+						goto fail;
+					}
+					for (uint32 r = 0; r < hdr.nrows; r++)
+						sc->soff[r] = o16[r];
+					pfree(o16);
+				}
+				else if (ws.sc_flags & SIFT_DYN_SC_SOFF_U32)
+				{
+					uint32	   *o32 = palloc((Size) Max(hdr.nrows, 1) * sizeof(uint32));
+
+					if (!buf_read(src, src_len, &pos, o32, (uint64) hdr.nrows * sizeof(uint32)))
+					{
+						pfree(o32);
+						goto fail;
+					}
+					for (uint32 r = 0; r < hdr.nrows; r++)
+						sc->soff[r] = o32[r];
+					pfree(o32);
+				}
+				else if (!buf_read(src, src_len, &pos, sc->soff, (uint64) hdr.nrows * sizeof(uint64)))
+					goto fail;
+
+				if (ws.sc_flags & SIFT_DYN_SC_SLEN_U8)
+				{
+					uint8	   *l8 = palloc(Max(hdr.nrows, 1));
+
+					if (!buf_read(src, src_len, &pos, l8, hdr.nrows))
+					{
+						pfree(l8);
+						goto fail;
+					}
+					for (uint32 r = 0; r < hdr.nrows; r++)
+						sc->slen[r] = l8[r];
+					pfree(l8);
+				}
+				else if (ws.sc_flags & SIFT_DYN_SC_SLEN_U16)
+				{
+					uint16	   *l16 = palloc((Size) Max(hdr.nrows, 1) * sizeof(uint16));
+
+					if (!buf_read(src, src_len, &pos, l16, (uint64) hdr.nrows * sizeof(uint16)))
+					{
+						pfree(l16);
+						goto fail;
+					}
+					for (uint32 r = 0; r < hdr.nrows; r++)
+						sc->slen[r] = l16[r];
+					pfree(l16);
+				}
+				else if (!buf_read(src, src_len, &pos, sc->slen, (uint64) hdr.nrows * sizeof(uint32)))
 					goto fail;
 			}
 			if (sc->nvariants > 0)

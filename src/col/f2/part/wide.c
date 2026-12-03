@@ -495,3 +495,118 @@ sift_wide_read_ranges(Relation rel, const SiftPart *part, const SiftByteRange *r
 		read_stream_span(rel, part, pieces[i].stream_id, pieces[i].raw_off, pieces[i].len, dst_base + pieces[i].dst_off, cache_put);
 	pfree(pieces);
 }
+
+typedef struct WidePageSpan
+{
+	uint64		first;
+	uint64		last;
+} WidePageSpan;
+
+static int
+wide_page_span_cmp(const void *av, const void *bv)
+{
+	const WidePageSpan *a = av,
+			   *b = bv;
+
+	return a->first < b->first ? -1 : a->first > b->first ? 1 : a->last < b->last ? -1 : a->last > b->last;
+}
+
+uint32
+sift_wide_prefetch_pages(Relation rel, const SiftPart *part, const uint32 spans[][2], int nspans,
+						 const bool *want, bool want_tids, uint64 *pages_out, uint32 max_pages)
+{
+	SiftWidePart *wp = part->wide;
+	uint32		bs;
+	WidePageSpan pspans[512];
+	uint32		nps = 0,
+				ng = 0,
+				npages = 0;
+	uint32		glist[32];
+
+	if (wp == NULL || nspans <= 0 || max_pages == 0 || part->remote != NULL)
+		return 0;
+	bs = wp->meta.block_size;
+	if (bs == 0)
+		return 0;
+	for (int i = 0; i < nspans && ng < 32; i++)
+		for (uint32 g = spans[i][0]; g < spans[i][1] && ng < 32; g++)
+			if (g < wp->ngranules)
+				glist[ng++] = g;
+	if (ng == 0)
+		return 0;
+	for (uint32 i = 0; i < ng && nps < lengthof(pspans); i++)
+	{
+		const SiftWideGranIdx *gi = &wp->granules[glist[i]];
+		const SiftWideChunkLoc *cs = wp->chunks + gi->chunk_base;
+
+		for (uint32 ci = 0; ci < gi->nchunks_stored && nps < lengthof(pspans); ci++)
+		{
+			uint32		sid = cs[ci].stream_id;
+			uint32		slot = stream_slot_of(wp, sid);
+			const WideStreamDir *sd;
+			uint32		b_lo,
+						b_hi;
+
+			if (cs[ci].len == 0)
+				continue;
+			if (want != NULL)
+			{
+				if (sid == 0)
+				{
+					if (!want_tids)
+						continue;
+				}
+				else if (sid - 1 < part->hdr.ncols && !want[sid - 1])
+					continue;
+			}
+			sd = wide_load_stream_dir(rel, part, wp, sid);
+			if (sd->hdr.nblocks == 0)
+				continue;
+			b_lo = (uint32) (cs[ci].raw_off / bs);
+			b_hi = (uint32) ((cs[ci].raw_off + cs[ci].len - 1) / bs);
+			if (b_hi >= sd->hdr.nblocks)
+				b_hi = sd->hdr.nblocks - 1;
+			for (uint32 b = b_lo; b <= b_hi && nps < lengthof(pspans); b++)
+			{
+				const SiftWideBlockDesc *bd = &sd->blocks[b];
+				uint64		poff;
+
+				if (bd->comp_len == 0)
+					continue;
+				poff = wp->streams[slot].phys_off + bd->file_off;
+				pspans[nps++] = (WidePageSpan) {
+					.first = SIFT_PAYLOAD_PAGE(poff),
+					.last = SIFT_PAYLOAD_PAGE(poff + bd->comp_len - 1)
+				};
+			}
+		}
+	}
+	if (nps == 0)
+		return 0;
+	if (nps > 1)
+		qsort(pspans, nps, sizeof(WidePageSpan), wide_page_span_cmp);
+	{
+		uint64		run_first = pspans[0].first,
+					run_last = pspans[0].last;
+
+		for (uint32 i = 1; i <= nps; i++)
+		{
+			if (i < nps && pspans[i].first <= run_last + 1)
+			{
+				if (pspans[i].last > run_last)
+					run_last = pspans[i].last;
+				continue;
+			}
+			for (uint64 k = 0, cnt = run_last - run_first + 1; k < cnt && npages < max_pages; k++)
+				pages_out[npages++] = run_first + k;
+			if (npages >= max_pages)
+				break;
+			if (i < nps)
+			{
+				run_first = pspans[i].first;
+				run_last = pspans[i].last;
+			}
+		}
+	}
+	return npages;
+}

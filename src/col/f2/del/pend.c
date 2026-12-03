@@ -508,30 +508,65 @@ pd_range_meta(const SiftPendDelRec *recs, int n, uint16 *add_flags, FullTransact
 	}
 }
 
-/* A page of a chain after the one it follows (prev, made *head), whole pairs of recs: how many; compact custom RMGR when preloaded */
+/* Write new reverse-chain pages in batches of up to MAX_GENERIC_XLOG_PAGES per compact custom-RMGR WAL record. */
+static void
+write_new_pages_rmgr(Relation rel, uint32 part_id, BlockNumber *head, int *pages, bool inc_pages, uint16 flags, const SiftPendDelRec *recs, int n)
+{
+	SiftPendDelRec *enc_pool = palloc((Size) MAX_GENERIC_XLOG_PAGES * SIFT_PEND_DEL_CAP * sizeof(SiftPendDelRec));
+
+	for (int done = 0; done < n;)
+	{
+		SiftPdBatchPage batch[MAX_GENERIC_XLOG_PAGES];
+		SiftMetaNew meta[MAX_GENERIC_XLOG_PAGES];
+		int			nb = 0;
+
+		while (nb < MAX_GENERIC_XLOG_PAGES && done < n)
+		{
+			SiftPendDelRec *enc = enc_pool + (Size) nb * SIFT_PEND_DEL_CAP;
+			int			held = 0;
+			int			took = pd_encode(recs + done, n - done, (int) SIFT_PEND_DEL_CAP, 0, enc, &held);
+			int			cpages = inc_pages ? ++*pages : 1;
+			uint16		add_flags = SIFT_PEND_DEL_REV | flags | sift_pd_set_chain_pages(0, cpages);
+			FullTransactionId min_xid,
+						max_xid;
+
+			pd_range_meta(recs + done, took, &add_flags, &min_xid, &max_xid);
+			batch[nb] = (SiftPdBatchPage) {
+				.part_id = part_id,
+				.take = (uint16) took,
+				.held = (uint16) held,
+				.add_flags = add_flags,
+				.min_xid = min_xid,
+				.max_xid = max_xid,
+				.enc = enc,
+			};
+			done += took;
+			nb++;
+		}
+		/* Allocate all metadata blocks before locking any new page buffer (preserves Block 0 / FSM lock order). */
+		for (int i = 0; i < nb; i++)
+		{
+			meta[i] = sift_meta_new(rel);
+			batch[i].gen = meta[i].gen;
+			batch[i].prev_blk = *head;
+			*head = meta[i].blk;
+		}
+		for (int i = 0; i < nb; i++)
+			batch[i].buf = sift_blk_new(rel, meta[i].blk);
+		sift_pd_xlog_append_batch(rel, batch, nb);
+		for (int i = nb - 1; i >= 0; i--)
+			UnlockReleaseBuffer(batch[i].buf);
+	}
+	pfree(enc_pool);
+}
+
+/* A page of a chain after the one it follows (prev, made *head), whole pairs of recs: how many */
 static int
 write_next_page(SiftNewPageLog *log, uint32 part_id, BlockNumber *head, int chain_pages, uint16 flags, const SiftPendDelRec *recs, int n)
 {
 	SiftMetaNew page = sift_meta_new(log->index);
-	int			took;
+	int			took = pd_new_page(sift_newlog_page(log, page.blk), page, part_id, *head, chain_pages, flags, recs, n);
 
-	if (sift_vm_rmgr_active())
-	{
-		SiftPendDelRec enc[SIFT_PEND_DEL_CAP];
-		int			held = 0;
-		uint16		add_flags = SIFT_PEND_DEL_REV | flags | sift_pd_set_chain_pages(0, chain_pages);
-		FullTransactionId min_xid,
-					max_xid;
-		Buffer		buf;
-
-		took = pd_encode(recs, n, (int) SIFT_PEND_DEL_CAP, 0, enc, &held);
-		pd_range_meta(recs, took, &add_flags, &min_xid, &max_xid);
-		buf = sift_blk_new(log->index, page.blk);
-		sift_pd_xlog_append(log->index, buf, page.gen, part_id, *head, (uint16) took, (uint16) held, add_flags, true, min_xid, max_xid, enc);
-		UnlockReleaseBuffer(buf);
-	}
-	else
-		took = pd_new_page(sift_newlog_page(log, page.blk), page, part_id, *head, chain_pages, flags, recs, n);
 	*head = page.blk;
 	return took;
 }
@@ -625,12 +660,18 @@ sift_pend_del_place(SiftXlog *x, Relation rel, uint64 part_id, BlockNumber head,
 static void
 grow_chain(Relation rel, uint64 part_id, const uint8 *key_lo, BlockNumber *head, int *pages, const SiftPendDelRec *recs, int n)
 {
-	SiftNewPageLog log = SIFT_NEWLOG_BEGIN(rel);
 	SiftManifestEdit e = {.part_id = part_id,.key_lo = key_lo,.set_pend_del = true};
 
-	for (int done = 0; done < n;)
-		done += write_next_page(&log, (uint32) part_id, head, ++*pages, 0, recs + done, n - done);
-	sift_newlog_end(&log);
+	if (sift_vm_rmgr_active())
+		write_new_pages_rmgr(rel, (uint32) part_id, head, pages, true, 0, recs, n);
+	else
+	{
+		SiftNewPageLog log = SIFT_NEWLOG_BEGIN(rel);
+
+		for (int done = 0; done < n;)
+			done += write_next_page(&log, (uint32) part_id, head, ++*pages, 0, recs + done, n - done);
+		sift_newlog_end(&log);
+	}
 	e.new_pend_del_blk = *head;
 	sift_manifest_commit(rel, &e);
 }
@@ -667,11 +708,16 @@ extend_chain(Relation rel, uint64 part_id, const uint8 *key_lo, BlockNumber *hea
 BlockNumber
 sift_pend_del_settle(Relation rel, uint64 part_id, BlockNumber settled, const SiftPendDelRec *recs, int n)
 {
-	SiftNewPageLog log = SIFT_NEWLOG_BEGIN(rel);
+	if (sift_vm_rmgr_active())
+		write_new_pages_rmgr(rel, (uint32) part_id, &settled, NULL, false, SIFT_PEND_DEL_SETTLED, recs, n);
+	else
+	{
+		SiftNewPageLog log = SIFT_NEWLOG_BEGIN(rel);
 
-	for (int done = 0; done < n;)
-		done += write_next_page(&log, (uint32) part_id, &settled, 1, SIFT_PEND_DEL_SETTLED, recs + done, n - done);
-	sift_newlog_end(&log);
+		for (int done = 0; done < n;)
+			done += write_next_page(&log, (uint32) part_id, &settled, 1, SIFT_PEND_DEL_SETTLED, recs + done, n - done);
+		sift_newlog_end(&log);
+	}
 	return settled;
 }
 

@@ -28,6 +28,7 @@
 #include "core/cachebudget.h"
 #include "core/dispatch.h"
 #include "core/f2/vm_xlog.h"
+#include "core/shm/budget.h"
 #include "core/shm/manifest.h"
 #include "table/f2/tbl.h"
 #include "table/f2/vm/vm.h"
@@ -311,7 +312,7 @@ leases_init(void)
 	leases = hash_create("sift cache vm leases", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	if (registered)
 		return;
-	before_shmem_exit(leases_release_all, 0);
+	sift_shm_register_before_exit(leases_release_all, 0);
 	sift_xact_callback(leases_end_xact, NULL);
 	sift_f2_invalidator_register(leases_invalidate);
 	sift_cache_register(&leases_kind);

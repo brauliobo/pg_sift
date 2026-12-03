@@ -3,7 +3,14 @@
  */
 #include "core/host.h"
 
+#include <errno.h>
+#include <signal.h>
+#include <sys/file.h>
+#include <unistd.h>
+
+#include "miscadmin.h"
 #include "port/atomics.h"
+#include "storage/fd.h"
 #include "storage/lwlock.h"
 
 #include "col/dsmreg.h"
@@ -457,4 +464,52 @@ sift_fc_shm_stats(uint64 dir_hash, uint64 *resident_bytes, uint64 *resident_chun
 		*resident_bytes = bytes;
 	if (resident_chunks)
 		*resident_chunks = chunks;
+}
+
+static bool
+fc_tmp_file_is_dead(const char *name)
+{
+	const char *at = strstr(name, ".tmp.");
+	long		pid = at != NULL ? strtol(at + 5, NULL, 10) : 0;
+
+	return pid <= 0 || (kill((pid_t) pid, 0) != 0 && errno == ESRCH);
+}
+
+void
+sift_fc_sweep_dead_tmp_files(const char *dir)
+{
+	DIR		   *root = AllocateDir(dir);
+	struct dirent *rde;
+
+	if (root == NULL)
+		return;
+	if (flock(dirfd(root), LOCK_EX | LOCK_NB) == 0)
+	{
+		while ((rde = ReadDir(root, dir)) != NULL)
+		{
+			char		sdir[SIFT_FC_DIR_CAP + 8];
+			DIR		   *sd;
+			struct dirent *de;
+
+			CHECK_FOR_INTERRUPTS();
+			if (strlen(rde->d_name) != 2 || strspn(rde->d_name, "0123456789abcdef") != 2)
+				continue;
+			snprintf(sdir, sizeof(sdir), "%s/%s", dir, rde->d_name);
+			if ((sd = AllocateDir(sdir)) == NULL)
+				continue;
+			while ((de = ReadDir(sd, sdir)) != NULL)
+			{
+				CHECK_FOR_INTERRUPTS();
+				if (strstr(de->d_name, ".tmp.") != NULL && fc_tmp_file_is_dead(de->d_name))
+				{
+					char		path[600];
+
+					snprintf(path, sizeof(path), "%s/%s", sdir, de->d_name);
+					unlink(path);
+				}
+			}
+			FreeDir(sd);
+		}
+	}
+	FreeDir(root);
 }

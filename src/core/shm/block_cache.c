@@ -231,12 +231,14 @@ bc_area_attach(BcCtrl *c, bool create)
 
 	if (bc_area != NULL)
 		return bc_area;
+	if (sift_shm_is_exiting())
+		return NULL;
 	if (!create && c->area_handle == DSA_HANDLE_INVALID)
 		return NULL;
 	if (IsInParallelMode() && c->area_handle == DSA_HANDLE_INVALID)
 		return NULL;
 	if (bc_area_cx == NULL)
-		bc_area_cx = sift_cache_create_context("sift cache block area");
+		bc_area_cx = sift_shm_create_context("sift shm block area");
 	old = MemoryContextSwitchTo(bc_area_cx);
 	LWLockAcquire(&c->area_lock, LW_EXCLUSIVE);
 	holdoff = InterruptHoldoffCount;
@@ -280,6 +282,11 @@ bc_area_attach(BcCtrl *c, bool create)
 	}
 	LWLockRelease(&c->area_lock);
 	MemoryContextSwitchTo(old);
+	if (a == NULL && bc_area_cx != NULL)
+	{
+		MemoryContextDelete(bc_area_cx);
+		bc_area_cx = NULL;
+	}
 	if (a != NULL)
 	{
 		bc_area = a;
@@ -374,7 +381,7 @@ bc_pin_list_add(dlist_head *list, dsa_pointer dp, uint32 shard)
 		return;
 #else
 	if (bc_pin_cx == NULL)
-		bc_pin_cx = sift_cache_create_context("sift cache block pins");
+		bc_pin_cx = sift_shm_create_context("sift shm block pins");
 	n = MemoryContextAlloc(bc_pin_cx, sizeof(BcSessionPinNode));
 #endif
 	n->entry_dp = dp;
@@ -968,30 +975,24 @@ sift_shm_block_cache_stats(SiftShmBlockCacheStats *stats)
 	{
 		BcShard    *sh = &c->shard[sid];
 
-		stats->hits += pg_atomic_read_u64(&sh->hits);
-		stats->misses += pg_atomic_read_u64(&sh->misses);
-		stats->evictions += pg_atomic_read_u64(&sh->evictions);
-		if (a != NULL && pg_atomic_read_u64(&sh->live_bytes) > 0)
+		stats->hits += pg_atomic_read_u64(&sh->hits), stats->misses += pg_atomic_read_u64(&sh->misses), stats->evictions += pg_atomic_read_u64(&sh->evictions);
+		if (a == NULL || pg_atomic_read_u64(&sh->live_bytes) == 0)
+			continue;
+		LWLockAcquire(&sh->lock, LW_SHARED);
+		if (sh->buckets_dp != InvalidDsaPointer)
 		{
-			LWLockAcquire(&sh->lock, LW_SHARED);
-			if (sh->buckets_dp != InvalidDsaPointer)
-			{
-				dsa_pointer *buckets = dsa_get_address(a, sh->buckets_dp);
+			dsa_pointer *buckets = dsa_get_address(a, sh->buckets_dp);
 
-				for (uint32 i = 0; i < sh->nbuckets; i++)
-					for (dsa_pointer cur = buckets[i]; cur != InvalidDsaPointer;)
-					{
-						BcEntry    *e = dsa_get_address(a, cur);
-
-						stats->pinned_entries += pg_atomic_read_u32(&e->refcount) > 1;
-						cur = e->next_dp;
-					}
-			}
-			LWLockRelease(&sh->lock);
+			for (uint32 i = 0; i < sh->nbuckets; i++)
+				for (dsa_pointer cur = buckets[i]; cur != InvalidDsaPointer;)
+				{
+					BcEntry    *e = dsa_get_address(a, cur);
+					stats->pinned_entries += pg_atomic_read_u32(&e->refcount) > 1;
+					cur = e->next_dp;
+				}
 		}
+		LWLockRelease(&sh->lock);
 	}
-	LWLockAcquire(&c->area_lock, LW_SHARED);
-	stats->area_users = c->area_users;
-	LWLockRelease(&c->area_lock);
+	LWLockAcquire(&c->area_lock, LW_SHARED); stats->area_users = c->area_users; LWLockRelease(&c->area_lock);
 	stats->area_bytes = a != NULL ? dsa_get_total_size(a) : 0;
 }

@@ -64,7 +64,7 @@ classify_granule_exc(Relation rel, const SiftPart *part, const SiftGranuleDesc *
 	bool	   *want;
 	char	   *rec;
 	SiftGranuleView v;
-	uint8		tags[SIFT_GRANULE_ROWS];
+	SiftExcReader er = {0};
 
 	if (gdir == NULL || g >= part->hdr.ngranules || col < 0 || col >= part->hdr.ncols)
 	{
@@ -77,40 +77,40 @@ classify_granule_exc(Relation rel, const SiftPart *part, const SiftGranuleDesc *
 	want[col] = true;
 	sift_part_read_granule_into(rel, part, g, want, gd, rec);
 	v = sift_granule_open_part(rel, part, rec, gd->data_len, gd);
-	sift_granule_tags(&v, col, tags);
-	for (int r = 0; r < gd->nrows; r++)
+	sift_exc_reader_open(&v, col, &er);
+	if (er.entries == NULL || er.n_entries == 0)
 	{
-		uint8		t = tags[r];
-
-		if (t == 0)
-			continue;
-		if (t == SIFT_COLTAG_WIDE_BLOB)
-			cls.flags |= EXC_CLS_WIDE_BLOB;
-		else if (t <= SIFT_COLTAG_ROOTKEY)
-			cls.tag_mask |= (uint16) (1u << t);
-		else
-			cls.tag_mask |= (uint16) (1u << SIFT_COLTAG_UNKNOWN);
+		/* SEC_VARIANT_EXC advertised exceptions for this granule/col, so stay conservative */
+		cls.tag_mask |= (uint16) (1u << SIFT_COLTAG_UNKNOWN);
 	}
-	/* Check whether any SIFT_COLTAG_STRING overflow is short (<= 4096 bytes) vs a >4 KB blob */
-	if ((cls.tag_mask & (1u << SIFT_COLTAG_STRING)) != 0)
+	else
 	{
-		SiftExcReader er = {0};
-
-		sift_exc_reader_open(&v, col, &er);
-		for (int r = 0; r < gd->nrows; r++)
+		for (uint32 i = 0; i < er.n_entries; i++)
 		{
-			if (tags[r] == SIFT_COLTAG_STRING)
-			{
-				uint32		plen = 0;
-				const char *pay = sift_exc_reader_at(&er, (uint32) r, &plen);
+			uint8		t = er.entries[i].reserved;
 
-				/* If payload is kept and <= SIFT_SHRED_DEFAULT_TEXT, mark short; empty payload with LENGTH overflow is >4 KB */
-				if (pay != NULL && plen <= SIFT_SHRED_DEFAULT_TEXT)
-					cls.flags |= EXC_CLS_SHORT_STR;
+			if (t == SIFT_COLTAG_WIDE_BLOB)
+				cls.flags |= EXC_CLS_WIDE_BLOB;
+			else if (t == 0 || t == SIFT_COLTAG_UNSURE)
+				/* Non-JSONB exceptions (e.g. numeric NaN / overflow) carry tag 0 or SIFT_COLTAG_UNSURE */
+				cls.tag_mask |= (uint16) (1u << SIFT_COLTAG_UNKNOWN);
+			else if (t <= SIFT_COLTAG_ROOTKEY)
+			{
+				cls.tag_mask |= (uint16) (1u << t);
+				if (t == SIFT_COLTAG_STRING)
+				{
+					uint32		plen = er.entries[i + 1].payload_off - er.entries[i].payload_off;
+
+					/* Payload kept and <= SIFT_SHRED_DEFAULT_TEXT -> short string; empty payload is >4 KB overflow */
+					if (plen > 0 && plen <= SIFT_SHRED_DEFAULT_TEXT)
+						cls.flags |= EXC_CLS_SHORT_STR;
+				}
 			}
+			else
+				cls.tag_mask |= (uint16) (1u << SIFT_COLTAG_UNKNOWN);
 		}
-		sift_exc_reader_close(&er);
 	}
+	sift_exc_reader_close(&er);
 	pfree(rec);
 	pfree(want);
 	return cls;
@@ -153,9 +153,11 @@ class_blocks_pred(const ExcClassEntry *cls, const SiftColDef *def, const SiftCol
 			return true;
 	}
 	if (def->type == SIFT_COLT_BOOL)
-		return (cls->tag_mask & ((1u << SIFT_COLTAG_BOOLEAN) | (1u << SIFT_COLTAG_UNKNOWN))) != 0;
+		return (cls->tag_mask & ((1u << SIFT_COLTAG_BOOLEAN) | (1u << SIFT_COLTAG_UNKNOWN))) != 0 ||
+			(cls->flags & EXC_CLS_WIDE_BLOB) != 0;
 	if (def->store == SIFT_COLS_INT || def->store == SIFT_COLS_F4 || def->store == SIFT_COLS_F8)
-		return (cls->tag_mask & ((1u << SIFT_COLTAG_NUMBER) | (1u << SIFT_COLTAG_UNKNOWN))) != 0;
+		return (cls->tag_mask & ((1u << SIFT_COLTAG_NUMBER) | (1u << SIFT_COLTAG_UNKNOWN))) != 0 ||
+			(cls->flags & EXC_CLS_WIDE_BLOB) != 0;
 	if (def->store == SIFT_COLS_STR && pred_short_noncontainer_str(pred))
 	{
 		if ((cls->tag_mask & ((1u << SIFT_COLTAG_UNKNOWN) | (1u << SIFT_COLTAG_NUMBER) | (1u << SIFT_COLTAG_BOOLEAN))) != 0)

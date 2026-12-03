@@ -46,4 +46,7 @@ extern bool sift_fc_shm_remove(uint64 dir_hash, uint64 hi, uint64 lo, uint32 idx
 /* Query global shared resident stats for a cache directory */
 extern void sift_fc_shm_stats(uint64 dir_hash, uint64 *resident_bytes, uint64 *resident_chunks);
 
+/* Sweep orphan .tmp.<pid> files from crashed backends in shard subdirectories */
+extern void sift_fc_sweep_dead_tmp_files(const char *dir);
+
 #endif							/* SIFT_F2_TIER_FILECACHE_H */

@@ -9,6 +9,7 @@
 #include "port/atomics.h"
 #include "storage/ipc.h"
 #include "utils/guc.h"
+#include "utils/memutils.h"
 
 #include "col/dsmreg.h"
 #include "core/shm/budget.h"
@@ -81,6 +82,7 @@ static int	nbefore_exit_cbs;
 static ShmExitCb dsa_exit_cbs[SHM_EXIT_CBS_MAX];
 static int	ndsa_exit_cbs;
 static bool before_exit_hooked;
+static bool shm_exiting;
 
 static void return_credits(int code, Datum arg);
 
@@ -89,9 +91,17 @@ shm_before_exit_dispatch(int code, Datum arg)
 {
 	for (int i = nbefore_exit_cbs - 1; i >= 0; i--)
 		before_exit_cbs[i].fn(code, before_exit_cbs[i].arg);
+	/* Prevent late DSA re-attaches during ShutdownPostgres / AbortOutOfAnyTransaction after DSA detach. */
+	shm_exiting = true;
 	for (int i = ndsa_exit_cbs - 1; i >= 0; i--)
 		dsa_exit_cbs[i].fn(code, dsa_exit_cbs[i].arg);
 	return_credits(code, BoolGetDatum(true));
+}
+
+bool
+sift_shm_is_exiting(void)
+{
+	return shm_exiting;
 }
 
 static void

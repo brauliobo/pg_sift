@@ -119,9 +119,25 @@ sift_shm_register_dsa_exit(pg_on_exit_callback fn, Datum arg)
 {
 	before_shmem_exit(fn, arg);
 }
+
+static inline bool
+sift_shm_is_exiting(void)
+{
+	return false;
+}
+
+static inline MemoryContext
+sift_shm_create_context(const char *name)
+{
+	(void) name;
+	return NULL;
+}
 #else
 extern void sift_shm_register_before_exit(pg_on_exit_callback fn, Datum arg);
 extern void sift_shm_register_dsa_exit(pg_on_exit_callback fn, Datum arg);
+extern bool sift_shm_is_exiting(void);
+/* Fixed-overhead SHM/DSA control handle context outside SiftBackendCacheContext so it does not consume sift.backend_cache_kb. */
+extern MemoryContext sift_shm_create_context(const char *name);
 #endif
 
 #endif

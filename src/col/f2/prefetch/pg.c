@@ -9,6 +9,7 @@
 
 #include "col/f2/f2.h"
 #include "col/f2/marks.h"
+#include "col/f2/part/wide.h"
 #include "col/f2/prefetch/prefetch.h"
 #include "col/granule/granule.h"
 #include "core/page.h"
@@ -86,6 +87,11 @@ sift_f2_prefetch_spans(Relation rel, const SiftPart *part, const SiftGranuleDesc
 	uint64		pages[SIFT_PF_BATCH_PAGES];
 	uint32		n;
 
+	if (part->wide != NULL && part->remote == NULL && nspans > 0)
+	{
+		n = sift_wide_prefetch_pages(rel, part, spans, nspans, NULL, true, pages, SIFT_PF_BATCH_PAGES);
+		return issue_prefetch_pages(rel, part, pages, n);
+	}
 	if (gs == NULL || dir == NULL || (part->hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) || part->remote != NULL)
 		return 0;
 	plan = sift_pf_plan(dir_range, &dr, gs->off, SIFT_PAGE_PAYLOAD, spans, nspans);
@@ -115,6 +121,11 @@ sift_f2_prefetch_cols(Relation rel, const SiftPart *part, const SiftGranuleDesc 
 	uint32		npages = 0;
 	uint64		total_pages = 0;
 
+	if (part->wide != NULL && part->remote == NULL && nspans > 0)
+	{
+		npages = sift_wide_prefetch_pages(rel, part, spans, nspans, want, want_tids, pages, SIFT_PF_BATCH_PAGES);
+		return issue_prefetch_pages(rel, part, pages, npages);
+	}
 	if (want == NULL)
 		return sift_f2_prefetch_spans(rel, part, dir, spans, nspans);
 	gs = sift_part_section(part, SEC_GRANULES);

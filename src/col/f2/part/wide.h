@@ -153,6 +153,10 @@ extern void sift_wide_read_bytes(Relation rel, const SiftPart *part, uint64 off,
 extern void sift_wide_read_ranges(Relation rel, const SiftPart *part, const SiftByteRange *ranges, int n, char *dst_base,
 								  SiftIoMode mode);
 
+/* Collect up to max_pages sorted logical part pages covering the wanted streams across granule spans */
+extern uint32 sift_wide_prefetch_pages(Relation rel, const SiftPart *part, const uint32 spans[][2], int nspans,
+									   const bool *want, bool want_tids, uint64 *pages_out, uint32 max_pages);
+
 /* Inspect adaptive marks count and physical compressed bytes of an opened wide part */
 extern uint32 sift_wide_adaptive_marks(const SiftWidePart *wp);
 extern uint64 sift_wide_disk_bytes(const SiftWidePart *wp);

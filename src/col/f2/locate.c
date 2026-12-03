@@ -276,17 +276,28 @@ tid_index_drop(TidIndex *ix)
 }
 
 static TidIndex *
-tid_index_victim(void)
+tid_index_victim(bool force)
 {
+	TidIndex   *e;
+
 	if (tids.by_locator == NULL || tids.visits > 0 || dlist_is_empty(&tids.lru))
 		return NULL;
-	return dlist_container(TidIndex, lru_node, dlist_head_node(&tids.lru));
+	e = dlist_container(TidIndex, lru_node, dlist_head_node(&tids.lru));
+	if (!force
+#ifdef SIFT_TESTING
+		&& !sift_cache_stress
+#endif
+		&& !dlist_has_next(&tids.lru, &e->lru_node) &&
+		sift_cache_used_in_xact(e->tick) &&
+		MemoryContextMemAllocated(e->cx, true) <= sift_cache_limit_bytes() / 4)
+		return NULL;
+	return e;
 }
 
 static uint64
 tid_index_oldest(void)
 {
-	TidIndex   *victim = tid_index_victim();
+	TidIndex   *victim = tid_index_victim(false);
 
 	return victim != NULL ? victim->tick : UINT64_MAX;
 }
@@ -294,7 +305,7 @@ tid_index_oldest(void)
 static bool
 tid_index_evict_one(void)
 {
-	TidIndex   *victim = tid_index_victim();
+	TidIndex   *victim = tid_index_victim(false);
 
 	if (victim == NULL)
 		return false;
@@ -306,8 +317,10 @@ tid_index_evict_one(void)
 static void
 tid_index_evict_all(void)
 {
-	while (tid_index_evict_one())
-		;
+	TidIndex   *victim;
+
+	while ((victim = tid_index_victim(true)) != NULL)
+		tid_index_drop(victim);
 }
 
 static const SiftCacheKind tid_index_kind = {"f2_tid_indexes", tid_index_oldest, tid_index_evict_one, tid_index_evict_all};

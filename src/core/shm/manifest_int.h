@@ -74,6 +74,7 @@ extern Size sift_shm_manifest_area_bytes(void);
 extern uint32 sift_shm_claim_shard(const RelFileLocator *loc);
 extern SiftShmIndexSlot *sift_shm_slot_at(Table *t, const RelFileLocator *loc, int probe);
 extern dsa_area *sift_shm_area_attach(Table *t, bool create);
+extern bool sift_shm_area_attached(void);
 /* The snapshot of the slot goes to dp under the build_lock of the slot: the one it had */
 extern dsa_pointer sift_shm_slot_swap_snap(SiftShmIndexSlot *s, dsa_pointer dp);
 /* The same with the build_lock held: a slot that loses its snapshot may have one made again by the next reader */

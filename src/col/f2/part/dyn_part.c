@@ -174,9 +174,14 @@ sift_dyn_part_build_sec(Relation rel, const SiftPartIn *in, SiftSecInput *secs, 
 					memcpy(jbuf, cells[r].p, cells[r].len);
 					if (VARSIZE_ANY(jbuf) <= cells[r].len)
 					{
-						MemoryContextSwitchTo(row_cx);
-						jb = DatumGetJsonbP(PointerGetDatum(jbuf));
-						MemoryContextSwitchTo(scratch);
+						if (!VARATT_IS_EXTENDED(jbuf))
+							jb = (Jsonb *) jbuf;
+						else
+						{
+							MemoryContextSwitchTo(row_cx);
+							jb = DatumGetJsonbP(PointerGetDatum(jbuf));
+							MemoryContextSwitchTo(scratch);
+						}
 						sift_dyn_builder_add_jsonb(b, jb);
 						non_empty++;
 						continue;

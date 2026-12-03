@@ -48,6 +48,17 @@ typedef struct DynKeyHashSlot
 	int32		key_id;
 } DynKeyHashSlot;
 
+#define DYN_STR_DEDUP_SLOTS	4096U
+#define DYN_STR_DEDUP_MASK	(DYN_STR_DEDUP_SLOTS - 1U)
+#define DYN_STR_DEDUP_MAX	256U
+
+typedef struct DynStrDedupSlot
+{
+	uint64		off;
+	uint32		len;
+	uint32		hash;
+} DynStrDedupSlot;
+
 struct SiftDynBuilder
 {
 	SiftDynConfig cfg;
@@ -63,6 +74,7 @@ struct SiftDynBuilder
 	char	   *arena;
 	uint64		arena_len;
 	uint64		arena_cap;
+	DynStrDedupSlot *arena_dedup;
 	DynCell    *cells;
 	uint64		ncells;
 	uint64		cells_cap;
@@ -157,10 +169,32 @@ builder_intern_key(SiftDynBuilder *b, const char *key, uint32 klen)
 static uint64
 builder_append_arena(SiftDynBuilder *b, const char *s, uint32 len)
 {
-	uint64		off = b->arena_len;
+	uint64		off;
+	uint32		h = 0,
+				slot = 0;
 
 	if (len == 0)
 		return 0;
+	if (len <= DYN_STR_DEDUP_MAX && b->arena_dedup != NULL)
+	{
+		h = key_hash(s, len);
+		for (uint32 p = 0; p < 4; p++)
+		{
+			uint32		idx = (h + p) & DYN_STR_DEDUP_MASK;
+			const DynStrDedupSlot *ds = &b->arena_dedup[idx];
+
+			if (ds->len == 0)
+			{
+				slot = idx;
+				break;
+			}
+			if (ds->hash == h && ds->len == len && memcmp(b->arena + ds->off, s, len) == 0)
+				return ds->off;
+			if (p == 0)
+				slot = idx;
+		}
+	}
+	off = b->arena_len;
 	if (b->arena_len + len > b->arena_cap)
 	{
 		b->arena_cap = Min((uint64) MaxAllocSize, Max(b->arena_cap ? b->arena_cap * 2 : 16384, b->arena_len + len));
@@ -168,13 +202,15 @@ builder_append_arena(SiftDynBuilder *b, const char *s, uint32 len)
 	}
 	memcpy(b->arena + off, s, len);
 	b->arena_len += len;
+	if (len <= DYN_STR_DEDUP_MAX && b->arena_dedup != NULL)
+		b->arena_dedup[slot] = (DynStrDedupSlot) {.off = off, .len = len, .hash = h};
 	return off;
 }
 
 static void
 builder_push_cell(SiftDynBuilder *b, const char *key, uint32 klen, DynCell cell, uint32 raw_bytes)
 {
-	MemoryContext old = MemoryContextSwitchTo(b->cx);
+	MemoryContext old = CurrentMemoryContext != b->cx ? MemoryContextSwitchTo(b->cx) : NULL;
 	uint32		kid = builder_intern_key(b, key, klen);
 	DynKeyStat *ks = &b->keys[kid];
 
@@ -191,7 +227,8 @@ builder_push_cell(SiftDynBuilder *b, const char *key, uint32 klen, DynCell cell,
 			: MemoryContextAlloc(b->cx, (Size) b->cells_cap * sizeof(DynCell));
 	}
 	b->cells[b->ncells++] = cell;
-	MemoryContextSwitchTo(old);
+	if (old != NULL)
+		MemoryContextSwitchTo(old);
 }
 
 SiftDynBuilder *
@@ -208,6 +245,7 @@ sift_dyn_builder_create(const SiftDynConfig *cfg)
 	b->cfg.blob_threshold = cfg && cfg->blob_threshold > 0 ? cfg->blob_threshold : SIFT_DYN_BLOB_THRESHOLD;
 	b->rows_cap = 256;
 	b->row_off = palloc0((b->rows_cap + 1) * sizeof(uint64));
+	b->arena_dedup = palloc0((Size) DYN_STR_DEDUP_SLOTS * sizeof(DynStrDedupSlot));
 	MemoryContextSwitchTo(old);
 	return b;
 }
@@ -222,7 +260,7 @@ sift_dyn_builder_free(SiftDynBuilder *b)
 void
 sift_dyn_builder_begin_row(SiftDynBuilder *b)
 {
-	MemoryContext old = MemoryContextSwitchTo(b->cx);
+	MemoryContext old = CurrentMemoryContext != b->cx ? MemoryContextSwitchTo(b->cx) : NULL;
 
 	if (b->nrows + 1 >= b->rows_cap)
 	{
@@ -230,7 +268,8 @@ sift_dyn_builder_begin_row(SiftDynBuilder *b)
 		b->row_off = repalloc(b->row_off, (Size) (b->rows_cap + 1) * sizeof(uint64));
 	}
 	b->row_off[b->nrows] = b->ncells;
-	MemoryContextSwitchTo(old);
+	if (old != NULL)
+		MemoryContextSwitchTo(old);
 }
 
 void
@@ -267,27 +306,30 @@ sift_dyn_builder_put_f64(SiftDynBuilder *b, const char *key, uint32 klen, double
 void
 sift_dyn_builder_put_str(SiftDynBuilder *b, const char *key, uint32 klen, const char *s, uint32 slen)
 {
-	MemoryContext old = MemoryContextSwitchTo(b->cx);
+	MemoryContext old = CurrentMemoryContext != b->cx ? MemoryContextSwitchTo(b->cx) : NULL;
 	uint64		off = builder_append_arena(b, s, slen);
 	uint8		tag = slen > b->cfg.blob_threshold ? SIFT_DYN_BLOB : SIFT_DYN_STRING;
 
-	MemoryContextSwitchTo(old);
 	builder_push_cell(b, key, klen, (DynCell) {.tag = tag, .v.s = {.off = off, .len = slen}}, slen);
+	if (old != NULL)
+		MemoryContextSwitchTo(old);
 }
 
 void
 sift_dyn_builder_put_raw_json(SiftDynBuilder *b, const char *key, uint32 klen, SiftDynTypeTag tag, const char *raw, uint32 rlen)
 {
-	MemoryContext old = MemoryContextSwitchTo(b->cx);
+	MemoryContext old = CurrentMemoryContext != b->cx ? MemoryContextSwitchTo(b->cx) : NULL;
 	uint64		off = builder_append_arena(b, raw, rlen);
 
-	MemoryContextSwitchTo(old);
 	builder_push_cell(b, key, klen, (DynCell) {.tag = (uint8) tag, .v.s = {.off = off, .len = rlen}}, rlen);
+	if (old != NULL)
+		MemoryContextSwitchTo(old);
 }
 
 void
 sift_dyn_builder_add_jsonb(SiftDynBuilder *b, Jsonb *jb)
 {
+	MemoryContext old = CurrentMemoryContext != b->cx ? MemoryContextSwitchTo(b->cx) : NULL;
 	JsonbIterator *it;
 	JsonbValue	k,
 				v;
@@ -298,6 +340,8 @@ sift_dyn_builder_add_jsonb(SiftDynBuilder *b, Jsonb *jb)
 		if (jb != NULL)
 			sift_dyn_builder_put_raw_json(b, "$root", 5, SIFT_DYN_BLOB, VARDATA_ANY(jb), VARSIZE_ANY_EXHDR(jb));
 		sift_dyn_builder_end_row(b);
+		if (old != NULL)
+			MemoryContextSwitchTo(old);
 		return;
 	}
 	it = JsonbIteratorInit(&jb->root);
@@ -326,14 +370,17 @@ sift_dyn_builder_add_jsonb(SiftDynBuilder *b, Jsonb *jb)
 					break;
 				case jbvNumeric:
 					{
-						Datum		nd = NumericGetDatum(v.val.numeric);
-						int			scale = DatumGetInt32(DirectFunctionCall1(numeric_scale, nd));
-						double		fv = DatumGetFloat8(DirectFunctionCall1(numeric_float8_no_overflow, nd));
+						bool		have_err = false;
+						int64		iv = sift_numeric_int8(v.val.numeric, &have_err);
 
-						if (scale == 0 && isfinite(fv) && fv >= -9e18 && fv <= 9e18 && floor(fv) == fv)
-							sift_dyn_builder_put_i64(b, ks, kl, (int64) fv);
+						if (!have_err && DatumGetInt32(DirectFunctionCall1(numeric_scale, NumericGetDatum(v.val.numeric))) == 0)
+							sift_dyn_builder_put_i64(b, ks, kl, iv);
 						else
+						{
+							double		fv = DatumGetFloat8(DirectFunctionCall1(numeric_float8_no_overflow, NumericGetDatum(v.val.numeric)));
+
 							sift_dyn_builder_put_f64(b, ks, kl, fv);
+						}
 						break;
 					}
 				case jbvBinary:
@@ -350,6 +397,8 @@ sift_dyn_builder_add_jsonb(SiftDynBuilder *b, Jsonb *jb)
 	if (it != NULL)
 		pfree(it);
 	sift_dyn_builder_end_row(b);
+	if (old != NULL)
+		MemoryContextSwitchTo(old);
 }
 
 typedef struct PromoteCand
@@ -388,7 +437,7 @@ subcol_name_cmp(const void *a, const void *b)
 static uint8
 pick_dominant_tag(const DynKeyStat *ks)
 {
-	static const uint8 order[] = {SIFT_DYN_INT64, SIFT_DYN_FLOAT64, SIFT_DYN_STRING, SIFT_DYN_BOOL};
+	static const uint8 order[] = {SIFT_DYN_INT64, SIFT_DYN_FLOAT64, SIFT_DYN_STRING, SIFT_DYN_BOOL, SIFT_DYN_ARRAY, SIFT_DYN_OBJECT};
 	uint8		best = SIFT_DYN_STRING;
 	uint32		best_c = 0;
 
@@ -402,12 +451,34 @@ pick_dominant_tag(const DynKeyStat *ks)
 }
 
 static uint64
-append_part_arena(MemoryContext cx, char **buf, uint64 *len, uint64 *cap, const char *src, uint32 n)
+append_part_arena(MemoryContext cx, char **buf, uint64 *len, uint64 *cap, const char *src, uint32 n, DynStrDedupSlot *dedup)
 {
-	uint64		off = *len;
+	uint64		off;
+	uint32		h = 0,
+				slot = 0;
 
 	if (n == 0)
 		return 0;
+	if (n <= DYN_STR_DEDUP_MAX && dedup != NULL)
+	{
+		h = key_hash(src, n);
+		for (uint32 p = 0; p < 4; p++)
+		{
+			uint32		idx = (h + p) & DYN_STR_DEDUP_MASK;
+			const DynStrDedupSlot *ds = &dedup[idx];
+
+			if (ds->len == 0)
+			{
+				slot = idx;
+				break;
+			}
+			if (ds->hash == h && ds->len == n && memcmp(*buf + ds->off, src, n) == 0)
+				return ds->off;
+			if (p == 0)
+				slot = idx;
+		}
+	}
+	off = *len;
 	if (*len + n > *cap)
 	{
 		*cap = Min((uint64) MaxAllocSize, Max(*cap ? *cap * 2 : 4096, *len + n));
@@ -415,6 +486,8 @@ append_part_arena(MemoryContext cx, char **buf, uint64 *len, uint64 *cap, const 
 	}
 	memcpy(*buf + off, src, n);
 	*len += n;
+	if (n <= DYN_STR_DEDUP_MAX && dedup != NULL)
+		dedup[slot] = (DynStrDedupSlot) {.off = off, .len = n, .hash = h};
 	return off;
 }
 
@@ -458,6 +531,7 @@ sift_dyn_builder_finish(SiftDynBuilder *b)
 				blob_cap = 0,
 				res_cap = 0;
 	uint32	   *var_cap = NULL;
+	DynStrDedupSlot *str_dedup = palloc0((Size) DYN_STR_DEDUP_SLOTS * sizeof(DynStrDedupSlot));
 
 	p->cx = cx;
 	p->granule_rows = grows;
@@ -623,9 +697,9 @@ sift_dyn_builder_finish(SiftDynBuilder *b)
 						sc->iv[r] = c->b;
 					else if (c->tag == SIFT_DYN_FLOAT64)
 						sc->fv[r] = c->v.f;
-					else if (c->tag == SIFT_DYN_STRING)
+					else if (c->tag == SIFT_DYN_STRING || c->tag == SIFT_DYN_ARRAY || c->tag == SIFT_DYN_OBJECT)
 					{
-						sc->soff[r] = append_part_arena(cx, &p->str_arena, &p->str_arena_len, &str_cap, b->arena + c->v.s.off, c->v.s.len);
+						sc->soff[r] = append_part_arena(cx, &p->str_arena, &p->str_arena_len, &str_cap, b->arena + c->v.s.off, c->v.s.len, str_dedup);
 						sc->slen[r] = c->v.s.len;
 					}
 				}
@@ -639,12 +713,12 @@ sift_dyn_builder_finish(SiftDynBuilder *b)
 						vs.v.f = c->v.f;
 					else if (c->tag == SIFT_DYN_BLOB)
 					{
-						vs.v.s.off = append_part_arena(cx, &p->blob_arena, &p->blob_arena_len, &blob_cap, b->arena + c->v.s.off, c->v.s.len);
+						vs.v.s.off = append_part_arena(cx, &p->blob_arena, &p->blob_arena_len, &blob_cap, b->arena + c->v.s.off, c->v.s.len, NULL);
 						vs.v.s.len = c->v.s.len;
 					}
 					else if (c->tag >= SIFT_DYN_STRING)
 					{
-						vs.v.s.off = append_part_arena(cx, &p->str_arena, &p->str_arena_len, &str_cap, b->arena + c->v.s.off, c->v.s.len);
+						vs.v.s.off = append_part_arena(cx, &p->str_arena, &p->str_arena_len, &str_cap, b->arena + c->v.s.off, c->v.s.len, str_dedup);
 						vs.v.s.len = c->v.s.len;
 					}
 					subcol_push_variant(sc, &var_cap[s], &vs);
@@ -660,14 +734,14 @@ sift_dyn_builder_finish(SiftDynBuilder *b)
 					re.v.f = c->v.f;
 				else if (c->tag == SIFT_DYN_BLOB)
 				{
-					re.v.s.off = append_part_arena(cx, &p->blob_arena, &p->blob_arena_len, &blob_cap, b->arena + c->v.s.off, c->v.s.len);
+					re.v.s.off = append_part_arena(cx, &p->blob_arena, &p->blob_arena_len, &blob_cap, b->arena + c->v.s.off, c->v.s.len, NULL);
 					re.v.s.len = c->v.s.len;
 					p->stats.blob_values++;
 					p->stats.blob_bytes += c->v.s.len;
 				}
 				else if (c->tag >= SIFT_DYN_STRING)
 				{
-					re.v.s.off = append_part_arena(cx, &p->str_arena, &p->str_arena_len, &str_cap, b->arena + c->v.s.off, c->v.s.len);
+					re.v.s.off = append_part_arena(cx, &p->str_arena, &p->str_arena_len, &str_cap, b->arena + c->v.s.off, c->v.s.len, str_dedup);
 					re.v.s.len = c->v.s.len;
 				}
 				part_push_res(cx, p, &res_cap, &re);
@@ -676,6 +750,8 @@ sift_dyn_builder_finish(SiftDynBuilder *b)
 		}
 	}
 	p->res_row_off[nrows] = p->n_res_entries;
+	if (str_dedup != NULL)
+		pfree(str_dedup);
 	if (var_cap != NULL)
 		pfree(var_cap);
 	p->stats.subcol_bytes = p->str_arena_len + p->blob_arena_len;

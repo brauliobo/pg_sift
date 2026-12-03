@@ -93,29 +93,98 @@ sift_pd_xlog_append(Relation rel, Buffer buf, uint64 gen, uint32 part_id, BlockN
 }
 
 void
+sift_pd_xlog_append_batch(Relation rel, const SiftPdBatchPage *pages, int npages)
+{
+	SiftXlPdAppend recs[MAX_GENERIC_XLOG_PAGES];
+
+	Assert(npages >= 1 && npages <= MAX_GENERIC_XLOG_PAGES);
+	for (int i = 0; i < npages; i++)
+	{
+		recs[i] = (SiftXlPdAppend) {
+			.gen = pages[i].gen,
+			.min_xid = pages[i].min_xid,
+			.max_xid = pages[i].max_xid,
+			.prev_blk = pages[i].prev_blk,
+			.part_id = pages[i].part_id,
+			.take = pages[i].take,
+			.held = pages[i].held,
+			.add_flags = pages[i].add_flags,
+			/* is_new == 1..MAX_GENERIC_XLOG_PAGES on rec[0] encodes the page count in this record. */
+			.is_new = (uint16) (i == 0 ? npages : 1),
+		};
+	}
+
+	START_CRIT_SECTION();
+	for (int i = 0; i < npages; i++)
+	{
+		pd_apply(BufferGetPage(pages[i].buf), &recs[i], pages[i].enc);
+		MarkBufferDirty(pages[i].buf);
+	}
+	if (RelationNeedsWAL(rel))
+	{
+		XLogRecPtr	lsn;
+
+		XLogBeginInsert();
+		XLogRegisterData((char *) recs, (Size) npages * sizeof(SiftXlPdAppend));
+		for (int i = 0; i < npages; i++)
+			if (pages[i].held > 0)
+				XLogRegisterData((char *) pages[i].enc, (Size) pages[i].held * sizeof(SiftPendDelRec));
+		for (int i = 0; i < npages; i++)
+			XLogRegisterBuffer((uint8) i, pages[i].buf, REGBUF_WILL_INIT);
+		lsn = XLogInsert(SIFT_RMGR_ID, SIFT_XLOG_PD_APPEND);
+		for (int i = 0; i < npages; i++)
+			PageSetLSN(BufferGetPage(pages[i].buf), lsn);
+	}
+	END_CRIT_SECTION();
+}
+
+void
 sift_pd_xlog_redo(XLogReaderState *r)
 {
-	const SiftXlPdAppend *rec;
+	const SiftXlPdAppend *recs;
 	uint32		len = XLogRecGetDataLen(r);
-	Buffer		buf;
-	XLogRedoAction act;
+	uint16		npages;
+	Size		hdr_bytes,
+				total_held = 0;
+	const SiftPendDelRec *enc;
 
 	if (len < sizeof(SiftXlPdAppend))
 		SIFT_DAMAGE_OTHER_DATA(errmsg("sift pend_del append record of %u bytes", len));
-	rec = (const SiftXlPdAppend *) XLogRecGetData(r);
-	if (rec->held > SIFT_PEND_DEL_CAP || len != sizeof(SiftXlPdAppend) + (Size) rec->held * sizeof(SiftPendDelRec))
-		SIFT_DAMAGE_OTHER_DATA(errmsg("sift pend_del append record length %u mismatches held %u", len, rec->held));
-	act = rec->is_new ? XLogReadBufferForRedoExtended(r, 0, RBM_ZERO_AND_LOCK, false, &buf) : XLogReadBufferForRedo(r, 0, &buf);
-	if (act == BLK_NEEDS_REDO)
+	recs = (const SiftXlPdAppend *) XLogRecGetData(r);
+	npages = recs[0].is_new > 1 ? recs[0].is_new : 1;
+	if (npages > MAX_GENERIC_XLOG_PAGES)
+		SIFT_DAMAGE_OTHER_DATA(errmsg("sift pend_del append batch of %u pages", npages));
+	hdr_bytes = (Size) npages * sizeof(SiftXlPdAppend);
+	if (len < hdr_bytes)
+		SIFT_DAMAGE_OTHER_DATA(errmsg("sift pend_del append batch short (%u < %zu)", len, hdr_bytes));
+	for (uint16 i = 0; i < npages; i++)
 	{
-		Page		page = BufferGetPage(buf);
-
-		pd_apply(page, rec, (const SiftPendDelRec *) (rec + 1));
-		PageSetLSN(page, r->EndRecPtr);
-		MarkBufferDirty(buf);
+		if (recs[i].held > SIFT_PEND_DEL_CAP)
+			SIFT_DAMAGE_OTHER_DATA(errmsg("sift pend_del append held %u exceeds cap", recs[i].held));
+		total_held += recs[i].held;
 	}
-	if (BufferIsValid(buf))
-		UnlockReleaseBuffer(buf);
+	if (len != hdr_bytes + total_held * sizeof(SiftPendDelRec))
+		SIFT_DAMAGE_OTHER_DATA(errmsg("sift pend_del append record length %u mismatches held %zu", len, total_held));
+	enc = (const SiftPendDelRec *) ((const char *) recs + hdr_bytes);
+	for (uint16 i = 0; i < npages; i++)
+	{
+		Buffer		buf;
+		XLogRedoAction act;
+
+		act = recs[i].is_new ? XLogReadBufferForRedoExtended(r, (uint8) i, RBM_ZERO_AND_LOCK, false, &buf)
+			: XLogReadBufferForRedo(r, (uint8) i, &buf);
+		if (act == BLK_NEEDS_REDO)
+		{
+			Page		page = BufferGetPage(buf);
+
+			pd_apply(page, &recs[i], enc);
+			PageSetLSN(page, r->EndRecPtr);
+			MarkBufferDirty(buf);
+		}
+		if (BufferIsValid(buf))
+			UnlockReleaseBuffer(buf);
+		enc += recs[i].held;
+	}
 }
 
 void

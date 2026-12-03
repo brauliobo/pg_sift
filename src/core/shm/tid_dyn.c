@@ -166,12 +166,14 @@ dyn_area_attach(TidDynCtrl *c, bool create)
 
 	if (dyn_area != NULL)
 		return dyn_area;
+	if (sift_shm_is_exiting())
+		return NULL;
 	if (!create && c->area_handle == DSA_HANDLE_INVALID)
 		return NULL;
 	if (IsInParallelMode() && c->area_handle == DSA_HANDLE_INVALID)
 		return NULL;
 	if (dyn_cx == NULL)
-		dyn_cx = sift_cache_create_context("sift cache tid dyn area");
+		dyn_cx = sift_shm_create_context("sift shm tid dyn area");
 	old = MemoryContextSwitchTo(dyn_cx);
 	LWLockAcquire(&c->area_lock, LW_EXCLUSIVE);
 	holdoff = InterruptHoldoffCount;
@@ -214,6 +216,11 @@ dyn_area_attach(TidDynCtrl *c, bool create)
 	}
 	LWLockRelease(&c->area_lock);
 	MemoryContextSwitchTo(old);
+	if (a == NULL && dyn_cx != NULL)
+	{
+		MemoryContextDelete(dyn_cx);
+		dyn_cx = NULL;
+	}
 	if (a != NULL)
 	{
 		dyn_area = a;

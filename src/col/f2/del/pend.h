@@ -81,11 +81,27 @@ sift_pd_set_chain_pages(uint16 flags, uint16 pages)
 	return (flags & ~SIFT_PEND_DEL_PAGES_MASK) | ((uint16) Min(pages, 255) << SIFT_PEND_DEL_PAGES_SHIFT);
 }
 
+/* One new pending-delete page to be written in a batched SIFT_XLOG_PD_APPEND WAL record (up to MAX_GENERIC_XLOG_PAGES pages). */
+typedef struct SiftPdBatchPage
+{
+	Buffer		buf;
+	uint64		gen;
+	uint32		part_id;
+	BlockNumber prev_blk;
+	uint16		take;
+	uint16		held;
+	uint16		add_flags;
+	FullTransactionId min_xid;
+	FullTransactionId max_xid;
+	const SiftPendDelRec *enc;
+} SiftPdBatchPage;
+
 /* Appends the records to the chain of the partition (created on the first); returns the pages the chain has now */
 extern int	sift_pend_del_append(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec *recs, int n);
 extern void sift_pd_xlog_append(Relation rel, Buffer buf, uint64 gen, uint32 part_id, BlockNumber prev_blk,
 								uint16 take, uint16 held, uint16 add_flags, bool is_new,
 								FullTransactionId min_xid, FullTransactionId max_xid, const SiftPendDelRec *enc);
+extern void sift_pd_xlog_append_batch(Relation rel, const SiftPdBatchPage *pages, int npages);
 
 /* The records as the last of the tail page of the chain at head, registered in x with its buffer locked; false, with nothing registered, when they do not fit it or the chain has the pages that fold it */
 /*

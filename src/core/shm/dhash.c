@@ -102,14 +102,14 @@ sift_shm_dhash_attach(SiftShmDHashLocal *loc, SiftShmDHashCtrl *ctrl, bool creat
 
 	if (loc->area != NULL)
 		return true;
-	if (ctrl == NULL)
+	if (ctrl == NULL || sift_shm_is_exiting())
 		return false;
 	if (!create && ctrl->area_handle == DSA_HANDLE_INVALID)
 		return false;
 	if (IsInParallelMode() && ctrl->area_handle == DSA_HANDLE_INVALID)
 		return false;
 	if (loc->area_cx == NULL)
-		loc->area_cx = sift_cache_create_context(ctx_name);
+		loc->area_cx = sift_shm_create_context(ctx_name);
 	old = MemoryContextSwitchTo(loc->area_cx);
 	LWLockAcquire(&ctrl->area_lock, LW_EXCLUSIVE);
 	holdoff = InterruptHoldoffCount;
@@ -151,6 +151,11 @@ sift_shm_dhash_attach(SiftShmDHashLocal *loc, SiftShmDHashCtrl *ctrl, bool creat
 	}
 	LWLockRelease(&ctrl->area_lock);
 	MemoryContextSwitchTo(old);
+	if (a == NULL && loc->area_cx != NULL)
+	{
+		MemoryContextDelete(loc->area_cx);
+		loc->area_cx = NULL;
+	}
 	if (a != NULL)
 	{
 		loc->ctrl = ctrl;

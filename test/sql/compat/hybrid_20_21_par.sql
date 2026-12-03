@@ -148,9 +148,8 @@ VACUUM ANALYZE docs;
 INSERT INTO docs_tbl
 SELECT id, entity_id, category, event_date, metric, dims, body
 FROM docs WHERE id BETWEEN 12001 AND 18000;
-SELECT sift.promote('docs_tbl') >= 0 AS tbl_f21_promoted;
 SELECT sift.promote('docs_tbl_bm25') >= 0 AS tbl_bm25_f21_promoted;
-VACUUM ANALYZE docs_tbl;
+ANALYZE docs_tbl;
 
 -- Verify mixed 2.0 + 2.1 parts coexist in the SAME relation, and docs_tbl 2.1 part carries SEC_DYN_JSONB
 SELECT count(*) FILTER (WHERE hdr_version = 1 AND NOT desc_f21) > 0 AS col_has_20,

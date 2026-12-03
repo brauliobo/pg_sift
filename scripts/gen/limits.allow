@@ -5,6 +5,7 @@ ARR_MAX_CANDS	array columns whose elements the default of paths samples: a memor
 BLOOM_MAX_PROBES	point probes after which a Bloom filter has little chance of rejecting the whole list; exact indexes and zones still apply
 CHUNK_MAX_N	sanity bound on the row count a decoder reads from a chunk: a corruption check
 DSHM_MAX_BUCKETS	maximum directory size for the shared dictionary ring, without changing the ring size or the dictionaries it can read
+DYN_STR_DEDUP_SLOTS	slots in the transient per-part dynamic JSONB string deduplication table (bounded stack/scratch hash during part build)
 PROBE_CACHE_SLOTS	slots in the per-backend scope probe member cache (bounded by sift_backend_cache_kb; LRU eviction)
 ROUTE_CHUNK_SLOTS	LRU chunk slots per cached scope summary reader (fixed window over decompressed 64 KB chunks)
 ROUTE_INDEX_SLOTS	cached chunk directory entries per scope summary reader (fixed 128-entry window)

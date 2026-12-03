@@ -24,6 +24,7 @@
 #include "col/compress.h"
 #include "col/dsmreg.h"
 #include "core/par/pool.h"
+#include "core/shm/budget.h"
 #include "core/sift.h"
 
 #ifdef SIFT_TESTING
@@ -396,7 +397,7 @@ pool_register(void)
 {
 	if (!pool.exit_registered)
 	{
-		before_shmem_exit(pool_drain, 0);
+		sift_shm_register_before_exit(pool_drain, 0);
 		on_proc_exit(pool_exit, 0);
 		pthread_atfork(pool_fork_prepare, pool_fork_parent, pool_fork_child);
 		pool.exit_registered = true;

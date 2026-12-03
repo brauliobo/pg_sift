@@ -834,7 +834,7 @@ set_staged(Relation rel, uint64 tid, uint32 token, uint64 bounds)
 		sift_rowlock_stripe_acquire(rows, si, LW_EXCLUSIVE);
 		e = sift_rowlock_find(rows, si, &k);
 		if (e == NULL && sift_touched_staged_count() < SIFT_ROWLOCK_STAGED_CAP)
-			e = slot_for_write(si, &k, &out, false);
+			e = slot_for_write(si, &k, &out, bounds != 0);
 		if (e != NULL && (bounds == 0 || stage_range(e, xid, bounds)))
 		{
 			sift_xact_touch();

@@ -244,6 +244,12 @@ static Size installing_bytes;
  * The area, attached by this backend: made where there is none and create is true; NULL where the system has no memory for it, or where there is none and create is false.
  * Takes area_lock, so a caller that holds claim_lock may call it.
  */
+bool
+sift_shm_area_attached(void)
+{
+	return area != NULL;
+}
+
 dsa_area *
 sift_shm_area_attach(Table *t, bool create)
 {
@@ -253,9 +259,13 @@ sift_shm_area_attach(Table *t, bool create)
 
 	if (area != NULL)
 		return area;
+	if (sift_shm_is_exiting())
+		return NULL;
+	if (!create && t->area_handle == DSA_HANDLE_INVALID)
+		return NULL;
 	if (area_cx == NULL)
-		/* MEM[MEM-IDLE-13]: cachebudget manifest dsa_area handle ctx (~42 KB per attached backend) */
-		area_cx = sift_cache_create_context("sift cache manifest area");
+		/* MEM[MEM-IDLE-13]: fixed SHM manifest dsa_area handle ctx (~42 KB per attached backend) */
+		area_cx = sift_shm_create_context("sift shm manifest area");
 	old = MemoryContextSwitchTo(area_cx);
 	LWLockAcquire(&t->area_lock, LW_EXCLUSIVE);
 	holdoff = InterruptHoldoffCount;
@@ -305,6 +315,11 @@ sift_shm_area_attach(Table *t, bool create)
 	}
 	LWLockRelease(&t->area_lock);
 	MemoryContextSwitchTo(old);
+	if (a == NULL && area_cx != NULL)
+	{
+		MemoryContextDelete(area_cx);
+		area_cx = NULL;
+	}
 	if (a != NULL && !exit_registered)
 	{
 		sift_shm_register_dsa_exit(area_leave, 0);
@@ -846,6 +861,8 @@ sift_shm_manifest_announce_epoch(void)
 void
 sift_shm_snap_unpin(const SiftShmManifestSnap *snap)
 {
+	if (snap == NULL || area == NULL)
+		return;
 	ResourceOwnerForget(CurrentResourceOwner, (Datum) snap->self_dp, &snap_pin_desc);
 	ro_pin_del(snap->self_dp);
 	snap_decref(area, snap->self_dp);

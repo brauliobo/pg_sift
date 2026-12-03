@@ -78,55 +78,35 @@ cached(const RelFileLocator *locator)
 }
 
 static SiftPlanSnapshot *
-victim(void)
+victim(bool force)
 {
+	Size		keep_cap = sift_cache_limit_bytes() / 4;
 	dlist_iter	it;
 
 	dlist_foreach(it, &lru)
 	{
 		SiftPlanSnapshot *s = dlist_container(SiftPlanSnapshot, node, it.cur);
 
-		if (s->pins == 0)
-			return s;
+		if (s->pins != 0)
+			continue;
+		/* Keep the single hot snapshot of the active xact so over-budget pinned granules/maps do not thrash manifest loads per row */
+		if (!force
+#ifdef SIFT_TESTING
+			&& !sift_cache_stress
+#endif
+			&& !dlist_has_next(&lru, &s->node) &&
+			sift_cache_used_in_xact(s->used) && s->size <= keep_cap)
+			continue;
+		return s;
 	}
 	return NULL;
 }
 
-static uint64
-plan_oldest(void)
-{
-	SiftPlanSnapshot *s = victim();
-
-	return s ? s->used : UINT64_MAX;
-}
-
-static bool
-plan_evict_one(void)
-{
-	SiftPlanSnapshot *s = victim();
-
-	if (s == NULL)
-		return false;
-	retire(s);
-	return true;
-}
-
-void
-sift_plan_cache_evict_all(void)
-{
-	while (plan_evict_one())
-		;
-}
-
+static uint64 plan_oldest(void) { SiftPlanSnapshot *s = victim(false); return s ? s->used : UINT64_MAX; }
+static bool plan_evict_one(void) { SiftPlanSnapshot *s = victim(false); if (s == NULL) return false; retire(s); return true; }
+void sift_plan_cache_evict_all(void) { for (SiftPlanSnapshot *s; (s = victim(true)) != NULL;) retire(s); }
 /* The snapshot of a relation file whose generations start again */
-void
-sift_plan_cache_forget(const RelFileLocator *locator)
-{
-	SiftPlanSnapshot *s = cached(locator);
-
-	if (s != NULL)
-		retire(s);
-}
+void sift_plan_cache_forget(const RelFileLocator *locator) { SiftPlanSnapshot *s = cached(locator); if (s != NULL) retire(s); }
 
 static const SiftCacheKind plan_kind = {"col_f2_part_cache", plan_oldest, plan_evict_one, sift_plan_cache_evict_all};
 
