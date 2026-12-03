@@ -7,7 +7,8 @@
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 plan 6
-node_init fanin 12 "autovacuum = off"
+node_init fanin 12 "autovacuum = off
+sift.test_limits = 'max_segments=128'"
 node_start fanin || bail "start failed"
 sql fanin "CREATE EXTENSION pg_sift_test CASCADE" "CREATE TABLE t (id serial, body text)" >/dev/null || bail "setup failed"
 

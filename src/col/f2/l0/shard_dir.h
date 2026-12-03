@@ -121,6 +121,7 @@ typedef struct SiftL0ShardCtx
 {
 	const SiftL0PageIO *io;
 	SiftL0ShardShm *shm;
+	uint32		flush_now_pages;	/* 0: default SIFT_L0_SLAB_WATCHDOG_PAGES (128); async maint raises to SIFT_L0_SLAB_ADAPT_MAX_PAGES */
 } SiftL0ShardCtx;
 
 /* page and the payload callbacks run under the shared page lock. after_page runs after unlocking. */

@@ -16,6 +16,7 @@
 #include "col/f2/store/store.h"
 #include "col/f2/l0/shard_dir.h"
 #include "core/f2/manifest/manifest.h"
+#include "core/maint/maint.h"
 #include "core/page_io.h"
 #include "core/part_lock.h"
 
@@ -197,7 +198,8 @@ sift_l0_hot_refs(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftL0
 	if (shm == NULL)
 		return other ? SIFT_L0_OTHER_KIND : SIFT_L0_NOT_HOT;
 	sift_href_io_init(&h, rel, (uint32) part_id);
-	c = (SiftL0ShardCtx) {.io = &h.io,.shm = shm};
+	c = (SiftL0ShardCtx) {.io = &h.io,.shm = shm,
+		.flush_now_pages = sift_maint_here_available() ? SIFT_L0_SLAB_ADAPT_MAX_PAGES : SIFT_L0_SLAB_WATCHDOG_PAGES};
 	PG_TRY();
 	{
 		result = sift_l0_href_submit(&t->gc, &c, &rel->rd_locator, part_id, my_shard(), dir, refs, n, applied);
@@ -227,7 +229,8 @@ sift_l0_hot_batches(Relation rel, uint64 part_id, const uint8 *key_lo, const Sif
 	if (shm == NULL)
 		return other ? SIFT_L0_OTHER_KIND : SIFT_L0_NOT_HOT;
 	sift_href_io_init(&h, rel, (uint32) part_id);
-	c = (SiftL0ShardCtx) {.io = &h.io,.shm = shm};
+	c = (SiftL0ShardCtx) {.io = &h.io,.shm = shm,
+		.flush_now_pages = sift_maint_here_available() ? SIFT_L0_SLAB_ADAPT_MAX_PAGES : SIFT_L0_SLAB_WATCHDOG_PAGES};
 	PG_TRY();
 	{
 		for (; *applied < nrecs; (*applied)++)

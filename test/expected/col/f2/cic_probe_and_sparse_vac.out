@@ -215,7 +215,7 @@ SELECT indisvalid FROM pg_index WHERE indexrelid = 'facts_conc_idx'::regclass;
 SELECT sift._test_f2_check('facts_conc_idx') AS check_conc;
                check_conc                
 -----------------------------------------
- parts=2 quarantined=1/1 meta_free=13/32
+ parts=2 quarantined=1/1 meta_free=17/32
 (1 row)
 
 SELECT sift.col_verify('facts_conc_idx', true) IS NOT NULL AS verify_conc;
@@ -255,9 +255,9 @@ FROM vac_stats(true);
 
 SELECT sift._test_f2_check('facts_cic_idx') AS check_cic_after_vac,
 	   sift._test_f2_check('facts_conc_idx') AS check_conc_after_vac;
-          check_cic_after_vac           |          check_conc_after_vac           
-----------------------------------------+-----------------------------------------
- parts=3 quarantined=0/0 meta_free=5/15 | parts=4 quarantined=0/0 meta_free=10/20
+          check_cic_after_vac           |          check_conc_after_vac          
+----------------------------------------+----------------------------------------
+ parts=3 quarantined=0/0 meta_free=9/16 | parts=4 quarantined=0/0 meta_free=7/14
 (1 row)
 
 SELECT sift.col_verify('facts_cic_idx', true) IS NOT NULL AS verify_cic_after_vac,

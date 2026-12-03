@@ -10,10 +10,12 @@
 #include "postgres.h"
 
 #include "storage/buffile.h"
+#include "storage/fd.h"
 #include "storage/ipc.h"
 #include "utils/memutils.h"
 #include "utils/resowner.h"
 
+#include "core/cachebudget.h"
 #include "core/limits.h"
 #include "table/f2/lock/esc.h"
 #include "table/f2/lock/int.h"
@@ -47,19 +49,29 @@ static bool spill_exit_hooked = false;
 /*
  * Effective per-partition and per-relation tier-1 row caps:
  *   - When sift.test_limits lowers rowlock_escalate_at below SIFT_ROWLOCK_ESCALATE_AT (32768),
- *     honor the lowered limit strictly so unit/isolation escalation tests exercise escalation.
- *   - Otherwise allow up to SIFT_ROWLOCK_SPILL_CAP (512K) fine-grained tier-1 row locks
- *     without relation-wide ExclusiveLock/AccessExclusiveLock escalation.
+ *     when sift.backend_cache_kb is tightened below 4 MB, or when temp_file_limit is active
+ *     (so a BufFile spill could abort the statement), honor base_rel_cap strictly.
+ *   - For exclusive row locks (SELECT ... FOR UPDATE / DELETE / key UPDATE), keep the
+ *     documented 32,768-row partition escalation threshold so coarse partition waits &
+ *     deadlock detection remain intact.
+ *   - For bulk non-key updates (LockTupleNoKeyExclusive) under normal memory/temp budgets,
+ *     allow up to SIFT_ROWLOCK_SPILL_CAP (512K) fine-grained tier-1 row locks backed by
+ *     sorted-TID BufFile spill without coarse escalation.
  */
 void
-sift_esc_eff_caps(uint32 base_rel_cap, uint32 *part_cap, uint32 *rel_cap)
+sift_esc_eff_caps(uint32 base_rel_cap, LockTupleMode mode, uint32 *part_cap, uint32 *rel_cap)
 {
 	uint32		lim = (uint32) sift_limit(rowlock_escalate_at, SIFT_ROWLOCK_ESCALATE_AT);
 
-	if (lim < SIFT_ROWLOCK_ESCALATE_AT)
+	if (lim < SIFT_ROWLOCK_ESCALATE_AT || sift_backend_cache_kb < 4096 || temp_file_limit >= 0)
 	{
 		*part_cap = lim;
 		*rel_cap = base_rel_cap;
+	}
+	else if (mode >= LockTupleExclusive)
+	{
+		*part_cap = SIFT_ROWLOCK_ESCALATE_AT;
+		*rel_cap = Max(base_rel_cap, (uint32) SIFT_ROWLOCK_ESCALATE_AT);
 	}
 	else
 	{

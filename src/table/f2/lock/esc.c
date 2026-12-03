@@ -783,7 +783,7 @@ sift_esc_should_escalate(const RelFileLocator *loc, uint64 part_id, LockTupleMod
 		return true;
 	if ((rl->esc_mode >= 0 && (int) mode > rl->esc_mode) || (pl->esc_mode >= 0 && (int) mode > pl->esc_mode))
 		return true;
-	sift_esc_eff_caps(rel_row_cap(), &part_cap, &rel_cap);
+	sift_esc_eff_caps(rel_row_cap(), mode, &part_cap, &rel_cap);
 	return (pl->tier1_rows >= part_cap && pl->tier1_rows >= pl->retry_at) ||
 		(rl->tier1_rows >= rel_cap && rl->tier1_rows >= rl->retry_at);
 }

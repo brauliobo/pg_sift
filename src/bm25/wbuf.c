@@ -153,12 +153,19 @@ static bool
 terms_pos_inlineable(const SiftTermFreq *t, int nterms, int nfields)
 {
 	const Size	max_rec = SIFT_PAGE_PAYLOAD - sizeof(SiftWbufFieldHeaderData);
+	uint32		total_pos = 0;
 
 	for (int i = 0; i < nterms; i++)
-		if (t[i].pos != NULL &&
-			(t[i].poslen > WBUF_POS_LEN_MASK ||
-			 RECSIZE_POS(1, t[i].len, nfields, t[i].poslen, false) > max_rec))
-			return false;
+		if (t[i].pos != NULL)
+		{
+			if (t[i].poslen > WBUF_POS_LEN_MASK ||
+				RECSIZE_POS(1, t[i].len, nfields, t[i].poslen, false) > max_rec)
+				return false;
+			total_pos += t[i].poslen;
+		}
+	/* Skip inline positions when high-TF repeated terms would bloat open wbuf pages */
+	if (total_pos > (uint32) nterms * 2)
+		return false;
 	return terms_have_pos(t, nterms);
 }
 
@@ -674,10 +681,10 @@ stage_for(Relation index)
 }
 
 static bool
-stage_append(Relation index, ItemPointer tid, const SiftTermFreq *terms, int nterms, uint32 dl, const uint16 *fdl, int nfields)
+stage_append(Relation index, ItemPointer tid, const SiftTermFreq *terms, int nterms, uint32 dl, const uint16 *fdl, int nfields, bool use_pos)
 {
 	WbufStage  *s = stage_for(index);
-	bool		store_pos = new_format(index) >= SIFT_WBUF_FORMAT_POS && terms_pos_inlineable(terms, nterms, nfields),
+	bool		store_pos = use_pos && terms_pos_inlineable(terms, nterms, nfields),
 				has_empty;
 	int			tb;
 	uint32		pb;
@@ -832,7 +839,18 @@ typedef struct SiftInsertState
 	SiftUniqueProbe *prober;
 	SiftDocKeys keys;
 	uint32		layout;
+	bool		pos_eligible;
 } SiftInsertState;
+
+static inline bool
+insert_use_pos(const SiftInsertState *st)
+{
+	return st->pos_eligible && !sift_test_wbuf_narrow
+#ifdef SIFT_TESTING
+		&& !sift_test_no_heap_positions
+#endif
+		;
+}
 
 bool
 sift_aminsert(Relation index, Datum *values, bool *isnull, ItemPointer heap_tid, Relation heap,
@@ -847,7 +865,8 @@ sift_aminsert(Relation index, Datum *values, bool *isnull, ItemPointer heap_tid,
 	uint64		key;
 	bool		keyed,
 				unique = true,
-				crossed;
+				crossed,
+				use_pos;
 	text	   *t;
 	if (indexInfo->ii_AmCache == &out_of_service || sift_index_known_out(index))
 	{
@@ -859,19 +878,23 @@ sift_aminsert(Relation index, Datum *values, bool *isnull, ItemPointer heap_tid,
 	}
 	if ((st = indexInfo->ii_AmCache) == NULL)
 	{
+		const SiftOptions *opts = sift_index_options(index);
 		SiftAnalyzerConfig cfg;
 
 		sift_analyzer_config_from_index(index, &cfg);
 		st = indexInfo->ii_AmCache = MemoryContextAllocZero(indexInfo->ii_Context, sizeof(*st));
 		st->analyzer = sift_analyzer_create(&cfg, indexInfo->ii_Context);
 		st->layout = cfg.hash;
+		st->pos_eligible = opts->positions && !cfg.keyword &&
+			sift_store_meta_has_flag(index, SIFT_META_BM25_64BIT);
 		sift_bm25_doc_keys(index, &st->keys, indexInfo->ii_Context);
 	}
 	t = sift_bm25_keys_doc(&st->keys, values, isnull, CurrentMemoryContext);
 	if (t == NULL)
 		return true;
 	an = st->analyzer;
-	sift_analyzer_set_positions(an, new_format(index) >= SIFT_WBUF_FORMAT_POS);
+	use_pos = insert_use_pos(st);
+	sift_analyzer_set_positions(an, use_pos);
 	keyed = index->rd_index->indisunique && sift_bm25_keys_unique(&st->keys, values, isnull, &key);
 	if (keyed && checkUnique != UNIQUE_CHECK_NO && st->prober == NULL)
 		st->prober = sift_bm25_unique_probe(heap, index, indexInfo->ii_Context);
@@ -883,7 +906,9 @@ sift_aminsert(Relation index, Datum *values, bool *isnull, ItemPointer heap_tid,
 	sift_field_dl(terms, n, sift_analyzer_nfields(an), fdl);
 	if (keyed && checkUnique != UNIQUE_CHECK_NO)
 		unique = sift_bm25_unique_check(st->prober, values, isnull, heap_tid, checkUnique, key, st->layout);
-	crossed = (keyed || !stageable(heap, heap_tid) ? sift_wbuf_append : stage_append)(index, heap_tid, terms, n, dl, fdl, sift_analyzer_nfields(an));
+	crossed = (keyed || !stageable(heap, heap_tid)) ?
+		sift_wbuf_append(index, heap_tid, terms, n, dl, fdl, sift_analyzer_nfields(an)) :
+		stage_append(index, heap_tid, terms, n, dl, fdl, sift_analyzer_nfields(an), use_pos);
 	sift_analyzer_reset(an);
 	if (keyed && checkUnique != UNIQUE_CHECK_NO)
 		sift_bm25_unique_release(index, key);
