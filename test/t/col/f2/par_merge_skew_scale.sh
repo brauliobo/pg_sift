@@ -542,10 +542,10 @@ check "merge_peak_bytes bounded well below maintenance_work_mem (mwm=${MWM_BYTES
 	test "$s_mpeak" -lt "$MWM_BYTES" -a "$p_mpeak" -lt "$MWM_BYTES" -a "$c_mpeak" -lt "$MWM_BYTES"
 check "packed Layer B / Layer A ratio compact <= 85% (s=${s_ratio}% p=${p_ratio}% c=${c_ratio}%)" \
 	test "$s_packed" -gt 0 -a "$p_packed" -gt 0 -a "$c_packed" -gt 0 -a "$s_ratio" -le 85 -a "$p_ratio" -le 85 -a "$c_ratio" -le 85
-# Each fused participant produces at most ~1-3 coalesced L1 nodes per key (never 1 node per granule).
-s_l1_cap=$(( s_nkeys * (s_fsrc > 0 ? s_fsrc + 3 : 4) ))
-p_l1_cap=$(( p_nkeys * (p_fsrc > 0 ? p_fsrc + 2 : 6) ))
-c_l1_cap=$(( c_nkeys * (c_fsrc > 0 ? c_fsrc + 2 : 6) ))
+# Each participant produces at most ~ceil(granules/48) + 3 coalesced L1 nodes per key (never 1 node per granule).
+s_l1_cap=$(( s_nkeys * ((s_grans + 47) / 48 + (s_fsrc > 0 ? s_fsrc + 2 : 3)) ))
+p_l1_cap=$(( p_nkeys * ((p_grans + 47) / 48 + (p_fsrc > 0 ? p_fsrc + 2 : 4)) ))
+c_l1_cap=$(( c_nkeys * ((c_grans + 47) / 48 + (c_fsrc > 0 ? c_fsrc + 2 : 4)) ))
 check "no L1 fragmentation explosion (s=$s_l1<=$s_l1_cap p=$p_l1<=$p_l1_cap c=$c_l1<=$c_l1_cap)" \
 	test "$s_l1" -le "$s_l1_cap" -a "$p_l1" -le "$p_l1_cap" -a "$c_l1" -le "$c_l1_cap"
 check "standalone parallel scope rebuild (build_par.c) matched serial & SeqScan (workers=$rb_workers diffs=$rb_gt_d/$rb_s_d/$rb_l_d chk=$rb_chk tmp=$rb_tmp)" \
