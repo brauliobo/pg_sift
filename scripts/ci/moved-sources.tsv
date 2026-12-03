@@ -30,7 +30,7 @@ src/col/f2/gbuf/	src/col/f2/gbuf/gbuf.c
 src/col/f2/agg/	src/col/f2/agg/scan.c	sift_f2_agg_
 src/col/f2/sink/ext_child.c	src/col/f2/sink/ext.c	sift_f2_pull_
 src/col/f2/scan/	src/col/f2/scan/scan.c	
-src/col/f2/store/	src/col/f2/store/scan.c	
+src/col/f2/store/	src/col/f2/store/scan.c	sift_store_
 src/agg/gpu/cfg.h	src/agg/gpu_cfg.h	
 src/agg/gpu/cost.c	src/agg/gpu_cost.c	
 src/agg/gpu/cost.h	src/agg/gpu_cost.h	
