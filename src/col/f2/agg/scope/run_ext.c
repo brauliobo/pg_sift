@@ -441,6 +441,8 @@ ext_cell_matches_filters(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftS
 				match = dx->str_missing[f] ? (flt->neg != 0) : ((v == dx->str_code[f]) ^ (flt->neg != 0));
 				break;
 			case SDFLT_KEY_EXISTS:
+				if (v == SIFT_SCOPE_DIM_NULL)
+					return false;
 				match = ((v != 0) == (flt->ival != 0)) ^ (flt->neg != 0);
 				break;
 			case SDFLT_ARR_FLAG_HAS:
@@ -508,7 +510,7 @@ ext_agg_filter_matches(const SiftF2Scope *sc, const SiftScopeDimExt *ext, int j,
 			return neg ? !is_null : is_null;
 		}
 		if (tag == SCOPE_FCLAUSE_DIM_KEY_EX)
-			return (v != 0) != neg;
+			return v != SIFT_SCOPE_DIM_NULL && (v != 0) != neg;
 	}
 	return true;
 }

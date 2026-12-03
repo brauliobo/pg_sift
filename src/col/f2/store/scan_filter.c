@@ -561,21 +561,32 @@ sift_store_eval_undecided(SiftStorePart *p, int n, uint32 live, uint64 *candidat
 {
 	const SiftStoreScan *s = p->s;
 	SiftPartRead *r = p->r;
+	uint64		cand[SIFT_DV_MASK_WORDS];
 	uint16		sparse_rows[SIFT_POINT_ROWS_MAX];
-	bool	   *undec_want = palloc0(s->store->ncols);
+	bool	   *undec_want;
 	int			nsparse;
 	bool		exact;
 
+	live = 0;
+	for (int w = 0; w * 64 < n; w++)
+	{
+		cand[w] = candidates[w];
+		r->live[w] = 0;
+		live += pg_popcount64(cand[w]);
+	}
+	if (live == 0)
+		return;
+	undec_want = palloc0(s->store->ncols);
 	for (int k = 0; k < s->o->npreds; k++)
 		if (!r->decided[k])
 			memset(&undec_want[s->o->preds[k].col], true, sift_f2_pred_nleaves(s->store->schema->cols, &s->o->preds[k]));
 	sift_store_ensure_want_chunks(p, undec_want, false);
-	nsparse = sift_store_extract_sparse_rows(candidates, live, n, sparse_rows);
-	sift_store_scan_load_views(p, undec_want, candidates, nsparse > 0 ? sparse_rows : NULL, nsparse);
+	nsparse = sift_store_extract_sparse_rows(cand, live, n, sparse_rows);
+	sift_store_scan_load_views(p, undec_want, cand, nsparse > 0 ? sparse_rows : NULL, nsparse);
 	pfree(undec_want);
-	exact = select_candidates(p, n, candidates);
+	exact = select_candidates(p, n, cand);
 	for (int w = 0; w * 64 < n; w++)
-		for (uint64 bits = candidates[w]; bits != 0; bits &= bits - 1)
+		for (uint64 bits = cand[w]; bits != 0; bits &= bits - 1)
 		{
 			const int	row = w * 64 + pg_rightmost_one_pos64(bits);
 			Verdict		v = exact ? V_YES : row_verdict(p, row);

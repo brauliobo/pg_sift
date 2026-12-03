@@ -11,17 +11,21 @@
 #include "access/table.h"
 #include "catalog/pg_type_d.h"
 #include "catalog/pg_collation_d.h"
+#include "catalog/pg_statistic.h"
 #include "commands/explain.h"
 #include "executor/executor.h"
 #include "executor/nodeIndexscan.h"
 #include "nodes/extensible.h"
 #include "nodes/nodeFuncs.h"
 #include "utils/array.h"
+#include "utils/datum.h"
 #include "utils/typcache.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
+#include "utils/syscache.h"
 
 #include "agg/agg.h"
+#include "agg/cost/card_est.h"
 #include "agg/datum.h"
 #include "agg/group/int.h"
 #include "agg/group/nan.h"
@@ -29,6 +33,7 @@
 #include "agg/scan_src.h"
 #include "agg/scope/scope.h"
 #include "agg/source_rel.h"
+#include "agg/vexpr.h"
 #include "core/hash.h"
 #include "core/limits.h"
 #include "core/memtrack.h"
@@ -177,6 +182,98 @@ run_keys(ScopeScanState *st, int *n)
 	return vals;
 }
 
+/*
+ * Multi-key raw pair probing caps total raw pairs at work_mem, which can trip even when overlapping
+ * keys deduplicate well within work_mem. Probe one key at a time and merge-deduplicate within budget.
+ */
+static int
+member_weight_cmp(const void *a, const void *b, void *arg)
+{
+	return scope_cmp(&((const SiftScopeMemberWeight *) a)->member, &((const SiftScopeMemberWeight *) b)->member, arg);
+}
+
+static void
+key_members_retry_dedup(ScopeScanState *st, ScopeScanSource *src, EState *estate, const Datum *keys, int nkeys)
+{
+	const Form_pg_attribute att = TupleDescAttr(RelationGetDescr(src->rel), src->spec->member_col - 1);
+	const uint64 max_members = Max(((uint64) work_mem * 1024) / (sizeof(Datum) + sizeof(uint32)), 1);
+	FmgrInfo   *cmp = scope_comparator(att->atttypid);
+	MemoryContext tmp = AllocSetContextCreate(CurrentMemoryContext, "sift scope key dedup", ALLOCSET_DEFAULT_SIZES);
+	MemoryContext old = MemoryContextSwitchTo(tmp);
+	SiftScopeMemberWeight *acc = NULL;
+	uint32		nacc = 0;
+	bool		ok = true;
+
+	for (int k = 0; k < nkeys && ok; k++)
+	{
+		SiftScopeMembers one = {0};
+		const struct SiftScopeRouter *dummy = NULL;
+		SiftScopeMemberWeight *cur;
+
+		src->ops->scope->key_members(src->heap, src->rel, src->spec->ord, estate->es_snapshot,
+									 st->key_type, &keys[k], 1, att->atttypid,
+									 src->keys, src->nkeys, tmp, &one, &dummy);
+		if (one.n == 0)
+			continue;
+		if (one.member == NULL || one.n > max_members)
+		{
+			ok = false;
+			break;
+		}
+		cur = palloc(one.n * sizeof(*cur));
+		for (uint32 i = 0; i < one.n; i++)
+			cur[i] = (SiftScopeMemberWeight) {one.member[i], one.nkeys[i]};
+		if (one.n > 1)
+			qsort_arg(cur, one.n, sizeof(*cur), member_weight_cmp, cmp);
+		if (nacc == 0)
+		{
+			acc = cur;
+			nacc = one.n;
+		}
+		else
+		{
+			const uint32 cap = (uint32) Min((uint64) nacc + one.n, max_members);
+			SiftScopeMemberWeight *dst = palloc(cap * sizeof(*dst));
+			uint32		i = 0, j = 0, out = 0;
+
+			while (i < nacc || j < one.n)
+			{
+				const int	c = i == nacc ? 1 : j == one.n ? -1 : scope_cmp(&acc[i].member, &cur[j].member, cmp);
+
+				if (out >= max_members)
+				{
+					ok = false;
+					break;
+				}
+				if (c < 0)
+					dst[out++] = acc[i++];
+				else if (c > 0)
+					dst[out++] = cur[j++];
+				else
+					dst[out++] = (SiftScopeMemberWeight) {acc[i].member, acc[i].count + cur[j].count}, i++, j++;
+			}
+			acc = dst;
+			nacc = out;
+		}
+	}
+	MemoryContextSwitchTo(old);
+	if (ok)
+	{
+		src->members.n = nacc;
+		if (nacc > 0)
+		{
+			src->members.member = MemoryContextAlloc(st->gcx, nacc * sizeof(Datum));
+			src->members.nkeys = MemoryContextAlloc(st->gcx, nacc * sizeof(uint32));
+			for (uint32 i = 0; i < nacc; i++)
+			{
+				src->members.member[i] = att->attbyval ? acc[i].member : datumCopy(acc[i].member, false, att->attlen);
+				src->members.nkeys[i] = acc[i].count;
+			}
+		}
+	}
+	MemoryContextDelete(tmp);
+}
+
 /* The members of the keys as the snapshot sees the pairs, and the granules of the keys when the format routes the scan: what each pass of the scan reads */
 static void
 key_members(ScopeScanState *st, ScopeScanSource *src, EState *estate, const Datum *keys, int nkeys)
@@ -190,6 +287,8 @@ key_members(ScopeScanState *st, ScopeScanSource *src, EState *estate, const Datu
 	if (nkeys == 0)
 		return;
 	src->ops->scope->key_members(src->heap, src->rel, src->spec->ord, estate->es_snapshot, st->key_type, keys, nkeys, att->atttypid, src->keys, src->nkeys, st->gcx, m, &src->router);
+	if (m->n > 0 && m->member == NULL && nkeys > 1 && nkeys <= 64)
+		key_members_retry_dedup(st, src, estate, keys, nkeys);
 	if (m->n > 0 && m->member == NULL)
 		src->pairs = m->n;
 	else
@@ -449,6 +548,29 @@ sift_agg_scope_fold(const SiftScopeWeights *w, const SiftVec *member, SiftAggGro
 	}
 }
 
+/* Distinct values of the leading member column for key-order share refinement when unweighted granule share overcounts tiny tail parts */
+static double
+member_ndv(const ScopeScanSource *source, AttrNumber hatt)
+{
+	const SiftCardStatsView *v = sift_agg_rel_card_view(source->spec->relid, false);
+	const int	leaf = sift_agg_rel_card_leaf(source->spec->relid, source->spec->member_col - 1);
+	const SiftColCardStats *cs = v != NULL && leaf >= 0 ? sift_card_col(v, (uint32) leaf) : NULL;
+	HeapTuple	tp;
+
+	if (cs != NULL && (cs->flags & SIFT_CSTAT_HAS_NDV) && cs->ndv_est > 0)
+		return cs->ndv_est;
+	tp = SearchSysCache3(STATRELATTINH, ObjectIdGetDatum(RelationGetRelid(source->heap)), Int16GetDatum(hatt), BoolGetDatum(false));
+	if (HeapTupleIsValid(tp))
+	{
+		const float4 d = ((Form_pg_statistic) GETSTRUCT(tp))->stadistinct;
+		const double rows = v != NULL && v->total_live_rows > 0 ? (double) v->total_live_rows : (double) source->heap->rd_rel->reltuples;
+
+		ReleaseSysCache(tp);
+		return d < 0 ? -d * Max(rows, 1.0) : d;
+	}
+	return 0;
+}
+
 /* The share of the granules a scan of the members of keys reads: those of the keys when the format routes it, else all of them */
 static Cost
 source_price(const ScopeScanSource *source)
@@ -466,6 +588,14 @@ source_price(const ScopeScanSource *source)
 		source->ops->scope->router_counts(source->router, &kept, &total);
 		share = total > 0 ? (double) kept / total : 0;
 		parts = source->ops->scope->router_nparts(source->router);
+		if (total > 0 && !source->spec->is_table && source->ops->order != NULL &&
+			source->ops->order->lead_att(source->spec->relid, false) == source->spec->member_col)
+		{
+			const double ndv = member_ndv(source, source->rel->rd_index->indkey.values[source->spec->member_col - 1]);
+
+			if (ndv > 0)
+				share = Min(share, Max(Min((double) source->members.n / ndv, 1.0), 1.0 / (double) total));
+		}
 	}
 	return source->open + share * source->body + parts * source->part_cost + source->out;
 }

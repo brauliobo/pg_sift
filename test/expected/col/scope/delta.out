@@ -82,13 +82,13 @@ END $$;
 \echo clean
 clean
 SELECT * FROM probe();
- n |               label               | verdict |      route       |  cube   
----+-----------------------------------+---------+------------------+---------
- 1 | one key, count and sum            | same    | Stored summary   | Current
- 2 | IN list of keys                   | same    | Member scan      | 
- 3 | EXISTS, dim_b in several keys     | same    | Member scan      | 
- 4 | a row for each pair of three keys | same    | Stored summary   | Current
- 5 | listing of one key                | same    | not a scope read | 
+ n |               label               | verdict |     route      |  cube   
+---+-----------------------------------+---------+----------------+---------
+ 1 | one key, count and sum            | same    | Stored summary | Current
+ 2 | IN list of keys                   | same    | Member scan    | 
+ 3 | EXISTS, dim_b in several keys     | same    | Member scan    | 
+ 4 | a row for each pair of three keys | same    | Stored summary | Current
+ 5 | listing of one key                | same    | Join           | 
 (5 rows)
 
 SELECT c FROM states, LATERAL unnest(ARRAY[format('SELECT apply(%s) AS state', n), 'SELECT * FROM probe()']) WITH ORDINALITY u(c, o) ORDER BY n, o \gexec
@@ -99,13 +99,13 @@ SELECT apply(1) AS state
 (1 row)
 
 SELECT * FROM probe()
- n |               label               | verdict |      route       |          cube          
----+-----------------------------------+---------+------------------+------------------------
- 1 | one key, count and sum            | same    | Stored summary   | Corrected with changes
- 2 | IN list of keys                   | same    | Member scan      | 
- 3 | EXISTS, dim_b in several keys     | same    | Member scan      | 
- 4 | a row for each pair of three keys | same    | Stored summary   | Corrected with changes
- 5 | listing of one key                | same    | not a scope read | 
+ n |               label               | verdict |     route      |          cube          
+---+-----------------------------------+---------+----------------+------------------------
+ 1 | one key, count and sum            | same    | Stored summary | Corrected with changes
+ 2 | IN list of keys                   | same    | Member scan    | 
+ 3 | EXISTS, dim_b in several keys     | same    | Member scan    | 
+ 4 | a row for each pair of three keys | same    | Stored summary | Corrected with changes
+ 5 | listing of one key                | same    | Join           | 
 (5 rows)
 
 SELECT apply(2) AS state
@@ -115,13 +115,13 @@ SELECT apply(2) AS state
 (1 row)
 
 SELECT * FROM probe()
- n |               label               | verdict |      route       |          cube          
----+-----------------------------------+---------+------------------+------------------------
- 1 | one key, count and sum            | same    | Stored summary   | Corrected with changes
- 2 | IN list of keys                   | same    | Member scan      | 
- 3 | EXISTS, dim_b in several keys     | same    | Member scan      | 
- 4 | a row for each pair of three keys | same    | Stored summary   | Corrected with changes
- 5 | listing of one key                | same    | not a scope read | 
+ n |               label               | verdict |     route      |          cube          
+---+-----------------------------------+---------+----------------+------------------------
+ 1 | one key, count and sum            | same    | Stored summary | Corrected with changes
+ 2 | IN list of keys                   | same    | Member scan    | 
+ 3 | EXISTS, dim_b in several keys     | same    | Member scan    | 
+ 4 | a row for each pair of three keys | same    | Stored summary | Corrected with changes
+ 5 | listing of one key                | same    | Join           | 
 (5 rows)
 
 SELECT apply(3) AS state
@@ -131,13 +131,13 @@ SELECT apply(3) AS state
 (1 row)
 
 SELECT * FROM probe()
- n |               label               | verdict |      route       |          cube          
----+-----------------------------------+---------+------------------+------------------------
- 1 | one key, count and sum            | same    | Stored summary   | Corrected with changes
- 2 | IN list of keys                   | same    | Member scan      | 
- 3 | EXISTS, dim_b in several keys     | same    | Member scan      | 
- 4 | a row for each pair of three keys | same    | Stored summary   | Corrected with changes
- 5 | listing of one key                | same    | not a scope read | 
+ n |               label               | verdict |     route      |          cube          
+---+-----------------------------------+---------+----------------+------------------------
+ 1 | one key, count and sum            | same    | Stored summary | Corrected with changes
+ 2 | IN list of keys                   | same    | Member scan    | 
+ 3 | EXISTS, dim_b in several keys     | same    | Member scan    | 
+ 4 | a row for each pair of three keys | same    | Stored summary | Corrected with changes
+ 5 | listing of one key                | same    | Join           | 
 (5 rows)
 
 SELECT apply(4) AS state
@@ -147,13 +147,13 @@ SELECT apply(4) AS state
 (1 row)
 
 SELECT * FROM probe()
- n |               label               | verdict |      route       |          cube          
----+-----------------------------------+---------+------------------+------------------------
- 1 | one key, count and sum            | same    | Stored summary   | Corrected with changes
- 2 | IN list of keys                   | same    | Member scan      | 
- 3 | EXISTS, dim_b in several keys     | same    | Member scan      | 
- 4 | a row for each pair of three keys | same    | Stored summary   | Corrected with changes
- 5 | listing of one key                | same    | not a scope read | 
+ n |               label               | verdict |     route      |          cube          
+---+-----------------------------------+---------+----------------+------------------------
+ 1 | one key, count and sum            | same    | Stored summary | Corrected with changes
+ 2 | IN list of keys                   | same    | Member scan    | 
+ 3 | EXISTS, dim_b in several keys     | same    | Member scan    | 
+ 4 | a row for each pair of three keys | same    | Stored summary | Corrected with changes
+ 5 | listing of one key                | same    | Join           | 
 (5 rows)
 
 SELECT apply(5) AS state
@@ -163,13 +163,13 @@ SELECT apply(5) AS state
 (1 row)
 
 SELECT * FROM probe()
- n |               label               | verdict |      route       |          cube          
----+-----------------------------------+---------+------------------+------------------------
- 1 | one key, count and sum            | same    | Stored summary   | Corrected with changes
- 2 | IN list of keys                   | same    | Member scan      | 
- 3 | EXISTS, dim_b in several keys     | same    | Member scan      | 
- 4 | a row for each pair of three keys | same    | Stored summary   | Corrected with changes
- 5 | listing of one key                | same    | not a scope read | 
+ n |               label               | verdict |     route      |          cube          
+---+-----------------------------------+---------+----------------+------------------------
+ 1 | one key, count and sum            | same    | Stored summary | Corrected with changes
+ 2 | IN list of keys                   | same    | Member scan    | 
+ 3 | EXISTS, dim_b in several keys     | same    | Member scan    | 
+ 4 | a row for each pair of three keys | same    | Stored summary | Corrected with changes
+ 5 | listing of one key                | same    | Join           | 
 (5 rows)
 
 SELECT apply(6) AS state
@@ -179,13 +179,13 @@ SELECT apply(6) AS state
 (1 row)
 
 SELECT * FROM probe()
- n |               label               | verdict |      route       |          cube          
----+-----------------------------------+---------+------------------+------------------------
- 1 | one key, count and sum            | same    | Stored summary   | Corrected with changes
- 2 | IN list of keys                   | same    | Member scan      | 
- 3 | EXISTS, dim_b in several keys     | same    | Member scan      | 
- 4 | a row for each pair of three keys | same    | Stored summary   | Corrected with changes
- 5 | listing of one key                | same    | not a scope read | 
+ n |               label               | verdict |     route      |          cube          
+---+-----------------------------------+---------+----------------+------------------------
+ 1 | one key, count and sum            | same    | Stored summary | Corrected with changes
+ 2 | IN list of keys                   | same    | Member scan    | 
+ 3 | EXISTS, dim_b in several keys     | same    | Member scan    | 
+ 4 | a row for each pair of three keys | same    | Stored summary | Corrected with changes
+ 5 | listing of one key                | same    | Join           | 
 (5 rows)
 
 SELECT apply(7) AS state
@@ -195,13 +195,13 @@ SELECT apply(7) AS state
 (1 row)
 
 SELECT * FROM probe()
- n |               label               | verdict |      route       |          cube          
----+-----------------------------------+---------+------------------+------------------------
- 1 | one key, count and sum            | same    | Stored summary   | Corrected with changes
- 2 | IN list of keys                   | same    | Member scan      | 
- 3 | EXISTS, dim_b in several keys     | same    | Member scan      | 
- 4 | a row for each pair of three keys | same    | Stored summary   | Corrected with changes
- 5 | listing of one key                | same    | not a scope read | 
+ n |               label               | verdict |     route      |          cube          
+---+-----------------------------------+---------+----------------+------------------------
+ 1 | one key, count and sum            | same    | Stored summary | Corrected with changes
+ 2 | IN list of keys                   | same    | Member scan    | 
+ 3 | EXISTS, dim_b in several keys     | same    | Member scan    | 
+ 4 | a row for each pair of three keys | same    | Stored summary | Corrected with changes
+ 5 | listing of one key                | same    | Join           | 
 (5 rows)
 
 SELECT apply(8) AS state
@@ -211,13 +211,13 @@ SELECT apply(8) AS state
 (1 row)
 
 SELECT * FROM probe()
- n |               label               | verdict |      route       |          cube          
----+-----------------------------------+---------+------------------+------------------------
- 1 | one key, count and sum            | same    | Stored summary   | Corrected with changes
- 2 | IN list of keys                   | same    | Member scan      | 
- 3 | EXISTS, dim_b in several keys     | same    | Member scan      | 
- 4 | a row for each pair of three keys | same    | Stored summary   | Corrected with changes
- 5 | listing of one key                | same    | not a scope read | 
+ n |               label               | verdict |     route      |          cube          
+---+-----------------------------------+---------+----------------+------------------------
+ 1 | one key, count and sum            | same    | Stored summary | Corrected with changes
+ 2 | IN list of keys                   | same    | Member scan    | 
+ 3 | EXISTS, dim_b in several keys     | same    | Member scan    | 
+ 4 | a row for each pair of three keys | same    | Stored summary | Corrected with changes
+ 5 | listing of one key                | same    | Join           | 
 (5 rows)
 
 SELECT apply(9) AS state
@@ -227,13 +227,13 @@ SELECT apply(9) AS state
 (1 row)
 
 SELECT * FROM probe()
- n |               label               | verdict |      route       |  cube   
----+-----------------------------------+---------+------------------+---------
- 1 | one key, count and sum            | same    | Stored summary   | Current
- 2 | IN list of keys                   | same    | Member scan      | 
- 3 | EXISTS, dim_b in several keys     | same    | Member scan      | 
- 4 | a row for each pair of three keys | same    | Stored summary   | Current
- 5 | listing of one key                | same    | not a scope read | 
+ n |               label               | verdict |     route      |  cube   
+---+-----------------------------------+---------+----------------+---------
+ 1 | one key, count and sum            | same    | Stored summary | Current
+ 2 | IN list of keys                   | same    | Member scan    | 
+ 3 | EXISTS, dim_b in several keys     | same    | Member scan    | 
+ 4 | a row for each pair of three keys | same    | Stored summary | Current
+ 5 | listing of one key                | same    | Join           | 
 (5 rows)
 
 SELECT sift.col_verify('facts_col', true);

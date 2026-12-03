@@ -266,17 +266,17 @@ sift_scope_meta_close(SiftScopeMeta *m)
 		m->chunk_close(m->chunk_reader);
 	if (m->owner != NULL)
 		MemoryContextDelete(m->owner);
-	else if (m->topk_cx != NULL && m->topk.read == sift_scope_topk_read_blocks)
-		MemoryContextDelete(m->topk_cx);
-	else if (m->topk.read == sift_scope_topk_read_blocks && m->topk.arg != NULL)
-		pfree(m->topk.arg);
+	else if (m->topk.read == sift_scope_topk_read_blocks)
+	{
+		if (m->topk_cx != NULL) MemoryContextDelete(m->topk_cx);
+		if (m->topk.arg != NULL) pfree(m->topk.arg);
+	}
 	else if (m->topk_raw != NULL)
 		pfree(m->topk_raw);
-	m->hot_pin = m->chunk_reader = NULL;
+	m->hot_pin = m->chunk_reader = m->topk.arg = m->topk_raw = NULL;
 	m->hot_unpin = m->chunk_close = NULL;
 	m->owner = m->topk_cx = NULL;
 	m->topk.read = NULL;
-	m->topk.arg = m->topk_raw = NULL;
 }
 
 bool

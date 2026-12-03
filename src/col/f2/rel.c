@@ -8,12 +8,14 @@
 #include "utils/builtins.h"
 #include "utils/jsonb.h"
 
+#include "col/api/ident.h"
 #include "col/f2/f2.h"
 #include "col/f2/l0/stage.h"
 #include "col/f2/preagg/v2.h"
 #include "col/pg.h"
 #include "col/scope/scope.h"
 #include "col/shred/shred.h"
+#include "col/skip/skip.h"
 
 SiftCellKind
 sift_f2_def_kind(const SiftColDef *d)
@@ -167,6 +169,72 @@ sift_f2_preagg_decl(Relation index, const SiftColSchema *schema, bool *on)
 	return sift_preagg_decl_any(decl) ? decl : NULL;
 }
 
+/* Per-leaf SIFT_SKIP_DECL_* bitmask parsed from the sift_col skip_index option (NULL when none). */
+static const uint8 *
+sift_f2_skip_decl(Relation index, const SiftColSchema *schema, int n)
+{
+	const char *p = sift_col_options_skip_index(index);
+	uint8	   *decl = NULL;
+	bool		any = false;
+
+	if (p == NULL || p[0] == '\0')
+		return NULL;
+	decl = palloc0(Max(n, 1));
+	while (*p != '\0')
+	{
+		char	   *name;
+		uint8		flag = 0;
+
+		while (isspace((unsigned char) *p) || *p == ',')
+			p++;
+		if (*p == '\0')
+			break;
+		name = sift_ident_take(&p, ":,");
+		while (isspace((unsigned char) *p))
+			p++;
+		if (*p != ':')
+		{
+			pfree(name);
+			while (*p != '\0' && *p != ',')
+				p++;
+			continue;
+		}
+		p++;
+		while (isspace((unsigned char) *p))
+			p++;
+		if (strncmp(p, "bloom", 5) == 0 && (p[5] == '\0' || p[5] == ',' || isspace((unsigned char) p[5])))
+		{
+			flag = SIFT_SKIP_DECL_BLOOM;
+			p += 5;
+		}
+		else if (strncmp(p, "trigram", 7) == 0 && (p[7] == '\0' || p[7] == ',' || isspace((unsigned char) p[7])))
+		{
+			flag = SIFT_SKIP_DECL_TRIGRAM;
+			p += 7;
+		}
+		while (*p != '\0' && *p != ',')
+			p++;
+		for (int i = 0; flag != 0 && name[0] != '\0' && i < n; i++)
+		{
+			const SiftColDef *d = &schema->cols[i];
+
+			if (d->path[0] == '\0' && d->lane == 0 && d->name != NULL && strcmp(d->name, name) == 0)
+			{
+				decl[i] |= flag;
+				any = true;
+				break;
+			}
+		}
+		pfree(name);
+	}
+	if (!any)
+	{
+		pfree(decl);
+		return NULL;
+	}
+	return decl;
+}
+
 /* The options the declarations of the index name, read before its state: what they look up can take a lock that reloads the entry, which frees the cached state and the options (not the leaves) */
 static void
 f2_declared(Relation index, const SiftPreaggDecl **decl, bool *preagg, SiftF2KllCols *kll)
@@ -242,6 +310,7 @@ sift_f2_rel(Relation index)
 	memcpy(f->spec.sort_flags, o->ko_flags, sizeof(f->spec.sort_flags));
 	f->kll = kll.n > 0 ? memcpy(palloc(sizeof(kll)), &kll, sizeof(kll)) : NULL;
 	f->spec.kll = f->kll;
+	f->spec.skip_decl = sift_f2_skip_decl(index, r->schema, n);
 	time_leaves(f, r->schema);
 	if (r->nscope > 0 && sift_scope_time_leaf(r->schema->cols, n) >= 0)
 		f->spec.time_col = sift_scope_time_leaf(r->schema->cols, n) + 1;

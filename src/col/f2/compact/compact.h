@@ -53,6 +53,10 @@ extern PGDLLIMPORT int sift_test_compact_delete;
  */
 #define SIFT_HOT_WINDOW_DAYS		30
 
+#ifndef SIFT_BRIDGE_MAX_NEW
+#define SIFT_BRIDGE_MAX_NEW		8
+#endif
+
 typedef struct SiftCompactResult
 {
 	uint64		new_gen;		/* 0: no row was left, no part written */
@@ -68,10 +72,35 @@ typedef struct SiftCompactResult
 	uint64		writer_bytes;	/* what the writer of a joined part held at most: the metadata of its sections and one granule, whatever the size of the part */
 	uint64		dict_cols_remapped;	/* the string columns written as the codes of the input dictionaries sent into their merge, no string read */
 	uint64		dict_codes_remapped;	/* the values of those columns */
+	uint64		out_gens[SIFT_BRIDGE_MAX_NEW];	/* exact output part_gens committed (when nparts_out <= SIFT_BRIDGE_MAX_NEW) */
+	uint64		locked_in_dv_sig;	/* order-independent DV fingerprint of inputs under partition lock */
 	int			nparts_in;
 	int			nparts_out;
 	bool		promoted;
+	bool		in_dv_changed;
+	bool		has_locked_sig;
 } SiftCompactResult;
+
+static inline uint64
+sift_compact_part_dv_sig(const SiftPartDesc *d, uint32 stream_len)
+{
+	uint64		h = d->part_gen ^ UINT64CONST(0x9e3779b97f4a7c15);
+
+	h ^= ((uint64) d->dv_blk << 32) | stream_len;
+	h *= UINT64CONST(0xbf58476d1ce4e5b9);
+	h ^= d->dv_gen ^ (d->ndead * UINT64CONST(0x94d049bb133111eb));
+	return h ^ (h >> 31);
+}
+
+static inline void
+sift_compact_record_outputs(SiftCompactResult *res, const SiftPartDesc *out, int nout, bool dv_changed)
+{
+	res->nparts_out = nout;
+	res->in_dv_changed = dv_changed;
+	res->has_locked_sig = true;
+	for (int i = 0; i < nout && i < SIFT_BRIDGE_MAX_NEW; i++)
+		res->out_gens[i] = out[i].part_gen;
+}
 
 /*
  * The string columns that every input part codes by a dictionary of its part (compact_dict.c): their dictionaries are merged once into dict[c] (n > 0) and map[k * ncols + c] sends a

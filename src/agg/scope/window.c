@@ -58,26 +58,22 @@ sift_agg_scope_expr_grain(const Node *e)
 	return grain;
 }
 
-/* Shift a DATE bound expression forward by 1 day (returns NULL on non-finite constant to avoid overflow) */
+/* Shift a constant DATE bound forward by 1 day (refuse non-Const, non-finite, or max DATE to avoid date_pli overflow / infinity mismatch) */
 static Node *
 date_plus_one(Node *r)
 {
-	if (IsA(r, Const))
-	{
-		const Const *c = (const Const *) r;
-		DateADT		d;
+	const Const *c;
+	DateADT		d;
 
-		if (c->constisnull)
-			return r;
-		d = DatumGetDateADT(c->constvalue);
-		if (DATE_NOT_FINITE(d))
-			return NULL;
-		return (Node *) makeConst(DATEOID, -1, InvalidOid, sizeof(DateADT), DateADTGetDatum(d + 1), false, true);
-	}
-	return (Node *) makeFuncExpr(F_DATE_PLI, DATEOID,
-								 list_make2(copyObject(r),
-											makeConst(INT4OID, -1, InvalidOid, sizeof(int32), Int32GetDatum(1), false, true)),
-								 InvalidOid, InvalidOid, COERCE_EXPLICIT_CALL);
+	if (!IsA(r, Const))
+		return NULL;
+	c = (const Const *) r;
+	if (c->constisnull)
+		return r;
+	d = DatumGetDateADT(c->constvalue);
+	if (DATE_NOT_FINITE(d) || d >= PG_INT32_MAX - 1 || !IS_VALID_DATE(d + 1))
+		return NULL;
+	return (Node *) makeConst(DATEOID, -1, InvalidOid, sizeof(DateADT), DateADTGetDatum(d + 1), false, true);
 }
 
 /* Compute floor and next-unit boundary for a finite UTC/plain timestamp constant */

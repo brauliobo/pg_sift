@@ -483,9 +483,13 @@ sift_hybrid_splice_skip_index(const SiftHybridCtx *hx, const SiftHybridOutGran *
 	const SiftSkipIndexHeader *dh;
 	const SiftSkipColDesc *dd;
 	uint32		nkeys;
-	uint64		cap,
+	uint64		off_max,
+				budget,
+				auto_cap,
+				exp_cap,
 				at,
-				meta;
+				meta,
+				auto_used = 0;
 	SiftSkipIndexHeader oh;
 	SiftSkipColDesc *odesc;
 	SiftPartBuf body = {0};
@@ -500,7 +504,10 @@ sift_hybrid_splice_skip_index(const SiftHybridCtx *hx, const SiftHybridOutGran *
 		return false;
 	dd = (const SiftSkipColDesc *) (dsec + sizeof(*dh));
 	nkeys = dh->nentries;
-	cap = Min(sift_aux_skip_budget(aux), (uint64) sift_limit(skip_off_max, SIFT_SKIP_MAX_OFF));
+	off_max = (uint64) sift_limit(skip_off_max, SIFT_SKIP_MAX_OFF);
+	budget = aux != NULL ? sift_aux_skip_budget(aux) : PG_UINT32_MAX;
+	auto_cap = Min(budget, off_max);
+	exp_cap = Min(Max(budget, SIFT_AUX_EXPLICIT_SKIP_CAP), off_max);
 	at = sizeof(oh) + (uint64) nkeys * sizeof(SiftSkipColDesc);
 	meta = MAXALIGN((ng + 1) * 4 + ng);
 	odesc = palloc0(nkeys * sizeof(SiftSkipColDesc));
@@ -511,11 +518,31 @@ sift_hybrid_splice_skip_index(const SiftHybridCtx *hx, const SiftHybridOutGran *
 		SiftPartBuf data = {0};
 		uint64		total = 0,
 					limit;
+		uint8		dflags = dd[k].flags;
+		bool		is_exp;
 		bool		fit = true;
 
-		if (at + body.len + meta > cap)
-			break;
-		limit = cap - (at + body.len + meta);
+		if (hx->spec != NULL && hx->spec->skip_decl != NULL && dd[k].col < hx->spec->ncols)
+		{
+			uint8		decl = hx->spec->skip_decl[dd[k].col];
+
+			if ((dd[k].kind == SIFT_SKIP_BLOOM_SB && (decl & SIFT_SKIP_DECL_BLOOM)) ||
+				(dd[k].kind == SIFT_SKIP_TRIGRAM_SB && (decl & SIFT_SKIP_DECL_TRIGRAM)))
+				dflags |= SIFT_SKIP_DESC_EXPLICIT;
+		}
+		is_exp = (dflags & SIFT_SKIP_DESC_EXPLICIT) != 0;
+		if (is_exp)
+		{
+			if (at + body.len + meta > exp_cap)
+				continue;
+			limit = exp_cap - (at + body.len + meta);
+		}
+		else
+		{
+			if (at + auto_used + meta > auto_cap || at + body.len + meta > off_max)
+				continue;
+			limit = Min(auto_cap - (at + auto_used + meta), off_max - (at + body.len + meta));
+		}
 		off[0] = 0;
 		for (uint32 g = 0; g < ng && fit; g++)
 		{
@@ -541,6 +568,7 @@ sift_hybrid_splice_skip_index(const SiftHybridCtx *hx, const SiftHybridOutGran *
 						if (pds[e].col == dd[k].col && pds[e].kind == dd[k].kind && pds[e].param == dd[k].param)
 						{
 							pd = &pds[e];
+							dflags |= pd->flags;
 							break;
 						}
 				}
@@ -569,12 +597,15 @@ sift_hybrid_splice_skip_index(const SiftHybridCtx *hx, const SiftHybridOutGran *
 				off[g + 1] = (uint32) total;
 			}
 		}
-		if (!fit || at + body.len + meta + data.len > cap)
+		if (!fit || (is_exp ? at + body.len + meta + data.len > exp_cap :
+					 (at + auto_used + meta + data.len > auto_cap || at + body.len + meta + data.len > off_max)))
 		{
 			sift_part_buf_free(&data);
 			continue;
 		}
-		odesc[kept++] = (SiftSkipColDesc) {.col = dd[k].col,.kind = dd[k].kind,.param = dd[k].param,
+		if (!is_exp)
+			auto_used += meta + data.len;
+		odesc[kept++] = (SiftSkipColDesc) {.col = dd[k].col,.kind = dd[k].kind,.flags = dflags,.param = dd[k].param,
 			.meta_off = (uint32) (at + body.len),.data_off = (uint32) (at + body.len + meta)};
 		sift_part_buf_append(&body, off, (ng + 1) * 4);
 		sift_part_buf_append(&body, flags, ng);

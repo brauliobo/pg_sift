@@ -110,6 +110,14 @@ read_slot(Relation index, const SiftKeyJrnlHeader *h, int slot)
 	return copy;
 }
 
+static inline TransactionId
+age_horizon(void)
+{
+	TransactionId h = ReadNextTransactionId() - SIFT_KJ_AGE_MAX;
+
+	return TransactionIdIsNormal(h) ? h : MaxTransactionId;
+}
+
 static TransactionId
 later(TransactionId a, TransactionId b)
 {
@@ -206,21 +214,17 @@ complete(Relation heap, Relation index, const SiftKeyJrnlHeader *h)
 typedef struct Held
 {
 	Oid			index;
-	uint32		slot;
+	uint32		slot, kind;
 	TransactionId xid;
 	SubTransactionId subid;
-	uint32		kind;
 	int64		key;
 } Held;
 
 static struct
 {
 	Held	   *recs;
-	int			n;
-	int			cap;
-	int			flushed;		/* of the flush under way: the first records (in its order) that are written */
-	bool		hooked;
-	bool		flushing;
+	int			n, cap, flushed;	/* flushed: of the flush under way, the first records written */
+	bool		hooked, flushing;
 } held;
 
 static int
@@ -350,15 +354,11 @@ append_run(Relation index, const SiftKeyJrnlHeader *h, uint32 start_slot, const 
 		}
 		if (take == 0)
 		{
-			TransactionId horizon = ReadNextTransactionId() - SIFT_KJ_AGE_MAX;
+			TransactionId horizon = age_horizon();
 			XidMemo		memo = {{0}};
 
 			for (int probe = 0; probe < SIFT_KJ_SLOTS && take == 0; probe++)
-			{
-				uint32		s = (start_slot + (uint32) probe) % SIFT_KJ_SLOTS;
-
-				take = write_into_slot(index, lock_page(index, h->slot_blk[s], BUFFER_LOCK_EXCLUSIVE), h, run + done, n - done, true, horizon, &memo, false);
-			}
+				take = write_into_slot(index, lock_page(index, h->slot_blk[(start_slot + (uint32) probe) % SIFT_KJ_SLOTS], BUFFER_LOCK_EXCLUSIVE), h, run + done, n - done, true, horizon, &memo, false);
 		}
 		if (take == 0)
 			take = write_into_slot(index, lock_page(index, h->slot_blk[victim >= 0 ? (uint32) victim : start_slot], BUFFER_LOCK_EXCLUSIVE), h, run + done, n - done, false, InvalidTransactionId, NULL, true);
@@ -486,20 +486,15 @@ hold(Oid index, uint32 kind, int64 key)
 static bool
 key_word(Oid typid, Datum d, int64 *out)
 {
-	switch (typid)
-	{
-		case INT2OID:
-			*out = DatumGetInt16(d);
-			return true;
-		case INT4OID:
-			*out = DatumGetInt32(d);
-			return true;
-		case INT8OID:
-			*out = DatumGetInt64(d);
-			return true;
-		default:
-			return false;
-	}
+	if (typid == INT2OID)
+		*out = DatumGetInt16(d);
+	else if (typid == INT4OID)
+		*out = DatumGetInt32(d);
+	else if (typid == INT8OID)
+		*out = DatumGetInt64(d);
+	else
+		return false;
+	return true;
 }
 
 /* The lineage of the journal, read once for each relcache entry of the index (a journal made invalidates it); 0: none */
@@ -665,7 +660,7 @@ sift_f2_journal_enable(Relation heap, Relation index)
 static bool
 aged(TransactionId xmin)
 {
-	return !TransactionIdIsNormal(xmin) || TransactionIdPrecedes(xmin, ReadNextTransactionId() - SIFT_KJ_AGE_MAX);
+	return !TransactionIdIsNormal(xmin) || TransactionIdPrecedes(xmin, age_horizon());
 }
 
 static SiftConnWhy
@@ -729,7 +724,7 @@ f2_vouches(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot s
 /* Calls fn(record) for each record of the pages of the journal of a transaction that is not before xmin (and, for a reader, did not abort) */
 typedef void (*RecFn) (void *arg, const SiftKeyJrnlRec *rec);
 
-static void
+static bool
 walk(Relation index, const SiftKeyJrnlHeader *h, TransactionId xmin, bool counted, RecFn fn, void *arg)
 {
 	XidMemo		memo = {{0}};
@@ -738,20 +733,25 @@ walk(Relation index, const SiftKeyJrnlHeader *h, TransactionId xmin, bool counte
 	{
 		SiftKeyJrnlPage *jp = read_slot(index, h, s);
 
-		for (int i = 0; jp != NULL && i < jp->nrec; i++)
+		if (jp == NULL)
+			continue;
+		if (counted && trimmed(jp->trim, xmin))
+		{
+			pfree(jp);
+			return false;
+		}
+		for (int i = 0; i < jp->nrec; i++)
 			if (!TransactionIdPrecedes(jp->rec[i].xid, xmin) && !(counted && xid_aborted(&memo, jp->rec[i].xid)))
 				fn(arg, &jp->rec[i]);
-		if (jp != NULL)
-			pfree(jp);
+		pfree(jp);
 	}
+	return true;
 }
 
 typedef struct KeyList
 {
 	int64	   *keys;
-	uint32		n;
-	uint32		cap;
-	uint32		limit;
+	uint32		n, cap, limit;
 } KeyList;
 
 /* The distinct keys of the list, ascending */
@@ -797,7 +797,12 @@ f2_changed(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot s
 	*out = (SiftConnKeys) {0};
 	if (why != SIFT_CONN_OK)
 		return why;
-	walk(index, &h, stamp->xmin, true, collect_keys, &l);
+	if (!walk(index, &h, stamp->xmin, true, collect_keys, &l))
+	{
+		if (l.keys != NULL)
+			pfree(l.keys);
+		return SIFT_CONN_TRIMMED;
+	}
 	if (l.n > 1)
 		keys_unique(&l);
 	if (l.n > cap)
@@ -825,7 +830,7 @@ f2_inserted_rows(Relation heap, Relation index, const SiftConnStamp *stamp)
 
 	sift_f2_journal_flush();
 	if (read_header(index, &h))
-		walk(index, &h, stamp->xmin, true, count_rows, &rows);
+		(void) walk(index, &h, stamp->xmin, true, count_rows, &rows);
 	return rows;
 }
 
@@ -887,8 +892,7 @@ const SiftColJournalOps sift_f2_journal_ops = {
 typedef struct Voids
 {
 	TransactionId *xid;
-	int			n;
-	int			cap;
+	int			n, cap;
 	XidMemo		memo;
 	TransactionId horizon;
 	bool		aged;
@@ -966,11 +970,11 @@ void
 sift_f2_journal_trim(Relation index)
 {
 	SiftKeyJrnlHeader h;
-	Voids		v = {.horizon = ReadNextTransactionId() - SIFT_KJ_AGE_MAX};
+	Voids		v = {.horizon = age_horizon()};
 
 	if (RecoveryInProgress() || !read_header(index, &h))
 		return;
-	walk(index, &h, FirstNormalTransactionId, false, note_void, &v);
+	(void) walk(index, &h, FirstNormalTransactionId, false, note_void, &v);
 	if (v.aged)
 		raise_trim(index, v.horizon);
 	if (v.aged || v.n > 0)

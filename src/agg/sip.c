@@ -120,9 +120,11 @@ sift_sip_finalize(SiftSipFilter *sip)
 	else
 	{
 		if (!sip->hash_only)
+		{
 			flags |= SIFT_SIP_FLAG_HAS_RANGE;
-		if (sip->exact_open)
-			flags |= SIFT_SIP_FLAG_HAS_EXACT;
+			if (sip->exact_open)
+				flags |= SIFT_SIP_FLAG_HAS_EXACT;
+		}
 		flags |= sift_sip_fpr(sip) <= SIFT_SIP_MAX_FPR ? SIFT_SIP_FLAG_HAS_BLOOM : SIFT_SIP_FLAG_BLOOM_OFF;
 	}
 	__atomic_store_n(&sip->state_flags, flags, __ATOMIC_RELEASE);
@@ -188,6 +190,8 @@ sift_sip_probe_granule(const SiftSipFilter *sip, int64 zmin, int64 zmax, SiftSip
 		return true;
 	if (f & SIFT_SIP_FLAG_EMPTY)
 		return count_prune(st, false);
+	if (sip->hash_only)
+		return count_prune(st, true);
 	if ((f & SIFT_SIP_FLAG_HAS_RANGE) && (zmax < sip->min_key || zmin > sip->max_key))
 		return count_prune(st, false);
 	if (f & SIFT_SIP_FLAG_HAS_EXACT)

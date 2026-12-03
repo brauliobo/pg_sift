@@ -650,6 +650,38 @@ check_subchunk_and_cache(void)
 	}
 	sift_scope_meta_close(&m);
 
+	/* 3b. Direct lazy TOPK read before ensure_topk() must populate topk_cx and full topk.len without leaking */
+	{
+		SiftScopeMeta qm = {0};
+		SiftScopeL2Root root,
+					ref_root;
+		const SiftScopeL2Root *r,
+				   *rr;
+		SiftScopeNewest got[SIFT_SCOPE_TOPK_CAP],
+					want[SIFT_SCOPE_TOPK_CAP];
+		char		first_entry[sizeof(SiftScopeTopKEntryWide)] = {0};
+		uint32		ng,
+					nw;
+
+		SIFT_CHECK(sift_scope_ctree_open(&dummy_rel, &dummy_part, &qm, SIFT_SMETA_OPEN_LAZY_TOPK));
+		SIFT_CHECK(qm.topk_packed && qm.topk_cx == NULL && qm.topk.read == sift_scope_topk_read_blocks);
+		/* Read directly through topk.read before calling sift_scope_meta_ensure_topk() */
+		qm.topk.read(qm.topk.arg, 0, sizeof(SiftScopeTopKEntry), first_entry);
+		SIFT_CHECKF(qm.topk_cx != NULL && !qm.topk_packed && qm.topk.len == ref_meta.topk.len,
+					"lazy TOPK direct read: cx=%p packed=%d len=%llu want=%llu",
+					(void *) qm.topk_cx, (int) qm.topk_packed,
+					(unsigned long long) qm.topk.len, (unsigned long long) ref_meta.topk.len);
+		SIFT_CHECK(sift_scope_meta_ensure_topk(&qm) && qm.topk.len == ref_meta.topk.len);
+		r = sift_scope_l2_find(&qm, 275, &root);
+		rr = sift_scope_l2_find(&ref_meta, 275, &ref_root);
+		SIFT_CHECK(r != NULL && rr != NULL);
+		ng = sift_scope_topk_get(&qm, r, got);
+		nw = sift_scope_topk_get(&ref_meta, rr, want);
+		SIFT_CHECK(ng == nw && ng > 0 && memcmp(got, want, ng * sizeof(*got)) == 0);
+		sift_scope_meta_close(&qm);
+		SIFT_CHECK(qm.topk_cx == NULL && qm.topk.arg == NULL);
+	}
+
 	/* 4. hot_cache sustained >95% hit rate across 60 keys under 4 MB budget, zero deadlock */
 	fake_cache_reset(4 * 1024 * 1024);
 	{

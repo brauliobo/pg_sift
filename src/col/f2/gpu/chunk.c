@@ -170,7 +170,7 @@ sift_gpu_chunk_fill(const SiftGranuleView *v, int phys, SiftCellKind kind, const
 	if (!enc_ok(enc))
 		return refuse(why, "a chunk has an encoding the device does not decode");
 	flags = null_flags(ref);
-	out->bytes = v->rec + ref->off;
+	out->bytes = (const uint8 *) sift_granule_chunk_ptr(v, phys + 1);
 	out->len = ref->len;
 	out->rawlen = ref->len;
 	if (ref->flags & SIFT_CHUNK_COMPRESSED)

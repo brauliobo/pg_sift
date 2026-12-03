@@ -144,7 +144,7 @@ SELECT * FROM matrix();
       1 | distinct_members_by_month | same scope, Member scan
       1 | filtered_count            | same scope, Stored summary
       1 | latest_20_rows            | same scope, Stored Top-N
-      1 | sum_by_month              | same scope, Join
+      1 | sum_by_month              | same scope, Stored summary
       1 | top_members               | same scope, Member scan
       2 | by_member                 | same scope, Member scan
       2 | count_by_kind             | same scope, Stored summary
@@ -153,7 +153,7 @@ SELECT * FROM matrix();
       2 | distinct_members_by_month | same scope, Member scan
       2 | filtered_count            | same scope, Stored summary
       2 | latest_20_rows            | same scope, Stored Top-N
-      2 | sum_by_month              | same scope, Join
+      2 | sum_by_month              | same scope, Stored summary
       2 | top_members               | same scope, Member scan
       3 | by_member                 | same scope, Member scan
       3 | count_by_kind             | same scope, Stored summary
@@ -171,7 +171,7 @@ SELECT * FROM matrix();
       4 | distinct_members_by_month | same scope, Member scan
       4 | filtered_count            | same scope, Stored summary
       4 | latest_20_rows            | same scope, Join
-      4 | sum_by_month              | same scope, Join
+      4 | sum_by_month              | same scope, Stored summary
       4 | top_members               | same scope, Member scan
 (36 rows)
 
@@ -189,7 +189,7 @@ SELECT * FROM matrix();
       1 | distinct_members_by_month | same scope, Member scan
       1 | filtered_count            | same scope, Stored summary
       1 | latest_20_rows            | same scope, Stored Top-N
-      1 | sum_by_month              | same scope, Join
+      1 | sum_by_month              | same scope, Stored summary
       1 | top_members               | same scope, Member scan
       2 | by_member                 | same scope, Member scan
       2 | count_by_kind             | same scope, Stored summary
@@ -198,7 +198,7 @@ SELECT * FROM matrix();
       2 | distinct_members_by_month | same scope, Member scan
       2 | filtered_count            | same scope, Stored summary
       2 | latest_20_rows            | same scope, Stored Top-N
-      2 | sum_by_month              | same scope, Join
+      2 | sum_by_month              | same scope, Stored summary
       2 | top_members               | same scope, Member scan
       3 | by_member                 | same scope, Member scan
       3 | count_by_kind             | same scope, Stored summary
@@ -216,7 +216,7 @@ SELECT * FROM matrix();
       4 | distinct_members_by_month | same scope, Member scan
       4 | filtered_count            | same scope, Stored summary
       4 | latest_20_rows            | same scope, Join
-      4 | sum_by_month              | same scope, Join
+      4 | sum_by_month              | same scope, Stored summary
       4 | top_members               | same scope, Member scan
 (36 rows)
 

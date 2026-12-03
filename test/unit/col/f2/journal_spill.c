@@ -355,11 +355,39 @@ test_true_overflow_evicts_oldest(void)
 	SIFT_CHECKF(!trimmed(trim, 201), "newer xid 201 must still NOT be trimmed (trim=%u)", trim);
 }
 
+static void
+test_xid_wraparound_horizon(void)
+{
+	SiftKeyJrnlHeader h;
+
+	for (uint32 off = 0; off < 4; off++)
+	{
+		TransactionId hzn;
+
+		mock_reset(110 + off);
+		mock_next_xid = (TransactionId) (SIFT_KJ_AGE_MAX + off);
+		hzn = age_horizon();
+		SIFT_CHECKF(TransactionIdIsNormal(hzn), "age_horizon must be normal for next=%u (got %u)", mock_next_xid, hzn);
+		if (off < 3)
+			SIFT_CHECKF(hzn == MaxTransactionId, "age_horizon clamps non-normal %u to MaxTransactionId (got %u)", off, hzn);
+		else
+			SIFT_CHECKF(hzn == FirstNormalTransactionId, "age_horizon at SIFT_KJ_AGE_MAX+3 is FirstNormalTransactionId (got %u)", hzn);
+
+		/* Pass-2 compaction of aged records near XID wraparound must produce a normal trim */
+		for (int s = 0; s < SIFT_KJ_SLOTS; s++)
+			push_batch((TransactionId) (MaxTransactionId - 100 - s), (int64) s * 1000, SIFT_KJ_CAP);
+		push_batch(mock_next_xid, 500000, 10);
+		SIFT_CHECKF(read_header(&mock_rel, &h), "header readable near wraparound");
+		SIFT_CHECKF(TransactionIdIsNormal(journal_trim(&mock_rel, &h)), "journal_trim stays normal near wraparound (got %u)", journal_trim(&mock_rel, &h));
+	}
+}
+
 int
 main(void)
 {
 	test_600_row_single_txn();
 	test_multi_slot_capacity_and_abort_reclaim();
 	test_true_overflow_evicts_oldest();
+	test_xid_wraparound_horizon();
 	return sift_check_summary();
 }

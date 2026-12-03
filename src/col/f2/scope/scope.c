@@ -321,6 +321,8 @@ uint64
 sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const SiftScopeMeta *m)
 {
 	SiftGenMap	plan_map;
+	SiftGenMap	meta_map;
+	bool		meta_map_init = false;
 	uint32		nplan = 0;
 	uint32	   *plan_where;
 
@@ -352,24 +354,39 @@ sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const Si
 		{
 			SiftPartDesc bdesc;
 			uint64		bpart_id;
+			uint64		old_gens[SIFT_BRIDGE_MAX_OLD];
 			uint64		new_gens[SIFT_BRIDGE_MAX_NEW];
-			uint32		nnew = 0;
+			uint32		nold = 0,
+						nnew = 0;
 
-			if (!sift_f2s_bridge_lookup(p->rel, e->part_gen, &bdesc, &bpart_id, new_gens, &nnew))
+			if (!sift_f2s_bridge_lookup(p->rel, e->part_gen, &bdesc, &bpart_id, old_gens, &nold, new_gens, &nnew))
 				return e->part_gen;
-			/* Bail safely if a replacement part already received its own folded DV */
+			/* Bail safely if any input part compacted with e->part_gen was not named by the summary */
+			if (!meta_map_init)
+			{
+				sift_f2s_meta_map(m, &meta_map);
+				meta_map_init = true;
+			}
+			for (uint32 o = 0; o < nold; o++)
+			{
+				uint32		oat;
+
+				if (!sift_f2s_gen_map_find(&meta_map, old_gens[o], &oat))
+					return e->part_gen;
+			}
+			/* Bail safely if any replacement part is missing from the manifest (e.g. double compaction) or has a folded DV */
 			for (uint32 n = 0; n < nnew; n++)
 			{
 				uint32		nat;
+				int			nk,
+							nj;
 
-				if (sift_f2s_gen_map_find(&plan_map, new_gens[n], &nat))
-				{
-					int			nk = (int) plan_where[2 * nat];
-					int			nj = (int) plan_where[2 * nat + 1];
-
-					if (plan->partlists[nk].parts[nj].dv_blk != InvalidBlockNumber)
-						return e->part_gen;
-				}
+				if (!sift_f2s_gen_map_find(&plan_map, new_gens[n], &nat))
+					return e->part_gen;
+				nk = (int) plan_where[2 * nat];
+				nj = (int) plan_where[2 * nat + 1];
+				if (plan->partlists[nk].parts[nj].dv_blk != InvalidBlockNumber)
+					return e->part_gen;
 			}
 			sift_f2s_bridge_mark_replacements(p, GetMemoryChunkContext(p), new_gens, nnew);
 			(void) sift_f2s_parts_add(p, &bdesc, bpart_id, e->base_granule_idx, e->ngranules);

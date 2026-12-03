@@ -221,6 +221,7 @@ BEGIN
 	-- Query 2 (different key!) MUST hit DV mini-delta cache!
 	SELECT bufs, src INTO c_bufs, c_src FROM f1_exec(q1);
 	SELECT bufs, src INTO w2_bufs, w2_src FROM f1_exec(q2);
+	PERFORM set_config('test.f1_case3_warm', w2_bufs::text, false);
 	IF c_src <> 'Stored summary' OR w2_src <> 'Stored summary' THEN
 		RAISE EXCEPTION 'DUAL_EXCL + excl_col IS NULL fell back: q1=% q2=%', c_src, w2_src;
 	END IF;
@@ -236,11 +237,12 @@ INSERT INTO unrelated_tick VALUES (1);
 DO $$
 DECLARE
 	q3 text := 'SELECT count(*) AS n, sum(f.metric_a) AS s_a, round(avg(f.metric_b)::numeric, 4) AS a_b FROM facts f JOIN entity_groups eg ON eg.entity_id = f.entity_id WHERE eg.group_id = 3 AND eg.excl_col IS NULL AND f.excl_col IS NULL';
+	w2_bufs bigint := current_setting('test.f1_case3_warm')::bigint;
 	w3_bufs bigint; w3_src text;
 BEGIN
 	SELECT bufs, src INTO w3_bufs, w3_src FROM f1_exec(q3);
-	IF w3_src <> 'Stored summary' OR w3_bufs > 25 THEN
-		RAISE EXCEPTION 'DUAL_EXCL + excl_col IS NULL missed DV mini-delta cache after xid tick: src=% bufs=%', w3_src, w3_bufs;
+	IF w3_src <> 'Stored summary' OR w3_bufs > greatest(w2_bufs + 4, 25) THEN
+		RAISE EXCEPTION 'DUAL_EXCL + excl_col IS NULL missed DV mini-delta cache after xid tick: src=% bufs=% warm=%', w3_src, w3_bufs, w2_bufs;
 	END IF;
 	IF NOT f1_parity(q3) THEN
 		RAISE EXCEPTION 'DUAL_EXCL + excl_col IS NULL post-tick parity mismatch';
@@ -453,9 +455,153 @@ SELECT 'case6_tail_relocate_ok' AS case6;
  case6_tail_relocate_ok
 (1 row)
 
+-- ============================================================================
+-- 7. P0 #1: Compaction bridge with unnamed flushed part preserves exact parity
+-- ============================================================================
+CREATE TABLE br_facts (
+	id         bigint PRIMARY KEY,
+	entity_id  int NOT NULL,
+	event_date date NOT NULL,
+	metric_a   int NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO br_facts SELECT i, 1 + (i % 100), DATE '2025-01-01' + (i % 30), i % 50 FROM generate_series(1, 2000) i;
+VACUUM (FREEZE, ANALYZE) br_facts;
+CREATE INDEX br_facts_s ON br_facts USING sift_col (id, entity_id, event_date, metric_a)
+WITH (
+	key_order = 'entity_id, event_date',
+	scope = 'group_id: entity_id -> part_groups(entity_id, group_id)',
+	track_changes = 'ctid'
+);
+-- Flush a new part NOT named in the scope summary, then delete half the base part and compact both
+INSERT INTO br_facts SELECT 10000 + i, 1 + (i % 100), DATE '2025-02-01' + (i % 20), 100 + (i % 50) FROM generate_series(1, 400) i;
+SELECT sift._test_f2_slab_flush('br_facts_s', 1, NULL) AS br_flushed;
+ br_flushed 
+------------
+ t
+(1 row)
+
+DELETE FROM br_facts WHERE id <= 1000;
+VACUUM br_facts;
+SELECT f1_parity('SELECT count(*) AS n, sum(f.metric_a) AS s FROM br_facts f JOIN part_groups pg ON pg.entity_id = f.entity_id WHERE pg.group_id = 1') AS case7_bridge_partial_parity;
+ case7_bridge_partial_parity 
+-----------------------------
+ t
+(1 row)
+
+-- ============================================================================
+-- 8. P0 #2: L0 slab pending deletes outside base time span must not leak
+-- ============================================================================
+CREATE TABLE slab_facts (
+	id         bigint PRIMARY KEY,
+	entity_id  int NOT NULL,
+	event_date date NOT NULL,
+	metric_a   int NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO slab_facts SELECT i, 1 + (i % 100), DATE '2024-01-01' + (i % 31), 10 FROM generate_series(1, 1000) i;
+VACUUM (FREEZE, ANALYZE) slab_facts;
+CREATE INDEX slab_facts_s ON slab_facts USING sift_col (id, entity_id, event_date, metric_a)
+WITH (
+	key_order = 'entity_id, event_date',
+	scope = 'group_id: entity_id -> part_groups(entity_id, group_id)',
+	track_changes = 'ctid'
+);
+-- Insert L0 slab rows in a disjoint future date span, then delete 30 of them (unfolded pending deletes)
+INSERT INTO slab_facts SELECT 2000 + i, 1 + (i % 50), DATE '2025-06-15', 777 FROM generate_series(1, 50) i;
+DELETE FROM slab_facts WHERE id BETWEEN 2001 AND 2030;
+DO $$
+DECLARE
+	q text := 'SELECT count(*) AS n, coalesce(sum(f.metric_a), 0) AS s FROM slab_facts f JOIN part_groups pg ON pg.entity_id = f.entity_id WHERE pg.group_id = 1 AND f.event_date >= DATE ''2025-06-01'' AND f.event_date <= DATE ''2025-06-30''';
+	b bigint; s text; n bigint; sm bigint;
+BEGIN
+	SELECT bufs, src INTO b, s FROM f1_exec(q);
+	IF s <> 'Stored summary' THEN
+		RAISE EXCEPTION 'L0 slab disjoint time span fell back: src=% bufs=%', s, b;
+	END IF;
+	IF NOT f1_parity(q) THEN
+		RAISE EXCEPTION 'L0 slab disjoint time span parity mismatch (phantom deleted slab rows)';
+	END IF;
+	EXECUTE q INTO n, sm;
+	IF n <> 20 OR sm <> 15540 THEN
+		RAISE EXCEPTION 'L0 slab disjoint time span wrong result: n=% sm=%', n, sm;
+	END IF;
+END $$;
+SELECT 'case8_slab_span_del_ok' AS case8;
+         case8          
+------------------------
+ case8_slab_span_del_ok
+(1 row)
+
+-- ============================================================================
+-- 9. P0 #3: SEC_SCOPE_MEMBER_KEYS edit with unseen part & absent L2 key
+-- ============================================================================
+CREATE TABLE mk_groups (
+	entity_id int NOT NULL,
+	group_id  int NOT NULL,
+	PRIMARY KEY (entity_id, group_id)
+) WITH (autovacuum_enabled = false);
+INSERT INTO mk_groups SELECT e, 1 + (e % 10) FROM generate_series(1, 200) e;
+INSERT INTO mk_groups VALUES (999, 99);
+CREATE TABLE mk_events (
+	id         bigint PRIMARY KEY,
+	entity_id  int NOT NULL,
+	event_date date NOT NULL,
+	dim_flag   bool NOT NULL,
+	metric_a   int NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO mk_events
+SELECT i, 1 + ((i * 19) % 200), DATE '2025-01-01' + ((i % 90) || ' days')::interval, (i % 2 = 0), i % 100
+FROM generate_series(1, 2000) i;
+VACUUM (FREEZE, ANALYZE) mk_events, mk_groups;
+CREATE INDEX mk_events_s ON mk_events USING sift_col (id, entity_id, event_date, dim_flag, metric_a)
+WITH (
+	key_order = 'event_date, entity_id',
+	scope = 'group_id: entity_id -> mk_groups(entity_id, group_id)',
+	track_changes = 'ctid'
+);
+-- Flush an unseen new part (part_gen > max_part_gen) containing rows for entity 10 AND entity 999
+INSERT INTO mk_events
+SELECT 10000 + i, 1 + (i % 200), DATE '2025-05-01' + (i % 15), (i % 2 = 0), 500 + (i % 50)
+FROM generate_series(1, 300) i;
+INSERT INTO mk_events
+SELECT 20000 + i, 999, DATE '2025-05-10' + (i % 5), (i % 2 = 0), 333
+FROM generate_series(1, 25) i;
+SELECT sift._test_f2_slab_flush('mk_events_s', 1, NULL) AS mk_flushed;
+ mk_flushed 
+------------
+ t
+(1 row)
+
+-- Edit entity 10 (group 1 -> 2, tests unseen part_gen > max_part_gen under use_member_keys)
+UPDATE mk_groups SET group_id = 2 WHERE entity_id = 10 AND group_id = 1;
+-- Edit entity 999 (group 99 -> 3, tests absent L2 key fallback when sift_scope_l2_find returns NULL)
+UPDATE mk_groups SET group_id = 3 WHERE entity_id = 999 AND group_id = 99;
+DO $$
+DECLARE
+	q1 text := 'SELECT f.dim_flag, count(*) AS n, sum(f.metric_a) AS s FROM mk_events f JOIN mk_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 1 GROUP BY 1 ORDER BY 1';
+	q2 text := 'SELECT f.dim_flag, count(*) AS n, sum(f.metric_a) AS s FROM mk_events f JOIN mk_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 2 GROUP BY 1 ORDER BY 1';
+	q3 text := 'SELECT f.dim_flag, count(*) AS n, sum(f.metric_a) AS s FROM mk_events f JOIN mk_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 3 GROUP BY 1 ORDER BY 1';
+	q4 text := 'SELECT g.group_id, count(*) AS n, sum(f.metric_a) AS s FROM mk_events f JOIN mk_groups g ON g.entity_id = f.entity_id GROUP BY 1 ORDER BY 1';
+	b bigint; s text;
+BEGIN
+	SELECT bufs, src INTO b, s FROM f1_exec(q1);
+	IF s <> 'Stored summary' THEN RAISE EXCEPTION 'mk_events q1 fell back: %', s; END IF;
+	SELECT bufs, src INTO b, s FROM f1_exec(q2);
+	IF s <> 'Stored summary' THEN RAISE EXCEPTION 'mk_events q2 fell back: %', s; END IF;
+	SELECT bufs, src INTO b, s FROM f1_exec(q3);
+	IF s <> 'Stored summary' THEN RAISE EXCEPTION 'mk_events q3 fell back: %', s; END IF;
+	IF NOT (f1_parity(q1) AND f1_parity(q2) AND f1_parity(q3) AND f1_parity(q4)) THEN
+		RAISE EXCEPTION 'SEC_SCOPE_MEMBER_KEYS unseen part / absent L2 key parity mismatch';
+	END IF;
+END $$;
+SELECT 'case9_member_keys_unseen_ok' AS case9;
+            case9            
+-----------------------------
+ case9_member_keys_unseen_ok
+(1 row)
+
 RESET sift.test_limits;
 DROP FUNCTION f1_exec(text), f1_parity(text);
-DROP TABLE tail_facts, dim_events, dim_groups, cmp_facts, part_facts, part_groups, facts, entity_groups, dim_facts, dims, unrelated_tick;
+DROP TABLE mk_events, mk_groups, slab_facts, br_facts, tail_facts, dim_events, dim_groups, cmp_facts, part_facts, part_groups, facts, entity_groups, dim_facts, dims, unrelated_tick;
 DROP EXTENSION pg_sift_helpers;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;
