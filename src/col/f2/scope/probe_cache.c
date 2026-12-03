@@ -55,12 +55,7 @@ probe_ent_free_arrays(ProbeEnt *e)
 {
 	if (e->members != NULL)
 		sift_cache_free(e->members);
-	if (e->snap.xip != NULL)
-		sift_cache_free(e->snap.xip);
-	if (e->snap.subxip != NULL)
-		sift_cache_free(e->snap.subxip);
 	e->members = NULL;
-	e->snap.xip = e->snap.subxip = NULL;
 }
 
 static void
@@ -146,7 +141,17 @@ probe_cache_init(void)
 
 	probe_cx = sift_cache_create_context("sift cache scope probe");
 	ctl = (HASHCTL) {.keysize = sizeof(ProbeKey),.entrysize = sizeof(ProbeEnt),.hcxt = probe_cx};
-	probe_tab = hash_create("sift cache scope probe", 64, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+	PG_TRY();
+	{
+		probe_tab = hash_create("sift cache scope probe", 64, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+	}
+	PG_CATCH();
+	{
+		sift_cache_delete_context(probe_cx);
+		probe_cx = NULL;
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	if (!probe_registered)
 	{
 		sift_cache_register(&probe_cache_kind);
@@ -178,6 +183,18 @@ probe_ent_valid(ProbeEnt *e, Relation rel, Relation ix, Snapshot snap)
 		e->top_xid == GetTopTransactionIdIfAny();
 }
 
+/* The key of the hash, its padding zeroed: the hash reads all its bytes */
+static void
+probe_key(ProbeKey *pk, Relation rel, Relation ix, AttrNumber a_att, AttrNumber b_att, int64 key)
+{
+	memset(pk, 0, sizeof(*pk));
+	pk->relid = RelationGetRelid(rel);
+	pk->ix_oid = RelationGetRelid(ix);
+	pk->a_att = a_att;
+	pk->b_att = b_att;
+	pk->key = key;
+}
+
 bool
 sift_f2s_probe_cache_get(Relation rel, Relation ix, AttrNumber a_att, AttrNumber b_att, int64 key, Snapshot snap, const int64 **vals, uint32 *n)
 {
@@ -186,12 +203,7 @@ sift_f2s_probe_cache_get(Relation rel, Relation ix, AttrNumber a_att, AttrNumber
 
 	if (probe_tab == NULL || sift_backend_cache_kb == 0)
 		return false;
-	memset(&pk, 0, sizeof(pk));
-	pk.relid = RelationGetRelid(rel);
-	pk.ix_oid = RelationGetRelid(ix);
-	pk.a_att = a_att;
-	pk.b_att = b_att;
-	pk.key = key;
+	probe_key(&pk, rel, ix, a_att, b_att, key);
 	e = hash_search(probe_tab, &pk, HASH_FIND, NULL);
 	if (e == NULL)
 		return false;
@@ -207,58 +219,60 @@ sift_f2s_probe_cache_get(Relation rel, Relation ix, AttrNumber a_att, AttrNumber
 	return true;
 }
 
+static void
+probe_copy(char *dst, const void *src, Size len)
+{
+	if (len > 0)
+		memcpy(dst, src, len);
+}
+
 void
 sift_f2s_probe_cache_put(Relation rel, Relation ix, AttrNumber a_att, AttrNumber b_att, int64 key, Snapshot snap, const int64 *vals, uint32 n)
 {
 	ProbeKey	pk;
 	ProbeEnt   *e;
 	bool		found;
-	Size		bytes;
-	TransactionId *xip,
-			   *subxip;
-	int64	   *members;
+	char	   *block;
+	const Size	membytes = Max((Size) n, (Size) 1) * sizeof(int64);
 	const Size	topbytes = snap->xcnt * sizeof(TransactionId);
 	const Size	subbytes = snap->suboverflowed ? 0 : snap->subxcnt * sizeof(TransactionId);
+	const Size	bytes = sizeof(ProbeEnt) + membytes + topbytes + subbytes;
 
-	if (sift_backend_cache_kb == 0)
-		return;
-	bytes = sizeof(ProbeEnt) + Max((Size) n, (Size) 1) * sizeof(int64) + topbytes + subbytes;
-	if (bytes > (Size) sift_backend_cache_kb * 1024 / 8 || !sift_cache_room(bytes))
+	if (sift_backend_cache_kb == 0 || bytes > (Size) sift_backend_cache_kb * 1024 / 8 || !sift_cache_room(bytes))
 		return;
 	if (probe_tab == NULL)
 		probe_cache_init();
 	if (hash_get_num_entries(probe_tab) >= PROBE_CACHE_SLOTS)
 		(void) probe_cache_evict_one();
-	xip = topbytes > 0 ? memcpy(MemoryContextAlloc(probe_cx, topbytes), snap->xip, topbytes) : NULL;
-	subxip = subbytes > 0 ? memcpy(MemoryContextAlloc(probe_cx, subbytes), snap->subxip, subbytes) : NULL;
-	/* check-memory: allow bounded by sift_backend_cache_kb / 8 above */
-	members = n > 0 ? memcpy(MemoryContextAlloc(probe_cx, (Size) n * sizeof(int64)), vals, (Size) n * sizeof(int64)) : NULL;
-	memset(&pk, 0, sizeof(pk));
-	pk.relid = RelationGetRelid(rel);
-	pk.ix_oid = RelationGetRelid(ix);
-	pk.a_att = a_att;
-	pk.b_att = b_att;
-	pk.key = key;
+	probe_key(&pk, rel, ix, a_att, b_att, key);
 	e = hash_search(probe_tab, &pk, HASH_ENTER, &found);
 	if (found)
 	{
 		dlist_delete(&e->lru_node);
 		probe_ent_free_arrays(e);
 	}
+	*e = (ProbeEnt) {.stale = true};
+	memcpy(&e->k, &pk, sizeof(pk));
+	dlist_push_tail(&probe_lru, &e->lru_node);
+	/* check-memory: allow bounded by sift_backend_cache_kb / 8 above; the entry is stale until its one block is filled */
+	block = MemoryContextAlloc(probe_cx, membytes + topbytes + subbytes);
+	probe_copy(block, vals, (Size) n * sizeof(int64));
+	probe_copy(block + membytes, snap->xip, topbytes);
+	probe_copy(block + membytes + topbytes, snap->subxip, subbytes);
+	e->members = (int64 *) block;
 	e->rel_loc = rel->rd_locator;
 	e->ix_loc = ix->rd_locator;
 	e->rel_hash = sift_f2_rel_hash(rel);
 	e->ix_hash = sift_f2_rel_hash(ix);
-	e->snap = (SnapshotData) {.xmin = snap->xmin,.xmax = snap->xmax,.xcnt = snap->xcnt,.subxcnt = snap->subxcnt,.suboverflowed = snap->suboverflowed,.xip = xip,.subxip = subxip};
+	e->snap = (SnapshotData) {.xmin = snap->xmin,.xmax = snap->xmax,.xcnt = snap->xcnt,.subxcnt = snap->subxcnt,.suboverflowed = snap->suboverflowed,
+		.xip = (TransactionId *) (block + membytes),.subxip = (TransactionId *) (block + membytes + topbytes)};
 	e->curcid = snap->curcid;
 	e->cmd_id = GetCurrentCommandId(false);
 	e->nest_level = GetCurrentTransactionNestLevel();
 	e->sub_xid = GetCurrentSubTransactionId();
 	e->top_xid = GetTopTransactionIdIfAny();
 	e->nmembers = n;
-	e->members = members;
 	e->used = sift_cache_tick();
 	e->stale = false;
-	dlist_push_tail(&probe_lru, &e->lru_node);
 	(void) sift_cache_commit();
 }
