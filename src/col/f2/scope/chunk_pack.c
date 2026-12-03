@@ -176,6 +176,94 @@ sift_scope_chunk_planes(char *to, const char *from, uint64 off, uint32 len,
 	return moved;
 }
 
+bool
+sift_scope_l1_exact_delta(char *to, const char *from, uint64 off, uint32 len, uint64 cold_end,
+						  const ScopePlaneSpan *spans, uint32 nspans, bool put)
+{
+	const ScopePlaneSpan *l1_span = NULL;
+	uint64		footer_off,
+				pool_len = 0,
+				padded_pool,
+				l1_off;
+	uint32		footer_nrec = 0;
+	bool		moved = false;
+
+	for (uint32 i = 0; i < nspans; i++)
+		if (spans[i].width == sizeof(SiftScopeL1Node) && (uint64) spans[i].off < cold_end)
+		{
+			l1_span = &spans[i];
+			break;
+		}
+	if (l1_span == NULL || l1_span->nrec == 0)
+		return false;
+	footer_off = (uint64) l1_span->off + (uint64) l1_span->nrec * sizeof(SiftScopeL1Node);
+	if ((uint64) l1_span->off < off || footer_off + 16 > off + len)
+		return false;
+	memcpy(&footer_nrec, from + (footer_off - off), sizeof(footer_nrec));
+	memcpy(&pool_len, from + (footer_off - off) + 8, sizeof(pool_len));
+	padded_pool = (pool_len + 7) & ~UINT64CONST(7);
+	if (footer_nrec != l1_span->nrec || padded_pool > l1_span->off)
+		return false;
+	l1_off = (uint64) l1_span->off - padded_pool;
+	if (l1_off < off)
+		return false;
+	for (uint32 r = 0; r < l1_span->nrec; r++)
+	{
+		SiftScopeL1Node nd;
+		uint32		nm,
+					at;
+		uint64		stack_buf[SIFT_SCOPE_EXACT_MEMBERS];
+		uint64	   *tmp;
+
+		memcpy(&nd, from + ((uint64) l1_span->off - off) + (uint64) r * sizeof(nd), sizeof(nd));
+		if (nd.bloom_len == 0 || (nd.flags & SIFT_L1_HAS_BLOOM) || (nd.bloom_len & 7) != 0)
+			continue;
+		nm = nd.bloom_len / 8;
+		if (nm <= 1 || (uint64) nd.bloom_off + nd.bloom_len > pool_len)
+			continue;
+		if (!moved)
+		{
+			if (to != from)
+				memcpy(to, from, len);
+			moved = true;
+		}
+		at = (uint32) (l1_off + nd.bloom_off - off);
+		tmp = nm <= SIFT_SCOPE_EXACT_MEMBERS ? stack_buf : palloc((Size) nm * sizeof(uint64));
+		if (put)
+		{
+			uint64		prev = 0;
+
+			for (uint32 j = 0; j < nm; j++)
+			{
+				uint64		v;
+
+				memcpy(&v, from + at + (Size) j * 8, 8);
+				tmp[j] = v - prev;
+				prev = v;
+			}
+			for (uint32 j = 0; j < nm; j++)
+				for (uint32 b = 0; b < 8; b++)
+					to[at + b * nm + j] = ((const char *) tmp)[(Size) j * 8 + b];
+		}
+		else
+		{
+			uint64		acc = 0;
+
+			for (uint32 j = 0; j < nm; j++)
+				for (uint32 b = 0; b < 8; b++)
+					((char *) tmp)[(Size) j * 8 + b] = from[at + b * nm + j];
+			for (uint32 j = 0; j < nm; j++)
+			{
+				acc += tmp[j];
+				memcpy(to + at + (Size) j * 8, &acc, 8);
+			}
+		}
+		if (tmp != stack_buf)
+			pfree(tmp);
+	}
+	return moved;
+}
+
 /* Writes a chunk where a read of it touches the fewest pages: a chunk that fits a page never straddles two; returns its offset */
 static uint64
 write_chunk(SiftScopeWrite *out, const char *data, uint32 len)
@@ -211,11 +299,11 @@ lz4_pack_block(const char *raw, uint32 len, StringInfo out)
 		pfree(packed);
 }
 
-/* A stream that may pack into one page: one sub-chunk at most */
+/* A stream that may pack into one page: up to two sub-chunks */
 static bool
 small_stream(uint64 len)
 {
-	return len <= SIFT_SCOPE_CHUNK_BYTES;
+	return len <= SIFT_SCOPE_COMPACT_BYTES;
 }
 
 /* The zstd level of a stream: the slow one buys a small summary its place in the part header page, a larger stream takes many pages at any level */
@@ -225,28 +313,84 @@ stream_level(uint64 len)
 	return small_stream(len) ? SIFT_SCOPE_PACK_LEVEL : SIFT_SCOPE_BULK_LEVEL;
 }
 
-/* The hot chunks no read of which decodes more than one page: the whole stream when it packs into one, else a page of raw bytes each */
+/* The hot chunks no read of which decodes more than one page: 1 when the whole stream packs into one, else sized by its packed pages */
 static uint64
 hot_chunks(const SiftScopeSection *raw_obj, uint64 start, uint64 len, const ScopePlaneSpan *spans, uint32 nspans)
 {
 	StringInfoData whole;
-	bool		one_page;
+	uint64		pages;
 
-	if (!small_stream(len))
+	if (len > SIFT_SCOPE_CHUNK_BYTES)
 		return SIFT_PAYLOAD_PAGES(len);
 	sift_scope_pack_subs(raw_obj, start, (uint32) len, spans, nspans, SIFT_SCOPE_PACK_LEVEL, &whole, NULL);
-	one_page = whole.len <= SIFT_PAGE_PAYLOAD;
+	pages = whole.len <= SIFT_PAGE_PAYLOAD ? 1 : Min(SIFT_PAYLOAD_PAGES(len), SIFT_PAYLOAD_PAGES((uint64) whole.len + (uint64) whole.len / 4));
 	pfree(whole.data);
-	return one_page ? 1 : SIFT_PAYLOAD_PAGES(len);
+	return pages;
 }
 
 /* Enough chunks for no read to decode more than one hot page or one cold block */
 static uint32
 choose_nchunks(uint64 hot, uint64 cold_bytes)
 {
-	uint64		by_cold = (cold_bytes + SIFT_SCOPE_CHUNK_BYTES - 1) / SIFT_SCOPE_CHUNK_BYTES;
+	uint64		by_cold = cold_bytes <= SIFT_SCOPE_COMPACT_BYTES ? 1 : (cold_bytes + SIFT_SCOPE_CHUNK_BYTES - 1) / SIFT_SCOPE_CHUNK_BYTES;
 
 	return (uint32) Max(1, Min(Max(hot, by_cold), SIFT_SCOPE_CTREE_MAX_CHUNKS));
+}
+
+/* Packs a single blob (<= 128 KiB) with optional L1 exact-member delta and byte-plane transposition */
+static void
+pack_single_blob(const SiftScopeSection *raw_obj, uint64 start, uint32 rlen, uint64 cold_end,
+				 const ScopePlaneSpan *spans, uint32 nspans, int level, StringInfo out, uint32 *raw_crc_out)
+{
+	char	   *raw = palloc(rlen);
+	char	   *work = NULL;
+	char	   *planes = NULL;
+	const char *zsrc;
+	Size		cap = Max(sift_colz_bound(SIFT_CC_ALG_ZSTD, rlen), (Size) rlen);
+	char	   *packed = palloc(cap);
+	Size		clen;
+	uint32		crc,
+				nsub = 1,
+				take;
+	bool		l1_delta = false,
+				transposed = false,
+				compressed;
+	ScopeSubChunk sub;
+
+	raw_read(raw_obj, start, rlen, raw);
+	crc = sift_crc32c(raw, rlen);
+	if (raw_crc_out != NULL)
+		*raw_crc_out = crc;
+	zsrc = raw;
+	if (spans != NULL && nspans > 0)
+	{
+		work = palloc(rlen);
+		l1_delta = sift_scope_l1_exact_delta(work, raw, start, rlen, cold_end, spans, nspans, true);
+		if (l1_delta)
+			zsrc = work;
+		planes = palloc(rlen);
+		transposed = sift_scope_chunk_planes(planes, zsrc, start, rlen, spans, nspans, true);
+		if (transposed)
+			zsrc = planes;
+	}
+	clen = sift_colz_compress(SIFT_CC_ALG_ZSTD, level, zsrc, rlen, packed, cap);
+	compressed = clen > 0 && clen < (Size) rlen;
+	take = compressed ? (uint32) clen : rlen;
+	sub = (ScopeSubChunk) {
+		.off = sizeof(nsub) + sizeof(sub),
+		.len = take | (compressed && transposed ? SIFT_SCOPE_SUB_PLANES : 0) | (compressed && l1_delta ? SIFT_SCOPE_SUB_L1_DELTA : 0),
+		.crc = crc
+	};
+	initStringInfo(out);
+	appendBinaryStringInfo(out, (const char *) &nsub, sizeof(nsub));
+	appendBinaryStringInfo(out, (const char *) &sub, sizeof(sub));
+	appendBinaryStringInfo(out, compressed ? packed : raw, (int) take);
+	pfree(packed);
+	if (planes != NULL)
+		pfree(planes);
+	if (work != NULL)
+		pfree(work);
+	pfree(raw);
 }
 
 static uint32
@@ -275,8 +419,8 @@ raw_range_crc(const SiftScopeSection *raw_obj, uint64 off, uint32 len)
  * (old_len > 0: an object of the same layout; and old_crc the same), else packed; its offset and the crc of its bytes into *off and *crc
  */
 static uint32
-put_chunk(const SiftScopeSection *raw_obj, SiftScopeWrite *out, uint64 start, uint32 rlen, const ScopePlaneSpan *spans, uint32 nspans, int level,
-		  ScopeChunkReader *old, uint64 old_off, uint32 old_len, uint32 old_crc, uint64 *off, uint32 *crc, ScopeSubIndexPatch *patch)
+put_chunk(const SiftScopeSection *raw_obj, SiftScopeWrite *out, uint64 start, uint32 rlen, uint64 cold_end, const ScopePlaneSpan *spans, uint32 nspans, int level,
+		  bool align_page, ScopeChunkReader *old, uint64 old_off, uint32 old_len, uint32 old_crc, uint64 *off, uint32 *crc, ScopeSubIndexPatch *patch)
 {
 	uint32	   *pack_crc = crc;
 
@@ -291,7 +435,7 @@ put_chunk(const SiftScopeSection *raw_obj, SiftScopeWrite *out, uint64 start, ui
 		pack_crc = NULL;
 		if (old_crc == *crc)
 		{
-			if (old_len <= SIFT_PAGE_PAYLOAD)
+			if (align_page && old_len <= SIFT_PAGE_PAYLOAD)
 			{
 				char	   *buf = palloc(old_len);
 
@@ -323,9 +467,15 @@ put_chunk(const SiftScopeSection *raw_obj, SiftScopeWrite *out, uint64 start, ui
 		StringInfoData blob;
 		uint32		blen;
 
-		sift_scope_pack_subs(raw_obj, start, rlen, spans, nspans, level, &blob, pack_crc);
+		pack_single_blob(raw_obj, start, rlen, cold_end, spans, nspans, level, &blob, pack_crc);
 		blen = (uint32) blob.len;
-		*off = write_chunk(out, blob.data, blen);
+		if (align_page)
+			*off = write_chunk(out, blob.data, blen);
+		else
+		{
+			*off = out->len;
+			sift_scope_write(out, blob.data, blen);
+		}
 		pfree(blob.data);
 		return blen;
 	}
@@ -513,43 +663,76 @@ sift_scope_ctree_pack(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 	pfree(hot_hdr_lz4.data);
 	pfree(hot_hdr_buf);
 
-	/* 2. Hot Stream chunks, 3. Cold Stream chunks */
-	for (uint16 c = 0; c < nchunks; c++)
+	/* 2. Hot Stream chunks, 3. Cold Stream chunks (or single inline-page compact blob for small summaries) */
 	{
-		const ScopeKeyRangeChunk *was = reusable && (chunk_dirty == NULL || !chunk_dirty[c]) ? &old_ctree->chunks[c] : NULL;
-		uint64		s0 = (hot_data_len * c) / nchunks;
-		uint64		hraw = (hot_data_len * (c + 1)) / nchunks - s0;
-		ScopeSubIndexPatch patch = {0};
+		bool		packed_compact = false;
+		const uint64 inline_cap = SIFT_PAGE_PAYLOAD - sizeof(SiftPartHeaderData) - sizeof(SiftSecDirEntry);
 
-		if (hraw > UINT32_MAX)
-			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-							errmsg("scope summary hot chunk exceeds 4 GiB limit"),
-							errhint("Use fewer keys per member or cluster the scope.")));
-		chunks[c].hot_raw_len = (uint32) hraw;
-		chunks[c].hot_len = put_chunk(raw_obj, out, cold_end + s0, chunks[c].hot_raw_len, spans, (uint32) nspans, stream_level(hot_data_len), old_ctree,
-									  was != NULL ? was->hot_off : 0, was != NULL && was->hot_raw_len == chunks[c].hot_raw_len ? was->hot_len : 0,
-									  was != NULL ? was->hot_crc : 0, &chunks[c].hot_off, &chunks[c].hot_crc, &patch);
-		if (patch.index != NULL)
-			patches[npatches++] = patch;
-	}
-	cth.cold_stream_off = out->len;
-	for (uint16 c = 0; c < nchunks; c++)
-	{
-		const ScopeKeyRangeChunk *was = reusable && (chunk_dirty == NULL || !chunk_dirty[c]) ? &old_ctree->chunks[c] : NULL;
-		uint64		c0 = (cold_data_len * c) / nchunks;
-		uint64		craw = (cold_data_len * (c + 1)) / nchunks - c0;
-		ScopeSubIndexPatch patch = {0};
+		if (nchunks == 1 && cold_data_len > 0 && hot_data_len > 0 &&
+			cold_data_len + hot_data_len <= SIFT_SCOPE_COMPACT_BYTES &&
+			em_raw_len == 0 && route_raw_len == 0 && dict_raw_len <= SIFT_SCOPE_CHUNK_BYTES)
+		{
+			StringInfoData compact;
+			uint32		whole_crc = 0;
+			uint64		dict_bound = dict_raw_len > 0 ? dict_raw_len + sizeof(uint32) + sizeof(ScopeSubChunk) : 0;
 
-		if (craw > UINT32_MAX)
-			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-							errmsg("scope summary cold chunk exceeds 4 GiB limit"),
-							errhint("Use fewer keys per member or cluster the scope.")));
-		chunks[c].cold_raw_len = (uint32) craw;
-		chunks[c].cold_len = put_chunk(raw_obj, out, c0, chunks[c].cold_raw_len, spans, (uint32) nspans, stream_level(cold_data_len), old_ctree,
-									   was != NULL ? was->cold_off : 0, was != NULL && was->cold_raw_len == chunks[c].cold_raw_len ? was->cold_len : 0,
-									   was != NULL ? was->cold_crc : 0, &chunks[c].cold_off, &chunks[c].cold_crc, &patch);
-		if (patch.index != NULL)
-			patches[npatches++] = patch;
+			pack_single_blob(raw_obj, 0, (uint32) (cold_data_len + hot_data_len), cold_end,
+							 spans, (uint32) nspans, SIFT_SCOPE_PACK_LEVEL, &compact, &whole_crc);
+			if (MAXALIGN(out->len + (uint64) compact.len + dict_bound) <= inline_cap)
+			{
+				chunks[0].hot_raw_len = (uint32) hot_data_len;
+				chunks[0].cold_raw_len = (uint32) cold_data_len;
+				chunks[0].hot_off = write_chunk(out, compact.data, (uint32) compact.len);
+				chunks[0].hot_len = (uint32) compact.len;
+				chunks[0].hot_crc = whole_crc;
+				chunks[0].cold_off = 0;
+				chunks[0].cold_len = 0;
+				chunks[0].cold_crc = 0;
+				cth.cold_stream_off = out->len;
+				packed_compact = true;
+			}
+			pfree(compact.data);
+		}
+		if (!packed_compact)
+		{
+			for (uint16 c = 0; c < nchunks; c++)
+			{
+				const ScopeKeyRangeChunk *was = reusable && (chunk_dirty == NULL || !chunk_dirty[c]) ? &old_ctree->chunks[c] : NULL;
+				uint64		s0 = (hot_data_len * c) / nchunks;
+				uint64		hraw = (hot_data_len * (c + 1)) / nchunks - s0;
+				ScopeSubIndexPatch patch = {0};
+
+				if (hraw > UINT32_MAX)
+					ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+									errmsg("scope summary hot chunk exceeds 4 GiB limit"),
+									errhint("Use fewer keys per member or cluster the scope.")));
+				chunks[c].hot_raw_len = (uint32) hraw;
+				chunks[c].hot_len = put_chunk(raw_obj, out, cold_end + s0, chunks[c].hot_raw_len, cold_end, spans, (uint32) nspans, stream_level(hot_data_len), true, old_ctree,
+											  was != NULL ? was->hot_off : 0, was != NULL && was->hot_raw_len == chunks[c].hot_raw_len ? was->hot_len : 0,
+											  was != NULL ? was->hot_crc : 0, &chunks[c].hot_off, &chunks[c].hot_crc, &patch);
+				if (patch.index != NULL)
+					patches[npatches++] = patch;
+			}
+			cth.cold_stream_off = out->len;
+			for (uint16 c = 0; c < nchunks; c++)
+			{
+				const ScopeKeyRangeChunk *was = reusable && (chunk_dirty == NULL || !chunk_dirty[c]) ? &old_ctree->chunks[c] : NULL;
+				uint64		c0 = (cold_data_len * c) / nchunks;
+				uint64		craw = (cold_data_len * (c + 1)) / nchunks - c0;
+				ScopeSubIndexPatch patch = {0};
+
+				if (craw > UINT32_MAX)
+					ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+									errmsg("scope summary cold chunk exceeds 4 GiB limit"),
+									errhint("Use fewer keys per member or cluster the scope.")));
+				chunks[c].cold_raw_len = (uint32) craw;
+				chunks[c].cold_len = put_chunk(raw_obj, out, c0, chunks[c].cold_raw_len, cold_end, spans, (uint32) nspans, stream_level(cold_data_len), false, old_ctree,
+											   was != NULL ? was->cold_off : 0, was != NULL && was->cold_raw_len == chunks[c].cold_raw_len ? was->cold_len : 0,
+											   was != NULL ? was->cold_crc : 0, &chunks[c].cold_off, &chunks[c].cold_crc, &patch);
+				if (patch.index != NULL)
+					patches[npatches++] = patch;
+			}
+		}
 	}
 
 	/* 4. Pack independent ZSTD sub-chunked sections: route, entity_month, dictionary */

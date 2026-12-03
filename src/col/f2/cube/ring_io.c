@@ -20,6 +20,8 @@ typedef struct TopKBlocks
 {
 	SiftScopeSection disk;
 	MemoryContext cx;
+	MemoryContext parent_cx;
+	SiftScopeMeta *meta;
 	uint32		count;
 	uint32		cap;
 	bool		wide;
@@ -214,13 +216,37 @@ topk_load_fences(TopKBlocks *b)
 	return true;
 }
 
+static bool
+topk_ensure_loaded(TopKBlocks *b)
+{
+	MemoryContext cx;
+
+	if (b->loaded)
+		return true;
+	cx = sift_mem_allocset_create(b->parent_cx, "sift scope ring blocks");
+	b->cx = cx;
+	if (!topk_load_fences(b))
+	{
+		b->cx = NULL;
+		MemoryContextDelete(cx);
+		return false;
+	}
+	if (b->meta != NULL && b->meta->topk.read == sift_scope_topk_read_blocks && b->meta->topk.arg == b)
+	{
+		b->meta->topk_cx = cx;
+		b->meta->topk.len = b->fences[b->count].raw_off;
+		b->meta->topk_packed = false;
+	}
+	return true;
+}
+
 void
 sift_scope_topk_read_blocks(void *arg, uint64 off, uint64 len, void *dst)
 {
 	TopKBlocks *b = arg;
 	uint32		lo = 0, hi = b->count;
 
-	if (!b->loaded && !topk_load_fences(b))
+	if (!b->loaded && !topk_ensure_loaded(b))
 		SIFT_DAMAGE_OTHER_DATA(errmsg("invalid scope ring block fences"));
 	while (lo + 1 < hi)
 	{
@@ -247,27 +273,17 @@ sift_scope_topk_open_blocks(SiftScopeMeta *m, bool wide)
 {
 	const uint32 n = (m->hdr.nkeys + SIFT_SCOPE_KEY_BLOCK - 1) / SIFT_SCOPE_KEY_BLOCK;
 	const uint32 cap = SIFT_SCOPE_KEY_BLOCK * m->ntopk_rings * SIFT_SCOPE_TOPK_CAP * sizeof(SiftScopeTopKEntryWide);
-	MemoryContext cx;
 	TopKBlocks *b;
 
 	/* Materialize deferred TOPK block fences on first ensure_topk() */
 	if (m->topk.read == sift_scope_topk_read_blocks)
 	{
-		TopKBlocks *stub = m->topk.arg;
-
-		if (stub->loaded)
-			return true;
-		cx = sift_mem_allocset_create(stub->cx, "sift scope ring blocks");
-		b = MemoryContextAllocZero(cx, sizeof(*b));
-		*b = (TopKBlocks) {.disk = stub->disk, .cx = cx, .count = stub->count, .cap = stub->cap, .wide = stub->wide};
-		if (!topk_load_fences(b))
-		{
-			MemoryContextDelete(cx);
+		b = m->topk.arg;
+		b->meta = m;
+		if (!topk_ensure_loaded(b))
 			return false;
-		}
-		pfree(stub);
-		m->topk_cx = cx;
-		m->topk = (SiftScopeSection) {.len = b->fences[b->count].raw_off, .read = sift_scope_topk_read_blocks, .arg = b};
+		m->topk_cx = b->cx;
+		m->topk.len = b->fences[b->count].raw_off;
 		return true;
 	}
 
@@ -276,26 +292,20 @@ sift_scope_topk_open_blocks(SiftScopeMeta *m, bool wide)
 
 		if (n < 2 || m->topk.len < bytes)
 			return false;
+		b = palloc0(sizeof(*b));
+		*b = (TopKBlocks) {.disk = m->topk, .parent_cx = CurrentMemoryContext, .meta = m, .count = n, .cap = cap, .wide = wide};
+		m->topk_stored = m->topk.len;
+		m->topk_cx = NULL;
+		m->topk = (SiftScopeSection) {.len = m->topk.len, .read = sift_scope_topk_read_blocks, .arg = b};
 		if (m->topk_packed)
-		{
-			b = palloc0(sizeof(*b));
-			*b = (TopKBlocks) {.disk = m->topk, .cx = CurrentMemoryContext, .count = n, .cap = cap, .wide = wide};
-			m->topk_stored = m->topk.len;
-			m->topk_cx = NULL;
-			m->topk = (SiftScopeSection) {.len = m->topk.len, .read = sift_scope_topk_read_blocks, .arg = b};
 			return true;
+		if (!topk_ensure_loaded(b))
+		{
+			pfree(b);
+			m->topk.read = NULL;
+			m->topk.arg = NULL;
+			return false;
 		}
+		return true;
 	}
-	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope ring blocks");
-	b = MemoryContextAllocZero(cx, sizeof(*b));
-	*b = (TopKBlocks) {.disk = m->topk, .cx = cx, .count = n, .cap = cap, .wide = wide};
-	if (!topk_load_fences(b))
-	{
-		MemoryContextDelete(cx);
-		return false;
-	}
-	m->topk_stored = m->topk.len;
-	m->topk_cx = cx;
-	m->topk = (SiftScopeSection) {.len = b->fences[n].raw_off, .read = sift_scope_topk_read_blocks, .arg = b};
-	return true;
 }
