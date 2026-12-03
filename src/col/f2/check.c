@@ -57,26 +57,46 @@ check_sketches(Relation rel, const SiftPartSpec *spec, const SiftPart *part, con
 }
 
 /* The spec of the part: the sort order its SEC_SCHEMA records, which is the one its rows keep whatever order the index asks for now (a key_order set or a primary key added after the rows were written) */
+/* The columns of a sift_table part as its identities give them, whatever columns the table has dropped or added since it was written */
+static void
+own_columns(SiftPartSpec *own, const SiftAuxSchema *s)
+{
+	SiftCellKind *kinds = palloc(Max(s->ncols, 1) * sizeof(SiftCellKind));
+	uint8	   *hints = palloc(Max(s->ncols, 1));
+
+	for (int c = 0; c < s->ncols; c++)
+	{
+		kinds[c] = (SiftCellKind) s->ids[c].phys_kind;
+		hints[c] = s->ids[c].phys_hint;
+	}
+	own->ncols = s->ncols;
+	own->kinds = kinds;
+	own->hints = hints;
+}
+
+/* The spec of the part: the order its schema says it is sorted in, by columns of the part and of the spec they are read with */
 static SiftPartSpec
 part_spec(Relation rel, const SiftPartSpec *spec, const SiftPart *part, uint16 *sort_cols)
 {
+	const SiftAuxPart ap = {.ncols = part->hdr.ncols};
 	SiftPartSpec own = *spec;
 	uint64		len;
 	char	   *schema = sift_part_read_section(rel, part, SEC_SCHEMA, &len);
-	uint16		hdr[2];
-	Size		off;
+	SiftAuxSchema s;
+	const char *err;
 
 	if (schema == NULL)
 		SIFT_CORRUPT(rel, "Part %llu: it has no schema.", (unsigned long long) part->hdr.part_gen);
-	if (len < sizeof(hdr))
-		SIFT_CORRUPT(rel, "Part %llu: its schema is %llu bytes.", (unsigned long long) part->hdr.part_gen, (unsigned long long) len);
-	memcpy(hdr, schema, sizeof(hdr));
-	own.nsort = hdr[1] & 0x00FF;
-	off = (4 + (Size) hdr[0] + 1) & ~(Size) 1;
-	if (own.nsort > SIFT_KEY_ORDER_MAX || off + (Size) own.nsort * (sizeof(uint16) + 1) > len)
-		SIFT_CORRUPT(rel, "Part %llu: its schema names %u sort columns, which it does not hold or the spec does not take.", (unsigned long long) part->hdr.part_gen, (unsigned) own.nsort);
-	memcpy(sort_cols, schema + off, own.nsort * sizeof(uint16));
-	memcpy(own.sort_flags, schema + off + own.nsort * sizeof(uint16), own.nsort);
+	if ((err = sift_aux_schema(&ap, (const uint8 *) schema, len, &s)) != NULL)
+		SIFT_CORRUPT(rel, "Part %llu: %s.", (unsigned long long) part->hdr.part_gen, err);
+	if (s.ids != NULL)
+		own_columns(&own, &s);
+	for (int k = 0; k < s.nsort; k++)
+		if (s.sort_cols[k] >= own.ncols)
+			SIFT_CORRUPT(rel, "Part %llu: it sorts by column %u, and the index has %d.", (unsigned long long) part->hdr.part_gen, (unsigned) s.sort_cols[k], own.ncols);
+	own.nsort = s.nsort;
+	memcpy(sort_cols, s.sort_cols, s.nsort * sizeof(uint16));
+	memcpy(own.sort_flags, s.sort_flags, s.nsort);
 	own.sort_cols = sort_cols;
 	pfree(schema);
 	return own;

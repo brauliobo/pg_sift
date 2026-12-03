@@ -140,10 +140,7 @@ fetch_new(Relation rel, MemoryContext parent, bool held)
 struct IndexFetchTableData *
 sift_tbl_f2_index_fetch_begin(Relation rel SIFT_TAM_FLAGS_PARAM)
 {
-	const SiftTxnStage *st = sift_stage_peek(rel);
-
-	if (st != NULL && st->host_pending > 0)
-		sift_stage_flush(rel);
+	sift_stage_flush_host_pending(rel);
 	return &fetch_new(rel, AllocSetContextCreate(CurrentMemoryContext, "sift f2 fetch", ALLOCSET_SMALL_SIZES), true)->base;
 }
 
@@ -174,6 +171,7 @@ sift_tbl_f2_index_fetch_reset(struct IndexFetchTableData *data)
 
 	fetch_drop_granule(f);
 	fetch_drop_pdel(f);
+	sift_stage_flush_host_pending(data->rel);
 }
 
 void
@@ -310,7 +308,7 @@ sift_tbl_f2_fetch_filter_page(IndexFetchTableData *data, Snapshot snap, BlockNum
 	return left;
 }
 
-/* A SERIALIZABLE fetch locates each row again: the entry of its partition can have taken its first column delta since the last row of the granule */
+/* A SERIALIZABLE fetch locates each row again: the entry of its partition can have taken its first column delta since the last row of the granule; so does a row the stage holds a record of, which locating writes */
 static bool
 fetch_one(SiftTblF2Fetch *f, uint64 tid, Snapshot snapshot, TupleTableSlot *slot)
 {
@@ -321,7 +319,7 @@ fetch_one(SiftTblF2Fetch *f, uint64 tid, Snapshot snapshot, TupleTableSlot *slot
 	fetch_snapshot(f, snapshot);
 	/* Acquire the page predicate lock before reading the manifest/slabs so a concurrent writer's conflict-in check cannot slip past before we lock. */
 	sift_tbl_f2_predicate_point(rel, tid, snapshot);
-	row = f->gb != NULL && !f->vis.serializable ? row_in_granule(f->gb, tid) : -1;
+	row = f->gb != NULL && !f->vis.serializable && !sift_stage_holds_in(rel, tid, tid) ? row_in_granule(f->gb, tid) : -1;
 	ExecClearTuple(slot);
 	MemoryContextReset(f->rowcx);
 	if (row < 0)

@@ -97,24 +97,55 @@ sift_cc_policy_parse(const char *spec, SiftCcPolicy *p)
 	return err;
 }
 
-static const char *
-policy_list_item(const char *item)
+/* The first c of s outside double quotes (a column name, "" a quote in it), or its end */
+static char *
+unquoted(char *s, char c)
 {
-	const char *eq = strchr(item, '=');
-	SiftCcPolicy policy;
+	bool		quoted = false;
 
-	return sift_cc_policy_parse(eq != NULL ? eq + 1 : item, &policy);
+	for (; *s && (quoted || *s != c); s++)
+		quoted ^= *s == '"';
+	return s;
+}
+
+/* The next entry of the list, cut in place at its ';' (empty ones skipped); NULL past the last */
+static char *
+next_entry(char **pos)
+{
+	char	   *ent,
+			   *end;
+
+	do
+	{
+		if (*pos == NULL)
+			return NULL;
+		ent = *pos;
+		end = unquoted(ent, ';');
+		*pos = *end ? end + 1 : NULL;
+		*end = '\0';
+	} while (*ent == '\0');
+	return ent;
+}
+
+/* The '=' of an entry that names a column, NULL for the default one */
+static char *
+entry_eq(char *ent)
+{
+	char	   *eq = unquoted(ent, '=');
+
+	return *eq ? eq : NULL;
 }
 
 const char *
 sift_cc_policy_validate_list(const char *spec)
 {
 	char	   *copy = pstrdup(spec),
-			   *save = NULL;
+			   *pos = copy;
 	const char *err = NULL;
+	SiftCcPolicy policy;
 
-	for (char *item = strtok_r(copy, ";", &save); item && !err; item = strtok_r(NULL, ";", &save))
-		err = policy_list_item(item);
+	for (char *item = next_entry(&pos), *eq; item && !err; item = next_entry(&pos))
+		err = sift_cc_policy_parse((eq = entry_eq(item)) != NULL ? eq + 1 : item, &policy);
 	pfree(copy);
 	return err;
 }
@@ -136,18 +167,18 @@ sift_cc_policy_for_column(const char *spec, const char *colname, SiftCcPolicy *p
 {
 	char	   *buf = pstrdup(spec),
 			   *ent,
-			   *save = NULL;
+			   *pos = buf;
 	const char *err = NULL;
 	bool		have_default = false;
 
 	sift_cc_policy_default(p);
-	for (ent = strtok_r(buf, ";", &save); ent && !err; ent = strtok_r(NULL, ";", &save))
+	for (ent = next_entry(&pos); ent && !err; ent = next_entry(&pos))
 	{
 		char	   *eq;
 
 		while (*ent == ' ')
 			ent++;
-		eq = strchr(ent, '=');
+		eq = entry_eq(ent);
 		if (!eq)
 		{
 			if (have_default)

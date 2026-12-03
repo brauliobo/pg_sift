@@ -1,7 +1,8 @@
 /*
  * test/unit/table/f2/lock/touched.c - an allocation of the table of the rows a transaction holds that fails (out of memory) leaves the table as it was: every row it holds is
  * found, the next row grows it, and a rollback lets them all go (S118-04). A row that a subtransaction and its parent both hold is two entries, and forgetting the one of an xid
- * leaves the other (R2-B4-09), whether the rows are scanned or, past TOUCHED_INDEXED_AT of them, found by hash.
+ * leaves the other (R2-B4-09), whether the rows are scanned or, past TOUCHED_INDEXED_AT of them, found by hash. A staged row is held by the subtransaction that wrote it,
+ * an outer one of the one running.
  */
 #define SIFT_S49_STANDALONE 1
 
@@ -131,11 +132,39 @@ forget_by_xid(uint32 filler)
 	sift_touched_reset();
 }
 
+/* A staged row of the parent, flushed while a subtransaction runs, is held by the parent: the rollback of the subtransaction keeps it, the parent's settles it (R1-B4) */
+static void
+staged_by_outer(void)
+{
+	const SiftRowLockKey r = row_key(900011),
+				s = row_key(900012),
+				t = row_key(900013),
+				u = row_key(900014);
+
+	cur_sub = 3;
+	cur_xid = 103;
+	SIFT_CHECK(sift_touched_add(&r, 1));
+	SIFT_CHECK(sift_touched_add_by(&s, SIFT_ESC_PART_ALL, 100, TopSubTransactionId));
+	SIFT_CHECK(sift_touched_add_by(&t, SIFT_ESC_PART_ALL, 102, 2));
+	SIFT_CHECK(sift_touched_add_by(&u, SIFT_ESC_PART_ALL, 100, TopSubTransactionId));
+	SIFT_CHECKF(sift_touched_staged_count() == 3 && touched_at(&s, 100) >= 0 && touched_at(&t, 102) >= 0, "the staged rows of outer subtransactions are held by their writers");
+	release_sub(3);
+	SIFT_CHECKF(sift_touched_count() == 3 && touched_at(&r, 103) < 0, "the rollback of the subtransaction let go %u rows of its parents", 3 - sift_touched_count());
+	release_sub(2);
+	SIFT_CHECKF(sift_touched_count() == 2 && touched_at(&t, 102) < 0, "the rollback of subtransaction 2 kept its row or took the top one's");
+	release_sub(TopSubTransactionId);
+	SIFT_CHECKF(sift_touched_count() == 0 && sift_touched_staged_count() == 0, "the end of the transaction left %u rows", sift_touched_count());
+	cur_sub = TopSubTransactionId;
+	cur_xid = 100;
+	sift_touched_reset();
+}
+
 int
 main(void)
 {
 	forget_by_xid(0);
 	forget_by_xid(TOUCHED_INDEXED_AT + 8);
+	staged_by_outer();
 	add_failing(TOUCHED_INDEXED_AT, 0, "the first index");
 	add_failing(96 + 1, 0, "a larger index");
 	add_failing(TOUCHED_CHUNK + 1, 0, "a chunk of rows");

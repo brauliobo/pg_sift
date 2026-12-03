@@ -136,7 +136,10 @@ extern void sift_stage_set_bulk(SiftTxnStage *st, uint32 flush_rows, uint64 budg
 /* The bytes the buffers of all partitions of a bulk stage may hold: a quarter of the maintenance memory, at least work_mem */
 extern uint64 sift_stage_bulk_budget(void);
 
-/* The host of the stage holds bytes of its own now: they count with the rows of every stage of the transaction, which together keep within twice the budget of a bulk insert */
+/*
+ * The host of the stage holds bytes of its own now: they count with the rows of every stage of the transaction, which together keep within twice the budget of a bulk insert. The other stages
+ * are written to keep it: the host may not have marked yet what it just staged in st (the row lock of an UPDATE), and st bounds its own records before it adds one.
+ */
 extern void sift_stage_host_staged(SiftTxnStage *st, uint64 bytes);
 
 /* Stages a row: routed to its partition by key (the 40 bytes of core/range.h); flushes the stage when it is over work_mem (a bulk stage: see above) */
@@ -173,6 +176,9 @@ extern bool sift_stage_cancel_tid(SiftTxnStage *st, uint64 tid);
 
 /* The addresses the snapshot sees deleted by what the transaction staged for the relation, ascending (NULL: none) */
 extern uint64 *sift_stage_dead(Relation rel, Snapshot snap, int *n);
+
+/* The records the host staged (column deltas) are written, when there are any: a read of the relation starting again sees them in place */
+extern void sift_stage_flush_host_pending(Relation rel);
 
 /* Does the transaction hold in memory, not yet written, a row at an address of lo to hi */
 extern bool sift_stage_holds_in(Relation rel, uint64 lo, uint64 hi);

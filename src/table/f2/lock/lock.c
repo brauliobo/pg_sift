@@ -808,7 +808,7 @@ stage_range(SiftRowLockEntry *e, FullTransactionId xid, uint64 bounds)
 }
 
 static bool
-set_staged(Relation rel, uint64 tid, uint32 token, uint64 bounds, FullTransactionId xid)
+set_staged(Relation rel, uint64 tid, uint32 token, uint64 bounds, FullTransactionId xid, SubTransactionId sub)
 {
 	SiftRowLockKey k = key_of(&rel->rd_locator, tid);
 	int			si = sift_rowlock_stripe_of(&k);
@@ -828,7 +828,7 @@ set_staged(Relation rel, uint64 tid, uint32 token, uint64 bounds, FullTransactio
 		{
 			sift_xact_touch();
 			sift_spec_stage(e, xid, token);
-			(void) sift_touched_add(&k, SIFT_ESC_PART_ALL);
+			(void) sift_touched_add_by(&k, SIFT_ESC_PART_ALL, XidFromFullTransactionId(xid), sub);
 		}
 		else
 			e = NULL;
@@ -842,12 +842,12 @@ set_staged(Relation rel, uint64 tid, uint32 token, uint64 bounds, FullTransactio
 }
 
 bool
-sift_tbl_rowlock_set_staged(Relation rel, uint64 tid, uint32 token) { return set_staged(rel, tid, token, 0, GetCurrentFullTransactionId()); }
+sift_tbl_rowlock_set_staged(Relation rel, uint64 tid, uint32 token) { return set_staged(rel, tid, token, 0, GetCurrentFullTransactionId(), GetCurrentSubTransactionId()); }
 
 bool
-sift_tbl_rowlock_set_staged_range(Relation rel, uint64 lo, uint64 hi, TransactionId xid)
+sift_tbl_rowlock_set_staged_range(Relation rel, uint64 lo, uint64 hi, TransactionId xid, SubTransactionId sub)
 {
-	return set_staged(rel, sift_spec_range_key(lo), 0, range_bounds(lo, hi), sift_xid_fxid_at(GetTopFullTransactionId(), xid));
+	return set_staged(rel, sift_spec_range_key(lo), 0, range_bounds(lo, hi), sift_xid_fxid_at(GetTopFullTransactionId(), xid), sub);
 }
 
 SiftRowLockEntry *

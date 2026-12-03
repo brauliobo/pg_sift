@@ -6,7 +6,7 @@
 # OF a cursor) and by an index scan a nested loop scans again, and the table and the index answer as the heap twin does.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 7
+plan 11
 node_init cs 104 "autovacuum = off
 sift.maintenance_naptime = 60000
 sift.async_maintenance = off
@@ -14,7 +14,7 @@ sift.test_create_format1 = off
 sift.test_limits = 'col_delta_max_pages=2'"
 node_start cs || bail "start failed"
 D=$(dir cs)
-sql cs "CREATE EXTENSION pg_sift" \
+sql cs "CREATE EXTENSION pg_sift_test CASCADE" \
 	"CREATE TABLE ct (id int PRIMARY KEY, k int, v1 int, v2 text) USING sift_table WITH (autovacuum_enabled = false)" \
 	"INSERT INTO ct SELECT g, g % 50, g, 'a' || g FROM generate_series(1, 2000) g" \
 	"CREATE TABLE ch AS SELECT * FROM ct" \
@@ -73,4 +73,32 @@ heap=$(sql cs "SET enable_indexscan = off" "SET enable_bitmapscan = off" "SELECT
 out=$(sql cs "SET enable_seqscan = off" "SELECT string_agg(id || ':' || v1 || ':' || length(v2), ',' ORDER BY id) FROM ci WHERE k >= 0")
 check "the index of the heap answers as the heap" test "$out" == "$heap"
 check "sift.check of the table and the index is clean" test "$(sql cs "SELECT (SELECT count(*) FROM sift.check('ct'::regclass, true)) + (SELECT count(*) FROM sift.check('ci_s'::regclass, true))")" == 0
+
+# An index read in a savepoint writes the column deltas the outer transaction staged (live when the read begins) and sees the moved rows; the moved rows are staged for the unique
+# check of other writers under the outer (sub)transaction that wrote their records, so its end, a commit or a rollback, leaves no entry of them announcing a staged insert
+for end in COMMIT ROLLBACK; do
+	t=lk_$end
+	sql cs "CREATE TABLE $t (id int PRIMARY KEY, k int, v1 int, v2 text) USING sift_table WITH (autovacuum_enabled = false)" \
+		"INSERT INTO $t SELECT g, g % 50, g, 'a' || g FROM generate_series(1, 2000) g" "SELECT sift.maintain('$t')" >/dev/null || bail "setup of $t failed"
+	sess_open cs b
+	sess_say b "BEGIN;
+UPDATE $t SET v1 = -(id - 4), v2 = repeat(chr(92 + id), 3000) WHERE id IN (5, 6, 7);
+\\echo @@staged"
+	wait_for "grep -q '@@staged' '$D/b.out'" 30 || bail "the transaction on $t did not stage: $(cat "$D/b.out")"
+	for i in 1 2 3 4 5 6; do
+		sql cs "UPDATE $t SET v2 = repeat('x$i', 1800) || id WHERE id = $((100 + i))" >/dev/null || bail "filler $i of $t failed"
+	done
+	sess_say b "SAVEPOINT s;
+SET LOCAL enable_seqscan = off;
+SET LOCAL enable_bitmapscan = off;
+SELECT 'moved_in_sub', string_agg(id || ':' || v1, ',' ORDER BY id) FROM $t WHERE id BETWEEN 5 AND 7 AND v1 < 0;
+ROLLBACK TO s;
+$end;
+\\echo @@done"
+	sess_close b
+	out=$(cat "$D/b.out")
+	check "an index read in a savepoint before a $end sees the outer updates it moved" grep -q '^moved_in_sub|5:-1,6:-2,7:-3$' "$D/b.out"
+	out=$(sql cs "SELECT sift._test_rowlock_staged()")
+	check "a $end after the flush in a savepoint leaves no row lock entry of the moved rows announcing a staged insert" test "$out" == 0
+done
 finish

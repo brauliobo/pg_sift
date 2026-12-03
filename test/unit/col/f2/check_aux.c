@@ -389,6 +389,72 @@ test_preagg(void)
 	SIFT_CHECKF(bins_refused(pa, preagg_bins_descending), "cuts of the bins that do not ascend are refused");
 }
 
+/* A schema of ncols columns sorted by sort_col: 4 bytes of header, a kind for each column (padded to 2 bytes), the sort column and its flags, then (ids) the identities 8-aligned */
+#define SCHEMA_MAX	64
+
+static uint64
+schema_of(uint8 *b, uint16 ncols, uint16 sort_col, bool ids)
+{
+	uint16		hdr[2] = {ncols, 1 | (ids ? SIFT_SCHEMA_EXT_ATTNUM : 0)};
+	uint64		off = (4 + (uint64) ncols + 1) & ~(uint64) 1;
+
+	memset(b, 0, SCHEMA_MAX);
+	memcpy(b, hdr, sizeof(hdr));
+	memset(b + 4, SIFT_CELL_INT, ncols);
+	memcpy(b + off, &sort_col, sizeof(sort_col));
+	off += 3;
+	return ids ? ((off + 7) & ~(uint64) 7) + ncols * sizeof(SiftPartColIdentity) : off;
+}
+
+/* The schema as given, cut by shrink bytes, in an exact-size heap copy: NULL when it is accepted (s->ids then points into freed bytes), else what is wrong with it */
+static const char *
+schema_err(uint16 ncols, uint16 sort_col, bool ids, uint64 shrink, SiftAuxSchema *s)
+{
+	uint8		b[SCHEMA_MAX];
+	uint64		len = schema_of(b, ncols, sort_col, ids) - shrink;
+	uint8	   *buf = malloc(len);
+	const char *err;
+
+	memcpy(buf, b, len);
+	err = sift_aux_schema(&part, buf, len, s);
+	free(buf);
+	return err;
+}
+
+/* SEC_SCHEMA of a part of the two columns of the test part: a sort column past the columns of the schema or of the part (a column dropped since, or damage) is refused, never read */
+static void
+test_schema(void)
+{
+	static const struct
+	{
+		const char *what;
+		uint16		ncols;
+		uint16		sort_col;
+		bool		ids;
+		uint64		shrink;
+		const char *want;
+	}			cases[] = {
+		{"a sort column past its columns", 2, 2, false, 0, "does not have"},
+		{"a sort column far past its columns", 2, 0xFFFF, true, 0, "does not have"},
+		{"a sort column of its own past the columns of the part", 3, 2, false, 0, "does not have"},
+		{"cut in its sort flags", 2, 1, false, 1, "sort columns"},
+		{"cut in its header", 2, 1, false, 6, "header"},
+		{"cut in its identities", 2, 1, true, 1, "identities"},
+	};
+	SiftAuxSchema s;
+	const char *err;
+
+	err = schema_err(2, 1, false, 0, &s);
+	SIFT_CHECKF(err == NULL && s.ncols == 2 && s.nsort == 1 && s.sort_cols[0] == 1 && s.ids == NULL, "a column index schema is read: %s", err);
+	err = schema_err(2, 0, true, 0, &s);
+	SIFT_CHECKF(err == NULL && s.sort_cols[0] == 0 && s.ids != NULL, "a sift_table schema is read with its identities: %s", err);
+	for (int i = 0; i < lengthof(cases); i++)
+	{
+		err = schema_err(cases[i].ncols, cases[i].sort_col, cases[i].ids, cases[i].shrink, &s);
+		SIFT_CHECKF(err != NULL && strstr(err, cases[i].want) != NULL, "a schema %s is not refused for %s: %s", cases[i].what, cases[i].want, err);
+	}
+}
+
 static void
 test_range_within(void)
 {
@@ -407,6 +473,7 @@ main(void)
 	test_vers_absent();
 	test_point();
 	test_preagg();
+	test_schema();
 	test_range_within();
 	return sift_check_summary();
 }

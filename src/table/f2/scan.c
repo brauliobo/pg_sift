@@ -479,6 +479,7 @@ sift_tbl_f2_scan_rescan(TableScanDesc scan, struct ScanKeyData *key pg_attribute
 	SiftTblF2Scan *s = (SiftTblF2Scan *) scan;
 
 	scan_release(s);
+	sift_stage_flush_host_pending(scan->rs_rd);
 	s->started = false;
 	s->span_lo = 0;
 	s->span_hi = s->total;

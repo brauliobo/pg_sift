@@ -60,7 +60,7 @@ SIFT_BACKEND_LOCAL uint32 nowners = 0,
 			capowners = 0,
 			last_owner = 0;
 
-/* The subtransactions that hold rows, outermost first: the one that locks or ends is the last, as nothing locks while a subtransaction it began runs */
+/* The subtransactions that hold rows, outermost first: the one that ends is the last, as nothing ends while a subtransaction it began runs */
 SIFT_BACKEND_LOCAL SubList *subs = NULL;
 SIFT_BACKEND_LOCAL uint32 nsubs = 0,
 			capsubs = 0;
@@ -247,12 +247,15 @@ sub_list(SubTransactionId sub)
 	return NULL;
 }
 
+/* The list of sub, made in its place among the others: a staged row is held by the subtransaction that wrote it, which may be an outer one of the one running */
 static SubList *
 sub_list_for_add(SubTransactionId sub)
 {
-	if (nsubs > 0 && subs[nsubs - 1].sub == sub)
-		return &subs[nsubs - 1];
-	SIFT_INVARIANT(nsubs == 0 || subs[nsubs - 1].sub < sub, "a row lock was taken in subtransaction %u while one that began later holds rows", (unsigned) sub);
+	SubList    *l = sub_list(sub);
+	uint32		at = nsubs;
+
+	if (l != NULL)
+		return l;
 	if (nsubs == capsubs)
 	{
 		/* check-memory: allow the subtransactions that hold rows are bounded by the nesting of the transaction, which max_stack_depth bounds */
@@ -261,8 +264,12 @@ sub_list_for_add(SubTransactionId sub)
 		subs = subs == NULL ? MemoryContextAlloc(sift_rowlock_txn_cx(), sizeof(SubList) * cap) : repalloc(subs, sizeof(SubList) * cap);
 		capsubs = cap;
 	}
-	subs[nsubs] = (SubList) {sub, -1};
-	return &subs[nsubs++];
+	while (at > 0 && subs[at - 1].sub > sub)
+		at--;
+	memmove(&subs[at + 1], &subs[at], sizeof(SubList) * (nsubs - at));
+	subs[at] = (SubList) {sub, -1};
+	nsubs++;
+	return &subs[at];
 }
 
 static void
@@ -308,8 +315,12 @@ relink_moved(uint32 i)
 bool
 sift_touched_add(const SiftRowLockKey *k, uint64 part_id)
 {
-	SubTransactionId sub = GetCurrentSubTransactionId();
-	TransactionId xid = GetCurrentTransactionId();
+	return sift_touched_add_by(k, part_id, GetCurrentTransactionId(), GetCurrentSubTransactionId());
+}
+
+bool
+sift_touched_add_by(const SiftRowLockKey *k, uint64 part_id, TransactionId xid, SubTransactionId sub)
+{
 	uint32		n = ntouched + 1;
 	uint32		owner;
 

@@ -588,17 +588,17 @@ sift_stage_bulk_budget(void)
 }
 
 /*
- * The stage of the transaction that holds the most memory and anything to write is written; one of a file its relation no longer has, or of a relation the quarantine keeps from writes, goes,
+ * The stage of the transaction, keep aside, that holds the most memory and anything to write is written; one of a file its relation no longer has, or of a relation the quarantine keeps from writes, goes,
  * as it would at the commit
  */
 static void
-flush_largest(void)
+flush_largest(const SiftTxnStage *keep)
 {
 	SiftTxnStage *big = NULL;
 	Relation	rel;
 
 	foreach_ptr(SiftTxnStage, st, stages)
-		if (stage_holds(st) && (big == NULL || st->mem_bytes + st->host_mem > big->mem_bytes + big->host_mem))
+		if (st != keep && stage_holds(st) && (big == NULL || st->mem_bytes + st->host_mem > big->mem_bytes + big->host_mem))
 			big = st;
 	if (big == NULL)
 		return;
@@ -613,7 +613,7 @@ flush_largest(void)
 
 /* The stages of the transaction (partitions of a table, their indexes) hold twice the budget of a bulk insert at most: the largest are written down to half, while a write frees memory */
 static void
-bound_stages(void)
+bound_stages(const SiftTxnStage *keep)
 {
 	uint64		budget = 2 * sift_stage_bulk_budget();
 
@@ -622,7 +622,7 @@ bound_stages(void)
 	for (uint64 before = UINT64_MAX; stages_mem > budget / 2 && stages_mem < before;)
 	{
 		before = stages_mem;
-		flush_largest();
+		flush_largest(keep);
 	}
 }
 
@@ -630,7 +630,7 @@ void
 sift_stage_host_staged(SiftTxnStage *st, uint64 bytes)
 {
 	host_mem_set(st, bytes);
-	bound_stages();
+	bound_stages(st);
 }
 
 /* A transaction of an index over a heap whose rows alone fill work_mem loads rows, it does not trickle them in: its stage writes them as parts, as the stage of a bulk insert does */
@@ -658,7 +658,7 @@ stage_row(Relation rel, SiftTxnStage *st, SiftStagePart *p, const uint8 *key, ui
 	}
 	else if (sift_stage_mem(st) >= (uint64) work_mem * 1024)
 		sift_stage_flush(rel);
-	bound_stages();
+	bound_stages(NULL);
 }
 
 void
@@ -893,6 +893,15 @@ const SiftTxnStage *
 sift_stage_peek(Relation rel)
 {
 	return stage_of(rel);
+}
+
+void
+sift_stage_flush_host_pending(Relation rel)
+{
+	const SiftTxnStage *st = stage_of(rel);
+
+	if (st != NULL && st->host_pending > 0)
+		sift_stage_flush(rel);
 }
 
 uint64 *
