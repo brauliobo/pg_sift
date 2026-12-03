@@ -300,3 +300,6 @@ CREATE FUNCTION sift._test_f2_part_versions(rel regclass, OUT part_gen int8, OUT
 -- src/bm25/segment/test.c: opt-in in-place Format 2.1 (1.10) upgrade for BM25 indexes
 CREATE FUNCTION sift._test_bm25_upgrade_format(index regclass) RETURNS bool
 	AS 'MODULE_PATHNAME', 'sift_test_bm25_upgrade_format' LANGUAGE C STRICT;
+-- src/col/f2/track.c: thin wrapper for sift_f2_track_seal_step(regclass, bool, timestamptz)
+CREATE FUNCTION sift._test_f2_track_seal_step(index regclass, allow_rearm bool, enqueued_at timestamptz) RETURNS text
+	AS 'MODULE_PATHNAME', 'sift_test_f2_track_seal_step_at' LANGUAGE C;

@@ -759,7 +759,17 @@ sift_f2_track_reconcile(Relation index)
 #include "utils/builtins.h"
 #include "core/catname.h"
 
+static const char *
+track_seal_step_name(SiftMaintStep step)
+{
+	return step == SIFT_MSTEP_BUSY ? "busy" :
+		step == SIFT_MSTEP_DONE ? "done" :
+		step == SIFT_MSTEP_MORE ? "more" :
+		step == SIFT_MSTEP_GONE ? "gone" : "other";
+}
+
 PG_FUNCTION_INFO_V1(sift_test_f2_track_seal_step);
+PG_FUNCTION_INFO_V1(sift_test_f2_track_seal_step_at);
 
 Datum
 sift_test_f2_track_seal_step(PG_FUNCTION_ARGS)
@@ -769,11 +779,32 @@ sift_test_f2_track_seal_step(PG_FUNCTION_ARGS)
 	Relation	index = index_open(sift_rel_must_exist(idxoid), AccessShareLock);
 	TimestampTz enqueued_at = age_sec >= 0 ? GetCurrentTimestamp() - age_sec * USECS_PER_SEC : 0;
 	SiftMaintStep step = sift_f2_track_seal_step(index, false, enqueued_at);
-	const char *name = step == SIFT_MSTEP_BUSY ? "busy" :
-		step == SIFT_MSTEP_DONE ? "done" :
-		step == SIFT_MSTEP_MORE ? "more" : "other";
 
 	index_close(index, AccessShareLock);
-	PG_RETURN_TEXT_P(cstring_to_text(name));
+	PG_RETURN_TEXT_P(cstring_to_text(track_seal_step_name(step)));
+}
+
+/* Thin SQL wrapper for sift_f2_track_seal_step(regclass, bool, timestamptz). */
+Datum
+sift_test_f2_track_seal_step_at(PG_FUNCTION_ARGS)
+{
+	Oid			idxoid;
+	Oid			heapid;
+	Relation	heap = NULL;
+	Relation	index;
+	SiftMaintStep step;
+
+	if (PG_ARGISNULL(0) || PG_ARGISNULL(1))
+		PG_RETURN_NULL();
+	idxoid = sift_rel_must_exist(PG_GETARG_OID(0));
+	heapid = IndexGetRelation(idxoid, true);
+	if (OidIsValid(heapid))
+		heap = try_table_open(heapid, AccessShareLock);
+	index = index_open(idxoid, AccessShareLock);
+	step = sift_f2_track_seal_step(index, PG_GETARG_BOOL(1), PG_ARGISNULL(2) ? 0 : PG_GETARG_TIMESTAMPTZ(2));
+	index_close(index, AccessShareLock);
+	if (heap != NULL)
+		table_close(heap, AccessShareLock);
+	PG_RETURN_TEXT_P(cstring_to_text(track_seal_step_name(step)));
 }
 #endif
