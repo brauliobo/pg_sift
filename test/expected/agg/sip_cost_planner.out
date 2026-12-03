@@ -249,6 +249,7 @@ EXPLAIN (COSTS OFF) SELECT count(*) FROM shrink_tbl WHERE k1 > 10;
 DISCARD ALL;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 DELETE FROM shrink_tbl WHERE id > 500;
 VACUUM (FREEZE, ANALYZE) shrink_tbl;
 SELECT count(*) FROM shrink_tbl WHERE k2 > 10;

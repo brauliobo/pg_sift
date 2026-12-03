@@ -76,11 +76,11 @@ pred_eq_high_card	-	single:f:cost
 pred_in_list_status	Sift Aggregate	single:t
 pred_range_amount	-	single:f:cost
 pred_null_heavy	Sift Aggregate	single:t
-pred_like_prefix	-	single:f:cost
+pred_like_prefix	Sift Aggregate	single:t
 pred_like_suffix	Sift Aggregate	single:t
 pred_like_contains	Sift Aggregate	single:t
-pred_ilike	-	single:f:cost
-pred_regex	-	single:f:cost
+pred_ilike	Sift Aggregate	single:t
+pred_regex	Sift Aggregate	single:t
 pred_jsonb_contains	-	single:f:where
 pred_jsonb_contains_not_true	-	single:f:where
 agg_jsonb_contains_case_pivot	-	single:f:aggregate
@@ -371,7 +371,7 @@ having_ungrouped_no_rows	-	single:f:cost
 having_key_only	Sift Aggregate	single:t
 having_key_and_count	Sift Aggregate	single:t
 having_where_and_having	Sift Aggregate	single:t
-having_text_key_count	-	single:f:cost
+having_text_key_count	Sift Aggregate	single:t
 having_date_key_count	Sift Aggregate	single:t
 having_top_n	Sift Aggregate	single:t
 having_with_ties	Sift Aggregate	single:t
