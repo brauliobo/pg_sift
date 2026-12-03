@@ -294,17 +294,15 @@ roll_day_to_month(const SiftScopeBuild *b)
 	return has_time(b) && b->spec.shape.ndims == 0 && b->spec.shape.nrollups == 0 && b->spec.shape.ndsets == 0;
 }
 
-static void
-write_l1_node(SiftScopeBuild *b, KeyAcc *k)
+void
+sift_sbld_encode_l1_node(SiftScopeBuild *b, KeyAcc *k, NodeRec *n, StringInfo blk)
 {
-	NodeRec		n;
-	SiftScopeL1Node *d = &n.d;
-	StringInfoData blk;
+	SiftScopeL1Node *d = &n->d;
 	bool		has_members = !k->members_unknown;
 	bool		excl = k->l1_excl != NULL && k->l1_excl->all.row_count > 0;
 
-	memset(&n, 0, sizeof(n));
-	initStringInfo(&blk);
+	memset(n, 0, sizeof(*n));
+	initStringInfo(blk);
 	d->flags = k->impure ? SIFT_L1_HAS_IMPURE : SIFT_L1_ALL_PURE;
 	d->member_lo = k->mlo;
 	d->member_hi = k->mhi;
@@ -315,18 +313,27 @@ write_l1_node(SiftScopeBuild *b, KeyAcc *k)
 	if (roll_day_to_month(b) && k->l1_days.n > 0)
 		sift_smonth_from_days(&k->l1_months, b->spec.shape, &k->l1_days);
 	sift_smonth_sort(&k->l1_months);
-	sift_l1_encode(&blk, d, k->refs, k->nrefs, has_members ? k->members : NULL, has_members ? k->nmembers : 0, &k->l1_all, &k->l1_months, &k->l1_days,
+	sift_l1_encode(blk, d, k->refs, k->nrefs, has_members ? k->members : NULL, has_members ? k->nmembers : 0, &k->l1_all, &k->l1_months, &k->l1_days,
 				   excl ? &k->l1_excl->all : NULL, excl ? &k->l1_excl->months : NULL, excl ? &k->l1_excl->days : NULL);
 	k->has_null_time |= b->spec.time_leaf >= 0 && !sift_scope_months_cover(&k->l1_months, d->row_count);
-	n.block_off = b->l1pool.len;
-	n.block_len = blk.len;
-	sift_scpool_append(&b->l1pool, blk.data, blk.len);
-	pfree(blk.data);
-	n.pm_ord = k->ord;
-	n.first_arrival = k->first_arrival;
-	node_append(b, &n);
+	n->block_len = blk->len;
+	n->pm_ord = k->ord;
+	n->first_arrival = k->first_arrival;
 	b->stats.l1_flushes++;
 	k->member_total += d->member_count;
+}
+
+static void
+write_l1_node(SiftScopeBuild *b, KeyAcc *k)
+{
+	NodeRec		n;
+	StringInfoData blk;
+
+	sift_sbld_encode_l1_node(b, k, &n, &blk);
+	n.block_off = b->l1pool.len;
+	sift_scpool_append(&b->l1pool, blk.data, blk.len);
+	pfree(blk.data);
+	node_append(b, &n);
 }
 
 static void
@@ -378,11 +385,8 @@ open_node_reset(SiftScopeBuild *b, KeyAcc *k, bool release)
  * node go back to the allocator (an eviction wants the bytes back; a full node is followed by another that fills the same arrays)
  */
 void
-sift_sbld_flush_l1(SiftScopeBuild *b, KeyAcc *k, bool release)
+sift_sbld_fold_l1_to_l2(SiftScopeBuild *b, KeyAcc *k)
 {
-	if (k->nrefs == 0)
-		return;
-	write_l1_node(b, k);
 	sift_scube_merge(&k->l2_all, &k->l1_all, NULL);
 	sift_smonth_merge(&k->l2_months, b->spec.shape, &k->l1_months, NULL);
 	sift_sday_merge(&k->l2_days, b->spec.shape, &k->l1_days, NULL);
@@ -399,6 +403,15 @@ sift_sbld_flush_l1(SiftScopeBuild *b, KeyAcc *k, bool release)
 		sift_smonth_merge(&k->excl->months, b->spec.shape, &k->l1_excl->months, NULL);
 		sift_sday_merge(&k->excl->days, b->spec.shape, &k->l1_excl->days, NULL);
 	}
+}
+
+void
+sift_sbld_flush_l1(SiftScopeBuild *b, KeyAcc *k, bool release)
+{
+	if (k->nrefs == 0)
+		return;
+	write_l1_node(b, k);
+	sift_sbld_fold_l1_to_l2(b, k);
 	open_node_reset(b, k, release);
 }
 

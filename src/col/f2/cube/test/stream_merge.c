@@ -8,6 +8,7 @@
 
 #ifdef SIFT_TESTING
 
+#include "core/cmp.h"
 #include "core/memtrack.h"
 #include "col/f2/cube/emit_stream.h"
 #include "col/f2/cube/ent_month_int.h"
@@ -652,6 +653,311 @@ check_coalescing_modes(TCheck *t, uint32 *same_before, uint32 *same_after,
 	sift_spm_free(pm);
 }
 
+/* Configure TWorld with production shape: dims + 2 rollups + minmax + days, ndsets = 0 (deferred l1_rows) */
+static void
+tw_apply_prod_shape(TWorld *w, bool sparse_excl)
+{
+	w->shape.nrollups = 2;
+	w->shape.rollup[0] = (SiftScopeRollupDef) {2, {0, 1}};
+	w->shape.rollup[1] = (SiftScopeRollupDef) {1, {1}};
+	w->shape.ndsets = 0;
+	w->shape.minmax = true;
+	for (uint32 gi = 0; gi < w->ngran; gi++)
+	{
+		TGran	   *g = &w->g[gi];
+		SiftScopeRows r;
+
+		if (sparse_excl && w->spec.null_filtered)
+			for (uint32 i = 0; i < g->n; i++)
+				g->soft[i] = ((gi + i) % 37 == 0) ? 1 : 0;
+		sift_scube_free(&g->cube);
+		sift_smonth_free(&g->months);
+		sift_sday_free(&g->days);
+		tw_gran_rows_of(g, &r);
+		sift_scube_init(&g->cube, w->shape);
+		sift_smonth_init(&g->months);
+		sift_sday_init(&g->days);
+		sift_scube_add_rows(&g->cube, &r, NULL, g->n, NULL);
+		sift_smonth_add_rows(&g->months, w->shape, &r, NULL, g->n, NULL);
+		sift_sday_add_rows(&g->days, w->shape, &r, NULL, g->n, NULL);
+	}
+}
+
+static bool
+day_cube_matches_month(const SiftScopeCubeAcc *day, const SiftScopeCubeAcc *mo)
+{
+	if (day->row_count != mo->row_count || day->has_time != mo->has_time)
+		return false;
+	if (day->has_time && (day->time_min != mo->time_min || day->time_max != mo->time_max))
+		return false;
+	for (uint32 m = 0; m < mo->shape.nmeas; m++)
+	{
+		const SiftScopeLeafAgg *x = &day->leaf[m],
+				   *y = &mo->leaf[m];
+		bool		has = mo->row_count > y->nnull;
+
+		if (x->nnull != y->nnull || x->sum != y->sum || sift_f8_cmp(x->sum_f, y->sum_f) != 0)
+			return false;
+		if (has && (x->min != y->min || x->max != y->max))
+			return false;
+	}
+	return true;
+}
+
+/* Exact batched single-pass parity check for DUAL_EXCL scopes: live all-time/months/dayblocks + SEC_SCOPE_EXCL */
+static void
+check_dual_excl_meta(TCheck *t, const TWorld *w, const SiftScopeMeta *m, SiftScopePairMap *pm, const char *label)
+{
+	const uint32 batch = 32;
+	uint32		present_keys = 0;
+	int32		m0 = sift_scope_month_of(T0_USEC) - 1;
+	int32		m1 = m0 + (int32) w->spec.months + 3;
+	MemoryContext chk_cx = sift_mem_allocset_create(CurrentMemoryContext, "test dual excl check");
+
+	for (uint32 base = 0; base < pm->nkeys; base += batch)
+	{
+		uint32		cnt = Min(batch, pm->nkeys - base);
+		MemoryContext old_cx = MemoryContextSwitchTo(chk_cx);
+		SiftScopeCubeAcc *l_all = palloc0(sizeof(*l_all) * cnt),
+				   *e_all = palloc0(sizeof(*e_all) * cnt);
+		SiftScopeMonthTable *l_mo = palloc0(sizeof(*l_mo) * cnt),
+				   *e_mo = palloc0(sizeof(*e_mo) * cnt);
+
+		for (uint32 j = 0; j < cnt; j++)
+		{
+			sift_scube_init(&l_all[j], w->shape);
+			sift_scube_init(&e_all[j], w->shape);
+			sift_smonth_init(&l_mo[j]);
+			sift_smonth_init(&e_mo[j]);
+		}
+		for (uint32 gi = 0; gi < w->ngran; gi++)
+		{
+			const TGran *g = &w->g[gi];
+			SiftScopeRows r;
+			SiftScopeDictMap map = {{w->dmap[g->part]}, {TW_NSTR}};
+
+			if (g->retired)
+				continue;
+			tw_gran_rows_of(g, &r);
+			for (uint32 ri = 0; ri < g->n; ri++)
+			{
+				uint64		lo,
+							hi;
+				bool		is_excl = w->spec.null_filtered && g->soft[ri];
+
+				if (g->mnull[ri] || !sift_spm_find(pm, g->member[ri], &lo, &hi))
+					continue;
+				for (uint64 q = lo; q < hi; q++)
+				{
+					uint32		ord = pm->key_ordinals[q];
+
+					if (ord < base || ord >= base + cnt)
+						continue;
+					sift_scube_add_row(is_excl ? &e_all[ord - base] : &l_all[ord - base], &r, ri, &map);
+					if (!g->tnull[ri])
+						sift_smonth_add_rows(is_excl ? &e_mo[ord - base] : &l_mo[ord - base],
+											 w->shape, &r, &ri, 1, &map);
+				}
+			}
+		}
+		for (uint32 j = 0; j < cnt; j++)
+		{
+			int64		key = pm->scope_keys[base + j];
+			const SiftScopeL2Root *r = sift_scope_l2_find(m, key, &(SiftScopeL2Root) {0});
+			bool		has_live = l_all[j].row_count > 0;
+			bool		has_excl = e_all[j].row_count > 0;
+			uint32		ord;
+			SiftScopeCubeAcc got;
+
+			TCHK(t, (has_live || has_excl) == (r != NULL),
+				 "%s: key %lld %s (live=%d excl=%d)", label, (long long) key,
+				 r != NULL ? "present" : "missing", has_live, has_excl);
+			if (r == NULL)
+				continue;
+			present_keys++;
+			ord = sift_scope_root_ordinal(m, r);
+			TCHK(t, r->row_count == l_all[j].row_count,
+				 "%s: key %lld rows=%llu want=%llu", label, (long long) key,
+				 (unsigned long long) r->row_count, (unsigned long long) l_all[j].row_count);
+			if (has_live)
+			{
+				TCHK(t, sift_scope_key_cube(m, r, SIFT_SCOPE_NO_MONTH, &got) && sift_scube_equal(&got, &l_all[j]),
+					 "%s: key %lld live all-time cube differs", label, (long long) key);
+				sift_scube_free(&got);
+			}
+			{
+				bool		eg = sift_scope_excl_cube(m, ord, SIFT_SCOPE_NO_MONTH, &got);
+
+				TCHK(t, eg == has_excl, "%s: key %lld excl all-time presence", label, (long long) key);
+				if (eg && has_excl)
+					TCHK(t, sift_scube_equal(&got, &e_all[j]), "%s: key %lld excl all-time cube differs", label, (long long) key);
+				if (eg)
+					sift_scube_free(&got);
+			}
+			for (int32 mo = m0; mo < m1; mo++)
+			{
+				const SiftScopeCubeAcc *lm = sift_smonth_find(&l_mo[j], mo);
+				const SiftScopeCubeAcc *em = sift_smonth_find(&e_mo[j], mo);
+				bool		gh = sift_scope_key_cube(m, r, mo, &got);
+
+				TCHK(t, (lm != NULL) == gh, "%s: key %lld month %d live presence", label, (long long) key, mo);
+				if (lm != NULL && gh)
+				{
+					int32		dlo = sift_scope_day_of(sift_scope_month_start(mo));
+					int32		dhi = sift_scope_day_of(sift_scope_month_end(mo)) - 1;
+					SiftScopeCubeAcc dgot;
+					bool		dh = sift_scope_key_dayrange_cube(m, ord, dlo, dhi, &dgot);
+
+					TCHK(t, sift_scube_equal(&got, lm), "%s: key %lld month %d live cube differs", label, (long long) key, mo);
+					TCHK(t, dh && day_cube_matches_month(&dgot, lm),
+						 "%s: key %lld month %d dayblock cube differs", label, (long long) key, mo);
+					if (dh)
+						sift_scube_free(&dgot);
+				}
+				if (gh)
+					sift_scube_free(&got);
+
+				gh = sift_scope_excl_cube(m, ord, mo, &got);
+				TCHK(t, (em != NULL) == gh, "%s: key %lld month %d excl presence", label, (long long) key, mo);
+				if (em != NULL && gh)
+					TCHK(t, sift_scube_equal(&got, em), "%s: key %lld month %d excl cube differs", label, (long long) key, mo);
+				if (gh)
+					sift_scube_free(&got);
+			}
+		}
+		MemoryContextSwitchTo(old_cx);
+		MemoryContextReset(chk_cx);
+	}
+	MemoryContextDelete(chk_cx);
+	TCHK(t, m->hdr.nkeys == present_keys, "%s: nkeys=%u want %u", label, m->hdr.nkeys, present_keys);
+}
+
+/* 5. Multi-key deferred-l1_rows build_end O(1 key) RAM bound + streaming L1 coalescing parity */
+static void
+check_build_end_multikey_mem(TCheck *t, uint64 *out_pre_end, uint64 *out_end_peak, uint64 *out_coal_peak)
+{
+	/* 5a. 512 keys with dims, rollups, 36 months/days, ndsets=0 (deferred l1_rows) & sparse DUAL_EXCL under 16 MiB budget */
+	{
+		TWorldSpec	ws = {
+			.nmembers = 512, .maxrows = 240, .granule_rows = 256, .nparts = 4,
+			.months = 36, .nkeys = 512, .keys_per_member = 4, .null_filtered = true
+		};
+		TWorld		w;
+		SiftScopePairMap *pm;
+		SiftScopeBuildSpec spec;
+		SiftScopePool out_pool;
+		SiftScopeWrite out_wr;
+		SiftScopeBuildStats st = {0};
+		SiftScopeMeta m;
+		SiftScopeSection out_sec;
+		MemoryContext build_cx,
+					old_cx;
+		SiftScopeBuild *b;
+		SiftScopeGranSource src;
+		uint64		pre_end = 0,
+					end_peak = 0;
+
+		tw_gen(&w, t, &ws);
+		tw_apply_prod_shape(&w, true);
+		pm = tw_pm(&w);
+		sift_scpool_init(&out_pool, CurrentMemoryContext, 64 * 1024);
+		out_wr = (SiftScopeWrite) {.append = sift_scpool_write_cb, .arg = &out_pool, .read = sift_scpool_read};
+		tw_spec(&w, &spec, 0);
+		spec.flags = (spec.flags & ~SIFT_SMETA_NULL_FILTERED) | SIFT_SMETA_DUAL_EXCL;
+		spec.mem_budget = 16 * 1024 * 1024;
+		spec.pool_limit = 64 * 1024;
+		spec.output = &out_wr;
+		spec.end_peak_bytes = &end_peak;
+
+		old_cx = CurrentMemoryContext;
+		build_cx = sift_mem_allocset_create(old_cx, "test build_end multikey");
+		MemoryContextSwitchTo(build_cx);
+		b = sift_scope_build_begin(&spec, pm);
+		MemoryContextSwitchTo(old_cx);
+		src = tw_source(&w);
+		tw_dict_maps(&w, b);
+		w.cur_pm = pm;
+		for (uint32 p = 0; p < w.nparts; p++)
+		{
+			uint32		base = sift_scope_build_add_part(b, w.part_gen[p], w.part_n[p]);
+
+			for (uint32 gi = 0; gi < w.part_n[p]; gi++)
+				sift_scope_build_on_granule(b, &src, base + gi);
+		}
+		pre_end = (uint64) MemoryContextMemAllocated(build_cx, true);
+		sift_scope_build_end(b, NULL, &st);
+		MemoryContextDelete(build_cx);
+
+		*out_pre_end = pre_end;
+		*out_end_peak = end_peak;
+		OUTL(t, "build_end_5a pre_end=%llu end_peak=%llu delta=%lld peak_live=%llu evictions=%llu l1_flushes=%llu l2_spills=%llu pure=%llu impure=%llu",
+			 (unsigned long long) pre_end, (unsigned long long) end_peak,
+			 (long long) end_peak - (long long) pre_end,
+			 (unsigned long long) st.peak_live, (unsigned long long) st.evictions,
+			 (unsigned long long) st.l1_flushes, (unsigned long long) st.l2_spills,
+			 (unsigned long long) st.pure, (unsigned long long) st.impure);
+		TCHK(t, end_peak > 0 && end_peak < 2 * spec.mem_budget,
+			 "build_end_multikey: end_peak=%llu >= 2*budget (%llu)",
+			 (unsigned long long) end_peak, (unsigned long long) (2 * spec.mem_budget));
+		TCHK(t, end_peak <= pre_end + 4 * 1024 * 1024,
+			 "build_end_multikey: end_peak=%llu spiked >4 MiB above pre_end=%llu",
+			 (unsigned long long) end_peak, (unsigned long long) pre_end);
+
+		out_sec = sift_scpool_section(&out_pool);
+		TCHK(t, sift_scope_meta_open_range(&m, &out_sec, 0), "build_end_multikey: meta opens");
+		check_dual_excl_meta(t, &w, &m, pm, "build_end_multikey");
+		sift_scope_meta_close(&m);
+		sift_scpool_close(&out_pool);
+		sift_spm_free(pm);
+		tw_free(&w);
+	}
+
+	/* 5b. Eviction + streaming L1 coalescing with final open L1 node under tiny budget */
+	{
+		TWorldSpec	ws = {
+			.nmembers = 96, .maxrows = 120, .granule_rows = 128, .nparts = 4,
+			.months = 18, .nkeys = 16, .keys_per_member = 4, .null_filtered = true
+		};
+		TWorld		w;
+		SiftScopePairMap *pm;
+		SiftScopeBuildSpec spec;
+		SiftScopePool out_pool;
+		SiftScopeWrite out_wr;
+		SiftScopeBuildStats st = {0};
+		SiftScopeMeta m;
+		SiftScopeSection out_sec;
+		uint64		coal_peak = 0;
+
+		tw_gen(&w, t, &ws);
+		tw_apply_prod_shape(&w, false);
+		pm = tw_pm(&w);
+		sift_scpool_init(&out_pool, CurrentMemoryContext, 32 * 1024);
+		out_wr = (SiftScopeWrite) {.append = sift_scpool_write_cb, .arg = &out_pool, .read = sift_scpool_read};
+		tw_spec(&w, &spec, 0);
+		spec.flags = (spec.flags & ~SIFT_SMETA_NULL_FILTERED) | SIFT_SMETA_DUAL_EXCL;
+		spec.mem_budget = 256 * 1024;
+		spec.pool_limit = 32 * 1024;
+		spec.output = &out_wr;
+		spec.end_peak_bytes = &coal_peak;
+
+		tw_build(&w, &spec, pm, true, NULL, &st);
+		*out_coal_peak = coal_peak;
+		TCHK(t, st.evictions > 0, "build_end_coal: expected evictions > 0");
+		TCHK(t, coal_peak > 0 && coal_peak < 4 * 1024 * 1024,
+			 "build_end_coal: coal_peak=%llu >= 4 MiB", (unsigned long long) coal_peak);
+
+		out_sec = sift_scpool_section(&out_pool);
+		TCHK(t, sift_scope_meta_open_range(&m, &out_sec, 0), "build_end_coal: meta opens");
+		TCHK(t, m.hdr.nl1_nodes <= st.l1_flushes,
+			 "build_end_coal: nl1_nodes=%u > l1_flushes=%llu", m.hdr.nl1_nodes, (unsigned long long) st.l1_flushes);
+		check_dual_excl_meta(t, &w, &m, pm, "build_end_coal");
+		sift_scope_meta_close(&m);
+		sift_scpool_close(&out_pool);
+		sift_spm_free(pm);
+		tw_free(&w);
+	}
+}
+
 void
 scope_scenario_stream_merge(TCheck *t)
 {
@@ -659,7 +965,10 @@ scope_scenario_stream_merge(TCheck *t)
 				peak_4x = 0,
 				em_1x = 0,
 				em_4x = 0,
-				acc_peak = 0;
+				acc_peak = 0,
+				be_pre = 0,
+				be_peak = 0,
+				be_coal = 0;
 	uint32		same_before = 0,
 				same_after = 0,
 				bloom_or_nodes = 0,
@@ -669,11 +978,13 @@ scope_scenario_stream_merge(TCheck *t)
 	check_emout_pool_scale(t, &em_1x, &em_4x);
 	check_ent_month_budget_guard(t, &acc_peak);
 	check_coalescing_modes(t, &same_before, &same_after, &bloom_or_nodes, &range_fb_nodes);
-	OUTL(t, "stream_merge merge_peak_1x=%llu merge_peak_4x=%llu emout_peak_1x=%llu emout_peak_4x=%llu em_acc_peak=%llu coal_same=%u->%u bloom_or=%u range_fb=%u",
+	check_build_end_multikey_mem(t, &be_pre, &be_peak, &be_coal);
+	OUTL(t, "stream_merge merge_peak_1x=%llu merge_peak_4x=%llu emout_peak_1x=%llu emout_peak_4x=%llu em_acc_peak=%llu coal_same=%u->%u bloom_or=%u range_fb=%u build_end_pre=%llu build_end_peak=%llu build_end_coal_peak=%llu",
 		 (unsigned long long) peak_1x, (unsigned long long) peak_4x,
 		 (unsigned long long) em_1x, (unsigned long long) em_4x,
 		 (unsigned long long) acc_peak,
-		 same_before, same_after, bloom_or_nodes, range_fb_nodes);
+		 same_before, same_after, bloom_or_nodes, range_fb_nodes,
+		 (unsigned long long) be_pre, (unsigned long long) be_peak, (unsigned long long) be_coal);
 }
 
 #endif							/* SIFT_TESTING */
