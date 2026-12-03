@@ -78,12 +78,17 @@ sift_part_read_tids(Relation rel, const SiftPart *part, const SiftGranuleDesc *d
 }
 
 int
-sift_del_locate(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, const SiftPendDelRec *recs, int n, bool *done, SiftDvMark **marks, const SiftDv *base,
+sift_del_locate(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, const SiftPendDelRec *recs, int n, bool *done, SiftDvMark **marks, const SiftDvImage *base,
 				const struct SiftCdRemapMap *rm)
 {
 	located = n;
 	*marks = NULL;
 	return 0;
+}
+
+void
+sift_xid_horizon_init(SiftXidHorizonCache *c, FullTransactionId horizon)
+{
 }
 
 /* A vector whose granules hold every row dead, the even rows of which were dead at the read */
@@ -113,7 +118,7 @@ delta_of_inputs(void)
 {
 	CompactIn	in = {.d = {.part_gen = 7}};
 	SiftCompactDeletes del = {0};
-	SiftDv	   *now = all_dead(&in.dead.all);
+	SiftDv	   *now = all_dead(&in.dead.settled);
 
 	interrupts = 0;
 	dv_delta(NULL, 1, &in, now, NULL, &del);
