@@ -52,7 +52,7 @@ SELECT granules AS ref_granules FROM sift._test_f2_scope_build_stats(true) \gset
 SELECT _swept_start('facts_ref') <> 0 AS ref_swept_nonzero,
        _swept_current('facts_ref') AS ref_swept_current;
 
--- 2. 0-change CIC Phase 2 triggers fast-flip: 0 Phase-2 granules/recompressions, verbatim stream copy.
+-- 2. 0-change CIC Phase 2 triggers fast-flip: 0 Phase-2 granules/recompressions, zero-copy in-place flip.
 SELECT (_fast_flip_stats(true)).flips >= 0 AS reset_flip_ok;
 CREATE INDEX CONCURRENTLY facts_cic ON facts USING sift_col (id, entity_id, event_date, metrics)
 	WITH (scope = 'group_id: entity_id -> entity_groups(entity_id, group_id)', track_changes = 'ctid');
@@ -64,7 +64,7 @@ SELECT last_mode,
        granules = :ref_granules AS zero_phase2_granules,
        scope_validated_calls = 1 AS validated_once
 FROM sift._test_f2_scope_build_stats(true);
-SELECT flips = 1 AND spans_copied > 0 AND bytes_copied > 0 AS verbatim_chunks_copied
+SELECT flips = 1 AND spans_copied = 0 AND bytes_copied = 0 AS zero_copy_inplace_flip
 FROM _fast_flip_stats(true);
 SELECT substring(sift._test_f2_scope_info('facts_cic', 0) FROM 'prebuilt=[0-9/]+') AS prebuilt_counts,
        sift._test_f2_scope_current('facts_cic', 0) AS scope_current;

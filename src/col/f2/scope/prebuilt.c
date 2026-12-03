@@ -6,11 +6,15 @@
  */
 #include "postgres.h"
 
+#include "port/pg_crc32c.h"
+#include "storage/bufmgr.h"
+
 #include "col/compress.h"
 #include "col/f2/scope/scope.h"
 #include "col/scope/scope.h"
 #include "core/f2/meta.h"
 #include "core/page_io.h"
+#include "core/xlog.h"
 #ifdef SIFT_TESTING
 #include "funcapi.h"
 #endif
@@ -178,11 +182,329 @@ lz4_pack_hdr(const char *raw, uint32 len, StringInfo out)
 		pfree(packed);
 }
 
+#define SIFT_CRC32C_POLY UINT32_C(0x82F63B78)
+
+static uint32
+gf2_matrix_times(const uint32 *mat, uint32 vec)
+{
+	uint32		sum = 0;
+
+	while (vec != 0)
+	{
+		if (vec & 1U)
+			sum ^= *mat;
+		vec >>= 1;
+		mat++;
+	}
+	return sum;
+}
+
+static void
+gf2_matrix_square(uint32 *square, const uint32 *mat)
+{
+	for (int i = 0; i < 32; i++)
+		square[i] = gf2_matrix_times(mat, mat[i]);
+}
+
+/* Shift a CRC32C difference across len trailing zero bytes in O(log len) over GF(2). */
+static uint32
+crc32c_shift_zeros(uint32 delta, uint64 len)
+{
+	uint32		even[32];
+	uint32		odd[32];
+	uint32		row = 1U;
+
+	if (delta == 0 || len == 0)
+		return delta;
+	odd[0] = SIFT_CRC32C_POLY;
+	for (int i = 1; i < 32; i++)
+	{
+		odd[i] = row;
+		row <<= 1;
+	}
+	gf2_matrix_square(even, odd);	/* 2 bits */
+	gf2_matrix_square(odd, even);	/* 4 bits */
+	for (;;)
+	{
+		gf2_matrix_square(even, odd);	/* 8 bits = 1 byte on first iter */
+		if (len & 1U)
+			delta = gf2_matrix_times(even, delta);
+		len >>= 1;
+		if (len == 0)
+			break;
+		gf2_matrix_square(odd, even);
+		if (len & 1U)
+			delta = gf2_matrix_times(odd, delta);
+		len >>= 1;
+		if (len == 0)
+			break;
+	}
+	return delta;
+}
+
+static uint64
+hot_hdr_slot_end(const ScopeChunkReader *r)
+{
+	uint64		end = r->sec->len;
+
+	if (r->hdr.cold_stream_off < end)
+		end = r->hdr.cold_stream_off;
+	for (uint16 c = 0; c < r->hdr.nchunks; c++)
+	{
+		if (r->chunks[c].hot_len > 0 && r->chunks[c].hot_off < end)
+			end = r->chunks[c].hot_off;
+		if (r->chunks[c].cold_len > 0 && r->chunks[c].cold_off < end)
+			end = r->chunks[c].cold_off;
+	}
+	if (r->hdr.reserved[1] > 0 && r->hdr.reserved[0] < end)
+		end = r->hdr.reserved[0];
+	if (r->em_len > 0 && r->em_off < end)
+		end = r->em_off;
+	if (r->dict_len > 0 && r->dict_off < end)
+		end = r->dict_off;
+	return end;
+}
+
+/*
+ * WAL-log an in-place overwrite of [stream_off, stream_off + len + zero_tail) on a PREBUILT
+ * data-stream part (unreferenced by any active reader), computing the exact CRC32C delta.
+ */
+static void
+patch_stream_range(Relation rel, const SiftPart *part, uint64 stream_off,
+				   const char *data, uint64 len, uint64 zero_tail, uint32 *delta_crc)
+{
+	uint64		total = len + zero_tail;
+	uint64		off = stream_off;
+	uint64		done = 0;
+	pg_crc32c	old_crc,
+				new_crc;
+	SiftXlog	x = {0};
+	BlockNumber prev_blk = InvalidBlockNumber;
+	Buffer		bufs[MAX_GENERIC_XLOG_PAGES];
+	volatile int nbufs = 0;
+
+	INIT_CRC32C(old_crc);
+	INIT_CRC32C(new_crc);
+	if (total == 0)
+	{
+		*delta_crc = 0;
+		return;
+	}
+	PG_TRY();
+	{
+		while (done < total)
+		{
+			uint64		pno = SIFT_PAYLOAD_PAGE(off);
+			uint64		in_page = SIFT_PAYLOAD_OFF(off);
+			uint64		take = Min(total - done, SIFT_PAGE_PAYLOAD - in_page);
+			BlockNumber blk = sift_part_page_block(part, pno);
+			Buffer		buf;
+			Page		orig,
+						work;
+			char	   *dst;
+
+			if (nbufs == MAX_GENERIC_XLOG_PAGES || (nbufs > 0 && blk <= prev_blk))
+			{
+				sift_xlog_finish(&x);
+				for (int i = 0; i < nbufs; i++)
+					UnlockReleaseBuffer(bufs[i]);
+				nbufs = 0;
+				prev_blk = InvalidBlockNumber;
+			}
+			if (nbufs == 0)
+				x = sift_xlog_start(rel);
+			buf = sift_blk_read(rel, blk, BUFFER_LOCK_EXCLUSIVE);
+			bufs[nbufs++] = buf;
+			prev_blk = blk;
+			orig = BufferGetPage(buf);
+			sift_page_expect(rel, orig, blk, SIFT_PT_DATA, part->hdr.part_gen, part->hdr.part_id);
+			if (in_page + take > SiftPageGetUsed(orig))
+				SIFT_SEG_CORRUPT(rel, part->hdr.part_gen,
+								 "Block %u: in-place scope patch [%llu, %llu) exceeds used %u.",
+								 blk, (unsigned long long) in_page, (unsigned long long) (in_page + take),
+								 SiftPageGetUsed(orig));
+			work = sift_xlog_register(&x, buf, 0);
+			dst = SiftPageGetData(work) + in_page;
+			COMP_CRC32C(old_crc, SiftPageGetData(orig) + in_page, (Size) take);
+			if (done < len)
+			{
+				uint64		copy = Min(take, len - done);
+
+				memcpy(dst, data + done, (Size) copy);
+				if (copy < take)
+					memset(dst + copy, 0, (Size) (take - copy));
+			}
+			else
+				memset(dst, 0, (Size) take);
+			COMP_CRC32C(new_crc, dst, (Size) take);
+			off += take;
+			done += take;
+		}
+		if (nbufs > 0)
+		{
+			sift_xlog_finish(&x);
+			for (int i = 0; i < nbufs; i++)
+				UnlockReleaseBuffer(bufs[i]);
+			nbufs = 0;
+		}
+	}
+	PG_CATCH();
+	{
+		sift_xlog_abort(&x);
+		for (int i = 0; i < nbufs; i++)
+			UnlockReleaseBuffer(bufs[i]);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	FIN_CRC32C(old_crc);
+	FIN_CRC32C(new_crc);
+	*delta_crc = old_crc ^ new_crc;
+}
+
+static void
+patch_header_page(Relation rel, const SiftPart *part, const ScopeChunkTreeHdr *cth,
+				  const char *hdr_data, uint32 hdr_len, uint32 hot_hdr_off, uint64 hdr_span,
+				  uint32 crc_delta, bool inline_stream)
+{
+	SiftXlog	x = {0};
+	volatile Buffer hbuf = InvalidBuffer;
+
+	PG_TRY();
+	{
+		Page		orig,
+					hpage;
+		SiftPartHeaderData *ph;
+		SiftSecDirEntry *sdir;
+		int			sec_idx = -1;
+
+		x = sift_xlog_start(rel);
+		hbuf = sift_blk_read(rel, part->header_blk, BUFFER_LOCK_EXCLUSIVE);
+		orig = BufferGetPage(hbuf);
+		sift_page_expect(rel, orig, part->header_blk, SIFT_PT_PARTHDR, part->hdr.part_gen, part->hdr.part_id);
+		if (!sift_page_sum_ok(orig))
+			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Block %u: part header checksum mismatch.", part->header_blk);
+		hpage = sift_xlog_register(&x, hbuf, 0);
+		ph = (SiftPartHeaderData *) SiftPageGetData(hpage);
+		sdir = (SiftSecDirEntry *) (SiftPageGetData(hpage) + ph->secdir_off);
+		for (uint16 i = 0; i < ph->nsec; i++)
+			if (sdir[i].tag == SEC_SCOPE_HDR)
+			{
+				sec_idx = (int) i;
+				break;
+			}
+		if (sec_idx < 0)
+			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Block %u: missing scope section directory entry.", part->header_blk);
+		if (inline_stream)
+		{
+			char	   *sec_base = SiftPageGetData(hpage) + sdir[sec_idx].off;
+
+			memcpy(sec_base, cth, sizeof(*cth));
+			memcpy(sec_base + hot_hdr_off, hdr_data, hdr_len);
+			if (hdr_span > hdr_len)
+				memset(sec_base + hot_hdr_off + hdr_len, 0, (Size) (hdr_span - hdr_len));
+			if (!(sdir[sec_idx].flags & SIFT_SEC_FLAG_NO_CRC))
+				sdir[sec_idx].crc32c = sift_crc32c(sec_base, sdir[sec_idx].len);
+		}
+		else if (!(sdir[sec_idx].flags & SIFT_SEC_FLAG_NO_CRC))
+			sdir[sec_idx].crc32c ^= crc_delta;
+		sift_page_seal(hpage);
+		sift_xlog_finish(&x);
+		UnlockReleaseBuffer(hbuf);
+		hbuf = InvalidBuffer;
+	}
+	PG_CATCH();
+	{
+		sift_xlog_abort(&x);
+		if (BufferIsValid(hbuf))
+			UnlockReleaseBuffer(hbuf);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+}
+
+/*
+ * Zero-copy in-place PREBUILT -> ACTIVE flip: patches ONLY cth + hot_hdr + part header CRC32C
+ * on the existing PREBUILT part's blocks when the re-packed hot_hdr fits its reserved slot.
+ * Returns the exact same header_blk and meta_gen (part->hdr.part_gen) so no blocks are copied
+ * or freed into fsm_free. Safe because PREBUILT summaries are invisible to readers (!indisvalid).
+ */
+static bool
+fast_flip_inplace(Relation rel, int ord, const ScopeChunkReader *r, const ScopeChunkTreeHdr *cth,
+				  const char *new_hdr_data, uint32 new_hdr_len, uint32 nkeys, SiftManifestScopeRef *ref)
+{
+	const SiftPart *part = r->part;
+	const SiftSecDirEntry *sec = r->sec;
+	uint64		slot_end,
+				slot_cap,
+				hdr_span;
+	bool		inline_stream;
+
+	if (part == NULL || sec == NULL || part->is_packed || part->remote != NULL ||
+		part->header_blk == InvalidBlockNumber || part->hdr.nrows != nkeys || sec->tag != SEC_SCOPE_HDR)
+		return false;
+	if (r->hdr.hot_hdr_off < sizeof(*cth) || r->hdr.hot_hdr_off > sec->len)
+		return false;
+	slot_end = hot_hdr_slot_end(r);
+	if (slot_end < r->hdr.hot_hdr_off || slot_end > sec->len)
+		return false;
+	slot_cap = slot_end - r->hdr.hot_hdr_off;
+	hdr_span = Max((uint64) r->hdr.hot_hdr_len, (uint64) new_hdr_len);
+	if (hdr_span > slot_cap)
+		return false;
+	inline_stream = (part->hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) != 0;
+	if (inline_stream)
+	{
+		if (!(sec->flags & SIFT_SEC_FLAG_INLINE) || sec->len < sizeof(*cth))
+			return false;
+		patch_header_page(rel, part, cth, new_hdr_data, new_hdr_len, r->hdr.hot_hdr_off, hdr_span, 0, true);
+	}
+	else
+	{
+		uint32		delta_cth = 0,
+					delta_hdr = 0,
+					crc_delta;
+
+		if ((sec->flags & SIFT_SEC_FLAG_INLINE) || part->hdr.total_extents == 0 ||
+			sec->off + sec->len > part->hdr.stream_bytes)
+			return false;
+		patch_stream_range(rel, part, sec->off, (const char *) cth, sizeof(*cth), 0, &delta_cth);
+		patch_stream_range(rel, part, sec->off + r->hdr.hot_hdr_off, new_hdr_data, new_hdr_len,
+						   hdr_span - new_hdr_len, &delta_hdr);
+		crc_delta = crc32c_shift_zeros(delta_cth, sec->len - sizeof(*cth)) ^
+			crc32c_shift_zeros(delta_hdr, sec->len - (r->hdr.hot_hdr_off + hdr_span));
+		patch_header_page(rel, part, NULL, NULL, 0, 0, 0, crc_delta, false);
+	}
+	sift_scope_hot_cache_forget(&rel->rd_locator);
+#ifdef SIFT_TESTING
+	if (!(sec->flags & SIFT_SEC_FLAG_NO_CRC) && sec->len <= (UINT64CONST(64) << 20))
+	{
+		MemoryContext vcx = sift_mem_allocset_create(CurrentMemoryContext, "sift fast_flip crc verify");
+		MemoryContext old_cx = MemoryContextSwitchTo(vcx);
+		SiftPart   *verify_part = sift_part_open(rel, part->header_blk, part->hdr.part_gen, 0);
+		uint64		verify_len = 0;
+		void	   *verify_buf = sift_part_read_section(rel, verify_part, SEC_SCOPE_HDR, &verify_len);
+
+		SIFT_INVARIANT(verify_buf != NULL && verify_len == sec->len,
+					   "in-place fast_flip: full-section CRC32C verification failed");
+		MemoryContextSwitchTo(old_cx);
+		MemoryContextDelete(vcx);
+	}
+	fast_flip_stats.flips++;
+#endif
+	*ref = (SiftManifestScopeRef) {
+		.scope_ord = (uint16) ord,
+		.flags = SIFT_SCOPEREF_ACTIVE,
+		.header_blk = part->header_blk,
+		.meta_gen = part->hdr.part_gen,
+	};
+	return true;
+}
+
 /*
  * Zero-decompression, zero-recompression CIC Phase 2 fast-flip: unpacks ONLY the tiny hot_hdr
  * block, stamps new meta_epoch + journal stamps in SiftScopeMetaHeader, re-packs hot_hdr with
- * LZ4, and stream-copies every compressed hot/cold/route/entity_month/dict payload verbatim
- * directly into the new scope part via SiftSecInput.fill.
+ * LZ4, and patches cth + hot_hdr + part header CRC in-place when it fits the PREBUILT slot
+ * (0 bytes copied, 0 fsm_free churn), falling back to verbatim stream-copy otherwise.
  */
 static bool
 fast_flip_write(Relation rel, int ord, const SiftScopeMeta *old, const SiftScopeBuildSpec *spec,
@@ -267,6 +589,12 @@ fast_flip_write(Relation rel, int ord, const SiftScopeMeta *old, const SiftScope
 	cth.hot_hdr_crc = sift_crc32c(hot_hdr_raw, r->hdr.hot_hdr_raw_len);
 	lz4_pack_hdr(hot_hdr_raw, r->hdr.hot_hdr_raw_len, &hot_hdr_lz4);
 	pfree(hot_hdr_raw);
+	cth.hot_hdr_len = (uint32) hot_hdr_lz4.len;
+	if (fast_flip_inplace(rel, ord, r, &cth, hot_hdr_lz4.data, (uint32) hot_hdr_lz4.len, nkeys, ref))
+	{
+		pfree(hot_hdr_lz4.data);
+		return true;
+	}
 
 	nspans = (int) r->nspans;
 	chunks_off = sizeof(cth) + (uint64) nspans * sizeof(ScopePlaneSpan);

@@ -622,7 +622,8 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 				(void) sift_compact_pack_tails(rel);
 				break;
 			case SIFT_MK_SCOPE_REFRESH:
-				(void) sift_f2_scope_refresh(rel);
+				if (sift_f2_scope_refresh(rel) > 0)
+					(void) sift_f2_maint_request(rel, SIFT_MK_TAIL_SHRINK, 0);
 				break;
 			case SIFT_MK_TAIL_SHRINK:
 				if (index || sift_f2_store_open(rel)->opts.vacuum_truncate)
