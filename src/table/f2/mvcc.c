@@ -41,7 +41,7 @@ conflict_out(SiftTblVis *v, TransactionId xid)
 static pg_attribute_always_inline bool
 change_visible(SiftTblVis *v, TransactionId xid, CommandId cid, bool insert)
 {
-	if (insert ? !TransactionIdIsNormal(xid) : !TransactionIdIsValid(xid))
+	if (!TransactionIdIsNormal(xid))
 		return insert || v->snap->snapshot_type != SNAPSHOT_ANY;
 	if (v->snap->snapshot_type != SNAPSHOT_MVCC)
 		return sift_xid_nonmvcc_sees(v->snap, xid, insert);

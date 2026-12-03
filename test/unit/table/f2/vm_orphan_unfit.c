@@ -1,6 +1,7 @@
 /*
  * test/unit/table/f2/vm_orphan_unfit.c - the visibility map pass of a sift_table (table/f2/vm/vm.c) clears the mark of the orphan addresses only once it judged every vblock one may hide
- * in: a part whose inserter is not settled makes its span unfit, the sweep of the orphans never meets it, and the pass is not complete (R2-B4-02).
+ * in: a part whose inserter is not settled makes its span unfit, the sweep of the orphans never meets it, and the pass is not complete (R2-B4-02). Neither is it when a vblock past the
+ * end the plan read was handed out during the pass, by the slot of the leases or, where the slot has no chunk, by the meta.
  */
 #define SIFT_S49_STANDALONE 1
 
@@ -29,10 +30,14 @@ sift_tbl_vm_active(Relation rel)
 	return true;
 }
 
+static uint64 meta_next_after = 100;
+static int	meta_reads;
+
+/* The plan reads the meta first: next_vblock is 100 then, meta_next_after once the pass ends */
 SiftColMetaPageData
 sift_col_meta_read(Relation rel)
 {
-	return (SiftColMetaPageData) {.next_vblock = 100};
+	return (SiftColMetaPageData) {.next_vblock = meta_reads++ == 0 ? 100 : meta_next_after};
 }
 
 uint64
@@ -102,10 +107,12 @@ sift_dv_refresh_desc(Relation rel, SiftPartDesc *d)
 	return 0;
 }
 
+static uint64 cursor = 100;
+
 uint64
 sift_lease_vblock_cursor(const RelFileLocator *loc)
 {
-	return 100;
+	return cursor;
 }
 
 FullTransactionId
@@ -117,6 +124,38 @@ ReadNextFullTransactionId(void)
 void
 vacuum_delay_point(bool is_analyze)
 {
+}
+
+typedef struct LeaseCase
+{
+	uint64		cursor;			/* of the slot at the end of the pass */
+	uint64		meta_next;		/* next_vblock of the meta at the end of the pass */
+	bool		complete;
+} LeaseCase;
+
+/* A pass over no part, the plan made with the slot and the meta at vblock 100 */
+static void
+check_leased_past_limit(Relation rel)
+{
+	static const LeaseCase cases[] = {
+		{100, 100, true}, {101, 101, false}, {UINT64_MAX, 100, true}, {UINT64_MAX, 101, false},
+	};
+	uint32		orphans;
+
+	no_parts = true;
+	for (size_t i = 0; i < lengthof(cases); i++)
+	{
+		SiftVmOrphanPrep *prep;
+
+		meta_reads = 0;
+		meta_next_after = cases[i].meta_next;
+		cursor = cases[i].cursor;
+		prep = sift_tbl_vm_orphan_prep(rel, FullTransactionIdFromEpochAndXid(0, 10), &orphans);
+		SIFT_CHECKF(sift_tbl_vm_orphan_prep_complete(prep) == cases[i].complete, "slot cursor %llu, meta next_vblock %llu after a plan to 100: complete %d, want %d",
+					(unsigned long long) cases[i].cursor, (unsigned long long) cases[i].meta_next, sift_tbl_vm_orphan_prep_complete(prep), cases[i].complete);
+		sift_tbl_vm_orphan_prep_free(prep);
+	}
+	cursor = 100;
 }
 
 int
@@ -134,5 +173,6 @@ main(void)
 					sift_tbl_vm_orphan_prep_complete(prep) ? "complete" : "not complete");
 		sift_tbl_vm_orphan_prep_free(prep);
 	}
+	check_leased_past_limit(&rel);
 	return sift_check_summary();
 }
