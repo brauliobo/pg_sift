@@ -405,6 +405,34 @@ spill_settle_cb(const SiftTouched *recs, uint32 n, void *arg)
 }
 
 static void
+sweep_all(bool (*fn) (SiftRowLockEntry *, void *), void *arg)
+{
+	if (!tier1_ready())
+		return;
+	for (int si = 0; si < SIFT_ROWLOCK_PARTITIONS; si++)
+	{
+		if (sift_rowlock_stripe_empty(rows, si))
+			continue;
+		sift_rowlock_stripe_acquire(rows, si, LW_EXCLUSIVE);
+		sift_rowlock_sweep(rows, si, fn, arg);
+		stripe_unlock(si);
+	}
+}
+
+static bool
+abort_sweep_entry(SiftRowLockEntry *e, void *arg pg_attribute_unused())
+{
+	for (int i = 0; i < e->nholders;)
+		if (TransactionIdIsCurrentTransactionId(e->holders[i].xid))
+			sift_hold_drop(e, i);
+		else
+			i++;
+	if (TransactionIdIsCurrentTransactionId(updater_of(e)))
+		resolve_updater(e, false);
+	return idle(e);
+}
+
+static void
 settle_all(bool commit)
 {
 	uint32		n = sift_touched_count();
@@ -416,7 +444,8 @@ settle_all(bool commit)
 	{
 		SpillSettleArg a = {.commit = commit,.keep_speculative = false,.esc_loc = NULL};
 
-		sift_rowlock_spill_merge_batches(NULL, SIFT_ESC_PART_ALL, InvalidSubTransactionId, spill_settle_cb, &a);
+		if (!sift_rowlock_spill_merge_batches(NULL, SIFT_ESC_PART_ALL, InvalidSubTransactionId, !commit, spill_settle_cb, &a) && !commit)
+			sweep_all(abort_sweep_entry, NULL);
 	}
 }
 
@@ -520,7 +549,7 @@ sift_rowlock_release_tier1(const RelFileLocator *loc, uint64 part_id, SubTransac
 	{
 		SpillSettleArg a = {.commit = false,.keep_speculative = true,.esc_loc = loc};
 
-		sift_rowlock_spill_merge_batches(loc, part_id, subxid, spill_settle_cb, &a);
+		sift_rowlock_spill_consume_batches(loc, part_id, subxid, spill_settle_cb, &a);
 	}
 	sift_touched_trim();
 }
@@ -550,7 +579,7 @@ sift_tbl_rowlock_xact_callback(XactEvent event, void *arg pg_attribute_unused())
 			prepare_row(&t);
 		}
 		if (sift_rowlock_spill_has_runs())
-			sift_rowlock_spill_merge_batches(NULL, SIFT_ESC_PART_ALL, InvalidSubTransactionId, spill_prepare_cb, NULL);
+			(void) sift_rowlock_spill_merge_batches(NULL, SIFT_ESC_PART_ALL, InvalidSubTransactionId, false, spill_prepare_cb, NULL);
 		sift_esc_prepared();
 		return;
 	}
@@ -674,7 +703,7 @@ try_acquire(Relation rel, const SiftRowLockKey *k, int si, uint64 part_id, LockT
 		r.prev_mode = own_mode(e, &o->seen);
 	if (r.result == TM_Ok && e != NULL && sift_hold_add(e, mode, o))
 	{
-		r.added = sift_touched_add(k, part_id);
+		r.added = (r.prev_mode >= 0 && GetCurrentSubTransactionId() == TopSubTransactionId) ? false : sift_touched_add(k, part_id);
 		sift_esc_note_tier1_acquire(&rel->rd_locator, part_id, mode, r.added);
 	}
 	return r;
@@ -893,32 +922,14 @@ sift_tbl_rowlock_drop_idle(int si, SiftRowLockEntry *e, uint8 *tag)
 void
 sift_tbl_rowlock_clear_lockers(Relation rel)
 {
-	if (!tier1_ready())
-		return;
-	for (int si = 0; si < SIFT_ROWLOCK_PARTITIONS; si++)
-	{
-		if (sift_rowlock_stripe_empty(rows, si))
-			continue;
-		sift_rowlock_stripe_acquire(rows, si, LW_EXCLUSIVE);
-		sift_rowlock_sweep(rows, si, last_locker_in, &rel->rd_locator);
-		stripe_unlock(si);
-	}
+	sweep_all(last_locker_in, &rel->rd_locator);
 }
 
 void
 sift_tbl_rowlock_drop_rel(const RelFileLocator *loc)
 {
 	sift_esc_drop_rel(loc);
-	if (!tier1_ready())
-		return;
-	for (int si = 0; si < SIFT_ROWLOCK_PARTITIONS; si++)
-	{
-		if (sift_rowlock_stripe_empty(rows, si))
-			continue;
-		sift_rowlock_stripe_acquire(rows, si, LW_EXCLUSIVE);
-		sift_rowlock_sweep(rows, si, in_relation, (void *) loc);
-		stripe_unlock(si);
-	}
+	sweep_all(in_relation, (void *) loc);
 }
 
 typedef struct OverflowRef

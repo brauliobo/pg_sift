@@ -35,6 +35,8 @@ agg/hybrid/par_plan.c
 agg/hybrid/exec_fold.c
 agg/hybrid/exec.c
 agg/hybrid/int.h
+agg/hybrid/par.c
+agg/hybrid/par.h
 agg/hybrid/plan.c
 agg/hybrid/quals.c
 agg/hybrid/quals.h

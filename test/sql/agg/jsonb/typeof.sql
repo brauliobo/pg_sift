@@ -11,6 +11,7 @@ SELECT current_setting('sift.test_create_format1', true) IS NOT NULL AS testing 
 SET sift.test_create_format1 = off;
 \endif
 SET max_parallel_workers_per_gather = 0;
+SET max_parallel_maintenance_workers = 0;
 SET seq_page_cost = 10000;
 
 -- leaves: m float8, n int4, s text, b bool, d int8; the values of each cycle through every JSON type, a JSON null and a missing key, and four

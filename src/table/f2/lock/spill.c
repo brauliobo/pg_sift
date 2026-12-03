@@ -17,6 +17,7 @@
 
 #include "core/cachebudget.h"
 #include "core/limits.h"
+#include "core/shm/budget.h"
 #include "table/f2/lock/esc.h"
 #include "table/f2/lock/int.h"
 
@@ -44,6 +45,7 @@ static SiftSpillRun spill_runs[SIFT_SPILL_MAX_RUNS];
 static int	spill_nruns = 0;
 static uint64 spill_total_recs = 0;
 static ResourceOwner spill_resowner = NULL;
+static MemoryContext spill_cx = NULL;
 static bool spill_exit_hooked = false;
 
 /*
@@ -143,6 +145,53 @@ sift_rowlock_spill_count(void)
 	return spill_total_recs;
 }
 
+static void
+spill_ensure_env(void)
+{
+	if (!spill_exit_hooked)
+	{
+		before_shmem_exit(spill_exit_cb, (Datum) 0);
+		spill_exit_hooked = true;
+	}
+	if (spill_cx == NULL)
+		spill_cx = sift_shm_create_context("sift rowlock spill");
+	if (spill_resowner == NULL)
+		spill_resowner = ResourceOwnerCreate(NULL, "sift rowlock spill");
+}
+
+static inline bool
+spill_rec_matches(const SiftTouched *rec, const RelFileLocator *loc, uint64 part_id, SubTransactionId subxid)
+{
+	return loc == NULL ||
+		(RelFileLocatorEquals(rec->key.locator, *loc) &&
+		 (part_id == SIFT_ESC_PART_ALL || rec->part_id == part_id) &&
+		 rec->subxid == subxid);
+}
+
+static void
+spill_flush_keep(BufFile **keep_bf, const SiftTouched *buf, uint32 n)
+{
+	ResourceOwner old_owner = CurrentResourceOwner;
+	MemoryContext old_cx = MemoryContextSwitchTo(spill_cx);
+
+	CurrentResourceOwner = spill_resowner;
+	PG_TRY();
+	{
+		if (*keep_bf == NULL)
+			*keep_bf = BufFileCreateTemp(false);
+		BufFileWrite(*keep_bf, buf, (Size) n * sizeof(SiftTouched));
+	}
+	PG_CATCH();
+	{
+		CurrentResourceOwner = old_owner;
+		MemoryContextSwitchTo(old_cx);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	CurrentResourceOwner = old_owner;
+	MemoryContextSwitchTo(old_cx);
+}
+
 void
 sift_rowlock_spill_write_run(const SiftTouched *recs, uint32 n)
 {
@@ -163,16 +212,9 @@ sift_rowlock_spill_write_run(const SiftTouched *recs, uint32 n)
 		if (uniq == 0 || !spill_same_key(&sorted[i], &sorted[uniq - 1]))
 			sorted[uniq++] = sorted[i];
 
-	if (!spill_exit_hooked)
-	{
-		before_shmem_exit(spill_exit_cb, (Datum) 0);
-		spill_exit_hooked = true;
-	}
-	if (spill_resowner == NULL)
-		spill_resowner = ResourceOwnerCreate(NULL, "sift rowlock spill");
-
+	spill_ensure_env();
 	old_owner = CurrentResourceOwner;
-	old_cx = MemoryContextSwitchTo(TopTransactionContext);
+	old_cx = MemoryContextSwitchTo(spill_cx);
 	CurrentResourceOwner = spill_resowner;
 	PG_TRY();
 	{
@@ -232,9 +274,9 @@ cursor_refill(int idx, SpillCursor *c)
 		c->rem -= c->len;
 }
 
-void
+bool
 sift_rowlock_spill_merge_batches(const RelFileLocator *loc, uint64 part_id, SubTransactionId subxid,
-								 SiftSpillBatchFn fn, void *arg)
+								 bool aborting, SiftSpillBatchFn fn, void *arg)
 {
 	SpillCursor *cur;
 	SiftTouched *batch;
@@ -242,6 +284,124 @@ sift_rowlock_spill_merge_batches(const RelFileLocator *loc, uint64 part_id, SubT
 	int			k = spill_nruns;
 	bool		have_prev = false;
 	SiftTouched prev = {0};
+	MemoryContext volatile caller_cx = CurrentMemoryContext;
+	volatile bool ok = true;
+
+	if (k == 0)
+		return true;
+	if (aborting)
+	{
+		/* check-memory: allow bounded k-way merge buffers (at most SIFT_SPILL_MAX_RUNS * 64 recs + one settle batch) */
+		cur = MemoryContextAllocExtended(caller_cx, (Size) k * sizeof(SpillCursor),
+										 MCXT_ALLOC_NO_OOM | MCXT_ALLOC_ZERO);
+		/* check-memory: allow bounded settle batch of SIFT_SPILL_BATCH records */
+		batch = cur != NULL ? MemoryContextAllocExtended(caller_cx, (Size) SIFT_SPILL_BATCH * sizeof(SiftTouched),
+														 MCXT_ALLOC_NO_OOM) : NULL;
+		if (cur == NULL || batch == NULL)
+		{
+			if (cur != NULL)
+				pfree(cur);
+			elog(LOG, "sift: rowlock spill merge OOM during abort; falling back to stripe sweep");
+			return false;
+		}
+	}
+	else
+	{
+		/* check-memory: allow bounded k-way merge buffers (at most SIFT_SPILL_MAX_RUNS * 64 recs + one settle batch) */
+		cur = palloc0((Size) k * sizeof(SpillCursor));
+		/* check-memory: allow bounded settle batch of SIFT_SPILL_BATCH records */
+		batch = palloc((Size) SIFT_SPILL_BATCH * sizeof(SiftTouched));
+	}
+	PG_TRY();
+	{
+		for (int i = 0; i < k; i++)
+		{
+			if (BufFileSeek(spill_runs[i].file, 0, 0, SEEK_SET) != 0)
+			{
+				if (aborting)
+				{
+					elog(LOG, "sift: could not rewind rowlock spill run during abort; falling back to stripe sweep");
+					ok = false;
+					break;
+				}
+				ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not rewind rowlock spill run")));
+			}
+			cur[i].rem = spill_runs[i].nrecs;
+			cursor_refill(i, &cur[i]);
+		}
+		while (ok)
+		{
+			int			best = -1;
+
+			for (int i = 0; i < k; i++)
+			{
+				if (cur[i].eof)
+					continue;
+				if (best < 0 || spill_rec_cmp(&cur[i].buf[cur[i].pos], &cur[best].buf[cur[best].pos]) < 0)
+					best = i;
+			}
+			if (best < 0)
+				break;
+			{
+				SiftTouched rec = cur[best].buf[cur[best].pos++];
+
+				if (cur[best].pos >= cur[best].len)
+					cursor_refill(best, &cur[best]);
+				if (!have_prev || !spill_same_key(&rec, &prev))
+				{
+					prev = rec;
+					have_prev = true;
+					if (!spill_rec_matches(&rec, loc, part_id, subxid))
+						continue;
+					if (nbatch >= SIFT_SPILL_BATCH)
+					{
+						fn(batch, nbatch, arg);
+						nbatch = 0;
+					}
+					if (nbatch < SIFT_SPILL_BATCH)
+						batch[nbatch++] = rec;
+				}
+			}
+		}
+		if (ok && nbatch > 0)
+			fn(batch, nbatch, arg);
+	}
+	PG_CATCH();
+	{
+		if (aborting)
+		{
+			MemoryContextSwitchTo(caller_cx);
+			FlushErrorState();
+			elog(LOG, "sift: rowlock spill read failed during abort; falling back to stripe sweep");
+			ok = false;
+		}
+		else
+		{
+			pfree(batch);
+			pfree(cur);
+			PG_RE_THROW();
+		}
+	}
+	PG_END_TRY();
+	pfree(batch);
+	pfree(cur);
+	return ok;
+}
+
+void
+sift_rowlock_spill_consume_batches(const RelFileLocator *loc, uint64 part_id, SubTransactionId subxid,
+								   SiftSpillBatchFn fn, void *arg)
+{
+	SpillCursor *cur;
+	SiftTouched *batch;
+	SiftTouched keep_buf[SIFT_SPILL_READ_BUF];
+	uint32		nbatch = 0;
+	uint32		keep_nbuf = 0;
+	uint32		keep_nrecs = 0;
+	int			k = spill_nruns;
+	bool		have_prev = false;
+	SiftTouched prev = {0};
+	BufFile    *volatile keep_bf = NULL;
 
 	if (k == 0)
 		return;
@@ -280,30 +440,80 @@ sift_rowlock_spill_merge_batches(const RelFileLocator *loc, uint64 part_id, SubT
 				{
 					prev = rec;
 					have_prev = true;
-					if (loc != NULL &&
-						(!RelFileLocatorEquals(rec.key.locator, *loc) ||
-						 (part_id != SIFT_ESC_PART_ALL && rec.part_id != part_id) ||
-						 rec.subxid != subxid))
-						continue;
-					if (nbatch >= SIFT_SPILL_BATCH)
+					if (spill_rec_matches(&rec, loc, part_id, subxid))
 					{
-						fn(batch, nbatch, arg);
-						nbatch = 0;
-					}
-					if (nbatch < SIFT_SPILL_BATCH)
+						if (nbatch >= SIFT_SPILL_BATCH)
+						{
+							fn(batch, nbatch, arg);
+							nbatch = 0;
+						}
 						batch[nbatch++] = rec;
+					}
+					else
+					{
+						if (keep_nbuf < SIFT_SPILL_READ_BUF)
+							keep_buf[keep_nbuf++] = rec;
+						if (keep_nbuf == SIFT_SPILL_READ_BUF)
+						{
+							BufFile    *bf = keep_bf;
+
+							spill_flush_keep(&bf, keep_buf, keep_nbuf);
+							keep_bf = bf;
+							keep_nrecs += keep_nbuf;
+							keep_nbuf = 0;
+						}
+					}
 				}
 			}
 		}
 		if (nbatch > 0)
 			fn(batch, nbatch, arg);
+		if (keep_nbuf > 0)
+		{
+			BufFile    *bf = keep_bf;
+
+			spill_flush_keep(&bf, keep_buf, keep_nbuf);
+			keep_bf = bf;
+			keep_nrecs += keep_nbuf;
+			keep_nbuf = 0;
+		}
 	}
-	PG_FINALLY();
+	PG_CATCH();
 	{
+		if (keep_bf != NULL)
+		{
+			ResourceOwner old_owner = CurrentResourceOwner;
+
+			CurrentResourceOwner = spill_resowner;
+			BufFileClose(keep_bf);
+			CurrentResourceOwner = old_owner;
+		}
 		pfree(batch);
 		pfree(cur);
+		PG_RE_THROW();
 	}
 	PG_END_TRY();
+	pfree(batch);
+	pfree(cur);
+
+	if (keep_nrecs == 0)
+		sift_rowlock_spill_reset();
+	else
+	{
+		ResourceOwner old_owner = CurrentResourceOwner;
+
+		CurrentResourceOwner = spill_resowner;
+		for (int i = 0; i < k; i++)
+			if (spill_runs[i].file != NULL)
+			{
+				BufFileClose(spill_runs[i].file);
+				spill_runs[i].file = NULL;
+			}
+		CurrentResourceOwner = old_owner;
+		spill_runs[0] = (SiftSpillRun) {.file = keep_bf,.nrecs = keep_nrecs};
+		spill_nruns = 1;
+		spill_total_recs = keep_nrecs;
+	}
 }
 
 void
@@ -334,4 +544,5 @@ sift_rowlock_spill_reset(void)
 		spill_nruns = 0;
 		spill_total_recs = 0;
 	}
+	sift_shm_drop_context(&spill_cx);
 }
