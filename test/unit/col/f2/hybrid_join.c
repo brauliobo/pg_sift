@@ -323,7 +323,7 @@ sift_hybrid_tid_hash_single_pass(const SiftHybridCtx *hx, const SiftHybridOutGra
 }
 
 void *
-sift_hybrid_splice_preagg(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng, uint64 *len)
+sift_hybrid_splice_preagg(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng, SiftGranuleDesc *dir, uint64 *len)
 {
 	*len = 0;
 	return NULL;
@@ -355,12 +355,6 @@ sift_hybrid_rebuild_point_dir(const SiftHybridCtx *hx, const SiftHybridOutGran *
 							  uint64 nrows, uint64 part_bytes, SiftPartBuf *out)
 {
 	return false;
-}
-
-void
-sift_row_key(const SiftPartSpec *spec, const SiftCell *cells, uint64 tid, uint8 *key)
-{
-	memset(key, 0, SIFT_BOUND_BYTES);
 }
 
 SiftPartDesc

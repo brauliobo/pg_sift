@@ -162,72 +162,64 @@ choose_subrange_split(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, u
 }
 
 static void
-bound_of_granule_row(const SiftHybridCtx *hx, const SiftHybridOutGran *og, int row_idx, uint8 *out)
+granule_range(const SiftHybridCtx *hx, const SiftHybridOutGran *og, SiftGranuleKeyRange *kr)
 {
 	const SiftPartSpec *spec = hx->spec;
-	int			nint = sift_spec_int_keys(spec);
-	bool		want[128] = {false};
-	bool	   *wantp;
-	SiftGranuleView v;
-	const SiftGranuleDesc *gdp = &og->gd;
-	SiftGranuleDesc src_gd;
+	const int	nint = sift_spec_int_keys(spec);
+	bool	   *want = palloc0(Max(spec->ncols, 1));
+	SiftGranuleDesc gd = og->gd;
 	char	   *rec = og->rec;
-	bool		own = false;
-	uint32		nr = og->gd.nrows;
-	uint64		tid;
-	SiftCell   *cells;
+	SiftGranuleView v;
 
-	memset(out, 0, SIFT_BOUND_BYTES);
-	if (nint == 0)
-		return;
-	wantp = spec->ncols <= lengthof(want) ? want : palloc0(spec->ncols);
 	for (int k = 0; k < nint; k++)
-		wantp[spec->sort_cols[k]] = true;
+		want[spec->sort_cols[k]] = true;
 	if (rec == NULL)
-	{
-		rec = sift_part_read_granule_cols(hx->rel, hx->in[og->src_part].part, og->src_g, wantp, &src_gd);
-		gdp = &src_gd;
-		own = true;
-	}
-	v = sift_granule_open(hx->rel, rec, gdp->data_len, gdp);
-	if (og->tids != NULL)
-		tid = og->tids[row_idx];
-	else
-	{
-		/* check-memory: allow one granule of row addresses for key bound extraction */
-		uint64	   *tids = palloc(Max(nr, 1) * sizeof(uint64));
-
-		sift_granule_tids(&v, tids);
-		tid = tids[row_idx];
-		pfree(tids);
-	}
-	cells = palloc0(Max(spec->ncols, 1) * sizeof(SiftCell));
-	for (int k = 0; k < nint; k++)
-	{
-		int			col = spec->sort_cols[k];
-		/* check-memory: allow one granule of one integer sort column for key bound extraction */
-		int64	   *ints = palloc(Max(nr, 1) * sizeof(int64));
-		bool	   *nulls = palloc(Max(nr, 1));
-
-		sift_granule_ints(&v, col, ints, nulls);
-		cells[col].isnull = nulls[row_idx];
-		cells[col].i = ints[row_idx];
-		pfree(nulls);
-		pfree(ints);
-	}
-	sift_row_key(spec, cells, tid, out);
-	pfree(cells);
-	if (own)
+		rec = sift_part_read_granule_cols(hx->rel, hx->in[og->src_part].part, og->src_g, want, &gd);
+	v = sift_granule_open(hx->rel, rec, gd.data_len, &gd);
+	sift_granule_key_range(spec, &v, kr);
+	if (rec != og->rec)
 		pfree(rec);
-	if (wantp != want)
-		pfree(wantp);
+	pfree(want);
+}
+
+/* The bounds of the manifest of a part: the least key of the granules whose sort cells tie with its first row's, the greatest of those that tie with its last row's */
+static void
+part_key_bounds(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng, uint8 *lo, uint8 *hi)
+{
+	SiftGranuleKeyRange kr,
+				first,
+				last;
+
+	memset(lo, 0, SIFT_BOUND_BYTES);
+	memset(hi, 0, SIFT_BOUND_BYTES);
+	if (sift_spec_int_keys(hx->spec) == 0)
+		return;
+	granule_range(hx, &grans[0], &first);
+	memcpy(lo, first.lo, SIFT_BOUND_BYTES);
+	kr = first;
+	for (uint32 g = 1; g < ng && memcmp(kr.phi, first.plo, SIFT_BOUND_BYTES) == 0; g++)
+	{
+		granule_range(hx, &grans[g], &kr);
+		if (memcmp(kr.lo, lo, SIFT_BOUND_BYTES) < 0)
+			memcpy(lo, kr.lo, SIFT_BOUND_BYTES);
+	}
+	granule_range(hx, &grans[ng - 1], &last);
+	memcpy(hi, last.hi, SIFT_BOUND_BYTES);
+	kr = last;
+	for (uint32 g = ng - 1; g > 0 && memcmp(kr.plo, last.phi, SIFT_BOUND_BYTES) == 0; g--)
+	{
+		granule_range(hx, &grans[g - 1], &kr);
+		if (memcmp(kr.hi, hi, SIFT_BOUND_BYTES) > 0)
+			memcpy(hi, kr.hi, SIFT_BOUND_BYTES);
+	}
 }
 
 void
 sift_hybrid_granule_key_bounds(const SiftHybridCtx *hx, const SiftHybridIn *in, uint32 g, uint8 *lo, uint8 *hi)
 {
 	const SiftGranuleDesc *gd = &in->dir[g];
-	char	   *rec = palloc(gd->data_len);
+	/* check-memory: allow one granule of an input part for its key bounds */
+	char	   *rec = MemoryContextAllocHuge(CurrentMemoryContext, gd->data_len);
 	SiftGranuleView v;
 	/* check-memory: allow bounded to one small L0 granule for key bounds */
 	SiftRowBuf *rb = sift_rowbuf_new(hx->spec);
@@ -421,7 +413,7 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 	if (hx->has_preagg)
 	{
 		uint64		pa_len = 0;
-		void	   *pa = sift_hybrid_splice_preagg(hx, grans, ng, &pa_len);
+		void	   *pa = sift_hybrid_splice_preagg(hx, grans, ng, dir, &pa_len);
 
 		if (pa != NULL)
 		{
@@ -519,8 +511,7 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 	d.ext_flags |= ext_flags;
 	memcpy(d.time_min, tmin, sizeof(tmin));
 	memcpy(d.time_max, tmax, sizeof(tmax));
-	bound_of_granule_row(hx, &grans[0], 0, d.key_lo);
-	bound_of_granule_row(hx, &grans[ng - 1], (int) dir[ng - 1].nrows - 1, d.key_hi);
+	part_key_bounds(hx, grans, ng, d.key_lo, d.key_hi);
 	if (fill.own_rec && fill.rec != NULL)
 		pfree(fill.rec);
 	{

@@ -83,6 +83,13 @@ typedef struct SiftSkipColDesc
 
 StaticAssertDecl(sizeof(SiftSkipColDesc) == 16, "SiftSkipColDesc must be 16 bytes");
 
+/* Whether the payloads of an entry of one part read as those of another: a filter tells its blocks by its bytes, so its bits for each key may differ */
+static inline bool
+sift_skip_param_joins(uint8 kind, uint16 a, uint16 b)
+{
+	return a == b || kind == SIFT_SKIP_BLOOM_SB || kind == SIFT_SKIP_TRIGRAM_SB;
+}
+
 typedef struct SiftSkipIntBitset64
 {
 	int64		base;

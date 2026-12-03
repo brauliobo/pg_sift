@@ -418,7 +418,7 @@ stream_drop(Stream *s)
 static Stream *
 filter_build(Builder *b, const SiftRows *rows, const int *gstart, const Candidate *cd, uint32 bpk)
 {
-	Stream	   *s = stream_new(b, cd->col, cd->kind, SIFT_SBBF_BPK);
+	Stream	   *s = stream_new(b, cd->col, cd->kind, bpk);
 
 	s->is_explicit = cd->is_explicit;
 	for (int g = 0; g < b->ng; g++)

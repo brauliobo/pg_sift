@@ -287,6 +287,8 @@ col/f2/compact/epoch.h
 col/f2/compact/hybrid.c
 col/f2/compact/hybrid.h
 col/f2/compact/hybrid_dict.c
+col/f2/compact/hybrid_encode.c
+col/f2/compact/hybrid_point.c
 col/f2/compact/hybrid_splice.c
 col/f2/compact/hybrid_write.c
 col/f2/compact/join.c
@@ -340,6 +342,8 @@ col/f2/build/stream_write.h
 col/f2/cache.c
 col/f2/cache.h
 col/f2/check.c
+col/f2/check_aux.c
+col/f2/check_aux.h
 col/f2/cluster.c
 col/f2/col_delta/idx.c
 col/f2/col_delta/idx.h

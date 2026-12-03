@@ -797,15 +797,22 @@ sift_preagg_v2_assemble(int ncubes, const SiftPreaggCubeDesc *cube, uint32 ng, u
 void *
 sift_preagg_v2_finish(SiftPreaggBuild *b, uint64 *len)
 {
+	return sift_preagg_v2_finish_ng(b, b->ng, len);
+}
+
+void *
+sift_preagg_v2_finish_ng(SiftPreaggBuild *b, uint32 ng, uint64 *len)
+{
 	SiftPreaggCubeDesc cube[SIFT_PREAGG_MAX_CUBES];
 	void	   *sec;
 
+	sift_preagg_v2_grow(b, ng);
 	for (int k = 0; k < b->plan.ncubes; k++)
 	{
 		cube[k] = b->plan.cube[k];
 		cube[k].flags |= b->cube_flags[k];
 	}
-	sec = sift_preagg_v2_assemble(b->plan.ncubes, cube, b->ng, b->flags, b->first, b->cells, &b->dist, len);
+	sec = sift_preagg_v2_assemble(b->plan.ncubes, cube, ng, b->flags, b->first, b->cells, &b->dist, len);
 	/* Release multi-MB staging buffers before part write; small ones stay for bulk scratch teardown without mid-heap holes */
 	for (int k = 0; k < b->plan.ncubes; k++)
 	{

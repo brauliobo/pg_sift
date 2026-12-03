@@ -51,7 +51,7 @@ $(B)/col/f2/stream_tranche.o: $(B)/gen/core/code_id.h
 TESTS += col/f2/hybrid_join
 AUTOSTUB += col/f2/hybrid_join
 XFLAGS_col/f2/hybrid_join = $(XFLAGS_BASE)
-LIB_col/f2/hybrid_join = core/par/arena.c $(CODEC_SRC) col/granule/enc.c col/granule/enc_frame.c col/granule/put.c col/granule/enc_str.c col/granule/promo.c col/granule/promo_prefix.c col/granule/tid.c col/granule/granule.c col/granule/dec.c col/granule/dec_fsst.c col/granule/dec_a.c col/granule/codes.c col/granule/point_decode.c col/f2/view.c col/granule/cfilt/str_simd.c col/like/simd.c col/like/x86.c col/like/neon.c col/f2/compact/hybrid_dict.c col/f2/compact/epoch.c col/f2/marks.c col/granule/part/join.c col/f2/key/enc.c col/f2/key/marks.c col/f2/stats.c col/f2/tid/hash.c col/f2/aux_budget.c
+LIB_col/f2/hybrid_join = core/par/arena.c $(CODEC_SRC) col/granule/enc.c col/granule/enc_frame.c col/granule/put.c col/granule/enc_str.c col/granule/promo.c col/granule/promo_prefix.c col/granule/tid.c col/granule/granule.c col/granule/dec.c col/granule/dec_fsst.c col/granule/dec_a.c col/granule/codes.c col/granule/point_decode.c col/f2/view.c col/granule/cfilt/str_simd.c col/like/simd.c col/like/x86.c col/like/neon.c col/f2/compact/hybrid_dict.c col/f2/compact/hybrid_encode.c col/f2/compact/epoch.c col/f2/marks.c col/granule/part/join.c col/f2/rowbuf/cluster.c col/f2/rowbuf/rowbuf.c core/range.c col/f2/key/enc.c col/f2/key/marks.c col/f2/stats.c col/f2/tid/hash.c col/f2/aux_budget.c
 FX_col/f2/hybrid_join = $(CPU)
 
 TESTS += col/f2/scope/pack
@@ -97,3 +97,13 @@ TESTS += col/f2/card_zones_skip
 AUTOSTUB += col/f2/card_zones_skip
 XFLAGS_col/f2/card_zones_skip = $(XFLAGS_BASE)
 LIB_col/f2/card_zones_skip = col/f2/scan/zones.c col/f2/compact/hybrid_splice.c col/f2/aux_budget.c col/f2/stats.c
+
+TESTS += col/f2/compact/hybrid_splice
+AUTOSTUB += col/f2/compact/hybrid_splice
+XFLAGS_col/f2/compact/hybrid_splice = -D_GNU_SOURCE -Wno-unused-function
+LIB_col/f2/compact/hybrid_splice = col/f2/preagg/v2.c col/f2/preagg/v2_read.c col/f2/key/enc.c col/f2/key/marks.c col/f2/aux_budget.c col/f2/stats.c
+
+TESTS += col/f2/check_aux
+AUTOSTUB += col/f2/check_aux
+XFLAGS_col/f2/check_aux = -D_GNU_SOURCE -Wno-unused-function
+LIB_col/f2/check_aux = col/f2/key/enc.c col/f2/key/marks.c col/f2/stats.c
