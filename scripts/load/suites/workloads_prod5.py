@@ -123,14 +123,14 @@ def txn_with_hold_cursor_maint(ctx):
     if ctx.fmt == 2:
         db.run(tiered('tv', 'file://' + store, 2048))
         kinds.append('tv')
-    ws = ctx.sessions(8)
+    ws = ctx.sessions(2) + ctx.sessions(5, CACHE) + ctx.sessions(1)
 
     def hold(w, i):
         w.ledger += torn(w.do(held(kinds[(w.seed + i) % len(kinds)])))
 
     def spill(w, i):
         w.do(f'{TIGHT}; BEGIN; DECLARE s NO SCROLL CURSOR FOR {SPILL[(w.seed + i) % len(SPILL)]}; FETCH 5 FROM s; CLOSE s; COMMIT; DISCARD ALL; '
-             'SET search_path = load_case, public')
+             f'SET search_path = load_case, public; {CACHE}')
 
     def maint(w, i):
         w.do(('VACUUM e_tbl, e_col, e_bm', "SELECT count(*) FROM sift.maintain('e_tbl')", "SELECT count(*) FROM sift.maintain('e_col_ix')")[i % 3])
