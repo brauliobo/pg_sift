@@ -916,6 +916,24 @@ jobs:
             /tmp/sc1*/lane*/regress/*/regression.diffs
           if-no-files-found: ignore
 
+  # once the builds have saved their ccache generation, the older generations go (scripts/ci/prune-caches.sh): the 10 GB limit then keeps the released libraries
+  # that the compat shards restore. A pull request's token cannot delete caches
+  caches:
+    needs: [lint, pg17-build, pg18-build, pg19-build, pg-arm-build, cassert-build, hardened, replication, sqlite, mariadb, macos, musl]
+    if: ${{ always() && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: scripts/ci
+      - run: scripts/ci/prune-caches.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   # the one name for a branch ruleset to require: the shard names of the jobs above change with the diff and the event, this one does not.
   # A job that did not run (skipped) passes; a failed or cancelled one fails the gate
   gate:

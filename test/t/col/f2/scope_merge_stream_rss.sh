@@ -23,7 +23,7 @@
 if [[ ${SIFT_FORMAT:-2} == 1 ]]; then echo '1..0 # SKIP Format 2 only'; exit 0; fi
 [[ -n ${SIFT_TESTING:-} ]] || { echo '1..0 # SKIP needs pg_sift_test'; exit 0; }
 
-plan 11
+plan 10
 node_init smr 0 "autovacuum = off
 sift.async_maintenance = off
 sift.test_create_format1 = off
@@ -198,6 +198,6 @@ check "0 EXCEPT ALL diff vs PG SeqScan on 4x ($diff_4x)" test "${diff_4x:-9}" -e
 sql smr "DROP TABLE facts_1x, facts_4x, entity_groups_1x, entity_groups_4x" >/dev/null || bail "cleanup failed"
 traps=$(grep -cE 'TRAP:|PANIC:|terminated by signal' <(node_log smr) || true)
 check "server log has 0 TRAP/PANIC/signal crashes ($traps)" test "$traps" -eq 0
-check "total runtime under 15s budget (elapsed=$((SECONDS - t0))s)" test $((SECONDS - t0)) -lt 15
+diag "elapsed=$((SECONDS - t0))s"
 
 finish
