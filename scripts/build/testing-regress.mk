@@ -876,6 +876,7 @@ TESTING_REGRESS += table/scroll
 TESTING_REGRESS += table/space
 TESTING_REGRESS += table/tomb/legacy_header
 TESTING_REGRESS += table/tomb/log_limit
+TESTING_REGRESS += table/topn_tournament
 TESTING_REGRESS += table/vacuum/batches
 TESTING_REGRESS += table/vacuum/dead_span
 TESTING_REGRESS += table/vacuum/page_rows

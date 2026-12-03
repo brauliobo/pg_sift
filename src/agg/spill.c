@@ -162,6 +162,18 @@ sift_spill_put(SiftSpillSet *s, uint32 part, uint64 tag, const void *bytes, uint
 }
 
 void
+sift_spill_flush(SiftSpillSet *s)
+{
+	for (uint32 i = 0; i < SPILL_STAGE_SLOTS; i++)
+		if (s->stage[i] != NULL)
+		{
+			stage_flush(s, s->stage[i]);
+			pfree(s->stage[i]);
+			s->stage[i] = NULL;
+		}
+}
+
+void
 sift_spill_rewind(SiftSpillSet *s, uint32 part)
 {
 	SpillStage *b = s->stage[part % SPILL_STAGE_SLOTS];

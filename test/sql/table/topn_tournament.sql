@@ -1,5 +1,6 @@
 -- sift_table Top-N tournament: lift !spec->is_table restriction and verify MVCC,
 -- col_delta updates, deletes, write-buffer inserts, OFFSET, and WITH TIES parity.
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET sift.async_maintenance = off;
