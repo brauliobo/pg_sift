@@ -892,8 +892,7 @@ TESTING_REGRESS += agg/numeric/in_list
 TESTING_REGRESS += agg/shape_widths
 TESTING_REGRESS += col/cost_keys_sorted_once
 TESTING_REGRESS += col/cost_selectivity_once
-# Listed although scripts/check/testing-regress.sh would not select them (each fails on the release library, so the stock-library jobs must not run it):
-# sift.test_run_docs, a setting only the testing build has
+# Listed although scripts/check/testing-regress.sh would not select them (each fails on the release library); sift.test_run_docs, a setting only the testing build has
 TESTING_REGRESS += bm25/build/memory
 TESTING_REGRESS += bm25/build/parallel
 TESTING_REGRESS += bm25/build/runs
