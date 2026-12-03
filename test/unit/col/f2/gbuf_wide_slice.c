@@ -16,6 +16,15 @@
 
 #include "col/f2/gbuf/gbuf.c"
 #include "col/f2/gbuf/slice.c"
+#include "col/f2/gpu/chunk.c"
+
+_Thread_local SiftScope *sift_scope;
+
+bool
+sift_gpu_blob_unwrap(const uint8 *blob, uint32 blen, StringInfo out, const char **why)
+{
+	return true;
+}
 
 int64_t		sift_limit_eff[SIFT_LIM_COUNT];
 int			sift_backend_cache_kb = 0;
@@ -207,9 +216,90 @@ test_wide_granule_over_max_alloc(void)
 	pgshim_reset();
 }
 
+static void
+test_gpu_chunk_fill_sliced_gbuf(void)
+{
+	const uint16 ncols = 200;
+	const uint32 nchunks = ncols + 1;
+	const uint32 huge_data_len = (uint32) MaxAllocSize + (64U << 20);
+	const uint32 stride = 5U << 20;	/* > 1 GiB across 201 chunks */
+	SiftPart	part = {0};
+	SiftGranuleDesc gd = {0};
+	SiftF2PartPin pin = {0};
+	bool		want[200] = {false};
+	LoadCallArg call;
+	SiftF2GranuleBuf *gb = NULL;
+	SiftZone	z = {.min = 10,.max = 500,.nnull = 0,.flags = 0};
+	SiftVkChunk out = {0};
+	const char *why = NULL;
+	uint32		lz4_hdr[2] = {SIFT_CC_ALG_LZ4, 4096};
+	bool		ok;
+
+	mock_hdrlen = (uint32) (offsetof(SiftGranuleHeader, chunks) + nchunks * sizeof(SiftChunkRef));
+	mock_chunk_len = 2048;
+	mock_hdr = palloc0(mock_hdrlen);
+	mock_hdr->magic = SIFT_GRANULE_MAGIC;
+	mock_hdr->nrows = 128;
+	mock_hdr->nchunks = nchunks;
+	for (uint32 c = 0; c < nchunks; c++)
+	{
+		mock_hdr->chunks[c].off = MAXALIGN(mock_hdrlen) + c * stride;
+		mock_hdr->chunks[c].len = mock_chunk_len;
+	}
+	/* Col 3 (chunk 4): LZ4-compressed INT_FOR chunk at offset ~20 MiB past gb->rec. */
+	mock_hdr->chunks[4].enc = SIFT_VK_ENC_INT_FOR;
+	mock_hdr->chunks[4].flags = SIFT_CHUNK_ALL_VALID | SIFT_CHUNK_COMPRESSED;
+	/* Col 197 (chunk 198): uncompressed INT_CONST chunk at offset ~990 MiB past gb->rec. */
+	mock_hdr->chunks[198].enc = SIFT_VK_ENC_INT_CONST;
+	mock_hdr->chunks[198].flags = SIFT_CHUNK_ALL_VALID;
+
+	mock_gs = (SiftSecDirEntry) {.tag = SEC_GRANULES,.off = mock_sec_off,.len = (uint64) huge_data_len + 4096};
+	part.hdr.ncols = ncols;
+	part.hdr.ngranules = 1;
+	gd.nrows = 128;
+	gd.data_off = 0;
+	gd.data_len = huge_data_len;
+	gd.flags = SIFT_GDESC_ALL_FROZEN;
+	pin.part = &part;
+	pin.gdir = &gd;
+	pin.uncached = true;
+	pin.refcnt = 1;
+
+	want[3] = true;
+	want[197] = true;
+	call = (LoadCallArg) {.pin = &pin,.want = want,.full = false,.out = NULL};
+	ok = pgshim_try(run_load_call, &call);
+	gb = call.out;
+	SIFT_CHECKF(ok && gb != NULL && gb->view.chunks != NULL, "sliced gbuf must load");
+	if (gb != NULL && gb->view.chunks != NULL)
+	{
+		/* Put a valid LZ4 wrapper header at the start of col 3's slice buffer. */
+		memcpy(gb->chunk_slices[4], lz4_hdr, sizeof(lz4_hdr));
+		ok = sift_gpu_chunk_fill(&gb->view, 3, SIFT_CELL_INT, &z, &out, &why);
+		SIFT_CHECKF(ok, "sift_gpu_chunk_fill on LZ4 sliced col 3 failed: %s", why ? why : "unknown");
+		SIFT_CHECKF(out.bytes == (const uint8 *) gb->view.chunks[4],
+					"LZ4 sliced col 3 out.bytes must point to chunk slice, not v->rec + ref->off");
+		SIFT_CHECKF((out.flags & SIFT_VK_CF_LZ4) != 0 && out.rawlen == 4096,
+					"LZ4 sliced col 3 must read rawlen=4096 from slice header, got %u", out.rawlen);
+
+		memset(&out, 0, sizeof(out));
+		why = NULL;
+		ok = sift_gpu_chunk_fill(&gb->view, 197, SIFT_CELL_INT, &z, &out, &why);
+		SIFT_CHECKF(ok, "sift_gpu_chunk_fill on uncompressed sliced col 197 failed: %s", why ? why : "unknown");
+		SIFT_CHECKF(out.bytes == (const uint8 *) gb->view.chunks[198],
+					"uncompressed sliced col 197 out.bytes must point to chunk slice");
+
+		pin.refcnt++;
+		sift_f2_gbuf_unref(gb);
+	}
+	pfree(mock_hdr);
+	pgshim_reset();
+}
+
 int
 main(void)
 {
 	test_wide_granule_over_max_alloc();
+	test_gpu_chunk_fill_sliced_gbuf();
 	return sift_check_summary();
 }

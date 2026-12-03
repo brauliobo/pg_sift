@@ -24,6 +24,7 @@ typedef struct SkipStreamCol
 {
 	uint16		col;
 	uint8		kind;
+	bool		is_explicit;
 	uint16		param;
 	SiftPartBuf data;
 	uint32	   *plen;
@@ -119,14 +120,18 @@ struct SiftPartStreamWriter
 
 	/* Skip streaming */
 	bool		want_skip;
+	bool		has_explicit_skip;
 	uint64	   *skip_tab;
 	uint32	   *skip_tab_gen;
 	uint32		skip_gen;
+	uint32	   *skip_tri_tab;
+	uint32	   *skip_tris;
 	SkipStreamCol *skip_streams;
 	int			nskip_streams;
 	int			skip_cap;
 	int		   *skip_sidx;
 	uint64		skip_filter_bytes;
+	uint64		skip_explicit_bytes;
 
 	/* Point dir streaming */
 	bool		want_point;

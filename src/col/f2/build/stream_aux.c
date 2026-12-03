@@ -299,7 +299,7 @@ skip_put_exact(SkipStreamCol *s, uint32 g, const void *vals, uint32 n)
 }
 
 static void
-skip_put_unsaturated(SiftPartStreamWriter *w, SkipStreamCol *s, uint32 g, const uint8 *blocks, uint32 nb)
+skip_put_unsaturated(SiftPartStreamWriter *w, SkipStreamCol *s, uint32 g, const uint8 *blocks, uint32 nb, bool is_explicit)
 {
 	uint64		set = 0,
 				len = (uint64) nb * SIFT_SBBF_BLOCK_BYTES;
@@ -314,8 +314,60 @@ skip_put_unsaturated(SiftPartStreamWriter *w, SkipStreamCol *s, uint32 g, const 
 	if (set * 100 < len * 8 * SIFT_SKIP_SATURATED_PCT)
 	{
 		skip_put(s, g, blocks, (uint32) len);
-		w->skip_filter_bytes += len;
+		if (is_explicit)
+		{
+			s->is_explicit = true;
+			w->skip_explicit_bytes += len;
+		}
+		else
+			w->skip_filter_bytes += len;
 	}
+}
+
+static void
+skip_add_trigram(SiftPartStreamWriter *w, int c, uint32 g, const SiftColIn *col, int cnt)
+{
+	const uint32 tab_n = 32768;
+	int			nt = 0;
+	uint32		nb;
+	uint8	   *blocks;
+
+	if (w->skip_tri_tab == NULL || w->skip_explicit_bytes >= SIFT_AUX_EXPLICIT_SKIP_CAP)
+		return;
+	memset(w->skip_tri_tab, 0, tab_n * sizeof(uint32));
+	for (int r = 0; r < cnt; r++)
+	{
+		const char *p;
+		uint32		len;
+
+		if (col->isnull != NULL && col->isnull[r])
+			continue;
+		p = col->s != NULL ? col->s[r] : col->pdict->p[col->dcode[r]];
+		len = col->s != NULL ? col->slen[r] : col->pdict->len[col->dcode[r]];
+		for (uint32 i = 0; i + 3 <= len; i++)
+		{
+			uint32		t = sift_skip_trigram(p + i) + 1,
+						at = (t * UINT32_C(0x9E3779B1)) >> 17;
+
+			while (w->skip_tri_tab[at] != 0 && w->skip_tri_tab[at] != t)
+				at = (at + 1) & (tab_n - 1);
+			if (w->skip_tri_tab[at] == 0)
+			{
+				if (nt == SIFT_TRIGRAM_SATURATE)
+					return;
+				w->skip_tri_tab[at] = t;
+				w->skip_tris[nt++] = t - 1;
+			}
+		}
+	}
+	if (nt <= 0)
+		return;
+	nb = Min(SIFT_TRIGRAM_MAX_BLOCKS, sift_sbbf_nblocks((uint32) nt, SIFT_SBBF_BPK));
+	blocks = palloc0((Size) nb * SIFT_SBBF_BLOCK_BYTES);
+	for (int i = 0; i < nt; i++)
+		sift_sbbf_insert(blocks, nb, sift_skip_hash_trigram(w->skip_tris[i]));
+	skip_put_unsaturated(w, skip_stream_of(w, c, SIFT_SKIP_TRIGRAM_SB, SIFT_SBBF_BPK), g, blocks, nb, true);
+	pfree(blocks);
 }
 
 void
@@ -330,6 +382,10 @@ sift_stream_skip_add(SiftPartStreamWriter *w, uint32 g, const SiftColIn *gcols, 
 	{
 		const SiftColIn *col = &gcols[c];
 		const SiftDictEnc *dict = w->shared != NULL ? w->shared->dicts[c] : NULL;
+		const uint8 decl = w->f->spec.skip_decl != NULL ? w->f->spec.skip_decl[c] : 0;
+		const bool	exp_bloom = (decl & SIFT_SKIP_DECL_BLOOM) != 0;
+		const bool	exp_trigram = (decl & SIFT_SKIP_DECL_TRIGRAM) != 0;
+		bool		exact_done = false;
 		bool		eligible = col->group1 == 0 && col->eoff == NULL &&
 			((col->kind == SIFT_CELL_INT && (col->hint == SIFT_CHINT_AUTO || col->hint == SIFT_CHINT_NUM64 || col->hint == SIFT_CHINT_BOOL)) ||
 			 (col->kind == SIFT_CELL_STR && (col->hint == SIFT_CHINT_AUTO || col->hint == SIFT_CHINT_VIEW || col->hint == SIFT_CHINT_UUID)));
@@ -363,28 +419,31 @@ sift_stream_skip_add(SiftPartStreamWriter *w, uint32 g, const SiftColIn *gcols, 
 					if (col->isnull == NULL || !col->isnull[r])
 						bs.bits |= UINT64CONST(1) << (col->i[r] - min);
 				skip_put(skip_stream_of(w, c, SIFT_SKIP_INT_BITSET64, 0), g, &bs, sizeof(bs));
-				continue;
+				exact_done = true;
 			}
-			for (int r = 0; r < cnt && few; r++)
+			else
 			{
-				int			k = 0;
-
-				if (col->isnull != NULL && col->isnull[r])
-					continue;
-				while (k < nd && vals[k] != col->i[r])
-					k++;
-				if (k == nd)
+				for (int r = 0; r < cnt && few; r++)
 				{
-					few = nd < SIFT_SKIP_EXACT_MAX;
-					if (few)
-						vals[nd++] = col->i[r];
+					int			k = 0;
+
+					if (col->isnull != NULL && col->isnull[r])
+						continue;
+					while (k < nd && vals[k] != col->i[r])
+						k++;
+					if (k == nd)
+					{
+						few = nd < SIFT_SKIP_EXACT_MAX;
+						if (few)
+							vals[nd++] = col->i[r];
+					}
 				}
-			}
-			if (few)
-			{
-				sift_sort_i64(vals, (uint32) nd);
-				skip_put_exact(skip_stream_of(w, c, SIFT_SKIP_EXACT_SET, 0), g, vals, (uint32) nd);
-				continue;
+				if (few)
+				{
+					sift_sort_i64(vals, (uint32) nd);
+					skip_put_exact(skip_stream_of(w, c, SIFT_SKIP_EXACT_SET, 0), g, vals, (uint32) nd);
+					exact_done = true;
+				}
 			}
 		}
 		else
@@ -407,34 +466,43 @@ sift_stream_skip_add(SiftPartStreamWriter *w, uint32 g, const SiftColIn *gcols, 
 					bits[code >> 6] |= UINT64CONST(1) << (code & 63);
 				}
 				skip_put(skip_stream_of(w, c, SIFT_SKIP_DICT_BITSET, (int) nwords), g, bits, nwords * 8);
-				continue;
+				exact_done = true;
 			}
-			nd = skip_distinct_hashes(w, col, cnt, SIFT_SKIP_EXACT_MAX);
-			if (nd <= SIFT_SKIP_EXACT_MAX)
+			else
 			{
-				uint64		h[SIFT_SKIP_EXACT_MAX];
-				uint32		m = 0;
+				nd = skip_distinct_hashes(w, col, cnt, SIFT_SKIP_EXACT_MAX);
+				if (nd <= SIFT_SKIP_EXACT_MAX)
+				{
+					uint64		h[SIFT_SKIP_EXACT_MAX];
+					uint32		m = 0;
 
-				for (uint32 i = 0; i < SKIP_TAB_N && m < lengthof(h); i++)
-					if (w->skip_tab_gen[i] == w->skip_gen)
-						h[m++] = w->skip_tab[i];
-				sift_sort_u64(h, m);
-				skip_put_exact(skip_stream_of(w, c, SIFT_SKIP_EXACT_SET, SIFT_SKIP_EXACT_HASHES), g, h, m);
-				continue;
+					for (uint32 i = 0; i < SKIP_TAB_N && m < lengthof(h); i++)
+						if (w->skip_tab_gen[i] == w->skip_gen)
+							h[m++] = w->skip_tab[i];
+					sift_sort_u64(h, m);
+					skip_put_exact(skip_stream_of(w, c, SIFT_SKIP_EXACT_SET, SIFT_SKIP_EXACT_HASHES), g, h, m);
+					exact_done = true;
+				}
 			}
 		}
-		if (cnt >= SIFT_SKIP_FILTER_MIN_ROWS && (c != lead || col->kind == SIFT_CELL_STR) &&
-			(c >= 64 || w->shared == NULL || (w->shared->skip_colmask & (UINT64CONST(1) << c))) &&
-			w->skip_filter_bytes < stream_cap)
+		if (exp_trigram && col->kind == SIFT_CELL_STR)
+			skip_add_trigram(w, c, g, col, cnt);
+		if (exact_done && !exp_bloom)
+			continue;
+		if ((exp_bloom && w->skip_explicit_bytes < SIFT_AUX_EXPLICIT_SKIP_CAP) ||
+			(!exact_done && cnt >= SIFT_SKIP_FILTER_MIN_ROWS && (c != lead || col->kind == SIFT_CELL_STR) &&
+			 (c >= 64 || w->shared == NULL || (w->shared->skip_colmask & (UINT64CONST(1) << c))) &&
+			 w->skip_filter_bytes < stream_cap))
 		{
+			uint32		bpk = exp_bloom ? SIFT_SBBF_BPK : SIFT_SBBF_BPK_LEAN;
 			uint32		nd = (uint32) skip_distinct_hashes(w, col, cnt, SKIP_TAB_N);
-			uint32		nb = sift_sbbf_nblocks(nd, SIFT_SBBF_BPK_LEAN);
+			uint32		nb = sift_sbbf_nblocks(nd, bpk);
 			uint8	   *blocks = palloc0((Size) nb * SIFT_SBBF_BLOCK_BYTES);
 
 			for (uint32 i = 0; i < SKIP_TAB_N; i++)
 				if (w->skip_tab_gen[i] == w->skip_gen)
 					sift_sbbf_insert(blocks, nb, w->skip_tab[i]);
-			skip_put_unsaturated(w, skip_stream_of(w, c, SIFT_SKIP_BLOOM_SB, SIFT_SBBF_BPK_LEAN), g, blocks, nb);
+			skip_put_unsaturated(w, skip_stream_of(w, c, SIFT_SKIP_BLOOM_SB, (int) bpk), g, blocks, nb, exp_bloom);
 			pfree(blocks);
 		}
 	}
@@ -458,14 +526,17 @@ sift_stream_skip_finish(SiftPartStreamWriter *w, const SiftAuxBudget *aux, SiftP
 	uint64		at,
 				meta,
 				off_max = (uint64) sift_limit(skip_off_max, SIFT_SKIP_MAX_OFF),
-				cap;
+				auto_cap,
+				exp_cap,
+				auto_used = 0;
 	SiftSkipColDesc *desc;
 	SiftPartBuf body = {0};
 	int			kept = 0;
 
-	if (!w->want_skip || w->nskip_streams == 0 || budget == 0)
+	if (!w->want_skip || w->nskip_streams == 0 || (budget == 0 && !w->has_explicit_skip))
 		return false;
-	cap = Min(budget, off_max);
+	auto_cap = Min(budget, off_max);
+	exp_cap = Min(Max(budget, SIFT_AUX_EXPLICIT_SKIP_CAP), off_max);
 	list = palloc((Size) w->nskip_streams * sizeof(SkipStreamCol *));
 	for (int i = 0; i < w->nskip_streams; i++)
 		list[i] = &w->skip_streams[i];
@@ -478,10 +549,19 @@ sift_stream_skip_finish(SiftPartStreamWriter *w, const SiftAuxBudget *aux, SiftP
 		SkipStreamCol *s = list[i];
 		uint32		off = 0;
 
-		if (s->data.len == 0 || at + body.len + meta + s->data.len > cap)
+		if (s->data.len == 0)
 			continue;
+		if (s->is_explicit)
+		{
+			if (at + body.len + meta + s->data.len > exp_cap)
+				continue;
+		}
+		else if (at + auto_used + meta + s->data.len > auto_cap || at + body.len + meta + s->data.len > off_max)
+			continue;
+		else
+			auto_used += meta + s->data.len;
 		desc[kept++] = (SiftSkipColDesc) {
-			.col = s->col,.kind = s->kind,.param = s->param,
+			.col = s->col,.kind = s->kind,.flags = s->is_explicit ? SIFT_SKIP_DESC_EXPLICIT : 0,.param = s->param,
 			.meta_off = (uint32) (at + body.len),.data_off = (uint32) (at + body.len + meta)
 		};
 		for (uint32 g = 0; g <= w->ngranules; g++)

@@ -606,13 +606,27 @@ sift_part_stream_begin(SiftF2Build *bs, int part_idx, const SiftBuildSharedCodec
 		if (shared != NULL && shared->has_preagg_plan)
 			w->pa = sift_preagg_v2_begin(&shared->preagg_plan, w->pa_cap, NULL);
 	}
-	w->want_skip = est_rows >= SIFT_AUX_SKIP_MIN_ROWS;
-	if (w->want_skip)
 	{
-		w->skip_tab = palloc0(SKIP_TAB_N * sizeof(uint64));
-		w->skip_tab_gen = palloc0(SKIP_TAB_N * sizeof(uint32));
-		w->skip_sidx = palloc((Size) nc * (SIFT_SKIP_NKINDS + 1) * sizeof(int));
-		memset(w->skip_sidx, 0xFF, (Size) nc * (SIFT_SKIP_NKINDS + 1) * sizeof(int));
+		bool		exp_trigram = false;
+
+		for (int c = 0; f->spec.skip_decl != NULL && c < f->ncols; c++)
+		{
+			w->has_explicit_skip |= f->spec.skip_decl[c] != 0;
+			exp_trigram |= (f->spec.skip_decl[c] & SIFT_SKIP_DECL_TRIGRAM) != 0;
+		}
+		w->want_skip = w->has_explicit_skip || est_rows >= SIFT_AUX_SKIP_MIN_ROWS;
+		if (w->want_skip)
+		{
+			w->skip_tab = palloc0(SKIP_TAB_N * sizeof(uint64));
+			w->skip_tab_gen = palloc0(SKIP_TAB_N * sizeof(uint32));
+			w->skip_sidx = palloc((Size) nc * (SIFT_SKIP_NKINDS + 1) * sizeof(int));
+			memset(w->skip_sidx, 0xFF, (Size) nc * (SIFT_SKIP_NKINDS + 1) * sizeof(int));
+			if (exp_trigram)
+			{
+				w->skip_tri_tab = palloc0(32768 * sizeof(uint32));
+				w->skip_tris = palloc((SIFT_TRIGRAM_SATURATE + 1) * sizeof(uint32));
+			}
+		}
 	}
 	w->want_point = f->spec.ncol_ids == 0 && est_rows >= SIFT_POINT_MIN_ROWS;
 	w->pt_mem_cap = Min((Size) (64 << 20), Max((Size) (128 << 10), w->budget / 4));

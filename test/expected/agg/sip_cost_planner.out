@@ -70,6 +70,19 @@ SELECT 'tbl_bloom' AS kind, * FROM sip_check('SELECT f.id, d.label FROM facts_tb
  tbl_bloom | t       | t                   | t                  | t
 (1 row)
 
+-- Combined SIP + normal zone-map predicate on sift_col & sift_table (passing SIP must not bypass zone-map pruning)
+SELECT 'col_sip_plus_zone' AS kind, * FROM sip_check('SELECT f.id, d.label FROM facts f JOIN dims d ON d.id = f.dim_id WHERE d.id <= 20 AND f.amount > 1000');
+       kind        | has_sip | granules_pruned_gt0 | rows_before_lt_all | parity_ok 
+-------------------+---------+---------------------+--------------------+-----------
+ col_sip_plus_zone | t       | f                   | t                  | t
+(1 row)
+
+SELECT 'tbl_sip_plus_zone' AS kind, * FROM sip_check('SELECT f.id, d.label FROM facts_tbl f JOIN dims d ON d.id = f.dim_id WHERE d.id <= 20 AND f.amount > 1000');
+       kind        | has_sip | granules_pruned_gt0 | rows_before_lt_all | parity_ok 
+-------------------+---------+---------------------+--------------------+-----------
+ tbl_sip_plus_zone | t       | t                   | t                  | t
+(1 row)
+
 -- SSP_EXACT star-key pushdown on sift_table (granule pruning before decode + exact parity)
 CREATE FUNCTION star_tbl_check(q text)
 RETURNS TABLE (used_agg bool, pruned_gt0 bool, parity_ok bool)
@@ -219,6 +232,32 @@ SELECT
  t                 | t
 (1 row)
 
+-- Manifest shrink after SHM card load: ensure_col() must not read past shrunk granules
+CREATE TABLE shrink_tbl (id int NOT NULL, k1 int NOT NULL, k2 int NOT NULL) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO shrink_tbl SELECT g, g % 50, g % 100 FROM generate_series(1, 50000) g;
+VACUUM (FREEZE, ANALYZE) shrink_tbl;
+EXPLAIN (COSTS OFF) SELECT count(*) FROM shrink_tbl WHERE k1 > 10;
+          QUERY PLAN          
+------------------------------
+ Custom Scan (Sift Aggregate)
+   Table: shrink_tbl
+   Pushed Filter: (k1 > 10)
+   Strategy: Plain
+   Aggregates: count(*)
+(5 rows)
+
+DISCARD ALL;
+SET max_parallel_workers_per_gather = 0;
+SET jit = off;
+DELETE FROM shrink_tbl WHERE id > 500;
+VACUUM (FREEZE, ANALYZE) shrink_tbl;
+SELECT count(*) FROM shrink_tbl WHERE k2 > 10;
+ count 
+-------
+   445
+(1 row)
+
+DROP TABLE shrink_tbl;
 -- 3b. jsonb_paths_exact & jsonb_float8_paths_bounded cache avoids repeated part opens
 CREATE TABLE metrics (id int, dim_id int NOT NULL, payload jsonb) USING sift_table;
 SELECT sift.table_set_paths('metrics', 'payload', 'payload->score float8');

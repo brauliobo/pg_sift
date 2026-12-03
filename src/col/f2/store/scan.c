@@ -162,13 +162,12 @@ granule_batch(SiftStorePart *p, SiftF2Batch *b)
 	}
 	else
 		live = sift_lf_count(candidates, (uint32) n);
-	if (!any_undecided)
-		for (int w = 0; w * 64 < n; w++)
-			r->live[w] = candidates[w];
-	else
-		sift_store_eval_undecided(p, n, live, candidates);
+	for (int w = 0; w * 64 < n; w++)
+		r->live[w] = candidates[w];
 	if (!pdel_checked)
 		sift_store_filter_deferred_pdel(p, n, s->vis == &table_vis);
+	if (any_undecided)
+		sift_store_eval_undecided(p, n, live, r->live);
 	for (int w = 0; w * 64 < n; w++)
 		any += pg_popcount64(keep[w] = r->live[w] | r->maybe[w]);
 	if (any == 0)
@@ -441,7 +440,8 @@ part_handed_over(SiftStorePart *p, uint32 g)
 
 	if (s->o->pinwin == NULL || s->replaying)
 		return false;
-	eligible = (p->px == NULL || !sift_pdel_idx_may_hit_granule(p->px, &sift_f2_pin_tidx(s->o->rel, p->pin)[g])) && s->o->bridge == NULL && !v->serializable && v->snap->snapshot_type == SNAPSHOT_MVCC &&
+	eligible = (p->px == NULL || !sift_pdel_idx_may_hit_granule(p->px, &sift_f2_pin_tidx(s->o->rel, p->pin)[g])) &&
+		(s->staged_px == NULL || !sift_pdel_idx_may_hit_granule(s->staged_px, &sift_f2_pin_tidx(s->o->rel, p->pin)[g])) && s->o->bridge == NULL && !v->serializable && v->snap->snapshot_type == SNAPSHOT_MVCC &&
 		(p->e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 &&
 		((p->pin->gdir[g].flags & SIFT_GDESC_ALL_FROZEN) != 0 || (FullTransactionIdIsValid(v->snap_xmin) && sift_vis_part_inserts_settled(&p->pin->desc, v->snap_xmin)));
 	return sift_pin_win_take_table(s->o->pinwin, s->o->rel, s->store->schema, p->e, p->pin, g, eligible, part_replay, (void *) s);

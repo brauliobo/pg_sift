@@ -54,7 +54,6 @@ sift_f2_zone_admits(Relation rel, const struct SiftColSchema *schema, SiftF2Part
 			sift_zone_has_int_range(&zones[g]) &&
 			!sift_sip_probe_granule(z->sip, zones[g].min, zones[g].max, z->sip_stats))
 			return false;
-		return true;
 	}
 	if (z->range_head > 0)
 		return table_range_admits(rel, pin, z, g, nrows, phys);
@@ -88,7 +87,7 @@ tree_leaves(const SiftColPrune *z, bool *leaves)
 {
 	if (z->sip != NULL)
 		leaves[z->sip_col] = true;
-	else if (z->range_head > 0)
+	if (z->range_head > 0)
 		leaves[z->range_head - 1] = true;
 	else
 		for (int k = 0; k < z->npreds; k++)
