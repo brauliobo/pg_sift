@@ -11,10 +11,11 @@ SET sift.agg_force = on;
 \ir test/common/sql/agg/same.sql
 \set ECHO none
 CREATE TABLE jf (id int, g int, doc jsonb) WITH (autovacuum_enabled = false);
-INSERT INTO jf SELECT i, i % 5, CASE i % 10 WHEN 0 THEN jsonb_build_object('v', 'x' || i) WHEN 1 THEN '{}' ELSE jsonb_build_object('v', (i % 13) / 4.0) END
+INSERT INTO jf SELECT i, i % 5, CASE i % 10 WHEN 0 THEN jsonb_build_object('v', 'x') WHEN 1 THEN '{}' ELSE jsonb_build_object('v', (i % 13) / 4.0) END
 FROM generate_series(1, 3000) i;
 CREATE TABLE jf1 (LIKE jf) WITH (autovacuum_enabled = false);
 INSERT INTO jf1 SELECT * FROM jf;
+SET sift.test_create_format1 = off;
 CREATE INDEX jf_col ON jf USING sift_col (id, g, doc) WITH (paths = 'doc.v float4');
 SET sift.test_create_format1 = on;
 CREATE INDEX jf1_col ON jf1 USING sift_col (id, g, doc) WITH (paths = 'doc.v float4');

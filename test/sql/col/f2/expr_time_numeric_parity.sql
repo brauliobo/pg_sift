@@ -137,7 +137,7 @@ CREATE TABLE px (id int, k int, n0 numeric(12,0)) WITH (autovacuum_enabled = fal
 INSERT INTO px SELECT i, (i * 37) % 300, CASE WHEN i % 89 = 0 THEN 'NaN' ELSE (i % 500)::numeric END FROM generate_series(1, 160000) i;
 CREATE INDEX px_col ON px USING sift_col (id, k, n0);
 CREATE TABLE jx (id int, g int, doc jsonb) WITH (autovacuum_enabled = false);
-INSERT INTO jx SELECT i, i % 5, CASE WHEN i % 10 = 0 THEN jsonb_build_object('v', 'x' || i) ELSE jsonb_build_object('v', (i % 13) / 4.0) END FROM generate_series(1, 3000) i;
+INSERT INTO jx SELECT i, i % 5, CASE WHEN i % 10 = 0 THEN jsonb_build_object('v', 'x') ELSE jsonb_build_object('v', (i % 13) / 4.0) END FROM generate_series(1, 3000) i;
 CREATE INDEX jx_col ON jx USING sift_col (id, g, doc) WITH (paths = 'doc.v float4');
 VACUUM (FREEZE, ANALYZE) px, jx;
 SELECT q, same(q), threaded(q) FROM (VALUES ('SELECT k, count(id), sum(id) FROM px GROUP BY k'), ('SELECT k, count(n0) FROM px GROUP BY k'),
