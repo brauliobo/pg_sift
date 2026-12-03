@@ -13,6 +13,7 @@
 #include "col/scope/scope.h"
 #include "core/cmp.h"
 #include "core/dispatch.h"
+#include "core/horizon.h"
 #include "core/limits.h"
 #include "core/maint/pace.h"
 #include "core/memtrack.h"
@@ -430,52 +431,66 @@ sift_f2_scope_refresh(Relation rel)
 	heap = sift_f2s_is_table(store) ? rel : table_open(sift_scope_fact_oid(rel), AccessShareLock);
 	for (int attempt = 0; attempt < 16; attempt++)
 	{
-		SiftManifestScopeRef *expect_all = sift_f2s_expect_refs(rel, nscope);
+		SiftManifestScopeRef *volatile expect_all = NULL;
 		bool	   *needs_refresh = palloc(nscope * sizeof(bool));
-		int			stale = 0;
-		SiftManifestRead mr;
-		Snapshot	snap;
-		SiftManifestScopeRef *news,
-				   *expect;
+		volatile int stale = 0;
+		SiftManifestRead mr = {0};
+		volatile Snapshot snap = NULL;
+		SiftManifestScopeRef *volatile news = NULL;
+		SiftManifestScopeRef *volatile expect = NULL;
+		volatile int nbuilt = 0;
 		bool		applied;
 
 		CHECK_FOR_INTERRUPTS();
-		for (int s = 0; s < nscope; s++)
+		sift_horizon_vacuum_read_begin(rel);
+		PG_TRY();
 		{
-			needs_refresh[s] = sift_f2s_ready(rel, store, s) && !sift_f2_scope_current(rel, s);
-			stale += needs_refresh[s];
+			for (int s = 0; s < nscope; s++)
+			{
+				needs_refresh[s] = sift_f2s_ready(rel, store, s) && !sift_f2_scope_current(rel, s);
+				stale += needs_refresh[s];
+			}
+			if (stale > 0)
+			{
+				news = palloc(stale * sizeof(SiftManifestScopeRef));
+				expect = palloc(stale * sizeof(SiftManifestScopeRef));
+				mr = sift_f2_settled_manifest(rel, &store->spec);
+				snap = sift_f2s_fresh_snapshot();
+				expect_all = sift_f2s_expect_refs(rel, nscope);
+				for (int s = 0; s < nscope; s++)
+				{
+					SiftF2ScopeCfg sc;
+					SiftManifestScopeRef ref;
+
+					if (!needs_refresh[s])
+						continue;
+					sift_vacuum_delay_point();
+					sift_f2_pace_pay();
+					sift_f2s_cfg(rel, store, s, &sc);
+					ref = sift_f2s_build_scratch(refresh_one, heap, rel, store, &sc, &mr, snap);
+					if (ref.flags & SIFT_SCOPEREF_ACTIVE)
+					{
+						expect[nbuilt] = expect_all[s];
+						news[nbuilt++] = ref;
+					}
+				}
+			}
 		}
+		PG_FINALLY();
+		{
+			if (snap != NULL)
+				UnregisterSnapshot(snap);
+			sift_horizon_vacuum_read_end(rel);
+		}
+		PG_END_TRY();
 		if (stale == 0)
 		{
 			pfree(needs_refresh);
-			pfree(expect_all);
 			nnews = 0;
 			break;
 		}
-		news = palloc(stale * sizeof(SiftManifestScopeRef));
-		expect = palloc(stale * sizeof(SiftManifestScopeRef));
-		nnews = 0;
-		mr = sift_f2_settled_manifest(rel, &store->spec);
-		snap = sift_f2s_fresh_snapshot();
-		for (int s = 0; s < nscope; s++)
-		{
-			SiftF2ScopeCfg sc;
-			SiftManifestScopeRef ref;
-
-			if (!needs_refresh[s])
-				continue;
-			sift_vacuum_delay_point();
-			sift_f2_pace_pay();
-			sift_f2s_cfg(rel, store, s, &sc);
-			ref = sift_f2s_build_scratch(refresh_one, heap, rel, store, &sc, &mr, snap);
-			if (ref.flags & SIFT_SCOPEREF_ACTIVE)
-			{
-				expect[nnews] = expect_all[s];
-				news[nnews++] = ref;
-			}
-		}
+		nnews = nbuilt;
 		applied = nnews == 0 || sift_f2s_commit_scopes_cas(rel, &mr, news, expect, nnews);
-		UnregisterSnapshot(snap);
 		pfree(news);
 		pfree(expect);
 		pfree(needs_refresh);
@@ -512,30 +527,40 @@ sift_f2_scope_request_refresh(Relation rel)
 	const int	nscope = sift_f2s_nscopes(store);
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope refresh due"),
 				old = MemoryContextSwitchTo(cx);
-	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
 	Snapshot	snap = RegisterSnapshot(GetLatestSnapshot());
-	SiftScopeDue due = SIFT_SCOPE_FRESH;
+	volatile SiftScopeDue due = SIFT_SCOPE_FRESH;
 	bool		ok = true;
 
-	for (int s = 0; s < nscope && due != SIFT_SCOPE_URGENT; s++)
+	sift_horizon_vacuum_read_begin(rel);
+	PG_TRY();
 	{
-		SiftScopeMeta m;
-		SiftF2PartDiff d;
+		SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
 
-		if (!sift_f2s_supported(rel, store, s))
-			continue;
-		if (!sift_f2s_object(rel, s, &m, SIFT_SMETA_OPEN_LAZY_TOPK))
+		for (int s = 0; s < nscope && due != SIFT_SCOPE_URGENT; s++)
 		{
-			due = SIFT_SCOPE_URGENT;
-			break;
+			SiftScopeMeta m;
+			SiftF2PartDiff d;
+
+			if (!sift_f2s_supported(rel, store, s))
+				continue;
+			if (!sift_f2s_object(rel, s, &m, SIFT_SMETA_OPEN_LAZY_TOPK))
+			{
+				due = SIFT_SCOPE_URGENT;
+				break;
+			}
+			sift_f2s_diff_parts(rel, &m, &mr, &d);
+			due = Max(due, sift_f2s_due(&d, pair_edits(rel, s, &m, snap)));
+			sift_scope_meta_close(&m);
 		}
-		sift_f2s_diff_parts(rel, &m, &mr, &d);
-		due = Max(due, sift_f2s_due(&d, pair_edits(rel, s, &m, snap)));
-		sift_scope_meta_close(&m);
 	}
-	UnregisterSnapshot(snap);
-	MemoryContextSwitchTo(old);
-	MemoryContextDelete(cx);
+	PG_FINALLY();
+	{
+		UnregisterSnapshot(snap);
+		sift_horizon_vacuum_read_end(rel);
+		MemoryContextSwitchTo(old);
+		MemoryContextDelete(cx);
+	}
+	PG_END_TRY();
 	if (due != SIFT_SCOPE_FRESH)
 		ok = sift_f2_maint_request_tier(rel, SIFT_MK_SCOPE_REFRESH, due == SIFT_SCOPE_URGENT ? SIFT_TIER_P1 : SIFT_TIER_P2, 0);
 	return ok;

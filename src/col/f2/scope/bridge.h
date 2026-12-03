@@ -47,6 +47,8 @@ extern bool sift_f2s_bridge_lookup(Relation rel, uint64 old_gen, SiftPartDesc *o
 								   uint64 *out_new_gens, uint64 *out_new_dv_sigs, uint32 *out_nnew);
 
 /* Per-query backend-local skip set for replacement part_gens and bridged unnamed inputs (auto-freed on MemoryContext reset/delete) */
+extern void sift_f2s_bridge_pin(const void *owner, MemoryContext cx, Relation rel);
+extern void sift_f2s_bridge_unpin(const void *owner);
 extern void sift_f2s_bridge_mark_replacements(const void *owner, MemoryContext cx, const uint64 *new_gens, uint32 nnew);
 extern bool sift_f2s_bridge_is_replacement(const void *owner, uint64 part_gen);
 extern void sift_f2s_bridge_mark_unnamed(const void *owner, MemoryContext cx, const SiftPartDesc *desc, uint64 part_id);

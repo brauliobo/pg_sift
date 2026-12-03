@@ -21,6 +21,7 @@ extern FullTransactionId sift_horizon(Relation index);
  */
 extern void sift_horizon_vacuum_read_begin(Relation index);
 extern void sift_horizon_vacuum_read_end(Relation index);
+extern void sift_horizon_vacuum_read_end_lockrel(LockRelId lock_rel);
 extern bool sift_horizon_vacuum_reading(Relation index);
 
 #endif

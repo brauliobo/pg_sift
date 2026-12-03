@@ -21,6 +21,7 @@
 #include "col/f2/store/schema.h"
 #include "col/f2/part/vis.h"
 #include "col/scope/scope.h"
+#include "core/horizon.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
 
@@ -324,6 +325,8 @@ sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const Si
 	SiftGenMap	plan_map;
 	SiftGenMap	meta_map;
 	bool		meta_map_init = false;
+	bool		bridge_pinned = false;
+	uint64		missing = 0;
 	uint32		nplan = 0;
 	uint32	   *plan_where;
 
@@ -362,8 +365,17 @@ sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const Si
 			uint32		nold = 0,
 						nnew = 0;
 
+			/* Pin vacuum_read before lookup so bridged extents stay unreclaimed for this reader's lifetime */
+			if (!bridge_pinned)
+			{
+				sift_f2s_bridge_pin(p, GetMemoryChunkContext(p), p->rel);
+				bridge_pinned = true;
+			}
 			if (!sift_f2s_bridge_lookup(p->rel, e->part_gen, &bdesc, &bpart_id, old_parts, &nold, new_gens, new_dv_sigs, &nnew))
-				return e->part_gen;
+			{
+				missing = e->part_gen;
+				break;
+			}
 			live_part_id = bpart_id;
 			/* Bail safely if any replacement part is missing from the manifest (e.g. double compaction) or received a post-compaction DV change */
 			for (uint32 n = 0; n < nnew; n++)
@@ -375,15 +387,23 @@ sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const Si
 				uint32		slen;
 
 				if (!sift_f2s_gen_map_find(&plan_map, new_gens[n], &nat))
-					return e->part_gen;
+				{
+					missing = e->part_gen;
+					break;
+				}
 				nk = (int) plan_where[2 * nat];
 				nj = (int) plan_where[2 * nat + 1];
 				np = &plan->partlists[nk].parts[nj];
 				slen = np->dv_blk != InvalidBlockNumber ? sift_dv_stream_len(p->rel, np->dv_blk) : 0;
 				if (sift_compact_part_dv_sig(np, slen) != new_dv_sigs[n])
-					return e->part_gen;
+				{
+					missing = e->part_gen;
+					break;
+				}
 				live_part_id = plan->partitions[nk].part_id;
 			}
+			if (missing != 0)
+				break;
 			if (nnew == 0)
 			{
 				bool		have_part = false;
@@ -391,7 +411,10 @@ sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const Si
 				for (int pk = 0; pk < plan->npartitions && !have_part; pk++)
 					have_part = plan->partitions[pk].part_id == live_part_id;
 				if (!have_part)
-					return e->part_gen;
+				{
+					missing = e->part_gen;
+					break;
+				}
 			}
 			/* Check any unnamed input parts compacted alongside e->part_gen: none may still be in plan */
 			if (!meta_map_init)
@@ -405,8 +428,13 @@ sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const Si
 
 				if (!sift_f2s_gen_map_find(&meta_map, old_parts[o].part_gen, &oat) &&
 					sift_f2s_gen_map_find(&plan_map, old_parts[o].part_gen, &oat))
-					return e->part_gen;
+				{
+					missing = e->part_gen;
+					break;
+				}
 			}
+			if (missing != 0)
+				break;
 			sift_f2s_bridge_mark_replacements(p, GetMemoryChunkContext(p), new_gens, nnew);
 			/* Feed unnamed pre-compaction inputs into add_unnamed_parts so skipping new_gens never drops their rows */
 			for (uint32 o = 0; o < nold; o++)
@@ -423,7 +451,9 @@ sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const Si
 		j = (int) plan_where[2 * at + 1];
 		(void) sift_f2s_parts_add(p, &plan->partlists[k].parts[j], plan->partitions[k].part_id, e->base_granule_idx, e->ngranules);
 	}
-	return 0;
+	if (missing != 0 && bridge_pinned)
+		sift_f2s_bridge_unpin(p);
+	return missing;
 }
 
 uint16
@@ -703,15 +733,29 @@ sift_f2_scope_layout(Relation rel, int ord, SiftF2ScopeLayout *out)
 		}
 		else
 		{
-			sift_f2_scope_open_ref(rel, ref, &meta, SIFT_SMETA_OPEN_LAZY_TOPK);
-			if (sift_f2s_schema_matches(store, &meta))
+			sift_horizon_vacuum_read_begin(rel);
+			PG_TRY();
 			{
-				if (sift_f2s_maps_possible(store, &sc))
-					(void) sift_f2s_maps_of(&sc, store, &meta);
-				sift_f2s_dims_layout(store, &meta, &dims_layout);
+				plan = sift_plan_cache_get(rel, CurrentMemoryContext);
+				ref = sift_f2_scope_ref(plan, ord);
+				if (ref != NULL)
+				{
+					sift_f2_scope_open_ref(rel, ref, &meta, SIFT_SMETA_OPEN_LAZY_TOPK);
+					if (sift_f2s_schema_matches(store, &meta))
+					{
+						if (sift_f2s_maps_possible(store, &sc))
+							(void) sift_f2s_maps_of(&sc, store, &meta);
+						sift_f2s_dims_layout(store, &meta, &dims_layout);
+					}
+					sift_plan_scope_map_put(plan, ord, ref->meta_gen, meta.hdr.schema_hash, &meta.map_meas, &dims_layout);
+					sift_scope_meta_close(&meta);
+				}
 			}
-			sift_plan_scope_map_put(plan, ord, ref->meta_gen, meta.hdr.schema_hash, &meta.map_meas, &dims_layout);
-			sift_scope_meta_close(&meta);
+			PG_FINALLY();
+			{
+				sift_horizon_vacuum_read_end(rel);
+			}
+			PG_END_TRY();
 		}
 	}
 	*out = (SiftF2ScopeLayout) {.member_col = member_def(store, ord)->attno,.time_col = sc.time_leaf >= 0 ? store->schema->cols[sc.time_leaf].attno : 0,.nmeas = sc.shape.nmeas,
