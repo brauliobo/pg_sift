@@ -38,4 +38,8 @@ extern void group_compact_acc(const SiftAggGroup *g, const AggSet *set, const ui
 /* The Datums of the key columns of the group of a slot whose bit of want is set (as group_key_datums) */
 extern void group_compact_key_datums(const SiftAggGroup *g, const AggSet *set, const uint64 *slot, Datum *values, bool *isnull, uint32 want);
 
+/* Vectorized per-group folding over SiftAggGroup and SiftCompact slots via sift_aggk->*_gid_* kernels */
+extern void group_gid_fold_slice(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *argvec);
+extern void group_compact_gid_fold(struct SiftCompact *c, SiftAggGroup *g, uint64 *const *cslots, uint16 n, SiftVec *const *argvec);
+
 #endif							/* SIFT_AGG_GROUP_COMPACT_H */

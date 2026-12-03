@@ -11,6 +11,7 @@
 
 typedef enum ErrKind
 {
+	E_INT2,
 	E_INT4,
 	E_INT8,
 	E_DIV0,
@@ -18,7 +19,8 @@ typedef enum ErrKind
 	E_FUNF,
 	E_FDIV0,
 	E_TSRANGE,
-	E_DATERANGE
+	E_DATERANGE,
+	E_SUBSTR
 } ErrKind;
 
 /* the first row of the batch that has an error, and its kind; an operation that finds one in a lower row than the noted takes its place */
@@ -57,6 +59,17 @@ VX_BINARY_PROTO(vx_add_f64, double);
 VX_BINARY_PROTO(vx_sub_f64, double);
 VX_BINARY_PROTO(vx_mul_f64, double);
 VX_BINARY_PROTO(vx_div_f64, double);
+VX_BINARY_PROTO(vx_add_i16, int32);
+VX_BINARY_PROTO(vx_sub_i16, int32);
+VX_BINARY_PROTO(vx_mul_i16, int32);
+VX_BINARY_PROTO(vx_div_i16, int32);
+VX_BINARY_PROTO(vx_mod_i16, int32);
+VX_BINARY_PROTO(vx_add_f32, double);
+VX_BINARY_PROTO(vx_sub_f32, double);
+VX_BINARY_PROTO(vx_mul_f32, double);
+VX_BINARY_PROTO(vx_div_f32, double);
+VX_UNARY_PROTO(vx_neg_i16, int32);
+VX_UNARY_PROTO(vx_abs_i16, int32);
 VX_UNARY_PROTO(vx_neg_i32, int32);
 VX_UNARY_PROTO(vx_abs_i32, int32);
 VX_UNARY_PROTO(vx_neg_i64, int64);

@@ -8,6 +8,7 @@
 #include "agg/kern/int.h"
 #include "agg/vexpr/vexpr.h"
 #include "agg/vexpr/cal.h"
+#include "agg/vexpr/ext.h"
 #include "agg/vexpr/kern.h"
 #include "core/fmv.h"
 
@@ -28,6 +29,7 @@ struct SiftVexprCtx
 	uint8	   *scratch;		/* one register's bytes: a register widened in place is read from here */
 	size_t		reg_bytes;
 	MemoryContext cxt;
+	MemoryContext batch_cxt;
 };
 
 #define REG_BYTES_NARROW	(SIFT_VEC_LEN * 8 + SIFT_VEC_PAD)
@@ -56,38 +58,36 @@ sift_vexpr_ctx_new(MemoryContext cxt)
 void
 sift_vexpr_ctx_free(SiftVexprCtx *c)
 {
+	if (c->batch_cxt != NULL)
+		MemoryContextDelete(c->batch_cxt);
 	pfree(c->bufs);
 	pfree(c->scratch);
 	pfree(c);
 }
 
+static MemoryContext
+batch_cxt(SiftVexprCtx *c)
+{
+	if (c->batch_cxt == NULL)
+		c->batch_cxt = AllocSetContextCreate(c->cxt, "sift vexpr batch", ALLOCSET_SMALL_SIZES);
+	return c->batch_cxt;
+}
 
 static void
 raise_fail(const Fail *f)
 {
 	switch ((ErrKind) f->kind)
 	{
-		case E_INT4:
-			ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("integer out of range")));
-			break;
-		case E_INT8:
-			ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("bigint out of range")));
-			break;
-		case E_DIV0:
-			ereport(ERROR, (errcode(ERRCODE_DIVISION_BY_ZERO), errmsg("division by zero")));
-			break;
-		case E_FOVF:
-			float_overflow_error();
-		case E_FUNF:
-			float_underflow_error();
-		case E_FDIV0:
-			float_zero_divide_error();
-		case E_TSRANGE:
-			ereport(ERROR, (errcode(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), errmsg("timestamp out of range")));
-			break;
-		case E_DATERANGE:
-			ereport(ERROR, (errcode(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), errmsg("date out of range for timestamp")));
-			break;
+		case E_INT2: ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("smallint out of range"))); break;
+		case E_INT4: ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("integer out of range"))); break;
+		case E_INT8: ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("bigint out of range"))); break;
+		case E_DIV0: ereport(ERROR, (errcode(ERRCODE_DIVISION_BY_ZERO), errmsg("division by zero"))); break;
+		case E_FOVF: float_overflow_error();
+		case E_FUNF: float_underflow_error();
+		case E_FDIV0: float_zero_divide_error();
+		case E_TSRANGE: ereport(ERROR, (errcode(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), errmsg("timestamp out of range"))); break;
+		case E_DATERANGE: ereport(ERROR, (errcode(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), errmsg("date out of range for timestamp"))); break;
+		case E_SUBSTR: ereport(ERROR, (errcode(ERRCODE_SUBSTRING_ERROR), errmsg("negative substring length not allowed"))); break;
 	}
 }
 
@@ -133,7 +133,7 @@ refuse_nan(const Run *r, const SiftVec *v, int act)
 static inline size_t
 esize(SiftVecType t)
 {
-	return t == SVEC_I32 ? 4 : t == SVEC_NUM128 ? 16 : 8;
+	return t == SVEC_I32 ? 4 : (t == SVEC_NUM128 || t == SVEC_STRVIEW) ? 16 : 8;
 }
 
 static inline void *
@@ -238,16 +238,19 @@ op_arith(Run *r, const SiftVecOp *op)
 						   *y = b.data;
 				const int32 c = (int32) op->imm_i64;
 
-				switch (op->op)
-				{
-					case VOP_ADD: vx_add_i32(o, x, y, c, bk, chk, r->n, f); break;
-					case VOP_SUB: vx_sub_i32(o, x, y, c, bk, chk, r->n, f); break;
-					case VOP_MUL: vx_mul_i32(o, x, y, c, bk, chk, r->n, f); break;
-					case VOP_DIV: vx_div_i32(o, x, y, c, bk, chk, r->n, f); break;
-					case VOP_MOD: vx_mod_i32(o, x, y, c, bk, chk, r->n, f); break;
-					case VOP_NEG: vx_neg_i32(o, x, chk, r->n, f); break;
-					default: vx_abs_i32(o, x, chk, r->n, f); break;
-				}
+				if (op->flags & VOP_FLAG_INT2)
+					vx_ext_arith_i16(o, x, y, c, bk, (SiftVecOpCode) op->op, chk, r->n, f);
+				else
+					switch (op->op)
+					{
+						case VOP_ADD: vx_add_i32(o, x, y, c, bk, chk, r->n, f); break;
+						case VOP_SUB: vx_sub_i32(o, x, y, c, bk, chk, r->n, f); break;
+						case VOP_MUL: vx_mul_i32(o, x, y, c, bk, chk, r->n, f); break;
+						case VOP_DIV: vx_div_i32(o, x, y, c, bk, chk, r->n, f); break;
+						case VOP_MOD: vx_mod_i32(o, x, y, c, bk, chk, r->n, f); break;
+						case VOP_NEG: vx_neg_i32(o, x, chk, r->n, f); break;
+						default: vx_abs_i32(o, x, chk, r->n, f); break;
+					}
 				break;
 			}
 		case SVEC_I64:
@@ -272,21 +275,27 @@ op_arith(Run *r, const SiftVecOp *op)
 		case SVEC_NUM128:
 			arith128(d->data, a.data, b.data, (i128) op->imm_i64, bk, op->op, r->n);
 			break;
+		case SVEC_DATUM:
+			vx_ext_num_arith(batch_cxt(r->c), d, &a, &b, (SiftVecOpCode) op->op, chk, r->n);
+			break;
 		default:
 			{
 				double	   *o = d->data;
 				const double *x = a.data,
 						   *y = b.data;
 
-				switch (op->op)
-				{
-					case VOP_ADD: vx_add_f64(o, x, y, op->imm_f64, bk, chk, r->n, f); break;
-					case VOP_SUB: vx_sub_f64(o, x, y, op->imm_f64, bk, chk, r->n, f); break;
-					case VOP_MUL: vx_mul_f64(o, x, y, op->imm_f64, bk, chk, r->n, f); break;
-					case VOP_DIV: vx_div_f64(o, x, y, op->imm_f64, bk, chk, r->n, f); break;
-					case VOP_NEG: vx_neg_f64(o, x, r->n); break;
-					default: vx_abs_f64(o, x, r->n); break;
-				}
+				if ((op->flags & VOP_FLAG_FLOAT4) && !unary)
+					vx_ext_arith_f32(o, x, y, op->imm_f64, bk, (SiftVecOpCode) op->op, chk, r->n, f);
+				else
+					switch (op->op)
+					{
+						case VOP_ADD: vx_add_f64(o, x, y, op->imm_f64, bk, chk, r->n, f); break;
+						case VOP_SUB: vx_sub_f64(o, x, y, op->imm_f64, bk, chk, r->n, f); break;
+						case VOP_MUL: vx_mul_f64(o, x, y, op->imm_f64, bk, chk, r->n, f); break;
+						case VOP_DIV: vx_div_f64(o, x, y, op->imm_f64, bk, chk, r->n, f); break;
+						case VOP_NEG: vx_neg_f64(o, x, r->n); break;
+						default: vx_abs_f64(o, x, r->n); break;
+					}
 			}
 	}
 }
@@ -382,20 +391,33 @@ op_cast(Run *r, const SiftVecOp *op)
 {
 	const SiftVec a = r->c->regs[op->a];
 	const bool	numeric = op->type_to == SVEC_NUM128;
+	const bool	to_datum = op->type_to == SVEC_DATUM;
 	SiftVec    *d;
 	const void *src;
 
-	if (!numeric)
+	if (!numeric && !to_datum)
 		refuse_nan(r, &a, op->act);
 	d = own_reg(r, op->dst, op->type_to, op->scale);
 	for (int w = 0; w < r->nw; w++)
-		d->valid[w] = vword(r, &a, w);
-	d->all_valid = a.all_valid;
-	if (a.all_valid)
+		d->valid[w] = vword(r, &a, w) | (to_datum ? nword(r, &a, w) : 0);
+	d->all_valid = a.all_valid && (!to_datum || a.nan == NULL);
+	if (d->all_valid)
 		d->valid = NULL;
 	if (numeric)
 		d->nan = a.nan;
 	src = source_of(r, &a, d, esize(op->type), esize(op->type_to));
+	if (to_datum)
+	{
+		uint64		chk[SIFT_VEC_WORDS];
+		const uint64 *act = slot(r, op->act)->v;
+		SiftVec		sa = a;
+
+		sa.data = (void *) src;
+		for (int w = 0; w < r->nw; w++)
+			chk[w] = act[w] & (vword(r, &a, w) | nword(r, &a, w));
+		vx_ext_cast_to_datum(batch_cxt(r->c), d, &sa, (SiftVecType) op->type, op->aux, chk, r->n);
+		return;
+	}
 	if (op->type == SVEC_I32 && op->type_to == SVEC_I64)
 		cast_i32_i64(d->data, src, r->n);
 	else if (op->type == SVEC_I32 && op->type_to == SVEC_F64)
@@ -481,29 +503,6 @@ nan_cmp(SiftCmpOp cmp, uint64 an, uint64 bn)
 }
 
 static void
-cmp_numeric(Run *r, const SiftVecOp *op, const SiftVec *a, const SiftVec *b, VMask *out)
-{
-	const Datum *left = a->data,
-			   *right = b->data;
-	const uint64 *act = slot(r, op->act)->v;
-
-	for (int w = 0; w < r->nw; w++)
-	{
-		out->v[w] = 0;
-		for (uint64 rows = act[w] & vword(r, a, w) & vword(r, b, w); rows != 0; rows &= rows - 1)
-		{
-			const int	bit = pg_rightmost_one_pos64(rows);
-			const int	row = 64 * w + bit,
-						cmp = DatumGetInt32(DirectFunctionCall2(numeric_cmp, left[row], right[row]));
-			const bool	hit = op->aux == SCMP_EQ ? cmp == 0 : op->aux == SCMP_NE ? cmp != 0 :
-				op->aux == SCMP_LT ? cmp < 0 : op->aux == SCMP_LE ? cmp <= 0 : op->aux == SCMP_GT ? cmp > 0 : cmp >= 0;
-
-			out->v[w] |= (uint64) hit << bit;
-		}
-	}
-}
-
-static void
 op_cmp(Run *r, const SiftVecOp *op)
 {
 	const SiftVec a = r->c->regs[op->a];
@@ -532,7 +531,10 @@ op_cmp(Run *r, const SiftVecOp *op)
 			cmp_i128(m->v, a.data, b.data, (i128) op->imm_i64, bk, r->n, cmp);
 			break;
 		case SVEC_DATUM:
-			cmp_numeric(r, op, &a, &b, m);
+			vx_ext_cmp_numeric(&a, &b, cmp, slot(r, op->act)->v, r->n, m->v);
+			break;
+		case SVEC_STRVIEW:
+			vx_ext_cmp_str(&a, &b, op->ext, bk, cmp, op->collid, slot(r, op->act)->v, r->n, m->v);
 			break;
 		default:
 			if (bk)
@@ -702,6 +704,11 @@ op_load(Run *r, const SiftVecOp *op)
 
 	if (op->op == VOP_LOAD_COL)
 	{
+		if (op->type == SVEC_STRVIEW && (r->in->cols[op->aux].type == SVEC_DICT32 || r->in->cols[op->aux].dict != NULL))
+		{
+			vx_ext_load_str_col(own_reg(r, op->dst, SVEC_STRVIEW, 0), &r->in->cols[op->aux], r->n);
+			return;
+		}
 		r->c->regs[op->dst] = r->in->cols[op->aux];
 		r->c->own[op->dst] = false;
 		return;
@@ -709,6 +716,11 @@ op_load(Run *r, const SiftVecOp *op)
 	d = own_reg(r, op->dst, op->type, op->scale);
 	if (op->op == VOP_LOAD_CONST)
 	{
+		if (op->type == SVEC_STRVIEW)
+		{
+			vx_ext_load_str_const(d, op->ext, r->n);
+			return;
+		}
 		d->all_valid = true;
 		d->valid = NULL;
 		for (int i = 0; i < r->n; i++)
@@ -802,7 +814,7 @@ op_blend(Run *r, const SiftVecOp *op)
 	}
 	if (op->type == SVEC_I32)
 		blend32(d->data, s.data, m, r->n);
-	else if (op->type == SVEC_NUM128)
+	else if (op->type == SVEC_NUM128 || op->type == SVEC_STRVIEW)
 		blend128(d->data, s.data, m, r->n);
 	else
 		blend64(d->data, s.data, m, r->n);
@@ -883,6 +895,15 @@ op_calendar(Run *r, const SiftVecOp *op)
 		d->valid[w] &= ~special[w];
 }
 
+static void
+op_ext(Run *r, const SiftVecOp *op)
+{
+	VMask	   *m = op->op == VOP_STR_MATCH ? slot(r, op->dst) : NULL;
+
+	vx_ext_op_run(batch_cxt(r->c), r->c->regs, r->c->own, r->c->valid, r->c->bufs, r->c->reg_bytes,
+				  op, slot(r, op->act)->v, r->n, m != NULL ? m->v : NULL, m != NULL ? m->k : NULL, &r->fail);
+}
+
 void
 sift_vexpr_eval(SiftVexprCtx *c, const SiftVexprProg *prog, const SiftVexprIn *in, const uint64 *active, uint16 n, SiftVexprOut *out)
 {
@@ -890,6 +911,8 @@ sift_vexpr_eval(SiftVexprCtx *c, const SiftVexprProg *prog, const SiftVexprIn *i
 	VMask	   *m0 = &c->m[0];
 
 	Assert(n <= SIFT_VEC_LEN);
+	if (c->batch_cxt != NULL)
+		MemoryContextReset(c->batch_cxt);
 	if (prog->wide && c->reg_bytes < REG_BYTES_WIDE)
 	{
 		pfree(c->bufs);
@@ -907,69 +930,23 @@ sift_vexpr_eval(SiftVexprCtx *c, const SiftVexprProg *prog, const SiftVexprIn *i
 
 		switch (op->op)
 		{
-			case VOP_LOAD_COL:
-			case VOP_LOAD_CONST:
-			case VOP_LOAD_NULL:
-			case VOP_INIT_NULL:
-				op_load(&run, op);
-				break;
-			case VOP_CAST:
-				op_cast(&run, op);
-				break;
-			case VOP_RESCALE:
-				op_rescale(&run, op);
-				break;
-			case VOP_ADD:
-			case VOP_SUB:
-			case VOP_MUL:
-			case VOP_DIV:
-			case VOP_MOD:
-			case VOP_NEG:
-			case VOP_ABS:
-				op_arith(&run, op);
-				break;
-			case VOP_DATE_TRUNC:
-			case VOP_EXTRACT:
-				op_calendar(&run, op);
-				break;
-			case VOP_CMP:
-				op_cmp(&run, op);
-				break;
-			case VOP_IN:
-				op_in(&run, op);
-				break;
-			case VOP_IS_NULL:
-			case VOP_MASK_IN:
-			case VOP_MASK_CONST:
-				op_load_mask(&run, op);
-				break;
-			case VOP_MASK_CMP:
-			case VOP_MASK_AND:
-			case VOP_MASK_OR:
-			case VOP_MASK_NOT:
-				op_mask(&run, op);
-				break;
-			case VOP_MASK_BLEND:
-				op_mask_blend(&run, op);
-				break;
-			case VOP_MASK_UNKNOWN:
-				op_mask_unknown(&run, op);
-				break;
-			case VOP_MASK_ISNULL:
-				op_mask_isnull(&run, op);
-				break;
-			case VOP_COPY:
-				op_copy(&run, op);
-				break;
-			case VOP_BLEND:
-				op_blend(&run, op);
-				break;
-			case VOP_SKIP_IF_EMPTY:
-				if (slot_empty(&run, op->a))
-					pc += op->aux;
-				break;
-			default:
-				op_act(&run, op);
+			case VOP_LOAD_COL: case VOP_LOAD_CONST: case VOP_LOAD_NULL: case VOP_INIT_NULL: op_load(&run, op); break;
+			case VOP_CAST: op_cast(&run, op); break;
+			case VOP_RESCALE: op_rescale(&run, op); break;
+			case VOP_ADD: case VOP_SUB: case VOP_MUL: case VOP_DIV: case VOP_MOD: case VOP_NEG: case VOP_ABS: op_arith(&run, op); break;
+			case VOP_DATE_TRUNC: case VOP_EXTRACT: op_calendar(&run, op); break;
+			case VOP_CMP: op_cmp(&run, op); break;
+			case VOP_IN: op_in(&run, op); break;
+			case VOP_IS_NULL: case VOP_MASK_IN: case VOP_MASK_CONST: op_load_mask(&run, op); break;
+			case VOP_MASK_CMP: case VOP_MASK_AND: case VOP_MASK_OR: case VOP_MASK_NOT: op_mask(&run, op); break;
+			case VOP_MASK_BLEND: op_mask_blend(&run, op); break;
+			case VOP_MASK_UNKNOWN: op_mask_unknown(&run, op); break;
+			case VOP_MASK_ISNULL: op_mask_isnull(&run, op); break;
+			case VOP_COPY: op_copy(&run, op); break;
+			case VOP_BLEND: op_blend(&run, op); break;
+			case VOP_STR_UNARY: case VOP_STR_SUBSTR: case VOP_STR_CONCAT: case VOP_JSONB_TEXT: case VOP_STR_MATCH: op_ext(&run, op); break;
+			case VOP_SKIP_IF_EMPTY: if (slot_empty(&run, op->a)) pc += op->aux; break;
+			default: op_act(&run, op); break;
 		}
 	}
 	if (run.fail.row != INT32_MAX)

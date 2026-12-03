@@ -28,11 +28,13 @@ typedef struct SiftPredSet
 	MemoryContext cx;
 	bool		built;
 	bool		has_nan;
+	bool		needle_built;
 	uint32		mask;
 	int64	   *ivals;
 	uint32		nivals;
 	uint32	   *slots;			/* the place in vals plus one, 0: empty */
 	struct SiftIinSet *iin;
+	SiftLikeNeedle needle;		/* compiled once for CONTAINS / NOTCONTAINS / ICONTAINS */
 } SiftPredSet;
 
 /* What the predicate p on the leaf d says of row r of the stored values cv (and of the views after it, sift_f2_pred_nleaves): yes, no, or undecided for the heap (ps: its set of constants, or NULL); the one verdict of every scan of the format */
@@ -68,6 +70,10 @@ extern bool sift_f2_str_pred_in(SiftPredSet *ps, const SiftColPred *p, const cha
 
 /* Whether the collation of a string predicate keeps the bytes from deciding it (a nondeterministic collation; a range under a collation that does not order by bytes): the heap decides */
 extern bool sift_f2_collation_undecided(const SiftColPred *p);
+/* Whether lower() of collid maps ASCII 'A'..'Z' to 'a'..'z' (C, C.UTF-8, en_US.utf8, und-x-icu; false for tr_TR/az_AZ or nondeterministic) */
+extern bool sift_f2_collation_ascii_lower(Oid collid);
+/* Exact locale-aware case-insensitive substring test for a non-ASCII row under collid (nd->bytes is already lowercased ASCII) */
+extern bool sift_f2_icontains_utf8(Oid collid, const SiftLikeNeedle *nd, const char *s, uint32 len);
 
 /* The JSON type (SIFT_COLTAG_*) of the values a leaf of a key of a jsonb document holds as stored, and of the value of one row from its null flag and its tag: 0 where jsonb_typeof of the key is NULL
  * (a missing key, a document with no value there), SIFT_COLTAG_UNSURE where the writer did not keep the type of an overflow value */

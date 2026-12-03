@@ -100,6 +100,7 @@ typedef struct SiftCfiltPred
 	bool		numeric;		/* ct: the predicate as a test of the keys of the leaf */
 	SiftCTest	ct;
 	bool		str;
+	bool		utf8_ic;		/* SIFT_COLOP_ICONTAINS on a non-C UTF-8 collation */
 	const SiftDictPredCache *part;	/* of the dictionary of the part of the leaf, when the scan has made it */
 	const SiftFsstPredCache *fsst_part;	/* of the table of symbols of the part of the leaf, when the scan has made it */
 } SiftCfiltPred;

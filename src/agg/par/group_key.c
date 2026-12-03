@@ -5,6 +5,7 @@
 
 #include "agg/par/group_key.h"
 #include "agg/fsum.h"
+#include "agg/kern/int.h"
 
 #define ROWS_HALF_SLOT_MAX	(UINT64CONST(1) << 31)
 
@@ -28,9 +29,12 @@ bool
 sift_par_group_spec_holds(const SiftParGroupSpec *sp)
 {
 	SiftCompact proto;
+	const uint16 mm = sift_par_group_minmax_mask(sp);
 
 	return sp->nk >= 1 && sp->nk <= SIFT_PAR_GROUP_MAX_KEYS && (sp->strs >> sp->nk) == 0 && sp->nsum <= SIFT_PAR_GROUP_MAX_SUM &&
-		(sp->float_sums & sp->wide_sums) == 0 && sp->topk <= SIFT_PAR_GROUP_TOPK_MAX &&
+		(sp->float_sums & sp->wide_sums) == 0 && ((sp->float_sums | sp->wide_sums) & mm) == 0 &&
+		(sp->min_i64 & sp->max_i64) == 0 && ((sp->min_i64 | sp->max_i64) & (sp->min_f64 | sp->max_f64)) == 0 &&
+		(sp->min_f64 & sp->max_f64) == 0 && sp->topk <= SIFT_PAR_GROUP_TOPK_MAX &&
 		(sp->order <= sp->nsum || sp->order == SIFT_PAR_GROUP_BY_KEY) && pgk_layout(&proto, sp, 0);
 }
 
@@ -111,7 +115,7 @@ pgk_add(SiftCompact *c, const SiftParGroupSpec *sp, const SiftParGroupRow *r, co
 
 	if (s == NULL)
 		return false;
-	if (sp->float_sums == 0 && sp->wide_sums == 0)
+	if (sp->float_sums == 0 && sp->wide_sums == 0 && sift_par_group_minmax_mask(sp) == 0)
 		cmp_fold(c, s, r->count, r->sum);
 	else
 	{
@@ -134,6 +138,40 @@ pgk_add(SiftCompact *c, const SiftParGroupSpec *sp, const SiftParGroupRow *r, co
 
 				s[c->sum0 + m + 1] += r->sum[m + 1] + (lo < s[c->sum0 + m]);
 				s[c->sum0 + m] = lo;
+				m += 2;
+			}
+			else if (((sp->min_i64 | sp->max_i64) >> m) & 1)
+			{
+				if (r->sum[m] != 0)
+				{
+					const bool	is_min = ((sp->min_i64 >> m) & 1) != 0;
+					const int64 sv = (int64) r->sum[m + 1],
+								dv = (int64) s[c->sum0 + m + 1];
+
+					if (s[c->sum0 + m] == 0 || (is_min ? sv < dv : sv > dv))
+					{
+						s[c->sum0 + m] = 1;
+						s[c->sum0 + m + 1] = (uint64) sv;
+					}
+				}
+				m += 2;
+			}
+			else if (((sp->min_f64 | sp->max_f64) >> m) & 1)
+			{
+				if (r->sum[m] != 0)
+				{
+					const bool	is_min = ((sp->min_f64 >> m) & 1) != 0;
+					double		sv,
+								dv;
+
+					memcpy(&sv, &r->sum[m + 1], sizeof(sv));
+					memcpy(&dv, &s[c->sum0 + m + 1], sizeof(dv));
+					if (s[c->sum0 + m] == 0 || (is_min ? ak_f8_cmp(sv, dv) < 0 : ak_f8_cmp(sv, dv) > 0))
+					{
+						s[c->sum0 + m] = 1;
+						s[c->sum0 + m + 1] = r->sum[m + 1];
+					}
+				}
 				m += 2;
 			}
 			else
@@ -308,7 +346,7 @@ pgk_cmp(const SiftParGroupSpec *sp, const SiftParGroupRow *a, const SiftParGroup
 		if (!sift_par_group_is_str(sp, j))
 			c = a->key[j] == b->key[j] ? 0 : a->key[j] < b->key[j] ? -1 : 1;
 		else if (x->len == SIFT_STR_NULL || y->len == SIFT_STR_NULL)
-			c = x->len == y->len ? 0 : x->len == SIFT_STR_NULL ? -1 : 1;
+			c = x->len == y->len ? 0 : (x->len == SIFT_STR_NULL) == sp->str_nulls_last ? 1 : -1;
 		else if ((c = memcmp(x->p, y->p, Min(x->len, y->len))) == 0)
 			c = x->len == y->len ? 0 : x->len < y->len ? -1 : 1;
 		if (c != 0)

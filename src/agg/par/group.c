@@ -527,7 +527,7 @@ fold_chunk(void *arg, const uint8 *b, uint32 len)
 {
 	const Fold *f = arg;
 
-	if (!f->sp->strs && f->sp->float_sums == 0)
+	if (!f->sp->strs && f->sp->float_sums == 0 && sift_par_group_minmax_mask(f->sp) == 0)
 		return fold_words(f, b, len);
 	for (uint32 off = 0; off < len;)
 	{

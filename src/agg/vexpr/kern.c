@@ -258,3 +258,98 @@ vx_div_f64(double *d, const double *a, const double *b, double bc, bool bk, cons
 			d[i] = r;
 		}
 }
+
+#define DEF_I16_BIN(NAME, EXPR) \
+void \
+NAME(int32 *d, const int32 *a, const int32 *b, int32 bc, bool bk, const uint64 *chk, uint16 n, Fail *f) \
+{ \
+	LOOP_ROWS(n, CHECK_BAD(f, E_INT2), \
+			  const int32 x = a[i], y = bk ? bc : b[i], r = (EXPR); \
+			  bad_ |= (uint64) (r < PG_INT16_MIN || r > PG_INT16_MAX) << j_; \
+			  d[i] = r); \
+}
+
+DEF_I16_BIN(vx_add_i16, x + y)
+DEF_I16_BIN(vx_sub_i16, x - y)
+DEF_I16_BIN(vx_mul_i16, x * y)
+DEF_DIV(vx_div_i16, int32, PG_INT16_MIN, E_INT2, false)
+DEF_DIV(vx_mod_i16, int32, PG_INT16_MIN, E_INT2, true)
+DEF_UN(vx_neg_i16, int32, PG_INT16_MIN, E_INT2, -a[i])
+DEF_UN(vx_abs_i16, int32, PG_INT16_MIN, E_INT2, a[i] < 0 ? -a[i] : a[i])
+
+#define F32_OVF(x, y, r) ((isinf(r)) && !isinf(x) && !isinf(y))
+#define F32_UNF(x, y, r) (((r) == 0.0f) && ((x) != 0.0f) && ((y) != 0.0f))
+
+void
+vx_add_f32(double *d, const double *a, const double *b, double bc, bool bk, const uint64 *chk, uint16 n, Fail *f)
+{
+	LOOP_ROWS(n, CHECK_BAD(f, E_FOVF),
+			  const float x = (float) a[i], y = (float) (bk ? bc : b[i]), r = x + y;
+			  bad_ |= (uint64) F32_OVF(x, y, r) << j_;
+			  d[i] = (double) r);
+}
+
+void
+vx_sub_f32(double *d, const double *a, const double *b, double bc, bool bk, const uint64 *chk, uint16 n, Fail *f)
+{
+	LOOP_ROWS(n, CHECK_BAD(f, E_FOVF),
+			  const float x = (float) a[i], y = (float) (bk ? bc : b[i]), r = x - y;
+			  bad_ |= (uint64) F32_OVF(x, y, r) << j_;
+			  d[i] = (double) r);
+}
+
+void
+vx_mul_f32(double *d, const double *a, const double *b, double bc, bool bk, const uint64 *chk, uint16 n, Fail *f)
+{
+	for (int w = 0; w < AK_NW(n); w++)
+	{
+		uint64		over = 0,
+					under = 0;
+		const int	hi = Min(64, n - w * 64);
+
+		for (int j = 0; j < hi; j++)
+		{
+			const int	i = w * 64 + j;
+			const float x = (float) a[i],
+						y = (float) (bk ? bc : b[i]),
+						r = x * y;
+
+			over |= (uint64) F32_OVF(x, y, r) << j;
+			under |= (uint64) F32_UNF(x, y, r) << j;
+			d[i] = (double) r;
+		}
+		over &= chk[w];
+		under &= chk[w];
+		if (over | under)
+		{
+			const int	first = __builtin_ctzll(over | under);
+
+			note(f, w * 64 + first, (over >> first & 1) ? E_FOVF : E_FUNF);
+		}
+	}
+}
+
+void
+vx_div_f32(double *d, const double *a, const double *b, double bc, bool bk, const uint64 *chk, uint16 n, Fail *f)
+{
+	for (int w = 0; w < AK_NW(n); w++)
+		for (uint64 m = chk[w]; m; m &= m - 1)
+		{
+			const int	i = w * 64 + __builtin_ctzll(m);
+			const float x = (float) a[i],
+						y = (float) (bk ? bc : b[i]);
+			float		r = 0.0f;
+
+			if (y == 0.0f && !isnan(x))
+				note(f, i, E_FDIV0);
+			else
+			{
+				r = x / y;
+				if (isinf(r) && !isinf(x))
+					note(f, i, E_FOVF);
+				else if (r == 0.0f && x != 0.0f && !isinf(y))
+					note(f, i, E_FUNF);
+			}
+			d[i] = (double) r;
+		}
+}
