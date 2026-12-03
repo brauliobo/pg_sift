@@ -81,6 +81,8 @@ grouped_body(SiftAggParRun *r)
 	r->local = r->eng->scan_new(r->eng->env);
 	r->rl = sift_radix_local_new_raw(r->coord);
 	sift_agg_par_scan(r, relief);
+	if (pg_atomic_read_u32(&r->hdr->aborted) != 0)
+		return;
 	sift_agg_par_export(r);
 	r->eng->local_free(r->local);
 	r->local = NULL;
@@ -98,7 +100,7 @@ run_grouped(SiftAggParRun *r)
 	else if (phase == 1 && r->eng->scan_unmatched != NULL)
 		sift_agg_par_guarded(r, wait_for_exports);
 	sift_agg_par_leave(r);
-	r->stage = SAGG_S_PARTS;
+	r->stage = pg_atomic_read_u32(&r->hdr->aborted) == 0 ? SAGG_S_PARTS : SAGG_S_DONE;
 }
 
 bool
@@ -116,7 +118,7 @@ count_parts(SiftAggParRun *r)
 	void	   *l = r->eng->local_new(r->eng->env, false);
 	uint32		part;
 
-	while (sift_agg_par_claim_part(r, &part))
+	while (pg_atomic_read_u32(&r->hdr->aborted) == 0 && sift_agg_par_claim_part(r, &part))
 	{
 		sift_agg_par_merge_part(r, l, part);
 		for (uint32 s = 0; s < r->hdr->n_dist; s++)
@@ -151,12 +153,18 @@ dist_body(SiftAggParRun *r)
 	r->plocal = r->eng->local_new(r->eng->env, false);
 	r->rl = sift_radix_local_new_raw(r->coord);
 	sift_agg_par_scan(r, relief);
+	if (pg_atomic_read_u32(&r->hdr->aborted) != 0)
+		return;
 	sift_agg_par_export(r);
 	sift_agg_par_finish_stages(r);
 	r->eng->local_free(r->local);
 	r->local = NULL;
 	BarrierArriveAndWait(&r->hdr->phase_barrier, sift_agg_par_barrier_event());
+	if (pg_atomic_read_u32(&r->hdr->aborted) != 0)
+		return;
 	count_parts(r);
+	if (pg_atomic_read_u32(&r->hdr->aborted) != 0)
+		return;
 	sift_agg_par_export_plain(r);
 	r->eng->local_free(r->plocal);
 	r->plocal = NULL;
@@ -174,7 +182,8 @@ run_dist(SiftAggParRun *r)
 	}
 	sift_agg_par_guarded(r, dist_body);
 	sift_agg_par_leave(r);
-	if (pg_atomic_exchange_u32(&r->hdr->final_emitter, 1) != 0)
+	if (pg_atomic_read_u32(&r->hdr->aborted) != 0 ||
+		pg_atomic_exchange_u32(&r->hdr->final_emitter, 1) != 0)
 	{
 		r->stage = SAGG_S_DONE;
 		return;

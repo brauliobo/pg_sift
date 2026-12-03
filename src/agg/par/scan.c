@@ -63,6 +63,7 @@ sift_agg_par_attach(SiftAggParRun *r)
 	int			phase;
 
 	r->pid = (int) pg_atomic_fetch_add_u32(&r->hdr->next_pid, 1);
+	SIFT_INVARIANT((uint32) r->pid <= r->hdr->nworkers_planned, "parallel aggregate participant index fits the shared block");
 	phase = BarrierAttach(&r->hdr->phase_barrier);
 	r->attached = true;
 	return phase;
@@ -91,7 +92,10 @@ static void
 guarded_exit(int code, Datum arg)
 {
 	for (Guarded *g = guarded; g != NULL; g = g->outer)
+	{
+		pg_atomic_write_u32(&g->run->hdr->aborted, 1);
 		sift_agg_par_leave(g->run);
+	}
 }
 
 /* The hook is made once and never cancelled: a callback another part of the process registers inside the run (the first pin of a shared dictionary) cannot get between it and its cancel */
@@ -114,6 +118,7 @@ sift_agg_par_guarded(SiftAggParRun *r, void (*body) (SiftAggParRun *r))
 	PG_CATCH();
 	{
 		guarded = g.outer;
+		pg_atomic_write_u32(&r->hdr->aborted, 1);
 		sift_agg_par_leave(r);
 		PG_RE_THROW();
 	}
@@ -133,12 +138,19 @@ sift_agg_par_scan(SiftAggParRun *r, void (*relief) (void *r))
 	while (sift_morsel_claim(mq, (uint32) r->pid, &m))
 	{
 		CHECK_FOR_INTERRUPTS();
+		if (pg_atomic_read_u32(&r->hdr->aborted) != 0)
+			return;
 		sift_agg_test_item_gate();
+		if (pg_atomic_read_u32(&r->hdr->aborted) != 0)
+			return;
 		r->eng->scan_morsel(r->local, &m, &r->stats);
 		r->stats.morsels_stolen++;
 		relief(r);
 	}
-	if (r->eng->scan_unmatched != NULL && BarrierArriveAndWait(&r->hdr->phase_barrier, sift_agg_par_barrier_event()))
+	if (r->eng->scan_unmatched != NULL &&
+		pg_atomic_read_u32(&r->hdr->aborted) == 0 &&
+		BarrierArriveAndWait(&r->hdr->phase_barrier, sift_agg_par_barrier_event()) &&
+		pg_atomic_read_u32(&r->hdr->aborted) == 0)
 		r->eng->scan_unmatched(r->local);
 }
 
@@ -265,13 +277,15 @@ sift_agg_par_run_publish(const SiftAggParRun *r)
 void
 sift_agg_par_run_end(SiftAggParRun *r)
 {
+	if (r->attached)
+		pg_atomic_write_u32(&r->hdr->aborted, 1);
 	sift_agg_par_leave(r);
 	if (r->local != NULL)
 		r->eng->local_free(r->local);
 	if (r->plocal != NULL)
 		r->eng->local_free(r->plocal);
 	if (r->rl != NULL)
-		sift_radix_local_finish(r->rl);
+		sift_radix_local_abort(r->rl);
 	sift_agg_par_run_publish(r);
 	pfree(r);
 }

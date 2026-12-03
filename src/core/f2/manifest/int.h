@@ -236,6 +236,7 @@ extern int	sift_mf_find_entry_idx(const Change *ch, uint64 part_id, const uint8 
 extern void sift_mf_account(Change *ch, const SiftPartitionEntry *before, const SiftPartitionEntry *after);
 extern bool sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *version);
 extern void sift_mf_free_created(Relation rel, BlkVec *created);
+extern void sift_mf_free_created_quiet(Relation rel, BlkVec *created);
 
 /* combine.c: the commit of an edit of one partition that touches nothing else of the manifest joins the commits of the partitions of the relation that wait for Block 0 (false: it does not, the caller publishes it alone) */
 extern bool sift_mf_commit_combined(Relation rel, Change *ch, uint64 part_id, const uint8 *key_lo, uint64 *version);

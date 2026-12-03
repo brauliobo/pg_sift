@@ -165,8 +165,11 @@ sift_par_worker_attach_custom(SiftParCoord *c, dsm_segment *seg)
 shm_mq_handle *
 sift_par_worker_attach(SiftParCoord *c, dsm_segment *seg)
 {
-	shm_mq	   *mq = queue_at(c, ParallelWorkerNumber);
+	shm_mq	   *mq;
 
+	SIFT_INVARIANT(ParallelWorkerNumber >= 0 && (uint32) ParallelWorkerNumber + 1 < c->n_participants,
+				   "parallel radix worker index fits the coordinator");
+	mq = queue_at(c, ParallelWorkerNumber);
 	SharedFileSetAttach(&c->spill_files, seg);
 	shm_mq_set_sender(mq, MyProc);
 	return shm_mq_attach(mq, seg, NULL);
@@ -358,8 +361,11 @@ spill_block(SiftRadixLocal *l, uint32 p, const void *block, uint32 len)
 	if (l->spill[p] == NULL)
 	{
 		char		name[48];
+		int			w = sift_par_participant();
 
-		spill_name(name, sizeof(name), l->coord, sift_par_participant(), p);
+		SIFT_INVARIANT(w >= 0 && (uint32) w < l->coord->n_participants,
+					   "parallel radix participant index fits the coordinator");
+		spill_name(name, sizeof(name), l->coord, (uint32) w, p);
 		l->spill[p] = BufFileCreateFileSet(&l->coord->spill_files.fs, name);
 	}
 	BufFileWrite(l->spill[p], &len, sizeof(len));
@@ -525,17 +531,9 @@ sift_radix_local_dist_add_bytes(SiftRadixLocal *l, SiftAggSlot64 *slot, const vo
 		l->dist_elems += 2 + len / 8;
 }
 
-void
-sift_radix_local_finish(SiftRadixLocal *l)
+static void
+radix_local_free(SiftRadixLocal *l)
 {
-	if (l->has_ht)
-		local_flush(l);
-	for (uint32 p = 0; p < l->coord->n_parts; p++)
-	{
-		stage_flush(l, p);
-		if (l->part_items[p])
-			pg_atomic_fetch_add_u64(&l->coord->parts[p].est_rows, l->part_items[p]);
-	}
 	for (uint32 p = 0; p < l->coord->n_parts; p++)
 		if (l->spill[p] != NULL)
 			BufFileClose(l->spill[p]);
@@ -548,6 +546,26 @@ sift_radix_local_finish(SiftRadixLocal *l)
 	if (l->rec.p)
 		pfree(l->rec.p);
 	pfree(l);
+}
+
+void
+sift_radix_local_finish(SiftRadixLocal *l)
+{
+	if (l->has_ht)
+		local_flush(l);
+	for (uint32 p = 0; p < l->coord->n_parts; p++)
+	{
+		stage_flush(l, p);
+		if (l->part_items[p])
+			pg_atomic_fetch_add_u64(&l->coord->parts[p].est_rows, l->part_items[p]);
+	}
+	radix_local_free(l);
+}
+
+void
+sift_radix_local_abort(SiftRadixLocal *l)
+{
+	radix_local_free(l);
 }
 
 /* ---- Phase 2: the merge of a partition ---- */
