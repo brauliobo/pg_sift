@@ -184,7 +184,7 @@ sift_f2s_obj_limit(void)
 
 SiftManifestScopeRef
 sift_f2s_write_object(Relation rel, int ord, ScopeObjectOutput *obj, uint64 len, uint64 gen, uint32 nkeys,
-					  uint32 smeta_flags, ScopeChunkReader *old_ctree, const bool *chunk_dirty)
+					  uint32 smeta_flags, ScopeChunkReader *old_ctree, const bool *chunk_dirty, bool prebuilt)
 {
 	SiftSecInput section = {.tag = SEC_SCOPE_HDR,.flags = SIFT_SEC_FLAG_REQUIRED};
 	PackedObjectOutput packed = {.limit = obj->limit};
@@ -198,7 +198,10 @@ sift_f2s_write_object(Relation rel, int ord, ScopeObjectOutput *obj, uint64 len,
 		(sift_col_meta_read(rel).common.compat_flags & SIFT_F21_L1_MEAS_ONLY) == 0)
 		sift_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_1, SIFT_F21_L1_MEAS_ONLY);
 	initStringInfo(&packed.bytes);
-	sift_scope_ctree_pack(&raw, &pw, old_ctree, chunk_dirty);
+	if (prebuilt)
+		sift_scope_ctree_pack_prebuilt(&raw, &pw);
+	else
+		sift_scope_ctree_pack(&raw, &pw, old_ctree, chunk_dirty);
 	sift_f2s_obj_close(obj);
 	if (packed.file != NULL)
 	{
@@ -499,7 +502,7 @@ build_summary(Relation heap, Relation rel, SiftF2Store *store, const SiftF2Scope
 	}
 	for (int i = 0; i < p->n; i++)
 		sift_f2_scope_refreshes.reread_granules += p->s[i].ng;
-	ref = sift_f2s_write_object(rel, cfg.ord, &out, output.len, gen, pm->nkeys, spec.flags, NULL, NULL);
+	ref = sift_f2s_write_object(rel, cfg.ord, &out, output.len, gen, pm->nkeys, spec.flags, NULL, NULL, keep_pairs);
 	sift_spm_free(pm);
 	MemoryContextDelete(p->gcx);
 	return ref;
@@ -563,7 +566,8 @@ replaced_extents(Relation rel, const SiftManifestScopeRef *refs, int nrefs, int 
 
 		while (j < nrefs && refs[j].scope_ord < prev->scope_ord)
 			j++;
-		if (j == nrefs || refs[j].scope_ord != prev->scope_ord || !(prev->flags & SIFT_SCOPEREF_HELD))
+		if (j == nrefs || refs[j].scope_ord != prev->scope_ord || !(prev->flags & SIFT_SCOPEREF_HELD) ||
+			prev->header_blk == refs[j].header_blk)
 			continue;
 		ext = sift_part_blocks(sift_part_open(rel, prev->header_blk, prev->meta_gen, 0), &nb);
 		release = release ? repalloc(release, (*nrel + nb) * sizeof(SiftExtent)) : palloc(nb * sizeof(SiftExtent));
@@ -621,20 +625,21 @@ refs_extents(Relation rel, const SiftManifestScopeRef *refs, int nrefs, int *nre
 	return release;
 }
 
-/* Publish the new summaries in scope order and release the blocks of the summaries (active or prebuilt) they replace in the same commit */
-void
+/* Publish the new summaries in scope order and release the blocks of the summaries (active or prebuilt) they replace in the same commit; returns true if any old extents were released */
+bool
 sift_f2s_commit_scopes(Relation rel, const SiftManifestRead *mr, SiftManifestScopeRef *refs, int nrefs)
 {
 	int			nrel;
 	SiftExtent *release;
 
 	if (nrefs == 0)
-		return;
+		return false;
 	release = replaced_extents(rel, refs, nrefs, &nrel);
 	SIFT_F2_GATE(SIFT_F2_GATE_SCOPE);
 	sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = mr->entries[0].part_id,.key_lo = mr->entries[0].key_lo,.update_scopes = refs,.nupdate_scopes = nrefs,
 	.release = release,.nrelease = nrel});
 	unnamed.relNumber = InvalidRelFileNumber;
+	return nrel > 0;
 }
 
 static bool
@@ -715,7 +720,7 @@ sift_f2s_commit_scopes_cas(Relation rel, const SiftManifestRead *mr, SiftManifes
 }
 
 /* Every supported scope summarized by one, published under flags in one commit */
-static void
+static bool
 build_all(Relation heap, Relation rel, ScopeBuilder one, uint8 flags, const SiftF2ScopeRun *run)
 {
 	SiftF2Store *store = sift_f2_store_open(rel);
@@ -724,6 +729,7 @@ build_all(Relation heap, Relation rel, ScopeBuilder one, uint8 flags, const Sift
 	Snapshot	snap = RegisterSnapshot(GetLatestSnapshot());
 	SiftManifestScopeRef *refs = palloc(nscope * sizeof(SiftManifestScopeRef));
 	int			nrefs = 0;
+	bool		replaced;
 
 	for (int s = 0; s < nscope; s++)
 	{
@@ -736,26 +742,27 @@ build_all(Relation heap, Relation rel, ScopeBuilder one, uint8 flags, const Sift
 		refs[nrefs] = sift_f2s_build_scratch(one, heap, rel, store, &sc, &mr, snap);
 		refs[nrefs++].flags = flags;
 	}
-	sift_f2s_commit_scopes(rel, &mr, refs, nrefs);
+	replaced = sift_f2s_commit_scopes(rel, &mr, refs, nrefs);
 	UnregisterSnapshot(snap);
+	return replaced;
 }
 
 void
 sift_f2_scope_build(Relation heap, Relation rel)
 {
-	build_all(heap, rel, sift_f2s_build_one, SIFT_SCOPEREF_ACTIVE, &(SiftF2ScopeRun) {0});
+	(void) build_all(heap, rel, sift_f2s_build_one, SIFT_SCOPEREF_ACTIVE, &(SiftF2ScopeRun) {0});
 }
 
 void
 sift_f2_scope_prebuild(Relation heap, Relation rel)
 {
-	build_all(heap, rel, prebuild_one, SIFT_SCOPEREF_PREBUILT, &(SiftF2ScopeRun) {.concurrent = true});
+	(void) build_all(heap, rel, prebuild_one, SIFT_SCOPEREF_PREBUILT, &(SiftF2ScopeRun) {.concurrent = true});
 }
 
-void
+bool
 sift_f2_scope_validate(Relation heap, Relation rel)
 {
-	build_all(heap, rel, sift_f2s_validate_one, SIFT_SCOPEREF_ACTIVE, &(SiftF2ScopeRun) {.concurrent = true,.sort_resident = true});
+	return build_all(heap, rel, sift_f2s_validate_one, SIFT_SCOPEREF_ACTIVE, &(SiftF2ScopeRun) {.concurrent = true,.sort_resident = true});
 }
 
 bool
@@ -800,7 +807,7 @@ copy_summary(void *arg, uint64 off, uint64 len, char *out)
 	if (off + len == copy->sec->len)
 	{
 		FIN_CRC32C(copy->crc);
-		if (!EQ_CRC32C(copy->crc, copy->sec->crc32c))
+		if (!(copy->sec->flags & SIFT_SEC_FLAG_NO_CRC) && !EQ_CRC32C(copy->crc, copy->sec->crc32c))
 			SIFT_SEG_CORRUPT(copy->rel, copy->part->hdr.part_gen, "Scope section checksum mismatch.");
 	}
 }

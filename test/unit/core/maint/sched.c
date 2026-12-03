@@ -708,6 +708,68 @@ test_l0_backoff_and_watchdog(void)
 	SIFT_CHECK(!sift_maint_claim(m, &host, 7, true, &c));
 }
 
+/* Tier upgrade and wake_backoff clear non-failure defer timers, preserve failure backoff, and bypass covered() while deferred */
+static void
+test_defer_wake_and_covered(void)
+{
+	SiftMaintClaim c;
+	SiftMaintReq r;
+	uint32		seq0;
+
+	/* Higher-tier upgrade clears defer timer when failures == 0 */
+	fresh(4);
+	r = req(7, 10, SIFT_MK_COMPACT_PART);
+	r.tier = SIFT_TIER_P2;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c));
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DEFERRED));
+	SIFT_CHECK(m->slot[c.slot].failures == 0 && m->slot[c.slot].not_before > clock_now);
+	SIFT_CHECK(!sift_maint_claim(m, &host, 7, true, &c));
+	r.tier = SIFT_TIER_P1;
+	SIFT_CHECKF(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_UPGRADED, "tier upgrade clears defer timer when failures == 0");
+	SIFT_CHECK(m->slot[c.slot].not_before == 0 && m->slot[c.slot].backoff_hits == 0);
+	SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c) && c.tier == SIFT_TIER_P1);
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+
+	/* wake_backoff bypasses covered() when not_before != 0 and clears defer timer when failures == 0 */
+	r = req(7, 11, SIFT_MK_COMPACT_PART);
+	r.tier = SIFT_TIER_P1;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c));
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DEFERRED));
+	SIFT_CHECK(m->slot[c.slot].not_before > clock_now);
+	/* Non-wake request at same tier is still covered() without touching seq */
+	seq0 = pg_atomic_read_u32(&m->seq);
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_COALESCED);
+	SIFT_CHECK(pg_atomic_read_u32(&m->seq) == seq0 && m->slot[c.slot].not_before > clock_now);
+	/* wake_backoff request is NOT suppressed by covered() and clears not_before */
+	r.wake_backoff = true;
+	SIFT_CHECKF(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_UPGRADED, "wake_backoff clears defer timer on non-l0-drain slot");
+	SIFT_CHECK(m->slot[c.slot].not_before == 0 && m->slot[c.slot].backoff_hits == 0);
+	/* Once not_before == 0, wake_backoff is covered() on the fast path */
+	seq0 = pg_atomic_read_u32(&m->seq);
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_COALESCED);
+	SIFT_CHECK(pg_atomic_read_u32(&m->seq) == seq0);
+	SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c));
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+
+	/* Failure backoff (failures > 0) preserves not_before on both tier upgrade and wake_backoff for non-l0-drain kinds */
+	r = req(7, 12, SIFT_MK_COMPACT_PART);
+	r.tier = SIFT_TIER_P2;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c));
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_FAILED));
+	SIFT_CHECK(m->slot[c.slot].failures == 1 && m->slot[c.slot].not_before > clock_now);
+	r.tier = SIFT_TIER_P1;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_UPGRADED);
+	SIFT_CHECKF(m->slot[c.slot].not_before > clock_now && !sift_maint_claim(m, &host, 7, true, &c),
+				"tier upgrade preserves failure backoff when failures > 0");
+	r.wake_backoff = true;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_COALESCED);
+	SIFT_CHECKF(m->slot[c.slot].not_before > clock_now && !sift_maint_claim(m, &host, 7, true, &c),
+				"wake_backoff preserves failure backoff on non-l0-drain slot when failures > 0");
+}
+
 int
 main(void)
 {
@@ -729,6 +791,7 @@ main(void)
 	test_reaped_ticket_not_freed();
 	test_reused_pid_not_reaped();
 	test_l0_backoff_and_watchdog();
+	test_defer_wake_and_covered();
 #ifndef __SANITIZE_THREAD__
 	/* the read of covered() races the writer by design (a seqlock): ThreadSanitizer reports every one */
 	test_probe_while_freed();

@@ -546,17 +546,35 @@ pack_stream_chunks(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 	}
 }
 
+static void ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
+							ScopeChunkReader *old_ctree, const bool *chunk_dirty,
+							uint64 chunk_max_raw, bool reserve_hot_hdr);
+
 void
 sift_scope_ctree_pack(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 					  ScopeChunkReader *old_ctree, const bool *chunk_dirty)
 {
-	sift_scope_ctree_pack_ex(raw_obj, out, old_ctree, chunk_dirty, SIFT_SCOPE_CHUNK_MAX_RAW);
+	ctree_pack_impl(raw_obj, out, old_ctree, chunk_dirty, SIFT_SCOPE_CHUNK_MAX_RAW, false);
+}
+
+void
+sift_scope_ctree_pack_prebuilt(const SiftScopeSection *raw_obj, SiftScopeWrite *out)
+{
+	ctree_pack_impl(raw_obj, out, NULL, NULL, SIFT_SCOPE_CHUNK_MAX_RAW, true);
 }
 
 void
 sift_scope_ctree_pack_ex(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 						 ScopeChunkReader *old_ctree, const bool *chunk_dirty,
 						 uint64 chunk_max_raw)
+{
+	ctree_pack_impl(raw_obj, out, old_ctree, chunk_dirty, chunk_max_raw, false);
+}
+
+static void
+ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
+				ScopeChunkReader *old_ctree, const bool *chunk_dirty,
+				uint64 chunk_max_raw, bool reserve_hot_hdr)
 {
 	SiftScopeTrailer tr;
 	SiftScopeSecEntry dir[SIFT_SCOPE_SECTIONS_CAP];
@@ -750,6 +768,13 @@ sift_scope_ctree_pack_ex(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 	cth.hot_hdr_raw_len = (uint32) hot_hdr_raw_len;
 	cth.hot_hdr_crc = sift_crc32c(hot_hdr_buf, hot_hdr_raw_len);
 	sift_scope_write(out, hot_hdr_lz4.data, hot_hdr_lz4.len);
+	if (reserve_hot_hdr && hot_hdr_raw_len > (uint64) hot_hdr_lz4.len)
+	{
+		static const char zeros[SIFT_SCOPE_PREBUILT_HDR_PAD] = {0};
+		uint64		pad = Min(hot_hdr_raw_len - (uint64) hot_hdr_lz4.len, (uint64) SIFT_SCOPE_PREBUILT_HDR_PAD);
+
+		sift_scope_write(out, zeros, pad);
+	}
 	pfree(hot_hdr_lz4.data);
 	pfree(hot_hdr_buf);
 

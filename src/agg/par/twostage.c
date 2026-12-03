@@ -34,6 +34,8 @@ scan_and_hand_over(SiftAggParRun *r)
 	r->local = r->eng->local_new(r->eng->env, true);
 	r->rl = sift_radix_local_new_raw(r->coord);
 	sift_agg_par_scan(r, relief);
+	if (pg_atomic_read_u32(&r->hdr->aborted) != 0)
+		return false;
 	keeper = pg_atomic_exchange_u32(&r->hdr->keeper, 1) == 0;
 	if (!keeper)
 	{
@@ -91,7 +93,7 @@ run_body(SiftAggParRun *r)
 			hand_over_keeper(r);
 		BarrierArriveAndWait(&r->hdr->phase_barrier, sift_agg_par_barrier_event());
 		sift_agg_par_leave(r);
-		r->stage = pg_atomic_read_u32(&r->hdr->aborted) != 0 ? SAGG_S_DONE : SAGG_S_PARTS;
+		r->stage = pg_atomic_read_u32(&r->hdr->aborted) == 0 ? SAGG_S_PARTS : SAGG_S_DONE;
 	}
 }
 

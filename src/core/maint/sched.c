@@ -322,18 +322,18 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 	}
 	if (i >= 0)
 	{
-		bool		reidx;
-		bool		tier_upgraded = false;
+		bool		reidx,
+					tier_up;
 
 		s = &m->slot[i];
 		m->stats.coalesced++;
-		res = score > s->score && tier < (SiftPacerTier) s->tier ? SIFT_ENQ_UPGRADED : SIFT_ENQ_COALESCED;
+		tier_up = score > s->score && tier < (SiftPacerTier) s->tier;
+		res = tier_up ? SIFT_ENQ_UPGRADED : SIFT_ENQ_COALESCED;
 		reidx = s->state == SIFT_SLOT_QUEUED && (score > s->score || s->not_before > 0);
 		if (reidx)
 			sift_maint_idx_remove(m, i);
 		if (score > s->score)
 		{
-			tier_upgraded = tier < (SiftPacerTier) s->tier;
 			s->score = score;
 			if (s->state == SIFT_SLOT_QUEUED)
 			{
@@ -347,13 +347,12 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 			s->part_id = 0;
 		if (s->state == SIFT_SLOT_QUEUED && s->not_before > now)
 		{
-			if ((tier_upgraded || eff.wake_backoff) && s->failures == 0)
+			if ((tier_up || eff.wake_backoff) && s->failures == 0)
 			{
 				/* A higher-tier upgrade or non-failure wake supersedes a defer/busy timer. */
 				s->not_before = 0;
 				s->backoff_hits = 0;
-				if (!tier_upgraded)
-					res = SIFT_ENQ_UPGRADED;
+				res = SIFT_ENQ_UPGRADED;
 			}
 			else if (sift_maint_is_l0_drain((SiftMaintKind) s->kind))
 			{

@@ -133,6 +133,10 @@ sift_sbld_l1_shape(const SiftScopeBuild *b)
 	return sift_sbld_l1_meas_only(b) ? sift_scope_meas_only_shape(b->spec.shape) : b->spec.shape;
 }
 
+/* Encodes the open L1 node of a key into *n and *blk (in CurrentMemoryContext) without appending to l1pool/nodes */
+extern void sift_sbld_encode_l1_node(SiftScopeBuild *b, KeyAcc *k, NodeRec *n, StringInfo blk);
+/* Folds a key's open L1 cubes into its running L2 cubes (in CurrentMemoryContext) */
+extern void sift_sbld_fold_l1_to_l2(SiftScopeBuild *b, KeyAcc *k);
 /* Writes the open node of a key to the level-1 pool and folds its cubes into the level-2 ones; release: the arrays of the node go back to the allocator */
 extern void sift_sbld_flush_l1(SiftScopeBuild *b, KeyAcc *k, bool release);
 extern void sift_sbld_ensure_excl(const SiftScopeBuild *b, KeyAcc *k);

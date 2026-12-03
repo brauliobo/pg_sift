@@ -58,7 +58,7 @@ SELECT _swept_start('facts_ref') <> 0 AS ref_swept_nonzero,
  t                 | t
 (1 row)
 
--- 2. 0-change CIC Phase 2 triggers fast-flip: 0 Phase-2 granules/recompressions, verbatim stream copy.
+-- 2. 0-change CIC Phase 2 triggers fast-flip: 0 Phase-2 granules/recompressions, zero-copy in-place flip.
 SELECT (_fast_flip_stats(true)).flips >= 0 AS reset_flip_ok;
  reset_flip_ok 
 ---------------
@@ -85,9 +85,9 @@ FROM sift._test_f2_scope_build_stats(true);
  fast_flip | t                  | t                    | t
 (1 row)
 
-SELECT flips = 1 AND spans_copied > 0 AND bytes_copied > 0 AS verbatim_chunks_copied
+SELECT flips = 1 AND spans_copied = 0 AND bytes_copied = 0 AS zero_copy_inplace_flip
 FROM _fast_flip_stats(true);
- verbatim_chunks_copied 
+ zero_copy_inplace_flip 
 ------------------------
  t
 (1 row)

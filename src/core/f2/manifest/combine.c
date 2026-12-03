@@ -269,21 +269,6 @@ collect_release(Relation rel, const SiftManifestEntryDelta *d, Change *ch, SiftE
 	}
 }
 
-static void
-free_created_quiet(Relation rel, BlkVec *created, MemoryContext old)
-{
-	PG_TRY();
-	{
-		sift_mf_free_created(rel, created);
-	}
-	PG_CATCH();
-	{
-		MemoryContextSwitchTo(old);
-		FlushErrorState();
-	}
-	PG_END_TRY();
-}
-
 /* Under the queue lock, once for the batch: the directory read, the entries put in their leaves, the record made; the version it made */
 static uint64
 publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
@@ -292,10 +277,9 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 	Size		nrelease = 0;
 	int			leaves[SIFT_MC_MAX_BATCH];
 	uint8		keys[SIFT_MC_MAX_BATCH][SIFT_BOUND_BYTES];
-	MemoryContext volatile old = CurrentMemoryContext;
-	MemoryContext volatile scratch = sift_mem_allocset_create(old, "sift manifest batch");
+	MemoryContext old = CurrentMemoryContext;
+	MemoryContext scratch = sift_mem_allocset_create(old, "sift manifest batch");
 	BlkVec		created = {0};
-	BlkVec	   *volatile created_p = &created;
 	uint64		version = 0;
 
 	for (uint32 i = 0; i < n; i++)
@@ -303,10 +287,9 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 		memcpy(keys[i], deltas[i]->entry + offsetof(SiftPartitionEntry, key_lo), SIFT_BOUND_BYTES);
 		nrelease += deltas[i]->nrelease;
 	}
-	MemoryContextSwitchTo(scratch);
-
 	PG_TRY();
 	{
+		MemoryContextSwitchTo(scratch);
 		for (;;)
 		{
 			SiftColMetaPageData meta = sift_col_meta_read(rel);
@@ -315,7 +298,7 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 			SiftExtent *freed = palloc(Max(nrelease, 1) * sizeof(SiftExtent));
 			int			nleaves = dirty_leaves(t, deltas, n, leaves);
 
-			*created_p = (BlkVec) {0};
+			created = (BlkVec) {0};
 			read_dirty_leaves(rel, t, leaves, nleaves, &ch);
 			for (uint32 i = 0; i < n; i++)
 			{
@@ -335,10 +318,10 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 				collect_release(rel, deltas[i], &ch, freed);
 			}
 			ch.release = freed;
-			if (sift_mf_publish(rel, t, &ch, created_p, &version))
+			if (sift_mf_publish(rel, t, &ch, &created, &version))
 				break;
-			sift_mf_free_created(rel, created_p);
-			*created_p = (BlkVec) {0};
+			sift_mf_free_created(rel, &created);
+			created = (BlkVec) {0};
 			MemoryContextReset(scratch);
 		}
 	}
@@ -349,8 +332,8 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 		MemoryContextSwitchTo(old);
 		edata = CopyErrorData();
 		FlushErrorState();
-		if (created_p->n > 0)
-			free_created_quiet(rel, created_p, old);
+		sift_mf_free_created_quiet(rel, &created);
+		sift_fsm_note_orphans(&rel->rd_locator);
 		MemoryContextDelete(scratch);
 		ReThrowError(edata);
 	}

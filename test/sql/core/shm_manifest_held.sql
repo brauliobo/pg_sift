@@ -25,6 +25,34 @@ SELECT sift.col_maintain('hd_i');
 SELECT count(*) FROM hd WHERE id > 0;
 SELECT count(*) AS check_issues FROM sift.check('hd_i');
 
+-- Pre-WAL manifest_reserve failure inside an explicit SAVEPOINT in a single transaction:
+-- buf0 and partition locks must be released cleanly so subsequent writes and reads in the
+-- same transaction succeed without self-deadlock and leave zero orphan blocks.
+INSERT INTO hd SELECT g, g FROM generate_series(201, 300) g;
+BEGIN;
+SAVEPOINT sp_mf_reserve;
+SET LOCAL sift.test_dsm_fail = 'manifest_reserve';
+SELECT sift.col_maintain('hd_i');
+ROLLBACK TO SAVEPOINT sp_mf_reserve;
+SELECT sift._test_shm_manifest_served('hd_i') AS served_in_same_tx;
+SELECT sift.col_maintain('hd_i') AS maintain_in_same_tx;
+SELECT count(*) FROM hd WHERE id > 0;
+COMMIT;
+
+-- Same pre-WAL failure on direct sift_mf_run_change (sift_manifest_split, combine = false)
+-- and inside a PL/pgSQL EXCEPTION block followed immediately by writes and reads.
+INSERT INTO hd SELECT g, g FROM generate_series(301, 400) g;
+SELECT sift.col_maintain('hd_i');
+SET sift.test_dsm_fail = 'sift_shm_mc,manifest_reserve';
+SELECT pg_temp.state_of($$SELECT sift._test_f2_split('hd_i', 1, NULL, 1000)$$) AS failed_split;
+RESET sift.test_dsm_fail;
+SELECT sift._test_f2_split('hd_i', 1, NULL, 1000) > 1 AS split_ok;
+INSERT INTO hd SELECT g, g FROM generate_series(1001, 1050) g;
+SELECT sift.col_maintain('hd_i') AS maintain_after_split;
+SELECT count(*) FROM hd WHERE id > 0;
+VACUUM hd;
+SELECT count(*) AS check_problems FROM sift.check('hd_i', true);
+
 DROP TABLE hd;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

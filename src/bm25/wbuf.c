@@ -570,7 +570,7 @@ static void
 flush_stage(Relation index, WbufStage *s)
 {
 	WbufHint	hint = *get_hint(index);
-	const SiftWbufPageHeaderData *sh = WBUFPAGE(STAGE_PAGE(s));
+	SiftWbufPageHeaderData *sh = WBUFPAGE(STAGE_PAGE(s));
 	StageCopy	c = {.recs = stage_recs(s),.bloom = sh->bloom};
 	Size		total = stage_bytes(s);
 	StageFill	f;
@@ -591,35 +591,36 @@ flush_stage(Relation index, WbufStage *s)
 	c.bytes = stage_take(s, ROOM(BufferGetPage(buf)), &c);
 	if (c.bytes > 0)
 	{
+		Size		rem = total - c.bytes;
+
 		sift_page_edit_begin(&ed, buf, SIFT_PAGE_DATA_OFFSET + sizeof(SiftWbufPageHeaderData));
 		edit_fields(&ed, hint.format);
 		append_recs(ed.page, hint.format, &c);
 		sift_page_edit_end(index, &ed, 1);
-		/* Trim already-WAL-logged prefix before sift_lane_link so a savepoint rollback cannot double-flush */
-		if (c.bytes < total)
+		/* Drop the already WAL-logged prefix before linking so a savepoint rollback or error cannot double-flush it */
+		if (rem > 0)
 		{
-			SiftWbufPageHeaderData *wsh = WBUFPAGE(STAGE_PAGE(s));
-			Size		rem = total - c.bytes;
+			char	   *recs = SiftPageGetData(STAGE_PAGE(s)) + STAGE_HDR;
 
-			memmove(SiftPageGetData(STAGE_PAGE(s)) + STAGE_HDR, stage_recs(s) + c.bytes, rem);
-			wsh->ndocs -= c.ndocs;
-			wsh->sum_dl -= c.sum_dl;
+			memmove(recs, recs + c.bytes, rem);
+			sh->ndocs -= c.ndocs;
+			sh->sum_dl -= c.sum_dl;
 			SiftPageSetUsed(STAGE_PAGE(s), STAGE_HDR + rem);
 		}
 		else
 			stage_clear(s);
 	}
-	if (c.bytes < total)
+	if (stage_bytes(s) > 0)
 	{
-		f = (StageFill) {{stage_recs(s), total - c.bytes, sh->ndocs, sh->sum_dl, sh->bloom}, hint.format};
+		f = (StageFill) {{stage_recs(s), stage_bytes(s), sh->ndocs, sh->sum_dl, sh->bloom}, hint.format};
 		if (hint.format >= SIFT_WBUF_FORMAT_WIDE)
 			wide_bloom(BufferGetPage(buf), hint.format, NULL, 0, f.wide);
 		buf = sift_lane_link(index, hint.gen, hint.hdr, lane, buf, hdr_size(hint.format), limit_pages(index), fill_stage, &f, &crossed);
+		stage_clear(s);
 	}
 	hint.tail[lane] = BufferGetBlockNumber(buf);
 	UnlockReleaseBuffer(buf);
 	*get_hint(index) = hint;
-	stage_clear(s);
 	if (crossed)
 		sift_maint_after_seal(index);
 }

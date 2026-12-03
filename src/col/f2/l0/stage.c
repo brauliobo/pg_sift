@@ -348,34 +348,32 @@ stage_subxact(SubXactEvent event, SubTransactionId mySubid, SubTransactionId par
 }
 
 static bool
-same_spec(const SiftPartSpec *a, const SiftPartSpec *b)
+same_bytes(const void *a, const void *b, size_t n)
 {
-	if (a->ncols != b->ncols || a->nsort != b->nsort || a->ncol_ids != b->ncol_ids || a->defaults_len != b->defaults_len)
-		return false;
-	if (a->ncols > 0 && memcmp(a->kinds, b->kinds, a->ncols * sizeof(SiftCellKind)) != 0)
-		return false;
-	if (a->nsort > 0 && (memcmp(a->sort_cols, b->sort_cols, a->nsort * sizeof(uint16)) != 0 ||
-						 memcmp(a->sort_flags, b->sort_flags, a->nsort) != 0))
-		return false;
-	if ((a->hints != NULL) != (b->hints != NULL) ||
-		(a->hints != NULL && a->ncols > 0 && memcmp(a->hints, b->hints, a->ncols) != 0))
-		return false;
-	if ((a->scales != NULL) != (b->scales != NULL) ||
-		(a->scales != NULL && a->ncols > 0 && memcmp(a->scales, b->scales, a->ncols) != 0))
-		return false;
-	if ((a->parent != NULL) != (b->parent != NULL) ||
-		(a->parent != NULL && a->ncols > 0 && memcmp(a->parent, b->parent, a->ncols * sizeof(int16)) != 0))
-		return false;
-	if ((a->col_ids != NULL) != (b->col_ids != NULL) ||
-		(a->col_ids != NULL && a->ncol_ids > 0 && memcmp(a->col_ids, b->col_ids, a->ncol_ids * sizeof(SiftPartColIdentity)) != 0))
-		return false;
-	if ((a->defaults != NULL) != (b->defaults != NULL) ||
-		(a->defaults != NULL && a->defaults_len > 0 && memcmp(a->defaults, b->defaults, a->defaults_len) != 0))
-		return false;
-	return true;
+	if (n == 0 || a == b)
+		return true;
+	return a != NULL && b != NULL && memcmp(a, b, n) == 0;
 }
 
-/* A key_order or schema change (ADD/DROP/ALTER COLUMN) after the stage was made invalidates the cached stage spec: flush under the old spec and recreate */
+static bool
+same_spec(const SiftPartSpec *a, const SiftPartSpec *b)
+{
+	return a->ncols == b->ncols && a->nsort == b->nsort && a->ncol_ids == b->ncol_ids &&
+		a->defaults_len == b->defaults_len && a->defaults_stamp == b->defaults_stamp &&
+		a->time_col == b->time_col && memcmp(a->time_cols, b->time_cols, sizeof(a->time_cols)) == 0 &&
+		same_bytes(a->kinds, b->kinds, (size_t) a->ncols * sizeof(SiftCellKind)) &&
+		same_bytes(a->sort_cols, b->sort_cols, (size_t) a->nsort * sizeof(uint16)) &&
+		same_bytes(a->sort_flags, b->sort_flags, (size_t) a->nsort) &&
+		same_bytes(a->hints, b->hints, (size_t) a->ncols) &&
+		same_bytes(a->scales, b->scales, (size_t) a->ncols) &&
+		same_bytes(a->key_leaf, b->key_leaf, (size_t) a->ncols * sizeof(bool)) &&
+		same_bytes(a->map_key, b->map_key, (size_t) a->ncols * sizeof(bool)) &&
+		same_bytes(a->parent, b->parent, (size_t) a->ncols * sizeof(int16)) &&
+		same_bytes(a->col_ids, b->col_ids, (size_t) a->ncol_ids * sizeof(SiftPartColIdentity)) &&
+		same_bytes(a->defaults, b->defaults, (size_t) a->defaults_len);
+}
+
+/* A schema or key_order change after the stage was made flushes staged rows under the old spec and recreates the stage cleanly */
 SiftTxnStage *
 sift_stage_get(Relation rel, const SiftPartSpec *spec)
 {
@@ -404,8 +402,8 @@ sift_stage_get(Relation rel, const SiftPartSpec *spec)
 	st->relid = RelationGetRelid(rel);
 	st->locator = rel->rd_locator;
 	st->spec = *spec;
-	st->spec.kinds = memcpy(palloc(spec->ncols * sizeof(SiftCellKind)), spec->kinds, spec->ncols * sizeof(SiftCellKind));
-	st->spec.sort_cols = memcpy(palloc(Max(spec->nsort, 1) * sizeof(uint16)), spec->sort_cols, spec->nsort * sizeof(uint16));
+	st->spec.kinds = spec->ncols > 0 ? memcpy(palloc(spec->ncols * sizeof(SiftCellKind)), spec->kinds, spec->ncols * sizeof(SiftCellKind)) : NULL;
+	st->spec.sort_cols = spec->nsort > 0 ? memcpy(palloc(spec->nsort * sizeof(uint16)), spec->sort_cols, spec->nsort * sizeof(uint16)) : palloc0(sizeof(uint16));
 	st->spec.hints = spec->hints ? memcpy(palloc(spec->ncols), spec->hints, spec->ncols) : NULL;
 	st->spec.scales = spec->scales ? memcpy(palloc(spec->ncols), spec->scales, spec->ncols) : NULL;
 	st->spec.key_leaf = spec->key_leaf ? memcpy(palloc(spec->ncols), spec->key_leaf, spec->ncols) : NULL;

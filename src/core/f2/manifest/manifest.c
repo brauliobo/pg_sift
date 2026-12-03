@@ -439,16 +439,18 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *vers
 {
 	BlkVec		dead = {0};
 	BlockNumber root;
-	int			level, first_batch, nrel = 0;
+	int			level,
+				first_batch,
+				nrel = 0;
 	uint64		new_version = t->meta.manifest_version + 1;
 	SiftExtent *rel_ext;
-	FullTransactionId safexid, *volatile safexid_p = &safexid;
-	Buffer volatile buf0;
-	SiftXlog	x = {0}, *volatile xp = &x;
-	Page		p0;
-	SiftColMetaPageData *m, committed;
+	FullTransactionId safexid;
+	uint64 volatile safexid_u64;
+	Buffer volatile buf0 = InvalidBuffer;
+	SiftXlog	x = {0};
+	SiftColMetaPageData committed = {0};
 	SiftShmIndexMeta shm_meta;
-	bool volatile finishing = false;
+	bool volatile matched = true;
 
 	if (ch->leaves != NULL)
 	{
@@ -501,80 +503,92 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *vers
 		rel_ext[nrel++] = ch->proj_release[i];
 
 	safexid = sift_manifest_waits_own_xid(rel, nrel) ? GetTopFullTransactionId() : InvalidFullTransactionId;
-	sift_mf_key_cut(rel, &t->meta, ch);
+	safexid_u64 = U64FromFullTransactionId(safexid);
 	first_batch = Min(nrel, (int) SIFT_FSM_PAGE_CAP);
+	sift_mf_key_cut(rel, &t->meta, ch);
 	buf0 = sift_col_meta_lock(rel, BUFFER_LOCK_EXCLUSIVE);
 	SIFT_NOTE_BLOCK0_X(SIFT_B0_PUBLISH);
-	m = SIFT_COL_META(BufferGetPage(buf0));
-	if (m->manifest_version != t->meta.manifest_version)
-	{
-		UnlockReleaseBuffer(buf0);
-		return false;
-	}
 	PG_TRY();
 	{
-		if (nrel > 0 && !FullTransactionIdIsValid(safexid) && !sift_manifest_unshared(rel))
-			*safexid_p = ReadNextFullTransactionId();
-#ifdef SIFT_TESTING
-		if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "manifest_reserve") != NULL)
-			ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: the extents of the commit find no room in the release queue (manifest_reserve)")));	/* check-errors: allow */
-#endif
-		sift_fsm_reserve_release(rel, buf0, first_batch);
-		if (!sift_manifest_unshared(rel))
-			sift_shm_manifest_hold(&rel->rd_locator, new_version);
-		x = sift_xlog_start(rel);
-		p0 = sift_xlog_register(&x, buf0, 0);
-		buf0 = InvalidBuffer;
-		m = SIFT_COL_META(p0);
-		m->manifest_version = new_version; m->partdir_root_blk = root; m->partdir_level = level;
-		m->npartitions += ch->d_partitions;
-		sift_col_meta_set_inline(p0, ch->ents, !t->sparse && ch->first == 0 && ch->span == t->nleaves && ch->nents <= SIFT_META_INLINE_MAX_PARTS ? ch->nents : -1);
-		m->total_rows += ch->d_rows; m->total_dead += ch->d_dead; m->total_bytes += ch->d_bytes;
-		if (ch->set_scopes)
-			m->scope_dir_blk = ch->scope_dir_blk, m->nscopes = ch->nscopes, m->scope_dir_gen = ch->scope_dir_gen;
-		if (ch->set_projs)
+		SiftColMetaPageData *m = SIFT_COL_META(BufferGetPage(buf0));
+
+		if (m->manifest_version != t->meta.manifest_version)
 		{
-			m->proj_dir_blk = ch->proj_dir_blk, m->nprojs = ch->nprojs, m->proj_dir_gen = ch->proj_dir_gen;
-			m->common.ro_compat_flags = ch->nprojs > 0 ? (m->common.ro_compat_flags | SIFT_ROCOMPAT_PROJECTIONS) : (m->common.ro_compat_flags & ~SIFT_ROCOMPAT_PROJECTIONS);
+			UnlockReleaseBuffer(buf0);
+			buf0 = InvalidBuffer;
+			matched = false;
 		}
-		m->common.compat_flags |= (ch->set_cd_dir ? SIFT_COMPAT_COL_DELTA_DIR : 0) | (sift_meta_is_f21(&m->common) ? SIFT_F21_LOG_MANIFEST : 0);
-		if (ch->set_tier)
-			sift_mf_apply_tier(m, ch);
-		m->oldest_active_xid = sift_mf_older_active(m->oldest_active_xid, ch->new_min_xid);
-		sift_mf_stamp_key(m, ch);
-		sift_meta_seal(p0, m->common.struct_size); committed = *m;
-		sift_fsm_release_in(rel, &x, rel_ext, first_batch, safexid);
-		finishing = true; sift_xlog_done(&x);
+		else
+		{
+			Page		p0;
+			FullTransactionId sx = FullTransactionIdFromU64(safexid_u64);
+
+			if (nrel > 0 && !FullTransactionIdIsValid(sx) && !sift_manifest_unshared(rel))
+			{
+				sx = ReadNextFullTransactionId();
+				safexid_u64 = U64FromFullTransactionId(sx);
+			}
+#ifdef SIFT_TESTING
+			if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "manifest_reserve") != NULL)
+				ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: the extents of the commit find no room in the release queue (manifest_reserve)")));	/* check-errors: allow */
+#endif
+			sift_fsm_reserve_release(rel, buf0, first_batch);
+			if (!sift_manifest_unshared(rel))
+				sift_shm_manifest_hold(&rel->rd_locator, new_version);
+			x = sift_xlog_start(rel);
+			p0 = sift_xlog_register(&x, buf0, 0);
+			buf0 = InvalidBuffer;
+			m = SIFT_COL_META(p0);
+			m->manifest_version = new_version;
+			m->partdir_root_blk = root;
+			m->partdir_level = level;
+			m->npartitions += ch->d_partitions;
+			sift_col_meta_set_inline(p0, ch->ents, !t->sparse && ch->first == 0 && ch->span == t->nleaves && ch->nents <= SIFT_META_INLINE_MAX_PARTS ? ch->nents : -1);
+			m->total_rows += ch->d_rows;
+			m->total_dead += ch->d_dead;
+			m->total_bytes += ch->d_bytes;
+			if (ch->set_scopes)
+				m->scope_dir_blk = ch->scope_dir_blk, m->nscopes = ch->nscopes, m->scope_dir_gen = ch->scope_dir_gen;
+			if (ch->set_projs)
+			{
+				m->proj_dir_blk = ch->proj_dir_blk, m->nprojs = ch->nprojs, m->proj_dir_gen = ch->proj_dir_gen;
+				m->common.ro_compat_flags = ch->nprojs > 0 ? (m->common.ro_compat_flags | SIFT_ROCOMPAT_PROJECTIONS) : (m->common.ro_compat_flags & ~SIFT_ROCOMPAT_PROJECTIONS);
+			}
+			m->common.compat_flags |= (ch->set_cd_dir ? SIFT_COMPAT_COL_DELTA_DIR : 0) | (sift_meta_is_f21(&m->common) ? SIFT_F21_LOG_MANIFEST : 0);
+			if (ch->set_tier)
+				sift_mf_apply_tier(m, ch);
+			m->oldest_active_xid = sift_mf_older_active(m->oldest_active_xid, ch->new_min_xid);
+			sift_mf_stamp_key(m, ch);
+			sift_meta_seal(p0, m->common.struct_size);
+			committed = *m;
+			sift_fsm_release_in(rel, &x, rel_ext, first_batch, sx);
+			sift_xlog_done(&x);
+			x.n = 0;
+			created->n = 0;
+		}
 	}
 	PG_CATCH();
 	{
-		if (!finishing && xp->state != NULL) sift_xlog_abort(xp);
-		for (int i = xp->n - 1; i >= 0; i--)
-			UnlockReleaseBuffer(xp->buf[i]);
-		if (BufferIsValid(buf0))
+		sift_xlog_abort(&x);
+		for (int i = 0; i < x.n; i++)
+			UnlockReleaseBuffer(x.buf[i]);
+		x.n = 0;
+		if (buf0 != InvalidBuffer)
+		{
 			UnlockReleaseBuffer(buf0);
+			buf0 = InvalidBuffer;
+		}
 		PG_RE_THROW();
 	}
 	PG_END_TRY();
-	created->n = 0;				/* manifest is durable in WAL: never free committed blocks on later errors */
-	shm_meta = sift_col_meta_shm(rel, &committed); (void) sift_shm_manifest_publish(&shm_meta, NULL);
+	if (!matched)
+		return false;
+	shm_meta = sift_col_meta_shm(rel, &committed);
+	(void) sift_shm_manifest_publish(&shm_meta, NULL);
 	if (nrel > first_batch)
-		sift_fsm_release(rel, rel_ext + first_batch, nrel - first_batch, safexid);
+		sift_mf_release_tail_quiet(rel, rel_ext + first_batch, nrel - first_batch, FullTransactionIdFromU64(safexid_u64));
 	*version = new_version;
 	return true;
-}
-
-void
-sift_mf_free_created(Relation rel, BlkVec *created)
-{
-	if (created->n <= 0) return;
-	SiftExtent *e = palloc_extended((Size) created->n * sizeof(SiftExtent), MCXT_ALLOC_HUGE);
-
-	for (int i = 0; i < created->n; i++)
-		e[i] = (SiftExtent) {created->v[i], 1};
-	sift_fsm_release(rel, e, created->n, InvalidFullTransactionId);
-	created->n = 0;
-	pfree(e);
 }
 
 /* The pages that lock the partitions (one or two), in the order of their blocks and once each: backends that lock two partitions at once (a split, a merge) take them in one order, whatever the ids of the partitions */
@@ -607,86 +621,74 @@ sift_manifest_lock_pair(Relation rel, uint64 a, uint64 b, bool acquire)
 			UnlockPage(rel, blks[n - 1 - i], ExclusiveLock);
 }
 
-static void
-free_created_quiet(Relation rel, BlkVec *created, MemoryContext old, const uint8 *key, uint64 gen)
-{
-	PG_TRY();
-	{
-		if (key != NULL)
-		{
-			SiftColMetaPageData meta = sift_col_meta_read(rel);
-			SiftPartitionEntry cur;
-
-			sift_mf_find_key_at(rel, &meta, key, &cur);
-			if (cur.manifest_gen == gen)
-				created->n = 0;
-		}
-		sift_mf_free_created(rel, created);
-	}
-	PG_CATCH();
-	{
-		MemoryContextSwitchTo(old);
-		FlushErrorState();
-	}
-	PG_END_TRY();
-}
-
 uint64
 sift_mf_run_change(Relation rel, const uint64 *lock_ids, int nlocks, BuildFn build, void *arg, const uint8 *path_key, bool combine)
 {
 	BlockNumber blks[2];
 	uint64		version = 0;
 	uint64 volatile gen = 0;
-	MemoryContext volatile old = CurrentMemoryContext, scratch = sift_mem_allocset_create(old, "sift manifest change");
-	BlkVec		created = {0}, *volatile created_p = &created;
+	int volatile locked = 0;
+	MemoryContext old = CurrentMemoryContext;
+	MemoryContext scratch = sift_mem_allocset_create(old, "sift manifest change");
+	BlkVec		created = {0};
 	bool volatile in_combine = false;
-	ErrorData  *volatile edata = NULL;
 
 	Assert(nlocks <= lengthof(blks));
 	nlocks = part_lock_blocks(lock_ids, nlocks, blks);
-	for (int i = 0; i < nlocks; i++)
-		LockPage(rel, blks[i], ExclusiveLock);
-	MemoryContextSwitchTo(scratch);
 	PG_TRY();
 	{
+		for (int i = 0; i < nlocks; i++)
+		{
+			LockPage(rel, blks[i], ExclusiveLock);
+			locked++;
+		}
+		MemoryContextSwitchTo(scratch);
 		for (;;)
 		{
 			SiftColMetaPageData meta = sift_col_meta_read(rel);
 			Tree	   *t = path_key != NULL ? sift_mf_read_tree_path(rel, &meta, path_key) : sift_mf_read_tree(rel, &meta);
 			Change		ch = {0};
 
-			*created_p = (BlkVec) {0};
-			build(rel, t, &ch, created_p, arg);
+			created = (BlkVec) {0};
+			build(rel, t, &ch, &created, arg);
 			if (combine)
 			{
-				gen = created_p->n > 0 ? ch.ents[sift_mf_find_entry_idx(&ch, lock_ids[0], path_key)].manifest_gen : 0;
+				gen = created.n > 0 ? ch.ents[sift_mf_find_entry_idx(&ch, lock_ids[0], path_key)].manifest_gen : 0;
 				in_combine = true;
 				if (sift_mf_commit_combined(rel, &ch, lock_ids[0], path_key, &version))
+				{
+					created.n = 0;
 					break;
+				}
 				in_combine = false;
 			}
-			if (sift_mf_publish(rel, t, &ch, created_p, &version))
+			if (sift_mf_publish(rel, t, &ch, &created, &version))
 				break;
-			sift_mf_free_created(rel, created_p);
+			sift_mf_free_created(rel, &created);
+			created = (BlkVec) {0};
 			MemoryContextReset(scratch);
 		}
 	}
 	PG_CATCH();
 	{
+		ErrorData  *edata;
+
 		MemoryContextSwitchTo(old);
 		edata = CopyErrorData();
 		FlushErrorState();
-		if (created_p->n > 0)
-			free_created_quiet(rel, created_p, old, in_combine ? path_key : NULL, gen);
+		if (created.n > 0)
+			sift_mf_free_created_checked(rel, &created, old, in_combine ? path_key : NULL, gen);
 		sift_fsm_note_orphans(&rel->rd_locator);
+		MemoryContextDelete(scratch);
+		for (int i = locked - 1; i >= 0; i--)
+			UnlockPage(rel, blks[i], ExclusiveLock);
+		ReThrowError(edata);
 	}
 	PG_END_TRY();
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(scratch);
-	for (int i = nlocks - 1; i >= 0; i--)
+	for (int i = locked - 1; i >= 0; i--)
 		UnlockPage(rel, blks[i], ExclusiveLock);
-	if (edata != NULL)
-		ReThrowError(edata);
 	return version;
 }
 

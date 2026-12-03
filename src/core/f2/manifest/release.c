@@ -6,6 +6,7 @@
 #include "access/xact.h"
 #include "storage/proc.h"
 
+#include "core/f2/fsm/fsm.h"
 #include "core/f2/manifest/int.h"
 
 /*
@@ -24,4 +25,83 @@ sift_manifest_waits_own_xid(Relation rel, int nrel)
 {
 	return nrel > 0 && !sift_manifest_unshared(rel) && (MyProc->statusFlags & PROC_IN_VACUUM) == 0 && !IsInParallelMode() &&
 		FullTransactionIdIsValid(GetTopFullTransactionIdIfAny());
+}
+
+void
+sift_mf_free_created(Relation rel, BlkVec *created)
+{
+	SiftExtent *e;
+
+	if (created->n <= 0)
+		return;
+	e = palloc_extended((Size) created->n * sizeof(SiftExtent), MCXT_ALLOC_HUGE);
+	for (int i = 0; i < created->n; i++)
+		e[i] = (SiftExtent) {created->v[i], 1};
+	sift_fsm_release(rel, e, created->n, InvalidFullTransactionId);
+	pfree(e);
+	created->n = 0;
+}
+
+void
+sift_mf_free_created_quiet(Relation rel, BlkVec *created)
+{
+	MemoryContext cx;
+
+	if (created->n <= 0)
+		return;
+	cx = CurrentMemoryContext;
+	PG_TRY();
+	{
+		sift_mf_free_created(rel, created);
+	}
+	PG_CATCH();
+	{
+		MemoryContextSwitchTo(cx);
+		FlushErrorState();
+		sift_fsm_note_orphans(&rel->rd_locator);
+		created->n = 0;
+	}
+	PG_END_TRY();
+}
+
+void
+sift_mf_free_created_checked(Relation rel, BlkVec *created, MemoryContext old, const uint8 *key, uint64 gen)
+{
+	PG_TRY();
+	{
+		if (key != NULL)
+		{
+			SiftColMetaPageData meta = sift_col_meta_read(rel);
+			SiftPartitionEntry cur;
+
+			sift_mf_find_key_at(rel, &meta, key, &cur);
+			if (cur.manifest_gen == gen)
+				created->n = 0;
+		}
+		sift_mf_free_created(rel, created);
+	}
+	PG_CATCH();
+	{
+		MemoryContextSwitchTo(old);
+		FlushErrorState();
+	}
+	PG_END_TRY();
+}
+
+void
+sift_mf_release_tail_quiet(Relation rel, const SiftExtent *ext, int n, FullTransactionId safexid)
+{
+	MemoryContext cx = CurrentMemoryContext;
+
+	PG_TRY();
+	{
+		sift_fsm_release(rel, ext, n, safexid);
+	}
+	PG_CATCH();
+	{
+		MemoryContextSwitchTo(cx);
+		FlushErrorState();
+		sift_fsm_note_orphans(&rel->rd_locator);
+	}
+	PG_END_TRY();
 }

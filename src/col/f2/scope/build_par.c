@@ -774,8 +774,9 @@ sift_f2s_par_build(SiftF2ScopePar *par, const SiftF2ScopeCfg *cfg, int excl_leaf
 	hdr.spec.shape.bin_cut = NULL;
 	hdr.spec.output = hdr.spec.scratch = NULL;
 	hdr.spec.em_dropped = NULL;
+	hdr.spec.end_peak_bytes = NULL;
 	hdr.spec.mem_budget = spec->mem_budget / np;
-	hdr.spec.pool_limit = Max(hdr.spec.mem_budget / 8, (uint64) BLCKSZ);
+	hdr.spec.pool_limit = sift_scope_inline_pool_cap(Max(hdr.spec.mem_budget / 8, (uint64) BLCKSZ));
 	if (dim_plan != NULL && dim_plan->ndict > 0)
 	{
 		hdr.dict_n = dim_plan->ndict;

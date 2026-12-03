@@ -170,8 +170,11 @@ sift_par_worker_attach_custom(SiftParCoord *c, dsm_segment *seg)
 shm_mq_handle *
 sift_par_worker_attach(SiftParCoord *c, dsm_segment *seg)
 {
-	shm_mq	   *mq = queue_at(c, ParallelWorkerNumber);
+	shm_mq	   *mq;
 
+	SIFT_INVARIANT(ParallelWorkerNumber >= 0 && (uint32) ParallelWorkerNumber + 1 < c->n_participants,
+				   "parallel radix worker index fits the coordinator");
+	mq = queue_at(c, ParallelWorkerNumber);
 	SharedFileSetAttach(&c->spill_files, seg);
 	shm_mq_set_sender(mq, MyProc);
 	return shm_mq_attach(mq, seg, NULL);
@@ -390,8 +393,11 @@ spill_block(SiftRadixLocal *l, uint32 p, const void *block, uint32 len)
 	if (l->spill_file == NULL)
 	{
 		char		name[48];
+		int			w = sift_par_participant();
 
-		spill_name(name, sizeof(name), l->coord, (uint32) sift_par_participant());
+		SIFT_INVARIANT(w >= 0 && (uint32) w < l->coord->n_participants,
+					   "parallel radix participant index fits the coordinator");
+		spill_name(name, sizeof(name), l->coord, (uint32) w);
 		l->spill_file = BufFileCreateFileSet(&l->coord->spill_files.fs, name);
 	}
 	BufFileTell(l->spill_file, &fn, &off);
@@ -563,6 +569,25 @@ sift_radix_local_dist_add_bytes(SiftRadixLocal *l, SiftAggSlot64 *slot, const vo
 		l->dist_elems += 2 + len / 8;
 }
 
+static void
+radix_local_free(SiftRadixLocal *l)
+{
+	if (l->spill_file != NULL)
+	{
+		BufFileClose(l->spill_file);
+		l->spill_file = NULL;
+	}
+	if (l->has_ht)
+		sift_ht_destroy(&l->ht);
+	pfree(l->stage);
+	pfree(l->stage_used);
+	pfree(l->stage_items);
+	pfree(l->part_items);
+	if (l->rec.p)
+		pfree(l->rec.p);
+	pfree(l);
+}
+
 void
 sift_radix_local_finish(SiftRadixLocal *l)
 {
@@ -592,34 +617,13 @@ sift_radix_local_finish(SiftRadixLocal *l)
 		pg_write_barrier();
 		l->coord->spill_dir[w].fn = dir_fn;
 	}
-	if (l->has_ht)
-		sift_ht_destroy(&l->ht);
-	pfree(l->stage);
-	pfree(l->stage_used);
-	pfree(l->stage_items);
-	pfree(l->part_items);
-	if (l->rec.p)
-		pfree(l->rec.p);
-	pfree(l);
+	radix_local_free(l);
 }
 
 void
 sift_radix_local_abort(SiftRadixLocal *l)
 {
-	if (l->spill_file != NULL)
-	{
-		BufFileClose(l->spill_file);
-		l->spill_file = NULL;
-	}
-	if (l->has_ht)
-		sift_ht_destroy(&l->ht);
-	pfree(l->stage);
-	pfree(l->stage_used);
-	pfree(l->stage_items);
-	pfree(l->part_items);
-	if (l->rec.p)
-		pfree(l->rec.p);
-	pfree(l);
+	radix_local_free(l);
 }
 
 /* ---- Phase 2: the merge of a partition ---- */
