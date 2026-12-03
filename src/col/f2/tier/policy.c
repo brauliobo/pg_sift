@@ -158,7 +158,8 @@ static Opened *opened;
 static int	nopened,
 			capopened;
 static MemoryContext policy_cx;
-static bool policies_stale;
+static uint64 policies_changes;	/* the invalidations of sift.tier_policies seen; the opened ids were checked against the catalog as of policies_checked of them */
+static uint64 policies_checked;
 
 typedef struct CachedRefs
 {
@@ -252,7 +253,7 @@ policies_invalidated(Datum arg, int cacheid, uint32 hashvalue)
 	(void) arg;
 	(void) cacheid;
 	if (hashvalue == 0 || hashvalue == policies_relid_hash)
-		policies_stale = true;
+		policies_changes++;
 }
 
 static MemoryContext
@@ -280,7 +281,8 @@ same_location(const SiftTierPolicy *a, const SiftTierPolicy *b)
 static void
 revalidate(void)
 {
-	policies_stale = false;
+	const uint64 seen = policies_changes;
+
 	for (int i = 0; i < nopened; i++)
 	{
 		SiftTierPolicy now;
@@ -288,6 +290,7 @@ revalidate(void)
 		if (opened[i].loaded && !(policy_row("policy_id = $1", INT4OID, Int32GetDatum((int32) opened[i].policy_id), &now) && same_location(&now, &opened[i].policy)))
 			opened[i].retired = true;
 	}
+	policies_checked = seen;
 }
 
 /* The slots of ids that name another location, closed when the transaction no longer reads through them */
@@ -307,7 +310,7 @@ opened_for(uint32 policy_id)
 {
 	Opened	   *o = NULL;
 
-	if (policies_stale)
+	if (policies_checked != policies_changes)
 		revalidate();
 	close_retired();
 	for (int i = 0; i < nopened && o == NULL; i++)

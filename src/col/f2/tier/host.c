@@ -56,6 +56,7 @@ sift_tier_host_prime(Relation rel, const SiftPartDesc *const *parts, int n)
 	const char *keys[SIFT_TIER_FETCH_BATCH];
 	const SiftTierPartRef *selected[SIFT_TIER_FETCH_BATCH];
 
+	SIFT_INVARIANT(n <= SIFT_TIER_FETCH_BATCH, "sift: %d parts to prime, at most %d", n, SIFT_TIER_FETCH_BATCH);
 	for (int i = 0; i < n; i++)
 	{
 		selected[i] = sift_tier_refs_find(refs, nrefs, parts[i]->part_gen);

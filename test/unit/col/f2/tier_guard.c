@@ -214,9 +214,41 @@ test_check_stored_rejects_zero_crc_tail(void)
 	pfree(store.data);
 }
 
+/* A tail of one range: the table and a footer whose checksum holds, so that only the range decides */
+static SiftTierStatus
+parse_one_range(uint64 off, uint32 len, uint64 stream_len)
+{
+	SiftRemotePartHeader hdr = {.nranges = 1,.stream_len = stream_len};
+	struct
+	{
+		SiftRemoteRange r;
+		SiftRemoteFooter f;
+	}			tail = {.r = {.off = off,.len = len}};
+	SiftRemoteRange *ranges = NULL;
+	SiftTierErr err = {0};
+	SiftTierStatus st;
+
+	tail.f = (SiftRemoteFooter) {.magic = SIFT_REMOTE_FOOTER_MAGIC,.nranges = 1,.table_crc32c = sift_tier_crc32c_extend(0, &tail.r, sizeof(tail.r))};
+	st = sift_tier_obj_parse_tail(&hdr, &tail, &ranges, &err);
+	if (ranges != NULL)
+		pfree(ranges);
+	return st;
+}
+
+static void
+test_tail_ranges_stay_in_the_stream(void)
+{
+	SIFT_CHECK(sift_range_within(0, 0, 0) && sift_range_within(10, 90, 100) && !sift_range_within(10, 91, 100));
+	SIFT_CHECK(!sift_range_within(PG_UINT64_MAX - 10, 100, 1000) && !sift_range_within(1001, 0, 1000));
+	SIFT_CHECKF(parse_one_range(0, 1000, 1000) == SIFT_TIER_OK, "a range that ends at the end of the stream parses");
+	SIFT_CHECKF(parse_one_range(PG_UINT64_MAX - 10, 100, 1000) == SIFT_TIER_E_CORRUPT, "a range whose end wraps past 2^64 is damage");
+	SIFT_CHECKF(parse_one_range(0, SIFT_TIER_MAX_RUN_BYTES + 1, UINT64CONST(1) << 32) == SIFT_TIER_E_CORRUPT, "a range longer than a read run is damage");
+}
+
 int
 main(void)
 {
+	test_tail_ranges_stay_in_the_stream();
 	test_only_cold_settled_parts_are_eligible();
 	test_multipart_computes_range_and_table_crcs();
 	test_check_stored_rejects_zero_crc_tail();

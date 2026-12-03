@@ -388,7 +388,10 @@ tier_partition(const Step *s, const TierRun *t, const SiftPartitionEntry *listed
 
 		cap = Min(*budget, np);
 		if (cap <= 0)
+		{
+			pfree(parts);
 			return true;
+		}
 		/* check-memory: allow bounded by SIFT_TIER_BATCH_MAX */
 		uploaded = palloc((Size) cap * sizeof(*uploaded));
 		/* check-memory: allow bounded by SIFT_TIER_BATCH_MAX */
@@ -409,6 +412,7 @@ tier_partition(const Step *s, const TierRun *t, const SiftPartitionEntry *listed
 		commit_tiered(s, &e, uploaded, refs, n);
 		pfree(uploaded);
 		pfree(refs);
+		pfree(parts);
 	}
 	return !failed;
 }
@@ -423,10 +427,10 @@ delete_due(const Step *s)
 	const SiftTierPartRef *refs = sift_tier_refs(s->rel, &n);
 	uint64	   *due = palloc(Max(n, 1) * sizeof(uint64));
 	int			nd = n > 0 ? sift_ttl_due_deletes(refs, n, s->now, due) : 0;
+	SiftManifestRead all = {0};
 
-	if (nd > 0)
+	if (nd > 0 && (all = partitions(s->rel)).n > 0)
 	{
-		SiftManifestRead all = partitions(s->rel);
 		SiftManifestEdit edit = {.part_id = all.entries[0].part_id,.key_lo = all.entries[0].key_lo,.drop_tier_gens = due,.ndrop_tier = nd};
 
 		sift_tier_lock_part(s->rel, edit.part_id);

@@ -5,7 +5,8 @@
 
 #include "miscadmin.h"
 
-#include "col/f2/tier/tier.h"
+#include "col/f2/tier/int.h"
+#include "core/span.h"
 
 #define DIGEST_CHUNK	(UINT32_C(1) << 20)
 #define MAX_RANGES		(UINT32_C(1) << 24)
@@ -82,7 +83,7 @@ check_part(const SiftTierPartSrc *p, SiftTierErr *err)
 		return sift_tier_fail(err, SIFT_TIER_E_ARG, "the part to tier has no image, stream reader or generation");
 	for (uint32 i = 0; i < p->nranges; i++)
 	{
-		if (p->ranges[i].len == 0 || p->ranges[i].off < end || (p->ranges[i].off > p->stream_len || p->ranges[i].len > p->stream_len - p->ranges[i].off))
+		if (p->ranges[i].len == 0 || p->ranges[i].off < end || !sift_range_within(p->ranges[i].off, p->ranges[i].len, p->stream_len))
 			return sift_tier_fail(err, SIFT_TIER_E_ARG, "range %u of the part is empty, overlaps the one before or ends past the stream", i);
 		end = p->ranges[i].off + p->ranges[i].len;
 	}
@@ -215,7 +216,7 @@ sift_tier_obj_parse_tail(const SiftRemotePartHeader *hdr, const void *tail, Sift
 	{
 		const SiftRemoteRange *r = &(*ranges)[i];
 
-		if (r->len == 0 || r->off < end || r->off + r->len > hdr->stream_len)
+		if (r->len == 0 || r->len > SIFT_TIER_MAX_RUN_BYTES || r->off < end || !sift_range_within(r->off, r->len, hdr->stream_len))
 		{
 			pfree(*ranges);
 			*ranges = NULL;

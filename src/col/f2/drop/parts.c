@@ -252,12 +252,26 @@ commit_partition(Drop *d, const SiftPartitionEntry *e)
 	pfree(parts);
 }
 
+/* A part of the partition carries SIFT_PART_EXT_EXPIRED from an earlier, later cutoff: the commit takes it off */
+static bool
+partition_flagged(Relation rel, const SiftPartitionEntry *e)
+{
+	int			np;
+	SiftPartDesc *parts = sift_manifest_read_parts(rel, e, &np);
+	bool		flagged = false;
+
+	for (int i = 0; i < np; i++)
+		flagged |= (parts[i].ext_flags & SIFT_PART_EXT_EXPIRED) != 0;
+	pfree(parts);
+	return flagged;
+}
+
 static void
 drop_partition(Drop *d, const SiftPartitionEntry *listed)
 {
 	SiftPartitionEntry entry;
 
-	if (sift_drop_partition_skippable(listed, d->slot, d->cutoff))
+	if (sift_drop_partition_skippable(listed, d->slot, d->cutoff) && !partition_flagged(d->rel, listed))
 		return;
 	if (!sift_tier_lock_compaction(d->rel, listed->part_id))
 	{

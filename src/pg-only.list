@@ -1214,6 +1214,8 @@ col/f2/agg/proj/sort_exec.c
 col/f2/agg/proj/sort_exec.h
 col/f2/agg/proj/sort_ios.c
 col/f2/agg/proj/sort_ios.h
+col/f2/agg/proj/sort_limit.c
+col/f2/agg/proj/sort_limit.h
 col/f2/agg/proj/sort_plan.c
 col/f2/agg/proj/sort_plan.h
 col/f2/agg/scan.c

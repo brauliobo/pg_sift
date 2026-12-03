@@ -34,6 +34,7 @@ typedef struct PartStream
 	SiftCell   *row;
 	SiftAggSortVetFn vet;
 	void	   *vet_arg;
+	bool		heap_vis;
 	uint32		skipped;
 	uint32		read;
 } PartStream;
@@ -43,6 +44,15 @@ static bool
 needs_vet(bool vet_all, const SiftProjPred *preds, int npreds, const SiftCell *row)
 {
 	return vet_all || !sift_proj_preds_decidable(preds, npreds, row);
+}
+
+/* Whether a row the cells accept is given: on a heap host the heap decides it, before the limit counts it */
+static bool
+row_kept(const PartStream *p, uint64 tid)
+{
+	bool		quals = needs_vet(p->vet_all, p->preds, p->npreds, p->row);
+
+	return !(quals || p->heap_vis) || p->vet(p->vet_arg, tid, quals);
 }
 
 static void
@@ -74,7 +84,7 @@ part_next(void *arg, uint64 *tid, const SiftCell **row)
 			break;
 		if (sift_proj_sort_row_dead(p->dead->dv_dead, p->dead->pend, rows->tid[r]))
 			continue;
-		if (v == SRV_TAKE && (!needs_vet(p->vet_all, p->preds, p->npreds, p->row) || p->vet(p->vet_arg, rows->tid[r])))
+		if (v == SRV_TAKE && row_kept(p, rows->tid[r]))
 		{
 			*tid = rows->tid[r];
 			*row = p->row;
@@ -113,8 +123,9 @@ static void
 rest_row(void *arg, uint64 tid, const SiftCell *row)
 {
 	SiftAggSortScan *s = arg;
+	bool		quals = needs_vet(s->vet_all, s->preds, s->npreds, row);
 
-	if (needs_vet(s->vet_all, s->preds, s->npreds, row) && !s->vet(s->vet_arg, tid))
+	if ((quals || s->ctx.h->heap != NULL) && !s->vet(s->vet_arg, tid, quals))
 		return;
 	s->rest_over |= !sift_proj_topk_add(s->rest, tid, row);
 	s->nrest_rows++;
@@ -146,15 +157,16 @@ query_with_preds(const SiftAggProjHost *h, const SiftAggProjQuery *rq)
 {
 	SiftAggProjQuery q = *rq;
 
+	SIFT_INVARIANT(h->npreds <= SAGG_P_MAX, "a sort plan keeps at most SAGG_P_MAX keys");
 	q.npred = 0;
-	for (int k = 0; k < h->npreds && q.npred < SAGG_P_MAX; k++)
+	for (int k = 0; k < h->npreds; k++)
 	{
 		bool		read = false;
 
 		q.pred[q.npred++] = sift_agg_proj_query_pred(&h->preds[k]);
 		for (int i = 0; i < q.nread; i++)
 			read |= q.read[i] == h->preds[k].leaf;
-		if (!read && q.nread < lengthof(q.read))
+		if (!read)
 			q.read[q.nread++] = h->preds[k].leaf;
 	}
 	return q;
@@ -232,7 +244,7 @@ open_stream(SiftAggSortScan *s, SiftProjRead *read, const PartDead *dead, const 
 
 	*p = (PartStream) {.cur = sift_proj_cursor_on(read, &s->pps->spec, false),
 		.pps = s->pps,.first = &spec->key[0],.preds = preds,.npreds = h->npreds,.ncols = h->store->ncols,.row = palloc(h->store->ncols * sizeof(SiftCell)),
-		.vet = s->vet,.vet_arg = s->vet_arg,.vet_all = s->vet_all,.dead = dead};
+		.vet = s->vet,.vet_arg = s->vet_arg,.vet_all = s->vet_all,.heap_vis = h->heap != NULL,.dead = dead};
 	old = MemoryContextSwitchTo(s->seek_cx);
 	s->nseeked += sift_agg_proj_seek_plan(s->pps, spec, preds, h->npreds, &seek) && sift_proj_cursor_seek(p->cur, &seek.ks, &seek.plan);
 	MemoryContextSwitchTo(old);

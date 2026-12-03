@@ -197,8 +197,8 @@ open_granule(SiftProjCursor *c, uint32 g)
 
 	MemoryContextReset(c->gcx);
 	old = MemoryContextSwitchTo(c->gcx);
-	/* check-memory: allow one granule record */
-	rec = palloc(gd->data_len);
+	/* check-memory: allow bounded to one granule record */
+	rec = MemoryContextAllocHuge(CurrentMemoryContext, gd->data_len);
 	sift_part_read_granule_into(c->read->rel, c->read->part, g, c->want, gd, rec);
 	c->view = sift_granule_open_part(c->read->rel, c->read->part, rec, gd->data_len, gd);
 	MemoryContextSwitchTo(old);

@@ -209,7 +209,7 @@ sift_tid_hash_find(Relation rel, const SiftPart *part, uint64 nrows, uint64 tid,
 	if (cached != NULL)
 		*cached = hdr;
 	sift_part_read_section_bytes(rel, part, se, sizeof(hdr) + (uint64) sift_tid_hash_bucket(tid, hdr.log2_buckets) * sizeof(uint32), sizeof(span), span);
-	if (span[0] > span[1] || span[1] > nrows || span[1] - span[0] > MaxAllocSize / sizeof(SiftTidHashHit))
+	if (span[0] > span[1] || span[1] > nrows || span[1] - span[0] > MaxAllocSize / Max(slot_bytes, sizeof(SiftTidHashHit)))
 		SIFT_DAMAGE_DATA(rel, errmsg("sift: an address hash directory has a bucket past its entries"));
 	raw = palloc(Max(span[1] - span[0], 1) * slot_bytes);
 	*hits = palloc(Max(span[1] - span[0], 1) * sizeof(SiftTidHashHit));

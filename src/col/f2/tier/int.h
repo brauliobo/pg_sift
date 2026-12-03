@@ -4,8 +4,10 @@
 #ifndef SIFT_F2_TIER_INT_H
 #define SIFT_F2_TIER_INT_H
 
+#include <errno.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "col/f2/tier/tier.h"
 
@@ -25,6 +27,24 @@ extern SiftTierStatus sift_tier_uri_parse(const char *uri, SiftTierUri *u, SiftT
 
 /* An object name the backends accept: the alphabet of a location, no "..", no leading or doubled slash, at most 160 bytes */
 extern bool sift_tier_key_ok(const char *key);
+
+/* The n bytes at p written to fd whole, a write an interrupt cut short resumed; false with errno set */
+static inline bool
+sift_tier_write_all(int fd, const char *p, size_t n)
+{
+	while (n > 0)
+	{
+		ssize_t		w = write(fd, p, n);
+
+		if (w < 0 && errno == EINTR)
+			continue;
+		if (w <= 0)
+			return false;
+		p += w;
+		n -= w;
+	}
+	return true;
+}
 
 static inline struct timespec
 sift_stat_mtime(const struct stat *st)

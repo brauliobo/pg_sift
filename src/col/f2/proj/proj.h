@@ -144,6 +144,9 @@ extern bool sift_proj_spec_parse(const char *text, const SiftProjColumns *cols, 
 extern void sift_proj_spec_canonical(const SiftProjSpec *s, const SiftProjColumns *cols, char out[SIFT_PROJ_SPEC_MAX]);
 extern uint32 sift_proj_spec_hash(const char *canonical, const SiftProjSpec *s, const SiftProjColumns *cols);
 
+/* No key, measure, FILTER or WHERE column of the spec holds a value the cells cannot (a numeric NaN) in row: the projection can sort, group, sum and test it */
+extern bool sift_proj_spec_row_decidable(const SiftProjSpec *s, const SiftCell *row);
+
 /* The two predicates are the same test (the same column, operator and constants) */
 extern bool sift_proj_spec_pred_equal(const SiftProjSpecPred *a, const SiftProjSpecPred *b);
 
@@ -188,8 +191,9 @@ typedef struct SiftProjLayoutCol
 	int16		measure;		/* the measure of the spec, -1 for none */
 } SiftProjLayoutCol;
 
-/* The columns of a part of the projection in order; returns their number (at most 3 * SIFT_PROJ_MAX_COLS + SIFT_PROJ_MAX_COLS) */
+/* The columns of a part of the projection in order; returns their number, sift_proj_layout_width, which a spec that parses keeps at most SIFT_PROJ_LAYOUT_MAX */
 #define SIFT_PROJ_LAYOUT_MAX	(4 * SIFT_PROJ_MAX_COLS + 2)
+extern int	sift_proj_layout_width(const SiftProjSpec *s, const SiftProjColumns *cols);
 extern int	sift_proj_layout(const SiftProjSpec *s, const SiftProjColumns *cols, SiftProjLayoutCol *out);
 
 /* ---- the cube of a SIFT_PROJ_AGG part ---- */

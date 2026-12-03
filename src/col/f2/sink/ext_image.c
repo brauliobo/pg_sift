@@ -84,15 +84,13 @@ image_lengths(SiftF2Pull *p, PullGroup *gr, SiftArrKind kind, const SiftStrCell 
 }
 
 void
-sift_f2_pull_image_group(SiftF2Pull *p, int g)
+sift_f2_pull_image_elems(SiftF2Pull *p, int g, const SiftStrCell *img, const uint8 *tag)
 {
 	PullGroup  *gr = &p->grp[g];
 	const SiftF2PullGroup *sg = &p->spec.group[g];
 	const uint32 n = p->n,
 				words = (n + 63) / 64;
 	const bool	text = sg->image == SIFT_ARR_TEXT;
-	SiftStrCell *img = palloc(Max(n, 1) * sizeof(SiftStrCell));
-	uint8	   *tag = palloc(Max(n, 1));
 	uint32	   *lengths = palloc0((n + 1) * sizeof(uint32)),
 			   *offsets = palloc((n + 1) * sizeof(uint32)),
 			   *blocks = palloc((words + 1) * sizeof(uint32));
@@ -101,9 +99,6 @@ sift_f2_pull_image_group(SiftF2Pull *p, int g)
 	uint64	   *valid;
 
 	gr->doc_valid = palloc0((words + 1) * sizeof(uint64));
-	sift_granule_strs(&p->gv, sg->leaf, img);
-	sift_granule_tags(&p->gv, sg->leaf, tag);
-	patch_images(p, sg->leaf, img, tag);
 	total = image_lengths(p, gr, sg->image, img, tag, lengths, offsets);
 	for (uint32 b = 0; b <= words; b++)
 		blocks[b] = offsets[Min(b * 64, n)];
@@ -120,4 +115,17 @@ sift_f2_pull_image_group(SiftF2Pull *p, int g)
 	gr->child_valid[0] = valid;
 	gr->child_type[0] = text ? SVEC_STRVIEW : SVEC_I64;
 	gr->child_dict[0] = NULL;
+}
+
+void
+sift_f2_pull_image_group(SiftF2Pull *p, int g)
+{
+	const int	leaf = p->spec.group[g].leaf;
+	SiftStrCell *img = palloc(Max(p->n, 1) * sizeof(SiftStrCell));
+	uint8	   *tag = palloc(Max(p->n, 1));
+
+	sift_granule_strs(&p->gv, leaf, img);
+	sift_granule_tags(&p->gv, leaf, tag);
+	patch_images(p, leaf, img, tag);
+	sift_f2_pull_image_elems(p, g, img, tag);
 }

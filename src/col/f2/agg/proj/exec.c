@@ -61,7 +61,7 @@ key_servable(const SiftF2Store *store, const SiftAggCol *k)
 	if (k->src != SAGG_SRC_ATTR || k->jleaf > 0 || k->jmember > 0 || k->attno <= 0 || k->attno > store->natts)
 		return false;
 	leaf = store->att_first[k->attno];
-	if (leaf < 0)
+	if (leaf < 0 || !sift_proj_type_supported(k->typid, k->collid, false))
 		return false;
 
 	switch (k->typid)
@@ -76,7 +76,6 @@ key_servable(const SiftF2Store *store, const SiftAggCol *k)
 			return store->kinds[leaf] == SIFT_CELL_STR && store->hints[leaf] == SIFT_CHINT_UUID;
 		case TEXTOID:
 		case VARCHAROID:
-		case BPCHAROID:
 		case BYTEAOID:
 			return store->kinds[leaf] == SIFT_CELL_STR && store->hints[leaf] == SIFT_CHINT_AUTO;
 		default:
@@ -176,7 +175,6 @@ key_datum(const SiftF2Store *store, const SiftAggCol *k, const SiftCell *c, bool
 			return store->headerless ? sift_f2_bare_datum_of(BYTEAOID, c->s, c->slen, CurrentMemoryContext) : PointerGetDatum(memcpy(palloc(c->slen), c->s, c->slen));
 		case TEXTOID:
 		case VARCHAROID:
-		case BPCHAROID:
 			return PointerGetDatum(cstring_to_text_with_len(c->s, c->slen));
 		default:
 			return int_datum(k->typid, c->i);
