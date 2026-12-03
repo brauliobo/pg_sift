@@ -132,10 +132,10 @@ extern void sift_stage_add_batch(Relation rel, SiftTxnStage *st, int n, const ui
 
 /*
  * Stages the delete of a row of the index (track_changes): held in memory until the transaction is about to commit, when the deletes are written for the partitions after the rows
- * (col/delete.h) under the transaction's own xid: a delete the transaction rolls back, or one of an aborted subtransaction, was never written. A transaction that stages more than
+ * (col/delete.h) under the transaction's own xid and the command cid that deleted: a delete the transaction rolls back, or one of an aborted subtransaction, was never written. A transaction that stages more than
  * half of work_mem of them writes them as it goes, each under the xid of the (sub)transaction that deleted: the rows of a statement are not held in memory.
  */
-extern void sift_stage_delete(SiftTxnStage *st, const uint8 *key, uint64 tid);
+extern void sift_stage_delete(SiftTxnStage *st, const uint8 *key, uint64 tid, CommandId cid);
 
 /* The delete of a row whose speculative insertion was undone after the stage wrote it: dead to every snapshot at once, even a dirty one (xmax FrozenTransactionId) */
 extern void sift_stage_delete_spec_abort(SiftTxnStage *st, const uint8 *key, uint64 tid);
@@ -144,7 +144,7 @@ extern void sift_stage_delete_spec_abort(SiftTxnStage *st, const uint8 *key, uin
 extern bool sift_stage_cancel_insert(SiftTxnStage *st, uint64 tid);
 
 /* The delete of the version an UPDATE replaced: written as the pair of SIFT_PD_TID_UPDATED and SIFT_PD_TID_SUCC (col/pend_del.h) that tells a transaction waiting for the row where it went */
-extern void sift_stage_delete_update(SiftTxnStage *st, const uint8 *key, uint64 old_tid, uint64 new_tid);
+extern void sift_stage_delete_update(SiftTxnStage *st, const uint8 *key, uint64 old_tid, uint64 new_tid, CommandId cid);
 
 /* The delete of the address the transaction still holds in memory (not one it has written): true with who deleted it, when, and the version that replaced it */
 extern bool sift_stage_find_delete(Relation rel, uint64 tid, TransactionId *xmax, CommandId *cmax, bool *has_succ, uint64 *succ);

@@ -527,7 +527,7 @@ delete_row(Relation rel, ItemPointer tid, CommandId cid, Snapshot snapshot, Snap
 		sift_row_key(&store->spec, NULL, packed, key);
 	sift_f2_gbuf_unhold(loc.gb);
 	sift_tbl_vm_clear(rel, ItemPointerGetBlockNumber(tid));
-	sift_stage_delete(sift_stage_get(rel, &store->spec), key, packed);
+	sift_stage_delete(sift_stage_get(rel, &store->spec), key, packed, cid);
 	sift_tbl_f2_record_delete(rel, packed, cid, changingPart);
 	if (published)
 		log_published(rel, SIFT_TBL_OP_DELETE, NULL, old);
@@ -645,7 +645,7 @@ update_row(Relation rel, ItemPointer otid, TupleTableSlot *slot, CommandId cid, 
 	{
 		key_of_slot(store, old, old_packed, old_key);
 		new_packed = stage_row(rel, store, slot, cid, false);
-		sift_stage_delete_update(sift_stage_get(rel, &store->spec), old_key, old_packed, new_packed);
+		sift_stage_delete_update(sift_stage_get(rel, &store->spec), old_key, old_packed, new_packed, cid);
 		sift_tbl_f2_record_update(rel, old_packed, new_packed, cid);
 		publish_staged(rel, store, new_packed, 0);
 		if (sift_tbl_rowlock_is_escalated(rel) && sift_stage_peek(rel)->bulk_rows == 0)

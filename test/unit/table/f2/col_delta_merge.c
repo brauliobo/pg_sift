@@ -1,6 +1,7 @@
 /*
  * test/unit/table/f2/col_delta_merge.c - the merge of the records one transaction staged for one row (table/f2/col_delta/coalesce.c): the record it makes is one the checks of a page accept
- * (the columns in ascending order of attribute) and holds the later value of every column, whatever order the two records touched their columns in.
+ * (the columns in ascending order of attribute) and holds the later value of every column, whatever order the two records touched their columns in, with the tag of a cell and the
+ * absence of a key of a document.
  */
 #define SIFT_S49_STANDALONE 1
 
@@ -99,9 +100,39 @@ test_merge_order(void)
 	}
 }
 
+/* The tag of a cell (SIFT_CDCOL_HAS_TAG) and a key a document lacks (SIFT_CDCOL_KEY_ABSENT) survive the merge of the records of a sift_col index */
+static void
+test_merge_tag_and_absent_key(void)
+{
+	const uint8 flags = SIFT_CDENT_FLAG_LEAF_ADDR | SIFT_CDENT_FLAG_TAG_BYTE;
+	SiftColDeltaCol first[2] = {{.attnum = 2,.kind = SIFT_CELL_INT,.cell = {.i = 1,.tag = 3}}, {.attnum = 4,.kind = SIFT_CELL_INT,.cell = {.isnull = true},.key_absent = true}},
+				second[1] = {{.attnum = 3,.kind = SIFT_CELL_INT,.cell = {.isnull = true,.tag = 5},.key_absent = true}};
+	uint8		a[SIFT_COL_DELTA_MAX_REC_BYTES],
+				b[SIFT_COL_DELTA_MAX_REC_BYTES],
+				out[SIFT_COL_DELTA_MAX_REC_BYTES];
+	uint32		n;
+	const uint8 *p;
+	SiftColDeltaEntryHdr h;
+	SiftColDeltaPatch col[3];
+
+	SIFT_CHECK(sift_col_delta_encode(a, sizeof(a), &row, 10, 0, flags, first, 2) > 0 && sift_col_delta_encode(b, sizeof(b), &row, 10, 1, flags, second, 1) > 0);
+	n = sift_col_delta_merge_records(out, sizeof(out), a, b);
+	SIFT_CHECKF(n > 0 && sift_col_delta_rec_check(out, n) == NULL, "the merged record of an index passes the page check");
+	memcpy(&h, out, sizeof(h));
+	SIFT_CHECKF(h.ncols == 3, "the merged record has %d columns", h.ncols);
+	p = out + sizeof(h);
+	for (int k = 0; k < 3 && p != NULL; k++)
+		p = sift_col_delta_decode_col(p, out + h.rec_bytes, &col[k]);
+	SIFT_CHECK(p != NULL);
+	SIFT_CHECKF(col[0].attnum == 2 && (col[0].flags & SIFT_CDCOL_HAS_TAG) != 0 && col[0].tag == 3 && col[0].val.i == 1, "the tag of a value is kept");
+	SIFT_CHECKF(col[1].attnum == 3 && (col[1].flags & SIFT_CDCOL_KEY_ABSENT) != 0 && col[1].tag == 5, "the tag and absent key of a null are kept");
+	SIFT_CHECKF(col[2].attnum == 4 && (col[2].flags & SIFT_CDCOL_KEY_ABSENT) != 0, "the absent key of the first record is kept");
+}
+
 int
 main(void)
 {
 	test_merge_order();
+	test_merge_tag_and_absent_key();
 	return sift_check_summary();
 }

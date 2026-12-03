@@ -224,9 +224,9 @@ fallback_key(SiftF2Store *store, TupleTableSlot *slot, uint64 tid, uint8 *key)
 	pfree(cells);
 }
 
-/* Replays staged col_delta records as regular delete+reinsert when the chain reached SIFT_COL_DELTA_MAX_PAGES concurrently */
+/* Replays the staged records of a table as an update by delete and reinsert of each row, under the command of the record, when the chain reached SIFT_COL_DELTA_MAX_PAGES concurrently */
 static void
-fallback_delete_reinsert(Relation rel, SiftF2Store *store, const SiftColDeltaStage *cd, const int *ord, int lo, int hi)
+table_fallback(Relation rel, SiftF2Store *store, const SiftColDeltaStage *cd, const int *ord, int lo, int hi)
 {
 	SiftTxnStage *st = sift_stage_get(rel, &store->spec);
 	TupleDesc	desc = RelationGetDescr(rel);
@@ -308,7 +308,7 @@ fallback_delete_reinsert(Relation rel, SiftF2Store *store, const SiftColDeltaSta
 		new_tid = sift_tbl_tid_pack(&new_ip);
 		sift_f2_store_pack_row(rel, store, rowcx, &new_ip, vslot->tts_values, vslot->tts_isnull, true, cells, elem, new_key);
 		sift_stage_add(rel, st, new_key, new_tid, h.xmin, h.cid, cells, (const SiftCell *const *) elem);
-		sift_stage_delete_update(st, old_key, cur_tid, new_tid);
+		sift_stage_delete_update(st, old_key, cur_tid, new_tid, h.cid);
 		sift_tbl_f2_record_update(rel, cur_tid, new_tid, h.cid);
 		if (sift_tbl_extra(store)->has_unique && !sift_tbl_rowlock_set_staged_range(rel, new_tid, new_tid))
 			sift_stage_flush(rel);
@@ -473,7 +473,10 @@ flush_part(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaStage
 				UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
 				sift_col_delta_batch_free(&b);
 				pfree(parts);
-				fallback_delete_reinsert(rel, store, cd, ord, lo, hi);
+				if (rel->rd_rel->relkind == RELKIND_INDEX)
+					sift_cdi_fallback(rel, cd, ord, lo, hi);
+				else
+					table_fallback(rel, store, cd, ord, lo, hi);
 				release_run(cd, ord, lo, hi);
 				return 0;
 			}

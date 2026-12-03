@@ -692,7 +692,7 @@ sift_stage_set_bulk(SiftTxnStage *st, uint32 flush_rows, uint64 budget_bytes)
 }
 
 static void
-add_delete(SiftTxnStage *st, const uint8 *key, uint64 tid, uint64 succ_tid, TransactionId xmax, bool is_update)
+add_delete(SiftTxnStage *st, const uint8 *key, uint64 tid, uint64 succ_tid, TransactionId xmax, CommandId cmax, bool is_update)
 {
 	MemoryContext old = MemoryContextSwitchTo(st->cx);
 
@@ -702,7 +702,7 @@ add_delete(SiftTxnStage *st, const uint8 *key, uint64 tid, uint64 succ_tid, Tran
 		st->dels = st->dels ? repalloc(st->dels, st->capdels * sizeof(SiftStageDel)) : palloc(st->capdels * sizeof(SiftStageDel));
 	}
 	MemoryContextSwitchTo(old);
-	st->dels[st->ndels] = (SiftStageDel) {.tid = tid,.succ_tid = succ_tid,.xmax = xmax,.cmax = GetCurrentCommandId(true),
+	st->dels[st->ndels] = (SiftStageDel) {.tid = tid,.succ_tid = succ_tid,.xmax = xmax,.cmax = cmax,
 		.subxid = GetCurrentSubTransactionId(),.is_update = is_update};
 	st->sub_max = Max(st->sub_max, st->dels[st->ndels].subxid);
 	memcpy(st->dels[st->ndels++].key, key, SIFT_BOUND_BYTES);
@@ -715,21 +715,21 @@ add_delete(SiftTxnStage *st, const uint8 *key, uint64 tid, uint64 succ_tid, Tran
 }
 
 void
-sift_stage_delete(SiftTxnStage *st, const uint8 *key, uint64 tid)
+sift_stage_delete(SiftTxnStage *st, const uint8 *key, uint64 tid, CommandId cid)
 {
-	add_delete(st, key, tid, 0, GetCurrentTransactionId(), false);
+	add_delete(st, key, tid, 0, GetCurrentTransactionId(), cid, false);
 }
 
 void
-sift_stage_delete_update(SiftTxnStage *st, const uint8 *key, uint64 old_tid, uint64 new_tid)
+sift_stage_delete_update(SiftTxnStage *st, const uint8 *key, uint64 old_tid, uint64 new_tid, CommandId cid)
 {
-	add_delete(st, key, old_tid, new_tid, GetCurrentTransactionId(), true);
+	add_delete(st, key, old_tid, new_tid, GetCurrentTransactionId(), cid, true);
 }
 
 void
 sift_stage_delete_spec_abort(SiftTxnStage *st, const uint8 *key, uint64 tid)
 {
-	add_delete(st, key, tid, 0, FrozenTransactionId, false);
+	add_delete(st, key, tid, 0, FrozenTransactionId, InvalidCommandId, false);
 }
 
 /* The row at the place goes (the table is valid): the table follows the rows the buffer moves; a buffer that keeps its order marks the row, and loses it at stage_compact */

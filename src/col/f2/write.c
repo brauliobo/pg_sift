@@ -118,7 +118,7 @@ stage_scratch_xact(XactEvent event, void *arg pg_attribute_unused())
 }
 
 void
-sift_f2_stage_row(Relation index, const Datum *values, const bool *isnull, ItemPointer heap_tid)
+sift_f2_stage_row(Relation index, const Datum *values, const bool *isnull, ItemPointer heap_tid, TransactionId xmin, CommandId cid)
 {
 	SiftF2Rel  *f = sift_f2_rel(index);
 	MemoryContext rowcxt = sift_col_rel_rowcxt(sift_col_rel(index));
@@ -145,7 +145,7 @@ sift_f2_stage_row(Relation index, const Datum *values, const bool *isnull, ItemP
 	memset(stage_cells, 0, (Size) f->ncols * sizeof(SiftCell));
 	memset(stage_elem, 0, (Size) f->ncols * sizeof(SiftCell *));
 	sift_f2_row(index, f, rowcxt, heap_tid, values, isnull, stage_cells, stage_elem, key);
-	sift_stage_add(index, st, key, sift_f2_tid(heap_tid), GetCurrentTransactionId(), GetCurrentCommandId(true),
+	sift_stage_add(index, st, key, sift_f2_tid(heap_tid), xmin, cid,
 				   stage_cells, (const SiftCell *const *) stage_elem);
 	MemoryContextReset(rowcxt);
 }
@@ -165,7 +165,7 @@ sift_f2_aminsert(Relation index, Datum *values, bool *isnull, ItemPointer heap_t
 		sift_f2_track_note_unchanged(index, heap_tid);
 	if (checkUnique != UNIQUE_CHECK_NO)
 		return sift_f2_unique_insert(index, heap, values, isnull, heap_tid, checkUnique, indexInfo);
-	sift_f2_stage_row(index, values, isnull, heap_tid);
+	sift_f2_stage_row(index, values, isnull, heap_tid, GetCurrentTransactionId(), GetCurrentCommandId(true));
 	return false;
 }
 

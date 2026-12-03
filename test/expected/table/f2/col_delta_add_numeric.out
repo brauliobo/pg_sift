@@ -1,0 +1,73 @@
+-- A numeric column added without a rewrite is missing from the parts written before it: the column deltas of an UPDATE hold its scaled integers at the scale of the column, read back
+-- as they were written, and a later ALTER COLUMN TYPE folds the chains into the parts before the kind of the column changes (a record keeps the kind it was written in).
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
+SET client_min_messages = warning;
+CREATE TABLE an (k int PRIMARY KEY, a int NOT NULL) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO an SELECT g, g FROM generate_series(1, 2000) g;
+VACUUM (FREEZE) an;
+ALTER TABLE an ADD COLUMN y numeric(10, 2);
+UPDATE an SET y = 12.34 WHERE k <= 3;
+UPDATE an SET y = -0.05 WHERE k = 1999;
+SELECT k, y FROM an WHERE k <= 4 OR k = 1999 ORDER BY k;
+  k   |   y   
+------+-------
+    1 | 12.34
+    2 | 12.34
+    3 | 12.34
+    4 |      
+ 1999 | -0.05
+(5 rows)
+
+SELECT sum(y), count(y) FROM an;
+  sum  | count 
+-------+-------
+ 36.97 |     4
+(1 row)
+
+-- the transaction that wrote the records cannot change the kind they were written in
+BEGIN;
+UPDATE an SET y = 1.5 WHERE k = 4;
+ALTER TABLE an ALTER COLUMN y TYPE numeric;
+ERROR:  cannot change the type of a column of "an" while a transaction may still read its column updates
+HINT:  Retry once the transactions that updated or read the table have ended.
+ROLLBACK;
+ALTER TABLE an ALTER COLUMN y TYPE numeric;
+SELECT k, y FROM an WHERE k <= 4 OR k = 1999 ORDER BY k;
+  k   |   y   
+------+-------
+    1 | 12.34
+    2 | 12.34
+    3 | 12.34
+    4 |      
+ 1999 | -0.05
+(5 rows)
+
+SELECT sum(y), count(y) FROM an;
+  sum  | count 
+-------+-------
+ 36.97 |     4
+(1 row)
+
+UPDATE an SET y = y * 2 WHERE k = 2;
+SELECT k, y FROM an WHERE k <= 3 ORDER BY k;
+ k |   y   
+---+-------
+ 1 | 12.34
+ 2 | 24.68
+ 3 | 12.34
+(3 rows)
+
+VACUUM an;
+SELECT sum(y), count(y) FROM an;
+  sum  | count 
+-------+-------
+ 49.31 |     4
+(1 row)
+
+SELECT count(*) AS problems FROM sift.check('an'::regclass, true);
+ problems 
+----------
+        0
+(1 row)
+
+DROP TABLE an;

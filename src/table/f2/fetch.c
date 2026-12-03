@@ -136,9 +136,14 @@ fetch_new(Relation rel, MemoryContext parent, bool held)
 	return f;
 }
 
+/* The column deltas of earlier commands are written before the index is read, as a sequential scan writes the stage at its start: a chain at its cap moves rows to new addresses */
 struct IndexFetchTableData *
 sift_tbl_f2_index_fetch_begin(Relation rel SIFT_TAM_FLAGS_PARAM)
 {
+	const SiftTxnStage *st = sift_stage_peek(rel);
+
+	if (st != NULL && st->host_pending > 0)
+		sift_stage_flush(rel);
 	return &fetch_new(rel, AllocSetContextCreate(CurrentMemoryContext, "sift f2 fetch", ALLOCSET_SMALL_SIZES), true)->base;
 }
 

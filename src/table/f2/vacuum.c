@@ -839,6 +839,40 @@ standby_safe(Relation rel, FullTransactionId oldest_fx, bool aggressive)
 }
 
 void
+sift_tbl_f2_fold_col_deltas(Relation rel)
+{
+	SiftF2Store *store = sift_f2_store_open(rel);
+	FullTransactionId horizon = cutoff_fx(ReadNextFullTransactionId(), GetOldestNonRemovableTransactionId(rel));
+	SiftManifestRead mr;
+
+	sift_tbl_f2_flush_all_slabs(rel);
+	mr = sift_manifest_read_range(rel, NULL, NULL);
+	for (int i = 0; i < mr.n; i++)
+	{
+		const SiftPartitionEntry *e = &mr.entries[i];
+		int			np;
+		SiftPartDesc *parts;
+		uint64	   *gens;
+		int			ngens;
+
+		if ((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
+			continue;
+		parts = sift_manifest_read_parts(rel, e, &np);
+		gens = palloc(sizeof(uint64) * Max(np, 1));
+		ngens = sift_col_delta_fold_gens(rel, e, parts, np, horizon, true, gens, 0);
+		if (ngens > 0)
+			(void) compact_group(rel, store, e, gens, ngens, false, horizon);
+		(void) sift_col_delta_gc(rel, e->part_id, e->key_lo, horizon);
+		if ((sift_col_delta_fresh_entry(rel, e->part_id, e->key_lo).flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
+			ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+							errmsg("cannot change the type of a column of \"%s\" while a transaction may still read its column updates", RelationGetRelationName(rel)),
+							errhint("Retry once the transactions that updated or read the table have ended.")));
+		pfree(gens);
+		pfree(parts);
+	}
+}
+
+void
 sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessStrategy bstrategy)
 {
 	SiftF2Store *store = sift_f2_store_open(rel);
