@@ -121,6 +121,10 @@ struct SiftScopeBuild
 		MemoryContextSwitchTo(o_); \
 	} while (0)
 
+/* Encodes the open L1 node of a key into *n and *blk (in CurrentMemoryContext) without appending to l1pool/nodes */
+extern void sift_sbld_encode_l1_node(SiftScopeBuild *b, KeyAcc *k, NodeRec *n, StringInfo blk);
+/* Folds a key's open L1 cubes into its running L2 cubes (in CurrentMemoryContext) */
+extern void sift_sbld_fold_l1_to_l2(SiftScopeBuild *b, KeyAcc *k);
 /* Writes the open node of a key to the level-1 pool and folds its cubes into the level-2 ones; release: the arrays of the node go back to the allocator */
 extern void sift_sbld_flush_l1(SiftScopeBuild *b, KeyAcc *k, bool release);
 /* Buffers impure rows in compact form until L1 flush (or fold cap) */
