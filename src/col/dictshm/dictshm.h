@@ -23,6 +23,11 @@ typedef struct DictKey
 
 /* sift.col_dict_shared_cache_kb: the size of the ring of records, 0 shares nothing */
 
+/* Register DROP/TRUNCATE/REINDEX/DROP DATABASE invalidators at library load (_PG_init). */
+extern void sift_dictshm_init(void);
+extern void sift_dictshm_invalidate_rel(const RelFileLocator *loc);
+extern void sift_dictshm_invalidate_db(Oid db);
+
 /* sift.shared_memory(): what the ring holds and how its reads went; false where the table is not made */
 struct SiftShmStat;
 extern bool sift_dictshm_stat(struct SiftShmStat *st);

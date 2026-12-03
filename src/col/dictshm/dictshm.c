@@ -20,6 +20,7 @@
 #include "core/cachebudget.h"
 #include "core/cmp.h"
 #include "core/shm/budget.h"
+#include "core/shm/manifest.h"
 #include "col/dictshm/dictshm.h"
 #include "col/dictshm/int.h"
 #include "col/dsmreg.h"
@@ -908,4 +909,48 @@ sift_dictshm_stat(SiftShmStat *st)
 		st->misses += pg_atomic_read_u64(&s->count[i].misses);
 	st->has_used = st->has_counts = true;
 	return true;
+}
+
+static void
+dictshm_invalidate(const RelFileLocator *loc, Oid db)
+{
+	Dshm	   *s = sift_dsm_find(DSHM_NAME, NULL);
+
+	if (s == NULL)
+		return;
+	sift_tranche_register(s->tranche, DSHM_TRANCHE);
+	for (int b = 0; b < s->nbuckets; b++)
+	{
+		LWLock	   *lock = &dshm_buckets(s)[b].lock.lock;
+
+		LWLockAcquire(lock, LW_EXCLUSIVE);
+		for (int i = b * DSHM_WAYS; i < (b + 1) * DSHM_WAYS; i++)
+		{
+			DshmEnt    *e = &s->dir[i];
+
+			if (e->state != E_LIVE)
+				continue;
+			if (loc != NULL ? RelFileLocatorEquals(e->key.rel, *loc) : e->key.rel.dbOid == db)
+				ent_retire(e);
+		}
+		LWLockRelease(lock);
+	}
+}
+
+void
+sift_dictshm_invalidate_rel(const RelFileLocator *loc)
+{
+	dictshm_invalidate(loc, InvalidOid);
+}
+
+void
+sift_dictshm_invalidate_db(Oid db)
+{
+	dictshm_invalidate(NULL, db);
+}
+
+void
+sift_dictshm_init(void)
+{
+	sift_shm_manifest_register_invalidator(sift_dictshm_invalidate_rel, sift_dictshm_invalidate_db);
 }

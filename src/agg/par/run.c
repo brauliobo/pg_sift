@@ -21,6 +21,8 @@ static const ParKind *const kinds[] = {&par_kind_group, &par_kind_distinct, &par
 int
 par_add_leaf(ParShape *sh, int leaf, bool codes)
 {
+	if (leaf < 0)
+		return -1;
 	for (int i = 0; i < sh->nleaves; i++)
 		if (sh->leaf[i] == leaf)
 		{
@@ -37,7 +39,7 @@ par_add_leaf(ParShape *sh, int leaf, bool codes)
 bool
 par_plain_col(const SiftAggCol *c)
 {
-	return c->src == SAGG_SRC_ATTR && c->derive == 0 && c->jleaf == 0 && c->scale == 0 && c->attno > 0;
+	return c->src == SAGG_SRC_ATTR && c->derive == 0 && c->jleaf == 0 && c->scale == 0 && c->attno > 0 && c->attno < SIFT_AGG_IXPR_VATT;
 }
 
 static bool
