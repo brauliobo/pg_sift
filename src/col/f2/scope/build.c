@@ -597,9 +597,15 @@ refs_extents(Relation rel, const SiftManifestScopeRef *refs, int nrefs, int *nre
 		if (!(refs[i].flags & SIFT_SCOPEREF_HELD))
 			continue;
 		ext = sift_part_blocks(sift_part_open(rel, refs[i].header_blk, refs[i].meta_gen, 0), &nb);
+		if (nb == 0)
+			continue;
 		if (*nrel + nb > cap)
 		{
-			cap = Max(cap * 2, Max(8, *nrel + nb));
+			Size		need = (Size) (*nrel + nb);
+			Size		limit = MaxAllocSize / sizeof(SiftExtent);
+			Size		grown = Min(Max((Size) cap * 2, Max((Size) 8, need)), limit);
+
+			cap = (int) Max(grown, need);
 			release = release ? repalloc(release, (Size) cap * sizeof(SiftExtent)) : palloc((Size) cap * sizeof(SiftExtent));
 		}
 		memcpy(release + *nrel, ext, (Size) nb * sizeof(SiftExtent));
