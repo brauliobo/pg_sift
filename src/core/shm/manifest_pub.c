@@ -77,23 +77,36 @@ slot_claim(Table *t, const RelFileLocator *loc)
 	return victim;
 }
 
-/* The area a writer retires the snapshot of the slot in, attached before anything changes so that the snapshot can go (claim_lock held); NULL where the slot has no snapshot */
+/*
+ * The area a writer retires the snapshot of the slot in, attached before anything changes so that the snapshot can go (claim_lock held); NULL where the slot has no snapshot or the area
+ * cannot be attached: it raises nothing, so that the abort of a transaction can mark the slots of its files dead, and the snapshot of a dead slot goes with the next writer that attaches
+ */
 static dsa_area *
 area_for_drop(Table *t, SiftShmIndexSlot *s)
 {
-	dsa_area   *a;
-
 	if (pg_atomic_read_u64(&s->current_snap_dp) == InvalidDsaPointer)
 		return NULL;
 #ifdef SIFT_TESTING
 	if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "manifest_drop_snap") != NULL)
+		return NULL;
+#endif
+	return sift_shm_area_attach(t, false);
+}
+
+/* The same for a writer that replaces the snapshot: it fails while the snapshot cannot go */
+static dsa_area *
+area_to_replace(Table *t, SiftShmIndexSlot *s)
+{
+	dsa_area   *a = area_for_drop(t, s);
+
+	if (a != NULL || pg_atomic_read_u64(&s->current_snap_dp) == InvalidDsaPointer)
+		return a;
+#ifdef SIFT_TESTING
+	if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "manifest_drop_snap") != NULL)
 		ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_RESOURCES), errmsg("sift test: the snapshot of the slot cannot be dropped (manifest_drop_snap)")));	/* check-errors: allow */
 #endif
-	a = sift_shm_area_attach(t, false);
-	if (a == NULL)
-		ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_RESOURCES), errmsg("sift: the area of the manifest snapshots cannot be attached"),
-						errhint("Shared memory is short; the snapshots are held until a session that can attach the area drops them.")));
-	return a;
+	ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_RESOURCES), errmsg("sift: the area of the manifest snapshots cannot be attached"),
+					errhint("Shared memory is short; the snapshots are held until a session that can attach the area drops them.")));
 }
 
 /* A snapshot a writer took out of a slot is retired in the area the writer held attached when it took it: the last backend to leave the area frees only the snapshots the slots still hold */
@@ -267,14 +280,14 @@ publish_claimed(Table *t, dsa_area *a, const SiftShmIndexMeta *m, SnapWrite writ
 	/* the build_lock is taken with the area attached wherever the slot has a snapshot to drop: a writer that holds only a build_lock may publish one after area_for_drop looked */
 	PG_TRY();
 	{
-		drop_area = may_drop ? area_for_drop(t, s) : NULL;
+		drop_area = may_drop ? area_to_replace(t, s) : NULL;
 		for (;;)
 		{
 			LWLockAcquire(&s->build_lock, LW_EXCLUSIVE);
 			if (!may_drop || drop_area != NULL || a != NULL || pg_atomic_read_u64(&s->current_snap_dp) == InvalidDsaPointer)
 				break;
 			LWLockRelease(&s->build_lock);
-			drop_area = area_for_drop(t, s);
+			drop_area = area_to_replace(t, s);
 		}
 	}
 	PG_CATCH();
@@ -504,6 +517,22 @@ sift_shm_manifest_invalidate(const RelFileLocator *locator, bool quarantine)
 	}
 	LWLockRelease(claim_lock);
 	retire_if_any(t, a, old);
+}
+
+void
+sift_shm_manifest_unhold(const RelFileLocator *locator)
+{
+	Table	   *t;
+	SiftShmIndexSlot *s;
+	LWLock	   *claim_lock;
+
+	if (!sift_shm_manifest_enabled() || (t = sift_shm_registry()) == NULL)
+		return;
+	claim_lock = &t->claim[sift_shm_claim_shard(locator)].lock;
+	LWLockAcquire(claim_lock, LW_EXCLUSIVE);
+	if ((s = slot_find(t, locator)) != NULL && (s->meta.state_flags & SIFT_SHM_SLOT_HELD))
+		slot_mark(t, s, locator, SIFT_SHM_SLOT_DEAD);
+	LWLockRelease(claim_lock);
 }
 
 #define DROP_BATCH	64

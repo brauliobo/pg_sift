@@ -88,6 +88,8 @@ raise_fail(const Fail *f)
 		case E_TSRANGE: ereport(ERROR, (errcode(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), errmsg("timestamp out of range"))); break;
 		case E_DATERANGE: ereport(ERROR, (errcode(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), errmsg("date out of range for timestamp"))); break;
 		case E_SUBSTR: ereport(ERROR, (errcode(ERRCODE_SUBSTRING_ERROR), errmsg("negative substring length not allowed"))); break;
+		case E_EPOCH: ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("the epoch of a timestamp past 294246 AD cannot be computed by the vectorized expressions"),
+									  errhint("Run the statement with sift.enable_agg = off."))); break;
 	}
 }
 
@@ -890,7 +892,8 @@ op_calendar(Run *r, const SiftVecOp *op)
 			note(&r->fail, row, E_TSRANGE);
 		return;
 	}
-	vcal_extract(d->data, src, is_date, r->n, (SiftVxField) op->aux, op->zone, chk, special, r->c->civ);
+	if ((row = vcal_extract(d->data, src, is_date, r->n, (SiftVxField) op->aux, op->zone, chk, special, r->c->civ)) >= 0)
+		note(&r->fail, row, E_EPOCH);
 	for (int w = 0; w < r->nw; w++)
 		d->valid[w] &= ~special[w];
 }

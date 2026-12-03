@@ -43,8 +43,8 @@ extern void sift_f2s_dims_want(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 d
 extern void sift_f2s_dims_decode(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftGranuleView *v, const uint16 *at, uint32 nsel, uint32 dim_mask, SiftScopeRows *r);
 /* Decode dim d for row of L0 slab rb */
 extern int64 sift_f2s_dim_slab(const SiftF2ScopeParts *p, const SiftRowBuf *rb, int row, int d);
-/* Check whether L0 slab rb has no unexpected variant tags on needed shredded dims */
-extern bool sift_f2s_dims_slab_exact(const SiftF2ScopeParts *p, const SiftRowBuf *rb);
+/* The dims of want whose L0 slab rb values carry no unexpected variant tags */
+extern uint32 sift_f2s_dims_slab_exact(const SiftF2ScopeParts *p, const SiftRowBuf *rb, uint32 want);
 /* Populate dim/rollup descriptors of SiftF2ScopeLayout from stored SiftScopeMeta */
 extern void sift_f2s_dims_layout(const SiftF2Store *store, const SiftScopeMeta *meta, SiftF2ScopeLayout *out);
 

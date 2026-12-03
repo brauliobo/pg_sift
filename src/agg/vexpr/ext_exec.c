@@ -19,6 +19,7 @@
 #include "agg/vexpr.h"
 #include "agg/vexpr/ext.h"
 #include "agg/vexpr/str.h"
+#include "col/api/rel.h"
 #include "core/compat.h"
 
 static inline uint64
@@ -189,7 +190,7 @@ vx_ext_cast_to_datum(MemoryContext bcx, SiftVec *d, const SiftVec *a, SiftVecTyp
 			{
 				if (!have_nan)
 				{
-					nan_datum = DirectFunctionCall3(numeric_in, CStringGetDatum("NaN"), ObjectIdGetDatum(InvalidOid), Int32GetDatum(-1));
+					nan_datum = sift_col_nan_numeric();
 					have_nan = true;
 				}
 				o[row] = nan_datum;

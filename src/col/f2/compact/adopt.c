@@ -3,28 +3,61 @@
  */
 #include "core/host.h"
 
+#include "access/xact.h"
 #include "miscadmin.h"
+#include "utils/resowner.h"
 
 #include "col/f2/compact/adopt.h"
 #include "col/f2/del/delete.h"
+#include "col/f2/del/delvec_delta.h"
 #include "core/memtrack.h"
 
 #ifdef SIFT_TESTING
-void
-sift_compact_test_delete_meanwhile(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartDesc *d, const SiftPartSpec *spec)
+static void
+delete_first(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartDesc *d, const SiftPartSpec *spec, int count, TransactionId xmax)
 {
 	MemoryContext icx;
 	SiftPart   *part = sift_compact_open_input(rel, d, (uint32) part_id, &icx);
 	SiftGranuleDesc *dir = sift_part_granule_dir(rel, part);
 	uint64	   *tids = sift_part_read_tids(rel, part, dir, 0);
-	int			n = Min(sift_test_compact_delete, dir[0].nrows);
+	int			n = Min(count, dir[0].nrows);
 	SiftPendDelRec *recs = palloc(Max(n, 1) * sizeof(SiftPendDelRec));
 
 	MemoryContextDelete(icx);
 	for (int i = 0; i < n; i++)
-		recs[i] = (SiftPendDelRec) {.tid = tids[i],.xmax = InvalidTransactionId,.cmax = 0};
-	sift_test_compact_delete = 0;
+		recs[i] = (SiftPendDelRec) {.tid = tids[i],.xmax = xmax,.cmax = 0};
 	(void) sift_del_bulk(rel, part_id, key_lo, recs, n, false, spec);
+}
+
+void
+sift_compact_test_delete_meanwhile(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartDesc *d, const SiftPartSpec *spec)
+{
+	int			n = sift_test_compact_delete;
+
+	sift_test_compact_delete = 0;
+	delete_first(rel, part_id, key_lo, d, spec, n, InvalidTransactionId);
+}
+
+void
+sift_compact_test_delete_aborted(Relation rel, uint64 part_id, const uint8 *key_lo, uint64 gen, const SiftPartSpec *spec, int n)
+{
+	MemoryContext cx = CurrentMemoryContext;
+	ResourceOwner owner = CurrentResourceOwner;
+	SiftPartitionEntry e;
+	SiftPartDesc *parts;
+	int			nparts,
+				at = 0;
+
+	if (!sift_manifest_find_entry(rel, part_id, key_lo, &e))
+		ereport(ERROR, (errcode(ERRCODE_NO_DATA_FOUND), errmsg("sift test: partition %llu is not in the manifest", (unsigned long long) part_id)));	/* check-errors: allow */
+	parts = sift_manifest_read_parts(rel, &e, &nparts);
+	while (at < nparts - 1 && parts[at].part_gen != gen)
+		at++;
+	BeginInternalSubTransaction(NULL);
+	delete_first(rel, part_id, key_lo, &parts[at], spec, n, GetCurrentTransactionId());
+	RollbackAndReleaseCurrentSubTransaction();
+	MemoryContextSwitchTo(cx);
+	CurrentResourceOwner = owner;
 }
 #endif
 
@@ -56,12 +89,13 @@ locate_deletes(Relation rel, uint64 part_id, const SiftPendDelRec *recs, int n, 
 	SiftPart   *part = sift_part_open_desc(rel, out, (uint32) part_id);
 	SiftGranuleDesc *dir = sift_part_granule_dir(rel, part);
 	Adoption	a = {.ngranules = part->hdr.ngranules};
-	SiftDv	   *base;
+	SiftDvImage *base;
+	bool		unaborted;
 
 	a.grows = MemoryContextAlloc(bag, Max(a.ngranules, 1) * sizeof(uint16));
 	for (uint32 g = 0; g < a.ngranules; g++)
 		a.grows[g] = dir[g].nrows;
-	base = out->dv_blk != InvalidBlockNumber ? sift_dv_read(rel, out, (uint32) part_id, a.grows) : NULL;
+	base = out->dv_blk != InvalidBlockNumber ? sift_dv_image_read(rel, out, a.grows, &unaborted) : NULL;
 	a.nmarks = sift_del_locate(rel, part, dir, recs, n, done, &a.marks, base, NULL);
 	if (a.nmarks > 0)
 	{
@@ -103,13 +137,18 @@ sift_compact_adopt_deletes(Relation rel, uint64 part_id, const SiftCompactDelete
 	for (int k = 0; !ambiguous && k < nout; k++)
 	{
 		Adoption   *a = &marks[k];
-		SiftDv	   *base;
+		SiftDvImage *base;
+		SiftDvStream stream;
+		SiftPartDesc *outk = &out[k];
+		bool		unaborted;
 
 		if (a->nmarks == 0)
 			continue;
-		base = out[k].dv_blk != InvalidBlockNumber ? sift_dv_read(rel, &out[k], (uint32) part_id, a->grows) : NULL;
+		base = out[k].dv_blk != InvalidBlockNumber ? sift_dv_image_read(rel, &out[k], a->grows, &unaborted) : NULL;
+		stream.dv_gen = sift_manifest_new_gen(rel, 1);
+		stream.bytes = sift_dv_image_merge(base, a->marks, a->nmarks, out[k].part_gen, stream.dv_gen, a->ngranules, a->grows, &stream.len);
 		sift_compact_release_outputs_dv(rel, &out[k]);
-		(void) sift_dv_write(rel, sift_dv_merge(base, a->marks, a->nmarks, out[k].part_gen, sift_manifest_new_gen(rel, 1), a->ngranules, a->grows), (uint32) part_id, &out[k]);
+		sift_dv_write_streams(rel, (uint32) part_id, &stream, &outk, 1);
 		MemoryContextReset(scratch);
 	}
 	MemoryContextSwitchTo(old);

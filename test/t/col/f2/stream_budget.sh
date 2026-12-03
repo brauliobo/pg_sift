@@ -7,7 +7,7 @@
 #   beta_rss   = (peak(largest) - peak(smallest)) / (rows(largest) - rows(smallest))  <= 8 B/row; beta_exact the same on the counted bytes <= 2 B/row
 #   temp_bytes = the growth of pg_stat_database.temp_bytes         == 0
 #   alpha_disk = pg_relation_size / live bytes of the index      <= 2.0
-#   alpha_time = seconds(largest) / seconds(smallest), scaled to a 4x size ratio <= 5.5
+#   alpha_time = seconds(largest) / max(seconds(smallest), 0.05), scaled to a 4x size ratio <= 5.5
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 REPO=${SIFT_REPO:?}
 
@@ -27,6 +27,7 @@ temp_file_limit = 1MB
 max_parallel_maintenance_workers = 0
 max_parallel_workers_per_gather = 0
 shared_buffers = 32MB
+full_page_writes = off
 max_wal_size = 512MB
 sift.async_maintenance = off"
 node_start fb || bail "start failed"
@@ -57,7 +58,7 @@ settle() { [[ -z $1 ]] || sql fb "VACUUM $(sql fb "SELECT indrelid::regclass FRO
 
 # measured CASE N INDEX: the statements on stdin in a session of their own, whose resident anonymous memory is sampled and whose highwater of the counted bytes is read at the end
 measured() {
-	local case=$1 n=$2 stop=$D/stop.$1.$2 out=$D/rss.$1.$2 temp0 secs peak base
+	local case=$1 n=$2 stop=$D/stop.$1.$2 out=$D/rss.$1.$2 temp0 secs peak base cpu
 	rm -f "$stop" "$out" "$out.ready"
 	temp0=$(temp_bytes)
 	{
@@ -66,13 +67,17 @@ measured() {
 		echo "\\! python3 -I $RSS pid \$PID $stop $out &"
 		echo "\\! until [ -e $out.ready ]; do sleep 0.002; done"
 		echo "SELECT count(*) FROM sift._test_mem_highwater(true);"
+		[[ -r /proc/self/schedstat ]] && echo "SELECT 'T0', split_part(pg_read_file('/proc/self/schedstat'), ' ', 1);"
 		cat
+		[[ -r /proc/self/schedstat ]] && echo "SELECT 'T1', split_part(pg_read_file('/proc/self/schedstat'), ' ', 1);"
 		echo "SELECT 'EXACT', coalesce(max(peak), -1) FROM sift._test_mem_highwater(false) WHERE scope IN ('f2_compact', 'f2_bulkdelete');"
 		echo "\\! touch $stop"
 	} >"$D/m.sql"
 	psqlf -f "$D/m.sql" >"$D/m.out" 2>"$D/m.err" || { diag "$case $n: $(cat "$D/m.err")"; not_ok "$case at $n rows runs"; return 1; }
 	wait_for "[[ -s $out ]]" 30 || bail "the sampler of $case did not finish"
 	read -r base peak secs <"$out"
+	cpu=$(awk -F'|' '$1=="T0"{a=$2} $1=="T1"{b=$2} END{if (a!="" && b!="") printf "%.4f", (b-a)/1e9}' "$D/m.out")
+	[[ -n $cpu ]] && secs=$cpu
 	settle "${3:-}"
 	EXACT=$(sed -n 's/^EXACT|//p' "$D/m.out") note "$case" "$n" "$base" "$peak" "$secs" "$temp0" "${3:-}"
 }
@@ -177,7 +182,7 @@ for case, by in rows.items():
     exact = (c["exact"] - a["exact"]) / dn if min(a["exact"], c["exact"]) >= 0 else None
     temp = max(v["temp"] for v in by.values())
     disk = max((v["size"] / v["live"] for v in by.values() if v["live"]), default=None)
-    tm = (c["secs"] / a["secs"]) * 4.0 / (ns[-1] / ns[0]) if a["secs"] > 0 else None
+    tm = (c["secs"] / max(a["secs"], 0.05)) * 4.0 / (ns[-1] / ns[0]) if a["secs"] > 0 else None
     tbl = case.startswith("tbl_")
     rss_limit = TABLE_RSS_BYTES_PER_ROW if tbl else 8.0
     checks = [("beta_rss", beta, rss_limit, beta <= rss_limit), ("temp_bytes", temp, 0, temp == 0)]

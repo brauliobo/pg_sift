@@ -496,6 +496,13 @@ sift_f2_agg_batch_visible(const AggScan *s, const SiftF2Batch *b)
 	return s->vet.heap == NULL || s->all_visible || (b->part != NULL && b->part == s->visible_part);
 }
 
+/* No scope member, scope route, row mask or ctid range of the statement leaves a row of a part out (the scan says the rest, sift_f2_scan_whole_parts): the part shortcuts may answer it */
+static bool
+part_whole(const AggScan *s)
+{
+	return s->scope_member == NULL && s->router == NULL && s->spec->cpu_rows == NULL && !s->spec->tid_range;
+}
+
 static bool
 part_offer(void *arg, const SiftPartDesc *d, bool countable, bool *tids_unneeded)
 {
@@ -504,6 +511,7 @@ part_offer(void *arg, const SiftPartDesc *d, bool countable, bool *tids_unneeded
 	s->visible_part = sift_agg_vis_part_settled(&s->vet, d) || sift_agg_vis_part_all_visible(&s->vis, s->vet.heap, d) ? d : NULL;
 	if (s->visible_part == NULL || s->spec->tid_range || s->spec->cpu_rows != NULL)
 		return false;
+	countable &= part_whole(s);
 	if (countable && s->count_only)
 	{
 		sift_agg_group_add_rows(s->group, d->nrows);
@@ -525,7 +533,7 @@ zone_offer(void *arg, const SiftPartDesc *d, const SiftF2PartZone *zone)
 	AggScan	   *s = arg;
 	SiftBatchSel *bs = &s->bs;
 
-	if (!s->minmax_only || s->visible_part != d || s->spec->tid_range || s->spec->cpu_rows != NULL)
+	if (!s->minmax_only || s->visible_part != d || !part_whole(s))
 		return false;
 	for (int i = 0; i < s->ncols; i++)
 	{
@@ -644,7 +652,7 @@ part_dict_offer(void *arg, const SiftPartDesc *d, const SiftGranuleDict *dicts)
 	AggScan	   *s = arg;
 	SiftDictSrc src[SIFT_AGG_MAX_KEYS + 16];
 
-	if (s->visible_part == NULL || s->spec->tid_range || s->visible_part->part_gen != d->part_gen || s->group == NULL || s->emit != NULL || s->pipe != NULL || s->rows != NULL || s->gate != NULL ||
+	if (s->visible_part == NULL || !part_whole(s) || s->visible_part->part_gen != d->part_gen || s->group == NULL || s->emit != NULL || s->pipe != NULL || s->rows != NULL || s->gate != NULL ||
 		s->nbins > 0 || s->nderived > 0 || s->ncols > lengthof(src) || !group_dist_dict_only(s->group))
 		return false;
 	for (int i = 0; i < s->ncols; i++)
@@ -764,7 +772,7 @@ scan_run(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sna
 	sift_agg_vis_init(&s->vis, CurrentMemoryContext);
 	if (s->router != NULL)
 		sift_agg_vis_set_sparse(&s->vis, s->router->mask.kept <= 256 || s->router->mask.kept * 8 <= s->router->mask.n);
-	if (s->rows == NULL && s->pipe == NULL && s->emit == NULL && nkeys == 0 && !s->spec->tid_range)
+	if (s->rows == NULL && s->pipe == NULL && s->emit == NULL && nkeys == 0 && part_whole(s))
 		s->stat = sift_agg_colstat_begin(s->spec, s->group, index, sift_col_rel(index)->first, CurrentMemoryContext);
 	if (s->scope_member == NULL && s->emit == NULL && s->rows == NULL && s->pipe == NULL && s->gate == NULL && next_chunk == NULL && s->group != NULL && !s->spec->tid_range)
 		s->preagg = sift_agg_preagg_begin(s->spec, s->group, sift_col_rel(index)->first, &s->vet, &s->vis, s->stats);

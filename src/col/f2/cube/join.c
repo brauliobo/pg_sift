@@ -66,34 +66,37 @@ decode_refs_buf(const char *p, uint32 len, uint32 nrefs, SiftScopeGranRef *out)
 	return nrefs;
 }
 
+/* The node over its new block blk (refs grown or shrunk by shift): its offsets become relative to the block, a legacy absolute node's too */
 static void
 finish_node_refs(SiftKeyNodeRec *nr, StringInfo blk, uint32 old_len)
 {
 	char	   *copy = blk->data;
-	int64		shift = (int64) blk->len - (int64) nr->block_len;
-	const uint32 old_base = (nr->node.flags & SIFT_L1_REL_OFF) != 0 ? 0 : nr->node.ref_off;
+	const int64 shift = (int64) blk->len - (int64) nr->block_len;
+	const uint32 base = (nr->node.flags & SIFT_L1_REL_OFF) != 0 ? 0 : nr->node.ref_off;
+	const uint32 cbase = (nr->node.flags & (SIFT_L1_REL_OFF | SIFT_L1_CELL_REL)) != 0 ? 0 : base;
 
 	nr->node.ref_len = (uint32) (blk->len - (nr->block_len - old_len));
 	if (nr->node.bloom_len > 0)
-		nr->node.bloom_off = sift_scope_shift_u32(nr->node.bloom_off, shift, "scope level-1 bloom");
-	nr->node.all_cube_off = sift_scope_shift_u32(nr->node.all_cube_off, shift, "scope level-1 cube");
+		nr->node.bloom_off = sift_scope_shift_u32(nr->node.bloom_off - base, shift, "scope level-1 bloom");
+	nr->node.all_cube_off = sift_scope_shift_u32(nr->node.all_cube_off - base, shift, "scope level-1 cube");
 	if (nr->node.nmonths > 0)
 	{
-		nr->node.month_dir_off = sift_scope_shift_u32(nr->node.month_dir_off, shift, "scope level-1 month directory");
+		nr->node.month_dir_off = sift_scope_shift_u32(nr->node.month_dir_off - base, shift, "scope level-1 month directory");
 		for (uint32 i = 0; i < nr->node.nmonths; i++)
 		{
 			SiftScopeMonthCell c;
-			char	   *at = copy + (nr->node.month_dir_off - old_base) + (Size) i * sizeof(c);
+			char	   *at = copy + nr->node.month_dir_off + (Size) i * sizeof(c);
 
 			memcpy(&c, at, sizeof(c));
-			c.cube_off = sift_scope_shift_u32(c.cube_off, shift, "scope level-1 month cube");
+			c.cube_off = sift_scope_shift_u32(c.cube_off - cbase, shift, "scope level-1 month cube");
 			memcpy(at, &c, sizeof(c));
 		}
 	}
 	if (nr->node.day_len > 0)
-		nr->node.day_off = sift_scope_shift_u32(nr->node.day_off, shift, "scope level-1 days");
+		nr->node.day_off = sift_scope_shift_u32(nr->node.day_off - base, shift, "scope level-1 days");
 	if (nr->node.excl_len > 0)
-		nr->node.excl_off = sift_scope_shift_u32(nr->node.excl_off, shift, "scope level-1 excl");
+		nr->node.excl_off = sift_scope_shift_u32(nr->node.excl_off - base, shift, "scope level-1 excl");
+	nr->node.flags |= SIFT_L1_REL_OFF | SIFT_L1_CELL_REL;
 	nr->block = copy;
 	nr->block_len = blk->len;
 }
@@ -514,7 +517,7 @@ map_months(const SiftScopeMeta *m, const SiftScopeL2Root *r, const uint32 *map, 
 
 /* The month map of the key: the granules of its nodes, where their nodes are now */
 static void
-join_monthmap(const SiftJoinSrc *src, uint32 nsrc, const NodeSrc *ns, uint32 n, SiftKeyRec *rec)
+join_monthmap(const SiftJoinSrc *src, uint32 nsrc, const NodeSrc *ns, uint32 n, uint32 nl2_months, SiftKeyRec *rec)
 {
 	uint32	  **map = palloc0(sizeof(uint32 *) * Max(nsrc, 1)),
 			  **base = palloc0(sizeof(uint32 *) * Max(nsrc, 1)),
@@ -555,7 +558,7 @@ join_monthmap(const SiftJoinSrc *src, uint32 nsrc, const NodeSrc *ns, uint32 n, 
 			pfree(map[s]);
 			pfree(base[s]);
 		}
-	if (acc.n > 0 && total > 1)
+	if (sift_mmap_stored(&acc, total, nl2_months))
 	{
 		for (uint32 i = 0; i < acc.n; i++)
 			qsort(acc.e[i].ord, acc.e[i].n, sizeof(uint32), u32_cmp);
@@ -798,7 +801,7 @@ sift_join_key_stream(SiftEmitStream *st, const SiftScopeBuildSpec *spec, int64 k
 	if (months.n > 0)
 		rec.root.flags |= SIFT_L2_HAS_MONTHS;
 	join_rings(src, nsrc, nrings, depth, wide, &rec);
-	join_monthmap(src, nsrc, ns, n, &rec);
+	join_monthmap(src, nsrc, ns, n, months.n, &rec);
 	if (spec->time_leaf >= 0)
 	{
 		rec.l2_years = palloc(sizeof(SiftScopeYearTable));

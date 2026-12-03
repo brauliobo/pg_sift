@@ -15,8 +15,8 @@ typedef struct SiftScopeMemoSlot
 	uint64		used;
 } SiftScopeMemoSlot;
 
-/* The context of the slot, made under the budget on first use and emptied for what it keeps next; used is now */
-extern MemoryContext sift_scope_memo_begin(SiftScopeMemoSlot *slot, const char *name);
+/* The slot keeps cx, filled under the statement (sift_cache_create_context_in), in place of what it kept; used is now */
+extern void sift_scope_memo_publish(SiftScopeMemoSlot *slot, MemoryContext cx);
 extern uint64 sift_scope_memo_oldest(const void *ring, Size stride, int n);
 extern bool sift_scope_memo_evict_oldest(void *ring, Size stride, int n);
 extern void sift_scope_memo_register(bool *registered, const SiftCacheKind *kind);

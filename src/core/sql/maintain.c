@@ -67,7 +67,7 @@ sift_maintain_f2(Oid relid, const char *what, bool force, int32 *promoted, int32
 	if (!sift_may_inspect_rel(sift_rel_must_exist(relid)))
 		sift_require_acl(relid, ACL_SELECT | ACL_MAINTAIN);
 	rel = relation_open(relid, AccessShareLock);
-	if (sift_api_am_of(rel, &am) && (rel->rd_rel->relkind == RELKIND_INDEX || rel->rd_rel->relkind == RELKIND_RELATION))
+	if (sift_api_am_of(rel, &am) && RELKIND_HAS_STORAGE(rel->rd_rel->relkind))
 		ops = sift_meta_inspect_ops(sift_meta_peek_format(rel), am == SIFT_API_TABLE);
 
 	relation_close(rel, AccessShareLock);
@@ -95,7 +95,7 @@ sift_maintain(PG_FUNCTION_ARGS)
 	PreventCommandIfReadOnly("sift.maintain()");
 	PreventCommandDuringRecovery("sift.maintain()");
 	InitMaterializedSRF(fcinfo, 0);
-	sift_api_check_desc(rsi->setDesc, maintain_types, MT_NCOLS);
+	sift_api_check_desc(rsi->setDesc, maintain_types, MT_NCOLS, MT_NCOLS);
 	r = sift_api_open(PG_GETARG_OID(0), AccessShareLock);
 	if (r.inspect != NULL)
 		r.inspect->maintain(&r, &res, false);

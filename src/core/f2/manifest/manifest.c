@@ -450,7 +450,8 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *vers
 	SiftXlog	x = {0};
 	SiftColMetaPageData committed = {0};
 	SiftShmIndexMeta shm_meta;
-	bool volatile matched = true;
+	bool volatile matched = true,
+				held = false;
 
 	if (ch->leaves != NULL)
 	{
@@ -533,8 +534,13 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *vers
 				ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: the extents of the commit find no room in the release queue (manifest_reserve)")));	/* check-errors: allow */
 #endif
 			sift_fsm_reserve_release(rel, buf0, first_batch);
-			if (!sift_manifest_unshared(rel))
+			held = !sift_manifest_unshared(rel);
+			if (held)
 				sift_shm_manifest_hold(&rel->rd_locator, new_version);
+#ifdef SIFT_TESTING
+			if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "manifest_held") != NULL)
+				ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: the commit fails after its hold (manifest_held)")));	/* check-errors: allow */
+#endif
 			x = sift_xlog_start(rel);
 			p0 = sift_xlog_register(&x, buf0, 0);
 			buf0 = InvalidBuffer;
@@ -563,12 +569,15 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *vers
 			committed = *m;
 			sift_fsm_release_in(rel, &x, rel_ext, first_batch, sx);
 			sift_xlog_done(&x);
+			held = false;
 			x.n = 0;
 			created->n = 0;
 		}
 	}
 	PG_CATCH();
 	{
+		if (held)
+			sift_shm_manifest_unhold(&rel->rd_locator);
 		sift_xlog_abort(&x);
 		for (int i = 0; i < x.n; i++)
 			UnlockReleaseBuffer(x.buf[i]);

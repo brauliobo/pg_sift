@@ -160,28 +160,6 @@ place_verbatim(uint64 *pos, uint64 src_off, uint64 len, bool align_page, FlipSpa
 	return placed;
 }
 
-static void
-lz4_pack_hdr(const char *raw, uint32 len, StringInfo out)
-{
-	Size		clen = 0;
-	char	   *packed = NULL;
-
-	initStringInfo(out);
-	if (len > 0 && sift_colz_available(SIFT_CC_ALG_LZ4))
-	{
-		Size		cap = sift_colz_bound(SIFT_CC_ALG_LZ4, len);
-
-		packed = palloc(cap);
-		clen = sift_colz_compress(SIFT_CC_ALG_LZ4, 0, raw, len, packed, cap);
-	}
-	if (clen > 0 && clen < (Size) len)
-		appendBinaryStringInfo(out, packed, (int) clen);
-	else
-		appendBinaryStringInfo(out, raw, (int) len);
-	if (packed != NULL)
-		pfree(packed);
-}
-
 #define SIFT_CRC32C_POLY UINT32_C(0x82F63B78)
 
 static uint32
@@ -587,7 +565,7 @@ fast_flip_write(Relation rel, int ord, const SiftScopeMeta *old, const SiftScope
 
 	cth = r->hdr;
 	cth.hot_hdr_crc = sift_crc32c(hot_hdr_raw, r->hdr.hot_hdr_raw_len);
-	lz4_pack_hdr(hot_hdr_raw, r->hdr.hot_hdr_raw_len, &hot_hdr_lz4);
+	sift_scope_lz4_pack(hot_hdr_raw, r->hdr.hot_hdr_raw_len, &hot_hdr_lz4);
 	pfree(hot_hdr_raw);
 	cth.hot_hdr_len = (uint32) hot_hdr_lz4.len;
 	if (fast_flip_inplace(rel, ord, r, &cth, hot_hdr_lz4.data, (uint32) hot_hdr_lz4.len, nkeys, ref))

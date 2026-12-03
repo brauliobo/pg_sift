@@ -347,10 +347,24 @@ paced_step(const SiftMaintClaim *claim, void *arg)
 	return stepper(claim, arg);
 }
 
+/* The recovery of the main loop of a PostgreSQL background worker from an ERROR, in or out of a transaction: reported, its locks let go, and the loop goes on in its own context cx */
+static void
+recover_from_error(MemoryContext cx)
+{
+	HOLD_INTERRUPTS();
+	MemoryContextSwitchTo(cx);
+	EmitErrorReport();
+	FlushErrorState();
+	AbortOutOfAnyTransaction();
+	LWLockReleaseAll();
+	RESUME_INTERRUPTS();
+}
+
 /* An ERROR of a step ends the transaction of the worker and hands its claim back as a failed step: the worker lives on */
 static int
 run_guarded(SiftMaintShmem *m, Oid db, bool *yielded)
 {
+	MemoryContext cx = CurrentMemoryContext;
 	int			n = 0;
 
 	PG_TRY();
@@ -359,15 +373,30 @@ run_guarded(SiftMaintShmem *m, Oid db, bool *yielded)
 	}
 	PG_CATCH();
 	{
-		EmitErrorReport();
-		FlushErrorState();
-		AbortCurrentTransaction();
+		recover_from_error(cx);
 		sift_f2_pace_reset();
 		sift_maint_release_pid(m, &sift_maint_server_host, MyProcPid, true);
 	}
 	PG_END_TRY();
 	sift_pacer_queue_relation(InvalidOid);
 	return n;
+}
+
+/* A rescan of the database that fails is reported: the worker lives on, and the next request asks for it again */
+static void
+rescan_guarded(void)
+{
+	MemoryContext cx = CurrentMemoryContext;
+
+	PG_TRY();
+	{
+		sift_maint_rescan_db();
+	}
+	PG_CATCH();
+	{
+		recover_from_error(cx);
+	}
+	PG_END_TRY();
 }
 
 /* A dynamic worker drains the highest priority requests of its database and leaves after SIFT_MAINT_IDLE_NAPS naps with nothing to do and nothing due soon */
@@ -404,7 +433,7 @@ sift_maint_sched_worker_main(Datum main_arg)
 			idle = 0;
 		else if (sift_maint_take_rescan(m, db))
 		{
-			sift_maint_rescan_db();
+			rescan_guarded();
 			idle = 0;
 			continue;
 		}

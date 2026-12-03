@@ -324,7 +324,7 @@ bind_cube(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCub
 			const bool	sum = a->kind == SAGG_SUM || a->kind == SAGG_AVG;
 
 			pb->reads.meas |= bit;
-			pb->reads.minmax |= a->kind == SAGG_MIN || a->kind == SAGG_MAX ? bit : 0;
+			pb->reads.minmax |= a->kind == SAGG_MIN || a->kind == SAGG_MAX || pb->agg[j].linear ? bit : 0;
 			pb->reads.float_sum |= sum && sift_agg_class(a->arg.typid) == SAGG_C_F64 ? bit : 0;
 		}
 	}
@@ -764,7 +764,7 @@ leaf_patched(const SiftF2GranOffer *o, int leaf)
 	return o->patch != NULL && leaf >= 0 && (o->patch_attno == NULL || (o->patch->attnum_bloom & sift_cd_att_bit(o->patch_attno[leaf])) != 0);
 }
 
-/* An aggregate of a patched leaf the cube still answers: the sum or the count of an integer measure whose least and greatest it does not read */
+/* An aggregate of a patched leaf the cube still answers: the sum or the count of an integer measure whose least and greatest it does not read (a line reads them to prove its type) */
 static bool
 repatchable(const PartBind *pb, int j)
 {

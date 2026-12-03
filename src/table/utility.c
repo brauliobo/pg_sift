@@ -441,8 +441,6 @@ call_after(Relation rel, const SiftTableFormatOps *before, Node *stmt)
 
 	if (ops->ddl_after != NULL)
 		ops->ddl_after(rel, stmt);
-	if (ops->ddl_rename_column != NULL && IsA(stmt, RenameStmt))
-		ops->ddl_rename_column(rel, castNode(RenameStmt, stmt)->subname, castNode(RenameStmt, stmt)->newname);
 }
 
 static void

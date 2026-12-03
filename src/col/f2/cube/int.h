@@ -201,6 +201,13 @@ extern void sift_mmap_free(SiftMonthMapAcc *a);
 /* remap: the final ordinal of each arrival ordinal (NULL: the same) */
 extern void sift_mmap_write(SiftMonthMapAcc *a, uint32 ngranules, const uint32 *remap, StringInfo out);
 
+/* A key stores its month map for several granules, or for one whose months its level-2 cells miss (rows an excl leaf takes out) */
+static inline bool
+sift_mmap_stored(const SiftMonthMapAcc *a, uint32 ngranules, uint32 nl2_months)
+{
+	return a->n > 0 && (ngranules > 1 || a->n > nl2_months);
+}
+
 /* the bytes of one key, as the final writer takes them: the root, its level-1 nodes with their pool blocks, the rings, the month map, the level-2 block */
 typedef struct SiftKeyNodeRec
 {
@@ -529,6 +536,7 @@ extern SiftEntityMonthAcc *sift_em_begin(MemoryContext mcxt, SiftScopeShape shap
 extern void sift_em_set_abort(SiftEntityMonthAcc *a, volatile uint32 *flag);
 extern void sift_em_add_cube(SiftEntityMonthAcc *a, int64 entity_id, int32 month_id, uint8 is_excl, const SiftScopeCubeAcc *src);
 extern void sift_em_add_row(SiftEntityMonthAcc *a, int64 entity_id, const SiftScopeRows *r, uint32 row, uint8 is_excl);
+extern void sift_em_add_granule(SiftEntityMonthAcc *a, int64 entity_id, const SiftScopeGranCube *gc, const SiftScopeRows *rows, bool by_month, uint8 is_excl);
 extern void sift_em_drop(SiftEntityMonthAcc *a);
 /* Streams the summary into out; false and nothing when it has more entries than the rows of its build are worth */
 extern bool sift_em_finish(SiftEntityMonthAcc *a, SiftScopeWrite *out);

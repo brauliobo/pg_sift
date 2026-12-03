@@ -366,7 +366,7 @@ sift_status(PG_FUNCTION_ARGS)
 	List	   *found;
 
 	InitMaterializedSRF(fcinfo, 0);
-	sift_api_check_desc(rsi->setDesc, status_types, ST_NCOLS);
+	sift_api_check_desc(rsi->setDesc, status_types, ST_DIRTY_GRANULES, ST_NCOLS);	/* the release candidate of 6.0 has no dirty_granules */
 	found = PG_ARGISNULL(0) ? all_candidates() : one_candidate(PG_GETARG_OID(0));
 	scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift status");
 	foreach_ptr(Candidate, c, found)

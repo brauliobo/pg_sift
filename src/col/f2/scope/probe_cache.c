@@ -214,6 +214,9 @@ sift_f2s_probe_cache_put(Relation rel, Relation ix, AttrNumber a_att, AttrNumber
 	ProbeEnt   *e;
 	bool		found;
 	Size		bytes;
+	TransactionId *xip,
+			   *subxip;
+	int64	   *members;
 	const Size	topbytes = snap->xcnt * sizeof(TransactionId);
 	const Size	subbytes = snap->suboverflowed ? 0 : snap->subxcnt * sizeof(TransactionId);
 
@@ -226,6 +229,10 @@ sift_f2s_probe_cache_put(Relation rel, Relation ix, AttrNumber a_att, AttrNumber
 		probe_cache_init();
 	if (hash_get_num_entries(probe_tab) >= PROBE_CACHE_SLOTS)
 		(void) probe_cache_evict_one();
+	xip = topbytes > 0 ? memcpy(MemoryContextAlloc(probe_cx, topbytes), snap->xip, topbytes) : NULL;
+	subxip = subbytes > 0 ? memcpy(MemoryContextAlloc(probe_cx, subbytes), snap->subxip, subbytes) : NULL;
+	/* check-memory: allow bounded by sift_backend_cache_kb / 8 above */
+	members = n > 0 ? memcpy(MemoryContextAlloc(probe_cx, (Size) n * sizeof(int64)), vals, (Size) n * sizeof(int64)) : NULL;
 	memset(&pk, 0, sizeof(pk));
 	pk.relid = RelationGetRelid(rel);
 	pk.ix_oid = RelationGetRelid(ix);
@@ -242,17 +249,14 @@ sift_f2s_probe_cache_put(Relation rel, Relation ix, AttrNumber a_att, AttrNumber
 	e->ix_loc = ix->rd_locator;
 	e->rel_hash = sift_f2_rel_hash(rel);
 	e->ix_hash = sift_f2_rel_hash(ix);
-	e->snap = (SnapshotData) {.xmin = snap->xmin,.xmax = snap->xmax,.xcnt = snap->xcnt,.subxcnt = snap->subxcnt,.suboverflowed = snap->suboverflowed};
-	e->snap.xip = topbytes > 0 ? memcpy(MemoryContextAlloc(probe_cx, topbytes), snap->xip, topbytes) : NULL;
-	e->snap.subxip = subbytes > 0 ? memcpy(MemoryContextAlloc(probe_cx, subbytes), snap->subxip, subbytes) : NULL;
+	e->snap = (SnapshotData) {.xmin = snap->xmin,.xmax = snap->xmax,.xcnt = snap->xcnt,.subxcnt = snap->subxcnt,.suboverflowed = snap->suboverflowed,.xip = xip,.subxip = subxip};
 	e->curcid = snap->curcid;
 	e->cmd_id = GetCurrentCommandId(false);
 	e->nest_level = GetCurrentTransactionNestLevel();
 	e->sub_xid = GetCurrentSubTransactionId();
 	e->top_xid = GetTopTransactionIdIfAny();
 	e->nmembers = n;
-	/* check-memory: allow bounded by sift_backend_cache_kb / 8 above */
-	e->members = n > 0 ? memcpy(MemoryContextAlloc(probe_cx, (Size) n * sizeof(int64)), vals, (Size) n * sizeof(int64)) : NULL;
+	e->members = members;
 	e->used = sift_cache_tick();
 	e->stale = false;
 	dlist_push_tail(&probe_lru, &e->lru_node);

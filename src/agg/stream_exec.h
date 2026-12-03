@@ -39,6 +39,7 @@ typedef bool (*SiftStreamNext) (void *src, SiftStreamBatch *out);
 typedef struct SiftStreamVal
 {
 	uint64		n;
+	uint64		n_nan;			/* of n, the NaNs of a numeric: its sum, its average and its max are NaN, and its min when every value is */
 	SiftI128	sum;
 	int64		min;
 	int64		max;

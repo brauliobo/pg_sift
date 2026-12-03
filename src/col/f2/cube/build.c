@@ -477,16 +477,22 @@ em_want(const SiftScopeBuild *b, uint32 gidx)
 	return b->em != NULL && (b->mask == NULL || (gidx >= b->mask->all_lo && gidx < b->mask->all_hi));
 }
 
+/* The entity months of a pure granule (gc NULL: not read yet); a granule of NULL and set times folds row by row */
 static void
-em_fold_gran_cube(SiftScopeBuild *b, int64 member, const SiftScopeGranCube *gc, uint8 is_excl)
+em_fold_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, const SiftScopeGranHead *h, const SiftScopeGranCube *gc, uint8 is_excl)
 {
-	if (has_time(b) && gc->months != NULL && gc->months->n > 0)
-	{
-		for (uint32 i = 0; i < gc->months->n; i++)
-			sift_em_add_cube(b->em, member, gc->months->e[i].month_id, is_excl, &gc->months->e[i].cube);
-	}
-	else if (gc->all != NULL && gc->all->row_count > 0)
-		sift_em_add_cube(b->em, member, SIFT_SCOPE_NO_MONTH, is_excl, gc->all);
+	const bool	by_rows = has_time(b) && h->time.nnull > 0 && h->time.nnull < h->nrows;
+	SiftScopeGranCube own = {0};
+	SiftScopeRows rows = {0};
+	const SiftScopeDictMap *map;
+
+	if (by_rows)
+		SRC_CALL(b, src->rows(src->arg, gidx, &rows, &map));
+	else if (gc == NULL)
+		SRC_CALL(b, src->cube(src->arg, gidx, &own));
+	b->stats.row_decodes += by_rows;
+	b->stats.cube_reads += !by_rows && gc == NULL;
+	sift_em_add_granule(b->em, h->member.min, gc != NULL ? gc : &own, by_rows ? &rows : NULL, has_time(b), is_excl);
 }
 
 static void
@@ -525,7 +531,7 @@ granule_whole(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, co
 			b->stats.cube_reads++;
 			cube_read = true;
 			if (single && em_want(b, gidx))
-				em_fold_gran_cube(b, h->member.min, &gc, all_excl ? 1 : 0);
+				em_fold_granule(b, src, gidx, h, &gc, all_excl ? 1 : 0);
 		}
 		k = key_acc(b, owners[i]);
 		if (sift_sbld_l1_meas_only(b))
@@ -908,13 +914,7 @@ sift_scope_build_on_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, u
 		else
 		{
 			if (em_want(b, gidx))
-			{
-				SiftScopeGranCube gc = {0};
-
-				SRC_CALL(b, src->cube(src->arg, gidx, &gc));
-				b->stats.cube_reads++;
-				em_fold_gran_cube(b, h.member.min, &gc, false);
-			}
+				em_fold_granule(b, src, gidx, &h, NULL, 0);
 			b->stats.skipped++;
 		}
 	}

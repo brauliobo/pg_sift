@@ -50,7 +50,7 @@ typedef struct SlabShmHdr
 	SiftSlabCacheKey key;
 	FullTransactionId settled_after;
 	uint32		nrows;
-	uint32		path_exact_mask;
+	SiftSlabExact exact;
 	uint16		nmeas;
 	uint16		ndims;
 	uint8		nrings;
@@ -305,7 +305,7 @@ sift_scope_slab_shm_get(const SiftSlabCacheKey *key, FullTransactionId snap_xmin
 	e->nrings = h->nrings;
 	e->has_time = h->has_time;
 	e->is_href = h->is_href;
-	e->path_exact_mask = h->path_exact_mask;
+	e->exact = h->exact;
 	e->time_min = h->time_min;
 	e->time_max = h->time_max;
 	if (n == 0)
@@ -359,7 +359,7 @@ sift_scope_slab_shm_put(const SiftSlabCacheKey *key, FullTransactionId settled_a
 	h->key = *key;
 	h->settled_after = settled_after;
 	h->nrows = n;
-	h->path_exact_mask = v->path_exact_mask;
+	h->exact = v->exact;
 	h->nmeas = v->nmeas;
 	h->ndims = v->ndims;
 	h->nrings = v->nrings;

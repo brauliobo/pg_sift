@@ -11,6 +11,7 @@
 #include "access/tupdesc.h"
 #include "access/table.h"
 #include "access/xact.h"
+#include "catalog/pg_type_d.h"
 #include "executor/executor.h"
 #include "fmgr.h"
 #include "funcapi.h"
@@ -40,6 +41,7 @@
 #include "core/dispatch.h"
 #include "core/limits.h"
 #include "core/sift.h"
+#include "core/sql/api.h"
 
 PG_FUNCTION_INFO_V1(sift_agg_explain_why);
 PG_FUNCTION_INFO_V1(sift_agg_refusal_slugs);
@@ -109,6 +111,11 @@ candidate_label(const char *arm)
 	return arm;
 }
 
+/* The row of sift.explain_why; the SQL of 5.1 has no action, before ALTER EXTENSION UPDATE */
+#define WHY_NCOLS 7
+static const Oid why_types[WHY_NCOLS] = {TEXTOID, BOOLOID, TEXTOID, TEXTOID, TEXTOID, FLOAT8OID, FLOAT8OID};
+static const Oid why_types_51[WHY_NCOLS - 1] = {TEXTOID, BOOLOID, TEXTOID, TEXTOID, FLOAT8OID, FLOAT8OID};
+
 static void
 explain_note(const char *arm, const char *slug, const char *reason)
 {
@@ -129,16 +136,19 @@ emit(const char *name, AggRefusal why, const char *detail, bool used, double sca
 
 	if (why_store != NULL)
 	{
-		Datum		v[7];
-		bool		n[7] = {false, false, used, used, used, scan == 0, scan == 0 || normal < 0};
+		Datum		v[WHY_NCOLS];
+		bool		n[WHY_NCOLS] = {false, false, used, used, used};
+		int			cost = why_desc->natts - 2;
 
 		v[0] = CStringGetTextDatum(name);
 		v[1] = BoolGetDatum(used);
 		v[2] = used ? (Datum) 0 : CStringGetTextDatum(slug);
 		v[3] = used ? (Datum) 0 : CStringGetTextDatum(reason);
 		v[4] = used ? (Datum) 0 : CStringGetTextDatum(action);
-		v[5] = Float8GetDatum(scan);
-		v[6] = Float8GetDatum(normal);
+		v[cost] = Float8GetDatum(scan);
+		v[cost + 1] = Float8GetDatum(normal);
+		n[cost] = scan == 0;
+		n[cost + 1] = scan == 0 || normal < 0;
 		tuplestore_putvalues(why_store, why_desc, v, n);
 	}
 	else if (!used && explaining)
@@ -689,6 +699,10 @@ sift_agg_explain_why(PG_FUNCTION_ARGS)
 	{
 		why_store = rsi->setResult;
 		why_desc = rsi->setDesc;
+		if (why_desc->natts == WHY_NCOLS)
+			sift_api_check_desc(why_desc, why_types, WHY_NCOLS, WHY_NCOLS);
+		else
+			sift_api_check_desc(why_desc, why_types_51, WHY_NCOLS - 1, WHY_NCOLS - 1);
 		arms_cx = CurrentMemoryContext;
 		arms = NIL;
 		sift_explain_refusals = true;
@@ -772,6 +786,7 @@ sift_agg_refusal_slugs(PG_FUNCTION_ARGS)
 	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
 
 	InitMaterializedSRF(fcinfo, 0);
+	sift_api_check_desc(rsi->setDesc, (const Oid[4]) {TEXTOID, TEXTOID, TEXTOID, TEXTOID}, 3, 4);	/* 5.1 has no action */
 	for (int i = 1; i < AGG_REFUSE_COUNT; i++)
 	{
 		Datum		v[4] = {CStringGetTextDatum(refusals[i].slug), CStringGetTextDatum(refusals[i].limit ? "limit" : "semantic"),

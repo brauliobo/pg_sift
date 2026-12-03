@@ -37,6 +37,7 @@
 #include "agg/fifo.h"
 #include "agg/stream.h"
 #include "agg/settings.h"
+#include "col/api/rel.h"
 
 enum
 {
@@ -245,6 +246,9 @@ sift_agg_stream_spec(const List *priv, SiftAggInput *in, SiftAggStreamSpec *out)
 		out->key_slot[out->nkeys] = slot;
 		out->key_typid[out->nkeys++] = exprType((Node *) k);
 	}
+	for (int b = 0; b < out->nbins; b++)
+		if (out->bin[b].key != out->nkeys - 1)
+			return false;
 	foreach_node(Aggref, a, list_nth(priv, PRIV_AGGS))
 		if (!add_agg(in, a, out))
 			return false;
@@ -317,7 +321,9 @@ sift_agg_stream_datum(const SiftAggStreamSpec *s, int j, const SiftStreamGroup *
 	}
 	if (v->n == 0)
 		return false;
-	if (a->kind == SAGG_SUM)
+	if (v->n_nan > 0 && (a->kind != SAGG_MIN || v->n_nan == v->n))
+		*out = sift_col_nan_numeric();
+	else if (a->kind == SAGG_SUM)
 		*out = sum_datum(a, c, v);
 	else if (a->kind == SAGG_AVG)
 		*out = c->is_f64 ? Float8GetDatum(v->fsum / (double) v->n) : average(c, v);

@@ -112,44 +112,6 @@ sift_f2_rel_hash(Relation rel)
 	return 0;
 }
 
-ScopeHotEntry *
-sift_scope_hot_acquire(const RelFileLocator *locator, int ord, uint64 meta_gen, uint16 nchunks, uint32 hot_hdr_crc)
-{
-	return NULL;
-}
-
-void
-sift_scope_hot_unpin(void *entry)
-{
-}
-
-void
-sift_scope_hot_set_relhash(ScopeHotEntry *e, uint32 relhash)
-{
-}
-
-const char *
-sift_scope_hot_get_hdr(ScopeHotEntry *e, uint32 *len)
-{
-	return NULL;
-}
-
-void
-sift_scope_hot_put_hdr(ScopeHotEntry *e, const char *bytes, uint32 len)
-{
-}
-
-const char *
-sift_scope_hot_get_chunk(ScopeHotEntry *e, uint16 c, uint32 *len)
-{
-	return NULL;
-}
-
-void
-sift_scope_hot_put_chunk(ScopeHotEntry *e, uint16 c, const char *bytes, uint32 len)
-{
-}
-
 const char *
 sift_scope_hot_sub_get(const ScopeHotSubKey *key, uint32 *len)
 {

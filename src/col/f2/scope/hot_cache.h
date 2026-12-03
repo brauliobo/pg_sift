@@ -16,19 +16,6 @@
 
 #include "col/f2/cube/meta.h"
 
-typedef struct ScopeHotEntry ScopeHotEntry;
-
-/* Pin or create a Hot cache entry for (locator, scope_ord, meta_gen); caller must unpin on close */
-extern ScopeHotEntry *sift_scope_hot_acquire(const RelFileLocator *locator, int ord, uint64 meta_gen, uint16 nchunks, uint32 hot_hdr_crc);
-extern void sift_scope_hot_set_relhash(ScopeHotEntry *e, uint32 relhash);
-extern void sift_scope_hot_unpin(void *entry);
-
-extern const char *sift_scope_hot_get_hdr(ScopeHotEntry *e, uint32 *len);
-extern void sift_scope_hot_put_hdr(ScopeHotEntry *e, const char *bytes, uint32 len);
-
-extern const char *sift_scope_hot_get_chunk(ScopeHotEntry *e, uint16 c, uint32 *len);
-extern void sift_scope_hot_put_chunk(ScopeHotEntry *e, uint16 c, const char *bytes, uint32 len);
-
 /* O(1) per-part variant_exact_mask cache */
 extern bool sift_scope_exact_cache_get(const RelFileLocator *locator, uint64 part_gen, uint64 *mask);
 extern void sift_scope_exact_cache_put(const RelFileLocator *locator, uint64 part_gen, uint64 mask);
@@ -89,6 +76,14 @@ typedef struct SiftSlabCacheKey
 	int			excl_leaf;
 } SiftSlabCacheKey;
 
+/* The measure paths, dims and map measures whose slab values carry no variant tags a cube cannot fold */
+typedef struct SiftSlabExact
+{
+	uint32		path;
+	uint32		dim;
+	uint32		map;
+} SiftSlabExact;
+
 typedef struct SiftSlabCacheEntry
 {
 	uint32		nrows;
@@ -97,7 +92,7 @@ typedef struct SiftSlabCacheEntry
 	uint8		nrings;
 	bool		has_time;
 	bool		is_href;
-	uint32		path_exact_mask;
+	SiftSlabExact exact;
 	int64		time_min;
 	int64		time_max;
 	int64	   *member;

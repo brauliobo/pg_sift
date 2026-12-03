@@ -299,7 +299,7 @@ is_infinity_extract(SiftVxField field)
 	return field == SVF_YEAR || field == SVF_EPOCH;
 }
 
-void
+int
 vcal_extract(int64 *d, const void *a, bool is_date, uint16 n, SiftVxField field, ZoneOff *zone, const uint64 *chk, uint64 *special, int32 *scratch)
 {
 	int32	   *days = scratch,
@@ -313,6 +313,7 @@ vcal_extract(int64 *d, const void *a, bool is_date, uint16 n, SiftVxField field,
 				finite[SIFT_VEC_LEN];
 	uint64		sp[SIFT_VEC_WORDS];
 	const int64 *off = no_offset;
+	int			bad = -1;
 
 	for (int w = 0; w < (n + 63) / 64; w++)
 	{
@@ -375,9 +376,14 @@ vcal_extract(int64 *d, const void *a, bool is_date, uint16 n, SiftVxField field,
 			case SVF_DOY: d[i] = days[i] - jan1[i] + 1; break;
 			case SVF_HOUR: d[i] = (int64) (((ts[i] + off[i]) - (int64) days[i] * USECS_PER_DAY_I) / 3600000000); break;
 			case SVF_MINUTE: d[i] = (int64) ((((ts[i] + off[i]) - (int64) days[i] * USECS_PER_DAY_I) % 3600000000) / 60000000); break;
-			default: d[i] = is_date ? (int64) dt[i] * 86400 + PG_EPOCH_UNIX_S : ts[i] + PG_EPOCH_UNIX_US;
+			default:
+				if (is_date)
+					d[i] = (int64) dt[i] * 86400 + PG_EPOCH_UNIX_S;
+				else if (__builtin_add_overflow(ts[i], PG_EPOCH_UNIX_US, &d[i]) && bad < 0 && ((chk[i >> 6] >> (i & 63)) & 1))
+					bad = i;
 		}
 		if (is_infinity_extract(field) && ((sp[i >> 6] >> (i & 63)) & 1))
 			d[i] = (is_date ? ((const int32 *) a)[i] == INT32_MAX : ((const int64 *) a)[i] == INT64_MAX) ? INT64_MAX : INT64_MIN;
 	}
+	return bad;
 }

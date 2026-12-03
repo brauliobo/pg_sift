@@ -252,13 +252,13 @@ cr_runs(void *arg, uint32 gidx, SiftEntHome *out)
 }
 
 static void
-build_cr_world(CrWorld *w)
+build_cr_world(CrWorld *w, uint32 nkeys)
 {
 	memset(w, 0, sizeof(*w));
 	w->shape = (SiftScopeShape) {.nmeas = 1, .ndims = 1};
-	w->ngrans = CR_NKEYS;
+	w->ngrans = nkeys;
 	w->grans = calloc(w->ngrans, sizeof(*w->grans));
-	for (uint32 k = 0; k < CR_NKEYS; k++)
+	for (uint32 k = 0; k < nkeys; k++)
 	{
 		CrGran	   *g = &w->grans[k];
 
@@ -328,7 +328,7 @@ run_one_key_reuse(int64 touch_key, const char *label)
 	const char *dstrs[16];
 	uint32		dlens[16];
 
-	build_cr_world(&w);
+	build_cr_world(&w, CR_NKEYS);
 	pairs = palloc(sizeof(*pairs) * CR_NKEYS);
 	for (uint32 i = 0; i < CR_NKEYS; i++)
 		pairs[i] = (SiftScopeMemberKey) {i + 1, i + 1};
@@ -493,10 +493,110 @@ run_one_key_reuse(int64 touch_key, const char *label)
 	free_cr_world(&w);
 }
 
+/* The flat summary of a world of nkeys keys, one granule each */
+static void
+cr_build_raw(uint32 nkeys, StringInfo raw)
+{
+	CrWorld		w;
+	SiftScopeMemberKey *pairs = palloc(sizeof(*pairs) * nkeys);
+	SiftScopePairMap *pm;
+	SiftScopeBuildSpec spec = {0};
+	SiftScopeGranSource src;
+	SiftScopeBuild *b;
+
+	build_cr_world(&w, nkeys);
+	for (uint32 i = 0; i < nkeys; i++)
+		pairs[i] = (SiftScopeMemberKey) {i + 1, i + 1};
+	pm = sift_spm_build(pairs, nkeys, false);
+	pfree(pairs);
+	spec.shape = w.shape;
+	spec.member_leaf = 0;
+	spec.time_leaf = 1;
+	spec.ntopk_rings = 1;
+	spec.meta_epoch = 1;
+	src = (SiftScopeGranSource) {&w, cr_head, cr_cube, cr_tail, cr_rows, cr_runs};
+	initStringInfo(raw);
+	b = sift_scope_build_begin(&spec, pm);
+	sift_scope_build_add_part(b, 1, w.ngrans);
+	sift_scope_build_pass2(b, &src);
+	sift_scope_build_end(b, raw, NULL);
+	sift_spm_free(pm);
+	free_cr_world(&w);
+}
+
+static void
+cr_pack(const StringInfoData *raw, ScopeChunkReader *old_ctree, const bool *chunk_dirty, StringInfo packed, MockPart *mp, SiftScopeMeta *m)
+{
+	RelationData dummy_rel = {0};
+	SiftScopeWrite pw;
+	SiftScopeSection sraw = {.p = raw->data, .len = (uint64) raw->len};
+
+	initStringInfo(packed);
+	pw = (SiftScopeWrite) {.append = si_append, .arg = packed, .write_at = si_write_at};
+	sift_scope_ctree_pack(&sraw, &pw, old_ctree, chunk_dirty);
+	mp->part.hdr.part_gen = old_ctree != NULL ? 2 : 1;
+	mp->sec = (SiftSecDirEntry) {.tag = SEC_SCOPE_HDR, .len = (uint64) packed->len};
+	mp->data = packed->data;
+	SIFT_CHECK(sift_scope_ctree_open(&dummy_rel, &mp->part, m, 0));
+}
+
+/* A refresh that grows the summary from one chunk to many reads the dirty flags of the old chunks only */
+static void
+run_grow_from_one_chunk(void)
+{
+	StringInfoData raw1,
+				raw2,
+				packed1,
+				packed2;
+	MockPart	mp1 = {0},
+				mp2 = {0};
+	SiftScopeMeta m1,
+				m2,
+				m2_ref;
+	ScopeChunkReader *old_ctree;
+	bool	   *chunk_dirty;
+
+	cr_build_raw(2, &raw1);
+	cr_pack(&raw1, NULL, NULL, &packed1, &mp1, &m1);
+	old_ctree = (ScopeChunkReader *) m1.chunk_reader;
+	SIFT_CHECK(old_ctree != NULL && old_ctree->hdr.nchunks == 1);
+	chunk_dirty = palloc(sizeof(bool) * old_ctree->hdr.nchunks);
+	chunk_dirty[0] = true;
+	cr_build_raw(CR_NKEYS, &raw2);
+	cr_pack(&raw2, old_ctree, chunk_dirty, &packed2, &mp2, &m2);
+	SIFT_CHECK(((ScopeChunkReader *) m2.chunk_reader)->hdr.nchunks > 1);
+	SIFT_CHECK(sift_scope_meta_open(&m2_ref, raw2.data, raw2.len));
+	for (uint32 k = 0; k < CR_NKEYS; k++)
+	{
+		SiftScopeL2Root bp,
+					bf;
+		const SiftScopeL2Root *r_p = sift_scope_l2_find(&m2, (int64) (k + 1), &bp);
+		const SiftScopeL2Root *r_f = sift_scope_l2_find(&m2_ref, (int64) (k + 1), &bf);
+		SiftScopeCubeAcc c_p,
+					c_f;
+
+		SIFT_CHECK(r_p != NULL && r_f != NULL && r_p->row_count == r_f->row_count);
+		SIFT_CHECK(sift_scope_key_cube(&m2, r_p, SIFT_SCOPE_NO_MONTH, &c_p));
+		SIFT_CHECK(sift_scope_key_cube(&m2_ref, r_f, SIFT_SCOPE_NO_MONTH, &c_f));
+		SIFT_CHECK(c_p.row_count == c_f.row_count && c_p.leaf[0].sum == c_f.leaf[0].sum);
+		sift_scube_free(&c_p);
+		sift_scube_free(&c_f);
+	}
+	pfree(chunk_dirty);
+	sift_scope_meta_close(&m2_ref);
+	sift_scope_meta_close(&m2);
+	sift_scope_meta_close(&m1);
+	pfree(packed2.data);
+	pfree(raw2.data);
+	pfree(packed1.data);
+	pfree(raw1.data);
+}
+
 int
 main(void)
 {
 	run_one_key_reuse(1, "touch-first-key");
 	run_one_key_reuse(100, "touch-mid-key");
+	run_grow_from_one_chunk();
 	return sift_check_summary();
 }

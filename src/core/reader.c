@@ -96,12 +96,15 @@ sr_stream_cb(ReadStream *stream, void *arg, void *per_buffer_data)
 static void
 sr_stream_end(SiftStreamReader *sr)
 {
-	if (BufferIsValid(sr->pf_buf))
-		ReleaseBuffer(sr->pf_buf);
+	Buffer		pf = sr->pf_buf;
+	ReadStream *st = sr->stream;
+
 	sr->pf_buf = InvalidBuffer;
-	if (sr->stream)
-		read_stream_end(sr->stream);
 	sr->stream = NULL;
+	if (BufferIsValid(pf))
+		ReleaseBuffer(pf);
+	if (st)
+		read_stream_end(st);
 }
 
 /* Starts the stream with the pages [first, end), the callback asks sr->ahead for more: the pages before first are the caller's */
@@ -132,10 +135,17 @@ static void
 sr_unpin(SiftStreamReader *sr)
 {
 	sr_unlock(sr);
-	for (int i = 0; i < SIFT_SR_PINS && BufferIsValid(sr->pin[i]); i++)
-		ReleaseBuffer(sr->pin[i]);
-	memset(sr->pin, 0, sizeof(sr->pin));
 	sr->buf = InvalidBuffer;
+	for (int i = 0; i < SIFT_SR_PINS; i++)
+	{
+		Buffer		b = sr->pin[i];
+
+		if (!BufferIsValid(b))
+			break;
+		sr->pin[i] = InvalidBuffer;
+		ReleaseBuffer(b);
+	}
+	memset(sr->pin, 0, sizeof(sr->pin));
 }
 
 /* The pages [page, end) of a range one get reads, for the stream that brings them in with the fewest reads: the blocks of an extent that follow each other are one read */

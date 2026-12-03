@@ -799,7 +799,7 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 			for (uint32 q = 0; q < b->nrings; q++)
 				sift_topk_release(&k->ring[q]);
 		}
-		if (k->mmap.n > 0 && final > 1)
+		if (sift_mmap_stored(&k->mmap, final, k->l2_months.n))
 		{
 			initStringInfo(&mm);
 			sift_mmap_write(&k->mmap, k->narrivals, remap, &mm);

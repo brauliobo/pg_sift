@@ -53,6 +53,18 @@ SELECT count(*) FROM hd WHERE id > 0;
 VACUUM hd;
 SELECT count(*) AS check_problems FROM sift.check('hd_i', true);
 
+-- A commit that fails after it marked the slot held and before its record (sift.test_dsm_fail names manifest_held) lets go of the hold: the index was not created by the
+-- transaction, so its abort does not mark the slot dead, and a slot left held would never be served again
+INSERT INTO hd SELECT g, g FROM generate_series(2001, 2100) g;
+SET sift.test_dsm_fail = 'manifest_held';
+SELECT pg_temp.state_of($$SELECT sift.col_maintain('hd_i')$$) AS failed_after_hold;
+RESET sift.test_dsm_fail;
+SELECT count(*) FROM hd WHERE id > 0;
+SELECT sift._test_shm_manifest_served('hd_i') AS served_after_failed_hold;
+SELECT sift.col_maintain('hd_i') AS maintain_after_failed_hold;
+SELECT count(*) FROM hd WHERE id > 0;
+SELECT sift._test_shm_manifest_served('hd_i') AS served_after_maintain;
+
 DROP TABLE hd;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

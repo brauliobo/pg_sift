@@ -172,7 +172,7 @@ sift_f2_part_dicts_answer(Relation rel, F2Scan *s, const SiftPartitionEntry *e, 
 	SiftGranuleDict *dicts;
 	bool		answered;
 
-	if (s->part_dict_sink == NULL || s->sink_dict == NULL || s->npreds > 0 || s->bridge != NULL || px != NULL || (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 ||
+	if (s->part_dict_sink == NULL || s->sink_dict == NULL || !sift_f2_scan_whole_parts(s) || px != NULL || (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 ||
 		pin->desc.dv_blk != InvalidBlockNumber || pin->desc.ndead != 0)
 		return false;
 	dicts = palloc0(Max(s->nsink_leaves, 1) * sizeof(SiftGranuleDict));
@@ -196,7 +196,7 @@ sift_f2_zones_answer(Relation rel, F2Scan *s, SiftF2PartPin *pin, const SiftPart
 	SiftF2PartZone *zone;
 	int			nexc;
 
-	if (s->zone_sink == NULL || s->npreds > 0 || s->nsink_leaves == 0 || px != NULL || s->bridge != NULL || d->dv_blk != InvalidBlockNumber || (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA))
+	if (s->zone_sink == NULL || !sift_f2_scan_whole_parts(s) || s->nsink_leaves == 0 || px != NULL || d->dv_blk != InvalidBlockNumber || (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA))
 		return false;
 	(void) sift_f2_pin_exc(rel, pin, &nexc);
 	if (nexc > 0)

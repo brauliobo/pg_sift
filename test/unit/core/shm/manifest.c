@@ -704,6 +704,37 @@ test_hold_same_slot_ignores_drop_fail(void)
 }
 
 static void
+invalidate_meta(void *arg)
+{
+	sift_shm_manifest_invalidate(&((SiftShmIndexMeta *) arg)->locator, false);
+}
+
+/* The abort of a transaction marks the slots of its files dead though the area of their snapshots cannot be attached: nothing is raised, the slot is out of service and keeps its snapshot, which the next writer of the index retires */
+static void
+test_invalidate_unattached_raises_nothing(void)
+{
+	SiftShmIndexMeta m = meta_of(23, 20902, 3);
+	SiftShmIndexMeta out;
+	uint32		before_snaps = pg_atomic_read_u32(&table->snaps_live);
+	bool		raised;
+
+	SIFT_CHECK(published_snap(&m));
+	sift_test_dsm_fail = "manifest_drop_snap";
+	pgshim_error_hook = throw_error;
+	raised = raises(invalidate_meta, &m);
+	pgshim_error_hook = NULL;
+	sift_test_dsm_fail = NULL;
+	SIFT_CHECKF(!raised, "an invalidation that cannot drop the snapshot raises");
+	SIFT_CHECKF(!claim_held(), "an invalidation that cannot drop the snapshot holds claim_lock");
+	SIFT_CHECKF(!sift_shm_manifest_peek(&m.locator, &out), "the slot of an invalidated index is served");
+	SIFT_CHECK(pg_atomic_read_u32(&table->snaps_live) == before_snaps + 1);
+	m.manifest_version = 4;
+	SIFT_CHECK(sift_shm_manifest_publish(&m, NULL));
+	SIFT_CHECKF(pg_atomic_read_u32(&table->snaps_live) == before_snaps, "the next writer retires the snapshot of the dead slot (snaps_live=%u)", pg_atomic_read_u32(&table->snaps_live));
+	sift_shm_manifest_invalidate(&m.locator, false);
+}
+
+static void
 test_hold_evicts_victim_snapshot(void)
 {
 	RelFileLocator target = {.spcOid = 1,.dbOid = 1,.relNumber = 77000};
@@ -813,6 +844,7 @@ main(void)
 	test_build_exit_released();
 	test_failed_drop_releases_claim();
 	test_hold_same_slot_ignores_drop_fail();
+	test_invalidate_unattached_raises_nothing();
 #endif
 	return sift_check_summary();
 }

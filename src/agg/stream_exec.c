@@ -5,6 +5,7 @@
 
 #include <math.h>
 
+#include "agg/batch.h"
 #include "agg/ht/state.h"
 #include "agg/stream_exec.h"
 
@@ -171,7 +172,7 @@ fold_f64(SiftStreamVal *v, double x)
 static void
 fold_i64(SiftStreamVal *v, int64 x)
 {
-	if (v->n++ == 0)
+	if (v->n++ == v->n_nan)
 		v->min = v->max = x;
 	else
 	{
@@ -179,6 +180,13 @@ fold_i64(SiftStreamVal *v, int64 x)
 		v->max = Max(v->max, x);
 	}
 	sift_i128_add(&v->sum, sift_i128_of_i64(x));
+}
+
+static void
+fold_nan(SiftStreamVal *v)
+{
+	v->n++;
+	v->n_nan++;
 }
 
 static void
@@ -192,6 +200,8 @@ fold_slots(SiftStreamGroup *g, const SiftStreamBatch *b, uint32 r)
 			continue;
 		if (v == NULL)
 			g->v[s].n++;
+		else if (sift_vec_nan_at(v, r))
+			fold_nan(&g->v[s]);
 		else if (vec_null(v, r))
 			continue;
 		else if (v->type == SVEC_F64)
