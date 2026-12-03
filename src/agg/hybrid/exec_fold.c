@@ -26,6 +26,7 @@
 
 #include "agg/agg.h"
 #include "agg/hybrid/core.h"
+#include "agg/hybrid/par.h"
 #include "agg/hybrid/state.h"
 #include "agg/engine.h"
 #include "col/am.h"
@@ -55,6 +56,12 @@ typedef struct HybridAggState
 	SiftPageMatch pm;
 	int			pm_word;
 	uint64		pm_bits;
+	HybridAggPar *par;
+	bool		par_bound;
+	bool		par_empty;
+	BlockNumber par_blk_lo;
+	BlockNumber par_blk_hi;
+	bool		par_range_done;
 } HybridAggState;
 
 static void
@@ -496,12 +503,156 @@ agg_run(HybridAggState *st)
 	MemoryContextSwitchTo(old);
 }
 
+static bool
+par_next_sb_range(void *arg, uint32 *lo, uint32 *hi)
+{
+	HybridAggState *st = arg;
+
+	if (st->par_range_done)
+		return false;
+	st->par_range_done = true;
+	*lo = sift_block_sb(st->par_blk_lo);
+	*hi = st->par_blk_hi == InvalidBlockNumber ? UINT32_MAX : sift_block_sb(st->par_blk_hi - 1) + 1;
+	return true;
+}
+
+static bool
+par_iter_hit(void *arg, SiftKey *key, float4 *score)
+{
+	HybridAggState *st = arg;
+	ItemPointerData tid;
+
+	for (;;)
+	{
+		OffsetNumber off;
+
+		while (st->pm_bits == 0)
+		{
+			if (st->pm_word + 1 < SIFT_OFFMASK_WORDS)
+				st->pm_bits = st->pm.offmask[++st->pm_word];
+			else if (sift_iter_next(st->it, &st->pm))
+			{
+				if (st->pm.blk < st->par_blk_lo)
+					continue;
+				if (st->par_blk_hi != InvalidBlockNumber && st->pm.blk >= st->par_blk_hi)
+					return false;
+				st->pm_bits = st->pm.offmask[st->pm_word = 0];
+			}
+			else
+				return false;
+		}
+		off = (OffsetNumber) (st->pm_word * 64 + __builtin_ctzll(st->pm_bits) + 1);
+		st->pm_bits &= st->pm_bits - 1;
+		ItemPointerSet(&tid, st->pm.blk, off);
+		if (st->pm.recheck && !sift_page_sure(&st->pm, off) && !sift_hybrid_recheck_tid(&st->h, &tid))
+			continue;
+		*key = sift_f2_tid(&tid);
+		*score = 0;
+		return true;
+	}
+}
+
+static void
+agg_par_fold_morsel(void *arg, SiftAggGroup *group, BlockNumber blk_lo, BlockNumber blk_hi)
+{
+	HybridAggState *st = arg;
+	HybridState *h = &st->h;
+	EState	   *estate = h->css.ss.ps.state;
+	MemoryContext old = MemoryContextSwitchTo(estate->es_query_cxt);
+
+	if (st->gcx == NULL)
+		st->gcx = sift_mem_allocset_create(estate->es_query_cxt, "sift hybrid agg par fold");
+	if (!st->par_bound)
+	{
+		const SiftAggFoldCol *cols;
+		int			ncols;
+
+		st->par_bound = true;
+		h->par_b_only = true;
+		h->dir = SIFT_HYB_BM25_TO_COL;
+		if (h->adaptive)
+			h->resolved = true;
+		st->reads_score = false;
+		h->scored = false;
+		MemoryContextSwitchTo(st->gcx);
+		st->fold = h->ops->hybrid->fold_begin(st->spec, group, h->heap, h->store_index, estate->es_snapshot, &st->fstats, agg_recheck, st);
+		cols = h->ops->hybrid->fold_cols(st->fold, &ncols);
+		MemoryContextSwitchTo(h->cxt);
+		h->leaves = palloc(Max(ncols, 1) * sizeof(int));
+		for (int c = 0; c < ncols; c++)
+			h->leaves[c] = cols[c].leaf;
+		h->nleaves = ncols;
+		MemoryContextSwitchTo(estate->es_query_cxt);
+		if (!sift_hybrid_bind(h))
+		{
+			st->par_empty = true;
+			h->ops->hybrid->fold_end(st->fold);
+			st->fold = NULL;
+			MemoryContextReset(st->gcx);
+			MemoryContextSwitchTo(old);
+			return;
+		}
+		sift_hybrid_open_visibility(h);
+		st->recheck_all = !sift_hybrid_rows_exact(h);
+		h->store.exact_quals = h->exact_quals;
+		h->run = sift_hybrid_begin(h->cxt, SIFT_HYB_BM25_TO_COL, &h->store, (Size) work_mem * 1024 / 2, vetted_later, h);
+	}
+	else
+	{
+		if (st->par_empty)
+		{
+			MemoryContextSwitchTo(old);
+			return;
+		}
+		MemoryContextSwitchTo(st->gcx);
+		st->fold = h->ops->hybrid->fold_begin(st->spec, group, h->heap, h->store_index, estate->es_snapshot, &st->fstats, agg_recheck, st);
+	}
+	MemoryContextSwitchTo(st->gcx);
+	st->par_blk_lo = blk_lo;
+	st->par_blk_hi = blk_hi;
+	st->par_range_done = false;
+	st->it = sift_iter_begin(h->plan);
+	sift_iter_ranges(st->it, par_next_sb_range, st);
+	st->pm_word = SIFT_OFFMASK_WORDS - 1;
+	st->pm_bits = 0;
+	sift_hybrid_agg_b(h->run, par_iter_hit, st, false, fold_sink, st);
+	sift_iter_end(st->it);
+	st->it = NULL;
+	h->ops->hybrid->fold_end(st->fold);
+	st->fold = NULL;
+	MemoryContextReset(st->gcx);
+	MemoryContextSwitchTo(old);
+}
+
+static void
+agg_par_publish(HybridAggState *st)
+{
+	HybridState *h = &st->h;
+	const SiftHybridStats *hs = h->run != NULL ? &h->run->stats : &h->stats;
+
+	if (st->par != NULL)
+		sift_hybrid_agg_par_publish_hybrid(st->par, hs, h->granules_seen, h->granules_skipped, &st->fstats);
+}
+
 static TupleTableSlot *
 agg_next(ScanState *ss)
 {
 	HybridAggState *st = (HybridAggState *) ss;
 	TupleTableSlot *slot = ss->ss_ScanTupleSlot;
 
+	if (sift_hybrid_agg_par_attached(st->par))
+	{
+		CHECK_FOR_INTERRUPTS();
+		ExecClearTuple(slot);
+		if (!sift_hybrid_agg_par_next(st->par, slot->tts_values, slot->tts_isnull))
+		{
+			agg_par_publish(st);
+			return NULL;
+		}
+		for (int i = st->ngroup; i < slot->tts_tupleDescriptor->natts; i++)
+			slot->tts_isnull[i] = true;
+		return ExecStoreVirtualTuple(slot);
+	}
 	if (!st->ran)
 		agg_run(st);
 	CHECK_FOR_INTERRUPTS();
@@ -548,6 +699,57 @@ agg_begin(CustomScanState *node, EState *estate, int eflags)
 	sift_tupdesc_finalize(st->group_desc);
 	sift_hybrid_open(&st->h, cs, estate, table_open(heap_oid, AccessShareLock));
 	st->h.heap_decide = false;
+	if (cs->scan.plan.parallel_aware)
+		st->par = sift_hybrid_agg_par_new(&st->h, st->spec, st->group_desc, estate->es_query_cxt,
+										  node->ss.ps.ps_ExprContext->ecxt_per_tuple_memory, agg_par_fold_morsel, st);
+}
+
+static Size
+agg_estimate_dsm(CustomScanState *node, ParallelContext *pcxt)
+{
+	HybridAggState *st = (HybridAggState *) node;
+
+	return st->par != NULL ? sift_hybrid_agg_par_estimate(st->par, pcxt) : 0;
+}
+
+static void
+agg_init_dsm(CustomScanState *node, ParallelContext *pcxt, void *coordinate)
+{
+	HybridAggState *st = (HybridAggState *) node;
+
+	if (st->par != NULL)
+		sift_hybrid_agg_par_initialize(st->par, pcxt, coordinate);
+}
+
+static void
+agg_reinit_dsm(CustomScanState *node, ParallelContext *pcxt, void *coordinate)
+{
+	HybridAggState *st = (HybridAggState *) node;
+
+	if (st->par != NULL)
+		sift_hybrid_agg_par_reinitialize(st->par, pcxt, coordinate);
+}
+
+static void
+agg_init_worker(CustomScanState *node, shm_toc *toc, void *coordinate)
+{
+	HybridAggState *st = (HybridAggState *) node;
+
+	(void) toc;
+	if (st->par != NULL)
+		sift_hybrid_agg_par_worker(st->par, coordinate);
+}
+
+static void
+agg_shutdown(CustomScanState *node)
+{
+	HybridAggState *st = (HybridAggState *) node;
+
+	if (st->par != NULL)
+	{
+		agg_par_publish(st);
+		sift_hybrid_agg_par_shutdown(st->par);
+	}
 }
 
 static void
@@ -567,6 +769,11 @@ agg_end(CustomScanState *node)
 	HybridAggState *st = (HybridAggState *) node;
 	Relation	heap = st->h.heap;
 
+	if (st->par != NULL)
+	{
+		agg_par_publish(st);
+		sift_hybrid_agg_par_shutdown(st->par);
+	}
 	sift_hybrid_finish(&st->h);
 	free_groups(st);
 	sift_hybrid_close(&st->h);
@@ -579,13 +786,17 @@ agg_rescan(CustomScanState *node)
 	HybridAggState *st = (HybridAggState *) node;
 	HybridState *h = &st->h;
 
+	sift_hybrid_agg_par_rescan(st->par);
 	sift_hybrid_finish(h);
 	free_groups(st);
 	MemoryContextReset(h->cxt);
 	h->granules_seen = h->granules_skipped = h->parts_skipped = 0;
 	h->empty = false;
 	h->run = NULL;
+	h->par_b_only = false;
 	st->ran = false;
+	st->par_bound = false;
+	st->par_empty = false;
 	st->point_rows = false;
 	st->fstats = (SiftAggScanStats) {0};
 	st->a_stats = (SiftHybridStats) {0};
@@ -598,18 +809,25 @@ agg_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	HybridAggState *st = (HybridAggState *) node;
 	const HybridState *h = &st->h;
 	const SiftHybridStats *b = &h->stats;
+	uint64		chunks = b->chunks,
+				bridge_tids = b->bridge_tids + st->a_stats.bridge_tids,
+				grans_seen = h->granules_seen,
+				grans_skipped = h->granules_skipped,
+				rows_agg = st->fstats.rows,
+				heap_vet_rows = st->fstats.heap_vet_rows;
 
 	sift_hybrid_explain_strategy(h, ancestors, es);
 	if (h->store_index != NULL)
 		ExplainPropertyText("Index", RelationGetRelationName(h->store_index), es);
 	if (!es->analyze)
 		return;
-	ExplainPropertyInteger("Candidate Row Batches", NULL, b->chunks, es);
-	ExplainPropertyInteger("Candidate Tuple IDs", NULL, b->bridge_tids + st->a_stats.bridge_tids, es);
-	ExplainPropertyInteger("Granules Skipped", NULL, h->granules_skipped, es);
-	ExplainPropertyInteger("Granules Considered", NULL, h->granules_seen, es);
-	ExplainPropertyInteger("Rows Aggregated", NULL, st->fstats.rows, es);
-	ExplainPropertyInteger("Rows Checked Against Heap", NULL, st->fstats.heap_vet_rows, es);
+	sift_hybrid_agg_par_explain(st->par, es, &chunks, &bridge_tids, &grans_seen, &grans_skipped, &rows_agg, &heap_vet_rows);
+	ExplainPropertyInteger("Candidate Row Batches", NULL, chunks, es);
+	ExplainPropertyInteger("Candidate Tuple IDs", NULL, bridge_tids, es);
+	ExplainPropertyInteger("Granules Skipped", NULL, grans_skipped, es);
+	ExplainPropertyInteger("Granules Considered", NULL, grans_seen, es);
+	ExplainPropertyInteger("Rows Aggregated", NULL, rows_agg, es);
+	ExplainPropertyInteger("Rows Checked Against Heap", NULL, heap_vet_rows, es);
 	ExplainPropertyBool("Heap Recheck All Candidates", st->recheck_all, es);
 	ExplainPropertyBool("Read Heap Rows Directly", st->point_rows, es);
 	if (es->verbose && st->group != NULL)
@@ -623,6 +841,11 @@ static const CustomExecMethods agg_exec_methods = {
 	.EndCustomScan = agg_end,
 	.ReScanCustomScan = agg_rescan,
 	.ExplainCustomScan = agg_explain,
+	.EstimateDSMCustomScan = agg_estimate_dsm,
+	.InitializeDSMCustomScan = agg_init_dsm,
+	.ReInitializeDSMCustomScan = agg_reinit_dsm,
+	.InitializeWorkerCustomScan = agg_init_worker,
+	.ShutdownCustomScan = agg_shutdown,
 };
 
 static Node *

@@ -170,6 +170,18 @@ sift_hybrid_verify_b(void *arg, ItemPointer tid, bool want_doc, text **doc)
 }
 
 bool
+sift_hybrid_recheck_tid(HybridState *st, ItemPointer tid)
+{
+	MemoryContext old = MemoryContextSwitchTo(st->chunk_cxt);
+	text	   *doc;
+	bool		match = with_text(st, tid, true, &doc) && sift_plan_recheck(st->plan, doc);
+
+	MemoryContextSwitchTo(old);
+	MemoryContextReset(st->chunk_cxt);
+	return match;
+}
+
+bool
 sift_hybrid_next_candidate(void *arg, SiftKey *key, float4 *score)
 {
 	HybridState *st = arg;
@@ -604,9 +616,9 @@ sift_hybrid_bind(HybridState *st)
 	}
 	q = DatumGetTextPP(d);
 	st->chunk_cxt = sift_mem_allocset_create(st->cxt, "sift hybrid chunk");
-	st->ist = sift_state_open(st->text_index, st->cxt);
+	st->ist = st->shared_dir != NULL ? sift_state_open_shared(st->text_index, st->cxt, st->shared_dir) : sift_state_open(st->text_index, st->cxt);
 	st->bound_query = sift_state_query(st->ist, VARDATA_ANY(q), VARSIZE_ANY_EXHDR(q));
-	if (st->adaptive || st->dir != SIFT_HYB_COL_TO_BM25)
+	if (st->adaptive || st->dir != SIFT_HYB_COL_TO_BM25 || st->par_b_only)
 		st->plan = sift_plan_bind(st->ist, &st->bound_query, 1, SIFT_BIND_SCORE);
 	if (!st->or_col_empty)
 		take_hints(st);

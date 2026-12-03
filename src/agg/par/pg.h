@@ -53,6 +53,7 @@ extern const SiftStoreParOps *sift_agg_src_par(const SiftAggScanSrc *src);
 
 extern void sift_agg_par_engine_make(SiftAggParEngine *eng, const SiftAggSpec *spec, MemoryContext cx, MemoryContext tuple_cx, TupleDesc desc, SiftAggParDsmHdr *hdr, const SiftAggScanSrc *sources,
 									struct SiftAggStarRun *star, Snapshot snap);
+extern SiftAggGroup *sift_agg_par_local_group(void *local);
 extern void sift_agg_par_merge_group(SiftAggParRun *r, SiftAggGroup *group);
 extern void sift_agg_par_engine_end(SiftAggParEngine *eng);
 
