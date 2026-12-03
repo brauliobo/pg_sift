@@ -17,6 +17,8 @@
 #include "executor/nodeIndexscan.h"
 #include "nodes/extensible.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/cost.h"
+#include "optimizer/optimizer.h"
 #include "utils/array.h"
 #include "utils/datum.h"
 #include "utils/typcache.h"
@@ -32,6 +34,7 @@
 #include "agg/qual/qual.h"
 #include "agg/scan_src.h"
 #include "agg/scope/scope.h"
+#include "agg/settings.h"
 #include "agg/source_rel.h"
 #include "agg/vexpr.h"
 #include "core/hash.h"
@@ -70,6 +73,7 @@ typedef struct ScopeScanState
 	Oid			key_type;
 	bool		started;
 	bool		parallel_safe;
+	int			par_workers;
 	int			workers;
 	MemoryContext gcx;
 	SiftAggGroup *group;
@@ -124,6 +128,7 @@ scan_begin(CustomScanState *node, EState *estate, int eflags)
 	st->pairs = floatVal(lfourth(first_price));
 	st->join = floatVal(list_nth(first_price, 4));
 	st->parallel_safe = st->nsources == 1 && intVal(list_nth(first_price, 7));
+	st->par_workers = st->parallel_safe && list_length(first_price) > 8 ? intVal(list_nth(first_price, 8)) : 0;
 	forthree(scope, scopes, scan, scans, price, prices)
 		scan_source_begin(&st->sources[foreach_current_index(scope)], &node->ss.ps, lfirst(scope), lfirst(scan), lfirst(price));
 	foreach_ptr(Plan, child, cs->custom_plans)
@@ -626,9 +631,48 @@ member_ndv(const ScopeScanSource *source, AttrNumber hatt)
 	return 0;
 }
 
+#define SCOPE_HASH_MEMBERS_MIN 4096
+
+static bool
+use_hash_filter(const ScopeScanSource *source)
+{
+	const bool	unnest = source->scan_spec->ext != NULL && source->scan_spec->ext->unnest;
+
+	return source->members.n > SCOPE_HASH_MEMBERS_MIN && !source->spec->is_table && !unnest;
+}
+
+static uint64
+weight_capacity(const ScopeScanSource *source)
+{
+	const uint64 n = source->members.n;
+	const bool	unnest = source->scan_spec->ext != NULL && source->scan_spec->ext->unnest;
+
+	return n > 0 && (source->spec->is_table || unnest || use_hash_filter(source) || (!source->spec->once && source->pairs > n)) ?
+		Min(pg_nextpower2_64(2 * n), UINT64CONST(1) << 32) : 0;
+}
+
+static Cost
+source_parallel_body(const ScopeScanState *st, const ScopeScanSource *source, Cost body)
+{
+	double		div;
+
+	if (st->par_workers <= 0 || source->spec->is_table || use_hash_filter(source) ||
+		weight_capacity(source) != 0 || source->nrt != 0 || !sift_parallel_scan)
+		return body;
+	div = (double) st->par_workers;
+	if (parallel_leader_participation)
+	{
+		const double leader = 1.0 - 0.3 * st->par_workers;
+
+		if (leader > 0.0)
+			div += leader;
+	}
+	return Min(body, parallel_setup_cost + body / Max(div, 1.0));
+}
+
 /* The share of the granules a scan of the members of keys reads: those of the keys when the format routes it, else all of them */
 static Cost
-source_price(const ScopeScanSource *source)
+source_price(const ScopeScanState *st, const ScopeScanSource *source)
 {
 	double		share = 1.0,
 				parts = source->parts;
@@ -652,27 +696,7 @@ source_price(const ScopeScanSource *source)
 				share = Min(share, Max(Min((double) source->members.n / ndv, 1.0), 1.0 / (double) total));
 		}
 	}
-	return source->open + share * source->body + parts * source->part_cost + source->out;
-}
-
-#define SCOPE_HASH_MEMBERS_MIN 4096
-
-static bool
-use_hash_filter(const ScopeScanSource *source)
-{
-	const bool	unnest = source->scan_spec->ext != NULL && source->scan_spec->ext->unnest;
-
-	return source->members.n > SCOPE_HASH_MEMBERS_MIN && !source->spec->is_table && !unnest;
-}
-
-static uint64
-weight_capacity(const ScopeScanSource *source)
-{
-	const uint64 n = source->members.n;
-	const bool	unnest = source->scan_spec->ext != NULL && source->scan_spec->ext->unnest;
-
-	return n > 0 && (source->spec->is_table || unnest || use_hash_filter(source) || (!source->spec->once && source->pairs > n)) ?
-		Min(pg_nextpower2_64(2 * n), UINT64CONST(1) << 32) : 0;
+	return source->open + source_parallel_body(st, source, share * source->body) + parts * source->part_cost + source->out;
 }
 
 static Size
@@ -791,7 +815,7 @@ scan_run(ScopeScanState *st, EState *estate)
 		key_members(st, src, estate, scope_keys, n);
 		bytes += member_bytes(src, &src_array_bytes);
 		array_bytes = Max(array_bytes, src_array_bytes);
-		cost += source_price(src);
+		cost += source_price(st, src);
 		pairs = Max(pairs, src->pairs);
 	}
 	StaticAssertDecl(ARR_OVERHEAD_NONULLS(1) == 24, "scope_member_array_max matches ARR_OVERHEAD_NONULLS(1)");

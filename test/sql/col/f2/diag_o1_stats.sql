@@ -2,6 +2,7 @@
 CREATE EXTENSION IF NOT EXISTS dblink;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 
 CREATE FUNCTION stat(n text) RETURNS bigint LANGUAGE sql AS
 $$ SELECT coalesce((SELECT value FROM sift.stats(local => true) WHERE name = n), 0) $$;
@@ -86,6 +87,18 @@ SELECT stat('leaf_stats_checked') > 0 AS leaf_checked,
        stat('leaf_stats_dir_read') > 0 AS leaf_dir_read,
        stat('leaf_stats_built') > 0 AS leaf_built,
        stat('dict_shared_misses') > 0 AS dict_missed;
+
+-- When prior cluster traffic wrapped the shared dict ring, 2-hit ghost admission defers s1's first write;
+-- run a second admission read from a fresh backend so s2 deterministically hits the shared dictionary cache.
+DO $$
+BEGIN
+	IF stat('dict_shared_held') > 0 THEN
+		PERFORM dblink_connect('s1b', format('dbname=%s user=%s', current_database(), current_user));
+		PERFORM dblink_exec('s1b', 'SET client_min_messages = warning; SET max_parallel_workers_per_gather = 0; SET sift.agg_force = on;');
+		PERFORM count(*) FROM dblink('s1b', 'SELECT count(*) FROM (SELECT code, count(*) FROM facts WHERE metrics = 10 GROUP BY code) q') AS t(c bigint);
+		PERFORM dblink_disconnect('s1b');
+	END IF;
+END $$;
 
 -- Second plan in same session: leaf_stats cached, no dir_read or rebuild
 SELECT sift.stats_reset();
