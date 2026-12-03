@@ -420,6 +420,7 @@ col/f2/scope/build.c
 col/f2/scope/build_int.h
 col/f2/scope/cells.c
 col/f2/scope/chunk_pack.c
+col/f2/scope/chunk_part.c
 col/f2/scope/chunk_tree.c
 col/f2/scope/chunk_tree.h
 col/f2/scope/cur.c
@@ -725,6 +726,8 @@ col/f2/cube/record.h
 col/f2/cube/refresh.c
 col/f2/cube/ring_io.c
 col/f2/cube/route.c
+col/f2/cube/route_parts.c
+col/f2/cube/sdict.c
 col/f2/cube/test/ceilings.c
 col/f2/cube/test/core.c
 col/f2/cube/test/delta.c

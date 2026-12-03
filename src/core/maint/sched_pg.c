@@ -151,9 +151,9 @@ host_spawn(Oid db, SiftMaintTicket t)
 }
 
 static bool
-host_defer_cold(void)
+host_defer_cold(Oid db)
 {
-	return sift_pacer_defer(SIFT_TIER_P2, InvalidOid);
+	return sift_pacer_defer_db(db, SIFT_TIER_P2, InvalidOid);
 }
 
 static void

@@ -40,7 +40,8 @@ keys_of(const SiftAggSpec *sp, const int *first, ParShape *sh)
 		has_int |= !sh->ktext[i];
 	}
 	/* Append one hidden key_nulls bitmask word when any integer key is present and fits within max keys. */
-	sh->gs.nk = has_int && sh->nk < SIFT_PAR_GROUP_MAX_KEYS ? sh->nk + 1 : sh->nk;
+	sh->gs.has_knulls = has_int && sh->nk < SIFT_PAR_GROUP_MAX_KEYS;
+	sh->gs.nk = sh->gs.has_knulls ? sh->nk + 1 : sh->nk;
 	sh->gs.str_nulls_last = true;
 	return true;
 }

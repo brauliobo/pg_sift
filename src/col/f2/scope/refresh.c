@@ -122,7 +122,7 @@ static SiftF2ScopeParts *
 refresh_parts(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *cfg, Snapshot snap, SiftScopePairMap *pm, const SiftManifestRead *mr, const SiftScopeMeta *old)
 {
 	SiftF2ScopeParts *p = sift_f2s_parts_new(rel, store, heap, cfg, snap, pm, sift_f2s_parts_in_manifest(mr));
-	uint32		next = (uint32) old->hdr.total_granules;
+	uint64		next = old->hdr.total_granules;
 	SiftGenMap	named;
 
 	sift_f2s_meta_map(old, &named);
@@ -133,8 +133,8 @@ refresh_parts(Relation heap, Relation rel, SiftF2Store *store, const SiftF2Scope
 
 		for (int j = 0; j < np; j++)
 		{
-			uint32		base = next,
-						ngranules,
+			uint64		base = next;
+			uint32		ngranules,
 						at;
 			uint64		nrows;
 
@@ -143,8 +143,15 @@ refresh_parts(Relation heap, Relation rel, SiftF2Store *store, const SiftF2Scope
 				continue;
 			if (sift_f2s_gen_map_find(&named, parts[j].part_gen, &at))
 				base = sift_scope_part_at(old, at, &(SiftScopePartMapEntry) {0})->base_granule_idx;
-			next += base == next ? ngranules : 0;
-			(void) sift_f2s_parts_add(p, &parts[j], mr->entries[k].part_id, base, ngranules);
+			else
+			{
+				if (next > (uint64) UINT32_MAX - ngranules)
+					ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+									errmsg("scope summary granule index exceeds %u limit", UINT32_MAX),
+									errhint("Rebuild the scope summary to compact granule indices.")));
+				next += ngranules;
+			}
+			(void) sift_f2s_parts_add(p, &parts[j], mr->entries[k].part_id, (uint32) base, ngranules);
 		}
 		pfree(parts);
 	}
@@ -166,19 +173,51 @@ sorted_members(int64 *v, uint32 n)
 }
 
 /* The summary after a compaction, pair edits, or both at once: each takes the one pass that rebuilds only the nodes it touches */
-static void
+static bool *
 refresh_object(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, SiftScopePairMap *pm, const SiftF2PartDiff *diff, const SiftConnKeys *changed, const SiftScopeGranSource *src, StringInfo out)
 {
 	SiftScopePartSwap swap = {.old_gens = diff->retired,.nold = diff->nretired,.added = diff->added,.nadded = diff->nadded};
 	SiftScopeDirty *dirty = NULL;
 	const bool	parts = diff->nretired > 0 || diff->nadded > 0;
 	uint32		nd = 0;
+	bool	   *chunk_dirty = NULL;
 
 	if (changed->n > 0)
 	{
 		int64	   *members = memcpy(palloc(changed->n * sizeof(int64)), changed->keys, changed->n * sizeof(int64));
 
 		nd = sift_scope_dirty_fast(old, pm, members, sorted_members(members, changed->n), &dirty);
+		pfree(members);
+	}
+	if (!parts && old->chunk_reader != NULL)
+	{
+		const ScopeChunkReader *ocr = (const ScopeChunkReader *) old->chunk_reader;
+
+		chunk_dirty = palloc0(sizeof(bool) * Max(ocr->hdr.nchunks, 1));
+		for (uint16 c = 0; c < ocr->hdr.nchunks; c++)
+		{
+			const ScopeKeyRangeChunk *ch = &ocr->chunks[c];
+
+			if (ch->key_count == 0 || nd == 0)
+				continue;
+			/* dirty[] is ascending by key; binary search for first key >= ch->key_lo */
+			{
+				uint32		lo = 0,
+							hi = nd;
+
+				while (lo < hi)
+				{
+					uint32		mid = lo + (hi - lo) / 2;
+
+					if (dirty[mid].key < ch->key_lo)
+						lo = mid + 1;
+					else
+						hi = mid;
+				}
+				if (lo < nd && dirty[lo].key <= ch->key_hi)
+					chunk_dirty[c] = true;
+			}
+		}
 	}
 	if (parts && nd > 0)
 	{
@@ -198,12 +237,48 @@ refresh_object(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, SiftSco
 		sift_f2_scope_refreshes.dirty++;
 		SIFT_SCOPE_NOTE("dirty", true);
 	}
+	return chunk_dirty;
 }
 
 static bool
-rebuild_smaller(const SiftF2PartDiff *d)
+rebuild_smaller(const SiftScopeMeta *old, const SiftF2PartDiff *d)
 {
-	return d->added_rows > d->kept_rows;
+	uint32		live_parts = 0,
+				dead_parts = 0;
+	uint64		live_granules = 0,
+				total64 = old->hdr.total_granules;
+	uint64	   *ret_sorted = NULL;
+
+	if (d->added_rows > d->kept_rows)
+		return true;
+	if (d->nretired > 0)
+	{
+		ret_sorted = memcpy(palloc(d->nretired * sizeof(uint64)), d->retired, d->nretired * sizeof(uint64));
+		qsort(ret_sorted, d->nretired, sizeof(uint64), sift_cmp_u64);
+	}
+	for (uint32 e = 0; e < old->hdr.nparts; e++)
+	{
+		SiftScopePartMapEntry pe;
+		const SiftScopePartMapEntry *p = sift_scope_part_at(old, e, &pe);
+		bool		retired = p->part_gen == 0 || (ret_sorted != NULL && bsearch(&p->part_gen, ret_sorted, d->nretired, sizeof(uint64), sift_cmp_u64) != NULL);
+
+		if (retired)
+			dead_parts++;
+		else
+		{
+			live_parts++;
+			live_granules += p->ngranules;
+		}
+	}
+	if (ret_sorted != NULL)
+		pfree(ret_sorted);
+	for (uint32 i = 0; i < d->nadded; i++)
+	{
+		live_parts++;
+		live_granules += d->added[i].ngranules;
+		total64 += d->added[i].ngranules;
+	}
+	return dead_parts > live_parts || total64 > 2 * live_granules || total64 > UINT32_MAX;
 }
 
 /* The pairs whose difference between the first pass of a concurrent build and now gives the members to refresh */
@@ -273,9 +348,14 @@ sift_f2s_refresh_write(Relation heap, Relation rel, SiftF2Store *store, const Si
 	sift_f2s_obj_init(&rebuilt, out.limit);
 	spec.output = &output;
 	spec.scratch = &scratch;
-	refresh_object(old, &spec, pm, diff, changed, &src, NULL);
-	sift_f2s_obj_close(&rebuilt);
-	*ref = sift_f2s_write_object(rel, cfg.ord, &out, output.len, gen, pm->nkeys, (ScopeChunkReader *) old->chunk_reader, NULL);
+	{
+		bool	   *chunk_dirty = refresh_object(old, &spec, pm, diff, changed, &src, NULL);
+
+		sift_f2s_obj_close(&rebuilt);
+		*ref = sift_f2s_write_object(rel, cfg.ord, &out, output.len, gen, pm->nkeys, (ScopeChunkReader *) old->chunk_reader, chunk_dirty);
+		if (chunk_dirty != NULL)
+			pfree(chunk_dirty);
+	}
 	sift_spm_free(pm);
 	MemoryContextDelete(p->gcx);
 	return true;
@@ -326,7 +406,7 @@ refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCf
 		SIFT_SCOPE_NOTE("overlay_skipped", false);
 		return (SiftManifestScopeRef) {0};
 	}
-	if (!known || rebuild_smaller(&diff))
+	if (!known || rebuild_smaller(&old, &diff))
 	{
 		sift_scope_meta_close(&old);
 		return rebuild_full(heap, rel, store, base, mr, snap);

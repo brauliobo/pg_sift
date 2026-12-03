@@ -16,6 +16,13 @@
 
 #define SIFT_DAYBLOCK_LZ4		(UINT8_C(1) << 0)
 
+/* Section footer f[1] & per-node/root offset layout flags (backwards-compatible with 32-bit legacy objects) */
+#define SIFT_SEC_FOOTER_OFF64	(UINT32_C(1) << 0)	/* uint32 hi[count] precedes 16-byte section footer */
+#define SIFT_L1_REL_OFF			(UINT32_C(1) << 5)	/* L1 offsets relative to ((uint64) hi[node_id] << 32) | ref_off */
+#define SIFT_L1_CELL_REL		(UINT32_C(1) << 6)	/* L1 SiftScopeMonthCell.cube_off is block-relative (0-based) */
+#define SIFT_L2_REL_OFF			(UINT32_C(1) << 8)	/* L2 offsets relative to ((reserved1[1] >> 32) << 32) | all_cube_off */
+#define SIFT_L2_CELL_REL		(UINT32_C(1) << 9)	/* L2 SiftScopeMonthCell.cube_off is block-relative (0-based) */
+
 typedef struct SiftScopeDayBlockEntry
 {
 	uint32		key_ord;

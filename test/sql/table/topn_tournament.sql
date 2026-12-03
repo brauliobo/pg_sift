@@ -73,5 +73,59 @@ ROLLBACK;
 
 SELECT 'rollback' AS phase, n, tag, (tn_check(tag, q)).* FROM cases ORDER BY n;
 
+-- 4) Granule pruning on multi-granule sift_table Top-N (both WHERE zone pruning and leading-key theta pruning)
+CREATE TABLE facts_prune (
+	id int NOT NULL,
+	bucket int NOT NULL,
+	val int8 NOT NULL,
+	tag text
+) USING sift_table;
+
+INSERT INTO facts_prune
+SELECT i, (i - 1) / 8192, i::int8 * 10, 't' || (i % 10)
+-- 65,536 rows = 8 full granules (8,192 rows each) so WHERE zone pruning skips whole granules
+FROM generate_series(1, 65536) i;
+
+VACUUM (ANALYZE) facts_prune;
+
+DO $$
+DECLARE
+	j jsonb;
+	pruned_eq bigint;
+	pruned_range bigint;
+	got text;
+	want text;
+BEGIN
+	PERFORM set_config('sift.enable_agg', 'on', true);
+	EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF, FORMAT JSON) ' ||
+			'SELECT id, val, tag FROM facts_prune WHERE bucket = 5 ORDER BY val DESC, id LIMIT 10' INTO j;
+	pruned_eq := coalesce(jsonb_path_query_first(j, '$.**."Granules Pruned"')::bigint, 0);
+	IF pruned_eq <= 0 THEN
+		RAISE EXCEPTION 'expected Granules Pruned > 0 for WHERE equality zone pruning, got %', pruned_eq;
+	END IF;
+
+	EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF, FORMAT JSON) ' ||
+			'SELECT id, val, tag FROM facts_prune WHERE val > 600000 ORDER BY val ASC LIMIT 10' INTO j;
+	pruned_range := coalesce(jsonb_path_query_first(j, '$.**."Granules Pruned"')::bigint, 0);
+	IF pruned_range <= 0 THEN
+		RAISE EXCEPTION 'expected Granules Pruned > 0 for WHERE range + Top-N pruning, got %', pruned_range;
+	END IF;
+
+	EXECUTE 'SELECT md5(string_agg(x::text, E''\n'' ORDER BY x::text)) FROM (SELECT id, val, tag FROM facts_prune WHERE bucket = 5 ORDER BY val DESC, id LIMIT 10) x' INTO got;
+	PERFORM set_config('sift.enable_agg', 'off', true);
+	EXECUTE 'SELECT md5(string_agg(x::text, E''\n'' ORDER BY x::text)) FROM (SELECT id, val, tag FROM facts_prune WHERE bucket = 5 ORDER BY val DESC, id LIMIT 10) x' INTO want;
+	IF got IS DISTINCT FROM want THEN
+		RAISE EXCEPTION 'sift_table pruned Top-N parity mismatch (eq)';
+	END IF;
+
+	PERFORM set_config('sift.enable_agg', 'on', true);
+	EXECUTE 'SELECT md5(string_agg(x::text, E''\n'' ORDER BY x::text)) FROM (SELECT id, val, tag FROM facts_prune WHERE val > 600000 ORDER BY val ASC LIMIT 10) x' INTO got;
+	PERFORM set_config('sift.enable_agg', 'off', true);
+	EXECUTE 'SELECT md5(string_agg(x::text, E''\n'' ORDER BY x::text)) FROM (SELECT id, val, tag FROM facts_prune WHERE val > 600000 ORDER BY val ASC LIMIT 10) x' INTO want;
+	IF got IS DISTINCT FROM want THEN
+		RAISE EXCEPTION 'sift_table pruned Top-N parity mismatch (range)';
+	END IF;
+END $$;
+
 DROP FUNCTION tn_check(text, text);
-DROP TABLE cases, facts;
+DROP TABLE cases, facts, facts_prune;

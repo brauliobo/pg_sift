@@ -207,8 +207,9 @@ sift_f2_build_record_parts(SiftF2Build *bs, int range, const SiftPartDesc *descs
 		MemoryContextSwitchTo(old);
 	}
 	bs->parts_written += nparts;
-	if (bs->fuse != NULL && nparts == 1)
-		sift_f2_scope_fuse_part(bs->fuse, range, bs->splits[range].id, &descs[0]);
+	if (bs->fuse != NULL)
+		for (int i = 0; i < nparts; i++)
+			sift_f2_scope_fuse_part(bs->fuse, range, bs->splits[range].id, &descs[i]);
 }
 
 void
@@ -224,6 +225,9 @@ sift_f2_build_fuse_begin(SiftF2Build *bs)
 	SiftCompactCut cut = sift_f2_rel_cut(bs->f);
 
 	if (cut.epoch_kind != SIFT_EPOCH_NONE && sift_epoch_cut_splits(&cut, &bs->f->spec))
+		return;
+	if (bs->index->rd_index != NULL && !bs->index->rd_index->indisvalid &&
+		!sift_f2_scope_prebuildable(bs->index))
 		return;
 	if (bs->fuse == NULL && sift_f2_scoped(bs->index) && !IsBinaryUpgrade)
 		bs->fuse = sift_f2_scope_fuse_begin(bs->heap, bs->index, bs->ranges, Max(bs->nparticipants, 1));

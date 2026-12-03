@@ -25,6 +25,8 @@ __thread sigjmp_buf *sift_shm_jmp;
 static TimestampTz clock_now = 1000000;
 static int	spawns;
 static int	starved_by_tier[SIFT_TIERS];
+static Oid	deferred_db = InvalidOid;
+static Oid	last_defer_db = InvalidOid;
 static SiftMaintShmem *m;
 
 void sift_horizon_ring_init(SiftStandbyHorizon *r) { memset(r, 0, sizeof(*r)); }
@@ -36,7 +38,7 @@ static int host_pid(void) { return 4242; }
 static bool host_alive(int pid) { return true; }
 static bool host_spawn(Oid db, SiftMaintTicket t) { spawns++; return true; }
 static void host_wake(int procno) {}
-static bool host_defer_cold(void) { return false; }
+static bool host_defer_cold(Oid db) { last_defer_db = db; return OidIsValid(deferred_db) && db == deferred_db; }
 static void host_starved(SiftPacerTier tier, TimestampTz now) { starved_by_tier[tier]++; }
 static bool host_yield(SiftPacerTier tier, TimestampTz now) { return false; }
 static int host_bgw(void) { return 0; }
@@ -54,6 +56,8 @@ fresh(uint32 max_workers)
 	SIFT_CHECK(posix_memalign((void **) &m, PG_CACHE_LINE_SIZE, sizeof(SiftMaintShmem)) == 0);
 	sift_maint_shmem_init(m, 1, max_workers, 1000);
 	spawns = 0;
+	deferred_db = InvalidOid;
+	last_defer_db = InvalidOid;
 	memset(starved_by_tier, 0, sizeof(starved_by_tier));
 }
 
@@ -138,11 +142,71 @@ test_fast_lane_reserved_for_p0_p1(void)
 				"fast-lane worker claims P0 immediately alongside running cold job");
 }
 
+/* Per-DB defer_cold(Oid db): throttling DB 5 defers only DB 5's cold work while DB 6's cold work still runs. */
+static void
+test_per_db_defer_cold_isolation(void)
+{
+	SiftMaintKick k;
+
+	fresh(2);
+	deferred_db = 5;
+	SIFT_CHECK(enq(5, 1, SIFT_MK_TAIL_SHRINK) == SIFT_ENQ_QUEUED);
+	k = sift_maint_kick(m, &host);
+	SIFT_CHECKF(k == SIFT_KICK_DEFERRED && last_defer_db == 5 && spawns == 0,
+				"throttled DB 5 cold work must be deferred by db Oid (k=%d, last_db=%u, spawns=%d)",
+				(int) k, last_defer_db, spawns);
+
+	/* Enqueue cold work on quiet DB 6: launcher skips deferred DB 5 and spawns for DB 6. */
+	SIFT_CHECK(enq(6, 2, SIFT_MK_TAIL_SHRINK) == SIFT_ENQ_QUEUED);
+	k = sift_maint_kick(m, &host);
+	SIFT_CHECKF(k == SIFT_KICK_SPAWNED && spawns == 1 && last_defer_db == 6,
+				"quiet DB 6 cold work must still spawn while DB 5 is deferred (k=%d, spawns=%d, last_db=%u)",
+				(int) k, spawns, last_defer_db);
+}
+
+/* Unserved-DB P0 preemption: neither an aged lower-tier job on an unserved DB nor a lower-tier unserved DB
+ * may suppress note_starved(SIFT_TIER_P0) when a P0 claim waits behind a lower-tier claim. */
+static void
+test_unserved_db_p0_preemption(void)
+{
+	SiftMaintTicket t;
+	SiftMaintClaim c;
+
+	/* Case 1: DB 5 runs P1 (max_workers=1); unserved DB 6 has aged P2 AND fresh P0 -> must starve P0, not P2! */
+	fresh(1);
+	t = sift_maint_worker_reserve(m, &host, 5);
+	SIFT_CHECK(t.worker >= 0 && sift_maint_worker_started(m, t, 5, 4242, 1));
+	SIFT_CHECK(enq(5, 1, SIFT_MK_COMPACT_PART) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.tier == SIFT_TIER_P1);
+	SIFT_CHECK(enq(6, 1, SIFT_MK_TAIL_SHRINK) == SIFT_ENQ_QUEUED);
+	clock_now += (SIFT_MAINT_STARVED_NAPS + 2) * (TimestampTz) m->naptime_ms * 1000;
+	SIFT_CHECK(enq(6, 2, SIFT_MK_SLAB_FLUSH) == SIFT_ENQ_QUEUED);
+	(void) sift_maint_kick(m, &host);
+	SIFT_CHECKF(starved_by_tier[SIFT_TIER_P0] > 0,
+				"unserved DB 6 P0 alongside aged P2 must call note_starved(P0) (got P0=%d, P2=%d)",
+				starved_by_tier[SIFT_TIER_P0], starved_by_tier[SIFT_TIER_P2]);
+
+	/* Case 2: DB 5 runs P1 (max_workers=1); served DB 5 has P0 AND unserved DB 7 has P2 -> must starve P0! */
+	fresh(1);
+	t = sift_maint_worker_reserve(m, &host, 5);
+	SIFT_CHECK(t.worker >= 0 && sift_maint_worker_started(m, t, 5, 4242, 1));
+	SIFT_CHECK(enq(5, 1, SIFT_MK_COMPACT_PART) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.tier == SIFT_TIER_P1);
+	SIFT_CHECK(enq(7, 1, SIFT_MK_TAIL_SHRINK) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(enq(5, 2, SIFT_MK_SLAB_FLUSH) == SIFT_ENQ_QUEUED);
+	(void) sift_maint_kick(m, &host);
+	SIFT_CHECKF(starved_by_tier[SIFT_TIER_P0] > 0,
+				"served DB 5 P0 alongside unserved DB 7 P2 must call note_starved(P0) (got P0=%d)",
+				starved_by_tier[SIFT_TIER_P0]);
+}
+
 int
 main(void)
 {
 	test_p0_signals_yield_when_db_busy();
 	test_fast_lane_reserved_for_p0_p1();
+	test_per_db_defer_cold_isolation();
+	test_unserved_db_p0_preemption();
 	free(m);
 	return sift_check_summary();
 }

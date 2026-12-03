@@ -240,6 +240,9 @@ typedef struct EmSecCur
 	uint32		buf_at;
 	uint32		buf_n;
 	SiftScopeEntityMonthEntry buf[EM_SEC_BATCH];
+	const int64 *drop_ents;
+	uint32		ndrop;
+	uint32		drop_pos;
 	EmKey		k;
 	SiftScopeEntityMonthEntry cur;
 	bool		valid;
@@ -249,21 +252,30 @@ static void
 em_seccur_next(EmSecCur *c)
 {
 	c->valid = false;
-	if (c->pos >= c->hdr.nentries)
-		return;
-	if (c->buf_at >= c->buf_n)
+	while (c->pos < c->hdr.nentries)
 	{
-		uint32		take = Min((uint32) EM_SEC_BATCH, c->hdr.nentries - c->pos);
+		if (c->buf_at >= c->buf_n)
+		{
+			uint32		take = Min((uint32) EM_SEC_BATCH, c->hdr.nentries - c->pos);
 
-		sift_scope_bytes_read(c->sec, c->hdr.entries_off + (uint64) c->pos * sizeof(SiftScopeEntityMonthEntry),
-							  (uint64) take * sizeof(SiftScopeEntityMonthEntry), c->buf);
-		c->buf_at = 0;
-		c->buf_n = take;
+			sift_scope_bytes_read(c->sec, c->hdr.entries_off + (uint64) c->pos * sizeof(SiftScopeEntityMonthEntry),
+								  (uint64) take * sizeof(SiftScopeEntityMonthEntry), c->buf);
+			c->buf_at = 0;
+			c->buf_n = take;
+		}
+		c->cur = c->buf[c->buf_at++];
+		c->pos++;
+		if (c->drop_ents != NULL)
+		{
+			while (c->drop_pos < c->ndrop && c->drop_ents[c->drop_pos] < c->cur.entity_id)
+				c->drop_pos++;
+			if (c->drop_pos < c->ndrop && c->drop_ents[c->drop_pos] == c->cur.entity_id)
+				continue;
+		}
+		c->k = (EmKey) {c->cur.entity_id, c->cur.month_id, c->cur.is_excl};
+		c->valid = true;
+		return;
 	}
-	c->cur = c->buf[c->buf_at++];
-	c->pos++;
-	c->k = (EmKey) {c->cur.entity_id, c->cur.month_id, c->cur.is_excl};
-	c->valid = true;
 }
 
 static void
@@ -304,9 +316,10 @@ em_secheap_push(uint32 *heap, uint32 *hsize, uint32 id, const EmSecCur *cur)
 	heap[pos] = id;
 }
 
-/* Single k-way min-heap streaming merge of nsecs sorted SEC_SCOPE_ENTITY_MONTH sections */
-void
-sift_em_merge_sections(const SiftScopeSection *secs, uint32 nsecs, SiftScopeWrite *out)
+/* Shared k-way min-heap streaming merge; when drop_ents != NULL, entries of secs[0] matching sorted drop_ents are skipped */
+static void
+em_merge_sections_impl(const SiftScopeSection *secs, uint32 nsecs,
+					   const int64 *drop_ents, uint32 ndrop, SiftScopeWrite *out)
 {
 	EmSecCur   *cur;
 	uint32	   *heap;
@@ -322,6 +335,11 @@ sift_em_merge_sections(const SiftScopeSection *secs, uint32 nsecs, SiftScopeWrit
 		if (secs[s].len == 0 || !em_open_sec_hdr(&secs[s], &cur[s].hdr) || cur[s].hdr.nentries == 0)
 			continue;
 		cur[s].sec = &secs[s];
+		if (s == 0 && drop_ents != NULL && ndrop > 0)
+		{
+			cur[s].drop_ents = drop_ents;
+			cur[s].ndrop = ndrop;
+		}
 		em_seccur_next(&cur[s]);
 		if (cur[s].valid)
 			em_secheap_push(heap, &hsize, s, cur);
@@ -338,6 +356,8 @@ sift_em_merge_sections(const SiftScopeSection *secs, uint32 nsecs, SiftScopeWrit
 		uint32		s0 = heap[0];
 		EmKey		best = cur[s0].k;
 		SiftScopeEntityMonthEntry e0 = cur[s0].cur;
+
+		CHECK_FOR_INTERRUPTS();
 
 		em_seccur_next(&cur[s0]);
 		if (cur[s0].valid)
@@ -406,4 +426,25 @@ sift_em_merge_sections(const SiftScopeSection *secs, uint32 nsecs, SiftScopeWrit
 	sift_em_out_free(&eo);
 	pfree(heap);
 	pfree(cur);
+}
+
+/* Single k-way min-heap streaming merge of nsecs sorted SEC_SCOPE_ENTITY_MONTH sections */
+void
+sift_em_merge_sections(const SiftScopeSection *secs, uint32 nsecs, SiftScopeWrite *out)
+{
+	em_merge_sections_impl(secs, nsecs, NULL, 0, out);
+}
+
+/* Streaming merge of old_sec (excluding sorted entity_ids in drop_ents) with extras[0..nextras) */
+void
+sift_em_merge_filtered(const SiftScopeSection *old_sec, const int64 *drop_ents, uint32 ndrop,
+					   const SiftScopeSection *extras, uint32 nextras, SiftScopeWrite *out)
+{
+	SiftScopeSection *all = palloc(sizeof(SiftScopeSection) * (nextras + 1));
+
+	all[0] = old_sec != NULL ? *old_sec : (SiftScopeSection) {0};
+	for (uint32 i = 0; i < nextras; i++)
+		all[i + 1] = extras[i];
+	em_merge_sections_impl(all, nextras + 1, drop_ents, ndrop, out);
+	pfree(all);
 }

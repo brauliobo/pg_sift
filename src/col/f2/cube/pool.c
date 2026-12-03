@@ -264,11 +264,20 @@ sift_scpool_close(SiftScopePool *p)
 		p->bytes = (StringInfoData) {0};
 	}
 	if (p->blk_off != NULL)
+	{
 		pfree(p->blk_off);
+		p->blk_off = NULL;
+	}
 	if (p->blk_flags != NULL)
+	{
 		pfree(p->blk_flags);
+		p->blk_flags = NULL;
+	}
 	if (p->wbuf != NULL)
+	{
 		pfree(p->wbuf);
+		p->wbuf = NULL;
+	}
 	for (uint32 i = 0; i < SIFT_SCPOOL_CACHE_SLOTS; i++)
 	{
 		if (p->rbuf[i] != NULL)

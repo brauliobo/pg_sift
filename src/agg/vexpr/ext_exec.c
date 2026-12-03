@@ -775,7 +775,7 @@ vx_ext_str_match(MemoryContext bcx, const SiftVec *a, const SiftVexprPat *pat, u
 	const int	nw = AK_NW(n);
 	const uint64 tail = AK_TAIL(n);
 	const bool	neg = (flags & VOP_FLAG_NEGATE) != 0;
-	regex_t    *re = pat->is_regex ? RE_compile_and_cache(pat->pat_text, pat->cflags, pat->collid) : NULL;
+	regex_t    *re = NULL;
 	MemoryContext old = MemoryContextSwitchTo(bcx);
 
 	for (int w = 0; w < nw; w++)
@@ -793,12 +793,18 @@ vx_ext_str_match(MemoryContext bcx, const SiftVec *a, const SiftVexprPat *pat, u
 			const uint32 slen = av[row].len;
 			bool		hit;
 
-			if (re != NULL)
+			if (pat->is_regex)
 			{
 				pg_wchar	wstack[512];
-				pg_wchar   *wbuf = slen < 512 ? wstack : palloc((size_t) (slen + 1) * sizeof(pg_wchar));
-				int			wlen = pg_mb2wchar_with_len(s, wbuf, (int) slen);
-				int			rc = pg_regexec(re, wbuf, (size_t) wlen, 0, NULL, 0, NULL, 0);
+				pg_wchar   *wbuf;
+				int			wlen;
+				int			rc;
+
+				if (re == NULL)
+					re = RE_compile_and_cache(pat->pat_text, pat->cflags, pat->collid);
+				wbuf = slen < 512 ? wstack : palloc((size_t) (slen + 1) * sizeof(pg_wchar));
+				wlen = pg_mb2wchar_with_len(s, wbuf, (int) slen);
+				rc = pg_regexec(re, wbuf, (size_t) wlen, 0, NULL, 0, NULL, 0);
 
 				if (wbuf != wstack)
 					pfree(wbuf);

@@ -178,6 +178,26 @@ atomic_sub_sat(pg_atomic_uint64 *v, Size bytes)
 		;
 }
 
+static void
+fixed_add_on(SiftShmLedger *l, SiftShmPoolId pool, Size bytes)
+{
+	if (l == NULL || pool >= SIFT_SHM_NPOOL || bytes == 0)
+		return;
+	pg_atomic_fetch_add_u64(&l->fixed_total, bytes);
+	note_peak(&l->pool[pool].peak_bytes,
+			  pg_atomic_read_u64(&l->pool[pool].bytes_used) +
+			  pg_atomic_add_fetch_u64(&l->pool[pool].fixed_bytes, bytes));
+}
+
+static void
+fixed_sub_on(SiftShmLedger *l, SiftShmPoolId pool, Size bytes)
+{
+	if (l == NULL || pool >= SIFT_SHM_NPOOL || bytes == 0)
+		return;
+	atomic_sub_sat(&l->pool[pool].fixed_bytes, bytes);
+	atomic_sub_sat(&l->fixed_total, bytes);
+}
+
 void
 sift_shm_fixed_prepare(void)
 {
@@ -187,31 +207,30 @@ sift_shm_fixed_prepare(void)
 void
 sift_shm_fixed_add(SiftShmPoolId pool, Size bytes)
 {
-	SiftShmLedger *l;
-
 	if (pool >= SIFT_SHM_NPOOL || bytes == 0)
 		return;
-	l = ledger_get();
-	if (l == NULL)
-		return;
-	pg_atomic_fetch_add_u64(&l->fixed_total, bytes);
-	note_peak(&l->pool[pool].peak_bytes,
-			  pg_atomic_read_u64(&l->pool[pool].bytes_used) +
-			  pg_atomic_add_fetch_u64(&l->pool[pool].fixed_bytes, bytes));
+	fixed_add_on(ledger_get(), pool, bytes);
 }
 
 void
 sift_shm_fixed_sub(SiftShmPoolId pool, Size bytes)
 {
-	SiftShmLedger *l;
-
 	if (pool >= SIFT_SHM_NPOOL || bytes == 0)
 		return;
-	l = ledger_get();
-	if (l == NULL)
-		return;
-	atomic_sub_sat(&l->pool[pool].fixed_bytes, bytes);
-	atomic_sub_sat(&l->fixed_total, bytes);
+	fixed_sub_on(ledger_get(), pool, bytes);
+}
+
+/* Lock-safe variants called under AddinShmemInitLock after sift_shm_fixed_prepare(): never call sift_dsm_try(). */
+void
+sift_shm_fixed_add_locked(SiftShmPoolId pool, Size bytes)
+{
+	fixed_add_on(ledger, pool, bytes);
+}
+
+void
+sift_shm_fixed_sub_locked(SiftShmPoolId pool, Size bytes)
+{
+	fixed_sub_on(ledger, pool, bytes);
 }
 
 static bool

@@ -75,8 +75,8 @@ unnamed_written(Relation rel)
 }
 
 /* The part a summary is kept in: one section, the object (written through BAS_BULKWRITE ring to avoid shared_buffers pollution) */
-static SiftManifestScopeRef
-write_summary(Relation rel, int ord, const SiftSecInput *sec, uint64 gen, uint32 nkeys)
+SiftManifestScopeRef
+sift_f2s_write_summary(Relation rel, int ord, const SiftSecInput *sec, uint64 gen, uint32 nkeys)
 {
 	SiftPartIn	in = {.part_id = 0,.part_gen = gen,.level = 0,.ncols = 0,.flags = SIFT_PART_FLAG_SCOPE,.nrows = nkeys,.ngranules = 0,.granule_rows = SIFT_GRANULE_ROWS,
 	.min_xid = sift_xid_to_fxid(FrozenTransactionId),.max_xid = sift_xid_to_fxid(FrozenTransactionId),.sections = sec,.nsections = 1,.inline_extent_cap = -1,.bulk_tail = true};
@@ -206,7 +206,7 @@ sift_f2s_write_object(Relation rel, int ord, ScopeObjectOutput *obj, uint64 len,
 		section.data = packed.bytes.data;
 		section.len = packed.bytes.len;
 	}
-	ref = write_summary(rel, ord, &section, gen, nkeys);
+	ref = sift_f2s_write_summary(rel, ord, &section, gen, nkeys);
 	if (packed.file != NULL)
 		BufFileClose(packed.file);
 	else
@@ -683,7 +683,7 @@ sift_f2_scope_move(Relation rel, int ord)
 		input.fill = copy_summary;
 		input.fill_arg = &copy;
 	}
-	ref = write_summary(rel, ord, &input, sift_manifest_new_gen(rel, 1), (uint32) part->hdr.nrows);
+	ref = sift_f2s_write_summary(rel, ord, &input, sift_manifest_new_gen(rel, 1), (uint32) part->hdr.nrows);
 	sift_f2s_commit_scopes(rel, &mr, &ref, 1);
 }
 

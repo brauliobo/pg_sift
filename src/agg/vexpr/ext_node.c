@@ -99,8 +99,6 @@ make_pat(MemoryContext keep, const Const *k, bool is_regex, bool icase, Oid coll
 	if (is_regex)
 	{
 		pat->cflags = REG_ADVANCED | (icase ? REG_ICASE : 0);
-		/* Validate pattern syntax at compile time so invalid regexes behave identically */
-		RE_compile_and_cache(pat->pat_text, pat->cflags, collid);
 	}
 	else
 	{
@@ -114,8 +112,9 @@ make_pat(MemoryContext keep, const Const *k, bool is_regex, bool icase, Oid coll
 		if (pat->shape != SIFT_LIKE_OTHER)
 		{
 			bool		high = sift_like_has_high(lit, litlen);
+			bool		det = !OidIsValid(collid) || sift_collation_deterministic(collid);
 
-			pat->ascii_fast = !icase || (!high && (pat->c_ctype || vx_ext_collation_ascii_lower(collid)));
+			pat->ascii_fast = det && (!icase || (!high && (pat->c_ctype || vx_ext_collation_ascii_lower(collid))));
 			if (pat->ascii_fast)
 			{
 				if (icase)
@@ -148,6 +147,8 @@ match_op_node(SiftVexprAstCtx *ac, const OpExpr *op, bool is_regex, bool icase, 
 	if ((a = ac->conv_fn(ac->comp, l)) == NULL || a->type != SVEC_STRVIEW)
 		return NULL;
 	if (is_regex && !OidIsValid(op->inputcollid))
+		return NULL;
+	if (OidIsValid(op->inputcollid) && !sift_collation_deterministic(op->inputcollid))
 		return NULL;
 	n = ext_node_new(ac, SVX_STR_MATCH, SVEC_BOOL);
 	n->args[n->nargs++] = a;

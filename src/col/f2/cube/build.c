@@ -95,6 +95,9 @@ sift_scope_build_begin(const SiftScopeBuildSpec *spec, SiftScopePairMap *pm)
 		}
 		MemoryContextSwitchTo(old);
 	}
+	b->reset_cb.func = sift_scope_build_reset_cb;
+	b->reset_cb.arg = b;
+	MemoryContextRegisterResetCallback(cx, &b->reset_cb);
 	sift_sdict_init(&b->dict, cx);
 	return b;
 }
@@ -269,7 +272,8 @@ node_append(SiftScopeBuild *b, const NodeRec *n)
 	if (b->nnodes == b->capnodes)
 	{
 		b->capnodes = b->capnodes == 0 ? 64 : b->capnodes * 2;
-		b->nodes = b->nodes == NULL ? palloc(b->capnodes * sizeof(NodeRec)) : repalloc(b->nodes, b->capnodes * sizeof(NodeRec));
+		/* check-memory: allow L1 node directory may exceed 1 GiB at large key/granule scale */
+		b->nodes = b->nodes == NULL ? MemoryContextAllocHuge(CurrentMemoryContext, (Size) b->capnodes * sizeof(NodeRec)) : repalloc_huge(b->nodes, (Size) b->capnodes * sizeof(NodeRec));
 	}
 	b->nodes[b->nnodes++] = *n;
 }
@@ -730,10 +734,6 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 			uint64		off = b->l0pool.len;
 			SiftScopeL0SliceEntry e = {gidx, s->n, 0, 0, thin.has_time ? thin.time_min : 0, thin.has_time ? thin.time_max : 0};
 
-			if (off > UINT32_MAX)
-				ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-								errmsg("scope summary level-0 slice pool exceeds 4 GiB offset limit"),
-								errhint("Use fewer keys per member or cluster the scope.")));
 			initStringInfo(&sb);
 			sift_scube_write(&sb, &thin);
 			e.cube_off = (uint32) off;
@@ -941,13 +941,6 @@ sift_scope_build_on_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, u
 }
 
 void
-sift_scope_build_pass2(SiftScopeBuild *b, const SiftScopeGranSource *src)
-{
-	for (uint32 g = 0; g < b->total_granules; g++)
-		sift_scope_build_on_granule(b, src, g);
-}
-
-void
 sift_scope_build_note_homes(SiftScopeBuild *b, const SiftScopeGranSource *src, const uint32 *gidx, uint32 n)
 {
 	IN_BUILD(b);
@@ -969,6 +962,13 @@ sift_scope_build_note_homes(SiftScopeBuild *b, const SiftScopeGranSource *src, c
 }
 
 void
+sift_scope_build_pass2(SiftScopeBuild *b, const SiftScopeGranSource *src)
+{
+	for (uint32 g = 0; g < b->total_granules; g++)
+		sift_scope_build_on_granule(b, src, g);
+}
+
+void
 sift_scope_build_pass_list(SiftScopeBuild *b, const SiftScopeGranSource *src, const uint32 *gidx, uint32 n)
 {
 	for (uint32 i = 0; i < n; i++)
@@ -977,7 +977,3 @@ sift_scope_build_pass_list(SiftScopeBuild *b, const SiftScopeGranSource *src, co
 		sift_scope_build_on_granule(b, src, gidx[i]);
 	}
 }
-
-/*
- * Section 3 (sift_scope_build_end) lives in col/f2/cube/build_end.c.
- */

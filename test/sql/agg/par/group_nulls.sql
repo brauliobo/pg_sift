@@ -80,5 +80,27 @@ INSERT INTO cases (tag, q) VALUES
 
 SELECT n, tag, (par_check(tag, q)).* FROM cases ORDER BY n;
 
+-- Non-final int8 GROUP BY key containing both INT64_MAX and NULL under ORDER BY k1, k2 LIMIT k:
+-- pgk_cmp must distinguish key 0's NULL bit before comparing key 1.
+CREATE TABLE facts_i64 (
+	k1 int8,
+	k2 int4
+) WITH (autovacuum_enabled = false);
+
+INSERT INTO facts_i64
+SELECT
+	CASE WHEN i % 2 = 0 THEN 9223372036854775807::int8 ELSE NULL END,
+	CASE WHEN i % 2 = 0 THEN 1000 + ((i / 2) % 300) ELSE ((i / 2) % 300) END
+-- 160K rows (~20 granules) crosses the compute-thread parallel grouped Top-K threshold
+FROM generate_series(1, 160000) i;
+
+CREATE INDEX facts_i64_col ON facts_i64 USING sift_col (k1, k2);
+VACUUM (FREEZE, ANALYZE) facts_i64;
+
+SELECT tag, (par_check(tag, q)).* FROM (VALUES
+	('topk_i64max_vs_null_by_key',   'SELECT k1, k2, count(*) AS c FROM facts_i64 GROUP BY k1, k2 ORDER BY k1, k2 LIMIT 15'),
+	('topk_i64max_vs_null_by_count', 'SELECT k1, k2, count(*) AS c FROM facts_i64 GROUP BY k1, k2 ORDER BY c DESC, k1, k2 LIMIT 15')
+) AS v(tag, q);
+
 DROP FUNCTION par_check(text, text);
-DROP TABLE cases, facts;
+DROP TABLE cases, facts, facts_i64;

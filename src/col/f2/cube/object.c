@@ -11,132 +11,40 @@
 
 #include "col/codec/codec.h"
 #include "col/compress.h"
+#include "col/f2/cube/emit_stream.h"
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/wire.h"
 
 /* ---------------------------------------------------------------------------
- * 1. Canonical dictionary
+ * 1. 64-bit Layer B offset helpers (SIFT_SMETA_OFF64; legacy 32-bit compatible)
  * ------------------------------------------------------------------------- */
 
-void
-sift_sdict_init(SiftScopeDict *d, MemoryContext mcxt)
+uint64
+sift_scope_l0_cube_off(const SiftScopeMeta *m, uint32 slice_id, const SiftScopeL0SliceEntry *slice)
 {
-	memset(d, 0, sizeof(*d));
-	d->mcxt = mcxt;
+	if (m->l0_off64)
+	{
+		const uint64 hi_off = m->slices_off + (uint64) m->hdr.nl0_slices * sizeof(SiftScopeL0SliceEntry);
+		uint32		hi = 0;
+
+		sift_scope_bytes_read(&m->l0, hi_off + (uint64) slice_id * sizeof(uint32), sizeof(hi), &hi);
+		return ((uint64) hi << 32) | slice->cube_off;
+	}
+	return (uint64) slice->cube_off;
 }
 
-static void
-sdict_rehash(SiftScopeDict *d, uint32 nslot)
+uint64
+sift_scope_l1_base(const SiftScopeMeta *m, const SiftScopeL1Node *n)
 {
-	if (d->slot != NULL)
-		pfree(d->slot);
-	d->nslot = nslot;
-	d->slot = MemoryContextAllocZero(d->mcxt, sizeof(uint32) * nslot);
-	for (uint32 c = 0; c < d->n; c++)
+	if ((n->flags & SIFT_L1_REL_OFF) != 0)
 	{
-		uint32		h = hash_bytes((const unsigned char *) d->str[c], d->len[c]) & (nslot - 1);
+		const uint64 hi_off = m->nodes_off + (uint64) m->hdr.nl1_nodes * sizeof(SiftScopeL1Node);
+		uint32		hi = 0;
 
-		while (d->slot[h] != 0)
-			h = (h + 1) & (nslot - 1);
-		d->slot[h] = c + 1;
+		sift_scope_bytes_read(&m->l1, hi_off + (uint64) n->node_id * sizeof(uint32), sizeof(hi), &hi);
+		return ((uint64) hi << 32) | n->ref_off;
 	}
-}
-
-uint32
-sift_sdict_intern(SiftScopeDict *d, const char *s, uint32 len)
-{
-	uint32		h;
-
-	if (d->nslot == 0)
-		sdict_rehash(d, 64);
-	h = hash_bytes((const unsigned char *) s, len) & (d->nslot - 1);
-	for (; d->slot[h] != 0; h = (h + 1) & (d->nslot - 1))
-	{
-		uint32		c = d->slot[h] - 1;
-
-		if (d->len[c] == len && memcmp(d->str[c], s, len) == 0)
-			return c;
-	}
-	if (d->n == d->cap)
-	{
-		d->cap = d->cap == 0 ? 64 : d->cap * 2;
-		d->str = d->str == NULL ? MemoryContextAlloc(d->mcxt, d->cap * sizeof(char *)) : repalloc(d->str, d->cap * sizeof(char *));
-		d->len = d->len == NULL ? MemoryContextAlloc(d->mcxt, d->cap * sizeof(uint32)) : repalloc(d->len, d->cap * sizeof(uint32));
-	}
-	d->str[d->n] = MemoryContextAlloc(d->mcxt, len + 1);
-	memcpy(d->str[d->n], s, len);
-	d->len[d->n] = len;
-	d->n++;
-	if (d->n * 2 > d->nslot)
-		sdict_rehash(d, d->nslot * 2);
-	else
-		d->slot[h] = d->n;
-	return d->n - 1;
-}
-
-const char *
-sift_scope_dict_get(const SiftScopeMeta *m, uint32 code, uint32 *len, char **owned)
-{
-	uint32		n;
-	uint64		a,
-				b;
-	const SiftScopeSection *s = &m->dict;
-	bool		wide = (m->hdr.flags & SIFT_SMETA_DICT64) != 0;
-	uint64		off_sz = wide ? sizeof(uint64) : sizeof(uint32);
-
-	sift_scope_bytes_read(s, 0, 4, &n);
-	SIFT_INVARIANT(4 + ((uint64) n + 1) * off_sz <= s->len, "scope object: invalid dictionary size");
-	if (code >= n)
-		return NULL;
-	if (wide)
-	{
-		sift_scope_bytes_read(s, 4 + (uint64) code * sizeof(uint64), sizeof(uint64), &a);
-		sift_scope_bytes_read(s, 4 + ((uint64) code + 1) * sizeof(uint64), sizeof(uint64), &b);
-	}
-	else
-	{
-		uint32		a32,
-					b32;
-
-		sift_scope_bytes_read(s, 4 + (uint64) code * sizeof(uint32), sizeof(uint32), &a32);
-		sift_scope_bytes_read(s, 4 + ((uint64) code + 1) * sizeof(uint32), sizeof(uint32), &b32);
-		a = a32;
-		b = b32;
-	}
-	SIFT_INVARIANT(b >= a && b - a <= UINT32_MAX, "scope object: invalid dictionary offsets");
-	*len = (uint32) (b - a);
-	return sift_scope_bytes_view(s, 4 + ((uint64) n + 1) * off_sz + a, *len, owned);
-}
-
-uint32
-sift_scope_dict_count(const SiftScopeMeta *m)
-{
-	uint32		n = 0;
-
-	if (m->dict.len < 4)
-		return 0;
-	sift_scope_bytes_read(&m->dict, 0, 4, &n);
-	return n;
-}
-
-int64
-sift_scope_dict_find(const SiftScopeMeta *m, const char *s, uint32 len)
-{
-	const uint32 n = sift_scope_dict_count(m);
-
-	for (uint32 code = 0; code < n; code++)
-	{
-		char	   *owned = NULL;
-		uint32		clen = 0;
-		const char *p = sift_scope_dict_get(m, code, &clen, &owned);
-		const bool	match = p != NULL && clen == len && (len == 0 || memcmp(p, s, len) == 0);
-
-		if (owned != NULL)
-			pfree(owned);
-		if (match)
-			return (int64) code;
-	}
-	return -1;
+	return (uint64) n->ref_off;
 }
 
 /* ---------------------------------------------------------------------------
@@ -161,32 +69,50 @@ section_find(const SiftScopeSection *obj, uint64 len, const SiftScopeSecEntry *d
 }
 
 static bool
-footer_read(const SiftScopeSection *s, uint32 *count, uint64 *pool, uint64 rec_size, uint64 *recs_off)
+footer_read(const SiftScopeSection *s, uint32 *count, uint64 *pool, uint64 rec_size, uint64 *recs_off, bool *has_hi)
 {
 	uint32		f[2];
+	uint64		extra;
+	bool		hi;
 
 	if (s->len < 16)
 		return false;
 	sift_scope_bytes_read(s, s->len - 16, 8, f);
 	sift_scope_bytes_read(s, s->len - 8, 8, pool);
 	*count = f[0];
-	if ((uint64) f[0] * rec_size + 16 > s->len || *pool > s->len)
+	hi = (f[1] & SIFT_SEC_FOOTER_OFF64) != 0;
+	extra = hi ? (uint64) f[0] * sizeof(uint32) : 0;
+	if ((uint64) f[0] * rec_size + extra + 16 > s->len || *pool > s->len)
 		return false;
-	*recs_off = s->len - 16 - (uint64) f[0] * rec_size;
+	*recs_off = s->len - 16 - extra - (uint64) f[0] * rec_size;
+	if (has_hi != NULL)
+		*has_hi = hi;
 	return *recs_off >= *pool;
 }
 
 static bool
-footer_open(const SiftScopeSection *s, uint32 expect, uint64 rec_size, uint64 *off, bool lazy)
+footer_open(const SiftScopeSection *s, uint32 expect, uint64 rec_size, uint64 *off, bool lazy, bool expect_hi, bool *out_hi)
 {
 	uint32		cnt;
 	uint64		pool;
+	uint64		extra;
 
 	if (!lazy)
-		return footer_read(s, &cnt, &pool, rec_size, off) && cnt == expect;
-	if (s->len < 16 || (uint64) expect * rec_size + 16 > s->len)
+	{
+		bool		hi = false;
+
+		if (!footer_read(s, &cnt, &pool, rec_size, off, &hi) || cnt != expect)
+			return false;
+		if (out_hi != NULL)
+			*out_hi = hi;
+		return true;
+	}
+	extra = expect_hi ? (uint64) expect * sizeof(uint32) : 0;
+	if (s->len < 16 || (uint64) expect * rec_size + extra + 16 > s->len)
 		return false;
-	*off = s->len - 16 - (uint64) expect * rec_size;
+	*off = s->len - 16 - extra - (uint64) expect * rec_size;
+	if (out_hi != NULL)
+		*out_hi = expect_hi;
 	return true;
 }
 
@@ -384,21 +310,27 @@ sift_scope_meta_open_range(SiftScopeMeta *m, const SiftScopeSection *obj, uint32
 		if (m->nrollups_meta > 0)
 			sift_scope_bytes_read(&m->dims_meta, doff, (uint64) m->nrollups_meta * sizeof(SiftScopeRollupDef), m->rollup_def);
 	}
-	if (!footer_open(&m->l0, m->hdr.nl0_slices, sizeof(SiftScopeL0SliceEntry), &off, lazy))
-		return false;
-	m->slices_off = off;
-	if (m->l0.p != NULL)
-		m->slices = (const SiftScopeL0SliceEntry *) (m->l0.p + off);
-	if (!footer_open(&m->l1, m->hdr.nl1_nodes, sizeof(SiftScopeL1Node), &off, lazy))
-		return false;
-	m->nodes_off = off;
-	if (m->l1.p != NULL)
-		m->nodes = (const SiftScopeL1Node *) (m->l1.p + off);
-	if (!footer_open(&m->l2, m->hdr.nkeys, sizeof(SiftScopeL2Root), &off, lazy))
-		return false;
-	m->roots_off = off;
-	if (m->l2.p != NULL)
-		m->roots = (const SiftScopeL2Root *) (m->l2.p + off);
+	{
+		const bool	l0_hi = (m->hdr.flags & SIFT_SMETA_L0_OFF64) != 0;
+		const bool	l1_hi = (m->hdr.flags & SIFT_SMETA_L1_OFF64) != 0;
+
+		if (!footer_open(&m->l0, m->hdr.nl0_slices, sizeof(SiftScopeL0SliceEntry), &off, lazy, l0_hi, &m->l0_off64))
+			return false;
+		m->slices_off = off;
+		if (m->l0.p != NULL)
+			m->slices = (const SiftScopeL0SliceEntry *) (m->l0.p + off);
+		if (!footer_open(&m->l1, m->hdr.nl1_nodes, sizeof(SiftScopeL1Node), &off, lazy, l1_hi, &m->l1_off64))
+			return false;
+		m->nodes_off = off;
+		if (m->l1.p != NULL)
+			m->nodes = (const SiftScopeL1Node *) (m->l1.p + off);
+		/* L2 never writes a hi[] table (high bits live in SiftScopeL2Root.reserved1[1]); always stays O(1) lazy */
+		if (!footer_open(&m->l2, m->hdr.nkeys, sizeof(SiftScopeL2Root), &off, lazy, false, NULL))
+			return false;
+		m->roots_off = off;
+		if (m->l2.p != NULL)
+			m->roots = (const SiftScopeL2Root *) (m->l2.p + off);
+	}
 	if (m->keydir.len != (uint64) ((m->hdr.nkeys + SIFT_SCOPE_KEY_BLOCK - 1) / SIFT_SCOPE_KEY_BLOCK) * sizeof(int64))
 		return false;
 	for (uint32 i = 0; i < tr.nsec; i++)
@@ -500,10 +432,11 @@ sift_scope_node_refs(const SiftScopeMeta *m, const SiftScopeL1Node *n, SiftScope
 {
 	WireCur		c;
 	int64		prev = 0;
+	uint64		ref_off = sift_scope_l1_base(m, n);
 
 	char *owned;
 
-	wire_cur(&c, sift_scope_bytes_view(&m->l1, n->ref_off, n->ref_len, &owned), n->ref_len);
+	wire_cur(&c, sift_scope_bytes_view(&m->l1, ref_off, n->ref_len, &owned), n->ref_len);
 	for (uint32 i = 0; i < n->nrefs; i++)
 	{
 		uint64		g = wire_get_var(&c);
@@ -575,7 +508,7 @@ sift_bloom_has(const char *bits, uint32 len, int64 member)
 
 /* The exact members of a node: ascending int64 */
 static bool
-sorted_list_has(const SiftScopeSection *s, uint32 off, uint32 n, int64 member)
+sorted_list_has(const SiftScopeSection *s, uint64 off, uint32 n, int64 member)
 {
 	uint32		lo = 0;
 
@@ -599,19 +532,22 @@ sorted_list_has(const SiftScopeSection *s, uint32 off, uint32 n, int64 member)
 bool
 sift_scope_node_has_member(const SiftScopeMeta *m, const SiftScopeL1Node *n, int64 member)
 {
+	uint64		boff;
+
 	if (member < n->member_lo || member > n->member_hi)
 		return false;
 	if (n->bloom_len == 0)
 		return true;
+	boff = (n->flags & SIFT_L1_REL_OFF) != 0 ? sift_scope_l1_base(m, n) + n->bloom_off : (uint64) n->bloom_off;
 	if (n->flags & SIFT_L1_HAS_BLOOM)
-		{
+	{
 		uint32		block = (member_hash(member) >> 32) % (n->bloom_len / 32);
 		char		bits[32];
 
-		sift_scope_bytes_read(&m->l1, n->bloom_off + (uint64) block * sizeof(bits), sizeof(bits), bits);
+		sift_scope_bytes_read(&m->l1, boff + (uint64) block * sizeof(bits), sizeof(bits), bits);
 		return sift_bloom_has(bits, sizeof(bits), member);
 	}
-	return sorted_list_has(&m->l1, n->bloom_off, n->bloom_len / 8, member);
+	return sorted_list_has(&m->l1, boff, n->bloom_len / 8, member);
 }
 
 bool
@@ -679,21 +615,25 @@ bool
 sift_scope_key_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, int32 month, SiftScopeCubeAcc *out)
 {
 	const SiftScopeSection *s = &m->l2;
+	const uint64 base = (r->flags & SIFT_L2_REL_OFF) != 0 ? sift_scope_l2_base(r) : 0;
+	const uint64 cbase = (r->flags & (SIFT_L2_REL_OFF | SIFT_L2_CELL_REL)) != 0 ? sift_scope_l2_base(r) : 0;
 	SiftScopeMonthCell c;
 
 	if (month == SIFT_SCOPE_NO_MONTH)
-		return cube_at(s, r->all_cube_off, r->all_cube_len, out);
-	return month_cell(s, r->month_dir_off, r->nmonths, month, &c) && cube_at(s, c.cube_off, c.cube_len, out);
+		return cube_at(s, (r->flags & SIFT_L2_REL_OFF) != 0 ? base : (uint64) r->all_cube_off, r->all_cube_len, out);
+	return month_cell(s, base + r->month_dir_off, r->nmonths, month, &c) && cube_at(s, cbase + c.cube_off, c.cube_len, out);
 }
 
 bool
 sift_scope_node_cube(const SiftScopeMeta *m, const SiftScopeL1Node *n, int32 month, SiftScopeCubeAcc *out)
 {
+	const uint64 base = (n->flags & SIFT_L1_REL_OFF) != 0 ? sift_scope_l1_base(m, n) : 0;
+	const uint64 cbase = (n->flags & (SIFT_L1_REL_OFF | SIFT_L1_CELL_REL)) != 0 ? sift_scope_l1_base(m, n) : 0;
 	SiftScopeMonthCell c;
 
 	if (month == SIFT_SCOPE_NO_MONTH)
-		return cube_at(&m->l1, n->all_cube_off, n->all_cube_len, out);
-	return month_cell(&m->l1, n->month_dir_off, n->nmonths, month, &c) && cube_at(&m->l1, c.cube_off, c.cube_len, out);
+		return cube_at(&m->l1, base + n->all_cube_off, n->all_cube_len, out);
+	return month_cell(&m->l1, base + n->month_dir_off, n->nmonths, month, &c) && cube_at(&m->l1, cbase + c.cube_off, c.cube_len, out);
 }
 
 bool
@@ -704,7 +644,7 @@ sift_scope_slice_cube(const SiftScopeMeta *m, uint32 slice_id, SiftScopeCubeAcc 
 	if (slice_id >= m->hdr.nl0_slices)
 		return false;
 	slice = sift_scope_slice_at(m, slice_id, &(SiftScopeL0SliceEntry) {0});
-	return cube_at(&m->l0, slice->cube_off, slice->cube_len, out);
+	return cube_at(&m->l0, sift_scope_l0_cube_off(m, slice_id, slice), slice->cube_len, out);
 }
 
 uint32
@@ -775,7 +715,7 @@ sift_scope_key_year_cube(const SiftScopeMeta *m, uint32 key_ord, int32 year, Sif
 	uint64		pool,
 				off;
 
-	if (m->l2_year.len == 0 || !footer_read(&m->l2_year, &cnt, &pool, sizeof(SiftScopeYearCell), &off) || cnt == 0)
+	if (m->l2_year.len == 0 || !footer_read(&m->l2_year, &cnt, &pool, sizeof(SiftScopeYearCell), &off, NULL) || cnt == 0)
 		return false;
 	hi = cnt;
 	while (lo < hi)
@@ -858,7 +798,7 @@ sift_scope_key_dayrange_cube(const SiftScopeMeta *m, uint32 key_ord, int32 lo_da
 	bool		any = false;
 
 	if (lo_day > hi_day || m->dayblocks.len == 0 ||
-		!footer_read(&m->dayblocks, &cnt, &pool, sizeof(SiftScopeDayBlockEntry), &off) || cnt == 0)
+		!footer_read(&m->dayblocks, &cnt, &pool, sizeof(SiftScopeDayBlockEntry), &off, NULL) || cnt == 0)
 		return false;
 	return dayblocks_range_read(&m->dayblocks, off, cnt, key_ord, lo_day, hi_day, out, &any);
 }

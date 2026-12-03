@@ -61,7 +61,7 @@ static int	host_pid(void) { return 4242; }
 static bool host_alive(int pid) { return true; }
 static bool host_spawn(Oid db, SiftMaintTicket t) { return true; }
 static void host_wake(int procno) {}
-static bool host_defer_cold(void) { return false; }
+static bool host_defer_cold(Oid db) { return false; }
 static void host_starved(SiftPacerTier tier, TimestampTz now) {}
 static bool host_yield(SiftPacerTier tier, TimestampTz now) { return false; }
 static int	host_bgw(void) { return 0; }

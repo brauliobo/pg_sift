@@ -1,0 +1,490 @@
+/*
+ * test/unit/col/f2/scope/chunk_reuse.c - Track F2 unit test for key-range-aligned
+ * chunk_dirty reuse + unchanged dict/entity_month/route sub-chunk reuse:
+ *   - Refreshing 1 key (first key or middle key) out of 200 keys copies >= 90% of
+ *     compressed chunks/sub-chunks verbatim from old_ctree (measured via ZSTD compress hooks)
+ *   - Full decoded parity across every key, month, year, dayrange, dict, entity_month, route
+ */
+#define SIFT_TESTING 1
+
+#include "postgres.h"
+
+#include "col/compress.h"
+#include "col/f2/cube/int.h"
+#include "col/f2/scope/chunk_tree.h"
+#include "col/f2/scope/hot_cache.h"
+#include "port/pg_crc32c.h"
+#include "test/common/check.h"
+#include "test/common/pgshim.h"
+
+static uint64 g_zstd_comp_calls;
+static uint64 g_zstd_comp_raw_bytes;
+
+static Size
+counted_colz_compress(int alg, int level, const void *src, Size src_len, void *dst, Size dst_cap)
+{
+	if (alg == SIFT_CC_ALG_ZSTD)
+	{
+		g_zstd_comp_calls++;
+		g_zstd_comp_raw_bytes += (uint64) src_len;
+	}
+	return sift_colz_compress(alg, level, src, src_len, dst, dst_cap);
+}
+
+/* Include chunk_pack.c and pack_par.c with ZSTD compression counter */
+#define sift_colz_compress counted_colz_compress
+#include "col/f2/scope/pack_par.c"
+#include "col/f2/scope/chunk_pack.c"
+#undef sift_colz_compress
+
+volatile sig_atomic_t QueryCancelPending = false;
+volatile sig_atomic_t ProcDiePending = false;
+volatile sig_atomic_t InterruptPending = false;
+int			max_parallel_maintenance_workers = 0;
+int			temp_file_limit = -1;
+
+MemoryContext
+sift_mem_allocset_create(MemoryContext parent, const char *name)
+{
+	return AllocSetContextCreateInternal(parent, name, ALLOCSET_DEFAULT_SIZES);
+}
+
+Size
+sift_mem_budget_bytes(SiftBudgetClass cls, int nparticipants, int noperators)
+{
+	(void) cls;
+	return (Size) (64 << 20) / Max(nparticipants * noperators, 1);
+}
+
+bool
+sift_par_pool_usable(void)
+{
+	return false;
+}
+
+uint32
+sift_crc32c(const void *data, Size len)
+{
+	pg_crc32c	crc;
+
+	INIT_CRC32C(crc);
+	COMP_CRC32C(crc, data, len);
+	FIN_CRC32C(crc);
+	return crc;
+}
+
+uint32
+sift_f2_rel_hash(Relation rel)
+{
+	(void) rel;
+	return 1;
+}
+
+const char *
+sift_scope_hot_sub_get(const ScopeHotSubKey *key, uint32 *len)
+{
+	(void) key;
+	(void) len;
+	return NULL;
+}
+
+bool
+sift_scope_hot_sub_put(const ScopeHotSubKey *key, uint32 relhash, const char *bytes, uint32 len)
+{
+	(void) key;
+	(void) relhash;
+	(void) bytes;
+	(void) len;
+	return false;
+}
+
+typedef struct MockPart
+{
+	SiftPart	part;
+	SiftSecDirEntry sec;
+	const char *data;
+} MockPart;
+
+const SiftSecDirEntry *
+sift_part_section(const SiftPart *part, uint16 tag)
+{
+	const MockPart *mp = (const MockPart *) part;
+
+	return tag == SEC_SCOPE_HDR ? &mp->sec : NULL;
+}
+
+void
+sift_part_read_section_bytes(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec,
+							 uint64 off, uint64 len, void *out)
+{
+	const MockPart *mp = (const MockPart *) part;
+
+	(void) rel;
+	(void) sec;
+	SIFT_CHECK(off + len <= mp->sec.len);
+	memcpy(out, mp->data + off, (size_t) len);
+}
+
+static void
+si_append(void *arg, const void *bytes, uint64 n)
+{
+	appendBinaryStringInfo((StringInfo) arg, bytes, (int) n);
+}
+
+static void
+si_write_at(void *arg, uint64 off, const void *bytes, uint64 n)
+{
+	StringInfo	si = arg;
+
+	memcpy(si->data + off, bytes, (size_t) n);
+}
+
+/* Synthetic multi-key world (200 keys x 24 months + dict + EM + route + dayblocks) */
+#define CR_NKEYS	200U
+#define CR_NMONTHS	24U
+#define CR_DAY_USEC	INT64CONST(86400000000)
+
+typedef struct CrGran
+{
+	uint32		n;
+	int64	   *entities;
+	int64	   *dates;
+	int64	   *metrics;
+	int64	   *dim_codes;
+} CrGran;
+
+typedef struct CrWorld
+{
+	SiftScopeShape shape;
+	CrGran	   *grans;
+	uint32		ngrans;
+	uint32		dmap[16];
+	SiftScopeDictMap dm;
+	int64		bump_key;
+	int64		bump_delta;
+} CrWorld;
+
+static void
+cr_head(void *arg, uint32 gidx, SiftScopeGranHead *h)
+{
+	const CrWorld *w = arg;
+	const CrGran *g = &w->grans[gidx];
+
+	memset(h, 0, sizeof(*h));
+	h->nrows = g->n;
+	h->member.has_min_max = true;
+	h->member.min = g->entities[0];
+	h->member.max = g->entities[g->n - 1];
+	h->time.has_min_max = true;
+	h->time.min = g->dates[0];
+	h->time.max = g->dates[g->n - 1];
+}
+
+static void
+cr_rows(void *arg, uint32 gidx, SiftScopeRows *r, const SiftScopeDictMap **map)
+{
+	CrWorld    *w = arg;
+	const CrGran *g = &w->grans[gidx];
+
+	memset(r, 0, sizeof(*r));
+	r->n = g->n;
+	r->member = g->entities;
+	r->time = g->dates;
+	r->meas[0] = g->metrics;
+	r->dim[0] = g->dim_codes;
+	*map = &w->dm;
+}
+
+static void
+cr_cube(void *arg, uint32 gidx, SiftScopeGranCube *c)
+{
+	CrWorld    *w = arg;
+	SiftScopeRows r;
+	const SiftScopeDictMap *map;
+	SiftScopeCubeAcc *all = palloc0(sizeof(*all));
+	SiftScopeMonthTable *months = palloc0(sizeof(*months));
+
+	cr_rows(arg, gidx, &r, &map);
+	sift_scube_init(all, w->shape);
+	sift_smonth_init(months);
+	for (uint32 i = 0; i < r.n; i++)
+	{
+		sift_scube_add_row(all, &r, i, map);
+		sift_smonth_add_rows(months, w->shape, &r, &i, 1, map);
+	}
+	c->all = all;
+	c->months = months;
+}
+
+static uint32
+cr_tail(void *arg, uint32 gidx, uint32 ring, uint32 max, SiftScopeTail *out)
+{
+	const CrWorld *w = arg;
+	const CrGran *g = &w->grans[gidx];
+	uint32		n = 0;
+
+	(void) ring;
+	for (uint32 i = 0; i < g->n && n < max; i++)
+		out[n++] = (SiftScopeTail) {g->dates[i], (uint16) i};
+	return n;
+}
+
+static uint32
+cr_runs(void *arg, uint32 gidx, SiftEntHome *out)
+{
+	const CrWorld *w = arg;
+	const CrGran *g = &w->grans[gidx];
+
+	out[0] = (SiftEntHome) {g->entities[0], g->entities[0]};
+	return 1;
+}
+
+static void
+build_cr_world(CrWorld *w)
+{
+	memset(w, 0, sizeof(*w));
+	w->shape = (SiftScopeShape) {.nmeas = 1, .ndims = 1};
+	w->ngrans = CR_NKEYS;
+	w->grans = calloc(w->ngrans, sizeof(*w->grans));
+	for (uint32 k = 0; k < CR_NKEYS; k++)
+	{
+		CrGran	   *g = &w->grans[k];
+
+		g->n = CR_NMONTHS * 4;
+		g->entities = calloc(g->n, sizeof(int64));
+		g->dates = calloc(g->n, sizeof(int64));
+		g->metrics = calloc(g->n, sizeof(int64));
+		g->dim_codes = calloc(g->n, sizeof(int64));
+		for (uint32 m = 0; m < CR_NMONTHS; m++)
+		{
+			int64		m0 = sift_scope_month_start((2024 - 2000) * 12 + (int32) m);
+
+			for (uint32 d = 0; d < 4; d++)
+			{
+				uint32		r = m * 4 + d;
+
+				g->entities[r] = (int64) (k + 1);
+				g->dates[r] = m0 + (int64) (d * 5 + 1) * CR_DAY_USEC;
+				g->metrics[r] = (int64) ((k + 1) * 100 + m * 7 + d);
+				g->dim_codes[r] = (int64) ((k + m + d) % 16);
+			}
+		}
+	}
+}
+
+static void
+free_cr_world(CrWorld *w)
+{
+	for (uint32 k = 0; k < w->ngrans; k++)
+	{
+		free(w->grans[k].entities);
+		free(w->grans[k].dates);
+		free(w->grans[k].metrics);
+		free(w->grans[k].dim_codes);
+	}
+	free(w->grans);
+}
+
+static void
+run_one_key_reuse(int64 touch_key, const char *label)
+{
+	CrWorld		w;
+	SiftScopeMemberKey *pairs;
+	SiftScopePairMap *pm;
+	SiftScopeBuildSpec spec = {0};
+	SiftScopeGranSource src;
+	StringInfoData raw1,
+				raw2,
+				packed1,
+				packed2;
+	SiftScopeWrite pw1,
+				pw2;
+	SiftScopeSection sraw1,
+				sraw2;
+	MockPart	mp1 = {0},
+				mp2 = {0};
+	RelationData dummy_rel = {0};
+	SiftScopeMeta m1,
+				m2,
+				m2_ref;
+	ScopeChunkReader *old_ctree;
+	bool	   *chunk_dirty;
+	uint64		full_comp_bytes,
+				refresh_comp_bytes;
+	double		reused_ratio;
+	char		dstrs_buf[16][32];
+	const char *dstrs[16];
+	uint32		dlens[16];
+
+	build_cr_world(&w);
+	pairs = palloc(sizeof(*pairs) * CR_NKEYS);
+	for (uint32 i = 0; i < CR_NKEYS; i++)
+		pairs[i] = (SiftScopeMemberKey) {i + 1, i + 1};
+	pm = sift_spm_build(pairs, CR_NKEYS, false);
+	pfree(pairs);
+
+	for (uint32 i = 0; i < 16; i++)
+	{
+		dlens[i] = (uint32) snprintf(dstrs_buf[i], sizeof(dstrs_buf[i]), "dim_category_%02u", i);
+		dstrs[i] = dstrs_buf[i];
+		w.dmap[i] = i;
+	}
+	w.dm.map[0] = w.dmap;
+	w.dm.nmap[0] = 16;
+
+	spec.shape = w.shape;
+	spec.member_leaf = 0;
+	spec.time_leaf = 1;
+	spec.ntopk_rings = 1;
+	spec.flags = SIFT_SMETA_CLUSTERED_11 | SIFT_SMETA_ENTITY_MONTH;
+	spec.meta_epoch = 1;
+	src = (SiftScopeGranSource) {&w, cr_head, cr_cube, cr_tail, cr_rows, cr_runs};
+
+	/* 1. Full build + pack */
+	initStringInfo(&raw1);
+	{
+		SiftScopeBuild *b = sift_scope_build_begin(&spec, pm);
+
+		sift_scope_build_seed_strs(b, dstrs, dlens, 16);
+		sift_scope_build_add_part(b, 1, w.ngrans);
+		sift_scope_build_pass2(b, &src);
+		sift_scope_build_end(b, &raw1, NULL);
+	}
+	initStringInfo(&packed1);
+	pw1 = (SiftScopeWrite) {.append = si_append, .arg = &packed1, .write_at = si_write_at};
+	sraw1 = (SiftScopeSection) {.p = raw1.data, .len = (uint64) raw1.len};
+	g_zstd_comp_calls = 0;
+	g_zstd_comp_raw_bytes = 0;
+	sift_scope_ctree_pack(&sraw1, &pw1, NULL, NULL);
+	full_comp_bytes = g_zstd_comp_raw_bytes;
+
+	mp1.part.hdr.part_gen = 1;
+	mp1.sec = (SiftSecDirEntry) {.tag = SEC_SCOPE_HDR, .len = (uint64) packed1.len};
+	mp1.data = packed1.data;
+	SIFT_CHECK(sift_scope_ctree_open(&dummy_rel, &mp1.part, &m1, 0));
+	old_ctree = (ScopeChunkReader *) m1.chunk_reader;
+	SIFT_CHECK(old_ctree != NULL && old_ctree->hdr.nchunks >= 8);
+
+	/* 2. Mutate 1 key's metrics (changing cube compressed sizes slightly) and dirty-refresh */
+	{
+		CrGran	   *g = &w.grans[touch_key - 1];
+		SiftScopeDirty dirty = {.key = touch_key, .members = &touch_key, .nmembers = 1};
+
+		for (uint32 i = 0; i < g->n; i++)
+			g->metrics[i] += 1234567 + (int64) (i * 19);
+		spec.meta_epoch = 2;
+		initStringInfo(&raw2);
+		sift_scope_refresh_dirty(&m1, &spec, pm, &dirty, 1, &src, &raw2, NULL);
+	}
+
+	/* Build chunk_dirty[] marking only chunks whose key range covers touch_key */
+	chunk_dirty = palloc0(sizeof(bool) * old_ctree->hdr.nchunks);
+	for (uint16 c = 0; c < old_ctree->hdr.nchunks; c++)
+		if (old_ctree->chunks[c].key_count > 0 &&
+			touch_key >= old_ctree->chunks[c].key_lo &&
+			touch_key <= old_ctree->chunks[c].key_hi)
+			chunk_dirty[c] = true;
+
+	/* 3. Pack raw2 with old_ctree + chunk_dirty and measure ZSTD recompressed bytes */
+	initStringInfo(&packed2);
+	pw2 = (SiftScopeWrite) {.append = si_append, .arg = &packed2, .write_at = si_write_at};
+	sraw2 = (SiftScopeSection) {.p = raw2.data, .len = (uint64) raw2.len};
+	g_zstd_comp_calls = 0;
+	g_zstd_comp_raw_bytes = 0;
+	sift_scope_ctree_pack(&sraw2, &pw2, old_ctree, chunk_dirty);
+	refresh_comp_bytes = g_zstd_comp_raw_bytes;
+	reused_ratio = full_comp_bytes > 0 ? 1.0 - ((double) refresh_comp_bytes / (double) full_comp_bytes) : 0.0;
+
+	fprintf(stderr, "chunk_reuse(%s): nchunks=%u full_comp_bytes=%llu refresh_comp_bytes=%llu reused=%.1f%%\n",
+			label, old_ctree->hdr.nchunks,
+			(unsigned long long) full_comp_bytes, (unsigned long long) refresh_comp_bytes,
+			reused_ratio * 100.0);
+	SIFT_CHECKF(reused_ratio >= 0.90,
+				"%s: 1-key refresh only reused %.1f%% of compressed chunks (want >= 90.0%%; full=%llu, recompressed=%llu)",
+				label, reused_ratio * 100.0,
+				(unsigned long long) full_comp_bytes, (unsigned long long) refresh_comp_bytes);
+
+	/* 4. Open packed2 and verify full decoded parity against flat raw2 across EVERY key */
+	mp2.part.hdr.part_gen = 2;
+	mp2.sec = (SiftSecDirEntry) {.tag = SEC_SCOPE_HDR, .len = (uint64) packed2.len};
+	mp2.data = packed2.data;
+	SIFT_CHECK(sift_scope_ctree_open(&dummy_rel, &mp2.part, &m2, 0));
+	SIFT_CHECK(sift_scope_meta_open(&m2_ref, raw2.data, raw2.len));
+	SIFT_CHECK(m2.hdr.nkeys == CR_NKEYS);
+
+	for (uint32 k = 0; k < CR_NKEYS; k++)
+	{
+		SiftScopeL2Root bp,
+					bf;
+		const SiftScopeL2Root *r_p,
+				   *r_f;
+		SiftScopeCubeAcc c_p,
+					c_f;
+		int32		mo = (2024 - 2000) * 12 + (int32) (k % CR_NMONTHS);
+
+		r_p = sift_scope_l2_find(&m2, (int64) (k + 1), &bp);
+		r_f = sift_scope_l2_find(&m2_ref, (int64) (k + 1), &bf);
+		SIFT_CHECK(r_p != NULL && r_f != NULL);
+		SIFT_CHECK(r_p->row_count == r_f->row_count);
+		SIFT_CHECK(sift_scope_key_cube(&m2, r_p, SIFT_SCOPE_NO_MONTH, &c_p));
+		SIFT_CHECK(sift_scope_key_cube(&m2_ref, r_f, SIFT_SCOPE_NO_MONTH, &c_f));
+		SIFT_CHECK(c_p.row_count == c_f.row_count && c_p.leaf[0].sum == c_f.leaf[0].sum);
+		sift_scube_free(&c_p);
+		sift_scube_free(&c_f);
+		SIFT_CHECK(sift_scope_key_cube(&m2, r_p, mo, &c_p));
+		SIFT_CHECK(sift_scope_key_cube(&m2_ref, r_f, mo, &c_f));
+		SIFT_CHECK(c_p.row_count == c_f.row_count && c_p.leaf[0].sum == c_f.leaf[0].sum);
+		sift_scube_free(&c_p);
+		sift_scube_free(&c_f);
+		SIFT_CHECK(sift_scope_key_year_cube(&m2, k, 2024, &c_p));
+		SIFT_CHECK(sift_scope_key_year_cube(&m2_ref, k, 2024, &c_f));
+		SIFT_CHECK(c_p.row_count == c_f.row_count && c_p.leaf[0].sum == c_f.leaf[0].sum);
+		sift_scube_free(&c_p);
+		sift_scube_free(&c_f);
+	}
+	/* Verify dict, entity_month, route parity */
+	for (uint32 i = 0; i < 16; i++)
+	{
+		char	   *o1 = NULL,
+				   *o2 = NULL;
+		uint32		l1 = 0,
+					l2 = 0;
+		const char *s1 = sift_scope_dict_get(&m2, i, &l1, &o1);
+		const char *s2 = sift_scope_dict_get(&m2_ref, i, &l2, &o2);
+
+		SIFT_CHECK(l1 == l2 && memcmp(s1, s2, l1) == 0);
+		if (o1)
+			pfree(o1);
+		if (o2)
+			pfree(o2);
+	}
+	for (int64 e = 1; e <= CR_NKEYS; e += 19)
+	{
+		int64		h1[4],
+					h2[4];
+		uint32		n1 = 0,
+					n2 = 0;
+
+		SIFT_CHECK(sift_scope_ent_route(&m2, e, h1, 4, &n1) == sift_scope_ent_route(&m2_ref, e, h2, 4, &n2));
+		SIFT_CHECK(n1 == n2 && h1[0] == h2[0]);
+	}
+
+	pfree(chunk_dirty);
+	sift_scope_meta_close(&m2_ref);
+	sift_scope_meta_close(&m2);
+	sift_scope_meta_close(&m1);
+	pfree(packed2.data);
+	pfree(raw2.data);
+	pfree(packed1.data);
+	pfree(raw1.data);
+	sift_spm_free(pm);
+	free_cr_world(&w);
+}
+
+int
+main(void)
+{
+	run_one_key_reuse(1, "touch-first-key");
+	run_one_key_reuse(100, "touch-mid-key");
+	return sift_check_summary();
+}

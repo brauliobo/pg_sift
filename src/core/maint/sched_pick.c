@@ -536,6 +536,7 @@ typedef struct PickCtx
 	const SiftMaintShmem *m;
 	const uint32 *claims;
 	const Oid  *dbs;
+	const SiftMaintDeferDbs *defer;
 	uint32		mask;
 	Oid			db;
 	bool		allow_cold;
@@ -552,6 +553,8 @@ pick_eligible(const PickCtx *ctx, int i)
 
 	if (!sift_maint_runnable(s, ctx->mode == PICK_STARVED ? InvalidOid : ctx->db, ctx->allow_cold, ctx->now) ||
 		stepped(ctx->m, ctx->claims, ctx->mask, s))
+		return false;
+	if (s->tier > SIFT_TIER_P1 && sift_maint_defer_has(ctx->defer, s->db))
 		return false;
 	if (ctx->spawn && (ctx->dbs[db_index(ctx->dbs, s->db)] != InvalidOid || (ctx->mode == PICK_STARVED && s->db == ctx->db)))
 		return false;
@@ -763,7 +766,7 @@ pick_scan_fallback(const PickCtx *ctx)
 }
 
 int
-sift_maint_pick(const SiftMaintShmem *m, Oid db, bool allow_cold, TimestampTz now, PickMode mode)
+sift_maint_pick(const SiftMaintShmem *m, Oid db, bool allow_cold, TimestampTz now, PickMode mode, const SiftMaintDeferDbs *defer)
 {
 	uint32		claims[CLAIM_SLOTS];
 	Oid			dbs[DB_SLOTS];
@@ -773,12 +776,15 @@ sift_maint_pick(const SiftMaintShmem *m, Oid db, bool allow_cold, TimestampTz no
 	uint32		best_score = 0;
 	bool		ok = true;
 
+	if (OidIsValid(db) && mode != PICK_STARVED && sift_maint_defer_has(defer, db))
+		allow_cold = false;
 	if (m->nqueued == 0 || (!allow_cold && m->queued_tier[SIFT_TIER_P0] + m->queued_tier[SIFT_TIER_P1] == 0))
 		return -1;
 
 	ctx.m = m;
 	ctx.claims = claims;
 	ctx.dbs = dbs;
+	ctx.defer = defer;
 	ctx.mask = index_claims(m, claims);
 	ctx.db = db;
 	ctx.allow_cold = allow_cold;
@@ -805,6 +811,14 @@ sift_maint_pick(const SiftMaintShmem *m, Oid db, bool allow_cold, TimestampTz no
 	/* Check delayed slots that are now due. */
 	ok = pick_scan_delay(&ctx, &best, &best_score, &aged);
 
+	/* An unserved P0 claim must not be preempted by an aged lower-tier request on another unserved DB. */
+	if (ok && mode == PICK_UNSERVED && m->queued_tier[SIFT_TIER_P0] > 0)
+	{
+		ok = pick_bucket_best(&ctx, 0, &best, &best_score);
+		if (ok && best >= 0 && m->slot[best].tier == SIFT_TIER_P0)
+			return best;
+	}
+
 	/* For FAIR / UNSERVED / STARVED, find oldest eligible aged slot via ready_age heaps. */
 	if (ok && (mode == PICK_FAIR || ctx.spawn))
 	{
@@ -818,7 +832,8 @@ sift_maint_pick(const SiftMaintShmem *m, Oid db, bool allow_cold, TimestampTz no
 	/* Find best aged-score slot via ready_max + ready_age branch-and-bound. */
 	if (ok)
 	{
-		ok = pick_bucket_best(&ctx, 0, &best, &best_score);
+		if (mode != PICK_UNSERVED || m->queued_tier[SIFT_TIER_P0] == 0)
+			ok = pick_bucket_best(&ctx, 0, &best, &best_score);
 		if (ok && allow_cold)
 		{
 			bool		need_cold = best < 0;
@@ -844,54 +859,6 @@ sift_maint_pick(const SiftMaintShmem *m, Oid db, bool allow_cold, TimestampTz no
 		return d < 0 ? -1 : pick_scan_db_chain(&ctx, d);
 	}
 	return pick_scan_fallback(&ctx);
-}
-
-bool
-sift_maint_has_cold_idx(const SiftMaintShmem *m, Oid db, TimestampTz now)
-{
-	if (m->queued_tier[SIFT_TIER_P2] + m->queued_tier[SIFT_TIER_P3] == 0)
-		return false;
-	if (!OidIsValid(db))
-	{
-		HeapFrontier f;
-		int			i;
-
-		if (m->nready_max[1] > 0)
-			return true;
-		if (m->ndelay == 0 || m->slot[m->delay_heap[0]].not_before > now)
-			return false;
-		frontier_init(&f, m, m->delay_heap, m->ndelay, HK_DELAY);
-		while ((i = frontier_pop(&f)) >= 0)
-		{
-			if (m->slot[i].not_before > now)
-				return false;
-			if (m->slot[i].tier > SIFT_TIER_P1)
-				return true;
-		}
-		if (!f.overflowed)
-			return false;
-	}
-	else if (m->db_dir_overflow == 0)
-	{
-		int			d = sift_maint_db_dir_find(m, db);
-
-		if (d < 0 || m->db_dir[d].cold_count == 0)
-			return false;
-		if (m->db_dir[d].count == m->nqueued && m->nready_max[1] > 0)
-			return true;
-		for (int i = m->db_dir[d].head; i >= 0; i = m->slot[i].db_next)
-			if (m->slot[i].tier > SIFT_TIER_P1 && sift_maint_runnable(&m->slot[i], db, true, now))
-				return true;
-		return false;
-	}
-	for (uint32 at = 0; at < m->nqueued; at++)
-	{
-		const SiftMaintSlot *s = &m->slot[m->queued[at]];
-
-		if (s->tier > SIFT_TIER_P1 && sift_maint_runnable(s, db, true, now))
-			return true;
-	}
-	return false;
 }
 
 bool

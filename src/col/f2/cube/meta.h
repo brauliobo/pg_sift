@@ -45,6 +45,8 @@ typedef struct SiftScopeMeta SiftScopeMeta;
 #define SIFT_SMETA_DUAL_EXCL	(1U << 14)	/* primary holds Live (excl IS NULL), SEC_SCOPE_EXCL holds sparse Excluded (excl IS NOT NULL) */
 #define SIFT_SMETA_ENTITY_MONTH	(1U << 15)	/* SEC_SCOPE_ENTITY_MONTH shared per-entity monthly summary is present */
 #define SIFT_SMETA_CHUNKED		(1U << 16)	/* chunked Hot/Cold page-tree layout */
+#define SIFT_SMETA_L0_OFF64		(1U << 17)	/* SEC_SCOPE_L0_SLICE footer carries uint32 hi[nl0_slices] */
+#define SIFT_SMETA_L1_OFF64		(1U << 18)	/* SEC_SCOPE_L1 footer carries uint32 hi[nl1_nodes] */
 #define SIFT_SMETA_CLUSTERED		(SIFT_SMETA_CLUSTERED_11 | SIFT_SMETA_CLUSTERED_PP)
 
 /* A scope that is not asked to cluster is clustered by primary key when at least this share of its members has one key */
@@ -622,6 +624,7 @@ struct SiftScopeMeta
 	MemoryContext owner;
 	SiftScopeSection partmap;
 	uint64		slices_off, nodes_off, roots_off;
+	bool		l0_off64, l1_off64;
 	const SiftScopePartMapEntry *parts;
 	SiftScopeSection l0,
 				l1,
@@ -949,6 +952,7 @@ typedef struct SiftScopeMergeJob
 	uint32		nparts;
 	const SiftScopeMergeSrc *src;	/* of disjoint granules */
 	uint32		nsrc;
+	uint64	   *peak_bytes;		/* optional: high-water mark of CurrentMemoryContext tree during merge */
 } SiftScopeMergeJob;
 
 /* The object of the granules of every source: a key of one source is copied as bytes, a key of several is joined from their nodes; the slices of each follow those of the one before */
