@@ -283,7 +283,7 @@ SELECT sel.parity, all_.parity AS parity_all, all_.prefetched > 0 AS full_scan_a
 FROM run('SELECT id FROM rp WHERE w BETWEEN 37500 AND 37875') sel, run('SELECT id FROM rp WHERE w >= 0') all_;
  parity | parity_all | full_scan_asks_ahead | selective_asks_less 
 --------+------------+----------------------+---------------------
- same   | same       | f                    | f
+ same   | same       | t                    | t
 (1 row)
 
 DROP TABLE rp;

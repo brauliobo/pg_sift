@@ -116,7 +116,7 @@ sift_f2_prefetch_window(Relation rel, F2Scan *s, SiftF2PartPin *pin, const SiftC
 				w->skipped[i] = true;
 		}
 	}
-	if (s->survey || dir == NULL || !sift_pf_window_wanted(w->base - g0, s->router != NULL || sift_afilt_dense(&s->lf.af)))
+	if (s->survey || s->pinwin != NULL || dir == NULL || !sift_pf_window_wanted(w->base - g0, s->router != NULL || sift_afilt_dense(&s->lf.af)))
 		return;
 	ns = sift_pf_survivor_spans(w->skipped, w->base, wn, spans);
 	if (ns > 0)
