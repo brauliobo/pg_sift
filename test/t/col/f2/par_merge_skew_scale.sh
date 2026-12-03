@@ -543,6 +543,9 @@ check "merge_peak_bytes bounded well below maintenance_work_mem (mwm=${MWM_BYTES
 check "packed Layer B / Layer A ratio compact <= 85% (s=${s_ratio}% p=${p_ratio}% c=${c_ratio}%)" \
 	test "$s_packed" -gt 0 -a "$p_packed" -gt 0 -a "$c_packed" -gt 0 -a "$s_ratio" -le 85 -a "$p_ratio" -le 85 -a "$c_ratio" -le 85
 # Each participant produces at most ~ceil(granules/48) + 3 coalesced L1 nodes per key (never 1 node per granule).
+s_grans=$(parse_field granules "$s_info")
+p_grans=$(parse_field granules "$p_info")
+c_grans=$(parse_field granules "$c_info")
 s_l1_cap=$(( s_nkeys * ((s_grans + 47) / 48 + (s_fsrc > 0 ? s_fsrc + 2 : 3)) ))
 p_l1_cap=$(( p_nkeys * ((p_grans + 47) / 48 + (p_fsrc > 0 ? p_fsrc + 2 : 4)) ))
 c_l1_cap=$(( c_nkeys * ((c_grans + 47) / 48 + (c_fsrc > 0 ? c_fsrc + 2 : 4)) ))
