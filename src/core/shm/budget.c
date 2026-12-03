@@ -10,6 +10,7 @@
 #include "storage/ipc.h"
 #include "utils/guc.h"
 #include "utils/memutils.h"
+#include "utils/resowner.h"
 
 #include "col/dsmreg.h"
 #include "core/shm/budget.h"
@@ -89,13 +90,27 @@ static void return_credits(int code, Datum arg);
 static void
 shm_before_exit_dispatch(int code, Datum arg)
 {
-	for (int i = nbefore_exit_cbs - 1; i >= 0; i--)
-		before_exit_cbs[i].fn(code, before_exit_cbs[i].arg);
-	/* Prevent late DSA re-attaches during ShutdownPostgres / AbortOutOfAnyTransaction after DSA detach. */
-	shm_exiting = true;
-	for (int i = ndsa_exit_cbs - 1; i >= 0; i--)
-		dsa_exit_cbs[i].fn(code, dsa_exit_cbs[i].arg);
-	return_credits(code, BoolGetDatum(true));
+	/* A backend exiting from an aborted transaction still has CurrentResourceOwner
+	 * pointing to a releasing owner; clear it so exit-time DSM/DSA teardown never
+	 * triggers ResourceOwnerEnlarge() and aborts before clearing area_handle. */
+	ResourceOwner volatile saved = CurrentResourceOwner;
+
+	CurrentResourceOwner = NULL;
+	PG_TRY();
+	{
+		for (int i = nbefore_exit_cbs - 1; i >= 0; i--)
+			before_exit_cbs[i].fn(code, before_exit_cbs[i].arg);
+		/* Prevent late DSA re-attaches during ShutdownPostgres / AbortOutOfAnyTransaction after DSA detach. */
+		shm_exiting = true;
+		for (int i = ndsa_exit_cbs - 1; i >= 0; i--)
+			dsa_exit_cbs[i].fn(code, dsa_exit_cbs[i].arg);
+		return_credits(code, BoolGetDatum(true));
+	}
+	PG_FINALLY();
+	{
+		CurrentResourceOwner = saved;
+	}
+	PG_END_TRY();
 }
 
 bool
@@ -643,4 +658,21 @@ sift_shm_note_eviction(SiftShmPoolId pool, uint64 count)
 
 	if (l != NULL)
 		pg_atomic_fetch_add_u64(&l->pool[pool].evictions, count);
+}
+
+void
+sift_shm_resowner_dsa_release(void (*fn) (dsa_area *, dsa_pointer), dsa_area *a, dsa_pointer dp)
+{
+	ResourceOwner volatile saved = CurrentResourceOwner;
+
+	CurrentResourceOwner = NULL;
+	PG_TRY();
+	{
+		fn(a, dp);
+	}
+	PG_FINALLY();
+	{
+		CurrentResourceOwner = saved;
+	}
+	PG_END_TRY();
 }

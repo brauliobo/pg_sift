@@ -220,7 +220,7 @@ CASES = (
             base_setup=f'CREATE TABLE t2 AS {SCOPE_SRC} WHERE id <= 2048; VACUUM (FREEZE) t2; {wide_index("t2_ix", "t2", SCOPE_COLS, TRACK)}; '
                        f'VACUUM t2; {batches(L0_PARTS, "t2", src=f"({SCOPE_SRC}) w", start=2048)}',
             idle='SELECT count(*), sum(v1) FROM t WHERE member BETWEEN 10 AND 90',
-            open='W-13', limits=Ceilings(sift_wal_bpr=8.02, vs_base_disk=1.05, vs_base_wal=1.05, idle_wal_bytes=0)),
+            limits=Ceilings(sift_wal_bpr=8.02, vs_base_disk=1.05, vs_base_wal=1.05, idle_wal_bytes=0)),
     BprCase('f2_vs_f1_parity_matrix', 'col', N, 't_ix', setup=EMPTY_IDX, dual_format=True,
             op=f"{COPY_WIDE}; {batches((4096,))}; {per_tx(100, 'INSERT INTO t SELECT * FROM bpr_base_wide WHERE id = i')}; "
                f"UPDATE t SET v2 = v2 + 1 WHERE id <= 4096; {wide_index('t_ix2')}; VACUUM t",

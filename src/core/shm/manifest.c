@@ -397,7 +397,7 @@ void
 sift_shm_snap_decref_raw(dsa_pointer dp)
 {
 	if (area != NULL && dp != InvalidDsaPointer)
-		snap_decref(area, dp);
+		sift_shm_resowner_dsa_release(snap_decref, area, dp);
 }
 
 void
@@ -863,7 +863,7 @@ sift_shm_snap_unpin(const SiftShmManifestSnap *snap)
 		return;
 	ResourceOwnerForget(CurrentResourceOwner, (Datum) snap->self_dp, &snap_pin_desc);
 	ro_pin_del(snap->self_dp);
-	snap_decref(area, snap->self_dp);
+	sift_shm_resowner_dsa_release(snap_decref, area, snap->self_dp);
 }
 
 static void
@@ -872,7 +872,7 @@ snap_pin_release(Datum res)
 	if (area == NULL)
 		return;
 	ro_pin_del((dsa_pointer) res);
-	snap_decref(area, (dsa_pointer) res);
+	sift_shm_resowner_dsa_release(snap_decref, area, (dsa_pointer) res);
 }
 
 static char *

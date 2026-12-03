@@ -352,7 +352,19 @@ map_entry(DirEnt *e)
 
 	if (seg == NULL)
 	{
-		seg = dsm_attach(e->handle);
+		/* hold() pins the mapping for the session; detach from CurrentResourceOwner so mapping during abort/exit release cannot hit ResourceOwnerEnlarge(). */
+		ResourceOwner volatile saved = CurrentResourceOwner;
+
+		CurrentResourceOwner = NULL;
+		PG_TRY();
+		{
+			seg = dsm_attach(e->handle);
+		}
+		PG_FINALLY();
+		{
+			CurrentResourceOwner = saved;
+		}
+		PG_END_TRY();
 		SIFT_INVARIANT(seg != NULL, "sift: the pinned shared table %s is gone", e->name);
 		hold(seg, e);
 	}

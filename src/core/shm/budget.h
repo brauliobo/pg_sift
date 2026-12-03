@@ -139,11 +139,14 @@ sift_shm_drop_context(MemoryContext *cx)
 	*cx = NULL;
 }
 #else
+#include "utils/dsa.h"
 #include "utils/memutils.h"
 
 extern void sift_shm_register_before_exit(pg_on_exit_callback fn, Datum arg);
 extern void sift_shm_register_dsa_exit(pg_on_exit_callback fn, Datum arg);
 extern bool sift_shm_is_exiting(void);
+/* Run a ResourceOwner DSA release callback with CurrentResourceOwner cleared so attaching a new DSM segment cannot hit ResourceOwnerEnlarge(). */
+extern void sift_shm_resowner_dsa_release(void (*fn) (dsa_area *, dsa_pointer), dsa_area *a, dsa_pointer dp);
 /* Fixed-overhead SHM/DSA control handle context outside SiftBackendCacheContext so it does not consume sift.backend_cache_kb. */
 extern MemoryContext sift_shm_create_context(const char *name);
 

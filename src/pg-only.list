@@ -29,6 +29,8 @@ agg/hybrid/hybrid.c
 agg/hybrid/hybrid.h
 agg/hybrid/core.c
 agg/hybrid/core.h
+agg/hybrid/par.c
+agg/hybrid/par.h
 agg/hybrid/par_plan.c
 agg/hybrid/exec_fold.c
 agg/hybrid/exec.c

@@ -101,5 +101,5 @@ t1=$(date +%s)
 stop_secs=$((t1 - t0))
 check "fast shutdown completed promptly (${stop_secs}s <= 15s)" test "$stop_secs" -le 15
 
-crashes=$(grep -cE 'SIGSEGV|was terminated by signal (11|6)|TRAP:|PANIC:' "$D/pg.log" 2>/dev/null || true)
+crashes=$(grep -cE 'SIGSEGV|was terminated by signal (11|6)|TRAP:|PANIC:' "$D/postgres.log" 2>/dev/null || true)
 check "zero SIGSEGV/TRAP/PANIC in server log" test "${crashes:-0}" -eq 0

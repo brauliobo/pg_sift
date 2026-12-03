@@ -211,7 +211,7 @@ add_scopes(Relation rel, Tail *t, const SiftColMetaPageData *meta)
 }
 
 static Tail
-collect(Relation rel, const SiftColMetaPageData *meta, BlockNumber slab_lo)
+collect(Relation rel, const SiftColMetaPageData *meta, BlockNumber slab_lo, bool skip_scope)
 {
 	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
 	Tail		t = {.cx = CurrentMemoryContext,.scan = sift_mem_allocset_create(CurrentMemoryContext, "sift tail holder"),
@@ -228,7 +228,7 @@ collect(Relation rel, const SiftColMetaPageData *meta, BlockNumber slab_lo)
 			add_part(rel, &t, &mr.entries[i], &parts[p]);
 		pfree(parts);
 	}
-	if (meta->nscopes > 0)
+	if (!skip_scope && meta->nscopes > 0)
 		add_scopes(rel, &t, meta);
 	if (meta->nprojs > 0)
 		add_projections(rel, &t, meta);
@@ -598,7 +598,7 @@ refresh_scopes_below(Relation rel, const Tail *t, BlockNumber high_water)
 }
 
 static bool
-relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, MemoryContext pass)
+relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, bool skip_scope, MemoryContext pass)
 {
 	SiftColMetaPageData meta = sift_col_meta_read(rel);
 	Tail		t;
@@ -613,7 +613,7 @@ relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, 
 	PG_TRY();
 	{
 		MemoryContextSwitchTo(pass);
-		t = collect(rel, &meta, slab_run_start(rel, meta.high_water));
+		t = collect(rel, &meta, slab_run_start(rel, meta.high_water), skip_scope);
 		MemoryContextSwitchTo(move);
 		for (;;)
 		{
@@ -745,7 +745,7 @@ rehome_run(Relation rel)
 		if (top != InvalidBlockNumber && (sift_fsm_meta_used_from(rel, top) > 0 || sift_fsm_meta_short_below(rel, top, true) > 0) &&
 			sift_fsm_slab_room_below(rel, top))
 		{
-			t = collect(rel, &meta, top);
+			t = collect(rel, &meta, top, false);
 			sift_fsm_meta_move_set(rel);
 			rehome_headers(rel, &t);
 			rehome_manifest(rel, top);
@@ -767,7 +767,7 @@ rehome_run(Relation rel)
 
 /* Reclamation can make another move possible even when the high-water mark stays put. */
 static bool
-tail_pass(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, MemoryContext pass, uint32 *stall)
+tail_pass(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, bool skip_scope, MemoryContext pass, uint32 *stall)
 {
 	BlockNumber high_water = sift_col_meta_read(rel).high_water;
 	uint64		reusable = sift_fsm_reusable_blocks(rel);
@@ -778,7 +778,7 @@ tail_pass(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int
 	CHECK_FOR_INTERRUPTS();
 	rehome_run(rel);
 	MemoryContextReset(pass);
-	bool pieces = relocate_run(rel, store, horizon, hot_cut, pass);
+	bool pieces = relocate_run(rel, store, horizon, hot_cut, skip_scope, pass);
 	after = sift_col_meta_read(rel).high_water;
 	if (after < high_water)
 	{
@@ -791,7 +791,7 @@ tail_pass(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int
 }
 
 void
-sift_f2_tail_relocate(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut)
+sift_f2_tail_relocate_ex(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, bool skip_scope)
 {
 	SiftColMetaPageData meta;
 	MemoryContext pass;
@@ -808,11 +808,17 @@ sift_f2_tail_relocate(Relation rel, const SiftF2Store *store, FullTransactionId 
 		return;
 	pass = sift_mem_allocset_create(CurrentMemoryContext, "sift tail relocate");
 	old = MemoryContextSwitchTo(pass);
-	while (tail_pass(rel, store, horizon, hot_cut, pass, &stall))
+	while (tail_pass(rel, store, horizon, hot_cut, skip_scope, pass, &stall))
 		;
 	Size freed = MemoryContextMemAllocated(pass, true);
 
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(pass);
 	sift_mem_release_os(freed);
+}
+
+void
+sift_f2_tail_relocate(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut)
+{
+	sift_f2_tail_relocate_ex(rel, store, horizon, hot_cut, false);
 }

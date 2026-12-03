@@ -119,7 +119,7 @@ static void bc_pin_list_del(dlist_head *list, dsa_pointer dp);
 #ifndef SIFT_BC_STANDALONE
 static void bc_resowner_release(Datum res)
 {
-	if (bc_area != NULL && (dsa_pointer) res != InvalidDsaPointer) { bc_pin_list_del(&bc_ro_pins, (dsa_pointer) res); bc_entry_decref(bc_area, (dsa_pointer) res); }
+	if (bc_area != NULL && (dsa_pointer) res != InvalidDsaPointer) { bc_pin_list_del(&bc_ro_pins, (dsa_pointer) res); sift_shm_resowner_dsa_release(bc_entry_decref, bc_area, (dsa_pointer) res); }
 }
 static char *bc_resowner_debug(Datum res) { return psprintf("sift shm block cache pin " UINT64_FORMAT, (uint64) res); }
 
@@ -130,6 +130,9 @@ static const ResourceOwnerDesc bc_pin_desc = {
 	.ReleaseResource = bc_resowner_release,
 	.DebugPrint = bc_resowner_debug
 };
+#define bc_decref_safe(a, dp) sift_shm_resowner_dsa_release(bc_entry_decref, (a), (dp))
+#else
+#define bc_decref_safe(a, dp) bc_entry_decref((a), (dp))
 #endif
 
 static inline SiftShmPoolId
@@ -668,7 +671,7 @@ sift_shm_block_cache_unpin(SiftShmBlockPin *pin)
 	pin->bytes = 0;
 	pin->owner = NULL;
 	if (bc_area != NULL)
-		bc_entry_decref(bc_area, dp);
+		bc_decref_safe(bc_area, dp);
 }
 
 /* Evict cold unpinned entries from one shard using clock-LRU on last_tick (caller holds no shard lock). */
