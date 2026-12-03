@@ -186,6 +186,9 @@ agg/vexpr/vexpr.c
 agg/vexpr/cal.c
 agg/vexpr/cal.h
 agg/vexpr/compile.c
+agg/vexpr/ext.h
+agg/vexpr/ext_exec.c
+agg/vexpr/ext_node.c
 agg/vexpr/kern.c
 agg/vexpr/test.c
 agg/vexpr/test_parse.h

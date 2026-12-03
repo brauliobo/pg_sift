@@ -347,14 +347,7 @@ sum_f64_fast_avx512(const double *v, const uint64 *mask, uint16 n, double init)
 
 const SiftAggKernels sift_aggkern_avx512 = {
 	AK_COMMON_AVX512
-	.count_gid = ak_g_count_gid,
-	.sum_gid_i32 = ak_g_sum_gid_i32,
-	.sum_gid_i64 = ak_g_sum_gid_i64,
-	.sum_gid_i64_to_i128 = ak_g_sum_gid_i64_to_i128,
-	.sum_gid_i128 = ak_g_sum_gid_i128,
-	.sum_gid_f64_fast = ak_g_sum_gid_f64_fast,
-	.minmax_gid_i64 = ak_g_minmax_gid_i64,
-	.minmax_gid_f64 = ak_g_minmax_gid_f64,
+	AK_CONFLICT_AVX512(AK_INIT5X)
 };
 
 const SiftAggKernels sift_aggkern_avx512_conflict = {

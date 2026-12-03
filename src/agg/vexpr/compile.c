@@ -32,35 +32,18 @@ typedef struct TI
 static int comp_val(Comp *c, const SiftVexprNode *n, int act);
 static int comp_bool(Comp *c, const SiftVexprNode *n, int act);
 
-static bool
-is_int(SiftVecType t)
-{
-	return t == SVEC_I32 || t == SVEC_I64;
-}
-
-static bool
-is_numeric(SiftVecType t)
-{
-	return t == SVEC_NUM64 || t == SVEC_NUM128;
-}
+static bool is_int(SiftVecType t) { return t == SVEC_I32 || t == SVEC_I64; }
+static bool is_numeric(SiftVecType t) { return t == SVEC_NUM64 || t == SVEC_NUM128; }
 
 static bool
 is_bool_node(const SiftVexprNode *n)
 {
 	switch (n->kind)
 	{
-		case SVX_CMP:
-		case SVX_IN:
-		case SVX_AND:
-		case SVX_OR:
-		case SVX_NOT:
-		case SVX_IS_NULL:
-		case SVX_IS_NOT_NULL:
-		case SVX_MASK_IN:
-		case SVX_BOOL_CONST:
+		case SVX_CMP: case SVX_IN: case SVX_AND: case SVX_OR: case SVX_NOT:
+		case SVX_IS_NULL: case SVX_IS_NOT_NULL: case SVX_MASK_IN: case SVX_BOOL_CONST: case SVX_STR_MATCH:
 			return true;
-		case SVX_COALESCE:
-		case SVX_CASE:
+		case SVX_COALESCE: case SVX_CASE:
 			return n->type == SVEC_BOOL;
 		default:
 			return false;
@@ -76,11 +59,16 @@ arity_ok(const SiftVexprNode *n)
 	switch (n->kind)
 	{
 		case SVX_CAST: case SVX_NEG: case SVX_ABS: case SVX_NOT: case SVX_IS_NULL: case SVX_IS_NOT_NULL:
-		case SVX_DATE_TRUNC: case SVX_EXTRACT: case SVX_IN:
+		case SVX_DATE_TRUNC: case SVX_EXTRACT: case SVX_IN: case SVX_STR_UNARY: case SVX_STR_MATCH:
 			min = max = 1;
 			break;
-		case SVX_ADD: case SVX_SUB: case SVX_MUL: case SVX_DIV: case SVX_MOD: case SVX_CMP: case SVX_AND: case SVX_OR:
+		case SVX_ADD: case SVX_SUB: case SVX_MUL: case SVX_DIV: case SVX_MOD: case SVX_CMP:
+		case SVX_AND: case SVX_OR: case SVX_STR_CONCAT: case SVX_JSONB_TEXT:
 			min = max = 2;
+			break;
+		case SVX_STR_SUBSTR:
+			min = 2;
+			max = 3;
 			break;
 		case SVX_COALESCE:
 			min = 2;
@@ -129,8 +117,14 @@ static bool
 unify(const TI *a, const TI *b, bool rescale, TI *out)
 {
 	memset(out, 0, sizeof(*out));
+	if (a->type == SVEC_STRVIEW || b->type == SVEC_STRVIEW)
+		return a->type == b->type && (out->type = SVEC_STRVIEW, true);
 	if (a->type == SVEC_DATUM || b->type == SVEC_DATUM)
-		return a->type == b->type && (out->type = SVEC_DATUM, true);
+	{
+		const TI   *o = a->type == SVEC_DATUM ? b : a;
+
+		return (o->type == SVEC_DATUM || is_numeric(o->type) || is_int(o->type)) && (out->type = SVEC_DATUM, true);
+	}
 	if (a->type == SVEC_F64 || b->type == SVEC_F64)
 	{
 		const TI   *o = a->type == SVEC_F64 ? b : a;
@@ -195,7 +189,7 @@ ti_of(const SiftVexprNode *n, int depth, TI *t)
 				if (n->scale < 0 || n->scale > 38 || t->bound > LIM_NUM128)
 					return false;
 			}
-			else if (n->type != SVEC_F64 && n->type != SVEC_DATUM)
+			else if (n->type != SVEC_F64 && n->type != SVEC_DATUM && n->type != SVEC_STRVIEW)
 				return false;
 			return !(n->kind == SVX_CONST && n->type == SVEC_I32 && (n->i64 < INT32_MIN || n->i64 > INT32_MAX));
 		case SVX_CAST:
@@ -205,31 +199,25 @@ ti_of(const SiftVexprNode *n, int depth, TI *t)
 			if (n->type == SVEC_I64)
 				return x.type == SVEC_I32 && (t->bound = x.bound, true);
 			if (n->type == SVEC_F64)
-			{
-				if (x.type == SVEC_F64)
-					return false;
-				return is_int(x.type) || (is_numeric(x.type) && x.bound <= LIM_TO_F64 && x.scale <= MAX_F64_SCALE);
-			}
+				return x.type != SVEC_F64 && (is_int(x.type) || (is_numeric(x.type) && x.bound <= LIM_TO_F64 && x.scale <= MAX_F64_SCALE));
+			if (n->type == SVEC_DATUM)
+				return is_int(x.type) || is_numeric(x.type);
 			if (is_numeric(n->type) && (is_int(x.type) || is_numeric(x.type)))
 			{
 				const int	from = is_numeric(x.type) ? x.scale : 0;
 
 				t->scale = n->scale;
 				t->bound = x.bound * pow10_d(n->scale - from);
-				if (n->scale < from || n->scale > 38 || t->bound > LIM_NUM128 || (n->type == SVEC_NUM64 && t->bound > LIM_NUM64))
-					return false;
-				return true;
+				return !(n->scale < from || n->scale > 38 || t->bound > LIM_NUM128 || (n->type == SVEC_NUM64 && t->bound > LIM_NUM64));
 			}
 			return false;
-		case SVX_ADD:
-		case SVX_SUB:
-		case SVX_MUL:
-		case SVX_DIV:
-		case SVX_MOD:
+		case SVX_ADD: case SVX_SUB: case SVX_MUL: case SVX_DIV: case SVX_MOD:
 			if (!ti_finite(n->args[0], depth + 1, &x) || !ti_finite(n->args[1], depth + 1, &y) || !unify(&x, &y, n->kind != SVX_MUL, t))
 				return false;
-			if (t->type == SVEC_DATUM)
+			if (t->type == SVEC_STRVIEW)
 				return false;
+			if (t->type == SVEC_DATUM)
+				return n->kind == SVX_ADD || n->kind == SVX_SUB || n->kind == SVX_MUL;
 			if (is_numeric(t->type))
 			{
 				const int	sx = is_numeric(x.type) ? x.scale : 0,
@@ -249,13 +237,12 @@ ti_of(const SiftVexprNode *n, int depth, TI *t)
 				t->type = numeric_type(t->bound);
 			}
 			return true;
-		case SVX_NEG:
-		case SVX_ABS:
+		case SVX_NEG: case SVX_ABS:
 			if (!ti_finite(n->args[0], depth + 1, t))
 				return false;
 			if (is_numeric(t->type))
 				t->type = numeric_type(t->bound);
-			return t->type != SVEC_BOOL && t->type != SVEC_DATUM;
+			return t->type != SVEC_BOOL && t->type != SVEC_STRVIEW;
 		case SVX_COALESCE:
 		case SVX_CASE:
 			{
@@ -296,6 +283,19 @@ ti_of(const SiftVexprNode *n, int depth, TI *t)
 			t->bound = 1e18;
 			t->inf = n->aux == SVF_YEAR || n->aux == SVF_EPOCH;
 			return true;
+		case SVX_STR_UNARY:
+			return ti_finite(n->args[0], depth + 1, &x) && x.type == SVEC_STRVIEW && (t->type = SVEC_STRVIEW, true);
+		case SVX_STR_SUBSTR:
+			if (!ti_finite(n->args[0], depth + 1, &x) || !ti_finite(n->args[1], depth + 1, &y) || x.type != SVEC_STRVIEW || y.type != SVEC_I32)
+				return false;
+			if (n->nargs == 3 && (!ti_finite(n->args[2], depth + 1, &y) || y.type != SVEC_I32))
+				return false;
+			t->type = SVEC_STRVIEW;
+			return true;
+		case SVX_STR_CONCAT:
+			return ti_finite(n->args[0], depth + 1, &x) && ti_finite(n->args[1], depth + 1, &y) && x.type == SVEC_STRVIEW && y.type == SVEC_STRVIEW && (t->type = SVEC_STRVIEW, true);
+		case SVX_JSONB_TEXT:
+			return ti_finite(n->args[0], depth + 1, &x) && ti_finite(n->args[1], depth + 1, &y) && x.type == SVEC_DATUM && y.type == SVEC_STRVIEW && (t->type = SVEC_STRVIEW, true);
 		default:
 			return false;
 	}
@@ -309,7 +309,9 @@ emit(Comp *c, SiftVecOp op)
 		c->fail = true;
 		return 0;
 	}
-	c->p->wide |= op.type == SVEC_NUM128 || op.type_to == SVEC_NUM128;
+	c->p->wide |= op.type == SVEC_NUM128 || op.type_to == SVEC_NUM128 || op.type == SVEC_STRVIEW || op.type_to == SVEC_STRVIEW ||
+		op.type == SVEC_DATUM || op.type_to == SVEC_DATUM || op.op >= VOP_STR_UNARY ||
+		(op.flags & (VOP_FLAG_INT2 | VOP_FLAG_FLOAT4 | VOP_FLAG_EXPLICIT_TZ)) != 0;
 	c->p->ops[c->p->n_ops] = op;
 	return c->p->n_ops++;
 }
@@ -359,6 +361,8 @@ set_imm(SiftVecOp *o, const SiftVexprNode *n, SiftVecType type)
 		o->imm_f64 = n->f64;
 	else if (type == SVEC_DATUM)
 		o->value = n->value;
+	else if (type == SVEC_STRVIEW)
+		o->ext = n->ext;
 	else
 		o->imm_i64 = n->i64;
 }
@@ -382,6 +386,28 @@ skip_on(Comp *c, int slot)
 
 	o.a = (uint8) slot;
 	return emit(c, o);
+}
+
+static void
+emit_act(Comp *c, SiftVecOpCode code, SiftVecType type, int dst, int a, int b, int act)
+{
+	SiftVecOp	o = op_of(code, type, act);
+
+	o.dst = (uint8) dst;
+	o.a = (uint8) a;
+	o.b = (uint8) b;
+	emit(c, o);
+}
+
+static void
+emit_mask_blend(Comp *c, int dst, int a, int mask, int act)
+{
+	SiftVecOp	o = op_of(VOP_MASK_BLEND, SVEC_I64, act);
+
+	o.dst = (uint8) dst;
+	o.a = (uint8) a;
+	o.c = (uint8) mask;
+	emit(c, o);
 }
 
 static void
@@ -412,7 +438,7 @@ coerce(Comp *c, int reg, const TI *from, const TI *to, int act)
 	}
 	if (!is_numeric(to->type))
 	{
-		emit_cast(c, reg, from->type, to->type, 0, 0, act);
+		emit_cast(c, reg, from->type, to->type, scale, 0, act);
 		return;
 	}
 	if (type != to->type)
@@ -436,7 +462,8 @@ coerce(Comp *c, int reg, const TI *from, const TI *to, int act)
 static bool
 fits_imm(const SiftVexprNode *n, const TI *tn, const TI *target)
 {
-	return is_const(n) && tn->type == target->type && (!is_numeric(tn->type) || tn->scale == target->scale) && target->type != SVEC_NUM128 && target->type != SVEC_DATUM &&
+	return is_const(n) && tn->type == target->type && (!is_numeric(tn->type) || tn->scale == target->scale) &&
+		target->type != SVEC_NUM128 && target->type != SVEC_DATUM && target->type != SVEC_STRVIEW &&
 		(target->type != SVEC_I32 || (n->i64 >= INT32_MIN && n->i64 <= INT32_MAX));
 }
 
@@ -487,13 +514,14 @@ comp_arith(Comp *c, const SiftVexprNode *n, int act)
 	ox = operand_target(&tc, &tx, n->kind == SVX_MUL);
 	oy = unary ? ox : operand_target(&tc, &ty, n->kind == SVX_MUL);
 	o = op_of(code, tc.type, act);
+	o.flags = n->flags & (VOP_FLAG_INT2 | VOP_FLAG_FLOAT4);
 	o.scale = (int16) res.scale;
 	d = comp_val(c, x, act);
 	coerce(c, d, &tx, &ox, act);
 	o.dst = o.a = (uint8) d;
 	if (y && fits_imm(y, &ty, &oy))
 	{
-		o.flags = VOP_FLAG_CONST_B;
+		o.flags |= VOP_FLAG_CONST_B;
 		set_imm(&o, y, oy.type);
 	}
 	else if (y)
@@ -546,17 +574,14 @@ comp_coalesce(Comp *c, const SiftVexprNode *n, int act, const TI *tc)
 	for (int i = 1; i < n->nargs; i++)
 	{
 		const int	m2 = mask_alloc(c);
-		SiftVecOp	o = op_of(VOP_ACT_NOTVALID, tc->type, act);
 		int			sk;
 
-		o.dst = (uint8) m2;
-		o.a = (uint8) act;
-		o.b = (uint8) d;
-		emit(c, o);
+		emit_act(c, VOP_ACT_NOTVALID, tc->type, m2, act, d, act);
 		sk = skip_on(c, m2);
 		if (i == 1)
 		{
-			o = op_of(VOP_COPY, tc->type, act);
+			SiftVecOp	o = op_of(VOP_COPY, tc->type, act);
+
 			o.dst = o.a = (uint8) d;
 			o.scale = (int16) tc->scale;
 			emit(c, o);
@@ -581,10 +606,7 @@ comp_case(Comp *c, const SiftVexprNode *n, int act, const TI *tc)
 	o.dst = (uint8) d;
 	o.scale = (int16) tc->scale;
 	emit(c, o);
-	o = op_of(VOP_ACT_COPY, SVEC_I64, act);
-	o.dst = (uint8) rem;
-	o.a = (uint8) act;
-	emit(c, o);
+	emit_act(c, VOP_ACT_COPY, SVEC_I64, rem, act, 0, act);
 	for (int k = 0; k < nwhen; k++)
 	{
 		const int	sk0 = k ? skip_on(c, rem) : -1;
@@ -592,17 +614,10 @@ comp_case(Comp *c, const SiftVexprNode *n, int act, const TI *tc)
 					br = mask_alloc(c);
 		int			sk;
 
-		o = op_of(VOP_ACT_AND, SVEC_I64, act);
-		o.dst = (uint8) br;
-		o.a = (uint8) rem;
-		o.b = (uint8) cond;
-		emit(c, o);
+		emit_act(c, VOP_ACT_AND, SVEC_I64, br, rem, cond, act);
 		sk = skip_on(c, br);
 		blend_branch(c, n->args[2 * k + 1], tc, d, br);
-		o = op_of(VOP_ACT_ANDN, SVEC_I64, act);
-		o.dst = o.a = (uint8) rem;
-		o.b = (uint8) br;
-		emit(c, o);
+		emit_act(c, VOP_ACT_ANDN, SVEC_I64, rem, rem, br, act);
 		patch_skip(c, sk);
 		if (sk0 >= 0)
 			patch_skip(c, sk0);
@@ -636,6 +651,31 @@ comp_calendar(Comp *c, const SiftVexprNode *n, int act)
 	o.dst = o.a = (uint8) d;
 	o.aux = n->aux;
 	o.zone = n->zone;
+	o.flags = n->flags & VOP_FLAG_EXPLICIT_TZ;
+	emit(c, o);
+	return d;
+}
+
+static int
+comp_ext_val(Comp *c, const SiftVexprNode *n, int act)
+{
+	int			d = comp_val(c, n->args[0], act);
+	SiftVecOp	o = op_of(n->kind == SVX_STR_UNARY ? VOP_STR_UNARY : n->kind == SVX_STR_SUBSTR ? VOP_STR_SUBSTR :
+						  n->kind == SVX_STR_CONCAT ? VOP_STR_CONCAT : VOP_JSONB_TEXT, SVEC_STRVIEW, act);
+
+	o.dst = o.a = (uint8) d;
+	o.aux = n->aux;
+	o.collid = n->collid;
+	if (n->kind == SVX_STR_CONCAT && n->flag)
+		o.flags = VOP_FLAG_STRICT;
+	if (n->nargs >= 2)
+		o.b = (uint8) comp_val(c, n->args[1], act);
+	if (n->nargs == 3)
+	{
+		o.c = (uint8) comp_val(c, n->args[2], act);
+		o.aux = 1;				/* has_count */
+	}
+	c->nregs = d + 1;
 	emit(c, o);
 	return d;
 }
@@ -676,21 +716,16 @@ comp_val_node(Comp *c, const SiftVexprNode *n, int act)
 				coerce(c, d, &from, &t, act);
 				return d;
 			}
-		case SVX_ADD:
-		case SVX_SUB:
-		case SVX_MUL:
-		case SVX_DIV:
-		case SVX_MOD:
-		case SVX_NEG:
-		case SVX_ABS:
+		case SVX_ADD: case SVX_SUB: case SVX_MUL: case SVX_DIV: case SVX_MOD: case SVX_NEG: case SVX_ABS:
 			return comp_arith(c, n, act);
 		case SVX_COALESCE:
 			return comp_coalesce(c, n, act, &t);
 		case SVX_CASE:
 			return comp_case(c, n, act, &t);
-		case SVX_DATE_TRUNC:
-		case SVX_EXTRACT:
+		case SVX_DATE_TRUNC: case SVX_EXTRACT:
 			return comp_calendar(c, n, act);
+		case SVX_STR_UNARY: case SVX_STR_SUBSTR: case SVX_STR_CONCAT: case SVX_JSONB_TEXT:
+			return comp_ext_val(c, n, act);
 		default:
 			c->fail = true;
 			return reg_alloc(c);
@@ -747,10 +782,11 @@ comp_cmp(Comp *c, const SiftVexprNode *n, int act)
 	}
 	o = op_of(VOP_CMP, tc.type, act);
 	o.flags = n->flag ? VOP_FLAG_DISTINCT : 0;
+	o.collid = n->collid;
 	dx = comp_val(c, x, act);
 	coerce(c, dx, &tx, &tc, act);
 	o.a = (uint8) dx;
-	if (fits_imm(y, &ty, &tc))
+	if (fits_imm(y, &ty, &tc) || (tc.type == SVEC_STRVIEW && is_const(y)))
 	{
 		o.flags |= VOP_FLAG_CONST_B;
 		set_imm(&o, y, tc.type);
@@ -774,14 +810,9 @@ comp_bool_case(Comp *c, const SiftVexprNode *n, int act)
 {
 	const int	res = mask_alloc(c),
 				rem = mask_alloc(c);
-	SiftVecOp	o = op_of(VOP_MASK_UNKNOWN, SVEC_I64, act);
 
-	o.dst = (uint8) res;
-	emit(c, o);
-	o = op_of(VOP_ACT_COPY, SVEC_I64, act);
-	o.dst = (uint8) rem;
-	o.a = (uint8) act;
-	emit(c, o);
+	emit_act(c, VOP_MASK_UNKNOWN, SVEC_I64, res, 0, 0, act);
+	emit_act(c, VOP_ACT_COPY, SVEC_I64, rem, act, 0, act);
 	for (int k = 0; k < n->aux; k++)
 	{
 		const int	sk0 = k ? skip_on(c, rem) : -1;
@@ -789,22 +820,11 @@ comp_bool_case(Comp *c, const SiftVexprNode *n, int act)
 					br = mask_alloc(c);
 		int			sk, val;
 
-		o = op_of(VOP_ACT_AND, SVEC_I64, act);
-		o.dst = (uint8) br;
-		o.a = (uint8) rem;
-		o.b = (uint8) cond;
-		emit(c, o);
+		emit_act(c, VOP_ACT_AND, SVEC_I64, br, rem, cond, act);
 		sk = skip_on(c, br);
 		val = comp_bool(c, n->args[2 * k + 1], br);
-		o = op_of(VOP_MASK_BLEND, SVEC_I64, act);
-		o.dst = (uint8) res;
-		o.a = (uint8) val;
-		o.c = (uint8) br;
-		emit(c, o);
-		o = op_of(VOP_ACT_ANDN, SVEC_I64, act);
-		o.dst = o.a = (uint8) rem;
-		o.b = (uint8) br;
-		emit(c, o);
+		emit_mask_blend(c, res, val, br, act);
+		emit_act(c, VOP_ACT_ANDN, SVEC_I64, rem, rem, br, act);
 		patch_skip(c, sk);
 		if (sk0 >= 0)
 			patch_skip(c, sk0);
@@ -815,11 +835,7 @@ comp_bool_case(Comp *c, const SiftVexprNode *n, int act)
 		const int	sk = skip_on(c, rem);
 		const int	val = comp_bool(c, n->args[2 * n->aux], rem);
 
-		o = op_of(VOP_MASK_BLEND, SVEC_I64, act);
-		o.dst = (uint8) res;
-		o.a = (uint8) val;
-		o.c = (uint8) rem;
-		emit(c, o);
+		emit_mask_blend(c, res, val, rem, act);
 		patch_skip(c, sk);
 	}
 	c->nmasks = res + 1;
@@ -835,20 +851,12 @@ comp_bool_coalesce(Comp *c, const SiftVexprNode *n, int act)
 	for (int i = 1; i < n->nargs; i++)
 	{
 		const int	mact = mask_alloc(c);
-		SiftVecOp	o = op_of(VOP_ACT_UNKNOWN, SVEC_I64, act);
 		int			sk, val;
 
-		o.dst = (uint8) mact;
-		o.a = (uint8) act;
-		o.b = (uint8) res;
-		emit(c, o);
+		emit_act(c, VOP_ACT_UNKNOWN, SVEC_I64, mact, act, res, act);
 		sk = skip_on(c, mact);
 		val = comp_bool(c, n->args[i], mact);
-		o = op_of(VOP_MASK_BLEND, SVEC_I64, act);
-		o.dst = (uint8) res;
-		o.a = (uint8) val;
-		o.c = (uint8) mact;
-		emit(c, o);
+		emit_mask_blend(c, res, val, mact, act);
 		patch_skip(c, sk);
 		c->nmasks = res + 1;
 	}
@@ -880,6 +888,16 @@ comp_bool_node(Comp *c, const SiftVexprNode *n, int act)
 			emit(c, o);
 			c->nmasks = ms + 1;
 			return ms;
+		case SVX_STR_MATCH:
+			o = op_of(VOP_STR_MATCH, SVEC_STRVIEW, act);
+			o.a = (uint8) comp_val(c, n->args[0], act);
+			c->nregs = o.a;
+			o.dst = (uint8) (ms = mask_alloc(c));
+			o.ext = n->ext;
+			o.collid = n->collid;
+			o.flags = n->flags;
+			emit(c, o);
+			return ms;
 		case SVX_IN:
 			o = op_of(VOP_IN, n->args[0]->type, act);
 			o.a = (uint8) comp_val(c, n->args[0], act);
@@ -889,8 +907,7 @@ comp_bool_node(Comp *c, const SiftVexprNode *n, int act)
 			o.flags = n->flag ? VOP_FLAG_NOT_IN : 0;
 			emit(c, o);
 			return ms;
-		case SVX_AND:
-		case SVX_OR:
+		case SVX_AND: case SVX_OR:
 			{
 				const bool	is_and = n->kind == SVX_AND;
 				int			mact,
@@ -898,69 +915,46 @@ comp_bool_node(Comp *c, const SiftVexprNode *n, int act)
 
 				ms = comp_bool(c, n->args[0], act);
 				mact = mask_alloc(c);
-				o = op_of(is_and ? VOP_ACT_NOTFALSE : VOP_ACT_ANDN, SVEC_I64, act);
-				o.dst = (uint8) mact;
-				o.a = (uint8) act;
-				o.b = (uint8) ms;
-				emit(c, o);
+				emit_act(c, is_and ? VOP_ACT_NOTFALSE : VOP_ACT_ANDN, SVEC_I64, mact, act, ms, act);
 				sk = skip_on(c, mact);
 				comp_bool(c, n->args[1], mact);
-				o = op_of(is_and ? VOP_MASK_AND : VOP_MASK_OR, SVEC_I64, act);
-				o.dst = o.a = (uint8) ms;
-				o.b = (uint8) (mact + 1);
-				emit(c, o);
+				emit_act(c, is_and ? VOP_MASK_AND : VOP_MASK_OR, SVEC_I64, ms, ms, mact + 1, act);
 				patch_skip(c, sk);
 				c->nmasks = ms + 1;
 				return ms;
 			}
 		case SVX_NOT:
 			ms = comp_bool(c, n->args[0], act);
-			o = op_of(VOP_MASK_NOT, SVEC_I64, act);
-			o.dst = o.a = (uint8) ms;
-			emit(c, o);
+			emit_act(c, VOP_MASK_NOT, SVEC_I64, ms, ms, 0, act);
 			return ms;
-		case SVX_IS_NULL:
-		case SVX_IS_NOT_NULL:
-			if (is_bool_node(n->args[0]))
+		case SVX_IS_NULL: case SVX_IS_NOT_NULL:
 			{
-				ms = comp_bool(c, n->args[0], act);
-				o = op_of(VOP_MASK_ISNULL, SVEC_I64, act);
-				o.dst = o.a = (uint8) ms;
-				o.aux = n->kind == SVX_IS_NOT_NULL;
-				emit(c, o);
-				return ms;
-			}
-			{
-				const int	d = comp_val(c, n->args[0], act);
+				const bool	b = is_bool_node(n->args[0]);
+				const int	src = b ? comp_bool(c, n->args[0], act) : comp_val(c, n->args[0], act);
 
-				c->nregs = d;
-				ms = mask_alloc(c);
-				o = op_of(VOP_IS_NULL, SVEC_I64, act);
+				if (!b)
+					c->nregs = src;
+				ms = b ? src : mask_alloc(c);
+				o = op_of(b ? VOP_MASK_ISNULL : VOP_IS_NULL, SVEC_I64, act);
 				o.dst = (uint8) ms;
-				o.a = (uint8) d;
+				o.a = (uint8) src;
 				o.aux = n->kind == SVX_IS_NOT_NULL;
 				emit(c, o);
 				return ms;
 			}
-		case SVX_MASK_IN:
-		case SVX_BOOL_CONST:
+		case SVX_MASK_IN: case SVX_BOOL_CONST:
 			ms = mask_alloc(c);
 			o = op_of(n->kind == SVX_MASK_IN ? VOP_MASK_IN : VOP_MASK_CONST, SVEC_I64, act);
 			o.dst = (uint8) ms;
 			o.aux = n->kind == SVX_MASK_IN ? n->aux : n->aux ? -1 : n->flag;
 			emit(c, o);
 			return ms;
-		case SVX_CASE:
-		case SVX_COALESCE:
+		case SVX_CASE: case SVX_COALESCE:
 			if (n->type != SVEC_BOOL)
-			{
-				c->fail = true;
-				return mask_alloc(c);
-			}
+				return (c->fail = true, mask_alloc(c));
 			return n->kind == SVX_CASE ? comp_bool_case(c, n, act) : comp_bool_coalesce(c, n, act);
 		default:
-			c->fail = true;
-			return mask_alloc(c);
+			return (c->fail = true, mask_alloc(c));
 	}
 }
 

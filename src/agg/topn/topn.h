@@ -90,6 +90,9 @@ extern void sift_agg_topn_explain_fetches(ExplainState *es, uint64 n);
 extern List *sift_agg_topn_spec_pack(const SiftAggTopNSpec *s);
 extern SiftAggTopNSpec *sift_agg_topn_spec_unpack(const List *l);
 
+/* Tournament source over a sift_table backed by sift_agg_rel_open (agg/topn/tbl_src.c) */
+extern bool sift_agg_topn_table_open(EState *estate, const SiftAggTopNSpec *spec, const SiftAggInput *in, const SiftAggVexpr *quals, List *clauses, SiftAggTopNSource *dst);
+
 /* The tournament over the source: the winners in order (valid until sift_tourn_free of *tp) */
 
 #endif							/* SIFT_AGG_TOPN_TOPN_H */

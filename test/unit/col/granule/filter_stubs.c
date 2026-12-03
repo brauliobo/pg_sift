@@ -4,6 +4,7 @@
 #include "postgres.h"
 
 #include "col/f2/pred/pred.h"
+#include "utils/formatting.h"
 
 #include "test/common/pgshim.h"
 
@@ -35,6 +36,12 @@ pg_locale_t
 pg_newlocale_from_collation(Oid collid)
 {
 	pgshim_unreached("pg_newlocale_from_collation");
+}
+
+char *
+str_tolower(const char *buff, size_t nbytes, Oid collid)
+{
+	pgshim_unreached("str_tolower");
 }
 
 #if PG_VERSION_NUM < 180000

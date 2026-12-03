@@ -38,11 +38,22 @@ typedef struct SiftParGroupSpec
 	uint8		nsum;			/* the accumulator words after the count */
 	uint16		float_sums;		/* bit m: an AggAcc for a float sum starts at word m */
 	uint16		wide_sums;		/* bit m: a 128-bit integer sum (lo, hi) starts at word m */
+	uint16		min_i64;		/* bit m: 2-word (has_val, int64) MIN starts at word m */
+	uint16		max_i64;		/* bit m: 2-word (has_val, int64) MAX starts at word m */
+	uint16		min_f64;		/* bit m: 2-word (has_val, f64 bits) MIN starts at word m */
+	uint16		max_f64;		/* bit m: 2-word (has_val, f64 bits) MAX starts at word m */
 	bool		key1_u32;		/* two words, and the second has no bit above 31 (a text is one): the count takes its upper half (16 or 32 byte slots) */
+	bool		str_nulls_last;	/* SIFT_STR_NULL sorts after non-NULL strings (SQL ASC NULLS LAST) */
 	uint16		topk;			/* 0: every group goes to the consumer; else the K best are kept */
 	uint8		order;			/* 0: by count, 1 + i: by sum i (as int64), SIFT_PAR_GROUP_BY_KEY: by the keys alone */
 	bool		desc;
 } SiftParGroupSpec;
+
+static inline uint16
+sift_par_group_minmax_mask(const SiftParGroupSpec *sp)
+{
+	return sp->min_i64 | sp->max_i64 | sp->min_f64 | sp->max_f64;
+}
 
 static inline bool
 sift_par_group_is_str(const SiftParGroupSpec *sp, int j)
