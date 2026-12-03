@@ -190,6 +190,58 @@ group_old_descs(const SiftPartDesc *parts, int np, const uint64 *gens, int ngens
 	return n;
 }
 
+static int
+group_clean_l0(const SiftPartDesc *parts, int np, const uint64 *gens, int ngens, FullTransactionId horizon, uint64 *out_gens)
+{
+	int			n = 0;
+
+	for (int i = 0; i < ngens; i++)
+		for (int j = 0; j < np; j++)
+			if (parts[j].part_gen == gens[i])
+			{
+				if (parts[j].level == 0 &&
+					(parts[j].dv_blk == InvalidBlockNumber ||
+					 ((parts[j].flags & SIFT_PART_FLAG_DV_SETTLED) != 0 &&
+					  FullTransactionIdPrecedes(parts[j].dv_max_xid, horizon))))
+					out_gens[n++] = parts[j].part_gen;
+				break;
+			}
+	return n;
+}
+
+static bool
+run_group_cut(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e, const SiftPartDesc *parts, int np,
+			  const uint64 *gens, int ngens, bool join, SiftCompactCut cut, FullTransactionId horizon, bool scoped, SiftCompactResult *res)
+{
+	int			bslot = -1;
+	bool		ok = false;
+
+	if (scoped && ngens > 0)
+	{
+		SiftPartDesc *old_descs = palloc((Size) ngens * sizeof(SiftPartDesc));
+		int			nold = group_old_descs(parts, np, gens, ngens, old_descs);
+
+		if (nold == ngens)
+			bslot = sift_f2s_bridge_begin(rel, e->part_id, old_descs, nold);
+		pfree(old_descs);
+	}
+	PG_TRY();
+	{
+		ok = (join ? sift_partition_join_cut_online : sift_partition_cut_online) (rel, e->part_id, e->key_lo, gens, ngens, spec, cut, horizon, res);
+	}
+	PG_CATCH();
+	{
+		sift_f2s_bridge_abort(bslot);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	if (!ok)
+		sift_f2s_bridge_abort(bslot);
+	else
+		sift_f2s_bridge_finish(bslot, rel, e->part_id, e->key_lo, res, parts, np);
+	return ok;
+}
+
 static SiftMaintStep
 compact_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e, FullTransactionId horizon, SiftCompactCut cut, MemoryContext cx, uint64 budget, uint64 *written, bool paced,
 				  bool all, bool *progress)
@@ -206,8 +258,8 @@ compact_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEnt
 	{
 		MemoryContext old = MemoryContextSwitchTo(cx);
 		SiftCompactResult res;
-		int			bslot = -1;
-		bool		ok = false;
+		bool		ok;
+		int			nin = groups[k].n;
 
 		if (*written >= budget || (paced && *written > 0 && sift_pacer_should_yield(sift_maint_kind_tier(SIFT_MK_COMPACT_PART), GetCurrentTimestamp())))
 		{
@@ -215,36 +267,25 @@ compact_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEnt
 			return SIFT_MSTEP_MORE;
 		}
 		sift_vacuum_delay_point();
-		if (scoped && groups[k].n > 0)
+		ok = run_group_cut(rel, spec, e, parts, np, groups[k].gens, groups[k].n, groups[k].join, cut, horizon, scoped, &res);
+		/* If an unsettled delete on one young L0 part aborted the whole L0 group, compact the clean L0 subset so backlog still drains. */
+		if (!ok && paced && !groups[k].join && groups[k].n > SIFT_COMPACT_L0_FANOUT)
 		{
-			SiftPartDesc *old_descs = palloc((Size) groups[k].n * sizeof(SiftPartDesc));
-			int			nold = group_old_descs(parts, np, groups[k].gens, groups[k].n, old_descs);
+			uint64	   *clean_gens = palloc((Size) groups[k].n * sizeof(uint64));
+			int			nclean = group_clean_l0(parts, np, groups[k].gens, groups[k].n, horizon, clean_gens);
 
-			if (nold == groups[k].n)
-				bslot = sift_f2s_bridge_begin(rel, e->part_id, old_descs, nold);
-			pfree(old_descs);
+			if (nclean >= SIFT_COMPACT_L0_FANOUT && nclean < groups[k].n)
+			{
+				ok = run_group_cut(rel, spec, e, parts, np, clean_gens, nclean, false, cut, horizon, scoped, &res);
+				if (ok)
+					nin = nclean;
+			}
+			pfree(clean_gens);
 		}
-		PG_TRY();
-		{
-			ok = (groups[k].join ? sift_partition_join_cut_online : sift_partition_cut_online) (rel, e->part_id, e->key_lo, groups[k].gens, groups[k].n, spec, cut, horizon, &res);
-		}
-		PG_CATCH();
-		{
-			sift_f2s_bridge_abort(bslot);
-			PG_RE_THROW();
-		}
-		PG_END_TRY();
 		if (!ok)
-		{
-			sift_f2s_bridge_abort(bslot);
-			r = SIFT_MSTEP_DEFERRED;
-		}
-		else
-		{
-			sift_f2s_bridge_finish(bslot, rel, e->part_id, e->key_lo, &res, parts, np);
-			if (progress != NULL)
-				*progress |= res.promoted || res.dead_dropped > 0 || res.aborted_dropped > 0 || (res.nparts_out > 0 && res.nparts_out < groups[k].n);
-		}
+			r = e->l0_count >= SIFT_COMPACT_L0_FANOUT ? SIFT_MSTEP_BUSY : SIFT_MSTEP_DEFERRED;
+		else if (progress != NULL)
+			*progress |= res.promoted || res.dead_dropped > 0 || res.aborted_dropped > 0 || (res.nparts_out > 0 && res.nparts_out < nin);
 		*written += res.bytes_out;
 		sift_f2_trace_step(1, res.bytes_out);
 		MemoryContextSwitchTo(old);
@@ -365,6 +406,9 @@ maint_request_opts(Relation rel, SiftMaintKind kind, int tier, uint32 urgency, u
 			{
 				prev->wake_backoff |= wake_backoff;
 				prev->urgency = Max(prev->urgency, urgency);
+				if (tier != SIFT_MAINT_TIER_DEFAULT &&
+					(prev->tier == SIFT_MAINT_TIER_DEFAULT || tier < prev->tier))
+					prev->tier = tier;
 				break;
 			}
 		return true;
@@ -405,9 +449,12 @@ compaction_due(Relation rel, const SiftPartitionEntry *e)
 	return (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 && sift_manifest_read_col_delta(rel, e).npages >= SIFT_COL_DELTA_FOLD_PAGES;
 }
 
+/* Escalate L0 compaction to P0 once l0_count hits SIFT_COMPACT_L0_MAX so rapid P0 slab flushes cannot starve compaction. */
 static int
 compact_tier_for(const SiftPartitionEntry *e)
 {
+	if (e->l0_count >= SIFT_COMPACT_L0_MAX)
+		return SIFT_TIER_P0;
 	return e->l0_count >= SIFT_COMPACT_L0_FANOUT ? SIFT_TIER_P1 : SIFT_TIER_P2;
 }
 
@@ -416,7 +463,13 @@ sift_f2_maint_note_parts(Relation rel, const SiftPartitionEntry *entries, int n,
 {
 	for (int i = 0; i < n; i++)
 		if (compaction_due(rel, &entries[i]) && (wanted == NULL || wanted(&entries[i], arg)))
-			(void) sift_f2_maint_request_tier(rel, SIFT_MK_COMPACT_PART, compact_tier_for(&entries[i]), entries[i].part_id);
+		{
+			int			tier = compact_tier_for(&entries[i]);
+			uint32		urgency = tier == SIFT_TIER_P0 ? (uint32) entries[i].l0_count : 0;
+			bool		wake = tier == SIFT_TIER_P0 && entries[i].l0_count % SIFT_COMPACT_L0_MAX == 0;
+
+			(void) maint_request_opts(rel, SIFT_MK_COMPACT_PART, tier, urgency, entries[i].part_id, wake);
+		}
 }
 
 void
@@ -488,7 +541,11 @@ chain_after_compaction(Relation rel, int npartitions, bool scope_refreshed)
 static SiftMaintStep
 later_of(SiftMaintStep a, SiftMaintStep b)
 {
-	return a == SIFT_MSTEP_MORE || b == SIFT_MSTEP_MORE ? SIFT_MSTEP_MORE : a == SIFT_MSTEP_DEFERRED ? a : b;
+	if (a == SIFT_MSTEP_MORE || b == SIFT_MSTEP_MORE)
+		return SIFT_MSTEP_MORE;
+	if (a == SIFT_MSTEP_BUSY || b == SIFT_MSTEP_BUSY)
+		return SIFT_MSTEP_BUSY;
+	return a == SIFT_MSTEP_DEFERRED ? a : b;
 }
 
 static SiftMaintStep

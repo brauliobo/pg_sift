@@ -684,6 +684,28 @@ test_l0_backoff_and_watchdog(void)
 	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
 	SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c) && c.kind == SIFT_MK_COMPACT_PART);
 	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+
+	/* Tier upgrade and explicit wake_backoff clear a non-failure defer timer on COMPACT_PART, but not failure backoff */
+	fresh(4);
+	r = (SiftMaintReq) {.db = 7,.rel = 5,.kind = SIFT_MK_COMPACT_PART,.tier = SIFT_TIER_P2,.part_id = 1};
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c) && c.kind == SIFT_MK_COMPACT_PART);
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DEFERRED));
+	SIFT_CHECK(!sift_maint_claim(m, &host, 7, true, &c));
+	r.tier = SIFT_TIER_P0;
+	r.urgency = 24;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_UPGRADED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c) && c.tier == SIFT_TIER_P0);
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_BUSY));
+	SIFT_CHECK(!sift_maint_claim(m, &host, 7, true, &c));
+	r.wake_backoff = true;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_UPGRADED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c) && c.kind == SIFT_MK_COMPACT_PART);
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_FAILED));
+	SIFT_CHECK(!sift_maint_claim(m, &host, 7, true, &c));
+	r.urgency = 48;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_COALESCED);
+	SIFT_CHECK(!sift_maint_claim(m, &host, 7, true, &c));
 }
 
 int

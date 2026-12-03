@@ -24,7 +24,6 @@
 #include "core/compat.h"
 #include "core/maint/pace.h"
 #include "core/maint/pacer.h"
-#include "core/maint/pool.h"
 #include "core/waits.h"
 #include "core/worker.h"
 
@@ -165,13 +164,7 @@ host_note_starved(SiftPacerTier tier, TimestampTz now)
 static bool
 host_should_yield(SiftPacerTier tier, TimestampTz now)
 {
-	if (sift_pacer_should_yield(tier, now))
-		return true;
-	/* Preempt heavy-pool worker if P0 fast-pool jobs are waiting and no fast worker serves this db */
-	if (tier > SIFT_TIER_P0 && table != NULL && worker_ticket.pool == SIFT_MPOOL_HEAVY &&
-		sift_maint_pool_needs_fast(table, worker_db))
-		return true;
-	return false;
+	return sift_pacer_should_yield(tier, now);
 }
 
 /* A step is one unit of the pace of its tier, whatever it wrote: the steps that a stream of triggers asks for do not take the CPU of the clients */
