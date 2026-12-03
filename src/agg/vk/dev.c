@@ -28,7 +28,7 @@ typedef struct Probe
 	uint32_t	subgroup, shared_bytes;
 } Probe;
 
-/* What the kernels need of a device: workgroups of 256 invocations in 16 subgroups at most (common_ungrouped.glsl reduces into 16 slots), the
+/* What the kernels need of a device: workgroups of 256 invocations in subgroups of 16 or more as it reports them (common_ungrouped.glsl reduces into 32 slots, as many as SIMD8 gives), the
  * shared memory of dense.comp (fast_dense.comp takes no more than the device has: SiftVkCaps.shared_bytes), their buffers and push constants */
 typedef struct SiftVkDeviceLimits
 {

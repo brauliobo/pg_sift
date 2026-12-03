@@ -400,7 +400,7 @@ run_scan(RunCtx *rc, uint32_t g0, uint32_t g1)
 		last = b->g0 + b->ng >= g1;
 		if (!record_batch(rc, b, first, last))
 		{
-			batch_abandon(vk, b);
+			slot_abandon(vk, s);
 			return vk->lost ? SIFT_VK_LOST : SIFT_VK_FAIL;
 		}
 		first = false;
@@ -803,13 +803,12 @@ run_topn(RunCtx *rc, SiftVkResult *res)
 	return SIFT_VK_OK;
 }
 
-/* the chunks the batches in flight put in the cache are not checked (batch_check) by a run that fails or leaves: they go, and the pins of the batches are dropped by the next run, which settles them first */
+/* the chunks a slot put in the cache stay pending until its batch is checked (batch_check): a run that fails or leaves drops them, whether the slot is still in flight or its wait failed */
 static void
-abandon_inflight(RunCtx *rc)
+abandon_pending(SiftVk *vk)
 {
 	for (int k = 0; k < NSLOT; k++)
-		if (rc->vk->slot[k].busy)
-			batch_abandon(rc->vk, &rc->bt[k]);
+		slot_abandon(vk, &vk->slot[k]);
 }
 
 /* What the run ends with: a run that is not OK gives up the batches it left in flight, whatever ended it, and its result holds nothing to use */
@@ -837,7 +836,7 @@ run_status(RunCtx *rc, SiftVkStatus st)
 		st = SIFT_VK_TIMEOUT;
 	}
 	if (st != SIFT_VK_OK)
-		abandon_inflight(rc);
+		abandon_pending(vk);
 	if (st != SIFT_VK_OK && vk->cancel)
 	{
 		snprintf(vk->err, sizeof(vk->err), "the query was cancelled");

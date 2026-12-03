@@ -4,10 +4,11 @@
  * update per word goes to the result. The includer defines AGG_KIND(a) first.
  */
 #define MAXAGG 16u
+#define MAXSG 32u	/* the subgroups of a workgroup of 256 in SIMD8, which a driver may compile a kernel heavy in registers as whatever subgroupSize says */
 
-shared int64_t sh_rows[16];
-shared int64_t sh_a[16 * MAXAGG * 3];
-shared double sh_f[16 * MAXAGG];
+shared int64_t sh_rows[MAXSG];
+shared int64_t sh_a[MAXSG * MAXAGG * 3];
+shared double sh_f[MAXSG * MAXAGG];
 
 int64_t lrows;
 int64_t la[MAXAGG * 3];
