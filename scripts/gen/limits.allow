@@ -315,3 +315,4 @@ CARD_SHM_MAX_ZCOLS	maximum per-column folded zone-map arrays cached inline per S
 CARD_SHM_MAX_PARTS	maximum part zone-map entries cached inline per SHM cardinality slot (32 in col/f2/agg/card.c): larger part counts compute zones locally without refusing statements
 JPATH_CACHE_SLOTS	backend and SHM JSONB path-classification cache slots (64 in col/f2/store/jsonb_member.c): evicts LRU entry on fill; misses rescan parts with identical results
 JPATH_MAX_LEAF	bitmask capacity (512 leaves) for cached JSONB path-classification results (col/f2/store/jsonb_member.c): wider tables bypass the cache and scan parts directly without refusing statements
+SIFT_PF_COLS_MAX_GRANULES	maximum granules prefetched per batch in sift_f2_prefetch_cols (32 in col/f2/prefetch/pg.c): larger windows prefetch in consecutive batches without changing rows
