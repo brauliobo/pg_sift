@@ -287,3 +287,6 @@ CREATE FUNCTION sift._test_f2_compact_stats(reset bool DEFAULT false, OUT calls 
 CREATE FUNCTION sift._test_f2_l0_stats(reset bool DEFAULT false, OUT slab_flushes int8, OUT href_flushes int8, OUT cold_href_flushes int8, OUT direct_l1_writes int8,
 									   OUT storm_defers int8) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_f2_l0_stats' LANGUAGE C STRICT;
+-- src/col/f2/scope/test.c: chunk reuse counts from the last ctree pack and bytes decompressed by chunk_tree readers since the last reset
+CREATE FUNCTION sift._test_f2_scope_pack_stats(reset bool DEFAULT false, OUT reused_chunks int8, OUT total_chunks int8, OUT decompressed_bytes int8) RETURNS record
+	AS 'MODULE_PATHNAME', 'sift_test_f2_scope_pack_stats' LANGUAGE C STRICT;

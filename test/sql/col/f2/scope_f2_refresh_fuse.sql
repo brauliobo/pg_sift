@@ -16,9 +16,8 @@ CREATE TABLE entity_groups (
 	PRIMARY KEY (entity_id, group_id)
 ) WITH (autovacuum_enabled = false);
 INSERT INTO entity_groups
-SELECT e, 1 + (e * 17 + j * 5) % 12
-FROM generate_series(1, 600) e, generate_series(0, 1) j
-WHERE j <= e % 2
+SELECT e, 1 + ((e - 1 + j * 80) % 240)
+FROM generate_series(1, 160) e, generate_series(0, 2) j
 ON CONFLICT DO NOTHING;
 
 -- Multiset pairs table (non-unique btree index): not prebuildable for CIC
@@ -40,8 +39,8 @@ CREATE TABLE facts (
 -- 80000 rows under 2 MB maintenance_work_mem writes multiple parts per range
 INSERT INTO facts
 SELECT i,
-	1 + ((i::int8 * 7919) % 600)::int,
-	timestamptz '2025-01-01' + (i % 40000) * interval '10 minutes',
+	1 + ((i::int8 * 7919) % 160)::int,
+	timestamptz '2025-01-01' + (i % 12960) * interval '10 minutes',
 	i % 500,
 	(i % 7 = 0)
 FROM generate_series(1, 80000) i; -- 80k rows under 2MB maintenance_work_mem forces multi-part staged fused builds (nparts >= 2 per range)
@@ -103,18 +102,65 @@ SELECT info('facts_cic_np', 'fused') = :fused_after_cic AS cic_np_skipped_fuse,
 	(SELECT count(*) FROM sift.check('facts_cic_np')) AS cic_np_problems;
 DROP INDEX facts_cic_np;
 
--- 4. 1-key dirty refresh (chunk reuse) + repeated delete/insert compaction rounds with full SQL parity
+-- 4. 1-key dirty refresh (chunk reuse), 650-row bulk journal spill refresh, single-key decode budget,
+--    and repeated delete/insert compaction rounds preserving SIFT_SMETA_ENTITY_MONTH.
 SET maintenance_work_mem = '64MB';
--- Edit 1 pair in entity_groups (triggers 1-key dirty refresh with chunk reuse)
-INSERT INTO entity_groups VALUES (1, 13);
+-- (a) 1-key edit on an existing group across >= 16 chunks: reuses >= 85% unchanged chunks, increments dirty (not full)
+SELECT (sift._test_f2_scope_build_stats(true)).full >= 0 AS stats_reset_1key;
+INSERT INTO entity_groups VALUES (1, 120);
 SELECT sift._test_f2_scope_refresh('facts_s') = 1 AS refreshed_1key,
 	cube_diff('facts_s') AS diff_after_1key,
 	(SELECT count(*) FROM sift.check('facts_s')) AS problems_after_1key;
+SELECT
+	b.dirty = 1 AS dirty_inc_1key,
+	b.full = 0 AS full_unchanged_1key,
+	p.total_chunks >= 16 AS has_many_chunks,
+	p.reused_chunks * 100 / p.total_chunks >= 85 AS chunk_reuse_ge_85pct
+FROM sift._test_f2_scope_build_stats(false) b,
+	sift._test_f2_scope_pack_stats(false) p;
+
+-- (c) Single-key Sift Scope Summary query on cold new summary decompresses <= 512 KiB (< full object)
+SELECT (sift._test_f2_scope_pack_stats(true)).decompressed_bytes >= 0 AS pack_stats_reset;
+SET sift.agg_force = on;
+DO $$
+DECLARE j jsonb;
+BEGIN
+	EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, FORMAT JSON) ' ||
+		'SELECT count(*), sum(f.metric) FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 1'
+		INTO j;
+	IF NOT (jsonb_path_exists(j, '$.**."Custom Plan Provider" ? (@ == "Sift Scope Summary")')
+		AND NOT jsonb_path_exists(j, '$.**."Scope Fallback"')) THEN
+		RAISE EXCEPTION 'expected Sift Scope Summary without fallback, got: %', j;
+	END IF;
+END $$;
+RESET sift.agg_force;
+SELECT
+	info('facts_s', 'bytes') > 524288 AS object_gt_512k,
+	p.decompressed_bytes > 0 AS single_key_decompressed,
+	p.decompressed_bytes <= 524288 AS single_key_le_512k
+FROM sift._test_f2_scope_pack_stats(false) p;
+
+-- (b) Single-transaction 650-row entity_groups edit (> SIFT_KJ_CAP = 506) stays incremental (dirty incremented, full unchanged)
+SELECT (sift._test_f2_scope_build_stats(true)).full >= 0 AS stats_reset_bulk;
+WITH ins AS (
+	INSERT INTO entity_groups
+	SELECT e, 1 + ((e - 1 + k) % 240)
+	FROM generate_series(1, 130) e, generate_series(10, 14) k
+	RETURNING 1
+)
+SELECT count(*) = 650 AS edited_650_rows FROM ins;
+SELECT sift._test_f2_scope_refresh('facts_s') = 1 AS refreshed_650,
+	cube_diff('facts_s') AS diff_after_650,
+	(SELECT count(*) FROM sift.check('facts_s')) AS problems_after_650;
+SELECT
+	b.dirty = 1 AS dirty_inc_650,
+	b.full = 0 AS full_unchanged_650
+FROM sift._test_f2_scope_build_stats(false) b;
 
 -- Multiple delete + insert + promote + merge + refresh compaction rounds
 DELETE FROM facts WHERE id % 5 = 1 AND id <= 40000;
 INSERT INTO facts
-SELECT 90000 + i, 1 + (i % 600), timestamptz '2025-06-01' + i * interval '5 minutes', i % 200, (i % 4 = 0)
+SELECT 90000 + i, 1 + (i % 160), timestamptz '2025-06-01' + (i % 2500) * interval '10 minutes', i % 200, (i % 4 = 0)
 FROM generate_series(1, 8000) i;
 VACUUM facts;
 SELECT sift.promote('facts_s') >= 0 AS promoted_1;
@@ -122,13 +168,14 @@ SELECT sift.merge('facts_s', force => true) >= 0 AS merged_1;
 
 DELETE FROM facts WHERE id % 5 = 2 AND id <= 60000;
 INSERT INTO facts
-SELECT 100000 + i, 1 + (i % 600), timestamptz '2025-07-01' + i * interval '5 minutes', i % 300, (i % 3 = 0)
+SELECT 100000 + i, 1 + (i % 160), timestamptz '2025-07-01' + (i % 2500) * interval '10 minutes', i % 300, (i % 3 = 0)
 FROM generate_series(1, 8000) i;
 VACUUM facts;
 SELECT sift.promote('facts_s') >= 0 AS promoted_2;
 SELECT sift.merge('facts_s', force => true) >= 0 AS merged_2;
 
 SELECT sift._test_f2_scope_refresh('facts_s') >= 0 AS refreshed_compact,
+	((('x' || lpad((regexp_match(sift._test_f2_scope_info('facts_s', 0), 'flags=([0-9a-f]+)'))[1], 8, '0'))::bit(32)::int) & 32768) <> 0 AS has_entity_month_after_compact,
 	cube_diff('facts_s') AS diff_after_compact,
 	(SELECT count(*) FROM sift.check('facts_s')) AS problems_after_compact;
 
@@ -136,12 +183,12 @@ SELECT sift._test_f2_scope_refresh('facts_s') >= 0 AS refreshed_compact,
 SET sift.agg_force = on;
 SELECT g.group_id, count(*), sum(f.metric)
 FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id
-WHERE g.group_id IN (1, 6, 12, 13)
+WHERE g.group_id IN (1, 120, 240)
 GROUP BY 1 ORDER BY 1;
 RESET sift.agg_force;
 SELECT g.group_id, count(*), sum(f.metric)
 FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id
-WHERE g.group_id IN (1, 6, 12, 13)
+WHERE g.group_id IN (1, 120, 240)
 GROUP BY 1 ORDER BY 1;
 
 -- Verify backend scope summary test harness passes (merge, refresh)

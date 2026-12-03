@@ -16,6 +16,10 @@
 #include "core/memtrack.h"
 #include "core/page_io.h"
 
+#ifdef SIFT_TESTING
+SiftScopeChunkStats sift_f2_scope_chunk_stats;
+#endif
+
 static void
 reader_hot_hdr_read(ScopeChunkReader *r, uint64 local, uint64 len, char *dst)
 {
@@ -52,6 +56,9 @@ reader_hot_hdr_read(ScopeChunkReader *r, uint64 local, uint64 len, char *dst)
 		sift_part_read_section_bytes(r->rel, r->part, r->sec, r->hdr.hot_hdr_off, r->hdr.hot_hdr_len, packed);
 		if (!sift_colz_decompress(SIFT_CC_ALG_LZ4, packed, r->hdr.hot_hdr_len, raw, r->hdr.hot_hdr_raw_len))
 			SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid compressed scope hot header.");
+#ifdef SIFT_TESTING
+		sift_f2_scope_chunk_stats.decompressed_bytes += (int64) r->hdr.hot_hdr_raw_len;
+#endif
 		pfree(packed);
 	}
 	if (r->hdr.hot_hdr_crc != sift_crc32c(raw, r->hdr.hot_hdr_raw_len))
@@ -198,6 +205,9 @@ reader_sub_read(ScopeChunkReader *r, uint32 stream_id, uint64 blob_off, uint64 b
 					sift_part_read_section_bytes(r->rel, r->part, r->sec, blob_off + sub.off, packed_len, packed);
 					if (!sift_colz_decompress(SIFT_CC_ALG_ZSTD, packed, packed_len, raw, sub_raw_len))
 						SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid compressed scope sub-chunk.");
+#ifdef SIFT_TESTING
+					sift_f2_scope_chunk_stats.decompressed_bytes += (int64) sub_raw_len;
+#endif
 					pfree(packed);
 					if (transposed)
 					{
@@ -319,6 +329,9 @@ reader_compact_read(ScopeChunkReader *r, uint64 local, uint64 len, char *dst)
 					sift_part_read_section_bytes(r->rel, r->part, r->sec, ch->hot_off + sub.off, packed_len, packed);
 					if (!sift_colz_decompress(SIFT_CC_ALG_ZSTD, packed, packed_len, raw, (Size) total_raw))
 						SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid compressed compact scope blob.");
+#ifdef SIFT_TESTING
+					sift_f2_scope_chunk_stats.decompressed_bytes += (int64) total_raw;
+#endif
 					pfree(packed);
 					if (transposed)
 					{
