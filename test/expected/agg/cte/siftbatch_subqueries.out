@@ -1,0 +1,266 @@
+-- CTEs, derived tables (GROUP BY / LIMIT / WINDOW), UNION ALL (including AVG & COUNT(DISTINCT)),
+-- IN (SELECT ...), EXISTS / NOT EXISTS, non-top-level Mark-Join unnesting (OR EXISTS / OR IN / correlated count),
+-- and parallel SiftAggFuse staying vectorized in the SiftBatch pipeline with exact heap parity.
+SET client_min_messages = warning;
+SET max_parallel_workers_per_gather = 0;
+SET jit = off;
+CREATE TABLE dims (
+    id int PRIMARY KEY,
+    group_id int NOT NULL,
+    label text NOT NULL,
+    score int
+);
+CREATE TABLE facts (
+    id int PRIMARY KEY,
+    entity_id int,
+    group_id int,
+    event_date date NOT NULL,
+    metrics int,
+    excl_col int NOT NULL
+);
+CREATE TABLE docs (
+    id int PRIMARY KEY,
+    entity_id int,
+    group_id int,
+    metrics int
+);
+INSERT INTO dims
+SELECT g, 1 + (g % 15), 'lbl_' || (g % 10), CASE WHEN g % 9 = 0 THEN NULL ELSE g % 50 END
+FROM generate_series(1, 200) g;
+INSERT INTO facts
+SELECT g,
+       CASE WHEN g % 37 = 0 THEN NULL ELSE 1 + (g % 180) END,
+       CASE WHEN g % 29 = 0 THEN NULL ELSE 1 + (g % 15) END,
+       date '2025-01-01' + (g % 120),
+       CASE WHEN g % 17 = 0 THEN NULL ELSE (g % 100) + 1 END,
+       g % 7
+FROM generate_series(1, 6000) g;
+INSERT INTO docs
+SELECT g,
+       CASE WHEN g % 31 = 0 THEN NULL ELSE 1 + (g % 180) END,
+       CASE WHEN g % 23 = 0 THEN NULL ELSE 1 + (g % 15) END,
+       CASE WHEN g % 13 = 0 THEN NULL ELSE (g % 80) + 5 END
+FROM generate_series(1, 3000) g;
+CREATE INDEX facts_col ON facts USING sift_col (id, entity_id, group_id, event_date, metrics, excl_col);
+CREATE INDEX docs_col ON docs USING sift_col (id, entity_id, group_id, metrics);
+VACUUM (FREEZE, ANALYZE) facts, docs, dims;
+CREATE FUNCTION pg_temp.check_vec(q text)
+RETURNS TABLE (vectorized bool, diff_rows bigint) LANGUAGE plpgsql AS $$
+DECLARE
+    p text;
+    l text;
+BEGIN
+    SET LOCAL sift.enable_agg = off;
+    EXECUTE 'CREATE TEMP TABLE r_off ON COMMIT DROP AS ' || q;
+    SET LOCAL sift.enable_agg = on;
+    EXECUTE 'CREATE TEMP TABLE r_on ON COMMIT DROP AS ' || q;
+    SELECT count(*) INTO diff_rows FROM ((TABLE r_off EXCEPT ALL TABLE r_on) UNION ALL (TABLE r_on EXCEPT ALL TABLE r_off)) d;
+    vectorized := false;
+    FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
+        IF l ~ 'Custom Scan \(Sift ' THEN
+            vectorized := true;
+        END IF;
+    END LOOP;
+    DROP TABLE r_off, r_on;
+    RETURN NEXT;
+END $$;
+SET sift.agg_force = on;
+-- 1. WITH CTEs (inlined, multi-ref, MATERIALIZED) feeding SiftHashJoin & SiftBatchAgg
+SELECT 'cte_materialized_join_agg' AS case_name, (pg_temp.check_vec($q$
+    WITH hot AS MATERIALIZED (
+        SELECT entity_id, sum(metrics) AS m_sum, count(*) AS cnt
+        FROM facts
+        WHERE excl_col < 4
+        GROUP BY entity_id
+    )
+    SELECT d.label, count(*) AS entities, sum(h.m_sum) AS total_m
+    FROM hot h
+    JOIN dims d ON d.id = h.entity_id
+    GROUP BY d.label
+$q$)).*;
+         case_name         | vectorized | diff_rows 
+---------------------------+------------+-----------
+ cte_materialized_join_agg | t          |         0
+(1 row)
+
+SELECT 'cte_multi_ref' AS case_name, (pg_temp.check_vec($q$
+    WITH base AS (
+        SELECT group_id, metrics FROM facts WHERE metrics IS NOT NULL
+    )
+    SELECT group_id, count(*) AS n, sum(metrics) AS s FROM base WHERE group_id <= 5 GROUP BY group_id
+    UNION ALL
+    SELECT group_id, count(*) AS n, sum(metrics) AS s FROM base WHERE group_id > 10 GROUP BY group_id
+$q$)).*;
+   case_name   | vectorized | diff_rows 
+---------------+------------+-----------
+ cte_multi_ref | t          |         0
+(1 row)
+
+-- 2. Derived tables with GROUP BY, ORDER BY ... LIMIT, and WINDOW feeding outer Sift operators
+SELECT 'derived_groupby' AS case_name, (pg_temp.check_vec($q$
+    SELECT d.label, sum(s.total_m) AS grand_total, count(*) AS grp_cnt
+    FROM (
+        SELECT entity_id, sum(metrics) AS total_m FROM facts GROUP BY entity_id
+    ) s
+    JOIN dims d ON d.id = s.entity_id
+    GROUP BY d.label
+$q$)).*;
+    case_name    | vectorized | diff_rows 
+-----------------+------------+-----------
+ derived_groupby | t          |         0
+(1 row)
+
+SELECT 'derived_limit' AS case_name, (pg_temp.check_vec($q$
+    SELECT d.label, count(*) AS n, sum(s.metrics) AS total_m
+    FROM (
+        SELECT entity_id, metrics FROM facts ORDER BY id LIMIT 400
+    ) s
+    JOIN dims d ON d.id = s.entity_id
+    GROUP BY d.label
+$q$)).*;
+   case_name   | vectorized | diff_rows 
+---------------+------------+-----------
+ derived_limit | t          |         0
+(1 row)
+
+SELECT 'derived_window' AS case_name, (pg_temp.check_vec($q$
+    SELECT w.group_id, count(*) AS n, sum(w.metrics) AS total_m
+    FROM (
+        SELECT group_id, metrics, row_number() OVER (PARTITION BY group_id ORDER BY id) AS rn
+        FROM facts
+        WHERE id <= 800
+    ) w
+    WHERE w.rn <= 10
+    GROUP BY w.group_id
+$q$)).*;
+   case_name    | vectorized | diff_rows 
+----------------+------------+-----------
+ derived_window | t          |         0
+(1 row)
+
+-- 3. UNION ALL including AVG and COUNT(DISTINCT) and FILTER
+SELECT 'union_all_avg' AS case_name, (pg_temp.check_vec($q$
+    SELECT group_id, avg(metrics) AS avg_m, count(*) AS n
+    FROM (
+        SELECT group_id, metrics FROM facts WHERE excl_col < 3
+        UNION ALL
+        SELECT group_id, metrics FROM docs WHERE metrics > 10
+    ) u
+    GROUP BY group_id
+$q$)).*;
+   case_name   | vectorized | diff_rows 
+---------------+------------+-----------
+ union_all_avg | t          |         0
+(1 row)
+
+SELECT 'union_all_count_distinct' AS case_name, (pg_temp.check_vec($q$
+    SELECT group_id, count(DISTINCT entity_id) AS uniq_entities
+    FROM (
+        SELECT group_id, entity_id FROM facts WHERE excl_col < 4
+        UNION ALL
+        SELECT group_id, entity_id FROM docs
+    ) u
+    GROUP BY group_id
+$q$)).*;
+        case_name         | vectorized | diff_rows 
+--------------------------+------------+-----------
+ union_all_count_distinct | t          |         0
+(1 row)
+
+SELECT 'union_all_empty_arm_avg_distinct' AS case_name, (pg_temp.check_vec($q$
+    SELECT group_id, avg(metrics) AS avg_m, count(DISTINCT entity_id) AS uniq_e
+    FROM (
+        SELECT group_id, entity_id, metrics FROM facts WHERE id < 0
+        UNION ALL
+        SELECT group_id, entity_id, metrics FROM docs WHERE metrics IS NOT NULL
+    ) u
+    GROUP BY group_id
+$q$)).*;
+            case_name             | vectorized | diff_rows 
+----------------------------------+------------+-----------
+ union_all_empty_arm_avg_distinct | t          |         0
+(1 row)
+
+-- 4. IN (SELECT ...), EXISTS, NOT EXISTS, Mark-Join unnesting (OR EXISTS, OR IN), correlated count(*)
+SELECT 'in_subquery' AS case_name, (pg_temp.check_vec($q$
+    SELECT group_id, count(*) AS n, sum(metrics) AS total_m
+    FROM facts
+    WHERE entity_id IN (SELECT id FROM dims WHERE score > 20)
+    GROUP BY group_id
+$q$)).*;
+  case_name  | vectorized | diff_rows 
+-------------+------------+-----------
+ in_subquery | t          |         0
+(1 row)
+
+SELECT 'exists_and_not_exists' AS case_name, (pg_temp.check_vec($q$
+    SELECT f.group_id, count(*) AS n
+    FROM facts f
+    WHERE EXISTS (SELECT 1 FROM dims d WHERE d.id = f.entity_id AND d.score > 10)
+      AND NOT EXISTS (SELECT 1 FROM dims d2 WHERE d2.id = f.entity_id AND d2.label = 'lbl_0')
+    GROUP BY f.group_id
+$q$)).*;
+       case_name       | vectorized | diff_rows 
+-----------------------+------------+-----------
+ exists_and_not_exists | t          |         0
+(1 row)
+
+SELECT 'mark_join_or_exists' AS case_name, (pg_temp.check_vec($q$
+    SELECT f.group_id, count(*) AS n, sum(f.metrics) AS total_m
+    FROM facts f
+    WHERE f.excl_col = 0
+       OR EXISTS (SELECT 1 FROM dims d WHERE d.id = f.entity_id AND d.score >= 40)
+    GROUP BY f.group_id
+$q$)).*;
+      case_name      | vectorized | diff_rows 
+---------------------+------------+-----------
+ mark_join_or_exists | t          |         0
+(1 row)
+
+SELECT 'mark_join_or_in' AS case_name, (pg_temp.check_vec($q$
+    SELECT f.group_id, count(*) AS n
+    FROM facts f
+    WHERE f.excl_col = 1
+       OR f.entity_id IN (SELECT d.id FROM dims d WHERE d.score >= 35)
+    GROUP BY f.group_id
+$q$)).*;
+    case_name    | vectorized | diff_rows 
+-----------------+------------+-----------
+ mark_join_or_in | t          |         0
+(1 row)
+
+SELECT 'correlated_count_unnest' AS case_name, (pg_temp.check_vec($q$
+    SELECT f.id, (SELECT count(*) FROM dims d WHERE d.group_id = f.group_id AND d.score > 25) AS dim_cnt
+    FROM facts f
+    WHERE f.id <= 300
+$q$)).*;
+        case_name        | vectorized | diff_rows 
+-------------------------+------------+-----------
+ correlated_count_unnest | t          |         0
+(1 row)
+
+-- 5. Parallel SiftAggFuse & shared read-only star hash tables
+SET max_parallel_workers_per_gather = 2;
+SET parallel_setup_cost = 0;
+SET parallel_tuple_cost = 0;
+SET min_parallel_table_scan_size = 0;
+SET min_parallel_index_scan_size = 0;
+SELECT 'parallel_fuse_shared_star' AS case_name, (pg_temp.check_vec($q$
+    SELECT 'a' AS arm, d.label, count(*) AS n, sum(f.metrics) AS s
+    FROM facts f JOIN dims d ON d.id = f.entity_id WHERE f.excl_col < 3 GROUP BY d.label
+    UNION ALL
+    SELECT 'b' AS arm, d.label, count(*) AS n, sum(f.metrics) AS s
+    FROM facts f JOIN dims d ON d.id = f.entity_id WHERE f.excl_col >= 3 GROUP BY d.label
+$q$)).*;
+         case_name         | vectorized | diff_rows 
+---------------------------+------------+-----------
+ parallel_fuse_shared_star | t          |         0
+(1 row)
+
+RESET min_parallel_index_scan_size;
+RESET min_parallel_table_scan_size;
+RESET parallel_tuple_cost;
+RESET parallel_setup_cost;
+SET max_parallel_workers_per_gather = 0;
+RESET sift.agg_force;
+DROP TABLE facts, docs, dims;

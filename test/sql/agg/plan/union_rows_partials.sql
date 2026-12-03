@@ -1,7 +1,7 @@
 -- An aggregate over the rows of a UNION ALL is the aggregate of the groups of each arm (src/agg/plan/union_partial.c): each arm is a GROUP BY the aggregate scan answers, the query sums
 -- the counts and the exact sums of the arms and takes the min or the max of theirs. Each statement runs with the scan and without it (sift.enable_agg off): pushed says the plan has a
 -- SiftAgg node, differences counts the rows that differ. Empty arms, NULL keys, HAVING, FILTER, a WHERE of the query, a key expression, an arm over a plain table and a parallel plan
--- give the rows of the normal plan; a float sum, a DISTINCT aggregate and an average keep the normal plan.
+-- give the rows of the normal plan; a DISTINCT aggregate and an average push down too, while a float sum keeps the normal plan.
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE events (id bigint PRIMARY KEY, tenant_id int, status text, counter_a int, value_num numeric(12,2), value_f float8, flag_a bool, created_at timestamptz NOT NULL);

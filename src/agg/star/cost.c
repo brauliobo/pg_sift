@@ -21,12 +21,14 @@ sift_agg_star_spill_reads(const SiftStarShape *sh, double rows, double strings, 
 		const bool	chunks = sift_star_chunks(sh->mode, sh->on);
 
 		*passes = chunks ? ceil(bytes / budget) : 1;
-		return 2 + (chunks ? *passes : 0);
+		/* Single-pass radix spill reads the dimension child plan strictly once */
+		return 1.0;
 	}
 	while (parts < maxparts && sift_star_table_est(sh, rows / parts, strings) > budget / 2)
 		parts *= 2;
 	*passes = parts;
-	return log2(parts) + parts;
+	/* Single-pass radix partitioning reads the dimension child plan once (0 ExecReScan loops) */
+	return 1.0;
 }
 
 /* PG17 embeds disable_cost in child->total_cost; the initial read pays it once, so re-reads do not multiply it. */
