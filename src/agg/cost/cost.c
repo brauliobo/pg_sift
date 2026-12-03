@@ -193,20 +193,28 @@ sift_agg_key_pg_ndv(Oid relid, bool is_table, int attno, double rows)
 	HeapTuple	tp;
 	double		ndv = 0;
 
-	if (!is_table && HeapTupleIsValid(tp = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(relid))))
+	if (!is_table)
 	{
-		const Form_pg_index ix = (Form_pg_index) GETSTRUCT(tp);
+		tp = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(relid));
+		if (tp != NULL && HeapTupleIsValid(tp))
+		{
+			const Form_pg_index ix = (Form_pg_index) GETSTRUCT(tp);
 
-		tbl = ix->indrelid;
-		att = attno >= 1 && attno <= ix->indnatts ? ix->indkey.values[attno - 1] : InvalidAttrNumber;
-		ReleaseSysCache(tp);
+			tbl = ix->indrelid;
+			att = attno >= 1 && attno <= ix->indnatts ? ix->indkey.values[attno - 1] : InvalidAttrNumber;
+			ReleaseSysCache(tp);
+		}
 	}
-	if (OidIsValid(tbl) && att > 0 && HeapTupleIsValid(tp = SearchSysCache3(STATRELATTINH, ObjectIdGetDatum(tbl), Int16GetDatum(att), BoolGetDatum(false))))
+	if (OidIsValid(tbl) && att > 0)
 	{
-		const float4 d = ((Form_pg_statistic) GETSTRUCT(tp))->stadistinct;
+		tp = SearchSysCache3(STATRELATTINH, ObjectIdGetDatum(tbl), Int16GetDatum(att), BoolGetDatum(false));
+		if (tp != NULL && HeapTupleIsValid(tp))
+		{
+			const float4 d = ((Form_pg_statistic) GETSTRUCT(tp))->stadistinct;
 
-		ndv = d < 0 ? -d * rows : Min((double) d, rows);
-		ReleaseSysCache(tp);
+			ndv = d < 0 ? -d * rows : Min((double) d, rows);
+			ReleaseSysCache(tp);
+		}
 	}
 	return ndv;
 }

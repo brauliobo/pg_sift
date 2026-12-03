@@ -64,7 +64,7 @@ issue_prefetch_pages(Relation rel, const SiftPart *part, const uint64 *pages, ui
 		BlockNumber blkno = sift_part_page_block(part, pages[i]);
 		PrefetchBufferResult pr = PrefetchBuffer(rel, MAIN_FORKNUM, blkno);
 
-		if (!BufferIsValid(pr.recent_buffer))
+		if (!BufferIsValid(pr.recent_buffer) && ncold < SIFT_PF_BATCH_PAGES)
 			reqs[ncold++] = (SiftBlockReq) {.blkno = blkno,.logical_page = (uint32) pages[i]};
 	}
 	if (ncold > 0)

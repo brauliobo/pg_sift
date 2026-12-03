@@ -219,7 +219,7 @@ sift_scope_partition_stream(const ScopeKeyLayout *kl, const SiftScopeSecEntry *d
 		return 1;
 	}
 	for (uint32 i = 0; i < nsec; i++)
-		if (dir[i].off >= stream_start && dir[i].off < stream_end)
+		if (dir[i].off >= stream_start && dir[i].off < stream_end && nsp < SIFT_SCOPE_SECTIONS_CAP)
 			sp[nsp++] = (SecPlan) {.sec = dir[i], .span_end = dir[i].off + dir[i].len};
 	if (nsp == 0)
 	{

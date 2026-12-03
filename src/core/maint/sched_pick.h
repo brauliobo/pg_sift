@@ -125,7 +125,7 @@ sift_maint_pick_paced(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool
 				if (i < 0 || m->slot[i].tier <= SIFT_TIER_P1 || m->slot[i].db == cand_db)
 					return i;
 			}
-			else if (!sift_maint_defer_has(defer, cand_db))
+			else if (!sift_maint_defer_has(defer, cand_db) && defer->n < SIFT_MAINT_DEFER_DBS_MAX)
 				defer->db[defer->n++] = cand_db;
 		}
 	}

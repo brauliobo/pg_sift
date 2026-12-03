@@ -198,7 +198,7 @@ key_members_retry_dedup(ScopeScanState *st, ScopeScanSource *src, EState *estate
 	const Form_pg_attribute att = TupleDescAttr(RelationGetDescr(src->rel), src->spec->member_col - 1);
 	const uint64 max_members = Max(((uint64) work_mem * 1024) / (sizeof(Datum) + sizeof(uint32)), 1);
 	FmgrInfo   *cmp = scope_comparator(att->atttypid);
-	MemoryContext tmp = AllocSetContextCreate(CurrentMemoryContext, "sift scope key dedup", ALLOCSET_DEFAULT_SIZES);
+	MemoryContext tmp = sift_mem_allocset_create(CurrentMemoryContext, "sift scope key dedup");
 	MemoryContext old = MemoryContextSwitchTo(tmp);
 	SiftScopeMemberWeight *acc = NULL;
 	uint32		nacc = 0;

@@ -536,10 +536,10 @@ refresh_partial_em(const SiftRefreshJob *job, const SiftScopeMeta *fresh, const 
 			pfree(affected);
 			return false;
 		}
-		if (rebuilt_pool.len > 0)
+		if (rebuilt_pool.len > 0 && nextras < 2)
 			extras[nextras++] = sift_scpool_section(&rebuilt_pool);
 	}
-	if (added_grans > 0 && fresh->entity_month.len > 0)
+	if (added_grans > 0 && fresh->entity_month.len > 0 && nextras < 2)
 		extras[nextras++] = fresh->entity_month;
 	sift_scpool_init(out_pool, CurrentMemoryContext, pool_inline);
 	em_wr = (SiftScopeWrite) {.append = sift_scpool_write_cb, .arg = out_pool, .read = sift_scpool_read};

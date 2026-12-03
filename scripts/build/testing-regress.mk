@@ -1,5 +1,4 @@
-# The regress tests the release library cannot run: one name or % pattern per line, in byte order (LC_ALL=C sort) inside each block; a new test goes
-# in its place, so that two branches adding tests merge without a conflict (scripts/check/testing-regress.sh checks it).
+# Regress tests the release library cannot run (byte-sorted per block; checked by scripts/check/testing-regress.sh).
 TESTING_REGRESS =
 TESTING_REGRESS += agg/adaptive_star
 TESTING_REGRESS += agg/bridges
