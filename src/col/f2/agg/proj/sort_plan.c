@@ -33,7 +33,6 @@
 #include "utils/tuplesort.h"
 
 #include "agg/safety.h"
-#include "col/f2/agg/proj/plan.h"
 #include "col/f2/agg/proj/sort_ios.h"
 #include "col/f2/agg/proj/ctx.h"
 #include "col/f2/agg/proj/key.h"
@@ -989,5 +988,4 @@ sift_agg_proj_sort_plan_init(void)
 	RegisterCustomScanMethods(&sort_plan_methods);
 	prev_pathlist_hook = set_rel_pathlist_hook;
 	set_rel_pathlist_hook = sort_pathlist;
-	sift_agg_proj_agg_plan_init();
 }

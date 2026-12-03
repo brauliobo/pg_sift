@@ -2,6 +2,7 @@
 -- multi-column & expression keys, residual ON quals, fact-to-fact joins), and single-pass radix-partitioned Grace
 -- star spill (>1 spilling dimensions under tight work_mem, including preserved RIGHT/FULL dims, with 0 ExecReScan loops).
 SET client_min_messages = warning;
+CREATE EXTENSION pg_sift_test;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 CREATE TABLE entity_groups (
@@ -410,4 +411,184 @@ $q$);
 (5 rows)
 
 RESET sift.agg_force;
-DROP TABLE facts, facts_peer, entities, entity_groups, dims, items;
+-- 7. Format 2.1 sift_table pass: Parallel Sift Hash Join (INNER/LEFT/SEMI/ANTI, Workers Launched >= 1,
+--    EXPLAIN ANALYZE JSON covering join_par_shutdown DSM lifecycle) and multi-dim single-pass radix-grace
+--    spill under tight work_mem with bounded high-water RSS and zero leftover temp files.
+CREATE TABLE facts_tbl (
+    id int,
+    entity_id int,
+    group_id int,
+    dim_id int,
+    item_id int,
+    event_date date NOT NULL,
+    metrics numeric(10, 2),
+    excl_col int NOT NULL
+) USING sift_table;
+INSERT INTO facts_tbl SELECT id, entity_id, group_id, dim_id, item_id, event_date, metrics, excl_col FROM facts;
+VACUUM ANALYZE facts_tbl;
+CREATE FUNCTION pg_temp.check_par_join_tbl(q_tbl text, q_heap text)
+RETURNS TABLE (has_par_hash_join bool, workers_launched_ok bool, diff_rows bigint) LANGUAGE plpgsql AS $$
+DECLARE
+    plan jsonb;
+BEGIN
+    SET LOCAL sift.enable_agg = on;
+    EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT JSON) ' || q_tbl INTO plan;
+    WITH RECURSIVE nodes(n) AS (
+        SELECT plan->0->'Plan'
+        UNION ALL
+        SELECT elem FROM nodes, jsonb_array_elements(COALESCE(n->'Plans', '[]'::jsonb)) elem
+    )
+    SELECT
+        bool_or(n->>'Custom Plan Provider' = 'Sift Hash Join' AND COALESCE((n->>'Parallel Aware')::bool, false)),
+        COALESCE(max((n->>'Workers Launched')::int), 0) >= 1
+    INTO has_par_hash_join, workers_launched_ok
+    FROM nodes;
+
+    EXECUTE 'CREATE TEMP TABLE r_tbl_on ON COMMIT DROP AS ' || q_tbl;
+    SET LOCAL sift.enable_agg = off;
+    SET LOCAL enable_indexscan = off;
+    SET LOCAL enable_indexonlyscan = off;
+    SET LOCAL enable_bitmapscan = off;
+    EXECUTE 'CREATE TEMP TABLE r_heap_seq ON COMMIT DROP AS ' || q_heap;
+    RESET enable_indexscan;
+    RESET enable_indexonlyscan;
+    RESET enable_bitmapscan;
+    SET LOCAL sift.enable_agg = on;
+    SELECT count(*) INTO diff_rows FROM (
+        (TABLE r_tbl_on EXCEPT ALL TABLE r_heap_seq)
+        UNION ALL
+        (TABLE r_heap_seq EXCEPT ALL TABLE r_tbl_on)
+    ) d;
+    DROP TABLE r_tbl_on, r_heap_seq;
+    RETURN NEXT;
+END $$;
+SET enable_hashjoin = off;
+SET enable_mergejoin = off;
+SET enable_nestloop = off;
+SET max_parallel_workers_per_gather = 2;
+SET parallel_setup_cost = 0;
+SET parallel_tuple_cost = 0;
+SET min_parallel_table_scan_size = 0;
+SET min_parallel_index_scan_size = 0;
+SELECT 'tbl_par_join_inner' AS case_name, (pg_temp.check_par_join_tbl(
+    $q$SELECT f.id, d.tag FROM facts_tbl f JOIN dims d ON f.dim_id = d.id WHERE f.excl_col < 5$q$,
+    $q$SELECT f.id, d.tag FROM facts f JOIN dims d ON f.dim_id = d.id WHERE f.excl_col < 5$q$
+)).*;
+     case_name      | has_par_hash_join | workers_launched_ok | diff_rows 
+--------------------+-------------------+---------------------+-----------
+ tbl_par_join_inner | t                 | t                   |         0
+(1 row)
+
+SELECT 'tbl_par_join_left' AS case_name, (pg_temp.check_par_join_tbl(
+    $q$SELECT f.id, d.tag FROM facts_tbl f LEFT JOIN dims d ON f.dim_id = d.id AND d.id <= 90 WHERE f.excl_col < 5$q$,
+    $q$SELECT f.id, d.tag FROM facts f LEFT JOIN dims d ON f.dim_id = d.id AND d.id <= 90 WHERE f.excl_col < 5$q$
+)).*;
+     case_name     | has_par_hash_join | workers_launched_ok | diff_rows 
+-------------------+-------------------+---------------------+-----------
+ tbl_par_join_left | t                 | t                   |         0
+(1 row)
+
+SELECT 'tbl_par_join_semi' AS case_name, (pg_temp.check_par_join_tbl(
+    $q$SELECT f.id, f.metrics FROM facts_tbl f WHERE EXISTS (SELECT 1 FROM dims d WHERE d.id = f.dim_id AND d.threshold >= 30) AND f.excl_col < 5$q$,
+    $q$SELECT f.id, f.metrics FROM facts f WHERE EXISTS (SELECT 1 FROM dims d WHERE d.id = f.dim_id AND d.threshold >= 30) AND f.excl_col < 5$q$
+)).*;
+     case_name     | has_par_hash_join | workers_launched_ok | diff_rows 
+-------------------+-------------------+---------------------+-----------
+ tbl_par_join_semi | t                 | t                   |         0
+(1 row)
+
+SELECT 'tbl_par_join_anti' AS case_name, (pg_temp.check_par_join_tbl(
+    $q$SELECT f.id, f.metrics FROM facts_tbl f WHERE NOT EXISTS (SELECT 1 FROM dims d WHERE d.id = f.dim_id AND d.threshold >= 30) AND f.excl_col < 5$q$,
+    $q$SELECT f.id, f.metrics FROM facts f WHERE NOT EXISTS (SELECT 1 FROM dims d WHERE d.id = f.dim_id AND d.threshold >= 30) AND f.excl_col < 5$q$
+)).*;
+     case_name     | has_par_hash_join | workers_launched_ok | diff_rows 
+-------------------+-------------------+---------------------+-----------
+ tbl_par_join_anti | t                 | t                   |         0
+(1 row)
+
+RESET min_parallel_index_scan_size;
+RESET min_parallel_table_scan_size;
+RESET parallel_tuple_cost;
+RESET parallel_setup_cost;
+SET max_parallel_workers_per_gather = 0;
+RESET enable_nestloop;
+RESET enable_mergejoin;
+RESET enable_hashjoin;
+-- Multi-dim single-pass radix-grace spill on Format 2.1 sift_table under tight work_mem = '64kB'
+SET sift.agg_force = on;
+SET work_mem = '64kB';
+CREATE FUNCTION pg_temp.check_radix_spill_tbl(q_tbl text, q_heap text)
+RETURNS TABLE (has_sift_node bool, spill_active bool, single_pass_no_rescan bool, rss_bounded bool, diff_rows bigint)
+LANGUAGE plpgsql AS $$
+DECLARE
+    r record;
+    rss_start bigint;
+    rss_peak bigint;
+    rss_delta bigint;
+    is_cassert bool := current_setting('debug_assertions') = 'on';
+BEGIN
+    SET LOCAL sift.enable_agg = on;
+    rss_start := sift._test_rss_peak_start();
+    SELECT * INTO r FROM pg_temp.check_radix_spill(q_tbl);
+    rss_peak := sift._test_rss_peak_stop();
+    rss_delta := GREATEST(rss_peak - rss_start, 0);
+
+    has_sift_node := r.has_sift_node;
+    spill_active := r.spill_active;
+    single_pass_no_rescan := r.max_dim_loops <= 1;
+    rss_bounded := is_cassert OR rss_delta < 32768;
+
+    EXECUTE 'CREATE TEMP TABLE r_tbl_on ON COMMIT DROP AS ' || q_tbl;
+    SET LOCAL sift.enable_agg = off;
+    SET LOCAL enable_indexscan = off;
+    SET LOCAL enable_indexonlyscan = off;
+    SET LOCAL enable_bitmapscan = off;
+    EXECUTE 'CREATE TEMP TABLE r_heap_seq ON COMMIT DROP AS ' || q_heap;
+    RESET enable_indexscan;
+    RESET enable_indexonlyscan;
+    RESET enable_bitmapscan;
+    SET LOCAL sift.enable_agg = on;
+    SELECT count(*) INTO diff_rows FROM (
+        (TABLE r_tbl_on EXCEPT ALL TABLE r_heap_seq)
+        UNION ALL
+        (TABLE r_heap_seq EXCEPT ALL TABLE r_tbl_on)
+    ) d;
+    DROP TABLE r_tbl_on, r_heap_seq;
+    RETURN NEXT;
+END $$;
+SELECT 'tbl_multi_dim_spill_inner' AS case_name, (pg_temp.check_radix_spill_tbl(
+    $q$SELECT e.label AS e_label, g.label AS g_label, count(*) AS n, sum(f.metrics) AS total
+       FROM facts_tbl f JOIN entities e ON e.id = f.entity_id JOIN entity_groups g ON g.id = f.group_id
+       GROUP BY e.label, g.label$q$,
+    $q$SELECT e.label AS e_label, g.label AS g_label, count(*) AS n, sum(f.metrics) AS total
+       FROM facts f JOIN entities e ON e.id = f.entity_id JOIN entity_groups g ON g.id = f.group_id
+       GROUP BY e.label, g.label$q$
+)).*;
+         case_name         | has_sift_node | spill_active | single_pass_no_rescan | rss_bounded | diff_rows 
+---------------------------+---------------+--------------+-----------------------+-------------+-----------
+ tbl_multi_dim_spill_inner | t             | t            | t                     | t           |         0
+(1 row)
+
+SELECT 'tbl_multi_dim_spill_preserved' AS case_name, (pg_temp.check_radix_spill_tbl(
+    $q$SELECT g.tier, count(f.id) AS matched, count(*) AS total_rows, sum(f.metrics) AS total
+       FROM entity_groups g LEFT JOIN (facts_tbl f JOIN entities e ON e.id = f.entity_id) ON g.id = f.group_id
+       GROUP BY g.tier$q$,
+    $q$SELECT g.tier, count(f.id) AS matched, count(*) AS total_rows, sum(f.metrics) AS total
+       FROM entity_groups g LEFT JOIN (facts f JOIN entities e ON e.id = f.entity_id) ON g.id = f.group_id
+       GROUP BY g.tier$q$
+)).*;
+           case_name           | has_sift_node | spill_active | single_pass_no_rescan | rss_bounded | diff_rows 
+-------------------------------+---------------+--------------+-----------------------+-------------+-----------
+ tbl_multi_dim_spill_preserved | t             | t            | t                     | t           |         0
+(1 row)
+
+RESET work_mem;
+RESET sift.agg_force;
+SELECT count(*) = 0 AS no_temp_files FROM pg_ls_tmpdir();
+ no_temp_files 
+---------------
+ t
+(1 row)
+
+DROP TABLE facts_tbl, facts, facts_peer, entities, entity_groups, dims, items;
+DROP EXTENSION pg_sift_test;

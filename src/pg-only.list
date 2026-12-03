@@ -1233,8 +1233,6 @@ col/f2/agg/unnest/xtest.c
 col/f2/cube/probe.h
 core/f2/fsm/rehome.c
 core/f2/manifest/rehome.c
-col/f2/agg/proj/plan.c
-col/f2/agg/proj/plan.h
 col/f2/compact/tiered.c
 col/f2/del/pend_xlog.c
 col/f2/l0/xlog.c

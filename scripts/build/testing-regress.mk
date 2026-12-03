@@ -114,6 +114,7 @@ TESTING_REGRESS += agg/par/partitions
 TESTING_REGRESS += agg/par/pct_cont
 TESTING_REGRESS += agg/par/rows_dsm_radix_regress
 TESTING_REGRESS += agg/par/tseries_unnest
+TESTING_REGRESS += agg/par/twolevel_spill_budget
 TESTING_REGRESS += agg/par/universal
 TESTING_REGRESS += agg/par/window
 TESTING_REGRESS += agg/par_min_rows
