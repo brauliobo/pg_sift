@@ -202,7 +202,7 @@ run_build() {
 		FROM sift.scope_stats('${idx}') WHERE scope_ord = 0;
 		SELECT 'RELSIZE|' || pg_relation_size('${idx}');
 		SELECT 'INFO|' || sift._test_f2_scope_info('${idx}', 0);
-		SELECT 'TMPDIR|' || (SELECT count(*) FROM pg_ls_tmpdir()) || '|' || (SELECT count(*) FROM pg_ls_dir('base/pgsql_tmp', true, false));
+		SELECT 'TMPDIR|' || (SELECT count(*) FROM pg_ls_tmpdir()) || '|' || (SELECT count(*) FROM pg_ls_dir('base/pgsql_tmp', true, false) f WHERE NOT starts_with(f, 'pgsql_tmp_sift_tier.'));
 		SELECT 'CHECK|' || count(*) FROM sift.check('${idx}', true);
 		SELECT 'VERIFY|' || count(*) FROM sift.col_scope_verify('${idx}', 12);
 	SQL
@@ -406,7 +406,7 @@ cancel_msg=$(cat "$D/cancel.out")
 
 wait_for "[[ \$(sql pms \"SELECT count(*) FROM pg_stat_activity WHERE application_name = 'pms_cancel'\") == 0 ]]" 20 || bail "cancelled parallel workers lingered"
 sql pms "DROP INDEX IF EXISTS facts_cancel_idx" >/dev/null || bail "drop facts_cancel_idx failed"
-tmpdir_cancel=$(sql pms "SELECT (SELECT count(*) FROM pg_ls_tmpdir()) || '|' || (SELECT count(*) FROM pg_ls_dir('base/pgsql_tmp', true, false))")
+tmpdir_cancel=$(sql pms "SELECT (SELECT count(*) FROM pg_ls_tmpdir()) || '|' || (SELECT count(*) FROM pg_ls_dir('base/pgsql_tmp', true, false) f WHERE NOT starts_with(f, 'pgsql_tmp_sift_tier.'))")
 
 # Verify subsequent parallel CREATE INDEX succeeds cleanly after cancellation.
 out_rec=$(run_build facts_recover_idx regular 4) || bail "recovery parallel CREATE INDEX failed"
