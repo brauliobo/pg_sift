@@ -14,6 +14,7 @@
 #include "col/dsmreg.h"
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/scope/bridge.h"
+#include "core/horizon.h"
 
 #define SIFT_BRIDGE_NAME		"sift_scope_bridge_1"
 #define SIFT_BRIDGE_SLOTS		32
@@ -258,10 +259,11 @@ sift_f2s_bridge_lookup(Relation rel, uint64 old_gen, SiftPartDesc *out_desc,
 			{
 				if (e->old_parts[j].part_gen != old_gen)
 					continue;
+				if (e->owner_pid != MyProcPid && BackendPidGetProc(e->owner_pid) == NULL)
+					break;
 				if (!e->ready)
 				{
-					if (e->owner_pid == MyProcPid || BackendPidGetProc(e->owner_pid) != NULL)
-						pending = true;
+					pending = true;
 					break;
 				}
 				if (!e->unsafe)
@@ -307,6 +309,8 @@ sift_f2s_bridge_lookup(Relation rel, uint64 old_gen, SiftPartDesc *out_desc,
 typedef struct BridgeSkipSet
 {
 	const void *owner;
+	bool		pinned;
+	LockRelId	pin_lock_rel;
 	uint64	   *gens;
 	uint32		n;
 	uint32		cap;
@@ -325,6 +329,11 @@ skip_unlink(void *arg)
 	BridgeSkipSet *target = arg;
 	BridgeSkipSet **pp = &skip_head;
 
+	if (target->pinned)
+	{
+		target->pinned = false;
+		sift_horizon_vacuum_read_end_lockrel(target->pin_lock_rel);
+	}
 	while (*pp != NULL)
 	{
 		if (*pp == target)
@@ -352,6 +361,33 @@ skip_set_get(const void *owner, MemoryContext cx)
 	set->next = skip_head;
 	skip_head = set;
 	return set;
+}
+
+void
+sift_f2s_bridge_pin(const void *owner, MemoryContext cx, Relation rel)
+{
+	BridgeSkipSet *set = skip_set_get(owner, cx);
+
+	if (set->pinned)
+		return;
+	sift_horizon_vacuum_read_begin(rel);
+	set->pin_lock_rel = rel->rd_lockInfo.lockRelId;
+	set->pinned = true;
+}
+
+void
+sift_f2s_bridge_unpin(const void *owner)
+{
+	for (BridgeSkipSet *it = skip_head; it != NULL; it = it->next)
+		if (it->owner == owner)
+		{
+			if (it->pinned)
+			{
+				it->pinned = false;
+				sift_horizon_vacuum_read_end_lockrel(it->pin_lock_rel);
+			}
+			return;
+		}
 }
 
 void

@@ -364,6 +364,13 @@ read_directory(Relation rel, const SiftShmIndexMeta *meta, bool *shared, SiftMan
 	}
 	sift_stat_add(SIFT_STAT_LEAF_DIR_READ, 1);
 	mr = sift_manifest_read_range(rel, NULL, NULL);
+	if (mr.version != meta->manifest_version)
+	{
+		*scopes = NULL;
+		*nscopes = 0;
+		*shared = false;
+		return mr;
+	}
 	*scopes = sift_manifest_read_scope_dir(rel, meta->scope_dir_blk, meta->nscopes, meta->scope_dir_gen, nscopes);
 	*shared = false;
 	if (((meta->state_flags & SIFT_SHM_SLOT_VALID) || RecoveryInProgress()) &&

@@ -20,6 +20,7 @@
 #include "core/dispatch.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/gate.h"
+#include "core/horizon.h"
 #include "core/cmp.h"
 #include "core/limits.h"
 #include "core/maint/pacer.h"
@@ -630,23 +631,67 @@ sift_f2s_commit_scopes(Relation rel, const SiftManifestRead *mr, SiftManifestSco
 	unnamed.relNumber = InvalidRelFileNumber;
 }
 
+static bool
+scopes_match_expect(Relation rel, const SiftManifestScopeRef *expect, int nrefs)
+{
+	SiftColMetaPageData meta = sift_col_meta_read(rel);
+	int			n;
+	SiftManifestScopeRef *cur = sift_manifest_read_scopes(rel, &meta, &n);
+	bool		ok = true;
+
+	for (int i = 0; i < nrefs && ok; i++)
+	{
+		bool		found = (expect[i].flags == 0);
+
+		for (int j = 0; j < n; j++)
+			if (cur[j].scope_ord == expect[i].scope_ord)
+			{
+				found = expect[i].flags != 0 &&
+					cur[j].flags == expect[i].flags &&
+					cur[j].header_blk == expect[i].header_blk &&
+					cur[j].meta_gen == expect[i].meta_gen;
+				break;
+			}
+		ok = found;
+	}
+	if (cur != NULL)
+		pfree(cur);
+	return ok;
+}
+
 /* Compare-and-swap variant for concurrent scope refreshes: rejects stale summaries if another refresh committed first */
 bool
 sift_f2s_commit_scopes_cas(Relation rel, const SiftManifestRead *mr, SiftManifestScopeRef *refs,
 						   const SiftManifestScopeRef *expect, int nrefs)
 {
 	int			nrel = 0;
-	SiftExtent *release;
-	bool		applied = true;
+	SiftExtent *volatile release = NULL;
+	volatile bool matched = false;
+	bool		applied = false;
 
 	if (nrefs == 0)
 		return true;
-	release = refs_extents(rel, expect, nrefs, &nrel);
-	SIFT_F2_GATE(SIFT_F2_GATE_SCOPE);
-	sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = mr->entries[0].part_id,.key_lo = mr->entries[0].key_lo,
-		.update_scopes = refs,.nupdate_scopes = nrefs,
-		.expect_scopes = expect,.scope_applied = &applied,
-		.release = release,.nrelease = nrel});
+	sift_horizon_vacuum_read_begin(rel);
+	PG_TRY();
+	{
+		matched = scopes_match_expect(rel, expect, nrefs);
+		if (matched)
+			release = refs_extents(rel, expect, nrefs, &nrel);
+	}
+	PG_FINALLY();
+	{
+		sift_horizon_vacuum_read_end(rel);
+	}
+	PG_END_TRY();
+	if (matched)
+	{
+		applied = true;
+		SIFT_F2_GATE(SIFT_F2_GATE_SCOPE);
+		sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = mr->entries[0].part_id,.key_lo = mr->entries[0].key_lo,
+			.update_scopes = refs,.nupdate_scopes = nrefs,
+			.expect_scopes = expect,.scope_applied = &applied,
+			.release = release,.nrelease = nrel});
+	}
 	if (!applied)
 	{
 		int			nmade = 0;
@@ -710,12 +755,25 @@ sift_f2_scope_validate(Relation heap, Relation rel)
 bool
 sift_f2_scope_blocks(Relation rel, int ord, SiftExtent **ext, int *n)
 {
-	SiftManifestScopeRef ref = current_refs(rel, ord + 1)[ord];
+	volatile bool active = false;
 
-	if (!(ref.flags & SIFT_SCOPEREF_ACTIVE))
-		return false;
-	*ext = sift_part_blocks(sift_part_open(rel, ref.header_blk, ref.meta_gen, 0), n);
-	return true;
+	sift_horizon_vacuum_read_begin(rel);
+	PG_TRY();
+	{
+		SiftManifestScopeRef ref = current_refs(rel, ord + 1)[ord];
+
+		if (ref.flags & SIFT_SCOPEREF_ACTIVE)
+		{
+			*ext = sift_part_blocks(sift_part_open(rel, ref.header_blk, ref.meta_gen, 0), n);
+			active = true;
+		}
+	}
+	PG_FINALLY();
+	{
+		sift_horizon_vacuum_read_end(rel);
+	}
+	PG_END_TRY();
+	return active;
 }
 
 typedef struct ScopeCopy
@@ -745,55 +803,89 @@ void
 sift_f2_scope_move(Relation rel, int ord)
 {
 	int			nscope = sift_f2s_nscopes(sift_f2_store_open(rel));
-	SiftManifestScopeRef *refs = current_refs(rel, nscope);
-	SiftPart   *part = sift_part_open(rel, refs[ord].header_blk, refs[ord].meta_gen, 0);
-	const SiftSecDirEntry *sec = sift_part_section(part, SEC_SCOPE_HDR);
-	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
-	SiftManifestScopeRef ref;
-	ScopeCopy	copy = {.rel = rel,.part = part,.sec = sec};
-	SiftSecInput input = {.tag = SEC_SCOPE_HDR,.flags = SIFT_SEC_FLAG_REQUIRED};
+	SiftManifestScopeRef expect = {0};
+	SiftManifestScopeRef ref = {0};
+	volatile bool moved = false;
 
-	if (sec == NULL)
-		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Missing scope section.");
-	if (sec->flags & SIFT_SEC_FLAG_INLINE)
-		input.data = sift_part_read_section(rel, part, SEC_SCOPE_HDR, &input.len);
-	else
+	sift_horizon_vacuum_read_begin(rel);
+	PG_TRY();
 	{
-		INIT_CRC32C(copy.crc);
-		input.len = sec->len;
-		input.fill = copy_summary;
-		input.fill_arg = &copy;
+		SiftManifestScopeRef *refs = current_refs(rel, nscope);
+
+		expect = refs[ord];
+		if (expect.flags & SIFT_SCOPEREF_ACTIVE)
+		{
+			SiftPart   *part = sift_part_open(rel, expect.header_blk, expect.meta_gen, 0);
+			const SiftSecDirEntry *sec = sift_part_section(part, SEC_SCOPE_HDR);
+			ScopeCopy	copy = {.rel = rel,.part = part,.sec = sec};
+			SiftSecInput input = {.tag = SEC_SCOPE_HDR,.flags = SIFT_SEC_FLAG_REQUIRED};
+
+			if (sec == NULL)
+				SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Missing scope section.");
+			if (sec->flags & SIFT_SEC_FLAG_INLINE)
+				input.data = sift_part_read_section(rel, part, SEC_SCOPE_HDR, &input.len);
+			else
+			{
+				INIT_CRC32C(copy.crc);
+				input.len = sec->len;
+				input.fill = copy_summary;
+				input.fill_arg = &copy;
+			}
+			ref = sift_f2s_write_summary(rel, ord, &input, sift_manifest_new_gen(rel, 1), (uint32) part->hdr.nrows);
+			moved = true;
+		}
 	}
-	ref = sift_f2s_write_summary(rel, ord, &input, sift_manifest_new_gen(rel, 1), (uint32) part->hdr.nrows);
-	sift_f2s_commit_scopes(rel, &mr, &ref, 1);
+	PG_FINALLY();
+	{
+		sift_horizon_vacuum_read_end(rel);
+	}
+	PG_END_TRY();
+	if (moved)
+	{
+		SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
+
+		(void) sift_f2s_commit_scopes_cas(rel, &mr, &ref, &expect, 1);
+	}
 }
 
 bool
 sift_f2_scope_move_tail(Relation rel, int ord, uint64 gen, BlockNumber header, BlockNumber cut, const SiftExtent *to, int nto)
 {
-	SiftManifestScopeRef cur = current_refs(rel, ord + 1)[ord];
-	SiftPart   *part;
-	SiftPartMove mv;
+	SiftManifestScopeRef cur = {0};
+	SiftPartMove mv = {0};
 	SiftManifestScopeRef upd;
 	SiftPartitionEntry ent;
 	uint8		first_key[SIFT_BOUND_BYTES] = {0};
+	volatile bool moved = false;
 	bool		applied = false;
 
-	if (!(cur.flags & SIFT_SCOPEREF_ACTIVE) || cur.meta_gen != gen || cur.header_blk != header)
+	sift_horizon_vacuum_read_begin(rel);
+	PG_TRY();
+	{
+		cur = current_refs(rel, ord + 1)[ord];
+		if ((cur.flags & SIFT_SCOPEREF_ACTIVE) && cur.meta_gen == gen && cur.header_blk == header)
+		{
+			SiftPart   *part = sift_part_open(rel, cur.header_blk, cur.meta_gen, 0);
+
+			if (!part->is_packed && part->remote == NULL)
+			{
+				unnamed_written(rel);
+				mv = sift_part_move_tail(rel, part, cut, to, nto);
+				moved = true;
+			}
+		}
+	}
+	PG_FINALLY();
+	{
+		sift_horizon_vacuum_read_end(rel);
+	}
+	PG_END_TRY();
+	if (!moved)
 	{
 		if (nto > 0)
 			sift_fsm_release(rel, to, nto, InvalidFullTransactionId);
 		return false;
 	}
-	part = sift_part_open(rel, cur.header_blk, cur.meta_gen, 0);
-	if (part->is_packed || part->remote != NULL)
-	{
-		if (nto > 0)
-			sift_fsm_release(rel, to, nto, InvalidFullTransactionId);
-		return false;
-	}
-	unnamed_written(rel);
-	mv = sift_part_move_tail(rel, part, cut, to, nto);
 	upd = cur;
 	upd.header_blk = mv.header_blk;
 	sift_manifest_find_key(rel, first_key, &ent);
