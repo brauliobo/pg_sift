@@ -15,7 +15,7 @@ static const uint32_t sift_vk_spv_decode[11838] = {
 #include "shaders/spv_decode.inc"
 };
 
-static const uint32_t sift_vk_spv_ungrouped[14462] = {
+static const uint32_t sift_vk_spv_ungrouped[14470] = {
 #include "shaders/spv_ungrouped.inc"
 };
 
@@ -39,7 +39,7 @@ static const uint32_t sift_vk_spv_topn[12919] = {
 #include "shaders/spv_topn.inc"
 };
 
-static const uint32_t sift_vk_spv_fast_ungrouped[6595] = {
+static const uint32_t sift_vk_spv_fast_ungrouped[6603] = {
 #include "shaders/spv_fast_ungrouped.inc"
 };
 

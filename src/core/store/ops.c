@@ -176,10 +176,57 @@ jsonb_intersect(const SiftJsonbOps *a, const SiftJsonbOps *b, MemoryContext cx)
 	AND(where_flags);
 	AND(table_elems);
 #undef AND
+	o->paths_exact = BOTH(paths_exact);
+	o->float8_paths_bounded = BOTH(float8_paths_bounded);
 	o->unnest_run = BOTH(unnest_run);
 	o->unnest_arms = BOTH(unnest_arms);
 	o->unnest_two_level = BOTH(unnest_two_level);
 	o->unnest_par = BOTH(unnest_par);
+	return o;
+}
+
+static const SiftScopeOps *
+scope_intersect(const SiftScopeOps *a, const SiftScopeOps *b, MemoryContext cx)
+{
+	SiftScopeOps *o;
+
+	if (a == b || a == NULL || b == NULL)
+		return a == b ? a : NULL;
+	o = MemoryContextAlloc(cx, sizeof(*o));
+	*o = *a;
+	o->excl_ok = BOTH(excl_ok);
+	o->ring_col = BOTH(ring_col);
+	o->exec = BOTH(exec);
+	o->key_members = BOTH(key_members);
+	o->upper_paths = BOTH(upper_paths);
+	o->topk_paths = BOTH(topk_paths);
+	o->route_key = BOTH(route_key);
+	o->build_router = BOTH(build_router);
+	o->router_nparts = BOTH(router_nparts);
+	o->router_counts = BOTH(router_counts);
+	return o;
+}
+
+static const SiftHybridOps *
+hybrid_intersect(const SiftHybridOps *a, const SiftHybridOps *b, MemoryContext cx)
+{
+	SiftHybridOps *o;
+
+	if (a == b || a == NULL || b == NULL)
+		return a == b ? a : NULL;
+	o = MemoryContextAlloc(cx, sizeof(*o));
+	*o = *a;
+	o->numeric_keys = a->numeric_keys && b->numeric_keys;
+	o->scan = BOTH(scan);
+	o->survey = BOTH(survey);
+	o->table_has_preds = BOTH(table_has_preds);
+	o->fold_begin = BOTH(fold_begin);
+	o->fold_cols = BOTH(fold_cols);
+	o->fold_batch_scored = BOTH(fold_batch_scored);
+	o->fold_end = BOTH(fold_end);
+	o->can_hybrid = BOTH(can_hybrid);
+	o->open_hybrid = BOTH(open_hybrid);
+	o->batch_scores = BOTH(batch_scores);
 	return o;
 }
 
@@ -197,8 +244,8 @@ sift_store_caps_intersect(const SiftStoreOps *a, const SiftStoreOps *b, MemoryCo
 	o->jsonb = jsonb_intersect(a->jsonb, b->jsonb, cx);
 	o->preagg = BOTH(preagg);
 	o->proj = BOTH(proj);
-	o->scope = BOTH(scope);
-	o->hybrid = BOTH(hybrid);
+	o->scope = scope_intersect(a->scope, b->scope, cx);
+	o->hybrid = hybrid_intersect(a->hybrid, b->hybrid, cx);
 	o->gpu = BOTH(gpu);
 	o->dict = BOTH(dict);
 	o->par = BOTH(par);

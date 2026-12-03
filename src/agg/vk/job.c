@@ -133,7 +133,7 @@ plan_job(SiftVk *vk, const SiftVkJob *job, Plan *p)
 			g *= job->dense_span[j];
 		p->groups = (uint32_t) g;
 		p->stride = 1 + 3 * n;
-		if (g == 0 || g > SIFT_VK_MAX_DENSE_WORDS / p->stride)
+		if (g == 0 || g > SIFT_VK_DENSE_GROUPS(n))
 		{
 			snprintf(vk->err, sizeof(vk->err), "the dense groups do not fit the result");
 			return false;
@@ -481,10 +481,10 @@ batch_build(SiftVk *vk, Slot *s, const SiftVkJob *job, const Plan *p, uint32_t g
 }
 
 void
-batch_abandon(SiftVk *vk, Batch *b)
+slot_abandon(SiftVk *vk, Slot *s)
 {
-	Slot	   *s = b->s;
-
+	if (s->npend == 0)
+		return;
 	for (uint32_t k = 0; k < s->npend; k++)
 		cache_remove_key(vk, &s->pend[k]);
 	s->npend = 0;
@@ -506,7 +506,7 @@ batch_check(SiftVk *vk, Batch *b)
 			break;
 		}
 	if (!ok)
-		batch_abandon(vk, b);
+		slot_abandon(vk, b->s);
 	b->s->npend = 0;
 	return ok;
 }

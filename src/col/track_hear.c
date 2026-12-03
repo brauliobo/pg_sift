@@ -180,6 +180,19 @@ sift_col_hear_all_ok(List *trigs, int event, uint32 *witness)
 	return ok;
 }
 
+/* An index of format major 2 has one trigger on its table for both events; any other has one for each */
+static int
+event_slots(Relation index)
+{
+	return sift_col_ops(index)->tracks_addresses ? 1 : 2;
+}
+
+static int
+slot_events(Relation index, int slot)
+{
+	return sift_col_ops(index)->tracks_addresses ? HEAR_BOTH : HEAR_EVENT(slot);
+}
+
 /* What the triggers are for each event, against the tables that must be heard */
 void
 sift_col_hear_read(Oid heapoid, Relation index, List *trigs, Hear h[2])
@@ -201,7 +214,7 @@ sift_col_hear_read(Oid heapoid, Relation index, List *trigs, Hear h[2])
 		foreach_ptr(HearTrig, t, mine)
 		{
 			whole &= list_member_oid(tables, t->relid);
-			ok &= t->ok;
+			ok &= t->ok && t->events == slot_events(index, e);
 			enabled &= t->ok || t->origin;
 			any_origin |= t->origin;
 		}
@@ -250,19 +263,6 @@ sift_col_hear_lock_all(Relation heap, Relation index)
 		if (tbl != RelationGetRelid(heap) && !sift_col_hear_lock_briefly(tbl, ShareRowExclusiveLock))
 			return false;
 	return true;
-}
-
-/* An index of format major 2 has one trigger on its table for both events; any other has one for each */
-static int
-event_slots(Relation index)
-{
-	return sift_col_ops(index)->tracks_addresses ? 1 : 2;
-}
-
-static int
-slot_events(Relation index, int slot)
-{
-	return sift_col_ops(index)->tracks_addresses ? HEAR_BOTH : HEAR_EVENT(slot);
 }
 
 /* PostgreSQL gives an internal trigger the name "<name>_<oid of the trigger>" in a NAMEDATALEN buffer: a name that leaves no room for the 10 digits of that oid loses the oid that tells two triggers apart */

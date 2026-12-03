@@ -127,9 +127,15 @@ sift_agg_par_node_lookup_rows(const SiftAggParNode *pn)
 }
 
 const SiftStoreParOps *
+sift_agg_par_ops(const SiftAggSpec *spec, const SiftStoreOps *ops)
+{
+	return spec->ext != NULL && spec->ext->unnest ? ops->jsonb->unnest_par : ops->par;
+}
+
+const SiftStoreParOps *
 sift_agg_src_par(const SiftAggScanSrc *src)
 {
-	return src->spec->ext != NULL && src->spec->ext->unnest ? src->ops->jsonb->unnest_par : src->ops->par;
+	return sift_agg_par_ops(src->spec, src->ops);
 }
 
 static uint32

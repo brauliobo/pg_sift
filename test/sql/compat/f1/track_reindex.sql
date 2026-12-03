@@ -1,5 +1,6 @@
 -- A Format 1 sift_col index with track_changes (ctid and a key) moved to Format 2.0 by REINDEX INDEX CONCURRENTLY: its Format 1 triggers stay with the index, and UPDATE, DELETE and
--- the reads that follow answer as the heap. The maintenance of the index replaces the triggers of the other format (a statement trigger of each event, for a key) by its own one.
+-- the reads that follow answer as the heap. The maintenance of the index replaces the triggers of the other format (a statement trigger of each event, for a key; a row trigger of
+-- each event, for ctid, which hear the same rows but are not its shape) by its own one, so no table keeps two triggers for one index.
 SET client_min_messages = warning;
 \set VERBOSITY terse
 
@@ -30,7 +31,9 @@ CREATE VIEW heard AS SELECT tgrelid::regclass::text AS "table", count(*) AS trig
 	FROM pg_trigger WHERE tgfoid = 'sift.col_track_old_rows'::regproc AND tgrelid IN ('tc'::regclass, 'tk'::regclass) GROUP BY 1 ORDER BY 1;
 SELECT * FROM heard;
 CREATE EXTENSION pg_sift_test;
-SELECT sift._test_f2_track_seal_step('tk_idx', true, NULL) AS rearm;
+SELECT sift._test_f2_track_seal_step('tc_idx', true, NULL) AS tc_rearm, sift._test_f2_track_seal_step('tk_idx', true, NULL) AS tk_rearm;
+SELECT * FROM heard;
+SELECT sift._test_f2_track_seal_step('tc_idx', true, NULL) AS tc_seal, sift._test_f2_track_seal_step('tk_idx', true, NULL) AS tk_seal;
 SELECT * FROM heard;
 
 UPDATE tc SET v = v + 1 WHERE id % 10 = 0;
