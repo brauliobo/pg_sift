@@ -37,7 +37,7 @@ emit_prefetch(const SiftStoreScan *s, Relation rel, const SiftPart *part, const 
 {
 	uint64		pf;
 
-	if (nspans <= 0 || dir == NULL || (part->hdr.flags & SIFT_PART_FLAG_INLINE_STREAM))
+	if (nspans <= 0 || dir == NULL || (part->hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) || part->wide != NULL)
 		return;
 	pf = sift_f2_prefetch_spans(rel, part, dir, spans, nspans);
 	if (pf > 0 && s->o->grans != NULL)

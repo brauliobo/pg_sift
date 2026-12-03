@@ -172,3 +172,42 @@ sift_ios_exec_slices(Relation rel, const SiftBlockReq *reqs, uint32 nreqs, const
 	}
 	sift_ios_end(&ios);
 }
+
+/* ---- Format 2.1 wide column-stream block-read seam (ready for direct core/shm/block_cache.h wiring) ---- */
+
+static SiftWideIoStats wide_io_stats = {0};
+
+void
+sift_ios_wide_read_block(const SiftBlockCacheKey *key, uint32 slice_off, uint32 slice_len, char *dst,
+						 SiftBlockLoadFn loader, void *loader_arg)
+{
+	char	   *raw = palloc(SIFT_WIDE_BLOCK_SIZE);
+	uint32		got;
+
+	wide_io_stats.blocks_read++;
+	wide_io_stats.raw_bytes_served += slice_len;
+	got = loader(loader_arg, raw, SIFT_WIDE_BLOCK_SIZE);
+	wide_io_stats.cache_misses++;
+	SIFT_INVARIANT(slice_off + slice_len <= got, "sift: wide stream %u block %u returned %u bytes, need [%u, +%u)",
+				   key->stream_id, key->block_idx, got, slice_off, slice_len);
+	memcpy(dst, raw + slice_off, slice_len);
+	pfree(raw);
+}
+
+const SiftWideIoStats *
+sift_ios_wide_stats(void)
+{
+	return &wide_io_stats;
+}
+
+SiftWideIoStats *
+sift_ios_wide_stats_mut(void)
+{
+	return &wide_io_stats;
+}
+
+void
+sift_ios_wide_stats_reset(void)
+{
+	memset(&wide_io_stats, 0, sizeof(wide_io_stats));
+}

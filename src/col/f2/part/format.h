@@ -217,6 +217,7 @@ typedef struct SiftPart
 	bool		is_packed;
 	uint8		pack_slot;
 	struct SiftTierRemote *remote;	/* a part in object storage (SIFT_PART_EXT_REMOTE): the stream is read from the object; there are no extents */
+	struct SiftWidePart *wide;		/* Format 2.1 wide column-stream direct part (SIFT_PART_F21_WIDE): per-column files, zero data extents */
 	struct SiftPartDicts *dicts;	/* SEC_DICTS directory and loaded entries */
 	void	   *key_marks;		/* SEC_KEY_MARKS opened (col/f2/marks.c), once key_marks_read; NULL: the part has none */
 	bool		key_marks_read;
@@ -238,8 +239,10 @@ extern SiftPart *sift_part_open_desc(Relation rel, const SiftPartDesc *d, uint32
 extern char *sift_part_inline_image(Relation rel, const SiftPartDesc *d, uint32 part_id, uint32 *len);
 
 /* A part in object storage (col/f2/tier/host.c): the image of its header page and the reader of its stream; ERROR when the object cannot be had; the bytes [off, off + len) of the stream */
+struct SiftByteRange;
 extern void sift_tier_host_open(Relation rel, const SiftPartDesc *d, char **image, uint32 *image_len, struct SiftTierRemote **remote);
 extern void sift_tier_host_read(Relation rel, struct SiftTierRemote *remote, uint64 off, uint64 len, void *dst);
+extern void sift_tier_host_read_ranges(Relation rel, struct SiftTierRemote *remote, const struct SiftByteRange *ranges, int n, char *dst_base);
 
 typedef struct SiftPartRef
 {
@@ -295,6 +298,7 @@ extern bool sift_section_known(uint16 tag);
 
 /* The block of page p of the stream of an opened part */
 extern BlockNumber sift_part_page_block(const SiftPart *part, uint64 page);
+extern void sift_part_read_phys_bytes(Relation rel, const SiftPart *part, uint64 phys_off, uint64 len, void *dst);
 extern const SiftSecDirEntry *sift_part_section(const SiftPart *part, uint16 tag);
 
 /* The payload of a section (a copy; its checksum is verified unless NO_CRC); NULL when the part has none */

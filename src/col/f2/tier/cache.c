@@ -13,11 +13,15 @@
 #include "storage/fd.h"
 
 #include "col/f2/tier/int.h"
+#ifndef SIFT_S49_STANDALONE
+#include "col/f2/tier/filecache.h"
+#endif
 
 #define CHUNK_MAGIC		0x4B434653U		/* "SFCK" */
 #define MIN_BUCKETS		64
 #define MAX_FIRST_BUCKETS	(UINT32_C(1) << 20)
-#define CACHE_FDS 8
+#define CACHE_FDS 64
+#define COALESCE_GAP_CHUNKS 1
 
 typedef struct Chunk
 {
@@ -63,6 +67,8 @@ struct SiftTierCache
 	uint64		fd_clock;
 	ChunkFd		fds[CACHE_FDS];
 	uint8		shard;
+	bool		use_shm;
+	uint64		dir_hash;
 };
 
 static uint32
@@ -143,20 +149,43 @@ close_chunk(SiftTierCache *c, const Chunk *e)
 			close_chunk_fd(&c->fds[i]);
 }
 
+#ifndef SIFT_S49_STANDALONE
+static void
+unlink_evicted_victim(const SiftFcEvicted *v)
+{
+	char		path[600];
+	uint8		sh = (uint8) (hash_of(v->hash_hi, v->hash_lo, v->idx) >> 24);
+
+	if (v->dir[0] == '\0')
+		return;
+	snprintf(path, sizeof(path), "%s/%02x/%016llx%016llx-%08x.chk", v->dir, sh,
+			 (unsigned long long) v->hash_hi, (unsigned long long) v->hash_lo, v->idx);
+	unlink(path);
+}
+#endif
+
 /* Takes e out of the index and the directory */
 static void
 drop(SiftTierCache *c, Chunk *e)
 {
 	char		path[600];
 	Chunk	  **pp = &c->buckets[bucket_of(c, e->hash_hi, e->hash_lo, e->idx)];
+	bool		can_unlink = true;
 
 	while (*pp != e)
 		pp = &(*pp)->hnext;
 	*pp = e->hnext;
 	lru_unlink(c, e);
 	close_chunk(c, e);
-	chunk_path(c, e, path, sizeof(path));
-	unlink(path);
+#ifndef SIFT_S49_STANDALONE
+	if (c->use_shm)
+		can_unlink = sift_fc_shm_remove(c->dir_hash, e->hash_hi, e->hash_lo, e->idx);
+#endif
+	if (can_unlink)
+	{
+		chunk_path(c, e, path, sizeof(path));
+		unlink(path);
+	}
 	c->st.resident_bytes -= e->bytes + sizeof(ChunkTrailer);
 	c->st.resident_chunks--;
 	pfree(e);
@@ -384,7 +413,7 @@ static void
 fetched(SiftTierCache *c, uint64 bytes)
 {
 	c->unsynced_bytes += bytes;
-	if (c->unsynced_bytes >= Max((uint64) c->chunk_bytes, c->budget / 4))
+	if (!c->use_shm && c->unsynced_bytes >= Max((uint64) c->chunk_bytes, c->budget / 4))
 		sync_directory(c, false);
 	else
 		evict_to_budget(c);
@@ -422,7 +451,12 @@ sift_tier_cache_open(const char *dir, uint64 budget_bytes, uint32 chunk_bytes, S
 			}
 			*p = '/';
 		}
-	sync_directory(c, true);
+#ifndef SIFT_S49_STANDALONE
+	c->use_shm = sift_fc_shm_available();
+	c->dir_hash = c->use_shm ? sift_fc_shm_register_dir(dir) : sift_fc_dir_hash(dir);
+#endif
+	if (!c->use_shm)
+		sync_directory(c, true);
 	return c;
 }
 
@@ -490,10 +524,25 @@ chunk_fd(SiftTierCache *c, Chunk *e, char **scratch)
 static bool
 serve_hit(SiftTierCache *c, Chunk *e, uint32 from, uint32 n, char *dst, char **scratch)
 {
-	ChunkFd    *slot = chunk_fd(c, e, scratch);
+	ChunkFd    *slot;
 	time_t		now;
+	bool		ok;
+#ifndef SIFT_S49_STANDALONE
+	bool		pinned = c->use_shm && sift_fc_shm_pin(c->dir_hash, e->hash_hi, e->hash_lo, e->idx, NULL);
+#endif
 
-	if (slot == NULL || pread(slot->fd, dst, n, from) != n)
+	slot = chunk_fd(c, e, scratch);
+	ok = slot != NULL && pread(slot->fd, dst, n, from) == n;
+#ifndef SIFT_S49_STANDALONE
+	if (pinned)
+	{
+		SiftFcEvicted vic;
+
+		if (sift_fc_shm_unpin(c->dir_hash, e->hash_hi, e->hash_lo, e->idx, &vic))
+			unlink_evicted_victim(&vic);
+	}
+#endif
+	if (!ok)
 		return false;
 	slot->used = ++c->fd_clock;
 	lru_unlink(c, e);
@@ -565,6 +614,24 @@ store_chunk(SiftTierCache *c, uint64 hi, uint64 lo, uint32 idx, const char *payl
 	e->verified = true;
 	e->dev = st.st_dev;
 	e->ino = st.st_ino;
+#ifndef SIFT_S49_STANDALONE
+	if (c->use_shm)
+	{
+		SiftFcEvicted victims[16];
+		int			nv = sift_fc_shm_insert(c->dir_hash, hi, lo, idx, bytes, c->budget, victims, lengthof(victims));
+
+		for (int v = 0; v < nv; v++)
+		{
+			Chunk	   *ve = strcmp(victims[v].dir, c->dir) == 0 ? find(c, victims[v].hash_hi, victims[v].hash_lo, victims[v].idx) : NULL;
+
+			if (ve != NULL)
+				drop(c, ve);
+			else
+				unlink_evicted_victim(&victims[v]);
+			c->st.evictions++;
+		}
+	}
+#endif
 }
 
 static uint32
@@ -578,7 +645,31 @@ lookup(SiftTierCache *c, const SiftTierPartRef *ref, uint32 idx)
 {
 	Chunk	   *e = find(c, ref->obj_hash[0], ref->obj_hash[1], idx);
 
-	return e != NULL ? e : adopt_peer(c, ref->obj_hash[0], ref->obj_hash[1], idx, chunk_bytes_of(c, ref, idx));
+	if (e != NULL)
+		return e;
+#ifndef SIFT_S49_STANDALONE
+	if (c->use_shm)
+	{
+		uint32		sbytes = 0;
+
+		if (sift_fc_shm_pin(c->dir_hash, ref->obj_hash[0], ref->obj_hash[1], idx, &sbytes))
+		{
+			SiftFcEvicted vic;
+
+			e = adopt_peer(c, ref->obj_hash[0], ref->obj_hash[1], idx, sbytes);
+			if (sift_fc_shm_unpin(c->dir_hash, ref->obj_hash[0], ref->obj_hash[1], idx, &vic))
+				unlink_evicted_victim(&vic);
+			if (e != NULL)
+			{
+				c->st.shared_hits++;
+				return e;
+			}
+			(void) sift_fc_shm_remove(c->dir_hash, ref->obj_hash[0], ref->obj_hash[1], idx);
+			return NULL;
+		}
+	}
+#endif
+	return adopt_peer(c, ref->obj_hash[0], ref->obj_hash[1], idx, chunk_bytes_of(c, ref, idx));
 }
 
 /* Copies the part of [off, off + len) that chunk idx holds into dst (which starts at off); chunk holds the bytes of chunk idx */
@@ -719,5 +810,184 @@ sift_tier_cache_prime(SiftTierCache *c, SiftTierBackend *be, const char *const *
 		c->st.fetched_bytes += bytes;
 		fetched(c, bytes);
 	}
+	return st;
+}
+
+static int
+u32_idx_cmp(const void *a, const void *b)
+{
+	uint32		x = *(const uint32 *) a,
+				y = *(const uint32 *) b;
+
+	return x < y ? -1 : x > y;
+}
+
+typedef struct CoalescedRun
+{
+	uint32		first_chunk;
+	uint32		last_chunk;
+	uint64		off;
+	uint64		bytes;
+	char	   *buf;
+} CoalescedRun;
+
+SiftTierStatus
+sift_tier_cache_read_batch(SiftTierCache *c, SiftTierBackend *be, const char *key, const SiftTierPartRef *ref,
+						   const SiftTierReadReq *reqs, int nreqs, SiftTierErr *err)
+{
+	uint64		hi = ref->obj_hash[0],
+				lo = ref->obj_hash[1];
+	uint32	   *miss = NULL;
+	int			nmiss = 0,
+				miss_cap = 0;
+	char	   *scratch = NULL;
+	SiftTierStatus st = SIFT_TIER_OK;
+
+	if (nreqs <= 0)
+		return SIFT_TIER_OK;
+	if (nreqs == 1)
+		return sift_tier_cache_read(c, be, key, ref, reqs[0].off, reqs[0].len, reqs[0].dst, err);
+
+	/* 1. Validate ranges & identify all unique missing chunks across the batch */
+	for (int r = 0; r < nreqs; r++)
+	{
+		uint32		first,
+					last;
+
+		if (reqs[r].len == 0)
+			continue;
+		if (reqs[r].off + reqs[r].len > ref->byte_len || reqs[r].off + reqs[r].len < reqs[r].off)
+		{
+			if (miss)
+				pfree(miss);
+			return sift_tier_fail(err, SIFT_TIER_E_ARG, "the range [%llu, +%llu) is outside the object of %llu bytes",
+								  (unsigned long long) reqs[r].off, (unsigned long long) reqs[r].len,
+								  (unsigned long long) ref->byte_len);
+		}
+		first = (uint32) (reqs[r].off / c->chunk_bytes);
+		last = (uint32) ((reqs[r].off + reqs[r].len - 1) / c->chunk_bytes);
+		for (uint32 ci = first; ci <= last; ci++)
+		{
+			if (lookup(c, ref, ci) != NULL)
+				continue;
+			if (nmiss == miss_cap)
+			{
+				miss_cap = miss_cap ? miss_cap * 2 : 32;
+				miss = miss ? repalloc(miss, (Size) miss_cap * sizeof(uint32)) : palloc((Size) miss_cap * sizeof(uint32));
+			}
+			miss[nmiss++] = ci;
+		}
+	}
+
+	/* 2. Coalesce adjacent/nearby missing chunks and dispatch async batched GETs */
+	if (nmiss > 0)
+	{
+		int			uniq = 0;
+		CoalescedRun *runs;
+		int			nruns = 0;
+
+		qsort(miss, nmiss, sizeof(uint32), u32_idx_cmp);
+		for (int i = 0; i < nmiss; i++)
+			if (i == 0 || miss[i] != miss[i - 1])
+				miss[uniq++] = miss[i];
+
+		runs = palloc((Size) uniq * sizeof(CoalescedRun));
+		for (int i = 0; i < uniq;)
+		{
+			uint32		first = miss[i],
+						last = miss[i];
+
+			i++;
+			while (i < uniq && miss[i] <= last + 1 + COALESCE_GAP_CHUNKS &&
+				   (uint64) (miss[i] - first + 1) * c->chunk_bytes <= SIFT_TIER_MAX_RUN_BYTES)
+				last = miss[i++];
+			runs[nruns++] = (CoalescedRun) {
+				.first_chunk = first,
+				.last_chunk = last,
+				.off = (uint64) first * c->chunk_bytes,
+				.bytes = (uint64) (last - first) * c->chunk_bytes + chunk_bytes_of(c, ref, last),
+				.buf = NULL
+			};
+		}
+
+		for (int at = 0; at < nruns && st == SIFT_TIER_OK; at += SIFT_TIER_FETCH_BATCH)
+		{
+			int			cnt = Min(SIFT_TIER_FETCH_BATCH, nruns - at);
+			SiftTierRangeGet gets[SIFT_TIER_FETCH_BATCH];
+			uint64		batch_bytes = 0;
+
+			CHECK_FOR_INTERRUPTS();
+			for (int j = 0; j < cnt; j++)
+			{
+				runs[at + j].buf = palloc(runs[at + j].bytes);
+				gets[j] = (SiftTierRangeGet) {.key = key, .off = runs[at + j].off, .len = runs[at + j].bytes, .dst = runs[at + j].buf};
+				batch_bytes += runs[at + j].bytes;
+			}
+			if (cnt > 1 && be->ops->get_batch != NULL)
+			{
+				st = be->ops->get_batch(be, gets, cnt, err);
+				if (st == SIFT_TIER_OK)
+					c->st.coalesced_batches++;
+			}
+			else
+			{
+				for (int j = 0; j < cnt && st == SIFT_TIER_OK; j++)
+					st = be->ops->get(be, gets[j].key, gets[j].off, gets[j].len, gets[j].dst, err);
+			}
+			if (st == SIFT_TIER_OK)
+			{
+				c->st.fetches += (uint64) cnt;
+				c->st.fetched_bytes += batch_bytes;
+				for (int j = 0; j < cnt; j++)
+				{
+					const CoalescedRun *rn = &runs[at + j];
+
+					for (uint32 ci = rn->first_chunk; ci <= rn->last_chunk; ci++)
+					{
+						const char *piece = rn->buf + (uint64) (ci - rn->first_chunk) * c->chunk_bytes;
+
+						c->st.misses++;
+						if (find(c, hi, lo, ci) == NULL)
+							store_chunk(c, hi, lo, ci, piece, chunk_bytes_of(c, ref, ci));
+					}
+				}
+				fetched(c, batch_bytes);
+			}
+			for (int j = 0; j < cnt; j++)
+				pfree(runs[at + j].buf);
+		}
+		pfree(runs);
+		pfree(miss);
+	}
+
+	/* 3. Serve every range request from the now-warm FileCache (falling back to single read on eviction) */
+	for (int r = 0; r < nreqs && st == SIFT_TIER_OK; r++)
+	{
+		uint64		off = reqs[r].off,
+					len = reqs[r].len;
+		char	   *out = reqs[r].dst;
+		uint32		first,
+					last;
+
+		if (len == 0)
+			continue;
+		first = (uint32) (off / c->chunk_bytes);
+		last = (uint32) ((off + len - 1) / c->chunk_bytes);
+		for (uint32 ci = first; ci <= last && st == SIFT_TIER_OK; ci++)
+		{
+			Chunk	   *e = lookup(c, ref, ci);
+			uint64		start = (uint64) ci * c->chunk_bytes;
+			uint64		a = Max(off, start);
+			uint64		z = Min(off + len, start + chunk_bytes_of(c, ref, ci));
+
+			if (e != NULL && serve_hit(c, e, (uint32) (a - start), (uint32) (z - a), out + (a - off), &scratch))
+				continue;
+			if (e != NULL)
+				drop(c, e);
+			st = sift_tier_cache_read(c, be, key, ref, a, z - a, out + (a - off), err);
+		}
+	}
+	if (scratch != NULL)
+		pfree(scratch);
 	return st;
 }

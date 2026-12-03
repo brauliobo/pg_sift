@@ -4,6 +4,7 @@
 #include "core/host.h"
 
 #include "col/f2/part/format.h"
+#include "col/f2/part/wide.h"
 #include "core/f2/bulk_io.h"
 #include "core/f2/extent.h"
 #include "core/f2/io_stream.h"
@@ -36,12 +37,14 @@ BlockNumber
 sift_part_page_block(const SiftPart *part, uint64 page)
 {
 	uint32		lo = 0,
-				hi = part->hdr.total_extents - 1;
+				hi;
 
-	Assert(part->hdr.total_extents > 0);
+	SIFT_INVARIANT(part->hdr.total_extents > 0, "sift: part %llu has zero extents (page %llu)",
+				   (unsigned long long) part->hdr.part_gen, (unsigned long long) page);
+	hi = part->hdr.total_extents - 1;
 	while (lo < hi)
 	{
-		uint32		mid = (lo + hi + 1) / 2;
+		uint32		mid = lo + ((hi - lo + 1) >> 1);
 
 		if (part->pagestart[mid] <= page)
 			lo = mid;
@@ -99,6 +102,41 @@ read_in_page(Relation rel, const SiftPart *part, uint64 page, uint64 in_page, ui
 		UnlockReleaseBuffer(buf);
 }
 
+/* Raw physical read from a part's WAL-logged PG extents (used by Format 2.1 wide column-stream parts) */
+void
+sift_part_read_phys_bytes(Relation rel, const SiftPart *part, uint64 phys_off, uint64 len, void *dst)
+{
+	char	   *out = dst;
+	uint64		first,
+				last;
+	SiftExtentReadStream ios;
+	Buffer		buf;
+
+	if (len == 0)
+		return;
+	first = SIFT_PAYLOAD_PAGE(phys_off);
+	last = SIFT_PAYLOAD_PAGE(phys_off + len - 1);
+	if (first == last)
+	{
+		read_in_page(rel, part, first, SIFT_PAYLOAD_OFF(phys_off), len, out);
+		return;
+	}
+	sift_ios_begin_range(&ios, rel, part->extents, part->pagestart, part->hdr.total_extents, first, last + 1,
+						 SIFT_PT_DATA, part->hdr.part_gen, part->hdr.part_id, part->io_mode);
+	while (BufferIsValid(buf = sift_ios_next(&ios, NULL)))
+	{
+		uint64		in_page = SIFT_PAYLOAD_OFF(phys_off),
+					n = Min(len, SIFT_PAGE_PAYLOAD - in_page);
+
+		memcpy(out, SiftPageGetData(BufferGetPage(buf)) + in_page, n);
+		UnlockReleaseBuffer(buf);
+		out += n;
+		phys_off += n;
+		len -= n;
+	}
+	sift_ios_end(&ios);
+}
+
 void
 sift_part_read_bytes(Relation rel, const SiftPart *part, uint64 off, uint64 len, void *dst)
 {
@@ -114,6 +152,11 @@ sift_part_read_bytes(Relation rel, const SiftPart *part, uint64 off, uint64 len,
 	if (part->remote != NULL)
 	{
 		sift_tier_host_read(rel, part->remote, off, len, dst);
+		return;
+	}
+	if (part->wide != NULL)
+	{
+		sift_wide_read_bytes(rel, part, off, len, dst);
 		return;
 	}
 	if (is_inline(part))
@@ -161,7 +204,21 @@ sift_part_read_ranges(Relation rel, const SiftPart *part, const SiftByteRange *r
 	uint32		nreqs = 0,
 				nslices = 0;
 
-	if (is_inline(part) || part->remote != NULL)
+	if (part->wide != NULL)
+	{
+		for (int i = 0; i < n; i++)
+			check_range(rel, part, ranges[i].off, ranges[i].len);
+		sift_wide_read_ranges(rel, part, ranges, n, dst_base);
+		return;
+	}
+	if (part->remote != NULL)
+	{
+		for (int i = 0; i < n; i++)
+			check_range(rel, part, ranges[i].off, ranges[i].len);
+		sift_tier_host_read_ranges(rel, part->remote, ranges, n, dst_base);
+		return;
+	}
+	if (is_inline(part))
 	{
 		for (int i = 0; i < n; i++)
 			sift_part_read_bytes(rel, part, ranges[i].off, ranges[i].len, dst_base + ranges[i].dst_off);

@@ -274,7 +274,17 @@ typedef struct SiftTierCacheStats
 	uint64		evictions;
 	uint64		resident_bytes;
 	uint64		resident_chunks;
+	uint64		coalesced_batches;	/* async batched range GETs dispatched */
+	uint64		shared_hits;	/* hits resolved directly from DSM shared FileCache index */
 } SiftTierCacheStats;
+
+/* One byte range request into a tiered object or part stream */
+typedef struct SiftTierReadReq
+{
+	uint64		off;
+	uint64		len;
+	void	   *dst;
+} SiftTierReadReq;
 
 /* dir exists and belongs to this instance; budget_bytes bounds the chunk files of it; chunk_bytes is the unit of a fetch (a multiple of 4096) */
 extern SiftTierCache *sift_tier_cache_open(const char *dir, uint64 budget_bytes, uint32 chunk_bytes, SiftTierErr *err);
@@ -283,6 +293,10 @@ extern const SiftTierCacheStats *sift_tier_cache_stats(const SiftTierCache *c);
 
 /* [off, off + len) of the object, from the chunks the directory holds and from Range requests for the others; the chunks are kept and the least used evicted past the budget */
 extern SiftTierStatus sift_tier_cache_read(SiftTierCache *c, SiftTierBackend *be, const char *key, const SiftTierPartRef *ref, uint64 off, uint64 len, void *dst, SiftTierErr *err);
+
+/* Coalesced async batch read of multiple ranges of one object: coalesces nearby missing chunks and dispatches via be->ops->get_batch */
+extern SiftTierStatus sift_tier_cache_read_batch(SiftTierCache *c, SiftTierBackend *be, const char *key, const SiftTierPartRef *ref,
+												 const SiftTierReadReq *reqs, int nreqs, SiftTierErr *err);
 
 extern SiftTierStatus sift_tier_cache_prime(SiftTierCache *c, SiftTierBackend *be, const char *const *keys, const SiftTierPartRef *refs, int n, SiftTierErr *err);
 
@@ -333,6 +347,9 @@ extern void sift_tier_remote_close(SiftTierRemote *r);
 
 /* Bytes [off, off + len) of the stream. Each range of the object that holds any of them is read whole and matched with its checksum once per open part: bytes of the store that differ are SIFT_TIER_E_CORRUPT and are not kept in the cache */
 extern SiftTierStatus sift_tier_remote_read(const SiftTierVia *via, SiftTierRemote *r, uint64 off, uint64 len, void *dst, SiftTierErr *err);
+
+/* Coalesced async batch read of multiple ranges of a remote part stream (verifies unverified checksums in coalesced runs) */
+extern SiftTierStatus sift_tier_remote_read_ranges(const SiftTierVia *via, SiftTierRemote *r, const SiftTierReadReq *reqs, int nreqs, SiftTierErr *err);
 
 /* When the sweep may delete: the clock and the WAL position now, the grace of the standbys, and the oldest WAL position a replication slot still needs (0: no slot keeps any) */
 typedef struct SiftTierSweepGate

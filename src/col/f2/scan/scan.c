@@ -229,7 +229,8 @@ sift_f2_part_cfilt(Relation rel, const SiftPart *part, const SiftColSchema *sche
 		{
 			SiftDictPredCache *dc = sift_dict_pred_prepare(p, dict->n, dict->off, dict->bytes);
 			cf[k].part = dc;
-			meets &= dc->n_matches + dc->n_maybe > 0 || col_has_exc[p->col];
+			meets &= dc->n_matches + dc->n_maybe > 0 ||
+				(col_has_exc[p->col] && sift_f2_exc_blocks_part_pred(rel, part, &schema->cols[p->col], p, exc, nexc, p->col));
 		}
 		else if (cf_ok[k] && cf[k].str && (p->op == SIFT_COLOP_EQ || p->op == SIFT_COLOP_IN || p->op == SIFT_COLOP_PREFIX))
 		{
@@ -313,7 +314,9 @@ granule_ruled_out(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2Pa
 	bool	   *exceptions = palloc0(Max(s->npreds, 1));
 
 	for (int k = 0; k < s->npreds; k++)
-		exceptions[k] = sift_f2_pred_exc_has(pp, g, &s->preds[k]);
+		exceptions[k] = sift_f2_exc_has(pp->patch, pp->npatch, g, s->preds[k].col) ||
+			(s->preds[k].op != SIFT_COLOP_KEY_EXISTS &&
+			 sift_f2_exc_blocks_pred(rel, pin, part, &schema->cols[s->preds[k].col], &s->preds[k], pp->exc, pp->nexc, g, s->preds[k].col));
 	for (int k = 0; k < s->npreds && !skip; k++)
 	{
 		ZoneVerdict zv;
@@ -461,7 +464,9 @@ scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPi
 		decided = memcpy(palloc((Size) np), s->preloaded != NULL && s->preloaded->decided != NULL ? s->preloaded->decided : win.decided + (Size) wi * np, np);
 		exceptions = palloc0(np);
 		for (int k = 0; k < s->npreds; k++)
-			exceptions[k] = sift_f2_pred_exc_has(pp, g, &s->preds[k]);
+			exceptions[k] = sift_f2_exc_has(pp->patch, pp->npatch, g, s->preds[k].col) ||
+				(s->preds[k].op != SIFT_COLOP_KEY_EXISTS &&
+				 sift_f2_exc_blocks_pred(rel, pin, part, &schema->cols[s->preds[k].col], &s->preds[k], pp->exc, pp->nexc, g, s->preds[k].col));
 		F2_STAT(read);
 		ncand = s->preloaded != NULL ? -1 : s->cands != NULL ? sift_point_cands_rows(s->cands, g, cand, lengthof(cand)) : sift_f2_scan_sparse_rows(rel, s, schema, part, dir != NULL ? &dir[g] : NULL, exceptions, decided, cand);
 		if (ncand >= 0)
@@ -588,7 +593,7 @@ scan_pinned(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *sc
 	F2_STAT(parts_read);
 	if (nspans > 0 && part_open(rel, s, schema, e, pin, snap, &cx))
 	{
-		if (nspans > 1 && s->router != NULL && !s->survey && s->gran_sink == NULL)
+		if (nspans > 1 && s->router != NULL && !s->survey && s->gran_sink == NULL && pin->part->wide == NULL)
 			(void) sift_f2_prefetch_spans(rel, pin->part, pin->gdir, (const uint32 (*)[2]) spans.items, Min(nspans, 32));
 		for (int i = 0; i < nspans; i++)
 			scan_span(rel, s, schema, pin, &cx.pp, spans.items[i][0], spans.items[i][1], px, snap);

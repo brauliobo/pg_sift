@@ -114,7 +114,7 @@ sift_f2_prefetch_window(Relation rel, F2Scan *s, SiftF2PartPin *pin, const SiftC
 		!reads_whole_granules(s, schema))
 		return;
 	ns = sift_pf_survivor_spans(w->skipped, w->base, wn, spans);
-	if (ns > 0)
+	if (ns > 0 && pin->part->wide == NULL)
 	{
 		const uint64 pf = sift_f2_prefetch_spans(rel, pin->part, dir, (const uint32 (*)[2]) spans, ns);
 

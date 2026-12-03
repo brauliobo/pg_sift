@@ -1,0 +1,169 @@
+-- Format 2.1 Dynamic JSONB & SEC_VARIANT_EXC removal test:
+-- 1. Exercises per-part automatic dynamic JSONB shredding over 2,000+ distinct keys with
+--    mixed types (int64 + text + bool + object) and >4 KB (10 KB) blobs without static DDL paths:
+--    verifies promotion, zero 2x duplication, exact JSONB reconstruction, and active zone + bloom skip pruning.
+-- 2. Exercises Format 2.1 sift_col on messy mixed-type + 10 KB blob JSONB documents:
+--    verifies exact heap parity, active pruning, and S3/file:// tiering stays enabled (no SEC_VARIANT_EXC nuclear exclusion).
+-- 3. Exercises real persisted SEC_DYN_JSONB inside a Format 2.1 sift_table (NO static paths),
+--    verifying SIFT_PART_F21_DYN_JSONB, SIFT_F21_DYN_JSONB metapage compat bit, SiftF2PartPin
+--    deserialization via sift_f2_pin_dyn(), active zone/skip pruning, and sift.check() = 0.
+CREATE EXTENSION pg_sift_test CASCADE;
+CREATE EXTENSION pg_sift_helpers;
+SET client_min_messages = warning;
+\set VERBOSITY terse
+SET sift.format_version = '2.1';
+SET max_parallel_workers_per_gather = 0;
+
+CREATE FUNCTION dyn_jsonb_roundtrip(
+	docs jsonb[], max_subcols int4, granule_rows int4,
+	probe_key text, probe_lo int8, probe_hi int8, probe_val int8, probe_str text)
+RETURNS TABLE(
+	n_distinct_keys int4, n_subcols int4, mixed_type_subcols int4, blob_values int4,
+	raw_input_bytes int8, subcol_bytes int8, residual_bytes int8, wire_bytes int8,
+	reconstructed_ok bool, zone_pruned_granules int4, skip_pruned_granules int4)
+AS 'pg_sift', 'sift_test_dyn_jsonb_roundtrip' LANGUAGE C STRICT;
+
+CREATE FUNCTION part_dyn_inspect(
+	rel regclass, probe_key text, probe_lo int8, probe_hi int8, probe_val int8, probe_str text)
+RETURNS TABLE(
+	n_dyn_parts int4, total_rows int4, max_subcols int4, max_distinct_keys int4,
+	mixed_subcols int4, blob_values int4, subcol_bytes int8, residual_bytes int8,
+	zone_pruned int4, skip_i64_pruned int4, skip_str_pruned int4, recon_ok bool)
+AS 'pg_sift', 'sift_test_part_dyn_inspect' LANGUAGE C STRICT;
+
+CREATE FUNCTION meta_compat_flags(rel regclass) RETURNS int8
+AS 'pg_sift', 'sift_test_meta_compat_flags' LANGUAGE C STRICT;
+
+-- Part 1: 2,000+ distinct dynamic keys, mixed types on "score" & "tag", and 10 KB blobs on "payload"
+WITH docs AS (
+	SELECT array_agg(
+		jsonb_build_object(
+			'entity_id', i,
+			'score', CASE WHEN i % 17 = 0 THEN to_jsonb('mixed_text_' || i)
+			              WHEN i % 29 = 0 THEN to_jsonb(true)
+			              ELSE to_jsonb(i * 10) END,
+			'tag', CASE WHEN i % 11 = 0 THEN to_jsonb(i)
+			            ELSE to_jsonb('cat_' || (i % 8)) END,
+			'payload', CASE WHEN i % 40 = 0 THEN to_jsonb(repeat('X', 10240))
+			                ELSE to_jsonb('small_' || i) END,
+			'dyn_' || ((i * 7) % 2000), i,
+			'dyn_' || (((i * 7) + 1) % 2000), 'v' || i,
+			'dyn_' || (((i * 7) + 2) % 2000), (i % 2 = 0),
+			'dyn_' || (((i * 7) + 3) % 2000), i * 3,
+			'dyn_' || (((i * 7) + 4) % 2000), 'w' || (i % 50),
+			'dyn_' || (((i * 7) + 5) % 2000), i + 100,
+			'dyn_' || (((i * 7) + 6) % 2000), 'u' || (i % 31),
+			'dyn_' || (((i * 7) + 7) % 2000), i % 97
+		) ORDER BY i
+	) AS arr
+	FROM generate_series(1, 320) i
+)
+SELECT
+	r.n_distinct_keys >= 2000 AS handles_2000_keys,
+	r.n_subcols >= 64 AS promoted_dyn_subcols,
+	r.mixed_type_subcols >= 2 AS tracked_mixed_types,
+	r.blob_values = 8 AS stored_10kb_blobs,
+	(r.subcol_bytes + r.residual_bytes) < (r.raw_input_bytes * 2) AS no_2x_duplication,
+	r.wire_bytes > 0 AS wire_serialized,
+	r.reconstructed_ok AS exact_jsonb_roundtrip,
+	r.zone_pruned_granules >= 3 AS zone_pruning_active_with_mixed_and_blobs,
+	r.skip_pruned_granules >= 3 AS skip_pruning_active_with_mixed_and_blobs
+FROM docs,
+LATERAL dyn_jsonb_roundtrip(docs.arr, 128, 64, 'score', 2900, 3100, 999999, 'missing_tag') r;
+
+-- Part 2: Format 2.1 sift_col with messy mixed-type JSONB + 10 KB blobs:
+--   exact answers, pruning active, AND S3/file:// tiering succeeds (no SEC_VARIANT_EXC nuclear skip!)
+SELECT current_setting('data_directory') || '/sift_tier_dyn_jsonb_messy' AS tierdir \gset
+\set mk 'cat >/dev/null && rm -rf ' :tierdir ' && mkdir -p ' :tierdir
+COPY (SELECT 1) TO PROGRAM :'mk';
+
+CREATE TABLE facts_jsonb (
+	id int PRIMARY KEY,
+	event_date timestamp NOT NULL,
+	dims jsonb NOT NULL
+);
+
+INSERT INTO facts_jsonb
+SELECT
+	i,
+	timestamp '2020-01-01' + i * interval '1 hour',
+	jsonb_build_object(
+		'metric', CASE WHEN i % 50 = 0 THEN to_jsonb('bad_num_' || i) ELSE to_jsonb(i) END,
+		'region', CASE WHEN i % 100 = 0 THEN to_jsonb(repeat('B', 10240)) ELSE to_jsonb('r' || (i % 10)) END,
+		'k_' || (i % 2000), i
+	)
+FROM generate_series(1, 3000) i;
+
+CREATE INDEX facts_jsonb_col ON facts_jsonb USING sift_col (id, event_date, dims)
+WITH (paths = 'dims.metric int4, dims.region text');
+
+-- Verify mixed-type numeric & >4 KB blob string predicates stay exact vs heap
+SELECT sift_helpers.f2_same($$SELECT id FROM facts_jsonb WHERE dims->>'region' = 'r3' AND id BETWEEN 100 AND 1500$$) AS region_eq_same;
+SELECT sift_helpers.f2_same($$SELECT count(*) FROM facts_jsonb WHERE (dims->>'metric') ~ '^[0-9]+$' AND (dims->>'metric')::int > 2900$$) AS metric_range_same;
+SELECT sift_helpers.f2_same($$SELECT id FROM facts_jsonb WHERE dims->>'region' = 'r9' AND length(dims->>'region') < 100$$) AS short_region_same;
+SELECT sift_helpers.f2_same($$SELECT count(*) FROM facts_jsonb WHERE length(dims->>'region') > 5000$$) AS blob_count_same;
+
+-- Tier the Format 2.1 index containing mixed types + 10 KB blobs to file:// store
+SELECT sift.set_tier_policy('facts_jsonb_col', 'file://' || :'tierdir', '30 days') AS policy_set;
+VACUUM facts_jsonb;
+
+SELECT count(*) >= 1 AS tiered_despite_mixed_and_blobs,
+       bool_and(relation = 'facts_jsonb_col'::regclass) AS right_relation
+FROM sift.tier_status;
+
+-- Queries over tiered Format 2.1 parts remain exact and sift.check passes cleanly
+SELECT sift_helpers.f2_same($$SELECT id FROM facts_jsonb WHERE dims->>'region' = 'r3' AND id BETWEEN 100 AND 1500$$) AS tiered_region_eq_same;
+SELECT sift_helpers.f2_same($$SELECT count(*) FROM facts_jsonb WHERE length(dims->>'region') > 5000$$) AS tiered_blob_count_same;
+SELECT count(*) AS check_errors FROM sift.check('facts_jsonb_col', true);
+
+-- Part 3: Persisted SEC_DYN_JSONB inside a real Format 2.1 sift_table (no static paths!)
+CREATE TABLE docs_dyn (
+	id int PRIMARY KEY,
+	dims jsonb NOT NULL
+) USING sift_table;
+
+INSERT INTO docs_dyn
+SELECT
+	i,
+	jsonb_build_object(
+		'score', CASE WHEN i % 17 = 0 THEN to_jsonb('mixed_' || i)
+		              WHEN i % 29 = 0 THEN to_jsonb(true)
+		              ELSE to_jsonb(i * 10) END,
+		'tag', CASE WHEN i % 11 = 0 THEN to_jsonb(i) ELSE to_jsonb('cat_' || (i % 8)) END,
+		'blob', CASE WHEN i % 80 = 0 THEN to_jsonb(repeat('Z', 10240)) ELSE to_jsonb('s' || i) END,
+		'k_' || ((i * 7) % 2000), i,
+		'k_' || (((i * 7) + 1) % 2000), 'v' || i
+	)
+FROM generate_series(1, 1200) i;
+
+SELECT sift.promote('docs_dyn') >= 0 AS docs_dyn_promoted;
+
+SELECT (meta_compat_flags('docs_dyn') & 1024) = 1024 AS has_f21_dyn_jsonb_compat,
+       bool_and(hdr_version = 2 AND (fmt21_flags & 2) = 2 AND desc_f21) AS all_parts_have_dyn_jsonb
+FROM sift._test_f2_part_versions('docs_dyn');
+
+SELECT
+	d.n_dyn_parts >= 1 AS persisted_dyn_parts,
+	d.total_rows = 1200 AS dyn_rows_exact,
+	d.max_distinct_keys >= 2000 AS dyn_part_2000_keys,
+	d.max_subcols >= 32 AS dyn_part_subcols,
+	d.mixed_subcols >= 2 AS dyn_part_mixed,
+	d.blob_values = 15 AS dyn_part_10kb_blobs,
+	d.subcol_bytes > 0 AND d.residual_bytes > 0 AS dyn_part_split_storage,
+	d.zone_pruned > 0 AS dyn_part_zone_pruning,
+	d.skip_i64_pruned > 0 AND d.skip_str_pruned > 0 AS dyn_part_skip_pruning,
+	d.recon_ok AS dyn_part_recon_ok
+FROM part_dyn_inspect('docs_dyn', 'score', 900000, 999999, 999999, 'missing_tag') d;
+
+SELECT count(*), count(*) FILTER (WHERE length(dims->>'blob') > 5000) FROM docs_dyn;
+SELECT count(*) AS docs_dyn_check_errors FROM sift.check('docs_dyn');
+
+DROP TABLE docs_dyn, facts_jsonb;
+\set rm 'cat >/dev/null && rm -rf ' :tierdir
+COPY (SELECT 1) TO PROGRAM :'rm';
+DROP FUNCTION meta_compat_flags(regclass);
+DROP FUNCTION part_dyn_inspect(regclass, text, int8, int8, int8, text);
+DROP FUNCTION dyn_jsonb_roundtrip(jsonb[], int4, int4, text, int8, int8, int8, text);
+DROP EXTENSION pg_sift_helpers;
+DROP EXTENSION pg_sift_test;
+DROP EXTENSION pg_sift;

@@ -18,7 +18,8 @@ sift_f2_scan_set_zones(IndexScanDesc scan, const SiftColPrune *zones, int nzones
 }
 
 static bool
-table_range_admits(Relation rel, SiftF2PartPin *pin, const SiftColPrune *z, uint32 g, uint32 nrows, const int16 *phys)
+table_range_admits(Relation rel, SiftF2PartPin *pin, const SiftColPrune *z, uint32 g, uint32 nrows,
+				   const SiftVariantExcSummary *exc, int nexc, const int16 *phys)
 {
 	const int	head = z->range_head - 1;
 	const int	leaf = phys != NULL ? phys[head] : head;
@@ -33,8 +34,9 @@ table_range_admits(Relation rel, SiftF2PartPin *pin, const SiftColPrune *z, uint
 	{
 		const int	b = z->preds[k].col - z->range_head;
 		const SiftZone zone = {.min = range->min[b],.max = range->max[b],.nnull = nrows - range->nvalues};
+		const bool	has_exc = leaf >= 0 && sift_f2_exc_blocks_pred(rel, pin, pin ? pin->part : NULL, &d, &z->preds[k], exc, nexc, g, leaf);
 
-		if (sift_f2_zone_verdict(&d, &z->preds[k], &zone, nrows, false, NULL) == Z_NONE)
+		if (sift_f2_zone_verdict(&d, &z->preds[k], &zone, nrows, has_exc, NULL) == Z_NONE)
 			return false;
 	}
 	return true;
@@ -45,25 +47,35 @@ sift_f2_zone_admits(Relation rel, const struct SiftColSchema *schema, SiftF2Part
 					const int16 *phys)
 {
 	if (z->range_head > 0)
-		return table_range_admits(rel, pin, z, g, nrows, phys);
-	for (int k = 0; k < z->npreds; k++)
 	{
-		const SiftColPred *p = &z->preds[k];
-		const int	leaf = phys != NULL ? phys[p->col] : p->col;
-		const SiftZone *zones = leaf >= 0 ? sift_f2_pin_zones(rel, pin, leaf) : NULL;
-
-		const SiftColDef *def = &schema->cols[p->col];
-
-		if (zones != NULL && sift_col_def_range_lane(def) && zones[g].nnull > 0)
-		{
-			const int	head = phys != NULL ? phys[p->col - def->lane] : leaf - def->lane;
-			const SiftZone *heads = head >= 0 ? sift_f2_pin_zones(rel, pin, head) : NULL;
-
-			if (heads == NULL || zones[g].nnull > heads[g].nnull)
-				continue;
-		}
-		if (zones != NULL && sift_f2_zone_verdict(&schema->cols[p->col], p, &zones[g], nrows, sift_f2_exc_has(exc, nexc, g, leaf), NULL) == Z_NONE)
+		if (!table_range_admits(rel, pin, z, g, nrows, exc, nexc, phys))
 			return false;
+	}
+	else
+	{
+		for (int k = 0; k < z->npreds; k++)
+		{
+			const SiftColPred *p = &z->preds[k];
+			const int	leaf = phys != NULL ? phys[p->col] : p->col;
+			const SiftZone *zones = leaf >= 0 ? sift_f2_pin_zones(rel, pin, leaf) : NULL;
+			const SiftColDef *def = &schema->cols[p->col];
+			bool		has_exc;
+
+			if (zones == NULL)
+				continue;
+			has_exc = sift_f2_exc_blocks_pred(rel, pin, pin ? pin->part : NULL, def, p, exc, nexc, g, leaf);
+			if (sift_col_def_range_lane(def) && zones[g].nnull > 0)
+			{
+				const int	head = phys != NULL ? phys[p->col - def->lane] : leaf - def->lane;
+				const SiftZone *heads = head >= 0 ? sift_f2_pin_zones(rel, pin, head) : NULL;
+
+				if (heads == NULL || zones[g].nnull > heads[g].nnull ||
+					sift_f2_exc_blocks_pred(rel, pin, pin ? pin->part : NULL, &schema->cols[p->col - def->lane], p, exc, nexc, g, head))
+					continue;
+			}
+			if (sift_f2_zone_verdict(def, p, &zones[g], nrows, has_exc, NULL) == Z_NONE)
+				return false;
+		}
 	}
 	for (int i = 0; i < z->nkids; i++)
 		if (sift_f2_zone_admits(rel, schema, pin, &z->kids[i], g, nrows, exc, nexc, phys) == z->any)

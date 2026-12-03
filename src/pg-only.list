@@ -476,6 +476,8 @@ col/f2/tier/cache.c
 col/f2/tier/check.c
 col/f2/tier/curl.c
 col/f2/tier/curlabi.h
+col/f2/tier/filecache.c
+col/f2/tier/filecache.h
 col/f2/tier/hash.c
 col/f2/tier/host.c
 col/f2/tier/host.h
@@ -556,6 +558,12 @@ col/f2/part/tags.h
 col/f2/part/read.c
 col/f2/part/vis.c
 col/f2/part/vis.h
+col/f2/part/dyn_part.c
+col/f2/part/wide.c
+col/f2/part/wide.h
+col/f2/part/wide_int.h
+col/f2/part/wide_test.c
+col/f2/part/wide_write.c
 col/f2/del/pend.c
 col/f2/del/pend.h
 col/f2/pin_win.c
@@ -736,6 +744,11 @@ col/f2/cube/tstride.c
 col/f2/cube/wire.h
 col/shape.c
 col/shmstatus.c
+col/shred/dyn.c
+col/shred/dyn.h
+col/shred/dyn_int.h
+col/shred/dyn_io.c
+col/shred/dyn_test.c
 col/shred/pg.c
 col/shred/pg.h
 col/shred/recheck.c
