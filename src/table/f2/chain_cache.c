@@ -404,6 +404,7 @@ sift_pend_del_log(Relation rel, const SiftPartitionEntry *entry, uint64 epoch)
 	MemoryContextSwitchTo(old);
 	s->checked_epoch = epoch;
 	slot_touch(s);
+	sift_cache_resync_context(s->cx);
 	(void) sift_cache_commit();
 	return &s->log.pd;
 }
@@ -722,6 +723,7 @@ sift_col_delta_log(Relation rel, const SiftPartitionEntry *entry)
 			s->appends = appends;
 			s->counted = true;
 			slot_touch(s);
+			sift_cache_resync_context(s->cx);
 			(void) sift_cache_commit();
 			return &s->log.cd;
 		}
@@ -754,6 +756,7 @@ sift_col_delta_log(Relation rel, const SiftPartitionEntry *entry)
 	s->counted = true;
 	slot_touch(s);
 	s->ready = true;
+	sift_cache_resync_context(s->cx);
 	(void) sift_cache_commit();
 	return &s->log.cd;
 }
