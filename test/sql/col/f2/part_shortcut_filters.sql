@@ -74,7 +74,7 @@ SELECT k, same(q), runs_in_scan(q), from_cubes(q) AS cubes FROM (VALUES
 -- the sum of a line of a measure from the cubes of a sift_table, before and after column deltas: of another column, then of the measure (a value whose line overflows int4)
 CREATE TABLE pt (id int PRIMARY KEY, g int, x int4, y int4) USING sift_table WITH (autovacuum_enabled = false);
 INSERT INTO pt SELECT i, i % 8, i % 100, i % 7 FROM generate_series(1, 40000) i;
-SELECT sift.table_maintain('pt') IS NOT NULL AS maintained;
+SELECT sift.maintain('pt') IS NOT NULL AS maintained;
 VACUUM (FREEZE, ANALYZE) pt;
 CREATE TABLE lines (k int, q text);
 INSERT INTO lines VALUES (1, 'SELECT g, sum(x * 1000), sum(x) FROM pt GROUP BY g'), (2, 'SELECT g, sum(x * 2) FROM pt GROUP BY g'), (3, 'SELECT g, sum(x) FROM pt GROUP BY g');

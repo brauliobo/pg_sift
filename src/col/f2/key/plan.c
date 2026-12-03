@@ -18,6 +18,8 @@ typedef struct ColCon
 	bool		is_null;
 	bool		not_null;
 	const SiftKeyVal *pfx;
+	int			npreds;
+	bool		nan;
 	bool		empty;
 } ColCon;
 
@@ -141,6 +143,7 @@ add_pred(const SiftKeySpec *s, ColCon *k, const SiftKeyPred *p)
 {
 	const SiftKeyCol *c = &s->cols[p->col];
 
+	k->nan = (k->npreds++ == 0 || k->nan) && p->nan;
 	switch (p->op)
 	{
 		case SIFT_KOP_EQ:
@@ -291,6 +294,16 @@ emit_prefix(const SiftKeySpec *s, SiftKeyPlan *plan, const Bound *p)
 		emit(s, plan, p, bound_succ(&hi) ? &hi : NULL);
 }
 
+/* The keys of the points followed by a NULL of column col */
+static void
+emit_null(const SiftKeySpec *s, SiftKeyPlan *plan, const Bound *prefix, int col)
+{
+	Bound		p = *prefix;
+
+	bound_enc(s, &p, col, &(SiftKeyVal) {.isnull = true});
+	emit_prefix(s, plan, &p);
+}
+
 /* The keys of the points followed by a value of column col in [lo, hi] (as the column orders its values: a descending column holds them the other way round in bytes) */
 static void
 emit_range(const SiftKeySpec *s, SiftKeyPlan *plan, const Bound *prefix, int col, const ColCon *k)
@@ -321,6 +334,8 @@ emit_range(const SiftKeySpec *s, SiftKeyPlan *plan, const Bound *prefix, int col
 		emit_prefix(s, plan, &lo);
 		return;
 	}
+	if (k->nan)
+		emit_null(s, plan, prefix, col);
 	if (vlow != NULL)
 	{
 		bound_enc(s, &lo, col, vlow);
