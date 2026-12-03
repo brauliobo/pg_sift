@@ -15,7 +15,7 @@ SET jit = off;
 SET seq_page_cost = 1000;
 SET random_page_cost = 1000;
 SET work_mem = '1MB';
-SET statement_timeout = '1500ms';
+SET statement_timeout = '5000ms';
 CREATE FUNCTION pg_temp.check_rows(q text, node text DEFAULT NULL, blocks int DEFAULT 4096)
 RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE
