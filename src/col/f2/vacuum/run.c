@@ -287,9 +287,9 @@ refresh_projections(Relation rel)
 
 /* A base part the relocation rewrote has a generation its projection parts are not linked to: they are linked again here, not by the next maintenance */
 static void
-relocate_tail(Relation rel, FullTransactionId horizon, int64 hot_cut)
+relocate_tail(Relation rel, FullTransactionId horizon, int64 hot_cut, bool skip_scope)
 {
-	sift_f2_tail_relocate(rel, sift_f2_store_open(rel), horizon, hot_cut);
+	sift_f2_tail_relocate_ex(rel, sift_f2_store_open(rel), horizon, hot_cut, skip_scope);
 	refresh_projections(rel);
 }
 
@@ -298,7 +298,7 @@ static SiftTailShrinkResult
 shrink_tail(Relation rel, FullTransactionId horizon, int64 hot_cut)
 {
 	(void) sift_fsm_tail_shrink(rel, false);
-	relocate_tail(rel, horizon, hot_cut);
+	relocate_tail(rel, horizon, hot_cut, false);
 	return sift_fsm_tail_shrink(rel, false);
 }
 
@@ -625,6 +625,7 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 				budget = full ? UINT64_MAX : sift_vacuum_rewrite_budget(false);
 	bool		within = false,
 				here;
+	int			scopes_refreshed = 0;
 	volatile bool vac_read = false;
 	BufferAccessStrategy prev_ring;
 
@@ -676,7 +677,7 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 			if (sift_f2_scoped(rel))
 			{
 				sift_f2_trace_phase(&tr, "scope");
-				(void) sift_f2_scope_refresh(rel);
+				scopes_refreshed = sift_f2_scope_refresh(rel);
 				sift_f2s_bridge_clear_rel(rel);
 			}
 			if (within)
@@ -685,7 +686,7 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 		sift_horizon_vacuum_read_end(rel);
 		vac_read = false;
 		if (here && within)
-			relocate_tail(rel, horizon, hot_cut);
+			relocate_tail(rel, horizon, hot_cut, scopes_refreshed > 0);
 		if (here && !sift_vacuum_owes(info, owed_tail, NULL))
 		{
 			sift_f2_trace_phase(&tr, "shrink");

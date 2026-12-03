@@ -4,6 +4,7 @@
 #include "core/host.h"
 
 #include "access/transam.h"
+#include "storage/lock.h"
 #include "storage/procarray.h"
 
 #include "core/catname.h"
