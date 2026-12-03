@@ -631,34 +631,37 @@ slab_tag_exact(uint8 tag)
 	return tag == 0 || tag == SIFT_COLTAG_JNULL;
 }
 
-bool
-sift_f2s_maps_slab_exact(const SiftF2ScopeParts *p, const SiftRowBuf *rb)
+static bool
+map_slab_exact(const SiftF2ScopeParts *p, const SiftRowBuf *rb, const SiftScopeMapMeasure *m, const SiftScopeSpan *span)
 {
-	const SiftScopeMapMeasures *maps = p->sc->map_meas;
+	const int	parent = parent_leaf(p, m);
+	const int	tl = p->sc->time_leaf;
 
-	for (int i = 0; p->map_meas != 0 && i < maps->n; i++)
+	if (!sift_rowbuf_is_group(rb, parent))
+		return false;
+	for (int r = 0; r < rb->n; r++)
 	{
-		const SiftScopeMapMeasure *m = &maps->entry[i];
-		const int	parent = parent_leaf(p, m);
-
-		if (!(p->map_meas >> m->slot & 1))
+		if (!span->all && tl >= 0 && (rb->isnull[tl][r] || !sift_scope_span_has(span, rb->i[tl][r] * p->sc->time_unit, false)))
 			continue;
-		if (!sift_rowbuf_is_group(rb, parent))
+		if (!slab_tag_exact(rb->tag[parent][r]))
 			return false;
-		for (int r = 0; r < rb->n; r++)
-		{
-			if (!p->added_span.all && p->sc->time_leaf >= 0 &&
-				(rb->isnull[p->sc->time_leaf][r] ||
-				 !sift_scope_span_has(&p->added_span, rb->i[p->sc->time_leaf][r] * p->sc->time_unit, false)))
-				continue;
-			if (!slab_tag_exact(rb->tag[parent][r]))
+		for (uint32 e = rb->estart[parent][r]; e < rb->estart[parent][r + 1]; e++)
+			if (!slab_tag_exact(rb->tag[m->key_leaf][e]) || !slab_tag_exact(rb->tag[m->val_leaf][e]))
 				return false;
-			for (uint32 e = rb->estart[parent][r]; e < rb->estart[parent][r + 1]; e++)
-				if (!slab_tag_exact(rb->tag[m->key_leaf][e]) || !slab_tag_exact(rb->tag[m->val_leaf][e]))
-					return false;
-		}
 	}
 	return true;
+}
+
+uint32
+sift_f2s_maps_slab_exact(const SiftF2ScopeParts *p, const SiftRowBuf *rb, uint32 want, const SiftScopeSpan *span)
+{
+	const SiftScopeMapMeasures *maps = p->sc->map_meas;
+	uint32		exact = want;
+
+	for (int i = 0; want != 0 && i < maps->n; i++)
+		if ((want >> maps->entry[i].slot) & 1 && !map_slab_exact(p, rb, &maps->entry[i], span))
+			exact &= ~(UINT32_C(1) << maps->entry[i].slot);
+	return exact;
 }
 
 void

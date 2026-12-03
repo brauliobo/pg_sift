@@ -403,10 +403,22 @@ groups_evict_all(void)
 
 static const SiftCacheKind groups_kind = {"col_scope_groups", groups_oldest, groups_evict_one, groups_evict_all};
 
+/* A memo outlives the statement: keys of a code map coded in this statement alone (negative codes) name other keys in the next */
+static bool
+groups_memo_usable(const GroupTags *g)
+{
+	if (TransactionIdIsValid(GetTopTransactionIdIfAny()) || g->nkeys > GROUPS_MEMO_KEYS)
+		return false;
+	for (uint32 i = 0; g->km != NULL && i < g->nkeys; i++)
+		if (g->keys[i] < 0)
+			return false;
+	return true;
+}
+
 static const struct GroupsMemo *
 groups_memo_find(const GroupTags *g)
 {
-	if (TransactionIdIsValid(GetTopTransactionIdIfAny()) || g->nkeys > GROUPS_MEMO_KEYS)
+	if (!groups_memo_usable(g))
 		return NULL;
 	for (int i = 0; i < GROUPS_MEMO_N; i++)
 	{
@@ -428,22 +440,21 @@ groups_memo_keep(const GroupTags *g, const int64 *now, uint32 n)
 {
 	static bool registered;
 	struct GroupsMemo *m;
-	MemoryContext old;
+	MemoryContext cx;
 	int64	   *all;
 	uint32		na;
 
-	if (TransactionIdIsValid(GetTopTransactionIdIfAny()) || g->nkeys > GROUPS_MEMO_KEYS || n + g->changed->n > GROUPS_MEMO_GROUPS)
+	if (!groups_memo_usable(g) || n + g->changed->n > GROUPS_MEMO_GROUPS)
 		return;
 	sift_scope_memo_register(&registered, &groups_kind);
-	m = &groups_memo[SIFT_RING_SLOT(groups_memo_ring, GROUPS_MEMO_N)];
-	m->groups = NULL;
-	old = MemoryContextSwitchTo(sift_scope_memo_begin(&m->memo, "sift cache scope groups"));
-	all = palloc(Max(n + g->changed->n, 1) * sizeof(int64));
-	MemoryContextSwitchTo(old);
+	cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache scope groups");
+	all = MemoryContextAlloc(cx, Max(n + g->changed->n, 1) * sizeof(int64));
 	memcpy(all, now, n * sizeof(int64));
 	if (g->changed->n > 0)
 		memcpy(all + n, g->changed->keys, g->changed->n * sizeof(int64));
 	na = sift_conn_keys_sort_unique(all, n + g->changed->n);
+	m = &groups_memo[SIFT_RING_SLOT(groups_memo_ring, GROUPS_MEMO_N)];
+	sift_scope_memo_publish(&m->memo, cx);
 	m->index = RelationGetRelid(g->J->index);
 	m->scope = g->J->scope;
 	m->gen = SharedInvalidMessageCounter;

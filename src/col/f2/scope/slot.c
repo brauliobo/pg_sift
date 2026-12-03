@@ -475,31 +475,43 @@ sift_f2s_slot_phys(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, int leaf)
 	return s->map == NULL ? leaf : s->map->phys_col[leaf];
 }
 
-SiftZone
-sift_f2s_slot_zone(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, int leaf, uint32 g)
+/* The zones of the chunk phys of the part, read once */
+static SiftZone *
+slot_col_zones(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, int phys)
 {
-	SiftPart   *part;
-	int			phys;
+	SiftPart   *part = sift_f2s_slot_part(p, s);
 
-	if (p->sc->mem != NULL && leaf == p->sc->member_leaf)
-		return (SiftZone) {.flags = SIFT_ZONE_NONE};
-	part = sift_f2s_slot_part(p, s);
-	phys = sift_f2s_slot_phys(p, s, leaf);
-	if (phys < 0)
-		return (SiftZone) {.flags = SIFT_ZONE_NONE};
 	if (s->zones == NULL)
 		s->zones = MemoryContextAllocZero(GetMemoryChunkContext(p), part->hdr.ncols * sizeof(*s->zones));
 	if (s->zones[phys] == NULL)
 	{
 		const SiftSecDirEntry *sec = sift_part_section(part, SEC_ZONES);
-		const Size bytes = (Size) s->ng * sizeof(SiftZone);
+		const Size	bytes = (Size) s->ng * sizeof(SiftZone);
 
 		if (sec == NULL || sec->len != (uint64) part->hdr.ncols * bytes)
 			SIFT_CORRUPT(p->rel, "The zones of part %llu are not those of its granules.", (unsigned long long) s->part_gen);
-		s->zones[phys] = MemoryContextAlloc(GetMemoryChunkContext(p), bytes);
+		s->zones[phys] = MemoryContextAlloc(GetMemoryChunkContext(p), Max(bytes, 1));
 		sift_part_read_section_bytes(p->rel, part, sec, (uint64) phys * bytes, bytes, s->zones[phys]);
 	}
-	return s->zones[phys][g];
+	return s->zones[phys];
+}
+
+/* The zone of a leaf the part predates (ADD COLUMN): every row holds the default of the leaf */
+static SiftZone
+missing_zone(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, int leaf, uint32 g)
+{
+	return (SiftZone) {.flags = SIFT_ZONE_NONE,.nnull = s->map->missing_null[leaf] ? sift_f2s_slot_gdir(p, s)[g].nrows : 0};
+}
+
+SiftZone
+sift_f2s_slot_zone(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, int leaf, uint32 g)
+{
+	int			phys;
+
+	if (p->sc->mem != NULL && leaf == p->sc->member_leaf)
+		return (SiftZone) {.flags = SIFT_ZONE_NONE};
+	phys = sift_f2s_slot_phys(p, s, leaf);
+	return phys < 0 ? missing_zone(p, s, leaf, g) : slot_col_zones(p, s, phys)[g];
 }
 
 bool
@@ -509,16 +521,17 @@ sift_f2s_slot_excl(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
 		return false;
 	if (s->excl_zones == NULL)
 	{
-		SiftPart   *part = sift_f2s_slot_part(p, s);
-		const SiftSecDirEntry *zs = sift_part_section(part, SEC_ZONES);
 		const int	phys = sift_f2s_slot_phys(p, s, p->excl_leaf);
-		const uint64 bytes = (uint64) s->ng * sizeof(SiftZone);
 		uint64		nnull = 0;
 
-		if (zs == NULL || zs->len != part->hdr.ncols * bytes)
-			SIFT_CORRUPT(p->rel, "The zones of part %llu are not those of its granules.", (unsigned long long) s->part_gen);
-		s->excl_zones = MemoryContextAlloc(GetMemoryChunkContext(p), Max(bytes, 1));
-		sift_part_read_section_bytes(p->rel, part, zs, phys * bytes, bytes, s->excl_zones);
+		if (phys >= 0)
+			s->excl_zones = slot_col_zones(p, s, phys);
+		else
+		{
+			s->excl_zones = MemoryContextAlloc(GetMemoryChunkContext(p), Max(s->ng, 1) * sizeof(SiftZone));
+			for (uint32 g = 0; g < s->ng; g++)
+				s->excl_zones[g] = missing_zone(p, s, p->excl_leaf, g);
+		}
 		for (uint32 g = 0; g < s->ng; g++)
 			nnull += s->excl_zones[g].nnull;
 		s->excl_all_null = nnull == s->d.nrows;

@@ -239,17 +239,20 @@ write_chunk(SiftScopeWrite *out, const char *data, uint32 len)
 	return out->len - len;
 }
 
-static void
-lz4_pack_block(const char *raw, uint32 len, StringInfo out)
+void
+sift_scope_lz4_pack(const char *raw, uint64 len, StringInfo out)
 {
+	const Size	cap = len > 0 && sift_colz_available(SIFT_CC_ALG_LZ4) ? sift_colz_bound(SIFT_CC_ALG_LZ4, len) : 0;
 	Size		clen = 0;
 	char	   *packed = NULL;
 
+	if (len >= MaxAllocSize)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+						errmsg("scope summary hot header exceeds size limit"),
+						errhint("Use fewer keys per member or cluster the scope.")));
 	initStringInfo(out);
-	if (len > 0 && sift_colz_available(SIFT_CC_ALG_LZ4))
+	if (cap > 0 && cap <= MaxAllocSize)
 	{
-		Size		cap = sift_colz_bound(SIFT_CC_ALG_LZ4, len);
-
 		packed = palloc(cap);
 		clen = sift_colz_compress(SIFT_CC_ALG_LZ4, 0, raw, len, packed, cap);
 	}
@@ -479,8 +482,9 @@ pack_stream_chunks(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 	{
 		const uint64 s_off = c < nsegs ? segs[c].off : stream_end;
 		const uint64 s_raw = c < nsegs ? segs[c].len : 0;
-		const bool	dirty = chunk_dirty != NULL && chunk_dirty[c] && (is_hot || !(c < nhot_segs && hot_segs[c].has_keys));
-		const ScopeKeyRangeChunk *was = (old_ctree != NULL && !old_compact && c < old_ctree->hdr.nchunks && !dirty) ?
+		const bool	had = old_ctree != NULL && c < old_ctree->hdr.nchunks;
+		const bool	dirty = had && chunk_dirty != NULL && chunk_dirty[c] && (is_hot || !(c < nhot_segs && hot_segs[c].has_keys));
+		const ScopeKeyRangeChunk *was = (had && !old_compact && !dirty) ?
 			&old_ctree->chunks[c] : NULL;
 		const uint32 was_raw = was != NULL ? (is_hot ? was->hot_raw_len : was->cold_raw_len) : 0;
 		const uint32 was_len = was != NULL ? (is_hot ? was->hot_len : was->cold_len) : 0;
@@ -493,7 +497,7 @@ pack_stream_chunks(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 		if (was != NULL && was_raw == (uint32) s_raw && was_len > 0)
 			can_reuse = spans_match_relative(old_stream_off, s_off, (uint32) s_raw,
 											 old_ctree->spans, old_ctree->nspans, spans, nspans);
-		if (old_ctree != NULL && c < old_ctree->hdr.nchunks)
+		if (had)
 			old_stream_off += is_hot ? old_ctree->chunks[c].hot_raw_len : old_ctree->chunks[c].cold_raw_len;
 		if (is_hot)
 			chunks[c].hot_raw_len = (uint32) s_raw;
@@ -754,7 +758,7 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 	sift_scope_write(out, &dict_off, sizeof(dict_off));
 	sift_scope_write(out, &dict_len, sizeof(dict_len));
 
-	if (hot_hdr_raw_len > MaxAllocSize || out->len > UINT32_MAX)
+	if (hot_hdr_raw_len >= MaxAllocSize || out->len > UINT32_MAX)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
 						errmsg("scope summary hot header exceeds size limit"),
 						errhint("Use fewer keys per member or cluster the scope.")));
@@ -762,7 +766,7 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 	hot_hdr_buf = MemoryContextAllocHuge(CurrentMemoryContext, Max(hot_hdr_raw_len, 1));
 	raw_read(raw_obj, hot_hdr_start, dict_start - hot_hdr_start, hot_hdr_buf);
 	raw_read(raw_obj, tail_start, raw_obj->len - tail_start, hot_hdr_buf + (dict_start - hot_hdr_start));
-	lz4_pack_block(hot_hdr_buf, (uint32) hot_hdr_raw_len, &hot_hdr_lz4);
+	sift_scope_lz4_pack(hot_hdr_buf, hot_hdr_raw_len, &hot_hdr_lz4);
 	cth.hot_hdr_off = (uint32) out->len;
 	cth.hot_hdr_len = hot_hdr_lz4.len;
 	cth.hot_hdr_raw_len = (uint32) hot_hdr_raw_len;

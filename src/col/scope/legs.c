@@ -72,7 +72,9 @@ sift_scope_legs(Relation index, int scope, SiftScopeLeg legs[2])
 	uint64		gen = SharedInvalidMessageCounter;
 	struct LegsMemo *m;
 	int			n;
-	MemoryContext old;
+	SiftScopeLeg kept[2] = {0};
+	MemoryContext cx,
+				old;
 
 	for (int i = 0; keep && i < LEGS_MEMO_N; i++)
 		if (legs_memo[i].index == RelationGetRelid(index) && legs_memo[i].scope == scope && legs_memo[i].gen == gen)
@@ -87,10 +89,13 @@ sift_scope_legs(Relation index, int scope, SiftScopeLeg legs[2])
 	if (!keep)
 		return n;
 	sift_scope_memo_register(&registered, &legs_kind);
-	m = &legs_memo[SIFT_RING_SLOT(legs_memo_ring, LEGS_MEMO_N)];
-	old = MemoryContextSwitchTo(sift_scope_memo_begin(&m->memo, "sift cache scope legs"));
-	legs_copy(m->legs, legs, n);
+	cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache scope legs");
+	old = MemoryContextSwitchTo(cx);
+	legs_copy(kept, legs, n);
 	MemoryContextSwitchTo(old);
+	m = &legs_memo[SIFT_RING_SLOT(legs_memo_ring, LEGS_MEMO_N)];
+	sift_scope_memo_publish(&m->memo, cx);
+	memcpy(m->legs, kept, sizeof(kept));
 	m->index = RelationGetRelid(index);
 	m->scope = scope;
 	m->gen = gen;

@@ -257,6 +257,10 @@ cache_keep(SiftF2ScopeParts *p, const SiftScopePairMap *pm, bool probed, bool ex
 	const uint32 nkeys = probed ? p->nfkeys : 0;
 	const SiftScopePairMap *store_pm = pm;
 	SiftScopePairMap *rebuilt = NULL;
+	SiftScopePairMap *kept;
+	int64	   *keys,
+			   *kept_unknown;
+	MemoryContext cx;
 	PairsCache *slot;
 
 	if (sift_f2s_mem_transient(p->sc->mem) || (p->km != NULL && sift_keymap_transient_n(p->km) > 0))
@@ -292,28 +296,22 @@ cache_keep(SiftF2ScopeParts *p, const SiftScopePairMap *pm, bool probed, bool ex
 			sift_spm_free(rebuilt);
 		return;
 	}
+	cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache scope pairs");
+	kept = copy_map(store_pm, cx);
+	keys = nkeys > 0 ? memcpy(MemoryContextAlloc(cx, nkeys * sizeof(int64)), p->fkeys, nkeys * sizeof(int64)) : NULL;
+	kept_unknown = nunknown > 0 ? memcpy(MemoryContextAlloc(cx, nunknown * sizeof(int64)), unknown, nunknown * sizeof(int64)) : NULL;
+	if (rebuilt != NULL && rebuilt != pm)
+		sift_spm_free(rebuilt);
 	slot = cache_victim(true);
 	if (slot == NULL)
 	{
-		if (rebuilt != NULL && rebuilt != pm)
-			sift_spm_free(rebuilt);
+		MemoryContextDelete(cx);
 		return;
 	}
+	sift_cache_adopt(cx);
 	cache_drop(slot);
-	slot->cx = sift_cache_create_context("sift cache scope pairs");
-	slot->pm = copy_map(store_pm, slot->cx);
-	if (rebuilt != NULL && rebuilt != pm)
-		sift_spm_free(rebuilt);
-	slot->index = RelationGetRelid(p->rel);
-	slot->relnumber = p->rel->rd_locator.relNumber;
-	slot->gen = p->pair_gen;
-	slot->nkeys = nkeys;
-	slot->nunknown = nunknown;
-	if (nkeys > 0)
-		slot->keys = memcpy(MemoryContextAlloc(slot->cx, nkeys * sizeof(int64)), p->fkeys, nkeys * sizeof(int64));
-	if (nunknown > 0)
-		slot->unknown = memcpy(MemoryContextAlloc(slot->cx, nunknown * sizeof(int64)), unknown, nunknown * sizeof(int64));
-	slot->used = sift_cache_tick();
+	*slot = (PairsCache) {.index = RelationGetRelid(p->rel),.relnumber = p->rel->rd_locator.relNumber,.gen = p->pair_gen,.used = sift_cache_tick(),
+		.cx = cx,.pm = kept,.keys = keys,.nkeys = nkeys,.unknown = kept_unknown,.nunknown = nunknown};
 	(void) sift_cache_commit();
 }
 
