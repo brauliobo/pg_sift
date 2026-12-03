@@ -239,7 +239,7 @@ DROP INDEX facts_scale_cic_idx;
 
 -- 3. 2-point scale-law assertion (N = 64 keys vs 4N = 256 keys, DUAL_EXCL + multi-dim + 12 map measures):
 --    proves O(1 key) streaming merge memory (merge_peak_4N <= 1.5 * merge_peak_N) and bounded
---    worker stage temp (ambuild_temp_bytes / part_bytes <= 2.0) under forced parallel spill.
+--    worker stage temp (ambuild_temp_bytes / part_bytes <= 1.8) under forced parallel spill.
 CREATE TABLE entity_groups_64 (
 	entity_id int NOT NULL,
 	group_id int NOT NULL,
@@ -311,8 +311,8 @@ SELECT :keys_n = 64 AND :keys_4n = 256 AS keys_4x,
        :declined_n = :declined_before_scale AND :declined_4n = :declined_before_scale AS scale_declined_zero,
        :reread_n = :reread_before_scale AND :reread_4n = :reread_before_scale AS scale_reread_zero,
        :peak_n > 0 AND :peak_4n > 0 AND :peak_4n * 10 <= :peak_n * 15 AS merge_peak_4n_le_1_5x,
-       :stage_temp_n > 0 AND :stage_temp_n <= :part_bytes_n * 2 AS stage_temp_n_le_2x_parts,
-       :stage_temp_4n > 0 AND :stage_temp_4n <= :part_bytes_4n * 2 AS stage_temp_4n_le_2x_parts,
+       :stage_temp_n > 0 AND :stage_temp_n * 10 <= :part_bytes_n * 18 AS stage_temp_n_le_1_8x_parts,
+       :stage_temp_4n > 0 AND :stage_temp_4n * 10 <= :part_bytes_4n * 18 AS stage_temp_4n_le_1_8x_parts,
        pg_temp.plan_uses_summary(:'q_scale_4n') AND pg_temp.same_rows(:'q_scale_4n') AS scale_4n_parity;
 
 DROP INDEX facts_scale_n256_idx;
