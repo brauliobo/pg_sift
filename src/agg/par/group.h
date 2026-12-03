@@ -43,7 +43,8 @@ typedef struct SiftParGroupSpec
 	uint16		min_f64;		/* bit m: 2-word (has_val, f64 bits) MIN starts at word m */
 	uint16		max_f64;		/* bit m: 2-word (has_val, f64 bits) MAX starts at word m */
 	bool		key1_u32;		/* two words, and the second has no bit above 31 (a text is one): the count takes its upper half (16 or 32 byte slots) */
-	bool		str_nulls_last;	/* SIFT_STR_NULL sorts after non-NULL strings (SQL ASC NULLS LAST) */
+	bool		str_nulls_last;	/* SIFT_STR_NULL (and knulls integer NULLs) sort after non-NULL keys (SQL ASC NULLS LAST) */
+	bool		has_knulls;		/* trailing word key[nk - 1] is the per-key integer NULL bitmask */
 	uint16		topk;			/* 0: every group goes to the consumer; else the K best are kept */
 	uint8		order;			/* 0: by count, 1 + i: by sum i (as int64), SIFT_PAR_GROUP_BY_KEY: by the keys alone */
 	bool		desc;

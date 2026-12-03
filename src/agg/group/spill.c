@@ -541,12 +541,20 @@ group_spill_own(SiftAggGroup *g)
  * of shrinking to a fixed 4K-slot cliff, while preserving tight_work_mem ceilings.
  */
 static uint64
-spill_cache_budget(const SiftAggGroup *g)
+spill_io_budget(const SiftAggGroup *g)
 {
 	const uint64 avail = g->budget - g->dist_budget;
 	const uint64 io_per_set = Min(Max(avail / 2, (uint64) 2 * 1024 * 1024) / g->nsets,
 								  (uint64) SIFT_SPILL_PARTS * (SIFT_SPILL_STAGE_BYTES + BLCKSZ));
-	const uint64 total_io = (uint64) g->nsets * io_per_set;
+
+	return (uint64) g->nsets * io_per_set;
+}
+
+static uint64
+spill_cache_budget(const SiftAggGroup *g)
+{
+	const uint64 avail = g->budget - g->dist_budget;
+	const uint64 total_io = spill_io_budget(g);
 
 	return avail > total_io + (avail / 4) ? avail - total_io : avail / 2;
 }
@@ -556,9 +564,14 @@ spill_local_cap(const SiftAggGroup *g)
 {
 	const uint64 per_slot = sizeof(SiftAggSlot64) + 1 + g->stride;
 	const uint64 avail = g->budget - g->dist_budget;
-	const uint64 cache = spill_cache_budget(g);
-	const uint64 bytes = cache > avail / 2 ? cache / g->nsets : avail / g->nsets / 4;
-	const uint64 slots = Max((uint64) SIFT_HT_MIN_SLOTS, Min(bytes / per_slot, (uint64) 1 << 30));
+	const uint64 total_io = spill_io_budget(g);
+	const uint64 bytes = avail > total_io + (avail / 4) ? (avail - total_io) / g->nsets : avail / g->nsets / 4;
+	/*
+	 * Floor at SIFT_SPILL_LOCAL_CAP (4096): sift_ht_upsert_batch reserves SIFT_VEC_LEN (2048)
+	 * slots per batch, which grows any <= 2048-slot table to 4096 and would otherwise force
+	 * a flush-and-shrink thrash on every batch under tight work_mem.
+	 */
+	const uint64 slots = Max((uint64) SIFT_SPILL_LOCAL_CAP, Min(bytes / per_slot, (uint64) 1 << 30));
 
 	return pg_prevpower2_32((uint32) slots);
 }

@@ -32,6 +32,7 @@ sift_par_group_spec_holds(const SiftParGroupSpec *sp)
 	const uint16 mm = sift_par_group_minmax_mask(sp);
 
 	return sp->nk >= 1 && sp->nk <= SIFT_PAR_GROUP_MAX_KEYS && (sp->strs >> sp->nk) == 0 && sp->nsum <= SIFT_PAR_GROUP_MAX_SUM &&
+		(!sp->has_knulls || (sp->nk >= 2 && !sift_par_group_is_str(sp, sp->nk - 1))) &&
 		(sp->float_sums & sp->wide_sums) == 0 && ((sp->float_sums | sp->wide_sums) & mm) == 0 &&
 		(sp->min_i64 & sp->max_i64) == 0 && ((sp->min_i64 | sp->max_i64) & (sp->min_f64 | sp->max_f64)) == 0 &&
 		(sp->min_f64 & sp->max_f64) == 0 && sp->topk <= SIFT_PAR_GROUP_TOPK_MAX &&
@@ -337,14 +338,26 @@ pgk_parse(const SiftParGroupSpec *sp, bool partial, const uint8 *b, SiftParGroup
 int
 pgk_cmp(const SiftParGroupSpec *sp, const SiftParGroupRow *a, const SiftParGroupRow *b)
 {
-	for (int j = 0; j < sp->nk; j++)
+	const int	nkeys = sp->has_knulls ? sp->nk - 1 : sp->nk;
+	const uint64 anulls = sp->has_knulls ? a->key[nkeys] : 0;
+	const uint64 bnulls = sp->has_knulls ? b->key[nkeys] : 0;
+
+	for (int j = 0; j < nkeys; j++)
 	{
 		const SiftStrRef *x = &a->str[j],
 				   *y = &b->str[j];
 		int			c;
 
 		if (!sift_par_group_is_str(sp, j))
-			c = a->key[j] == b->key[j] ? 0 : a->key[j] < b->key[j] ? -1 : 1;
+		{
+			const bool	na = (anulls >> j) & 1;
+			const bool	nb = (bnulls >> j) & 1;
+
+			if (na || nb)
+				c = na == nb ? 0 : (na == sp->str_nulls_last ? 1 : -1);
+			else
+				c = a->key[j] == b->key[j] ? 0 : a->key[j] < b->key[j] ? -1 : 1;
+		}
 		else if (x->len == SIFT_STR_NULL || y->len == SIFT_STR_NULL)
 			c = x->len == y->len ? 0 : (x->len == SIFT_STR_NULL) == sp->str_nulls_last ? 1 : -1;
 		else if ((c = memcmp(x->p, y->p, Min(x->len, y->len))) == 0)

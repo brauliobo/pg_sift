@@ -123,6 +123,21 @@ test_fixed_bytes_create_destroy_and_no_underflow(void)
 	SIFT_CHECK(st.used_bytes == 0 && st.peak_bytes >= 400 * 1024);
 	SIFT_CHECK(sift_shm_total_bytes() == 0);
 	SIFT_CHECK(dsm_list_calls == 0);
+
+	/* Locked fixed-ring helpers (called under AddinShmemInitLock) must update accounting without calling sift_dsm_try. */
+	{
+		int			segs_before = ndsm_segs;
+
+		sift_shm_fixed_add_locked(SIFT_SHM_COL_DICT, 128 * 1024);
+		sift_shm_fixed_add_locked(SIFT_SHM_COL_LEAF, 64 * 1024);
+		SIFT_CHECK(sift_shm_pool_used(SIFT_SHM_COL_DICT) == 128 * 1024);
+		SIFT_CHECK(sift_shm_pool_used(SIFT_SHM_COL_LEAF) == 64 * 1024);
+		SIFT_CHECK(sift_shm_total_bytes() == 192 * 1024);
+		sift_shm_fixed_sub_locked(SIFT_SHM_COL_DICT, 128 * 1024);
+		sift_shm_fixed_sub_locked(SIFT_SHM_COL_LEAF, 64 * 1024);
+		SIFT_CHECK(sift_shm_total_bytes() == 0);
+		SIFT_CHECK(ndsm_segs == segs_before);
+	}
 }
 
 int
