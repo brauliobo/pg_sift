@@ -17,12 +17,10 @@ BEGIN
 END
 $fn$;
 
-CREATE OR REPLACE FUNCTION sift_internal.upgrade_findings(target text DEFAULT NULL)
-RETURNS TABLE (ord int, phase text, object text, kind text, detected text, status text, advice text, action_sql text, size_bytes int8)
-LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, sift, pg_temp AS $fn$
-DECLARE
-	-- the settings that 6.0 no longer has, each with what replaces it: the 90 settings of 5.1 that 6.0 removes or folds (the GPU settings stay: Vulkan is kept), and the three that 4.2 and 5.0 removed
-	removed CONSTANT jsonb := '{
+-- The sift.* settings removed in 6.0 (90 of 5.1, plus 3 that 4.2 and 5.0 removed) and their replacements; shared by sift_internal.upgrade_findings() and the 6.0 upgrade cleanup.
+CREATE OR REPLACE FUNCTION sift_internal.removed_settings() RETURNS jsonb
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $fn$
+	SELECT '{
 		"sift.agg_case_filter": "a test-build setting only",
 		"sift.agg_child_first": "a test-build setting only",
 		"sift.agg_combo_cache": "sized from work_mem and hash_mem_multiplier",
@@ -116,9 +114,23 @@ DECLARE
 		"sift.topn_zone_keys": "the code path is gone",
 		"sift.verdict_cache_kb": "the verdict cache is gone",
 		"sift.vis_page_cache": "a test-build setting only"
-}';
-	-- settings of the test build that a release build does not define (the others begin with sift.test_)
-	test_only CONSTANT text[] := ARRAY['sift.grouped_min_df', 'sift.table_init_gate', 'sift.table_max_segments', 'sift.table_seal_gate', 'sift.table_vblock_floor'];
+	}'::jsonb
+$fn$;
+COMMENT ON FUNCTION sift_internal.removed_settings() IS 'Internal: the sift.* settings removed in 6.0 and their replacements (read by sift_internal.upgrade_findings and the 6.0 upgrade cleanup)';
+
+-- Settings of the test build that a release build does not define (the others begin with sift.test_).
+CREATE OR REPLACE FUNCTION sift_internal.test_only_settings() RETURNS text[]
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $fn$
+	SELECT ARRAY['sift.grouped_min_df', 'sift.table_init_gate', 'sift.table_max_segments', 'sift.table_seal_gate', 'sift.table_vblock_floor']::text[]
+$fn$;
+COMMENT ON FUNCTION sift_internal.test_only_settings() IS 'Internal: test-build-only sift.* settings without the sift.test_ prefix (read by sift_internal.upgrade_findings and the 6.0 upgrade cleanup)';
+
+CREATE OR REPLACE FUNCTION sift_internal.upgrade_findings(target text DEFAULT NULL)
+RETURNS TABLE (ord int, phase text, object text, kind text, detected text, status text, advice text, action_sql text, size_bytes int8)
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, sift, pg_temp AS $fn$
+DECLARE
+	removed CONSTANT jsonb := sift_internal.removed_settings();
+	test_only CONSTANT text[] := sift_internal.test_only_settings();
 	-- the reloptions of a sift_col index that 6.0 documents no more, each with where Format 2.0 takes its meaning from
 	col_removed CONSTANT jsonb := '{
 		"key_cut": "key_order",
