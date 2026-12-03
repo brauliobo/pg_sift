@@ -1,0 +1,589 @@
+/*
+ * col/f2/store/scan_filter.c - Stage 1 (zones, SEC_SKIP_INDEX, SEC_POINT) and Stage 2 (SiftLazyFilter / compressed-chunk PREWHERE) for sift_table scans (col/f2/store/scan_int.h).
+ */
+#include "postgres.h"
+
+#include "portability/instr_time.h"
+#include "port/pg_bitutils.h"
+#include "utils/memutils.h"
+
+#include "col/f2/marks.h"
+#include "col/f2/part/pin_scan.h"
+#include "col/f2/store/scan_int.h"
+#include "core/page.h"
+
+typedef struct StoreGranFilter
+{
+	SiftStorePart *p;
+	SiftF2GranuleBuf *gb;
+	instr_time	t0;
+} StoreGranFilter;
+
+static void
+prior_of(const SiftColDef *d, const SiftColPred *p, double *pass, double *ns)
+{
+	double		unit = d->store == SIFT_COLS_INT ? 0.3 : 2.0;
+
+	switch (p->op)
+	{
+		case SIFT_COLOP_ISNULL:
+			*pass = 0.05;
+			*ns = 0.1;
+			break;
+		case SIFT_COLOP_NOTNULL:
+			*pass = 0.95;
+			*ns = 0.1;
+			break;
+		case SIFT_COLOP_EQ:
+			*pass = 0.1;
+			*ns = unit;
+			break;
+		case SIFT_COLOP_IN:
+		case SIFT_COLOP_PREFIX:
+			*pass = 0.2;
+			*ns = unit;
+			break;
+		case SIFT_COLOP_NE:
+		case SIFT_COLOP_NOTIN:
+			*pass = 0.9;
+			*ns = unit;
+			break;
+		case SIFT_COLOP_CONTAINS:
+		case SIFT_COLOP_SUFFIX:
+		case SIFT_COLOP_ICONTAINS:
+			*pass = 0.2;
+			*ns = 15.0;
+			break;
+		default:
+			*pass = 0.5;
+			*ns = unit;
+	}
+}
+
+static uint64
+store_gf_load_cols(void *ctx, uint32 g, const int *cols, int ncols)
+{
+	StoreGranFilter *gf = ctx;
+	const SiftPartRead *r = gf->p->r;
+	int			chunk;
+	int		   *chunks = ncols == 1 ? &chunk : palloc(Max(ncols, 1) * sizeof(int));
+	int			nc = 0;
+	uint64		bytes;
+
+	for (int i = 0; i < ncols; i++)
+	{
+		int			pcol = r->phys != NULL ? r->phys[cols[i]] : cols[i];
+
+		if (pcol >= 0)
+			chunks[nc++] = pcol + 1;
+	}
+	bytes = sift_f2_gbuf_ensure_chunks(gf->p->s->o->rel, gf->gb, chunks, nc);
+	if (chunks != &chunk)
+		pfree(chunks);
+	return bytes;
+}
+
+static bool
+store_gf_load_whole(void *ctx, uint32 g, bool dense, uint64 *bytes)
+{
+	StoreGranFilter *gf = ctx;
+	const SiftPartRead *r = gf->p->r;
+	const SiftStoreScan *s = gf->p->s;
+	const SiftGranuleHeader *h = gf->gb->view.hdr;
+	uint64		first = UINT64_MAX,
+				last = 0;
+	int		   *want = palloc(Max(s->o->npreds, 1) * sizeof(int));
+	int			nw = 0;
+
+	for (int k = 0; k < s->o->npreds; k++)
+	{
+		int			pcol = r->phys_preds[k].col;
+		int			c;
+		const SiftChunkRef *ref;
+		uint64		end;
+		uint32		from;
+
+		if (r->decided[k] || r->exceptions[k] || !r->cf_ok[k] || pcol < 0)
+			continue;
+		c = pcol + 1;
+		if (gf->gb->chunk_slices != NULL && gf->gb->chunk_slices[c] != NULL)
+			continue;
+		ref = &h->chunks[c];
+		end = (uint64) ref->off + ref->len;
+		from = Max(ref->off, gf->gb->prefix_len);
+		want[nw++] = c;
+		if (from < end)
+		{
+			first = Min(first, SIFT_PAYLOAD_PAGE(gf->gb->gran_base + from));
+			last = Max(last, SIFT_PAYLOAD_PAGE(gf->gb->gran_base + end - 1));
+		}
+	}
+	if (nw <= 1 || (!dense && first != UINT64_MAX && last - first > 1))
+	{
+		pfree(want);
+		return false;
+	}
+	*bytes = sift_f2_gbuf_ensure_chunks(s->o->rel, gf->gb, want, nw);
+	pfree(want);
+	return true;
+}
+
+static bool
+store_gf_runnable(void *ctx, uint32 g, int slot)
+{
+	const SiftPartRead *r = ((StoreGranFilter *) ctx)->p->r;
+
+	return !r->decided[slot] && !r->exceptions[slot] && r->cf_ok[slot];
+}
+
+static bool
+store_gf_eval(void *ctx, uint32 g, int slot, uint32 nrows, uint64 *active)
+{
+	StoreGranFilter *gf = ctx;
+	SiftPartRead *r = gf->p->r;
+	uint64		mask[SIFT_CFILT_WORDS + 2];
+	SiftCfiltResult res = sift_granule_filter_compressed_live(&gf->gb->view, &r->cf[slot], active, mask);
+
+	if (res == SIFT_CFILT_UNSUPPORTED)
+		return false;
+	if (res == SIFT_CFILT_ALL_FALSE)
+		memset(active, 0, sizeof(uint64) * SIFT_CFILT_WORDS);
+	else if (res == SIFT_CFILT_BITS)
+		for (uint32 w = 0; w < (nrows + 63) / 64; w++)
+			active[w] &= mask[w];
+	r->decided[slot] = true;
+	return true;
+}
+
+static double
+store_gf_now_ns(void *ctx)
+{
+	StoreGranFilter *gf = ctx;
+	instr_time	t;
+
+	INSTR_TIME_SET_CURRENT(t);
+	INSTR_TIME_SUBTRACT(t, gf->t0);
+	return (double) INSTR_TIME_GET_NANOSEC(t);
+}
+
+static uint32
+store_gf_chunk_len(void *ctx, uint32 g, int col)
+{
+	StoreGranFilter *gf = ctx;
+	int			pcol = gf->p->r->phys != NULL ? gf->p->r->phys[col] : col;
+
+	return pcol >= 0 ? gf->gb->view.hdr->chunks[pcol + 1].len : 0;
+}
+
+static const SiftLfOps store_lf_ops = {
+	store_gf_load_cols, store_gf_load_whole, store_gf_eval, store_gf_now_ns, store_gf_chunk_len, store_gf_runnable
+};
+
+void
+sift_store_filter_compile(SiftStoreScan *s)
+{
+	const SiftStoreScanOpts *o = s->o;
+	const SiftColSchema *schema = s->store->schema;
+	SiftConjunctInit *init;
+
+	s->cf = MemoryContextAllocZero(s->cx, Max(o->npreds, 1) * sizeof(SiftCfiltPred));
+	s->cf_ok = MemoryContextAllocZero(s->cx, Max(o->npreds, 1));
+	init = palloc0(Max(o->npreds, 1) * sizeof(*init));
+	for (int k = 0; k < o->npreds; k++)
+	{
+		const SiftColDef *d = &schema->cols[o->preds[k].col];
+
+		s->cf_ok[k] = sift_cfilt_compile(&s->cf[k], d, &o->preds[k]);
+		init[k].col = o->preds[k].col;
+		prior_of(d, &o->preds[k], &init[k].pass_prior, &init[k].cpu_ns_row);
+	}
+	sift_lf_init(&s->lf, &store_lf_ops, NULL, init, o->npreds, false);
+	pfree(init);
+}
+
+bool
+sift_store_filter_part_init(SiftStorePart *p)
+{
+	SiftStoreScan *s = p->s;
+	const SiftStoreScanOpts *o = s->o;
+	const SiftColSchema *schema = s->store->schema;
+	SiftPartRead *r = p->r;
+	const SiftF2ColMap *map = p->pin->col_map;
+	const bool	has_delta = (p->e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
+	int			nexc = 0;
+	const SiftVariantExcSummary *exc;
+	bool	   *col_has_exc;
+	bool		meets = true;
+	MemoryContext old;
+
+	r->decided = MemoryContextAllocZero(p->cx, Max(o->npreds, 1));
+	r->exceptions = MemoryContextAllocZero(p->cx, Max(o->npreds, 1));
+	if (o->npreds == 0)
+		return true;
+	old = MemoryContextSwitchTo(p->cx);
+	r->phys_preds = palloc(o->npreds * sizeof(SiftColPred));
+	r->cf = palloc(o->npreds * sizeof(SiftCfiltPred));
+	r->cf_ok = palloc0(o->npreds);
+	r->sq = palloc0(o->npreds * sizeof(SiftSkipQuery *));
+	exc = sift_f2_pin_exc(o->rel, p->pin, &nexc);
+	col_has_exc = palloc0(Max(p->pin->part->hdr.ncols, 1));
+	for (int i = 0; i < nexc; i++)
+		if (exc[i].col < p->pin->part->hdr.ncols)
+			col_has_exc[exc[i].col] = true;
+
+	for (int k = 0; k < o->npreds; k++)
+	{
+		const int	lcol = o->preds[k].col;
+		const int	pcol = map == NULL ? lcol : (map->mode[lcol] == SIFT_CMAP_DIRECT ? map->phys_col[lcol] : -1);
+		const SiftColDef *def = &schema->cols[lcol];
+
+		r->phys_preds[k] = o->preds[k];
+		r->phys_preds[k].col = pcol;
+		r->cf[k] = s->cf[k];
+		r->cf[k].pred = &r->phys_preds[k];
+		r->cf[k].part = NULL;
+		r->cf[k].fsst_part = NULL;
+		r->cf_ok[k] = s->cf_ok[k] && pcol >= 0;
+		if (pcol < 0)
+			continue;
+		if ((SIFT_COLOP_IS_EXT(o->preds[k].op) || (r->cf_ok[k] && r->cf[k].str)) && !sift_f2_undecided(def, &o->preds[k]))
+		{
+			const SiftPartDict *dict = sift_part_dict_load(o->rel, p->pin->part, pcol, SIFT_DICT_KIND_STR);
+
+			if (dict != NULL)
+			{
+				SiftDictPredCache *dc = sift_dict_pred_prepare(&r->phys_preds[k], dict->n, dict->off, dict->bytes);
+
+				r->cf[k].part = dc;
+				meets &= dc->n_matches + dc->n_maybe > 0 || col_has_exc[pcol];
+			}
+			else if (r->cf_ok[k] && r->cf[k].str && (o->preds[k].op == SIFT_COLOP_EQ || o->preds[k].op == SIFT_COLOP_IN || o->preds[k].op == SIFT_COLOP_PREFIX))
+			{
+				const SiftPartDict *fd = sift_part_dict_load(o->rel, p->pin->part, pcol, SIFT_DICT_KIND_FSST);
+
+				if (fd != NULL)
+					r->cf[k].fsst_part = sift_fsst_pred_prepare(fd->fsst, &r->phys_preds[k]);
+			}
+		}
+	}
+	pfree(col_has_exc);
+	if (!meets && !has_delta && map == NULL)
+	{
+		MemoryContextSwitchTo(old);
+		return false;
+	}
+	r->skip = sift_skip_open(o->rel, p->pin->part);
+	if (r->skip != NULL)
+		for (int k = 0; k < o->npreds; k++)
+			if (r->phys_preds[k].col >= 0)
+				r->sq[k] = sift_skip_query(r->skip, &schema->cols[o->preds[k].col], &r->phys_preds[k], r->cf[k].part, &s->psets[k]);
+	if (map == NULL && !has_delta && !s->replaying)
+	{
+		const SiftPointDir *pd = sift_f2_pin_point(o->rel, p->pin);
+
+		if (pd != NULL && sift_point_dir_cands(o->rel, p->pin->part, pd, schema, o->preds, o->npreds, p->cx, &r->cands))
+			r->has_cands = true;
+	}
+	if (s->lf.af.granules_seen == 0 && map == NULL)
+		sift_f2_seed_filter(o->rel, p->pin->part, p->d, o->preds, o->npreds, &s->lf.af);
+	MemoryContextSwitchTo(old);
+	return true;
+}
+
+static bool
+granule_attr_patched(const SiftStorePart *p, uint32 g, const SiftColDeltaGranMap *patches, bool all_patched, uint64 attrs)
+{
+	if (all_patched)
+		return true;
+	return patches != NULL && (patches->attnum_bloom & attrs) != 0;
+}
+
+SiftStorePrune
+sift_store_granule_prune(SiftStorePart *p, uint32 g, bool count_stats, bool *out_decided, bool *out_exceptions)
+{
+	const SiftStoreScan *s = p->s;
+	const SiftStoreScanOpts *o = s->o;
+	const SiftPartRead *r = p->r;
+	const SiftColSchema *schema = s->store->schema;
+	const uint32 nrows = p->pin->gdir[g].nrows;
+	const SiftColDeltaGranMap *patches;
+	const bool	all_patched = s->delta == NULL && (p->e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
+	int			nexc = 0;
+	const SiftVariantExcSummary *exc;
+	bool		local_dec[64];
+	bool		local_exc[64];
+	bool	   *dec = out_decided != NULL ? out_decided : (o->npreds <= 64 ? local_dec : palloc0(o->npreds));
+	bool	   *excf = out_exceptions != NULL ? out_exceptions : (o->npreds <= 64 ? local_exc : palloc0(o->npreds));
+	SiftStorePrune res = SIFT_STORE_PRUNE_KEEP;
+
+	if (r->has_cands && sift_point_cands_next(&r->cands, g) != g)
+	{
+		res = SIFT_STORE_PRUNE_SILENT;
+		goto done;
+	}
+	if (o->npreds == 0 && o->nzones == 0)
+		goto done;
+	if (o->npreds > 0)
+	{
+		memset(dec, 0, o->npreds);
+		memset(excf, 0, o->npreds);
+	}
+	patches = s->delta != NULL ? sift_col_delta_scan_granule(s->delta, p->e, p->pin, g) : NULL;
+	exc = sift_f2_pin_exc(o->rel, p->pin, &nexc);
+	for (int k = 0; k < o->npreds; k++)
+	{
+		const int	lcol = o->preds[k].col;
+		const int	pcol = r->phys_preds[k].col;
+		const bool	col_patched = granule_attr_patched(p, g, patches, all_patched, sift_cd_att_bit(s->store->leaf_attno[lcol]));
+		const bool	has_exc = pcol < 0 || sift_f2_exc_has(exc, nexc, g, pcol);
+		const SiftZone *zones;
+
+		excf[k] = col_patched || has_exc;
+		if (pcol < 0 || col_patched)
+			continue;
+		zones = sift_f2_pin_zones(o->rel, p->pin, pcol);
+		if (zones != NULL)
+		{
+			ZoneVerdict zv = sift_f2_zone_verdict(&schema->cols[lcol], &o->preds[k], &zones[g], nrows, has_exc, &s->psets[k]);
+
+			if (zv == Z_NONE)
+			{
+				res = SIFT_STORE_PRUNE_ZONE;
+				goto done;
+			}
+			dec[k] = zv == Z_ALL;
+		}
+	}
+	if (o->nzones > 0 && !all_patched && patches == NULL)
+		for (int i = 0; i < o->nzones; i++)
+			if (!sift_f2_zone_admits(o->rel, schema, p->pin, &o->zones[i], g, nrows, exc, nexc, r->phys))
+			{
+				res = SIFT_STORE_PRUNE_ZONE;
+				goto done;
+			}
+	if (r->skip != NULL)
+		for (int k = 0; k < o->npreds; k++)
+		{
+			const int	pcol = r->phys_preds[k].col;
+			const SiftZone *zones;
+			SiftSkipVerdict sv;
+
+			if (r->sq[k] == NULL || dec[k] || excf[k] || pcol < 0)
+				continue;
+			zones = sift_f2_pin_zones(o->rel, p->pin, pcol);
+			sv = sift_skip_probe(o->rel, p->pin->part, r->skip, r->sq[k], g, zones != NULL && zones[g].nnull == 0);
+			if (sv == SIFT_SKIP_PRUNE)
+			{
+				res = SIFT_STORE_PRUNE_SKIP;
+				goto done;
+			}
+			if (sv == SIFT_SKIP_ALL_MATCH)
+				dec[k] = true;
+		}
+done:
+	if (out_decided == NULL && dec != local_dec)
+		pfree(dec);
+	if (out_exceptions == NULL && excf != local_exc)
+		pfree(excf);
+	if (count_stats && o->grans != NULL && !s->replaying)
+	{
+		if (res == SIFT_STORE_PRUNE_ZONE)
+			o->grans->pruned_zone++;
+		else if (res == SIFT_STORE_PRUNE_SKIP)
+			o->grans->pruned_skip++;
+	}
+	return res;
+}
+
+uint32
+sift_store_filter_chunks(SiftStorePart *p, uint32 g, uint64 *active)
+{
+	StoreGranFilter gf = {.p = p,.gb = p->r->gb};
+
+	INSTR_TIME_SET_CURRENT(gf.t0);
+	p->s->lf.ctx = &gf;
+	return sift_lf_granule(&p->s->lf, g, p->r->gb->nrows, active).n_active;
+}
+
+/* True when a query with non-filter payload columns has an equality/IN/LIKE predicate likely to drop granules (avoid prefetching payload columns before PREWHERE runs). */
+bool
+sift_store_pred_likely_selective(const SiftStorePart *p)
+{
+	const SiftStoreScanOpts *o = p->s->o;
+
+	if (!p->r->has_out_only || o->npreds == 0)
+		return false;
+	for (int k = 0; k < o->npreds; k++)
+	{
+		SiftColOp	op = o->preds[k].op;
+
+		if (op == SIFT_COLOP_EQ || op == SIFT_COLOP_IN || op == SIFT_COLOP_PREFIX ||
+			op == SIFT_COLOP_CONTAINS || op == SIFT_COLOP_SUFFIX || op == SIFT_COLOP_ICONTAINS)
+			return true;
+	}
+	return false;
+}
+
+int
+sift_store_extract_sparse_rows(const uint64 *mask, uint32 live, int n, uint16 *rows)
+{
+	int			m = 0;
+
+	if (live == 0 || live * 4 >= (uint32) n || live > SIFT_POINT_ROWS_MAX)
+		return 0;
+	for (int w = 0; w * 64 < n; w++)
+		for (uint64 bits = mask[w]; bits != 0; bits &= bits - 1)
+			rows[m++] = (uint16) (w * 64 + pg_rightmost_one_pos64(bits));
+	return m;
+}
+
+bool
+sift_store_init_point_cands(SiftStorePart *p, int n, uint64 *candidates)
+{
+	SiftPartRead *r = p->r;
+	const SiftStoreScan *s = p->s;
+	uint16		pt_rows[SIFT_POINT_ROWS_MAX];
+	int			ncand;
+
+	memset(candidates, 0, sizeof(uint64) * SIFT_DV_MASK_WORDS);
+	if (r->has_cands)
+	{
+		ncand = sift_point_cands_rows(&r->cands, r->gb->granule_id, pt_rows, SIFT_POINT_ROWS_MAX);
+		if (ncand == 0)
+			return false;
+		if (ncand > 0)
+		{
+			const int	chunk = r->cands.pred->col + 1;
+
+			(void) sift_f2_gbuf_ensure_chunks(s->o->rel, r->gb, &chunk, 1);
+			ncand = sift_point_cands_verify(&r->cands, &r->gb->view, pt_rows, ncand);
+			r->decided[r->cands.pred_idx] = true;
+			if (s->o->grans != NULL && !s->replaying)
+				s->o->grans->point_rows += ncand;
+			if (ncand == 0)
+				return false;
+			for (int i = 0; i < ncand; i++)
+				candidates[pt_rows[i] >> 6] |= UINT64CONST(1) << (pt_rows[i] & 63);
+			return true;
+		}
+	}
+	for (int w = 0; w * 64 < n; w++)
+		candidates[w] = ~UINT64CONST(0) >> (64 - Min(n - w * 64, 64));
+	return true;
+}
+
+void
+sift_store_filter_deferred_pdel(SiftStorePart *p, int n, bool is_table)
+{
+	const SiftStoreScan *s = p->s;
+	SiftPartRead *r = p->r;
+	const uint32 g = r->gb->granule_id;
+	bool		may_hit;
+
+	if (is_table)
+	{
+		const SiftTidIndexEntry *tidx = (p->px != NULL || s->staged_px != NULL) ? &sift_f2_pin_tidx(s->o->rel, p->pin)[g] : NULL;
+
+		may_hit = (p->px != NULL && sift_pdel_idx_may_hit_granule(p->px, tidx)) ||
+			(s->staged_px != NULL && sift_pdel_idx_may_hit_granule(s->staged_px, tidx));
+	}
+	else
+		may_hit = r->pend_hit;
+	if (!may_hit)
+		return;
+	sift_store_ensure_want_chunks(p, NULL, true);
+	r->tids = sift_f2_gbuf_tids(r->gb);
+	for (int w = 0; w * 64 < n; w++)
+		for (uint64 bits = r->live[w] | r->maybe[w]; bits != 0; bits &= bits - 1)
+		{
+			const int	row = w * 64 + pg_rightmost_one_pos64(bits);
+
+			if ((p->px != NULL && sift_pdel_idx_has(p->px, r->tids[row])) ||
+				(is_table && sift_pdel_idx_has(s->staged_px, r->tids[row])))
+			{
+				uint64		bit = ~(UINT64CONST(1) << (row & 63));
+
+				r->live[w] &= bit;
+				r->maybe[w] &= bit;
+			}
+		}
+}
+
+static Verdict
+row_verdict(const SiftStorePart *p, int row)
+{
+	const SiftStoreScan *s = p->s;
+	Verdict		all = V_YES;
+
+	for (int k = 0; k < s->o->npreds; k++)
+	{
+		const SiftColPred *pr;
+		Verdict		v;
+
+		if (p->r->decided[k])
+			continue;
+		pr = &s->o->preds[k];
+		v = sift_f2_pred_row(&s->store->schema->cols[pr->col], pr, &s->psets[k], &p->r->views[pr->col], row);
+		if (v == V_NO)
+			return V_NO;
+		all = v == V_MAYBE && !(s->o->ext_recheck && pr->op == SIFT_COLOP_IIN) ? V_MAYBE : all;
+	}
+	return all;
+}
+
+static bool
+select_candidates(const SiftStorePart *p, int n, uint64 *candidates)
+{
+	const SiftStoreScan *s = p->s;
+	bool		exact = true;
+
+	if (s->o->snap->snapshot_type != SNAPSHOT_MVCC || s->tvis.serializable)
+	{
+		for (int k = 0; k < s->o->npreds; k++)
+			if (!p->r->decided[k])
+				return false;
+		return true;
+	}
+	for (int k = 0; k < s->o->npreds; k++)
+	{
+		const SiftColPred *pr;
+
+		if (p->r->decided[k])
+			continue;
+		pr = &s->o->preds[k];
+		exact &= sift_f2_pred_int_refuse(&s->store->schema->cols[pr->col], pr, &p->r->views[pr->col], n, candidates);
+	}
+	return exact;
+}
+
+void
+sift_store_eval_undecided(SiftStorePart *p, int n, uint32 live, uint64 *candidates)
+{
+	const SiftStoreScan *s = p->s;
+	SiftPartRead *r = p->r;
+	uint16		sparse_rows[SIFT_POINT_ROWS_MAX];
+	bool	   *undec_want = palloc0(s->store->ncols);
+	int			nsparse;
+	bool		exact;
+
+	for (int k = 0; k < s->o->npreds; k++)
+		if (!r->decided[k])
+			memset(&undec_want[s->o->preds[k].col], true, sift_f2_pred_nleaves(s->store->schema->cols, &s->o->preds[k]));
+	sift_store_ensure_want_chunks(p, undec_want, false);
+	nsparse = sift_store_extract_sparse_rows(candidates, live, n, sparse_rows);
+	sift_store_scan_load_views(p, undec_want, candidates, nsparse > 0 ? sparse_rows : NULL, nsparse);
+	pfree(undec_want);
+	exact = select_candidates(p, n, candidates);
+	for (int w = 0; w * 64 < n; w++)
+		for (uint64 bits = candidates[w]; bits != 0; bits &= bits - 1)
+		{
+			const int	row = w * 64 + pg_rightmost_one_pos64(bits);
+			Verdict		v = exact ? V_YES : row_verdict(p, row);
+
+			if (v == V_MAYBE && !s->o->emit_maybe)
+				ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("a qual of the aggregate cannot be decided on the stored values"),
+								errhint("Run the statement with sift.enable_agg = off: the heap decides such a qual.")));
+			r->live[w] |= (uint64) (v == V_YES) << (row & 63);
+			r->maybe[w] |= (uint64) (v == V_MAYBE) << (row & 63);
+		}
+}

@@ -697,10 +697,17 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 		marks = NULL;
 	statsec = sift_f2_col_stats_finish(stats, nc, (SiftDictEnc *const *) dicts, ng, &stats_len);
 	stats_in = sift_aux_col_stats(&aux, stats_len);
-	if (SIFT_TIER_IS_COLD(tier) && sift_skip_build(rows, gstart, ng, (const SiftDictEnc *const *) dicts, promos, &aux, &skipsec))
 	{
-		sift_aux_charge(&aux, skipsec.len);
-		sift_part_add_section(secs, &nsec, SEC_SKIP_INDEX, 0, skipsec.data, skipsec.len, false);
+		bool		explicit_skip = false;
+
+		for (int c = 0; rows->skip_decl != NULL && c < nc; c++)
+			explicit_skip |= rows->skip_decl[c] != 0;
+		if ((SIFT_TIER_IS_COLD(tier) || (level > 0 && explicit_skip)) &&
+			sift_skip_build(rows, gstart, ng, (const SiftDictEnc *const *) dicts, promos, &aux, &skipsec))
+		{
+			(void) sift_aux_charge(&aux, skipsec.len);
+			sift_part_add_section(secs, &nsec, SEC_SKIP_INDEX, 0, skipsec.data, skipsec.len, false);
+		}
 	}
 	initStringInfo(&pointsec);
 	if (level > 0 && sift_point_dir_build(rows, gstart, ng, gdata.len, &pointsec))
@@ -715,20 +722,20 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 		sift_part_add_section(secs, &nsec, SEC_TID_HASH, 0, tidhash, tidhash_len, false);
 	if (has_row_pack)
 		sift_part_add_section(secs, &nsec, SEC_ROW_PACK, 0, rpacksec.data, rpacksec.len, false);
-	if (rows->kll != NULL && sift_aux_kll_k(&aux, UINT16_MAX) > 0)
+	if (rows->kll != NULL && sift_aux_kll_explicit_k(&aux, UINT16_MAX) > 0)
 	{
 		SiftF2KllCols kcols = *rows->kll;
 		SiftF2KllBuild *kll;
 		int			nsec_before = nsec;
 
 		for (int s = 0; s < kcols.n; s++)
-			kcols.k[s] = (uint16) Min(kcols.k[s], sift_aux_kll_k(&aux, kcols.k[s]));
+			kcols.k[s] = (uint16) Min(kcols.k[s], sift_aux_kll_explicit_k(&aux, kcols.k[s]));
 		kll = sift_f2_kll_begin(CurrentMemoryContext, &kcols, part_gen);
 		for (int s = 0; s < kcols.n; s++)
 			sift_f2_kll_add_col(kll, s, &rows->cols[kcols.col[s]], rows->nrows);
 		sift_f2_kll_add_section(kll, secs, &nsec);
-		if (nsec > nsec_before && !sift_aux_charge(&aux, secs[nsec - 1].len))
-			nsec = nsec_before;
+		if (nsec > nsec_before)
+			(void) sift_aux_charge(&aux, secs[nsec - 1].len);
 	}
 	if (marks != NULL)
 		sift_part_add_section(secs, &nsec, SEC_KEY_MARKS, 0, marks, marks_len, false);

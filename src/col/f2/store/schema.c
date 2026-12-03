@@ -17,6 +17,7 @@
 #include "col/am.h"
 #include "col/f2/store/schema.h"
 #include "col/pg.h"
+#include "col/skip/skip.h"
 
 bool
 sift_f2_attr_num64(Form_pg_attribute att, uint8 *scale)
@@ -218,6 +219,87 @@ declared(const char *text, MemoryContext cx)
 	return text[0] == '\0' ? NULL : MemoryContextStrdup(cx, text);
 }
 
+static void
+make_skip_policy(SiftF2Store *s, Relation rel)
+{
+	struct SiftSkipPolicy *sp = MemoryContextAllocZero(s->cx, sizeof(struct SiftSkipPolicy));
+	TupleDesc	desc = RelationGetDescr(rel);
+	const char *p = s->opts.skip_index;
+	bool		any = false;
+
+	sp->spec = declared(p, s->cx);
+	sp->decl = MemoryContextAllocZero(s->cx, Max(s->ncols, 1));
+	while (*p != '\0')
+	{
+		const char *name_start;
+		size_t		name_len;
+		uint8		flag = 0;
+
+		while (isspace((unsigned char) *p) || *p == ',')
+			p++;
+		if (*p == '\0')
+			break;
+		if (*p == '"')
+		{
+			p++;
+			name_start = p;
+			while (*p != '\0' && *p != '"')
+				p++;
+			name_len = (size_t) (p - name_start);
+			if (*p == '"')
+				p++;
+		}
+		else
+		{
+			name_start = p;
+			while (*p != '\0' && *p != ':' && *p != ',' && !isspace((unsigned char) *p))
+				p++;
+			name_len = (size_t) (p - name_start);
+		}
+		while (isspace((unsigned char) *p))
+			p++;
+		if (*p != ':')
+		{
+			while (*p != '\0' && *p != ',')
+				p++;
+			continue;
+		}
+		p++;
+		while (isspace((unsigned char) *p))
+			p++;
+		if (strncmp(p, "bloom", 5) == 0 && (p[5] == '\0' || p[5] == ',' || isspace((unsigned char) p[5])))
+		{
+			flag = SIFT_SKIP_DECL_BLOOM;
+			p += 5;
+		}
+		else if (strncmp(p, "trigram", 7) == 0 && (p[7] == '\0' || p[7] == ',' || isspace((unsigned char) p[7])))
+		{
+			flag = SIFT_SKIP_DECL_TRIGRAM;
+			p += 7;
+		}
+		while (*p != '\0' && *p != ',')
+			p++;
+		if (flag == 0 || name_len == 0)
+			continue;
+		for (int a = 1; a <= desc->natts; a++)
+		{
+			Form_pg_attribute att = TupleDescAttr(desc, a - 1);
+
+			if (att->attisdropped || s->att_first[a] < 0)
+				continue;
+			if (strlen(NameStr(att->attname)) == name_len && strncmp(NameStr(att->attname), name_start, name_len) == 0)
+			{
+				sp->decl[s->att_first[a]] |= flag;
+				any = true;
+				break;
+			}
+		}
+	}
+	s->skip_policy = sp;
+	if (any)
+		s->spec.skip_decl = sp->decl;
+}
+
 void
 sift_f2_store_hydrate(Relation rel, SiftF2Store *store)
 {
@@ -228,10 +310,7 @@ sift_f2_store_hydrate(Relation rel, SiftF2Store *store)
 	if (o->sketches[0] != '\0')
 		make_sketches(store, rel);
 	if (o->skip_index[0] != '\0')
-	{
-		store->skip_policy = MemoryContextAllocZero(store->cx, sizeof(struct SiftSkipPolicy));
-		store->skip_policy->spec = declared(o->skip_index, store->cx);
-	}
+		make_skip_policy(store, rel);
 	if (o->paths[0] != '\0')
 	{
 		store->shred = MemoryContextAllocZero(store->cx, sizeof(struct SiftColShred));

@@ -21,6 +21,7 @@
 #define SIFT_AUX_KLL_SMALL_K		100
 #define SIFT_AUX_BLOOM_MIN_NDV		65		/* fewer distinct values are exact in the dictionary, the zones or a set */
 #define SIFT_AUX_TRIGRAM_MIN_AVG	12
+#define SIFT_AUX_EXPLICIT_SKIP_CAP	(UINT64_C(64) << 20)	/* safety cap for user-declared skip_index, exempt from auto 0.5-1% cap */
 
 typedef struct SiftAuxBudget
 {
@@ -47,6 +48,12 @@ extern bool sift_aux_col_stats(SiftAuxBudget *b, uint64 nbytes);
 extern uint64 sift_aux_skip_budget(const SiftAuxBudget *b);
 /* The k of the sketches of the part: 0 none, the smaller of spec_k and SIFT_AUX_KLL_SMALL_K below SIFT_AUX_KLL_FULL_ROWS, else spec_k */
 extern uint32 sift_aux_kll_k(const SiftAuxBudget *b, uint32 spec_k);
+/* User-declared sketches = 'kll(...)' are exempt from the auto row/size cap (L0 micro-parts still skip sketches). */
+static inline uint32
+sift_aux_kll_explicit_k(const SiftAuxBudget *b, uint32 spec_k)
+{
+	return b->level == 0 ? 0 : spec_k;
+}
 /* How many of ncols sketches of bytes_per_col each fit what is left; charges them */
 extern uint32 sift_aux_kll_cols(SiftAuxBudget *b, uint32 ncols, uint64 bytes_per_col);
 /* Charges bytes that a section took; false when they were more than what was left (rem is then 0) */

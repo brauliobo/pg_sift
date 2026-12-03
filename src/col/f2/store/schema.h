@@ -40,6 +40,7 @@ struct SiftSketchPolicy
 struct SiftSkipPolicy
 {
 	const char *spec;			/* the option as written: the columns a granule keeps a bloom filter or a trigram set of */
+	uint8	   *decl;			/* [ncols] SIFT_SKIP_DECL_* bitmask resolved against store leaves */
 };
 
 struct SiftColShred
