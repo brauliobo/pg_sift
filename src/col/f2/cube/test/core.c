@@ -472,7 +472,7 @@ expected_slices(TWorld *w, SiftScopePairMap *pm)
 				for (uint64 q = lo; q < hi; q++)
 					owned += pm->key_ordinals[q] == k;
 			}
-			n += owned >= SIFT_SCOPE_MIN_SLICE_ROWS && owned < g->n;
+			n += owned >= sift_scope_min_slice_rows(g->n) && owned < g->n;
 		}
 	return n;
 }

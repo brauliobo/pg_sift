@@ -318,6 +318,15 @@ sift_sbld_evict_if_over(SiftScopeBuild *b)
 	{
 		uint32		ord = sift_mheap_top(&b->open);
 
+		if (ord == UINT32_MAX && can_spill && b->l2m_live > 0)
+		{
+			Size		want_l2m = b->open_live < (b->budget * 3) / 4 ? (b->budget * 3) / 4 - b->open_live : 0;
+
+			spill_l2_down_to(b, (want_l2m * 3) / 4);
+			open_hi = b->l2m_live < l2m_hi ? (b->budget * 3) / 4 - b->l2m_live : b->budget / 2;
+			if (b->open_live <= open_hi)
+				break;
+		}
 		if (ord == UINT32_MAX)
 			ord = sift_mheap_top(&b->open_small);
 		if (ord == UINT32_MAX)
@@ -336,7 +345,9 @@ sift_sbld_evict_if_over(SiftScopeBuild *b)
  * 1c. Compact open-L1 row buffer (defers per-month/per-day struct blowup)
  * ------------------------------------------------------------------------- */
 
-#define SIFT_L1_ROWBUF_FOLD	(64 * 1024)
+#define SIFT_L1_ROWBUF_FOLD			(256 * 1024)
+#define SIFT_L1_ROWBUF_FOLD_SMALL	(512 * 1024)
+#define SIFT_L1_ROWBUF_KEEP			(64 * 1024)
 
 void
 sift_sbld_l1_materialize(SiftScopeBuild *b, KeyAcc *k)
@@ -398,7 +409,13 @@ sift_sbld_l1_materialize(SiftScopeBuild *b, KeyAcc *k)
 			sift_sday_add_rows(&k->l1_days, sh, &sr, NULL, 1, NULL);
 		}
 	}
-	k->l1_rows.len = 0;
+	if (k->l1_rows.maxlen > SIFT_L1_ROWBUF_KEEP)
+	{
+		pfree(k->l1_rows.data);
+		memset(&k->l1_rows, 0, sizeof(k->l1_rows));
+	}
+	else
+		k->l1_rows.len = 0;
 }
 
 void
@@ -458,6 +475,6 @@ sift_sbld_l1_push_rows(SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows,
 			if (valid_mask & (1U << m))
 				appendBinaryStringInfo(&k->l1_rows, (const char *) &rows->meas[m][r], sizeof(int64));
 	}
-	if (k->l1_rows.len >= SIFT_L1_ROWBUF_FOLD)
+	if (k->l1_rows.len >= (k->nrefs + 1 < SIFT_SCOPE_L1_MIN ? SIFT_L1_ROWBUF_FOLD_SMALL : SIFT_L1_ROWBUF_FOLD))
 		sift_sbld_l1_materialize(b, k);
 }

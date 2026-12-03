@@ -499,7 +499,7 @@ sift_dayblock_pack_month(uint32 key_ord, int32 month_id, const SiftScopeDayTable
 		.off = out->len - base,
 		.raw_len = (uint32) raw.len
 	};
-	if (raw.len >= 128 && sift_colz_available(SIFT_CC_ALG_LZ4))
+	if (raw.len >= 128 && sift_scope_inner_lz4())
 	{
 		Size		cap = sift_colz_bound(SIFT_CC_ALG_LZ4, raw.len);
 
@@ -595,7 +595,7 @@ lz4_wrap_write(const StringInfoData *raw, StringInfo out)
 	char	   *packed = NULL;
 	uint8		alg = 0;
 
-	if (raw->len >= 128 && sift_colz_available(SIFT_CC_ALG_LZ4))
+	if (raw->len >= 128 && sift_scope_inner_lz4())
 	{
 		Size		cap = sift_colz_bound(SIFT_CC_ALG_LZ4, raw->len);
 

@@ -74,13 +74,13 @@ check_refs(TCheck *t, const TWorld *w, const SiftScopeMeta *m, SiftScopePairMap 
 				}
 				else if (refs[q].slice_id == SIFT_SCOPE_INLINE_SCAN)
 				{
-					TCHK(t, owned > 0 && owned < SIFT_SCOPE_MIN_SLICE_ROWS && owned < nrows, "%s: key %lld has no slice for %u rows of %u", label, (long long) r->scope_key, owned, nrows);
+					TCHK(t, owned > 0 && owned < sift_scope_min_slice_rows(nrows) && owned < nrows, "%s: key %lld has no slice for %u rows of %u", label, (long long) r->scope_key, owned, nrows);
 					TCHK(t, !sift_scope_slice_cube(m, refs[q].slice_id, &c), "%s: the number of an inline ref names a slice", label);
 					rs->inline_scan++;
 				}
 				else
 				{
-					TCHK(t, owned >= SIFT_SCOPE_MIN_SLICE_ROWS && owned < nrows, "%s: key %lld has a slice for %u rows of %u", label, (long long) r->scope_key, owned, nrows);
+					TCHK(t, owned >= sift_scope_min_slice_rows(nrows) && owned < nrows, "%s: key %lld has a slice for %u rows of %u", label, (long long) r->scope_key, owned, nrows);
 					TCHK(t, refs[q].slice_id < m->hdr.nl0_slices && m->slices[refs[q].slice_id].row_count == owned, "%s: the slice of key %lld holds %u rows, not %u", label, (long long) r->scope_key, refs[q].slice_id < m->hdr.nl0_slices ? m->slices[refs[q].slice_id].row_count : 0, owned);
 					rs->sliced++;
 				}
