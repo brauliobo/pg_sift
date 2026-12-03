@@ -28,26 +28,17 @@ del_array(Size n, Size width, int flags)
 	return palloc_extended(Max(n, 1) * width, MCXT_ALLOC_HUGE | flags);
 }
 
-/* The rows that are dead already, in the stream of the vector of the part (a bulk delete) or in the vector in memory (a compaction), either may be NULL */
+/* The rows that are dead already: the stream of the vector of the part, the rows of aborted deleters dropped (sift_dv_image_read), NULL for none */
 typedef struct DeadRows
 {
 	const SiftDvImage *img;
-	const SiftDv *dv;
 } DeadRows;
 
 /* A row that is dead already is an older one whose address a later row took after a VACUUM: a delete of that address is for another row */
 static bool
 row_dead(const DeadRows *dead_rows, uint32 g, uint16 row)
 {
-	const SiftDvGran *dg;
-	bool		dead = false;
-
-	if (dead_rows->img != NULL)
-		return sift_dv_image_dead(dead_rows->img, g, row);
-	dg = dead_rows->dv ? sift_dv_granule(dead_rows->dv, g) : NULL;
-	if (dg != NULL)
-		(void) sift_dv_find(dg, row, &dead);
-	return dead;
+	return dead_rows->img != NULL && sift_dv_image_dead(dead_rows->img, g, row);
 }
 
 /* The marks of a part, grown as its rows are found in cx: a part that holds none of the targets allocates none */
@@ -424,11 +415,11 @@ locate_ordered(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, c
 
 /* Marks the rows of the part that the unresolved TIDs name; the TIDs it marked are set in done. rm: the address changes of the partition's column delta chain, NULL when it has none */
 int
-sift_del_locate(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, const SiftPendDelRec *recs, int n, bool *done, SiftDvMark **marks, const SiftDv *base, const SiftCdRemapMap *rm)
+sift_del_locate(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, const SiftPendDelRec *recs, int n, bool *done, SiftDvMark **marks, const SiftDvImage *base, const SiftCdRemapMap *rm)
 {
 	CandSet		cs = cand_set(recs, n);
 	Marks		mk = {.cx = CurrentMemoryContext};
-	const DeadRows dead_rows = {.dv = base};
+	const DeadRows dead_rows = {.img = base};
 	int			remaining = 0;
 
 	for (int i = 0; i < n; i++)

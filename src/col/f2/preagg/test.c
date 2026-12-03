@@ -10,6 +10,7 @@
 
 #include <math.h>
 
+#include "col/f2/compact/adopt.h"
 #include "col/f2/test_int.h"
 
 PG_FUNCTION_INFO_V1(sift_test_f2_preagg);
@@ -714,7 +715,7 @@ sift_test_f2_compact(PG_FUNCTION_ARGS)
 	return f2t_record_result(fcinfo, v, nl);
 }
 
-/* (index, part_id, partition lower key, generations, rows a deleter takes from the first part between the steps): whether the compaction was done */
+/* (index, part_id, partition lower key, generations, rows a deleter takes from the first part between the steps[, the same rows deleted by a rolled back deleter first]): whether the compaction was done */
 Datum
 sift_test_f2_compact_racing(PG_FUNCTION_ARGS)
 {
@@ -729,8 +730,11 @@ sift_test_f2_compact_racing(PG_FUNCTION_ARGS)
 
 	for (int i = 0; i < ng; i++)
 		gens[i] = src[i];
+	f2t_arg_bound(fcinfo, 2, lo);
+	if (PG_NARGS() > 5 && PG_GETARG_BOOL(5))
+		sift_compact_test_delete_aborted(rel, PG_GETARG_INT64(1), lo, gens[0], &sift_f2_rel(rel)->spec, PG_GETARG_INT32(4));
 	sift_test_compact_delete = PG_GETARG_INT32(4);
-	done = sift_partition_compact_online(rel, PG_GETARG_INT64(1), f2t_arg_bound(fcinfo, 2, lo), gens, ng, &sift_f2_rel(rel)->spec, sift_f2_hot_cut(sift_f2_rel(rel)), sift_horizon(rel), &res);
+	done = sift_partition_compact_online(rel, PG_GETARG_INT64(1), lo, gens, ng, &sift_f2_rel(rel)->spec, sift_f2_hot_cut(sift_f2_rel(rel)), sift_horizon(rel), &res);
 	sift_test_compact_delete = 0;
 	index_close(rel, NoLock);
 	PG_RETURN_BOOL(done);

@@ -30,22 +30,18 @@ settled_bits(SiftCompactDead *dead, const SiftDvGran *g, uint16 rows, uint64 *al
 			continue;
 		status = sift_xid_horizon_status(hc, x);
 		if (status == SIFT_H_COMMITTED_OLD)
+		{
 			dead->stripped = sift_fxid_max(dead->stripped, sift_xid_fxid_at(hc->next, x));
-		else if (status == SIFT_H_ABORTED)
+			continue;
+		}
+		dead->unsettled |= status != SIFT_H_ABORTED;
+		if (bits == all)
 		{
-			if (bits == all)
-			{
-				Size bytes = ((rows + 63) / 64) * sizeof(uint64);
+			Size bytes = ((rows + 63) / 64) * sizeof(uint64);
 
-				bits = memcpy(palloc(bytes), all, bytes);
-			}
-			bits[g->rows[i] >> 6] &= ~(UINT64CONST(1) << (g->rows[i] & 63));
+			bits = memcpy(palloc(bytes), all, bytes);
 		}
-		else
-		{
-			dead->unsettled = true;
-			break;
-		}
+		bits[g->rows[i] >> 6] &= ~(UINT64CONST(1) << (g->rows[i] & 63));
 	}
 	return bits;
 }
@@ -78,7 +74,7 @@ sift_compact_bits_of(Relation rel, const SiftPartDesc *d, uint32 ngranules, cons
 
 		MemoryContextSwitchTo(caller_cx);
 		dead.all[id] = gran_bits(&g, grows[id]);
-		if (!sealed && !dead.unsettled)
+		if (!sealed)
 			dead.settled[id] = settled_bits(&dead, &g, grows[id], dead.all[id], hc);
 		MemoryContextSwitchTo(walk_cx);
 		sift_dv_gran_free(&g);

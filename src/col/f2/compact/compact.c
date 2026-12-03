@@ -427,7 +427,7 @@ add_part_rows(Relation rel, CompactIn *in, Sink *sink, const SiftCodeMap *code_m
 		sift_f2_pace_pay();
 		if ((incoming > 0 && incoming <= sink->flush_bytes) || sink_any_at_cap(sink, gd->nrows))
 			sink_flush_due(sink, 1, merge, incoming, gd->nrows);
-		char	   *rec = palloc(gd->data_len);
+		char	   *rec = palloc_extended(gd->data_len, MCXT_ALLOC_HUGE);
 
 		sift_part_read_granule_into(rel, part, g, NULL, gd, rec);
 		SiftGranuleView v = sift_granule_open_part(rel, part, rec, gd->data_len, gd);
@@ -753,29 +753,31 @@ sift_compact_write_slice(Relation rel, uint64 part_id, const SiftPartSpec *spec,
 	return result;
 }
 
-static int64
-new_dead(const DeadBits dead, const SiftDv *now)
+/* A row an input holds dead now that the outputs hold alive: not settled dead when the compaction read the input, nor deleted by a transaction that aborted */
+static bool
+dead_meanwhile(const CompactIn *in, const SiftDvGran *dg, int k, SiftXidHorizonCache *hc)
 {
-	int64		n = 0;
+	TransactionId x = dg->xmax ? dg->xmax[k].xmax : InvalidTransactionId;
 
-	for (int i = 0; i < now->ndirty; i++)
-	{
-		CHECK_FOR_INTERRUPTS();
-		for (int k = 0; k < now->gran[i].ndead; k++)
-			n += !sift_compact_bits_dead(dead, now->gran[i].granule_id, now->gran[i].rows[k]);
-	}
-	return n;
+	return !sift_compact_bits_dead(in->dead.settled, dg->granule_id, dg->rows[k]) &&
+		!(TransactionIdIsNormal(x) && sift_xid_horizon_status(hc, x) == SIFT_H_ABORTED);
 }
 
-/* The rows an input holds dead now that were not dead in the vector the compaction read it with: the addresses they have in the outputs and their deleters */
+/* The rows dead_meanwhile: the addresses they have in the outputs and their deleters */
 static void
 dv_delta(Relation rel, uint32 part_id, const CompactIn *in, const SiftDv *now, void *fold, SiftCompactDeletes *del)
 {
 	MemoryContext icx = NULL;
 	SiftPart   *part = NULL;
 	SiftGranuleDesc *dir = NULL;
+	SiftXidHorizonCache hc;
+	int64		n = 0;
 
-	sift_compact_deletes_reserve(del, new_dead(in->dead.all, now));
+	sift_xid_horizon_init(&hc, InvalidFullTransactionId);
+	for (int i = 0; i < now->ndirty; i++)
+		for (int k = 0; k < now->gran[i].ndead; k++)
+			n += dead_meanwhile(in, &now->gran[i], k, &hc);
+	sift_compact_deletes_reserve(del, n);
 	for (int i = 0; i < now->ndirty; i++)
 	{
 		const SiftDvGran *dg = &now->gran[i];
@@ -784,7 +786,7 @@ dv_delta(Relation rel, uint32 part_id, const CompactIn *in, const SiftDv *now, v
 		for (int k = 0; k < dg->ndead; k++)
 		{
 			CHECK_FOR_INTERRUPTS();
-			if (sift_compact_bits_dead(in->dead.all, dg->granule_id, dg->rows[k]))
+			if (!dead_meanwhile(in, dg, k, &hc))
 				continue;
 			if (part == NULL)
 			{
