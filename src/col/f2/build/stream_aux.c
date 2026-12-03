@@ -204,6 +204,26 @@ sift_stream_km_add(SiftPartStreamWriter *w, const SiftColIn *gcols, int cnt)
 
 /* ---- Streaming Skip Index ---- */
 
+static void
+skip_stream_ensure_gcap(SkipStreamCol *s, uint32 need)
+{
+	uint32		old_c;
+
+	if (s->gcap >= need)
+		return;
+	old_c = s->gcap;
+	s->gcap = need;
+	s->plen = s->plen != NULL
+		? repalloc(s->plen, (Size) s->gcap * sizeof(uint32))
+		: palloc0((Size) s->gcap * sizeof(uint32));
+	s->flags = s->flags != NULL
+		? repalloc(s->flags, (Size) s->gcap)
+		: palloc((Size) s->gcap);
+	if (old_c > 0)
+		memset(s->plen + old_c, 0, (Size) (s->gcap - old_c) * sizeof(uint32));
+	memset(s->flags + old_c, SIFT_SKIP_GRAN_NONE, (Size) (s->gcap - old_c));
+}
+
 static SkipStreamCol *
 skip_stream_of(SiftPartStreamWriter *w, int col, SiftSkipKind kind, int param)
 {
@@ -213,16 +233,7 @@ skip_stream_of(SiftPartStreamWriter *w, int col, SiftSkipKind kind, int param)
 	if (w->skip_sidx[slot] >= 0)
 	{
 		s = &w->skip_streams[w->skip_sidx[slot]];
-		if (s->gcap < w->gcap)
-		{
-			uint32		old_c = s->gcap;
-
-			s->gcap = w->gcap;
-			s->plen = repalloc(s->plen, (Size) s->gcap * sizeof(uint32));
-			s->flags = repalloc(s->flags, (Size) s->gcap);
-			memset(s->plen + old_c, 0, (Size) (s->gcap - old_c) * sizeof(uint32));
-			memset(s->flags + old_c, SIFT_SKIP_GRAN_NONE, (Size) (s->gcap - old_c));
-		}
+		skip_stream_ensure_gcap(s, w->gcap);
 		return s;
 	}
 	if (w->nskip_streams == w->skip_cap)
@@ -233,10 +244,9 @@ skip_stream_of(SiftPartStreamWriter *w, int col, SiftSkipKind kind, int param)
 	}
 	s = &w->skip_streams[w->nskip_streams];
 	*s = (SkipStreamCol) {
-		.col = (uint16) col,.kind = (uint8) kind,.param = (uint16) param,.gcap = w->gcap,
-		.plen = palloc0((Size) w->gcap * sizeof(uint32)),.flags = palloc((Size) w->gcap)
+		.col = (uint16) col,.kind = (uint8) kind,.param = (uint16) param
 	};
-	memset(s->flags, SIFT_SKIP_GRAN_NONE, (Size) w->gcap);
+	skip_stream_ensure_gcap(s, w->gcap);
 	w->skip_sidx[slot] = w->nskip_streams++;
 	return s;
 }
@@ -547,7 +557,8 @@ sift_stream_skip_finish(SiftPartStreamWriter *w, const SiftAuxBudget *aux, SiftP
 	for (int i = 0; i < w->nskip_streams; i++)
 	{
 		SkipStreamCol *s = list[i];
-		uint32		off = 0;
+		uint64		entry_start;
+		uint64		off = 0;
 
 		if (s->data.len == 0)
 			continue;
@@ -560,19 +571,32 @@ sift_stream_skip_finish(SiftPartStreamWriter *w, const SiftAuxBudget *aux, SiftP
 			continue;
 		else
 			auto_used += meta + s->data.len;
+		skip_stream_ensure_gcap(s, w->ngranules);
+		entry_start = body.len;
 		desc[kept++] = (SiftSkipColDesc) {
 			.col = s->col,.kind = s->kind,.flags = s->is_explicit ? SIFT_SKIP_DESC_EXPLICIT : 0,.param = s->param,
 			.meta_off = (uint32) (at + body.len),.data_off = (uint32) (at + body.len + meta)
 		};
 		for (uint32 g = 0; g <= w->ngranules; g++)
 		{
-			sift_part_buf_append(&body, &off, 4);
+			uint32		off32 = (uint32) off;
+
+			sift_part_buf_append(&body, &off32, 4);
 			if (g < w->ngranules)
 				off += s->flags[g] == SIFT_SKIP_GRAN_PRESENT ? s->plen[g] : 0;
 		}
+		SIFT_INVARIANT(off == s->data.len,
+					   "sift: stream skip payload offset sum %llu != data length %llu",
+					   (unsigned long long) off, (unsigned long long) s->data.len);
 		sift_part_buf_append(&body, s->flags, w->ngranules);
 		sift_part_buf_pad8(&body);
+		SIFT_INVARIANT(body.len == entry_start + meta,
+					   "sift: stream skip metadata size %llu != expected %llu",
+					   (unsigned long long) (body.len - entry_start), (unsigned long long) meta);
 		sift_part_buf_append(&body, s->data.data, s->data.len);
+		SIFT_INVARIANT(body.len == entry_start + meta + s->data.len,
+					   "sift: stream skip entry size %llu != expected %llu",
+					   (unsigned long long) (body.len - entry_start), (unsigned long long) (meta + s->data.len));
 	}
 	if (kept == 0)
 	{

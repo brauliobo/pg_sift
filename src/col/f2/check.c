@@ -171,7 +171,7 @@ check_sections(Relation rel, const SiftPartDesc *d, const SiftPart *part, uint32
 	if (sift_part_section(part, SEC_POINT) != NULL)
 		check_point(rel, part);
 	if (sift_part_section(part, SEC_SKIP_INDEX) != NULL)
-		(void) sift_skip_open(rel, part);
+		sift_skip_check(rel, part);
 	if (d->dv_blk != InvalidBlockNumber)
 		(void) sift_dv_read(rel, d, part_id, granule_rows);
 	if (sift_part_section(part, SEC_TID_HASH) != NULL)

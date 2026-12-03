@@ -108,6 +108,9 @@ typedef struct SiftSkipReader SiftSkipReader;
 /* NULL when the part has no skipping index */
 extern SiftSkipReader *sift_skip_open(Relation rel, const SiftPart *part);
 
+/* Validates the header, descriptors, per-granule flags/offsets, and bounds of SEC_SKIP_INDEX */
+extern void sift_skip_check(Relation rel, const SiftPart *part);
+
 /* A predicate of a leaf made executable against the entries of the part: NULL when no entry of the leaf can tell it anything. dict: the dictionary of the leaf of the part, or NULL */
 typedef struct SiftSkipQuery SiftSkipQuery;
 struct SiftPredSet;
