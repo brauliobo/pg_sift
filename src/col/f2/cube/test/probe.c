@@ -117,6 +117,24 @@ scope_scenario_probed(TCheck *t)
 			TCHK(t, sift_spm_range_hits(held, lo, lo + width) == sift_spm_range_hits(probed, lo, lo + width), "range [%lld, %lld] differs", (long long) lo, (long long) (lo + width));
 	TCHK(t, sift_spm_single_pct(held) == sift_spm_single_pct(probed) && sift_spm_cluster_auto(held) == sift_spm_cluster_auto(probed), "the clustering of the probed map differs");
 	TCHK(t, sift_spm_first_multi(held, &first) == sift_spm_first_multi(probed, &first), "the first member of two keys differs");
+	{
+		int64		want[3] = {held->scope_keys[0], held->scope_keys[held->nkeys / 2], held->scope_keys[held->nkeys - 1]};
+		SiftScopePairMap *sub = sift_spm_probed_subset(probed, want, lengthof(want));
+
+		TCHK(t, sub->nkeys <= lengthof(want), "probed subset has %u keys", sub->nkeys);
+		for (int64 member = -5; member < 2200; member++)
+		{
+			uint64		plo = 0,
+						phi = 0,
+						exp = 0;
+			bool		shas = sift_spm_find(sub, member, &plo, &phi);
+
+			for (uint32 w = 0; w < sub->nkeys; w++)
+				exp += sift_spm_owns_key(held, member, sub->scope_keys[w]);
+			TCHK(t, (exp > 0) == shas && (shas ? phi - plo : 0) == exp, "subset member %lld: expected %llu keys, got %llu", (long long) member, (unsigned long long) exp, (unsigned long long) (shas ? phi - plo : 0));
+		}
+		sift_spm_free(sub);
+	}
 	OUTL(t, "probed members=%u pairs=%llu", held->nmembers, (unsigned long long) held->npairs);
 	sift_spm_free(probed);
 	sift_spm_free(held);

@@ -14,6 +14,7 @@
 #include "core/memtrack.h"
 #include "core/popcount.h"
 #include "col/f2/cube/int.h"
+#include "col/f2/cube/probe.h"
 
 static int
 u32_cmp(const void *a, const void *b)
@@ -68,6 +69,8 @@ union_sorted(const uint32 *a, uint32 na, const uint32 *b, uint32 nb, uint32 *out
 static SiftScopePairMap *
 key_pairs(const SiftScopePairMap *pm, const int64 *keys, uint32 nkeys, bool multiset)
 {
+	if (pm->probe != NULL)
+		return sift_spm_probed_subset(pm, keys, nkeys);
 	SiftScopeMemberKey *pairs;
 	bool	   *asked = palloc0(Max(pm->nkeys, 1));
 	uint64		n = 0,
