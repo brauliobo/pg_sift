@@ -27,4 +27,8 @@ extern bool par_src_ints(const ParSrc *s, const struct ParLoad *ld, uint64 flip,
 /* The text of each row that passes, in out[0 .. nact) (a text column, the host of an URL, CASE) */
 extern void par_src_strs(const ParSrc *s, const struct ParLoad *ld, SiftStrRef *out);
 
+/* NULL-aware fills for keys and arguments: NULL texts become {NULL, SIFT_STR_NULL}; NULL ints set bit kbit in knulls (with out=UINT64_MAX) or out=0, nonnull_cnt=0, and *saw_null=true */
+extern void par_fill_str_src(const ParSrc *s, const struct ParLoad *ld, SiftStrRef *out);
+extern bool par_fill_int_src(const ParSrc *s, const struct ParLoad *ld, uint64 flip, uint64 *out, uint64 *knulls, int kbit, uint64 *nonnull_cnt, bool *saw_null);
+
 #endif							/* SIFT_AGG_PAR_DERIVE_H */

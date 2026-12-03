@@ -42,46 +42,6 @@ par_plain_col(const SiftAggCol *c)
 	return c->src == SAGG_SRC_ATTR && c->derive == 0 && c->jleaf == 0 && c->scale == 0 && c->attno > 0 && c->attno < SIFT_AGG_IXPR_VATT;
 }
 
-static bool
-par_check_leaf(ParShape *sh, int at)
-{
-	if (at < 0)
-		return false;
-	for (int i = 0; i < sh->nchk; i++)
-		if (sh->chk[i] == at)
-			return true;
-	if (sh->nchk >= PAR_LEAVES_MAX)
-		return false;
-	sh->chk[sh->nchk++] = at;
-	return true;
-}
-
-bool
-par_count_sum_of(const SiftAggCall *a, const SiftAggSpec *sp, const int *first, ParShape *sh, bool wide)
-{
-	const bool	bigint = wide && a->arg.typid == INT8OID;
-	const bool	floating = wide && a->arg.typid == FLOAT8OID && a->arg.derive == 0 && !sift_agg_exact_float;
-	const int	words = floating ? 4 : 1 + bigint;
-
-	if (a->fclause != 0 || a->nxcols != 0)
-		return false;
-	if (a->kind == SAGG_COUNT_STAR)
-		return true;
-	if (a->kind == SAGG_COUNT && par_plain_col(&a->arg))
-		return par_check_leaf(sh, par_add_leaf(sh, par_leaf_of(first, &a->arg), false));
-	else if ((a->kind == SAGG_SUM || a->kind == SAGG_AVG) && (a->arg.typid == INT2OID || a->arg.typid == INT4OID || bigint || floating) && sh->nsum + words <= SIFT_PAR_GROUP_MAX_SUM &&
-			 par_src_of(sh, sp, first, &a->arg, &sh->sum_src[sh->nsum]))
-	{
-		sh->wide_sums |= (unsigned) bigint << sh->nsum;
-		sh->gs.wide_sums |= (uint16) bigint << sh->nsum;
-		sh->gs.float_sums |= (uint16) floating << sh->nsum;
-		sh->nsum += words;
-	}
-	else
-		return false;
-	return true;
-}
-
 bool
 par_keys_of(const SiftAggSpec *sp, const int *first, ParShape *sh)
 {
@@ -115,19 +75,19 @@ par_src_of(ParShape *sh, const SiftAggSpec *sp, const int *first, const SiftAggC
 	if (d == NULL)
 	{
 		s->at = par_plain_col(c) ? par_add_leaf(sh, par_leaf_of(first, c), text) : -1;
-		return par_check_leaf(sh, s->at);
+		return s->at >= 0;
 	}
 	if (c->src != SAGG_SRC_ATTR || c->jleaf != 0 || c->scale != 0 || text != text_result(d->kind) || !par_plain_col(&d->src))
 		return false;
 	s->at = par_add_leaf(sh, par_leaf_of(first, &d->src), true);
-	if (!par_check_leaf(sh, s->at))
+	if (s->at < 0)
 		return false;
 	for (int i = 0; i < d->ncond; i++)
 	{
 		if (!par_plain_col(&d->cond[i]))
 			return false;
 		s->cond[i] = par_add_leaf(sh, par_leaf_of(first, &d->cond[i]), false);
-		if (!par_check_leaf(sh, s->cond[i]))
+		if (s->cond[i] < 0)
 			return false;
 	}
 	return true;

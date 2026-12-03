@@ -239,98 +239,6 @@ scratch_array(SiftArena *scratch, uint32 n, size_t size, SiftErr *err)
 	return a != NULL ? a : (par_arena_full(scratch, err), NULL);
 }
 
-static bool
-case_cond_holds(const ParSrc *s, const ParLoad *ld, uint32 r)
-{
-	for (int i = 0; i < s->d->ncond; i++)
-	{
-		const ColView *ccv = &ld->cv[s->cond[i]];
-
-		if (ccv->isnull[r] || ccv->i[r] != s->d->cval[i])
-			return false;
-	}
-	return true;
-}
-
-static void
-fill_str_src(const ParSrc *s, const ParLoad *ld, SiftStrRef *out)
-{
-	const ColView *cv = &ld->cv[s->at];
-	const SiftStrRef nullref = {NULL, SIFT_STR_NULL};
-
-	if (s->d == NULL)
-	{
-		PAR_EACH_ROW(ld, r, i)
-			out[i] = cv->isnull[r] ? nullref : par_str_at(ld, cv, r);
-	}
-	else if (s->d->kind == SVD_URL_HOST)
-	{
-		PAR_EACH_ROW(ld, r, i)
-		{
-			if (cv->isnull[r])
-				out[i] = nullref;
-			else
-			{
-				const SiftStrRef v = par_str_at(ld, cv, r);
-
-				sift_vx_url_host(v.p, v.len, &out[i].p, &out[i].len);
-			}
-		}
-	}
-	else
-	{
-		const SiftStrRef other = {s->d->else_bytes, s->d->else_len};
-
-		PAR_EACH_ROW(ld, r, i)
-			out[i] = case_cond_holds(s, ld, r) ? (cv->isnull[r] ? nullref : par_str_at(ld, cv, r)) : other;
-	}
-}
-
-/* Fill integer source s into vals[] and isnull_out[] (NULL when caller wants non-null count/mask): returns false only on extract overflow */
-static bool
-fill_int_src(const ParSrc *s, const ParLoad *ld, uint64 flip, uint64 *out, uint64 *knulls, int kbit, uint64 *nonnull_cnt, bool *saw_null)
-{
-	const ColView *cv = &ld->cv[s->at];
-	bool		all_ok = true;
-
-	PAR_EACH_ROW(ld, r, i)
-	{
-		if (cv->isnull[r])
-		{
-			if (saw_null != NULL)
-				*saw_null = true;
-			if (knulls != NULL)
-			{
-				out[i] = UINT64_MAX;
-				knulls[i] |= UINT64CONST(1) << kbit;
-			}
-			else
-				out[i] = 0;
-			if (nonnull_cnt != NULL)
-				nonnull_cnt[i] = 0;
-			continue;
-		}
-		if (s->d == NULL)
-			out[i] = (uint64) cv->i[r] ^ flip;
-		else if (s->d->kind == SVD_STRLEN)
-		{
-			const SiftStrRef v = par_str_at(ld, cv, r);
-
-			out[i] = (uint64) sift_vx_strlen(s->d, v.p, v.len) ^ flip;
-		}
-		else
-		{
-			int64		x = 0;
-
-			all_ok &= sift_vx_extract_one(cv->i[r], s->d->aux, &x);
-			out[i] = (uint64) x ^ flip;
-		}
-		if (nonnull_cnt != NULL)
-			nonnull_cnt[i] = 1;
-	}
-	return all_ok;
-}
-
 /* The words of key j (the integers with their sign bit flipped) or its texts, for the rows that pass */
 static bool
 fill_key(const ParShape *sh, int j, const ParLoad *ld, SiftArena *scratch, uint64 *knulls, SiftParGroupBatch *out, SiftErr *err)
@@ -341,7 +249,7 @@ fill_key(const ParShape *sh, int j, const ParLoad *ld, SiftArena *scratch, uint6
 
 		if (str == NULL)
 			return false;
-		fill_str_src(&sh->key_src[j], ld, str);
+		par_fill_str_src(&sh->key_src[j], ld, str);
 		out->str[j] = str;
 	}
 	else
@@ -351,7 +259,7 @@ fill_key(const ParShape *sh, int j, const ParLoad *ld, SiftArena *scratch, uint6
 
 		if (key == NULL)
 			return false;
-		if (!fill_int_src(&sh->key_src[j], ld, PAR_SIGN_FLIP, key, knulls, j, NULL, &saw_null))
+		if (!par_fill_int_src(&sh->key_src[j], ld, PAR_SIGN_FLIP, key, knulls, j, NULL, &saw_null))
 			return par_serial(err, "a key with no value");
 		if (saw_null && knulls == NULL)
 			return par_serial(err, "a NULL integer key when max key slots are full");
@@ -444,7 +352,7 @@ fill_agg_args(const SiftAggSpec *sp, const ParShape *sh, const ParLoad *ld, Sift
 
 				if (sum == NULL || cnt == NULL)
 					return false;
-				if (!fill_int_src(&sh->sum_src[m], ld, 0, sum, NULL, 0, cnt, NULL))
+				if (!par_fill_int_src(&sh->sum_src[m], ld, 0, sum, NULL, 0, cnt, NULL))
 					return par_serial(err, "an argument with no value");
 				out->arg[m] = sum;
 				if ((sh->wide_sums >> m) & 1)
