@@ -65,7 +65,12 @@ typedef enum SiftVexprKind
 	SVX_COALESCE,				/* two or more arguments of one type */
 	SVX_CASE,					/* aux = the WHENs: args = cond, then, ..., and an else when flag */
 	SVX_DATE_TRUNC,				/* aux = SiftVxUnit of args[0], a timestamp (type int64); zone: set for a timestamptz, the zone its instants are read in */
-	SVX_EXTRACT					/* aux = SiftVxField of args[0], a timestamp or timestamptz (int64) or a date (int32); zone as of date_trunc */
+	SVX_EXTRACT,				/* aux = SiftVxField of args[0], a timestamp or timestamptz (int64) or a date (int32); zone as of date_trunc */
+	SVX_STR_UNARY,				/* aux: 0 = LOWER, 1 = UPPER; collid */
+	SVX_STR_SUBSTR,				/* args: text, start [, count] */
+	SVX_STR_CONCAT,				/* args: a, b; flag: strict (||) vs NULL-skipping (concat) */
+	SVX_JSONB_TEXT,				/* args: jsonb doc (SVEC_DATUM), text key (SVEC_STRVIEW) -> SVEC_STRVIEW */
+	SVX_STR_MATCH				/* args: text; ext: SiftVexprPat; flags: REGEX/ICASE/NEGATE; collid */
 } SiftVexprKind;
 
 typedef enum SiftVxUnit
@@ -104,8 +109,11 @@ typedef struct SiftVexprNode
 	int64		i64;
 	double		f64;
 	bool		flag;
+	uint16		flags;
+	uint32		collid;
 	struct ZoneOff *zone;
 	const struct SiftInSet *set;
+	const void *ext;
 	Datum		value;
 	uint16		nargs;
 	const struct SiftVexprNode *args[SIFT_VEXPR_MAX_ARGS];
@@ -146,14 +154,26 @@ typedef enum SiftVecOpCode
 	VOP_MASK_UNKNOWN,			/* slot dst has no known row (the start of a boolean CASE) */
 	VOP_MASK_ISNULL,			/* slot dst: the rows where boolean slot a is unknown are true, aux = 1 for IS NOT NULL */
 	VOP_ACT_UNKNOWN,			/* dst = a and the rows where boolean slot b is unknown */
-	VOP_MOD,						/* an integer remainder: not in the device kernels (agg/gpu/emit.c) */
+	VOP_MOD,					/* an integer remainder: not in the device kernels (agg/gpu/emit.c) */
 	VOP_IN,
-	VOP_MASK_CMP
+	VOP_MASK_CMP,
+	VOP_STR_UNARY,
+	VOP_STR_SUBSTR,
+	VOP_STR_CONCAT,
+	VOP_JSONB_TEXT,
+	VOP_STR_MATCH
 } SiftVecOpCode;
 
-#define VOP_FLAG_CONST_B	1	/* the second operand is imm_i64 / imm_f64 */
-#define VOP_FLAG_DISTINCT	2
-#define VOP_FLAG_NOT_IN		4
+#define VOP_FLAG_CONST_B		1	/* the second operand is imm_i64 / imm_f64 */
+#define VOP_FLAG_DISTINCT		2
+#define VOP_FLAG_NOT_IN			4
+#define VOP_FLAG_INT2			8	/* int2 overflow/range semantics on SVEC_I32 */
+#define VOP_FLAG_FLOAT4			16	/* float4 rounding/overflow semantics on SVEC_F64 */
+#define VOP_FLAG_STRICT			32	/* strict concat (||) vs NULL-skipping concat() */
+#define VOP_FLAG_NEGATE			64	/* negated match (!~ / !~* / !~~ / !~~*) */
+#define VOP_FLAG_ICASE			128	/* case-insensitive match (ILIKE / ~*) */
+#define VOP_FLAG_REGEX			256	/* POSIX regex (~ / ~* / !~ / !~*) */
+#define VOP_FLAG_EXPLICIT_TZ	512	/* 3-arg date_trunc with explicit non-UTC timezone */
 
 typedef struct SiftVecOp
 {
@@ -168,12 +188,14 @@ typedef struct SiftVecOp
 	uint16		flags;
 	int16		scale;			/* of a numeric result, or the source of a cast of a numeric to float8 */
 	int32		aux;
+	uint32		collid;
 	struct ZoneOff *zone;
 	union
 	{
 		int64		imm_i64;
 		double		imm_f64;
 		const struct SiftInSet *set;
+		const void *ext;
 		Datum		value;
 	};
 } SiftVecOp;

@@ -142,6 +142,10 @@ chunk_is_slab(uint8 enc)
 typedef struct StrOp
 {
 	int			op;
+	Oid			collid;
+	bool		utf8_ic;
+	bool		worker;
+	bool		unsure;
 	const char *lit;
 	uint32		litlen;
 	SiftLikeNeedle nd;
@@ -157,15 +161,28 @@ typedef struct StrSrc
 } StrSrc;
 
 static inline bool
-row_hit(const StrOp *o, const char *s, uint32 len)
+row_hit(StrOp *o, const char *s, uint32 len)
 {
 	if (o->op == SIFT_COLOP_NE)
 		return len != o->litlen || memcmp(s, o->lit, len) != 0;
+	if (o->utf8_ic)
+	{
+		SiftLikeVerdict lv = sift_like_test(&o->nd, (const uint8 *) s, len);
+
+		if (lv != SIFT_LIKE_MAYBE)
+			return lv == SIFT_LIKE_YES;
+		if (o->worker)
+		{
+			o->unsure = true;
+			return false;
+		}
+		return sift_f2_icontains_utf8(o->collid, &o->nd, s, len);
+	}
 	return (sift_like_find(&o->nd, (const uint8 *) s, len) >= 0) == (o->op != SIFT_COLOP_NOTCONTAINS);
 }
 
 static inline bool
-src_hit(const StrOp *o, const StrSrc *src, uint32 k)
+src_hit(StrOp *o, const StrSrc *src, uint32 k)
 {
 	SiftStrView v;
 	const char *at;
@@ -179,7 +196,7 @@ src_hit(const StrOp *o, const StrSrc *src, uint32 k)
 
 /* The bits of the nn strings of src (those of dense_live only when it is given): a slab is swept whole by the substring search when most of its strings are wanted */
 static void
-src_bits(const StrOp *o, const StrSrc *src, uint32 nn, const uint64 *dense_live, uint64 *dense)
+src_bits(StrOp *o, const StrSrc *src, uint32 nn, const uint64 *dense_live, uint64 *dense)
 {
 	memset(dense, 0, ((nn + 63) / 64) * sizeof(uint64));
 	if (dense_live != NULL)
@@ -194,7 +211,24 @@ src_bits(const StrOp *o, const StrSrc *src, uint32 nn, const uint64 *dense_live,
 	}
 	else if (src->offs != NULL && o->op != SIFT_COLOP_NE)
 	{
-		sift_like_dict(&o->nd, nn, src->offs, src->bytes, dense, NULL);
+		uint64		maybe[(SIFT_GRANULE_ROWS + 63) / 64 + 8];
+		uint64	   *mb = o->utf8_ic ? maybe : NULL;
+
+		sift_like_dict(&o->nd, nn, src->offs, src->bytes, dense, mb);
+		if (mb != NULL)
+			for (uint32 w = 0; w < (nn + 63) / 64; w++)
+				for (uint64 bits = mb[w]; bits != 0; bits &= bits - 1)
+				{
+					uint32		k = (w << 6) + (uint32) __builtin_ctzll(bits);
+
+					if (o->worker)
+					{
+						o->unsure = true;
+						return;
+					}
+					if (sift_f2_icontains_utf8(o->collid, &o->nd, (const char *) src->bytes + src->offs[k], src->offs[k + 1] - src->offs[k]))
+						dense[w] |= UINT64CONST(1) << (k & 63);
+				}
 		if (o->op == SIFT_COLOP_NOTCONTAINS)
 			sift_cfs_invert(dense, nn);
 	}
@@ -205,7 +239,7 @@ src_bits(const StrOp *o, const StrSrc *src, uint32 nn, const uint64 *dense_live,
 
 /* The live strings of an FSST chunk, decoded one after the other into one buffer and tested: the memo keeps it with the ranks it holds, for the view of the same granule */
 static void
-fsst_live(SiftStrMemo *m, const StrOp *o, const SiftChunk *c, const SiftFsstChunk *f, const uint64 *live, uint64 *dense)
+fsst_live(SiftStrMemo *m, StrOp *o, const SiftChunk *c, const SiftFsstChunk *f, const uint64 *live, uint64 *dense)
 {
 	const uint32 nn = c->nnonnull,
 				words = (nn + 63) / 64;
@@ -242,7 +276,7 @@ fsst_live(SiftStrMemo *m, const StrOp *o, const SiftChunk *c, const SiftFsstChun
 
 /* FSST: the live strings are decoded and tested, when they are few; else the chunk is decoded to one slab */
 static void
-fsst_bits(SiftStrMemo *m, const StrOp *o, const SiftChunk *c, const uint64 *dense_live, uint64 *dense)
+fsst_bits(SiftStrMemo *m, StrOp *o, const SiftChunk *c, const uint64 *dense_live, uint64 *dense)
 {
 	SiftFsstChunk f;
 	uint32		nn = c->nnonnull;
@@ -268,7 +302,7 @@ fsst_bits(SiftStrMemo *m, const StrOp *o, const SiftChunk *c, const uint64 *dens
 }
 
 static void
-framed_live(const StrOp *o, const SiftChunk *c, const uint64 *live, uint64 *dense)
+framed_live(StrOp *o, const SiftChunk *c, const uint64 *live, uint64 *dense)
 {
 	for (uint32 k = 0; k < c->nnonnull; k += SIFT_FRAME_ROWS)
 	{
@@ -299,7 +333,7 @@ sift_cfstr_bits_live_in(SiftStrMemo *m, const SiftCfiltPred *cp, const SiftChunk
 	const SiftColPred *pr = cp->pred;
 	const SiftColValue *v = &pr->vals[0];
 	const uint32 nn = c->nnonnull;
-	StrOp		o = {.op = pr->op,.lit = v->v.s,.litlen = v->len};
+	StrOp		o = {.op = pr->op,.collid = pr->collid,.utf8_ic = cp->utf8_ic,.worker = sift_arena_scoped(),.lit = v->v.s,.litlen = v->len};
 	StrSrc		src = {0};
 	const uint64 *live = dense_live != NULL && (uint64) live_nn * 8 < nn ? dense_live : NULL;
 
@@ -337,7 +371,7 @@ sift_cfstr_bits_live_in(SiftStrMemo *m, const SiftCfiltPred *cp, const SiftChunk
 			fsst_bits(m, &o, c, live, dense);
 			break;
 	}
-	return true;
+	return !o.unsure;
 }
 
 bool

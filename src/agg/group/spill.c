@@ -535,16 +535,32 @@ group_spill_own(SiftAggGroup *g)
 	}
 }
 
-/* Keep active combining cache sized to work_mem (up to half of set budget) rather than shrinking to 256 KB */
+/*
+ * Memory budget reserved for the resident combining hash tables once spilling starts:
+ * keep the work_mem budget minus the spill partition I/O staging buffers active instead
+ * of shrinking to a fixed 4K-slot cliff, while preserving tight_work_mem ceilings.
+ */
+static uint64
+spill_cache_budget(const SiftAggGroup *g)
+{
+	const uint64 avail = g->budget > g->dist_budget ? g->budget - g->dist_budget : 0;
+	const uint64 io_per_set = Min(Max(avail / 2, (uint64) 2 * 1024 * 1024) / Max(g->nsets, 1),
+								  (uint64) SIFT_SPILL_PARTS * (SIFT_SPILL_STAGE_BYTES + BLCKSZ));
+	const uint64 total_io = (uint64) g->nsets * io_per_set;
+
+	return avail > total_io + (avail / 4) ? avail - total_io : avail / 2;
+}
+
 static uint32
 spill_local_cap(const SiftAggGroup *g)
 {
 	const uint64 per_slot = sizeof(SiftAggSlot64) + 1 + g->stride;
 	const uint64 avail = g->budget > g->dist_budget ? g->budget - g->dist_budget : 0;
-	const uint64 bytes = avail / Max(g->nsets, 1) / 2;
-	const uint64 max_slots = Min(bytes / Max(per_slot, 1), (uint64) (1U << 24));
+	const uint64 cache = spill_cache_budget(g);
+	const uint64 bytes = cache > avail / 2 ? cache / Max(g->nsets, 1) : avail / Max(g->nsets, 1) / 4;
+	const uint64 slots = Max((uint64) SIFT_HT_MIN_SLOTS, Min(bytes / Max(per_slot, 1), (uint64) 1 << 30));
 
-	return pg_prevpower2_32((uint32) Max((uint64) SIFT_HT_MIN_SLOTS, max_slots));
+	return pg_prevpower2_32((uint32) slots);
 }
 
 typedef struct ColdBucket
@@ -768,20 +784,23 @@ arena_full(const SiftAggGroup *g)
 }
 
 /*
- * The tables a spill leaves (SIFT_SPILL_LOCAL_CAP slots each) have room for more groups and hold little: spilling them now would write a few groups at a time, whatever the budget.
- * Groups of wide keys or long strings are not little, however few they are.
+ * Once spilling has begun, the resident hash tables act as work_mem-sized combining caches
+ * (spill_local_cap(g) slots each): flush them as soon as a table fills up or payload outgrows
+ * the combining cache budget, avoiding both the 4K shrink cliff and needless hash-table doubling.
  */
 static bool
 in_local_tables(const SiftAggGroup *g)
 {
+	const uint32 cap = spill_local_cap(g);
+
 	for (int s = 0; s < g->nsets; s++)
 	{
 		const SiftSaltedHT *ht = &g->set[s].ht;
 
-		if (g->set[s].nk > 0 && (ht->capacity > spill_local_cap(g) || ht->count + SIFT_VEC_LEN > ht->grow_at))
+		if (g->set[s].nk > 0 && (ht->capacity > cap || ht->count + SIFT_VEC_LEN > ht->grow_at))
 			return false;
 	}
-	return group_payload(g) <= (g->budget - g->dist_budget) / 2 && !arena_full(g);
+	return group_payload(g) <= spill_cache_budget(g) && !arena_full(g);
 }
 
 static bool
@@ -790,14 +809,21 @@ over_budget(const SiftAggGroup *g)
 	return arena_full(g) || group_group_bytes(g) > g->budget - g->dist_budget;
 }
 
-/* MEM[MEM-AGG-02]: SiftAggGroup spill budget check (group_bytes of allocated memory against budget - dist_budget; a spill leaves SIFT_SPILL_LOCAL_CAP slots per set; was count * 65B and the whole table kept) */
+/* MEM[MEM-AGG-02]: SiftAggGroup spill budget check (group_bytes of allocated memory against budget - dist_budget; a spill retains a work_mem-proportional combining cache minus spill I/O buffers) */
 void
 group_spill_if_over(SiftAggGroup *g)
 {
 	bool		has_ht = false;
 
 	group_mem_check(g, false);
-	if (g->frozen || group_rows_sorting(g) || !over_budget(g) || (g->spilled && in_local_tables(g)))
+	if (g->frozen || group_rows_sorting(g))
+		return;
+	if (g->spilled)
+	{
+		if (in_local_tables(g))
+			return;
+	}
+	else if (!over_budget(g))
 		return;
 	for (int s = 0; s < g->nsets; s++)
 		has_ht |= g->set[s].nk > 0;

@@ -506,27 +506,7 @@ grouped_slice(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *keyvec, Si
 	if (group_dist_tiers(g))
 		for (int f = 0; f < g->nfused; f++)
 			group_dist_fused_group(g, set, f, argvec, n);
-	for (int j = 0; j < g->spec->naggs; j++)
-	{
-		if (group_dist_tiers(g) && g->dslot[j] >= 0 && sift_agg_distinct_fusable(&g->spec->agg[j]))
-			continue;
-		if (g->spec->agg[j].kind == SAGG_COUNT_STAR && g->spec->agg[j].fclause == 0)
-		{
-			for (uint16 k = 0; k < n; k++)
-				((AggAcc *) (sift_ht_ext(&set->ht, g->slots[k]) + g->off[j]))->n++;
-			continue;
-		}
-		if (group_is_gen(&g->spec->agg[j]))
-		{
-			for (uint16 k = 0; k < n; k++)
-				if (group_row_takes(g, &g->spec->agg[j], g->sel[k]))
-					agg_gen_fold(g->gen, j, (AggAcc *) (sift_ht_ext(&set->ht, g->slots[k]) + g->off[j]), argvec, g->sel[k]);
-			continue;
-		}
-		for (uint16 k = 0; k < n; k++)
-			if (group_row_takes(g, &g->spec->agg[j], g->sel[k]))
-				fold_row(g, &g->spec->agg[j], (AggAcc *) (sift_ht_ext(&set->ht, g->slots[k]) + g->off[j]), argvec[j], argvec[g->spec->naggs + j], g->sel[k]);
-	}
+	group_gid_fold_slice(g, set, n, argvec);
 }
 
 static void

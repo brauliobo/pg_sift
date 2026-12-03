@@ -159,7 +159,7 @@ tournament_keys_ok(const SiftAggTopNSpec *spec)
 	for (int k = 0; k < spec->nkeys; k++)
 		if (!int_order_type(spec->key[k].typid))
 			return false;
-	return !spec->is_table;
+	return true;
 }
 
 /* The external parameter a count is: bare, or under the implicit cast to int8 of an int2 or int4 one (PREPARE q(int) .. LIMIT $1) */
@@ -374,10 +374,10 @@ leading_key_clustered(const TopNPlan *p)
 static double
 index_walk_rows(TopNPlan *p, double k)
 {
-	const SiftOrderOps *order = sift_store_ops_for_oid(p->spec.indexoid, false)->order;
+	const SiftOrderOps *order = p->spec.is_table ? NULL : sift_store_ops_for_oid(p->spec.indexoid, false)->order;
 	SiftAggSpec	walk;
 
-	if (order->walk_rows == NULL || p->quals != NIL || k <= 0 || k > SIFT_TOURN_MAX_K || p->spec.with_ties)
+	if (order == NULL || order->walk_rows == NULL || p->quals != NIL || k <= 0 || k > SIFT_TOURN_MAX_K || p->spec.with_ties)
 		return -1;
 	walk = (SiftAggSpec) {.relid = p->spec.indexoid,.rows = true,.nkeys = p->spec.nkeys,.key = p->spec.key,.topk = (uint32) k,.ntopk = p->spec.nkeys,
 		.topk_item[0] = {.sortop = p->spec.sortop[0],.collid = p->spec.collation[0],.nulls_first = p->spec.order[0].nulls_first}};
@@ -395,10 +395,10 @@ index_total(TopNPlan *p, double k, double page)
 	Cost		open,
 				scan;
 
-	sift_agg_scan_price(p->root, p->rel, p->index, 0, &open, &scan);
+	p->spec.is_table ? sift_agg_source_scan_price(p->root, p->rel, p->src, 0, &open, &scan) : sift_agg_scan_price(p->root, p->rel, p->index, 0, &open, &scan);
 	if (walked >= 0)
 		return open + (sift_agg_fetch_cost(false) + cpu_operator_cost) * Min(walked, p->rel->tuples) + cpu_tuple_cost * k;
-	if (!p->spec.with_ties && !ordered && sift_agg_gpu_topn_forced(&p->spec))
+	if (!p->spec.is_table && !p->spec.with_ties && !ordered && sift_agg_gpu_topn_forced(&p->spec))
 		return open + cpu_tuple_cost * k;
 	return open + (scan - open) * read / Max(p->rel->tuples, 1.0) + cpu_tuple_cost * k + cpu_operator_cost * read * (p->spec.nkeys + list_length(p->quals)) +
 		sift_agg_topk_offset_cost(ordered ? Min(k, p->rel->rows) : p->rel->rows, k, page);
@@ -825,7 +825,7 @@ topn_device(TopNState *st, EState *estate, Relation index, SiftAggInput *in)
 	Relation	heap;
 	bool		taken;
 
-	if (st->spec->with_ties || st->src.device == NULL || st->spec->nkeys != 1)
+	if (st->spec->is_table || st->spec->with_ties || st->src.device == NULL || st->spec->nkeys != 1)
 		return;
 	heap = table_open(index->rd_index->indrelid, AccessShareLock);
 	taken = sift_agg_gpu_topn(st->spec, in, st->quals, heap, index, estate->es_snapshot, leading_key_ordered(st->spec), st->cx, &st->gpu, &dev);
@@ -863,7 +863,8 @@ topn_run(TopNState *st, EState *estate)
 	compiled = sift_agg_vexpr_quals(st->cx, st->quals, st->spec->rti, estate->es_param_list_info, &in, &quals);
 	SIFT_INVARIANT(compiled, "the quals of the Top-N scan of relation %u are not compiled", st->spec->indexoid);
 	st->ran = true;
-	topn_open = tournament_keys_ok(st->spec) ? sift_store_ops_for_oid(st->spec->indexoid, false)->order->topn_open : NULL;
+	topn_open = !tournament_keys_ok(st->spec) ? NULL : st->spec->is_table ? sift_agg_topn_table_open :
+		sift_store_ops_for_oid(st->spec->indexoid, false)->order->topn_open;
 	opened = topn_open != NULL && tournament_rows(estate->es_param_list_info, st->spec, &st->spec->rows) &&
 		topn_open(estate, st->spec, &in, st->quals == NIL ? NULL : &quals, st->quals, &st->src);
 	if (!opened)

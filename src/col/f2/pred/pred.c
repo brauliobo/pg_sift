@@ -4,6 +4,8 @@
  */
 #include "postgres.h"
 
+#include "mb/pg_wchar.h"
+#include "utils/formatting.h"
 #include "utils/lsyscache.h"
 
 #include "col/f2/pred/pred.h"
@@ -221,20 +223,92 @@ sift_f2_in_str(SiftPredSet *ps, const SiftColPred *p, const char *s, uint32 len)
 	return false;
 }
 
-static bool
-str_contains(const char *s, uint32 len, const char *needle, uint32 nlen)
+static const SiftLikeNeedle *
+pred_needle(SiftPredSet *ps, const SiftColPred *p, bool fold, SiftLikeNeedle *tmp)
 {
-	return nlen == 0 || (len >= nlen && memmem(s, len, needle, nlen) != NULL);
+	if (ps != NULL)
+	{
+		if (!ps->needle_built)
+		{
+			sift_like_needle_borrow(&ps->needle, (const uint8 *) p->vals[0].v.s, p->vals[0].len, fold);
+			ps->needle_built = true;
+		}
+		return &ps->needle;
+	}
+	sift_like_needle_borrow(tmp, (const uint8 *) p->vals[0].v.s, p->vals[0].len, fold);
+	return tmp;
 }
 
-/* ILIKE '%abc%' under the C collation, whose lower() folds the ASCII capitals and no other character: the needle is lower case already, so the string is folded as it is searched */
-static bool
-str_icontains(const char *s, uint32 len, const char *needle, uint32 nlen)
+bool
+sift_f2_collation_ascii_lower(Oid collid)
 {
-	SiftLikeNeedle nd;
+	static Oid	cached_collid = InvalidOid;
+	static bool cached_ok = false;
 
-	sift_like_needle_borrow(&nd, (const uint8 *) needle, nlen, true);
-	return sift_like_test(&nd, (const uint8 *) s, len) == SIFT_LIKE_YES;
+	if (collid == InvalidOid)
+		return false;
+	if (sift_ctype_is_c(collid))
+		return true;
+	if (collid == cached_collid)
+		return cached_ok;
+	if (GetDatabaseEncoding() != PG_UTF8 || !sift_collation_deterministic(collid))
+	{
+		cached_collid = collid;
+		cached_ok = false;
+		return false;
+	}
+	{
+		char	   *low = str_tolower("ABCDEFGHIJKLMNOPQRSTUVWXYZ", 26, collid);
+		bool		ok = strcmp(low, "abcdefghijklmnopqrstuvwxyz") == 0;
+
+		pfree(low);
+		cached_collid = collid;
+		cached_ok = ok;
+		return ok;
+	}
+}
+
+bool
+sift_f2_icontains_utf8(Oid collid, const SiftLikeNeedle *nd, const char *s, uint32 len)
+{
+	char	   *low;
+	size_t		llen;
+	bool		hit;
+
+	if (nd->len == 0)
+		return true;
+	low = str_tolower(s, len, collid);
+	llen = strlen(low);
+	hit = llen >= nd->len && memmem(low, llen, nd->bytes, nd->len) != NULL;
+	pfree(low);
+	return hit;
+}
+
+static bool
+str_contains(SiftPredSet *ps, const SiftColPred *p, const char *s, uint32 len)
+{
+	SiftLikeNeedle tmp;
+	const SiftLikeNeedle *nd = pred_needle(ps, p, false, &tmp);
+
+	return nd->len == 0 || sift_like_find(nd, (const uint8 *) s, len) >= 0;
+}
+
+/* ILIKE '%abc%' under C or UTF-8 ASCII-lowering collations: needle is cached once in ps and folded ASCII is searched with exact str_tolower fallback on MAYBE rows */
+static bool
+str_icontains(SiftPredSet *ps, const SiftColPred *p, const char *s, uint32 len)
+{
+	SiftLikeNeedle tmp;
+	const SiftLikeNeedle *nd = pred_needle(ps, p, true, &tmp);
+
+	if (p->collid == InvalidOid || sift_ctype_is_c(p->collid))
+		return sift_like_find(nd, (const uint8 *) s, len) >= 0;
+	{
+		SiftLikeVerdict lv = sift_like_test(nd, (const uint8 *) s, len);
+
+		if (lv != SIFT_LIKE_MAYBE)
+			return lv == SIFT_LIKE_YES;
+		return sift_f2_icontains_utf8(p->collid, nd, s, len);
+	}
 }
 
 bool
@@ -255,11 +329,11 @@ sift_f2_str_pred_in(SiftPredSet *ps, const SiftColPred *p, const char *s, uint32
 		case SIFT_COLOP_SUFFIX:
 			return len >= v->len && memcmp(s + len - v->len, v->v.s, v->len) == 0;
 		case SIFT_COLOP_CONTAINS:
-			return str_contains(s, len, v->v.s, v->len);
+			return str_contains(ps, p, s, len);
 		case SIFT_COLOP_ICONTAINS:
-			return str_icontains(s, len, v->v.s, v->len);
+			return str_icontains(ps, p, s, len);
 		case SIFT_COLOP_NOTCONTAINS:
-			return !str_contains(s, len, v->v.s, v->len);
+			return !str_contains(ps, p, s, len);
 		case SIFT_COLOP_IN:
 		case SIFT_COLOP_NOTIN:
 			return sift_f2_in_str(ps, p, s, len) == (p->op == SIFT_COLOP_IN);
@@ -325,7 +399,7 @@ sift_f2_str_verdict_in(SiftPredSet *ps, const SiftColPred *p, const char *s, uin
 		case SIFT_COLOP_ARR_CONTAINS:
 			return sift_f2_arr_match((SiftArrQuery *) p->vals[0].v.s, (const uint8 *) s, len, p->op == SIFT_COLOP_ARR_CONTAINS);
 		default:
-			return sift_f2_str_pred(p, s, len) ? SIFT_LIKE_YES : SIFT_LIKE_NO;
+			return sift_f2_str_pred_in(ps, p, s, len) ? SIFT_LIKE_YES : SIFT_LIKE_NO;
 	}
 }
 
@@ -335,7 +409,7 @@ sift_f2_str_verdict(const SiftColPred *p, const char *s, uint32 len)
 	return sift_f2_str_verdict_in(NULL, p, s, len);
 }
 
-/* The operators of the hybrid scan the stored bytes decide: an array operator on the head of an array that keeps its image, compared by its bytes or a deterministic collation, a case folded prefix or equality under a collation whose lower() folds the ASCII capitals and no other character */
+/* The operators of the hybrid scan the stored bytes decide: an array operator on the head of an array that keeps its image, compared by its bytes or a deterministic collation, a case folded prefix or equality under a collation whose lower() maps ASCII capitals to ASCII lower case */
 static bool
 ext_decided(const SiftColDef *d, const SiftColPred *p)
 {
@@ -343,17 +417,28 @@ ext_decided(const SiftColDef *d, const SiftColPred *p)
 		return sift_col_def_arrlen_head(d) && !(d->flags & SIFT_COLD_NOIMAGE) && (p->collid == InvalidOid || sift_collation_deterministic(p->collid));
 	if (p->op == SIFT_COLOP_IIN)
 	{
-		if (d->store != SIFT_COLS_STR || sift_col_def_is_wide(d) || d->lane != 0 || (p->collid != InvalidOid && !sift_ctype_is_c(p->collid)))
+		if (d->store != SIFT_COLS_STR || sift_col_def_is_wide(d) || d->lane != 0 || (p->collid != InvalidOid && !sift_f2_collation_ascii_lower(p->collid)))
 			return false;
 		for (int j = 0; j < p->nvals; j++)
 			if (!p->vals[j].isnull && sift_like_has_high((const uint8 *) p->vals[j].v.s, p->vals[j].len))
 				return false;
 		return true;
 	}
-	return d->store == SIFT_COLS_STR && !sift_col_def_is_wide(d) && d->lane == 0 && p->collid != InvalidOid && sift_ctype_is_c(p->collid);
+	return d->store == SIFT_COLS_STR && !sift_col_def_is_wide(d) && d->lane == 0 && p->collid != InvalidOid &&
+		sift_f2_collation_ascii_lower(p->collid) && !sift_like_has_high((const uint8 *) p->vals[0].v.s, p->vals[0].len);
 }
 
-/* A value the leaf holds in a form the test cannot judge (a wide number, the image of an array or a range, a pattern that folds case under a collation other than C, a string the bytes of a collation do not order): the heap decides */
+static bool
+icontains_undecided(const SiftColPred *p)
+{
+	if (p->collid == InvalidOid)
+		return true;
+	if (sift_ctype_is_c(p->collid))
+		return false;
+	return !sift_f2_collation_ascii_lower(p->collid) || sift_like_has_high((const uint8 *) p->vals[0].v.s, p->vals[0].len);
+}
+
+/* A value the leaf holds in a form the test cannot judge (a wide number, the image of an array or a range, a pattern that folds case under a non-ASCII-lowering collation, a string the bytes of a collation do not order): the heap decides */
 bool
 sift_f2_undecided(const SiftColDef *d, const SiftColPred *p)
 {
@@ -364,7 +449,7 @@ sift_f2_undecided(const SiftColDef *d, const SiftColPred *p)
 	if (d->type == SIFT_COLT_OTHER)
 		return p->op != SIFT_COLOP_ISNULL && p->op != SIFT_COLOP_NOTNULL;	/* the image of a datum says whether it is NULL and nothing else */
 	return sift_col_def_is_wide(d) || (d->lane > 0 && !sift_f2_card_lane(d)) || (d->flags & SIFT_COLD_LOSSY) || d->type == SIFT_COLT_VARLENA || d->type == SIFT_COLT_TIMETZ || p->op == SIFT_COLOP_SHAPE ||
-		(p->op == SIFT_COLOP_ICONTAINS && (p->collid == InvalidOid || !sift_ctype_is_c(p->collid))) || (d->store == SIFT_COLS_STR && sift_f2_collation_undecided(p));
+		(p->op == SIFT_COLOP_ICONTAINS && icontains_undecided(p)) || (d->store == SIFT_COLS_STR && sift_f2_collation_undecided(p));
 }
 
 /* a numeric NaN is above every number and equals itself, whatever constant (a number) a comparison holds */

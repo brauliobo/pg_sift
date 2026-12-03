@@ -19,6 +19,7 @@
 
 #include "agg/filter/eval.h"
 #include "agg/vexpr.h"
+#include "agg/vexpr/ext.h"
 #include "core/zoneoff.h"
 #include "core/memtrack.h"
 #include "core/store/ops.h"
@@ -171,7 +172,8 @@ typedef enum Domain
 	DOM_NUM,
 	DOM_DATE,
 	DOM_TS,
-	DOM_TSTZ
+	DOM_TSTZ,
+	DOM_TEXT
 } Domain;
 
 static Domain
@@ -179,33 +181,24 @@ domain_of(Oid typid)
 {
 	switch (getBaseType(typid))
 	{
-		case INT2OID:
-		case INT4OID:
-		case INT8OID:
-			return DOM_INT;
-		case FLOAT4OID:
-		case FLOAT8OID:
-			return DOM_F64;
-		case NUMERICOID:
-			return DOM_NUM;
-		case DATEOID:
-			return DOM_DATE;
-		case TIMESTAMPOID:
-			return DOM_TS;
-		case TIMESTAMPTZOID:
-			return DOM_TSTZ;
-		default:
-			return DOM_NONE;
+		case INT2OID: case INT4OID: case INT8OID: return DOM_INT;
+		case FLOAT4OID: case FLOAT8OID: return DOM_F64;
+		case NUMERICOID: return DOM_NUM;
+		case DATEOID: return DOM_DATE;
+		case TIMESTAMPOID: return DOM_TS;
+		case TIMESTAMPTZOID: return DOM_TSTZ;
+		case TEXTOID: case VARCHAROID: return DOM_TEXT;
+		default: return DOM_NONE;
 	}
 }
 
-/* arithmetic only where PostgreSQL's errors are the machine's: int2 raises "smallint out of range", the date types have their own operators */
+/* arithmetic on integer, float, and numeric domains (int2/float4 use dedicated overflow/rounding flags) */
 static bool
 arithmetic_ok(const Node *arg)
 {
-	const Oid	t = exprType(arg);
+	const Domain d = domain_of(exprType(arg));
 
-	return t != INT2OID && t != FLOAT4OID && (domain_of(t) == DOM_INT || domain_of(t) == DOM_F64 || domain_of(t) == DOM_NUM);
+	return d == DOM_INT || d == DOM_F64 || d == DOM_NUM;
 }
 
 typedef struct Comp
@@ -361,6 +354,14 @@ const_node(Comp *c, Oid typid, int32 typmod, Datum value, bool isnull)
 	}
 	if (typid == NUMERICOID)
 		return numeric_const(c, value, isnull, typmod);
+	if (typid == TEXTOID || typid == VARCHAROID)
+	{
+		if (isnull)
+			return node_new(c, SVX_NULL, SVEC_STRVIEW);
+		n = node_new(c, SVX_CONST, SVEC_STRVIEW);
+		n->ext = vx_ext_str_const(c->keep, value);
+		return n;
+	}
 	if (!sift_agg_vec_type(typid, -1, &t))
 		return NULL;
 	if (isnull)
@@ -440,7 +441,9 @@ var_node(Comp *c, const Var *v)
 	if (v->vartype == BOOLOID)
 		return mask_node(c, v->varattno, NULL);
 	slot = sift_agg_input_add_var(c->in, v);
-	if (slot < 0 && var_type(v) == NUMERICOID)
+	if (slot < 0 && (var_type(v) == TEXTOID || var_type(v) == VARCHAROID))
+		slot = sift_agg_input_add_text(c->in, v);
+	if (slot < 0 && (var_type(v) == NUMERICOID || var_type(v) == JSONBOID))
 		slot = sift_agg_input_add_value(c->in, v);
 	if (slot < 0)
 		return NULL;
@@ -495,7 +498,13 @@ sift_agg_cmp_op_of(const char *name, int *op)
 }
 
 static SiftVexprNode *
-binary_node(Comp *c, const char *name, const Node *l, const Node *r, bool distinct)
+conv_cb(void *comp, const Node *e)
+{
+	return conv((Comp *) comp, e);
+}
+
+static SiftVexprNode *
+binary_node(Comp *c, const char *name, const OpExpr *op, const Node *l, const Node *r, bool distinct)
 {
 	SiftVexprNode *a,
 			   *b,
@@ -510,30 +519,44 @@ binary_node(Comp *c, const char *name, const Node *l, const Node *r, bool distin
 		return NULL;
 	if ((a = conv(c, l)) == NULL || (b = conv(c, r)) == NULL)
 		return NULL;
+	if (dl == DOM_NUM && (a->type == SVEC_DATUM || b->type == SVEC_DATUM))
+	{
+		const Node *la = l,
+				   *ra = r;
+
+		while (IsA(la, RelabelType))
+			la = (const Node *) ((const RelabelType *) la)->arg;
+		while (IsA(ra, RelabelType))
+			ra = (const Node *) ((const RelabelType *) ra)->arg;
+		if (IsA(la, Const))
+			a = numeric_datum(c, ((const Const *) la)->constvalue, ((const Const *) la)->constisnull);
+		if (IsA(ra, Const))
+			b = numeric_datum(c, ((const Const *) ra)->constvalue, ((const Const *) ra)->constisnull);
+	}
 	if (sift_agg_cmp_op_of(name, &cmp))
 	{
-		if (dl == DOM_NUM && (a->type == SVEC_DATUM || b->type == SVEC_DATUM))
-		{
-			const Node *la = l;
-			const Node *ra = r;
-
-			while (IsA(la, RelabelType))
-				la = (const Node *) ((const RelabelType *) la)->arg;
-			while (IsA(ra, RelabelType))
-				ra = (const Node *) ((const RelabelType *) ra)->arg;
-			if (IsA(la, Const))
-				a = numeric_datum(c, ((const Const *) la)->constvalue, ((const Const *) la)->constisnull);
-			if (IsA(ra, Const))
-				b = numeric_datum(c, ((const Const *) ra)->constvalue, ((const Const *) ra)->constisnull);
-		}
 		if (is_bool(a) != is_bool(b) || (is_bool(a) && cmp != SCMP_EQ && cmp != SCMP_NE))
 			return NULL;
 		n = node_args2(c, SVX_CMP, SVEC_BOOL, a, b);
-		n->aux = cmp;
-		n->flag = distinct;
+		if (n != NULL)
+		{
+			n->aux = cmp;
+			n->flag = distinct;
+			n->collid = dl == DOM_TEXT ? op->inputcollid : InvalidOid;
+		}
 		return n;
 	}
-	return node_args2(c, name[0] == '+' ? SVX_ADD : name[0] == '-' ? SVX_SUB : name[0] == '*' ? SVX_MUL : name[0] == '/' ? SVX_DIV : SVX_MOD, a->type, a, b);
+	n = node_args2(c, name[0] == '+' ? SVX_ADD : name[0] == '-' ? SVX_SUB : name[0] == '*' ? SVX_MUL : name[0] == '/' ? SVX_DIV : SVX_MOD, a->type, a, b);
+	if (n != NULL)
+	{
+		Oid			rt = getBaseType(op->opresulttype);
+
+		if (rt == INT2OID)
+			n->flags |= VOP_FLAG_INT2;
+		else if (rt == FLOAT4OID)
+			n->flags |= VOP_FLAG_FLOAT4;
+	}
+	return n;
 }
 
 static SiftVexprNode *
@@ -547,10 +570,19 @@ op_node(Comp *c, const OpExpr *op)
 	if (strcmp(name, "?") == 0)
 		return jsonb_exists_node(c, op->args);
 	if (list_length(op->args) == 2)
-		return binary_node(c, name, linitial(op->args), lsecond(op->args), IsA(op, DistinctExpr));
+	{
+		SiftVexprAstCtx ac = {.cxt = c->cxt,.keep = c->keep,.comp = c,.conv_fn = conv_cb};
+
+		if ((a = vx_ext_op_node(&ac, op, name)) != NULL)
+			return a;
+		return binary_node(c, name, op, linitial(op->args), lsecond(op->args), IsA(op, DistinctExpr));
+	}
 	if (list_length(op->args) != 1 || strcmp(name, "-") != 0 || !arithmetic_ok(linitial(op->args)) || (a = conv(c, linitial(op->args))) == NULL)
 		return NULL;
-	return node_args(c, SVX_NEG, a->type, 1, &a);
+	a = node_args(c, SVX_NEG, a->type, 1, &a);
+	if (a != NULL && getBaseType(op->opresulttype) == INT2OID)
+		a->flags |= VOP_FLAG_INT2;
+	return a;
 }
 
 static SiftVexprNode *
@@ -620,28 +652,6 @@ coalesce_node(Comp *c, const CoalesceExpr *ce)
 	return node_args(c, SVX_COALESCE, args[0] != NULL ? args[0]->type : SVEC_I64, n, args);
 }
 
-static bool
-unit_of(const char *s, int *unit)
-{
-	static const char *const names[] = {"second", "minute", "hour", "day", "week", "month", "quarter", "year"};
-
-	for (int i = 0; i < lengthof(names); i++)
-		if (pg_strcasecmp(s, names[i]) == 0)
-			return (*unit = i, true);
-	return false;
-}
-
-static bool
-field_of(const char *s, int *field)
-{
-	static const char *const names[] = {"year", "quarter", "month", "day", "dow", "isodow", "doy", "hour", "minute", "epoch"};
-
-	for (int i = 0; i < lengthof(names); i++)
-		if (pg_strcasecmp(s, names[i]) == 0)
-			return (*field = i, true);
-	return false;
-}
-
 /* the date a timestamp or timestamptz is made of by the implicit coercion of a date: date_trunc has no date form, so PostgreSQL reads the date as a timestamptz */
 static Node *
 date_coerced(Node *e)
@@ -655,28 +665,70 @@ date_coerced(Node *e)
 	return linitial(f->args);
 }
 
-/* date_trunc(unit, ts) and extract(field, ts): the zone is the session's for a timestamptz and none for the others; date_trunc of a date is that of its midnight */
+static bool
+unit_of(const char *s, int *unit)
+{
+	return vx_ext_unit_of(s, unit);
+}
+
+static bool
+field_of(const char *s, int *field)
+{
+	return vx_ext_field_of(s, field);
+}
+
+Datum
+sift_agg_numeric_from_i128(SiftI128 v, int scale)
+{
+	return vx_ext_numeric_from_i128(v, scale);
+}
+
+/* date_trunc(unit, ts [, tz]) and extract(field, ts): the zone is explicit, session, or none; date_trunc of a date is that of its midnight */
 static SiftVexprNode *
 calendar_node(Comp *c, List *args, bool trunc)
 {
 	char	   *word,
 			   *tz;
-	const bool utc = trunc && list_length(args) == 3 && text_const(lthird(args), &tz) && pg_strcasecmp(tz, "UTC") == 0;
+	const bool	has_tz = trunc && list_length(args) == 3 && text_const(lthird(args), &tz);
+	bool		utc = false;
+	ZoneOff    *exp_zone = NULL;
 	int			which;
 	Domain		d;
 	Node	   *src;
 	SiftVexprNode *a,
 			   *n;
 
-	if ((!utc && list_length(args) != 2) || !text_const(linitial(args), &word) || (trunc ? !unit_of(word, &which) : !field_of(word, &which)))
+	if ((!has_tz && list_length(args) != 2) || !text_const(linitial(args), &word) || (trunc ? !unit_of(word, &which) : !field_of(word, &which)))
 		return NULL;
+	if (has_tz)
+	{
+		if (pg_strcasecmp(tz, "UTC") == 0)
+			utc = true;
+		else
+		{
+			pg_tz	   *tzp = pg_tzset(tz);
+
+			if (tzp == NULL)
+				return NULL;
+			if (zone_is_utc(tzp))
+				utc = true;
+			else
+				exp_zone = zone_open(c->keep, tzp);
+		}
+	}
 	d = domain_of(exprType(lsecond(args)));
-	src = trunc && !utc ? date_coerced(lsecond(args)) : NULL;
+	src = trunc && !has_tz ? date_coerced(lsecond(args)) : NULL;
 	if (!(d == DOM_TS || d == DOM_TSTZ || (!trunc && d == DOM_DATE)) || (a = conv(c, src != NULL ? src : lsecond(args))) == NULL)
 		return NULL;
 	n = node_args(c, trunc ? SVX_DATE_TRUNC : SVX_EXTRACT, trunc ? SVEC_I64 : SVEC_NUM64, 1, &a);
 	n->aux = which;
-	n->zone = d == DOM_TSTZ && !utc ? zone_of(c) : NULL;
+	if (exp_zone != NULL)
+	{
+		n->zone = exp_zone;
+		n->flags |= VOP_FLAG_EXPLICIT_TZ;
+	}
+	else
+		n->zone = d == DOM_TSTZ && !utc ? zone_of(c) : NULL;
 	return n;
 }
 
@@ -781,17 +833,32 @@ func_node(Comp *c, const FuncExpr *f)
 		return jsonb_exists_node(c, f->args);
 	if (strcmp(name, "date_trunc") == 0 || strcmp(name, "extract") == 0)
 		return calendar_node(c, f->args, name[0] == 'd');
+	{
+		SiftVexprAstCtx ac = {.cxt = c->cxt,.keep = c->keep,.comp = c,.conv_fn = conv_cb};
+
+		if ((a = vx_ext_func_node(&ac, f, name)) != NULL)
+			return a;
+	}
 	if (list_length(f->args) != 1)
 		return NULL;
 	d = domain_of(exprType(linitial(f->args)));
 	if (strcmp(name, "abs") == 0 && arithmetic_ok(linitial(f->args)))
-		return (a = conv(c, linitial(f->args))) ? node_args(c, SVX_ABS, a->type, 1, &a) : NULL;
-	if ((d != DOM_INT && !(d == DOM_NUM && strcmp(name, "float8") == 0)) || (a = conv(c, linitial(f->args))) == NULL)
+	{
+		if ((a = conv(c, linitial(f->args))) == NULL)
+			return NULL;
+		a = node_args(c, SVX_ABS, a->type, 1, &a);
+		if (a != NULL && getBaseType(f->funcresulttype) == INT2OID)
+			a->flags |= VOP_FLAG_INT2;
+		return a;
+	}
+	if ((d != DOM_INT && !(d == DOM_NUM && strcmp(name, "float8") == 0) && !(d == DOM_F64 && strcmp(name, "float8") == 0)) || (a = conv(c, linitial(f->args))) == NULL)
 		return NULL;
+	if (strcmp(name, "int4") == 0 && a->type == SVEC_I32)
+		return a;
 	if (strcmp(name, "int8") == 0 && a->type == SVEC_I32)
 		return cast_node(c, SVEC_I64, 0, a);
 	if (strcmp(name, "float8") == 0)
-		return cast_node(c, SVEC_F64, 0, a);
+		return a->type == SVEC_F64 ? a : cast_node(c, SVEC_F64, 0, a);
 	if (strcmp(name, "numeric") == 0 && exprType(linitial(f->args)) != INT2OID)
 		return cast_node(c, a->type == SVEC_I32 ? SVEC_NUM64 : SVEC_NUM128, 0, a);
 	return NULL;
@@ -929,45 +996,4 @@ sift_agg_vexpr_filter(SiftVexprCtx *ctx, const SiftAggVexpr *quals, const SiftAg
 	for (int i = 0; quals != NULL && i < quals->ninsets; i++)
 		left = sift_agg_inset_filter(&quals->inset[i], &b->col[quals->inset[i].slot], b->n, out, left);
 	return left;
-}
-
-Datum
-sift_agg_numeric_from_i128(SiftI128 v, int scale)
-{
-	char		digits[48];
-	char		text[64];
-	bool		neg = v.hi < 0;
-	uint64		hi = (uint64) v.hi,
-				lo = v.lo;
-	int			n = 0;
-
-	if (neg)
-	{
-		lo = ~lo + 1;
-		hi = ~hi + (lo == 0);
-	}
-	while (hi != 0 || lo != 0)
-	{
-		const unsigned __int128 cur = ((unsigned __int128) hi << 64) | lo;
-
-		digits[n++] = (char) ('0' + (int) (cur % 10));
-		hi = (uint64) ((cur / 10) >> 64);
-		lo = (uint64) (cur / 10);
-	}
-	while (n <= scale)
-		digits[n++] = '0';
-	{
-		int			o = 0;
-
-		if (neg)
-			text[o++] = '-';
-		for (int i = n - 1; i >= 0; i--)
-		{
-			text[o++] = digits[i];
-			if (i == scale && scale > 0)
-				text[o++] = '.';
-		}
-		text[o] = '\0';
-	}
-	return DirectFunctionCall3(numeric_in, CStringGetDatum(text), ObjectIdGetDatum(InvalidOid), Int32GetDatum(-1));
 }

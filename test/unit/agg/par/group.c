@@ -90,12 +90,117 @@ test_wide_sums_128bit_carry(void)
 	pgshim_reset();
 }
 
+static void
+test_null_keys_and_minmax_semantics(void)
+{
+	/* Key 0: int, Key 1: text, Key 2: hidden key_nulls mask.
+	 * Sums: [0]=COUNT(col), [1..2]=MIN(i64), [3..4]=MAX(i64), [5..6]=MIN(f64), [7..8]=MAX(f64). */
+	const SiftParGroupSpec sp = {
+		.nk = 3,
+		.strs = (1u << 1),
+		.nsum = 9,
+		.min_i64 = (1u << 1),
+		.max_i64 = (1u << 3),
+		.min_f64 = (1u << 5),
+		.max_f64 = (1u << 7),
+		.str_nulls_last = true,
+	};
+	const SiftParGroupHooks hooks = {.fill = noop_fill,.emit = noop_emit};
+	SiftParArenas *ar = sift_par_arenas_create(CurrentMemoryContext, 2, 64 << 10, 1 << 20, 64 << 10);
+	SiftErr		err = {0};
+	SiftParGroup *g = sift_par_group_create(ar, &sp, false, UINT64_MAX, &hooks, &err);
+	SiftCompact *c;
+	const double f_neg = -2.5,
+				f_pos = 7.25;
+	uint64		b_neg,
+				b_pos;
+	SiftParGroupRow r = {0},
+				got_null = {0},
+				got_val = {0};
+	int			nfound = 0;
+
+	memcpy(&b_neg, &f_neg, sizeof(b_neg));
+	memcpy(&b_pos, &f_pos, sizeof(b_pos));
+	SIFT_CHECK(g != NULL);
+	c = &g->w[0].local;
+
+	/* Group A: (NULL int, NULL text) with 2 NULL-arg rows + 1 non-NULL row */
+	r.count = 1;
+	r.key[0] = 0;
+	r.str[1] = (SiftStrRef) {NULL, SIFT_STR_NULL};
+	r.key[2] = 1;				/* bit 0 set: key 0 is NULL */
+	SIFT_CHECK(pgk_add(c, &sp, &r, NULL));
+	r.sum[0] = 1;
+	r.sum[1] = 1;
+	r.sum[2] = (uint64) (int64) -15;
+	r.sum[3] = 1;
+	r.sum[4] = (uint64) (int64) -15;
+	r.sum[5] = 1;
+	r.sum[6] = b_pos;
+	r.sum[7] = 1;
+	r.sum[8] = b_pos;
+	SIFT_CHECK(pgk_add(c, &sp, &r, NULL));
+	r.sum[2] = (uint64) (int64) 40;
+	r.sum[4] = (uint64) (int64) 40;
+	r.sum[6] = b_neg;
+	r.sum[8] = b_neg;
+	SIFT_CHECK(pgk_add(c, &sp, &r, NULL));
+
+	/* Group B: (0 int, "k" text) with only NULL aggregate inputs -> has_val stays 0 */
+	memset(&r, 0, sizeof(r));
+	r.count = 1;
+	r.key[0] = 0;
+	r.str[1] = (SiftStrRef) {(const uint8 *) "k", 1};
+	r.key[2] = 0;
+	SIFT_CHECK(pgk_add(c, &sp, &r, NULL));
+	SIFT_CHECK(pgk_add(c, &sp, &r, NULL));
+
+	for (uint64 i = 0; i < c->cap; i++)
+	{
+		const uint64 *s = c->tab + i * c->sw;
+		SiftParGroupRow tmp = {0};
+
+		if (cmp_count(c, s) == 0)
+			continue;
+		pgk_slot_row(c, &sp, s, &tmp);
+		nfound++;
+		if (tmp.key[2] == 1)
+			got_null = tmp;
+		else
+			got_val = tmp;
+	}
+	SIFT_CHECKF(nfound == 2, "expected 2 groups (NULL vs 0), got %d", nfound);
+	SIFT_CHECK(got_null.count == 3 && got_null.sum[0] == 2);
+	SIFT_CHECK(got_null.str[1].len == SIFT_STR_NULL);
+	SIFT_CHECK(got_null.sum[1] == 1 && (int64) got_null.sum[2] == -15);
+	SIFT_CHECK(got_null.sum[3] == 1 && (int64) got_null.sum[4] == 40);
+	SIFT_CHECK(got_null.sum[5] == 1 && got_null.sum[6] == b_neg);
+	SIFT_CHECK(got_null.sum[7] == 1 && got_null.sum[8] == b_pos);
+	SIFT_CHECK(got_val.count == 2 && got_val.sum[0] == 0);
+	SIFT_CHECK(got_val.sum[1] == 0 && got_val.sum[3] == 0 && got_val.sum[5] == 0 && got_val.sum[7] == 0);
+	/* Verify str_nulls_last ordering: non-NULL string sorts before SIFT_STR_NULL */
+	SIFT_CHECK(pgk_cmp(&sp, &got_val, &got_null) < 0 || got_val.key[0] == got_null.key[0]);
+	{
+		SiftParGroupSpec sp_str = {.nk = 1,.strs = 1,.str_nulls_last = true};
+		SiftParGroupRow a = {0},
+					b = {0};
+
+		a.str[0] = (SiftStrRef) {(const uint8 *) "z", 1};
+		b.str[0] = (SiftStrRef) {NULL, SIFT_STR_NULL};
+		SIFT_CHECK(pgk_cmp(&sp_str, &a, &b) < 0);
+		SIFT_CHECK(pgk_cmp(&sp_str, &b, &a) > 0);
+		SIFT_CHECK(pgk_cmp(&sp_str, &b, &b) == 0);
+	}
+	pgshim_reset();
+}
+
 int
 main(void)
 {
 	pgshim_keep();
 	test_single_text_key_64bit_count();
 	test_wide_sums_128bit_carry();
+	test_null_keys_and_minmax_semantics();
 	par_host_before_shmem_exit();
 	par_host_proc_exit();
 	return sift_check_summary();

@@ -7,6 +7,7 @@
 #include "utils/builtins.h"
 #include "utils/memutils.h"
 
+#include "agg/kern/int.h"
 #include "agg/kern/kern.h"
 #include "agg/datum.h"
 #include "agg/group/cmp.h"
@@ -335,6 +336,7 @@ group_compact_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVe
 	SiftCompact *c = set->cmp;
 	uint64		budget;
 	uint16		n;
+	uint64	   *cslots[SIFT_VEC_LEN];
 
 	if (c == NULL)
 	{
@@ -365,24 +367,42 @@ group_compact_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVe
 		return true;
 	}
 	key_rows(c, g, set, keyvec, n);
-	for (uint16 k = 0; k < n; k++)
+	/* Only batch slot pointers when cmp_find cannot grow and relocate c->tab mid-batch */
+	if (n >= 16 && !c->has_gid && c->nsum > 0 && c->count + n < c->cap / 2)
 	{
-		const uint64 *key = c->rowk != NULL ? c->rowk + (size_t) k * c->kw : g->ikey[k].u64;
-		uint64	   *s;
-
-		if (k + CMP_AHEAD < n)
-			__builtin_prefetch(c->tab + (g->hash[k + CMP_AHEAD] & c->mask) * c->sw, 1);
-		s = c->kw == 1 && g->ikey[k].i64[1] != 0 ? c->null_group : cmp_find(c, g->hash[k], key);
-		if (c->has_gid)
+		for (uint16 k = 0; k < n; k++)
 		{
-			if (cmp_count(c, s) == 0)
-				s[c->gidw] = c->ngid++;
-			g->gid[k] = (uint32) s[c->gidw];
+			const uint64 *key = c->rowk != NULL ? c->rowk + (size_t) k * c->kw : g->ikey[k].u64;
+
+			if (k + CMP_AHEAD < n)
+				__builtin_prefetch(c->tab + (g->hash[k + CMP_AHEAD] & c->mask) * c->sw, 1);
+			cslots[k] = c->kw == 1 && g->ikey[k].i64[1] != 0 ? c->null_group : cmp_find(c, g->hash[k], key);
+			/* Mark slot occupied immediately so subsequent cmp_find probes see newly inserted keys */
+			cmp_count_up(c, cslots[k]);
 		}
-		cmp_count_up(c, s);
-		for (int j = 0; j < g->spec->naggs; j++)
-			if (c->word[j] >= 0)
-				state_fold(g, &g->spec->agg[j], s + c->word[j], argvec[j], g->sel[k]);
+		group_compact_gid_fold(c, g, cslots, n, argvec);
+	}
+	else
+	{
+		for (uint16 k = 0; k < n; k++)
+		{
+			const uint64 *key = c->rowk != NULL ? c->rowk + (size_t) k * c->kw : g->ikey[k].u64;
+			uint64	   *s;
+
+			if (k + CMP_AHEAD < n)
+				__builtin_prefetch(c->tab + (g->hash[k + CMP_AHEAD] & c->mask) * c->sw, 1);
+			s = c->kw == 1 && g->ikey[k].i64[1] != 0 ? c->null_group : cmp_find(c, g->hash[k], key);
+			if (c->has_gid)
+			{
+				if (cmp_count(c, s) == 0)
+					s[c->gidw] = c->ngid++;
+				g->gid[k] = (uint32) s[c->gidw];
+			}
+			cmp_count_up(c, s);
+			for (int j = 0; j < g->spec->naggs; j++)
+				if (c->word[j] >= 0)
+					state_fold(g, &g->spec->agg[j], s + c->word[j], argvec[j], g->sel[k]);
+		}
 	}
 	c->rows += n;
 	if (c->has_gid)

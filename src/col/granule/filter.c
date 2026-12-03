@@ -15,6 +15,7 @@
 #include "col/like/simd.h"
 #include "core/par/arena.h"
 #include "core/cmp.h"
+#include "core/compat.h"
 #include "core/f2/bitscatter.h"
 #include "core/popcount.h"
 #include "port/pg_bitutils.h"
@@ -150,9 +151,33 @@ sift_dict_pred_prepare(const SiftColPred *p, uint32 n, const uint32 *off, const 
 		case SIFT_COLOP_ICONTAINS:
 			{
 				SiftLikeNeedle nd;
+				bool		worker = sift_arena_scoped();
+				bool		utf8_ic = p->op == SIFT_COLOP_ICONTAINS && p->collid != InvalidOid && (worker || !sift_ctype_is_c(p->collid));
+				uint64	   *maybe = utf8_ic ? sift_alloc0((r->nwords64 + 1) * sizeof(uint64)) : NULL;
 
 				sift_like_needle_borrow(&nd, (const uint8 *) v->v.s, v->len, p->op == SIFT_COLOP_ICONTAINS);
-				sift_like_dict(&nd, n, off, (const uint8 *) bytes, r->bits, NULL);
+				sift_like_dict(&nd, n, off, (const uint8 *) bytes, r->bits, maybe);
+				if (maybe != NULL)
+				{
+					if (worker)
+					{
+						for (uint32 w = 0; w < r->nwords64; w++)
+							r->n_maybe += sift_pc64(maybe[w]);
+						r->maybe_bits = maybe;
+					}
+					else
+					{
+						for (uint32 w = 0; w < r->nwords64; w++)
+							for (uint64 mb = maybe[w]; mb != 0; mb &= mb - 1)
+							{
+								uint32		c = (w << 6) + (uint32) __builtin_ctzll(mb);
+
+								if (sift_f2_icontains_utf8(p->collid, &nd, bytes + off[c], off[c + 1] - off[c]))
+									set_codes(r, c, c + 1);
+							}
+						sift_free(maybe);
+					}
+				}
 			}
 			break;
 		case SIFT_COLOP_IPREFIX:
@@ -250,6 +275,7 @@ sift_cfilt_compile(SiftCfiltPred *cp, const SiftColDef *def, const SiftColPred *
 		return true;
 	}
 	cp->str = def->store == SIFT_COLS_STR && p->op != SIFT_COLOP_SHAPE;
+	cp->utf8_ic = cp->str && p->op == SIFT_COLOP_ICONTAINS && p->collid != InvalidOid && !sift_ctype_is_c(p->collid);
 	return cp->str;
 }
 
