@@ -117,6 +117,7 @@ extern void sift_tiered_finalize(AggAcc *acc);
 /*
  * Emits all distinct uint64 values held in Tier 0/1/2 of acc via fn(arg, val),
  * frees any slab/bitset block held by acc, and resets acc to {n=0, v0=0, v1=0, aux=has_nan}.
+ * A drained acc (n=0) holds nothing: draining it again leaves it as it is, its NaN included.
  * Note: TIER_SPILLABLE groups have their values in *gflat_ptr (flushed separately).
  */
 extern void sift_tiered_drain_acc(SiftTieredSet *ts, AggAcc *acc, SiftTieredEmitFn fn, void *arg);

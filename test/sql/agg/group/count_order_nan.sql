@@ -13,7 +13,8 @@ SET sift.agg_force = on;
 SET max_parallel_workers_per_gather = 0;
 \ir test/common/sql/agg/base.sql
 
--- 5000 groups of 60 rows, six of them with a NULL column: ORDER BY count(col) reads past the groups whose row count beats the bar
+-- 5000 groups of 60 rows, six of them with a NULL column: ORDER BY count(col) reads past the groups whose row count beats the bar. The five groups of set_id % 1000 = 1 are all NaN,
+-- which count(value_num) counts: with every other group halved they are the winners of a descending count
 CREATE TABLE events (id int, set_id int, counter_a int, value_num numeric(12,2), counter_b int) WITH (autovacuum_enabled = false);
 INSERT INTO events SELECT i, i % 5000, CASE WHEN i % 5000 % 997 = 3 THEN NULL ELSE i END,
 	CASE WHEN i % 1000 = 1 THEN 'NaN' ELSE (i % 20000) / 4.0 END, i
@@ -24,7 +25,8 @@ VACUUM (FREEZE, ANALYZE) events;
 SELECT label, pushed(q) AS scan, runq(q, true) = runq(q, false) AS same FROM (VALUES
 	('count(col) ascending', 'SELECT set_id, count(counter_a) AS c FROM events GROUP BY set_id ORDER BY count(counter_a), set_id LIMIT 3'),
 	('count(col) descending', 'SELECT set_id, count(counter_a) AS c FROM events GROUP BY set_id ORDER BY count(counter_a) DESC, set_id LIMIT 3'),
-	('count(*) ascending', 'SELECT set_id, count(*) AS c FROM events WHERE counter_a IS NOT NULL OR set_id % 2 = 0 GROUP BY set_id ORDER BY count(*), set_id LIMIT 3')
+	('count(*) ascending', 'SELECT set_id, count(*) AS c FROM events WHERE counter_a IS NOT NULL OR set_id % 2 = 0 GROUP BY set_id ORDER BY count(*), set_id LIMIT 3'),
+	('count(numeric) descending, NaN winners', 'SELECT set_id, count(value_num) AS c FROM events WHERE counter_b / 5000 % 2 = 0 OR set_id % 1000 = 1 GROUP BY set_id ORDER BY count(value_num) DESC, set_id LIMIT 3')
 ) v(label, q);
 
 SET work_mem = '64kB';

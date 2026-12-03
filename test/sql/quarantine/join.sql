@@ -47,6 +47,28 @@ REINDEX INDEX ev_col;
 SELECT count(*) AS listed_after_reindex FROM sift.quarantine;
 SELECT n, sift_helpers.answer(sql, true) = sift_helpers.answer(sql, false) AS same_after FROM shapes ORDER BY n;
 
+-- a star join that reads a dimension of a plain sequential scan from the leaves of its sift_col index: once the index is out of service the dimension is read from its scan,
+-- the statement is not refused for ever (40001)
+CREATE FUNCTION leaf_reads(q text) RETURNS int LANGUAGE plpgsql AS $$
+DECLARE p jsonb;
+BEGIN
+	EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF, FORMAT JSON) ' || q INTO p;
+	RETURN coalesce(jsonb_path_query_first(p, '$.**."Parent Index Leaf Reads"')::text::int, 0);
+END $$;
+\set star 'SELECT dim.a, count(*), sum(ev.v) FROM ev JOIN dim ON dim.k = ev.k GROUP BY 1 ORDER BY 1'
+SET enable_indexscan = off;
+SET enable_bitmapscan = off;
+SELECT leaf_reads(:'star') > 0 AS leaves_read, sift_helpers.answer(:'star', true) = sift_helpers.answer(:'star', false) AS same_leaves;
+SELECT count(*) > 0 AS poked FROM (SELECT sift._test_poke('dim_col', b, 8176, 9, 2) FROM generate_series(2, least(4, pg_relation_size('dim_col') / 8192 - 1)) b) p;
+SELECT expect($$ SELECT count(*) FROM dim WHERE a = 3 $$) AS detecting_statement;
+SELECT index FROM sift.quarantine;
+SELECT expect(:'star') AS star_statement, leaf_reads(:'star') AS leaf_reads_out;
+SELECT sift_helpers.answer(:'star', true) = sift_helpers.answer(:'star', false) AS same_leaves_out;
+RESET enable_indexscan;
+RESET enable_bitmapscan;
+REINDEX INDEX dim_col;
+DROP FUNCTION leaf_reads(text);
+
 DROP TABLE ev, dim, shapes;
 DROP FUNCTION expect(text);
 DROP EXTENSION pg_sift_helpers;
