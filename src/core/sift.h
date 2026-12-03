@@ -254,6 +254,7 @@ extern void sift_relopt_alias_notice(const char *old, const char *new);
 extern void sift_relopt_removed_notice(const char *name);
 
 #ifdef SIFT_TESTING
+extern PGDLLIMPORT int sift_test_segfmt;
 extern void sift_leak_test_init(void);
 extern void sift_memcensus_init(void);
 extern void sift_handler_test_gucs(void);

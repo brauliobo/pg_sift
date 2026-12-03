@@ -146,44 +146,55 @@ terms_have_pos(const SiftTermFreq *t, int nterms)
 static inline uint16
 term_pos_len(const SiftTermFreq *t)
 {
-	return (t->pos != NULL && t->poslen <= PG_UINT16_MAX) ? (uint16) t->poslen : 0;
+	return (t->pos != NULL && t->poslen <= WBUF_POS_LEN_MASK) ? (uint16) t->poslen : 0;
 }
 
 static bool
-terms_pos_inlineable(const SiftTermFreq *t, int nterms)
+terms_pos_inlineable(const SiftTermFreq *t, int nterms, int nfields)
 {
+	const Size	max_rec = SIFT_PAGE_PAYLOAD - sizeof(SiftWbufFieldHeaderData);
+
 	for (int i = 0; i < nterms; i++)
-		if (t[i].pos != NULL && t[i].poslen > PG_UINT16_MAX)
+		if (t[i].pos != NULL &&
+			(t[i].poslen > WBUF_POS_LEN_MASK ||
+			 RECSIZE_POS(1, t[i].len, nfields, t[i].poslen, false) > max_rec))
 			return false;
 	return terms_have_pos(t, nterms);
 }
 
 /* Largest n whose piece of terms[0..n) fits room; -1 when not even an empty piece does */
 static int
-fit(Size room, const SiftTermFreq *t, int nterms, int nfields, bool store_pos, int *termbytes, uint32 *posbytes)
+fit(Size room, const SiftTermFreq *t, int nterms, int nfields, bool store_pos,
+	int *termbytes, uint32 *posbytes, bool *has_empty)
 {
 	int			n = 0,
 				tb = 0;
 	uint32		pb = 0;
+	bool		empty = false;
 
 	*termbytes = 0;
 	*posbytes = 0;
-	if ((store_pos ? RECSIZE_POS(0, 0, nfields, 0) : RECSIZE(0, 0, nfields)) > room)
+	*has_empty = false;
+	if ((store_pos ? RECSIZE_POS(0, 0, nfields, 0, false) : RECSIZE(0, 0, nfields)) > room)
 		return -1;
 	while (n < nterms)
 	{
 		int			ntb = tb + t[n].len;
-		uint32		npb = pb + (store_pos ? term_pos_len(&t[n]) : 0);
-		Size		need = store_pos ? RECSIZE_POS(n + 1, ntb, nfields, npb) : RECSIZE(n + 1, ntb, nfields);
+		uint16		pl = store_pos ? term_pos_len(&t[n]) : 0;
+		uint32		npb = pb + pl;
+		bool		nempty = empty || (store_pos && pl == 0);
+		Size		need = store_pos ? RECSIZE_POS(n + 1, ntb, nfields, npb, nempty) : RECSIZE(n + 1, ntb, nfields);
 
-		if (need > room)
+		if (need > room || (store_pos && npb > WBUF_POS_LEN_MASK))
 			break;
 		tb = ntb;
 		pb = npb;
+		empty = nempty;
 		n++;
 	}
 	*termbytes = tb;
 	*posbytes = pb;
+	*has_empty = empty;
 	return n;
 }
 
@@ -209,12 +220,12 @@ edit_fields(SiftPageEdit *edit, uint16 format)
 
 static void
 put_piece(Page page, uint16 format, ItemPointer tid, uint32 dl, const uint16 *fdl, int nfields, bool cont,
-		  const SiftTermFreq *t, int n, int termbytes, bool store_pos, uint32 posbytes)
+		  const SiftTermFreq *t, int n, int termbytes, bool store_pos, uint32 posbytes, bool has_empty)
 {
 	SiftWbufPageHeaderData *ph = WBUFPAGE(page);
 	int			nf = cont ? 0 : nfields;
 	Size		used = SiftPageGetUsed(page),
-				size = store_pos ? RECSIZE_POS(n, termbytes, nf, posbytes) : RECSIZE(n, termbytes, nf);
+				size = store_pos ? RECSIZE_POS(n, termbytes, nf, posbytes, has_empty) : RECSIZE(n, termbytes, nf);
 	SiftWbufDocData *d = (SiftWbufDocData *) (SiftPageGetData(page) + used);
 	uint32	   *hash = (uint32 *) ((char *) (d + 1) + FDL_BYTES(nf));
 	uint8	   *tf = (uint8 *) (hash + n),
@@ -244,18 +255,20 @@ put_piece(Page page, uint16 format, ItemPointer tid, uint32 dl, const uint16 *fd
 	}
 	if (store_pos)
 	{
-		char	   *pbase = (char *) d + RECSIZE(n, termbytes, nf);
-		uint16	   *plen = (uint16 *) (pbase + sizeof(uint32));
-		uint8	   *pdata = (uint8 *) (plen + n);
+		uint16		hdr = (uint16) posbytes | (has_empty ? WBUF_POS_HAS_EMPTY : 0);
+		uint8	   *bmap = (uint8 *) (tb + sizeof(hdr));
+		uint8	   *pdata = bmap + WBUF_POS_BMAP_BYTES(n, has_empty);
 
-		memcpy(pbase, &posbytes, sizeof(posbytes));
+		Assert(posbytes <= WBUF_POS_LEN_MASK);
+		memcpy(tb, &hdr, sizeof(hdr));
 		for (int i = 0; i < n; i++)
 		{
 			uint16		pl = term_pos_len(&t[i]);
 
-			plen[i] = pl;
 			if (pl > 0)
 			{
+				if (has_empty)
+					bmap[i >> 3] |= (uint8) (1U << (i & 7));
 				memcpy(pdata, t[i].pos, pl);
 				pdata += pl;
 			}
@@ -281,6 +294,7 @@ typedef struct PieceArg
 	int			termbytes;
 	bool		store_pos;
 	uint32		posbytes;
+	bool		has_empty;
 	bool		spans;			/* the doc goes on in the next page */
 	uint16		format;
 	bool		place;			/* the piece goes on the page being left */
@@ -312,7 +326,7 @@ fill_piece(Page cp, Page np, void *arg)
 
 	if (a->place)
 	{
-		put_piece(cp, a->format, a->tid, a->dl, a->fdl, a->nfields, a->cont, a->t, a->n, a->termbytes, a->store_pos, a->posbytes);
+		put_piece(cp, a->format, a->tid, a->dl, a->fdl, a->nfields, a->cont, a->t, a->n, a->termbytes, a->store_pos, a->posbytes, a->has_empty);
 		if (a->spans)
 			WBUFPAGE(cp)->flags |= SIFT_WBUFPAGE_SPANS;
 	}
@@ -335,7 +349,8 @@ write_doc(Relation index, WbufHint *h, int lane, Buffer cur, ItemPointer tid, co
 {
 	bool		crossed = false,
 				first = true,
-				store_pos = h->format >= SIFT_WBUF_FORMAT_POS && terms_pos_inlineable(t, nterms);
+				store_pos = h->format >= SIFT_WBUF_FORMAT_POS && terms_pos_inlineable(t, nterms, nfields),
+				whole_empty = false;
 	int			i = 0,
 				whole_bytes = 0;
 	uint32		whole_pos = 0;
@@ -344,14 +359,20 @@ write_doc(Relation index, WbufHint *h, int lane, Buffer cur, ItemPointer tid, co
 	{
 		whole_bytes += t[k].len;
 		if (store_pos)
-			whole_pos += term_pos_len(&t[k]);
+		{
+			uint16		pl = term_pos_len(&t[k]);
+
+			whole_pos += pl;
+			whole_empty |= pl == 0;
+		}
 	}
 	for (;;)
 	{
 		int			rem = nterms - i,
 					tb;
 		uint32		pb;
-		int			n = fit(ROOM(BufferGetPage(cur)), t + i, rem, first ? nfields : 0, store_pos, &tb, &pb);
+		bool		has_empty;
+		int			n = fit(ROOM(BufferGetPage(cur)), t + i, rem, first ? nfields : 0, store_pos, &tb, &pb, &has_empty);
 		bool		place;
 		PieceArg	pa;
 
@@ -361,15 +382,17 @@ write_doc(Relation index, WbufHint *h, int lane, Buffer cur, ItemPointer tid, co
 
 			sift_page_edit_begin(&ed, cur, SIFT_PAGE_DATA_OFFSET + sizeof(SiftWbufPageHeaderData));
 			edit_fields(&ed, h->format);
-			put_piece(ed.page, h->format, tid, dl, fdl, nfields, !first, t + i, n, tb, store_pos, pb);
+			put_piece(ed.page, h->format, tid, dl, fdl, nfields, !first, t + i, n, tb, store_pos, pb, has_empty);
 			sift_page_edit_end(index, &ed, 1);
 			break;
 		}
 		/* STOR[STOR-BM25-05]: wbuf tail-split >=1KiB (uses SIFT_WBUF_CONT) + VACUUM seal >=8p (vs 1/4 limit) */
 		place = n > 0 && (ROOM(BufferGetPage(cur)) >= WBUF_SPLIT_ROOM ||
-						  !(first && (store_pos ? RECSIZE_POS(nterms, whole_bytes, nfields, whole_pos) :
-									  RECSIZE(nterms, whole_bytes, nfields)) <= SIFT_PAGE_PAYLOAD - hdr_size(h->format)));
-		pa = (PieceArg) {tid, dl, fdl, nfields, !first, t + i, n, tb, store_pos, pb, i + n < nterms, h->format, place};
+						  !(first && (store_pos ? whole_pos <= WBUF_POS_LEN_MASK &&
+									  RECSIZE_POS(nterms, whole_bytes, nfields, whole_pos, whole_empty) <=
+									  SIFT_PAGE_PAYLOAD - hdr_size(h->format) :
+									  RECSIZE(nterms, whole_bytes, nfields) <= SIFT_PAGE_PAYLOAD - hdr_size(h->format))));
+		pa = (PieceArg) {tid, dl, fdl, nfields, !first, t + i, n, tb, store_pos, pb, has_empty, i + n < nterms, h->format, place};
 		if (h->format >= SIFT_WBUF_FORMAT_WIDE)
 			wide_bloom(BufferGetPage(cur), h->format, place ? t + i : NULL, place ? n : 0, pa.wide);
 		cur = sift_lane_link(index, h->gen, h->hdr, lane, cur, hdr_size(h->format), limit_pages(index),
@@ -654,15 +677,16 @@ static bool
 stage_append(Relation index, ItemPointer tid, const SiftTermFreq *terms, int nterms, uint32 dl, const uint16 *fdl, int nfields)
 {
 	WbufStage  *s = stage_for(index);
-	bool		store_pos = new_format(index) >= SIFT_WBUF_FORMAT_POS && terms_pos_inlineable(terms, nterms);
+	bool		store_pos = new_format(index) >= SIFT_WBUF_FORMAT_POS && terms_pos_inlineable(terms, nterms, nfields),
+				has_empty;
 	int			tb;
 	uint32		pb;
 
 	for (int attempt = 0; attempt < 2; attempt++)
 	{
-		if (fit(STAGE_BYTES - stage_bytes(s), terms, nterms, nfields, store_pos, &tb, &pb) == nterms)
+		if (fit(STAGE_BYTES - stage_bytes(s), terms, nterms, nfields, store_pos, &tb, &pb, &has_empty) == nterms)
 		{
-			put_piece(STAGE_PAGE(s), 0, tid, dl, fdl, nfields, false, terms, nterms, tb, store_pos, pb);
+			put_piece(STAGE_PAGE(s), 0, tid, dl, fdl, nfields, false, terms, nterms, tb, store_pos, pb, has_empty);
 			return false;
 		}
 		flush_stage(index, s);

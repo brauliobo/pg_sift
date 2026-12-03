@@ -175,7 +175,7 @@ sift_doctext_writers_busy(Relation index)
  * promotion); a merge hands out the docs of a segment in its own order, with no cursor to read ahead.
  */
 DocText *
-sift_doctext_open(Relation index, bool windowed)
+sift_doctext_open(Relation index, bool settle, bool windowed)
 {
 	SiftAnalyzerConfig cfg;
 	DocText    *d;
@@ -194,7 +194,7 @@ sift_doctext_open(Relation index, bool windowed)
 	sift_analyzer_set_positions(d->an, true);
 	sift_bm25_doc_keys(index, &d->keys, CurrentMemoryContext);
 	d->nblocks = sift_vis_nblocks(d->heap);
-	d->settle = windowed && stages_rows(d->heap) && !TransactionIdIsValid(GetTopTransactionIdIfAny());
+	d->settle = settle && stages_rows(d->heap) && !TransactionIdIsValid(GetTopTransactionIdIfAny());
 	if (windowed && index->rd_index->indnkeyatts == 1 && sift_tbl_is_table(d->heap) && sift_tbl_ops(d->heap)->fetch_order != NULL)
 	{
 		d->wcx = sift_mem_allocset_create(CurrentMemoryContext, "sift doctext window");

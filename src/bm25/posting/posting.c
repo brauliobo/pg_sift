@@ -276,8 +276,8 @@ post_window(MemoryContext mcxt, uint8 **buf, Size *cap, Size bytes)
 	return *buf;
 }
 
-static const uint8 *
-post_group_read(sift_cur *cur, uint64 off, uint32 len)
+static const uint8_t *
+post_group_read(sift_cur *cur, uint64_t off, uint32_t len)
 {
 	SiftPostingCursor *c = (SiftPostingCursor *) ((char *) cur - offsetof(SiftPostingCursor, cur));
 	SiftPostStream *s = c->stream;

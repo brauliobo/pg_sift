@@ -42,6 +42,7 @@ struct SiftWbufReader
 	Size		asmbytescap;
 	Size		asmpos;
 	Size		asmposcap;
+	Size		aposlencap;
 	uint32	   *ahash;
 	uint8	   *atf;
 	uint8	   *alen;
@@ -80,8 +81,9 @@ sift_wbuf_close(SiftWbufReader *r)
 		pfree(r->ahash);
 		pfree(r->atf);
 		pfree(r->alen);
-		pfree(r->aposlen);
 	}
+	if (r->aposlen)
+		pfree(r->aposlen);
 	if (r->aterms)
 		pfree(r->aterms);
 	if (r->apos)
@@ -165,6 +167,89 @@ advance_page(SiftWbufReader *r, bool force)
 	}
 }
 
+static void
+ensure_poslen(SiftWbufReader *r, Size need)
+{
+	if (need <= r->aposlencap)
+		return;
+	r->aposlencap = Min(Max(2 * r->aposlencap, need), MaxAllocSize / sizeof(uint16));
+	/* check-memory: allow bounded to one write-buffer document */
+	r->aposlen = r->aposlen ? repalloc(r->aposlen, r->aposlencap * sizeof(uint16)) :
+		MemoryContextAlloc(r->mcxt, r->aposlencap * sizeof(uint16));
+}
+
+static inline bool
+read_varint_bounded(const uint8 **pp, const uint8 *end, uint64 *out)
+{
+	const uint8 *p = *pp;
+	uint64		v = 0;
+	int			s = 0;
+
+	while (p < end)
+	{
+		uint8		b = *p++;
+
+		v |= (uint64) (b & 0x7f) << s;
+		if ((b & 0x80) == 0)
+		{
+			*pp = p;
+			*out = v;
+			return true;
+		}
+		s += 7;
+		if (s >= 64)
+			return false;
+	}
+	return false;
+}
+
+/* Decodes self-delimiting varint position record lengths into out (NULL: validate only) */
+static void
+decode_pos_lens(Relation index, const SiftWbufDocData *d, uint16 *out)
+{
+	uint16		hdr = rec_pos_hdr(d);
+	bool		has_empty = (hdr & WBUF_POS_HAS_EMPTY) != 0;
+	uint32		pb = hdr & WBUF_POS_LEN_MASK;
+	const uint8 *bmap = (const uint8 *) (REC_POS_BASE(d) + sizeof(uint16));
+	const uint8 *p = bmap + WBUF_POS_BMAP_BYTES(d->nterms, has_empty);
+	const uint8 *end = p + pb;
+
+	for (uint32 i = 0; i < d->nterms; i++)
+	{
+		const uint8 *start;
+		uint64		v0;
+
+		if (has_empty && !((bmap[i >> 3] >> (i & 7)) & 1))
+		{
+			if (out)
+				out[i] = 0;
+			continue;
+		}
+		start = p;
+		if (!read_varint_bounded(&p, end, &v0))
+			corrupt(index, "A write buffer record has a truncated position stream.");
+		if (v0 & 1)
+		{
+			uint64		cnt;
+
+			if (!read_varint_bounded(&p, end, &cnt) || cnt + 1 > (uint64) (end - p))
+				corrupt(index, "A write buffer record has a truncated position count.");
+			for (uint64 j = 0; j <= cnt; j++)
+			{
+				uint64		delta;
+
+				if (!read_varint_bounded(&p, end, &delta))
+					corrupt(index, "A write buffer record has a truncated position delta.");
+			}
+		}
+		if (out)
+			out[i] = (uint16) (p - start);
+	}
+	if (p != end)
+		corrupt(index, "A write buffer record lists %u position bytes but its terms consumed %zu.",
+				pb, (size_t) (p - (end - pb)));
+}
+
 /* The record at r->pos, checked; *size its length */
 static const SiftWbufDocData *
 rec_at(SiftWbufReader *r, Size *size)
@@ -178,29 +263,29 @@ rec_at(SiftWbufReader *r, Size *size)
 	if (REC_NFIELDS(d) > SIFT_MAX_FIELDS)
 		corrupt(r->index, "A write buffer record has the lengths of %u fields.", REC_NFIELDS(d));
 	{
-		Size		base = RECSIZE(d->nterms, d->termbytes, REC_NFIELDS(d));
+		Size		raw = REC_RAW_SIZE(d->nterms, d->termbytes, REC_NFIELDS(d));
+		Size		base = TYPEALIGN(4, raw);
 
-		if (r->pos + base > r->used)
+		if (r->pos + (REC_HAS_POS(d) ? raw : base) > r->used)
 			corrupt(r->index, "A record of %zu bytes at byte %zu overruns the %zu used bytes of a write buffer page.",
 					base, r->pos, r->used);
 		if (REC_HAS_POS(d))
 		{
+			uint16		hdr;
+			bool		has_empty;
 			uint32		pb;
-			const uint16 *pl;
-			uint32		psum = 0;
 
-			if (r->pos + base + sizeof(uint32) + (Size) d->nterms * sizeof(uint16) > r->used)
+			if (r->pos + raw + sizeof(uint16) > r->used)
 				corrupt(r->index, "A write buffer record position header overruns page.");
-			pb = rec_pos_bytes(d);
-			*size = TYPEALIGN(4, base + sizeof(uint32) + (Size) d->nterms * sizeof(uint16) + pb);
+			hdr = rec_pos_hdr(d);
+			if (hdr & WBUF_POS_RESERVED)
+				corrupt(r->index, "A write buffer record has invalid position header flags %x.", hdr);
+			has_empty = (hdr & WBUF_POS_HAS_EMPTY) != 0;
+			pb = hdr & WBUF_POS_LEN_MASK;
+			*size = TYPEALIGN(4, raw + sizeof(uint16) + WBUF_POS_BMAP_BYTES(d->nterms, has_empty) + pb);
 			if (r->pos + *size > r->used)
 				corrupt(r->index, "A record of %zu bytes at byte %zu overruns the %zu used bytes of a write buffer page.",
 						*size, r->pos, r->used);
-			pl = (const uint16 *) (REC_POS_BASE(d) + sizeof(uint32));
-			for (uint32 i = 0; i < d->nterms; i++)
-				psum += pl[i];
-			if (psum != pb)
-				corrupt(r->index, "A write buffer record lists %u position bytes but its terms add up to %u.", pb, psum);
 		}
 		else
 			*size = base;
@@ -225,9 +310,6 @@ asm_piece(SiftWbufReader *r, const SiftWbufDocData *d, bool *has_pos)
 		SIFT_REGROW_HUGE_IN(r->mcxt, r->ahash, r->asmcap * sizeof(uint32));
 		SIFT_REGROW_HUGE_IN(r->mcxt, r->atf, r->asmcap);
 		SIFT_REGROW_HUGE_IN(r->mcxt, r->alen, r->asmcap);
-		/* check-memory: allow bounded to one write-buffer document */
-		r->aposlen = r->aposlen ? repalloc(r->aposlen, Min((Size) r->asmcap * sizeof(uint16), MaxAllocSize)) :
-			MemoryContextAlloc(r->mcxt, Min((Size) r->asmcap * sizeof(uint16), MaxAllocSize));
 	}
 	if (r->asmbytes + d->termbytes > r->asmbytescap)
 	{
@@ -241,27 +323,22 @@ asm_piece(SiftWbufReader *r, const SiftWbufDocData *d, bool *has_pos)
 	if (REC_HAS_POS(d))
 	{
 		uint32		pb = rec_pos_bytes(d);
-		const uint16 *pl = (const uint16 *) (REC_POS_BASE(d) + sizeof(uint32));
-		const uint8 *pd = (const uint8 *) (pl + d->nterms);
+		const uint8 *pd = rec_pos_data(d);
 
+		ensure_poslen(r, r->nasm + d->nterms);
+		decode_pos_lens(r->index, d, r->aposlen + r->nasm);
 		if (r->asmpos + pb > r->asmposcap)
 		{
 			r->asmposcap = Min(Max(2 * r->asmposcap, r->asmpos + pb), (Size) MaxAllocSize);
 			/* check-memory: allow bounded to one write-buffer document */
 			r->apos = r->apos ? repalloc(r->apos, r->asmposcap) : MemoryContextAlloc(r->mcxt, r->asmposcap);
 		}
-		memcpy(r->aposlen + r->nasm, pl, d->nterms * sizeof(uint16));
 		if (pb > 0)
 			memcpy(r->apos + r->asmpos, pd, pb);
 		r->asmpos += pb;
 	}
-	else
-	{
-		if (has_pos)
-			*has_pos = false;
-		if (r->aposlen)
-			memset(r->aposlen + r->nasm, 0, d->nterms * sizeof(uint16));
-	}
+	else if (has_pos)
+		*has_pos = false;
 	r->nasm += d->nterms;
 	r->asmbytes += d->termbytes;
 }
@@ -301,8 +378,10 @@ sift_wbuf_next(SiftWbufReader *r, SiftWbufDoc *doc)
 			doc->terms = (const char *) (doc->len + d->nterms);
 			if (doc->has_pos)
 			{
-				doc->poslen = (const uint16 *) (REC_POS_BASE(d) + sizeof(uint32));
-				doc->pos = (const uint8 *) (doc->poslen + d->nterms);
+				ensure_poslen(r, d->nterms);
+				decode_pos_lens(r->index, d, r->aposlen);
+				doc->poslen = r->aposlen;
+				doc->pos = rec_pos_data(d);
 			}
 			else
 			{
@@ -425,6 +504,8 @@ verify_page(void *arg, Page page, BlockNumber blk)
 			corrupt(r->index, "A record of write buffer %llu has tid (%u,%u) and flags %x.",
 					(unsigned long long) v->gen, ItemPointerGetBlockNumberNoCheck(&d->tid),
 					ItemPointerGetOffsetNumberNoCheck(&d->tid), d->flags);
+		if (REC_HAS_POS(d))
+			decode_pos_lens(r->index, d, NULL);
 		for (int i = 0; i < d->nterms; i++)
 		{
 			bloom_add(bloom, 4, hash[i]);

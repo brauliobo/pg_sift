@@ -10,7 +10,7 @@ CREATE INDEX dbm ON d USING sift (body);
 SELECT 'bm25' AS what, major, minor, long_words IS NOT NULL AS has_long_words FROM sift.index_format('dbm');
  what | major | minor | has_long_words 
 ------+-------+-------+----------------
- bm25 |     1 |     4 | t
+ bm25 |     1 |    10 | t
 (1 row)
 
 SELECT 'heap' AS what, count(*) FROM sift.index_format('d');

@@ -159,7 +159,11 @@ sift_store_init_meta(SiftWriteTarget *wt, const SiftOptions *opts, uint32 analyz
 {
 	uint32		flags = SIFT_META_LONG_WORDS;
 
+#ifdef SIFT_TESTING
+	if (sift_format_version >= SIFT_F2_FMT_2_1 && sift_test_segfmt == 0)
+#else
 	if (sift_format_version >= SIFT_F2_FMT_2_1)
+#endif
 		flags |= SIFT_META_BM25_64BIT;
 	sift_store_init_meta_ex(wt, (float4) opts->k1, (float4) opts->b, analyzer_hash, flags);
 	strlcpy(wt->meta.analyzer_config, analyzer_config, sizeof(wt->meta.analyzer_config));

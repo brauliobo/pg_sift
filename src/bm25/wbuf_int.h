@@ -11,32 +11,60 @@
 #define ROOM(page)		(SIFT_PAGE_PAYLOAD - SiftPageGetUsed(page))
 /* The lengths of the fields of a doc (SIFT_WBUF_FIELDDL) follow its header, nfields of them, so that the hashes stay aligned; nfields is in the record */
 #define FDL_BYTES(nfields) TYPEALIGN(4, (Size) (nfields) * sizeof(uint16))
+#define WBUF_POS_HAS_EMPTY	0x4000
+#define WBUF_POS_RESERVED	0x8000
+#define WBUF_POS_LEN_MASK	0x3fff
+#define WBUF_POS_BMAP_BYTES(n, has_empty) ((has_empty) ? ((Size) (n) + 7) / 8 : 0)
+#define REC_RAW_SIZE(nterms, termbytes, nfields) \
+	(sizeof(SiftWbufDocData) + FDL_BYTES(nfields) + (Size) (nterms) * 6 + (termbytes))
 #define RECSIZE(nterms, termbytes, nfields) \
-	TYPEALIGN(4, sizeof(SiftWbufDocData) + FDL_BYTES(nfields) + (Size) (nterms) * 6 + (termbytes))
-#define RECSIZE_POS(nterms, termbytes, nfields, posbytes) \
-	TYPEALIGN(4, RECSIZE(nterms, termbytes, nfields) + sizeof(uint32) + (Size) (nterms) * sizeof(uint16) + (posbytes))
+	TYPEALIGN(4, REC_RAW_SIZE(nterms, termbytes, nfields))
+#define RECSIZE_POS(nterms, termbytes, nfields, posbytes, has_empty) \
+	TYPEALIGN(4, REC_RAW_SIZE(nterms, termbytes, nfields) + sizeof(uint16) + \
+			  WBUF_POS_BMAP_BYTES(nterms, has_empty) + (posbytes))
 #define REC_NFIELDS(d)	(((d)->flags & SIFT_WBUF_FIELDDL) ? (d)->reserved : 0)
 #define REC_HASH(d)		((const uint32 *) ((const char *) ((d) + 1) + FDL_BYTES(REC_NFIELDS(d))))
 #define REC_HAS_POS(d)	(((d)->flags & SIFT_WBUF_POS) != 0)
-#define REC_POS_BASE(d)	((const char *) (d) + RECSIZE((d)->nterms, (d)->termbytes, REC_NFIELDS(d)))
+#define REC_POS_BASE(d)	((const char *) (d) + REC_RAW_SIZE((d)->nterms, (d)->termbytes, REC_NFIELDS(d)))
+
+static inline uint16
+rec_pos_hdr(const SiftWbufDocData *d)
+{
+	uint16		hdr;
+
+	memcpy(&hdr, REC_POS_BASE(d), sizeof(hdr));
+	return hdr;
+}
 
 static inline uint32
 rec_pos_bytes(const SiftWbufDocData *d)
 {
-	uint32		pb;
+	return rec_pos_hdr(d) & WBUF_POS_LEN_MASK;
+}
 
-	memcpy(&pb, REC_POS_BASE(d), sizeof(pb));
-	return pb;
+static inline const uint8 *
+rec_pos_data(const SiftWbufDocData *d)
+{
+	uint16		hdr = rec_pos_hdr(d);
+
+	return (const uint8 *) (REC_POS_BASE(d) + sizeof(uint16) +
+							WBUF_POS_BMAP_BYTES(d->nterms, (hdr & WBUF_POS_HAS_EMPTY) != 0));
 }
 
 static inline Size
 rec_size_of(const SiftWbufDocData *d)
 {
-	Size		base = RECSIZE(d->nterms, d->termbytes, REC_NFIELDS(d));
+	Size		raw = REC_RAW_SIZE(d->nterms, d->termbytes, REC_NFIELDS(d));
 
 	if (!REC_HAS_POS(d))
-		return base;
-	return TYPEALIGN(4, base + sizeof(uint32) + (Size) d->nterms * sizeof(uint16) + rec_pos_bytes(d));
+		return TYPEALIGN(4, raw);
+	{
+		uint16		hdr = rec_pos_hdr(d);
+
+		return TYPEALIGN(4, raw + sizeof(uint16) +
+						 WBUF_POS_BMAP_BYTES(d->nterms, (hdr & WBUF_POS_HAS_EMPTY) != 0) +
+						 (hdr & WBUF_POS_LEN_MASK));
+	}
 }
 
 /* The header of a page of a buffer of this format: the buffers of format 0 have the 256-bit bloom in it, those of SIFT_WBUF_FORMAT_WIDE a bloom of 8,192 bits after it */

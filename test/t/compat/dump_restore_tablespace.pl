@@ -74,7 +74,7 @@ my $want = everything($src);
 
 for my $rel (@SIFT_COL, qw(ev3_a ev3_b ev3_c ev_ts_col), @TABLES) { is(format_of($src, $rel), '2.1', "$rel is Format 2.1") }
 my $bm25_format = format_of($src, $BM25);
-like($bm25_format, qr/^1\.[67]$/, "$BM25 is Format 1");
+like($bm25_format, qr/^1\.(?:[67]|10)$/, "$BM25 is Format 1");
 
 # one internal tracking trigger per sift_col index of a table, none on a partition parent and none in a dump
 sub trigger_state
@@ -94,7 +94,7 @@ sub restored_ok
 	my @rels = (@SIFT_COL, qw(ev3_a ev3_b ev3_c ev_ts_col), @TABLES);
 	is_deeply({ map { $_ => format_of($node, $_, $db) } @rels }, formats($src, @rels),
 		"$label: the formats of the source");
-	like(format_of($node, $BM25, $db), qr/^1\.[4-7]$/, "$label: the BM25 index is Format 1");
+	like(format_of($node, $BM25, $db), qr/^1\.(?:[4-7]|10)$/, "$label: the BM25 index is Format 1");
 	is_deeply({ map { $_ => trigger_state($node, $_, $db) } qw(ev ev3 ev_ts) }, \%triggers, "$label: one tracking trigger per sift_col index, none twice, none missing");
 	is(sql($node, "SELECT count(*) FROM pg_trigger WHERE tgname LIKE 'sift_track_%' AND NOT tgisinternal", $db), '0', "$label: no tracking trigger is a user trigger");
 	is(sql($node, "SELECT string_agg(name || '=' || value, ',' ORDER BY name) FROM sift.table_option_values WHERE rel::oid = 'st'::regclass::oid", $db),

@@ -458,12 +458,12 @@ promote_one(Relation index, SiftWriteTarget *wt, const void *arg)
 		)
 	{
 		sort = sort_docs(index, sealed, NULL, &wbuf_pos);
-		dt = sift_doctext_open(index, !wbuf_pos);
+		dt = sift_doctext_open(index, true, !wbuf_pos);
 	}
 	else
 	{
 		/* once no doc can join the buffer: the text reader bounds its rows by the table's blocks, and a late appender's doc may name a block added before the seal */
-		dt = sift_doctext_open(index, true);
+		dt = sift_doctext_open(index, true, true);
 		sort = sort_docs(index, sealed, dt, NULL);
 	}
 	sift_mem_assert_within(&mt_bm25_promote);
@@ -776,7 +776,7 @@ merge_segments(Relation index, SiftWriteTarget *wt, const void *arg)
 	}
 	for (int i = 0; i < in->n && dt == NULL; i++)
 		if (!(in->seg[i].flags & SIFT_SEG_POSITIONS))
-			dt = sift_doctext_open(index, false);
+			dt = sift_doctext_open(index, false, false);
 	/* the segments that get their positions from the heap are merged by this process */
 	if (dt == NULL)
 		written = sift_merge_ranges(index, wt, in->seg, in->n, &ref, &neu) > 0;
