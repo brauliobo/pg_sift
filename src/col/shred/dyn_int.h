@@ -66,6 +66,7 @@ struct SiftDynPart
 	SiftDynStats stats;
 	uint32		granule_rows;
 	uint32		blob_threshold;
+	int16		jsonb_att;
 
 	char	   *key_names;
 	uint64		key_names_len;

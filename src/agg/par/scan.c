@@ -93,12 +93,15 @@ typedef struct Guarded
 
 static Guarded *guarded;
 
-/* The exit of the process in guarded runs: the barrier of the others is not left waiting for it, in any run it is inside of */
+/* The exit of the process in guarded runs: mark the run aborted and detach so peers never emit partial rows or hang */
 static void
 guarded_exit(int code, Datum arg)
 {
 	for (Guarded *g = guarded; g != NULL; g = g->outer)
+	{
+		pg_atomic_write_u32(&g->run->hdr->aborted, 1);
 		sift_agg_par_leave(g->run);
+	}
 }
 
 /* The hook is made once and never cancelled: a callback another part of the process registers inside the run (the first pin of a shared dictionary) cannot get between it and its cancel */
@@ -121,6 +124,7 @@ sift_agg_par_guarded(SiftAggParRun *r, void (*body) (SiftAggParRun *r))
 	PG_CATCH();
 	{
 		guarded = g.outer;
+		pg_atomic_write_u32(&r->hdr->aborted, 1);
 		sift_agg_par_leave(r);
 		PG_RE_THROW();
 	}
@@ -145,7 +149,8 @@ sift_agg_par_scan(SiftAggParRun *r, void (*relief) (void *r))
 		r->stats.morsels_stolen++;
 		relief(r);
 	}
-	if (r->eng->scan_unmatched != NULL && BarrierArriveAndWait(&r->hdr->phase_barrier, sift_agg_par_barrier_event()))
+	if (r->eng->scan_unmatched != NULL && BarrierArriveAndWait(&r->hdr->phase_barrier, sift_agg_par_barrier_event()) &&
+		pg_atomic_read_u32(&r->hdr->aborted) == 0)
 		r->eng->scan_unmatched(r->local);
 }
 
@@ -294,7 +299,7 @@ sift_agg_par_run_end(SiftAggParRun *r)
 	if (r->plocal != NULL)
 		r->eng->local_free(r->plocal);
 	if (r->rl != NULL)
-		sift_radix_local_finish(r->rl);
+		sift_radix_local_abort(r->rl);
 	sift_agg_par_run_publish(r);
 	pfree(r);
 }

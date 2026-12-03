@@ -318,25 +318,57 @@ dyn_granules_aligned(const SiftPart *part, const SiftGranuleDesc *gdir, const Si
 	return gdir[st.ngranules - 1].nrows <= g0;
 }
 
+static bool
+dyn_legacy_att_safe(Relation rel, AttrNumber attno)
+{
+	TupleDesc	td = RelationGetDescr(rel);
+	int			njsonb = 0;
+
+	for (int a = 1; a <= td->natts; a++)
+	{
+		Form_pg_attribute att = TupleDescAttr(td, a - 1);
+
+		if (att->attisdropped)
+		{
+			if (a < attno)
+				return false;
+			continue;
+		}
+		if (att->atttypid == JSONBOID)
+			njsonb++;
+	}
+	return njsonb == 1;
+}
+
 static SiftStorePrune
 dyn_prune_granule(const SiftStorePart *p, uint32 g, const SiftColDeltaGranMap *patches, bool all_patched)
 {
 	const SiftStoreScanOpts *o = p->s->o;
 	const SiftDynPart *dp;
+	int16		dp_att;
 
 	if (o->ndyn_preds <= 0 || (p->pin->part->hdr.fmt21_flags & SIFT_PART_F21_DYN_JSONB) == 0)
-		return SIFT_STORE_PRUNE_KEEP;
-	if (granule_attr_patched(p, g, patches, all_patched, sift_cd_att_bit(o->dyn_preds[0].attno)))
 		return SIFT_STORE_PRUNE_KEEP;
 	dp = sift_f2_pin_dyn(o->rel, p->pin);
 	if (dp == NULL || !dyn_granules_aligned(p->pin->part, p->pin->gdir, dp))
 		return SIFT_STORE_PRUNE_KEEP;
+	dp_att = sift_dyn_part_attno(dp);
 	for (int i = 0; i < o->ndyn_preds; i++)
 	{
 		const SiftDynPred *d = &o->dyn_preds[i];
-		int			sc = sift_dyn_find_subcol(dp, d->key, d->klen);
+		int			sc;
 		const SiftDynZone *z;
 
+		if (dp_att > 0)
+		{
+			if (d->attno != dp_att)
+				continue;
+		}
+		else if (!dyn_legacy_att_safe(o->rel, d->attno))
+			continue;
+		if (granule_attr_patched(p, g, patches, all_patched, sift_cd_att_bit(d->attno)))
+			continue;
+		sc = sift_dyn_find_subcol(dp, d->key, d->klen);
 		if (sc < 0)
 			continue;
 		z = sift_dyn_subcol_zone(dp, sc, g);

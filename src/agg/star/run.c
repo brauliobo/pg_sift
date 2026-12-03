@@ -716,7 +716,8 @@ sift_agg_star_joins_none(const SiftAggStarRun *r)
 SiftStarOpen
 sift_agg_star_open(SiftAggStarRun *r, uint32 pass, uint32 scans)
 {
-	bool		preserves = false;
+	bool		preserves = false,
+				need_end = false;
 	uint64		live = 0;
 
 	if (pass == 0)
@@ -739,15 +740,19 @@ sift_agg_star_open(SiftAggStarRun *r, uint32 pass, uint32 scans)
 	sift_mem_used(&r->mt);
 	for (int d = 0; d < r->x->ndims; d++)
 	{
+		const bool	pd = sift_star_preserves_dim(r->x->dim[d].mode);
+
 		live += r->have[d] ? r->dim[d].bytes : 0;
-		preserves |= sift_star_preserves_dim(r->x->dim[d].mode);
+		preserves |= pd;
+		need_end |= pd && other_dims_final(r, d) && (r->dim[d].nrows > 0 || streams_nulls(r, d));
 	}
 	r->bytes = Max(r->bytes, live);
-	for (int d = 0; d < r->x->ndims; d++)
-		if (r->found[d] == NULL && r->dim[d].nrows == 0 &&
-			(((r->x->dim[d].mode == SAGG_J_RIGHT_EQUI || sift_star_only_marks(r->x->dim[d].mode)) && !streams_nulls(r, d)) ||
-			 r->x->dim[d].mode == SAGG_J_RANGE_RIGHT))
-			return SSO_EMPTY;
+	if (!need_end)
+		for (int d = 0; d < r->x->ndims; d++)
+			if (r->found[d] == NULL && r->dim[d].nrows == 0 && !streams_nulls(r, d) &&
+				(r->x->dim[d].mode == SAGG_J_RIGHT_EQUI || r->x->dim[d].mode == SAGG_J_RANGE_RIGHT ||
+				 sift_star_only_marks(r->x->dim[d].mode)))
+				return SSO_EMPTY;
 	return !preserves && sift_agg_star_joins_none(r) ? SSO_EMPTY : SSO_SCAN;
 }
 
@@ -770,13 +775,11 @@ sift_agg_star_scan_end(SiftAggStarRun *r, SiftAggPipe *p)
 	{
 		if (sift_star_preserves_dim(r->x->dim[d].mode) && r->dim[d].matched != NULL && other_dims_split(r, d))
 		{
-			const uint32 slot_id = r->part[d] * 1024 + r->chunk[d];
-
 			if (r->radix[d] == NULL)
 				r->radix[d] = sift_star_radix_new(r->cx);
-			sift_star_radix_accum_matched(r->radix[d], slot_id, &r->dim[d]);
+			sift_star_radix_accum_matched(r->radix[d], r->part[d], r->chunk[d], &r->dim[d]);
 			if (other_dims_final(r, d))
-				sift_star_radix_merge_matched(r->radix[d], slot_id, &r->dim[d]);
+				sift_star_radix_merge_matched(r->radix[d], r->part[d], r->chunk[d], &r->dim[d]);
 			else
 			{
 				saved_matched[d] = r->dim[d].matched;

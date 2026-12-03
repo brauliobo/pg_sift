@@ -356,7 +356,7 @@ keep_best(Regroup *g)
 	uint8	   *take;
 	uint32		n = 0;
 
-	if (g->spec.keep == 0)
+	if (g->spec.keep == 0 || g->n == 0)
 		return false;
 	perm = MemoryContextAlloc(g->cx, (Size) g->n * sizeof(uint32));
 	take = MemoryContextAllocZero(g->cx, g->n);

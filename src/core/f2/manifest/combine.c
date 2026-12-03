@@ -56,7 +56,7 @@ mc_init(SIFT_DSM_INIT_ARGS)
 	memset(t, 0, sizeof(*t));
 	t->tranche = sift_tranche_new(MC_NAME);
 	sift_comb_pool_init(&t->dyn_pool);
-	sift_shm_dhash_ctrl_init(&t->qdir, t->tranche, sizeof(RelFileLocator), sizeof(SiftCombQueue));
+	sift_shm_dhash_ctrl_init(&t->qdir, t->tranche, sizeof(RelFileLocator), sizeof(SiftCombQueue) + PG_CACHE_LINE_SIZE);
 	sift_mc_init(&t->mc, t->tranche);
 }
 
@@ -87,10 +87,16 @@ mc_rel_hash64(const RelFileLocator *loc)
 	return sift_fmix64(sift_fold64(k, loc->relNumber));
 }
 
+static inline SiftCombQueue *
+mc_queue_ptr(void *val)
+{
+	return (SiftCombQueue *) TYPEALIGN(PG_CACHE_LINE_SIZE, val);
+}
+
 static void
 mc_queue_init_cb(void *val, void *arg)
 {
-	sift_comb_queue_init((SiftCombQueue *) val, *(const int *) arg);
+	sift_comb_queue_init(mc_queue_ptr(val), *(const int *) arg);
 }
 
 static bool
@@ -271,9 +277,11 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 	Size		nrelease = 0;
 	int			leaves[SIFT_MC_MAX_BATCH];
 	uint8		keys[SIFT_MC_MAX_BATCH][SIFT_BOUND_BYTES];
-	MemoryContext old = CurrentMemoryContext;
-	MemoryContext scratch = sift_mem_allocset_create(old, "sift manifest batch");
-	uint64		version;
+	MemoryContext volatile old = CurrentMemoryContext;
+	MemoryContext volatile scratch = sift_mem_allocset_create(old, "sift manifest batch");
+	BlkVec		created = {0};
+	BlkVec	   *volatile created_p = &created;
+	uint64		version = 0;
 
 	for (uint32 i = 0; i < n; i++)
 	{
@@ -282,39 +290,52 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 	}
 	MemoryContextSwitchTo(scratch);
 
-	for (;;)
+	PG_TRY();
 	{
-		SiftColMetaPageData meta = sift_col_meta_read(rel);
-		Tree	   *t = sift_mf_read_tree_paths(rel, &meta, keys[0], n);
-		Change		ch = {0};
-		BlkVec		created = {0};
-		SiftExtent *freed = palloc(Max(nrelease, 1) * sizeof(SiftExtent));
-		int			nleaves = dirty_leaves(t, deltas, n, leaves);
-
-		read_dirty_leaves(rel, t, leaves, nleaves, &ch);
-		for (uint32 i = 0; i < n; i++)
+		for (;;)
 		{
-			SiftPartitionEntry after,
-					   *at;
-			SiftPartitionEntry before;
-			FullTransactionId min_xid = FullTransactionIdFromU64(deltas[i]->min_xid);
+			SiftColMetaPageData meta = sift_col_meta_read(rel);
+			Tree	   *t = sift_mf_read_tree_paths(rel, &meta, keys[0], n);
+			Change		ch = {0};
+			SiftExtent *freed = palloc(Max(nrelease, 1) * sizeof(SiftExtent));
+			int			nleaves = dirty_leaves(t, deltas, n, leaves);
 
-			memcpy(&after, deltas[i]->entry, sizeof(after));
-			at = &ch.ents[sift_mf_find_entry_idx(&ch, after.part_id, after.key_lo)];
-			before = *at;
-			*at = after;
-			sift_mf_account(&ch, &before, at);
-			ch.new_min_xid = sift_mf_older_active(ch.new_min_xid, min_xid);
-			sift_mf_note_key_sig(&ch, deltas[i]->key_sig);
-			sift_mf_note_list(&ch, deltas[i]->key_least_gen);
-			collect_release(rel, deltas[i], &ch, freed);
+			*created_p = (BlkVec) {0};
+			read_dirty_leaves(rel, t, leaves, nleaves, &ch);
+			for (uint32 i = 0; i < n; i++)
+			{
+				SiftPartitionEntry after,
+						   *at;
+				SiftPartitionEntry before;
+				FullTransactionId min_xid = FullTransactionIdFromU64(deltas[i]->min_xid);
+
+				memcpy(&after, deltas[i]->entry, sizeof(after));
+				at = &ch.ents[sift_mf_find_entry_idx(&ch, after.part_id, after.key_lo)];
+				before = *at;
+				*at = after;
+				sift_mf_account(&ch, &before, at);
+				ch.new_min_xid = sift_mf_older_active(ch.new_min_xid, min_xid);
+				sift_mf_note_key_sig(&ch, deltas[i]->key_sig);
+				sift_mf_note_list(&ch, deltas[i]->key_least_gen);
+				collect_release(rel, deltas[i], &ch, freed);
+			}
+			ch.release = freed;
+			if (sift_mf_publish(rel, t, &ch, created_p, &version))
+				break;
+			sift_mf_free_created(rel, created_p);
+			*created_p = (BlkVec) {0};
+			MemoryContextReset(scratch);
 		}
-		ch.release = freed;
-		if (sift_mf_publish(rel, t, &ch, &created, &version))
-			break;
-		sift_mf_free_created(rel, &created);
-		MemoryContextReset(scratch);
 	}
+	PG_CATCH();
+	{
+		if (created_p->n > 0)
+			sift_mf_free_created(rel, created_p);
+		MemoryContextSwitchTo(old);
+		MemoryContextDelete(scratch);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(scratch);
 	return version;
@@ -362,7 +383,7 @@ sift_mf_commit_combined(Relation rel, Change *ch, uint64 part_id, const uint8 *k
 			req.delta = d;
 			PG_TRY();
 			{
-				sift_comb_submit(&arena, (SiftCombQueue *) qpin.val, &mc_dyn_ops, &cctx, &req.h.hdr, sizeof(req));
+				sift_comb_submit(&arena, mc_queue_ptr(qpin.val), &mc_dyn_ops, &cctx, &req.h.hdr, sizeof(req));
 				*version = req.h.hdr.out;
 			}
 			PG_FINALLY();

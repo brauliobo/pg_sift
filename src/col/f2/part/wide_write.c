@@ -64,10 +64,13 @@ wide_spool_write(WideSpool *sp, const void *src, uint32 len, int *fileno, off_t 
 		Size		ncap = sp->cap ? sp->cap : 65536;
 		Size		need = sp->len + len;
 
+		if (need > MaxAllocSize)
+			ereport(ERROR, (errcode(ERRCODE_CONFIGURATION_LIMIT_EXCEEDED),
+							errmsg("wide part temporary spool buffer exceeds maximum allocation size")));
 		while (ncap < need && ncap < MaxAllocSize / 2)
 			ncap *= 2;
 		if (ncap < need)
-			ncap = Min(need, MaxAllocSize);
+			ncap = need;
 		sp->mem = sp->mem ? repalloc(sp->mem, ncap) : palloc(ncap);
 		sp->cap = ncap;
 	}
@@ -641,7 +644,12 @@ sift_wide_write(Relation rel, const SiftPartIn *in, SiftSecInput *secs, SiftSecD
 			uint64		want = Min(remaining, chunk);
 
 			if (pre_extended)
-				sift_fsm_alloc_bulk_extent(rel, (uint32) want, &(*ext_out)[(*next_out)++], NULL);
+			{
+				SiftExtent	e;
+
+				sift_fsm_alloc_bulk_extent(rel, (uint32) want, &e, NULL);
+				(*ext_out)[(*next_out)++] = e;
+			}
 			else
 				*next_out += sift_fsm_alloc_stream(rel, want, *ext_out + *next_out, (int) (npages + 1) - *next_out);
 			remaining -= want;
@@ -695,6 +703,11 @@ sift_wide_write(Relation rel, const SiftPartIn *in, SiftSecInput *secs, SiftSecD
 	}
 	PG_CATCH();
 	{
+		if (wpe.bw_open)
+		{
+			sift_bulk_abort(&wpe.bw);
+			wpe.bw_open = false;
+		}
 		if (wpe.run != NULL)
 			sift_bulk_run_abort(wpe.run);
 		if (spool.file != NULL)

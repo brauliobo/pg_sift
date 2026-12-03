@@ -67,6 +67,12 @@ run_body(SiftAggParRun *r)
 {
 	const bool	keeper = scan_and_hand_over(r);
 
+	if (pg_atomic_read_u32(&r->hdr->aborted) != 0)
+	{
+		sift_agg_par_leave(r);
+		r->stage = SAGG_S_DONE;
+		return;
+	}
 	if (pg_atomic_read_u32(&r->hdr->escalated) == 0)
 	{
 		sift_agg_par_leave(r);
@@ -85,7 +91,7 @@ run_body(SiftAggParRun *r)
 			hand_over_keeper(r);
 		BarrierArriveAndWait(&r->hdr->phase_barrier, sift_agg_par_barrier_event());
 		sift_agg_par_leave(r);
-		r->stage = SAGG_S_PARTS;
+		r->stage = pg_atomic_read_u32(&r->hdr->aborted) != 0 ? SAGG_S_DONE : SAGG_S_PARTS;
 	}
 }
 

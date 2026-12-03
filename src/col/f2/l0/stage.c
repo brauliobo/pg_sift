@@ -348,12 +348,34 @@ stage_subxact(SubXactEvent event, SubTransactionId mySubid, SubTransactionId par
 }
 
 static bool
-same_key_order(const SiftPartSpec *a, const SiftPartSpec *b)
+same_spec(const SiftPartSpec *a, const SiftPartSpec *b)
 {
-	return a->nsort == b->nsort && memcmp(a->sort_cols, b->sort_cols, a->nsort * sizeof(uint16)) == 0 && memcmp(a->sort_flags, b->sort_flags, a->nsort) == 0;
+	if (a->ncols != b->ncols || a->nsort != b->nsort || a->ncol_ids != b->ncol_ids || a->defaults_len != b->defaults_len)
+		return false;
+	if (a->ncols > 0 && memcmp(a->kinds, b->kinds, a->ncols * sizeof(SiftCellKind)) != 0)
+		return false;
+	if (a->nsort > 0 && (memcmp(a->sort_cols, b->sort_cols, a->nsort * sizeof(uint16)) != 0 ||
+						 memcmp(a->sort_flags, b->sort_flags, a->nsort) != 0))
+		return false;
+	if ((a->hints != NULL) != (b->hints != NULL) ||
+		(a->hints != NULL && a->ncols > 0 && memcmp(a->hints, b->hints, a->ncols) != 0))
+		return false;
+	if ((a->scales != NULL) != (b->scales != NULL) ||
+		(a->scales != NULL && a->ncols > 0 && memcmp(a->scales, b->scales, a->ncols) != 0))
+		return false;
+	if ((a->parent != NULL) != (b->parent != NULL) ||
+		(a->parent != NULL && a->ncols > 0 && memcmp(a->parent, b->parent, a->ncols * sizeof(int16)) != 0))
+		return false;
+	if ((a->col_ids != NULL) != (b->col_ids != NULL) ||
+		(a->col_ids != NULL && a->ncol_ids > 0 && memcmp(a->col_ids, b->col_ids, a->ncol_ids * sizeof(SiftPartColIdentity)) != 0))
+		return false;
+	if ((a->defaults != NULL) != (b->defaults != NULL) ||
+		(a->defaults != NULL && a->defaults_len > 0 && memcmp(a->defaults, b->defaults, a->defaults_len) != 0))
+		return false;
+	return true;
 }
 
-/* A key_order set or reset after the stage was made keys the rows of the caller by the new order: the rows the stage holds are written under the order they were keyed by, and the stage is made again */
+/* A key_order or schema change (ADD/DROP/ALTER COLUMN) after the stage was made invalidates the cached stage spec: flush under the old spec and recreate */
 SiftTxnStage *
 sift_stage_get(Relation rel, const SiftPartSpec *spec)
 {
@@ -361,7 +383,7 @@ sift_stage_get(Relation rel, const SiftPartSpec *spec)
 				cx;
 	SiftTxnStage *st = stage_of(rel);
 
-	if (st != NULL && same_key_order(&st->spec, spec))
+	if (st != NULL && same_spec(&st->spec, spec))
 		return st;
 	if (st != NULL)
 	{

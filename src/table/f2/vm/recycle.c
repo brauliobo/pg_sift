@@ -143,42 +143,29 @@ recycle_exit_cb(int code pg_attribute_unused(), Datum arg pg_attribute_unused())
 static void
 pool_insert_run_raw(SiftVblkRelPool *p, BlockNumber lo, uint32 count)
 {
-	uint64		end = (uint64) lo + count;
+	uint64		mlo = (uint64) lo;
+	uint64		mhi = mlo + count;
+	uint32		mcount;
 
 	if (count == 0)
 		return;
-	/* Coalesce or deduplicate against existing runs */
+	/* Coalesce or deduplicate against ALL overlapping or adjacent runs */
 	for (int i = 0; i < p->nruns; i++)
 	{
 		uint64		rlo = p->runs[i].lo;
 		uint64		rhi = rlo + p->runs[i].count;
 
-		if (lo >= rlo && end <= rhi)
-			return;
-		if (lo == rhi)
+		if (rlo <= mhi && rhi >= mlo)
 		{
-			p->runs[i].count += count;
-			return;
-		}
-		if (end == rlo)
-		{
-			p->runs[i].lo = lo;
-			p->runs[i].count += count;
-			return;
-		}
-		/* Partial overlap: merge intervals */
-		if ((uint64) lo < rhi && end > rlo)
-		{
-			uint64		mlo = Min((uint64) lo, rlo);
-			uint64		mhi = Max(end, rhi);
-
-			p->runs[i].lo = (BlockNumber) mlo;
-			p->runs[i].count = (uint32) Min(mhi - mlo, (uint64) PG_UINT32_MAX);
-			return;
+			mlo = Min(mlo, rlo);
+			mhi = Max(mhi, rhi);
+			p->runs[i] = p->runs[--p->nruns];
+			i--;
 		}
 	}
+	mcount = (uint32) Min(mhi - mlo, (uint64) PG_UINT32_MAX);
 	if (p->nruns < SIFT_VBLK_RUNS_PER_REL)
-		p->runs[p->nruns++] = (SiftVblkRun) {.lo = lo,.count = count};
+		p->runs[p->nruns++] = (SiftVblkRun) {.lo = (BlockNumber) mlo,.count = mcount};
 	else
 	{
 		int			smallest = 0;
@@ -186,8 +173,8 @@ pool_insert_run_raw(SiftVblkRelPool *p, BlockNumber lo, uint32 count)
 		for (int i = 1; i < p->nruns; i++)
 			if (p->runs[i].count < p->runs[smallest].count)
 				smallest = i;
-		if (count > p->runs[smallest].count)
-			p->runs[smallest] = (SiftVblkRun) {.lo = lo,.count = count};
+		if (mcount > p->runs[smallest].count)
+			p->runs[smallest] = (SiftVblkRun) {.lo = (BlockNumber) mlo,.count = mcount};
 	}
 }
 
@@ -402,9 +389,31 @@ range_cmp(const void *a, const void *b)
 	return x->hi < y->hi ? -1 : x->hi > y->hi;
 }
 
+typedef struct PushBatchArg
+{
+	uint64		pop_gen_start;
+	const SiftVmClearRange *gaps;
+	int			ngaps;
+} PushBatchArg;
+
+static void
+push_batch_mutate_cb(void *val, bool created pg_attribute_unused(), void *arg)
+{
+	SiftVblkRelPool *p = val;
+	const PushBatchArg *a = arg;
+
+	/* Recheck pop_gen atomically under shard lock so a concurrent checkout+confirm cannot be re-pushed */
+	if (p->pop_gen != a->pop_gen_start)
+		return;
+	for (int i = 0; i < a->ngaps; i++)
+		pool_push_excluding_resv(p, (uint64) a->gaps[i].lo, (uint64) a->gaps[i].hi + 1);
+}
+
 static void
 flush_sweep_batch(Relation rel, uint64 pop_gen_start, SiftVmClearRange *gaps, int ngaps)
 {
+	PushBatchArg arg = {.pop_gen_start = pop_gen_start,.gaps = gaps,.ngaps = ngaps};
+
 	if (ngaps <= 0)
 		return;
 	/* Abort stale sweep if a concurrent inserter popped a recycled vblock since plan_relation began */
@@ -413,10 +422,10 @@ flush_sweep_batch(Relation rel, uint64 pop_gen_start, SiftVmClearRange *gaps, in
 	/* CRITICAL: clear stale VM bits strictly BEFORE pushing gaps into DSM so no concurrent inserter's live VM bits are wiped */
 	if (sift_tbl_vm_active(rel))
 		sift_tbl_vm_clear_ranges(rel, gaps, ngaps);
-	if (sift_tbl_vm_recycle_gen(rel) != pop_gen_start)
+	if (!recycle_attach(true))
 		return;
-	for (int i = 0; i < ngaps; i++)
-		sift_tbl_vm_recycle_push(rel, gaps[i].lo, gaps[i].hi - gaps[i].lo + 1);
+	(void) sift_shm_dhash_mutate(&recycle_loc, &rel->rd_locator, recycle_hash64(&rel->rd_locator),
+								 true, push_batch_mutate_cb, &arg, NULL);
 }
 
 /*

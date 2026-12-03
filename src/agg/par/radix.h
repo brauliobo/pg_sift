@@ -172,6 +172,8 @@ extern void sift_radix_local_dist_add(SiftRadixLocal *l, SiftAggSlot64 *slot, ui
 extern void sift_radix_local_dist_add_bytes(SiftRadixLocal *l, SiftAggSlot64 *slot, const void *bytes, uint32 len);
 /* Empties the table and the stages into the partitions and closes the spill files; the local table is freed */
 extern void sift_radix_local_finish(SiftRadixLocal *l);
+/* Aborts a local table without publishing to shared coord or spill_dir; closes spill file and frees buffers */
+extern void sift_radix_local_abort(SiftRadixLocal *l);
 
 /* Phase 2: claims the next partition, false when none is left */
 extern bool sift_par_next_part(SiftParCoord *c, uint32 *part);

@@ -98,7 +98,7 @@ run_grouped(SiftAggParRun *r)
 	else if (phase == 1 && r->eng->scan_unmatched != NULL)
 		sift_agg_par_guarded(r, wait_for_exports);
 	sift_agg_par_leave(r);
-	r->stage = SAGG_S_PARTS;
+	r->stage = pg_atomic_read_u32(&r->hdr->aborted) != 0 ? SAGG_S_DONE : SAGG_S_PARTS;
 }
 
 bool
@@ -173,8 +173,11 @@ dist_body(SiftAggParRun *r)
 	r->eng->local_free(r->local);
 	r->local = NULL;
 	BarrierArriveAndWait(&r->hdr->phase_barrier, sift_agg_par_barrier_event());
-	count_parts(r);
-	sift_agg_par_export_plain(r);
+	if (pg_atomic_read_u32(&r->hdr->aborted) == 0)
+	{
+		count_parts(r);
+		sift_agg_par_export_plain(r);
+	}
 	r->eng->local_free(r->plocal);
 	r->plocal = NULL;
 	BarrierArriveAndWait(&r->hdr->phase_barrier, sift_agg_par_barrier_event());
@@ -191,7 +194,7 @@ run_dist(SiftAggParRun *r)
 	}
 	sift_agg_par_guarded(r, dist_body);
 	sift_agg_par_leave(r);
-	if (pg_atomic_exchange_u32(&r->hdr->final_emitter, 1) != 0)
+	if (pg_atomic_read_u32(&r->hdr->aborted) != 0 || pg_atomic_exchange_u32(&r->hdr->final_emitter, 1) != 0)
 	{
 		r->stage = SAGG_S_DONE;
 		return;

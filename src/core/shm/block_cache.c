@@ -803,6 +803,10 @@ bc_put_internal(const SiftShmBlockKey *key, const void *data, uint32 bytes,
 	if (out_pin != NULL && bc_get_internal(key, out_pin, session_pin))
 		return true;
 
+#ifndef SIFT_BC_STANDALONE
+	if (out_pin != NULL && !session_pin && CurrentResourceOwner != NULL)
+		ResourceOwnerEnlarge(CurrentResourceOwner);
+#endif
 	pool = kind_to_pool(key->kind);
 	if (!sift_shm_reserve_shared(pool, total))
 	{
@@ -833,10 +837,6 @@ bc_put_internal(const SiftShmBlockKey *key, const void *data, uint32 bytes,
 	if (bytes > 0 && data != NULL)
 		memcpy(entry_payload(e), data, bytes);
 
-#ifndef SIFT_BC_STANDALONE
-	if (out_pin != NULL && !session_pin && CurrentResourceOwner != NULL)
-		ResourceOwnerEnlarge(CurrentResourceOwner);
-#endif
 	LWLockAcquire(&sh->lock, LW_EXCLUSIVE);
 	existing = shard_find_locked(a, sh, key, h);
 	if (existing != NULL)

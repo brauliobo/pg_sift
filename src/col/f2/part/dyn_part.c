@@ -21,6 +21,7 @@
 #include "col/shred/dyn.h"
 #include "col/shred/shred.h"
 #include "core/memtrack.h"
+#include "table/f2/tbl.h"
 
 static const SiftSecInput *
 find_sec(const SiftSecInput *secs, int nsec, uint16 tag)
@@ -91,7 +92,29 @@ sift_dyn_part_build_sec(Relation rel, const SiftPartIn *in, SiftSecInput *secs, 
 		return false;
 
 	jsonb_col = store->att_first[jsonb_att];
-	if (jsonb_col < 0 || jsonb_col >= in->ncols || store->kinds[jsonb_col] != SIFT_CELL_STR)
+	{
+		const SiftSecInput *schema_sec = find_sec(secs, *nsec, SEC_SCHEMA);
+
+		if (schema_sec != NULL && schema_sec->fill == NULL && schema_sec->data != NULL && schema_sec->len >= 4)
+		{
+			int			nids = 0;
+			const SiftPartColIdentity *ids = sift_tbl_f2_schema_identities(schema_sec->data, schema_sec->len, &nids);
+
+			if (ids != NULL)
+			{
+				jsonb_col = -1;
+				for (int p = 0; p < nids && p < in->ncols; p++)
+					if (ids[p].attnum == jsonb_att && ids[p].path_hash16 == 0 && ids[p].phys_kind == SIFT_CELL_STR)
+					{
+						jsonb_col = p;
+						break;
+					}
+			}
+		}
+		else if (jsonb_col < 0 || jsonb_col >= store->ncols || store->kinds[jsonb_col] != SIFT_CELL_STR)
+			return false;
+	}
+	if (jsonb_col < 0 || jsonb_col >= in->ncols)
 		return false;
 
 	dicts_sec = find_sec(secs, *nsec, SEC_DICTS);
@@ -124,7 +147,8 @@ sift_dyn_part_build_sec(Relation rel, const SiftPartIn *in, SiftSecInput *secs, 
 			.max_subcols = SIFT_DYN_SUBCOL_DEFAULT,
 			.min_rows_promote = 2,
 			.granule_rows = Max((uint32) 1, in->granule_rows > 0 ? in->granule_rows : SIFT_DYN_DEFAULT_GRAN_ROWS),
-			.blob_threshold = SIFT_DYN_BLOB_THRESHOLD
+			.blob_threshold = SIFT_DYN_BLOB_THRESHOLD,
+			.jsonb_att = (int16) jsonb_att
 		};
 
 		b = sift_dyn_builder_create(&cfg);

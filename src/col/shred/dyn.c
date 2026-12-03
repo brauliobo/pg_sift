@@ -536,6 +536,7 @@ sift_dyn_builder_finish(SiftDynBuilder *b)
 	p->cx = cx;
 	p->granule_rows = grows;
 	p->blob_threshold = b->cfg.blob_threshold;
+	p->jsonb_att = b->cfg.jsonb_att;
 	p->stats.nrows = nrows;
 	p->stats.ngranules = ngran;
 	p->stats.n_distinct_keys = b->nkeys;

@@ -20,6 +20,7 @@
 #include "rewrite/rewriteManip.h"
 #include "utils/builtins.h"
 #include "utils/lsyscache.h"
+#include "utils/typcache.h"
 
 #include "agg/agg.h"
 #include "agg/plan/flat_rewrite.h"
@@ -86,12 +87,12 @@ partial_kind(const Aggref *a)
 		return PARTIAL_NONE;
 	if (a->aggdistinct != NIL)
 	{
-		Oid			eqop;
+		TypeCacheEntry *tc;
 
 		if (strcmp(name, "count") != 0 || a->aggfilter != NULL || list_length(a->args) != 1)
 			return PARTIAL_NONE;
-		get_sort_group_operators(arg, true, true, false, NULL, &eqop, NULL, NULL);
-		return OidIsValid(eqop) ? PARTIAL_DIST : PARTIAL_NONE;
+		tc = lookup_type_cache(arg, TYPECACHE_EQ_OPR | TYPECACHE_LT_OPR);
+		return (OidIsValid(tc->eq_opr) && OidIsValid(tc->lt_opr)) ? PARTIAL_DIST : PARTIAL_NONE;
 	}
 	if (strcmp(name, "min") == 0 || strcmp(name, "max") == 0)
 		return PARTIAL_SAME;
@@ -444,7 +445,23 @@ combined(const Partial *p, Aggref *a, int agg_idx)
 		c->aggstar = false;
 		return (Node *) c;
 	}
-	return sum_of_col(p->rti, attno, a->aggtype, a->aggtype);
+	{
+		Node	   *s = sum_of_col(p->rti, attno, a->aggtype, a->aggtype);
+		char	   *name = get_func_name(a->aggfnoid);
+
+		if (p->keys == NIL && p->dist_key != NULL && a->aggtype == INT8OID && name != NULL && strcmp(name, "count") == 0)
+		{
+			CoalesceExpr *ce = makeNode(CoalesceExpr);
+			Const	   *zero = makeConst(INT8OID, -1, InvalidOid, sizeof(int64), Int64GetDatum(0), false, true);
+
+			ce->coalescetype = INT8OID;
+			ce->coalescecollid = InvalidOid;
+			ce->args = list_make2(s, zero);
+			ce->location = -1;
+			return (Node *) ce;
+		}
+		return s;
+	}
 }
 
 static int

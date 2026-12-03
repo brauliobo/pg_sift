@@ -287,6 +287,7 @@ sift_tid_dyn_acquire(uint32 sh, const RelFileLocator *loc, uint64 *seq)
 
 	/* Pass 1: try existing dynamic chunks of this shard lock-free */
 	nc = pg_atomic_read_u32(&shard->nchunks);
+	pg_read_barrier();
 	for (uint32 k = 0; k < nc; k++)
 	{
 		dsa_pointer dp = pg_atomic_read_u64(&shard->chunk_dp[k]);
@@ -408,6 +409,7 @@ sift_tid_dyn_scan_floor(uint32 sh, const RelFileLocator *loc, uint64 *floor)
 	nc = pg_atomic_read_u32(&shard->nchunks);
 	if (nc == 0)
 		return;
+	pg_read_barrier();
 	a = dyn_area_attach(c, false);
 	if (a == NULL)
 		return;

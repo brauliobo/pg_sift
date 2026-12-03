@@ -636,14 +636,28 @@ dyn_typeof_number_key(const Node *clause, AttrNumber jsonb_att, const char **key
 		return false;
 	if (!sift_agg_json_member((const Expr *) linitial(fn->args), false, &doc, &key))
 		return false;
-	if (doc->varno != SIFT_AGG_BQ_RELID || doc->varlevelsup != 0 || doc->varattno != jsonb_att)
+	if (doc->varno != SIFT_AGG_BQ_RELID || doc->varlevelsup != 0)
+		return false;
+	if (jsonb_att > 0 && doc->varattno != jsonb_att)
 		return false;
 	*key_out = key;
 	return true;
 }
 
 static bool
-dyn_extract_int_expr(const Node *n, AttrNumber jsonb_att, const char **key_out, Oid *ltype_out, bool *case_guarded)
+dyn_var_is_jsonb(TupleDesc td, const Var *doc)
+{
+	Form_pg_attribute att;
+
+	if (doc->varno != SIFT_AGG_BQ_RELID || doc->varlevelsup != 0 ||
+		doc->varattno <= 0 || doc->varattno > td->natts)
+		return false;
+	att = TupleDescAttr(td, doc->varattno - 1);
+	return !att->attisdropped && att->atttypid == JSONBOID;
+}
+
+static bool
+dyn_extract_int_expr(const Node *n, TupleDesc td, AttrNumber *attno_out, const char **key_out, Oid *ltype_out, bool *case_guarded)
 {
 	const Node *e = strip_relabel_node(n);
 	const char *guard_key = NULL;
@@ -662,7 +676,7 @@ dyn_extract_int_expr(const Node *n, AttrNumber jsonb_att, const char **key_out, 
 		if (ce->defresult != NULL && (!IsA(ce->defresult, Const) || !((const Const *) ce->defresult)->constisnull))
 			return false;
 		cw = linitial_node(CaseWhen, ce->args);
-		if (!dyn_typeof_number_key((const Node *) cw->expr, jsonb_att, &guard_key))
+		if (!dyn_typeof_number_key((const Node *) cw->expr, 0, &guard_key))
 			return false;
 		*case_guarded = true;
 		e = strip_relabel_node((const Node *) cw->result);
@@ -691,10 +705,18 @@ dyn_extract_int_expr(const Node *n, AttrNumber jsonb_att, const char **key_out, 
 	}
 	else
 		return false;
-	if (doc->varno != SIFT_AGG_BQ_RELID || doc->varlevelsup != 0 || doc->varattno != jsonb_att)
+	if (!dyn_var_is_jsonb(td, doc))
 		return false;
-	if (guard_key != NULL && strcmp(guard_key, key) != 0)
-		return false;
+	if (guard_key != NULL)
+	{
+		const CaseExpr *ce = (const CaseExpr *) strip_relabel_node(n);
+		const CaseWhen *cw = linitial_node(CaseWhen, ce->args);
+		const char *gk2 = NULL;
+
+		if (!dyn_typeof_number_key((const Node *) cw->expr, doc->varattno, &gk2) || strcmp(gk2, key) != 0)
+			return false;
+	}
+	*attno_out = doc->varattno;
 	*key_out = key;
 	*ltype_out = typid;
 	return true;
@@ -704,8 +726,7 @@ const SiftDynPred *
 sift_f2_agg_dyn_preds(const SiftAggSpec *spec, Relation host, int *n)
 {
 	TupleDesc	tupdesc;
-	AttrNumber	jsonb_att = 0;
-	List	   *guarded_keys = NIL;
+	bool		has_jsonb = false;
 	SiftDynPred *out;
 	int			nout = 0;
 
@@ -719,19 +740,12 @@ sift_f2_agg_dyn_preds(const SiftAggSpec *spec, Relation host, int *n)
 
 		if (!att->attisdropped && att->atttypid == JSONBOID)
 		{
-			jsonb_att = (AttrNumber) a;
+			has_jsonb = true;
 			break;
 		}
 	}
-	if (jsonb_att == 0)
+	if (!has_jsonb)
 		return NULL;
-	foreach_ptr(Node, clause, spec->vqual)
-	{
-		const char *gk;
-
-		if (dyn_typeof_number_key(clause, jsonb_att, &gk))
-			guarded_keys = lappend(guarded_keys, (void *) gk);
-	}
 	out = palloc(list_length(spec->vqual) * sizeof(SiftDynPred));
 	foreach_ptr(Node, clause, spec->vqual)
 	{
@@ -740,6 +754,7 @@ sift_f2_agg_dyn_preds(const SiftAggSpec *spec, Relation host, int *n)
 		const Node *lhs,
 				   *rhs;
 		const Var  *doc;
+		AttrNumber	attno = 0;
 		const char *key;
 		Oid			ltype;
 		bool		case_guarded = false;
@@ -757,12 +772,10 @@ sift_f2_agg_dyn_preds(const SiftAggSpec *spec, Relation host, int *n)
 		{
 			const Node *cnode = rhs;
 
-			if (!sift_agg_json_member((const Expr *) lhs, true, &doc, &key) ||
-				doc->varno != SIFT_AGG_BQ_RELID || doc->varlevelsup != 0 || doc->varattno != jsonb_att)
+			if (!sift_agg_json_member((const Expr *) lhs, true, &doc, &key) || !dyn_var_is_jsonb(tupdesc, doc))
 			{
 				cnode = lhs;
-				if (!sift_agg_json_member((const Expr *) rhs, true, &doc, &key) ||
-					doc->varno != SIFT_AGG_BQ_RELID || doc->varlevelsup != 0 || doc->varattno != jsonb_att)
+				if (!sift_agg_json_member((const Expr *) rhs, true, &doc, &key) || !dyn_var_is_jsonb(tupdesc, doc))
 					continue;
 			}
 			if (exprType(cnode) == TEXTOID && eval_const_or_runtime(spec, cnode, &val, &isnull) && !isnull)
@@ -774,7 +787,7 @@ sift_f2_agg_dyn_preds(const SiftAggSpec *spec, Relation host, int *n)
 				memcpy(copy, VARDATA_ANY(t), slen);
 				copy[slen] = '\0';
 				out[nout++] = (SiftDynPred) {
-					.attno = jsonb_att, .key = pstrdup(key), .klen = (uint32) strlen(key),
+					.attno = doc->varattno, .key = pstrdup(key), .klen = (uint32) strlen(key),
 					.kind = SIFT_DYNP_STR_EQ, .str = copy, .slen = slen,
 					.unambig_str = sift_agg_json_text_unambiguous(copy)
 				};
@@ -782,10 +795,10 @@ sift_f2_agg_dyn_preds(const SiftAggSpec *spec, Relation host, int *n)
 			}
 		}
 		/* 2. (col->>'key')::int8/int4/int2 <op> const (or CASE WHEN jsonb_typeof(...)='number' THEN ... END <op> const) */
-		if (!dyn_extract_int_expr(lhs, jsonb_att, &key, &ltype, &case_guarded))
+		if (!dyn_extract_int_expr(lhs, tupdesc, &attno, &key, &ltype, &case_guarded))
 		{
 			opno = get_commutator(opno);
-			if (!OidIsValid(opno) || !dyn_extract_int_expr(rhs, jsonb_att, &key, &ltype, &case_guarded))
+			if (!OidIsValid(opno) || !dyn_extract_int_expr(rhs, tupdesc, &attno, &key, &ltype, &case_guarded))
 				continue;
 			rhs = lhs;
 		}
@@ -796,12 +809,19 @@ sift_f2_agg_dyn_preds(const SiftAggSpec *spec, Relation host, int *n)
 			int			strat = get_op_opfamily_strategy(opno, family);
 			int64		v = rtype == INT2OID ? DatumGetInt16(val) : rtype == INT4OID ? DatumGetInt32(val) : DatumGetInt64(val);
 			bool		guarded = case_guarded;
-			SiftDynPred dp = {.attno = jsonb_att, .key = pstrdup(key), .klen = (uint32) strlen(key)};
+			SiftDynPred dp = {.attno = attno, .key = pstrdup(key), .klen = (uint32) strlen(key)};
 
 			if (!guarded)
-				foreach_ptr(const char, gk, guarded_keys)
-					if (strcmp(gk, key) == 0)
+				foreach_ptr(Node, gclause, spec->vqual)
+				{
+					const char *gk;
+
+					if (dyn_typeof_number_key(gclause, attno, &gk) && strcmp(gk, key) == 0)
+					{
 						guarded = true;
+						break;
+					}
+				}
 			dp.guarded_num = guarded;
 			if (strat == BTEqualStrategyNumber)
 			{

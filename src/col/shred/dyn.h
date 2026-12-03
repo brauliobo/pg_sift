@@ -87,6 +87,7 @@ typedef struct SiftDynConfig
 	uint32		min_rows_promote;	/* minimum row occurrences for promotion (default 2) */
 	uint32		granule_rows;		/* rows per zone/skip granule (default 1024) */
 	uint32		blob_threshold;		/* byte threshold for SIFT_DYN_BLOB (default 4096) */
+	int16		jsonb_att;			/* source table AttrNumber (0 = unspecified/legacy) */
 } SiftDynConfig;
 
 typedef struct SiftDynBuilder SiftDynBuilder;
@@ -129,6 +130,7 @@ extern void sift_dyn_part_free(SiftDynPart *p);
 
 /* Introspection & stats */
 extern SiftDynStats sift_dyn_part_stats(const SiftDynPart *p);
+extern int16 sift_dyn_part_attno(const SiftDynPart *p);
 extern int	sift_dyn_find_subcol(const SiftDynPart *p, const char *key, uint32 klen);
 extern const char *sift_dyn_subcol_name(const SiftDynPart *p, int subcol, uint32 *len_out);
 extern uint16 sift_dyn_subcol_type_mask(const SiftDynPart *p, int subcol);

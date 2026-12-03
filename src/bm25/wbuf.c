@@ -595,10 +595,23 @@ flush_stage(Relation index, WbufStage *s)
 		edit_fields(&ed, hint.format);
 		append_recs(ed.page, hint.format, &c);
 		sift_page_edit_end(index, &ed, 1);
+		/* Trim already-WAL-logged prefix before sift_lane_link so a savepoint rollback cannot double-flush */
+		if (c.bytes < total)
+		{
+			SiftWbufPageHeaderData *wsh = WBUFPAGE(STAGE_PAGE(s));
+			Size		rem = total - c.bytes;
+
+			memmove(SiftPageGetData(STAGE_PAGE(s)) + STAGE_HDR, stage_recs(s) + c.bytes, rem);
+			wsh->ndocs -= c.ndocs;
+			wsh->sum_dl -= c.sum_dl;
+			SiftPageSetUsed(STAGE_PAGE(s), STAGE_HDR + rem);
+		}
+		else
+			stage_clear(s);
 	}
 	if (c.bytes < total)
 	{
-		f = (StageFill) {{c.recs + c.bytes, total - c.bytes, sh->ndocs - c.ndocs, sh->sum_dl - c.sum_dl, sh->bloom}, hint.format};
+		f = (StageFill) {{stage_recs(s), total - c.bytes, sh->ndocs, sh->sum_dl, sh->bloom}, hint.format};
 		if (hint.format >= SIFT_WBUF_FORMAT_WIDE)
 			wide_bloom(BufferGetPage(buf), hint.format, NULL, 0, f.wide);
 		buf = sift_lane_link(index, hint.gen, hint.hdr, lane, buf, hdr_size(hint.format), limit_pages(index), fill_stage, &f, &crossed);

@@ -33,8 +33,8 @@ typedef struct SiftStarRadix
 	SiftStarRow pend_row;
 	MemoryContext pend_cx;
 	/* Accumulated matched bitsets across odometer cycles for multi-dim spill with preserved dims */
-	uint64	  **matched_parts;	/* [matched_cap] */
-	uint32	   *matched_words;	/* [matched_cap] */
+	struct SiftStarMatchedSlot *matched_slots;	/* [matched_n / matched_cap] */
+	uint32		matched_n;
 	uint32		matched_cap;
 } SiftStarRadix;
 
@@ -57,9 +57,9 @@ extern bool sift_star_radix_load(SiftStarRadix *rx, uint32 part, const SiftStarS
 extern bool sift_star_radix_fit(SiftStarRadix *rx, uint32 part, const SiftStarShape *sh, SiftStarDim *dim,
 								uint32 max_parts, bool can_repart, uint32 *nparts_io, bool *chunk_more);
 
-/* Accumulate dim->matched bits for slot_id across odometer cycles and merge back on final pass */
-extern void sift_star_radix_accum_matched(SiftStarRadix *rx, uint32 slot_id, const SiftStarDim *dim);
-extern void sift_star_radix_merge_matched(const SiftStarRadix *rx, uint32 slot_id, SiftStarDim *dim);
+/* Accumulate dim->matched bits for (part, chunk) across odometer cycles and merge back on final pass */
+extern void sift_star_radix_accum_matched(SiftStarRadix *rx, uint32 part, uint32 chunk, const SiftStarDim *dim);
+extern void sift_star_radix_merge_matched(SiftStarRadix *rx, uint32 part, uint32 chunk, SiftStarDim *dim);
 
 /* Stream NULL-key rows from rx->nulls BufFile in budget-sized batches into emit callback (zero ExecReScan) */
 typedef void (*SiftStarUnmatchedFn) (void *ctx, int d, const SiftStarDim *batch);

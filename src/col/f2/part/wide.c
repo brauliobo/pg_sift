@@ -176,8 +176,8 @@ wide_load_stream_dir(Relation rel, const SiftPart *part, SiftWidePart *wp, uint3
 	if (sift_crc32c(&check, sizeof(check)) != hdr.crc32c)
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Wide stream %u header checksum mismatch.", stream_id);
 	dir_bytes = (Size) hdr.nblocks * sizeof(SiftWideBlockDesc);
-	if (sizeof(hdr) + dir_bytes > loc.phys_len)
-		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Wide stream %u block directory truncated.", stream_id);
+	if (sizeof(hdr) + dir_bytes > loc.phys_len || (uint64) hdr.nblocks * wp->meta.block_size < hdr.raw_bytes)
+		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Wide stream %u block directory invalid.", stream_id);
 	if (dir_bytes > 0)
 	{
 		sd->blocks = MemoryContextAlloc(wp->cx, dir_bytes);
@@ -202,15 +202,23 @@ static uint32
 wide_block_loader(void *arg, char *out_buf, uint32 out_cap)
 {
 	WideBlockLoadCtx *c = arg;
-	const SiftWideBlockDesc *bd = &c->sd->blocks[c->block_idx];
-	uint64		phys_off = c->loc.phys_off + bd->file_off;
+	const SiftWideBlockDesc *bd;
+	uint64		phys_off;
 	char	   *comp;
 
+	if (c->block_idx >= c->sd->hdr.nblocks)
+		SIFT_SEG_CORRUPT(c->rel, c->part->hdr.part_gen, "Wide block %u out of range (%u).",
+						 c->block_idx, c->sd->hdr.nblocks);
+	bd = &c->sd->blocks[c->block_idx];
+	phys_off = c->loc.phys_off + bd->file_off;
 	if (bd->raw_len > out_cap || bd->file_off + bd->comp_len > c->loc.phys_len)
 		SIFT_SEG_CORRUPT(c->rel, c->part->hdr.part_gen, "Wide block %u bounds invalid (%u / %u).",
 						 c->block_idx, bd->raw_len, bd->comp_len);
 	if (bd->alg == SIFT_CC_ALG_NONE)
 	{
+		if (bd->comp_len != bd->raw_len)
+			SIFT_SEG_CORRUPT(c->rel, c->part->hdr.part_gen, "Wide block %u uncompressed length mismatch (%u / %u).",
+							 c->block_idx, bd->comp_len, bd->raw_len);
 		sift_part_read_phys_bytes(c->rel, c->part, phys_off, bd->comp_len, out_buf);
 		sift_ios_wide_note_disk(bd->comp_len);
 		if (sift_crc32c(out_buf, bd->comp_len) != bd->crc32c)

@@ -587,12 +587,29 @@ sift_radix_local_finish(SiftRadixLocal *l)
 		BufFileWrite(l->spill_file, dir, l->coord->n_parts * sizeof(SiftRadixSpillDir));
 		BufFileClose(l->spill_file);
 		l->spill_file = NULL;
-		if (w < SIFT_RADIX_MAX_WORKERS)
-		{
-			l->coord->spill_dir[w].off = (int64) dir_off;
-			pg_write_barrier();
-			l->coord->spill_dir[w].fn = dir_fn;
-		}
+		SIFT_INVARIANT(w < SIFT_RADIX_MAX_WORKERS, "radix spill participant index must fit spill_dir");
+		l->coord->spill_dir[w].off = (int64) dir_off;
+		pg_write_barrier();
+		l->coord->spill_dir[w].fn = dir_fn;
+	}
+	if (l->has_ht)
+		sift_ht_destroy(&l->ht);
+	pfree(l->stage);
+	pfree(l->stage_used);
+	pfree(l->stage_items);
+	pfree(l->part_items);
+	if (l->rec.p)
+		pfree(l->rec.p);
+	pfree(l);
+}
+
+void
+sift_radix_local_abort(SiftRadixLocal *l)
+{
+	if (l->spill_file != NULL)
+	{
+		BufFileClose(l->spill_file);
+		l->spill_file = NULL;
 	}
 	if (l->has_ht)
 		sift_ht_destroy(&l->ht);

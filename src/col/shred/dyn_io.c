@@ -32,6 +32,12 @@ sift_dyn_part_stats(const SiftDynPart *p)
 	return p->stats;
 }
 
+int16
+sift_dyn_part_attno(const SiftDynPart *p)
+{
+	return p->jsonb_att;
+}
+
 int
 sift_dyn_find_subcol(const SiftDynPart *p, const char *key, uint32 klen)
 {
@@ -351,7 +357,8 @@ typedef struct DynWireHdr
 	uint32		mixed_type_subcols;
 	uint32		blob_values;
 	uint32		crc32c;
-	uint32		pad2;
+	int16		jsonb_att;		/* source table AttrNumber (0 = legacy/unknown) */
+	uint16		pad2;
 } DynWireHdr;
 
 typedef struct DynWireSubcol
@@ -392,7 +399,7 @@ sift_dyn_serialize(const SiftDynPart *p, uint64 *len_out)
 		.key_names_len = p->key_names_len, .str_arena_len = p->str_arena_len,
 		.blob_arena_len = p->blob_arena_len, .n_res_entries = p->n_res_entries,
 		.raw_input_bytes = p->stats.raw_input_bytes, .mixed_type_subcols = p->stats.mixed_type_subcols,
-		.blob_values = p->stats.blob_values
+		.blob_values = p->stats.blob_values, .jsonb_att = p->jsonb_att
 	};
 
 	if (p->n_res_entries == 0)
@@ -664,6 +671,7 @@ sift_dyn_deserialize(const void *buf, uint64 len)
 	p->cx = cx;
 	p->granule_rows = hdr.granule_rows;
 	p->blob_threshold = hdr.blob_threshold;
+	p->jsonb_att = hdr.jsonb_att;
 	p->nsubcols = hdr.nsubcols;
 	p->key_names_len = hdr.key_names_len;
 	p->str_arena_len = hdr.str_arena_len;

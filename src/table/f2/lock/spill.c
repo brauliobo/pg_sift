@@ -169,7 +169,7 @@ spill_rec_matches(const SiftTouched *rec, const RelFileLocator *loc, uint64 part
 }
 
 static void
-spill_flush_keep(BufFile **keep_bf, const SiftTouched *buf, uint32 n)
+spill_flush_keep(BufFile *volatile *keep_bf, const SiftTouched *buf, uint32 n)
 {
 	ResourceOwner old_owner = CurrentResourceOwner;
 	MemoryContext old_cx = MemoryContextSwitchTo(spill_cx);
@@ -199,7 +199,7 @@ sift_rowlock_spill_write_run(const SiftTouched *recs, uint32 n)
 	uint32		uniq = 0;
 	ResourceOwner old_owner;
 	MemoryContext old_cx;
-	BufFile    *bf = NULL;
+	BufFile    *volatile bf = NULL;
 
 	if (n == 0 || spill_nruns >= SIFT_SPILL_MAX_RUNS)
 		return;
@@ -455,10 +455,7 @@ sift_rowlock_spill_consume_batches(const RelFileLocator *loc, uint64 part_id, Su
 							keep_buf[keep_nbuf++] = rec;
 						if (keep_nbuf == SIFT_SPILL_READ_BUF)
 						{
-							BufFile    *bf = keep_bf;
-
-							spill_flush_keep(&bf, keep_buf, keep_nbuf);
-							keep_bf = bf;
+							spill_flush_keep(&keep_bf, keep_buf, keep_nbuf);
 							keep_nrecs += keep_nbuf;
 							keep_nbuf = 0;
 						}
@@ -470,10 +467,7 @@ sift_rowlock_spill_consume_batches(const RelFileLocator *loc, uint64 part_id, Su
 			fn(batch, nbatch, arg);
 		if (keep_nbuf > 0)
 		{
-			BufFile    *bf = keep_bf;
-
-			spill_flush_keep(&bf, keep_buf, keep_nbuf);
-			keep_bf = bf;
+			spill_flush_keep(&keep_bf, keep_buf, keep_nbuf);
 			keep_nrecs += keep_nbuf;
 			keep_nbuf = 0;
 		}

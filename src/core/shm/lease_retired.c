@@ -279,7 +279,33 @@ sift_retired_pool_take(SiftRetiredPools *pools, const RelFileLocator *loc, Block
 		}
 		LWLockRelease(&pools->shard[sh].lock);
 		if (n >= 0)
+		{
+#ifndef SIFT_S49_STANDALONE
+			if (pg_atomic_read_u32(&pools->overflow_count) > 0)
+			{
+				BlockNumber ovf[SIFT_LEASE_PAGES];
+				int			ovf_n = retired_ovf_take(pools, loc, ovf);
+
+				if (ovf_n > 0)
+				{
+					int			take = Min(ovf_n, SIFT_LEASE_PAGES - n);
+
+					if (take > 0)
+					{
+						memcpy(pages + n, ovf, (Size) take * sizeof(BlockNumber));
+						n += take;
+					}
+					if (take < ovf_n)
+					{
+						bool		discarded_self = false;
+
+						(void) retired_ovf_put(pools, loc, ovf + take, ovf_n - take, &discarded_self);
+					}
+				}
+			}
+#endif
 			return n;
+		}
 	}
 #ifndef SIFT_S49_STANDALONE
 	return retired_ovf_take(pools, loc, pages);

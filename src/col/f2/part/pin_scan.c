@@ -197,6 +197,8 @@ sift_f2_exc_blocks_pred(Relation rel, SiftF2PartPin *pin, const SiftPart *part,
 		const SiftGranuleDesc *gdir = pin != NULL ? pin->gdir : sift_part_granule_dir(rel, part);
 
 		cls = classify_granule_exc(rel, part, gdir, g, col);
+		if (pin == NULL && gdir != NULL)
+			pfree((void *) gdir);
 		return class_blocks_pred(&cls, def, pred);
 	}
 }
@@ -206,25 +208,32 @@ sift_f2_exc_blocks_part_pred(Relation rel, const SiftPart *part, const SiftColDe
 							 const SiftColPred *pred, const SiftVariantExcSummary *ex, int nex, int col)
 {
 	const SiftGranuleDesc *gdir = NULL;
-	bool		any = false;
+	bool		blocked = false;
 
 	for (int i = 0; i < nex; i++)
 	{
 		if (ex[i].col != col)
 			continue;
-		any = true;
 		if (part == NULL || part->hdr.version < SIFT_PARTHDR_VERSION_2_1)
-			return true;
+		{
+			blocked = true;
+			break;
+		}
 		if (gdir == NULL)
 			gdir = sift_part_granule_dir(rel, part);
 		{
 			ExcClassEntry cls = classify_granule_exc(rel, part, gdir, ex[i].granule, col);
 
 			if (class_blocks_pred(&cls, def, pred))
-				return true;
+			{
+				blocked = true;
+				break;
+			}
 		}
 	}
-	return any ? false : false;
+	if (gdir != NULL)
+		pfree((void *) gdir);
+	return blocked;
 }
 
 bool
@@ -247,6 +256,8 @@ sift_f2_exc_has_wide_blob(Relation rel, const SiftPart *part)
 		if ((cls.flags & EXC_CLS_WIDE_BLOB) != 0)
 			found = true;
 	}
+	if (gdir != NULL)
+		pfree((void *) gdir);
 	pfree(ex);
 	return found;
 }
@@ -280,8 +291,19 @@ sift_f2_pin_zones(Relation rel, SiftF2PartPin *pin, int leaf)
 		pin->zones = MemoryContextAllocZero(pin->cx, (uint64) pin->part->hdr.ncols * sizeof(SiftZone *));
 	if (pin->zones[leaf] == NULL)
 	{
-		pin->zones[leaf] = MemoryContextAlloc(pin->cx, (uint64) ng * sizeof(SiftZone));
-		sift_part_read_section_bytes(rel, pin->part, zs, (uint64) leaf * ng * sizeof(SiftZone), (uint64) ng * sizeof(SiftZone), pin->zones[leaf]);
+		SiftZone   *volatile z = MemoryContextAlloc(pin->cx, (uint64) ng * sizeof(SiftZone));
+
+		PG_TRY();
+		{
+			sift_part_read_section_bytes(rel, pin->part, zs, (uint64) leaf * ng * sizeof(SiftZone), (uint64) ng * sizeof(SiftZone), z);
+		}
+		PG_CATCH();
+		{
+			pfree(z);
+			PG_RE_THROW();
+		}
+		PG_END_TRY();
+		pin->zones[leaf] = z;
 	}
 	return pin->zones[leaf];
 }
@@ -323,22 +345,34 @@ sift_f2_pin_dyn(Relation rel, SiftF2PartPin *pin)
 {
 	if (!pin->dyn_read)
 	{
-		uint64		len = 0;
-		void	   *buf;
-
-		pin->dyn_read = true;
 		if (sift_part_section(pin->part, SEC_DYN_JSONB) != NULL)
 		{
-			MemoryContext old = MemoryContextSwitchTo(pin->cx);
+			uint64		len = 0;
+			void	   *volatile buf = sift_part_read_section(rel, pin->part, SEC_DYN_JSONB, &len);
 
-			buf = sift_part_read_section(rel, pin->part, SEC_DYN_JSONB, &len);
 			if (buf != NULL && len > 0)
 			{
-				pin->dyn = sift_dyn_deserialize(buf, len);
+				MemoryContext volatile old = CurrentMemoryContext;
+				SiftDynPart *dp = NULL;
+
+				PG_TRY();
+				{
+					MemoryContextSwitchTo(pin->cx);
+					dp = sift_dyn_deserialize(buf, len);
+					MemoryContextSwitchTo(old);
+				}
+				PG_CATCH();
+				{
+					MemoryContextSwitchTo(old);
+					pfree(buf);
+					PG_RE_THROW();
+				}
+				PG_END_TRY();
 				pfree(buf);
+				pin->dyn = dp;
 			}
-			MemoryContextSwitchTo(old);
 		}
+		pin->dyn_read = true;
 	}
 	return pin->dyn;
 }

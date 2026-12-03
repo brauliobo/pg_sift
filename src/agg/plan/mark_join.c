@@ -16,6 +16,7 @@
 #include "parser/parsetree.h"
 #include "rewrite/rewriteManip.h"
 #include "utils/lsyscache.h"
+#include "utils/typcache.h"
 
 #include "agg/agg.h"
 #include "agg/jsonpath.h"
@@ -165,6 +166,37 @@ build_grouped_sub(Query *g, RangeTblEntry *rte, Index rti, List *eqs, List *rest
 	return on;
 }
 
+static bool
+can_group_eq(Oid typid, Oid opno, Oid opcoll, Oid inner_coll)
+{
+	TypeCacheEntry *tc = lookup_type_cache(typid, TYPECACHE_EQ_OPR | TYPECACHE_LT_OPR);
+
+	if (!OidIsValid(tc->eq_opr) || !OidIsValid(tc->lt_opr))
+		return false;
+	if (OidIsValid(opcoll) && opcoll != inner_coll)
+		return false;
+	return equality_ops_are_compatible(opno, tc->eq_opr);
+}
+
+static bool
+ties_groupable(const List *eqs)
+{
+	foreach_node(OpExpr, eq, eqs)
+	{
+		Var		   *in,
+				   *out;
+		bool		inner_left;
+		Node	   *inner;
+
+		sift_agg_key_equality((Node *) eq, &in, &out);
+		inner_left = strip_relabel(linitial(eq->args)) == (Node *) in;
+		inner = list_nth(eq->args, !inner_left);
+		if (!can_group_eq(exprType(inner), eq->opno, eq->inputcollid, exprCollation(inner)))
+			return false;
+	}
+	return true;
+}
+
 /* Check if ANY_SUBLINK (x IN (SELECT y FROM t ...)) can be mark-join unnested */
 static bool
 can_mark_in(const MarkCtx *mc, const SubLink *sl, List **eqs, List **rest,
@@ -177,7 +209,6 @@ can_mark_in(const MarkCtx *mc, const SubLink *sl, List **eqs, List **rest,
 	TargetEntry *te;
 	Oid			lt,
 				rt;
-	Oid			eqop;
 
 	if (sl->subLinkType != ANY_SUBLINK || mc->top_conj || !mc->in_where || !mc->pos_bool || mc->negated)
 		return false;
@@ -186,22 +217,23 @@ can_mark_in(const MarkCtx *mc, const SubLink *sl, List **eqs, List **rest,
 	if (!sift_agg_one_table(s) || s->groupClause != NIL || s->hasAggs || list_length(s->targetList) != 1)
 		return false;
 	te = linitial_node(TargetEntry, s->targetList);
-	if (te->resjunk || contain_vars_of_level((Node *) te->expr, 1) || contain_volatile_functions((Node *) te->expr))
+	if (te->resjunk || contain_vars_of_level((Node *) te->expr, 1) ||
+		contain_volatile_functions((Node *) te->expr) || agg_node_may_raise((Node *) te->expr))
 		return false;
 	lhs = linitial(op->args);
 	rhs = (Node *) te->expr;
-	if (contain_volatile_functions(lhs) || checkExprHasSubLink(lhs) || !contain_vars_of_level(lhs, 0))
+	if (contain_volatile_functions(lhs) || checkExprHasSubLink(lhs) ||
+		!contain_vars_of_level(lhs, 0) || agg_node_may_raise(lhs))
 		return false;
 	lt = exprType(lhs);
 	rt = exprType(rhs);
 	if (!op_hashjoinable(op->opno, lt) || !op_strict(op->opno))
 		return false;
-	get_sort_group_operators(rt, false, true, false, NULL, &eqop, NULL, NULL);
-	if (!OidIsValid(eqop))
+	if (!can_group_eq(rt, op->opno, op->inputcollid, exprCollation(rhs)))
 		return false;
 	if (contain_vars_of_level((Node *) s->jointree->quals, 1))
 	{
-		if (!sift_agg_split_ties(s, eqs, rest))
+		if (!sift_agg_split_ties(s, eqs, rest) || !ties_groupable(*eqs))
 			return false;
 	}
 	else
@@ -340,7 +372,8 @@ mark_mutator(Node *n, MarkCtx *mc)
 
 		/* 1. Non-top-level EXISTS / NOT EXISTS (inside OR / CASE) -> Mark-Join */
 		if (sl->subLinkType == EXISTS_SUBLINK && mc->in_where && !mc->top_conj &&
-			sift_agg_one_table(s) && s->groupClause == NIL && !s->hasAggs && sift_agg_split_ties(s, &eqs, &rest))
+			sift_agg_one_table(s) && s->groupClause == NIL && !s->hasAggs &&
+			sift_agg_split_ties(s, &eqs, &rest) && ties_groupable(eqs))
 		{
 			Node	   *r;
 
@@ -370,7 +403,7 @@ mark_mutator(Node *n, MarkCtx *mc)
 			s->hasAggs && list_length(s->targetList) == 1 &&
 			IsA(linitial_node(TargetEntry, s->targetList)->expr, Aggref) &&
 			is_count_agg((const Aggref *) linitial_node(TargetEntry, s->targetList)->expr) &&
-			!agg_node_may_raise((Node *) s->targetList) && sift_agg_split_ties(s, &eqs, &rest))
+			!agg_node_may_raise((Node *) s->targetList) && sift_agg_split_ties(s, &eqs, &rest) && ties_groupable(eqs))
 		{
 			Node	   *r;
 

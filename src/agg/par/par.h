@@ -266,6 +266,7 @@ typedef struct SiftAggParDsmHdr
 	pg_atomic_uint32 keeper pg_attribute_aligned(PG_CACHE_LINE_SIZE);		/* the participant that keeps its table (two-stage) */
 	pg_atomic_uint32 final_emitter pg_attribute_aligned(PG_CACHE_LINE_SIZE);	/* the one that emits the single row (distinct) */
 	pg_atomic_uint32 escalated pg_attribute_aligned(PG_CACHE_LINE_SIZE);	/* the two-stage run turned into a radix one */
+	pg_atomic_uint32 aborted pg_attribute_aligned(PG_CACHE_LINE_SIZE);	/* a participant errored/exited before completing Phase 1 */
 	SiftParPartialRing ring;
 	SiftParMemBudget mem_budget;		/* query-global shared memory budget (budget / active_workers) */
 } pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftAggParDsmHdr;

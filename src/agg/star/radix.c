@@ -9,6 +9,14 @@
 #include "agg/star/radix.h"
 #include "core/memtrack.h"
 
+typedef struct SiftStarMatchedSlot
+{
+	uint32		part;
+	uint32		chunk;
+	uint32		words;
+	uint64	   *bits;
+} SiftStarMatchedSlot;
+
 SiftStarRadix *
 sift_star_radix_new(MemoryContext cx)
 {
@@ -33,13 +41,12 @@ sift_star_radix_free(SiftStarRadix *rx)
 		pfree(rx->scan_buf);
 	if (rx->pend_cx != NULL)
 		MemoryContextDelete(rx->pend_cx);
-	if (rx->matched_parts != NULL)
+	if (rx->matched_slots != NULL)
 	{
-		for (uint32 i = 0; i < rx->matched_cap; i++)
-			if (rx->matched_parts[i] != NULL)
-				pfree(rx->matched_parts[i]);
-		pfree(rx->matched_parts);
-		pfree(rx->matched_words);
+		for (uint32 i = 0; i < rx->matched_n; i++)
+			if (rx->matched_slots[i].bits != NULL)
+				pfree(rx->matched_slots[i].bits);
+		pfree(rx->matched_slots);
 	}
 	sift_bytes_free(&rx->rec);
 	pfree(rx);
@@ -409,51 +416,66 @@ sift_star_radix_fit(SiftStarRadix *rx, uint32 part, const SiftStarShape *sh, Sif
 	}
 }
 
+static int32
+find_matched_slot(const SiftStarRadix *rx, uint32 part, uint32 chunk)
+{
+	for (uint32 i = 0; i < rx->matched_n; i++)
+		if (rx->matched_slots[i].part == part && rx->matched_slots[i].chunk == chunk)
+			return (int32) i;
+	return -1;
+}
+
 void
-sift_star_radix_accum_matched(SiftStarRadix *rx, uint32 slot_id, const SiftStarDim *dim)
+sift_star_radix_accum_matched(SiftStarRadix *rx, uint32 part, uint32 chunk, const SiftStarDim *dim)
 {
 	const uint32 words = (dim->nrows + 63) / 64;
 	MemoryContext old;
+	int32		idx;
+	SiftStarMatchedSlot *s;
 
 	if (dim->matched == NULL || words == 0)
 		return;
 	old = MemoryContextSwitchTo(rx->cx);
-	if (slot_id >= rx->matched_cap)
+	idx = find_matched_slot(rx, part, chunk);
+	if (idx < 0)
 	{
-		const uint32 ncap = Max(slot_id + 1, Max(rx->matched_cap * 2, 16));
-		uint64	  **np = MemoryContextAllocZero(rx->cx, (Size) ncap * sizeof(uint64 *));
-		uint32	   *nw = MemoryContextAllocZero(rx->cx, (Size) ncap * sizeof(uint32));
-
-		if (rx->matched_parts != NULL)
+		if (rx->matched_n >= rx->matched_cap)
 		{
-			memcpy(np, rx->matched_parts, (Size) rx->matched_cap * sizeof(uint64 *));
-			memcpy(nw, rx->matched_words, (Size) rx->matched_cap * sizeof(uint32));
-			pfree(rx->matched_parts);
-			pfree(rx->matched_words);
+			const uint32 ncap = Max(rx->matched_cap * 2, 16);
+
+			rx->matched_slots = rx->matched_slots != NULL
+				? repalloc(rx->matched_slots, (Size) ncap * sizeof(SiftStarMatchedSlot))
+				: MemoryContextAlloc(rx->cx, (Size) ncap * sizeof(SiftStarMatchedSlot));
+			rx->matched_cap = ncap;
 		}
-		rx->matched_parts = np;
-		rx->matched_words = nw;
-		rx->matched_cap = ncap;
+		idx = (int32) rx->matched_n++;
+		rx->matched_slots[idx] = (SiftStarMatchedSlot)
+		{
+			.part = part,
+			.chunk = chunk,
+			.words = words,
+			.bits = MemoryContextAllocZero(rx->cx, (Size) words * sizeof(uint64)),
+		};
 	}
-	if (rx->matched_parts[slot_id] == NULL)
-	{
-		rx->matched_parts[slot_id] = MemoryContextAllocZero(rx->cx, (Size) words * sizeof(uint64));
-		rx->matched_words[slot_id] = words;
-	}
-	for (uint32 w = 0; w < Min(words, rx->matched_words[slot_id]); w++)
-		rx->matched_parts[slot_id][w] |= dim->matched[w];
+	s = &rx->matched_slots[idx];
+	for (uint32 w = 0; w < Min(words, s->words); w++)
+		s->bits[w] |= dim->matched[w];
 	MemoryContextSwitchTo(old);
 }
 
 void
-sift_star_radix_merge_matched(const SiftStarRadix *rx, uint32 slot_id, SiftStarDim *dim)
+sift_star_radix_merge_matched(SiftStarRadix *rx, uint32 part, uint32 chunk, SiftStarDim *dim)
 {
 	const uint32 words = (dim->nrows + 63) / 64;
+	const int32 idx = find_matched_slot(rx, part, chunk);
 
-	if (dim->matched == NULL || rx->matched_parts == NULL || slot_id >= rx->matched_cap || rx->matched_parts[slot_id] == NULL)
+	if (dim->matched == NULL || idx < 0)
 		return;
-	for (uint32 w = 0; w < Min(words, rx->matched_words[slot_id]); w++)
-		dim->matched[w] |= rx->matched_parts[slot_id][w];
+	for (uint32 w = 0; w < Min(words, rx->matched_slots[idx].words); w++)
+		dim->matched[w] |= rx->matched_slots[idx].bits[w];
+	/* Final odometer pass for this (part, chunk): reclaim accumulated bitset */
+	pfree(rx->matched_slots[idx].bits);
+	rx->matched_slots[idx] = rx->matched_slots[--rx->matched_n];
 }
 
 void
