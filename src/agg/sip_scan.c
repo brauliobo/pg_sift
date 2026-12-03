@@ -31,6 +31,7 @@
 #include "agg/safety.h"
 #include "agg/source_rel.h"
 #include "agg/cost/card.h"
+#include "agg/cost/model.h"
 #include "agg/sip_scan.h"
 #include "agg/settings.h"
 #include "core/memtrack.h"
@@ -307,8 +308,10 @@ sip_path(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *src, const 
 	ints = list_make5_int((int) src->reloid, (int) rel->relid, (int) planner_rt_fetch(j->dim->relid, root)->relid, (int) j->dim->relid, j->fact_key->varattno);
 	ints = lappend_int(lappend_int(ints, j->dim_key->varattno), (int) Min(j->dim->rows, (double) INT_MAX));
 	ints = lappend_int(ints, src->is_table);
+	const Cost	dim = sift_agg_rel_read_cost(j->dim);
+
 	sift_agg_source_filter_price(root, rel, src, j->fact_key->varattno, &open, &scan);
-	total = scan + sift_agg_fetch_cost(src->is_table) * rows + sift_agg_rel_read_cost(j->dim) + cpu_operator_cost * rel->rows;
+	total = scan + sift_agg_fetch_cost(src->is_table) * rows + dim + cpu_operator_cost * rel->rows;
 	priv = list_make3(ints, pushable(rel, &src->input), clauses_of(j->dim->baserestrictinfo));
 	sift_agg_add_path(rel, &sift_agg_sip_path_methods, open, total, rows, NIL, priv, NIL);
 	if (rel->consider_parallel && j->dim->consider_parallel && root->glob->parallelModeOK &&
@@ -319,6 +322,7 @@ sip_path(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *src, const 
 		if (nworkers > 0)
 		{
 			CustomPath *cp = makeNode(CustomPath);
+			const Cost	heap_visit = src->is_table ? 0.0 : rows * SIFT_HEAP_VISIT_OPS * cpu_operator_cost;
 			double		div;
 
 			cp->path.pathtype = T_CustomScan;
@@ -335,9 +339,10 @@ sip_path(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *src, const 
 				if (leader > 0.0)
 					div += leader;
 			}
+			/* Leader builds the SBBF serially before launch; random heap visits do not divide across workers. */
 			cp->path.rows = clamp_row_est(rows / div);
-			cp->path.startup_cost = open;
-			cp->path.total_cost = open + (total - open) / div;
+			cp->path.startup_cost = open + dim;
+			cp->path.total_cost = open + dim + heap_visit + (total - open - dim) / div;
 			cp->custom_private = priv;
 			cp->methods = &sift_agg_sip_path_methods;
 			add_partial_path(rel, &cp->path);

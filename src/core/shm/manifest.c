@@ -299,6 +299,7 @@ sift_shm_area_attach(Table *t, bool create)
 		InterruptHoldoffCount = holdoff;
 		LWLockRelease(&t->area_lock);
 		MemoryContextSwitchTo(old);
+		sift_shm_drop_context(&area_cx);
 		e = CopyErrorData();
 		shortage = ERRCODE_TO_CATEGORY(e->sqlerrcode) == ERRCODE_INSUFFICIENT_RESOURCES;
 		FreeErrorData(e);
@@ -315,11 +316,8 @@ sift_shm_area_attach(Table *t, bool create)
 	}
 	LWLockRelease(&t->area_lock);
 	MemoryContextSwitchTo(old);
-	if (a == NULL && area_cx != NULL)
-	{
-		MemoryContextDelete(area_cx);
-		area_cx = NULL;
-	}
+	if (a == NULL)
+		sift_shm_drop_context(&area_cx);
 	if (a != NULL && !exit_registered)
 	{
 		sift_shm_register_dsa_exit(area_leave, 0);

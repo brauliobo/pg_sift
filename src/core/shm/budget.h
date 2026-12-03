@@ -132,12 +132,30 @@ sift_shm_create_context(const char *name)
 	(void) name;
 	return NULL;
 }
+
+static inline void
+sift_shm_drop_context(MemoryContext *cx)
+{
+	*cx = NULL;
+}
 #else
+#include "utils/memutils.h"
+
 extern void sift_shm_register_before_exit(pg_on_exit_callback fn, Datum arg);
 extern void sift_shm_register_dsa_exit(pg_on_exit_callback fn, Datum arg);
 extern bool sift_shm_is_exiting(void);
 /* Fixed-overhead SHM/DSA control handle context outside SiftBackendCacheContext so it does not consume sift.backend_cache_kb. */
 extern MemoryContext sift_shm_create_context(const char *name);
+
+static inline void
+sift_shm_drop_context(MemoryContext *cx)
+{
+	if (*cx != NULL)
+	{
+		MemoryContextDelete(*cx);
+		*cx = NULL;
+	}
+}
 #endif
 
 #endif

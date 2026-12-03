@@ -135,6 +135,7 @@ sift_shm_dhash_attach(SiftShmDHashLocal *loc, SiftShmDHashCtrl *ctrl, bool creat
 		InterruptHoldoffCount = holdoff;
 		LWLockRelease(&ctrl->area_lock);
 		MemoryContextSwitchTo(old);
+		sift_shm_drop_context(&loc->area_cx);
 		e = CopyErrorData();
 		shortage = ERRCODE_TO_CATEGORY(e->sqlerrcode) == ERRCODE_INSUFFICIENT_RESOURCES;
 		FreeErrorData(e);
@@ -151,11 +152,8 @@ sift_shm_dhash_attach(SiftShmDHashLocal *loc, SiftShmDHashCtrl *ctrl, bool creat
 	}
 	LWLockRelease(&ctrl->area_lock);
 	MemoryContextSwitchTo(old);
-	if (a == NULL && loc->area_cx != NULL)
-	{
-		MemoryContextDelete(loc->area_cx);
-		loc->area_cx = NULL;
-	}
+	if (a == NULL)
+		sift_shm_drop_context(&loc->area_cx);
 	if (a != NULL)
 	{
 		loc->ctrl = ctrl;

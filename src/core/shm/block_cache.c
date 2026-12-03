@@ -266,6 +266,7 @@ bc_area_attach(BcCtrl *c, bool create)
 		InterruptHoldoffCount = holdoff;
 		LWLockRelease(&c->area_lock);
 		MemoryContextSwitchTo(old);
+		sift_shm_drop_context(&bc_area_cx);
 		e = CopyErrorData();
 		shortage = ERRCODE_TO_CATEGORY(e->sqlerrcode) == ERRCODE_INSUFFICIENT_RESOURCES;
 		FreeErrorData(e);
@@ -282,11 +283,8 @@ bc_area_attach(BcCtrl *c, bool create)
 	}
 	LWLockRelease(&c->area_lock);
 	MemoryContextSwitchTo(old);
-	if (a == NULL && bc_area_cx != NULL)
-	{
-		MemoryContextDelete(bc_area_cx);
-		bc_area_cx = NULL;
-	}
+	if (a == NULL)
+		sift_shm_drop_context(&bc_area_cx);
 	if (a != NULL)
 	{
 		bc_area = a;

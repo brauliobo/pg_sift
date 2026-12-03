@@ -200,6 +200,7 @@ dyn_area_attach(TidDynCtrl *c, bool create)
 		InterruptHoldoffCount = holdoff;
 		LWLockRelease(&c->area_lock);
 		MemoryContextSwitchTo(old);
+		sift_shm_drop_context(&dyn_cx);
 		e = CopyErrorData();
 		shortage = ERRCODE_TO_CATEGORY(e->sqlerrcode) == ERRCODE_INSUFFICIENT_RESOURCES;
 		FreeErrorData(e);
@@ -216,11 +217,8 @@ dyn_area_attach(TidDynCtrl *c, bool create)
 	}
 	LWLockRelease(&c->area_lock);
 	MemoryContextSwitchTo(old);
-	if (a == NULL && dyn_cx != NULL)
-	{
-		MemoryContextDelete(dyn_cx);
-		dyn_cx = NULL;
-	}
+	if (a == NULL)
+		sift_shm_drop_context(&dyn_cx);
 	if (a != NULL)
 	{
 		dyn_area = a;
