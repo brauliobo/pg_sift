@@ -10,10 +10,14 @@
 
 #include "col/f2/del/delvec.h"
 #include "col/f2/del/delvec_delta.h"
+#include "col/f2/gbuf/gbuf.h"
 #include "col/f2/part/format.h"
 #include "col/f2/part/vis.h"
+#include "col/f2/store/store.h"
 #include "core/f2/fsm/fsm.h"
+#include "core/f2/manifest/manifest.h"
 #include "core/page_io.h"
+#include "core/wal_conflict.h"
 #include "core/xid_cache.h"
 
 typedef struct Tup
@@ -427,6 +431,60 @@ sift_dv_extents_push(Relation rel, const SiftPartDesc *d, SiftExtent **v, int *n
 	memcpy(*v + *n, exts, (Size) ne * sizeof(SiftExtent));
 	*n += ne;
 	pfree(exts);
+}
+
+bool
+sift_dv_settle_due(const SiftPartDesc *d, FullTransactionId horizon)
+{
+	/* STOR[STOR-TBL-02]: DV xmax settle horizon (8B/dead_row + 24B/granule; oldest_fx vs 50M-XID freeze_fx) */
+	return d->dv_blk != InvalidBlockNumber && (d->flags & SIFT_PART_FLAG_DV_SETTLED) == 0 &&
+		(!FullTransactionIdIsValid(d->dv_max_xid) || FullTransactionIdPrecedes(d->dv_max_xid, horizon));
+}
+
+static void
+dv_drop(SiftPartDesc *d)
+{
+	d->dv_blk = InvalidBlockNumber;
+	d->dv_nblocks = 0;
+	d->dv_gen = 0;
+	d->dv_max_xid = InvalidFullTransactionId;
+	d->ndead = 0;
+	d->flags &= ~(SIFT_PART_FLAG_DV_SETTLED | SIFT_PART_FLAG_HAS_DELTA_TAIL | SIFT_PART_FLAG_DV_TAIL_KNOWN);
+}
+
+void
+sift_dv_settle_part(Relation rel, uint32 part_id, SiftPartDesc *d, FullTransactionId horizon, SiftExtent **release, int *nrelease, int *rel_cap)
+{
+	SiftF2PartPin *pin = sift_f2_pin_open_uncached(rel, sift_f2_store_open(rel), d, part_id);
+	MemoryContext old = CurrentMemoryContext;
+	MemoryContext scx = AllocSetContextCreate(old, "sift dv settle", ALLOCSET_SMALL_SIZES);
+	FullTransactionId stripped = InvalidFullTransactionId;
+	SiftDv	   *settled;
+
+	PG_TRY();
+	{
+		MemoryContextSwitchTo(scx);
+		settled = sift_dv_settle(sift_f2_pin_dv(rel, pin), horizon, &stripped);
+		MemoryContextSwitchTo(old);
+		if (FullTransactionIdIsValid(stripped))
+			sift_wal_snapshot_conflict(rel, d->dv_blk, stripped);
+		sift_dv_extents_push(rel, d, release, nrelease, rel_cap);
+		if (settled->ndirty == 0)
+			dv_drop(d);
+		else
+		{
+			MemoryContextSwitchTo(scx);
+			settled->dv_gen = sift_manifest_new_gen(rel, 1);
+			sift_dv_write(rel, settled, part_id, d);
+		}
+	}
+	PG_FINALLY();
+	{
+		MemoryContextSwitchTo(old);
+		MemoryContextDelete(scx);
+		sift_f2_pin_release(pin);
+	}
+	PG_END_TRY();
 }
 
 static char *

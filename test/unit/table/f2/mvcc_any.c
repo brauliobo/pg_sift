@@ -1,7 +1,8 @@
 /*
  * test/unit/table/f2/mvcc_any.c - what a snapshot that takes any row (CLUSTER, VACUUM FULL, CREATE INDEX) and a dirty one see of a sift_table (table/f2/mvcc.c): the rows and column deltas
  * of committed writers ask the transaction log alone, never the process array (every TransactionIdIsInProgress takes ProcArrayLock and walks every backend), and the rows of a writer
- * that rolled back are gone while those of one still running are there.
+ * that rolled back are gone while those of one still running are there. Every snapshot that is not MVCC judges a change as heapam does (core/xid_cache.h, R2-B4-10): SnapshotSelf sees the
+ * changes of its own transaction, its deletes included, and not the inserts of a writer that runs.
  */
 #define SIFT_S49_STANDALONE 1
 
@@ -19,6 +20,7 @@
 #define WRITERS 4
 #define RUNNING_XID 1100
 #define ABORTED_XID 1101
+#define OWN_XID 1102
 
 static int	in_progress_calls;
 
@@ -26,19 +28,25 @@ bool
 TransactionIdIsInProgress(TransactionId xid)
 {
 	in_progress_calls++;
-	return xid == RUNNING_XID;
+	return xid == RUNNING_XID || xid == OWN_XID;
 }
 
 bool
 TransactionIdDidCommit(TransactionId xid)
 {
-	return xid != RUNNING_XID && xid != ABORTED_XID;
+	return xid != RUNNING_XID && xid != ABORTED_XID && xid != OWN_XID;
+}
+
+bool
+TransactionIdDidAbort(TransactionId xid)
+{
+	return xid == ABORTED_XID;
 }
 
 bool
 TransactionIdIsCurrentTransactionId(TransactionId xid)
 {
-	return false;
+	return xid == OWN_XID;
 }
 
 static void
@@ -68,9 +76,45 @@ check_snapshot(SnapshotType type, const char *what)
 	SIFT_CHECKF(sift_tbl_f2_vis_granule(&v, &gb, NULL, sel) == SIFT_GRANULE_ROWS - 1 && (sel[0] & 3) == 1, "%s: the row of a running writer is gone or the aborted one is there", what);
 }
 
+typedef struct SeesCase
+{
+	SnapshotType type;
+	TransactionId xid;
+	bool		insert;
+	bool		want;
+} SeesCase;
+
+/* What each kind of snapshot that is not MVCC sees of an insert or a delete of its own transaction, of a writer that runs, one that committed and one that aborted */
+static void
+check_nonmvcc_sees(void)
+{
+	static const SeesCase cases[] = {
+		{SNAPSHOT_SELF, OWN_XID, true, true}, {SNAPSHOT_SELF, OWN_XID, false, true},
+		{SNAPSHOT_SELF, RUNNING_XID, true, false}, {SNAPSHOT_SELF, RUNNING_XID, false, false},
+		{SNAPSHOT_SELF, 1000, true, true}, {SNAPSHOT_SELF, 1000, false, true}, {SNAPSHOT_SELF, ABORTED_XID, true, false},
+		{SNAPSHOT_DIRTY, OWN_XID, true, true}, {SNAPSHOT_DIRTY, OWN_XID, false, true},
+		{SNAPSHOT_DIRTY, RUNNING_XID, true, true}, {SNAPSHOT_DIRTY, RUNNING_XID, false, false},
+		{SNAPSHOT_DIRTY, 1000, false, true}, {SNAPSHOT_DIRTY, ABORTED_XID, true, false},
+		{SNAPSHOT_ANY, OWN_XID, true, true}, {SNAPSHOT_ANY, 1000, false, false}, {SNAPSHOT_ANY, ABORTED_XID, true, false},
+		{SNAPSHOT_NON_VACUUMABLE, RUNNING_XID, true, true}, {SNAPSHOT_NON_VACUUMABLE, ABORTED_XID, true, false},
+		{SNAPSHOT_TOAST, RUNNING_XID, true, true}, {SNAPSHOT_TOAST, RUNNING_XID, false, false}, {SNAPSHOT_TOAST, 1000, false, true},
+	};
+
+	for (size_t i = 0; i < lengthof(cases); i++)
+	{
+		SnapshotData snap = {.snapshot_type = cases[i].type};
+		SiftTblVis	v = {.snap = &snap};
+		bool		got = sift_xid_snapshot_sees(&snap, cases[i].xid, 0, cases[i].insert);
+
+		SIFT_CHECKF(got == cases[i].want, "snapshot type %d, xid %u, %s: seen %d, want %d", (int) cases[i].type, cases[i].xid, cases[i].insert ? "insert" : "delete", got, cases[i].want);
+		SIFT_CHECKF(change_visible(&v, cases[i].xid, 0, cases[i].insert) == got, "snapshot type %d, xid %u: the table and the index judge apart", (int) cases[i].type, cases[i].xid);
+	}
+}
+
 int
 main(void)
 {
+	check_nonmvcc_sees();
 	check_snapshot(SNAPSHOT_ANY, "any");
 	check_snapshot(SNAPSHOT_DIRTY, "dirty");
 	return sift_check_summary();

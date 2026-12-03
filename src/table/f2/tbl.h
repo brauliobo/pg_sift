@@ -165,6 +165,13 @@ typedef struct SiftF2ColMap
 	SiftCell   *missing_cell;
 } SiftF2ColMap;
 
+/* The column of the part that holds the raw cells of the leaf as the table reads them, -1 where a cast, a widening or a default stands between them */
+static inline int
+sift_cmap_direct_col(const SiftF2ColMap *map, int leaf)
+{
+	return map == NULL ? leaf : map->mode[leaf] == SIFT_CMAP_DIRECT ? map->phys_col[leaf] : -1;
+}
+
 extern SiftF2ColMap *sift_tbl_f2_build_col_map(const SiftF2Store *store, Relation rel, const SiftPart *part, MemoryContext cx);
 
 /* The same map as the columns a compaction reads a part through (SiftF2HostOps.build_col_remap): NULL when the part has the columns of the store; checks the defaults of the part against the catalog first */

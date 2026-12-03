@@ -41,36 +41,14 @@ conflict_out(SiftTblVis *v, TransactionId xid)
 static pg_attribute_always_inline bool
 change_visible(SiftTblVis *v, TransactionId xid, CommandId cid, bool insert)
 {
-	Snapshot	snap = v->snap;
-	SiftXidStatus status;
-
 	if (insert ? !TransactionIdIsNormal(xid) : !TransactionIdIsValid(xid))
-		return insert || snap->snapshot_type != SNAPSHOT_ANY;
-	switch (snap->snapshot_type)
-	{
-		case SNAPSHOT_SELF:
-			return sift_xid_self_visible(xid);
-		case SNAPSHOT_ANY:
-			/* Committed writers need no ProcArrayLock. */
-			return insert && (TransactionIdDidCommit(xid) || sift_xid_dirty_status(xid) != SIFT_XSTAT_ABORTED);
-		case SNAPSHOT_DIRTY:
-			status = sift_xid_dirty_status(xid);
-			if (status == SIFT_XSTAT_RUNNING)
-			{
-				*(insert ? &snap->xmin : &snap->xmax) = xid;
-				return insert;
-			}
-			return status != SIFT_XSTAT_ABORTED;
-		case SNAPSHOT_NON_VACUUMABLE:
-			if (insert)
-				return !TransactionIdDidAbort(xid) || TransactionIdIsInProgress(xid);
-			return TransactionIdDidCommit(xid) && sift_vis_removable_xid(snap->vistest, xid);
-		default:
-			if (sift_xid_visible_cached(&v->xc, xid, cid, insert))
-				return true;
-			conflict_out(v, xid);
-			return false;
-	}
+		return insert || v->snap->snapshot_type != SNAPSHOT_ANY;
+	if (v->snap->snapshot_type != SNAPSHOT_MVCC)
+		return sift_xid_nonmvcc_sees(v->snap, xid, insert);
+	if (sift_xid_visible_cached(&v->xc, xid, cid, insert))
+		return true;
+	conflict_out(v, xid);
+	return false;
 }
 
 /* A column delta never touches a column of an index, so a dirty snapshot has nothing to wait for in a writer that is running: the value is the committed one, which the log tells

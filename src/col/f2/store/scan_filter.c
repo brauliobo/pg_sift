@@ -234,7 +234,7 @@ sift_store_filter_part_init(SiftStorePart *p)
 	for (int k = 0; k < o->npreds; k++)
 	{
 		const int	lcol = o->preds[k].col;
-		const int	pcol = map == NULL ? lcol : (map->mode[lcol] == SIFT_CMAP_DIRECT ? map->phys_col[lcol] : -1);
+		const int	pcol = sift_cmap_direct_col(map, lcol);
 		const SiftColDef *def = &schema->cols[lcol];
 
 		r->phys_preds[k] = o->preds[k];

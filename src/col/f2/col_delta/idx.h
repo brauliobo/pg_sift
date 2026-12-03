@@ -141,6 +141,13 @@ typedef struct SiftCdiMapSlot
 	MemoryContext cx;
 } SiftCdiMapSlot;
 
+/*
+ * The overlay of the part the scan reads now, kept in slot (NULL: the scan's own), before anything of its granules is judged: the map of the part read before never answers for this one. NULL
+ * where the snapshot sees no patch of the part
+ */
+extern const SiftColDeltaPartMap *sift_cdi_scan_begin_part(struct F2Scan *s, SiftCdiMapSlot *slot, Relation rel, const struct SiftColSchema *schema, const SiftPartitionEntry *e,
+														   const SiftPart *part, Snapshot snap);
+
 /* The same with the overlay kept in slot (NULL: the scan's own) */
 extern const SiftVariantExcSummary *sift_cdi_slot_exceptions(struct F2Scan *s, SiftCdiMapSlot *slot, Relation rel, const struct SiftColSchema *schema, const SiftPartitionEntry *e,
 															 const SiftPart *part, Snapshot snap, const SiftVariantExcSummary *exc, int *nexc);

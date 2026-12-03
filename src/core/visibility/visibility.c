@@ -394,20 +394,18 @@ vm_slice_allvisible(const uint8 *map, uint64 b0, uint64 b1)
 
 /*
  * Is every page in [lo, hi] all-visible? Only the bytes of the map those pages use are read, in at most SIFT_VIS_RANGE_MAP_PAGES map pages (each covers 255 MB of a heap): a wider range says no,
- * and the caller asks the pages it meets one by one (sift_vis_blocks_allvisible). Nothing is kept past the call, so a bit that changes is read as it is now.
+ * and the caller asks the pages it meets one by one (sift_vis_blocks_allvisible). A page past the heap the scan began with says no: its map bits were never set for it. Nothing is
+ * kept past the call, so a bit that changes is read as it is now.
  */
 bool
 sift_vis_range_allvisible(SiftVis *v, BlockNumber lo, BlockNumber hi)
 {
 	uint64		pages_per_map = (uint64) VM_MAPSIZE * 4,
 				from = lo,
-				to;
+				to = (uint64) hi + 1;
 
-	if (!v->use_vm || v->heap_nblocks == 0)
+	if (!v->use_vm || lo > hi || hi >= v->heap_nblocks)
 		return false;
-	to = Min((uint64) hi + 1, (uint64) v->heap_nblocks);
-	if (from >= to)
-		return dir_current(v);
 	if ((to - 1) / pages_per_map - from / pages_per_map >= SIFT_VIS_RANGE_MAP_PAGES)
 		return false;
 	while (from < to)

@@ -15,6 +15,5 @@ extern void sift_tbl_f2_scan_page_load(TableScanDesc scan, BlockNumber vblock, c
 extern bool sift_tbl_f2_scan_page_emit(TableScanDesc scan, TupleTableSlot *slot);
 extern void sift_tbl_f2_scan_page_offsets(TableScanDesc scan, const OffsetNumber **off, uint16 *n, uint16 **pos);
 extern SiftTblF2Sample **sift_tbl_f2_scan_sample_slot(TableScanDesc scan);
-extern void sift_tbl_f2_sample_reset(SiftTblF2Sample *sample);
 
 #endif

@@ -97,7 +97,7 @@ attr_view(SiftF2GranuleBuf *gb, const SiftColPred *pr, ColView *v)
 	const SiftF2ColMap *map = gb->pin->col_map;
 	const int	leaf = pr->col,
 				attno = store->leaf_attno[leaf],
-				phys = map != NULL ? map->phys_col[leaf] : leaf;
+				phys = sift_cmap_direct_col(map, leaf);
 	const SiftCellKind kind = store->kinds[leaf];
 
 	if (store->att_first[attno] != leaf || phys < 0 || (kind != SIFT_CELL_INT && kind != SIFT_CELL_F8) || (map != NULL && map->phys_kind[leaf] != kind) ||

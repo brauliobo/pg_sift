@@ -1,0 +1,30 @@
+Parsed test spec with 2 sessions
+
+starting permutation: s1b s1big s2ins s1c s2v
+step s1b: BEGIN;
+step s1big: UPDATE iso_esu SET val = val + 1 WHERE id <= 80 AND iso_esu_add(id, 3);
+step s2ins: INSERT INTO iso_esu VALUES (5000, 2); <waiting ...>
+step s1c: COMMIT;
+step s2ins: <... completed>
+ERROR:  duplicate key value violates unique constraint "iso_esu_pkey"
+step s2v: SELECT id, count(*) FROM iso_esu WHERE id >= 5000 GROUP BY id ORDER BY id;
+  id|count
+----+-----
+5000|    1
+(1 row)
+
+
+starting permutation: s1b s1sub s1big s2ins s1c s2v
+step s1b: BEGIN;
+step s1sub: SAVEPOINT a;
+step s1big: UPDATE iso_esu SET val = val + 1 WHERE id <= 80 AND iso_esu_add(id, 3);
+step s2ins: INSERT INTO iso_esu VALUES (5000, 2); <waiting ...>
+step s1c: COMMIT;
+step s2ins: <... completed>
+ERROR:  duplicate key value violates unique constraint "iso_esu_pkey"
+step s2v: SELECT id, count(*) FROM iso_esu WHERE id >= 5000 GROUP BY id ORDER BY id;
+  id|count
+----+-----
+5000|    1
+(1 row)
+

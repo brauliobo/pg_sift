@@ -1,0 +1,87 @@
+Parsed test spec with 2 sessions
+
+starting permutation: s1_rr s2_begin s2_bulk s2_sub s2_del s2_commit s2_full s1_read s1_end s2_read
+step s1_rr: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM iso_rd_other;
+count
+-----
+    0
+(1 row)
+
+step s2_begin: BEGIN;
+step s2_bulk: INSERT INTO iso_rd SELECT g, g, 0 FROM generate_series(1001, 120000) g;
+step s2_sub: SAVEPOINT a; UPDATE iso_rd SET w = w + 1 WHERE id = 1005; RELEASE a;
+step s2_del: DELETE FROM iso_rd WHERE id = 1005;
+step s2_commit: COMMIT;
+step s2_full: VACUUM FULL iso_rd;
+step s1_read: SELECT count(*), sum(w) FROM iso_rd;
+count|sum
+-----+---
+  100|  0
+(1 row)
+
+step s1_end: COMMIT;
+step s2_read: SELECT count(*), sum(w) FROM iso_rd;
+ count|sum
+------+---
+119099|  0
+(1 row)
+
+
+starting permutation: s1_rr s2_begin s2_bulk s2_sub s2_del s2_commit s2_cluster s1_read s1_end s2_read
+step s1_rr: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM iso_rd_other;
+count
+-----
+    0
+(1 row)
+
+step s2_begin: BEGIN;
+step s2_bulk: INSERT INTO iso_rd SELECT g, g, 0 FROM generate_series(1001, 120000) g;
+step s2_sub: SAVEPOINT a; UPDATE iso_rd SET w = w + 1 WHERE id = 1005; RELEASE a;
+step s2_del: DELETE FROM iso_rd WHERE id = 1005;
+step s2_commit: COMMIT;
+step s2_cluster: CLUSTER iso_rd USING iso_rd_pkey;
+step s1_read: SELECT count(*), sum(w) FROM iso_rd;
+count|sum
+-----+---
+  100|  0
+(1 row)
+
+step s1_end: COMMIT;
+step s2_read: SELECT count(*), sum(w) FROM iso_rd;
+ count|sum
+------+---
+119099|  0
+(1 row)
+
+
+starting permutation: s1_rr s2_begin s2_bulk s2_twice s2_cluster s2_read s2_commit s1_read s1_end s2_read
+step s1_rr: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM iso_rd_other;
+count
+-----
+    0
+(1 row)
+
+step s2_begin: BEGIN;
+step s2_bulk: INSERT INTO iso_rd SELECT g, g, 0 FROM generate_series(1001, 120000) g;
+step s2_twice: UPDATE iso_rd SET w = 1 WHERE id = 1006; UPDATE iso_rd SET w = 2 WHERE id = 1006;
+step s2_cluster: CLUSTER iso_rd USING iso_rd_pkey;
+step s2_read: SELECT count(*), sum(w) FROM iso_rd;
+ count|sum
+------+---
+119100|  2
+(1 row)
+
+step s2_commit: COMMIT;
+step s1_read: SELECT count(*), sum(w) FROM iso_rd;
+count|sum
+-----+---
+  100|  0
+(1 row)
+
+step s1_end: COMMIT;
+step s2_read: SELECT count(*), sum(w) FROM iso_rd;
+ count|sum
+------+---
+119100|  2
+(1 row)
+

@@ -73,17 +73,13 @@ sift_vis_granule_class(const SiftPartDesc *d, const SiftGranuleDesc *g, FullTran
 bool
 sift_vis_inserted(uint32 xmin, uint32 cmin, Snapshot snap)
 {
-	return !TransactionIdIsNormal(xmin) || (snap->snapshot_type == SNAPSHOT_MVCC
-		? sift_xid_mvcc_visible(sift_xid_mvcc_status(xmin, snap, true), cmin, snap)
-		: sift_xid_foreign_status(xmin) != SIFT_XSTAT_ABORTED);
+	return !TransactionIdIsNormal(xmin) || sift_xid_snapshot_sees(snap, xmin, cmin, true);
 }
 
 bool
 sift_vis_deleted(TransactionId xmax, CommandId cmax, Snapshot snap)
 {
-	return !TransactionIdIsValid(xmax) || (snap->snapshot_type == SNAPSHOT_MVCC
-		? sift_xid_mvcc_visible(sift_xid_mvcc_status(xmax, snap, true), cmax, snap)
-		: sift_xid_foreign_status(xmax) == SIFT_XSTAT_COMMITTED);
+	return !TransactionIdIsValid(xmax) || sift_xid_snapshot_sees(snap, xmax, cmax, false);
 }
 
 bool
