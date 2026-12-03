@@ -317,7 +317,7 @@ sift_f2_index_choices(PG_FUNCTION_ARGS)
 	bool		is_index = r.am == SIFT_API_COL;
 
 	InitMaterializedSRF(fcinfo, 0);
-	sift_api_check_desc(o.rsi->setDesc, (const Oid[CHOICE_COLS]){TEXTOID, TEXTOID, TEXTOID, TEXTOID, TEXTOID, TEXTOID, TEXTOID, TEXTOID, TEXTOID}, CHOICE_COLS);
+	sift_api_check_desc(o.rsi->setDesc, (const Oid[CHOICE_COLS]){TEXTOID, TEXTOID, TEXTOID, TEXTOID, TEXTOID, TEXTOID, TEXTOID, TEXTOID, TEXTOID}, CHOICE_COLS, CHOICE_COLS);
 	if (is_index)
 	{
 		t.ncols = sift_col_rel(r.rel)->schema->ncols;

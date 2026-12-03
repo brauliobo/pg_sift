@@ -90,7 +90,7 @@ sift_space(PG_FUNCTION_ARGS)
 	bool		nulls[SPC_NCOLS] = {false};
 
 	InitMaterializedSRF(fcinfo, 0);
-	sift_api_check_desc(rsi->setDesc, space_types, SPC_NCOLS);
+	sift_api_check_desc(rsi->setDesc, space_types, SPC_NCOLS, SPC_NCOLS);
 	r = sift_api_open(PG_GETARG_OID(0), AccessShareLock);
 	s = sift_api_space(&r);
 	v[SPC_AM] = CStringGetTextDatum(sift_api_am_name(r.am));

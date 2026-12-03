@@ -114,9 +114,9 @@ SELECT sift.table_get_option('facts', 'scope') AS scope_after_set_schema;
 
 ALTER TABLE facts RENAME COLUMN member_id TO who;
 SELECT sift.table_get_option('facts', 'scope') AS scope_after_member_rename;
-            scope_after_member_rename            
--------------------------------------------------
- tenant: who -> archive.pairs_v2(who, scope_key)
+               scope_after_member_rename               
+-------------------------------------------------------
+ tenant: who -> archive.pairs_v2(member_id, scope_key)
 (1 row)
 
 DROP TABLE tt, facts, archive.pairs_v2;

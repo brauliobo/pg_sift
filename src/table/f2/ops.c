@@ -102,7 +102,6 @@ const SiftTableFormatOps sift_tbl_v2_ops = {
 	.option_default = sift_tbl_f2_option_default,
 	.ddl_before = sift_tbl_f2_ddl_before,
 	.ddl_after = sift_tbl_f2_ddl_after,
-	.ddl_rename_column = sift_tbl_f2_ddl_rename_column,
 	.paths_changed = sift_tbl_f2_paths_changed,
 	.filter_page = sift_tbl_f2_fetch_filter_page,
 	.slot_getattr_single = sift_f2_slot_getattr_single,

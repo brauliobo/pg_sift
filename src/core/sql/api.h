@@ -42,8 +42,11 @@ extern const char *sift_api_am_name(SiftApiAm am);
 extern bool sift_api_am_of(Relation rel, SiftApiAm *am);
 extern bool sift_api_am_by_oid(Oid amoid, SiftApiAm *am);
 
-/* An error unless the row the SQL declared has these columns (the types of the first ncols attributes): the guard against a column that moved in the SQL or in the C */
-extern void sift_api_check_desc(TupleDesc desc, const Oid *types, int ncols);
+/*
+ * An error unless the row the SQL declared has these columns: the guard against a column that moved in the SQL or in the C. The SQL of an earlier release (the library is installed before
+ * ALTER EXTENSION UPDATE, or the release candidate of the version) may lack the last columns: it has nmin of them at least, and tuplestore_putvalues reads only those it has.
+ */
+extern void sift_api_check_desc(TupleDesc desc, const Oid *types, int nmin, int ncols);
 
 /* numeric of hundredths ("12.34" for 1234), the value of a numeric(n, 2) column; the share and the ratio round half up; the whole must not be 0 */
 extern Datum sift_api_numeric2(int64 hundredths);

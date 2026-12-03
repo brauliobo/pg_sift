@@ -80,7 +80,7 @@ sift_maint_queue(PG_FUNCTION_ARGS)
 	int			n;
 
 	InitMaterializedSRF(fcinfo, 0);
-	sift_api_check_desc(rsi->setDesc, queue_types, MQ_NCOLS);
+	sift_api_check_desc(rsi->setDesc, queue_types, MQ_NCOLS, MQ_NCOLS);
 	n = queue_copy(rows, &status);
 	for (int i = 0; i < n; i++)
 	{
@@ -119,7 +119,7 @@ sift_maint_pacer(PG_FUNCTION_ARGS)
 	TypeFuncClass kind = get_call_result_type(fcinfo, NULL, &desc);
 
 	SIFT_INVARIANT(kind == TYPEFUNC_COMPOSITE, "sift_internal.maint_pacer must return a row");
-	sift_api_check_desc(desc, pacer_types, MP_NCOLS);
+	sift_api_check_desc(desc, pacer_types, MP_NCOLS, MP_NCOLS);
 	if (!sift_may_read_stats())
 	{
 		memset(nulls, true, sizeof(nulls));
