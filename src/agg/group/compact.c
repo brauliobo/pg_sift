@@ -206,7 +206,7 @@ compact_new(const SiftAggGroup *g, const AggSet *set)
 	const SiftAggSpec *spec = g->spec;
 	SiftCompact *c;
 
-	if ((g->dist_put != NULL && g->ndist > 0) || g->spilled || set->ht.count != 0 || set->spill != NULL)
+	if ((g->dist_put != NULL && g->ndist > 0) || g->spilled || set->ht.count != 0 || set->tlht != NULL || set->spill != NULL)
 		return NULL;
 	c = MemoryContextAllocZero(g->cx, sizeof(SiftCompact));
 	c->cx = g->cx;

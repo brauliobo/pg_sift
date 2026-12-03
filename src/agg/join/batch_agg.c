@@ -411,6 +411,7 @@ sift_agg_batch_agg_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *o
 	if (!sift_enable_agg || root->parse->commandType != CMD_SELECT || root->parse->groupingSets != NIL ||
 		agg_query_has_rls(root) || root->qual_security_level > 0 ||
 		root->parse->rowMarks != NIL || root->parse->hasWindowFuncs || root->numOrderedAggs > 0 ||
+		agg_query_has_rls(root) || root->qual_security_level > 0 ||
 		(extra != NULL && extra->partial_costs_set) || input_rel == NULL)
 		return;
 	in_path = input_rel->cheapest_total_path;

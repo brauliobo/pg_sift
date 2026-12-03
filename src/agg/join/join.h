@@ -29,6 +29,10 @@ extern bool sift_query_touches_sift(PlannerInfo *root);
 extern int	sift_agg_child_resno(const List *tlist, const Var *v);
 /* whether a Var is one of the columns a path outputs (its pathtarget holds expressions, not target entries) */
 extern bool sift_agg_target_has(const PathTarget *target, const Var *v);
+/* whether any RTE in relids contains a volatile function (subquery, VALUES, or function RTE) */
+extern bool sift_agg_relids_have_volatile_rte(PlannerInfo *root, Relids relids);
+/* whether all Vars in expr are resolvable from outer/inner pathtargets without subplans/volatile funcs */
+extern bool sift_agg_join_expr_in_targets(Node *n, const PathTarget *ot, const PathTarget *it, bool allow_inner);
 
 /* The paths of a base relation under an index of format major 2 (agg/cost/cost.c): its rows from the statistics of the index when they are trusted, then the scan with the filter of its join */
 extern void sift_agg_rel_paths(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte);

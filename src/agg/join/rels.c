@@ -3,6 +3,8 @@
  */
 #include "postgres.h"
 
+#include "nodes/nodeFuncs.h"
+#include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
 
 #include "agg/join/join.h"
@@ -126,4 +128,71 @@ sift_agg_target_has(const PathTarget *target, const Var *v)
 		if (IsA(e, Var) && ((Var *) e)->varno == v->varno && ((Var *) e)->varattno == v->varattno)
 			return true;
 	return false;
+}
+
+bool
+sift_agg_relids_have_volatile_rte(PlannerInfo *root, Relids relids)
+{
+	int			rti = -1;
+
+	while ((rti = bms_next_member(relids, rti)) >= 0)
+	{
+		const RangeTblEntry *rte = planner_rt_fetch(rti, root);
+
+		if (rte->rtekind == RTE_SUBQUERY && contain_volatile_functions((Node *) rte->subquery))
+			return true;
+		if (rte->rtekind == RTE_VALUES && contain_volatile_functions((Node *) rte->values_lists))
+			return true;
+		if (rte->rtekind == RTE_FUNCTION && contain_volatile_functions((Node *) rte->functions))
+			return true;
+	}
+	return false;
+}
+
+typedef struct JoinVarCheck
+{
+	const PathTarget *ot;
+	const PathTarget *it;
+	bool		allow_inner;
+	bool		ok;
+} JoinVarCheck;
+
+static bool
+join_expr_vars_walker(Node *n, JoinVarCheck *vc)
+{
+	if (n == NULL || !vc->ok)
+		return false;
+	if (IsA(n, Var))
+	{
+		const Var  *v = (const Var *) n;
+
+		if (v->varlevelsup != 0)
+		{
+			vc->ok = false;
+			return false;
+		}
+		if (!sift_agg_target_has(vc->ot, v) && (!vc->allow_inner || !sift_agg_target_has(vc->it, v)))
+			vc->ok = false;
+		return false;
+	}
+	if (IsA(n, SubLink) || IsA(n, SubPlan) || IsA(n, PlaceHolderVar) ||
+		(IsA(n, Param) && ((const Param *) n)->paramkind == PARAM_EXEC))
+	{
+		vc->ok = false;
+		return false;
+	}
+	return expression_tree_walker(n, join_expr_vars_walker, vc);
+}
+
+bool
+sift_agg_join_expr_in_targets(Node *n, const PathTarget *ot, const PathTarget *it, bool allow_inner)
+{
+	JoinVarCheck vc = {.ot = ot, .it = it, .allow_inner = allow_inner, .ok = true};
+
+	if (n == NULL)
+		return true;
+	if (contain_volatile_functions(n))
+		return false;
+	join_expr_vars_walker(n, &vc);
+	return vc.ok;
 }

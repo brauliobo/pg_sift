@@ -9,6 +9,7 @@
 #include "agg/order/bsort.h"
 #include "core/memtrack.h"
 #include "test/common/pgshim.h"
+#include "test/common/trapshim.h"
 #include "test/common/check.h"
 
 MemoryContext
@@ -41,13 +42,12 @@ cmp_rec(const uint8 *a, uint32 alen, uint64 ak0, const uint8 *b, uint32 blen, ui
 }
 
 static void
-test_parallel_inmem(void)
+verify_sorted_inmem(const uint32 N)
 {
-	const uint32 N = 20000;
 	SiftBlockSort *s = sift_bsort_begin_raw(CurrentMemoryContext, 16u << 20, -1, false, true, cmp_rec, NULL);
 	const uint8 *raw;
 	uint32		len;
-	uint64		prev = 0;
+	TestRec		prev = {0, 0};
 	uint32		got = 0;
 
 	for (uint32 i = 0; i < N; i++)
@@ -67,12 +67,33 @@ test_parallel_inmem(void)
 		SIFT_CHECK(len == sizeof(r));
 		memcpy(&r, raw, sizeof(r));
 		if (got > 0)
-			SIFT_CHECK(r.key >= prev);
-		prev = r.key;
+			SIFT_CHECK(r.key > prev.key || (r.key == prev.key && r.val >= prev.val));
+		prev = r;
 		got++;
 	}
 	SIFT_CHECK(got == N);
 	sift_bsort_end(s);
+}
+
+/* Under worker-pool contention (0 or 1 helper granted out of 3), all slices must still be sorted */
+static void
+test_worker_pool_contention(void)
+{
+	/* 0 helpers granted: leader must dynamically claim and sort every slice */
+	sift_test_threads_left = 0;
+	verify_sorted_inmem(20000);
+
+	/* 1 helper granted: leader and the single helper must claim and sort all slices */
+	sift_test_threads_left = 1;
+	verify_sorted_inmem(20000);
+
+	sift_test_threads_left = -1;
+}
+
+static void
+test_parallel_inmem(void)
+{
+	verify_sorted_inmem(20000);
 }
 
 static void
@@ -159,6 +180,8 @@ test_bounded_topk_and_cursor(void)
 int
 main(void)
 {
+	/* Run contention test first before helper threads are spawned */
+	test_worker_pool_contention();
 	test_parallel_inmem();
 	test_external_spill_merge();
 	test_bounded_topk_and_cursor();

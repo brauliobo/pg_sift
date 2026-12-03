@@ -215,21 +215,29 @@ SET sift.agg_force = on;
 --    Verify 0 ERRORs, 0 ExecReScan loops (Actual Loops <= 1 on every Seq Scan), and exact heap parity.
 SET work_mem = '64kB';
 
-CREATE FUNCTION pg_temp.max_dim_loops(q text) RETURNS int LANGUAGE plpgsql AS $$
+CREATE FUNCTION pg_temp.check_radix_spill(q text)
+RETURNS TABLE (has_sift_node bool, spill_active bool, max_dim_loops int) LANGUAGE plpgsql AS $$
 DECLARE
     plan jsonb;
-    mx int;
 BEGIN
-    EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) ' || q INTO plan;
+    EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT JSON) ' || q INTO plan;
     WITH RECURSIVE nodes(n) AS (
         SELECT plan->0->'Plan'
         UNION ALL
         SELECT elem FROM nodes, jsonb_array_elements(COALESCE(n->'Plans', '[]'::jsonb)) elem
     )
-    SELECT max((n->>'Actual Loops')::int) INTO mx
-    FROM nodes
-    WHERE n->>'Relation Name' IN ('entities', 'entity_groups');
-    RETURN COALESCE(mx, 0);
+    SELECT
+        bool_or(n->>'Custom Plan Provider' IN ('Sift Aggregate', 'Sift Hash Join', 'Sift Batch Aggregate')),
+        bool_or(
+            COALESCE((n->>'Lookup Passes')::int, 0) > 1
+            OR COALESCE((n->>'Spill Bytes')::bigint, 0) > 0
+            OR COALESCE((n->>'Hash Partitions')::int, 0) > 1
+            OR COALESCE((n->'Sift'->'I/O and Memory'->>'Spill Bytes')::bigint, 0) > 0
+        ),
+        COALESCE(max((n->>'Actual Loops')::int) FILTER (WHERE n->>'Relation Name' IN ('entities', 'entity_groups')), 0)
+    INTO has_sift_node, spill_active, max_dim_loops
+    FROM nodes;
+    RETURN NEXT;
 END $$;
 
 SELECT 'multi_dim_spill_inner' AS case_name,
@@ -240,13 +248,16 @@ SELECT 'multi_dim_spill_inner' AS case_name,
            JOIN entity_groups g ON g.id = f.group_id
            GROUP BY e.label, g.label
        $q$)).*,
-       pg_temp.max_dim_loops($q$
-           SELECT e.label AS e_label, g.label AS g_label, count(*) AS n, sum(f.metrics) AS total
-           FROM facts f
-           JOIN entities e ON e.id = f.entity_id
-           JOIN entity_groups g ON g.id = f.group_id
-           GROUP BY e.label, g.label
-       $q$) <= 1 AS single_pass_no_rescan;
+       r.has_sift_node,
+       r.spill_active,
+       r.max_dim_loops <= 1 AS single_pass_no_rescan
+FROM pg_temp.check_radix_spill($q$
+    SELECT e.label AS e_label, g.label AS g_label, count(*) AS n, sum(f.metrics) AS total
+    FROM facts f
+    JOIN entities e ON e.id = f.entity_id
+    JOIN entity_groups g ON g.id = f.group_id
+    GROUP BY e.label, g.label
+$q$) r;
 
 -- >1 spilling dimensions WITH a preserved RIGHT/FULL dimension (previously errored before 61-B!)
 SELECT 'multi_dim_spill_preserved' AS case_name,
@@ -258,26 +269,93 @@ SELECT 'multi_dim_spill_preserved' AS case_name,
            ) ON g.id = f.group_id
            GROUP BY g.tier
        $q$)).*,
-       pg_temp.max_dim_loops($q$
-           SELECT g.tier, count(f.id) AS matched, count(*) AS total_rows, sum(f.metrics) AS total
-           FROM entity_groups g
-           LEFT JOIN (
-               facts f JOIN entities e ON e.id = f.entity_id
-           ) ON g.id = f.group_id
-           GROUP BY g.tier
-       $q$) <= 1 AS single_pass_no_rescan;
+       r.has_sift_node,
+       r.spill_active,
+       r.max_dim_loops <= 1 AS single_pass_no_rescan
+FROM pg_temp.check_radix_spill($q$
+    SELECT g.tier, count(f.id) AS matched, count(*) AS total_rows, sum(f.metrics) AS total
+    FROM entity_groups g
+    LEFT JOIN (
+        facts f JOIN entities e ON e.id = f.entity_id
+    ) ON g.id = f.group_id
+    GROUP BY g.tier
+$q$) r;
 
 -- RIGHT and FULL join spill under tight work_mem in standalone Sift Hash Join
-SELECT 'sift_hash_join_right_spill' AS case_name, (pg_temp.check_parity($q$
+SELECT 'sift_hash_join_right_spill' AS case_name,
+       (pg_temp.check_parity($q$
+           SELECT f.id, e.id AS eid FROM facts f RIGHT JOIN entities e ON f.entity_id = e.id AND f.id <= 100
+       $q$, 'Custom Scan (Sift Hash Join)')).*,
+       r.spill_active,
+       r.max_dim_loops <= 1 AS single_pass_no_rescan
+FROM pg_temp.check_radix_spill($q$
     SELECT f.id, e.id AS eid FROM facts f RIGHT JOIN entities e ON f.entity_id = e.id AND f.id <= 100
-$q$, 'Custom Scan (Sift Hash Join)')).*;
+$q$) r;
 
-SELECT 'sift_hash_join_full_spill' AS case_name, (pg_temp.check_parity($q$
+SELECT 'sift_hash_join_full_spill' AS case_name,
+       (pg_temp.check_parity($q$
+           SELECT f.id, e.id AS eid FROM (SELECT id, entity_id FROM facts WHERE id <= 200) f
+           FULL JOIN entities e ON f.entity_id = e.id
+       $q$, 'Custom Scan (Sift Hash Join)')).*,
+       r.spill_active,
+       r.max_dim_loops <= 1 AS single_pass_no_rescan
+FROM pg_temp.check_radix_spill($q$
     SELECT f.id, e.id AS eid FROM (SELECT id, entity_id FROM facts WHERE id <= 200) f
     FULL JOIN entities e ON f.entity_id = e.id
-$q$, 'Custom Scan (Sift Hash Join)')).*;
+$q$) r;
 
 RESET work_mem;
+
+-- 6. Differential 3VL NULL tests (NOT IN, IS NULL, IS UNKNOWN, CASE WHEN x IN (...)) vs PG SeqScan
+CREATE FUNCTION pg_temp.check_3vl_seqscan(q text)
+RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE
+    diff_rows bigint;
+BEGIN
+    SET LOCAL sift.enable_agg = off;
+    SET LOCAL enable_indexscan = off;
+    SET LOCAL enable_indexonlyscan = off;
+    SET LOCAL enable_bitmapscan = off;
+    EXECUTE 'CREATE TEMP TABLE r_seq ON COMMIT DROP AS ' || q;
+    RESET enable_indexscan;
+    RESET enable_indexonlyscan;
+    RESET enable_bitmapscan;
+    SET LOCAL sift.enable_agg = on;
+    EXECUTE 'CREATE TEMP TABLE r_sift ON COMMIT DROP AS ' || q;
+    SELECT count(*) INTO diff_rows FROM ((TABLE r_seq EXCEPT ALL TABLE r_sift) UNION ALL (TABLE r_sift EXCEPT ALL TABLE r_seq)) d;
+    DROP TABLE r_seq, r_sift;
+    RETURN diff_rows;
+END $$;
+
+SELECT '3vl_not_in_with_rhs_null' AS case_name, pg_temp.check_3vl_seqscan($q$
+    SELECT f.id FROM facts f WHERE f.entity_id NOT IN (SELECT e.group_id FROM entities e) AND f.id <= 400
+$q$) AS diff_rows
+UNION ALL
+SELECT '3vl_not_in_nonnull_rhs', pg_temp.check_3vl_seqscan($q$
+    SELECT f.id FROM facts f WHERE f.entity_id NOT IN (SELECT e.group_id FROM entities e WHERE e.group_id IS NOT NULL AND e.id <= 50) AND f.id <= 400
+$q$)
+UNION ALL
+SELECT '3vl_in_is_null', pg_temp.check_3vl_seqscan($q$
+    SELECT f.id FROM facts f WHERE (f.entity_id IN (SELECT e.group_id FROM entities e WHERE e.id <= 80)) IS NULL AND f.id <= 400
+$q$)
+UNION ALL
+SELECT '3vl_not_in_is_unknown', pg_temp.check_3vl_seqscan($q$
+    SELECT f.id FROM facts f WHERE (f.entity_id NOT IN (SELECT e.group_id FROM entities e WHERE e.id <= 80)) IS UNKNOWN AND f.id <= 400
+$q$)
+UNION ALL
+SELECT '3vl_case_when_in', pg_temp.check_3vl_seqscan($q$
+    SELECT CASE
+               WHEN f.entity_id IN (SELECT e.group_id FROM entities e WHERE e.id <= 80) THEN 'hit'
+               WHEN (f.entity_id IN (SELECT e.group_id FROM entities e WHERE e.id <= 80)) IS UNKNOWN THEN 'unk'
+               WHEN f.entity_id IS NULL THEN 'null_lhs'
+               ELSE 'miss'
+           END AS bucket,
+           count(*) AS n
+    FROM facts f
+    WHERE f.id <= 600
+    GROUP BY 1
+$q$);
+
 RESET sift.agg_force;
 
 DROP TABLE facts, facts_peer, entities, entity_groups, dims, items;

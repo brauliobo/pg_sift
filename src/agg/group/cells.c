@@ -31,7 +31,7 @@ group_table_only(SiftAggGroup *g, AggSet *set)
 	set->ht.lock_at = 0;
 	group_compact_flush(g, set);
 	set->cmp_off = true;
-	if (set->ht.count == 0)
+	if (set->tlht == NULL && set->ht.count == 0)
 		group_presize_set(g, set);
 }
 
@@ -69,7 +69,7 @@ cells_into_set(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *co
 			const uint16 r = g->sel[k];
 
 			if ((take[r >> 6] >> (r & 63)) & 1)
-				group_merge_acc(g, a, set->nk == 0 ? &set->plain[j] : (AggAcc *) (sift_ht_ext(&set->ht, g->slots[k]) + g->off[j]), &acc[r * naggs + j]);
+				group_merge_acc(g, a, set->nk == 0 ? &set->plain[j] : (AggAcc *) (agg_set_ext(set, g->slots[k]) + g->off[j]), &acc[r * naggs + j]);
 		}
 	}
 }

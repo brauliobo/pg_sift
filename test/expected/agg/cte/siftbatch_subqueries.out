@@ -262,5 +262,127 @@ RESET min_parallel_table_scan_size;
 RESET parallel_tuple_cost;
 RESET parallel_setup_cost;
 SET max_parallel_workers_per_gather = 0;
+-- 6. Single-pass radix-grace spill (>= 2 spilling dims under work_mem = '64kB', 0 dim ExecReScan loops)
+CREATE TABLE dim_wide_a (id int PRIMARY KEY, pad text NOT NULL);
+CREATE TABLE dim_wide_b (id int PRIMARY KEY, pad text NOT NULL);
+INSERT INTO dim_wide_a SELECT g, repeat(md5(g::text), 6) FROM generate_series(1, 1000) g;
+INSERT INTO dim_wide_b SELECT g, repeat(md5((g + 5000)::text), 6) FROM generate_series(1, 1000) g;
+VACUUM (FREEZE, ANALYZE) dim_wide_a, dim_wide_b;
+CREATE FUNCTION pg_temp.check_subq_radix_spill(q text)
+RETURNS TABLE (has_sift_node bool, spill_active bool, single_pass_no_rescan bool) LANGUAGE plpgsql AS $$
+DECLARE
+    plan jsonb;
+    mx int;
+BEGIN
+    EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT JSON) ' || q INTO plan;
+    WITH RECURSIVE nodes(n) AS (
+        SELECT plan->0->'Plan'
+        UNION ALL
+        SELECT elem FROM nodes, jsonb_array_elements(COALESCE(n->'Plans', '[]'::jsonb)) elem
+    )
+    SELECT
+        bool_or(n->>'Custom Plan Provider' IN ('Sift Aggregate', 'Sift Hash Join', 'Sift Batch Aggregate')),
+        bool_or(
+            COALESCE((n->>'Lookup Passes')::int, 0) > 1
+            OR COALESCE((n->>'Spill Bytes')::bigint, 0) > 0
+            OR COALESCE((n->>'Hash Partitions')::int, 0) > 1
+            OR COALESCE((n->'Sift'->'I/O and Memory'->>'Spill Bytes')::bigint, 0) > 0
+        ),
+        COALESCE(max((n->>'Actual Loops')::int) FILTER (WHERE n->>'Relation Name' IN ('dim_wide_a', 'dim_wide_b')), 0)
+    INTO has_sift_node, spill_active, mx
+    FROM nodes;
+    single_pass_no_rescan := mx <= 1;
+    RETURN NEXT;
+END $$;
+SET work_mem = '64kB';
+SELECT 'cte_two_dim_radix_spill' AS case_name,
+       (pg_temp.check_vec($q$
+           WITH f_sub AS (
+               SELECT entity_id, group_id, metrics FROM facts WHERE metrics IS NOT NULL
+           )
+           SELECT left(a.pad, 4) AS ka, left(b.pad, 4) AS kb, count(*) AS n, sum(f.metrics) AS s
+           FROM f_sub f
+           JOIN dim_wide_a a ON a.id = f.entity_id
+           JOIN dim_wide_b b ON b.id = f.group_id
+           GROUP BY 1, 2
+       $q$)).*,
+       r.*
+FROM pg_temp.check_subq_radix_spill($q$
+    WITH f_sub AS (
+        SELECT entity_id, group_id, metrics FROM facts WHERE metrics IS NOT NULL
+    )
+    SELECT left(a.pad, 4) AS ka, left(b.pad, 4) AS kb, count(*) AS n, sum(f.metrics) AS s
+    FROM f_sub f
+    JOIN dim_wide_a a ON a.id = f.entity_id
+    JOIN dim_wide_b b ON b.id = f.group_id
+    GROUP BY 1, 2
+$q$) r;
+        case_name        | vectorized | diff_rows | has_sift_node | spill_active | single_pass_no_rescan 
+-------------------------+------------+-----------+---------------+--------------+-----------------------
+ cte_two_dim_radix_spill | t          |         0 | t             | t            | t
+(1 row)
+
+RESET work_mem;
+-- 7. Differential 3VL NULL tests (NOT IN, IS NULL, IS UNKNOWN, CASE WHEN x IN (...)) vs PG SeqScan
+CREATE FUNCTION pg_temp.check_3vl_seq(q text)
+RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE
+    diff_rows bigint;
+BEGIN
+    SET LOCAL sift.enable_agg = off;
+    SET LOCAL enable_indexscan = off;
+    SET LOCAL enable_indexonlyscan = off;
+    SET LOCAL enable_bitmapscan = off;
+    EXECUTE 'CREATE TEMP TABLE r_seq ON COMMIT DROP AS ' || q;
+    RESET enable_indexscan;
+    RESET enable_indexonlyscan;
+    RESET enable_bitmapscan;
+    SET LOCAL sift.enable_agg = on;
+    EXECUTE 'CREATE TEMP TABLE r_sift ON COMMIT DROP AS ' || q;
+    SELECT count(*) INTO diff_rows FROM ((TABLE r_seq EXCEPT ALL TABLE r_sift) UNION ALL (TABLE r_sift EXCEPT ALL TABLE r_seq)) d;
+    DROP TABLE r_seq, r_sift;
+    RETURN diff_rows;
+END $$;
+SELECT 'subq_3vl_not_in_rhs_null' AS case_name, pg_temp.check_3vl_seq($q$
+    SELECT f.group_id, count(*) AS n FROM facts f WHERE f.entity_id NOT IN (SELECT d.score FROM dims d) GROUP BY f.group_id
+$q$) AS diff_rows
+UNION ALL
+SELECT 'subq_3vl_not_in_rhs_nonnull', pg_temp.check_3vl_seq($q$
+    SELECT f.group_id, count(*) AS n FROM facts f WHERE f.entity_id NOT IN (SELECT d.score FROM dims d WHERE d.score IS NOT NULL) GROUP BY f.group_id
+$q$)
+UNION ALL
+SELECT 'subq_3vl_or_not_in_rhs_null', pg_temp.check_3vl_seq($q$
+    SELECT f.group_id, count(*) AS n FROM facts f WHERE f.excl_col = 0 OR f.entity_id NOT IN (SELECT d.score FROM dims d) GROUP BY f.group_id
+$q$)
+UNION ALL
+SELECT 'subq_3vl_in_is_null', pg_temp.check_3vl_seq($q$
+    SELECT f.group_id, count(*) AS n FROM facts f WHERE (f.entity_id IN (SELECT d.score FROM dims d)) IS NULL GROUP BY f.group_id
+$q$)
+UNION ALL
+SELECT 'subq_3vl_not_in_is_unknown', pg_temp.check_3vl_seq($q$
+    SELECT f.group_id, count(*) AS n FROM facts f WHERE (f.entity_id NOT IN (SELECT d.score FROM dims d)) IS UNKNOWN GROUP BY f.group_id
+$q$)
+UNION ALL
+SELECT 'subq_3vl_case_when_in', pg_temp.check_3vl_seq($q$
+    SELECT CASE
+               WHEN f.entity_id IN (SELECT d.score FROM dims d) THEN 'in'
+               WHEN (f.entity_id IN (SELECT d.score FROM dims d)) IS UNKNOWN THEN 'unk'
+               WHEN f.entity_id IS NULL THEN 'null_lhs'
+               ELSE 'out'
+           END AS cls,
+           count(*) AS n
+    FROM facts f
+    GROUP BY 1
+$q$);
+          case_name          | diff_rows 
+-----------------------------+-----------
+ subq_3vl_not_in_rhs_null    |         0
+ subq_3vl_not_in_rhs_nonnull |         0
+ subq_3vl_or_not_in_rhs_null |         0
+ subq_3vl_in_is_null         |         0
+ subq_3vl_not_in_is_unknown  |         0
+ subq_3vl_case_when_in       |         0
+(6 rows)
+
 RESET sift.agg_force;
-DROP TABLE facts, docs, dims;
+DROP TABLE dim_wide_a, dim_wide_b, facts, docs, dims;

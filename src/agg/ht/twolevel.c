@@ -17,6 +17,18 @@ sift_tlht_init(SiftTwoLevelHT *tl, const SiftRadixShape *shape, uint32 min_slots
 	sift_rec_table_init(&tl->single, min_slots, &tl->shape);
 }
 
+void
+sift_tlht_init_from_ht(SiftTwoLevelHT *tl, const SiftRadixShape *shape, SiftSaltedHT *src)
+{
+	memset(tl, 0, sizeof(*tl));
+	tl->shape = *shape;
+	tl->cxt = src->cxt != NULL ? src->cxt : CurrentMemoryContext;
+	tl->single = *src;
+	tl->count = src->count;
+	memset(src, 0, sizeof(*src));
+	sift_tlht_convert(tl);
+}
+
 static SiftSaltedHT *
 ensure_bucket(SiftTwoLevelHT *tl, uint32 b, uint32 min_slots)
 {
@@ -153,9 +165,14 @@ sift_tlht_upsert_batch(SiftTwoLevelHT *tl, const uint64 *hashes, const SiftInlin
 	{
 		const uint32 b = sift_tlht_bucket_of(hashes[i]);
 		SiftSaltedHT *bht = ensure_bucket(tl, b, SIFT_HT_MIN_SLOTS);
+		const uint32 gen = bht->gen;
 		bool		found;
 
 		slots[i] = sift_ht_upsert(bht, hashes[i], &keys[i], &found);
+		if (bht->gen != gen)
+			for (uint32 j = 0; j < i; j++)
+				if (sift_tlht_bucket_of(hashes[j]) == b)
+					slots[j] = sift_ht_find(bht, hashes[j], &keys[j]);
 		tl->bucket_epoch[b] = tl->epoch;
 		if (!found)
 			tl->count++;

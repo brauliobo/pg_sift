@@ -110,7 +110,7 @@ SELECT name, topn_plan(q) AS topn, topn_plan(q, true) AS forced, rows_equal(q) A
  in a join                                | t    | t      | t
  in a list                                | t    | t      | t
  in one table                             | t    | t      | t
- joined by a column that is not unique    | f    | f      | t
+ joined by a column that is not unique    | f    | t      | t
  no scope                                 | t    | t      | t
  not exists                               | t    | t      | t
  not exists, a key that may be NULL       | f    | t      | t
@@ -148,7 +148,7 @@ SELECT name, topn_plan(q, true) AS forced, rows_equal(q) AS rows_equal FROM form
  in a join                                | t      | t
  in a list                                | t      | t
  in one table                             | t      | t
- joined by a column that is not unique    | f      | t
+ joined by a column that is not unique    | t      | t
  no scope                                 | t      | t
  not exists                               | t      | t
  not exists, a key that may be NULL       | t      | t
