@@ -778,7 +778,7 @@ sift_cache_discard_all(void)
 	if (cache_root == NULL)
 		return;
 	evict_all_kinds();
-	sync_cluster_memory(cache_bytes());
+	sync_cluster_memory(sift_cache_total_bytes());
 	sift_mem_trim_os();
 	reclaimed = 0;
 }

@@ -1061,8 +1061,12 @@ core/restrict.h
 core/restrict_test.c
 core/retired.c
 core/ring_test.c
+core/shm/block_cache.c
+core/shm/block_cache.h
 core/shm/combiner.c
 core/shm/combiner.h
+core/shm/dhash.c
+core/shm/dhash.h
 core/shm/lease.c
 core/shm/lease.h
 core/shm/lease_retired.c
@@ -1077,6 +1081,8 @@ core/shm/port.h
 core/shm/budget.c
 core/shm/budget.h
 core/shm/budget_test.c
+core/shm/tid_dyn.c
+core/shm/tid_dyn.h
 core/shrink.c
 core/sortruns.c
 core/sortruns.h

@@ -84,8 +84,7 @@ extern void sift_shm_note_eviction(SiftShmPoolId pool, uint64 count);
 static inline SiftShmPoolId
 sift_shm_fixed_pool(const char *name)
 {
-	/* Only count legacy pre-allocated fixed rings (DSA-backed dictshm_6 charges dynamically via reserve_shared). */
-	if (strcmp(name, "sift_col_dict_ring_5") == 0)
+	if (strncmp(name, "sift_col_dict_ring", 18) == 0 && (name[18] == '\0' || name[18] == '_'))
 		return SIFT_SHM_COL_DICT;
 	if (strncmp(name, "sift_col_leaf_stats", 19) == 0 && (name[19] == '\0' || name[19] == '_'))
 		return SIFT_SHM_COL_LEAF;

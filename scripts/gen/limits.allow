@@ -315,3 +315,7 @@ CARD_SHM_MAX_ZCOLS	maximum per-column folded zone-map arrays cached inline per S
 CARD_SHM_MAX_PARTS	maximum part zone-map entries cached inline per SHM cardinality slot (32 in col/f2/agg/card.c): larger part counts compute zones locally without refusing statements
 JPATH_CACHE_SLOTS	backend and SHM JSONB path-classification cache slots (64 in col/f2/store/jsonb_member.c): evicts LRU entry on fill; misses rescan parts with identical results
 JPATH_MAX_LEAF	bitmask capacity (512 leaves) for cached JSONB path-classification results (col/f2/store/jsonb_member.c): wider tables bypass the cache and scan parts directly without refusing statements
+BC_MAX_BUCKETS	per-shard hash directory upper bound (65536 buckets x 64 shards = 4M buckets in core/shm/block_cache.c): bucket array doubles up to this cap; extra entries chain cleanly without refusing inserts
+SIFT_DHASH_MAX_BUCKETS	per-shard dynamic DSA hash table bucket ceiling (65536 buckets x 64 shards in core/shm/dhash.h): extra entries chain cleanly without refusing inserts
+SIFT_TID_DYN_CHUNK_SLOTS	slots per dynamic DSA chunk (4096 in core/shm/tid_dyn.h): internal allocation granularity of the overflow TID lease directory
+SIFT_TID_DYN_MAX_CHUNKS	chunk pointer directory cap (1024 chunks = 4M dynamic TID slots in core/shm/tid_dyn.h): relations past capacity fall back to unleased tracking without refusing writes
