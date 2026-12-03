@@ -34,7 +34,8 @@ subtest 'autovacuum promotes the rows of an insert-only table' => sub {
 subtest 'autovacuum reclaims what updates and deletes leave' => sub {
 	$primary->safe_psql('postgres', 'UPDATE a SET note = $$u$$ WHERE id % 3 = 0; DELETE FROM a WHERE id % 5 = 0');
 	my $before = $primary->safe_psql('postgres', sprintf($sum, 'a'));
-	ok($primary->poll_query_until('postgres', "SELECT sum(dead_rows) > 0 OR count(*) FILTER (WHERE kind = 'columns') > 1 FROM sift.table_segments('a')"),
+	ok($primary->poll_query_until('postgres',
+		"SELECT coalesce(sum(dead_rows), 0) > 0 OR count(*) FILTER (WHERE kind = 'columns') > 1 OR coalesce(sum(rows) FILTER (WHERE kind = 'columns'), 0) < $rows FROM sift.table_segments('a')"),
 		'dead rows are cleared in the column segments');
 	is($primary->safe_psql('postgres', sprintf($sum, 'a')), $before, 'the same rows after the vacuum');
 };
