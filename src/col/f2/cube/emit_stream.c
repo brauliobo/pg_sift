@@ -807,8 +807,8 @@ sift_emit_stream_finish(SiftEmitStream *st, SiftEmit *em)
 
 	/* 5. SEC_SCOPE_L2 */
 	s = sift_emit_begin_section(out, st->dir, &st->nsec, SEC_SCOPE_L2);
-	pool = st->l2_pool.len;
 	stream_and_close_pool(out, &st->l2_pool, &st->has_l2_pool);
+	pool = out->len - s;
 	sift_scope_write_pad(out);
 	stream_and_close_pool(out, &st->root_pool, &st->has_root_pool);
 	sift_scope_write(out, (uint32[2]) {st->nkeys, 0}, 2 * sizeof(uint32));

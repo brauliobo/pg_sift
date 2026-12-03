@@ -29,6 +29,11 @@
 #define SHARD_ROOT_BATCH	64
 #define SHARD_POOL_CAP		SIFT_EMIT_STREAM_POOL_CAP
 
+#ifdef SIFT_TESTING
+void		(*sift_scope_par_merge_stitch_hook) (uint32 shard_idx,
+												 const struct SiftEmitStreamStitch *info) = NULL;
+#endif
+
 static void
 shard_name(char *buf, const char *prefix, uint32 idx)
 {
@@ -593,6 +598,10 @@ stitch_shards_cb(const SiftScopeMergeJob *job, const uint32 *slice_base,
 				key_ord_base = *info.nkeys;
 				l1_node_base = *info.nnodes;
 
+#ifdef SIFT_TESTING
+				if (sift_scope_par_merge_stitch_hook != NULL)
+					sift_scope_par_merge_stitch_hook(idx, &info);
+#endif
 				stitch_l1_nodes(&lr, &ft, st, &info, key_ord_base, l1_node_base, io_buf);
 
 				mm_byte_base = info.mm_wr->len;
