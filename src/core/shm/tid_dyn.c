@@ -15,6 +15,7 @@
 #include "col/dsmreg.h"
 #include "common/hashfn.h"
 #include "core/cachebudget.h"
+#include "core/shm/budget.h"
 #include "core/shm/manifest_int.h"
 #include "core/shm/tid_dyn.h"
 
@@ -218,7 +219,7 @@ dyn_area_attach(TidDynCtrl *c, bool create)
 		dyn_area = a;
 		if (!dyn_exit_registered)
 		{
-			before_shmem_exit(dyn_leave, 0);
+			sift_shm_register_dsa_exit(dyn_leave, 0);
 			dyn_exit_registered = true;
 		}
 	}

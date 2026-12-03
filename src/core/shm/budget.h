@@ -9,6 +9,7 @@
 #define SIFT_SHMBUDGET_H
 
 #include "postgres.h"
+#include "storage/ipc.h"
 
 typedef enum SiftShmPoolId
 {
@@ -99,5 +100,28 @@ extern void sift_shm_fixed_add(SiftShmPoolId pool, Size bytes);
 extern void sift_shm_fixed_sub(SiftShmPoolId pool, Size bytes);
 extern void sift_shm_fixed_add_locked(SiftShmPoolId pool, Size bytes);
 extern bool sift_shm_fixed_sub_locked(SiftShmPoolId pool, Size bytes);
+
+/*
+ * Multiplexed SHM exit registration so all core/shm and dictshm subsystems share
+ * a single PostgreSQL before_shmem_exit slot (preventing MAX_ON_EXITS exhaustion).
+ * Non-DSA callbacks run first (LIFO), then DSA detach callbacks (LIFO, while DSM
+ * is still attached ahead of dsm_backend_shutdown), then ledger credit return.
+ */
+#ifdef SIFT_TEST_CHECK_H
+static inline void
+sift_shm_register_before_exit(pg_on_exit_callback fn, Datum arg)
+{
+	before_shmem_exit(fn, arg);
+}
+
+static inline void
+sift_shm_register_dsa_exit(pg_on_exit_callback fn, Datum arg)
+{
+	before_shmem_exit(fn, arg);
+}
+#else
+extern void sift_shm_register_before_exit(pg_on_exit_callback fn, Datum arg);
+extern void sift_shm_register_dsa_exit(pg_on_exit_callback fn, Datum arg);
+#endif
 
 #endif

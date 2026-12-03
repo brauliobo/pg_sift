@@ -18,6 +18,7 @@
 
 #include "col/dsmreg.h"
 #include "core/dispatch.h"
+#include "core/shm/budget.h"
 #include "core/shm/lease.h"
 #include "core/shm/lease_retired.h"
 #include "core/shm/manifest_int.h"
@@ -610,7 +611,7 @@ sift_lease_page_room(const RelFileLocator *loc, bool *lost)
 	filling_seq = seq;
 	if (!fill_exit_registered)
 	{
-		before_shmem_exit(fill_exit, 0);
+		sift_shm_register_before_exit(fill_exit, 0);
 		fill_exit_registered = true;
 	}
 	return true;

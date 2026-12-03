@@ -48,6 +48,7 @@ typedef struct ScopeHotSubKey
 } ScopeHotSubKey;
 
 extern const char *sift_scope_hot_sub_get(const ScopeHotSubKey *key, uint32 *len);
+extern bool sift_scope_hot_sub_copy(const ScopeHotSubKey *key, uint32 off, uint32 len, uint32 expect_total, char *dst);
 extern bool sift_scope_hot_sub_put(const ScopeHotSubKey *key, uint32 relhash, const char *bytes, uint32 len);
 
 /* The index entry of one SIFT_SCOPE_CHUNK_BYTES sub-chunk of a packed range: where its bytes are in the blob, their length, the checksum of the raw bytes */

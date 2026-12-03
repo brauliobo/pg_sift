@@ -232,9 +232,9 @@ decode_pos_lens(Relation index, const SiftWbufDocData *d, uint16 *out)
 		{
 			uint64		cnt;
 
-			if (!read_varint_bounded(&p, end, &cnt) || cnt + 1 > (uint64) (end - p))
+			if (!read_varint_bounded(&p, end, &cnt) || cnt >= (uint64) (end - p))
 				corrupt(index, "A write buffer record has a truncated position count.");
-			for (uint64 j = 0; j <= cnt; j++)
+			for (uint64 j = 0; j < cnt + 1; j++)
 			{
 				uint64		delta;
 

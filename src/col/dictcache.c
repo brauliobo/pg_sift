@@ -701,7 +701,10 @@ static SiftCDict *
 dict_shared(SiftCDict *d, const DictKey *k)
 {
 	if (d != NULL)
+	{
+		CDICT_STAT(hits);
 		sift_stat_add(SIFT_STAT_DICT_SHARED_HITS, 1);
+	}
 	return dict_hook(d, k);
 }
 

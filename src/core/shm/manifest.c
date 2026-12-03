@@ -45,6 +45,41 @@ static dsa_area *area;
 static MemoryContext area_cx;
 static bool exit_registered;
 
+#define RO_PINS_INLINE	16
+static dsa_pointer ro_pins_inline[RO_PINS_INLINE];
+static dsa_pointer *ro_pins = ro_pins_inline;
+static int	ro_pins_n;
+static int	ro_pins_cap = RO_PINS_INLINE;
+
+static void
+ro_pin_add(dsa_pointer dp)
+{
+	if (ro_pins_n >= ro_pins_cap)
+	{
+		int			ncap = ro_pins_cap * 2;
+		/* check-memory: allow bounded by active transaction manifest pins in this backend */
+		dsa_pointer *nbuf = MemoryContextAlloc(area_cx, sizeof(dsa_pointer) * (Size) ncap);
+
+		memcpy(nbuf, ro_pins, sizeof(dsa_pointer) * (Size) ro_pins_n);
+		if (ro_pins != ro_pins_inline)
+			pfree(ro_pins);
+		ro_pins = nbuf;
+		ro_pins_cap = ncap;
+	}
+	ro_pins[ro_pins_n++] = dp;
+}
+
+static void
+ro_pin_del(dsa_pointer dp)
+{
+	for (int i = ro_pins_n - 1; i >= 0; i--)
+		if (ro_pins[i] == dp)
+		{
+			ro_pins[i] = ro_pins[--ro_pins_n];
+			return;
+		}
+}
+
 static void epoch_leave(int code, Datum arg);
 static void hits_flush(void);
 
@@ -151,7 +186,7 @@ sift_shm_registry(void)
 			return NULL;
 		table = table_base(raw);
 		sift_tranche_register(table->tranche, TRANCHE_NAME);
-		before_shmem_exit(epoch_leave, 0);
+		sift_shm_register_before_exit(epoch_leave, 0);
 	}
 	return table;
 }
@@ -272,7 +307,7 @@ sift_shm_area_attach(Table *t, bool create)
 	MemoryContextSwitchTo(old);
 	if (a != NULL && !exit_registered)
 	{
-		before_shmem_exit(area_leave, 0);
+		sift_shm_register_dsa_exit(area_leave, 0);
 		exit_registered = true;
 	}
 	area = a;
@@ -366,8 +401,9 @@ sift_shm_meta_write(SiftShmIndexSlot *s, const SiftShmIndexMeta *meta)
 }
 
 /*
- * The last backend of the area frees what it holds: the snapshots go with the area, and the meta they were the snapshots of stays. The pins of an open transaction are released with it,
- * which the exit of a backend would do only after this callback (the callbacks run last in, first out, and the abort is registered first)
+ * The last backend of the area frees what it holds: the snapshots go with the area, and the meta they were the snapshots of stays.
+ * Drain both cache-lifetime pins and any ResourceOwner pins from an open transaction directly before detaching DSA, without calling
+ * AbortOutOfAnyTransaction() (which would clobber ExecutorState ahead of other before_shmem_exit callbacks such as parallel scan guards).
  */
 static void
 area_leave(int code, Datum arg)
@@ -377,7 +413,17 @@ area_leave(int code, Datum arg)
 	if (installing != NULL)
 		(void) list_give_up(installing, installing_bytes);
 	sift_shm_cache_pins_release_all();
-	AbortOutOfAnyTransaction();
+	if (area != NULL)
+		while (ro_pins_n > 0)
+			snap_decref(area, ro_pins[--ro_pins_n]);
+	else
+		ro_pins_n = 0;
+	if (ro_pins != ro_pins_inline)
+	{
+		pfree(ro_pins);
+		ro_pins = ro_pins_inline;
+		ro_pins_cap = RO_PINS_INLINE;
+	}
 	if (area == NULL)
 		return;
 	/* Fast path: when other backends remain attached (or area is pinned), leave without taking any claim shard lock */
@@ -624,7 +670,10 @@ snap_ref_impl(Table *t, SiftShmIndexSlot *s, dsa_area *a, bool resowner)
 		ResourceOwnerEnlarge(CurrentResourceOwner);
 	snap = (uint32) MyProcNumber < (uint32) MaxBackends ? pin_in_epoch(t, s, a) : pin_locked(s, a);
 	if (resowner && snap != NULL)
+	{
+		ro_pin_add(snap->self_dp);
 		ResourceOwnerRemember(CurrentResourceOwner, (Datum) snap->self_dp, &snap_pin_desc);
+	}
 	return snap;
 }
 
@@ -798,12 +847,16 @@ void
 sift_shm_snap_unpin(const SiftShmManifestSnap *snap)
 {
 	ResourceOwnerForget(CurrentResourceOwner, (Datum) snap->self_dp, &snap_pin_desc);
+	ro_pin_del(snap->self_dp);
 	snap_decref(area, snap->self_dp);
 }
 
 static void
 snap_pin_release(Datum res)
 {
+	if (area == NULL)
+		return;
+	ro_pin_del((dsa_pointer) res);
 	snap_decref(area, (dsa_pointer) res);
 }
 
