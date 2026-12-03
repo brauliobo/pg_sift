@@ -426,7 +426,8 @@ sift_f2_rescan_rel(Relation rel)
 
 	if (meta.manifest_version <= 1 && meta.total_rows == 0 && meta.total_dead == 0)
 		return;
-	(void) sift_maint_enqueue_here(&(SiftMaintReq) {.db = MyDatabaseId,.rel = RelationGetRelid(rel),.kind = SIFT_MK_SLAB_FLUSH,.tier = SIFT_MAINT_TIER_DEFAULT});
+	if (!(rel->rd_rel->relkind == RELKIND_INDEX && !rel->rd_index->indisvalid))
+		(void) sift_maint_enqueue_here(&(SiftMaintReq) {.db = MyDatabaseId,.rel = RelationGetRelid(rel),.kind = SIFT_MK_SLAB_FLUSH,.tier = SIFT_MAINT_TIER_DEFAULT});
 	if (meta.total_rows > 0 || meta.total_dead > 0)
 	{
 		(void) sift_maint_enqueue_here(&(SiftMaintReq) {.db = MyDatabaseId,.rel = RelationGetRelid(rel),.kind = SIFT_MK_PEND_DEL_FOLD,.tier = SIFT_MAINT_TIER_DEFAULT});
@@ -550,6 +551,8 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 		switch (claim->kind)
 		{
 			case SIFT_MK_SLAB_FLUSH:
+				if (index && !rel->rd_index->indisvalid)
+					break;
 				for (int i = 0; i < mr.n; i++)
 					if (claimed(claim, &mr.entries[i]) && mr.entries[i].l0_slab_blk != InvalidBlockNumber)
 						(void) sift_l0_slab_flush(rel, mr.entries[i].part_id, mr.entries[i].key_lo, spec);
