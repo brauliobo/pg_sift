@@ -70,6 +70,7 @@ BEGIN
 	WHILE clock_timestamp() < t_end AND to_regclass('public._stop_busy') IS NULL LOOP
 		PERFORM sift._test_pacer_foreground(50000, 64);
 		PERFORM count(*) FROM facts WHERE entity_id <= 16;
+		PERFORM pg_sleep(0.05);
 	END LOOP;
 END $$;
 SQL
