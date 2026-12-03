@@ -13,6 +13,7 @@
 #include "core/page_io.h"
 
 #define SIFT_GBUF_SLICE_BATCH_BYTES	(4U << 20)
+#define SIFT_GBUF_SLICE_STACK_N		16
 
 typedef struct SliceReq
 {
@@ -58,11 +59,17 @@ read_slice_batch(Relation rel, const SiftPart *part, SiftF2GranuleBuf *gb, const
 		return total_read;
 	}
 
-	/* Multi-chunk batch: read remote/storage ranges into a bounded staging buffer, then split into per-column slices. */
+	/*
+	 * Multi-chunk batch: read ranges directly into one buffer in gb->cx so chunks past prefix_len point
+	 * straight into it with zero staging copy or double allocation.
+	 */
 	{
-		SiftByteRange *ranges = palloc(sizeof(SiftByteRange) * n);
-		uint32	   *have = palloc(sizeof(uint32) * n);
-		uint32	   *dst_off = palloc(sizeof(uint32) * n);
+		SiftByteRange ranges_s[SIFT_GBUF_SLICE_STACK_N];
+		uint32		have_s[SIFT_GBUF_SLICE_STACK_N];
+		uint32		dst_off_s[SIFT_GBUF_SLICE_STACK_N];
+		SiftByteRange *ranges = n <= SIFT_GBUF_SLICE_STACK_N ? ranges_s : palloc(sizeof(SiftByteRange) * n);
+		uint32	   *have = n <= SIFT_GBUF_SLICE_STACK_N ? have_s : palloc(sizeof(uint32) * n);
+		uint32	   *dst_off = n <= SIFT_GBUF_SLICE_STACK_N ? dst_off_s : palloc(sizeof(uint32) * n);
 		int			nr = 0;
 		uint32		stage_len = 0;
 		char	   *stage = NULL;
@@ -81,25 +88,30 @@ read_slice_batch(Relation rel, const SiftPart *part, SiftF2GranuleBuf *gb, const
 		}
 		if (nr > 0)
 		{
-			stage = palloc(stage_len);
+			stage = MemoryContextAlloc(gb->cx, stage_len);
 			sift_part_read_ranges(rel, part, ranges, nr, stage, SIFT_IOS_SELECTIVE);
 			total_read = stage_len;
 		}
 		for (int i = 0; i < n; i++)
 		{
-			char	   *buf = MemoryContextAlloc(gb->cx, reqs[i].len);
+			if (have[i] == 0)
+				gb->chunk_slices[reqs[i].chunk] = stage + dst_off[i];
+			else
+			{
+				char	   *buf = MemoryContextAlloc(gb->cx, reqs[i].len);
 
-			if (have[i] > 0)
 				memcpy(buf, gb->rec + reqs[i].off, have[i]);
-			if (have[i] < reqs[i].len)
-				memcpy(buf + have[i], stage + dst_off[i], reqs[i].len - have[i]);
-			gb->chunk_slices[reqs[i].chunk] = buf;
+				if (have[i] < reqs[i].len)
+					memcpy(buf + have[i], stage + dst_off[i], reqs[i].len - have[i]);
+				gb->chunk_slices[reqs[i].chunk] = buf;
+			}
 		}
-		if (stage != NULL)
-			pfree(stage);
-		pfree(dst_off);
-		pfree(have);
-		pfree(ranges);
+		if (n > SIFT_GBUF_SLICE_STACK_N)
+		{
+			pfree(dst_off);
+			pfree(have);
+			pfree(ranges);
+		}
 	}
 	return total_read;
 }
@@ -108,6 +120,7 @@ uint64
 sift_f2_gbuf_ensure_chunks(Relation rel, SiftF2GranuleBuf *gb, const int *chunks, int nchunks)
 {
 	const SiftGranuleHeader *h;
+	SliceReq	reqs_s[SIFT_GBUF_SLICE_STACK_N];
 	SliceReq   *reqs;
 	int			nreq = 0;
 	uint64		bytes_read = 0;
@@ -118,7 +131,7 @@ sift_f2_gbuf_ensure_chunks(Relation rel, SiftF2GranuleBuf *gb, const int *chunks
 	if (gb->chunk_slices == NULL)
 		return gb->lazy != NULL ? sift_lazy_granule_load(rel, gb->lazy, chunks, nchunks) : 0;
 	h = gb->view.hdr;
-	reqs = palloc(sizeof(SliceReq) * nchunks);
+	reqs = nchunks <= SIFT_GBUF_SLICE_STACK_N ? reqs_s : palloc(sizeof(SliceReq) * nchunks);
 	for (int i = 0; i < nchunks; i++)
 	{
 		int			c = chunks[i];
@@ -149,7 +162,8 @@ sift_f2_gbuf_ensure_chunks(Relation rel, SiftF2GranuleBuf *gb, const int *chunks
 	}
 	if (nreq == 0)
 	{
-		pfree(reqs);
+		if (reqs != reqs_s)
+			pfree(reqs);
 		return 0;
 	}
 	if (nreq > 1)
@@ -166,7 +180,8 @@ sift_f2_gbuf_ensure_chunks(Relation rel, SiftF2GranuleBuf *gb, const int *chunks
 		bytes_read += read_slice_batch(rel, &part, gb, reqs + from, to - from);
 		from = to;
 	}
-	pfree(reqs);
+	if (reqs != reqs_s)
+		pfree(reqs);
 	return bytes_read;
 }
 

@@ -54,7 +54,7 @@ typedef struct PinEntry
 
 #define PIN_CACHE_INIT		32
 #define PIN_CX_MAX_BLOCK	(16 * 1024)
-#define PIN_META_THRESHOLD	(128 * 1024)
+#define PIN_META_THRESHOLD	(64 * 1024)
 
 static struct
 {
@@ -155,7 +155,7 @@ pin_evict_one(void)
 static void
 pin_trim(void)
 {
-	const Size	cache = (Size) sift_backend_cache_kb * 1024;
+	const Size	cache = sift_cache_limit_bytes();
 	const Size	scan = sift_cache_scan_bytes();
 	const Size	cap[PIN_LRU_COUNT] = {cache / 2, scan / 2, cache / 8, scan / 8};
 	const Size	before = pin_total_bytes();
@@ -504,6 +504,7 @@ sift_f2_pin_release(SiftF2PartPin *pin)
 	{
 		Size		bytes = entry_bytes(pin->cx);
 
+		sift_cache_resync_context(pin->cx);
 		pin->lru_tick = sift_cache_tick();
 		e->idle = pin_idle_bucket(e, bytes);
 		dlist_push_tail(&e->idle->head, &e->lru_node);
