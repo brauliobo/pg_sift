@@ -30,7 +30,35 @@ granule_prefetched_wanted(SiftStorePart *p, uint32 g)
 		if (!sift_tidbridge_granule_may_match(o->bridge, t->tid_min, t->tid_max, t->blk_bloom))
 			return false;
 	}
-	return sift_store_granule_prune(p, g, false, NULL, NULL) == SIFT_STORE_PRUNE_KEEP;
+	if (sift_store_granule_prune(p, g, false, p->r->decided, p->r->exceptions) != SIFT_STORE_PRUNE_KEEP)
+		return false;
+	if (mask == NULL && o->bound == NULL && o->gran_sink != NULL)
+	{
+		bool		ans;
+
+		if (o->npreds > 0)
+			memcpy(s->offer_decided, p->r->decided, o->npreds);
+		ans = sift_store_granule_answered(p, g);
+		p->r->pf_checked_g[p->r->pf_nchecked] = g;
+		p->r->pf_checked_ans[p->r->pf_nchecked] = ans;
+		p->r->pf_nchecked++;
+		if (ans)
+			return false;
+	}
+	return true;
+}
+
+bool
+sift_store_prefetch_was_offered(SiftPartRead *r, uint32 g, bool *answered)
+{
+	while (r->pf_check_cur < r->pf_nchecked && r->pf_checked_g[r->pf_check_cur] < g)
+		r->pf_check_cur++;
+	if (r->pf_check_cur < r->pf_nchecked && r->pf_checked_g[r->pf_check_cur] == g)
+	{
+		*answered = r->pf_checked_ans[r->pf_check_cur++];
+		return true;
+	}
+	return false;
 }
 
 static void
@@ -83,6 +111,8 @@ sift_store_prefetch_window(SiftStorePart *p, uint32 cur_g)
 	}
 	if (r->pf_span >= r->nspans)
 		return;
+	r->pf_nchecked = 0;
+	r->pf_check_cur = 0;
 	while (r->pf_span < r->nspans && taken < SIFT_PF_WINDOW_GRANULES)
 	{
 		uint32		lo = r->pf_span == r->span ? Max(r->pf_g, cur_g) : r->pf_g;
@@ -126,6 +156,8 @@ sift_store_prefetch_morsel(SiftStorePart *p, uint32 g_lo, uint32 g_hi)
 
 	if (p == NULL || p->pin == NULL || p->r == NULL || p->s->replaying || p->r->has_cands || g_lo >= g_hi)
 		return;
+	p->r->pf_nchecked = 0;
+	p->r->pf_check_cur = 0;
 	for (uint32 g = g_lo; g < g_hi && taken < SIFT_PF_WINDOW_GRANULES; g++, taken++)
 	{
 		if (!granule_prefetched_wanted(p, g))

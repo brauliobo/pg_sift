@@ -18,6 +18,7 @@
 #include "col/f2/key/plan.h"
 #include "col/f2/del/pend.h"
 #include "col/f2/pin_win.h"
+#include "col/f2/prefetch/prefetch.h"
 #include "col/granule/filter.h"
 #include "col/skip/skip.h"
 #include "table/f2/col_delta/col_delta.h"
@@ -88,6 +89,10 @@ typedef struct SiftPartRead
 	int			pf_span;		/* lookahead prefetch cursor across spans */
 	uint32		pf_g;
 	uint32		pf_win;			/* lookahead prefetch window counter */
+	uint32		pf_checked_g[SIFT_PF_WINDOW_GRANULES];	/* granules offered to gran_sink during lookahead prefetch */
+	bool		pf_checked_ans[SIFT_PF_WINDOW_GRANULES];
+	uint8		pf_nchecked;
+	uint8		pf_check_cur;
 	const int16 *phys;			/* a sift_table with a granule sink: the column of the part that holds each leaf as it is (SiftF2GranOffer.phys) */
 	const bool *phys_want;		/* the physical columns of the part needed by the scan */
 	const bool *phys_pred_want;	/* physical columns of predicates only (for selective PREWHERE prefetch) */
@@ -149,8 +154,12 @@ extern int	sift_store_extract_sparse_rows(const uint64 *mask, uint32 live, int n
 extern void sift_store_filter_deferred_pdel(SiftStorePart *p, int n, bool is_table);
 extern void sift_store_eval_undecided(SiftStorePart *p, int n, uint32 live, uint64 *candidates);
 
+/* scan.c */
+extern bool sift_store_granule_answered(SiftStorePart *p, uint32 g);
+
 /* prefetch.c */
 extern void sift_store_prefetch_window(SiftStorePart *p, uint32 cur_g);
 extern void sift_store_prefetch_morsel(SiftStorePart *p, uint32 g_lo, uint32 g_hi);
+extern bool sift_store_prefetch_was_offered(SiftPartRead *r, uint32 g, bool *answered);
 
 #endif							/* SIFT_COL_F2_STORE_SCAN_INT_H */
