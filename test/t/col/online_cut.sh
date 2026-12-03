@@ -47,7 +47,8 @@ drop_idx() { sql primary "DROP INDEX IF EXISTS t_idx" >/dev/null; catchup primar
 # the blocks of the chain of free records that runs into the end of the file; the pages of the free list there count as free (the cut moves them to the front)
 end_run() {
 	sql primary "WITH RECURSIVE n AS (SELECT relation_blocks FROM sift.col_index_info('t_idx')),
-		f AS (SELECT start, nblocks FROM sift._test_freelist('t_idx') UNION ALL SELECT b, 1 FROM n, generate_series(relation_blocks - 64, relation_blocks - 1) b, LATERAL sift._test_page('t_idx', b) pg WHERE pg.type = 8),
+		fl AS (SELECT page, start, nblocks FROM sift._test_freelist('t_idx')),
+		f AS (SELECT start, nblocks FROM fl UNION SELECT page, 1 FROM fl),
 		r AS (SELECT start, nblocks FROM f, n WHERE start + nblocks = relation_blocks UNION ALL SELECT f.start, f.nblocks FROM f JOIN r ON f.start + f.nblocks = r.start)
 		SELECT coalesce(sum(nblocks), 0) FROM r"
 }
