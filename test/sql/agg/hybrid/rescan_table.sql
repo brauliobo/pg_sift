@@ -12,15 +12,20 @@ SET effective_cache_size = '8kB';
 SET enable_seqscan = off;
 SET enable_bitmapscan = off;
 SET max_parallel_workers_per_gather = 0;
+-- PostgreSQL 19 names a sub-plan after its kind (SubPlan expr_1): the plans read its number alone
+CREATE FUNCTION hr_plan(q text) RETURNS TABLE ("QUERY PLAN" text) LANGUAGE plpgsql AS $$
+BEGIN
+	RETURN QUERY EXECUTE 'EXPLAIN (COSTS OFF) ' || q;
+END $$;
 
-EXPLAIN (COSTS OFF)
-SELECT t, (SELECT count(*) FROM (SELECT id FROM hr WHERE body @@> 'seven' OR tenant = 5 OFFSET 0) s WHERE s.id % 500 = t) FROM generate_series(1, 4) t;
+SELECT regexp_replace("QUERY PLAN", 'SubPlan (expr_)?(\d+)', 'SubPlan \2') AS "QUERY PLAN" FROM hr_plan($q$
+SELECT t, (SELECT count(*) FROM (SELECT id FROM hr WHERE body @@> 'seven' OR tenant = 5 OFFSET 0) s WHERE s.id % 500 = t) FROM generate_series(1, 4) t$q$);
 SELECT t, (SELECT count(*) FROM (SELECT id FROM hr WHERE body @@> 'seven' OR tenant = 5 OFFSET 0) s WHERE s.id % 500 = t) AS n,
 	(SELECT count(*) FROM (SELECT id FROM hr WHERE (body @@> 'seven' OR tenant = 5) AND random() >= 0 OFFSET 0) s WHERE s.id % 500 = t) AS want
 FROM generate_series(1, 4) t;
 
-EXPLAIN (COSTS OFF)
-SELECT t, (SELECT c FROM (SELECT category, count(*) c FROM hr WHERE (body @@> 'seven' OR tenant < 4) GROUP BY category OFFSET 0) s WHERE category = t) FROM generate_series(1, 4) t;
+SELECT regexp_replace("QUERY PLAN", 'SubPlan (expr_)?(\d+)', 'SubPlan \2') AS "QUERY PLAN" FROM hr_plan($q$
+SELECT t, (SELECT c FROM (SELECT category, count(*) c FROM hr WHERE (body @@> 'seven' OR tenant < 4) GROUP BY category OFFSET 0) s WHERE category = t) FROM generate_series(1, 4) t$q$);
 SELECT t, (SELECT c FROM (SELECT category, count(*) c FROM hr WHERE (body @@> 'seven' OR tenant < 4) GROUP BY category OFFSET 0) s WHERE category = t) AS n,
 	(SELECT c FROM (SELECT category, count(*) c FROM hr WHERE (body @@> 'seven' OR tenant < 4) AND random() >= 0 GROUP BY category OFFSET 0) s WHERE category = t) AS want
 FROM generate_series(1, 4) t;
@@ -33,3 +38,4 @@ MOVE ABSOLUTE 0 IN hc;
 FETCH ALL FROM hc;
 COMMIT;
 DROP TABLE hr;
+DROP FUNCTION hr_plan(text);

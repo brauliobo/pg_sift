@@ -8,9 +8,14 @@ CREATE TABLE rs_dim (id int PRIMARY KEY, tag text) WITH (autovacuum_enabled = of
 INSERT INTO rs_dim SELECT g, CASE WHEN g % 10 = 0 THEN 'x' ELSE 'y' END FROM generate_series(0, 999) g;
 VACUUM ANALYZE rs, rs_dim;
 SET max_parallel_workers_per_gather = 0;
-EXPLAIN (COSTS OFF)
+-- PostgreSQL 19 names a sub-plan after its kind (SubPlan expr_1): the plans read its number alone
+CREATE FUNCTION rs_plan(q text) RETURNS TABLE ("QUERY PLAN" text) LANGUAGE plpgsql AS $$
+BEGIN
+	RETURN QUERY EXECUTE 'EXPLAIN (COSTS OFF) ' || q;
+END $$;
+SELECT regexp_replace("QUERY PLAN", 'SubPlan (expr_)?(\d+)', 'SubPlan \2') AS "QUERY PLAN" FROM rs_plan($q$
 SELECT t, (SELECT d.id FROM rs d JOIN rs_dim n ON n.id = d.cat WHERE d.body @@> 'common' AND n.tag = 'x' ORDER BY sift.score(d.ctid) DESC, d.id LIMIT 1 OFFSET t)
-FROM generate_series(1, 4) t;
+FROM generate_series(1, 4) t$q$);
                                 QUERY PLAN                                
 --------------------------------------------------------------------------
  Function Scan on generate_series t
@@ -65,3 +70,4 @@ FETCH ALL FROM rc;
 
 COMMIT;
 DROP TABLE rs, rs_dim;
+DROP FUNCTION rs_plan(text);

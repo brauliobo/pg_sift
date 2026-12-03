@@ -2,7 +2,7 @@
 # tap: pooled
 # The predicates and projections of a sift_col index answer what the heap answers on the values at the edge of their types (Spec 105, WS-105-5): a timestamp column against a
 # timestamptz constant and a date past the range of timestamps, a date column against a timestamptz at a fall-back that crosses midnight, the group keys of a projection of
-# every key type (numeric, uuid, bytea, char(n)), numeric NaN in the measures and the included columns of a projection, date_trunc of +-infinity, a literal of a
+# every key type (numeric, uuid, bytea; char(n) is grouped by the scan), numeric NaN in the measures and the included columns of a projection, date_trunc of +-infinity, a literal of a
 # projection that a numeric(18,2) cannot hold. Every answer is the heap's, and no backend crashes.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
@@ -40,7 +40,8 @@ q "CREATE TABLE g (id int, n numeric(10,2), u uuid, b bytea, c char(4), v int)" 
 for k in n u b c; do q "SELECT sift.create_projection('g_idx', 'g_$k', 'GROUP BY $k MEASURES count(*), sum(v)')" >/dev/null; done
 q "VACUUM g" >/dev/null
 out=$(for k in n u b c; do q "SELECT p_uses('SELECT $k, count(*), sum(v) FROM g GROUP BY $k', 'g_$k') || p_same('SELECT $k, count(*), sum(v) FROM g GROUP BY $k')"; done | paste -sd, -)
-check "GROUP BY numeric(10,2), uuid, bytea, char(4) served by their projections: the heap's groups" test "$out" == "truesame,truesame,truesame,truesame"
+check "GROUP BY numeric(10,2), uuid, bytea served by their projections, char(4) by the scan (its trailing blanks do not compare by bytes): the heap's groups" \
+	test "$out" == "truesame,truesame,truesame,falsesame"
 
 # 3. numeric NaN in an aggregate projection and in a column a sort projection includes; date_trunc of +-infinity
 q "CREATE TABLE h (id bigint, n numeric(10,2), ts timestamp, x numeric(18,2), v int)" "CREATE INDEX h_idx ON h USING sift_col (id, n, ts, x, v) WITH (key_order = 'id')" \
