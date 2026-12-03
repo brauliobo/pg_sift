@@ -290,3 +290,6 @@ CREATE FUNCTION sift._test_f2_l0_stats(reset bool DEFAULT false, OUT slab_flushe
 -- src/col/f2/scope/test.c: chunk reuse counts from the last ctree pack and bytes decompressed by chunk_tree readers since the last reset
 CREATE FUNCTION sift._test_f2_scope_pack_stats(reset bool DEFAULT false, OUT reused_chunks int8, OUT total_chunks int8, OUT decompressed_bytes int8) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_f2_scope_pack_stats' LANGUAGE C STRICT;
+-- src/col/f2/track.c: thin wrapper for sift_f2_track_seal_step(regclass, bool, timestamptz)
+CREATE FUNCTION sift._test_f2_track_seal_step(index regclass, allow_rearm bool, enqueued_at timestamptz) RETURNS text
+	AS 'MODULE_PATHNAME', 'sift_test_f2_track_seal_step_at' LANGUAGE C;
