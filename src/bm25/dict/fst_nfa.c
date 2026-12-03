@@ -249,6 +249,41 @@ re_make_empty(ReParser *rp)
 	return (ReFrag) {s, s};
 }
 
+static inline bool
+is_ascii_alnum(uint8 c)
+{
+	return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+}
+
+/* Validate and return UTF-8 multi-byte sequence length (2..4) at p < end, or 0 if invalid. */
+static int
+utf8_seq_len(const uint8 *p, const uint8 *end)
+{
+	uint8		b0 = p[0];
+
+	if (b0 >= 0xC2 && b0 <= 0xDF)
+	{
+		if (end - p >= 2 && (p[1] & 0xC0) == 0x80)
+			return 2;
+		return 0;
+	}
+	if (b0 >= 0xE0 && b0 <= 0xEF)
+	{
+		if (end - p >= 3 && (p[1] & 0xC0) == 0x80 && (p[2] & 0xC0) == 0x80 &&
+			!(b0 == 0xE0 && p[1] < 0xA0) && !(b0 == 0xED && p[1] >= 0xA0))
+			return 3;
+		return 0;
+	}
+	if (b0 >= 0xF0 && b0 <= 0xF4)
+	{
+		if (end - p >= 4 && (p[1] & 0xC0) == 0x80 && (p[2] & 0xC0) == 0x80 &&
+			(p[3] & 0xC0) == 0x80 && !(b0 == 0xF0 && p[1] < 0x90) && !(b0 == 0xF4 && p[1] >= 0x90))
+			return 4;
+		return 0;
+	}
+	return 0;
+}
+
 static ReFrag
 re_make_byte_bm(ReParser *rp, const uint8 bm[32])
 {
@@ -262,8 +297,45 @@ re_make_byte_bm(ReParser *rp, const uint8 bm[32])
 	return (ReFrag) {s, e};
 }
 
+static ReFrag
+re_make_utf8_class(ReParser *rp, const uint8 *ascii_bm)
+{
+	int			e = nfa_add(rp->nfa, NFA_EPS, -1, -1);
+	int			s = e >= 0 ? nfa_add_utf8_class(rp->nfa, e, ascii_bm) : -1;
+
+	if (s < 0)
+		rp->ok = false;
+	return (ReFrag) {s, e};
+}
+
+static ReFrag
+re_make_utf8_literal(ReParser *rp, const uint8 *p, int len)
+{
+	int			e = nfa_add(rp->nfa, NFA_EPS, -1, -1);
+	int			cur = e;
+
+	if (e < 0)
+	{
+		rp->ok = false;
+		return (ReFrag) {-1, -1};
+	}
+	for (int i = len - 1; i >= 0; i--)
+	{
+		int			s = nfa_add(rp->nfa, NFA_BYTE, cur, -1);
+
+		if (s < 0)
+		{
+			rp->ok = false;
+			return (ReFrag) {-1, -1};
+		}
+		bm_set(rp->nfa->st[s].bm, p[i]);
+		cur = s;
+	}
+	return (ReFrag) {cur, e};
+}
+
 static void
-bm_add_escape(uint8 bm[32], uint8 c, bool *ok)
+bm_add_escape(uint8 bm[32], uint8 c, bool *non_ascii, bool *ok)
 {
 	switch (c)
 	{
@@ -275,6 +347,7 @@ bm_add_escape(uint8 bm[32], uint8 c, bool *ok)
 			for (int x = 0; x < 128; x++)
 				if (x < '0' || x > '9')
 					bm_set(bm, (uint8) x);
+			*non_ascii = true;
 			break;
 		case 'w':
 			for (int x = 0; x < 128; x++)
@@ -285,6 +358,7 @@ bm_add_escape(uint8 bm[32], uint8 c, bool *ok)
 			for (int x = 0; x < 128; x++)
 				if (!((x >= '0' && x <= '9') || (x >= 'a' && x <= 'z') || (x >= 'A' && x <= 'Z') || x == '_'))
 					bm_set(bm, (uint8) x);
+			*non_ascii = true;
 			break;
 		case 's':
 			bm_set(bm, ' '), bm_set(bm, '\t'), bm_set(bm, '\n'), bm_set(bm, '\r'), bm_set(bm, '\f'), bm_set(bm, '\v');
@@ -293,9 +367,10 @@ bm_add_escape(uint8 bm[32], uint8 c, bool *ok)
 			for (int x = 0; x < 128; x++)
 				if (x != ' ' && x != '\t' && x != '\n' && x != '\r' && x != '\f' && x != '\v')
 					bm_set(bm, (uint8) x);
+			*non_ascii = true;
 			break;
 		default:
-			if ((c >= '1' && c <= '9') || c == 'b' || c == 'B' || c == 'A' || c == 'Z' || c == 'y' || c == 'Y' || c == 'm' || c == 'M')
+			if (is_ascii_alnum(c) || c >= 0x80)
 				*ok = false;
 			else
 				bm_set(bm, c);
@@ -308,6 +383,7 @@ re_parse_class(ReParser *rp)
 {
 	uint8		bm[32] = {0};
 	bool		neg = false;
+	bool		has_non_ascii = false;
 
 	if (rp->p < rp->end && *rp->p == '^')
 		neg = true, rp->p++;
@@ -323,14 +399,26 @@ re_parse_class(ReParser *rp)
 			rp->ok = false;
 			return (ReFrag) {-1, -1};
 		}
-		if (*rp->p == '\\' && rp->p + 1 < rp->end)
+		if (*rp->p == '\\')
 		{
+			if (rp->p + 1 >= rp->end)
+			{
+				rp->ok = false;
+				return (ReFrag) {-1, -1};
+			}
 			c = *++rp->p;
 			rp->p++;
 			if (c == 'd' || c == 'D' || c == 'w' || c == 'W' || c == 's' || c == 'S')
 			{
-				bm_add_escape(bm, c, &rp->ok);
+				bm_add_escape(bm, c, &has_non_ascii, &rp->ok);
+				if (!rp->ok)
+					return (ReFrag) {-1, -1};
 				continue;
+			}
+			if (is_ascii_alnum(c) || c >= 0x80)
+			{
+				rp->ok = false;
+				return (ReFrag) {-1, -1};
 			}
 		}
 		else
@@ -340,13 +428,30 @@ re_parse_class(ReParser *rp)
 			uint8		hi;
 
 			rp->p++;
-			if (*rp->p >= 0x80)
+			if (*rp->p == '\\')
 			{
-				rp->ok = false;
-				return (ReFrag) {-1, -1};
+				if (rp->p + 1 >= rp->end)
+				{
+					rp->ok = false;
+					return (ReFrag) {-1, -1};
+				}
+				hi = *++rp->p;
+				rp->p++;
+				if (is_ascii_alnum(hi) || hi >= 0x80)
+				{
+					rp->ok = false;
+					return (ReFrag) {-1, -1};
+				}
 			}
-			hi = (*rp->p == '\\' && rp->p + 1 < rp->end) ? *++rp->p : *rp->p;
-			rp->p++;
+			else
+			{
+				if (*rp->p >= 0x80)
+				{
+					rp->ok = false;
+					return (ReFrag) {-1, -1};
+				}
+				hi = *rp->p++;
+			}
 			if (hi < c)
 			{
 				rp->ok = false;
@@ -366,16 +471,12 @@ re_parse_class(ReParser *rp)
 	rp->p++;
 	if (neg)
 	{
-		int			e = nfa_add(rp->nfa, NFA_EPS, -1, -1);
-		int			s;
-
 		for (int i = 0; i < 16; i++)
 			bm[i] = (uint8) ~bm[i];
-		s = e >= 0 ? nfa_add_utf8_class(rp->nfa, e, bm) : -1;
-		if (s < 0)
-			rp->ok = false;
-		return (ReFrag) {s, e};
+		has_non_ascii = !has_non_ascii;
 	}
+	if (has_non_ascii)
+		return re_make_utf8_class(rp, bm);
 	return re_make_byte_bm(rp, bm);
 }
 
@@ -418,13 +519,8 @@ re_parse_atom(ReParser *rp)
 	}
 	if (c == '.')
 	{
-		int			e = nfa_add(rp->nfa, NFA_EPS, -1, -1);
-		int			s = e >= 0 ? nfa_add_utf8_class(rp->nfa, e, NULL) : -1;
-
 		rp->p++;
-		if (s < 0)
-			rp->ok = false;
-		return (ReFrag) {s, e};
+		return re_make_utf8_class(rp, NULL);
 	}
 	if (c == '^' || c == '$')
 	{
@@ -434,6 +530,7 @@ re_parse_atom(ReParser *rp)
 	if (c == '\\')
 	{
 		uint8		bm[32] = {0};
+		bool		non_ascii = false;
 
 		rp->p++;
 		if (rp->p >= rp->end)
@@ -441,10 +538,38 @@ re_parse_atom(ReParser *rp)
 			rp->ok = false;
 			return (ReFrag) {-1, -1};
 		}
-		bm_add_escape(bm, *rp->p++, &rp->ok);
+		if (*rp->p >= 0x80)
+		{
+			const uint8 *q = rp->p;
+			int			mlen = utf8_seq_len(q, rp->end);
+
+			if (mlen == 0)
+			{
+				rp->ok = false;
+				return (ReFrag) {-1, -1};
+			}
+			rp->p += mlen;
+			return re_make_utf8_literal(rp, q, mlen);
+		}
+		bm_add_escape(bm, *rp->p++, &non_ascii, &rp->ok);
 		if (!rp->ok)
 			return (ReFrag) {-1, -1};
+		if (non_ascii)
+			return re_make_utf8_class(rp, bm);
 		return re_make_byte_bm(rp, bm);
+	}
+	if (c >= 0x80)
+	{
+		const uint8 *q = rp->p;
+		int			mlen = utf8_seq_len(q, rp->end);
+
+		if (mlen == 0)
+		{
+			rp->ok = false;
+			return (ReFrag) {-1, -1};
+		}
+		rp->p += mlen;
+		return re_make_utf8_literal(rp, q, mlen);
 	}
 	{
 		uint8		bm[32] = {0};

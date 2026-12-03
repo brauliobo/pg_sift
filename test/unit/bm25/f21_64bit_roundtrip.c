@@ -503,6 +503,141 @@ test_fst_hash_collision_dedup(void)
 	run_fst_collision_case(fst_two_bucket_hash);
 }
 
+/* ---- 3c. FST NFA UTF-8 quantifiers, negated class escapes, and ARE escape fallback ---- */
+static uint64
+fst_scan_mask(const SiftFst *fst, SiftQKind kind, const char *pat, bool *handled)
+{
+	BlockSet	bs;
+	SiftQNode	leaf;
+	uint64		mask = 0;
+
+	memset(&bs, 0, sizeof(bs));
+	memset(&leaf, 0, sizeof(leaf));
+	leaf.kind = kind;
+	leaf.text = (char *) pat;
+	leaf.textlen = (int) strlen(pat);
+	*handled = sift_fst_scan_blocks(fst, &leaf, 0, fst_collect_cb, &bs);
+	for (int i = 0; i < 64; i++)
+		if (bs.seen[i])
+			mask |= UINT64CONST(1) << i;
+	return mask;
+}
+
+static void
+test_fst_nfa_utf8_and_escapes(void)
+{
+	static uint64 dummy_sw[8];
+	static const char *const terms[] = {
+		"alpha",				/* 0 */
+		"caf",					/* 1 */
+		"caf0",					/* 2 */
+		"cafa",					/* 3 */
+		"caf\xC3\xA9",			/* 4: café (2-byte UTF-8) */
+		"caf\xC3\xA9\xC3\xA9",	/* 5: caféé */
+		"caf\xE2\x82\xAC",		/* 6: caf€ (3-byte UTF-8) */
+		"caf\xE2\x82\xAC\xE2\x82\xAC",	/* 7: caf€€ */
+		"caf\xF0\x9F\x98\x80",	/* 8: caf😀 (4-byte UTF-8) */
+		"caf\xF0\x9F\x98\x80\xF0\x9F\x98\x80",	/* 9: caf😀😀 */
+		"na\xC3\xAFve",			/* 10: naïve */
+		"\xC3\xBC" "ber"		/* 11: über */
+	};
+	SiftFstBuilder *fb = sift_fst_builder_begin();
+	SiftStreamWriter *sw = (SiftStreamWriter *) dummy_sw;
+	SiftFst    *fst;
+	SiftFstHeader hdr;
+	uint64		total;
+	bool		handled;
+	uint64		m;
+
+	membuf_reset();
+	for (uint64 i = 0; i < (uint64) (sizeof(terms) / sizeof(terms[0])); i++)
+		sift_fst_builder_add(fb, terms[i], (int) strlen(terms[i]), i);
+	total = sift_fst_builder_finish(fb, sw);
+	SIFT_CHECK(total > sizeof(SiftFstHeader) && total == (uint64) g_buf.len);
+	memcpy(&hdr, g_buf.data, sizeof(hdr));
+	fst = sift_fst_open_mem(g_buf.data + sizeof(SiftFstHeader), hdr.fst_bytes, CurrentMemoryContext);
+
+	/* 1. Quantified multi-byte UTF-8 literals (2-, 3-, and 4-byte codepoints) */
+	m = fst_scan_mask(fst, SQ_REGEX, "caf\xC3\xA9?", &handled);
+	SIFT_CHECKF(handled && m == ((1ULL << 1) | (1ULL << 4)), "café? mask=%#llx", (unsigned long long) m);
+	m = fst_scan_mask(fst, SQ_REGEX, "caf\xC3\xA9+", &handled);
+	SIFT_CHECKF(handled && m == ((1ULL << 4) | (1ULL << 5)), "café+ mask=%#llx", (unsigned long long) m);
+	m = fst_scan_mask(fst, SQ_REGEX, "caf\xC3\xA9*", &handled);
+	SIFT_CHECKF(handled && m == ((1ULL << 1) | (1ULL << 4) | (1ULL << 5)), "café* mask=%#llx", (unsigned long long) m);
+
+	m = fst_scan_mask(fst, SQ_REGEX, "caf\xE2\x82\xAC?", &handled);
+	SIFT_CHECKF(handled && m == ((1ULL << 1) | (1ULL << 6)), "caf€? mask=%#llx", (unsigned long long) m);
+	m = fst_scan_mask(fst, SQ_REGEX, "caf\xE2\x82\xAC+", &handled);
+	SIFT_CHECKF(handled && m == ((1ULL << 6) | (1ULL << 7)), "caf€+ mask=%#llx", (unsigned long long) m);
+
+	m = fst_scan_mask(fst, SQ_REGEX, "caf\xF0\x9F\x98\x80?", &handled);
+	SIFT_CHECKF(handled && m == ((1ULL << 1) | (1ULL << 8)), "4B? mask=%#llx", (unsigned long long) m);
+	m = fst_scan_mask(fst, SQ_REGEX, "caf\xF0\x9F\x98\x80+", &handled);
+	SIFT_CHECKF(handled && m == ((1ULL << 8) | (1ULL << 9)), "4B+ mask=%#llx", (unsigned long long) m);
+
+	/* Malformed UTF-8 and non-ASCII bracket classes fall back cleanly */
+	fst_scan_mask(fst, SQ_REGEX, "caf\xC3?", &handled);
+	SIFT_CHECK(!handled);
+	fst_scan_mask(fst, SQ_REGEX, "caf\xFF", &handled);
+	SIFT_CHECK(!handled);
+	fst_scan_mask(fst, SQ_REGEX, "caf[\xC3\xA9]", &handled);
+	SIFT_CHECK(!handled);
+
+	/* 2. Negated shorthand escapes \D, \S, \W (standalone, bracketed, and double-negated) */
+	m = fst_scan_mask(fst, SQ_REGEX, "caf\\D", &handled);
+	SIFT_CHECKF(handled && m == ((1ULL << 3) | (1ULL << 4) | (1ULL << 6) | (1ULL << 8)),
+				"caf\\D mask=%#llx", (unsigned long long) m);
+	m = fst_scan_mask(fst, SQ_REGEX, "caf\\S", &handled);
+	SIFT_CHECKF(handled && m == ((1ULL << 2) | (1ULL << 3) | (1ULL << 4) | (1ULL << 6) | (1ULL << 8)),
+				"caf\\S mask=%#llx", (unsigned long long) m);
+	m = fst_scan_mask(fst, SQ_REGEX, "caf\\W", &handled);
+	SIFT_CHECKF(handled && m == ((1ULL << 4) | (1ULL << 6) | (1ULL << 8)),
+				"caf\\W mask=%#llx", (unsigned long long) m);
+
+	m = fst_scan_mask(fst, SQ_REGEX, "caf[\\D]", &handled);
+	SIFT_CHECKF(handled && m == ((1ULL << 3) | (1ULL << 4) | (1ULL << 6) | (1ULL << 8)),
+				"caf[\\D] mask=%#llx", (unsigned long long) m);
+	m = fst_scan_mask(fst, SQ_REGEX, "caf[\\S]", &handled);
+	SIFT_CHECKF(handled && m == ((1ULL << 2) | (1ULL << 3) | (1ULL << 4) | (1ULL << 6) | (1ULL << 8)),
+				"caf[\\S] mask=%#llx", (unsigned long long) m);
+	m = fst_scan_mask(fst, SQ_REGEX, "caf[\\W]", &handled);
+	SIFT_CHECKF(handled && m == ((1ULL << 4) | (1ULL << 6) | (1ULL << 8)),
+				"caf[\\W] mask=%#llx", (unsigned long long) m);
+	m = fst_scan_mask(fst, SQ_REGEX, "caf[^\\D]", &handled);
+	SIFT_CHECKF(handled && m == (1ULL << 2), "caf[^\\D] mask=%#llx", (unsigned long long) m);
+	m = fst_scan_mask(fst, SQ_REGEX, "caf\\D+", &handled);
+	SIFT_CHECKF(handled && m == ((1ULL << 3) | (1ULL << 4) | (1ULL << 5) | (1ULL << 6) | (1ULL << 7) | (1ULL << 8) | (1ULL << 9)),
+				"caf\\D+ mask=%#llx", (unsigned long long) m);
+
+	/* 3. PostgreSQL ARE escapes reject cleanly so caller falls back to PG regex */
+	{
+		static const char *const fallback_pats[] = {
+			"\\x61lpha", "caf\\u00e9", "caf\\U000000e9", "\\a", "\\t", "\\n", "\\r",
+			"\\f", "\\v", "\\e", "\\0", "\\cA", "\\m", "\\M", "\\y", "\\Y", "\\A",
+			"\\Z", "\\b", "\\B", "\\1", "[\\x61]lpha", "caf[\\u00e9]", "[\\t]", "[a-\\x63]"
+		};
+
+		for (size_t i = 0; i < sizeof(fallback_pats) / sizeof(fallback_pats[0]); i++)
+		{
+			fst_scan_mask(fst, SQ_REGEX, fallback_pats[i], &handled);
+			SIFT_CHECKF(!handled, "expected fallback for ARE escape pattern %s", fallback_pats[i]);
+		}
+	}
+
+	/* Punctuation escapes remain FST-handled */
+	m = fst_scan_mask(fst, SQ_REGEX, "caf\\.", &handled);
+	SIFT_CHECK(handled && m == 0);
+
+	/* UTF-8 wildcards */
+	m = fst_scan_mask(fst, SQ_WILDCARD, "caf?", &handled);
+	SIFT_CHECKF(handled && m == ((1ULL << 2) | (1ULL << 3) | (1ULL << 4) | (1ULL << 6) | (1ULL << 8)),
+				"caf? mask=%#llx", (unsigned long long) m);
+	m = fst_scan_mask(fst, SQ_WILDCARD, "na*ve", &handled);
+	SIFT_CHECKF(handled && m == (1ULL << 10), "na*ve mask=%#llx", (unsigned long long) m);
+
+	membuf_reset();
+}
+
 /* ---- 4. Compact SiftTidBridge page-mask round-trip ---- */
 static void
 test_tidbridge_compact_pages(void)
@@ -549,6 +684,7 @@ main(void)
 	test_bmw128_bounds();
 	test_fst_automata();
 	test_fst_hash_collision_dedup();
+	test_fst_nfa_utf8_and_escapes();
 	test_tidbridge_compact_pages();
 	return sift_check_summary();
 }

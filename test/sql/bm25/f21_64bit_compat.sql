@@ -181,7 +181,178 @@ END $$;
 
 SELECT * FROM top20_parity();
 
-DROP FUNCTION bm25_heap_checks(text), top20_parity();
-DROP TABLE docs, items, facts;
+RESET sift.parallel_scan;
+RESET parallel_setup_cost;
+RESET parallel_tuple_cost;
+RESET min_parallel_index_scan_size;
+RESET max_parallel_maintenance_workers;
+RESET min_parallel_table_scan_size;
+
+-- 4. Format 2.1 FST automaton UTF-8 quantifier, negated-class, and ARE escape parity
+CREATE TABLE docs_f20 (id int PRIMARY KEY, body text NOT NULL);
+CREATE TABLE docs_f21 (id int PRIMARY KEY, body text NOT NULL);
+CREATE TABLE docs_mix (id int PRIMARY KEY, body text NOT NULL);
+
+INSERT INTO docs_f20 (id, body) VALUES
+	(1, 'caf'),
+	(2, 'caf0'),
+	(3, 'cafa'),
+	(4, 'alpha'),
+	(5, 'café'),
+	(6, 'caféé'),
+	(7, 'naïve'),
+	(8, 'über');
+INSERT INTO docs_f20 (id, body)
+SELECT 8 + i,
+	'cafa' || lpad(i::text, 3, '0') || ' café' || lpad(i::text, 3, '0') || ' item' || lpad(i::text, 3, '0')
+FROM generate_series(1, 200) i;
+
+INSERT INTO docs_f21 SELECT * FROM docs_f20;
+
+-- Paired Format 2.0 (1.9, non-FST) and Format 2.1 (1.10, FST-enabled) indexes
+SET sift.format_version = '2.0';
+SET client_min_messages = warning;
+CREATE INDEX docs_f20_idx ON docs_f20 USING sift (body) WITH (accent_folding = false);
+SET sift.format_version = '2.1';
+CREATE INDEX docs_f21_idx ON docs_f21 USING sift (body) WITH (accent_folding = false);
+RESET client_min_messages;
+
+-- Mixed Format 1.9 + 1.10 upgraded index over identical rows
+INSERT INTO docs_mix SELECT * FROM docs_f20 WHERE id <= 4 OR (id >= 9 AND id <= 108);
+SET sift.format_version = '2.0';
+SET client_min_messages = warning;
+CREATE INDEX docs_mix_idx ON docs_mix USING sift (body) WITH (accent_folding = false);
+RESET client_min_messages;
+SELECT sift._test_bm25_upgrade_format('docs_mix_idx') AS mix_upgraded;
+INSERT INTO docs_mix SELECT * FROM docs_f20 WHERE (id >= 5 AND id <= 8) OR id >= 109;
+SELECT sift.promote('docs_mix_idx') IS NOT NULL AS mix_promoted;
+SELECT count(*) FILTER (WHERE format <= 9) AS mix_legacy_segs,
+	   count(*) FILTER (WHERE format = 10) AS mix_f21_segs
+FROM sift._test_segment_formats('docs_mix_idx') WHERE kind = 'immutable';
+
+CREATE FUNCTION fst_parity(q text, rx text, expect_fst bool)
+RETURNS TABLE (pat text, hits bigint, fst_ok bool, diff_f20 bigint, diff_mix bigint, diff_seq bigint)
+LANGUAGE plpgsql AS $$
+DECLARE
+	fst_q bigint;
+BEGIN
+	PERFORM sift._test_read_stats(true);
+	PERFORM set_config('enable_seqscan', 'off', true);
+	PERFORM set_config('sift.enable_scan', 'on', true);
+	EXECUTE format('SELECT count(*) FROM docs_f21 WHERE body @@> %L', q) INTO hits;
+	SELECT value INTO fst_q FROM sift._test_read_stats() WHERE key = 'dict_fst_queries';
+	fst_ok := (fst_q > 0) = expect_fst;
+
+	EXECUTE format($sql$
+		SELECT count(*) FROM (
+			(SELECT id FROM docs_f21 WHERE body @@> %1$L EXCEPT ALL SELECT id FROM docs_f20 WHERE body @@> %1$L)
+			UNION ALL
+			(SELECT id FROM docs_f20 WHERE body @@> %1$L EXCEPT ALL SELECT id FROM docs_f21 WHERE body @@> %1$L)
+		) d
+	$sql$, q) INTO diff_f20;
+
+	EXECUTE format($sql$
+		SELECT count(*) FROM (
+			(SELECT id FROM docs_f21 WHERE body @@> %1$L EXCEPT ALL SELECT id FROM docs_mix WHERE body @@> %1$L)
+			UNION ALL
+			(SELECT id FROM docs_mix WHERE body @@> %1$L EXCEPT ALL SELECT id FROM docs_f21 WHERE body @@> %1$L)
+		) d
+	$sql$, q) INTO diff_mix;
+
+	EXECUTE format($sql$
+		WITH idx_rows AS (
+			SELECT id FROM docs_f21 WHERE body @@> %1$L
+		),
+		seq_rows AS (
+			SELECT id FROM docs_f20 WHERE body COLLATE "C" ~ %2$L
+		)
+		SELECT count(*) FROM (
+			(SELECT id FROM idx_rows EXCEPT ALL SELECT id FROM seq_rows)
+			UNION ALL
+			(SELECT id FROM seq_rows EXCEPT ALL SELECT id FROM idx_rows)
+		) d
+	$sql$, q, rx) INTO diff_seq;
+
+	pat := q;
+	RETURN NEXT;
+END $$;
+
+SELECT p.*
+FROM (VALUES
+	(1,  '/café?/',    '(^| )café?( |$)',                      true),
+	(2,  '/café+/',    '(^| )café+( |$)',                      true),
+	(3,  '/café*/',    '(^| )café*( |$)',                      true),
+	(4,  '/caf\D/',    '(^| )caf\D( |$)',                      true),
+	(5,  '/caf\S/',    '(^| )caf\S( |$)',                      true),
+	(6,  '/caf\W/',    '(^| )caf\W( |$)',                      true),
+	(7,  '/caf[\D]/',  '(^| )caf[\D]( |$)',                    true),
+	(8,  '/caf[^\D]/', '(^| )caf[^\D]( |$)',                   true),
+	(9,  '/\x61lpha/', '(^| )\x61lpha( |$)',                   false),
+	(10, '/caf\u00e9/','(^| )caf\u00e9( |$)',                  false),
+	(11, 'caf?',       '(^| )caf.( |$)',                       true),
+	(12, 'na*ve',      '(^| )na\S*ve( |$)',                    true),
+	(13, 'café~1',     '(^| )(caf|caf0|cafa|café|caféé)( |$)', true),
+	(14, 'naïvb~1',    '(^| )naïve( |$)',                      true)
+) AS cases(ord, q, rx, expect_fst)
+CROSS JOIN LATERAL fst_parity(cases.q, cases.rx, cases.expect_fst) p
+ORDER BY cases.ord;
+
+-- Multi-field Format 2.1 index: field-qualified wildcard/fuzzy and multi-field regex
+CREATE TABLE docs_mf (id int PRIMARY KEY, title text NOT NULL, body text NOT NULL);
+INSERT INTO docs_mf (id, title, body) VALUES
+	(1, 'caf',   'other'),
+	(2, 'café',  'other'),
+	(3, 'caféé', 'other'),
+	(4, 'naïve', 'other'),
+	(5, 'über',  'other'),
+	(6, 'other', 'café'),
+	(7, 'other', 'naïve');
+INSERT INTO docs_mf (id, title, body)
+SELECT 7 + i,
+	'cafa' || lpad(i::text, 3, '0') || ' café' || lpad(i::text, 3, '0'),
+	'item' || lpad(i::text, 3, '0')
+FROM generate_series(1, 200) i;
+
+SET sift.format_version = '2.1';
+SET client_min_messages = warning;
+CREATE INDEX docs_mf_idx ON docs_mf USING sift (title, body) WITH (accent_folding = false);
+RESET client_min_messages;
+
+SELECT count(*) > 0 AS mf_stats_reset FROM sift._test_read_stats(true);
+SET enable_seqscan = off;
+SELECT
+	(SELECT count(*) FROM (
+		(SELECT id FROM docs_mf WHERE sift.sections(title, body) @@> 'title:caf?'
+		 EXCEPT ALL SELECT id FROM docs_mf WHERE title COLLATE "C" ~ '(^| )caf.( |$)')
+		UNION ALL
+		(SELECT id FROM docs_mf WHERE title COLLATE "C" ~ '(^| )caf.( |$)'
+		 EXCEPT ALL SELECT id FROM docs_mf WHERE sift.sections(title, body) @@> 'title:caf?')
+	) d) AS mf_title_wild_diff,
+	(SELECT count(*) FROM (
+		(SELECT id FROM docs_mf WHERE sift.sections(title, body) @@> 'title:na*ve'
+		 EXCEPT ALL SELECT id FROM docs_mf WHERE title COLLATE "C" ~ '(^| )na\S*ve( |$)')
+		UNION ALL
+		(SELECT id FROM docs_mf WHERE title COLLATE "C" ~ '(^| )na\S*ve( |$)'
+		 EXCEPT ALL SELECT id FROM docs_mf WHERE sift.sections(title, body) @@> 'title:na*ve')
+	) d) AS mf_title_star_diff,
+	(SELECT count(*) FROM (
+		(SELECT id FROM docs_mf WHERE sift.sections(title, body) @@> 'title:café~1'
+		 EXCEPT ALL SELECT id FROM docs_mf WHERE title COLLATE "C" ~ '(^| )(caf|café|caféé)( |$)')
+		UNION ALL
+		(SELECT id FROM docs_mf WHERE title COLLATE "C" ~ '(^| )(caf|café|caféé)( |$)'
+		 EXCEPT ALL SELECT id FROM docs_mf WHERE sift.sections(title, body) @@> 'title:café~1')
+	) d) AS mf_title_fuzzy_diff,
+	(SELECT count(*) FROM (
+		(SELECT id FROM docs_mf WHERE sift.sections(title, body) @@> '/café?/'
+		 EXCEPT ALL SELECT id FROM docs_mf WHERE title COLLATE "C" ~ '(^| )café?( |$)' OR body COLLATE "C" ~ '(^| )café?( |$)')
+		UNION ALL
+		(SELECT id FROM docs_mf WHERE title COLLATE "C" ~ '(^| )café?( |$)' OR body COLLATE "C" ~ '(^| )café?( |$)'
+		 EXCEPT ALL SELECT id FROM docs_mf WHERE sift.sections(title, body) @@> '/café?/')
+	) d) AS mf_sections_re_diff;
+RESET enable_seqscan;
+SELECT (SELECT value FROM sift._test_read_stats() WHERE key = 'dict_fst_queries') >= 4 AS mf_fst_active;
+
+DROP FUNCTION bm25_heap_checks(text), top20_parity(), fst_parity(text, text, bool);
+DROP TABLE docs, items, facts, docs_f20, docs_f21, docs_mix, docs_mf;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;
