@@ -234,11 +234,7 @@ spans_match_relative(uint64 old_off, uint64 new_off, uint32 len,
 static uint64
 write_chunk(SiftScopeWrite *out, const char *data, uint32 len)
 {
-	static const char zeros[SIFT_PAGE_PAYLOAD] = {0};
-	uint64		next = SIFT_PAYLOAD_BYTES(SIFT_PAYLOAD_PAGE(out->len) + 1);
-
-	if (SIFT_PAYLOAD_PAGES(len) == 1 && SIFT_PAYLOAD_PAGE(out->len + len - 1) != SIFT_PAYLOAD_PAGE(out->len))
-		sift_scope_write(out, zeros, next - out->len);
+	sift_scope_align_chunk_out(out, len);
 	sift_scope_write(out, data, len);
 	return out->len - len;
 }
@@ -399,30 +395,7 @@ put_chunk(const SiftScopeSection *raw_obj, SiftScopeWrite *out, uint64 start, ui
 		pack_crc = NULL;
 		if (old_crc == *crc)
 		{
-			if (align_page && old_len <= SIFT_PAGE_PAYLOAD)
-			{
-				char	   *buf = palloc(old_len);
-
-				sift_part_read_section_bytes(old->rel, old->part, old->sec, old_off, old_len, buf);
-				*off = write_chunk(out, buf, old_len);
-				pfree(buf);
-			}
-			else
-			{
-				char	   *buf = palloc(SIFT_SCOPE_CHUNK_BYTES);
-				uint32		at = 0;
-
-				*off = out->len;
-				while (at < old_len)
-				{
-					uint32		n = Min(SIFT_SCOPE_CHUNK_BYTES, old_len - at);
-
-					sift_part_read_section_bytes(old->rel, old->part, old->sec, old_off + at, n, buf);
-					sift_scope_write(out, buf, n);
-					at += n;
-				}
-				pfree(buf);
-			}
+			*off = sift_scope_copy_reused_chunk(out, old, old_off, old_len, align_page);
 #ifdef SIFT_TESTING
 			sift_f2_scope_chunk_stats.last_reused_chunks++;
 #endif
@@ -459,100 +432,131 @@ put_chunk(const SiftScopeSection *raw_obj, SiftScopeWrite *out, uint64 start, ui
 	}
 }
 
-/* Packs an independent sub-chunked section (dict / entity_month / route), copying unchanged 64 KiB sub-chunks verbatim from old_ctree */
-static uint64
-pack_or_reuse_subs(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len, int level, SiftScopeWrite *out,
-				   ScopeChunkReader *old_ctree, uint64 old_blob_off, uint64 old_blob_len, uint64 old_raw_len,
-				   ScopeSubIndexPatch *patch)
+static void
+put_planned_chunk(const SiftScopeSection *raw_obj, SiftScopeWrite *out, const ScopeStreamChunkPlan *p,
+				  uint64 cold_end, const ScopePlaneSpan *spans, uint32 nspans, int level, bool is_hot,
+				  ScopeChunkReader *old_ctree, ScopeKeyRangeChunk *ch, ScopeSubIndexPatch *patches, uint32 *npatches)
 {
-	uint32		old_nsub = 0;
-	ScopeSubChunk *old_idx = NULL;
-	uint64		nsub64;
-	uint32		nsub;
-	ScopeSubChunk *new_idx;
-	uint64		base_off,
-				idx_off;
-	Size		comp_cap;
-	char	   *raw_buf,
-			   *comp_buf;
+	ScopeSubIndexPatch patch = {0};
+	uint64		chunk_off;
+	uint32		chunk_crc,
+				chunk_len;
 
-	*patch = (ScopeSubIndexPatch) {0};
-	if (raw_len == 0)
-		return 0;
-	if (old_ctree == NULL || old_blob_len < sizeof(uint32) || old_raw_len == 0)
-		return sift_scope_pack_subs_to(raw_obj, start, raw_len, NULL, 0, level, out, NULL, patch);
-
-	sift_part_read_section_bytes(old_ctree->rel, old_ctree->part, old_ctree->sec, old_blob_off, sizeof(old_nsub), &old_nsub);
-	if (old_nsub == 0 || (uint64) sizeof(uint32) + (uint64) old_nsub * sizeof(ScopeSubChunk) > old_blob_len)
-		return sift_scope_pack_subs_to(raw_obj, start, raw_len, NULL, 0, level, out, NULL, patch);
-
-	nsub64 = (raw_len + SIFT_SCOPE_CHUNK_BYTES - 1) / SIFT_SCOPE_CHUNK_BYTES;
-	if (nsub64 > MaxAllocSize / sizeof(ScopeSubChunk))
-		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-						errmsg("scope summary packed section exceeds sub-chunk limit"),
-						errhint("Use fewer keys per member or cluster the scope.")));
-	nsub = (uint32) nsub64;
-	old_idx = palloc((Size) old_nsub * sizeof(ScopeSubChunk));
-	sift_part_read_section_bytes(old_ctree->rel, old_ctree->part, old_ctree->sec,
-								 old_blob_off + sizeof(uint32), (uint64) old_nsub * sizeof(ScopeSubChunk), old_idx);
-	new_idx = palloc0((Size) nsub * sizeof(ScopeSubChunk));
-	comp_cap = Max(sift_colz_bound(SIFT_CC_ALG_ZSTD, SIFT_SCOPE_CHUNK_BYTES), SIFT_SCOPE_CHUNK_BYTES);
-	raw_buf = palloc(SIFT_SCOPE_CHUNK_BYTES);
-	comp_buf = palloc(comp_cap);
-
-	base_off = out->len;
-	sift_scope_write(out, &nsub, sizeof(nsub));
-	idx_off = out->len;
-	sift_scope_write(out, new_idx, (uint64) nsub * sizeof(ScopeSubChunk));
-
-	for (uint32 i = 0; i < nsub; i++)
+	chunk_len = put_chunk(raw_obj, out, p->off, p->rlen, cold_end, spans, nspans, level, is_hot, old_ctree,
+						  p->old_off, p->old_len, p->old_crc, p->can_reuse, &chunk_off, &chunk_crc, &patch);
+	if (is_hot)
 	{
-		const uint64 off = (uint64) i * SIFT_SCOPE_CHUNK_BYTES;
-		const uint32 sub_len = (uint32) Min((uint64) SIFT_SCOPE_CHUNK_BYTES, raw_len - off);
-		const uint64 sub_out_off = out->len - base_off;
-		uint32		crc;
-		bool		reused = false;
-
-		CHECK_FOR_INTERRUPTS();
-		raw_read(raw_obj, start + off, sub_len, raw_buf);
-		crc = sift_crc32c(raw_buf, sub_len);
-		if (i < old_nsub)
-		{
-			const uint64 old_sub_off = (uint64) i * SIFT_SCOPE_CHUNK_BYTES;
-			const uint32 old_sub_raw = old_sub_off < old_raw_len ? (uint32) Min((uint64) SIFT_SCOPE_CHUNK_BYTES, old_raw_len - old_sub_off) : 0;
-			const uint32 old_packed = old_idx[i].len & ~SIFT_SCOPE_SUB_PLANES;
-
-			if ((old_idx[i].len & SIFT_SCOPE_SUB_PLANES) == 0 && old_sub_raw == sub_len &&
-				old_idx[i].crc == crc && old_packed > 0 && old_packed <= sub_len &&
-				old_idx[i].off <= old_blob_len && old_packed <= old_blob_len - old_idx[i].off)
-			{
-				sift_part_read_section_bytes(old_ctree->rel, old_ctree->part, old_ctree->sec,
-											 old_blob_off + old_idx[i].off, old_packed, comp_buf);
-				sift_scope_write(out, comp_buf, old_packed);
-				new_idx[i] = (ScopeSubChunk) {.off = sub_out_off, .len = old_packed, .crc = crc};
-				reused = true;
-			}
-		}
-		if (!reused)
-		{
-			Size		clen = sift_colz_compress(SIFT_CC_ALG_ZSTD, level, raw_buf, sub_len, comp_buf, comp_cap);
-			bool		comp = clen > 0 && clen < (Size) sub_len;
-			uint32		take = comp ? (uint32) clen : sub_len;
-
-			sift_scope_write(out, comp ? comp_buf : raw_buf, take);
-			new_idx[i] = (ScopeSubChunk) {.off = sub_out_off, .len = take, .crc = crc};
-		}
+		ch->hot_off = chunk_off;
+		ch->hot_len = chunk_len;
+		ch->hot_crc = chunk_crc;
 	}
-	pfree(comp_buf);
-	pfree(raw_buf);
-	pfree(old_idx);
-	*patch = (ScopeSubIndexPatch) {.idx_off = idx_off, .nsub = nsub, .index = new_idx};
-	return out->len - base_off;
+	else
+	{
+		ch->cold_off = chunk_off;
+		ch->cold_len = chunk_len;
+		ch->cold_crc = chunk_crc;
+	}
+	if (patch.index != NULL)
+		patches[(*npatches)++] = patch;
+}
+
+/* Packs all nchunks of either the hot or cold stream in exact chunk order, batching small <= 64 KiB chunks onto pool threads when available */
+static void
+pack_stream_chunks(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
+				   const ScopeStreamSeg *segs, uint16 nsegs,
+				   const ScopeStreamSeg *hot_segs, uint16 nhot_segs,
+				   uint16 nchunks, uint64 stream_end, uint64 cold_end,
+				   const ScopePlaneSpan *spans, uint32 nspans, int level,
+				   bool is_hot, ScopeChunkReader *old_ctree, bool old_compact,
+				   const bool *chunk_dirty, ScopeKeyRangeChunk *chunks,
+				   ScopeSubIndexPatch *patches, uint32 *npatches)
+{
+	ScopeStreamChunkPlan plan[SIFT_SCOPE_CTREE_MAX_CHUNKS];
+	uint64		old_stream_off = is_hot ? (old_ctree != NULL ? old_ctree->cold_end : 0) : 0;
+	uint32		nsmall = 0;
+
+	for (uint16 c = 0; c < nchunks; c++)
+	{
+		const uint64 s_off = c < nsegs ? segs[c].off : stream_end;
+		const uint64 s_raw = c < nsegs ? segs[c].len : 0;
+		const bool	dirty = chunk_dirty != NULL && chunk_dirty[c] && (is_hot || !(c < nhot_segs && hot_segs[c].has_keys));
+		const ScopeKeyRangeChunk *was = (old_ctree != NULL && !old_compact && c < old_ctree->hdr.nchunks && !dirty) ?
+			&old_ctree->chunks[c] : NULL;
+		const uint32 was_raw = was != NULL ? (is_hot ? was->hot_raw_len : was->cold_raw_len) : 0;
+		const uint32 was_len = was != NULL ? (is_hot ? was->hot_len : was->cold_len) : 0;
+		bool		can_reuse = false;
+
+		if (s_raw > UINT32_MAX)
+			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+							errmsg("%s", is_hot ? "scope summary hot chunk exceeds 4 GiB limit" : "scope summary cold chunk exceeds 4 GiB limit"),
+							errhint("Use fewer keys per member or cluster the scope.")));
+		if (was != NULL && was_raw == (uint32) s_raw && was_len > 0)
+			can_reuse = spans_match_relative(old_stream_off, s_off, (uint32) s_raw,
+											 old_ctree->spans, old_ctree->nspans, spans, nspans);
+		if (old_ctree != NULL && c < old_ctree->hdr.nchunks)
+			old_stream_off += is_hot ? old_ctree->chunks[c].hot_raw_len : old_ctree->chunks[c].cold_raw_len;
+		if (is_hot)
+			chunks[c].hot_raw_len = (uint32) s_raw;
+		else
+			chunks[c].cold_raw_len = (uint32) s_raw;
+		plan[c] = (ScopeStreamChunkPlan) {
+			.off = s_off,
+			.rlen = (uint32) s_raw,
+			.old_off = was != NULL ? (is_hot ? was->hot_off : was->cold_off) : 0,
+			.old_len = was_len,
+			.old_crc = was != NULL ? (is_hot ? was->hot_crc : was->cold_crc) : 0,
+			.can_reuse = can_reuse
+		};
+		if (s_raw > 0 && s_raw <= SIFT_SCOPE_CHUNK_BYTES)
+			nsmall++;
+	}
+
+	if (nsmall < 2 || !sift_scope_pack_par_ready(nsmall))
+	{
+		for (uint16 c = 0; c < nchunks; c++)
+			put_planned_chunk(raw_obj, out, &plan[c], cold_end, spans, nspans, level, is_hot, old_ctree, &chunks[c], patches, npatches);
+		return;
+	}
+
+	for (uint16 c0 = 0; c0 < nchunks;)
+	{
+		uint16		c1 = c0;
+		uint32		run_small = 0;
+
+		if (plan[c0].rlen > SIFT_SCOPE_CHUNK_BYTES)
+		{
+			put_planned_chunk(raw_obj, out, &plan[c0], cold_end, spans, nspans, level, is_hot, old_ctree, &chunks[c0], patches, npatches);
+			c0++;
+			continue;
+		}
+		while (c1 < nchunks && plan[c1].rlen <= SIFT_SCOPE_CHUNK_BYTES)
+		{
+			if (plan[c1].rlen > 0)
+				run_small++;
+			c1++;
+		}
+		if (run_small < 2)
+		{
+			for (uint16 c = c0; c < c1; c++)
+				put_planned_chunk(raw_obj, out, &plan[c], cold_end, spans, nspans, level, is_hot, old_ctree, &chunks[c], patches, npatches);
+		}
+		else
+			sift_scope_pack_small_run(raw_obj, out, &plan[c0], c1 - c0, cold_end, spans, nspans, level, is_hot, old_ctree, &chunks[c0]);
+		c0 = c1;
+	}
 }
 
 void
 sift_scope_ctree_pack(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 					  ScopeChunkReader *old_ctree, const bool *chunk_dirty)
+{
+	sift_scope_ctree_pack_ex(raw_obj, out, old_ctree, chunk_dirty, SIFT_SCOPE_CHUNK_MAX_RAW);
+}
+
+void
+sift_scope_ctree_pack_ex(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
+						 ScopeChunkReader *old_ctree, const bool *chunk_dirty,
+						 uint64 chunk_max_raw)
 {
 	SiftScopeTrailer tr;
 	SiftScopeSecEntry dir[SIFT_SCOPE_SECTIONS_CAP];
@@ -684,8 +688,8 @@ sift_scope_ctree_pack(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 		old_ctree->rawlen > 0 && raw_obj->len >= old_ctree->rawlen / 2 && raw_obj->len <= old_ctree->rawlen * 2)
 		target = old_ctree->hdr.nchunks;
 
-	nhot_segs = sift_scope_partition_stream(&kl, dir, tr.nsec, cold_end, hot_hdr_start, target, hot_segs);
-	ncold_segs = sift_scope_partition_stream(&kl, dir, tr.nsec, 0, cold_end, target, cold_segs);
+	nhot_segs = sift_scope_partition_stream_ex(&kl, dir, tr.nsec, cold_end, hot_hdr_start, target, chunk_max_raw, hot_segs);
+	ncold_segs = sift_scope_partition_stream_ex(&kl, dir, tr.nsec, 0, cold_end, target, chunk_max_raw, cold_segs);
 	nchunks = Max(1, Max(nhot_segs, ncold_segs));
 	chunks = palloc0(nchunks * sizeof(*chunks));
 
@@ -784,65 +788,18 @@ sift_scope_ctree_pack(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 		}
 		if (!packed_compact)
 		{
-			uint64		old_hot_off = old_ctree != NULL ? old_ctree->cold_end : 0;
-			uint64		old_cold_off = 0;
 			const bool	old_compact = old_ctree != NULL && old_ctree->hdr.nchunks == 1 &&
 				old_ctree->chunks[0].cold_len == 0 && old_ctree->chunks[0].cold_raw_len > 0;
 
-			for (uint16 c = 0; c < nchunks; c++)
-			{
-				const uint64 h_off = c < nhot_segs ? hot_segs[c].off : hot_hdr_start;
-				const uint64 hraw = c < nhot_segs ? hot_segs[c].len : 0;
-				const ScopeKeyRangeChunk *was = (old_ctree != NULL && !old_compact && c < old_ctree->hdr.nchunks &&
-												 (chunk_dirty == NULL || !chunk_dirty[c])) ? &old_ctree->chunks[c] : NULL;
-				bool		can_reuse = false;
-				ScopeSubIndexPatch patch = {0};
-
-				if (hraw > UINT32_MAX)
-					ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-									errmsg("scope summary hot chunk exceeds 4 GiB limit"),
-									errhint("Use fewer keys per member or cluster the scope.")));
-				if (was != NULL && was->hot_raw_len == (uint32) hraw && was->hot_len > 0)
-					can_reuse = spans_match_relative(old_hot_off, h_off, (uint32) hraw,
-													 old_ctree->spans, old_ctree->nspans, spans, (uint32) nspans);
-				if (old_ctree != NULL && c < old_ctree->hdr.nchunks)
-					old_hot_off += old_ctree->chunks[c].hot_raw_len;
-				chunks[c].hot_raw_len = (uint32) hraw;
-				chunks[c].hot_len = put_chunk(raw_obj, out, h_off, chunks[c].hot_raw_len, cold_end, spans, (uint32) nspans,
-											  stream_level(hot_data_len), true, old_ctree,
-											  was != NULL ? was->hot_off : 0, was != NULL ? was->hot_len : 0,
-											  was != NULL ? was->hot_crc : 0, can_reuse, &chunks[c].hot_off, &chunks[c].hot_crc, &patch);
-				if (patch.index != NULL)
-					patches[npatches++] = patch;
-			}
+			pack_stream_chunks(raw_obj, out, hot_segs, nhot_segs, hot_segs, nhot_segs,
+							   nchunks, hot_hdr_start, cold_end, spans, (uint32) nspans,
+							   stream_level(hot_data_len), true, old_ctree, old_compact,
+							   chunk_dirty, chunks, patches, &npatches);
 			cth.cold_stream_off = out->len;
-			for (uint16 c = 0; c < nchunks; c++)
-			{
-				const uint64 c_off = c < ncold_segs ? cold_segs[c].off : cold_end;
-				const uint64 craw = c < ncold_segs ? cold_segs[c].len : 0;
-				const bool	cold_dirty = chunk_dirty != NULL && chunk_dirty[c] && !(c < nhot_segs && hot_segs[c].has_keys);
-				const ScopeKeyRangeChunk *was = (old_ctree != NULL && !old_compact && c < old_ctree->hdr.nchunks && !cold_dirty) ?
-					&old_ctree->chunks[c] : NULL;
-				bool		can_reuse = false;
-				ScopeSubIndexPatch patch = {0};
-
-				if (craw > UINT32_MAX)
-					ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-									errmsg("scope summary cold chunk exceeds 4 GiB limit"),
-									errhint("Use fewer keys per member or cluster the scope.")));
-				if (was != NULL && was->cold_raw_len == (uint32) craw && was->cold_len > 0)
-					can_reuse = spans_match_relative(old_cold_off, c_off, (uint32) craw,
-													 old_ctree->spans, old_ctree->nspans, spans, (uint32) nspans);
-				if (old_ctree != NULL && c < old_ctree->hdr.nchunks)
-					old_cold_off += old_ctree->chunks[c].cold_raw_len;
-				chunks[c].cold_raw_len = (uint32) craw;
-				chunks[c].cold_len = put_chunk(raw_obj, out, c_off, chunks[c].cold_raw_len, cold_end, spans, (uint32) nspans,
-											   stream_level(cold_data_len), false, old_ctree,
-											   was != NULL ? was->cold_off : 0, was != NULL ? was->cold_len : 0,
-											   was != NULL ? was->cold_crc : 0, can_reuse, &chunks[c].cold_off, &chunks[c].cold_crc, &patch);
-				if (patch.index != NULL)
-					patches[npatches++] = patch;
-			}
+			pack_stream_chunks(raw_obj, out, cold_segs, ncold_segs, hot_segs, nhot_segs,
+							   nchunks, cold_end, cold_end, spans, (uint32) nspans,
+							   stream_level(cold_data_len), false, old_ctree, old_compact,
+							   chunk_dirty, chunks, patches, &npatches);
 		}
 	}
 
@@ -852,12 +809,12 @@ sift_scope_ctree_pack(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 		ScopeSubIndexPatch patch = {0};
 
 		cth.reserved[0] = out->len;
-		cth.reserved[1] = pack_or_reuse_subs(raw_obj, route_start, route_raw_len, stream_level(route_raw_len), out,
-											 old_ctree,
-											 old_ctree != NULL ? old_ctree->hdr.reserved[0] : 0,
-											 old_ctree != NULL ? old_ctree->hdr.reserved[1] : 0,
-											 old_ctree != NULL ? (old_ctree->tail_start - old_ctree->route_start) : 0,
-											 &patch);
+		cth.reserved[1] = sift_scope_pack_or_reuse_subs(raw_obj, route_start, route_raw_len, stream_level(route_raw_len), out,
+														old_ctree,
+														old_ctree != NULL ? old_ctree->hdr.reserved[0] : 0,
+														old_ctree != NULL ? old_ctree->hdr.reserved[1] : 0,
+														old_ctree != NULL ? (old_ctree->tail_start - old_ctree->route_start) : 0,
+														&patch);
 		if (patch.index != NULL)
 			patches[npatches++] = patch;
 	}
@@ -866,12 +823,12 @@ sift_scope_ctree_pack(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 		ScopeSubIndexPatch patch = {0};
 
 		em_off = out->len;
-		em_len = pack_or_reuse_subs(raw_obj, em_start, em_raw_len, stream_level(em_raw_len), out,
-									old_ctree,
-									old_ctree != NULL ? old_ctree->em_off : 0,
-									old_ctree != NULL ? old_ctree->em_len : 0,
-									old_ctree != NULL ? (old_ctree->route_start - old_ctree->em_start) : 0,
-									&patch);
+		em_len = sift_scope_pack_or_reuse_subs(raw_obj, em_start, em_raw_len, stream_level(em_raw_len), out,
+											   old_ctree,
+											   old_ctree != NULL ? old_ctree->em_off : 0,
+											   old_ctree != NULL ? old_ctree->em_len : 0,
+											   old_ctree != NULL ? (old_ctree->route_start - old_ctree->em_start) : 0,
+											   &patch);
 		if (patch.index != NULL)
 			patches[npatches++] = patch;
 	}
@@ -880,12 +837,12 @@ sift_scope_ctree_pack(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 		ScopeSubIndexPatch patch = {0};
 
 		dict_off = out->len;
-		dict_len = pack_or_reuse_subs(raw_obj, dict_start, dict_raw_len, stream_level(dict_raw_len), out,
-									  old_ctree,
-									  old_ctree != NULL ? old_ctree->dict_off : 0,
-									  old_ctree != NULL ? old_ctree->dict_len : 0,
-									  old_ctree != NULL ? (old_ctree->em_start - old_ctree->dict_start) : 0,
-									  &patch);
+		dict_len = sift_scope_pack_or_reuse_subs(raw_obj, dict_start, dict_raw_len, stream_level(dict_raw_len), out,
+												 old_ctree,
+												 old_ctree != NULL ? old_ctree->dict_off : 0,
+												 old_ctree != NULL ? old_ctree->dict_len : 0,
+												 old_ctree != NULL ? (old_ctree->em_start - old_ctree->dict_start) : 0,
+												 &patch);
 		if (patch.index != NULL)
 			patches[npatches++] = patch;
 	}

@@ -13,6 +13,7 @@
  */
 /* check-memory: allow-allocs the arrays follow the keys, level-1 nodes and slices of one summary, which the refresh holds by design */
 #include "core/host.h"
+#include "storage/fd.h"
 
 #include "core/cmp.h"
 #include "core/limits.h"
@@ -69,14 +70,15 @@ sift_plan_drops(const SiftScopeMeta *old, SiftKeyPlan *p)
  * ------------------------------------------------------------------------- */
 
 static bool
-join_key(const SiftRefreshJob *job, const SiftScopeMeta *fresh, const SiftKeyPlan *plan, const SiftScopeL2Root *froot, bool wide, SiftKeyRec *rec)
+join_key_stream(SiftEmitStream *st, const SiftRefreshJob *job, const SiftScopeMeta *fresh, const SiftKeyPlan *plan,
+				const SiftScopeL2Root *froot, bool wide, SiftJoinRefFn ref_fn, void *ref_arg)
 {
 	const SiftJoinSrc src[2] = {
 		{.meta = job->old,.root = plan->old,.dirty_node = plan->dirty_node,.drop = plan->drop,.ndrop = plan->ndrop},
 		{.meta = fresh,.root = froot}
 	};
 
-	return sift_join_key(&job->spec, plan->key, src, 2, NULL, job->old->ntopk_rings, wide, false, rec);
+	return sift_join_key_stream(st, &job->spec, plan->key, src, 2, NULL, job->old->ntopk_rings, wide, false, ref_fn, ref_arg);
 }
 
 /* ---------------------------------------------------------------------------
@@ -595,11 +597,13 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	SiftScopeGranMask mask;
 	SiftEmitStream *st;
 	MemoryContext key_cx;
-	SiftScopeL0SliceEntry *entries;
+	SiftScopePool entries_pool;
 	uint32		nentries = 0;
 	SiftEmit	em;
 	uint64		pool_inline = job->spec.pool_limit != 0 ? job->spec.pool_limit :
 		sift_scope_inline_pool_cap((uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1));
+	uint64		ent_limit = temp_file_limit == 0 ? (uint64) (MaxAllocSize / 2) - 1 :
+		Min(pool_inline, (uint64) SIFT_EMIT_STREAM_POOL_CAP);
 
 	SIFT_INVARIANT(Max(job->spec.ntopk_rings, 1) == old->ntopk_rings, "scope refresh: %u rings against the %u of the object", job->spec.ntopk_rings, old->ntopk_rings);
 	SIFT_INVARIANT((job->spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) == (old->hdr.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) &&
@@ -681,8 +685,7 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	SIFT_INVARIANT(sift_scope_meta_open_range(&fresh, &rebuilt, 0), "scope refresh: the rebuilt nodes do not open");
 
 	sift_scpool_init(&pool, CurrentMemoryContext, pool_inline);
-	/* check-memory: allow slice entry array follows the live and fresh level-0 slices */
-	entries = MemoryContextAllocHuge(CurrentMemoryContext, sizeof(*entries) * Max((uint64) base + fresh.hdr.nl0_slices, (uint64) 1));
+	sift_scpool_init(&entries_pool, CurrentMemoryContext, ent_limit);
 	for (uint32 i = 0; i < base; i++)
 	{
 		SiftScopeL0SliceEntry e = *sift_scope_slice_at(old, i, &(SiftScopeL0SliceEntry) {0});
@@ -694,7 +697,8 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 		else
 			sift_scpool_append_section(&pool, &old->l0, sift_scope_l0_cube_off(old, i, &e), e.cube_len);
 		e.cube_off = (uint32) (pool.len - e.cube_len);
-		entries[nentries++] = e;
+		sift_scpool_append(&entries_pool, &e, sizeof(e));
+		nentries++;
 	}
 	pfree(dead);
 	for (uint32 i = 0; i < fresh.hdr.nl0_slices; i++)
@@ -703,7 +707,8 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 
 		sift_scpool_append_section(&pool, &fresh.l0, sift_scope_l0_cube_off(&fresh, i, &e), e.cube_len);
 		e.cube_off = (uint32) (pool.len - e.cube_len);
-		entries[nentries++] = e;
+		sift_scpool_append(&entries_pool, &e, sizeof(e));
+		nentries++;
 	}
 
 	memset(&em, 0, sizeof(em));
@@ -719,7 +724,8 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	memcpy(em.hdr.stamps, job->spec.stamps, sizeof(em.hdr.stamps));
 	em.parts = job->parts;
 	em.l0 = sift_scpool_section(&pool);
-	em.l0_entries = entries;
+	em.l0_entries = NULL;
+	em.l0_entries_sec = sift_scpool_section(&entries_pool);
 	em.l0_nentries = nentries;
 	em.dict = fresh.dict;
 	em.dim_desc = old->dim_desc;
@@ -737,11 +743,12 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	}
 
 	st = sift_emit_stream_begin(out, job->spec.output, &em, pool_inline);
-	/* SEC_SCOPE_L0_SLICE is already emitted; release L0 pool & entries before per-key work */
+	/* SEC_SCOPE_L0_SLICE is already emitted; release L0 pools before per-key work */
 	sift_scpool_close(&pool);
-	pfree(entries);
+	sift_scpool_close(&entries_pool);
 	em.l0 = (SiftScopeSection) {0};
 	em.l0_entries = NULL;
+	em.l0_entries_sec = (SiftScopeSection) {0};
 
 	key_cx = sift_mem_allocset_create(CurrentMemoryContext, "scope refresh key");
 	while (ik < old->hdr.nkeys || ip < job->nplans)
@@ -749,14 +756,13 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 		const SiftScopeL2Root *o = ik < old->hdr.nkeys ? sift_scope_root_at(old, ik, &(SiftScopeL2Root) {0}) : NULL;
 		const SiftKeyPlan *pl = ip < job->nplans ? &job->plans[ip] : NULL;
 		MemoryContext prev_cx = MemoryContextSwitchTo(key_cx);
-		SiftKeyRec	rec = {0};
-		bool		emit = false;
+		SliceRank	sr = {rank, base, live_old};
+		SiftJoinRefFn ref_fn = renumber ? ranked_ref : NULL;
 
 		CHECK_FOR_INTERRUPTS();
 		if (pl == NULL || (o != NULL && o->scope_key < pl->key))
 		{
-			sift_join_rec_copy(old, ik, o, &rec);
-			emit = true;
+			sift_join_rec_copy_stream(st, old, ik, o, ref_fn, &sr);
 			ik++;
 		}
 		else
@@ -769,29 +775,9 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 				ik++;
 			ip++;
 			if (same && f == NULL && pl->ndrop == 0)
-			{
-				sift_join_rec_copy(old, o_ord, o, &rec);
-				emit = true;
-			}
+				sift_join_rec_copy_stream(st, old, o_ord, o, ref_fn, &sr);
 			else
-			{
-				emit = join_key(job, &fresh, pl, f, wide, &rec);
-				if (emit)
-					rec.root.key_epoch = job->spec.meta_epoch;
-			}
-		}
-		if (emit)
-		{
-			if (renumber)
-			{
-				SliceRank	sr = {rank, base, live_old};
-
-				for (uint32 j = 0; j < rec.nnodes; j++)
-					if (rec.nodes[j].node.flags & SIFT_L1_HAS_IMPURE)
-						sift_join_node_refs(&rec.nodes[j], ranked_ref, &sr);
-			}
-			sift_emit_stream_key(st, &rec);
-			sift_key_rec_free(&rec, true);
+				(void) join_key_stream(st, job, &fresh, pl, f, wide, ref_fn, &sr);
 		}
 		MemoryContextSwitchTo(prev_cx);
 		MemoryContextReset(key_cx);

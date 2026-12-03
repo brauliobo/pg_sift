@@ -59,12 +59,17 @@ LIB_col/f2/scope/pack = col/f2/scope/chunk_pack.c col/f2/scope/chunk_part.c col/
 TESTS += col/f2/scope/subchunk_cache
 AUTOSTUB += col/f2/scope/subchunk_cache
 XFLAGS_col/f2/scope/subchunk_cache = $(XFLAGS_BASE)
-LIB_col/f2/scope/subchunk_cache = col/f2/scope/chunk_pack.c col/f2/scope/chunk_part.c col/f2/scope/pack_par.c col/f2/cube/object.c col/f2/cube/sdict.c col/f2/cube/emit.c col/f2/cube/topk.c col/f2/cube/heap.c col/f2/cube/ring_io.c col/f2/cube/route.c col/f2/cube/route_parts.c col/f2/cube/map_meas.c col/f2/cube/cubewire.c col/f2/cube/cube.c col/f2/cube/dim.c col/f2/cube/dayblock.c col/f2/cube/dayblock_emit.c col/f2/cube/ent_month.c col/f2/cube/ent_month_read.c col/f2/cube/pairmap.c col/f2/cube/pool.c col/f2/cube/join.c col/compress.c
+LIB_col/f2/scope/subchunk_cache = col/f2/scope/chunk_pack.c col/f2/scope/chunk_part.c col/f2/scope/pack_par.c col/f2/cube/object.c col/f2/cube/sdict.c col/f2/cube/emit.c col/f2/cube/emit_stream.c col/f2/cube/topk.c col/f2/cube/heap.c col/f2/cube/ring_io.c col/f2/cube/route.c col/f2/cube/route_parts.c col/f2/cube/map_meas.c col/f2/cube/cubewire.c col/f2/cube/cube.c col/f2/cube/dim.c col/f2/cube/dayblock.c col/f2/cube/dayblock_emit.c col/f2/cube/ent_month.c col/f2/cube/ent_month_read.c col/f2/cube/pairmap.c col/f2/cube/pool.c col/f2/cube/join.c col/f2/cube/join_coal.c col/compress.c
 
 TESTS += col/f2/scope/chunk_reuse
 AUTOSTUB += col/f2/scope/chunk_reuse
 XFLAGS_col/f2/scope/chunk_reuse = $(XFLAGS_BASE)
-LIB_col/f2/scope/chunk_reuse = col/f2/scope/chunk_part.c col/f2/scope/chunk_tree.c col/f2/cube/object.c col/f2/cube/sdict.c col/f2/cube/emit.c col/f2/cube/emit_stream.c col/f2/cube/topk.c col/f2/cube/heap.c col/f2/cube/ring_io.c col/f2/cube/route.c col/f2/cube/route_parts.c col/f2/cube/map_meas.c col/f2/cube/cubewire.c col/f2/cube/cube.c col/f2/cube/dim.c col/f2/cube/dayblock.c col/f2/cube/dayblock_emit.c col/f2/cube/ent_month.c col/f2/cube/ent_month_read.c col/f2/cube/pairmap.c col/f2/cube/pool.c col/f2/cube/build.c col/f2/cube/build_end.c col/f2/cube/evict.c col/f2/cube/join.c col/f2/cube/refresh.c col/f2/cube/assemble.c col/compress.c
+LIB_col/f2/scope/chunk_reuse = col/f2/scope/chunk_part.c col/f2/scope/chunk_tree.c col/f2/cube/object.c col/f2/cube/sdict.c col/f2/cube/emit.c col/f2/cube/emit_stream.c col/f2/cube/topk.c col/f2/cube/heap.c col/f2/cube/ring_io.c col/f2/cube/route.c col/f2/cube/route_parts.c col/f2/cube/map_meas.c col/f2/cube/cubewire.c col/f2/cube/cube.c col/f2/cube/dim.c col/f2/cube/dayblock.c col/f2/cube/dayblock_emit.c col/f2/cube/ent_month.c col/f2/cube/ent_month_read.c col/f2/cube/pairmap.c col/f2/cube/pool.c col/f2/cube/build.c col/f2/cube/build_end.c col/f2/cube/evict.c col/f2/cube/join.c col/f2/cube/join_coal.c col/f2/cube/refresh.c col/f2/cube/assemble.c col/compress.c
+
+TESTS += col/f2/scope/chunk_part_4gb
+AUTOSTUB += col/f2/scope/chunk_part_4gb
+XFLAGS_col/f2/scope/chunk_part_4gb = -D_GNU_SOURCE -Wno-unused-function
+LIB_col/f2/scope/chunk_part_4gb = col/f2/scope/chunk_part.c col/f2/scope/chunk_tree.c col/f2/cube/object.c col/f2/cube/sdict.c col/f2/cube/emit.c col/f2/cube/emit_stream.c col/f2/cube/topk.c col/f2/cube/heap.c col/f2/cube/ring_io.c col/f2/cube/route.c col/f2/cube/route_parts.c col/f2/cube/map_meas.c col/f2/cube/cubewire.c col/f2/cube/cube.c col/f2/cube/dim.c col/f2/cube/dayblock.c col/f2/cube/dayblock_emit.c col/f2/cube/ent_month.c col/f2/cube/ent_month_read.c col/f2/cube/pairmap.c col/f2/cube/pool.c col/f2/cube/build.c col/f2/cube/build_end.c col/f2/cube/evict.c col/f2/cube/join.c col/f2/cube/join_coal.c col/f2/cube/refresh.c col/f2/cube/assemble.c col/compress.c
 
 TESTS += col/f2/build_summary
 AUTOSTUB += col/f2/build_summary

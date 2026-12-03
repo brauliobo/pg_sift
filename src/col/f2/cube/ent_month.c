@@ -334,10 +334,15 @@ em_slot_add_cube(const SiftEntityMonthAcc *a, char *slot, const SiftScopeCubeAcc
 static void
 em_rehash(SiftEntityMonthAcc *a, uint32 cap)
 {
+	Size		sz = sizeof(uint32) * (Size) cap;
+
 	if (a->ht != NULL)
 		pfree(a->ht);
 	a->ht_cap = cap;
-	a->ht = MemoryContextAllocZero(a->mcxt, sizeof(uint32) * cap);
+	/* check-memory: allow bounded by a->budget (spills via em_spill before doubling past budget) */
+	a->ht = sz > MaxAllocSize ? MemoryContextAllocHuge(a->mcxt, sz) : MemoryContextAllocZero(a->mcxt, sz);
+	if (sz > MaxAllocSize)
+		memset(a->ht, 0, sz);
 	for (uint32 i = 0; i < a->n; i++)
 	{
 		const EmSlotHdr *h = (const EmSlotHdr *) em_slot_at(a, i);
@@ -543,18 +548,37 @@ em_get(SiftEntityMonthAcc *a, int64 entity_id, int32 month_id, uint8 is_excl)
 		sift_em_drop(a);
 		return NULL;
 	}
+	if (a->n == a->cap || (uint64) (a->n + 1) * 2 > a->ht_cap)
+	{
+		uint32		next_cap = a->n == a->cap ?
+			Min(a->cap == 0 ? 128U : (a->cap > UINT32_MAX / 2 ? UINT32_MAX : a->cap * 2), a->max_entries) :
+			a->cap;
+		uint32		next_ht = (uint64) (a->n + 1) * 2 > a->ht_cap ? a->ht_cap * 2 : a->ht_cap;
+		Size		proj = (Size) next_cap * a->slot_size + (Size) next_ht * sizeof(uint32);
+
+		if (temp_file_limit != 0 && a->n > 0 && proj > a->budget)
+		{
+			em_spill(a);
+			if (a->sparse)
+				return NULL;
+			at = (uint32) (h64 ^ (h64 >> 32)) & (a->ht_cap - 1);
+		}
+	}
 	if (a->n == a->cap)
 	{
-		a->cap = Min(a->cap == 0 ? 128 : a->cap * 2, a->max_entries);
-		a->slots = a->slots == NULL ? MemoryContextAlloc(a->mcxt, (Size) a->cap * a->slot_size)
-			: repalloc(a->slots, (Size) a->cap * a->slot_size);
+		Size		sz;
+
+		a->cap = Min(a->cap == 0 ? 128U : (a->cap > UINT32_MAX / 2 ? UINT32_MAX : a->cap * 2), a->max_entries);
+		sz = (Size) a->cap * a->slot_size;
+		/* check-memory: allow bounded by a->budget (spills via em_spill before doubling past budget) */
+		a->slots = a->slots == NULL ? MemoryContextAllocHuge(a->mcxt, sz) : repalloc_huge(a->slots, sz);
 	}
 	slot = em_slot_at(a, a->n);
 	memset(slot, 0, a->slot_size);
 	((EmSlotHdr *) slot)->k = k;
 	a->bytes += a->slot_size;
 	a->n++;
-	if (a->n * 2 > a->ht_cap)
+	if ((uint64) a->n * 2 > a->ht_cap)
 		em_rehash(a, a->ht_cap * 2);
 	else
 		a->ht[at] = a->n;
@@ -570,7 +594,7 @@ sift_em_add_cube(SiftEntityMonthAcc *a, int64 entity_id, int32 month_id, uint8 i
 		return;
 	if ((++a->calls & (EM_CHECK_STRIDE - 1)) == 0 && em_aborted(a))
 		return;
-	if (a->bytes + (Size) a->ht_cap * sizeof(uint32) > a->budget && temp_file_limit != 0)
+	if (a->n > 0 && (Size) a->cap * a->slot_size + (Size) a->ht_cap * sizeof(uint32) > a->budget && temp_file_limit != 0)
 		em_spill(a);
 	slot = em_get(a, entity_id, month_id, is_excl);
 	if (slot != NULL)
@@ -587,7 +611,7 @@ sift_em_add_row(SiftEntityMonthAcc *a, int64 entity_id, const SiftScopeRows *r, 
 		return;
 	if ((++a->calls & (EM_CHECK_STRIDE - 1)) == 0 && em_aborted(a))
 		return;
-	if (a->bytes + (Size) a->ht_cap * sizeof(uint32) > a->budget && temp_file_limit != 0)
+	if (a->n > 0 && (Size) a->cap * a->slot_size + (Size) a->ht_cap * sizeof(uint32) > a->budget && temp_file_limit != 0)
 		em_spill(a);
 	month_id = (r->time != NULL && (r->time_null == NULL || !r->time_null[row])) ?
 		sift_scope_month_of(r->time[row]) : SIFT_SCOPE_NO_MONTH;

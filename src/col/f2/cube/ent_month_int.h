@@ -24,17 +24,16 @@ em_key_cmp(const EmKey *x, const EmKey *y)
 	return (x->is_excl > y->is_excl) - (x->is_excl < y->is_excl);
 }
 
-/* Streaming output builder for SEC_SCOPE_ENTITY_MONTH: cubes, fences, entries, footer */
+/* Streaming output builder for SEC_SCOPE_ENTITY_MONTH: cubes, pooled fences/entries, footer */
 typedef struct EmOut
 {
 	SiftScopeWrite *out;
 	uint64		base;
-	SiftScopeEntityMonthEntry *entries;
+	SiftScopePool entries_pool;
 	uint32		n;
-	uint32		cap;
-	int64	   *fences;
+	SiftScopePool fences_pool;
 	uint32		nfences;
-	uint32		cap_fences;
+	bool		pools_open;
 	StringInfoData scratch;
 } EmOut;
 

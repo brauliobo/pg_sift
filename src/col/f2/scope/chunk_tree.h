@@ -19,6 +19,7 @@
 #define SIFT_SCOPE_CTREE_VER		4
 #define SIFT_SCOPE_CTREE_MAX_CHUNKS	128
 #define SIFT_SCOPE_CHUNK_BYTES		(64U * 1024)
+#define SIFT_SCOPE_CHUNK_MAX_RAW	(UINT64CONST(2) << 30)	/* 2 GiB raw cap per chunk (< UINT32_MAX packed even if incompressible) */
 #define SIFT_SCOPE_COMPACT_BYTES	(2U * SIFT_SCOPE_CHUNK_BYTES)
 #define SIFT_SCOPE_SUB_LRU_SLOTS	24
 #define SIFT_SCOPE_IDX_WIN_SLOTS	8
@@ -103,6 +104,9 @@ typedef struct ScopeChunkReader ScopeChunkReader;
 /* Pack flat v2 object bytes/BufFile into chunked Hot/Cold SEC_SCOPE_HDR stream */
 extern void sift_scope_ctree_pack(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 								  ScopeChunkReader *old_ctree, const bool *chunk_dirty);
+extern void sift_scope_ctree_pack_ex(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
+									 ScopeChunkReader *old_ctree, const bool *chunk_dirty,
+									 uint64 chunk_max_raw);
 
 /* Open chunked Hot/Cold SEC_SCOPE_HDR part into SiftScopeMeta (with hot_cache LRU) */
 extern bool sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint32 flags);
@@ -175,6 +179,20 @@ struct ScopeChunkReader
 	ScopeSubIdxWin idx_win[SIFT_SCOPE_IDX_WIN_SLOTS];
 };
 
+/* In-memory plan entry for one chunk in a hot or cold stream */
+typedef struct ScopeStreamChunkPlan
+{
+	uint64		off;
+	uint32		rlen;
+	uint64		old_off;
+	uint32		old_len;
+	uint32		old_crc;
+	bool		can_reuse;
+	uint8		action;
+	uint32		job_idx;
+	uint32		crc;
+} ScopeStreamChunkPlan;
+
 extern int	sift_scope_plane_spans(const SiftScopeSection *obj, ScopePlaneSpan *spans);
 /*
  * [start, start + raw_len) of the raw object as a blob of ZSTD sub-chunks of SIFT_SCOPE_CHUNK_BYTES (each transposed by spans when they cover it): the count, the index, the bytes. The
@@ -182,6 +200,17 @@ extern int	sift_scope_plane_spans(const SiftScopeSection *obj, ScopePlaneSpan *s
  */
 extern void sift_scope_pack_subs(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len, const ScopePlaneSpan *spans, uint32 nspans, int level, StringInfo out, uint32 *raw_crc_out);
 extern uint64 sift_scope_pack_subs_to(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len, const ScopePlaneSpan *spans, uint32 nspans, int level, SiftScopeWrite *out, uint32 *raw_crc_out, ScopeSubIndexPatch *patch);
+extern void sift_scope_align_chunk_out(SiftScopeWrite *out, uint32 len);
+extern uint64 sift_scope_copy_reused_chunk(SiftScopeWrite *out, ScopeChunkReader *old, uint64 old_off, uint32 old_len, bool align_page);
+extern bool sift_scope_pack_par_ready(uint32 nitems);
+extern void sift_scope_pack_small_run(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
+									  ScopeStreamChunkPlan *plan, uint16 nplan, uint64 cold_end,
+									  const ScopePlaneSpan *spans, uint32 nspans, int level,
+									  bool is_hot, ScopeChunkReader *old_ctree, ScopeKeyRangeChunk *chunks);
+extern uint64 sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len,
+											int level, SiftScopeWrite *out, ScopeChunkReader *old_ctree,
+											uint64 old_blob_off, uint64 old_blob_len, uint64 old_raw_len,
+											ScopeSubIndexPatch *patch);
 extern bool sift_scope_chunk_planes(char *to, const char *from, uint64 off, uint32 len,
 									const ScopePlaneSpan *spans, uint32 nspans, bool put);
 extern bool sift_scope_l1_exact_delta(char *to, const char *from, uint64 off, uint32 len, uint64 cold_end,
@@ -212,6 +241,9 @@ extern bool sift_scope_read_footer_meta(const SiftScopeSection *obj, const SiftS
 										uint32 *nrec, uint64 *recs_off, uint64 *pool_len, bool *off64);
 extern uint16 sift_scope_partition_stream(const ScopeKeyLayout *kl, const SiftScopeSecEntry *dir, uint32 nsec,
 										  uint64 stream_start, uint64 stream_end, uint16 target, ScopeStreamSeg *segs);
+extern uint16 sift_scope_partition_stream_ex(const ScopeKeyLayout *kl, const SiftScopeSecEntry *dir, uint32 nsec,
+											 uint64 stream_start, uint64 stream_end, uint16 target,
+											 uint64 max_raw, ScopeStreamSeg *segs);
 
 #ifdef SIFT_TESTING
 typedef struct SiftScopeChunkStats

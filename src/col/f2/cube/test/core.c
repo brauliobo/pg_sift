@@ -472,7 +472,7 @@ expected_slices(TWorld *w, SiftScopePairMap *pm)
 				for (uint64 q = lo; q < hi; q++)
 					owned += pm->key_ordinals[q] == k;
 			}
-			n += owned >= SIFT_SCOPE_MIN_SLICE_ROWS && owned < g->n;
+			n += owned >= sift_scope_min_slice_rows(g->n) && owned < g->n;
 		}
 	return n;
 }
@@ -970,7 +970,7 @@ static const Scenario scenarios[] = {
 	{"primary", scope_scenario_primary}, {"route", scope_scenario_route}, {"rings", scope_scenario_rings}, {"union", scope_scenario_union}, {"probed", scope_scenario_probed},
 	{"f8", scope_scenario_f8}, {"monthtz", scope_scenario_monthtz}, {"inline", scope_scenario_inline},
 	{"nullfilter", scope_scenario_nullfilter}, {"mapedit", scope_scenario_mapedit},
-	{"ceilings", scope_scenario_ceilings}, {"merge", scope_scenario_merge},
+	{"ceilings", scope_scenario_ceilings}, {"merge", scope_scenario_merge}, {"stream_merge", scope_scenario_stream_merge},
 };
 
 /* sift._test_scope_summary(scenario text, seed int8): the lines of one scenario, the last one "failures=N" */

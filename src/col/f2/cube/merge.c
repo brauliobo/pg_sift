@@ -7,8 +7,9 @@
  * the ordinals of their granules where their nodes now are. The level-0 slices of each source follow those of the one before, the routes of the entities and
  * the per-entity months are the union of the sources'.
  */
-/* check-memory: allow-allocs the arrays follow the keys and the level-0 slices of one summary, which the merge holds by design */
+/* check-memory: allow-allocs small per-source cursor arrays follow participant count of one merge */
 #include "core/host.h"
+#include "storage/fd.h"
 
 #include "core/memtrack.h"
 #include "col/f2/cube/int.h"
@@ -33,7 +34,7 @@ merge_sample_peak(const SiftScopeMergeJob *job, MemoryContext root_cx)
 typedef struct MergeL0
 {
 	SiftScopePool pool;
-	SiftScopeL0SliceEntry *entries;
+	SiftScopePool entries_pool;
 	uint32		n;
 } MergeL0;
 
@@ -42,6 +43,8 @@ static void
 merge_slices(const SiftScopeMergeJob *job, uint64 pool_limit, uint32 *base, MergeL0 *l0)
 {
 	uint64		total = 0;
+	uint64		ent_limit = temp_file_limit == 0 ? (uint64) (MaxAllocSize / 2) - 1 :
+		Min(pool_limit, (uint64) SIFT_EMIT_STREAM_POOL_CAP);
 
 	for (uint32 s = 0; s < job->nsrc; s++)
 		total += job->src[s].meta->hdr.nl0_slices;
@@ -49,8 +52,7 @@ merge_slices(const SiftScopeMergeJob *job, uint64 pool_limit, uint32 *base, Merg
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("scope summary has %llu level-0 slices", (unsigned long long) total),
 						errhint("Use fewer keys per member or cluster the scope.")));
 	sift_scpool_init(&l0->pool, CurrentMemoryContext, pool_limit);
-	/* check-memory: allow slice entry array follows the level-0 slices of the sources, as a refresh holds them (assemble.c) */
-	l0->entries = MemoryContextAllocHuge(CurrentMemoryContext, sizeof(SiftScopeL0SliceEntry) * Max(total, 1));
+	sift_scpool_init(&l0->entries_pool, CurrentMemoryContext, ent_limit);
 	l0->n = 0;
 	for (uint32 s = 0; s < job->nsrc; s++)
 	{
@@ -65,7 +67,8 @@ merge_slices(const SiftScopeMergeJob *job, uint64 pool_limit, uint32 *base, Merg
 			e.cube_off = (uint32) (l0->pool.len - e.cube_len);
 			e.global_granule_idx = sift_src_map_gidx(job->src[s].part_gidx_map, job->src[s].npart_gidx_map,
 													 job->src[s].gidx_shift, e.global_granule_idx);
-			l0->entries[l0->n++] = e;
+			sift_scpool_append(&l0->entries_pool, &e, sizeof(e));
+			l0->n++;
 		}
 	}
 }
@@ -78,30 +81,45 @@ sliced_ref(void *arg, SiftScopeGranRef ref)
 	return ref;
 }
 
-/* The key of one source: its bytes, the slices of its nodes numbered where the merge put them */
-static void
-copy_key(const SiftJoinSrc *js, uint32 ord, SiftKeyRec *rec)
+static uint32
+find_first_root_ge(const SiftScopeMeta *m, int64 target)
 {
-	sift_join_rec_copy(js->meta, ord, js->root, rec);
-	for (uint32 j = 0; js->slice_base != 0 && j < rec->nnodes; j++)
-		if (rec->nodes[j].node.flags & SIFT_L1_HAS_IMPURE)
-			sift_join_node_refs(&rec->nodes[j], sliced_ref, (void *) &js->slice_base);
+	uint32		lo = 0,
+				hi = m->hdr.nkeys;
+
+	while (lo < hi)
+	{
+		uint32		mid = lo + (hi - lo) / 2;
+		SiftScopeL2Root rbuf;
+		const SiftScopeL2Root *r = sift_scope_root_at(m, mid, &rbuf);
+
+		if (r->scope_key < target)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	return lo;
 }
 
-/* Streams every key of the pair map that a source holds, one key at a time in a reset key_cx */
-static void
-merge_keys_stream(const SiftScopeMergeJob *job, const uint32 *slice_base, bool wide, SiftEmitStream *st, MemoryContext root_cx)
+/* Streams keys [key_lo, key_hi) of the pair map that any source holds, one key and one L1 node at a time in a reset key_cx */
+void
+sift_scope_merge_key_range(const SiftScopeMergeJob *job, const uint32 *slice_base,
+						   const uint32 *depth, uint32 nrings, bool wide,
+						   uint32 key_lo, uint32 key_hi, SiftEmitStream *st, MemoryContext root_cx)
 {
-	const SiftScopeMeta *m0 = job->src[0].meta;
 	SiftJoinSrc *js = palloc0(sizeof(SiftJoinSrc) * job->nsrc);
 	SiftScopeL2Root *rbuf = palloc(sizeof(SiftScopeL2Root) * job->nsrc);
-	uint32	   *cursor = palloc0(sizeof(uint32) * job->nsrc),
-				depth[SIFT_SCOPE_TOPK_RINGS_CAP];
+	uint32	   *cursor = palloc0(sizeof(uint32) * job->nsrc);
 	MemoryContext key_cx = sift_mem_allocset_create(CurrentMemoryContext, "scope merge key");
 
-	for (uint32 r = 0; r < m0->ntopk_rings; r++)
-		depth[r] = sift_scope_ring_depth(job->spec, job->pm->nkeys, r);
-	for (uint32 o = 0; o < job->pm->nkeys; o++)
+	if (key_lo < key_hi && key_lo > 0)
+	{
+		const int64 start_key = job->pm->scope_keys[key_lo];
+
+		for (uint32 s = 0; s < job->nsrc; s++)
+			cursor[s] = find_first_root_ge(job->src[s].meta, start_key);
+	}
+	for (uint32 o = key_lo; o < key_hi; o++)
 	{
 		const int64 key = job->pm->scope_keys[o];
 		uint32		nhave = 0,
@@ -125,22 +143,18 @@ merge_keys_stream(const SiftScopeMergeJob *job, const uint32 *slice_base, bool w
 		if (nhave > 0)
 		{
 			MemoryContext old = MemoryContextSwitchTo(key_cx);
-			SiftKeyRec	rec = {0};
-			bool		emit = false;
 
-			if (nhave == 1 && js[only].gidx_shift == 0 && js[only].part_gidx_map == NULL)
+			if (nhave == 1 && js[only].gidx_shift == 0 && js[only].part_gidx_map == NULL &&
+				!sift_join_key_has_coalescible(js[only].meta, js[only].root))
 			{
-				copy_key(&js[only], cursor[only], &rec);
-				emit = true;
+				sift_join_rec_copy_stream(st, js[only].meta, cursor[only], js[only].root,
+										  js[only].slice_base != 0 ? sliced_ref : NULL,
+										  (void *) &js[only].slice_base);
 			}
 			else
-				emit = sift_join_key(job->spec, key, js, job->nsrc, depth, m0->ntopk_rings, wide, true, &rec);
-			if (emit)
-			{
-				sift_emit_stream_key(st, &rec);
-				sift_key_rec_free(&rec, true);
-			}
-			if ((o & 63) == 0 || o + 1 == job->pm->nkeys)
+				(void) sift_join_key_stream(st, job->spec, key, js, job->nsrc, depth,
+											nrings, wide, true, NULL, NULL);
+			if ((o & 63) == 0 || o + 1 == key_hi)
 				merge_sample_peak(job, root_cx);
 			MemoryContextSwitchTo(old);
 			MemoryContextReset(key_cx);
@@ -148,12 +162,48 @@ merge_keys_stream(const SiftScopeMergeJob *job, const uint32 *slice_base, bool w
 		for (uint32 s = 0; s < job->nsrc; s++)
 			cursor[s] += js[s].root != NULL;
 	}
-	for (uint32 s = 0; s < job->nsrc; s++)
-		SIFT_INVARIANT(cursor[s] == job->src[s].meta->hdr.nkeys, "scope merge: source %u has a key the pair map does not order (%u of %u)", s, cursor[s], job->src[s].meta->hdr.nkeys);
+	if (key_lo == 0 && key_hi == job->pm->nkeys)
+	{
+		for (uint32 s = 0; s < job->nsrc; s++)
+			SIFT_INVARIANT(cursor[s] == job->src[s].meta->hdr.nkeys,
+						   "scope merge: source %u has a key the pair map does not order (%u of %u)",
+						   s, cursor[s], job->src[s].meta->hdr.nkeys);
+	}
+	else if (key_lo < key_hi)
+	{
+		const int64 end_key = job->pm->scope_keys[key_hi - 1];
+
+		for (uint32 s = 0; s < job->nsrc; s++)
+		{
+			const SiftScopeMeta *m = job->src[s].meta;
+
+			if (key_hi == job->pm->nkeys)
+				SIFT_INVARIANT(cursor[s] == m->hdr.nkeys,
+							   "scope merge: source %u has a key past pair map (%u of %u)",
+							   s, cursor[s], m->hdr.nkeys);
+			else if (cursor[s] < m->hdr.nkeys)
+				SIFT_INVARIANT(sift_scope_root_at(m, cursor[s], &rbuf[s])->scope_key > end_key,
+							   "scope merge: source %u has a key the pair map does not order", s);
+		}
+	}
 	MemoryContextDelete(key_cx);
 	pfree(js);
 	pfree(rbuf);
 	pfree(cursor);
+}
+
+static void
+merge_keys_serial(const SiftScopeMergeJob *job, const uint32 *slice_base,
+				  bool wide, SiftEmitStream *st, MemoryContext root_cx, void *arg)
+{
+	const SiftScopeMeta *m0 = job->src[0].meta;
+	uint32		depth[SIFT_SCOPE_TOPK_RINGS_CAP];
+
+	(void) arg;
+	for (uint32 r = 0; r < m0->ntopk_rings; r++)
+		depth[r] = sift_scope_ring_depth(job->spec, job->pm->nkeys, r);
+	sift_scope_merge_key_range(job, slice_base, depth, m0->ntopk_rings, wide,
+							   0, job->pm->nkeys, st, root_cx);
 }
 
 /* The per-entity months of every source merged in one k-way heap pass */
@@ -192,7 +242,8 @@ entity_months_kept(const SiftScopeSection *sec, uint64 nrows)
 }
 
 void
-sift_scope_merge(const SiftScopeMergeJob *job, StringInfo out)
+sift_scope_merge_with(const SiftScopeMergeJob *job, StringInfo out,
+					  SiftScopeMergeKeysFn keys_fn, void *arg)
 {
 	const SiftScopeMeta *m0 = job->src[0].meta;
 	const uint32 total = job->nparts == 0 ? 0 : job->parts[job->nparts - 1].base_granule_idx + job->parts[job->nparts - 1].ngranules;
@@ -242,21 +293,24 @@ sift_scope_merge(const SiftScopeMergeJob *job, StringInfo out)
 	em.parts = job->parts;
 	em.pairs = job->pm;
 	em.l0 = sift_scpool_section(&l0.pool);
-	em.l0_entries = l0.entries;
+	em.l0_entries = NULL;
+	em.l0_entries_sec = sift_scpool_section(&l0.entries_pool);
 	em.l0_nentries = l0.n;
 	em.dict = m0->dict;
 	em.route_union = routes;
 	em.route_nunion = nroutes;
 
 	st = sift_emit_stream_begin(out, job->spec->output, &em, pool_limit);
+	sift_emit_stream_set_peak(st, root_cx, job->peak_bytes);
 	merge_sample_peak(job, root_cx);
-	/* SEC_SCOPE_L0_SLICE is already emitted; release L0 pool & entries before per-key work */
+	/* SEC_SCOPE_L0_SLICE is already emitted; release L0 pools before per-key work */
 	sift_scpool_close(&l0.pool);
-	pfree(l0.entries);
+	sift_scpool_close(&l0.entries_pool);
 	em.l0 = (SiftScopeSection) {0};
 	em.l0_entries = NULL;
+	em.l0_entries_sec = (SiftScopeSection) {0};
 
-	merge_keys_stream(job, slice_base, total > SIFT_TOPK_COMPACT_GRANS, st, root_cx);
+	keys_fn(job, slice_base, total > SIFT_TOPK_COMPACT_GRANS, st, root_cx, arg);
 
 	if (all_em)
 		em.entity_month = merge_entity_months(job, &em_pool, &have_em_pool, pool_limit);
@@ -271,4 +325,10 @@ sift_scope_merge(const SiftScopeMergeJob *job, StringInfo out)
 		sift_scpool_close(&em_pool);
 	pfree(slice_base);
 	pfree(routes);
+}
+
+void
+sift_scope_merge(const SiftScopeMergeJob *job, StringInfo out)
+{
+	sift_scope_merge_with(job, out, merge_keys_serial, NULL);
 }

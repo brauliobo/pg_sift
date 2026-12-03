@@ -297,6 +297,7 @@ typedef struct SiftEmit
 	const SiftScopePartMapEntry *parts;
 	SiftScopeSection l0;		/* the level-0 blob pool and the entries, as the builder or the old object hold them */
 	const SiftScopeL0SliceEntry *l0_entries;
+	SiftScopeSection l0_entries_sec;	/* optional pooled SiftScopeL0SliceEntry stream (used when l0_entries == NULL) */
 	uint32		l0_nentries;
 	SiftScopeSection dict;
 	const SiftScopeDict *dict_src;
@@ -438,13 +439,8 @@ sift_src_map_gidx(const SiftPartGidxMap *map, uint32 nmap, uint32 shift, uint32 
 
 typedef SiftScopeGranRef (*SiftJoinRefFn) (void *arg, SiftScopeGranRef ref);
 
-/* The record of key ord of m copied as bytes */
-extern void sift_join_rec_copy(const SiftScopeMeta *m, uint32 ord, const SiftScopeL2Root *root, SiftKeyRec *rec);
 /* The refs of a node written again by fn, the offsets of the block following */
 extern void sift_join_node_refs(SiftKeyNodeRec *nr, SiftJoinRefFn fn, void *arg);
-/* The record of the key from the nodes that stay of every source; depth: the rows of each ring (NULL: SIFT_SCOPE_TOPK_CAP); false when no node is left */
-extern bool sift_join_key(const SiftScopeBuildSpec *spec, int64 key, const SiftJoinSrc *src, uint32 nsrc, const uint32 *depth, uint32 nrings, bool wide, bool coalesce_nodes,
-						  SiftKeyRec *rec);
 /* The block of a level-1 node from ref_off 0: its refs, its members (ascending, distinct; NULL: not listed), its cubes (excl_all NULL: no excluded rows); sets the counts and offsets of d */
 extern void sift_l1_encode(StringInfo blk, SiftScopeL1Node *d, const SiftScopeGranRef *refs, uint32 nrefs, const int64 *members, uint32 nmembers, const SiftScopeCubeAcc *all,
 						   const SiftScopeMonthTable *months, const SiftScopeDayTable *days, const SiftScopeCubeAcc *excl_all, const SiftScopeMonthTable *excl_months,

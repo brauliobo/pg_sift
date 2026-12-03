@@ -2,17 +2,25 @@
  * col/f2/cube/ent_month_read.c - reader, streaming output builder, and k-way
  * section merger for SEC_SCOPE_ENTITY_MONTH. Portable (core/host.h only).
  */
-/* check-memory: allow-allocs entry/fence tables follow entity-month section entries */
+/* check-memory: allow-allocs entry/fence tables stream into bounded SiftScopePool buffers; cursors follow source count */
 #include "core/host.h"
+#include "storage/fd.h"
 
+#include "col/f2/cube/emit_stream.h"
 #include "col/f2/cube/ent_month_int.h"
 
 void
 sift_em_out_init(EmOut *eo, SiftScopeWrite *out)
 {
+	uint64		pool_limit = temp_file_limit == 0 ? (uint64) (MaxAllocSize / 2) - 1 :
+		Min(sift_scope_inline_pool_cap(0), (uint64) SIFT_EMIT_STREAM_POOL_CAP);
+
 	memset(eo, 0, sizeof(*eo));
 	eo->out = out;
 	eo->base = out->len;
+	sift_scpool_init(&eo->entries_pool, CurrentMemoryContext, pool_limit);
+	sift_scpool_init(&eo->fences_pool, CurrentMemoryContext, pool_limit);
+	eo->pools_open = true;
 	initStringInfo(&eo->scratch);
 }
 
@@ -20,41 +28,36 @@ void
 sift_em_out_free(EmOut *eo)
 {
 	if (eo->scratch.data != NULL)
+	{
 		pfree(eo->scratch.data);
-	if (eo->entries != NULL)
-		pfree(eo->entries);
-	if (eo->fences != NULL)
-		pfree(eo->fences);
+		eo->scratch = (StringInfoData) {0};
+	}
+	if (eo->pools_open)
+	{
+		sift_scpool_close(&eo->entries_pool);
+		sift_scpool_close(&eo->fences_pool);
+		eo->pools_open = false;
+	}
 }
 
 void
 sift_em_out_push(EmOut *eo, const EmKey *k, uint64 cube_off, uint32 cube_len)
 {
-	if (eo->n == eo->cap)
-	{
-		eo->cap = eo->cap == 0 ? 256 : eo->cap * 2;
-		/* check-memory: allow bounded by entity-month section entries */
-		eo->entries = eo->entries == NULL ? MemoryContextAllocHuge(CurrentMemoryContext, (Size) eo->cap * sizeof(*eo->entries)) :
-			repalloc_huge(eo->entries, (Size) eo->cap * sizeof(*eo->entries));	/* check-memory: allow bounded by entity-month section entries */
-	}
-	if ((eo->n % SIFT_ENT_MONTH_FENCE) == 0)
-	{
-		if (eo->nfences == eo->cap_fences)
-		{
-			eo->cap_fences = eo->cap_fences == 0 ? 16 : eo->cap_fences * 2;
-			/* check-memory: allow bounded by entity-month fence count */
-			eo->fences = eo->fences == NULL ? MemoryContextAllocHuge(CurrentMemoryContext, (Size) eo->cap_fences * sizeof(int64)) :
-				repalloc_huge(eo->fences, (Size) eo->cap_fences * sizeof(int64));	/* check-memory: allow bounded by entity-month fence count */
-		}
-		eo->fences[eo->nfences++] = k->entity_id;
-	}
-	eo->entries[eo->n++] = (SiftScopeEntityMonthEntry) {
+	SiftScopeEntityMonthEntry e = {
 		.entity_id = k->entity_id,
 		.month_id = k->month_id,
 		.cube_len = cube_len,
 		.cube_off = cube_off,
 		.is_excl = k->is_excl
 	};
+
+	if ((eo->n % SIFT_ENT_MONTH_FENCE) == 0)
+	{
+		sift_scpool_append(&eo->fences_pool, &k->entity_id, sizeof(int64));
+		eo->nfences++;
+	}
+	sift_scpool_append(&eo->entries_pool, &e, sizeof(e));
+	eo->n++;
 }
 
 void
@@ -78,11 +81,10 @@ sift_em_out_finish(EmOut *eo)
 	hdr.nfences = eo->nfences;
 	hdr.cubes_off = 0;
 	hdr.fences_off = eo->out->len - eo->base;
-	if (eo->nfences > 0)
-		sift_scope_write(eo->out, eo->fences, (uint64) eo->nfences * sizeof(int64));
+	sift_scpool_stream_and_close(eo->out, &eo->fences_pool);
 	hdr.entries_off = eo->out->len - eo->base;
-	if (eo->n > 0)
-		sift_scope_write(eo->out, eo->entries, (uint64) eo->n * sizeof(*eo->entries));
+	sift_scpool_stream_and_close(eo->out, &eo->entries_pool);
+	eo->pools_open = false;
 	sift_scope_write(eo->out, &hdr, sizeof(hdr));
 }
 

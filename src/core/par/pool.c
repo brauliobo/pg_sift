@@ -205,7 +205,16 @@ live_thread_release(void)
 bool
 sift_par_pool_usable(void)
 {
-	return IsUnderPostmaster && MyBackendType == B_BACKEND && !IsParallelWorker();
+	/*
+	 * Non-parallel background workers (e.g. async maintenance) run under the
+	 * postmaster with a single main thread: pool_create() masks all non-fault
+	 * signals in helpers so SIGTERM/SIGHUP/SIGUSR1/SIGINT/SIGALRM stay on the
+	 * main thread, and before_shmem_exit/on_proc_exit drain and join helpers
+	 * before exit. Exclude PG parallel workers to avoid nested parallelism.
+	 */
+	return IsUnderPostmaster && !pool.shutdown &&
+		(MyBackendType == B_BACKEND || MyBackendType == B_BG_WORKER) &&
+		!IsParallelWorker();
 }
 
 int

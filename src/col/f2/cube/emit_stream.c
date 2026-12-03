@@ -19,8 +19,14 @@ struct SiftEmitStream
 {
 	MemoryContext caller_mcxt;
 	MemoryContext mcxt;
+	MemoryContext peak_root;
+	uint64	   *peak_bytes;
 	MemoryContextCallback reset_cb;
 	bool		closed;
+	bool		shard_mode;
+	bool		in_key;
+	uint32		key_l1_first;
+	uint32		key_l1_count;
 
 	SiftScopeWrite local_out;
 	SiftScopeWrite *out;
@@ -176,6 +182,17 @@ free_if(void **p)
 }
 
 static void
+free_tmp_arrays(SiftEmitStream *st)
+{
+	free_if((void **) &st->tmp_years);
+	free_if((void **) &st->tmp_days);
+	free_if((void **) &st->tmp_ekeys);
+	free_if((void **) &st->tmp_eyears);
+	free_if((void **) &st->tmp_emonths);
+	free_if((void **) &st->tmp_edbs);
+}
+
+static void
 free_all_arrays(SiftEmitStream *st)
 {
 	free_if((void **) &st->keydir);
@@ -185,12 +202,7 @@ free_all_arrays(SiftEmitStream *st)
 		st->topk_blk = (StringInfoData) {0};
 	}
 	free_if((void **) &st->topk_dir);
-	free_if((void **) &st->tmp_years);
-	free_if((void **) &st->tmp_days);
-	free_if((void **) &st->tmp_ekeys);
-	free_if((void **) &st->tmp_eyears);
-	free_if((void **) &st->tmp_emonths);
-	free_if((void **) &st->tmp_edbs);
+	free_tmp_arrays(st);
 }
 
 static void
@@ -213,11 +225,9 @@ init_pool(SiftScopePool *p, SiftScopeWrite *wr, bool *flag, MemoryContext mcxt, 
 	*flag = true;
 }
 
-static void
-stream_and_close_pool(SiftScopeWrite *out, SiftScopePool *p, bool *flag)
+void
+sift_scpool_stream_and_close(SiftScopeWrite *out, SiftScopePool *p)
 {
-	if (!*flag)
-		return;
 	if (p->file == NULL)
 	{
 		if (p->len > 0)
@@ -261,13 +271,21 @@ stream_and_close_pool(SiftScopeWrite *out, SiftScopePool *p, bool *flag)
 		pfree(raw);
 	}
 	sift_scpool_close(p);
+}
+
+static void
+stream_and_close_pool(SiftScopeWrite *out, SiftScopePool *p, bool *flag)
+{
+	if (!*flag)
+		return;
+	sift_scpool_stream_and_close(out, p);
 	*flag = false;
 }
 
-SiftEmitStream *
-sift_emit_stream_begin(StringInfo flat, SiftScopeWrite *stream, const SiftEmit *em, uint64 pool_limit)
+static SiftEmitStream *
+emit_stream_alloc_init(MemoryContext caller, bool wide, uint32 nrings,
+					   bool has_time, bool has_excl, bool shard_mode, uint64 pool_limit)
 {
-	MemoryContext caller = CurrentMemoryContext;
 	MemoryContext mcxt = sift_mem_allocset_create(caller, "scope emit stream");
 	SiftEmitStream *st;
 	uint64		pay_limit;
@@ -291,18 +309,15 @@ sift_emit_stream_begin(StringInfo flat, SiftScopeWrite *stream, const SiftEmit *
 	st->caller_mcxt = caller;
 	st->mcxt = mcxt;
 	st->desc_limit = desc_limit;
+	st->shard_mode = shard_mode;
 	st->reset_cb.func = emit_stream_reset_cb;
 	st->reset_cb.arg = st;
 	MemoryContextRegisterResetCallback(mcxt, &st->reset_cb);
 
-	st->local_out = (SiftScopeWrite) {.append = write_flat_cb, .arg = flat, .len = flat != NULL ? (uint64) flat->len : 0};
-	st->out = stream == NULL ? &st->local_out : stream;
-	SIFT_INVARIANT(st->out->len == 0, "scope object: the output is not empty");
-
-	st->wide = em->hdr.total_granules > SIFT_TOPK_COMPACT_GRANS;
-	st->nrings = sift_hdr_rings(&em->hdr);
-	st->has_time = em->hdr.time_leaf >= 0;
-	st->has_excl = (em->hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0;
+	st->wide = wide;
+	st->nrings = nrings;
+	st->has_time = has_time;
+	st->has_excl = has_excl;
 
 	init_pool(&st->root_pool, NULL, &st->has_root_pool, mcxt, desc_limit);
 	init_pool(&st->l1_desc_pool, NULL, &st->has_l1_desc_pool, mcxt, desc_limit);
@@ -325,11 +340,36 @@ sift_emit_stream_begin(StringInfo flat, SiftScopeWrite *stream, const SiftEmit *
 		init_pool(&st->excl_db_pool, NULL, &st->has_excl_db_pool, mcxt, desc_limit);
 	}
 	initStringInfo(&st->topk_blk);
+	return st;
+}
 
-	/* Switch back to caller context before writing to caller-owned flat/stream */
+SiftEmitStream *
+sift_emit_stream_begin(StringInfo flat, SiftScopeWrite *stream, const SiftEmit *em, uint64 pool_limit)
+{
+	MemoryContext caller = CurrentMemoryContext;
+	SiftEmitStream *st = emit_stream_alloc_init(caller, em->hdr.total_granules > SIFT_TOPK_COMPACT_GRANS,
+												sift_hdr_rings(&em->hdr), em->hdr.time_leaf >= 0,
+												(em->hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0, false, pool_limit);
+
+	st->local_out = (SiftScopeWrite) {.append = write_flat_cb, .arg = flat, .len = flat != NULL ? (uint64) flat->len : 0};
+	st->out = stream == NULL ? &st->local_out : stream;
+	SIFT_INVARIANT(st->out->len == 0, "scope object: the output is not empty");
 	MemoryContextSwitchTo(caller);
 	sift_emit_l0_section(st->out, st->dir, &st->nsec, em, &st->l0_off64);
 	st->l1_start = sift_emit_begin_section(st->out, st->dir, &st->nsec, SEC_SCOPE_L1);
+	return st;
+}
+
+SiftEmitStream *
+sift_emit_stream_shard_begin(SiftScopeWrite *l1_out, bool wide, uint32 nrings,
+							 bool has_time, bool has_excl, uint64 pool_limit)
+{
+	MemoryContext caller = CurrentMemoryContext;
+	SiftEmitStream *st = emit_stream_alloc_init(caller, wide, nrings, has_time, has_excl, true, pool_limit);
+
+	st->out = l1_out;
+	st->l1_start = l1_out->len;
+	MemoryContextSwitchTo(caller);
 	return st;
 }
 
@@ -396,23 +436,43 @@ stream_topk_flush_block(SiftEmitStream *st)
 }
 
 static void
+stream_topk_append_raw(SiftEmitStream *st, const SiftKeyRec *rec, uint32 bytes)
+{
+	if (rec->topk_wide != st->wide)
+		stream_put_ring_as(&st->topk_blk, rec, st->wide, st->nrings);
+	else if (rec->from != NULL)
+		sift_scope_bytes_append(&st->topk_blk, &rec->from->topk, sift_scope_ring_offset(&rec->root), bytes);
+	else
+		appendBinaryStringInfo(&st->topk_blk, rec->topk, (int) bytes);
+}
+
+static void
 stream_topk_key(SiftEmitStream *st, const SiftKeyRec *rec, SiftScopeL2Root *out_root)
 {
 	MemoryContext old = MemoryContextSwitchTo(st->mcxt);
 
+	if (st->shard_mode)
+	{
+		if (rec->root.flags & SIFT_L2_HAS_TOPK)
+		{
+			uint64		off = st->topk_pool.len;
+
+			resetStringInfo(&st->topk_blk);
+			stream_topk_append_raw(st, rec, sift_rings_bytes(&rec->root, st->nrings, st->wide));
+			sift_scpool_append(&st->topk_pool, st->topk_blk.data, (uint64) st->topk_blk.len);
+			out_root->topk_off = (uint32) off;
+			out_root->reserved0 = (uint32) (off >> 32);
+		}
+		MemoryContextSwitchTo(old);
+		return;
+	}
 	if (st->topk_blk_keys == SIFT_SCOPE_KEY_BLOCK)
 		stream_topk_flush_block(st);
 	if (rec->root.flags & SIFT_L2_HAS_TOPK)
 	{
-		uint32		bytes = sift_rings_bytes(&rec->root, st->nrings, st->wide);
 		uint64		off = st->topk_raw + (uint64) st->topk_blk.len;
 
-		if (rec->topk_wide != st->wide)
-			stream_put_ring_as(&st->topk_blk, rec, st->wide, st->nrings);
-		else if (rec->from != NULL)
-			sift_scope_bytes_append(&st->topk_blk, &rec->from->topk, sift_scope_ring_offset(&rec->root), bytes);
-		else
-			appendBinaryStringInfo(&st->topk_blk, rec->topk, (int) bytes);
+		stream_topk_append_raw(st, rec, sift_rings_bytes(&rec->root, st->nrings, st->wide));
 		out_root->topk_off = (uint32) off;
 		out_root->reserved0 = (uint32) (off >> 32);
 	}
@@ -437,36 +497,76 @@ ensure_l1_hi_pool(SiftEmitStream *st, uint32 zeros_before)
 	}
 }
 
+static inline void
+stream_sample_peak(const SiftEmitStream *st)
+{
+	if (st->peak_bytes != NULL && st->peak_root != NULL)
+	{
+		uint64		cur = (uint64) MemoryContextMemAllocated(st->peak_root, true);
+
+		if (cur > *st->peak_bytes)
+			*st->peak_bytes = cur;
+	}
+}
+
 void
-sift_emit_stream_key(SiftEmitStream *st, SiftKeyRec *rec)
+sift_emit_stream_set_peak(SiftEmitStream *st, MemoryContext root_cx, uint64 *peak_bytes)
+{
+	st->peak_root = root_cx;
+	st->peak_bytes = peak_bytes;
+}
+
+void
+sift_emit_stream_key_begin(SiftEmitStream *st)
+{
+	SIFT_INVARIANT(!st->in_key, "scope emit stream: nested key_begin");
+	st->in_key = true;
+	st->key_l1_first = st->nnodes;
+	st->key_l1_count = 0;
+}
+
+void
+sift_emit_stream_l1_node(SiftEmitStream *st, const SiftKeyNodeRec *nr)
+{
+	MemoryContext prev_cx;
+	SiftScopeL1Node d;
+	uint32		hi = 0;
+
+	SIFT_INVARIANT(st->in_key, "scope emit stream: l1_node without key_begin");
+	prev_cx = MemoryContextSwitchTo(st->caller_mcxt);
+	sift_emit_l1_node(st->out, st->l1_start, st->nnodes, st->nkeys, nr, &d, &hi, &st->l1_off64);
+	sift_emit_stream_stitch_l1_desc(st, &d, hi, st->l1_off64);
+	st->key_l1_count++;
+	if ((st->key_l1_count & 15) == 0 || st->key_l1_count == 1)
+		stream_sample_peak(st);
+	MemoryContextSwitchTo(prev_cx);
+}
+
+static void
+stream_record_root(SiftEmitStream *st, const SiftScopeL2Root *root)
+{
+	const uint32 key_ord = st->nkeys;
+
+	sift_scpool_append(&st->root_pool, root, sizeof(*root));
+	st->nkeys++;
+	if (!st->shard_mode && (key_ord % SIFT_SCOPE_KEY_BLOCK) == 0)
+	{
+		if (st->nkeydir == st->cap_keydir)
+			st->keydir = stream_grow_huge(st->mcxt, st->keydir, &st->cap_keydir, sizeof(*st->keydir), 16);
+		st->keydir[st->nkeydir++] = root->scope_key;
+	}
+}
+
+void
+sift_emit_stream_key_finish(SiftEmitStream *st, SiftKeyRec *rec)
 {
 	const uint32 key_ord = st->nkeys;
 	SiftScopeL2Root root = rec->root;
 
-	/* 1. SEC_SCOPE_L1 (payload streamed directly to st->out in caller_mcxt; descriptors to pool) */
-	root.l1_first = st->nnodes;
-	root.l1_count = rec->nnodes;
-	if (rec->nnodes > 0)
-	{
-		MemoryContext prev_cx = MemoryContextSwitchTo(st->caller_mcxt);
-
-		for (uint32 j = 0; j < rec->nnodes; j++)
-		{
-			SiftScopeL1Node d;
-			uint32		hi = 0;
-
-			sift_emit_l1_node(st->out, st->l1_start, st->nnodes, key_ord, &rec->nodes[j], &d, &hi, &st->l1_off64);
-			sift_scpool_append(&st->l1_desc_pool, &d, sizeof(d));
-			if (st->l1_off64)
-			{
-				if (!st->has_l1_hi_pool)
-					ensure_l1_hi_pool(st, st->nnodes);
-				sift_scpool_append(&st->l1_hi_pool, &hi, sizeof(hi));
-			}
-			st->nnodes++;
-		}
-		MemoryContextSwitchTo(prev_cx);
-	}
+	SIFT_INVARIANT(st->in_key, "scope emit stream: key_finish without key_begin");
+	st->in_key = false;
+	root.l1_first = st->key_l1_first;
+	root.l1_count = st->key_l1_count;
 
 	/* 2. SEC_SCOPE_TOPK */
 	stream_topk_key(st, rec, &root);
@@ -552,14 +652,18 @@ sift_emit_stream_key(SiftEmitStream *st, SiftKeyRec *rec)
 	}
 
 	/* 7. Record finalized L2 root & sparse KEYDIR entry */
-	sift_scpool_append(&st->root_pool, &root, sizeof(root));
-	st->nkeys++;
-	if ((key_ord % SIFT_SCOPE_KEY_BLOCK) == 0)
-	{
-		if (st->nkeydir == st->cap_keydir)
-			st->keydir = stream_grow_huge(st->mcxt, st->keydir, &st->cap_keydir, sizeof(*st->keydir), 16);
-		st->keydir[st->nkeydir++] = root.scope_key;
-	}
+	stream_record_root(st, &root);
+	if ((key_ord & 63) == 0)
+		stream_sample_peak(st);
+}
+
+void
+sift_emit_stream_key(SiftEmitStream *st, SiftKeyRec *rec)
+{
+	sift_emit_stream_key_begin(st);
+	for (uint32 j = 0; j < rec->nnodes; j++)
+		sift_emit_stream_l1_node(st, &rec->nodes[j]);
+	sift_emit_stream_key_finish(st, rec);
 }
 
 static void
@@ -640,6 +744,23 @@ finish_excl_section(SiftEmitStream *st, SiftScopeWrite *out, SiftScopeSecEntry *
 	sift_emit_end_section(out, dir, nsec, s);
 }
 
+static void
+finish_desc_section(SiftEmitStream *st, SiftScopeWrite *out, uint16 tag,
+					SiftScopePool *pay, bool *has_pay, SiftScopePool *desc, bool *has_desc, uint32 cnt)
+{
+	uint64		s = sift_emit_begin_section(out, st->dir, &st->nsec, tag);
+	uint64		pool;
+	uint32		f[2] = {cnt, 0};
+
+	stream_and_close_pool(out, pay, has_pay);
+	sift_scope_write_pad(out);
+	pool = out->len - s;
+	stream_and_close_pool(out, desc, has_desc);
+	sift_scope_write(out, f, sizeof(f));
+	sift_scope_write(out, &pool, sizeof(uint64));
+	sift_emit_end_section(out, st->dir, &st->nsec, s);
+}
+
 void
 sift_emit_stream_finish(SiftEmitStream *st, SiftEmit *em)
 {
@@ -648,6 +769,7 @@ sift_emit_stream_finish(SiftEmitStream *st, SiftEmit *em)
 	uint64		s,
 				pool;
 
+	SIFT_INVARIANT(!st->in_key, "scope emit stream: unfinished key at stream finish");
 	SIFT_INVARIANT(st->wide == (hdr.total_granules > SIFT_TOPK_COMPACT_GRANS) &&
 				   st->nrings == sift_hdr_rings(&hdr) &&
 				   st->has_time == (hdr.time_leaf >= 0) &&
@@ -656,21 +778,12 @@ sift_emit_stream_finish(SiftEmitStream *st, SiftEmit *em)
 	if (st->l0_off64 || st->l1_off64)
 		st->off64 = true;
 	hdr.flags = (st->wide ? hdr.flags | SIFT_SMETA_TOPK_WIDE : hdr.flags & ~SIFT_SMETA_TOPK_WIDE) | SIFT_SMETA_VAR_TOPK | SIFT_SMETA_TOPK_DELTA;
-	hdr.flags &= ~(SIFT_SMETA_OFF64 | SIFT_SMETA_L0_OFF64 | SIFT_SMETA_L1_OFF64);
-	if (st->off64)
-		hdr.flags |= SIFT_SMETA_OFF64;
-	if (st->l0_off64)
-		hdr.flags |= SIFT_SMETA_L0_OFF64;
-	if (st->l1_off64)
-		hdr.flags |= SIFT_SMETA_L1_OFF64;
+	hdr.flags = (hdr.flags & ~(SIFT_SMETA_OFF64 | SIFT_SMETA_L0_OFF64 | SIFT_SMETA_L1_OFF64)) |
+		(st->off64 ? SIFT_SMETA_OFF64 : 0) | (st->l0_off64 ? SIFT_SMETA_L0_OFF64 : 0) |
+		(st->l1_off64 ? SIFT_SMETA_L1_OFF64 : 0);
 
 	/* Release single-key scratch buffers before streaming sections out */
-	free_if((void **) &st->tmp_years);
-	free_if((void **) &st->tmp_days);
-	free_if((void **) &st->tmp_ekeys);
-	free_if((void **) &st->tmp_eyears);
-	free_if((void **) &st->tmp_emonths);
-	free_if((void **) &st->tmp_edbs);
+	free_tmp_arrays(st);
 
 	/* 2. Finish SEC_SCOPE_L1 (payload already streamed directly to out) */
 	pool = out->len - st->l1_start;
@@ -680,12 +793,8 @@ sift_emit_stream_finish(SiftEmitStream *st, SiftEmit *em)
 		stream_and_close_pool(out, &st->l1_hi_pool, &st->has_l1_hi_pool);
 	else
 		close_pool_if(&st->l1_hi_pool, &st->has_l1_hi_pool);
-	{
-		uint32		f[2] = {st->nnodes, st->l1_off64 ? SIFT_SEC_FOOTER_OFF64 : 0};
-
-		sift_scope_write(out, f, sizeof(f));
-		sift_scope_write(out, &pool, sizeof(uint64));
-	}
+	sift_scope_write(out, (uint32[2]) {st->nnodes, st->l1_off64 ? SIFT_SEC_FOOTER_OFF64 : 0}, 2 * sizeof(uint32));
+	sift_scope_write(out, &pool, sizeof(uint64));
 	sift_emit_end_section(out, st->dir, &st->nsec, st->l1_start);
 
 	/* 3. SEC_SCOPE_TOPK */
@@ -702,42 +811,17 @@ sift_emit_stream_finish(SiftEmitStream *st, SiftEmit *em)
 	stream_and_close_pool(out, &st->l2_pool, &st->has_l2_pool);
 	sift_scope_write_pad(out);
 	stream_and_close_pool(out, &st->root_pool, &st->has_root_pool);
-	{
-		uint32		f[2] = {st->nkeys, 0};
-
-		sift_scope_write(out, f, sizeof(f));
-		sift_scope_write(out, &pool, sizeof(uint64));
-	}
+	sift_scope_write(out, (uint32[2]) {st->nkeys, 0}, 2 * sizeof(uint32));
+	sift_scope_write(out, &pool, sizeof(uint64));
 	sift_emit_end_section(out, st->dir, &st->nsec, s);
 
 	/* 6 & 7. SEC_SCOPE_L2_YEAR & SEC_SCOPE_DAYBLOCKS */
 	if (st->has_time)
 	{
-		s = sift_emit_begin_section(out, st->dir, &st->nsec, SEC_SCOPE_L2_YEAR);
-		stream_and_close_pool(out, &st->year_pool, &st->has_year_pool);
-		sift_scope_write_pad(out);
-		pool = out->len - s;
-		stream_and_close_pool(out, &st->year_desc_pool, &st->has_year_desc_pool);
-		{
-			uint32		f[2] = {st->nyears, 0};
-
-			sift_scope_write(out, f, sizeof(f));
-			sift_scope_write(out, &pool, sizeof(uint64));
-		}
-		sift_emit_end_section(out, st->dir, &st->nsec, s);
-
-		s = sift_emit_begin_section(out, st->dir, &st->nsec, SEC_SCOPE_DAYBLOCKS);
-		stream_and_close_pool(out, &st->day_pool, &st->has_day_pool);
-		sift_scope_write_pad(out);
-		pool = out->len - s;
-		stream_and_close_pool(out, &st->day_desc_pool, &st->has_day_desc_pool);
-		{
-			uint32		f[2] = {st->ndays, 0};
-
-			sift_scope_write(out, f, sizeof(f));
-			sift_scope_write(out, &pool, sizeof(uint64));
-		}
-		sift_emit_end_section(out, st->dir, &st->nsec, s);
+		finish_desc_section(st, out, SEC_SCOPE_L2_YEAR, &st->year_pool, &st->has_year_pool,
+							&st->year_desc_pool, &st->has_year_desc_pool, st->nyears);
+		finish_desc_section(st, out, SEC_SCOPE_DAYBLOCKS, &st->day_pool, &st->has_day_pool,
+							&st->day_desc_pool, &st->has_day_desc_pool, st->ndays);
 	}
 
 	/* 8. SEC_SCOPE_EXCL */
@@ -746,11 +830,7 @@ sift_emit_stream_finish(SiftEmitStream *st, SiftEmit *em)
 
 	/* 9..16 + Trailer */
 	sift_emit_tail_sections(out, st->dir, &st->nsec, em, &hdr, st->nkeys, st->nnodes, st->keydir, st->nkeydir);
-
-	st->closed = true;
-	free_all_arrays(st);
-	close_all_pools(st);
-	MemoryContextDelete(st->mcxt);
+	sift_emit_stream_abort(st);
 }
 
 void
@@ -764,6 +844,111 @@ sift_emit_stream_abort(SiftEmitStream *st)
 	MemoryContextDelete(st->mcxt);
 }
 
+static void
+dump_shard_pool(SiftScopeWrite *out, SiftScopePool *p, bool *flag, uint64 *off, uint64 *len)
+{
+	*off = out->len;
+	stream_and_close_pool(out, p, flag);
+	*len = out->len - *off;
+}
+
+void
+sift_emit_stream_shard_finish(SiftEmitStream *st, SiftScopeWrite *out, SiftParShardFooter *ft)
+{
+	SIFT_INVARIANT(st->shard_mode && !st->in_key, "scope emit stream: invalid shard finish state");
+	*ft = (SiftParShardFooter) {
+		.magic = SIFT_PAR_SHARD_MAGIC,
+		.flags = (st->l1_off64 ? SIFT_PAR_SHARD_L1_OFF64 : 0) | (st->off64 ? SIFT_PAR_SHARD_OFF64 : 0),
+		.nkeys = st->nkeys, .nnodes = st->nnodes, .nyears = st->nyears, .ndays = st->ndays,
+		.nexcl_keys = st->nexcl_keys, .nexcl_years = st->nexcl_years,
+		.nexcl_months = st->nexcl_months, .nexcl_dbs = st->nexcl_dbs,
+		.l1_off = st->l1_start, .l1_len = out->len - st->l1_start
+	};
+	free_tmp_arrays(st);
+	dump_shard_pool(out, &st->l1_desc_pool, &st->has_l1_desc_pool, &ft->l1_desc_off, &ft->l1_desc_len);
+	if (st->l1_off64)
+		dump_shard_pool(out, &st->l1_hi_pool, &st->has_l1_hi_pool, &ft->l1_hi_off, &ft->l1_hi_len);
+	else
+		close_pool_if(&st->l1_hi_pool, &st->has_l1_hi_pool);
+	dump_shard_pool(out, &st->topk_pool, &st->has_topk_pool, &ft->topk_off, &ft->topk_len);
+	dump_shard_pool(out, &st->mm_pool, &st->has_mm_pool, &ft->mm_off, &ft->mm_len);
+	dump_shard_pool(out, &st->l2_pool, &st->has_l2_pool, &ft->l2_off, &ft->l2_len);
+	dump_shard_pool(out, &st->root_pool, &st->has_root_pool, &ft->root_off, &ft->root_len);
+	if (st->has_time)
+	{
+		dump_shard_pool(out, &st->year_pool, &st->has_year_pool, &ft->year_off, &ft->year_len);
+		dump_shard_pool(out, &st->year_desc_pool, &st->has_year_desc_pool, &ft->year_desc_off, &ft->year_desc_len);
+		dump_shard_pool(out, &st->day_pool, &st->has_day_pool, &ft->day_off, &ft->day_len);
+		dump_shard_pool(out, &st->day_desc_pool, &st->has_day_desc_pool, &ft->day_desc_off, &ft->day_desc_len);
+	}
+	if (st->has_excl)
+	{
+		dump_shard_pool(out, &st->excl_pool, &st->has_excl_pool, &ft->excl_off, &ft->excl_len);
+		dump_shard_pool(out, &st->excl_key_pool, &st->has_excl_key_pool, &ft->excl_key_off, &ft->excl_key_len);
+		dump_shard_pool(out, &st->excl_year_pool, &st->has_excl_year_pool, &ft->excl_year_off, &ft->excl_year_len);
+		dump_shard_pool(out, &st->excl_month_pool, &st->has_excl_month_pool, &ft->excl_month_off, &ft->excl_month_len);
+		dump_shard_pool(out, &st->excl_db_pool, &st->has_excl_db_pool, &ft->excl_db_off, &ft->excl_db_len);
+	}
+	sift_scope_write(out, ft, sizeof(*ft));
+	sift_emit_stream_abort(st);
+}
+
+void
+sift_emit_stream_stitch_info(SiftEmitStream *st, SiftEmitStreamStitch *info)
+{
+	*info = (SiftEmitStreamStitch) {
+		.out = st->out, .l1_start = st->l1_start, .wide = st->wide, .nrings = st->nrings,
+		.has_time = st->has_time, .has_excl = st->has_excl,
+		.mm_wr = &st->mm_wr, .l2_wr = &st->l2_wr,
+		.year_wr = &st->year_wr, .year_desc_pool = &st->year_desc_pool, .nyears = &st->nyears,
+		.day_wr = &st->day_wr, .day_desc_pool = &st->day_desc_pool, .ndays = &st->ndays,
+		.excl_wr = &st->excl_wr, .excl_key_pool = &st->excl_key_pool,
+		.excl_year_pool = &st->excl_year_pool, .excl_month_pool = &st->excl_month_pool,
+		.excl_db_pool = &st->excl_db_pool, .nexcl_keys = &st->nexcl_keys,
+		.nexcl_years = &st->nexcl_years, .nexcl_months = &st->nexcl_months,
+		.nexcl_dbs = &st->nexcl_dbs, .nkeys = &st->nkeys, .nnodes = &st->nnodes
+	};
+}
+
+void
+sift_emit_stream_stitch_l1_desc(SiftEmitStream *st, const SiftScopeL1Node *d, uint32 hi, bool need_off64)
+{
+	sift_scpool_append(&st->l1_desc_pool, d, sizeof(*d));
+	if (need_off64)
+		st->l1_off64 = true;
+	if (st->l1_off64)
+	{
+		if (!st->has_l1_hi_pool)
+			ensure_l1_hi_pool(st, st->nnodes);
+		sift_scpool_append(&st->l1_hi_pool, &hi, sizeof(hi));
+	}
+	st->nnodes++;
+}
+
+void
+sift_emit_stream_stitch_root(SiftEmitStream *st, SiftScopeL2Root *root,
+							 const char *topk_bytes, uint32 topk_len, bool need_off64)
+{
+	MemoryContext old = MemoryContextSwitchTo(st->mcxt);
+
+	if (st->topk_blk_keys == SIFT_SCOPE_KEY_BLOCK)
+		stream_topk_flush_block(st);
+	if (root->flags & SIFT_L2_HAS_TOPK)
+	{
+		uint64		off = st->topk_raw + (uint64) st->topk_blk.len;
+
+		if (topk_len > 0)
+			appendBinaryStringInfo(&st->topk_blk, topk_bytes, (int) topk_len);
+		root->topk_off = (uint32) off;
+		root->reserved0 = (uint32) (off >> 32);
+	}
+	st->topk_blk_keys++;
+	if (need_off64)
+		st->off64 = true;
+	stream_record_root(st, root);
+	MemoryContextSwitchTo(old);
+}
+
 void
 sift_key_rec_free(SiftKeyRec *rec, bool free_node_blocks)
 {
@@ -774,7 +959,6 @@ sift_key_rec_free(SiftKeyRec *rec, bool free_node_blocks)
 				if (rec->nodes[j].block != NULL)
 					pfree((void *) rec->nodes[j].block);
 		pfree(rec->nodes);
-		rec->nodes = NULL;
 	}
 	if (rec->from == NULL)
 	{
@@ -789,13 +973,11 @@ sift_key_rec_free(SiftKeyRec *rec, bool free_node_blocks)
 	{
 		sift_syear_free(rec->l2_years);
 		pfree(rec->l2_years);
-		rec->l2_years = NULL;
 	}
 	if (rec->l2_days != NULL)
 	{
 		sift_sday_free(rec->l2_days);
 		pfree(rec->l2_days);
-		rec->l2_days = NULL;
 	}
 	if (rec->excl != NULL)
 	{
@@ -804,7 +986,6 @@ sift_key_rec_free(SiftKeyRec *rec, bool free_node_blocks)
 		sift_smonth_free(&rec->excl->months);
 		sift_sday_free(&rec->excl->days);
 		pfree(rec->excl);
-		rec->excl = NULL;
 	}
 	memset(rec, 0, sizeof(*rec));
 }

@@ -13,6 +13,7 @@
  */
 /* check-memory: allow-allocs the arrays follow the keys of the pair map, the level-1 nodes and the granules of one build, not the rows of a table */
 #include "core/host.h"
+#include "storage/fd.h"
 
 #include "core/cmp.h"
 #include "core/limits.h"
@@ -40,12 +41,15 @@ sift_scope_ring_depth(const SiftScopeBuildSpec *spec, uint32 nkeys, uint32 ring)
 	return spec->nrows / nkeys >= RING_BIG_KEY_ROWS ? 32 : 16;
 }
 
+#define SIFT_SCOPE_POOL_INLINE_MAX	(UINT64CONST(32) << 20)
+
 uint64
 sift_scope_inline_pool_cap(uint64 maint_eighth)
 {
 	const uint64 max_cap = (uint64) (MaxAllocSize / 2) - 1;
 	const uint64 lim = (uint64) sift_limit(scope_pool_inline, SIFT_SCOPE_POOL_INLINE);
-	const uint64 raw = lim != SIFT_SCOPE_POOL_INLINE ? lim : Max(SIFT_SCOPE_POOL_INLINE, maint_eighth);
+	const uint64 capped = temp_file_limit != 0 ? Min(maint_eighth, SIFT_SCOPE_POOL_INLINE_MAX) : maint_eighth;
+	const uint64 raw = lim != SIFT_SCOPE_POOL_INLINE ? lim : Max(SIFT_SCOPE_POOL_INLINE, capped);
 
 	return Min(raw, max_cap);
 }
