@@ -327,7 +327,7 @@ sift_agg_threads_price(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *sp
 	const double serial = scan + (groups >= PAR_COLD_GROUPS ? rel->rows * cold_ns(root, rel, spec) / 1e6 : 0.0);
 	double		share;
 
-	if ((parallel_setup_cost == 0 && max_parallel_workers_per_gather > 0 && sift_agg_par_min_rows == 0) ||
+	if ((parallel_setup_cost == 0 && max_parallel_workers_per_gather > 0) ||
 		debug_parallel_query != DEBUG_PARALLEL_OFF || !threads_take(root, rel, spec, groups))
 		return;
 	share = (scan / (1.0 + SIFT_PAR_EFFICIENCY * (sift_par_pool_threads() - 1)) + serial - scan) / Max(serial, 1e-6);

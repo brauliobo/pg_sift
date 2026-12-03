@@ -279,8 +279,11 @@ sift_set_join_pathlist(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outer
 	sources = join_sources_of(root);
 	if (sources->aggregate && sift_agg_rels_have_index(root, joinrel->relids))
 	{
-		sift_agg_join_paths(root, joinrel, outerrel, innerrel, jointype, extra);
-		sift_agg_asof_paths(root, joinrel, outerrel, innerrel, jointype, extra);
+		if (join_scores(root, joinrel, sources->scored) == NIL)
+		{
+			sift_agg_join_paths(root, joinrel, outerrel, innerrel, jointype, extra);
+			sift_agg_asof_paths(root, joinrel, outerrel, innerrel, jointype, extra);
+		}
 		sift_agg_semi_paths(root, joinrel, outerrel, innerrel, jointype, extra);
 	}
 	if (sources->scored != NIL && !holds_all_rels(root, joinrel))

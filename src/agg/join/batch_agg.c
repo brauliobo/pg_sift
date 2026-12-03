@@ -653,7 +653,7 @@ eval_batch_col(BaggState *st, BaggColEval *ce, const SiftPipeBatch *b)
 		Datum		val = (Datum) 0;
 		bool		isnull = false;
 
-		if (!b->sel.all_active && !((b->sel.mask[r >> 6] >> (r & 63)) & 1))
+		if (!b->sel->all_active && !((b->sel->mask[r >> 6] >> (r & 63)) & 1))
 			continue;
 		if (ce->filter != NULL || ce->expr != NULL)
 		{
@@ -751,10 +751,10 @@ bagg_run(BaggState *st)
 	while (sift_batch_pull(&st->puller, &st->in_batch))
 	{
 		CHECK_FOR_INTERRUPTS();
-		if (st->in_batch.sel.n_active == 0)
+		if (st->in_batch.sel->n_active == 0)
 			continue;
 		MemoryContextReset(st->eval_cx);
-		st->rows_in += st->in_batch.sel.n_active;
+		st->rows_in += st->in_batch.sel->n_active;
 		for (int k = 0; k < st->nkeys; k++)
 			st->keyvec[k] = eval_batch_col(st, &st->keys[k], &st->in_batch);
 		for (int j = 0; j < st->naggs; j++)
@@ -766,7 +766,7 @@ bagg_run(BaggState *st)
 			st->argvec[st->naggs + j] = NULL;
 		}
 		MemoryContextSwitchTo(st->run_cx);
-		sift_agg_group_update(st->group, &st->in_batch.sel, st->keyvec, st->argvec);
+		sift_agg_group_update(st->group, st->in_batch.sel, st->keyvec, st->argvec);
 		MemoryContextSwitchTo(old);
 	}
 	MemoryContextSwitchTo(st->run_cx);

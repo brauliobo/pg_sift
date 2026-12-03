@@ -108,14 +108,15 @@ classify(const RelOptInfo *joinrel, const RelOptInfo *outerrel, const RelOptInfo
 		Node	   *l,
 				   *r;
 
-		/* Pushed-down clauses on outer/semi/anti joins filter after matching & null-extension, never inside ON */
-		if (jointype != JOIN_INNER && RINFO_IS_PUSHED_DOWN(ri, joinrel->relids))
+		/* Pushed-down clauses on outer/anti joins filter after matching & null-extension, never inside ON */
+		if (IS_OUTER_JOIN(jointype) && RINFO_IS_PUSHED_DOWN(ri, joinrel->relids))
 		{
 			shape->nother++;
 			*post = lappend(*post, ri->clause);
 			continue;
 		}
-		if (!IsA(ri->clause, OpExpr) || list_length(op->args) != 2 || !OidIsValid(ri->hashjoinoperator))
+		if (!IsA(ri->clause, OpExpr) || list_length(op->args) != 2 || !OidIsValid(ri->hashjoinoperator) ||
+			bms_is_empty(ri->left_relids) || bms_is_empty(ri->right_relids))
 		{
 			shape->nother++;
 			*resid = lappend(*resid, ri->clause);
@@ -223,7 +224,8 @@ make_join_path(PlannerInfo *root, RelOptInfo *joinrel, const Path *op, const Pat
 	const double spill_probe = seq_page_cost * spilled * ((double) sift_shape_build_bytes(op->rows, op->pathtarget->width) / BLCKSZ);
 	const bool	vec_child = sift_agg_path_has_sift_op(root, op) || sift_agg_path_has_sift_op(root, ip);
 	const double cpu_f = (vec_child || spilled > 0.0) ? 0.65 : 2.5;
-	const double startup = ip->total_cost + (cpu_tuple_cost * cpu_f + cpu_operator_cost * shape->nequi) * ip->rows + spill_build;
+	const double startup = op->startup_cost + ip->total_cost +
+		(cpu_tuple_cost * cpu_f + cpu_operator_cost * shape->nequi) * ip->rows + spill_build;
 	CustomPath *cp = makeNode(CustomPath);
 
 	cp->path.pathtype = T_CustomScan;
@@ -234,7 +236,8 @@ make_join_path(PlannerInfo *root, RelOptInfo *joinrel, const Path *op, const Pat
 #endif
 	cp->path.rows = clamp_row_est(rows);
 	cp->path.startup_cost = startup;
-	cp->path.total_cost = startup + op->total_cost + (cpu_tuple_cost * cpu_f + cpu_operator_cost * shape->nequi) * op->rows +
+	cp->path.total_cost = startup + (op->total_cost - op->startup_cost) +
+		(cpu_tuple_cost * cpu_f + cpu_operator_cost * shape->nequi) * op->rows +
 		cpu_tuple_cost * cpu_f * rows + spill_build + 2.0 * spill_probe;
 	cp->path.parallel_aware = parallel_aware;
 	cp->path.parallel_safe = joinrel->consider_parallel && op->parallel_safe && ip->parallel_safe;
@@ -397,6 +400,7 @@ typedef struct AggJoin
 	TupleTableSlot *islot;
 	TupleTableSlot *vslot[2];	/* virtual slots for batch row -> MinimalTuple / ExprState eval */
 	MemoryContext cx;
+	MemoryContext probe_cx;		/* holds live probe vslot[0] datums & MinimalTuple across 1:N matches */
 	bool		started;
 	bool		probe_read;
 	bool		probed;
@@ -426,7 +430,7 @@ load_side(MemoryContext cx, TupleTableSlot *slot, MinimalTuple *buf, Size *cap, 
 }
 
 static bool
-join_eval_pair_qual(AggJoin *st, const SiftJoinPair *pair, ExprState *qual, bool reset_if_not_live)
+join_eval_pair_qual(AggJoin *st, const SiftJoinPair *pair, ExprState *qual)
 {
 	ExprContext *ecxt = st->css.ss.ps.ps_ExprContext;
 	MemoryContext old;
@@ -434,8 +438,7 @@ join_eval_pair_qual(AggJoin *st, const SiftJoinPair *pair, ExprState *qual, bool
 			   *inner;
 	bool		ok;
 
-	if (reset_if_not_live && !st->probe_live)
-		ResetExprContext(ecxt);
+	ResetExprContext(ecxt);
 	if (pair->probe == NULL)
 		outer = ExecStoreAllNullTuple(st->vslot[0]);
 	else if (st->probe_live)
@@ -463,7 +466,7 @@ join_eval_pair_qual(AggJoin *st, const SiftJoinPair *pair, ExprState *qual, bool
 static bool
 join_resid_match(void *ctx, const SiftJoinPair *pair)
 {
-	return join_eval_pair_qual((AggJoin *) ctx, pair, ((AggJoin *) ctx)->resid_qual, false);
+	return join_eval_pair_qual((AggJoin *) ctx, pair, ((AggJoin *) ctx)->resid_qual);
 }
 
 static void
@@ -557,7 +560,7 @@ build_from_puller(AggJoin *st, bool to_dsm, bool *dsm_ok)
 			bool		free_mt;
 			MinimalTuple mt;
 
-			if (!st->ibatch.sel.all_active && !((st->ibatch.sel.mask[r >> 6] >> (r & 63)) & 1))
+			if (!st->ibatch.sel->all_active && !((st->ibatch.sel->mask[r >> 6] >> (r & 63)) & 1))
 				continue;
 			CHECK_FOR_INTERRUPTS();
 			ResetExprContext(st->css.ss.ps.ps_ExprContext);
@@ -588,6 +591,7 @@ join_start(AggJoin *st, EState *estate)
 		: (uint64) work_mem * 1024;
 
 	st->cx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg join");
+	st->probe_cx = sift_mem_allocset_create(st->cx, "sift agg join probe");
 	sift_dkey_init(&st->kb, st->cx);
 	st->gj = sift_gjoin_create(st->cx, st->type, mem_budget, st->est_build_bytes);
 	if (st->resid_qual != NULL)
@@ -652,17 +656,20 @@ join_raw_next_pair(AggJoin *st, SiftJoinPair *pair)
 				bool		free_mt;
 				MinimalTuple mt;
 
-				if (!st->obatch.sel.all_active && !((st->obatch.sel.mask[r >> 6] >> (r & 63)) & 1))
+				if (!st->obatch.sel->all_active && !((st->obatch.sel->mask[r >> 6] >> (r & 63)) & 1))
 					continue;
 				CHECK_FOR_INTERRUPTS();
+				MemoryContextReset(st->probe_cx);
 				ResetExprContext(st->css.ss.ps.ps_ExprContext);
-				old = MemoryContextSwitchTo(st->css.ss.ps.ps_ExprContext->ecxt_per_tuple_memory);
+				old = MemoryContextSwitchTo(st->probe_cx);
 				sift_pipe_batch_slot_at(&st->obatch, r, st->vslot[0]);
-				key_null = key_of_batch_row(st, &st->obatch, r, 0, st->vslot[0]);
 				mt = ExecFetchSlotMinimalTuple(st->vslot[0], &free_mt);
+				MemoryContextSwitchTo(st->css.ss.ps.ps_ExprContext->ecxt_per_tuple_memory);
+				key_null = key_of_batch_row(st, &st->obatch, r, 0, st->vslot[0]);
 				MemoryContextSwitchTo(st->cx);
 				sift_gjoin_probe(st->gj, st->kb.buf, st->kb.len, key_null, mt, mt->t_len);
 				MemoryContextSwitchTo(old);
+				st->probe_live = true;
 				goto probe_ready;
 			}
 			st->have_obatch = false;
@@ -684,7 +691,7 @@ static bool
 join_next_pair(AggJoin *st, SiftJoinPair *pair)
 {
 	while (join_raw_next_pair(st, pair))
-		if (st->post_qual == NULL || join_eval_pair_qual(st, pair, st->post_qual, true))
+		if (st->post_qual == NULL || join_eval_pair_qual(st, pair, st->post_qual))
 			return true;
 	return false;
 }
@@ -705,6 +712,7 @@ join_batch_next(void *ctx, SiftPipeBatch *out)
 	{
 		TupleTableSlot *res;
 
+		ResetExprContext(ecxt);
 		project_pair_to_slot(st, &pair, scan_slot);
 		ecxt->ecxt_scantuple = scan_slot;
 		if (qual != NULL && !ExecQual(qual, ecxt))
@@ -815,6 +823,7 @@ join_reset(AggJoin *st)
 	ResetExprContext(st->css.ss.ps.ps_ExprContext);
 	st->gj = NULL;
 	st->cx = NULL;
+	st->probe_cx = NULL;
 	st->pbuf = st->bbuf = NULL;
 	st->pcap = st->bcap = 0;
 	st->started = st->probe_read = st->probed = st->probe_live = false;
@@ -836,6 +845,7 @@ join_end(CustomScanState *node)
 		MemoryContextDelete(st->cx);
 	st->gj = NULL;
 	st->cx = NULL;
+	st->probe_cx = NULL;
 	sift_batch_puller_free(&st->opuller);
 	sift_batch_puller_free(&st->ipuller);
 	sift_pipe_batch_free(&st->obatch);
