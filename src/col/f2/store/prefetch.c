@@ -1,5 +1,6 @@
 /*
  * col/f2/store/prefetch.c - lookahead async ReadStream prefetch across spans and morsels for sift_table scans (col/f2/store/scan_int.h).
+ * Only zone/skip/point-surviving granules and projected columns are prefetched.
  */
 #include "postgres.h"
 
@@ -10,7 +11,7 @@
 #include "col/f2/store/scan_int.h"
 
 static bool
-granule_prefetched_wanted(const SiftStorePart *p, uint32 g)
+granule_prefetched_wanted(SiftStorePart *p, uint32 g)
 {
 	const SiftStoreScan *s = p->s;
 	const SiftStoreScanOpts *o = s->o;
@@ -29,17 +30,35 @@ granule_prefetched_wanted(const SiftStorePart *p, uint32 g)
 		if (!sift_tidbridge_granule_may_match(o->bridge, t->tid_min, t->tid_max, t->blk_bloom))
 			return false;
 	}
-	return true;
+	return sift_store_granule_prune(p, g, false, NULL, NULL) == SIFT_STORE_PRUNE_KEEP;
 }
 
 static void
-emit_prefetch(const SiftStoreScan *s, Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, const uint32 spans[][2], int nspans)
+emit_prefetch(const SiftStorePart *p, const uint32 spans[][2], int nspans)
 {
+	const SiftStoreScan *s = p->s;
+	const SiftPartRead *r = p->r;
+	const SiftPart *part = p->pin->part;
+	const SiftGranuleDesc *dir = p->pin->gdir;
+	const bool *want;
+	bool		want_tids;
 	uint64		pf;
 
-	if (nspans <= 0 || dir == NULL || (part->hdr.flags & SIFT_PART_FLAG_INLINE_STREAM))
+	if (nspans <= 0 || dir == NULL || (part->hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) || r->has_cands)
 		return;
-	pf = sift_f2_prefetch_spans(rel, part, dir, spans, nspans);
+	if (r->pf_win > 0 && !sift_afilt_dense(&s->lf.af))
+		return;
+	if (s->o->npreds > 0 && sift_store_pred_likely_selective(p) && (s->lf.af.granules_seen == 0 || !sift_afilt_dense(&s->lf.af)))
+	{
+		want = r->phys_pred_want;
+		want_tids = false;
+	}
+	else
+	{
+		want = r->all_phys_want ? NULL : r->phys_want;
+		want_tids = true;
+	}
+	pf = sift_f2_prefetch_cols(s->o->rel, part, dir, spans, nspans, want, want_tids);
 	if (pf > 0 && s->o->grans != NULL)
 	{
 		s->o->grans->aio_batches++;
@@ -48,20 +67,25 @@ emit_prefetch(const SiftStoreScan *s, Relation rel, const SiftPart *part, const 
 }
 
 void
-sift_store_prefetch_window(SiftStorePart *p)
+sift_store_prefetch_window(SiftStorePart *p, uint32 cur_g)
 {
 	SiftPartRead *r = p->r;
 	uint32		spans[SIFT_PF_WINDOW_GRANULES][2];
 	int			ns = 0;
 	int			taken = 0;
 
-	if (r == NULL || r->order != NULL || p->s->replaying || p->pin == NULL)
+	if (r == NULL || r->order != NULL || p->s->replaying || p->pin == NULL || r->has_cands)
 		return;
+	if (r->pf_span < r->span)
+	{
+		r->pf_span = r->span;
+		r->pf_g = cur_g;
+	}
 	if (r->pf_span >= r->nspans)
 		return;
 	while (r->pf_span < r->nspans && taken < SIFT_PF_WINDOW_GRANULES)
 	{
-		uint32		lo = r->pf_span == r->span ? Max(r->pf_g, r->g) : r->pf_g;
+		uint32		lo = r->pf_span == r->span ? Max(r->pf_g, cur_g) : r->pf_g;
 		uint32		hi = r->spans.items[r->pf_span][1];
 
 		if (lo < r->spans.items[r->pf_span][0])
@@ -89,17 +113,32 @@ sift_store_prefetch_window(SiftStorePart *p)
 			r->pf_g = r->pf_span < r->nspans ? r->spans.items[r->pf_span][0] : 0;
 		}
 	}
-	emit_prefetch(p->s, p->s->o->rel, p->pin->part, p->pin->gdir, (const uint32 (*)[2]) spans, ns);
+	emit_prefetch(p, (const uint32 (*)[2]) spans, ns);
+	r->pf_win++;
 }
 
 void
 sift_store_prefetch_morsel(SiftStorePart *p, uint32 g_lo, uint32 g_hi)
 {
-	uint32		span[1][2];
+	uint32		spans[SIFT_PF_WINDOW_GRANULES][2];
+	int			ns = 0;
+	int			taken = 0;
 
-	if (p == NULL || p->pin == NULL || p->s->replaying || g_lo >= g_hi)
+	if (p == NULL || p->pin == NULL || p->r == NULL || p->s->replaying || p->r->has_cands || g_lo >= g_hi)
 		return;
-	span[0][0] = g_lo;
-	span[0][1] = g_hi;
-	emit_prefetch(p->s, p->s->o->rel, p->pin->part, p->pin->gdir, (const uint32 (*)[2]) span, 1);
+	for (uint32 g = g_lo; g < g_hi && taken < SIFT_PF_WINDOW_GRANULES; g++, taken++)
+	{
+		if (!granule_prefetched_wanted(p, g))
+			continue;
+		if (ns > 0 && spans[ns - 1][1] == g)
+			spans[ns - 1][1]++;
+		else
+		{
+			spans[ns][0] = g;
+			spans[ns][1] = g + 1;
+			ns++;
+		}
+	}
+	emit_prefetch(p, (const uint32 (*)[2]) spans, ns);
+	p->r->pf_win++;
 }

@@ -367,10 +367,10 @@ sift_exc_reader_close(SiftExcReader *er)
 
 /* The exceptions of a chunk stored uncompressed, read in place of the record: no allocation and no decompression */
 static const char *
-exc_payload_stored(const SiftGranuleView *v, const SiftChunkRef *ref, int row, uint32 *len)
+exc_payload_stored(const SiftGranuleView *v, int idx, const SiftChunkRef *ref, int row, uint32 *len)
 {
 	uint32		vlen = sift_chunk_validity_len(ref, v->hdr->nrows);
-	const SiftExcHeader *h = (const SiftExcHeader *) (v->rec + ref->off + vlen);
+	const SiftExcHeader *h = (const SiftExcHeader *) (sift_granule_chunk_ptr(v, idx) + vlen);
 	const SiftVariantExcEntry *e = sift_exc_entries(h);
 	uint32		lo = 0,
 				hi;
@@ -399,7 +399,7 @@ sift_granule_exc_payload_in(const SiftGranuleView *v, int col, int i, SiftExcRea
 	if (!(ref->flags & (SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_HAS_KINDS)))
 		return NULL;
 	if (!(ref->flags & (SIFT_CHUNK_COMPRESSED | SIFT_CHUNK_ELEMS)))
-		return exc_payload_stored(v, ref, i, len);
+		return exc_payload_stored(v, col + 1, ref, i, len);
 	if (!er->open)
 		sift_exc_reader_open(v, col, er);
 	p = sift_exc_reader_at(er, i, len);

@@ -73,6 +73,10 @@ typedef struct SiftF2GranuleBuf
 	uint16		ncols;
 
 	char	   *rec;
+	char	  **chunk_slices;	/* per-column chunk buffers [nchunks] in cx (NULL when monolithic or lazy) */
+	uint32		nchunks;
+	uint32		prefix_len;		/* bytes of the granule already read into rec */
+	uint64		gran_base;		/* stream offset of granule record (SEC_GRANULES.off + gdesc.data_off) */
 	SiftGranuleView view;
 	SiftGranuleDesc gdesc;
 	uint64	   *tids;
@@ -133,6 +137,10 @@ extern void sift_f2_pin_granule_tids(Relation rel, SiftF2PartPin *pin, uint32 g,
 
 extern SiftF2GranuleBuf *sift_f2_gbuf_load(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g);
 extern SiftF2GranuleBuf *sift_f2_gbuf_load_cols(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, const bool *want);
+/* Header + SEC_VERS only; caller loads individual chunks on demand with sift_f2_gbuf_ensure_chunks. */
+extern SiftF2GranuleBuf *sift_f2_gbuf_open_sliced(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g);
+/* Load any missing chunks into per-column slices in gb->cx; returns bytes read from storage. */
+extern uint64 sift_f2_gbuf_ensure_chunks(Relation rel, SiftF2GranuleBuf *gb, const int *chunks, int nchunks);
 struct SiftRowBuf;
 extern SiftF2GranuleBuf *sift_f2_gbuf_single_row(Relation rel, const SiftPartitionEntry *e, const struct SiftRowBuf *rb, int r);
 extern SiftF2GranuleBuf *sift_f2_gbuf_ref(SiftF2GranuleBuf *gb);

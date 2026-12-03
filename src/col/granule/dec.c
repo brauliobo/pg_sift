@@ -95,7 +95,7 @@ void
 sift_chunk_open(const SiftGranuleView *v, int idx, SiftChunk *c)
 {
 	const SiftChunkRef *ref = &v->hdr->chunks[idx];
-	const char *p = v->rec + ref->off;
+	const char *p = sift_granule_chunk_ptr(v, idx);
 	uint32		len = ref->len;
 
 	*c = (SiftChunk) {.ref = ref,.view = v,.idx = idx,.enc = ref->enc & SIFT_ENC_MASK,.nrows = (ref->flags & SIFT_CHUNK_ELEMS) ? group_total(v, ref->flags >> SIFT_CHUNK_GROUP_SHIFT) : v->hdr->nrows,
@@ -356,7 +356,7 @@ sift_granule_nonnull_rows(const SiftGranuleView *v, int col, uint16 *out, uint16
 	if (ref->flags & SIFT_CHUNK_ELEMS)
 		SIFT_FAIL_CORRUPT("sift: column %d holds elements, which have no row of their own", col);
 	if (!(ref->flags & SIFT_CHUNK_COMPRESSED))
-		return sift_chunk_nonnull_rows(ref, v->rec + ref->off, ref->len, v->hdr->nrows, out, cap);
+		return sift_chunk_nonnull_rows(ref, sift_granule_chunk_ptr(v, col + 1), ref->len, v->hdr->nrows, out, cap);
 	sift_chunk_open(v, col + 1, &c);
 	if (ref->flags & (SIFT_CHUNK_ALL_VALID | SIFT_CHUNK_ALL_NULL))
 		n = sift_chunk_nonnull_rows(ref, NULL, 0, c.nrows, out, cap);

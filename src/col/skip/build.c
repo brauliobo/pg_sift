@@ -17,6 +17,7 @@ typedef struct Stream
 {
 	uint16		col;
 	uint8		kind;
+	bool		is_explicit;
 	uint16		param;
 	SiftPartBuf data;
 	uint32	   *plen;
@@ -29,12 +30,13 @@ typedef struct Builder
 	Stream	  **s;
 	int			ns;
 	int			cap;
-	uint64		bytes;			/* of the payloads of the filters kept */
+	uint64		bytes;			/* of the payloads of the auto filters kept */
+	uint64		explicit_bytes;	/* of the payloads of user-declared filters kept */
 	uint64		budget;
 	uint64	   *tab;			/* scratch: the distinct hashes of a granule */
 	uint32	   *tris;			/* scratch: the distinct trigrams of a granule */
-	uint32     *tri_tab;
-	int        *sidx;           /* the stream of (col, kind) at col * (SIFT_SKIP_NKINDS + 1) + kind, -1: none yet */
+	uint32	   *tri_tab;
+	int		   *sidx;			/* the stream of (col, kind) at col * (SIFT_SKIP_NKINDS + 1) + kind, -1: none yet */
 } Builder;
 
 #define TAB_N			16384
@@ -321,15 +323,17 @@ put_unsaturated(Stream *s, int g, const uint8 *blocks, uint32 nb)
 }
 
 static void
-bloom_granule(Builder *b, Stream *s, int g, const SiftColIn *c, int n, uint32 bpk)
+bloom_granule(Builder *b, Stream *s, int g, const SiftColIn *c, int n, uint32 bpk, bool is_explicit)
 {
 	uint32		nd,
 				nb;
 	uint8	   *blocks;
 
-	if (n < SIFT_SKIP_FILTER_MIN_ROWS)
+	if (!is_explicit && n < SIFT_SKIP_FILTER_MIN_ROWS)
 		return;
 	nd = distinct_hashes(b, c, n, TAB_N);
+	if (nd == 0)
+		return;
 	nb = sift_sbbf_nblocks(nd, bpk);
 	blocks = palloc0((uint64) nb * SIFT_SBBF_BLOCK_BYTES);
 	for (uint32 i = 0; i < TAB_N; i++)
@@ -376,13 +380,13 @@ distinct_trigrams(Builder *b, const SiftColIn *c, int n)
 }
 
 static void
-trigram_granule(Builder *b, Stream *s, int g, const SiftColIn *c, int n, uint32 bpk)
+trigram_granule(Builder *b, Stream *s, int g, const SiftColIn *c, int n, uint32 bpk, bool is_explicit)
 {
 	int			nt;
 	uint32		nb;
 	uint8	   *blocks;
 
-	if (n < SIFT_SKIP_FILTER_MIN_ROWS || (nt = distinct_trigrams(b, c, n)) < 0)
+	if ((!is_explicit && n < SIFT_SKIP_FILTER_MIN_ROWS) || (nt = distinct_trigrams(b, c, n)) <= 0)
 		return;
 	nb = Min(SIFT_TRIGRAM_MAX_BLOCKS, sift_sbbf_nblocks(nt, bpk));
 	blocks = palloc0((uint64) nb * SIFT_SBBF_BLOCK_BYTES);
@@ -398,6 +402,7 @@ typedef struct Candidate
 	SiftSkipKind kind;
 	bool	   *want;			/* the granules the cheap summaries left */
 	uint32		weight;
+	bool		is_explicit;
 } Candidate;
 
 static void
@@ -415,6 +420,7 @@ filter_build(Builder *b, const SiftRows *rows, const int *gstart, const Candidat
 {
 	Stream	   *s = stream_new(b, cd->col, cd->kind, SIFT_SBBF_BPK);
 
+	s->is_explicit = cd->is_explicit;
 	for (int g = 0; g < b->ng; g++)
 	{
 		int			from = gstart[g],
@@ -425,9 +431,9 @@ filter_build(Builder *b, const SiftRows *rows, const int *gstart, const Candidat
 			continue;
 		slice = sift_colin_slice(&rows->cols[cd->col], from);
 		if (cd->kind == SIFT_SKIP_BLOOM_SB)
-			bloom_granule(b, s, g, &slice, n, bpk);
+			bloom_granule(b, s, g, &slice, n, bpk, cd->is_explicit);
 		else
-			trigram_granule(b, s, g, &slice, n, bpk);
+			trigram_granule(b, s, g, &slice, n, bpk, cd->is_explicit);
 	}
 	return s;
 }
@@ -452,7 +458,10 @@ filter_stream(Builder *b, const SiftRows *rows, const int *gstart, const Candida
 	}
 	if (s->data.len <= payload_budget && s->data.len > 0)
 	{
-		b->bytes += overhead + s->data.len;
+		if (cd->is_explicit)
+			b->explicit_bytes += overhead + s->data.len;
+		else
+			b->bytes += overhead + s->data.len;
 		stream_keep(b, s);
 	}
 	else
@@ -473,9 +482,11 @@ write_section(Builder *b, const bool *const *empty, SiftPartBuf *out)
 {
 	SiftSkipIndexHeader h = {.magic = SIFT_SKIP_MAGIC,.version = SIFT_SKIP_VERSION,.ngranules = b->ng};
 	const uint64 off_max = (uint64) sift_limit(skip_off_max, SIFT_SKIP_MAX_OFF);
-	const uint64 cap = Min(b->budget, off_max);
+	const uint64 auto_cap = Min(b->budget, off_max);
+	const uint64 exp_cap = Min(Max(b->budget, SIFT_AUX_EXPLICIT_SKIP_CAP), off_max);
 	uint64		at = sizeof(h) + (uint64) b->ns * sizeof(SiftSkipColDesc);
 	uint64		meta = MAXALIGN(((uint64) b->ng + 1) * sizeof(uint32) + b->ng);
+	uint64		auto_used = 0;
 	SiftSkipColDesc *desc = palloc0(b->ns * sizeof(SiftSkipColDesc));
 	SiftPartBuf body = {0};
 	int			kept = 0;
@@ -485,13 +496,21 @@ write_section(Builder *b, const bool *const *empty, SiftPartBuf *out)
 	{
 		Stream	   *s = b->s[i];
 		uint32		off = 0;
+		uint64		stream_bytes = meta + s->data.len;
 
-		if (at + body.len + meta + s->data.len > cap)
+		if (s->is_explicit)
+		{
+			if (at + body.len + stream_bytes > exp_cap)
+				continue;
+		}
+		else if (at + auto_used + stream_bytes > auto_cap || at + body.len + stream_bytes > off_max)
 			continue;
+		else
+			auto_used += stream_bytes;
 		for (int g = 0; g < b->ng; g++)
 			if (empty[s->col] != NULL && empty[s->col][g])
 				s->flags[g] = SIFT_SKIP_GRAN_EMPTY;
-		desc[kept++] = (SiftSkipColDesc) {.col = s->col,.kind = s->kind,.param = s->param,.meta_off = (uint32) (at + body.len),.data_off = (uint32) (at + body.len + meta)};
+		desc[kept++] = (SiftSkipColDesc) {.col = s->col,.kind = s->kind,.flags = s->is_explicit ? SIFT_SKIP_DESC_EXPLICIT : 0,.param = s->param,.meta_off = (uint32) (at + body.len),.data_off = (uint32) (at + body.len + meta)};
 		for (int g = 0; g <= b->ng; g++)
 		{
 			sift_part_buf_append(&body, &off, 4);
@@ -543,17 +562,33 @@ avg_len(const SiftColIn *col, int nrows)
 	return cnt ? bytes / cnt : 0;
 }
 
+static bool
+granule_all_null(const SiftColIn *c, int n)
+{
+	if (c->isnull == NULL)
+		return n == 0;
+	for (int r = 0; r < n; r++)
+		if (!c->isnull[r])
+			return false;
+	return true;
+}
+
 bool
 sift_skip_build(const SiftRows *rows, const int *gstart, int ng, const SiftDictEnc *const *dicts, const SiftColPromo *promos, const SiftAuxBudget *aux, SiftPartBuf *out)
 {
 	Builder		b = {.ng = ng,.budget = sift_aux_skip_budget(aux)};
+	const uint64 off_max = (uint64) sift_limit(skip_off_max, SIFT_SKIP_MAX_OFF);
+	const uint64 exp_cap = Min(Max(b.budget, SIFT_AUX_EXPLICIT_SKIP_CAP), off_max);
 	bool	  **empty = palloc0(Max(rows->ncols, 1) * sizeof(bool *));
 	Candidate  *cand = palloc(Max(rows->ncols, 1) * 2 * sizeof(Candidate));
 	int			ncand = 0;
 	uint64		weight = 0;
 	int			lead = rows->nsort > 0 ? rows->sort_cols[0] : -1;
+	bool		has_explicit = false;
 
-	if (b.budget == 0)
+	for (int c = 0; rows->skip_decl != NULL && c < rows->ncols; c++)
+		has_explicit |= rows->skip_decl[c] != 0;
+	if (b.budget == 0 && !has_explicit)
 		return false;
 	b.sidx = palloc(Max(rows->ncols, 1) * (SIFT_SKIP_NKINDS + 1) * sizeof(int));
 	memset(b.sidx, 0xFF, Max(rows->ncols, 1) * (SIFT_SKIP_NKINDS + 1) * sizeof(int));
@@ -563,12 +598,17 @@ sift_skip_build(const SiftRows *rows, const int *gstart, int ng, const SiftDictE
 	for (int c = 0; c < rows->ncols; c++)
 	{
 		const SiftColIn *col = &rows->cols[c];
+		const uint8 decl = rows->skip_decl != NULL ? rows->skip_decl[c] : 0;
+		const bool	exp_bloom = (decl & SIFT_SKIP_DECL_BLOOM) != 0;
+		const bool	exp_trigram = (decl & SIFT_SKIP_DECL_TRIGRAM) != 0;
 		bool	   *wide,
 				   *text;
-		bool small_dict;
-		SiftColIn coded;
+		bool		small_dict;
+		SiftColIn	coded;
 
 		if (!col_eligible(col))
+			continue;
+		if (b.budget == 0 && !exp_bloom && !exp_trigram)
 			continue;
 		wide = palloc0(ng);
 		text = palloc0(ng);
@@ -579,20 +619,36 @@ sift_skip_build(const SiftRows *rows, const int *gstart, int ng, const SiftDictE
 			coded.dcode = dicts[c]->row_codes;
 		for (int g = 0; g < ng; g++)
 		{
-			SiftColIn slice = sift_colin_slice(&coded, gstart[g]);
+			SiftColIn	slice = sift_colin_slice(&coded, gstart[g]);
 			int			n = gstart[g + 1] - gstart[g];
 
-			wide[g] = col->kind == SIFT_CELL_INT ? int_granule(&b, c, g, &slice, n, &empty[c][g]) :
-				str_granule(&b, c, g, &slice, n, dicts != NULL ? dicts[c] : NULL, &empty[c][g]);
-			text[g] = col->kind == SIFT_CELL_STR && !empty[c][g] && !small_dict;
+			if (b.budget > 0)
+				wide[g] = col->kind == SIFT_CELL_INT ? int_granule(&b, c, g, &slice, n, &empty[c][g]) :
+					str_granule(&b, c, g, &slice, n, dicts != NULL ? dicts[c] : NULL, &empty[c][g]);
+			else
+			{
+				empty[c][g] = granule_all_null(&slice, n);
+				wide[g] = !empty[c][g];
+			}
+			text[g] = col->kind == SIFT_CELL_STR && !empty[c][g] && (exp_trigram || !small_dict);
 		}
-		if ((c != lead || col->kind == SIFT_CELL_STR) && sift_aux_bloom_ok(aux, dicts != NULL && dicts[c] != NULL ? dicts[c]->n : UINT64_MAX))
+		if (exp_bloom)
+			cand[ncand++] = (Candidate) {.col = c,.kind = SIFT_SKIP_BLOOM_SB,.want = wide,.is_explicit = true};
+		else if (b.budget > 0 && (c != lead || col->kind == SIFT_CELL_STR) && sift_aux_bloom_ok(aux, dicts != NULL && dicts[c] != NULL ? dicts[c]->n : UINT64_MAX))
 			cand[ncand++] = (Candidate) {.col = c,.kind = SIFT_SKIP_BLOOM_SB,.want = wide};
-		if (col->kind == SIFT_CELL_STR && !small_dict && sift_aux_trigram_ok(aux, true, avg_len(col, rows->nrows), promos != NULL && promos[c].kind != SIFT_PROMO_NONE))
+		if (exp_trigram && col->kind == SIFT_CELL_STR)
+			cand[ncand++] = (Candidate) {.col = c,.kind = SIFT_SKIP_TRIGRAM_SB,.want = text,.is_explicit = true};
+		else if (b.budget > 0 && col->kind == SIFT_CELL_STR && !small_dict && sift_aux_trigram_ok(aux, true, avg_len(col, rows->nrows), promos != NULL && promos[c].kind != SIFT_PROMO_NONE))
 			cand[ncand++] = (Candidate) {.col = c,.kind = SIFT_SKIP_TRIGRAM_SB,.want = text};
 	}
 	for (int i = 0; i < ncand; i++)
 	{
+		if (cand[i].is_explicit)
+		{
+			for (int g = 0; g < ng; g++)
+				cand[i].weight += cand[i].want[g];
+			continue;
+		}
 		for (int g = 0; g < ng; g++)
 			cand[i].weight += cand[i].want[g] && gstart[g + 1] - gstart[g] >= SIFT_SKIP_FILTER_MIN_ROWS;
 		weight += cand[i].weight;
@@ -603,12 +659,23 @@ sift_skip_build(const SiftRows *rows, const int *gstart, int ng, const SiftDictE
 		b.bytes = sizeof(SiftSkipIndexHeader);
 		for (int i = 0; i < b.ns; i++)
 			b.bytes += sizeof(SiftSkipColDesc) + meta + b.s[i]->data.len;
+		b.explicit_bytes = sizeof(SiftSkipIndexHeader);
+	}
+	/* User-declared skip_index columns are built first, exempt from the 0.5-1% auto-budget cap. */
+	for (int i = 0; i < ncand; i++)
+	{
+		if (!cand[i].is_explicit || cand[i].weight == 0)
+			continue;
+		if (b.explicit_bytes < exp_cap)
+			filter_stream(&b, rows, gstart, &cand[i], exp_cap - b.explicit_bytes);
 	}
 	for (int pass = 0; pass < 3; pass++)
 		for (int i = 0; i < ncand; i++)
 		{
 			bool		str = rows->cols[cand[i].col].kind == SIFT_CELL_STR;
 
+			if (cand[i].is_explicit)
+				continue;
 			if (pass == 0 ? (str && cand[i].kind == SIFT_SKIP_BLOOM_SB) : pass == 1 ? (str && cand[i].kind == SIFT_SKIP_TRIGRAM_SB) : !str)
 			{
 				if (cand[i].weight == 0)

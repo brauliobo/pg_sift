@@ -43,26 +43,6 @@
 #include "table/f2/col_delta/col_delta.h"
 #include "table/f2/tbl.h"
 
-/* ---- the predicates on the stored values ---- */
-
-static Verdict
-row_verdict(const SiftStorePart *p, int r)
-{
-	const SiftStoreScan *s = p->s;
-	Verdict		all = V_YES;
-
-	for (int k = 0; k < s->o->npreds; k++)
-	{
-		const SiftColPred *pr = &s->o->preds[k];
-		Verdict		v = sift_f2_pred_row(&s->store->schema->cols[pr->col], pr, &s->psets[k], &p->r->views[pr->col], r);
-
-		if (v == V_NO)
-			return V_NO;
-		all = v == V_MAYBE && !(s->o->ext_recheck && pr->op == SIFT_COLOP_IIN) ? V_MAYBE : all;
-	}
-	return all;
-}
-
 /* ---- the rows of a granule: what each host shows to the snapshot ---- */
 
 static bool
@@ -113,76 +93,92 @@ in_bridge(const SiftTidBridge *br, uint64 tid)
 	return sift_tidbridge_probe_tid(br, tid, &score) != SIFT_TIDPROBE_NO;
 }
 
-static bool
-select_candidates(const SiftStorePart *p, int n, uint64 *candidates)
-{
-	const SiftStoreScan *s = p->s;
-	bool		exact = s->o->npreds == 0;
-
-	if (s->o->snap->snapshot_type != SNAPSHOT_MVCC || s->tvis.serializable)
-		return exact;
-	exact = true;
-	for (int k = 0; k < s->o->npreds; k++)
-	{
-		const SiftColPred *pr = &s->o->preds[k];
-
-		exact &= sift_f2_pred_int_refuse(&s->store->schema->cols[pr->col], pr, &p->r->views[pr->col], n, candidates);
-	}
-	return exact;
-}
-
 /* the rows of the loaded granule as a batch; false when no row is left */
 static bool
 granule_batch(SiftStorePart *p, SiftF2Batch *b)
 {
 	const SiftStoreScan *s = p->s;
-	int			n = p->r->gb->nrows;
-	int			any = 0;
-	uint64		candidates[SIFT_DV_MASK_WORDS];
-	uint64		keep[SIFT_DV_MASK_WORDS];
-	bool		exact;
+	SiftPartRead *r = p->r;
+	const int	n = r->gb->nrows;
+	uint64		candidates[SIFT_DV_MASK_WORDS],
+				keep[SIFT_DV_MASK_WORDS];
+	uint16		sparse_rows[SIFT_POINT_ROWS_MAX];
+	bool		need_tids_early,
+				pdel_checked = false,
+				any_undecided = false;
+	uint32		live = 0;
+	int			any = 0,
+				nsparse;
 
-	p->r->tids = sift_f2_gbuf_tids(p->r->gb);
-	memset(p->r->live, 0, sizeof(p->r->live));
-	memset(p->r->maybe, 0, sizeof(p->r->maybe));
-	if (s->vis->granule != NULL)
-		s->vis->granule(p);
-	for (int w = 0; w * 64 < n; w++)
-		candidates[w] = ~UINT64CONST(0) >> (64 - Min(n - w * 64, 64));
-	sift_scan_mask_intersect(p->r->row_mask, candidates, n);
-	for (int w = 0; w * 64 < n; w++)
-		for (uint64 bits = candidates[w]; bits != 0; bits &= bits - 1)
+	memset(r->live, 0, sizeof(r->live));
+	memset(r->maybe, 0, sizeof(r->maybe));
+	if (!sift_store_init_point_cands(p, n, candidates))
+		return false;
+	sift_scan_mask_intersect(r->row_mask, candidates, n);
+	if (sift_scan_mask_empty(candidates, n))
+		return false;
+
+	need_tids_early = s->o->bridge != NULL || (s->vis == &table_vis && (s->tvis.serializable || s->o->snap->snapshot_type != SNAPSHOT_MVCC));
+	if (s->vis == &table_vis && !need_tids_early)
+	{
+		uint64		vis[SIFT_DV_MASK_WORDS];
+
+		sift_tbl_f2_vis_granule(&p->s->tvis, r->gb, NULL, vis);
+		for (int w = 0; w * 64 < n; w++)
+			candidates[w] &= vis[w];
+	}
+	else
+	{
+		if (s->vis->granule != NULL)
+			s->vis->granule(p);
+		if (s->vis != &table_vis && !need_tids_early)
 		{
-			const int	r = w * 64 + pg_rightmost_one_pos64(bits);
-
-			if (!s->vis->row(p, (uint16) r) || (s->o->bridge != NULL && !in_bridge(s->o->bridge, p->r->tids[r])))
-				candidates[w] &= ~(UINT64CONST(1) << (r & 63));
+			for (int w = 0; r->any_dead && w * 64 < n; w++)
+				candidates[w] &= ~r->dead[w];
 		}
+		else
+		{
+			sift_store_ensure_want_chunks(p, NULL, true);
+			r->tids = sift_f2_gbuf_tids(r->gb);
+			for (int w = 0; w * 64 < n; w++)
+				for (uint64 bits = candidates[w]; bits != 0; bits &= bits - 1)
+				{
+					const int	row = w * 64 + pg_rightmost_one_pos64(bits);
+
+					if (!s->vis->row(p, (uint16) row) || (s->o->bridge != NULL && !in_bridge(s->o->bridge, r->tids[row])))
+						candidates[w] &= ~(UINT64CONST(1) << (row & 63));
+				}
+			pdel_checked = true;
+		}
+	}
 	if (sift_scan_mask_empty(candidates, n))
 		return false;
 	if (s->o->npreds > 0)
-		sift_store_scan_load_views(p, s->pred_want, candidates);
-	exact = select_candidates(p, n, candidates);
+	{
+		if ((live = sift_store_filter_chunks(p, r->gb->granule_id, candidates)) == 0)
+			return false;
+		for (int k = 0; k < s->o->npreds; k++)
+			any_undecided |= !r->decided[k];
+	}
+	else
+		live = sift_lf_count(candidates, (uint32) n);
+	if (!any_undecided)
+		for (int w = 0; w * 64 < n; w++)
+			r->live[w] = candidates[w];
+	else
+		sift_store_eval_undecided(p, n, live, candidates);
+	if (!pdel_checked)
+		sift_store_filter_deferred_pdel(p, n, s->vis == &table_vis);
 	for (int w = 0; w * 64 < n; w++)
-		for (uint64 bits = candidates[w]; bits != 0; bits &= bits - 1)
-		{
-			const int	r = w * 64 + pg_rightmost_one_pos64(bits);
-			Verdict		v = exact ? V_YES : row_verdict(p, r);
-
-			if (v == V_MAYBE && !s->o->emit_maybe)
-				ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("a qual of the aggregate cannot be decided on the stored values"),
-								errhint("Run the statement with sift.enable_agg = off: the heap decides such a qual.")));
-			p->r->live[w] |= (uint64) (v == V_YES) << (r & 63);
-			p->r->maybe[w] |= (uint64) (v == V_MAYBE) << (r & 63);
-			any += v != V_NO;
-		}
+		any += pg_popcount64(keep[w] = r->live[w] | r->maybe[w]);
 	if (any == 0)
 		return false;
-	for (int w = 0; w * 64 < n; w++)
-		keep[w] = p->r->live[w] | p->r->maybe[w];
-	sift_store_scan_load_views(p, s->want, keep);
+	sift_store_ensure_want_chunks(p, s->out_want, true);
+	r->tids = sift_f2_gbuf_tids(r->gb);
+	nsparse = sift_store_extract_sparse_rows(keep, (uint32) any, n, sparse_rows);
+	sift_store_scan_load_views(p, s->out_want, keep, nsparse > 0 ? sparse_rows : NULL, nsparse);
 	sift_store_scan_refuse_unsure(p);
-	*b = (SiftF2Batch) {.views = p->r->views,.tid = p->r->tids,.live = p->r->live,.maybe = p->r->maybe,.n = n};
+	*b = (SiftF2Batch) {.views = r->views,.tid = r->tids,.live = r->live,.maybe = r->maybe,.n = n};
 	return true;
 }
 
@@ -297,6 +293,8 @@ part_open_pin(SiftStorePart *p)
 	p->r->nspans = sift_f2_granule_spans(s->o->rel, p->pin->part, &s->f, &s->ks, &s->plan, &p->r->spans, p->cx);
 	p->r->g = p->r->nspans > 0 ? p->r->spans.items[0][0] : 0;
 	sift_store_scan_init_phys(p);
+	if (!sift_store_filter_part_init(p))
+		p->r->nspans = 0;
 	if (s->o->bound != NULL)
 		part_order_granules(p);
 	p->started = true;
@@ -392,7 +390,19 @@ part_next_granule_id(SiftStorePart *p, uint32 *g)
 	}
 	while (p->r->span < p->r->nspans)
 	{
-		if (p->r->g < p->r->spans.items[p->r->span][1])
+		if (p->r->has_cands)
+		{
+			uint32		cand_g = sift_point_cands_next(&p->r->cands, p->r->g);
+
+			if (cand_g < p->r->spans.items[p->r->span][1])
+			{
+				p->r->g = cand_g + 1;
+				*g = cand_g;
+				return true;
+			}
+			p->r->g = p->r->spans.items[p->r->span][1];
+		}
+		else if (p->r->g < p->r->spans.items[p->r->span][1])
 		{
 			*g = p->r->g++;
 			return true;
@@ -456,43 +466,15 @@ sift_f2_store_zones_exclude(Relation rel, const SiftF2Store *store, struct SiftF
 	return false;
 }
 
-/* Column deltas patch granule g: a table's scan asks its deltas, any other scan takes every granule of a part with deltas as patched */
-static bool
-granule_patched(const SiftStorePart *p, uint32 g, uint64 attrs)
-{
-	const SiftColDeltaGranMap *patches;
-
-	if (p->s->delta == NULL)
-		return (p->e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
-	patches = sift_col_delta_scan_granule(p->s->delta, p->e, p->pin, g);
-	return patches != NULL && (patches->attnum_bloom & attrs) != 0;
-}
-
-/* No row of granule g passes a predicate of the scan, by the zones: a patched granule keeps none that holds for it */
-static bool
-zones_exclude(const SiftStorePart *p, uint32 g)
-{
-	const SiftStoreScan *s = p->s;
-	int			nexc;
-	const SiftVariantExcSummary *exc;
-
-	if ((s->o->npreds == 0 && s->o->nzones == 0) || granule_patched(p, g, UINT64_MAX))
-		return false;
-	exc = sift_f2_pin_exc(s->o->rel, p->pin, &nexc);
-	for (int i = 0; i < s->o->nzones; i++)
-		if (!sift_f2_zone_admits(s->o->rel, s->store->schema, p->pin, &s->o->zones[i], g, p->pin->gdir[g].nrows, exc, nexc, p->r->phys))
-			return true;
-	return sift_f2_store_zones_exclude(s->o->rel, s->store, p->pin, s->o->preds, s->o->npreds, g, s->psets);
-}
-
-/* Only a patch to the first sort column can move a row past its zone's bound */
 static bool
 bound_excludes(const SiftStorePart *p, uint32 g)
 {
 	const SiftStoreScanOpts *o = p->s->o;
-	int			leaf, nexc;
+	int			leaf,
+				nexc;
 	const SiftZone *zones;
 	const SiftVariantExcSummary *exc;
+	const SiftColDeltaGranMap *patches;
 
 	if (o->bound == NULL || !o->bound->active)
 		return false;
@@ -500,43 +482,37 @@ bound_excludes(const SiftStorePart *p, uint32 g)
 	if (leaf < 0 || (zones = sift_f2_pin_zones(o->rel, p->pin, leaf)) == NULL)
 		return false;
 	exc = sift_f2_pin_exc(o->rel, p->pin, &nexc);
-	return sift_f2_bound_excludes(o->bound, &zones[g], sift_f2_exc_has(exc, nexc, g, leaf)) &&
-		!granule_patched(p, g, sift_cd_att_bit(p->s->store->leaf_attno[o->bound_leaf]));
-}
-
-/* The granule in the counts of the scan: ruled out by its zones, or read */
-static void
-count_granule(const SiftStoreScan *s, bool pruned)
-{
-	if (s->o->grans == NULL || s->replaying)
-		return;
-	if (pruned)
-		s->o->grans->pruned_zone++;
-	else
-		s->o->grans->scanned++;
+	if (!sift_f2_bound_excludes(o->bound, &zones[g], sift_f2_exc_has(exc, nexc, g, leaf)))
+		return false;
+	if (p->s->delta == NULL && (p->e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
+		return false;
+	patches = p->s->delta != NULL ? sift_col_delta_scan_granule(p->s->delta, p->e, p->pin, g) : NULL;
+	return patches == NULL || (patches->attnum_bloom & sift_cd_att_bit(p->s->store->leaf_attno[o->bound_leaf])) == 0;
 }
 
 static bool
 granule_load(SiftStorePart *p, uint32 g)
 {
 	const SiftStoreScan *s = p->s;
-	bool		pruned;
 	const SiftScanRowMask *filter = s->o->row_mask;
 	const uint64 *mask = filter != NULL ? filter->rows(filter->arg, p->d->part_gen, g) : NULL;
+	SiftStorePrune pr;
+
 	p->r->row_mask = mask;
-	if (mask != NULL && sift_scan_mask_empty(mask, p->pin->gdir[g].nrows))
+	if ((mask != NULL && sift_scan_mask_empty(mask, p->pin->gdir[g].nrows)) || bound_excludes(p, g))
 		return false;
-	if (bound_excludes(p, g))
+	pr = sift_store_granule_prune(p, g, true, p->r->decided, p->r->exceptions);
+	if (pr != SIFT_STORE_PRUNE_KEEP)
 		return false;
-	pruned = zones_exclude(p, g);
-	if (!pruned && mask == NULL && granule_answered(p, g))
+	if (s->o->npreds > 0)
+		memcpy(s->offer_decided, p->r->decided, s->o->npreds);
+	if (mask == NULL && granule_answered(p, g))
 		return false;
-	count_granule(s, pruned);
-	if (pruned)
-		return false;
+	if (s->o->grans != NULL && !s->replaying)
+		s->o->grans->scanned++;
 	if (mask == NULL && part_handed_over(p, g))
 		return false;
-	p->r->gb = sift_f2_gbuf_load_cols(s->o->rel, s->store, p->pin, g, p->r->phys_want);
+	p->r->gb = sift_f2_gbuf_open_sliced(s->o->rel, s->store, p->pin, g);
 	if (s->delta != NULL)
 		sift_col_delta_scan_attach(s->delta, p->e, p->r->gb);
 	return true;
@@ -552,7 +528,7 @@ part_load_granule(SiftStorePart *p)
 	while (p->r != NULL && part_next_granule_id(p, &g))
 	{
 		if (p->r->order == NULL && (p->r->pf_span < p->r->span || (p->r->pf_span == p->r->span && g >= p->r->pf_g)))
-			sift_store_prefetch_window(p);
+			sift_store_prefetch_window(p, g);
 		if (granule_wanted(p, g) && granule_load(p, g))
 			return true;
 	}
@@ -616,6 +592,7 @@ part_replay(void *arg, const void *host, SiftF2PartPin *pin, uint32 g)
 	part_read_begin(p);
 	p->pin = sift_f2_pin_open(s->o->rel, s->store, &pin->desc, pin->part_id);
 	sift_store_scan_init_phys(p);
+	(void) sift_store_filter_part_init(p);
 	p->r->nspans = 1;
 	p->r->spans.items = p->r->spans.local;
 	p->r->spans.items[0][0] = p->r->g = g;
@@ -752,10 +729,14 @@ sift_f2_store_scan_open(const SiftStoreScanOpts *o)
 	s->vis = table ? &table_vis : &index_vis;
 	s->f = sift_f2_store_rel(o->store);
 	s->want = MemoryContextAllocZero(cx, sizeof(bool) * o->store->ncols);
+	s->out_want = MemoryContextAllocZero(cx, sizeof(bool) * o->store->ncols);
 	s->pred_want = MemoryContextAllocZero(cx, sizeof(bool) * o->store->ncols);
 	s->psets = sift_f2_pred_sets_new(cx, o->npreds);
 	for (int i = 0; i < o->nleaves; i++)
+	{
+		s->out_want[o->leaves[i]] = true;
 		s->want[o->leaves[i]] = true;
+	}
 	for (int k = 0; k < o->npreds; k++)
 	{
 		const int nl = sift_f2_pred_nleaves(o->store->schema->cols, &o->preds[k]);
@@ -763,6 +744,7 @@ sift_f2_store_scan_open(const SiftStoreScanOpts *o)
 		memset(&s->pred_want[o->preds[k].col], true, nl);
 		memset(&s->want[o->preds[k].col], true, nl);
 	}
+	sift_store_filter_compile(s);
 	s->check_cols = MemoryContextAlloc(cx, sizeof(int) * Max(o->store->ncols, 1));
 	for (int leaf = 0; leaf < o->store->ncols && table; leaf++)
 		if (s->want[leaf] && !(o->nan_leaves != NULL && o->nan_leaves[leaf]) && o->store->schema->cols[leaf].parent < 0 && o->store->schema->cols[leaf].kind != SIFT_COLK_GROUP)
@@ -968,6 +950,11 @@ morsel_part(SiftStoreScan *s, const SiftParPartRef *ref)
 	part_read_begin(m->part);
 	m->part->pin = sift_f2_pin_open(s->o->rel, s->store, &m->d, (uint32) m->e.part_id);
 	sift_store_scan_init_phys(m->part);
+	if (!sift_store_filter_part_init(m->part))
+	{
+		m->part->r->nspans = 0;
+		m->part->r->part_pruned = true;
+	}
 	return m->part;
 }
 
@@ -978,6 +965,11 @@ sift_f2_store_scan_morsel(SiftStoreScan *s, const SiftParPartRef *ref, uint32 fi
 	SiftStorePart *p = morsel_part(s, ref);
 	SiftF2Batch b;
 
+	if (p->r->part_pruned)
+	{
+		MemoryContextSwitchTo(old);
+		return;
+	}
 	sift_store_prefetch_morsel(p, ref->g_base + first, ref->g_base + first + n);
 	for (uint32 g = ref->g_base + first; g < ref->g_base + first + n; g++)
 	{

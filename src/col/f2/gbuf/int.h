@@ -14,6 +14,9 @@
 #include "col/f2/gbuf/gbuf.h"
 #include "col/f2/store/store.h"
 
+/* Reads the header (and optional wanted chunks) of a granule into per-column slices in gb->cx without monolithic gd->data_len allocation. */
+extern void sift_f2_gbuf_init_sliced(Relation rel, SiftF2GranuleBuf *gb, const bool *want, bool load_chunks);
+
 /* Registers the invalidator once (sift_f2_invalidator_register): it calls f2_gbuf_invalidate_pins and f2_locate_invalidate for the relations the hash value names (0: every one) */
 extern void f2_gbuf_register_invalidation(void);
 

@@ -40,6 +40,9 @@ typedef enum SiftSkipKind
 } SiftSkipKind;
 
 #define SIFT_SKIP_NKINDS		5
+#define SIFT_SKIP_DECL_BLOOM	UINT8_C(1)
+#define SIFT_SKIP_DECL_TRIGRAM	UINT8_C(2)
+#define SIFT_SKIP_DESC_EXPLICIT	UINT8_C(1)	/* SiftSkipColDesc.flags: user-declared via skip_index DDL, exempt from auto-budget cap across joins */
 #define SIFT_SKIP_EXACT_MAX		16
 #define SIFT_SKIP_DICT_MAX		512
 #define SIFT_SKIP_SPAN			64
