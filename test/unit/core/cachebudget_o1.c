@@ -110,6 +110,54 @@ fake_delete_ctx(MemoryContext cx)
 }
 
 static void
+fake_reset_ctx(MemoryContext cx)
+{
+	while (cx->reset_cbs != NULL)
+	{
+		MemoryContextCallback *cb = cx->reset_cbs;
+
+		cx->reset_cbs = cb->next;
+		cb->func(cb->arg);
+	}
+	while (cx->firstchild != NULL)
+		fake_delete_ctx(cx->firstchild);
+	cx->mem_allocated = 1024;
+}
+
+typedef struct FakeChunk
+{
+	MemoryContext cx;
+	Size		sz;
+} FakeChunk;
+
+static FakeChunk *
+fake_chunk_alloc(MemoryContext cx, Size sz)
+{
+	FakeChunk  *ch = malloc(sizeof(FakeChunk));
+
+	SIFT_CHECK(ch != NULL);
+	ch->cx = cx;
+	ch->sz = sz;
+	cx->mem_allocated += sz;
+	return ch;
+}
+
+static MemoryContext
+fake_chunk_context(void *ptr)
+{
+	return ((FakeChunk *) ptr)->cx;
+}
+
+static void
+fake_chunk_free(void *ptr)
+{
+	FakeChunk  *ch = ptr;
+
+	ch->cx->mem_allocated = ch->cx->mem_allocated > ch->sz ? ch->cx->mem_allocated - ch->sz : 0;
+	free(ch);
+}
+
+static void
 fake_register_cb(MemoryContext cx, MemoryContextCallback *cb)
 {
 	cb->next = cx->reset_cbs;
@@ -148,6 +196,8 @@ fake_mcxt_alloc_zero(MemoryContext cx, Size n)
 #define MemoryContextRegisterResetCallback fake_register_cb
 #define MemoryContextMemAllocated fake_mem_allocated
 #define MemoryContextAllocZero fake_mcxt_alloc_zero
+#define GetMemoryChunkContext fake_chunk_context
+#define pfree fake_chunk_free
 #define sift_cache_delete_context unit_sift_cache_delete_context
 #define sift_cache_free unit_sift_cache_free
 
@@ -159,6 +209,8 @@ fake_mcxt_alloc_zero(MemoryContext cx, Size n)
 #undef MemoryContextRegisterResetCallback
 #undef MemoryContextMemAllocated
 #undef MemoryContextAllocZero
+#undef GetMemoryChunkContext
+#undef pfree
 
 void *guc_malloc(int elevel, size_t size) { (void) elevel; return malloc(size); }
 void sift_xact_callback(XactCallback cb, void *arg) {}
@@ -351,11 +403,179 @@ test_auto_cap_and_explicit_override(void)
 	free(extra);
 }
 
+static void
+test_reset_and_post_track_pfree_drift(void)
+{
+	MemoryContext cont = sift_cache_create_context("reset_container");
+	MemoryContext e1 = fake_create_ctx(TopMemoryContext, "reset_entry", 0, 4096, 65536);
+	MemoryContext e2 = fake_create_ctx(TopMemoryContext, "pfree_entry", 0, 4096, 65536);
+	MemoryContext child;
+	FakeChunk  *ch1,
+			   *ch2;
+
+	root_tree_walks = 0;
+	sift_cache_adopt_in(e1, cont);
+	sift_cache_adopt_in(e2, cont);
+	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
+				"setup drift: tracked=%zu actual=%zu", sift_cache_total_bytes(), ground_truth_bytes(watched_root));
+
+	/* Post-track growth followed by sift_cache_free must resync without undercounting te->accounted. */
+	ch1 = fake_chunk_alloc(e2, 8192);
+	ch2 = fake_chunk_alloc(e2, 8192);
+	sift_cache_free(ch1);
+	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
+				"post-track pfree drift: tracked=%zu actual=%zu", sift_cache_total_bytes(), ground_truth_bytes(watched_root));
+	sift_cache_free(ch2);
+	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
+				"second post-track pfree drift: tracked=%zu actual=%zu", sift_cache_total_bytes(), ground_truth_bytes(watched_root));
+
+	/* Post-track grandchild attach followed by sift_cache_delete_context must not corrupt ancestor accounted bytes. */
+	child = fake_create_ctx(e2, "post_track_grandchild", 0, 16384, 65536);
+	sift_cache_delete_context(child);
+	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
+				"post-track grandchild delete drift: tracked=%zu actual=%zu", sift_cache_total_bytes(), ground_truth_bytes(watched_root));
+
+	/* MemoryContextReset on a tracked entry preserves its keeper block and re-arms tracking. */
+	e1->mem_allocated += 12288;
+	fake_reset_ctx(e1);
+	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
+				"after entry reset: tracked=%zu actual=%zu", sift_cache_total_bytes(), ground_truth_bytes(watched_root));
+	e1->mem_allocated += 8192;
+	sift_cache_resync_context(e1);
+	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
+				"after post-reset entry growth: tracked=%zu actual=%zu", sift_cache_total_bytes(), ground_truth_bytes(watched_root));
+
+	/* MemoryContextReset on a tracked container must NOT drop the container or lose future allocations/children. */
+	cont->mem_allocated += 8192;
+	(void) sift_cache_total_bytes();
+	fake_reset_ctx(cont);
+	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
+				"after container reset: tracked=%zu actual=%zu", sift_cache_total_bytes(), ground_truth_bytes(watched_root));
+	cont->mem_allocated += 4096;
+	e1 = fake_create_ctx(TopMemoryContext, "post_reset_child", 0, 8192, 65536);
+	sift_cache_adopt_in(e1, cont);
+	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
+				"after adopt into reset container: tracked=%zu actual=%zu", sift_cache_total_bytes(), ground_truth_bytes(watched_root));
+	SIFT_CHECKF(root_tree_walks == 0, "reset/pfree checks performed %llu full walks", (unsigned long long) root_tree_walks);
+
+	sift_cache_delete_context(cont);
+	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
+				"after reset_container delete: tracked=%zu actual=%zu", sift_cache_total_bytes(), ground_truth_bytes(watched_root));
+}
+
+static void
+test_reparenting_accounting(void)
+{
+	MemoryContext c1 = sift_cache_create_context("reparent_c1");
+	MemoryContext c2 = sift_cache_create_context("reparent_c2");
+	MemoryContext e1 = fake_create_ctx(TopMemoryContext, "rp_e1", 0, 4096, 65536);
+	MemoryContext e2 = fake_create_ctx(TopMemoryContext, "rp_e2", 0, 8192, 65536);
+	MemoryContext e3 = fake_create_ctx(TopMemoryContext, "rp_e3", 0, 6144, 65536);
+	MemoryContext e4 = fake_create_ctx(TopMemoryContext, "rp_e4", 0, 5120, 65536);
+	MemoryContext gc = fake_create_ctx(TopMemoryContext, "rp_gc", 0, 3072, 65536);
+
+	root_tree_walks = 0;
+	sift_cache_adopt_in(e1, c1);
+	sift_cache_adopt_in(e2, c1);	/* e2 is c1->last_head */
+	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
+				"reparent setup: tracked=%zu actual=%zu", sift_cache_total_bytes(), ground_truth_bytes(watched_root));
+
+	/* Move last_head e2 from c1 -> c2 with in-place growth, then add a new child to c1. */
+	e2->mem_allocated += 4096;
+	sift_cache_adopt_in(e2, c2);
+	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
+				"after c1->c2 reparent: tracked=%zu actual=%zu", sift_cache_total_bytes(), ground_truth_bytes(watched_root));
+	sift_cache_adopt_in(e3, c1);
+	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
+				"after new child in c1: tracked=%zu actual=%zu", sift_cache_total_bytes(), ground_truth_bytes(watched_root));
+
+	/* Reparent tracked entry out of budget via sift_cache_adopt_in, then back in, then out and delete. */
+	sift_cache_adopt_in(e2, TopMemoryContext);
+	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
+				"after adopt out of budget: tracked=%zu actual=%zu", sift_cache_total_bytes(), ground_truth_bytes(watched_root));
+	sift_cache_adopt_in(e2, c2);
+	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
+				"after re-adopt back into c2: tracked=%zu actual=%zu", sift_cache_total_bytes(), ground_truth_bytes(watched_root));
+	sift_cache_adopt_in(e2, TopMemoryContext);
+	fake_delete_ctx(e2);
+	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
+				"after delete of detached entry: tracked=%zu actual=%zu", sift_cache_total_bytes(), ground_truth_bytes(watched_root));
+
+	/* Reparent grandchild into tracked entry e1 and then out to c2. */
+	sift_cache_adopt_in(gc, e1);
+	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
+				"after adopt grandchild into entry: tracked=%zu actual=%zu", sift_cache_total_bytes(), ground_truth_bytes(watched_root));
+	sift_cache_adopt_in(gc, c2);
+	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
+				"after move grandchild to c2: tracked=%zu actual=%zu", sift_cache_total_bytes(), ground_truth_bytes(watched_root));
+
+	/* Raw MemoryContextSetParent out of budget (both last_head and non-last_head). */
+	sift_cache_adopt_in(e4, c1);	/* e4 is now c1->last_head */
+	fake_set_parent(e4, TopMemoryContext);
+	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
+				"after raw reparent of last_head out: tracked=%zu actual=%zu", sift_cache_total_bytes(), ground_truth_bytes(watched_root));
+	fake_set_parent(e1, TopMemoryContext);
+	cache_reconcile();
+	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
+				"after raw reparent of mid-list entry + reconcile: tracked=%zu actual=%zu", sift_cache_total_bytes(), ground_truth_bytes(watched_root));
+	fake_delete_ctx(e4);
+	fake_delete_ctx(e1);
+	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
+				"after deleting raw-reparented entries: tracked=%zu actual=%zu", sift_cache_total_bytes(), ground_truth_bytes(watched_root));
+	SIFT_CHECKF(root_tree_walks == 0, "reparent checks performed %llu full walks", (unsigned long long) root_tree_walks);
+
+	sift_cache_delete_context(c1);
+	sift_cache_delete_context(c2);
+	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
+				"after reparent cleanup: tracked=%zu actual=%zu", sift_cache_total_bytes(), ground_truth_bytes(watched_root));
+}
+
+static void
+test_container_overflow_past_cap(void)
+{
+	const int	total = CACHE_MAX_CONTAINERS + 24;
+	MemoryContext extra[CACHE_MAX_CONTAINERS + 24];
+	MemoryContext child_a,
+				  child_b;
+
+	root_tree_walks = 0;
+	for (int i = 0; i < total; i++)
+		extra[i] = sift_cache_create_context("overflow_cont");
+	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
+				"after %d containers: tracked=%zu actual=%zu", total, sift_cache_total_bytes(), ground_truth_bytes(watched_root));
+
+	/* Adopt entries into overflow containers past CACHE_MAX_CONTAINERS (64). */
+	child_a = fake_create_ctx(TopMemoryContext, "ovf_child_a", 0, 12288, 65536);
+	child_b = fake_create_ctx(TopMemoryContext, "ovf_child_b", 0, 16384, 65536);
+	sift_cache_adopt_in(child_a, extra[CACHE_MAX_CONTAINERS + 5]);
+	sift_cache_adopt_in(child_b, extra[total - 1]);
+	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
+				"after overflow adopt: tracked=%zu actual=%zu", sift_cache_total_bytes(), ground_truth_bytes(watched_root));
+
+	/* Reset an overflow container and verify it stays tracked for future children. */
+	fake_reset_ctx(extra[CACHE_MAX_CONTAINERS + 5]);
+	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
+				"after overflow container reset: tracked=%zu actual=%zu", sift_cache_total_bytes(), ground_truth_bytes(watched_root));
+	child_a = fake_create_ctx(TopMemoryContext, "ovf_child_post_reset", 0, 8192, 65536);
+	sift_cache_adopt_in(child_a, extra[CACHE_MAX_CONTAINERS + 5]);
+	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
+				"after overflow post-reset adopt: tracked=%zu actual=%zu", sift_cache_total_bytes(), ground_truth_bytes(watched_root));
+	SIFT_CHECKF(root_tree_walks == 0, "overflow container checks performed %llu full walks", (unsigned long long) root_tree_walks);
+
+	for (int i = 0; i < total; i++)
+		sift_cache_delete_context(extra[i]);
+	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
+				"after deleting all %d containers: tracked=%zu actual=%zu", total, sift_cache_total_bytes(), ground_truth_bytes(watched_root));
+}
+
 int
 main(void)
 {
 	test_o1_churn_and_zero_drift();
 	test_adopt_in_and_resync();
+	test_reset_and_post_track_pfree_drift();
+	test_reparenting_accounting();
+	test_container_overflow_past_cap();
 	test_auto_cap_and_explicit_override();
 	return sift_check_summary();
 }
