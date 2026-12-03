@@ -91,7 +91,7 @@ check(void)
 
 		if ((uint32) i >= ntouched || ++seen > ntouched)
 			fail("the list leaves the array");
-		if (!is_touched(&k, GetCurrentTransactionId()))
+		if (touched_at(&k, GetCurrentTransactionId()) < 0)
 			fail("an entry of the list is not found by its key");
 		if (ixcap != 0 && touched_ix[ix_slot_of((uint32) i)] != (uint32) i + 1)
 			fail("an entry is not at its slot");
@@ -129,8 +129,8 @@ run(uint32 rows, bool model)
 		{
 			SiftRowLockKey k = sift_touched_at(at).key;
 
-			sift_touched_forget(&k);
-			if (is_touched(&k, GetCurrentTransactionId()))
+			sift_touched_forget(&k, GetCurrentTransactionId());
+			if (touched_at(&k, GetCurrentTransactionId()) >= 0)
 				fail("a forgotten row is still held");
 		}
 		else
@@ -140,7 +140,7 @@ run(uint32 rows, bool model)
 			moved = sift_touched_remove(at);
 			(void) next;
 			(void) moved;
-			if (is_touched(&k, GetCurrentTransactionId()))
+			if (touched_at(&k, GetCurrentTransactionId()) >= 0)
 				fail("a removed row is still held");
 		}
 		ops++;

@@ -152,7 +152,16 @@ extern int	sift_term_encode_field(char *dst, int field, const char *word, int n)
 extern void sift_analyze_validate_fields(const char *names);
 
 /* The next name of a list of field names, its length in *len; *s starts at the list (NULL for an empty one) and moves past the name and its comma */
-extern bool sift_fields_next(const char **s, const char **name, int *len);
+static inline bool
+sift_fields_next(const char **s, const char **name, int *len)
+{
+	if (*s == NULL)
+		return false;
+	*name = *s;
+	*len = strcspn(*s, ",");
+	*s = (*s)[*len] ? *s + *len + 1 : NULL;
+	return true;
+}
 
 /* Default config: folding on, no stemming */
 extern void sift_analyzer_config_default(SiftAnalyzerConfig *cfg);
