@@ -61,11 +61,11 @@ typedef struct SiftScopeMeta SiftScopeMeta;
 #define SIFT_SCOPE_INLINE_SCAN		(UINT32_MAX - 1U)
 #define SIFT_SCOPE_MIN_SLICE_ROWS	32
 
-/* The rows a key must own in a granule of nrows for its slice to be stored: the floor, or a sixteenth of a large granule, so that a granule of 8192 rows keeps no slice under 512 */
+/* The rows a key must own in a granule of nrows for its slice to be stored: the floor on small granules (<= 512 rows), or a quarter of a large granule (at most 3 slices per 8192-row granule) */
 static inline uint32
 sift_scope_min_slice_rows(uint32 nrows)
 {
-	return Max(SIFT_SCOPE_MIN_SLICE_ROWS, nrows / 16);
+	return nrows <= 512 ? SIFT_SCOPE_MIN_SLICE_ROWS : Max(SIFT_SCOPE_MIN_SLICE_ROWS, nrows / 4);
 }
 #define SIFT_SCOPE_REF_SLICED(id)	((id) < SIFT_SCOPE_INLINE_SCAN)
 #define SIFT_SCOPE_UNASSIGNED_KEY	INT64_MIN
