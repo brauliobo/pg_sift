@@ -13,6 +13,7 @@
 #     documents, units, slots, keys, entries, postings or blocks: the allocation that follows the table is the one that fails a build of hundreds of millions of rows
 #     at 1 GB ("invalid memory alloc request size", 16 bytes a row in one segment). Bound it by a memory budget, say what bounds the count: `check-memory: allow <why>` on the line
 #     or the line above, or `check-memory: allow-allocs <why>` in the first 40 lines of a file whose arrays all follow one unit, one plan or one query.
+#   - a plain palloc/repalloc/MemoryContextAlloc of a data_len: the record of a granule may be over 1 GB, so it takes MemoryContextAllocHuge (or is read in slices, col/f2/gbuf/slice.c).
 #   - the memory budget rules of the three-budget model (core/memtrack.h, core/cachebudget.h), each counted for every file against scripts/check/memory-static.allow (rule, file, the
 #     sites the file has today): a file over its count, or a file with sites and no row, fails; a count above what the file has fails too, so that a clean-up lowers the row.
 #       huge: MemoryContextAllocHuge, repalloc_huge, SIFT_REGROW_HUGE_IN: an allocation of one array that follows the rows is a spill, a run or a window of a tracker's budget
@@ -37,6 +38,7 @@ AMCACHE_FILES = {"col/am/rel.c", "bm25/wbuf.c", "agg/stub_src.c", "table/f1/stor
 loop = re.compile(r"\bfor\s*\(\s*(?:const\s+)?(?:int64|uint64|int64_t|uint64_t)\s+(\w+)\s*=[^;]*;\s*\1\s*<=([^;]*);")
 amcache = re.compile(r"\brd_amcache\b")
 alloc = re.compile(r"\b(palloc0?|repalloc|MemoryContextAlloc(?:Zero)?|palloc_array|palloc0_array|repalloc_array)\s*\(")
+data_len = re.compile(r"\bdata_len\b")
 counted = re.compile(r"\b(\w*rows?|\w*ntuples?|\w*ntids?|\w*nentr\w*|\w*nvals?|\w*ndocs?|\w*nunits?|total|\w*nslots?|nstr|\w*nkeys?|\w*npost\w*|\w*ntomb\w*|\w*nblocks?)\b")
 STATIC_RULES = {
     "huge": re.compile(r"\b(MemoryContextAllocHuge|repalloc_huge|SIFT_REGROW_HUGE_IN)\b"),
@@ -110,6 +112,8 @@ def scan(src, allow=None, strict=False):
                     args = code[m.end():]
                     if ("sizeof" in args or "array" in m.group(1)) and counted.search(args):
                         bad.append(f"{rel}:{i + 1}: allocation sized by a count of rows, values or units: a table of hundreds of millions of rows makes this one fail at 1 GB; bound it by a memory budget (core/memtrack.h), or allow with what bounds the count")
+                    if data_len.search(args):
+                        bad.append(f"{rel}:{i + 1}: a granule record (data_len) allocated by a plain palloc: a record over 1 GB fails here; allocate it with MemoryContextAllocHuge or read it in slices")
                 m = loop.search(code)
                 if m and not re.search(r"&&.*\b" + m.group(1) + r"\s*<[^=]|\b" + m.group(1) + r"\s*<[^=].*&&", m.group(2) + ";"):
                     bad.append(f"{rel}:{i + 1}: inclusive loop over a 64-bit counter wraps when the bound is the largest value: count the iterations, or allow with the reason the bound is small")
@@ -193,8 +197,10 @@ def selftest():
         "r.c": "/* check-memory: allow a unit has at most 4096 rows */\nq = palloc(nrows * sizeof(uint32));\n",
         "s.c": "/* check-memory: allow-allocs every array here follows one unit */\nq = palloc0(nrows * sizeof(uint32));\nq = palloc_array(uint32, ntuples);\n",
         "t.c": "q = palloc_array(uint32, ntuples);\n",
+        "u.c": "rec = palloc(gd->data_len);\n",
+        "v.c": "rec = MemoryContextAllocHuge(CurrentMemoryContext, gd->data_len);\n",
     }
-    want = {"col/other.c", "a.c", "f.c", "p.c", "t.c"}
+    want = {"col/other.c", "a.c", "f.c", "p.c", "t.c", "u.c"}
     with tempfile.TemporaryDirectory() as d:
         for name, text in cases.items():
             os.makedirs(os.path.dirname(os.path.join(d, name)), exist_ok=True)

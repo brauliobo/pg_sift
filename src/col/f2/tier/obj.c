@@ -79,12 +79,12 @@ check_part(const SiftTierPartSrc *p, SiftTierErr *err)
 {
 	uint64		end = 0;
 
-	if (p->image == NULL || p->image_len == 0 || p->read_stream == NULL || p->part_gen == 0 || p->nranges > MAX_RANGES || (p->nranges > 0 && p->ranges == NULL))
-		return sift_tier_fail(err, SIFT_TIER_E_ARG, "the part to tier has no image, stream reader or generation");
+	if (p->image == NULL || p->image_len == 0 || p->image_len > BLCKSZ || p->read_stream == NULL || p->part_gen == 0 || p->nranges > MAX_RANGES || (p->nranges > 0 && p->ranges == NULL))
+		return sift_tier_fail(err, SIFT_TIER_E_ARG, "the part to tier has no image of at most a page, stream reader or generation");
 	for (uint32 i = 0; i < p->nranges; i++)
 	{
-		if (p->ranges[i].len == 0 || p->ranges[i].off < end || !sift_range_within(p->ranges[i].off, p->ranges[i].len, p->stream_len))
-			return sift_tier_fail(err, SIFT_TIER_E_ARG, "range %u of the part is empty, overlaps the one before or ends past the stream", i);
+		if (p->ranges[i].len == 0 || p->ranges[i].len > SIFT_TIER_MAX_RUN_BYTES || p->ranges[i].off < end || !sift_range_within(p->ranges[i].off, p->ranges[i].len, p->stream_len))
+			return sift_tier_fail(err, SIFT_TIER_E_ARG, "range %u of the part is empty, longer than a read run, overlaps the one before or ends past the stream", i);
 		end = p->ranges[i].off + p->ranges[i].len;
 	}
 	if (p->stream_len > SIFT_REMOTE_MAX_BYTES - sizeof(SiftRemotePartHeader) - p->image_len - p->nranges * sizeof(SiftRemoteRange) - sizeof(SiftRemoteFooter))
@@ -190,7 +190,8 @@ sift_tier_obj_parse_header(const void *buf, SiftRemotePartHeader *hdr, SiftTierE
 		return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "the object has a version or flags this build does not read");
 	if (hdr->hdr_crc32c != header_crc(hdr))
 		return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "the header of the object has the wrong checksum");
-	if (hdr->header_len == 0 || hdr->nranges > MAX_RANGES || hdr->total_len > SIFT_REMOTE_MAX_BYTES ||
+	if (hdr->header_len == 0 || hdr->header_len > BLCKSZ || hdr->nranges > MAX_RANGES || hdr->total_len > SIFT_REMOTE_MAX_BYTES ||
+		hdr->stream_len > SIFT_REMOTE_MAX_BYTES ||
 		hdr->footer_off != sizeof(*hdr) + (uint64) hdr->header_len + hdr->stream_len ||
 		hdr->total_len != hdr->footer_off + (uint64) hdr->nranges * sizeof(SiftRemoteRange) + sizeof(SiftRemoteFooter))
 		return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "the header of the object holds lengths that do not add up");

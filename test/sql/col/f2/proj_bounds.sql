@@ -52,10 +52,21 @@ SELECT p_plan('SELECT id, k FROM s ORDER BY k, id LIMIT 5') AS served;
 SELECT string_agg(id || ':' || k, ' ') FROM (SELECT id, k FROM s ORDER BY k, id LIMIT 5) r;
 SELECT p_same('SELECT id, k FROM s ORDER BY k, id LIMIT 5', 'SELECT id, k FROM s ORDER BY k + 0, id LIMIT 5');
 SELECT p_same('SELECT id, k FROM s WHERE k >= 0 ORDER BY k, id LIMIT 12 OFFSET 3', 'SELECT id, k FROM s WHERE k >= 0 ORDER BY k + 0, id LIMIT 12 OFFSET 3');
+-- an index with no tombstone log (track_changes off) names no deleted or moved row: only the heap keeps them out of the LIMIT
+CREATE TABLE so (id int, k int, v int) WITH (autovacuum_enabled = false);
+CREATE INDEX so_col ON so USING sift_col (id, k, v) WITH (key_order = 'id', track_changes = 'off');
+INSERT INTO so SELECT i, i % 1000, i % 7 FROM generate_series(1, 6000) i;
+SELECT sift.create_projection('so_col', 'by_k_untracked', 'ORDER BY k, id');
+VACUUM (ANALYZE) so;
+DELETE FROM so WHERE k < 3;
+UPDATE so SET k = k + 2000 WHERE k BETWEEN 3 AND 4;
+SELECT p_plan('SELECT id, k FROM so ORDER BY k, id LIMIT 5') AS served;
+SELECT string_agg(id || ':' || k, ' ') FROM (SELECT id, k FROM so ORDER BY k, id LIMIT 5) r;
+SELECT p_same('SELECT id, k FROM so ORDER BY k, id LIMIT 5', 'SELECT id, k FROM so ORDER BY k + 0, id LIMIT 5');
 
 -- every qual of the statement holds on the rows given, however many there are; LIMIT 0 of a parameter gives none, a LIMIT and OFFSET past the integers give the rows of the heap
 SELECT format('SELECT id, k FROM s WHERE %s AND v = 3 ORDER BY k, id LIMIT 4', string_agg(format('k > %s', i - 40), ' AND ')) AS q FROM generate_series(1, 33) i \gset
-SELECT p_same(:'q', replace(:'q', 'ORDER BY k,', 'ORDER BY k + 0,'));
+SELECT p_plan(:'q') AS many_keys_served, p_same(:'q', replace(:'q', 'ORDER BY k,', 'ORDER BY k + 0,'));
 PREPARE s_page(bigint, bigint) AS SELECT id FROM s ORDER BY k, id LIMIT $1 OFFSET $2;
 SET plan_cache_mode = force_generic_plan;
 EXECUTE s_page(0, 0);
@@ -79,8 +90,24 @@ RESET sift.enable_agg;
 INSERT INTO w SELECT i, i % 4, 0, 0, 0, 0, 0, 0, 0, i % 2 = 0, i % 13, CASE WHEN i % 2 = 0 THEN 'ab' ELSE 'ab  ' END FROM generate_series(1, 4000) i;
 SELECT sift.create_projection('w_col', 'by_label', 'GROUP BY label MEASURES count(*)');
 SELECT sift.create_projection('w_col', 'by_a', 'GROUP BY a MEASURES count(*), count(*) FILTER (WHERE n > 5)');
+SELECT sift.create_projection('w_col', 'labels_by_a', 'GROUP BY a MEASURES count(DISTINCT label)');
 VACUUM (ANALYZE) w;
 SELECT p_plan('SELECT label, count(*) FROM w GROUP BY label') AS label_served, p_same('SELECT label, count(*) FROM w GROUP BY label', 'SELECT label, count(*) FROM w GROUP BY label');
+SELECT p_plan('SELECT a, count(DISTINCT label) FROM w GROUP BY a') AS distinct_label_served,
+	p_same('SELECT a, count(DISTINCT label) FROM w GROUP BY a', 'SELECT a, count(DISTINCT label) FROM w GROUP BY a');
+-- nor is a measure of a column whose equality is not its bytes (a nondeterministic collation, a bpchar of no length that keeps its trailing blanks)
+CREATE COLLATION pb_nd (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
+CREATE TABLE nd (id int, g int, t text COLLATE pb_nd, c char(4) COLLATE pb_nd, u bpchar) WITH (autovacuum_enabled = false);
+CREATE INDEX nd_col ON nd USING sift_col (id, g, t, c, u) WITH (key_order = 'id');
+INSERT INTO nd SELECT i, i % 3, CASE WHEN i % 2 = 0 THEN 'Ab' ELSE 'aB' END, CASE WHEN i % 2 = 0 THEN 'Ab' ELSE 'aB  ' END, CASE WHEN i % 2 = 0 THEN 'ab' ELSE 'ab  ' END
+	FROM generate_series(1, 3000) i;
+SELECT sift.create_projection('nd_col', 'nd_t', 'GROUP BY g MEASURES count(DISTINCT t)');
+SELECT sift.create_projection('nd_col', 'nd_c', 'GROUP BY g MEASURES count(DISTINCT c)');
+SELECT sift.create_projection('nd_col', 'nd_u', 'GROUP BY g MEASURES count(DISTINCT u)');
+VACUUM (ANALYZE) nd;
+SELECT p_plan('SELECT g, count(DISTINCT t) FROM nd GROUP BY g') AS nd_text_served, p_plan('SELECT g, count(DISTINCT c) FROM nd GROUP BY g') AS nd_char_served,
+	p_plan('SELECT g, count(DISTINCT u) FROM nd GROUP BY g') AS bpchar_served,
+	p_same('SELECT g, count(DISTINCT t), count(DISTINCT c), count(DISTINCT u) FROM nd GROUP BY g', 'SELECT g, count(DISTINCT t), count(DISTINCT c), count(DISTINCT u) FROM nd GROUP BY g');
 SELECT p_plan('SELECT a, count(*), count(*) FILTER (WHERE n > 5) FROM w GROUP BY a') AS filter_served;
 INSERT INTO w SELECT 4000 + i, i % 4, 0, 0, 0, 0, 0, 0, 0, true, CASE WHEN i % 3 = 0 THEN 'NaN'::numeric ELSE i END, 'cd' FROM generate_series(1, 60) i;
 SELECT p_same('SELECT a, count(*), count(*) FILTER (WHERE n > 5) FROM w GROUP BY a', 'SELECT a, count(*), count(*) FILTER (WHERE n > 5) FROM w GROUP BY a');
@@ -94,20 +121,27 @@ VACUUM (ANALYZE) ke;
 SELECT pg_get_indexdef('ke_col'::regclass, 2, false) AS expression_column;
 SELECT sift.approx_percentile('ke', 'expr', 0.5) BETWEEN 900 AND 1100 AS table_column_median;
 
--- the unnest of a sift_table reads a float leaf as the integers of the cast of the jsonb, as the index does: a number past the integer raises, a NULL is no value
+-- the unnest of a sift_table reads a float leaf as the integers of the cast of the jsonb, as the index does: a number past the integer raises, a NULL is no value; an int[] is read from its
+-- image, a NULL element no value
 CREATE TABLE tu (id int, doc jsonb) USING sift_table;
 SELECT sift.table_set_paths('tu', 'doc', 'doc.items[]{qty float8}');
 INSERT INTO tu SELECT i, jsonb_build_object('items', jsonb_build_array(jsonb_build_object('qty', i % 9), jsonb_build_object('qty', i % 5))) FROM generate_series(1, 3000) i;
+CREATE TABLE ta (id int, arr int4[]) USING sift_table;
+INSERT INTO ta SELECT i, ARRAY[i % 9, i % 5] FROM generate_series(1, 3000) i;
 VACUUM tu;
+VACUUM ta;
 \ir test/common/sql/agg/base.sql
 CREATE TEMP TABLE uq (n int, q text);
 INSERT INTO uq VALUES (1, $$SELECT sum(o.qty), count(o.qty) FROM tu t CROSS JOIN LATERAL jsonb_to_recordset(t.doc -> 'items') o(qty int4)$$),
-	(2, $$SELECT sum(o.qty), count(*) FROM tu t CROSS JOIN LATERAL jsonb_to_recordset(t.doc -> 'items') o(qty int8)$$);
+	(2, $$SELECT sum(o.qty), count(*) FROM tu t CROSS JOIN LATERAL jsonb_to_recordset(t.doc -> 'items') o(qty int8)$$),
+	(3, $$SELECT sum(x) AS total, count(x) AS elems, count(*) AS cells FROM ta t CROSS JOIN LATERAL unnest(t.arr) x$$);
 SELECT n, runs_in_scan(q) AS pushed, outcome(q, false) = outcome(q, true) AS same, left(outcome(q, true), 60) AS scan FROM uq ORDER BY n;
 INSERT INTO tu VALUES (9001, '{"items": [{"qty": 1e12}]}'), (9002, '{"items": [{"qty": null}]}');
+INSERT INTO ta VALUES (9001, ARRAY[NULL, 3]::int4[]);
 SELECT n, runs_in_scan(q) AS pushed, outcome(q, false) = outcome(q, true) AS same, left(outcome(q, true), 60) AS scan FROM uq ORDER BY n;
 
-DROP TABLE w, s, st, ke, tu, uq;
+DROP TABLE w, s, so, st, nd, ke, tu, ta, uq;
+DROP COLLATION pb_nd;
 DROP FUNCTION p_plan(text), p_same(text, text), runq(text, bool), pushed(text), outcome(text, bool), runs_in_scan(text);
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;
