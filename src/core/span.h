@@ -95,6 +95,13 @@ sift_span_is_aligned(SiftSpan s, size_t align)
 	return ((uintptr_t) s.ptr & (align - 1)) == 0;
 }
 
+/* [off, off + len) lies within [0, total); the comparison cannot wrap */
+static inline bool
+sift_range_within(uint64_t off, uint64_t len, uint64_t total)
+{
+	return off <= total && len <= total - off;
+}
+
 /* bytes [off, off + n) of s; the comparison cannot wrap */
 static inline bool
 sift_span_try_sub(SiftSpan s, size_t off, size_t n, SiftSpan *out)

@@ -164,6 +164,23 @@ table_child(SiftF2Pull *p, int g, int c)
 			p->poison[r >> 6] |= (uint64) (!pc->kind && elem_unheld(cv, e)) << (r & 63);
 			gr->child_valid[c][e >> 6] |= (uint64) (pc->kind || !cv->isnull[e]) << (e & 63);
 		}
+	sift_f2_pull_child_ints(p, g, c);
+}
+
+/* image group g from the images of its head the view of the store holds */
+static void
+table_image(SiftF2Pull *p, int g)
+{
+	const ColView *cv = &p->tbl->b.views[p->spec.group[g].leaf];
+	SiftStrCell *img = palloc(Max(p->n, 1) * sizeof(SiftStrCell));
+	uint8	   *tag = palloc(Max(p->n, 1));
+
+	for (uint32 r = 0; r < p->n; r++)
+	{
+		img[r] = (SiftStrCell) {.p = cv->isnull[r] ? NULL : cv->s[r],.len = cv->isnull[r] ? 0 : cv->slen[r],.isnull = cv->isnull[r]};
+		tag[r] = cv->tag != NULL ? cv->tag[r] : 0;
+	}
+	sift_f2_pull_image_elems(p, g, img, tag);
 }
 
 /* the rows whose leaf of a key of a document the statement reads hold a value of another JSON type than the leaf's: the consumer reads them from the heap */
@@ -196,6 +213,11 @@ table_granule(SiftF2Pull *p)
 	p->poison = palloc0(words * sizeof(uint64));
 	for (int g = 0; g < p->spec.ngroups; g++)
 	{
+		if (p->spec.group[g].image)
+		{
+			table_image(p, g);
+			continue;
+		}
 		table_layout(p, g);
 		for (int c = 0; p->grp[g].has_layout && c < p->spec.group[g].nchild; c++)
 			table_child(p, g, c);

@@ -78,7 +78,8 @@ sift_col_parse_compression(Relation index, char **names, int n, SiftCcPolicy *po
 uint32
 sift_col_sketch_columns(const char *sketches, SiftKllSpecCol *cols)
 {
-	uint32		n;
+	uint32		n,
+				nkll = 0;
 	const char *err = sift_kll_spec_parse(sketches, cols, 2 * SIFT_KLL_COLUMNS_PER_PART, &n);
 
 	if (err)
@@ -86,6 +87,11 @@ sift_col_sketch_columns(const char *sketches, SiftKllSpecCol *cols)
 	if (n > 2 * SIFT_KLL_COLUMNS_PER_PART)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sketches names %u columns, at most %d", n, 2 * SIFT_KLL_COLUMNS_PER_PART),
 						errhint("Name fewer columns in the sketches option.")));
+	for (uint32 i = 0; i < n; i++)
+		nkll += cols[i].kll;
+	if (nkll > SIFT_KLL_COLUMNS_PER_PART)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sketches names %u kll columns, at most %d", nkll, SIFT_KLL_COLUMNS_PER_PART),
+						errhint("Name fewer columns in kll(...).")));
 	return n;
 }
 

@@ -77,6 +77,21 @@ sift_agg_proj_collation_bytewise(Oid collid)
 	return OidIsValid(collid) && sift_collate_is_c(collid);
 }
 
+bool
+sift_proj_type_supported(Oid typid, Oid collid, bool ordered)
+{
+	switch (typid)
+	{
+		case TEXTOID:
+		case VARCHAROID:
+			return ordered ? sift_agg_proj_collation_bytewise(collid) : OidIsValid(collid) && get_collation_isdeterministic(collid);
+		case BPCHAROID:
+			return false;
+		default:
+			return true;
+	}
+}
+
 static int64
 int_value(Oid type, Datum d)
 {

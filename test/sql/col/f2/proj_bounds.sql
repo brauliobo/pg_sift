@@ -1,0 +1,113 @@
+-- The bounds of the projections, the quantile sketches and the unnest of a sift_table: what a spec or an option names past what a part can hold is refused, a predicate is never stored as
+-- its opposite, the rows of a sort projection the heap no longer sees never count toward a LIMIT, and every statement gives the rows of the heap.
+CREATE EXTENSION pg_sift_test CASCADE;
+SET sift.test_create_format1 = off;
+SET client_min_messages = warning;
+SET max_parallel_workers_per_gather = 0;
+\set VERBOSITY terse
+
+CREATE FUNCTION p_plan(q text) RETURNS bool LANGUAGE plpgsql AS $$
+DECLARE l text; seen bool := false;
+BEGIN
+	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP seen := seen OR l ~ 'Sift Projection Scan|Projection: '; END LOOP;
+	RETURN seen;
+END $$;
+-- q against ref, the same statement in a form no projection serves (no Sift aggregate, an order by an expression)
+CREATE FUNCTION p_same(q text, ref text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE a text; b text;
+BEGIN
+	EXECUTE format('SELECT coalesce(string_agg(r::text, '','' ORDER BY r::text), '''') FROM (%s) r', q) INTO a;
+	SET LOCAL sift.enable_agg = off; SET LOCAL enable_indexscan = off; SET LOCAL enable_bitmapscan = off; SET LOCAL enable_seqscan = on;
+	EXECUTE format('SELECT coalesce(string_agg(r::text, '','' ORDER BY r::text), '''') FROM (%s) r', ref) INTO b;
+	RETURN CASE WHEN a = b THEN 'same' ELSE 'DIFFERENT: ' || a || ' / ' || b END;
+END $$;
+
+-- a spec: at most 8 sort or group columns, a SORT part of at most 130 columns, NOT only before a boolean column
+CREATE TABLE w (id int, a int, b int, c int, d int, e int, f int, g int, h int, flag bool, n numeric(10, 2), label char(4));
+CREATE INDEX w_col ON w USING sift_col (id, a, b, c, d, e, f, g, h, flag, n, label) WITH (key_order = 'id');
+SELECT sift.create_projection('w_col', 'nine', 'ORDER BY id, a, b, c, d, e, f, g, h');
+SELECT sift.create_projection('w_col', 'nine_g', 'GROUP BY id, a, b, c, d, e, f, g, h MEASURES count(*)');
+SELECT sift.create_projection('w_col', 'not_cmp', 'ORDER BY id WHERE NOT a > 5');
+SELECT sift.create_projection('w_col', 'not_in', 'ORDER BY id WHERE NOT a IN (1, 2)');
+SELECT sift.create_projection('w_col', 'eight', 'ORDER BY id, a, b, c, d, e, f, g');
+SELECT sift.create_projection('w_col', 'not_flag', 'ORDER BY id WHERE NOT flag');
+SELECT spec FROM sift.secondary_projections WHERE name = 'not_flag';
+SELECT format('CREATE TABLE wide (%s) USING sift_table', string_agg(format('c%s int', i), ', ')) FROM generate_series(1, 140) i \gexec
+SELECT sift.create_projection('wide', 'all', 'ORDER BY c1');
+SELECT sift.create_projection('wide', 'some', 'ORDER BY c1 INCLUDE (c2, c140)');
+DROP TABLE wide;
+
+-- a sort projection on a sift_col index: the rows the heap deleted or moved since it was written are not among the rows a LIMIT counts
+CREATE TABLE s (id int, k int, v int) WITH (autovacuum_enabled = false);
+CREATE INDEX s_col ON s USING sift_col (id, k, v) WITH (key_order = 'id');
+INSERT INTO s SELECT i, i % 1000, i % 7 FROM generate_series(1, 6000) i;
+SELECT sift.create_projection('s_col', 'by_k', 'ORDER BY k, id');
+VACUUM (ANALYZE) s;
+SET sift.enable_agg = off;
+SET enable_seqscan = off;
+SET enable_bitmapscan = off;
+DELETE FROM s WHERE k < 3;
+UPDATE s SET k = k + 2000 WHERE k BETWEEN 3 AND 4;
+SELECT p_plan('SELECT id, k FROM s ORDER BY k, id LIMIT 5') AS served;
+SELECT string_agg(id || ':' || k, ' ') FROM (SELECT id, k FROM s ORDER BY k, id LIMIT 5) r;
+SELECT p_same('SELECT id, k FROM s ORDER BY k, id LIMIT 5', 'SELECT id, k FROM s ORDER BY k + 0, id LIMIT 5');
+SELECT p_same('SELECT id, k FROM s WHERE k >= 0 ORDER BY k, id LIMIT 12 OFFSET 3', 'SELECT id, k FROM s WHERE k >= 0 ORDER BY k + 0, id LIMIT 12 OFFSET 3');
+
+-- every qual of the statement holds on the rows given, however many there are; LIMIT 0 of a parameter gives none, a LIMIT and OFFSET past the integers give the rows of the heap
+SELECT format('SELECT id, k FROM s WHERE %s AND v = 3 ORDER BY k, id LIMIT 4', string_agg(format('k > %s', i - 40), ' AND ')) AS q FROM generate_series(1, 33) i \gset
+SELECT p_same(:'q', replace(:'q', 'ORDER BY k,', 'ORDER BY k + 0,'));
+PREPARE s_page(bigint, bigint) AS SELECT id FROM s ORDER BY k, id LIMIT $1 OFFSET $2;
+SET plan_cache_mode = force_generic_plan;
+EXECUTE s_page(0, 0);
+SELECT count(*) FROM (SELECT id FROM s ORDER BY k, id LIMIT 9223372036854775807 OFFSET 9223372036854775806) r;
+EXECUTE s_page(9223372036854775807, 5978);
+RESET plan_cache_mode;
+DEALLOCATE s_page;
+-- an order by an operator family the projection does not keep its bytes in is not served from it
+CREATE TABLE st (id int, t text COLLATE "C") WITH (autovacuum_enabled = false);
+CREATE INDEX st_col ON st USING sift_col (id, t) WITH (key_order = 'id');
+INSERT INTO st SELECT i, md5(i::text) FROM generate_series(1, 2000) i;
+SELECT sift.create_projection('st_col', 'by_t', 'ORDER BY t, id');
+VACUUM (ANALYZE) st;
+SELECT p_plan('SELECT t FROM st ORDER BY t, id LIMIT 3') AS default_order, p_plan('SELECT t FROM st ORDER BY t USING ~<~, id LIMIT 3') AS pattern_order;
+RESET enable_seqscan;
+RESET enable_bitmapscan;
+RESET sift.enable_agg;
+
+-- an aggregate projection: a char(n) group key (blank padded equality) is never read from it; a FILTER on a numeric column of the rows the projection does not stand for, NaN in some, is
+-- the heap's answer
+INSERT INTO w SELECT i, i % 4, 0, 0, 0, 0, 0, 0, 0, i % 2 = 0, i % 13, CASE WHEN i % 2 = 0 THEN 'ab' ELSE 'ab  ' END FROM generate_series(1, 4000) i;
+SELECT sift.create_projection('w_col', 'by_label', 'GROUP BY label MEASURES count(*)');
+SELECT sift.create_projection('w_col', 'by_a', 'GROUP BY a MEASURES count(*), count(*) FILTER (WHERE n > 5)');
+VACUUM (ANALYZE) w;
+SELECT p_plan('SELECT label, count(*) FROM w GROUP BY label') AS label_served, p_same('SELECT label, count(*) FROM w GROUP BY label', 'SELECT label, count(*) FROM w GROUP BY label');
+SELECT p_plan('SELECT a, count(*), count(*) FILTER (WHERE n > 5) FROM w GROUP BY a') AS filter_served;
+INSERT INTO w SELECT 4000 + i, i % 4, 0, 0, 0, 0, 0, 0, 0, true, CASE WHEN i % 3 = 0 THEN 'NaN'::numeric ELSE i END, 'cd' FROM generate_series(1, 60) i;
+SELECT p_same('SELECT a, count(*), count(*) FILTER (WHERE n > 5) FROM w GROUP BY a', 'SELECT a, count(*), count(*) FILTER (WHERE n > 5) FROM w GROUP BY a');
+
+-- quantile sketches: at most 256 kll columns; a column of the table is never answered by the sketch of an index expression of the same name
+SELECT format('CREATE INDEX kq ON w USING sift_col (id) WITH (sketches = ''kll(%s)'')', string_agg(format('c%s', i), ', ')) FROM generate_series(1, 257) i \gexec
+CREATE TABLE ke (id int, expr int, v int) WITH (autovacuum_enabled = false);
+INSERT INTO ke SELECT i, i, i * 1000 FROM generate_series(1, 2000) i;
+CREATE INDEX ke_col ON ke USING sift_col (id, (v + 0)) WITH (sketches = 'kll(expr)');
+VACUUM (ANALYZE) ke;
+SELECT pg_get_indexdef('ke_col'::regclass, 2, false) AS expression_column;
+SELECT sift.approx_percentile('ke', 'expr', 0.5) BETWEEN 900 AND 1100 AS table_column_median;
+
+-- the unnest of a sift_table reads a float leaf as the integers of the cast of the jsonb, as the index does: a number past the integer raises, a NULL is no value
+CREATE TABLE tu (id int, doc jsonb) USING sift_table;
+SELECT sift.table_set_paths('tu', 'doc', 'doc.items[]{qty float8}');
+INSERT INTO tu SELECT i, jsonb_build_object('items', jsonb_build_array(jsonb_build_object('qty', i % 9), jsonb_build_object('qty', i % 5))) FROM generate_series(1, 3000) i;
+VACUUM tu;
+\ir test/common/sql/agg/base.sql
+CREATE TEMP TABLE uq (n int, q text);
+INSERT INTO uq VALUES (1, $$SELECT sum(o.qty), count(o.qty) FROM tu t CROSS JOIN LATERAL jsonb_to_recordset(t.doc -> 'items') o(qty int4)$$),
+	(2, $$SELECT sum(o.qty), count(*) FROM tu t CROSS JOIN LATERAL jsonb_to_recordset(t.doc -> 'items') o(qty int8)$$);
+SELECT n, runs_in_scan(q) AS pushed, outcome(q, false) = outcome(q, true) AS same, left(outcome(q, true), 60) AS scan FROM uq ORDER BY n;
+INSERT INTO tu VALUES (9001, '{"items": [{"qty": 1e12}]}'), (9002, '{"items": [{"qty": null}]}');
+SELECT n, runs_in_scan(q) AS pushed, outcome(q, false) = outcome(q, true) AS same, left(outcome(q, true), 60) AS scan FROM uq ORDER BY n;
+
+DROP TABLE w, s, st, ke, tu, uq;
+DROP FUNCTION p_plan(text), p_same(text, text), runq(text, bool), pushed(text), outcome(text, bool), runs_in_scan(text);
+DROP EXTENSION pg_sift_test;
+DROP EXTENSION pg_sift;
