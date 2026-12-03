@@ -575,9 +575,17 @@ entry_meets_span(const SiftF2ScopeParts *p, const SiftF2Rel *f, const SiftPartit
 	{
 		uint32		flag = i == 0 ? SIFT_PARTENTRY_HAS_TIME0 : SIFT_PARTENTRY_HAS_TIME1;
 
-		if (f->spec.time_cols[i] - 1 == p->sc->time_leaf && (e->flags & flag) &&
-			(e->time_max[i] < e->time_min[i] || e->time_max[i] * p->sc->time_unit < p->added_span.lo || e->time_min[i] * p->sc->time_unit >= p->added_span.hi))
-			return false;
+		if (f->spec.time_cols[i] - 1 == p->sc->time_leaf && (e->flags & flag))
+		{
+			const int64 u = p->sc->time_unit,
+						lo = PG_INT64_MIN / u,
+						hi = PG_INT64_MAX / u;
+
+			if (e->time_max[i] < e->time_min[i] ||
+				(e->time_max[i] >= lo && e->time_max[i] <= hi && e->time_max[i] * u < p->added_span.lo) ||
+				(e->time_min[i] >= lo && e->time_min[i] <= hi && e->time_min[i] * u >= p->added_span.hi))
+				return false;
+		}
 	}
 	return true;
 }
@@ -645,7 +653,7 @@ load_partitions(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftScope
 		const SiftPartitionEntry *e = &mr->entries[k];
 		int			ndead = 0;
 
-		if (ks_empty || !wanted[k] || (use_ks && !sift_f2_entry_overlaps(e, &ks)) || !entry_meets_span(p, &f, e))
+		if (ks_empty || !wanted[k] || (use_ks && !sift_f2_entry_overlaps(e, &ks)) || (e->l0_slab_blk == InvalidBlockNumber && !entry_meets_span(p, &f, e)))
 		{
 			wanted[k] = false;
 			continue;
@@ -672,7 +680,7 @@ load_partitions(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftScope
 		{
 			s->px = NULL;
 			s->px_lazy = mr->entries[k].pend_del_blk != InvalidBlockNumber;
-			s->unseen = false;
+			s->unseen = i >= p->n && (s->px_lazy || !settled);
 			continue;
 		}
 		const bool	px_hits = p->px_part[k] != NULL && ((mr->entries[k].flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 ||

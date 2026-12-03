@@ -926,6 +926,7 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	for (int i = 0; i < ngens; i++)
 	{
 		res->promoted = res->promoted && out[0].level > in[i].d.level;
+		res->locked_in_dv_sig ^= sift_compact_part_dv_sig(&in[i].d, in[i].d.dv_blk != InvalidBlockNumber ? sift_dv_stream_len(rel, in[i].d.dv_blk) : 0);
 		sift_dv_extents_push(rel, &in[i].d, &rel_ext, &nrel, &rel_cap);
 	}
 	if (fold != NULL && !sift_compact_fold->commit(fold, &entry, parts, nparts, out, nout, &e, &rel_ext, &nrel, &res->stripped))
@@ -941,7 +942,7 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	if (packed)
 		UnlockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock);
 	UnlockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock);
-	res->nparts_out = nout;
+	sift_compact_record_outputs(res, out, nout, delta.n > 0);
 	(void) sift_mem_used(mem);
 	return true;
 }
