@@ -410,6 +410,7 @@ typedef struct AggJoin
 	SiftGraceJoin *gj;
 	SiftGraceStats stats;
 	SiftJoinParDsm *par_dsm;
+	bool		par_stats_saved;
 } AggJoin;
 
 static void
@@ -878,6 +879,7 @@ join_par_initialize(CustomScanState *node, ParallelContext *pcxt, void *coordina
 
 	sift_jpar_dsm_init(coordinate, st->est_build_bytes, pcxt->nworkers);
 	st->par_dsm = (SiftJoinParDsm *) coordinate;
+	st->par_stats_saved = false;
 }
 
 static void
@@ -887,6 +889,7 @@ join_par_reinitialize(CustomScanState *node, ParallelContext *pcxt, void *coordi
 
 	sift_jpar_dsm_reinit(coordinate);
 	st->par_dsm = (SiftJoinParDsm *) coordinate;
+	st->par_stats_saved = false;
 }
 
 static void
@@ -910,7 +913,11 @@ join_par_shutdown(CustomScanState *node)
 			sift_jpar_record_stats(st->par_dsm, &st->stats, st->is_builder);
 		}
 		if (!IsParallelWorker())
+		{
 			sift_jpar_read_stats(st->par_dsm, &st->stats);
+			st->par_stats_saved = true;
+		}
+		st->par_dsm = NULL;
 	}
 }
 
@@ -921,12 +928,14 @@ join_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	static const char *const names[] = {"Inner", "Left", "Semi", "Anti", "Right", "Full"};
 
 	ExplainPropertyText("Join Type", names[st->type], es);
-	if (st->started || st->par_dsm != NULL)
+	if (st->started || st->par_stats_saved || st->par_dsm != NULL)
 	{
 		SiftGraceStats gs;
 
 		if (st->par_dsm != NULL && !IsParallelWorker())
 			sift_jpar_read_stats(st->par_dsm, &gs);
+		else if (st->par_stats_saved)
+			gs = st->stats;
 		else
 			gs = st->gj != NULL ? *sift_gjoin_stats(st->gj) : st->stats;
 		sift_agg_explain_count(es, "Build Rows", (int64) gs.build_rows);

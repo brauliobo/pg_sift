@@ -25,11 +25,32 @@ CREATE INDEX win_facts_col ON win_facts USING sift_col (entity_id, event_date, i
 	WITH (key_order = 'entity_id');
 VACUUM (FREEZE, ANALYZE) win_facts;
 
-CREATE FUNCTION cmp_query(q text)
-RETURNS TABLE (rows bigint, differ bigint)
+CREATE FUNCTION cmp_query(q text, expect_provider text, expect_parallel bool DEFAULT false)
+RETURNS TABLE (provider_ok bool, no_fallback bool, par_ok bool, rows bigint, differ bigint)
 LANGUAGE plpgsql AS $$
+DECLARE
+	plan jsonb;
 BEGIN
 	PERFORM set_config('sift.enable_agg', 'on', true);
+	EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT JSON) ' || q INTO plan;
+	WITH RECURSIVE nodes(n) AS (
+		SELECT plan->0->'Plan'
+		UNION ALL
+		SELECT elem FROM nodes, jsonb_array_elements(COALESCE(n->'Plans', '[]'::jsonb)) elem
+	)
+	SELECT
+		bool_or(n->>'Custom Plan Provider' = expect_provider)
+			AND (expect_provider <> 'Sift Window' OR NOT bool_or(n->>'Node Type' = 'WindowAgg')),
+		NOT bool_or(n ? 'Execution Fallback'),
+		(NOT expect_parallel) OR bool_or(
+			COALESCE((n->>'Workers Launched')::int, 0) >= 1
+			OR COALESCE((n->>'Execution Threads')::int, 0) >= 2
+			OR COALESCE((n->>'Folded By Threads')::int, 0) > 0
+			OR COALESCE((n->'Sift'->>'Folded By Threads')::int, 0) > 0
+			OR COALESCE((n->'Sift'->'Parallel'->>'Folded By Threads')::int, 0) > 0
+		)
+	INTO provider_ok, no_fallback, par_ok
+	FROM nodes;
 	EXECUTE 'CREATE TEMP TABLE _s AS ' || q;
 	SELECT count(*) INTO rows FROM _s;
 	PERFORM set_config('sift.enable_agg', 'off', true);
@@ -66,9 +87,13 @@ SELECT 'win_serial_multi' AS label, * FROM cmp_query($q$
 		max(metric_i) OVER (PARTITION BY entity_id ORDER BY event_date, id ROWS BETWEEN CURRENT ROW AND 3 FOLLOWING) AS maxf,
 		first_value(metric_i) OVER (PARTITION BY entity_id ORDER BY event_date, id ROWS BETWEEN 2 PRECEDING AND CURRENT ROW) AS fv2
 	FROM win_facts
-$q$);
+$q$, 'Sift Window', false);
 
 SET max_parallel_workers_per_gather = 2;
+SET parallel_setup_cost = 0;
+SET parallel_tuple_cost = 0;
+SET min_parallel_table_scan_size = 0;
+SET min_parallel_index_scan_size = 0;
 SELECT 'win_par_multi' AS label, * FROM cmp_query($q$
 	SELECT id,
 		count(metric_i) OVER (PARTITION BY entity_id ORDER BY event_date, id ROWS BETWEEN 3 PRECEDING AND CURRENT ROW) AS c3,
@@ -79,7 +104,12 @@ SELECT 'win_par_multi' AS label, * FROM cmp_query($q$
 		max(metric_i) OVER (PARTITION BY entity_id ORDER BY event_date, id ROWS BETWEEN CURRENT ROW AND 3 FOLLOWING) AS maxf,
 		first_value(metric_i) OVER (PARTITION BY entity_id ORDER BY event_date, id ROWS BETWEEN 2 PRECEDING AND CURRENT ROW) AS fv2
 	FROM win_facts
-$q$);
+$q$, 'Sift Window', true);
+RESET parallel_setup_cost;
+RESET parallel_tuple_cost;
+RESET min_parallel_table_scan_size;
+RESET min_parallel_index_scan_size;
+SET max_parallel_workers_per_gather = 0;
 
 -- 2. Wide (>64 column) batch aggregation: 72 columns scanned in one Sift Aggregate batch (Format 2.1 sift_table)
 DO $$
@@ -116,7 +146,7 @@ BEGIN
 			saw_sift := true;
 		END IF;
 	END LOOP;
-	SELECT c.rows, c.differ INTO rows, differ FROM cmp_query(q) c;
+	SELECT c.provider_ok, c.rows, c.differ INTO saw_sift, rows, differ FROM cmp_query(q, 'Sift Aggregate', false) c;
 	PERFORM set_config('sift.agg_force', 'off', true);
 	RETURN NEXT;
 END $$;
@@ -145,18 +175,26 @@ CREATE INDEX docs_col ON docs USING sift_col (entity_id, metric, items);
 VACUUM (FREEZE, ANALYZE) docs;
 
 SET max_parallel_workers_per_gather = 2;
+SET parallel_setup_cost = 0;
+SET parallel_tuple_cost = 0;
+SET min_parallel_table_scan_size = 0;
+SET min_parallel_index_scan_size = 0;
 SELECT 'unnest_par_dict' AS label, * FROM cmp_query($q$
 	SELECT item, count(*) AS c, sum(metric) AS sm
 	FROM docs, LATERAL unnest(items) AS item
 	GROUP BY item
-$q$);
+$q$, 'Sift Aggregate', true);
 
 SELECT 'unnest_par_left' AS label, * FROM cmp_query($q$
 	SELECT entity_id, item, count(*) AS c, sum(metric) AS sm
 	FROM docs LEFT JOIN LATERAL unnest(items) AS item ON true
 	WHERE entity_id < 10
 	GROUP BY entity_id, item
-$q$);
+$q$, 'Sift Aggregate', true);
 
-DROP FUNCTION cmp_query(text);
+RESET parallel_setup_cost;
+RESET parallel_tuple_cost;
+RESET min_parallel_table_scan_size;
+RESET min_parallel_index_scan_size;
+DROP FUNCTION cmp_query(text, text, bool);
 DROP TABLE win_facts, wide_facts, docs;
