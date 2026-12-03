@@ -170,6 +170,19 @@ dim_price(const Path *child, bool keyed)
 			return dim_price(outer, keyed) + outer->rows * run + child->rows * cpu_tuple_cost;
 		return dim_price(outer, keyed) + dim_price(inner, keyed) + child->total_cost - outer->total_cost - inner->total_cost;
 	}
+	if (IsA(child, CustomPath))
+	{
+		const CustomPath *cp = (const CustomPath *) child;
+
+		if (cp->custom_paths != NIL)
+		{
+			Cost		sum = 0;
+
+			foreach_ptr(Path, p, cp->custom_paths)
+				sum += dim_price(p, keyed);
+			return Max(child->total_cost, sum);
+		}
+	}
 	if (ip != NULL && in_list_keys(ip) > 1)
 		return keyed ? cached_index_cost(child, child->rows, Min(in_list_keys(ip), Max((double) ip->indexinfo->pages, 1.0))) : child->total_cost;
 	if (ip != NULL && whole_index_only(ip))

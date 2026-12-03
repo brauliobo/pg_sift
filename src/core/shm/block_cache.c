@@ -9,6 +9,7 @@
  */
 #include "postgres.h"
 
+#include "access/xact.h"
 #include "access/xlog.h"
 #include "common/hashfn.h"
 #include "lib/ilist.h"
@@ -422,6 +423,9 @@ bc_area_leave(int code, Datum arg)
 		MemoryContextDelete(bc_pin_cx);
 		bc_pin_cx = NULL;
 	}
+#ifndef SIFT_BC_STANDALONE
+	AbortOutOfAnyTransaction();
+#endif
 	if (bc_area == NULL || c == NULL)
 		return;
 	LWLockAcquire(&c->area_lock, LW_EXCLUSIVE);

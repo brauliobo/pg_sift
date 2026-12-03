@@ -1714,7 +1714,7 @@ SELECT partitions, parts, total_rows FROM sift._test_f2_plan_snapshot('pc_idx');
 SELECT sift._test_f2_plan_cache(true) AS "served,reloaded,built,private,lists_read";
  served,reloaded,built,private,lists_read 
 ------------------------------------------
- {0,0,1,0,42}
+ {0,0,1,0,1}
 (1 row)
 
 SELECT partitions, parts, total_rows FROM sift._test_f2_plan_snapshot('pc_idx');

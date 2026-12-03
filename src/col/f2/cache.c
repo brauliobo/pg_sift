@@ -649,17 +649,17 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 					continue;
 				lists[i].part_id = mr.entries[i].part_id;
 				lists[i].manifest_gen = mr.entries[i].manifest_gen;
+				if (mr.entries[i].nparts == 0)
+				{
+					lists[i].nparts = 0;
+					lists[i].parts = NULL;
+					lists[i].shm_borrowed = new_shm != NULL;
+					continue;
+				}
 				if (new_shm != NULL)
 				{
 					const ShmPartList *l;
 
-					if (mr.entries[i].nparts == 0)
-					{
-						lists[i].nparts = 0;
-						lists[i].parts = NULL;
-						lists[i].shm_borrowed = true;
-						continue;
-					}
 					l = sift_shm_snap_part_list(new_shm, (uint32) i);
 					if (l != NULL && l->manifest_gen == mr.entries[i].manifest_gen)
 					{

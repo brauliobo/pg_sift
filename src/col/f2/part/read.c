@@ -3,6 +3,9 @@
  */
 #include "core/host.h"
 
+#include "executor/instrument.h"
+#include "pgstat.h"
+
 #include "col/f2/part/format.h"
 #include "core/f2/bulk_io.h"
 #include "core/f2/extent.h"
@@ -12,6 +15,14 @@
 
 #define PHDR(p)		((SiftPartHeaderData *) SiftPageGetData(p))
 #define BC_MAX_SECTION_BYTES	((uint64) 1024 * 1024)
+
+static inline void
+bc_count_data_hit(Relation rel)
+{
+	pgstat_count_buffer_read(rel);
+	pgstat_count_buffer_hit(rel);
+	pgBufferUsage.shared_blks_hit++;
+}
 
 static inline bool
 part_bc_eligible(Relation rel, const SiftPart *part)
@@ -128,6 +139,7 @@ read_in_page(Relation rel, const SiftPart *part, uint64 page, uint64 in_page, ui
 	{
 		SiftShmBlockKey key;
 		SiftShmBlockPin pin;
+		char		page_copy[SIFT_PAGE_PAYLOAD];
 
 		sift_shm_block_key_init(&key, &rel->rd_locator, part->hdr.part_gen, blk, part->hdr.part_id, SIFT_SHM_BLK_CHUNK, 0);
 		if (sift_shm_block_cache_get(&key, &pin))
@@ -142,15 +154,19 @@ read_in_page(Relation rel, const SiftPart *part, uint64 page, uint64 in_page, ui
 					memcpy(saved->data, pin.data, SIFT_PAGE_PAYLOAD);
 				}
 				sift_shm_block_cache_unpin(&pin);
+				bc_count_data_hit(rel);
 				return;
 			}
 			sift_shm_block_cache_unpin(&pin);
 		}
 		data = read_page(rel, part, blk, &buf);
 		memcpy(out, data + in_page, n);
-		(void) sift_shm_block_cache_put(&key, data, SIFT_PAGE_PAYLOAD, SIFT_PT_DATA, part->hdr.part_id, NULL);
+		if (saved == NULL)
+			memcpy(page_copy, data, SIFT_PAGE_PAYLOAD);
 		if (BufferIsValid(buf))
 			UnlockReleaseBuffer(buf);
+		(void) sift_shm_block_cache_put(&key, saved != NULL ? saved->data : page_copy,
+										SIFT_PAGE_PAYLOAD, SIFT_PT_DATA, part->hdr.part_id, NULL);
 		return;
 	}
 	data = read_page(rel, part, blk, &buf);
@@ -295,48 +311,68 @@ sift_part_read_ranges(Relation rel, const SiftPart *part, const SiftByteRange *r
 					for (uint32 s = reqs[r].slice_first; s < end; s++)
 						memcpy(dst_base + slices[s].dst_off, (const char *) pin.data + slices[s].page_off, slices[s].len);
 					sift_shm_block_cache_unpin(&pin);
+					bc_count_data_hit(rel);
 					continue;
 				}
 				sift_shm_block_cache_unpin(&pin);
 			}
 			reqs[nmiss++] = reqs[r];
 		}
-		if (nmiss == 0)
-			nreqs = 0;
-		else if (nmiss <= 8)
-		{
-			for (uint32 r = 0; r < nmiss; r++)
-			{
-				Buffer		buf;
-				const char *data = read_page(rel, part, reqs[r].blkno, &buf);
-				uint32		end = reqs[r].slice_first + reqs[r].slice_count;
-				SiftShmBlockKey key;
-
-				for (uint32 s = reqs[r].slice_first; s < end; s++)
-					memcpy(dst_base + slices[s].dst_off, data + slices[s].page_off, slices[s].len);
-				sift_shm_block_key_init(&key, &rel->rd_locator, part->hdr.part_gen, reqs[r].blkno,
-										part->hdr.part_id, SIFT_SHM_BLK_CHUNK, 0);
-				(void) sift_shm_block_cache_put(&key, data, SIFT_PAGE_PAYLOAD, SIFT_PT_DATA, part->hdr.part_id, NULL);
-				if (BufferIsValid(buf))
-					UnlockReleaseBuffer(buf);
-			}
-			nreqs = 0;
-		}
-		else
-			nreqs = nmiss;
+		nreqs = nmiss;
 	}
 	if (nreqs == 1)
 	{
 		Buffer		buf;
 		const char *data = read_page(rel, part, reqs[0].blkno, &buf);
+		uint32		end = reqs[0].slice_first + reqs[0].slice_count;
+		bool		do_put = part_bc_eligible(rel, part) && mode != SIFT_IOS_MAINT_SEQ;
+		char		page_copy[SIFT_PAGE_PAYLOAD];
 
-		for (uint32 s = 0; s < nslices; s++)
+		for (uint32 s = reqs[0].slice_first; s < end; s++)
 			memcpy(dst_base + slices[s].dst_off, data + slices[s].page_off, slices[s].len);
+		if (do_put && part->read_page == NULL)
+			memcpy(page_copy, data, SIFT_PAGE_PAYLOAD);
 		if (BufferIsValid(buf))
 			UnlockReleaseBuffer(buf);
+		if (do_put)
+		{
+			SiftShmBlockKey key;
+
+			sift_shm_block_key_init(&key, &rel->rd_locator, part->hdr.part_gen, reqs[0].blkno,
+									part->hdr.part_id, SIFT_SHM_BLK_CHUNK, 0);
+			(void) sift_shm_block_cache_put(&key, part->read_page != NULL ? part->read_page->data : page_copy,
+											SIFT_PAGE_PAYLOAD, SIFT_PT_DATA, part->hdr.part_id, NULL);
+		}
 	}
 	else if (nreqs > 1)
-		sift_ios_exec_slices(rel, reqs, nreqs, slices, dst_base, SIFT_PT_DATA, part->hdr.part_gen, part->hdr.part_id, mode);
+	{
+		if (part_bc_eligible(rel, part) && mode != SIFT_IOS_MAINT_SEQ)
+		{
+			SiftExtentReadStream ios;
+			SiftIoBufMeta meta;
+			Buffer		buf;
+			char		page_copy[SIFT_PAGE_PAYLOAD];
+
+			sift_ios_begin_reqs(&ios, rel, reqs, nreqs, SIFT_PT_DATA, part->hdr.part_gen, part->hdr.part_id, mode);
+			while (BufferIsValid(buf = sift_ios_next(&ios, &meta)))
+			{
+				const SiftBlockReq *r = &reqs[meta.req_idx];
+				const char *data = SiftPageGetData(BufferGetPage(buf));
+				SiftShmBlockKey key;
+
+				for (uint32 s = r->slice_first; s < r->slice_first + r->slice_count; s++)
+					memcpy(dst_base + slices[s].dst_off, data + slices[s].page_off, slices[s].len);
+				memcpy(page_copy, data, SIFT_PAGE_PAYLOAD);
+				UnlockReleaseBuffer(buf);
+				sift_shm_block_key_init(&key, &rel->rd_locator, part->hdr.part_gen, r->blkno,
+										part->hdr.part_id, SIFT_SHM_BLK_CHUNK, 0);
+				(void) sift_shm_block_cache_put(&key, page_copy, SIFT_PAGE_PAYLOAD, SIFT_PT_DATA, part->hdr.part_id, NULL);
+			}
+			sift_ios_end(&ios);
+		}
+		else
+			sift_ios_exec_slices(rel, reqs, nreqs, slices, dst_base, SIFT_PT_DATA, part->hdr.part_gen, part->hdr.part_id, mode);
+	}
 	pfree(sorted);
 	pfree(reqs);
 	pfree(slices);

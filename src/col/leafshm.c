@@ -14,6 +14,7 @@
 
 #include "core/cmp.h"
 #include "core/shm/budget.h"
+#include "core/shm/manifest.h"
 #include "col/dsmreg.h"
 #include "col/leafshm.h"
 
@@ -688,4 +689,51 @@ sift_col_leafshm_stat(SiftShmStat *st)
 	}
 	st->has_used = st->has_counts = true;
 	return true;
+}
+
+void
+sift_col_leafshm_invalidate_rel(const RelFileLocator *loc)
+{
+	Lshm	   *s = sift_dsm_find(LSHM_NAME, NULL);
+	int			first,
+				sh_idx;
+	LshmShard  *sh;
+
+	if (s == NULL || loc == NULL)
+		return;
+	sift_tranche_register(s->tranche, LSHM_TRANCHE);
+	first = lshm_bucket(loc->relNumber);
+	sh_idx = lshm_shard_idx(s, loc->relNumber);
+	sh = &s->shard[sh_idx];
+	LWLockAcquire(&sh->write_lock.lock, LW_EXCLUSIVE);
+	for (int i = first; i < first + LSHM_WAYS; i++)
+		if (s->dir[i].used && s->dir[i].rel == loc->relNumber && s->dir[i].db == loc->dbOid)
+			lshm_free(s, sh, i);
+	LWLockRelease(&sh->write_lock.lock);
+}
+
+void
+sift_col_leafshm_invalidate_db(Oid db)
+{
+	Lshm	   *s = sift_dsm_find(LSHM_NAME, NULL);
+
+	if (s == NULL)
+		return;
+	sift_tranche_register(s->tranche, LSHM_TRANCHE);
+	for (int sh_idx = 0; sh_idx < s->nshards; sh_idx++)
+	{
+		LshmShard  *sh = &s->shard[sh_idx];
+
+		LWLockAcquire(&sh->write_lock.lock, LW_EXCLUSIVE);
+		for (int i = 0; i < LSHM_DIR; i++)
+			if (lshm_shard_of_slot(s, i) == sh_idx && s->dir[i].used && s->dir[i].db == db)
+				lshm_free(s, sh, i);
+		LWLockRelease(&sh->write_lock.lock);
+	}
+}
+
+void
+sift_col_leafshm_init(void)
+{
+	sift_shm_manifest_register_invalidator(sift_col_leafshm_invalidate_rel, sift_col_leafshm_invalidate_db);
 }

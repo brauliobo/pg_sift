@@ -671,9 +671,10 @@ edit_parts(Relation rel, Tree *t, Change *ch, const SiftPartitionEntry *ent, con
 	bool		f21 = sift_meta_is_f21(&t->meta.common);
 	bool		has_new_anchor = e->set_col_delta ? sift_col_delta_anchor_has_chain(&e->new_col_delta) : (ent->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
 
-	/* Format 2.1 O(1) ADD-only fast path: peek head page only, avoiding full partlist scan */
+	/* Format 2.1 O(1) ADD-only fast path: peek head page only once the partlist exceeds one page */
 	if (f21 && !e->relist && e->ndrop == 0 && e->nupdate == 0 && e->nadd > 0 &&
-		ent->manifest_blk != InvalidBlockNumber && ent->nparts > 0 && t->meta.key_order_change_gen == 0 &&
+		ent->manifest_blk != InvalidBlockNumber && ent->nparts > 0 &&
+		ent->nparts + (uint32) e->nadd > SIFT_PARTLIST_CAP && t->meta.key_order_change_gen == 0 &&
 		sift_mf_delta_fits(0, e->nadd, 0, has_new_anchor))
 	{
 		uint16		depth = sift_mf_peek_head(rel, ent, &ep->anchor, &t->pages);
@@ -754,7 +755,7 @@ write_edited_parts(Relation rel, const Tree *t, Change *ch, BlkVec *created, Sif
 	else
 		ent->flags &= ~SIFT_PARTENTRY_HAS_COL_DELTA;
 	ent->manifest_gen = sift_manifest_new_gen(rel, 1);
-	use_delta = sift_meta_is_f21(&t->meta.common) && !e->relist && ep->n > 0 &&
+	use_delta = sift_meta_is_f21(&t->meta.common) && !e->relist && ep->n > (int) SIFT_PARTLIST_CAP &&
 		prev_blk != InvalidBlockNumber && ep->prev_depth + 1 < SIFT_PARTLIST_DELTA_MAX_DEPTH &&
 		sift_mf_delta_fits(e->ndrop, e->nadd, e->nupdate, has_anchor);
 	if (use_delta)
