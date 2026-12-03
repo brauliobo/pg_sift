@@ -26,10 +26,12 @@
 #include "core/worker.h"
 #include "core/cachebudget.h"
 
-#define TELEMETRY_NAME		"sift_pacer_1"
+#define TELEMETRY_NAME		"sift_pacer_2"
 #define SAMPLE_US			(250 * INT64CONST(1000))
 #define LOCK_YIELD_US		(2 * USECS_PER_SEC)
 #define LOCK_YIELD_SLOTS	64
+#define WAL_REL_SLOTS		64
+#define WAL_REL_WINDOW_US	(10 * USECS_PER_SEC)
 #define LAT_FLOOR_US		1000						/* the slow average is never taken below 1 ms: a faster scan is not a spike */
 #define DEFER_MIN_MS		5000						/* the backoff of a deferred step, by how far into the heavy regime the load is */
 #define DEFER_SPAN_MS		25000
@@ -69,11 +71,21 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftPacerLockYield
 	TimestampTz at;
 } SiftPacerLockYield;
 
+typedef struct SiftPacerRelWrite
+{
+	slock_t		lock;
+	Oid			db;
+	Oid			rel;
+	uint64		bytes;
+	TimestampTz window_start;
+} SiftPacerRelWrite;
+
 typedef struct SiftPacerTelemetry
 {
 	SiftPacerForeground fg;
 	SiftPacerWorker w;
 	SiftPacerLockYield yield[LOCK_YIELD_SLOTS];
+	SiftPacerRelWrite rel_wal[WAL_REL_SLOTS];
 } SiftPacerTelemetry;
 
 BufferAccessStrategy sift_maint_ring;
@@ -109,6 +121,13 @@ telemetry_init(SIFT_DSM_INIT_ARGS)
 		SpinLockInit(&t->yield[i].lock);
 		t->yield[i].db = t->yield[i].rel = InvalidOid;
 		t->yield[i].at = 0;
+	}
+	for (int i = 0; i < WAL_REL_SLOTS; i++)
+	{
+		SpinLockInit(&t->rel_wal[i].lock);
+		t->rel_wal[i].db = t->rel_wal[i].rel = InvalidOid;
+		t->rel_wal[i].bytes = 0;
+		t->rel_wal[i].window_start = 0;
 	}
 }
 
@@ -355,6 +374,64 @@ sift_pacer_queue_relation(Oid rel)
 }
 
 void
+sift_pacer_note_rel_write(Oid rel, uint64 bytes)
+{
+	SiftPacerTelemetry *t;
+	SiftPacerRelWrite *rw;
+	TimestampTz now;
+
+	if (!OidIsValid(rel) || bytes == 0)
+		return;
+	t = telemetry();
+	rw = &t->rel_wal[sift_fmix64(((uint64) MyDatabaseId << 32) | rel) % WAL_REL_SLOTS];
+	now = GetCurrentTimestamp();
+	SpinLockAcquire(&rw->lock);
+	if (rw->db != MyDatabaseId || rw->rel != rel || now - rw->window_start >= WAL_REL_WINDOW_US)
+	{
+		rw->db = MyDatabaseId;
+		rw->rel = rel;
+		rw->bytes = bytes;
+		rw->window_start = now;
+	}
+	else
+		rw->bytes += bytes;
+	SpinLockRelease(&rw->lock);
+}
+
+/* Per-table adaptive WAL multiplier (1..4x): active high-ingest tables get proportionally more WAL budget. */
+static int
+rel_wal_boost_pct(SiftPacerTelemetry *t, Oid rel)
+{
+	SiftPacerRelWrite *rw;
+	TimestampTz now;
+	uint64		bytes = 0;
+	int64		elapsed_us = 0;
+	uint64		rate_kbps;
+
+	if (!OidIsValid(rel))
+		return 100;
+	rw = &t->rel_wal[sift_fmix64(((uint64) MyDatabaseId << 32) | rel) % WAL_REL_SLOTS];
+	now = GetCurrentTimestamp();
+	SpinLockAcquire(&rw->lock);
+	if (rw->db == MyDatabaseId && rw->rel == rel && now - rw->window_start < WAL_REL_WINDOW_US)
+	{
+		bytes = rw->bytes;
+		elapsed_us = Max(now - rw->window_start, INT64CONST(100000));
+	}
+	SpinLockRelease(&rw->lock);
+	if (bytes == 0)
+		return 100;
+	rate_kbps = (bytes * 1000) / ((uint64) elapsed_us);
+	if (rate_kbps >= 32768)
+		return 400;
+	if (rate_kbps >= 8192)
+		return 250;
+	if (rate_kbps >= 2048)
+		return 150;
+	return 100;
+}
+
+void
 sift_pacer_note_starved(SiftPacerTier tier, TimestampTz now)
 {
 	pg_atomic_write_u64(&telemetry()->w.starved_at[tier], now);
@@ -457,20 +534,26 @@ sift_maint_ring_open(void)
 int
 sift_pacer_wal_rate_kbps(uint64 window_wal_bytes, int64 elapsed_ms)
 {
+	SiftPacerTelemetry *t = telemetry();
 	SiftPaceDecision d;
+	int			base,
+				boost;
 
 	if (sift_maintenance_wal_rate > 0)
 		return sift_maintenance_wal_rate;
-	d = current(telemetry(), false);
+	d = current(t, false);
+	boost = rel_wal_boost_pct(t, queue_rel);
 	switch (d.mode)
 	{
 		case SIFT_PACE_FULL:
 			return 0;
 		case SIFT_PACE_MODERATE:
-			return lerp(SIFT_DEFAULT_WAL_STEADY_KBPS, SIFT_DEFAULT_WAL_STEADY_KBPS / 2, d.share_pm);
+			base = lerp(SIFT_DEFAULT_WAL_STEADY_KBPS, SIFT_DEFAULT_WAL_STEADY_KBPS / 2, d.share_pm);
+			return (base * boost) / 100;
 		case SIFT_PACE_THROTTLED:
 		case SIFT_PACE_DEFERRED:
-			return lerp(SIFT_DEFAULT_WAL_STEADY_KBPS / 2, SIFT_DEFAULT_WAL_MIN_KBPS, d.share_pm);
+			base = lerp(SIFT_DEFAULT_WAL_STEADY_KBPS / 2, SIFT_DEFAULT_WAL_MIN_KBPS, d.share_pm);
+			return (base * Min(boost, 200)) / 100;
 	}
 	return 0;
 }

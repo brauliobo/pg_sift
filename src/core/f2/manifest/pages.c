@@ -7,6 +7,7 @@
 #include "col/f2/part/format.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/manifest/int.h"
+#include "core/f2/vm_xlog.h"
 #include "core/page_io.h"
 
 BlockNumber
@@ -20,16 +21,26 @@ sift_mf_new_page_blk(Relation rel, BlkVec *created)
 	return blk;
 }
 
-/* STOR[STOR-WAL-03]: batch GenericXLog writes (up to 4 pages/record; -15% meta WAL) */
+/* STOR[STOR-WAL-03]: use compact custom-RMGR MF_INIT (no 8 KB FPI) when preloaded, else batch GenericXLog */
 void
 sift_mf_log_image(SiftNewPageLog *log, BlockNumber blk, const char *image)
 {
+	if (sift_vm_rmgr_active())
+	{
+		sift_mf_xlog_init_page(log->index, blk, image);
+		return;
+	}
 	memcpy(sift_newlog_page(log, blk), image, BLCKSZ);
 }
 
 void
 sift_mf_write_image(Relation rel, BlockNumber blk, const char *image)
 {
+	if (sift_vm_rmgr_active())
+	{
+		sift_mf_xlog_init_page(rel, blk, image);
+		return;
+	}
 	SiftNewPageLog log = SIFT_NEWLOG_BEGIN(rel);
 
 	sift_mf_log_image(&log, blk, image);

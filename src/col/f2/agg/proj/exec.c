@@ -13,6 +13,7 @@
 #include "utils/numeric.h"
 #include "utils/uuid.h"
 
+#include "agg/win/datebin.h"
 #include "col/f2/agg/colstat.h"
 #include "col/f2/agg/proj/ctx.h"
 #include "col/f2/agg/proj/exec.h"
@@ -71,9 +72,34 @@ key_servable(const SiftF2Store *store, const SiftAggCol *k)
 	}
 }
 
-/* The query as the selector sees it; false for what a projection cannot answer (sets, a count(DISTINCT) of several columns, no group, more columns or predicates than a projection has) */
+/* Map a SiftAggBin produced for date_trunc() to a SiftProjUnit; false for custom strides/origins. */
 static bool
-query_of(const SiftAggProjHost *h, const SiftAggSpec *spec, SiftAggProjQuery *q)
+bin_unit(const SiftAggBin *bin, SiftProjUnit *unit)
+{
+	if (bin->origin != 0 || bin->status != 0)
+		return false;
+	switch (bin->stride_us)
+	{
+		case INT64CONST(60000000):
+			*unit = SPU_MINUTE;
+			return true;
+		case INT64CONST(3600000000):
+			*unit = SPU_HOUR;
+			return true;
+		case INT64CONST(86400000000):
+			*unit = SPU_DAY;
+			return true;
+		case SIFT_DATEBIN_MONTH:
+			*unit = SPU_MONTH;
+			return true;
+		default:
+			return false;
+	}
+}
+
+/* The query as the selector sees it; false for what a projection cannot answer (sets, a count(DISTINCT) of several columns, no group, more columns or predicates than a projection has) */
+bool
+sift_agg_proj_query_of(const SiftAggProjHost *h, const SiftAggSpec *spec, SiftAggProjQuery *q)
 {
 	*q = (SiftAggProjQuery) {.limit = -1};
 	if (h->heap != NULL && h->npreds == 0 && sift_agg_spec_whole_parts(spec))
@@ -82,9 +108,19 @@ query_of(const SiftAggProjHost *h, const SiftAggSpec *spec, SiftAggProjQuery *q)
 		return false;
 	for (int i = 0; i < spec->nkeys; i++)
 	{
+		const SiftAggBin *bin = sift_agg_key_bin(spec, i);
+		SiftProjUnit unit = SPU_NONE;
+
 		if (!key_servable(h->store, &spec->key[i]))
 			return false;
-		q->group[q->ngroup++] = (SiftProjKey) {.leaf = h->store->att_first[spec->key[i].attno],.fn = SPF_COLUMN};
+		if (bin != NULL)
+		{
+			if (spec->key[i].typid != TIMESTAMPOID || !bin_unit(bin, &unit))
+				return false;
+			q->group[q->ngroup++] = (SiftProjKey) {.leaf = h->store->att_first[spec->key[i].attno], .fn = SPF_TRUNC, .unit = unit};
+		}
+		else
+			q->group[q->ngroup++] = (SiftProjKey) {.leaf = h->store->att_first[spec->key[i].attno], .fn = SPF_COLUMN};
 	}
 	for (int j = 0; j < spec->naggs; j++)
 		if (!measure_of(h, spec, &spec->agg[j], &q->agg[q->nagg++]))
@@ -332,7 +368,7 @@ sift_agg_proj_serve_agg(const SiftAggProjHost *h, const SiftAggSpec *spec, Memor
 	bool		ok;
 
 	*out = (SiftProjResult) {0};
-	if (!query_of(h, spec, &q) || !sift_agg_proj_ctx_open(&c, h, SIFT_PROJ_AGG))
+	if (!sift_agg_proj_query_of(h, spec, &q) || !sift_agg_proj_ctx_open(&c, h, SIFT_PROJ_AGG))
 		return false;
 	ch = sift_agg_proj_ctx_choose(&c, &q);
 	if (ch.cand < 0)

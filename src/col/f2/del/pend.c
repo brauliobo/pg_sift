@@ -9,6 +9,7 @@
 
 #include "col/granule/granule.h"
 #include "col/f2/del/pend.h"
+#include "core/f2/vm_xlog.h"
 #include "core/page_io.h"
 #include "core/wal_conflict.h"
 
@@ -488,13 +489,49 @@ sift_pend_del_first(SiftXlog *x, Relation rel, SiftMetaNew page, uint64 part_id,
 	return page.blk;
 }
 
-/* A page of a chain after the one it follows (prev, made *head), whole pairs of recs: how many; the log puts MAX_GENERIC_XLOG_PAGES of them in one record */
+static void
+pd_range_meta(const SiftPendDelRec *recs, int n, uint16 *add_flags, FullTransactionId *min_xid, FullTransactionId *max_xid)
+{
+	*min_xid = *max_xid = InvalidFullTransactionId;
+	for (int i = 0; i < n; i++)
+	{
+		FullTransactionId f = sift_xid_to_fxid(recs[i].xmax);
+
+		if ((recs[i].tid & SIFT_PD_TID_SUCC) != 0)
+			continue;
+		if ((recs[i].tid & SIFT_PD_TID_UPDATED) == 0)
+			*add_flags |= SIFT_PEND_DEL_PLAIN;
+		if (!FullTransactionIdIsValid(*min_xid) || FullTransactionIdPrecedes(f, *min_xid))
+			*min_xid = f;
+		if (!FullTransactionIdIsValid(*max_xid) || FullTransactionIdFollows(f, *max_xid))
+			*max_xid = f;
+	}
+}
+
+/* A page of a chain after the one it follows (prev, made *head), whole pairs of recs: how many; compact custom RMGR when preloaded */
 static int
 write_next_page(SiftNewPageLog *log, uint32 part_id, BlockNumber *head, int chain_pages, uint16 flags, const SiftPendDelRec *recs, int n)
 {
 	SiftMetaNew page = sift_meta_new(log->index);
-	int			took = pd_new_page(sift_newlog_page(log, page.blk), page, part_id, *head, chain_pages, flags, recs, n);
+	int			took;
 
+	if (sift_vm_rmgr_active())
+	{
+		SiftPendDelRec enc[SIFT_PEND_DEL_CAP];
+		int			held = 0;
+		uint16		add_flags = SIFT_PEND_DEL_REV | flags | sift_pd_set_chain_pages(0, chain_pages);
+		FullTransactionId min_xid,
+					max_xid;
+		Buffer		buf;
+
+		took = pd_encode(recs, n, (int) SIFT_PEND_DEL_CAP, 0, enc, &held);
+		pd_range_meta(recs, took, &add_flags, &min_xid, &max_xid);
+		buf = sift_blk_new(log->index, page.blk);
+		sift_pd_xlog_append(log->index, buf, page.gen, part_id, *head, (uint16) took, (uint16) held, add_flags, true, min_xid, max_xid, enc);
+		UnlockReleaseBuffer(buf);
+	}
+	else
+		took = pd_new_page(sift_newlog_page(log, page.blk), page, part_id, *head, chain_pages, flags, recs, n);
 	*head = page.blk;
 	return took;
 }
@@ -736,10 +773,28 @@ sift_pend_del_append(Relation rel, uint64 part_id, const uint8 *key_lo, const Si
 
 			if (pd_room(BufferGetPage(buf), recs, n) > 0)
 			{
-				SiftXlog	x = sift_xlog_start(rel);
+				if (sift_vm_rmgr_active())
+				{
+					Page		pg = BufferGetPage(buf);
+					int			have = pd_held(pg),
+								held = 0;
+					SiftPendDelRec enc[SIFT_PEND_DEL_CAP];
+					uint16		add_flags = 0;
+					FullTransactionId min_xid,
+								max_xid;
 
-				take = pd_put(sift_xlog_register(&x, buf, 0), recs, n);
-				sift_xlog_done(&x);
+					take = pd_encode(recs, n, (int) SIFT_PEND_DEL_CAP - have, PD(pg)->nrecs, enc, &held);
+					pd_range_meta(recs, take, &add_flags, &min_xid, &max_xid);
+					sift_pd_xlog_append(rel, buf, 0, (uint32) part_id, InvalidBlockNumber, (uint16) take, (uint16) held, add_flags, false, min_xid, max_xid, enc);
+					UnlockReleaseBuffer(buf);
+				}
+				else
+				{
+					SiftXlog	x = sift_xlog_start(rel);
+
+					take = pd_put(sift_xlog_register(&x, buf, 0), recs, n);
+					sift_xlog_done(&x);
+				}
 			}
 			else
 				take = extend_chain(rel, part_id, key_lo, &head, buf, &pages, recs, n);

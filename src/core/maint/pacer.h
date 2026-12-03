@@ -94,6 +94,8 @@ extern void sift_pacer_record_foreground(int64 usecs);
 /* A step of a worker could not take a lock that the foreground holds and gave way */
 extern void sift_pacer_note_lock_yield(Oid rel);
 extern void sift_pacer_queue_relation(Oid rel);
+/* Foreground write bytes on rel: feeds per-table adaptive maintenance WAL budgets */
+extern void sift_pacer_note_rel_write(Oid rel, uint64 bytes);
 
 /* A request for a worker of tier found none free at now */
 extern void sift_pacer_note_starved(SiftPacerTier tier, TimestampTz now);

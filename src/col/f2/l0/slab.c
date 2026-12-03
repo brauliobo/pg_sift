@@ -16,8 +16,12 @@
 #include "col/f2/l0/href_fetch.h"
 #include "col/f2/l0/shard_dir.h"
 #include "col/f2/l0/slab.h"
+#include "col/f2/proj/proj.h"
 #include "core/damage.h"
 #include "core/f2/gate.h"
+#include "core/maint/pacer.h"
+#include "core/maint/sched.h"
+#include "core/f2/vm_xlog.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
 
@@ -169,14 +173,50 @@ batch_fits(Page page, const char *rec)
 	return SiftPageGetUsed(page) + ((const SiftL0BatchHeader *) rec)->bytes <= SIFT_PAGE_PAYLOAD;
 }
 
+/*
+ * Adaptive L0 slab limits: honors explicit sift.test_limits overrides strictly; in normal
+ * operation scales slab headroom from 4 MB (512 pages) up to 32 MB (4096 pages) when async
+ * maintenance is active so foreground writers absorb ingest bursts without synchronous stalls,
+ * while the early watchdog triggers async P0 flush at 1 MB / 4096 rows.
+ */
+void
+sift_l0_slab_eff_limits(uint32 *max_pages, uint32 *flush_rows)
+{
+	uint32		lim_rows = (uint32) sift_limit(l0_slab_flush_rows, SIFT_L0_SLAB_FLUSH_ROWS);
+
+	if (lim_rows < SIFT_L0_SLAB_FLUSH_ROWS)
+	{
+		*max_pages = SIFT_L0_SLAB_MAX_PAGES;
+		*flush_rows = lim_rows;
+		return;
+	}
+	if (sift_maint_here_available())
+	{
+		int			active = sift_maint_active_workers();
+		uint32		scale = active >= 2 ? 8 : (active >= 1 ? 4 : 2);
+
+		*max_pages = Min((uint32) SIFT_L0_SLAB_MAX_PAGES * scale, (uint32) SIFT_L0_SLAB_ADAPT_MAX_PAGES);
+		*flush_rows = SIFT_L0_SLAB_FLUSH_ROWS * scale * 2;
+	}
+	else
+	{
+		*max_pages = SIFT_L0_SLAB_MAX_PAGES;
+		*flush_rows = SIFT_L0_SLAB_FLUSH_ROWS;
+	}
+}
+
 /* Adds the batch to the tail page of the chain (pages, nrows: what the chain holds before it), which is sealed when the chain has reached its limits */
 static void
 place_batch(Page pg, const char *rec, int pages, uint32 nrows)
 {
+	uint32		max_pages,
+				flush_rows;
+
+	sift_l0_slab_eff_limits(&max_pages, &flush_rows);
 	add_batch(pg, rec);
 	if ((SL(pg)->flags & SIFT_L0_SLAB_REV) != 0)
 		SL(pg)->chain_rows = nrows + ((const SiftL0BatchHeader *) rec)->nrows;
-	if (pages >= SIFT_L0_SLAB_MAX_PAGES || nrows + ((const SiftL0BatchHeader *) rec)->nrows >= sift_limit(l0_slab_flush_rows, SIFT_L0_SLAB_FLUSH_ROWS))
+	if ((uint32) pages >= max_pages || nrows + ((const SiftL0BatchHeader *) rec)->nrows >= flush_rows)
 		SL(pg)->flags |= SIFT_L0_SLAB_SEALED;
 	slab_seal(pg, SiftPageGetUsed(pg));
 }
@@ -202,11 +242,15 @@ chain_of(Relation rel, uint32 part_id, BlockNumber head)
 	return c;
 }
 
-/* The chain is not sealed and nbatches more pages keep it within SIFT_L0_SLAB_MAX_PAGES */
+/* The chain is not sealed and nbatches more pages keep it within the adaptive slab page limit */
 static bool
 chain_has_room(const SlabChain *c, int nbatches)
 {
-	return !c->sealed && c->pages + nbatches <= SIFT_L0_SLAB_MAX_PAGES;
+	uint32		max_pages,
+				flush_rows;
+
+	sift_l0_slab_eff_limits(&max_pages, &flush_rows);
+	return !c->sealed && (uint32) (c->pages + nbatches) <= max_pages;
 }
 
 static SlabChain
@@ -271,28 +315,48 @@ add_page(Relation rel, uint64 part_id, SlabChain *c, const char *rec)
 {
 	SiftMetaNew page = sift_meta_new(rel);
 	BlockNumber blk = page.blk;
-	SiftXlog	x = sift_xlog_start(rel);
-	Page		pg = sift_xlog_register(&x, sift_blk_new(rel, blk), GENERIC_XLOG_FULL_IMAGE);
+	uint32		max_pages,
+				flush_rows;
+	uint32		new_rows = c->rows + ((const SiftL0BatchHeader *) rec)->nrows;
+	bool		seal;
 
-	slab_init(pg, page.gen, (uint32) part_id, c->reverse ? c->tail : InvalidBlockNumber);
-	if (c->reverse)
-	{
-		SL(pg)->flags = SIFT_L0_SLAB_REV;
-		SL(pg)->chain_pages = c->pages + 1;
-	}
-	slab_seal(pg, sizeof(SiftL0SlabPageData));
-	place_batch(pg, rec, c->pages + 1, c->rows);
-	if (!c->reverse)
-	{
-		Page prev = sift_xlog_register(&x, lock_slab(rel, c->tail, (uint32) part_id, BUFFER_LOCK_EXCLUSIVE), 0);
+	sift_l0_slab_eff_limits(&max_pages, &flush_rows);
+	seal = (uint32) (c->pages + 1) >= max_pages || new_rows >= flush_rows;
 
-		SL(prev)->next_blk = blk;
-		SL(prev)->flags |= SIFT_L0_SLAB_SEALED;
-		slab_seal(prev, SiftPageGetUsed(prev));
+	if (c->reverse && sift_vm_rmgr_active())
+	{
+		Buffer		buf = sift_blk_new(rel, blk);
+
+		sift_l0_xlog_append(rel, buf, page.gen, (uint32) part_id, c->tail, (uint16) (c->pages + 1), new_rows, SIFT_L0_SLAB_REV, true, seal, rec);
+		UnlockReleaseBuffer(buf);
+		c->tail = blk;
+		c->pages++;
+		return;
 	}
-	sift_xlog_done(&x);
-	c->tail = blk;
-	c->pages++;
+	{
+		SiftXlog	x = sift_xlog_start(rel);
+		Page		pg = sift_xlog_register(&x, sift_blk_new(rel, blk), GENERIC_XLOG_FULL_IMAGE);
+
+		slab_init(pg, page.gen, (uint32) part_id, c->reverse ? c->tail : InvalidBlockNumber);
+		if (c->reverse)
+		{
+			SL(pg)->flags = SIFT_L0_SLAB_REV;
+			SL(pg)->chain_pages = c->pages + 1;
+		}
+		slab_seal(pg, sizeof(SiftL0SlabPageData));
+		place_batch(pg, rec, c->pages + 1, c->rows);
+		if (!c->reverse)
+		{
+			Page		prev = sift_xlog_register(&x, lock_slab(rel, c->tail, (uint32) part_id, BUFFER_LOCK_EXCLUSIVE), 0);
+
+			SL(prev)->next_blk = blk;
+			SL(prev)->flags |= SIFT_L0_SLAB_SEALED;
+			slab_seal(prev, SiftPageGetUsed(prev));
+		}
+		sift_xlog_done(&x);
+		c->tail = blk;
+		c->pages++;
+	}
 }
 
 /* The batch at the end of the tail page when it fits there, else in a page of its own; c follows the chain */
@@ -305,10 +369,26 @@ place_or_add(Relation rel, uint64 part_id, SlabChain *c, const char *rec)
 		buf = lock_slab(rel, c->tail, (uint32) part_id, BUFFER_LOCK_EXCLUSIVE);
 	if (BufferIsValid(buf) && batch_fits(BufferGetPage(buf), rec))
 	{
-		SiftXlog	x = sift_xlog_start(rel);
+		uint32		max_pages,
+					flush_rows;
+		uint32		new_rows = c->rows + ((const SiftL0BatchHeader *) rec)->nrows;
+		bool		seal;
 
-		place_batch(sift_xlog_register(&x, buf, 0), rec, c->pages, c->rows);
-		sift_xlog_done(&x);
+		sift_l0_slab_eff_limits(&max_pages, &flush_rows);
+		seal = (uint32) c->pages >= max_pages || new_rows >= flush_rows;
+
+		if (sift_vm_rmgr_active())
+		{
+			sift_l0_xlog_append(rel, buf, 0, (uint32) part_id, InvalidBlockNumber, (uint16) c->pages, new_rows, 0, false, seal, rec);
+			UnlockReleaseBuffer(buf);
+		}
+		else
+		{
+			SiftXlog	x = sift_xlog_start(rel);
+
+			place_batch(sift_xlog_register(&x, buf, 0), rec, c->pages, c->rows);
+			sift_xlog_done(&x);
+		}
 	}
 	else
 	{
@@ -382,8 +462,17 @@ sift_l0_slab_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uin
 	}
 	first = c.tail == InvalidBlockNumber;
 	anchor = c.tail;
-	for (int i = 0; i < nrecs; i++)
-		place_or_add(rel, part_id, &c, recs[i]->data);
+	{
+		uint64		appended_bytes = 0;
+
+		for (int i = 0; i < nrecs; i++)
+		{
+			place_or_add(rel, part_id, &c, recs[i]->data);
+			appended_bytes += (uint64) recs[i]->len;
+		}
+		if (appended_bytes > 0)
+			sift_pacer_note_rel_write(RelationGetRelid(rel), appended_bytes);
+	}
 	if (c.reverse && c.tail != anchor)
 		sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = part_id,.key_lo = key_lo,.set_l0_slab = true,.new_l0_slab_blk = c.tail});
 	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
@@ -814,6 +903,8 @@ sift_l0_slab_flush_at(Relation rel, uint64 part_id, const uint8 *key_lo, const S
 	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
 	UnlockPage(rel, flush_lock, ExclusiveLock);
 	sift_f2_maint_note_parts(rel, &entry, 1, NULL, NULL);
+	if (sift_proj_relation_has(rel))
+		sift_proj_refresh_agg_inline(rel, entry.part_id, entry.key_lo, false);
 	return true;
 }
 

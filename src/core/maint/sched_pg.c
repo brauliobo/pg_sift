@@ -24,6 +24,7 @@
 #include "core/compat.h"
 #include "core/maint/pace.h"
 #include "core/maint/pacer.h"
+#include "core/maint/pool.h"
 #include "core/waits.h"
 #include "core/worker.h"
 
@@ -40,6 +41,8 @@ static SiftMaintShmem *table;
 static bool table_tried;
 static SiftMaintStepFn stepper;
 static bool launcher_registered;
+static Oid	worker_db;
+static SiftMaintTicket worker_ticket;
 
 StaticAssertDecl(sizeof(SiftMaintTicket) <= BGW_EXTRALEN, "bgw_extra holds the reservation of a worker");
 
@@ -162,7 +165,13 @@ host_note_starved(SiftPacerTier tier, TimestampTz now)
 static bool
 host_should_yield(SiftPacerTier tier, TimestampTz now)
 {
-	return sift_pacer_should_yield(tier, now);
+	if (sift_pacer_should_yield(tier, now))
+		return true;
+	/* Preempt heavy-pool worker if P0 fast-pool jobs are waiting and no fast worker serves this db */
+	if (tier > SIFT_TIER_P0 && table != NULL && worker_ticket.pool == SIFT_MPOOL_HEAVY &&
+		sift_maint_pool_needs_fast(table, worker_db))
+		return true;
+	return false;
 }
 
 /* A step is one unit of the pace of its tier, whatever it wrote: the steps that a stream of triggers asks for do not take the CPU of the clients */
@@ -274,8 +283,6 @@ sift_maint_open(Oid relid, LOCKMODE lock)
 	}
 }
 
-static Oid	worker_db;
-static SiftMaintTicket worker_ticket;
 static bool worker_connected;
 static volatile sig_atomic_t worker_terminated;
 

@@ -250,4 +250,8 @@ extern int	sift_test_esc_buckets;
 extern void sift_esc_coarse_enter(SiftRowLockShmLayout *s, const RelFileLocator *loc, uint64 part_id);
 extern void sift_esc_coarse_leave(SiftRowLockShmLayout *s, const RelFileLocator *loc, uint64 part_id);
 
+/* Adaptive tier-1 row-lock caps & partition-local escalation policy (table/f2/lock/spill.c) */
+extern void sift_esc_eff_caps(uint32 base_rel_cap, uint32 *part_cap, uint32 *rel_cap);
+extern bool sift_esc_allow_rel_whole(uint32 nparts, bool stripe_full, bool pglm);
+
 #endif							/* SIFT_TBL_F2_LOCK_ESC_H */

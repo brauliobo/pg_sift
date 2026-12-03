@@ -114,6 +114,8 @@ typedef struct SiftHybridCtx
 	bool		has_preagg;
 	bool		has_tstride;
 	bool		any_tid_hash;
+	MemoryContext out_cx;
+	int			out_cap;
 } SiftHybridCtx;
 
 extern bool sift_compact_hybrid_parts_disjoint(const SiftPartDesc *const *at, int ngens);
@@ -127,9 +129,13 @@ extern bool sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPa
 									  SiftCompactResult *res, SiftExtent **rel_ext, int *nrel,
 									  SiftPartDesc **out, int *nout);
 
+extern bool sift_hybrid_granule_xid_passable(const SiftHybridCtx *hx, const SiftGranuleDesc *gd);
+extern void sift_hybrid_pass_freeze_gd(const SiftHybridCtx *hx, SiftGranuleDesc *gd, SiftCompactResult *res);
 extern void sift_hybrid_emit_side(SiftHybridCtx *hx, SiftHybridOutGran *grans, uint32 ng, int64 epoch_id,
 								  SiftCompactResult *res, SiftPartDesc **out, int *nout);
 
+extern uint32 sift_hybrid_dict_find(const SiftDictEnc *d, const char *s, uint32 len);
+extern uint32 *sift_hybrid_encode_col_dcodes(const SiftDictEnc *d, const SiftColIn *sl, int nv);
 extern bool sift_hybrid_build_dict_plan(SiftHybridCtx *hx, const SiftHybEpochs *he, bool dom_has_pass,
 										const bool *part_has_pass);
 extern bool sift_hybrid_granule_codec_bad(Relation rel, const SiftPart *part, const SiftGranuleDesc *gd,

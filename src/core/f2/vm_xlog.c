@@ -297,6 +297,15 @@ vm_redo(XLogReaderState *r)
 		case SIFT_XLOG_CD_APPEND_ONE:
 			sift_col_delta_append_redo(r);
 			break;
+		case SIFT_XLOG_L0_APPEND:
+			sift_l0_xlog_redo(r);
+			break;
+		case SIFT_XLOG_PD_APPEND:
+			sift_pd_xlog_redo(r);
+			break;
+		case SIFT_XLOG_MF_INIT:
+			sift_mf_xlog_redo(r);
+			break;
 		default:
 			elog(PANIC, "sift_vm_redo: unknown op code %u", XLogRecGetInfo(r) & ~XLR_INFO_MASK);
 	}
@@ -319,6 +328,12 @@ vm_desc(StringInfo buf, XLogReaderState *r)
 
 	if (info == SIFT_XLOG_CD_APPEND || info == SIFT_XLOG_CD_APPEND_ONE)
 		sift_col_delta_append_desc(buf, r);
+	else if (info == SIFT_XLOG_L0_APPEND)
+		sift_l0_xlog_desc(buf, r);
+	else if (info == SIFT_XLOG_PD_APPEND)
+		sift_pd_xlog_desc(buf, r);
+	else if (info == SIFT_XLOG_MF_INIT)
+		sift_mf_xlog_desc(buf, r);
 	else if (XLogRecGetDataLen(r) < (set ? sizeof(SiftXlVmSet) : sizeof(SiftXlVmClear)))
 		appendStringInfo(buf, "short record of %u bytes", XLogRecGetDataLen(r));
 	else if (set)
@@ -349,6 +364,12 @@ vm_identify(uint8 info)
 			return "CD_APPEND";
 		case SIFT_XLOG_CD_APPEND_ONE:
 			return "CD_APPEND_ONE";
+		case SIFT_XLOG_L0_APPEND:
+			return "L0_APPEND";
+		case SIFT_XLOG_PD_APPEND:
+			return "PD_APPEND";
+		case SIFT_XLOG_MF_INIT:
+			return "MF_INIT";
 	}
 	return NULL;
 }

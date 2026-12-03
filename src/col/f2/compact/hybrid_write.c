@@ -113,52 +113,117 @@ lead_key_breaks(const SiftKeySpec *km, const uint8 *hi, const uint8 *lo)
 	}
 }
 
-static uint32
-choose_subrange_split(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng)
+bool
+sift_hybrid_granule_xid_passable(const SiftHybridCtx *hx, const SiftGranuleDesc *gd)
 {
-	uint64		total = 0,
-				acc = 0,
-				target,
-				best_dist = UINT64_MAX;
-	uint32		best_g = ng;
+	SiftHorizonStatus st;
+
+	if ((gd->flags & SIFT_GDESC_ALL_FROZEN) != 0)
+		return true;
+	/*
+	 * Zero-decode pass-through (and in-place freeze) for SINGLE_XACT granules when merging
+	 * into an existing L2 part; pure L1->L2 promotion builds fresh L2 dictionaries/encodings.
+	 */
+	if (hx->in[hx->dp.dominant].d.level < SIFT_MAX_PART_LEVEL)
+		return false;
+	if (!(gd->flags & SIFT_GDESC_SINGLE_XACT) || hx->hc == NULL || !FullTransactionIdIsValid(gd->min_xid))
+		return false;
+	st = sift_xid_horizon_status(hx->hc, XidFromFullTransactionId(gd->min_xid));
+	return st == SIFT_H_COMMITTED_OLD || st == SIFT_H_COMMITTED_NEW;
+}
+
+void
+sift_hybrid_pass_freeze_gd(const SiftHybridCtx *hx, SiftGranuleDesc *gd, SiftCompactResult *res)
+{
+	if ((gd->flags & SIFT_GDESC_ALL_FROZEN) != 0 || !(gd->flags & SIFT_GDESC_SINGLE_XACT) || hx->hc == NULL)
+		return;
+	if (sift_xid_horizon_status(hx->hc, XidFromFullTransactionId(gd->min_xid)) == SIFT_H_COMMITTED_OLD)
+	{
+		FullTransactionId orig = gd->max_xid;
+
+		gd->flags = (gd->flags & ~SIFT_GDESC_SINGLE_XACT) | SIFT_GDESC_ALL_FROZEN;
+		gd->single_cmin = 0;
+		gd->min_xid = gd->max_xid = sift_xid_to_fxid(FrozenTransactionId);
+		res->frozen += gd->nrows;
+		res->stripped = sift_fxid_max(res->stripped, orig);
+	}
+}
+
+/*
+ * Multi-way key-disjoint range splitter: partitions grans[0..ng) into K >= 2 subparts
+ * bounded to SIFT_HYBRID_PART_TARGET_BYTES..SIFT_HYBRID_PART_MAX_BYTES (128..512 MB),
+ * preferring leading-key boundaries and falling back to full-key boundaries.
+ */
+static int
+choose_subrange_splits(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
+					   uint32 *cuts, int max_cuts)
+{
+	uint64		total = 0;
+	uint32		nparts;
+	uint64		target_part;
+	int			ncuts = 0;
+	uint32		prev_g = 0;
+	uint64		prev_bytes = 0;
 
 	for (uint32 g = 0; g < ng; g++)
 		total += TYPEALIGN(8, grans[g].gd.data_len);
-	if (total <= SIFT_HYBRID_PART_TARGET_BYTES || ng < 2)
-		return ng;
-	target = total / 2;
-	for (uint32 g = 1; g < ng; g++)
+	if (total <= SIFT_HYBRID_PART_TARGET_BYTES || ng < 2 || max_cuts < 1)
+		return 0;
+	nparts = (uint32) ((total + SIFT_HYBRID_PART_TARGET_BYTES - 1) / SIFT_HYBRID_PART_TARGET_BYTES);
+	if (nparts < 2)
+		nparts = 2;
+	if ((int) nparts - 1 > max_cuts)
+		nparts = (uint32) max_cuts + 1;
+	target_part = total / nparts;
+	if (target_part > SIFT_HYBRID_PART_MAX_BYTES)
+		target_part = SIFT_HYBRID_PART_MAX_BYTES;
+	for (uint32 m = 1; m < nparts && prev_g + 1 < ng; m++)
 	{
-		acc += TYPEALIGN(8, grans[g - 1].gd.data_len);
-		if (lead_key_breaks(&hx->km_spec, grans[g - 1].key_hi, grans[g].key_lo))
-		{
-			uint64		dist = acc > target ? acc - target : target - acc;
+		uint64		want = (uint64) m * target_part;
+		uint64		acc = prev_bytes;
+		uint64		best_dist = UINT64_MAX;
+		uint32		best_g = ng;
 
-			if (dist < best_dist)
+		for (uint32 g = prev_g + 1; g < ng; g++)
+		{
+			acc += TYPEALIGN(8, grans[g - 1].gd.data_len);
+			if (lead_key_breaks(&hx->km_spec, grans[g - 1].key_hi, grans[g].key_lo))
 			{
-				best_dist = dist;
-				best_g = g;
+				uint64		dist = acc > want ? acc - want : want - acc;
+
+				if (dist < best_dist)
+				{
+					best_dist = dist;
+					best_g = g;
+				}
 			}
 		}
-	}
-	if (best_g < ng)
-		return best_g;
-	acc = 0;
-	for (uint32 g = 1; g < ng; g++)
-	{
-		acc += TYPEALIGN(8, grans[g - 1].gd.data_len);
-		if (memcmp(grans[g - 1].key_hi, grans[g].key_lo, hx->km_spec.key_bytes) < 0)
+		if (best_g == ng)
 		{
-			uint64		dist = acc > target ? acc - target : target - acc;
-
-			if (dist < best_dist)
+			acc = prev_bytes;
+			for (uint32 g = prev_g + 1; g < ng; g++)
 			{
-				best_dist = dist;
-				best_g = g;
+				acc += TYPEALIGN(8, grans[g - 1].gd.data_len);
+				if (memcmp(grans[g - 1].key_hi, grans[g].key_lo, hx->km_spec.key_bytes) < 0)
+				{
+					uint64		dist = acc > want ? acc - want : want - acc;
+
+					if (dist < best_dist)
+					{
+						best_dist = dist;
+						best_g = g;
+					}
+				}
 			}
 		}
+		if (best_g >= ng || best_g <= prev_g)
+			break;
+		for (uint32 g = prev_g; g < best_g; g++)
+			prev_bytes += TYPEALIGN(8, grans[g].gd.data_len);
+		cuts[ncuts++] = best_g;
+		prev_g = best_g;
 	}
-	return best_g;
+	return ncuts;
 }
 
 static void
@@ -570,18 +635,35 @@ sift_compact_hybrid_parts_disjoint(const SiftPartDesc *const *at, int ngens)
 	return true;
 }
 
+static void
+append_emitted_part(SiftHybridCtx *hx, SiftPartDesc **out, int *nout, SiftPartDesc d)
+{
+	if (hx->out_cap > 0 && *nout >= hx->out_cap)
+	{
+		int			ncap = hx->out_cap * 2;
+		MemoryContext old = hx->out_cx != NULL ? MemoryContextSwitchTo(hx->out_cx) : NULL;
+
+		*out = repalloc(*out, (Size) ncap * sizeof(SiftPartDesc));
+		if (old != NULL)
+			MemoryContextSwitchTo(old);
+		hx->out_cap = ncap;
+	}
+	(*out)[(*nout)++] = d;
+}
+
 void
 sift_hybrid_emit_side(SiftHybridCtx *hx, SiftHybridOutGran *grans, uint32 ng, int64 epoch_id,
 					  SiftCompactResult *res, SiftPartDesc **out, int *nout)
 {
-	uint32		split_at = choose_subrange_split(hx, grans, ng);
-	SiftPartDesc *arr = *out;
+	uint32		cuts[64];
+	int			ncuts = choose_subrange_splits(hx, grans, ng, cuts, lengthof(cuts));
+	uint32		from = 0;
 
-	if (split_at < ng)
+	for (int s = 0; s < ncuts; s++)
 	{
-		arr[(*nout)++] = emit_subpart(hx, grans, split_at, epoch_id, res);
-		arr[(*nout)++] = emit_subpart(hx, grans + split_at, ng - split_at, epoch_id, res);
+		append_emitted_part(hx, out, nout, emit_subpart(hx, grans + from, cuts[s] - from, epoch_id, res));
+		from = cuts[s];
 	}
-	else
-		arr[(*nout)++] = emit_subpart(hx, grans, ng, epoch_id, res);
+	if (from < ng)
+		append_emitted_part(hx, out, nout, emit_subpart(hx, grans + from, ng - from, epoch_id, res));
 }
