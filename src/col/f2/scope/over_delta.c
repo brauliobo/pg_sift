@@ -170,39 +170,63 @@ sift_f2s_slab_keyset(SiftF2ScopeParts *p, const SiftF2Rel *f, SiftF2KeySet *ks, 
 /* ---- 2. MVCC-safe per-L0-slab mini-delta cache ---- */
 
 static inline bool
-slab_row_in_span(const SiftF2ScopeParts *p, const SiftRowBuf *rb, int r)
+row_in_span(const SiftF2ScopeParts *p, const SiftScopeSpan *span, const SiftRowBuf *rb, int r)
 {
 	const int	tl = p->sc->time_leaf;
 
-	return p->added_span.all || tl < 0 ||
-		(!rb->isnull[tl][r] && sift_scope_span_has(&p->added_span, rb->i[tl][r] * p->sc->time_unit, false));
+	return span->all || tl < 0 || (!rb->isnull[tl][r] && sift_scope_span_has(span, rb->i[tl][r] * p->sc->time_unit, false));
+}
+
+static inline bool
+slab_row_in_span(const SiftF2ScopeParts *p, const SiftRowBuf *rb, int r)
+{
+	return row_in_span(p, &p->added_span, rb, r);
 }
 
 static bool
-slab_paths_exact_span(const SiftF2ScopeParts *p, const SiftRowBuf *rb)
+slab_path_exact(const SiftF2ScopeParts *p, const SiftRowBuf *rb, int m, const SiftScopeSpan *span)
 {
-	for (int m = 0; p->path_meas >> m; m++)
-		if ((p->path_meas >> m) & 1)
-			for (int r = 0; r < rb->n; r++)
-				if (slab_row_in_span(p, rb, r) && !sift_f2_path_tag_exact(rb->tag[p->sc->meas_leaf[m]][r]))
-					return false;
+	for (int r = 0; r < rb->n; r++)
+		if (row_in_span(p, span, rb, r) && !sift_f2_path_tag_exact(rb->tag[p->sc->meas_leaf[m]][r]))
+			return false;
 	return true;
 }
 
-static uint32
-slab_all_path_exact_mask(const SiftF2ScopeCfg *sc, const SiftRowBuf *rb)
+/* The subset of want whose values in the span rows of slab rb a cube folds exactly */
+static SiftSlabExact
+slab_exact(const SiftF2ScopeParts *p, const SiftRowBuf *rb, SiftSlabExact want, const SiftScopeSpan *span)
 {
-	uint32		mask = sc->path_meas;
+	SiftSlabExact x = {.path = want.path};
 
-	for (int m = 0; sc->path_meas >> m; m++)
-		if ((sc->path_meas >> m) & 1)
-			for (int r = 0; r < rb->n; r++)
-				if (!sift_f2_path_tag_exact(rb->tag[sc->meas_leaf[m]][r]))
-				{
-					mask &= ~(UINT32_C(1) << m);
-					break;
-				}
-	return mask;
+	for (int m = 0; want.path >> m; m++)
+		if ((want.path >> m) & 1 && !slab_path_exact(p, rb, m, span))
+			x.path &= ~(UINT32_C(1) << m);
+	x.dim = sift_f2s_dims_slab_exact(p, rb, want.dim);
+	x.map = sift_f2s_maps_slab_exact(p, rb, want.map, span);
+	return x;
+}
+
+static inline SiftSlabExact
+query_exact_need(const SiftF2ScopeParts *p)
+{
+	return (SiftSlabExact) {.path = p->path_meas,.dim = p->need.dim_mask,.map = p->map_meas};
+}
+
+static inline bool
+slab_exact_covers(SiftSlabExact have, SiftSlabExact need)
+{
+	return (need.path & ~have.path) == 0 && (need.dim & ~have.dim) == 0 && (need.map & ~have.map) == 0;
+}
+
+static SiftSlabExact
+slab_exact_all(const SiftF2ScopeParts *p, const SiftRowBuf *rb)
+{
+	const SiftF2ScopeCfg *sc = p->sc;
+	SiftSlabExact want = {.path = sc->path_meas,.dim = (UINT32_C(1) << sc->shape.ndims) - 1};
+
+	for (int i = 0; sc->map_meas != NULL && i < sc->map_meas->n; i++)
+		want.map |= UINT32_C(1) << sc->map_meas->entry[i].slot;
+	return slab_exact(p, rb, want, &SIFT_SPAN_ALL);
 }
 
 static void
@@ -222,7 +246,7 @@ cache_slab_entry(SiftF2ScopeParts *p, const SiftPartitionEntry *e, const SiftPen
 	val.nrings = (uint8) sc->nrings;
 	val.has_time = sc->time_leaf >= 0;
 	val.is_href = !sift_f2s_is_table(p->store) && sift_l0_slab_is_href(p->rel, e->part_id, e->l0_slab_blk);
-	val.path_exact_mask = slab_all_path_exact_mask(sc, rb);
+	val.exact = slab_exact_all(p, rb);
 	val.time_min = PG_INT64_MAX;
 	val.time_max = PG_INT64_MIN;
 	if (rb->n > 0)
@@ -467,7 +491,7 @@ sift_f2s_added_slab_cached(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, co
 			settled_after = max_fxid(st.count > 0 ? st.max_xid : InvalidFullTransactionId,
 									 pd.count > 0 ? pd.max_xid : InvalidFullTransactionId);
 		cached = sift_scope_slab_cache_get(&key, p->snap, snap_xmin);
-		if (cached != NULL && (p->path_meas & ~cached->path_exact_mask) == 0)
+		if (cached != NULL && slab_exact_covers(cached->exact, query_exact_need(p)))
 			return append_cached_slab(a, p, e, cached, rows, max_rows);
 	}
 	/* check-memory: allow bounded to one micro-slab: SIFT_L0_SLAB_MAX_PAGES pages */
@@ -489,7 +513,7 @@ sift_f2s_added_slab_cached(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, co
 	else
 		matched = rb->n;
 	*rows += matched;
-	if (*rows > max_rows || !slab_paths_exact_span(p, rb) || !sift_f2s_maps_slab_exact(p, rb) || !sift_f2s_dims_slab_exact(p, rb))
+	if (*rows > max_rows || !slab_exact_covers(slab_exact(p, rb, query_exact_need(p), &p->added_span), query_exact_need(p)))
 	{
 		sift_rowbuf_free(rb);
 		return false;

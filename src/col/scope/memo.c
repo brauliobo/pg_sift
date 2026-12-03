@@ -6,14 +6,15 @@
 
 #include "col/scope/memo.h"
 
-MemoryContext
-sift_scope_memo_begin(SiftScopeMemoSlot *slot, const char *name)
+void
+sift_scope_memo_publish(SiftScopeMemoSlot *slot, MemoryContext cx)
 {
-	if (slot->cx == NULL)
-		slot->cx = sift_cache_create_context(name);
-	MemoryContextReset(slot->cx);
+	sift_cache_adopt(cx);
+	if (slot->cx != NULL)
+		sift_cache_delete_context(slot->cx);
+	slot->cx = cx;
 	slot->used = sift_cache_tick();
-	return slot->cx;
+	(void) sift_cache_commit();
 }
 
 static SiftScopeMemoSlot *

@@ -255,7 +255,9 @@ sift_scope_specs(Relation index)
 	static bool registered;
 	const char *err = NULL;
 	SiftScopeSpecs *s;
-	MemoryContext old;
+	char	   *kept_text;
+	MemoryContext cx,
+				old;
 	int			slot;
 
 	if (text[0] == '\0' || strcmp(text, "off") == 0)
@@ -267,16 +269,16 @@ sift_scope_specs(Relation index)
 			return specs_memo[i].specs;
 		}
 	sift_scope_memo_register(&registered, &specs_kind);
-	slot = SIFT_RING_SLOT(specs_memo_ring, SPECS_MEMO_N);
-	if (specs_memo[slot].memo.cx != NULL)
-		MemoryContextDelete(specs_memo[slot].memo.cx);
-	specs_memo[slot] = (typeof(specs_memo[0])) {0};
-	old = MemoryContextSwitchTo(sift_scope_memo_begin(&specs_memo[slot].memo, "sift cache scope specs"));
+	cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache scope specs");
+	old = MemoryContextSwitchTo(cx);
 	s = sift_scope_parse(text, &err);
 	if (s == NULL)
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid scope option \"%s\": %s", text, err)));
-	specs_memo[slot].text = pstrdup(text);
+	kept_text = pstrdup(text);
 	MemoryContextSwitchTo(old);
+	slot = SIFT_RING_SLOT(specs_memo_ring, SPECS_MEMO_N);
+	sift_scope_memo_publish(&specs_memo[slot].memo, cx);
+	specs_memo[slot].text = kept_text;
 	specs_memo[slot].index = RelationGetRelid(index);
 	specs_memo[slot].specs = s;
 	return s;

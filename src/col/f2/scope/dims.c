@@ -791,43 +791,47 @@ sift_f2s_dim_slab(const SiftF2ScopeParts *p, const SiftRowBuf *rb, int row, int 
 	return SIFT_SCOPE_DIM_NULL;
 }
 
-bool
-sift_f2s_dims_slab_exact(const SiftF2ScopeParts *p, const SiftRowBuf *rb)
+static bool
+dim_slab_exact(const SiftF2ScopeParts *p, const SiftRowBuf *rb, const SiftScopeDimDesc *desc)
 {
-	const SiftF2ScopeCfg *sc = p->sc;
+	const SiftColDef *col = &p->store->schema->cols[desc->leaf];
 
-	for (int d = 0; d < sc->shape.ndims; d++)
+	if (desc->kind == SIFT_SDIM_DICT && col->path[0] != '\0' && rb->tag != NULL && rb->tag[desc->leaf] != NULL)
 	{
-		const SiftScopeDimDesc *desc = &sc->dim_desc[d];
-		const SiftColDef *col = &p->store->schema->cols[desc->leaf];
-
-		if (!((p->need.dim_mask >> d) & 1))
-			continue;
-		if (desc->kind == SIFT_SDIM_DICT && col->path[0] != '\0' && rb->tag != NULL && rb->tag[desc->leaf] != NULL)
-		{
-			for (int r = 0; r < rb->n; r++)
-				if (!sift_f2_path_tag_exact(rb->tag[desc->leaf][r]))
-					return false;
-		}
-		else if (desc->kind == SIFT_SDIM_ARR_FLAGS)
-		{
-			const int	parent = col->parent;
-
-			if (parent < 0 || !sift_rowbuf_is_group(rb, parent))
+		for (int r = 0; r < rb->n; r++)
+			if (!sift_f2_path_tag_exact(rb->tag[desc->leaf][r]))
 				return false;
-			for (int r = 0; r < rb->n; r++)
-			{
-				if (rb->tag != NULL && rb->tag[parent] != NULL &&
-					rb->tag[parent][r] != 0 && rb->tag[parent][r] != SIFT_COLTAG_JNULL)
-					return false;
-				if (rb->tag != NULL && rb->tag[desc->leaf] != NULL)
-					for (uint32 e = rb->estart[parent][r]; e < rb->estart[parent][r + 1]; e++)
-						if (rb->tag[desc->leaf][e] != 0 && rb->tag[desc->leaf][e] != SIFT_COLTAG_JNULL)
-							return false;
-			}
+	}
+	else if (desc->kind == SIFT_SDIM_ARR_FLAGS)
+	{
+		const int	parent = col->parent;
+
+		if (parent < 0 || !sift_rowbuf_is_group(rb, parent))
+			return false;
+		for (int r = 0; r < rb->n; r++)
+		{
+			if (rb->tag != NULL && rb->tag[parent] != NULL &&
+				rb->tag[parent][r] != 0 && rb->tag[parent][r] != SIFT_COLTAG_JNULL)
+				return false;
+			if (rb->tag != NULL && rb->tag[desc->leaf] != NULL)
+				for (uint32 e = rb->estart[parent][r]; e < rb->estart[parent][r + 1]; e++)
+					if (rb->tag[desc->leaf][e] != 0 && rb->tag[desc->leaf][e] != SIFT_COLTAG_JNULL)
+						return false;
 		}
 	}
 	return true;
+}
+
+uint32
+sift_f2s_dims_slab_exact(const SiftF2ScopeParts *p, const SiftRowBuf *rb, uint32 want)
+{
+	const SiftF2ScopeCfg *sc = p->sc;
+	uint32		exact = want;
+
+	for (int d = 0; d < sc->shape.ndims; d++)
+		if ((want >> d) & 1 && !dim_slab_exact(p, rb, &sc->dim_desc[d]))
+			exact &= ~(UINT32_C(1) << d);
+	return exact;
 }
 
 void

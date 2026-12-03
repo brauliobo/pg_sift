@@ -109,6 +109,9 @@ extern void sift_scope_ctree_pack_ex(const SiftScopeSection *raw_obj, SiftScopeW
 									 ScopeChunkReader *old_ctree, const bool *chunk_dirty,
 									 uint64 chunk_max_raw);
 
+/* LZ4-pack a hot header into out, raw when packing does not shrink it; errors past MaxAllocSize */
+extern void sift_scope_lz4_pack(const char *raw, uint64 len, StringInfo out);
+
 /* Open chunked Hot/Cold SEC_SCOPE_HDR part into SiftScopeMeta (with hot_cache LRU) */
 extern bool sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint32 flags);
 
