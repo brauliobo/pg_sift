@@ -377,24 +377,31 @@ rebuild_par_ok(Relation heap, Relation rel, const SiftF2Store *store)
 	/*
 	 * build_par.c launches PG parallel workers via sift_par_worker_begin(), which opens
 	 * heap with ShareUpdateExclusiveLock and index with RowExclusiveLock when concurrent
-	 * is true. Skip sift_table (index_open rejects non-indexes), single-user/recovery,
-	 * subtransactions, nested parallel mode, local buffers, and bgworkers without a DB
-	 * connection or ShareUpdateExclusiveLock on heap (e.g. partition-parallel compaction,
-	 * avoiding lock escalation / deadlock against concurrent CIC or VACUUM).
+	 * is true. PG group locking only lets a worker bypass a queued conflicting DDL waiter
+	 * when the leader already holds at least those lock modes on BOTH heap and index;
+	 * otherwise the worker blocks behind the DDL waiter while the leader waits on the
+	 * worker (undetectable cross-process deadlock). Skip sift_table (index_open rejects
+	 * non-indexes), single-user/recovery, subtransactions, nested parallel mode, local
+	 * buffers, leaders lacking either lock, and bgworkers without a DB connection.
 	 */
-	return !sift_f2s_is_table(store) &&
-		IsUnderPostmaster &&
-		!RecoveryInProgress() &&
-		!IsInParallelMode() &&
-		!IsParallelWorker() &&
-		!IsSubTransaction() &&
-		!RelationUsesLocalBuffers(rel) &&
-		max_parallel_workers > 0 &&
-		max_parallel_maintenance_workers > 0 &&
-		(MyBackendType != B_BG_WORKER ||
-		 (MyBgworkerEntry != NULL &&
-		  (MyBgworkerEntry->bgw_flags & BGWORKER_BACKEND_DATABASE_CONNECTION) != 0 &&
-		  CheckRelationLockedByMe(heap, ShareUpdateExclusiveLock, true)));
+	if (sift_f2s_is_table(store) ||
+		!IsUnderPostmaster ||
+		RecoveryInProgress() ||
+		IsInParallelMode() ||
+		IsParallelWorker() ||
+		IsSubTransaction() ||
+		RelationUsesLocalBuffers(rel) ||
+		max_parallel_workers <= 0 ||
+		max_parallel_maintenance_workers <= 0)
+		return false;
+	if (!CheckRelationLockedByMe(heap, ShareUpdateExclusiveLock, true) ||
+		!CheckRelationLockedByMe(rel, RowExclusiveLock, true))
+		return false;
+	if (MyBackendType == B_BG_WORKER &&
+		(MyBgworkerEntry == NULL ||
+		 (MyBgworkerEntry->bgw_flags & BGWORKER_BACKEND_DATABASE_CONNECTION) == 0))
+		return false;
+	return true;
 }
 
 /* The summary of a scope built again from every part */
@@ -468,7 +475,14 @@ sift_f2_scope_refresh(Relation rel)
 
 	if (nscope == 0)
 		return 0;
-	heap = sift_f2s_is_table(store) ? rel : table_open(sift_scope_fact_oid(rel), AccessShareLock);
+	if (sift_f2s_is_table(store))
+		heap = rel;
+	else
+	{
+		Oid			heap_oid = sift_scope_fact_oid(rel);
+
+		heap = table_open(heap_oid, CheckRelationOidLockedByMe(heap_oid, AccessShareLock, true) ? NoLock : AccessShareLock);
+	}
 	for (int attempt = 0; attempt < 16; attempt++)
 	{
 		SiftManifestScopeRef *volatile expect_all = NULL;

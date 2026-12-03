@@ -1,31 +1,40 @@
 #!/usr/bin/env bash
-# Format 2.0 parallel full scope refresh + non-parallel bgworker compute-pool test (< 8s):
+# Format 2.0 parallel full scope refresh, concurrent DDL-queue deadlock gate, and
+# async bgworker parallel-execution + compute-pool test (< 8s):
 #   1. Multi-part scoped sift_col index undergoing full scope rebuild via both
 #      sift._test_f2_scope_refresh() and VACUUM with max_parallel_maintenance_workers = 2:
 #      asserts parallel >= 1 and workers >= 1 via sift._test_f2_scope_info(), exact 0
 #      EXCEPT ALL diffs vs PG SeqScan, sift.check(..., true) = 0, and
 #      sift.col_scope_verify(..., 12) = 0.
+#   1c. Concurrent DDL queue deadlock gate: sift.maintain('facts_idx'),
+#      sift.merge('facts_idx', true), VACUUM facts, and sift._test_f2_scope_refresh('facts_idx')
+#      with max_parallel_maintenance_workers = 2 racing concurrent queued
+#      ALTER INDEX facts_idx SET (...) and ALTER TABLE facts SET (fillfactor = ...)
+#      under statement_timeout = '5s': asserts zero deadlocks/timeouts, pg_ls_tmpdir() = 0,
+#      sift.check('facts_idx', true) = 0, and 0 EXCEPT ALL diffs.
 #   2. Async background maintenance worker (sift.async_maintenance = on) executing a
-#      multi-part full scope refresh (unlocking both build_par.c and core/par/pool.c in
-#      non-parallel B_BG_WORKER) followed by clean pg_ctl -m fast stop (zero hanging
-#      pthreads, zero leaks, zero log errors/warnings/crashes).
+#      multi-part full scope refresh with log_min_messages = debug1: asserts observable
+#      parallel execution ("building sift_col scope index \"facts_idx\" with ... parallel workers")
+#      in postgres.log alongside sift.col_scope_verify(..., 12) = 0 and clean 0s
+#      pg_ctl -m fast stop (zero hanging pthreads, zero leaks, zero log errors/warnings/crashes).
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 if [[ ${SIFT_FORMAT:-2} == 1 ]]; then echo '1..0 # SKIP Format 2 only'; exit 0; fi
 [[ -n ${SIFT_TESTING:-} ]] || { echo '1..0 # SKIP needs pg_sift_test'; exit 0; }
 
-plan 15
+plan 26
 node_init srp 1 "shared_preload_libraries = 'pg_sift'
 autovacuum = off
 sift.async_maintenance = off
-sift.maintenance_naptime = 100
+sift.maintenance_naptime = 200
 sift.test_create_format1 = off
 max_worker_processes = 12
 max_parallel_workers = 8
 max_parallel_maintenance_workers = 2
 max_parallel_workers_per_gather = 2
-maintenance_work_mem = '64MB'"
+maintenance_work_mem = '64MB'
+log_min_messages = debug1"
 node_start srp || bail "start failed"
 D=$(dir srp)
 
@@ -253,17 +262,155 @@ check "Part 1b: sift.col_scope_verify('facts_idx', 12) = 0" \
 	test "$(sql srp "SELECT count(*) FROM sift.col_scope_verify('facts_idx', 12)")" = "0"
 
 # ============================================================================
+# Part 1c: Concurrent DDL-queue deadlock gate (leader/worker group locking)
+# ============================================================================
+# Ensure rebuild_full() never deadlocks with a queued conflicting DDL waiter on
+# either the index (ALTER INDEX ... SET (...)) or the heap (ALTER TABLE ... SET
+# (fillfactor = ...)). Before fixing rebuild_par_ok(), sift.maintain()/sift.merge()
+# held only AccessShareLock on the index while launching workers that requested
+# RowExclusiveLock on the index, and _test_f2_scope_refresh() held only
+# AccessShareLock on the heap while launching workers that requested
+# ShareUpdateExclusiveLock on the heap -> undetectable cross-process deadlock
+# whenever DDL queued between leader start and worker startup.
+# Note: ALTER INDEX on a track_changes='ctid' index runs sift_f2_track_reconcile()
+# which uses a non-blocking heap lock (SQLSTATE 55P03 lock_not_available) when
+# another session holds ShareUpdateExclusiveLock on the heap; the DDL loop retries
+# 55P03 so both sessions race repeatedly under statement_timeout = '5s' without
+# deadlocking or timing out.
+run_ddl_race() {
+	local tag=$1 maint_sql=$2 ddl_sql=$3
+	local maint_rc ddl_rc m_pid d_pid
+	psql_fresh >"$D/race_${tag}_maint.out" 2>"$D/race_${tag}_maint.err" <<SQL &
+SET statement_timeout = '5s';
+SET max_parallel_maintenance_workers = 2;
+SET max_parallel_workers = 8;
+SET maintenance_work_mem = '64MB';
+SET sift.test_limits = 'f2_granule_rows=512';
+$maint_sql
+SELECT 'maint_ok';
+SQL
+	m_pid=$!
+
+	psql_fresh >"$D/race_${tag}_ddl.out" 2>"$D/race_${tag}_ddl.err" <<SQL &
+SET statement_timeout = '5s';
+DO \$\$
+DECLARE
+	k int := 0;
+BEGIN
+	WHILE k < 4 LOOP
+		BEGIN
+			EXECUTE \$ddl\$$ddl_sql\$ddl\$;
+			k := k + 1;
+		EXCEPTION WHEN lock_not_available THEN
+			PERFORM pg_sleep(0.01);
+		END;
+		COMMIT;
+	END LOOP;
+END \$\$;
+SELECT 'ddl_ok';
+SQL
+	d_pid=$!
+
+	wait "$m_pid"; maint_rc=$?
+	wait "$d_pid"; ddl_rc=$?
+	[[ $maint_rc -eq 0 ]] || diag "race $tag maint err: $(cat "$D/race_${tag}_maint.err")"
+	[[ $ddl_rc -eq 0 ]] || diag "race $tag ddl err: $(cat "$D/race_${tag}_ddl.err")"
+	check "Part 1c ($tag): maint + concurrent DDL finished cleanly without timeout/deadlock (maint=$maint_rc ddl=$ddl_rc)" \
+		test "$maint_rc" -eq 0 -a "$ddl_rc" -eq 0 \
+			-a "$(tail -n 1 "$D/race_${tag}_maint.out")" = "maint_ok" \
+			-a "$(tail -n 1 "$D/race_${tag}_ddl.out")" = "ddl_ok"
+}
+
+force_full_refresh_stale() {
+	# TRUNCATE + re-seed entity_groups invalidates the scope journal stamp so
+	# refresh_one() sees !known and takes rebuild_full() across all existing parts
+	# without growing facts exponentially.
+	psql_fresh <<'SQL' >/dev/null || bail "force_full_refresh_stale failed"
+TRUNCATE entity_groups;
+INSERT INTO entity_groups
+SELECT e, 1 + ((e - 1) * 64) / 256 FROM generate_series(1, 256) e;
+SQL
+}
+
+# Race 1: sift.maintain('facts_idx') (holds AccessShareLock on index -> must fall back
+# to serial rather than launching workers that request RowExclusiveLock on index) vs
+# concurrent ALTER INDEX SET (...) and AccessExclusiveLock round-trip RENAME on index.
+# Loop until scope is current so a transient busy=true yield never skips rebuild_full().
+force_full_refresh_stale
+run_ddl_race "maintain_alter_idx" \
+	"DO \$\$ BEGIN WHILE NOT sift._test_f2_scope_current('facts_idx', 0) LOOP PERFORM sift.maintain('facts_idx'); COMMIT; END LOOP; END \$\$;" \
+	"ALTER INDEX facts_idx SET (vacuum_truncate = true)"
+
+force_full_refresh_stale
+run_ddl_race "maintain_aex_idx" \
+	"DO \$\$ BEGIN WHILE NOT sift._test_f2_scope_current('facts_idx', 0) LOOP PERFORM sift.maintain('facts_idx'); COMMIT; END LOOP; END \$\$;" \
+	"ALTER INDEX facts_idx RENAME TO facts_idx_ren; ALTER INDEX facts_idx_ren RENAME TO facts_idx"
+
+# Race 2: VACUUM facts (holds ShareUpdateExclusiveLock on heap + RowExclusiveLock on index
+# -> runs parallel rebuild_full()) vs concurrent ALTER TABLE (ShareUpdateExclusiveLock on heap).
+force_full_refresh_stale
+run_ddl_race "vacuum_alter_tbl" \
+	"VACUUM facts;" \
+	"ALTER TABLE facts SET (fillfactor = 95)"
+
+# Race 3: sift._test_f2_scope_refresh('facts_idx') (now acquires ShareUpdateExclusiveLock on
+# heap BEFORE RowExclusiveLock on index -> runs parallel rebuild_full()) vs concurrent
+# ALTER TABLE and AccessExclusiveLock waiter on heap.
+force_full_refresh_stale
+run_ddl_race "test_refresh_alter_tbl" \
+	"SELECT sift._test_f2_scope_refresh('facts_idx');" \
+	"ALTER TABLE facts SET (fillfactor = 96)"
+
+force_full_refresh_stale
+run_ddl_race "test_refresh_aex_tbl" \
+	"SELECT sift._test_f2_scope_refresh('facts_idx');" \
+	"LOCK TABLE facts IN ACCESS EXCLUSIVE MODE"
+
+# Race 4: sift.merge('facts_idx', true) (holds AccessShareLock on index -> must fall back
+# to serial) vs concurrent ALTER INDEX.
+force_full_refresh_stale
+run_ddl_race "merge_alter_idx" \
+	"DO \$\$ BEGIN WHILE NOT sift._test_f2_scope_current('facts_idx', 0) LOOP PERFORM sift.merge('facts_idx', true); COMMIT; END LOOP; END \$\$;" \
+	"ALTER INDEX facts_idx SET (dead_rewrite_pct = 50)"
+
+tmpdir_cnt=$(sql srp "SELECT count(*) FROM pg_ls_tmpdir()")
+check "Part 1c: pg_ls_tmpdir() = 0 after concurrent DDL races (got ${tmpdir_cnt:-err})" \
+	test "${tmpdir_cnt:-1}" = "0"
+verify_parity "Part 1c"
+check "Part 1c: sift.check('facts_idx', true) = 0 after concurrent DDL races" \
+	test "$(sql srp "SELECT count(*) FROM sift.check('facts_idx', true)")" = "0"
+check "Part 1c: sift.col_scope_verify('facts_idx', 12) = 0 after concurrent DDL races" \
+	test "$(sql srp "SELECT count(*) FROM sift.col_scope_verify('facts_idx', 12)")" = "0"
+
+# ============================================================================
 # Part 2: Async bgworker (sift.async_maintenance = on) scope refresh + shutdown
 # ============================================================================
+# Insert 36,000 rows (> 33,000 kept) without calling sift.promote() so the rows
+# stay unrefreshed until the async bgworker settles them into new part(s) (giving
+# >= 2 parts and added_rows > kept_rows -> rebuild_smaller() = true -> rebuild_full()).
+# Add 260 pair edits (> SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS = 256) so the trigger
+# query hits SIFT_CONN_OVERFLOW in cur.c:sift_f2s_pair_edits() and enqueues
+# SIFT_MK_SCOPE_REFRESH for the async bgworker.
+psql_fresh <<'SQL' >/dev/null || bail "part 2 seed failed"
+SET sift.test_limits = 'f2_granule_rows=512';
+INSERT INTO facts
+SELECT
+	100000 + i,
+	1 + (((100000 + i) * 131) % 256),
+	timestamptz '2023-01-01 00:00:00+00' + (((100000 + i) % 1080) * interval '1 day') + (((100000 + i) % 86400) * interval '1 second'),
+	CASE WHEN (100000 + i) % 23 = 0 THEN timestamptz '2026-01-01 00:00:00+00' ELSE NULL END,
+	((100000 + i) % 4)::int2,
+	(((100000 + i) % 32) + 1) * 0.5
+FROM generate_series(1, 36000) i;
+INSERT INTO entity_groups
+SELECT 1000 + i, 1 FROM generate_series(1, 260) i;
+SQL
+
+# Snapshot debug1 parallel-build log line count right before enabling Part 2 bgworker.
+log_before=$(grep -c 'building sift_col scope index "facts_idx" with [1-9][0-9]* parallel workers' "$D/postgres.log" || true)
+
 sql srp "ALTER SYSTEM SET sift.async_maintenance = on" "SELECT pg_reload_conf()" >/dev/null || bail "enable async_maintenance failed"
 wait_for "[[ \$(sql srp 'SHOW sift.async_maintenance') == on ]]" 15 || bail "async_maintenance reload timed out"
-
-# Add 2 promoted batches (32,000 rows > 29,000 kept) + pair edit so bgworker executes a full
-# multi-part scope refresh (using both build_par.c and core/par/pool.c in B_BG_WORKER).
-insert_batch 100000 16000
-insert_batch 120000 16000
-sql srp "INSERT INTO entity_groups VALUES (257, 1) ON CONFLICT DO NOTHING" \
-	"DELETE FROM entity_groups WHERE entity_id = 256 AND group_id = 64" >/dev/null || bail "pair edit failed"
 
 # Trigger SIFT_MK_SCOPE_REFRESH via a scope-reading query (cur.c:refresh_for_edits).
 sql srp "SET sift.enable_agg = on; SELECT count(*) FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 1" >/dev/null || bail "trigger query failed"
@@ -271,9 +418,13 @@ sql srp "SET sift.enable_agg = on; SELECT count(*) FROM facts f JOIN entity_grou
 wait_for "[[ \$(sql srp \"SELECT sift._test_f2_scope_current('facts_idx', 0)\") == t ]]" 30
 bg_cur=$(sql srp "SELECT sift._test_f2_scope_current('facts_idx', 0)")
 bg_info=$(sql srp "SELECT sift._test_f2_scope_info('facts_idx', 0)")
-diag "Part 2 (bgworker): current=$bg_cur info=$bg_info"
+log_after=$(grep -c 'building sift_col scope index "facts_idx" with [1-9][0-9]* parallel workers' "$D/postgres.log" || true)
+bg_par_launches=$((log_after - log_before))
+diag "Part 2 (bgworker): current=$bg_cur bg_par_launches=$bg_par_launches (log $log_before -> $log_after) info=$bg_info"
 
 check "Part 2: async maintenance bgworker refreshed scope to current" test "$bg_cur" = "t"
+check "Part 2: async bgworker ran observable parallel scope build (launches=${bg_par_launches:-0} >= 1)" \
+	test "${bg_par_launches:-0}" -ge 1
 verify_parity "Part 2"
 check "Part 2: sift.check('facts_idx', true) = 0 after bgworker refresh" \
 	test "$(sql srp "SELECT count(*) FROM sift.check('facts_idx', true)")" = "0"

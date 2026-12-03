@@ -7,8 +7,10 @@
 #ifdef SIFT_TESTING
 
 #include "access/table.h"
+#include "catalog/index.h"
 #include "common/md5.h"
 #include "funcapi.h"
+#include "storage/lmgr.h"
 
 #include "col/f2/scope/chunk_tree.h"
 #include "col/f2/scope/scope.h"
@@ -139,10 +141,17 @@ sift_test_f2_scope_current(PG_FUNCTION_ARGS)
 Datum
 sift_test_f2_scope_refresh(PG_FUNCTION_ARGS)
 {
-	Relation	rel = f2t_open_index(fcinfo, RowExclusiveLock);
-	int			n = sift_f2_scope_refresh(rel);
+	Oid			relid = sift_rel_must_exist(PG_GETARG_OID(0));
+	Oid			heapoid = IndexGetRelation(relid, true);
+	Relation	rel;
+	int			n;
 
-	index_close(rel, NoLock);
+	/* Acquire heap lock before index lock (canonical order) so rebuild_par_ok() can launch workers safely */
+	if (OidIsValid(heapoid))
+		LockRelationOid(heapoid, ShareUpdateExclusiveLock);
+	rel = relation_open(relid, RowExclusiveLock);
+	n = sift_f2_scope_refresh(rel);
+	relation_close(rel, NoLock);
 	PG_RETURN_INT32(n);
 }
 
