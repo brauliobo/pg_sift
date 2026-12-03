@@ -209,7 +209,7 @@ sift_tlht_evict_coldest(SiftTwoLevelHT *tl, SiftGroupSpill *sp, uint64 target_by
 		return 0;
 	for (uint32 b = 0; b < SIFT_TWOLEVEL_BUCKETS; b++)
 	{
-		if (tl->bucket_init[b] && tl->buckets[b].count > 0)
+		if (tl->bucket_init[b] && tl->buckets[b].count > 0 && ncand < SIFT_TWOLEVEL_BUCKETS)
 			cands[ncand++] = (BucketCand) {
 				.b = b,
 				.epoch = tl->bucket_epoch[b],

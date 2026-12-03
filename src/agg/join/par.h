@@ -1,5 +1,5 @@
 /*
- * agg/join/join_par.h - Parallel DSM coordination & shared read-only build buffer for
+ * agg/join/par.h - Parallel DSM coordination & shared read-only build buffer for
  * Parallel Custom Scan (Sift Hash Join).
  *
  * When a parallel-aware Sift Hash Join runs under Gather with N workers:
@@ -12,13 +12,14 @@
  * - Worker execution statistics (probe_rows, spilled_bytes, peak_bytes) are aggregated in DSM
  *   for EXPLAIN ANALYZE on the leader.
  */
-#ifndef SIFT_AGG_JOIN_JOIN_PAR_H
-#define SIFT_AGG_JOIN_JOIN_PAR_H
+#ifndef SIFT_AGG_JOIN_PAR_H
+#define SIFT_AGG_JOIN_PAR_H
 
 #include "postgres.h"
 
 #include "access/parallel.h"
 #include "port/atomics.h"
+#include "storage/condition_variable.h"
 
 #include "agg/join/grace.h"
 
@@ -45,6 +46,7 @@ typedef struct SiftJoinParDsm
 {
 	uint32		magic;
 	pg_atomic_uint32 state;
+	ConditionVariable cv;
 	pg_atomic_uint64 build_rows;
 	pg_atomic_uint64 probe_rows;
 	pg_atomic_uint64 spilled_bytes;

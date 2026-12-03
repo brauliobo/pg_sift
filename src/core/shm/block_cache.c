@@ -699,7 +699,8 @@ evict_from_shard(BcCtrl *c, dsa_area *a, uint32 sid, Size want_bytes)
 					sh->entries--;
 					bc_account_unlink(c, sh, e);
 					freed += e->total_bytes;
-					drop[ndrop++] = victim;
+					if (ndrop < BC_EVICT_BATCH)
+						drop[ndrop++] = victim;
 					continue;
 				}
 				link = &e->next_dp;
@@ -912,7 +913,8 @@ invalidate_matching(const RelFileLocator *loc, Oid db)
 							pg_atomic_write_u32(&e->state, BC_ENT_EVICTED);
 							sh->entries--;
 							bc_account_unlink(c, sh, e);
-							drop[ndrop++] = victim;
+							if (ndrop < BC_EVICT_BATCH)
+								drop[ndrop++] = victim;
 							continue;
 						}
 						link = &e->next_dp;

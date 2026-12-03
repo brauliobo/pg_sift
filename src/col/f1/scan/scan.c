@@ -84,7 +84,7 @@ sift_col_check_access(Relation heap, uint32 flags)
 static SiftColSource *
 col_source(Relation heap, Relation store, const SiftColSchema *schema, MemoryContext mcxt, uint32 flags)
 {
-	SiftColSource *src = MemoryContextAlloc(mcxt, sizeof(SiftColSource));
+	SiftColSource *src = MemoryContextAllocAligned(mcxt, sizeof(SiftColSource), 128, 0);
 
 	memset(src, 0, offsetof(SiftColSource, tests));
 	src->heap = heap;

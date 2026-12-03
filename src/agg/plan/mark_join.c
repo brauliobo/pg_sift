@@ -273,6 +273,8 @@ unnest_count(MarkCtx *mc, SubLink *sl, List *eqs, List *rest)
 	j = mk_left_join(q, (Node *) mk_rtref(rti));
 	j->quals = (Node *) make_ands_explicit(build_grouped_sub(g, rte, rti, eqs, rest, NULL, NULL, InvalidOid, InvalidOid, &mark));
 	q->jointree->fromlist = list_make1(j);
+	if (g->targetList == NIL)
+		return (Node *) sl;
 	cnt = makeVarFromTargetEntry(rti, linitial_node(TargetEntry, g->targetList));
 	cnt->varnullingrels = bms_make_singleton(j->rtindex);
 	mc->changed = true;

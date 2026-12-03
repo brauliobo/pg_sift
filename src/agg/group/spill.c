@@ -607,6 +607,8 @@ group_spill_cold_set(SiftAggGroup *g, AggSet *set)
 	ColdBucket	cands[SIFT_SPILL_PARTS];
 	uint32		ncand = 0;
 	uint64		evict_mask[4] = {0};
+	uint32		hot_cap = Max((uint32) SIFT_HT_MIN_SLOTS, spill_local_cap(g));
+	uint32		keep_max = (hot_cap * 3) / 8;
 	uint32		evict_target;
 	uint32		evicted_groups = 0;
 	uint32		kept_groups;
@@ -629,12 +631,14 @@ group_spill_cold_set(SiftAggGroup *g, AggSet *set)
 		b_rows[b] += g->spec->naggs > 0 ? (uint64) Max(acc->n, (int64) 1) : 1;
 	}
 	for (uint32 b = 0; b < SIFT_SPILL_PARTS; b++)
-		if (b_groups[b] > 0)
+		if (b_groups[b] > 0 && ncand < SIFT_SPILL_PARTS)
 			cands[ncand++] = (ColdBucket) {.b = b,.groups = b_groups[b],.rows = b_rows[b]};
 	if (ncand < 4)
 		return false;
 	qsort(cands, ncand, sizeof(ColdBucket), cold_bucket_cmp);
 	evict_target = (set->ht.count * 3) / 5;
+	if (set->ht.count > keep_max && set->ht.count - keep_max > evict_target)
+		evict_target = set->ht.count - keep_max;
 	for (uint32 i = 0; i < ncand && evicted_groups < evict_target; i++)
 	{
 		const uint32 b = cands[i].b;
@@ -661,11 +665,8 @@ group_spill_cold_set(SiftAggGroup *g, AggSet *set)
 	if (rbuf.p != NULL)
 		pfree(rbuf.p);
 
-	/* Rebuild resident combining cache with only the hot buckets */
+	/* Rebuild resident combining cache at full spill_local_cap so hot groups retain headroom */
 	{
-		const uint32 hot_cap = pg_nextpower2_32(Max((uint32) SIFT_HT_MIN_SLOTS,
-													Min((kept_groups * 8) / 7 + 16, spill_local_cap(g))));
-
 		sift_rec_table_init(&hot, hot_cap, &set->shape);
 		SIFT_HT_FOREACH(&set->ht, s)
 		{

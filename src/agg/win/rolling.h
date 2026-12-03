@@ -151,9 +151,9 @@ rolling_eval(const SiftWinFuncSpec *fn, RollingState *rs, uint64 target, uint64 
 		double		sum = 0.0;
 		uint64		cnt = 0;
 
-		for (uint64 k = lo; k <= hi; k++)
+		for (uint64 step = 0, span = hi - lo + 1; step < span; step++)
 		{
-			const uint32 sl = (uint32) (k & mask);
+			const uint32 sl = (uint32) ((lo + step) & mask);
 
 			if (!rs->rb_null[sl])
 			{

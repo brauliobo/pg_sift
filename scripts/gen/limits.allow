@@ -331,6 +331,6 @@ WAL_REL_SLOTS	per-relation write-rate tracking slots in maintenance pacer (64 in
 BAGG_MAX_AGGS	maximum aggregate slots in one composable SiftBatchAggregate node (agg/join/batch_agg.c): queries with more fall back to PostgreSQL aggregate, identical rows
 BAGG_MAX_KEYS	maximum GROUP BY keys in one composable SiftBatchAggregate node (agg/join/batch_agg.c): queries with more fall back to PostgreSQL aggregate, identical rows
 BSORT_INIT_ENTRIES	initial array capacity of an in-memory SiftBlockSort run before doubling (agg/order/bsort_int.h): grows dynamically or spills to runs, never refuses rows
-SIFT_JPAR_MAX_DSM	maximum shared DSM build buffer for parallel SiftHashJoin (agg/join/join_par.h): larger build sides spill via parallel grace partitions without refusing statements
+SIFT_JPAR_MAX_DSM	maximum shared DSM build buffer for parallel SiftHashJoin (agg/join/par.h): larger build sides spill via parallel grace partitions without refusing statements
 SIFT_PIPE_MAX_COLS	maximum columns carried in one SiftPipeBatch (agg/join/batch_pipe.h): wider projections fall back to PostgreSQL tuple slots with identical rows
 SIFT_RADIX_MAX_WORKERS	worker slot array bound for parallel radix repartitioning (agg/par/radix.h): caps internal per-worker tracking array above PostgreSQL max_parallel_workers_per_gather

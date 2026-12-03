@@ -8,7 +8,7 @@
  */
 #include "postgres.h"
 
-#include "storage/spin.h"
+#include "storage/lwlock.h"
 #include "utils/rel.h"
 
 #include "col/dsmreg.h"
@@ -16,6 +16,7 @@
 #include "table/f2/vm/vm.h"
 
 #define SIFT_VBLK_DSM_NAME		"sift_vblk_recycle_1"
+#define SIFT_VBLK_TRANCHE		"SiftVblkRecycle"
 #define SIFT_VBLK_REL_SLOTS		64
 #define SIFT_VBLK_RUNS_PER_REL	128
 
@@ -27,7 +28,7 @@ typedef struct SiftVblkRun
 
 typedef struct SiftVblkRelPool
 {
-	slock_t		lock;
+	LWLock		lock;
 	RelFileLocator loc;
 	uint16		nruns;
 	uint16		pad;
@@ -36,6 +37,7 @@ typedef struct SiftVblkRelPool
 
 typedef struct SiftVblkRecycleShm
 {
+	int			tranche;
 	SiftVblkRelPool slot[SIFT_VBLK_REL_SLOTS];
 } SiftVblkRecycleShm;
 
@@ -45,8 +47,9 @@ recycle_shm_init(SIFT_DSM_INIT_ARGS)
 	SiftVblkRecycleShm *s = (SiftVblkRecycleShm *) ptr;
 
 	memset(s, 0, sizeof(*s));
+	s->tranche = sift_tranche_new(SIFT_VBLK_TRANCHE);
 	for (int i = 0; i < SIFT_VBLK_REL_SLOTS; i++)
-		SpinLockInit(&s->slot[i].lock);
+		LWLockInitialize(&s->slot[i].lock, s->tranche);
 }
 
 static SiftVblkRecycleShm *
@@ -55,8 +58,12 @@ recycle_shm(void)
 	static SiftVblkRecycleShm *s;
 
 	if (s == NULL)
+	{
 		/* MEM[MEM-SHM-12]: DSM vblock recycle ring sift_vblk_recycle_1 (fixed) */
 		s = sift_dsm_try(SIFT_VBLK_DSM_NAME, sizeof(SiftVblkRecycleShm), recycle_shm_init);
+		if (s != NULL)
+			sift_tranche_register(s->tranche, SIFT_VBLK_TRANCHE);
+	}
 	return s;
 }
 
@@ -73,13 +80,14 @@ sift_tbl_vm_recycle_push(Relation rel, BlockNumber lo, uint32 count)
 {
 	SiftVblkRecycleShm *s;
 	SiftVblkRelPool *p;
+	uint64		end = (uint64) lo + count;
 
 	if (count == 0 || rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP)
 		return;
 	if ((s = recycle_shm()) == NULL)
 		return;
 	p = pool_for(s, &rel->rd_locator);
-	SpinLockAcquire(&p->lock);
+	LWLockAcquire(&p->lock, LW_EXCLUSIVE);
 	if (!RelFileLocatorEquals(p->loc, rel->rd_locator))
 	{
 		p->loc = rel->rd_locator;
@@ -88,25 +96,25 @@ sift_tbl_vm_recycle_push(Relation rel, BlockNumber lo, uint32 count)
 	/* Coalesce or deduplicate against existing runs */
 	for (int i = 0; i < p->nruns; i++)
 	{
-		BlockNumber rlo = p->runs[i].lo;
-		BlockNumber rhi = rlo + p->runs[i].count;
+		uint64		rlo = p->runs[i].lo;
+		uint64		rhi = rlo + p->runs[i].count;
 
-		if (lo >= rlo && lo + count <= rhi)
+		if (lo >= rlo && end <= rhi)
 		{
-			SpinLockRelease(&p->lock);
+			LWLockRelease(&p->lock);
 			return;
 		}
 		if (lo == rhi)
 		{
 			p->runs[i].count += count;
-			SpinLockRelease(&p->lock);
+			LWLockRelease(&p->lock);
 			return;
 		}
-		if (lo + count == rlo)
+		if (end == rlo)
 		{
 			p->runs[i].lo = lo;
 			p->runs[i].count += count;
-			SpinLockRelease(&p->lock);
+			LWLockRelease(&p->lock);
 			return;
 		}
 	}
@@ -114,7 +122,7 @@ sift_tbl_vm_recycle_push(Relation rel, BlockNumber lo, uint32 count)
 		p->runs[p->nruns++] = (SiftVblkRun) {.lo = lo,.count = count};
 	else if (count > p->runs[0].count)
 		p->runs[0] = (SiftVblkRun) {.lo = lo,.count = count};
-	SpinLockRelease(&p->lock);
+	LWLockRelease(&p->lock);
 }
 
 BlockNumber
@@ -131,7 +139,7 @@ sift_tbl_vm_recycle_pop(Relation rel, uint64 want, uint64 *got)
 	if ((s = recycle_shm()) == NULL)
 		return InvalidBlockNumber;
 	p = pool_for(s, &rel->rd_locator);
-	SpinLockAcquire(&p->lock);
+	LWLockAcquire(&p->lock, LW_EXCLUSIVE);
 	if (RelFileLocatorEquals(p->loc, rel->rd_locator) && p->nruns > 0)
 	{
 		int			best = p->nruns - 1;
@@ -153,7 +161,7 @@ sift_tbl_vm_recycle_pop(Relation rel, uint64 want, uint64 *got)
 			p->nruns--;
 		}
 	}
-	SpinLockRelease(&p->lock);
+	LWLockRelease(&p->lock);
 	if (out != InvalidBlockNumber && take > 0)
 	{
 		if (sift_tbl_vm_active(rel))

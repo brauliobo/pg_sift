@@ -33,7 +33,7 @@
 #include "utils/tuplesort.h"
 
 #include "agg/safety.h"
-#include "col/f2/agg/proj/agg_plan.h"
+#include "col/f2/agg/proj/plan.h"
 #include "col/f2/agg/proj/sort_ios.h"
 #include "col/f2/agg/proj/ctx.h"
 #include "col/f2/agg/proj/key.h"

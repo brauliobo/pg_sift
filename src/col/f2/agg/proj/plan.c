@@ -14,7 +14,7 @@
 #include "utils/snapmgr.h"
 
 #include "agg/engine.h"
-#include "col/f2/agg/proj/agg_plan.h"
+#include "col/f2/agg/proj/plan.h"
 #include "col/f2/agg/proj/ctx.h"
 #include "col/f2/agg/proj/exec.h"
 #include "col/f2/agg/proj/key.h"

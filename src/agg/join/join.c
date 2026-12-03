@@ -31,7 +31,7 @@
 #include "agg/join/batch_pipe.h"
 #include "agg/join/grace.h"
 #include "agg/join/join.h"
-#include "agg/join/join_par.h"
+#include "agg/join/par.h"
 #include "agg/plan/int.h"
 #include "agg/plan/shape.h"
 #include "agg/plan_id.h"

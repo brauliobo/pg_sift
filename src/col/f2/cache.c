@@ -358,6 +358,12 @@ same_part_list(const void *a, const void *b)
 
 /* The entries of the partitions and the scope refs of the version the registry holds a snapshot of, else those the pages hold (and the registry gets them for the next backend); *shared: the registry's snapshot of that version serves the part lists */
 static SiftManifestRead
+read_all_parts(Relation rel)
+{
+	return sift_manifest_read_range(rel, NULL, NULL);
+}
+
+static SiftManifestRead
 read_directory(Relation rel, const SiftShmIndexMeta *meta, bool *shared, SiftManifestScopeRef **scopes, int *nscopes)
 {
 	ShmDirectory d;
@@ -373,7 +379,7 @@ read_directory(Relation rel, const SiftShmIndexMeta *meta, bool *shared, SiftMan
 		return d.mr;
 	}
 	sift_stat_add(SIFT_STAT_LEAF_DIR_READ, 1);
-	mr = sift_manifest_read_range(rel, NULL, NULL);
+	mr = read_all_parts(rel);
 	*scopes = sift_manifest_read_scope_dir(rel, meta->scope_dir_blk, meta->nscopes, meta->scope_dir_gen, nscopes);
 	*shared = false;
 	if (((meta->state_flags & SIFT_SHM_SLOT_VALID) || RecoveryInProgress()) &&
@@ -578,7 +584,7 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 				break;
 			}
 			sift_stat_add(SIFT_STAT_LEAF_DIR_READ, 1);
-			mr = sift_manifest_read_range(rel, NULL, NULL);
+			mr = read_all_parts(rel);
 			scopes = sift_manifest_read_scope_dir(rel, at.scope_dir_blk, at.nscopes, at.scope_dir_gen, &nscopes);
 			if (mr.version == at.manifest_version)
 			{

@@ -101,7 +101,7 @@ bsort_try_prune_bound(SiftBlockSort *s)
 	if (need + keep * sizeof(BsEntry) > (s->budget * 3) / 4)
 		return false;
 	/* MEM[MEM-AGG-25]: compacted Top-K block buffer strictly within 3/4 of budget */
-	new_arena = MemoryContextAllocHuge(s->cx, Max(need, (uint64) BSORT_INIT_ARENA));
+	new_arena = MemoryContextAlloc(s->cx, Max(need, (uint64) BSORT_INIT_ARENA));
 	for (uint64 i = 0; i < keep; i++)
 	{
 		uint32		len = s->entries[i].len_flags & BSORT_LEN_MASK;
@@ -186,7 +186,7 @@ mrun_advance(SiftBlockSort *s, BsMergeRun *r)
 		uint32		ncap = Max(len, 256);
 
 		/* check-memory: allow single external-merge row buffer bounded by row length */
-		r->cur_row = r->cur_row ? repalloc_huge(r->cur_row, ncap) : MemoryContextAllocHuge(s->cx, ncap);
+		r->cur_row = r->cur_row ? repalloc(r->cur_row, ncap) : MemoryContextAlloc(s->cx, ncap);
 		r->cur_cap = ncap;
 	}
 	if (len > 0)
@@ -422,7 +422,7 @@ ensure_out_buf(SiftBlockSort *s, uint32 len)
 		uint32		ncap = Max(len, 256);
 
 		/* check-memory: allow single aligned output row copy buffer bounded by row length */
-		s->out_buf = s->out_buf ? repalloc_huge(s->out_buf, ncap) : MemoryContextAllocHuge(s->cx, ncap);
+		s->out_buf = s->out_buf ? repalloc(s->out_buf, ncap) : MemoryContextAlloc(s->cx, ncap);
 		s->out_cap = ncap;
 	}
 	return s->out_buf;

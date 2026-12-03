@@ -474,7 +474,8 @@ bsort_sort_in_memory(SiftBlockSort *s)
 			for (int t = 0; t <= nt; t++)
 				bounds[t] = (s->nrows * (uint64) t) / (uint64) nt;
 			/* MEM[MEM-AGG-25]: temporary merge buffer bounded by half of block-sort budget */
-			tmp = MemoryContextAllocHuge(s->cx, s->nrows * sizeof(BsEntry));
+			/* check-memory: allow temporary merge buffer bounded by s->budget (<= MaxAllocSize / 4) */
+			tmp = MemoryContextAlloc(s->cx, s->nrows * sizeof(BsEntry));
 			{
 				BsEntry    *src = s->entries;
 				BsEntry    *dst = tmp;
@@ -534,7 +535,7 @@ bsort_alloc_common(MemoryContext parent, uint64 budget, int64 bound, bool random
 
 	s->cx = cx;
 	s->cmp_cx = AllocSetContextCreate(cx, "sift block sort cmp", ALLOCSET_SMALL_SIZES);
-	s->budget = Max(budget, BSORT_MIN_BUDGET);
+	s->budget = Min(Max(budget, BSORT_MIN_BUDGET), (uint64) MaxAllocSize / 4);
 	s->bound = bound;
 	s->random_access = random_access;
 	s->parallel_safe = parallel_safe;
@@ -569,7 +570,9 @@ sift_bsort_begin_tuple(MemoryContext parent, TupleDesc desc, int nkeys,
 	s->nkeys = nkeys;
 	if (nkeys > 0)
 	{
+		/* check-memory: allow bounded by sort key count (nkeys) */
 		s->attnos = palloc(nkeys * sizeof(AttrNumber));
+		/* check-memory: allow bounded by sort key count (nkeys) */
 		s->ssup = palloc0(nkeys * sizeof(SortSupportData));
 		for (int k = 0; k < nkeys; k++)
 		{
@@ -616,8 +619,8 @@ bsort_append_row(SiftBlockSort *s, uint64 k0, uint32 len_flags, const void *data
 		uint64		ncap = s->entries_cap ? s->entries_cap * 2 : BSORT_INIT_ENTRIES;
 
 		/* MEM[MEM-AGG-25]: in-memory block sort index bounded by budget */
-		s->entries = s->entries ? repalloc_huge(s->entries, ncap * sizeof(BsEntry))
-			: MemoryContextAllocHuge(s->cx, ncap * sizeof(BsEntry));
+		s->entries = s->entries ? repalloc(s->entries, ncap * sizeof(BsEntry))
+			: MemoryContextAlloc(s->cx, ncap * sizeof(BsEntry));
 		s->entries_cap = ncap;
 	}
 	if (s->arena_used + aligned > s->arena_cap)
@@ -627,7 +630,7 @@ bsort_append_row(SiftBlockSort *s, uint64 k0, uint32 len_flags, const void *data
 		while (ncap < s->arena_used + aligned)
 			ncap *= 2;
 		/* MEM[MEM-AGG-25]: in-memory block sort payload arena bounded by budget */
-		s->arena = s->arena ? repalloc_huge(s->arena, ncap) : MemoryContextAllocHuge(s->cx, ncap);
+		s->arena = s->arena ? repalloc(s->arena, ncap) : MemoryContextAlloc(s->cx, ncap);
 		s->arena_cap = ncap;
 	}
 	if (len > 0)

@@ -53,10 +53,10 @@ array-append	src/agg/vexpr.c	args[n++] = conv(c, (Node *) w->expr);	2 * the WHEN
 array-append	src/agg/vexpr.c	args[n++] = conv(c, (Node *) w->result);	2 * the WHENs + 1 is checked against SIFT_VEXPR_MAX_ARGS before the loop
 array-append	src/agg/vexpr.c	args[n++] = conv(c, (Node *) ce->defresult);	2 * the WHENs + 1 is checked against SIFT_VEXPR_MAX_ARGS before the loop
 array-append	src/agg/vexpr.c	args[n++] = conv(c, arg);	the arguments are at most SIFT_VEXPR_MAX_ARGS (checked before the loop)
-array-append	src/agg/vexpr.c	digits[n++] = (char) ('0' + (int) (cur % 10));	a 128-bit magnitude has at most 39 decimal digits and the array holds 48
-array-append	src/agg/vexpr.c	text[o++] = '-';	the text holds the sign, at most 39 digits and a point: 64 bytes
-array-append	src/agg/vexpr.c	text[o++] = digits[i];	the text holds the sign, at most 39 digits and a point: 64 bytes
-array-append	src/agg/vexpr.c	text[o++] = '.';	the text holds the sign, at most 39 digits and a point: 64 bytes
+array-append	src/agg/vexpr/ext_exec.c	digits[n++] = (char) ('0' + (int) (cur % 10));	a 128-bit magnitude has at most 39 decimal digits and the array holds 48
+array-append	src/agg/vexpr/ext_exec.c	text[o++] = '-';	the text holds the sign, at most 39 digits and a point: 64 bytes
+array-append	src/agg/vexpr/ext_exec.c	text[o++] = digits[i];	the text holds the sign, at most 39 digits and a point: 64 bytes
+array-append	src/agg/vexpr/ext_exec.c	text[o++] = '.';	the text holds the sign, at most 39 digits and a point: 64 bytes
 blocknumber-sum	src/col/f2/part/format.c	BlockNumber blk = ext[e].start + b;	the extents are blocks of this relation that sift_bulk_extend has just extended it to, and PostgreSQL refuses a relation past MaxBlockNumber
 blocknumber-sum	src/table/f2/blob.c	BlockNumber blk = ref->ext[e].start + b;	the extents of a blob reference are blocks of this relation written by this file, and sift_blk_read refuses a block past its end
 cast-after-product	src/agg/vexpr/cal.c	d[i] = (int64) (q * per - bias + shift);	q is the floor of u / per, so q * per is at most u, which fits 64 bits
@@ -92,3 +92,6 @@ array-append	src/agg/sweep.c	act[na++] = (Piece) {u[i].llo, u[i].lhi, u[i].lrows
 array-append	src/agg/sweep.c	act[k++] = *e;	k counts the pieces of act kept, at most the na already in it
 array-append	src/agg/star/run.c	key[n++] = k;	the arrays hold SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS entries and n counts the keys of at most ndims <= SIFT_STAR_MAX_DIMS dimensions of at most SIFT_STAR_MAX_KEYS keys each
 array-append	src/core/f2/manifest/combine.c	leaves[distinct++] = leaves[i];	the combiner passes at most SIFT_MC_MAX_BATCH entries, and distinct is at most i at each step
+array-append	src/agg/group/gid_fold.c	uniq[ng++] = p;	uniq is SIFT_VEC_LEN long and the loop visits at most n <= SIFT_VEC_LEN rows of one batch
+array-append	src/agg/group/gid_fold.c	sel_v[nv++] = g->sel[k];	sel_v is SIFT_VEC_LEN long and the loop visits at most n <= SIFT_VEC_LEN rows of one batch
+array-append	src/agg/group/gid_fold.c	sel_v[nv++] = r;	sel_v is SIFT_VEC_LEN long and the loop visits at most n <= SIFT_VEC_LEN rows of one batch

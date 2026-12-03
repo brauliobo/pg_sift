@@ -230,8 +230,8 @@ ensure_row_buf(SiftWinSpill *sp, size_t need)
 		return;
 	sp->row_cap = Max(need, 1024);
 	/* check-memory: allow single window spill encode buffer bounded by row width */
-	sp->row_buf = sp->row_buf ? repalloc_huge(sp->row_buf, sp->row_cap)
-		: MemoryContextAllocHuge(sp->cx, sp->row_cap);
+	sp->row_buf = sp->row_buf ? repalloc(sp->row_buf, sp->row_cap)
+		: MemoryContextAlloc(sp->cx, sp->row_cap);
 }
 
 void
@@ -486,8 +486,8 @@ count_changes(SiftWinSpill *sp, const uint8 *row, uint16 i, SiftWinSpillOut *out
 					uint32		ncap = Max(blen, 64);
 
 					/* check-memory: allow single previous-key compare buffer bounded by key length */
-					sp->prev_bytes[k] = sp->prev_bytes[k] ? repalloc_huge(sp->prev_bytes[k], ncap)
-						: MemoryContextAllocHuge(sp->cx, ncap);
+					sp->prev_bytes[k] = sp->prev_bytes[k] ? repalloc(sp->prev_bytes[k], ncap)
+						: MemoryContextAlloc(sp->cx, ncap);
 					sp->prev_bcap[k] = ncap;
 				}
 				if (blen > 0)

@@ -119,7 +119,7 @@ sift_f2_prefetch_cols(Relation rel, const SiftPart *part, const SiftGranuleDesc 
 				glist[ng++] = g;
 	if (ng == 0)
 		return 0;
-	if (ng == 1 && dir[glist[0]].data_len < (uint32) SIFT_PF_SINGLE_MIN_PAGES * SIFT_PAGE_PAYLOAD)
+	if (ng == 1 && dir[glist[0]].data_len < SIFT_PAYLOAD_BYTES(SIFT_PF_SINGLE_MIN_PAGES))
 		return 0;
 	hdrlen = (uint32) (offsetof(SiftGranuleHeader, chunks) + (Size) nchunks * sizeof(SiftChunkRef));
 	for (uint32 i = 0; i < ng; i++)

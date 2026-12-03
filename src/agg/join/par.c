@@ -1,11 +1,12 @@
 /*
- * agg/join/join_par.c - Parallel DSM coordination for Sift Hash Join (agg/join/join_par.h).
+ * agg/join/par.c - Parallel DSM coordination for Sift Hash Join (agg/join/par.h).
  */
 #include "postgres.h"
 
 #include "miscadmin.h"
+#include "utils/wait_event.h"
 
-#include "agg/join/join_par.h"
+#include "agg/join/par.h"
 
 static uint64
 jpar_buf_cap(uint64 est_build_bytes)
@@ -45,6 +46,7 @@ sift_jpar_dsm_init(void *coordinate, uint64 est_build_bytes)
 	memset(dsm, 0, MAXALIGN(sizeof(SiftJoinParDsm)));
 	dsm->magic = SIFT_JPAR_MAGIC;
 	pg_atomic_init_u32(&dsm->state, SJPAR_UNCLAIMED);
+	ConditionVariableInit(&dsm->cv);
 	pg_atomic_init_u64(&dsm->build_rows, 0);
 	pg_atomic_init_u64(&dsm->probe_rows, 0);
 	pg_atomic_init_u64(&dsm->spilled_bytes, 0);
@@ -65,6 +67,7 @@ sift_jpar_dsm_reinit(void *coordinate)
 	memset(dsm, 0, MAXALIGN(sizeof(SiftJoinParDsm)));
 	dsm->magic = SIFT_JPAR_MAGIC;
 	pg_atomic_init_u32(&dsm->state, SJPAR_UNCLAIMED);
+	ConditionVariableInit(&dsm->cv);
 	pg_atomic_init_u64(&dsm->build_rows, 0);
 	pg_atomic_init_u64(&dsm->probe_rows, 0);
 	pg_atomic_init_u64(&dsm->spilled_bytes, 0);
@@ -87,20 +90,21 @@ sift_jpar_try_claim_build(SiftJoinParDsm *dsm)
 SiftJoinParState
 sift_jpar_wait_build(SiftJoinParDsm *dsm)
 {
+	uint32		s;
+
 	if (dsm == NULL || dsm->buf_cap == 0)
 		return SJPAR_LOCAL_FALLBACK;
+	ConditionVariablePrepareToSleep(&dsm->cv);
 	for (;;)
 	{
-		const uint32 s = pg_atomic_read_u32(&dsm->state);
-
+		s = pg_atomic_read_u32(&dsm->state);
 		if (s == SJPAR_SHARED_READY || s == SJPAR_LOCAL_FALLBACK)
-		{
-			pg_read_barrier();
-			return (SiftJoinParState) s;
-		}
-		CHECK_FOR_INTERRUPTS();
-		pg_usleep(50L);
+			break;
+		ConditionVariableSleep(&dsm->cv, PG_WAIT_EXTENSION);
 	}
+	ConditionVariableCancelSleep();
+	pg_read_barrier();
+	return (SiftJoinParState) s;
 }
 
 bool
@@ -131,6 +135,7 @@ sift_jpar_publish(SiftJoinParDsm *dsm, bool shared_ok)
 		return;
 	pg_write_barrier();
 	pg_atomic_write_u32(&dsm->state, shared_ok ? SJPAR_SHARED_READY : SJPAR_LOCAL_FALLBACK);
+	ConditionVariableBroadcast(&dsm->cv);
 }
 
 void
