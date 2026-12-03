@@ -49,6 +49,26 @@ SELECT * FROM sh('5', 'a int4');
  col  | a    |        |   0 |     | absent | 
 (1 row)
 
+SELECT * FROM sh('"a"', 'a int4');
+ kind | path | parent | ord | key |  state   | val 
+------+------+--------+-----+-----+----------+-----
+ col  | a    |        |   0 |     | overflow | 
+ ovf  | a    |        |     |     | overflow | 1
+(2 rows)
+
+-- an attribute whose document a leaf cannot hold keeps the whole document (its bytes, not its element count) as the payload
+SELECT * FROM sift._test_shred_payloads('[1, {"x": "yy"}, [2, 3]]', 'doc int4', 'doc');
+ key | slot |         payload          
+-----+------+--------------------------
+   0 |    0 | [1, {"x": "yy"}, [2, 3]]
+(1 row)
+
+SELECT * FROM sift._test_shred_payloads('{"k": [1, 2], "s": "long text value"}', 'doc int4', 'doc');
+ key | slot |                payload                
+-----+------+---------------------------------------
+   0 |    0 | {"k": [1, 2], "s": "long text value"}
+(1 row)
+
 SELECT * FROM sh('null', 'a int4');
  kind | path | parent | ord | key | state  | val 
 ------+------+--------+-----+-----+--------+-----

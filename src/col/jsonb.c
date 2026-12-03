@@ -554,7 +554,7 @@ shred_row_fill(SiftColShredAdapter *a, const Datum *values, const bool *isnull, 
 		if (a->attr[i].array)
 			sift_shred_array(sh, DatumGetArrayTypeP(values[i - 1]));
 		else
-			sift_shred_container_rc(sh, &DatumGetJsonbP(values[i - 1])->root, rc);
+			sift_shred_value_rc(sh, DatumGetJsonbP(values[i - 1]), rc);
 		if (k == SIFT_SHRED_STOP)
 			break;
 	}

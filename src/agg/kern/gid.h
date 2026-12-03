@@ -262,4 +262,15 @@ ak_g_minmax_gid_f64(double *mn, double *mx, const uint32 *gid, const double *v, 
 #undef UPDF_1
 }
 
+/* The grouped slots of a kernel table bound to the loops above */
+#define AK_GID_INIT \
+	.count_gid = ak_g_count_gid, \
+	.sum_gid_i32 = ak_g_sum_gid_i32, \
+	.sum_gid_i64 = ak_g_sum_gid_i64, \
+	.sum_gid_i64_to_i128 = ak_g_sum_gid_i64_to_i128, \
+	.sum_gid_i128 = ak_g_sum_gid_i128, \
+	.sum_gid_f64_fast = ak_g_sum_gid_f64_fast, \
+	.minmax_gid_i64 = ak_g_minmax_gid_i64, \
+	.minmax_gid_f64 = ak_g_minmax_gid_f64,
+
 #endif							/* SIFT_AGGKERN_GID_H */

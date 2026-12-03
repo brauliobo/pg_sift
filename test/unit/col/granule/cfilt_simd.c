@@ -9,6 +9,7 @@
 #endif
 
 #include "col/granule/cfilt/kern.h"
+#include "col/granule/cfilt/simd.h"
 #include "core/cpu.h"
 #include "core/testrng.h"
 #include "test/common/check.h"
@@ -388,6 +389,27 @@ test_scatter_null_masks(SiftSimdLevel simd_lvl)
 	pfree(out_vec);
 }
 
+/* A monotone run of negative values under a bound at or past zero is not past the bound: the AVX2 range reads on to its guard bytes, it does not stop at the first group */
+static void
+test_delta_signed_stop(SiftSimdLevel simd_lvl)
+{
+	enum { ND = 1024 };
+	uint8	   *packed = palloc0(ND / 8 + 64);
+	uint64	   *out = palloc0((ND / 64 + 2) * sizeof(uint64));
+	uint64		v = (uint64) INT64CONST(-100);
+	bool		stopped;
+	uint32		done;
+
+	if (simd_lvl < SIFT_SIMD_AVX2)
+		return;
+	done = sift_cf_delta_range_avx2(packed, 1, ND, true, false, -150, 350, &v, out, &stopped);
+	SIFT_CHECKF(done >= ND / 2 && !stopped, "the monotone range read %u of %d values", done, ND);
+	for (uint32 w = 0; w < done / 64; w++)
+		SIFT_CHECK(out[w] == ~UINT64CONST(0) << (w == 0));
+	pfree(packed);
+	pfree(out);
+}
+
 int
 main(void)
 {
@@ -401,6 +423,7 @@ main(void)
 	test_dict_all_widths(simd_lvl);
 	test_delta_all_widths(simd_lvl);
 	test_scatter_null_masks(simd_lvl);
+	test_delta_signed_stop(simd_lvl);
 	sift_cpu.active = simd_lvl;
-	return 0;
+	return sift_check_summary();
 }

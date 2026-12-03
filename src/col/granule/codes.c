@@ -24,6 +24,27 @@ sift_granule_part_dict(const SiftGranuleView *v, int col, SiftDictKind kind)
 }
 
 bool
+sift_chunk_open_dict_codes(const SiftGranuleView *v, int col, SiftChunk *c, SiftGranuleDict *d, const char **codes, uint32 *codes_len)
+{
+	sift_chunk_open_col(v, col, c);
+	if (c->enc != SIFT_CENC_DICT_CODE)
+	{
+		sift_chunk_close(c);
+		return false;
+	}
+	sift_chunk_dict(c, d, codes, codes_len);
+	return true;
+}
+
+uint32
+sift_granule_dict_code(int64 v, const SiftGranuleDict *d)
+{
+	if (v < 0 || v >= d->n)
+		SIFT_FAIL_CORRUPT("sift: a dictionary code is past its dictionary");
+	return (uint32) v;
+}
+
+bool
 sift_granule_str_codes(const SiftGranuleView *v, int col, uint32 *codes, bool *isnull, SiftGranuleDict *dict)
 {
 	SiftChunk	c;
@@ -32,19 +53,16 @@ sift_granule_str_codes(const SiftGranuleView *v, int col, uint32 *codes, bool *i
 	int64	   *vals;
 	int			k = 0;
 
-	sift_chunk_open(v, col + 1, &c);
-	if (c.enc != SIFT_CENC_DICT_CODE)
+	if (!sift_chunk_open_dict_codes(v, col, &c, dict, &blob, &blob_len))
 		return false;
-	sift_chunk_dict(&c, dict, &blob, &blob_len);
 	vals = sift_alloc(Max(c.nnonnull, 1) * sizeof(int64));
 	sift_cc_blob_ints(blob, blob_len, c.nnonnull, 0, c.nnonnull, vals);
 	for (int r = 0; r < c.nrows; r++)
 	{
 		isnull[r] = !sift_chunk_row_valid(&c, r);
-		codes[r] = isnull[r] ? 0 : (uint32) vals[k++];
-		if (codes[r] >= dict->n && !isnull[r])
-			SIFT_FAIL_CORRUPT("sift: a dictionary code is past its dictionary");
+		codes[r] = isnull[r] ? 0 : sift_granule_dict_code(vals[k++], dict);
 	}
 	sift_free(vals);
+	sift_chunk_close(&c);
 	return true;
 }

@@ -108,16 +108,19 @@ cmp_base(const void *a, const void *b)
 	return x < y ? -1 : x > y;
 }
 
-/* The runs of the epoch of the store in code order */
+/* The runs of the epoch of the store in code order, each starting where the one before ends (an empty run holds no code) */
 static int
-dir_runs(const SiftDirSnapshot *snap, uint64 epoch, SiftSegEntry *runs)
+dir_runs(Relation rel, const SiftDirSnapshot *snap, uint64 epoch, SiftSegEntry *runs)
 {
 	int			n = 0;
 
 	for (int i = 0; i < snap->nsegs; i++)
-		if (snap->segs[i].kind == SIFT_SEG_VALRUN && snap->segs[i].reserved == epoch)
+		if (snap->segs[i].kind == SIFT_SEG_VALRUN && snap->segs[i].reserved == epoch && snap->segs[i].ndocs > 0)
 			runs[n++] = snap->segs[i];
 	qsort(runs, n, sizeof(SiftSegEntry), cmp_base);
+	for (int i = 0; i < n; i++)
+		if (runs[i].sum_dl != (i == 0 ? 0 : runs[i - 1].sum_dl + runs[i - 1].ndocs))
+			ks_corrupt(rel, "the runs are not contiguous in the codes");
 	return n;
 }
 
@@ -307,17 +310,12 @@ view_refresh(SiftKeyStore *ks)
 
 	snap = sift_dir_read(ks->rel);
 	runs = palloc(Max(snap->nsegs, 1) * sizeof(SiftSegEntry));
-	n = dir_runs(snap, ks->view->key.epoch, runs);
+	n = dir_runs(ks->rel, snap, ks->view->key.epoch, runs);
 	if (!ks->view->loaded)
 		kview_reset(ks->view);
 	for (int i = 0; i < n; i++)
-	{
-		if (runs[i].sum_dl + runs[i].ndocs <= ks->view->total)
-			continue;
-		if (runs[i].sum_dl > ks->view->total)
-			ks_corrupt(ks->rel, "the runs leave a gap in the codes");
-		load_run(ks, &runs[i]);
-	}
+		if (runs[i].sum_dl + runs[i].ndocs > ks->view->total)
+			load_run(ks, &runs[i]);
 	pfree(runs);
 	return snap;
 }
@@ -422,6 +420,7 @@ write_one_run(SiftKeyStore *ks, const SiftCDict *src, uint32 from, uint32 lo, ui
 	SiftExtent *rel_ext = NULL;
 	int			nrel = 0;
 
+	SIFT_INVARIANT(n > 0, "sift keystore: an empty run at code %u", lo);
 	for (uint32 c = 0; c < n; c++)
 	{
 		uint32		len;
@@ -471,7 +470,7 @@ write_run(SiftKeyStore *ks, const SiftCDict *src, uint32 from, uint32 lo, uint32
 {
 	uint32		pos = 0;
 
-	if (nold > 0 || n == 0)
+	if (nold > 0)
 	{
 		write_one_run(ks, src, from, lo, n, pol, old, nold);
 		return;
@@ -514,7 +513,7 @@ static void
 merge_runs(SiftKeyStore *ks, const SiftCcPolicy *pol, const SiftDirSnapshot *snap)
 {
 	SiftSegEntry *runs = palloc(Max(snap->nsegs, 1) * sizeof(SiftSegEntry));
-	int			n = dir_runs(snap, ks->view->key.epoch, runs);
+	int			n = dir_runs(ks->rel, snap, ks->view->key.epoch, runs);
 
 	if (n <= VRUN_MERGE_ABOVE)
 	{
@@ -737,6 +736,49 @@ sift_keystore_word_codes(SiftKeyStore *ks, const int64 *words, uint32 nwords, in
 	return true;
 }
 
+static uint32
+unmapped(const uint32 *map, uint32 n)
+{
+	uint32		missing = 0;
+
+	for (uint32 i = 0; i < n; i++)
+		missing += map[i] == PG_UINT32_MAX;
+	return missing;
+}
+
+/* Appends the keys of the batch that map does not code as one run, under the extension lock; returns how many */
+static uint32
+append_missing(SiftKeyStore *ks, SiftCDict *batch, const SiftCcPolicy *pol, uint32 *map)
+{
+	MemoryContext batch_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift cache scope key batch");
+	SiftCDict  *fresh = sift_cdict_create(batch_cx);
+	uint32		lo = ks->view->total;
+
+	for (uint32 i = 0; i < batch->n; i++)
+	{
+		uint32		len;
+		const char *s;
+
+		if (map[i] != PG_UINT32_MAX)
+			continue;
+		s = sift_cdict_str(batch, i, &len);
+		if (len > SIFT_COL_DICT_MAX_ENTRY)
+			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+							errmsg("a scope key of %u bytes is longer than the %d bytes a scope key store holds", len, SIFT_COL_DICT_MAX_ENTRY),
+							errhint("Use a shorter key, or a key column of an integer type.")));
+		map[i] = lo + sift_cdict_intern(fresh, s, len);
+	}
+	if ((uint64) lo + fresh->n > (uint64) sift_limit(key_store_codes, SIFT_KEYSTORE_MAX_CODES))
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+						errmsg("scope key store \"%s\" cannot hold more than " UINT64_FORMAT " keys", RelationGetRelationName(ks->rel),
+							   (uint64) sift_limit(key_store_codes, SIFT_KEYSTORE_MAX_CODES)),
+						errdetail("It has %u and the batch needs %u more.", lo, fresh->n)));
+	write_run(ks, fresh, 0, lo, fresh->n, pol, NULL, 0);
+	MemoryContextSetParent(batch_cx, ks->view->cx);
+	kview_add(ks->view, lo, lo, fresh);
+	return fresh->n;
+}
+
 /*
  * map[i]: the code of the key i of the batch (batch->n entries); the keys the store has not got are appended as one run. Returns how many were. The caller holds the store in
  * RowExclusiveLock to the end of its transaction
@@ -745,49 +787,19 @@ uint32
 sift_keystore_intern(SiftKeyStore *ks, const SiftCDict *batch_in, const SiftCcPolicy *pol, uint32 *map)
 {
 	SiftCDict  *batch = (SiftCDict *) batch_in;
-	uint32		missing = 0,
-				appended = 0;
+	uint32		appended;
 
 	memset(map, 0xff, batch->n * sizeof(uint32));
 	pfree(view_refresh(ks));
 	map_codes(ks, batch, map);
-	for (uint32 i = 0; i < batch->n; i++)
-		missing += map[i] == PG_UINT32_MAX;
-	if (missing == 0)
+	if (unmapped(map, batch->n) == 0)
 		return 0;
 	lock_extend(ks);
 	pfree(view_refresh(ks));
 	map_codes(ks, batch, map);
-	{
-		MemoryContext batch_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift cache scope key batch");
-		SiftCDict  *fresh = sift_cdict_create(batch_cx);
-		uint32		lo = ks->view->total;
-
-		for (uint32 i = 0; i < batch->n; i++)
-		{
-			uint32		len;
-			const char *s;
-
-			if (map[i] != PG_UINT32_MAX)
-				continue;
-			s = sift_cdict_str(batch, i, &len);
-			if (len > SIFT_COL_DICT_MAX_ENTRY)
-				ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-								errmsg("a scope key of %u bytes is longer than the %d bytes a scope key store holds", len, SIFT_COL_DICT_MAX_ENTRY),
-								errhint("Use a shorter key, or a key column of an integer type.")));
-			map[i] = lo + sift_cdict_intern(fresh, s, len);
-		}
-		if ((uint64) lo + fresh->n > (uint64) sift_limit(key_store_codes, SIFT_KEYSTORE_MAX_CODES))
-			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-							errmsg("scope key store \"%s\" cannot hold more than " UINT64_FORMAT " keys", RelationGetRelationName(ks->rel),
-								   (uint64) sift_limit(key_store_codes, SIFT_KEYSTORE_MAX_CODES)),
-							errdetail("It has %u and the batch needs %u more.", lo, fresh->n)));
-		write_run(ks, fresh, 0, lo, fresh->n, pol, NULL, 0);
-		MemoryContextSetParent(batch_cx, ks->view->cx);
-		kview_add(ks->view, lo, lo, fresh);
-		appended = fresh->n;
-	}
+	appended = unmapped(map, batch->n) > 0 ? append_missing(ks, batch, pol, map) : 0;
 	sift_extension_unlock(ks->rel);
-	merge_when_idle(ks, pol);
+	if (appended > 0)
+		merge_when_idle(ks, pol);
 	return appended;
 }

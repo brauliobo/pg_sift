@@ -410,7 +410,7 @@ l2_overlap_epoch_ok(const EpochFilter *ef, const SiftPartDesc *parts, const Sift
 		return true;
 	if (ef->want_pure)
 		return ef_match(ef, parts, cand);
-	if (!have_trange || !(cand->flags & SIFT_PART_FLAG_HAS_TIME0) || cand->time_min[0] > cand->time_max[0])
+	if (!have_trange || !sift_part_has_time(cand, 0))
 		return true;
 	return cand->time_max[0] >= tmin && cand->time_min[0] <= tmax;
 }
@@ -441,7 +441,7 @@ attach_l2_overlaps(const SiftPartDesc *parts, int nparts, bool cold, bool *taken
 			memcpy(min_lo, at[i]->key_lo, SIFT_BOUND_BYTES);
 		if (memcmp(at[i]->key_hi, max_hi, SIFT_BOUND_BYTES) > 0)
 			memcpy(max_hi, at[i]->key_hi, SIFT_BOUND_BYTES);
-		if ((at[i]->flags & SIFT_PART_FLAG_HAS_TIME0) && at[i]->time_min[0] <= at[i]->time_max[0])
+		if (sift_part_has_time(at[i], 0))
 		{
 			have_trange = true;
 			tmin = Min(tmin, at[i]->time_min[0]);

@@ -331,7 +331,7 @@ sift_cf_delta_range_avx2(const uint8 *packed, uint32 bits, uint32 nd, bool monot
 	const __m256i vlo = _mm256_set1_epi64x(lo),
 				sign64 = _mm256_set1_epi64x(INT64_MIN),
 				vspan_x = _mm256_set1_epi64x((int64) (span ^ (uint64) INT64_MIN)),
-				vhi_x = _mm256_set1_epi64x((int64) ((uint64) hi ^ (uint64) INT64_MIN)),
+				vhi = _mm256_set1_epi64x(hi),
 				vone = _mm256_set1_epi64x(1),
 				vzero = _mm256_setzero_si256();
 
@@ -382,8 +382,8 @@ sift_cf_delta_range_avx2(const uint8 *packed, uint32 bits, uint32 nd, bool monot
 				v1 = delta_prefix4(d1, &v_base);
 				if (monotone && !invert_res)
 				{
-					__m256i		gt0 = _mm256_cmpgt_epi64(_mm256_xor_si256(v0, sign64), vhi_x);
-					__m256i		gt1 = _mm256_cmpgt_epi64(_mm256_xor_si256(v1, sign64), vhi_x);
+					__m256i		gt0 = _mm256_cmpgt_epi64(v0, vhi);
+					__m256i		gt1 = _mm256_cmpgt_epi64(v1, vhi);
 
 					if (_mm256_movemask_pd(_mm256_castsi256_pd(_mm256_or_si256(gt0, gt1))) != 0)
 					{

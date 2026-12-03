@@ -54,6 +54,27 @@ values_hold(const SiftChunk *c, int k1)
 }
 
 /* The exceptions that hold only kinds, made into the block the entries of the others are read from: the entries in row order, the mask when there are many */
+/* The listed rows of a sparse validity: as many as the rows with (or without) a value say, ascending and inside the rows */
+static void
+check_row_list(const SiftChunkRef *ref, const char *p, int nrows)
+{
+	bool		nulls = (ref->enc & SIFT_ENC_NULL_SPARSE) != 0;
+	uint16		listed;
+
+	memcpy(&listed, p, 2);
+	if (listed != (nulls ? nrows - ref->nnonnull : ref->nnonnull))
+		SIFT_FAIL_CORRUPT("sift: a list of %u rows does not match the %d rows with a value", listed, ref->nnonnull);
+	for (int i = 0, prev = -1; i < listed; i++)
+	{
+		uint16		row;
+
+		memcpy(&row, p + 2 + 2 * i, 2);
+		if (row >= nrows || row <= prev)
+			SIFT_FAIL_CORRUPT("sift: a list of rows is not ascending inside its %d rows", nrows);
+		prev = row;
+	}
+}
+
 static const SiftExcHeader *
 exc_unpack(const SiftExcHeader *stored, int nrows)
 {
@@ -131,16 +152,15 @@ sift_chunk_open(const SiftGranuleView *v, int idx, SiftChunk *c)
 			if (len < 2)
 				SIFT_FAIL_CORRUPT("sift: a list of rows is shorter than its count");
 			memcpy(&listed, p, 2);
-			if (listed > c->nrows || (uint32) 2 + 2 * listed > len || (!nulls && listed != c->nnonnull))
+			if (listed > c->nrows || (uint32) 2 + 2 * listed > len)
 				SIFT_FAIL_CORRUPT("sift: a list of %u rows does not fit its chunk", listed);
+			check_row_list(ref, p, c->nrows);
 			memset(bm, nulls ? 0xFF : 0, (c->nrows + 7) / 8 + 8);
 			for (int i = 0; i < listed; i++)
 			{
 				uint16		row;
 
 				memcpy(&row, p + 2 + 2 * i, 2);
-				if (row >= c->nrows)
-					SIFT_FAIL_CORRUPT("sift: a listed row %u is past the %d rows of its chunk", row, c->nrows);
 				if (nulls)
 					bm[row >> 3] &= ~(1 << (row & 7));
 				else
@@ -314,12 +334,11 @@ sift_chunk_nonnull_rows(const SiftChunkRef *ref, const char *p, uint32 len, int 
 		return cap + 1;
 	if (len < sift_chunk_validity_len(ref, nrows))
 		SIFT_FAIL_CORRUPT("sift: the validity of a chunk is shorter than its rows say");
+	if (ref->enc & (SIFT_ENC_NULL_SPARSE | SIFT_ENC_NONNULL_SPARSE))
+		check_row_list(ref, p, nrows);
 	if (ref->enc & SIFT_ENC_NONNULL_SPARSE)
 	{
 		memcpy(out, p + 2, 2 * (size_t) ref->nnonnull);
-		for (int i = 0; i < ref->nnonnull; i++)
-			if (out[i] >= nrows || (i > 0 && out[i] <= out[i - 1]))
-				SIFT_FAIL_CORRUPT("sift: a list of rows with a value is not ascending inside its %d rows", nrows);
 		return ref->nnonnull;
 	}
 	if (ref->enc & SIFT_ENC_NULL_SPARSE)

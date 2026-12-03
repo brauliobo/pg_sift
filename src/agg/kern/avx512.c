@@ -347,7 +347,7 @@ sum_f64_fast_avx512(const double *v, const uint64 *mask, uint16 n, double init)
 
 const SiftAggKernels sift_aggkern_avx512 = {
 	AK_COMMON_AVX512
-	AK_CONFLICT_AVX512(AK_INIT5X)
+	AK_GID_INIT
 };
 
 const SiftAggKernels sift_aggkern_avx512_conflict = {

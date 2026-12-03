@@ -18,6 +18,7 @@
 
 PG_FUNCTION_INFO_V1(sift_test_shred);
 PG_FUNCTION_INFO_V1(sift_test_shred_count);
+PG_FUNCTION_INFO_V1(sift_test_shred_payloads);
 PG_FUNCTION_INFO_V1(sift_test_shred_summary);
 PG_FUNCTION_INFO_V1(sift_test_shred_kern_rate);
 
@@ -137,6 +138,40 @@ sift_test_shred(PG_FUNCTION_ARGS)
 			snprintf(r, sizeof(r), "%u", sh->doc.col[c].ovf);
 			put_row(rsi, "ovf", spec->cols[c].name, -1, -1, NULL, "overflow", r);
 		}
+	sift_shred_free(sh);
+	return (Datum) 0;
+}
+
+/*
+ * sift._test_shred_payloads(doc, spec, attname): doc as the value of attribute attname of a row, shredded as col/jsonb.c shreds the attributes of a tuple; the payload of every OVERFLOW
+ * slot, the jsonb a part of format major 2 keeps in the exceptions of its granules
+ */
+Datum
+sift_test_shred_payloads(PG_FUNCTION_ARGS)
+{
+	Jsonb	   *jb = PG_GETARG_JSONB_P(0);
+	SiftShred  *sh = sift_shred_create(sift_shred_spec_parse(text_to_cstring(PG_GETARG_TEXT_PP(1))), NULL, false);
+	char	   *attname = text_to_cstring(PG_GETARG_TEXT_PP(2));
+	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
+
+	InitMaterializedSRF(fcinfo, 0);
+	sh->pay_fn = sift_shred_pay_jsonb;
+	sift_shred_begin(sh);
+	sift_shred_enter(sh, false);
+	sift_shred_in_row(sh);
+	sh->ev = NULL;
+	if (sift_shred_key(sh, attname, strlen(attname)) != SIFT_SHRED_SKIP)
+		sift_shred_value(sh, jb);
+	sift_shred_leave(sh);
+	sift_shred_finish(sh);
+	for (uint32 i = 0; i < sh->doc.npay; i++)
+	{
+		const SiftShredPay *p = &sh->doc.pay[i];
+		Datum		d[3] = {Int32GetDatum(p->key), Int64GetDatum(p->slot), PointerGetDatum(memcpy(palloc(p->len), sh->doc.paytext + p->off, p->len))};
+		bool		n[3] = {false, false, false};
+
+		tuplestore_putvalues(rsi->setResult, rsi->setDesc, d, n);
+	}
 	sift_shred_free(sh);
 	return (Datum) 0;
 }
