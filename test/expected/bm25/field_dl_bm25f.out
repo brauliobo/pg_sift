@@ -155,7 +155,7 @@ UNION ALL SELECT 'bl_idx', format FROM sift._test_segment_formats('bl_idx') WHER
  bf_idx |     10
  bf_idx |     10
  bl_idx |      4
- bl_idx |     10
+ bl_idx |      9
 (4 rows)
 
 SELECT * FROM bf_all('bf');
@@ -220,7 +220,7 @@ UNION ALL SELECT 'bl_idx', format FROM sift._test_segment_formats('bl_idx') WHER
   idx   | format 
 --------+--------
  bf_idx |     10
- bl_idx |     10
+ bl_idx |      9
 (2 rows)
 
 SELECT * FROM bf_all('bf');

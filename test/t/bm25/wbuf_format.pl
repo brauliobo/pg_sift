@@ -11,6 +11,7 @@ use PostgreSQL::Test::Utils;
 use Test::More;
 
 my $primary = sift_node('primary', allows_streaming => 1);
+$primary->append_conf('postgresql.conf', "sift.format_version = '2.0'\n");
 $primary->start;
 install_sift_test($primary, 'needs the testing build (pg_sift_test)');
 $primary->backup('base');

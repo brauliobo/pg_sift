@@ -200,7 +200,7 @@ sift_l0_slab_eff_limits(uint32 *max_pages, uint32 *flush_rows)
 	}
 	else
 	{
-		*max_pages = SIFT_L0_SLAB_MAX_PAGES;
+		*max_pages = 64;
 		*flush_rows = SIFT_L0_SLAB_FLUSH_ROWS;
 	}
 }

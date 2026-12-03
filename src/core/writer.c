@@ -20,6 +20,7 @@
 #include "core/f1/dirchain/dirchain.h"
 #include "core/f1/store/store.h"
 #include "core/f1/store/int.h"
+#include "core/meta_peek.h"
 #include "core/visibility/visibility.h"
 #include "core/maint/pacer.h"
 #include "core/waits.h"
@@ -160,7 +161,7 @@ sift_store_init_meta(SiftWriteTarget *wt, const SiftOptions *opts, uint32 analyz
 	uint32		flags = SIFT_META_LONG_WORDS;
 
 #ifdef SIFT_TESTING
-	if (sift_format_version >= SIFT_F2_FMT_2_1 && sift_test_segfmt == 0)
+	if (sift_format_version >= SIFT_F2_FMT_2_1 && sift_test_segfmt == 0 && !sift_test_create_format1)
 #else
 	if (sift_format_version >= SIFT_F2_FMT_2_1)
 #endif

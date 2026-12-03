@@ -451,20 +451,26 @@ promote_one(Relation index, SiftWriteTarget *wt, const void *arg)
 	sift_lane_flag_sealed(index, sealed);
 	pages = sift_lane_extents(index, sealed, &npages);
 	sift_wt_expect(wt, extents_bytes(pages, npages));
-	if (sealed->format >= SIFT_WBUF_FORMAT_POS
+	{
+		uint64		wbuf_bytes = extents_bytes(pages, npages);
+		/* Packing full term + position payloads into tuplesort can spill past temp_file_limit; fall back to key-only heap streaming when bounded. */
+		bool		use_wbuf_pos = sealed->format >= SIFT_WBUF_FORMAT_POS
 #ifdef SIFT_TESTING
-		&& !sift_test_no_heap_positions
+			&& !sift_test_no_heap_positions
 #endif
-		)
-	{
-		sort = sort_docs(index, sealed, NULL, &wbuf_pos);
-		dt = sift_doctext_open(index, true, !wbuf_pos);
-	}
-	else
-	{
-		/* once no doc can join the buffer: the text reader bounds its rows by the table's blocks, and a late appender's doc may name a block added before the seal */
-		dt = sift_doctext_open(index, true, true);
-		sort = sort_docs(index, sealed, dt, NULL);
+			&& (temp_file_limit < 0 || wbuf_bytes * 2 <= (uint64) sift_mem_maint_kb() * 1024 / 2);
+
+		if (use_wbuf_pos)
+		{
+			sort = sort_docs(index, sealed, NULL, &wbuf_pos);
+			dt = sift_doctext_open(index, true, !wbuf_pos);
+		}
+		else
+		{
+			/* once no doc can join the buffer: the text reader bounds its rows by the table's blocks, and a late appender's doc may name a block added before the seal */
+			dt = sift_doctext_open(index, true, true);
+			sort = sort_docs(index, sealed, dt, NULL);
+		}
 	}
 	sift_mem_assert_within(&mt_bm25_promote);
 	any = write_docs(index, wt, sort, dt, wbuf_pos, sift_store_new_gen(index), &neu);

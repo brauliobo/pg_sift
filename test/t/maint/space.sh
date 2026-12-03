@@ -20,9 +20,15 @@ sql space "SET sift.async_maintenance = off" "DO \$\$ BEGIN FOR i IN 1..60 LOOP
 	$(printf "$BATCH" "(1000 + i * 7)"); PERFORM sift.promote('t_idx'); COMMIT; END LOOP; END \$\$" >/dev/null || bail "load failed"
 check "60 segments before the worker" test "$(sql space "SELECT count(*) FROM sift.segments('t_idx')")" -ge 60
 
-# a few short statements seal the write buffer, the last one with the worker allowed: it starts the worker, which merges with nothing else
-# taking space meanwhile (statements after the first sealing one, with the worker running, made the file 2.2 times the live segments)
-for k in $(seq 7); do sql space "SET sift.async_maintenance = off" "$(printf "$BATCH" "$((5000 + k))")" >/dev/null || bail "insert failed"; done
+# fill the open buffer to within one batch of write_buffer_limit with the worker off, then let one final sealing statement start the worker
+# with nothing else taking space meanwhile (statements after the first sealing one, with the worker running, made the file 2.2 times the live segments)
+k=0
+while ((k < 7)); do
+	k=$((k + 1))
+	sql space "SET sift.async_maintenance = off" "$(printf "$BATCH" "$((5000 + k))")" >/dev/null || bail "insert failed"
+	buf_bytes=$(sql space "SELECT coalesce(max(bytes), 0) FROM sift.segments('t_idx') WHERE kind = 'buffer'")
+	(( buf_bytes >= 655360 )) && break
+done
 sql space "$(printf "$BATCH" 5008)" >/dev/null || bail "insert failed"
 # the worker is started after the statement commits: wait for its result (merged, and gone), not for its absence, which a slow start satisfies
 for _ in $(seq 600); do

@@ -132,7 +132,7 @@ check "after the update the version is ok" grep -q -E '^ok +pg_sift +version +ex
 check "a database without pg_sift is skipped" grep -q 'no pg_sift, skipped' <<<"$(uc postgres)"
 check "--all checks every database" test "$(uc --all | grep -c '^== ')" == "$(q postgres "SELECT count(*) FROM pg_database WHERE datallowconn AND NOT datistemplate")"
 
-# an index whose metapage minor this library does not read (patched to minor 10) is a blocker with the library's own hint
+# an index whose metapage minor this library does not read (patched to minor 11) is a blocker with the library's own hint
 q clean "CREATE TABLE refused (id int, body text)" "INSERT INTO refused SELECT g, 'x' || g FROM generate_series(1, 500) g" \
 	"CREATE INDEX refused_idx ON refused USING sift (body)" "CHECKPOINT" >/dev/null
 file=$(dir uc)/data/$(q clean "SELECT pg_relation_filepath('refused_idx')")
@@ -140,11 +140,11 @@ node_stop uc
 # the minor is the 16 bits after the 24-byte page header, the magic and the major; the page checksum is made again
 checksums=$(pg_controldata "$(dir uc)/data" | awk -F: '/checksum version/ {gsub(/ /, "", $2); print $2}')
 ((checksums == 0)) || pg_checksums --disable -D "$(dir uc)/data" >/dev/null
-printf '\x0a\x00' | dd of="$file" bs=1 seek=30 conv=notrunc 2>/dev/null
+printf '\x0b\x00' | dd of="$file" bs=1 seek=30 conv=notrunc 2>/dev/null
 ((checksums == 0)) || pg_checksums --enable -D "$(dir uc)/data" >/dev/null
 node_start uc || bail "restart failed"
 out=$(uc clean); rc=$?
-check "an index in a newer format is unreadable and blocks" grep -q -E '^blocker +public\.refused_idx +index +unreadable +sift index "refused_idx" uses on-disk format 1\.10, newer than this pg_sift supports.*Upgrade the pg_sift library' <<<"$out"
+check "an index in a newer format is unreadable and blocks" grep -q -E '^blocker +public\.refused_idx +index +unreadable +sift index "refused_idx" uses on-disk format 1\.11, newer than this pg_sift supports.*Upgrade the pg_sift library' <<<"$out"
 check "the others are still checked, and the exit is 1" test $rc -eq 1 -a "$(findings "$out" ok)" -ge "$objects"
 done_testing
 finish
