@@ -10,6 +10,7 @@
 #include "core/host.h"
 
 #include "core/cmp.h"
+#include "col/f2/cube/emit_stream.h"
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/wire.h"
 
@@ -69,6 +70,7 @@ finish_node_refs(SiftKeyNodeRec *nr, StringInfo blk, uint32 old_len)
 {
 	char	   *copy = blk->data;
 	int64		shift = (int64) blk->len - (int64) nr->block_len;
+	const uint32 old_base = (nr->node.flags & SIFT_L1_REL_OFF) != 0 ? 0 : nr->node.ref_off;
 
 	nr->node.ref_len = (uint32) (blk->len - (nr->block_len - old_len));
 	if (nr->node.bloom_len > 0)
@@ -80,7 +82,7 @@ finish_node_refs(SiftKeyNodeRec *nr, StringInfo blk, uint32 old_len)
 		for (uint32 i = 0; i < nr->node.nmonths; i++)
 		{
 			SiftScopeMonthCell c;
-			char	   *at = copy + (nr->node.month_dir_off - nr->node.ref_off) + (Size) i * sizeof(c);
+			char	   *at = copy + (nr->node.month_dir_off - old_base) + (Size) i * sizeof(c);
 
 			memcpy(&c, at, sizeof(c));
 			c.cube_off = sift_scope_shift_u32(c.cube_off, shift, "scope level-1 month cube");
@@ -110,7 +112,10 @@ rewrite_node_refs_buf(SiftKeyNodeRec *nr, const char *src_blk, uint32 src_len, c
 void
 sift_join_rec_copy(const SiftScopeMeta *m, uint32 ord, const SiftScopeL2Root *root, SiftKeyRec *rec)
 {
-	uint32		end = root->nmonths > 0 ? root->month_dir_off + root->nmonths * (uint32) sizeof(SiftScopeMonthCell) : root->all_cube_off + root->all_cube_len;
+	const uint32 l2_base = (root->flags & SIFT_L2_REL_OFF) != 0 ? 0 : root->all_cube_off;
+	const uint64 l2_end = root->nmonths > 0 ?
+		(uint64) root->month_dir_off + (uint64) root->nmonths * sizeof(SiftScopeMonthCell) :
+		(uint64) l2_base + root->all_cube_len;
 
 	memset(rec, 0, sizeof(*rec));
 	rec->root = *root;
@@ -120,18 +125,20 @@ sift_join_rec_copy(const SiftScopeMeta *m, uint32 ord, const SiftScopeL2Root *ro
 	for (uint32 i = 0; i < root->l1_count; i++)
 	{
 		const SiftScopeL1Node *nd = sift_scope_node_at(m, root->l1_first + i, &(SiftScopeL1Node) {0});
-		uint64		bend = sift_block_end(nd);
+		const uint32 old_base = (nd->flags & SIFT_L1_REL_OFF) != 0 ? 0 : nd->ref_off;
+		const uint64 bend = sift_block_end(nd);
 
-		SIFT_INVARIANT(bend >= nd->ref_off && bend - nd->ref_off <= UINT32_MAX, "scope join: level-1 block length overflows");
+		SIFT_INVARIANT(bend >= old_base && bend - old_base <= UINT32_MAX, "scope join: level-1 block length overflows");
 		rec->nodes[i].node = *nd;
-		rec->nodes[i].block_len = (uint32) (bend - nd->ref_off);
-		rec->nodes[i].block_off = nd->ref_off;
+		rec->nodes[i].block_len = (uint32) (bend - old_base);
+		rec->nodes[i].block_off = sift_scope_l1_base(m, nd);
 		rec->nodes[i].from = m;
 	}
 	SIFT_INVARIANT(!m->topk_packed, "scope join: the rings of the summary were not unpacked");
+	SIFT_INVARIANT(l2_end >= l2_base && l2_end - l2_base <= UINT32_MAX, "scope join: level-2 block length overflows");
 	rec->from = m;
 	rec->topk_wide = (m->hdr.flags & SIFT_SMETA_TOPK_WIDE) != 0;
-	rec->l2block_len = end - root->all_cube_off;
+	rec->l2block_len = (uint32) (l2_end - l2_base);
 	rec->l2block_off = root->all_cube_off;
 }
 
@@ -216,7 +223,7 @@ sift_l1_encode(StringInfo blk, SiftScopeL1Node *d, const SiftScopeGranRef *refs,
 		appendBinaryStringInfo(blk, (char *) cells, d->nmonths * sizeof(*cells));
 		pfree(cells);
 	}
-	if (days->n > 0)
+	if (days != NULL && days->n > 0)
 	{
 		d->day_off = blk->len;
 		sift_l1_days_write(days, blk);
@@ -291,15 +298,17 @@ static void
 load_node(NodeLoaded *nl, const NodeSrc *ns, const SiftJoinSrc *s, bool need_refs)
 {
 	const SiftScopeL1Node *nd = &ns->nd;
+	const uint32 old_base = (nd->flags & SIFT_L1_REL_OFF) != 0 ? 0 : nd->ref_off;
+	const uint64 blk_off = sift_scope_l1_base(ns->meta, nd);
 	uint64		bend = sift_block_end(nd);
 	uint32		blen;
 
-	SIFT_INVARIANT(bend >= nd->ref_off && bend - nd->ref_off <= UINT32_MAX, "scope join: level-1 block length overflows");
-	blen = (uint32) (bend - nd->ref_off);
+	SIFT_INVARIANT(bend >= old_base && bend - old_base <= UINT32_MAX, "scope join: level-1 block length overflows");
+	blen = (uint32) (bend - old_base);
 	if (ns->meta->l1.p != NULL)
 	{
-		SIFT_INVARIANT(sift_scope_bytes_fit(&ns->meta->l1, nd->ref_off, blen), "scope join: level-1 block outside section");
-		nl->blk = ns->meta->l1.p + nd->ref_off;
+		SIFT_INVARIANT(sift_scope_bytes_fit(&ns->meta->l1, blk_off, blen), "scope join: level-1 block outside section");
+		nl->blk = ns->meta->l1.p + blk_off;
 	}
 	else
 	{
@@ -313,7 +322,7 @@ load_node(NodeLoaded *nl, const NodeSrc *ns, const SiftJoinSrc *s, bool need_ref
 			nl->buf_cap = ncap;
 		}
 		if (blen > 0)
-			sift_scope_bytes_read(&ns->meta->l1, nd->ref_off, blen, nl->buf);
+			sift_scope_bytes_read(&ns->meta->l1, blk_off, blen, nl->buf);
 		nl->blk = nl->buf;
 	}
 	nl->blk_len = blen;
@@ -366,7 +375,8 @@ decode_node_block(const SiftScopeBuildSpec *spec, const SiftScopeL1Node *nd, con
 				  SiftScopeCubeAcc *all, SiftScopeMonthTable *months, SiftScopeDayTable *days, SiftKeyExcl **excl,
 				  SiftScopeCubeAcc *c_all, SiftScopeMonthTable *c_months, SiftScopeDayTable *c_days, SiftKeyExcl **c_excl)
 {
-	const uint32 base = nd->ref_off;
+	const uint32 base = (nd->flags & SIFT_L1_REL_OFF) != 0 ? 0 : nd->ref_off;
+	const uint32 cbase = (nd->flags & (SIFT_L1_REL_OFF | SIFT_L1_CELL_REL)) != 0 ? 0 : base;
 	SiftScopeCubeAcc c;
 
 	SIFT_INVARIANT(block_fits(base, blk_len, nd->all_cube_off, nd->all_cube_len) &&
@@ -390,8 +400,8 @@ decode_node_block(const SiftScopeBuildSpec *spec, const SiftScopeL1Node *nd, con
 			SiftScopeMonthCell cell;
 
 			memcpy(&cell, dir + (Size) j * sizeof(cell), sizeof(cell));
-			SIFT_INVARIANT(block_fits(base, blk_len, cell.cube_off, cell.cube_len) &&
-						   sift_scube_read(blk + (cell.cube_off - base), cell.cube_len, &c),
+			SIFT_INVARIANT(block_fits(cbase, blk_len, cell.cube_off, cell.cube_len) &&
+						   sift_scube_read(blk + (cell.cube_off - cbase), cell.cube_len, &c),
 						   "scope join: a month cube of a node that does not read");
 			sift_smonth_merge_cube(months, spec->shape, cell.month_id, &c, NULL);
 			if (c_months != NULL)
@@ -659,9 +669,10 @@ coalesce_run(const SiftScopeBuildSpec *spec, const NodeSrc *ns, uint32 n, uint32
 		d->member_count += nd->member_count;
 		if (nd->bloom_len > 0)
 		{
+			const uint32 old_base = (nd->flags & SIFT_L1_REL_OFF) != 0 ? 0 : nd->ref_off;
 			uint32		nm = nd->bloom_len / (uint32) sizeof(int64);
 
-			SIFT_INVARIANT(block_fits(nd->ref_off, cur->blk_len, nd->bloom_off, nd->bloom_len),
+			SIFT_INVARIANT(block_fits(old_base, cur->blk_len, nd->bloom_off, nd->bloom_len),
 						   "scope join: level-1 member list outside block");
 			if (ncmembers + nm > cmembers_cap)
 			{
@@ -672,7 +683,7 @@ coalesce_run(const SiftScopeBuildSpec *spec, const NodeSrc *ns, uint32 n, uint32
 				cmembers = cmembers == NULL ? palloc(sizeof(int64) * ncap) : repalloc(cmembers, sizeof(int64) * ncap);
 				cmembers_cap = ncap;
 			}
-			memcpy(cmembers + ncmembers, cur->blk + (nd->bloom_off - nd->ref_off), nd->bloom_len);
+			memcpy(cmembers + ncmembers, cur->blk + (nd->bloom_off - old_base), nd->bloom_len);
 			ncmembers += nm;
 		}
 		decode_node_block(spec, nd, cur->blk, cur->blk_len,
@@ -792,7 +803,7 @@ sift_join_key(const SiftScopeBuildSpec *spec, int64 key, const SiftJoinSrc *src,
 		{
 			nr->node = ns[i].nd;
 			nr->block_len = cur.blk_len;
-			nr->block_off = ns[i].nd.ref_off;
+			nr->block_off = sift_scope_l1_base(ns[i].meta, &ns[i].nd);
 			nr->from = ns[i].meta;
 			if (src_needs_ref_rewrite(s, &ns[i].nd))
 			{

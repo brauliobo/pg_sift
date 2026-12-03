@@ -460,10 +460,10 @@ collect_objects(void *arg, ParShared *sh, const uint64 *out_len, int np)
 	{
 		MemoryContext mcx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope parallel merge");
 		MemoryContext old = MemoryContextSwitchTo(mcx);
-		Size		peak;
+		uint64		peak = 0;
 
-		sift_scope_merge(&(SiftScopeMergeJob) {.spec = bo->spec,.pm = bo->par->pm,.parts = parts,.nparts = bo->par->nparts,.src = src,.nsrc = (uint32) np}, bo->out);
-		peak = MemoryContextMemAllocated(mcx, true);
+		sift_scope_merge(&(SiftScopeMergeJob) {.spec = bo->spec,.pm = bo->par->pm,.parts = parts,.nparts = bo->par->nparts,.src = src,.nsrc = (uint32) np,.peak_bytes = &peak}, bo->out);
+		peak = Max(peak, (uint64) MemoryContextMemAllocated(mcx, true));
 		MemoryContextSwitchTo(old);
 		MemoryContextDelete(mcx);
 		sift_f2_scope_refreshes.merge_peak_bytes = (int64) peak;

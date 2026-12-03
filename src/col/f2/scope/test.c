@@ -219,7 +219,7 @@ sift_test_f2_scope_digest(PG_FUNCTION_ARGS)
 		ereport(ERROR, (errcode(ERRCODE_NO_DATA_FOUND), errmsg("index \"%s\" has no summary for scope %d", RelationGetRelationName(rel), PG_GETARG_INT32(1))));
 	m = &sc->meta;
 	initStringInfo(&d);
-	flags = m->hdr.flags & ~SIFT_SMETA_OFF64;
+	flags = m->hdr.flags & ~(SIFT_SMETA_OFF64 | SIFT_SMETA_L0_OFF64 | SIFT_SMETA_L1_OFF64);
 	appendStringInfo(&d, "%u %x %llu %u %u|", m->hdr.nkeys, flags, (unsigned long long) m->hdr.total_granules, m->hdr.nparts, m->ntopk_rings);
 	for (uint32 k = 0; k < m->hdr.nkeys; k++)
 	{
@@ -233,7 +233,7 @@ sift_test_f2_scope_digest(PG_FUNCTION_ARGS)
 		{
 			SiftScopeMonthCell cell;
 
-			sift_scope_bytes_read(&m->l2, r->month_dir_off + (Size) i * sizeof(cell), sizeof(cell), &cell);
+			sift_scope_bytes_read(&m->l2, sift_scope_l2_month_dir_off(r) + (Size) i * sizeof(cell), sizeof(cell), &cell);
 			put_cube(&d, m, r, cell.month_id);
 			if (sift_scope_key_year_cube(m, k, sift_scope_year_of(cell.month_id), &c))
 			{

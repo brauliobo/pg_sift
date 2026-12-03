@@ -186,4 +186,30 @@ extern bool sift_scope_chunk_planes(char *to, const char *from, uint64 off, uint
 extern bool sift_scope_l1_exact_delta(char *to, const char *from, uint64 off, uint32 len, uint64 cold_end,
 									  const ScopePlaneSpan *spans, uint32 nspans, bool put);
 
+/* Key-range stream partitioner (chunk_part.c) */
+typedef struct ScopeKeyLayout
+{
+	const SiftScopeSection *obj;
+	uint32		nkeys;
+	uint64		l2_roots_base;
+	uint64		l1_descs_base;
+	uint64		l1_hi_base;
+	uint32		l1_nnodes;
+	bool		l1_off64;
+} ScopeKeyLayout;
+
+typedef struct ScopeStreamSeg
+{
+	uint64		off;
+	uint64		len;
+	uint32		k0;
+	uint32		k1;
+	bool		has_keys;
+} ScopeStreamSeg;
+
+extern bool sift_scope_read_footer_meta(const SiftScopeSection *obj, const SiftScopeSecEntry *e, uint32 rec_size,
+										uint32 *nrec, uint64 *recs_off, uint64 *pool_len, bool *off64);
+extern uint16 sift_scope_partition_stream(const ScopeKeyLayout *kl, const SiftScopeSecEntry *dir, uint32 nsec,
+										  uint64 stream_start, uint64 stream_end, uint16 target, ScopeStreamSeg *segs);
+
 #endif							/* SIFT_F2_SCOPE_CHUNK_TREE_H */

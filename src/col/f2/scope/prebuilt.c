@@ -213,10 +213,6 @@ fast_flip_write(Relation rel, int ord, const SiftScopeMeta *old, const SiftScope
 				dict_len = 0;
 	FastFlipCtx ctx;
 	SiftSecInput sec = {.tag = SEC_SCOPE_HDR,.flags = SIFT_SEC_FLAG_REQUIRED};
-	SiftPartIn	in = {.part_id = 0,.part_gen = gen,.level = 0,.ncols = 0,.flags = SIFT_PART_FLAG_SCOPE,.nrows = nkeys,
-		.ngranules = 0,.granule_rows = SIFT_GRANULE_ROWS,.min_xid = sift_xid_to_fxid(FrozenTransactionId),
-	.max_xid = sift_xid_to_fxid(FrozenTransactionId),.sections = &sec,.nsections = 1,.inline_extent_cap = -1,.bulk_tail = true};
-	SiftPartDesc d;
 
 	if (r == NULL || r->hdr.magic != SIFT_SCOPE_CTREE_MAGIC || r->hdr.version != SIFT_SCOPE_CTREE_VER ||
 		r->hdr.nchunks == 0 || r->hdr.nchunks > SIFT_SCOPE_CTREE_MAX_CHUNKS || r->hdr.hot_hdr_raw_len == 0)
@@ -334,7 +330,7 @@ fast_flip_write(Relation rel, int ord, const SiftScopeMeta *old, const SiftScope
 	sec.len = pos;
 	sec.fill = fast_flip_fill;
 	sec.fill_arg = &ctx;
-	d = sift_part_write(rel, &in);
+	*ref = sift_f2s_write_summary(rel, ord, &sec, gen, nkeys);
 #ifdef SIFT_TESTING
 	fast_flip_stats.flips++;
 	fast_flip_stats.spans_copied += nflip;
@@ -344,7 +340,6 @@ fast_flip_write(Relation rel, int ord, const SiftScopeMeta *old, const SiftScope
 	pfree(prefix.data);
 	pfree(hot_hdr_lz4.data);
 	pfree(chunks);
-	*ref = (SiftManifestScopeRef) {.scope_ord = ord,.flags = SIFT_SCOPEREF_ACTIVE,.header_blk = d.header_blk,.meta_gen = gen};
 	return true;
 }
 

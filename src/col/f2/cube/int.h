@@ -531,9 +531,26 @@ extern void sift_em_drop(SiftEntityMonthAcc *a);
 /* Streams the summary into out; false and nothing when it has more entries than the rows of its build are worth */
 extern bool sift_em_finish(SiftEntityMonthAcc *a, SiftScopeWrite *out);
 extern void sift_em_merge_sections(const SiftScopeSection *secs, uint32 nsecs, SiftScopeWrite *out);
+extern void sift_em_merge_filtered(const SiftScopeSection *old_sec, const int64 *drop_ents, uint32 ndrop,
+								   const SiftScopeSection *extras, uint32 nextras, SiftScopeWrite *out);
 extern uint32 sift_em_nentries(const SiftScopeSection *sec);
 
-/* route.c delta provenance */
+/* route.c & route_parts.c delta provenance */
+typedef struct SiftRouteView
+{
+	SiftEntRouteHeader h;
+	const SiftScopeSection *s;
+	uint64		keys;
+	uint64		fences;
+	uint64		ids;
+	uint64		refs;
+	uint64		over;
+} SiftRouteView;
+
+extern uint64 sift_ent_route_base_len(const SiftEntRouteHeader *h);
+extern bool sift_ent_route_view_open(const SiftScopeSection *s, SiftRouteView *v);
+extern uint32 sift_ent_route_view_homes(const SiftRouteView *v, uint32 at, int64 *homes, uint32 max);
+extern int	sift_ent_route_part_rec_cmp(const void *a, const void *b);
 extern void sift_homes_keep_part(SiftHomeSet *s, uint64 part_gen);
 extern void sift_ent_route_write_parts(SiftScopeWrite *out, SiftEntRoutePartRec *recs, uint64 n, uint64 max_part_gen);
 /* The routes of objects of disjoint granules as one: the homes and the parts of every entity in all of them */

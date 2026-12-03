@@ -373,17 +373,25 @@ reader_compact_read(ScopeChunkReader *r, uint64 local, uint64 len, char *dst)
 }
 
 static uint16
-chunk_index_for_off(uint64 total, uint16 nchunks, uint64 rel_off, uint64 *s0_out, uint64 *s1_out)
+chunk_index_for_off(const ScopeKeyRangeChunk *chunks, uint16 nchunks, bool hot, uint64 rel_off, uint64 *s0_out, uint64 *s1_out)
 {
-	uint16		c = (uint16) Min((rel_off * nchunks) / Max(total, 1), nchunks - 1);
+	uint64		off = 0;
 
-	while (c + 1 < nchunks && (total * (c + 1)) / nchunks <= rel_off)
-		c++;
-	while (c > 0 && (total * c) / nchunks > rel_off)
-		c--;
-	*s0_out = (total * c) / nchunks;
-	*s1_out = (total * (c + 1)) / nchunks;
-	return c;
+	for (uint16 c = 0; c < nchunks; c++)
+	{
+		uint64		len = hot ? chunks[c].hot_raw_len : chunks[c].cold_raw_len;
+
+		if (len > 0 && rel_off < off + len)
+		{
+			*s0_out = off;
+			*s1_out = off + len;
+			return c;
+		}
+		off += len;
+	}
+	*s0_out = off;
+	*s1_out = off;
+	return nchunks > 0 ? nchunks - 1 : 0;
 }
 
 static void
@@ -433,11 +441,10 @@ ctree_read(void *arg, uint64 off, uint64 len, void *out)
 		}
 		else if (off >= r->cold_end)
 		{
-			const uint64 hot_len = r->hot_hdr_start - r->cold_end;
 			const uint64 rel_off = off - r->cold_end;
 			uint64		s0,
 						s1;
-			const uint16 c = chunk_index_for_off(hot_len, r->hdr.nchunks, rel_off, &s0, &s1);
+			const uint16 c = chunk_index_for_off(r->chunks, r->hdr.nchunks, true, rel_off, &s0, &s1);
 			const ScopeKeyRangeChunk *ch = &r->chunks[c];
 
 			take = Min(len, s1 - rel_off);
@@ -448,7 +455,7 @@ ctree_read(void *arg, uint64 off, uint64 len, void *out)
 		{
 			uint64		c0,
 						c1;
-			const uint16 c = chunk_index_for_off(r->cold_end, r->hdr.nchunks, off, &c0, &c1);
+			const uint16 c = chunk_index_for_off(r->chunks, r->hdr.nchunks, false, off, &c0, &c1);
 			const ScopeKeyRangeChunk *ch = &r->chunks[c];
 
 			take = Min(len, c1 - off);
@@ -558,6 +565,18 @@ sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint
 	if (r->cold_end > r->hot_hdr_start || r->hot_hdr_start > r->dict_start || r->dict_start > r->em_start ||
 		r->em_start > r->route_start || r->route_start > r->tail_start || r->tail_start > r->rawlen)
 		return false;
+	{
+		uint64		sum_hot = 0,
+					sum_cold = 0;
+
+		for (uint16 c = 0; c < r->hdr.nchunks; c++)
+		{
+			sum_hot += r->chunks[c].hot_raw_len;
+			sum_cold += r->chunks[c].cold_raw_len;
+		}
+		if (sum_hot != r->hot_hdr_start - r->cold_end || sum_cold != r->cold_end)
+			return false;
+	}
 
 	obj = (SiftScopeSection) {.len = r->rawlen, .read = ctree_read, .arg = r};
 	if (!sift_scope_meta_open_range(m, &obj, flags))

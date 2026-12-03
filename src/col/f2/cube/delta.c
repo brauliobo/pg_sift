@@ -211,10 +211,11 @@ sift_scope_node_gross_cube(const SiftScopeMeta *m, const SiftScopeL1Node *n, con
 		SiftScopeMonthTable em;
 		SiftScopeDayTable ed;
 		const SiftScopeCubeAcc *ex = NULL;
+		const uint64 eoff = (n->flags & SIFT_L1_REL_OFF) != 0 ? sift_scope_l1_base(m, n) + n->excl_off : (uint64) n->excl_off;
 
-		if (sift_scope_bytes_fit(&m->l1, n->excl_off, n->excl_len))
+		if (sift_scope_bytes_fit(&m->l1, eoff, n->excl_len))
 		{
-			bytes = sift_scope_bytes_view(&m->l1, n->excl_off, n->excl_len, &owned);
+			bytes = sift_scope_bytes_view(&m->l1, eoff, n->excl_len, &owned);
 			if (sift_l1_excl_read(bytes, n->excl_len, &ea, &em, &ed))
 			{
 				ex = q->month == SIFT_SCOPE_NO_MONTH ? &ea : sift_smonth_find(&em, q->month);

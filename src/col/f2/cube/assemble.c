@@ -101,6 +101,457 @@ ranked_ref(void *arg, SiftScopeGranRef ref)
 }
 
 /* ---------------------------------------------------------------------------
+ * 2b. Incremental O(retired) entity_month maintenance on partial compaction
+ * ------------------------------------------------------------------------- */
+
+#define EM_AFFECTED_CAP			4096U
+#define EM_UNMAPPED_SCAN_MAX	1024U
+
+static inline bool
+bit_test(const uint64 *bits, uint32 g)
+{
+	return (bits[g >> 6] & (UINT64CONST(1) << (g & 63))) != 0;
+}
+
+static inline void
+bit_set(uint64 *bits, uint32 g)
+{
+	bits[g >> 6] |= UINT64CONST(1) << (g & 63);
+}
+
+static uint32
+i64_lower_bound(const int64 *v, uint32 n, int64 x)
+{
+	uint32		lo = 0,
+				hi = n;
+
+	while (lo < hi)
+	{
+		uint32		mid = lo + (hi - lo) / 2;
+
+		if (v[mid] < x)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	return lo;
+}
+
+static bool
+i64_in_sorted(const int64 *v, uint32 n, int64 x)
+{
+	uint32		pos = i64_lower_bound(v, n, x);
+
+	return pos < n && v[pos] == x;
+}
+
+static bool
+i64_range_hits(const int64 *v, uint32 n, int64 lo, int64 hi)
+{
+	uint32		pos = i64_lower_bound(v, n, lo);
+
+	return pos < n && v[pos] <= hi;
+}
+
+static void
+i64_push(int64 **arr, uint32 *n, uint32 *cap, int64 v)
+{
+	if (*n == *cap)
+	{
+		*cap = *cap == 0 ? 64 : *cap * 2;
+		*arr = *arr == NULL ? palloc(sizeof(int64) * (*cap)) : repalloc(*arr, sizeof(int64) * (*cap));
+	}
+	(*arr)[(*n)++] = v;
+}
+
+static uint32
+i64_dedup(int64 *arr, uint32 n)
+{
+	uint32		u = 0;
+
+	if (n <= 1)
+		return n;
+	qsort(arr, n, sizeof(int64), sift_cmp_i64);
+	for (uint32 i = 0; i < n; i++)
+		if (u == 0 || arr[u - 1] != arr[i])
+			arr[u++] = arr[i];
+	return u;
+}
+
+static void
+em_collect_section_ents(const SiftScopeSection *sec, int64 **arr, uint32 *n, uint32 *cap)
+{
+	SiftScopeEntityMonthHeader hdr;
+	SiftScopeEntityMonthEntry buf[64];
+	int64		prev = 0;
+	bool		have = false;
+
+	if (sec->len < sizeof(hdr))
+		return;
+	sift_scope_bytes_read(sec, sec->len - sizeof(hdr), sizeof(hdr), &hdr);
+	if (hdr.magic != SIFT_ENT_MONTH_MAGIC || hdr.nentries == 0)
+		return;
+	for (uint32 pos = 0; pos < hdr.nentries;)
+	{
+		uint32		take = Min((uint32) 64, hdr.nentries - pos);
+
+		sift_scope_bytes_read(sec, hdr.entries_off + (uint64) pos * sizeof(buf[0]),
+							  (uint64) take * sizeof(buf[0]), buf);
+		for (uint32 i = 0; i < take; i++)
+		{
+			if (!have || buf[i].entity_id != prev)
+			{
+				i64_push(arr, n, cap, buf[i].entity_id);
+				prev = buf[i].entity_id;
+				have = true;
+			}
+		}
+		pos += take;
+	}
+}
+
+/* Collects sorted unique entity_ids that appeared in retired parts or newly added compacted parts */
+static uint32
+em_collect_affected_ents(const SiftRefreshJob *job, const SiftScopeMeta *fresh, uint64 added_grans, int64 **out)
+{
+	const SiftScopeMeta *old = job->old;
+	int64	   *ents = NULL;
+	uint32		n = 0,
+				cap = 0;
+
+	if (added_grans > 0 && fresh->entity_month.len > 0)
+		em_collect_section_ents(&fresh->entity_month, &ents, &n, &cap);
+	for (uint32 p = 0; p < job->nplans; p++)
+	{
+		const SiftKeyPlan *pl = &job->plans[p];
+
+		if (pl->old == NULL || pl->dirty_node == NULL)
+			continue;
+		for (uint32 i = 0; i < pl->old->l1_count; i++)
+		{
+			const SiftScopeL1Node *nd;
+
+			if (!pl->dirty_node[i])
+				continue;
+			nd = sift_scope_node_at(old, pl->old->l1_first + i, &(SiftScopeL1Node) {0});
+			if (!(nd->flags & SIFT_L1_HAS_BLOOM) && nd->bloom_len > 0)
+			{
+				const uint64 boff = (nd->flags & SIFT_L1_REL_OFF) != 0 ? sift_scope_l1_base(old, nd) + nd->bloom_off : (uint64) nd->bloom_off;
+				const uint32 nm = nd->bloom_len / sizeof(int64);
+				int64	   *buf = palloc(sizeof(int64) * Max(nm, 1));
+
+				sift_scope_bytes_read(&old->l1, boff, (uint64) nm * sizeof(int64), buf);
+				for (uint32 j = 0; j < nm; j++)
+					i64_push(&ents, &n, &cap, buf[j]);
+				pfree(buf);
+			}
+			else if (job->sub != NULL && job->sub->member_ids != NULL && nd->member_count > 0)
+			{
+				uint32		at = i64_lower_bound(job->sub->member_ids, job->sub->nmembers, nd->member_lo);
+
+				for (; at < job->sub->nmembers && job->sub->member_ids[at] <= nd->member_hi; at++)
+					if (sift_scope_node_has_member(old, nd, job->sub->member_ids[at]))
+						i64_push(&ents, &n, &cap, job->sub->member_ids[at]);
+			}
+		}
+	}
+	n = i64_dedup(ents, n);
+	*out = ents;
+	return n;
+}
+
+/* Marks only still-live old granules (< job->all_lo) that may contain an entity in affected[0..naffected) */
+static bool
+em_mark_affected_granules(const SiftRefreshJob *job, const SiftScopeGranSource *src,
+						  const int64 *affected, uint32 naffected, uint64 live_old_grans, uint64 *scan_bits)
+{
+	const SiftScopeMeta *old = job->old;
+	const uint64 nwords = ((uint64) job->all_lo + 63) / 64;
+	uint64	   *live_bits = palloc0(sizeof(uint64) * Max(nwords, (uint64) 1));
+	int64	   *keys = NULL,
+			   *unmapped = NULL;
+	uint32		nkeys = 0,
+				cap_keys = 0,
+				nunmapped = 0,
+				cap_unmapped = 0;
+
+	for (uint32 p = 0; p < job->nparts; p++)
+	{
+		const SiftScopePartMapEntry *pe = &job->parts[p];
+
+		if (pe->part_gen == 0 || pe->base_granule_idx >= job->all_lo)
+			continue;
+		for (uint32 g = pe->base_granule_idx; g < pe->base_granule_idx + pe->ngranules && g < job->all_lo; g++)
+			bit_set(live_bits, g);
+	}
+	for (uint32 i = 0; i < naffected; i++)
+	{
+		const int64 e = affected[i];
+		bool		mapped = false;
+		int64		kbuf[32];
+
+		if (old->member_keys.len > 0)
+		{
+			uint32		nk = sift_scope_member_keys(old, e, kbuf, 32);
+
+			if (nk > 32)
+			{
+				int64	   *big = palloc(sizeof(int64) * nk);
+
+				(void) sift_scope_member_keys(old, e, big, nk);
+				for (uint32 j = 0; j < nk; j++)
+					i64_push(&keys, &nkeys, &cap_keys, big[j]);
+				pfree(big);
+			}
+			else
+				for (uint32 j = 0; j < nk; j++)
+					i64_push(&keys, &nkeys, &cap_keys, kbuf[j]);
+			mapped |= nk > 0;
+		}
+		if (job->pairs != NULL)
+		{
+			const uint32 *ords;
+			uint32		no = 0;
+
+			if (sift_spm_slice(job->pairs, e, &ords, &no) && no > 0)
+			{
+				for (uint32 j = 0; j < no; j++)
+					i64_push(&keys, &nkeys, &cap_keys, sift_spm_key_of(job->pairs, ords[j]));
+				mapped = true;
+			}
+		}
+		if (old->ent_route.len > 0)
+		{
+			uint32		nh = 0;
+
+			if (sift_scope_ent_route(old, e, kbuf, 32, &nh) != SIFT_ROUTE_NONE && nh > 0)
+			{
+				uint32		take = Min(nh, (uint32) 32);
+
+				if (nh > 32)
+				{
+					int64	   *big = palloc(sizeof(int64) * nh);
+
+					(void) sift_scope_ent_route(old, e, big, nh, &nh);
+					for (uint32 j = 0; j < nh; j++)
+						if (big[j] != SIFT_SCOPE_UNASSIGNED_KEY)
+						{
+							i64_push(&keys, &nkeys, &cap_keys, big[j]);
+							mapped = true;
+						}
+					pfree(big);
+				}
+				else
+					for (uint32 j = 0; j < take; j++)
+						if (kbuf[j] != SIFT_SCOPE_UNASSIGNED_KEY)
+						{
+							i64_push(&keys, &nkeys, &cap_keys, kbuf[j]);
+							mapped = true;
+						}
+			}
+		}
+		if (!mapped)
+			i64_push(&unmapped, &nunmapped, &cap_unmapped, e);
+	}
+	nkeys = i64_dedup(keys, nkeys);
+	for (uint32 k = 0; k < nkeys; k++)
+	{
+		SiftScopeL2Root rbuf;
+		const SiftScopeL2Root *r = sift_scope_l2_find(old, keys[k], &rbuf);
+
+		if (r == NULL)
+			continue;
+		for (uint32 i = 0; i < r->l1_count; i++)
+		{
+			const SiftScopeL1Node *nd = sift_scope_node_at(old, r->l1_first + i, &(SiftScopeL1Node) {0});
+			SiftScopeGranRef refs[SIFT_SCOPE_L1_CAP];
+
+			if (!sift_scope_node_hits_any(old, nd, affected, naffected))
+				continue;
+			SIFT_INVARIANT(nd->nrefs <= SIFT_SCOPE_L1_CAP, "scope refresh em: node of %u refs", nd->nrefs);
+			sift_scope_node_refs(old, nd, refs);
+			for (uint32 q = 0; q < nd->nrefs; q++)
+			{
+				uint32		g = refs[q].global_granule_idx;
+
+				if (g < job->all_lo && bit_test(live_bits, g))
+					bit_set(scan_bits, g);
+			}
+		}
+	}
+	if (keys != NULL)
+		pfree(keys);
+	if (nunmapped > 0)
+	{
+		if (live_old_grans > EM_UNMAPPED_SCAN_MAX)
+		{
+			pfree(unmapped);
+			pfree(live_bits);
+			return false;
+		}
+		for (uint32 g = 0; g < job->all_lo; g++)
+		{
+			SiftScopeGranHead h = {0};
+
+			if (!bit_test(live_bits, g) || bit_test(scan_bits, g))
+				continue;
+			src->head(src->arg, g, &h);
+			if (h.nrows > 0 && (!h.member.has_min_max || i64_range_hits(unmapped, nunmapped, h.member.min, h.member.max)))
+				bit_set(scan_bits, g);
+		}
+		pfree(unmapped);
+	}
+	pfree(live_bits);
+	return true;
+}
+
+static bool
+rebuild_affected_em(const SiftRefreshJob *job, const SiftScopeGranSource *src,
+					const int64 *affected, uint32 naffected, const uint64 *scan_bits,
+					uint64 pool_inline, SiftScopePool *out_pool)
+{
+	const SiftScopeBuildSpec *spec = &job->spec;
+	const bool	has_time = spec->time_leaf >= 0;
+	const bool	dual = (spec->flags & SIFT_SMETA_DUAL_EXCL) != 0;
+	const bool	filt = (spec->flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0;
+	MemoryContext em_cx = sift_mem_allocset_create(CurrentMemoryContext, "scope refresh em");
+	MemoryContext gcx = sift_mem_allocset_create(em_cx, "scope refresh em gran");
+	Size		budget = spec->mem_budget > 0 ? (Size) spec->mem_budget / 4 : (Size) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 4, 1);
+	SiftEntityMonthAcc *acc = sift_em_begin(em_cx, spec->shape, Max(budget, (Size) (64 * 1024)), 0);
+	SiftScopeWrite wr = {.append = sift_scpool_write_cb, .arg = out_pool, .read = sift_scpool_read};
+	const uint64 nwords = ((uint64) job->all_lo + 63) / 64;
+	bool		ok;
+
+	for (uint64 w = 0; w < nwords; w++)
+	{
+		uint64		bits = scan_bits[w];
+
+		while (bits != 0)
+		{
+			uint32		g = (uint32) (w * 64 + (uint64) __builtin_ctzll(bits));
+			SiftScopeGranHead h = {0};
+			MemoryContext prev_cx = MemoryContextSwitchTo(gcx);
+
+			bits &= bits - 1;
+			CHECK_FOR_INTERRUPTS();
+			src->head(src->arg, g, &h);
+			if (h.nrows > 0)
+			{
+				const bool	single_mem = h.member.has_min_max && h.member.nnull == 0 && h.member.min == h.member.max;
+				const bool	all_live = !filt || (h.has_filter_zone && h.filter.nnull == h.nrows);
+				const bool	all_excl = filt && h.has_filter_zone && h.filter.nnull == 0;
+				bool		handled = false;
+
+				if (single_mem && !i64_in_sorted(affected, naffected, h.member.min))
+					handled = true;
+				else if (single_mem && src->cube != NULL && (all_live || (dual && all_excl)) &&
+						 (!has_time || h.time.nnull == 0))
+				{
+					SiftScopeGranCube gc = {0};
+					uint8		is_excl = all_excl ? 1 : 0;
+
+					src->cube(src->arg, g, &gc);
+					if (has_time && gc.months != NULL && gc.months->n > 0)
+					{
+						for (uint32 i = 0; i < gc.months->n; i++)
+							sift_em_add_cube(acc, h.member.min, gc.months->e[i].month_id, is_excl, &gc.months->e[i].cube);
+						handled = true;
+					}
+					else if (!has_time && gc.all != NULL && gc.all->row_count > 0)
+					{
+						sift_em_add_cube(acc, h.member.min, SIFT_SCOPE_NO_MONTH, is_excl, gc.all);
+						handled = true;
+					}
+				}
+				if (!handled && (!all_excl || dual) && src->rows != NULL)
+				{
+					SiftScopeRows rows = {.want_filter = filt};
+					const SiftScopeDictMap *map = NULL;
+
+					src->rows(src->arg, g, &rows, &map);
+					(void) map; /* entity_month aggregates numeric measures and bins only */
+					for (uint32 r = 0; r < rows.n; r++)
+					{
+						bool		excl = rows.excluded != NULL && rows.excluded[r];
+
+						if (rows.member_null != NULL && rows.member_null[r])
+							continue;
+						if (excl && !dual)
+							continue;
+						if (has_time && (rows.time == NULL || (rows.time_null != NULL && rows.time_null[r])))
+							continue;
+						if (!i64_in_sorted(affected, naffected, rows.member[r]))
+							continue;
+						sift_em_add_row(acc, rows.member[r], &rows, r, excl ? 1 : 0);
+					}
+				}
+			}
+			MemoryContextSwitchTo(prev_cx);
+			MemoryContextReset(gcx);
+		}
+	}
+	sift_scpool_init(out_pool, CurrentMemoryContext, pool_inline);
+	ok = sift_em_finish(acc, &wr);
+	if (!ok)
+		sift_scpool_close(out_pool);
+	MemoryContextDelete(em_cx);
+	return ok;
+}
+
+static bool
+refresh_partial_em(const SiftRefreshJob *job, const SiftScopeMeta *fresh, const SiftScopeGranSource *src,
+				   uint64 live_old_grans, uint64 added_grans, uint64 pool_inline, SiftScopePool *out_pool)
+{
+	const SiftScopeMeta *old = job->old;
+	int64	   *affected = NULL;
+	uint32		naffected = em_collect_affected_ents(job, fresh, added_grans, &affected);
+	uint32		old_entries = sift_em_nentries(&old->entity_month);
+	SiftScopePool rebuilt_pool = {0};
+	bool		have_rebuilt = false;
+	SiftScopeSection extras[2];
+	uint32		nextras = 0;
+	SiftScopeWrite em_wr;
+
+	if (naffected > EM_AFFECTED_CAP ||
+		(live_old_grans > 256 && old_entries > 0 && (uint64) naffected * 4 > old_entries))
+	{
+		if (affected != NULL)
+			pfree(affected);
+		return false;
+	}
+	if (naffected > 0)
+	{
+		const uint64 nwords = ((uint64) job->all_lo + 63) / 64;
+		uint64	   *scan_bits = palloc0(sizeof(uint64) * Max(nwords, (uint64) 1));
+		bool		ok;
+
+		ok = em_mark_affected_granules(job, src, affected, naffected, live_old_grans, scan_bits);
+		if (ok)
+			have_rebuilt = rebuild_affected_em(job, src, affected, naffected, scan_bits, pool_inline, &rebuilt_pool);
+		pfree(scan_bits);
+		if (!ok || !have_rebuilt)
+		{
+			if (have_rebuilt)
+				sift_scpool_close(&rebuilt_pool);
+			pfree(affected);
+			return false;
+		}
+		if (rebuilt_pool.len > 0)
+			extras[nextras++] = sift_scpool_section(&rebuilt_pool);
+	}
+	if (added_grans > 0 && fresh->entity_month.len > 0)
+		extras[nextras++] = fresh->entity_month;
+	sift_scpool_init(out_pool, CurrentMemoryContext, pool_inline);
+	em_wr = (SiftScopeWrite) {.append = sift_scpool_write_cb, .arg = out_pool, .read = sift_scpool_read};
+	sift_em_merge_filtered(&old->entity_month, affected, naffected, extras, nextras, &em_wr);
+	if (have_rebuilt)
+		sift_scpool_close(&rebuilt_pool);
+	if (affected != NULL)
+		pfree(affected);
+	return true;
+}
+
+/* ---------------------------------------------------------------------------
  * 3. The refresh
  * ------------------------------------------------------------------------- */
 
@@ -114,12 +565,14 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 				ik = 0,
 				ip = 0,
 				live_old;
+	uint64		live_granules = 0;
 	bool	   *dead = palloc0(Max(nl0, 1));
 	bool		renumber,
 				wide = job->total_granules > SIFT_TOPK_COMPACT_GRANS;
 	uint32	   *rank = palloc(sizeof(uint32) * Max(nl0, 1)),
 			   *off = palloc0(sizeof(uint32) * (job->sub->nkeys + 1)),
 			   *mgidx;
+	uint64		total_mask = 0;
 	const SiftKeyPlan **by_ord = palloc0(sizeof(*by_ord) * Max(job->sub->nkeys, 1));
 	SiftScopeBuildSpec bs = job->spec;
 	SiftScopeBuild *b;
@@ -141,6 +594,9 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	SIFT_INVARIANT((job->spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) == (old->hdr.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) &&
 				   ((job->spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) == 0 || job->spec.null_filter_leaf == sift_scope_null_filter_leaf(old)),
 				   "scope refresh: the null filter of the spec is not the object's");
+	for (uint32 i = 0; i < job->nparts; i++)
+		if (job->parts[i].part_gen != 0)
+			live_granules += job->parts[i].ngranules;
 	for (uint32 i = 0; i < nl0; i++)
 		dead[i] = sift_scope_slice_at(old, i, &(SiftScopeL0SliceEntry) {0})->cube_len == 0;
 	for (uint32 p = 0; p < job->nplans; p++)
@@ -156,6 +612,11 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	}
 	live_old = base - tomb;
 	renumber = tomb > live_old;
+	if (!renumber)
+	{
+		pfree(rank);
+		rank = NULL;
+	}
 
 	for (uint32 p = 0; p < job->nplans; p++)
 	{
@@ -165,16 +626,28 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 			by_ord[ord] = &job->plans[p];
 	}
 	for (uint32 o = 0; o < job->sub->nkeys; o++)
-		off[o + 1] = off[o] + (by_ord[o] == NULL ? 0 : by_ord[o]->nmask);
-	mgidx = palloc(sizeof(uint32) * Max(off[job->sub->nkeys], 1));
+	{
+		uint32		nm = by_ord[o] == NULL ? 0 : by_ord[o]->nmask;
+
+		total_mask += nm;
+		if (total_mask > UINT32_MAX)
+			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+							errmsg("scope refresh granule mask exceeds %u entries", UINT32_MAX),
+							errhint("Run a full summary rebuild or reduce dirty keys per refresh.")));
+		off[o + 1] = (uint32) total_mask;
+	}
+	/* check-memory: allow refresh granule mask follows dirty keys and their granules */
+	mgidx = MemoryContextAllocHuge(CurrentMemoryContext, sizeof(uint32) * Max(total_mask, (uint64) 1));
 	for (uint32 o = 0; o < job->sub->nkeys; o++)
 		if (by_ord[o] != NULL && by_ord[o]->nmask > 0)
 			memcpy(mgidx + off[o], by_ord[o]->mask, sizeof(uint32) * by_ord[o]->nmask);
 	mask = (SiftScopeGranMask) {off, mgidx, job->all_lo, job->all_hi};
 
 	bs.slice_base = base;
-	if (job->nretired_gens > 0 && job->npass < job->total_granules)
+	if (job->nretired_gens == 0 && job->all_lo == job->all_hi)
 		bs.flags &= ~SIFT_SMETA_ENTITY_MONTH;
+	else if (old->hdr.flags & SIFT_SMETA_ENTITY_MONTH)
+		bs.flags |= SIFT_SMETA_ENTITY_MONTH;
 	if (own_scratch)
 	{
 		sift_scpool_init(&scratch_pool, CurrentMemoryContext, pool_inline);
@@ -190,12 +663,15 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	sift_scope_build_set_mask(b, &mask);
 	sift_scope_build_pass_list(b, src, job->pass, job->npass);
 	sift_scope_build_end(b, NULL, stats);
+	pfree(off);
+	pfree(mgidx);
+	pfree(by_ord);
 	const SiftScopeSection rebuilt = {.len = bs.output->len, .read = bs.output->read, .arg = bs.output->arg};
 	SIFT_INVARIANT(sift_scope_meta_open_range(&fresh, &rebuilt, 0), "scope refresh: the rebuilt nodes do not open");
 
 	sift_scpool_init(&pool, CurrentMemoryContext, pool_inline);
 	/* check-memory: allow slice entry array follows the live and fresh level-0 slices */
-	entries = MemoryContextAllocHuge(CurrentMemoryContext, sizeof(*entries) * Max(base + fresh.hdr.nl0_slices, 1));
+	entries = MemoryContextAllocHuge(CurrentMemoryContext, sizeof(*entries) * Max((uint64) base + fresh.hdr.nl0_slices, (uint64) 1));
 	for (uint32 i = 0; i < base; i++)
 	{
 		SiftScopeL0SliceEntry e = *sift_scope_slice_at(old, i, &(SiftScopeL0SliceEntry) {0});
@@ -205,23 +681,16 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 		if (dead[i])
 			e = (SiftScopeL0SliceEntry) {0};
 		else
-			sift_scpool_append_section(&pool, &old->l0, e.cube_off, e.cube_len);
-		if (pool.len - e.cube_len > UINT32_MAX)
-			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-							errmsg("scope refresh level-0 slice pool exceeds 4 GiB offset limit"),
-							errhint("Use fewer keys per member or cluster the scope.")));
+			sift_scpool_append_section(&pool, &old->l0, sift_scope_l0_cube_off(old, i, &e), e.cube_len);
 		e.cube_off = (uint32) (pool.len - e.cube_len);
 		entries[nentries++] = e;
 	}
+	pfree(dead);
 	for (uint32 i = 0; i < fresh.hdr.nl0_slices; i++)
 	{
 		SiftScopeL0SliceEntry e = *sift_scope_slice_at(&fresh, i, &(SiftScopeL0SliceEntry) {0});
 
-		sift_scpool_append_section(&pool, &fresh.l0, e.cube_off, e.cube_len);
-		if (pool.len - e.cube_len > UINT32_MAX)
-			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-							errmsg("scope refresh level-0 slice pool exceeds 4 GiB offset limit"),
-							errhint("Use fewer keys per member or cluster the scope.")));
+		sift_scpool_append_section(&pool, &fresh.l0, sift_scope_l0_cube_off(&fresh, i, &e), e.cube_len);
 		e.cube_off = (uint32) (pool.len - e.cube_len);
 		entries[nentries++] = e;
 	}
@@ -294,7 +763,11 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 				emit = true;
 			}
 			else
+			{
 				emit = join_key(job, &fresh, pl, f, wide, &rec);
+				if (emit)
+					rec.root.key_epoch = job->spec.meta_epoch;
+			}
 		}
 		if (emit)
 		{
@@ -313,6 +786,8 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 		MemoryContextReset(key_cx);
 	}
 	MemoryContextDelete(key_cx);
+	if (rank != NULL)
+		pfree(rank);
 
 	{
 		SiftScopePool em_pool = {0};
@@ -320,7 +795,9 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 
 		if (old->hdr.flags & SIFT_SMETA_ENTITY_MONTH)
 		{
-			if (job->nretired_gens == 0 && job->all_lo == job->all_hi)
+			const uint64 added_grans = (uint64) (job->all_hi - job->all_lo);
+
+			if (job->nretired_gens == 0 && added_grans == 0)
 				em.entity_month = old->entity_month;
 			else if (job->nretired_gens == 0 && (fresh.hdr.flags & SIFT_SMETA_ENTITY_MONTH))
 			{
@@ -340,8 +817,17 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 				else
 					em.entity_month = old->entity_month;
 			}
-			else if (job->npass == job->total_granules && (fresh.hdr.flags & SIFT_SMETA_ENTITY_MONTH))
+			else if (live_granules == added_grans && (fresh.hdr.flags & SIFT_SMETA_ENTITY_MONTH))
 				em.entity_month = fresh.entity_month;
+			else if (live_granules > added_grans &&
+					 (added_grans == 0 || (fresh.hdr.flags & SIFT_SMETA_ENTITY_MONTH)))
+			{
+				have_em_pool = refresh_partial_em(job, &fresh, src, live_granules - added_grans, added_grans, pool_inline, &em_pool);
+				if (have_em_pool)
+					em.entity_month = sift_scpool_section(&em_pool);
+				else
+					em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
+			}
 			else
 				em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
 		}
@@ -352,9 +838,4 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	sift_scope_meta_close(&fresh);
 	if (own_scratch)
 		sift_scpool_close(&scratch_pool);
-	pfree(dead);
-	pfree(rank);
-	pfree(off);
-	pfree(mgidx);
-	pfree(by_ord);
 }

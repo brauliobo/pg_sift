@@ -60,6 +60,26 @@ sift_scope_monthmap_offset(const SiftScopeMeta *m, const SiftScopeL2Root *r)
 		: (uint64) r->monthmap_off;
 }
 
+/* 64-bit Layer B offset helpers (object.c / inline) */
+extern uint64 sift_scope_l0_cube_off(const SiftScopeMeta *m, uint32 slice_id, const SiftScopeL0SliceEntry *slice);
+extern uint64 sift_scope_l1_base(const SiftScopeMeta *m, const SiftScopeL1Node *n);
+
+static inline uint64
+sift_scope_l2_base(const SiftScopeL2Root *r)
+{
+	if ((r->flags & SIFT_L2_REL_OFF) != 0)
+		return ((r->reserved1[1] >> 32) << 32) | r->all_cube_off;
+	return (uint64) r->all_cube_off;
+}
+
+static inline uint64
+sift_scope_l2_month_dir_off(const SiftScopeL2Root *r)
+{
+	if ((r->flags & SIFT_L2_REL_OFF) != 0)
+		return sift_scope_l2_base(r) + r->month_dir_off;
+	return (uint64) r->month_dir_off;
+}
+
 static inline bool
 sift_scope_inner_lz4(void)
 {
