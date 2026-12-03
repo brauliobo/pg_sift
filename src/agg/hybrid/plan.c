@@ -70,10 +70,10 @@ typedef struct HybridPlan
 	IndexOptInfo *text;
 	SiftHybridStoreRef store;
 	Relation	colrel;			/* the sift_col index, open */
-	RestrictInfo *match;		/* the clause of the match, or the OR of it with the structured quals */
-	Expr	   *match_expr;		/* the match itself */
+	List	   *matches;		/* the RestrictInfo clauses of ANDed @@> matches (or the single OR) */
+	List	   *match_exprs;	/* the match Exprs */
 	bool		disjunct;		/* match OR quals: quals are the OR's other branch */
-	Expr	   *query;
+	List	   *queries;		/* the query Exprs (one per match) */
 	List	   *quals;			/* the quals the store decides, the column on the left */
 	List	   *qinfo;			/* of each three integers: SiftHybQualKind, the column of the store's index, whether the pattern folds */
 	List	   *clauses;		/* the clauses the scan keeps for the rows it returns: the pushed ones and the others */
@@ -112,11 +112,9 @@ scores_only(PlannerInfo *root, RelOptInfo *rel)
 }
 
 static bool
-shape_ok(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte)
+shape_ok(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte, bool for_agg)
 {
-	return sift_enable_scan && rte->rtekind == RTE_RELATION && rte->relkind == RELKIND_RELATION && !rte->inh && rte->tablesample == NULL &&
-		rte->securityQuals == NIL && rel->reloptkind == RELOPT_BASEREL && rel->lateral_relids == NULL && rel->indexlist != NIL &&
-		root->parse->commandType == CMD_SELECT && root->rowMarks == NIL && bms_membership(root->all_baserels) == BMS_SINGLETON && !rel_secured(root, rel) && scores_only(root, rel);
+	return sift_hybrid_copart_shape_ok(root, rel, rte, for_agg) && scores_only(root, rel);
 }
 
 /* (col = ANY (set)) IS NOT UNKNOWN: the hint of hybrid_semi_plan.c, which no row fails */
@@ -235,7 +233,7 @@ col_index(HybridPlan *h, bool agg, List *extra_exprs)
 		List	   *exprs = list_copy(h->rel->reltarget->exprs);
 
 		foreach_node(RestrictInfo, ri, h->rel->baserestrictinfo)
-			if (ri != h->match && !is_key_set(ri->clause))
+			if (!list_member_ptr(h->matches, ri) && !is_key_set(ri->clause))
 				exprs = lappend(exprs, ri->clause);
 		if (extra_exprs != NIL)
 			exprs = list_concat(exprs, list_copy(extra_exprs));
@@ -252,8 +250,8 @@ col_index(HybridPlan *h, bool agg, List *extra_exprs)
 					covers;
 
 		foreach_node(RestrictInfo, ri, h->rel->baserestrictinfo)
-			if (ri != h->match && !ri->pseudoconstant && !contain_volatile_functions((Node *) ri->clause))
-				pushed += index_clause_push(ix, colrel, ri->clause, h->match == NULL, &lead);
+			if (!list_member_ptr(h->matches, ri) && !ri->pseudoconstant && !contain_volatile_functions((Node *) ri->clause))
+				pushed += index_clause_push(ix, colrel, ri->clause, h->matches == NIL, &lead);
 		foreach_node(Var, v, needed)
 			held += index_holds(ix, colrel, v);
 		covers = held == list_length(needed);
@@ -308,9 +306,13 @@ runtime_query(Expr *q)
 static bool
 find_match(HybridPlan *h)
 {
+	const bool	allow_multi = sift_format_version >= SIFT_F2_FMT_2_1;
+
 	foreach_ptr(IndexOptInfo, ix, h->rel->indexlist)
 	{
-		RestrictInfo *found = NULL;
+		List	   *matches = NIL,
+				   *mexprs = NIL,
+				   *queries = NIL;
 		Expr	   *q;
 
 		if (!sift_agg_text_index(ix))
@@ -318,16 +320,18 @@ find_match(HybridPlan *h)
 		foreach_node(RestrictInfo, ri, h->rel->baserestrictinfo)
 			if (sift_match_clause((Node *) ri->clause, ix, &q))
 			{
-				if (found || !runtime_query(q))
+				if ((matches != NIL && !allow_multi) || !runtime_query(q))
 					return false;
-				found = ri;
-				h->query = q;
-				h->match_expr = ri->clause;
+				matches = lappend(matches, ri);
+				mexprs = lappend(mexprs, ri->clause);
+				queries = lappend(queries, q);
 			}
-		if (found)
+		if (matches != NIL)
 		{
 			h->text = ix;
-			h->match = found;
+			h->matches = matches;
+			h->match_exprs = mexprs;
+			h->queries = queries;
 			return true;
 		}
 	}
@@ -370,7 +374,7 @@ classify_table_quals(HybridPlan *h)
 	{
 		Expr	   *q;
 
-		if (ri == h->match)
+		if (list_member_ptr(h->matches, ri))
 			continue;
 		if (ri->pseudoconstant || contain_volatile_functions((Node *) ri->clause) || !no_score(h, ri->clause) || (q = table_qual(&h->store, ri->clause)) == NULL)
 			return false;
@@ -422,7 +426,9 @@ key_set_scale(PlannerInfo *root, ScalarArrayOpExpr *sa, double tuples)
 static bool
 classify_quals(HybridPlan *h)
 {
-	h->params = has_param((Node *) h->query, NULL);
+	h->params = false;
+	foreach_ptr(Expr, mq, h->queries)
+		h->params |= has_param((Node *) mq, NULL);
 	if (h->store.is_table)
 		return !h->params && classify_table_quals(h);
 	foreach_node(RestrictInfo, ri, h->rel->baserestrictinfo)
@@ -430,7 +436,7 @@ classify_quals(HybridPlan *h)
 		SiftHybQual q;
 		Expr	   *norm;
 
-		if (ri == h->match)
+		if (list_member_ptr(h->matches, ri))
 			continue;
 		if (ri->pseudoconstant || contain_volatile_functions((Node *) ri->clause) || !no_score(h, ri->clause))
 			return false;
@@ -507,8 +513,8 @@ find_or_match(HybridPlan *h)
 
 				if (!sift_match_clause((Node *) m, ix, &q) || !IsA(q, Const) || ((Const *) q)->constisnull || !or_branch(h, list_nth(args, 1 - side), &quals, &qinfo))
 					continue;
-				*h = (HybridPlan) {.root = h->root,.rel = h->rel,.text = ix,.store = h->store,.colrel = h->colrel,.match = ri,.match_expr = m,.disjunct = true,
-					.query = q,.quals = quals,.qinfo = qinfo};
+				*h = (HybridPlan) {.root = h->root,.rel = h->rel,.text = ix,.store = h->store,.colrel = h->colrel,.matches = list_make1(ri),.match_exprs = list_make1(m),.disjunct = true,
+					.queries = list_make1(q),.quals = quals,.qinfo = qinfo};
 				return true;
 			}
 		}
@@ -609,7 +615,7 @@ store_prune(HybridPlan *h)
 	List	   *pushed = NIL;
 
 	foreach_node(RestrictInfo, ri, h->rel->baserestrictinfo)
-		if (ri != h->match && !list_member_ptr(h->residuals, ri->clause))
+		if (!list_member_ptr(h->matches, ri) && !list_member_ptr(h->residuals, ri->clause))
 			pushed = lappend(pushed, ri);
 	if (h->store.is_table)
 		return sift_agg_table_prune(h->root, h->rel->relid, pushed, sift_agg_table_lead(h->store.relid));
@@ -625,11 +631,16 @@ estimate(HybridPlan *h, SiftHybridEst *e)
 				granules = Max(1.0, ceil(rows / sift_f2_granule_rows())),
 				sel_col = h->quals == NIL ? 1.0 : Min(1.0, clauselist_selectivity(h->root, h->quals, rel->relid, JOIN_INNER, NULL) * key_scale),
 				cold = 1.0 - Min(1.0, (double) effective_cache_size / Max((double) rel->pages, 1.0)),
-				sel_bm25 = clause_selectivity(h->root, (Node *) h->match_expr, rel->relid, JOIN_INNER, NULL),
-				docs = rows * sel_bm25, postings = docs;
+				sel_bm25 = 1.0,
+				docs,
+				postings;
 	Cost		dict = 0;
 
-	if (sift_query_estimate(h->text, list_make1(h->query), &docs, &postings, &dict) && h->text->indpred != NIL)
+	foreach_ptr(Expr, me, h->match_exprs)
+		sel_bm25 *= clause_selectivity(h->root, (Node *) me, rel->relid, JOIN_INNER, NULL);
+	docs = rows * sel_bm25;
+	postings = docs;
+	if (sift_query_estimate(h->text, h->queries, &docs, &postings, &dict) && (h->text->indpred != NIL || list_length(h->queries) > 1))
 		sel_bm25 = Min(docs / rows, 1.0);
 	*e = (SiftHybridEst) {
 		.host = h->store.is_table ? SIFT_HYB_HOST_TABLE : SIFT_HYB_HOST_COL,.rows = rows,.granules = granules,
@@ -639,7 +650,8 @@ estimate(HybridPlan *h, SiftHybridEst *e)
 		.sel_bm25 = sel_bm25,.postings = postings,
 		.limit = h->k,.hit_budget = work_mem * 1024.0,.ranked = h->ranked,.has_col_quals = h->quals != NIL,.covered = store_covers(h),
 		.sel_acl = 1.0,.has_residual = heap_checks(h),.bm25_dict_cost = dict,.allvisfrac = rel->allvisfrac,
-		.reads_score = score_exprs(h->root, rel) != NIL,.heap_blocks = ceil(Max((double) rel->pages, 1.0) / SIFT_BLK_PAGES)
+		.reads_score = score_exprs(h->root, rel) != NIL,.heap_blocks = ceil(Max((double) rel->pages, 1.0) / SIFT_BLK_PAGES),
+		.copart = sift_format_version >= SIFT_F2_FMT_2_1 && (is_partition(rel) || bms_membership(h->root->all_baserels) != BMS_SINGLETON || list_length(h->queries) > 1)
 	};
 	e->probe_rows = probe_rows(h);
 	e->probeable = e->probe_rows > 0;
@@ -664,10 +676,10 @@ add_path_of(HybridPlan *h, const SiftHybridEst *e, SiftHybridDir dir, double cos
 	List	   *ints = list_make5_int(dir, h->store.is_table ? SIFT_HYB_HOST_TABLE : SIFT_HYB_HOST_COL, (int) h->text->indexoid,
 									   (int) (h->store.is_table ? h->store.relid : h->store.index->indexoid), (int) h->k);
 
-	ints = lappend_int(ints, h->ranked);
-	ints = lappend_int(ints, 0);
-	ints = lappend_int(ints, e->covered);
-	ints = lappend_int(ints, h->residual);
+	bool		par_safe;
+
+	ints = lappend_int(lappend_int(lappend_int(lappend_int(lappend_int(ints, h->ranked), 0), e->covered), h->residual), list_length(h->queries));
+	par_safe = sift_hybrid_copart_can_parallel(h->root, h->rel, h->disjunct, h->ranked, h->k, h->keyset, h->queries, h->quals, h->clauses);
 	cp->path.pathtype = T_CustomScan;
 	cp->path.parent = h->rel;
 	cp->path.pathtarget = h->rel->reltarget;
@@ -675,10 +687,12 @@ add_path_of(HybridPlan *h, const SiftHybridEst *e, SiftHybridDir dir, double cos
 	cp->path.startup_cost = dir == SIFT_HYB_COL_TO_BM25 || dir == SIFT_HYB_OR ? cost : cost * 0.5;
 	cp->path.total_cost = cost;
 	cp->path.pathkeys = h->ranked ? list_make1(h->pk) : NIL;
-	cp->path.parallel_safe = false;
+	cp->path.parallel_safe = par_safe;
 	cp->path.parallel_aware = false;
 	cp->methods = &sift_hybrid_path_methods;
-	cp->custom_private = list_make5(ints, h->qinfo, lcons(h->query, h->quals), h->clauses, estimate_consts(h, e));
+	cp->custom_private = list_make5(ints, h->qinfo, list_concat_copy(h->queries, h->quals), h->clauses, estimate_consts(h, e));
+	if (par_safe && (dir == SIFT_HYB_BM25_TO_COL || (dir == SIFT_HYB_ADAPTIVE && !h->params)) && e->rows * e->sel_bm25 >= 1024.0)
+		sift_hybrid_copart_add_partial(h->root, h->rel, h->text, cp, cost, cp->path.rows);
 	add_path(h->rel, &cp->path);
 }
 
@@ -698,7 +712,7 @@ static bool
 or_ok(HybridPlan *h)
 {
 	foreach_node(RestrictInfo, ri, h->rel->baserestrictinfo)
-		if (ri != h->match && is_orclause((Node *) ri->clause))
+		if (!list_member_ptr(h->matches, ri) && is_orclause((Node *) ri->clause))
 			return false;
 	return classify_quals(h) && h->keyset == NULL && score_exprs(h->root, h->rel) == NIL;
 }
@@ -728,7 +742,7 @@ add_choice_paths(HybridPlan *h)
 	SiftHybridCosts costs;
 	SiftHybridDir dir;
 
-	h->ranked = sorted_by_score(h->root, h->rel, &h->pk);
+	h->ranked = bms_membership(h->root->all_baserels) == BMS_SINGLETON && sorted_by_score(h->root, h->rel, &h->pk);
 	h->k = h->ranked && !h->residual ? scan_limit(h->root, true) : 0;
 	estimate(h, &e);
 	dir = sift_hybrid_choose(&e, &costs);
@@ -746,7 +760,7 @@ sift_hybrid_pathlist(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntr
 
 	if (prev_pathlist_hook)
 		prev_pathlist_hook(root, rel, rti, rte);
-	if (!sift_query_touches_sift(root) || !shape_ok(root, rel, rte))
+	if (!sift_query_touches_sift(root) || !shape_ok(root, rel, rte, false))
 		return;
 	anded = find_match(&h);
 	if (!(anded ? pick_store(&h, rte, false, NIL) : has_or_clause(rel) && pick_store(&h, rte, false, NIL) && find_or_match(&h)))
@@ -759,65 +773,12 @@ sift_hybrid_pathlist(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntr
 		if (or_ok(&h))
 			add_or_path(&h);
 	}
-	else if (classify_quals(&h) && h.quals != NIL)
+	else if (classify_quals(&h) &&
+			 (h.quals != NIL || (sift_format_version >= SIFT_F2_FMT_2_1 &&
+								 (is_partition(rel) || bms_membership(root->all_baserels) != BMS_SINGLETON || list_length(h.queries) > 1))))
 		add_choice_paths(&h);
 	close_store(&h);
 }
-
-/* Vars of the rel the scan hands to its parent and the quals read, then the sift.score expressions the query reads */
-static List *
-scan_tlist(PlannerInfo *root, RelOptInfo *rel, List *quals)
-{
-	List	   *vars = pull_var_clause((Node *) list_concat_copy(rel->reltarget->exprs, quals), PVC_RECURSE_PLACEHOLDERS),
-			   *exprs = NIL,
-			   *tlist = NIL;
-	int			resno = 1;
-
-	foreach_node(Var, v, vars)
-		if ((Index) v->varno == rel->relid)
-			exprs = list_append_unique(exprs, v);
-	exprs = list_concat(exprs, list_copy(score_exprs(root, rel)));
-	foreach_ptr(Node, e, exprs)
-		tlist = lappend(tlist, makeTargetEntry((Expr *) e, resno++, NULL, false));
-	return tlist;
-}
-
-static List *
-score_outputs(PlannerInfo *root, RelOptInfo *rel, List *tlist)
-{
-	foreach_ptr(Node, e, score_exprs(root, rel))
-		if (tlist_member((Expr *) e, tlist) == NULL)
-			tlist = lappend(list_copy(tlist), makeTargetEntry((Expr *) e, list_length(tlist) + 1, NULL, true));
-	return tlist;
-}
-
-static Plan *
-sift_hybrid_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans)
-{
-	CustomScan *cs = makeNode(CustomScan);
-	List	   *ints = linitial(best->custom_private),
-			   *exprs = lthird(best->custom_private),
-			   *all = lfourth(best->custom_private),
-			   *kept = NIL;
-
-	foreach_node(RestrictInfo, ri, clauses)
-		if (list_member(all, ri->clause))
-			kept = lappend(kept, ri->clause);
-	cs->scan.plan.targetlist = score_outputs(root, rel, tlist);
-	cs->scan.plan.qual = kept;
-	cs->scan.scanrelid = rel->relid;
-	cs->flags = best->flags;
-	cs->custom_scan_tlist = scan_tlist(root, rel, list_concat_copy(list_copy(all), exprs));
-	cs->custom_exprs = exprs;
-	cs->custom_private = list_make2(ints, lsecond(best->custom_private));
-	cs->custom_private = lappend(cs->custom_private, list_nth(best->custom_private, 4));
-	cs->methods = &sift_hybrid_plan_methods;
-	root->glob->relationOids = lappend_oid(root->glob->relationOids, (Oid) list_nth_int(ints, SIFT_HYBP_TEXT_INDEX));
-	root->glob->relationOids = lappend_oid(root->glob->relationOids, (Oid) list_nth_int(ints, SIFT_HYBP_STORE_OID));
-	return &cs->scan.plan;
-}
-
-const CustomPathMethods sift_hybrid_path_methods = {"Sift Hybrid Scan", sift_hybrid_plan_path, NULL};
 
 /* ---- Sift Hybrid Aggregate: the groups folded from the rows of the store, where the statement is one the hybrid scan serves and its aggregates are those of agg/ ---- */
 
@@ -851,10 +812,10 @@ add_agg_path(HybridPlan *h, const SiftHybridEst *e, SiftHybridDir dir, double co
 	List	   *ints = list_make5_int(dir, h->store.is_table ? SIFT_HYB_HOST_TABLE : SIFT_HYB_HOST_COL, (int) h->text->indexoid,
 									   (int) (h->store.is_table ? h->store.relid : h->store.index->indexoid), 0),
 			   *qinfo = list_copy(h->qinfo),
-			   *exprs = lcons(h->query, list_copy(h->quals));
+			   *exprs = list_concat_copy(h->queries, h->quals);
 	const double groups = clamp_row_est((spec->nkeys == 0 ? 1.0 : estimate_num_groups(h->root, group_exprs, e->rows * e->sel_bm25 * e->sel_col, NULL, NULL)) * Max(spec->nsets, 1));
 
-	ints = lappend_int(lappend_int(lappend_int(lappend_int(ints, false), 0), true), h->residual);
+	ints = lappend_int(lappend_int(lappend_int(lappend_int(lappend_int(ints, false), 0), true), h->residual), list_length(h->queries));
 	foreach_ptr(Expr, c, h->residuals)
 	{
 		exprs = lappend(exprs, c);
@@ -910,7 +871,7 @@ sift_hybrid_agg_paths(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, void 
 	SiftHybridDir dir;
 	bool		anded;
 
-	if (!sift_agg_plan_shape(root, rel, out) || !shape_ok(root, rel, planner_rt_fetch(rel->relid, root)))
+	if (!sift_agg_plan_shape(root, rel, out) || !shape_ok(root, rel, planner_rt_fetch(rel->relid, root), true))
 		return;
 	anded = find_match(&h);
 	{

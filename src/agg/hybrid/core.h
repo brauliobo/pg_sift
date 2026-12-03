@@ -19,5 +19,7 @@ extern SiftHybridDir sift_hybrid_agg_choose(SiftHybridEst *est, SiftHybridCosts 
 
 /* B-Agg: every chunk of hits folded; returns the chunks */
 extern uint64 sift_hybrid_agg_b(SiftHybridRun *run, SiftHybridHitFn hits, void *hits_arg, bool reads_score, SiftHybridSink fold, void *fold_arg);
+/* B-Agg (unscored): folds compact page-mask chunks in a single pass when they fit work_mem */
+extern uint64 sift_hybrid_agg_b_pages(SiftHybridRun *run, SiftHybridPageFn pages, void *pages_arg, SiftHybridSink fold, void *fold_arg);
 
 #endif							/* SIFT_HYBRID_AGG_CORE_H */

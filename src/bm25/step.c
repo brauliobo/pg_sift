@@ -240,14 +240,21 @@ static bytea *
 pack_doc(DocPacker *pk, SiftWbufDoc *d, uint32 seq, bool terms)
 {
 	Size		bytes = 0,
+				pbytes = 0,
 				size;
 	uint32		nterms = terms ? d->nterms : 0;
+	bool		with_pos = terms && d->has_pos;
+	uint32		raw_nterms = nterms | (with_pos ? PACK_FLAG_POS : 0);
 	uint64		key = pg_hton64(sift_key_from_tid(&d->tid));
 	char	   *p;
 
 	for (uint32 i = 0; i < nterms; i++)
+	{
 		bytes += d->len[i];
-	size = PACK_HEAD + (Size) nterms * PACK_TERM + bytes;
+		if (with_pos)
+			pbytes += d->poslen[i];
+	}
+	size = PACK_HEAD + (Size) nterms * (with_pos ? PACK_TERM_POS : PACK_TERM) + bytes + pbytes;
 	if (size > pk->cap)
 	{
 		pk->cap = Max(size, pk->cap <= SIZE_MAX / 2 ? pk->cap * 2 : size);
@@ -259,23 +266,30 @@ pack_doc(DocPacker *pk, SiftWbufDoc *d, uint32 seq, bool terms)
 	memcpy(p, &key, sizeof(key));
 	memcpy(p += sizeof(key), &seq, sizeof(seq));
 	memcpy(p += sizeof(seq), &d->dl, sizeof(d->dl));
-	memcpy(p += sizeof(d->dl), &nterms, sizeof(nterms));
-	p += sizeof(nterms);
+	memcpy(p += sizeof(d->dl), &raw_nterms, sizeof(raw_nterms));
+	p += sizeof(raw_nterms);
 	for (uint32 i = 0; i < nterms; i++)
 	{
 		*p++ = d->len[i];
 		*p++ = d->tf[i];
 		memcpy(p, &d->hash[i], sizeof(uint32));
 		p += sizeof(uint32);
+		if (with_pos)
+		{
+			memcpy(p, &d->poslen[i], sizeof(uint16));
+			p += sizeof(uint16);
+		}
 	}
 	memcpy(p, d->terms, bytes);
+	if (with_pos && pbytes > 0)
+		memcpy(p + bytes, d->pos, pbytes);
 	SET_VARSIZE(pk->buf, size);
 	return (bytea *) pk->buf;
 }
 
-/* Sorts the live docs of a write buffer by key */
+/* Sorts the live docs of a write buffer by key; *all_pos is set true iff every live doc carried inline positions */
 static Tuplesortstate *
-sort_docs(Relation index, const SiftSegEntry *seg, const DocText *dt)
+sort_docs(Relation index, const SiftSegEntry *seg, const DocText *dt, bool *all_pos)
 {
 	SiftWbufReader *r = sift_wbuf_open(index, seg, CurrentMemoryContext, NULL, NULL);
 	Tuplesortstate *sort = tuplesort_begin_datum(BYTEAOID, ByteaLessOperator, InvalidOid, false, sift_mem_maint_kb() / 2,
@@ -283,13 +297,19 @@ sort_docs(Relation index, const SiftSegEntry *seg, const DocText *dt)
 	DocPacker	pk = {palloc(1024), 1024};
 	SiftWbufDoc	d;
 	uint32		seq = 0;
+	bool		pos_ok = seg->format >= SIFT_WBUF_FORMAT_POS;
 
 	while (sift_wbuf_next(r, &d))
 		if (!d.deleted)
+		{
+			pos_ok &= d.has_pos;
 			tuplesort_putdatum(sort, PointerGetDatum(pack_doc(&pk, &d, seq++, dt == NULL)), false);
+		}
 	sift_wbuf_close(r);
 	pfree(pk.buf);
 	tuplesort_performsort(sort);
+	if (all_pos)
+		*all_pos = pos_ok;
 	return sort;
 }
 
@@ -351,10 +371,10 @@ inv_create_for(Relation index, Size budget, MemoryContext cx, bool positions)
 
 /* Writes the sorted docs as one immutable segment, but for those whose row is gone (dead for every snapshot); false when there are none */
 static bool
-write_docs(Relation index, SiftWriteTarget *wt, Tuplesortstate *sort, DocText *dt, uint64 gen, SiftSegEntry *entry)
+write_docs(Relation index, SiftWriteTarget *wt, Tuplesortstate *sort, DocText *dt, bool with_pos, uint64 gen, SiftSegEntry *entry)
 {
 	SiftScoreRef ref = score_ref(index);
-	SiftInvBuf *inv = inv_create_for(index, inv_budget(sort), CurrentMemoryContext, dt != NULL);
+	SiftInvBuf *inv = inv_create_for(index, inv_budget(sort), CurrentMemoryContext, dt != NULL || with_pos);
 	RunList		runs = {.run = palloc(sizeof(SiftRun *)),.max = 1};
 	DocCursor	c = {.sort = sort,.terms = palloc(sizeof(SiftTermFreq)),.maxterms = 1};
 
@@ -413,22 +433,35 @@ promote_one(Relation index, SiftWriteTarget *wt, const void *arg)
 
 	sift_mem_init_sub(&mt_bm25_promote, "bm25_promote", cx, false, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1));
 	Tuplesortstate *sort;
-	DocText    *dt;
+	DocText    *dt = NULL;
 	SiftSegEntry neu;
-	bool		any;
+	bool		any,
+				wbuf_pos = false;
 	SiftExtent *pages;
 	int			npages;
 	TimestampTz start = GetCurrentTimestamp();
 
 	sift_vacuum_delay_point();
 	sift_lane_flag_sealed(index, sealed);
-	/* once no doc can join the buffer: the text reader bounds its rows by the table's blocks, and a late appender's doc may name a block added before the seal */
-	dt = sift_doctext_open(index, true);
 	pages = sift_lane_extents(index, sealed, &npages);
 	sift_wt_expect(wt, extents_bytes(pages, npages));
-	sort = sort_docs(index, sealed, dt);
+	if (sealed->format >= SIFT_WBUF_FORMAT_POS)
+	{
+		sort = sort_docs(index, sealed, NULL, &wbuf_pos);
+		if (!wbuf_pos)
+		{
+			/* Fallback: some record lacked inline positions (e.g. >64KB pos payload); fetch from heap */
+			dt = sift_doctext_open(index, true);
+		}
+	}
+	else
+	{
+		/* once no doc can join the buffer: the text reader bounds its rows by the table's blocks, and a late appender's doc may name a block added before the seal */
+		dt = sift_doctext_open(index, true);
+		sort = sort_docs(index, sealed, dt, NULL);
+	}
 	sift_mem_assert_within(&mt_bm25_promote);
-	any = write_docs(index, wt, sort, dt, sift_store_new_gen(index), &neu);
+	any = write_docs(index, wt, sort, dt, wbuf_pos, sift_store_new_gen(index), &neu);
 	sift_mem_assert_within(&mt_bm25_promote);
 	tuplesort_end(sort);
 	sift_wt_finish(wt);
@@ -580,10 +613,19 @@ pick_smallest(const SiftDirSnapshot *snap, int want, int fanin, uint64 hard, Mer
  * A VACUUM also stops at sift.vacuum_rewrite_limit for one merge (it goes on to another until the limit is written), but takes the two smallest segments whatever they are,
  * as it would never merge them otherwise.
  */
+/* Format 2.1 decouples BM25 segment merge cap from 4 GiB up to 256 GiB */
+#define MERGE_MAX_BYTES_F21		(UINT64CONST(256) << 30)
+
 static uint64
 merge_hard_cap(void)
 {
-	uint64		cap = Min(merge_max_bytes(), Min(SIFT_BLOB_MAX, SIFT_DICT_MAX));
+	bool		f21 = sift_bm25_f21_enabled();
+	uint64		mcap = merge_max_bytes();
+	uint64		cap;
+
+	if (f21 && mcap == MERGE_MAX_BYTES)
+		mcap = MERGE_MAX_BYTES_F21;
+	cap = Min(mcap, Min(sift_blob_max(f21), sift_dict_max(f21)));
 
 	if (temp_file_limit >= 0)
 		cap = Min(cap, Max((uint64) temp_file_limit * 1024 / 2, (uint64) 4 << 20));

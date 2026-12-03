@@ -25,6 +25,8 @@ bm25/postw.c
 bm25/pos.c
 bm25/posblk.c
 bm25/dict/dict.c
+bm25/dict/fst.c
+bm25/dict/fst_nfa.c
 bm25/dict/write.c
 bm25/segment/segment.c
 bm25/writer.c
@@ -96,6 +98,8 @@ core/memtrack.h
 core/cpu.h
 core/fmv.h
 bm25/dict/dict.h
+bm25/dict/fst.h
+bm25/dict/fst_int.h
 bm25/dict/int.h
 bm25/eval/eval.h
 bm25/eval/int.h

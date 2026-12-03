@@ -44,6 +44,8 @@ struct UnitStream
 	SiftLeafBoundCur **req;
 	bool		dead;			/* a required leaf has no term in the segment: no unit */
 	float4		seg_ub;			/* the sum of the leaves' lmax */
+	uint32		sb_lo;			/* inclusive superblock lower bound (0 = start) */
+	uint32		sb_hi;			/* inclusive superblock upper bound (UINT32_MAX = all) */
 	uint32		bridge_i;		/* an inverted segment: the next superblock of the bridge */
 	const float4 **ubp;			/* [leaf] scratch: the bounds of the unit being made, NULL for no posting */
 	float4	  (*ubuf)[SIFT_BLKS_PER_SB];
@@ -467,9 +469,10 @@ ecur_on(UnitStream *st, uint32 gid)
 }
 
 UnitStream *
-unit_stream_open(SiftRanker *r, int s, const Unit *seed, int nseed)
+unit_stream_open_range(SiftRanker *r, int s, uint32 sb_lo, uint32 sb_hi, const Unit *seed, int nseed)
 {
 	UnitStream *st;
+	uint32		eff_lo;
 
 	if (r->seg[s].root == NULL)
 		return NULL;
@@ -477,16 +480,27 @@ unit_stream_open(SiftRanker *r, int s, const Unit *seed, int nseed)
 	st->seed = seed;
 	st->nseed = nseed;
 	st->seed_i = 0;
-	st->bridge_i = r->seg[s].inverted ? bridge_first_sb(r->plan->bridge, r->plan->seg[s]->hdr->sb_lo) : 0;
+	st->sb_lo = sb_lo;
+	st->sb_hi = sb_hi;
+	eff_lo = Max(sb_lo, r->plan->seg[s]->hdr->sb_lo);
+	st->bridge_i = r->seg[s].inverted ? bridge_first_sb(r->plan->bridge, eff_lo) : 0;
 	for (int k = 0; k < st->ncur; k++)
 	{
 		memset(st->cur[k].tpos, 0, st->cur[k].nterms * sizeof(int));
 		lbcur_settle(&st->cur[k]);
+		if (sb_lo > 0)
+			lbcur_advance_to(&st->cur[k], sb_lo);
 	}
 	st->pivot = 0;
 	st->below = 0;
 	ecur_build(st);
 	return st->dead ? NULL : st;
+}
+
+UnitStream *
+unit_stream_open(SiftRanker *r, int s, const Unit *seed, int nseed)
+{
+	return unit_stream_open_range(r, s, 0, UINT32_MAX, seed, nseed);
 }
 
 /* The walk takes the superblocks in ascending order, as the seeds are listed: the seeds before it are passed for good */
@@ -604,16 +618,15 @@ stream_unit(UnitStream *st, uint32 gid, float4 theta, Unit *u)
 	return unit_make(st->r, st->rs->s, gid, st->ubp, u);
 }
 
-/* The next unit of the segment whose bound is above the threshold, in ascending gid; false at the end of the segment */
+/* The next unit of the segment whose bound is above theta, in ascending gid; false at the end of the segment or sb_hi */
 bool
-unit_stream_next(UnitStream *st, const SiftTopK *tk, Unit *u)
+unit_stream_next_theta(UnitStream *st, float4 theta, Unit *u)
 {
 	SiftRanker *r = st->r;
 	RankSeg    *rs = st->rs;
 
 	for (;;)
 	{
-		float4		theta = sift_kern_topk_theta(tk);
 		uint32		gid;
 		bool		made = false;
 
@@ -626,7 +639,7 @@ unit_stream_next(UnitStream *st, const SiftTopK *tk, Unit *u)
 			gid = stream_aligned_gid(st);
 		else
 			gid = stream_union_gid(st, theta);
-		if (gid == UINT32_MAX)
+		if (gid == UINT32_MAX || gid > st->sb_hi)
 			return false;
 		if (!stream_seeded(st, gid))
 			made = rs->inverted ? unit_at(st, gid, u) : stream_unit(st, gid, theta, u);
@@ -642,4 +655,70 @@ unit_stream_next(UnitStream *st, const SiftTopK *tk, Unit *u)
 		if (made)
 			return true;
 	}
+}
+
+bool
+unit_stream_next(UnitStream *st, const SiftTopK *tk, Unit *u)
+{
+	return unit_stream_next_theta(st, sift_kern_topk_theta(tk), u);
+}
+
+/*
+ * Format 2.1 parallel ranked task decomposition: assigns 1 task per segment when there are
+ * enough segments to keep every worker busy, else splits each segment's superblock span into
+ * uniform chunks so large single-segment indexes also parallelize without serial Unit[] materialization.
+ */
+int64
+rank_par_seg_plan(const SiftRanker *r, int *out_nchunks)
+{
+	int			nsegs = r->plan->nsegs,
+				nplanned = r->par ? r->par->sh->nplanned : 1,
+				nchunks = 1;
+
+	if (nsegs <= 0)
+	{
+		*out_nchunks = 1;
+		return 0;
+	}
+	if (nsegs < 4 * nplanned)
+		nchunks = Max(1, Min(16, (4 * nplanned + nsegs - 1) / nsegs));
+	*out_nchunks = nchunks;
+	return (int64) nsegs * nchunks;
+}
+
+void
+rank_par_seg_bounds(const SiftRanker *r, int nchunks, int64 task, int *seg, uint32 *sb_lo, uint32 *sb_hi)
+{
+	int			s = (int) (task / nchunks),
+				c = (int) (task % nchunks);
+	const SiftSegHeaderData *h = r->plan->seg[s]->hdr;
+	uint64		span = (uint64) h->sb_hi - (uint64) h->sb_lo + 1,
+				lo = (uint64) h->sb_lo + (span * (uint64) c) / (uint64) nchunks,
+				hi = (uint64) h->sb_lo + (span * (uint64) (c + 1)) / (uint64) nchunks;
+
+	*seg = s;
+	if (lo >= hi)
+	{
+		*sb_lo = 1;
+		*sb_hi = 0;				/* empty slice */
+		return;
+	}
+	*sb_lo = (uint32) lo;
+	*sb_hi = (uint32) (hi - 1);
+}
+
+void
+rank_par_seg_run(SiftRanker *r, SiftTopK *tk, int nchunks, int64 task)
+{
+	int			s;
+	uint32		sb_lo, sb_hi;
+	UnitStream *st;
+	Unit		u;
+
+	rank_par_seg_bounds(r, nchunks, task, &s, &sb_lo, &sb_hi);
+	if (sb_lo > sb_hi)
+		return;
+	st = unit_stream_open_range(r, s, sb_lo, sb_hi, NULL, 0);
+	while (st && unit_stream_next_theta(st, rank_theta(r, tk), &u))
+		rank_unit(r, &u, tk);
 }

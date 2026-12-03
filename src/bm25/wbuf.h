@@ -63,10 +63,13 @@ typedef struct SiftWbufDoc
 	const uint16 *field_dl;		/* the lengths of the fields of the doc, NULL for a doc written without (an older build) */
 	uint32		nterms;			/* may exceed 64k distinct terms */
 	bool		deleted;
+	bool		has_pos;		/* true when record carried SIFT_WBUF_POS inline positions */
 	const uint32 *hash;
 	const uint8 *tf;
 	const uint8 *len;
 	const char *terms;			/* concatenated, sum(len) bytes */
+	const uint16 *poslen;		/* [nterms] byte length of each term's position record (0 for synthetic), NULL when !has_pos */
+	const uint8 *pos;			/* concatenated, sum(poslen) bytes, NULL when !has_pos */
 } SiftWbufDoc;
 
 typedef struct SiftWbufReader SiftWbufReader;

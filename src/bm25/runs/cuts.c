@@ -21,16 +21,17 @@ static RunSample *
 run_samples(RunReader *rd, const SiftRun *run, int *n)
 {
 	RunSample  *smp;
-	uint64		end;
+	uint64		end,
+				prev_log = 0;
 
-	SIFT_INVARIANT(BufFileSeek(rd->io.file, 0, (off_t) run->trailer, SEEK_SET) == 0, "sift: could not seek in a build run");
-	rd->io.pos = rd->io.len = 0;
+	io_seek_phys(&rd->io, run->trailer);
 	*n = io_get_varint(&rd->io);
 	end = io_get_varint(&rd->io);
 	smp = palloc((*n + 1) * sizeof(RunSample));
 	for (int i = 0; i < *n; i++)
 	{
 		char	   *term;
+		uint64		log_off;
 
 		smp[i].len = io_get_varint(&rd->io);
 		term = palloc(smp[i].len);
@@ -38,11 +39,13 @@ run_samples(RunReader *rd, const SiftRun *run, int *n)
 			term[j] = io_byte(&rd->io);
 		smp[i].term = term;
 		smp[i].off = io_get_varint(&rd->io);
+		log_off = rd->io.lz4 ? io_get_varint(&rd->io) : smp[i].off;
 		if (i > 0)
-			smp[i - 1].vol = smp[i].off - smp[i - 1].off;
+			smp[i - 1].vol = log_off - prev_log;
+		prev_log = log_off;
 	}
 	if (*n > 0)
-		smp[*n - 1].vol = end - smp[*n - 1].off;
+		smp[*n - 1].vol = end - prev_log;
 	return smp;
 }
 
@@ -136,8 +139,7 @@ reader_to_term(RunReader *rd, const SiftRun *run, const SiftTermCut *lo)
 		rd->len = 0;
 		return;
 	}
-	SIFT_INVARIANT(BufFileSeek(rd->io.file, 0, (off_t) at, SEEK_SET) == 0, "sift: could not seek in a build run");
-	rd->io.pos = rd->io.len = 0;
+	io_seek_phys(&rd->io, at);
 	runs_reader_next_term(rd);
 	while (lo && rd->len && sift_term_cmp(rd->term, rd->len, lo->term, lo->len) < 0)
 	{

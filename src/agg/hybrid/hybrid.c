@@ -163,7 +163,8 @@ sift_hybrid_choose(const SiftHybridEst *e, SiftHybridCosts *costs)
 
 	if (quals && (!scores_hits(e) || bounded || e->rows * e->sel_col * e->sel_bm25 * HYB_HIT_BYTES <= e->hit_budget))
 		c.col_to_bm25 = cost_col_to_bm25(e);
-	if ((quals ? e->covered || e->host == SIFT_HYB_HOST_COL : e->agg_mode && e->covered) && (bounded || e->rows * e->sel_bm25 * HYB_HIT_BYTES <= e->hit_budget))
+	if ((quals ? e->covered || e->host == SIFT_HYB_HOST_COL : (e->agg_mode || e->copart) && e->covered) &&
+		(!scores_hits(e) || bounded || e->rows * e->sel_bm25 * HYB_HIT_BYTES <= e->hit_budget))
 		c.bm25_to_col = cost_bm25_to_col(e);
 	if (sift_hybrid_beats(c.col_to_bm25, &c) || sift_hybrid_beats(c.bm25_to_col, &c))
 	{
@@ -351,6 +352,7 @@ sift_hybrid_b_chunk(SiftHybridRun *r, SiftHybridHitFn next, void *arg, bool with
 	SiftKey		key;
 	float4		score;
 	uint64		n = 0;
+	bool		by_bytes = !with_scores && r->limit <= 0;
 
 	SIFT_INVARIANT(r->dir == SIFT_HYB_BM25_TO_COL, "sift: direction B takes chunks of hits");
 	if (r->br == NULL)
@@ -359,7 +361,7 @@ sift_hybrid_b_chunk(SiftHybridRun *r, SiftHybridHitFn next, void *arg, bool with
 		r->chunk_hits = r->budget / HYB_B_BYTES_PER_HIT;
 		if (r->limit > 0)
 			r->chunk_hits = Min(r->chunk_hits, HYB_B_FIRST_HITS(r->limit));
-		r->br = sift_tidbridge_create(r->mcxt, r->budget, with_scores ? SIFT_TBR_HAS_SCORES : 0);
+		r->br = sift_tidbridge_create(r->mcxt, by_bytes ? SIZE_MAX : r->budget, with_scores ? SIFT_TBR_HAS_SCORES : 0);
 	}
 	else
 	{
@@ -367,7 +369,7 @@ sift_hybrid_b_chunk(SiftHybridRun *r, SiftHybridHitFn next, void *arg, bool with
 		if (r->limit > 0 && r->stats.rows_emitted < (uint64) r->limit)
 			r->chunk_hits = Min(r->chunk_hits * 4, r->budget / HYB_B_BYTES_PER_HIT);
 	}
-	while (n < r->chunk_hits && next(arg, &key, &score))
+	while ((by_bytes ? (n == 0 || (n & 63) != 0 || sift_tidbridge_bytes(r->br) < r->budget) : n < r->chunk_hits) && next(arg, &key, &score))
 	{
 		if (r->scores)
 			sift_tidbridge_add_score(r->br, key, score);
@@ -379,6 +381,34 @@ sift_hybrid_b_chunk(SiftHybridRun *r, SiftHybridHitFn next, void *arg, bool with
 		return false;
 	sift_tidbridge_finalize(r->br);
 	SIFT_INVARIANT(!(r->br->flags & SIFT_TBR_HAS_LOSSY), "sift: a chunk of %llu hits fits its byte budget", (unsigned long long) n);
+	account(r);
+	return true;
+}
+
+bool
+sift_hybrid_b_chunk_pages(SiftHybridRun *r, SiftHybridPageFn next, void *arg)
+{
+	BlockNumber blk;
+	uint64		offmask[SIFT_OFFMASK_WORDS];
+	uint64		pages = 0;
+
+	SIFT_INVARIANT(r->dir == SIFT_HYB_BM25_TO_COL, "sift: direction B takes chunks of hits");
+	if (r->br == NULL)
+	{
+		r->scores = false;
+		r->br = sift_tidbridge_create(r->mcxt, SIZE_MAX, SIFT_TBR_COMPACT);
+	}
+	else
+		sift_tidbridge_reset(r->br);
+	while ((pages == 0 || sift_tidbridge_bytes(r->br) < r->budget) && next(arg, &blk, offmask))
+	{
+		sift_tidbridge_add_page_mask(r->br, blk, offmask);
+		pages++;
+	}
+	if (pages == 0)
+		return false;
+	sift_tidbridge_finalize(r->br);
+	SIFT_INVARIANT(!(r->br->flags & SIFT_TBR_HAS_LOSSY), "sift: a compact chunk of %llu pages fits its byte budget", (unsigned long long) pages);
 	account(r);
 	return true;
 }

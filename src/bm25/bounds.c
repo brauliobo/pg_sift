@@ -699,6 +699,12 @@ sift_rank_parallel(SiftRanker *r, SiftPar *par)
 		rank_widen(r, -INFINITY);
 	r->par = par;
 	sift_par_attach(par);
+	if (sift_bm25_f21_enabled() && r->plan->nsegs > 0 && r->plan->seg[0]->hdr != NULL)
+	{
+		/* Format 2.1: parallel per-segment/superblock-range dispatch with shared atomic theta (no serial Unit[] sort) */
+		r->par_seg = true;
+		return;
+	}
 	if (sift_par_units_claim(par))
 	{
 		rank_materialize_units(r);

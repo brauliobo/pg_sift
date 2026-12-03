@@ -246,7 +246,7 @@ SELECT name, hy_node(q) AS node, (hy_same(q)).* FROM hy_acl ORDER BY name;
 -----------+---------------------------------------------+------+------
  acl_arr   | Sift Hybrid Scan Columnar filter first      |    5 |    0
  acl_empty | Sift Hybrid Aggregate Columnar filter first |    1 |    0
- acl_large | none                                        |    7 |    0
+ acl_large | Sift Hybrid Scan BM25 search first          |    7 |    0
  acl_mid   | Sift Hybrid Scan Columnar filter first      |    7 |    0
  acl_not   | none                                        |    7 |    0
  acl_small | Sift Hybrid Aggregate Columnar filter first |    7 |    0

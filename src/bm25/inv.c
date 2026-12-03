@@ -130,7 +130,8 @@ sift_inv_create(Size budget, MemoryContext mcxt, bool positions)
 	b->positions = positions;
 	b->parent = mcxt;
 	b->budget = Max(Min(budget, INV_MAX_BUDGET), 1024 * 1024);
-	b->maxdf_full = Max(Min(Min(Max(sift_seg_postings(b->budget) / 2, MIN_RUN_POSTINGS), SIFT_BLOB_MAX / (4 * BLOB_POSTING_BYTES)),
+	b->maxdf_full = Max(Min(Min(Max(sift_seg_postings(b->budget) / 2, MIN_RUN_POSTINGS),
+								sift_blob_max(sift_bm25_f21_enabled()) / (4 * BLOB_POSTING_BYTES)),
 							PG_INT32_MAX), 1);
 	b->pool_room = Max(pool_max() / 32, 3);
 	b->small_doc = (Size) (b->pool_room - 2) * POOL_BLOCK / SMALL_DOC_BYTES;
@@ -168,7 +169,7 @@ inv_full(const SiftInvBuf *b)
 {
 	return inv_mem(b) >= b->budget || b->nblocks + b->pool_room >= pool_max() ||
 		b->ndocs >= TEST_KNOB(sift_test_run_docs, PG_INT32_MAX / 2) ||
-		b->term_full || b->tlen + (Size) b->nterms * DICT_ENTRY_BYTES >= SIFT_DICT_MAX / 4;
+		b->term_full || b->tlen + (Size) b->nterms * DICT_ENTRY_BYTES >= sift_dict_max(sift_bm25_f21_enabled()) / 4;
 }
 
 bool
@@ -622,12 +623,14 @@ static SiftRun *
 spill_to(SiftInvBuf *b, SiftRun *run)
 {
 	MemoryContext old = MemoryContextSwitchTo(b->mcxt);
-	RunIO		io = {.buf = palloc(IO_BUF),.file = run->file};
+	RunIO		io;
 	SortTerm   *order = sorted_terms(b);
 	SiftKey		prev = 0;
 	PosChunk   *pc = palloc0(sizeof(PosChunk));
 	uint64		maxblob = 0,
 				maxdf = 0;
+
+	io_init_write(&io, run->file, true);
 
 	run->ndocs = b->ndocs;
 	run->sum_dl = b->sum_dl;

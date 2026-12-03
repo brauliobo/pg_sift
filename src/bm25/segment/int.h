@@ -25,6 +25,7 @@
 
 #define ATTR_ROW_BYTES(n, width)	(((uint64) (n) * (width) + 7) / 8 + ((width) == SIFT_ATTR_RAW ? (n) : 0))
 #define SIFT_ATTR_ZONES		(UINT32_C(1) << 31)
+#define SIFT_ATTR_HAS_FIELDDL	(UINT32_C(1) << 30)	/* Format 2.1: field dl trailer present */
 
 /* The record of one column of a SB (SIFT_SEGFMT_ATTR): where it is and how long; the records are grouped by column and the trailer is SiftAttrRef[nsb][ncols], u64 recs_end, u32 ncols, u32 nsb */
 typedef struct SiftAttrRef

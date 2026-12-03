@@ -13,7 +13,7 @@ INSERT INTO wr SELECT i, 'alpha ' || (ARRAY['beta', 'gamma', 'delta'])[1 + i % 3
 SELECT * FROM sift._test_wbuf_reads('wr_body');
  walked | ndocs | due | format 
 --------+-------+-----+--------
-      0 |  3000 | f   |      6
+      0 |  3000 | f   |     10
 (1 row)
 
 -- every query walks all 3,000 documents ('alpha' is in each); half of 55,000 x 3,000 cycles is 330,000 walks of 250 cycles: 110 queries
@@ -76,7 +76,7 @@ SELECT sift.promote('wr_body');
 SELECT * FROM sift._test_wbuf_reads('wr_body');
  walked | ndocs | due | format 
 --------+-------+-----+--------
-      0 |     0 | f   |      6
+      0 |     0 | f   |     10
 (1 row)
 
 SELECT count(*) FROM wr WHERE body @@> 'alpha delta';

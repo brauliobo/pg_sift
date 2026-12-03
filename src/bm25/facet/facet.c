@@ -36,6 +36,7 @@
 
 #include "bm25/eval/eval.h"
 #include "bm25/doc.h"
+#include "bm25/facet/f2_facet.h"
 #include "bm25/facet/rls.h"
 #include "bm25/wbuf.h"
 #include "bm25/segment/segment.h"
@@ -989,7 +990,7 @@ sift_facet_counts(PG_FUNCTION_ARGS)
 	heapoid = f.index->rd_index->indrelid;
 	f.heap = table_open(heapoid, AccessShareLock);
 	check_indexes(&f);
-	if (f.lim != 0)
+	if (f.lim != 0 && !sift_facets_try_f2(rsinfo, f.heap, f.index, f.findex, VARDATA_ANY(query), VARSIZE_ANY_EXHDR(query), f.lim, nulls, f.mcxt))
 		facet_results(rsinfo, &f, VARDATA_ANY(query), VARSIZE_ANY_EXHDR(query), nulls);
 	table_close(f.heap, NoLock);
 	index_close(f.findex, NoLock);

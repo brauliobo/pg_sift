@@ -14,7 +14,7 @@
 
 #define NONE	PG_UINT32_MAX
 
-#define PRODUCER_FLAGS	(SIFT_TBR_EXACT_QUALS | SIFT_TBR_EXACT_VIS | SIFT_TBR_HAS_SCORES | SIFT_TBR_HAS_ROWLOC | SIFT_TBR_HAS_HOT_CHAINS)
+#define PRODUCER_FLAGS	(SIFT_TBR_EXACT_QUALS | SIFT_TBR_EXACT_VIS | SIFT_TBR_HAS_SCORES | SIFT_TBR_HAS_ROWLOC | SIFT_TBR_HAS_HOT_CHAINS | SIFT_TBR_COMPACT)
 #define SIDE_FLAGS		(SIFT_TBR_HAS_SCORES | SIFT_TBR_HAS_ROWLOC)
 
 static inline int
@@ -352,10 +352,90 @@ add(SiftTidBridge *br, SiftKey key, uint32 has, float4 score, SiftTidRowLoc loc)
 	br->npending++;
 }
 
+static uint32
+new_bitmap_page(SiftTidBridge *br, BlockNumber blk)
+{
+	uint32		i;
+	bool		grow = br->npages == br->page_cap;
+
+	if (grow)
+	{
+		br->page_cap = Max(64, 2 * br->page_cap);
+		SIFT_REGROW_HUGE_IN(br->mcxt, br->pages, (Size) br->page_cap * sizeof(SiftTidBridgePage));
+	}
+	if (grow || br->pblk == NULL)
+		SIFT_REGROW_HUGE_IN(br->mcxt, br->pblk, (Size) br->page_cap * sizeof(uint32));
+	i = br->npages++;
+	br->pages[i] = (SiftTidBridgePage) {.kind = SIFT_TIDP_BITMAP,.page_in_sb = page_of(blk),.payload_off = new_bitmap(br)};
+	br->pblk[i] = blk;
+	map_put(br->mcxt, &br->page_map, blk, i);
+	return i;
+}
+
 void
 sift_tidbridge_add_tid(SiftTidBridge *br, SiftKey key)
 {
 	add(br, key, 0, 0, (SiftTidRowLoc) {0});
+}
+
+void
+sift_tidbridge_add_page_mask(SiftTidBridge *br, BlockNumber blk, const uint64 *offmask)
+{
+	uint32		n = row_count(offmask),
+				rec;
+	int			page = page_of(blk);
+	uint64		bit = page_bit(page);
+	SiftTidBridgeSB *s;
+
+	if (n == 0)
+		return;
+	SIFT_INVARIANT(!br->finalized, "sift: a finalized TID bridge takes no page mask");
+	SIFT_INVARIANT(!(br->flags & SIDE_FLAGS), "sift: page mask add carries no side payload");
+	rec = open_sb(br, sift_block_sb(blk));
+	s = &br->sbs[rec];
+	if (s->lossy_mask[page / 64] & bit)
+		return;
+	if (!(s->page_mask[page / 64] & bit))
+	{
+		if (over_budget(br))
+		{
+			s->page_mask[page / 64] |= bit;
+			s->lossy_mask[page / 64] |= bit;
+			br->flags |= SIFT_TBR_HAS_LOSSY;
+			return;
+		}
+		rec = new_bitmap_page(br, blk);
+		memcpy(br->bm_pool[br->pages[rec].payload_off], offmask, sizeof(br->bm_pool[0]));
+		br->ntids += n;
+		s->page_mask[page / 64] |= bit;
+	}
+	else
+	{
+		SiftTidBridgePage *p;
+		uint64	   *dst;
+
+		rec = br->hot_blk == blk ? br->hot_page : map_find(&br->page_map, blk);
+		p = &br->pages[rec];
+		if (p->kind == SIFT_TIDP_ARRAY)
+		{
+			if (over_budget(br))
+			{
+				page_lossy(br, s, page, p);
+				return;
+			}
+			promote(br, p);
+		}
+		dst = br->bm_pool[p->payload_off];
+		for (int w = 0; w < SIFT_OFFMASK_WORDS; w++)
+		{
+			uint64		added = offmask[w] & ~dst[w];
+
+			dst[w] |= offmask[w];
+			br->ntids += pg_popcount64(added);
+		}
+	}
+	br->hot_blk = blk;
+	br->hot_page = rec;
 }
 
 void

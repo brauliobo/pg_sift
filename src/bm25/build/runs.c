@@ -34,7 +34,9 @@ typedef struct SegLimits
 static SegLimits
 seg_limits(Size budget)
 {
-	return (SegLimits) {sift_seg_postings(budget), SIFT_BLOB_MAX, SIFT_DICT_MAX};
+	bool		f21 = sift_bm25_f21_enabled();
+
+	return (SegLimits) {sift_seg_postings(budget), sift_blob_max(f21), sift_dict_max(f21)};
 }
 
 /* What the runs of a segment add up to, an upper bound of what the merged run takes */

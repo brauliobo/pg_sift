@@ -29,6 +29,7 @@ agg/hybrid/hybrid.c
 agg/hybrid/hybrid.h
 agg/hybrid/core.c
 agg/hybrid/core.h
+agg/hybrid/copart_plan.c
 agg/hybrid/exec_fold.c
 agg/hybrid/exec.c
 agg/hybrid/int.h
@@ -216,6 +217,8 @@ bm25/docdir.c
 bm25/estimate.c
 bm25/estimate.h
 bm25/facet/facet.c
+bm25/facet/f2_facet.c
+bm25/facet/f2_facet.h
 bm25/facet/rls.c
 bm25/facet/rls.h
 bm25/funcs.c

@@ -205,11 +205,28 @@ sift_match_keys_next(void *arg, SiftKey *key, float4 *score)
 	return true;
 }
 
+/* The next whole page of unscored matches from the iterator */
+bool
+sift_match_pages_next(void *arg, BlockNumber *blk, uint64 *offmask)
+{
+	SiftMatchKeys *mk = arg;
+
+	if (!sift_iter_next(mk->it, &mk->pm))
+		return false;
+	*blk = mk->pm.blk;
+	memcpy(offmask, mk->pm.offmask, sizeof(mk->pm.offmask));
+	return true;
+}
+
 static bool
 next_chunk(HybridState *st)
 {
 	if (st->matches.it)
-		return sift_hybrid_b_chunk(st->run, sift_match_keys_next, &st->matches, false);
+	{
+		if (sift_plan_recheck_needed(st->plan))
+			return sift_hybrid_b_chunk(st->run, sift_hybrid_next_candidate, st, false);
+		return sift_hybrid_b_chunk_pages(st->run, sift_match_pages_next, &st->matches);
+	}
 	return sift_hybrid_b_chunk(st->run, sift_hybrid_next_hit, st, st->scored);
 }
 
@@ -318,7 +335,7 @@ sift_hybrid_unscored_plan(HybridState *st)
 {
 	SiftPlan   *scored = st->plan;
 
-	st->plan = sift_plan_bind(st->ist, &st->bound_query, 1, 0);
+	st->plan = sift_plan_bind(st->ist, st->bound_queries, st->nqueries, 0);
 	if (sift_plan_recheck_needed(st->plan))
 		st->plan = scored;
 }
@@ -412,6 +429,22 @@ start_directed(HybridState *st)
 
 	if (!sift_hybrid_bind(st))
 	{
+		MemoryContextSwitchTo(old);
+		return;
+	}
+	if (st->par.sh != NULL)
+	{
+		st->dir = SIFT_HYB_BM25_TO_COL;
+		st->resolved = true;
+		st->point = false;
+		st->fetch_heap = !st->covered || !st->exact_quals;
+		st->store.exact_quals = st->exact_quals;
+		st->run = sift_hybrid_begin(st->cxt, SIFT_HYB_BM25_TO_COL, &st->store, (Size) work_mem * 1024 / 2, sift_hybrid_visible_only, st);
+		sift_hybrid_open_visibility(st);
+		sift_hybrid_set_batch_check(st->run, sift_hybrid_visible_batch);
+		st->matches.it = sift_iter_begin(st->plan);
+		st->matches.word = SIFT_OFFMASK_WORDS;
+		sift_iter_ranges(st->matches.it, sift_par_next_range, &st->par);
 		MemoryContextSwitchTo(old);
 		return;
 	}
@@ -691,6 +724,58 @@ hybrid_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	}
 }
 
+static void
+hybrid_prepare_shared(HybridState *st, int nworkers, bool rescan)
+{
+	uint32		nsb = ((uint64) sift_vis_nblocks(st->heap) + SIFT_SB_PAGES - 1) >> SIFT_SB_SHIFT;
+	MemoryContext tmp = sift_mem_allocset_create(CurrentMemoryContext, "sift hybrid par dir");
+	MemoryContext old = MemoryContextSwitchTo(tmp);
+	SiftIndexState *ist = sift_state_open(st->text_index, tmp);
+	Size		len = 0;
+	void	   *blob = sift_dir_export(ist->dir, &len);
+
+	if (rescan)
+		sift_par_reinit(st->par.sh, st->par.area, nworkers, nsb);
+	else
+		sift_par_init(st->par.sh, nworkers, nsb);
+	sift_par_set_bind(st->par.sh, st->par.area, blob, len);
+	sift_state_close(ist);
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(tmp);
+}
+
+static Size
+hybrid_estimate_dsm(CustomScanState *node, ParallelContext *pcxt)
+{
+	return sift_par_estimate(pcxt->nworkers);
+}
+
+static void
+hybrid_initialize_dsm(CustomScanState *node, ParallelContext *pcxt, void *coordinate)
+{
+	HybridState *st = (HybridState *) node;
+
+	st->par = (SiftPar) {.sh = coordinate,.area = node->ss.ps.state->es_query_dsa};
+	hybrid_prepare_shared(st, pcxt->nworkers, false);
+}
+
+static void
+hybrid_reinitialize_dsm(CustomScanState *node, ParallelContext *pcxt, void *coordinate)
+{
+	HybridState *st = (HybridState *) node;
+
+	st->par.area = node->ss.ps.state->es_query_dsa;
+	hybrid_prepare_shared(st, pcxt->nworkers, true);
+}
+
+static void
+hybrid_initialize_worker(CustomScanState *node, shm_toc *toc, void *coordinate)
+{
+	HybridState *st = (HybridState *) node;
+
+	st->par = (SiftPar) {.sh = coordinate,.area = node->ss.ps.state->es_query_dsa};
+}
+
 static const CustomExecMethods hybrid_exec_methods = {
 	.CustomName = "Sift Hybrid Scan",
 	.BeginCustomScan = hybrid_begin,
@@ -698,6 +783,10 @@ static const CustomExecMethods hybrid_exec_methods = {
 	.EndCustomScan = hybrid_end,
 	.ReScanCustomScan = hybrid_rescan,
 	.ExplainCustomScan = hybrid_explain,
+	.EstimateDSMCustomScan = hybrid_estimate_dsm,
+	.InitializeDSMCustomScan = hybrid_initialize_dsm,
+	.ReInitializeDSMCustomScan = hybrid_reinitialize_dsm,
+	.InitializeWorkerCustomScan = hybrid_initialize_worker,
 };
 
 static Node *
@@ -706,6 +795,7 @@ hybrid_create_state(CustomScan *cscan)
 	HybridState *st = (HybridState *) newNode(sizeof(HybridState), T_CustomScanState);
 
 	st->css.methods = &hybrid_exec_methods;
+	st->css.flags = cscan->flags;
 	return (Node *) st;
 }
 

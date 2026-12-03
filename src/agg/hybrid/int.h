@@ -50,6 +50,7 @@ typedef enum SiftHybridPriv
 	SIFT_HYBP_TIES,				/* the consumer is an incremental sort under a LIMIT of K rows (set once the plan is finished, planner_ties.c): A hands out the group tied with the K-th */
 	SIFT_HYBP_COVERED,			/* the store holds every column the query reads */
 	SIFT_HYBP_RESIDUAL,			/* a qual the store does not decide: no LIMIT is pushed into the ranked search */
+	SIFT_HYBP_NQUERIES,			/* number of ANDed @@> query expressions at the head of custom_exprs (default 1) */
 	SIFT_NHYBP
 } SiftHybridPriv;
 
@@ -62,6 +63,8 @@ typedef struct SiftMatchKeys
 } SiftMatchKeys;
 
 extern bool sift_match_keys_next(void *arg, SiftKey *key, float4 *score);
+/* The next whole page of unscored matches from a SiftMatchKeys iterator */
+extern bool sift_match_pages_next(void *arg, BlockNumber *blk, uint64 *offmask);
 /* The next match of a page in heap order, taken off the page from *word on (the next page starts at word 0) */
 extern bool sift_match_page_next(SiftPageMatch *pm, int *word, SiftKey *key);
 
@@ -69,6 +72,13 @@ extern PGDLLIMPORT const CustomScanMethods sift_hybrid_plan_methods;
 extern PGDLLIMPORT const CustomScanMethods sift_hybrid_agg_plan_methods;
 extern PGDLLIMPORT const CustomPathMethods sift_hybrid_path_methods;
 extern void sift_hybrid_semi_init(void);
+
+/* agg/hybrid/copart_plan.c: Format 2.1 co-partitioned hybrid planning (partitions, joins, parallel scans) */
+extern bool sift_hybrid_copart_shape_ok(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte, bool for_agg);
+extern bool sift_hybrid_copart_can_parallel(PlannerInfo *root, RelOptInfo *rel, bool disjunct, bool ranked, int64 k,
+											Expr *keyset, List *queries, List *quals, List *clauses);
+extern void sift_hybrid_copart_add_partial(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *text,
+										   const CustomPath *serial, double cost, double rows);
 
 /* The numbers of the estimate that go to the executor, in order: rows, granules, col_granules, heap_fetch, sel_col, limit, allvisfrac, heap_blocks */
 #define SIFT_NHYBE		8

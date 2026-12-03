@@ -11,6 +11,8 @@
 
 #define BATCH			1024
 #define IO_BUF			65536
+/* Format 2.1 LZ4-compressed temp run framing: each flushed chunk is [u32 raw_len][u32 comp_len][payload] */
+#define RUN_LZ4_MAGIC	0x53525A31U	/* "SRZ1" */
 
 /*
  * What a term takes of a segment, at most: a posting 8 bytes of its blob besides its position record, a
@@ -24,10 +26,13 @@ typedef struct RunIO
 {
 	BufFile    *file;
 	uint8	   *buf;
+	uint8	   *cbuf;			/* LZ4 compression/decompression staging buffer */
 	int			cap;			/* of buf when reading */
 	int			pos;
 	int			len;
-	uint64		off;			/* bytes written to the file when writing, before those in buf */
+	bool		lz4;			/* true when run uses LZ4 chunk framing */
+	uint64		off;			/* logical uncompressed bytes before buf (or raw file bytes when !lz4) */
+	uint64		phys_off;		/* physical BufFile byte offset of current chunk */
 	/* the samples of the terms of the run being written (see run_sample) */
 	uint8	   *smp;
 	Size		smp_len;
@@ -55,20 +60,35 @@ typedef struct Batch
 } Batch;
 
 extern SIFT_INTERNAL void io_flush(RunIO *io);
+extern SIFT_INTERNAL void io_init_write(RunIO *io, BufFile *file, bool compress);
+extern SIFT_INTERNAL void io_seek_phys(RunIO *io, uint64 phys_off);
+extern SIFT_INTERNAL uint8 io_refill(RunIO *io);
 
 static inline void
 io_put(RunIO *io, const void *p, int n)
 {
-	if (io->len + n > IO_BUF)
-		io_flush(io);
-	if (n > IO_BUF)
+	const uint8 *src = (const uint8 *) p;
+
+	while (n > 0)
 	{
-		BufFileWrite(io->file, p, n);
-		io->off += n;
-		return;
+		if (io->len == IO_BUF)
+			io_flush(io);
+		if (!io->lz4 && io->len == 0 && n > IO_BUF)
+		{
+			BufFileWrite(io->file, src, n);
+			io->off += n;
+			io->phys_off += n;
+			return;
+		}
+		{
+			int			take = Min(n, IO_BUF - io->len);
+
+			memcpy(io->buf + io->len, src, take);
+			io->len += take;
+			src += take;
+			n -= take;
+		}
 	}
-	memcpy(io->buf + io->len, p, n);
-	io->len += n;
 }
 
 static inline void

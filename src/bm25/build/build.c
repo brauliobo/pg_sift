@@ -351,12 +351,14 @@ segment_group_end(SiftRun **runs, int first, int nruns, Size budget)
 				dict = runs[first]->dict;
 	int			last = first + 1;
 
+	bool		f21 = sift_bm25_f21_enabled();
+
 	for (; last < nruns; last++)
 	{
 		df += runs[last]->maxdf;
 		blob += runs[last]->maxblob;
 		dict += runs[last]->dict;
-		if (df > sift_seg_postings(budget) || blob > SIFT_BLOB_MAX || dict > SIFT_DICT_MAX)
+		if (df > sift_seg_postings(budget) || blob > sift_blob_max(f21) || dict > sift_dict_max(f21))
 			break;
 	}
 	return last;

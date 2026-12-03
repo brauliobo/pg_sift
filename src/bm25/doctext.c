@@ -57,7 +57,11 @@ sift_doc_next(DocCursor *c)
 	{
 		const char *p;
 		const char *text;
+		const uint8 *pos = NULL;
 		uint64		key;
+		uint32		raw_nterms;
+		bool		has_pos;
+		Size		stride;
 
 		if (!tuplesort_getdatum(c->sort, true, false, &val, &isnull, NULL))
 			return false;
@@ -70,18 +74,35 @@ sift_doc_next(DocCursor *c)
 		c->key = key;
 		p += sizeof(key) + sizeof(uint32);
 		memcpy(&c->dl, p, sizeof(c->dl));
-		memcpy(&c->nterms, p += sizeof(c->dl), sizeof(c->nterms));
-		p += sizeof(c->nterms);
+		memcpy(&raw_nterms, p += sizeof(c->dl), sizeof(raw_nterms));
+		has_pos = (raw_nterms & PACK_FLAG_POS) != 0;
+		c->nterms = raw_nterms & ~PACK_FLAG_POS;
+		p += sizeof(raw_nterms);
 		if (c->nterms > c->maxterms)
 			c->terms = repalloc_huge(c->terms, (c->maxterms = c->nterms) * sizeof(SiftTermFreq));
-		text = p + c->nterms * PACK_TERM;
-		for (uint32 i = 0; i < c->nterms; i++, p += PACK_TERM)
+		stride = has_pos ? PACK_TERM_POS : PACK_TERM;
+		text = p + (Size) c->nterms * stride;
+		if (has_pos)
+		{
+			Size		tbytes = 0;
+
+			for (uint32 i = 0; i < c->nterms; i++)
+				tbytes += (uint8) p[i * stride];
+			pos = (const uint8 *) (text + tbytes);
+		}
+		for (uint32 i = 0; i < c->nterms; i++, p += stride)
 		{
 			uint32		hash;
+			uint16		plen = 0;
 
 			memcpy(&hash, p + 2, sizeof(hash));
-			c->terms[i] = (SiftTermFreq) {text, (uint8) p[0], (uint8) p[1], hash};
+			if (has_pos)
+				memcpy(&plen, p + 6, sizeof(plen));
+			c->terms[i] = (SiftTermFreq) {text, (uint8) p[0], (uint8) p[1], hash,
+										  plen > 0 ? pos : NULL, plen};
 			text += (uint8) p[0];
+			if (plen > 0)
+				pos += plen;
 		}
 		return true;
 	}

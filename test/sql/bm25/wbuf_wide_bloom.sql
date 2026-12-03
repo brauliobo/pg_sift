@@ -11,7 +11,7 @@ CREATE FUNCTION ww_doc(i int) RETURNS text LANGUAGE sql IMMUTABLE AS
 $$ SELECT 'common ' || (SELECT string_agg('t' || ((i * 7 + k * 13) % 4001), ' ') FROM generate_series(1, 120) k) || ' ' || (ARRAY['red', 'green', 'blue'])[1 + i % 3] $$;
 
 CREATE TABLE ww (id int, body text) WITH (autovacuum_enabled = false);
-CREATE INDEX ww_body ON ww USING sift (body);
+CREATE INDEX ww_body ON ww USING sift (body) WITH (write_buffer_limit = 6144);
 INSERT INTO ww SELECT i, ww_doc(i) FROM generate_series(1, 2100) i;
 
 SET sift.test_wbuf_narrow = on;

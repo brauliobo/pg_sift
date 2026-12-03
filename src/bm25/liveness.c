@@ -28,8 +28,13 @@ live2(SiftSegment *seg)
 	l = seg_live(seg);
 	l2 = MemoryContextAllocZero(seg->mcxt, sizeof(Live2));
 	sift_live2_header(&l, &l2->h);
-	if ((seg->fmt >= SIFT_SEGFMT_FIELDLIVE) != (sift_live2_dirty_start(&l2->h) != sizeof(l2->h)))
-		corrupt(seg, "The liveness field sums do not match segment format %u.", seg->fmt);
+	{
+		bool		has_fl = (seg->fmt >= SIFT_SEGFMT_FIELDLIVE && seg->fmt < SIFT_SEGFMT_F21) ||
+			(seg->fmt >= SIFT_SEGFMT_F21 && sift_seg_nfields(seg) > 0);
+
+		if (has_fl != (sift_live2_dirty_start(&l2->h) != sizeof(l2->h)))
+			corrupt(seg, "The liveness field sums do not match segment format %u.", seg->fmt);
+	}
 	seg->l2 = l2;
 	return l2;
 }

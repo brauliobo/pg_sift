@@ -140,7 +140,8 @@ term_bases(RkTerm *t)
 	t->based = true;
 	t->tf_whole = false;
 	t->nblk_tf = 0;
-	if ((t->all_tf1 = sift_post_group_all_tf1(t->gc)))
+	t->all_tf1 = sift_post_group_all_tf1(t->gc);
+	if (t->all_tf1 && !sift_post_has_bmw128(t->gc))
 		return;
 	for (int b = 0; b < SIFT_BLKS_PER_SB; b++)
 	{
@@ -234,6 +235,27 @@ term_bound_at(const RkTerm *t, uint32 gid)
  * never decides a selected score (the leaf takes the max over its terms), so
  * it is not scored. False when no term can.
  */
+static inline float4
+term_block_ub(const SiftPlan *p, const RankSeg *rs, int leaf, RkTerm *t, int b)
+{
+	float4		v = t->ubw * (float4) t->bb->blk_bound[b];
+
+	if (sift_post_has_bmw128(t->gc))
+	{
+		const SiftBm25 *bm = (p->leaves[leaf].field && p->fscored && sift_seg_nfields(p->seg[rs->s]) > 0) ?
+			&p->bmf[p->leaves[leaf].field - 1] : &p->bm;
+		float4		bmw_ub;
+
+		if (!t->based)
+			term_bases(t);
+		bmw_ub = sift_post_bmw128_ub(t->gc, t->g->base + t->base[b], t->g->base + t->base[b + 1],
+									 bm->k1, bm->b, bm->avgdl, t->w);
+		if (bmw_ub >= 0.0f && bmw_ub < v)
+			v = bmw_ub;
+	}
+	return v;
+}
+
 bool
 block_terms(SiftPlan *p, RankSeg *rs, int b, float4 theta, float4 *ub)
 {
@@ -246,7 +268,12 @@ block_terms(SiftPlan *p, RankSeg *rs, int b, float4 theta, float4 *ub)
 		{
 			t[j].act = term_has(&t[j], b);
 			if (t[j].act)
-				ub[i] = Max(ub[i], t[j].ubw * (float4) t[j].bb->blk_bound[b]);
+			{
+				t[j].blk_ub = term_block_ub(p, rs, i, &t[j], b);
+				ub[i] = Max(ub[i], t[j].blk_ub);
+			}
+			else
+				t[j].blk_ub = 0;
 		}
 	}
 	double		total = 0,
@@ -263,7 +290,7 @@ block_terms(SiftPlan *p, RankSeg *rs, int b, float4 theta, float4 *ub)
 
 		for (int j = 0; p->leaves[i].scoring && p->leaves[i].nterms[rs->s] > 1 && j < p->leaves[i].nterms[rs->s]; j++)
 		{
-			float4		v = t[j].ubw * (float4) (t[j].act ? t[j].bb->blk_bound[b] : 0);
+			float4		v = t[j].act ? t[j].blk_ub : 0;
 
 			t[j].act = t[j].act && (v >= ub[i] || (other + (double) v) * slack > (double) theta);
 		}
@@ -294,7 +321,7 @@ block_live(SiftPlan *p, RankSeg *rs, int b, float4 theta)
 
 			if (!term_in_block(&t[0], b))
 				continue;
-			v = t[0].ubw * (float4) t[0].bb->blk_bound[b];
+			v = t[0].blk_ub;
 			for (uint32 m = t[0].g->pages[b / 4] >> ((b % 4) * 16) & 0xffff; m; m &= m - 1)
 				pub[pg_rightmost_one_pos32(m)] += v;
 			continue;
@@ -305,7 +332,7 @@ block_live(SiftPlan *p, RankSeg *rs, int b, float4 theta)
 
 			if (!term_in_block(&t[j], b))
 				continue;
-			v = t[j].ubw * (float4) t[j].bb->blk_bound[b];
+			v = t[j].blk_ub;
 			for (uint32 m = t[j].g->pages[b / 4] >> ((b % 4) * 16) & 0xffff; m; m &= m - 1)
 			{
 				int			pg = pg_rightmost_one_pos32(m);

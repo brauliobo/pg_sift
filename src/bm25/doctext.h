@@ -15,6 +15,8 @@
 #include "bm25/wbuf.h"
 
 #define PACK_TERM	(2 + sizeof(uint32))
+#define PACK_TERM_POS	(2 + sizeof(uint32) + sizeof(uint16))
+#define PACK_FLAG_POS	0x80000000U	/* high bit of packed nterms: term entries include uint16 poslen + pos bytes */
 
 typedef struct DocCursor
 {
