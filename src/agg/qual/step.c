@@ -220,6 +220,8 @@ chain_step(StepCtx *c, const Node *n)
 	inner = chain_step(c, arg);
 	if (inner == 0)
 		return 0;
+	if (exprType(arg) == TIMESTAMPTZOID && c->clock != (instant ? CLOCK_INSTANT : CLOCK_SESSION))
+		return inner;
 	call_step(arg, &arg, &inner_bin, &conv);
 	return bin || inner_bin ? inner : Max(inner, own);
 }

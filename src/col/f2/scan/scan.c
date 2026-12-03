@@ -650,7 +650,7 @@ part_offered(F2Scan *s, const SiftPartitionEntry *e, const SiftPartDesc *d, cons
 	s->part = d;
 	s->tids_unneeded = false;
 	answered = s->part_sink != NULL && s->npreds == 0 &&
-		sift_f2_call_part_sink(s, d, px == NULL && s->bridge == NULL && d->dv_blk == InvalidBlockNumber && !patched, &s->tids_unneeded);
+		sift_f2_call_part_sink(s, d, sift_f2_scan_whole_parts(s) && px == NULL && d->dv_blk == InvalidBlockNumber && !patched, &s->tids_unneeded);
 	s->tids_unneeded &= !patched;
 	return answered;
 }

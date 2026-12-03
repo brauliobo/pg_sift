@@ -24,12 +24,6 @@ nan_cell(const ColView *cv, int r)
 	return cv->tag != NULL && cv->tag[r] != 0;
 }
 
-static Datum
-nan_numeric(void)
-{
-	return DirectFunctionCall3(numeric_in, CStringGetDatum("NaN"), ObjectIdGetDatum(InvalidOid), Int32GetDatum(-1));
-}
-
 static SiftColValue
 leaf_value(const ColView *cv, int r)
 {
@@ -64,7 +58,7 @@ sift_f2_index_datum(const SiftColDef *def, Oid typid, int16 typlen, bool typbyva
 	{
 		if (def->type != SIFT_COLT_NUMERIC || !nan_cell(head, r))
 			return false;
-		*d = nan_numeric();
+		*d = sift_col_nan_numeric();
 		return true;
 	}
 	*d = sift_col_values_datum(def, typid, typlen, typbyval, v, cx);
@@ -96,7 +90,7 @@ table_datum(const AggCol *c, const ColView *cv, int r, MemoryContext cx, Datum *
 	{
 		if (c->typid != NUMERICOID || !nan_cell(cv, r))
 			return false;
-		*d = nan_numeric();
+		*d = sift_col_nan_numeric();
 		return true;
 	}
 	switch (cv->kind)

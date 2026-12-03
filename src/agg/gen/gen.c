@@ -37,14 +37,9 @@
 #include "agg/osa/ship.h"
 #include "agg/osa/mode.h"
 #include "agg/osa/osa.h"
+#include "col/api/rel.h"
 
 /* ---- the argument values ---- */
-
-static Datum
-nan_numeric(void)
-{
-	return DirectFunctionCall3(numeric_in, CStringGetDatum("NaN"), ObjectIdGetDatum(InvalidOid), Int32GetDatum(-1));
-}
 
 static Datum
 int_vec_datum(const AggGenArg *a, int scale, const SiftVec *v, uint16 r)
@@ -63,7 +58,7 @@ vec_datum(const AggGenArg *a, int scale, const SiftVec *v, uint16 r, bool *isnul
 	if (*isnull)
 	{
 		*isnull = !acc_nan_row(v, r);
-		return *isnull ? (Datum) 0 : nan_numeric();
+		return *isnull ? (Datum) 0 : sift_col_nan_numeric();
 	}
 	switch (v->type)
 	{
