@@ -334,6 +334,7 @@ sift_f2_key_plan(const SiftF2Rel *f, const SiftColDef *cols, const SiftColPred *
 		const SiftColPred *p = &preds[i];
 		int			col = -1,
 					op = key_op(p->op);
+		bool		nan = f->hints[p->col] == SIFT_CHINT_NUM64 && sift_f2_nan_passes(p->op);
 
 		for (int k = 0; k < spec.ncols; k++)
 			if (f->key_cols[k] == p->col)
@@ -342,7 +343,7 @@ sift_f2_key_plan(const SiftF2Rel *f, const SiftColDef *cols, const SiftColPred *
 			continue;
 		for (int j = 0; j < p->nvals; j++)
 			vals[nvals + j] = key_val(spec.cols[col].kind, &p->vals[j]);
-		kp[nkp++] = (SiftKeyPred) {.col = col,.op = op,.nvals = p->nvals,.vals = &vals[nvals]};
+		kp[nkp++] = (SiftKeyPred) {.col = col,.op = op,.nan = nan,.nvals = p->nvals,.vals = &vals[nvals]};
 		nvals += p->nvals;
 	}
 	if (keys->n_in_vals > 0)

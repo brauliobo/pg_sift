@@ -36,8 +36,8 @@ lead_empty(LeadRange *r)
 	r->ints_only = true;
 }
 
-static bool
-nan_passes(SiftColOp op)
+bool
+sift_f2_nan_passes(SiftColOp op)
 {
 	return op == SIFT_COLOP_GT || op == SIFT_COLOP_GE || op == SIFT_COLOP_NOTNULL;
 }
@@ -95,7 +95,7 @@ lead_narrow(LeadRange *r, const SiftColPred *p)
 			return;
 	}
 	r->ints_only = true;
-	r->nan &= nan_passes(p->op);
+	r->nan &= sift_f2_nan_passes(p->op);
 }
 
 /* The bound that has the lead component alone: the integer or the NULL as the lead column is ordered (flags), or the least bound above all such */
