@@ -480,7 +480,8 @@ void
 sift_tbl_f2_ddl_before(Relation rel, AlterTableStmt *stmt)
 {
 	SiftF2Store *store = sift_f2_store_open(rel);
-	bool		fence = false;
+	bool		fence = false,
+				fold = false;
 	ListCell   *lc;
 
 	foreach(lc, stmt->cmds)
@@ -504,8 +505,7 @@ sift_tbl_f2_ddl_before(Relation rel, AlterTableStmt *stmt)
 			case AT_AlterColumnType:
 				if (!is_time_type(getBaseType(typenameTypeId(NULL, castNode(ColumnDef, cmd->def)->typeName))))
 					check_ttl_column(rel, cmd->name, "change the type of");
-				sift_tbl_f2_fold_col_deltas(rel);
-				fence = true;
+				fold = fence = true;
 				break;
 			case AT_AddColumn:
 			case AT_SetTableSpace:
@@ -517,6 +517,8 @@ sift_tbl_f2_ddl_before(Relation rel, AlterTableStmt *stmt)
 				break;
 		}
 	}
+	if (fold)
+		sift_tbl_f2_fold_col_deltas(rel);
 	if (fence)
 		sift_tbl_f2_ddl_prepare(rel);
 }

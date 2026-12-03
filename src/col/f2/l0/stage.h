@@ -11,6 +11,7 @@
 
 #include "core/host.h"
 
+#include "access/xact.h"
 #include "nodes/bitmapset.h"
 
 #include "col/f2/l0/slab.h"
@@ -61,6 +62,21 @@ typedef enum SiftStageEvent
 	SIFT_STAGE_SUB_COMMIT,
 	SIFT_STAGE_FREE
 } SiftStageEvent;
+
+/* Who stages a row or a delete: the (sub)transaction that made it, its command, and the subtransaction whose rollback takes it back */
+typedef struct SiftStageBy
+{
+	TransactionId xid;
+	CommandId	cid;
+	SubTransactionId sub;
+} SiftStageBy;
+
+/* The current subtransaction stages it under xid (FrozenTransactionId: a frozen row) and the command */
+static inline SiftStageBy
+sift_stage_by(TransactionId xid, CommandId cid)
+{
+	return (SiftStageBy) {.xid = xid,.cid = cid,.sub = GetCurrentSubTransactionId()};
+}
 
 struct SiftTxnStage;
 struct SiftCdRemapCache;
@@ -124,18 +140,18 @@ extern uint64 sift_stage_bulk_budget(void);
 extern void sift_stage_host_staged(SiftTxnStage *st, uint64 bytes);
 
 /* Stages a row: routed to its partition by key (the 40 bytes of core/range.h); flushes the stage when it is over work_mem (a bulk stage: see above) */
-extern void sift_stage_add(Relation rel, SiftTxnStage *st, const uint8 *key, uint64 tid, uint32 xmin, uint32 cmin, const SiftCell *cells, const SiftCell *const *elem);
+extern void sift_stage_add(Relation rel, SiftTxnStage *st, const uint8 *key, uint64 tid, SiftStageBy by, const SiftCell *cells, const SiftCell *const *elem);
 
 /* n rows staged as sift_stage_add does each: keys[i] and tids[i] of the row whose spec.ncols cells are the i-th group of cells (no elements) */
-extern void sift_stage_add_batch(Relation rel, SiftTxnStage *st, int n, const uint8 (*keys)[SIFT_BOUND_BYTES], const uint64 *tids, uint32 xmin, uint32 cmin, const SiftCell *cells,
+extern void sift_stage_add_batch(Relation rel, SiftTxnStage *st, int n, const uint8 (*keys)[SIFT_BOUND_BYTES], const uint64 *tids, SiftStageBy by, const SiftCell *cells,
 								const SiftCell *const *elem);
 
 /*
  * Stages the delete of a row of the index (track_changes): held in memory until the transaction is about to commit, when the deletes are written for the partitions after the rows
- * (col/delete.h) under the transaction's own xid and the command cid that deleted: a delete the transaction rolls back, or one of an aborted subtransaction, was never written. A transaction that stages more than
+ * (col/delete.h) under the (sub)transaction and the command that deleted (by): a delete the transaction rolls back, or one of an aborted subtransaction, was never written. A transaction that stages more than
  * half of work_mem of them writes them as it goes, each under the xid of the (sub)transaction that deleted: the rows of a statement are not held in memory.
  */
-extern void sift_stage_delete(SiftTxnStage *st, const uint8 *key, uint64 tid, CommandId cid);
+extern void sift_stage_delete(SiftTxnStage *st, const uint8 *key, uint64 tid, SiftStageBy by);
 
 /* The delete of a row whose speculative insertion was undone after the stage wrote it: dead to every snapshot at once, even a dirty one (xmax FrozenTransactionId) */
 extern void sift_stage_delete_spec_abort(SiftTxnStage *st, const uint8 *key, uint64 tid);
@@ -144,7 +160,7 @@ extern void sift_stage_delete_spec_abort(SiftTxnStage *st, const uint8 *key, uin
 extern bool sift_stage_cancel_insert(SiftTxnStage *st, uint64 tid);
 
 /* The delete of the version an UPDATE replaced: written as the pair of SIFT_PD_TID_UPDATED and SIFT_PD_TID_SUCC (col/pend_del.h) that tells a transaction waiting for the row where it went */
-extern void sift_stage_delete_update(SiftTxnStage *st, const uint8 *key, uint64 old_tid, uint64 new_tid, CommandId cid);
+extern void sift_stage_delete_update(SiftTxnStage *st, const uint8 *key, uint64 old_tid, uint64 new_tid, SiftStageBy by);
 
 /* The delete of the address the transaction still holds in memory (not one it has written): true with who deleted it, when, and the version that replaced it */
 extern bool sift_stage_find_delete(Relation rel, uint64 tid, TransactionId *xmax, CommandId *cmax, bool *has_succ, uint64 *succ);

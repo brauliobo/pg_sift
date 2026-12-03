@@ -418,7 +418,7 @@ sift_test_f2_stage(PG_FUNCTION_ARGS)
 		c[0].i = k;
 		c[1] = (SiftCell) {.s = s,.slen = strlen(s)};
 		f2t_key(k, key);
-		sift_stage_add(rel, st, key, f2t_tid(tid_base, i), xmin, 0, c, NULL);
+		sift_stage_add(rel, st, key, f2t_tid(tid_base, i), sift_stage_by(xmin, 0), c, NULL);
 	}
 	index_close(rel, NoLock);
 	PG_RETURN_VOID();

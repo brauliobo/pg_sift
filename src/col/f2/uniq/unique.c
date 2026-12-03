@@ -521,7 +521,7 @@ sift_f2_unique_insert(Relation index, Relation heap, Datum *values, bool *isnull
 	if (key_has_null(k, isnull) && !k->nulls_not_distinct)
 	{
 		if (write)
-			sift_f2_stage_row(index, values, isnull, heap_tid, GetCurrentTransactionId(), GetCurrentCommandId(true));
+			sift_f2_stage_row(index, values, isnull, heap_tid, sift_stage_by(GetCurrentTransactionId(), GetCurrentCommandId(true)));
 		return true;
 	}
 	hash = key_hash(k, values, isnull);
@@ -548,7 +548,7 @@ sift_f2_unique_insert(Relation index, Relation heap, Datum *values, bool *isnull
 				spilled = true;
 				continue;
 			}
-			sift_f2_stage_row(index, values, isnull, heap_tid, GetCurrentTransactionId(), GetCurrentCommandId(true));
+			sift_f2_stage_row(index, values, isnull, heap_tid, sift_stage_by(GetCurrentTransactionId(), GetCurrentCommandId(true)));
 			if (!reserved)
 			{
 				/* no entry holds the key: the row is published by a flush, with no lock, and the key is looked for again past it, so that a writer that took it meanwhile is found */

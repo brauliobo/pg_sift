@@ -105,7 +105,7 @@ extern SiftRowLockResult sift_tbl_rowlock_acquire(Relation rel, uint64 tid, uint
 extern void sift_tbl_rowlock_lower(Relation rel, uint64 tid, int prev_mode);
 
 /* The row is updated to new_tid (or deleted, or moved to another partition) by the current transaction: the entry keeps it until the transaction ends */
-extern void sift_tbl_rowlock_mark_updated(Relation rel, uint64 old_tid, uint64 new_tid, CommandId cid, bool deleted, bool moved_partition);
+extern void sift_tbl_rowlock_mark_updated(Relation rel, uint64 old_tid, uint64 new_tid, TransactionId xid, CommandId cid, bool deleted, bool moved_partition);
 
 /* The row is changed in place by a column delta of the current transaction: the entry keeps its address, the writer and the delta count */
 extern void sift_tbl_rowlock_mark_col_delta(Relation rel, uint64 tid, CommandId cid);
@@ -123,7 +123,8 @@ extern SiftRowLockPeek sift_tbl_rowlock_peek(Relation rel, uint64 tid);
 /* VACUUM FREEZE: the xmax a lock left on the rows of the relation is cleared */
 extern void sift_tbl_rowlock_clear_lockers(Relation rel);
 extern bool sift_tbl_rowlock_set_staged(Relation rel, uint64 tid, uint32 token);
-extern bool sift_tbl_rowlock_set_staged_range(Relation rel, uint64 lo, uint64 hi);
+/* The rows lo..hi the (sub)transaction xid staged and has not written: a unique check of another transaction waits for it */
+extern bool sift_tbl_rowlock_set_staged_range(Relation rel, uint64 lo, uint64 hi, TransactionId xid);
 extern uint32 sift_tbl_rowlock_speculative_token(Relation rel, uint64 tid);
 
 /* The speculative insert of the row ended (table/f2/spec.h): true when a probe asked for the stage that holds it to be written; the stage was written; what a dirty probe of an address no part holds learns */

@@ -30,6 +30,7 @@
 #include "table/f2/col_delta/io.h"
 #include "table/f2/gcache.h"
 #include "table/f2/lock/rowlock.h"
+#include "table/f2/row/state.h"
 #include "table/f2/slot.h"
 #include "table/f2/tbl.h"
 
@@ -144,16 +145,12 @@ fallback_slot(uint64 orig, uint32 mask)
 }
 
 static uint64
-fallback_cur_tid(const FallbackTidMap *m, uint64 orig, bool *moved)
+fallback_cur_tid(const FallbackTidMap *m, uint64 orig)
 {
 	if (m->n > 0)
 		for (uint32 i = fallback_slot(orig, m->mask); m->slots[i].used; i = (i + 1) & m->mask)
 			if (m->slots[i].orig == orig)
-			{
-				*moved = true;
 				return m->slots[i].cur;
-			}
-	*moved = false;
 	return orig;
 }
 
@@ -224,7 +221,11 @@ fallback_key(SiftF2Store *store, TupleTableSlot *slot, uint64 tid, uint8 *key)
 	pfree(cells);
 }
 
-/* Replays the staged records of a table as an update by delete and reinsert of each row, under the command of the record, when the chain reached SIFT_COL_DELTA_MAX_PAGES concurrently */
+/*
+ * Replays the staged records of a table as an update by delete and reinsert of each row when the chain reached SIFT_COL_DELTA_MAX_PAGES concurrently, under the (sub)transaction, the command
+ * and the subtransaction of the record: a rollback to a savepoint drops what the subtransaction staged and no more. A row is read where it is now, a micro-slab included (an earlier record of
+ * the run moved it there), and a row the transaction deleted since keeps its delete.
+ */
 static void
 table_fallback(Relation rel, SiftF2Store *store, const SiftColDeltaStage *cd, const int *ord, int lo, int hi)
 {
@@ -248,7 +249,7 @@ table_fallback(Relation rel, SiftF2Store *store, const SiftColDeltaStage *cd, co
 		uint64		orig_tid,
 					cur_tid,
 					new_tid;
-		bool		moved = false;
+		SiftStageBy by;
 		SiftF2Loc	loc;
 		MemoryContext old;
 		const uint8 *p,
@@ -261,12 +262,16 @@ table_fallback(Relation rel, SiftF2Store *store, const SiftColDeltaStage *cd, co
 			continue;
 		CHECK_FOR_INTERRUPTS();
 		memcpy(&h, it->rec, sizeof(h));
+		by = (SiftStageBy) {.xid = h.xmin,.cid = h.cid,.sub = it->subxid};
 		orig_tid = sift_col_delta_hdr_tid(&h);
-		cur_tid = fallback_cur_tid(&remapped, orig_tid, &moved);
-		if (moved)
-			sift_stage_flush(rel);
-		if (!sift_f2_locate_published(rel, store, cur_tid, &loc))
+		cur_tid = fallback_cur_tid(&remapped, orig_tid);
+		if (!sift_f2_locate_cached_read(rel, store, cur_tid, &loc))
 			continue;
+		if (TransactionIdIsCurrentTransactionId(sift_row_state_at(rel, cur_tid, &loc).xmax))
+		{
+			sift_f2_gbuf_unref(loc.gb);
+			continue;
+		}
 		old = MemoryContextSwitchTo(rowcx);
 		sift_tbl_f2_store_locked_row(rel, store, &loc, f2slot);
 		slot_getallattrs(f2slot);
@@ -307,10 +312,10 @@ table_fallback(Relation rel, SiftF2Store *store, const SiftColDeltaStage *cd, co
 		sift_tbl_f2_tid_next(rel, store, &new_ip);
 		new_tid = sift_tbl_tid_pack(&new_ip);
 		sift_f2_store_pack_row(rel, store, rowcx, &new_ip, vslot->tts_values, vslot->tts_isnull, true, cells, elem, new_key);
-		sift_stage_add(rel, st, new_key, new_tid, h.xmin, h.cid, cells, (const SiftCell *const *) elem);
-		sift_stage_delete_update(st, old_key, cur_tid, new_tid, h.cid);
-		sift_tbl_f2_record_update(rel, cur_tid, new_tid, h.cid);
-		if (sift_tbl_extra(store)->has_unique && !sift_tbl_rowlock_set_staged_range(rel, new_tid, new_tid))
+		sift_stage_add(rel, st, new_key, new_tid, by, cells, (const SiftCell *const *) elem);
+		sift_stage_delete_update(st, old_key, cur_tid, new_tid, by);
+		sift_tbl_f2_record_update(rel, cur_tid, new_tid, by.xid, by.cid);
+		if (sift_tbl_extra(store)->has_unique && !sift_tbl_rowlock_set_staged_range(rel, new_tid, new_tid, by.xid))
 			sift_stage_flush(rel);
 		vslot->tts_tid = new_ip;
 		vslot->tts_tableOid = RelationGetRelid(rel);

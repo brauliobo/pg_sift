@@ -1,6 +1,6 @@
 /*
  * col/f2/col_delta/fallback.c - the records of a sift_col index that its chain had no room for (SIFT_COL_DELTA_MAX_PAGES): each becomes what track_changes stages without a chain, a
- * tombstone of the entry at the old address and a new entry for the heap tuple at the new one, under the transaction and the command of the record.
+ * tombstone of the entry at the old address and a new entry for the heap tuple at the new one, under the (sub)transaction, the command and the subtransaction of the record.
  */
 #include "postgres.h"
 
@@ -57,6 +57,7 @@ sift_cdi_fallback(Relation index, const SiftColDeltaStage *cd, const int *ord, i
 	{
 		const uint8 *rec = cd->items[ord[k]].rec;
 		SiftColDeltaEntryHdr h;
+		SiftStageBy by;
 		ItemPointerData old_ip,
 					new_ip;
 		Datum		values[INDEX_MAX_KEYS];
@@ -68,14 +69,15 @@ sift_cdi_fallback(Relation index, const SiftColDeltaStage *cd, const int *ord, i
 			continue;
 		CHECK_FOR_INTERRUPTS();
 		memcpy(&h, rec, sizeof(h));
+		by = (SiftStageBy) {.xid = h.xmin,.cid = h.cid,.sub = cd->items[ord[k]].subxid};
 		sift_tbl_tid_unpack(&old_ip, sift_col_delta_hdr_tid(&h));
 		sift_tbl_tid_unpack(&new_ip, record_new_tid(index, rec));
 		fetched = table_tuple_fetch_row_version(heap, &new_ip, SnapshotAny, slot);
 		SIFT_INVARIANT(fetched, "the new version of a row the transaction updated is in the heap of \"%s\"", RelationGetRelationName(index));
 		FormIndexDatum(info, slot, estate, values, isnull);
 		sift_f2_key_of(sift_col_rel(index), f, cells, &old_ip, values, isnull, old_key);
-		sift_f2_stage_row(index, values, isnull, &new_ip, h.xmin, h.cid);
-		sift_stage_delete(st, old_key, sift_col_delta_hdr_tid(&h), h.cid);
+		sift_f2_stage_row(index, values, isnull, &new_ip, by);
+		sift_stage_delete(st, old_key, sift_col_delta_hdr_tid(&h), by);
 		ExecClearTuple(slot);
 		ResetExprContext(econtext);
 	}
