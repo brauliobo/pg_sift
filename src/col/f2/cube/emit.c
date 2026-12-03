@@ -246,45 +246,77 @@ sift_emit_end_section(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec,
 	dir[(*nsec)++].len = out->len - start;
 }
 
+#define L0_EMIT_BATCH 256
+
+static uint32
+l0_read_batch(const SiftEmit *em, uint32 pos, SiftScopeL0SliceEntry *buf, uint32 cap)
+{
+	uint32		take = Min(cap, em->l0_nentries - pos);
+
+	if (em->l0_entries != NULL)
+		memcpy(buf, em->l0_entries + pos, (Size) take * sizeof(*buf));
+	else
+		sift_scope_bytes_read(&em->l0_entries_sec, (uint64) pos * sizeof(*buf), (uint64) take * sizeof(*buf), buf);
+	return take;
+}
+
 void
 sift_emit_l0_section(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec, const SiftEmit *em, bool *off64)
 {
 	uint64		s = sift_emit_begin_section(out, dir, nsec, SEC_SCOPE_L0_SLICE);
 	bool		use64 = em->l0.len > UINT32_MAX;
-	uint32	   *hi = NULL;
 	uint64		cur = 0;
 
-	if (use64 && em->l0_nentries > 0)
-		/* check-memory: allow 4-byte high-offset table follows level-0 slice entries only past 4 GiB */
-		hi = MemoryContextAllocHuge(CurrentMemoryContext, (Size) em->l0_nentries * sizeof(uint32));
-	for (uint32 i = 0; i < em->l0_nentries; i++)
-	{
-		if (em->l0_entries[i].cube_len > 0)
-		{
-			uint64		off = use64 ? cur + (uint32) (em->l0_entries[i].cube_off - (uint32) cur) : (uint64) em->l0_entries[i].cube_off;
-
-			SIFT_INVARIANT(sift_scope_bytes_fit(&em->l0, off, em->l0_entries[i].cube_len),
-						   "scope object: level-0 slice outside pool");
-			if (use64)
-				hi[i] = (uint32) (off >> 32);
-			cur = off + em->l0_entries[i].cube_len;
-		}
-		else if (use64)
-			hi[i] = (uint32) (cur >> 32);
-	}
 	sift_scope_stream_range(out, &em->l0, 0, em->l0.len);
 	sift_scope_write_pad(out);
-	if (em->l0_nentries > 0)
-		sift_scope_write(out, (char *) em->l0_entries, (uint64) em->l0_nentries * sizeof(SiftScopeL0SliceEntry));
+	for (uint32 pos = 0; pos < em->l0_nentries;)
+	{
+		SiftScopeL0SliceEntry batch[L0_EMIT_BATCH];
+		uint32		take = l0_read_batch(em, pos, batch, L0_EMIT_BATCH);
+
+		CHECK_FOR_INTERRUPTS();
+		for (uint32 i = 0; i < take; i++)
+		{
+			if (batch[i].cube_len > 0)
+			{
+				uint64		off = use64 ? cur + (uint32) (batch[i].cube_off - (uint32) cur) : (uint64) batch[i].cube_off;
+
+				SIFT_INVARIANT(sift_scope_bytes_fit(&em->l0, off, batch[i].cube_len),
+							   "scope object: level-0 slice outside pool");
+				cur = off + batch[i].cube_len;
+			}
+		}
+		sift_scope_write(out, (char *) batch, (uint64) take * sizeof(SiftScopeL0SliceEntry));
+		pos += take;
+	}
 	if (use64)
 	{
-		if (em->l0_nentries > 0)
-			sift_scope_write(out, (char *) hi, (uint64) em->l0_nentries * sizeof(uint32));
+		cur = 0;
+		for (uint32 pos = 0; pos < em->l0_nentries;)
+		{
+			SiftScopeL0SliceEntry batch[L0_EMIT_BATCH];
+			uint32		hi[L0_EMIT_BATCH];
+			uint32		take = l0_read_batch(em, pos, batch, L0_EMIT_BATCH);
+
+			CHECK_FOR_INTERRUPTS();
+			for (uint32 i = 0; i < take; i++)
+			{
+				if (batch[i].cube_len > 0)
+				{
+					uint64		off = cur + (uint32) (batch[i].cube_off - (uint32) cur);
+
+					hi[i] = (uint32) (off >> 32);
+					cur = off + batch[i].cube_len;
+				}
+				else
+					hi[i] = (uint32) (cur >> 32);
+			}
+			sift_scope_write(out, (char *) hi, (uint64) take * sizeof(uint32));
+			pos += take;
+		}
 		if (off64 != NULL)
 			*off64 = true;
 	}
-	if (hi != NULL)
-		pfree(hi);
 	{
 		uint32		f[2] = {em->l0_nentries, use64 ? SIFT_SEC_FOOTER_OFF64 : 0};
 

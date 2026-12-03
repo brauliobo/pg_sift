@@ -154,6 +154,7 @@ extern void tw_check_route(TCheck *t, const TWorld *w, const SiftScopeMeta *m, c
 extern uint32 tw_world_homes(const TWorld *w, SiftEntHome **out);
 extern void tw_open(TCheck *t, const StringInfoData *obj, SiftScopeMeta *m);
 extern void tw_free(TWorld *w);
+extern void scope_scenario_stream_merge(TCheck *t);
 
 #define OUTL(t, ...)	do { appendStringInfo(&(t)->out, __VA_ARGS__); appendStringInfoChar(&(t)->out, '\n'); } while (0)
 
