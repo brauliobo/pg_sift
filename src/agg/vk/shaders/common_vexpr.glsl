@@ -205,7 +205,7 @@ void vm_op(uint ob, uint i, uint dtrow, uint row)
 	else if (op == VOP_ADD || op == VOP_SUB || op == VOP_MUL || op == VOP_DIV)
 	{
 		int64_t x = R[a], y = (fl & 1u) != 0u ? imm : R[b];
-		bool ok = rvalid(a) && ((fl & 1u) != 0u || rvalid(b));
+		bool ok = rvalid(a) && ((fl & 1u) != 0u || rvalid(b)), check = lv && ok;
 		int64_t r = 0l;
 
 		if (ty == GT_F64)
@@ -213,15 +213,15 @@ void vm_op(uint ob, uint i, uint dtrow, uint row)
 			double p = dbl(x), q = dbl(y), z = 0.0lf;
 			if (op == VOP_DIV && q == 0.0lf)
 			{
-				if (lv)
+				if (check)
 					verr(VE_DIV0, i);
 			}
 			else
 			{
 				z = op == VOP_ADD ? p + q : op == VOP_SUB ? p - q : op == VOP_MUL ? p * q : p / q;
-				if (lv && isinf(z) && !isinf(p) && !isinf(q))
+				if (check && isinf(z) && !isinf(p) && !isinf(q))
 					verr(VE_FLOAT_OVF, i);
-				if (lv && (op == VOP_MUL || op == VOP_DIV) && z == 0.0lf && p != 0.0lf && (op == VOP_DIV || q != 0.0lf))
+				if (check && (op == VOP_MUL || op == VOP_DIV) && z == 0.0lf && p != 0.0lf && (op == VOP_DIV || q != 0.0lf))
 					verr(VE_FLOAT_UNF, i);
 			}
 			r = bitsd(z);
@@ -246,7 +246,7 @@ void vm_op(uint ob, uint i, uint dtrow, uint row)
 			}
 			else if (y == 0l)
 			{
-				if (lv)
+				if (check)
 					verr(VE_DIV0, i);
 			}
 			else if (y == -1l && x == I64_MIN)
@@ -255,7 +255,7 @@ void vm_op(uint ob, uint i, uint dtrow, uint row)
 				r = x / y;
 			if (ty == GT_I32)
 				bad = bad || r < -2147483648l || r > 2147483647l;
-			if (bad && lv)
+			if (bad && check)
 				verr(ty == GT_I32 ? VE_INT4 : VE_INT8, i);
 		}
 		rset(dst, r, ok);
@@ -263,7 +263,7 @@ void vm_op(uint ob, uint i, uint dtrow, uint row)
 	else if (op == VOP_NEG || op == VOP_ABS)
 	{
 		int64_t x = R[a], r;
-		bool ok = rvalid(a);
+		bool ok = rvalid(a), check = lv && ok;
 
 		if (ty == GT_F64)
 			r = op == VOP_NEG ? bitsd(-dbl(x)) : bitsd(abs(dbl(x)));
@@ -273,7 +273,7 @@ void vm_op(uint ob, uint i, uint dtrow, uint row)
 			if (op == VOP_ABS && x >= 0l)
 				bad = false;
 			r = op == VOP_NEG ? -x : (x < 0l ? -x : x);
-			if (bad && lv)
+			if (bad && check)
 				verr(ty == GT_I32 ? VE_INT4 : VE_INT8, i);
 		}
 		rset(dst, r, ok);

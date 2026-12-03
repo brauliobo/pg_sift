@@ -172,6 +172,14 @@ hash_delete(const RelFileLocator *rel, uint32 *at, uint32 mask, uint32 empty)
 	}
 }
 
+/* Once dsa_state left 0, waits out an inline writer that saw it at 0 under the spinlock: inline_rel and n then change only under dsa_lock */
+static void
+inline_fence(SiftQSet *q)
+{
+	SpinLockAcquire(&q->lock);
+	SpinLockRelease(&q->lock);
+}
+
 static void
 qset_ensure_dsa_lock(SiftQSet *q)
 {
@@ -265,9 +273,7 @@ qset_dsa_grow(SiftQSet *q, dsa_area *a, uint32 need)
 	}
 	else
 	{
-		/* Wait for any pre-transition inline spinlock holder to finish before copying inline_rel. */
-		SpinLockAcquire(&q->lock);
-		SpinLockRelease(&q->lock);
+		inline_fence(q);
 		if (q->n > 0)
 			memcpy(new_rel, q->inline_rel, (Size) q->n * sizeof(RelFileLocator));
 	}
@@ -384,8 +390,7 @@ sift_qset_remove(const RelFileLocator *loc)
 	{
 		int			at;
 
-		SpinLockAcquire(&q->lock);
-		SpinLockRelease(&q->lock);
+		inline_fence(q);
 		at = slot_of(q, q->n, loc);
 		if (at >= 0)
 		{
@@ -461,6 +466,8 @@ refresh(SiftQSet *q)
 		uint32		need;
 
 		LWLockAcquire(&q->dsa_lock, LW_SHARED);
+		if (!DsaPointerIsValid(q->rel_dp))
+			inline_fence(q);
 		gen = pg_atomic_read_u64(&q->gen);
 		n = q->n;
 		if (n == 0)

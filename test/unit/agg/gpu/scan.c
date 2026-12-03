@@ -63,9 +63,23 @@ test_candidates_stay_within_twice_k(void)
 	pgshim_reset();
 }
 
+/* The main job folds a group once per batch it runs: the pairs COUNT(DISTINCT) counted for the group are added at the first fold, none at the others */
+static void
+test_distinct_counts_fold_once(void)
+{
+	int64		dcount[2] = {7, ((int64) 1 << SIFT_VK_COUNT_BITS) | 3};
+	Exec		x = {.dist = true,.dcount = dcount};
+	int64		total = 0;
+
+	for (int batch = 0; batch < 4; batch++)
+		total += distinct_take(&x, 0) + distinct_take(&x, 1);
+	SIFT_CHECKF(total == 10, "the distinct counts of 4 batches add to %lld, not 10", (long long) total);
+}
+
 int
 main(void)
 {
+	test_distinct_counts_fold_once();
 	test_candidates_stay_within_twice_k();
 	puts("test_gpu_scan: ok");
 	return 0;

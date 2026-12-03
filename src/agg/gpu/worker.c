@@ -791,13 +791,15 @@ submit_paged(SiftGpuConn *c, int i, uint32 gen, const SiftVkJob *job)
 		if (st == SIFT_GPU_S_FREE)
 		{
 			snprintf(c->error, sizeof(c->error), "the GPU worker is gone");
-			sift_gpu_slot_abandon(shm, s, gen);
 			return false;
 		}
 		if (st != SIFT_GPU_S_REQ_PAGE)
 			return true;
 		if (off >= total)
+		{
+			snprintf(c->error, sizeof(c->error), "the GPU worker asked for a page past the end of the job");
 			return false;
+		}
 		{
 			uint64		n = Min(total - off, SIFT_GPU_STAGE_BYTES);
 
@@ -805,7 +807,10 @@ submit_paged(SiftGpuConn *c, int i, uint32 gen, const SiftVkJob *job)
 			off += n;
 		}
 		if (!sift_gpu_slot_move(s, gen, SIFT_GPU_S_REQ_PAGE, SIFT_GPU_S_RUNNING))
+		{
+			snprintf(c->error, sizeof(c->error), "the GPU worker dropped the job while it was paged");
 			return false;
+		}
 		SetLatch(&GetPGProcByNumber(shm->worker_procno)->procLatch);
 	}
 }
@@ -852,16 +857,16 @@ remote_run_impl(SiftGpuConn *c, const SiftVkJob *job, SiftVkResult *res, SiftGpu
 				res->acc = res->cand = NULL;
 				res->retry = NULL;
 			}
-			if (answered)
-			{
-				st = (SiftVkStatus) s->status;
-				if (!sift_gpu_result_has_data(st))
-					snprintf(c->error, sizeof(c->error), "%s", s->error);
-				sift_gpu_slot_set(s, gen, SIFT_GPU_S_FREE);
-			}
-			else
-				sift_gpu_slot_abandon(shm, s, gen);
 		}
+		if (answered)
+		{
+			st = (SiftVkStatus) s->status;
+			if (!sift_gpu_result_has_data(st))
+				snprintf(c->error, sizeof(c->error), "%s", s->error);
+			sift_gpu_slot_set(s, gen, SIFT_GPU_S_FREE);
+		}
+		else
+			sift_gpu_slot_abandon(shm, s, gen);
 	}
 	PG_CATCH();
 	{

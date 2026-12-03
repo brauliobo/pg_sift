@@ -1,5 +1,5 @@
 -- A Format 1 sift_col index with track_changes (ctid and a key) moved to Format 2.0 by REINDEX INDEX CONCURRENTLY: its Format 1 triggers stay with the index, and UPDATE, DELETE and
--- the reads that follow answer as the heap.
+-- the reads that follow answer as the heap. The maintenance of the index replaces the triggers of the other format (a statement trigger of each event, for a key) by its own one.
 SET client_min_messages = warning;
 \set VERBOSITY terse
 
@@ -26,6 +26,12 @@ SET sift.test_create_format1 = off;
 REINDEX INDEX CONCURRENTLY tc_idx;
 REINDEX INDEX CONCURRENTLY tk_idx;
 SELECT r::text, f.major || '.' || f.minor AS format FROM unnest(ARRAY['tc_idx', 'tk_idx']::regclass[]) r, LATERAL sift.index_format(r) f ORDER BY 1;
+CREATE VIEW heard AS SELECT tgrelid::regclass::text AS "table", count(*) AS triggers, bool_and(tgtype & 1 = 1) AS per_row, bool_or(tgtype & 24 = 24) AS both_events
+	FROM pg_trigger WHERE tgfoid = 'sift.col_track_old_rows'::regproc AND tgrelid IN ('tc'::regclass, 'tk'::regclass) GROUP BY 1 ORDER BY 1;
+SELECT * FROM heard;
+CREATE EXTENSION pg_sift_test;
+SELECT sift._test_f2_track_seal_step('tk_idx', true, NULL) AS rearm;
+SELECT * FROM heard;
 
 UPDATE tc SET v = v + 1 WHERE id % 10 = 0;
 UPDATE tk SET v = v + 1 WHERE id % 10 = 0;
@@ -42,5 +48,7 @@ SELECT same('SELECT id, v FROM tc WHERE g = 3 AND v > 40') AS tc_same, same('SEL
 SELECT relation::text, format, state, health FROM sift.indexes WHERE relation IN ('tc_idx'::regclass, 'tk_idx'::regclass) ORDER BY 1;
 SELECT count(*) AS errors FROM sift.health() WHERE severity = 'error';
 SELECT relation::text, failures FROM sift.workers WHERE relation IN ('tc_idx'::regclass, 'tk_idx'::regclass) ORDER BY 1;
+DROP VIEW heard;
 DROP TABLE tc, tk;
 DROP FUNCTION same(text);
+DROP EXTENSION pg_sift_test;

@@ -221,6 +221,7 @@ typedef struct SiftVkCaps
 	char		name[128];
 	bool		software, rebar, uma, dedicated_transfer, ext_budget, ext_pci;
 	uint32_t	subgroup_size;
+	uint32_t	shared_bytes;	/* the shared memory of a workgroup: fast_dense.comp sizes its accumulators to it */
 	double		pcie_gbps;
 	double		vram_gbps;		/* measured at open */
 	uint64_t	vram_bytes, vram_budget_free, table_bytes, cache_bytes;
@@ -282,7 +283,9 @@ extern void sift_vk_set_account(SiftVk *vk, void (*account) (void *arg, int64_t 
 /* The next run ends as the device had failed: SIFT_VK_LOST or SIFT_VK_TIMEOUT (tests of the fallback) */
 extern void sift_vk_test_inject(SiftVk *vk, SiftVkStatus status);
 /* True when the job runs on a fast kernel (agg/vk/fast.c): a program of columns and comparisons with constants, aggregates without a FILTER; job->gran may be NULL. The router's cost differs. */
-extern bool sift_vk_job_is_fast(const SiftVkJob *job);
+extern bool sift_vk_job_is_fast(const SiftVkJob *job, uint32_t shared_bytes);
+/* The shared_bytes of a device not chosen yet: a job is priced as the device with the most shared memory runs it */
+#define SIFT_VK_SHARED_ANY		UINT32_MAX
 /* With true every job runs the kernels that interpret the program, never the fast kernels (agg/vk/fast.c); tests compare the two */
 extern void sift_vk_test_nofast(SiftVk *vk, bool on);
 /* With true every job that hits a descriptor table also builds it again from its chunks and compares (tests of the keys); a difference fails the job */

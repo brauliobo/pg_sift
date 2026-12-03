@@ -257,6 +257,7 @@ vm_op(VM *m, const SiftVkJob *job, const TGran *g, uint32_t row, uint32_t i)
 							y = (fl & 1) ? imm : m->R[b],
 							r = 0;
 				bool		ok = rv(m, a) && ((fl & 1) || rv(m, b)),
+							check = live && ok,
 							bad = false;
 
 				if (ty == SIFT_VK_T_F64)
@@ -267,15 +268,15 @@ vm_op(VM *m, const SiftVkJob *job, const TGran *g, uint32_t row, uint32_t i)
 
 					if (op == SIFT_VK_OP_DIV && q == 0)
 					{
-						if (live)
+						if (check)
 							err(m, SIFT_VK_PE_DIV0, i);
 					}
 					else
 					{
 						z = op == SIFT_VK_OP_ADD ? p + q : op == SIFT_VK_OP_SUB ? p - q : op == SIFT_VK_OP_MUL ? p * q : p / q;
-						if (live && isinf(z) && !isinf(p) && !isinf(q))
+						if (check && isinf(z) && !isinf(p) && !isinf(q))
 							err(m, SIFT_VK_PE_FLOAT_OVF, i);
-						if (live && (op == SIFT_VK_OP_MUL || op == SIFT_VK_OP_DIV) && z == 0 && p != 0 && (op == SIFT_VK_OP_DIV || q != 0))
+						if (check && (op == SIFT_VK_OP_MUL || op == SIFT_VK_OP_DIV) && z == 0 && p != 0 && (op == SIFT_VK_OP_DIV || q != 0))
 							err(m, SIFT_VK_PE_FLOAT_UNF, i);
 					}
 					r = bitsd(z);
@@ -290,7 +291,7 @@ vm_op(VM *m, const SiftVkJob *job, const TGran *g, uint32_t row, uint32_t i)
 						bad = __builtin_mul_overflow(x, y, &r);
 					else if (y == 0)
 					{
-						if (live)
+						if (check)
 							err(m, SIFT_VK_PE_DIV0, i);
 					}
 					else if (x == INT64_MIN && y == -1)
@@ -299,7 +300,7 @@ vm_op(VM *m, const SiftVkJob *job, const TGran *g, uint32_t row, uint32_t i)
 						r = x / y;
 					if (ty == SIFT_VK_T_I32)
 						bad = bad || r < INT32_MIN || r > INT32_MAX;
-					if (bad && live)
+					if (bad && check)
 						err(m, ty == SIFT_VK_T_I32 ? SIFT_VK_PE_INT4 : SIFT_VK_PE_INT8, i);
 				}
 				rset(m, dst, r, ok);
@@ -311,6 +312,7 @@ vm_op(VM *m, const SiftVkJob *job, const TGran *g, uint32_t row, uint32_t i)
 				int64_t		x = m->R[a],
 							r;
 				bool		ok = rv(m, a),
+							check = live && ok,
 							bad;
 
 				if (ty == SIFT_VK_T_F64)
@@ -321,7 +323,7 @@ vm_op(VM *m, const SiftVkJob *job, const TGran *g, uint32_t row, uint32_t i)
 					if (op == SIFT_VK_OP_ABS && x >= 0)
 						bad = false;
 					r = (op == SIFT_VK_OP_NEG || x < 0) ? (int64_t) (0 - (uint64_t) x) : x;
-					if (bad && live)
+					if (bad && check)
 						err(m, ty == SIFT_VK_T_I32 ? SIFT_VK_PE_INT4 : SIFT_VK_PE_INT8, i);
 				}
 				rset(m, dst, r, ok);

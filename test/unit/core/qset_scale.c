@@ -157,9 +157,76 @@ test_small_bss_and_beyond_8192(void)
 	}
 }
 
+/* An inline writer that saw dsa_state 0 under the spinlock still writes while dsa_lock is ready: a refresh under dsa_lock waits for it */
+int
+s_lock(volatile slock_t *lock, const char *file, int line, const char *func)
+{
+	while (TAS_SPIN(lock))
+		sched_yield();
+	return 0;
+}
+
+static pg_atomic_uint32 writer_held,
+			writer_go;
+
+static void *
+inline_writer(void *arg)
+{
+	SiftQSet   *q = arg;
+	RelFileLocator late = {.spcOid = 1663,.dbOid = 5,.relNumber = 777};
+
+	SpinLockAcquire(&q->lock);
+	pg_atomic_write_u32(&writer_held, 1);
+	while (pg_atomic_read_u32(&writer_go) == 0)
+		sched_yield();
+	usleep(20000);
+	q->inline_rel[q->n++] = late;
+	pg_atomic_fetch_add_u64(&q->gen, 1);
+	SpinLockRelease(&q->lock);
+	return NULL;
+}
+
+static void
+release_writer(void)
+{
+	pg_atomic_write_u32(&writer_go, 1);
+}
+
+static void
+test_refresh_waits_for_inline_writer(void)
+{
+	SiftQSet   *q = qset();
+	RelFileLocator late = {.spcOid = 1663,.dbOid = 5,.relNumber = 777};
+	pthread_t	t;
+
+	SIFT_DSM_INIT_CALL(qset_init, q);
+	pg_atomic_init_u32(&writer_held, 0);
+	pg_atomic_init_u32(&writer_go, 0);
+	for (int i = 0; i < 3; i++)
+	{
+		RelFileLocator loc = {.spcOid = 1663,.dbOid = 5,.relNumber = (RelFileNumber) (500 + i)};
+
+		sift_qset_add(&loc);
+	}
+	SIFT_CHECK(pthread_create(&t, NULL, inline_writer, q) == 0);
+	while (pg_atomic_read_u32(&writer_held) == 0)
+		sched_yield();
+	qset_ensure_dsa_lock(q);
+	stub_hook_lock = &q->dsa_lock;
+	stub_hook = release_writer;
+	refresh(q);
+	SIFT_CHECK(pthread_join(t, NULL) == 0);
+	SIFT_CHECKF(mine.n == 4, "a refresh read %u relations while an inline writer added the 4th", mine.n);
+	SIFT_CHECK(hash_find(mine.rel, mine.at, mine.hcap - 1, &late, NULL, NULL));
+}
+
 int
 main(void)
 {
 	test_small_bss_and_beyond_8192();
+#ifndef __SANITIZE_THREAD__
+	/* the spinlock of PostgreSQL is a test-and-set instruction that ThreadSanitizer does not see as a lock */
+	test_refresh_waits_for_inline_writer();
+#endif
 	return sift_check_summary();
 }
