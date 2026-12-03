@@ -88,8 +88,8 @@ SET sift.agg_force = on;
 EXPLAIN (COSTS OFF) SELECT status, count(*) AS n FROM (SELECT status FROM events WHERE counter_a < 10 UNION ALL SELECT status FROM events WHERE counter_a > 40) u GROUP BY 1;
                   QUERY PLAN                   
 -----------------------------------------------
- HashAggregate
-   Group Key: status
+ Custom Scan (Sift Batch Aggregate)
+   Batch Input: SiftUnion
    ->  Append
          ->  Custom Scan (Sift Aggregate)
                Index: events_col

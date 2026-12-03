@@ -46,27 +46,60 @@ SELECT g,
        CASE WHEN g % 13 = 0 THEN NULL ELSE (g % 80) + 5 END
 FROM generate_series(1, 3000) g;
 
+SET sift.test_limits = 'f2_granule_rows=1024';
 CREATE INDEX facts_col ON facts USING sift_col (id, entity_id, group_id, event_date, metrics, excl_col);
 CREATE INDEX docs_col ON docs USING sift_col (id, entity_id, group_id, metrics);
+RESET sift.test_limits;
 VACUUM (FREEZE, ANALYZE) facts, docs, dims;
 
-CREATE FUNCTION pg_temp.check_vec(q text)
-RETURNS TABLE (vectorized bool, diff_rows bigint) LANGUAGE plpgsql AS $$
+CREATE FUNCTION pg_temp.check_vec(q text, expect_parallel bool DEFAULT false, expect_fused bool DEFAULT false)
+RETURNS TABLE (outer_sift bool, no_fallback bool, par_fused_ok bool, diff_rows bigint) LANGUAGE plpgsql AS $$
 DECLARE
-    p text;
-    l text;
+    plan jsonb;
+    par_ok bool;
+    fused_ok bool;
 BEGIN
     SET LOCAL sift.enable_agg = off;
     EXECUTE 'CREATE TEMP TABLE r_off ON COMMIT DROP AS ' || q;
     SET LOCAL sift.enable_agg = on;
+    EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT JSON) ' || q INTO plan;
     EXECUTE 'CREATE TEMP TABLE r_on ON COMMIT DROP AS ' || q;
     SELECT count(*) INTO diff_rows FROM ((TABLE r_off EXCEPT ALL TABLE r_on) UNION ALL (TABLE r_on EXCEPT ALL TABLE r_off)) d;
-    vectorized := false;
-    FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-        IF l ~ 'Custom Scan \(Sift ' THEN
-            vectorized := true;
-        END IF;
-    END LOOP;
+    WITH RECURSIVE
+    all_nodes(n) AS (
+        SELECT plan->0->'Plan'
+        UNION ALL
+        SELECT elem FROM all_nodes, jsonb_array_elements(COALESCE(n->'Plans', '[]'::jsonb)) elem
+    ),
+    outer_ops(n) AS (
+        SELECT plan->0->'Plan'
+        UNION ALL
+        SELECT elem
+        FROM outer_ops, jsonb_array_elements(COALESCE(n->'Plans', '[]'::jsonb)) elem
+        WHERE n->>'Node Type' IN ('Append', 'Gather', 'Gather Merge', 'Subquery Scan', 'Result', 'Sort', 'Limit')
+          AND COALESCE(elem->>'Parent Relationship', '') <> 'InitPlan'
+    ),
+    top_leaves AS (
+        SELECT n FROM outer_ops
+        WHERE n->>'Node Type' NOT IN ('Append', 'Gather', 'Gather Merge', 'Subquery Scan', 'Result', 'Sort', 'Limit')
+    )
+    SELECT
+        COALESCE((SELECT count(*) > 0 AND bool_and(COALESCE(n->>'Custom Plan Provider', '') IN (
+            'Sift Aggregate', 'Sift Batch Aggregate', 'Sift Hash Join', 'Sift Join Filter', 'Sift Window', 'Sift Top-N', 'Sift Streaming Aggregate'
+        )) FROM top_leaves), false),
+        NOT bool_or(n ? 'Execution Fallback'),
+        (NOT expect_parallel) OR bool_or(
+            COALESCE((n->>'Workers Launched')::int, 0) >= 1
+            OR COALESCE((n->>'Folded By Threads')::int, 0) > 0
+            OR COALESCE((n->'Sift'->>'Folded By Threads')::int, 0) > 0
+            OR COALESCE((n->'Sift'->'Parallel'->>'Folded By Threads')::int, 0) > 0
+        ),
+        (NOT expect_fused) OR bool_or(
+            COALESCE((n->>'Aggregates Sharing Scan')::int, 0) >= 2
+        )
+    INTO outer_sift, no_fallback, par_ok, fused_ok
+    FROM all_nodes;
+    par_fused_ok := par_ok AND fused_ok;
     DROP TABLE r_off, r_on;
     RETURN NEXT;
 END $$;
@@ -195,7 +228,16 @@ SELECT 'correlated_count_unnest' AS case_name, (pg_temp.check_vec($q$
     WHERE f.id <= 300
 $q$)).*;
 
--- 5. Parallel SiftAggFuse & shared read-only star hash tables
+-- 5. Fused SiftAggFuse shared star scan + Parallel Sift Aggregate star scan
+SELECT 'fuse_shared_star' AS case_name, (pg_temp.check_vec($q$
+    SELECT 'a' AS arm, d.label, count(*) AS n, sum(f.metrics) AS s
+    FROM facts f JOIN dims d ON d.id = f.entity_id WHERE f.excl_col < 3 GROUP BY d.label
+    UNION ALL
+    SELECT 'b' AS arm, d.label, count(*) AS n, sum(f.metrics) AS s
+    FROM facts f JOIN dims d ON d.id = f.entity_id WHERE f.excl_col >= 3 GROUP BY d.label
+$q$, false, true)).*;
+
+RESET sift.agg_force;
 SET max_parallel_workers_per_gather = 2;
 SET parallel_setup_cost = 0;
 SET parallel_tuple_cost = 0;
@@ -208,13 +250,14 @@ SELECT 'parallel_fuse_shared_star' AS case_name, (pg_temp.check_vec($q$
     UNION ALL
     SELECT 'b' AS arm, d.label, count(*) AS n, sum(f.metrics) AS s
     FROM facts f JOIN dims d ON d.id = f.entity_id WHERE f.excl_col >= 3 GROUP BY d.label
-$q$)).*;
+$q$, true, false)).*;
 
 RESET min_parallel_index_scan_size;
 RESET min_parallel_table_scan_size;
 RESET parallel_tuple_cost;
 RESET parallel_setup_cost;
 SET max_parallel_workers_per_gather = 0;
+SET sift.agg_force = on;
 
 -- 6. Single-pass radix-grace spill (>= 2 spilling dims under work_mem = '64kB', 0 dim ExecReScan loops)
 CREATE TABLE dim_wide_a (id int PRIMARY KEY, pad text NOT NULL);

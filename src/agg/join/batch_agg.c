@@ -91,14 +91,23 @@ cte_touches_sift(PlannerInfo *root, const RangeTblEntry *rte)
 	return false;
 }
 
+static const RangeTblEntry *
+safe_rte_fetch(PlannerInfo *root, Index rti)
+{
+	if (root == NULL || rti == 0 || rti > (Index) list_length(root->parse->rtable))
+		return NULL;
+	if (root->simple_rte_array != NULL)
+		return rti < (Index) root->simple_rel_array_size ? root->simple_rte_array[rti] : NULL;
+	return rt_fetch(rti, root->parse->rtable);
+}
+
 static bool
 rte_touches_sift(PlannerInfo *root, Index rti)
 {
-	const RangeTblEntry *rte;
+	const RangeTblEntry *rte = safe_rte_fetch(root, rti);
 
-	if (rti == 0 || rti > (Index) list_length(root->parse->rtable))
+	if (rte == NULL)
 		return false;
-	rte = planner_rt_fetch(rti, root);
 	if (rte->rtekind == RTE_RELATION)
 		return sift_agg_rels_have_index(root, bms_make_singleton(rti));
 	if (rte->rtekind == RTE_CTE)
@@ -109,29 +118,21 @@ rte_touches_sift(PlannerInfo *root, Index rti)
 static bool
 path_has_sift_impl(PlannerInfo *root, const Path *p, bool allow_base_rel)
 {
-	if (p == NULL)
+	if (p == NULL || root == NULL)
 		return false;
 	if (IsA(p, CustomPath) && sift_is_agg_path((const CustomPath *) p))
 		return true;
 	if (IsA(p, SubqueryScanPath))
-	{
-		const SubqueryScanPath *sp = (const SubqueryScanPath *) p;
-
-		if (sp->subpath != NULL && path_has_sift_impl(root, sp->subpath, allow_base_rel))
-			return true;
-	}
+		return path_has_sift_impl(p->parent != NULL && p->parent->subroot != NULL ? p->parent->subroot : root,
+								  ((const SubqueryScanPath *) p)->subpath, allow_base_rel);
 	if (IsA(p, AppendPath))
-	{
 		foreach_ptr(Path, sub, ((const AppendPath *) p)->subpaths)
 			if (path_has_sift_impl(root, sub, allow_base_rel))
 				return true;
-	}
 	if (IsA(p, MergeAppendPath))
-	{
 		foreach_ptr(Path, sub, ((const MergeAppendPath *) p)->subpaths)
 			if (path_has_sift_impl(root, sub, allow_base_rel))
 				return true;
-	}
 	if (IsA(p, GatherPath))
 		return path_has_sift_impl(root, ((const GatherPath *) p)->subpath, allow_base_rel);
 	if (IsA(p, GatherMergePath))
@@ -151,9 +152,9 @@ path_has_sift_impl(PlannerInfo *root, const Path *p, bool allow_base_rel)
 	}
 	if (p->parent != NULL && p->parent->reloptkind == RELOPT_BASEREL && p->parent->relid > 0)
 	{
-		const RangeTblEntry *rte = planner_rt_fetch(p->parent->relid, root);
+		const RangeTblEntry *rte = safe_rte_fetch(root, p->parent->relid);
 
-		if (rte->rtekind == RTE_CTE)
+		if (rte != NULL && rte->rtekind == RTE_CTE)
 			return cte_touches_sift(root, rte);
 		if (allow_base_rel)
 			return rte_touches_sift(root, p->parent->relid);
@@ -207,6 +208,8 @@ static bool
 vars_in_target_walker(Node *n, VarCheck *vc)
 {
 	if (n == NULL || !vc->ok)
+		return false;
+	if (list_member(vc->target->exprs, n))
 		return false;
 	if (IsA(n, Var))
 	{
@@ -374,6 +377,10 @@ remap_to_outer_var(Node *n, RemapChild *rc)
 {
 	if (n == NULL)
 		return NULL;
+	foreach_node(TargetEntry, tle, (List *) rc->tlist)
+		if (!tle->resjunk && equal(tle->expr, n))
+			return (Node *) makeVar(OUTER_VAR, tle->resno, exprType((Node *) tle->expr),
+									exprTypmod((Node *) tle->expr), exprCollation((Node *) tle->expr), 0);
 	if (IsA(n, Var))
 	{
 		const Var  *v = (const Var *) n;
@@ -410,21 +417,16 @@ sift_agg_batch_agg_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *o
 
 	if (!sift_enable_agg || root->parse->commandType != CMD_SELECT || root->parse->groupingSets != NIL ||
 		agg_query_has_rls(root) || root->qual_security_level > 0 ||
-		root->parse->rowMarks != NIL || root->parse->hasWindowFuncs || root->numOrderedAggs > 0 ||
-		agg_query_has_rls(root) || root->qual_security_level > 0 ||
-		(extra != NULL && extra->partial_costs_set) || input_rel == NULL)
+		root->parse->rowMarks != NIL || root->parse->hasWindowFuncs ||
+		input_rel == NULL)
 		return;
 	in_path = input_rel->cheapest_total_path;
 	if (in_path == NULL || in_path->param_info != NULL)
 		return;
 	/* Only offer over composable inputs (joins, subqueries, CTEs, Append/UNION ALL, or Sift paths), not raw single base heap tables */
-	if (input_rel->reloptkind == RELOPT_BASEREL)
-	{
-		const RangeTblEntry *rte = planner_rt_fetch(input_rel->relid, root);
-
-		if (rte->rtekind == RTE_RELATION)
-			return;
-	}
+	if (input_rel->reloptkind == RELOPT_BASEREL &&
+		planner_rt_fetch(input_rel->relid, root)->rtekind == RTE_RELATION)
+		return;
 	if (!sift_agg_path_has_sift_op(root, in_path))
 		return;
 	if (list_length(in_path->pathtarget->exprs) > SIFT_PIPE_MAX_COLS)
@@ -849,11 +851,7 @@ bagg_begin(CustomScanState *node, EState *estate, int eflags)
 
 	st->nkeys = list_length(keys_in);
 	st->naggs = list_length(aggs_in);
-	st->spec = (SiftAggSpec) {
-		.nkeys = st->nkeys,
-		.naggs = st->naggs,
-		.groups_est = (uint32) Max(est_groups, 1),
-	};
+	st->spec = (SiftAggSpec) {.nkeys = st->nkeys, .naggs = st->naggs, .groups_est = (uint32) Max(est_groups, 1)};
 	st->spec.key = palloc0(Max(st->nkeys, 1) * sizeof(SiftAggCol));
 	st->spec.agg = palloc0(Max(st->naggs, 1) * sizeof(SiftAggCall));
 
@@ -864,12 +862,7 @@ bagg_begin(CustomScanState *node, EState *estate, int eflags)
 		Expr	   *expr = lthird(item);
 		const Oid	typid = exprType((Node *) expr);
 
-		st->spec.key[k] = (SiftAggCol) {
-			.attno = k + 1,
-			.typid = typid,
-			.scale = sift_agg_type_native(typid) ? 0 : SIFT_AGG_SCALE_DATUM,
-			.collid = coll,
-		};
+		st->spec.key[k] = (SiftAggCol) {.attno = k + 1, .typid = typid, .scale = sift_agg_type_native(typid) ? 0 : SIFT_AGG_SCALE_DATUM, .collid = coll};
 		init_col_eval(&st->keys[k], estate->es_query_cxt, typid, dres, expr, NULL, false, false, &node->ss.ps);
 		k++;
 	}
