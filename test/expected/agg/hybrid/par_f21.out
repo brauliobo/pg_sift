@@ -343,6 +343,90 @@ SELECT (SELECT value FROM sift._test_read_stats() WHERE key = 'f2_facets') > 0 A
  t                  | t
 (1 row)
 
+-- 4. Tight-work_mem multi-chunk sift.facets() over f2 doc-values with RLS enabled matches SQL GROUP BY
+CREATE ROLE par_f21_reader;
+GRANT USAGE ON SCHEMA sift TO par_f21_reader;
+GRANT SELECT ON facts TO par_f21_reader;
+ALTER TABLE facts ENABLE ROW LEVEL SECURITY;
+CREATE POLICY par_f21_dim_even ON facts FOR SELECT TO par_f21_reader USING (dim_id % 2 = 0);
+SELECT count(*) > 0 AS rls_facet_reset FROM sift._test_read_stats(true);
+ rls_facet_reset 
+-----------------
+ t
+(1 row)
+
+BEGIN;
+SET LOCAL work_mem = '64kB';
+SET LOCAL ROLE par_f21_reader;
+SELECT count(*) AS facets_rls_chunked_diff FROM (
+	(SELECT value, count FROM sift.facets('facts_bm25', 'facts_cat_kw', 'common', 20, true)
+	 EXCEPT ALL
+	 SELECT lower(category), count(*) FROM facts WHERE body @@> 'common' GROUP BY lower(category))
+	UNION ALL
+	(SELECT lower(category), count(*) FROM facts WHERE body @@> 'common' GROUP BY lower(category)
+	 EXCEPT ALL
+	 SELECT value, count FROM sift.facets('facts_bm25', 'facts_cat_kw', 'common', 20, true))
+) d;
+ facets_rls_chunked_diff 
+-------------------------
+                       0
+(1 row)
+
+COMMIT;
+SELECT (SELECT value FROM sift._test_read_stats() WHERE key = 'f2_facets') > 0 AS rls_used_f2_facets,
+	   (SELECT value FROM sift._test_read_stats() WHERE key = 'f2_facet_fallbacks') = 0 AS rls_no_fallback;
+ rls_used_f2_facets | rls_no_fallback 
+--------------------+-----------------
+ t                  | t
+(1 row)
+
+DROP POLICY par_f21_dim_even ON facts;
+ALTER TABLE facts DISABLE ROW LEVEL SECURITY;
+REVOKE SELECT ON facts FROM par_f21_reader;
+REVOKE USAGE ON SCHEMA sift FROM par_f21_reader;
+DROP ROLE par_f21_reader;
+-- 5. Quarantining facts_col causes sift.facets() to fall back to healthy keyword index with exact GROUP BY parity
+SET sift.on_corruption = quarantine;
+DO $$
+BEGIN
+	PERFORM sift._test_raise_extending('facts_col', 'index', false);
+EXCEPTION WHEN OTHERS THEN
+	NULL;
+END $$;
+SELECT index FROM sift.quarantine WHERE index = 'facts_col'::regclass;
+   index   
+-----------
+ facts_col
+(1 row)
+
+SELECT count(*) > 0 AS quar_facet_reset FROM sift._test_read_stats(true);
+ quar_facet_reset 
+------------------
+ t
+(1 row)
+
+SELECT count(*) AS facets_quar_diff FROM (
+	(SELECT value, count FROM sift.facets('facts_bm25', 'facts_cat_kw', 'alpha', 20, true)
+	 EXCEPT ALL
+	 SELECT lower(category), count(*) FROM facts WHERE body @@> 'alpha' GROUP BY lower(category))
+	UNION ALL
+	(SELECT lower(category), count(*) FROM facts WHERE body @@> 'alpha' GROUP BY lower(category)
+	 EXCEPT ALL
+	 SELECT value, count FROM sift.facets('facts_bm25', 'facts_cat_kw', 'alpha', 20, true))
+) d;
+ facets_quar_diff 
+------------------
+                0
+(1 row)
+
+SELECT (SELECT value FROM sift._test_read_stats() WHERE key = 'f2_facets') = 0 AS quar_skipped_f2_facets,
+	   (SELECT value FROM sift._test_read_stats() WHERE key = 'f2_facet_fallbacks') > 0 AS quar_used_fallback;
+ quar_skipped_f2_facets | quar_used_fallback 
+------------------------+--------------------
+ t                      | t
+(1 row)
+
+RESET sift.on_corruption;
 DROP FUNCTION plan_providers(text), plan_batches(text);
 DROP TABLE facts_tbl, facts, facts_part, dims;
 DROP EXTENSION pg_sift_test;

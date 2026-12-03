@@ -63,6 +63,12 @@ SELECT count(*) FROM hd WHERE id > 0;
    200
 (1 row)
 
+SELECT count(*) AS check_issues FROM sift.check('hd_i');
+ check_issues 
+--------------
+            0
+(1 row)
+
 DROP TABLE hd;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

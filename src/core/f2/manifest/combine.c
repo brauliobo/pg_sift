@@ -269,6 +269,21 @@ collect_release(Relation rel, const SiftManifestEntryDelta *d, Change *ch, SiftE
 	}
 }
 
+static void
+free_created_quiet(Relation rel, BlkVec *created, MemoryContext old)
+{
+	PG_TRY();
+	{
+		sift_mf_free_created(rel, created);
+	}
+	PG_CATCH();
+	{
+		MemoryContextSwitchTo(old);
+		FlushErrorState();
+	}
+	PG_END_TRY();
+}
+
 /* Under the queue lock, once for the batch: the directory read, the entries put in their leaves, the record made; the version it made */
 static uint64
 publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
@@ -329,11 +344,15 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 	}
 	PG_CATCH();
 	{
-		if (created_p->n > 0)
-			sift_mf_free_created(rel, created_p);
+		ErrorData  *edata;
+
 		MemoryContextSwitchTo(old);
+		edata = CopyErrorData();
+		FlushErrorState();
+		if (created_p->n > 0)
+			free_created_quiet(rel, created_p, old);
 		MemoryContextDelete(scratch);
-		PG_RE_THROW();
+		ReThrowError(edata);
 	}
 	PG_END_TRY();
 	MemoryContextSwitchTo(old);

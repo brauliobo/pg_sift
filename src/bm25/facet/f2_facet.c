@@ -38,6 +38,7 @@
 #include "col/am.h"
 #include "core/cmp.h"
 #include "core/memtrack.h"
+#include "core/quarantine/quarantine.h"
 #include "core/sift.h"
 #include "core/store/ops.h"
 #include "core/tidbridge.h"
@@ -110,9 +111,12 @@ find_f2_store(Relation heap, AttrNumber attno, const SiftStoreOps **ops_out,
 
 	if (sift_tbl_is_table(heap))
 	{
-		const SiftStoreOps *ops = sift_store_ops_for_oid(heapoid, true);
+		const SiftStoreOps *ops;
 		SiftStoreSchema tsch;
 
+		if (sift_index_quarantined(heap))
+			return false;
+		ops = sift_store_ops_for_oid(heapoid, true);
 		if (sift_store_ops_serves_hybrid(ops) && ops->zone != NULL && ops->schema(heapoid, true, &tsch) &&
 			attno > 0 && attno <= tsch.natts && tsch.att_first[attno] >= 0)
 		{
@@ -137,22 +141,26 @@ find_f2_store(Relation heap, AttrNumber attno, const SiftStoreOps **ops_out,
 
 		if (idx->rd_index->indisvalid && idx->rd_index->indisready &&
 			heap_attisnull(idx->rd_indextuple, Anum_pg_index_indpred, NULL) &&
-			sift_store_ops_may_own(idx->rd_rel->relam, false) &&
-			sift_store_ops_serves_hybrid(ops = sift_store_ops_for_oid(ixid, false)))
+			sift_store_ops_may_own(idx->rd_rel->relam, false))
 		{
-			for (int i = 0; i < idx->rd_index->indnatts; i++)
+			if (sift_index_quarantined(idx))
+				sift_quarantine_planned(idx);
+			else if (sift_store_ops_serves_hybrid(ops = sift_store_ops_for_oid(ixid, false)))
 			{
-				if (idx->rd_index->indkey.values[i] == attno)
+				for (int i = 0; i < idx->rd_index->indnatts; i++)
 				{
-					int			leaf = sift_col_rel(idx)->first[i + 1];
-					const SiftColDef *def = &sift_col_rel(idx)->schema->cols[leaf];
-
-					if (def->store == SIFT_COLS_STR)
+					if (idx->rd_index->indkey.values[i] == attno)
 					{
-						*ops_out = ops;
-						*col_idx_out = idx;
-						*leaf_out = leaf;
-						return true;
+						int			leaf = sift_col_rel(idx)->first[i + 1];
+						const SiftColDef *def = &sift_col_rel(idx)->schema->cols[leaf];
+
+						if (def->store == SIFT_COLS_STR)
+						{
+							*ops_out = ops;
+							*col_idx_out = idx;
+							*leaf_out = leaf;
+							return true;
+						}
 					}
 				}
 			}
