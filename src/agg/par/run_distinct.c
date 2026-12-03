@@ -125,16 +125,22 @@ static void
 distinct_sizes(const ParShape *sh, uint32 groups_est, uint64 rows, int nthreads, ParSizes *sz)
 {
 	const uint64 per = rows / nthreads;
+	const uint64 per_hi = Min(rows, per * 2);
 	const bool	grouped = sh->ds.kw > 0 || sh->ds.kstr;
-	const uint64 keys = grouped ? Min(per, groups_est > 0 ? groups_est : per / 8) : 0;
-	const uint64 texts = sh->ds.vstr ? per / 8 : 0;
+	const uint64 keys = grouped ? Min(per_hi, groups_est > 0 ? groups_est : per_hi / 8) : 0;
+	const uint64 texts = sh->ds.vstr ? per_hi / 8 : 0;
 	const bool	direct = sh->ds.kw == 1 && !sh->ds.kstr;
-	const uint64 each = (uint64) work_mem * 1024 / nthreads;
+	const uint32 kw = sh->ds.kw + (sh->ds.kw > 0 && sh->ds.kw < SIFT_PAR_GROUP_MAX_KEYS);
+	const uint32 pay = 2 + sh->ds.nsum + 3 * sh->ds.nmm;
+	const uint64 key_bytes = (uint64) (5 * (SIFT_KEY_HEAD + kw + pay) + 8 + pay) * sizeof(uint64) + (sh->ds.kstr ? 64 : 0);
+	const uint64 each = (uint64) work_mem * 1024 * 3 / 4 / nthreads;
+	const uint64 base = STATE_MIN + (direct ? Min((uint64) DIRECT_MAX * pay * sizeof(uint64), each / 8) : 0) +
+		3 * (grouped ? sizeof(uint64) * 2 : sizeof(uint64)) * per_hi + key_bytes * keys + 256 * texts;
 
-	sz->scratch = Min(8u << 20, each / 4);
-	sz->work = Min((8u << 20) + rows / 16, each / 4);
+	sz->scratch = Min(4u << 20, each / 6);
+	sz->work = Min((4u << 20) + rows / 16, each / 6);
 	sz->state_min = STATE_MIN;
-	sz->state_want = sz->state_min + (direct ? Min((uint64) DIRECT_MAX * (2 + sh->ds.nsum + 3 * sh->ds.nmm) * sizeof(uint64), each / 8) : 0) + 3 * (grouped ? sizeof(uint64) * 2 : sizeof(uint64)) * per + 256 * (keys + texts);
+	sz->state_want = base + base / 4;
 }
 
 static void *

@@ -324,7 +324,7 @@ sift_agg_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel
 		const Path *pop = linitial(outerrel->partial_pathlist);
 		const Path *pip = ip->parallel_safe ? ip : get_cheapest_parallel_safe_total_inner(innerrel->pathlist);
 
-		if (pop != NULL && pip != NULL && pop->param_info == NULL && pip->param_info == NULL &&
+		if (pop != NULL && pip != NULL && !pip->parallel_aware && pop->param_info == NULL && pip->param_info == NULL &&
 			pop->parallel_workers > 0 && resolvable(joinrel, pop, pip, type, okeys, ikeys, resid, post))
 		{
 			const double prows = joinrel->rows / Max(op->rows / Max(pop->rows, 1.0), 1.0);
@@ -604,11 +604,7 @@ build_from_puller(AggJoin *st, bool to_dsm, bool *dsm_ok)
 	}
 }
 
-static void
-build_from_puller_cb(void *arg, bool to_dsm, bool *dsm_ok)
-{
-	build_from_puller((AggJoin *) arg, to_dsm, dsm_ok);
-}
+static void build_from_puller_cb(void *arg, bool to_dsm, bool *dsm_ok) { build_from_puller((AggJoin *) arg, to_dsm, dsm_ok); }
 
 static void
 join_start(AggJoin *st, EState *estate)
@@ -623,9 +619,11 @@ join_start(AggJoin *st, EState *estate)
 	st->gj = sift_gjoin_create(st->cx, st->type, mem_budget, st->est_build_bytes);
 	if (st->resid_qual != NULL)
 		sift_gjoin_set_filter(st->gj, join_resid_match, st);
-
 	if (st->par_dsm != NULL)
+	{
+		Assert(!st->ips->plan->parallel_aware);
 		sift_jpar_run_build(st->par_dsm, st->gj, st->cx, build_from_puller_cb, st, &st->is_builder);
+	}
 	else
 	{
 		bool		unused = false;
