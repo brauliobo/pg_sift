@@ -20,6 +20,22 @@
 SiftScopeChunkStats sift_f2_scope_chunk_stats;
 #endif
 
+static inline bool
+ctree_hot_sub_copy(const ScopeHotSubKey *key, uint32 off, uint32 len, uint32 expect_total, char *dst)
+{
+#ifdef PGSHIM_H
+	uint32		clen = 0;
+	const char *cached = sift_scope_hot_sub_get(key, &clen);
+
+	if (cached == NULL || clen != expect_total)
+		return false;
+	memcpy(dst, cached + off, len);
+	return true;
+#else
+	return sift_scope_hot_sub_copy(key, off, len, expect_total, dst);
+#endif
+}
+
 static void
 reader_hot_hdr_read(ScopeChunkReader *r, uint64 local, uint64 len, char *dst)
 {
@@ -29,8 +45,6 @@ reader_hot_hdr_read(ScopeChunkReader *r, uint64 local, uint64 len, char *dst)
 		.stream_id = SIFT_SCOPE_STREAM_HOT_HDR,
 		.sub_idx = r->hdr.hot_hdr_crc
 	};
-	const char *cached;
-	uint32		clen = 0;
 	char	   *raw;
 
 	if (len == 0)
@@ -40,12 +54,8 @@ reader_hot_hdr_read(ScopeChunkReader *r, uint64 local, uint64 len, char *dst)
 		memcpy(dst, r->hot_hdr_raw + local, len);
 		return;
 	}
-	cached = sift_scope_hot_sub_get(&key, &clen);
-	if (cached != NULL && clen == r->hdr.hot_hdr_raw_len)
-	{
-		memcpy(dst, cached + local, len);
+	if (ctree_hot_sub_copy(&key, (uint32) local, (uint32) len, r->hdr.hot_hdr_raw_len, dst))
 		return;
-	}
 	raw = palloc(Max(r->hdr.hot_hdr_raw_len, 1));
 	if (r->hdr.hot_hdr_len == r->hdr.hot_hdr_raw_len)
 		sift_part_read_section_bytes(r->rel, r->part, r->sec, r->hdr.hot_hdr_off, r->hdr.hot_hdr_len, raw);
@@ -153,12 +163,8 @@ reader_sub_read(ScopeChunkReader *r, uint32 stream_id, uint64 blob_off, uint64 b
 			.stream_id = stream_id,
 			.sub_idx = sub_idx
 		};
-		uint32		clen = 0;
-		const char *cached = sift_scope_hot_sub_get(&key, &clen);
 
-		if (cached != NULL && clen == sub_raw_len)
-			memcpy(dst, cached + in_sub, take);
-		else
+		if (!ctree_hot_sub_copy(&key, in_sub, (uint32) take, sub_raw_len, dst))
 		{
 			ScopeSubLruSlot *victim = &r->lru[0];
 			ScopeSubLruSlot *hit = NULL;
@@ -274,12 +280,8 @@ reader_compact_read(ScopeChunkReader *r, uint64 local, uint64 len, char *dst)
 			.stream_id = SIFT_SCOPE_STREAM_COMPACT,
 			.sub_idx = sub_idx
 		};
-		uint32		clen = 0;
-		const char *cached = sift_scope_hot_sub_get(&key, &clen);
 
-		if (cached != NULL && clen == sub_raw_len)
-			memcpy(dst, cached + in_sub, take);
-		else
+		if (!ctree_hot_sub_copy(&key, in_sub, (uint32) take, sub_raw_len, dst))
 		{
 			ScopeSubLruSlot *hit = NULL;
 

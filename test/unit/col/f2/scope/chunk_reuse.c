@@ -89,6 +89,17 @@ sift_scope_hot_sub_get(const ScopeHotSubKey *key, uint32 *len)
 }
 
 bool
+sift_scope_hot_sub_copy(const ScopeHotSubKey *key, uint32 off, uint32 len, uint32 expect_total, char *dst)
+{
+	(void) key;
+	(void) off;
+	(void) len;
+	(void) expect_total;
+	(void) dst;
+	return false;
+}
+
+bool
 sift_scope_hot_sub_put(const ScopeHotSubKey *key, uint32 relhash, const char *bytes, uint32 len)
 {
 	(void) key;

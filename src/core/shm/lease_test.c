@@ -14,6 +14,7 @@
 #include "utils/timestamp.h"
 
 #include "core/maint/sched.h"
+#include "core/shm/budget.h"
 #include "core/shm/lease.h"
 #include "core/shm/manifest_int.h"
 
@@ -43,7 +44,7 @@ sift_test_tid_lease_claiming(PG_FUNCTION_ARGS)
 
 		if (pg_atomic_compare_exchange_u32(&t->lease[i].owner, &free_owner, SIFT_TID_LEASE_CLAIMING))
 		{
-			before_shmem_exit(release_test_claim, Int32GetDatum(i));
+			sift_shm_register_before_exit(release_test_claim, Int32GetDatum(i));
 			PG_RETURN_BOOL(true);
 		}
 	}

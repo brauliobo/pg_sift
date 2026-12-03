@@ -346,7 +346,7 @@ static void
 claim_note(Table *t, const SiftShmIndexMeta *meta)
 {
 	if (!claim.exit_set)
-		before_shmem_exit(build_release, (Datum) 0);
+		sift_shm_register_before_exit(build_release, (Datum) 0);
 	claim.exit_set = true;
 	claim.locator = meta->locator;
 	claim.version = meta->manifest_version;

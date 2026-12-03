@@ -9,6 +9,7 @@
 #include "utils/memutils.h"
 
 #include "core/cachebudget.h"
+#include "core/shm/budget.h"
 #include "core/shm/dhash.h"
 
 typedef struct DHashNode
@@ -158,7 +159,7 @@ sift_shm_dhash_attach(SiftShmDHashLocal *loc, SiftShmDHashCtrl *ctrl, bool creat
 		loc->area = a;
 		if (!loc->exit_registered)
 		{
-			before_shmem_exit(dhash_exit_cb, PointerGetDatum(loc));
+			sift_shm_register_dsa_exit(dhash_exit_cb, PointerGetDatum(loc));
 			loc->exit_registered = true;
 		}
 	}

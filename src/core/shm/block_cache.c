@@ -1,15 +1,9 @@
 /*
  * core/shm/block_cache.c - unified sharded DSA-backed shared columnar cache (core/shm/block_cache.h).
- *
- * 64 cache-line-aligned shards each own an independent LWLock, a dynamically growing DSA
- * hash bucket array (64..65,536 buckets/shard, chained in DSA — no fixed entry ceiling),
- * and a rotating LRU clock hand. Every cached block is a single contiguous DSA allocation
- * holding a header + 64-byte-aligned immutable payload. Readers acquire the shard lock
- * shared, increment the entry refcount, and read payload bytes zero-copy in place.
+ * 64 cache-line-aligned shards with dynamic DSA buckets and clock-LRU eviction.
  */
 #include "postgres.h"
 
-#include "access/xact.h"
 #include "access/xlog.h"
 #include "common/hashfn.h"
 #include "lib/ilist.h"
@@ -108,24 +102,25 @@ BC_LOCAL MemoryContext bc_area_cx;
 BC_LOCAL bool bc_exit_registered;
 BC_LOCAL bool bc_evictor_registered;
 BC_LOCAL dlist_head bc_session_pins;
+BC_LOCAL dlist_head bc_ro_pins;
 BC_LOCAL bool bc_session_pins_init;
 BC_LOCAL MemoryContext bc_pin_cx;
 BC_LOCAL uint32 bc_tick_ops;
 
 static inline void bc_ensure_session_list(void)
 {
-	if (!bc_session_pins_init)
-	{
-		dlist_init(&bc_session_pins);
-		bc_session_pins_init = true;
-	}
+	if (!bc_session_pins_init) { dlist_init(&bc_session_pins); dlist_init(&bc_ro_pins); bc_session_pins_init = true; }
 }
 
 static void bc_entry_decref(dsa_area *a, dsa_pointer dp);
 static void bc_area_leave(int code, Datum arg);
+static void bc_pin_list_del(dlist_head *list, dsa_pointer dp);
 
 #ifndef SIFT_BC_STANDALONE
-static void bc_resowner_release(Datum res) { if (bc_area != NULL && (dsa_pointer) res != InvalidDsaPointer) bc_entry_decref(bc_area, (dsa_pointer) res); }
+static void bc_resowner_release(Datum res)
+{
+	if (bc_area != NULL && (dsa_pointer) res != InvalidDsaPointer) { bc_pin_list_del(&bc_ro_pins, (dsa_pointer) res); bc_entry_decref(bc_area, (dsa_pointer) res); }
+}
 static char *bc_resowner_debug(Datum res) { return psprintf("sift shm block cache pin " UINT64_FORMAT, (uint64) res); }
 
 static const ResourceOwnerDesc bc_pin_desc = {
@@ -290,7 +285,11 @@ bc_area_attach(BcCtrl *c, bool create)
 		bc_area = a;
 		if (!bc_exit_registered)
 		{
+#ifdef SIFT_BC_STANDALONE
 			before_shmem_exit(bc_area_leave, 0);
+#else
+			sift_shm_register_dsa_exit(bc_area_leave, 0);
+#endif
 			bc_exit_registered = true;
 		}
 		if (!bc_evictor_registered)
@@ -356,14 +355,22 @@ bc_account_unlink(BcCtrl *c, BcShard *sh, const BcEntry *e)
 	}
 }
 
+static inline void bc_pin_node_free(BcSessionPinNode *n)
+{
+#ifdef SIFT_BC_STANDALONE
+	bc_standalone_free(n);
+#else
+	pfree(n);
+#endif
+}
+
 static void
-bc_session_pin_track(dsa_pointer dp, uint32 shard)
+bc_pin_list_add(dlist_head *list, dsa_pointer dp, uint32 shard)
 {
 	BcSessionPinNode *n;
 
 #ifdef SIFT_BC_STANDALONE
-	n = bc_standalone_alloc(sizeof(BcSessionPinNode));
-	if (n == NULL)
+	if ((n = bc_standalone_alloc(sizeof(BcSessionPinNode))) == NULL)
 		return;
 #else
 	if (bc_pin_cx == NULL)
@@ -373,28 +380,40 @@ bc_session_pin_track(dsa_pointer dp, uint32 shard)
 	n->entry_dp = dp;
 	n->shard = shard;
 	bc_ensure_session_list();
-	dlist_push_head(&bc_session_pins, &n->node);
+	dlist_push_head(list, &n->node);
 }
 
 static void
-bc_session_pin_forget(dsa_pointer dp)
+bc_pin_list_del(dlist_head *list, dsa_pointer dp)
 {
 	dlist_mutable_iter it;
 
-	dlist_foreach_modify(it, &bc_session_pins)
+	bc_ensure_session_list();
+	dlist_foreach_modify(it, list)
 	{
 		BcSessionPinNode *n = dlist_container(BcSessionPinNode, node, it.cur);
 
 		if (n->entry_dp == dp)
 		{
 			dlist_delete(&n->node);
-#ifdef SIFT_BC_STANDALONE
-			bc_standalone_free(n);
-#else
-			pfree(n);
-#endif
+			bc_pin_node_free(n);
 			return;
 		}
+	}
+}
+
+static void
+bc_pin_list_drain(dlist_head *list)
+{
+	while (!dlist_is_empty(list))
+	{
+		BcSessionPinNode *n = dlist_container(BcSessionPinNode, node, dlist_head_node(list));
+		dsa_pointer dp = n->entry_dp;
+
+		dlist_delete(&n->node);
+		bc_pin_node_free(n);
+		if (bc_area != NULL && dp != InvalidDsaPointer)
+			bc_entry_decref(bc_area, dp);
 	}
 }
 
@@ -404,28 +423,13 @@ bc_area_leave(int code, Datum arg)
 	BcCtrl	   *c = bc_ctrl;
 
 	bc_ensure_session_list();
-	while (!dlist_is_empty(&bc_session_pins))
-	{
-		BcSessionPinNode *n = dlist_container(BcSessionPinNode, node, dlist_head_node(&bc_session_pins));
-		dsa_pointer dp = n->entry_dp;
-
-		dlist_delete(&n->node);
-#ifdef SIFT_BC_STANDALONE
-		bc_standalone_free(n);
-#else
-		pfree(n);
-#endif
-		if (bc_area != NULL && dp != InvalidDsaPointer)
-			bc_entry_decref(bc_area, dp);
-	}
+	bc_pin_list_drain(&bc_session_pins);
+	bc_pin_list_drain(&bc_ro_pins);
 	if (bc_pin_cx != NULL)
 	{
 		MemoryContextDelete(bc_pin_cx);
 		bc_pin_cx = NULL;
 	}
-#ifndef SIFT_BC_STANDALONE
-	AbortOutOfAnyTransaction();
-#endif
 	if (bc_area == NULL || c == NULL)
 		return;
 	LWLockAcquire(&c->area_lock, LW_EXCLUSIVE);
@@ -556,35 +560,28 @@ fill_pin(SiftShmBlockPin *pin, dsa_area *a, BcEntry *e, bool session_pin)
 	pin->aux_meta = e->aux_meta;
 	pin->entry_dp = e->self_dp;
 	pin->shard = e->shard;
-	if (!use_resowner)
-	{
-		pin->session_pin = true;
-		pin->owner = NULL;
+	pin->session_pin = !use_resowner;
 #ifdef SIFT_BC_STANDALONE
-		bc_session_pin_track(e->self_dp, e->shard);
+	pin->owner = NULL;
+	bc_pin_list_add(&bc_session_pins, e->self_dp, e->shard);
 #else
-		PG_TRY();
-		{
-			bc_session_pin_track(e->self_dp, e->shard);
-		}
-		PG_CATCH();
-		{
-			pin->entry_dp = InvalidDsaPointer;
-			pin->data = NULL;
-			pin->bytes = 0;
-			bc_entry_decref(a, e->self_dp);
-			PG_RE_THROW();
-		}
-		PG_END_TRY();
-#endif
-	}
-#ifndef SIFT_BC_STANDALONE
-	else
+	pin->owner = use_resowner ? CurrentResourceOwner : NULL;
+	PG_TRY();
 	{
-		pin->session_pin = false;
-		pin->owner = CurrentResourceOwner;
-		ResourceOwnerRemember(CurrentResourceOwner, (Datum) e->self_dp, &bc_pin_desc);
+		bc_pin_list_add(use_resowner ? &bc_ro_pins : &bc_session_pins, e->self_dp, e->shard);
 	}
+	PG_CATCH();
+	{
+		pin->entry_dp = InvalidDsaPointer;
+		pin->data = NULL;
+		pin->bytes = 0;
+		pin->owner = NULL;
+		bc_entry_decref(a, e->self_dp);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	if (use_resowner)
+		ResourceOwnerRemember(CurrentResourceOwner, (Datum) e->self_dp, &bc_pin_desc);
 #endif
 }
 
@@ -653,10 +650,13 @@ sift_shm_block_cache_unpin(SiftShmBlockPin *pin)
 		return;
 	dp = pin->entry_dp;
 	if (pin->session_pin)
-		bc_session_pin_forget(dp);
+		bc_pin_list_del(&bc_session_pins, dp);
 #ifndef SIFT_BC_STANDALONE
 	else if (pin->owner != NULL)
+	{
+		bc_pin_list_del(&bc_ro_pins, dp);
 		ResourceOwnerForget(pin->owner, (Datum) dp, &bc_pin_desc);
+	}
 #endif
 	pin->entry_dp = InvalidDsaPointer;
 	pin->data = NULL;

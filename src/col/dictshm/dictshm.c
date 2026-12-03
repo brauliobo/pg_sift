@@ -424,7 +424,7 @@ read_dict(const DictKey *k, MemoryContext parent, bool cached)
 		return NULL;
 	if (!exit_hooked)
 	{
-		before_shmem_exit(unpin_all, 0);
+		sift_shm_register_before_exit(unpin_all, 0);
 		exit_hooked = true;
 	}
 	if (s->ring_ready)
@@ -820,7 +820,7 @@ sift_dictshm_write(const DictKey *k, const SiftCDict *d)
 		return SIFT_DICTSHM_SKIPPED;
 	if (!exit_hooked)
 	{
-		before_shmem_exit(unpin_all, 0);
+		sift_shm_register_before_exit(unpin_all, 0);
 		exit_hooked = true;
 	}
 	bidx = bucket_idx(s, k);

@@ -18,6 +18,6 @@ BEGIN
 END $$;
 
 SELECT quote_literal(value) AS value, statuses FROM found ORDER BY ctid;
-SELECT DISTINCT advice ~ '\(32768 is the default\)' AS names_default FROM found WHERE statuses = 'blocker';
+SELECT DISTINCT advice ~ '\(4096 is the default\)' AS names_default FROM found WHERE statuses = 'blocker';
 SELECT boot_val FROM pg_settings WHERE name = 'sift.backend_cache_kb';
 DROP ROLE cache_kb_role;

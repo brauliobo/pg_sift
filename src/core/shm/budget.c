@@ -68,6 +68,66 @@ static SiftShmEvictFn evictors[EVICTORS_MAX];
 static int	nevictors;
 static bool in_evict_cb;
 
+#define SHM_EXIT_CBS_MAX	32
+
+typedef struct ShmExitCb
+{
+	pg_on_exit_callback fn;
+	Datum		arg;
+} ShmExitCb;
+
+static ShmExitCb before_exit_cbs[SHM_EXIT_CBS_MAX];
+static int	nbefore_exit_cbs;
+static ShmExitCb dsa_exit_cbs[SHM_EXIT_CBS_MAX];
+static int	ndsa_exit_cbs;
+static bool before_exit_hooked;
+
+static void return_credits(int code, Datum arg);
+
+static void
+shm_before_exit_dispatch(int code, Datum arg)
+{
+	for (int i = nbefore_exit_cbs - 1; i >= 0; i--)
+		before_exit_cbs[i].fn(code, before_exit_cbs[i].arg);
+	for (int i = ndsa_exit_cbs - 1; i >= 0; i--)
+		dsa_exit_cbs[i].fn(code, dsa_exit_cbs[i].arg);
+	return_credits(code, BoolGetDatum(true));
+}
+
+static void
+shm_ensure_exit_hook(void)
+{
+	if (!before_exit_hooked)
+	{
+		before_shmem_exit(shm_before_exit_dispatch, 0);
+		before_exit_hooked = true;
+	}
+}
+
+void
+sift_shm_register_before_exit(pg_on_exit_callback fn, Datum arg)
+{
+	for (int i = 0; i < nbefore_exit_cbs; i++)
+		if (before_exit_cbs[i].fn == fn && before_exit_cbs[i].arg == arg)
+			return;
+	shm_ensure_exit_hook();
+	Assert(nbefore_exit_cbs < SHM_EXIT_CBS_MAX);
+	if (nbefore_exit_cbs < SHM_EXIT_CBS_MAX)
+		before_exit_cbs[nbefore_exit_cbs++] = (ShmExitCb) {.fn = fn, .arg = arg};
+}
+
+void
+sift_shm_register_dsa_exit(pg_on_exit_callback fn, Datum arg)
+{
+	for (int i = 0; i < ndsa_exit_cbs; i++)
+		if (dsa_exit_cbs[i].fn == fn && dsa_exit_cbs[i].arg == arg)
+			return;
+	shm_ensure_exit_hook();
+	Assert(ndsa_exit_cbs < SHM_EXIT_CBS_MAX);
+	if (ndsa_exit_cbs < SHM_EXIT_CBS_MAX)
+		dsa_exit_cbs[ndsa_exit_cbs++] = (ShmExitCb) {.fn = fn, .arg = arg};
+}
+
 void
 sift_shm_budget_define_gucs(void)
 {
@@ -321,7 +381,7 @@ ensure_exit_hooks(void)
 {
 	if (!exit_registered)
 	{
-		before_shmem_exit(return_credits, BoolGetDatum(true));
+		sift_shm_register_before_exit(return_credits, BoolGetDatum(true));
 		RegisterXactCallback(budget_xact_end, NULL);
 		exit_registered = true;
 	}
