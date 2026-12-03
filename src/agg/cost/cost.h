@@ -28,7 +28,7 @@ typedef struct SiftAggCostIn
 	int			ncols_read;		/* the attributes of the host the statement reads: keys, aggregate arguments, quals */
 } SiftAggCostIn;
 
-extern double sift_agg_join_fanout(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec);
+extern double sift_agg_key_pg_ndv(Oid relid, bool is_table, int attno, double rows);
 
 extern double sift_agg_range_prune(Oid indexoid, const List *quals);
 extern double sift_agg_range_join_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftAggSpec *spec, const SiftCardStatsView *view, double granules);

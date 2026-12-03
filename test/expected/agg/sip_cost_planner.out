@@ -102,7 +102,7 @@ SELECT 'tbl_ssp_exact' AS kind, * FROM star_tbl_check(
 -- 2. Cost inversions: point_cost startup <= total, full f2 scan beats SeqScan, B-tree wins 1-row lookup, multi-key spill > 0, fanout cost > 1:1
 CREATE TABLE entities (id bigint PRIMARY KEY, entity_key bigint NOT NULL, dim_id int NOT NULL, amount int NOT NULL, payload text NOT NULL) WITH (autovacuum_enabled = false);
 -- 100K wide rows creates enough heap pages to distinguish f2 Index Only Scan vs SeqScan and B-tree point cost
-INSERT INTO entities SELECT i, (i * 7919) % 1000003, i % 50, i % 1000, repeat('p', 96) FROM generate_series(1, 100000) i;
+INSERT INTO entities SELECT i, (i * 7919) % 1000003, i % 50, i % 1000, repeat('p', 600) FROM generate_series(1, 100000) i;
 CREATE INDEX entities_col ON entities USING sift_col (id, entity_key, dim_id, amount) WITH (key_order = 'id');
 VACUUM (FREEZE, ANALYZE) entities;
 CREATE FUNCTION plan_root(q text) RETURNS jsonb LANGUAGE plpgsql AS $$
@@ -200,6 +200,7 @@ SELECT value AS shared0 FROM sift.stats() WHERE name = 'leaf_stats_shared' \gset
 DISCARD ALL;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 EXPLAIN (COSTS OFF) SELECT count(*) FROM facts WHERE dim_id > 10;
            QUERY PLAN           
 --------------------------------
