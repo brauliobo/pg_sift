@@ -29,7 +29,11 @@ sift_agg_par_barrier_event(void)
 uint64
 sift_agg_par_share(const SiftAggParDsmHdr *hdr)
 {
-	return Max(Min((uint64) get_hash_memory_limit() / ((uint64) hdr->nworkers_planned + 1), SIFT_PAR_LOCAL_BYTES), SIFT_PAR_MIN_SHARE_BYTES);
+	const uint64 slice = sift_par_budget_worker_limit(&hdr->mem_budget,
+													  (uint32) hdr->nworkers_planned + 1,
+													  SIFT_PAR_MIN_SHARE_BYTES);
+
+	return Min(slice, SIFT_PAR_LOCAL_BYTES);
 }
 
 SiftAggParRun *
@@ -63,8 +67,10 @@ sift_agg_par_attach(SiftAggParRun *r)
 	int			phase;
 
 	r->pid = (int) pg_atomic_fetch_add_u32(&r->hdr->next_pid, 1);
+	sift_par_budget_join(&r->hdr->mem_budget);
 	phase = BarrierAttach(&r->hdr->phase_barrier);
 	r->attached = true;
+	r->export_cap = sift_agg_par_share(r->hdr);
 	return phase;
 }
 
@@ -74,6 +80,7 @@ sift_agg_par_leave(SiftAggParRun *r)
 	if (!r->attached)
 		return;
 	r->attached = false;
+	sift_par_budget_leave(&r->hdr->mem_budget);
 	BarrierDetach(&r->hdr->phase_barrier);
 }
 
@@ -190,8 +197,24 @@ put_slot(void *arg, const uint8 *rec, uint32 len)
 	SiftAggParRun *r = arg;
 	char	   *slot = (char *) r->hdr + r->hdr->plain_off + (Size) r->pid * r->hdr->plain_slot_bytes;
 
-	SIFT_INVARIANT(len <= r->hdr->plain_slot_bytes && ((const SiftAggRecHdr *) rec)->len == len, "the state of an ungrouped aggregate fits its slot");
-	memcpy(slot, rec, len);
+	SIFT_INVARIANT(((const SiftAggRecHdr *) rec)->len == len, "the state of an ungrouped aggregate matches its header length");
+	if (len <= r->hdr->plain_slot_bytes)
+	{
+		memcpy(slot, rec, len);
+		return;
+	}
+	/* Serialized generic state (e.g. HLL sketch or array_agg) exceeds fixed DSM slot: spill to SharedFileSet */
+	{
+		char		name[64];
+		BufFile    *bf;
+
+		snprintf(name, sizeof(name), "pl%u_w%u", r->coord->rescan_gen, r->pid);
+		bf = BufFileCreateFileSet(&r->coord->spill_files.fs, name);
+		BufFileWrite(bf, &len, sizeof(len));
+		BufFileWrite(bf, rec, len);
+		BufFileClose(bf);
+		((SiftAggRecHdr *) slot)->len = UINT32_MAX;
+	}
 }
 
 /* The distinct strategy: the participant's state of the aggregates (what its plain records merged into) goes to the slot of its number, which the final row reads */

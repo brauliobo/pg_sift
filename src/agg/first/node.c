@@ -16,13 +16,13 @@
 #include "parser/parsetree.h"
 #include "utils/lsyscache.h"
 #include "utils/selfuncs.h"
-#include "utils/tuplesort.h"
 
 #include "agg/plan_id.h"
 #include "agg/agg.h"
 #include "agg/plan/int.h"
 #include "agg/first/first.h"
 #include "agg/first/node.h"
+#include "agg/order/bsort.h"
 #include "agg/settings.h"
 #include "agg/topn/topn.h"
 #include "core/memtrack.h"
@@ -303,7 +303,7 @@ typedef struct FirstState
 	SiftAggFirstKeys keys;
 	MemoryContext cx;
 	SiftAggFirst *first;
-	Tuplesortstate *sorted;
+	SiftBlockSort *sorted;
 	SiftAggFirstStats done;
 	int			bound;
 	int			emitted;
@@ -328,7 +328,7 @@ first_release(FirstState *st)
 	if (st->first != NULL)
 		sift_agg_first_free(st->first);
 	if (st->sorted != NULL)
-		tuplesort_end(st->sorted);
+		sift_bsort_end(st->sorted);
 	if (st->cx != NULL)
 		MemoryContextDelete(st->cx);
 	st->first = NULL;
@@ -346,17 +346,16 @@ first_sort(FirstState *st)
 	TupleDesc	desc = st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor;
 	TupleTableSlot *group = MakeSingleTupleTableSlot(desc, &TTSOpsMinimalTuple);
 
-	st->sorted = tuplesort_begin_heap(desc, k->nsort, (AttrNumber *) k->sort_att, (Oid *) k->sort_op, (Oid *) k->sort_coll, (bool *) k->sort_nulls_first, FIRST_HALF_KB, NULL,
-									 st->bound > 0 ? TUPLESORT_ALLOWBOUNDED : TUPLESORT_NONE);
-	if (st->bound > 0)
-		tuplesort_set_bound(st->sorted, st->bound);
+	st->sorted = sift_bsort_begin_tuple(st->cx, desc, k->nsort, (AttrNumber *) k->sort_att, (Oid *) k->sort_op,
+										(Oid *) k->sort_coll, (bool *) k->sort_nulls_first,
+										(uint64) FIRST_HALF_KB * 1024, st->bound > 0 ? st->bound : -1, false);
 	while (sift_agg_first_next(st->first, group))
-		tuplesort_puttupleslot(st->sorted, group);
+		sift_bsort_put_slot(st->sorted, group);
 	ExecDropSingleTupleTableSlot(group);
 	st->done = *sift_agg_first_stats(st->first);
 	sift_agg_first_free(st->first);
 	st->first = NULL;
-	tuplesort_performsort(st->sorted);
+	sift_bsort_finish(st->sorted);
 }
 
 static void
@@ -410,7 +409,7 @@ first_next(ScanState *ss)
 	ExecClearTuple(slot);
 	if (st->sorted == NULL)
 		return first_group(st, slot) ? slot : NULL;
-	if ((st->bound > 0 && st->emitted == st->bound) || !tuplesort_gettupleslot(st->sorted, true, false, slot, NULL))
+	if ((st->bound > 0 && st->emitted == st->bound) || !sift_bsort_get_slot(st->sorted, true, slot))
 		return NULL;
 	if (st->bound > 0)
 		st->emitted++;

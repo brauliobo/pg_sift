@@ -16,6 +16,7 @@
 #include "agg/kern/int.h"
 #include "agg/window.h"
 #include "agg/win/datebin.h"
+#include "agg/win/rolling.h"
 
 typedef struct FuncState
 {
@@ -30,6 +31,7 @@ typedef struct FuncState
 	int64		dense;
 	SiftWinVal *hist;			/* LAG: the arguments of the last offset rows, row r at r % offset */
 	uint8	   *hist_null;
+	RollingState roll;			/* bounded/custom ROWS BETWEEN sliding window */
 } FuncState;
 
 struct SiftWindowExec
@@ -60,6 +62,8 @@ struct SiftWindowExec
 	bool		skipping;
 	uint32		max_lead;
 	bool		has_range;
+	bool		has_rows_frame;
+	bool		part_finalized;
 	char	   *ring;
 	SiftWinRow *replay;
 	Size		row_size;
@@ -132,8 +136,12 @@ fixed_bytes(const SiftWindowSpec *spec)
 	uint64		b = (uint64) ncols * (SIFT_VEC_LEN * sizeof(int64) + SIFT_VEC_WORDS * sizeof(uint64)) + (SIFT_VEC_LEN + SIFT_SEL_SLACK) * sizeof(uint16);
 
 	for (int f = 0; f < spec->n_funcs; f++)
+	{
 		if (spec->funcs[f].kind == SWIN_LAG)
 			b += (uint64) spec->funcs[f].offset * (sizeof(SiftWinVal) + 1);
+		if (spec->funcs[f].rows_frame)
+			b += rolling_bytes(&spec->funcs[f]);
+	}
 	return b;
 }
 
@@ -163,6 +171,13 @@ sift_window_create(MemoryContext cxt, const SiftWindowSpec *spec, uint64 max_byt
 
 		if (fn->kind == SWIN_LEAD)
 			w->max_lead = Max(w->max_lead, fn->offset);
+		if (fn->rows_frame)
+		{
+			w->has_rows_frame = true;
+			if (fn->frame_end > 0)
+				w->max_lead = Max(w->max_lead, (uint32) fn->frame_end);
+			rolling_init(&w->fs[f].roll, cxt, fn);
+		}
 		w->has_range |= is_range_func(fn);
 		if ((fn->kind == SWIN_LAG || fn->kind == SWIN_LEAD) && fn->offset > SIFT_WIN_MAX_OFFSET)
 			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("window offset %u is above the limit %d", fn->offset, SIFT_WIN_MAX_OFFSET),
@@ -197,6 +212,7 @@ sift_window_free(SiftWindowExec *w)
 			pfree(w->fs[f].hist);
 		if (w->fs[f].hist_null)
 			pfree(w->fs[f].hist_null);
+		rolling_free(&w->fs[f].roll);
 	}
 	if (w->spill)
 		BufFileClose(w->spill);
@@ -497,13 +513,36 @@ close_partition(SiftWindowExec *w)
 	}
 	if (w->spec.mode == SWIN_MODE_WINDOW)
 	{
-		if (w->has_range)
-			finish_peer(w);
+		if (!w->part_finalized)
+		{
+			if (w->has_rows_frame)
+				for (int f = 0; f < w->spec.n_funcs; f++)
+				{
+					const SiftWinFuncSpec *fn = &w->spec.funcs[f];
+
+					if (fn->rows_frame && fn->frame_end > 0)
+					{
+						const uint64 from = w->n_recv > (uint64) fn->frame_end ? w->n_recv - (uint64) fn->frame_end : 0;
+
+						for (uint64 t = from; t < w->n_recv; t++)
+						{
+							SiftWinVal	v;
+							const bool	ok = rolling_eval(fn, &w->fs[f].roll, t, w->n_recv, &v);
+
+							set_res(slot_of(w, t), f, v, !ok);
+						}
+					}
+				}
+			if (w->has_range)
+				finish_peer(w);
+			w->part_finalized = true;
+		}
 		drain(w, true);
 		if (w->pend_first < w->n_recv)
 			return;
 	}
 	w->has_cur = false;
+	w->part_finalized = false;
 	w->n_recv = w->pend_first = w->group_first = 0;
 }
 
@@ -668,20 +707,60 @@ take_row(SiftWindowExec *w, uint16 i, bool peer_start)
 				set_res(r, f, arg, null);
 				break;
 			case SWIN_FIRST_VALUE:
-				if (!w->n_recv)
+				if (fn->rows_frame)
 				{
-					s->first = arg;
-					s->first_null = null;
+					rolling_push_input(&s->roll, w->n_recv, arg, null);
+					if (fn->frame_end <= 0)
+					{
+						const bool	ok = rolling_eval(fn, &s->roll, w->n_recv, w->n_recv + 1, &v);
+
+						set_res(r, f, v, !ok);
+					}
+					else if (w->n_recv >= (uint64) fn->frame_end)
+					{
+						const uint64 t = w->n_recv - (uint64) fn->frame_end;
+						const bool	ok = rolling_eval(fn, &s->roll, t, w->n_recv + 1, &v);
+
+						set_res(slot_of(w, t), f, v, !ok);
+					}
 				}
-				set_res(r, f, s->first, s->first_null);
+				else
+				{
+					if (!w->n_recv)
+					{
+						s->first = arg;
+						s->first_null = null;
+					}
+					set_res(r, f, s->first, s->first_null);
+				}
 				break;
 			default:
-				accumulate(w, f, arg, null);
-				if (!fn->range_frame)
+				if (fn->rows_frame)
 				{
-					const bool	ok = snapshot(w, f, &v);
+					rolling_push_input(&s->roll, w->n_recv, arg, null);
+					if (fn->frame_end <= 0)
+					{
+						const bool	ok = rolling_eval(fn, &s->roll, w->n_recv, w->n_recv + 1, &v);
 
-					set_res(r, f, v, !ok);
+						set_res(r, f, v, !ok);
+					}
+					else if (w->n_recv >= (uint64) fn->frame_end)
+					{
+						const uint64 t = w->n_recv - (uint64) fn->frame_end;
+						const bool	ok = rolling_eval(fn, &s->roll, t, w->n_recv + 1, &v);
+
+						set_res(slot_of(w, t), f, v, !ok);
+					}
+				}
+				else
+				{
+					accumulate(w, f, arg, null);
+					if (!fn->range_frame)
+					{
+						const bool	ok = snapshot(w, f, &v);
+
+						set_res(r, f, v, !ok);
+					}
 				}
 		}
 	}
@@ -698,6 +777,7 @@ reset_partition(SiftWindowExec *w, uint16 i)
 	for (int k = 0; k < w->spec.n_part; k++)
 		w->cur_pnull |= (uint8) (!BIT(COLV(w, PCOL(k)), i) << k);
 	w->has_cur = true;
+	w->part_finalized = false;
 	w->skipping = false;
 	for (int f = 0; f < w->spec.n_funcs; f++)
 	{
@@ -709,6 +789,8 @@ reset_partition(SiftWindowExec *w, uint16 i)
 		memset(&s->mm, 0, sizeof(s->mm));
 		s->rank = 0;
 		s->dense = 0;
+		if (w->spec.funcs[f].rows_frame)
+			rolling_reset(&s->roll);
 	}
 }
 

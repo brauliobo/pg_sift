@@ -12,11 +12,11 @@
 #include "common/int.h"
 #include "executor/executor.h"
 #include "utils/memutils.h"
-#include "utils/tuplesort.h"
 
 #include "agg/ht/ht.h"
 #include "agg/group/int.h"
 #include "agg/datum.h"
+#include "agg/order/bsort.h"
 #include "agg/topn/rows.h"
 #include "agg/topn/topk_run.h"
 #include "core/compat.h"
@@ -27,7 +27,7 @@ struct SiftAggRows
 {
 	const SiftAggSpec *spec;
 	SiftAggTopKRun *run;
-	Tuplesortstate *sort;		/* instead of run when the limit is unbounded */
+	SiftBlockSort *sort;		/* instead of run when the limit is unbounded */
 	TupleTableSlot *in;			/* the row offered to the sort */
 	TupleTableSlot *out;		/* the row it gives back */
 	MemoryContext tmp;
@@ -184,7 +184,7 @@ rows_keep(SiftAggRows *r)
 	ExecClearTuple(r->in);
 	memcpy(r->in->tts_values, r->values, n * sizeof(Datum));
 	memcpy(r->in->tts_isnull, r->isnull, n * sizeof(bool));
-	tuplesort_puttupleslot(r->sort, ExecStoreVirtualTuple(r->in));
+	sift_bsort_put_slot(r->sort, ExecStoreVirtualTuple(r->in));
 }
 
 /* the sort column item of the worst row held, when a full heap has one */
@@ -302,10 +302,8 @@ rows_sort_begin(SiftAggRows *r, TupleDesc desc)
 		nulls_first[i] = spec->topk_item[i].nulls_first;
 	}
 	bounded = spec->topk != SIFT_AGG_ROWS_ALL && !spec->topk_ties;
-	r->sort = tuplesort_begin_heap(desc, spec->ntopk, cols, ops, colls, nulls_first, work_mem, NULL,
-								   bounded ? TUPLESORT_ALLOWBOUNDED : TUPLESORT_NONE);
-	if (bounded)
-		tuplesort_set_bound(r->sort, spec->topk);
+	r->sort = sift_bsort_begin_tuple(CurrentMemoryContext, desc, spec->ntopk, cols, ops, colls, nulls_first,
+									 (uint64) work_mem * 1024, bounded ? spec->topk : -1, false);
 	r->in = MakeSingleTupleTableSlot(desc, &TTSOpsVirtual);
 	r->out = MakeSingleTupleTableSlot(desc, &TTSOpsMinimalTuple);
 }
@@ -489,7 +487,7 @@ void
 sift_agg_rows_finish(SiftAggRows *r)
 {
 	if (r->sort != NULL)
-		tuplesort_performsort(r->sort);
+		sift_bsort_finish(r->sort);
 	else
 		sift_agg_topk_run_finish(r->run);
 }
@@ -504,7 +502,7 @@ sift_agg_rows_end(SiftAggRows *r)
 	}
 	if (r->sort == NULL)
 		return;
-	tuplesort_end(r->sort);
+	sift_bsort_end(r->sort);
 	ExecDropSingleTupleTableSlot(r->in);
 	ExecDropSingleTupleTableSlot(r->out);
 	r->sort = NULL;
@@ -540,7 +538,7 @@ rows_next(SiftAggRows *r)
 
 	if (r->sort == NULL)
 		return sift_agg_topk_run_next(r->run, r->values, r->isnull);
-	if (!tuplesort_gettupleslot(r->sort, true, false, r->out, NULL))
+	if (!sift_bsort_get_slot(r->sort, true, r->out))
 		return false;
 	slot_getallattrs(r->out);
 	memcpy(r->values, r->out->tts_values, n * sizeof(Datum));
@@ -565,7 +563,7 @@ void
 sift_agg_rows_skip(SiftAggRows *r, int64 n)
 {
 	if (r->sort != NULL)
-		tuplesort_skiptuples(r->sort, n, true);
+		sift_bsort_skip(r->sort, n);
 	else
 		while (n-- > 0 && sift_agg_topk_run_next(r->run, r->values, r->isnull))
 			CHECK_FOR_INTERRUPTS();

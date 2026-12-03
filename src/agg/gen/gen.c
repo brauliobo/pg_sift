@@ -390,15 +390,20 @@ agg_gen_datum(AggGen *gen, int j, AggAcc *acc, bool *isnull)
 	return !*isnull && !ga->rbyval ? datumCopy(res, ga->rbyval, ga->rlen) : res;
 }
 
-/* aggregate j of a group takes row r of the batch */
 void
 agg_gen_fold(AggGen *gen, int j, AggAcc *acc, SiftVec *const *argvec, uint16 r)
 {
 	AggGenAgg   *ga = gen->agg[j];
 	Datum		args[FUNC_MAX_ARGS];
 	bool		nulls[FUNC_MAX_ARGS];
-	MemoryContext old = MemoryContextSwitchTo(gen->tmp->ecxt_per_tuple_memory);
+	MemoryContext old;
 
+	if (ga->hll_vec)
+	{
+		sift_approx_fold_vec_row(ga, acc, argvec[ga->col[ga->arg[0].col].vec], r);
+		return;
+	}
+	old = MemoryContextSwitchTo(gen->tmp->ecxt_per_tuple_memory);
 	agg_gen_args_of(gen, ga, argvec, r, args, nulls);
 	if (!ga->sorted)
 		agg_gen_advance(gen, ga, acc, args, nulls);
@@ -592,7 +597,6 @@ att_pos(const List *atts, int att)
 	return -1;
 }
 
-/* the Var an argument is, when it is one or a relabeling of one: the column the scan reads as it is */
 static const Var *
 plain_var(const Expr *e)
 {
@@ -601,7 +605,6 @@ plain_var(const Expr *e)
 	return IsA(e, Var) ? (const Var *) e : NULL;
 }
 
-/* the distinct columns of the table the arguments of the call read, in the order they first appear: the order of the columns of the aggregate in the spec */
 static List *
 argument_columns(const Aggref *ref)
 {
@@ -697,6 +700,7 @@ agg_new(AggGen *gen, int j, Aggref *ref, int sort_kb)
 	foreach_ptr(Expr, d, ref->aggdirectargs)
 		ga->dir[foreach_current_index(d)] = const_arg(d, gen->cx, exprType((Node *) d), &ga->dirnull[foreach_current_index(d)]);
 	init_arguments(gen, ga, a);
+	ga->hll_vec = sift_approx_vec_ok(ga);
 	ga->cx = CreateStandaloneExprContext();
 	ga->pertrans.aggref = ref;
 	ga->pertrans.aggshared = false;
@@ -914,7 +918,6 @@ has_params(Node *n, void *context)
 	return n != NULL && (IsA(n, Param) || expression_tree_walker(n, has_params, context));
 }
 
-/* an expression the executor evaluates by itself: of the columns of the row or of none (then once), stable, and reading nothing the scan cannot give it */
 static bool
 stable_arg(const Expr *e)
 {
@@ -931,7 +934,6 @@ var_position(const List *vars, const Var *v)
 	return -1;
 }
 
-/* the distinct columns the arguments read, in the order they first appear: the order of the columns of the aggregate in the spec */
 static List *
 argument_vars(Aggref *a)
 {

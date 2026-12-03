@@ -52,7 +52,7 @@ typedef struct Regroup
 	uint32	   *order;			/* the rows by partition */
 	uint32		pos;
 	SiftWinSpill *sp;			/* the rows are more than max_bytes: they are here, sorted by the partition keys */
-	uint8		ostate[SIFT_AGG_MAX_COLS][SIFT_VEC_LEN];
+	uint8	   *ostate[SIFT_AGG_MAX_COLS];
 	int64		opeer[SIFT_WIN_MAX_KEYS][SIFT_VEC_LEN];
 	char	   *obuf[SIFT_AGG_MAX_COLS];
 	uint64		ovalid[SIFT_AGG_MAX_COLS][SIFT_VEC_WORDS];
@@ -579,6 +579,7 @@ regroup_open(MemoryContext cx, SiftAggSource *in, const SiftWinRegroupSpec *spec
 		SIFT_INVARIANT(sift_win_regroup_type_ok(spec->type[c]), "window: a column of a type the partition regroup does not hold");
 		g->esz[c] = elem_size(spec->type[c]);
 		g->obuf[c] = MemoryContextAllocAligned(cx, g->esz[c] * SIFT_VEC_LEN + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
+		g->ostate[c] = MemoryContextAllocZero(cx, SIFT_VEC_LEN);
 	}
 	g->otag = MemoryContextAlloc(cx, SIFT_VEC_LEN * sizeof(uint64));
 	rehash(g, RG_FIRST_SLOTS);

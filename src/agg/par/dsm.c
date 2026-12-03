@@ -125,6 +125,9 @@ sift_agg_par_dsm_init(void *raw, dsm_segment *seg, const SiftAggParShape *sh, co
 	h->plain_slot_bytes = sh->plain_slot_bytes;
 	h->seg_handle = dsm_segment_handle(seg);
 	h->ring.max_chunks = max_chunks;
+	sift_par_budget_init(&h->mem_budget,
+						 sh->mem_budget > 0 ? sh->mem_budget : ((uint64) 4 << 20),
+						 (uint64) max_chunks * SIFT_RADIX_CHUNK_SIZE);
 	init_shared_words(h);
 	sift_morsel_init(sift_agg_par_morsels(h), sh->n_parts, granules, (uint32) sh->nworkers + 1);
 	if (sh->strategy != SAGG_P_ROWS)
@@ -136,7 +139,11 @@ sift_agg_par_dsm_init(void *raw, dsm_segment *seg, const SiftAggParShape *sh, co
 void
 sift_agg_par_dsm_reinit(SiftAggParDsmHdr *h, const uint32 *granules)
 {
+	const uint64 total_budget = h->mem_budget.total_budget;
+	const uint64 reserved = (uint64) h->radix_max_chunks * SIFT_RADIX_CHUNK_SIZE;
+
 	memset((char *) h + h->plain_off, 0, h->lookup_off - h->plain_off);
+	sift_par_budget_init(&h->mem_budget, total_budget, reserved);
 	init_shared_words(h);
 	sift_morsel_init(sift_agg_par_morsels(h), h->n_parts, granules, (uint32) h->nworkers_planned + 1);
 	if (h->strategy != SAGG_P_ROWS)

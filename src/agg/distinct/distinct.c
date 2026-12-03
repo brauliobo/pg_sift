@@ -8,7 +8,7 @@
 #include "lib/stringinfo.h"
 #include "miscadmin.h"
 #include "utils/memutils.h"
-#include "utils/tuplesort.h"
+#include "agg/order/bsort.h"
 
 #include "agg/distinct/cache.h"
 #include "agg/distinct/distinct.h"
@@ -758,39 +758,61 @@ dist_emit_sorted(SiftDistinct *d, const uint8 *rec, uint32 prefix, uint64 count)
 	}
 }
 
+static inline uint64
+dist_key_prefix(const uint8 *p, uint32 n)
+{
+	uint64		k = 0;
+	uint32		m = Min(n, 8);
+
+	for (uint32 i = 0; i < m; i++)
+		k |= ((uint64) p[i]) << (56 - 8 * i);
+	return k;
+}
+
+static int
+dist_raw_cmp(const uint8 *a, uint32 alen, uint64 ak0,
+			 const uint8 *b, uint32 blen, uint64 bk0, void *arg)
+{
+	uint32		m;
+	int			c;
+
+	(void) arg;
+	if (ak0 != bk0)
+		return ak0 < bk0 ? -1 : 1;
+	m = Min(alen, blen);
+	if (m > 8)
+	{
+		c = memcmp(a + 8, b + 8, m - 8);
+		if (c != 0)
+			return c;
+	}
+	return alen < blen ? -1 : (alen > blen ? 1 : 0);
+}
+
 static void
 dist_sorted_partition(SiftDistinct *d, uint32 p, uint8 **buf, uint32 *bufcap)
 {
-	Tuplesortstate *sort = tuplesort_begin_datum(BYTEAOID, ByteaLessOperator, InvalidOid, false, (int) Max(d->budget / 1024, 64), NULL, TUPLESORT_NONE);
-	StringInfoData rec;
+	SiftBlockSort *sort = sift_bsort_begin_raw(d->cx, d->budget, -1, false, true, dist_raw_cmp, NULL);
 	SiftBytes	prev;
 	uint32		len;
 	uint64		tag;
 	uint32		prev_prefix = 0;
 	uint64		count = 0;
-	Datum		out;
-	bool		isnull;
+	const uint8 *key;
+	uint32		n;
 
-	initStringInfo(&rec);
 	sift_bytes_init(&prev, d->cx);
 	while (sift_spill_get(d->spill, p, &tag, buf, bufcap, &len))
 	{
 		uint8		unpacked[DIST_PACK_MAX];
-		uint32		n;
-		const uint8 *key = dist_unpack(*buf, len, unpacked, &n);
+		const uint8 *uk = dist_unpack(*buf, len, unpacked, &n);
 
-		enlargeStringInfo(&rec, VARHDRSZ + n);
-		SET_VARSIZE(rec.data, VARHDRSZ + n);
-		memcpy(VARDATA(rec.data), key, n);
-		tuplesort_putdatum(sort, PointerGetDatum(rec.data), false);
+		sift_bsort_put_raw(sort, dist_key_prefix(uk, n), uk, n);
 	}
 	sift_spill_drop(d->spill, p);
-	tuplesort_performsort(sort);
-	while (tuplesort_getdatum(sort, true, false, &out, &isnull, NULL))
+	sift_bsort_finish(sort);
+	while (sift_bsort_next_raw(sort, &key, &n))
 	{
-		const bytea *value = DatumGetByteaPP(out);
-		const uint8 *key = (const uint8 *) VARDATA_ANY(value);
-		const uint32 n = VARSIZE_ANY_EXHDR(value);
 		const uint32 prefix = sizeof(uint32) + (d->emit != NULL ? dist_group_bytes(key + sizeof(uint32)) : 0);
 		uint32		slot;
 
@@ -812,8 +834,7 @@ dist_sorted_partition(SiftDistinct *d, uint32 p, uint8 **buf, uint32 *bufcap)
 	}
 	dist_emit_sorted(d, prev.buf, prev_prefix, count);
 	sift_bytes_free(&prev);
-	pfree(rec.data);
-	tuplesort_end(sort);
+	sift_bsort_end(sort);
 	d->st.passes++;
 }
 
