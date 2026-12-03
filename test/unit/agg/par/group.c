@@ -104,6 +104,7 @@ test_null_keys_and_minmax_semantics(void)
 		.min_f64 = (1u << 5),
 		.max_f64 = (1u << 7),
 		.str_nulls_last = true,
+		.has_knulls = true,
 	};
 	const SiftParGroupHooks hooks = {.fill = noop_fill,.emit = noop_emit};
 	SiftParArenas *ar = sift_par_arenas_create(CurrentMemoryContext, 2, 64 << 10, 1 << 20, 64 << 10);
@@ -194,6 +195,29 @@ test_null_keys_and_minmax_semantics(void)
 	pgshim_reset();
 }
 
+/* Non-final int key with INT64_MAX (encoded as UINT64_MAX, knulls bit 0 = 0) vs NULL (UINT64_MAX, knulls bit 0 = 1):
+ * pgk_cmp must compare key 0's null bit BEFORE advancing to key 1. */
+static void
+test_topk_int64_max_vs_null_nonfinal_key(void)
+{
+	const SiftParGroupSpec sp_last = {.nk = 3,.str_nulls_last = true,.has_knulls = true};
+	const SiftParGroupSpec sp_first = {.nk = 3,.str_nulls_last = false,.has_knulls = true};
+	SiftParGroupRow r_max = {.key = {UINT64_MAX, 1000, 0}};
+	SiftParGroupRow r_null = {.key = {UINT64_MAX, 1, 1}};
+	SiftParGroupRow r_null_hi = {.key = {UINT64_MAX, 2000, 1}};
+
+	/* ASC NULLS LAST: (INT64_MAX, 1000) < (NULL, 1) < (NULL, 2000) */
+	SIFT_CHECK(pgk_cmp(&sp_last, &r_max, &r_null) < 0);
+	SIFT_CHECK(pgk_cmp(&sp_last, &r_null, &r_max) > 0);
+	SIFT_CHECK(pgk_cmp(&sp_last, &r_null, &r_null_hi) < 0);
+	SIFT_CHECK(pgk_cmp(&sp_last, &r_null, &r_null) == 0);
+
+	/* ASC NULLS FIRST: (NULL, 1) < (NULL, 2000) < (INT64_MAX, 1000) */
+	SIFT_CHECK(pgk_cmp(&sp_first, &r_null, &r_max) < 0);
+	SIFT_CHECK(pgk_cmp(&sp_first, &r_max, &r_null) > 0);
+	SIFT_CHECK(pgk_cmp(&sp_first, &r_null, &r_null_hi) < 0);
+}
+
 int
 main(void)
 {
@@ -201,6 +225,7 @@ main(void)
 	test_single_text_key_64bit_count();
 	test_wide_sums_128bit_carry();
 	test_null_keys_and_minmax_semantics();
+	test_topk_int64_max_vs_null_nonfinal_key();
 	par_host_before_shmem_exit();
 	par_host_proc_exit();
 	return sift_check_summary();

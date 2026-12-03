@@ -68,5 +68,59 @@ SELECT coalesce(bool_and((pat_check(collname,
 FROM pg_collation
 WHERE collname IN ('und-x-icu', 'en_US.utf8', 'tr-TR-x-icu') AND collencoding IN (-1, 6);
 
+-- Untaken CASE branch with invalid regex must NOT fail at plan/compile time, and NULL-only rows must not fail either
+SELECT
+	(pat_check('case_untaken_bad_regex', $q$SELECT count(*) FROM facts WHERE CASE WHEN id < 0 THEN dim_text ~ '[invalid' ELSE id <= 10 END$q$, false)).same AS case_untaken_ok,
+	(pat_check('case_false_bad_regex',   $q$SELECT count(*) FROM facts WHERE CASE WHEN false THEN dim_text ~ '[invalid' ELSE id <= 10 END$q$, false)).same AS case_false_ok,
+	(pat_check('case_null_bad_regex',    $q$SELECT count(*) FROM facts WHERE CASE WHEN id = 6001 THEN dim_text ~ '[invalid' ELSE false END$q$, false)).same AS case_null_ok;
+
+-- Nondeterministic collation LIKE / ILIKE / regex must match PostgreSQL semantics (never silently run byte fast path)
+DO $$
+DECLARE
+	have_icu bool;
+	sift_like text;
+	pg_like text;
+	err_ilike text := 'ok';
+	err_re text := 'ok';
+BEGIN
+	SELECT EXISTS (SELECT 1 FROM pg_collation WHERE collprovider = 'i') INTO have_icu;
+	IF NOT have_icu THEN
+		RAISE NOTICE 'nd_collation_skipped';
+		RETURN;
+	END IF;
+	EXECUTE 'CREATE COLLATION pg_temp.sift_nd (provider = icu, locale = ''und-u-ks-level2'', deterministic = false)';
+	-- LIKE on nondeterministic collation: PG 18 matches case-insensitively; PG 17 raises feature_not_supported.
+	-- Either way, sift.enable_agg = on must match sift.enable_agg = off identically (never byte fast-path mismatch).
+	PERFORM set_config('sift.enable_agg', 'on', true);
+	BEGIN
+		SELECT count(*)::text INTO sift_like FROM facts WHERE dim_text COLLATE pg_temp.sift_nd LIKE '%alpha%';
+	EXCEPTION WHEN feature_not_supported THEN
+		sift_like := 'feature_not_supported';
+	END;
+	PERFORM set_config('sift.enable_agg', 'off', true);
+	BEGIN
+		SELECT count(*)::text INTO pg_like FROM facts WHERE dim_text COLLATE pg_temp.sift_nd LIKE '%alpha%';
+	EXCEPTION WHEN feature_not_supported THEN
+		pg_like := 'feature_not_supported';
+	END;
+	IF sift_like IS DISTINCT FROM pg_like THEN
+		RAISE EXCEPTION 'nd collation LIKE mismatch: sift=%, pg=%', sift_like, pg_like;
+	END IF;
+	PERFORM set_config('sift.enable_agg', 'on', true);
+	BEGIN
+		PERFORM count(*) FROM facts WHERE dim_text COLLATE pg_temp.sift_nd ILIKE '%alpha%';
+	EXCEPTION WHEN feature_not_supported THEN
+		err_ilike := 'feature_not_supported';
+	END;
+	BEGIN
+		PERFORM count(*) FROM facts WHERE dim_text COLLATE pg_temp.sift_nd ~ 'alpha';
+	EXCEPTION WHEN feature_not_supported THEN
+		err_re := 'feature_not_supported';
+	END;
+	IF err_ilike <> 'feature_not_supported' OR err_re <> 'feature_not_supported' THEN
+		RAISE EXCEPTION 'expected feature_not_supported, got ilike=%, re=%', err_ilike, err_re;
+	END IF;
+END $$;
+
 DROP FUNCTION pat_check(text, text, bool);
 DROP TABLE cases, facts;

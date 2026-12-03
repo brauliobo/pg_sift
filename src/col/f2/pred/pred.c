@@ -417,7 +417,8 @@ ext_decided(const SiftColDef *d, const SiftColPred *p)
 		return sift_col_def_arrlen_head(d) && !(d->flags & SIFT_COLD_NOIMAGE) && (p->collid == InvalidOid || sift_collation_deterministic(p->collid));
 	if (p->op == SIFT_COLOP_IIN)
 	{
-		if (d->store != SIFT_COLS_STR || sift_col_def_is_wide(d) || d->lane != 0 || (p->collid != InvalidOid && !sift_f2_collation_ascii_lower(p->collid)))
+		if (d->store != SIFT_COLS_STR || sift_col_def_is_wide(d) || d->lane != 0 ||
+			(p->collid != InvalidOid && (!sift_collation_deterministic(p->collid) || !sift_f2_collation_ascii_lower(p->collid))))
 			return false;
 		for (int j = 0; j < p->nvals; j++)
 			if (!p->vals[j].isnull && sift_like_has_high((const uint8 *) p->vals[j].v.s, p->vals[j].len))
@@ -425,13 +426,14 @@ ext_decided(const SiftColDef *d, const SiftColPred *p)
 		return true;
 	}
 	return d->store == SIFT_COLS_STR && !sift_col_def_is_wide(d) && d->lane == 0 && p->collid != InvalidOid &&
-		sift_f2_collation_ascii_lower(p->collid) && !sift_like_has_high((const uint8 *) p->vals[0].v.s, p->vals[0].len);
+		sift_collation_deterministic(p->collid) && sift_f2_collation_ascii_lower(p->collid) &&
+		!sift_like_has_high((const uint8 *) p->vals[0].v.s, p->vals[0].len);
 }
 
 static bool
 icontains_undecided(const SiftColPred *p)
 {
-	if (p->collid == InvalidOid)
+	if (p->collid == InvalidOid || !sift_collation_deterministic(p->collid))
 		return true;
 	if (sift_ctype_is_c(p->collid))
 		return false;

@@ -71,9 +71,11 @@ sift_shm_fixed_pool(const char *name)
 	return SIFT_SHM_NPOOL;
 }
 
-/* Fixed DSM ring accounting (maintained atomically by col/dsmreg.c on create/destroy). */
+/* Fixed DSM ring accounting (maintained atomically under AddinShmemInitLock by col/dsmreg.c on create/destroy). */
 extern void sift_shm_fixed_prepare(void);
 extern void sift_shm_fixed_add(SiftShmPoolId pool, Size bytes);
 extern void sift_shm_fixed_sub(SiftShmPoolId pool, Size bytes);
+extern void sift_shm_fixed_add_locked(SiftShmPoolId pool, Size bytes);
+extern void sift_shm_fixed_sub_locked(SiftShmPoolId pool, Size bytes);
 
 #endif

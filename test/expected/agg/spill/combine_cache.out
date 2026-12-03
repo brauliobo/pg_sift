@@ -68,5 +68,41 @@ SELECT
  t           | t         | t         | t
 (1 row)
 
+-- Tight work_mem (spill_local_cap <= 2048): combining cache must accumulate groups instead of thrashing every batch
+CREATE TABLE thrash (
+	id int NOT NULL,
+	grp int NOT NULL,
+	v int NOT NULL,
+	code text NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO thrash
+SELECT i, ((i - 1) / 24000) * 200 + (i % 200), i % 100, 'c_' || (i % 20)
+-- 240K rows (~118 batches of 2048) distinguishes batch-level thrashing (~118 spills) from combining (< 25 spills)
+FROM generate_series(1, 240000) i;
+CREATE INDEX thrash_col ON thrash USING sift_col (id, grp, v, code);
+VACUUM (FREEZE, ANALYZE) thrash;
+DO $$
+DECLARE
+	j jsonb;
+	spills bigint;
+	got text;
+	want text;
+BEGIN
+	PERFORM set_config('work_mem', '256kB', true);
+	PERFORM set_config('sift.enable_agg', 'on', true);
+	EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF, FORMAT JSON) ' ||
+			'SELECT grp, count(*), sum(v), min(code) FROM thrash GROUP BY grp' INTO j;
+	spills := coalesce(jsonb_path_query_first(j, '$.**."Spill Count"')::bigint, 0);
+	-- 240,000 rows = ~118 batches of 2048; with cap <= 2048, thrashing spills ~110+ times, while combining cache spills < 25 times
+	IF spills = 0 OR spills >= 25 THEN
+		RAISE EXCEPTION 'expected bounded non-thrashing spills in (0, 25), got %', spills;
+	END IF;
+	EXECUTE 'SELECT md5(string_agg(x::text, '','' ORDER BY x::text)) FROM (SELECT grp, count(*), sum(v), min(code) FROM thrash GROUP BY grp) x' INTO got;
+	PERFORM set_config('sift.enable_agg', 'off', true);
+	EXECUTE 'SELECT md5(string_agg(x::text, '','' ORDER BY x::text)) FROM (SELECT grp, count(*), sum(v), min(code) FROM thrash GROUP BY grp) x' INTO want;
+	IF got IS DISTINCT FROM want THEN
+		RAISE EXCEPTION 'tight work_mem combining cache parity mismatch';
+	END IF;
+END $$;
 DROP FUNCTION spill_stats(text), rows_md5(text, bool);
-DROP TABLE facts;
+DROP TABLE facts, thrash;

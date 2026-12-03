@@ -29,4 +29,5 @@ FX_agg/adaptive  = $(FX_agg/sip)
 
 TESTS += agg/vexpr/compile
 AUTOSTUB += agg/vexpr/compile
-LIB_agg/vexpr/compile = agg/vexpr/compile.c agg/vexpr/cal.c
+LIB_agg/vexpr/compile = agg/vexpr/compile.c agg/vexpr/cal.c agg/vexpr/kern.c
+FX_agg/vexpr/compile  = $(SIMD_FX)

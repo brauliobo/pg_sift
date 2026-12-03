@@ -262,30 +262,20 @@ dir_find(Dir *d, const char *name, const char *build, Size size)
 }
 
 static void
-record_removed(const DirEnt *e, const char *build, uint64 removed[SIFT_SHM_NPOOL])
+sub_fixed_entry(const DirEnt *e, const char *build)
 {
 	if (strcmp(e->build, build) == 0)
 	{
 		SiftShmPoolId pool = sift_shm_fixed_pool(e->name);
 
 		if (pool < SIFT_SHM_NPOOL)
-			removed[pool] += e->size;
+			sift_shm_fixed_sub_locked(pool, e->size);
 	}
-}
-
-static void
-apply_fixed_removed(const char *name, const uint64 removed[SIFT_SHM_NPOOL])
-{
-	if (strcmp(name, "sift_shm_ledger") == 0)
-		return;
-	for (int p = 0; p < SIFT_SHM_NPOOL; p++)
-		if (removed[p] > 0)
-			sift_shm_fixed_sub((SiftShmPoolId) p, removed[p]);
 }
 
 /* Gives back the tables that no backend maps and that this request makes stale: the ones of another library, and the ones of the name at another size (sift.shared_cache_kb changed) */
 static void
-dir_reap(Dir *d, const char *name, const char *build, Size size, uint64 removed[SIFT_SHM_NPOOL])
+dir_reap(Dir *d, const char *name, const char *build, Size size)
 {
 	for (int i = 0; i < DIR_ENTRIES; i++)
 	{
@@ -294,7 +284,7 @@ dir_reap(Dir *d, const char *name, const char *build, Size size, uint64 removed[
 		if (e->handle != DSM_HANDLE_INVALID && pg_atomic_read_u32(&e->users) == 0 &&
 			(strcmp(e->build, build) != 0 || (strcmp(e->name, name) == 0 && e->size != size)))
 		{
-			record_removed(e, build, removed);
+			sub_fixed_entry(e, build);
 			dsm_unpin_segment(e->handle);
 			e->handle = DSM_HANDLE_INVALID;
 		}
@@ -303,7 +293,7 @@ dir_reap(Dir *d, const char *name, const char *build, Size size, uint64 removed[
 
 /* A free entry, else an unmapped table is given back; NULL when all are mapped */
 static DirEnt *
-dir_claim(Dir *d, const char *build, uint64 removed[SIFT_SHM_NPOOL])
+dir_claim(Dir *d, const char *build)
 {
 	DirEnt	   *free = NULL;
 	DirEnt	   *idle = NULL;
@@ -319,7 +309,7 @@ dir_claim(Dir *d, const char *build, uint64 removed[SIFT_SHM_NPOOL])
 	}
 	if (free == NULL && idle != NULL)
 	{
-		record_removed(idle, build, removed);
+		sub_fixed_entry(idle, build);
 		dsm_unpin_segment(idle->handle);
 		idle->handle = DSM_HANDLE_INVALID;
 		free = idle;
@@ -365,8 +355,6 @@ dsm_try(const char *name, Size size, SiftDsmInit init, bool first_size)
 	Dir		   *d = dir_get();
 	const char *build = build_id();
 	SiftShmPoolId fixed_pool = sift_shm_fixed_pool(name);
-	uint64		removed[SIFT_SHM_NPOOL] = {0};
-	bool		created = false;
 	MemoryContext cx;
 	dsm_segment *seg;
 	DirEnt	   *e;
@@ -374,7 +362,7 @@ dsm_try(const char *name, Size size, SiftDsmInit init, bool first_size)
 	if (d == NULL)
 		return NULL;
 	SIFT_INVARIANT(strlen(name) < sizeof(e->name) && strlen(build) < sizeof(e->build), "sift: the name or the build of the shared table %s is too long", name);
-	if (fixed_pool < SIFT_SHM_NPOOL)
+	if (strcmp(name, "sift_shm_ledger") != 0)
 		sift_shm_fixed_prepare();
 	cx = MemoryContextSwitchTo(TopMemoryContext);
 	LWLockAcquire(AddinShmemInitLock, LW_SHARED);
@@ -389,25 +377,23 @@ dsm_try(const char *name, Size size, SiftDsmInit init, bool first_size)
 	{
 		seg = map_entry(e);
 		if (LWLockHeldByMeInMode(AddinShmemInitLock, LW_EXCLUSIVE))
-			dir_reap(d, name, build, e->size, removed);
+			dir_reap(d, name, build, e->size);
 	}
 	else
 	{
-		dir_reap(d, name, build, size, removed);
-		if ((e = dir_claim(d, build, removed)) == NULL)
+		dir_reap(d, name, build, size);
+		if ((e = dir_claim(d, build)) == NULL)
 		{
 			why = "the directory of the shared tables is full";
 			why_hint = "Every table is mapped by a backend; the tables are given back when their sessions end.";
 			LWLockRelease(AddinShmemInitLock);
 			MemoryContextSwitchTo(cx);
-			apply_fixed_removed(name, removed);
 			return NULL;
 		}
 		if ((seg = create_segment(name, size)) == NULL)
 		{
 			LWLockRelease(AddinShmemInitLock);
 			MemoryContextSwitchTo(cx);
-			apply_fixed_removed(name, removed);
 			return NULL;
 		}
 #if PG_VERSION_NUM >= 190000
@@ -422,13 +408,11 @@ dsm_try(const char *name, Size size, SiftDsmInit init, bool first_size)
 		pg_atomic_write_u32(&e->users, 0);
 		e->handle = dsm_segment_handle(seg);
 		hold(seg, e);
-		created = true;
+		if (fixed_pool < SIFT_SHM_NPOOL)
+			sift_shm_fixed_add_locked(fixed_pool, size);
 	}
 	LWLockRelease(AddinShmemInitLock);
 	MemoryContextSwitchTo(cx);
-	if (created && fixed_pool < SIFT_SHM_NPOOL)
-		sift_shm_fixed_add(fixed_pool, size);
-	apply_fixed_removed(name, removed);
 	return dsm_segment_address(seg);
 }
 
@@ -453,28 +437,26 @@ void
 sift_dsm_unmap(const char *name, Size size)
 {
 	Dir		   *d = dir_get();
+	const char *build = build_id();
 	DirEnt	   *e;
 	dsm_segment *seg;
-	SiftShmPoolId removed_pool = SIFT_SHM_NPOOL;
-	Size		removed_size = 0;
 
 	if (d == NULL)
 		return;
+	if (strcmp(name, "sift_shm_ledger") != 0)
+		sift_shm_fixed_prepare();
 	LWLockAcquire(AddinShmemInitLock, LW_EXCLUSIVE);
-	if ((e = dir_find(d, name, build_id(), size)) != NULL && (seg = dsm_find_mapping(e->handle)) != NULL)
+	if ((e = dir_find(d, name, build, size)) != NULL && (seg = dsm_find_mapping(e->handle)) != NULL)
 	{
 		dsm_detach(seg);
 		if (pg_atomic_read_u32(&e->users) == 0)
 		{
-			removed_pool = sift_shm_fixed_pool(e->name);
-			removed_size = e->size;
+			sub_fixed_entry(e, build);
 			dsm_unpin_segment(e->handle);
 			e->handle = DSM_HANDLE_INVALID;
 		}
 	}
 	LWLockRelease(AddinShmemInitLock);
-	if (removed_pool < SIFT_SHM_NPOOL)
-		sift_shm_fixed_sub(removed_pool, removed_size);
 }
 
 /* A table of this library that exists, mapped in this backend and held like the ones it asks for; NULL where there is none (nothing is made) */

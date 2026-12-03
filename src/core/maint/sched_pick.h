@@ -13,8 +13,27 @@ typedef enum PickMode
 	PICK_STARVED
 } PickMode;
 
+#define SIFT_MAINT_DEFER_DBS_MAX 64
+
+typedef struct SiftMaintDeferDbs
+{
+	Oid			db[SIFT_MAINT_DEFER_DBS_MAX];
+	int			n;
+} SiftMaintDeferDbs;
+
+static inline bool
+sift_maint_defer_has(const SiftMaintDeferDbs *d, Oid db)
+{
+	if (d == NULL)
+		return false;
+	for (int k = 0; k < d->n; k++)
+		if (d->db[k] == db)
+			return true;
+	return false;
+}
+
 extern bool sift_maint_runnable(const SiftMaintSlot *s, Oid db, bool allow_cold, TimestampTz now);
-extern int sift_maint_pick(const SiftMaintShmem *m, Oid db, bool allow_cold, TimestampTz now, PickMode mode);
+extern int sift_maint_pick(const SiftMaintShmem *m, Oid db, bool allow_cold, TimestampTz now, PickMode mode, const SiftMaintDeferDbs *defer);
 extern bool sift_maint_needs_worker(const SiftMaintShmem *m, Oid db, bool allow_cold, TimestampTz now);
 extern void sift_maint_idx_init(SiftMaintShmem *m);
 extern void sift_maint_idx_insert(SiftMaintShmem *m, int i);
@@ -22,7 +41,6 @@ extern void sift_maint_idx_remove(SiftMaintShmem *m, int i);
 extern int sift_maint_evict_victim(const SiftMaintShmem *m, uint32 score);
 extern uint32 sift_maint_rel_bucket(Oid db, Oid rel);
 extern int sift_maint_db_dir_find(const SiftMaintShmem *m, Oid db);
-extern bool sift_maint_has_cold_idx(const SiftMaintShmem *m, Oid db, TimestampTz now);
 extern bool sift_maint_due_soon_idx(const SiftMaintShmem *m, Oid db, TimestampTz horizon);
 
 /* Whether any currently claimed slot runs at a lower priority tier than tier. */
@@ -71,6 +89,46 @@ sift_maint_p0_blocked_by_lower(const SiftMaintShmem *m, TimestampTz now)
 		}
 	}
 	return false;
+}
+
+/* Pick the best runnable slot under lock, checking host->defer_cold(cand_db) unlocked per candidate database. */
+static inline int
+sift_maint_pick_paced(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold, TimestampTz now, PickMode mode,
+					  bool shared, bool check_cold_cap, SiftMaintDeferDbs *defer, bool *fair_out)
+{
+	for (;;)
+	{
+		uint32		maxw = pg_atomic_read_u32(&m->max_workers);
+		bool		cold = allow_cold && (!check_cold_cap || maxw < 2 || sift_maint_cold_claims(m) < maxw - 1);
+		bool		fair = fair_out != NULL && (m->claim_seq + 1) % SIFT_MAINT_FAIR_EVERY == 0;
+		int			i = sift_maint_pick(m, db, cold, now, fair ? PICK_FAIR : mode, defer);
+
+		if (fair_out != NULL)
+			*fair_out = fair;
+		if (i < 0 || m->slot[i].tier <= SIFT_TIER_P1 || defer == NULL || defer->n >= SIFT_MAINT_DEFER_DBS_MAX)
+			return i;
+		{
+			Oid			cand_db = m->slot[i].db;
+			bool		deferred;
+
+			sift_shm_unlock(&m->lock);
+			deferred = host->defer_cold(cand_db);
+			shared ? sift_shm_lock_shared(&m->lock) : sift_shm_lock(&m->lock);
+			if (!deferred)
+			{
+				maxw = pg_atomic_read_u32(&m->max_workers);
+				cold = allow_cold && (!check_cold_cap || maxw < 2 || sift_maint_cold_claims(m) < maxw - 1);
+				fair = fair_out != NULL && (m->claim_seq + 1) % SIFT_MAINT_FAIR_EVERY == 0;
+				if (fair_out != NULL)
+					*fair_out = fair;
+				i = sift_maint_pick(m, db, cold, now, fair ? PICK_FAIR : mode, defer);
+				if (i < 0 || m->slot[i].tier <= SIFT_TIER_P1 || m->slot[i].db == cand_db)
+					return i;
+			}
+			else if (!sift_maint_defer_has(defer, cand_db))
+				defer->db[defer->n++] = cand_db;
+		}
+	}
 }
 
 #endif

@@ -1,5 +1,6 @@
 #include "postgres.h"
 
+#include "agg/vexpr/kern.h"
 #include "agg/vexpr/test_parse.h"
 #include "core/zoneoff.h"
 #include "test/common/check.h"
@@ -88,5 +89,33 @@ main(void)
 		SIFT_CHECKF(compiles(cases[i].expr) == cases[i].want, "%s", cases[i].expr);
 	SIFT_CHECK(deep_compiles(40));
 	SIFT_CHECK(!deep_compiles(70));
+	/* Verify INT2 and FLOAT4 kernels never touch inactive lanes (no signed/float-cast UB) */
+	{
+		const int32 ai[4] = {10, INT32_MIN, -20, INT32_MAX};
+		const int32 bi[4] = {3, INT32_MAX, 5, INT32_MIN};
+		int32		di[4] = {0, 0, 0, 0};
+		const double af[4] = {1.5, 1e300, -2.5, -1e300};
+		const double bf[4] = {0.5, 1e300, 2.0, 0.0};
+		double		df[4] = {0, 0, 0, 0};
+		const uint64 chk[1] = {UINT64CONST(0x5)};	/* lanes 0 and 2 active; lanes 1 and 3 inactive */
+		Fail		f = {INT32_MAX, 0};
+
+		vx_add_i16(di, ai, bi, 0, false, chk, 4, &f);
+		SIFT_CHECK(f.row == INT32_MAX && di[0] == 13 && di[2] == -15);
+		vx_sub_i16(di, ai, bi, 0, false, chk, 4, &f);
+		SIFT_CHECK(f.row == INT32_MAX && di[0] == 7 && di[2] == -25);
+		vx_mul_i16(di, ai, bi, 0, false, chk, 4, &f);
+		SIFT_CHECK(f.row == INT32_MAX && di[0] == 30 && di[2] == -100);
+		vx_neg_i16(di, ai, chk, 4, &f);
+		SIFT_CHECK(f.row == INT32_MAX && di[0] == -10 && di[2] == 20);
+		vx_abs_i16(di, ai, chk, 4, &f);
+		SIFT_CHECK(f.row == INT32_MAX && di[0] == 10 && di[2] == 20);
+		vx_add_f32(df, af, bf, 0, false, chk, 4, &f);
+		SIFT_CHECK(f.row == INT32_MAX && df[0] == 2.0 && df[2] == -0.5);
+		vx_sub_f32(df, af, bf, 0, false, chk, 4, &f);
+		SIFT_CHECK(f.row == INT32_MAX && df[0] == 1.0 && df[2] == -4.5);
+		vx_mul_f32(df, af, bf, 0, false, chk, 4, &f);
+		SIFT_CHECK(f.row == INT32_MAX && df[0] == 0.75 && df[2] == -5.0);
+	}
 	return sift_check_summary();
 }
