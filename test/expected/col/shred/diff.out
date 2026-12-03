@@ -99,6 +99,8 @@ BEGIN
 				cur := cur -> s;
 				IF cur IS NULL THEN res := NULL; RETURN; END IF;
 			WHEN 'array' THEN ovf := true; res := NULL; RETURN;
+			-- a document that is a string has a key (doc ? 'k'): every column overflows, as for an array
+			WHEN 'string' THEN ovf := cur = doc; res := NULL; RETURN;
 			ELSE res := NULL; RETURN;
 		END CASE;
 	END LOOP;

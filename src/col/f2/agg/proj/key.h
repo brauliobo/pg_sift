@@ -24,4 +24,7 @@ extern bool sift_agg_proj_preds_of_indexqual(const SiftF2Store *store, Relation 
 /* Whether strings of the collation compare as their bytes do (an ORDER BY or a range on a text column can then be answered from a projection that keeps its bytes in order) */
 extern bool sift_agg_proj_collation_bytewise(Oid collid);
 
+/* Whether the bytes of a cell of the type stand for its values: equal (grouped) or, when ordered, in order under the collation; bpchar ignores trailing blanks, so its bytes do neither */
+extern bool sift_proj_type_supported(Oid typid, Oid collid, bool ordered);
+
 #endif							/* SIFT_COL_F2_AGG_PROJ_KEY_H */

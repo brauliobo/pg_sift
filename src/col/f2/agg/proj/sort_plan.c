@@ -37,6 +37,7 @@
 #include "col/f2/agg/proj/ctx.h"
 #include "col/f2/agg/proj/key.h"
 #include "col/f2/agg/proj/sort_exec.h"
+#include "col/f2/agg/proj/sort_limit.h"
 #include "col/f2/agg/proj/sort_plan.h"
 #include "col/am.h"
 #include "col/am/format_ops.h"
@@ -48,6 +49,7 @@
 #include "core/catalog.h"
 #include "core/compat.h"
 #include "core/memtrack.h"
+#include "core/opclass.h"
 #include "table/dispatch.h"
 #include "table/f2/slot.h"
 
@@ -177,26 +179,6 @@ sort_keys(SortSpec *s, const List *keys, ExprContext *econtext)
 	}
 }
 
-/* The rows LIMIT and OFFSET ask for together; -1 when the statement is bounded by neither or by a value that is no bound */
-static int
-bound_rows(const SortSpec *s, ExprContext *econtext)
-{
-	bool		null;
-	int64		n = 0,
-				off = 0;
-	Datum		v;
-
-	if (s->limit_expr == NULL)
-		return -1;
-	v = ExecEvalExprSwitchContext(ExecInitExpr((Expr *) s->limit_expr, NULL), econtext, &null);
-	if (null)
-		return -1;
-	n = DatumGetInt64(v);
-	v = ExecEvalExprSwitchContext(ExecInitExpr((Expr *) s->offset_expr, NULL), econtext, &null);
-	off = null ? 0 : DatumGetInt64(v);
-	return n > 0 && off >= 0 && n + off <= INT_MAX ? (int) (n + off) : -1;
-}
-
 /* Whether the plan reads a sift_table, which decides the slot of its tuples before the statement runs */
 static bool
 sort_on_table(const List *l)
@@ -259,11 +241,10 @@ sort_query(const SortSpec *s, const SiftF2Store *store, const SiftProjPred *pred
 		q.order[i] = (SiftProjKey) {.leaf = leaf,.fn = SPF_COLUMN,.unit = SPU_NONE,.desc = s->desc[i],.nulls_first = s->nulls_first[i]};
 		q.read[q.nread++] = leaf;
 	}
-	for (int k = 0; k < s->nkeys && q.npred < SAGG_P_MAX; k++)
+	for (int k = 0; k < s->nkeys; k++)
 	{
 		q.pred[q.npred++] = sift_agg_proj_query_pred(&preds[k]);
-		if (q.nread < lengthof(q.read))
-			q.read[q.nread++] = preds[k].leaf;
+		q.read[q.nread++] = preds[k].leaf;
 	}
 	for (int i = 0; i < s->iosc.n && s->ios; i++)
 		q.read[q.nread++] = s->iosc.leaf[i];
@@ -325,7 +306,7 @@ order_type(Oid t, Oid collid)
 			return true;
 		case TEXTOID:
 		case VARCHAROID:
-			return sift_agg_proj_collation_bytewise(collid);
+			return sift_proj_type_supported(t, collid, true);
 		default:
 			return false;
 	}
@@ -341,7 +322,8 @@ add_order(SortPlan *p, const PathKey *pk)
 	int			att = v != NULL ? store_att(p, v->varattno) : 0;
 	int			leaf = att > 0 ? p->store->att_first[att] : -1;
 
-	if (leaf < 0 || s->norder == SAGG_P_MAX || !p->cols.col[leaf].usable || !order_type(v->vartype, ec->ec_collation))
+	if (leaf < 0 || s->norder == SAGG_P_MAX || !p->cols.col[leaf].usable || !order_type(v->vartype, ec->ec_collation) ||
+		pk->pk_opfamily != sift_default_btree_opfamily(v->vartype))
 		return false;
 	s->order_att[s->norder] = att;
 	s->heap_att[s->norder] = v->varattno;
@@ -460,6 +442,8 @@ compile_quals(SortPlan *p)
 		else if (!implied_by_index(p, ri))
 			residual = lappend(residual, ri);
 	}
+	if (list_length(p->keys) > SAGG_P_MAX)
+		return false;
 	p->spec.residual = residual != NIL;
 	p->read_rows = p->spec.limit;
 	if (residual != NIL)
@@ -528,26 +512,6 @@ pick_projection(SortPlan *p, const SiftProjPred *preds)
 	return best >= 0;
 }
 
-/* A LIMIT or OFFSET that is the same for every row: a constant or a parameter, evaluated when the statement runs */
-static bool
-bound_is_fixed(const Node *e)
-{
-	return e == NULL || (!contain_var_clause((Node *) e) && !contain_volatile_functions((Node *) e) && !contain_subplans((Node *) e));
-}
-
-/* The rows LIMIT and OFFSET ask for together as far as the plan knows them: the constant, else a guess for a parameter */
-static int
-plan_limit_rows(PlannerInfo *root, const Query *q)
-{
-	Node	   *count = estimate_expression_value(root, q->limitCount);
-	Node	   *offset = q->limitOffset != NULL ? estimate_expression_value(root, q->limitOffset) : NULL;
-	int64		n = IsA(count, Const) && !((Const *) count)->constisnull ? DatumGetInt64(((Const *) count)->constvalue) : SORT_LIMIT_GUESS;
-
-	if (offset != NULL && IsA(offset, Const) && !((Const *) offset)->constisnull)
-		n += DatumGetInt64(((Const *) offset)->constvalue);
-	return n > 0 && n <= INT_MAX ? (int) n : -1;
-}
-
 /* No ORDER BY and no LIMIT: the rows the statement's predicates on the leading sort columns select, in any order */
 static bool
 is_lookup(const PlannerInfo *root)
@@ -561,7 +525,7 @@ ordered_limit(PlannerInfo *root)
 	Query	   *q = root->parse;
 
 	return root->query_pathkeys != NIL && root->query_pathkeys == root->sort_pathkeys && q->limitCount != NULL &&
-		bound_is_fixed(q->limitCount) && bound_is_fixed(q->limitOffset) && plan_limit_rows(root, q) > 0 && q->limitOption == LIMIT_OPTION_COUNT;
+		sift_agg_sort_bound_fixed(q->limitCount) && sift_agg_sort_bound_fixed(q->limitOffset) && sift_agg_sort_plan_limit(root, q, SORT_LIMIT_GUESS) > 0 && q->limitOption == LIMIT_OPTION_COUNT;
 }
 
 static bool
@@ -586,7 +550,7 @@ compile_on(SortPlan *p)
 		return false;
 	p->store = sift_f2_store_open(p->owner);
 	p->cols = sift_proj_columns_of_store(p->owner, p->store);
-	p->spec = (SortSpec) {.table = p->ix == NULL,.indexoid = p->ix != NULL ? p->ix->indexoid : InvalidOid,.limit = lookup ? (int) clamp_row_est(p->rel->rows) : plan_limit_rows(p->root, p->root->parse),
+	p->spec = (SortSpec) {.table = p->ix == NULL,.indexoid = p->ix != NULL ? p->ix->indexoid : InvalidOid,.limit = lookup ? (int) clamp_row_est(p->rel->rows) : sift_agg_sort_plan_limit(p->root, p->root->parse, SORT_LIMIT_GUESS),
 		.limit_expr = p->root->parse->limitCount,.offset_expr = p->root->parse->limitOffset != NULL ? p->root->parse->limitOffset : (Node *) makeConst(INT8OID, -1, InvalidOid, 8, Int64GetDatum(0), false, true)};
 	p->keys = NIL;
 	foreach_ptr(PathKey, pk, p->root->query_pathkeys)
@@ -761,16 +725,20 @@ fetch_row(ProjSortState *st, uint64 tid, TupleTableSlot *slot)
 	return true;
 }
 
-/* Whether the row at tid is visible and the statement's quals hold on it: the row of a cell the projection could not judge */
+/* Whether the row at tid is visible and, when quals, the statement's quals hold on it: the row of a cell the projection could not judge */
 static bool
-vet_row(void *arg, uint64 tid)
+vet_row(void *arg, uint64 tid, bool quals)
 {
 	ProjSortState  *st = arg;
 	ExprContext *econtext = st->css.ss.ps.ps_ExprContext;
 	bool		ok;
 
+	if (!quals && sift_agg_sort_ios_visible(st->css.ss.ss_currentRelation, tid, &st->vmbuf))
+		return true;
 	if (!fetch_visible(st, tid, st->vet_slot))
 		return false;
+	if (!quals)
+		return true;
 	econtext->ecxt_scantuple = scan_slot_of_vet(st);
 	ok = ExecQual(st->css.ss.ps.qual, econtext);
 	ResetExprContext(econtext);
@@ -825,7 +793,12 @@ sort_begin_scan(ProjSortState *st)
 	st->cx = sift_mem_allocset_create(st->css.ss.ps.state->es_query_cxt, "sift proj sort scan");
 	old = MemoryContextSwitchTo(st->cx);
 	sort_keys(s, s->key_list, st->css.ss.ps.ps_ExprContext);
-	s->limit = bound_rows(s, st->css.ss.ps.ps_ExprContext);
+	s->limit = sift_agg_sort_exec_limit(s->limit_expr, s->offset_expr, st->css.ss.ps.ps_ExprContext);
+	if (s->limit == 0)
+	{
+		MemoryContextSwitchTo(old);
+		return;
+	}
 	st->vet_slot = table_slot_create(st->css.ss.ss_currentRelation, NULL);
 	st->fetch = sift_table_index_fetch_begin(st->css.ss.ss_currentRelation);
 	st->host = (SiftAggProjHost) {.rel = owner_of(st),.store = st->store,.heap = st->index != NULL ? st->css.ss.ss_currentRelation : NULL,
@@ -882,6 +855,8 @@ sort_next(ScanState *ss)
 	if (!st->began)
 		sort_begin_scan(st);
 	ExecClearTuple(slot);
+	if (st->spec->limit == 0)
+		return NULL;
 	if (st->rel_scan != NULL)
 		return table_scan_getnextslot(st->rel_scan, ForwardScanDirection, st->vet_slot) ? ExecCopySlot(slot, st->vet_slot) : NULL;
 	if (st->sort != NULL)

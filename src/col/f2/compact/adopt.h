@@ -22,7 +22,9 @@ extern void sift_compact_deletes_reserve(SiftCompactDeletes *del, int64 more);
 extern bool sift_compact_adopt_deletes(Relation rel, uint64 part_id, const SiftCompactDeletes *del, SiftPartDesc *out, int nout);
 
 #ifdef SIFT_TESTING
-/* The first rows of the input d, deleted as settled deletes through the bulk path, as a deleter that reaches the partition while a compaction writes its outputs */
+/* Whether the deletes made meanwhile are this transaction's (a normal deleter) rather than settled ones */
+extern bool sift_test_compact_delete_xid;
+/* The first rows of the input d, deleted through the bulk path, as a deleter that reaches the partition while a compaction writes its outputs */
 extern void sift_compact_test_delete_meanwhile(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartDesc *d, const SiftPartSpec *spec);
 /* The first n rows of the input of generation gen deleted by a subtransaction that rolls back: a vector that names rows whose deleter aborted */
 extern void sift_compact_test_delete_aborted(Relation rel, uint64 part_id, const uint8 *key_lo, uint64 gen, const SiftPartSpec *spec, int n);

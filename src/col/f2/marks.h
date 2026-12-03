@@ -18,6 +18,8 @@
 
 /* The spec of the marks from the cells and the chunk hints of the key columns (flags: SIFT_KEY_*, NULL: ascending); the same for the writer and the scan */
 extern bool sift_f2_key_spec(const SiftCellKind *kinds, const uint8 *hints, const uint8 *flags, int n, SiftKeySpec *spec);
+/* The spec of the marks of the rows a part spec sorts (the order a part's SEC_SCHEMA records, or the one the relation asks for now) */
+extern bool sift_f2_part_key_spec(const SiftPartSpec *ps, SiftKeySpec *spec);
 extern bool sift_f2_rel_key_spec(const SiftF2Rel *f, SiftKeySpec *spec);
 
 /* The relation as the shared functions of the index scan read it: leaves, kinds, the key and the time columns, all of the store's */

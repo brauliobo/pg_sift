@@ -401,6 +401,8 @@ extern void sift_preagg_v2_grow(SiftPreaggBuild *b, uint32 new_ng);
 extern bool sift_preagg_v2_add_granule(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, int nrows, const SiftDictEnc *const *dicts, uint64 granule_bytes);
 /* The section, palloc'd in the context the build was begun in */
 extern void *sift_preagg_v2_finish(SiftPreaggBuild *b, uint64 *len);
+/* The same for the first ng granules of a build whose directory was grown ahead of them (a streamed part): the section is of ng granules, not of the capacity */
+extern void *sift_preagg_v2_finish_ng(SiftPreaggBuild *b, uint32 ng, uint64 *len);
 
 /* The bytes of a section from its parts: the cubes (their offsets are made here), first[k] the cell_first of cube k, the cells of each cube and the stream of the sets of distinct values */
 extern void *sift_preagg_v2_assemble(int ncubes, const SiftPreaggCubeDesc *cube, uint32 ng, uint32 flags, uint32 *const *first, const SiftPartBuf *cells, const SiftPartBuf *dist,
@@ -410,6 +412,8 @@ extern void *sift_preagg_v2_assemble(int ncubes, const SiftPreaggCubeDesc *cube,
 
 struct SiftPart;
 /* The section of the parts joined end to end (dir: the granules of the joined part; decl: what the option preagg declares, NULL: nothing), or NULL when their cubes are not the same */
+/* Whether the cells and sets of a section of ng granules assemble: ncells, the cells of the cube that grew, fit 32 bits and no offset passes preagg_off_max */
+extern bool sift_preagg_v2_cells_fit(int ncubes, uint32 ng, const SiftPartBuf *cells, const SiftPartBuf *dist, uint64 ncells);
 extern void *sift_preagg_v2_join(Relation rel, struct SiftPart *const *src, int n, SiftGranuleDesc *dir, const SiftPreaggDecl *decl, uint64 *len);
 /* The cube is one decl declares (decl NULL: none is): a cube of the rows when the rows are declared, or a cube of the elements of a list whose dimensions the rollup names */
 extern bool sift_preagg_cube_declared(const SiftPreaggDecl *decl, const SiftPreaggCubeDesc *cd);

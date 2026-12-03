@@ -22,8 +22,8 @@
 
 typedef struct SiftAggSortScan SiftAggSortScan;
 
-/* Whether the row at tid is visible in the relation (a HOT chain followed from its root) and satisfies the statement's quals: for a row whose cells cannot judge them */
-typedef bool (*SiftAggSortVetFn) (void *arg, uint64 tid);
+/* Whether the row at tid is visible in the relation (a HOT chain followed from its root) and, when quals, satisfies the statement's quals: for a row whose cells cannot judge them */
+typedef bool (*SiftAggSortVetFn) (void *arg, uint64 tid, bool quals);
 
 /*
  * q is a row query: wants_rows, the columns it reads (nread, read: leaves), its ORDER BY (norder, order) and its limit (limit, -1: none). h->preds are its predicates, tested on the cells of every

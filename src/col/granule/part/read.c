@@ -251,7 +251,7 @@ sift_part_codec_dicts(Relation rel, const SiftPart *part)
 SiftGranuleDesc *
 sift_part_granule_dir(Relation rel, const SiftPart *part)
 {
-	uint64		len;
+	uint64		len = 0;
 	SiftGranuleDesc *dir = sift_part_read_section(rel, part, SEC_GRANULE_DIR, &len);
 
 	if (dir == NULL || len != (uint64) part->hdr.ngranules * sizeof(SiftGranuleDesc))
@@ -524,7 +524,7 @@ sift_part_read_nonnull_rows(Relation rel, const SiftPart *part, const SiftGranul
 	sift_part_read_bytes(rel, part, gs->off + gdesc->data_off, hdrlen, hdr);
 	memcpy(&ref, ((const SiftGranuleHeader *) hdr)->chunks + col + 1, sizeof(ref));
 	vlen = sift_chunk_validity_len(&ref, gdesc->nrows);
-	if ((uint64) ref.off + ref.len > gdesc->data_len || ref.off < hdrlen || ref.len < vlen || (ref.flags & SIFT_CHUNK_ELEMS))
+	if ((uint64) ref.off + ref.len > gdesc->data_len || ref.off < hdrlen || (ref.flags & SIFT_CHUNK_ELEMS) || (!(ref.flags & SIFT_CHUNK_COMPRESSED) && ref.len < vlen))
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Chunk %d of a granule lies outside it.", col + 1);
 	if (!(ref.flags & (SIFT_CHUNK_ALL_VALID | SIFT_CHUNK_ALL_NULL)) && ref.nnonnull > cap)
 		return cap + 1;

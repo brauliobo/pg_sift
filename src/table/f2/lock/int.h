@@ -29,7 +29,7 @@ typedef struct SiftTouched
 extern bool sift_touched_add(const SiftRowLockKey *k, uint64 part_id);
 
 /* The row a speculative insert gave up leaves the table of the transaction */
-extern void sift_touched_forget(const SiftRowLockKey *k);
+extern void sift_touched_forget(const SiftRowLockKey *k, TransactionId xid);
 
 extern uint32 sift_touched_count(void);
 extern uint32 sift_touched_staged_count(void);
@@ -76,7 +76,7 @@ extern SiftRowLockEntry *sift_tbl_rowlock_find_locked(Relation rel, uint64 tid, 
 extern void sift_tbl_rowlock_unlock(int si);
 extern SiftRowLockTable *sift_tbl_rowlock_map(void);
 
-/* The entry goes where it holds nothing (the stripe locked), and the row is no longer one this transaction touched */
-extern void sift_tbl_rowlock_drop_idle(int si, SiftRowLockEntry *e, uint8 *tag);
+/* The entry goes where it holds nothing (the stripe locked), and the row is no longer one that xid (of this transaction) touched */
+extern void sift_tbl_rowlock_drop_idle(int si, SiftRowLockEntry *e, uint8 *tag, TransactionId xid);
 
 #endif

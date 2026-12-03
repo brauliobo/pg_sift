@@ -71,12 +71,13 @@ find_desc(PartSkip *ps, const JoinKey *k)
 	{
 		while (ps->cur < ps->nentries && (ps->desc[ps->cur].col < k->col || (ps->desc[ps->cur].col == k->col && ps->desc[ps->cur].kind < k->kind)))
 			ps->cur++;
-		if (ps->cur < ps->nentries && ps->desc[ps->cur].col == k->col && ps->desc[ps->cur].kind == k->kind && ps->desc[ps->cur].param == k->param)
+		if (ps->cur < ps->nentries && ps->desc[ps->cur].col == k->col && ps->desc[ps->cur].kind == k->kind &&
+			sift_skip_param_joins(k->kind, ps->desc[ps->cur].param, k->param))
 			return &ps->desc[ps->cur];
 		return NULL;
 	}
 	for (uint32 i = 0; i < ps->nentries; i++)
-		if (ps->desc[i].col == k->col && ps->desc[i].kind == k->kind && ps->desc[i].param == k->param)
+		if (ps->desc[i].col == k->col && ps->desc[i].kind == k->kind && sift_skip_param_joins(k->kind, ps->desc[i].param, k->param))
 			return &ps->desc[i];
 	return NULL;
 }

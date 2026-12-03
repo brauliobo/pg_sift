@@ -54,14 +54,48 @@ counted_opendir(const char *path)
 	return opendir(path);
 }
 
+static int	flaky_writes,
+			last_open_flags;
+
+/* A write a signal cuts short: EINTR first, then a few bytes at a time */
+static ssize_t
+flaky_write(int fd, const void *src, size_t bytes)
+{
+	if (flaky_writes == 0)
+		return write(fd, src, bytes);
+	if (flaky_writes-- % 2 == 0)
+	{
+		errno = EINTR;
+		return -1;
+	}
+	return write(fd, src, Min(bytes, 3));
+}
+
+static int
+recorded_open(const char *path, int flags, ...)
+{
+	va_list		ap;
+	int			mode;
+
+	va_start(ap, flags);
+	mode = (flags & O_CREAT) ? va_arg(ap, int) : 0;
+	va_end(ap);
+	last_open_flags = flags;
+	return open(path, flags, mode);
+}
+
 #define opendir counted_opendir
 #define pread counted_pread
+#define write flaky_write
+#define open recorded_open
 #define MemoryContextAllocExtended test_mcxt_alloc_ext
 
 #include "col/f2/tier/cache.c"
 
 #undef opendir
 #undef pread
+#undef write
+#undef open
 #undef MemoryContextAllocExtended
 
 volatile sig_atomic_t InterruptPending = 0;
@@ -433,9 +467,37 @@ test_fd_hygiene_on_error_and_context_reset(void)
 	}
 }
 
+static void
+test_chunk_files_are_written_whole(void)
+{
+	char		dir[] = "/tmp/sift-unit-tier-chunk-XXXXXX";
+	char		tmp[600],
+				path[600],
+				back[64];
+	const char	payload[] = "the bytes of one chunk, written a few at a time";
+	ChunkTrailer t = {.crc32c = 7,.magic = 9};
+	struct stat st;
+	int			fd;
+
+	SIFT_CHECK(mkdtemp(dir) != NULL);
+	snprintf(tmp, sizeof(tmp), "%s/c.tmp", dir);
+	snprintf(path, sizeof(path), "%s/c", dir);
+	flaky_writes = 40;
+	SIFT_CHECKF(write_chunk_file(tmp, path, payload, sizeof(payload), &t, &st), "a chunk file is written although writes are cut short and interrupted");
+	flaky_writes = 0;
+	SIFT_CHECKF(st.st_size == (off_t) (sizeof(payload) + sizeof(t)), "the file holds the payload and its trailer (%lld bytes)", (long long) st.st_size);
+	SIFT_CHECKF((last_open_flags & O_CLOEXEC) != 0, "a chunk file is never inherited by a child process");
+	fd = open(path, O_RDONLY);
+	SIFT_CHECK(fd >= 0 && read(fd, back, sizeof(back)) == (ssize_t) (sizeof(payload) + sizeof(t)));
+	close(fd);
+	SIFT_CHECKF(memcmp(back, payload, sizeof(payload)) == 0 && memcmp(back + sizeof(payload), &t, sizeof(t)) == 0, "the bytes are the ones written, in order");
+	SIFT_CHECK(unlink(path) == 0 && rmdir(dir) == 0);
+}
+
 int
 main(void)
 {
+	test_chunk_files_are_written_whole();
 	test_misses_do_not_list_the_directory_each();
 	test_full_cache_misses_do_not_list_the_directory_each();
 	test_one_backend_lists_the_directory_at_a_time();

@@ -538,7 +538,8 @@ leaf_at(const PartPlan *pp, int k)
 	return k == 0 ? pp->miss : k <= pp->miss ? k - 1 : k;
 }
 
-/* The path when every leaf has a source that compiles like the template's, the one the first leaf compiled; the plan of the template, with the source of each partition */
+/* The path when every leaf has a source that compiles like the template's, the one the first leaf compiled; the plan of the template, with the source of each partition and the capabilities
+ * of the formats of them all */
 static bool
 compile_alike(PartPlan *pp, const LeafSources *leaves, int nleaves, const SiftAggRelSource *template, AggPlan *first)
 {
@@ -572,6 +573,7 @@ compile_alike(PartPlan *pp, const LeafSources *leaves, int nleaves, const SiftAg
 		}
 		rels[k] = s->reloid;
 		is_table[k] = s->is_table;
+		first->ops = sift_store_caps_intersect(first->ops, sift_store_ops_for_oid(s->reloid, s->is_table), CurrentMemoryContext);
 	}
 	MemoryContextDelete(pp->signatures);
 	first->spec.relid = rels[0];

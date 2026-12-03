@@ -9,6 +9,7 @@
 #endif
 
 #include "col/granule/cfilt/kern.h"
+#include "col/granule/cfilt/simd.h"
 #include "core/cpu.h"
 #include "core/testrng.h"
 #include "test/common/check.h"
@@ -388,6 +389,29 @@ test_scatter_null_masks(SiftSimdLevel simd_lvl)
 	pfree(out_vec);
 }
 
+/* A monotone run that climbs from negative values through the bound: the vector range reads the negative ones as under it (a signed compare) and stops at the group of 8 that passes it */
+static void
+test_delta_signed_stop(SiftSimdLevel simd_lvl)
+{
+	enum { ND = 1024, START = -100, HI = 200, STOP = (HI - START) / 8 * 8 };
+	uint8	   *packed = palloc0(ND / 8 + 64);
+	uint64	   *out = palloc0((ND / 64 + 2) * sizeof(uint64));
+	uint64		v = (uint64) (int64) START;
+	bool		stopped;
+	uint32		done;
+
+	if (simd_lvl < SIFT_SIMD_AVX2)
+		return;
+	memset(packed, 0xFF, ND / 8);
+	sift_cpu.active = simd_lvl;
+	done = sift_cf_simd_delta_range(packed, 1, ND, true, false, -150, HI + 150, &v, out, &stopped);
+	SIFT_CHECKF(done == STOP && (int64) v == START + STOP, "the range stopped after %u of %d deltas at %lld", done, ND, (long long) (int64) v);
+	for (uint32 i = 0; i < ND + 64; i++)
+		SIFT_CHECKF(((out[i / 64] >> (i % 64)) & 1) == (i >= 1 && i <= STOP), "bit %u", i);
+	pfree(packed);
+	pfree(out);
+}
+
 int
 main(void)
 {
@@ -401,6 +425,7 @@ main(void)
 	test_dict_all_widths(simd_lvl);
 	test_delta_all_widths(simd_lvl);
 	test_scatter_null_masks(simd_lvl);
+	test_delta_signed_stop(simd_lvl);
 	sift_cpu.active = simd_lvl;
-	return 0;
+	return sift_check_summary();
 }

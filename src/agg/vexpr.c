@@ -791,20 +791,7 @@ any_node(Comp *c, const ScalarArrayOpExpr *sa)
 		}
 		if (d == DOM_NUM && set->kind != SPK_NUM)
 		{
-			sift_w128	value;
-			char	   *text;
-
-			if (numeric_is_nan(DatumGetNumeric(el[i])))
-			{
-				set->has_nan = true;
-				continue;
-			}
-			text = DatumGetCString(DirectFunctionCall1(numeric_out, el[i]));
-			const SiftW128Status status = sift_col_decimal_to_w128(text, xs, &value);
-
-			pfree(text);
-			if (status == SIFT_W128_OK && (set->kind == SPK_WIDE || (value >= PG_INT64_MIN && value <= PG_INT64_MAX)))
-				set->values[set->n++] = set->kind == SPK_INT ? (SiftPredValue) {.i = (int64) value} : (SiftPredValue) {.wide = value};
+			sift_in_set_add_numeric(set, el[i], xs);
 			continue;
 		}
 		const SiftVexprNode *k = d == DOM_NUM ? numeric_datum(c, el[i], false) : const_node(c, elt, -1, el[i], false);

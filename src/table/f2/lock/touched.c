@@ -220,20 +220,21 @@ reindex(uint32 n)
 		ix_put(i);
 }
 
-static bool
-is_touched(const SiftRowLockKey *k, TransactionId xid)
+/* The entry of the row that xid holds, or -1: the rows of a subtransaction and of its parent are entries of their own */
+static int32
+touched_at(const SiftRowLockKey *k, TransactionId xid)
 {
 	if (ixcap == 0)
 	{
 		for (uint32 i = 0; i < ntouched; i++)
 			if (same(row_at(i), k, xid))
-				return true;
-		return false;
+				return (int32) i;
+		return -1;
 	}
 	for (uint32 p = touched_hash(k) & (ixcap - 1); touched_ix[p] != 0; p = (p + 1) & (ixcap - 1))
 		if (same(row_at(touched_ix[p] - 1), k, xid))
-			return true;
-	return false;
+			return (int32) touched_ix[p] - 1;
+	return -1;
 }
 
 /* ---- the lists of the subtransactions ---- */
@@ -330,7 +331,7 @@ sift_touched_add(const SiftRowLockKey *k, uint64 part_id)
 	uint32		n;
 	uint32		owner;
 
-	if (is_touched(k, xid))
+	if (touched_at(k, xid) >= 0)
 		return false;
 	if (ntouched >= TOUCHED_SPILL_AT && nsubs == 1 && subs[0].sub == TopSubTransactionId &&
 		sub == TopSubTransactionId && nstaged == 0 && sift_rowlock_spill_can_write())
@@ -348,25 +349,6 @@ sift_touched_add(const SiftRowLockKey *k, uint64 part_id)
 		nstaged++;
 	ntouched = n;
 	return true;
-}
-
-/* The latest entry of the row, whichever subtransaction holds it, or -1 */
-static int32
-latest_of(const SiftRowLockKey *k)
-{
-	int32		at = -1;
-
-	if (ixcap == 0)
-	{
-		for (int32 i = (int32) ntouched - 1; i >= 0 && at < 0; i--)
-			if (same_row(row_at(i), k))
-				at = i;
-		return at;
-	}
-	for (uint32 p = touched_hash(k) & (ixcap - 1); touched_ix[p] != 0; p = (p + 1) & (ixcap - 1))
-		if (same_row(row_at(touched_ix[p] - 1), k))
-			at = Max(at, (int32) touched_ix[p] - 1);
-	return at;
 }
 
 int32
@@ -411,9 +393,9 @@ sift_touched_trim(void)
 }
 
 void
-sift_touched_forget(const SiftRowLockKey *k)
+sift_touched_forget(const SiftRowLockKey *k, TransactionId xid)
 {
-	int32		at = latest_of(k);
+	int32		at = touched_at(k, xid);
 
 	if (at >= 0)
 		(void) sift_touched_remove((uint32) at);

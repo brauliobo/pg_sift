@@ -527,7 +527,7 @@ parse_part(Relation rel, char *payload, uint32 used, BlockNumber header_blk, uin
 		SIFT_SEG_CORRUPT(rel, part_gen, "Block %u: Format 2.0 part carries non-zero fmt21_flags 0x%x.", header_blk, h->fmt21_flags);
 	if (h->part_gen != part_gen || h->part_id != part_id || h->secdir_off != sizeof(SiftPartHeaderData) ||
 		h->extents_off != h->secdir_off + h->nsec * sizeof(SiftSecDirEntry) || h->ninline_extents > h->total_extents ||
-		h->extents_off + h->ninline_extents * sizeof(SiftExtent) > used || h->inline_meta_off + h->inline_meta_len > used ||
+		h->extents_off + h->ninline_extents * sizeof(SiftExtent) > used || !sift_range_within(h->inline_meta_off, h->inline_meta_len, used) ||
 		(h->total_extents > h->ninline_extents) != (h->extlist_blk != InvalidBlockNumber) || (remote && h->total_extents != 0) ||
 		(!remote && (h->fmt21_flags & SIFT_PART_F21_WIDE) != 0 && h->total_extents == 0) ||
 		((h->flags & SIFT_PART_FLAG_INLINE_STREAM) && (h->total_extents != 0 || h->stream_bytes != 0)))
@@ -549,8 +549,8 @@ parse_part(Relation rel, char *payload, uint32 used, BlockNumber header_blk, uin
 			ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("sift index \"%s\": part %llu has a required section 0x%04x this pg_sift does not know",
 																		   RelationGetRelationName(rel), (unsigned long long) part_gen, s->tag),
 							errhint("Install the pg_sift release that wrote the index.")));
-		if (inl ? (s->off < h->inline_meta_off || s->off + s->len > h->inline_meta_off + h->inline_meta_len)
-			: ((h->flags & SIFT_PART_FLAG_INLINE_STREAM) || s->off % 8 != 0 || s->off + s->len > h->stream_bytes))
+		if (inl ? (s->off < h->inline_meta_off || !sift_range_within(s->off - h->inline_meta_off, s->len, h->inline_meta_len))
+			: ((h->flags & SIFT_PART_FLAG_INLINE_STREAM) || s->off % 8 != 0 || !sift_range_within(s->off, s->len, h->stream_bytes)))
 			SIFT_SEG_CORRUPT(rel, part_gen, "Section 0x%04x of the part lies outside its bytes.", s->tag);
 	}
 	p->extents = palloc(Max(h->total_extents, 1) * sizeof(SiftExtent));

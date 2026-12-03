@@ -1,5 +1,7 @@
-# sift.health reads a stale scope summary from sift.status (maint_due scope_refresh) and opens no index itself: a scope index that another session holds under an exclusive lock is
+# sift.health reads the stale scope summaries from sift.status (stale_scopes) and opens no index itself: a scope index that another session holds under an exclusive lock is
 # reported without a wait (the check read sift.scope_stats of every scope index, which waited for the lock, and a Format 2.0 summary has no dirty_keys, so it never fired).
+# stale_scopes counts apart from maint_due, which names the first of the pending steps only (a slab to flush comes before a scope refresh), and counts the scopes of a sift_table
+# too. Whether a summary is stale is asked of the pairs only while no session holds a lock on them that a read waits for: the status does not wait, and does not count it.
 # requires: col
 
 setup
@@ -12,23 +14,33 @@ setup
 	INSERT INTO hl_events SELECT i, 1 + i % 400, i % 7, i FROM generate_series(1, 3000) i;
 	CREATE INDEX hl_events_scope ON hl_events USING sift_col (id, member_id, kind, amount)
 		WITH (scope = 'tenant_id: member_id -> hl_pairs(member_id, tenant_id) using hl_pairs_pkey cols(kind, amount)');
-	UPDATE hl_pairs SET tenant_id = tenant_id % 5 + 1 WHERE member_id <= 200;
+	CREATE TABLE hl_table (id int, member_id int NOT NULL, kind int, amount int) USING sift_table;
+	SELECT sift.table_set_option('hl_table', 'scope', 'tenant_id: member_id -> hl_pairs(member_id, tenant_id) cols(kind, amount)');
+	INSERT INTO hl_table SELECT i, 1 + i % 400, i % 7, i FROM generate_series(1, 3000) i;
 }
+setup { VACUUM hl_table; }
+setup { UPDATE hl_pairs SET tenant_id = tenant_id % 5 + 1 WHERE member_id <= 200; }
 
 teardown
 {
-	DROP TABLE hl_events, hl_pairs;
+	DROP TABLE hl_events, hl_table, hl_pairs;
 }
 
 session s1
 step s1lock		{ BEGIN; LOCK TABLE hl_events IN ACCESS EXCLUSIVE MODE; REINDEX INDEX hl_events_scope; }
+step s1pairs	{ BEGIN; LOCK TABLE hl_pairs IN ACCESS EXCLUSIVE MODE; }
 step s1rollback	{ ROLLBACK; }
 
 session s2
-step s2health	{ SELECT check_name, action_sql FROM sift.health('hl_events_scope') ORDER BY 1; }
-step s2state	{ SELECT state, maint_due FROM sift.status('hl_events_scope'); }
+step s2health	{ SELECT relation, check_name, action_sql FROM sift.health() WHERE relation IN ('hl_events_scope'::regclass, 'hl_table'::regclass) ORDER BY 1, 2; }
+step s2state	{ SELECT relation, state, maint_due, stale_scopes FROM sift.status() WHERE relation IN ('hl_events_scope'::regclass, 'hl_table'::regclass) ORDER BY 1; }
+step s2write	{ DELETE FROM hl_events WHERE id <= 50; INSERT INTO hl_events SELECT i, 1 + i % 400, i % 7, i FROM generate_series(3001, 3100) i; }
 
-# the stale summary is reported with the statement that refreshes it
+# the stale summaries of the index and of the table are reported with the statement that refreshes them
 permutation s2state s2health
+# a slab to flush is the step maint_due names first: the stale summary is still counted and reported
+permutation s2write s2state s2health
 # the index locked by another session: a row of its state, no wait
 permutation s1lock s2state s2health s1rollback
+# the pairs locked by another session: no wait, and no summary counted stale that could not be looked at
+permutation s1pairs s2state s2health s1rollback s2state

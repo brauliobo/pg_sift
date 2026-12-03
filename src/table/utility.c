@@ -1,5 +1,5 @@
 /*
- * table/utility.c - the statements on a sift_table that its format has to see around the server's own work (ALTER TABLE, SET SCHEMA and RENAME COLUMN): the hook finds the table of
+ * table/utility.c - the statements on a sift_table that its format has to see around the server's own work (ALTER TABLE and SET SCHEMA): the hook finds the table of
  * the format and calls the callbacks it has (table/dispatch.h); a format without them (Format 1 follows through its event trigger) is left alone. A sift_table that becomes a partition
  * (ATTACH PARTITION, CREATE TABLE ... PARTITION OF) is checked against the publications of the table it joins, DISCARD ALL empties the caches of the extension, and the rows of an index
  * that REINDEX CONCURRENTLY builds again follow it to its new OID.
@@ -71,8 +71,6 @@ statement_relation(Node *parse, LOCKMODE *lock)
 	}
 	if (IsA(parse, AlterObjectSchemaStmt) && castNode(AlterObjectSchemaStmt, parse)->objectType == OBJECT_TABLE)
 		return castNode(AlterObjectSchemaStmt, parse)->relation;
-	if (IsA(parse, RenameStmt) && castNode(RenameStmt, parse)->renameType == OBJECT_COLUMN && castNode(RenameStmt, parse)->relationType == OBJECT_TABLE)
-		return castNode(RenameStmt, parse)->relation;
 	return NULL;
 }
 
@@ -89,8 +87,6 @@ inherited_statement(Node *parse)
 {
 	AlterTableStmt *stmt;
 
-	if (IsA(parse, RenameStmt))
-		return parse;
 	if (!IsA(parse, AlterTableStmt))
 		return NULL;
 	stmt = makeNode(AlterTableStmt);

@@ -33,7 +33,7 @@ pick_kernel(SiftVk *vk, const SiftVkJob *job, Plan *p)
 	double		t0;
 
 	p->kern = vk->pipe[kernel_of[job->mode]];
-	if (vk->no_fast || !fast_shape(job, &p->shape))
+	if (vk->no_fast || !fast_shape(job, vk->caps.shared_bytes, &p->shape))
 		return true;
 	t0 = now_ms();
 	p->kern = fast_pipeline(vk, fast_kernel_of[job->mode], &p->shape);

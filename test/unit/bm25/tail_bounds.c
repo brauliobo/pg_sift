@@ -1,6 +1,7 @@
 /*
  * test/unit/bm25/tail_bounds.c - the bounds of the deferred wide leaves (bm25/tail.c): whether a K-th score settles the terms the leaves left out is decided from
  * what every other leaf gives a document at most, a sum each segment has once; summing it again for every leaf made a plan of L leaves cost L * L per segment.
+ * A wide prefix of any length is named, and only one whose name fits a key of the cache of unions (SIFT_PREFIX_KEY_MAX) has a cache key.
  */
 #include "postgres.h"
 
@@ -44,10 +45,34 @@ plan_of(int nleaves)
 	return p;
 }
 
+/* The names tail_wide_names gives a prefix of textlen bytes in field: the name is the field byte, SIFT_PREFIX_SEP and the text; the key only when it fits */
+static void
+check_wide_name(int field, int textlen)
+{
+	SiftPlan	p = {.mcxt = CurrentMemoryContext};
+	char	   *text = palloc(textlen);
+	SiftQNode	n = {.kind = SQ_PREFIX,.field = field,.text = text,.textlen = textlen};
+	EvalLeaf	l = {.node = &n};
+	int			namelen = (field ? 2 : 1) + textlen;
+
+	memset(text, 'a', textlen);
+	tail_wide_names(&p, &l);
+	SIFT_CHECKF(l.widelen == namelen && l.wide_keylen == namelen && memcmp(l.wide + namelen - textlen, text, textlen) == 0,
+				"field %d prefix of %d bytes is named by its %d bytes", field, textlen, namelen);
+	SIFT_CHECKF((l.wide_key != NULL) == (namelen <= SIFT_PREFIX_KEY_MAX), "field %d prefix of %d bytes: a key only when it fits", field, textlen);
+}
+
 int
 main(void)
 {
 	SiftPlan   *p = plan_of(NLEAVES);
+
+	check_wide_name(0, 200);
+	check_wide_name(0, SIFT_PREFIX_KEY_MAX - 1);
+	check_wide_name(0, SIFT_PREFIX_KEY_MAX);
+	check_wide_name(1, SIFT_PREFIX_KEY_MAX - 1);
+	check_wide_name(2, 300);
+	check_wide_name(0, 4000);
 
 	SIFT_CHECKF(sift_plan_tail_settled(p, NLEAVES * 1.01f), "a K-th score above every bound settles the leaves");
 	SIFT_CHECKF(weighed <= 4 * NLEAVES * NSEGS, "%llu weights for %d leaves in %d segments", (unsigned long long) weighed, NLEAVES, NSEGS);

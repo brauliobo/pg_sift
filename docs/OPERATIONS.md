@@ -83,7 +83,7 @@ SELECT relation, state, live_rows, dead_rows, dirty_rows, size_bytes, util_pct,
 FROM sift.status();                    -- or sift.status('orders_col')
 ```
 
-Columns come in five groups: identity (`relation`, `table_name`, `am`, `format_major`, `format_minor`, `state`, `quarantined`, `quarantine_reason`), row health (`live_rows`, `dead_rows`, `dirty_rows`, `dead_pct`), footprint (`size_bytes`, `heap_bytes`, `b_per_row`, `compression_ratio`, `util_pct`, `data_bytes`, `meta_bytes`, `scope_bytes`, `skip_bytes`, `free_bytes`, `reusable_bytes`, `slack_bytes`), structure (`partitions`, `l0_slabs`, `l0_parts`, `l1_parts`, `l2_parts`, `hot_parts`, `cold_parts`, `granules`, `scopes`, `vblocks_left`), and maintenance and shared memory (`maint_running`, `maint_due`, `maint_failures`, `last_maint_at`, `last_shrink_at`, `shrink_blocked_by`, `shm_manifest_cached`, `shm_manifest_bytes`, `shm_hit_pct`). Columns that do not apply to an access method are `NULL`. `sift.space(rel)` remains the focused extent view and `sift.index_size_breakdown(rel)` the per-codec byte breakdown.
+Columns come in five groups: identity (`relation`, `table_name`, `am`, `format_major`, `format_minor`, `state`, `quarantined`, `quarantine_reason`), row health (`live_rows`, `dead_rows`, `dirty_rows`, `dead_pct`), footprint (`size_bytes`, `heap_bytes`, `b_per_row`, `compression_ratio`, `util_pct`, `data_bytes`, `meta_bytes`, `scope_bytes`, `skip_bytes`, `free_bytes`, `reusable_bytes`, `slack_bytes`), structure (`partitions`, `l0_slabs`, `l0_parts`, `l1_parts`, `l2_parts`, `hot_parts`, `cold_parts`, `granules`, `scopes`, `vblocks_left`), and maintenance and shared memory (`maint_running`, `maint_due`, `maint_failures`, `last_maint_at`, `last_shrink_at`, `shrink_blocked_by`, `shm_manifest_cached`, `shm_manifest_bytes`, `shm_hit_pct`), then `dirty_granules` and `stale_scopes`, the scope summaries that wait for a refresh (`maint_due` names only the first pending step, so a slab to flush hides a stale scope there; a scope whose pairs another session locks is not counted). Columns that do not apply to an access method are `NULL`. `sift.space(rel)` remains the focused extent view and `sift.index_size_breakdown(rel)` the per-codec byte breakdown.
 
 ### 3.3 One-Command Advisor (`sift.health()`)
 
@@ -102,7 +102,7 @@ It returns **zero rows when everything is healthy**, and every row carries a cop
 | `tail_shrink_blocked` | warn | At least 4 MB and 15% of the file is free but a standby, snapshot, or lock blocks truncation | `SELECT * FROM sift.maintain('<rel>');` |
 | `high_dead_rows` | warn | Dead rows reach 25% and maintenance is off or stale | `SELECT sift.merge('<rel>');` |
 | `l0_backlog` | warn | 12 or more L0 parts or 32 or more slabs wait for compaction | `SELECT sift.promote('<rel>');` |
-| `stale_scope` | warn | More than 10% of a scope's keys are dirty | `SELECT sift.col_refresh('<idx>');` |
+| `stale_scope` | warn | A scope summary waits for a refresh (`sift.status().stale_scopes > 0`) | `SELECT * FROM sift.maintain('<rel>');` |
 | `format_upgrade_available` | info | A `sift_col` index or `sift_table` is still on Format Major 1 (works fully; Format 2.0 is smaller and faster) | `REINDEX INDEX CONCURRENTLY <idx>;` or `SELECT sift.upgrade_table('<tbl>');` |
 | `heap_visibility_low` | info | Under 50% of heap pages are all-visible, so scans vet extra heap pages | `VACUUM <table>;` |
 | `shared_cache_pressure` | info | A shared-memory pool refused a reservation or sits above 90% | `ALTER SYSTEM SET sift.shared_cache_kb = '<kb>';` |

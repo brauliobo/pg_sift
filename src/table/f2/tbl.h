@@ -165,6 +165,13 @@ typedef struct SiftF2ColMap
 	SiftCell   *missing_cell;
 } SiftF2ColMap;
 
+/* The column of the part that holds the raw cells of the leaf as the table reads them, -1 where a cast, a widening or a default stands between them */
+static inline int
+sift_cmap_direct_col(const SiftF2ColMap *map, int leaf)
+{
+	return map == NULL ? leaf : map->mode[leaf] == SIFT_CMAP_DIRECT ? map->phys_col[leaf] : -1;
+}
+
 extern SiftF2ColMap *sift_tbl_f2_build_col_map(const SiftF2Store *store, Relation rel, const SiftPart *part, MemoryContext cx);
 
 /* The same map as the columns a compaction reads a part through (SiftF2HostOps.build_col_remap): NULL when the part has the columns of the store; checks the defaults of the part against the catalog first */
@@ -326,7 +333,7 @@ extern uint64 sift_tbl_f2_nvblocks(Relation rel);
 extern void sift_tbl_f2_locks_init(void);
 /* *waited: the row was waited for or locked at a coarser level than its own entry, so what was read of it before the call may be old */
 extern TM_Result sift_tbl_f2_lock_for_modify(Relation rel, uint64 tid, LockTupleMode mode, bool wait, Snapshot snap, CommandId cid, TM_FailureData *tmfd, const SiftF2Loc *initial, bool *waited, SiftF2Loc *locked);
-extern void sift_tbl_f2_record_update(Relation rel, uint64 old_tid, uint64 new_tid, CommandId cid);
+extern void sift_tbl_f2_record_update(Relation rel, uint64 old_tid, uint64 new_tid, TransactionId xid, CommandId cid);
 /* The deleter of a row on disk and whether it was found: the xmax that VACUUM and the index deletion compare with the horizon */
 extern void sift_tbl_f2_record_delete(Relation rel, uint64 tid, CommandId cid, bool changing_part);
 
@@ -402,6 +409,8 @@ extern TM_Result sift_tbl_f2_tuple_lock(Relation rel, ItemPointer tid, Snapshot 
 extern void sift_tbl_f2_finish_bulk_insert(Relation rel, SiftTamOptions options);
 
 extern void sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessStrategy bstrategy);
+/* Folds every column delta of the table into its parts before ALTER COLUMN TYPE changes the kind its records were written in; an error when one is still needed by a snapshot */
+extern void sift_tbl_f2_fold_col_deltas(Relation rel);
 extern bool sift_tbl_f2_scan_analyze_next_block(TableScanDesc scan, ReadStream *stream);
 extern bool sift_tbl_f2_scan_analyze_next_tuple(TableScanDesc scan, SIFT_TAM_ANALYZE_XMIN double *liverows, double *deadrows, TupleTableSlot *slot);
 

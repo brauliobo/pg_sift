@@ -1,6 +1,7 @@
 #include "postgres.h"
 
 #include "test/common/check.h"
+#include "agg/kern/avx512.h"
 
 #define AKC_ALLOC(n) MemoryContextAllocAligned(CurrentMemoryContext, n, SIFT_VEC_ALIGN, 0)
 #define AKC_FREE(p) pfree(p)
@@ -23,5 +24,9 @@ main(void)
 			SIFT_CHECK(akc_equiv(&sift_aggkern_scalar, &sift_aggkern_neon_vector, seed, -1) == 0);
 #endif
 	}
-	return 0;
+#if defined(__x86_64__)
+#define AKC_LOOP_SLOT(s) SIFT_CHECKF(sift_aggkern_avx512.s != sift_aggkern_avx512_conflict.s, "the AVX-512 table binds the loop of gid.h for " #s);
+	AK_CONFLICT_AVX512(AKC_LOOP_SLOT)
+#endif
+	return sift_check_summary();
 }

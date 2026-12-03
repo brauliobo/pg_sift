@@ -22,6 +22,8 @@ typedef enum SiftCutKind
 	SIFT_CUT_DENSE				/* the inputs of dense_rank <= n */
 } SiftCutKind;
 
+/* the largest n a cut carries in the parse location of its Aggref: past it the rewrite leaves the window to the plan */
+#define SIFT_CUT_MAX		(PG_INT32_MAX >> 3)
 /* rank and dense_rank cuts go up to this n: past it the rewrite leaves the window to the plan */
 #define SIFT_CUT_RANK_MAX	1000
 

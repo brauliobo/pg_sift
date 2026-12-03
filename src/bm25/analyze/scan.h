@@ -291,21 +291,27 @@ static int	fold_chars(const SiftAnalyzer *a, const uint8 *s, int len, char *dst)
  * the path that builds the term, an index build, an insert or a query. Writes the term to dst; returns its length.
  */
 static int
-keyword_long(const uint8 *s, int len, char *dst)
+term_hashed(const uint8 *s, int len, int head, bool utf8, char *dst)
 {
 	static const char hex[] = "0123456789abcdef";
 	uint64		h = UINT64CONST(0xcbf29ce484222325);
-	int			cut = SIFT_TERM_HEAD;
+	int			cut = head;
 
 	for (int i = 0; i < len; i++)
 		h = (h ^ s[i]) * UINT64CONST(0x100000001b3);
-	while (cut > 0 && (s[cut] & 0xC0) == 0x80)
+	while (utf8 && cut > 0 && (s[cut] & 0xC0) == 0x80)
 		cut--;
 	memcpy(dst, s, cut);
 	memcpy(dst + cut, "\xEF\xBF\xBF", 3);
 	for (int i = 0; i < 16; i++)
 		dst[cut + 3 + i] = hex[(h >> (60 - 4 * i)) & 15];
 	return cut + SIFT_TERM_TAIL;
+}
+
+static int
+keyword_long(const SiftAnalyzer *a, const uint8 *s, int len, char *dst)
+{
+	return term_hashed(s, len, SIFT_TERM_HEAD, a->utf8, dst);
 }
 
 /*
@@ -319,7 +325,7 @@ long_word(SiftAnalyzer *a, const uint8 *s, int from, int to, char *dst)
 
 	ENSURE(a, kw, kwcap, (size_t) (to - from) * SIFT_FOLD_MAX_EXPAND + 1);
 	n = fold_chars(a, s + from, to - from, a->kw);
-	return n > TERM_CAP ? keyword_long((const uint8 *) a->kw, n, dst) : 0;
+	return n > TERM_CAP ? keyword_long(a, (const uint8 *) a->kw, n, dst) : 0;
 }
 
 /* Keyword analyzer: the whole text is one token, none if it is empty or folds to nothing */
@@ -339,7 +345,7 @@ scan_keyword(SiftAnalyzer *a, const uint8 *s, int len, int *off, int *start, cha
 		s = (const uint8 *) a->kw;
 	}
 	if (n > TERM_CAP)
-		n = keyword_long(s, n, dst);
+		n = keyword_long(a, s, n, dst);
 	else
 		memcpy(dst, s, n);
 	return n > 0 ? n : -1;
@@ -463,7 +469,7 @@ scan_token(SiftAnalyzer *a, const uint8 *s, int len, int *off, int *start, char 
 			i += clen;
 			continue;
 		}
-		if (n >= TERM_CAP - 3 && (hashed = long_word(a, s, *start, i, dst)) > 0)
+		if (n == cap && (hashed = long_word(a, s, *start, i, dst)) > 0)
 		{
 			*off = i;
 			return hashed;

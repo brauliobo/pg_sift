@@ -30,6 +30,7 @@
 
 #include "core/compat.h"
 #include "core/dispatch.h"
+#include "core/xid_cache.h"
 #include "table/f2/lock/2pc.h"
 #include "table/f2/lock/esc.h"
 #include "table/f2/lock/int.h"
@@ -174,7 +175,7 @@ track_oldest_committed(SiftRowLockEntry *e, void *arg)
 {
 	SiftRowLockEntry **oldest = arg;
 
-	if ((e->flags & SIFT_ROWLOCK_COMMITTED_UPD) != 0 && e->nholders == 0 &&
+	if ((e->flags & SIFT_ROWLOCK_COMMITTED_UPD) != 0 && sift_rowlock_unheld(e) &&
 		(*oldest == NULL || FullTransactionIdPrecedes(e->updater_fxid, (*oldest)->updater_fxid)))
 		*oldest = e;
 	return false;
@@ -278,16 +279,16 @@ retire_overflow(const SiftRowLockKey *k, MultiXactId mx)
 	sift_mx_free(&members);
 }
 
-/* Gives the row back, the stripe locked: our holders go, our update is the commit's (kept for EvalPlanQual) or the abort's (forgotten); false for an entry that stays because a speculative insert is in flight. *overflow: the MultiXactId to retire once the lock is let go */
+/* Gives the row back, the stripe locked: our holders go, our update is the commit's (kept for EvalPlanQual) or the abort's (forgotten); false for an entry that stays because an insert is staged or in flight (keep_staged). *overflow: the MultiXactId to retire once the lock is let go */
 static bool
-settle_locked(const SiftTouched *t, int si, bool commit, bool keep_speculative, MultiXactId *overflow)
+settle_locked(const SiftTouched *t, int si, bool commit, bool keep_staged, MultiXactId *overflow)
 {
 	uint8	   *tag = NULL;
 	SiftRowLockEntry *e = sift_rowlock_find_tagged(rows, si, &t->key, &tag);
 	bool		settled;
 	int			nholders;
 
-	settled = e == NULL || !keep_speculative || (e->flags & SIFT_ROWLOCK_SPECULATIVE) == 0;
+	settled = e == NULL || !keep_staged || (e->flags & SIFT_ROWLOCK_PROTECT_ON_ESC) == 0;
 	if (e != NULL && settled)
 	{
 		sift_spec_end(e, t->xid);
@@ -315,14 +316,14 @@ settle_locked(const SiftTouched *t, int si, bool commit, bool keep_speculative, 
 }
 
 static bool
-settle(const SiftTouched *t, bool commit, bool keep_speculative)
+settle(const SiftTouched *t, bool commit, bool keep_staged)
 {
 	int			si = sift_rowlock_stripe_of(&t->key);
 	MultiXactId overflow = InvalidMultiXactId;
 	bool		settled;
 
 	sift_rowlock_stripe_acquire(rows, si, LW_EXCLUSIVE);
-	settled = settle_locked(t, si, commit, keep_speculative, &overflow);
+	settled = settle_locked(t, si, commit, keep_staged, &overflow);
 	stripe_unlock(si);
 	if (commit && MultiXactIdIsValid(overflow))
 		retire_overflow(&t->key, overflow);
@@ -333,18 +334,18 @@ settle(const SiftTouched *t, bool commit, bool keep_speculative)
 
 /*
  * The rows touched[at[0..n)] given back stripe by stripe, each stripe locked once for all of them (at: NULL for touched[base, base + n)): the end of a transaction takes no memory, so the order of the
- * window is on the stack. settled[j]: the row of at[j] went (a speculative insert in flight keeps it where keep_speculative)
+ * window is on the stack. settled[j]: the row of at[j] went (an insert staged or in flight keeps it where keep_staged)
  */
 typedef struct SpillSettleArg
 {
 	bool		commit,
-				keep_speculative;
+				keep_staged;
 	const RelFileLocator *esc_loc;
 } SpillSettleArg;
 
 /* Settle a batch of SiftTouched records stripe by stripe (shared by in-memory windows and spilled runs). */
 static void
-settle_batch(const SiftTouched *recs, uint32 n, bool commit, bool keep_speculative, bool *settled,
+settle_batch(const SiftTouched *recs, uint32 n, bool commit, bool keep_staged, bool *settled,
 			 const RelFileLocator *esc_loc)
 {
 	uint16		first[SIFT_ROWLOCK_PARTITIONS + 1] = {0};
@@ -373,7 +374,7 @@ settle_batch(const SiftTouched *recs, uint32 n, bool commit, bool keep_speculati
 			bool		done;
 
 			overflow[hi] = InvalidMultiXactId;
-			done = settle_locked(t, si, commit, keep_speculative, &overflow[hi]);
+			done = settle_locked(t, si, commit, keep_staged, &overflow[hi]);
 			if (settled != NULL)
 				settled[order[hi]] = done;
 			if (done && esc_loc != NULL)
@@ -387,13 +388,13 @@ settle_batch(const SiftTouched *recs, uint32 n, bool commit, bool keep_speculati
 }
 
 static void
-settle_window(const uint32 *at, uint32 base, uint32 n, bool commit, bool keep_speculative, bool *settled)
+settle_window(const uint32 *at, uint32 base, uint32 n, bool commit, bool keep_staged, bool *settled)
 {
 	SiftTouched recs[SETTLE_WINDOW];
 
 	for (uint32 j = 0; j < n; j++)
 		recs[j] = sift_touched_at(at != NULL ? at[j] : base + j);
-	settle_batch(recs, n, commit, keep_speculative, settled, NULL);
+	settle_batch(recs, n, commit, keep_staged, settled, NULL);
 }
 
 static void
@@ -401,7 +402,7 @@ spill_settle_cb(const SiftTouched *recs, uint32 n, void *arg)
 {
 	const SpillSettleArg *a = arg;
 
-	settle_batch(recs, n, a->commit, a->keep_speculative, NULL, a->esc_loc);
+	settle_batch(recs, n, a->commit, a->keep_staged, NULL, a->esc_loc);
 }
 
 static void
@@ -442,7 +443,7 @@ settle_all(bool commit)
 		settle_window(NULL, base, Min(SETTLE_WINDOW, n - base), commit, false, settled);
 	if (sift_rowlock_spill_has_runs())
 	{
-		SpillSettleArg a = {.commit = commit,.keep_speculative = false,.esc_loc = NULL};
+		SpillSettleArg a = {.commit = commit,.keep_staged = false,.esc_loc = NULL};
 
 		if (!sift_rowlock_spill_merge_batches(NULL, SIFT_ESC_PART_ALL, InvalidSubTransactionId, !commit, spill_settle_cb, &a) && !commit)
 			sweep_all(abort_sweep_entry, NULL);
@@ -518,11 +519,11 @@ sift_rowlock_release_new(Relation rel, uint64 tid, uint64 part_id)
 	SiftTouched t = {.key = key_of(&rel->rd_locator, tid),.part_id = part_id,.xid = GetCurrentTransactionId(),.subxid = GetCurrentSubTransactionId()};
 
 	(void) settle(&t, false, false);
-	sift_touched_forget(&t.key);
+	sift_touched_forget(&t.key, t.xid);
 	sift_esc_note_tier1_release(&rel->rd_locator, part_id, 1);
 }
 
-/* The tier 2 lock holds the rows of the (sub)transaction now: its entries go, a window of them for each lock of a stripe, but those of the speculative inserts in flight */
+/* The tier 2 lock holds the rows of the (sub)transaction now: its entries go, a window of them for each lock of a stripe, but those of the inserts staged or in flight (SIFT_ROWLOCK_PROTECT_ON_ESC) */
 void
 sift_rowlock_release_tier1(const RelFileLocator *loc, uint64 part_id, SubTransactionId subxid)
 {
@@ -547,7 +548,7 @@ sift_rowlock_release_tier1(const RelFileLocator *loc, uint64 part_id, SubTransac
 		pfree(at);
 	if (sift_rowlock_spill_has_runs())
 	{
-		SpillSettleArg a = {.commit = false,.keep_speculative = true,.esc_loc = loc};
+		SpillSettleArg a = {.commit = false,.keep_staged = true,.esc_loc = loc};
 
 		sift_rowlock_spill_consume_batches(loc, part_id, subxid, spill_settle_cb, &a);
 	}
@@ -794,7 +795,7 @@ held_entry(const SiftRowLockKey *k, int *si)
 }
 
 void
-sift_tbl_rowlock_mark_updated(Relation rel, uint64 old_tid, uint64 new_tid, CommandId cid, bool deleted, bool moved_partition)
+sift_tbl_rowlock_mark_updated(Relation rel, uint64 old_tid, uint64 new_tid, TransactionId xid, CommandId cid, bool deleted, bool moved_partition)
 {
 	SiftRowLockKey k = key_of(&rel->rd_locator, old_tid);
 	int			si;
@@ -805,7 +806,7 @@ sift_tbl_rowlock_mark_updated(Relation rel, uint64 old_tid, uint64 new_tid, Comm
 	e->flags = (e->flags & ~(SIFT_ROWLOCK_COMMITTED_UPD | SIFT_ROWLOCK_COL_DELTA)) |
 		(deleted && !moved_partition ? SIFT_ROWLOCK_DELETED : SIFT_ROWLOCK_UPDATE_CHAIN);
 	e->updated_tid = moved_partition ? SIFT_MOVED_PARTITIONS_TID : new_tid;
-	e->updater_fxid = GetCurrentFullTransactionId();
+	e->updater_fxid = sift_xid_fxid_at(GetTopFullTransactionId(), xid);
 	e->updater_cid = cid;
 	stripe_unlock(si);
 }
@@ -847,14 +848,13 @@ stage_range(SiftRowLockEntry *e, FullTransactionId xid, uint64 bounds)
 }
 
 static bool
-set_staged(Relation rel, uint64 tid, uint32 token, uint64 bounds)
+set_staged(Relation rel, uint64 tid, uint32 token, uint64 bounds, FullTransactionId xid)
 {
 	SiftRowLockKey k = key_of(&rel->rd_locator, tid);
 	int			si = sift_rowlock_stripe_of(&k);
 	SiftRowLockEntry *e;
 	SiftXidAsk	ask = {.rel = rel};
 	Outside		out = OUTSIDE_INIT(&ask);
-	FullTransactionId xid = GetCurrentFullTransactionId();
 
 	if (!tier1_ready())
 		return false;
@@ -882,10 +882,13 @@ set_staged(Relation rel, uint64 tid, uint32 token, uint64 bounds)
 }
 
 bool
-sift_tbl_rowlock_set_staged(Relation rel, uint64 tid, uint32 token) { return set_staged(rel, tid, token, 0); }
+sift_tbl_rowlock_set_staged(Relation rel, uint64 tid, uint32 token) { return set_staged(rel, tid, token, 0, GetCurrentFullTransactionId()); }
 
 bool
-sift_tbl_rowlock_set_staged_range(Relation rel, uint64 lo, uint64 hi) { return set_staged(rel, sift_spec_range_key(lo), 0, range_bounds(lo, hi)); }
+sift_tbl_rowlock_set_staged_range(Relation rel, uint64 lo, uint64 hi, TransactionId xid)
+{
+	return set_staged(rel, sift_spec_range_key(lo), 0, range_bounds(lo, hi), sift_xid_fxid_at(GetTopFullTransactionId(), xid));
+}
 
 SiftRowLockEntry *
 sift_tbl_rowlock_find_locked(Relation rel, uint64 tid, LWLockMode mode, int *si, uint8 **tag)
@@ -909,14 +912,14 @@ bool sift_tbl_rowlock_is_escalated(Relation rel) { return sift_esc_rel_is_escala
 static bool last_locker_in(SiftRowLockEntry *e, void *loc) { return (e->flags & SIFT_ROWLOCK_LAST_LOCKER) != 0 && idle(e) && in_relation(e, loc); }
 
 void
-sift_tbl_rowlock_drop_idle(int si, SiftRowLockEntry *e, uint8 *tag)
+sift_tbl_rowlock_drop_idle(int si, SiftRowLockEntry *e, uint8 *tag, TransactionId xid)
 {
 	SiftRowLockKey k = e->key;
 
 	if (!idle(e))
 		return;
 	sift_rowlock_remove_tagged(rows, si, e, tag);
-	sift_touched_forget(&k);
+	sift_touched_forget(&k, xid);
 }
 
 void

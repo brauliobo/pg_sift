@@ -14,11 +14,15 @@ sift_compact_bits_dead(const DeadBits bits, uint32 g, uint16 row)
 	return bits != NULL && bits[g] != NULL && ((bits[g][row >> 6] >> (row & 63)) & 1) != 0;
 }
 
-/* all: every row the vector names; settled: the rows whose deleter committed before the horizon, which the outputs drop and a delete made meanwhile never names again */
+/*
+ * all: every row the vector names; settled: the rows whose deleter committed before the horizon, which the outputs drop; committed: those and the rows whose deleter committed after
+ * it, which a join carries and a delete made meanwhile never names again
+ */
 typedef struct SiftCompactDead
 {
 	DeadBits all;
 	DeadBits settled;
+	DeadBits committed;
 	FullTransactionId stripped;
 	uint32 stream_len;
 	bool unsettled;

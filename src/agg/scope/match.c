@@ -28,6 +28,7 @@
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
 #include "utils/ruleutils.h"
+#include "utils/typcache.h"
 
 #include "agg/explain.h"
 #include "agg/safety.h"
@@ -57,13 +58,14 @@ int_type(Oid t)
 	return t == INT2OID || t == INT4OID || t == INT8OID;
 }
 
-/* A key of an integer type, or an array of them, that the node evaluates once: a constant that is not NULL, or an expression that reads no column and calls no volatile function */
+/* A key of the type of the key column (any integer for an integer one), or an array of them, that the node evaluates once: a constant that is not NULL, or an expression that reads no column and
+ * calls no volatile function */
 static bool
-int_operand(const Node *n, bool array)
+key_operand(const Node *n, Oid key_type, bool array)
 {
-	const Oid	t = exprType((Node *) n);
+	const Oid	t = array ? get_element_type(exprType((Node *) n)) : exprType((Node *) n);
 
-	if (!int_type(array ? get_element_type(t) : t))
+	if (int_type(key_type) ? !int_type(t) : t != key_type)
 		return false;
 	if (IsA(n, Const))
 		return !((const Const *) n)->constisnull;
@@ -118,16 +120,28 @@ integer_eq(const OpExpr *op)
 	return list_length(op->args) == 2 && get_op_opfamily_strategy(op->opno, INTEGER_BTREE_FAM_OID) == BTEqualStrategyNumber;
 }
 
-/* var(varno, attno) = K or var(varno, attno) IN (K1, K2, ..) of an integer type: the keys an arm binds */
+/* The equality of the btree of the key column's type, under a deterministic collation for a string key */
+static bool
+key_equality(Oid key_type, Oid opno, Oid inputcollid)
+{
+	const Oid	opfamily = lookup_type_cache(key_type, TYPECACHE_BTREE_OPFAMILY)->btree_opf;
+
+	if (type_is_collatable(key_type) && OidIsValid(inputcollid) && !get_collation_isdeterministic(inputcollid))
+		return false;
+	return OidIsValid(opfamily) && get_op_opfamily_strategy(opno, opfamily) == BTEqualStrategyNumber;
+}
+
+/* var(varno, attno) = K or var(varno, attno) IN (K1, K2, ..) by the equality of the key column: the keys an arm binds */
 static bool
 key_clause(const Node *c, int varno, AttrNumber attno, Expr **k)
 {
 	const bool	array = IsA(c, ScalarArrayOpExpr) && ((const ScalarArrayOpExpr *) c)->useOr;
 	const List *args = IsA(c, OpExpr) ? ((const OpExpr *) c)->args : array ? ((const ScalarArrayOpExpr *) c)->args : NIL;
 	const Oid	opno = IsA(c, OpExpr) ? ((const OpExpr *) c)->opno : array ? ((const ScalarArrayOpExpr *) c)->opno : InvalidOid;
+	const Oid	collid = IsA(c, OpExpr) ? ((const OpExpr *) c)->inputcollid : array ? ((const ScalarArrayOpExpr *) c)->inputcollid : InvalidOid;
 
-	if (list_length(args) != 2 || get_op_opfamily_strategy(opno, INTEGER_BTREE_FAM_OID) != BTEqualStrategyNumber || !is_var(linitial(args), varno, attno) ||
-		!int_operand(lsecond(args), array))
+	if (list_length(args) != 2 || !is_var(linitial(args), varno, attno) || !key_equality(exprType(linitial(args)), opno, collid) ||
+		!key_operand(lsecond(args), exprType(linitial(args)), array))
 		return false;
 	*k = lsecond(args);
 	return true;

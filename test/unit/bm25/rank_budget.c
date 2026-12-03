@@ -1,7 +1,8 @@
 /*
  * test/unit/bm25/rank_budget.c - the hits of a ranked search (bm25/rank/search.c) fit work_mem (even past 1 GB when work_mem allows, via huge
  * allocations) or spill to tuplesort when spill_ok is set (including parallel workers and emitter): without spill_ok, ties, deferred ties,
- * sorted hits, and merged parallel results past work_mem fail naming work_mem; with work_mem = 2 GB they succeed past 1 GB.
+ * sorted hits, and merged parallel results past work_mem fail naming work_mem; with work_mem = 2 GB they succeed past 1 GB. sift_rank_reopen
+ * leaves tie mode for the next search, at a K of at least the hits held, unless the hits spill whole.
  */
 #include "postgres.h"
 
@@ -242,9 +243,25 @@ static const Case cases[] = {
 	{"a spilled worker and emitter past work_mem", merge_spill, 32, MERGED, false, false},
 };
 
+static void
+check_reopen(void)
+{
+	SiftRanker	r = {.ties = true,.complete = true,.K = 5,.nhit = 8};
+	SiftRanker	spilling = {.ties = true,.complete = true,.K = 5,.nhit = 8,.spill_all = true};
+
+	sift_rank_reopen(&r);
+	SIFT_CHECKF(!sift_rank_tied(&r) && !r.complete && r.K == 8, "a reopened ranker searches again without ties, at K %lld", (long long) r.K);
+	r.K = 20;
+	sift_rank_reopen(&r);
+	SIFT_CHECKF(r.K == 20, "a ranker out of tie mode is left as it is");
+	sift_rank_reopen(&spilling);
+	SIFT_CHECKF(sift_rank_tied(&spilling) && spilling.complete, "a ranker that spills every hit stays in tie mode");
+}
+
 int
 main(void)
 {
+	check_reopen();
 	for (int i = 0; i < lengthof(cases); i++)
 	{
 		const Case *t = &cases[i];

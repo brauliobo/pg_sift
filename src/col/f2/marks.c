@@ -48,17 +48,23 @@ sift_f2_key_spec(const SiftCellKind *kinds, const uint8 *hints, const uint8 *fla
 }
 
 bool
-sift_f2_rel_key_spec(const SiftF2Rel *f, SiftKeySpec *spec)
+sift_f2_part_key_spec(const SiftPartSpec *ps, SiftKeySpec *spec)
 {
 	SiftCellKind kinds[SIFT_KEY_COLS_MAX];
 	uint8		hints[SIFT_KEY_COLS_MAX];
 
-	for (int k = 0; k < f->nkey; k++)
+	for (int k = 0; k < ps->nsort; k++)
 	{
-		kinds[k] = f->kinds[f->key_cols[k]];
-		hints[k] = f->hints[f->key_cols[k]];
+		kinds[k] = ps->kinds[ps->sort_cols[k]];
+		hints[k] = ps->hints[ps->sort_cols[k]];
 	}
-	return sift_f2_key_spec(kinds, hints, f->spec.sort_flags, f->nkey, spec);
+	return sift_f2_key_spec(kinds, hints, ps->sort_flags, ps->nsort, spec);
+}
+
+bool
+sift_f2_rel_key_spec(const SiftF2Rel *f, SiftKeySpec *spec)
+{
+	return sift_f2_part_key_spec(&f->spec, spec);
 }
 
 SiftF2Rel

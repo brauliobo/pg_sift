@@ -84,19 +84,16 @@ sift_granule_point_str_codes(const SiftGranuleView *v, int col, const uint16 *ro
 	SiftChunk	c;
 	const char *blob;
 	uint32		blob_len;
-	uint32	   *k = sift_alloc(Max(nrows, 1) * sizeof(uint32));
-	int64	   *vals = sift_alloc(Max(nrows, 1) * sizeof(int64));
+	uint32	   *k;
+	int64	   *vals;
 	int			word = 0,
 				rank = 0,
 				m = 0;
 
-	sift_chunk_open_col(v, col, &c);
-	if (c.enc != SIFT_CENC_DICT_CODE)
-	{
-		sift_chunk_release_strs(&c);
+	if (!sift_chunk_open_dict_codes(v, col, &c, dict, &blob, &blob_len))
 		return false;
-	}
-	sift_chunk_dict(&c, dict, &blob, &blob_len);
+	k = sift_alloc(Max(nrows, 1) * sizeof(uint32));
+	vals = sift_alloc(Max(nrows, 1) * sizeof(int64));
 	for (int j = 0; j < nrows; j++)
 	{
 		isnull[j] = !sift_chunk_row_valid(&c, rows[j]);
@@ -111,13 +108,10 @@ sift_granule_point_str_codes(const SiftGranuleView *v, int col, const uint16 *ro
 		sift_cc_close(cc);
 	}
 	for (int j = 0, i = 0; j < nrows; j++)
-	{
-		codes[j] = isnull[j] ? 0 : (uint32) vals[i++];
-		if (!isnull[j] && codes[j] >= dict->n)
-			SIFT_FAIL_CORRUPT("sift: a dictionary code is past its dictionary");
-	}
+		codes[j] = isnull[j] ? 0 : sift_granule_dict_code(vals[i++], dict);
 	sift_free(k);
 	sift_free(vals);
+	sift_chunk_close(&c);
 	return true;
 }
 

@@ -40,7 +40,7 @@ CREATE FUNCTION sift._test_f2_partitions(index regclass, OUT part_id int8, OUT k
 										 OUT total_dead int8, OUT l0_parts int4, OUT has_slab bool, OUT has_pending bool)
 	RETURNS SETOF record AS 'MODULE_PATHNAME', 'sift_test_f2_partitions' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_parts(index regclass, part_id int8, plo int8, OUT part_gen int8, OUT level int4, OUT flags int4, OUT nrows int8,
-									OUT ndead int8, OUT has_dv bool, OUT key_lo int8, OUT key_hi int8, OUT has_xid bool)
+									OUT ndead int8, OUT has_dv bool, OUT key_lo int8, OUT key_hi int8, OUT has_xid bool, OUT ext_flags int4)
 	RETURNS SETOF record AS 'MODULE_PATHNAME', 'sift_test_f2_parts' LANGUAGE C;
 CREATE FUNCTION sift._test_f2_range(index regclass, lo int8, hi int8, OUT partitions int4, OUT pages int4, OUT first_part int8) RETURNS record AS 'MODULE_PATHNAME', 'sift_test_f2_range' LANGUAGE C;
 CREATE FUNCTION sift._test_f2_check(index regclass) RETURNS text AS 'MODULE_PATHNAME', 'sift_test_f2_check' LANGUAGE C STRICT;
@@ -197,6 +197,7 @@ CREATE FUNCTION sift._test_f2_pack_info(index regclass, part_id int8, plo int8, 
 	RETURNS SETOF record AS 'MODULE_PATHNAME', 'sift_test_f2_pack_info' LANGUAGE C;
 CREATE FUNCTION sift._test_f2_compact_racing(index regclass, part_id int8, plo int8, gens int8[], deleted_meanwhile int4) RETURNS bool AS 'MODULE_PATHNAME', 'sift_test_f2_compact_racing' LANGUAGE C;
 CREATE FUNCTION sift._test_f2_compact_racing(index regclass, part_id int8, plo int8, gens int8[], deleted_meanwhile int4, aborted_first bool) RETURNS bool AS 'MODULE_PATHNAME', 'sift_test_f2_compact_racing' LANGUAGE C;
+CREATE FUNCTION sift._test_f2_compact_racing(index regclass, part_id int8, plo int8, gens int8[], deleted_meanwhile int4, aborted_first bool, meanwhile_xid bool, workers int4) RETURNS bool AS 'MODULE_PATHNAME', 'sift_test_f2_compact_racing' LANGUAGE C;
 -- The guards of the planners of the aggregation (src/agg/safety.c) and the bridges of Sift Aggregate (src/agg/bridge_test.c): whether a rewritten query has row security or a security barrier; the guards on
 -- built nodes (the number of wrong answers); the ids of the rows the vector machine passes for a WHERE clause over the columns of the table of an index (NULL: it does not run it); what a query is as the
 -- planner and the executor give it with the bridges (the plan has the node, the rows are those of the normal plan: 'ok' or what differs); the clauses the cardinality bridge made of a query.
@@ -225,6 +226,7 @@ CREATE FUNCTION sift._test_maint_queue_diag(OUT locked_coalesced int8, OUT fast_
 CREATE FUNCTION sift._test_worker_slots(n int4) RETURNS int4 AS 'MODULE_PATHNAME', 'sift_test_worker_slots' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_maint_workers_hold(n int4) RETURNS int4 AS 'MODULE_PATHNAME', 'sift_test_maint_workers_hold' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_maint_workers(OUT other int4, OUT queue int4) RETURNS record AS 'MODULE_PATHNAME', 'sift_test_maint_workers' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_maint_rescan() RETURNS void AS 'MODULE_PATHNAME', 'sift_test_maint_rescan' LANGUAGE C STRICT;
 
 -- The flushes of a transaction's staged rows and deletes since the backend started (src/col/f2/l0/stage.c), for the tests that bound them.
 CREATE FUNCTION sift._test_stage_flushes() RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_stage_flushes' LANGUAGE C STRICT;
@@ -305,3 +307,7 @@ CREATE FUNCTION sift._test_bm25_upgrade_format(index regclass) RETURNS bool
 -- src/col/f2/track.c: thin wrapper for sift_f2_track_seal_step(regclass, bool, timestamptz)
 CREATE FUNCTION sift._test_f2_track_seal_step(index regclass, allow_rearm bool, enqueued_at timestamptz) RETURNS text
 	AS 'MODULE_PATHNAME', 'sift_test_f2_track_seal_step_at' LANGUAGE C;
+
+-- the payloads of the OVERFLOW slots of a document as the value of an attribute of a row (col/shred/test.c): key is a column, -(1 + group) for a list
+CREATE FUNCTION sift._test_shred_payloads(doc jsonb, spec text, attname text, OUT key int4, OUT slot int8, OUT payload jsonb) RETURNS SETOF record
+	AS 'MODULE_PATHNAME', 'sift_test_shred_payloads' LANGUAGE C STRICT;

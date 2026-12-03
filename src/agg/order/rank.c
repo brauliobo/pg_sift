@@ -564,6 +564,8 @@ rank_rescan(CustomScanState *node)
 	RankExec   *ex = (RankExec *) node;
 	PlanState  *child = linitial(node->custom_ps);
 
+	if (node->ss.ps.chgParam != NULL)
+		UpdateChangedParamSet(child, node->ss.ps.chgParam);
 	/* the same rows, again: only a sort that can go back to the start can, and only when the child's rows are the same */
 	if (ex->done && child->chgParam == NULL && ex->random)
 	{
@@ -580,8 +582,6 @@ rank_rescan(CustomScanState *node)
 	ex->done = false;
 	ex->why = NULL;
 	ex->mem = 0;
-	if (node->ss.ps.chgParam != NULL)
-		UpdateChangedParamSet(child, node->ss.ps.chgParam);
 	if (child->chgParam == NULL)
 		ExecReScan(child);
 }

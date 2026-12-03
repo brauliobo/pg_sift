@@ -18,14 +18,10 @@
 void
 sift_f2_kll_validate(const char *value)
 {
-	uint32		n;
-	const char *err;
+	SiftKllSpecCol cols[2 * SIFT_KLL_COLUMNS_PER_PART];
 
-	if (value == NULL)
-		return;
-	err = sift_kll_spec_parse(value, NULL, 0, &n);
-	if (err)
-		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid sketches option \"%s\": %s", value, err)));
+	if (value != NULL)
+		(void) sift_col_sketch_columns(value, cols);
 }
 
 bool
@@ -88,12 +84,8 @@ static int
 find_column(TupleDesc desc, const SiftKllSpecCol *c)
 {
 	for (int i = 0; i < desc->natts; i++)
-	{
-		const char *name = NameStr(TupleDescAttr(desc, i)->attname);
-
-		if (strlen(name) == c->len && strncmp(name, c->name, c->len) == 0)
+		if (sift_kll_spec_col_is(c, NameStr(TupleDescAttr(desc, i)->attname)))
 			return i;
-	}
 	return -1;
 }
 

@@ -1,0 +1,288 @@
+/*
+ * test/unit/col/f2/scope/probe_cache_oom.c - an allocation that fails inside the member cache of probe_keys() (col/f2/scope/probe_cache.c) leaves nothing
+ * behind: a table the hash could not make takes its context with it, and a put that fails at any allocation (its bytes or the hash slot) leaves no
+ * bytes that no entry owns, and no entry a get answers from.
+ */
+#define SIFT_S49_STANDALONE 1
+
+#include "postgres.h"
+
+#undef printf
+#undef fprintf
+#undef snprintf
+
+#include "test/common/check.h"
+#include "test/common/pgshim.h"
+
+static void *test_alloc(MemoryContext c, Size n);
+static void test_free(void *p);
+static void test_delete_context(MemoryContext cx);
+
+#define MemoryContextAlloc			test_alloc
+#define sift_cache_free				test_free
+#define sift_cache_delete_context	test_delete_context
+#include "col/f2/scope/probe_cache.c"
+#undef sift_cache_delete_context
+#undef sift_cache_free
+#undef MemoryContextAlloc
+
+#define NSLOT		8
+#define NLIVE		32
+#define CACHE_CX	((MemoryContext) 2)
+
+int			sift_backend_cache_kb = 1024;
+sigjmp_buf *PG_exception_stack;
+ErrorContextCallback *error_context_stack;
+
+static ProbeEnt slots[NSLOT];
+static bool slot_used[NSLOT];
+static void *live[NLIVE];
+static int	contexts;
+static bool fail_table,
+			fail_enter;
+static int	fail_alloc_at,
+			nalloc;
+
+void
+pg_re_throw(void)
+{
+	siglongjmp(*PG_exception_stack, 1);
+}
+
+MemoryContext
+sift_cache_create_context(const char *name)
+{
+	contexts++;
+	return CACHE_CX;
+}
+
+static void
+test_delete_context(MemoryContext cx)
+{
+	contexts--;
+	memset(live, 0, sizeof(live));
+	memset(slot_used, 0, sizeof(slot_used));
+}
+
+void
+sift_cache_register(const SiftCacheKind *kind)
+{
+}
+
+void
+CacheRegisterSyscacheCallback(int cacheid, SyscacheCallbackFunction func, Datum arg)
+{
+}
+
+bool
+sift_cache_room(Size need)
+{
+	return true;
+}
+
+bool
+sift_cache_commit(void)
+{
+	return true;
+}
+
+uint64
+sift_cache_tick(void)
+{
+	return 1;
+}
+
+uint32
+sift_f2_rel_hash(Relation rel)
+{
+	return 7;
+}
+
+CommandId
+GetCurrentCommandId(bool used)
+{
+	return 1;
+}
+
+int
+GetCurrentTransactionNestLevel(void)
+{
+	return 1;
+}
+
+SubTransactionId
+GetCurrentSubTransactionId(void)
+{
+	return 1;
+}
+
+TransactionId
+GetTopTransactionIdIfAny(void)
+{
+	return InvalidTransactionId;
+}
+
+HTAB *
+hash_create(const char *tabname, long nelem, const HASHCTL *info, int flags)
+{
+	if (fail_table)
+		ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY), errmsg("out of memory: hash table")));
+	return (HTAB *) slots;
+}
+
+long
+hash_get_num_entries(HTAB *hashp)
+{
+	long		n = 0;
+
+	for (int i = 0; i < NSLOT; i++)
+		n += slot_used[i];
+	return n;
+}
+
+void *
+hash_search(HTAB *hashp, const void *keyPtr, HASHACTION action, bool *foundPtr)
+{
+	int			free_slot = -1;
+
+	for (int i = 0; i < NSLOT; i++)
+		if (slot_used[i] && memcmp(&slots[i].k, keyPtr, sizeof(ProbeKey)) == 0)
+		{
+			slot_used[i] = action != HASH_REMOVE;
+			if (foundPtr != NULL)
+				*foundPtr = true;
+			return &slots[i];
+		}
+		else if (!slot_used[i] && free_slot < 0)
+			free_slot = i;
+	if (action != HASH_ENTER)
+		return NULL;
+	if (fail_enter)
+		ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY), errmsg("out of memory: hash entry")));
+	slot_used[free_slot] = true;
+	memcpy(&slots[free_slot].k, keyPtr, sizeof(ProbeKey));
+	*foundPtr = false;
+	return &slots[free_slot];
+}
+
+static void *
+test_alloc(MemoryContext c, Size n)
+{
+	void	   *p;
+
+	if (++nalloc == fail_alloc_at)
+		ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY), errmsg("out of memory: entry bytes")));
+	p = palloc(n);
+	for (int i = 0; i < NLIVE; i++)
+		if (live[i] == NULL)
+		{
+			live[i] = p;
+			break;
+		}
+	return p;
+}
+
+static void
+test_free(void *p)
+{
+	for (int i = 0; i < NLIVE; i++)
+		if (live[i] == p)
+			live[i] = NULL;
+	pfree(p);
+}
+
+static RelationData rel = {.rd_id = 10},
+			ix = {.rd_id = 11};
+static TransactionId xip[2] = {100, 101},
+			subxip[1] = {102};
+static SnapshotData snap = {.xmin = 100,.xmax = 103,.xip = xip,.xcnt = 2,.subxip = subxip,.subxcnt = 1};
+static const int64 vals[3] = {1, 2, 3};
+
+/* Whether the put failed */
+static bool
+try_put(int64 key)
+{
+	volatile bool failed = false;
+	sigjmp_buf	jb,
+			   *saved = PG_exception_stack;
+
+	nalloc = 0;
+	if (sigsetjmp(jb, 0) == 0)
+	{
+		PG_exception_stack = &jb;
+		sift_f2s_probe_cache_put(&rel, &ix, 1, 2, key, &snap, vals, lengthof(vals));
+	}
+	else
+		failed = true;
+	PG_exception_stack = saved;
+	fail_alloc_at = 0;
+	fail_enter = fail_table = false;
+	return failed;
+}
+
+static void
+put(int64 key, bool ok, const char *what)
+{
+	const bool	failed = try_put(key);
+
+	SIFT_CHECKF(failed != ok, "%s: the put %s", what, failed ? "failed" : "did not fail");
+}
+
+static int
+orphans(void)
+{
+	int			n = 0;
+
+	for (int i = 0; i < NLIVE; i++)
+	{
+		bool		owned = false;
+
+		for (int s = 0; live[i] != NULL && s < NSLOT; s++)
+			owned |= slot_used[s] && (void *) slots[s].members == live[i];
+		n += live[i] != NULL && !owned;
+	}
+	return n;
+}
+
+/* After a put that failed (or not) at an allocation, the cache owns every byte it keeps and a get answers a complete entry: the put's, or one from before it (old) */
+static void
+check_put(int64 key, bool failed, bool old, const char *what)
+{
+	const int64 *got;
+	uint32		n;
+	const bool	hit = sift_f2s_probe_cache_get(&rel, &ix, 1, 2, key, &snap, &got, &n);
+
+	SIFT_CHECKF(orphans() == 0, "%s: %d allocations no entry owns", what, orphans());
+	SIFT_CHECKF(failed ? old || !hit : hit, "%s: a get %s", what, hit ? "answered from the failed entry" : "missed the put");
+	SIFT_CHECKF(!hit || (n == 3 && got[2] == 3), "%s: the entry holds %u members", what, n);
+}
+
+int
+main(void)
+{
+	const int64 *got;
+	uint32		n;
+
+	pgshim_error_hook = pg_re_throw;
+	fail_table = true;
+	put(1, false, "a table the hash could not make");
+	SIFT_CHECKF(contexts == 0 && probe_cx == NULL && probe_tab == NULL, "a failed table leaves %d contexts", contexts);
+
+	put(1, true, "a put");
+	SIFT_CHECKF(sift_f2s_probe_cache_get(&rel, &ix, 1, 2, 1, &snap, &got, &n) && n == 3 && got[2] == 3, "a get answers the put");
+	for (int at = 1; at <= 3; at++)
+	{
+		fail_alloc_at = at;
+		check_put(2, try_put(2), false, "a new entry whose allocation failed");
+		fail_alloc_at = at;
+		check_put(1, try_put(1), true, "an old entry whose allocation failed");
+		put(1, true, "a put again");
+	}
+	fail_enter = true;
+	put(3, false, "a put the hash could not take");
+	check_put(3, true, false, "a new entry the hash could not take");
+	SIFT_CHECKF(sift_f2s_probe_cache_get(&rel, &ix, 1, 2, 1, &snap, &got, &n) && n == 3, "the other entry stays");
+	probe_cache_evict_all();
+	SIFT_CHECKF(contexts == 0, "evicting all leaves %d contexts", contexts);
+	return sift_check_summary();
+}

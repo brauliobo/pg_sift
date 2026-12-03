@@ -1,0 +1,405 @@
+/*
+ * test/unit/col/f2/compact/hybrid_splice.c - the sections hybrid compaction splices from the parts it passes granules of:
+ *   - a dictionary bitset of the skipping indexes in the codes of the union dictionary (a remapped part, a wider dictionary, one too wide to keep);
+ *   - a filter of a part whose bits for each key differ from the dominant part's;
+ *   - the key marks: none for one granule, for a granule whose key rows the marks cannot order, or for marks that do not ascend;
+ *   - the pre-aggregates: a granule over the budget keeps no cells and is flagged SIFT_GDESC_PREAGG_SKIP, a declared cube keeps them;
+ *   - the dictionary plan: a string column a cube reads needs the union dictionary, so a plan that cannot build it gives up;
+ *   - the key rows of a re-encoded slice the marks cannot order (a NaN, a variant exception), and the pre-aggregate cells rolled back past preagg_off_max.
+ * The sources that read sift_limit are included with SIFT_TESTING, so that the test lowers the ceiling.
+ */
+#include "postgres.h"
+
+#undef printf
+#undef fprintf
+#undef snprintf
+#undef qsort
+
+#include "test/common/check.h"
+#include "test/common/pgshim.h"
+
+#include "col/f2/compact/hybrid_dict.c"
+#include "col/f2/compact/hybrid_encode.c"
+#include "col/f2/compact/hybrid_splice.c"
+#include "col/f2/preagg/v2_read.c"
+
+int64_t		sift_limit_eff[SIFT_LIM_COUNT];
+
+MemoryContext
+sift_mem_allocset_create(MemoryContext parent, const char *name)
+{
+	return parent;
+}
+
+static SiftPartDict mock_dict;
+static bool mock_dom_dict;
+
+const SiftPartDict *
+sift_part_dict_load(Relation rel, const SiftPart *part, int col, SiftDictKind kind)
+{
+	return mock_dom_dict && kind == SIFT_DICT_KIND_STR ? &mock_dict : NULL;
+}
+
+const SiftPartDicts *
+sift_part_codec_dicts(Relation rel, const SiftPart *part)
+{
+	return NULL;
+}
+
+/* A section of one entry of the given kind and param for col 0 over ngr granules, each present with its payload of plen bytes */
+static SiftPartBuf
+skip_section(uint8 kind, uint16 param, uint32 ngr, const void *payloads, uint32 plen)
+{
+	SiftPartBuf s = {0};
+	SiftSkipIndexHeader h = {.magic = SIFT_SKIP_MAGIC,.version = SIFT_SKIP_VERSION,.nentries = 1,.ngranules = ngr};
+	SiftSkipColDesc d = {.col = 0,.kind = kind,.param = param};
+	uint8		flags[8] = {0};
+
+	d.meta_off = sizeof(h) + sizeof(d);
+	d.data_off = d.meta_off + MAXALIGN((ngr + 1) * 4 + ngr);
+	sift_part_buf_append(&s, &h, sizeof(h));
+	sift_part_buf_append(&s, &d, sizeof(d));
+	for (uint32 g = 0; g <= ngr; g++)
+	{
+		uint32		off = g * plen;
+
+		sift_part_buf_append(&s, &off, 4);
+	}
+	sift_part_buf_append(&s, flags, ngr);
+	sift_part_buf_pad8(&s);
+	sift_part_buf_append(&s, payloads, (uint64) ngr * plen);
+	return s;
+}
+
+static const SiftSkipColDesc *
+out_desc(const SiftPartBuf *out)
+{
+	return (const SiftSkipColDesc *) (out->data + sizeof(SiftSkipIndexHeader));
+}
+
+static uint64
+out_word(const SiftPartBuf *out, uint32 g, uint32 w)
+{
+	const SiftSkipColDesc *d = out_desc(out);
+	const uint32 *off = (const uint32 *) (out->data + d->meta_off);
+	uint64		v;
+
+	memcpy(&v, out->data + d->data_off + off[g] + (uint64) w * 8, 8);
+	return v;
+}
+
+typedef struct SpliceFixture
+{
+	SiftPartSpec spec;
+	SiftCellKind kinds[1];
+	SiftHybridIn in[2];
+	SiftPart	part;
+	SiftHybridCtx hx;
+	SiftDictEnc dict;
+	SiftDictEnc *dicts[1];
+	uint32	   *maps[2];
+	uint32		map_n[2];
+	bool		ident[2];
+	SiftHybridOutGran grans[2];
+} SpliceFixture;
+
+static void
+fixture(SpliceFixture *f, uint32 union_n)
+{
+	memset(f, 0, sizeof(*f));
+	f->kinds[0] = SIFT_CELL_STR;
+	f->spec.ncols = 1;
+	f->spec.kinds = f->kinds;
+	f->dict.n = union_n;
+	f->dicts[0] = &f->dict;
+	f->hx.spec = &f->spec;
+	f->hx.in = f->in;
+	f->hx.ngens = 1;
+	f->hx.dp = (SiftHybridDictPlan) {.dicts = f->dicts,.code_map = f->maps,.map_n = f->map_n,.map_identity = f->ident,.ncols = 1,.nparts = 1};
+	for (int p = 0; p < 2; p++)
+		f->in[p].part = &f->part;
+	f->grans[0] = (SiftHybridOutGran) {.is_pass = true,.src_part = 0,.src_g = 0};
+	f->grans[1] = (SiftHybridOutGran) {.is_pass = true,.src_part = 0,.src_g = 1};
+}
+
+/* The part's dictionary of 4 strings sorts after 2 new ones of the union: its codes move up by 2 */
+static void
+test_skip_dict_bitset_remapped(void)
+{
+	SpliceFixture f;
+	uint32		map[4] = {2, 3, 4, 5};
+	uint64		bits[2] = {UINT64CONST(0x5), UINT64CONST(0x2)};
+	SiftPartBuf src = skip_section(SIFT_SKIP_DICT_BITSET, 1, 2, bits, 8);
+	SiftPartBuf out = {0};
+
+	fixture(&f, 6);
+	f.maps[0] = map;
+	f.map_n[0] = 4;
+	f.in[0] = (SiftHybridIn) {.part = &f.part,.ngranules = 2,.skip_blob = src.data,.skip_len = src.len};
+	SIFT_CHECK(sift_hybrid_splice_skip_index(&f.hx, f.grans, 2, NULL, &out));
+	SIFT_CHECKF(out_desc(&out)->param == 1, "a bitset of a 6-string dictionary is 1 word, got %u", out_desc(&out)->param);
+	SIFT_CHECKF(out_word(&out, 0, 0) == UINT64CONST(0x14), "codes {0, 2} of the part are {2, 4} of the union, got 0x%llx", (unsigned long long) out_word(&out, 0, 0));
+	SIFT_CHECKF(out_word(&out, 1, 0) == UINT64CONST(0x8), "code 1 of the part is 3 of the union, got 0x%llx", (unsigned long long) out_word(&out, 1, 0));
+	sift_part_buf_free(&out);
+
+	/* a union of 70 strings: two words, the codes past 64 of the part land in the second */
+	fixture(&f, 70);
+	map[0] = 66;
+	f.maps[0] = map;
+	f.map_n[0] = 4;
+	f.in[0] = (SiftHybridIn) {.part = &f.part,.ngranules = 2,.skip_blob = src.data,.skip_len = src.len};
+	SIFT_CHECK(sift_hybrid_splice_skip_index(&f.hx, f.grans, 2, NULL, &out));
+	SIFT_CHECKF(out_desc(&out)->param == 2, "a bitset of a 70-string dictionary is 2 words, got %u", out_desc(&out)->param);
+	SIFT_CHECK(out_word(&out, 0, 0) == UINT64CONST(0x10) && out_word(&out, 0, 1) == UINT64CONST(0x4));
+	sift_part_buf_free(&out);
+
+	/* a union past SIFT_SKIP_DICT_MAX keeps no bitset: the only entry goes, so no section */
+	fixture(&f, SIFT_SKIP_DICT_MAX + 1);
+	f.maps[0] = map;
+	f.map_n[0] = 4;
+	f.in[0] = (SiftHybridIn) {.part = &f.part,.ngranules = 2,.skip_blob = src.data,.skip_len = src.len};
+	SIFT_CHECKF(!sift_hybrid_splice_skip_index(&f.hx, f.grans, 2, NULL, &out), "a dictionary too wide for a bitset keeps none");
+	sift_part_buf_free(&src);
+	pgshim_reset();
+}
+
+/* A filter of a part built with other bits for each key than the dominant part's still reads: its blocks are its bytes */
+static void
+test_skip_filter_other_param(void)
+{
+	SpliceFixture f;
+	uint8		dom_pay[2][SIFT_SBBF_BLOCK_BYTES],
+				other_pay[1][SIFT_SBBF_BLOCK_BYTES];
+	SiftPartBuf dom,
+				other,
+				out = {0};
+	const uint32 *off;
+
+	memset(dom_pay, 0x11, sizeof(dom_pay));
+	memset(other_pay, 0x77, sizeof(other_pay));
+	dom = skip_section(SIFT_SKIP_BLOOM_SB, 10, 2, dom_pay, SIFT_SBBF_BLOCK_BYTES);
+	other = skip_section(SIFT_SKIP_BLOOM_SB, 8, 1, other_pay, SIFT_SBBF_BLOCK_BYTES);
+	fixture(&f, 0);
+	f.hx.ngens = 2;
+	f.in[0] = (SiftHybridIn) {.part = &f.part,.ngranules = 2,.skip_blob = dom.data,.skip_len = dom.len};
+	f.in[1] = (SiftHybridIn) {.part = &f.part,.ngranules = 1,.skip_blob = other.data,.skip_len = other.len};
+	f.grans[1] = (SiftHybridOutGran) {.is_pass = true,.src_part = 1,.src_g = 0};
+	SIFT_CHECK(sift_hybrid_splice_skip_index(&f.hx, f.grans, 2, NULL, &out));
+	off = (const uint32 *) (out.data + out_desc(&out)->meta_off);
+	SIFT_CHECKF(((const uint8 *) (off + 3))[1] == SIFT_SKIP_GRAN_PRESENT && off[2] - off[1] == SIFT_SBBF_BLOCK_BYTES &&
+				(uint8) out.data[out_desc(&out)->data_off + off[1]] == 0x77,
+				"the filter of the part of param 8 is kept for its granule");
+	sift_part_buf_free(&out);
+	sift_part_buf_free(&dom);
+	sift_part_buf_free(&other);
+	pgshim_reset();
+}
+
+static void
+put_key(uint8 *k, int64 v)
+{
+	memset(k, 0, SIFT_KEY_BYTES_MAX);
+	k[0] = 1;
+	for (int b = 0; b < 8; b++)
+		k[1 + b] = (uint8) (((uint64) v ^ (UINT64CONST(1) << 63)) >> (56 - 8 * b));
+}
+
+static void
+test_key_marks(void)
+{
+	SpliceFixture f;
+	uint64		len = 0;
+	void	   *m;
+
+	fixture(&f, 0);
+	f.hx.km_spec = (SiftKeySpec) {.ncols = 1,.key_bytes = 16,.cols = {{.kind = SIFT_KK_INT8}}};
+	SIFT_CHECK(sift_key_spec_valid(&f.hx.km_spec));
+	f.grans[0] = (SiftHybridOutGran) {.is_pass = false};
+	f.grans[1] = (SiftHybridOutGran) {.is_pass = false};
+	put_key(f.grans[0].key_lo, 1);
+	put_key(f.grans[0].key_hi, 5);
+	put_key(f.grans[1].key_lo, 6);
+	put_key(f.grans[1].key_hi, 9);
+	m = sift_hybrid_splice_marks(&f.hx, f.grans, 2, &len);
+	SIFT_CHECKF(m != NULL && len == sizeof(SiftKeyMarksHdr) + 2 * 2 * 16, "ascending marks of two granules are kept");
+	SIFT_CHECKF(sift_hybrid_splice_marks(&f.hx, f.grans, 1, &len) == NULL, "one granule has no marks");
+	f.grans[1].km_broken = true;
+	SIFT_CHECKF(sift_hybrid_splice_marks(&f.hx, f.grans, 2, &len) == NULL, "a NaN or exception key row leaves no marks");
+	f.grans[1].km_broken = false;
+	put_key(f.grans[1].key_lo, 3);
+	SIFT_CHECKF(sift_hybrid_splice_marks(&f.hx, f.grans, 2, &len) == NULL, "marks that do not ascend are not written");
+	pgshim_reset();
+}
+
+/* The one-granule section of a cube of one integer dimension and one sum over n rows of n groups */
+static void *
+rew_section(const SiftPreaggPlan *plan, int n, uint64 *len)
+{
+	int64		dim[64],
+				meas[64];
+	SiftColIn	cols[2] = {{.kind = SIFT_CELL_INT,.i = dim}, {.kind = SIFT_CELL_INT,.i = meas}};
+	SiftPreaggBuild *pa = sift_preagg_v2_begin(plan, 1, NULL);
+
+	for (int r = 0; r < n; r++)
+	{
+		dim[r] = r;
+		meas[r] = r * 3;
+	}
+	SIFT_CHECK(sift_preagg_v2_add_granule(pa, 0, cols, n, NULL, 1 << 20));
+	return sift_preagg_v2_finish(pa, len);
+}
+
+static void
+test_preagg_budget(void)
+{
+	SpliceFixture f;
+	SiftGranuleDesc dir[2] = {{.data_len = 100}, {.data_len = 100}};
+	uint64		len = 0;
+	const SiftPreaggSecHdr *h;
+	const uint32 *first;
+	void	   *out;
+
+	fixture(&f, 0);
+	f.hx.pa_plan = (SiftPreaggPlan) {.ncubes = 1,.ncols = 2};
+	f.hx.pa_plan.cube[0] = (SiftPreaggCubeDesc) {.ndims = 1,.nmeasures = 1,.max_groups_per_gran = 64};
+	f.hx.pa_plan.cube[0].dim_kind[0] = SIFT_PDIM_INT64;
+	f.hx.pa_plan.cube[0].meas_leaf[0] = 1;
+	f.hx.pa_plan.cube[0].meas_kind[0] = SIFT_PMEAS_INT64;
+	f.hx.has_preagg = true;
+	for (int g = 0; g < 2; g++)
+		f.grans[g] = (SiftHybridOutGran) {.rew_pa_sec = rew_section(&f.hx.pa_plan, 40, &len),.rew_pa_len = len};
+
+	/* 40 cells for 100 bytes of a granule and no slack: over the budget, both granules keep none */
+	out = sift_hybrid_splice_preagg(&f.hx, f.grans, 2, dir, &len);
+	h = out;
+	first = (const uint32 *) ((const char *) out + ((const SiftPreaggCubeDesc *) ((const char *) out + h->cubes_off))->gran_dir_off);
+	SIFT_CHECKF(first[2] == 0 && (dir[0].flags & SIFT_GDESC_PREAGG_SKIP) && (dir[1].flags & SIFT_GDESC_PREAGG_SKIP),
+				"cells past the budget are rolled back and the granules flagged (cells %u)", first[2]);
+
+	/* a declared cube has no budget: both keep their 40 cells */
+	dir[0].flags = dir[1].flags = 0;
+	f.hx.pa_plan.exempt = 1;
+	out = sift_hybrid_splice_preagg(&f.hx, f.grans, 2, dir, &len);
+	h = out;
+	first = (const uint32 *) ((const char *) out + ((const SiftPreaggCubeDesc *) ((const char *) out + h->cubes_off))->gran_dir_off);
+	SIFT_CHECKF(first[1] == 40 && first[2] == 80 && !(dir[0].flags & SIFT_GDESC_PREAGG_SKIP), "a declared cube keeps its cells (%u, %u)", first[1], first[2]);
+
+	/* past preagg_off_max even a declared cube's cells are rolled back: the granule directory would start past the ceiling */
+	dir[0].flags = dir[1].flags = 0;
+	sift_limit_eff[SIFT_LIM_preagg_off_max] = sizeof(SiftPreaggSecHdr);
+	out = sift_hybrid_splice_preagg(&f.hx, f.grans, 2, dir, &len);
+	h = out;
+	first = (const uint32 *) ((const char *) out + ((const SiftPreaggCubeDesc *) ((const char *) out + h->cubes_off))->gran_dir_off);
+	SIFT_CHECKF(first[2] == 0 && (dir[0].flags & SIFT_GDESC_PREAGG_SKIP) && (dir[1].flags & SIFT_GDESC_PREAGG_SKIP),
+				"cells past preagg_off_max are rolled back and the granules flagged (cells %u)", first[2]);
+	sift_limit_eff[SIFT_LIM_preagg_off_max] = SIFT_PREAGG_MAX_OFF;
+	pgshim_reset();
+}
+
+/* The ceilings of sift_preagg_v2_cells_fit: the count of cells in 32 bits, the stream of distinct values and the directory of the last cube under preagg_off_max */
+static void
+test_preagg_cells_fit(void)
+{
+	SiftPartBuf cells[2] = {{.len = 64}, {.len = 64}},
+				dist = {.len = 16};
+	const uint64 dir_last = sizeof(SiftPreaggSecHdr) + 2 * sizeof(SiftPreaggCubeDesc) + MAXALIGN(3 * sizeof(uint32)) + 64;
+
+	SIFT_CHECK(sift_preagg_v2_cells_fit(2, 2, cells, &dist, 8));
+	SIFT_CHECKF(!sift_preagg_v2_cells_fit(2, 2, cells, &dist, (uint64) PG_UINT32_MAX + 1), "more cells than 32 bits count do not fit");
+	sift_limit_eff[SIFT_LIM_preagg_off_max] = 15;
+	SIFT_CHECKF(!sift_preagg_v2_cells_fit(1, 2, cells, &dist, 8), "a stream of distinct values past the ceiling does not fit");
+	sift_limit_eff[SIFT_LIM_preagg_off_max] = dir_last;
+	SIFT_CHECKF(sift_preagg_v2_cells_fit(2, 2, cells, &dist, 8), "the directory of the last cube at the ceiling fits");
+	cells[0].len++;
+	SIFT_CHECKF(!sift_preagg_v2_cells_fit(2, 2, cells, &dist, 8), "the directory of the last cube a byte past the ceiling does not fit");
+	sift_limit_eff[SIFT_LIM_preagg_off_max] = SIFT_PREAGG_MAX_OFF;
+}
+
+/* A slice of a float key column: a NaN, not a NULL, leaves it unorderable, as does a variant exception tag of any key column */
+static void
+test_key_rows_unorderable(void)
+{
+	SpliceFixture f;
+	const uint16 sort_cols[1] = {0};
+	double		fv[3] = {1.0, 2.0, 3.0};
+	bool		nulls[3] = {false, false, false};
+	int64		iv[3] = {1, 2, 3};
+	uint8		tags[3] = {0, 0, 0};
+	SiftColIn	fcol = {.kind = SIFT_CELL_F8,.f = fv,.isnull = nulls},
+				icol = {.kind = SIFT_CELL_INT,.i = iv,.tag = tags};
+
+	fixture(&f, 0);
+	f.spec.nsort = 1;
+	f.spec.sort_cols = sort_cols;
+	f.hx.km_spec = (SiftKeySpec) {.ncols = 1,.key_bytes = 16,.cols = {{.kind = SIFT_KK_FLOAT8}}};
+	SIFT_CHECKF(!key_rows_unorderable(&f.hx, &fcol, 3), "finite floats are ordered");
+	fv[1] = NAN;
+	SIFT_CHECKF(key_rows_unorderable(&f.hx, &fcol, 3), "a NaN key row is not ordered");
+	SIFT_CHECKF(!key_rows_unorderable(&f.hx, &fcol, 1), "the rows before the NaN are ordered");
+	nulls[1] = true;
+	SIFT_CHECKF(!key_rows_unorderable(&f.hx, &fcol, 3), "a NULL row whose float slot holds a NaN is ordered");
+	f.hx.km_spec.cols[0].kind = SIFT_KK_INT8;
+	SIFT_CHECKF(!key_rows_unorderable(&f.hx, &icol, 3), "integers without tags are ordered");
+	tags[2] = 1;
+	SIFT_CHECKF(key_rows_unorderable(&f.hx, &icol, 3), "a key row with a variant exception tag is not ordered");
+	f.hx.km_spec.ncols = 0;
+	SIFT_CHECKF(!key_rows_unorderable(&f.hx, &icol, 3), "with no key marks nothing is unorderable");
+	pgshim_reset();
+}
+
+/* A cube reads the codes of string column 0; a rewritten row's string is too long for the union dictionary, which is then dropped */
+static void
+test_dict_plan_preagg_needs_union(void)
+{
+	SpliceFixture f;
+	SiftHybEpochs he = {0};
+	SiftHybEpochInfo item = {0};
+	SiftRowBuf	rb = {0};
+	char		longstr[1100];
+	const char *svals[1] = {longstr};
+	const char **scol[1] = {svals};
+	uint32		lens[1] = {sizeof(longstr)};
+	uint32	   *lcol[1] = {lens};
+	bool		nulls[1] = {false};
+	bool	   *ncol[1] = {nulls};
+	bool		has_pass[1] = {false};
+	uint32		doff[2] = {0, 1};
+	char		dbytes[1] = {'a'};
+
+	memset(longstr, 'x', sizeof(longstr));
+	mock_dict = (SiftPartDict) {.col = 0,.kind = SIFT_DICT_KIND_STR,.n = 1,.off = doff,.bytes = dbytes};
+	mock_dom_dict = true;
+	rb = (SiftRowBuf) {.ncols = 1,.n = 1,.s = scol,.slen = lcol,.isnull = ncol};
+	item.rb = &rb;
+	he.items = &item;
+	he.nbuckets = 1;
+
+	fixture(&f, 0);
+	f.in[0].d.nrows = 10;
+	SIFT_CHECKF(sift_hybrid_build_dict_plan(&f.hx, &he, false, has_pass) && f.hx.dp.dicts[0] == NULL,
+				"with no cube on the column the plan drops the union dictionary and goes on");
+	fixture(&f, 0);
+	f.in[0].d.nrows = 10;
+	f.hx.has_preagg = true;
+	f.hx.pa_plan.ncubes = 1;
+	f.hx.pa_plan.cube[0] = (SiftPreaggCubeDesc) {.ndims = 1};
+	f.hx.pa_plan.cube[0].dim_kind[0] = SIFT_PDIM_DICT32;
+	SIFT_CHECKF(!sift_hybrid_build_dict_plan(&f.hx, &he, false, has_pass), "a cube that reads the codes needs the union dictionary: the plan gives up");
+	mock_dom_dict = false;
+	pgshim_reset();
+}
+
+int
+main(void)
+{
+	sift_limit_eff[SIFT_LIM_preagg_off_max] = SIFT_PREAGG_MAX_OFF;
+	sift_limit_eff[SIFT_LIM_skip_off_max] = SIFT_SKIP_MAX_OFF;
+	test_skip_dict_bitset_remapped();
+	test_skip_filter_other_param();
+	test_key_marks();
+	test_preagg_budget();
+	test_preagg_cells_fit();
+	test_key_rows_unorderable();
+	test_dict_plan_preagg_needs_union();
+	return sift_check_summary();
+}

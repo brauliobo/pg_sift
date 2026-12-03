@@ -2,7 +2,7 @@
 # do not run link as stubs that trap (AUTOSTUB), so that a test that reaches one fails. col/f2/preagg_join links its source.
 XFLAGS_BASE = -D_GNU_SOURCE -DSIFT_TESTING -Wno-unused-function
 
-F2_TESTS = core/xid_cache core/writer_layout_chkpt core/tierdir_fsm col/f2/journal_flush col/f2/journal_spill core/f2/pace core/f2/fsm core/f2/manifest col/f2/delta_locate col/f2/scaling col/f2/tier_guard col/f2/tier_cache col/f2/tier_coalesce col/f2/tier_curl col/f2/shard_dir col/f2/shard_io col/f2/neighbours col/f2/rowbuf_grow col/f2/check_and_build_caps col/f2/scan/stream_cap col/f2/del/pend_big table/f2/chain_cache_big table/f2/col_delta_compact table/f2/col_delta_merge table/f2/col_delta_batch table/f2/col_delta_sub_abort table/f2/rowlock_contend table/f2/lock/fast_intent table/f2/lock/touched table/f2/lock/esc table/f2/lock/ovf table/f2/vacuum_tids table/f2/cluster_dead table/f2/col_delta_place table/f2/blob_spill table/f2/vacuum_xids table/f2/mvcc_any table/f2/gcache_unkept col/f2/track_cells table/f2/fetch_abort table/f2/fetch_subxip table/f2/lock/kept_end table/f2/lock/ovf_find table/f2/lock/release_batch table/f2/row/pack_build col/f2/uniq/shm col/f2/scope/twohop col/f2/scope/cur col/f2/gpu/plan col/f2/scope/probe col/f2/compact/adopt col/f2/del/bulk_big col/f2/del/delvec_big col/f2/tid_point_ceilings col/f2/vac_sparse table/f2/col_delta_cap table/f2/scan table/f2/vm_plan_budget table/f2/vm_scale table/f2/vm_clear_release table/f2/lock/ovf_scale table/f2/gcache_scale table/f2/vac_order_scale col/f2/cube/bloat col/f2/cube/ceilings col/f2/cube/merge col/f2/cube/merge_perf col/f2/cube/merge_mem col/f2/cube/merge_par_off64 col/f2/cube/int_bloom_delta col/f2/cube/join_refs col/f2/cube/single_granule col/f2/cube/refresh col/f2/compact/epoch col/f2/pred_in_hash col/f2/gbuf_wide_slice
+F2_TESTS = core/xid_cache core/writer_layout_chkpt core/tierdir_fsm col/f2/journal_flush col/f2/journal_spill core/f2/pace core/f2/fsm core/f2/manifest col/f2/delta_locate col/f2/scaling col/f2/tier_guard col/f2/tier_cache col/f2/tier_coalesce col/f2/tier_curl col/f2/tier_s3 col/f2/tier_policy col/f2/drop_plan col/f2/shard_dir col/f2/shard_io col/f2/neighbours col/f2/rowbuf_grow col/f2/check_and_build_caps col/f2/scan/stream_cap col/f2/del/pend_big table/f2/chain_cache_big table/f2/col_delta_compact table/f2/col_delta_merge table/f2/col_delta_batch table/f2/col_delta_sub_abort table/f2/rowlock_contend table/f2/lock/fast_intent table/f2/lock/touched table/f2/lock/oldest_held table/f2/lock/mx_lowered table/f2/lock/esc table/f2/lock/ovf table/f2/vacuum_tids table/f2/cluster_dead table/f2/col_delta_place table/f2/blob_spill table/f2/vacuum_xids table/f2/mvcc_any col/f2/vis_snapshots table/f2/gcache_unkept col/f2/track_cells table/f2/fetch_abort table/f2/fetch_subxip table/f2/lock/kept_end table/f2/lock/ovf_find table/f2/lock/release_batch table/f2/row/pack_build col/f2/uniq/shm col/f2/scope/twohop col/f2/scope/cur col/f2/gpu/plan col/f2/scope/probe col/f2/scope/probe_cache_oom col/f2/compact/adopt col/f2/del/bulk_big col/f2/del/delvec_big col/f2/tid_point_ceilings col/f2/vac_sparse table/f2/col_delta_cap table/f2/scan table/f2/vm_plan_budget table/f2/vm_orphan_unfit table/f2/vm_scale table/f2/vm_clear_release table/f2/lock/ovf_scale table/f2/gcache_scale table/f2/vac_order_scale col/f2/cube/bloat col/f2/cube/ceilings col/f2/cube/merge col/f2/cube/merge_perf col/f2/cube/merge_mem col/f2/cube/merge_par_off64 col/f2/cube/int_bloom_delta col/f2/cube/join_refs col/f2/cube/single_granule col/f2/cube/refresh col/f2/compact/epoch col/f2/pred_in_hash col/f2/gbuf_wide_slice col/f2/proj/spec col/f2/proj/sort_limit col/f2/uniq/parts col/f2/gpu/unwrap
 
 TESTS    += col/f2/preagg_join col/f2/preagg_buckets col/f2/prefetch_plan $(F2_TESTS)
 AUTOSTUB += $(F2_TESTS)
@@ -13,6 +13,7 @@ LIB_col/f2/vac_sparse = col/f2/vac_sparse.c col/f2/tid/hash.c col/f2/vacuum/vm.c
 $(foreach t,$(F2_TESTS),$(eval XFLAGS_$(t) = $(XFLAGS_BASE)))
 XFLAGS_col/f2/tier_cache += -Wno-format-truncation
 XFLAGS_col/f2/tier_coalesce += -Wno-format-truncation
+XFLAGS_col/f2/tier_policy += -Wno-format-truncation
 LIB_col/f2/del/delvec_big = col/f2/del/delvec_write.c col/f2/del/delvec_delta.c col/f2/del/delvec_append.c col/f2/del/delvec.c
 LIB_col/f2/tid_point_ceilings = col/f2/tid/hash.c col/f2/point_dir.c
 LIB_col/f2/shard_io = col/f2/l0/shard_dir.c
@@ -20,6 +21,7 @@ LIB_col/f2/scope/cur = col/f2/scope/map_meas.c
 LIB_col/f2/rowbuf_grow = col/f2/batch.c
 LIB_col/f2/check_and_build_caps = col/f2/batch.c
 LIB_table/f2/lock/kept_end = table/f2/lock/ovf.c
+LIB_table/f2/lock/oldest_held = table/f2/lock/ovf.c
 LIB_table/f2/lock/release_batch = table/f2/lock/ovf.c table/f2/lock/touched.c
 LIB_col/f2/scope/twohop = col/f2/cube/pairmap.c
 LIB_col/f2/cube/bloat = col/f2/cube/object.c col/f2/cube/sdict.c col/f2/cube/emit.c col/f2/cube/emit_stream.c col/f2/cube/topk.c col/f2/cube/heap.c col/f2/cube/ring_io.c col/f2/cube/route.c col/f2/cube/route_parts.c col/f2/cube/map_meas.c col/f2/cube/cubewire.c col/f2/cube/cube.c col/f2/cube/dim.c col/f2/cube/dayblock.c col/f2/cube/dayblock_emit.c col/f2/cube/ent_month.c col/f2/cube/ent_month_read.c col/f2/cube/pairmap.c col/f2/cube/pool.c col/compress.c col/f2/cube/build.c col/f2/cube/build_end.c col/f2/cube/evict.c col/f2/cube/join.c col/f2/cube/join_coal.c col/f2/cube/merge.c
@@ -52,7 +54,7 @@ $(B)/col/f2/stream_tranche.o: $(B)/gen/core/code_id.h
 TESTS += col/f2/hybrid_join
 AUTOSTUB += col/f2/hybrid_join
 XFLAGS_col/f2/hybrid_join = $(XFLAGS_BASE)
-LIB_col/f2/hybrid_join = core/par/arena.c $(CODEC_SRC) col/granule/enc.c col/granule/enc_frame.c col/granule/put.c col/granule/enc_str.c col/granule/promo.c col/granule/promo_prefix.c col/granule/tid.c col/granule/granule.c col/granule/dec.c col/granule/dec_fsst.c col/granule/dec_a.c col/granule/codes.c col/granule/point_decode.c col/f2/view.c col/granule/cfilt/str_simd.c col/like/simd.c col/like/x86.c col/like/neon.c col/f2/compact/hybrid_dict.c col/f2/compact/epoch.c col/f2/marks.c col/granule/part/join.c col/f2/key/enc.c col/f2/key/marks.c col/f2/stats.c col/f2/tid/hash.c col/f2/aux_budget.c
+LIB_col/f2/hybrid_join = core/par/arena.c $(CODEC_SRC) col/granule/enc.c col/granule/enc_frame.c col/granule/put.c col/granule/enc_str.c col/granule/promo.c col/granule/promo_prefix.c col/granule/tid.c col/granule/granule.c col/granule/dec.c col/granule/dec_fsst.c col/granule/dec_a.c col/granule/codes.c col/granule/point_decode.c col/f2/view.c col/granule/cfilt/str_simd.c col/like/simd.c col/like/x86.c col/like/neon.c col/f2/compact/hybrid_dict.c col/f2/compact/hybrid_encode.c col/f2/compact/epoch.c col/f2/marks.c col/granule/part/join.c col/f2/rowbuf/cluster.c col/f2/rowbuf/rowbuf.c core/range.c col/f2/key/enc.c col/f2/key/marks.c col/f2/stats.c col/f2/tid/hash.c col/f2/aux_budget.c
 FX_col/f2/hybrid_join = $(CPU)
 
 TESTS += col/f2/scope/pack
@@ -86,7 +88,7 @@ LIB_col/f2/build_stage_perf = col/f2/build/p1_summary.c col/f2/build/p1_codecs.c
 
 TESTS += col/granule/part/limits
 AUTOSTUB += col/granule/part/limits
-LIB_col/granule/part/limits = core/par/arena.c $(CODEC_SRC) col/granule/enc.c col/granule/enc_frame.c col/granule/enc_str.c col/granule/promo.c col/granule/promo_prefix.c col/granule/tid.c
+LIB_col/granule/part/limits = core/par/arena.c $(CODEC_SRC) col/granule/enc.c col/granule/enc_frame.c col/granule/enc_str.c col/granule/promo.c col/granule/promo_prefix.c col/granule/tid.c col/granule/dec.c
 FX_col/granule/part/limits = $(CPU)
 
 TESTS += col/f2/sip_cost
@@ -98,3 +100,13 @@ TESTS += col/f2/card_zones_skip
 AUTOSTUB += col/f2/card_zones_skip
 XFLAGS_col/f2/card_zones_skip = $(XFLAGS_BASE)
 LIB_col/f2/card_zones_skip = col/f2/scan/zones.c col/f2/compact/hybrid_splice.c col/f2/aux_budget.c col/f2/stats.c
+
+TESTS += col/f2/compact/hybrid_splice
+AUTOSTUB += col/f2/compact/hybrid_splice
+XFLAGS_col/f2/compact/hybrid_splice = -D_GNU_SOURCE -DSIFT_TESTING -Wno-unused-function
+LIB_col/f2/compact/hybrid_splice = col/f2/preagg/v2.c col/f2/key/enc.c col/f2/key/marks.c col/f2/aux_budget.c col/f2/stats.c
+
+TESTS += col/f2/check_aux
+AUTOSTUB += col/f2/check_aux
+XFLAGS_col/f2/check_aux = -D_GNU_SOURCE -Wno-unused-function
+LIB_col/f2/check_aux = col/f2/key/enc.c col/f2/key/marks.c col/f2/stats.c

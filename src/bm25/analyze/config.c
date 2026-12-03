@@ -30,32 +30,51 @@ builtin_stemmer(const char *name, SiftStemmer *id)
 
 /* Configuration */
 
+bool
+sift_fields_next(const char **s, const char **name, int *len)
+{
+	if (*s == NULL)
+		return false;
+	*name = *s;
+	*len = strcspn(*s, ",");
+	*s = (*s)[*len] ? *s + *len + 1 : NULL;
+	return true;
+}
+
+static void
+bad_field_names(const char *names)
+{
+	ereport(ERROR,
+			(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+			 errmsg("invalid sift field names \"%s\"", names),
+			 errhint("Use lowercase identifiers separated by commas.")));
+}
+
 void
 sift_analyze_validate_fields(const char *names)
 {
-	int			n = 0;
+	const char *s = *names ? names : NULL,
+			   *name;
+	int			n = 0,
+				len;
 
-	for (const char *s = names; *s; n++)
+	while (sift_fields_next(&s, &name, &len))
 	{
-		const char *e = strchr(s, ',') ? strchr(s, ',') : s + strlen(s);
+		const char *o = names,
+				   *prev;
+		int			plen;
 
-		if (e == s || !(islower((unsigned char) *s) || *s == '_'))
-			ereport(ERROR,
-					(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
-					 errmsg("invalid sift field names \"%s\"", names),
-					 errhint("Use lowercase identifiers separated by commas.")));
-		for (const char *c = s; c < e; c++)
-			if (!(islower((unsigned char) *c) || isdigit((unsigned char) *c) || *c == '_'))
+		if (len == 0 || !(islower((unsigned char) *name) || *name == '_'))
+			bad_field_names(names);
+		for (int i = 0; i < len; i++)
+			if (!(islower((unsigned char) name[i]) || isdigit((unsigned char) name[i]) || name[i] == '_'))
+				bad_field_names(names);
+		for (int k = 0; k < n && sift_fields_next(&o, &prev, &plen); k++)
+			if (plen == len && strncmp(prev, name, len) == 0)
 				ereport(ERROR,
 						(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
-						 errmsg("invalid sift field names \"%s\"", names),
-						 errhint("Use lowercase identifiers separated by commas.")));
-		for (const char *o = names; o < s; o = strchr(o, ',') + 1)
-			if (e - s == (strchr(o, ',') - o) && strncmp(o, s, e - s) == 0)
-				ereport(ERROR,
-						(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
-						 errmsg("duplicate sift field \"%.*s\"", (int) (e - s), s)));
-		s = *e ? e + 1 : e;
+						 errmsg("duplicate sift field \"%.*s\"", len, name)));
+		n++;
 	}
 	if (n > SIFT_MAX_FIELDS || strlen(names) >= SIFT_FIELDS_BYTES)
 		ereport(ERROR,
@@ -95,12 +114,18 @@ config_hash(SiftAnalyzerConfig *cfg)
 void
 sift_analyzer_config_set_synthetic(SiftAnalyzerConfig *cfg, int prefix_len, const char *fields)
 {
+	int			len;
+
 	cfg->prefix_len = prefix_len;
 	memset(cfg->field_names, 0, sizeof(cfg->field_names));
 	strlcpy(cfg->field_names, fields, sizeof(cfg->field_names));
-	cfg->nfields = *fields ? 1 : 0;
-	for (const char *c = fields; *c; c++)
-		cfg->nfields += *c == ',';
+	cfg->nfields = 0;
+	for (const char *s = *cfg->field_names ? cfg->field_names : NULL, *name; sift_fields_next(&s, &name, &len);)
+		if (len == 0 || ++cfg->nfields > SIFT_MAX_FIELDS)
+			ereport(ERROR,
+					(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+					 errmsg("sift fields \"%s\" name an empty section or more than %d sections", cfg->field_names, SIFT_MAX_FIELDS),
+					 errhint("Recreate the index with at most %d field names and no empty one.", SIFT_MAX_FIELDS)));
 	config_hash(cfg);
 }
 

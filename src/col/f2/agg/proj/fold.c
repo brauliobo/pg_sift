@@ -37,18 +37,6 @@ sift_proj_fold_free(SiftProjFold *f)
 	pfree(f);
 }
 
-static bool
-reads_exception(const SiftProjSpec *q, const SiftCell *row)
-{
-	for (int i = 0; i < q->nkeys; i++)
-		if (row[q->key[i].leaf].tag != 0)
-			return true;
-	for (int j = 0; j < q->nmeas; j++)
-		if (q->meas[j].leaf >= 0 && row[q->meas[j].leaf].tag != 0)
-			return true;
-	return false;
-}
-
 /* The columns of a stored row a FILTER or a count(DISTINCT) of the statement reads hold no exception tag: the cells can judge them */
 static bool
 stored_judgeable(const SiftProjFold *f)
@@ -106,7 +94,7 @@ sift_proj_fold_dead(SiftProjFold *f, const SiftCell *row)
 	f->ndead++;
 	if (!f->ok)
 		return;
-	if (reads_exception(f->query, row) || !sift_proj_preds_decidable(f->preds, f->npreds, row))
+	if (!sift_proj_spec_row_decidable(f->query, row) || !sift_proj_spec_row_decidable(f->src, row) || !sift_proj_preds_decidable(f->preds, f->npreds, row))
 		f->ok = false;
 	else if (sift_proj_spec_preds_pass(f->src->where, f->src->nwhere, row) && sift_proj_preds_pass(f->preds, f->npreds, row))
 	{
@@ -124,7 +112,7 @@ sift_proj_fold_live(SiftProjFold *f, const SiftCell *row)
 	f->nlive++;
 	if (!f->ok)
 		return;
-	if (reads_exception(f->query, row) || !sift_proj_preds_decidable(f->preds, f->npreds, row))
+	if (!sift_proj_spec_row_decidable(f->query, row) || !sift_proj_preds_decidable(f->preds, f->npreds, row))
 		f->ok = false;
 	else
 	{

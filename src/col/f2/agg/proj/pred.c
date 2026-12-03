@@ -143,7 +143,7 @@ sift_proj_spec_pred_of_pred(const SiftProjPred *p, SiftProjSpecPred *out)
 	return true;
 }
 
-/* The integers a predicate accepts as an interval, false when it is not one (a list, a difference, a test for NULL, bytes) */
+/* The integers a predicate accepts as an interval, false when it is not one (a list, a difference, a test for NULL, bytes) or accepts none (below the least integer, above the greatest) */
 static bool
 interval_of(SiftProjOp op, bool bytes, int nvals, int64 c, int64 *lo, int64 *hi)
 {
@@ -154,8 +154,8 @@ interval_of(SiftProjOp op, bool bytes, int nvals, int64 c, int64 *lo, int64 *hi)
 	switch (op)
 	{
 		case SPO_LT:
-			*hi = c == PG_INT64_MIN ? c : c - 1;
-			return true;
+			*hi = c - (c != PG_INT64_MIN);
+			return c != PG_INT64_MIN;
 		case SPO_LE:
 			*hi = c;
 			return true;
@@ -166,8 +166,8 @@ interval_of(SiftProjOp op, bool bytes, int nvals, int64 c, int64 *lo, int64 *hi)
 			*lo = c;
 			return true;
 		case SPO_GT:
-			*lo = c == PG_INT64_MAX ? c : c + 1;
-			return true;
+			*lo = c + (c != PG_INT64_MAX);
+			return c != PG_INT64_MAX;
 		default:
 			return false;
 	}
@@ -234,8 +234,9 @@ sift_proj_pred_implies(const SiftProjPred *q, const SiftProjSpecPred *w)
 bool
 sift_proj_const_aligned(SiftProjTime time, SiftProjOp op, int64 val, SiftProjUnit unit, SiftProjOp *mapped_op, int64 *mapped_val)
 {
+	const int64 next = val + (val != PG_INT64_MAX);
 	bool		edge = sift_proj_trunc_cell(time, val, unit) == val,
-				next_edge = val < PG_INT64_MAX && sift_proj_trunc_cell(time, val + 1, unit) == val + 1;
+				next_edge = val != PG_INT64_MAX && sift_proj_trunc_cell(time, next, unit) == next;
 
 	switch (op)
 	{
@@ -246,11 +247,11 @@ sift_proj_const_aligned(SiftProjTime time, SiftProjOp op, int64 val, SiftProjUni
 			return edge;
 		case SPO_LE:
 			*mapped_op = SPO_LT;
-			*mapped_val = val + 1;
+			*mapped_val = next;
 			return next_edge;
 		case SPO_GT:
 			*mapped_op = SPO_GE;
-			*mapped_val = val + 1;
+			*mapped_val = next;
 			return next_edge;
 		case SPO_EQ:
 			*mapped_op = SPO_EQ;

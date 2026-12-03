@@ -25,7 +25,6 @@ struct SiftTblF2Sample
 	OffsetNumber max;
 	BlockNumber nblocks;
 	BlockNumber pos;
-	bool		inited;
 	SiftSampleSpan *spans;
 	int			nspans;
 };
@@ -52,17 +51,7 @@ sample_init(TableScanDesc scan, SiftTblF2Sample *sm)
 	bool		loose = false;
 	uint64		acc = 0;
 
-	sm->inited = true;
-	sm->pos = 0;
 	sm->blk = InvalidBlockNumber;
-	sm->max = 0;
-	sm->nblocks = 0;
-	sm->nspans = 0;
-	if (sm->spans != NULL)
-	{
-		pfree(sm->spans);
-		sm->spans = NULL;
-	}
 	for (int i = 0; i < v->npartitions; i++)
 		total += v->partlists[i].nparts;
 	/* check-memory: allow one entry per part in the manifest */
@@ -138,14 +127,6 @@ sample_vblock(const SiftTblF2Sample *sm, BlockNumber pos)
 	return sm->spans[lo].lo + (BlockNumber) (pos - sm->spans[lo].prefix);
 }
 
-void
-sift_tbl_f2_sample_reset(SiftTblF2Sample *sample)
-{
-	sample->inited = false;
-	sample->blk = InvalidBlockNumber;
-	sample->pos = 0;
-}
-
 bool
 sift_tbl_f2_scan_sample_next_block(TableScanDesc scan, struct SampleScanState *scanstate)
 {
@@ -163,9 +144,8 @@ sift_tbl_f2_scan_sample_next_block(TableScanDesc scan, struct SampleScanState *s
 
 		(void) sift_tbl_f2_scan_page_view(scan, &owner);
 		sm = *slot = MemoryContextAllocZero(owner, sizeof(*sm));
-	}
-	if (!sm->inited)
 		sample_init(scan, sm);
+	}
 	if (sm->nblocks == 0)
 	{
 		sm->blk = InvalidBlockNumber;

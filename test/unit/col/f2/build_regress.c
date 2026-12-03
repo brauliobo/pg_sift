@@ -1,8 +1,8 @@
 /*
  * test/unit/col/f2/build_regress.c - Track F1 unit regressions:
- *   - T-P0-1: sift_stream_shrink_preagg() when actual_ng > ph->ngranules (and sift_preagg_v2_grow())
- *   - T-P0-4: sift_fsm_alloc_bulk_extent() lock ordering (no extension lock / extend under Block 0)
- *             and InvalidBuffer guard after sift_extend_zeroed_to()
+ *   - T-P0-1: sift_preagg_v2_finish_ng() when actual_ng > the capacity (and sift_preagg_v2_grow())
+ *   - T-P0-4: sift_fsm_alloc_bulk_extent() lock ordering (Block 0, then the extension lock, as core/extlock.h orders them; the catalog lookups of the
+ *             extension lock before Block 0) and InvalidBuffer guard after sift_extend_zeroed_to()
  *   - T-P0-5: float8 NaN strict weak ordering in stage_cursor.c loser tree & rowbuf/sort.c
  *   - T-P1-1 / T-P1-4: bulk-extent eligibility & sift_bulk_run_abort() secondary error handling
  */
@@ -33,10 +33,13 @@ int64_t		sift_limit_eff[SIFT_LIM_COUNT];
 SiftF2StageStats *sift_f2_stage_stats_cur = NULL;
 
 /* ---- Mock storage/lock/FSM harness for bulk_run.c ---- */
+volatile uint32 InterruptHoldoffCount;
 static bool mock_file_is_new = true;
 static bool mock_block0_held = false;
 static bool mock_ext_held = false;
 static bool mock_ext_lock_under_b0 = false;
+static bool mock_prepared = false;
+static bool mock_prepare_under_b0 = false;
 static bool mock_extend_under_b0 = false;
 static bool mock_invalid_buf_unlocked = false;
 static bool mock_extend_returns_invalid = false;
@@ -94,7 +97,7 @@ sift_maint_file_is_new(Relation rel)
 FsmCtx
 sift_fsm_ctx_open(Relation rel)
 {
-	SIFT_CHECK(!mock_block0_held);
+	SIFT_CHECK(!mock_block0_held && mock_prepared);
 	mock_block0_held = true;
 	return (FsmCtx) {.rel = rel,.buf0 = 1};
 }
@@ -120,6 +123,21 @@ sift_fsm_set_high_water(FsmCtx *c, SiftXlog *x, BlockNumber high_water)
 {
 	SIFT_CHECK(mock_block0_held);
 	mock_hw = high_water;
+}
+
+void
+sift_extension_prepare(Relation rel)
+{
+	if (mock_block0_held)
+		mock_prepare_under_b0 = true;
+	mock_prepared = true;
+}
+
+void
+sift_extension_release(Relation rel)
+{
+	mock_ext_held = false;
+	mock_prepared = false;
 }
 
 void
@@ -240,7 +258,7 @@ smgr_bulk_get_buf(BulkWriteState *bulkstate)
 	return &blk;
 }
 
-/* ---- T-P0-1: sift_stream_shrink_preagg when actual_ng > ph->ngranules ---- */
+/* ---- T-P0-1: sift_preagg_v2_finish_ng when actual_ng > the capacity ---- */
 static void
 test_p0_1_shrink_preagg_overflow(void)
 {
@@ -275,7 +293,7 @@ test_p0_1_shrink_preagg_overflow(void)
 		SIFT_CHECK(sift_preagg_v2_add_granule(pa, g, cols, 4, NULL, 4096));
 
 	/* actual_ng (20) > pa_cap (4): must pad tail safely without reading past first[k] into cells[k] */
-	sec = sift_stream_shrink_preagg(pa, 20, &sec_len);
+	sec = sift_preagg_v2_finish_ng(pa, 20, &sec_len);
 	SIFT_CHECK(sec != NULL && sec_len > sizeof(SiftPreaggSecHdr));
 	hdr = (const SiftPreaggSecHdr *) sec;
 	SIFT_CHECK(hdr->magic == SIFT_PREAGG_MAGIC && hdr->ngranules == 20 && hdr->ncubes == 1);
@@ -294,7 +312,7 @@ test_p0_1_shrink_preagg_overflow(void)
 	sift_preagg_v2_grow(pa, 16);
 	for (uint32 g = 4; g < 12; g++)
 		SIFT_CHECK(sift_preagg_v2_add_granule(pa, g, cols, 4, NULL, 4096));
-	sec = sift_stream_shrink_preagg(pa, 12, &sec_len);
+	sec = sift_preagg_v2_finish_ng(pa, 12, &sec_len);
 	SIFT_CHECK(sec != NULL && sec_len > sizeof(SiftPreaggSecHdr));
 	hdr = (const SiftPreaggSecHdr *) sec;
 	SIFT_CHECK(hdr->magic == SIFT_PREAGG_MAGIC && hdr->ngranules == 12 && hdr->ncubes == 1);
@@ -317,6 +335,7 @@ test_p0_4_bulk_run_locks_and_invalid_buf(void)
 	mock_block0_held = false;
 	mock_ext_held = false;
 	mock_ext_lock_under_b0 = false;
+	mock_prepare_under_b0 = false;
 	mock_extend_under_b0 = false;
 	mock_invalid_buf_unlocked = false;
 	mock_extend_returns_invalid = true;
@@ -324,8 +343,8 @@ test_p0_4_bulk_run_locks_and_invalid_buf(void)
 	mock_eof = 10;				/* forces eof < hw path -> sift_extend_zeroed_to returning InvalidBuffer */
 
 	sift_fsm_alloc_bulk_extent(&mock_rel, 16, &ext, &run);
-	SIFT_CHECKF(!mock_ext_lock_under_b0, "sift_extension_lock called while holding Block 0 BUFFER_LOCK_EXCLUSIVE");
-	SIFT_CHECKF(!mock_extend_under_b0, "sift_extend_zeroed_to called while holding Block 0 BUFFER_LOCK_EXCLUSIVE");
+	SIFT_CHECKF(mock_ext_lock_under_b0 && mock_extend_under_b0, "the extension lock is taken after Block 0 and the file extended under both (core/extlock.h)");
+	SIFT_CHECKF(!mock_prepare_under_b0, "the catalog lookups of the extension lock ran under Block 0");
 	SIFT_CHECKF(!mock_invalid_buf_unlocked, "UnlockReleaseBuffer called with InvalidBuffer");
 	SIFT_CHECK(!mock_block0_held && !mock_ext_held);
 	SIFT_CHECK(ext.start == 20 && ext.nblocks == 16 && mock_hw == 36 && run != NULL);

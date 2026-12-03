@@ -31,6 +31,7 @@ typedef struct HearTrig
 	Oid			relid;
 	NameData	name;
 	int			events;			/* HEAR_EVENT(0): AFTER DELETE, HEAR_EVENT(1): AFTER UPDATE; both for the one trigger of an index of format major 2 */
+	bool		shape;			/* calls the function as the index's format makes its triggers (row or statement, AFTER, not deferrable): one of another format is replaced */
 	bool		ok;
 	bool		origin;			/* what ok says, but enabled for the origin only (ENABLE TRIGGER) */
 	uint32		witness;

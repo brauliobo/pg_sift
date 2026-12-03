@@ -286,38 +286,6 @@ collect_part(VacCtx *vc, SiftF2Store *store, const SiftPartitionEntry *e, const 
 
 /* ---- freezing ---- */
 
-static bool
-settle_due(const SiftPartDesc *d, FullTransactionId oldest_fx)
-{
-	/* STOR[STOR-TBL-02]: DV xmax settle horizon (8B/dead_row + 24B/granule; oldest_fx vs 50M-XID freeze_fx) */
-	return d->dv_blk != InvalidBlockNumber && (d->flags & SIFT_PART_FLAG_DV_SETTLED) == 0 && FullTransactionIdPrecedes(d->dv_max_xid, oldest_fx);
-}
-
-/* The settled deletion vector of a part is written; the descriptor that names it is nd, and old the extent it replaces, for the commit of the partition to publish */
-static void
-settle_dv(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *cur, FullTransactionId oldest_fx, SiftPartDesc *nd, SiftExtent *old)
-{
-	SiftF2Store *store = sift_f2_store_open(rel);
-	SiftF2PartPin *pin = sift_f2_pin_open_uncached(rel, store, cur, (uint32) e->part_id);
-	FullTransactionId stripped = InvalidFullTransactionId;
-	SiftDv	   *settled;
-
-	*nd = *cur;
-	*old = (SiftExtent) {cur->dv_blk, cur->dv_nblocks};
-	PG_TRY();
-	{
-		settled = sift_dv_settle(sift_f2_pin_dv(rel, pin), oldest_fx, &stripped);
-		if (FullTransactionIdIsValid(stripped))
-			sift_wal_snapshot_conflict(rel, cur->dv_blk, stripped);
-		sift_dv_write(rel, settled, (uint32) e->part_id, nd);
-	}
-	PG_FINALLY();
-	{
-		sift_f2_pin_release(pin);
-	}
-	PG_END_TRY();
-}
-
 /*
  * Settles the deletion vectors of the parts of one partition that are due, or seals them, from the descriptors the manifest holds under the partition lock (a descriptor read before the lock may
  * name blocks that a delete released since): the lock is taken, the entry and the parts read, and the partition committed once for all of them.
@@ -330,10 +298,11 @@ settle_or_seal_parts(Relation rel, const SiftPartitionEntry *cand, const uint64 
 	SiftPartDesc *parts,
 			   *update,
 			   *expect;
-	SiftExtent *release;
+	SiftExtent *release = NULL;
 	int			np,
 				nupdate = 0,
-				nrelease = 0;
+				nrelease = 0,
+				rel_cap = 0;
 
 	if (!all && ngens == 0)
 		return;
@@ -343,7 +312,6 @@ settle_or_seal_parts(Relation rel, const SiftPartitionEntry *cand, const uint64 
 		parts = sift_manifest_read_parts(rel, &e, &np);
 		update = palloc(sizeof(SiftPartDesc) * Max(!all ? ngens : np, 1));
 		expect = palloc(sizeof(SiftPartDesc) * Max(!all ? ngens : np, 1));
-		release = palloc(sizeof(SiftExtent) * Max(!all ? ngens : 1, 1));
 		if (!all)
 		{
 			sift_u64set_init(&want, ngens);
@@ -358,8 +326,11 @@ settle_or_seal_parts(Relation rel, const SiftPartitionEntry *cand, const uint64 
 
 			if (!all)
 				sift_dv_refresh_desc(rel, &current);
-			if (!all && settle_due(&current, oldest_fx))
-				settle_dv(rel, &e, &current, oldest_fx, &update[nupdate], &release[nrelease++]);
+			if (!all && sift_dv_settle_due(&current, oldest_fx))
+			{
+				update[nupdate] = current;
+				sift_dv_settle_part(rel, (uint32) e.part_id, &update[nupdate], oldest_fx, &release, &nrelease, &rel_cap);
+			}
 			else
 			{
 				update[nupdate] = parts[i];
@@ -375,7 +346,8 @@ settle_or_seal_parts(Relation rel, const SiftPartitionEntry *cand, const uint64 
 		pfree(parts);
 		pfree(update);
 		pfree(expect);
-		pfree(release);
+		if (release != NULL)
+			pfree(release);
 	}
 	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(cand->part_id), ExclusiveLock);
 }
@@ -836,6 +808,48 @@ standby_safe(Relation rel, FullTransactionId oldest_fx, bool aggressive)
 	FullTransactionId safe = aggressive ? oldest_fx : sift_standby_safe_horizon(rel, false);
 
 	return FullTransactionIdPrecedes(safe, oldest_fx) ? safe : oldest_fx;
+}
+
+/* A partition of sift_tbl_f2_fold_col_deltas, in cx: its parts with column deltas rewritten in the chunks of VACUUM until no chain is left; a part in object storage is not rewritten */
+static void
+fold_partition(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, FullTransactionId horizon, MemoryContext cx)
+{
+	MemoryContext old = MemoryContextSwitchTo(cx);
+	int			np;
+	SiftPartDesc *parts = sift_manifest_read_parts(rel, e, &np);
+	uint64	   *gens = palloc(sizeof(uint64) * Max(np, 1));
+	int			ngens = sift_col_delta_fold_gens(rel, e, parts, np, horizon, true, gens, 0);
+	bool		remote = false;
+
+	if (ngens > 0)
+		compact_chunks(rel, store, e, parts, np, gens, ngens, horizon, &(uint64) {UINT64_MAX});
+	(void) sift_col_delta_gc(rel, e->part_id, e->key_lo, horizon);
+	for (int i = 0; i < np; i++)
+		remote |= (parts[i].ext_flags & SIFT_PART_EXT_REMOTE) != 0;
+	if ((sift_col_delta_fresh_entry(rel, e->part_id, e->key_lo).flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
+		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+						remote ? errmsg("cannot change the type of a column of \"%s\" while a part in object storage has column updates", RelationGetRelationName(rel)) :
+						errmsg("cannot change the type of a column of \"%s\" while a transaction may still read its column updates", RelationGetRelationName(rel)),
+						errhint(remote ? "A part leaves object storage when it expires or when the table is rewritten; sift.tier_status lists them." :
+								"Retry once the transactions that updated or read the table have ended.")));
+	MemoryContextSwitchTo(old);
+	MemoryContextReset(cx);
+}
+
+void
+sift_tbl_f2_fold_col_deltas(Relation rel)
+{
+	FullTransactionId horizon = cutoff_fx(ReadNextFullTransactionId(), GetOldestNonRemovableTransactionId(rel));
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift table fold partition");
+	SiftManifestRead mr;
+
+	sift_tbl_f2_flush_all_slabs(rel);
+	mr = sift_manifest_read_range(rel, NULL, NULL);
+	for (int i = 0; i < mr.n; i++)
+		if ((mr.entries[i].flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
+			fold_partition(rel, sift_f2_store_open(rel), &mr.entries[i], horizon, cx);
+	MemoryContextDelete(cx);
+	pfree(mr.entries);
 }
 
 void

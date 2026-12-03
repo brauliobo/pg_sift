@@ -23,7 +23,7 @@ sift_agg_cut_of(const Aggref *a)
 void
 sift_agg_cut_mark(Aggref *a, SiftCut cut)
 {
-	Assert(cut.kind != SIFT_CUT_NONE && cut.n >= 1 && cut.n <= PG_INT32_MAX >> 3);
+	Assert(cut.kind != SIFT_CUT_NONE && cut.n >= 1 && cut.n <= SIFT_CUT_MAX);
 	a->location = CUT_FIRST - ((cut.n << 2) | (int32) cut.kind);
 }
 
@@ -114,7 +114,7 @@ sift_agg_slice_cuts(Node *exprs, Node *having)
 		const int32 n = cut_rows(uses, u->a);
 		Aggref	   *copy;
 
-		if (n == 0 || n > PG_INT32_MAX >> 3 || sift_agg_cut_find(cuts, u->a) != u->a)
+		if (n == 0 || n > SIFT_CUT_MAX || sift_agg_cut_find(cuts, u->a) != u->a)
 			continue;
 		copy = copyObject(u->a);
 		sift_agg_cut_mark(copy, (SiftCut) {SIFT_CUT_ROWS, n});

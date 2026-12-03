@@ -152,8 +152,6 @@ analyze_literal(const SiftQNode *raw, SiftAnalyzer *a, float4 boost)
 	if (raw->kind == SQ_PREFIX)
 	{
 		append_folded(a, &buf, raw->text, raw->textlen, false);
-		/* a term longer than SIFT_MAX_TERM_BYTES is stored as its start and a hash: only the start can be a prefix */
-		buf.len = pg_mbcliplen(buf.data, buf.len, SIFT_TERM_HEAD);
 		return buf.len ? prefix_leaf(raw, a, buf.data, buf.len, boost) : NULL;
 	}
 
@@ -175,12 +173,10 @@ analyze_literal(const SiftQNode *raw, SiftAnalyzer *a, float4 boost)
 	}
 	if (lit == 0)
 		return NULL;
-	if (lit + minlen > SIFT_MAX_TERM_BYTES)
-		return sift_query_new_node(SQ_NOTHING, raw->loc);
 
-	/* Folding may drop every character between metas: re-canonicalize */
+	/* Folding may drop every character between metas: re-canonicalize; a pattern that is a prefix matches as one, of any length */
 	if (sift_query_canon_pattern(&buf, &trailing) > 1 || !trailing)
-		return new_leaf(raw, SQ_WILDCARD, buf.data, buf.len, boost);
+		return lit + minlen > SIFT_MAX_TERM_BYTES ? sift_query_new_node(SQ_NOTHING, raw->loc) : new_leaf(raw, SQ_WILDCARD, buf.data, buf.len, boost);
 	resetStringInfo(&run);
 	for (int i = 0; i < buf.len - 1; i++)
 	{
@@ -438,13 +434,13 @@ static char *
 field_list(const SiftAnalyzer *a)
 {
 	StringInfoData buf;
+	const char *s = *sift_analyzer_field_names(a) ? sift_analyzer_field_names(a) : NULL,
+			   *name;
+	int			len;
 
 	initStringInfo(&buf);
-	for (const char *s = sift_analyzer_field_names(a); *s; s++)
-		if (*s == ',')
-			appendStringInfoString(&buf, ", ");
-		else
-			appendStringInfoChar(&buf, *s);
+	while (sift_fields_next(&s, &name, &len))
+		appendStringInfo(&buf, "%s%.*s", buf.len ? ", " : "", len, name);
 	return buf.data;
 }
 

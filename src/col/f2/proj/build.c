@@ -216,24 +216,6 @@ flush_cube(BuildRows *b)
 	sift_mem_release_os(b->budget);
 }
 
-/* A key, a measure or a column of a FILTER of the row holds a value the cells cannot (a numeric NaN): the projection cannot sort, group or sum it */
-static bool
-reads_tag(const SiftProjSpec *s, const SiftCell *row)
-{
-	for (int i = 0; i < s->nkeys; i++)
-		if (row[s->key[i].leaf].tag != 0)
-			return true;
-	for (int m = 0; m < s->nmeas; m++)
-	{
-		if (s->meas[m].leaf >= 0 && row[s->meas[m].leaf].tag != 0)
-			return true;
-		for (int f = 0; f < s->meas[m].nfilter; f++)
-			if (row[s->meas[m].filter[f].leaf].tag != 0)
-				return true;
-	}
-	return false;
-}
-
 static void
 build_row(BuildRows *b, const SiftRowBuf *rows, int r)
 {
@@ -245,7 +227,7 @@ build_row(BuildRows *b, const SiftRowBuf *rows, int r)
 		if (!sift_proj_preds_pass(b->where, b->spec->nwhere, b->cells))
 			return;
 	}
-	b->where_exc |= reads_tag(b->spec, b->cells);
+	b->where_exc |= !sift_proj_spec_row_decidable(b->spec, b->cells);
 	if (b->cube != NULL)
 	{
 		MemoryContext old = MemoryContextSwitchTo(b->cube_cx);
@@ -539,7 +521,7 @@ free_proj_id(const SiftManifestProjRef *refs, int nrefs)
 	return id;
 }
 
-static uint16
+static void
 register_projection(Relation rel, const char *name, const SiftProjSpec *spec, uint32 spec_hash)
 {
 	SiftColMetaPageData meta = sift_col_meta_read(rel);
@@ -558,7 +540,6 @@ register_projection(Relation rel, const char *name, const SiftProjSpec *spec, ui
 	strlcpy(d.ref.name, name, sizeof(d.ref.name));
 	e = directory_edit(rel, &upd);
 	sift_manifest_commit(rel, &e);
-	return d.proj_id;
 }
 
 static void
@@ -597,12 +578,11 @@ drop_unmatched(Relation rel, const SiftProjDef *defs, int ndefs)
 }
 
 /* The definitions of sift.projection_defs the directory has no projection of (a restore, a REINDEX or a rewrite of the relation, the reset of an unlogged one: the directory starts empty) are entered again, building */
-static int
-register_lost(Relation rel, const SiftProjDef *defs, int ndefs, uint16 *ids)
+static void
+register_lost(Relation rel, const SiftProjDef *defs, int ndefs)
 {
 	SiftColMetaPageData meta;
-	int			nrefs,
-				n = 0;
+	int			nrefs;
 	const SiftManifestProjRef *refs;
 
 	drop_unmatched(rel, defs, ndefs);
@@ -610,23 +590,33 @@ register_lost(Relation rel, const SiftProjDef *defs, int ndefs, uint16 *ids)
 	refs = sift_manifest_read_projs(rel, &meta, &nrefs);
 	for (int i = 0; i < ndefs; i++)
 		if (defs[i].spec_ok && sift_proj_find(refs, nrefs, defs[i].name) == NULL)
-			ids[n++] = register_projection(rel, defs[i].name, &defs[i].spec, defs[i].hash);
-	return n;
+			register_projection(rel, defs[i].name, &defs[i].spec, defs[i].hash);
+}
+
+/* Every projection still building once all partitions are refreshed is ready: one whose first refresh failed (an error, a crash) is finished by the next */
+static void
+ready_built(Relation rel)
+{
+	SiftColMetaPageData meta = sift_col_meta_read(rel);
+	int			nrefs;
+	const SiftManifestProjRef *refs = sift_manifest_read_projs(rel, &meta, &nrefs);
+
+	for (int i = 0; i < nrefs; i++)
+		if (refs[i].state == SIFT_PROJ_BUILDING)
+			set_ready(rel, refs[i].proj_id);
 }
 
 int
 sift_proj_refresh(Relation rel, const SiftF2Store *store)
 {
 	int			ndefs,
-				nlost,
 				built = 0;
 	SiftProjColumns cols = sift_proj_columns_of_store(rel, store);
 	SiftProjDef *defs = sift_proj_defs_load(rel, &cols, &ndefs);
-	uint16	   *lost = palloc(Max(ndefs, 1) * sizeof(uint16));
 	SiftManifestRead mr;
 	MemoryContext partition_cx;
 
-	nlost = register_lost(rel, defs, ndefs, lost);
+	register_lost(rel, defs, ndefs);
 	if (sift_col_meta_read(rel).nprojs == 0)
 		return 0;
 	partition_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift projection partition");
@@ -640,8 +630,7 @@ sift_proj_refresh(Relation rel, const SiftF2Store *store)
 		MemoryContextReset(partition_cx);
 	}
 	MemoryContextDelete(partition_cx);
-	for (int i = 0; i < nlost; i++)
-		set_ready(rel, lost[i]);
+	ready_built(rel);
 	sift_mem_release_os(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1));
 	return built;
 }
@@ -702,10 +691,8 @@ sift_proj_part_extents(Relation rel, const SiftPartDesc *d, int *n)
 void
 sift_proj_create(Relation rel, const SiftF2Store *store, const char *name, const SiftProjSpec *spec, const SiftProjColumns *cols, const char *canonical)
 {
-	uint16		proj_id = register_projection(rel, name, spec, sift_proj_spec_hash(canonical, spec, cols));
-
+	register_projection(rel, name, spec, sift_proj_spec_hash(canonical, spec, cols));
 	(void) sift_proj_refresh(rel, store);
-	set_ready(rel, proj_id);
 }
 
 bool

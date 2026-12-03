@@ -29,13 +29,15 @@ delete_first(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartDe
 	(void) sift_del_bulk(rel, part_id, key_lo, recs, n, false, spec);
 }
 
+bool		sift_test_compact_delete_xid = false;
+
 void
 sift_compact_test_delete_meanwhile(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartDesc *d, const SiftPartSpec *spec)
 {
 	int			n = sift_test_compact_delete;
 
 	sift_test_compact_delete = 0;
-	delete_first(rel, part_id, key_lo, d, spec, n, InvalidTransactionId);
+	delete_first(rel, part_id, key_lo, d, spec, n, sift_test_compact_delete_xid ? GetCurrentTransactionId() : InvalidTransactionId);
 }
 
 void

@@ -39,7 +39,7 @@ manifest-unbounded	src/core/f2/inspect.c	1	whole-relation inspection counts and 
 manifest-unbounded	src/core/f2/progress.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/core/f2/fsm/sweep.c	1	the orphan sweep names everything the relation holds
 manifest-unbounded	src/table/f2/ddl.c	1	maintenance or inspection of a whole relation
-manifest-unbounded	src/table/f2/vacuum.c	2	maintenance or inspection of a whole relation
+manifest-unbounded	src/table/f2/vacuum.c	3	maintenance or inspection of a whole relation
 manifest-unbounded	src/table/f2/vm/vm.c	1	maintenance or inspection of a whole relation
 mem-alloc-hot	src/agg/gen/gen.c	1	child contexts are sampled every 64 budget checks; local byte counters are read directly
 mem-alloc-hot	src/col/f2/cache.c	1	a census or a budget check; the call is not per row

@@ -227,6 +227,7 @@ build_dict_for_col(SiftHybridCtx *hx, int c, const SiftHybEpochs *he, uint64 est
 				ident = false;
 		}
 		dp->code_map[p * dp->ncols + c] = map;
+		dp->map_n[p * dp->ncols + c] = d->n;
 		dp->map_identity[p * dp->ncols + c] = ident;
 		if (!ident)
 			dp->col_remap_needed[c] = true;
@@ -266,6 +267,24 @@ sift_hybrid_granule_codec_bad(Relation rel, const SiftPart *part, const SiftGran
 	return bad;
 }
 
+/* Whether a cube of the pre-aggregates reads the dictionary codes of string column c: a dimension or a set of distinct values of it */
+static bool
+preagg_reads_codes(const SiftHybridCtx *hx, int c)
+{
+	for (int k = 0; hx->has_preagg && k < hx->pa_plan.ncubes; k++)
+	{
+		const SiftPreaggCubeDesc *cd = &hx->pa_plan.cube[k];
+
+		for (int d = 0; d < cd->ndims; d++)
+			if (cd->dim_leaf[d] == c && cd->dim_kind[d] != SIFT_PDIM_NULLFLAG)
+				return true;
+		for (int d = 0; d < cd->ndistinct; d++)
+			if (cd->dist_leaf[d] == c)
+				return true;
+	}
+	return false;
+}
+
 bool
 sift_hybrid_build_dict_plan(SiftHybridCtx *hx, const SiftHybEpochs *he, bool dom_has_pass, const bool *part_has_pass)
 {
@@ -278,6 +297,7 @@ sift_hybrid_build_dict_plan(SiftHybridCtx *hx, const SiftHybEpochs *he, bool dom
 
 	dp->dicts = palloc0(Max(nc, 1) * sizeof(SiftDictEnc *));
 	dp->code_map = palloc0(Max(hx->ngens * nc, 1) * sizeof(uint32 *));
+	dp->map_n = palloc0(Max(hx->ngens * nc, 1) * sizeof(uint32));
 	dp->map_identity = palloc0(Max(hx->ngens * nc, 1) * sizeof(bool));
 	dp->col_remap_needed = palloc0(Max(nc, 1) * sizeof(bool));
 	dp->fsst_raw = palloc0(Max(nc, 1) * sizeof(void *));
@@ -290,15 +310,20 @@ sift_hybrid_build_dict_plan(SiftHybridCtx *hx, const SiftHybEpochs *he, bool dom
 	}
 	for (int c = 0; c < nc; c++)
 	{
-		bool		need_pass_dict = false;
+		bool		need_pass_dict;
 		bool		dom_has_str;
 
 		if (hx->spec->kinds[c] != SIFT_CELL_STR)
 			continue;
+		need_pass_dict = preagg_reads_codes(hx, c);
 		dom_has_str = sift_part_dict_load(hx->rel, hx->in[dom].part, c, SIFT_DICT_KIND_STR) != NULL;
 		/* Never emit a STR dict when dominant uses FSST/ZSTD/raw with pass-through granules */
 		if (!dom_has_str && any_part_has_pass)
+		{
+			if (need_pass_dict)
+				return false;
 			continue;
+		}
 		for (int p = 0; p < hx->ngens && !need_pass_dict; p++)
 			if (part_has_pass[p] && sift_part_dict_load(hx->rel, hx->in[p].part, c, SIFT_DICT_KIND_STR) != NULL)
 				need_pass_dict = true;
@@ -392,7 +417,8 @@ sift_hybrid_remap_pass_granule(const SiftHybridCtx *hx, int p, uint32 g, SiftGra
 			if (dp->code_map[p * nc + c] != NULL && !dp->map_identity[p * nc + c])
 				want[c] = true;
 	}
-	raw_rec = palloc(gd->data_len);
+	/* check-memory: allow one granule of an input part being remapped */
+	raw_rec = MemoryContextAllocHuge(CurrentMemoryContext, gd->data_len);
 	sift_part_read_granule_into(hx->rel, in->part, g, want, gd, raw_rec);
 	if (want != NULL)
 		pfree(want);

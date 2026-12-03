@@ -30,6 +30,13 @@ ProcessInterrupts(void)
 	interrupts++;
 }
 
+/* The deletes of the stand-in vectors name no deleter: the horizon is never asked about one */
+void
+sift_xid_horizon_init(SiftXidHorizonCache *c, FullTransactionId horizon)
+{
+	memset(c, 0, sizeof(*c));
+}
+
 MemoryContext
 sift_mem_allocset_create(MemoryContext parent, const char *name)
 {
@@ -86,12 +93,7 @@ sift_del_locate(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, 
 	return 0;
 }
 
-void
-sift_xid_horizon_init(SiftXidHorizonCache *c, FullTransactionId horizon)
-{
-}
-
-/* A vector whose granules hold every row dead, the even rows of which were dead at the read */
+/* A vector whose granules hold every row dead, the even rows of which were dead at the read with a deleter that had committed (which a join carries) */
 static SiftDv *
 all_dead(DeadBits *dead)
 {
@@ -119,6 +121,8 @@ delta_of_inputs(void)
 	CompactIn	in = {.d = {.part_gen = 7}};
 	SiftCompactDeletes del = {0};
 	SiftDv	   *now = all_dead(&in.dead.settled);
+
+	in.dead.settled = in.dead.committed = in.dead.all;
 
 	interrupts = 0;
 	dv_delta(NULL, 1, &in, now, NULL, &del);

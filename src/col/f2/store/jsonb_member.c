@@ -350,7 +350,7 @@ sift_f2_path_granule_exact(Relation rel, const SiftPart *part, const SiftGranule
 {
 	const SiftGranuleDesc *gd = &dir[exc->granule];
 	bool	   *want = palloc0(part->hdr.ncols * sizeof(bool));
-	char	   *rec = palloc(gd->data_len);
+	char	   *rec = MemoryContextAllocHuge(CurrentMemoryContext, gd->data_len);	/* check-memory: allow bounded to one granule record */
 	SiftGranuleView v;
 	uint8		tags[SIFT_GRANULE_ROWS];
 

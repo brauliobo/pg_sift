@@ -23,6 +23,7 @@
 #include "core/maint/sched.h"
 #include "core/scan_types.h"
 #include "col/f2/kll/kll.h"
+#include "col/f2/l0/stage.h"
 #include "col/f2/rowbuf/rowbuf.h"
 
 StaticAssertDecl(SIFT_SCAN_TIME_COLS == SIFT_MANIFEST_TIME_COLS, "scan windows cover every manifest time column");
@@ -200,7 +201,7 @@ extern void sift_f2_check_blocks(Relation rel);
 extern IndexBuildResult *sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info);
 extern void sift_f2_ambuildempty(Relation index);
 /* The row of a heap tuple in the stage of the transaction (col/f2/l0/stage.h) */
-extern void sift_f2_stage_row(Relation index, const Datum *values, const bool *isnull, ItemPointer heap_tid);
+extern void sift_f2_stage_row(Relation index, const Datum *values, const bool *isnull, ItemPointer heap_tid, SiftStageBy by);
 extern bool sift_f2_aminsert(Relation index, Datum *values, bool *isnull, ItemPointer heap_tid, Relation heap, IndexUniqueCheck checkUnique, bool indexUnchanged, IndexInfo *indexInfo);
 extern IndexBulkDeleteResult *sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexBulkDeleteCallback callback, void *callback_state);
 extern IndexBulkDeleteResult *sift_f2_amvacuumcleanup(IndexVacuumInfo *info, IndexBulkDeleteResult *stats);

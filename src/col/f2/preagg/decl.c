@@ -62,11 +62,15 @@ only(const char *p, const char *w)
 	return word(&c, w) && (skip_ws(&c), *c.p == '\0');
 }
 
-/* A name up to ":,;)", blanks around it taken off; "a name in double quotes" is taken as written ("" is a quote); empty at the end of the text */
+/*
+ * A name up to ":,;)", blanks around it taken off; a column "in double quotes" at its head is taken as written ("" is a quote), and the path of the leaf after it as it is
+ * ("Items"[].kind); empty at the end of the text
+ */
 static char *
 take_name(Cur *c, const char **bad)
 {
 	StringInfoData name;
+	int			head = 0;
 
 	skip_ws(c);
 	initStringInfo(&name);
@@ -83,12 +87,11 @@ take_name(Cur *c, const char **bad)
 			c->p += *c->p == '"';
 		}
 		c->p++;
-		skip_ws(c);
-		return name.data;
+		head = name.len;
 	}
 	while (*c->p != '\0' && strchr(":,;)", *c->p) == NULL)
 		appendStringInfoChar(&name, *c->p++);
-	while (name.len > 0 && isspace((unsigned char) name.data[name.len - 1]))
+	while (name.len > head && isspace((unsigned char) name.data[name.len - 1]))
 		name.data[--name.len] = '\0';
 	return name.data;
 }

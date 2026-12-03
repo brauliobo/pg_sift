@@ -591,12 +591,12 @@ serve_hit(SiftTierCache *c, Chunk *e, uint32 from, uint32 n, char *dst, char **s
 static bool
 write_chunk_file(const char *tmp, const char *path, const char *payload, uint32 bytes, const ChunkTrailer *t, struct stat *st)
 {
-	int			fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL, 0600), saved;
+	int			fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600), saved;
 	bool		ok;
 
 	if (fd < 0)
 		return false;
-	ok = write(fd, payload, bytes) == (ssize_t) bytes && write(fd, t, sizeof(*t)) == (ssize_t) sizeof(*t) && fstat(fd, st) == 0;
+	ok = sift_tier_write_all(fd, payload, bytes) && sift_tier_write_all(fd, (const char *) t, sizeof(*t)) && fstat(fd, st) == 0;
 	saved = errno;
 	close(fd);
 	if (ok && rename(tmp, path) != 0)

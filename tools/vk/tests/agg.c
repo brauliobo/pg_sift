@@ -118,6 +118,17 @@ case_pass(const char *what, Case *c, const TData *d, const RefResult *ref, doubl
 	return res.fast;
 }
 
+/* the oracle's answer to the job of the case */
+static void
+case_ref(Case *c, const TData *d, RefResult *ref)
+{
+	c->j.nops = c->p.n;
+	c->j.ops = c->p.w;
+	c->j.npool = c->p.npool;
+	c->j.pool = c->p.pool;
+	ref_run(d, &c->j, ref);
+}
+
 /* the job on the fast kernel when it has the shape for it, and always on the expression machine: both must give the oracle's answer; true when the fast kernel ran it */
 bool
 case_check(const char *name, Case *c, const TData *d, double ftol)
@@ -126,12 +137,8 @@ case_check(const char *name, Case *c, const TData *d, double ftol)
 	char		what[128];
 	bool		fast;
 
-	c->j.nops = c->p.n;
-	c->j.ops = c->p.w;
-	c->j.npool = c->p.npool;
-	c->j.pool = c->p.pool;
 	snprintf(what, sizeof(what), "%s", name);
-	ref_run(d, &c->j, &ref);
+	case_ref(c, d, &ref);
 	fast = case_pass(what, c, d, &ref, ftol, false);
 	if (fast)
 	{
@@ -431,6 +438,17 @@ t4_hash(void)
 
 /* ---- T5: the expression machine ---- */
 static void
+null_raises_nothing(const char *name, Case *c, const TData *d)
+{
+	RefResult	ref;
+
+	case_ref(c, d, &ref);
+	CHECK(!ref.has_err, "T5 %s: the oracle raised %u on a NULL operand", name, ref.err_code);
+	ref_free(&ref);
+	case_check(name, c, d, 1e-9);
+}
+
+static void
 agg3(Case *c, uint8_t reg, bool fl)
 {
 	add_agg(c, SIFT_VK_AK_COUNT_STAR, 255, 255);
@@ -465,6 +483,16 @@ t5_vm(const TData *d)
 	P_BIN(&c.p, SIFT_VK_OP_DIV, SIFT_VK_T_I64, 2, 0, 1, 0);
 	agg3(&c, 2, false);
 	case_check("division by zero on a live row", &c, d, 1e-9);
+
+	case_init(&c, d, SIFT_VK_UNGROUPED);
+	ld(&c, 0, C_V32, SIFT_VK_T_I64);
+	p_op(&c.p, SIFT_VK_OP_LOAD_NULL, SIFT_VK_T_I64, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0);
+	P_BIN(&c.p, SIFT_VK_OP_DIV, SIFT_VK_T_I64, 2, 0, 1, 0);
+	p_op(&c.p, SIFT_VK_OP_LOAD_NULL, SIFT_VK_T_F64, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0);
+	P_BINC(&c.p, SIFT_VK_OP_DIV, SIFT_VK_T_F64, 4, 3, dbits(0.0), 0);
+	agg3(&c, 2, false);
+	agg3(&c, 4, true);
+	null_raises_nothing("arithmetic of a NULL", &c, d);
 
 	case_init(&c, d, SIFT_VK_UNGROUPED);
 	ld(&c, 0, C_KB, SIFT_VK_T_I32);

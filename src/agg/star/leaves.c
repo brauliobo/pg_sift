@@ -7,7 +7,6 @@
 #include "access/sysattr.h"
 #include "executor/tuptable.h"
 #include "miscadmin.h"
-#include "pgstat.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
@@ -18,6 +17,7 @@
 
 #include "agg/datum.h"
 #include "agg/star/leaves.h"
+#include "agg/scan_src.h"
 #include "agg/vexpr.h"
 #include "core/memtrack.h"
 #include "core/store/ops.h"
@@ -171,8 +171,8 @@ next_batch(SiftAggDimLeaves *l)
 	if (l->src == NULL)
 	{
 		l->index = index_open(l->indexoid, AccessShareLock);
+		sift_agg_source_enter(l->index, false, l->estate->es_snapshot);
 		l->src = sift_agg_rel_open(l->estate, &l->in, NULL, false);
-		pgstat_count_index_scan(l->index);
 	}
 	l->row = 0;
 	l->done = !l->src->next(l->src, &l->b);

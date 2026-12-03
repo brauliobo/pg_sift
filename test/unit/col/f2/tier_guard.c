@@ -126,7 +126,7 @@ enum { CUTOFF = 1000 };
 static SiftPartDesc
 cold_part(int slot)
 {
-	SiftPartDesc d = {.level = 2,.flags = SIFT_PART_FLAG_ALL_VISIBLE | (slot == 0 ? SIFT_PART_FLAG_HAS_TIME0 : SIFT_PART_FLAG_HAS_TIME1),
+	SiftPartDesc d = {.level = 2,.flags = SIFT_PART_FLAG_ALL_VISIBLE | SIFT_PART_FLAG_HAS_TIME(slot),
 	.dv_blk = InvalidBlockNumber,.header_blk = 7};
 
 	d.time_min[slot] = 10;
@@ -147,6 +147,10 @@ test_only_cold_settled_parts_are_eligible(void)
 		d = cold_part(slot);
 		d.dv_blk = 3;
 		SIFT_CHECKF(!sift_tier_part_eligible(&d, slot, CUTOFF), "a part with a deletion vector is not eligible on slot %d", slot);
+		d = cold_part(slot);
+		d.time_min[slot] = PG_INT64_MAX;
+		d.time_max[slot] = PG_INT64_MIN;
+		SIFT_CHECKF(!sift_tier_part_eligible(&d, slot, CUTOFF), "a part whose time column is all null is not eligible on slot %d", slot);
 	}
 }
 
@@ -210,9 +214,93 @@ test_check_stored_rejects_zero_crc_tail(void)
 	pfree(store.data);
 }
 
+/* A tail of one range: the table and a footer whose checksum holds, so that only the range decides */
+static SiftTierStatus
+parse_one_range(uint64 off, uint32 len, uint64 stream_len)
+{
+	SiftRemotePartHeader hdr = {.nranges = 1,.stream_len = stream_len};
+	struct
+	{
+		SiftRemoteRange r;
+		SiftRemoteFooter f;
+	}			tail = {.r = {.off = off,.len = len}};
+	SiftRemoteRange *ranges = NULL;
+	SiftTierErr err = {0};
+	SiftTierStatus st;
+
+	tail.f = (SiftRemoteFooter) {.magic = SIFT_REMOTE_FOOTER_MAGIC,.nranges = 1,.table_crc32c = sift_tier_crc32c_extend(0, &tail.r, sizeof(tail.r))};
+	st = sift_tier_obj_parse_tail(&hdr, &tail, &ranges, &err);
+	if (ranges != NULL)
+		pfree(ranges);
+	return st;
+}
+
+static void
+test_tail_ranges_stay_in_the_stream(void)
+{
+	SIFT_CHECK(sift_range_within(0, 0, 0) && sift_range_within(10, 90, 100) && !sift_range_within(10, 91, 100));
+	SIFT_CHECK(!sift_range_within(PG_UINT64_MAX - 10, 100, 1000) && !sift_range_within(1001, 0, 1000));
+	SIFT_CHECKF(parse_one_range(0, 1000, 1000) == SIFT_TIER_OK, "a range that ends at the end of the stream parses");
+	SIFT_CHECKF(parse_one_range(PG_UINT64_MAX - 10, 100, 1000) == SIFT_TIER_E_CORRUPT, "a range whose end wraps past 2^64 is damage");
+	SIFT_CHECKF(parse_one_range(0, SIFT_TIER_MAX_RUN_BYTES + 1, UINT64CONST(1) << 32) == SIFT_TIER_E_CORRUPT, "a range longer than a read run is damage");
+}
+
+/* A header whose checksum holds, so that only its lengths decide */
+static SiftTierStatus
+parse_lengths(uint32 header_len, uint64 stream_len, uint64 footer_off, uint64 total_len)
+{
+	SiftRemotePartHeader hdr = {.magic = SIFT_REMOTE_PART_MAGIC,.version = SIFT_REMOTE_PART_VERSION,.hdr_size = sizeof(SiftRemotePartHeader),
+	.header_len = header_len,.part_gen = 1,.stream_len = stream_len,.footer_off = footer_off,.total_len = total_len};
+	SiftRemotePartHeader got;
+	SiftTierErr err = {0};
+
+	hdr.hdr_crc32c = header_crc(&hdr);
+	return sift_tier_obj_parse_header(&hdr, &got, &err);
+}
+
+static void
+test_header_lengths_cannot_wrap_or_ask_for_a_huge_image(void)
+{
+	const uint64 foot = sizeof(SiftRemoteFooter),
+				hsz = sizeof(SiftRemotePartHeader);
+	const uint64 wrap = PG_UINT64_MAX - hsz - 64 + 1 + 100;
+
+	SIFT_CHECKF(parse_lengths(64, 1000, hsz + 64 + 1000, hsz + 64 + 1000 + foot) == SIFT_TIER_OK, "a header whose lengths add up parses");
+	SIFT_CHECKF(parse_lengths(BLCKSZ + 1, 0, hsz + BLCKSZ + 1, hsz + BLCKSZ + 1 + foot) == SIFT_TIER_E_CORRUPT,
+				"an image longer than a page is damage, never a large allocation");
+	SIFT_CHECKF(parse_lengths(64, wrap, 100, 100 + foot) == SIFT_TIER_E_CORRUPT, "a stream length whose sum wraps past 2^64 is damage");
+}
+
+static SiftTierStatus
+build_with(uint32 image_len, uint32 range_len)
+{
+	static uint8 image[BLCKSZ + 1];
+	SiftRemoteRange r = {.off = 0,.len = range_len};
+	SiftTierPartSrc part = {.part_gen = 1,.part_id = 1,.image = image,.image_len = image_len,.stream_len = UINT64CONST(1) << 32,
+	.read_stream = read_pattern,.ranges = &r,.nranges = 1};
+	SiftTierObj obj;
+	SiftTierErr err = {0};
+	SiftTierStatus st = sift_tier_obj_build(&obj, &part, &err);
+
+	if (st == SIFT_TIER_OK)
+		sift_tier_obj_free(&obj);
+	return st;
+}
+
+static void
+test_built_objects_stay_readable(void)
+{
+	SIFT_CHECKF(build_with(64, SIFT_TIER_MAX_RUN_BYTES) == SIFT_TIER_OK, "a range of one read run builds");
+	SIFT_CHECKF(build_with(64, SIFT_TIER_MAX_RUN_BYTES + 1) == SIFT_TIER_E_ARG, "a range no reader may ask for is refused before the upload");
+	SIFT_CHECKF(build_with(BLCKSZ + 1, 128) == SIFT_TIER_E_ARG, "an image longer than a page is refused before the upload");
+}
+
 int
 main(void)
 {
+	test_tail_ranges_stay_in_the_stream();
+	test_header_lengths_cannot_wrap_or_ask_for_a_huge_image();
+	test_built_objects_stay_readable();
 	test_only_cold_settled_parts_are_eligible();
 	test_multipart_computes_range_and_table_crcs();
 	test_check_stored_rejects_zero_crc_tail();

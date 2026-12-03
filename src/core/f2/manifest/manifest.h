@@ -112,6 +112,9 @@ typedef struct SiftPartitionEntry
 	int64		time_max[SIFT_MANIFEST_TIME_COLS];
 } SiftPartitionEntry;
 
+/* time_min[0] and time_max[0] bound every row of the partition: it knows the bounds of its parts and has no slab, whose rows are in no part */
+#define sift_partentry_bounds_time0(e) ((e)->l0_slab_blk == InvalidBlockNumber && ((e)->flags & SIFT_PARTENTRY_HAS_TIME0))
+
 StaticAssertDecl(sizeof(SiftPartitionEntry) == 192, "SiftPartitionEntry must be 192 bytes");
 
 /* The subtree's bounds of the first time column: those of its partitions' parts, and everything for a partition that has a slab */

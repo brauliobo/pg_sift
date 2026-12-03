@@ -240,7 +240,7 @@ typedef struct SiftVexprOut
 /* false when the tree is not one the machine runs */
 extern bool sift_vexpr_compile(const SiftVexprNode *root, SiftVexprProg *out);
 
-/* The type and scale of the register a value node computes into; false when the machine does not run it or the value may be an infinity */
+/* The type and scale of the register a value node computes into; false when the machine does not run it or the value may be an infinity no 64-bit numeric sentinel holds */
 extern bool sift_vexpr_value_type(const SiftVexprNode *n, SiftVecType *type, int *scale);
 
 /* The register file (SIFT_VEXPR_MAX_REGS * 16 KB and the slots), allocated once per scan, in cxt */

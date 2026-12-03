@@ -71,7 +71,7 @@ extern void *cc_alloc0(MemoryContext cx, size_t n);
 
 #define CC_BIT(tag)			(1 << (tag))
 #define CC_NHDR				16
-#define CC_RUP8(x)			(((x) + 7) & ~(size_t) 7)
+#define CC_RUP8(x)			(((size_t) (x) + 7) & ~(size_t) 7)
 #define CC_CAP32(n)			((size_t) SIFT_CC_CAP32(n))
 
 static inline uint32

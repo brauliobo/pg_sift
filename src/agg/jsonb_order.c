@@ -45,7 +45,7 @@ raising_read(const SiftAggCol *c)
 {
 	if (c->jmember > 0)
 		return member_read(sift_agg_col_input_attno(c));
-	if (c->jleaf > 0 && !c->jtype && (c->typid == FLOAT8OID || c->typid == BOOLOID || c->jint))
+	if (c->jleaf > 0 && !c->jtype && (c->typid == FLOAT8OID || c->typid == FLOAT4OID || c->typid == BOOLOID || c->jint))
 		return c->jleaf - 1;
 	return -1;
 }

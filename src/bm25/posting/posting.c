@@ -265,17 +265,6 @@ post_read(SiftStreamReader *sr, uint64 off, Size bytes, void *out)
 	sift_sr_unlock(sr);
 }
 
-static uint8 *
-post_window(MemoryContext mcxt, uint8 **buf, Size *cap, Size bytes)
-{
-	if (bytes > *cap)
-	{
-		*cap = Max(2 * *cap, bytes);
-		SIFT_REGROW_IN(mcxt, *buf, *cap);
-	}
-	return *buf;
-}
-
 static const uint8_t *
 post_group_read(sift_cur *cur, uint64_t off, uint32_t len)
 {
@@ -285,10 +274,9 @@ post_group_read(sift_cur *cur, uint64_t off, uint32_t len)
 
 	if (len > 4 * SIFT_GROUP_PAGES * SIFT_MAX_OFF + 32)
 		corrupt_blob(&c->info);
-	dst = post_window(c->mcxt, &s->payload, &s->payload_cap, len + SIFT_KERN_PAD);
+	dst = sift_simd_window(c->mcxt, &s->payload, &s->payload_cap, len);
 	POST_STAT(stream_groups, 1);
 	post_read(c->sr, s->groups + off, len, dst);
-	memset(dst + len, 0, SIFT_KERN_PAD);
 	return dst;
 }
 
@@ -676,10 +664,10 @@ post_stream_tf(SiftPostingCursor *c, uint8 *tf, uint32 n)
 		corrupt_blob(&c->info);
 	nbytes = ((uint64) ne + 1) / 2 - nb / 2;
 	ebytes = ee - eb;
-	l1 = post_window(c->mcxt, &c->stream->tf, &c->stream->tf_cap, lbytes + nbytes + ebytes + 3 * SIFT_KERN_PAD);
+	l1 = sift_simd_window(c->mcxt, &c->stream->tf, &c->stream->tf_cap, lbytes + nbytes + ebytes + 2 * SIFT_KERN_PAD);
 	nib = l1 + lbytes + SIFT_KERN_PAD;
 	esc = nib + nbytes + SIFT_KERN_PAD;
-	memset(l1, 0, lbytes + nbytes + ebytes + 3 * SIFT_KERN_PAD);
+	memset(l1, 0, lbytes + nbytes + ebytes + 2 * SIFT_KERN_PAD);
 	post_read(c->sr, s->l1 + base / 8, lbytes, l1);
 	if (nbytes)
 		post_read(c->sr, s->nib + nb / 2, nbytes, nib);
@@ -754,7 +742,7 @@ sift_post_block_tf(SiftPostingCursor *c, uint32 blk_rank, uint32 blk_cnt, uint8 
 
 		if (s->decoded_group != group)
 		{
-			post_window(c->mcxt, &s->decoded, &s->decoded_cap, n);
+			sift_simd_window(c->mcxt, &s->decoded, &s->decoded_cap, n);
 			post_stream_tf(c, s->decoded, n);
 			s->decoded_group = group;
 		}

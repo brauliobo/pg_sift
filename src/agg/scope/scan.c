@@ -915,13 +915,7 @@ static void
 scan_rescan(CustomScanState *node)
 {
 	scan_reset((ScopeScanState *) node);
-	foreach_ptr(PlanState, child, node->custom_ps)
-	{
-		if (node->ss.ps.chgParam != NULL)
-			UpdateChangedParamSet(child, node->ss.ps.chgParam);
-		if (child->chgParam == NULL)
-			ExecReScan(child);
-	}
+	sift_agg_rescan_propagate(node);
 }
 
 static void

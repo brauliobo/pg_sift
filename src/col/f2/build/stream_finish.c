@@ -104,6 +104,17 @@ sift_stream_pad8(SiftPartStreamWriter *w, bool finishing, uint64 tail_pages)
 		sift_stream_write_bytes(w, zeros, pad, finishing, tail_pages);
 }
 
+/* An array of old bytes grown to new, the new bytes zeroed; past MaxAllocSize for a part of very many granules */
+static void *
+grow_huge(void *p, Size old, Size new)
+{
+	/* check-memory: allow the per-granule arrays of one streamed part */
+	char	   *q = p != NULL ? repalloc_huge(p, new) : MemoryContextAllocHuge(CurrentMemoryContext, new);
+
+	memset(q + old, 0, new - old);
+	return q;
+}
+
 void
 sift_stream_ensure_gran_arrays(SiftPartStreamWriter *w, uint32 g)
 {
@@ -113,24 +124,13 @@ sift_stream_ensure_gran_arrays(SiftPartStreamWriter *w, uint32 g)
 		return;
 	{
 		uint32		old_cap = w->gcap;
-		uint32		new_cap = Max(64, old_cap * 2);
-		Size		elem_max = Max(sizeof(SiftGranuleDesc), sift_part_zones_bytes(nc, 1));
-		uint32		max_cap = (uint32) (MaxAllocSize / Max(elem_max, 1));
+		uint32		new_cap = (uint32) Min((uint64) PG_UINT32_MAX, Max((uint64) g + 1, Max((uint64) 64, (uint64) old_cap * 2)));
 
-		while (new_cap <= g && new_cap < max_cap)
-			new_cap = Min(max_cap, new_cap * 2);
-		SIFT_INVARIANT(g < max_cap, "sift: streamed partition exceeds max granule directory");
-		w->dir = w->dir ? repalloc(w->dir, (Size) new_cap * sizeof(SiftGranuleDesc))
-			: palloc((Size) new_cap * sizeof(SiftGranuleDesc));
-		w->tix = w->tix ? repalloc(w->tix, (Size) new_cap * sizeof(SiftTidIndexEntry))
-			: palloc0((Size) new_cap * sizeof(SiftTidIndexEntry));
-		memset(w->tix + old_cap, 0, (Size) (new_cap - old_cap) * sizeof(SiftTidIndexEntry));
-		w->tid_end = w->tid_end ? repalloc(w->tid_end, (Size) new_cap * sizeof(uint32)) : palloc((Size) new_cap * sizeof(uint32));
-		w->zones = w->zones ? repalloc(w->zones, sift_part_zones_bytes(nc, new_cap))
-			: palloc0(sift_part_zones_bytes(nc, new_cap));
-		memset(w->zones + (Size) old_cap * Max(nc, 1), 0, sift_part_zones_bytes(nc, new_cap - old_cap));
-		w->tstride_off = w->tstride_off ? repalloc(w->tstride_off, ((Size) new_cap + 1) * sizeof(uint32))
-			: palloc0(((Size) new_cap + 1) * sizeof(uint32));
+		w->dir = grow_huge(w->dir, (Size) old_cap * sizeof(SiftGranuleDesc), (Size) new_cap * sizeof(SiftGranuleDesc));
+		w->tix = grow_huge(w->tix, (Size) old_cap * sizeof(SiftTidIndexEntry), (Size) new_cap * sizeof(SiftTidIndexEntry));
+		w->tid_end = grow_huge(w->tid_end, (Size) old_cap * sizeof(uint32), (Size) new_cap * sizeof(uint32));
+		w->zones = grow_huge(w->zones, sift_part_zones_bytes(nc, old_cap), sift_part_zones_bytes(nc, new_cap));
+		w->tstride_off = grow_huge(w->tstride_off, old_cap == 0 ? 0 : ((Size) old_cap + 1) * sizeof(uint32), ((Size) new_cap + 1) * sizeof(uint32));
 		w->gcap = new_cap;
 	}
 }
@@ -139,7 +139,8 @@ sift_stream_ensure_gran_arrays(SiftPartStreamWriter *w, uint32 g)
 static SiftZone *
 zones_by_column(const SiftPartStreamWriter *w, int nc)
 {
-	SiftZone   *out = palloc(sift_part_zones_bytes(nc, w->ngranules));
+	/* check-memory: allow the zones of one streamed part */
+	SiftZone   *out = MemoryContextAllocHuge(CurrentMemoryContext, sift_part_zones_bytes(nc, w->ngranules));
 
 	for (uint32 g = 0; g < w->ngranules; g++)
 		for (int c = 0; c < nc; c++)
@@ -260,7 +261,7 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 	sift_part_add_section(secs, &nsec, SEC_TID_OFFSETS, 0, w->tid_end, (uint64) w->ngranules * sizeof(uint32), false);
 	if (w->pa != NULL)
 	{
-		pa_sec = sift_stream_shrink_preagg(w->pa, w->ngranules, &pa_len);
+		pa_sec = sift_preagg_v2_finish_ng(w->pa, w->ngranules, &pa_len);
 		sift_part_add_section(secs, &nsec, SEC_PREAGG, 0, pa_sec, pa_len, false);
 	}
 	sift_part_add_section(secs, &nsec, SEC_ZONES, 0, zones_by_column(w, nc), (uint64) nc * w->ngranules * sizeof(SiftZone), false);

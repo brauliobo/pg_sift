@@ -176,7 +176,7 @@ compile_distinct_row(AggPlan *p, const RowExpr *row, SiftAggCall *g)
 		SiftAggCol  *col = n == 0 ? &g->arg : &g->xcol[n - 1];
 
 		if (!sift_agg_plan_column(p, e, true, col) || !sift_agg_kind_takes(SAGG_COUNT_DISTINCT, col->typid) ||
-			(sift_agg_class(col->typid) == SAGG_C_TEXT && !sift_text_bytes_equal(exprCollation((Node *) e))))
+			!sift_agg_col_order_ok(col->typid, exprCollation((Node *) e), false))
 			return false;
 		n++;
 	}
@@ -205,7 +205,6 @@ sift_agg_compile_agg_native(AggPlan *p, Aggref *agg)
 	const Aggref *a = sift_agg_unnest_filter_as_case(p, agg);
 	SiftAggCall	g = {.restype = a->aggtype};
 	Aggref		unfiltered = *a;
-	SiftAggClass cls;
 	Oid			coll;
 
 	unfiltered.aggfilter = NULL;
@@ -248,11 +247,10 @@ sift_agg_compile_agg_native(AggPlan *p, Aggref *agg)
 			return false;
 		if (g.arg.derive > 0 && p->spec.derive[g.arg.derive - 1].kind == SVD_NUM_EXPR && g.kind != SAGG_SUM && g.kind != SAGG_AVG && g.kind != SAGG_COUNT)
 			return false;
-		if (two && (!sift_agg_plan_column(p, ((TargetEntry *) lsecond(unfiltered.args))->expr, false, &g.arg2) || sift_agg_class(g.arg2.typid) == SAGG_C_BOOL || sift_agg_class(g.arg2.typid) == SAGG_C_TEXT))
+		if (two && (!sift_agg_plan_column(p, ((TargetEntry *) lsecond(unfiltered.args))->expr, false, &g.arg2) || !sift_agg_arg_cmp_type(g.arg2.typid)))
 			return false;
-		cls = sift_agg_class(g.arg.typid);
 		coll = exprCollation((Node *) ((TargetEntry *) linitial(unfiltered.args))->expr);
-		if (cls == SAGG_C_TEXT && !string_agg && !((g.kind == SAGG_MIN || g.kind == SAGG_MAX) ? sift_collate_is_c(coll) : sift_text_bytes_equal(coll)))
+		if (!string_agg && !sift_agg_col_order_ok(g.arg.typid, coll, g.kind == SAGG_MIN || g.kind == SAGG_MAX))
 			return false;
 	}
 	spec_room(p, false);

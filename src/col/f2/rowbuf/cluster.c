@@ -470,3 +470,51 @@ sift_rowbuf_cluster(SiftRowBuf *rb, const SiftPartSpec *spec, SiftCompressTier t
 	return moved;
 }
 
+void
+sift_granule_key_range(const SiftPartSpec *spec, const SiftGranuleView *v, SiftGranuleKeyRange *out)
+{
+	const int	nint = sift_spec_int_keys(spec);
+	const uint32 n = v->hdr->nrows;
+	/* check-memory: allow the addresses of the rows of one granule */
+	uint64	   *tids = palloc(Max(n, 1) * sizeof(uint64));
+	int64	   *ints[SIFT_KEY_ORDER_MAX];
+	bool	   *nulls[SIFT_KEY_ORDER_MAX];
+	SiftCell   *cells = palloc0(Max(spec->ncols, 1) * sizeof(SiftCell));
+	uint8		key[SIFT_BOUND_BYTES],
+				prefix[SIFT_BOUND_BYTES];
+
+	memset(out->lo, 0xFF, SIFT_BOUND_BYTES);
+	memset(out->plo, 0xFF, SIFT_BOUND_BYTES);
+	memset(out->hi, 0, SIFT_BOUND_BYTES);
+	memset(out->phi, 0, SIFT_BOUND_BYTES);
+	sift_granule_tids(v, tids);
+	for (int k = 0; k < nint; k++)
+	{
+		/* check-memory: allow one integer sort column of one granule */
+		ints[k] = palloc(Max(n, 1) * sizeof(int64));
+		nulls[k] = palloc(Max(n, 1));
+		sift_granule_ints(v, spec->sort_cols[k], ints[k], nulls[k]);
+	}
+	for (uint32 r = 0; r < n; r++)
+	{
+		for (int k = 0; k < nint; k++)
+			cells[spec->sort_cols[k]] = (SiftCell) {.isnull = nulls[k][r],.i = ints[k][r]};
+		sift_row_key(spec, cells, tids[r], key);
+		sift_row_key_prefix(spec, cells, prefix);
+		if (memcmp(key, out->lo, SIFT_BOUND_BYTES) < 0)
+			memcpy(out->lo, key, SIFT_BOUND_BYTES);
+		if (memcmp(key, out->hi, SIFT_BOUND_BYTES) > 0)
+			memcpy(out->hi, key, SIFT_BOUND_BYTES);
+		if (memcmp(prefix, out->plo, SIFT_BOUND_BYTES) < 0)
+			memcpy(out->plo, prefix, SIFT_BOUND_BYTES);
+		if (memcmp(prefix, out->phi, SIFT_BOUND_BYTES) > 0)
+			memcpy(out->phi, prefix, SIFT_BOUND_BYTES);
+	}
+	for (int k = 0; k < nint; k++)
+	{
+		pfree(ints[k]);
+		pfree(nulls[k]);
+	}
+	pfree(cells);
+	pfree(tids);
+}

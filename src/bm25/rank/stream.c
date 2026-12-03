@@ -35,7 +35,7 @@ struct UnitStream
 	int			ncur;			/* cursors of the scoring leaves that have terms in the segment, by ascending lmax */
 	SiftLeafBoundCur *cur;
 	int			pivot;			/* the cursors below it are non-essential (a union search): the leaves below it cannot lift a document over theta */
-	float4		below;			/* the sum of their lmax */
+	double		below;			/* the sum of their lmax */
 	GidEnt	   *eheap;			/* the essential cursors by the gid they stand on, as of their last move */
 	int			neh;
 	int		   *stk;			/* [ncur] scratch of the heap walks */
@@ -572,8 +572,10 @@ stream_union_gid(UnitStream *st, float4 theta)
 {
 	int			pivot = st->pivot;
 
-	SIFT_INVARIANT(pivot == 0 || st->below <= theta, "sift: the threshold of a search fell from %g to %g", st->below, theta);
-	while (pivot < st->ncur - 1 && st->below + st->cur[pivot].lmax <= theta)
+	double		slack = sum_ub_slack(st->r->plan->nleaves);
+
+	SIFT_INVARIANT(pivot == 0 || st->below * slack <= theta, "sift: the threshold of a search fell from %g to %g", st->below, theta);
+	while (pivot < st->ncur - 1 && (st->below + st->cur[pivot].lmax) * slack <= theta)
 		st->below += st->cur[pivot++].lmax;
 	if (pivot != st->pivot)
 	{
@@ -590,7 +592,7 @@ stream_unit(UnitStream *st, uint32 gid, float4 theta, Unit *u)
 	SiftPlan   *p = st->r->plan;
 	int			pivot = st->pivot,
 				non = ecur_on(st, gid);
-	float4		ub = st->below;
+	double		ub = st->below;
 
 	memset(st->ubp, 0, Max(p->nleaves, 1) * sizeof(float4 *));
 	for (int h = 0; h < non; h++)
@@ -603,7 +605,7 @@ stream_unit(UnitStream *st, uint32 gid, float4 theta, Unit *u)
 		st->ubp[c->leaf] = st->ubuf[c->leaf];
 		ub += ub_max(st->ubuf[c->leaf]);
 	}
-	if (pivot > 0 && !(ub > theta))
+	if (pivot > 0 && !(ub * sum_ub_slack(p->nleaves) > theta))
 		return false;
 	for (int k = 0; k < pivot; k++)
 	{

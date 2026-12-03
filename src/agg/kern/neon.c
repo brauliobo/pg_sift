@@ -346,14 +346,7 @@ sum_f64_fast_neon(const double *v, const uint64 *mask, uint16 n, double init)
 	AK_INITN(sum_i32) AK_INITN(sum_i64_checked) AK_INITN(sum_i64_to_i128) AK_INITN(sum_f64_fast) \
 	AK_NEON_FILES(AK_INITNX) \
 	AK_ADDED_SLOTS(AK_INITNX) \
-	.count_gid = ak_g_count_gid, \
-	.sum_gid_i32 = ak_g_sum_gid_i32, \
-	.sum_gid_i64 = ak_g_sum_gid_i64, \
-	.sum_gid_i64_to_i128 = ak_g_sum_gid_i64_to_i128, \
-	.sum_gid_i128 = ak_g_sum_gid_i128, \
-	.sum_gid_f64_fast = ak_g_sum_gid_f64_fast, \
-	.minmax_gid_i64 = ak_g_minmax_gid_i64, \
-	.minmax_gid_f64 = ak_g_minmax_gid_f64,
+	AK_GID_INIT
 
 /* the slots that are scalar in the table of the level: the hashes, the 128-bit sum, and AK_NEON_VECTOR_FILES */
 const SiftAggKernels sift_aggkern_neon = {

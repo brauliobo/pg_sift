@@ -23,6 +23,24 @@ ALTER TABLE nq_events RENAME COLUMN doc TO body;
 SELECT nq_opts('nq_col');
 SELECT sift.col_verify('nq_col');
 SELECT "OtherCase", count(*), sum(total) FROM nq_events WHERE "your col" = 3 GROUP BY 1 ORDER BY 1;
+-- names in double quotes are read back by sketches, compression and the head of a bucket leaf ("Body".items[].price)
+ALTER TABLE nq_events RENAME COLUMN total TO "Total";
+ALTER TABLE nq_events RENAME COLUMN body TO "Body";
+SELECT nq_opts('nq_col');
+INSERT INTO nq_events SELECT i, i % 5, i % 7, i, i % 3, jsonb_build_object('items', jsonb_build_array(jsonb_build_object('price', i % 50))) FROM generate_series(2001, 2100) i;
+SELECT sift.col_verify('nq_col');
+SELECT count(*), sum("Total") FROM nq_events WHERE "your col" = 3;
+
+-- a word of the syntax is a column where the syntax puts a column, and a column renamed to a word is written in double quotes
+SELECT o, v, f || ' -> ' || t AS rename, sift._names_option(o, v, f, t) AS written FROM (VALUES
+	('key_order', 'a desc nulls first, nulls', 'nulls', 'n2'), ('key_order', 'a nulls last', 'last', 'l2'), ('key_order', 'auto: first, b', 'first', 'f2'),
+	('skip_index', 'auto: bloom', 'bloom', 'b2'), ('skip_index', 'auto: bloom', 'auto', 'a2'), ('paths', 'auto: doc.k int4', 'auto', 'a2'),
+	('compression', 'auto=zstd', 'auto', 'a2'), ('compression', 'auto; a=zstd:9', 'auto', 'a2'), ('compression', 'a:zstd', 'a', 'a2'), ('compression', 'zstd:9', 'zstd', 'z2'),
+	('sketches', 'kll(auto)', 'auto', 'a2'), ('sketches', 'kll(kll(k=200)); hll(hll)', 'kll', 'k2'), ('sketches', 'kll(kll(k=200)); hll(hll)', 'hll', 'h2'),
+	('preagg', 'cube(auto: none)', 'auto', 'a2'), ('preagg', 'cube(auto: none)', 'none', 'n2'), ('preagg', 'auto', 'auto', 'a2'),
+	('order_layout', 'compact', 'compact', 'c2'), ('order_layout', 'whole: a, compact', 'compact', 'c2'), ('order_layout', 'compact: whole', 'whole', 'w2'),
+	('key_cut', 'a, b', 'a', 'compact'), ('key_order', 'a, b', 'a', 'first'), ('sketches', 'kll(a)', 'a', 'kll'), ('sketches', 'kll(a)', 'a', 'MixedCase')
+) v(o, v, f, t) ORDER BY o, v, rename;
 
 -- ALTER SCHEMA .. RENAME TO: the parent of connect and the pairs of scope are named with the schema
 CREATE SCHEMA nq_dims;

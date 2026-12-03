@@ -664,7 +664,7 @@ sift_rank_begin(SiftPlan *plan, int64 k, SiftVerifyFn verify, void *arg)
 			r->wk->fknorm[f] = MemoryContextAllocAligned(plan->mcxt, sizeof(float4) * BLK_SLOTS, SIFT_SIMD_ALIGN, 0);
 	r->leafub = MemoryContextAllocZero(plan->mcxt, Max(plan->nleaves, 1) * sizeof(float4));
 	r->ord = MemoryContextAllocZero(plan->mcxt, Max(plan->nleaves, 1) * sizeof(int));
-	r->rest = MemoryContextAllocZero(plan->mcxt, Max(plan->nleaves, 1) * sizeof(float4));
+	r->rest = MemoryContextAllocZero(plan->mcxt, Max(plan->nleaves, 1) * sizeof(double));
 	r->seg = MemoryContextAllocZero(plan->mcxt, Max(plan->nsegs, 1) * sizeof(RankSeg));
 	if (plan->nphr > 0)
 		r->phrpos = posctx_create(plan);

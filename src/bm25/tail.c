@@ -22,9 +22,6 @@
 #include "bm25/wbuf.h"
 #include "core/f1/store/store.h"
 
-/* The bounds carry the rounding of the weights: a score above theta needs a bound that clears it by more */
-#define BOUND_SLACK		(1.0f + 1.0f / 65536)
-
 #ifdef SIFT_TESTING
 #define TAIL_STAT(f)	(sift_rank_stats.f++)
 #else
@@ -47,22 +44,19 @@ tail_wide_names(SiftPlan *p, EvalLeaf *l)
 		if (n->field)
 			key[len++] = SIFT_FIELD_BYTE(n->field);
 		key[len++] = SIFT_PREFIX_SEP;
-		memcpy(key + len, n->text, n->textlen);
-		l->wide = l->wide_key = key;
-		l->widelen = l->wide_keylen = len + n->textlen;
-		return;
 	}
-	l->wide = pstrdup("\xFF");
-	l->widelen = 1;
-	key[len++] = 0xFF;
-	key[len++] = n->kind;
-	key[len++] = n->fuzzy;
-	key[len++] = n->field;
+	else
+	{
+		key[len++] = 0xFF;
+		key[len++] = n->kind;
+		key[len++] = n->fuzzy;
+		key[len++] = n->field;
+	}
 	memcpy(key + len, n->text, n->textlen);
 	l->wide_keylen = len + n->textlen;
-	l->wide_key = l->wide_keylen > SIFT_MAX_TERM_BYTES + 2 ? NULL : key;
-	if (l->wide_key == NULL)
-		pfree(key);
+	l->wide = n->kind == SQ_PREFIX ? key : memcpy(MemoryContextAlloc(p->mcxt, 2), "\xFF", 2);
+	l->widelen = n->kind == SQ_PREFIX ? l->wide_keylen : 1;
+	l->wide_key = l->wide_keylen <= SIFT_PREFIX_KEY_MAX ? key : NULL;
 }
 
 /* Frees what the leaf reads in segment s: expanded terms, or the union term and its blob (its name is the leaf's) */
@@ -161,24 +155,27 @@ seg_ub_sums(const SiftPlan *p)
 }
 
 /* The largest score the leaves other than i give a document of segment s */
-static float4
+static double
 others_ub(const SiftPlan *p, int i, int s, const double *sum)
 {
-	return (float4) (sum[s] - (p->leaves[i].scoring ? leaf_ub_max(p, &p->leaves[i], s) : 0));
+	return sum[s] - (p->leaves[i].scoring ? leaf_ub_max(p, &p->leaves[i], s) : 0);
 }
 
 /* The largest score a term of bound mb of leaf i gives a document of segment s, and the other leaves give it at most */
-static float4
-term_bound(const SiftPlan *p, int i, int s, int mb, float4 others)
+static double
+term_bound(const SiftPlan *p, int i, int s, int mb, double others)
 {
-	return sift_leaf_ub_weight(p, &p->leaves[i], s, p->leaves[i].wide_w) * (float4) mb + others;
+	return (double) sift_leaf_ub_weight(p, &p->leaves[i], s, p->leaves[i].wide_w) * mb + others;
 }
 
-/* A document that scores through a term with this bound is not above theta, so it is not among the K best that the K-th score theta names */
+/*
+ * A document that scores through a term with this bound is not above theta, so it is not among the K best that the K-th score theta names: the weights carry their
+ * rounding, and the slack covers the float4 sum of the leaves' scores (sum_ub_slack)
+ */
 static bool
-bound_settled(float4 bound, float4 theta)
+bound_settled(const SiftPlan *p, double bound, float4 theta)
 {
-	return bound * BOUND_SLACK <= theta;
+	return bound * sum_ub_slack(p->nleaves) <= theta;
 }
 
 /* The terms of leaf i that segment s holds and the leaf does not read cannot change a result of a search whose K-th score is above theta */
@@ -187,7 +184,7 @@ seg_settled(const SiftPlan *p, int i, int s, float4 theta, const double *sum)
 {
 	uint8		mb = p->leaves[i].tail_mb[s];
 
-	return mb == 0 || bound_settled(term_bound(p, i, s, mb, others_ub(p, i, s, sum)), theta);
+	return mb == 0 || bound_settled(p, term_bound(p, i, s, mb, others_ub(p, i, s, sum)), theta);
 }
 
 bool
@@ -233,24 +230,24 @@ sift_plan_tail_doomed(const SiftPlan *p)
 /*
  * The smallest bound of a term of leaf i that can lift a document of segment s past theta: the first mb whose term_bound is not settled by
  * theta, 255 when none below is. The bound grows with mb, so the root of the linear bound is within a step or two of it: the steps that
- * remain are taken on the float4 bounds themselves, and the answer is that of testing every mb.
+ * remain are taken on the bounds themselves, and the answer is that of testing every mb.
  */
 static int
-tail_min_bound(const SiftPlan *p, int i, int s, float4 theta, float4 others)
+tail_min_bound(const SiftPlan *p, int i, int s, float4 theta, double others)
 {
-	float4		ubw = sift_leaf_ub_weight(p, &p->leaves[i], s, p->leaves[i].wide_w);
-	double		est;
+	double		ubw = sift_leaf_ub_weight(p, &p->leaves[i], s, p->leaves[i].wide_w),
+				est;
 	int			mb;
 
-	if (!bound_settled(ubw * (float4) 0 + others, theta))
+	if (!bound_settled(p, others, theta))
 		return 0;
 	if (!(ubw > 0))
 		return 255;
-	est = ((double) theta / (double) BOUND_SLACK - (double) others) / (double) ubw;
+	est = ((double) theta / sum_ub_slack(p->nleaves) - others) / ubw;
 	mb = est <= 0 ? 0 : est >= 255 ? 255 : (int) est;
-	while (mb > 0 && !bound_settled(ubw * (float4) (mb - 1) + others, theta))
+	while (mb > 0 && !bound_settled(p, ubw * (mb - 1) + others, theta))
 		mb--;
-	while (mb < 255 && bound_settled(ubw * (float4) mb + others, theta))
+	while (mb < 255 && bound_settled(p, ubw * mb + others, theta))
 		mb++;
 	return mb;
 }

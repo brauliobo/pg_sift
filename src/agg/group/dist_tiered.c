@@ -181,6 +181,7 @@ tiered_flush_slot(SiftAggGroup *g, AggSet *set, uint32 slot)
 			ctx.s = s;
 			sift_tiered_drain_acc(ts, acc, drain_tiered_cb, &ctx);
 		}
+		set->tiered_active[slot] = false;
 	}
 	if (set->gflat != NULL && set->gflat[slot] != NULL)
 	{

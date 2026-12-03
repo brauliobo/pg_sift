@@ -726,7 +726,7 @@ fold_cells(SiftAggPreagg *pa, const PartBind *pb, const SiftF2GranOffer *o, cons
 static SiftGranuleView
 correction_view(const SiftF2GranOffer *o, const bool *want)
 {
-	char	   *rec = palloc(o->gd->data_len);
+	char	   *rec = MemoryContextAllocHuge(CurrentMemoryContext, o->gd->data_len);	/* check-memory: allow bounded to one granule record */
 
 	sift_part_read_granule_into(o->rel, o->part, o->g, want, o->gd, rec);
 	return sift_granule_open_part(o->rel, o->part, rec, o->gd->data_len, o->gd);

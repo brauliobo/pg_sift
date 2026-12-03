@@ -4,8 +4,10 @@ BM25_KERNELS = bm25/kernels/kernels.c bm25/kernels/avx2.c bm25/kernels/avx512.c 
 COL_KERNELS  = col/f1/kern/kern.c col/f1/kern/avx2.c col/f1/kern/avx512.c col/f1/kern/neon.c
 BITMAP_KERNELS = bm25/bitmap/bitmap.c bm25/bitmap/scalar.c bm25/bitmap/avx2.c bm25/bitmap/avx512.c bm25/bitmap/neon.c
 
-TESTS += bm25/kernels/simd bm25/kernels/score col/kernels_simd
+TESTS += bm25/kernels/simd bm25/kernels/score bm25/kernels/attr_window col/kernels_simd
 LIB_bm25/kernels/simd  = $(SIMD_CPU) $(BM25_KERNELS)
+LIB_bm25/kernels/attr_window = $(LIB_bm25/kernels/simd)
+FX_bm25/kernels/attr_window  = $(SIMD_FX)
 LIB_bm25/kernels/score = $(LIB_bm25/kernels/simd)
 LIB_col/kernels_simd   = $(SIMD_CPU) $(COL_KERNELS) $(BITMAP_KERNELS)
 FX_bm25/kernels/simd   = $(SIMD_FX)

@@ -60,6 +60,7 @@ typedef struct SiftHybridDictPlan
 	uint32	   *fsst_rawlen;
 	bool	   *is_zstd;
 	uint32	  **code_map;		/* nparts * ncols */
+	uint32	   *map_n;			/* nparts * ncols: the codes of the part's dictionary code_map maps */
 	bool	   *map_identity;	/* nparts * ncols */
 	bool	   *col_remap_needed;	/* ncols: any pass-through part has non-identity map */
 	int			dominant;
@@ -72,6 +73,7 @@ typedef struct SiftHybridOutGran
 	bool		is_pass;
 	bool		remapped;
 	bool		key_cut;
+	bool		km_broken;		/* a key row is NaN or a variant exception: the marks cannot order the granule */
 	uint16		src_part;		/* input index when is_pass */
 	uint32		src_g;			/* input granule index when is_pass */
 	int64		epoch_id;
@@ -120,6 +122,7 @@ typedef struct SiftHybridCtx
 
 extern bool sift_compact_hybrid_parts_disjoint(const SiftPartDesc *const *at, int ngens);
 extern void sift_hybrid_row_key_bytes(const SiftHybridCtx *hx, const SiftRowBuf *rb, int r, uint8 *out, bool *cut_out);
+extern void sift_hybrid_encode_slice(SiftHybridCtx *hx, SiftRowBuf *rb, int from, int to, int64 epoch_id, SiftHybridOutGran *og);
 extern void sift_hybrid_granule_key_bounds(const SiftHybridCtx *hx, const SiftHybridIn *in, uint32 g, uint8 *lo, uint8 *hi);
 
 extern bool sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPartDesc *const *at, SiftPart *const *parts_in,
@@ -147,7 +150,7 @@ extern bool sift_hybrid_remap_pass_granule(const SiftHybridCtx *hx, int p, uint3
 extern SiftPartBuf sift_hybrid_build_dicts_section(const SiftHybridCtx *hx);
 extern char *sift_hybrid_tid_hash_single_pass(const SiftHybridCtx *hx, const SiftHybridOutGran *grans,
 											  const SiftGranuleDesc *dir, uint32 ng, uint64 nrows, uint64 *len);
-extern void *sift_hybrid_splice_preagg(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng, uint64 *len);
+extern void *sift_hybrid_splice_preagg(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng, SiftGranuleDesc *dir, uint64 *len);
 extern void *sift_hybrid_splice_marks(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng, uint64 *len);
 extern void *sift_hybrid_splice_col_stats(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng, uint64 *len);
 extern bool sift_hybrid_splice_skip_index(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,

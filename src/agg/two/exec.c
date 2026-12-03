@@ -375,11 +375,7 @@ two_rescan(CustomScanState *node)
 
 	two_reset(st);
 	foreach_ptr(PlanState, arm, list_concat_copy(st->arms, node->custom_ps))
-	{
-		if (node->ss.ps.chgParam != NULL)
-			UpdateChangedParamSet(arm, node->ss.ps.chgParam);
-		ExecReScan(arm);
-	}
+		sift_agg_rescan_child(&node->ss.ps, arm);
 }
 
 static void

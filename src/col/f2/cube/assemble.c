@@ -497,8 +497,6 @@ rebuild_affected_em(const SiftRefreshJob *job, const SiftScopeGranSource *src,
 							continue;
 						if (excl && !dual)
 							continue;
-						if (has_time && (rows.time == NULL || (rows.time_null != NULL && rows.time_null[r])))
-							continue;
 						if (!i64_in_sorted(affected, naffected, rows.member[r]))
 							continue;
 						sift_em_add_row(acc, rows.member[r], &rows, r, excl ? 1 : 0);

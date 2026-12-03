@@ -146,18 +146,20 @@ sift_maint_context(ErrorContextCallback *cb, Oid indexoid)
 	error_context_stack = cb;
 }
 
-/* An index that holds documents analyzed with other options than it now has is not left so: the ALTER INDEX fails, and the queries and inserts of its table go on */
+/*
+ * An index that holds documents analyzed with other options than it now has is not left so: the ALTER INDEX fails, and the queries and inserts of its table go on. An index without a
+ * directory (the invalid one a failed CREATE INDEX CONCURRENTLY leaves before its build wrote a block) holds none.
+ */
 static void
 check_analyzer_options(Relation index)
 {
-	SiftDirSnapshot *snap;
 	SiftAnalyzerConfig cfg;
+	uint32		hash,
+				flags;
 
-	snap = sift_dir_read(index);
 	sift_analyzer_config_from_index(index, &cfg);
-	if (sift_dir_layout_differs(snap, cfg.hash))
+	if (sift_store_meta_peek(index, &hash, &flags) && hash != cfg.hash)
 		sift_lane_alter_refuse(index, "analyzer options");
-	pfree(snap);
 }
 
 /* The reloptions of an index as the catalog holds them now (a copy), NULL when it has none */
@@ -269,11 +271,11 @@ forget_deleted_files(XactEvent event, void *arg pg_attribute_unused())
 		if (n > 0)
 		{
 			for (int i = 0; i < n; i++)
-				sift_shm_manifest_invalidate(&files[i], false);
+				sift_shm_manifest_forget(&files[i]);
 			pfree(files);
 		}
 		for (int i = 0; i < nxact_files; i++)
-			sift_shm_manifest_invalidate(&xact_files[i].loc, false);
+			sift_shm_manifest_forget(&xact_files[i].loc);
 	}
 	nxact_files = 0;
 }
@@ -297,7 +299,7 @@ forget_subxact_files(SubXactEvent event, SubTransactionId mySubid, SubTransactio
 		if (xact_files[i].subid == mySubid)
 		{
 			if (!sift_catalog_absent())
-				sift_shm_manifest_invalidate(&xact_files[i].loc, false);
+				sift_shm_manifest_forget(&xact_files[i].loc);
 		}
 		else
 			xact_files[keep++] = xact_files[i];

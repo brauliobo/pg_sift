@@ -13,6 +13,7 @@
 #include "col/f2/part/format.h"
 #include "core/hash.h"
 #include "core/limits.h"
+#include "core/span.h"
 
 bool
 sift_tier_part_eligible(const SiftPartDesc *d, int slot, int64 cutoff)
@@ -20,7 +21,7 @@ sift_tier_part_eligible(const SiftPartDesc *d, int slot, int64 cutoff)
 	return d->level == 2 && !(d->ext_flags & (SIFT_PART_EXT_REMOTE | SIFT_PART_EXT_EXPIRED)) &&
 		(d->flags & SIFT_PART_FLAG_ALL_VISIBLE) && !(d->flags & (SIFT_PART_FLAG_UNFROZEN | SIFT_PART_FLAG_PACKED_SLOT)) &&
 		d->dv_blk == InvalidBlockNumber && d->header_blk != InvalidBlockNumber &&
-		(d->flags & (slot == 0 ? SIFT_PART_FLAG_HAS_TIME0 : SIFT_PART_FLAG_HAS_TIME1)) && d->time_max[slot] < cutoff;
+		sift_part_has_time(d, slot) && d->time_max[slot] < cutoff;
 }
 
 static void
@@ -307,7 +308,7 @@ sift_tier_remote_read(const SiftTierVia *via, SiftTierRemote *r, uint64 off, uin
 				n;
 	uint64		at = off;
 
-	if (off + len > r->hdr.stream_len || off + len < off)
+	if (!sift_range_within(off, len, r->hdr.stream_len))
 		return sift_tier_fail(err, SIFT_TIER_E_ARG, "the range [%llu, +%llu) is outside the stream of %llu bytes", (unsigned long long) off, (unsigned long long) len,
 							  (unsigned long long) r->hdr.stream_len);
 	n = sift_tier_ranges_cover(r->ranges, r->hdr.nranges, off, len, &first);

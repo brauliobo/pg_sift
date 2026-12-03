@@ -15,8 +15,10 @@
 #include "miscadmin.h"
 #include "utils/snapmgr.h"
 
+#include "col/f2/check_aux.h"
 #include "col/f2/del/delvec.h"
 #include "col/f2/f2.h"
+#include "col/f2/marks.h"
 #include "col/f2/part/wide.h"
 #include "col/f2/point_dir.h"
 #include "col/f2/preagg/v2.h"
@@ -66,6 +68,8 @@ part_spec(Relation rel, const SiftPartSpec *spec, const SiftPart *part, uint16 *
 	uint16		hdr[2];
 	Size		off;
 
+	if (schema == NULL)
+		SIFT_CORRUPT(rel, "Part %llu: it has no schema.", (unsigned long long) part->hdr.part_gen);
 	if (len < sizeof(hdr))
 		SIFT_CORRUPT(rel, "Part %llu: its schema is %llu bytes.", (unsigned long long) part->hdr.part_gen, (unsigned long long) len);
 	memcpy(hdr, schema, sizeof(hdr));
@@ -78,86 +82,6 @@ part_spec(Relation rel, const SiftPartSpec *spec, const SiftPart *part, uint16 *
 	own.sort_cols = sort_cols;
 	pfree(schema);
 	return own;
-}
-
-/* The uint32s [from, from + n) of a section, as many as the buffer holds at a time */
-#define SEC_WORDS	4096
-
-static void
-read_words(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, uint64 off, uint32 n, uint32 *dst)
-{
-	sift_part_read_section_bytes(rel, part, sec, off, (uint64) n * sizeof(uint32), dst);
-}
-
-/* The pre-aggregates: the header and cubes the reader validates, then for each cube first[ngranules + 1], the number of the first cell of each granule from 0 and ascending, and the cells they count */
-static void
-check_preagg(Relation rel, const SiftPart *part)
-{
-	const SiftSecDirEntry *sec = sift_part_section(part, SEC_PREAGG);
-	const SiftPreaggPart *pp = sift_preagg_part_open(rel, part);
-	const uint64 ng = part->hdr.ngranules;
-	uint32		w[SEC_WORDS];
-
-	for (int k = 0; k < pp->hdr.ncubes; k++)
-	{
-		const SiftPreaggCubeDesc *cd = &pp->cube[k];
-		uint32		prev = 0;
-
-		for (uint64 at = 0; at < ng + 1; at += SEC_WORDS)
-		{
-			uint32		n = Min((uint64) SEC_WORDS, ng + 1 - at);
-
-			read_words(rel, part, sec, cd->gran_dir_off + at * sizeof(uint32), n, w);
-			for (uint32 i = 0; i < n; i++)
-			{
-				if ((at + i == 0 && w[i] != 0) || w[i] < prev)
-					SIFT_CORRUPT(rel, "Part %llu: the first cell of granule %llu in cube %d of the pre-aggregates is %u after %u.", (unsigned long long) part->hdr.part_gen, (unsigned long long) (at + i), k, w[i], prev);
-				prev = w[i];
-			}
-		}
-		if (cd->cells_off + (uint64) prev * sift_pag_cell_size(cd) > sec->len)
-			SIFT_CORRUPT(rel, "Part %llu: cube %d of the pre-aggregates counts %u cells and the section holds %llu bytes.", (unsigned long long) part->hdr.part_gen, k, prev, (unsigned long long) sec->len);
-	}
-}
-
-/* The point directory: for each key, the bucket ends ascend from 0 to its entries, and every entry is a row of a granule of the part */
-static void
-check_point(Relation rel, const SiftPart *part)
-{
-	const SiftPointDir *pd = sift_point_dir_open(rel, part, CurrentMemoryContext);
-	uint32		w[SEC_WORDS];
-
-	for (int k = 0; pd != NULL && k < pd->hdr.ncols; k++)
-	{
-		const SiftPointCol *c = &pd->cols[k];
-		const uint64 nb = (UINT64CONST(1) << c->log2_buckets) + 1;
-		uint32		prev = 0;
-
-		for (uint64 at = 0; at < nb; at += SEC_WORDS)
-		{
-			uint32		n = Min((uint64) SEC_WORDS, nb - at);
-
-			read_words(rel, part, &pd->sec, c->off_buckets + at * sizeof(uint32), n, w);
-			for (uint32 i = 0; i < n; i++)
-			{
-				if ((at + i == 0 && w[i] != 0) || w[i] < prev)
-					SIFT_CORRUPT(rel, "Part %llu: the buckets of key %d of its point directory do not ascend from 0.", (unsigned long long) part->hdr.part_gen, k);
-				prev = w[i];
-			}
-		}
-		if (prev != c->nentries)
-			SIFT_CORRUPT(rel, "Part %llu: the buckets of key %d of its point directory end at %u and it has %u entries.", (unsigned long long) part->hdr.part_gen, k, prev, c->nentries);
-		for (uint64 at = 0; at < c->nentries; at += SEC_WORDS)
-		{
-			uint32		n = Min((uint64) SEC_WORDS, c->nentries - at);
-
-			read_words(rel, part, &pd->sec, c->off_entries + at * sizeof(uint32), n, w);
-			for (uint32 i = 0; i < n; i++)
-				if ((w[i] >> SIFT_POINT_ROW_BITS) >= part->hdr.ngranules)
-					SIFT_CORRUPT(rel, "Part %llu: an entry of key %d of its point directory names granule %u of %u.", (unsigned long long) part->hdr.part_gen, k, w[i] >> SIFT_POINT_ROW_BITS,
-								 part->hdr.ngranules);
-		}
-	}
 }
 
 /* The dynamic JSONB subcolumns: the section decodes and covers exactly the rows and granules of the part */
@@ -179,18 +103,34 @@ check_dyn_jsonb(Relation rel, const SiftPart *part)
 						 (unsigned long long) part->hdr.nrows, (unsigned) part->hdr.ngranules);
 }
 
-static void
-check_sections(Relation rel, const SiftPartDesc *d, const SiftPart *part, uint32 part_id, const uint16 *granule_rows)
-{
-	uint64		len;
-	void	   *dicts = sift_part_read_section(rel, part, SEC_DICTS, &len);
 
-	if (dicts != NULL)
-		pfree(dicts);
-	if (sift_part_section(part, SEC_PREAGG) != NULL)
-		check_preagg(rel, part);
-	if (sift_part_section(part, SEC_POINT) != NULL)
-		check_point(rel, part);
+/*
+ * The auxiliary sections a reader trusts once their checksum matches, checked whole (col/f2/check_aux.h) and the row versions its granules need, then the skipping indexes, the delete vector and
+ * the address sections. The key marks are of the sort order of the part (spec), which its writer kept them in.
+ */
+static void
+check_sections(Relation rel, const SiftPartSpec *spec, const SiftPartDesc *d, const SiftPart *part, uint32 part_id, const uint16 *granule_rows)
+{
+	SiftKeySpec km;
+	const SiftAuxPart ap = {.ngranules = part->hdr.ngranules,.ncols = part->hdr.ncols,.km_spec = sift_f2_part_key_spec(spec, &km) ? &km : NULL,
+		.dir = part->hdr.ngranules > 0 ? sift_part_granule_dir(rel, part) : NULL};
+	const char *err;
+
+	for (int i = 0; i < part->hdr.nsec; i++)
+	{
+		uint16		tag = part->secdir[i].tag;
+		uint64		len;
+		void	   *sec;
+
+		if (!sift_aux_checked(tag))
+			continue;
+		sec = sift_part_read_section(rel, part, tag, &len);
+		if ((err = sift_aux_check(&ap, tag, sec, len)) != NULL)
+			SIFT_CORRUPT(rel, "Part %llu: section 0x%04x: %s.", (unsigned long long) d->part_gen, tag, err);
+		pfree(sec);
+	}
+	if (sift_part_section(part, SEC_VERS) == NULL && (err = sift_aux_check_absent(&ap, SEC_VERS)) != NULL)
+		SIFT_CORRUPT(rel, "Part %llu: %s.", (unsigned long long) d->part_gen, err);
 	if (sift_part_section(part, SEC_SKIP_INDEX) != NULL)
 		sift_skip_check(rel, part);
 	if (d->dv_blk != InvalidBlockNumber)
@@ -294,13 +234,14 @@ check_part(Relation rel, const SiftPartSpec *current, const SiftPartitionEntry *
 	if (have_prev && (memcmp(least, d->key_lo, SIFT_BOUND_BYTES) != 0 || memcmp(greatest, d->key_hi, SIFT_BOUND_BYTES) != 0))
 		SIFT_CORRUPT(rel, "Part %llu: its key range in the manifest is not that of its least and greatest row.", (unsigned long long) d->part_gen);
 	check_sketches(rel, spec, part, d);
-	check_sections(rel, d, part, (uint32) e->part_id, granule_rows);
+	check_sections(rel, spec, d, part, (uint32) e->part_id, granule_rows);
 }
 
 char *
 sift_f2_check_keys(Relation rel)
 {
-	const SiftPartSpec *spec = rel->rd_rel->relkind == RELKIND_INDEX ? &sift_f2_rel(rel)->spec : &sift_f2_store_open(rel)->spec;
+	const bool	is_index = rel->rd_rel->relkind == RELKIND_INDEX;
+	const SiftPartSpec *spec = is_index ? &sift_f2_rel(rel)->spec : &sift_f2_store_open(rel)->spec;
 	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
 	MemoryContext part_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 check part");
 	uint64		parts = 0,

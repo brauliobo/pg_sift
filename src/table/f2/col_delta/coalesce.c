@@ -16,9 +16,10 @@
 static SiftColDeltaCol
 col_of(const SiftColDeltaPatch *p)
 {
-	SiftColDeltaCol c = {.attnum = p->attnum,.kind = SIFT_CDCOL_KIND(p->flags)};
+	SiftColDeltaCol c = {.attnum = p->attnum,.kind = SIFT_CDCOL_KIND(p->flags),.key_absent = (p->flags & SIFT_CDCOL_KEY_ABSENT) != 0};
 
 	c.cell.isnull = (p->flags & SIFT_CDCOL_IS_NULL) != 0;
+	c.cell.tag = p->tag;
 	if (c.cell.isnull)
 		return c;
 	if (c.kind == SIFT_CELL_INT)

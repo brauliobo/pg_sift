@@ -85,7 +85,7 @@ bulk_pack(Relation rel, SiftF2Store *store, SiftTblBulkState *b, SiftTxnStage *s
 		slot->tts_tid = tid;
 		slot->tts_tableOid = RelationGetRelid(rel);
 	}
-	sift_stage_add_batch(rel, st, n, b->keys, b->tids, xid, cid, b->cells, (const SiftCell *const *) b->elem);
+	sift_stage_add_batch(rel, st, n, b->keys, b->tids, sift_stage_by(xid, cid), b->cells, (const SiftCell *const *) b->elem);
 	MemoryContextReset(b->batch_cx);
 	SIFT_F2_GATE(SIFT_F2_GATE_BULK_INSERT);
 	CHECK_FOR_INTERRUPTS();

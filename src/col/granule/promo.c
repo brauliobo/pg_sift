@@ -519,15 +519,47 @@ sift_promo_zone(const SiftColPromo *pm, const SiftColIn *col, int n, SiftZone *z
 	z->flags |= SIFT_ZONE_PROMO | ((uint32) pm->kind << 8) | ((uint32) pm->param << 12) | ((uint32) pm->flags << 16);
 }
 
+/* A type a chunk may be promoted to, with a parameter its texts fit SIFT_PROMO_ARENA_ROW in */
+static bool
+promo_valid(const SiftColPromo *pm)
+{
+	switch (pm->kind)
+	{
+		case SIFT_PROMO_NUM64:
+			return pm->param >= 1 && pm->param <= 9;
+		case SIFT_PROMO_TIMESTAMPTZ:
+			return pm->param == 0 || pm->param == 3 || pm->param == 6;
+		case SIFT_PROMO_BOOL:
+		case SIFT_PROMO_INT64:
+		case SIFT_PROMO_DATE:
+		case SIFT_PROMO_FLOAT64:
+		case SIFT_PROMO_PREFIX_INT:
+			return true;
+		default:
+			return false;
+	}
+}
+
 bool
 sift_promo_literal(uint32 zone_flags, const char *s, uint32 len, int64 *v)
 {
 	SiftColPromo pm = {.kind = SIFT_ZONE_PROMO_KIND(zone_flags),.param = SIFT_ZONE_PROMO_PARAM(zone_flags),.flags = SIFT_ZONE_PROMO_FLAGS(zone_flags)};
 	char		back[SIFT_PROMO_FMT_MAX];
 
-	if (len == 0 || len >= SIFT_PROMO_FMT_MAX || !promo_value(&pm, s, len, v))
+	if (len == 0 || len >= SIFT_PROMO_FMT_MAX || !promo_valid(&pm) || !promo_value(&pm, s, len, v))
 		return false;
 	return format_value(&pm, *v, back) == len && memcmp(back, s, len) == 0;
+}
+
+/* The texts a promoted chunk holds apart: their ranks ascending among the nn values, their offsets ascending up to the bytes there are */
+static void
+check_texts(const uint16 *xrank, const uint32 *xoff, uint32 nx, int nn, uint64 bytes)
+{
+	for (uint32 i = 0; i < nx; i++)
+		if (xrank[i] >= nn || (i > 0 && xrank[i] <= xrank[i - 1]) || xoff[i] > xoff[i + 1])
+			SIFT_FAIL_CORRUPT("sift: the texts of a promoted chunk are out of order");
+	if (xoff[nx] > bytes)
+		SIFT_FAIL_CORRUPT("sift: the texts of a promoted chunk do not fit it");
 }
 
 void
@@ -555,6 +587,8 @@ sift_promo_strs(const SiftChunk *c, int k0, int k1, const char **p, uint32 *len)
 	memcpy(&pm, b, sizeof(pm));
 	memcpy(hdr, b + sizeof(pm), 8);
 	nx = hdr[0];
+	if (!promo_valid(&pm))
+		SIFT_FAIL_CORRUPT("sift: a promoted chunk has type %u (%u)", pm.kind, pm.param);
 	if (nx > (uint32) c->nnonnull)
 		SIFT_FAIL_CORRUPT("sift: a promoted chunk holds %u texts for %d rows", nx, c->nnonnull);
 	b += sizeof(pm) + 8;
@@ -564,12 +598,13 @@ sift_promo_strs(const SiftChunk *c, int k0, int k1, const char **p, uint32 *len)
 	b += MAXALIGN((uint64) nx * 2);
 	xoff = (const uint32 *) b;
 	b += MAXALIGN(((uint64) nx + 1) * 4);
-	if (b > end || (nx > 0 && xoff[nx] > (uint64) (end - b)))
+	if (b > end)
 		SIFT_FAIL_CORRUPT("sift: the texts of a promoted chunk do not fit it");
+	check_texts(xrank, xoff, nx, c->nnonnull, (uint64) (end - b));
 	xbytes = b;
 	b += MAXALIGN((uint64) xoff[nx]);
-	if (b > end || pm.kind == SIFT_PROMO_NONE || pm.kind > SIFT_PROMO_PREFIX_INT)
-		SIFT_FAIL_CORRUPT("sift: a promoted chunk has type %u", pm.kind);
+	if (b > end)
+		SIFT_FAIL_CORRUPT("sift: the texts of a promoted chunk do not fit it");
 	nt = c->nnonnull - nx;
 	iref.enc = (uint16) hdr[1];
 	iref.nnonnull = nt;

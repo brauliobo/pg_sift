@@ -212,7 +212,7 @@ sift_f2_store_part_phys(const SiftF2Store *store, const SiftF2ColMap *map, Memor
 		return NULL;
 	phys = MemoryContextAlloc(cx, sizeof(int16) * store->ncols);
 	for (int leaf = 0; leaf < store->ncols; leaf++)
-		phys[leaf] = map->mode[leaf] == SIFT_CMAP_DIRECT ? map->phys_col[leaf] : -1;
+		phys[leaf] = sift_cmap_direct_col(map, leaf);
 	return phys;
 }
 
@@ -457,7 +457,7 @@ sift_f2_store_zones_exclude(Relation rel, const SiftF2Store *store, struct SiftF
 	for (int k = 0; k < npreds; k++)
 	{
 		const int	col = preds[k].col,
-					leaf = map == NULL ? col : map->mode[col] == SIFT_CMAP_DIRECT ? map->phys_col[col] : -1;
+					leaf = sift_cmap_direct_col(map, col);
 		const SiftZone *zones = leaf >= 0 ? sift_f2_pin_zones(rel, pin, leaf) : NULL;
 
 		if (zones != NULL && sift_f2_zone_verdict(&store->schema->cols[col], &preds[k], &zones[g], pin->gdir[g].nrows, sift_f2_exc_blocks_pred(rel, pin, pin->part, &store->schema->cols[col], &preds[k], exc, nexc, g, leaf), psets != NULL ? &psets[k] : NULL) == Z_NONE)

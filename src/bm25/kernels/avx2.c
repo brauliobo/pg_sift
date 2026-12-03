@@ -341,7 +341,7 @@ sift_kern_attr_mask_avx2(uint64 *mask, const uint8 *row, int width, int nslots, 
 			uint32		m;
 
 			if (c->table)
-				ok = _mm256_xor_si256(_mm256_cmpeq_epi32(_mm256_and_si256(_mm256_i32gather_epi32((const int *) c->table, code, 1), _mm256_set1_epi32(0xFF)), _mm256_setzero_si256()),
+				ok = _mm256_xor_si256(_mm256_cmpeq_epi32(_mm256_and_si256(_mm256_i32gather_epi32((const int *) c->table, _mm256_min_epu32(code, unk), 1), _mm256_set1_epi32(0xFF)), _mm256_setzero_si256()),
 									  _mm256_set1_epi32(-1));
 			else
 			{

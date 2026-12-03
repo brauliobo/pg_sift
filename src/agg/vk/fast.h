@@ -18,6 +18,6 @@ typedef struct FastShape
 } FastShape;
 
 /* False when the job needs the kernels that run the program; job->gran may be NULL (the counts of nullable columns are then not taken from the rows) */
-extern bool fast_shape(const SiftVkJob *job, FastShape *fs);
+extern bool fast_shape(const SiftVkJob *job, uint32_t shared_bytes, FastShape *fs);
 
 #endif

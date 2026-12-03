@@ -240,6 +240,13 @@ check_policy(void)
 
 		SIFT_CHECK(err && strcmp(err, invalid[i].error) == 0);
 	}
+	/* an entry names its column as a list of names does: in double quotes as written ("" a quote) */
+	SIFT_CHECK(sift_cc_policy_for_column("auto; \"Mixed Case\"=none", "Mixed Case", &pol) == NULL && pol.mode == SIFT_CCM_NONE);
+	SIFT_CHECK(sift_cc_policy_for_column("auto; \"a\"\"b\" = lz4", "a\"b", &pol) == NULL && pol.alg == SIFT_CC_ALG_LZ4);
+	SIFT_CHECK(sift_cc_policy_for_column("auto; \"Mixed Case\"=none", "mixed case", &pol) == NULL && pol.mode == SIFT_CCM_AUTO);
+	SIFT_CHECK(sift_cc_policy_for_column("auto; \"a\"=none", "\"a\"", &pol) == NULL && pol.mode == SIFT_CCM_AUTO);
+	SIFT_CHECK(sift_cc_policy_validate_list("auto; \"Mixed Case\"=zstd:3") == NULL);
+	SIFT_CHECK(sift_cc_policy_validate_list("id:zstd") != NULL);
 	initStringInfo(&a);
 	initStringInfo(&b);
 	encode(&a, SIFT_CC_INT, keys, lengthof(keys), NULL, "");
@@ -359,6 +366,30 @@ check_delta_wrap(void)
 	free(keys);
 }
 
+/* A wrap node whose compressed length is near UINT32_MAX is truncated, not rounded to a length that fits */
+static void
+check_wrap_len_overflow(void)
+{
+	static const uint32 lens[] = {UINT32_MAX, UINT32_MAX - 6, UINT32_MAX - 7};
+
+	for (size_t i = 0; i < lengthof(lens); i++)
+	{
+		int64		keys[ROWS + SIFT_COL_PAD / sizeof(int64)] = {0};
+		StringInfoData out;
+		Blob		b;
+
+		fill(LOWCARD, keys);
+		initStringInfo(&out);
+		encode(&out, SIFT_CC_INT, keys, ROWS, NULL, "for+zstd");
+		SIFT_CHECK((uint8) out.data[24] == SIFT_CCN_WRAP);
+		memcpy(out.data + 32, &lens[i], 4);
+		b = (Blob) {(const uint8 *) out.data, out.len, false};
+		SIFT_CHECK(!pgshim_try(open_damaged, &b));
+		SIFT_CHECKF(strcmp(pgshim_errmsg, "invalid column chunk: node is truncated") == 0, "len %u: %s", lens[i], pgshim_errmsg);
+		pfree(out.data);
+	}
+}
+
 int
 main(void)
 {
@@ -369,5 +400,6 @@ main(void)
 	check_policy();
 	check_damage();
 	check_delta_wrap();
+	check_wrap_len_overflow();
 	return sift_check_summary();
 }

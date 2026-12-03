@@ -166,16 +166,16 @@ $$;
 SELECT name, label(q) AS plan, same(q) AS same_rows FROM forms ORDER BY name COLLATE "C";
                    name                   |    plan     | same_rows 
 ------------------------------------------+-------------+-----------
- EXISTS                                   | normal plan | t
- IN, a key nobody has                     | normal plan | t
+ EXISTS                                   | scope read  | t
+ IN, a key nobody has                     | scope read  | t
  IN, a list                               | normal plan | t
- IN, one key                              | normal plan | t
- IN, the group with the bytes that differ | normal plan | t
- IN, the key with the empty account       | normal plan | t
+ IN, one key                              | scope read  | t
+ IN, the group with the bytes that differ | scope read  | t
+ IN, the key with the empty account       | scope read  | t
  every fact with a pair                   | normal plan | t
  group by the key, every key              | scope read  | t
  integer key, text member                 | normal plan | t
- join, a row for each pair                | normal plan | t
+ join, a row for each pair                | scope read  | t
  uuid member and key                      | normal plan | t
  uuid member and key, group by the key    | scope read  | t
  varchar facts                            | normal plan | t

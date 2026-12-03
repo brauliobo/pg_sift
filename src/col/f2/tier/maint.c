@@ -63,6 +63,26 @@ partitions(Relation rel)
 	return sift_manifest_read_range(rel, NULL, NULL);
 }
 
+/* fn on each partition of all while it returns true, each in a context of its own that the next one does not inherit */
+static bool
+each_partition(const SiftManifestRead *all, bool (*fn) (void *arg, const SiftPartitionEntry *e), void *arg)
+{
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift tier partition");
+	MemoryContext old = CurrentMemoryContext;
+	bool		go = true;
+
+	for (int i = 0; i < all->n && go; i++)
+	{
+		MemoryContextSwitchTo(cx);
+		go = fn(arg, &all->entries[i]);
+		MemoryContextSwitchTo(old);
+		MemoryContextReset(cx);
+		CHECK_FOR_INTERRUPTS();
+	}
+	MemoryContextDelete(cx);
+	return go;
+}
+
 static SiftPartitionEntry *
 entry_locked(Relation rel, const SiftPartitionEntry *e, SiftManifestRead *mr)
 {
@@ -156,33 +176,40 @@ ttl_cut(const Step *s, int slot, int64 cutoff, const SiftPartitionEntry *listed)
 		(void) sift_partition_cut_online(s->rel, e->part_id, e->key_lo, gens, ncut, &s->store->spec, (SiftCompactCut) {.slot = slot,.at = cutoff}, s->horizon, &res);
 }
 
-static void
-ttl_partition(const Step *s, int slot, int64 cutoff, const SiftPartitionEntry *listed)
+typedef struct TtlRun
 {
+	const Step *s;
+	int			slot;
+	int64		cutoff;
+} TtlRun;
+
+static bool
+ttl_partition(void *arg, const SiftPartitionEntry *listed)
+{
+	const TtlRun *r = arg;
 	SiftManifestRead mr;
 	SiftPartitionEntry *e;
 
-	ttl_cut(s, slot, cutoff, listed);
-	if (!sift_tier_lock_compaction(s->rel, listed->part_id))
-		return;
-	sift_tier_lock_part(s->rel, listed->part_id);
-	e = entry_locked(s->rel, listed, &mr);
+	ttl_cut(r->s, r->slot, r->cutoff, listed);
+	if (!sift_tier_lock_compaction(r->s->rel, listed->part_id))
+		return true;
+	sift_tier_lock_part(r->s->rel, listed->part_id);
+	e = entry_locked(r->s->rel, listed, &mr);
 	if (e != NULL)
-		ttl_commit(s, slot, cutoff, e);
-	sift_tier_unlock_part(s->rel, listed->part_id);
-	sift_tier_unlock_compaction(s->rel, listed->part_id);
+		ttl_commit(r->s, r->slot, r->cutoff, e);
+	sift_tier_unlock_part(r->s->rel, listed->part_id);
+	sift_tier_unlock_compaction(r->s->rel, listed->part_id);
+	return true;
 }
 
 static void
 ttl_step(const Step *s, int slot, int64 cutoff)
 {
 	SiftManifestRead all = partitions(s->rel);
+	TtlRun		r = {s, slot, cutoff};
 
-	for (int i = 0; i < all.n; i++)
-	{
-		ttl_partition(s, slot, cutoff, &all.entries[i]);
-		CHECK_FOR_INTERRUPTS();
-	}
+	(void) each_partition(&all, ttl_partition, &r);
+	pfree(all.entries);
 }
 
 void
@@ -403,7 +430,10 @@ tier_partition(const Step *s, const TierRun *t, const SiftPartitionEntry *listed
 
 		cap = Min(*budget, np);
 		if (cap <= 0)
+		{
+			pfree(parts);
 			return true;
+		}
 		/* check-memory: allow bounded by SIFT_TIER_BATCH_MAX */
 		uploaded = palloc((Size) cap * sizeof(*uploaded));
 		/* check-memory: allow bounded by SIFT_TIER_BATCH_MAX */
@@ -424,6 +454,7 @@ tier_partition(const Step *s, const TierRun *t, const SiftPartitionEntry *listed
 		commit_tiered(s, &e, uploaded, refs, n);
 		pfree(uploaded);
 		pfree(refs);
+		pfree(parts);
 	}
 	return !failed;
 }
@@ -442,11 +473,16 @@ delete_due(const Step *s)
 	if (nd > 0)
 	{
 		SiftManifestRead all = partitions(s->rel);
-		SiftManifestEdit edit = {.part_id = all.entries[0].part_id,.key_lo = all.entries[0].key_lo,.drop_tier_gens = due,.ndrop_tier = nd};
 
-		sift_tier_lock_part(s->rel, edit.part_id);
-		sift_manifest_commit(s->rel, &edit);
-		sift_tier_unlock_part(s->rel, edit.part_id);
+		if (all.n > 0)
+		{
+			SiftManifestEdit edit = {.part_id = all.entries[0].part_id,.key_lo = all.entries[0].key_lo,.drop_tier_gens = due,.ndrop_tier = nd};
+
+			sift_tier_lock_part(s->rel, edit.part_id);
+			sift_manifest_commit(s->rel, &edit);
+			sift_tier_unlock_part(s->rel, edit.part_id);
+		}
+		pfree(all.entries);
 	}
 	pfree(due);
 }
@@ -530,13 +566,30 @@ tier_backlog_estimate(Relation rel, const SiftManifestRead *all, int slot, int64
 	return cand > (uint64) ntiered ? cand - (uint64) ntiered : 0;
 }
 
+typedef struct TierPass
+{
+	const Step *s;
+	const TierRun *t;
+	int			budget;
+	bool		failed;
+} TierPass;
+
+static bool
+tier_next(void *arg, const SiftPartitionEntry *e)
+{
+	TierPass   *p = arg;
+
+	p->failed = !tier_partition(p->s, p->t, e, &p->budget);
+	return !p->failed && p->budget > 0;
+}
+
 static void
 tier_step(const Step *s, const SiftTierPolicy *pol, int slot)
 {
 	TierRun		t = {.pol = *pol,.slot = slot};
 	SiftTierErr err = {0};
 	SiftManifestRead all;
-	int			budget;
+	TierPass	pass = {s, &t};
 	SiftF2Store *store = sift_f2_store_open(s->rel);
 
 	if (policy_of_other_db(pol))
@@ -555,14 +608,11 @@ tier_step(const Step *s, const SiftTierPolicy *pol, int slot)
 	t.cutoff = sift_tier_cutoff(store, slot, s->now, pol->move_after_us);
 	delete_due(s);
 	all = partitions(s->rel);
-	budget = sift_tier_batch_size(tier_backlog_estimate(s->rel, &all, slot, t.cutoff));
-	for (int i = 0; i < all.n && budget > 0; i++)
-	{
-		if (!tier_partition(s, &t, &all.entries[i], &budget))
-			return;
-		CHECK_FOR_INTERRUPTS();
-	}
-	sweep(s, &t);
+	pass.budget = sift_tier_batch_size(tier_backlog_estimate(s->rel, &all, slot, t.cutoff));
+	(void) each_partition(&all, tier_next, &pass);
+	pfree(all.entries);
+	if (!pass.failed)
+		sweep(s, &t);
 }
 
 void

@@ -9,7 +9,6 @@
 #include "col/f2/aux_budget.h"
 #include "col/f2/compact/hybrid.h"
 #include "col/f2/marks.h"
-#include "col/f2/point_dir.h"
 #include "col/f2/stats.h"
 #include "col/granule/int.h"
 #include "col/granule/part/int.h"
@@ -296,8 +295,41 @@ splice_pass_preagg_gran(const SiftHybridCtx *hx, const SiftHybridOutGran *og, in
 	}
 }
 
+/* The cells of cube k of a re-encoded granule, from its one-granule section, appended with their sets */
+static void
+splice_rew_preagg_gran(const SiftHybridOutGran *og, int k, SiftPartBuf *cells, SiftPartBuf *dist)
+{
+	const char *sec = og->rew_pa_sec;
+	const SiftPreaggSecHdr *hdr = (const SiftPreaggSecHdr *) sec;
+	const SiftPreaggCubeDesc *cd = (const SiftPreaggCubeDesc *) (sec + hdr->cubes_off) + k;
+	const uint32 *pf = (const uint32 *) (sec + cd->gran_dir_off);
+	const uint32 csize = sift_pag_cell_size(cd);
+	const uint32 nd = sift_pag_cell_ndist(cd);
+
+	for (uint32 i = pf[0]; i < pf[1]; i++)
+	{
+		SiftPreaggDistRef *ref;
+
+		sift_part_buf_append(cells, sec + cd->cells_off + (uint64) i * csize, csize);
+		ref = (SiftPreaggDistRef *) (cells->data + cells->len - nd * sizeof(SiftPreaggDistRef));
+		for (uint32 d = 0; d < nd; d++)
+		{
+			uint32		off = ref[d].off;
+
+			if (ref[d].len == 0)
+				continue;
+			ref[d].off = (uint32) dist->len;
+			sift_part_buf_append(dist, sec + hdr->dist_off + off, ref[d].len);
+		}
+	}
+}
+
+/*
+ * The pre-aggregates of the output part: the cells of each granule passed through or re-encoded, under the budget and the offsets of sift_preagg_v2_join. A cube a granule does not
+ * fit keeps none of its cells and the granule is flagged SIFT_GDESC_PREAGG_SKIP in dir; the cells of the dominant part's granules were budgeted when it was written.
+ */
 void *
-sift_hybrid_splice_preagg(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng, uint64 *len)
+sift_hybrid_splice_preagg(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng, SiftGranuleDesc *dir, uint64 *len)
 {
 	int			ncubes = hx->pa_plan.ncubes;
 	SiftPreaggCubeDesc cube[SIFT_PREAGG_MAX_CUBES];
@@ -305,6 +337,7 @@ sift_hybrid_splice_preagg(const SiftHybridCtx *hx, const SiftHybridOutGran *gran
 				dist = {0};
 	uint32	   *first[SIFT_PREAGG_MAX_CUBES] = {0};
 	uint32		flags = 0;
+	SiftPreaggBudget budget = {.slack = hx->slack};
 	void	   *out;
 
 	for (int k = 0; k < ncubes; k++)
@@ -318,56 +351,43 @@ sift_hybrid_splice_preagg(const SiftHybridCtx *hx, const SiftHybridOutGran *gran
 	for (uint32 g = 0; g < ng; g++)
 	{
 		const SiftHybridOutGran *og = &grans[g];
+		const SiftPreaggSecHdr *rh = (const SiftPreaggSecHdr *) og->rew_pa_sec;
+		const SiftPreaggCubeDesc *rcd = rh != NULL ? (const SiftPreaggCubeDesc *) ((const char *) rh + rh->cubes_off) : NULL;
+		const bool	budgeted = !(og->is_pass && og->src_part == hx->dp.dominant);
 
-		if (og->is_pass)
+		budget.data += dir[g].data_len;
+		flags |= og->is_pass ? hx->in[og->src_part].pp->hdr.flags : rh != NULL ? rh->flags : 0;
+		for (int k = 0; k < ncubes; k++)
 		{
-			const SiftPreaggPart *pp = hx->in[og->src_part].pp;
+			const uint32 csize = sift_pag_cell_size(&cube[k]);
+			const uint64 at = cells[k].len,
+						dat = dist.len;
+			const bool	elements = (cube[k].flags & SIFT_PCUBE_ELEMENTS) != 0;
+			uint64		bytes;
 
-			flags |= pp->hdr.flags;
-			for (int k = 0; k < ncubes; k++)
+			first[k][g] = (uint32) (at / csize);
+			if (og->is_pass)
 			{
-				cube[k].flags |= pp->cube[k].flags;
-				first[k][g] = (uint32) (cells[k].len / sift_pag_cell_size(&cube[k]));
+				cube[k].flags |= hx->in[og->src_part].pp->cube[k].flags;
 				splice_pass_preagg_gran(hx, og, k, &cells[k], &dist);
 			}
-		}
-		else if (og->rew_pa_sec == NULL)
-		{
-			for (int k = 0; k < ncubes; k++)
-				first[k][g] = (uint32) (cells[k].len / sift_pag_cell_size(&cube[k]));
-		}
-		else
-		{
-			const char *sec = og->rew_pa_sec;
-			const SiftPreaggSecHdr *hdr = (const SiftPreaggSecHdr *) sec;
-			const SiftPreaggCubeDesc *cd = (const SiftPreaggCubeDesc *) (sec + hdr->cubes_off);
-
-			flags |= hdr->flags;
-			for (int k = 0; k < ncubes; k++)
+			else if (rcd != NULL)
 			{
-				const uint32 *pf = (const uint32 *) (sec + cd[k].gran_dir_off);
-				const uint32 csize = sift_pag_cell_size(&cd[k]);
-
-				cube[k].flags |= cd[k].flags;
-				first[k][g] = (uint32) (cells[k].len / csize);
-				for (uint32 i = pf[0]; i < pf[1]; i++)
-				{
-					uint32		nd = sift_pag_cell_ndist(&cd[k]);
-					SiftPreaggDistRef *ref;
-
-					sift_part_buf_append(&cells[k], sec + cd[k].cells_off + (uint64) i * csize, csize);
-					ref = (SiftPreaggDistRef *) (cells[k].data + cells[k].len - nd * sizeof(SiftPreaggDistRef));
-					for (uint32 d = 0; d < nd; d++)
-					{
-						uint32		off = ref[d].off;
-
-						if (ref[d].len == 0)
-							continue;
-						ref[d].off = (uint32) dist.len;
-						sift_part_buf_append(&dist, sec + hdr->dist_off + off, ref[d].len);
-					}
-				}
+				cube[k].flags |= rcd[k].flags;
+				splice_rew_preagg_gran(og, k, &cells[k], &dist);
 			}
+			bytes = cells[k].len - at + dist.len - dat;
+			if (bytes == 0)
+				continue;
+			if (!sift_preagg_v2_cells_fit(ncubes, ng, cells, &dist, cells[k].len / csize) ||
+				(budgeted && !((hx->pa_plan.exempt >> k) & 1) && !sift_preagg_v2_fits(&budget, elements, bytes)))
+			{
+				cells[k].len = at;
+				dist.len = dat;
+				dir[g].flags |= SIFT_GDESC_PREAGG_SKIP;
+			}
+			else
+				budget.used[elements] += bytes;
 		}
 	}
 	for (int k = 0; k < ncubes; k++)
@@ -389,8 +409,15 @@ sift_hybrid_splice_marks(const SiftHybridCtx *hx, const SiftHybridOutGran *grans
 	SiftKeyMarksHdr h = {.magic = SIFT_KEY_MARKS_MAGIC,.version = SIFT_KEY_MARKS_VERSION,.nkey_cols = hx->km_spec.ncols,
 		.key_bytes = kb,.ngranules = ng,.flags = SIFT_KEY_MARKS_HAS_HI | SIFT_KEY_MARKS_EXACT};
 	uint64		total = sizeof(h) + (uint64) ng * kb * 2;
-	uint8	   *out = palloc(total);
+	uint8	   *out;
+	SiftKeyMarks km;
 
+	if (ng < 2)
+		return NULL;
+	for (uint32 g = 0; g < ng; g++)
+		if (grans[g].km_broken)
+			return NULL;
+	out = palloc(total);
 	for (uint32 g = 0; g < ng; g++)
 	{
 		if (grans[g].is_pass ? !hx->in[grans[g].src_part].km.exact : grans[g].key_cut)
@@ -399,6 +426,11 @@ sift_hybrid_splice_marks(const SiftHybridCtx *hx, const SiftHybridOutGran *grans
 		memcpy(out + sizeof(h) + (Size) g * kb * 2 + kb, grans[g].key_hi, kb);
 	}
 	memcpy(out, &h, sizeof(h));
+	if (sift_key_marks_open(out, total, &hx->km_spec, ng, &km) != NULL || sift_key_marks_check(&km) != NULL)
+	{
+		pfree(out);
+		return NULL;
+	}
 	*len = total;
 	return out;
 }
@@ -474,13 +506,101 @@ sift_hybrid_splice_col_stats(const SiftHybridCtx *hx, const SiftHybridOutGran *g
 	return out;
 }
 
+/* The entry of a part that stands for entry dd of the dominant part: a dictionary bitset is remapped to the union dictionary, a filter tells its blocks by its bytes */
+static const SiftSkipColDesc *
+pass_skip_desc(const SiftHybridIn *in, const SiftSkipColDesc *dd)
+{
+	const SiftSkipIndexHeader *ph = (const SiftSkipIndexHeader *) in->skip_blob;
+	const SiftSkipColDesc *pds;
+
+	if (ph == NULL || in->skip_len < sizeof(*ph) || ph->magic != SIFT_SKIP_MAGIC || ph->version != SIFT_SKIP_VERSION ||
+		ph->ngranules != in->ngranules || !sift_range_within(sizeof(*ph), (uint64) ph->nentries * sizeof(SiftSkipColDesc), in->skip_len))
+		return NULL;
+	pds = (const SiftSkipColDesc *) ((const char *) in->skip_blob + sizeof(*ph));
+	for (uint32 e = 0; e < ph->nentries; e++)
+		if (pds[e].col == dd->col && pds[e].kind == dd->kind &&
+			(dd->kind == SIFT_SKIP_DICT_BITSET || sift_skip_param_joins(dd->kind, pds[e].param, dd->param)))
+			return &pds[e];
+	return NULL;
+}
+
+/* A bitset of the codes of part p's dictionary of col as nwords words of the codes of the union dictionary */
+static void
+remap_dict_bits(const SiftHybridCtx *hx, int p, int col, const uint8 *pay, uint32 len, uint16 nwords, SiftPartBuf *data)
+{
+	const SiftHybridDictPlan *dp = &hx->dp;
+	const uint32 *map = dp->code_map[p * dp->ncols + col];
+	const uint32 map_n = dp->map_n[p * dp->ncols + col];
+	uint64		words[SIFT_SKIP_DICT_MAX / 64] = {0};
+
+	for (uint32 w = 0; w < len / 8; w++)
+	{
+		uint64		bits;
+
+		memcpy(&bits, pay + (uint64) w * 8, 8);
+		for (; bits != 0; bits &= bits - 1)
+		{
+			uint32		code = w * 64 + (uint32) __builtin_ctzll(bits);
+			uint32		to;
+
+			if (map == NULL || code >= map_n)
+				SIFT_SEG_CORRUPT(hx->rel, hx->in[p].part->hdr.part_gen, "A dictionary bitset of the skipping indexes holds a code the dictionary of the part does not.");
+			to = map[code];
+			words[to >> 6] |= UINT64CONST(1) << (to & 63);
+		}
+	}
+	sift_part_buf_append(data, words, (uint64) nwords * 8);
+}
+
+/* The payload of a granule passed through in entry pd of its part, appended to data as the output part reads it; its flag */
+static uint8
+pass_skip_payload(const SiftHybridCtx *hx, const SiftHybridOutGran *og, const SiftSkipColDesc *pd, uint16 param, SiftPartBuf *data)
+{
+	const SiftHybridIn *in = &hx->in[og->src_part];
+	const char *psec = in->skip_blob;
+	const uint32 png = in->ngranules;
+	const uint32 *goff;
+	uint8		flag;
+	uint32		glen;
+
+	if (!sift_range_within(pd->meta_off, ((uint64) png + 1) * sizeof(uint32) + png, in->skip_len))
+		SIFT_SEG_CORRUPT(hx->rel, in->part->hdr.part_gen, "An entry of the skipping indexes lies outside its section.");
+	goff = (const uint32 *) (psec + pd->meta_off);
+	flag = ((const uint8 *) (goff + png + 1))[og->src_g];
+	if (flag != SIFT_SKIP_GRAN_PRESENT)
+		return flag;
+	if (goff[og->src_g + 1] < goff[og->src_g] ||
+		!sift_range_within((uint64) pd->data_off + goff[og->src_g], goff[og->src_g + 1] - goff[og->src_g], in->skip_len))
+		SIFT_SEG_CORRUPT(hx->rel, in->part->hdr.part_gen, "A payload of the skipping indexes lies outside its section.");
+	glen = goff[og->src_g + 1] - goff[og->src_g];
+	if (pd->kind == SIFT_SKIP_DICT_BITSET)
+		remap_dict_bits(hx, og->src_part, pd->col, (const uint8 *) psec + pd->data_off + goff[og->src_g], glen, param, data);
+	else
+		sift_part_buf_append(data, psec + pd->data_off + goff[og->src_g], glen);
+	return SIFT_SKIP_GRAN_PRESENT;
+}
+
+/* The param of entry dd in the output part: a dictionary bitset has a word for every 64 codes of the union dictionary; false when the output keeps no such entry */
+static bool
+out_skip_param(const SiftHybridCtx *hx, const SiftSkipColDesc *dd, uint16 *param)
+{
+	const SiftDictEnc *d;
+
+	*param = dd->param;
+	if (dd->kind != SIFT_SKIP_DICT_BITSET)
+		return true;
+	d = dd->col < hx->spec->ncols ? hx->dp.dicts[dd->col] : NULL;
+	if (d == NULL || d->n > SIFT_SKIP_DICT_MAX)
+		return false;
+	*param = (uint16) ((d->n + 63) / 64);
+	return true;
+}
+
 bool
 sift_hybrid_splice_skip_index(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng, const SiftAuxBudget *aux, SiftPartBuf *out)
 {
-	int			dom = hx->dp.dominant;
-	const char *dsec = hx->in[dom].skip_blob;
-	uint64		dlen = hx->in[dom].skip_len;
-	const SiftSkipIndexHeader *dh;
+	const SiftHybridIn *din = &hx->in[hx->dp.dominant];
+	const SiftSkipIndexHeader *dh = (const SiftSkipIndexHeader *) din->skip_blob;
 	const SiftSkipColDesc *dd;
 	uint32		nkeys;
 	uint64		off_max,
@@ -497,12 +617,10 @@ sift_hybrid_splice_skip_index(const SiftHybridCtx *hx, const SiftHybridOutGran *
 	uint8	   *flags;
 	int			kept = 0;
 
-	if (dsec == NULL || dlen < sizeof(*dh))
+	if (dh == NULL || din->skip_len < sizeof(*dh) || dh->magic != SIFT_SKIP_MAGIC || dh->version != SIFT_SKIP_VERSION ||
+		dh->ngranules != din->ngranules || dh->nentries == 0)
 		return false;
-	dh = (const SiftSkipIndexHeader *) dsec;
-	if (dh->magic != SIFT_SKIP_MAGIC || dh->version != SIFT_SKIP_VERSION || dh->ngranules != hx->in[dom].ngranules || dh->nentries == 0)
-		return false;
-	dd = (const SiftSkipColDesc *) (dsec + sizeof(*dh));
+	dd = (const SiftSkipColDesc *) ((const char *) din->skip_blob + sizeof(*dh));
 	nkeys = dh->nentries;
 	off_max = (uint64) sift_limit(skip_off_max, SIFT_SKIP_MAX_OFF);
 	budget = aux != NULL ? sift_aux_skip_budget(aux) : PG_UINT32_MAX;
@@ -516,13 +634,15 @@ sift_hybrid_splice_skip_index(const SiftHybridCtx *hx, const SiftHybridOutGran *
 	for (uint32 k = 0; k < nkeys; k++)
 	{
 		SiftPartBuf data = {0};
-		uint64		total = 0,
-					limit;
+		uint64		limit;
 		uint8		dflags = dd[k].flags;
+		uint16		param;
 		bool		is_exp;
 		bool		fit = true;
 
-		if (hx->spec != NULL && hx->spec->skip_decl != NULL && dd[k].col < hx->spec->ncols)
+		if (!out_skip_param(hx, &dd[k], &param))
+			continue;
+		if (hx->spec->skip_decl != NULL && dd[k].col < hx->spec->ncols)
 		{
 			uint8		decl = hx->spec->skip_decl[dd[k].col];
 
@@ -547,55 +667,16 @@ sift_hybrid_splice_skip_index(const SiftHybridCtx *hx, const SiftHybridOutGran *
 		for (uint32 g = 0; g < ng && fit; g++)
 		{
 			const SiftHybridOutGran *og = &grans[g];
+			const SiftSkipColDesc *pd = og->is_pass ? pass_skip_desc(&hx->in[og->src_part], &dd[k]) : NULL;
 
-			if (!og->is_pass)
+			flags[g] = SIFT_SKIP_GRAN_NONE;
+			if (pd != NULL)
 			{
-				flags[g] = SIFT_SKIP_GRAN_NONE;
-				off[g + 1] = (uint32) total;
-				continue;
+				dflags |= pd->flags;
+				flags[g] = pass_skip_payload(hx, og, pd, param, &data);
+				fit = data.len <= limit;
 			}
-			{
-				const char *psec = hx->in[og->src_part].skip_blob;
-				uint64		plen = hx->in[og->src_part].skip_len;
-				const SiftSkipColDesc *pd = NULL;
-
-				if (psec != NULL && plen >= sizeof(SiftSkipIndexHeader))
-				{
-					const SiftSkipIndexHeader *ph = (const SiftSkipIndexHeader *) psec;
-					const SiftSkipColDesc *pds = (const SiftSkipColDesc *) (psec + sizeof(*ph));
-
-					for (uint32 e = 0; e < ph->nentries; e++)
-						if (pds[e].col == dd[k].col && pds[e].kind == dd[k].kind && pds[e].param == dd[k].param)
-						{
-							pd = &pds[e];
-							dflags |= pd->flags;
-							break;
-						}
-				}
-				if (pd == NULL)
-					flags[g] = SIFT_SKIP_GRAN_NONE;
-				else
-				{
-					uint32		png = hx->in[og->src_part].ngranules;
-					const uint32 *goff = (const uint32 *) (psec + pd->meta_off);
-					const uint8 *gflags = (const uint8 *) (goff + png + 1);
-
-					flags[g] = gflags[og->src_g];
-					if (flags[g] == SIFT_SKIP_GRAN_PRESENT)
-					{
-						uint32		glen = goff[og->src_g + 1] - goff[og->src_g];
-
-						if (total + glen > limit)
-							fit = false;
-						else
-						{
-							sift_part_buf_append(&data, psec + pd->data_off + goff[og->src_g], glen);
-							total += glen;
-						}
-					}
-				}
-				off[g + 1] = (uint32) total;
-			}
+			off[g + 1] = (uint32) data.len;
 		}
 		if (!fit || (is_exp ? at + body.len + meta + data.len > exp_cap :
 					 (at + auto_used + meta + data.len > auto_cap || at + body.len + meta + data.len > off_max)))
@@ -605,7 +686,7 @@ sift_hybrid_splice_skip_index(const SiftHybridCtx *hx, const SiftHybridOutGran *
 		}
 		if (!is_exp)
 			auto_used += meta + data.len;
-		odesc[kept++] = (SiftSkipColDesc) {.col = dd[k].col,.kind = dd[k].kind,.flags = dflags,.param = dd[k].param,
+		odesc[kept++] = (SiftSkipColDesc) {.col = dd[k].col,.kind = dd[k].kind,.flags = dflags,.param = param,
 			.meta_off = (uint32) (at + body.len),.data_off = (uint32) (at + body.len + meta)};
 		sift_part_buf_append(&body, off, (ng + 1) * 4);
 		sift_part_buf_append(&body, flags, ng);
@@ -637,299 +718,5 @@ sift_hybrid_splice_skip_index(const SiftHybridCtx *hx, const SiftHybridOutGran *
 	sift_part_buf_append(out, body.data, body.len);
 	sift_part_buf_free(&body);
 	pfree(odesc);
-	return true;
-}
-
-static bool
-point_leaf_has_exc(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng, int leaf)
-{
-	for (uint32 g = 0; g < ng; g++)
-	{
-		const SiftHybridOutGran *og = &grans[g];
-
-		if (og->is_pass)
-		{
-			const SiftHybridIn *hin = &hx->in[og->src_part];
-
-			for (int e = 0; e < hin->nexcs; e++)
-				if (hin->excs[e].granule == og->src_g && hin->excs[e].col == leaf)
-					return true;
-		}
-		else
-		{
-			for (int e = 0; e < og->nexcs; e++)
-				if (og->excs[e].col == leaf)
-					return true;
-		}
-	}
-	return false;
-}
-
-static SiftPartDicts *
-build_point_rew_dicts(const SiftHybridCtx *hx, const SiftPointDir *pd, MemoryContext cx)
-{
-	const SiftHybridDictPlan *dp = &hx->dp;
-	int			dom = dp->dominant;
-	bool		seen[128] = {false};
-	bool	   *seenp = hx->spec->ncols <= lengthof(seen) ? seen : palloc0(hx->spec->ncols);
-	int			n = 0;
-	SiftPartDicts *ds;
-	MemoryContext old = MemoryContextSwitchTo(cx);
-
-	for (int k = 0; k < pd->hdr.ncols; k++)
-		for (int i = 0; i < pd->cols[k].nleaves; i++)
-		{
-			int			c = pd->cols[k].leaves[i];
-
-			if (c < hx->spec->ncols && !seenp[c] && hx->spec->kinds[c] == SIFT_CELL_STR &&
-				(dp->dicts[c] != NULL || dp->fsst_raw[c] != NULL))
-			{
-				seenp[c] = true;
-				n++;
-			}
-		}
-	if (n == 0)
-	{
-		MemoryContextSwitchTo(old);
-		if (seenp != seen)
-			pfree(seenp);
-		return NULL;
-	}
-	ds = palloc0(sizeof(SiftPartDicts));
-	ds->d = palloc0(n * sizeof(SiftPartDict));
-	for (int c = 0; c < hx->spec->ncols; c++)
-	{
-		if (!seenp[c])
-			continue;
-		if (dp->dicts[c] != NULL)
-		{
-			const SiftDictEnc *enc = dp->dicts[c];
-			SiftPartDict *d = &ds->d[ds->n++];
-			uint64		total = 0;
-
-			d->col = (uint16) c;
-			d->kind = SIFT_DICT_KIND_STR;
-			d->n = enc->n;
-			d->off = palloc(((Size) enc->n + 1) * sizeof(uint32));
-			for (uint32 i = 0; i < enc->n; i++)
-				total += enc->len[i];
-			d->bytes = palloc(Max(total, 1));
-			total = 0;
-			for (uint32 i = 0; i < enc->n; i++)
-			{
-				d->off[i] = (uint32) total;
-				if (enc->len[i] > 0)
-					memcpy(d->bytes + total, enc->p[i], enc->len[i]);
-				total += enc->len[i];
-			}
-			d->off[enc->n] = (uint32) total;
-		}
-		else if (dp->fsst_raw[c] != NULL)
-		{
-			SiftDictKind kind = dp->is_zstd[c] ? SIFT_DICT_KIND_ZSTD : SIFT_DICT_KIND_FSST;
-			const SiftPartDict *src = sift_part_dict_load(hx->rel, hx->in[dom].part, c, kind);
-
-			if (src != NULL)
-				ds->d[ds->n++] = *src;
-		}
-	}
-	MemoryContextSwitchTo(old);
-	if (seenp != seen)
-		pfree(seenp);
-	return ds->n > 0 ? ds : NULL;
-}
-
-bool
-sift_hybrid_rebuild_point_dir(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
-							  uint64 nrows, uint64 part_bytes, SiftPartBuf *out)
-{
-	int			dom = hx->dp.dominant;
-	int			nc = hx->spec->ncols;
-	SiftPointDir *pd = sift_point_dir_open(hx->rel, hx->in[dom].part, CurrentMemoryContext);
-	SiftPointCol kept[SIFT_POINT_MAX_COLS];
-	int			nkeep = 0;
-	uint64		spent = sizeof(SiftPointHdr);
-	StringInfoData body;
-	MemoryContext pcx,
-				dcx;
-	SiftPartDicts *rew_dicts;
-	bool	   *want;
-
-	if (pd == NULL || nrows < SIFT_POINT_MIN_ROWS || nrows > PG_UINT32_MAX || ng == 0 ||
-		(uint64) ng > (UINT64CONST(1) << (32 - SIFT_POINT_ROW_BITS)))
-	{
-		if (pd != NULL)
-			pfree(pd);
-		return false;
-	}
-	dcx = sift_mem_allocset_create(CurrentMemoryContext, "sift hybrid point dicts");
-	pcx = sift_mem_allocset_create(CurrentMemoryContext, "sift hybrid point gran");
-	rew_dicts = build_point_rew_dicts(hx, pd, dcx);
-	want = palloc0(Max(nc, 1));
-	initStringInfo(&body);
-	for (int k = 0; k < pd->hdr.ncols && nkeep < SIFT_POINT_MAX_COLS; k++)
-	{
-		const SiftPointCol *src = &pd->cols[k];
-		bool		valid = src->nleaves > 0 && src->nleaves <= SIFT_POINT_MAX_COMP;
-		uint64	   *raw_h;
-		uint32	   *raw_r;
-		uint32		nseen = 0;
-
-		for (int i = 0; i < src->nleaves && valid; i++)
-		{
-			int			leaf = src->leaves[i];
-
-			if (leaf >= nc || (hx->spec->kinds[leaf] != SIFT_CELL_INT && hx->spec->kinds[leaf] != SIFT_CELL_STR) ||
-				point_leaf_has_exc(hx, grans, ng, leaf))
-				valid = false;
-		}
-		if (!valid)
-			continue;
-		memset(want, 0, Max(nc, 1));
-		for (int i = 0; i < src->nleaves; i++)
-			want[src->leaves[i]] = true;
-		/* check-memory: allow precomputed hashes of one key of the point directory, bounded by the part */
-		raw_h = MemoryContextAllocHuge(CurrentMemoryContext, (Size) nrows * sizeof(uint64));
-		/* check-memory: allow row refs of one key of the point directory, bounded by the part */
-		raw_r = MemoryContextAllocHuge(CurrentMemoryContext, (Size) nrows * sizeof(uint32));
-		for (uint32 g = 0; g < ng; g++)
-		{
-			const SiftHybridOutGran *og = &grans[g];
-			uint32		gr_rows = og->gd.nrows;
-			MemoryContext old = MemoryContextSwitchTo(pcx);
-			char	   *rec;
-			SiftGranuleView v;
-			int64	   *ints[SIFT_POINT_MAX_COMP] = {0};
-			const char **sp[SIFT_POINT_MAX_COMP] = {0};
-			uint32	   *slen[SIFT_POINT_MAX_COMP] = {0};
-			bool	   *nulls[SIFT_POINT_MAX_COMP] = {0};
-			SiftChunk	chs[SIFT_POINT_MAX_COMP] = {{0}};
-			SiftStrOwn	own[SIFT_POINT_MAX_COMP] = {{{0}}};
-			bool		ch_open[SIFT_POINT_MAX_COMP] = {false};
-			int			nn_pos[SIFT_POINT_MAX_COMP] = {0};
-
-			if (og->rec != NULL)
-			{
-				v = sift_granule_open(hx->rel, og->rec, og->gd.data_len, &og->gd);
-				v.dicts = rew_dicts;
-			}
-			else
-			{
-				SiftGranuleDesc gd;
-				const SiftPart *part = hx->in[og->src_part].part;
-
-				rec = sift_part_read_granule_cols(hx->rel, part, og->src_g, want, &gd);
-				v = sift_granule_open_part(hx->rel, part, rec, gd.data_len, &gd);
-			}
-			for (int i = 0; i < src->nleaves; i++)
-			{
-				int			leaf = src->leaves[i];
-
-				nulls[i] = palloc0(Max(gr_rows, 1));
-				if (hx->spec->kinds[leaf] == SIFT_CELL_INT)
-				{
-					ints[i] = palloc(Max(gr_rows, 1) * sizeof(int64));
-					sift_granule_ints(&v, leaf, ints[i], nulls[i]);
-				}
-				else
-				{
-					sift_chunk_open(&v, leaf + 1, &chs[i]);
-					ch_open[i] = true;
-					if (chs[i].ref->flags & SIFT_CHUNK_ALL_NULL)
-						memset(nulls[i], 1, gr_rows);
-					else
-					{
-						if (!(chs[i].ref->flags & SIFT_CHUNK_ALL_VALID) && chs[i].validity != NULL)
-							for (uint32 r = 0; r < gr_rows; r++)
-								nulls[i][r] = (chs[i].validity[r >> 3] & (1U << (r & 7))) == 0;
-						if (chs[i].nnonnull > 0)
-						{
-							sp[i] = palloc((Size) chs[i].nnonnull * sizeof(char *));
-							slen[i] = palloc((Size) chs[i].nnonnull * sizeof(uint32));
-							sift_chunk_strs_own(&chs[i], 0, chs[i].nnonnull, sp[i], slen[i], &own[i]);
-						}
-					}
-				}
-			}
-			for (uint32 r = 0; r < gr_rows; r++)
-			{
-				uint64		h = 0;
-				bool		ok = true;
-
-				for (int i = 0; i < src->nleaves; i++)
-				{
-					int			leaf = src->leaves[i];
-					uint64		x = 0;
-
-					if (nulls[i][r])
-					{
-						ok = false;
-						continue;
-					}
-					if (hx->spec->kinds[leaf] == SIFT_CELL_INT)
-						x = sift_point_hash_i64(ints[i][r]);
-					else
-					{
-						int			idx = nn_pos[i]++;
-
-						x = sift_point_hash_bytes(sp[i][idx], slen[i][idx]);
-					}
-					if (ok)
-						h = i == 0 ? x : sift_point_hash_combine(h, x);
-				}
-				if (ok)
-				{
-					raw_h[nseen] = h;
-					raw_r[nseen++] = (g << SIFT_POINT_ROW_BITS) | r;
-				}
-			}
-			for (int i = 0; i < src->nleaves; i++)
-			{
-				sift_str_own_free(&own[i]);
-				if (ch_open[i])
-					sift_chunk_close(&chs[i]);
-			}
-			MemoryContextSwitchTo(old);
-			MemoryContextReset(pcx);
-		}
-		if (nseen > 0 && nkeep < SIFT_POINT_MAX_COLS)
-		{
-			uint64		cost = sift_point_col_bytes(nseen);
-
-			if (sift_point_dir_fits(spent, cost, part_bytes, 0))
-			{
-				SiftPointCol col = *src;
-
-				sift_point_col_put(raw_h, raw_r, nseen, &body, &col);
-				kept[nkeep++] = col;
-				spent += cost;
-			}
-		}
-		pfree(raw_r);
-		pfree(raw_h);
-	}
-	pfree(want);
-	MemoryContextDelete(pcx);
-	MemoryContextDelete(dcx);
-	pfree(pd);
-	if (nkeep == 0)
-	{
-		pfree(body.data);
-		return false;
-	}
-	{
-		SiftPointHdr hdr = {.magic = SIFT_POINT_MAGIC,.version = SIFT_POINT_VERSION,.ncols = (uint16) nkeep};
-		uint32		hdr_bytes = (uint32) (sizeof(hdr) + (Size) nkeep * sizeof(SiftPointCol));
-
-		for (int i = 0; i < nkeep; i++)
-		{
-			kept[i].off_buckets += hdr_bytes;
-			kept[i].off_entries += hdr_bytes;
-		}
-		sift_part_buf_append(out, &hdr, sizeof(hdr));
-		sift_part_buf_append(out, kept, (uint64) nkeep * sizeof(SiftPointCol));
-		sift_part_buf_append(out, body.data, (uint64) body.len);
-		pfree(body.data);
-	}
 	return true;
 }

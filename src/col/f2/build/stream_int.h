@@ -183,6 +183,5 @@ extern bool sift_stream_skip_finish(SiftPartStreamWriter *w, const SiftAuxBudget
 extern void sift_stream_point_add(SiftPartStreamWriter *w, uint32 g, const SiftColIn *gcols, int cnt);
 extern bool sift_stream_point_finish(SiftPartStreamWriter *w, uint64 part_bytes, StringInfo out);
 extern uint32 sift_stream_part_time_bounds(SiftPartStreamWriter *w);
-extern void *sift_stream_shrink_preagg(SiftPreaggBuild *pa, uint32 actual_ng, uint64 *len_out);
 
 #endif							/* SIFT_F2_BUILD_STREAM_INT_H */

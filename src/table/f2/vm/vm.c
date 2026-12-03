@@ -86,6 +86,13 @@ vm_plan_start(Relation rel, VmPlan *plan, SiftColMetaPageData *meta)
 		sift_shm_tid_lease_floor(&rel->rd_locator, plan->limit, &plan->floor) && plan->floor > 0;
 }
 
+/* Every vblock an orphan may hide in was judged by the plan: none past the floor of the leases, and no unfit span, whose orphans the sweep never meets */
+static bool
+all_vblocks_swept(Relation rel, const VmPlan *plan)
+{
+	return !plan->incomplete && plan->unfit.n == 0 && plan->floor >= Min(plan->limit, sift_lease_vblock_cursor(&rel->rd_locator));
+}
+
 static bool
 vm_lock_range(Relation rel, const VmPlan *plan, uint32 stripe)
 {
@@ -855,7 +862,7 @@ sift_tbl_vm_orphan_prep(Relation rel, FullTransactionId oldest, uint32 *seen_orp
 	MemoryContextSwitchTo(cx);
 	prep = palloc0(sizeof(*prep));
 	prep->cx = cx;
-	prep->complete = !plan.incomplete && !overflow && plan.floor >= Min(plan.limit, sift_lease_vblock_cursor(&rel->rd_locator));
+	prep->complete = !overflow && all_vblocks_swept(rel, &plan);
 	if (partial.n > 0)
 	{
 		uint64	   *tids = palloc(sizeof(uint64) * SIFT_GRANULE_ROWS);
@@ -962,7 +969,7 @@ sift_tbl_vm_vacuum(Relation rel, FullTransactionId oldest, FullTransactionId fre
 			flush_partial(&fc, old);
 			MemoryContextSwitchTo(old);
 			visibilitymap_count(rel, &all_visible, &all_frozen);
-			if (plan.floor >= Min(plan.limit, sift_lease_vblock_cursor(&rel->rd_locator)))
+			if (all_vblocks_swept(rel, &plan))
 			{
 				sift_shm_tid_vm_orphan_clear(&rel->rd_locator, now_orphans);
 				clear_flags = SIFT_META_FLAG_VM_ORPHANS;

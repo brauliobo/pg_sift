@@ -139,7 +139,7 @@ may_join(const SiftAggFuseArm *lead, const SiftAggFuseArm *b)
 {
 	return b != lead && !b->started && !b->detached && !excluded(b) && b->parallel == lead->parallel &&
 		b->indexoid == lead->indexoid && b->snap == lead->snap && b->ordered == lead->ordered && b->unnest == lead->unnest &&
-		!nested(lead, b);
+		equal(b->jsonqual, lead->jsonqual) && !nested(lead, b);
 }
 
 SiftAggFuseCohort *

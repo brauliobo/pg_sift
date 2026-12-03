@@ -326,7 +326,7 @@ add_semi(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ii, Node *docs_side, 
 		return false;
 	foreach_node(RestrictInfo, ri, dim->baserestrictinfo)
 	{
-		if (contain_volatile_functions((Node *) ri->clause) || semi_expr_ok((Node *) ri->clause, NULL))
+		if (contain_volatile_functions((Node *) ri->clause) || semi_expr_ok((Node *) ri->clause, NULL) || !sift_rinfo_pushable(ri))
 			return false;
 		quals = lappend(quals, copyObject(ri->clause));
 	}

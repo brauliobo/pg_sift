@@ -34,6 +34,9 @@
 extern uint32 sift_cdi_encode(uint8 *dst, uint32 cap, const SiftColDeltaTarget *target, TransactionId xmin, CommandId cid, bool subxid, uint8 time_flags, uint64 new_tid, const SiftCellKind *kinds,
 							  const int16 *leaf, const SiftCell *cell, const bool *key_absent, int nleaf);
 
+/* The records ord[lo..hi) of cd, of one partition its chain had no room for, staged as the tombstone of each old entry and a new entry for the heap tuple at its new address */
+extern void sift_cdi_fallback(Relation index, const SiftColDeltaStage *cd, const int *ord, int lo, int hi);
+
 /* The time flags of a record that changes leaf[0..nleaf): the time bounds of the parts do not hold for a time column a patch changes (time_cols: 1 + the leaf of each, 0: none) */
 extern uint8 sift_cdi_time_flags(const int *time_cols, const int16 *leaf, int nleaf);
 
@@ -137,6 +140,13 @@ typedef struct SiftCdiMapSlot
 	SiftColDeltaPartMap *map;
 	MemoryContext cx;
 } SiftCdiMapSlot;
+
+/*
+ * The overlay of the part the scan reads now, kept in slot (NULL: the scan's own), before anything of its granules is judged: the map of the part read before never answers for this one. NULL
+ * where the snapshot sees no patch of the part
+ */
+extern const SiftColDeltaPartMap *sift_cdi_scan_begin_part(struct F2Scan *s, SiftCdiMapSlot *slot, Relation rel, const struct SiftColSchema *schema, const SiftPartitionEntry *e,
+														   const SiftPart *part, Snapshot snap);
 
 /* The same with the overlay kept in slot (NULL: the scan's own) */
 extern const SiftVariantExcSummary *sift_cdi_slot_exceptions(struct F2Scan *s, SiftCdiMapSlot *slot, Relation rel, const struct SiftColSchema *schema, const SiftPartitionEntry *e,

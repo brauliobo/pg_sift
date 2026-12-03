@@ -107,3 +107,24 @@ sift_proj_unit_refines(SiftProjUnit fine, SiftProjUnit coarse)
 		return fine != SPU_WEEK && coarse == SPU_WEEK ? fine <= SPU_DAY : false;
 	return rank[fine] != 0 && rank[coarse] != 0 && rank[fine] < rank[coarse];
 }
+
+static bool
+spec_preds_tagged(const SiftProjSpecPred *p, int n, const SiftCell *row)
+{
+	for (int i = 0; i < n; i++)
+		if (row[p[i].leaf].tag != 0)
+			return true;
+	return false;
+}
+
+bool
+sift_proj_spec_row_decidable(const SiftProjSpec *s, const SiftCell *row)
+{
+	for (int i = 0; i < s->nkeys; i++)
+		if (row[s->key[i].leaf].tag != 0)
+			return false;
+	for (int m = 0; m < s->nmeas; m++)
+		if ((s->meas[m].leaf >= 0 && row[s->meas[m].leaf].tag != 0) || spec_preds_tagged(s->meas[m].filter, s->meas[m].nfilter, row))
+			return false;
+	return !spec_preds_tagged(s->where, s->nwhere, row);
+}

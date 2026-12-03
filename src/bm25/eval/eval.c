@@ -181,10 +181,11 @@ indexed_leaf(SiftPlan *p, const SiftQNode *n, Place at)
 	char	   *term = MemoryContextAlloc(p->mcxt, n->textlen + 2);
 	int			len = 0;
 
+	if (n->kind == SQ_TERM)
+		return term_leaf(p, n, term, sift_term_encode_field(term, n->field, n->text, n->textlen), at, NULL);
 	if (n->field)
 		term[len++] = SIFT_FIELD_BYTE(n->field);
-	if (n->kind == SQ_PREFIX)
-		term[len++] = SIFT_PREFIX_SEP;
+	term[len++] = SIFT_PREFIX_SEP;
 	memcpy(term + len, n->text, n->textlen);
 	return term_leaf(p, n, term, len + n->textlen, at, NULL);
 }
@@ -255,9 +256,7 @@ relax_phrase(SiftPlan *p, const SiftQNode *n, Place at, bool over, bool position
 		{
 			char	   *term = MemoryContextAlloc(p->mcxt, n->termlens[i] + 1);
 
-			term[0] = SIFT_FIELD_BYTE(n->field);
-			memcpy(term + 1, n->terms[i], n->termlens[i]);
-			kids[nk++] = term_leaf(p, n, term, n->termlens[i] + 1, at, n);
+			kids[nk++] = term_leaf(p, n, term, sift_term_encode_field(term, n->field, n->terms[i], n->termlens[i]), at, n);
 		}
 		else
 			kids[nk++] = term_leaf(p, n, n->terms[i], n->termlens[i], at, n);

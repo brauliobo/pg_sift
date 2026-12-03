@@ -163,23 +163,6 @@ file_etag(const struct stat *st, char *etag)
 	snprintf(etag, SIFT_TIER_ETAG_LEN, "f%llx-%llx-%llx", (unsigned long long) st->st_size, (unsigned long long) mtime.tv_sec, (unsigned long long) mtime.tv_nsec);
 }
 
-static bool
-write_all(int fd, const char *p, size_t n)
-{
-	while (n > 0)
-	{
-		ssize_t		w = write(fd, p, n);
-
-		if (w < 0 && errno == EINTR)
-			continue;
-		if (w <= 0)
-			return false;
-		p += w;
-		n -= w;
-	}
-	return true;
-}
-
 /* The object's bytes copied from src to fd; a host error of the source closes and removes the file and goes on */
 static SiftTierStatus
 copy_to_fd(int fd, const char *tmp, const SiftTierSrc *src, SiftTierErr *err)
@@ -195,7 +178,7 @@ copy_to_fd(int fd, const char *tmp, const SiftTierSrc *src, SiftTierErr *err)
 
 			CHECK_FOR_INTERRUPTS();
 			src->read(src->arg, off, n, buf);
-			if (!write_all(fd, buf, n))
+			if (!sift_tier_write_all(fd, buf, n))
 				st = sift_tier_fail(err, SIFT_TIER_E_IO, "writing %s failed: %m", tmp);
 			off += n;
 		}

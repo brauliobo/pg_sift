@@ -173,7 +173,7 @@ sift_kern_attr_mask_scalar(uint64 *mask, const uint8 *row, int width, int nslots
 			memcpy(&code, row + (bit >> 3), sizeof(code));
 			code = (code >> (bit & 7)) & lim;
 			if (c->table)
-				ok = c->table[code] != 0;
+				ok = c->table[Min(code, c->unk)] != 0;
 			else
 				ok = code - c->lo1 <= c->hi1 - c->lo1 || code - c->lo2 <= c->hi2 - c->lo2;
 			if (!ok && code != c->unk)

@@ -9,7 +9,7 @@
 SiftTtlVerdict
 sift_ttl_classify(const SiftPartDesc *d, int slot, int64 cutoff)
 {
-	if (!(d->flags & (slot == 0 ? SIFT_PART_FLAG_HAS_TIME0 : SIFT_PART_FLAG_HAS_TIME1)) || d->time_min[slot] > d->time_max[slot])
+	if (!sift_part_has_time(d, slot))
 		return SIFT_TTL_NO_BOUNDS;
 	if (d->time_max[slot] < cutoff)
 		return SIFT_TTL_EXPIRED;

@@ -870,7 +870,7 @@ note_col(JsonLeaves *j, const SiftAggCol *c)
 {
 	if (c->jleaf > 0 && c->jmember == 0 && c->jtype && c->typid != BOOLOID)
 		j->type = bms_add_member(j->type, c->jleaf - 1);
-	else if (c->jleaf > 0 && c->jmember == 0 && !c->jtype && (c->typid == FLOAT8OID || c->typid == BOOLOID || c->jint))
+	else if (c->jleaf > 0 && c->jmember == 0 && !c->jtype && (c->typid == FLOAT8OID || c->typid == FLOAT4OID || c->typid == BOOLOID || c->jint))
 		j->value = bms_add_member(j->value, c->jleaf - 1);
 }
 

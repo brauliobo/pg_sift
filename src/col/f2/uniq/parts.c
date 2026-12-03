@@ -67,6 +67,7 @@ typedef struct Filter
 	bool		parts_fp_valid;
 	bool		all_covered;
 	bool		has_direct;		/* true when any covered part uses direct per-part Bloom (tags == NULL) */
+	bool		torn;			/* a refresh began and has not ended: an error left the filter of the index and the covered parts apart */
 	int			tomb_budget_kb;
 	int			npartitions;
 	Covered    *covered;		/* ascending by generation */
@@ -361,11 +362,12 @@ covered_free_unless(const Covered *old, int nold, const Covered *now, int nnow)
 	}
 }
 
-/* Rebuilds the index union filter of `blocks` blocks from surviving covered parts without re-reading the heap */
-static void
+/* Rebuilds the index union filter of `blocks` blocks from surviving covered parts without re-reading the heap; returns how many leading parts of keep it holds, the others must be checked again */
+static int
 union_reset(Filter *f, uint32 blocks, const Covered *keep, int nkeep)
 {
 	const Size	bytes = (Size) blocks * UNION_BLOCK_WORDS * sizeof(uint64);
+	int			k = 0;
 
 	if (f->ubits != NULL)
 	{
@@ -374,26 +376,15 @@ union_reset(Filter *f, uint32 blocks, const Covered *keep, int nkeep)
 	}
 	f->count = 0;
 	f->full = !sift_cache_room(bytes);
-	if (!f->full)
-	{
-		uint32		cap;
-
-		f->ubits = MemoryContextAllocZero(f->cx, bytes);
-		f->ublocks = blocks;
-		cap = union_capacity(f);
-		for (int k = 0; k < nkeep && !f->full; k++)
-		{
-			if (keep[k].tags == NULL)
-				continue;
-			if (f->count + keep[k].ntags > cap)
-			{
-				f->full = true;
-				break;
-			}
-			for (uint32 i = 0; i < keep[k].ntags; i++)
-				union_put(f, keep[k].tags[i]);
-		}
-	}
+	if (f->full)
+		return 0;
+	f->ubits = MemoryContextAllocZero(f->cx, bytes);
+	f->ublocks = blocks;
+	for (; k < nkeep && (keep[k].tags == NULL || f->count + keep[k].ntags <= union_capacity(f)); k++)
+		for (uint32 i = 0; keep[k].tags != NULL && i < keep[k].ntags; i++)
+			union_put(f, keep[k].tags[i]);
+	f->full = k < nkeep;
+	return k;
 }
 
 static uint64
@@ -485,8 +476,8 @@ build_rest_partlists(Filter *f, const SiftPlanSnapshot *plan)
 	f->uncov_fp = uh;
 }
 
-/* The filter of the index is made again when it holds twice the keys of the parts it may take (a compaction replaced the others), or is too small for them: its blocks are 32 bits for each of their rows, at most UNION_BLOCKS_MAX */
-static void
+/* The filter of the index is made again when it holds twice the keys of the parts it may take (a compaction replaced the others), or is too small for them: its blocks are 32 bits for each of their rows, at most UNION_BLOCKS_MAX; returns how many leading parts of keep stay covered */
+static int
 union_fit(Filter *f, uint64 rows, const Covered *keep, int nkeep)
 {
 	uint32		blocks = UNION_BLOCKS_MIN;
@@ -494,7 +485,8 @@ union_fit(Filter *f, uint64 rows, const Covered *keep, int nkeep)
 	while (blocks < UNION_BLOCKS_MAX && (uint64) blocks * UNION_BLOCK_WORDS * 64 < rows * 4 * UNION_BITS_PER_KEY)
 		blocks <<= 1;
 	if (f->ubits == NULL || (!f->full && blocks > f->ublocks) || f->count > 2 * rows + STALE_SLACK)
-		union_reset(f, blocks, keep, nkeep);
+		return union_reset(f, blocks, keep, nkeep);
+	return nkeep;
 }
 
 /* Reads the parts of plan the table does not cover (when allow_cover), and updates the uncovered partlists */
@@ -506,6 +498,7 @@ refresh(Filter *f, Relation index, Relation heap, const SiftPlanSnapshot *plan, 
 				nparts = 0;
 	uint64		rows = 0;
 
+	f->torn = true;
 	for (int i = 0; i < plan->npartitions; i++)
 		nparts += plan->partlists[i].nparts;
 	now = palloc(Max(Min(nparts, COVERED_MAX), 1) * sizeof(Covered));
@@ -532,7 +525,7 @@ refresh(Filter *f, Relation index, Relation heap, const SiftPlanSnapshot *plan, 
 				}
 			}
 		}
-	union_fit(f, rows, now, n);
+	n = union_fit(f, rows, now, n);
 	for (int i = 0; i < plan->npartitions && allow_cover && !f->full; i++)
 		for (int p = 0; p < plan->partlists[i].nparts && n < COVERED_MAX && !f->full; p++)
 		{
@@ -558,6 +551,7 @@ refresh(Filter *f, Relation index, Relation heap, const SiftPlanSnapshot *plan, 
 	f->parts_fp = pfp;
 	f->parts_fp_valid = true;
 	f->npartitions = plan->npartitions;
+	f->torn = false;
 }
 
 static SiftPlanSnapshot *
@@ -679,6 +673,20 @@ filter_make(void)
 	return f;
 }
 
+/* The filter of the entry, made again empty when a refresh an error cut short left it torn: its covered parts are no longer all in the filter of the index */
+static Filter *
+filter_whole(FilterEntry *e)
+{
+	Filter	   *torn = e->filter;
+
+	if (!torn->torn)
+		return torn;
+	e->filter = filter_make();
+	e->filter->used = torn->used;
+	sift_cache_delete_context(torn->cx);
+	return e->filter;
+}
+
 static FilterEntry *
 filter_get(Relation index, bool create)
 {
@@ -727,7 +735,7 @@ sift_uniq_parts_prune(Relation index, Relation heap, const SiftPlanSnapshot *pla
 
 	if (e == NULL)
 		return plan;
-	Filter	   *f = e->filter;
+	Filter	   *f = filter_whole(e);
 
 	pfp = plan_parts_fp(plan);
 	if (f->tombstone)

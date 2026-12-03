@@ -181,14 +181,10 @@ sift_cdi_scan_exceptions(F2Scan *s, Relation rel, const SiftColSchema *schema, c
 	return sift_cdi_slot_exceptions(s, NULL, rel, schema, e, part, snap, exc, nexc);
 }
 
-const SiftVariantExcSummary *
-sift_cdi_slot_exceptions(F2Scan *s, SiftCdiMapSlot *slot, Relation rel, const SiftColSchema *schema, const SiftPartitionEntry *e, const SiftPart *part, Snapshot snap,
-						 const SiftVariantExcSummary *exc, int *nexc)
+const SiftColDeltaPartMap *
+sift_cdi_scan_begin_part(F2Scan *s, SiftCdiMapSlot *slot, Relation rel, const SiftColSchema *schema, const SiftPartitionEntry *e, const SiftPart *part, Snapshot snap)
 {
 	SiftCdiScan *cd;
-	const SiftColDeltaPartMap *map;
-	const SiftVariantExcSummary *out;
-	MemoryContext old;
 
 	if ((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
 	{
@@ -197,14 +193,24 @@ sift_cdi_slot_exceptions(F2Scan *s, SiftCdiMapSlot *slot, Relation rel, const Si
 			slot_drop(&s->cd->own);
 			s->cd->map = NULL;
 		}
-		return exc;
+		return NULL;
 	}
 	cd = scan_state(s, schema, snap);
-	map = cd->map = part_map(cd, slot != NULL ? slot : &cd->own, rel, e, part);
+	return cd->map = part_map(cd, slot != NULL ? slot : &cd->own, rel, e, part);
+}
+
+const SiftVariantExcSummary *
+sift_cdi_slot_exceptions(F2Scan *s, SiftCdiMapSlot *slot, Relation rel, const SiftColSchema *schema, const SiftPartitionEntry *e, const SiftPart *part, Snapshot snap,
+						 const SiftVariantExcSummary *exc, int *nexc)
+{
+	const SiftColDeltaPartMap *map = sift_cdi_scan_begin_part(s, slot, rel, schema, e, part, snap);
+	const SiftVariantExcSummary *out;
+	MemoryContext old;
+
 	if (map == NULL)
 		return exc;
 	old = MemoryContextSwitchTo(s->cx);
-	out = sift_cdi_exceptions(map, exc, *nexc, cd->pruned_leaf, schema->ncols, nexc);
+	out = sift_cdi_exceptions(map, exc, *nexc, s->cd->pruned_leaf, schema->ncols, nexc);
 	MemoryContextSwitchTo(old);
 	return out;
 }
@@ -605,7 +611,7 @@ sift_cdi_stage_update(const SiftF2DiffEnv *env, SiftTxnStage *st, HeapTuple oldt
 		return false;
 	target = (SiftColDeltaTarget) {.part_gen = loc.gb->pin->part_gen,.granule_id = loc.gb->granule_id,.row_ordinal = loc.row,.tid = old_tid};
 	key_absent_of(f, &res.leaves, absent);
-	len = sift_cdi_encode(rec, sizeof(rec), &target, GetCurrentTransactionId(), GetCurrentCommandId(true), GetCurrentTransactionNestLevel() > 1, sift_cdi_time_flags(f->spec.time_cols, res.leaves.leaf, res.leaves.nchanged), new_tid, f->kinds,
+	len = sift_cdi_encode(rec, sizeof(rec), &target, GetCurrentTransactionId(), HeapTupleHeaderGetCmax(oldt->t_data), GetCurrentTransactionNestLevel() > 1, sift_cdi_time_flags(f->spec.time_cols, res.leaves.leaf, res.leaves.nchanged), new_tid, f->kinds,
 						  res.leaves.leaf, res.leaves.cell, absent, res.leaves.nchanged);
 	in = (SiftF2AdmitIn) {.tracked = true,.pred = res.pred,.nchanged_leaves = res.leaves.nchanged,.total_leaves = f->ncols,.payload_bytes = len,
 		.chain_pages = ent->chain_npages,.staged_pages = stage_pages(st, ent)};

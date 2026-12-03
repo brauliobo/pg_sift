@@ -400,9 +400,9 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 				range_zones = {0},
 				tstride = {0},
 				excs = {0},
-				dictsec = {0};
-	StringInfoData vers,
-				schema;
+				dictsec = {0},
+				vers = {0};
+	StringInfoData schema;
 	SiftGranuleDesc *dir;
 	SiftTidIndexEntry *tix;
 	uint32	   *tid_end;
@@ -466,7 +466,6 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	zones = MemoryContextAllocExtended(CurrentMemoryContext, sift_part_zones_bytes(nc, (uint32) ng), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
 	/* check-memory: allow one entry per granule of the part */
 	tstride_off = MemoryContextAllocHuge(CurrentMemoryContext, ((Size) (uint32) ng + 1) * sizeof(uint32));
-	initStringInfo(&vers);
 	initStringInfo(&schema);
 	if (SIFT_TIER_IS_COLD(tier))
 	{
@@ -591,7 +590,7 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 				{
 					SiftRowVer rv = {rows->xmin[from + r], rows->cmin[from + r]};
 
-					appendBinaryStringInfo(&vers, (char *) &rv, sizeof(rv));
+					sift_part_buf_append(&vers, &rv, sizeof(rv));
 				}
 		}
 	}

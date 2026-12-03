@@ -11,7 +11,7 @@
 
 /* One jsonb as the next value of the shredder (a container, or the scalar of a raw scalar jsonb): for a caller that sends the
  * events around it itself, e.g. the object {attname: value} of the attributes of a tuple */
-extern void sift_shred_container(SiftShred *sh, JsonbContainer *c);
+extern void sift_shred_value(SiftShred *sh, Jsonb *jb);
 
 /* A native array of an element type sift_shred_array_elem_ok as the next value, a list */
 extern void sift_shred_array(SiftShred *sh, ArrayType *arr);
@@ -64,8 +64,8 @@ typedef struct SiftShredRecheck
 } SiftShredRecheck;
 
 extern SiftShredRecheck *sift_shred_recheck_create(MemoryContext mcxt, const SiftShredSpec *spec);
-/* sift_shred_container with the recheck: rc->err is reset by the caller (sift_shred_recheck_begin) */
-extern void sift_shred_container_rc(SiftShred *sh, JsonbContainer *c, SiftShredRecheck *rc);
+/* sift_shred_value with the recheck: rc->err is reset by the caller (sift_shred_recheck_begin) */
+extern void sift_shred_value_rc(SiftShred *sh, Jsonb *jb, SiftShredRecheck *rc);
 
 /* SiftShred.pay_fn of a jsonb walk: the value (a JsonbValue) as a palloc'd jsonb datum */
 extern const char *sift_shred_pay_jsonb(const void *ev, uint32 *len);

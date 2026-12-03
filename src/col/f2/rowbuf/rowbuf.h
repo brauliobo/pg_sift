@@ -133,6 +133,21 @@ extern void sift_rowbuf_set_tid(SiftRowBuf *rb, int r, uint64 tid);
 /* The same bytes without the address: the sort cells only, the order a part keeps whatever order it gives rows that tie (sift_rowbuf_cluster) */
 extern void sift_row_key_prefix(const SiftPartSpec *spec, const SiftCell *cells, uint8 *key);
 
+/* The least and greatest key (sift_row_key) and sort cells (sift_row_key_prefix) of some rows */
+typedef struct SiftGranuleKeyRange
+{
+	uint8		lo[SIFT_BOUND_BYTES];
+	uint8		hi[SIFT_BOUND_BYTES];
+	uint8		plo[SIFT_BOUND_BYTES];
+	uint8		phi[SIFT_BOUND_BYTES];
+} SiftGranuleKeyRange;
+
+/*
+ * The key range of the rows of a granule: rows that tie on the sort cells are in any order of their addresses (sift_rowbuf_cluster), so the least and the greatest key are not those of its
+ * first and last row, and the range of a run of granules is that of every granule whose sort cells tie with its first or last row's
+ */
+extern void sift_granule_key_range(const SiftPartSpec *spec, const SiftGranuleView *v, SiftGranuleKeyRange *out);
+
 /*
  * A string column of the rows that is held as the integer codes of a dictionary (the kind of its column in the spec of the buffer is SIFT_CELL_INT): what the codes of the dictionary of
  * the part a granule is of are in that dictionary. to == NULL (or no map): the column is read as it is.

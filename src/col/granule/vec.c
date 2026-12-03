@@ -410,7 +410,7 @@ sift_vec_cursor_decode(SiftGranVecCursor *cur, uint32 row_off, uint16 nrows, Sif
 
 				cursor_dict_codes(cur, k0, k1, code);
 				for (int r = 0; r < nrows; r++)
-					o[r] = (dst->all_valid || word_bit(valid, r)) ? (uint32) code[k++] : 0;
+					o[r] = (dst->all_valid || word_bit(valid, r)) ? sift_granule_dict_code(code[k++], &cur->dict) : 0;
 				dst->dict = &cur->dict;
 			}
 			break;

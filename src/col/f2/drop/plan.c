@@ -25,21 +25,10 @@ sift_drop_time_dirty(const SiftColDeltaAnchor *anchor, int slot)
 	return (anchor->flags & (slot == 0 ? SIFT_CDLA_DIRTY_TIME0 : SIFT_CDLA_DIRTY_TIME1)) != 0;
 }
 
-static SiftTtlPlan *
-empty_plan(int n)
-{
-	SiftTtlPlan *p = palloc0(sizeof(SiftTtlPlan));
-
-	p->drop_gens = palloc(Max(n, 1) * sizeof(uint64));
-	p->mark_gens = palloc(Max(n, 1) * sizeof(uint64));
-	p->unmark_gens = palloc(Max(n, 1) * sizeof(uint64));
-	return p;
-}
-
 SiftTtlPlan *
 sift_drop_plan(const SiftPartDesc *parts, int np, int slot, int64 cutoff, FullTransactionId horizon, bool time_dirty, SiftDropResult *tally)
 {
-	SiftTtlPlan *plan = time_dirty ? empty_plan(np) : sift_ttl_plan(parts, np, slot, cutoff, horizon);
+	SiftTtlPlan *plan = sift_ttl_plan(parts, np, slot, time_dirty ? PG_INT64_MIN : cutoff, horizon);
 	int			next = 0;
 
 	for (int i = 0; i < np; i++)

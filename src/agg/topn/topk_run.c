@@ -25,6 +25,7 @@ struct SiftAggTopKRun
 	SiftGTopK   *heap;
 	int			count_agg;		/* the first sort column is a COUNT: its aggregate's number, else -1 */
 	bool		count_desc;
+	bool		rows_bound;		/* the rows of a group decide whether its COUNT loses: they are COUNT(*), and bound COUNT(col) from above when larger counts win */
 	Datum	   *values;
 	bool	   *isnull;
 	uint32		tmp_uses;
@@ -48,6 +49,7 @@ sift_agg_topk_run_new(MemoryContext cx, const SiftAggSpec *spec, TupleDesc desc)
 	{
 		r->count_agg = spec->topk_item[0].pos - spec->nkeys;
 		r->count_desc = spec->topk_item[0].sortop == INT8_GT_OPERATOR;
+		r->rows_bound = r->count_desc || spec->agg[r->count_agg].kind == SAGG_COUNT_STAR;
 	}
 	r->heap = sift_gtopk_new(cx, spec->topk, desc, spec->ntopk, spec->topk_item, spec->topk_ties);
 	r->values = MemoryContextAlloc(cx, Max(n, 1) * sizeof(Datum));
@@ -277,7 +279,7 @@ offer_compact(void *arg, const uint64 *s)
 	CompactOffer *o = arg;
 
 	CHECK_FOR_INTERRUPTS();
-	if (o->bar.set && count_loses_n(o->r, &o->bar, (int64) group_compact_count(o->set, s)))
+	if (o->bar.set && o->r->rows_bound && count_loses_n(o->r, &o->bar, (int64) group_compact_count(o->set, s)))
 	{
 		o->r->refused++;
 		return;

@@ -99,7 +99,7 @@ check_range(Relation rel, const SiftPart *part, uint64 off, uint64 len)
 {
 	uint64		limit = is_inline(part) ? part->inline_len : part->hdr.stream_bytes;
 
-	if (off + len > limit)
+	if (!sift_range_within(off, len, limit))
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "A read of %llu bytes at %llu is past the %llu bytes of the stream.", (unsigned long long) len, (unsigned long long) off,
 						 (unsigned long long) limit);
 }
@@ -482,7 +482,9 @@ sift_part_read_section(Relation rel, const SiftPart *part, uint16 tag, uint64 *l
 void
 sift_part_read_section_bytes(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, uint64 off, uint64 len, void *dst)
 {
-	Assert(off + len <= sec->len);
+	if (!sift_range_within(off, len, sec->len))
+		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "A read of %llu bytes at %llu is past the %llu bytes of section 0x%04x.", (unsigned long long) len, (unsigned long long) off,
+						 (unsigned long long) sec->len, sec->tag);
 	if (sec->flags & SIFT_SEC_FLAG_INLINE)
 		memcpy(dst, part->inline_payload + sec->off + off, len);
 	else

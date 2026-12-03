@@ -42,6 +42,8 @@ measure_of(const SiftAggProjHost *h, const SiftAggSpec *spec, const SiftAggCall 
 
 	if (sift_agg_class(a->arg.typid) == SAGG_C_TEXT)
 		return false;
+	if ((a->kind == SAGG_COUNT_DISTINCT || a->kind == SAGG_MIN || a->kind == SAGG_MAX) && !sift_proj_type_supported(a->arg.typid, a->arg.collid, false))
+		return false;
 	if (a->kind != SAGG_COUNT_STAR && (a->arg.src != SAGG_SRC_ATTR || a->arg.jleaf > 0 || a->arg.jmember > 0 || a->arg.attno <= 0 || a->arg.attno > h->store->natts || h->store->att_first[a->arg.attno] < 0))
 		return false;
 	for (int i = 0; i < lengthof(map); i++)
@@ -62,7 +64,7 @@ key_servable(const SiftF2Store *store, const SiftAggCol *k)
 	if (k->src != SAGG_SRC_ATTR || k->jleaf > 0 || k->jmember > 0 || k->attno <= 0 || k->attno > store->natts)
 		return false;
 	leaf = store->att_first[k->attno];
-	if (leaf < 0)
+	if (leaf < 0 || !sift_proj_type_supported(k->typid, k->collid, false))
 		return false;
 
 	switch (k->typid)
@@ -77,7 +79,6 @@ key_servable(const SiftF2Store *store, const SiftAggCol *k)
 			return store->kinds[leaf] == SIFT_CELL_STR && store->hints[leaf] == SIFT_CHINT_UUID;
 		case TEXTOID:
 		case VARCHAROID:
-		case BPCHAROID:
 		case BYTEAOID:
 			return store->kinds[leaf] == SIFT_CELL_STR && store->hints[leaf] == SIFT_CHINT_AUTO;
 		default:
@@ -212,7 +213,6 @@ key_datum(const SiftF2Store *store, const SiftAggCol *k, const SiftCell *c, bool
 			return store->headerless ? sift_f2_bare_datum_of(BYTEAOID, c->s, c->slen, CurrentMemoryContext) : PointerGetDatum(memcpy(palloc(c->slen), c->s, c->slen));
 		case TEXTOID:
 		case VARCHAROID:
-		case BPCHAROID:
 			return PointerGetDatum(cstring_to_text_with_len(c->s, c->slen));
 		default:
 			return int_datum(k->typid, c->i);

@@ -443,36 +443,15 @@ multipart_complete(S3Be *b, const char *key, const char *query, StringInfo parts
 	return st;
 }
 
+/* The parts of the object, each PUT under the upload's query, and the completion that names them */
 static SiftTierStatus
-s3_multipart(SiftTierBackend *be, const char *key, const SiftTierSrc *src, uint32 *crc,
-			 uint8 sha[SIFT_SHA256_LEN], SiftTierObjInfo *info, SiftTierErr *err)
+put_parts(S3Be *b, const char *key, const SiftTierSrc *src, const char *query, uint64 part_size, uint32 *crc, uint8 sha[SIFT_SHA256_LEN], SiftTierObjInfo *info, SiftTierErr *err)
 {
-	S3Be	   *b = (S3Be *) be;
-	char	   *body = NULL;
-	const char *at;
-	char	   *id = NULL,
-			   *query;
-	SiftTierSrc empty = {0};
-	SiftCurlReq init = {.upload = &empty, .grow = &body};
-	SiftTierStatus st = s3_request(b, "POST", key, "uploads=", 0, 0, EMPTY_SHA256, &init, err);
-	const uint64 part_size = Max((uint64) sift_limit(s3_part_min, S3_PART_MIN), (src->len + S3_MAX_PARTS - 1) / S3_MAX_PARTS);
+	SiftTierStatus st = SIFT_TIER_OK;
 	StringInfoData parts;
-	SiftSha256 digest;
-	char	   *buf;
+	SiftSha256	digest;
+	char	   *buf = palloc(part_size);
 
-	at = body;
-	if (st == SIFT_TIER_OK && (init.status / 100 != 2 || at == NULL || (id = xml_next(&at, "UploadId")) == NULL))
-		st = http_fail(&init, err, "initialization of the multipart upload", key);
-	if (body != NULL)
-		pfree(body);
-	if (st != SIFT_TIER_OK)
-		return st;
-	char *encoded = query_value(id, err);
-	pfree(id);
-	if (encoded == NULL)
-		return err->code;
-	query = psprintf("uploadId=%s", encoded);
-	buf = palloc(part_size);
 	initStringInfo(&parts);
 	appendStringInfoString(&parts, "<CompleteMultipartUpload>");
 	sift_sha256_init(&digest);
@@ -500,17 +479,88 @@ s3_multipart(SiftTierBackend *be, const char *key, const SiftTierSrc *src, uint3
 	sift_sha256_final(&digest, sha);
 	if (st == SIFT_TIER_OK)
 		st = multipart_complete(b, key, query, &parts, info, err);
+	pfree(buf);
+	pfree(parts.data);
+	return st;
+}
+
+/* The upload is aborted, so the store keeps none of its parts; what the abort says is not the error of the upload */
+static void
+multipart_abort(S3Be *b, const char *key, const char *query)
+{
+	SiftCurlReq abort = {.cleanup = true};
+	SiftTierErr ignored = {0};
+
+	s3_request(b, "DELETE", key, query, 0, 0, EMPTY_SHA256, &abort, &ignored);
+}
+
+/* The abort of an upload that an error unwinds: an error the abort raises itself gives way to the one unwinding, which the caller raises again */
+static void
+multipart_abort_unwinding(S3Be *b, const char *key, const char *query)
+{
+	MemoryContext cx = CurrentMemoryContext;
+
+	PG_TRY();
+	{
+		HOLD_INTERRUPTS();
+		multipart_abort(b, key, query);
+		RESUME_INTERRUPTS();
+	}
+	PG_CATCH();
+	{
+		MemoryContextSwitchTo(cx);
+		FlushErrorState();
+	}
+	PG_END_TRY();
+}
+
+static SiftTierStatus
+s3_multipart(SiftTierBackend *be, const char *key, const SiftTierSrc *src, uint32 *crc,
+			 uint8 sha[SIFT_SHA256_LEN], SiftTierObjInfo *info, SiftTierErr *err)
+{
+	S3Be	   *b = (S3Be *) be;
+	char	   *body = NULL;
+	const char *at;
+	char	   *id = NULL,
+			   *query,
+			   *encoded;
+	SiftTierSrc empty = {0};
+	SiftCurlReq init = {.upload = &empty, .grow = &body};
+	volatile SiftTierStatus st = s3_request(b, "POST", key, "uploads=", 0, 0, EMPTY_SHA256, &init, err);
+	const uint64 part_size = Max((uint64) sift_limit(s3_part_min, S3_PART_MIN), (src->len + S3_MAX_PARTS - 1) / S3_MAX_PARTS);
+	MemoryContext cx = CurrentMemoryContext;
+
+	at = body;
+	if (st == SIFT_TIER_OK && (init.status / 100 != 2 || at == NULL || (id = xml_next(&at, "UploadId")) == NULL))
+		st = http_fail(&init, err, "initialization of the multipart upload", key);
+	if (body != NULL)
+		pfree(body);
+	if (st != SIFT_TIER_OK)
+		return st;
+	encoded = query_value(id, err);
+	pfree(id);
+	if (encoded == NULL)
+		return err->code;
+	query = psprintf("uploadId=%s", encoded);
+	PG_TRY();
+	{
+		st = put_parts(b, key, src, query, part_size, crc, sha, info, err);
+	}
+	PG_CATCH();
+	{
+		ErrorData  *raised;
+
+		MemoryContextSwitchTo(cx);
+		raised = CopyErrorData();
+		FlushErrorState();
+		multipart_abort_unwinding(b, key, query);
+		ReThrowError(raised);
+	}
+	PG_END_TRY();
 	if (st == SIFT_TIER_OK)
 		info->len = src->len;
 	else
-	{
-		SiftCurlReq abort = {0};
-		SiftTierErr ignored = {0};
-
-		s3_request(b, "DELETE", key, query, 0, 0, EMPTY_SHA256, &abort, &ignored);
-	}
-	pfree(buf);
-	pfree(parts.data);
+		multipart_abort(b, key, query);
 	pfree(query);
 	pfree(encoded);
 	return st;

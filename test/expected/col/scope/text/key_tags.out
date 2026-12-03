@@ -74,10 +74,10 @@ SELECT * FROM tag_states('stored');
  one     | tenant-2 | t    | Stored summary | Current
  one     | tenant-6 | t    | Stored summary | Current
  one     | tenant-9 | t    | Stored summary | Current
- two     | tenant-1 | t    |                | 
- two     | tenant-2 | t    |                | 
- two     | tenant-6 | t    |                | 
- two     | tenant-9 | t    |                | 
+ two     | tenant-1 | t    | Stored summary | Current
+ two     | tenant-2 | t    | Stored summary | Current
+ two     | tenant-6 | t    | Stored summary | Current
+ two     | tenant-9 | t    | Stored summary | Current
  uuid    | tenant-1 | t    | Stored summary | Current
  uuid    | tenant-2 | t    | Stored summary | Current
  uuid    | tenant-6 | t    | Stored summary | Current
@@ -100,10 +100,10 @@ SELECT * FROM tag_states('one pair of tenant 1');
  one     | tenant-2 | t    | Stored summary | Current
  one     | tenant-6 | t    | Stored summary | Current
  one     | tenant-9 | t    | Stored summary | Current
- two     | tenant-1 | t    |                | 
- two     | tenant-2 | t    |                | 
- two     | tenant-6 | t    |                | 
- two     | tenant-9 | t    |                | 
+ two     | tenant-1 | t    | Stored summary | Corrected with changes
+ two     | tenant-2 | t    | Stored summary | Current
+ two     | tenant-6 | t    | Stored summary | Current
+ two     | tenant-9 | t    | Stored summary | Current
  uuid    | tenant-1 | t    | Stored summary | Corrected with changes
  uuid    | tenant-2 | t    | Stored summary | Current
  uuid    | tenant-6 | t    | Stored summary | Current
@@ -127,10 +127,10 @@ SELECT * FROM tag_states('one pair of tenant 6 ended');
  one     | tenant-2 | t    | Stored summary | Current
  one     | tenant-6 | t    | Stored summary | Corrected with changes
  one     | tenant-9 | t    | Stored summary | Current
- two     | tenant-1 | t    |                | 
- two     | tenant-2 | t    |                | 
- two     | tenant-6 | t    |                | 
- two     | tenant-9 | t    |                | 
+ two     | tenant-1 | t    | Stored summary | Corrected with changes
+ two     | tenant-2 | t    | Stored summary | Current
+ two     | tenant-6 | t    | Stored summary | Corrected with changes
+ two     | tenant-9 | t    | Stored summary | Current
  uuid    | tenant-1 | t    | Stored summary | Corrected with changes
  uuid    | tenant-2 | t    | Stored summary | Current
  uuid    | tenant-6 | t    | Stored summary | Corrected with changes

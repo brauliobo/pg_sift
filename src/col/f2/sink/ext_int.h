@@ -126,11 +126,13 @@ sift_f2_pull_array_unheld(uint8 tag, bool absent_empty)
 }
 extern bool sift_f2_pull_holds_payload(uint8 tag);
 
-/* ext_child.c: the element columns of array group g of the granule, decoded into p->grp[g] */
+/* ext_child.c: the element columns of array group g of the granule, decoded into p->grp[g]; element column c read as the integers of its jsonb cast, its NULLs poison when they raise */
 extern void sift_f2_pull_decode_children(SiftF2Pull *p, int g);
+extern void sift_f2_pull_child_ints(SiftF2Pull *p, int g, int c);
 
-/* ext_image.c: the layout and the elements of image group g of the granule (SiftF2PullGroup.image), its head chunk loaded */
+/* ext_image.c: the layout and the elements of image group g of the granule (SiftF2PullGroup.image), from its head chunk loaded or from the images of the head and their tags */
 extern void sift_f2_pull_image_group(SiftF2Pull *p, int g);
+extern void sift_f2_pull_image_elems(SiftF2Pull *p, int g, const SiftStrCell *img, const uint8 *tag);
 
 /* ext_table.c: the host of a sift_table (p->host), its store scan opened on the leaves of the spec */
 extern void sift_f2_pull_table_begin(SiftF2Pull *p);

@@ -536,6 +536,14 @@ element_starts(MemoryContext cx, const DecodedCol *d, int n)
 	return first;
 }
 
+/* One cell for positions [at, at + cnt) of column c: a column (or an element column) the part lacks, or one want leaves out */
+static void
+fill_range(SiftRowBuf *rb, int c, uint32 at, uint32 cnt, const SiftCell *cell)
+{
+	for (uint32 i = 0; i < cnt; i++)
+		set_cell(rb, at + i, c, cell);
+}
+
 /*
  * Rows [r0, r1) of the granule appended to the buffer, a column at a time: only the values of the column being stored are decoded, so what a granule holds in memory beside the buffer is its
  * widest column and not all of them. A column the part lacks (phys < 0) or that want leaves out gets one cell for every row.
@@ -574,12 +582,7 @@ add_granule_rows(SiftRowBuf *rb, const SiftGranuleView *v, const SiftRowVer *ver
 			continue;
 		MemoryContextSwitchTo(col_cx);
 		if (constant)
-		{
-			const SiftCell *k = pc < 0 ? &remap->missing[c] : &null_cell;
-
-			for (int i = 0; i < cnt; i++)
-				set_cell(rb, base + i, c, k);
-		}
+			fill_range(rb, c, base, cnt, pc < 0 ? &remap->missing[c] : &null_cell);
 		else
 		{
 			DecodedCol	d = decode_column(rb, v, c, pc, r0, r1, code_map, remap);
@@ -613,6 +616,8 @@ add_granule_rows(SiftRowBuf *rb, const SiftGranuleView *v, const SiftRowVer *ver
 						pc = remap != NULL ? remap->phys[c] : c;
 			DecodedCol	d;
 
+			if (pc < 0)
+				fill_range(rb, c, rb->nelem[g], total, &remap->missing[c]);
 			if (pc < 0 || total == 0)
 				continue;
 			MemoryContextSwitchTo(col_cx);

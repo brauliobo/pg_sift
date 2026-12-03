@@ -235,6 +235,16 @@ rel_secured(PlannerInfo *root, RelOptInfo *rel)
 }
 
 /*
+ * May the qual run ahead of the security quals: it is one of the lowest level, or leaks nothing. A qual above level 0 has a security qual
+ * below it, on the rel or as a qual of a join (a security barrier view over a join), and the scan that takes it runs before the join does
+ */
+bool
+sift_rinfo_pushable(RestrictInfo *ri)
+{
+	return ri->security_level == 0 || !contain_leaked_vars((Node *) ri->clause);
+}
+
+/*
  * A qual the scan answers: a query, or an array of queries ORed. The match is not leakproof, so a rel with security quals
  * keeps it out of the scan, unless sift.rls_scores lets a ranked scan answer the user's own matches (never a policy's: a policy's
  * word is a qual of the heap row, and as a term of the query its weight would enter the score): the scan reads the index, and a

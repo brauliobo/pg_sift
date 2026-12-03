@@ -56,13 +56,12 @@ typedef struct KllTarget
 	Oid			type;
 } KllTarget;
 
+/* The leaf of the index column that is the attribute of the table itself (an expression column is never it, whatever its name) */
 static int
-index_column(Relation index, const char *col)
+index_column(Relation index, AttrNumber heap_att)
 {
-	TupleDesc	desc = RelationGetDescr(index);
-
-	for (int i = 0; i < desc->natts; i++)
-		if (strcmp(NameStr(TupleDescAttr(desc, i)->attname), col) == 0)
+	for (int i = 0; i < index->rd_index->indnatts; i++)
+		if (index->rd_index->indkey.values[i] == heap_att)
 			return sift_col_rel(index)->nleaves[i + 1] == 1 ? sift_col_rel(index)->first[i + 1] : -1;
 	return -1;
 }
@@ -78,7 +77,7 @@ index_whole(Relation idx)
 }
 
 static bool
-f2_index_with_column(Oid indexoid, const char *col, KllTarget *t)
+f2_index_with_column(Oid indexoid, KllTarget *t)
 {
 	Relation	idx;
 	bool		ok;
@@ -86,7 +85,7 @@ f2_index_with_column(Oid indexoid, const char *col, KllTarget *t)
 	if (!sift_col_is_index_oid(indexoid))
 		return false;
 	idx = index_open(indexoid, AccessShareLock);
-	t->leaf = index_column(idx, col);
+	t->leaf = index_column(idx, t->heap_att);
 	ok = index_whole(idx) && sift_col_format_major(idx) == SIFT_FORMAT2_MAJOR && t->leaf >= 0;
 	if (ok)
 		t->index = indexoid;
@@ -117,11 +116,11 @@ resolve_target(Oid relid, const char *col)
 						errhint("Quantiles are of int2, int4, int8, float4, float8, numeric, date, timestamp and timestamptz columns.")));
 	rel = relation_open(relid, AccessShareLock);
 	if (kind == RELKIND_INDEX)
-		f2_index_with_column(relid, col, &t);
+		f2_index_with_column(relid, &t);
 	else
 		foreach_oid(indexoid, RelationGetIndexList(rel))
 		{
-			if (f2_index_with_column(indexoid, col, &t))
+			if (f2_index_with_column(indexoid, &t))
 				break;
 		}
 	relation_close(rel, AccessShareLock);

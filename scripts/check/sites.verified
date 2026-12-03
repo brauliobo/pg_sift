@@ -165,3 +165,4 @@ src/bm25/unique.c	same_key	guarded	the type comes from the open unique index; lo
 src/col/f2/scope/pairs.c	edited_one_hop	guarded	the heap and index of the scope are held open and locked by the statement, so the recorded pair relation and its btree are locked and cannot be dropped concurrently
 src/col/f2/scope/twohop.c	scan_pairs	guarded	the pair relation and its recorded btree are opened and locked under the scope index's lock held by the caller
 src/col/f2/scope/twohop.c	key_index	guarded	the pair relation and its recorded btree are opened and locked under the scope index's lock held by the caller
+src/col/f2/col_delta/fallback.c	sift_cdi_fallback	guarded	the heap of the index the transaction is flushing: the stage of the index holds it open and the update that staged the record locked the heap until the transaction ends; table_open raises for a missing relation, it never returns NULL

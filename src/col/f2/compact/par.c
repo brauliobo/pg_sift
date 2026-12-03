@@ -14,6 +14,7 @@
 #include "utils/memutils.h"
 #include "utils/rel.h"
 
+#include "col/dsmreg.h"
 #include "col/f2/compact/compact.h"
 #include "col/f2/compact/par.h"
 #include "col/f2/f2.h"
@@ -259,7 +260,7 @@ finish_workers(ParallelContext *pcxt, MemoryContext cx)
 
 /*
  * A participant failed: the others take no more shares and are waited for (their errors after the first are dropped) before their slots are read, then the parts of the shares that were done are
- * given back, as no manifest will take them; what the failed share wrote is in no slot, and the orphan sweep is told to look for it.
+ * given back, as no manifest will take them; what the failed share wrote is in no slot, and the orphan sweep is told to look for it first (a release that fails leaves the rest to it).
  */
 static void
 abort_shares(Relation rel, uint64 part_id, SiftParLeader *ldr, uint32 cap, uint32 nshares, MemoryContext cx)
@@ -274,9 +275,9 @@ abort_shares(Relation rel, uint64 part_id, SiftParLeader *ldr, uint32 cap, uint3
 	space = finish_workers(ldr->pcxt, cx) || out_of_space(e);
 	out = slot_outputs(ldr->parts, cap, nshares, &nout);
 	sift_par_end(ldr);
+	sift_fsm_note_orphans(&rel->rd_locator);
 	if (!space)
 		sift_compact_release_outputs(rel, part_id, out, nout);
-	sift_fsm_note_orphans(&rel->rd_locator);
 	ReThrowError(e);
 }
 
@@ -298,6 +299,42 @@ participants_of(Relation rel, uint64 granules)
 	if (sift_vacuum_parallel_workers < 2 || IsInParallelMode() || RelationUsesLocalBuffers(rel) || max_parallel_workers < 1)
 		return 0;
 	return (uint32) Min(Min((uint64) sift_vacuum_parallel_workers, (uint64) max_parallel_maintenance_workers + 1), granules / SIFT_COMPACT_PAR_MIN_GRANULES);
+}
+
+/* The outputs of the shares of one side or epoch joined into fewer parts where there are more than SIFT_L2_TARGET_PARTS of them */
+static void
+join_share_outputs(Relation rel, uint64 part_id, SiftPartDesc *out, int *nout, const SiftCompactCut *cut, bool bounds_hold, FullTransactionId horizon, SiftCompactResult *res)
+{
+	const SiftPartSpec *sp = spec_of(rel);
+	bool		by_ep = sift_epoch_cut_splits(cut, sp);
+	int		   *slots = palloc(*nout * sizeof(int));
+	bool	   *used = palloc0(*nout * sizeof(bool));
+
+	for (int i = 0; i < *nout; i++)
+	{
+		int64		ep0 = 0;
+		int			cnt = 0;
+
+		if (used[i] || out[i].nrows == 0 || (by_ep && !sift_epoch_of_part(&out[i], cut, bounds_hold, &ep0)))
+			continue;
+		for (int j = i; j < *nout; j++)
+		{
+			int64		epj = 0;
+
+			if (used[j] || out[j].nrows == 0)
+				continue;
+			if (!by_ep || (sift_epoch_of_part(&out[j], cut, bounds_hold, &epj) && epj == ep0))
+			{
+				used[j] = true;
+				slots[cnt++] = j;
+			}
+		}
+		if (cnt > SIFT_L2_TARGET_PARTS)
+			sift_compact_join_outputs(rel, part_id, out, slots, cnt, sp, cut, bounds_hold, horizon, res);
+	}
+	pfree(used);
+	pfree(slots);
+	sift_compact_drop_dead_outputs(out, nout, 0, &(SiftEpochSink) {0});
 }
 
 SiftCompactParResult
@@ -344,6 +381,10 @@ sift_compact_par_write(Relation rel, uint64 part_id, const SiftPartDesc *in, con
 	{
 		WaitForParallelWorkersToAttach(ldr->pcxt);
 		run_shares(rel, sh, ldr->parts);
+#ifdef SIFT_TESTING
+		if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "compact_par_share") != NULL)
+			ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: the leader fails after its shares (compact_par_share)")));	/* check-errors: allow */
+#endif
 		sift_par_wait(ldr);
 	}
 	PG_CATCH();
@@ -365,42 +406,20 @@ sift_compact_par_write(Relation rel, uint64 part_id, const SiftPartDesc *in, con
 	for (uint32 s = 0; s < nshares; s++)
 		res_add(res, &slot_at(ldr->parts, cap, s)->res);
 	sift_par_end(ldr);
-	if (stopped == 0 && *nout > SIFT_L2_TARGET_PARTS)
+	PG_TRY();
 	{
-		const SiftPartSpec *sp = spec_of(rel);
-		bool		by_ep = sift_epoch_cut_splits(cut, sp);
-		int		   *slots = palloc(*nout * sizeof(int));
-		bool	   *used = palloc0(*nout * sizeof(bool));
-		int			live = 0;
-
-		for (int i = 0; i < *nout; i++)
-		{
-			int64		ep0 = 0;
-			int			cnt = 0;
-
-			if (used[i] || (*out)[i].nrows == 0 || (by_ep && !sift_epoch_of_part(&(*out)[i], cut, bounds_hold, &ep0)))
-				continue;
-			for (int j = i; j < *nout; j++)
-			{
-				int64		epj = 0;
-
-				if (used[j] || (*out)[j].nrows == 0)
-					continue;
-				if (!by_ep || (sift_epoch_of_part(&(*out)[j], cut, bounds_hold, &epj) && epj == ep0))
-				{
-					used[j] = true;
-					slots[cnt++] = j;
-				}
-			}
-			if (cnt > SIFT_L2_TARGET_PARTS)
-				sift_compact_join_outputs(rel, part_id, *out, slots, cnt, sp, cut, bounds_hold, horizon, res);
-		}
-		pfree(used);
-		pfree(slots);
-		for (int i = 0; i < *nout; i++)
-			if ((*out)[i].nrows > 0)
-				(*out)[live++] = (*out)[i];
-		*nout = live;
+#ifdef SIFT_TESTING
+		if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "compact_par_join") != NULL)
+			ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: the outputs of the shares cannot be joined (compact_par_join)")));	/* check-errors: allow */
+#endif
+		if (stopped == 0 && *nout > SIFT_L2_TARGET_PARTS)
+			join_share_outputs(rel, part_id, *out, nout, cut, bounds_hold, horizon, res);
 	}
+	PG_CATCH();
+	{
+		sift_fsm_note_orphans(&rel->rd_locator);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	return stopped != 0 ? SIFT_COMPACT_PAR_UNSETTLED : SIFT_COMPACT_PAR_DONE;
 }

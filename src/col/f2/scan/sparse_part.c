@@ -213,8 +213,6 @@ sift_f2_scan_run_granule(Relation rel, F2Scan *s, const SiftColSchema *schema, c
 	sift_scan_mask_intersect(mask, active, n);
 	if (stride_zone != NULL)
 	{
-		PartPreds	local_pp = *pp;
-
 		if (sift_part_section(part, SEC_GRANULE_TSTRIDE) != NULL &&
 			!sift_f2_exc_has(pp->exc, pp->nexc, g, pp->stride_leaf) &&
 			!(stride_zone->min >= pp->stride_lo && stride_zone->max <= pp->stride_hi))
@@ -235,7 +233,6 @@ sift_f2_scan_run_granule(Relation rel, F2Scan *s, const SiftColSchema *schema, c
 				}
 			pfree(strides);
 		}
-		(void) local_pp;
 	}
 	else
 		sift_f2_scan_stride_mask(rel, part, pp, g, n, active);
@@ -429,6 +426,7 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 
 		s->part = d;
 		s->tids_unneeded = false;
+		(void) sift_cdi_scan_begin_part(s, NULL, rel, schema, e, part, snap);
 		F2_STAT(parts_read);
 		part->read_page = palloc0(sizeof(SiftPartReadPage));
 
@@ -538,6 +536,8 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 			}
 		}
 
+		pp.exc = exc;
+		pp.nexc = nexc;
 		pp_ok = sift_f2_scan_part_preds(rel, s, schema, part, exc, nexc, &pp);
 		if (!pp_ok)
 		{

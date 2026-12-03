@@ -208,6 +208,8 @@ extern bool sift_f2_scope_rings(SiftF2Scope *sc);
 
 /* The summary describes the entity parts of the manifest and the pairs as they are, and the schema of the leaves: false after a compaction, a part written since, an edit of the pairs or of the table */
 extern bool sift_f2_scope_current(Relation rel, int ord);
+/* The same for an inspection, which never waits: false, with *current unset, while another session holds a lock that conflicts with a read of the tables the scope reads */
+extern bool sift_f2_scope_current_nowait(Relation rel, int ord, bool *current);
 
 /*
  * The cubes of the summary count exactly the rows the snapshot sees: current, every part read as it is, no change of this transaction that the relation has not written; of an index also that it

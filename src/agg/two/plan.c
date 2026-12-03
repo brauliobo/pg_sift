@@ -321,7 +321,7 @@ compile_key(TwoPlan *t, Expr *e, SiftAggCol *k)
 	*k = input_col(t, e);
 	if (sift_agg_col_class(k) == SAGG_C_DATUM)
 		return sift_genkey_supported(k->typid);
-	return !(sift_agg_class(k->typid) == SAGG_C_TEXT && !sift_text_bytes_equal(k->collid));
+	return sift_agg_col_order_ok(k->typid, k->collid, false);
 }
 
 static bool
@@ -415,7 +415,7 @@ compile_agg(TwoPlan *t, Aggref *a)
 		g.arg = input_col(t, arg);
 		if (!sift_agg_type_native(g.arg.typid) || !sift_agg_kind_takes(g.kind, g.arg.typid))
 			return false;
-		if (sift_agg_class(g.arg.typid) == SAGG_C_TEXT && !((g.kind == SAGG_MIN || g.kind == SAGG_MAX) ? sift_collate_is_c(coll) : sift_text_bytes_equal(coll)))
+		if (!sift_agg_col_order_ok(g.arg.typid, coll, g.kind == SAGG_MIN || g.kind == SAGG_MAX))
 			return false;
 	}
 	t->spec->agg[t->spec->naggs++] = g;

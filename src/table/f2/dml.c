@@ -290,7 +290,7 @@ stage_version(Relation rel, SiftF2Store *store, TupleTableSlot *slot, Transactio
 	PG_TRY();
 	{
 		sift_f2_store_pack_row(rel, store, store->row_cx, &tid, slot->tts_values, slot->tts_isnull, true, cells, elem, key);
-		sift_stage_add(rel, sift_stage_get(rel, &store->spec), key, packed, xmin, cmin, cells, (const SiftCell *const *) elem);
+		sift_stage_add(rel, sift_stage_get(rel, &store->spec), key, packed, sift_stage_by(xmin, cmin), cells, (const SiftCell *const *) elem);
 	}
 	PG_FINALLY();
 	{
@@ -324,7 +324,7 @@ publish_staged(Relation rel, SiftF2Store *store, uint64 tid, uint32 token)
 
 	if (token == 0 && !sift_tbl_extra(store)->has_unique)
 		return;
-	ok = token == 0 ? sift_tbl_rowlock_set_staged_range(rel, tid, tid) : sift_tbl_rowlock_set_staged(rel, tid, token);
+	ok = token == 0 ? sift_tbl_rowlock_set_staged_range(rel, tid, tid, GetCurrentTransactionId()) : sift_tbl_rowlock_set_staged(rel, tid, token);
 	if (!ok)
 		sift_stage_flush(rel);
 }
@@ -385,7 +385,7 @@ publish_batch(Relation rel, TupleTableSlot **slots, int nslots)
 
 		for (to = from + 1; to < nslots && ItemPointerGetBlockNumber(&slots[to]->tts_tid) == blk; to++)
 			;
-		if (!sift_tbl_rowlock_set_staged_range(rel, sift_tbl_tid_pack(&slots[from]->tts_tid), sift_tbl_tid_pack(&slots[to - 1]->tts_tid)))
+		if (!sift_tbl_rowlock_set_staged_range(rel, sift_tbl_tid_pack(&slots[from]->tts_tid), sift_tbl_tid_pack(&slots[to - 1]->tts_tid), GetCurrentTransactionId()))
 		{
 			sift_stage_flush(rel);
 			sift_tbl_rowlock_staged_written(rel);
@@ -554,7 +554,7 @@ delete_row(Relation rel, ItemPointer tid, CommandId cid, Snapshot snapshot, Snap
 		sift_row_key(&store->spec, NULL, packed, key);
 	sift_f2_gbuf_unhold(loc.gb);
 	sift_tbl_vm_clear(rel, ItemPointerGetBlockNumber(tid));
-	sift_stage_delete(sift_stage_get(rel, &store->spec), key, packed);
+	sift_stage_delete(sift_stage_get(rel, &store->spec), key, packed, sift_stage_by(GetCurrentTransactionId(), cid));
 	sift_tbl_f2_record_delete(rel, packed, cid, changingPart);
 	if (published)
 		log_published(rel, SIFT_TBL_OP_DELETE, NULL, old);
@@ -672,8 +672,8 @@ update_row(Relation rel, ItemPointer otid, TupleTableSlot *slot, CommandId cid, 
 	{
 		key_of_slot(store, old, old_packed, old_key);
 		new_packed = stage_row(rel, store, slot, cid, false);
-		sift_stage_delete_update(sift_stage_get(rel, &store->spec), old_key, old_packed, new_packed);
-		sift_tbl_f2_record_update(rel, old_packed, new_packed, cid);
+		sift_stage_delete_update(sift_stage_get(rel, &store->spec), old_key, old_packed, new_packed, sift_stage_by(GetCurrentTransactionId(), cid));
+		sift_tbl_f2_record_update(rel, old_packed, new_packed, GetCurrentTransactionId(), cid);
 		publish_staged(rel, store, new_packed, 0);
 		if (sift_tbl_rowlock_is_escalated(rel) && sift_stage_peek(rel)->bulk_rows == 0)
 			sift_tbl_f2_stage_bulk(rel, store);

@@ -308,6 +308,8 @@ parse_pred(Parser *ps, SiftProjSpecPred *p)
 		p->op = SPO_EQ;
 		p->ival[0] = !neg;
 	}
+	else if (neg)
+		fail(ps, "%s", "NOT in a projection predicate takes a boolean column on its own: write the opposite comparison");
 	else if (accept_word(ps, "is"))
 	{
 		p->nvals = 0;
@@ -395,8 +397,8 @@ add_key(Parser *ps, SiftProjSpec *s, SiftProjKey k)
 			fail(ps, "column \"%s\" is listed twice", ps->cols->col[k.leaf].name);
 			return;
 		}
-	if (s->nkeys >= SIFT_PROJ_MAX_COLS)
-		fail(ps, "%s", "too many columns");
+	if (s->nkeys >= SIFT_KEY_ORDER_MAX)
+		fail(ps, "%s", "too many sort or group columns (at most " CppAsString2(SIFT_KEY_ORDER_MAX) ")");
 	else
 		s->key[s->nkeys++] = k;
 }
@@ -622,6 +624,8 @@ sift_proj_spec_parse(const char *text, const SiftProjColumns *cols, SiftProjSpec
 	skip_ws(&ps);
 	if (!ps.failed && *ps.p != '\0')
 		fail(&ps, "unexpected text \"%s\"", ps.p);
+	if (!ps.failed && sift_proj_layout_width(out, cols) > SIFT_PROJ_LAYOUT_MAX)
+		fail(&ps, "%s", "too many columns: list the columns to keep with INCLUDE");
 	return !ps.failed;
 }
 
@@ -845,6 +849,37 @@ sift_proj_spec_invertible(const SiftProjSpec *s)
 	return true;
 }
 
+/* A SORT part keeps column c besides its sort columns */
+static bool
+sort_keeps(const SiftProjSpec *s, const SiftProjColumns *cols, int c)
+{
+	bool		keep = cols->col[c].usable && s->all_columns;
+
+	for (int i = 0; i < s->nkeys; i++)
+		keep &= s->key[i].leaf != c;
+	for (int i = 0; i < s->ninclude; i++)
+		keep |= s->include[i] == c;
+	return keep;
+}
+
+static int
+meas_width(const SiftProjMeasure *me)
+{
+	return me->fn == SPM_COUNT_DISTINCT ? 0 : me->fn == SPM_SUM || me->fn == SPM_AVG ? 3 : 1;
+}
+
+int
+sift_proj_layout_width(const SiftProjSpec *s, const SiftProjColumns *cols)
+{
+	int			n = s->nkeys + (s->kind == SIFT_PROJ_SORT ? 0 : 1);
+
+	for (int c = 0; s->kind == SIFT_PROJ_SORT && c < cols->n; c++)
+		n += sort_keeps(s, cols, c);
+	for (int m = 0; m < s->nmeas; m++)
+		n += meas_width(&s->meas[m]);
+	return n;
+}
+
 int
 sift_proj_layout(const SiftProjSpec *s, const SiftProjColumns *cols, SiftProjLayoutCol *out)
 {
@@ -855,16 +890,8 @@ sift_proj_layout(const SiftProjSpec *s, const SiftProjColumns *cols, SiftProjLay
 	if (s->kind == SIFT_PROJ_SORT)
 	{
 		for (int c = 0; c < cols->n; c++)
-		{
-			bool		keep = cols->col[c].usable && s->all_columns;
-
-			for (int i = 0; i < s->nkeys; i++)
-				keep &= s->key[i].leaf != c;
-			for (int i = 0; i < s->ninclude; i++)
-				keep |= s->include[i] == c;
-			if (keep)
+			if (sort_keeps(s, cols, c))
 				out[n++] = (SiftProjLayoutCol) {SPR_INCLUDE, cols->col[c].kind, (int16) c, -1};
-		}
 		return n;
 	}
 	/* STOR[STOR-COL-06]: projection agg duplicate SPR_COUNT/SPR_SUM_NN columns (8 B/group raw) */

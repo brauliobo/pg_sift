@@ -88,13 +88,54 @@ sift_xid_dirty_status(TransactionId xid)
 	return TransactionIdIsCurrentTransactionId(xid) ? SIFT_XSTAT_SELF : sift_xid_foreign_status(xid);
 }
 
+/*
+ * What a snapshot that is not MVCC sees of a change of the transaction (insert: the row it wrote is there; else: the row it deleted is gone), as heapam_visibility.c judges a tuple: SnapshotSelf the
+ * changes of its own transaction and the committed ones, SnapshotDirty those and the inserts that run (whose xid it keeps for the caller to wait on), SnapshotAny every insert that did not abort
+ * and no delete, SnapshotNonVacuumable a delete no snapshot can see past, and the others the committed changes and the inserts that run
+ */
+static inline bool
+sift_xid_nonmvcc_sees(Snapshot snap, TransactionId xid, bool insert)
+{
+	SiftXidStatus status;
+
+	switch (snap->snapshot_type)
+	{
+		case SNAPSHOT_SELF:
+			return sift_xid_self_visible(xid);
+		case SNAPSHOT_ANY:
+			/* Committed writers need no ProcArrayLock. */
+			return insert && (TransactionIdDidCommit(xid) || sift_xid_dirty_status(xid) != SIFT_XSTAT_ABORTED);
+		case SNAPSHOT_DIRTY:
+			status = sift_xid_dirty_status(xid);
+			if (status != SIFT_XSTAT_RUNNING)
+				return status != SIFT_XSTAT_ABORTED;
+			*(insert ? &snap->xmin : &snap->xmax) = xid;
+			return insert;
+		case SNAPSHOT_NON_VACUUMABLE:
+			if (insert)
+				return !TransactionIdDidAbort(xid) || TransactionIdIsInProgress(xid);
+			return TransactionIdDidCommit(xid) && sift_vis_removable_xid(snap->vistest, xid);
+		default:
+			return TransactionIdIsInProgress(xid) ? insert : TransactionIdDidCommit(xid);
+	}
+}
+
+/* What the snapshot, of any kind, sees of a change of the transaction; an MVCC snapshot of its own transaction compares the command of the change (cid) */
+static inline bool
+sift_xid_snapshot_sees(Snapshot snap, TransactionId xid, CommandId cid, bool insert)
+{
+	if (snap->snapshot_type == SNAPSHOT_MVCC)
+		return sift_xid_mvcc_visible(sift_xid_mvcc_status(xid, snap, true), cid, snap);
+	return sift_xid_nonmvcc_sees(snap, xid, insert);
+}
+
 typedef struct SiftXidSlot
 {
 	TransactionId xid;			/* InvalidTransactionId: free */
 	uint8		status;
 } SiftXidSlot;
 
-/* What a snapshot sees of a transaction: for the rows of a snapshot of an MVCC kind; any other snapshot (dirty, self, any) is not cached, see sift_vis_inserted */
+/* What a snapshot sees of a transaction: for the rows of a snapshot of an MVCC kind; any other snapshot (dirty, self, any) is not cached, see sift_xid_nonmvcc_sees */
 typedef struct SiftXidCache
 {
 	Snapshot	snap;
@@ -113,7 +154,7 @@ sift_xid_visible_cached(SiftXidCache *c, TransactionId xid, CommandId cid, bool 
 {
 	if (c->is_mvcc)
 		return sift_xid_mvcc_visible(sift_xid_cache_status(c, xid), cid, c->snap);
-	return TransactionIdIsInProgress(xid) ? insert : TransactionIdDidCommit(xid);
+	return sift_xid_nonmvcc_sees(c->snap, xid, insert);
 }
 
 /* What a settle or a compaction does with the transaction of a row, as of the horizon: nothing a snapshot may still tell from a frozen row, or what has to be kept */
