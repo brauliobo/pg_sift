@@ -53,14 +53,14 @@ apt_bounded() {
 	return "$rc"
 }
 
-# The runner image lists azure.archive.ubuntu.com first, and it served the 14 MB libclang-cpp19 (a dependency of the server development files) at a trickle that no apt timeout
-# cuts, on two jobs of a run of 32 at once. A try that failed or was cut rotates across azure.archive.ubuntu.com -> archive.ubuntu.com -> mirror.rackspace.com/ubuntu;
+# The runner image lists azure.archive.ubuntu.com or <region>.ec2.archive.ubuntu.com first, and a mirror can trickle or fail.
+# A try that failed or was cut rotates across (azure|<region>.ec2).archive.ubuntu.com -> archive.ubuntu.com -> mirror.rackspace.com/ubuntu;
 # arm64 ports.ubuntu.com and hosts without the list (such as Debian) are left alone.
 apt_mirror_fallback() {
 	local f=${APT_MIRRORS:-/etc/apt/apt-mirrors.txt}
 	[[ -f $f ]] || return 0
-	if grep -q '//azure\.archive\.ubuntu\.com/ubuntu' "$f"; then
-		sudo sed -i 's#//azure\.archive\.ubuntu\.com/ubuntu#//archive.ubuntu.com/ubuntu#' "$f"
+	if grep -qE '//(azure|[a-z0-9-]+\.ec2)\.archive\.ubuntu\.com/ubuntu' "$f"; then
+		sudo sed -i -E 's#//(azure|[a-z0-9-]+\.ec2)\.archive\.ubuntu\.com/ubuntu#//archive.ubuntu.com/ubuntu#' "$f"
 	elif grep -q '//archive\.ubuntu\.com/ubuntu' "$f"; then
 		sudo sed -i 's#//archive\.ubuntu\.com/ubuntu#//mirror.rackspace.com/ubuntu#' "$f"
 	elif grep -q '//mirror\.rackspace\.com/ubuntu' "$f"; then
@@ -90,13 +90,19 @@ apt_archives_done() {
 	[[ -z ${APT_ARCHIVES:-} ]] || { sudo rm -f "$APT_ARCHIVES/lock"; sudo chmod -R a+rX "$APT_ARCHIVES"; }
 }
 
-# the download that did not finish is not fatal: the install resumes it
+# the download that did not finish is not fatal: the install resumes it; when all download tries fail and this invocation did not already refresh lists,
+# run a full apt-get update once before installing so stale or incomplete pre-baked runner lists (e.g. missing universe index or 404 after an SRU) recover
 apt_install() {
-	local rc=0
+	local rc=0 dl_rc=0
 	apt_archives_ready
 	# four tries of APT_DL_UNIT (default 25 s), each resuming the partial file of the last across up to three mirrors: 100 MB takes seconds from a mirror that works
-	apt_get 4 "$APT_DL_UNIT" install -y --download-only "$@" || true
+	apt_get 4 "$APT_DL_UNIT" install -y --download-only "$@" || dl_rc=$?
 	echo "apt-install: download step ended after $SECONDS s of the script"
+	if (( dl_rc != 0 )) && [[ ${APT_UPDATED:-0} != 1 ]]; then
+		echo "apt-install: download failed; refreshing apt package lists before install"
+		apt_get 2 $((APT_UNIT * 2)) update || true
+		APT_UPDATED=1
+	fi
 	apt_get 3 $((APT_UNIT * 2)) install -y "$@" || rc=$?
 	apt_archives_done
 	return "$rc"
@@ -123,8 +129,10 @@ FAKE
 #!/bin/sh
 echo "apt-get $*" >>"$LOG"
 case " $* " in
-*" --download-only "*) [ -e "$LOG.hung" ] || [ -n "$FAIL" ] || { touch "$LOG.hung"; exec sleep 30; } ;;
+*" update "*) [ -n "$FAIL" ] && exit "$FAIL"; touch "$LOG.updated"; exit 0 ;;
+*" --download-only "*) [ -e "$LOG.hung" ] || [ -n "$FAIL" ] || [ -n "$NEED_UPDATE" ] || { touch "$LOG.hung"; exec sleep 30; } ;;
 esac
+[ -n "$NEED_UPDATE" ] && [ ! -e "$LOG.updated" ] && exit 100
 exit "${FAIL:-0}"
 FAKE
 	chmod +x "$d"/bin/*
@@ -162,6 +170,19 @@ SH
 apt_mirror_fallback
 SH
 	[[ $(cat "$d/ports") == $'http://ports.ubuntu.com/ubuntu-ports/\tpriority:1' ]] || { echo "FAIL: arm64 ports.ubuntu.com mirror was rewritten: $(cat "$d/ports")"; bad=1; }
+	printf 'http://us-west-2.ec2.archive.ubuntu.com/ubuntu/\tpriority:1\nhttp://security.ubuntu.com/ubuntu/\tpriority:3\n' >"$d/ec2"
+	out=$(PATH="$d/bin:$PATH" APT_MIRRORS="$d/ec2" bash -s "$self" <<'SH'
+. "$1"
+apt_mirror_fallback
+SH
+	)
+	[[ $out == *'http://archive.ubuntu.com/ubuntu/'* && $(grep -c ec2 "$d/ec2") == 0 ]] || { echo "FAIL: ec2 mirror was not rotated: $out / $(cat "$d/ec2")"; bad=1; }
+	# missing/stale lists: download fails until apt-get update runs once, then install succeeds
+	: >"$d/log"
+	rm -f "$d/log.updated"
+	out=$(env NEED_UPDATE=1 PATH="$d/bin:$PATH" APT_UNIT=1 APT_DL_UNIT=1 LOG="$d/log" FAIL= bash "$self" pkg 2>&1) || { echo "FAIL: apt-install does not recover after refreshing stale lists: $(tail -n 5 <<<"$out")"; bad=1; }
+	[[ $(grep -c ' update$' "$d/log") == 1 && $(grep -c ' install -y --no-install-recommends pkg$' "$d/log") == 1 ]] ||
+		{ echo "FAIL: apt-install stale-list recovery path differs from one update and one install: $(cat "$d/log")"; bad=1; }
 	# an install that keeps failing is retried three times and fails the step
 	: >"$d/log"
 	out=$(env FAIL=1 PATH="$d/bin:$PATH" APT_UNIT=1 APT_DL_UNIT=1 LOG="$d/log" bash "$self" pkg 2>&1) && { echo "FAIL: apt-install exits 0 when the install fails: $(tail -n 5 <<<"$out")"; bad=1; }
@@ -181,6 +202,7 @@ if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
 	--update)
 		shift
 		apt_get 3 $((APT_UNIT * 2)) update
+		APT_UPDATED=1
 		apt_install --no-install-recommends "$@"
 		;;
 	*) apt_install --no-install-recommends "$@" ;;
