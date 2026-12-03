@@ -387,6 +387,7 @@ TESTING_REGRESS += col/f2/delta_key_presence
 TESTING_REGRESS += col/f2/delta_pred_prune
 TESTING_REGRESS += col/f2/delta_pull_sink
 TESTING_REGRESS += col/f2/delta_unnest_pull
+TESTING_REGRESS += col/f2/diag_o1_stats
 TESTING_REGRESS += col/f2/dv_aborted_deleter_fold
 TESTING_REGRESS += col/f2/ext_safety
 TESTING_REGRESS += col/f2/float_zones
