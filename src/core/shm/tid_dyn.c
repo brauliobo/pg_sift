@@ -49,6 +49,15 @@ static bool dyn_tried;
 TD_LOCAL dsa_area *dyn_area;
 TD_LOCAL MemoryContext dyn_cx;
 TD_LOCAL bool dyn_exit_registered;
+#ifdef SIFT_TESTING
+TD_LOCAL bool dyn_test_disabled;
+
+void
+sift_tid_dyn_test_disable(bool disable)
+{
+	dyn_test_disabled = disable;
+}
+#endif
 
 static TidDynCtrl *
 dyn_base(void *raw)
@@ -251,12 +260,17 @@ dyn_chunk_ptr(dsa_area *a, dsa_pointer dp)
 int
 sift_tid_dyn_acquire(uint32 sh, const RelFileLocator *loc, uint64 *seq)
 {
-	TidDynCtrl *c = dyn_ctrl_get();
+	TidDynCtrl *c;
 	dsa_area   *a;
 	TidDynShard *shard;
 	uint32		nc,
 				off;
 
+#ifdef SIFT_TESTING
+	if (dyn_test_disabled)
+		return -1;
+#endif
+	c = dyn_ctrl_get();
 	if (c == NULL || sh >= SIFT_TID_DYN_SHARDS)
 		return -1;
 	a = dyn_area_attach(c, true);

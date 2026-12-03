@@ -23,9 +23,9 @@
 #include "core/manifest_combiner.h"
 #include "core/memtrack.h"
 #include "core/shm/dhash.h"
+#include "core/shm/manifest.h"
 
 #define MC_NAME			"sift_shm_mc_2"
-#define MC_L1_QUEUES	32U
 
 StaticAssertDecl(sizeof(SiftPartitionEntry) == SIFT_MC_ENTRY_BYTES, "the entry of a partition is what the combiner carries");
 
@@ -38,17 +38,9 @@ typedef struct McTable
 	SiftManifestCommitCombiner mc;	/* fallback when DSA cannot attach (e.g. parallel mode) */
 } McTable;
 
-typedef struct McL1Entry
-{
-	RelFileLocator locator;
-	SiftCombQueue *q;
-	bool		valid;
-} McL1Entry;
-
 static McTable *mc_table;
 static bool mc_tried;
 static SiftShmDHashLocal mc_qdir_loc;
-static McL1Entry mc_l1[MC_L1_QUEUES];
 
 static McTable *
 mc_base(void *raw)
@@ -101,25 +93,68 @@ mc_queue_init_cb(void *val, void *arg)
 	sift_comb_queue_init((SiftCombQueue *) val, *(const int *) arg);
 }
 
-static SiftCombQueue *
-mc_queue_for(McTable *t, const RelFileLocator *loc)
+static bool
+mc_queue_pin(McTable *t, const RelFileLocator *loc, SiftShmDHashPin *pin)
 {
 	uint64		h = mc_rel_hash64(loc);
-	McL1Entry  *l1 = &mc_l1[h & (MC_L1_QUEUES - 1)];
-	SiftCombQueue *q;
 
-	if (l1->valid && RelFileLocatorEquals(l1->locator, *loc) && mc_qdir_loc.area != NULL)
-		return l1->q;
 	if (!sift_shm_dhash_attach(&mc_qdir_loc, &t->qdir, true, "sift cache mc queues"))
-		return NULL;
-	q = sift_shm_dhash_find_or_insert(&mc_qdir_loc, loc, h, mc_queue_init_cb, &t->tranche, NULL);
-	if (q != NULL)
+		return false;
+	return sift_shm_dhash_pin_or_insert(&mc_qdir_loc, loc, h, mc_queue_init_cb, &t->tranche, pin, NULL);
+}
+
+static bool
+mc_match_db(const void *key, const void *val pg_attribute_unused(), void *arg)
+{
+	return ((const RelFileLocator *) key)->dbOid == *(const Oid *) arg;
+}
+
+static void
+mc_invalidate_rel(const RelFileLocator *loc)
+{
+	McTable    *t = mc_table;
+
+	if (t == NULL)
 	{
-		l1->locator = *loc;
-		l1->q = q;
-		l1->valid = true;
+		void	   *raw = sift_dsm_find(MC_NAME, NULL);
+
+		if (raw == NULL)
+			return;
+		t = mc_base(raw);
+		sift_tranche_register(t->tranche, MC_NAME);
+		mc_table = t;
+		mc_tried = true;
 	}
-	return q;
+	if (!sift_shm_dhash_attach(&mc_qdir_loc, &t->qdir, false, "sift cache mc queues"))
+		return;
+	(void) sift_shm_dhash_delete(&mc_qdir_loc, loc, mc_rel_hash64(loc));
+}
+
+static void
+mc_invalidate_db(Oid db)
+{
+	McTable    *t = mc_table;
+
+	if (t == NULL)
+	{
+		void	   *raw = sift_dsm_find(MC_NAME, NULL);
+
+		if (raw == NULL)
+			return;
+		t = mc_base(raw);
+		sift_tranche_register(t->tranche, MC_NAME);
+		mc_table = t;
+		mc_tried = true;
+	}
+	if (!sift_shm_dhash_attach(&mc_qdir_loc, &t->qdir, false, "sift cache mc queues"))
+		return;
+	(void) sift_shm_dhash_delete_if(&mc_qdir_loc, mc_match_db, &db);
+}
+
+void
+sift_mf_combine_init(void)
+{
+	sift_shm_manifest_register_invalidator(mc_invalidate_rel, mc_invalidate_db);
 }
 
 typedef struct McDynCtx
@@ -314,9 +349,9 @@ sift_mf_commit_combined(Relation rel, Change *ch, uint64 part_id, const uint8 *k
 		pfree(ext);
 	}
 	{
-		SiftCombQueue *q = mc_queue_for(t, &rel->rd_locator);
+		SiftShmDHashPin qpin;
 
-		if (q != NULL)
+		if (mc_queue_pin(t, &rel->rd_locator, &qpin))
 		{
 			SiftCombArena arena = {.pool = &t->dyn_pool,.slots = (char *) t->dyn_slots,.stride = sizeof(SiftMcSlot)};
 			McDynCtx	cctx = {.publish = publish_batch,.ctx = rel};
@@ -325,8 +360,16 @@ sift_mf_commit_combined(Relation rel, Change *ch, uint64 part_id, const uint8 *k
 			memset(&req, 0, sizeof(req));
 			req.h.locator = rel->rd_locator;
 			req.delta = d;
-			sift_comb_submit(&arena, q, &mc_dyn_ops, &cctx, &req.h.hdr, sizeof(req));
-			*version = req.h.hdr.out;
+			PG_TRY();
+			{
+				sift_comb_submit(&arena, (SiftCombQueue *) qpin.val, &mc_dyn_ops, &cctx, &req.h.hdr, sizeof(req));
+				*version = req.h.hdr.out;
+			}
+			PG_FINALLY();
+			{
+				sift_shm_dhash_unpin(&mc_qdir_loc, &qpin);
+			}
+			PG_END_TRY();
 		}
 		else
 			*version = sift_mc_commit(&t->mc, &rel->rd_locator, &d, publish_batch, rel);

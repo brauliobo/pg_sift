@@ -16,6 +16,7 @@
 #include "test/unit/core/shm/stub_lwlock.h"
 
 char	   *sift_test_dsm_fail;
+int64_t		sift_limit_eff[SIFT_LIM_COUNT];
 uint32		sift_ring_test_start;
 int			dynamic_shared_memory_type = DSM_IMPL_MMAP;
 int64		sift_stat_v[SIFT_STAT_COUNT];
@@ -210,9 +211,114 @@ test_bucket_admission(void)
 	SIFT_CHECK(sift_dictshm_write(&orders, &d) == SIFT_DICTSHM_KEPT);
 }
 
+/* Two writers reserve in order A then B, B publishes first and is pinned, then A publishes: ring order stays monotonic (A before B), so wrap never overwrites pinned B */
+static void
+test_out_of_order_ring_preserves_pinned(void)
+{
+	DictKey		ka = key_of(10),
+				kb = key_of(11);
+	uint32		off[] = {0, 3, 6};
+	SiftCDict	da = {.n = 2,.off = off,.bytes = "AAAAAA",.nbytes = 6},
+				db = {.n = 2,.off = off,.bytes = "BBBBBB",.nbytes = 6};
+	Layout		la = layout(da.n, da.nbytes, 0, 0),
+				lb = layout(db.n, db.nbytes, 0, 0);
+	int			sa,
+				sb;
+	int			fa = -1,
+				fb = -1,
+				ev = 0;
+	uint64		ga,
+				gb;
+	Size		oa,
+				ob;
+	SiftCDict  *pinned_b;
+	int			idx_a,
+				idx_b;
+	DshmRingLink *links = dshm_links(dshm);
+	bool		seen_a = false,
+				seen_b_after_a = false;
+
+	SIFT_CHECK(ring_get(dshm));
+	/* Find two keys in the same ring shard */
+	sa = dshm_shard_of_bucket(dshm, bucket_idx(dshm, &ka));
+	for (uint32 u = 11; u < 1000; u++)
+	{
+		kb = key_of(u);
+		sb = dshm_shard_of_bucket(dshm, bucket_idx(dshm, &kb));
+		if (sb == sa)
+			break;
+	}
+	SIFT_CHECK(sa == sb);
+	SIFT_CHECK(ring_take(dshm, sa, la.total, &oa, &fa, &ev));
+	ga = dshm->shard[sa].wrap_gen;
+	idx_a = ent_reserve(dshm, &dshm->shard[sa], &ka, 0, oa, la.total, ga, &ev);
+	SIFT_CHECK(idx_a >= 0);
+
+	SIFT_CHECK(ring_take(dshm, sb, lb.total, &ob, &fb, &ev));
+	gb = dshm->shard[sb].wrap_gen;
+	idx_b = ent_reserve(dshm, &dshm->shard[sb], &kb, 0, ob, lb.total, gb, &ev);
+	SIFT_CHECK(idx_b >= 0);
+
+	/* B finishes copying and publishes FIRST, while A is still E_INFLIGHT */
+	{
+		DshmHdr		hb = {.magic = DSHM_MAGIC,.key = kb,.n = db.n,.nbytes = db.nbytes,.flags = 0,.nslots = 0};
+		char	   *rec = ring + ob;
+
+		memcpy(rec, &hb, sizeof(hb));
+		memcpy(rec + sizeof(hb), db.off, ((Size) db.n + 1) * sizeof(uint32));
+		memcpy(rec + lb.bytes_at, db.bytes, db.nbytes);
+		dshm->shard[sb].flight[fb].len = 0;
+		ent_publish(dshm, idx_b, &kb);
+	}
+
+	/* Reader pins B while A is still E_INFLIGHT */
+	pinned_b = sift_dictshm_read(&kb, CurrentMemoryContext);
+	SIFT_CHECKF(pinned_b != NULL && memcmp(pinned_b->bytes, "BBBBBB", 6) == 0 && pins_of(&kb) == 1,
+				"pinned B is readable while A is still inflight");
+
+	/* A finishes copying and publishes SECOND */
+	{
+		DshmHdr		ha = {.magic = DSHM_MAGIC,.key = ka,.n = da.n,.nbytes = da.nbytes,.flags = 0,.nslots = 0};
+		char	   *rec = ring + oa;
+
+		memcpy(rec, &ha, sizeof(ha));
+		memcpy(rec + sizeof(ha), da.off, ((Size) da.n + 1) * sizeof(uint32));
+		memcpy(rec + la.bytes_at, da.bytes, da.nbytes);
+		dshm->shard[sa].flight[fa].len = 0;
+		ent_publish(dshm, idx_a, &ka);
+	}
+
+	/* Verify ring list order has A strictly before B (monotonic in (gen, off)) */
+	for (int32 cur = dshm->shard[sa].list_head; cur >= 0; cur = links[cur].next)
+	{
+		if (cur == idx_a)
+			seen_a = true;
+		else if (cur == idx_b && seen_a)
+			seen_b_after_a = true;
+		if (links[cur].next >= 0)
+		{
+			int32		nxt = links[cur].next;
+			const DshmEnt *e1 = &dshm->dir[cur];
+			const DshmEnt *e2 = &dshm->dir[nxt];
+
+			SIFT_CHECKF(links[cur].gen < links[nxt].gen || (links[cur].gen == links[nxt].gen && e1->off < e2->off),
+						"ring order must be strictly monotonic in (gen, off)");
+		}
+	}
+	SIFT_CHECKF(seen_a && seen_b_after_a, "ring kept reservation order A before B despite out-of-order publish");
+
+	/* Verify ring_busy_until sees pinned B on wrap and never lets a wrap overwrite B */
+	SIFT_CHECKF(ring_busy_until(dshm, &dshm->shard[sa], oa, la.total + lb.total, gb + 1) == ob + lb.total,
+				"ring_busy_until protects pinned B behind A");
+	SIFT_CHECK(memcmp(pinned_b->bytes, "BBBBBB", 6) == 0);
+	reset_cb->func(reset_cb->arg);
+	SIFT_CHECK(pins_of(&kb) == 0);
+}
+
 int
 main(void)
 {
+	sift_limit_eff[SIFT_LIM_dict_shm_cap_kb] = 4096;
 	sift_test_col_dict_shared = 1;
 	SIFT_CHECK(dshm_get() != NULL);
 	test_miss_makes_no_ring();
@@ -221,5 +327,6 @@ main(void)
 	test_failed_attach_leaves_no_pin();
 #endif
 	test_bucket_admission();
+	test_out_of_order_ring_preserves_pinned();
 	return sift_check_summary();
 }

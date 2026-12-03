@@ -20,6 +20,9 @@
 
 #include "core/memtrack.h"
 #include "core/dispatch.h"
+#include "core/shm/budget.h"
+
+#define SIFT_MEM_ADMIT_STEP	((Size) 64 * 1024)
 
 /* MEM[MEM-IDLE-14]: glibc malloc_trim thresholds (1 MB peak / 2 MB accum release-to-OS) */
 #define TRIM_PEAK_BYTES		((Size) 1024 * 1024)
@@ -116,6 +119,33 @@ sift_mem_init_sub(SiftMemTracker *t, const char *name, MemoryContext cx, bool ow
 	tracker_set(t, name, cx, owns_cx, SIFT_BUDGET_MAINT_MEM, slice_bytes);
 }
 
+static void
+mem_sync_admit(SiftMemTracker *t, Size used)
+{
+	if (sift_max_server_memory_usage <= 0)
+		return;
+	if (used >= t->admitted_bytes + SIFT_MEM_ADMIT_STEP)
+	{
+		Size		delta = used - t->admitted_bytes;
+
+		if (sift_shm_mem_admit(delta))
+		{
+			t->admitted_bytes += delta;
+			t->admit_denied = false;
+		}
+		else
+			t->admit_denied = true;
+	}
+	else if (t->admitted_bytes >= used + SIFT_MEM_ADMIT_STEP)
+	{
+		Size		delta = t->admitted_bytes - used;
+
+		sift_shm_mem_release(delta);
+		t->admitted_bytes -= delta;
+		t->admit_denied = false;
+	}
+}
+
 Size
 sift_mem_used(SiftMemTracker *t)
 {
@@ -125,6 +155,7 @@ sift_mem_used(SiftMemTracker *t)
 	t->checks++;
 	t->last_used = used;
 	t->peak_bytes = Max(t->peak_bytes, used);
+	mem_sync_admit(t, used);
 	sift_memtrack_note(t, used);
 	return used;
 }
@@ -133,16 +164,33 @@ SiftMemPressure
 sift_mem_pressure(SiftMemTracker *t, bool exact)
 {
 	Size		used = t->last_used;
+	SiftMemPressure p;
 
 	if (exact || (t->sample_cnt++ & t->sample_mask) == 0)
 		used = sift_mem_used(t);
-	return used >= t->hard_limit ? SIFT_MEM_HARD : used >= t->soft_limit ? SIFT_MEM_SOFT : SIFT_MEM_OK;
+	p = used >= t->hard_limit ? SIFT_MEM_HARD : used >= t->soft_limit ? SIFT_MEM_SOFT : SIFT_MEM_OK;
+	if (t->admit_denied)
+		return SIFT_MEM_HARD;
+	if (sift_max_server_memory_usage > 0)
+	{
+		SiftMemAdmitState st = sift_shm_mem_pressure(0);
+
+		if (st == SIFT_ADMIT_DENY)
+			return SIFT_MEM_HARD;
+		if (st == SIFT_ADMIT_SPILL && p == SIFT_MEM_OK)
+			return SIFT_MEM_SOFT;
+	}
+	return p;
 }
 
 bool
 sift_mem_would_exceed(SiftMemTracker *t, Size extra)
 {
-	return sift_mem_used(t) + extra > t->hard_limit;
+	if (sift_mem_used(t) + extra > t->hard_limit)
+		return true;
+	if (sift_max_server_memory_usage > 0 && sift_shm_mem_pressure(extra) == SIFT_ADMIT_DENY)
+		return true;
+	return false;
 }
 
 void *
@@ -152,6 +200,15 @@ sift_mem_alloc(SiftMemTracker *t, MemoryContext cx, Size bytes)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
 						errmsg("%s needs an allocation of %zu bytes, more than its memory budget of %zu bytes", t->name, bytes, t->budget),
 						errhint("Raise %s.", t->cls != SIFT_BUDGET_MAINT_MEM ? "work_mem" : maint_is_autovacuum() ? "autovacuum_work_mem" : "maintenance_work_mem")));
+	if (sift_max_server_memory_usage > 0 && bytes >= SIFT_MEM_ADMIT_STEP)
+	{
+		if (!sift_shm_mem_admit(bytes))
+			ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY),
+							errmsg("%s needs %zu bytes, exceeding sift.max_server_memory_usage (%d kB)",
+								   t->name, bytes, sift_max_server_memory_usage),
+							errhint("Raise sift.max_server_memory_usage or reduce concurrent query memory.")));
+		t->admitted_bytes += bytes;
+	}
 	return MemoryContextAlloc(cx, bytes);
 }
 
@@ -166,6 +223,12 @@ sift_mem_end(SiftMemTracker *t)
 {
 	Size		freed = 0;
 
+	if (t->admitted_bytes > 0)
+	{
+		sift_shm_mem_release(t->admitted_bytes);
+		t->admitted_bytes = 0;
+	}
+	t->admit_denied = false;
 	if (t->owns_cx && t->root_cx != NULL)
 	{
 		freed = MemoryContextMemAllocated(t->root_cx, true);

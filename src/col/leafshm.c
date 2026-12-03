@@ -79,6 +79,7 @@ typedef struct LshmRingLink
 	int16		prev;
 	int16		next;
 	bool		linked;
+	bool		inflight;
 	uint64		gen;
 } LshmRingLink;
 
@@ -196,6 +197,7 @@ lshm_init(SIFT_DSM_INIT_ARGS)
 		s->link[i].prev = -1;
 		s->link[i].next = -1;
 		s->link[i].linked = false;
+		s->link[i].inflight = false;
 	}
 }
 
@@ -470,7 +472,7 @@ lshm_evict_range(Lshm *s, LshmShard *sh, Size off, Size len, uint64 gen)
 			break;
 		if (s->link[cur].gen + 1 == gen && e->off >= off + len)
 			break;
-		if (e->off < off + len && off < e->off + e->len)
+		if (!s->link[cur].inflight && e->off < off + len && off < e->off + e->len)
 		{
 			lshm_free(s, sh, cur);
 			evicted++;
@@ -481,7 +483,7 @@ lshm_evict_range(Lshm *s, LshmShard *sh, Size off, Size len, uint64 gen)
 }
 
 static void
-lshm_enter(Lshm *s, LshmShard *sh, int slot, const LshmEnt *e, uint64 gen)
+lshm_publish_reserved(Lshm *s, LshmShard *sh, int slot, const LshmEnt *e)
 {
 	LshmEnt    *d = &s->dir[slot];
 
@@ -496,7 +498,6 @@ lshm_enter(Lshm *s, LshmShard *sh, int slot, const LshmEnt *e, uint64 gen)
 	d->used = true;
 	pg_atomic_write_u64(&d->tick, pg_atomic_read_u64(&s->tick));
 	lshm_change_end(s, slot);
-	lshm_link_tail(s, sh, slot, gen);
 	sh->used_bytes += e->len;
 }
 
@@ -521,11 +522,17 @@ static int
 lshm_place(Lshm *s, RelFileNumber rel)
 {
 	int			first = lshm_bucket(rel);
-	int			slot = first;
+	int			slot = -1;
 
 	for (int i = first; i < first + LSHM_WAYS; i++)
-		if (!s->dir[i].used || (s->dir[slot].used && pg_atomic_read_u64(&s->dir[i].tick) < pg_atomic_read_u64(&s->dir[slot].tick)))
+	{
+		if (s->link[i].inflight)
+			continue;
+		if (!s->dir[i].used)
+			return i;
+		if (slot < 0 || pg_atomic_read_u64(&s->dir[i].tick) < pg_atomic_read_u64(&s->dir[slot].tick))
 			slot = i;
+	}
 	return slot;
 }
 
@@ -579,28 +586,40 @@ lshm_put(RelFileNumber rel, bool scope, uint64 stamp, char *rec, Size len, LshmH
 		LWLockRelease(&sh->write_lock.lock);
 		return;
 	}
+	slot = lshm_place(s, rel);
+	if (slot < 0)
+	{
+		sh->flight[flight].len = 0;
+		LWLockRelease(&sh->write_lock.lock);
+		return;
+	}
 	if (wrapped)
 		sh->wrap_gen++;
 	gen = sh->wrap_gen;
 	sh->head = off + len;
 	pg_atomic_fetch_add_u64(&s->tick, 1);
-	(void) lshm_clear_older(s, sh, rel, scope, h.kind, PG_UINT64_MAX);
 	evicted = lshm_evict_range(s, sh, off, len, gen);
-	evicted += s->dir[lshm_place(s, rel)].used;
+	if (s->dir[slot].used)
+	{
+		lshm_free(s, sh, slot);
+		evicted++;
+	}
+	/* Link placeholder into the ring at reservation time so ring order stays strictly monotonic in (gen, off) */
+	s->dir[slot].off = off;
+	s->dir[slot].len = len;
+	lshm_link_tail(s, sh, slot, gen);
+	s->link[slot].inflight = true;
 	LWLockRelease(&sh->write_lock.lock);
 
 	memcpy(s->data + off, rec, len);
 
 	LWLockAcquire(&sh->write_lock.lock, LW_EXCLUSIVE);
 	sh->flight[flight].len = 0;
-	(void) lshm_evict_range(s, sh, off, len, gen);
-	if (!lshm_clear_older(s, sh, rel, scope, h.kind, stamp))
-	{
-		slot = lshm_place(s, rel);
-		if (s->dir[slot].used)
-			lshm_free(s, sh, slot);
-		lshm_enter(s, sh, slot, &(LshmEnt) {.rel = rel,.db = MyDatabaseId,.scope = scope,.kind = h.kind,.stamp = stamp,.off = off,.len = len}, gen);
-	}
+	s->link[slot].inflight = false;
+	if (lshm_clear_older(s, sh, rel, scope, h.kind, stamp))
+		lshm_unlink(s, sh, slot);
+	else
+		lshm_publish_reserved(s, sh, slot, &(LshmEnt) {.rel = rel,.db = MyDatabaseId,.scope = scope,.kind = h.kind,.stamp = stamp,.off = off,.len = len});
 	LWLockRelease(&sh->write_lock.lock);
 	sift_shm_note_eviction(SIFT_SHM_COL_LEAF, evicted);
 }

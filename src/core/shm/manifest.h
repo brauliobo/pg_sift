@@ -123,6 +123,7 @@ typedef struct SiftShmManifestSnap
 	char		pad_mutable[PG_CACHE_LINE_SIZE - 2 * sizeof(pg_atomic_uint32) - sizeof(pg_atomic_uint64)];
 	RelFileLocator locator;		/* the index it is the snapshot of: a slot that was given to another index while a reader looked it up hands that reader this one's */
 	uint32		flags;
+	uint64		snap_uid;		/* monotonic cluster-wide UID preventing ABA UAF on DSA address reuse */
 	uint64		retire_epoch;	/* the epoch it was retired in (retire_lock) */
 	dsa_pointer retire_next;	/* the next snapshot retired and not freed yet (retire_lock) */
 	uint64		manifest_version;

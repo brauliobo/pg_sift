@@ -36,6 +36,9 @@ sift_tid_dyn_scan_floor(uint32 sh pg_attribute_unused(), const RelFileLocator *l
 extern int	sift_tid_dyn_acquire(uint32 sh, const RelFileLocator *loc, uint64 *seq);
 extern SiftShmTidLease *sift_tid_dyn_slot(int slot);
 extern void sift_tid_dyn_scan_floor(uint32 sh, const RelFileLocator *loc, uint64 *floor);
+#ifdef SIFT_TESTING
+extern void sift_tid_dyn_test_disable(bool disable);
+#endif
 #endif
 
 #endif

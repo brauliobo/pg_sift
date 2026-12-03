@@ -215,6 +215,57 @@ test_failed_note_frees_flight(void)
 	lshm = NULL;
 }
 
+static RelFileNumber ooo_second_rel;
+
+static void
+ooo_second_writer(void)
+{
+	marked_write(ooo_second_rel);
+}
+
+/* Writer A reserves first, pauses while copying; Writer B in the same shard reserves second and publishes first; Writer A finishes second.
+ * Ring order MUST remain strictly monotonic in (gen, off) so eviction never breaks early past an older entry. */
+static void
+test_out_of_order_ring_monotonic(void)
+{
+	RelFileNumber rel_a = REL + 300;
+	uint32		sa;
+
+	pool_bytes = 1 << 20;
+	SIFT_CHECK(lshm_get() != NULL);
+	sa = lshm_shard_idx(lshm, rel_a);
+	ooo_second_rel = rel_a + 1;
+	while (lshm_shard_idx(lshm, ooo_second_rel) != sa)
+		ooo_second_rel++;
+
+	write_copying(rel_a, ooo_second_writer);
+	marked_write(rel_a);
+	SIFT_CHECKF(stub_hook == NULL, "second writer finished while first writer was copying");
+	entries_whole();
+
+	/* Walk shard ring list and confirm strict monotonic (gen, off) ordering */
+	for (int16 cur = lshm->shard[sa].list_head; cur >= 0; cur = lshm->link[cur].next)
+	{
+		int16		nxt = lshm->link[cur].next;
+
+		SIFT_CHECK(!lshm->link[cur].inflight);
+		if (nxt >= 0)
+		{
+			const LshmEnt *e1 = &lshm->dir[cur];
+			const LshmEnt *e2 = &lshm->dir[nxt];
+			uint64		g1 = lshm->link[cur].gen;
+			uint64		g2 = lshm->link[nxt].gen;
+
+			SIFT_CHECKF(g1 < g2 || (g1 == g2 && e1->off < e2->off),
+						"leafshm ring order violated: (%llu,%zu) before (%llu,%zu)",
+						(unsigned long long) g1, (size_t) e1->off,
+						(unsigned long long) g2, (size_t) e2->off);
+		}
+	}
+	free(lshm);
+	lshm = NULL;
+}
+
 int
 main(void)
 {
@@ -224,5 +275,6 @@ main(void)
 	/* one thread; ThreadSanitizer does not find the jmp_buf the ERROR goes to */
 	test_failed_note_frees_flight();
 #endif
+	test_out_of_order_ring_monotonic();
 	return sift_check_summary();
 }

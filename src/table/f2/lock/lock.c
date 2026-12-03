@@ -53,18 +53,8 @@ tier1_ready(void)
 	return rows != NULL;
 }
 
-static LWLock *
-stripe_lock(int si)
-{
-	return &rows->hdr[si].lock;
-}
-
-static void
-stripe_unlock(int si)
-{
-	LWLockRelease(stripe_lock(si));
-	sift_rowlock_free_emptied();
-}
+static inline LWLock *stripe_lock(int si) { return &rows->hdr[si].lock; }
+static void stripe_unlock(int si) { LWLockRelease(stripe_lock(si)); sift_rowlock_free_emptied(); }
 
 /* ---- the entries ---- */
 
@@ -79,11 +69,7 @@ key_of(const RelFileLocator *loc, uint64 tid)
 	return k;
 }
 
-static TransactionId
-updater_of(const SiftRowLockEntry *e)
-{
-	return (e->flags & SIFT_ROWLOCK_ENDING_FLAGS) != 0 ? XidFromFullTransactionId(e->updater_fxid) : InvalidTransactionId;
-}
+static inline TransactionId updater_of(const SiftRowLockEntry *e) { return (e->flags & SIFT_ROWLOCK_ENDING_FLAGS) != 0 ? XidFromFullTransactionId(e->updater_fxid) : InvalidTransactionId; }
 
 static void
 clear_updater(SiftRowLockEntry *e)
@@ -121,11 +107,7 @@ reap_prepared(SiftRowLockEntry *e, const SiftMxMembers *seen, SiftXidAsk *a)
 	e->flags &= ~SIFT_ROWLOCK_PREPARE_HELD;
 }
 
-static bool
-removable(const SiftRowLockEntry *e, SiftXidAsk *a)
-{
-	return (e->flags & SIFT_ROWLOCK_COMMITTED_UPD) != 0 && sift_rowlock_unheld(e) && sift_ask_gone(a, e->updater_fxid);
-}
+static inline bool removable(const SiftRowLockEntry *e, SiftXidAsk *a) { return (e->flags & SIFT_ROWLOCK_COMMITTED_UPD) != 0 && sift_rowlock_unheld(e) && sift_ask_gone(a, e->updater_fxid); }
 
 /* Asks every answer that judging the entry for the mode needs: a try that has one outstanding lets go of the stripe and comes back with it */
 static void
@@ -139,49 +121,25 @@ ask_entry(const SiftRowLockEntry *e, LockTupleMode mode, SiftXidAsk *a)
 }
 
 /* An entry of the table of its stripe, not of a chunk that the stripe took: a chunk is given back when it is empty, which a last locker would prevent */
-static bool
-in_table(int si, const SiftRowLockEntry *e)
-{
-	return e >= rows->stripes[si].entries && e < rows->stripes[si].entries + SIFT_ROWLOCK_BUCKETS;
-}
-
-static bool
-idle(const SiftRowLockEntry *e)
-{
-	return (e->flags & ~SIFT_ROWLOCK_LAST_LOCKER) == 0 && sift_rowlock_unheld(e);
-}
-
-static bool
-in_relation(SiftRowLockEntry *e, void *arg)
-{
-	return RelFileLocatorEquals(e->key.locator, *(const RelFileLocator *) arg);
-}
-
-/* The oldest transaction that a snapshot may still wait on, computed now: the committed update of an earlier one is known to every snapshot */
-static FullTransactionId
-oldest_needed(void)
-{
-	return FullTransactionIdFromAllowableAt(ReadNextFullTransactionId(), GetOldestNonRemovableTransactionId(NULL));
-}
+static inline bool in_table(int si, const SiftRowLockEntry *e) { return e >= rows->stripes[si].entries && e < rows->stripes[si].entries + SIFT_ROWLOCK_BUCKETS; }
+static inline bool idle(const SiftRowLockEntry *e) { return (e->flags & ~SIFT_ROWLOCK_LAST_LOCKER) == 0 && sift_rowlock_unheld(e); }
+static bool in_relation(SiftRowLockEntry *e, void *arg) { return RelFileLocatorEquals(e->key.locator, *(const RelFileLocator *) arg); }
+static inline FullTransactionId oldest_needed(void) { return FullTransactionIdFromAllowableAt(ReadNextFullTransactionId(), GetOldestNonRemovableTransactionId(NULL)); }
 
 /* What a request needs of the server and asks for with the stripe lock let go: the horizon of the entries that no snapshot waits for (it takes the lock of the process array), or the spare chunk of the backend for a full stripe (it may make a segment) */
 typedef struct Outside
 {
 	FullTransactionId horizon;
 	SiftXidAsk *ask;			/* whether the holders of the entries of prepared transactions run: NULL asks nothing, and they do */
-	bool		wants_horizon;
-	bool		wants_chunk;
-	bool		wants_answers;
-	bool		no_memory;
+	bool		wants_horizon,
+				wants_chunk,
+				wants_answers,
+				no_memory;
 } Outside;
 
 #define OUTSIDE_INIT(a) {.horizon = InvalidFullTransactionId,.ask = (a)}
 
-static bool
-needs_outside(const Outside *o)
-{
-	return o->wants_horizon || o->wants_chunk || o->wants_answers;
-}
+static inline bool needs_outside(const Outside *o) { return o->wants_horizon || o->wants_chunk || o->wants_answers; }
 
 static void
 provide(Outside *o)
@@ -275,7 +233,7 @@ static void
 reclaim_kept(void)
 {
 	Outside		o = OUTSIDE_INIT(NULL);
-	bool		touched = sift_touched_count() > 0;
+	bool		touched = sift_touched_count() > 0 || sift_rowlock_spill_has_runs();
 
 	for (int si = 0; sift_rowlock_area_mapped() && si < SIFT_ROWLOCK_PARTITIONS; si++)
 	{
@@ -377,21 +335,33 @@ settle(const SiftTouched *t, bool commit, bool keep_speculative)
  * The rows touched[at[0..n)] given back stripe by stripe, each stripe locked once for all of them (at: NULL for touched[base, base + n)): the end of a transaction takes no memory, so the order of the
  * window is on the stack. settled[j]: the row of at[j] went (a speculative insert in flight keeps it where keep_speculative)
  */
-static void
-settle_window(const uint32 *at, uint32 base, uint32 n, bool commit, bool keep_speculative, bool *settled)
+typedef struct SpillSettleArg
 {
+	bool		commit,
+				keep_speculative;
+	const RelFileLocator *esc_loc;
+} SpillSettleArg;
+
+/* Settle a batch of SiftTouched records stripe by stripe (shared by in-memory windows and spilled runs). */
+static void
+settle_batch(const SiftTouched *recs, uint32 n, bool commit, bool keep_speculative, bool *settled,
+			 const RelFileLocator *esc_loc)
+{
+	uint16		first[SIFT_ROWLOCK_PARTITIONS + 1] = {0};
 	uint16		order[SETTLE_WINDOW];
-	MultiXactId overflow[SETTLE_WINDOW];
-	uint32		pos[SETTLE_WINDOW];
 	int16		stripe[SETTLE_WINDOW];
+	MultiXactId overflow[SETTLE_WINDOW];
 
-	sift_touched_by_stripe(at, base, n, order);
+	if (n == 0)
+		return;
+	for (uint32 i = 0; i < n; i++)
+		first[sift_rowlock_stripe_of(&recs[i].key) + 1]++;
+	for (int si = 0; si < SIFT_ROWLOCK_PARTITIONS; si++)
+		first[si + 1] += first[si];
+	for (uint32 i = 0; i < n; i++)
+		order[first[sift_rowlock_stripe_of(&recs[i].key)]++] = (uint16) i;
 	for (uint32 j = 0; j < n; j++)
-	{
-		const SiftRowLockKey k = sift_touched_key(pos[j] = at != NULL ? at[order[j]] : base + order[j]);
-
-		stripe[j] = (int16) sift_rowlock_stripe_of(&k);
-	}
+		stripe[j] = (int16) sift_rowlock_stripe_of(&recs[order[j]].key);
 	for (uint32 lo = 0, hi; lo < n; lo = hi)
 	{
 		int			si = stripe[lo];
@@ -399,20 +369,39 @@ settle_window(const uint32 *at, uint32 base, uint32 n, bool commit, bool keep_sp
 		sift_rowlock_stripe_acquire(rows, si, LW_EXCLUSIVE);
 		for (hi = lo; hi < n && stripe[hi] == si; hi++)
 		{
-			const SiftTouched t = sift_touched_at(pos[hi]);
+			const SiftTouched *t = &recs[order[hi]];
+			bool		done;
 
 			overflow[hi] = InvalidMultiXactId;
-			settled[order[hi]] = settle_locked(&t, si, commit, keep_speculative, &overflow[hi]);
+			done = settle_locked(t, si, commit, keep_speculative, &overflow[hi]);
+			if (settled != NULL)
+				settled[order[hi]] = done;
+			if (done && esc_loc != NULL)
+				sift_esc_note_tier1_release(esc_loc, t->part_id, 1);
 		}
 		stripe_unlock(si);
 		for (uint32 j = lo; commit && j < hi; j++)
 			if (MultiXactIdIsValid(overflow[j]))
-			{
-				const SiftRowLockKey k = sift_touched_key(pos[j]);
-
-				retire_overflow(&k, overflow[j]);
-			}
+				retire_overflow(&recs[order[j]].key, overflow[j]);
 	}
+}
+
+static void
+settle_window(const uint32 *at, uint32 base, uint32 n, bool commit, bool keep_speculative, bool *settled)
+{
+	SiftTouched recs[SETTLE_WINDOW];
+
+	for (uint32 j = 0; j < n; j++)
+		recs[j] = sift_touched_at(at != NULL ? at[j] : base + j);
+	settle_batch(recs, n, commit, keep_speculative, settled, NULL);
+}
+
+static void
+spill_settle_cb(const SiftTouched *recs, uint32 n, void *arg)
+{
+	const SpillSettleArg *a = arg;
+
+	settle_batch(recs, n, a->commit, a->keep_speculative, NULL, a->esc_loc);
 }
 
 static void
@@ -423,6 +412,12 @@ settle_all(bool commit)
 
 	for (uint32 base = 0; base < n; base += SETTLE_WINDOW)
 		settle_window(NULL, base, Min(SETTLE_WINDOW, n - base), commit, false, settled);
+	if (sift_rowlock_spill_has_runs())
+	{
+		SpillSettleArg a = {.commit = commit,.keep_speculative = false,.esc_loc = NULL};
+
+		sift_rowlock_spill_merge_batches(NULL, SIFT_ESC_PART_ALL, InvalidSubTransactionId, spill_settle_cb, &a);
+	}
 }
 
 /* The row stays held after the prepare: the entry says so, and the lock manager gets the tuple lock that a restart finds again (f2_lock_2pc.h) */
@@ -521,7 +516,20 @@ sift_rowlock_release_tier1(const RelFileLocator *loc, uint64 part_id, SubTransac
 	}
 	if (at != NULL)
 		pfree(at);
+	if (sift_rowlock_spill_has_runs())
+	{
+		SpillSettleArg a = {.commit = false,.keep_speculative = true,.esc_loc = loc};
+
+		sift_rowlock_spill_merge_batches(loc, part_id, subxid, spill_settle_cb, &a);
+	}
 	sift_touched_trim();
+}
+
+static void
+spill_prepare_cb(const SiftTouched *recs, uint32 n, void *arg pg_attribute_unused())
+{
+	for (uint32 i = 0; i < n; i++)
+		prepare_row(&recs[i]);
 }
 
 void
@@ -541,6 +549,8 @@ sift_tbl_rowlock_xact_callback(XactEvent event, void *arg pg_attribute_unused())
 
 			prepare_row(&t);
 		}
+		if (sift_rowlock_spill_has_runs())
+			sift_rowlock_spill_merge_batches(NULL, SIFT_ESC_PART_ALL, InvalidSubTransactionId, spill_prepare_cb, NULL);
 		sift_esc_prepared();
 		return;
 	}
@@ -551,6 +561,7 @@ sift_tbl_rowlock_xact_callback(XactEvent event, void *arg pg_attribute_unused())
 	sift_rowlock_chunks_release();
 	if (rows != NULL && (event == XACT_EVENT_COMMIT || event == XACT_EVENT_ABORT))
 		reclaim_kept();
+	sift_rowlock_spill_reset();
 	sift_touched_reset();
 	sift_esc_xact_end(event);
 }
@@ -863,17 +874,10 @@ sift_tbl_rowlock_find_locked(Relation rel, uint64 tid, LWLockMode mode, int *si,
 	return e;
 }
 
-SiftRowLockTable *
-sift_tbl_rowlock_map(void)
-{
-	return tier1_ready() ? rows : NULL;
-}
-
-void
-sift_tbl_rowlock_unlock(int si)
-{
-	stripe_unlock(si);
-}
+SiftRowLockTable *sift_tbl_rowlock_map(void) { return tier1_ready() ? rows : NULL; }
+void sift_tbl_rowlock_unlock(int si) { stripe_unlock(si); }
+bool sift_tbl_rowlock_is_escalated(Relation rel) { return sift_esc_rel_is_escalated(&rel->rd_locator); }
+static bool last_locker_in(SiftRowLockEntry *e, void *loc) { return (e->flags & SIFT_ROWLOCK_LAST_LOCKER) != 0 && idle(e) && in_relation(e, loc); }
 
 void
 sift_tbl_rowlock_drop_idle(int si, SiftRowLockEntry *e, uint8 *tag)
@@ -884,12 +888,6 @@ sift_tbl_rowlock_drop_idle(int si, SiftRowLockEntry *e, uint8 *tag)
 		return;
 	sift_rowlock_remove_tagged(rows, si, e, tag);
 	sift_touched_forget(&k);
-}
-
-static bool
-last_locker_in(SiftRowLockEntry *e, void *loc)
-{
-	return (e->flags & SIFT_ROWLOCK_LAST_LOCKER) != 0 && idle(e) && in_relation(e, loc);
 }
 
 void
@@ -905,12 +903,6 @@ sift_tbl_rowlock_clear_lockers(Relation rel)
 		sift_rowlock_sweep(rows, si, last_locker_in, &rel->rd_locator);
 		stripe_unlock(si);
 	}
-}
-
-bool
-sift_tbl_rowlock_is_escalated(Relation rel)
-{
-	return sift_esc_rel_is_escalated(&rel->rd_locator);
 }
 
 void

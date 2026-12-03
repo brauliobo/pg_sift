@@ -157,7 +157,7 @@ telemetry(void)
 	static SiftPacerTelemetry own;
 	static SiftPacerTelemetry *t;
 
-	/* MEM[MEM-SHM-11]: DSM pacer telemetry sift_pacer_1 (fixed) */
+	/* MEM[MEM-SHM-11]: DSM pacer telemetry sift_pacer_2 (fixed) */
 	void	   *raw;
 
 	if (t == NULL && (raw = sift_dsm_try(TELEMETRY_NAME, sizeof(own) + PG_CACHE_LINE_SIZE, telemetry_init)) != NULL)

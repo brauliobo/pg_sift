@@ -904,6 +904,7 @@ sift_tbl_vm_vacuum(Relation rel, FullTransactionId oldest, FullTransactionId fre
 	uint64		total = 0;
 	const Size	budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2);
 	uint32		now_orphans;
+	uint64		recycle_gen_start;
 	bool		orphan_flag;
 
 	const bool	vm_on = sift_tbl_vm_active(rel);
@@ -912,6 +913,7 @@ sift_tbl_vm_vacuum(Relation rel, FullTransactionId oldest, FullTransactionId fre
 		return;
 	if (vm_on)
 		(void) sift_ttl_rearm_rocompat(rel);
+	recycle_gen_start = sift_tbl_vm_recycle_gen(rel);
 	if (!vm_plan_start(rel, &plan, &meta))
 		return;
 	now_orphans = sift_shm_tid_vm_orphan_read(&rel->rd_locator);
@@ -975,7 +977,7 @@ sift_tbl_vm_vacuum(Relation rel, FullTransactionId oldest, FullTransactionId fre
 			SiftVmClearRange *occ = MemoryContextAlloc(cx, Max(nocc, 1) * sizeof(SiftVmClearRange));
 			for (int i = 0; i < plan.clean.n; i++) occ[i] = (SiftVmClearRange) {plan.clean.v[i].lo, plan.clean.v[i].hi};
 			for (int i = 0; i < plan.unfit.n; i++) occ[plan.clean.n + i] = (SiftVmClearRange) {plan.unfit.v[i].lo, plan.unfit.v[i].hi};
-			sift_tbl_vm_recycle_sweep(rel, Min(plan.floor, plan.limit), occ, nocc);
+			sift_tbl_vm_recycle_sweep(rel, Min(plan.floor, plan.limit), recycle_gen_start, occ, nocc);
 		}
 	}
 	MemoryContextDelete(cx);

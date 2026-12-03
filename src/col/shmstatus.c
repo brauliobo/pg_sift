@@ -13,6 +13,7 @@
 #include "utils/builtins.h"
 
 #include "core/inspect.h"
+#include "core/shm/block_cache.h"
 #include "core/shm/manifest.h"
 #include "core/shm/budget.h"
 #include "col/dictshm/dictshm.h"
@@ -120,9 +121,29 @@ leaf_kb(void)
 	return (int) (sift_shm_pool_bytes(SIFT_SHM_COL_LEAF) / 1024);
 }
 
+static int
+block_cache_kb(void)
+{
+	return (int) (sift_shm_limit_bytes() / 1024);
+}
+
+static bool
+block_cache_stat(SiftShmStat *st)
+{
+	SiftShmBlockCacheStats bs;
+
+	sift_shm_block_cache_stats(&bs);
+	st->used = bs.live_bytes;
+	st->hits = bs.hits;
+	st->misses = bs.misses;
+	st->has_used = st->has_counts = true;
+	return true;
+}
+
 static const ShmKnown known[] = {
 	{"sift_col_dict_ring", dict_kb, sift_dictshm_stat},
 	{"sift_col_leaf_stats", leaf_kb, sift_col_leafshm_stat},
+	{"sift_shm_block_cache", block_cache_kb, block_cache_stat},
 };
 
 static const ShmKnown *

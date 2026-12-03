@@ -55,6 +55,7 @@ typedef struct Table
 	uint32		area_users;		/* area_lock */
 	pg_atomic_uint64 clock TABLE_LINE;
 	pg_atomic_uint32 evict_hand;
+	pg_atomic_uint64 next_snap_uid;
 	pg_atomic_uint32 snaps_live TABLE_LINE;
 	pg_atomic_uint64 snap_bytes;
 	pg_atomic_uint64 list_copies;	/* the lists copied into the area */

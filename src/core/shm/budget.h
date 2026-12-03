@@ -88,6 +88,8 @@ sift_shm_fixed_pool(const char *name)
 		return SIFT_SHM_COL_DICT;
 	if (strncmp(name, "sift_col_leaf_stats", 19) == 0 && (name[19] == '\0' || name[19] == '_'))
 		return SIFT_SHM_COL_LEAF;
+	if (strncmp(name, "sift_uniq_bloom", 15) == 0 && (name[15] == '\0' || name[15] == '_'))
+		return SIFT_SHM_MANIFEST;
 	return SIFT_SHM_NPOOL;
 }
 

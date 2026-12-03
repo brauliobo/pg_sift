@@ -20,6 +20,7 @@
 #include "core/f2/vm_xlog.h"
 #include "core/shm/lease.h"
 #include "core/shm/manifest.h"
+#include "core/shm/tid_dyn.h"
 #include "table/f2/tbl.h"
 #include "table/f2/vm/vm.h"
 
@@ -80,6 +81,7 @@ lease_unfill(int code pg_attribute_unused(), Datum arg pg_attribute_unused())
 		nfilled--;
 		sift_shm_tid_lease_release(filled[nfilled], filled_seq[nfilled]);
 	}
+	sift_tid_dyn_test_disable(false);
 }
 
 /* sift._test_vm_lease_fill(n int): takes up to n slots of the registry of the leases for tables that are none, until this backend exits; the slots it got */
@@ -88,6 +90,7 @@ sift_test_vm_lease_fill(PG_FUNCTION_ARGS)
 {
 	static bool registered;
 	int			n = PG_GETARG_INT32(0);
+	int			limit = n < (int) lengthof(filled) ? n : (int) lengthof(filled);
 	int			slot;
 
 	if (!registered)
@@ -95,7 +98,9 @@ sift_test_vm_lease_fill(PG_FUNCTION_ARGS)
 		before_shmem_exit(lease_unfill, 0);
 		registered = true;
 	}
-	while (nfilled < n && (slot = sift_shm_tid_lease_acquire(&(RelFileLocator) {.spcOid = 1,.dbOid = 2,.relNumber = 4000000 + nfilled}, &filled_seq[nfilled])) >= 0)
+	if (n >= SIFT_SHM_TID_LEASES)
+		sift_tid_dyn_test_disable(true);
+	while (nfilled < limit && (slot = sift_shm_tid_lease_acquire(&(RelFileLocator) {.spcOid = 1,.dbOid = 2,.relNumber = 4000000 + nfilled}, &filled_seq[nfilled])) >= 0)
 		filled[nfilled++] = slot;
 	PG_RETURN_INT32(nfilled);
 }
