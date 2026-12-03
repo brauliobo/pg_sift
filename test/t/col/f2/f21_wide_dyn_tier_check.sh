@@ -8,7 +8,7 @@
 if [[ ${SIFT_FORMAT:-2} == 1 ]]; then echo '1..0 # SKIP Format 2 only'; exit 0; fi
 [[ -n ${SIFT_TESTING:-} ]] || { echo '1..0 # SKIP needs pg_sift_test'; exit 0; }
 
-plan 16
+plan 17
 node_init wdt 1 "shared_preload_libraries = 'pg_sift'
 sift.format_version = '2.1'
 sift.test_create_format1 = off
@@ -70,13 +70,14 @@ tiered() { sql wdt "SELECT count(*) FROM sift.tier_status WHERE relation = '$1':
 remote() { sql wdt "SELECT count(*) FILTER (WHERE remote) || ':' || count(*) FILTER (WHERE NOT remote) || ':' || count(*) FILTER (WHERE remote AND section_flags & $2 <> 0) FROM part_desc_flags('$1')"; }
 w_remote=$(remote facts_wide 512)
 d_remote=$(remote docs_dyn_tier 1024)
-d_same=$(sql wdt "SELECT count(*) || ':' || bool_and((d.section_flags & 1024 <> 0) = (v.fmt21_flags & 2 <> 0)) FROM part_desc_flags('docs_dyn_tier') d
+d_same=$(sql wdt "SELECT count(*) || ':' || bool_and(d.section_flags & 1024 <> 0 AND (v.fmt21_flags & 2) = 2) FROM part_desc_flags('docs_dyn_tier') d
 	JOIN sift._test_f2_part_versions('docs_dyn_tier') v USING (part_gen) WHERE d.remote")
 diag "tier_status: facts_wide=$(tiered facts_wide) docs_dyn_tier=$(tiered docs_dyn_tier); remote:local:flagged facts_wide=$w_remote docs_dyn_tier=$d_remote"
 check "both Format 2.1 tables are tiered" test "$(tiered facts_wide)" -ge 1 -a "$(tiered docs_dyn_tier)" -ge 1
 check "the local wide extents are released" test "$(sql wdt "SELECT wide_part_bytes('facts_wide')")" == 0
 check "remote wide descriptors drop SIFT_PART_DESC_F21_WIDE ($w_remote)" test "${w_remote%%:*}" -ge 1 -a "${w_remote##*:}" == 0 -a "$(cut -d: -f2 <<<"$w_remote")" == 0
-check "remote docs_dyn_tier descriptors keep the SEC_DYN_JSONB bit of their object ($d_remote $d_same)" test "${d_same#*:}" == true
+check "remote docs_dyn_tier parts keep SEC_DYN_JSONB active ($d_remote $d_same)" \
+	test "${d_remote%%:*}" -ge 1 -a "${d_remote%%:*}" == "${d_remote##*:}" -a "$d_same" == "${d_remote%%:*}:true"
 
 check "remote wide projection matches the SeqScan and the local answer" \
 	test "$(diff_rows "$Q_WIDE"):$(sql wdt "SELECT md5(string_agg(r::text, ',' ORDER BY r.d)) FROM ($Q_WIDE) r")" == "0:$ref_wide"
@@ -90,6 +91,13 @@ sql wdt "CREATE FUNCTION sift_explain_json(q text) RETURNS jsonb LANGUAGE plpgsq
 zone=$(pruned 'Pruned By Zone Map' "SELECT count(*), sum(id) FROM docs_dyn_tier WHERE event_date > '2020-01-02 08:00'")
 skip=$(pruned 'Pruned By Skip Index' "SELECT count(*), sum(id) FROM docs_dyn_tier WHERE entity_id = 51")
 check "remote docs_dyn_tier parts prune by zone map ($zone) and skip index ($skip)" test "${zone:-0}" -gt 0 -a "${skip:-0}" -gt 0
+Q_DYN_ZONE="SELECT count(*), sum(id) FROM docs_dyn_tier WHERE jsonb_typeof(dims->'score') = 'number' AND (dims->>'score')::bigint > 18000"
+Q_DYN_SKIP="SELECT count(*), sum(id) FROM docs_dyn_tier WHERE dims->>'tag' = 'missing_tag'"
+dyn_zone=$(pruned 'Pruned By Zone Map' "$Q_DYN_ZONE")
+dyn_skip=$(pruned 'Pruned By Skip Index' "$Q_DYN_SKIP")
+dyn_diff="$(diff_rows "$Q_DYN_ZONE"):$(diff_rows "$Q_DYN_SKIP")"
+check "remote dynamic JSONB keys prune by zone map ($dyn_zone) and skip index ($dyn_skip) and match the SeqScan ($dyn_diff)" \
+	test "${dyn_zone:-0}" -gt 0 -a "${dyn_skip:-0}" -gt 0 -a "$dyn_diff" == "0:0"
 check "remote Format 2.1 tables pass sift.check" test "$(errors facts_wide):$(errors docs_dyn_tier)" == "0:0"
 
 setup=()
