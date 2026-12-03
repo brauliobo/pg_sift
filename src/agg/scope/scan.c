@@ -182,10 +182,18 @@ run_keys(ScopeScanState *st, int *n)
 	return vals;
 }
 
-/*
- * Multi-key raw pair probing caps total raw pairs at work_mem, which can trip even when overlapping
- * keys deduplicate well within work_mem. Probe one key at a time and merge-deduplicate within budget.
- */
+static SiftScopeMemberWeight *
+weight_entry(const SiftScopeWeights *w, Datum value)
+{
+	uint32		hash = w->hash == NULL ? (uint32) sift_fmix64(value) : DatumGetUInt32(FunctionCall1Coll(w->hash, C_COLLATION_OID, value));
+	uint32		i = hash & w->mask;
+
+	while (w->entries[i].count != 0 && (w->hash == NULL ? w->entries[i].member != value :
+										scope_cmp(&w->entries[i].member, &value, w->cmp) != 0))
+		i = (i + 1) & w->mask;
+	return &w->entries[i];
+}
+
 static int
 member_weight_cmp(const void *a, const void *b, void *arg)
 {
@@ -193,26 +201,57 @@ member_weight_cmp(const void *a, const void *b, void *arg)
 }
 
 static void
+dedup_grow(SiftScopeWeights *ht, uint64 cap, MemoryContext cx)
+{
+	SiftScopeMemberWeight *old = ht->entries;
+	const uint64 old_cap = old != NULL ? (uint64) ht->mask + 1 : 0;
+
+	ht->entries = MemoryContextAllocExtended(cx, (Size) cap * sizeof(*ht->entries), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
+	ht->mask = (uint32) (cap - 1);
+	for (uint64 i = 0; i < old_cap; i++)
+		if (old[i].count != 0)
+			*weight_entry(ht, old[i].member) = old[i];
+	if (old != NULL)
+		pfree(old);
+}
+
+/*
+ * Multi-key raw pair probing caps total raw pairs at work_mem, which can trip even when overlapping
+ * keys deduplicate well within work_mem. Probe one key at a time into a bounded hash table and reset
+ * the per-key scratch context each round so temporary pair memory stays O(1) across keys.
+ */
+static void
 key_members_retry_dedup(ScopeScanState *st, ScopeScanSource *src, EState *estate, const Datum *keys, int nkeys)
 {
 	const Form_pg_attribute att = TupleDescAttr(RelationGetDescr(src->rel), src->spec->member_col - 1);
 	const uint64 max_members = Max(((uint64) work_mem * 1024) / (sizeof(Datum) + sizeof(uint32)), 1);
+	SiftScopeWeights ht = {.col = {.attno = src->spec->member_col,.typid = att->atttypid},.byval = att->attbyval};
 	FmgrInfo   *cmp = scope_comparator(att->atttypid);
-	MemoryContext tmp = AllocSetContextCreate(CurrentMemoryContext, "sift scope key dedup", ALLOCSET_DEFAULT_SIZES);
-	MemoryContext old = MemoryContextSwitchTo(tmp);
-	SiftScopeMemberWeight *acc = NULL;
+	SiftMemTracker mt;
+	MemoryContext key_cx;
+	MemoryContext old;
 	uint32		nacc = 0;
 	bool		ok = true;
 
+	if (!att->attbyval)
+	{
+		TypeCacheEntry *type = lookup_type_cache(att->atttypid, TYPECACHE_CMP_PROC_FINFO | TYPECACHE_HASH_PROC_FINFO);
+
+		ht.cmp = &type->cmp_proc_finfo;
+		ht.hash = &type->hash_proc_finfo;
+	}
+	sift_mem_init(&mt, "agg_scope_dedup", CurrentMemoryContext, true, SIFT_BUDGET_WORK_MEM, 1, 1);
+	key_cx = sift_mem_allocset_create(mt.root_cx, "sift scope key dedup one");
+	old = MemoryContextSwitchTo(key_cx);
 	for (int k = 0; k < nkeys && ok; k++)
 	{
 		SiftScopeMembers one = {0};
 		const struct SiftScopeRouter *dummy = NULL;
-		SiftScopeMemberWeight *cur;
 
+		MemoryContextReset(key_cx);
 		src->ops->scope->key_members(src->heap, src->rel, src->spec->ord, estate->es_snapshot,
 									 st->key_type, &keys[k], 1, att->atttypid,
-									 src->keys, src->nkeys, tmp, &one, &dummy);
+									 src->keys, src->nkeys, key_cx, &one, &dummy);
 		if (one.n == 0)
 			continue;
 		if (one.member == NULL || one.n > max_members)
@@ -220,41 +259,59 @@ key_members_retry_dedup(ScopeScanState *st, ScopeScanSource *src, EState *estate
 			ok = false;
 			break;
 		}
-		cur = palloc(one.n * sizeof(*cur));
-		for (uint32 i = 0; i < one.n; i++)
-			cur[i] = (SiftScopeMemberWeight) {one.member[i], one.nkeys[i]};
-		if (one.n > 1)
-			qsort_arg(cur, one.n, sizeof(*cur), member_weight_cmp, cmp);
-		if (nacc == 0)
+		if (ht.entries == NULL)
 		{
-			acc = cur;
-			nacc = one.n;
-		}
-		else
-		{
-			const uint32 cap = (uint32) Min((uint64) nacc + one.n, max_members);
-			SiftScopeMemberWeight *dst = palloc(cap * sizeof(*dst));
-			uint32		i = 0, j = 0, out = 0;
+			const uint64 cap = pg_nextpower2_64(Max(((uint64) one.n * 10) / 7 + 1, UINT64CONST(64)));
 
-			while (i < nacc || j < one.n)
+			if (cap > (UINT64CONST(1) << 30))
 			{
-				const int	c = i == nacc ? 1 : j == one.n ? -1 : scope_cmp(&acc[i].member, &cur[j].member, cmp);
+				ok = false;
+				break;
+			}
+			dedup_grow(&ht, cap, mt.root_cx);
+		}
+		for (uint32 i = 0; i < one.n; i++)
+		{
+			SiftScopeMemberWeight *slot;
 
-				if (out >= max_members)
+			if (one.nkeys[i] == 0)
+				continue;
+			slot = weight_entry(&ht, one.member[i]);
+			if (slot->count != 0)
+			{
+				slot->count += one.nkeys[i];
+				continue;
+			}
+			if (nacc >= max_members)
+			{
+				ok = false;
+				break;
+			}
+			if (((uint64) nacc + 1) * 10 > ((uint64) ht.mask + 1) * 7)
+			{
+				const uint64 cap = ((uint64) ht.mask + 1) * 2;
+
+				if (cap > (UINT64CONST(1) << 30))
 				{
 					ok = false;
 					break;
 				}
-				if (c < 0)
-					dst[out++] = acc[i++];
-				else if (c > 0)
-					dst[out++] = cur[j++];
-				else
-					dst[out++] = (SiftScopeMemberWeight) {acc[i].member, acc[i].count + cur[j].count}, i++, j++;
+				dedup_grow(&ht, cap, mt.root_cx);
+				slot = weight_entry(&ht, one.member[i]);
 			}
-			acc = dst;
-			nacc = out;
+			if (att->attbyval)
+				slot->member = one.member[i];
+			else
+			{
+				MemoryContext prev = MemoryContextSwitchTo(mt.root_cx);
+
+				slot->member = datumCopy(one.member[i], false, att->attlen);
+				MemoryContextSwitchTo(prev);
+			}
+			slot->count = one.nkeys[i];
+			nacc++;
 		}
+		sift_mem_used(&mt);
 	}
 	MemoryContextSwitchTo(old);
 	if (ok)
@@ -262,16 +319,26 @@ key_members_retry_dedup(ScopeScanState *st, ScopeScanSource *src, EState *estate
 		src->members.n = nacc;
 		if (nacc > 0)
 		{
+			const uint64 cap = (uint64) ht.mask + 1;
+			uint32		pos = 0;
+
+			for (uint64 i = 0; i < cap; i++)
+				if (ht.entries[i].count != 0)
+					ht.entries[pos++] = ht.entries[i];
+			if (nacc > 1)
+				qsort_arg(ht.entries, nacc, sizeof(*ht.entries), member_weight_cmp, cmp);
 			src->members.member = MemoryContextAlloc(st->gcx, nacc * sizeof(Datum));
 			src->members.nkeys = MemoryContextAlloc(st->gcx, nacc * sizeof(uint32));
+			MemoryContextSwitchTo(st->gcx);
 			for (uint32 i = 0; i < nacc; i++)
 			{
-				src->members.member[i] = att->attbyval ? acc[i].member : datumCopy(acc[i].member, false, att->attlen);
-				src->members.nkeys[i] = acc[i].count;
+				src->members.member[i] = att->attbyval ? ht.entries[i].member : datumCopy(ht.entries[i].member, false, att->attlen);
+				src->members.nkeys[i] = ht.entries[i].count;
 			}
+			MemoryContextSwitchTo(old);
 		}
 	}
-	MemoryContextDelete(tmp);
+	sift_mem_end(&mt);
 }
 
 /* The members of the keys as the snapshot sees the pairs, and the granules of the keys when the format routes the scan: what each pass of the scan reads */
@@ -295,18 +362,6 @@ key_members(ScopeScanState *st, ScopeScanSource *src, EState *estate, const Datu
 		for (uint32 i = 0; i < m->n; i++)
 			src->pairs += m->nkeys[i];
 	st->members += src->pairs;
-}
-
-static SiftScopeMemberWeight *
-weight_entry(const SiftScopeWeights *w, Datum value)
-{
-	uint32		hash = w->hash == NULL ? (uint32) sift_fmix64(value) : DatumGetUInt32(FunctionCall1Coll(w->hash, C_COLLATION_OID, value));
-	uint32		i = hash & w->mask;
-
-	while (w->entries[i].count != 0 && (w->hash == NULL ? w->entries[i].member != value :
-									   scope_cmp(&w->entries[i].member, &value, w->cmp) != 0))
-		i = (i + 1) & w->mask;
-	return &w->entries[i];
 }
 
 static uint32
