@@ -97,7 +97,11 @@ safe_rte_fetch(PlannerInfo *root, Index rti)
 	if (root == NULL || rti == 0 || rti > (Index) list_length(root->parse->rtable))
 		return NULL;
 	if (root->simple_rte_array != NULL)
-		return rti < (Index) root->simple_rel_array_size ? root->simple_rte_array[rti] : NULL;
+	{
+		const RangeTblEntry *rte = rti < (Index) root->simple_rel_array_size ? root->simple_rte_array[rti] : NULL;
+
+		return rte == NULL ? NULL : rte;
+	}
 	return rt_fetch(rti, root->parse->rtable);
 }
 
@@ -159,6 +163,23 @@ path_has_sift_impl(PlannerInfo *root, const Path *p, bool allow_base_rel)
 		if (allow_base_rel)
 			return rte_touches_sift(root, p->parent->relid);
 	}
+	return false;
+}
+
+static bool
+output_has_native_sift_agg(const RelOptInfo *rel)
+{
+	for (int pass = 0; pass < 2; pass++)
+		foreach_ptr(Path, p, pass == 0 ? rel->pathlist : rel->partial_pathlist)
+		{
+			while (p != NULL && !IsA(p, CustomPath))
+				p = IsA(p, GatherPath) ? ((const GatherPath *) p)->subpath
+					: IsA(p, GatherMergePath) ? ((const GatherMergePath *) p)->subpath
+					: IsA(p, ProjectionPath) ? ((const ProjectionPath *) p)->subpath
+					: IsA(p, SortPath) ? ((const SortPath *) p)->subpath : NULL;
+			if (p != NULL && sift_is_agg_path((const CustomPath *) p))
+				return true;
+		}
 	return false;
 }
 
@@ -431,10 +452,9 @@ sift_agg_batch_agg_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *o
 		return;
 	if (list_length(in_path->pathtarget->exprs) > SIFT_PIPE_MAX_COLS)
 		return;
-	/* Never overshadow native single-table or star Sift Aggregate when already planned on output_rel */
-	foreach_ptr(Path, existing, output_rel->pathlist)
-		if (IsA(existing, CustomPath) && sift_is_agg_path((const CustomPath *) existing))
-			return;
+	/* Never overshadow native single-table or star Sift Aggregate (serial or parallel) when already planned on output_rel */
+	if (output_has_native_sift_agg(output_rel))
+		return;
 
 	bp.in_path = in_path;
 	group_exprs = sift_agg_group_exprs_of(root);
@@ -914,17 +934,8 @@ bagg_next(ScanState *ss)
 	return ExecStoreVirtualTuple(slot);
 }
 
-static bool
-bagg_recheck(ScanState *ss, TupleTableSlot *slot)
-{
-	return true;
-}
-
-static TupleTableSlot *
-bagg_exec(CustomScanState *node)
-{
-	return ExecScan(&node->ss, bagg_next, bagg_recheck);
-}
+static bool bagg_recheck(ScanState *ss, TupleTableSlot *slot) { return true; }
+static TupleTableSlot *bagg_exec(CustomScanState *node) { return ExecScan(&node->ss, bagg_next, bagg_recheck); }
 
 static void
 bagg_end(CustomScanState *node)
@@ -972,12 +983,8 @@ bagg_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 }
 
 static const CustomExecMethods bagg_exec_methods = {
-	.CustomName = "Sift Batch Aggregate",
-	.BeginCustomScan = bagg_begin,
-	.ExecCustomScan = bagg_exec,
-	.EndCustomScan = bagg_end,
-	.ReScanCustomScan = bagg_rescan,
-	.ExplainCustomScan = bagg_explain,
+	.CustomName = "Sift Batch Aggregate", .BeginCustomScan = bagg_begin, .ExecCustomScan = bagg_exec,
+	.EndCustomScan = bagg_end, .ReScanCustomScan = bagg_rescan, .ExplainCustomScan = bagg_explain,
 };
 
 static Node *

@@ -37,7 +37,7 @@ SELECT g,
        date '2025-01-01' + (g % 120),
        CASE WHEN g % 17 = 0 THEN NULL ELSE (g % 100) + 1 END,
        g % 7
-FROM generate_series(1, 6000) g;
+FROM generate_series(1, 17000) g;
 
 INSERT INTO docs
 SELECT g,
@@ -237,7 +237,6 @@ SELECT 'fuse_shared_star' AS case_name, (pg_temp.check_vec($q$
     FROM facts f JOIN dims d ON d.id = f.entity_id WHERE f.excl_col >= 3 GROUP BY d.label
 $q$, false, true)).*;
 
-RESET sift.agg_force;
 SET max_parallel_workers_per_gather = 2;
 SET parallel_setup_cost = 0;
 SET parallel_tuple_cost = 0;
@@ -257,7 +256,6 @@ RESET min_parallel_table_scan_size;
 RESET parallel_tuple_cost;
 RESET parallel_setup_cost;
 SET max_parallel_workers_per_gather = 0;
-SET sift.agg_force = on;
 
 -- 6. Single-pass radix-grace spill (>= 2 spilling dims under work_mem = '64kB', 0 dim ExecReScan loops)
 CREATE TABLE dim_wide_a (id int PRIMARY KEY, pad text NOT NULL);

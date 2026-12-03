@@ -215,7 +215,7 @@ c2_cal_dow_hour	Sift Aggregate	single:t
 c2_cal_cross_join_days	-	single:f:cost
 c2_cohort_first_month	Sift Aggregate,Sift Batch Aggregate	single:t,two_level:f:two_arms
 c2_retention_cohort_activity	Sift Aggregate	single:t,two_level:f:two_arms
-c2_returning_two_months	Sift Aggregate,Sift Batch Aggregate,Sift Hash Join	single:t
+c2_returning_two_months	Sift Aggregate,Sift Batch Aggregate	single:t
 c2_anti_orders_no_items	Sift Aggregate	single:t
 c2_semi_exists_set	Sift Join Key Aggregate	index:t
 c2_semi_in_country	Sift Aggregate	single:t
@@ -445,9 +445,9 @@ scope_array_any_keys	Sift Aggregate	scope:f:scope,single:t
 scope_array_any_union	Sift Aggregate	scope:f:scope,single:t
 scope_array_limit	Sift Aggregate	scope:f:scope,single:t
 scope_array_or	-	scope:f:scope,single:f:cost
-sip_materialize_nl	Sift Aggregate,Sift Hash Join	single:t
-sip_materialize_twice	Sift Aggregate,Sift Hash Join	single:t
-sip_materialize_semi	Sift Aggregate,Sift Hash Join	single:t
+sip_materialize_nl	Sift Aggregate	single:t
+sip_materialize_twice	Sift Aggregate	single:t
+sip_materialize_semi	Sift Aggregate	single:t
 param_rescan_scalar	Sift Aggregate	single:t
 param_rescan_max	-	single:f:cost
 param_rescan_exists	-	single:f:cost

@@ -445,9 +445,9 @@ scope_array_any_keys	Sift Scope Scan	scope:t,single:t
 scope_array_any_union	Sift Scope Summary	scope:t,single:t
 scope_array_limit	Sift Aggregate	scope:f:scope,single:t
 scope_array_or	-	scope:f:scope,single:f:cost
-sip_materialize_nl	Sift Aggregate,Sift Hash Join	single:t
-sip_materialize_twice	Sift Aggregate,Sift Hash Join	single:t
-sip_materialize_semi	Sift Aggregate,Sift Hash Join	single:t
+sip_materialize_nl	Sift Aggregate	single:t
+sip_materialize_twice	Sift Aggregate	single:t
+sip_materialize_semi	Sift Aggregate	single:t
 param_rescan_scalar	Sift Aggregate	single:t
 param_rescan_max	-	single:f:cost
 param_rescan_exists	-	single:f:cost

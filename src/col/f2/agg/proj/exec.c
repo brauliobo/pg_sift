@@ -117,7 +117,7 @@ sift_agg_proj_query_of(const SiftAggProjHost *h, const SiftAggSpec *spec, SiftAg
 	*q = (SiftAggProjQuery) {.limit = -1};
 	if (h->heap != NULL && h->npreds == 0 && sift_agg_spec_whole_parts(spec))
 		return false;
-	if (spec->nderive > 0 || spec->nbins > 0 || spec->jmembers != NIL || spec->vqual != NIL || spec->affine || spec->nsets > 0 || spec->nfuncs > 0 || spec->nkeys > SAGG_P_MAX || spec->naggs > SAGG_P_MAX || h->npreds > SAGG_P_MAX)
+	if (spec->nderive > 0 || spec->jmembers != NIL || spec->vqual != NIL || spec->affine || spec->nsets > 0 || spec->nfuncs > 0 || spec->nkeys > SAGG_P_MAX || spec->naggs > SAGG_P_MAX || h->npreds > SAGG_P_MAX)
 		return false;
 	for (int i = 0; i < spec->nkeys; i++)
 	{
@@ -506,7 +506,7 @@ sift_agg_proj_plan_agg(Oid relid, bool is_table, const SiftAggSpec *spec, SiftPr
 	bool		matched = false;
 
 	if (spec->nparts > 0 || spec->ext != NULL || OidIsValid(spec->text_indexoid) || spec->rows || spec->jsonqual != NIL ||
-		spec->nderive > 0 || spec->nbins > 0 || spec->jmembers != NIL || spec->vqual != NIL || spec->affine ||
+		spec->nderive > 0 || spec->jmembers != NIL || spec->vqual != NIL || spec->affine ||
 		spec->nsets > 0 || spec->nfuncs > 0 || spec->nkeys > SAGG_P_MAX || spec->naggs > SAGG_P_MAX ||
 		list_length(spec->indexqual) > SAGG_P_MAX)
 		return false;

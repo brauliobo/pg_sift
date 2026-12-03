@@ -42,7 +42,7 @@ sift_dyn_part_build_sec(Relation rel, const SiftPartIn *in, SiftSecInput *secs, 
 			   *gran_sec,
 			   *dicts_sec;
 	const SiftGranuleDesc *gdir;
-	SiftPart	tmp_part;
+	SiftPart   *tmp_part = NULL;
 	SiftSecDirEntry dsec;
 	bool		has_dicts = false;
 	MemoryContext old,
@@ -93,24 +93,28 @@ sift_dyn_part_build_sec(Relation rel, const SiftPartIn *in, SiftSecInput *secs, 
 		return false;
 
 	dicts_sec = find_sec(secs, *nsec, SEC_DICTS);
-	memset(&tmp_part, 0, sizeof(tmp_part));
-	memset(&dsec, 0, sizeof(dsec));
-	if (dicts_sec != NULL && dicts_sec->fill == NULL && dicts_sec->data != NULL &&
-		dicts_sec->len > 0 && dicts_sec->len <= PG_UINT32_MAX)
-	{
-		dsec = (SiftSecDirEntry) {.tag = SEC_DICTS, .flags = SIFT_SEC_FLAG_INLINE, .off = 0, .len = dicts_sec->len};
-		tmp_part.hdr.nsec = 1;
-		tmp_part.secdir = &dsec;
-		tmp_part.inline_payload = (char *) dicts_sec->data;
-		tmp_part.inline_len = (uint32) dicts_sec->len;
-		has_dicts = true;
-	}
+	if (dicts_sec != NULL && (dicts_sec->fill != NULL || dicts_sec->data == NULL || dicts_sec->len > PG_UINT32_MAX))
+		return false;
 
 	gdir = (const SiftGranuleDesc *) gdir_sec->data;
 	old = CurrentMemoryContext;
 	scratch = sift_mem_allocset_create(old, "sift dyn part build");
 	row_cx = sift_mem_allocset_create(scratch, "sift dyn part row");
 	MemoryContextSwitchTo(scratch);
+
+	memset(&dsec, 0, sizeof(dsec));
+	if (dicts_sec != NULL && dicts_sec->len > 0)
+	{
+		tmp_part = MemoryContextAllocZero(scratch, sizeof(SiftPart));
+		dsec = (SiftSecDirEntry) {.tag = SEC_DICTS, .flags = SIFT_SEC_FLAG_INLINE, .off = 0, .len = dicts_sec->len};
+		tmp_part->hdr.part_gen = in->part_gen;
+		tmp_part->hdr.ncols = in->ncols;
+		tmp_part->hdr.nsec = 1;
+		tmp_part->secdir = &dsec;
+		tmp_part->inline_payload = (char *) dicts_sec->data;
+		tmp_part->inline_len = (uint32) dicts_sec->len;
+		has_dicts = true;
+	}
 
 	PG_TRY();
 	{
@@ -134,7 +138,7 @@ sift_dyn_part_build_sec(Relation rel, const SiftPartIn *in, SiftSecInput *secs, 
 			CHECK_FOR_INTERRUPTS();
 			MemoryContextReset(row_cx);
 			MemoryContextSwitchTo(row_cx);
-			v = has_dicts ? sift_granule_open_part(rel, &tmp_part, rec, gd->data_len, gd)
+			v = has_dicts ? sift_granule_open_part(rel, tmp_part, rec, gd->data_len, gd)
 				: sift_granule_open(rel, rec, gd->data_len, gd);
 			sift_granule_strs(&v, jsonb_col, cells);
 			sift_granule_tags(&v, jsonb_col, tags);

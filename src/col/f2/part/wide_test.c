@@ -16,6 +16,7 @@
 #include "col/f2/part/pin_scan.h"
 #include "col/f2/part/wide.h"
 #include "col/shred/dyn.h"
+#include "core/catname.h"
 #include "core/f2/io_stream.h"
 #include "core/f2/manifest/manifest.h"
 
@@ -56,7 +57,7 @@ sift_test_wide_io_stats(PG_FUNCTION_ARGS)
 Datum
 sift_test_wide_part_bytes(PG_FUNCTION_ARGS)
 {
-	Oid			relid = PG_GETARG_OID(0);
+	Oid			relid = sift_rel_must_exist(PG_GETARG_OID(0));
 	Relation	rel = relation_open(relid, AccessShareLock);
 	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
 	uint64		total = 0;
@@ -84,7 +85,7 @@ sift_test_wide_part_bytes(PG_FUNCTION_ARGS)
 Datum
 sift_test_meta_compat_flags(PG_FUNCTION_ARGS)
 {
-	Oid			relid = PG_GETARG_OID(0);
+	Oid			relid = sift_rel_must_exist(PG_GETARG_OID(0));
 	Relation	rel = relation_open(relid, AccessShareLock);
 	SiftColMetaPageData m = sift_col_meta_read(rel);
 
@@ -95,7 +96,7 @@ sift_test_meta_compat_flags(PG_FUNCTION_ARGS)
 Datum
 sift_test_part_dyn_inspect(PG_FUNCTION_ARGS)
 {
-	Oid			relid = PG_GETARG_OID(0);
+	Oid			relid = sift_rel_must_exist(PG_GETARG_OID(0));
 	text	   *key_t = PG_GETARG_TEXT_PP(1);
 	int64		probe_lo = PG_GETARG_INT64(2);
 	int64		probe_hi = PG_GETARG_INT64(3);

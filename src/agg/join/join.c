@@ -213,6 +213,16 @@ static Plan *join_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best
 
 const CustomPathMethods sift_agg_join_path_methods = {"Sift Hash Join", join_plan_path, NULL};
 
+static bool
+direct_vec_child(const Path *p)
+{
+	while (p != NULL && IsA(p, ProjectionPath))
+		p = ((const ProjectionPath *) p)->subpath;
+	if (p != NULL && IsA(p, GatherPath))
+		p = ((const GatherPath *) p)->subpath;
+	return p != NULL && IsA(p, CustomPath) && sift_is_agg_path((const CustomPath *) p);
+}
+
 static CustomPath *
 make_join_path(PlannerInfo *root, RelOptInfo *joinrel, const Path *op, const Path *ip, SiftJoinType type,
 			   const SiftJoinShape *shape, List *okeys, List *ikeys, List *resid, List *post,
@@ -222,9 +232,11 @@ make_join_path(PlannerInfo *root, RelOptInfo *joinrel, const Path *op, const Pat
 		? 1.0 - 1.0 / sift_spill_nparts(build_bytes, shape->work_mem_bytes / 2) : 0.0;
 	const double spill_build = seq_page_cost * spilled * (build_bytes / BLCKSZ);
 	const double spill_probe = seq_page_cost * spilled * ((double) sift_shape_build_bytes(op->rows, op->pathtarget->width) / BLCKSZ);
-	const bool	vec_child = sift_agg_path_has_sift_op(root, op) || sift_agg_path_has_sift_op(root, ip);
+	const bool	vec_child = direct_vec_child(op) || direct_vec_child(ip);
 	const double cpu_f = (vec_child || spilled > 0.0) ? 0.65 : 2.5;
-	const double startup = op->startup_cost + ip->total_cost +
+	const bool	dis_hj = !enable_hashjoin && (enable_mergejoin || enable_nestloop);
+	const double dis = dis_hj ? disable_cost : 0.0;
+	const double startup = dis + op->startup_cost + ip->total_cost +
 		(cpu_tuple_cost * cpu_f + cpu_operator_cost * shape->nequi) * ip->rows + spill_build;
 	CustomPath *cp = makeNode(CustomPath);
 
@@ -232,7 +244,7 @@ make_join_path(PlannerInfo *root, RelOptInfo *joinrel, const Path *op, const Pat
 	cp->path.parent = joinrel;
 	cp->path.pathtarget = joinrel->reltarget;
 #if PG_VERSION_NUM >= 180000
-	cp->path.disabled_nodes = op->disabled_nodes + ip->disabled_nodes;
+	cp->path.disabled_nodes = op->disabled_nodes + ip->disabled_nodes + (dis_hj ? 1 : 0);
 #endif
 	cp->path.rows = clamp_row_est(rows);
 	cp->path.startup_cost = startup;
@@ -271,7 +283,9 @@ sift_agg_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel
 	if (!sift_agg_rels_have_index(root, joinrel->relids) &&
 		!sift_agg_path_has_sift(root, op) && !sift_agg_path_has_sift(root, ip))
 		return;
-	if (sift_agg_relids_have_volatile_rte(root, joinrel->relids))
+	if (sift_agg_relids_have_volatile_rte(root, joinrel->relids) ||
+		contain_volatile_functions((Node *) outerrel->baserestrictinfo) ||
+		contain_volatile_functions((Node *) innerrel->baserestrictinfo))
 		return;
 
 	shape.build_rows = ip->rows;
