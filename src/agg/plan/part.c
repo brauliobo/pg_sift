@@ -603,34 +603,72 @@ compile_templates(PartPlan *pp, const LeafSources *ls, int n, AggPlan *first)
 	return NULL;
 }
 
+static IndexOptInfo *
+copy_parent_index(const IndexOptInfo *ix)
+{
+	IndexOptInfo *copy = palloc(sizeof(IndexOptInfo));
+
+	*copy = *ix;
+	copy->indpred = (List *) copyObject(ix->indpred);
+	copy->indexprs = (List *) copyObject(ix->indexprs);
+	copy->indexkeys = palloc(sizeof(int) * ix->ncolumns);
+	memcpy(copy->indexkeys, ix->indexkeys, sizeof(int) * ix->ncolumns);
+	return copy;
+}
+
 static bool
 sift_agg_compile_partitions(PlannerInfo *root, RelOptInfo *parent, RelOptInfo *out, SiftAggCompileFn compile, const void *stmt, List *leaves, AggPlan *first, SiftAggRelSource *like)
 {
 	PartPlan	pp = {root, parent, out, compile, stmt, leaves};
+	MemoryContext old = CurrentMemoryContext;
+	MemoryContext ls_cx;
 	LeafSources *ls;
 	int			n = 0;
 	const SiftAggRelSource *template;
 
 	if (pp.leaves == NIL || list_length(pp.leaves) > UINT16_MAX)
 		return false;
+	ls_cx = sift_mem_allocset_create(old, "sift agg partition sources");
+	MemoryContextSwitchTo(ls_cx);
 	ls = palloc(list_length(pp.leaves) * sizeof(LeafSources));
 	foreach_ptr(RelOptInfo, leaf, pp.leaves)
 	{
 		ls[n] = leaf_sources(root, leaf, parent);
 		if (ls[n++].n == 0)
+		{
+			MemoryContextSwitchTo(old);
+			MemoryContextDelete(ls_cx);
 			return false;
+		}
 	}
-	pp.attempt = sift_mem_allocset_create(CurrentMemoryContext, "sift agg partition plan");
-	pp.scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift agg partition leaf");
+	MemoryContextSwitchTo(old);
+	pp.attempt = sift_mem_allocset_create(old, "sift agg partition plan");
+	pp.scratch = sift_mem_allocset_create(old, "sift agg partition leaf");
 	template = compile_templates(&pp, ls, n, first);
 	MemoryContextDelete(pp.scratch);
 	if (template == NULL)
 	{
 		MemoryContextDelete(pp.attempt);
+		MemoryContextDelete(ls_cx);
 		return false;
 	}
+	if (first->index != NULL)
+		first->index = copy_parent_index(first->index);
+	if (first->tab_att != NULL)
+	{
+		const Size	bytes = Max(parent->max_attr, 1) * sizeof(AttrNumber);
+		AttrNumber *copy = palloc(bytes);
+
+		memcpy(copy, first->tab_att, bytes);
+		first->tab_att = copy;
+	}
 	if (like != NULL)
+	{
 		*like = *template;
+		like->ix = first->index;
+		like->part_att = first->tab_att;
+	}
+	MemoryContextDelete(ls_cx);
 	sift_agg_part_prune_plan(root, parent, pp.leaves, &first->spec);
 	return true;
 }

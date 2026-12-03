@@ -607,6 +607,8 @@ export_groups(ParLocal *l, int s, const SiftAggRecSink *sink)
 	if (out != NULL)
 		pfree(out);
 	sift_ht_clear(&set->ht);
+	if (sift_ht_bytes(&set->ht) >= sift_agg_par_share(l->env->hdr) && set->ht.capacity > SIFT_HT_MIN_SLOTS)
+		sift_ht_shrink_to(&set->ht, Max(set->ht.capacity / 2, SIFT_HT_MIN_SLOTS));
 	if (compact)
 		set->cmp_off = false;
 }

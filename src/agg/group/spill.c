@@ -563,8 +563,9 @@ static uint64
 spill_io_budget(const SiftAggGroup *g)
 {
 	const uint64 avail = g->budget > g->dist_budget ? g->budget - g->dist_budget : 0;
+	const uint64 nsets = (uint64) Max(g->nsets, 1);
 
-	return Max(Min(avail / 4 / Max(g->nsets, 1), (uint64) 512 * 1024), (uint64) 128 * 1024);
+	return Max(Min(avail / 4 / nsets, (uint64) 512 * 1024), (uint64) (128 * 1024) / nsets);
 }
 
 static uint64

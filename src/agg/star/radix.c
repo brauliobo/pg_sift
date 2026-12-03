@@ -167,6 +167,8 @@ sift_star_radix_put(SiftStarRadix *rx, const SiftStarShape *sh, const SiftStarRo
 		const uint32 part = rx->nparts > 1 ? sift_star_row_part(sh, row, rx->nparts) : 0;
 
 		sift_spill_put(rx->parts, part, part, rx->rec.buf, rx->rec.len);
+		rx->nrows++;
+		rx->bytes += rx->rec.len;
 	}
 }
 
@@ -195,6 +197,8 @@ sift_star_radix_spill_dim(SiftStarRadix *rx, const SiftStarDim *dim, uint32 npar
 
 	rx->nparts = Max(nparts, 1);
 	rx->parts = sift_spill_create(rx->cx, Max(rx->nparts, 2));
+	rx->nrows = 0;
+	rx->bytes = 0;
 
 	if (dim->dense)
 	{
@@ -348,6 +352,61 @@ sift_star_radix_load(SiftStarRadix *rx, uint32 part, const SiftStarShape *sh, Si
 		sift_star_dim_finish(dim);
 	dim->nnull = rx->nnull;
 	return fits;
+}
+
+static void
+radix_repart(SiftStarRadix *rx, const SiftStarShape *sh, uint32 new_nparts)
+{
+	SiftSpillSet *old_parts = rx->parts;
+	const uint32 old_nparts = rx->nparts;
+	SiftStarRow row;
+
+	rx->nparts = Max(new_nparts, 1);
+	rx->parts = sift_spill_create(rx->cx, Max(rx->nparts, 2));
+	rx->nrows = 0;
+	rx->bytes = 0;
+	rx->has_pending = false;
+	for (uint32 p = 0; p < old_nparts; p++)
+	{
+		sift_spill_rewind(old_parts, p);
+		while (sift_star_radix_get(rx, old_parts, p, sh, &row))
+		{
+			CHECK_FOR_INTERRUPTS();
+			sift_star_radix_put(rx, sh, &row, false);
+		}
+	}
+	sift_spill_free(old_parts);
+}
+
+bool
+sift_star_radix_fit(SiftStarRadix *rx, uint32 part, const SiftStarShape *sh, SiftStarDim *dim,
+					uint32 max_parts, bool can_repart, uint32 *nparts_io, bool *chunk_more)
+{
+	bool		fits;
+
+	if (can_repart && *nparts_io < max_parts && sift_star_parts_split(sh))
+	{
+		const uint64 est = Max(rx->bytes * 2, rx->nrows * 64);
+		uint32		want = *nparts_io;
+
+		while (want < max_parts && est * 2 > sh->budget * (uint64) want)
+			want <<= 1;
+		if (want > *nparts_io)
+		{
+			radix_repart(rx, sh, want);
+			*nparts_io = want;
+		}
+	}
+	for (;;)
+	{
+		fits = sift_star_radix_load(rx, part, sh, dim, false, true, false, chunk_more);
+		if ((fits && dim->bytes <= sh->budget / 2) || !can_repart || *nparts_io >= max_parts ||
+			!sift_star_parts_split(sh) || !sift_star_dim_splits(dim, *nparts_io * 2))
+			return fits;
+		sift_star_dim_free(dim);
+		*nparts_io *= 2;
+		radix_repart(rx, sh, *nparts_io);
+	}
 }
 
 void
