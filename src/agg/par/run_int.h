@@ -39,8 +39,7 @@ typedef struct ParShape
 	int			val_at;			/* distinct: the leaf of the counted value */
 	int			mm_at[SIFT_PAR_DISTINCT_MM_MAX];	/* distinct: the leaf of each text minimum or maximum */
 	bool		ktext[SIFT_PAR_GROUP_MAX_KEYS];	/* the key is a text, else an integer */
-	int			nchk;
-	int			chk[PAR_LEAVES_MAX];	/* the leaves in which a NULL is not for a thread: the keys, and the columns of the sums and counts (distinct) */
+	bool		dist_knulls;	/* distinct: trailing key word holds per-key integer NULL bitmask */
 	int			nq;
 	ParQual		q[PAR_QUALS_MAX];	/* the quals no scan key says, which a thread runs on the leaves it decoded */
 	SiftParRowsSpec rs;			/* rows */
@@ -113,10 +112,7 @@ par_leaf_of(const int *first, const SiftAggCol *c)
 /* A column that reads as itself: no derivation, no JSON key, no scale */
 extern bool par_plain_col(const SiftAggCol *c);
 
-/* The aggregate that counts or sums: COUNT(*), COUNT(column), SUM and AVG of an int2 or int4 column or of length() of a text column (the sums of sh, and the leaves it reads, which cannot hold a NULL for a thread); false for any other */
-extern bool par_count_sum_of(const SiftAggCall *a, const SiftAggSpec *sp, const int *first, ParShape *sh, bool wide);
-
-/* Whether the column c is a key or an argument the threads read (a plain column, or one the spec computes by a derive of a plain column and plain conditions), with its leaves added to the shape, and to the ones in which a NULL is not for a thread */
+/* Whether the column c is a key or an argument the threads read (a plain column, or one the spec computes by a derive of a plain column and plain conditions), with its leaves added to the shape */
 extern bool par_src_of(ParShape *sh, const SiftAggSpec *sp, const int *first, const SiftAggCol *c, ParSrc *s);
 
 /* The keys of the statement: integer or text columns (ktext tells which) the threads read, with their sources in key_src */
@@ -157,16 +153,5 @@ par_str_at(const ParLoad *ld, const ColView *cv, uint32 r)
 	for (uint32 i pg_attribute_unused() = 0, w_ = 0; w_ < ((ld)->n + 63) / 64; w_++) \
 		for (uint64 bits_ = (ld)->active[w_]; bits_ != 0; bits_ &= bits_ - 1, i++) \
 			for (uint32 r = w_ * 64 + __builtin_ctzll(bits_), once_ = 1; once_; once_ = 0)
-
-/* Whether a row that passes has a NULL in the column */
-static inline bool
-par_has_null(const ParLoad *ld, const ColView *cv)
-{
-	uint8		any = 0;
-
-	PAR_EACH_ROW(ld, r, i)
-		any |= cv->isnull[r];
-	return any != 0;
-}
 
 #endif							/* SIFT_AGG_PAR_RUN_INT_H */

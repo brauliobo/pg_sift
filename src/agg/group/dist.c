@@ -797,7 +797,7 @@ group_dist_group_rows(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argve
 }
 
 void
-group_dist_fold_value(SiftAggGroup *g, uint32 slot, const int64 *key, const SiftAggStrIn *str, uint64 value, const uint8 *text, uint32 len, bool is_text)
+group_dist_fold_value(SiftAggGroup *g, uint32 slot, const int64 *key, const SiftAggStrIn *str, uint64 nulls, uint64 value, const uint8 *text, uint32 len, bool is_text)
 {
 	AggSet	   *set = &g->set[0];
 	SiftDistinctKey *k = &g->dkey;
@@ -812,7 +812,6 @@ group_dist_fold_value(SiftAggGroup *g, uint32 slot, const int64 *key, const Sift
 	sift_dkey_reset(k);
 	if (set->nk > 0)
 	{
-		const uint64 nulls = 0;
 		SiftInlineKey16 packed;
 		uint32		plen;
 
@@ -822,12 +821,23 @@ group_dist_fold_value(SiftAggGroup *g, uint32 slot, const int64 *key, const Sift
 			sift_pack_key(&set->pack, key, nulls, &packed);
 			sift_hbytes_put(&g->kbuf, &packed, sizeof(packed));
 		}
-		else
+		else if (set->wide)
+		{
 			for (int i = 0; i < set->nk; i++)
-				if (str[i].p != NULL)
-					group_append_key_str(g, str[i].p, str[i].len);
-				else
-					sift_hbytes_put(&g->kbuf, &key[i], sizeof(key[i]));
+				if (!((nulls >> i) & 1))
+				{
+					if (str[i].p != NULL)
+						group_append_key_str(g, str[i].p, str[i].len);
+					else
+						sift_hbytes_put(&g->kbuf, &key[i], sizeof(key[i]));
+				}
+		}
+		else
+		{
+			const int64 x = (nulls & 1) ? 0 : key[0];
+
+			sift_hbytes_put(&g->kbuf, &x, sizeof(x));
+		}
 		plen = sizeof(nulls) + (uint32) g->kbuf.len;
 		sift_bytes_put(k, &plen, sizeof(plen));
 		sift_bytes_put(k, &nulls, sizeof(nulls));

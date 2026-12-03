@@ -16,7 +16,7 @@ sift_key_hash(const SiftKeyShape *sh, const uint64 *w, const uint8 *p, uint32 le
 
 	for (int i = 0; i < sh->kw; i++)
 		h = sift_du64_mix(h + w[i] + UINT64CONST(0x9e3779b97f4a7c15));
-	return sh->str ? sift_aggk_hash1(h ^ sift_aggk_hash_lenpfx(p, len)) : h;
+	return sh->str ? sift_aggk_hash1(h ^ (len == SIFT_STR_NULL ? UINT64CONST(0x517cc1b727220a95) : sift_aggk_hash_lenpfx(p, len))) : h;
 }
 
 static inline uint32
@@ -38,7 +38,7 @@ key_equal(const SiftKeyTab *t, const uint64 *e, const SiftTabKey *k)
 
 	for (int i = 0; i < t->sh.kw; i++)
 		diff |= e[SIFT_KEY_HEAD + i] ^ k->w[i];
-	return diff == 0 && (uint32) e[2] == k->len && (k->len == 0 || memcmp((const void *) (uintptr_t) e[1], k->p, k->len) == 0);
+	return diff == 0 && (uint32) e[2] == k->len && (k->len == 0 || k->len == SIFT_STR_NULL || memcmp((const void *) (uintptr_t) e[1], k->p, k->len) == 0);
 }
 
 static uint64
@@ -115,7 +115,7 @@ append(SiftKeyTab *t, const SiftTabKey *k)
 	const uint8 *p = k->p;
 	uint64	   *e;
 
-	if (!t->borrow && k->len > 0)
+	if (!t->borrow && k->len > 0 && k->len != SIFT_STR_NULL)
 	{
 		uint8	   *copy = sift_arena_alloc(t->a, k->len, 1);
 
