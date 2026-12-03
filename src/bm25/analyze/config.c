@@ -120,13 +120,12 @@ sift_analyzer_config_set_synthetic(SiftAnalyzerConfig *cfg, int prefix_len, cons
 	memset(cfg->field_names, 0, sizeof(cfg->field_names));
 	strlcpy(cfg->field_names, fields, sizeof(cfg->field_names));
 	cfg->nfields = 0;
-	for (const char *s = *fields ? fields : NULL, *name; sift_fields_next(&s, &name, &len);)
-		cfg->nfields++;
-	if (cfg->nfields > SIFT_MAX_FIELDS)
-		ereport(ERROR,
-				(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-				 errmsg("sift fields \"%s\" name more than %d sections", fields, SIFT_MAX_FIELDS),
-				 errhint("Recreate the index with at most %d field names and no empty one.", SIFT_MAX_FIELDS)));
+	for (const char *s = *cfg->field_names ? cfg->field_names : NULL, *name; sift_fields_next(&s, &name, &len);)
+		if (len == 0 || ++cfg->nfields > SIFT_MAX_FIELDS)
+			ereport(ERROR,
+					(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+					 errmsg("sift fields \"%s\" name an empty section or more than %d sections", cfg->field_names, SIFT_MAX_FIELDS),
+					 errhint("Recreate the index with at most %d field names and no empty one.", SIFT_MAX_FIELDS)));
 	config_hash(cfg);
 }
 

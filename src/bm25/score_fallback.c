@@ -99,6 +99,16 @@ same_term(const SiftQNode *n, int i, int j)
 	return n->termlens[i] == n->termlens[j] && memcmp(n->terms[i], n->terms[j], n->termlens[i]) == 0;
 }
 
+/* The index term of word i of phrase n: in a field its field term (sift_term_encode_field) */
+static int
+phrase_term(char *dst, const SiftQNode *n, int i)
+{
+	if (n->field)
+		return sift_term_encode_field(dst, n->field, n->terms[i], n->termlens[i]);
+	memcpy(dst, n->terms[i], n->termlens[i]);
+	return n->termlens[i];
+}
+
 /* The leaves that score: those a NOT does not hold; a phrase scores its distinct terms, once it holds */
 static void
 collect_leaves(FbClause *c, const SiftQNode *n)
@@ -118,17 +128,14 @@ collect_leaves(FbClause *c, const SiftQNode *n)
 		case SQ_PHRASE:
 			for (int i = 0, j; i < n->nterms; i++)
 			{
-				int			skip = n->field ? 1 : 0;
-				char	   *term = palloc(n->termlens[i] + skip);
+				char	   *term;
 
 				for (j = 0; j < i && !same_term(n, i, j); j++)
 					;
 				if (j < i)
 					continue;
-				if (skip)
-					term[0] = SIFT_FIELD_BYTE(n->field);
-				memcpy(term + skip, n->terms[i], n->termlens[i]);
-				add_leaf(c, (FbLeaf) {.gate = n, .term = term, .len = n->termlens[i] + skip, .boost = n->boost});
+				term = palloc(n->termlens[i] + 1);
+				add_leaf(c, (FbLeaf) {.gate = n, .term = term, .len = phrase_term(term, n, i), .boost = n->boost});
 			}
 			break;
 		default:
@@ -601,7 +608,7 @@ static Oid
 key_index(RelOptInfo *rel, Node *doc)
 {
 	foreach_node(IndexOptInfo, ii, rel->indexlist)
-		if (sift_index_matches_key(ii, doc))
+		if (!ii->hypothetical && (ii->indpred == NIL || ii->predOK) && sift_index_matches_key(ii, doc))
 			return ii->indexoid;
 	return InvalidOid;
 }
@@ -629,19 +636,20 @@ fallback_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist,
 		if (rinfo->pseudoconstant)
 			continue;
 		if (reads_score_of(clause, rel->relid))
+		{
 			cuts = lappend(cuts, clause);
-		else if (rinfo->security_level < root->qual_security_level)
+			continue;
+		}
+		if (rinfo->security_level < root->qual_security_level)
 			secure = lappend(secure, clause);
 		else
-		{
 			plain = lappend(plain, clause);
-			if (match_operands(clause, &doc, &query, &is_any, &index))
-			{
-				docs = lappend(docs, copyObject(doc));
-				queries = lappend(queries, copyObject(query));
-				any = lappend_int(any, is_any);
-				indexes = lappend_oid(indexes, OidIsValid(index) ? index : key_index(rel, doc));
-			}
+		if (match_operands(clause, &doc, &query, &is_any, &index))
+		{
+			docs = lappend(docs, copyObject(doc));
+			queries = lappend(queries, copyObject(query));
+			any = lappend_int(any, is_any);
+			indexes = lappend_oid(indexes, OidIsValid(index) ? index : key_index(rel, doc));
 		}
 	}
 	cs->scan.plan.targetlist = fb_score_outputs(root, rel, tlist);

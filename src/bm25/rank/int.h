@@ -45,17 +45,6 @@ extern void rank_widen(SiftRanker *r, float4 theta);
 extern void seg_rewind(RankSeg *rs);
 extern const SiftGroupBounds * term_bound_at(const RkTerm *t, uint32 gid);
 
-/*
- * The factor that makes a double sum of the non-negative leaf bounds an upper bound of their float4 left-to-right sum: each
- * float4 addition rounds by at most 2^-24 relative, so the sum of n terms is off by less than (n + 1) * 2^-23. Pruning with it
- * keeps every term the float4 sum would keep; the scores are computed in leaf order elsewhere.
- */
-static inline double
-sum_ub_slack(int nleaves)
-{
-	return 1.0 + (double) (nleaves + 1) / 8388608.0;
-}
-
 /* What two float4 sums of the same n leaf scores near x, added in different orders, may differ by: never under 2^-16 of x */
 static inline float4
 sum_margin(int nleaves, float4 x)

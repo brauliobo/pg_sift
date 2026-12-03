@@ -234,14 +234,14 @@ rel_secured(PlannerInfo *root, RelOptInfo *rel)
 	return false;
 }
 
-/* May the qual run on rows a security qual of rel drops: it is one of the lowest level the rel has, or leaks nothing */
+/*
+ * May the qual run ahead of the security quals: it is one of the lowest level, or leaks nothing. A qual above level 0 has a security qual
+ * below it, on the rel or as a qual of a join (a security barrier view over a join), and the scan that takes it runs before the join does
+ */
 bool
-sift_rinfo_pushable(RelOptInfo *rel, RestrictInfo *ri)
+sift_rinfo_pushable(RestrictInfo *ri)
 {
-	foreach_node(RestrictInfo, o, rel->baserestrictinfo)
-		if (o->security_level < ri->security_level)
-			return !contain_leaked_vars((Node *) ri->clause);
-	return true;
+	return ri->security_level == 0 || !contain_leaked_vars((Node *) ri->clause);
 }
 
 /*

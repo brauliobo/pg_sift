@@ -222,13 +222,27 @@ sift_query_leaf_dead_prefix(const SiftQNode *leaf, const char *term, int len)
 	return leaf->kind == SQ_FUZZY ? fuzzy_dead_prefix(leaf, term, len) : 0;
 }
 
-/* A term over SIFT_MAX_TERM_BYTES keeps only its start (bm25/analyze/scan.h): a prefix longer than the start matches it when the start agrees */
+/* The 16 lowercase hex digits a hashed term ends with */
+static bool
+hex_tail(const char *s)
+{
+	for (int i = 0; i < SIFT_TERM_TAIL - 3; i++)
+		if (!((s[i] >= '0' && s[i] <= '9') || (s[i] >= 'a' && s[i] <= 'f')))
+			return false;
+	return true;
+}
+
+/*
+ * A term over SIFT_MAX_TERM_BYTES keeps only its start (bm25/analyze/scan.h), cut at most a character (and a field byte) short of SIFT_TERM_HEAD,
+ * then U+FFFF and hex digits: a prefix longer than the start matches it when the start agrees
+ */
 static bool
 prefix_of_hashed(const SiftQNode *leaf, const char *term, int len)
 {
 	int			head = len - SIFT_TERM_TAIL;
 
-	return head > 0 && head < leaf->textlen && memcmp(term + head, "\xEF\xBF\xBF", 3) == 0 && memcmp(term, leaf->text, head) == 0;
+	return head >= SIFT_TERM_HEAD - 4 && head < leaf->textlen && memcmp(term + head, "\xEF\xBF\xBF", 3) == 0 && hex_tail(term + head + 3) &&
+		memcmp(term, leaf->text, head) == 0;
 }
 
 bool
@@ -382,6 +396,17 @@ doc_init(SiftDoc *d, SiftAnalyzer *a, const char *text, int len)
 	}
 }
 
+/* Does the leaf match the word: in a field a word over a term is its hashed field term (sift_term_encode_field), as the index holds it */
+static bool
+leaf_match_word(const SiftQNode *leaf, const char *word, int len)
+{
+	char		enc[SIFT_MAX_TERM_BYTES];
+
+	if (leaf->field && leaf->kind != SQ_TERM && 1 + len > SIFT_MAX_TERM_BYTES)
+		return sift_query_leaf_match(leaf, enc + 1, sift_term_encode_field(enc, leaf->field, word, len) - 1);
+	return sift_query_leaf_match(leaf, word, len);
+}
+
 /* Tokens of the text's field-th section (0: any) that satisfy the leaf, or equal/extend the prefix pre of len bytes */
 static int
 doc_count_tokens(const SiftDoc *d, int field, const SiftQNode *leaf, const char *pre, int len)
@@ -395,7 +420,7 @@ doc_count_tokens(const SiftDoc *d, int field, const SiftQNode *leaf, const char 
 		CHECK_FOR_INTERRUPTS();
 		if (field && (d->sec ? d->sec[t] : 0) + 1 != field)
 			continue;
-		if (leaf ? sift_query_leaf_match(leaf, w->str, w->len) : w->len >= len && memcmp(w->str, pre, len) == 0)
+		if (leaf ? leaf_match_word(leaf, w->str, w->len) : w->len >= len && memcmp(w->str, pre, len) == 0)
 			n++;
 	}
 	return n;
@@ -677,7 +702,7 @@ sift_doc_leaf_tf(SiftDoc *d, const SiftQNode *leaf)
 	{
 		int			n = 0;
 
-		if (!sift_query_leaf_match(leaf, d->tok[d->first[t]].str, d->tok[d->first[t]].len))
+		if (!leaf_match_word(leaf, d->tok[d->first[t]].str, d->tok[d->first[t]].len))
 			continue;
 		for (int k = d->first[t]; k >= 0; k = d->next[k])
 			n += !leaf->field || (d->sec ? d->sec[k] : 0) + 1 == leaf->field;

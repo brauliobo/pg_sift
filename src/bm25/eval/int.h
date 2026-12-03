@@ -390,7 +390,7 @@ struct SiftRanker
 	RankWork   *wk;
 	float4	   *leafub;				/* [leaf] scratch: its ub in the current block */
 	int		   *ord;				/* [leaf] scratch: the leaves present in the block, best bound first */
-	float4	   *rest;				/* [leaf] scratch: the bounds of the leaves after ord[i] */
+	double	   *rest;				/* [leaf] scratch: the bounds of the leaves after ord[i], summed in double */
 	int64		k;
 	int64		K;					/* hits kept by the current search */
 	SiftHit    *hit;				/* keyed by the visible tuple's ctid */
@@ -513,5 +513,16 @@ extern SIFT_INTERNAL bool filter_page_mask(const SiftFilter *f, const SiftFilter
 extern float4 sift_leaf_ub_weight(const SiftPlan *p, const EvalLeaf *l, int s, float4 weight);
 extern sift_cur *seg_rank_cursor(SiftPlan *p, int s, SegCurs *cs, const IterCurs *ic, MemoryContext cx);
 extern SiftMatchIter *sift_iter_zero(SiftPlan *plan);
+
+/*
+ * The factor that makes a double sum of the non-negative leaf bounds an upper bound of their float4 left-to-right sum: each
+ * float4 addition rounds by at most 2^-24 relative, so the sum of n terms is off by less than (n + 1) * 2^-23. Pruning with it
+ * keeps every term the float4 sum would keep; the scores are computed in leaf order elsewhere.
+ */
+static inline double
+sum_ub_slack(int nleaves)
+{
+	return 1.0 + (double) (nleaves + 1) / 8388608.0;
+}
 
 #endif							/* SIFT_EVAL_INT_H */

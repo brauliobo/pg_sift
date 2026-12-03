@@ -63,7 +63,7 @@ term_mask(const sift_grp *g, int b, BlockMask out)
  * where that sum cannot reach theta: the kids that are those leaves add no candidates (leaf_accum gives the leaves that stay their rows)
  */
 static void
-kids_skip(RankSeg *rs, float4 theta, int n, const int *ord, const float4 *rest)
+kids_skip(RankSeg *rs, float4 theta, int n, const int *ord, const double *rest)
 {
 	float4		margin = sum_margin(n, theta);
 	int			m = n;
@@ -589,10 +589,10 @@ leaf_ub_cmp(const void *a, const void *b, void *arg)
  * and rest[i], the sum of the bounds after ord[i]; returns their number.
  */
 static int
-leaf_order(const SiftPlan *p, const float4 *ub, int *ord, float4 *rest)
+leaf_order(const SiftPlan *p, const float4 *ub, int *ord, double *rest)
 {
 	int			n = 0;
-	float4		sum = 0;
+	double		sum = 0;
 
 	for (int i = 0; i < p->nleaves; i++)
 		if (ub[i] > 0)
@@ -627,7 +627,7 @@ leaf_order(const SiftPlan *p, const float4 *ub, int *ord, float4 *rest)
  * bounds carry their own slack). False when no candidate is left.
  */
 static bool
-prune_leaves(SiftPlan *p, RankSeg *rs, int b, float4 theta, RankWork *wk, const int *ord, const float4 *rest, int n)
+prune_leaves(SiftPlan *p, RankSeg *rs, int b, float4 theta, RankWork *wk, const int *ord, const double *rest, int n)
 {
 	float4		margin = sum_margin(n, theta);
 
@@ -635,7 +635,7 @@ prune_leaves(SiftPlan *p, RankSeg *rs, int b, float4 theta, RankWork *wk, const 
 	for (int k = 0; k < n - 1; k++)
 	{
 		leaf_accum(p, rs, ord[k], b, wk->res[0], wk->part, wk);
-		if (!sift_kern->prune_gt(wk->res[0], wk->part, SIFT_BLK_PAGES, theta - rest[k] - margin))
+		if (!sift_kern->prune_gt(wk->res[0], wk->part, SIFT_BLK_PAGES, (float4) (theta - rest[k] - margin)))
 			return false;
 	}
 	return true;
@@ -666,7 +666,7 @@ ord_is_canonical(const int *ord, int n)
  * the partial sums of the bound order let through, are scored again in leaf order, on their own.
  */
 static int
-score_pruned(SiftPlan *p, RankSeg *rs, int b, float4 theta, RankWork *wk, const int *ord, const float4 *rest, int n)
+score_pruned(SiftPlan *p, RankSeg *rs, int b, float4 theta, RankWork *wk, const int *ord, const double *rest, int n)
 {
 	uint64	   *cand = &wk->cand[0][0];
 	int			ncand;
