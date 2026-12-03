@@ -13,7 +13,6 @@
 #include "utils/guc.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
-#include "utils/varlena.h"
 
 #include "col/api/rel.h"
 #include "col/codec/codec.h"
@@ -104,19 +103,6 @@ value_ok(OptKind kind, const char *value)
 }
 
 static bool
-compression_ok(const char *value)
-{
-	char	   *copy = pstrdup(value);
-	List	   *items;
-	bool		ok = SplitIdentifierString(copy, strchr(value, ';') != NULL ? ';' : ',', &items);
-
-	ok = ok && sift_cc_policy_validate_list(NULL, items) == NULL;
-	list_free(items);
-	pfree(copy);
-	return ok;
-}
-
-static bool
 sift_tbl_f2_option_check(const char *name, const char *value, const char **why)
 {
 	int			i = find_name(sift_tbl_f2_option_names, lengthof(sift_tbl_f2_option_names), name);
@@ -132,7 +118,7 @@ sift_tbl_f2_option_check(const char *name, const char *value, const char **why)
 		*why = "the value does not fit the type of the option";
 		return false;
 	}
-	if (i == 0 && !compression_ok(value))
+	if (i == 0 && sift_cc_policy_validate_list(value) != NULL)
 	{
 		*why = "compression is a policy (auto, none, lz4[:level], zstd[:level]) or a list \"policy; column=policy; ...\"";
 		return false;

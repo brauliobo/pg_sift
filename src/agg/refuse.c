@@ -699,10 +699,10 @@ sift_agg_explain_why(PG_FUNCTION_ARGS)
 	{
 		why_store = rsi->setResult;
 		why_desc = rsi->setDesc;
-		if (why_desc->natts == WHY_NCOLS)
-			sift_api_check_desc(why_desc, why_types, WHY_NCOLS, WHY_NCOLS);
-		else
+		if (why_desc->natts == WHY_NCOLS - 1)
 			sift_api_check_desc(why_desc, why_types_51, WHY_NCOLS - 1, WHY_NCOLS - 1);
+		else
+			sift_api_check_desc(why_desc, why_types, WHY_NCOLS, WHY_NCOLS);
 		arms_cx = CurrentMemoryContext;
 		arms = NIL;
 		sift_explain_refusals = true;

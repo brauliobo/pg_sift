@@ -38,7 +38,6 @@ FORMAT_TOKEN	src/core/f1/store/store.h	SiftDirSnapshot	W3
 FORMAT_TOKEN	src/core/f1/store/test.c	SiftDirSnapshot	W3
 FORMAT_TOKEN	src/core/maint/maint.c	SiftDirSnapshot	W3
 FORMAT_TOKEN	src/core/maint/vacuum.c	SiftDirSnapshot	W3
-FORMAT_TOKEN	src/core/ops.c	SiftDirSnapshot	W3
 FORMAT_TOKEN	src/core/sift.h	SIFT_FORMAT2_MAJOR	W1-A
 FORMAT_TOKEN	src/core/store/ops_test.c	SiftDirSnapshot	W3
 FORMAT_TOKEN	src/core/verify.c	SiftDirSnapshot	W3

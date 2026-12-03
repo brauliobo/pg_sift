@@ -104,11 +104,15 @@ extern uint32 sift_kll_sec_entries(const uint8 *sec);
 /* The option sketches = 'hll(a, b); kll(c, d(k=100))': the columns of its kll groups, by name (pointers into the option, not terminated) */
 typedef struct SiftKllSpecCol
 {
-	const char *name;
+	const char *name;			/* in the text of the option: inside the double quotes of a quoted name, whose "" is a quote */
 	uint32		len;
 	uint16		k;				/* of a kll column */
 	bool		kll;			/* false: a column of an hll group */
+	bool		quoted;
 } SiftKllSpecCol;
+
+/* Whether the column of the option is the column of this name */
+extern bool sift_kll_spec_col_is(const SiftKllSpecCol *c, const char *name);
 
 /* NULL when the option is well formed; else what is wrong. cols may be NULL; *n counts the columns of both kinds, at most cap are stored */
 extern const char *sift_kll_spec_parse(const char *opt, SiftKllSpecCol *cols, uint32 cap, uint32 *n);

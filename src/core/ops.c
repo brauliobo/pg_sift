@@ -146,18 +146,20 @@ sift_maint_context(ErrorContextCallback *cb, Oid indexoid)
 	error_context_stack = cb;
 }
 
-/* An index that holds documents analyzed with other options than it now has is not left so: the ALTER INDEX fails, and the queries and inserts of its table go on */
+/*
+ * An index that holds documents analyzed with other options than it now has is not left so: the ALTER INDEX fails, and the queries and inserts of its table go on. An index without a
+ * directory (the invalid one a failed CREATE INDEX CONCURRENTLY leaves before its build wrote a block) holds none.
+ */
 static void
 check_analyzer_options(Relation index)
 {
-	SiftDirSnapshot *snap;
 	SiftAnalyzerConfig cfg;
+	uint32		hash,
+				flags;
 
-	snap = sift_dir_read(index);
 	sift_analyzer_config_from_index(index, &cfg);
-	if (sift_dir_layout_differs(snap, cfg.hash))
+	if (sift_store_meta_peek(index, &hash, &flags) && hash != cfg.hash)
 		sift_lane_alter_refuse(index, "analyzer options");
-	pfree(snap);
 }
 
 /* The reloptions of an index as the catalog holds them now (a copy), NULL when it has none */

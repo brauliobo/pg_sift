@@ -20,6 +20,7 @@ DECLARE
 	opts     text;
 	sig_col  text;
 	clause   text;
+	tail     text[];
 	m        text[];
 	legs     text[];
 	leg      text[];
@@ -64,11 +65,15 @@ BEGIN
 		RAISE EXCEPTION 'col_scope_verify: % has no scope', col_scope_verify.index USING ERRCODE = 'object_not_in_prerequisite_state';
 	END IF;
 	PERFORM set_config(g, v, true) FROM unnest(gucs, ARRAY['on', 'off', 'on'], saved) u(g, v, s) WHERE s IS NOT NULL;
-	FOREACH clause IN ARRAY string_to_array(substr(opts, 7), ';') LOOP
-		-- cols(...) and max_multiplicity(...) end the clause in either order; the loop never takes the last leg (a relation may be called cols)
+	-- the clauses are separated by ';' outside double quotes
+	FOR clause IN SELECT c[1] FROM regexp_matches(substr(opts, 7), '(?:[^;"]|"(?:[^"]|"")*")+', 'g') c LOOP
+		-- cols(...) and max_multiplicity(...) end the clause in either order, after a blank or the ')' of the last leg; the last leg is never one of them (a relation may be called
+		-- cols, and the relation after via is a leg)
 		body := btrim(clause);
-		WHILE body ~ ('->.*' || leg_re || '.*\s(cols|max_multiplicity)\s*\((?:[^()"]|"(?:[^"]|"")*")*\)$') LOOP
-			body := btrim(regexp_replace(body, '\s(cols|max_multiplicity)\s*\((?:[^()"]|"(?:[^"]|"")*")*\)$', ''));
+		LOOP
+			tail := regexp_match(body, '^(.*->.*' || leg_re || '.*)(?:cols|max_multiplicity)\s*\((?:[^()"]|"(?:[^"]|"")*")*\)$');
+			EXIT WHEN tail IS NULL OR tail[1] !~ '[\s)"]$' OR tail[1] ~ '\mvia\s+$';
+			body := btrim(tail[1]);
 		END LOOP;
 		m := regexp_match(body, '^\s*(' || ident || ')\s*:\s*(' || ident || ')\s*->\s*(.+)$');
 		IF m IS NULL THEN RAISE EXCEPTION 'col_scope_verify: cannot read the scope declaration "%"', btrim(clause) USING ERRCODE = 'syntax_error'; END IF;
@@ -76,14 +81,14 @@ BEGIN
 		quals := ARRAY[]::text[];
 		rels := ARRAY[]::text[]; aa := rels; bb := rels; preds := rels;
 		FOR leg IN SELECT regexp_matches(m[3], leg_re, 'g') LOOP
-			rel := to_regclass(CASE WHEN leg[1] LIKE '%.%' THEN leg[1] ELSE quote_ident(schema) || '.' || leg[1] END);
-			ix  := to_regclass(CASE WHEN leg[4] IS NULL THEN NULL WHEN leg[4] LIKE '%.%' THEN leg[4] ELSE quote_ident(schema) || '.' || leg[4] END);
+			rel := to_regclass(CASE WHEN cardinality(parse_ident(leg[1])) > 1 THEN leg[1] ELSE quote_ident(schema) || '.' || leg[1] END);
+			ix  := to_regclass(CASE WHEN leg[4] IS NULL THEN NULL WHEN cardinality(parse_ident(leg[4])) > 1 THEN leg[4] ELSE quote_ident(schema) || '.' || leg[4] END);
 			SELECT pg_get_expr(bx.indpred, bx.indrelid) INTO pred
 			FROM pg_depend d JOIN pg_index bx ON bx.indexrelid = d.refobjid
 			WHERE d.objid = col_scope_verify.index AND d.refclassid = 'pg_class'::regclass AND bx.indrelid = rel AND bx.indnatts = 2
 			  AND (ix IS NULL OR bx.indexrelid = ix)
 			  AND (SELECT array_agg(attname::text ORDER BY attname) FROM pg_attribute WHERE attrelid = rel AND attnum = ANY (bx.indkey::int2[]))
-				  = (SELECT array_agg(u ORDER BY u COLLATE "C") FROM unnest(ARRAY[leg[2], leg[3]]) c, LATERAL (SELECT CASE WHEN left(c, 1) = '"' THEN replace(substr(c, 2, length(c) - 2), '""', '"') ELSE c END) z(u))
+				  = (SELECT array_agg(u ORDER BY u COLLATE "C") FROM unnest(ARRAY[(parse_ident(leg[2]))[1], (parse_ident(leg[3]))[1]]) u)
 			ORDER BY bx.indisunique DESC, bx.indexrelid LIMIT 1;
 			rels := rels || rel::text; aa := aa || leg[2]; bb := bb || leg[3];
 			preds := preds || coalesce(pred, 'true');
@@ -91,7 +96,7 @@ BEGIN
 			cols := (SELECT string_agg(regexp_replace(quote_ident(attname), '([.^$|*+?(){}\[\]\\])', '\\\1', 'g'), '|') FROM pg_attribute WHERE attrelid = rel AND attnum > 0 AND NOT attisdropped);
 			quals := quals || regexp_replace(coalesce(pred, 'true'), '(?<![\w."])(' || cols || ')(?![\w"(])', '{alias}.\1', 'g');
 		END LOOP;
-		SELECT format_type(atttypid, atttypmod) INTO ktype FROM pg_attribute WHERE attrelid = rels[1]::regclass AND attname = CASE WHEN left(bb[1], 1) = '"' THEN replace(substr(bb[1], 2, length(bb[1]) - 2), '""', '"') ELSE bb[1] END;
+		SELECT format_type(atttypid, atttypmod) INTO ktype FROM pg_attribute WHERE attrelid = rels[1]::regclass AND attname = (parse_ident(bb[1]))[1];
 		IF array_length(rels, 1) = 1 THEN
 			pair_sql := format('SELECT p.%s FROM %s p WHERE p.%s = $1::%s AND %s', aa[1], rels[1], bb[1], ktype, replace(quals[1], '{alias}', 'p'));
 			pool_sql := format('SELECT %s::text FROM %s WHERE %s', bb[1], rels[1], preds[1]);

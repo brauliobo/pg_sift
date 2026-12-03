@@ -84,12 +84,8 @@ static int
 find_column(TupleDesc desc, const SiftKllSpecCol *c)
 {
 	for (int i = 0; i < desc->natts; i++)
-	{
-		const char *name = NameStr(TupleDescAttr(desc, i)->attname);
-
-		if (strlen(name) == c->len && strncmp(name, c->name, c->len) == 0)
+		if (sift_kll_spec_col_is(c, NameStr(TupleDescAttr(desc, i)->attname)))
 			return i;
-	}
 	return -1;
 }
 

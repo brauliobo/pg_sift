@@ -47,7 +47,7 @@ static relopt_kind col_relopt_kind;
 void
 sift_col_validate_compression(const char *value)
 {
-	const char *err = sift_cc_policy_validate_list(value, NIL);
+	const char *err = sift_cc_policy_validate_list(value);
 
 	if (err)
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid compression option \"%s\": %s", value, err)));

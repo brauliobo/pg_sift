@@ -220,6 +220,7 @@ typedef struct F2Tally
 	int32		hot_parts;
 	int32		cold_parts;
 	int32		scopes;
+	int32		stale_scopes;
 	int64		granules;
 	int64		dirty_granules;
 	int64		dirty_rows;
@@ -437,6 +438,7 @@ tally_scopes(const SiftApiRel *r, const SiftColMetaPageData *meta, F2Tally *t)
 {
 	int			nref;
 	SiftManifestScopeRef *refs = sift_manifest_read_scopes(r->rel, meta, &nref);
+	bool		current;
 
 	for (int i = 0; i < nref; i++)
 	{
@@ -444,8 +446,11 @@ tally_scopes(const SiftApiRel *r, const SiftColMetaPageData *meta, F2Tally *t)
 			continue;
 		t->scopes++;
 		t->scope_bytes += (int64) sift_part_open(r->rel, refs[i].header_blk, refs[i].meta_gen, 0)->hdr.stream_bytes;
-		if (r->am == SIFT_API_COL && !sift_f2_scope_current(r->rel, refs[i].scope_ord))
+		if (sift_f2_scope_current_nowait(r->rel, refs[i].scope_ord, &current) && !current)
+		{
+			t->stale_scopes++;
 			due_note(t, DUE_SCOPE_REFRESH);
+		}
 	}
 }
 
@@ -506,6 +511,7 @@ fill_f2(StatusRow *row, const SiftApiRel *r, const SiftApiSpace *sp)
 	put_ts(row, ST_LAST_MAINT_AT, meta.maint_ok_at);
 	fill_shm(row, r->rel, meta.manifest_version);
 	put_i64(row, ST_DIRTY_GRANULES, t.dirty_granules);
+	put(row, ST_STALE_SCOPES, Int16GetDatum((int16) t.stale_scopes));
 }
 
 /* What a step of Format 2.0 changed in the manifest: the dead rows and the parts counted by the metapage and the manifest */

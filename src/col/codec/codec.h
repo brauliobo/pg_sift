@@ -134,8 +134,8 @@ typedef struct SiftCcPolicy
  * and fills *p, or an error message (a constant string) for the caller's ereport (ERRCODE_INVALID_PARAMETER_VALUE).
  */
 extern const char *sift_cc_policy_parse(const char *spec, SiftCcPolicy *p);
-/* Pass the raw sift_col list, or NULL and the identifier-split sift_table compatibility list. */
-extern const char *sift_cc_policy_validate_list(const char *spec, const List *legacy_items);
+/* NULL when every entry of the list ('policy; column=policy; ...') is a policy, the one sift_cc_policy_for_column reads; else what is wrong */
+extern const char *sift_cc_policy_validate_list(const char *spec);
 /* The column option list "policy" or "policy; col=policy; ...": the policy of colname (the first entry without '=' is the default). */
 extern const char *sift_cc_policy_for_column(const char *spec, const char *colname, SiftCcPolicy *p);
 /* Text of a policy as sift_cc_policy_parse() reads it (palloc'd). */

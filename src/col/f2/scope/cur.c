@@ -7,8 +7,10 @@
 #include "access/relation.h"
 #include "access/table.h"
 #include "access/xact.h"
+#include "storage/lmgr.h"
 #include "utils/snapmgr.h"
 
+#include "col/api/journal.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/l0/stage.h"
 #include "col/f2/part/vis.h"
@@ -275,6 +277,36 @@ sift_f2_scope_current(Relation rel, int ord)
 	}
 	PG_END_TRY();
 	return ok;
+}
+
+/* The tables the scope s reads (its table, the pairs and the relations of a second hop), locked AccessShare if no session holds a conflicting lock now; false when one does */
+static bool
+scope_tables_lock_nowait(Relation rel, const SiftScopeSpec *s)
+{
+	const SiftScopeRel *rels[] = {&s->rel, s->joined, s->via};
+	Oid			fact = sift_scope_fact_oid(rel);
+
+	if (!ConditionalLockRelationOid(fact, AccessShareLock))
+		return false;
+	for (int i = 0; i < lengthof(rels); i++)
+	{
+		Oid			oid = rels[i] != NULL ? sift_conn_relation_oid(fact, rels[i]->schema, rels[i]->name, NoLock, true) : InvalidOid;
+
+		if (OidIsValid(oid) && !ConditionalLockRelationOid(oid, AccessShareLock))
+			return false;
+	}
+	return true;
+}
+
+bool
+sift_f2_scope_current_nowait(Relation rel, int ord, bool *current)
+{
+	SiftScopeSpecs *specs = sift_scope_specs(rel);
+
+	if (specs != NULL && ord < specs->n && !scope_tables_lock_nowait(rel, specs->s[ord]))
+		return false;
+	*current = sift_f2_scope_current(rel, ord);
+	return true;
 }
 
 /*
