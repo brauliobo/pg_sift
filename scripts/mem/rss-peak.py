@@ -100,7 +100,8 @@ def sample_loop(mode, target, stop, out):
     base, peak, cpu0, cpu1 = None, 0, None, 0
     cpu_first, cpu_last = {}, {}
     ppid = ppid_of(target) if mode in ("tree", "--tree") else None
-    while not os.path.exists(stop):
+    while True:
+        stopping = os.path.exists(stop)
         if mode in ("tree", "--tree"):
             total_kb, live = 0, 0
             for pid in tree_pids(target, ppid):
@@ -131,6 +132,8 @@ def sample_loop(mode, target, stop, out):
                 if mode == "pid":
                     cpu1 = cpu_ns(pid) or cpu1
                     cpu0 = cpu1 if cpu0 is None else cpu0
+        if stopping:
+            break
         time.sleep(0.001)
     if mode in ("tree", "--tree"):
         total_cpu = sum(cpu_last[p] - cpu_first[p] for p in cpu_last)
