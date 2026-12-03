@@ -455,7 +455,7 @@ parse_part(Relation rel, char *payload, uint32 used, BlockNumber header_blk, uin
 						errhint("Upgrade pg_sift, or REINDEX the index with this version.")));
 	if (h->part_gen != part_gen || h->part_id != part_id || h->secdir_off != sizeof(SiftPartHeaderData) ||
 		h->extents_off != h->secdir_off + h->nsec * sizeof(SiftSecDirEntry) || h->ninline_extents > h->total_extents ||
-		h->extents_off + h->ninline_extents * sizeof(SiftExtent) > used || h->inline_meta_off + h->inline_meta_len > used ||
+		h->extents_off + h->ninline_extents * sizeof(SiftExtent) > used || !sift_range_within(h->inline_meta_off, h->inline_meta_len, used) ||
 		(h->total_extents > h->ninline_extents) != (h->extlist_blk != InvalidBlockNumber) || (remote && h->total_extents != 0) ||
 		((h->flags & SIFT_PART_FLAG_INLINE_STREAM) && (h->total_extents != 0 || h->stream_bytes != 0)))
 		SIFT_SEG_CORRUPT(rel, part_gen, "Block %u: the header of the part is inconsistent.", header_blk);

@@ -40,7 +40,7 @@ CREATE FUNCTION sift._test_f2_partitions(index regclass, OUT part_id int8, OUT k
 										 OUT total_dead int8, OUT l0_parts int4, OUT has_slab bool, OUT has_pending bool)
 	RETURNS SETOF record AS 'MODULE_PATHNAME', 'sift_test_f2_partitions' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_parts(index regclass, part_id int8, plo int8, OUT part_gen int8, OUT level int4, OUT flags int4, OUT nrows int8,
-									OUT ndead int8, OUT has_dv bool, OUT key_lo int8, OUT key_hi int8, OUT has_xid bool)
+									OUT ndead int8, OUT has_dv bool, OUT key_lo int8, OUT key_hi int8, OUT has_xid bool, OUT ext_flags int4)
 	RETURNS SETOF record AS 'MODULE_PATHNAME', 'sift_test_f2_parts' LANGUAGE C;
 CREATE FUNCTION sift._test_f2_range(index regclass, lo int8, hi int8, OUT partitions int4, OUT pages int4, OUT first_part int8) RETURNS record AS 'MODULE_PATHNAME', 'sift_test_f2_range' LANGUAGE C;
 CREATE FUNCTION sift._test_f2_check(index regclass) RETURNS text AS 'MODULE_PATHNAME', 'sift_test_f2_check' LANGUAGE C STRICT;
