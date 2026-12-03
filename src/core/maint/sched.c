@@ -694,7 +694,7 @@ reserve_locked(SiftMaintShmem *m, Oid db, SiftPacerTier tier, TimestampTz now, i
 {
 	int			limit = Min(effective_max, (int) pg_atomic_read_u32(&m->max_workers));
 
-	if ((tier > SIFT_TIER_P1 && limit >= 2 && workers_taken(m) >= limit - 1) ||
+	if ((tier > SIFT_TIER_P1 && limit >= 2 && sift_maint_workers_taken(m) >= limit - 1) ||
 		!sift_maint_pool_has_slot(m, limit, pool))
 		return (SiftMaintTicket) {-1};
 	for (int w = 0; w < SIFT_MAINT_MAX_WORKERS; w++)
@@ -886,7 +886,7 @@ sift_maint_kick(SiftMaintShmem *m, const SiftMaintHost *host)
 	if (!rescan)
 	{
 		int			mw = (int) pg_atomic_read_u32(&m->max_workers);
-		bool		unserved_cold = cold_ok && (mw < 2 || workers_taken(m) + 1 < mw);
+		bool		unserved_cold = cold_ok && (mw < 2 || sift_maint_workers_taken(m) + 1 < mw);
 
 		if ((j = sift_maint_pick(m, InvalidOid, unserved_cold, now, PICK_UNSERVED)) < 0)
 			j = (busy = sift_maint_needs_worker(m, m->slot[i].db, cold_ok, now)) ? i : -1;

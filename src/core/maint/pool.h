@@ -46,6 +46,16 @@ sift_maint_pool_counts(const SiftMaintShmem *m, int *fast_out, int *heavy_out)
 	*heavy_out = heavy;
 }
 
+static inline int
+sift_maint_workers_taken(const SiftMaintShmem *m)
+{
+	int			fast,
+				heavy;
+
+	sift_maint_pool_counts(m, &fast, &heavy);
+	return fast + heavy;
+}
+
 /*
  * Pool-aware slot admission:
  *   - Heavy jobs cannot consume the fast pool's reserved slots (heavy < limit - fast_reserve).

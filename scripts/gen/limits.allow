@@ -320,3 +320,12 @@ SIFT_DHASH_MAX_BUCKETS	per-shard dynamic DSA hash table bucket ceiling (65536 bu
 SIFT_TID_DYN_CHUNK_SLOTS	slots per dynamic DSA chunk (4096 in core/shm/tid_dyn.h): internal allocation granularity of the overflow TID lease directory
 SIFT_TID_DYN_MAX_CHUNKS	chunk pointer directory cap (1024 chunks = 4M dynamic TID slots in core/shm/tid_dyn.h): relations past capacity fall back to unleased tracking without refusing writes
 SIFT_PF_COLS_MAX_GRANULES	maximum granules prefetched per batch in sift_f2_prefetch_cols (32 in col/f2/prefetch/pg.c): larger windows prefetch in consecutive batches without changing rows
+BLOOM_MAX_BYTES	maximum per-part UNIQUE Bloom filter size (col/f2/uniq/parts.c): larger parts fall back to exact key scans without refusing writes
+SIFT_HYBRID_PART_MAX_BYTES	target upper size per split output part in multi-way hybrid compaction (512 MB in col/f2/compact/compact.h): compaction policy only, rows are identical
+SIFT_L0_SLAB_ADAPT_MAX_PAGES	adaptive async L0 slab ceiling (32 MB in col/f2/l0/slab.h): slab flushes asynchronously into micro-parts before exceeding it, never refuses writes
+SIFT_PARTLIST_DELTA_MAX_DEPTH	checkpoint interval (64 delta appends in core/f2/manifest/manifest.h) before Format 2.1 log-structured manifest writes a full snapshot page: internal compaction cadence
+SIFT_VBLK_REL_SLOTS	per-relation vblock recycle ring directory slots (table/f2/vm/recycle.c): overflow falls back to normal vblock allocation without refusing writes
+UNIQ_PERSIST_MAX_BYTES	maximum cached serialized UNIQUE Bloom size in shared memory (col/f2/uniq/persist.c): larger filters compute on demand without refusing writes
+UNIQ_PERSIST_MAX_WORDS	word count derived from UNIQ_PERSIST_MAX_BYTES (col/f2/uniq/persist.c): internal layout constant
+UNIQ_PERSIST_SLOTS	shared-memory slots for persistent per-part UNIQUE Bloom cache (col/f2/uniq/persist.c): LRU eviction on fill, misses rebuild from part
+WAL_REL_SLOTS	per-relation write-rate tracking slots in maintenance pacer (64 in core/maint/pacer.c): hash collisions conservatively share WAL boost state without refusing statements
