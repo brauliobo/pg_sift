@@ -7,6 +7,7 @@
 #include "access/parallel.h"
 #include "miscadmin.h"
 #include "storage/ipc.h"
+#include "storage/procnumber.h"
 
 #include <sys/mman.h>
 
@@ -16,6 +17,7 @@
 
 bool		IsUnderPostmaster = true;
 BackendType MyBackendType = B_BACKEND;
+ProcNumber	MyProcNumber = 0;
 int			ParallelWorkerNumber = -1;
 int			max_parallel_workers_per_gather = 3;
 int			max_parallel_workers = 64;

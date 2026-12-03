@@ -29,6 +29,7 @@
 #include "core/limits.h"
 #include "core/maint/pace.h"
 #include "core/memtrack.h"
+#include "core/meta_peek.h"
 #include "core/part_lock.h"
 
 void
@@ -685,6 +686,10 @@ sift_proj_refresh_agg_inline(Relation rel, uint64 part_id, const uint8 *key_lo, 
 bool
 sift_proj_relation_has(Relation rel)
 {
+	SiftMetaPeek pk = sift_meta_peek_format(rel);
+
+	if (pk.status != SIFT_FMT_KNOWN || pk.major != 2 || (pk.flags & SIFT_META_QUARANTINED))
+		return false;
 	return sift_col_meta_read(rel).nprojs > 0;
 }
 

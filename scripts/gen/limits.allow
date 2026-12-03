@@ -278,7 +278,6 @@ FOUND_MAX_KEYS	the keys the journal of a parent may name for a dimension of a st
 FOUND_MAX_PROBES	the changed keys the found flag answer probes in the btree of the parent (agg/join/found.c): more, and the dimension is read from its plan; the rows are the same
 SIFT_AGG_MAX_JMEMBERS	the members of documents one statement reads by a path (agg/vclass.h), each a pair of virtual attributes below the largest attribute number: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
 RANK_MAX_KEYS	sort keys (8) past which the Sort of PostgreSQL is not replaced by SiftSort (agg/order/rank_plan.c): the Sort stays; the rows are the same
-RANK_MAX_ROWS	rows (40 million) a SiftSort ranks in memory (agg/order/rank.c): past them it hands what it read to a tuplesort; the rows are the same
 SPILL_STAGE_SLOTS	write buffers reused among the partitions of a spill set
 TOPN_MAX_OPEN_PARTS	max parts held pinned simultaneously in LRU order during Top-N scan (col/f2/agg/topn.c); evicted parts re-open on demand, no statement is refused
 SIFT_FUSED_MAX_ARMS	arms per fused distinct table (64 bits of uint64 mask); statements with more split into multiple fused tables, no statement is refused
@@ -329,3 +328,9 @@ UNIQ_PERSIST_MAX_BYTES	maximum cached serialized UNIQUE Bloom size in shared mem
 UNIQ_PERSIST_MAX_WORDS	word count derived from UNIQ_PERSIST_MAX_BYTES (col/f2/uniq/persist.c): internal layout constant
 UNIQ_PERSIST_SLOTS	shared-memory slots for persistent per-part UNIQUE Bloom cache (col/f2/uniq/persist.c): LRU eviction on fill, misses rebuild from part
 WAL_REL_SLOTS	per-relation write-rate tracking slots in maintenance pacer (64 in core/maint/pacer.c): hash collisions conservatively share WAL boost state without refusing statements
+BAGG_MAX_AGGS	maximum aggregate slots in one composable SiftBatchAggregate node (agg/join/batch_agg.c): queries with more fall back to PostgreSQL aggregate, identical rows
+BAGG_MAX_KEYS	maximum GROUP BY keys in one composable SiftBatchAggregate node (agg/join/batch_agg.c): queries with more fall back to PostgreSQL aggregate, identical rows
+BSORT_INIT_ENTRIES	initial array capacity of an in-memory SiftBlockSort run before doubling (agg/order/bsort_int.h): grows dynamically or spills to runs, never refuses rows
+SIFT_JPAR_MAX_DSM	maximum shared DSM build buffer for parallel SiftHashJoin (agg/join/join_par.h): larger build sides spill via parallel grace partitions without refusing statements
+SIFT_PIPE_MAX_COLS	maximum columns carried in one SiftPipeBatch (agg/join/batch_pipe.h): wider projections fall back to PostgreSQL tuple slots with identical rows
+SIFT_RADIX_MAX_WORKERS	worker slot array bound for parallel radix repartitioning (agg/par/radix.h): caps internal per-worker tracking array above PostgreSQL max_parallel_workers_per_gather

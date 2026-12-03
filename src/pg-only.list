@@ -1233,4 +1233,5 @@ col/f2/uniq/persist.c
 col/f2/uniq/persist.h
 core/f2/manifest/log.c
 core/maint/pool.h
+core/par/budget.h
 core/scan_types.h
