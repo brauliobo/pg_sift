@@ -240,12 +240,11 @@ column_opfamily(Relation rel, int attno)
 	return get_opclass_family(GetDefaultOpClass(TupleDescAttr(RelationGetDescr(rel), attno - 1)->atttypid, BTREE_AM_OID));
 }
 
-/* One qual of a FILTER, in the forms the scan's own quals take (a column and a constant compared, = ANY of a constant array, IS [NOT] NULL), as a predicate of a spec */
+/* One qual in the forms the scan's own quals take (a column and a constant compared, = ANY of a constant array, IS [NOT] NULL), as a cell predicate */
 static bool
-pred_of_qual(const SiftF2Store *store, Relation index, const Node *q, SiftProjSpecPred *out, MemoryContext cx)
+qual_to_pred(const SiftF2Store *store, Relation index, const Node *q, SiftProjPred *out, MemoryContext cx)
 {
 	ScanKeyData sk = {0};
-	SiftProjPred p;
 	const Node *l,
 			   *r;
 	Oid			opno,
@@ -255,7 +254,7 @@ pred_of_qual(const SiftF2Store *store, Relation index, const Node *q, SiftProjSp
 
 	if (IsA(q, NullTest) && !((const NullTest *) q)->argisrow && (attno = index_attno((const Node *) ((const NullTest *) q)->arg)) > 0 && store->att_first[attno] >= 0)
 	{
-		*out = (SiftProjSpecPred) {.leaf = (int16) store->att_first[attno],.op = ((const NullTest *) q)->nulltesttype == IS_NULL ? SPO_IS_NULL : SPO_IS_NOT_NULL};
+		*out = (SiftProjPred) {.leaf = (int16) store->att_first[attno],.op = ((const NullTest *) q)->nulltesttype == IS_NULL ? SPO_IS_NULL : SPO_IS_NOT_NULL};
 		return true;
 	}
 	if (IsA(q, OpExpr) && list_length(((const OpExpr *) q)->args) == 2)
@@ -286,7 +285,15 @@ pred_of_qual(const SiftF2Store *store, Relation index, const Node *q, SiftProjSp
 	sk.sk_collation = collid;
 	sk.sk_flags = array ? SK_SEARCHARRAY : 0;
 	sk.sk_argument = ((const Const *) r)->constvalue;
-	return sk.sk_strategy != 0 && sift_agg_proj_pred_of_key(store, RelationGetDescr(index), &sk, &p, cx) && sift_proj_spec_pred_of_pred(&p, out);
+	return sk.sk_strategy != 0 && sift_agg_proj_pred_of_key(store, RelationGetDescr(index), &sk, out, cx);
+}
+
+static bool
+pred_of_qual(const SiftF2Store *store, Relation index, const Node *q, SiftProjSpecPred *out, MemoryContext cx)
+{
+	SiftProjPred p;
+
+	return qual_to_pred(store, index, q, &p, cx) && sift_proj_spec_pred_of_pred(&p, out);
 }
 
 bool
@@ -296,6 +303,22 @@ sift_agg_proj_preds_of_quals(const SiftF2Store *store, Relation index, const Lis
 	foreach_ptr(Node, q, quals)
 	{
 		if (*n == max || !pred_of_qual(store, index, q, &out[*n], cx))
+			return false;
+		(*n)++;
+	}
+	return true;
+}
+
+bool
+sift_agg_proj_preds_of_indexqual(const SiftF2Store *store, Relation rel, const List *quals, SiftProjPred **out, int *n, MemoryContext cx)
+{
+	int			nq = list_length(quals);
+
+	*n = 0;
+	*out = MemoryContextAlloc(cx, Max(nq, 1) * sizeof(SiftProjPred));
+	foreach_ptr(Node, q, quals)
+	{
+		if (!qual_to_pred(store, rel, q, &(*out)[*n], cx))
 			return false;
 		(*n)++;
 	}

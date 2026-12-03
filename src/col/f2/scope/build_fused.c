@@ -673,19 +673,21 @@ static bool
 holds(SiftF2ScopeFuse *fz, SiftF2Store *store, int s, SiftF2ScopeParts *p, SiftScopePairMap *pm)
 {
 	const FuseScope *fs = &fz->h->scope[s];
+	const uint32 fcl = fs->spec.flags & SIFT_SMETA_CLUSTERED;
 	SiftF2ScopeCfg cfg;
 	SiftScopeBuildSpec spec;
 	SiftF2sShapes shapes = sift_f2s_parts_shapes(p);
 	int16		excl;
 
-	if (p->n == 0)
+	if (p->n == 0 || (fcl != 0 && fcl != sift_spm_cluster_auto(pm)))
 		return false;
 	sift_f2s_cfg(fz->index, store, fs->ord, &cfg);
 	cfg.nrings = cfg.time_leaf >= 0 ? 1 : 0;
 	if (!sift_f2s_bind_maps(&cfg, store, &fs->maps))
 		return false;
 	sift_f2s_spec_init(fz->index, store, &cfg, fz->snap, fs->gen, &spec);
-	excl = sift_f2s_decide(&shapes, &cfg, store, sift_f2s_clustering(p, pm), &spec);
+	/* Keep the fused clustering decision if legal for pm; avoid discarding fused work on heuristic granule-count drift. */
+	excl = sift_f2s_decide(&shapes, &cfg, store, fcl, &spec);
 	p->excl_leaf = excl;
 	if (excl != fs->excl_leaf || spec.flags != fs->spec.flags || spec.ntopk_rings != fs->spec.ntopk_rings ||
 		memcmp(spec.extra_leaf, fs->spec.extra_leaf, sizeof(spec.extra_leaf)) != 0 ||

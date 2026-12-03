@@ -7,10 +7,13 @@
  */
 #include "postgres.h"
 
+#include "access/genam.h"
 #include "access/htup_details.h"
+#include "access/table.h"
 #include "catalog/pg_type_d.h"
 #include "utils/builtins.h"
 #include "utils/numeric.h"
+#include "utils/snapmgr.h"
 #include "utils/uuid.h"
 
 #include "col/f2/agg/colstat.h"
@@ -18,6 +21,8 @@
 #include "col/f2/agg/proj/exec.h"
 #include "col/f2/agg/proj/fold.h"
 #include "col/f2/agg/proj/key.h"
+#include "col/f2/l0/slab.h"
+#include "col/f2/l0/stage.h"
 #include "col/am.h"
 #include "core/errctx.h"
 #include "core/memtrack.h"
@@ -36,6 +41,8 @@ measure_of(const SiftAggProjHost *h, const SiftAggSpec *spec, const SiftAggCall 
 
 	if (sift_agg_class(a->arg.typid) == SAGG_C_TEXT)
 		return false;
+	if (a->kind != SAGG_COUNT_STAR && (a->arg.src != SAGG_SRC_ATTR || a->arg.jleaf > 0 || a->arg.jmember > 0 || a->arg.attno <= 0 || a->arg.attno > h->store->natts || h->store->att_first[a->arg.attno] < 0))
+		return false;
 	for (int i = 0; i < lengthof(map); i++)
 		if (map[i].kind == a->kind && a->nxcols == 0)
 		{
@@ -49,7 +56,13 @@ measure_of(const SiftAggProjHost *h, const SiftAggSpec *spec, const SiftAggCall 
 static bool
 key_servable(const SiftF2Store *store, const SiftAggCol *k)
 {
-	const int	leaf = store->att_first[k->attno];
+	int			leaf;
+
+	if (k->src != SAGG_SRC_ATTR || k->jleaf > 0 || k->jmember > 0 || k->attno <= 0 || k->attno > store->natts)
+		return false;
+	leaf = store->att_first[k->attno];
+	if (leaf < 0)
+		return false;
 
 	switch (k->typid)
 	{
@@ -78,7 +91,7 @@ query_of(const SiftAggProjHost *h, const SiftAggSpec *spec, SiftAggProjQuery *q)
 	*q = (SiftAggProjQuery) {.limit = -1};
 	if (h->heap != NULL && h->npreds == 0 && sift_agg_spec_whole_parts(spec))
 		return false;
-	if (spec->nderive > 0 || spec->vqual != NIL || spec->affine || spec->nsets > 0 || spec->nfuncs > 0 || spec->nkeys > SAGG_P_MAX || spec->naggs > SAGG_P_MAX || h->npreds > SAGG_P_MAX)
+	if (spec->nderive > 0 || spec->nbins > 0 || spec->jmembers != NIL || spec->vqual != NIL || spec->affine || spec->nsets > 0 || spec->nfuncs > 0 || spec->nkeys > SAGG_P_MAX || spec->naggs > SAGG_P_MAX || h->npreds > SAGG_P_MAX)
 		return false;
 	for (int i = 0; i < spec->nkeys; i++)
 	{
@@ -393,4 +406,112 @@ sift_agg_proj_next(SiftProjResult *r, Datum *values, bool *isnull)
 	memcpy(isnull, r->isnull + (size_t) r->next * r->natts, r->natts * sizeof(bool));
 	r->next++;
 	return true;
+}
+
+static void
+fill_plan_est(const SiftAggProjCtx *c, const SiftAggProjSource *src, SiftProjPlanEst *out)
+{
+	const SiftProjLink *end = src->parts.links + src->parts.nlinks;
+
+	memset(out, 0, sizeof(*out));
+	strlcpy(out->name, src->ref->name, sizeof(out->name));
+	for (int i = 0; i < c->base.n; i++)
+	{
+		const SiftProjLink *l;
+
+		if (src->serve[i].serve == SPS_BASE)
+		{
+			out->nbase++;
+			out->base_rows += (double) (c->base.part[i].nrows - c->base.part[i].ndead);
+			out->base_bytes += (double) c->base.part[i].nbytes;
+			continue;
+		}
+		out->nserved++;
+		for (l = sift_proj_link_of(&src->parts, c->base.part[i].part_gen);
+			 l != NULL && l < end && l->src_gen == c->base.part[i].part_gen; l++)
+		{
+			const SiftPartDesc *pp = sift_agg_proj_part_of(src, l->proj_gen);
+
+			if (pp != NULL)
+			{
+				out->proj_rows += (double) pp->nrows;
+				out->proj_bytes += (double) pp->nbytes;
+			}
+		}
+		if (src->serve[i].serve == SPS_OVERLAY)
+			out->dead_rows += (double) c->base.part[i].ndead;
+	}
+	for (int i = 0; i < c->plan->npartitions; i++)
+		if (c->plan->partitions[i].l0_slab_blk != InvalidBlockNumber)
+		{
+			SiftChainStamp st = sift_l0_slab_stamp(c->h->rel, c->plan->partitions[i].part_id,
+												   c->plan->partitions[i].l0_slab_blk);
+
+			out->base_rows += (double) st.count;
+			out->base_bytes += (double) st.pages * BLCKSZ;
+		}
+	out->base_rows += (double) sift_stage_rows(c->h->rel);
+}
+
+bool
+sift_agg_proj_plan_agg(Oid relid, bool is_table, const SiftAggSpec *spec, SiftProjPlanEst *out)
+{
+	Snapshot	snap;
+	Relation	rel;
+	Relation	heap = NULL;
+	MemoryContext pcx,
+				old;
+	SiftAggProjHost h;
+	SiftProjPred *preds = NULL;
+	SiftAggProjQuery q;
+	SiftAggProjCtx c;
+	SiftAggProjChoice ch;
+	int			npreds = 0;
+	bool		matched = false;
+
+	if (spec->nparts > 0 || spec->ext != NULL || OidIsValid(spec->text_indexoid) || spec->rows || spec->jsonqual != NIL ||
+		spec->nderive > 0 || spec->nbins > 0 || spec->jmembers != NIL || spec->vqual != NIL || spec->affine ||
+		spec->nsets > 0 || spec->nfuncs > 0 || spec->nkeys > SAGG_P_MAX || spec->naggs > SAGG_P_MAX ||
+		list_length(spec->indexqual) > SAGG_P_MAX)
+		return false;
+	snap = ActiveSnapshotSet() ? GetActiveSnapshot() : GetTransactionSnapshot();
+	if (snap == NULL)
+		return false;
+	rel = is_table ? table_open(relid, AccessShareLock) : index_open(relid, AccessShareLock);
+	if (!sift_proj_relation_has(rel))
+	{
+		if (is_table)
+			table_close(rel, AccessShareLock);
+		else
+			index_close(rel, AccessShareLock);
+		return false;
+	}
+	if (!is_table)
+		heap = table_open(rel->rd_index->indrelid, AccessShareLock);
+	pcx = sift_mem_allocset_create(CurrentMemoryContext, "sift proj plan");
+	old = MemoryContextSwitchTo(pcx);
+	h = (SiftAggProjHost) {.rel = rel,.store = sift_f2_store_open(rel),.heap = heap,.snap = snap};
+	if (sift_agg_proj_preds_of_indexqual(h.store, rel, spec->indexqual, &preds, &npreds, pcx))
+	{
+		h.preds = preds;
+		h.npreds = npreds;
+		if (query_of(&h, spec, &q) && sift_agg_proj_ctx_open_ro(&c, &h, SIFT_PROJ_AGG))
+		{
+			ch = sift_agg_proj_ctx_choose(&c, &q);
+			if (ch.cand >= 0)
+			{
+				fill_plan_est(&c, &c.src[ch.cand], out);
+				matched = true;
+			}
+		}
+	}
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(pcx);
+	if (heap != NULL)
+		table_close(heap, AccessShareLock);
+	if (is_table)
+		table_close(rel, AccessShareLock);
+	else
+		index_close(rel, AccessShareLock);
+	return matched;
 }
