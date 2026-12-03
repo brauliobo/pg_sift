@@ -521,6 +521,9 @@ void sift_cur_blob(sift_cur *c, const uint8_t *blob, size_t len, uint8_t *buf)
 
 /* ---- operator cursors ---- */
 
+/* An operator's group answers a seek to target: a seek that stopped at its limit leaves in c->g the empty group of a gid it gave up on */
+static int op_holds(const sift_cur *c, uint32_t target) { return c->state == 1 && c->g.gid >= target && !pages_empty(c->g.pages); }
+
 static const sift_grp *and_seek_lim(sift_cur *c, uint32_t target, uint32_t limit);
 static const sift_grp *or_seek_lim(sift_cur *c, uint32_t target, uint32_t limit);
 static const sift_grp *andnot_seek_lim(sift_cur *c, uint32_t target, uint32_t limit);
@@ -610,7 +613,7 @@ int and_align(sift_cur **kid, int k, uint32_t *target, uint64_t m[4]) { return a
 static const sift_grp *and_seek_lim(sift_cur *c, uint32_t target, uint32_t limit)
 {
 	if (c->state == 2) return NULL;
-	if (c->state == 1 && c->g.gid >= target) return &c->g;
+	if (op_holds(c, target)) return &c->g;
 	sift_cur **kid = c->op.kid;
 	uint64_t m[4];
 	int found;
@@ -704,7 +707,7 @@ static const sift_grp *or_seek(sift_cur *c, uint32_t target) { return or_seek_li
 static const sift_grp *andnot_seek_lim(sift_cur *c, uint32_t target, uint32_t limit)
 {
 	if (c->state == 2) return NULL;
-	if (c->state == 1 && c->g.gid >= target) return &c->g;
+	if (op_holds(c, target)) return &c->g;
 	for (const sift_grp *a; (a = cur_seek_lim(c->op.kid[0], target, limit)); target = a->gid + 1) {
 		if (a->gid > limit) return NULL;
 		const sift_grp *b = cur_seek_lim(c->op.kid[1], a->gid, limit);

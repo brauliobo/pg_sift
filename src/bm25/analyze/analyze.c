@@ -230,16 +230,13 @@ sift_analyzer_field_names(const SiftAnalyzer *a)
 int
 sift_analyzer_field(const SiftAnalyzer *a, const char *name, int len)
 {
-	int			k = 1;
+	const char *s = *a->cfg.field_names ? a->cfg.field_names : NULL,
+			   *field;
+	int			flen;
 
-	for (const char *s = a->cfg.field_names; *s; k++)
-	{
-		const char *e = strchr(s, ',') ? strchr(s, ',') : s + strlen(s);
-
-		if (e - s == len && pg_strncasecmp(s, name, len) == 0)
+	for (int k = 1; sift_fields_next(&s, &field, &flen); k++)
+		if (flen == len && pg_strncasecmp(field, name, len) == 0)
 			return k;
-		s = *e ? e + 1 : e;
-	}
 	return 0;
 }
 
@@ -368,20 +365,24 @@ bag_add_prefixes(SiftAnalyzer *a, size_t *used, int *nterms, int nwords)
 	}
 }
 
-/* Counts the field word "field-byte word" of the word the bag holds at index t, unless it exceeds a term; its bag index, -1 for none */
+int
+sift_term_encode_field(char *dst, int field, const char *word, int n)
+{
+	dst[0] = SIFT_FIELD_BYTE(field);
+	if (1 + n <= SIFT_MAX_TERM_BYTES)
+	{
+		memcpy(dst + 1, word, n);
+		return 1 + n;
+	}
+	return 1 + term_hashed((const uint8 *) word, n, SIFT_TERM_HEAD - 1, dst + 1);
+}
+
+/* Counts the field term of the word the bag holds at index t; its bag index */
 static int
 bag_add_field_word(SiftAnalyzer *a, size_t *used, int *nterms, int t, int field)
 {
-	int			n = a->bag[t].len;
-	char	   *dst;
-
-	if (1 + n > SIFT_MAX_TERM_BYTES)
-		return -1;
-	ENSURE(a, buf, bufcap, *used + 1 + n + DST_CAP);
-	dst = a->buf + *used;
-	dst[0] = SIFT_FIELD_BYTE(field);
-	memcpy(dst + 1, a->buf + a->bag[t].off, n);
-	return bag_add(a, used, nterms, 1 + n, 1);
+	ENSURE(a, buf, bufcap, *used + SIFT_MAX_TERM_BYTES + DST_CAP);
+	return bag_add(a, used, nterms, sift_term_encode_field(a->buf + *used, field, a->buf + a->bag[t].off, a->bag[t].len), 1);
 }
 
 void

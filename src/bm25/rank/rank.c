@@ -65,7 +65,7 @@ term_mask(const sift_grp *g, int b, BlockMask out)
 static void
 kids_skip(RankSeg *rs, float4 theta, int n, const int *ord, const float4 *rest)
 {
-	float4		margin = fabsf(theta) * (1.0f / 65536);
+	float4		margin = sum_margin(n, theta);
 	int			m = n;
 
 	/* a leaf that is not a kid of the root (inside an AND NOT, say) may score rows its candidates do not have: its bound would have to join the sum */
@@ -629,7 +629,7 @@ leaf_order(const SiftPlan *p, const float4 *ub, int *ord, float4 *rest)
 static bool
 prune_leaves(SiftPlan *p, RankSeg *rs, int b, float4 theta, RankWork *wk, const int *ord, const float4 *rest, int n)
 {
-	float4		margin = fabsf(theta) * (1.0f / 65536);
+	float4		margin = sum_margin(n, theta);
 
 	zero_rows(wk->part, wk->res[0]);
 	for (int k = 0; k < n - 1; k++)
@@ -676,7 +676,7 @@ score_pruned(SiftPlan *p, RankSeg *rs, int b, float4 theta, RankWork *wk, const 
 	leaf_accum(p, rs, ord[n - 1], b, wk->res[0], wk->part, wk);
 	if (ord_is_canonical(ord, n))
 		return sift_kern->select_gt(wk->slot, wk->vals, wk->part, wk->res[0], SIFT_BLK_PAGES, theta);
-	ncand = sift_kern->select_gt(wk->slot, wk->vals, wk->part, wk->res[0], SIFT_BLK_PAGES, theta - fabsf(theta) * (1.0f / 65536));
+	ncand = sift_kern->select_gt(wk->slot, wk->vals, wk->part, wk->res[0], SIFT_BLK_PAGES, theta - sum_margin(n, theta));
 	if (ncand == 0)
 		return 0;
 	memset(wk->cand, 0, sizeof(BlockMask));

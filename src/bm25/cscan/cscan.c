@@ -117,7 +117,7 @@ all_visible_candidate(SiftScanState *ss, ItemPointer tid)
 	uint32		sb = sift_block_sb(blk),
 				page = blk & (SIFT_SB_PAGES - 1);
 
-	if (!ss->ties || ss->quals || !ss->vis.use_vm || ss->heap->rd_rel->relam != HEAP_TABLE_AM_OID)
+	if (!ss->rank || !sift_rank_tied(ss->rank) || ss->quals || !ss->vis.use_vm || ss->heap->rd_rel->relam != HEAP_TABLE_AM_OID)
 		return false;
 	if (sb != ss->vm_sb)
 	{
@@ -166,6 +166,15 @@ scan_verify(void *arg, ItemPointer tid, bool want_doc, text **doc)
 			return false;
 	}
 	return !want_doc || (*doc = index_text(ss)) != NULL;
+}
+
+/* A row an earlier pass kept (visible, through the quals): only its text, when the ranker wants it */
+bool
+scan_verify_kept(void *arg, ItemPointer tid, bool want_doc, text **doc)
+{
+	SiftScanState *ss = arg;
+
+	return !want_doc || (ranked_tuple_visible(ss, tid) && (*doc = index_text(ss)) != NULL);
 }
 
 static void

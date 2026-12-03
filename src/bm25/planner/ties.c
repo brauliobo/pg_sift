@@ -51,7 +51,9 @@ set_private(CustomScan *cs, int field, Const *value)
 static int64
 private_int(const CustomScan *cs, int field)
 {
-	return DatumGetInt64(((const Const *) list_nth(cs->custom_private, field))->constvalue);
+	const Const *c = list_nth_node(Const, cs->custom_private, field);
+
+	return c->consttype == INT8OID ? DatumGetInt64(c->constvalue) : DatumGetInt32(c->constvalue);
 }
 
 /* A Sift Hybrid Scan of direction A (or one that takes its direction at run time) reads hits the ranker verifies itself, as the scan above does: the ranker may hand out the group tied with the last */

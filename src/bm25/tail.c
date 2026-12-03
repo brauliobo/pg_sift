@@ -52,7 +52,7 @@ tail_wide_names(SiftPlan *p, EvalLeaf *l)
 		l->widelen = l->wide_keylen = len + n->textlen;
 		return;
 	}
-	l->wide = pstrdup("\xFF");
+	l->wide = memcpy(MemoryContextAlloc(p->mcxt, 2), "\xFF", 2);
 	l->widelen = 1;
 	key[len++] = 0xFF;
 	key[len++] = n->kind;

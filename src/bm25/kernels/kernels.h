@@ -35,6 +35,19 @@
 #define SIFT_KERN_SLOTS		(SIFT_OFFMASK_WORDS * 64)
 #define SIFT_KERN_PAD		64
 
+/* *buf grown (in cx, doubling) to n bytes and the SIFT_KERN_PAD zero bytes a SIMD level may read or tf_decode write past them */
+static inline uint8 *
+sift_simd_window(MemoryContext cx, uint8 **buf, Size *cap, Size n)
+{
+	if (n + SIFT_KERN_PAD > *cap)
+	{
+		*cap = Max(2 * *cap, n + SIFT_KERN_PAD);
+		SIFT_REGROW_IN(cx, *buf, *cap);
+	}
+	memset(*buf + n, 0, SIFT_KERN_PAD);
+	return *buf;
+}
+
 /* Per-query length normalization constants; scalar, computed once */
 typedef struct SiftBm25
 {
@@ -136,7 +149,8 @@ typedef struct SiftKernels
 
 	/*
 	 * mask &= the slots 0 .. nslots - 1 of a page whose code passes c; slot s has its code in bits s * width .. of row (little endian,
-	 * 1 <= width <= 56), the mask bits from nslots stay. row has SIFT_KERN_PAD bytes after its last.
+	 * 1 <= width <= 56), the mask bits from nslots stay. row has SIFT_KERN_PAD bytes after its last. A code over unk reads table[unk], so
+	 * no lane, the ones past nslots included, reads past the table.
 	 */
 	void		(*attr_mask) (uint64 *mask, const uint8 *row, int width, int nslots, const SiftAttrCodes *c);
 } SiftKernels;

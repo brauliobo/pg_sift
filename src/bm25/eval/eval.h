@@ -245,6 +245,7 @@ extern void sift_rank_end(SiftRanker *r);
  * that drops a hit calls sift_rank_reopen: the ranker goes on as without ties, with the next search.
  */
 extern void sift_rank_ties(SiftRanker *r);
+extern bool sift_rank_tied(const SiftRanker *r);	/* still in that mode: no sift_rank_reopen left it */
 
 /*
  * The scan is one of the partitions under a MergeAppend under a LIMIT of k rows, each of which searches its k best: cell holds the k-th best

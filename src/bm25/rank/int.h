@@ -55,6 +55,13 @@ sum_ub_slack(int nleaves)
 {
 	return 1.0 + (double) (nleaves + 1) / 8388608.0;
 }
+
+/* What two float4 sums of the same n leaf scores near x, added in different orders, may differ by: never under 2^-16 of x */
+static inline float4
+sum_margin(int nleaves, float4 x)
+{
+	return fabsf(x) * (float4) Max(sum_ub_slack(nleaves) - 1.0, 1.0 / 65536);
+}
 extern bool block_terms(SiftPlan *p, RankSeg *rs, int b, float4 theta, float4 *ub);
 extern int score_block(SiftRanker *r, RankSeg *rs, const sift_grp *g, const SiftFilterSB *fs, const SiftTidBridgeSB *bsb, const SiftDocChunk *dc, int b, float4 theta,
 					   const float4 *ub, uint32 live);
