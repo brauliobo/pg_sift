@@ -8,7 +8,9 @@
 
 #include "access/table.h"
 #include "common/md5.h"
+#include "funcapi.h"
 
+#include "col/f2/scope/chunk_tree.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/test_int.h"
 #include "core/cmp.h"
@@ -20,6 +22,7 @@ PG_FUNCTION_INFO_V1(sift_test_f2_scope_current);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_refresh);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_rebuild);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_digest);
+PG_FUNCTION_INFO_V1(sift_test_f2_scope_pack_stats);
 
 static double
 measure_sum(const SiftScopeCubeAcc *c, uint32 m)
@@ -264,6 +267,25 @@ sift_test_f2_scope_digest(PG_FUNCTION_ARGS)
 	sift_f2_scope_close(sc);
 	index_close(rel, NoLock);
 	PG_RETURN_TEXT_P(cstring_to_text(hex));
+}
+
+/* (reset): chunk reuse counts from the last ctree pack and total bytes decompressed by chunk_tree readers since the last reset */
+Datum
+sift_test_f2_scope_pack_stats(PG_FUNCTION_ARGS)
+{
+	TupleDesc	desc;
+	Datum		v[3];
+	bool		nulls[3] = {false};
+	HeapTuple	tup;
+
+	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &desc) == TYPEFUNC_COMPOSITE, "return type must be a row type");
+	v[0] = Int64GetDatum(sift_f2_scope_chunk_stats.last_reused_chunks);
+	v[1] = Int64GetDatum(sift_f2_scope_chunk_stats.last_total_chunks);
+	v[2] = Int64GetDatum(sift_f2_scope_chunk_stats.decompressed_bytes);
+	tup = heap_form_tuple(desc, v, nulls);
+	if (PG_GETARG_BOOL(0))
+		sift_f2_scope_chunk_stats = (SiftScopeChunkStats) {0};
+	PG_RETURN_DATUM(HeapTupleGetDatum(tup));
 }
 
 #endif							/* SIFT_TESTING */
