@@ -422,44 +422,67 @@ sift_f2_scope_refresh(Relation rel)
 {
 	SiftF2Store *store = sift_f2_store_open(rel);
 	const int	nscope = sift_f2s_nscopes(store);
-	SiftManifestScopeRef *news;
-	bool	   *needs_refresh;
-	SiftManifestRead mr;
-	Snapshot	snap;
 	Relation	heap;
-	int			stale = 0,
-				nnews = 0;
+	int			nnews = 0;
 
 	if (nscope == 0)
 		return 0;
-	needs_refresh = palloc(nscope * sizeof(bool));
-	for (int s = 0; s < nscope; s++)
-	{
-		needs_refresh[s] = sift_f2s_ready(rel, store, s) && !sift_f2_scope_current(rel, s);
-		stale += needs_refresh[s];
-	}
-	if (stale == 0)
-		return 0;
-	news = palloc(stale * sizeof(SiftManifestScopeRef));
 	heap = sift_f2s_is_table(store) ? rel : table_open(sift_scope_fact_oid(rel), AccessShareLock);
-	mr = sift_f2_settled_manifest(rel, &store->spec);
-	snap = sift_f2s_fresh_snapshot();
-	for (int s = 0; s < nscope; s++)
+	for (int attempt = 0; attempt < 16; attempt++)
 	{
-		SiftF2ScopeCfg sc;
-		SiftManifestScopeRef ref;
+		SiftManifestScopeRef *expect_all = sift_f2s_expect_refs(rel, nscope);
+		bool	   *needs_refresh = palloc(nscope * sizeof(bool));
+		int			stale = 0;
+		SiftManifestRead mr;
+		Snapshot	snap;
+		SiftManifestScopeRef *news,
+				   *expect;
+		bool		applied;
 
-		if (!needs_refresh[s])
-			continue;
-		sift_vacuum_delay_point();
-		sift_f2_pace_pay();
-		sift_f2s_cfg(rel, store, s, &sc);
-		ref = sift_f2s_build_scratch(refresh_one, heap, rel, store, &sc, &mr, snap);
-		if (ref.flags & SIFT_SCOPEREF_ACTIVE)
-			news[nnews++] = ref;
+		CHECK_FOR_INTERRUPTS();
+		for (int s = 0; s < nscope; s++)
+		{
+			needs_refresh[s] = sift_f2s_ready(rel, store, s) && !sift_f2_scope_current(rel, s);
+			stale += needs_refresh[s];
+		}
+		if (stale == 0)
+		{
+			pfree(needs_refresh);
+			pfree(expect_all);
+			nnews = 0;
+			break;
+		}
+		news = palloc(stale * sizeof(SiftManifestScopeRef));
+		expect = palloc(stale * sizeof(SiftManifestScopeRef));
+		nnews = 0;
+		mr = sift_f2_settled_manifest(rel, &store->spec);
+		snap = sift_f2s_fresh_snapshot();
+		for (int s = 0; s < nscope; s++)
+		{
+			SiftF2ScopeCfg sc;
+			SiftManifestScopeRef ref;
+
+			if (!needs_refresh[s])
+				continue;
+			sift_vacuum_delay_point();
+			sift_f2_pace_pay();
+			sift_f2s_cfg(rel, store, s, &sc);
+			ref = sift_f2s_build_scratch(refresh_one, heap, rel, store, &sc, &mr, snap);
+			if (ref.flags & SIFT_SCOPEREF_ACTIVE)
+			{
+				expect[nnews] = expect_all[s];
+				news[nnews++] = ref;
+			}
+		}
+		applied = nnews == 0 || sift_f2s_commit_scopes_cas(rel, &mr, news, expect, nnews);
+		UnregisterSnapshot(snap);
+		pfree(news);
+		pfree(expect);
+		pfree(needs_refresh);
+		pfree(expect_all);
+		if (applied)
+			break;
 	}
-	sift_f2s_commit_scopes(rel, &mr, news, nnews);
-	UnregisterSnapshot(snap);
 	if (heap != rel)
 		table_close(heap, NoLock);
 	return nnews;
