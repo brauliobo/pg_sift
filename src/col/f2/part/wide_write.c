@@ -464,8 +464,18 @@ sift_wide_write(Relation rel, const SiftPartIn *in, SiftSecInput *secs, SiftSecD
 				wsw_append(&col_w[c], tmp, comp_buf, comp_cap, rec + cr->off, cr->len);
 				g_stored++;
 			}
-			if (g_stored > 1)
-				qsort(chunks + g_chunk_base, g_stored, sizeof(SiftWideChunkLoc), chunk_loc_cmp);
+			for (uint32 i = 1; i < g_stored; i++)
+			{
+				SiftWideChunkLoc key = chunks[g_chunk_base + i];
+				uint32		j = i;
+
+				while (j > 0 && chunk_loc_cmp(&chunks[g_chunk_base + j - 1], &key) > 0)
+				{
+					chunks[g_chunk_base + j] = chunks[g_chunk_base + j - 1];
+					j--;
+				}
+				chunks[g_chunk_base + j] = key;
+			}
 			gidx[g].nchunks_stored = g_stored;
 			cum_bytes += gd->data_len;
 			mark_bytes += gd->data_len;

@@ -5,6 +5,7 @@
 CREATE EXTENSION pg_sift_test CASCADE;
 -- Format 1: the write buffer is a Format 1 structure; Format 2.0 ignores write_buffer_limit.
 SET sift.test_create_format1 = on;
+SET sift.backend_cache_kb = 32768;
 
 CREATE TABLE t (doc int);
 CREATE INDEX t_idx ON t USING sift_col (doc) WITH (write_buffer_limit = 4096);

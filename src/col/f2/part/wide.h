@@ -149,7 +149,8 @@ extern SiftWidePart *sift_wide_open(Relation rel, const SiftPart *part);
 
 /* Column-major reads through core/f2/io_stream.h over WAL-logged extents */
 extern void sift_wide_read_bytes(Relation rel, const SiftPart *part, uint64 off, uint64 len, void *dst);
-extern void sift_wide_read_ranges(Relation rel, const SiftPart *part, const SiftByteRange *ranges, int n, char *dst_base);
+extern void sift_wide_read_ranges(Relation rel, const SiftPart *part, const SiftByteRange *ranges, int n, char *dst_base,
+								  SiftIoMode mode);
 
 /* Inspect adaptive marks count and physical compressed bytes of an opened wide part */
 extern uint32 sift_wide_adaptive_marks(const SiftWidePart *wp);

@@ -754,6 +754,7 @@ sift_cache_charge(MemoryContext cx)
 }
 
 Size sift_cache_total_bytes(void) { (void) cache_sync_fast(); return total_bytes; }
+bool sift_cache_budget_explicit(void) { return backend_cache_explicit; }
 
 void
 sift_cache_delete_context(MemoryContext cx)

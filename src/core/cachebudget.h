@@ -75,6 +75,7 @@ extern Size sift_cache_total_bytes(void);
 
 /* Effective per-backend cache limit in bytes (auto-capped on tight RAM / high max_connections when at default). */
 extern Size sift_cache_limit_bytes(void);
+extern bool sift_cache_budget_explicit(void);
 extern int	sift_cache_auto_cap_kb(int default_kb, uint64 ram_bytes, int max_conns);
 
 /* The most a backend keeps of the state of a scan for the next statement: what a statement of the session may hold (work_mem), and never more than the caches together */

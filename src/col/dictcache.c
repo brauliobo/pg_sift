@@ -27,6 +27,7 @@
 #include "core/hash.h"
 #include "core/ring.h"
 #include "core/limits.h"
+#include "core/shm/budget.h"
 #include "col/f1/seg/int.h"
 
 #define CDICT_CACHE_BYTES		((Size) sift_backend_cache_kb * 1024)
@@ -634,6 +635,8 @@ sift_cseg_dict_nokeep(SiftColSegment *seg, int col)
 Size
 sift_cdict_cache_budget(void)
 {
+	if (!sift_cache_budget_explicit() && sift_backend_cache_kb > 0)
+		return Max(CDICT_CACHE_BYTES, sift_shm_pool_bytes(SIFT_SHM_COL_DICT));
 	return CDICT_CACHE_BYTES;
 }
 
@@ -661,7 +664,8 @@ dict_keep(SiftColSegment *seg, int col, const DictKey *k, MemoryContext cx, Sift
 
 	if (size > CDICT_CACHE_BYTES / 2 || !sift_cache_room(size))
 	{
-		ask_ent(seg, col)->nokeep = true;
+		if (!share_pending)
+			ask_ent(seg, col)->nokeep = true;
 		return d;
 	}
 	MemoryContextSetParent(cx, cache_cx);

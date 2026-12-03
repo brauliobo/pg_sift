@@ -300,7 +300,7 @@ sift_part_read_ranges(Relation rel, const SiftPart *part, const SiftByteRange *r
 	{
 		for (int i = 0; i < n; i++)
 			check_range(rel, part, ranges[i].off, ranges[i].len);
-		sift_wide_read_ranges(rel, part, ranges, n, dst_base);
+		sift_wide_read_ranges(rel, part, ranges, n, dst_base, mode);
 		return;
 	}
 	if (part->remote != NULL)

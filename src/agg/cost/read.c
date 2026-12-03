@@ -13,6 +13,8 @@
 
 #include "agg/cost/card.h"
 #include "agg/cost/model.h"
+#include "agg/plan_id.h"
+#include "agg/settings.h"
 #include "core/compat.h"
 
 Cost
@@ -173,15 +175,21 @@ dim_price(const Path *child, bool keyed)
 	if (IsA(child, CustomPath))
 	{
 		const CustomPath *cp = (const CustomPath *) child;
+		const Cost	own = sift_is_agg_path(cp) ? sift_agg_unforced(child->total_cost) : child->total_cost;
 
 		if (cp->custom_paths != NIL)
 		{
-			Cost		sum = 0;
+			Cost		sum = 0,
+						raw = 0;
 
 			foreach_ptr(Path, p, cp->custom_paths)
+			{
 				sum += dim_price(p, keyed);
-			return Max(child->total_cost, sum);
+				raw += p->total_cost;
+			}
+			return sum + Max(own - raw, 0.0);
 		}
+		return own;
 	}
 	if (ip != NULL && in_list_keys(ip) > 1)
 		return keyed ? cached_index_cost(child, child->rows, Min(in_list_keys(ip), Max((double) ip->indexinfo->pages, 1.0))) : child->total_cost;

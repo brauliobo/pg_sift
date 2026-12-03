@@ -222,6 +222,7 @@ test/expected/agg/unnest_int_cast_scale_f1_1.out	0ebcce9191420918a25619f394c0219
 test/expected/agg/unstorable_values_1.out	3bebe8a72273692aa52a1e20b6f6f0e932216dbb	17	t
 test/expected/agg/vleaf_overflow_1.out	40bca7bd474bdea0adf4d57e7ff6f7630e85a66f	17	t                | t                 | t
 test/expected/agg/vleaf_overflow_f1_1.out	40bca7bd474bdea0adf4d57e7ff6f7630e85a66f	17	t                | t                 | t
+test/expected/agg/window/rolling_wide_unnest_1.out	570ef451e0c2155b19e72e62851ffc43257daf2e	17 18 19	wide_72_cols | t        |   25 |      0
 test/expected/agg/zone/cost_1.out	5b0e8ace259f103e17e6cd0494cc84bcfd5705dc	17	plan   | result_rows | vs_normal_plan
 test/expected/agg/zone/cost_1.out	5b118e6595000f4e166ab90b4e37af260df65806	17	plan   | result_rows | vs_normal_plan
 test/expected/bm25/conflict_1.out	015a9ef6270ad8053a855f788e25b1ff423d7afe	17	id  | code

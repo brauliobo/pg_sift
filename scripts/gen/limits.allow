@@ -340,3 +340,4 @@ BSORT_INIT_ENTRIES	initial array capacity of an in-memory SiftBlockSort run befo
 SIFT_JPAR_MAX_DSM	maximum shared DSM build buffer for parallel SiftHashJoin (agg/join/par.h): larger build sides spill via parallel grace partitions without refusing statements
 SIFT_PIPE_MAX_COLS	maximum columns carried in one SiftPipeBatch (agg/join/batch_pipe.h): wider projections fall back to PostgreSQL tuple slots with identical rows
 SIFT_RADIX_MAX_WORKERS	worker slot array bound for parallel radix repartitioning (agg/par/radix.h): caps internal per-worker tracking array above PostgreSQL max_parallel_workers_per_gather
+SCOPE_DELTA_SHM_MAX_BYTES	maximum single scope delta blob cached in sift_shm_block_cache (col/f2/scope/hot_cache_shm.c): larger deltas remain backend-local without refusing queries

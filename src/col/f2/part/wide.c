@@ -235,7 +235,7 @@ wide_block_loader(void *arg, char *out_buf, uint32 out_cap)
 }
 
 static void
-read_stream_span(Relation rel, const SiftPart *part, uint32 stream_id, uint64 raw_off, uint64 len, char *dst)
+read_stream_span(Relation rel, const SiftPart *part, uint32 stream_id, uint64 raw_off, uint64 len, char *dst, bool cache_put)
 {
 	SiftWidePart *wp = part->wide;
 	const WideStreamDir *sd;
@@ -255,12 +255,13 @@ read_stream_span(Relation rel, const SiftPart *part, uint32 stream_id, uint64 ra
 		uint32		boff = (uint32) (raw_off % bs);
 		uint32		take = (uint32) Min(len, (uint64) (bs - boff));
 		SiftBlockCacheKey key = {
-			.db_oid = rel->rd_locator.dbOid,
-			.rel_number = rel->rd_locator.relNumber,
+			.locator = rel->rd_locator,
 			.part_id = part->hdr.part_id,
 			.part_gen = part->hdr.part_gen,
 			.stream_id = stream_id,
-			.block_idx = bidx
+			.block_idx = bidx,
+			.cacheable = rel->rd_rel->relpersistence != RELPERSISTENCE_TEMP && part->hdr.part_gen != 0,
+			.cache_put = cache_put
 		};
 		WideBlockLoadCtx ctx = {
 			.rel = rel,
@@ -279,7 +280,7 @@ read_stream_span(Relation rel, const SiftPart *part, uint32 stream_id, uint64 ra
 }
 
 static void
-wide_read_one(Relation rel, const SiftPart *part, uint64 off, uint64 len, char *dst)
+wide_read_one(Relation rel, const SiftPart *part, uint64 off, uint64 len, char *dst, bool cache_put)
 {
 	const SiftWidePart *wp = part->wide;
 	uint64		end = off + len;
@@ -297,7 +298,7 @@ wide_read_one(Relation rel, const SiftPart *part, uint64 off, uint64 len, char *
 
 		if (s_lo < s_hi)
 			read_stream_span(rel, part, SIFT_WIDE_STREAM_HDR, ng->hdr_raw_off + (s_lo - ng->virt_off),
-							 s_hi - s_lo, dst + (s_lo - off));
+							 s_hi - s_lo, dst + (s_lo - off), cache_put);
 	}
 	if (wp->ngranules == 0 || end <= wp->meta.granules_sec_off ||
 		off >= wp->meta.granules_sec_off + wp->meta.granules_sec_len)
@@ -329,7 +330,7 @@ wide_read_one(Relation rel, const SiftPart *part, uint64 off, uint64 len, char *
 			uint32		h_hi = Min(rel_hi, gi->hdr_len);
 
 			read_stream_span(rel, part, SIFT_WIDE_STREAM_HDR, gi->hdr_raw_off + rel_lo,
-							 h_hi - rel_lo, dst + (g_lo - off));
+							 h_hi - rel_lo, dst + (g_lo - off), cache_put);
 		}
 		if (rel_hi <= gi->hdr_len || gi->nchunks_stored == 0)
 			continue;
@@ -354,7 +355,7 @@ wide_read_one(Relation rel, const SiftPart *part, uint64 off, uint64 len, char *
 
 				if (c_lo < c_hi)
 					read_stream_span(rel, part, cs[ci].stream_id, cs[ci].raw_off + (c_lo - cs[ci].virt_off),
-									 c_hi - c_lo, dst + ((gi->virt_off + c_lo) - off));
+									 c_hi - c_lo, dst + ((gi->virt_off + c_lo) - off), cache_put);
 			}
 		}
 	}
@@ -363,7 +364,10 @@ wide_read_one(Relation rel, const SiftPart *part, uint64 off, uint64 len, char *
 void
 sift_wide_read_bytes(Relation rel, const SiftPart *part, uint64 off, uint64 len, void *dst)
 {
-	wide_read_one(rel, part, off, len, dst);
+	/* Mirror compact part read.c: skip SHM insertion on large sequential / maintenance scans (e.g. ANALYZE). */
+	bool		cache_put = part->io_mode != SIFT_IOS_MAINT_SEQ && len < SIFT_PAYLOAD_BYTES(8);
+
+	wide_read_one(rel, part, off, len, dst, cache_put);
 }
 
 typedef struct WideRangePiece
@@ -386,10 +390,12 @@ wide_piece_cmp(const void *a, const void *b)
 }
 
 void
-sift_wide_read_ranges(Relation rel, const SiftPart *part, const SiftByteRange *ranges, int n, char *dst_base)
+sift_wide_read_ranges(Relation rel, const SiftPart *part, const SiftByteRange *ranges, int n, char *dst_base,
+					  SiftIoMode mode)
 {
 	const SiftWidePart *wp = part->wide;
 	WideRangePiece *pieces;
+	bool		cache_put = mode != SIFT_IOS_MAINT_SEQ;
 	int			np = 0,
 				cap;
 
@@ -397,7 +403,7 @@ sift_wide_read_ranges(Relation rel, const SiftPart *part, const SiftByteRange *r
 		return;
 	if (n == 1)
 	{
-		wide_read_one(rel, part, ranges[0].off, ranges[0].len, dst_base + ranges[0].dst_off);
+		wide_read_one(rel, part, ranges[0].off, ranges[0].len, dst_base + ranges[0].dst_off, cache_put);
 		return;
 	}
 	cap = n * 2 + 8;
@@ -414,7 +420,7 @@ sift_wide_read_ranges(Relation rel, const SiftPart *part, const SiftByteRange *r
 			continue;
 		if (off < wp->meta.granules_sec_off || off + len > wp->meta.granules_sec_off + wp->meta.granules_sec_len)
 		{
-			wide_read_one(rel, part, off, len, dst_base + dst_off);
+			wide_read_one(rel, part, off, len, dst_base + dst_off, cache_put);
 			continue;
 		}
 		while (lo < hi)
@@ -428,7 +434,7 @@ sift_wide_read_ranges(Relation rel, const SiftPart *part, const SiftByteRange *r
 		}
 		if (lo >= wp->ngranules || off + len > wp->granules[lo].virt_off + wp->granules[lo].data_len)
 		{
-			wide_read_one(rel, part, off, len, dst_base + dst_off);
+			wide_read_one(rel, part, off, len, dst_base + dst_off, cache_put);
 			continue;
 		}
 		{
@@ -484,6 +490,6 @@ sift_wide_read_ranges(Relation rel, const SiftPart *part, const SiftByteRange *r
 	if (np > 1)
 		qsort(pieces, np, sizeof(WideRangePiece), wide_piece_cmp);
 	for (int i = 0; i < np; i++)
-		read_stream_span(rel, part, pieces[i].stream_id, pieces[i].raw_off, pieces[i].len, dst_base + pieces[i].dst_off);
+		read_stream_span(rel, part, pieces[i].stream_id, pieces[i].raw_off, pieces[i].len, dst_base + pieces[i].dst_off, cache_put);
 	pfree(pieces);
 }

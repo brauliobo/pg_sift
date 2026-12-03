@@ -88,6 +88,7 @@ typedef struct SiftF2GranuleBuf
 	CommandId	single_cmin;
 	bool		is_single_xact;
 	bool		is_all_frozen;
+	bool		maint_io;		/* true for ANALYZE / maintenance scans: skip SHM block-cache insertion */
 
 	uint16		point_reads;	/* the cells read alone from a granule of the point cache (sift_f2_gbuf_cell) */
 	bool	   *col_decoded;

@@ -587,6 +587,7 @@ lshm_put(RelFileNumber rel, bool scope, uint64 stamp, char *rec, Size len, LshmH
 		LWLockRelease(&sh->write_lock.lock);
 		return;
 	}
+	(void) lshm_clear_older(s, sh, rel, scope, h.kind, PG_UINT64_MAX);
 	slot = lshm_place(s, rel);
 	if (slot < 0)
 	{

@@ -281,6 +281,7 @@ INSERT INTO facts_scale_n SELECT i, (i % 1000)::bigint FROM generate_series(1, 3
 VACUUM ANALYZE facts_scale_n;
 
 CREATE TABLE facts_scale_4n (entity_id int NOT NULL, metric_a bigint NOT NULL) USING sift_table;
+-- 4x scale point requires 120,000 distinct groups to prove O(1) spill peak memory and RSS over N=30,000
 INSERT INTO facts_scale_4n SELECT i, (i % 1000)::bigint FROM generate_series(1, 120000) AS i;
 VACUUM ANALYZE facts_scale_4n;
 

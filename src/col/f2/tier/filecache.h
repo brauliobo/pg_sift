@@ -2,7 +2,7 @@
  * col/f2/tier/filecache.h - Sharded DSM shared-memory index for the local NVMe FileCache.
  *
  * Replaces per-backend flock() + readdir() directory scans with a 32-shard LWLock-partitioned
- * DSM index (allocated via col/dsmreg.h, never raw GetNamedDSMSegment) with per-entry atomic
+ * DSM index (allocated via col/dsmreg.h, never raw PG DSM allocation) with per-entry atomic
  * refcounts and a shared directory path registry so evicted files are always unlinked cleanly
  * once refcount reaches 0 (even across cache directories or concurrent readers).
  */

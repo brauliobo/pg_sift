@@ -52,7 +52,14 @@ read_slice_batch(Relation rel, const SiftPart *part, SiftF2GranuleBuf *gb, const
 			memcpy(buf, gb->rec + r->off, have);
 		if (have < r->len)
 		{
-			sift_part_read_bytes(rel, part, gb->gran_base + r->off + have, r->len - have, buf + have);
+			if (gb->maint_io)
+			{
+				SiftByteRange one = {.off = gb->gran_base + r->off + have, .len = r->len - have, .dst_off = 0};
+
+				sift_part_read_ranges(rel, part, &one, 1, buf + have, SIFT_IOS_MAINT_SEQ);
+			}
+			else
+				sift_part_read_bytes(rel, part, gb->gran_base + r->off + have, r->len - have, buf + have);
 			total_read += r->len - have;
 		}
 		gb->chunk_slices[r->chunk] = buf;
@@ -91,7 +98,7 @@ read_slice_batch(Relation rel, const SiftPart *part, SiftF2GranuleBuf *gb, const
 		if (nr > 0)
 		{
 			stage = MemoryContextAlloc(gb->cx, stage_len);
-			sift_part_read_ranges(rel, part, ranges, nr, stage, SIFT_IOS_SELECTIVE);
+			sift_part_read_ranges(rel, part, ranges, nr, stage, gb->maint_io ? SIFT_IOS_MAINT_SEQ : SIFT_IOS_SELECTIVE);
 			total_read = read_bytes;
 		}
 		for (int i = 0; i < n; i++)
@@ -203,7 +210,7 @@ sift_f2_gbuf_init_sliced(Relation rel, SiftF2GranuleBuf *gb, const bool *want, b
 	if (gs == NULL || (uint64) gb->gdesc.data_off + gb->gdesc.data_len > gs->len || hdrlen > gb->gdesc.data_len)
 		SIFT_SEG_CORRUPT(rel, gb->pin->part->hdr.part_gen, "Granule %u of the part is outside its section.", gb->granule_id);
 	base = gs->off + gb->gdesc.data_off;
-	prefix = part.remote == NULL ? slice_prefix_len(base, hdrlen, gb->gdesc.data_len) : hdrlen;
+	prefix = (part.remote == NULL && part.wide == NULL) ? slice_prefix_len(base, hdrlen, gb->gdesc.data_len) : hdrlen;
 	hdr_buf = palloc(prefix);
 	sift_part_read_bytes(rel, &part, base, prefix, hdr_buf);
 	gb->rec = hdr_buf;

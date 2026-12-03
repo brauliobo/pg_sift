@@ -89,8 +89,8 @@ shard_count(Size bytes)
 {
 	int			n = 1;
 
-	/* Keep >= 2 MB per ring shard so large dictionaries fit comfortably without false deferrals */
-	while (n < DSHM_RING_SHARDS && bytes >= (Size) (n * 2) * (2U << 20))
+	/* Keep >= 8 MB per ring shard so large dictionaries (>= 2 MB) fit under sh->size / 2 without false skips */
+	while (n < DSHM_RING_SHARDS && bytes >= (Size) (n * 2) * (8U << 20))
 		n <<= 1;
 	return n;
 }

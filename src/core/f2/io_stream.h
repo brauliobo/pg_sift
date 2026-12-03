@@ -10,6 +10,7 @@
 
 #include "core/host.h"
 
+#include "storage/relfilelocator.h"
 #include "core/extent.h"
 #include "core/f2/meta.h"
 #include "core/page.h"
@@ -91,19 +92,20 @@ extern void sift_ios_end(SiftExtentReadStream *ios);
 extern void sift_ios_exec_slices(Relation rel, const SiftBlockReq *reqs, uint32 nreqs, const SiftCopySlice *slices, char *dst_base, SiftPageType expect_type, uint64 expect_gen,
 								 uint32 expect_part_id, SiftIoMode mode);
 
-/* ---- Format 2.1 wide column-stream block-read stats & direct block-cache seam (wired to core/shm/block_cache.h on integration) ---- */
+/* ---- Format 2.1 wide column-stream block-read stats & shared block-cache seam (core/shm/block_cache.h) ---- */
 
 #define SIFT_WIDE_STREAM_HDR	UINT32_MAX	/* stream_id for non-column metadata / granule headers */
 #define SIFT_WIDE_BLOCK_SIZE	65536U		/* 64 KB compressed block unit */
 
 typedef struct SiftBlockCacheKey
 {
-	Oid			db_oid;
-	RelFileNumber rel_number;
+	RelFileLocator locator;
 	uint32		part_id;
 	uint64		part_gen;
 	uint32		stream_id;		/* 0..nchunks-1 for columns, SIFT_WIDE_STREAM_HDR for headers/meta */
 	uint32		block_idx;		/* 64 KB block index inside the stream */
+	bool		cacheable;		/* false for temp relations or ungenerated parts */
+	bool		cache_put;		/* false for bulk/maintenance scans that should not pollute SHM */
 } SiftBlockCacheKey;
 
 /* Populates out_buf (up to out_cap bytes) with the uncompressed block payload; returns raw bytes loaded */

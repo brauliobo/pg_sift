@@ -3,6 +3,7 @@
  */
 #include "core/host.h"
 
+#include "executor/instrument.h"
 #include "storage/bufmgr.h"
 #include "storage/read_stream.h"
 
@@ -10,6 +11,7 @@
 #include "core/maint/pace.h"
 #include "core/f2/io_stream.h"
 #include "core/maint/pacer.h"
+#include "core/shm/block_cache.h"
 
 #ifdef SIFT_TESTING
 bool		sift_test_io_read_stream = true;
@@ -173,7 +175,7 @@ sift_ios_exec_slices(Relation rel, const SiftBlockReq *reqs, uint32 nreqs, const
 	sift_ios_end(&ios);
 }
 
-/* ---- Format 2.1 wide column-stream block-read seam (ready for direct core/shm/block_cache.h wiring) ---- */
+/* ---- Format 2.1 wide column-stream block-read seam (backed by core/shm/block_cache.h) ---- */
 
 static SiftWideIoStats wide_io_stats = {0};
 
@@ -181,16 +183,41 @@ void
 sift_ios_wide_read_block(const SiftBlockCacheKey *key, uint32 slice_off, uint32 slice_len, char *dst,
 						 SiftBlockLoadFn loader, void *loader_arg)
 {
-	char	   *raw = palloc(SIFT_WIDE_BLOCK_SIZE);
+	SiftShmBlockKey bkey;
+	SiftShmBlockPin pin;
+	char	   *raw;
 	uint32		got;
+	bool		use_bc = key->cacheable && sift_shm_block_cache_enabled();
 
 	wide_io_stats.blocks_read++;
 	wide_io_stats.raw_bytes_served += slice_len;
+	if (use_bc)
+	{
+		sift_shm_block_key_init(&bkey, &key->locator, key->part_gen, key->block_idx,
+								key->stream_id, SIFT_SHM_BLK_CHUNK,
+								SIFT_SHM_BLK_F_DECODED | SIFT_SHM_BLK_F_F21);
+		if (sift_shm_block_cache_get(&bkey, &pin))
+		{
+			uint32		hit_blks = (pin.bytes + BLCKSZ - 1) / BLCKSZ;
+
+			wide_io_stats.cache_hits++;
+			SIFT_INVARIANT(slice_off + slice_len <= pin.bytes,
+						   "sift: wide stream %u block %u cached %u bytes, need [%u, +%u)",
+						   key->stream_id, key->block_idx, pin.bytes, slice_off, slice_len);
+			memcpy(dst, (const char *) pin.data + slice_off, slice_len);
+			sift_shm_block_cache_unpin(&pin);
+			pgBufferUsage.shared_blks_hit += hit_blks;
+			return;
+		}
+	}
+	raw = palloc(SIFT_WIDE_BLOCK_SIZE);
 	got = loader(loader_arg, raw, SIFT_WIDE_BLOCK_SIZE);
 	wide_io_stats.cache_misses++;
 	SIFT_INVARIANT(slice_off + slice_len <= got, "sift: wide stream %u block %u returned %u bytes, need [%u, +%u)",
 				   key->stream_id, key->block_idx, got, slice_off, slice_len);
 	memcpy(dst, raw + slice_off, slice_len);
+	if (use_bc && key->cache_put && got > 0)
+		(void) sift_shm_block_cache_put(&bkey, raw, got, key->part_id, key->stream_id, NULL);
 	pfree(raw);
 }
 

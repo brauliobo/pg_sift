@@ -942,20 +942,19 @@ join_par_shutdown(CustomScanState *node)
 {
 	AggJoin    *st = (AggJoin *) node;
 
-	if (st->par_dsm != NULL)
+	if (st->par_dsm == NULL)
+		return;
+	if (st->gj != NULL && !st->probed)
 	{
-		if (st->gj != NULL && !st->probed)
-		{
-			st->stats = *sift_gjoin_stats(st->gj);
-			sift_jpar_record_stats(st->par_dsm, &st->stats, st->is_builder);
-		}
-		if (!IsParallelWorker())
-		{
-			sift_jpar_finish_stats(st->par_dsm, &st->stats);
-			st->par_stats_saved = true;
-		}
-		st->par_dsm = NULL;
+		st->stats = *sift_gjoin_stats(st->gj);
+		sift_jpar_record_stats(st->par_dsm, &st->stats, st->is_builder);
 	}
+	if (!IsParallelWorker())
+	{
+		sift_jpar_finish_stats(st->par_dsm, &st->stats);
+		st->par_stats_saved = true;
+	}
+	st->par_dsm = NULL;
 }
 
 static void
@@ -971,10 +970,8 @@ join_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 
 		if (st->par_dsm != NULL && !IsParallelWorker())
 			sift_jpar_read_stats(st->par_dsm, &gs);
-		else if (st->par_stats_saved)
-			gs = st->stats;
 		else
-			gs = st->gj != NULL ? *sift_gjoin_stats(st->gj) : st->stats;
+			gs = st->par_stats_saved ? st->stats : (st->gj != NULL ? *sift_gjoin_stats(st->gj) : st->stats);
 		sift_agg_explain_count(es, "Build Rows", (int64) gs.build_rows);
 		sift_agg_explain_count(es, "Probe Rows", (int64) gs.probe_rows);
 		sift_agg_explain_count(es, "Hash Partitions", (int64) gs.partitions);
@@ -984,16 +981,10 @@ join_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 }
 
 static const CustomExecMethods join_exec_methods = {
-	.CustomName = "Sift Hash Join",
-	.BeginCustomScan = join_begin,
-	.ExecCustomScan = join_exec,
-	.EndCustomScan = join_end,
-	.ReScanCustomScan = join_rescan,
-	.ExplainCustomScan = join_explain,
-	.EstimateDSMCustomScan = join_par_estimate,
-	.InitializeDSMCustomScan = join_par_initialize,
-	.ReInitializeDSMCustomScan = join_par_reinitialize,
-	.InitializeWorkerCustomScan = join_par_worker,
+	.CustomName = "Sift Hash Join", .BeginCustomScan = join_begin, .ExecCustomScan = join_exec,
+	.EndCustomScan = join_end, .ReScanCustomScan = join_rescan, .ExplainCustomScan = join_explain,
+	.EstimateDSMCustomScan = join_par_estimate, .InitializeDSMCustomScan = join_par_initialize,
+	.ReInitializeDSMCustomScan = join_par_reinitialize, .InitializeWorkerCustomScan = join_par_worker,
 	.ShutdownCustomScan = join_par_shutdown,
 };
 
@@ -1002,9 +993,7 @@ join_create_state(CustomScan *cscan)
 {
 	AggJoin    *st = (AggJoin *) newNode(sizeof(AggJoin), T_CustomScanState);
 
-	st->css.methods = &join_exec_methods;
-	st->css.slotOps = &TTSOpsVirtual;
-	return (Node *) st;
+	st->css.methods = &join_exec_methods; st->css.slotOps = &TTSOpsVirtual; return (Node *) st;
 }
 
 const CustomScanMethods sift_agg_join_plan_methods = {"Sift Hash Join", join_create_state};
