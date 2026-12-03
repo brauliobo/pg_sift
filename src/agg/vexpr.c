@@ -978,10 +978,11 @@ sift_agg_vexpr_filter(SiftVexprCtx *ctx, const SiftAggVexpr *quals, const SiftAg
 	const int	words = (b->n + 63) / 64;
 	uint16		left = 0;
 
-	memset(out, 0, SIFT_VEC_WORDS * sizeof(uint64));
-	if (b->mask != NULL)
+	for (int w = b->mask == out ? words : 0; w < SIFT_VEC_WORDS; w++)
+		out[w] = 0;
+	if (b->mask != NULL && b->mask != out)
 		memcpy(out, b->mask, words * sizeof(uint64));
-	else
+	else if (b->mask == NULL)
 		for (int i = 0; i < b->n; i++)
 			out[i / 64] |= UINT64_C(1) << (i % 64);
 	if (quals != NULL && quals->prog.n_ops > 0)

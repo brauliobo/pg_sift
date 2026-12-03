@@ -163,12 +163,25 @@ typedef struct SiftProjResult
 	bool	   *isnull;
 } SiftProjResult;
 
+typedef struct SiftProjPlanEst
+{
+	char		name[SIFT_PROJ_SERVE_NAME_LEN];
+	double		proj_rows;		/* cells read from served projection parts */
+	double		proj_bytes;		/* on-disk bytes of served projection parts */
+	double		base_rows;		/* rows read from unserved base parts, L0 slabs and staged rows */
+	double		base_bytes;		/* on-disk bytes of unserved base parts and L0 slabs */
+	double		dead_rows;		/* dead rows subtracted from overlaid projection parts */
+	int			nserved;		/* base parts served by projection */
+	int			nbase;			/* base parts read from relation */
+} SiftProjPlanEst;
+
 typedef struct SiftProjOps
 {
 	bool		(*serve) (const struct SiftAggSpec *spec, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, MemoryContext cx,
 						  SiftProjResult *out);
 	bool		(*next) (SiftProjResult *r, Datum *values, bool *isnull);
 	bool		(*sort_offered) (const RelOptInfo *rel);
+	bool		(*plan_agg) (Oid relid, bool is_table, const struct SiftAggSpec *spec, SiftProjPlanEst *out);
 } SiftProjOps;
 
 /* The leaves of the facts the summary of a scope keeps, as columns of the relation that keeps it (the attribute of a table, the position in an index) */

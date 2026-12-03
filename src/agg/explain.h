@@ -37,8 +37,8 @@ extern char *sift_agg_deparse_planning(PlannerInfo *root, Node *e, bool prefix);
 /* Partitions: the partitions the scan reads and those pruned, and whether it gives the groups of each when its rows end (SiftAggSpec.part_finish) */
 extern void sift_agg_explain_parts(const SiftAggSpec *spec, ExplainState *es);
 
-/* Projection: the projection a statement was served from, its parts and the rows of its base */
-extern void sift_agg_explain_proj(const SiftProjResult *proj, ExplainState *es);
+/* Projection: the projection a statement was planned or served from, its parts and the rows of its base */
+extern void sift_agg_explain_proj(const SiftAggSpec *spec, const SiftProjResult *proj, ExplainState *es);
 
 /* Top-N: the sort keys and the limit of the groups (the spec of the aggregate scan, when it gives the best groups in order) */
 extern void sift_agg_explain_topn_groups(const SiftAggSpec *spec, ExplainState *es);

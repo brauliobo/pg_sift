@@ -19,5 +19,6 @@ proj_serve(const SiftAggSpec *spec, Relation heap, Relation index, ScanKey keys,
 const SiftProjOps sift_f2_proj_ops = {
 	.serve = proj_serve,
 	.next = sift_agg_proj_next,
-	.sort_offered = sift_agg_proj_sort_offered
+	.sort_offered = sift_agg_proj_sort_offered,
+	.plan_agg = sift_agg_proj_plan_agg
 };

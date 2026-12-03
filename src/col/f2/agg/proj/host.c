@@ -26,6 +26,7 @@
 #include "col/f2/gbuf/gbuf.h"
 #include "col/f2/proj/overlay.h"
 #include "col/f2/sink/sink.h"
+#include "col/f2/slab_view.h"
 #include "col/f2/store/scan.h"
 #include "col/f2/l0/stage.h"
 #include "col/f2/part/vis.h"
@@ -61,7 +62,7 @@ part_patched_attrs(const SiftAggProjHost *h, SiftTblVis *vis, const SiftPartitio
 	SiftColDeltaPartMap *map;
 	uint64		bloom;
 
-	if (!(e->flags & SIFT_PARTENTRY_HAS_COL_DELTA))
+	if (!(e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) || sift_f2_slab_desc(d))
 		return 0;
 	if (h->heap != NULL)
 		return ~UINT64CONST(0);

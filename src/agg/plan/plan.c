@@ -716,15 +716,12 @@ void
 sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_paths, Cost extra_startup, Cost extra_total, double pg_rows)
 {
 	CustomPath *cp = makeNode(CustomPath);
-	Cost		serial_total,
-				passes_extra,
-				spill;
-	double		passes = 1,
-				need;
+	Cost		serial_total, passes_extra, spill;
+	double		passes = 1, need, agg_rows;
+	char		proj_name[SIFT_PROJ_SERVE_NAME_LEN];
 	const double floor_groups = sift_agg_unnest_floor_groups(p, pg_rows),
 				input_rows = sift_agg_unnest_rows(p, pg_rows),
-				groups = (p->spec.nkeys == 0 ? 1.0 : floor_groups > 0 ? floor_groups : sift_agg_card_group_estimate(p->root, p->rel, p->index, group_exprs, input_rows)) *
-		Max(p->spec.nsets, 1);
+				groups = (p->spec.nkeys == 0 ? 1.0 : floor_groups > 0 ? floor_groups : sift_agg_card_group_estimate(p->root, p->rel, p->index, group_exprs, input_rows)) * Max(p->spec.nsets, 1);
 	const char *lack = format_lacks(p);
 	const bool	postgres = sift_agg_spec_path_avgs(&p->spec) > 0 || sift_agg_numeric_paths(&p->spec) != NULL;
 
@@ -749,12 +746,16 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	cp->path.parent = p->out;
 	cp->path.pathtarget = p->out->reltarget;
 	cp->path.rows = clamp_row_est(sift_agg_reported_groups(p, group_exprs, groups) * (having == NIL ? 1.0 : sift_agg_quals_sel(p->root, having, 0)));
-	scan_cost(p, groups, &cp->path.startup_cost, &cp->path.total_cost);
-	cp->path.total_cost += sift_agg_aggs_row_cost(p->root, &p->spec) * input_rows;
+	agg_rows = input_rows;
+	if (child_paths == NIL && p->spec.ext == NULL && p->spec.nparts == 0 && !postgres && sift_agg_proj_plan_price(p->ops, p->relid, p->is_table, &p->spec, groups, proj_name, &cp->path.startup_cost, &cp->path.total_cost, &agg_rows))
+		p->spec.proj = proj_name;
+	else
+		scan_cost(p, groups, &cp->path.startup_cost, &cp->path.total_cost);
+	cp->path.total_cost += sift_agg_aggs_row_cost(p->root, &p->spec) * agg_rows;
 	passes_extra = sift_agg_star_pass_cost(p->spec.ext, child_paths, cp->path.total_cost, &passes);
 	if (passes_extra < 0)
 		return;
-	spill = sift_agg_group_spill_cost(&p->spec, groups, input_rows, &need);
+	spill = sift_agg_group_spill_cost(&p->spec, groups, agg_rows, &need);
 	cp->path.startup_cost += extra_startup + passes_extra + spill;
 	cp->path.total_cost += extra_total + passes_extra + spill;
 	cp->methods = &sift_agg_group_path_methods;
@@ -767,8 +768,8 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	p->spec.serial_because = postgres ? NULL : sift_agg_par_add_path(p->root, p->rel, p->out, &p->spec, &sift_agg_group_path_methods, p->scan_tlist, having, groups, serial_total, sift_agg_forced(extra_startup), child_paths, passes,
 											   outputs_as_written(p));
 	cp->custom_private = list_make3(sift_agg_spec_pack(&p->spec), p->scan_tlist, having);
+	p->spec.proj = p->spec.serial_because = NULL;
 	p->spec.lock_k = 0;
-	p->spec.serial_because = NULL;
 	sift_agg_arm_priced_spill("single", cp->path.total_cost, sift_agg_normal_cost(p->out, -1), spill, spill > 0 && sift_agg_arms_noted() ?
 							  psprintf("%.0f groups need %.0f kB, a hash aggregate gets %zu kB", groups, need / 1024, get_hash_memory_limit() / 1024) : NULL);
 	sift_agg_force_price(&cp->path);

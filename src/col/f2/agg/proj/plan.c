@@ -51,7 +51,7 @@ proj_agg_cost_ratio(const CustomPath *cp, double *ratio_out)
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg proj plan");
 	old = MemoryContextSwitchTo(cx);
 	spec = sift_agg_spec_unpack(linitial(cp->custom_private), NULL);
-	if (spec == NULL || spec->rows || spec->nparts > 0 || spec->ext != NULL || !OidIsValid(spec->relid))
+	if (spec == NULL || spec->proj != NULL || spec->rows || spec->nparts > 0 || spec->ext != NULL || !OidIsValid(spec->relid))
 		goto done;
 	rel = spec->is_table ? table_open(spec->relid, AccessShareLock) : index_open(spec->relid, AccessShareLock);
 	if (!sift_proj_relation_has(rel))
@@ -68,7 +68,7 @@ proj_agg_cost_ratio(const CustomPath *cp, double *ratio_out)
 	h.snap = GetActiveSnapshot();
 	h.preds = nspreds > 0 ? sift_proj_compile_preds(cx, spreds, nspreds) : NULL;
 	h.npreds = nspreds;
-	if (!sift_agg_proj_query_of(&h, spec, &q) || !sift_agg_proj_ctx_open_plan(&c, &h, SIFT_PROJ_AGG))
+	if (!sift_agg_proj_query_of(&h, spec, &q) || !sift_agg_proj_ctx_open_ro(&c, &h, SIFT_PROJ_AGG))
 		goto done;
 	ch = sift_agg_proj_ctx_choose(&c, &q);
 	if (ch.cand >= 0 && ch.base_cost > 0.0 && ch.cost < ch.base_cost)
