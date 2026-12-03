@@ -220,7 +220,7 @@ test_partition_claims(void)
 	fresh(2);
 	for (int w = 1; w <= 2; w++)
 	{
-		t = sift_maint_worker_reserve(m, &host, 5);
+		t = sift_maint_worker_reserve(m, &host, 5, SIFT_TIER_P0);
 		SIFT_CHECK(sift_maint_worker_started(m, t, 5, 4240 + w, w));
 	}
 	r.part_id = 1;
@@ -283,7 +283,7 @@ test_capacity_and_drop(void)
 static SiftMaintTicket
 lapsed(Oid db)
 {
-	SiftMaintTicket t = sift_maint_worker_reserve(m, &host, db);
+	SiftMaintTicket t = sift_maint_worker_reserve(m, &host, db, SIFT_TIER_P0);
 
 	SIFT_CHECK(t.worker >= 0);
 	clock_now += SIFT_MAINT_LEASE_US + 1;
@@ -312,13 +312,13 @@ test_late_worker_no_hijack(void)
 
 	fresh(4);
 	t = lapsed(5);
-	t2 = sift_maint_worker_reserve(m, &host, 6);
+	t2 = sift_maint_worker_reserve(m, &host, 6, SIFT_TIER_P0);
 	SIFT_CHECK(t2.worker == t.worker);
 	SIFT_CHECKF(!sift_maint_worker_started(m, t, 5, 101, 1), "a late worker does not start on the slot of another");
 	SIFT_CHECKF(m->worker[t.worker].state == 1 && m->worker[t.worker].db == 6, "the slot stays reserved for db 6: state %u db %u", m->worker[t.worker].state, m->worker[t.worker].db);
 	fresh(4);
 	t = lapsed(5);
-	t2 = sift_maint_worker_reserve(m, &host, 5);
+	t2 = sift_maint_worker_reserve(m, &host, 5, SIFT_TIER_P0);
 	SIFT_CHECK(t2.worker == t.worker);
 	sift_maint_worker_unconnected(m, &host, t, 5);
 	SIFT_CHECKF(m->worker[t2.worker].state == 1, "a late worker that cannot connect frees no reservation of another");
@@ -333,7 +333,7 @@ lapse_and_reap(void)
 	clock_now += SIFT_MAINT_LEASE_US + 1;
 	sift_maint_reap(m, &host);
 	if (reserve_again)
-		SIFT_CHECK(sift_maint_worker_reserve(m, &host, 6).worker >= 0);
+		SIFT_CHECK(sift_maint_worker_reserve(m, &host, 6, SIFT_TIER_P0).worker >= 0);
 }
 
 static bool race_spawn(Oid db, SiftMaintTicket t) { lapse_and_reap(); return false; }
@@ -356,7 +356,7 @@ test_reaped_ticket_not_freed(void)
 		SIFT_CHECKF(pg_atomic_read_u32(&m->active_workers) == (uint32) again && m->worker[0].state == again,
 					"a failed spawn of a reaped slot: %u active, slot state %u", pg_atomic_read_u32(&m->active_workers), m->worker[0].state);
 		fresh(4);
-		SIFT_CHECK(sift_maint_worker_reserve(m, &over_host, 5).worker < 0);
+		SIFT_CHECK(sift_maint_worker_reserve(m, &over_host, 5, SIFT_TIER_P0).worker < 0);
 		SIFT_CHECKF(pg_atomic_read_u32(&m->active_workers) == (uint32) again && m->worker[0].state == again,
 					"a reservation over the shared limit of a reaped slot: %u active, slot state %u", pg_atomic_read_u32(&m->active_workers), m->worker[0].state);
 	}
@@ -370,7 +370,7 @@ reuse_pid_alive(int pid)
 	SiftMaintTicket t;
 
 	sift_maint_worker_exit(m, 0, pid);
-	t = sift_maint_worker_reserve(m, &host, 5);
+	t = sift_maint_worker_reserve(m, &host, 5, SIFT_TIER_P0);
 	SIFT_CHECK(t.worker == 0 && sift_maint_worker_started(m, t, 5, pid, 2));
 	return false;
 }
@@ -383,7 +383,7 @@ test_reused_pid_not_reaped(void)
 
 	reuse_host.pid_alive = reuse_pid_alive;
 	fresh(4);
-	t = sift_maint_worker_reserve(m, &host, 5);
+	t = sift_maint_worker_reserve(m, &host, 5, SIFT_TIER_P0);
 	SIFT_CHECK(t.worker == 0 && sift_maint_worker_started(m, t, 5, 4242, 1));
 	(void) sift_maint_reap(m, &reuse_host);
 	SIFT_CHECKF(m->worker[0].state == 2 && pg_atomic_read_u32(&m->active_workers) == 1,
@@ -435,7 +435,7 @@ test_large_host(void)
 {
 	fresh(128);
 	for (int i = 0; i < 64; i++)
-		SIFT_CHECK(sift_maint_worker_reserve(m, &host, 1).worker == i);
+		SIFT_CHECK(sift_maint_worker_reserve(m, &host, 1, SIFT_TIER_P0).worker == i);
 	for (Oid db = 2; db < 202; db++)
 		SIFT_CHECK(sift_maint_db_hold(m, db));
 	for (Oid db = 2; db < 202; db++)

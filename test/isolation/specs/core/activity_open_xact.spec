@@ -5,6 +5,7 @@
 setup
 {
 	SET sift.async_maintenance = off;
+	SET sift.test_create_format1 = off;
 	CREATE TABLE ao_events (id int, grp int, amount int);
 	CREATE INDEX ao_events_col ON ao_events USING sift_col (id, grp, amount);
 	INSERT INTO ao_events SELECT i, i % 5, i FROM generate_series(1, 40000) i;

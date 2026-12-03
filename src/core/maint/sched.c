@@ -729,14 +729,14 @@ effective_max_of(SiftMaintShmem *m, const SiftMaintHost *host)
 }
 
 SiftMaintTicket
-sift_maint_worker_reserve(SiftMaintShmem *m, const SiftMaintHost *host, Oid db)
+sift_maint_worker_reserve(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, SiftPacerTier tier)
 {
 	TimestampTz now = host->now();
 	int			cap = effective_max_of(m, host);
 	SiftMaintTicket t;
 
 	sift_maint_begin(m);
-	t = reserve_locked(m, db, SIFT_TIER_P0, now, cap);
+	t = reserve_locked(m, db, tier, now, cap);
 	sift_maint_end(m);
 	return t.worker >= 0 && reserve_over_shared_limit(m, host, t) ? (SiftMaintTicket) {-1} : t;
 }
@@ -843,6 +843,21 @@ purge(SiftMaintShmem *m, Oid db, Oid rel)
 void sift_maint_db_purge(SiftMaintShmem *m, Oid db) { purge(m, db, InvalidOid); }
 void sift_maint_rel_purge(SiftMaintShmem *m, Oid db, Oid rel) { purge(m, db, rel); }
 
+/* Starts the worker of db that t holds; t goes back when the server cannot start one */
+static bool
+spawn_reserved(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, SiftMaintTicket t)
+{
+	bool		ok = host->spawn(db, t);
+
+	sift_maint_begin(m);
+	if (!ok)
+		ticket_free_locked(m, t);
+	m->stats.spawned += ok;
+	m->stats.spawn_failed += !ok;
+	sift_maint_end(m);
+	return ok;
+}
+
 /* Wake the workers of the best request, and give unserved databases first claim on spare workers. */
 SiftMaintKick
 sift_maint_kick(SiftMaintShmem *m, const SiftMaintHost *host)
@@ -932,19 +947,8 @@ sift_maint_kick(SiftMaintShmem *m, const SiftMaintHost *host)
 			host->note_starved(tier, now);
 		return busy ? SIFT_KICK_WOKE : SIFT_KICK_NOSLOT;
 	}
-	if (res != SIFT_KICK_SPAWNED)
+	if (res != SIFT_KICK_SPAWNED || spawn_reserved(m, host, db, t))
 		return res;
-	if (host->spawn(db, t))
-	{
-		sift_maint_begin(m);
-		m->stats.spawned++;
-		sift_maint_end(m);
-		return res;
-	}
-	sift_maint_begin(m);
-	ticket_free_locked(m, t);
-	m->stats.spawn_failed++;
-	sift_maint_end(m);
 	if (!busy || (tier == SIFT_TIER_P0 && lower_claimed))
 		host->note_starved(tier, now);
 	return busy ? SIFT_KICK_WOKE : SIFT_KICK_NOSLOT;
@@ -969,11 +973,13 @@ stranded(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMaintReq *r)
 	return out;
 }
 
+/* Without a launcher nothing comes back for a request the pacer deferred: the worker of its database starts now and waits the deferral out (sift_maint_due_soon keeps it) */
 SiftMaintEnq
 sift_maint_request(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintMode mode, const SiftMaintReq *req)
 {
 	SiftMaintEnq res = sift_maint_enqueue(m, host, req);
 	uint32		launcher;
+	SiftMaintTicket t;
 
 	if (mode == SIFT_MAINT_MODE_OFF || mode == SIFT_MAINT_MODE_LOCAL || res == SIFT_ENQ_FULL || res == SIFT_ENQ_UNAVAILABLE)
 		return res;
@@ -982,7 +988,8 @@ sift_maint_request(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintMode m
 	launcher = mode == SIFT_MAINT_MODE_LAUNCHER ? pg_atomic_read_u32(&m->launcher) : 0;
 	if (launcher != 0)
 		host->wake((int) launcher - 1);
-	else
-		sift_maint_kick(m, host);
+	else if (sift_maint_kick(m, host) == SIFT_KICK_DEFERRED && mode == SIFT_MAINT_MODE_DYNAMIC && worker_for(m, req->db) < 0 &&
+			 (t = sift_maint_worker_reserve(m, host, req->db, SIFT_TIER_P2)).worker >= 0)
+		(void) spawn_reserved(m, host, req->db, t);
 	return res;
 }
