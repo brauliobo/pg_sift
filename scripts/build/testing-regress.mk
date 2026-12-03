@@ -105,6 +105,7 @@ TESTING_REGRESS += agg/par/dist_sum_ceilings
 TESTING_REGRESS += agg/par/dist_wide_key
 TESTING_REGRESS += agg/par/distinct_dict
 TESTING_REGRESS += agg/par/distinct_dict_robust
+TESTING_REGRESS += agg/par/group_nulls
 TESTING_REGRESS += agg/par/jsonb_unnest
 TESTING_REGRESS += agg/par/lookup
 TESTING_REGRESS += agg/par/partitions

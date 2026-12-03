@@ -54,7 +54,7 @@ check "a first key that overflows an elided one raises the error of the heap" te
 check "a HAVING on another aggregate than the one ranked keeps the best groups that pass it" test "$(thr "SELECT k, count(*) AS n, sum(c) AS s FROM pd GROUP BY k HAVING sum(c) < 2000 ORDER BY n DESC, k LIMIT 3" | rows)" == "$(heap "SELECT k, count(*) AS n, sum(c) AS s FROM pd GROUP BY k HAVING sum(c) < 2000 ORDER BY n DESC, k LIMIT 3")"
 check "the host as a key with the text minimum of its rows, an average length and a HAVING" same "SELECT $HOST AS h, avg(length(u)) AS l, count(*) AS n, min(u) FROM pd WHERE u <> '' GROUP BY h HAVING count(*) > 50 ORDER BY l DESC, h LIMIT 25"
 check "the minute of a timestamp as a key with the text minimum and maximum of its rows" same "SELECT extract(minute FROM ts) AS m, min(u), max(r), sum(length(r)), count(*) FROM pd GROUP BY m ORDER BY m"
-check "NULL texts are left to the scan, which answers as the heap does" replayed "SELECT $HOST AS h, avg(length(u)), count(*) FROM pm GROUP BY h ORDER BY h"
+check "NULL texts fold on compute threads and answer as the heap does" same "SELECT $HOST AS h, avg(length(u)), count(*) FROM pm GROUP BY h ORDER BY h"
 check "an infinite timestamp is left to the scan, which answers as the heap does" replayed "SELECT extract(minute FROM ts) AS m, count(*) FROM pm GROUP BY m ORDER BY m"
 check "bigint sums carry beyond a signed word" same "SELECT k, sum(big), round(avg(big), 4) FROM pd GROUP BY k ORDER BY k"
 check "float sums match the heap" same "SELECT k, sum(f), count(*) FROM pd GROUP BY k ORDER BY k"

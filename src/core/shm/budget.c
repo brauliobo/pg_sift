@@ -185,10 +185,13 @@ sift_shm_fixed_add_locked(SiftShmPoolId pool, Size bytes)
 	fixed_add_on(ledger, pool, bytes);
 }
 
-void
+bool
 sift_shm_fixed_sub_locked(SiftShmPoolId pool, Size bytes)
 {
+	if (ledger == NULL)
+		return false;
 	fixed_sub_on(ledger, pool, bytes);
+	return true;
 }
 
 static bool
