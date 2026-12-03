@@ -658,6 +658,8 @@ vx_ext_jsonb_text(MemoryContext bcx, SiftVec *d, const SiftVec *doc, const SiftV
 			fcinfo->args[1].value = kdatum;
 			fcinfo->args[1].isnull = false;
 			res = jsonb_object_field_text(fcinfo);
+			if (kl > 126)
+				pfree(DatumGetPointer(kdatum));
 			if (!fcinfo->isnull)
 			{
 				text	   *t = DatumGetTextPP(res);
@@ -798,6 +800,8 @@ vx_ext_str_match(MemoryContext bcx, const SiftVec *a, const SiftVexprPat *pat, u
 				int			wlen = pg_mb2wchar_with_len(s, wbuf, (int) slen);
 				int			rc = pg_regexec(re, wbuf, (size_t) wlen, 0, NULL, 0, NULL, 0);
 
+				if (wbuf != wstack)
+					pfree(wbuf);
 				if (rc != REG_OKAY && rc != REG_NOMATCH)
 				{
 					char		errbuf[100];

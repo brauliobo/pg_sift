@@ -40,6 +40,7 @@ SELECT
 		WHEN i % 1000 = 1 OR i % 100 = 23 THEN NULL
 		ELSE ((i * 29) % 1000)::float8 / 4.0
 	END
+-- 160K rows yields ~20 granules (>= SIFT_PAR_ITEMS_MIN=16) so compute threads run directly
 FROM generate_series(1, 160000) i;
 CREATE INDEX facts_col ON facts USING sift_col (id, entity_id, dim_code, metric_i4, metric_i8, metric_f8);
 VACUUM (FREEZE, ANALYZE) facts;

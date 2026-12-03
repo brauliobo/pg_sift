@@ -19,6 +19,7 @@ SELECT
 	((i - 1) / 48000) * 12000 + (i % 12000),
 	(i * 17) % 1000,
 	'd_' || (i % 50)
+-- 240K rows over 60K entities in 24K windows forces multiple work_mem spills to verify combining cache scaling
 FROM generate_series(1, 240000) i;
 
 CREATE INDEX facts_col ON facts USING sift_col (id, entity_id, metric_i, dim_code);
