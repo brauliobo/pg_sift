@@ -30,17 +30,6 @@ builtin_stemmer(const char *name, SiftStemmer *id)
 
 /* Configuration */
 
-bool
-sift_fields_next(const char **s, const char **name, int *len)
-{
-	if (*s == NULL)
-		return false;
-	*name = *s;
-	*len = strcspn(*s, ",");
-	*s = (*s)[*len] ? *s + *len + 1 : NULL;
-	return true;
-}
-
 static void
 bad_field_names(const char *names)
 {

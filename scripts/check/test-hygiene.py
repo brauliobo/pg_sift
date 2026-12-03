@@ -68,7 +68,7 @@ def check_regress_times(root, tests):
 
 def check_testing_regress(root, tests):
     errs = []
-    lists = ['scripts/build/testing-regress.mk'] + sorted(glob.glob('scripts/build/testing-regress/*.mk', root_dir=root))
+    lists = ['scripts/build/testing-regress.mk'] + sorted(os.path.relpath(f, root) for f in glob.glob(os.path.join(root, 'scripts/build/testing-regress/*.mk')))
     for rel in lists:
         with open(os.path.join(root, rel), encoding='utf-8') as f:
             for n, line in enumerate(f, 1):

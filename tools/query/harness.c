@@ -185,6 +185,12 @@ sift_analyzer_field_names(const SiftAnalyzer *a)
 }
 
 int
+sift_term_encode_field(char *dst, int field, const char *word, int n)
+{
+	pgshim_unreached("sift_term_encode_field");
+}
+
+int
 sift_analyze_fold(SiftAnalyzer *a, const char *s, int len, char **out)
 {
 	a->buf = palloc(len + 1);
