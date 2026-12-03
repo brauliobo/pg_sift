@@ -5,8 +5,10 @@
 /* check-memory: allow-allocs the zone tests follow the quals and dimensions of one statement */
 #include "postgres.h"
 
+#include "catalog/pg_am_d.h"
 #include "catalog/pg_operator_d.h"
 #include "catalog/pg_type_d.h"
+#include "commands/defrem.h"
 #include "executor/executor.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
@@ -15,9 +17,12 @@
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 
+#include "agg/ht/ht.h"
 #include "agg/pg_exec.h"
 #include "agg/qual/bqual.h"
+#include "agg/qual/qual.h"
 #include "agg/star/run.h"
+#include "agg/unnest/jsonb.h"
 #include "col/am.h"
 #include "col/am/preds.h"
 #include "col/f2/agg/scan_int.h"
@@ -443,6 +448,115 @@ extract_iin_pred(const SiftAggSpec *spec, const SiftColSchema *schema, const int
 	}
 }
 
+/*
+ * Shredded JSONB path comparison in vqual -> SiftColPred with exc_pass = true so clean granules
+ * prune via zone maps and skip indexes while dirty granules (SEC_VARIANT_EXC) pass through to vqual.
+ */
+static bool
+extract_json_leaf_pred(const SiftAggSpec *spec, const SiftColSchema *schema, const Node *clause, SiftColPred *pred)
+{
+	static const SiftColOp ops[] = {0, SIFT_COLOP_LT, SIFT_COLOP_LE, SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_NE};
+	const OpExpr *op;
+	const Var  *v;
+	const Node *r;
+	Oid			opno;
+	Oid			rtype;
+	Datum		val;
+	bool		isnull = false;
+	int			leaf,
+				base;
+	const SiftColDef *d;
+
+	if (!IsA(clause, OpExpr))
+		return false;
+	op = (const OpExpr *) clause;
+	if (list_length(op->args) != 2)
+		return false;
+	opno = op->opno;
+	v = (const Var *) strip_relabel_node(linitial(op->args));
+	r = strip_relabel_node(lsecond(op->args));
+	if (v == NULL || !IsA(v, Var) || v->varno != SIFT_AGG_BQ_RELID || v->varlevelsup != 0 ||
+		!sift_agg_vatt_is_json(v->varattno) || sift_agg_vatt_is_member(v->varattno))
+	{
+		v = (const Var *) r;
+		r = strip_relabel_node(linitial(op->args));
+		opno = get_commutator(opno);
+		if (v == NULL || !IsA(v, Var) || v->varno != SIFT_AGG_BQ_RELID || v->varlevelsup != 0 ||
+			!sift_agg_vatt_is_json(v->varattno) || sift_agg_vatt_is_member(v->varattno) || !OidIsValid(opno))
+			return false;
+	}
+	leaf = sift_agg_vatt_leaf(v->varattno);
+	if (leaf < 0 || leaf >= schema->ncols)
+		return false;
+	d = &schema->cols[leaf];
+	if (d->parent >= 0 || d->lane != 0 || sift_col_def_is_wide(d))
+		return false;
+	base = v->varattno - leaf;
+	if (!eval_const_or_runtime(spec, r, &val, &isnull) || isnull)
+		return false;
+	rtype = exprType(r);
+	if (base == SIFT_AGG_JTEXT_VATT && v->vartype == TEXTOID && d->store == SIFT_COLS_STR)
+	{
+		text	   *t;
+		uint32		len;
+		const char *s;
+		char	   *copy;
+		SiftColValue *cv;
+
+		if (opno != TextEqualOperator || rtype != TEXTOID || !sift_text_bytes_equal(op->inputcollid))
+			return false;
+		t = DatumGetTextPP(val);
+		len = VARSIZE_ANY_EXHDR(t);
+		s = VARDATA_ANY(t);
+		copy = palloc(len + 1);
+		memcpy(copy, s, len);
+		copy[len] = '\0';
+		if (!sift_agg_json_text_unambiguous(copy))
+		{
+			pfree(copy);
+			return false;
+		}
+		cv = palloc0_object(SiftColValue);
+		cv->v.s = copy;
+		cv->len = len;
+		*pred = (SiftColPred) {.col = leaf,.op = SIFT_COLOP_EQ,.nvals = 1,.vals = cv,.collid = op->inputcollid,.exc_pass = true};
+		return true;
+	}
+	if (base == SIFT_AGG_JF8_VATT && (v->vartype == FLOAT8OID || v->vartype == FLOAT4OID) &&
+		(d->store == SIFT_COLS_F8 || d->store == SIFT_COLS_F4) && (rtype == FLOAT8OID || rtype == FLOAT4OID))
+	{
+		Oid			family = get_opclass_family(GetDefaultOpClass(v->vartype, BTREE_AM_OID));
+		int			strategy = get_op_opfamily_strategy(opno, family);
+		SiftColValue *cv;
+
+		if (strategy == 0)
+			strategy = sift_agg_qual_private_strategy(opno, family);
+		if (strategy <= 0 || strategy >= lengthof(ops))
+			return false;
+		cv = palloc0_object(SiftColValue);
+		cv->v.f = rtype == FLOAT4OID ? (double) DatumGetFloat4(val) : DatumGetFloat8(val);
+		*pred = (SiftColPred) {.col = leaf,.op = ops[strategy],.nvals = 1,.vals = cv,.exc_pass = true};
+		return true;
+	}
+	if ((base == SIFT_AGG_JINT_VATT || base == SIFT_AGG_JHELD_VATT) && d->store == SIFT_COLS_INT &&
+		sift_int_pair(v->vartype, rtype))
+	{
+		Oid			family = get_opclass_family(GetDefaultOpClass(v->vartype, BTREE_AM_OID));
+		int			strategy = get_op_opfamily_strategy(opno, family);
+		SiftColValue *cv;
+
+		if (strategy == 0)
+			strategy = sift_agg_qual_private_strategy(opno, family);
+		if (strategy <= 0 || strategy >= lengthof(ops))
+			return false;
+		cv = palloc0_object(SiftColValue);
+		cv->v.i = rtype == INT2OID ? DatumGetInt16(val) : rtype == INT4OID ? DatumGetInt32(val) : DatumGetInt64(val);
+		*pred = (SiftColPred) {.col = leaf,.op = ops[strategy],.nvals = 1,.vals = cv,.exc_pass = true};
+		return true;
+	}
+	return false;
+}
+
 static void
 agg_ext_preds(const SiftAggSpec *spec, const SiftColSchema *schema, const int *first, const SiftAggInput *in, SiftColPred **out, int *nout)
 {
@@ -455,7 +569,8 @@ agg_ext_preds(const SiftAggSpec *spec, const SiftColSchema *schema, const int *f
 		return;
 	preds = palloc(list_length(spec->vqual) * sizeof(SiftColPred));
 	foreach_ptr(Node, clause, spec->vqual)
-		if (extract_iin_pred(spec, schema, first, in, clause, &preds[n]))
+		if (extract_iin_pred(spec, schema, first, in, clause, &preds[n]) ||
+			extract_json_leaf_pred(spec, schema, clause, &preds[n]))
 			n++;
 	*out = preds;
 	*nout = n;
