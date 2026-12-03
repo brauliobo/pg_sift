@@ -281,7 +281,7 @@ run_ddl_race() {
 	local tag=$1 maint_sql=$2 ddl_sql=$3
 	local maint_rc ddl_rc m_pid d_pid
 	psql_fresh >"$D/race_${tag}_maint.out" 2>"$D/race_${tag}_maint.err" <<SQL &
-SET statement_timeout = '5s';
+SET statement_timeout = '5s'; -- # timeout-ok: bounds cross-process leader/worker deadlock with queued DDL waiters
 SET max_parallel_maintenance_workers = 2;
 SET max_parallel_workers = 8;
 SET maintenance_work_mem = '64MB';
@@ -292,7 +292,7 @@ SQL
 	m_pid=$!
 
 	psql_fresh >"$D/race_${tag}_ddl.out" 2>"$D/race_${tag}_ddl.err" <<SQL &
-SET statement_timeout = '5s';
+SET statement_timeout = '5s'; -- # timeout-ok: bounds cross-process leader/worker deadlock with queued DDL waiters
 DO \$\$
 DECLARE
 	k int := 0;
