@@ -117,7 +117,8 @@ find_f2_store(Relation heap, AttrNumber attno, const SiftStoreOps **ops_out,
 		if (sift_index_quarantined(heap))
 			return false;
 		ops = sift_store_ops_for_oid(heapoid, true);
-		if (sift_store_ops_serves_hybrid(ops) && ops->zone != NULL && ops->schema(heapoid, true, &tsch) &&
+		if (sift_store_ops_serves_hybrid(ops) && ops->hybrid->facet_docvalues &&
+			ops->zone != NULL && ops->schema(heapoid, true, &tsch) &&
 			attno > 0 && attno <= tsch.natts && tsch.att_first[attno] >= 0)
 		{
 			int			leaf = tsch.att_first[attno];
@@ -145,7 +146,8 @@ find_f2_store(Relation heap, AttrNumber attno, const SiftStoreOps **ops_out,
 		{
 			if (sift_index_quarantined(idx))
 				sift_quarantine_planned(idx);
-			else if (sift_store_ops_serves_hybrid(ops = sift_store_ops_for_oid(ixid, false)))
+			else if (sift_store_ops_serves_hybrid(ops = sift_store_ops_for_oid(ixid, false)) &&
+					 ops->hybrid->facet_docvalues)
 			{
 				for (int i = 0; i < idx->rd_index->indnatts; i++)
 				{
