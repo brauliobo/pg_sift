@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A parallel GROUP BY of 50000 groups over 500000 rows (the high-cardinality case of the scaling benchmark) under a work_mem that holds every group: the records of the participants stay in the
+# A parallel GROUP BY of 50000 groups over 2000000 rows (the high-cardinality case of the scaling benchmark) under a work_mem that holds every group: the records of the participants stay in the
 # shared partitions (no partition goes to a file), the answer is the heap executor's, and four workers are faster than one (the leader leaves the work to the workers). At this size the
 # segment of the partitions and the launch of the workers cost about as much as the scan of one of four workers, so the speedup that the scan itself would give is not reached.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
@@ -11,7 +11,7 @@ max_parallel_workers = 8"
 node_start ps || bail "start failed"
 sql ps "CREATE EXTENSION pg_sift" >/dev/null || bail "extension failed"
 sql ps "SET sift.test_create_format1 = off" \
-	"CREATE TABLE ev AS SELECT i AS id, (i::int8 * 7919 % 50000) AS group_key, (i % 1000)::int8 AS amount, ((i * 31) % 10007)::int8 AS score FROM generate_series(1, 500000) i" \
+	"CREATE TABLE ev AS SELECT i AS id, (i::int8 * 7919 % 50000) AS group_key, (i % 1000)::int8 AS amount, ((i * 31) % 10007)::int8 AS score FROM generate_series(1, 2000000) i" \
 	"CREATE INDEX ev_col ON ev USING sift_col (group_key, amount, score)" "VACUUM (FREEZE, ANALYZE) ev" >/dev/null || bail "load failed"
 
 Q="SELECT group_key, count(*), sum(amount), min(score), max(score) FROM ev GROUP BY 1"

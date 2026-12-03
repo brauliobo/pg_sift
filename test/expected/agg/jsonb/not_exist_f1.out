@@ -459,17 +459,17 @@ SELECT n, label, sift_helpers.agg_check_outcome(q) FROM qs ORDER BY n;
  364 | jo: array and key, filter not       | plain same
  365 | jo: array and key, is false         | plain same
  366 | jo: array and key, case else 0      | plain same
- 367 | jo: document is null, where         | plain same
- 368 | jo: document is null, not           | plain same
- 369 | jo: document is null, not and       | plain same
+ 367 | jo: document is null, where         | scan same
+ 368 | jo: document is null, not           | scan same
+ 369 | jo: document is null, not and       | scan same
  370 | jo: document is null, filter not    | plain same
- 371 | jo: document is null, is false      | plain same
+ 371 | jo: document is null, is false      | scan same
  372 | jo: document is null, case else 0   | plain same
- 373 | jo: document not null, where        | plain same
- 374 | jo: document not null, not          | plain same
- 375 | jo: document not null, not and      | plain same
+ 373 | jo: document not null, where        | scan same
+ 374 | jo: document not null, not          | scan same
+ 375 | jo: document not null, not and      | scan same
  376 | jo: document not null, filter not   | plain same
- 377 | jo: document not null, is false     | plain same
+ 377 | jo: document not null, is false     | scan same
  378 | jo: document not null, case else 0  | plain same
  379 | jd: text leaf, where                | plain same
  380 | jd: text leaf, not                  | plain same

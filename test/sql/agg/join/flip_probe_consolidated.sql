@@ -671,7 +671,7 @@ CREATE TABLE lk (id int NOT NULL, parent int NOT NULL, status int, label text, w
 CREATE INDEX lk_cover ON lk (parent, status) INCLUDE (label, weight);
 INSERT INTO lk SELECT i, 1 + i % 1000, (i / 1000) % 5, 'l' || (i % 1000 % 3), i % 4 FROM generate_series(0, 14999) i;
 
-SELECT c.relname, c.reltuples, c.relallvisible FROM pg_class c WHERE c.relname IN ('ev', 'lk') ORDER BY 1;
+SELECT c.relname, c.relallvisible, (SELECT count(*) FROM pg_stats s WHERE s.schemaname = 's10' AND s.tablename = c.relname) AS stats FROM pg_class c WHERE c.relname IN ('ev', 'lk') ORDER BY 1;
 
 CREATE FUNCTION probes(q text) RETURNS bool LANGUAGE plpgsql AS $$
 DECLARE line text;

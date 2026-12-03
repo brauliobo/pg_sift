@@ -38,7 +38,7 @@ sift_agg_split_quals(MemoryContext cx, PlannerInfo *root, const List *quals, Ind
 		SiftAggInput scratch = *in;
 		SiftAggVexpr probe;
 
-		if (sift_agg_vexpr_quals(cx, list_make1(clause), relid, params, &scratch, &probe))
+		if (!text_clause(clause, relid) && sift_agg_vexpr_quals(cx, list_make1(clause), relid, params, &scratch, &probe))
 			machine = lappend(machine, clause);
 		else if (text_clause(clause, relid))
 		{

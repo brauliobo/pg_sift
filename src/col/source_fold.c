@@ -27,6 +27,7 @@
 #include "agg/pipe.h"
 #include "agg/scope/scope.h"
 #include "agg/star/run.h"
+#include "agg/text_qual.h"
 #include "agg/vexpr.h"
 #include "col/am.h"
 #include "col/am/preds.h"
@@ -343,9 +344,15 @@ source_decides(MemoryContext cx, const SiftSrcFold *f, Node *clause)
 {
 	SiftAggInput scratch = f->in;
 	SiftAggVexpr probe;
+	SiftTextQual tq;
+	const Var  *col;
 	MemoryContext trial = AllocSetContextCreate(cx, "sift source fold trial", ALLOCSET_SMALL_SIZES);
-	const bool	ok = sift_agg_vexpr_quals(trial, list_make1(clause), 1, f->a.estate != NULL ? f->a.estate->es_param_list_info : NULL, &scratch, &probe);
+	MemoryContext old = MemoryContextSwitchTo(trial);
+	/* Keep simple text quals (=, <>, LIKE, NOT LIKE) on the bqual/text_pass path so Format 1 dictionary lookup and trigram signatures run without parsing the dictionary. */
+	const bool	ok = !sift_text_qual_of(clause, 1, &tq, &col) &&
+		sift_agg_vexpr_quals(trial, list_make1(clause), 1, f->a.estate != NULL ? f->a.estate->es_param_list_info : NULL, &scratch, &probe);
 
+	MemoryContextSwitchTo(old);
 	MemoryContextDelete(trial);
 	return ok;
 }

@@ -1,5 +1,6 @@
 -- Compute-thread parallel GROUP BY with ~1% NULLs in keys and aggregate columns:
 -- must fold all granules on compute threads with 0 serial fallbacks and exact parity vs seqscan.
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
 SET sift.agg_force = on;
 SET max_parallel_workers = 8;

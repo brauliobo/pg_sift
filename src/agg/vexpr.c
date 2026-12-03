@@ -757,7 +757,7 @@ any_node(Comp *c, const ScalarArrayOpExpr *sa)
 			   *out;
 	SiftInSet  *set;
 
-	if (name == NULL || strcmp(name, "=") != 0 || !IsA(arr, Const) || d == DOM_NONE ||
+	if (name == NULL || strcmp(name, "=") != 0 || !IsA(arr, Const) || d == DOM_NONE || d == DOM_TEXT ||
 		get_func_namespace(get_opcode(eq)) != PG_CATALOG_NAMESPACE || (x = conv(c, left)) == NULL)
 		return NULL;
 	const Oid	elt = get_element_type(arr->consttype);
