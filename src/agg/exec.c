@@ -47,14 +47,16 @@
 #include "core/memtrack.h"
 #include "core/visibility/visibility.h"
 
-/* Arms of equal keys read the same rows: the keys of the scan are constants, so their text tells them apart */
+/* Arms of equal keys read the same rows: the keys of the scan and the quals on the keys of jsonb documents are constants, so their text tells them apart */
 static uint64
 scan_signature(const SiftAggSpec *spec)
 {
 	/* MEM[MEM-AGG-06]: scan_signature nodeToString buffer (the text of the index quals, freed after it is hashed; was left in the query context for every plan execution) */
-	char	   *text = nodeToString(spec->indexqual);
+	List	   *quals = list_make2(spec->indexqual, spec->jsonqual);
+	char	   *text = nodeToString(quals);
 	uint64		sig = DatumGetUInt64(hash_any_extended((const unsigned char *) text, strlen(text), 0));
 
+	list_free(quals);
 	pfree(text);
 	return sig;
 }
@@ -742,8 +744,6 @@ agg_rescan(CustomScanState *node)
 {
 	SiftAggState    *st = (SiftAggState *) node;
 
-	if ((st->fallback != NULL || (st->path_avgs && node->custom_ps != NIL)) && node->ss.ps.chgParam == NULL)
-		ExecReScan(linitial(node->custom_ps));
 	if (st->path_avgs)
 		st->fallback = NULL;
 	(void) agg_run_end(st);
@@ -755,9 +755,7 @@ agg_rescan(CustomScanState *node)
 	st->star_shared = 0;
 	if (st->star != NULL)
 		sift_agg_star_close(st->star);
-	foreach_ptr(PlanState, child, node->custom_ps)
-		if (node->ss.ps.chgParam != NULL)
-			UpdateChangedParamSet(child, node->ss.ps.chgParam);
+	sift_agg_rescan_propagate(node);
 	st->proj = (SiftProjResult) {0};
 	st->topk = NULL;
 	st->order = NULL;

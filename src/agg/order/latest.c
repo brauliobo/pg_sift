@@ -393,6 +393,8 @@ column_of(const Cut *c, const Expr *e)
 			row->args = lappend(row->args, makeVar(2, field++, exprType((Node *) arg), exprTypmod((Node *) arg), exprCollation((Node *) arg), 0));
 		return (Expr *) row;
 	}
+	if (list_length(c->cols) > 1)
+		return (Expr *) makeVar(2, field, exprType((Node *) e), exprTypmod((Node *) e), exprCollation((Node *) e), 0);
 	v = (Expr *) makeVar(2, field, exprType((Node *) e), -1, exprCollation((Node *) e), 0);
 	return exprTypmod((Node *) e) == -1 ? v : (Expr *) makeRelabelType(v, exprType((Node *) e), exprTypmod((Node *) e), exprCollation((Node *) e), COERCE_IMPLICIT_CAST);
 }

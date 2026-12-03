@@ -36,24 +36,13 @@ sift_winvar_is_stddev(SiftWinVarKind k)
 typedef __int128 SiftWinI128 __attribute__((aligned(8)));
 typedef unsigned __int128 SiftWinU128 __attribute__((aligned(8)));
 
-/* The sums of SUM and AVG of a window: *a += x, false when it overflows (a float8 sum of finite inputs that is infinite, the error float8pl raises; a 128-bit sum past its range) */
+/* The sums of SUM and AVG of a window: *a += x, false when it overflows (a float8 sum of finite inputs that is infinite, the error float8pl raises) */
 static inline bool
 sift_win_f8_add(double *a, double x)
 {
 	const double r = *a + x;
 
 	if (__builtin_isinf(r) && !__builtin_isinf(*a) && !__builtin_isinf(x))
-		return false;
-	*a = r;
-	return true;
-}
-
-static inline bool
-sift_win_i128_add(SiftWinI128 *a, __int128 x)
-{
-	__int128	r;
-
-	if (__builtin_add_overflow((__int128) *a, x, &r))
 		return false;
 	*a = r;
 	return true;

@@ -519,6 +519,8 @@ sift_tiered_drain_acc(SiftTieredSet *ts, AggAcc *acc, SiftTieredEmitFn fn, void 
 	const uint32 tag = (uint32) (w & SIFT_TIER_TAG_MASK);
 	const int64	has_nan = (w & SIFT_TIER_NAN_BIT) != 0 ? 1 : 0;
 
+	if (w == 0)
+		return;
 	switch (tag)
 	{
 		case SIFT_TIER_INLINE:

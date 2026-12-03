@@ -213,7 +213,7 @@ func_of(SiftAggInput *in, const WindowFunc *wf, SiftAggWinx *w, int f, SiftWinSh
 
 		if (list_length(wf->args) != 1 || !IsA(a, Var) || !arg_oid_ok(exprType(a)) || (slot = sift_agg_input_add_var(in, (const Var *) a)) < 0)
 			return false;
-		if (sift_winx_is_var(kind) && in->col[slot].type == SVEC_NUM128)
+		if (in->col[slot].type == SVEC_NUM128 && (sift_winx_is_var(kind) || kind == SWX_SUM || kind == SWX_AVG))
 			return false;
 		w->arg_slot[f] = slot;
 		w->arg_typid[f] = exprType(a);
