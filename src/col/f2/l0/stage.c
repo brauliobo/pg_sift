@@ -348,12 +348,31 @@ stage_subxact(SubXactEvent event, SubTransactionId mySubid, SubTransactionId par
 }
 
 static bool
-same_key_order(const SiftPartSpec *a, const SiftPartSpec *b)
+same_bytes(const void *a, const void *b, size_t n)
 {
-	return a->nsort == b->nsort && memcmp(a->sort_cols, b->sort_cols, a->nsort * sizeof(uint16)) == 0 && memcmp(a->sort_flags, b->sort_flags, a->nsort) == 0;
+	if (n == 0 || a == b)
+		return true;
+	return a != NULL && b != NULL && memcmp(a, b, n) == 0;
 }
 
-/* A key_order set or reset after the stage was made keys the rows of the caller by the new order: the rows the stage holds are written under the order they were keyed by, and the stage is made again */
+static bool
+same_spec(const SiftPartSpec *a, const SiftPartSpec *b)
+{
+	return a->ncols == b->ncols && a->nsort == b->nsort && a->ncol_ids == b->ncol_ids &&
+		a->defaults_len == b->defaults_len && a->defaults_stamp == b->defaults_stamp &&
+		a->time_col == b->time_col && memcmp(a->time_cols, b->time_cols, sizeof(a->time_cols)) == 0 &&
+		same_bytes(a->kinds, b->kinds, (size_t) a->ncols * sizeof(SiftCellKind)) &&
+		same_bytes(a->sort_cols, b->sort_cols, (size_t) a->nsort * sizeof(uint16)) &&
+		same_bytes(a->sort_flags, b->sort_flags, (size_t) a->nsort) &&
+		same_bytes(a->hints, b->hints, (size_t) a->ncols) &&
+		same_bytes(a->scales, b->scales, (size_t) a->ncols) &&
+		same_bytes(a->key_leaf, b->key_leaf, (size_t) a->ncols * sizeof(bool)) &&
+		same_bytes(a->parent, b->parent, (size_t) a->ncols * sizeof(int16)) &&
+		same_bytes(a->col_ids, b->col_ids, (size_t) a->ncol_ids * sizeof(SiftPartColIdentity)) &&
+		same_bytes(a->defaults, b->defaults, (size_t) a->defaults_len);
+}
+
+/* A schema or key_order change after the stage was made flushes staged rows under the old spec and recreates the stage cleanly */
 SiftTxnStage *
 sift_stage_get(Relation rel, const SiftPartSpec *spec)
 {
@@ -361,7 +380,7 @@ sift_stage_get(Relation rel, const SiftPartSpec *spec)
 				cx;
 	SiftTxnStage *st = stage_of(rel);
 
-	if (st != NULL && same_key_order(&st->spec, spec))
+	if (st != NULL && same_spec(&st->spec, spec))
 		return st;
 	if (st != NULL)
 	{
@@ -382,8 +401,8 @@ sift_stage_get(Relation rel, const SiftPartSpec *spec)
 	st->relid = RelationGetRelid(rel);
 	st->locator = rel->rd_locator;
 	st->spec = *spec;
-	st->spec.kinds = memcpy(palloc(spec->ncols * sizeof(SiftCellKind)), spec->kinds, spec->ncols * sizeof(SiftCellKind));
-	st->spec.sort_cols = memcpy(palloc(Max(spec->nsort, 1) * sizeof(uint16)), spec->sort_cols, spec->nsort * sizeof(uint16));
+	st->spec.kinds = spec->ncols > 0 ? memcpy(palloc(spec->ncols * sizeof(SiftCellKind)), spec->kinds, spec->ncols * sizeof(SiftCellKind)) : NULL;
+	st->spec.sort_cols = spec->nsort > 0 ? memcpy(palloc(spec->nsort * sizeof(uint16)), spec->sort_cols, spec->nsort * sizeof(uint16)) : palloc0(sizeof(uint16));
 	st->spec.hints = spec->hints ? memcpy(palloc(spec->ncols), spec->hints, spec->ncols) : NULL;
 	st->spec.scales = spec->scales ? memcpy(palloc(spec->ncols), spec->scales, spec->ncols) : NULL;
 	st->spec.key_leaf = spec->key_leaf ? memcpy(palloc(spec->ncols), spec->key_leaf, spec->ncols) : NULL;

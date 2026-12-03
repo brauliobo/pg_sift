@@ -190,6 +190,67 @@ group_old_descs(const SiftPartDesc *parts, int np, const uint64 *gens, int ngens
 	return n;
 }
 
+static int
+group_clean_l0(Relation rel, const SiftPartDesc *parts, int np, const uint64 *gens, int ngens, FullTransactionId horizon, uint64 *out)
+{
+	int			n = 0;
+
+	for (int i = 0; i < ngens; i++)
+		for (int j = 0; j < np; j++)
+			if (parts[j].part_gen == gens[i])
+			{
+				if (parts[j].level == 0)
+				{
+					SiftPartDesc d = parts[j];
+
+					if (d.dv_blk != InvalidBlockNumber)
+						(void) sift_dv_refresh_desc(rel, &d);
+					if (d.dv_blk == InvalidBlockNumber ||
+						(FullTransactionIdIsValid(d.dv_max_xid) ? FullTransactionIdPrecedes(d.dv_max_xid, horizon) : (d.flags & SIFT_PART_FLAG_DV_SETTLED) != 0))
+						out[n++] = gens[i];
+				}
+				break;
+			}
+	return n;
+}
+
+static bool
+run_compact_group(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e, const SiftPartDesc *parts, int np, const uint64 *gens, int ngens, bool join, bool scoped,
+				  FullTransactionId horizon, SiftCompactCut cut, SiftCompactResult *res, bool *progress)
+{
+	int			bslot = -1;
+	bool		ok = false;
+
+	if (scoped && ngens > 0)
+	{
+		SiftPartDesc *old_descs = palloc((Size) ngens * sizeof(SiftPartDesc));
+		int			nold = group_old_descs(parts, np, gens, ngens, old_descs);
+
+		if (nold == ngens)
+			bslot = sift_f2s_bridge_begin(rel, e->part_id, old_descs, nold);
+		pfree(old_descs);
+	}
+	PG_TRY();
+	{
+		ok = (join ? sift_partition_join_cut_online : sift_partition_cut_online) (rel, e->part_id, e->key_lo, gens, ngens, spec, cut, horizon, res);
+	}
+	PG_CATCH();
+	{
+		sift_f2s_bridge_abort(bslot);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	if (!ok)
+	{
+		sift_f2s_bridge_abort(bslot);
+		return false;
+	}
+	sift_f2s_bridge_finish(bslot, rel, e->part_id, e->key_lo, res, parts, np);
+	if (progress != NULL)
+		*progress |= res->promoted || res->dead_dropped > 0 || res->aborted_dropped > 0 || (res->nparts_out > 0 && res->nparts_out < ngens);
+	return true;
+}
+
 static SiftMaintStep
 compact_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e, FullTransactionId horizon, SiftCompactCut cut, MemoryContext cx, uint64 budget, uint64 *written, bool paced,
 				  bool all, bool *progress)
@@ -206,8 +267,7 @@ compact_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEnt
 	{
 		MemoryContext old = MemoryContextSwitchTo(cx);
 		SiftCompactResult res;
-		int			bslot = -1;
-		bool		ok = false;
+		bool		ok;
 
 		if (*written >= budget || (paced && *written > 0 && sift_pacer_should_yield(sift_maint_kind_tier(SIFT_MK_COMPACT_PART), GetCurrentTimestamp())))
 		{
@@ -215,36 +275,25 @@ compact_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEnt
 			return SIFT_MSTEP_MORE;
 		}
 		sift_vacuum_delay_point();
-		if (scoped && groups[k].n > 0)
+		ok = run_compact_group(rel, spec, e, parts, np, groups[k].gens, groups[k].n, groups[k].join, scoped, horizon, cut, &res, progress);
+		/* When one young L0 part holds an unsettled delete, still drain the clean settled L0 subset so burst writes do not starve */
+		if (!ok && paced && !groups[k].join && groups[k].n > SIFT_COMPACT_L0_FANOUT)
 		{
-			SiftPartDesc *old_descs = palloc((Size) groups[k].n * sizeof(SiftPartDesc));
-			int			nold = group_old_descs(parts, np, groups[k].gens, groups[k].n, old_descs);
+			SiftPartitionEntry fresh;
 
-			if (nold == groups[k].n)
-				bslot = sift_f2s_bridge_begin(rel, e->part_id, old_descs, nold);
-			pfree(old_descs);
+			if (sift_manifest_find_entry(rel, e->part_id, e->key_lo, &fresh))
+			{
+				int			fnp;
+				SiftPartDesc *fparts = sift_manifest_read_parts(rel, &fresh, &fnp);
+				uint64	   *clean = palloc((Size) groups[k].n * sizeof(uint64));
+				int			nclean = group_clean_l0(rel, fparts, fnp, groups[k].gens, groups[k].n, horizon, clean);
+
+				if (nclean >= SIFT_COMPACT_L0_FANOUT && nclean < groups[k].n)
+					ok = run_compact_group(rel, spec, &fresh, fparts, fnp, clean, nclean, false, scoped, horizon, cut, &res, progress);
+			}
 		}
-		PG_TRY();
-		{
-			ok = (groups[k].join ? sift_partition_join_cut_online : sift_partition_cut_online) (rel, e->part_id, e->key_lo, groups[k].gens, groups[k].n, spec, cut, horizon, &res);
-		}
-		PG_CATCH();
-		{
-			sift_f2s_bridge_abort(bslot);
-			PG_RE_THROW();
-		}
-		PG_END_TRY();
 		if (!ok)
-		{
-			sift_f2s_bridge_abort(bslot);
 			r = SIFT_MSTEP_DEFERRED;
-		}
-		else
-		{
-			sift_f2s_bridge_finish(bslot, rel, e->part_id, e->key_lo, &res, parts, np);
-			if (progress != NULL)
-				*progress |= res.promoted || res.dead_dropped > 0 || res.aborted_dropped > 0 || (res.nparts_out > 0 && res.nparts_out < groups[k].n);
-		}
 		*written += res.bytes_out;
 		sift_f2_trace_step(1, res.bytes_out);
 		MemoryContextSwitchTo(old);
