@@ -43,7 +43,6 @@ manifest-unbounded	src/table/f2/vacuum.c	2	maintenance or inspection of a whole 
 manifest-unbounded	src/table/f2/vm/vm.c	1	maintenance or inspection of a whole relation
 mem-alloc-hot	src/agg/gen/gen.c	1	child contexts are sampled every 64 budget checks; local byte counters are read directly
 mem-alloc-hot	src/col/f2/cache.c	1	a census or a budget check; the call is not per row
-mem-alloc-hot	src/col/f2/cube/merge_par.c	1	sampled once per merged shard (at most SIFT_SCOPE_PAR_MERGE_MAX_ITEMS=256 shards) for peak memory telemetry, not per row or key
 mem-alloc-hot	src/col/f2/gbuf/gbuf.c	1	a census or a budget check; the call is not per row
 mem-alloc-hot	src/col/f2/scan/rescan_cache.c	1	once for each granule the cache fills (a miss that decodes the granule), not for each row
 mem-alloc-hot	src/col/f1/build/run.c	2	a census or a budget check; the call is not per row
