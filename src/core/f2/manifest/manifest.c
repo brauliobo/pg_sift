@@ -226,7 +226,7 @@ key_widen(SiftPartDirKey *k, int64 tmin, int64 tmax)
 static void
 key_take_entry(SiftPartDirKey *k, const SiftPartitionEntry *e)
 {
-	if (e->l0_slab_blk != InvalidBlockNumber || !(e->flags & SIFT_PARTENTRY_HAS_TIME0))
+	if (!sift_partentry_bounds_time0(e))
 		key_widen(k, PG_INT64_MIN, PG_INT64_MAX);
 	else
 		key_widen(k, e->time_min[0], e->time_max[0]);

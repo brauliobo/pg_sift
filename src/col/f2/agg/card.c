@@ -641,7 +641,7 @@ build_view(Relation index, const CardRel *f, const SiftPlanSnapshot *plan, Memor
 	for (int i = 0; i < plan->npartitions; i++)
 	{
 		const SiftPartitionEntry *e = &plan->partitions[i];
-		const bool	timed = f->timed;
+		const bool	timed = f->timed && sift_partentry_bounds_time0(e);
 
 		((SiftCardPartition *) v->parts)[i] = (SiftCardPartition) {.rows = e->total_rows - e->total_dead,
 		.lo = timed ? e->time_min[0] : INT64_MIN,.hi = timed ? e->time_max[0] : INT64_MAX};

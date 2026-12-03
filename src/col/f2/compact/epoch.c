@@ -303,10 +303,10 @@ sift_epoch_part_aged(const SiftPartDesc *p, const SiftCompactCut *cut, bool dirt
 	if (cut == NULL || !cut->tier || cut->at == PG_INT64_MIN || dirty_time0 ||
 		!(p->flags & SIFT_PART_FLAG_TIME_HOT) || !(p->flags & SIFT_PART_FLAG_HAS_TIME0))
 		return false;
+	if (!sift_part_has_time(p, cut->slot))
+		return cut->epoch_kind != SIFT_EPOCH_NONE;
 	if (cut->epoch_kind == SIFT_EPOCH_NONE)
 		return p->time_max[cut->slot] < cut->at;
-	if (p->time_min[cut->slot] > p->time_max[cut->slot])
-		return true;
 	return sift_epoch_of(cut, p->time_max[cut->slot]) < sift_epoch_of(cut, cut->at);
 }
 

@@ -519,17 +519,6 @@ sift_promo_zone(const SiftColPromo *pm, const SiftColIn *col, int n, SiftZone *z
 	z->flags |= SIFT_ZONE_PROMO | ((uint32) pm->kind << 8) | ((uint32) pm->param << 12) | ((uint32) pm->flags << 16);
 }
 
-bool
-sift_promo_literal(uint32 zone_flags, const char *s, uint32 len, int64 *v)
-{
-	SiftColPromo pm = {.kind = SIFT_ZONE_PROMO_KIND(zone_flags),.param = SIFT_ZONE_PROMO_PARAM(zone_flags),.flags = SIFT_ZONE_PROMO_FLAGS(zone_flags)};
-	char		back[SIFT_PROMO_FMT_MAX];
-
-	if (len == 0 || len >= SIFT_PROMO_FMT_MAX || !promo_value(&pm, s, len, v))
-		return false;
-	return format_value(&pm, *v, back) == len && memcmp(back, s, len) == 0;
-}
-
 /* A type a chunk may be promoted to, with a parameter its texts fit SIFT_PROMO_ARENA_ROW in */
 static bool
 promo_valid(const SiftColPromo *pm)
@@ -549,6 +538,17 @@ promo_valid(const SiftColPromo *pm)
 		default:
 			return false;
 	}
+}
+
+bool
+sift_promo_literal(uint32 zone_flags, const char *s, uint32 len, int64 *v)
+{
+	SiftColPromo pm = {.kind = SIFT_ZONE_PROMO_KIND(zone_flags),.param = SIFT_ZONE_PROMO_PARAM(zone_flags),.flags = SIFT_ZONE_PROMO_FLAGS(zone_flags)};
+	char		back[SIFT_PROMO_FMT_MAX];
+
+	if (len == 0 || len >= SIFT_PROMO_FMT_MAX || !promo_valid(&pm) || !promo_value(&pm, s, len, v))
+		return false;
+	return format_value(&pm, *v, back) == len && memcmp(back, s, len) == 0;
 }
 
 /* The texts a promoted chunk holds apart: their ranks ascending among the nn values, their offsets ascending up to the bytes there are */
