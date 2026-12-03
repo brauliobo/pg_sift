@@ -21,6 +21,7 @@
 #define SIFT_SCOPE_CHUNK_BYTES		(64U * 1024)
 #define SIFT_SCOPE_CHUNK_MAX_RAW	(UINT64CONST(2) << 30)	/* 2 GiB raw cap per chunk (< UINT32_MAX packed even if incompressible) */
 #define SIFT_SCOPE_COMPACT_BYTES	(2U * SIFT_SCOPE_CHUNK_BYTES)
+#define SIFT_SCOPE_PREBUILT_HDR_PAD	1024U	/* hot_hdr zero-pad headroom for CIC zero-copy in-place flip */
 #define SIFT_SCOPE_SUB_LRU_SLOTS	24
 #define SIFT_SCOPE_IDX_WIN_SLOTS	8
 #define SIFT_SCOPE_IDX_WIN_LEN		64
@@ -103,6 +104,7 @@ typedef struct ScopeChunkReader ScopeChunkReader;
 /* Pack flat v2 object bytes/BufFile into chunked Hot/Cold SEC_SCOPE_HDR stream */
 extern void sift_scope_ctree_pack(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 								  ScopeChunkReader *old_ctree, const bool *chunk_dirty);
+extern void sift_scope_ctree_pack_prebuilt(const SiftScopeSection *raw_obj, SiftScopeWrite *out);
 extern void sift_scope_ctree_pack_ex(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 									 ScopeChunkReader *old_ctree, const bool *chunk_dirty,
 									 uint64 chunk_max_raw);

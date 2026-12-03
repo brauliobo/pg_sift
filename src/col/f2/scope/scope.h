@@ -54,8 +54,8 @@ extern void sift_f2_scope_build(Relation heap, Relation rel);
 extern void sift_f2_scope_prebuild(Relation heap, Relation rel);
 /* True when at least one scope of rel can be patched/flipped in CIC Phase 2 (not unconditionally rejected by patchable()) */
 extern bool sift_f2_scope_prebuildable(Relation rel);
-/* The validation pass: each prebuilt summary patched with the parts and the pairs that changed since (sift_spm_diff), or built again, and published active */
-extern void sift_f2_scope_validate(Relation heap, Relation rel);
+/* The validation pass: each prebuilt summary flipped in-place or patched with what changed since (sift_spm_diff) and published active; true if any old summary extents were replaced */
+extern bool sift_f2_scope_validate(Relation heap, Relation rel);
 /* A refresh asked of the maintenance queue when a summary is due (P2) or urgent (P1); false when the queue is not there */
 extern bool sift_f2_scope_request_refresh(Relation rel);
 

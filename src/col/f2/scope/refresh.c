@@ -362,7 +362,7 @@ sift_f2s_refresh_write(Relation heap, Relation rel, SiftF2Store *store, const Si
 		bool	   *chunk_dirty = refresh_object(old, &spec, pm, diff, changed, &src, NULL);
 
 		sift_f2s_obj_close(&rebuilt);
-		*ref = sift_f2s_write_object(rel, cfg.ord, &out, output.len, gen, pm->nkeys, (ScopeChunkReader *) old->chunk_reader, chunk_dirty);
+		*ref = sift_f2s_write_object(rel, cfg.ord, &out, output.len, gen, pm->nkeys, (ScopeChunkReader *) old->chunk_reader, chunk_dirty, false);
 		if (chunk_dirty != NULL)
 			pfree(chunk_dirty);
 	}

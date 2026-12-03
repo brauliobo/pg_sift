@@ -58,13 +58,13 @@ extern uint64 sift_f2s_obj_limit(void);
 /* Writes one scope summary part through the BAS_BULKWRITE ring and registers it for orphan reclaim on abort */
 extern SiftManifestScopeRef sift_f2s_write_summary(Relation rel, int ord, const SiftSecInput *sec, uint64 gen, uint32 nkeys);
 /* The object packed into the part of a summary; old_ctree: the summary it replaces, whose chunks that did not change are copied as they are */
-extern SiftManifestScopeRef sift_f2s_write_object(Relation rel, int ord, ScopeObjectOutput *obj, uint64 len, uint64 gen, uint32 nkeys, ScopeChunkReader *old_ctree, const bool *chunk_dirty);
+extern SiftManifestScopeRef sift_f2s_write_object(Relation rel, int ord, ScopeObjectOutput *obj, uint64 len, uint64 gen, uint32 nkeys, ScopeChunkReader *old_ctree, const bool *chunk_dirty, bool prebuilt);
 extern void sift_f2s_spec_init(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *sc, Snapshot snap, uint64 gen, SiftScopeBuildSpec *spec);
 extern bool sift_f2s_buildable(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *cfg, const SiftManifestRead *mr, Snapshot snap);
 extern SiftManifestScopeRef sift_f2s_build_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, Snapshot snap);
 /* one(...) in a memory context of its own: the reference to the part it wrote is all that stays */
 extern SiftManifestScopeRef sift_f2s_build_scratch(ScopeBuilder one, Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, Snapshot snap);
-extern void sift_f2s_commit_scopes(Relation rel, const SiftManifestRead *mr, SiftManifestScopeRef *refs, int nrefs);
+extern bool sift_f2s_commit_scopes(Relation rel, const SiftManifestRead *mr, SiftManifestScopeRef *refs, int nrefs);
 extern SiftManifestScopeRef *sift_f2s_expect_refs(Relation rel, int nscope);
 extern bool sift_f2s_commit_scopes_cas(Relation rel, const SiftManifestRead *mr, SiftManifestScopeRef *refs, const SiftManifestScopeRef *expect, int nrefs);
 /* What the decisions of a build read of the leaves: whether each reads as the cubes need, and its rows, NULLs and zones; of the parts, or of the rows a build is about to write */

@@ -54,6 +54,7 @@
 #include "core/f2/progress.h"
 #include "core/memtrack.h"
 #include "core/f2/fsm/fsm.h"
+#include "core/maint/pace.h"
 #include "core/page_io.h"
 #include "col/scope/scope.h"
 #include "core/xid_cache.h"
@@ -602,11 +603,12 @@ log_older_snapshots(const char *phase)
 }
 
 /* The validation pass of a concurrent build (the only caller of ambulkdelete that asks for progress reports): the journals of the relations of the pairs are filled, and the summaries the first pass prebuilt are patched with what changed since */
-static void
+static bool
 scope_validated(Relation rel)
 {
 	Relation	heap = table_open(rel->rd_index->indrelid, AccessShareLock);
 	bool		deferred = false;
+	bool		replaced = false;
 
 	SIFT_SCOPE_NOTE_VALIDATED();
 	log_older_snapshots("scope journal validation");
@@ -617,7 +619,7 @@ scope_validated(Relation rel)
 	cic_scope_deferred_slabs = false;
 	PG_TRY();
 	{
-		sift_f2_scope_validate(heap, rel);
+		replaced = sift_f2_scope_validate(heap, rel);
 		deferred = cic_scope_deferred_slabs;
 	}
 	PG_FINALLY();
@@ -630,6 +632,7 @@ scope_validated(Relation rel)
 		(void) sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, 0);
 	sift_f2_progress_scopes_done(heap, rel);
 	table_close(heap, NoLock);
+	return replaced;
 }
 
 /*
@@ -789,6 +792,7 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 	Relation	rel = info->index;
 	SiftErrCtx	ctx;
 	SiftF2Trace tr;
+	bool		scope_replaced = false;
 
 	if (stats == NULL)
 		stats = palloc0(sizeof(IndexBulkDeleteResult));
@@ -803,7 +807,7 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 	{
 		SIFT_TEST_GATE(sift_test_build_gate, 20);
 		if (sift_f2_scoped(rel))
-			scope_validated(rel);
+			scope_replaced = scope_validated(rel);
 		log_older_snapshots("validation");
 		if (sift_col_track_on(rel))
 		{
@@ -815,6 +819,15 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 		}
 	}
 	sift_horizon_vacuum_read_end(rel);
+	if (scope_replaced)
+	{
+		SiftFsmStats fs;
+
+		sift_f2_tail_relocate(rel, sift_f2_store_open(rel), sift_standby_safe_horizon(rel, false), sift_f2_hot_cut(sift_f2_rel(rel)));
+		fs = sift_fsm_stats_fast(rel);
+		if (sift_fsm_reusable_blocks(rel) >= SIFT_TAIL_SHRINK_MIN_BLOCKS || fs.quarantine_blocks >= SIFT_TAIL_SHRINK_MIN_BLOCKS)
+			(void) sift_f2_maint_request(rel, SIFT_MK_TAIL_SHRINK, 0);
+	}
 	sift_errctx_pop(&ctx);
 	sift_f2_trace_end(&tr);
 	return stats;

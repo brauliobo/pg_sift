@@ -642,7 +642,7 @@ sift_f2s_fuse_holds(SiftF2ScopeFuse *fz, SiftF2Store *store, int s, SiftF2ScopeP
 
 /* The summary of scope s: stitched from Phase 3 parallel shards when valid, else joined serially in manifest order */
 static SiftManifestScopeRef
-merge_scope(SiftF2ScopeFuse *fz, int s, SiftF2ScopeParts *p, SiftScopePairMap *pm)
+merge_scope(SiftF2ScopeFuse *fz, int s, SiftF2ScopeParts *p, SiftScopePairMap *pm, bool prebuilt)
 {
 	FuseScope  *fs = &fz->h->scope[s];
 	SiftScopePartMapEntry *parts = palloc(sizeof(SiftScopePartMapEntry) * p->n);
@@ -715,7 +715,7 @@ merge_scope(SiftF2ScopeFuse *fz, int s, SiftF2ScopeParts *p, SiftScopePairMap *p
 	}
 	PG_END_TRY();
 	sift_f2s_fuse_srcs_close(&srcs);
-	ref = sift_f2s_write_object(fz->index, fs->ord, &out, output.len, fs->gen, pm->nkeys, NULL, NULL);
+	ref = sift_f2s_write_object(fz->index, fs->ord, &out, output.len, fs->gen, pm->nkeys, NULL, NULL, prebuilt);
 	return ref;
 }
 
@@ -771,7 +771,7 @@ sift_f2_scope_fuse_finish(SiftF2ScopeFuse *fz, uint8 flags)
 		pm.from_btree &= !(flags & SIFT_SCOPEREF_PREBUILT);
 		p = sift_f2s_parts_new(fz->index, store, fz->heap, &cfg, fz->snap, &pm, sift_f2s_parts_in_manifest(&mr));
 		sift_f2s_parts_of_manifest(p, &mr);
-		refs[s] = merge_scope(fz, s, p, &pm);
+		refs[s] = merge_scope(fz, s, p, &pm, (flags & SIFT_SCOPEREF_PREBUILT) != 0);
 		refs[s].flags = flags;
 		MemoryContextSwitchTo(prev);
 		MemoryContextDelete(scx);
