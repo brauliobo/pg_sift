@@ -597,3 +597,246 @@ sift_f2_agg_scan_set_ext(IndexScanDesc scan, const SiftAggSpec *spec, Relation i
 		sift_f2_scan_set_ext_recheck(scan);
 	}
 }
+
+/* Format 2.1 SEC_DYN_JSONB granule-pruning predicates extracted from spec->vqual */
+static bool
+dyn_const_text_eq(const Node *n, const char *lit)
+{
+	const Const *c = (const Const *) strip_relabel_node(n);
+	text	   *t;
+	size_t		len = strlen(lit);
+
+	if (c == NULL || !IsA(c, Const) || c->constisnull || c->consttype != TEXTOID)
+		return false;
+	t = DatumGetTextPP(c->constvalue);
+	return VARSIZE_ANY_EXHDR(t) == len && memcmp(VARDATA_ANY(t), lit, len) == 0;
+}
+
+static bool
+dyn_typeof_number_key(const Node *clause, AttrNumber jsonb_att, const char **key_out)
+{
+	const OpExpr *op = (const OpExpr *) clause;
+	const FuncExpr *fn;
+	const Node *other;
+	const Var  *doc;
+	const char *key;
+
+	if (clause == NULL || !IsA(clause, OpExpr) || op->opno != TextEqualOperator || list_length(op->args) != 2)
+		return false;
+	fn = (const FuncExpr *) strip_relabel_node(linitial(op->args));
+	other = lsecond(op->args);
+	if (fn == NULL || !IsA(fn, FuncExpr) || fn->funcid != F_JSONB_TYPEOF)
+	{
+		fn = (const FuncExpr *) strip_relabel_node(other);
+		other = linitial(op->args);
+		if (fn == NULL || !IsA(fn, FuncExpr) || fn->funcid != F_JSONB_TYPEOF)
+			return false;
+	}
+	if (list_length(fn->args) != 1 || !dyn_const_text_eq(other, "number"))
+		return false;
+	if (!sift_agg_json_member((const Expr *) linitial(fn->args), false, &doc, &key))
+		return false;
+	if (doc->varno != SIFT_AGG_BQ_RELID || doc->varlevelsup != 0 || doc->varattno != jsonb_att)
+		return false;
+	*key_out = key;
+	return true;
+}
+
+static bool
+dyn_extract_int_expr(const Node *n, AttrNumber jsonb_att, const char **key_out, Oid *ltype_out, bool *case_guarded)
+{
+	const Node *e = strip_relabel_node(n);
+	const char *guard_key = NULL;
+	const Var  *doc;
+	const char *key;
+	Oid			typid;
+
+	*case_guarded = false;
+	if (e != NULL && IsA(e, CaseExpr))
+	{
+		const CaseExpr *ce = (const CaseExpr *) e;
+		const CaseWhen *cw;
+
+		if (ce->arg != NULL || list_length(ce->args) != 1)
+			return false;
+		if (ce->defresult != NULL && (!IsA(ce->defresult, Const) || !((const Const *) ce->defresult)->constisnull))
+			return false;
+		cw = linitial_node(CaseWhen, ce->args);
+		if (!dyn_typeof_number_key((const Node *) cw->expr, jsonb_att, &guard_key))
+			return false;
+		*case_guarded = true;
+		e = strip_relabel_node((const Node *) cw->result);
+	}
+	if (e == NULL)
+		return false;
+	if (IsA(e, CoerceViaIO))
+	{
+		const CoerceViaIO *cio = (const CoerceViaIO *) e;
+
+		typid = cio->resulttype;
+		if (typid != INT8OID && typid != INT4OID && typid != INT2OID)
+			return false;
+		if (!sift_agg_json_member(cio->arg, true, &doc, &key))
+			return false;
+	}
+	else if (IsA(e, FuncExpr))
+	{
+		const FuncExpr *fn = (const FuncExpr *) e;
+
+		typid = fn->funcresulttype;
+		if (list_length(fn->args) != 1 || (typid != INT8OID && typid != INT4OID && typid != INT2OID))
+			return false;
+		if (!sift_agg_json_member((const Expr *) linitial(fn->args), false, &doc, &key))
+			return false;
+	}
+	else
+		return false;
+	if (doc->varno != SIFT_AGG_BQ_RELID || doc->varlevelsup != 0 || doc->varattno != jsonb_att)
+		return false;
+	if (guard_key != NULL && strcmp(guard_key, key) != 0)
+		return false;
+	*key_out = key;
+	*ltype_out = typid;
+	return true;
+}
+
+const SiftDynPred *
+sift_f2_agg_dyn_preds(const SiftAggSpec *spec, Relation host, int *n)
+{
+	TupleDesc	tupdesc;
+	AttrNumber	jsonb_att = 0;
+	List	   *guarded_keys = NIL;
+	SiftDynPred *out;
+	int			nout = 0;
+
+	*n = 0;
+	if (spec->vqual == NIL || host == NULL || host->rd_rel->relkind != RELKIND_RELATION)
+		return NULL;
+	tupdesc = RelationGetDescr(host);
+	for (int a = 1; a <= tupdesc->natts; a++)
+	{
+		Form_pg_attribute att = TupleDescAttr(tupdesc, a - 1);
+
+		if (!att->attisdropped && att->atttypid == JSONBOID)
+		{
+			jsonb_att = (AttrNumber) a;
+			break;
+		}
+	}
+	if (jsonb_att == 0)
+		return NULL;
+	foreach_ptr(Node, clause, spec->vqual)
+	{
+		const char *gk;
+
+		if (dyn_typeof_number_key(clause, jsonb_att, &gk))
+			guarded_keys = lappend(guarded_keys, (void *) gk);
+	}
+	out = palloc(list_length(spec->vqual) * sizeof(SiftDynPred));
+	foreach_ptr(Node, clause, spec->vqual)
+	{
+		const OpExpr *op;
+		Oid			opno;
+		const Node *lhs,
+				   *rhs;
+		const Var  *doc;
+		const char *key;
+		Oid			ltype;
+		bool		case_guarded = false;
+		Datum		val;
+		bool		isnull = false;
+
+		if (!IsA(clause, OpExpr) || list_length(((const OpExpr *) clause)->args) != 2)
+			continue;
+		op = (const OpExpr *) clause;
+		opno = op->opno;
+		lhs = linitial(op->args);
+		rhs = lsecond(op->args);
+		/* 1. (col->>'key') = 'const' */
+		if (opno == TextEqualOperator && sift_text_bytes_equal(op->inputcollid))
+		{
+			const Node *cnode = rhs;
+
+			if (!sift_agg_json_member((const Expr *) lhs, true, &doc, &key) ||
+				doc->varno != SIFT_AGG_BQ_RELID || doc->varlevelsup != 0 || doc->varattno != jsonb_att)
+			{
+				cnode = lhs;
+				if (!sift_agg_json_member((const Expr *) rhs, true, &doc, &key) ||
+					doc->varno != SIFT_AGG_BQ_RELID || doc->varlevelsup != 0 || doc->varattno != jsonb_att)
+					continue;
+			}
+			if (exprType(cnode) == TEXTOID && eval_const_or_runtime(spec, cnode, &val, &isnull) && !isnull)
+			{
+				text	   *t = DatumGetTextPP(val);
+				uint32		slen = VARSIZE_ANY_EXHDR(t);
+				char	   *copy = palloc(slen + 1);
+
+				memcpy(copy, VARDATA_ANY(t), slen);
+				copy[slen] = '\0';
+				out[nout++] = (SiftDynPred) {
+					.attno = jsonb_att, .key = pstrdup(key), .klen = (uint32) strlen(key),
+					.kind = SIFT_DYNP_STR_EQ, .str = copy, .slen = slen,
+					.unambig_str = sift_agg_json_text_unambiguous(copy)
+				};
+				continue;
+			}
+		}
+		/* 2. (col->>'key')::int8/int4/int2 <op> const (or CASE WHEN jsonb_typeof(...)='number' THEN ... END <op> const) */
+		if (!dyn_extract_int_expr(lhs, jsonb_att, &key, &ltype, &case_guarded))
+		{
+			opno = get_commutator(opno);
+			if (!OidIsValid(opno) || !dyn_extract_int_expr(rhs, jsonb_att, &key, &ltype, &case_guarded))
+				continue;
+			rhs = lhs;
+		}
+		if (sift_int_pair(ltype, exprType(rhs)) && eval_const_or_runtime(spec, rhs, &val, &isnull) && !isnull)
+		{
+			Oid			rtype = exprType(rhs);
+			Oid			family = get_opclass_family(GetDefaultOpClass(ltype, BTREE_AM_OID));
+			int			strat = get_op_opfamily_strategy(opno, family);
+			int64		v = rtype == INT2OID ? DatumGetInt16(val) : rtype == INT4OID ? DatumGetInt32(val) : DatumGetInt64(val);
+			bool		guarded = case_guarded;
+			SiftDynPred dp = {.attno = jsonb_att, .key = pstrdup(key), .klen = (uint32) strlen(key)};
+
+			if (!guarded)
+				foreach_ptr(const char, gk, guarded_keys)
+					if (strcmp(gk, key) == 0)
+						guarded = true;
+			dp.guarded_num = guarded;
+			if (strat == BTEqualStrategyNumber)
+			{
+				dp.kind = SIFT_DYNP_I64_EQ;
+				dp.lo = dp.hi = v;
+			}
+			else if (strat == BTGreaterStrategyNumber && v < PG_INT64_MAX)
+			{
+				dp.kind = SIFT_DYNP_I64_RANGE;
+				dp.lo = v + 1;
+				dp.hi = PG_INT64_MAX;
+			}
+			else if (strat == BTGreaterEqualStrategyNumber)
+			{
+				dp.kind = SIFT_DYNP_I64_RANGE;
+				dp.lo = v;
+				dp.hi = PG_INT64_MAX;
+			}
+			else if (strat == BTLessStrategyNumber && v > PG_INT64_MIN)
+			{
+				dp.kind = SIFT_DYNP_I64_RANGE;
+				dp.lo = PG_INT64_MIN;
+				dp.hi = v - 1;
+			}
+			else if (strat == BTLessEqualStrategyNumber)
+			{
+				dp.kind = SIFT_DYNP_I64_RANGE;
+				dp.lo = PG_INT64_MIN;
+				dp.hi = v;
+			}
+			else
+				continue;
+			out[nout++] = dp;
+		}
+	}
+	*n = nout;
+	return nout > 0 ? out : NULL;
+}

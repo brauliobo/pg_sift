@@ -155,5 +155,163 @@ SELECT * FROM check_3vl('tlist_proj_rhs_empty',
 SELECT * FROM check_3vl('mixed_pos_and_3vl_same_in',
 	'SELECT (entity_id IN (SELECT entity_id FROM dims_with_null)) AS flag, count(*) FROM facts WHERE (entity_id IN (SELECT entity_id FROM dims_with_null)) OR dim_id = 1 GROUP BY 1');
 
-DROP FUNCTION check_3vl(text, text), has_sift_agg(text);
-DROP TABLE facts, dims_with_null, dims_no_null, dims_empty;
+-- 5. Correlated COUNT(*) / COUNT(col) unnesting (agg/plan/mark_join.c unnest_count) on sift_col
+--    including 0-match outer rows (COALESCE = 0), NULL correlation keys, WHERE vs targetlist placement
+CREATE TABLE events_detail (
+	id int NOT NULL,
+	entity_id int,
+	metric_val int
+);
+INSERT INTO events_detail
+SELECT i,
+       CASE WHEN i % 13 = 0 THEN NULL ELSE ((i - 1) % 10) + 1 END,
+       CASE WHEN i % 4 = 0 THEN NULL ELSE i % 50 END
+FROM generate_series(1, 120) i;
+VACUUM ANALYZE events_detail;
+
+CREATE FUNCTION check_unnest_json(label text, q_sift text, q_heap text, expect_no_subplan bool, expect_par bool)
+RETURNS TABLE (case_name text, uses_sift bool, no_subplan bool, workers_ok bool, diff_rows bigint)
+LANGUAGE plpgsql AS $$
+DECLARE
+	plan jsonb;
+	n_sub int;
+	w_launched int;
+BEGIN
+	case_name := label;
+	PERFORM set_config('sift.enable_agg', 'on', true);
+	EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT JSON) ' || q_sift INTO plan;
+	WITH RECURSIVE nodes(n) AS (
+		SELECT plan->0->'Plan'
+		UNION ALL
+		SELECT elem FROM nodes, jsonb_array_elements(COALESCE(n->'Plans', '[]'::jsonb)) elem
+	)
+	SELECT
+		bool_or(COALESCE(n->>'Custom Plan Provider', '') IN ('Sift Aggregate', 'Sift Hash Join', 'Sift Batch Aggregate')),
+		count(*) FILTER (WHERE n->>'Parent Relationship' = 'SubPlan'),
+		COALESCE(max((n->>'Workers Launched')::int), 0)
+	INTO uses_sift, n_sub, w_launched
+	FROM nodes;
+
+	no_subplan := (NOT expect_no_subplan) OR (n_sub = 0);
+	workers_ok := (NOT expect_par) OR (w_launched >= 1);
+
+	EXECUTE 'CREATE TEMP TABLE _u_on AS ' || q_sift;
+	PERFORM set_config('sift.enable_agg', 'off', true);
+	PERFORM set_config('enable_indexscan', 'off', true);
+	PERFORM set_config('enable_indexonlyscan', 'off', true);
+	PERFORM set_config('enable_bitmapscan', 'off', true);
+	EXECUTE 'CREATE TEMP TABLE _u_off AS ' || q_heap;
+	PERFORM set_config('enable_indexscan', 'on', true);
+	PERFORM set_config('enable_indexonlyscan', 'on', true);
+	PERFORM set_config('enable_bitmapscan', 'on', true);
+	PERFORM set_config('sift.enable_agg', 'on', true);
+
+	SELECT count(*) INTO diff_rows FROM (
+		(SELECT * FROM _u_on EXCEPT ALL SELECT * FROM _u_off)
+		UNION ALL
+		(SELECT * FROM _u_off EXCEPT ALL SELECT * FROM _u_on)
+	) d;
+	DROP TABLE _u_on, _u_off;
+	RETURN NEXT;
+END $$;
+
+SELECT * FROM check_unnest_json('col_corr_count_star_where_zero',
+	'SELECT dim_id, count(*), sum(metric_a) FROM facts f WHERE (SELECT count(*) FROM events_detail e WHERE e.entity_id = f.entity_id) = 0 GROUP BY dim_id',
+	'SELECT dim_id, count(*), sum(metric_a) FROM facts f WHERE (SELECT count(*) FROM events_detail e WHERE e.entity_id = f.entity_id) = 0 GROUP BY dim_id',
+	true, false);
+SELECT * FROM check_unnest_json('col_corr_count_star_where_gt',
+	'SELECT dim_id, count(*), sum(metric_a) FROM facts f WHERE (SELECT count(*) FROM events_detail e WHERE e.entity_id = f.entity_id) >= 5 GROUP BY dim_id',
+	'SELECT dim_id, count(*), sum(metric_a) FROM facts f WHERE (SELECT count(*) FROM events_detail e WHERE e.entity_id = f.entity_id) >= 5 GROUP BY dim_id',
+	true, false);
+SELECT * FROM check_unnest_json('col_corr_count_col_where_zero',
+	'SELECT dim_id, count(*), sum(metric_a) FROM facts f WHERE (SELECT count(e.metric_val) FROM events_detail e WHERE e.entity_id = f.entity_id) = 0 GROUP BY dim_id',
+	'SELECT dim_id, count(*), sum(metric_a) FROM facts f WHERE (SELECT count(e.metric_val) FROM events_detail e WHERE e.entity_id = f.entity_id) = 0 GROUP BY dim_id',
+	true, false);
+SELECT * FROM check_unnest_json('col_corr_count_star_tlist',
+	'SELECT f.id, (SELECT count(*) FROM events_detail e WHERE e.entity_id = f.entity_id) AS cnt FROM facts f WHERE f.id <= 100',
+	'SELECT f.id, (SELECT count(*) FROM events_detail e WHERE e.entity_id = f.entity_id) AS cnt FROM facts f WHERE f.id <= 100',
+	true, false);
+SELECT * FROM check_unnest_json('col_corr_count_col_tlist',
+	'SELECT f.id, (SELECT count(e.metric_val) FROM events_detail e WHERE e.entity_id = f.entity_id) AS cnt FROM facts f WHERE f.id <= 100',
+	'SELECT f.id, (SELECT count(e.metric_val) FROM events_detail e WHERE e.entity_id = f.entity_id) AS cnt FROM facts f WHERE f.id <= 100',
+	true, false);
+
+-- 6. Format 2.1 sift_table mirror (serial + parallel with Workers Launched >= 1):
+--    3VL IN matrix + correlated COUNT(*)/COUNT(col) unnesting verified against PG SeqScan on heap facts_big.
+CREATE TABLE facts_big (
+	id int NOT NULL,
+	entity_id int,
+	dim_id int NOT NULL,
+	metric_a bigint NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO facts_big
+SELECT i,
+       CASE WHEN i % 7 = 0 THEN NULL ELSE ((i - 1) % 20) + 1 END,
+       (i % 5) + 1,
+       (i * 13) % 100
+FROM generate_series(1, 20000) i;
+VACUUM (FREEZE, ANALYZE) facts_big;
+
+CREATE TABLE facts_tbl (
+	id int NOT NULL,
+	entity_id int,
+	dim_id int NOT NULL,
+	metric_a bigint NOT NULL
+) USING sift_table;
+INSERT INTO facts_tbl SELECT id, entity_id, dim_id, metric_a FROM facts_big;
+VACUUM ANALYZE facts_tbl;
+
+-- Serial Format 2.1 sift_table: safe positive OR IN, correlated COUNT, and 3VL-sensitive forms
+SELECT * FROM check_unnest_json('tbl_serial_pos_or_in',
+	'SELECT dim_id, count(*), sum(metric_a) FROM facts_tbl WHERE (entity_id IN (SELECT entity_id FROM dims_with_null)) OR dim_id = 1 GROUP BY dim_id',
+	'SELECT dim_id, count(*), sum(metric_a) FROM facts_big WHERE (entity_id IN (SELECT entity_id FROM dims_with_null)) OR dim_id = 1 GROUP BY dim_id',
+	true, false);
+SELECT * FROM check_unnest_json('tbl_serial_corr_count_zero',
+	'SELECT dim_id, count(*), sum(metric_a) FROM facts_tbl f WHERE (SELECT count(*) FROM events_detail e WHERE e.entity_id = f.entity_id) = 0 GROUP BY dim_id',
+	'SELECT dim_id, count(*), sum(metric_a) FROM facts_big f WHERE (SELECT count(*) FROM events_detail e WHERE e.entity_id = f.entity_id) = 0 GROUP BY dim_id',
+	true, false);
+SELECT * FROM check_unnest_json('tbl_serial_corr_count_col_gt',
+	'SELECT dim_id, count(*), sum(metric_a) FROM facts_tbl f WHERE (SELECT count(e.metric_val) FROM events_detail e WHERE e.entity_id = f.entity_id) >= 5 GROUP BY dim_id',
+	'SELECT dim_id, count(*), sum(metric_a) FROM facts_big f WHERE (SELECT count(e.metric_val) FROM events_detail e WHERE e.entity_id = f.entity_id) >= 5 GROUP BY dim_id',
+	true, false);
+SELECT * FROM check_unnest_json('tbl_serial_corr_count_tlist',
+	'SELECT f.id, (SELECT count(*) FROM events_detail e WHERE e.entity_id = f.entity_id) AS cnt FROM facts_tbl f WHERE f.id <= 100',
+	'SELECT f.id, (SELECT count(*) FROM events_detail e WHERE e.entity_id = f.entity_id) AS cnt FROM facts_big f WHERE f.id <= 100',
+	true, false);
+SELECT * FROM check_unnest_json('tbl_serial_not_in_rhs_null',
+	'SELECT dim_id, count(*), sum(metric_a) FROM facts_tbl WHERE NOT (entity_id IN (SELECT entity_id FROM dims_with_null)) GROUP BY dim_id',
+	'SELECT dim_id, count(*), sum(metric_a) FROM facts_big WHERE NOT (entity_id IN (SELECT entity_id FROM dims_with_null)) GROUP BY dim_id',
+	false, false);
+SELECT * FROM check_unnest_json('tbl_serial_is_unknown_rhs_null',
+	'SELECT dim_id, count(*), sum(metric_a) FROM facts_tbl WHERE (entity_id IN (SELECT entity_id FROM dims_with_null)) IS UNKNOWN GROUP BY dim_id',
+	'SELECT dim_id, count(*), sum(metric_a) FROM facts_big WHERE (entity_id IN (SELECT entity_id FROM dims_with_null)) IS UNKNOWN GROUP BY dim_id',
+	false, false);
+
+-- Parallel Format 2.1 sift_table (Workers Launched >= 1, 0 SubPlan nodes, 0 diff vs PG SeqScan)
+SET max_parallel_workers_per_gather = 2;
+SET parallel_setup_cost = 0;
+SET parallel_tuple_cost = 0;
+SET min_parallel_table_scan_size = 0;
+SET min_parallel_index_scan_size = 0;
+
+SELECT * FROM check_unnest_json('tbl_par_pos_or_in',
+	'SELECT dim_id, count(*), sum(metric_a) FROM facts_tbl WHERE (entity_id IN (SELECT entity_id FROM dims_with_null)) OR dim_id = 1 GROUP BY dim_id',
+	'SELECT dim_id, count(*), sum(metric_a) FROM facts_big WHERE (entity_id IN (SELECT entity_id FROM dims_with_null)) OR dim_id = 1 GROUP BY dim_id',
+	true, true);
+SELECT * FROM check_unnest_json('tbl_par_corr_count_zero',
+	'SELECT dim_id, count(*), sum(metric_a) FROM facts_tbl f WHERE (SELECT count(*) FROM events_detail e WHERE e.entity_id = f.entity_id) = 0 GROUP BY dim_id',
+	'SELECT dim_id, count(*), sum(metric_a) FROM facts_big f WHERE (SELECT count(*) FROM events_detail e WHERE e.entity_id = f.entity_id) = 0 GROUP BY dim_id',
+	true, true);
+SELECT * FROM check_unnest_json('tbl_par_corr_count_col_gt',
+	'SELECT dim_id, count(*), sum(metric_a) FROM facts_tbl f WHERE (SELECT count(e.metric_val) FROM events_detail e WHERE e.entity_id = f.entity_id) >= 5 GROUP BY dim_id',
+	'SELECT dim_id, count(*), sum(metric_a) FROM facts_big f WHERE (SELECT count(e.metric_val) FROM events_detail e WHERE e.entity_id = f.entity_id) >= 5 GROUP BY dim_id',
+	true, true);
+
+RESET min_parallel_index_scan_size;
+RESET min_parallel_table_scan_size;
+RESET parallel_tuple_cost;
+RESET parallel_setup_cost;
+SET max_parallel_workers_per_gather = 0;
+
+DROP FUNCTION check_unnest_json(text, text, text, bool, bool), check_3vl(text, text), has_sift_agg(text);
+DROP TABLE facts_tbl, facts_big, events_detail, facts, dims_with_null, dims_no_null, dims_empty;

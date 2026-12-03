@@ -117,6 +117,8 @@ SELECT sift_helpers.f2_same($$SELECT count(*) FROM facts_jsonb WHERE length(dims
 SELECT count(*) AS check_errors FROM sift.check('facts_jsonb_col', true);
 
 -- Part 3: Persisted SEC_DYN_JSONB inside a real Format 2.1 sift_table (no static paths!)
+-- 4,096 rows with f2_granule_rows=256 (16 granules), mixed-type rows and 10 KB blobs in a subset of granules.
+SET sift.test_limits = 'f2_granule_rows=256';
 CREATE TABLE docs_dyn (
 	id int PRIMARY KEY,
 	dims jsonb NOT NULL
@@ -126,17 +128,19 @@ INSERT INTO docs_dyn
 SELECT
 	i,
 	jsonb_build_object(
-		'score', CASE WHEN i % 17 = 0 THEN to_jsonb('mixed_' || i)
-		              WHEN i % 29 = 0 THEN to_jsonb(true)
+		'score', CASE WHEN i <= 1024 AND i % 17 = 0 THEN to_jsonb('mixed_' || i)
+		              WHEN i <= 1024 AND i % 29 = 0 THEN to_jsonb(true)
 		              ELSE to_jsonb(i * 10) END,
 		'tag', CASE WHEN i % 11 = 0 THEN to_jsonb(i) ELSE to_jsonb('cat_' || (i % 8)) END,
-		'blob', CASE WHEN i % 80 = 0 THEN to_jsonb(repeat('Z', 10240)) ELSE to_jsonb('s' || i) END,
+		'blob', CASE WHEN i <= 1200 AND i % 80 = 0 THEN to_jsonb(repeat('Z', 10240)) ELSE to_jsonb('s' || i) END,
 		'k_' || ((i * 7) % 2000), i,
 		'k_' || (((i * 7) + 1) % 2000), 'v' || i
 	)
-FROM generate_series(1, 1200) i;
+FROM generate_series(1, 4096) i;
 
 SELECT sift.promote('docs_dyn') >= 0 AS docs_dyn_promoted;
+ANALYZE docs_dyn;
+RESET sift.test_limits;
 
 SELECT (meta_compat_flags('docs_dyn') & 1024) = 1024 AS has_f21_dyn_jsonb_compat,
        bool_and(hdr_version = 2 AND (fmt21_flags & 2) = 2 AND desc_f21) AS all_parts_have_dyn_jsonb
@@ -144,7 +148,7 @@ FROM sift._test_f2_part_versions('docs_dyn');
 
 SELECT
 	d.n_dyn_parts >= 1 AS persisted_dyn_parts,
-	d.total_rows = 1200 AS dyn_rows_exact,
+	d.total_rows = 4096 AS dyn_rows_exact,
 	d.max_distinct_keys >= 2000 AS dyn_part_2000_keys,
 	d.max_subcols >= 32 AS dyn_part_subcols,
 	d.mixed_subcols >= 2 AS dyn_part_mixed,
@@ -155,9 +159,71 @@ SELECT
 	d.recon_ok AS dyn_part_recon_ok
 FROM part_dyn_inspect('docs_dyn', 'score', 900000, 999999, 999999, 'missing_tag') d;
 
+-- Real SQL execution proof: ad-hoc JSONB predicates on unshredded docs_dyn prune granules via SEC_DYN_JSONB
+CREATE FUNCTION check_dyn_sql(label text, q text, expect_zone bool, expect_skip bool)
+RETURNS TABLE (case_name text, uses_sift bool, zone_ok bool, skip_ok bool, diff_rows bigint)
+LANGUAGE plpgsql AS $$
+DECLARE
+	plan jsonb;
+	z_pruned bigint;
+	s_pruned bigint;
+BEGIN
+	case_name := label;
+	PERFORM set_config('sift.enable_agg', 'on', true);
+	EXECUTE 'EXPLAIN (ANALYZE, VERBOSE, TIMING OFF, SUMMARY OFF, FORMAT JSON) ' || q INTO plan;
+	WITH RECURSIVE nodes(n) AS (
+		SELECT plan->0->'Plan'
+		UNION ALL
+		SELECT elem FROM nodes, jsonb_array_elements(COALESCE(n->'Plans', '[]'::jsonb)) elem
+	)
+	SELECT
+		bool_or(COALESCE(n->>'Custom Plan Provider', '') ~ '^Sift '),
+		COALESCE(sum((n->'Sift'->'Granules'->>'Pruned By Zone Map')::bigint), 0),
+		COALESCE(sum((n->'Sift'->'Granules'->>'Pruned By Skip Index')::bigint), 0)
+	INTO uses_sift, z_pruned, s_pruned
+	FROM nodes;
+
+	zone_ok := (NOT expect_zone) OR z_pruned > 0;
+	skip_ok := (NOT expect_skip) OR s_pruned > 0;
+
+	EXECUTE 'CREATE TEMP TABLE _dyn_on AS ' || q;
+	PERFORM set_config('sift.enable_agg', 'off', true);
+	EXECUTE 'CREATE TEMP TABLE _dyn_off AS ' || q;
+	PERFORM set_config('sift.enable_agg', 'on', true);
+	SELECT count(*) INTO diff_rows FROM (
+		(SELECT * FROM _dyn_on EXCEPT ALL SELECT * FROM _dyn_off)
+		UNION ALL
+		(SELECT * FROM _dyn_off EXCEPT ALL SELECT * FROM _dyn_on)
+	) d;
+	DROP TABLE _dyn_on, _dyn_off;
+	RETURN NEXT;
+END $$;
+
+SELECT * FROM check_dyn_sql(
+	'sql_dyn_score_typeof_and_gt',
+	$q$SELECT count(*) FROM docs_dyn WHERE jsonb_typeof(dims->'score') = 'number' AND (dims->>'score')::bigint > 38000$q$,
+	true, false
+);
+SELECT * FROM check_dyn_sql(
+	'sql_dyn_score_case_gt',
+	$q$SELECT count(*) FROM docs_dyn WHERE CASE WHEN jsonb_typeof(dims->'score') = 'number' THEN (dims->>'score')::bigint END > 38000$q$,
+	true, false
+);
+SELECT * FROM check_dyn_sql(
+	'sql_dyn_tag_skip_eq',
+	$q$SELECT count(*) FROM docs_dyn WHERE dims->>'tag' = 'missing_tag'$q$,
+	false, true
+);
+SELECT * FROM check_dyn_sql(
+	'sql_dyn_score_case_eq',
+	$q$SELECT count(*) FROM docs_dyn WHERE CASE WHEN jsonb_typeof(dims->'score') = 'number' THEN (dims->>'score')::bigint END = 40960$q$,
+	true, false
+);
+
 SELECT count(*), count(*) FILTER (WHERE length(dims->>'blob') > 5000) FROM docs_dyn;
 SELECT count(*) AS docs_dyn_check_errors FROM sift.check('docs_dyn');
 
+DROP FUNCTION check_dyn_sql(text, text, bool, bool);
 DROP TABLE docs_dyn, facts_jsonb;
 \set rm 'cat >/dev/null && rm -rf ' :tierdir
 COPY (SELECT 1) TO PROGRAM :'rm';

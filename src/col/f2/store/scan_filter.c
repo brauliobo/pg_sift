@@ -10,6 +10,7 @@
 #include "col/f2/marks.h"
 #include "col/f2/part/pin_scan.h"
 #include "col/f2/store/scan_int.h"
+#include "col/shred/dyn.h"
 #include "core/page.h"
 
 typedef struct StoreGranFilter
@@ -298,6 +299,76 @@ granule_attr_patched(const SiftStorePart *p, uint32 g, const SiftColDeltaGranMap
 	return patches != NULL && (patches->attnum_bloom & attrs) != 0;
 }
 
+static bool
+dyn_granules_aligned(const SiftPart *part, const SiftGranuleDesc *gdir, const SiftDynPart *dp)
+{
+	SiftDynStats st = sift_dyn_part_stats(dp);
+	uint32		g0;
+
+	if (st.ngranules == 0 || st.ngranules != part->hdr.ngranules || st.nrows != part->hdr.nrows)
+		return false;
+	if (st.ngranules == 1)
+		return true;
+	g0 = gdir[0].nrows;
+	if (g0 == 0 || (uint64) (st.ngranules - 1) * g0 >= st.nrows || (uint64) st.ngranules * g0 < st.nrows)
+		return false;
+	for (uint32 i = 1; i + 1 < st.ngranules; i++)
+		if (gdir[i].nrows != g0)
+			return false;
+	return gdir[st.ngranules - 1].nrows <= g0;
+}
+
+static SiftStorePrune
+dyn_prune_granule(const SiftStorePart *p, uint32 g, const SiftColDeltaGranMap *patches, bool all_patched)
+{
+	const SiftStoreScanOpts *o = p->s->o;
+	const SiftDynPart *dp;
+
+	if (o->ndyn_preds <= 0 || (p->pin->part->hdr.fmt21_flags & SIFT_PART_F21_DYN_JSONB) == 0)
+		return SIFT_STORE_PRUNE_KEEP;
+	if (granule_attr_patched(p, g, patches, all_patched, sift_cd_att_bit(o->dyn_preds[0].attno)))
+		return SIFT_STORE_PRUNE_KEEP;
+	dp = sift_f2_pin_dyn(o->rel, p->pin);
+	if (dp == NULL || !dyn_granules_aligned(p->pin->part, p->pin->gdir, dp))
+		return SIFT_STORE_PRUNE_KEEP;
+	for (int i = 0; i < o->ndyn_preds; i++)
+	{
+		const SiftDynPred *d = &o->dyn_preds[i];
+		int			sc = sift_dyn_find_subcol(dp, d->key, d->klen);
+		const SiftDynZone *z;
+
+		if (sc < 0)
+			continue;
+		z = sift_dyn_subcol_zone(dp, sc, g);
+		if (z == NULL)
+			continue;
+		if (d->kind == SIFT_DYNP_STR_EQ)
+		{
+			const uint16 str_only = SIFT_DYN_TAG_BIT(SIFT_DYN_ABSENT) | SIFT_DYN_TAG_BIT(SIFT_DYN_NULL) |
+				SIFT_DYN_TAG_BIT(SIFT_DYN_STRING) | SIFT_DYN_TAG_BIT(SIFT_DYN_BLOB);
+
+			if ((d->unambig_str || (z->type_mask & ~str_only) == 0) &&
+				!sift_dyn_skip_may_match_str(z, d->str, d->slen))
+				return SIFT_STORE_PRUNE_SKIP;
+		}
+		else
+		{
+			const uint16 int_only = SIFT_DYN_TAG_BIT(SIFT_DYN_ABSENT) | SIFT_DYN_TAG_BIT(SIFT_DYN_NULL) |
+				SIFT_DYN_TAG_BIT(SIFT_DYN_INT64);
+
+			if ((z->flags & SIFT_DYN_Z_HAS_FLOAT) != 0)
+				continue;
+			if (!(d->guarded_num || (z->type_mask & ~int_only) == 0))
+				continue;
+			if (!sift_dyn_zone_may_match_i64(z, d->lo, d->hi))
+				return SIFT_STORE_PRUNE_ZONE;
+			if (d->kind == SIFT_DYNP_I64_EQ && !sift_dyn_skip_may_match_i64(z, d->lo))
+				return SIFT_STORE_PRUNE_SKIP;
+		}
+	}
+	return SIFT_STORE_PRUNE_KEEP;
+}
+
 SiftStorePrune
 sift_store_granule_prune(SiftStorePart *p, uint32 g, bool count_stats, bool *out_decided, bool *out_exceptions)
 {
@@ -321,7 +392,7 @@ sift_store_granule_prune(SiftStorePart *p, uint32 g, bool count_stats, bool *out
 		res = SIFT_STORE_PRUNE_SILENT;
 		goto done;
 	}
-	if (o->npreds == 0 && o->nzones == 0)
+	if (o->npreds == 0 && o->nzones == 0 && o->ndyn_preds == 0)
 		goto done;
 	if (o->npreds > 0)
 	{
@@ -380,6 +451,13 @@ sift_store_granule_prune(SiftStorePart *p, uint32 g, bool count_stats, bool *out
 			if (sv == SIFT_SKIP_ALL_MATCH)
 				dec[k] = true;
 		}
+	if (o->ndyn_preds > 0)
+	{
+		SiftStorePrune dpr = dyn_prune_granule(p, g, patches, all_patched);
+
+		if (dpr != SIFT_STORE_PRUNE_KEEP)
+			res = dpr;
+	}
 done:
 	if (out_decided == NULL && dec != local_dec)
 		pfree(dec);

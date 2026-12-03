@@ -22,6 +22,27 @@
 
 struct SiftTidBridge;
 
+typedef enum SiftDynPredKind
+{
+	SIFT_DYNP_I64_RANGE = 0,
+	SIFT_DYNP_I64_EQ,
+	SIFT_DYNP_STR_EQ
+} SiftDynPredKind;
+
+typedef struct SiftDynPred
+{
+	AttrNumber	attno;
+	const char *key;
+	uint32		klen;
+	SiftDynPredKind kind;
+	int64		lo;
+	int64		hi;
+	const char *str;
+	uint32		slen;
+	bool		guarded_num;
+	bool		unambig_str;
+} SiftDynPred;
+
 typedef struct SiftStoreScanOpts
 {
 	Relation	rel;			/* the sift_table, or the sift_col index when scan is set */
@@ -52,6 +73,8 @@ typedef struct SiftStoreScanOpts
 	void	   *gran_arg;
 	const SiftColPrune *zones;	/* the OR tests of the statement on the zones (col/f2/agg/zones.c): a granule one of them rules out is not read */
 	int			nzones;
+	const SiftDynPred *dyn_preds;	/* Format 2.1 SEC_DYN_JSONB predicates extracted from vqual for granule zone/skip pruning */
+	int			ndyn_preds;
 	SiftF2GranCounts *grans;	/* not NULL: the granules the scan reads are counted here, as sift_f2_scan_count_granules counts those of an index */
 	const SiftF2Bound *bound;	/* a sift_table: what a row must beat to stay in the heap of a row Top-N (sift_f2_scan_set_bound): a granule whose zone of bound_leaf holds none is not read */
 	int			bound_leaf;		/* the leaf of the store the first sort column is */
