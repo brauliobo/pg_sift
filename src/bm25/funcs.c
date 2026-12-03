@@ -76,13 +76,15 @@ static int
 parse_weights(const char *spec, char ***names, double **weights)
 {
 	List	   *parts = NIL;
-	char	   *copy = pstrdup(spec);
+	const char *s = *spec ? spec : NULL,
+			   *part;
 	StringInfoData joined;
-	int			n = 0;
+	int			n = 0,
+				len;
 
 	initStringInfo(&joined);
-	for (char *tok = strtok(copy, ","); tok; tok = strtok(NULL, ","))
-		parts = lappend(parts, tok);
+	while (sift_fields_next(&s, &part, &len))
+		parts = lappend(parts, pnstrdup(part, len));
 	*names = palloc(Max(list_length(parts), 1) * sizeof(char *));
 	*weights = palloc(Max(list_length(parts), 1) * sizeof(double));
 	foreach_ptr(char, tok, parts)
@@ -108,6 +110,9 @@ parse_weights(const char *spec, char ***names, double **weights)
 		for (end = tok + strlen(tok); end > tok && (end[-1] == ' ' || end[-1] == '\t'); end--)
 			;
 		*end = '\0';
+		if (*tok == '\0')
+			ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("empty field in \"%s\"", spec),
+							errhint("Write the fields with their weights: \"title^3, body\".")));
 		(*names)[n] = tok;
 		(*weights)[n++] = w;
 		appendStringInfo(&joined, "%s%s", joined.len ? "," : "", tok);

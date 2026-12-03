@@ -15,14 +15,13 @@
 static bool
 field_taken(const char *names, const char *name, int len)
 {
-	for (const char *s = names; *s;)
-	{
-		const char *e = strchr(s, ',') ? strchr(s, ',') : s + strlen(s);
+	const char *s = *names ? names : NULL,
+			   *field;
+	int			flen;
 
-		if (e - s == len && strncmp(s, name, len) == 0)
+	while (sift_fields_next(&s, &field, &flen))
+		if (flen == len && strncmp(field, name, len) == 0)
 			return true;
-		s = *e ? e + 1 : e;
-	}
 	return false;
 }
 
@@ -71,11 +70,12 @@ add_field_name(StringInfo names, const char *attname, int k)
 static const char *
 key_fields(Relation index, const char *explicit, StringInfo names)
 {
-	int			nkey = IndexRelationGetNumberOfKeyAttributes(index);
-	int			nnamed = *explicit ? 1 : 0;
+	int			nkey = IndexRelationGetNumberOfKeyAttributes(index),
+				nnamed = 0,
+				len;
 
-	for (const char *c = explicit; *c; c++)
-		nnamed += *c == ',';
+	for (const char *s = *explicit ? explicit : NULL, *name; sift_fields_next(&s, &name, &len);)
+		nnamed++;
 	if (nnamed > 0)
 	{
 		if (nnamed != nkey)

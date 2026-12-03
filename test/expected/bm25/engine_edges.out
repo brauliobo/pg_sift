@@ -1,6 +1,7 @@
 -- Edges of the BM25 engine that the index and a scan of the heap must answer alike: field names with a trailing comma, words over a term in a
 -- field, prefixes between the start a long term keeps and the term cap, a keyed search under a volatile qual, the BM25 parameters of the index in
--- the Sift BM25 Score Scan, a ranked search of many terms, and the quals of another table a policy guards.
+-- the Sift BM25 Score Scan, a ranked search of many terms, the quals of another table a policy or a security barrier view guards, wide prefixes
+-- longer than a term, the matches of a policy in the Score Scan and phrases of long words of a field.
 SET client_min_messages = warning;
 -- an empty field name, a trailing comma's, names no section
 CREATE TABLE ee (id int PRIMARY KEY, name text, city text);
@@ -160,8 +161,118 @@ SELECT es_pushed($$SELECT s.id FROM es s JOIN es_dim d USING (key) WHERE s.body 
 
 RESET client_min_messages;
 RESET ROLE;
+-- a security barrier view over a join keeps a leaky qual out of the search: its barrier is a qual of the join, not of the table the qual reads
+CREATE TABLE ev_dim (key int PRIMARY KEY, tag text);
+INSERT INTO ev_dim SELECT i, 't' || i FROM generate_series(0, 99) i;
+CREATE TABLE ev_own (key int PRIMARY KEY, owner text);
+INSERT INTO ev_own SELECT i, CASE WHEN i % 2 = 0 THEN 'other' ELSE current_user END FROM generate_series(0, 99) i;
+VACUUM ANALYZE ev_dim;
+VACUUM ANALYZE ev_own;
+CREATE VIEW ev_v WITH (security_barrier) AS SELECT d.key, d.tag FROM ev_dim d JOIN ev_own o ON o.key = d.key AND o.owner = current_user;
+SET client_min_messages = notice;
+SELECT es_pushed($$SELECT s.id FROM es s JOIN ev_v v USING (key) WHERE s.body @@> 'common' AND es_leak(v.tag)
+	ORDER BY sift.score(s.ctid) DESC LIMIT 5$$) IS FALSE AS view_leaky_kept_out;
+ view_leaky_kept_out 
+---------------------
+ t
+(1 row)
+
+SELECT count(*) AS view_leaky_rows FROM (SELECT s.id FROM es s JOIN ev_v v USING (key) WHERE s.body @@> 'common' AND es_leak(v.tag)
+	ORDER BY sift.score(s.ctid) DESC LIMIT 5) x;
+ view_leaky_rows 
+-----------------
+               5
+(1 row)
+
+RESET client_min_messages;
+-- a prefix longer than a term goes wide as any other (a name too long for the cache of unions is not cached), and ** after it is the same prefix
+CREATE TABLE ew (id int PRIMARY KEY, body text);
+INSERT INTO ew SELECT i, repeat('a', 300) || 'b' || i FROM generate_series(1, 60) i;
+INSERT INTO ew VALUES (100, repeat('a', 280)), (101, 'other');
+CREATE INDEX ew_idx ON ew USING sift (body);
+VACUUM ANALYZE ew;
+CREATE TABLE ew_q (label text, q text);
+INSERT INTO ew_q VALUES ('prefix', repeat('a', 300) || '*'), ('double star', repeat('a', 300) || '**'), ('long prefix', repeat('a', 1000) || '*');
+SET sift.max_expansions = 4;
+SELECT label, (SELECT count(*) FROM ew WHERE body @@> q) AS matched,
+	(SELECT count(*) FROM (SELECT id FROM ew WHERE body @@> q ORDER BY sift.score(ctid) DESC LIMIT 5) r) AS ranked FROM ew_q ORDER BY label;
+    label    | matched | ranked 
+-------------+---------+--------
+ double star |      61 |      5
+ long prefix |      61 |      5
+ prefix      |      61 |      5
+(3 rows)
+
+SET sift.enable_scan = off;
+SET enable_bitmapscan = off;
+SELECT label, (SELECT count(*) FROM ew WHERE body @@> q) AS heap_matched FROM ew_q ORDER BY label;
+    label    | heap_matched 
+-------------+--------------
+ double star |           61
+ long prefix |           61
+ prefix      |           61
+(3 rows)
+
+RESET sift.enable_scan;
+RESET enable_bitmapscan;
+RESET sift.max_expansions;
+-- the Score Scan scores the match of a policy, as it filters by it
+CREATE TABLE er (id int PRIMARY KEY, body text);
+INSERT INTO er SELECT i, repeat('fox ', 1 + i % 3) || 'w' || i FROM generate_series(1, 50) i;
+CREATE INDEX er_idx ON er USING sift (body);
+VACUUM ANALYZE er;
+GRANT SELECT ON er TO ee_bob;
+ALTER TABLE er ENABLE ROW LEVEL SECURITY;
+CREATE POLICY foxes ON er USING (body @@> 'fox' AND id <= 30);
+SET sift.enable_scan = off;
+SET ROLE ee_bob;
+SELECT count(*) AS policy_rows, bool_and(sift.score(ctid) > 0) AS policy_scored FROM er;
+ policy_rows | policy_scored 
+-------------+---------------
+          30 | t
+(1 row)
+
+RESET ROLE;
+RESET sift.enable_scan;
+-- a phrase of a word of a field over a term scores in the Score Scan as a phrase of short words does
+CREATE TABLE ef (id int PRIMARY KEY, name text, city text);
+CREATE INDEX ef_idx ON ef USING sift ((name || chr(29) || city)) WITH (fields = 'name,city');
+INSERT INTO ef VALUES (1, repeat('q', 255) || ' bb', 'lima'), (2, 'pp bb', 'lima'), (3, repeat('x', 240) || repeat('y', 15), 'paris'),
+	(4, repeat('x', 235) || repeat('z', 20), 'rome'), (5, repeat('x', 240), 'oslo');
+VACUUM ANALYZE ef;
+SET sift.enable_scan = off;
+SET enable_bitmapscan = off;
+SELECT (SELECT sift.score(ctid) FROM ef WHERE (name || chr(29) || city) @@> format('name:"%s bb"', repeat('q', 255)))
+	= (SELECT sift.score(ctid) FROM ef WHERE (name || chr(29) || city) @@> 'name:"pp bb"') AS long_phrase_scored;
+ long_phrase_scored 
+--------------------
+ t
+(1 row)
+
+SELECT array_agg(id ORDER BY id) AS heap_field_prefix FROM ef WHERE (name || chr(29) || city) @@> format('name:%s*', repeat('x', 240));
+ heap_field_prefix 
+-------------------
+ {3,4,5}
+(1 row)
+
+RESET sift.enable_scan;
+RESET enable_bitmapscan;
+SELECT array_agg(id ORDER BY id) AS field_prefix FROM ef WHERE (name || chr(29) || city) @@> format('name:%s*', repeat('x', 240));
+ field_prefix 
+--------------
+ {3,4,5}
+(1 row)
+
+-- an empty field of sift.field_query is an error, a trailing one too
+SELECT sift.field_query('alpha', 'name^3, ');
+ERROR:  empty field in "name^3, "
+HINT:  Write the fields with their weights: "title^3, body".
+SELECT sift.field_query('alpha', 'name,,city');
+ERROR:  empty field in "name,,city"
+HINT:  Write the fields with their weights: "title^3, body".
 REVOKE USAGE ON SCHEMA sift FROM ee_bob;
-DROP TABLE ee, ee_q, ep, ek, eb, em, es, es_dim;
+DROP VIEW ev_v;
+DROP TABLE ee, ee_q, ep, ek, eb, em, es, es_dim, ev_dim, ev_own, ew, ew_q, er, ef;
 DROP SEQUENCE ek_seq;
 DROP FUNCTION ee_ids(text), ek_flip(), es_leak(text), es_pushed(text);
 DROP ROLE ee_bob;

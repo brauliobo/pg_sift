@@ -374,7 +374,7 @@ sift_term_encode_field(char *dst, int field, const char *word, int n)
 		memcpy(dst + 1, word, n);
 		return 1 + n;
 	}
-	return 1 + term_hashed((const uint8 *) word, n, SIFT_TERM_HEAD - 1, dst + 1);
+	return 1 + term_hashed((const uint8 *) word, n, SIFT_TERM_HEAD - 1, GetDatabaseEncoding() == PG_UTF8, dst + 1);
 }
 
 /* Counts the field term of the word the bag holds at index t; its bag index */

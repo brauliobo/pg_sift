@@ -13,6 +13,7 @@ LIB_bm25/doc            = $(LIB_bm25/analyze_huge)
 LIB_bm25/field_terms    = $(LIB_bm25/analyze_huge)
 LIB_bm25/doc_interrupts = $(LIB_bm25/analyze_huge)
 LIB_bm25/bitmap_seek_lim = $(BITMAP_KERNELS) bm25/blob.c core/cpu.c
+LIB_bm25/field_names    = bm25/analyze/config.c
 LIB_bm25/eval_safety    = bm25/bitmap/bitmap.c bm25/blob.c bm25/bitmap/scalar.c bm25/bitmap/avx2.c bm25/bitmap/avx512.c bm25/bitmap/neon.c core/cpu.c
 LIB_bm25/par_collect    = core/par/topk.c
 LIB_bm25/par_units_spill = core/par/topk.c

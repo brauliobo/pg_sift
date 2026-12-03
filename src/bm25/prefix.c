@@ -729,7 +729,7 @@ typedef struct CacheKey
 	uint16		keylen;
 	bool		scoring;
 	uint8		min_bound;		/* the union leaves the terms with a smaller bound out: 0 is the union of all of them */
-	char		key[SIFT_MAX_TERM_BYTES + 2];
+	char		key[SIFT_PREFIX_KEY_MAX];
 } CacheKey;
 
 typedef struct CacheEnt
@@ -941,7 +941,7 @@ const uint8 *
 sift_prefix_union(SiftSegment *seg, SiftTermMatcher *m, const char *key, int keylen, const SiftScoreRef *ref,
 				  bool scoring, int min_bound, MemoryContext mcxt, SiftTermInfo *info, uint8 *left_out, bool *pinned)
 {
-	bool		cached = key != NULL && sift_backend_cache_kb > 0;
+	bool		cached = key != NULL && keylen <= SIFT_PREFIX_KEY_MAX && sift_backend_cache_kb > 0;
 	const uint8 *blob;
 	uint8		left = 0;
 
