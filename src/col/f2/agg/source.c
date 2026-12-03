@@ -449,7 +449,11 @@ src_close(SiftAggSource *base)
 static int
 leaf_of(const SiftF2Store *st, AttrNumber attno)
 {
-	SIFT_INVARIANT(attno >= 1 && attno <= st->natts && sift_f2_store_attr_leaves(st, attno) == 1, "attribute %d of relation %u has no single leaf", attno, st->relid);
+	const int	n = attno >= 1 && attno <= st->natts ? sift_f2_store_attr_leaves(st, attno) : 0;
+
+	/* A sift_table with declared JSONB paths keeps the raw document in att_first[attno] followed by path leaves. */
+	SIFT_INVARIANT(st->host->host_kind != SIFT_F2_HOST_INDEX ? n >= 1 : n == 1,
+				   "attribute %d of relation %u has no single leaf", attno, st->relid);
 	return st->att_first[attno];
 }
 
