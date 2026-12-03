@@ -1,19 +1,9 @@
 /*
- * col/leafshm.c - the statistics of an index, shared by the backends of a server.
+ * col/leafshm.c - sharded leaf statistics cache shared by all backends (col/leafshm.h).
  *
- * A backend that plans a statement over a sift_col index for the first time reads the zones of all its units, leaf by leaf (about 36 bytes a unit and
- * leaf, 10,000 units of six leaves: 9 ms and 2,500 buffers; the planning of an index of 63,000 units and some forty leaves is the 100 to 800 ms of a new
- * connection), to fold them into one record for each leaf and a sample of the unit zones (col/am/am.c leaf_cache_entry). The records depend on the segments
- * and the options of the index only, so the first backend that has them keeps them here, under the file of the index and a stamp of its segments (their
- * generations and formats) and options, and the others read them: 0.2 ms of copying. A merge, a rewrite or a REINDEX moves the stamp, and the next backend
- * to plan makes the records again.
- *
- * The table is a ring of bytes (sift.shared_cache_kb, the DSM registry: nothing is allocated at postmaster start) and a directory of LSHM_DIR entries. A
- * writer takes its place in the ring and clears the entries it covers under the write lock, copies outside of it and enters the directory when done; a place another
- * writer still copies into is not taken (that record is not kept), so no two copies overlap. A record carries a checksum, so a reader that copied bytes a writer was
- * overwriting (a ring that wrapped) finds out and plans as if there were no record.
- * Readers take no lock and write nothing shared but their own counters: they copy the bucket of the index between two reads of the sequence number of its stripe,
- * which a writer makes odd while it changes an entry of the stripe, and read again when it moved (a reader that finds it odd waits for the write lock).
+ * Uses up to LSHM_RING_SHARDS (16) independent lock-striped ring shards and an O(1)
+ * intrusive doubly-linked ring list ordered by (wrap_gen, off) — eliminating the global
+ * write_lock bottleneck and O(N) memmove on every write/eviction.
  */
 #include "postgres.h"
 
@@ -27,27 +17,25 @@
 #include "col/dsmreg.h"
 #include "col/leafshm.h"
 
-/* a place for each index of a partitioned table of a few thousand partitions to keep its record, in buckets of LSHM_WAYS: a lookup scans the bucket of the index */
-#define LSHM_DIR		4096
-#define LSHM_WAYS		8
-#define LSHM_STRIPES	64
-#define LSHM_COUNTS		32
-#define LSHM_FLIGHTS	16
-/* a record read this many writes ago is read again as new: the oldest entry of a bucket goes when it is full, so a hit writes the tick of its entry once in a while */
-#define LSHM_TICK_LAG	64
-#define LSHM_MAGIC		0x4C534831
-/* the name carries the layout, as for the shared verdicts */
-#define LSHM_NAME		"sift_col_leaf_stats_7"
-#define LSHM_TRANCHE	"SiftLeafShm"
-
+#define LSHM_DIR			4096
+#define LSHM_WAYS			8
+#define LSHM_NBUCKETS		(LSHM_DIR / LSHM_WAYS)
+#define LSHM_RING_SHARDS	16
+#define LSHM_STRIPES		64
+#define LSHM_COUNTS			32
+#define LSHM_FLIGHTS		16
+#define LSHM_TICK_LAG		64
+#define LSHM_MAGIC			0x4C534832
+#define LSHM_NAME			"sift_col_leaf_stats_7"
+#define LSHM_TRANCHE		"SiftLeafShm"
 
 typedef struct LshmEnt
 {
-	/* MEM[MEM-SHM-15]: DSM leaf stats dir entry (48 B, was 56; 4096 entries: -32 KB) */
+	/* MEM[MEM-SHM-15]: DSM leaf stats dir entry (48 B) */
 	uint64		stamp;
 	Size		off,
 				len;
-	pg_atomic_uint64 tick;		/* oldest goes when the directory is full */
+	pg_atomic_uint64 tick;
 	RelFileNumber rel;
 	Oid			db;
 	LshmKind	kind;
@@ -56,7 +44,6 @@ typedef struct LshmEnt
 }			LshmEnt;
 StaticAssertDecl(sizeof(LshmEnt) == 48, "LshmEnt is 48 bytes");
 
-/* a place of the ring a writer copies its record into outside of the write lock (len 0: none) */
 typedef struct LshmFlight
 {
 	Size		off,
@@ -65,55 +52,87 @@ typedef struct LshmFlight
 
 typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) LshmStripe
 {
-	pg_atomic_uint32 seq;		/* odd while a writer changes an entry of the buckets of the stripe */
+	pg_atomic_uint32 seq;
 } LshmStripe;
 
 typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) LshmCount
 {
-	pg_atomic_uint64 hits,		/* reads of a record that found it, and that did not: since the table was made (sift.shared_memory) */
+	pg_atomic_uint64 hits,
 				misses;
 } LshmCount;
 
-typedef struct Lshm
+typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) LshmShard
 {
-	LWLockPadded write_lock;	/* the writers: the ring, the order of its records, the entries of the directory */
-	int			tranche;
+	LWLockPadded write_lock;
+	Size		base;
 	Size		size;
 	Size		head;
-	Size		used_bytes;		/* of the records of the directory */
-	pg_atomic_uint64 tick;		/* the writes so far */
-	int			nord;
-	int16		ord[LSHM_DIR];	/* the used entries by the place of their record: no two overlap */
-	LshmFlight	flight[LSHM_FLIGHTS];	/* the places the writers copy into now: no two overlap */
+	Size		used_bytes;
+	uint64		wrap_gen;
+	int16		list_head;		/* oldest entry in shard ring (-1: empty) */
+	int16		list_tail;		/* newest entry in shard ring (-1: empty) */
+	LshmFlight	flight[LSHM_FLIGHTS];
+} LshmShard;
+
+typedef struct LshmRingLink
+{
+	int16		prev;
+	int16		next;
+	bool		linked;
+	uint64		gen;
+} LshmRingLink;
+
+typedef struct Lshm
+{
+	int			tranche;
+	int			nshards;		/* 1..LSHM_RING_SHARDS (power of two) */
+	Size		size;
+	pg_atomic_uint64 tick;
+	LshmShard	shard[LSHM_RING_SHARDS];
 	LshmStripe	stripe[LSHM_STRIPES] pg_attribute_aligned(PG_CACHE_LINE_SIZE);
-	LshmCount	count[LSHM_COUNTS];	/* by the process number of the reader: no counter is a line of another reader */
+	LshmCount	count[LSHM_COUNTS];
+	LshmRingLink link[LSHM_DIR];
 	LshmEnt		dir[LSHM_DIR] pg_attribute_aligned(PG_CACHE_LINE_SIZE);
 	char		data[FLEXIBLE_ARRAY_MEMBER];
 }			Lshm;
 
-/*
- * A record of the leaves: the header, ncols leaf records, then for each leaf with a sample its column number and the lo and hi arrays. A record of the
- * pre-aggregate counts: the header and the counts. An index has one of each: the counts cost reads of the sections of the units and only the planner of an
- * aggregate asks for them
- */
 typedef struct LshmHdr
 {
 	uint32		magic;
-	pg_crc32c	crc;			/* of everything after the header */
+	pg_crc32c	crc;
 	uint32		ncols;
-	uint32		nsamples;		/* leaves with arrays */
-	uint32		zn;				/* units sampled */
+	uint32		nsamples;
+	uint32		zn;
 	uint32		kind;
 	uint64		zunits;
 	uint64		zstride;
 }			LshmHdr;
 
 static Lshm *lshm;
+static bool lshm_failed;
+
+static int
+lshm_bucket_idx(RelFileNumber rel)
+{
+	return (int) ((rel * UINT32_C(2654435761)) % LSHM_NBUCKETS);
+}
 
 static int
 lshm_bucket(RelFileNumber rel)
 {
-	return (int) ((rel * UINT32_C(2654435761)) % (LSHM_DIR / LSHM_WAYS)) * LSHM_WAYS;
+	return lshm_bucket_idx(rel) * LSHM_WAYS;
+}
+
+static inline int
+lshm_shard_idx(const Lshm *s, RelFileNumber rel)
+{
+	return lshm_bucket_idx(rel) & (s->nshards - 1);
+}
+
+static inline int
+lshm_shard_of_slot(const Lshm *s, int slot)
+{
+	return (slot / LSHM_WAYS) & (s->nshards - 1);
 }
 
 static pg_atomic_uint32 *
@@ -128,18 +147,42 @@ lshm_count(Lshm *s)
 	return &s->count[MyProcNumber & (LSHM_COUNTS - 1)];
 }
 
-static bool lshm_failed;
+static int
+lshm_shard_count(Size bytes)
+{
+	int			n = 1;
+
+	/* Keep >= 64 KB per ring shard so large multi-column zone records fit cleanly */
+	while (n < LSHM_RING_SHARDS && bytes >= (Size) (n * 2) * (64 * 1024))
+		n <<= 1;
+	return n;
+}
 
 static void
 lshm_init(SIFT_DSM_INIT_ARGS)
 {
 	Lshm	   *s = ptr;
+	Size		total = sift_shm_pool_bytes(SIFT_SHM_COL_LEAF);
+	int			ns = lshm_shard_count(total);
+	Size		per_shard = total / (Size) ns;
 
 	memset(s, 0, offsetof(Lshm, data));
 	s->tranche = sift_tranche_new(LSHM_TRANCHE);
-	LWLockInitialize(&s->write_lock.lock, s->tranche);
-	s->size = sift_shm_pool_bytes(SIFT_SHM_COL_LEAF);
+	s->nshards = ns;
+	s->size = total;
 	pg_atomic_init_u64(&s->tick, 0);
+	for (int i = 0; i < LSHM_RING_SHARDS; i++)
+	{
+		LshmShard  *sh = &s->shard[i];
+
+		LWLockInitialize(&sh->write_lock.lock, s->tranche);
+		sh->base = i < ns ? (Size) i * per_shard : 0;
+		sh->size = i < ns ? per_shard : 0;
+		sh->head = sh->base;
+		sh->wrap_gen = 1;
+		sh->list_head = -1;
+		sh->list_tail = -1;
+	}
 	for (int i = 0; i < LSHM_STRIPES; i++)
 		pg_atomic_init_u32(&s->stripe[i].seq, 0);
 	for (int i = 0; i < LSHM_COUNTS; i++)
@@ -148,7 +191,12 @@ lshm_init(SIFT_DSM_INIT_ARGS)
 		pg_atomic_init_u64(&s->count[i].misses, 0);
 	}
 	for (int i = 0; i < LSHM_DIR; i++)
+	{
 		pg_atomic_init_u64(&s->dir[i].tick, 0);
+		s->link[i].prev = -1;
+		s->link[i].next = -1;
+		s->link[i].linked = false;
+	}
 }
 
 static Lshm *
@@ -193,11 +241,11 @@ typedef struct LshmHit
 				len;
 } LshmHit;
 
-/* the entry of the bucket of the index that holds its record of the kind (under the stamp, when there is one), as no writer was changing it; false: none */
 static bool
 lshm_find(Lshm *s, RelFileNumber rel, bool scope, LshmKind kind, const uint64 *stamp, LshmHit *hit)
 {
 	const int	first = lshm_bucket(rel);
+	const int	sh_idx = lshm_shard_idx(s, rel);
 	pg_atomic_uint32 *seq = lshm_seq(s, first);
 
 	for (;;)
@@ -207,8 +255,8 @@ lshm_find(Lshm *s, RelFileNumber rel, bool scope, LshmKind kind, const uint64 *s
 
 		if (before & 1)
 		{
-			LWLockAcquire(&s->write_lock.lock, LW_SHARED);
-			LWLockRelease(&s->write_lock.lock);
+			LWLockAcquire(&s->shard[sh_idx].write_lock.lock, LW_SHARED);
+			LWLockRelease(&s->shard[sh_idx].write_lock.lock);
 			continue;
 		}
 		pg_read_barrier();
@@ -218,7 +266,7 @@ lshm_find(Lshm *s, RelFileNumber rel, bool scope, LshmKind kind, const uint64 *s
 
 			if (e->used && e->rel == rel && e->db == MyDatabaseId && e->scope == scope && e->kind == kind && (stamp == NULL || e->stamp == *stamp))
 			{
-				*hit = (LshmHit) {.slot = i, .stamp = e->stamp, .off = e->off, .len = e->len};
+				*hit = (LshmHit) {.slot = i,.stamp = e->stamp,.off = e->off,.len = e->len};
 				found = true;
 			}
 		}
@@ -228,7 +276,6 @@ lshm_find(Lshm *s, RelFileNumber rel, bool scope, LshmKind kind, const uint64 *s
 	}
 }
 
-/* the entry was read: when its tick is old it is made new, so that the oldest of a full bucket is one that nobody reads */
 static void
 lshm_touch(Lshm *s, int slot)
 {
@@ -250,7 +297,6 @@ sift_col_leafshm_peek(RelFileNumber rel, bool scope, LshmKind kind, uint64 *stam
 	return true;
 }
 
-/* a copy of the record the ring holds for the index under the stamp, NULL: none */
 static char *
 lshm_copy(RelFileNumber rel, bool scope, LshmKind kind, uint64 stamp, Size *len)
 {
@@ -274,7 +320,6 @@ lshm_copy(RelFileNumber rel, bool scope, LshmKind kind, uint64 stamp, Size *len)
 	return rec;
 }
 
-/* is rec whole: the magic, the kind, the size the header says and the checksum */
 static bool
 record_whole(const char *rec, Size len, LshmKind kind, const LshmHdr *h)
 {
@@ -345,18 +390,6 @@ sift_col_leafshm_pre_read(RelFileNumber rel, bool scope, uint64 stamp, SiftColPr
 	return whole;
 }
 
-/* The first entry of the index whose record ends after at: those a record at [at, at + len) covers follow it while they begin before at + len */
-static int
-ord_first(const Lshm *s, Size at)
-{
-	int			lo = 0,
-				hi = s->nord;
-
-	SIFT_BISECT(int, m, lo, hi, s->dir[s->ord[m]].off + s->dir[s->ord[m]].len <= at);
-	return lo;
-}
-
-/* a change of an entry of the directory, between the two moves of the sequence number of its stripe: the readers that copy the bucket meanwhile read it again */
 static void
 lshm_change_begin(Lshm *s, int slot)
 {
@@ -375,47 +408,82 @@ lshm_change_end(Lshm *s, int slot)
 	pg_atomic_write_u32(seq, pg_atomic_read_u32(seq) + 1);
 }
 
-/* the entry leaves the directory; the order of the ring is the caller's */
 static void
-lshm_drop(Lshm *s, int slot)
+lshm_unlink(Lshm *s, LshmShard *sh, int slot)
+{
+	LshmRingLink *lk = &s->link[slot];
+
+	if (!lk->linked)
+		return;
+	if (lk->prev >= 0)
+		s->link[lk->prev].next = lk->next;
+	else
+		sh->list_head = lk->next;
+	if (lk->next >= 0)
+		s->link[lk->next].prev = lk->prev;
+	else
+		sh->list_tail = lk->prev;
+	lk->prev = lk->next = -1;
+	lk->linked = false;
+}
+
+static void
+lshm_link_tail(Lshm *s, LshmShard *sh, int slot, uint64 gen)
+{
+	LshmRingLink *lk = &s->link[slot];
+
+	Assert(!lk->linked);
+	lk->gen = gen;
+	lk->prev = sh->list_tail;
+	lk->next = -1;
+	lk->linked = true;
+	if (sh->list_tail >= 0)
+		s->link[sh->list_tail].next = (int16) slot;
+	else
+		sh->list_head = (int16) slot;
+	sh->list_tail = (int16) slot;
+}
+
+static void
+lshm_free(Lshm *s, LshmShard *sh, int slot)
 {
 	LshmEnt    *e = &s->dir[slot];
 
 	lshm_change_begin(s, slot);
 	e->used = false;
 	lshm_change_end(s, slot);
-	s->used_bytes -= e->len;
+	sh->used_bytes -= e->len;
+	lshm_unlink(s, sh, slot);
 }
 
-static void
-lshm_free(Lshm *s, int slot)
-{
-	int			i = ord_first(s, s->dir[slot].off);
-
-	SIFT_INVARIANT(i < s->nord && s->ord[i] == slot, "a record of the shared statistics is not in the order of the ring");
-	lshm_drop(s, slot);
-	memmove(s->ord + i, s->ord + i + 1, (s->nord-- - i - 1) * sizeof(int16));
-}
-
-/* the records that [off, off + len) covers are evicted, and leave the order of the ring in one move: the number of them */
 static int
-lshm_evict_range(Lshm *s, Size off, Size len)
+lshm_evict_range(Lshm *s, LshmShard *sh, Size off, Size len, uint64 gen)
 {
-	int			first = ord_first(s, off),
-				end = first;
+	int			evicted = 0;
 
-	while (end < s->nord && s->dir[s->ord[end]].off < off + len)
-		lshm_drop(s, s->ord[end++]);
-	memmove(s->ord + first, s->ord + end, (s->nord - end) * sizeof(int16));
-	s->nord -= end - first;
-	return end - first;
+	for (int cur = sh->list_head; cur >= 0;)
+	{
+		int			nxt = s->link[cur].next;
+		LshmEnt    *e = &s->dir[cur];
+
+		if (s->link[cur].gen == gen)
+			break;
+		if (s->link[cur].gen + 1 == gen && e->off >= off + len)
+			break;
+		if (e->off < off + len && off < e->off + e->len)
+		{
+			lshm_free(s, sh, cur);
+			evicted++;
+		}
+		cur = nxt;
+	}
+	return evicted;
 }
 
 static void
-lshm_enter(Lshm *s, int slot, const LshmEnt *e)
+lshm_enter(Lshm *s, LshmShard *sh, int slot, const LshmEnt *e, uint64 gen)
 {
 	LshmEnt    *d = &s->dir[slot];
-	int			i;
 
 	lshm_change_begin(s, slot);
 	d->stamp = e->stamp;
@@ -428,107 +496,112 @@ lshm_enter(Lshm *s, int slot, const LshmEnt *e)
 	d->used = true;
 	pg_atomic_write_u64(&d->tick, pg_atomic_read_u64(&s->tick));
 	lshm_change_end(s, slot);
-	i = ord_first(s, e->off);
-	memmove(s->ord + i + 1, s->ord + i, (s->nord++ - i) * sizeof(int16));
-	s->ord[i] = (int16) slot;
-	s->used_bytes += e->len;
+	lshm_link_tail(s, sh, slot, gen);
+	sh->used_bytes += e->len;
 }
 
-/* the records of the index and kind older than the stamp leave the directory: whether one of a newer stamp stays */
 static bool
-lshm_clear_older(Lshm *s, RelFileNumber rel, bool scope, LshmKind kind, uint64 stamp)
+lshm_clear_older(Lshm *s, LshmShard *sh, RelFileNumber rel, bool scope, LshmKind kind, uint64 stamp)
 {
 	bool		newer = false;
+	int			first = lshm_bucket(rel);
 
-	for (int i = lshm_bucket(rel); i < lshm_bucket(rel) + LSHM_WAYS; i++)
+	for (int i = first; i < first + LSHM_WAYS; i++)
 		if (s->dir[i].used && s->dir[i].rel == rel && s->dir[i].db == MyDatabaseId && s->dir[i].scope == scope && s->dir[i].kind == kind)
 		{
 			if (s->dir[i].stamp > stamp)
 				newer = true;
 			else
-				lshm_free(s, i);
+				lshm_free(s, sh, i);
 		}
 	return newer;
 }
 
-/* a free place in the bucket of the index, the oldest of the bucket if all are taken */
 static int
 lshm_place(Lshm *s, RelFileNumber rel)
 {
-	int			slot = lshm_bucket(rel);
+	int			first = lshm_bucket(rel);
+	int			slot = first;
 
-	for (int i = slot; i < lshm_bucket(rel) + LSHM_WAYS; i++)
+	for (int i = first; i < first + LSHM_WAYS; i++)
 		if (!s->dir[i].used || (s->dir[slot].used && pg_atomic_read_u64(&s->dir[i].tick) < pg_atomic_read_u64(&s->dir[slot].tick)))
 			slot = i;
 	return slot;
 }
 
-/* a place of the ring that no other writer copies into, held for the copy: -1 where one does or every flight is taken (the record is not kept) */
 static int
-lshm_fly(Lshm *s, Size off, Size len)
+lshm_fly(LshmShard *sh, Size off, Size len)
 {
-	int			free = -1;
+	int			free_idx = -1;
 
 	for (int i = 0; i < LSHM_FLIGHTS; i++)
 	{
-		const LshmFlight *f = &s->flight[i];
+		const LshmFlight *f = &sh->flight[i];
 
 		if (f->len == 0)
-			free = free < 0 ? i : free;
+			free_idx = free_idx < 0 ? i : free_idx;
 		else if (f->off < off + len && off < f->off + f->len)
 			return -1;
 	}
-	if (free >= 0)
-		s->flight[free] = (LshmFlight) {.off = off,.len = len};
-	return free;
+	if (free_idx >= 0)
+		sh->flight[free_idx] = (LshmFlight) {.off = off,.len = len};
+	return free_idx;
 }
 
-/*
- * enters rec (its header not yet filled in) into the ring as the record of the index under the stamp; it replaces the older record of the same kind and those it overlaps.
- * A writer that entered the directory while this one copied its record took the place this one chose or holds a record of the index as well: the directory is looked at again before the entry
- * goes in, and a record of a newer stamp stays in place of this one. Nothing that can fail runs while the flight is held (the copy is a memcpy): a backend that errors or exits gives back no place
- */
 static void
 lshm_put(RelFileNumber rel, bool scope, uint64 stamp, char *rec, Size len, LshmHdr h)
 {
 	Lshm	   *s = lshm_get();
-	Size		off;
+	LshmShard  *sh;
+	Size		off,
+				end_lim;
+	uint64		gen;
+	bool		wrapped;
 	int			slot,
 				flight,
 				evicted;
 
-	if (s == NULL || len > s->size)
+	if (s == NULL)
+		return;
+	sh = &s->shard[lshm_shard_idx(s, rel)];
+	if (len > sh->size)
 		return;
 	h.magic = LSHM_MAGIC;
 	h.crc = record_crc(rec, len);
 	memcpy(rec, &h, sizeof(h));
 
-	LWLockAcquire(&s->write_lock.lock, LW_EXCLUSIVE);
-	off = s->head + len > s->size ? 0 : s->head;
-	if ((flight = lshm_fly(s, off, len)) < 0)
+	LWLockAcquire(&sh->write_lock.lock, LW_EXCLUSIVE);
+	end_lim = sh->base + sh->size;
+	wrapped = sh->head + len > end_lim;
+	off = wrapped ? sh->base : sh->head;
+	if ((flight = lshm_fly(sh, off, len)) < 0)
 	{
-		LWLockRelease(&s->write_lock.lock);
+		LWLockRelease(&sh->write_lock.lock);
 		return;
 	}
-	s->head = off + len;
-	pg_atomic_write_u64(&s->tick, pg_atomic_read_u64(&s->tick) + 1);
-	/* the record of the same index and kind (an older stamp) is replaced: it is in the bucket of the index; those the new one covers are evicted */
-	(void) lshm_clear_older(s, rel, scope, h.kind, PG_UINT64_MAX);
-	evicted = lshm_evict_range(s, off, len);
+	if (wrapped)
+		sh->wrap_gen++;
+	gen = sh->wrap_gen;
+	sh->head = off + len;
+	pg_atomic_fetch_add_u64(&s->tick, 1);
+	(void) lshm_clear_older(s, sh, rel, scope, h.kind, PG_UINT64_MAX);
+	evicted = lshm_evict_range(s, sh, off, len, gen);
 	evicted += s->dir[lshm_place(s, rel)].used;
-	LWLockRelease(&s->write_lock.lock);
+	LWLockRelease(&sh->write_lock.lock);
+
 	memcpy(s->data + off, rec, len);
-	LWLockAcquire(&s->write_lock.lock, LW_EXCLUSIVE);
-	s->flight[flight].len = 0;
-	(void) lshm_evict_range(s, off, len);
-	if (!lshm_clear_older(s, rel, scope, h.kind, stamp))
+
+	LWLockAcquire(&sh->write_lock.lock, LW_EXCLUSIVE);
+	sh->flight[flight].len = 0;
+	(void) lshm_evict_range(s, sh, off, len, gen);
+	if (!lshm_clear_older(s, sh, rel, scope, h.kind, stamp))
 	{
 		slot = lshm_place(s, rel);
 		if (s->dir[slot].used)
-			lshm_free(s, slot);
-		lshm_enter(s, slot, &(LshmEnt) {.rel = rel, .db = MyDatabaseId, .scope = scope, .kind = h.kind, .stamp = stamp, .off = off, .len = len});
+			lshm_free(s, sh, slot);
+		lshm_enter(s, sh, slot, &(LshmEnt) {.rel = rel,.db = MyDatabaseId,.scope = scope,.kind = h.kind,.stamp = stamp,.off = off,.len = len}, gen);
 	}
-	LWLockRelease(&s->write_lock.lock);
+	LWLockRelease(&sh->write_lock.lock);
 	sift_shm_note_eviction(SIFT_SHM_COL_LEAF, evicted);
 }
 
@@ -559,7 +632,7 @@ sift_col_leafshm_write(RelFileNumber rel, bool scope, uint64 stamp, int ncols, c
 			memcpy(p, zs->hi[c], zs->n * sizeof(int64));
 			p += zs->n * sizeof(int64);
 		}
-	lshm_put(rel, scope, stamp, rec, len, (LshmHdr) {.kind = LSHM_LEAF, .ncols = ncols, .nsamples = nsamples, .zn = zs->n, .zunits = zs->units, .zstride = zs->stride});
+	lshm_put(rel, scope, stamp, rec, len, (LshmHdr) {.kind = LSHM_LEAF,.ncols = ncols,.nsamples = nsamples,.zn = zs->n,.zunits = zs->units,.zstride = zs->stride});
 	pfree(rec);
 }
 
@@ -574,7 +647,6 @@ sift_col_leafshm_pre_write(RelFileNumber rel, bool scope, uint64 stamp, const Si
 	pfree(rec);
 }
 
-/* sift.shared_memory(): the bytes of the records the ring holds and the reads that found one and that did not */
 bool
 sift_col_leafshm_stat(SiftShmStat *st)
 {
@@ -583,9 +655,12 @@ sift_col_leafshm_stat(SiftShmStat *st)
 	if (s == NULL)
 		return false;
 	sift_tranche_register(s->tranche, LSHM_TRANCHE);
-	LWLockAcquire(&s->write_lock.lock, LW_SHARED);
-	st->used += s->used_bytes;
-	LWLockRelease(&s->write_lock.lock);
+	for (int i = 0; i < s->nshards; i++)
+	{
+		LWLockAcquire(&s->shard[i].write_lock.lock, LW_SHARED);
+		st->used += s->shard[i].used_bytes;
+		LWLockRelease(&s->shard[i].write_lock.lock);
+	}
 	st->hits = st->misses = 0;
 	for (int i = 0; i < LSHM_COUNTS; i++)
 	{

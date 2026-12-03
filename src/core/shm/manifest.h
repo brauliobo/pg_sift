@@ -197,6 +197,15 @@ extern const SiftShmManifestSnap *sift_shm_snap_pin(const RelFileLocator *locato
 extern const SiftShmManifestSnap *sift_shm_snap_pin_version(const RelFileLocator *locator, uint64 version);
 extern void sift_shm_snap_unpin(const SiftShmManifestSnap *snap);
 
+/* Cache-lifetime pin (not bound to CurrentResourceOwner; drained automatically on backend exit before dsa_detach) for zero-copy SiftPlanSnapshot reads */
+extern const SiftShmManifestSnap *sift_shm_snap_pin_cache(const RelFileLocator *locator, uint64 version);
+extern void sift_shm_snap_unpin_cache(const SiftShmManifestSnap *snap);
+
+/* Invalidation listener hooks (e.g. unified block_cache invalidation on DROP/REINDEX/DROP DATABASE without circular link deps) */
+typedef void (*SiftShmInvalidateRelFn) (const RelFileLocator *locator);
+typedef void (*SiftShmInvalidateDbFn) (Oid db);
+extern void sift_shm_manifest_register_invalidator(SiftShmInvalidateRelFn on_rel, SiftShmInvalidateDbFn on_db);
+
 /* The partition entries, the scope entries and the lists of a pinned snapshot, as addresses of this backend */
 extern const void *sift_shm_snap_part_entries(const SiftShmManifestSnap *snap);
 extern const void *sift_shm_snap_scopes(const SiftShmManifestSnap *snap);

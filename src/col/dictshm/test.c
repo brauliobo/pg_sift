@@ -59,29 +59,35 @@ sift_test_col_dict_shared_open(PG_FUNCTION_ARGS)
 
 PG_FUNCTION_INFO_V1(sift_test_col_dict_shared_stale);
 
-/* What is wrong with the index of places of the ring (NULL when nothing): by place, no overlap, each entry once, every entry that holds a place in it, the live ones within the ring */
+/* What is wrong with the per-shard ring lists (NULL when nothing): each live entry linked in its shard, no duplicates, live <= ring */
 static const char *
 ring_problem(Dshm *s)
 {
 	bool		held[DSHM_MAX_BUCKETS * DSHM_WAYS] = {false};
-	Size		live = 0,
-				end = 0;
+	DshmRingLink *links = dshm_links(s);
+	Size		live = 0;
 
-	for (int i = 0; i < s->nord; i++)
+	for (int sh_idx = 0; sh_idx < s->nshards; sh_idx++)
 	{
-		const DshmEnt *e = &s->dir[dshm_order(s)[i]];
+		DshmRingShard *sh = &s->shard[sh_idx];
+		int			prev = -1;
 
-		if (held[dshm_order(s)[i]])
-			return "an entry is in the index of places twice";
-		held[dshm_order(s)[i]] = true;
-		if (e->off < end)
-			return "the index of places is not by place, or two of its entries overlap";
-		end = e->off + e->len;
+		for (int cur = sh->list_head; cur >= 0; cur = links[cur].next)
+		{
+			if (cur >= dshm_entries(s) || held[cur])
+				return "an entry is in the ring list twice";
+			if (links[cur].prev != prev || !links[cur].linked)
+				return "the ring list linkage is broken";
+			held[cur] = true;
+			prev = cur;
+		}
+		if (prev != sh->list_tail)
+			return "the ring list tail does not match";
 	}
 	for (int i = 0; i < dshm_entries(s); i++)
 	{
 		if (s->dir[i].state != E_FREE && !held[i])
-			return "an entry that holds a place is not in the index of places";
+			return "an entry that holds a place is not in the ring list";
 		live += s->dir[i].state == E_LIVE ? s->dir[i].len : 0;
 	}
 	return live > s->size ? "the live records are more than the ring" : NULL;
@@ -103,13 +109,6 @@ stale_dict(char c)
 	return d;
 }
 
-/*
- * sift._test_col_dict_shared_stale(): the two ways a reader could be handed the record of another key. A place that a writer is copying into is not given to a
- * second writer (a ring of 2.5 records refuses the third while two are being copied in), and a directory entry that names a place that holds the record of
- * another key (forged here) is a miss for the reader, which gives its pin back. Returns the first letter of the dictionary the reader of the first key gets,
- * NULL when it gets none. The ring is made small for the test and put back, empty. A record kept past the small ring, in the bucket of the forged entry, is the
- * history of a server: the forged entry takes its slot out of the index of places, which stays right for the tests that follow.
- */
 Datum
 sift_test_col_dict_shared_stale(PG_FUNCTION_ARGS)
 {
@@ -120,10 +119,12 @@ sift_test_col_dict_shared_stale(PG_FUNCTION_ARGS)
 	SiftCDict  *dc = stale_dict('c'),
 			   *got;
 	Size		len = layout(dc->n, dc->nbytes, dc->slots != NULL && ((Size) dc->n + 1) * 2 <= dc->nslots ? F_SLOTS : 0, dc->nslots).total,
-				size,
+				saved_sh_size,
 				off[3];
 	int			flight[3],
-				evicted = 0;
+				evicted = 0,
+				sh_idx;
+	DshmRingShard *sh;
 	int64		records,
 				npins;
 	bool		third,
@@ -134,41 +135,51 @@ sift_test_col_dict_shared_stale(PG_FUNCTION_ARGS)
 
 	if (s == NULL)
 		PG_RETURN_NULL();
-	/* the ring is made at the size of the directory before the test makes the directory believe in a small one */
 	ready = ring_get(s);
 	SIFT_INVARIANT(ready, "the ring of the shared dictionaries is not there");
 	memset(&ka, 0, sizeof(ka));
-	kc = ka;
 	ka.gen = 1;
-	kc.gen = 2;
 	for (kb = ka, kb.gen = 3; bucket(s, &kb) != bucket(s, &ka); kb.gen++)
 		;
-	LWLockAcquire(&s->ring_lock.lock, LW_EXCLUSIVE);
+	for (kc = ka, kc.gen = kb.gen + 1; bucket(s, &kc) != bucket(s, &ka); kc.gen++)
+		;
+	sh_idx = dshm_shard_of_slot(s, (int) (bucket(s, &ka) - s->dir));
+	sh = &s->shard[sh_idx];
+
+	LWLockAcquire(&sh->lock.lock, LW_EXCLUSIVE);
 	for (int i = 0; i < dshm_entries(s); i++)
-		s->dir[i].state = E_FREE;
-	s->head = TYPEALIGN(DSHM_ALIGN, len * 3);
-	LWLockRelease(&s->ring_lock.lock);
+		if (dshm_shard_of_slot(s, i) == sh_idx)
+		{
+			ord_drop(s, i);
+			s->dir[i].state = E_FREE;
+		}
+	sh->head = sh->base + TYPEALIGN(DSHM_ALIGN, len * 3);
+	LWLockRelease(&sh->lock.lock);
 	wrote = sift_dictshm_write(&kb, dc) == SIFT_DICTSHM_KEPT;
 	SIFT_INVARIANT(wrote, "the record of a place past the small ring was not written");
-	LWLockAcquire(&s->ring_lock.lock, LW_EXCLUSIVE);
-	size = s->size;
-	s->size = len * 5 / 2;
-	s->head = 0;
+	LWLockAcquire(&sh->lock.lock, LW_EXCLUSIVE);
+	saved_sh_size = sh->size;
+	sh->size = len * 5 / 2;
+	sh->head = sh->base;
 	for (int i = 0; i < dshm_entries(s); i++)
-		s->dir[i].state = E_FREE;
-	ring_take(s, len, &off[0], &flight[0], &evicted);
-	ring_take(s, len, &off[1], &flight[1], &evicted);
-	third = ring_take(s, len, &off[2], &flight[2], &evicted);
-	s->flight[flight[0]].len = s->flight[flight[1]].len = 0;
-	s->head = 0;
-	LWLockRelease(&s->ring_lock.lock);
+		if (dshm_shard_of_slot(s, i) == sh_idx)
+		{
+			ord_drop(s, i);
+			s->dir[i].state = E_FREE;
+		}
+	ring_take(s, sh_idx, len, &off[0], &flight[0], &evicted);
+	ring_take(s, sh_idx, len, &off[1], &flight[1], &evicted);
+	third = ring_take(s, sh_idx, len, &off[2], &flight[2], &evicted);
+	sh->flight[flight[0]].len = sh->flight[flight[1]].len = 0;
+	sh->head = sh->base;
+	LWLockRelease(&sh->lock.lock);
 	SIFT_INVARIANT(!third && off[0] != off[1], "a place being copied into was given to another writer: %zu, %zu", off[0], off[1]);
 
 	wrote = sift_dictshm_write(&kc, dc) == SIFT_DICTSHM_KEPT;
 	SIFT_INVARIANT(wrote, "the record of the test was not written");
-	LWLockAcquire(&s->ring_lock.lock, LW_EXCLUSIVE);
+	LWLockAcquire(&sh->lock.lock, LW_EXCLUSIVE);
 	for (int i = 0; i < dshm_entries(s); i++)
-		if (s->dir[i].state == E_LIVE)
+		if (dshm_shard_of_slot(s, i) == sh_idx && s->dir[i].state == E_LIVE)
 		{
 			DshmEnt    *b = bucket(s, &ka);
 			Size		forged_off = s->dir[i].off,
@@ -179,7 +190,7 @@ sift_test_col_dict_shared_stale(PG_FUNCTION_ARGS)
 			ent_set(&b[0], &ka, forged_off, forged_len, forged_flags, 0, 0, 0);
 			break;
 		}
-	LWLockRelease(&s->ring_lock.lock);
+	LWLockRelease(&sh->lock.lock);
 	got = sift_dictshm_read(&ka, CurrentMemoryContext);
 	if (got != NULL)
 		res[0] = got->bytes[got->off[0]];
@@ -189,13 +200,17 @@ sift_test_col_dict_shared_stale(PG_FUNCTION_ARGS)
 		SIFT_INVARIANT(npins == 0, "the reader of a stale entry kept its pin: %ld", (long) npins);
 	}
 
-	LWLockAcquire(&s->ring_lock.lock, LW_EXCLUSIVE);
-	s->size = size;
-	s->head = 0;
+	LWLockAcquire(&sh->lock.lock, LW_EXCLUSIVE);
+	sh->size = saved_sh_size;
+	sh->head = sh->base;
 	for (int i = 0; i < dshm_entries(s); i++)
-		s->dir[i].state = E_FREE;
+		if (dshm_shard_of_slot(s, i) == sh_idx)
+		{
+			ord_drop(s, i);
+			s->dir[i].state = E_FREE;
+		}
 	problem = ring_problem(s);
-	LWLockRelease(&s->ring_lock.lock);
+	LWLockRelease(&sh->lock.lock);
 	SIFT_INVARIANT(problem == NULL, "the test left the ring of the shared dictionaries wrong: %s", problem);
 	if (got == NULL)
 		PG_RETURN_NULL();

@@ -21,11 +21,13 @@
 #include "core/shm/lease.h"
 #include "core/shm/lease_retired.h"
 #include "core/shm/manifest_int.h"
+#include "core/shm/tid_dyn.h"
 
-#define LEASE_NAME		"sift_shm_lease_2"
+#define LEASE_NAME		"sift_shm_lease_3"
 #define LEASE_TRANCHE	"sift_shm_lease"
 #define LEASE_EVICTING PG_UINT32_MAX
 #define SIFT_LEASE_SCALE_CAP	32768U
+#define SIFT_LEASE_CLAIM_SHARDS	64U
 #define SIFT_TID_SHARDS			128
 #define SIFT_TID_PER_SHARD		(SIFT_SHM_TID_LEASES / SIFT_TID_SHARDS)
 #define SIFT_UNLEASED_CAP		1024
@@ -69,12 +71,18 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMetaLeaseSlot
 	pg_atomic_uint64 tick pg_attribute_aligned(PG_CACHE_LINE_SIZE);		/* when the slot last asked Block 0 for a chunk or took a page: the one the claim of a full probe window gives up is the oldest */
 } SiftMetaLeaseSlot;
 
+typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftLeaseClaimShard
+{
+	LWLock		lock;
+} SiftLeaseClaimShard;
+
 typedef struct SiftMetaLeaseTable
 {
 	int			tranche;
 	uint32		nslots;			/* power of two >= SIFT_LEASE_SLOTS */
-	LWLock		claim_lock;		/* the claims of slots: a backend that finds no slot of its file looks again under it */
+	LWLock		claim_lock;		/* kept in line 0 for layout compatibility; real claims use claim[] shards */
 	SiftMetaLeaseSlot slot[SIFT_LEASE_SLOTS];
+	SiftLeaseClaimShard claim[SIFT_LEASE_CLAIM_SHARDS];
 	SiftRetiredPools retired;
 	SiftTidLeaseIdx tid_idx;
 	SiftMetaLeaseSlot extra[FLEXIBLE_ARRAY_MEMBER];
@@ -87,8 +95,7 @@ sift_lease_slot_count(int max_backends)
 		pg_nextpower2_32(Min((uint32) max_backends * 16U, SIFT_LEASE_SCALE_CAP));
 }
 
-static inline uint32
-configured_lease_slots(void)
+static inline uint32 configured_lease_slots(void)
 {
 #ifdef SIFT_S49_STANDALONE
 	return SIFT_LEASE_SLOTS;
@@ -97,17 +104,8 @@ configured_lease_slots(void)
 #endif
 }
 
-static inline SiftMetaLeaseSlot *
-lease_slot_at(SiftMetaLeaseTable *t, uint32 idx)
-{
-	return idx < SIFT_LEASE_SLOTS ? &t->slot[idx] : &t->extra[idx - SIFT_LEASE_SLOTS];
-}
-
-static inline Size
-lease_table_bytes(uint32 nslots)
-{
-	return sizeof(SiftMetaLeaseTable) + (Size) (nslots - SIFT_LEASE_SLOTS) * sizeof(SiftMetaLeaseSlot);
-}
+static inline SiftMetaLeaseSlot *lease_slot_at(SiftMetaLeaseTable *t, uint32 idx) { return idx < SIFT_LEASE_SLOTS ? &t->slot[idx] : &t->extra[idx - SIFT_LEASE_SLOTS]; }
+static inline Size lease_table_bytes(uint32 nslots) { return sizeof(SiftMetaLeaseTable) + (Size) (nslots - SIFT_LEASE_SLOTS) * sizeof(SiftMetaLeaseSlot); }
 
 #define POOL_MASK(w)	((uint32) (w))
 #define POOL_CLAIM(w)	((uint32) ((w) >> 48))
@@ -138,6 +136,8 @@ table_init(SIFT_DSM_INIT_ARGS)
 	t->tranche = sift_tranche_new(LEASE_TRANCHE);
 	t->nslots = nslots;
 	LWLockInitialize(&t->claim_lock, t->tranche);
+	for (uint32 i = 0; i < SIFT_LEASE_CLAIM_SHARDS; i++)
+		LWLockInitialize(&t->claim[i].lock, t->tranche);
 	sift_retired_pool_init(&t->retired, t->tranche);
 	LWLockInitialize(&t->tid_idx.unleased_lock, t->tranche);
 	pg_atomic_init_u32(&t->tid_idx.unleased_total, 0);
@@ -189,16 +189,30 @@ slot_hash(const RelFileLocator *loc)
 	return hash_bytes((const unsigned char *) loc, sizeof(RelFileLocator));
 }
 
+static inline uint32
+lease_claim_shard(const RelFileLocator *loc)
+{
+	return slot_hash(loc) & (SIFT_LEASE_CLAIM_SHARDS - 1);
+}
+
+static inline SiftMetaLeaseSlot *
+lease_slot_at_probe(SiftMetaLeaseTable *t, const RelFileLocator *loc, int p)
+{
+	uint32		h = slot_hash(loc);
+	uint32		sh = h & (SIFT_LEASE_CLAIM_SHARDS - 1);
+	uint32		per_shard = t->nslots / SIFT_LEASE_CLAIM_SHARDS;
+	uint32		off = ((h >> 6) + (uint32) p) & (per_shard - 1);
+
+	return lease_slot_at(t, sh * per_shard + off);
+}
+
 /* The slot of the file and the seq it was found at, without a lock; NULL where there is none */
 static SiftMetaLeaseSlot *
 slot_find(SiftMetaLeaseTable *t, const RelFileLocator *loc, uint64 *seq)
 {
-	uint32		h = slot_hash(loc);
-	uint32		mask = t->nslots - 1;
-
 	for (int p = 0; p < SIFT_LEASE_PROBES; p++)
 	{
-		SiftMetaLeaseSlot *s = lease_slot_at(t, (h + p) & mask);
+		SiftMetaLeaseSlot *s = lease_slot_at_probe(t, loc, p);
 		uint64		q = pg_atomic_read_u64(&s->seq);
 		bool		mine;
 
@@ -249,14 +263,12 @@ slot_reset(SiftMetaLeaseSlot *s, const RelFileLocator *loc, uint64 odd_seq, Time
 static SiftMetaLeaseSlot *
 slot_take(SiftMetaLeaseTable *t, const RelFileLocator *loc, TimestampTz now, uint64 *seq, RelFileLocator *discarded, bool *has_discarded)
 {
-	uint32		h = slot_hash(loc);
-	uint32		mask = t->nslots - 1;
 	SiftMetaLeaseSlot *best = NULL;
 	uint64		oldest = PG_UINT64_MAX;
 
 	for (int p = 0; p < SIFT_LEASE_PROBES; p++)
 	{
-		SiftMetaLeaseSlot *s = lease_slot_at(t, (h + p) & mask);
+		SiftMetaLeaseSlot *s = lease_slot_at_probe(t, loc, p);
 		uint64		tick = s->live ? pg_atomic_read_u64(&s->tick) : 0;
 		uint32		expected = 0;
 
@@ -292,19 +304,20 @@ slot_take(SiftMetaLeaseTable *t, const RelFileLocator *loc, TimestampTz now, uin
 	return best;
 }
 
-/* The slot of the file, claimed for it when it has none: the window is looked at again under the claim lock, which every claim holds, so that two backends that found none get one slot */
+/* The slot of the file, claimed under its shard's claim lock */
 static SiftMetaLeaseSlot *
 slot_claim(SiftMetaLeaseTable *t, const RelFileLocator *loc, uint64 *seq)
 {
 	TimestampTz now = GetCurrentTimestamp();
+	LWLock	   *claim_lock = &t->claim[lease_claim_shard(loc)].lock;
 	RelFileLocator discarded;
 	bool		has_discarded = false;
 	SiftMetaLeaseSlot *s;
 
-	LWLockAcquire(&t->claim_lock, LW_EXCLUSIVE);
+	LWLockAcquire(claim_lock, LW_EXCLUSIVE);
 	if ((s = slot_find(t, loc, seq)) == NULL)
 		s = slot_take(t, loc, now, seq, &discarded, &has_discarded);
-	LWLockRelease(&t->claim_lock);
+	LWLockRelease(claim_lock);
 	if (has_discarded)
 		sift_fsm_note_orphans(&discarded);
 	if (s != NULL)
@@ -342,35 +355,44 @@ void
 sift_lease_invalidate(const RelFileLocator *loc)
 {
 	SiftMetaLeaseTable *t = lease_registry();
+	LWLock	   *claim_lock;
 	SiftMetaLeaseSlot *s;
 	uint64		seq;
 
 	if (t == NULL)
 		return;
-	LWLockAcquire(&t->claim_lock, LW_EXCLUSIVE);
+	claim_lock = &t->claim[lease_claim_shard(loc)].lock;
+	LWLockAcquire(claim_lock, LW_EXCLUSIVE);
 	if ((s = slot_find(t, loc, &seq)) != NULL)
 		slot_forget(s);
 	sift_retired_pool_forget(&t->retired, loc);
-	LWLockRelease(&t->claim_lock);
+	LWLockRelease(claim_lock);
 }
 
 void
 sift_lease_invalidate_db(Oid db)
 {
 	SiftMetaLeaseTable *t = lease_registry();
+	uint32		per_shard;
 
 	if (t == NULL)
 		return;
-	LWLockAcquire(&t->claim_lock, LW_EXCLUSIVE);
-	for (uint32 i = 0; i < t->nslots; i++)
+	per_shard = t->nslots / SIFT_LEASE_CLAIM_SHARDS;
+	for (uint32 sh = 0; sh < SIFT_LEASE_CLAIM_SHARDS; sh++)
 	{
-		SiftMetaLeaseSlot *s = lease_slot_at(t, i);
+		uint32		base = sh * per_shard;
 
-		if (s->live && s->locator.dbOid == db)
-			slot_forget(s);
+		LWLockAcquire(&t->claim[sh].lock, LW_EXCLUSIVE);
+		for (uint32 i = base; i < base + per_shard; i++)
+		{
+			SiftMetaLeaseSlot *s = lease_slot_at(t, i);
+
+			if (s->live && s->locator.dbOid == db)
+				slot_forget(s);
+		}
+		LWLockRelease(&t->claim[sh].lock);
 	}
 	sift_retired_pool_forget_db(&t->retired, db);
-	LWLockRelease(&t->claim_lock);
 }
 
 /* ---------- the numbers ---------- */
@@ -694,13 +716,14 @@ lease_is_idle(uint32 owner)
 	return owner != SIFT_TID_LEASE_CLAIMING && (owner & SIFT_TID_LEASE_IDLE) != 0;
 }
 
-/* Probe the relation's 32-slot shard first; spill to other shards (recording overflow[sh]) only if the home shard is full. */
+/* Probe home shard's 32 inline slots, then dynamic DSA overflow chunks (zero floor=0 stall), falling back to cross-shard spill only if DSA unavailable */
 int
 sift_shm_tid_lease_acquire(const RelFileLocator *locator, uint64 *seq)
 {
 	Table	   *t = sift_shm_registry();
 	SiftMetaLeaseTable *lt = lease_registry();
 	uint32		sh, base, off;
+	int			dyn_slot;
 
 	if (t == NULL)
 		return -1;
@@ -715,6 +738,8 @@ sift_shm_tid_lease_acquire(const RelFileLocator *locator, uint64 *seq)
 		if ((owner == 0 || lease_is_idle(owner)) && lease_claim(t, lt, at, owner, locator, 0, seq))
 			return at;
 	}
+	if ((dyn_slot = sift_tid_dyn_acquire(sh, locator, seq)) >= 0)
+		return dyn_slot;
 	if (lt != NULL)
 		pg_atomic_fetch_add_u32(&lt->tid_idx.overflow[sh], 1);
 	for (uint32 i = SIFT_TID_PER_SHARD; i < SIFT_SHM_TID_LEASES; i++)
@@ -735,41 +760,55 @@ sift_shm_tid_lease_acquire(const RelFileLocator *locator, uint64 *seq)
 	return -1;
 }
 
+static inline SiftShmTidLease *
+tid_lease_ptr(int slot)
+{
+	return slot < SIFT_SHM_TID_LEASES ? &sift_shm_registry()->lease[slot] : sift_tid_dyn_slot(slot);
+}
+
 void
 sift_shm_tid_lease_set(int slot, uint64 lo)
 {
-	pg_atomic_write_u64(&sift_shm_registry()->lease[slot].lo, lo);
+	SiftShmTidLease *l = tid_lease_ptr(slot);
+
+	if (l != NULL)
+		pg_atomic_write_u64(&l->lo, lo);
 }
 
 void
 sift_shm_tid_lease_idle(int slot)
 {
-	pg_atomic_write_u32(&sift_shm_registry()->lease[slot].owner, ((uint32) MyProcNumber + 1) | SIFT_TID_LEASE_IDLE);
+	SiftShmTidLease *l = tid_lease_ptr(slot);
+
+	if (l != NULL)
+		pg_atomic_write_u32(&l->owner, ((uint32) MyProcNumber + 1) | SIFT_TID_LEASE_IDLE);
 }
 
 bool
 sift_shm_tid_lease_wake(int slot, uint64 seq)
 {
-	SiftShmTidLease *l = &sift_shm_registry()->lease[slot];
+	SiftShmTidLease *l = tid_lease_ptr(slot);
 	uint32		idle = ((uint32) MyProcNumber + 1) | SIFT_TID_LEASE_IDLE;
 
-	return pg_atomic_read_u64(&l->seq) == seq && pg_atomic_compare_exchange_u32(&l->owner, &idle, (uint32) MyProcNumber + 1);
+	return l != NULL && pg_atomic_read_u64(&l->seq) == seq &&
+		pg_atomic_compare_exchange_u32(&l->owner, &idle, (uint32) MyProcNumber + 1);
 }
 
 void
 sift_shm_tid_lease_release(int slot, uint64 seq)
 {
-	SiftShmTidLease *l = &sift_shm_registry()->lease[slot];
+	SiftShmTidLease *l = tid_lease_ptr(slot);
 	SiftMetaLeaseTable *lt = lease_registry();
 	uint32		active = (uint32) MyProcNumber + 1,
 				idle = active | SIFT_TID_LEASE_IDLE;
 
-	if (pg_atomic_read_u64(&l->seq) != seq)
+	if (l == NULL || pg_atomic_read_u64(&l->seq) != seq)
 		return;
 	if (!pg_atomic_compare_exchange_u32(&l->owner, &active, SIFT_TID_LEASE_CLAIMING) &&
 		!pg_atomic_compare_exchange_u32(&l->owner, &idle, SIFT_TID_LEASE_CLAIMING))
 		return;
-	tid_clear_overflow_locked(lt, slot);
+	if (slot < SIFT_SHM_TID_LEASES)
+		tid_clear_overflow_locked(lt, slot);
 	pg_write_barrier();
 	pg_atomic_write_u32(&l->owner, 0);
 }
@@ -881,50 +920,6 @@ unleased_has_exact(SiftMetaLeaseTable *lt, const RelFileLocator *locator)
 	return hit;
 }
 
-uint64
-sift_shm_tid_vm_changes(const RelFileLocator *locator, uint32 stripe, bool record)
-{
-	Table	   *t = sift_shm_registry();
-	pg_atomic_uint64 *changes;
-
-	if (t == NULL)
-		return UINT64_MAX;
-	changes = &t->vm_changes[(slot_hash(locator) + stripe) % lengthof(t->vm_changes)].n;
-	return record ? pg_atomic_add_fetch_u64(changes, 1) : pg_atomic_read_u64(changes);
-}
-
-static inline pg_atomic_uint32 *
-vm_orphan_of(Table *t, const RelFileLocator *locator)
-{
-	return &t->vm_orphans[slot_hash(locator) % SIFT_SHM_TID_UNLEASED];
-}
-
-void
-sift_shm_tid_vm_orphan_note(const RelFileLocator *locator)
-{
-	Table	   *t = sift_shm_registry();
-
-	if (t != NULL)
-		pg_atomic_fetch_add_u32(vm_orphan_of(t, locator), 1);
-}
-
-uint32
-sift_shm_tid_vm_orphan_read(const RelFileLocator *locator)
-{
-	Table	   *t = sift_shm_registry();
-
-	return t != NULL ? pg_atomic_read_u32(vm_orphan_of(t, locator)) : 0;
-}
-
-void
-sift_shm_tid_vm_orphan_clear(const RelFileLocator *locator, uint32 seen)
-{
-	Table	   *t = sift_shm_registry();
-
-	if (t != NULL && seen != 0)
-		(void) pg_atomic_compare_exchange_u32(vm_orphan_of(t, locator), &seen, 0);
-}
-
 static void
 tid_floor_scan_slot(Table *t, SiftMetaLeaseTable *lt, int i, const RelFileLocator *locator, uint64 *floor)
 {
@@ -987,6 +982,7 @@ sift_shm_tid_lease_floor(const RelFileLocator *locator, uint64 next_vblock, uint
 	}
 	for (int i = lo_i; i < hi_i; i++)
 		tid_floor_scan_slot(t, lt, i, locator, floor);
+	sift_tid_dyn_scan_floor(sh, locator, floor);
 #ifdef SIFT_TESTING
 	if (hi_i < SIFT_SHM_TID_LEASES && pg_atomic_read_u32(&t->lease[SIFT_SHM_TID_LEASES - 1].owner) == SIFT_TID_LEASE_CLAIMING)
 		tid_floor_scan_slot(t, lt, SIFT_SHM_TID_LEASES - 1, locator, floor);

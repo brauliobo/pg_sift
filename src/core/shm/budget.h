@@ -21,9 +21,29 @@ typedef enum SiftShmPoolId
 #define SIFT_SHM_BATCH_BYTES	((Size) 64 * 1024)
 
 extern PGDLLIMPORT int sift_shared_cache_kb;
+extern PGDLLIMPORT int sift_max_server_memory_usage;
 
 extern void sift_shm_budget_define_gucs(void);
 extern Size sift_shm_limit_bytes(void);
+
+/* Cluster-wide server memory admission tracker (sift.max_server_memory_usage, 0 = off). */
+typedef enum SiftMemAdmitState
+{
+	SIFT_ADMIT_OK = 0,			/* below 80% watermark */
+	SIFT_ADMIT_SPILL = 1,		/* >= 80% soft watermark: spill/evict aggressively */
+	SIFT_ADMIT_DENY = 2			/* >= 100% hard limit: refuse/backpressure before OOM */
+} SiftMemAdmitState;
+
+/* Cross-pool eviction hook registered by unified block cache and shared caches. */
+typedef Size (*SiftShmEvictFn) (Size target_bytes);
+extern void sift_shm_register_evictor(SiftShmEvictFn fn);
+
+extern Size sift_shm_server_memory_limit(void);
+extern Size sift_shm_server_memory_used(void);
+extern SiftMemAdmitState sift_shm_mem_pressure(Size extra);
+extern bool sift_shm_mem_admit(Size bytes);
+extern void sift_shm_mem_release(Size bytes);
+extern void sift_shm_backend_cache_note(int64 delta);
 
 /* the bytes a pool is sized at: its share of the limit */
 extern Size sift_shm_pool_bytes(SiftShmPoolId pool);
@@ -64,7 +84,8 @@ extern void sift_shm_note_eviction(SiftShmPoolId pool, uint64 count);
 static inline SiftShmPoolId
 sift_shm_fixed_pool(const char *name)
 {
-	if (strncmp(name, "sift_col_dict_ring", 18) == 0 && (name[18] == '\0' || name[18] == '_'))
+	/* Only count legacy pre-allocated fixed rings (DSA-backed dictshm_6 charges dynamically via reserve_shared). */
+	if (strcmp(name, "sift_col_dict_ring_5") == 0)
 		return SIFT_SHM_COL_DICT;
 	if (strncmp(name, "sift_col_leaf_stats", 19) == 0 && (name[19] == '\0' || name[19] == '_'))
 		return SIFT_SHM_COL_LEAF;

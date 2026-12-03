@@ -19,6 +19,7 @@
 #include "core/dispatch.h"
 #include "core/host.h"
 #include "core/memtrack.h"
+#include "core/shm/budget.h"
 
 #define CACHE_BLOCK_MAX				(64 * 1024)
 #define CACHE_TRIM_BYTES			((Size) 256 * 1024)
@@ -26,8 +27,10 @@
 #define CACHE_MAX_CONTAINERS		(SIFT_CACHE_MAX_KINDS + 16)
 #define CACHE_AUTO_MIN_KB			256
 #define CACHE_UNSEEN_SYNC_COMMITS	256
+#define CACHE_SHM_REPORT_STEP		((Size) 64 * 1024)
 
-int			sift_backend_cache_kb = 32 * 1024;
+/* Shrunk to 4 MB per-backend L1 handle table; hot columnar data/dicts/manifests live in unified SHM cache. */
+int			sift_backend_cache_kb = 4 * 1024;
 
 #ifdef SIFT_TESTING
 bool		sift_cache_stress;
@@ -63,6 +66,7 @@ static Size tracked_bytes;
 static Size total_bytes;
 static Size unseen_room;
 static uint32 unseen_commits;
+static Size reported_shm_bytes;
 static bool evicting;
 static uint64 xact_floor;
 static MemoryContext charged;
@@ -367,6 +371,23 @@ sift_cache_limit_bytes(void)
 	return effective_limit_bytes(sift_backend_cache_kb);
 }
 
+static void
+sync_cluster_memory(Size now)
+{
+	if (sift_max_server_memory_usage == 0)
+		return;
+	if (now >= reported_shm_bytes + CACHE_SHM_REPORT_STEP)
+	{
+		sift_shm_backend_cache_note((int64) (now - reported_shm_bytes));
+		reported_shm_bytes = now;
+	}
+	else if (reported_shm_bytes >= now + CACHE_SHM_REPORT_STEP)
+	{
+		sift_shm_backend_cache_note(-((int64) (reported_shm_bytes - now)));
+		reported_shm_bytes = now;
+	}
+}
+
 MemoryContext
 sift_cache_root_context(void)
 {
@@ -560,7 +581,14 @@ sift_cache_destroy_hash(HTAB *hash)
 Size
 sift_cache_scan_bytes(void)
 {
-	return Min(sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 1), sift_cache_limit_bytes());
+	Size		cap = Min(sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 1), sift_cache_limit_bytes());
+	SiftMemAdmitState pressure = sift_shm_mem_pressure(0);
+
+	if (pressure == SIFT_ADMIT_DENY)
+		return Min(cap, SIFT_MEM_MIN_QUERY_BYTES);
+	if (pressure == SIFT_ADMIT_SPILL)
+		return Min(cap, Max(cap / 2, SIFT_MEM_MIN_QUERY_BYTES));
+	return cap;
 }
 
 uint64
@@ -665,9 +693,15 @@ static bool
 make_room(Size need, uint64 keep_from)
 {
 	Size		limit = sift_cache_limit_bytes();
-	bool		fits = need <= limit;
+	SiftMemAdmitState pressure = sift_shm_mem_pressure(need);
+	bool		fits;
 	Size		gained = cache_sync_fast();
 
+	if (pressure == SIFT_ADMIT_DENY)
+		limit = 0;
+	else if (pressure == SIFT_ADMIT_SPILL)
+		limit /= 2;
+	fits = need <= limit;
 	if (need == 0)
 		unseen_commits = gained > 0 ? 0 : unseen_commits + 1;
 	if ((unseen_room > 0 && fits && total_bytes + unseen_room > limit - need) ||
@@ -679,8 +713,11 @@ make_room(Size need, uint64 keep_from)
 #endif
 	if (fits && total_bytes > limit - need)
 		fits = evict_to(limit - need, keep_from);
+	else if (pressure == SIFT_ADMIT_DENY && total_bytes > 0)
+		(void) evict_to(0, keep_from);
 	if (fits && need > 0)
 		unseen_room += need;
+	sync_cluster_memory(total_bytes);
 	trim_reclaimed();
 	return fits;
 }
@@ -741,6 +778,7 @@ sift_cache_discard_all(void)
 	if (cache_root == NULL)
 		return;
 	evict_all_kinds();
+	sync_cluster_memory(cache_bytes());
 	sift_mem_trim_os();
 	reclaimed = 0;
 }
@@ -780,6 +818,6 @@ sift_cache_budget_define_gucs(void)
 	DefineCustomIntVariable("sift.backend_cache_kb",
 							"Memory per backend that every cache of the extension keeps together for the next statement (0: no cache is kept).",
 							"The least recently used entry that no statement holds is dropped from whichever cache has it when another needs room; an entry that alone is larger than the total is not kept.",
-							&sift_backend_cache_kb, 32 * 1024, 0, MAX_KILOBYTES,
+							&sift_backend_cache_kb, 4 * 1024, 0, MAX_KILOBYTES,
 							PGC_SUSET, GUC_UNIT_KB, backend_cache_check, backend_cache_assign, NULL);
 }

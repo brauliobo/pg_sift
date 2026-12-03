@@ -1,5 +1,5 @@
 # The tests of the shared-memory write layer (core/shm/, core/progress.c, col/dsmreg.c, col/leafshm.c, col/dictshm/) that include the sources they cover: the server symbols they do not run link as stubs that trap (AUTOSTUB).
-SHM_TESTS = core/shm/lease core/shm/combiner core/shm/manifest core/shm/budget_lock_storm core/progress core/progress_scale core/qset_scale core/shm_evict_budget core/tid_lease_shard col/dsmreg col/leafshm col/dictshm
+SHM_TESTS = core/shm/lease core/shm/combiner core/shm/manifest core/shm/budget_lock_storm core/shm_scale_64t core/progress core/progress_scale core/qset_scale core/shm_evict_budget core/tid_lease_shard col/dsmreg col/leafshm col/dictshm
 
 TESTS    += $(SHM_TESTS)
 AUTOSTUB += $(SHM_TESTS)

@@ -202,7 +202,8 @@ test_bucket_admission(void)
 	SiftCDict	d = {.n = 2,.off = off,.bytes = "abcdef",.nbytes = 6};
 
 	keep(&facts);
-	dshm->head = 0;
+	dshm->shard[0].head = dshm->shard[0].base;
+	dshm->shard[0].wrap_gen++;
 	SIFT_CHECK(sift_dictshm_write(&events, &d) == SIFT_DICTSHM_DEFERRED);
 	SIFT_CHECK(sift_dictshm_write(&orders, &d) == SIFT_DICTSHM_DEFERRED);
 	SIFT_CHECK(sift_dictshm_write(&events, &d) == SIFT_DICTSHM_KEPT);
