@@ -1,0 +1,17 @@
+# one name or % pattern per line, in byte order (LC_ALL=C sort) inside each block (scripts/build/testing-regress.mk)
+TESTING_REGRESS += quarantine/bm25
+TESTING_REGRESS += quarantine/build
+TESTING_REGRESS += quarantine/capacity
+TESTING_REGRESS += quarantine/col
+TESTING_REGRESS += quarantine/damage
+TESTING_REGRESS += quarantine/errors
+TESTING_REGRESS += quarantine/hints
+TESTING_REGRESS += quarantine/inject
+TESTING_REGRESS += quarantine/join
+TESTING_REGRESS += quarantine/parallel
+TESTING_REGRESS += quarantine/partitions
+TESTING_REGRESS += quarantine/persist
+TESTING_REGRESS += quarantine/random
+TESTING_REGRESS += quarantine/silent
+TESTING_REGRESS += quarantine/track
+TESTING_REGRESS += quarantine/txstate
