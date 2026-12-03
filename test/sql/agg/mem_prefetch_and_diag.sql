@@ -132,23 +132,75 @@ CREATE INDEX f2_empty_col ON f2_empty USING sift_col (id);
 SELECT leaf, path, units, zoned_units, verdict FROM sift.col_clustering('f2_empty_col');
 
 -- 5a. SEC_PREAGG checked before prefetching SEC_GRANULES, and AIO batch/block reporting
--- Preagg-answered query must not prefetch SEC_GRANULES
-SELECT (s -> 'Granules' ->> 'Answered From Stored Aggregates')::bigint > 0 AS used_preagg,
-       (s -> 'I/O and Memory' ->> 'Async Read Batches')::bigint = 0 AS no_prefetch_batches,
-       (s -> 'I/O and Memory' ->> 'Async Read Blocks')::bigint = 0 AS no_prefetch_blocks
-FROM explain_json('SELECT grp, count(*), sum(blk) FROM f2c GROUP BY grp') AS s;
+-- Mirror onto a Format 2.0 sift_table twin (f2c_tbl) and check preagg, projected, zone-pruned prefetch, and parity on BOTH.
+BEGIN;
+SET LOCAL sift.test_create_format1 = off;
+CREATE TABLE f2c_tbl (LIKE f2c) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO f2c_tbl SELECT * FROM f2c ORDER BY id;
+COMMIT;
+VACUUM (FREEZE, ANALYZE) f2c_tbl;
 
--- A non-preagg scan of every column over multi-page windows prefetches whole granules through a ReadStream and reports AIO stats
-SELECT (s -> 'I/O and Memory' ->> 'Async Read Batches')::bigint > 0 AS aio_batches_gt0,
-       (s -> 'I/O and Memory' ->> 'Async Read Blocks')::bigint >= 16 AS aio_blocks_ge16
-FROM explain_json($$SELECT blk % 3, count(*), sum(rnd), sum(id), sum(grp), max(lbl) FROM f2c WHERE pad LIKE '%a%' GROUP BY blk % 3$$) AS s;
+CREATE FUNCTION f2c_parity(q text) RETURNS bool LANGUAGE plpgsql AS $$
+DECLARE
+	got text;
+	want text;
+BEGIN
+	PERFORM set_config('sift.enable_agg', 'on', true);
+	EXECUTE 'SELECT md5(coalesce(string_agg(x::text, E''\n'' ORDER BY x::text), '''')) FROM (' || q || ') x' INTO got;
+	PERFORM set_config('sift.enable_agg', 'off', true);
+	EXECUTE 'SELECT md5(coalesce(string_agg(x::text, E''\n'' ORDER BY x::text), '''')) FROM (' || q || ') x' INTO want;
+	PERFORM set_config('sift.enable_agg', 'on', true);
+	RETURN got IS NOT DISTINCT FROM want;
+END $$;
 
--- A scan of a subset of columns prefetches only the projected column chunks (fewer blocks than all columns)
-SELECT (s -> 'I/O and Memory' ->> 'Async Read Blocks')::bigint AS full_aio_blocks
-FROM explain_json($$SELECT blk % 3, count(*), sum(rnd), sum(id), sum(grp), max(lbl) FROM f2c WHERE pad LIKE '%a%' GROUP BY blk % 3$$) AS s \gset
-SELECT (s -> 'I/O and Memory' ->> 'Async Read Batches')::bigint > 0 AS proj_aio_batches_gt0,
-       (s -> 'I/O and Memory' ->> 'Async Read Blocks')::bigint < :full_aio_blocks AS proj_aio_fewer_blocks
-FROM explain_json($$SELECT blk % 3, count(*), sum(rnd) FROM f2c WHERE rnd >= 0 GROUP BY blk % 3$$) AS s;
+CREATE FUNCTION f2c_prefetch_check(
+	rel text,
+	OUT preagg_ok bool,
+	OUT full_aio_ok bool,
+	OUT proj_aio_ok bool,
+	OUT pruned_aio_ok bool,
+	OUT parity_ok bool
+) LANGUAGE plpgsql AS $$
+DECLARE
+	q_preagg text := format('SELECT grp, count(*), sum(blk) FROM %I GROUP BY grp', rel);
+	q_full   text := format('SELECT blk %% 3, count(*), sum(rnd), sum(id), sum(grp), max(lbl) FROM %I WHERE pad LIKE ''%%a%%'' GROUP BY blk %% 3', rel);
+	q_proj   text := format('SELECT blk %% 3, count(*), sum(rnd) FROM %I WHERE rnd >= 0 GROUP BY blk %% 3', rel);
+	q_pruned text := format('SELECT blk %% 3, count(*), sum(rnd) FROM %I WHERE id BETWEEN 1 AND 8000 AND rnd >= 0 GROUP BY blk %% 3', rel);
+	s_preagg jsonb;
+	s_full   jsonb;
+	s_proj   jsonb;
+	s_pruned jsonb;
+	b_full   bigint;
+	b_proj   bigint;
+	b_pruned bigint;
+BEGIN
+	s_preagg := explain_json(q_preagg);
+	preagg_ok := (s_preagg -> 'Granules' ->> 'Answered From Stored Aggregates')::bigint > 0
+	         AND coalesce((s_preagg -> 'I/O and Memory' ->> 'Async Read Batches')::bigint, 0) = 0
+	         AND coalesce((s_preagg -> 'I/O and Memory' ->> 'Async Read Blocks')::bigint, 0) = 0;
+
+	s_full := explain_json(q_full);
+	b_full := coalesce((s_full -> 'I/O and Memory' ->> 'Async Read Blocks')::bigint, 0);
+	full_aio_ok := coalesce((s_full -> 'I/O and Memory' ->> 'Async Read Batches')::bigint, 0) > 0
+	           AND b_full >= 16;
+
+	s_proj := explain_json(q_proj);
+	b_proj := coalesce((s_proj -> 'I/O and Memory' ->> 'Async Read Blocks')::bigint, 0);
+	proj_aio_ok := coalesce((s_proj -> 'I/O and Memory' ->> 'Async Read Batches')::bigint, 0) > 0
+	           AND b_proj < b_full;
+
+	s_pruned := explain_json(q_pruned);
+	b_pruned := coalesce((s_pruned -> 'I/O and Memory' ->> 'Async Read Blocks')::bigint, 0);
+	pruned_aio_ok := coalesce((s_pruned -> 'Granules' ->> 'Scanned')::bigint, 0)
+	               < coalesce((s_proj -> 'Granules' ->> 'Scanned')::bigint, 0)
+	             AND b_pruned < b_proj;
+
+	parity_ok := f2c_parity(q_preagg) AND f2c_parity(q_full) AND f2c_parity(q_proj) AND f2c_parity(q_pruned);
+END $$;
+
+SELECT rel, r.*
+FROM unnest(ARRAY['f2c', 'f2c_tbl']) AS rel
+CROSS JOIN LATERAL f2c_prefetch_check(rel) AS r;
 
 -- 5b. Separate rows_log_vetted vs rows_heap_vetted in EXPLAIN
 SET sift.test_create_format1 = on;
@@ -172,6 +224,6 @@ SELECT (s -> 'Scope Work' ->> 'Rows Checked Against Log') IS NULL AS no_log_vet_
 FROM explain_json('SELECT grp, sum(val) FROM f1v GROUP BY grp') AS s;
 COMMIT;
 
-DROP FUNCTION explain_json(text), explain_has(text, text), cmp6_parity();
-DROP TABLE ht_diag, cmp6, f2c, f2_empty, f1v;
+DROP FUNCTION explain_json(text), explain_has(text, text), cmp6_parity(), f2c_parity(text), f2c_prefetch_check(text);
+DROP TABLE ht_diag, cmp6, f2c, f2c_tbl, f2_empty, f1v;
 DROP EXTENSION pg_sift_test;

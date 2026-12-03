@@ -340,7 +340,7 @@ sift_f2_pin_dv(Relation rel, SiftF2PartPin *pin)
 		{
 			pin_load_dv(rel, pin, d);
 			if (!pin->uncached)
-				sift_cache_commit();
+				sift_cache_resync_context(pin->cx), sift_cache_commit();
 		}
 		pin->dv_current = true;
 	}
@@ -369,7 +369,7 @@ sift_f2_pin_tidx(Relation rel, SiftF2PartPin *pin)
 		pin->tidx = tidx;
 		MemoryContextSwitchTo(old);
 		if (!pin->uncached)
-			sift_cache_commit();
+			sift_cache_resync_context(pin->cx), sift_cache_commit();
 	}
 	return pin->tidx;
 }
@@ -765,6 +765,8 @@ sift_f2_gbuf_tids(SiftF2GranuleBuf *gb)
 		gb->tids = palloc(sizeof(uint64) * gb->nrows);
 		sift_granule_tids(&gb->view, gb->tids);
 		MemoryContextSwitchTo(old);
+		if (gb->cached)
+			sift_cache_resync_context(gb->cx);
 		gb->tids_sorted = true;
 		for (uint16 r = 1; r < gb->nrows && gb->tids_sorted; r++)
 			gb->tids_sorted = gb->tids[r - 1] <= gb->tids[r];
@@ -796,6 +798,8 @@ tid_table_build(SiftF2GranuleBuf *gb)
 		gb->tid_ht[h] = (uint16) (r + 1);
 	}
 	MemoryContextSwitchTo(old);
+	if (gb->cached)
+		sift_cache_resync_context(gb->cx);
 }
 
 /* The first row of the granule at or after which the addresses are not below tid, when they ascend */
@@ -898,6 +902,8 @@ decode_column(SiftF2GranuleBuf *gb, int phys, SiftCellKind kind)
 	}
 	gb->col_decoded[phys] = true;
 	MemoryContextSwitchTo(old);
+	if (gb->cached)
+		sift_cache_resync_context(gb->cx);
 }
 
 void
@@ -969,6 +975,8 @@ sift_f2_gbuf_cell(Relation rel, SiftF2GranuleBuf *gb, int phys, SiftCellKind kin
 		const int	chunk = phys + 1;
 
 		sift_lazy_granule_load(rel, gb->lazy, &chunk, 1);
+		if (gb->cached)
+			sift_cache_resync_context(gb->cx);
 		gb->point_reads++;
 		cell_alone(gb, phys, kind, row, cell);
 		return false;

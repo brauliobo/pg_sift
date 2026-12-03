@@ -388,6 +388,7 @@ log_of(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *
 	if (changed)
 	{
 		flog->tick = sift_cache_tick();
+		sift_cache_resync_context(flog->cx);
 		sift_cache_commit();
 	}
 	return flog;

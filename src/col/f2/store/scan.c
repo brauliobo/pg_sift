@@ -329,8 +329,8 @@ offer_zones(const SiftStorePart *p, uint32 g)
 }
 
 /* The granule of a table offered to the sink of the scan before a byte of it is read: true when the sink answered it */
-static bool
-granule_answered(SiftStorePart *p, uint32 g)
+bool
+sift_store_granule_answered(SiftStorePart *p, uint32 g)
 {
 	const SiftStoreScan *s = p->s;
 	SiftF2PartPin *pin = p->pin;
@@ -497,7 +497,11 @@ granule_load(SiftStorePart *p, uint32 g)
 	const SiftScanRowMask *filter = s->o->row_mask;
 	const uint64 *mask = filter != NULL ? filter->rows(filter->arg, p->d->part_gen, g) : NULL;
 	SiftStorePrune pr;
+	bool		answered = false,
+				offered = sift_store_prefetch_was_offered(p->r, g, &answered);
 
+	if (offered && answered)
+		return false;
 	p->r->row_mask = mask;
 	if ((mask != NULL && sift_scan_mask_empty(mask, p->pin->gdir[g].nrows)) || bound_excludes(p, g))
 		return false;
@@ -506,7 +510,7 @@ granule_load(SiftStorePart *p, uint32 g)
 		return false;
 	if (s->o->npreds > 0)
 		memcpy(s->offer_decided, p->r->decided, s->o->npreds);
-	if (mask == NULL && granule_answered(p, g))
+	if (mask == NULL && !offered && sift_store_granule_answered(p, g))
 		return false;
 	if (s->o->grans != NULL && !s->replaying)
 		s->o->grans->scanned++;
@@ -949,6 +953,8 @@ morsel_part(SiftStoreScan *s, const SiftParPartRef *ref)
 	m->part->px = m->px;
 	part_read_begin(m->part);
 	m->part->pin = sift_f2_pin_open(s->o->rel, s->store, &m->d, (uint32) m->e.part_id);
+	if (s->o->gran_sink != NULL && m->part->pin->part->read_page == NULL)
+		m->part->pin->part->read_page = MemoryContextAllocZero(m->part->pin->cx, sizeof(SiftPartReadPage));
 	sift_store_scan_init_phys(m->part);
 	if (!sift_store_filter_part_init(m->part))
 	{
