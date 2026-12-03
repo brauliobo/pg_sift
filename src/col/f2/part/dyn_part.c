@@ -170,7 +170,8 @@ sift_dyn_part_build_sec(Relation rel, const SiftPartIn *in, SiftSecInput *secs, 
 			{
 				if (gbuf_cap < gd->data_len)
 				{
-					gbuf = gbuf ? repalloc(gbuf, gd->data_len) : palloc(gd->data_len);
+					/* check-memory: allow one granule record, bounded by its rows */
+					gbuf = gbuf ? repalloc_huge(gbuf, gd->data_len) : MemoryContextAllocHuge(scratch, gd->data_len);
 					gbuf_cap = gd->data_len;
 				}
 				MemoryContextSwitchTo(old);
