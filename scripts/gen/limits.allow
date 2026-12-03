@@ -317,3 +317,5 @@ CARD_SHM_MAX_PARTS	maximum part zone-map entries cached inline per SHM cardinali
 JPATH_CACHE_SLOTS	backend and SHM JSONB path-classification cache slots (64 in col/f2/store/jsonb_member.c): evicts LRU entry on fill; misses rescan parts with identical results
 JPATH_MAX_LEAF	bitmask capacity (512 leaves) for cached JSONB path-classification results (col/f2/store/jsonb_member.c): wider tables bypass the cache and scan parts directly without refusing statements
 SIFT_PF_COLS_MAX_GRANULES	maximum granules prefetched per batch in sift_f2_prefetch_cols (32 in col/f2/prefetch/pg.c): larger windows prefetch in consecutive batches without changing rows
+SIFT_SCOPE_PAR_MERGE_MAX_ITEMS	maximum skew-weighted key-range work-stealing items (256 in col/f2/cube/merge_par.h): larger scopes pack keys into at most 256 items, producing identical output
+SIFT_SCOPE_PAR_MERGE_MAX_SRC	maximum per-participant sources for parallel scope merge (64 in col/f2/cube/merge_par.h): wider builds fall back to serial merge with identical output
