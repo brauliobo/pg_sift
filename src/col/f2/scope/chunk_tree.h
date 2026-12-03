@@ -19,6 +19,7 @@
 #define SIFT_SCOPE_CTREE_VER		4
 #define SIFT_SCOPE_CTREE_MAX_CHUNKS	128
 #define SIFT_SCOPE_CHUNK_BYTES		(64U * 1024)
+#define SIFT_SCOPE_COMPACT_BYTES	(2U * SIFT_SCOPE_CHUNK_BYTES)
 #define SIFT_SCOPE_SUB_LRU_SLOTS	24
 #define SIFT_SCOPE_IDX_WIN_SLOTS	8
 #define SIFT_SCOPE_IDX_WIN_LEN		64
@@ -27,6 +28,8 @@
 #define SIFT_SCOPE_BULK_LEVEL		3
 
 #define SIFT_SCOPE_SUB_PLANES		(UINT32_C(1) << 31)
+#define SIFT_SCOPE_SUB_L1_DELTA		(UINT32_C(1) << 30)
+#define SIFT_SCOPE_SUB_FLAGS		(SIFT_SCOPE_SUB_PLANES | SIFT_SCOPE_SUB_L1_DELTA)
 
 #define SIFT_SCOPE_STREAM_HOT_BASE	0U
 #define SIFT_SCOPE_STREAM_COLD_BASE	128U
@@ -34,6 +37,7 @@
 #define SIFT_SCOPE_STREAM_EM		257U
 #define SIFT_SCOPE_STREAM_ROUTE		258U
 #define SIFT_SCOPE_STREAM_HOT_HDR	259U
+#define SIFT_SCOPE_STREAM_COMPACT	260U
 
 typedef struct ScopeHotSubKey
 {
@@ -179,5 +183,7 @@ extern void sift_scope_pack_subs(const SiftScopeSection *raw_obj, uint64 start, 
 extern uint64 sift_scope_pack_subs_to(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len, const ScopePlaneSpan *spans, uint32 nspans, int level, SiftScopeWrite *out, uint32 *raw_crc_out, ScopeSubIndexPatch *patch);
 extern bool sift_scope_chunk_planes(char *to, const char *from, uint64 off, uint32 len,
 									const ScopePlaneSpan *spans, uint32 nspans, bool put);
+extern bool sift_scope_l1_exact_delta(char *to, const char *from, uint64 off, uint32 len, uint64 cold_end,
+									  const ScopePlaneSpan *spans, uint32 nspans, bool put);
 
 #endif							/* SIFT_F2_SCOPE_CHUNK_TREE_H */

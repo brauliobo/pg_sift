@@ -309,11 +309,120 @@ check_chunk_planes_and_pack(void)
 	pfree(packed.data);
 }
 
+static void
+check_compact_and_l1_delta(void)
+{
+	const uint32 nkeys = 64,
+				nmem_per_key = 32;
+	SiftEmit	em = {0};
+	SiftKeyRec *recs = palloc0(nkeys * sizeof(*recs));
+	SiftKeyNodeRec *nrecs = palloc0(nkeys * sizeof(*nrecs));
+	StringInfoData raw,
+				packed;
+	ScopeChunkTreeHdr hdr;
+	ScopeKeyRangeChunk ch;
+	RelationData dummy_rel = {0};
+	SiftPart	dummy_part = {0};
+	SiftScopeMeta m = {0},
+				ref = {0};
+	const uint64 inline_cap = SIFT_PAGE_PAYLOAD - sizeof(SiftPartHeaderData) - sizeof(SiftSecDirEntry);
+
+	for (uint32 k = 0; k < nkeys; k++)
+	{
+		StringInfoData blk;
+		int64		members[32];
+		SiftScopeCubeAcc all;
+		SiftScopeMonthTable months;
+		SiftScopeL1Node *d = &nrecs[k].node;
+
+		sift_scube_init(&all, (SiftScopeShape) {.nmeas = 1, .minmax = true});
+		sift_smonth_init(&months);
+		all.row_count = 256;
+		for (uint32 j = 0; j < nmem_per_key; j++)
+			members[j] = (int64) (k + 1 + j * nkeys);
+		initStringInfo(&blk);
+		d->flags = SIFT_L1_ALL_PURE;
+		d->nrefs = 0;
+		d->row_count = 256;
+		d->member_lo = members[0];
+		d->member_hi = members[nmem_per_key - 1];
+		d->member_count = nmem_per_key;
+		d->ref_off = 0;
+		d->ref_len = 0;
+		d->bloom_off = (uint32) blk.len;
+		appendBinaryStringInfo(&blk, (const char *) members, (int) (nmem_per_key * sizeof(int64)));
+		d->bloom_len = nmem_per_key * (uint32) sizeof(int64);
+		d->all_cube_off = (uint32) blk.len;
+		sift_scube_write(&blk, &all);
+		d->all_cube_len = (uint32) blk.len - d->all_cube_off;
+		nrecs[k].block = blk.data;
+		nrecs[k].block_len = (uint32) blk.len;
+		recs[k].root.scope_key = (int64) (k + 1);
+		recs[k].root.row_count = 256;
+		recs[k].nodes = &nrecs[k];
+		recs[k].nnodes = 1;
+		{
+			StringInfoData l2b;
+
+			initStringInfo(&l2b);
+			sift_l2_block(&l2b, &recs[k].root, &all, &months);
+			recs[k].l2block = l2b.data;
+			recs[k].l2block_len = (uint32) l2b.len;
+		}
+		sift_scube_free(&all);
+		sift_smonth_free(&months);
+	}
+	initStringInfo(&raw);
+	em.hdr.nkeys = nkeys;
+	em.hdr.time_leaf = -1;
+	sift_emit_object(&raw, NULL, &em, recs, nkeys);
+	SIFT_CHECK(sift_scope_meta_open(&ref, raw.data, (uint64) raw.len));
+
+	sift_f2_scope_pack(&raw, &packed);
+	SIFT_CHECKF((uint64) packed.len <= inline_cap,
+				"compact scope with 64x32 exact int64 members must fit 1 inline header page: got %d > %llu",
+				packed.len, (unsigned long long) inline_cap);
+	memcpy(&hdr, packed.data, sizeof(hdr));
+	SIFT_CHECK(hdr.magic == SIFT_SCOPE_CTREE_MAGIC && hdr.version == SIFT_SCOPE_CTREE_VER && hdr.nchunks == 1);
+	memcpy(&ch, packed.data + hdr.chunks_off, sizeof(ch));
+	SIFT_CHECK(ch.cold_raw_len > 0 && ch.cold_len == 0 && ch.hot_len > 0);
+
+	mock_sec = (SiftSecDirEntry) {.tag = SEC_SCOPE_HDR, .len = (uint64) packed.len};
+	mock_sec_data = packed.data;
+	SIFT_CHECK(sift_scope_ctree_open(&dummy_rel, &dummy_part, &m, 0));
+	for (uint32 k = 0; k < nkeys; k++)
+	{
+		SiftScopeL2Root rbuf;
+		SiftScopeL1Node nbuf;
+		const SiftScopeL2Root *r = sift_scope_l2_find(&m, (int64) (k + 1), &rbuf);
+		const SiftScopeL1Node *nd;
+
+		SIFT_CHECK(r != NULL && r->l1_count == 1);
+		nd = sift_scope_node_at(&m, r->l1_first, &nbuf);
+		SIFT_CHECK(nd->bloom_len == nmem_per_key * sizeof(int64) && !(nd->flags & SIFT_L1_HAS_BLOOM));
+		SIFT_CHECK(sift_scope_node_has_member(&m, nd, (int64) (k + 1)));
+		SIFT_CHECK(sift_scope_node_has_member(&m, nd, (int64) (k + 1 + 17 * nkeys)));
+		SIFT_CHECK(!sift_scope_node_has_member(&m, nd, (int64) (k + 2)));
+	}
+	sift_scope_meta_close(&m);
+	sift_scope_meta_close(&ref);
+	for (uint32 k = 0; k < nkeys; k++)
+	{
+		pfree((void *) nrecs[k].block);
+		pfree((void *) recs[k].l2block);
+	}
+	pfree(nrecs);
+	pfree(recs);
+	pfree(raw.data);
+	pfree(packed.data);
+}
+
 int
 main(void)
 {
 	check_chunk_planes_and_pack();
 	check_buffile_past_1gb();
 	check_dict_outside_hot_hdr();
+	check_compact_and_l1_delta();
 	return sift_check_summary();
 }

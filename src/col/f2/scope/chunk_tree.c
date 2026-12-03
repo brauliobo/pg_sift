@@ -177,14 +177,16 @@ reader_sub_read(ScopeChunkReader *r, uint32 stream_id, uint64 blob_off, uint64 b
 			{
 				ScopeSubChunk sub;
 				uint32		packed_len;
-				bool		transposed;
+				bool		transposed,
+							l1_delta;
 				char	   *raw;
 
 				reader_sub_entry(r, stream_id, blob_off, blob_len, stream_raw_len, sub_idx, &sub);
-				packed_len = sub.len & ~SIFT_SCOPE_SUB_PLANES;
+				packed_len = sub.len & ~SIFT_SCOPE_SUB_FLAGS;
 				transposed = (sub.len & SIFT_SCOPE_SUB_PLANES) != 0;
+				l1_delta = (sub.len & SIFT_SCOPE_SUB_L1_DELTA) != 0;
 				if (sub.off > blob_len || packed_len == 0 || packed_len > sub_raw_len ||
-					packed_len > blob_len - sub.off || (transposed && (packed_len == sub_raw_len || !use_planes)))
+					packed_len > blob_len - sub.off || ((transposed || l1_delta) && (packed_len == sub_raw_len || !use_planes)))
 					SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid scope sub-chunk entry.");
 				raw = palloc(sub_raw_len);
 				if (packed_len == sub_raw_len)
@@ -208,6 +210,11 @@ reader_sub_read(ScopeChunkReader *r, uint32 stream_id, uint64 blob_off, uint64 b
 							SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid scope sub-chunk plane layout.");
 						pfree(planes);
 					}
+					if (l1_delta &&
+						!sift_scope_l1_exact_delta(raw, raw,
+												   plane_base_off + (uint64) sub_idx * SIFT_SCOPE_CHUNK_BYTES,
+												   sub_raw_len, r->cold_end, r->spans, r->nspans, false))
+						SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid scope sub-chunk L1 delta layout.");
 				}
 				if (sub.crc != sift_crc32c(raw, sub_raw_len))
 					SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Scope sub-chunk checksum mismatch.");
@@ -225,6 +232,138 @@ reader_sub_read(ScopeChunkReader *r, uint32 stream_id, uint64 blob_off, uint64 b
 					victim->len = sub_raw_len;
 					victim->used = ++r->lru_clock;
 				}
+			}
+		}
+		local += take;
+		dst += take;
+		len -= take;
+	}
+}
+
+/* Reader for inline-page compact summaries (cold + hot packed together as one <= 128 KiB blob) */
+static void
+reader_compact_read(ScopeChunkReader *r, uint64 local, uint64 len, char *dst)
+{
+	const ScopeKeyRangeChunk *ch = &r->chunks[0];
+	const uint64 total_raw = r->hot_hdr_start;
+
+	if (len == 0 || total_raw == 0)
+		return;
+	if (total_raw > SIFT_SCOPE_COMPACT_BYTES || (uint64) ch->cold_raw_len + ch->hot_raw_len != total_raw)
+		SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid compact scope body size.");
+	while (len > 0)
+	{
+		const uint32 sub_idx = (uint32) (local / SIFT_SCOPE_CHUNK_BYTES);
+		const uint32 in_sub = (uint32) (local % SIFT_SCOPE_CHUNK_BYTES);
+		const uint64 take = Min(len, (uint64) (SIFT_SCOPE_CHUNK_BYTES - in_sub));
+		const uint32 sub_raw_len = (uint32) Min((uint64) SIFT_SCOPE_CHUNK_BYTES,
+												total_raw - (uint64) sub_idx * SIFT_SCOPE_CHUNK_BYTES);
+		const ScopeHotSubKey key = {
+			.locator = r->locator,
+			.part_gen = r->part->hdr.part_gen,
+			.stream_id = SIFT_SCOPE_STREAM_COMPACT,
+			.sub_idx = sub_idx
+		};
+		uint32		clen = 0;
+		const char *cached = sift_scope_hot_sub_get(&key, &clen);
+
+		if (cached != NULL && clen == sub_raw_len)
+			memcpy(dst, cached + in_sub, take);
+		else
+		{
+			ScopeSubLruSlot *hit = NULL;
+
+			for (uint32 s = 0; s < SIFT_SCOPE_SUB_LRU_SLOTS; s++)
+			{
+				ScopeSubLruSlot *sl = &r->lru[s];
+
+				if (sl->used != 0 && sl->stream_id == SIFT_SCOPE_STREAM_COMPACT && sl->sub_idx == sub_idx && sl->len == sub_raw_len)
+				{
+					hit = sl;
+					break;
+				}
+			}
+			if (hit != NULL)
+			{
+				hit->used = ++r->lru_clock;
+				memcpy(dst, hit->bytes + in_sub, take);
+			}
+			else
+			{
+				uint32		nsub = 0,
+							packed_len;
+				ScopeSubChunk sub;
+				char		hdr_buf[sizeof(uint32) + sizeof(ScopeSubChunk)];
+				char	   *raw;
+				bool		transposed,
+							l1_delta;
+
+				if (ch->hot_len < sizeof(hdr_buf))
+					SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Truncated compact scope blob.");
+				sift_part_read_section_bytes(r->rel, r->part, r->sec, ch->hot_off, sizeof(hdr_buf), hdr_buf);
+				memcpy(&nsub, hdr_buf, sizeof(nsub));
+				memcpy(&sub, hdr_buf + sizeof(nsub), sizeof(sub));
+				packed_len = sub.len & ~SIFT_SCOPE_SUB_FLAGS;
+				transposed = (sub.len & SIFT_SCOPE_SUB_PLANES) != 0;
+				l1_delta = (sub.len & SIFT_SCOPE_SUB_L1_DELTA) != 0;
+				if (nsub != 1 || sub.off > ch->hot_len || packed_len == 0 || packed_len > total_raw ||
+					packed_len > ch->hot_len - sub.off || ((transposed || l1_delta) && packed_len == total_raw))
+					SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid compact scope sub-chunk.");
+				raw = palloc((Size) total_raw);
+				if (packed_len == total_raw)
+					sift_part_read_section_bytes(r->rel, r->part, r->sec, ch->hot_off + sub.off, total_raw, raw);
+				else
+				{
+					char	   *packed = palloc(packed_len);
+
+					sift_part_read_section_bytes(r->rel, r->part, r->sec, ch->hot_off + sub.off, packed_len, packed);
+					if (!sift_colz_decompress(SIFT_CC_ALG_ZSTD, packed, packed_len, raw, (Size) total_raw))
+						SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid compressed compact scope blob.");
+					pfree(packed);
+					if (transposed)
+					{
+						char	   *planes = palloc((Size) total_raw);
+
+						memcpy(planes, raw, (Size) total_raw);
+						if (!sift_scope_chunk_planes(raw, planes, 0, (uint32) total_raw, r->spans, r->nspans, false))
+							SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid compact scope plane layout.");
+						pfree(planes);
+					}
+					if (l1_delta && !sift_scope_l1_exact_delta(raw, raw, 0, (uint32) total_raw, r->cold_end, r->spans, r->nspans, false))
+						SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid compact scope L1 delta layout.");
+				}
+				if (sub.crc != sift_crc32c(raw, (Size) total_raw))
+					SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Compact scope checksum mismatch.");
+				memcpy(dst, raw + local, len);
+				for (uint32 si = 0; (uint64) si * SIFT_SCOPE_CHUNK_BYTES < total_raw; si++)
+				{
+					const uint64 soff = (uint64) si * SIFT_SCOPE_CHUNK_BYTES;
+					const uint32 slen = (uint32) Min((uint64) SIFT_SCOPE_CHUNK_BYTES, total_raw - soff);
+					const ScopeHotSubKey skey = {
+						.locator = r->locator,
+						.part_gen = r->part->hdr.part_gen,
+						.stream_id = SIFT_SCOPE_STREAM_COMPACT,
+						.sub_idx = si
+					};
+
+					if (!sift_scope_hot_sub_put(&skey, r->relhash, raw + soff, slen))
+					{
+						ScopeSubLruSlot *victim = &r->lru[0];
+
+						for (uint32 s = 0; s < SIFT_SCOPE_SUB_LRU_SLOTS; s++)
+							if (r->lru[s].used < victim->used)
+								victim = &r->lru[s];
+						if (victim->bytes == NULL)
+							victim->bytes = MemoryContextAlloc(r->cx, SIFT_SCOPE_CHUNK_BYTES);
+						memcpy(victim->bytes, raw + soff, slen);
+						victim->stream_id = SIFT_SCOPE_STREAM_COMPACT;
+						victim->sub_idx = si;
+						victim->len = slen;
+						victim->used = ++r->lru_clock;
+					}
+				}
+				pfree(raw);
+				return;
 			}
 		}
 		local += take;
@@ -286,6 +425,11 @@ ctree_read(void *arg, uint64 off, uint64 len, void *out)
 		{
 			take = Min(len, r->dict_start - off);
 			reader_hot_hdr_read(r, off - r->hot_hdr_start, take, dst);
+		}
+		else if (r->hdr.nchunks == 1 && r->chunks[0].cold_raw_len > 0 && r->chunks[0].cold_len == 0 && r->chunks[0].hot_len > 0)
+		{
+			take = Min(len, r->hot_hdr_start - off);
+			reader_compact_read(r, off, take, dst);
 		}
 		else if (off >= r->cold_end)
 		{
