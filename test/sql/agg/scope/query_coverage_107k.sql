@@ -255,4 +255,111 @@ SELECT pg_temp.same(
 ) AS tiny_work_mem_fallback_parity;
 RESET work_mem;
 
+-- 8. Wide-span (>600 months) pair-edited member: unbounded falls back cleanly (exact parity); bounded clamps and uses Stored summary
+INSERT INTO entity_groups VALUES (122, 1);
+INSERT INTO facts VALUES
+	(20002, 122, 1, 'web', true, TIMESTAMP '1960-01-15 10:00:00', NULL, 11, '{"k":1.0,"m":1.0,"n":1}'),
+	(20003, 122, 1, 'web', true, TIMESTAMP '2025-06-15 10:00:00', NULL, 22, '{"k":2.0,"m":2.0,"n":2}');
+
+SELECT label, ok FROM (VALUES
+	('8a_wide_span_unbounded_month_parity',
+	 pg_temp.same('SELECT date_trunc(''month'', f.event_date), count(*), sum(f.amount) FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 1 GROUP BY 1')),
+	('8b_wide_span_unbounded_year_parity',
+	 pg_temp.same('SELECT date_trunc(''year'', f.event_date), count(*), sum(f.amount) FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 1 GROUP BY 1')),
+	('8c_wide_span_windowed_month_summary',
+	 pg_temp.check_summary('SELECT date_trunc(''month'', f.event_date), count(*), sum(f.amount) FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 1 AND f.event_date >= TIMESTAMP ''2024-01-01'' AND f.event_date < TIMESTAMP ''2026-02-01'' GROUP BY 1'))
+) t(label, ok) ORDER BY label;
+
+-- 9. Non-finite and max DATE bounds on event_date::date <= / > (const and prepared $1) must not error or mishandle -infinity/infinity
+INSERT INTO facts VALUES
+	(20004, 1, 1, 'web', true, TIMESTAMP '-infinity', NULL, 33, '{"k":1.0,"m":1.0,"n":1}'),
+	(20005, 1, 1, 'web', true, TIMESTAMP 'infinity', NULL, 44, '{"k":1.0,"m":1.0,"n":1}');
+
+SELECT label, pg_temp.same(q) AS ok FROM (VALUES
+	('9a_max_date_le',
+	 'SELECT count(*), sum(f.amount) FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 1 AND f.event_date::date <= DATE ''5874897-12-31'''),
+	('9b_max_date_gt',
+	 'SELECT count(*), sum(f.amount) FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 1 AND f.event_date::date > DATE ''5874897-12-31'''),
+	('9c_neginf_date_le',
+	 'SELECT count(*), sum(f.amount) FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 1 AND f.event_date::date <= DATE ''-infinity'''),
+	('9d_posinf_date_le',
+	 'SELECT count(*), sum(f.amount) FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 1 AND f.event_date::date <= DATE ''infinity'''),
+	('9e_posinf_date_gt',
+	 'SELECT count(*), sum(f.amount) FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 1 AND f.event_date::date > DATE ''infinity''')
+) t(label, q) ORDER BY label;
+
+SET plan_cache_mode = force_generic_plan;
+PREPARE p_date_le(date) AS
+	SELECT count(*), sum(f.amount) FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 1 AND f.event_date::date <= $1;
+-- Direct generic EXECUTE parity for max DATE, -infinity, infinity, and normal DATE
+DO $$
+DECLARE
+	d date;
+	c1 bigint; s1 bigint; c2 bigint; s2 bigint;
+BEGIN
+	FOREACH d IN ARRAY ARRAY[DATE '5874897-12-31', DATE '-infinity', DATE 'infinity', DATE '2024-06-15'] LOOP
+		SET LOCAL sift.enable_agg = on;
+		EXECUTE 'EXECUTE p_date_le(' || quote_literal(d::text) || '::date)' INTO c1, s1;
+		SET LOCAL sift.enable_agg = off;
+		SELECT count(*), sum(f.amount) INTO c2, s2
+		FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id
+		WHERE g.group_id = 1 AND f.event_date::date <= d;
+		IF c1 IS DISTINCT FROM c2 OR s1 IS DISTINCT FROM s2 THEN
+			RAISE EXCEPTION 'param date_le mismatch for %: (%,%) vs (%,%)', d, c1, s1, c2, s2;
+		END IF;
+	END LOOP;
+END $$;
+DEALLOCATE p_date_le;
+RESET plan_cache_mode;
+
+-- 10. KEY_EXISTS dim with SQL NULL jsonb documents: NOT (doc ? 'k') must NOT count rows where doc IS NULL (stored + L0 slab)
+CREATE TABLE facts_jnull (
+	id int PRIMARY KEY,
+	entity_id int NOT NULL,
+	event_date timestamp,
+	amount int,
+	metrics jsonb
+) WITH (autovacuum_enabled = false);
+INSERT INTO facts_jnull
+SELECT i,
+       1 + (i % 30),
+       TIMESTAMP '2025-01-01' + ((i % 60) * interval '1 day'),
+       i % 20,
+       CASE WHEN i % 3 = 0 THEN NULL::jsonb
+            WHEN i % 3 = 1 THEN '{}'::jsonb
+            ELSE jsonb_build_object('k', 'v' || (i % 5)) END
+FROM generate_series(1, 600) i;
+CREATE INDEX facts_jnull_scope ON facts_jnull USING sift_col (id, entity_id, event_date, amount, metrics)
+WITH (
+	paths = 'metrics.k text',
+	scope = 'group_id: entity_id -> entity_groups(entity_id, group_id)',
+	track_changes = 'ctid'
+);
+ANALYZE facts_jnull;
+
+SELECT label, pg_temp.check_summary(q) AS ok FROM (VALUES
+	('10a_jnull_stored_filter',
+	 'SELECT count(*), count(*) FILTER (WHERE f.metrics ? ''k''), count(*) FILTER (WHERE NOT (f.metrics ? ''k'')), sum(f.amount) FILTER (WHERE NOT (f.metrics ? ''k'')) FROM facts_jnull f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 1'),
+	('10b_jnull_stored_where_not',
+	 'SELECT count(*), sum(f.amount) FROM facts_jnull f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 1 AND NOT (f.metrics ? ''k'')'),
+	('10c_jnull_stored_where_has',
+	 'SELECT count(*), sum(f.amount) FROM facts_jnull f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 1 AND f.metrics ? ''k''')
+) t(label, q) ORDER BY label;
+
+-- Live L0 slab rows with NULL doc, empty doc, and key-present doc
+INSERT INTO facts_jnull VALUES
+	(1001, 1, TIMESTAMP '2025-03-01', 5, NULL),
+	(1002, 1, TIMESTAMP '2025-03-02', 7, '{}'::jsonb),
+	(1003, 1, TIMESTAMP '2025-03-03', 9, '{"k":"live"}'::jsonb);
+
+SELECT label, pg_temp.check_summary(q) AS ok FROM (VALUES
+	('10d_jnull_slab_filter',
+	 'SELECT count(*), count(*) FILTER (WHERE f.metrics ? ''k''), count(*) FILTER (WHERE NOT (f.metrics ? ''k'')), sum(f.amount) FILTER (WHERE NOT (f.metrics ? ''k'')) FROM facts_jnull f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 1'),
+	('10e_jnull_slab_where_not',
+	 'SELECT count(*), sum(f.amount) FROM facts_jnull f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 1 AND NOT (f.metrics ? ''k'')'),
+	('10f_jnull_slab_where_has',
+	 'SELECT count(*), sum(f.amount) FROM facts_jnull f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 1 AND f.metrics ? ''k''')
+) t(label, q) ORDER BY label;
+
+DROP TABLE facts_jnull;
 DROP TABLE facts, dims, dims_nonuniq, entities, entity_groups;

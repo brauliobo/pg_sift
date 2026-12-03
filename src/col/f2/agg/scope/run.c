@@ -466,7 +466,9 @@ read_months(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 
 		return sift_f2_scope_read_years(sc, st->spec, root, key, q, w, emit_bucket_cb, st, &st->inexact);
 	if (st->time_grain == SCOPE_GRAIN_DAY)
 		return sift_f2_scope_read_days(sc, st->spec, root, key, q, w, emit_bucket_cb, st, &st->inexact);
-	nm = sift_f2_scope_key_months(sc, root, key, &q, &months);
+	nm = sift_f2_scope_key_months(sc, root, key, &q, w, &months, &st->inexact);
+	if (st->inexact)
+		return false;
 	for (uint32 i = 0; i < nm; i++)
 	{
 		SiftScopeCubeAcc c;

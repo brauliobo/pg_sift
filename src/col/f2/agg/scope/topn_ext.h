@@ -40,9 +40,10 @@ extern void sift_f2_scope_dim_ext_emit(const ScopeSpec *sp, SiftF2Scope *sc, con
 									   Datum key, int32 bucket, ScopeTimeGrain grain,
 									   SiftScopeEmitRow emit, void *arg, bool *inexact);
 
-/* Collect live months of a key including pair-edited owned members */
+/* Collect live months of a key including pair-edited owned members (clamped to w; sets *inexact on wide unindexed spans) */
 extern uint32 sift_f2_scope_key_months(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key,
-									   const SiftScopeQueryNeeds *q, int32 **months_out);
+									   const SiftScopeQueryNeeds *q, const SiftScopeMonthWindow *w,
+									   int32 **months_out, bool *inexact);
 
 /* Read year-bucketed and day-bucketed cubes for GROUP BY date_trunc('year'|'day', event_date) */
 typedef void (*SiftScopeEmitBucket) (void *arg, const SiftScopeCubeAcc *cube, int64 key, int32 bucket);

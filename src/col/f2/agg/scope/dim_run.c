@@ -290,6 +290,8 @@ cell_matches_filters(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScope
 					match = (v == dx->str_code[f]) ^ (flt->neg != 0);
 				break;
 			case SDFLT_KEY_EXISTS:
+				if (v == SIFT_SCOPE_DIM_NULL)
+					return false;
 				match = ((v != 0) == (flt->ival != 0)) ^ (flt->neg != 0);
 				break;
 			case SDFLT_ARR_FLAG_HAS:
