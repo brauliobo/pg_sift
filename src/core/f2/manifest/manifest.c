@@ -450,8 +450,8 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *vers
 	SiftColMetaPageData committed = {0};
 	SiftShmIndexMeta shm_meta;
 	int			first_batch;
-	bool volatile matched = true,
-				held = false;
+	bool volatile matched = true, held = false;
+	uint32		holdoff;
 
 	if (ch->leaves != NULL)
 	{
@@ -507,6 +507,7 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *vers
 	safexid_u64 = U64FromFullTransactionId(safexid);
 	first_batch = Min(nrel, (int) SIFT_FSM_PAGE_CAP);
 	sift_mf_key_cut(rel, &t->meta, ch);
+	holdoff = InterruptHoldoffCount;
 	buf0 = sift_col_meta_lock(rel, BUFFER_LOCK_EXCLUSIVE);
 	SIFT_NOTE_BLOCK0_X(SIFT_B0_PUBLISH);
 	PG_TRY();
@@ -586,6 +587,8 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *vers
 	}
 	PG_CATCH();
 	{
+		/* errfinish() zeroed InterruptHoldoffCount: give back the holdoff of every content lock still held */
+		InterruptHoldoffCount = Max(InterruptHoldoffCount, holdoff + x.n + (buf0 != InvalidBuffer));
 		if (held)
 			sift_shm_manifest_unhold(&rel->rd_locator);
 		sift_xlog_abort(&x);
@@ -593,10 +596,7 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *vers
 			UnlockReleaseBuffer(x.buf[i]);
 		x.n = 0;
 		if (buf0 != InvalidBuffer)
-		{
 			UnlockReleaseBuffer(buf0);
-			buf0 = InvalidBuffer;
-		}
 		PG_RE_THROW();
 	}
 	PG_END_TRY();

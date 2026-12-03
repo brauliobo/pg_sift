@@ -271,11 +271,11 @@ forget_deleted_files(XactEvent event, void *arg pg_attribute_unused())
 		if (n > 0)
 		{
 			for (int i = 0; i < n; i++)
-				sift_shm_manifest_invalidate(&files[i], false);
+				sift_shm_manifest_forget(&files[i]);
 			pfree(files);
 		}
 		for (int i = 0; i < nxact_files; i++)
-			sift_shm_manifest_invalidate(&xact_files[i].loc, false);
+			sift_shm_manifest_forget(&xact_files[i].loc);
 	}
 	nxact_files = 0;
 }
@@ -299,7 +299,7 @@ forget_subxact_files(SubXactEvent event, SubTransactionId mySubid, SubTransactio
 		if (xact_files[i].subid == mySubid)
 		{
 			if (!sift_catalog_absent())
-				sift_shm_manifest_invalidate(&xact_files[i].loc, false);
+				sift_shm_manifest_forget(&xact_files[i].loc);
 		}
 		else
 			xact_files[keep++] = xact_files[i];

@@ -192,17 +192,17 @@ static pg_atomic_uint64 *installing;
 static Size installing_bytes;
 
 /*
- * The area, attached by this backend: made where there is none and create is true; NULL where the system has no memory for it, or where there is none and create is false.
+ * The area, attached by this backend (see SiftShmAreaMode); NULL where the system has no memory for it, or where there is none and the mode does not create it.
  * Takes area_lock, so a caller that holds claim_lock may call it.
  */
 dsa_area *
-sift_shm_area_attach(Table *t, bool create)
+sift_shm_area_attach(Table *t, SiftShmAreaMode mode)
 {
 	MemoryContext old;
 	dsa_area   *a;
 	uint32		holdoff;
 
-	if (area != NULL)
+	if (area != NULL || mode == SIFT_SHM_AREA_HELD)
 		return area;
 	if (area_cx == NULL)
 		/* MEM[MEM-IDLE-13]: cachebudget manifest dsa_area handle ctx (~42 KB per attached backend) */
@@ -218,7 +218,7 @@ sift_shm_area_attach(Table *t, bool create)
 #endif
 		if (t->area_handle != DSA_HANDLE_INVALID)
 			a = dsa_attach(t->area_handle);
-		else if (create)
+		else if (mode == SIFT_SHM_AREA_CREATE)
 		{
 			/* MEM[MEM-CORE-10]: DSM-backed dsa_create/dsa_attach for shared manifest snapshots */
 			a = dsa_create(t->tranche);
@@ -731,7 +731,7 @@ pin_found_for(const RelFileLocator *looked_up, const RelFileLocator *expected, u
 	s = slot_lookup(t, looked_up, &meta);
 	if (s == NULL || (version == 0 && (meta.state_flags & SIFT_SHM_SLOT_STANDBY)))
 		return NULL;
-	if (!(meta.state_flags & SIFT_SHM_SLOT_HAS_SNAP) || (a = sift_shm_area_attach(t, false)) == NULL)
+	if (!(meta.state_flags & SIFT_SHM_SLOT_HAS_SNAP) || (a = sift_shm_area_attach(t, SIFT_SHM_AREA_ATTACH)) == NULL)
 		return pin_missed(s);
 	snap = sift_shm_snap_ref(t, s, a);
 	if (snap == NULL)
@@ -834,7 +834,7 @@ sift_shm_snap_with_epoch(const RelFileLocator *locator, uint64 version, SiftShmS
 	s = slot_lookup(t, locator, &meta);
 	if (s == NULL)
 		return false;
-	if (!(meta.state_flags & SIFT_SHM_SLOT_HAS_SNAP) || (a = sift_shm_area_attach(t, false)) == NULL)
+	if (!(meta.state_flags & SIFT_SHM_SLOT_HAS_SNAP) || (a = sift_shm_area_attach(t, SIFT_SHM_AREA_ATTACH)) == NULL)
 	{
 		(void) pin_missed(s);
 		return false;

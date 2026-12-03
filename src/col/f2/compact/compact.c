@@ -753,13 +753,14 @@ sift_compact_write_slice(Relation rel, uint64 part_id, const SiftPartSpec *spec,
 	return result;
 }
 
-/* A row an input holds dead now that the outputs hold alive: not settled dead when the compaction read the input, nor deleted by a transaction that aborted */
+/* A row an input holds dead now that the outputs hold alive: its deleter had not committed when the compaction read the input (a join carries the committed ones), nor aborted */
 static bool
 dead_meanwhile(const CompactIn *in, const SiftDvGran *dg, int k, SiftXidHorizonCache *hc)
 {
 	TransactionId x = dg->xmax ? dg->xmax[k].xmax : InvalidTransactionId;
 
-	return !sift_compact_bits_dead(in->dead.settled, dg->granule_id, dg->rows[k]) &&
+	CHECK_FOR_INTERRUPTS();
+	return !sift_compact_bits_dead(in->dead.committed, dg->granule_id, dg->rows[k]) &&
 		!(TransactionIdIsNormal(x) && sift_xid_horizon_status(hc, x) == SIFT_H_ABORTED);
 }
 
@@ -785,7 +786,6 @@ dv_delta(Relation rel, uint32 part_id, const CompactIn *in, const SiftDv *now, v
 
 		for (int k = 0; k < dg->ndead; k++)
 		{
-			CHECK_FOR_INTERRUPTS();
 			if (!dead_meanwhile(in, dg, k, &hc))
 				continue;
 			if (part == NULL)

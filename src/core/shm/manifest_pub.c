@@ -79,10 +79,11 @@ slot_claim(Table *t, const RelFileLocator *loc)
 
 /*
  * The area a writer retires the snapshot of the slot in, attached before anything changes so that the snapshot can go (claim_lock held); NULL where the slot has no snapshot or the area
- * cannot be attached: it raises nothing, so that the abort of a transaction can mark the slots of its files dead, and the snapshot of a dead slot goes with the next writer that attaches
+ * cannot be had in the mode. The abort of a transaction takes only the area it holds (SIFT_SHM_AREA_HELD raises nothing, so claim_lock is let go on every path); the snapshot of a dead
+ * slot goes with the next writer that attaches
  */
 static dsa_area *
-area_for_drop(Table *t, SiftShmIndexSlot *s)
+area_for_drop(Table *t, SiftShmIndexSlot *s, SiftShmAreaMode mode)
 {
 	if (pg_atomic_read_u64(&s->current_snap_dp) == InvalidDsaPointer)
 		return NULL;
@@ -90,14 +91,14 @@ area_for_drop(Table *t, SiftShmIndexSlot *s)
 	if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "manifest_drop_snap") != NULL)
 		return NULL;
 #endif
-	return sift_shm_area_attach(t, false);
+	return sift_shm_area_attach(t, mode);
 }
 
 /* The same for a writer that replaces the snapshot: it fails while the snapshot cannot go */
 static dsa_area *
 area_to_replace(Table *t, SiftShmIndexSlot *s)
 {
-	dsa_area   *a = area_for_drop(t, s);
+	dsa_area   *a = area_for_drop(t, s, SIFT_SHM_AREA_ATTACH);
 
 	if (a != NULL || pg_atomic_read_u64(&s->current_snap_dp) == InvalidDsaPointer)
 		return a;
@@ -413,7 +414,7 @@ inherit_part_lists(Table *t, dsa_area *a, const SiftShmIndexMeta *meta, const Si
 static Steady
 publish_built(Table *t, const SiftShmIndexMeta *meta, const SiftShmSnapSpec *spec, dsa_pointer *dp)
 {
-	dsa_area   *a = sift_shm_area_attach(t, spec != NULL);
+	dsa_area   *a = sift_shm_area_attach(t, spec != NULL ? SIFT_SHM_AREA_CREATE : SIFT_SHM_AREA_ATTACH);
 	SnapWrite	write = spec == NULL ? SNAP_META : SNAP_BUILD;
 	Steady		steady;
 	SiftShmIndexMeta m = *meta;
@@ -463,8 +464,8 @@ sift_shm_manifest_publish(const SiftShmIndexMeta *meta, const SiftShmSnapSpec *s
 	return installed;
 }
 
-void
-sift_shm_manifest_invalidate(const RelFileLocator *locator, bool quarantine)
+static void
+invalidate(const RelFileLocator *locator, bool quarantine, SiftShmAreaMode mode)
 {
 	Table	   *t;
 	SiftShmIndexSlot *s;
@@ -479,7 +480,7 @@ sift_shm_manifest_invalidate(const RelFileLocator *locator, bool quarantine)
 	if (s != NULL)
 	{
 		slot_mark(t, s, locator, quarantine ? SIFT_SHM_SLOT_QUARANTINED : SIFT_SHM_SLOT_DEAD);
-		a = area_for_drop(t, s);
+		a = area_for_drop(t, s, mode);
 		if (a != NULL)
 			old = sift_shm_slot_swap_snap(s, InvalidDsaPointer);
 		if (!quarantine)
@@ -487,6 +488,18 @@ sift_shm_manifest_invalidate(const RelFileLocator *locator, bool quarantine)
 	}
 	LWLockRelease(&t->claim_lock);
 	retire_if_any(t, a, old);
+}
+
+void
+sift_shm_manifest_invalidate(const RelFileLocator *locator, bool quarantine)
+{
+	invalidate(locator, quarantine, SIFT_SHM_AREA_ATTACH);
+}
+
+void
+sift_shm_manifest_forget(const RelFileLocator *locator)
+{
+	invalidate(locator, false, SIFT_SHM_AREA_HELD);
 }
 
 void
@@ -520,7 +533,7 @@ drop_db_slots(Table *t, Oid db, int from, dsa_area **a, dsa_pointer *old, int *n
 			continue;
 		slot_mark(t, s, &s->meta.locator, SIFT_SHM_SLOT_DEAD);
 		if (*a == NULL)
-			*a = area_for_drop(t, s);
+			*a = area_for_drop(t, s, SIFT_SHM_AREA_ATTACH);
 		if (*a != NULL)
 			old[(*nold)++] = sift_shm_slot_swap_snap(s, InvalidDsaPointer);
 		slot_reclaim_tail(t, s);

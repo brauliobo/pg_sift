@@ -28,10 +28,16 @@ sift_test_check_disk_full(BlockNumber nblocks)
 #endif
 
 void
-sift_extension_lock(Relation rel)
+sift_extension_prepare(Relation rel)
 {
 	sift_errctx_freeze(rel);
 	(void) sift_catalog();
+}
+
+void
+sift_extension_lock(Relation rel)
+{
+	sift_extension_prepare(rel);
 	LockRelationForExtension(rel, ExclusiveLock);
 	last_locked = rel->rd_lockInfo.lockRelId;
 }
@@ -53,6 +59,15 @@ sift_extension_unlock(Relation rel)
 	UnlockRelationForExtension(rel, ExclusiveLock);
 	sift_errctx_thaw(rel);
 	SIFT_DIR_TEST_UNLOCKED();
+}
+
+void
+sift_extension_release(Relation rel)
+{
+	if (sift_extension_held())
+		sift_extension_unlock(rel);
+	else
+		sift_errctx_thaw(rel);
 }
 
 Buffer
