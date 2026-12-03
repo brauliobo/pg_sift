@@ -32,6 +32,7 @@
 #include "bm25/planner/int.h"
 #include "bm25/query/query.h"
 #include "bm25/score_fallback.h"
+#include "core/catname.h"
 #include "core/memtrack.h"
 #include "core/sift.h"
 #include "core/sql/sql.h"
@@ -63,6 +64,8 @@ typedef struct FbClause
 				maxleaf;
 	uint64		ndocs,
 				sum_dl;
+	float4		k1,				/* the index's BM25 parameters, the defaults without one */
+				b;
 	SiftBm25	bm;
 } FbClause;
 
@@ -172,6 +175,23 @@ parse_operand(Datum d, bool any)
 	return m > 0 ? sift_query_parse_any(src, len, m) : NULL;
 }
 
+/* The analyzer and the BM25 parameters of the clause's index */
+static void
+clause_index(FbClause *c, SiftAnalyzerConfig *cfg)
+{
+	Relation	index;
+
+	c->k1 = (float4) SIFT_DEFAULT_K1;
+	c->b = (float4) SIFT_DEFAULT_B;
+	if (!OidIsValid(c->index))
+		return sift_analyzer_config_default(cfg);
+	sift_analyzer_config_lookup_index(c->index, cfg);
+	index = index_open(sift_rel_must_exist(c->index), AccessShareLock);
+	c->k1 = (float4) sift_index_options(index)->k1;
+	c->b = (float4) sift_index_options(index)->b;
+	index_close(index, AccessShareLock);
+}
+
 /* The query of a clause, analyzed with its leaves collected; false when the operator is strict about a NULL operand */
 static bool
 bind_clause(FbState *fb, FbClause *c, ExprContext *econtext)
@@ -185,10 +205,7 @@ bind_clause(FbState *fb, FbClause *c, ExprContext *econtext)
 	if (isnull)
 		return false;
 	old = MemoryContextSwitchTo(fb->cxt);
-	if (OidIsValid(c->index))
-		sift_analyzer_config_lookup_index(c->index, &cfg);
-	else
-		sift_analyzer_config_default(&cfg);
+	clause_index(c, &cfg);
 	c->analyzer = sift_analyzer_create(&cfg, fb->cxt);
 	raw = parse_operand(d, c->any);
 	if (raw != NULL)
@@ -237,7 +254,7 @@ count_row(FbState *fb, ExprContext *econtext)
 static void
 weigh_clause(FbClause *c)
 {
-	sift_kern_bm25_init(&c->bm, (float4) SIFT_DEFAULT_K1, (float4) SIFT_DEFAULT_B,
+	sift_kern_bm25_init(&c->bm, c->k1, c->b,
 						c->sum_dl > 0 ? (float4) ((double) c->sum_dl / c->ndocs) : 1.0f);
 	for (int i = 0; i < c->nleaf; i++)
 		c->leaf[i].w = sift_kern_term_weight(c->leaf[i].boost, sift_kern_idf(c->ndocs, c->leaf[i].df), c->bm.k1);
@@ -515,7 +532,7 @@ fb_create_state(CustomScan *cscan)
 	return (Node *) fb;
 }
 
-/* `doc @@> query`, in the forms the matches take; the analyzer is that of sift.match_idx's index, else the default */
+/* `doc @@> query`, in the forms the matches take; *index is sift.match_idx's index, else InvalidOid */
 static bool
 match_operands(Node *clause, Node **doc, Node **query, bool *any, Oid *index)
 {
@@ -579,6 +596,16 @@ fb_score_outputs(PlannerInfo *root, RelOptInfo *rel, List *tlist)
 	return tlist;
 }
 
+/* The sift index of rel whose key is doc, whose analyzer and BM25 parameters a plain match scores with; InvalidOid: none */
+static Oid
+key_index(RelOptInfo *rel, Node *doc)
+{
+	foreach_node(IndexOptInfo, ii, rel->indexlist)
+		if (sift_index_matches_key(ii, doc))
+			return ii->indexoid;
+	return InvalidOid;
+}
+
 static Plan *
 fallback_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans)
 {
@@ -613,7 +640,7 @@ fallback_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist,
 				docs = lappend(docs, copyObject(doc));
 				queries = lappend(queries, copyObject(query));
 				any = lappend_int(any, is_any);
-				indexes = lappend_oid(indexes, index);
+				indexes = lappend_oid(indexes, OidIsValid(index) ? index : key_index(rel, doc));
 			}
 		}
 	}

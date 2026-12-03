@@ -142,8 +142,17 @@ extern const char *sift_analyzer_field_names(const SiftAnalyzer *a);
 /* Do the analyzers answer every query alike? The prefix terms only speed short prefixes up */
 extern bool sift_analyzer_config_agrees(const SiftAnalyzerConfig *a, const SiftAnalyzerConfig *b);
 
+/*
+ * The term of the word (n bytes) in a field: the field byte and the word, or, when that exceeds a term, the field byte and the
+ * word as a term of SIFT_TERM_HEAD - 1 bytes of its start, U+FFFF and its hash. Writes at most SIFT_MAX_TERM_BYTES to dst; returns them.
+ */
+extern int	sift_term_encode_field(char *dst, int field, const char *word, int n);
+
 /* Reloption validator: lowercase identifiers separated by commas, at most SIFT_MAX_FIELDS */
 extern void sift_analyze_validate_fields(const char *names);
+
+/* The next name of a list of field names, its length in *len; *s starts at the list (NULL for an empty one) and moves past the name and its comma */
+extern bool sift_fields_next(const char **s, const char **name, int *len);
 
 /* Default config: folding on, no stemming */
 extern void sift_analyzer_config_default(SiftAnalyzerConfig *cfg);

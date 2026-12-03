@@ -291,11 +291,11 @@ static int	fold_chars(const SiftAnalyzer *a, const uint8 *s, int len, char *dst)
  * the path that builds the term, an index build, an insert or a query. Writes the term to dst; returns its length.
  */
 static int
-keyword_long(const uint8 *s, int len, char *dst)
+term_hashed(const uint8 *s, int len, int head, char *dst)
 {
 	static const char hex[] = "0123456789abcdef";
 	uint64		h = UINT64CONST(0xcbf29ce484222325);
-	int			cut = SIFT_TERM_HEAD;
+	int			cut = head;
 
 	for (int i = 0; i < len; i++)
 		h = (h ^ s[i]) * UINT64CONST(0x100000001b3);
@@ -306,6 +306,12 @@ keyword_long(const uint8 *s, int len, char *dst)
 	for (int i = 0; i < 16; i++)
 		dst[cut + 3 + i] = hex[(h >> (60 - 4 * i)) & 15];
 	return cut + SIFT_TERM_TAIL;
+}
+
+static int
+keyword_long(const uint8 *s, int len, char *dst)
+{
+	return term_hashed(s, len, SIFT_TERM_HEAD, dst);
 }
 
 /*
@@ -463,7 +469,7 @@ scan_token(SiftAnalyzer *a, const uint8 *s, int len, int *off, int *start, char 
 			i += clen;
 			continue;
 		}
-		if (n >= TERM_CAP - 3 && (hashed = long_word(a, s, *start, i, dst)) > 0)
+		if (n == cap && (hashed = long_word(a, s, *start, i, dst)) > 0)
 		{
 			*off = i;
 			return hashed;

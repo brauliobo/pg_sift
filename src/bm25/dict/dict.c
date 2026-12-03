@@ -594,8 +594,9 @@ sift_matcher_create(const SiftQNode *leaf)
 			memcpy(m->hi, leaf->text, leaf->textlen);
 			return m;
 		case SQ_PREFIX:
+			/* from below the shortest start a hashed term keeps (a field's term keeps a byte less, a character's bytes stay whole) */
 			m->lo = leaf->text;
-			m->lolen = leaf->textlen;
+			m->lolen = Min(leaf->textlen, SIFT_TERM_HEAD - 4);
 			break;
 		case SQ_WILDCARD:
 			m->lo = palloc(leaf->textlen + 1);

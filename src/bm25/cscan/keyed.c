@@ -390,7 +390,7 @@ keyed_score(SiftScanState *ss, KeyTop *t)
 		ss->kties = sift_hitspill_begin(ss->kcx, work_mem / 2);
 	}
 	sift_plan_set_filter(ss->plan, filter);
-	ss->rank = sift_rank_begin(ss->plan, 0, scan_verify, ss);
+	ss->rank = sift_rank_begin(ss->plan, 0, scan_verify_kept, ss);
 	while (sift_rank_next(ss->rank, &tid, &score))
 	{
 		KeyRow	  **row = bsearch(&tid, rows, nrows, sizeof(KeyRow *), entry_find);

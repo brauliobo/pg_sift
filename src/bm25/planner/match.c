@@ -234,6 +234,16 @@ rel_secured(PlannerInfo *root, RelOptInfo *rel)
 	return false;
 }
 
+/* May the qual run on rows a security qual of rel drops: it is one of the lowest level the rel has, or leaks nothing */
+bool
+sift_rinfo_pushable(RelOptInfo *rel, RestrictInfo *ri)
+{
+	foreach_node(RestrictInfo, o, rel->baserestrictinfo)
+		if (o->security_level < ri->security_level)
+			return !contain_leaked_vars((Node *) ri->clause);
+	return true;
+}
+
 /*
  * A qual the scan answers: a query, or an array of queries ORed. The match is not leakproof, so a rel with security quals
  * keeps it out of the scan, unless sift.rls_scores lets a ranked scan answer the user's own matches (never a policy's: a policy's

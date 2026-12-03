@@ -257,7 +257,7 @@ int64
 sift_eval_count_ranges(SiftPlan *plan, SiftVis *vis, SiftVerifyFn verify, void *arg,
 					   SiftNextRangeFn next, void *next_arg)
 {
-	if (!plan->heap && plan->npleaf == 0 && plan->nmhit == 0 && plan->nattrs == 0)
+	if (!plan->heap && !plan->bridge && plan->npleaf == 0 && plan->nmhit == 0 && plan->nattrs == 0)
 		return count_visible(plan, vis, next, next_arg);
 	return eval_pages(plan, vis, verify, arg, count_page, NULL, NULL, next, next_arg);
 }

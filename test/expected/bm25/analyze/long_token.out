@@ -48,7 +48,7 @@ FROM (VALUES (repeat('a', 100)), (repeat('a', 240)), (repeat('a', 280))) v(q);
 ------------+---------+------
         100 | 1,2,4,5 | t
         240 | 1,2,4,5 | t
-        280 | 1,2,4,5 | t
+        280 | 1,2,5   | t
 (3 rows)
 
 SELECT sift.verify('lt_idx', true);

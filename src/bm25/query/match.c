@@ -222,6 +222,15 @@ sift_query_leaf_dead_prefix(const SiftQNode *leaf, const char *term, int len)
 	return leaf->kind == SQ_FUZZY ? fuzzy_dead_prefix(leaf, term, len) : 0;
 }
 
+/* A term over SIFT_MAX_TERM_BYTES keeps only its start (bm25/analyze/scan.h): a prefix longer than the start matches it when the start agrees */
+static bool
+prefix_of_hashed(const SiftQNode *leaf, const char *term, int len)
+{
+	int			head = len - SIFT_TERM_TAIL;
+
+	return head > 0 && head < leaf->textlen && memcmp(term + head, "\xEF\xBF\xBF", 3) == 0 && memcmp(term, leaf->text, head) == 0;
+}
+
 bool
 sift_query_leaf_match(const SiftQNode *leaf, const char *term, int len)
 {
@@ -230,7 +239,7 @@ sift_query_leaf_match(const SiftQNode *leaf, const char *term, int len)
 		case SQ_TERM:
 			return len == leaf->textlen && memcmp(term, leaf->text, len) == 0;
 		case SQ_PREFIX:
-			return len >= leaf->textlen && memcmp(term, leaf->text, leaf->textlen) == 0;
+			return (len >= leaf->textlen && memcmp(term, leaf->text, leaf->textlen) == 0) || prefix_of_hashed(leaf, term, len);
 		case SQ_WILDCARD:
 			return wild_match(leaf->text, leaf->text + leaf->textlen, term, term + len);
 		case SQ_REGEX:
@@ -328,6 +337,26 @@ doc_find(SiftDoc *d, const char *s, int len)
 {
 	doc_group(d);
 	return d->slots[doc_slot(d, s, len)] - 1;
+}
+
+/* The word whose term in field is term (sift_term_encode_field less the field byte): itself, or a word whose field term is hashed */
+static int
+doc_find_field(SiftDoc *d, int field, const char *term, int len)
+{
+	char		enc[SIFT_MAX_TERM_BYTES];
+	int			at = doc_find(d, term, len);
+
+	if (at >= 0 || len < SIFT_TERM_TAIL || memcmp(term + len - SIFT_TERM_TAIL, "\xEF\xBF\xBF", 3) != 0)
+		return at;
+	for (int t = 0; t < d->nterms; t++)
+	{
+		const SiftToken *k = &d->tok[d->first[t]];
+
+		if (k->len >= SIFT_MAX_TERM_BYTES && sift_term_encode_field(enc, field, k->str, k->len) == 1 + len &&
+			memcmp(enc + 1, term, len) == 0)
+			return t;
+	}
+	return -1;
 }
 
 /* Allocates in CurrentMemoryContext; tokens stay in analyzer memory */
@@ -569,7 +598,7 @@ token_cmp(const void *a, const void *b, void *arg)
 	return sift_term_cmp(x->str, x->len, y->str, y->len);
 }
 
-/* The words of the section, each as often as the index counts it (once per token, at most SIFT_MAX_TF times, and not at all when its field term would exceed a term) */
+/* The words of the section, each as often as the index counts it (once per token, at most SIFT_MAX_TF times) */
 int
 sift_doc_field_dl(SiftDoc *d, int field)
 {
@@ -588,8 +617,7 @@ sift_doc_field_dl(SiftDoc *d, int field)
 	{
 		for (j = i; j < n && token_cmp(&idx[i], &idx[j], d) == 0; j++)
 			;
-		if (1 + d->tok[idx[i]].len <= SIFT_MAX_TERM_BYTES)
-			dl += Min(j - i, SIFT_MAX_TF);
+		dl += Min(j - i, SIFT_MAX_TF);
 	}
 	pfree(idx);
 	dl = Min(dl, SIFT_MAX_DL);
@@ -630,7 +658,7 @@ sift_doc_term_tf(SiftDoc *d, const char *term, int len)
 		return at < 0 ? 0 : sift_doc_tf(d, at);
 	}
 	{
-		int			at = doc_find(d, term, len),
+		int			at = doc_find_field(d, field, term, len),
 					n = 0;
 
 		for (int t = at < 0 ? -1 : d->first[at]; t >= 0; t = d->next[t])
