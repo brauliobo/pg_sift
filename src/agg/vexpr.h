@@ -45,6 +45,8 @@ extern double sift_agg_rel_row_frac(Oid relid);
 extern double sift_agg_index_addr_frac(Oid indexoid);
 /* the batches of the input over the snapshot of the estate: only the rows that pass quals (NULL: all), in the order of the index columns (ascending, NULLs last) when sorted is set */
 extern SiftAggSource *sift_agg_rel_open(EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted);
+extern bool sift_agg_rel_par_ok(Oid relid, bool is_table);
+extern void sift_agg_rel_par_plan(EState *estate, const SiftAggInput *in, SiftParPlan *out);
 
 #define SIFT_AGG_MAX_BOUNDS	8
 

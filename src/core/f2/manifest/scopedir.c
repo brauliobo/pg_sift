@@ -158,12 +158,13 @@ sift_mf_build_scopes(Relation rel, Tree *t, Change *ch, const SiftManifestEdit *
 		for (int i = 0; i < e->nupdate_scopes && ok; i++)
 		{
 			const SiftManifestScopeRef *exp = &e->expect_scopes[i];
-			bool		found = false;
+			bool		found = (exp->flags == 0);
 
 			for (int j = 0; j < n; j++)
 				if (cur[j].scope_ord == exp->scope_ord)
 				{
-					found = cur[j].flags == exp->flags &&
+					found = exp->flags != 0 &&
+						cur[j].flags == exp->flags &&
 						cur[j].header_blk == exp->header_blk &&
 						cur[j].meta_gen == exp->meta_gen;
 					break;

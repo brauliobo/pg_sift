@@ -14,6 +14,7 @@
 #include "utils/snapmgr.h"
 
 #include "col/f2/del/delvec.h"
+#include "col/f2/del/delvec_delta.h"
 #include "col/f2/cache.h"
 #include "col/f2/scope/bridge.h"
 #include "col/f2/scope/scope.h"
@@ -357,24 +358,29 @@ sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const Si
 			uint64		live_part_id;
 			SiftPartDesc old_parts[SIFT_BRIDGE_MAX_OLD];
 			uint64		new_gens[SIFT_BRIDGE_MAX_NEW];
+			uint64		new_dv_sigs[SIFT_BRIDGE_MAX_NEW];
 			uint32		nold = 0,
 						nnew = 0;
 
-			if (!sift_f2s_bridge_lookup(p->rel, e->part_gen, &bdesc, &bpart_id, old_parts, &nold, new_gens, &nnew))
+			if (!sift_f2s_bridge_lookup(p->rel, e->part_gen, &bdesc, &bpart_id, old_parts, &nold, new_gens, new_dv_sigs, &nnew))
 				return e->part_gen;
 			live_part_id = bpart_id;
-			/* Bail safely if any replacement part is missing from the manifest (e.g. double compaction) or has a folded DV */
+			/* Bail safely if any replacement part is missing from the manifest (e.g. double compaction) or received a post-compaction DV change */
 			for (uint32 n = 0; n < nnew; n++)
 			{
 				uint32		nat;
 				int			nk,
 							nj;
+				const SiftPartDesc *np;
+				uint32		slen;
 
 				if (!sift_f2s_gen_map_find(&plan_map, new_gens[n], &nat))
 					return e->part_gen;
 				nk = (int) plan_where[2 * nat];
 				nj = (int) plan_where[2 * nat + 1];
-				if (plan->partlists[nk].parts[nj].dv_blk != InvalidBlockNumber)
+				np = &plan->partlists[nk].parts[nj];
+				slen = np->dv_blk != InvalidBlockNumber ? sift_dv_stream_len(p->rel, np->dv_blk) : 0;
+				if (sift_compact_part_dv_sig(np, slen) != new_dv_sigs[n])
 					return e->part_gen;
 				live_part_id = plan->partitions[nk].part_id;
 			}

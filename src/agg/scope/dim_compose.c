@@ -370,6 +370,8 @@ sift_agg_scope_compile_dim_filter(ScopePlan *p, const Node *filter, int *fclause
 	SiftScopeLayoutDimKind kind;
 	int			d;
 
+	if (p->ndim_rels > 0 && sift_agg_scope_compile_dim_join_filter(p, filter, fclause_out))
+		return true;
 	if (IsA(clause, NullTest))
 	{
 		const NullTest *nt = (const NullTest *) clause;
@@ -678,6 +680,8 @@ bool
 sift_agg_scope_compile_dim_joins(ScopePlan *p)
 {
 	p->spec.ndim_joins = 0;
+	for (int k = 0; k < SCOPE_DIM_JOINS_MAX; k++)
+		p->dim_filter_exprs[k] = NIL;
 	for (int k = 0; k < p->ndim_rels; k++)
 	{
 		Var			fv = {.xpr.type = T_Var,.varno = p->fact->relid,.varattno = p->dim_fk_att[k]};
@@ -710,6 +714,8 @@ sift_agg_scope_dim_join_paths(ScopePlan *p)
 		add_column_to_pathtarget(pt, (Expr *) v, 0);
 		if (out_v != NULL && out_v->varno == dr->relid)
 			add_column_to_pathtarget(pt, copyObject(p->dim_group_expr), 0);
+		foreach_ptr(Expr, fe, p->dim_filter_exprs[k])
+			add_column_to_pathtarget(pt, copyObject(fe), 0);
 		set_pathtarget_cost_width(p->root, pt);
 		proj = (Path *) create_projection_path(p->root, dr, dr->cheapest_total_path, pt);
 		paths = lappend(paths, proj);

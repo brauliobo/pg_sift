@@ -10,6 +10,7 @@
 
 #include "col/f2/compact/epoch.h"
 #include "col/f2/del/delvec.h"
+#include "col/f2/del/delvec_delta.h"
 #include "col/f2/rowbuf/rowbuf.h"
 #include "core/f2/manifest/manifest.h"
 
@@ -73,6 +74,7 @@ typedef struct SiftCompactResult
 	uint64		dict_cols_remapped;	/* the string columns written as the codes of the input dictionaries sent into their merge, no string read */
 	uint64		dict_codes_remapped;	/* the values of those columns */
 	uint64		out_gens[SIFT_BRIDGE_MAX_NEW];	/* exact output part_gens committed (when nparts_out <= SIFT_BRIDGE_MAX_NEW) */
+	uint64		out_dv_sigs[SIFT_BRIDGE_MAX_NEW];	/* committed DV fingerprint of each output part (for carried join DVs) */
 	uint64		locked_in_dv_sig;	/* order-independent DV fingerprint of inputs under partition lock */
 	int			nparts_in;
 	int			nparts_out;
@@ -93,13 +95,17 @@ sift_compact_part_dv_sig(const SiftPartDesc *d, uint32 stream_len)
 }
 
 static inline void
-sift_compact_record_outputs(SiftCompactResult *res, const SiftPartDesc *out, int nout, bool dv_changed)
+sift_compact_record_outputs(Relation rel, SiftCompactResult *res, const SiftPartDesc *out, int nout, bool dv_changed)
 {
 	res->nparts_out = nout;
 	res->in_dv_changed = dv_changed;
 	res->has_locked_sig = true;
 	for (int i = 0; i < nout && i < SIFT_BRIDGE_MAX_NEW; i++)
+	{
 		res->out_gens[i] = out[i].part_gen;
+		res->out_dv_sigs[i] = sift_compact_part_dv_sig(&out[i],
+													   out[i].dv_blk != InvalidBlockNumber ? sift_dv_stream_len(rel, out[i].dv_blk) : 0);
+	}
 }
 
 /*

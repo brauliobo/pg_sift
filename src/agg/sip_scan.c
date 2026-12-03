@@ -4,6 +4,7 @@
 #include "postgres.h"
 
 #include "access/genam.h"
+#include "access/parallel.h"
 #include "access/relation.h"
 #include "access/table.h"
 #include "access/sysattr.h"
@@ -17,8 +18,10 @@
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
+#include "optimizer/paths.h"
 #include "optimizer/restrictinfo.h"
 #include "parser/parsetree.h"
+#include "storage/shm_toc.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
 #include "utils/selfuncs.h"
@@ -294,8 +297,10 @@ sip_path(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *src, const 
 	const int	slot = sift_agg_input_add_var(&in, j->fact_key);
 	const double rows = clamp_row_est(rel->rows * j->kept);
 	Cost		open,
-				scan;
-	List	   *ints;
+				scan,
+				total;
+	List	   *ints,
+			   *priv;
 
 	if (slot < 0 || (in.col[slot].type != SVEC_I32 && in.col[slot].type != SVEC_I64) || reads_system_column(rel))
 		return false;
@@ -303,8 +308,41 @@ sip_path(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *src, const 
 	ints = lappend_int(lappend_int(ints, j->dim_key->varattno), (int) Min(j->dim->rows, (double) INT_MAX));
 	ints = lappend_int(ints, src->is_table);
 	sift_agg_source_filter_price(root, rel, src, j->fact_key->varattno, &open, &scan);
-	sift_agg_add_path(rel, &sift_agg_sip_path_methods, open, scan + sift_agg_fetch_cost(src->is_table) * rows + sift_agg_rel_read_cost(j->dim) + cpu_operator_cost * rel->rows, rows, NIL,
-					 list_make3(ints, pushable(rel, &src->input), clauses_of(j->dim->baserestrictinfo)), NIL);
+	total = scan + sift_agg_fetch_cost(src->is_table) * rows + sift_agg_rel_read_cost(j->dim) + cpu_operator_cost * rel->rows;
+	priv = list_make3(ints, pushable(rel, &src->input), clauses_of(j->dim->baserestrictinfo));
+	sift_agg_add_path(rel, &sift_agg_sip_path_methods, open, total, rows, NIL, priv, NIL);
+	if (rel->consider_parallel && j->dim->consider_parallel && root->glob->parallelModeOK &&
+		max_parallel_workers_per_gather > 0 && sift_agg_rel_par_ok(src->reloid, src->is_table))
+	{
+		const int	nworkers = compute_parallel_worker(rel, Max(rel->pages, (BlockNumber) 1), -1, max_parallel_workers_per_gather);
+
+		if (nworkers > 0)
+		{
+			CustomPath *cp = makeNode(CustomPath);
+			double		div;
+
+			cp->path.pathtype = T_CustomScan;
+			cp->path.parent = rel;
+			cp->path.pathtarget = rel->reltarget;
+			cp->path.parallel_aware = true;
+			cp->path.parallel_safe = true;
+			cp->path.parallel_workers = nworkers;
+			div = (double) nworkers;
+			if (parallel_leader_participation)
+			{
+				const double leader = 1.0 - 0.3 * nworkers;
+
+				if (leader > 0.0)
+					div += leader;
+			}
+			cp->path.rows = clamp_row_est(rows / div);
+			cp->path.startup_cost = open;
+			cp->path.total_cost = open + (total - open) / div;
+			cp->custom_private = priv;
+			cp->methods = &sift_agg_sip_path_methods;
+			add_partial_path(rel, &cp->path);
+		}
+	}
 	return true;
 }
 
@@ -372,6 +410,8 @@ sift_agg_sip_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, Lis
 
 	cs->scan.plan.targetlist = tlist;
 	cs->scan.plan.qual = extract_actual_clauses(clauses, false);
+	cs->scan.plan.parallel_aware = best->path.parallel_aware;
+	cs->scan.plan.parallel_safe = best->path.parallel_safe;
 	cs->scan.scanrelid = rel->relid;
 	cs->flags = best->flags;
 	cs->custom_private = best->custom_private;
@@ -384,6 +424,21 @@ sift_agg_sip_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, Lis
 
 /* ---- the node ---- */
 
+typedef struct SipParDSM
+{
+	uint32		nrefs;
+	uint32		ref_bytes;
+	uint32		nstaged;
+	uint32		sip_off;
+	uint32		refs_off;
+	uint32		staged_off;
+	uint64		next_unit;
+	uint64		granules_probed;
+	uint64		granules_pruned;
+	uint64		rows_in;
+	uint64		rows_out;
+} SipParDSM;
+
 typedef struct SipState
 {
 	CustomScanState css;
@@ -394,7 +449,19 @@ typedef struct SipState
 	Datum	   *fvals;
 	bool	   *fnull;
 	MemoryContext cx;
+	MemoryContext par_cx;
 	SiftSipFilter *sip;
+	SiftSipFilter *par_sip;
+	SiftParPlan par_plan;
+	Size		dsm_sip_off;
+	Size		dsm_sip_sz;
+	Size		dsm_refs_off;
+	Size		dsm_staged_off;
+	SipParDSM  *dsm;
+	SiftSourceParState par_state;
+	SiftSipStats par_totals;
+	bool		has_par_totals;
+	bool		stats_flushed;
 	SiftAggSource *src;
 	SiftSipStats stats;
 	SiftAggBatch b;
@@ -427,14 +494,14 @@ sip_begin(CustomScanState *node, EState *estate, int eflags)
 
 /* the keys of the rows of the dimension that pass its conditions */
 static SiftSipFilter *
-sip_build(SipState *st, EState *estate, SiftVecType key_type)
+sip_build(SipState *st, EState *estate, MemoryContext cxt, SiftVecType key_type)
 {
 	const List *ints = linitial(st->priv);
 	Relation	dim = table_open((Oid) list_nth_int(ints, 2), AccessShareLock);
 	ExprContext *ec = st->css.ss.ps.ps_ExprContext;
 	TableScanDesc scan = sift_table_beginscan(dim, estate->es_snapshot, 0, NULL);
 	TupleTableSlot *slot = table_slot_create(dim, NULL);
-	SiftSipFilter *sip = sift_agg_sip_start(st->cx, key_type, (double) list_nth_int(ints, 6));
+	SiftSipFilter *sip = sift_agg_sip_start(cxt, key_type, (double) list_nth_int(ints, 6));
 	const AttrNumber key = (AttrNumber) list_nth_int(ints, 5);
 	const Oid	typid = TupleDescAttr(RelationGetDescr(dim), key - 1)->atttypid;
 
@@ -463,6 +530,33 @@ sip_build(SipState *st, EState *estate, SiftVecType key_type)
 }
 
 static void
+sip_bind_dsm(SipState *st, SipParDSM *dsm)
+{
+	st->dsm = dsm;
+	st->sip = (SiftSipFilter *) ((char *) dsm + dsm->sip_off);
+	st->par_state = (SiftSourceParState) {
+		.refs = dsm->nrefs > 0 ? (char *) dsm + dsm->refs_off : NULL,
+		.nrefs = dsm->nrefs,
+		.ref_bytes = dsm->ref_bytes,
+		.staged_dead = dsm->nstaged > 0 ? (const uint64 *) ((char *) dsm + dsm->staged_off) : NULL,
+		.nstaged = dsm->nstaged,
+		.next_unit = &dsm->next_unit
+	};
+}
+
+static void
+sip_flush_par_stats(SipState *st)
+{
+	if (st->dsm == NULL || st->stats_flushed)
+		return;
+	__atomic_fetch_add(&st->dsm->granules_probed, st->stats.granules_probed, __ATOMIC_RELAXED);
+	__atomic_fetch_add(&st->dsm->granules_pruned, st->stats.granules_pruned, __ATOMIC_RELAXED);
+	__atomic_fetch_add(&st->dsm->rows_in, st->stats.rows_in, __ATOMIC_RELAXED);
+	__atomic_fetch_add(&st->dsm->rows_out, st->stats.rows_out, __ATOMIC_RELAXED);
+	st->stats_flushed = true;
+}
+
+static void
 sip_run(SipState *st, EState *estate)
 {
 	const List *ints = linitial(st->priv);
@@ -476,21 +570,26 @@ sip_run(SipState *st, EState *estate)
 	int			slot;
 	bool		compiled;
 
-	sift_agg_source_enter(source, is_table, estate->es_snapshot);
+	if (st->dsm == NULL)
+		sift_agg_source_enter(source, is_table, estate->es_snapshot);
 	st->cx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg sip");
 	sift_agg_input_bind(&in, estate);
 	key = makeVar((Index) list_nth_int(ints, 1), fact_key, TupleDescAttr(RelationGetDescr(st->css.ss.ss_currentRelation), fact_key - 1)->atttypid, -1, InvalidOid, 0);
 	sift_agg_source_close(source, is_table, NoLock);
 	compiled = (slot = sift_agg_input_add_var(&in, key)) >= 0 && sift_agg_vexpr_quals(st->cx, pushed, (Index) list_nth_int(ints, 1), estate->es_param_list_info, &in, &quals);
 	SIFT_INVARIANT(compiled, "the filtered scan of relation %u is not compiled", (Oid) list_nth_int(ints, 0));
-	st->sip = sip_build(st, estate, in.col[slot].type);
+	if (st->dsm == NULL)
+		st->sip = sip_build(st, estate, st->cx, in.col[slot].type);
 	st->stats = (SiftSipStats) {0};
+	st->stats_flushed = false;
 	st->ran = true;
 	if (sift_sip_is_empty(st->sip))
 		return;
 	in.sip = st->sip;
 	in.sip_slot = slot;
 	in.sip_stats = &st->stats;
+	if (st->dsm != NULL)
+		in.par = &st->par_state;
 	st->src = sift_agg_sip_wrap(st->cx, sift_agg_rel_open(estate, &in, pushed == NIL ? NULL : &quals, false), st->sip, slot, &st->stats);
 }
 
@@ -508,7 +607,10 @@ sip_next(ScanState *ss)
 		if (!st->in_batch)
 		{
 			if (!st->src->next(st->src, &st->b))
+			{
+				sip_flush_par_stats(st);
 				return NULL;
+			}
 			st->in_batch = true;
 			st->pos = 0;
 		}
@@ -531,6 +633,7 @@ sip_next(ScanState *ss)
 		}
 		st->in_batch = false;
 	}
+	sip_flush_par_stats(st);
 	return NULL;
 }
 
@@ -554,7 +657,8 @@ sip_release(SipState *st)
 	if (st->cx != NULL)
 		MemoryContextDelete(st->cx);
 	st->src = NULL;
-	st->sip = NULL;
+	if (st->dsm == NULL)
+		st->sip = NULL;
 	st->cx = NULL;
 	st->in_batch = false;
 	st->ran = false;
@@ -563,29 +667,151 @@ sip_release(SipState *st)
 static void
 sip_end(CustomScanState *node)
 {
-	sip_release((SipState *) node);
+	SipState   *st = (SipState *) node;
+
+	sip_flush_par_stats(st);
+	sip_release(st);
+	if (st->par_cx != NULL)
+	{
+		MemoryContextDelete(st->par_cx);
+		st->par_cx = NULL;
+	}
 }
 
 static void
 sip_rescan(CustomScanState *node)
 {
-	sip_release((SipState *) node);
+	SipState   *st = (SipState *) node;
+
+	st->stats_flushed = false;
+	sip_release(st);
+}
+
+static Size
+sip_par_estimate(CustomScanState *node, ParallelContext *pcxt)
+{
+	SipState   *st = (SipState *) node;
+	EState	   *estate = node->ss.ps.state;
+	const List *ints = linitial(st->priv);
+	const bool	is_table = list_nth_int(ints, 7);
+	const AttrNumber fact_key = (AttrNumber) list_nth_int(ints, 4);
+	SiftAggInput in = {0};
+	Relation	source;
+	Var		   *key;
+	int			slot;
+	MemoryContext old;
+	Size		refs_sz,
+				staged_sz;
+
+	if (!((const CustomScan *) node->ss.ps.plan)->scan.plan.parallel_aware)
+		return 0;
+	st->par_cx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg sip par");
+	old = MemoryContextSwitchTo(st->par_cx);
+	source = sift_agg_source_open((Oid) list_nth_int(ints, 0), is_table, AccessShareLock, &in);
+	sift_agg_source_enter(source, is_table, estate->es_snapshot);
+	sift_agg_input_bind(&in, estate);
+	key = makeVar((Index) list_nth_int(ints, 1), fact_key, TupleDescAttr(RelationGetDescr(node->ss.ss_currentRelation), fact_key - 1)->atttypid, -1, InvalidOid, 0);
+	sift_agg_source_close(source, is_table, NoLock);
+	slot = sift_agg_input_add_var(&in, key);
+	SIFT_INVARIANT(slot >= 0, "parallel join filter key column missing");
+	st->par_sip = sip_build(st, estate, st->par_cx, in.col[slot].type);
+	st->par_plan = (SiftParPlan) {0};
+	if (!sift_sip_is_empty(st->par_sip))
+		sift_agg_rel_par_plan(estate, &in, &st->par_plan);
+	MemoryContextSwitchTo(old);
+
+	st->dsm_sip_off = TYPEALIGN(SIFT_SBBF_BLOCK_BYTES, sizeof(SipParDSM));
+	st->dsm_sip_sz = add_size(SIFT_SIP_HDR_BYTES, mul_size(st->par_sip->n_blocks, SIFT_SBBF_BLOCK_BYTES));
+	st->dsm_refs_off = MAXALIGN(add_size(st->dsm_sip_off, st->dsm_sip_sz));
+	refs_sz = mul_size(st->par_plan.nrefs, st->par_plan.ref_bytes);
+	st->dsm_staged_off = MAXALIGN(add_size(st->dsm_refs_off, refs_sz));
+	staged_sz = mul_size(st->par_plan.nstaged, sizeof(uint64));
+	return MAXALIGN(add_size(st->dsm_staged_off, staged_sz));
+}
+
+static void
+sip_par_initialize(CustomScanState *node, ParallelContext *pcxt, void *coordinate)
+{
+	SipState   *st = (SipState *) node;
+	SipParDSM  *dsm = (SipParDSM *) coordinate;
+
+	if (!((const CustomScan *) node->ss.ps.plan)->scan.plan.parallel_aware)
+		return;
+	memset(dsm, 0, sizeof(SipParDSM));
+	dsm->nrefs = st->par_plan.nrefs;
+	dsm->ref_bytes = st->par_plan.ref_bytes;
+	dsm->nstaged = st->par_plan.nstaged;
+	dsm->sip_off = (uint32) st->dsm_sip_off;
+	dsm->refs_off = (uint32) st->dsm_refs_off;
+	dsm->staged_off = (uint32) st->dsm_staged_off;
+	memcpy((char *) dsm + dsm->sip_off, st->par_sip, st->dsm_sip_sz);
+	if (dsm->nrefs > 0)
+		memcpy((char *) dsm + dsm->refs_off, st->par_plan.refs, (Size) dsm->nrefs * dsm->ref_bytes);
+	if (dsm->nstaged > 0)
+		memcpy((char *) dsm + dsm->staged_off, st->par_plan.staged_dead, (Size) dsm->nstaged * sizeof(uint64));
+	sip_bind_dsm(st, dsm);
+	if (st->par_cx != NULL)
+	{
+		MemoryContextDelete(st->par_cx);
+		st->par_cx = NULL;
+	}
+}
+
+static void
+sip_par_reinitialize(CustomScanState *node, ParallelContext *pcxt, void *coordinate)
+{
+	SipParDSM  *dsm = (SipParDSM *) coordinate;
+
+	if (!((const CustomScan *) node->ss.ps.plan)->scan.plan.parallel_aware)
+		return;
+	dsm->next_unit = 0;
+	dsm->granules_probed = 0;
+	dsm->granules_pruned = 0;
+	dsm->rows_in = 0;
+	dsm->rows_out = 0;
+}
+
+static void
+sip_par_worker(CustomScanState *node, shm_toc *toc, void *coordinate)
+{
+	if (!((const CustomScan *) node->ss.ps.plan)->scan.plan.parallel_aware)
+		return;
+	sip_bind_dsm((SipState *) node, (SipParDSM *) coordinate);
+}
+
+static void
+sip_par_shutdown(CustomScanState *node)
+{
+	SipState   *st = (SipState *) node;
+
+	if (st->dsm == NULL)
+		return;
+	sip_flush_par_stats(st);
+	st->par_totals.granules_probed = __atomic_load_n(&st->dsm->granules_probed, __ATOMIC_ACQUIRE);
+	st->par_totals.granules_pruned = __atomic_load_n(&st->dsm->granules_pruned, __ATOMIC_ACQUIRE);
+	st->par_totals.rows_in = __atomic_load_n(&st->dsm->rows_in, __ATOMIC_ACQUIRE);
+	st->par_totals.rows_out = __atomic_load_n(&st->dsm->rows_out, __ATOMIC_ACQUIRE);
+	st->has_par_totals = true;
+	sip_release(st);
+	st->dsm = NULL;
+	st->sip = NULL;
 }
 
 static void
 sip_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 {
 	SipState   *st = (SipState *) node;
+	const SiftSipStats *ss = st->has_par_totals ? &st->par_totals : &st->stats;
 
 	sift_agg_explain_index(es, (Oid) linitial_int(linitial(st->priv)), list_nth_int(linitial(st->priv), 7));
 	ExplainPropertyList("Lookup Joins", list_make1(get_rel_name((Oid) list_nth_int(linitial(st->priv), 2))), es);
-	if (st->ran)
+	if (st->ran || st->has_par_totals)
 	{
 		ExplainPropertyInteger("Join Key Filters", NULL, 1, es);
-		if (st->stats.granules_pruned > 0)
-			sift_agg_explain_count(es, "Granules Pruned", (int64) st->stats.granules_pruned);
-		sift_agg_explain_count(es, "Rows Before Join Filter", (int64) st->stats.rows_in);
-		sift_agg_explain_count(es, "Rows After Join Filter", (int64) st->stats.rows_out);
+		if (ss->granules_pruned > 0)
+			sift_agg_explain_count(es, "Granules Pruned", (int64) ss->granules_pruned);
+		sift_agg_explain_count(es, "Rows Before Join Filter", (int64) ss->rows_in);
+		sift_agg_explain_count(es, "Rows After Join Filter", (int64) ss->rows_out);
 	}
 }
 
@@ -596,6 +822,11 @@ static const CustomExecMethods sip_exec_methods = {
 	.EndCustomScan = sip_end,
 	.ReScanCustomScan = sip_rescan,
 	.ExplainCustomScan = sip_explain,
+	.EstimateDSMCustomScan = sip_par_estimate,
+	.InitializeDSMCustomScan = sip_par_initialize,
+	.ReInitializeDSMCustomScan = sip_par_reinitialize,
+	.InitializeWorkerCustomScan = sip_par_worker,
+	.ShutdownCustomScan = sip_par_shutdown,
 };
 
 static Node *

@@ -936,6 +936,7 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	e.add_parts = out;
 	e.release = rel_ext;
 	e.nrelease = nrel;
+	sift_compact_record_outputs(rel, res, out, nout, delta.n > 0);
 	(void) sift_wal_snapshot_conflict(rel, InvalidBlockNumber, res->stripped);
 	sift_manifest_commit(rel, &e);
 	SIFT_CRASH_POINT_IF(fold != NULL, f2_col_delta_fold_post_p2);
@@ -943,7 +944,6 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	if (packed)
 		UnlockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock);
 	UnlockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock);
-	sift_compact_record_outputs(res, out, nout, delta.n > 0);
 	(void) sift_mem_used(mem);
 	return true;
 }

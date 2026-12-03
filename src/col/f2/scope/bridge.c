@@ -17,7 +17,7 @@
 
 #define SIFT_BRIDGE_NAME		"sift_scope_bridge_1"
 #define SIFT_BRIDGE_SLOTS		32
-#define SIFT_BRIDGE_WAIT_ITERS	5
+#define SIFT_BRIDGE_WAIT_ITERS	50
 #define SIFT_BRIDGE_WAIT_MS		10
 
 typedef struct BridgeEntry
@@ -34,6 +34,7 @@ typedef struct BridgeEntry
 	uint32		nnew;
 	SiftPartDesc old_parts[SIFT_BRIDGE_MAX_OLD];
 	uint64		new_gens[SIFT_BRIDGE_MAX_NEW];
+	uint64		new_dv_sigs[SIFT_BRIDGE_MAX_NEW];
 } BridgeEntry;
 
 typedef struct BridgeShm
@@ -174,7 +175,10 @@ sift_f2s_bridge_finish(int slot, Relation rel, uint64 part_id, const uint8 *key_
 				e->unsafe = true;
 			e->nnew = nnew;
 			if (nnew > 0)
+			{
 				memcpy(e->new_gens, res->out_gens, nnew * sizeof(uint64));
+				memcpy(e->new_dv_sigs, res->out_dv_sigs, nnew * sizeof(uint64));
+			}
 			e->ready = true;
 		}
 	}
@@ -229,7 +233,7 @@ sift_f2s_bridge_clear_rel(Relation rel)
 bool
 sift_f2s_bridge_lookup(Relation rel, uint64 old_gen, SiftPartDesc *out_desc,
 					   uint64 *out_part_id, SiftPartDesc *out_old_parts, uint32 *out_nold,
-					   uint64 *out_new_gens, uint32 *out_nnew)
+					   uint64 *out_new_gens, uint64 *out_new_dv_sigs, uint32 *out_nnew)
 {
 	BridgeShm  *s = bridge_get();
 	const RelFileLocator loc = rel->rd_locator;
@@ -268,7 +272,10 @@ sift_f2s_bridge_lookup(Relation rel, uint64 old_gen, SiftPartDesc *out_desc,
 					memcpy(out_old_parts, e->old_parts, e->nold * sizeof(SiftPartDesc));
 					*out_nnew = e->nnew;
 					if (e->nnew > 0)
+					{
 						memcpy(out_new_gens, e->new_gens, e->nnew * sizeof(uint64));
+						memcpy(out_new_dv_sigs, e->new_dv_sigs, e->nnew * sizeof(uint64));
+					}
 					found = true;
 				}
 				break;

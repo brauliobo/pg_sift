@@ -151,6 +151,7 @@ typedef struct ScopePlan
 	AttrNumber	dim_pk_att[SCOPE_DIM_JOINS_MAX];
 	AttrNumber	dim_fk_att[SCOPE_DIM_JOINS_MAX];
 	Oid			dim_pk_type[SCOPE_DIM_JOINS_MAX];
+	List	   *dim_filter_exprs[SCOPE_DIM_JOINS_MAX];
 } ScopePlan;
 
 /* keys.c: the key the statement binds the pairs to, and the attribute of the pairs relation a Var of the pairs side is */

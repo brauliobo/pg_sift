@@ -6,6 +6,7 @@
 
 #include "catalog/pg_type_d.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/tlist.h"
 #include "utils/fmgroids.h"
@@ -13,6 +14,7 @@
 #include "utils/typcache.h"
 
 #include "agg/plan/int.h"
+#include "agg/safety.h"
 #include "agg/scope/ext.h"
 #include "col/api/rel.h"
 
@@ -143,10 +145,25 @@ dim_out_walk(Node *n, DimOutCheck *ctx)
 		return ctx->bad;
 	if (IsA(n, Aggref))
 	{
-		if (bms_is_member(ctx->relid, pull_varnos(NULL, n)))
+		const Aggref *a = (const Aggref *) n;
+
+		if (bms_is_member(ctx->relid, pull_varnos(NULL, (Node *) a->args)) ||
+			bms_is_member(ctx->relid, pull_varnos(NULL, (Node *) a->aggorder)) ||
+			bms_is_member(ctx->relid, pull_varnos(NULL, (Node *) a->aggdistinct)))
 		{
 			ctx->bad = true;
 			return true;
+		}
+		if (a->aggfilter != NULL && bms_is_member(ctx->relid, pull_varnos(NULL, (Node *) a->aggfilter)))
+		{
+			Relids		frels = pull_varnos(NULL, (Node *) a->aggfilter);
+
+			if (bms_num_members(frels) != 1 || contain_volatile_functions((Node *) a->aggfilter) ||
+				contain_subplans((Node *) a->aggfilter) || agg_node_may_raise((Node *) a->aggfilter))
+			{
+				ctx->bad = true;
+				return true;
+			}
 		}
 		return false;
 	}
@@ -206,4 +223,56 @@ sift_agg_scope_check_dim_output_usage(PlannerInfo *root, Index relid, RelOptInfo
 	}
 	*used_out = true;
 	return true;
+}
+
+/* Compile FILTER (WHERE <predicate on joined dim rel>) into SCOPE_FCLAUSE_DIM_JOIN_FLT */
+bool
+sift_agg_scope_compile_dim_join_filter(ScopePlan *p, const Node *filter, int *fclause_out)
+{
+	Relids		frels;
+	Index		rid;
+
+	if (p->ndim_rels == 0 || filter == NULL || exprType(filter) != BOOLOID)
+		return false;
+	frels = pull_varnos(NULL, (Node *) filter);
+	if (bms_num_members(frels) != 1 || contain_volatile_functions((Node *) filter) ||
+		contain_subplans((Node *) filter) || agg_node_may_raise((Node *) filter))
+		return false;
+	rid = bms_singleton_member(frels);
+	for (int k = 0; k < p->ndim_rels; k++)
+	{
+		if (p->dim_rels[k]->relid == rid)
+		{
+			Var			fv = {.xpr.type = T_Var,.varno = p->fact->relid,.varattno = p->dim_fk_att[k]};
+			const int	col = sift_agg_scope_index_col(p, &fv);
+			int			d = -1,
+						slot = 0;
+
+			for (int i = 0; col > 0 && i < p->layout.ndims; i++)
+				if (p->layout.dims[i].col == col && p->layout.dims[i].path == 0 && p->layout.dims[i].kind == SIFT_SLDIM_INT)
+				{
+					d = i;
+					break;
+				}
+			if (d < 0)
+				return false;
+			foreach_ptr(Expr, e, p->dim_filter_exprs[k])
+			{
+				if (equal(e, filter))
+				{
+					p->spec.dim_mask |= UINT32_C(1) << d;
+					*fclause_out = SCOPE_FCLAUSE_DIM_MAKE(SCOPE_FCLAUSE_DIM_JOIN_FLT, d, k, slot);
+					return true;
+				}
+				slot++;
+			}
+			if (slot >= 0x7FFF)
+				return false;
+			p->dim_filter_exprs[k] = lappend(p->dim_filter_exprs[k], copyObjectImpl(filter));
+			p->spec.dim_mask |= UINT32_C(1) << d;
+			*fclause_out = SCOPE_FCLAUSE_DIM_MAKE(SCOPE_FCLAUSE_DIM_JOIN_FLT, d, k, slot);
+			return true;
+		}
+	}
+	return false;
 }
