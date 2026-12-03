@@ -870,6 +870,18 @@ param_k(const char **pp, uint16 *k)
 	return NULL;
 }
 
+bool
+sift_kll_spec_col_is(const SiftKllSpecCol *c, const char *name)
+{
+	const char *s = c->name,
+			   *end = c->name + c->len;
+
+	for (; s < end && *name != '\0'; s += c->quoted && *s == '"' ? 2 : 1, name++)
+		if (*s != *name)
+			return false;
+	return s == end && *name == '\0';
+}
+
 const char *
 sift_kll_spec_parse(const char *opt, SiftKllSpecCol *cols, uint32 cap, uint32 *n)
 {
@@ -895,13 +907,25 @@ sift_kll_spec_parse(const char *opt, SiftKllSpecCol *cols, uint32 cap, uint32 *n
 		{
 			const char *name = skip_blank(p);
 			uint16		k = SIFT_KLL_K_DEFAULT;
+			bool		quoted = *name == '"';
 			uint32		nlen;
 
-			for (p = name; name_char(*p); p++)
-				;
-			if (p == name)
-				return "expected a column name";
-			nlen = (uint32) (p - name);
+			if (quoted)
+			{
+				for (p = ++name; *p != '\0' && (*p != '"' || p[1] == '"'); p += *p == '"' ? 2 : 1)
+					;
+				if (*p != '"' || p == name)
+					return "a quoted column name is not closed or is empty";
+				nlen = (uint32) (p++ - name);
+			}
+			else
+			{
+				for (p = name; name_char(*p); p++)
+					;
+				if (p == name)
+					return "expected a column name";
+				nlen = (uint32) (p - name);
+			}
 			if (*(p = skip_blank(p)) == '(')
 			{
 				if (is_kll)
@@ -926,7 +950,7 @@ sift_kll_spec_parse(const char *opt, SiftKllSpecCol *cols, uint32 cap, uint32 *n
 				if (cols[i].kll == is_kll && cols[i].len == nlen && strncmp(cols[i].name, name, nlen) == 0)
 					return is_kll ? "a column is listed once in kll(...)" : "a column is listed once in hll(...)";
 			if (cols != NULL && *n < cap)
-				cols[*n] = (SiftKllSpecCol) {name, nlen, k, is_kll};
+				cols[*n] = (SiftKllSpecCol) {name, nlen, k, is_kll, quoted};
 			(*n)++;
 			p = skip_blank(p);
 			if (*p == ',')

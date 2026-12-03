@@ -57,6 +57,71 @@ SELECT "OtherCase", count(*), sum(total) FROM nq_events WHERE "your col" = 3 GRO
          4 |    57 | 57228
 (5 rows)
 
+-- names in double quotes are read back by sketches, compression and the head of a bucket leaf ("Body".items[].price)
+ALTER TABLE nq_events RENAME COLUMN total TO "Total";
+ALTER TABLE nq_events RENAME COLUMN body TO "Body";
+SELECT nq_opts('nq_col');
+                          nq_opts                           
+------------------------------------------------------------
+ buckets="Body".items[].price: [10, 30]
+ compression=auto; "Total"=zstd; codec=lz4
+ key_cut="OtherCase", "your col"
+ paths=auto: "Body".amount int4, "Body".items[]{price int4}
+ preagg=cube("OtherCase": "Total")
+ sketches=kll("Total"); hll(id)
+ skip_index="Total": bloom
+(7 rows)
+
+INSERT INTO nq_events SELECT i, i % 5, i % 7, i, i % 3, jsonb_build_object('items', jsonb_build_array(jsonb_build_object('price', i % 50))) FROM generate_series(2001, 2100) i;
+SELECT sift.col_verify('nq_col');
+ col_verify 
+------------
+ 
+(1 row)
+
+SELECT count(*), sum("Total") FROM nq_events WHERE "your col" = 3;
+ count |  sum   
+-------+--------
+   300 | 314850
+(1 row)
+
+-- a word of the syntax is a column where the syntax puts a column, and a column renamed to a word is written in double quotes
+SELECT o, v, f || ' -> ' || t AS rename, sift._names_option(o, v, f, t) AS written FROM (VALUES
+	('key_order', 'a desc nulls first, nulls', 'nulls', 'n2'), ('key_order', 'a nulls last', 'last', 'l2'), ('key_order', 'auto: first, b', 'first', 'f2'),
+	('skip_index', 'auto: bloom', 'bloom', 'b2'), ('skip_index', 'auto: bloom', 'auto', 'a2'), ('paths', 'auto: doc.k int4', 'auto', 'a2'),
+	('compression', 'auto=zstd', 'auto', 'a2'), ('compression', 'auto; a=zstd:9', 'auto', 'a2'), ('compression', 'a:zstd', 'a', 'a2'), ('compression', 'zstd:9', 'zstd', 'z2'),
+	('sketches', 'kll(auto)', 'auto', 'a2'), ('sketches', 'kll(kll(k=200)); hll(hll)', 'kll', 'k2'), ('sketches', 'kll(kll(k=200)); hll(hll)', 'hll', 'h2'),
+	('preagg', 'cube(auto: none)', 'auto', 'a2'), ('preagg', 'cube(auto: none)', 'none', 'n2'), ('preagg', 'auto', 'auto', 'a2'),
+	('order_layout', 'compact', 'compact', 'c2'), ('order_layout', 'whole: a, compact', 'compact', 'c2'), ('order_layout', 'compact: whole', 'whole', 'w2'),
+	('key_cut', 'a, b', 'a', 'compact'), ('key_order', 'a, b', 'a', 'first'), ('sketches', 'kll(a)', 'a', 'kll'), ('sketches', 'kll(a)', 'a', 'MixedCase')
+) v(o, v, f, t) ORDER BY o, v, rename;
+      o       |             v             |     rename     |         written          
+--------------+---------------------------+----------------+--------------------------
+ compression  | a:zstd                    | a -> a2        | a2:zstd
+ compression  | auto; a=zstd:9            | auto -> a2     | auto; a=zstd:9
+ compression  | auto=zstd                 | auto -> a2     | a2=zstd
+ compression  | zstd:9                    | zstd -> z2     | zstd:9
+ key_cut      | a, b                      | a -> compact   | "compact", b
+ key_order    | a desc nulls first, nulls | nulls -> n2    | a desc nulls first, n2
+ key_order    | a nulls last              | last -> l2     | a nulls last
+ key_order    | a, b                      | a -> first     | "first", b
+ key_order    | auto: first, b            | first -> f2    | auto: f2, b
+ order_layout | compact                   | compact -> c2  | compact
+ order_layout | compact: whole            | whole -> w2    | compact: w2
+ order_layout | whole: a, compact         | compact -> c2  | whole: a, c2
+ paths        | auto: doc.k int4          | auto -> a2     | auto: doc.k int4
+ preagg       | auto                      | auto -> a2     | auto
+ preagg       | cube(auto: none)          | auto -> a2     | cube(a2: none)
+ preagg       | cube(auto: none)          | none -> n2     | cube(auto: n2)
+ sketches     | kll(a)                    | a -> MixedCase | kll("MixedCase")
+ sketches     | kll(a)                    | a -> kll       | kll("kll")
+ sketches     | kll(auto)                 | auto -> a2     | kll(a2)
+ sketches     | kll(kll(k=200)); hll(hll) | hll -> h2      | kll(kll(k=200)); hll(h2)
+ sketches     | kll(kll(k=200)); hll(hll) | kll -> k2      | kll(k2(k=200)); hll(hll)
+ skip_index   | auto: bloom               | auto -> a2     | a2: bloom
+ skip_index   | auto: bloom               | bloom -> b2    | auto: bloom
+(23 rows)
+
 -- ALTER SCHEMA .. RENAME TO: the parent of connect and the pairs of scope are named with the schema
 CREATE SCHEMA nq_dims;
 CREATE TABLE nq_dims.dim (id int PRIMARY KEY, grp int NOT NULL);

@@ -82,7 +82,7 @@ hll_sketch_columns(const char *sketches)
 	initStringInfo(&names);
 	for (uint32 i = 0; i < n; i++)
 		if (!cols[i].kll)
-			appendStringInfo(&names, "%s%.*s", names.len > 0 ? ", " : "", (int) cols[i].len, cols[i].name);
+			appendStringInfo(&names, "%s%s%.*s%s", names.len > 0 ? ", " : "", cols[i].quoted ? "\"" : "", (int) cols[i].len, cols[i].name, cols[i].quoted ? "\"" : "");
 	return names.data;
 }
 

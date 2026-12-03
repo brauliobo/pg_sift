@@ -3,9 +3,9 @@
  * (col/names.c has the event, this file has the text)
  *
  * pg_dump writes the options as they are and a restore resolves them again, so a name left behind loses the index. Four kinds of text name a column of the table of the index:
- *   - the lists (key_cut, key_columns, preagg, ..): a name, in double quotes or not, that is not the key of a path, a value or a word of the list (order_layout: compact, whole;
- *     compression: the codecs; preagg: cube, rollup, calendar);
- *   - the heads (paths, rollup_leaves, buckets, skip_index): the column that an entry starts with (doc.k, doc->k, items[].kind, tags#1, a: bloom);
+ *   - the lists (key_cut, key_columns, ..): a name, in double quotes or not, that is not the key of a path, a value or a word of the list; order_layout: not a layout;
+ *     compression: the name an entry gives a codec; sketches and preagg: a name inside the brackets of a group or a clause;
+ *   - the heads (paths, rollup_leaves, buckets, skip_index, key_order): the column that an entry starts with (doc.k, doc->k, items[].kind, tags#1, a: bloom, a desc nulls first);
  *   - connect and scope: the column of the index that holds the key, the columns of the other table, the table with its schema, the btree a scope uses. They are parsed by the parsers
  *     of the options (col/f1/conn/decl.c, col/scope/parse.c), changed as specs and written again, so no name is ever found by looking at text.
  * An unqualified table of connect or scope is in the schema of the table of the index: the table of the index that moves to another schema keeps the schema its names had.
@@ -29,28 +29,32 @@
 
 typedef enum NamesMode
 {
-	NAMES_PLAIN,				/* every name of the list */
-	NAMES_LAYOUT,				/* ... but the layouts: 'compact: a, b; whole: c' */
-	NAMES_COMPRESSION,			/* only the names with a codec: 'auto; a=zstd:9' */
-	NAMES_SKETCHES,				/* ... but the kinds and the parameters of the groups: 'kll(a, b(k=100)); hll(c)' */
-	NAMES_PREAGG,				/* ... but the clauses: 'cube(a: m); rollup(items[].kind); calendar(ts)' */
-	NAMES_HEADS					/* the head of each entry: 'doc.k int4, +tags[] int4', 'items[].kind, tags#1', 'a: bloom', 'items[].price: [1, 10]' */
+	NAMES_PLAIN,				/* every name of the list but its words: 'a, b', 'auto: b, id' */
+	NAMES_LAYOUT,				/* ... but the layouts: 'compact: a, b; whole: c', 'compact' */
+	NAMES_COMPRESSION,			/* the name an entry gives a codec: 'auto; a=zstd:9', the older 'a:zstd' */
+	NAMES_SKETCHES,				/* the names inside the groups, not their parameters: 'kll(a, b(k=100)); hll(c)' */
+	NAMES_PREAGG,				/* the names inside the clauses: 'cube(a: m); rollup(items[].kind); calendar(ts)' */
+	NAMES_HEADS					/* the head of each entry: 'doc.k int4, +tags[] int4', 'items[].kind, tags#1', 'a: bloom', 'a desc nulls first' */
 } NamesMode;
 
 static const struct
 {
 	const char *option;
 	NamesMode	mode;
+	bool		auto_prefix;	/* 'auto: ' may open the list of heads */
 }			list_options[] = {
 	{"key_cut", NAMES_PLAIN}, {"key_columns", NAMES_PLAIN}, {"rollup_columns", NAMES_PLAIN}, {"rollup_dims", NAMES_PLAIN}, {"calendar_columns", NAMES_PLAIN},
 	{"count_columns", NAMES_PLAIN}, {"point_columns", NAMES_PLAIN}, {"point_tid_columns", NAMES_PLAIN}, {"order_columns", NAMES_PLAIN}, {"order_array_columns", NAMES_PLAIN},
-	{"order_array_group", NAMES_PLAIN}, {"key_order", NAMES_PLAIN}, {"hll_columns", NAMES_PLAIN}, {"sketches", NAMES_SKETCHES}, {"return_columns", NAMES_PLAIN}, {"track_changes", NAMES_PLAIN},
-	{"preagg", NAMES_PREAGG}, {"order_layout", NAMES_LAYOUT}, {"compression", NAMES_COMPRESSION}, {"paths", NAMES_HEADS}, {"rollup_leaves", NAMES_HEADS},
-	{"rollup", NAMES_HEADS}, {"buckets", NAMES_HEADS}, {"skip_index", NAMES_HEADS}
+	{"order_array_group", NAMES_PLAIN}, {"key_order", NAMES_HEADS, true}, {"hll_columns", NAMES_PLAIN}, {"sketches", NAMES_SKETCHES}, {"return_columns", NAMES_PLAIN},
+	{"track_changes", NAMES_PLAIN}, {"preagg", NAMES_PREAGG}, {"order_layout", NAMES_LAYOUT}, {"compression", NAMES_COMPRESSION}, {"paths", NAMES_HEADS, true},
+	{"rollup_leaves", NAMES_HEADS}, {"rollup", NAMES_HEADS}, {"buckets", NAMES_HEADS}, {"skip_index", NAMES_HEADS}
 };
 
 /* Words of the lists that are not a column's name, unless in double quotes */
 static const char *const option_words[] = {"auto", "off", "on", "all", "ctid", "none", "default", "asc", "desc"};
+
+/* The other words of the syntax: a column renamed to one of them is written in double quotes, so that no list reads it as the word */
+static const char *const syntax_words[] = {"compact", "whole", "kll", "hll", "cube", "rollup", "calendar", "nulls", "first", "last"};
 
 /* A name of the text: in double quotes ("" a quote) or a run of the characters of an unquoted identifier */
 typedef struct NameTok
@@ -96,57 +100,85 @@ prev_char(const char *text, const char *p)
 	return p > text ? p[-1] : '\0';
 }
 
-static char
-next_char(const char *p)
+static const char *
+skip_space(const char *p)
 {
 	while (isspace((unsigned char) *p))
 		p++;
-	return *p;
+	return p;
+}
+
+static bool
+listed(const char *const *words, int n, const char *name)
+{
+	for (int i = 0; i < n; i++)
+		if (pg_strcasecmp(words[i], name) == 0)
+			return true;
+	return false;
 }
 
 static bool
 is_word(const NameTok *t)
 {
-	for (int i = 0; i < lengthof(option_words) && !t->quoted; i++)
-		if (pg_strcasecmp(option_words[i], t->name) == 0)
-			return true;
-	return !t->quoted && isdigit((unsigned char) *t->name);
+	return !t->quoted && (listed(option_words, lengthof(option_words), t->name) || isdigit((unsigned char) *t->name));
+}
+
+static bool
+is_auto_prefix(const NameTok *t)
+{
+	return !t->quoted && strcmp(t->name, "auto") == 0 && *skip_space(t->end) == ':';
 }
 
 /*
- * Whether the name t of the text is a column's: never the key of a path (after '.', '->' or '#'), a value (after '=') or a word of the lists; then what the mode says of the character
- * that follows it, and, for the heads, whether it starts an entry
+ * Whether the name t of the text is a column's: never the key of a path (after '.', '->' or '#') or a value (after '='); then what the syntax of the mode says of its place: the
+ * depth of the brackets it is in, whether it starts an entry (entry) and the character that follows it. 'auto: ' opens a list only where auto_prefix says so: 'auto: bloom' of
+ * skip_index is the column auto.
  */
 static bool
-names_column(NamesMode mode, const char *text, const NameTok *t, bool entry)
+names_column(NamesMode mode, bool auto_prefix, const char *text, const NameTok *t, bool entry, int depth)
 {
-	char		prev = prev_char(text, t->start),
-				next = next_char(t->end);
-	bool		clause = !t->quoted && next == '(';
+	char		prev = prev_char(text, t->start);
+	const char *next = skip_space(t->end);
 
-	if (prev == '.' || prev == '>' || prev == '#' || prev == '=' || is_word(t))
+	if (prev == '.' || prev == '>' || prev == '#' || prev == '=')
 		return false;
 	switch (mode)
 	{
-		case NAMES_LAYOUT:
-			return next != ':';
-		case NAMES_COMPRESSION:
-			return next == '=';
-		case NAMES_SKETCHES:
-			return next != '=' && !(clause && (strcmp(t->name, "kll") == 0 || strcmp(t->name, "hll") == 0));
-		case NAMES_PREAGG:
-			return !clause;
-		case NAMES_HEADS:
-			return entry;
 		case NAMES_PLAIN:
-			break;
+			return !is_word(t);
+		case NAMES_LAYOUT:
+			return !is_word(t) && *next != ':' &&
+				!(!t->quoted && (prev == '\0' || prev == ';') && (strcmp(t->name, "compact") == 0 || strcmp(t->name, "whole") == 0));
+		case NAMES_COMPRESSION:
+			return entry && depth == 0 && (*next == '=' || (*next == ':' && !isdigit((unsigned char) *skip_space(next + 1))));
+		case NAMES_SKETCHES:
+			return depth == 1 && *next != '=';
+		case NAMES_PREAGG:
+			return depth > 0;
+		case NAMES_HEADS:
+			return entry && depth == 0 && !(is_word(t) && *next == '\0') && !(auto_prefix && is_auto_prefix(t));
 	}
-	return true;
+	return false;
 }
 
-/* The text of a list with the columns named `from` written as `to`, NULL when it names none; an entry of the heads starts the text or follows a ',' or a ';' outside brackets */
+/* A column's name as the lists read it: in double quotes when it is a word of their syntax as well */
+static const char *
+quote_name(const char *name)
+{
+	NameTok		t = {.name = unconstify(char *, name)};
+	const char *q = quote_identifier(name);
+
+	if (q == name && (is_word(&t) || listed(syntax_words, lengthof(syntax_words), name)))
+		return psprintf("\"%s\"", name);
+	return q;
+}
+
+/*
+ * The text of a list with the columns named `from` written as `to`, NULL when it names none; an entry starts the text or follows a ',' or a ';' outside brackets (and, where the
+ * syntax has it, the 'auto: ' that opens the list)
+ */
 static char *
-rewrite_names(const char *text, NamesMode mode, const char *from, const char *to)
+rewrite_names(const char *text, NamesMode mode, bool auto_prefix, const char *from, const char *to)
 {
 	StringInfoData out;
 	int			depth = 0;
@@ -167,10 +199,10 @@ rewrite_names(const char *text, NamesMode mode, const char *from, const char *to
 			continue;
 		}
 		read_name(p, &t);
-		hit = strcmp(t.name, from) == 0 && names_column(mode, text, &t, entry && depth == 0);
-		entry = entry && !t.quoted && strcmp(t.name, "auto") == 0 && next_char(t.end) == ':';
+		hit = strcmp(t.name, from) == 0 && names_column(mode, auto_prefix, text, &t, entry, depth);
+		entry = entry && auto_prefix && is_auto_prefix(&t);
 		if (hit)
-			appendStringInfoString(&out, quote_identifier(to));
+			appendStringInfoString(&out, quote_name(to));
 		else
 			appendBinaryStringInfo(&out, p, t.end - p);
 		changed |= hit;
@@ -184,7 +216,7 @@ sift_names_list_option(const char *option, const char *text, const char *from, c
 {
 	for (int i = 0; i < lengthof(list_options); i++)
 		if (strcmp(list_options[i].option, option) == 0)
-			return rewrite_names(text, list_options[i].mode, from, to);
+			return rewrite_names(text, list_options[i].mode, list_options[i].auto_prefix, from, to);
 	return NULL;
 }
 

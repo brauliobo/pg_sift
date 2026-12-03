@@ -240,6 +240,13 @@ check_policy(void)
 
 		SIFT_CHECK(err && strcmp(err, invalid[i].error) == 0);
 	}
+	/* an entry names its column as a list of names does: in double quotes as written ("" a quote) */
+	SIFT_CHECK(sift_cc_policy_for_column("auto; \"Mixed Case\"=none", "Mixed Case", &pol) == NULL && pol.mode == SIFT_CCM_NONE);
+	SIFT_CHECK(sift_cc_policy_for_column("auto; \"a\"\"b\" = lz4", "a\"b", &pol) == NULL && pol.alg == SIFT_CC_ALG_LZ4);
+	SIFT_CHECK(sift_cc_policy_for_column("auto; \"Mixed Case\"=none", "mixed case", &pol) == NULL && pol.mode == SIFT_CCM_AUTO);
+	SIFT_CHECK(sift_cc_policy_for_column("auto; \"a\"=none", "\"a\"", &pol) == NULL && pol.mode == SIFT_CCM_AUTO);
+	SIFT_CHECK(sift_cc_policy_validate_list("auto; \"Mixed Case\"=zstd:3") == NULL);
+	SIFT_CHECK(sift_cc_policy_validate_list("id:zstd") != NULL);
 	initStringInfo(&a);
 	initStringInfo(&b);
 	encode(&a, SIFT_CC_INT, keys, lengthof(keys), NULL, "");

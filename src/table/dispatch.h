@@ -72,7 +72,7 @@ extern const SiftTableFormatOps sift_tbl_v2_ops;
 extern void sift_tbl_f1_init(void);
 extern void sift_tbl_v2_init(void);
 
-/* The hook of ALTER TABLE, SET SCHEMA and RENAME COLUMN on a table of a format that has callbacks for them */
+/* The hook of ALTER TABLE and SET SCHEMA on a table of a format that has callbacks for them */
 extern void sift_tbl_utility_init(void);
 
 /* The sift_table that an ALTER TABLE, VACUUM FULL or CLUSTER running now rewrites into rel (the new heap of make_new_heap), InvalidOid when rel is no such heap */
