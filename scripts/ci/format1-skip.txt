@@ -177,7 +177,7 @@ tap-shell-core/shm_multitenant_registry_f20
 # Format 1 prices its scope arm above the single arm and the plain join: these plan-choice tests assert the Format 2 scope reads.
 installcheck-agg/scope/refusals installcheck-agg/scope/small_key_choice installcheck-agg/scope/unread
 # These fixtures select their format explicitly and run in the Format 2 plan.
-difftest-col difftest-col-tbl f2-perf-gate installcheck-agg/hybrid/partial_preds installcheck-agg/hybrid/wide_keep_row
+difftest-col difftest-col-tbl f2-perf-gate installcheck-agg/hybrid/partial_preds installcheck-agg/hybrid/wide_keep_row installcheck-agg/hybrid/rescan_table
 installcheck-agg/topn/plan_keys
 installcheck-agg/olap_jsonb_scope_suite
 installcheck-agg/scope_composition

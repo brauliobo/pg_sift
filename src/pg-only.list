@@ -350,6 +350,7 @@ col/f2/col_delta/idx.h
 col/f2/col_delta/srv.c
 col/f2/col_delta/diff.c
 col/f2/col_delta/diff.h
+col/f2/col_delta/fallback.c
 col/f2/col_delta/host.c
 col/f2/col_delta/host.h
 col/f2/connect.c

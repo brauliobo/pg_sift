@@ -402,6 +402,8 @@ extern TM_Result sift_tbl_f2_tuple_lock(Relation rel, ItemPointer tid, Snapshot 
 extern void sift_tbl_f2_finish_bulk_insert(Relation rel, SiftTamOptions options);
 
 extern void sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessStrategy bstrategy);
+/* Folds every column delta of the table into its parts before ALTER COLUMN TYPE changes the kind its records were written in; an error when one is still needed by a snapshot */
+extern void sift_tbl_f2_fold_col_deltas(Relation rel);
 extern bool sift_tbl_f2_scan_analyze_next_block(TableScanDesc scan, ReadStream *stream);
 extern bool sift_tbl_f2_scan_analyze_next_tuple(TableScanDesc scan, SIFT_TAM_ANALYZE_XMIN double *liverows, double *deadrows, TupleTableSlot *slot);
 

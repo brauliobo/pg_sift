@@ -208,7 +208,7 @@ load_semi(SiftScanState *ss)
 	if (ss->semi_done || n == 0)
 		return;
 	ss->semi_done = true;
-	SIFT_REGROW(ss->attr, (ss->nattr + n) * sizeof(SiftAttrTest));
+	SIFT_REGROW_IN(estate->es_query_cxt, ss->attr, (ss->nattr + n) * sizeof(SiftAttrTest));
 	for (int i = 0; i < n; i++)
 	{
 		Oid			reloid = DatumGetObjectId(((Const *) list_nth(ss->semi, 4 * i))->constvalue);

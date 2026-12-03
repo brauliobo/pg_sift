@@ -319,16 +319,6 @@ grp_has(const sift_grp *g, SiftKey key)
 	return r[off / 64] >> (off % 64) & 1;
 }
 
-static Size
-sift_grp_bytes(const sift_grp *g)
-{
-	int			n = 0;
-
-	for (int w = 0; w < SIFT_PAGEMASK_WORDS; w++)
-		n += sift_pc64(g->pages[w]);
-	return sizeof(sift_grp) + (Size) n * ROW_BYTES;
-}
-
 /* The query's group i restricted to the docs of seg that are live, its rows charged to the views; NULL when it has none there (or > work_mem when need_out != NULL) */
 static const sift_grp *
 live_group(Facets *f, SiftSegment *seg, int64 i, Size *need_out)
@@ -379,6 +369,24 @@ live_group(Facets *f, SiftSegment *seg, int64 i, Size *need_out)
 	*g = (sift_grp) {.gid = q->sb,.w = ROW_BYTES,.off = memcpy(g + 1, kept, (Size) n * ROW_BYTES)};
 	memcpy(g->pages, pages, sizeof(pages));
 	return g;
+}
+
+/* Segment fs gives back its view of group i: the view of a chunk with no vacuumed doc is the query's group itself, neither its own nor charged */
+static void
+facet_view_free(Facets *f, FacetSeg *fs, int64 i)
+{
+	const sift_grp *g = fs->view[i];
+	int			n = 0;
+
+	if (g != NULL && g != &f->grp[i])
+	{
+		for (int w = 0; w < SIFT_PAGEMASK_WORDS; w++)
+			n += sift_pc64(g->pages[w]);
+		f->viewbytes -= sizeof(sift_grp) + (Size) n * ROW_BYTES;
+		pfree(unconstify(sift_grp *, g));
+	}
+	fs->view[i] = NULL;
+	fs->viewed[i] = false;
 }
 
 static const sift_grp *
@@ -507,19 +515,8 @@ prepare_fsegs(Facets *f, SiftIndexState *st)
 					if (i == 0)
 						facet_budget_extra(f, need);
 					for (int p = 0; p < s; p++)
-					{
-						FacetSeg   *pf = &f->fseg[p];
-
-						if (!pf->dirty)
-							continue;
-						if (pf->view[i] != NULL)
-						{
-							f->viewbytes -= sift_grp_bytes(pf->view[i]);
-							pfree(unconstify(sift_grp *, pf->view[i]));
-							pf->view[i] = NULL;
-						}
-						pf->viewed[i] = false;
-					}
+						if (f->fseg[p].dirty)
+							facet_view_free(f, &f->fseg[p], i);
 					f->viewbytes -= (Size) n_dirty * (f->nqsb - i) * (sizeof(sift_grp *) + 1);
 					trim_chunk(f, i);
 					return;

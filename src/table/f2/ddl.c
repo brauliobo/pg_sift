@@ -305,6 +305,7 @@ set_missing(SiftF2ColMap *m, const SiftF2Store *store, Relation rel, int c, Memo
 	m->mode[c] = SIFT_CMAP_MISSING;
 	m->phys_col[c] = -1;
 	m->phys_kind[c] = (uint8) store->kinds[c];
+	m->old_scale[c] = store->scales[c];
 	m->has_missing = true;
 	m->missing_val[c] = isnull ? raw : datumCopy(raw, att->attbyval, att->attlen);
 	m->missing_null[c] = isnull;
@@ -503,6 +504,7 @@ sift_tbl_f2_ddl_before(Relation rel, AlterTableStmt *stmt)
 			case AT_AlterColumnType:
 				if (!is_time_type(getBaseType(typenameTypeId(NULL, castNode(ColumnDef, cmd->def)->typeName))))
 					check_ttl_column(rel, cmd->name, "change the type of");
+				sift_tbl_f2_fold_col_deltas(rel);
 				fence = true;
 				break;
 			case AT_AddColumn:
