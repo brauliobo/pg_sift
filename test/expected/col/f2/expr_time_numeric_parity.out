@@ -1,7 +1,8 @@
 -- The vectorized expressions, the calendar steps, the streaming aggregate and the compute threads answer as PostgreSQL does. Each case prints whether the rows (or the error) with
 -- sift.enable_agg on and off agree, and the Sift node that ran it. IN over a computed numeric is typed by its result (scale, width); a NaN of a numeric counts in count(x) and makes the sum,
 -- the average and the max NaN; date_trunc or date_bin of a GROUP BY that is not the last key is no stream; a nested calendar call of a timestamptz on two clocks keeps the inner step; the epoch
--- of a timestamp past 294246 AD, which no 64-bit numeric holds, is refused. PostgreSQL refuses an infinity in numeric(p, s); a row comparison of two temporal types is the heap's.
+-- of a timestamp past 294246 AD, which no 64-bit numeric holds, is refused. PostgreSQL refuses an infinity in numeric(p, s); a row comparison of two temporal types is the heap's. IN over
+-- EXTRACT(YEAR or EPOCH) of an infinite timestamp or date matches an infinite constant and no finite one, a NULL, NaN or an empty list as PostgreSQL does.
 -- requires: build col
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -109,6 +110,101 @@ SELECT n, label, same(q), sift_node(q) FROM cases ORDER BY n;
  16 | table wide NaN     | same | Sift Aggregate
 (5 rows)
 
+-- IN and NOT IN over EXTRACT(YEAR or EPOCH) of a timestamp, a timestamptz and a date with infinite rows: an infinity in the list, a finite constant at the int64 bounds the infinite rows
+-- are computed as, NULL, NaN and an empty list, in the FILTER of a streaming aggregate
+CREATE TABLE xi (id int, ts timestamp, tz timestamptz, d date) WITH (autovacuum_enabled = false);
+INSERT INTO xi SELECT i, CASE i % 50 WHEN 0 THEN 'infinity' WHEN 1 THEN '-infinity' WHEN 2 THEN NULL ELSE timestamp '2020-01-01' + make_interval(days => i) END,
+	CASE i % 50 WHEN 0 THEN 'infinity' WHEN 1 THEN '-infinity' WHEN 2 THEN NULL ELSE timestamptz '2020-01-01 00:00+00' + make_interval(days => i) END,
+	CASE i % 50 WHEN 0 THEN 'infinity' WHEN 1 THEN '-infinity' WHEN 2 THEN NULL ELSE date '2020-01-01' + i END
+FROM generate_series(1, 3000) i;
+CREATE INDEX xi_col ON xi USING sift_col (id, ts, tz, d) WITH (key_order = 'ts');
+VACUUM (FREEZE, ANALYZE) xi;
+DELETE FROM cases;
+INSERT INTO cases (label, q) SELECT replace(f, '@', e), format('SELECT date_trunc(''day'', ts) d, count(*) FILTER (WHERE %s) FROM xi GROUP BY 1 ORDER BY 1', replace(f, '@', e)) FROM (VALUES
+ ('extract(year FROM ts)'), ('extract(epoch FROM ts)'), ('extract(year FROM tz)'), ('extract(epoch FROM d)'), ('extract(year FROM d)')) x(e), (VALUES
+ ('@ IN (2020, 2021)'),
+ ('@ IN (''Infinity'', 2021)'),
+ ('@ IN (''-Infinity'')'),
+ ('@ IN (9223372036854775807, -9223372036854775808)'),
+ ('@ IN (9223372036854.775807, -9223372036854.775808)'),
+ ('@ NOT IN (2021, 2022)'),
+ ('@ NOT IN (''Infinity'', ''-Infinity'')'),
+ ('@ NOT IN (2021, NULL)'),
+ ('@ IN (2021, NULL)'),
+ ('@ IN (2021, ''NaN'')'),
+ ('@ NOT IN (''NaN'')'),
+ ('@ = ANY (''{}''::numeric[])'),
+ ('@ <> ALL (''{}''::numeric[])')) v(f);
+SELECT n, label, same(q), sift_node(q) FROM cases ORDER BY n;
+ n  |                                  label                                  | same |        sift_node         
+----+-------------------------------------------------------------------------+------+--------------------------
+ 17 | extract(year FROM ts) IN (2020, 2021)                                   | same | Sift Streaming Aggregate
+ 18 | extract(epoch FROM ts) IN (2020, 2021)                                  | same | Sift Streaming Aggregate
+ 19 | extract(year FROM tz) IN (2020, 2021)                                   | same | Sift Streaming Aggregate
+ 20 | extract(epoch FROM d) IN (2020, 2021)                                   | same | Sift Streaming Aggregate
+ 21 | extract(year FROM d) IN (2020, 2021)                                    | same | Sift Streaming Aggregate
+ 22 | extract(year FROM ts) IN ('Infinity', 2021)                             | same | Sift Streaming Aggregate
+ 23 | extract(epoch FROM ts) IN ('Infinity', 2021)                            | same | Sift Streaming Aggregate
+ 24 | extract(year FROM tz) IN ('Infinity', 2021)                             | same | Sift Streaming Aggregate
+ 25 | extract(epoch FROM d) IN ('Infinity', 2021)                             | same | Sift Streaming Aggregate
+ 26 | extract(year FROM d) IN ('Infinity', 2021)                              | same | Sift Streaming Aggregate
+ 27 | extract(year FROM ts) IN ('-Infinity')                                  | same | Sift Aggregate
+ 28 | extract(epoch FROM ts) IN ('-Infinity')                                 | same | Sift Aggregate
+ 29 | extract(year FROM tz) IN ('-Infinity')                                  | same | Sift Aggregate
+ 30 | extract(epoch FROM d) IN ('-Infinity')                                  | same | Sift Aggregate
+ 31 | extract(year FROM d) IN ('-Infinity')                                   | same | Sift Aggregate
+ 32 | extract(year FROM ts) IN (9223372036854775807, -9223372036854775808)    | same | Sift Streaming Aggregate
+ 33 | extract(epoch FROM ts) IN (9223372036854775807, -9223372036854775808)   | same | Sift Streaming Aggregate
+ 34 | extract(year FROM tz) IN (9223372036854775807, -9223372036854775808)    | same | Sift Streaming Aggregate
+ 35 | extract(epoch FROM d) IN (9223372036854775807, -9223372036854775808)    | same | Sift Streaming Aggregate
+ 36 | extract(year FROM d) IN (9223372036854775807, -9223372036854775808)     | same | Sift Streaming Aggregate
+ 37 | extract(year FROM ts) IN (9223372036854.775807, -9223372036854.775808)  | same | Sift Streaming Aggregate
+ 38 | extract(epoch FROM ts) IN (9223372036854.775807, -9223372036854.775808) | same | Sift Streaming Aggregate
+ 39 | extract(year FROM tz) IN (9223372036854.775807, -9223372036854.775808)  | same | Sift Streaming Aggregate
+ 40 | extract(epoch FROM d) IN (9223372036854.775807, -9223372036854.775808)  | same | Sift Streaming Aggregate
+ 41 | extract(year FROM d) IN (9223372036854.775807, -9223372036854.775808)   | same | Sift Streaming Aggregate
+ 42 | extract(year FROM ts) NOT IN (2021, 2022)                               | same | Sift Streaming Aggregate
+ 43 | extract(epoch FROM ts) NOT IN (2021, 2022)                              | same | Sift Streaming Aggregate
+ 44 | extract(year FROM tz) NOT IN (2021, 2022)                               | same | Sift Streaming Aggregate
+ 45 | extract(epoch FROM d) NOT IN (2021, 2022)                               | same | Sift Streaming Aggregate
+ 46 | extract(year FROM d) NOT IN (2021, 2022)                                | same | Sift Streaming Aggregate
+ 47 | extract(year FROM ts) NOT IN ('Infinity', '-Infinity')                  | same | Sift Streaming Aggregate
+ 48 | extract(epoch FROM ts) NOT IN ('Infinity', '-Infinity')                 | same | Sift Streaming Aggregate
+ 49 | extract(year FROM tz) NOT IN ('Infinity', '-Infinity')                  | same | Sift Streaming Aggregate
+ 50 | extract(epoch FROM d) NOT IN ('Infinity', '-Infinity')                  | same | Sift Streaming Aggregate
+ 51 | extract(year FROM d) NOT IN ('Infinity', '-Infinity')                   | same | Sift Streaming Aggregate
+ 52 | extract(year FROM ts) NOT IN (2021, NULL)                               | same | Sift Streaming Aggregate
+ 53 | extract(epoch FROM ts) NOT IN (2021, NULL)                              | same | Sift Streaming Aggregate
+ 54 | extract(year FROM tz) NOT IN (2021, NULL)                               | same | Sift Streaming Aggregate
+ 55 | extract(epoch FROM d) NOT IN (2021, NULL)                               | same | Sift Streaming Aggregate
+ 56 | extract(year FROM d) NOT IN (2021, NULL)                                | same | Sift Streaming Aggregate
+ 57 | extract(year FROM ts) IN (2021, NULL)                                   | same | Sift Streaming Aggregate
+ 58 | extract(epoch FROM ts) IN (2021, NULL)                                  | same | Sift Streaming Aggregate
+ 59 | extract(year FROM tz) IN (2021, NULL)                                   | same | Sift Streaming Aggregate
+ 60 | extract(epoch FROM d) IN (2021, NULL)                                   | same | Sift Streaming Aggregate
+ 61 | extract(year FROM d) IN (2021, NULL)                                    | same | Sift Streaming Aggregate
+ 62 | extract(year FROM ts) IN (2021, 'NaN')                                  | same | Sift Streaming Aggregate
+ 63 | extract(epoch FROM ts) IN (2021, 'NaN')                                 | same | Sift Streaming Aggregate
+ 64 | extract(year FROM tz) IN (2021, 'NaN')                                  | same | Sift Streaming Aggregate
+ 65 | extract(epoch FROM d) IN (2021, 'NaN')                                  | same | Sift Streaming Aggregate
+ 66 | extract(year FROM d) IN (2021, 'NaN')                                   | same | Sift Streaming Aggregate
+ 67 | extract(year FROM ts) NOT IN ('NaN')                                    | same | Sift Aggregate
+ 68 | extract(epoch FROM ts) NOT IN ('NaN')                                   | same | Sift Aggregate
+ 69 | extract(year FROM tz) NOT IN ('NaN')                                    | same | Sift Aggregate
+ 70 | extract(epoch FROM d) NOT IN ('NaN')                                    | same | Sift Aggregate
+ 71 | extract(year FROM d) NOT IN ('NaN')                                     | same | Sift Aggregate
+ 72 | extract(year FROM ts) = ANY ('{}'::numeric[])                           | same | Sift Streaming Aggregate
+ 73 | extract(epoch FROM ts) = ANY ('{}'::numeric[])                          | same | Sift Streaming Aggregate
+ 74 | extract(year FROM tz) = ANY ('{}'::numeric[])                           | same | Sift Streaming Aggregate
+ 75 | extract(epoch FROM d) = ANY ('{}'::numeric[])                           | same | Sift Streaming Aggregate
+ 76 | extract(year FROM d) = ANY ('{}'::numeric[])                            | same | Sift Streaming Aggregate
+ 77 | extract(year FROM ts) <> ALL ('{}'::numeric[])                          | same | Sift Streaming Aggregate
+ 78 | extract(epoch FROM ts) <> ALL ('{}'::numeric[])                         | same | Sift Streaming Aggregate
+ 79 | extract(year FROM tz) <> ALL ('{}'::numeric[])                          | same | Sift Streaming Aggregate
+ 80 | extract(epoch FROM d) <> ALL ('{}'::numeric[])                          | same | Sift Streaming Aggregate
+ 81 | extract(year FROM d) <> ALL ('{}'::numeric[])                           | same | Sift Streaming Aggregate
+(65 rows)
+
 -- a row comparison of a date key against a timestamp, of a timestamptz key against a timestamp
 CREATE TABLE rx (tz timestamptz, d date, id int4) WITH (autovacuum_enabled = false);
 INSERT INTO rx SELECT t, t::date, i FROM generate_series(1, 3000) i, LATERAL (SELECT timestamp '2020-01-01' + make_interval(hours => i * 7)) x(t);
@@ -127,15 +223,20 @@ END $$;
 SELECT k, colq(q, true) = colq(q, false) AS same FROM (VALUES
  (1, 'SELECT d, id FROM rx WHERE (d, id) > (timestamp ''2021-03-01 12:00'', 5) ORDER BY d, id LIMIT 20'),
  (2, 'SELECT tz, id FROM rx WHERE (tz, id) > (timestamp ''2021-03-01 00:00'', 5) ORDER BY tz, id LIMIT 20'),
- (3, 'SELECT count(*), max(id) FROM rx WHERE (d, id) <= (timestamptz ''2021-03-01 12:00+00'', 5)')) v(k, q) ORDER BY k;
+ (3, 'SELECT count(*), max(id) FROM rx WHERE (d, id) <= (timestamptz ''2021-03-01 12:00+00'', 5)'),
+ (4, 'SELECT tz, id FROM rx WHERE (tz, id) >= (date ''2021-03-01'', 5) ORDER BY tz, id LIMIT 20'),
+ (5, 'SELECT d, id FROM rx WHERE (d, id) > (date ''2021-03-01'', 5) ORDER BY d, id LIMIT 20')) v(k, q) ORDER BY k;
  k | same 
 ---+------
  1 | t
  2 | t
  3 | t
-(3 rows)
+ 4 | t
+ 5 | t
+(5 rows)
 
--- the compute threads over a numeric(p, 0) with NaNs in every granule, and a float4 path read with a test of its JSON type
+-- the compute threads fold the leaves of plain integer columns; a numeric(p, 0), whose NaN in every granule the leaf holds out of line, is read by the scan alone (par_plain_col, as pin_begin);
+-- a float4 path read with a test of its JSON type keeps the normal plan, as a float8 one does (a string the test leaves out raises in the cast)
 RESET sift.test_limits;
 SET max_parallel_workers_per_gather = 2;
 SET parallel_setup_cost = 10000000;
@@ -151,11 +252,15 @@ CREATE TABLE jx (id int, g int, doc jsonb) WITH (autovacuum_enabled = false);
 INSERT INTO jx SELECT i, i % 5, CASE WHEN i % 10 = 0 THEN jsonb_build_object('v', 'x' || i) ELSE jsonb_build_object('v', (i % 13) / 4.0) END FROM generate_series(1, 3000) i;
 CREATE INDEX jx_col ON jx USING sift_col (id, g, doc) WITH (paths = 'doc.v float4');
 VACUUM (FREEZE, ANALYZE) px, jx;
-SELECT same(q), threaded(q) FROM (VALUES ('SELECT k, count(n0) FROM px GROUP BY k')) v(q);
- same | threaded 
-------+----------
- same | t
-(1 row)
+SELECT q, same(q), threaded(q) FROM (VALUES ('SELECT k, count(id), sum(id) FROM px GROUP BY k'), ('SELECT k, count(n0) FROM px GROUP BY k'),
+	('SELECT k, count(id), count(n0) FROM px GROUP BY k'), ('SELECT k, count(DISTINCT n0) FROM px GROUP BY k')) v(q);
+                         q                         | same | threaded 
+---------------------------------------------------+------+----------
+ SELECT k, count(id), sum(id) FROM px GROUP BY k   | same | t
+ SELECT k, count(n0) FROM px GROUP BY k            | same | f
+ SELECT k, count(id), count(n0) FROM px GROUP BY k | same | f
+ SELECT k, count(DISTINCT n0) FROM px GROUP BY k   | same | f
+(4 rows)
 
 SELECT k, same(q), sift_node(q) FROM (VALUES
  (1, 'SELECT count(n0), count(DISTINCT n0), max(n0) FROM px'),
@@ -164,9 +269,9 @@ SELECT k, same(q), sift_node(q) FROM (VALUES
  k | same |   sift_node    
 ---+------+----------------
  1 | same | Sift Aggregate
- 2 | same | Sift Aggregate
+ 2 | same | 
  3 | same | Sift Aggregate
 (3 rows)
 
-DROP TABLE ex, cases, nh, nt, rx, px, jx;
+DROP TABLE ex, cases, xi, nh, nt, rx, px, jx;
 DROP FUNCTION sift_node(text), threaded(text), refusal(text), colq(text, bool), same(text), runq(text, bool), outcome(text, bool), runs_in_scan(text), pushed(text);

@@ -661,7 +661,7 @@ col_fill_batch(IndexScanDesc scan)
 					/* the only value a returnable column cannot hold is the NaN of a numeric(p <= 18, s), stored as a NULL with the overflow flag */
 					SIFT_INVARIANT(so->defs[so->first[a]].type == SIFT_COLT_NUMERIC,
 								   "sift_col: a value of column %d overflowed the index and cannot be returned from it", a);
-					so->vals[k * so->natts + a - 1] = DirectFunctionCall3(numeric_in, CStringGetDatum("NaN"), ObjectIdGetDatum(InvalidOid), Int32GetDatum(-1));
+					so->vals[k * so->natts + a - 1] = sift_col_nan_numeric();
 				}
 				else if (!isnull)
 					so->vals[k * so->natts + a - 1] = isstr ? str_datum(&so->defs[so->first[a]], &vec, k) : vec_datum(&so->defs[so->first[a]], &vec, k);

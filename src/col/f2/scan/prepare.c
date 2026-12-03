@@ -9,6 +9,7 @@
 #include "catalog/pg_type_d.h"
 #include "utils/memutils.h"
 
+#include "col/am/preds.h"
 #include "col/f2/scan/par_int.h"
 #include "col/f2/scan/int.h"
 #include "col/f2/cache.h"
@@ -78,7 +79,7 @@ row_type(Oid type)
 }
 
 static bool
-row_bound(const SiftColRel *r, const SiftF2Rel *f, const ScanKeyData *rk, SiftRowBound *rb, SiftColPred *lead, SiftColValue *lead_val)
+row_bound(const SiftColRel *r, const SiftF2Rel *f, TupleDesc desc, const ScanKeyData *rk, SiftRowBound *rb, SiftColPred *lead, SiftColValue *lead_val)
 {
 	const ScanKeyData *sub = (const ScanKeyData *) DatumGetPointer(rk->sk_argument);
 	SiftColValue cv;
@@ -89,7 +90,8 @@ row_bound(const SiftColRel *r, const SiftF2Rel *f, const ScanKeyData *rk, SiftRo
 		return false;
 	for (const ScanKeyData *m = sub;; m++)
 	{
-		if (n >= f->nkey || r->first[m->sk_attno] != f->key_cols[n] || (m->sk_flags & SK_ISNULL) || !row_type(m->sk_subtype))
+		if (n >= f->nkey || r->first[m->sk_attno] != f->key_cols[n] || (m->sk_flags & SK_ISNULL) || !row_type(m->sk_subtype) ||
+			xtime_pair(TupleDescAttr(desc, m->sk_attno - 1)->atttypid, m->sk_subtype))
 			return false;
 		key_value(m->sk_subtype, -1, m->sk_argument, &cv);
 		rb->vals[n] = (SiftKeyVal) {.i = cv.v.i};
@@ -115,7 +117,7 @@ plan_keys(IndexScanDesc scan, F2Scan *s, const ScanKeyData **rows, int nrows)
 	MemoryContext old = MemoryContextSwitchTo(s->cx);
 
 	for (int i = 0; s->possible && i < nrows && s->nrowcmp < SIFT_ROW_BOUNDS_MAX; i++)
-		if (row_bound(r, f, rows[i], &s->rowcmp[s->nrowcmp], &s->preds[s->npreds], MemoryContextAlloc(s->cx, sizeof(SiftColValue))))
+		if (row_bound(r, f, RelationGetDescr(scan->indexRelation), rows[i], &s->rowcmp[s->nrowcmp], &s->preds[s->npreds], MemoryContextAlloc(s->cx, sizeof(SiftColValue))))
 		{
 			s->npreds++;
 			s->nrowcmp++;

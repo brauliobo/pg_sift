@@ -10,6 +10,8 @@
 #include "catalog/pg_type_d.h"
 #include "common/hashfn.h"
 #include "utils/fmgrprotos.h"
+#include "utils/numeric.h"
+#include "core/wide_datum.h"
 
 int
 sift_f8_cmp(double a, double b)
@@ -129,6 +131,33 @@ value_hash(SiftPredKind kind, SiftPredValue value)
 			return hash_bytes((const unsigned char *) &value.f, sizeof(value.f));
 		default:
 			return hash_bytes(value.s.bytes, value.s.len);
+	}
+}
+
+void
+sift_in_set_add_numeric(SiftInSet *set, Datum num, int scale)
+{
+	const Numeric n = DatumGetNumeric(num);
+	char	   *text;
+	sift_w128	value;
+	bool		ok;
+
+	if (numeric_is_nan(n))
+		set->has_nan = true;
+	else if (numeric_is_inf(n))
+	{
+		if (set->kind == SPK_INT)
+			set->values[set->n++].i = DatumGetBool(DirectFunctionCall2(numeric_lt, num, NumericGetDatum(int64_to_numeric(0)))) ? PG_INT64_MIN : PG_INT64_MAX;
+	}
+	else
+	{
+		text = DatumGetCString(DirectFunctionCall1(numeric_out, num));
+		ok = sift_col_decimal_to_w128(text, scale, &value) == SIFT_W128_OK && (set->kind == SPK_WIDE || (value > PG_INT64_MIN && value < PG_INT64_MAX));
+		pfree(text);
+		if (ok && set->kind == SPK_INT)
+			set->values[set->n++].i = (int64) value;
+		else if (ok)
+			set->values[set->n++].wide = value;
 	}
 }
 

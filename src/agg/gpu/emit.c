@@ -140,6 +140,11 @@ emit_op(SiftGpuEmit *b, const SiftGpuQuery *q, const SiftVecOp *o, const Rename 
 		fail(b, "the expression operation has no device kernel");
 		return;
 	}
+	if (o->op == VOP_EXTRACT && o->aux == SVF_EPOCH && o->type != SVEC_I32)
+	{
+		fail(b, "the epoch of a timestamp past 294246 AD overflows the device kernel, which does not refuse it");
+		return;
+	}
 	for (int i = 0; i < 4; i++)
 		f[i] = rename_field(OPERANDS[o->op][i], f[i], m);
 	if (o->op == VOP_LOAD_COL || o->op == VOP_MASK_IN)
