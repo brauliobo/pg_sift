@@ -32,6 +32,7 @@ counted_colz_compress(int alg, int level, const void *src, Size src_len, void *d
 }
 
 /* Include chunk_pack.c and pack_par.c with ZSTD compression counter */
+SiftScopeChunkStats sift_f2_scope_chunk_stats;
 #define sift_colz_compress counted_colz_compress
 #include "col/f2/scope/pack_par.c"
 #include "col/f2/scope/chunk_pack.c"

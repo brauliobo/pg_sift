@@ -313,6 +313,14 @@ sift_mem_budget_bytes(SiftBudgetClass cls, int nparticipants, int noperators)
 	return (Size) (64 << 20) / Max(nparticipants * noperators, 1);
 }
 
+uint64
+sift_scope_inline_pool_cap(uint64 maint_eighth)
+{
+	const uint64 cap = UINT64CONST(32) << 20;
+
+	return maint_eighth > 0 && maint_eighth < cap ? maint_eighth : cap;
+}
+
 /* ---------------------------------------------------------------------------
  * Synthetic multi-MB Layer B scope summary builder (generic OLAP naming)
  * ------------------------------------------------------------------------- */
