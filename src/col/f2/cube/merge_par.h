@@ -58,4 +58,10 @@ extern void sift_scope_par_merge_finish(const SiftScopeMergeJob *job,
 										const SiftScopeParMergePlan *plan,
 										SharedFileSet *fs, const char *prefix);
 
+#ifdef SIFT_TESTING
+struct SiftEmitStreamStitch;
+extern void (*sift_scope_par_merge_stitch_hook) (uint32 shard_idx,
+												 const struct SiftEmitStreamStitch *info);
+#endif
+
 #endif							/* SIFT_COL_CUBE_MERGE_PAR_H */
