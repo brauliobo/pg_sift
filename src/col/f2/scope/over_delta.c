@@ -787,7 +787,7 @@ sift_f2s_dv_delta_cube(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span,
 			.ord = p->sc->ord,
 			.meta_gen = p->pair_gen,
 			.excl_key = excl_key,
-			.need = p->need
+			.need = decode_need
 		};
 		cached = sift_scope_dv_delta_get(&key, p->snap, snap_xmin);
 		if (cached != NULL)

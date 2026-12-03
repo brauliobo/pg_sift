@@ -59,6 +59,55 @@ SELECT count(*) FROM pg_locks
 COMMIT;
 " | tail -n 1)
 
+# Exercise spilled 70K-row ROLLBACK cleanup (XACT_EVENT_ABORT): zero coarse locks, concurrent disjoint
+# UPDATE succeeds without waiting, immediate post-rollback UPDATE on id <= 70000 does not block,
+# zero leaked temp files in base/pgsql_tmp, exact parity, and bounded during-execution peak RSS (< 64 MB).
+pre_rb_sum=$(sql htap50k "SELECT sum(metric) FROM facts")
+psql -X -qAt -U postgres -h "$(dir htap50k)/sock" -p "$(port htap50k)" -d postgres >"$flag_dir/rb.out" 2>"$flag_dir/rb.err" <<SQL &
+SELECT sift._test_rss_peak_start();
+BEGIN;
+UPDATE facts SET metric = metric + 7 WHERE id <= 70000;
+SELECT count(*) FROM pg_locks
+ WHERE relation = 'facts'::regclass
+   AND mode IN ('ExclusiveLock', 'AccessExclusiveLock', 'ShareRowExclusiveLock');
+\! touch "$flag_dir/rb_ready"
+\! bash -c 'until [[ -f "$flag_dir/rb_b_done" ]]; do sleep 0.02; done'
+ROLLBACK;
+SELECT sift._test_rss_peak_stop();
+SQL
+pid_rb=$!
+
+wait_for "test -f '$flag_dir/rb_ready'" 30 || bail "rollback session did not finish 70K update"
+
+rb_disjoint_ok=0
+if sql htap50k "SET lock_timeout = '15s'; BEGIN; UPDATE facts SET metric = metric + 3 WHERE id > 70000; COMMIT;" >/dev/null 2>"$flag_dir/rb_b.err"; then
+	rb_disjoint_ok=1
+fi
+touch "$flag_dir/rb_b_done"
+wait "$pid_rb" || bail "rollback session failed: $(cat "$flag_dir/rb.err")"
+
+mapfile -t rb_lines <"$flag_dir/rb.out"
+rb_rss_base="${rb_lines[0]:-0}"
+rb_esc="${rb_lines[1]:-99}"
+rb_rss_peak="${rb_lines[2]:-0}"
+rb_rss_delta=$((rb_rss_peak - rb_rss_base))
+
+# Immediate post-rollback UPDATE on id <= 70000 must succeed without blocking on phantom row locks
+rb_reacquire_ok=0
+if sql htap50k "SET lock_timeout = '15s'; UPDATE facts SET metric = metric + 1 WHERE id <= 70000;" >/dev/null 2>"$flag_dir/rb_re.err"; then
+	rb_reacquire_ok=1
+fi
+
+tmp_leaks=0
+if [[ -d "$(dir htap50k)/data/base/pgsql_tmp" ]]; then
+	tmp_leaks=$(find "$(dir htap50k)/data/base/pgsql_tmp" -mindepth 1 | wc -l)
+fi
+want_post_rb_sum=$((pre_rb_sum + 30000 * 3 + 70000 * 1))
+got_post_rb_sum=$(sql htap50k "SELECT sum(metric) FROM facts")
+got_post_rb_cnt=$(sql htap50k "SELECT count(*) FROM facts")
+dbg_assert=$(sql htap50k "SHOW debug_assertions")
+diag "spill_rollback: esc=${rb_esc} rss_base=${rb_rss_base}kB rss_peak=${rb_rss_peak}kB rss_delta=${rb_rss_delta}kB tmp_leaks=${tmp_leaks}"
+
 # Concurrent DELETE + VACUUM vs INSERT vblock recycling stress (zero VM wipe, zero duplicate TIDs)
 sql htap50k "
 CREATE TABLE dims (id int, grp int, val text) USING sift_table WITH (autovacuum_enabled = false);
@@ -92,14 +141,25 @@ dup_tids=$(sql htap50k "SELECT count(*) - count(DISTINCT ctid) FROM dims")
 dims_chk=$(sql htap50k "SELECT count(*) FROM sift.check('dims', true)")
 sql htap50k "TRUNCATE dims; INSERT INTO dims VALUES (1, 1, 'ok'); DROP TABLE dims;" >/dev/null || bail "truncate/drop failed"
 
-plan 8
+plan 15
 check "session A 50K update had zero relation lock escalation" test "$a_esc" == "0"
 check "session B concurrent 50K update had zero relation lock escalation" test "$b_esc" == "0"
-check "all 100K rows preserved after crash recovery" test "$(sql htap50k "SELECT count(*) FROM facts")" == "100000"
-check "exact sum preserved after concurrent 50K + 70K spilled updates and recovery" test "$(sql htap50k "SELECT sum(metric) FROM facts")" == "5001620000"
-check "sift.check reports 0 errors after recovery" test "$(sql htap50k "SELECT count(*) FROM sift.check('facts', true)")" == "0"
+check "all 100K rows preserved after crash recovery and rollback" test "$got_post_rb_cnt" == "100000"
+check "exact sum preserved after concurrent 50K, 70K commit, 70K rollback, and post-rollback updates" test "$got_post_rb_sum" == "$want_post_rb_sum"
+check "sift.check reports 0 errors after recovery and rollback" test "$(sql htap50k "SELECT count(*) FROM sift.check('facts', true)")" == "0"
 check "70K-row spilled tier-1 update had zero relation lock escalation" test "$spill_esc" == "0"
+check "70K-row spilled ROLLBACK had zero relation lock escalation" test "$rb_esc" == "0"
+check "disjoint UPDATE (id > 70000) completed without blocking during 70K spilled txn" test "$rb_disjoint_ok" == "1"
+check "post-ROLLBACK UPDATE (id <= 70000) acquired locks immediately without blocking" test "$rb_reacquire_ok" == "1"
+check "0 leaked temp files in base/pgsql_tmp after 70K spilled ROLLBACK" test "$tmp_leaks" == "0"
+if [[ "$dbg_assert" == "on" ]]; then
+	skip "70K spilled UPDATE peak RSS delta skipped under debug_assertions"
+else
+	check "70K spilled UPDATE during-execution peak RSS delta < 64 MB (${rb_rss_delta} kB)" test "$rb_rss_delta" -lt 65536
+fi
 check "concurrent VACUUM + INSERT vblock recycle produced 0 duplicate TIDs" test "$dup_tids" == "0"
 check "sift.check reports 0 errors after concurrent vblock recycle" test "$dims_chk" == "0"
+check "pre-rollback committed sum matched 5001620000" test "$pre_rb_sum" == "5001620000"
+check "sift._test_rss_peak_stop returned valid peak RSS (${rb_rss_peak} kB)" test "$rb_rss_peak" -ge "$rb_rss_base" -a "$rb_rss_peak" -gt 0
 
 finish
