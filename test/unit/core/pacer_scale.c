@@ -119,6 +119,27 @@ test_wal_rate_unthrottled_when_idle(void)
 	pg_atomic_write_u32(&t->w.share_pm, 500);
 	kbps = sift_pacer_wal_rate_kbps((uint64) 64 * 1024 * 1024, 5000);
 	SIFT_CHECKF(kbps > 0, "SIFT_PACE_THROTTLED WAL rate must stay paced (> 0), got %d", kbps);
+
+	/* Heavy per-relation ingest must NOT boost WAL rate while SIFT_PACE_THROTTLED. */
+	{
+		SiftPacerForeground *fg;
+		SiftPacerWorker *w;
+		int			boosted;
+
+		MyDatabaseId = 42;
+		(void) slot_ptrs(t, 42, true, &fg, &w);
+		pg_atomic_write_u64(&w->last_sample_ts, (uint64) stub_now);
+		pg_atomic_write_u32(&w->pacer_mode, SIFT_PACE_THROTTLED);
+		pg_atomic_write_u32(&w->share_pm, 500);
+		sift_pacer_queue_relation(777);
+		sift_pacer_note_rel_write(777, (uint64) 64 * 1024 * 1024);
+		boosted = sift_pacer_wal_rate_kbps((uint64) 64 * 1024 * 1024, 5000);
+		SIFT_CHECKF(boosted == kbps,
+					"SIFT_PACE_THROTTLED WAL rate must ignore write boost (got %d vs %d kB/s)",
+					boosted, kbps);
+		sift_pacer_queue_relation(InvalidOid);
+		MyDatabaseId = InvalidOid;
+	}
 }
 
 int

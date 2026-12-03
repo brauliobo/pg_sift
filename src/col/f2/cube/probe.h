@@ -1,7 +1,7 @@
 /*
  * col/f2/cube/probe.h - the pairs of a scope that are not held: a member's keys are asked of the source of the pairs when a build meets the member, so that what the map holds is the keys
  * of the scope and not its pairs (sift_spm_probed). What the map answers from its tables for a held map it answers here from the totals the source counted when it made the keys: reads of
- * one member, the range of the members, the clustering. A map that is probed is for a build; a refresh, a diff or a patch (sift_spm_patched) reads the tables of a held one.
+ * one member, the range of the members, the clustering. A map that is probed serves builds and incremental refreshes (via sift_spm_probed_subset); a diff or a patch (sift_spm_patched) reads the tables of a held one.
  */
 #ifndef SIFT_COL_SCOPE_PROBE_H
 #define SIFT_COL_SCOPE_PROBE_H
@@ -28,5 +28,8 @@ struct SiftScopePairProbe
 
 /* The map of a scope whose pairs are probed: keys ascending and distinct (taken), nmembers and npairs the totals of the pairs, the probe (its callbacks, its totals) as the source made it */
 extern SiftScopePairMap *sift_spm_probed(int64 *keys, uint32 nkeys, uint32 nmembers, uint64 npairs, SiftScopePairProbe *probe);
+
+/* A probed view restricted to keys (ascending) without materializing pairs; borrows pm->probe, which must outlive the returned map */
+extern SiftScopePairMap *sift_spm_probed_subset(const SiftScopePairMap *pm, const int64 *keys, uint32 nkeys);
 
 #endif

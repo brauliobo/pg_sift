@@ -327,7 +327,9 @@ sift_f2s_refresh_write(Relation heap, Relation rel, SiftF2Store *store, const Si
 	if (old->ndims_meta > 0)
 		memcpy(spec.dim_desc, old->dim_desc, (Size) Min(old->ndims_meta, SIFT_SCOPE_DIMS_CAP) * sizeof(SiftScopeDimDesc));
 	cfg.mem = sift_f2s_mem_open(heap, rel, store, &cfg, true);
-	pm = sift_f2s_load_pairs(heap, rel, &cfg, snap, sift_f2s_key_map(heap, rel, cfg.spec, true), true);
+	pm = then != NULL
+		? sift_f2s_load_pairs(heap, rel, &cfg, snap, sift_f2s_key_map(heap, rel, cfg.spec, true), true)
+		: sift_f2s_build_pairs(heap, rel, &cfg, snap, sift_f2s_key_map(heap, rel, cfg.spec, true));
 	cfg.mem = sift_f2s_mem_open(heap, rel, store, &cfg, false);
 	if (then != NULL)
 		changed_since(then, pm, changed);

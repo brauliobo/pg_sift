@@ -896,7 +896,8 @@ sift_maint_kick(SiftMaintShmem *m, const SiftMaintHost *host)
 		else
 		{
 			SiftMaintPool pool = sift_maint_pool_of_tier(tier);
-			bool		need = sift_maint_needs_worker(m, db, !sift_maint_defer_has(&defer, db), now) || (pool == SIFT_MPOOL_FAST && sift_maint_pool_needs_fast(m, db));
+			bool		need = sift_maint_needs_worker(m, db, !sift_maint_defer_has(&defer, db), now) ||
+				(pool == SIFT_MPOOL_FAST && !sift_maint_defer_has(&defer, db) && sift_maint_pool_needs_fast(m, db));
 
 			res = !need ? SIFT_KICK_WOKE : (t = reserve_locked(m, db, tier, now, cap, pool)).worker >= 0 ? SIFT_KICK_SPAWNED : SIFT_KICK_NOSLOT;
 		}

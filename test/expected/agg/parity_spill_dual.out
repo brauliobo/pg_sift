@@ -95,7 +95,7 @@ VACUUM (FREEZE, ANALYZE) orders;
 TRUNCATE cases;
 INSERT INTO cases VALUES
 	('parallel group null', 'SELECT tenant_id, count(*), sum(value_num) FROM orders GROUP BY tenant_id', 0),
-	('parallel distinct null', 'SELECT tenant_id, count(*), count(DISTINCT value_num) FROM orders GROUP BY tenant_id', 1),
+	('parallel distinct null', 'SELECT tenant_id, count(*), count(DISTINCT value_num) FROM orders GROUP BY tenant_id', 0),
 	('parallel distinct seal', 'SELECT tenant_id, status, count(DISTINCT value_num) FROM orders WHERE id <> 50000 GROUP BY tenant_id, status', 0);
 WITH plans AS MATERIALIZED (SELECT *, pg_temp.spill_plan(label) AS doc FROM cases)
 SELECT kind, pg_temp.spill_same(label) AS matching,

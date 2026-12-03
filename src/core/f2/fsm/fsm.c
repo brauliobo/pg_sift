@@ -388,7 +388,7 @@ take_extent(FsmCtx *c, int k, uint32 n, SiftExtent *out)
 	out->start = k == SIFT_FSM_NCLASSES ? extend_high_water(c, n) : carve_free(c, k, n);
 	if (out->start == InvalidBlockNumber)
 		return false;
-	if (sift_fsm_below_reserve(c))
+	if (k != SIFT_FSM_NCLASSES && sift_fsm_below_reserve(c))
 		sift_fsm_grow_meta(c);
 	return true;
 }

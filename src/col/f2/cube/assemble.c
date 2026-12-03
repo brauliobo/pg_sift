@@ -211,8 +211,8 @@ em_collect_section_ents(const SiftScopeSection *sec, int64 **arr, uint32 *n, uin
 }
 
 /* Collects sorted unique entity_ids that appeared in retired parts or newly added compacted parts */
-static uint32
-em_collect_affected_ents(const SiftRefreshJob *job, const SiftScopeMeta *fresh, uint64 added_grans, int64 **out)
+static bool
+em_collect_affected_ents(const SiftRefreshJob *job, const SiftScopeMeta *fresh, uint64 added_grans, int64 **out, uint32 *nout)
 {
 	const SiftScopeMeta *old = job->old;
 	int64	   *ents = NULL;
@@ -245,8 +245,16 @@ em_collect_affected_ents(const SiftRefreshJob *job, const SiftScopeMeta *fresh, 
 					i64_push(&ents, &n, &cap, buf[j]);
 				pfree(buf);
 			}
-			else if (job->sub != NULL && job->sub->member_ids != NULL && nd->member_count > 0)
+			else if (nd->member_count > 0)
 			{
+				if (job->sub == NULL || job->sub->member_ids == NULL)
+				{
+					if (ents != NULL)
+						pfree(ents);
+					*out = NULL;
+					*nout = 0;
+					return false;
+				}
 				uint32		at = i64_lower_bound(job->sub->member_ids, job->sub->nmembers, nd->member_lo);
 
 				for (; at < job->sub->nmembers && job->sub->member_ids[at] <= nd->member_hi; at++)
@@ -255,9 +263,9 @@ em_collect_affected_ents(const SiftRefreshJob *job, const SiftScopeMeta *fresh, 
 			}
 		}
 	}
-	n = i64_dedup(ents, n);
+	*nout = i64_dedup(ents, n);
 	*out = ents;
-	return n;
+	return true;
 }
 
 /* Marks only still-live old granules (< job->all_lo) that may contain an entity in affected[0..naffected) */
@@ -504,13 +512,16 @@ refresh_partial_em(const SiftRefreshJob *job, const SiftScopeMeta *fresh, const 
 {
 	const SiftScopeMeta *old = job->old;
 	int64	   *affected = NULL;
-	uint32		naffected = em_collect_affected_ents(job, fresh, added_grans, &affected);
+	uint32		naffected = 0;
 	uint32		old_entries = sift_em_nentries(&old->entity_month);
 	SiftScopePool rebuilt_pool = {0};
 	bool		have_rebuilt = false;
 	SiftScopeSection extras[2];
 	uint32		nextras = 0;
 	SiftScopeWrite em_wr;
+
+	if (!em_collect_affected_ents(job, fresh, added_grans, &affected, &naffected))
+		return false;
 
 	if (naffected > EM_AFFECTED_CAP ||
 		(live_old_grans > 256 && old_entries > 0 && (uint64) naffected * 4 > old_entries))

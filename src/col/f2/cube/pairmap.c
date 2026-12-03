@@ -67,6 +67,66 @@ sift_spm_build(SiftScopeMemberKey *pairs, uint64 n, bool multiset)
 	return pm;
 }
 
+static int32 base_ordinal(const int64 *keys, uint32 n, int64 key);
+
+typedef struct SubProbe
+{
+	SiftScopePairProbe *inner;
+	const int64 *keys;
+	uint32		nkeys;
+	int64	   *buf;
+	uint32		cap;
+} SubProbe;
+
+static uint32
+sub_probe_member_keys(void *arg, int64 member, const int64 **keys)
+{
+	SubProbe   *sp = arg;
+	const int64 *all;
+	uint32		n,
+				out = 0;
+
+	if (sp->nkeys == 0)
+	{
+		*keys = NULL;
+		return 0;
+	}
+	n = sp->inner->member_keys(sp->inner->arg, member, &all);
+	if (n == 0)
+	{
+		*keys = NULL;
+		return 0;
+	}
+	if (n > sp->cap)
+	{
+		sp->cap = Max(n, sp->cap * 2);
+		sp->buf = sp->buf == NULL ? MemoryContextAlloc(GetMemoryChunkContext(sp), sizeof(int64) * sp->cap) : repalloc(sp->buf, sizeof(int64) * sp->cap);
+	}
+	for (uint32 i = 0; i < n; i++)
+		if (base_ordinal(sp->keys, sp->nkeys, all[i]) >= 0)
+			sp->buf[out++] = all[i];
+	*keys = sp->buf;
+	return out;
+}
+
+static bool
+sub_probe_range_hits(void *arg, int64 lo, int64 hi)
+{
+	SubProbe   *sp = arg;
+
+	return sp->nkeys > 0 && sp->inner->range_hits(sp->inner->arg, lo, hi);
+}
+
+static void
+sub_probe_close(void *arg)
+{
+	SubProbe   *sp = arg;
+
+	if (sp->buf != NULL)
+		pfree(sp->buf);
+	pfree(sp);
+}
+
 SiftScopePairMap *
 sift_spm_probed(int64 *keys, uint32 nkeys, uint32 nmembers, uint64 npairs, SiftScopePairProbe *probe)
 {
@@ -79,6 +139,38 @@ sift_spm_probed(int64 *keys, uint32 nkeys, uint32 nmembers, uint64 npairs, SiftS
 	pm->probe = probe;
 	pm->from_btree = true;
 	return pm;
+}
+
+SiftScopePairMap *
+sift_spm_probed_subset(const SiftScopePairMap *pm, const int64 *keys, uint32 nkeys)
+{
+	int64	   *sub_keys = palloc(sizeof(int64) * Max(Min(pm->nkeys, nkeys), 1));
+	uint32		nsub = 0;
+	SubProbe   *sp;
+	SiftScopePairProbe *probe;
+
+	for (uint32 a = 0, b = 0; a < pm->nkeys && b < nkeys;)
+	{
+		if (pm->scope_keys[a] < keys[b])
+			a++;
+		else if (pm->scope_keys[a] > keys[b])
+			b++;
+		else
+		{
+			sub_keys[nsub++] = pm->scope_keys[a++];
+			b++;
+		}
+	}
+	sp = palloc0(sizeof(*sp));
+	sp->inner = pm->probe;
+	sp->keys = sub_keys;
+	sp->nkeys = nsub;
+	probe = palloc0(sizeof(*probe));
+	probe->arg = sp;
+	probe->member_keys = sub_probe_member_keys;
+	probe->range_hits = sub_probe_range_hits;
+	probe->close = sub_probe_close;
+	return sift_spm_probed(sub_keys, nsub, pm->nmembers, pm->npairs, probe);
 }
 
 /* The key ordinals of the member in the buffer of the probe, ascending: how many */

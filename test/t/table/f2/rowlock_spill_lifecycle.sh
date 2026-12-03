@@ -62,7 +62,7 @@ UPDATE facts SET metric = metric + 1 WHERE id <= 75000;
 \\echo twice_held"
 said s2 twice_held
 check "2: spill file created while holding 75K rows" test "$(tmpdir_cnt)" -gt 0
-concurrent_ok=$(sql rls "SET lock_timeout = '3s'" "UPDATE facts SET metric = metric + 5 WHERE id = 79999 RETURNING metric")
+concurrent_ok=$(sql rls "SET lock_timeout = '3s'" "UPDATE facts SET metric = metric + 5 WHERE id = 79999 RETURNING metric") # timeout-ok: untouched row must not block behind 75K spilled locks
 check "2: concurrent UPDATE on untouched row id=79999 succeeds without coarse escalation" test -n "$concurrent_ok"
 sess_say s2 "COMMIT; \\echo twice_committed"
 said s2 twice_committed
@@ -124,7 +124,7 @@ wait_for "[[ \$(sql rls \"SELECT count(*) FROM pg_stat_activity WHERE pid = $vpi
 sess_close victim 2>/dev/null || true
 
 # Verify immediate post-termination lock release, temp cleanup, parity, integrity, and clean server log
-probe_cnt=$(sql rls "SET lock_timeout = '3s'" "UPDATE facts SET metric = metric + 1 WHERE id IN (1, 35000, 75000) RETURNING id" | wc -l | tr -d ' ')
+probe_cnt=$(sql rls "SET lock_timeout = '3s'" "UPDATE facts SET metric = metric + 1 WHERE id IN (1, 35000, 75000) RETURNING id" | wc -l | tr -d ' ') # timeout-ok: terminated holder locks are released immediately on backend exit
 sql rls "UPDATE facts_ref SET metric = metric + 1 WHERE id IN (1, 35000, 75000)" >/dev/null
 check "7: 0 leaked row locks after pg_terminate_backend (3 rows immediately updatable)" test "$probe_cnt" == "3"
 check "7: 0 leaked temp files after pg_terminate_backend" test "$(tmpdir_cnt)" == "0"

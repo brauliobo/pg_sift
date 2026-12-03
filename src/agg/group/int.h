@@ -435,7 +435,7 @@ extern void group_dist_add_dkey(SiftAggGroup *g, AggSet *set, uint32 slot, const
 extern void group_dist_recycle(SiftAggGroup *g);
 /* The number of distinct values of aggregate slot k in the set of no keys, final (the partitions that went to files are read back); the set is kept to be recycled */
 extern void group_dist_fold_value(SiftAggGroup *g, uint32 slot, const int64 *key, const struct SiftAggStrIn *str,
-								  uint64 value, const uint8 *text, uint32 len, bool is_text);
+								  uint64 nulls, uint64 value, const uint8 *text, uint32 len, bool is_text);
 extern uint64 group_dist_key_hash(const uint8 *key);
 extern uint64 group_dist_count(SiftAggGroup *g, uint32 k);
 /* Every string the dictionary path holds, as the key bytes of a row of its set (the key is valid for the call), each once; the path is empty afterwards */

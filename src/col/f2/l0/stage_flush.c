@@ -226,6 +226,15 @@ spill_wide_blobs(Relation rel, SiftRowBuf *rb)
 		host->spill_wide_blobs(rel, rb);
 }
 
+static void
+release_wide_blobs(Relation rel, SiftRowBuf *rb)
+{
+	const SiftF2HostOps *host = sift_f2_store_open(rel)->host;
+
+	if (host->release_wide_blobs != NULL)
+		host->release_wide_blobs(rel, rb);
+}
+
 static bool
 fused_run(Relation rel, const SiftStagePart *p, const DelRun *run)
 {
@@ -319,11 +328,27 @@ flush_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const 
 		done = append_refs(rel, st, p, run, key_hi);
 	if (done == SIFT_L0_NO_ROOM)
 	{
+		MemoryContext cx = CurrentMemoryContext;
+
 		spill_wide_blobs(rel, p->rb);
-		if (p->rb->n < SIFT_L0_MICRO_MIN)
-			done = append_slab(rel, st, p, run, key_hi);
-		if (done == SIFT_L0_NO_ROOM)
-			done = write_part(rel, st, p, key_hi);
+		PG_TRY();
+		{
+			if (p->rb->n < SIFT_L0_MICRO_MIN)
+				done = append_slab(rel, st, p, run, key_hi);
+			if (done == SIFT_L0_NO_ROOM)
+				done = write_part(rel, st, p, key_hi);
+		}
+		PG_CATCH();
+		{
+			ErrorData  *err;
+
+			MemoryContextSwitchTo(cx);
+			err = CopyErrorData();
+			FlushErrorState();
+			release_wide_blobs(rel, p->rb);
+			ReThrowError(err);
+		}
+		PG_END_TRY();
 	}
 	if (done == SIFT_L0_APPENDED)
 		sift_col_shred_reset_keys(rel->rd_rel->relkind == RELKIND_INDEX ? sift_col_rel(rel)->shred : sift_f2_store_open(rel)->paths);

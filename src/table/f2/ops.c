@@ -121,6 +121,7 @@ const SiftF2HostOps sift_tbl_host_ops = {
 	.on_vacuum_dead_tids = sift_tbl_f2_vacuum_dead_tids,
 	.read_wide_blob = sift_tbl_blob_read,
 	.spill_wide_blobs = sift_tbl_blob_spill_rows,
+	.release_wide_blobs = sift_tbl_blob_release_rows,
 	.on_stage_written = sift_tbl_rowlock_staged_written,
 	.load_options = sift_tbl_f2_load_options,
 };

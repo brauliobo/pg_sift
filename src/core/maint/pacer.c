@@ -647,11 +647,13 @@ sift_pacer_wal_rate_kbps(uint64 window_wal_bytes, int64 elapsed_ms)
 			return 0;
 		case SIFT_PACE_MODERATE:
 			base = lerp(SIFT_DEFAULT_WAL_STEADY_KBPS, SIFT_DEFAULT_WAL_STEADY_KBPS / 2, d.share_pm);
+			/* Taper write boost smoothly down to 1x as load approaches THROTTLED. */
+			boost = 100 + ((boost - 100) * (1000 - d.share_pm)) / 1000;
 			return (base * boost) / 100;
 		case SIFT_PACE_THROTTLED:
 		case SIFT_PACE_DEFERRED:
-			base = lerp(SIFT_DEFAULT_WAL_STEADY_KBPS / 2, SIFT_DEFAULT_WAL_MIN_KBPS, d.share_pm);
-			return (base * Min(boost, 200)) / 100;
+			/* Never boost background WAL while throttled/deferred: protect foreground read p99. */
+			return lerp(SIFT_DEFAULT_WAL_STEADY_KBPS / 2, SIFT_DEFAULT_WAL_MIN_KBPS, d.share_pm);
 	}
 	return 0;
 }

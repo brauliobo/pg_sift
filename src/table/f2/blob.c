@@ -343,6 +343,29 @@ sift_tbl_blob_release_ref(Relation rel, const char *ref_bytes, uint32 ref_len, S
 	pfree(ref);
 }
 
+void
+sift_tbl_blob_release_rows(Relation rel, SiftRowBuf *rb)
+{
+	SiftExtVec	v = {0};
+
+	for (int c = 0; c < rb->ncols; c++)
+	{
+		if (rb->tag[c] == NULL)
+			continue;
+		for (int r = 0; r < rb->n; r++)
+		{
+			if (rb->tag[c][r] != SIFT_COLTAG_WIDE_BLOB)
+				continue;
+			sift_tbl_blob_release_ref(rel, rb->xpay[c][r], rb->xplen[c][r], &v);
+			rb->tag[c][r] = 0;
+		}
+	}
+	if (v.n > 0)
+		give_back(rel, v.ext, v.n);
+	if (v.ext != NULL)
+		pfree(v.ext);
+}
+
 /* The columns are those the granule was written with: a column dropped since keeps its values' pages until the rows go, and one added since has no chunk */
 void
 sift_tbl_blob_reclaim(Relation rel, const SiftF2Store *store pg_attribute_unused(), const SiftGranuleView *v, const uint64 *dropped_mask, SiftExtVec *release)
