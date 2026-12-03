@@ -65,6 +65,9 @@ extern int	sift_mx_held_mode(const SiftMxMembers *s);
 /* The MultiXactId of base with xid added in the mode; without a base, of first and xid. Makes the multixact: not under a stripe lock */
 extern MultiXactId sift_mx_grow(MultiXactId base, TransactionId first, LockTupleMode first_mode, TransactionId xid, LockTupleMode mode);
 
+/* The MultiXactId of the members of s with the member of xid gone, or kept in keep_mode (-1: none): s->mx itself where xid holds nothing above keep_mode. Makes the multixact: not under a stripe lock */
+extern MultiXactId sift_mx_lowered(const SiftMxMembers *s, TransactionId xid, int keep_mode);
+
 /* ---- what a try under a stripe lock does not ask of the server ---- */
 
 #define SIFT_ASK_MAX	32

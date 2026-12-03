@@ -1,6 +1,7 @@
 /*
  * test/unit/table/f2/lock/touched.c - an allocation of the table of the rows a transaction holds that fails (out of memory) leaves the table as it was: every row it holds is
- * found, the next row grows it, and a rollback lets them all go (S118-04).
+ * found, the next row grows it, and a rollback lets them all go (S118-04). A row that a subtransaction and its parent both hold is two entries, and forgetting the one of an xid
+ * leaves the other (R2-B4-09).
  */
 #define SIFT_S49_STANDALONE 1
 
@@ -21,6 +22,7 @@
 #undef repalloc
 
 static SubTransactionId cur_sub = TopSubTransactionId;
+static TransactionId cur_xid = 100;
 static uint32 next_row;
 
 MemoryContext
@@ -44,7 +46,7 @@ GetCurrentSubTransactionId(void)
 TransactionId
 GetCurrentTransactionId(void)
 {
-	return 100;
+	return cur_xid;
 }
 
 static SiftRowLockKey
@@ -78,7 +80,7 @@ add_failing(uint32 n, int fail_at, const char *what)
 	{
 		SiftRowLockKey k = row_key(r);
 
-		SIFT_CHECKF(is_touched(&k, sift_touched_at(r).xid), "%s: row %u is found after the failure", what, r);
+		SIFT_CHECKF(touched_at(&k, sift_touched_at(r).xid) >= 0, "%s: row %u is found after the failure", what, r);
 	}
 	before = oom_allocs;
 	SIFT_CHECK(pgshim_try(add_next, NULL));
@@ -93,9 +95,34 @@ release_sub(SubTransactionId sub)
 	sift_touched_sub_close(sub);
 }
 
+/* The parent holds a row and another, a subtransaction of it the first row too: each forget takes the entry of its own xid, though the subtransaction's is the latest of the row */
+static void
+forget_by_xid(void)
+{
+	const SiftRowLockKey r = row_key(900001),
+				s = row_key(900002);
+
+	SIFT_CHECK(sift_touched_add(&r, 0));
+	SIFT_CHECK(sift_touched_add(&s, 0));
+	cur_sub++;
+	cur_xid = 101;
+	SIFT_CHECK(sift_touched_add(&r, 0));
+	sift_touched_forget(&r, 100);
+	SIFT_CHECKF(touched_at(&r, 100) < 0 && touched_at(&r, 101) >= 0, "forgetting the row of the parent kept the parent's entry or dropped the subtransaction's");
+	SIFT_CHECKF(touched_at(&s, 100) >= 0 && sift_touched_count() == 2, "forgetting a row moved another one out of the table: %u left", sift_touched_count());
+	sift_touched_forget(&r, 101);
+	sift_touched_forget(&s, 100);
+	SIFT_CHECKF(sift_touched_count() == 0, "the forgets left %u rows", sift_touched_count());
+	release_sub(cur_sub--);
+	release_sub(TopSubTransactionId);
+	cur_xid = 100;
+	sift_touched_reset();
+}
+
 int
 main(void)
 {
+	forget_by_xid();
 	add_failing(TOUCHED_INDEXED_AT, 0, "the first index");
 	add_failing(96 + 1, 0, "a larger index");
 	add_failing(TOUCHED_CHUNK + 1, 0, "a chunk of rows");

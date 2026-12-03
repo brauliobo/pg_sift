@@ -1,0 +1,138 @@
+/*
+ * test/unit/table/f2/vm_orphan_unfit.c - the visibility map pass of a sift_table (table/f2/vm/vm.c) clears the mark of the orphan addresses only once it judged every vblock one may hide
+ * in: a part whose inserter is not settled makes its span unfit, the sweep of the orphans never meets it, and the pass is not complete (R2-B4-02).
+ */
+#define SIFT_S49_STANDALONE 1
+
+#include "postgres.h"
+
+#undef printf
+#undef fprintf
+#undef snprintf
+#undef qsort
+
+#include "test/common/bench.h"
+
+#include "table/f2/vm/vm.c"
+
+static Size mock_maint_budget = (Size) 4ULL * 1024 * 1024 * 1024;
+
+Size
+sift_mem_budget_bytes(SiftBudgetClass cls, int nparticipants, int noperators)
+{
+	return mock_maint_budget;
+}
+
+bool
+sift_tbl_vm_active(Relation rel)
+{
+	return true;
+}
+
+SiftColMetaPageData
+sift_col_meta_read(Relation rel)
+{
+	return (SiftColMetaPageData) {.next_vblock = 100};
+}
+
+uint64
+sift_shm_tid_vm_changes(const RelFileLocator *loc, uint32 stripe, bool clear)
+{
+	return 0;
+}
+
+bool
+sift_shm_tid_lease_floor(const RelFileLocator *loc, uint64 limit, uint64 *floor)
+{
+	*floor = 100;
+	return true;
+}
+
+uint32
+sift_shm_tid_vm_orphan_read(const RelFileLocator *loc)
+{
+	return 1;
+}
+
+SiftF2Store *
+sift_f2_store_open(Relation rel)
+{
+	return NULL;
+}
+
+MemoryContext
+sift_mem_allocset_create(MemoryContext parent, const char *name)
+{
+	return CurrentMemoryContext;
+}
+
+static SiftPartitionEntry entry = {.part_id = 1,.l0_slab_blk = InvalidBlockNumber,.pend_del_blk = InvalidBlockNumber};
+static bool no_parts;
+
+SiftManifestRead
+sift_manifest_read_range(Relation rel, const uint8 *lo, const uint8 *hi)
+{
+	return (SiftManifestRead) {.entries = &entry,.n = 1};
+}
+
+SiftPartDesc *
+sift_manifest_read_parts(Relation rel, const SiftPartitionEntry *e, int *np)
+{
+	SiftPartDesc *d = palloc0(sizeof(SiftPartDesc));
+
+	d->tid_min = (uint64) 10 << 16;
+	d->tid_max = (uint64) 20 << 16;
+	d->dv_blk = InvalidBlockNumber;
+	d->flags = SIFT_PART_FLAG_UNFROZEN;
+	d->max_xid = FullTransactionIdFromEpochAndXid(0, 50);
+	*np = no_parts ? 0 : 1;
+	return d;
+}
+
+bool
+sift_vm_col_delta_newest(Relation rel, const SiftPartitionEntry *e, FullTransactionId *newest)
+{
+	*newest = InvalidFullTransactionId;
+	return true;
+}
+
+uint32
+sift_dv_refresh_desc(Relation rel, SiftPartDesc *d)
+{
+	return 0;
+}
+
+uint64
+sift_lease_vblock_cursor(const RelFileLocator *loc)
+{
+	return 100;
+}
+
+FullTransactionId
+ReadNextFullTransactionId(void)
+{
+	return FullTransactionIdFromEpochAndXid(0, 100);
+}
+
+void
+vacuum_delay_point(bool is_analyze)
+{
+}
+
+int
+main(void)
+{
+	RelationData rel = {.rd_id = 12345};
+	uint32		orphans = 0;
+	SiftVmOrphanPrep *prep;
+
+	for (int empty = 0; empty < 2; empty++)
+	{
+		no_parts = empty;
+		prep = sift_tbl_vm_orphan_prep(&rel, FullTransactionIdFromEpochAndXid(0, 10), &orphans);
+		SIFT_CHECKF(prep != NULL && sift_tbl_vm_orphan_prep_complete(prep) == (bool) empty, "a pass over %s is %s", empty ? "no part" : "a part whose inserter is not settled",
+					sift_tbl_vm_orphan_prep_complete(prep) ? "complete" : "not complete");
+		sift_tbl_vm_orphan_prep_free(prep);
+	}
+	return sift_check_summary();
+}

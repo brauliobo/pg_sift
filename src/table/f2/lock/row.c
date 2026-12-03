@@ -12,6 +12,8 @@
 #include "core/compat.h"
 #include "table/f2/lock/2pc.h"
 #include "table/f2/lock/esc.h"
+#include "table/f2/lock/int.h"
+#include "table/f2/lock/mxid.h"
 #include "table/f2/row/state.h"
 #include "table/f2/spec.h"
 #include "table/f2/tbl.h"
@@ -76,10 +78,45 @@ lock_held(Relation rel, const SiftRowState *rs, uint64 tid, LockTupleMode mode, 
 	return lock_entry_or_partition(rel, tid, rs->part_id, mode, wait_policy, tmfd, reread, took);
 }
 
-/* A request that is not granted after all holds no more than before it: a new entry goes, a raised holder goes back to its mode */
+/*
+ * The member of the (sub)transaction leaves the MultiXactId of the holders of the row past the room of its entry, or keeps keep_mode there: the members of a MultiXactId never change, so one
+ * without it replaces it, made with no stripe lock held and under the grow lock of the stripe, which every holder that grows the MultiXactId takes
+ */
 static void
-undo_raise(Relation rel, uint64 tid, uint64 part_id, const SiftRowLockResult *took)
+drop_overflow_member(Relation rel, uint64 tid, int keep_mode)
 {
+	const SiftRowLockKey k = {.locator = rel->rd_locator,.tid = tid & SIFT_PD_TID_MASK};
+	int			si = sift_rowlock_stripe_of(&k);
+	LWLock	   *grow = &sift_tbl_rowlock_map()->grow_lock[si];
+	SiftMxMembers members = SIFT_MX_NONE;
+	MultiXactId mx = InvalidMultiXactId,
+				lowered;
+	SiftRowLockEntry *e;
+
+	LWLockAcquire(grow, LW_EXCLUSIVE);
+	if ((e = sift_tbl_rowlock_find_locked(rel, tid, LW_SHARED, &si, NULL)) != NULL)
+	{
+		mx = e->overflow_mxid;
+		sift_tbl_rowlock_unlock(si);
+	}
+	if (MultiXactIdIsValid(mx))
+		sift_mx_read(&members, mx);
+	lowered = sift_mx_lowered(&members, GetCurrentTransactionId(), keep_mode);
+	if (lowered != mx && (e = sift_tbl_rowlock_find_locked(rel, tid, LW_EXCLUSIVE, &si, NULL)) != NULL)
+	{
+		if (e->overflow_mxid == mx)
+			e->overflow_mxid = lowered;
+		sift_tbl_rowlock_unlock(si);
+	}
+	sift_mx_free(&members);
+	LWLockRelease(grow);
+}
+
+/* A request that is not granted after all holds no more than before it: a new holder goes, a raised one goes back to its mode, inline and in the MultiXactId of the entry alike */
+static void
+drop_holder(Relation rel, uint64 tid, uint64 part_id, const SiftRowLockResult *took)
+{
+	drop_overflow_member(rel, tid, took->added ? -1 : took->prev_mode);
 	if (took->added)
 		sift_rowlock_release_new(rel, tid, part_id);
 	else
@@ -120,7 +157,7 @@ lock_row(Relation rel, uint64 tid, LockTupleMode mode, LockWaitPolicy wait_polic
 		if (res == TM_Ok && (raised || delta_snapshot != NULL || locked != NULL))
 			res = sift_row_locked_result(rel, tid, cid, raised, delta_snapshot, tmfd, locked);
 		if (res != TM_Ok && raised)
-			undo_raise(rel, tid, rs.part_id, &took);
+			drop_holder(rel, tid, rs.part_id, &took);
 		if (res != TM_BeingModified || wait_policy != LockWaitBlock)
 			return res;
 		*waited = true;

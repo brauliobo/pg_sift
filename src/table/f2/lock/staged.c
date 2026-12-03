@@ -26,8 +26,10 @@ sift_tbl_rowlock_spec_done(Relation rel, uint64 tid, bool succeeded)
 		need_flush = sift_spec_succeeded(e);
 	else
 	{
+		TransactionId inserter = XidFromFullTransactionId(e->updater_fxid);
+
 		sift_spec_aborted(e);
-		sift_tbl_rowlock_drop_idle(si, e, tag);
+		sift_tbl_rowlock_drop_idle(si, e, tag, inserter);
 	}
 	sift_tbl_rowlock_unlock(si);
 	return need_flush;
@@ -74,8 +76,10 @@ forget_written(SiftRowLockTable *table, const RelFileLocator *loc, const uint64 
 				if (e != NULL && (e->flags & (SIFT_ROWLOCK_STAGED_INSERT | SIFT_ROWLOCK_SPECULATIVE)) == SIFT_ROWLOCK_STAGED_INSERT &&
 					TransactionIdIsCurrentTransactionId(XidFromFullTransactionId(e->updater_fxid)))
 				{
+					TransactionId inserter = XidFromFullTransactionId(e->updater_fxid);
+
 					sift_spec_flushed(e);
-					sift_tbl_rowlock_drop_idle(si, e, tag);
+					sift_tbl_rowlock_drop_idle(si, e, tag, inserter);
 				}
 			}
 			sift_tbl_rowlock_unlock(si);

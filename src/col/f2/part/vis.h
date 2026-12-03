@@ -40,12 +40,11 @@ extern bool sift_vis_part_inserts_settled(const SiftPartDesc *d, FullTransaction
 extern bool sift_vis_granule_inserts_settled(const SiftPartDesc *d, const SiftGranuleDesc *g, FullTransactionId snap_xmin);
 
 /*
- * The row of the inserter (xmin, cmin) is visible to the snapshot (a frozen row always is). A snapshot that is not MVCC (dirty, self, any) hides the rows of a transaction that
- * aborted and no more: the heap, which every address an index hands out is checked against, decides the rest.
+ * The row of the inserter (xmin, cmin) is visible to the snapshot (a frozen row always is); a snapshot that is not MVCC judges it as heapam does (sift_xid_nonmvcc_sees).
  */
 extern bool sift_vis_inserted(uint32 xmin, uint32 cmin, Snapshot snap);
 
-/* The delete by (xmax, cmax) is visible to the snapshot: an invalid xmax is a delete settled before every snapshot. A snapshot that is not MVCC sees committed deletes only. */
+/* The delete by (xmax, cmax) is visible to the snapshot: an invalid xmax is a delete settled before every snapshot; a snapshot that is not MVCC judges it as heapam does. */
 extern bool sift_vis_deleted(TransactionId xmax, CommandId cmax, Snapshot snap);
 
 /* The same as sift_vis_inserted and sift_vis_deleted, the log asked once for each transaction of the cache (made for the same snapshot) */

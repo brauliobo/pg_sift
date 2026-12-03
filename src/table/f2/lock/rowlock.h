@@ -34,6 +34,8 @@
 #define SIFT_ROWLOCK_LAST_LOCKER	(UINT16_C(1) << 8)	/* nobody holds the row now; updater_fxid is the last transaction that did, for the xmax of the row: the first entry a full stripe gives up */
 
 #define SIFT_ROWLOCK_ENDING_FLAGS	(SIFT_ROWLOCK_UPDATE_CHAIN | SIFT_ROWLOCK_DELETED | SIFT_ROWLOCK_COL_DELTA)
+/* an entry a coarse lock does not stand for: the unique checks of others find a staged insert only there */
+#define SIFT_ROWLOCK_PROTECT_ON_ESC	(SIFT_ROWLOCK_SPECULATIVE | SIFT_ROWLOCK_STAGED_INSERT)
 
 #ifdef SIFT_LOCK_ESC_STANDALONE
 #define SIFT_BACKEND_LOCAL			static __thread

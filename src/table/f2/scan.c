@@ -260,7 +260,6 @@ typedef struct SiftTblF2Scan
 	const SiftTblF2Prune *prune;	/* the predicates whose zones leave a granule out, NULL: every granule is read */
 
 	SiftTblF2Page *page;
-	SiftTblF2Sample *sample;
 
 	uint64		an_next;		/* ANALYZE: the next granule of the block of the sample, and the end of them */
 	uint64		an_end;
@@ -483,8 +482,6 @@ sift_tbl_f2_scan_rescan(TableScanDesc scan, struct ScanKeyData *key pg_attribute
 	s->started = false;
 	s->span_lo = 0;
 	s->span_hi = s->total;
-	if (s->sample != NULL)
-		sift_tbl_f2_sample_reset(s->sample);
 #if PG_VERSION_NUM >= 180000
 	if ((scan->rs_flags & SO_TYPE_BITMAPSCAN) != 0 && !tbm_exhausted(&scan->st.rs_tbmiterator))
 		tbm_end_iterate(&scan->st.rs_tbmiterator);
@@ -761,6 +758,7 @@ struct SiftTblF2Page
 	MemoryContext owner;
 	SiftF2TidScan *scan;
 	MemoryContext cx;			/* holds a reference of each part map the rows of the page read their patches of column deltas from, as the snapshot sees them */
+	SiftTblF2Sample *sample;	/* the blocks of TABLESAMPLE, of the view of scan: they go with it */
 	OffsetNumber off[SIFT_TBL_ROWS_PER_VBLOCK];
 	SiftF2GranuleBuf *gb[SIFT_TBL_ROWS_PER_VBLOCK];
 	uint16		row[SIFT_TBL_ROWS_PER_VBLOCK];
@@ -964,7 +962,10 @@ sift_tbl_f2_scan_page_offsets(TableScanDesc scan, const OffsetNumber **off, uint
 SiftTblF2Sample **
 sift_tbl_f2_scan_sample_slot(TableScanDesc scan)
 {
-	return &((SiftTblF2Scan *) scan)->sample;
+	SiftTblF2Scan *s = (SiftTblF2Scan *) scan;
+
+	page_ensure(s);
+	return &s->page->sample;
 }
 
 bool

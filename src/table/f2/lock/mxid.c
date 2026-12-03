@@ -94,6 +94,30 @@ sift_mx_grow(MultiXactId base, TransactionId first, LockTupleMode first_mode, Tr
 	return MultiXactIdIsValid(base) ? MultiXactIdExpand(base, xid, status_of(mode)) : MultiXactIdCreate(first, status_of(first_mode), xid, status_of(mode));
 }
 
+MultiXactId
+sift_mx_lowered(const SiftMxMembers *s, TransactionId xid, int keep_mode)
+{
+	MultiXactMember *m = palloc(sizeof(MultiXactMember) * (s->n + 1));
+	MultiXactId out = s->mx;
+	bool		above = false;
+	int			n = 0;
+
+	for (int i = 0; i < s->n; i++)
+		if (s->members[i].xid != xid)
+			m[n++] = s->members[i];
+		else
+			above |= (int) mode_of(s->members[i].status) > keep_mode;
+	if (above && keep_mode >= 0)
+		m[n++] = (MultiXactMember) {xid, status_of((LockTupleMode) keep_mode)};
+	if (above)
+	{
+		MultiXactIdSetOldestMember();
+		out = n == 0 ? InvalidMultiXactId : MultiXactIdCreateFromMembers(n, m);
+	}
+	pfree(m);
+	return out;
+}
+
 /* ---- the answers of the server, found with no stripe lock held ---- */
 
 enum

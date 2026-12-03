@@ -258,9 +258,9 @@ hide_writer(SiftTblRewrite *r, TransactionId xid)
 	r->hide[r->nhide++] = xid;
 }
 
-/* The snapshot that sees every transaction that committed but the writers hidden, and nothing of this transaction (command 0): the version of the row before the oldest of them */
+/* The snapshot that sees every transaction that committed but the writers hidden, and of this transaction the commands before curcid: the version of the row before the oldest of them */
 static Snapshot
-snapshot_before(const SiftTblRewrite *r)
+snapshot_before(const SiftTblRewrite *r, CommandId curcid)
 {
 	Snapshot	snap = palloc0(sizeof(SnapshotData) + sizeof(TransactionId) * r->nhide);
 
@@ -270,7 +270,7 @@ snapshot_before(const SiftTblRewrite *r)
 	snap->xip = (TransactionId *) (snap + 1);
 	memcpy(snap->xip, r->hide, sizeof(TransactionId) * r->nhide);
 	snap->xcnt = (uint32) r->nhide;
-	snap->curcid = FirstCommandId;
+	snap->curcid = curcid;
 	snap->copied = true;
 	return snap;
 }
@@ -368,7 +368,19 @@ put_version(SiftTblRewrite *r, TupleTableSlot *slot, SiftRowState ins, Transacti
 	r->dead[r->ndead++].rec = (SiftPendDelRec) {.tid = sift_tbl_tid_pack(&tid),.xmax = xmax,.cmax = own_cid(xmax, cmax)};
 }
 
-/* The row the scan read, as the newest delta that committed made it, and the versions before it that a snapshot may still read */
+/*
+ * A snapshot may read the version of the row before the delta of writer: one of the transaction that inserted the row only where it is this transaction, at a command after the insert (the others
+ * see the insert with its deltas or nothing), one of another transaction until every snapshot sees it
+ */
+static bool
+before_readable(const SiftTblRewrite *r, const SiftRowState *row, const SiftRowState *writer)
+{
+	if (writer->xmin == row->xmin)
+		return TransactionIdIsCurrentTransactionId(writer->xmin) && writer->cmin != row->cmin;
+	return !seen_by_all(r, writer->xmin);
+}
+
+/* The row the scan read, as the newest delta that committed made it, and the versions before it that a snapshot may still read; none of a row its inserter deleted, which no other snapshot sees */
 static void
 rewrite_row(SiftTblRewrite *r, TupleTableSlot *slot, const SiftF2Loc *loc)
 {
@@ -377,9 +389,10 @@ rewrite_row(SiftTblRewrite *r, TupleTableSlot *slot, const SiftF2Loc *loc)
 	SiftRowState rs = sift_row_state_at(r->old, tid, loc);
 	TransactionId xmax = TransactionIdIsValid(rs.xmax) && (TransactionIdIsCurrentTransactionId(rs.xmax) || TransactionIdDidCommit(rs.xmax)) ? rs.xmax : InvalidTransactionId;
 	SiftRowState ins;
+	CommandId	curcid = FirstCommandId;
 
 	CHECK_FOR_INTERRUPTS();
-	if (TransactionIdIsValid(xmax) && seen_by_all(r, xmax))
+	if (TransactionIdIsValid(xmax) && (seen_by_all(r, xmax) || (xmax == rs.xmin && !TransactionIdIsCurrentTransactionId(xmax))))
 	{
 		r->vacuumed++;
 		return;
@@ -389,14 +402,17 @@ rewrite_row(SiftTblRewrite *r, TupleTableSlot *slot, const SiftF2Loc *loc)
 	r->nhide = 0;
 	if (TransactionIdIsValid(xmax))
 		hide_writer(r, xmax);
-	while (ins.xmin != rs.xmin && !seen_by_all(r, ins.xmin))
+	while (before_readable(r, &rs, &ins))
 	{
 		SiftRowState replaced = ins;
 		Snapshot	snap;
 		bool		found;
 
-		hide_writer(r, replaced.xmin);
-		snap = snapshot_before(r);
+		if (TransactionIdIsCurrentTransactionId(replaced.xmin))
+			curcid = replaced.cmin;
+		else
+			hide_writer(r, replaced.xmin);
+		snap = snapshot_before(r, curcid);
 		found = table_tuple_fetch_row_version(r->old, &at, snap, r->before);
 		SIFT_INVARIANT(found, "the version of (%u,%u) of \"%s\" before its delta of xid %u is gone",
 					   ItemPointerGetBlockNumber(&at), ItemPointerGetOffsetNumber(&at), RelationGetRelationName(r->old), replaced.xmin);

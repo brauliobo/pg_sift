@@ -286,38 +286,6 @@ collect_part(VacCtx *vc, SiftF2Store *store, const SiftPartitionEntry *e, const 
 
 /* ---- freezing ---- */
 
-static bool
-settle_due(const SiftPartDesc *d, FullTransactionId oldest_fx)
-{
-	/* STOR[STOR-TBL-02]: DV xmax settle horizon (8B/dead_row + 24B/granule; oldest_fx vs 50M-XID freeze_fx) */
-	return d->dv_blk != InvalidBlockNumber && (d->flags & SIFT_PART_FLAG_DV_SETTLED) == 0 && FullTransactionIdPrecedes(d->dv_max_xid, oldest_fx);
-}
-
-/* The settled deletion vector of a part is written; the descriptor that names it is nd, and old the extent it replaces, for the commit of the partition to publish */
-static void
-settle_dv(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *cur, FullTransactionId oldest_fx, SiftPartDesc *nd, SiftExtent *old)
-{
-	SiftF2Store *store = sift_f2_store_open(rel);
-	SiftF2PartPin *pin = sift_f2_pin_open_uncached(rel, store, cur, (uint32) e->part_id);
-	FullTransactionId stripped = InvalidFullTransactionId;
-	SiftDv	   *settled;
-
-	*nd = *cur;
-	*old = (SiftExtent) {cur->dv_blk, cur->dv_nblocks};
-	PG_TRY();
-	{
-		settled = sift_dv_settle(sift_f2_pin_dv(rel, pin), oldest_fx, &stripped);
-		if (FullTransactionIdIsValid(stripped))
-			sift_wal_snapshot_conflict(rel, cur->dv_blk, stripped);
-		sift_dv_write(rel, settled, (uint32) e->part_id, nd);
-	}
-	PG_FINALLY();
-	{
-		sift_f2_pin_release(pin);
-	}
-	PG_END_TRY();
-}
-
 /*
  * Settles the deletion vectors of the parts of one partition that are due, or seals them, from the descriptors the manifest holds under the partition lock (a descriptor read before the lock may
  * name blocks that a delete released since): the lock is taken, the entry and the parts read, and the partition committed once for all of them.
@@ -330,10 +298,11 @@ settle_or_seal_parts(Relation rel, const SiftPartitionEntry *cand, const uint64 
 	SiftPartDesc *parts,
 			   *update,
 			   *expect;
-	SiftExtent *release;
+	SiftExtent *release = NULL;
 	int			np,
 				nupdate = 0,
-				nrelease = 0;
+				nrelease = 0,
+				rel_cap = 0;
 
 	if (!all && ngens == 0)
 		return;
@@ -343,7 +312,6 @@ settle_or_seal_parts(Relation rel, const SiftPartitionEntry *cand, const uint64 
 		parts = sift_manifest_read_parts(rel, &e, &np);
 		update = palloc(sizeof(SiftPartDesc) * Max(!all ? ngens : np, 1));
 		expect = palloc(sizeof(SiftPartDesc) * Max(!all ? ngens : np, 1));
-		release = palloc(sizeof(SiftExtent) * Max(!all ? ngens : 1, 1));
 		if (!all)
 		{
 			sift_u64set_init(&want, ngens);
@@ -358,8 +326,11 @@ settle_or_seal_parts(Relation rel, const SiftPartitionEntry *cand, const uint64 
 
 			if (!all)
 				sift_dv_refresh_desc(rel, &current);
-			if (!all && settle_due(&current, oldest_fx))
-				settle_dv(rel, &e, &current, oldest_fx, &update[nupdate], &release[nrelease++]);
+			if (!all && sift_dv_settle_due(&current, oldest_fx))
+			{
+				update[nupdate] = current;
+				sift_dv_settle_part(rel, (uint32) e.part_id, &update[nupdate], oldest_fx, &release, &nrelease, &rel_cap);
+			}
 			else
 			{
 				update[nupdate] = parts[i];
@@ -375,7 +346,8 @@ settle_or_seal_parts(Relation rel, const SiftPartitionEntry *cand, const uint64 
 		pfree(parts);
 		pfree(update);
 		pfree(expect);
-		pfree(release);
+		if (release != NULL)
+			pfree(release);
 	}
 	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(cand->part_id), ExclusiveLock);
 }
