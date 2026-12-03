@@ -267,6 +267,13 @@ sink_verdict(const F2Scan *s, Verdict v, uint64 *live, uint64 *maybe, int r)
 	maybe[r >> 6] |= (uint64) (v == V_MAYBE) << (r & 63);
 }
 
+/* No key, zone test, bridge, row mask, scope route or ctid range leaves a row of a part out: what a part keeps of all its rows (its count, totals, zones, dictionaries) may answer it */
+static inline bool
+sift_f2_scan_whole_parts(const F2Scan *s)
+{
+	return s->npreds == 0 && s->nzones == 0 && s->bridge == NULL && s->row_mask == NULL && s->router == NULL && !s->tid_range;
+}
+
 static inline int
 sift_f2_batch_rows(const SiftF2Batch *b)
 {

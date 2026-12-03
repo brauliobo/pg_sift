@@ -310,8 +310,7 @@ emit(Comp *c, SiftVecOp op)
 		return 0;
 	}
 	c->p->wide |= op.type == SVEC_NUM128 || op.type_to == SVEC_NUM128 || op.type == SVEC_STRVIEW || op.type_to == SVEC_STRVIEW ||
-		op.type == SVEC_DATUM || op.type_to == SVEC_DATUM || op.op >= VOP_STR_UNARY ||
-		(op.flags & (VOP_FLAG_INT2 | VOP_FLAG_FLOAT4 | VOP_FLAG_EXPLICIT_TZ)) != 0;
+		op.type == SVEC_DATUM || op.type_to == SVEC_DATUM || op.op >= VOP_STR_UNARY || (op.flags & (VOP_FLAG_INT2 | VOP_FLAG_FLOAT4 | VOP_FLAG_EXPLICIT_TZ)) != 0;
 	c->p->ops[c->p->n_ops] = op;
 	return c->p->n_ops++;
 }
@@ -463,8 +462,7 @@ static bool
 fits_imm(const SiftVexprNode *n, const TI *tn, const TI *target)
 {
 	return is_const(n) && tn->type == target->type && (!is_numeric(tn->type) || tn->scale == target->scale) &&
-		target->type != SVEC_NUM128 && target->type != SVEC_DATUM && target->type != SVEC_STRVIEW &&
-		(target->type != SVEC_I32 || (n->i64 >= INT32_MIN && n->i64 <= INT32_MAX));
+		target->type != SVEC_NUM128 && target->type != SVEC_DATUM && target->type != SVEC_STRVIEW && (target->type != SVEC_I32 || (n->i64 >= INT32_MIN && n->i64 <= INT32_MAX));
 }
 
 /* what an operand is brought to: the common type; a product keeps the scale of each operand */
@@ -867,6 +865,7 @@ static int
 comp_bool_node(Comp *c, const SiftVexprNode *n, int act)
 {
 	SiftVecOp	o;
+	TI			t;
 	int			ms;
 
 	if (!arity_ok(n))
@@ -899,7 +898,8 @@ comp_bool_node(Comp *c, const SiftVexprNode *n, int act)
 			emit(c, o);
 			return ms;
 		case SVX_IN:
-			o = op_of(VOP_IN, n->args[0]->type, act);
+			c->fail |= !ti_finite(n->args[0], 0, &t);
+			o = op_of(VOP_IN, t.type, act);
 			o.a = (uint8) comp_val(c, n->args[0], act);
 			c->nregs = o.a;
 			o.dst = (uint8) (ms = mask_alloc(c));
@@ -972,6 +972,14 @@ comp_bool(Comp *c, const SiftVexprNode *n, int act)
 	ms = comp_bool_node(c, n, act);
 	c->depth--;
 	return ms;
+}
+
+bool
+sift_vexpr_value_type(const SiftVexprNode *n, SiftVecType *type, int *scale)
+{
+	TI			t;
+
+	return ti_finite(n, 0, &t) && (*type = t.type, *scale = t.scale, true);
 }
 
 bool

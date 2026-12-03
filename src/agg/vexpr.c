@@ -756,16 +756,18 @@ any_node(Comp *c, const ScalarArrayOpExpr *sa)
 	SiftVexprNode *x,
 			   *out;
 	SiftInSet  *set;
+	SiftVecType xt;
+	int			xs;
 
 	if (name == NULL || strcmp(name, "=") != 0 || !IsA(arr, Const) || d == DOM_NONE || d == DOM_TEXT ||
-		get_func_namespace(get_opcode(eq)) != PG_CATALOG_NAMESPACE || (x = conv(c, left)) == NULL)
+		get_func_namespace(get_opcode(eq)) != PG_CATALOG_NAMESPACE || (x = conv(c, left)) == NULL || !sift_vexpr_value_type(x, &xt, &xs))
 		return NULL;
 	const Oid	elt = get_element_type(arr->consttype);
 	Datum	   *el;
 	bool	   *nulls;
 	int			n = 0;
 
-	if (d != domain_of(elt) || (d == DOM_NUM && x->type != SVEC_NUM64 && x->type != SVEC_NUM128 && x->type != SVEC_DATUM))
+	if (d != domain_of(elt) || (d == DOM_NUM && xt != SVEC_NUM64 && xt != SVEC_NUM128 && xt != SVEC_DATUM))
 		return NULL;
 	if (!arr->constisnull)
 	{
@@ -778,8 +780,7 @@ any_node(Comp *c, const ScalarArrayOpExpr *sa)
 	set = MemoryContextAllocZero(c->keep, sizeof(*set));
 	set->has_null = arr->constisnull;
 	set->empty = !arr->constisnull && n == 0;
-	set->kind = d == DOM_F64 ? SPK_F64 :
-		d != DOM_NUM || x->type == SVEC_NUM64 ? SPK_INT : x->type == SVEC_NUM128 ? SPK_WIDE : SPK_NUM;
+	set->kind = d == DOM_F64 ? SPK_F64 : d != DOM_NUM || xt == SVEC_NUM64 ? SPK_INT : xt == SVEC_NUM128 ? SPK_WIDE : SPK_NUM;
 	set->values = MemoryContextAlloc(c->keep, Max(n, 1) * sizeof(*set->values));
 	for (int i = 0; i < n; i++)
 	{
@@ -799,12 +800,11 @@ any_node(Comp *c, const ScalarArrayOpExpr *sa)
 				continue;
 			}
 			text = DatumGetCString(DirectFunctionCall1(numeric_out, el[i]));
-			const SiftW128Status status = sift_col_decimal_to_w128(text, x->scale, &value);
+			const SiftW128Status status = sift_col_decimal_to_w128(text, xs, &value);
 
 			pfree(text);
-			if (status != SIFT_W128_OK || (set->kind == SPK_INT && (value < PG_INT64_MIN || value > PG_INT64_MAX)))
-				continue;
-			set->values[set->n++] = set->kind == SPK_INT ? (SiftPredValue) {.i = (int64) value} : (SiftPredValue) {.wide = value};
+			if (status == SIFT_W128_OK && (set->kind == SPK_WIDE || (value >= PG_INT64_MIN && value <= PG_INT64_MAX)))
+				set->values[set->n++] = set->kind == SPK_INT ? (SiftPredValue) {.i = (int64) value} : (SiftPredValue) {.wide = value};
 			continue;
 		}
 		const SiftVexprNode *k = d == DOM_NUM ? numeric_datum(c, el[i], false) : const_node(c, elt, -1, el[i], false);

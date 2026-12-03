@@ -73,7 +73,7 @@ sift_f2_unnest_where_preds(UnRun *u, const UnLeaves *r, ScanKey star, int nstar,
 		return u->x->where == NIL;
 	ps->npred = sift_col_preds_keep(preds, n);
 	ps->pred = preds;
-	return ps->npred == nstar + list_length(u->x->where);
+	return !ck.recheck && ps->npred == nstar + list_length(u->x->where);
 }
 
 /* value i of what the keys of column k of the table prove, as a constant of the leaf of the element */

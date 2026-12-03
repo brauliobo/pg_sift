@@ -26,7 +26,7 @@ sift_f2_view_datum(const SiftColDef *d, const ColView *cv, int r, Datum *value, 
 		if (cv->tag == NULL || cv->tag[r] == 0)
 			return false;
 		SIFT_INVARIANT(d->type == SIFT_COLT_NUMERIC, "sift_col: a value of leaf %d overflowed the index and cannot be returned from it", d->id);
-		*value = DirectFunctionCall3(numeric_in, CStringGetDatum("NaN"), ObjectIdGetDatum(InvalidOid), Int32GetDatum(-1));
+		*value = sift_col_nan_numeric();
 		return true;
 	}
 	switch (d->type)
