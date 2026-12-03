@@ -17,7 +17,10 @@
 #include "col/f2/compact/compact.h"
 #include "core/f2/manifest/manifest.h"
 
+#define SIFT_BRIDGE_MAX_OLD		32
+#ifndef SIFT_BRIDGE_MAX_NEW
 #define SIFT_BRIDGE_MAX_NEW		8
+#endif
 
 /* Publish retired part descriptors before compact_online commits; returns slot index or -1 */
 extern int	sift_f2s_bridge_begin(Relation rel, uint64 part_id, const SiftPartDesc *old_parts, int nold);
@@ -34,7 +37,8 @@ extern void sift_f2s_bridge_clear_rel(Relation rel);
 
 /* Look up a retired part_gen for rel; briefly waits if compaction is mid-commit */
 extern bool sift_f2s_bridge_lookup(Relation rel, uint64 old_gen, SiftPartDesc *out_desc,
-								   uint64 *out_part_id, uint64 *out_new_gens, uint32 *out_nnew);
+								   uint64 *out_part_id, uint64 *out_old_gens, uint32 *out_nold,
+								   uint64 *out_new_gens, uint32 *out_nnew);
 
 /* Per-query backend-local skip set for replacement part_gens (auto-freed on MemoryContext reset/delete) */
 extern void sift_f2s_bridge_mark_replacements(const void *owner, MemoryContext cx, const uint64 *new_gens, uint32 nnew);

@@ -241,10 +241,13 @@ route_want_slots(SiftF2ScopeParts *p, const int64 *members, uint32 n)
 		}
 	}
 	want = palloc0((Size) p->n);
-	if (use_ent_route)
+	{
+		const uint64 max_gen = use_ent_route ? rgen : m->hdr.max_part_gen;
+
 		for (int i = 0; i < p->n; i++)
-			if (p->s[i].part_gen > rgen)
+			if (p->s[i].part_gen > max_gen)
 				want[i] = true;
+	}
 	if (nhomes_all > 0)
 	{
 		int64		sorted_m[BATCH_MAX];
@@ -262,7 +265,11 @@ route_want_slots(SiftF2ScopeParts *p, const int64 *members, uint32 n)
 				continue;
 			r = sift_scope_l2_find(m, all_homes[k], &scratch);
 			if (r == NULL)
-				continue;
+			{
+				pfree(all_homes);
+				pfree(want);
+				return NULL;
+			}
 			for (uint32 ni = 0; ni < r->l1_count; ni++)
 			{
 				const SiftScopeL1Node *nd = sift_scope_node_at(m, r->l1_first + ni, &(SiftScopeL1Node) {0});

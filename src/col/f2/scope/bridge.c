@@ -12,11 +12,11 @@
 #include "utils/wait_event.h"
 
 #include "col/dsmreg.h"
+#include "col/f2/del/delvec_delta.h"
 #include "col/f2/scope/bridge.h"
 
 #define SIFT_BRIDGE_NAME		"sift_scope_bridge_1"
 #define SIFT_BRIDGE_SLOTS		32
-#define SIFT_BRIDGE_MAX_OLD		32
 #define SIFT_BRIDGE_WAIT_ITERS	5
 #define SIFT_BRIDGE_WAIT_MS		10
 
@@ -29,6 +29,7 @@ typedef struct BridgeEntry
 	RelFileLocator locator;
 	uint64		part_id;
 	uint64		sum_old_ndead;
+	uint64		old_dv_sig;
 	uint32		nold;
 	uint32		nnew;
 	SiftPartDesc old_parts[SIFT_BRIDGE_MAX_OLD];
@@ -100,12 +101,17 @@ sift_f2s_bridge_begin(Relation rel, uint64 part_id, const SiftPartDesc *old_part
 {
 	BridgeShm  *s;
 	int			slot = -1;
-	uint64		sum_ndead = 0;
+	uint64		sum_ndead = 0,
+				old_dv_sig = 0;
 
 	if (nold <= 0 || nold > SIFT_BRIDGE_MAX_OLD)
 		return -1;
 	for (int i = 0; i < nold; i++)
+	{
 		sum_ndead += old_parts[i].ndead;
+		old_dv_sig ^= sift_compact_part_dv_sig(&old_parts[i],
+											   old_parts[i].dv_blk != InvalidBlockNumber ? sift_dv_stream_len(rel, old_parts[i].dv_blk) : 0);
+	}
 	s = bridge_get();
 	if (bridge_shared(s))
 		LWLockAcquire(&s->lock, LW_EXCLUSIVE);
@@ -123,6 +129,7 @@ sift_f2s_bridge_begin(Relation rel, uint64 part_id, const SiftPartDesc *old_part
 			e->locator = rel->rd_locator;
 			e->part_id = part_id;
 			e->sum_old_ndead = sum_ndead;
+			e->old_dv_sig = old_dv_sig;
 			e->nold = (uint32) nold;
 			e->nnew = 0;
 			memcpy(e->old_parts, old_parts, (Size) nold * sizeof(SiftPartDesc));
@@ -135,47 +142,25 @@ sift_f2s_bridge_begin(Relation rel, uint64 part_id, const SiftPartDesc *old_part
 	return slot;
 }
 
-static bool
-gen_in_parts(uint64 gen, const SiftPartDesc *parts, int np)
-{
-	for (int i = 0; i < np; i++)
-		if (parts[i].part_gen == gen)
-			return true;
-	return false;
-}
-
 void
 sift_f2s_bridge_finish(int slot, Relation rel, uint64 part_id, const uint8 *key_lo,
 					   const SiftCompactResult *res, const SiftPartDesc *before_parts, int nbefore)
 {
 	BridgeShm  *s;
-	SiftPartitionEntry fresh;
-	uint64		new_gens[SIFT_BRIDGE_MAX_NEW];
+	bool		ok;
 	uint32		nnew = 0;
-	bool		ok = true;
 
+	(void) rel;
+	(void) part_id;
+	(void) key_lo;
+	(void) before_parts;
+	(void) nbefore;
 	if (slot < 0 || slot >= SIFT_BRIDGE_SLOTS)
 		return;
-	if (sift_manifest_find_entry(rel, part_id, key_lo, &fresh))
-	{
-		int			np = 0;
-		SiftPartDesc *after = sift_manifest_read_parts(rel, &fresh, &np);
-
-		for (int i = 0; i < np; i++)
-		{
-			if (!gen_in_parts(after[i].part_gen, before_parts, nbefore))
-			{
-				if (nnew < SIFT_BRIDGE_MAX_NEW)
-					new_gens[nnew++] = after[i].part_gen;
-				else
-					ok = false;
-			}
-		}
-		if (after != NULL)
-			pfree(after);
-	}
-	else
-		ok = false;
+	ok = res != NULL && res->has_locked_sig && !res->in_dv_changed &&
+		res->nparts_out >= 0 && res->nparts_out <= SIFT_BRIDGE_MAX_NEW;
+	if (ok)
+		nnew = (uint32) res->nparts_out;
 
 	s = bridge_get();
 	if (bridge_shared(s))
@@ -185,11 +170,11 @@ sift_f2s_bridge_finish(int slot, Relation rel, uint64 part_id, const uint8 *key_
 
 		if (e->in_use && e->owner_pid == MyProcPid)
 		{
-			if (!ok || res->dead_dropped > e->sum_old_ndead)
+			if (!ok || res->locked_in_dv_sig != e->old_dv_sig || res->dead_dropped > e->sum_old_ndead)
 				e->unsafe = true;
 			e->nnew = nnew;
 			if (nnew > 0)
-				memcpy(e->new_gens, new_gens, nnew * sizeof(uint64));
+				memcpy(e->new_gens, res->out_gens, nnew * sizeof(uint64));
 			e->ready = true;
 		}
 	}
@@ -243,7 +228,8 @@ sift_f2s_bridge_clear_rel(Relation rel)
 
 bool
 sift_f2s_bridge_lookup(Relation rel, uint64 old_gen, SiftPartDesc *out_desc,
-					   uint64 *out_part_id, uint64 *out_new_gens, uint32 *out_nnew)
+					   uint64 *out_part_id, uint64 *out_old_gens, uint32 *out_nold,
+					   uint64 *out_new_gens, uint32 *out_nnew)
 {
 	BridgeShm  *s = bridge_get();
 	const RelFileLocator loc = rel->rd_locator;
@@ -278,6 +264,9 @@ sift_f2s_bridge_lookup(Relation rel, uint64 old_gen, SiftPartDesc *out_desc,
 				{
 					*out_desc = e->old_parts[j];
 					*out_part_id = e->part_id;
+					*out_nold = e->nold;
+					for (uint32 k = 0; k < e->nold; k++)
+						out_old_gens[k] = e->old_parts[k].part_gen;
 					*out_nnew = e->nnew;
 					if (e->nnew > 0)
 						memcpy(out_new_gens, e->new_gens, e->nnew * sizeof(uint64));
