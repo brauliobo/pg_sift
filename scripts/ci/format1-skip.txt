@@ -168,6 +168,7 @@ installcheck-agg/join/pricing_suite installcheck-agg/mem_spill
 installcheck-agg/scope/member_array_limit installcheck-agg/star/range_join_zone_prune installcheck-agg/star/spill_and_intervals
 installcheck-agg/hybrid/acl_and_index_pick
 tap-shell-agg/oom_hotpath
+tap-shell-agg/par_cancel_and_manifest_err
 
 # Format 2.0 core SHM/lease tests (Batch 12A).
 installcheck-core/lease_retired_eviction installcheck-core/shm_manifest_leak_ddl

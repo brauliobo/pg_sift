@@ -150,48 +150,65 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 	uint8		keys[SIFT_MC_MAX_BATCH][SIFT_BOUND_BYTES];
 	MemoryContext old = CurrentMemoryContext;
 	MemoryContext scratch = sift_mem_allocset_create(old, "sift manifest batch");
-	uint64		version;
+	BlkVec		created = {0};
+	uint64		version = 0;
 
 	for (uint32 i = 0; i < n; i++)
 	{
 		memcpy(keys[i], deltas[i]->entry + offsetof(SiftPartitionEntry, key_lo), SIFT_BOUND_BYTES);
 		nrelease += deltas[i]->nrelease;
 	}
-	MemoryContextSwitchTo(scratch);
-
-	for (;;)
+	PG_TRY();
 	{
-		SiftColMetaPageData meta = sift_col_meta_read(rel);
-		Tree	   *t = sift_mf_read_tree_paths(rel, &meta, keys[0], n);
-		Change		ch = {0};
-		BlkVec		created = {0};
-		SiftExtent *freed = palloc(Max(nrelease, 1) * sizeof(SiftExtent));
-		int			nleaves = dirty_leaves(t, deltas, n, leaves);
-
-		read_dirty_leaves(rel, t, leaves, nleaves, &ch);
-		for (uint32 i = 0; i < n; i++)
+		MemoryContextSwitchTo(scratch);
+		for (;;)
 		{
-			SiftPartitionEntry after,
-					   *at;
-			SiftPartitionEntry before;
-			FullTransactionId min_xid = FullTransactionIdFromU64(deltas[i]->min_xid);
+			SiftColMetaPageData meta = sift_col_meta_read(rel);
+			Tree	   *t = sift_mf_read_tree_paths(rel, &meta, keys[0], n);
+			Change		ch = {0};
+			SiftExtent *freed = palloc(Max(nrelease, 1) * sizeof(SiftExtent));
+			int			nleaves = dirty_leaves(t, deltas, n, leaves);
 
-			memcpy(&after, deltas[i]->entry, sizeof(after));
-			at = &ch.ents[sift_mf_find_entry_idx(&ch, after.part_id, after.key_lo)];
-			before = *at;
-			*at = after;
-			sift_mf_account(&ch, &before, at);
-			ch.new_min_xid = sift_mf_older_active(ch.new_min_xid, min_xid);
-			sift_mf_note_key_sig(&ch, deltas[i]->key_sig);
-			sift_mf_note_list(&ch, deltas[i]->key_least_gen);
-			collect_release(rel, deltas[i], &ch, freed);
+			created = (BlkVec) {0};
+			read_dirty_leaves(rel, t, leaves, nleaves, &ch);
+			for (uint32 i = 0; i < n; i++)
+			{
+				SiftPartitionEntry after,
+						   *at;
+				SiftPartitionEntry before;
+				FullTransactionId min_xid = FullTransactionIdFromU64(deltas[i]->min_xid);
+
+				memcpy(&after, deltas[i]->entry, sizeof(after));
+				at = &ch.ents[sift_mf_find_entry_idx(&ch, after.part_id, after.key_lo)];
+				before = *at;
+				*at = after;
+				sift_mf_account(&ch, &before, at);
+				ch.new_min_xid = sift_mf_older_active(ch.new_min_xid, min_xid);
+				sift_mf_note_key_sig(&ch, deltas[i]->key_sig);
+				sift_mf_note_list(&ch, deltas[i]->key_least_gen);
+				collect_release(rel, deltas[i], &ch, freed);
+			}
+			ch.release = freed;
+			if (sift_mf_publish(rel, t, &ch, &created, &version))
+				break;
+			sift_mf_free_created(rel, &created);
+			created = (BlkVec) {0};
+			MemoryContextReset(scratch);
 		}
-		ch.release = freed;
-		if (sift_mf_publish(rel, t, &ch, &created, &version))
-			break;
-		sift_mf_free_created(rel, &created);
-		MemoryContextReset(scratch);
 	}
+	PG_CATCH();
+	{
+		ErrorData  *edata;
+
+		MemoryContextSwitchTo(old);
+		edata = CopyErrorData();
+		FlushErrorState();
+		sift_mf_free_created_quiet(rel, &created);
+		sift_fsm_note_orphans(&rel->rd_locator);
+		MemoryContextDelete(scratch);
+		ReThrowError(edata);
+	}
+	PG_END_TRY();
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(scratch);
 	return version;

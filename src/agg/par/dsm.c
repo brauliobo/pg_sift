@@ -83,6 +83,7 @@ init_shared_words(SiftAggParDsmHdr *h)
 	pg_atomic_init_u32(&h->keeper, 0);
 	pg_atomic_init_u32(&h->final_emitter, 0);
 	pg_atomic_init_u32(&h->escalated, 0);
+	pg_atomic_init_u32(&h->aborted, 0);
 	pg_atomic_init_u64(&h->ring.total_recs, 0);
 	pg_atomic_init_u64(&h->ring.total_bytes, 0);
 	if (h->strategy == SAGG_P_RADIX_UNGROUPED_DIST)

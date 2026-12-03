@@ -85,6 +85,7 @@ sift_xlog_finish(SiftXlog *x)
 		if (why != NULL)
 		{
 			GenericXLogAbort(x->state);
+			x->state = NULL;
 			ereport(ERROR,	/* check-errors: allow */
 					(errcode(ERRCODE_INTERNAL_ERROR),
 					 errmsg("sift index \"%s\": a change of block %u was refused", RelationGetRelationName(x->index), BufferGetBlockNumber(x->buf[i])),
@@ -92,12 +93,17 @@ sift_xlog_finish(SiftXlog *x)
 		}
 	}
 	GenericXLogFinish(x->state);
+	x->state = NULL;
 }
 
 static inline void
 sift_xlog_abort(SiftXlog *x)
 {
-	GenericXLogAbort(x->state);
+	if (x->state != NULL)
+	{
+		GenericXLogAbort(x->state);
+		x->state = NULL;
+	}
 }
 
 #endif							/* SIFT_XLOG_H */
