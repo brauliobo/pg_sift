@@ -404,6 +404,11 @@ check "Phase 1: 0 EXCEPT ALL diff vs PG SeqScan across all concurrent queries (p
 check "Phase 1: Sift Hybrid Aggregate & Scan active on both sift_col and sift_table (ha=$ha_c/$ha_t hs=$hs_c/$hs_t)" \
 	test "${ha_c:-0}" -gt 0 -a "${ha_t:-0}" -gt 0 -a "${hs_c:-0}" -gt 0 -a "${hs_t:-0}" -gt 0
 
+# Once all Phase 1 REPEATABLE READ readers have exited, settle any DVs whose
+# xmax was still pinned during the concurrent VACUUM above before checking by_dim.
+psql_sess -c "VACUUM docs;" >/dev/null
+psql_sess -c "VACUUM docs_tbl;" >/dev/null
+
 p1_post_proj=$(psql_sess <<'SQL'
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;

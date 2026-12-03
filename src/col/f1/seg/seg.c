@@ -284,10 +284,11 @@ void
 sift_cseg_close(SiftColSegment *seg)
 {
 	SegPriv    *pv = PRIV(seg);
+	Buffer		pin = pv->live_pin;
 
-	if (BufferIsValid(pv->live_pin))
-		ReleaseBuffer(pv->live_pin);
 	pv->live_pin = InvalidBuffer;
+	if (BufferIsValid(pin))
+		ReleaseBuffer(pin);
 	sift_cseg_dict_release(seg);
 	sift_sr_release(&seg->sr);
 }

@@ -118,11 +118,9 @@ sift_tbl_gscan_want(SiftTblGroupScan *g, Bitmapset *want)
 	g->want = want;
 }
 
-bool
-sift_tbl_gscan_fill(SiftTblGroupScan *g, uint32 token, uint32 pos, int from, int to, Datum *values, bool *isnull)
+static void
+fill_attrs(SiftTblGroupScan *g, uint32 pos, int from, int to, Datum *values, bool *isnull)
 {
-	if (g->token != token)
-		return false;
 	for (int a = from + 1; a <= to; a++)
 		if (g->want == NULL || bms_is_member(a - FirstLowInvalidHeapAttributeNumber, g->want))
 			fill_attr(g, pos, a, &values[a - 1], &isnull[a - 1]);
@@ -131,8 +129,28 @@ sift_tbl_gscan_fill(SiftTblGroupScan *g, uint32 token, uint32 pos, int from, int
 			values[a - 1] = (Datum) 0;
 			isnull[a - 1] = true;
 		}
-	if (g->point)
+}
+
+bool
+sift_tbl_gscan_fill(SiftTblGroupScan *g, uint32 token, uint32 pos, int from, int to, Datum *values, bool *isnull)
+{
+	if (g->token != token)
+		return false;
+	if (!g->point)
+	{
+		fill_attrs(g, pos, from, to, values, isnull);
+		return true;
+	}
+	/* Cached point-fetch scans outlive the Portal; park before unwinding on cancel/error so no buffer pin leaks into the next Portal */
+	PG_TRY();
+	{
+		fill_attrs(g, pos, from, to, values, isnull);
+	}
+	PG_FINALLY();
+	{
 		gscan_park(g);
+	}
+	PG_END_TRY();
 	return true;
 }
 
