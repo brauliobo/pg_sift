@@ -11,7 +11,8 @@
  *   - the names in sift.scope_follows (the source column, the columns of the pairs), in sift.projections (the columns, the filter and the rollups of a definition) and in the options of a
  *     sift_table (sift.table_paths, sift.table_option_values) follow.
  * A table that is renamed or moved to another schema, and an index that is renamed: the options connect and scope of every sift_col index that name it follow, the definitions of
- * sift.projections, and the scope key stores of the table (col/keystore/rel.c), as the relations a restore adopts are found by the name the table gives them.
+ * sift.projections, and the scope key stores of the table (col/keystore/rel.c), as the relations a restore adopts are found by the name the table gives them. A schema that is renamed:
+ * the names of connect and scope it qualifies, and the definitions of sift.projections of its tables.
  */
 #include "postgres.h"
 
@@ -304,7 +305,7 @@ follow_catalogs_column(Oid heapoid, const SiftNameChange *c)
 		update_with("UPDATE sift.table_paths SET spec = sift._names_option('paths', spec, $2, $3), attname = $3 WHERE relid::pg_catalog.oid = $1 AND attname = $2", 3, argtypes, values);
 	if (catalog_exists("table_option_values"))
 		update_with("UPDATE sift.table_option_values SET value = sift._names_option(name, value, $2, $3) "
-					"WHERE rel::pg_catalog.oid = $1 AND name IN ('key_order', 'compression')", 3, argtypes, values);
+					"WHERE rel::pg_catalog.oid = $1 AND sift._names_option(name, value, $2, $3) IS DISTINCT FROM value", 3, argtypes, values);
 	if (catalog_exists("ttl_policies"))
 		update_with("UPDATE sift.ttl_policies SET col = $3 WHERE relid::pg_catalog.oid = $1 AND col = $2", 3, argtypes, values);
 	if (catalog_exists("projection_defs"))
@@ -326,6 +327,29 @@ follow_catalogs_table(Oid heapoid, const SiftNameChange *c)
 	values[2] = CStringGetTextDatum(quote_qualified_identifier(c->to_schema, c->to));
 	if (catalog_exists("projections"))
 		update_with("UPDATE sift.projections SET source = $3 WHERE source = $2", 3, argtypes, values);
+}
+
+/* The definitions of sift.projections name their table as schema.name: a schema renamed is the schema of each of them */
+static void
+follow_catalogs_schema(const SiftNameChange *c)
+{
+	Oid			argtypes[2] = {TEXTOID, TEXTOID};
+	Datum		values[2] = {CStringGetTextDatum(c->from_schema), CStringGetTextDatum(c->to_schema)};
+
+	if (catalog_exists("projections"))
+		update_with("UPDATE sift.projections SET source = pg_catalog.quote_ident($2) || '.' || pg_catalog.quote_ident((pg_catalog.parse_ident(source))[2]) "
+					"WHERE pg_catalog.cardinality(pg_catalog.parse_ident(source)) = 2 AND (pg_catalog.parse_ident(source))[1] = $1", 2, argtypes, values);
+}
+
+/* ALTER SCHEMA .. RENAME TO: the names of the options and of the definitions that it qualifies */
+static void
+follow_schema(const RenameStmt *rs)
+{
+	SiftNameChange c = {.kind = SIFT_NAME_SCHEMA,.from_schema = rs->subname,.to_schema = rs->newname};
+
+	follow_references(&c);
+	follow_table_options(&c);
+	follow_catalogs_schema(&c);
 }
 
 /* The statement of the event, as a change of a name; false when it changes none */
@@ -373,6 +397,11 @@ command_objects(void)
 static void
 follow(Node *stmt)
 {
+	if (IsA(stmt, RenameStmt) && castNode(RenameStmt, stmt)->renameType == OBJECT_SCHEMA)
+	{
+		follow_schema(castNode(RenameStmt, stmt));
+		return;
+	}
 	foreach_oid(relid, command_objects())
 	{
 		SiftNameChange c;

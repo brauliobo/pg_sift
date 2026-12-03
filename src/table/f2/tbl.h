@@ -195,7 +195,6 @@ extern uint32 sift_tbl_f2_identities_hash(const SiftPartColIdentity *ids, int n)
 /* The statements around an ALTER TABLE, a RENAME or a SET SCHEMA of a table (the utility hook): the checks and the fence before, the publication guard after */
 extern void sift_tbl_f2_ddl_before(Relation rel, AlterTableStmt *stmt);
 extern void sift_tbl_f2_ddl_after(Relation rel, Node *parsetree);
-extern void sift_tbl_f2_ddl_rename_column(Relation rel, const char *oldname, const char *newname);
 
 /* EXT-04: ERROR 0A000 when the table is in a logical publication and pg_sift is not preloaded */
 extern void sift_tbl_f2_guard_publication(Relation rel);

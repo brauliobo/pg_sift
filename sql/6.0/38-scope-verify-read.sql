@@ -43,7 +43,10 @@ DECLARE
 	b        record;
 	gucs     text[] := ARRAY['sift.enable_agg', 'sift.agg_force', 'sift.agg_scope'];
 	saved    text[];
-	ident    text := '[\w."$]+';
+	part     text := '(?:"(?:[^"]|"")+"|[\w$]+)';
+	ident    text := part || '(?:\.' || part || ')?';
+	leg_re   text := '(' || ident || ')\s*\(\s*(' || part || ')\s*,\s*(' || part || ')\s*\)(?:\s+using\s+(' || ident || '))?';
+	body     text;
 BEGIN
 	-- the first use of the library in a session plans its statement before the planner hook exists: load it first
 	PERFORM sift.version();
@@ -62,12 +65,17 @@ BEGIN
 	END IF;
 	PERFORM set_config(g, v, true) FROM unnest(gucs, ARRAY['on', 'off', 'on'], saved) u(g, v, s) WHERE s IS NOT NULL;
 	FOREACH clause IN ARRAY string_to_array(substr(opts, 7), ';') LOOP
-		m := regexp_match(btrim(regexp_replace(clause, '\s*cols\s*\([^)]*\)\s*$', '')), '^\s*(' || ident || ')\s*:\s*(' || ident || ')\s*->\s*(.+)$');
+		-- cols(...) and max_multiplicity(...) end the clause in either order; the loop never takes the last leg (a relation may be called cols)
+		body := btrim(clause);
+		WHILE body ~ ('->.*' || leg_re || '.*\s(cols|max_multiplicity)\s*\((?:[^()"]|"(?:[^"]|"")*")*\)$') LOOP
+			body := btrim(regexp_replace(body, '\s(cols|max_multiplicity)\s*\((?:[^()"]|"(?:[^"]|"")*")*\)$', ''));
+		END LOOP;
+		m := regexp_match(body, '^\s*(' || ident || ')\s*:\s*(' || ident || ')\s*->\s*(.+)$');
 		IF m IS NULL THEN RAISE EXCEPTION 'col_scope_verify: cannot read the scope declaration "%"', btrim(clause) USING ERRCODE = 'syntax_error'; END IF;
 		-- the legs: (a, b) of each relation with the predicate of its recorded btree: (member, key) of the direct path, and of a joined path (via, key) and (via, member)
 		quals := ARRAY[]::text[];
 		rels := ARRAY[]::text[]; aa := rels; bb := rels; preds := rels;
-		FOR leg IN SELECT regexp_matches(m[3], '(' || ident || ')\s*\(\s*(\w+)\s*,\s*(\w+)\s*\)(?:\s+using\s+(' || ident || '))?', 'g') LOOP
+		FOR leg IN SELECT regexp_matches(m[3], leg_re, 'g') LOOP
 			rel := to_regclass(CASE WHEN leg[1] LIKE '%.%' THEN leg[1] ELSE quote_ident(schema) || '.' || leg[1] END);
 			ix  := to_regclass(CASE WHEN leg[4] IS NULL THEN NULL WHEN leg[4] LIKE '%.%' THEN leg[4] ELSE quote_ident(schema) || '.' || leg[4] END);
 			SELECT pg_get_expr(bx.indpred, bx.indrelid) INTO pred
@@ -75,7 +83,7 @@ BEGIN
 			WHERE d.objid = col_scope_verify.index AND d.refclassid = 'pg_class'::regclass AND bx.indrelid = rel AND bx.indnatts = 2
 			  AND (ix IS NULL OR bx.indexrelid = ix)
 			  AND (SELECT array_agg(attname::text ORDER BY attname) FROM pg_attribute WHERE attrelid = rel AND attnum = ANY (bx.indkey::int2[]))
-				  = (SELECT array_agg(c ORDER BY c) FROM unnest(ARRAY[trim(both '"' from leg[2]), trim(both '"' from leg[3])]) c)
+				  = (SELECT array_agg(u ORDER BY u COLLATE "C") FROM unnest(ARRAY[leg[2], leg[3]]) c, LATERAL (SELECT CASE WHEN left(c, 1) = '"' THEN replace(substr(c, 2, length(c) - 2), '""', '"') ELSE c END) z(u))
 			ORDER BY bx.indisunique DESC, bx.indexrelid LIMIT 1;
 			rels := rels || rel::text; aa := aa || leg[2]; bb := bb || leg[3];
 			preds := preds || coalesce(pred, 'true');
@@ -83,7 +91,7 @@ BEGIN
 			cols := (SELECT string_agg(regexp_replace(quote_ident(attname), '([.^$|*+?(){}\[\]\\])', '\\\1', 'g'), '|') FROM pg_attribute WHERE attrelid = rel AND attnum > 0 AND NOT attisdropped);
 			quals := quals || regexp_replace(coalesce(pred, 'true'), '(?<![\w."])(' || cols || ')(?![\w"(])', '{alias}.\1', 'g');
 		END LOOP;
-		SELECT format_type(atttypid, atttypmod) INTO ktype FROM pg_attribute WHERE attrelid = rels[1]::regclass AND attname = trim(both '"' from bb[1]);
+		SELECT format_type(atttypid, atttypmod) INTO ktype FROM pg_attribute WHERE attrelid = rels[1]::regclass AND attname = CASE WHEN left(bb[1], 1) = '"' THEN replace(substr(bb[1], 2, length(bb[1]) - 2), '""', '"') ELSE bb[1] END;
 		IF array_length(rels, 1) = 1 THEN
 			pair_sql := format('SELECT p.%s FROM %s p WHERE p.%s = $1::%s AND %s', aa[1], rels[1], bb[1], ktype, replace(quals[1], '{alias}', 'p'));
 			pool_sql := format('SELECT %s::text FROM %s WHERE %s', bb[1], rels[1], preds[1]);

@@ -22,12 +22,12 @@ RETURNS TABLE (relation regclass, severity text, check_name text, detail text, a
 			   coalesce((SELECT setting::int8 FROM pg_settings WHERE name = 'sift.shared_cache_kb'), 131072) AS shared_kb
 	), st AS MATERIALIZED (
 		SELECT s.relation::regclass AS relation, s.table_name::regclass AS table_name, s.am, s.format_major, s.size_bytes, s.quarantined, s.quarantine_reason, s.vblocks_left,
-			   s.maint_failures, s.free_bytes, s.shrink_blocked_by, s.dead_pct, s.dead_rows, s.live_rows, s.last_maint_at, s.l0_parts, s.l0_slabs, s.scopes,
+			   s.maint_failures, s.free_bytes, s.shrink_blocked_by, s.dead_pct, s.dead_rows, s.live_rows, s.last_maint_at, s.l0_parts, s.l0_slabs, s.scopes, s.maint_due,
 			   i.indisvalid AND i.indisready AS is_valid, h.relpages, h.relallvisible, w.error_code, w.last_error, w.next_retry,
 			   s.live_rows + s.dead_rows AS total_rows
 		FROM jsonb_to_recordset(statuses) AS s(relation oid, table_name oid, am text, format_major int2, size_bytes int8, quarantined bool, quarantine_reason text, vblocks_left int8,
 										 maint_failures int4, free_bytes int8, shrink_blocked_by text, dead_pct numeric, dead_rows int8, live_rows int8, last_maint_at timestamptz,
-										 l0_parts int4, l0_slabs int4, scopes int2)
+										 l0_parts int4, l0_slabs int4, scopes int2, maint_due text)
 		LEFT JOIN pg_index i ON i.indexrelid = s.relation
 		LEFT JOIN pg_class h ON h.oid = s.table_name
 		LEFT JOIN LATERAL sift.worker_state(CASE WHEN s.maint_failures > 0 THEN s.relation END) w ON true
@@ -83,10 +83,8 @@ RETURNS TABLE (relation regclass, severity text, check_name text, detail text, a
 			   format('SELECT sift.promote(%L);', s.relation::text)
 		FROM st s WHERE s.l0_parts >= 12 OR s.l0_slabs >= 32
 		UNION ALL
-		SELECT s.relation, 'warn', 'stale_scope', format('Scope "%s" has %s/%s dirty keys awaiting refresh', sc.scope_name, sc.dirty_keys, sc.nkeys),
-			   format('SELECT * FROM sift.col_refresh(%L);', s.relation::text)
-		FROM st s CROSS JOIN LATERAL sift.scope_stats(s.relation) sc
-		WHERE s.am = 'sift_col' AND s.scopes > 0 AND sc.nkeys > 0 AND sc.dirty_keys * 100 > sc.nkeys * 10
+		SELECT s.relation, 'warn', 'stale_scope', 'A scope summary waits for a refresh of its dirty keys', format('SELECT * FROM sift.maintain(%L);', s.relation::text)
+		FROM st s WHERE s.maint_due = 'scope_refresh'
 		UNION ALL
 		SELECT s.relation, 'info', 'heap_visibility_low',
 			   format('Only %s%% of heap pages all-visible; scans perform extra heap vetting', round(100.0 * s.relallvisible / s.relpages)),
@@ -120,10 +118,10 @@ COMMENT ON FUNCTION sift.health(regclass) IS 'What to do about the sift indexes 
 -- sift.activity: what the background maintenance and the foreground jobs do now. kind: worker (a job that runs), queued (a job that waits) or summary (one row: the workers, the pace the
 -- maintenance keeps so as not to slow the statements of the database, and the shared memory). The columns of the summary are repeated on the other rows.
 CREATE OR REPLACE FUNCTION sift.activity()
-RETURNS TABLE (kind text, pid int4, relation regclass, part_id int8, job text, phase text, priority int4, done int8, total int8, progress_pct numeric(5,2),
-			   bytes_written int8, elapsed_ms int8, throughput_mb_s numeric(8,2), eta_s numeric(10,1), started_at timestamptz, wait_event text,
+RETURNS TABLE (kind text, pid int4, relation regclass, part_id int8, job text, phase text, priority int4, done int8, total int8, progress_pct numeric,
+			   bytes_written int8, elapsed_ms int8, throughput_mb_s numeric, eta_s numeric, started_at timestamptz, wait_event text,
 			   workers_active int4, workers_max int4, pacer_mode text, pacer_delay_ms int4, oltp_active_backends int4,
-			   shm_used_bytes int8, shm_limit_bytes int8, shm_util_pct numeric(5,2), shm_refusals int8)
+			   shm_used_bytes int8, shm_limit_bytes int8, shm_util_pct numeric, shm_refusals int8)
 	LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog, sift, pg_temp AS $fn$
 	WITH pc AS (
 		SELECT * FROM sift_internal.maint_pacer()
@@ -132,7 +130,7 @@ RETURNS TABLE (kind text, pid int4, relation regclass, part_id int8, job text, p
 			   coalesce(sum(p.refusals), 0)::int8 AS refusals
 		FROM sift.shared_memory_pools() p
 	), q AS (
-		SELECT j.*, extract(epoch FROM now() - j.started_at) AS elapsed_s, a.wait_event
+		SELECT j.*, greatest(extract(epoch FROM clock_timestamp() - j.started_at), 0) AS elapsed_s, a.wait_event
 		FROM sift_internal.maint_queue() j
 		LEFT JOIN pg_index i ON i.indexrelid = j.relation
 		LEFT JOIN pg_stat_activity a ON a.pid = j.pid

@@ -88,12 +88,16 @@ sift_api_close(SiftApiRel *r, LOCKMODE lock)
 }
 
 void
-sift_api_check_desc(TupleDesc desc, const Oid *types, int ncols)
+sift_api_check_desc(TupleDesc desc, const Oid *types, int nmin, int ncols)
 {
-	SIFT_INVARIANT(desc->natts == ncols, "the result row has %d columns, the C function has %d", desc->natts, ncols);
-	for (int i = 0; i < ncols; i++)
-		SIFT_INVARIANT(TupleDescAttr(desc, i)->atttypid == types[i], "column %d (\"%s\") of the result row has type %u, the C function has %u",
-					   i + 1, NameStr(TupleDescAttr(desc, i)->attname), TupleDescAttr(desc, i)->atttypid, types[i]);
+	bool		same = desc->natts >= nmin && desc->natts <= ncols;
+
+	for (int i = 0; same && i < desc->natts; i++)
+		same = TupleDescAttr(desc, i)->atttypid == types[i];
+	if (!same)
+		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+						errmsg("the SQL declaration of this pg_sift function does not match the library (a result row of %d columns, the library writes %d)", desc->natts, ncols),
+						errhint("Run ALTER EXTENSION pg_sift UPDATE in this database.")));
 }
 
 Datum

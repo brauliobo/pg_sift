@@ -89,7 +89,7 @@ sift_scope_stats(PG_FUNCTION_ARGS)
 	SiftApiRel	r;
 
 	InitMaterializedSRF(fcinfo, 0);
-	sift_api_check_desc(rsi->setDesc, scope_types, SC_NCOLS);
+	sift_api_check_desc(rsi->setDesc, scope_types, SC_NCOLS, SC_NCOLS);
 	r = sift_api_open(PG_GETARG_OID(0), AccessShareLock);
 	if (r.am == SIFT_API_BM25)
 		ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("\"%s\" is a sift index, which has no scopes", RelationGetRelationName(r.rel))));

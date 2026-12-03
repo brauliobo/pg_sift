@@ -1,0 +1,30 @@
+Parsed test spec with 2 sessions
+
+starting permutation: s2state s2health
+step s2state: SELECT state, maint_due FROM sift.status('hl_events_scope');
+state|maint_due    
+-----+-------------
+ready|scope_refresh
+(1 row)
+
+step s2health: SELECT check_name, action_sql FROM sift.health('hl_events_scope') ORDER BY 1;
+check_name |action_sql                                            
+-----------+------------------------------------------------------
+stale_scope|SELECT * FROM sift.maintain('public.hl_events_scope');
+(1 row)
+
+
+starting permutation: s1lock s2state s2health s1rollback
+step s1lock: BEGIN; LOCK TABLE hl_events IN ACCESS EXCLUSIVE MODE; REINDEX INDEX hl_events_scope;
+step s2state: SELECT state, maint_due FROM sift.status('hl_events_scope');
+state |maint_due
+------+---------
+locked|         
+(1 row)
+
+step s2health: SELECT check_name, action_sql FROM sift.health('hl_events_scope') ORDER BY 1;
+check_name|action_sql
+----------+----------
+(0 rows)
+
+step s1rollback: ROLLBACK;

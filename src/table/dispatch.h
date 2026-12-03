@@ -28,7 +28,6 @@ typedef struct SiftTableFormatOps
 	/* the statements of table/utility.c, NULL for a format that has no use for them */
 	void		(*ddl_before) (Relation rel, AlterTableStmt *stmt);
 	void		(*ddl_after) (Relation rel, Node *parsetree);
-	void		(*ddl_rename_column) (Relation rel, const char *oldname, const char *newname);
 	/* the rows of sift.table_paths of the table are about to change: what the table holds under its old declaration is written out, and its store is replaced in every backend; NULL for a format whose layout is read with the relcache entry */
 	void		(*paths_changed) (Relation rel);
 	/* the rows of the virtual block of a table an index points into that the snapshot sees (core/visibility/visibility.c) */

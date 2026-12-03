@@ -1,0 +1,43 @@
+Parsed test spec with 3 sessions
+
+starting permutation: glock rbegin wdelete rwait ractivity rsummary gunlock rcommit
+step glock: SELECT pg_advisory_lock(20983, 6);
+pg_advisory_lock
+----------------
+                
+(1 row)
+
+step rbegin: BEGIN; SELECT 1 AS began;
+began
+-----
+    1
+(1 row)
+
+step wdelete: DELETE FROM ao_events WHERE id % 2 = 0;
+step rwait: 
+	DO $$ BEGIN
+		FOR i IN 1..600 LOOP
+			EXIT WHEN EXISTS (SELECT 1 FROM sift.activity() WHERE kind = 'worker' AND relation = 'ao_events_col'::regclass);
+			PERFORM pg_sleep(0.05);
+		END LOOP;
+	END $$;
+
+step ractivity: SELECT count(*) AS workers, bool_and(elapsed_ms >= 0) AS elapsed_ok, bool_and(coalesce(throughput_mb_s, 0) >= 0) AS rate_ok FROM sift.activity() WHERE kind = 'worker' AND relation = 'ao_events_col'::regclass;
+workers|elapsed_ok|rate_ok
+-------+----------+-------
+      1|t         |t      
+(1 row)
+
+step rsummary: SET LOCAL sift.shared_cache_kb = 1; SELECT count(*) AS summaries, bool_and(shm_limit_bytes = 1024) AS small_limit FROM sift.activity() WHERE kind = 'summary';
+summaries|small_limit
+---------+-----------
+        1|t          
+(1 row)
+
+step gunlock: SELECT pg_advisory_unlock(20983, 6);
+pg_advisory_unlock
+------------------
+t                 
+(1 row)
+
+step rcommit: COMMIT;
