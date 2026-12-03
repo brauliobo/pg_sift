@@ -16,6 +16,7 @@
 #include "col/f2/build/par.h"
 #include "col/f2/build/stage.h"
 #include "col/f2/build/stream_write.h"
+#include "col/f2/scope/build_int.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/uniq/unique.h"
 #include "core/f2/bulk_run.h"
@@ -124,7 +125,7 @@ await(F2BuildShared *sh, const int *count, bool scanning)
 	ConditionVariableCancelSleep();
 }
 
-static void
+static SiftF2ScopeFuse *
 leader_publish_codecs(F2BuildShared *sh, SiftF2Build *leader, SiftF2StageWorkerSlot *slots, dsa_area *dsa)
 {
 	int			npart = sh->launched + 1;
@@ -177,6 +178,7 @@ leader_publish_codecs(F2BuildShared *sh, SiftF2Build *leader, SiftF2StageWorkerS
 	sh->codecs_ready = true;
 	SpinLockRelease(&sh->mutex);
 	ConditionVariableBroadcast(&sh->ready_cv);
+	return fz;
 }
 
 static void
@@ -361,10 +363,12 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 									   sort.sharedsort != NULL ? &sort : NULL);
 		if (ranged)
 		{
+			SiftF2ScopeFuse *fz;
+
 			arrive(sh, &sh->scanned);
 			await(sh, &sh->scanned, true);
 			sift_f2_progress_phase(SIFT_F2_PHASE_WRITE);
-			leader_publish_codecs(sh, leader, ldr->parts, dsa);
+			fz = leader_publish_codecs(sh, leader, ldr->parts, dsa);
 			sift_f2_build_stage_merge(leader, &sh->next_part);
 			if (sift_f2_build_tiny(leader))
 			{
@@ -372,6 +376,10 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 				sh->tiny = true;
 				SpinLockRelease(&sh->mutex);
 			}
+			if (fz != NULL)
+				sift_f2_scope_fuse_par_leader(fz, &sh->fileset, dsa,
+											  (const SiftF2BuildRange *) ((const char *) sh + sh->range_offset),
+											  RANGE_OUT_OF(sh), sh->range_count, info->ii_Concurrent);
 		}
 		sift_par_wait(ldr);
 		if (sort.sharedsort != NULL)
@@ -386,7 +394,11 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 			(void) sift_f2_build_commit_ranged(leader);
 			sift_f2_build_fuse_end(leader, true, info->ii_Concurrent);
 			if (sh->fuse_dp != InvalidDsaPointer)
+			{
+				sift_f2_scope_fuse_par_cleanup(dsa_get_address(dsa, sh->fuse_dp), dsa);
 				dsa_free(dsa, sh->fuse_dp);
+				sh->fuse_dp = InvalidDsaPointer;
+			}
 			if (sh->shared_codecs_dp != InvalidDsaPointer)
 			{
 				dsa_free(dsa, sh->shared_codecs_dp);
@@ -483,6 +495,8 @@ sift_f2_build_worker(dsm_segment *seg, shm_toc *toc)
 				sh->tiny = true;
 				SpinLockRelease(&sh->mutex);
 			}
+			if (sh->fuse_dp != InvalidDsaPointer)
+				sift_f2_scope_fuse_par_worker(dsa_get_address(dsa, sh->fuse_dp), &sh->fileset, dsa);
 		}
 		add_counts(sh, reltuples, sift_f2_build_rows(bs),
 #ifdef SIFT_TESTING

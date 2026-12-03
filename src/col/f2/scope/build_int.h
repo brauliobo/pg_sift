@@ -6,6 +6,8 @@
 #define SIFT_F2_SCOPE_BUILD_INT_H
 
 #include "storage/buffile.h"
+#include "storage/sharedfileset.h"
+#include "utils/dsa.h"
 
 #include "col/f2/cube/int.h"
 #include "col/f2/scope/chunk_tree.h"
@@ -92,5 +94,15 @@ extern bool sift_f2s_par_build(SiftF2ScopePar *par, const SiftF2ScopeCfg *cfg, i
 
 /* The summary of a concurrent build, validated: the prebuilt one patched with what changed since the first pass, or built again */
 extern SiftManifestScopeRef sift_f2s_validate_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, Snapshot snap);
+
+/* build_fused_par.c: Phase 3 parallel scope merge barrier inside parallel ranged index builds */
+struct SiftF2BuildRange;
+struct SiftF2BuildRangeOut;
+extern void sift_f2_scope_fuse_par_leader(SiftF2ScopeFuse *fz, SharedFileSet *sfs, dsa_area *dsa,
+										  const struct SiftF2BuildRange *ranges,
+										  const struct SiftF2BuildRangeOut *range_out,
+										  int nranges, bool concurrent);
+extern void sift_f2_scope_fuse_par_worker(void *fuse_shm, SharedFileSet *sfs, dsa_area *dsa);
+extern void sift_f2_scope_fuse_par_cleanup(void *fuse_shm, dsa_area *dsa);
 
 #endif							/* SIFT_F2_SCOPE_BUILD_INT_H */

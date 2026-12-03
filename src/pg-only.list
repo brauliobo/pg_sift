@@ -442,6 +442,8 @@ col/f2/scope/map_meas.h
 col/f2/scope/pack_par.c
 col/f2/scope/build_par.c
 col/f2/scope/build_fused.c
+col/f2/scope/build_fused_int.h
+col/f2/scope/build_fused_par.c
 col/f2/scope/ent_batch.c
 col/f2/scope/int.h
 col/f2/scope/mem.c
