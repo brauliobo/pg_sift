@@ -6,6 +6,8 @@
 /* check-memory: allow-allocs every array here follows the columns, the granules or the predicates of one part, whose rows are bounded by the build buffer, not the rows of the table */
 #include "postgres.h"
 
+#include "miscadmin.h"
+
 #include "col/f2/pred/pred.h"
 #include "col/granule/filter.h"
 #include "col/skip/int.h"
@@ -80,11 +82,89 @@ sift_skip_open(Relation rel, const SiftPart *part)
 	for (uint32 i = 0; i < r->h.nentries; i++)
 	{
 		const SiftSkipColDesc *d = &r->desc[i];
+		uint64		hdr_end = sizeof(r->h) + (uint64) r->h.nentries * sizeof(SiftSkipColDesc);
 
-		if (d->col >= part->hdr.ncols || d->kind < 1 || d->kind > SIFT_SKIP_NKINDS || (uint64) d->meta_off + MAXALIGN((uint64) (ng + 1) * 4 + ng) > d->data_off || d->data_off > sec->len)
+		if (d->col >= part->hdr.ncols || d->kind < 1 || d->kind > SIFT_SKIP_NKINDS ||
+			(uint64) d->meta_off < hdr_end ||
+			(uint64) d->meta_off + MAXALIGN(((uint64) ng + 1) * 4 + ng) > d->data_off ||
+			d->data_off > sec->len)
 			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "An entry of the skipping indexes of the part lies outside it.");
 	}
 	return r;
+}
+
+#define SKIP_CHECK_CHUNK 4096
+
+void
+sift_skip_check(Relation rel, const SiftPart *part)
+{
+	SiftSkipReader *r = sift_skip_open(rel, part);
+	uint32		ng;
+	uint64		off_bytes;
+	uint32		off_buf[SKIP_CHECK_CHUNK + 1];
+	uint8		fl_buf[SKIP_CHECK_CHUNK];
+
+	if (r == NULL)
+		return;
+	ng = r->h.ngranules;
+	off_bytes = ((uint64) ng + 1) * sizeof(uint32);
+	for (uint32 e = 0; e < r->h.nentries; e++)
+	{
+		const SiftSkipColDesc *d = &r->desc[e];
+		uint64		flags_off = (uint64) d->meta_off + off_bytes;
+		uint32		last_off = 0;
+
+		if (ng == 0)
+		{
+			sift_part_read_section_bytes(rel, part, &r->sec, d->meta_off, sizeof(uint32), &last_off);
+			if (last_off != 0)
+				SIFT_SEG_CORRUPT(rel, part->hdr.part_gen,
+								 "An entry of the skipping indexes of the part has nonzero initial offset %u.", last_off);
+		}
+		for (uint64 at = 0; at < ng; at += SKIP_CHECK_CHUNK)
+		{
+			uint32		n = (uint32) Min((uint64) SKIP_CHECK_CHUNK, (uint64) ng - at);
+
+			CHECK_FOR_INTERRUPTS();
+			sift_part_read_section_bytes(rel, part, &r->sec,
+										 (uint64) d->meta_off + at * sizeof(uint32),
+										 ((uint64) n + 1) * sizeof(uint32), off_buf);
+			sift_part_read_section_bytes(rel, part, &r->sec, flags_off + at, n, fl_buf);
+			if (at == 0 && off_buf[0] != 0)
+				SIFT_SEG_CORRUPT(rel, part->hdr.part_gen,
+								 "An entry of the skipping indexes of the part has nonzero initial offset %u.", off_buf[0]);
+			for (uint32 i = 0; i < n; i++)
+			{
+				uint8		fl = fl_buf[i];
+				uint32		from = off_buf[i];
+				uint32		to = off_buf[i + 1];
+
+				if (fl != SIFT_SKIP_GRAN_PRESENT && fl != SIFT_SKIP_GRAN_EMPTY && fl != SIFT_SKIP_GRAN_NONE)
+					SIFT_SEG_CORRUPT(rel, part->hdr.part_gen,
+									 "An entry of the skipping indexes of the part has invalid flag %u at granule %u.",
+									 (unsigned) fl, (uint32) (at + i));
+				if (to < from)
+					SIFT_SEG_CORRUPT(rel, part->hdr.part_gen,
+									 "An entry of the skipping indexes of the part has descending offsets at granule %u.",
+									 (uint32) (at + i));
+				if (fl == SIFT_SKIP_GRAN_PRESENT && to == from)
+					SIFT_SEG_CORRUPT(rel, part->hdr.part_gen,
+									 "An entry of the skipping indexes of the part has an empty payload for present granule %u.",
+									 (uint32) (at + i));
+				if (fl != SIFT_SKIP_GRAN_PRESENT && to != from)
+					SIFT_SEG_CORRUPT(rel, part->hdr.part_gen,
+									 "An entry of the skipping indexes of the part has payload bytes for absent granule %u.",
+									 (uint32) (at + i));
+			}
+			last_off = off_buf[n];
+		}
+		if ((uint64) d->data_off + (uint64) last_off > r->sec.len)
+			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen,
+							 "An entry of the skipping indexes of the part extends past its section.");
+	}
+	pfree(r->desc);
+	pfree(r->meta);
+	pfree(r);
 }
 
 static int
@@ -210,7 +290,7 @@ load_meta(Relation rel, const SiftPart *part, SiftSkipReader *r, int e)
 
 	if (m->off == NULL)
 	{
-		Size		bytes = (ng + 1) * sizeof(uint32) + ng;
+		Size		bytes = ((Size) ng + 1) * sizeof(uint32) + ng;
 
 		m->off = MemoryContextAlloc(r->cx, bytes);
 		m->flags = (uint8 *) (m->off + ng + 1);
