@@ -37,6 +37,43 @@ BEGIN
 		+ coalesce((jsonb_path_query_first(p, '$.**."Pruned By Dictionary"') #>> '{}')::bigint, 0);
 END $$;
 
+-- Parallel helper: verify Gather (Workers Launched >= 1), Sift Custom Scan, zero residual PG Filter, pruned granules, and 0 EXCEPT ALL diff vs PG SeqScan.
+CREATE FUNCTION olap_par_check(q text,
+	OUT gather_ok bool, OUT pushed bool, OUT no_filter bool, OUT pruned bigint, OUT diff bigint)
+LANGUAGE plpgsql AS $$
+DECLARE
+	p jsonb;
+	a text[];
+	b text[];
+	prov text;
+BEGIN
+	SET LOCAL max_parallel_workers_per_gather = 2;
+	SET LOCAL parallel_setup_cost = 0;
+	SET LOCAL parallel_tuple_cost = 0;
+	SET LOCAL min_parallel_table_scan_size = 0;
+	SET LOCAL min_parallel_index_scan_size = 0;
+	SET LOCAL sift.enable_agg = on;
+	EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF, FORMAT JSON) ' || q INTO p;
+	EXECUTE 'SELECT coalesce(array_agg(r::text), ARRAY[]::text[]) FROM (' || q || ') r' INTO a;
+	SET LOCAL max_parallel_workers_per_gather = 0;
+	SET LOCAL sift.enable_agg = off;
+	EXECUTE 'SELECT coalesce(array_agg(r::text), ARRAY[]::text[]) FROM (' || q || ') r' INTO b;
+	gather_ok := jsonb_path_exists(p, '$.**."Node Type" ? (@ == "Gather")')
+		AND coalesce((jsonb_path_query_first(p, '$.**."Workers Launched"') #>> '{}')::int, 0) >= 1;
+	prov := coalesce(jsonb_path_query_first(p, '$.**."Custom Plan Provider"') #>> '{}', 'none');
+	pushed := prov ~ '^Sift ';
+	no_filter := NOT jsonb_path_exists(p, '$.**."Filter"');
+	pruned := coalesce((jsonb_path_query_first(p, '$.**."Granules Pruned"') #>> '{}')::bigint, 0)
+		+ coalesce((jsonb_path_query_first(p, '$.**."Pruned By Zone Map"') #>> '{}')::bigint, 0)
+		+ coalesce((jsonb_path_query_first(p, '$.**."Pruned By Skip Index"') #>> '{}')::bigint, 0)
+		+ coalesce((jsonb_path_query_first(p, '$.**."Pruned By Dictionary"') #>> '{}')::bigint, 0);
+	SELECT count(*) INTO diff FROM (
+		(SELECT unnest(a) EXCEPT ALL SELECT unnest(b))
+		UNION ALL
+		(SELECT unnest(b) EXCEPT ALL SELECT unnest(a))
+	) d;
+END $$;
+
 -- ============================================================================
 -- Part (a) & (b): IN (5000+ ints) and vectorized vexpr UTF-8 ILIKE / regex
 -- ============================================================================
@@ -159,7 +196,27 @@ SELECT s.store, regex_err_parity(s.tbl) AS invalid_regex_parity
 FROM (VALUES ('sift_col', 'facts'), ('sift_table', 'facts_tbl')) s(store, tbl)
 ORDER BY s.store;
 
-DROP TABLE olap_cases, facts, facts_tbl;
+-- Parallel Gather execution of IN (6000 ints), UTF-8 ILIKE, and UTF-8 regex (~*) on both sift_col and sift_table
+CREATE TEMP TABLE olap_par_cases (n serial, tag text, tmpl text);
+INSERT INTO olap_par_cases (tag, tmpl) VALUES
+	('par_in_6000_agg', format('SELECT count(*), sum(metric) FROM @T WHERE entity_id = ANY (%L::int[])', :'arr6000')),
+	('par_ilike_uber',  $q$SELECT count(*), sum(metric) FROM @T WHERE label ILIKE '%über%'$q$),
+	('par_regex_ci',    $q$SELECT count(*), sum(metric) FROM @T WHERE label ~* 'über|alpha_1'$q$);
+
+SELECT
+	s.store,
+	c.n,
+	c.tag,
+	r.gather_ok,
+	r.pushed,
+	r.no_filter,
+	r.diff = 0 AS except_all_clean
+FROM (VALUES ('sift_col', 'facts'), ('sift_table', 'facts_tbl')) s(store, tbl)
+CROSS JOIN olap_par_cases c
+CROSS JOIN LATERAL olap_par_check(replace(c.tmpl, '@T', s.tbl)) r
+ORDER BY s.store, c.n;
+
+DROP TABLE olap_par_cases, olap_cases, facts, facts_tbl;
 
 -- ============================================================================
 -- Part (c): Messy mixed-type JSONB in only 2 of 13 granules without blocking
@@ -225,5 +282,26 @@ CROSS JOIN json_cases c
 CROSS JOIN LATERAL olap_check(replace(c.tmpl, '@T', s.tbl), c.want_topn) r
 ORDER BY s.store, c.n;
 
-DROP TABLE json_cases, json_facts, json_facts_tbl;
-DROP FUNCTION regex_err_parity(text), olap_check(text, bool);
+-- Parallel Gather execution on messy mixed-type JSONB (2 dirty granules of 13):
+-- clean granules must still prune in parallel (no SEC_VARIANT_EXC nuclear exclusion).
+CREATE TEMP TABLE json_par_cases (n serial, tag text, tmpl text);
+INSERT INTO json_par_cases (tag, tmpl) VALUES
+	('par_score_gt_agg', $q$SELECT count(*), sum((metrics->>'score')::float8) FROM @T WHERE jsonb_typeof(metrics->'score') = 'number' AND (metrics->>'score')::float8 > 11500$q$),
+	('par_tier_eq_agg',  $q$SELECT count(*), sum(id) FROM @T WHERE metrics->>'tier' = 't03'$q$);
+
+SELECT
+	s.store,
+	c.n,
+	c.tag,
+	r.gather_ok,
+	r.pushed,
+	r.no_filter,
+	r.pruned > 0 AS granules_pruned_ok,
+	r.diff = 0 AS except_all_clean
+FROM (VALUES ('sift_col', 'json_facts'), ('sift_table', 'json_facts_tbl')) s(store, tbl)
+CROSS JOIN json_par_cases c
+CROSS JOIN LATERAL olap_par_check(replace(c.tmpl, '@T', s.tbl)) r
+ORDER BY s.store, c.n;
+
+DROP TABLE json_par_cases, json_cases, json_facts, json_facts_tbl;
+DROP FUNCTION regex_err_parity(text), olap_check(text, bool), olap_par_check(text);

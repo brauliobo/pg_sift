@@ -2,9 +2,11 @@
 -- zero-cost open / plan-time EXPLAIN (no full-chunk unpack), batched sorted MEMBER_KEYS lookup,
 -- lazy TOPK blocks (nkeys > 256), incremental refresh (BAS_BULKWRITE + 1-pass CRC), and sift.check parity.
 SET client_min_messages = warning;
+CREATE EXTENSION IF NOT EXISTS pg_sift_test CASCADE;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET TimeZone = 'UTC';
+SET sift.test_create_format1 = off;
 
 CREATE TABLE entity_groups (
 	entity_id int NOT NULL,
@@ -88,7 +90,52 @@ SELECT
 	(explain_checks('SELECT count(*), sum(metric_a) FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = ANY(ARRAY[1, 17, 150, 299])')).has_sift AS plan_multi_key,
 	(explain_checks('SELECT f.id, f.event_date FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 275 ORDER BY f.event_date DESC LIMIT 10')).has_sift AS plan_topk;
 
--- 2. Single-key & multi-key summary + lazy TOPK blocks (nkeys = 300 > 256) bit-for-bit parity
+-- 2. Cold 1-key summary decompression ceiling (<= 512 KiB) & block reduction vs all-300-key query,
+-- plus single-key & multi-key summary + lazy TOPK blocks (nkeys = 300 > 256) bit-for-bit parity.
+CREATE FUNCTION cold_subchunk_checks(
+	OUT one_key_stored bool,
+	OUT one_key_decomp_le_512k bool,
+	OUT all_keys_stored bool,
+	OUT fewer_blks_than_all_keys bool,
+	OUT less_decomp_than_all_keys bool)
+LANGUAGE plpgsql AS $$
+DECLARE
+	p1 jsonb;
+	p300 jsonb;
+	d1 bigint;
+	d300 bigint;
+	b1 bigint;
+	b300 bigint;
+	arr300 int[];
+BEGIN
+	SELECT array_agg(k) INTO arr300 FROM generate_series(1, 300) k;
+	PERFORM sift._test_f2_scope_pack_stats(true);
+	EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING OFF, FORMAT JSON) '
+		|| 'SELECT count(*), sum(metric_a), sum(metric_b) FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 17'
+		INTO p1;
+	SELECT decompressed_bytes INTO d1 FROM sift._test_f2_scope_pack_stats(true);
+	b1 := coalesce((p1->0->'Plan'->>'Shared Hit Blocks')::bigint, 0)
+		+ coalesce((p1->0->'Plan'->>'Shared Read Blocks')::bigint, 0);
+
+	SET LOCAL sift.backend_cache_kb = 0;
+	EXECUTE format(
+		'EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING OFF, FORMAT JSON) '
+		'SELECT g.group_id, count(*), sum(metric_a), sum(metric_b) FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = ANY(%L::int[]) GROUP BY g.group_id',
+		arr300)
+		INTO p300;
+	SELECT decompressed_bytes INTO d300 FROM sift._test_f2_scope_pack_stats(true);
+	b300 := coalesce((p300->0->'Plan'->>'Shared Hit Blocks')::bigint, 0)
+		+ coalesce((p300->0->'Plan'->>'Shared Read Blocks')::bigint, 0);
+
+	one_key_stored := (jsonb_path_query_first(p1, '$.**."Scope Source"') #>> '{}') LIKE 'Stored%';
+	one_key_decomp_le_512k := d1 > 0 AND d1 <= 512 * 1024;
+	all_keys_stored := (jsonb_path_query_first(p300, '$.**."Scope Source"') #>> '{}') LIKE 'Stored%';
+	fewer_blks_than_all_keys := b1 < b300;
+	less_decomp_than_all_keys := d1 < d300;
+END $$;
+
+SELECT * FROM cold_subchunk_checks();
+
 SELECT
 	check_parity('SELECT count(*), sum(metric_a), sum(metric_b) FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 17') AS single_key_parity,
 	check_parity('SELECT g.group_id, count(*), sum(metric_a) FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = ANY(ARRAY[1, 17, 150, 275, 300]) GROUP BY g.group_id') AS multi_key_parity,
@@ -105,6 +152,9 @@ SET sift.backend_cache_kb = 512;
 SELECT bool_and(check_parity(format(
 	'SELECT count(*), sum(metric_b) FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = %s', k))) AS pressure_512kb_parity
 FROM generate_series(1, 120) k;
+SELECT coalesce(sum(total_bytes), 0) <= 512 * 1024 * 5 / 2 AS pressure_512kb_cache_bounded
+FROM pg_backend_memory_contexts
+WHERE name LIKE 'sift cache%';
 
 SET sift.backend_cache_kb = 0;
 SELECT bool_and(check_parity(format(
@@ -141,5 +191,6 @@ SELECT
 SELECT count(*) = 0 AS check_heapallindexed_clean
 FROM sift.check('facts_col'::regclass, heapallindexed => true);
 
-DROP FUNCTION check_parity(text), explain_checks(text);
+DROP FUNCTION check_parity(text), explain_checks(text), cold_subchunk_checks();
 DROP TABLE facts, entity_groups;
+DROP EXTENSION pg_sift_test, pg_sift;
