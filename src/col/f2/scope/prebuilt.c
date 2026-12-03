@@ -64,8 +64,10 @@ typedef struct FlipSpan
 typedef struct FastFlipCtx
 {
 	const ScopeChunkReader *r;
-	const char *prefix;
-	uint64		prefix_len;
+	const char *meta;			/* bytes [0, meta_len) of the section */
+	uint64		meta_len;
+	const char *hot;			/* then the packed hot header, kept apart so that neither passes MaxAllocSize */
+	uint64		hot_len;
 	const FlipSpan *spans;
 	int			nspans;
 	int			cur;
@@ -106,11 +108,12 @@ fast_flip_fill(void *arg, uint64 off, uint64 len, char *out)
 
 	while (len > 0)
 	{
-		if (off < ctx->prefix_len)
+		if (off < ctx->meta_len + ctx->hot_len)
 		{
-			uint64		take = Min(len, ctx->prefix_len - off);
+			const bool	in_meta = off < ctx->meta_len;
+			const uint64 take = Min(len, (in_meta ? ctx->meta_len : ctx->meta_len + ctx->hot_len) - off);
 
-			memcpy(out, ctx->prefix + off, (Size) take);
+			memcpy(out, in_meta ? ctx->meta + off : ctx->hot + (off - ctx->meta_len), (Size) take);
 			off += take;
 			out += take;
 			len -= take;
@@ -578,7 +581,7 @@ fast_flip_write(Relation rel, int ord, const SiftScopeMeta *old, const SiftScope
 	chunks_off = sizeof(cth) + (uint64) nspans * sizeof(ScopePlaneSpan);
 	meta_end = chunks_off + (uint64) cth.nchunks * sizeof(ScopeKeyRangeChunk) +
 		4 * sizeof(uint64) + sizeof(int) + 6 * sizeof(uint64);
-	if (meta_end > UINT32_MAX)
+	if (meta_end >= MaxAllocSize)
 	{
 		pfree(hot_hdr_lz4.data);
 		return false;
@@ -629,10 +632,9 @@ fast_flip_write(Relation rel, int ord, const SiftScopeMeta *old, const SiftScope
 	appendBinaryStringInfo(&prefix, (const char *) &r->dict_start, (int) sizeof(r->dict_start));
 	appendBinaryStringInfo(&prefix, (const char *) &dict_off, (int) sizeof(dict_off));
 	appendBinaryStringInfo(&prefix, (const char *) &dict_len, (int) sizeof(dict_len));
-	appendBinaryStringInfo(&prefix, hot_hdr_lz4.data, hot_hdr_lz4.len);
-	SIFT_INVARIANT((uint64) prefix.len == meta_end + (uint64) hot_hdr_lz4.len, "scope fast_flip: prefix size mismatch");
+	SIFT_INVARIANT((uint64) prefix.len == meta_end, "scope fast_flip: prefix size mismatch");
 
-	ctx = (FastFlipCtx) {.r = r,.prefix = prefix.data,.prefix_len = (uint64) prefix.len,.spans = spans,.nspans = nflip,.cur = 0};
+	ctx = (FastFlipCtx) {.r = r,.meta = prefix.data,.meta_len = meta_end,.hot = hot_hdr_lz4.data,.hot_len = (uint64) hot_hdr_lz4.len,.spans = spans,.nspans = nflip};
 	sec.len = pos;
 	sec.fill = fast_flip_fill;
 	sec.fill_arg = &ctx;

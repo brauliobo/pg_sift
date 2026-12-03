@@ -591,7 +591,7 @@ test_route_dedup_and_guard(void)
 }
 
 /* ---------------------------------------------------------------------------
- * Test 4b: Incremental O(retired) EM maintenance + all-NULL-time guard
+ * Test 4b: Incremental O(retired) EM maintenance keeps the rows of NULL time
  * ------------------------------------------------------------------------- */
 static void
 test_em_incremental_and_null_time(void)
@@ -611,7 +611,7 @@ test_em_incremental_and_null_time(void)
 	/* 4 parts x 2 granules = 8 granules:
 	 *   Part 1 (g 0..1): entities 1, 2 (untouched)
 	 *   Part 2 (g 2..3): entities 3, 4 (untouched)
-	 *   Part 3 (g 4..5): entity 5 (ALL-NULL time!), entity 6 (mo0)
+	 *   Part 3 (g 4..5): entity 5 (every other row without a time, the rest mo0), entity 6 (mo0)
 	 *   Part 4 (g 6..7): entity 5 (mo0) + entity 6 (mo0) + entity 7 (mo0) -> retired! */
 	const int64 ent_for_g[8] = {1, 2, 3, 4, 5, 6, 5, 6};
 
@@ -624,7 +624,7 @@ test_em_incremental_and_null_time(void)
 		{
 			gr->entities[r] = (g == 7 && r >= 64) ? 7 : ent_for_g[g];
 			gr->event_dates[r] = t0 + (r % 20) * W_DAY_USEC;
-			gr->time_null[r] = (g == 4) ? 1 : 0; /* g4: all-NULL timestamps for entity 5 */
+			gr->time_null[r] = g == 4 && r % 2 == 0;
 			gr->metrics[r] = (int64) (g + 1);
 		}
 	}
@@ -668,9 +668,14 @@ test_em_incremental_and_null_time(void)
 			SIFT_CHECK(c.row_count == 128 && c.leaf[0].sum == (SiftCI128) 128 * e);
 			sift_scube_free(&c);
 		}
-		/* Entity 5: only all-NULL-time granule g4 remains -> MUST NOT inject bogus SIFT_SCOPE_NO_MONTH! */
-		SIFT_CHECKF(!sift_scope_entity_month_cube(&m2, 5, SIFT_SCOPE_NO_MONTH, SIFT_SCOPE_NO_MONTH, true, false, w.shape, &c),
-					"all-NULL-time granule with has_time=true injected bogus SIFT_SCOPE_NO_MONTH entry");
+		/* Entity 5: only g4 remains, its 64 rows of NULL time under SIFT_SCOPE_NO_MONTH beside its 64 rows of mo0 */
+		SIFT_CHECK(sift_scope_entity_month_cube(&m2, 5, SIFT_SCOPE_NO_MONTH, SIFT_SCOPE_NO_MONTH, true, false, w.shape, &c));
+		SIFT_CHECKF(c.row_count == 128 && c.leaf[0].sum == 640, "entity 5 EM rows=%llu sum=%lld expected 128/640",
+					(unsigned long long) c.row_count, (long long) c.leaf[0].sum);
+		sift_scube_free(&c);
+		SIFT_CHECK(sift_scope_entity_month_cube(&m2, 5, mo0, mo0, true, false, w.shape, &c));
+		SIFT_CHECKF(c.row_count == 64, "entity 5 mo0 rows=%llu expected 64", (unsigned long long) c.row_count);
+		sift_scube_free(&c);
 		/* Entity 6: Part 3 (g5: 128 * 6 = 768) + Part 5 (64 * 10 = 640) = 1408 */
 		SIFT_CHECK(sift_scope_entity_month_cube(&m2, 6, mo0, mo0, true, false, w.shape, &c));
 		SIFT_CHECKF(c.row_count == 192 && c.leaf[0].sum == 1408, "entity 6 EM sum=%lld expected 1408", (long long) c.leaf[0].sum);

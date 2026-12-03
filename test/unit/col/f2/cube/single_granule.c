@@ -2,6 +2,8 @@
  * test/unit/col/f2/cube/single_granule.c - the build of a scope summary (col/f2/cube/build.c, build_end.c) over keys of one granule:
  *   - a pure granule of one member whose rows have a NULL time beside set ones keeps all its rows in the entity months of the member (what a pair edit reads)
  *   - a key of one granule whose excluded rows (SIFT_SMETA_DUAL_EXCL) fall in months its live rows do not stores a month map that names those months
+ *   - such a key of an object written before it stored that map (col/f2/cube/topk.c) still names those months, and keeps them where a merge joins it
+ *     (col/f2/cube/join.c, join_monthmap)
  */
 #define SIFT_S49_STANDALONE 1
 
@@ -51,14 +53,15 @@ typedef struct Gran
 typedef struct World
 {
 	SiftScopeShape shape;
-	Gran		g[2];
+	Gran		g[3];
+	uint32		base;
 	uint32		ng;
 } World;
 
 static void
 w_head(void *arg, uint32 gidx, SiftScopeGranHead *h)
 {
-	const Gran *g = &((World *) arg)->g[gidx];
+	const Gran *g = &((World *) arg)->g[((World *) arg)->base + gidx];
 
 	memset(h, 0, sizeof(*h));
 	h->nrows = g->n;
@@ -82,7 +85,7 @@ w_head(void *arg, uint32 gidx, SiftScopeGranHead *h)
 static void
 w_rows(void *arg, uint32 gidx, SiftScopeRows *r, const SiftScopeDictMap **map)
 {
-	const Gran *g = &((World *) arg)->g[gidx];
+	const Gran *g = &((World *) arg)->g[((World *) arg)->base + gidx];
 	const bool	want_filter = r->want_filter;
 
 	memset(r, 0, sizeof(*r));
@@ -125,7 +128,7 @@ w_cube(void *arg, uint32 gidx, SiftScopeGranCube *c)
 static uint32
 w_tail(void *arg, uint32 gidx, uint32 ring, uint32 max, SiftScopeTail *out)
 {
-	const Gran *g = &((World *) arg)->g[gidx];
+	const Gran *g = &((World *) arg)->g[((World *) arg)->base + gidx];
 	uint32		n = 0;
 
 	for (uint32 i = 0; ring == 0 && i < g->n && n < max; i++)
@@ -148,20 +151,74 @@ fill(Gran *g, int64 member, uint32 n, uint32 null_every, uint32 excl_from)
 	}
 }
 
-static void
-build(World *w, uint32 flags, StringInfo raw)
+static SiftScopePairMap *
+pair_map(void)
 {
 	SiftScopeMemberKey pairs[2] = {{1, 1}, {2, 2}};
-	SiftScopePairMap *pm = sift_spm_build(pairs, lengthof(pairs), false);
-	SiftScopeBuildSpec spec = {.shape = w->shape,.member_leaf = 0,.time_leaf = 1,.ntopk_rings = 1,.flags = flags,.meta_epoch = 1,.null_filter_leaf = 2};
+
+	return sift_spm_build(pairs, lengthof(pairs), false);
+}
+
+static SiftScopeBuildSpec
+spec_of(const World *w, uint32 flags)
+{
+	return (SiftScopeBuildSpec) {.shape = w->shape,.member_leaf = 0,.time_leaf = 1,.ntopk_rings = 1,.flags = flags,.meta_epoch = 1,.null_filter_leaf = 2};
+}
+
+/* The object of part gen over granules [base, base + n) of w */
+static void
+build_part(World *w, uint32 flags, uint64 gen, uint32 base, uint32 n, StringInfo raw)
+{
+	SiftScopePairMap *pm = pair_map();
+	SiftScopeBuildSpec spec = spec_of(w, flags);
 	SiftScopeGranSource src = {w, w_head, w_cube, w_tail, w_rows};
 	SiftScopeBuild *b = sift_scope_build_begin(&spec, pm);
 
+	w->base = base;
 	initStringInfo(raw);
-	sift_scope_build_add_part(b, 1, w->ng);
+	sift_scope_build_add_part(b, gen, n);
 	sift_scope_build_pass2(b, &src);
 	sift_scope_build_end(b, raw, NULL);
+	w->base = 0;
 	sift_spm_free(pm);
+}
+
+static void
+build(World *w, uint32 flags, StringInfo raw)
+{
+	build_part(w, flags, 1, 0, w->ng, raw);
+}
+
+/* The object as a build before sift_mmap_stored wrote it: key stores no month map */
+static void
+drop_stored_map(StringInfo raw, int64 key)
+{
+	SiftScopeMeta m;
+	SiftScopeL2Root buf;
+	const SiftScopeL2Root *r;
+	char	   *at;
+
+	SIFT_CHECK(sift_scope_meta_open(&m, raw->data, raw->len));
+	r = sift_scope_l2_find(&m, key, &buf);
+	SIFT_CHECK(r != NULL && (r->flags & SIFT_L2_HAS_MONTHMAP));
+	at = memmem(raw->data, raw->len, r, sizeof(*r));
+	SIFT_CHECK(at != NULL && memmem(at + 1, raw->len - (at + 1 - raw->data), r, sizeof(*r)) == NULL);
+	buf = *r;
+	buf.flags &= ~SIFT_L2_HAS_MONTHMAP;
+	memcpy(at, &buf, sizeof(buf));
+	sift_scope_meta_close(&m);
+}
+
+static void
+check_months(const SiftScopeMeta *m, int64 key, uint32 nmonths, uint32 jul_granule, const char *what)
+{
+	SiftScopeL2Root buf;
+	const SiftScopeL2Root *r = sift_scope_l2_find(m, key, &buf);
+	uint32		g[4];
+
+	SIFT_CHECK(r != NULL);
+	SIFT_CHECKF(sift_scope_monthmap_nmonths(m, r) == nmonths, "%s: %u months", what, sift_scope_monthmap_nmonths(m, r));
+	SIFT_CHECKF(sift_scope_monthmap_granules(m, r, JUL_2025, g, lengthof(g)) == 1 && g[0] == jul_granule, "%s: July in granule %u", what, jul_granule);
 }
 
 /* Member 1 alone in granule 0, a third of its rows without a time: its entity months hold all 90 rows */
@@ -212,10 +269,55 @@ excluded_months_in_single_granule_map(void)
 	pfree(raw.data);
 }
 
+/*
+ * Key 1 of a legacy object (no stored map; live rows in January, excluded rows in July, in its one granule 0) names July; a merge with an object of one
+ * more granule of key 1 joins its map, July still in granule 0
+ */
+static void
+legacy_single_granule_map_joins_excluded_months(void)
+{
+	const uint32 flags = SIFT_SMETA_DUAL_EXCL;
+	World		w = {.shape = {.nmeas = 1},.ng = 3};
+	SiftScopePairMap *pm = pair_map();
+	SiftScopeBuildSpec spec = spec_of(&w, flags);
+	SiftScopePartMapEntry parts[2] = {{1, 0, 2}, {2, 2, 1}};
+	StringInfoData legacy,
+				more,
+				out;
+	SiftScopeMeta ml,
+				mm,
+				m;
+	SiftScopeMergeSrc src[2];
+
+	fill(&w.g[0], 1, 60, 0, 40);
+	fill(&w.g[1], 2, 40, 0, UINT32_MAX);
+	fill(&w.g[2], 1, 30, 0, UINT32_MAX);
+	build_part(&w, flags, 1, 0, 2, &legacy);
+	build_part(&w, flags, 2, 2, 1, &more);
+	drop_stored_map(&legacy, 1);
+	SIFT_CHECK(sift_scope_meta_open(&ml, legacy.data, legacy.len));
+	SIFT_CHECK(sift_scope_meta_open(&mm, more.data, more.len));
+	check_months(&ml, 1, 2, 0, "legacy key 1");
+	src[0] = (SiftScopeMergeSrc) {&ml, 0};
+	src[1] = (SiftScopeMergeSrc) {&mm, 2};
+	initStringInfo(&out);
+	sift_scope_merge(&(SiftScopeMergeJob) {.spec = &spec,.pm = pm,.parts = parts,.nparts = 2,.src = src,.nsrc = 2}, &out);
+	SIFT_CHECK(sift_scope_meta_open(&m, out.data, out.len));
+	check_months(&m, 1, 2, 0, "joined key 1");
+	sift_scope_meta_close(&m);
+	sift_scope_meta_close(&mm);
+	sift_scope_meta_close(&ml);
+	pfree(out.data);
+	pfree(more.data);
+	pfree(legacy.data);
+	sift_spm_free(pm);
+}
+
 int
 main(void)
 {
 	entity_months_keep_null_time();
 	excluded_months_in_single_granule_map();
+	legacy_single_granule_map_joins_excluded_months();
 	return sift_check_summary();
 }

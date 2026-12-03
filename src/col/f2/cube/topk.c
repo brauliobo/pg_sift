@@ -335,14 +335,59 @@ sift_mmap_write(SiftMonthMapAcc *a, uint32 ngranules, const uint32 *remap, Strin
 	wire_pad8(out);
 }
 
-/* A key of one granule stores no map: its month cells (month_id ascending, in the level-1 section) are the months of that granule */
-static uint32
-monthmap_cells(const SiftScopeMeta *m, const SiftScopeL2Root *r)
+/* A key of one granule may store no map: its granule 0 holds every month the key has */
+static bool
+monthmap_implicit(const SiftScopeMeta *m, const SiftScopeL2Root *r)
 {
-	if ((r->flags & SIFT_L2_HAS_MONTHMAP) || !(r->flags & SIFT_L2_HAS_MONTHS) || r->l1_count != 1 || sift_scope_node_at(m, r->l1_first, &(SiftScopeL1Node) {0})->nrefs != 1 ||
-		sift_scope_l2_month_dir_off(r) + (uint64) r->nmonths * sizeof(SiftScopeMonthCell) > m->l2.len)
+	return !(r->flags & SIFT_L2_HAS_MONTHMAP) && r->l1_count == 1 && sift_scope_node_at(m, r->l1_first, &(SiftScopeL1Node) {0})->nrefs == 1;
+}
+
+/*
+ * The months of a key with an implicit map, descending as stored buckets are: its level-2 month cells and the months of its excluded rows, which a
+ * summary written before excluded-only months went into a stored map (sift_mmap_stored) does not hold in its cells
+ */
+static uint32
+monthmap_implicit_months(const SiftScopeMeta *m, const SiftScopeL2Root *r, int32 **out)
+{
+	const bool	cells = (r->flags & SIFT_L2_HAS_MONTHS) && sift_scope_l2_month_dir_off(r) + (uint64) r->nmonths * sizeof(SiftScopeMonthCell) <= m->l2.len;
+	const uint32 nc = cells ? r->nmonths : 0;
+	const uint32 ord = sift_scope_root_ordinal(m, r);
+	int32	   *excl = NULL;
+	const uint32 ne = ord == UINT32_MAX ? 0 : sift_scope_excl_months(m, ord, &excl);
+	int32	   *mo = palloc(sizeof(int32) * Max(nc + ne, 1));
+	uint32		i = nc,
+				j = ne,
+				n = 0;
+
+	while (i > 0 || j > 0)
+	{
+		SiftScopeMonthCell c = {.month_id = PG_INT32_MIN};
+		int32		next;
+
+		if (i > 0)
+			sift_scope_bytes_read(&m->l2, sift_scope_l2_month_dir_off(r) + (uint64) (i - 1) * sizeof(c), sizeof(c), &c);
+		next = j > 0 && (i == 0 || excl[j - 1] > c.month_id) ? excl[j - 1] : c.month_id;
+		i -= i > 0 && c.month_id == next;
+		j -= j > 0 && excl[j - 1] == next;
+		mo[n++] = next;
+	}
+	if (excl != NULL)
+		pfree(excl);
+	*out = mo;
+	return n;
+}
+
+static uint32
+monthmap_implicit_count(const SiftScopeMeta *m, const SiftScopeL2Root *r)
+{
+	int32	   *mo;
+	uint32		n;
+
+	if (!monthmap_implicit(m, r))
 		return 0;
-	return r->nmonths;
+	n = monthmap_implicit_months(m, r, &mo);
+	pfree(mo);
+	return n;
 }
 
 uint32
@@ -355,7 +400,7 @@ sift_scope_monthmap_nmonths(const SiftScopeMeta *m, const SiftScopeL2Root *r)
 		sift_scope_bytes_read(&m->monthmap, sift_scope_monthmap_offset(m, r), sizeof(h), &h);
 		return h.nmonths;
 	}
-	return monthmap_cells(m, r);
+	return monthmap_implicit_count(m, r);
 }
 
 uint32
@@ -368,28 +413,26 @@ sift_scope_monthmap_ngranules(const SiftScopeMeta *m, const SiftScopeL2Root *r)
 		sift_scope_bytes_read(&m->monthmap, sift_scope_monthmap_offset(m, r), sizeof(h), &h);
 		return h.ngranules;
 	}
-	return monthmap_cells(m, r) > 0;
+	return monthmap_implicit_count(m, r) > 0;
 }
 
 uint32
 sift_scope_monthmap_buckets(const SiftScopeMeta *m, const SiftScopeL2Root *r, SiftScopeMonthBucket *out, uint32 max)
 {
-	uint32		n = Min(sift_scope_monthmap_nmonths(m, r), max),
-				ncells = monthmap_cells(m, r);
+	int32	   *mo;
+	uint32		n;
 
-	if (ncells == 0)
+	if (!monthmap_implicit(m, r))
 	{
+		n = Min(sift_scope_monthmap_nmonths(m, r), max);
 		if (n > 0)
 			sift_scope_bytes_read(&m->monthmap, sift_scope_monthmap_offset(m, r) + sizeof(SiftScopeMonthMapHeader), n * sizeof(*out), out);
 		return n;
 	}
+	n = Min(monthmap_implicit_months(m, r, &mo), max);
 	for (uint32 i = 0; i < n; i++)
-	{
-		SiftScopeMonthCell c;
-
-		sift_scope_bytes_read(&m->l2, sift_scope_l2_month_dir_off(r) + (uint64) (ncells - 1 - i) * sizeof(c), sizeof(c), &c);
-		out[i] = (SiftScopeMonthBucket) {c.month_id, SIFT_MMAP_LIST16, 1, 0};
-	}
+		out[i] = (SiftScopeMonthBucket) {mo[i], SIFT_MMAP_LIST16, 1, 0};
+	pfree(mo);
 	return n;
 }
 
@@ -449,7 +492,7 @@ sift_scope_monthmap_bucket_granules(const SiftScopeMeta *m, const SiftScopeL2Roo
 
 	if (max == 0)
 		return 0;
-	if (monthmap_cells(m, r) > 0)
+	if (monthmap_implicit(m, r))
 	{
 		out[0] = 0;
 		return 1;
@@ -466,28 +509,20 @@ sift_scope_monthmap_granules(const SiftScopeMeta *m, const SiftScopeL2Root *r, i
 	SiftScopeMonthMapHeader h;
 	uint64		base = sift_scope_monthmap_offset(m, r);
 	uint32		lo = 0,
-				hi,
-				ncells = monthmap_cells(m, r);
+				hi;
 
-	if (ncells > 0)
+	if (monthmap_implicit(m, r))
 	{
-		for (hi = ncells; max > 0 && lo < hi;)
-		{
-			uint32		mid = lo + (hi - lo) / 2;
-			SiftScopeMonthCell c;
+		int32	   *mo;
+		uint32		n = monthmap_implicit_months(m, r, &mo),
+					found = 0;
 
-			sift_scope_bytes_read(&m->l2, sift_scope_l2_month_dir_off(r) + (uint64) mid * sizeof(c), sizeof(c), &c);
-			if (c.month_id == month)
-			{
-				out[0] = 0;
-				return 1;
-			}
-			if (c.month_id < month)
-				lo = mid + 1;
-			else
-				hi = mid;
-		}
-		return 0;
+		for (uint32 i = 0; i < n && max > 0 && found == 0; i++)
+			found = mo[i] == month;
+		pfree(mo);
+		if (found)
+			out[0] = 0;
+		return found;
 	}
 	if (!(r->flags & SIFT_L2_HAS_MONTHMAP))
 		return 0;

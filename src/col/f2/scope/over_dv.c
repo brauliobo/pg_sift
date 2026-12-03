@@ -93,6 +93,7 @@ gone_granules(SiftF2ScopeParts *p, struct GoneGranule **out, uint32 *ngran, uint
 		{
 			const SiftDv *dv;
 			const SiftGranuleDesc *dir = sift_f2s_slot_gdir(p, s);
+			const bool	any_excl = sift_f2s_slot_excl(p, s);
 			int			d = 0;
 
 			(void) sift_f2s_slot_dv(p, s, 0);
@@ -106,7 +107,7 @@ gone_granules(SiftF2ScopeParts *p, struct GoneGranule **out, uint32 *ngran, uint
 				while (dv != NULL && d < dv->ndirty && dv->gran[d].granule_id < g)
 					d++;
 				has_dv = dv != NULL && d < dv->ndirty && dv->gran[d].granule_id == g;
-				if (!has_dv && s->excl_zones[g].nnull == dir[g].nrows)
+				if (!has_dv && (!any_excl || s->excl_zones[g].nnull == dir[g].nrows))
 					continue;
 				ok = collect_granule(p, s, g, &gran, ngran, &cap, max, total);
 			}
