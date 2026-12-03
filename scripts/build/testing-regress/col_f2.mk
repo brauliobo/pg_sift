@@ -63,6 +63,7 @@ TESTING_REGRESS += col/f2/mergejoin_mark
 TESTING_REGRESS += col/f2/meta_marks_suite
 TESTING_REGRESS += col/f2/mutation
 TESTING_REGRESS += col/f2/mvcc_churn
+TESTING_REGRESS += col/f2/nan_key_scan
 TESTING_REGRESS += col/f2/on63c_parity
 TESTING_REGRESS += col/f2/ordered_scan
 TESTING_REGRESS += col/f2/pack_many_partitions

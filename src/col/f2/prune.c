@@ -15,13 +15,17 @@
 #include "col/f2/marks.h"
 #include "col/f2/store/store.h"
 
-/* The integers the predicates on the lead key column allow, and whether they want the NULLs (which sort after every integer, or before when key_order says NULLS FIRST) or nothing else */
+/*
+ * The integers the predicates on the lead key column allow, and whether they want the NULLs (which sort after every integer, or before when key_order says NULLS FIRST) or nothing else.
+ * A numeric NaN is a NULL of the column (col/f2/store/schema.h), above every number: nan says the predicates keep it, so the integers come with the NULLs.
+ */
 typedef struct LeadRange
 {
 	int64		lo;
 	int64		hi;
 	bool		ints_only;
 	bool		null_only;
+	bool		nan;
 } LeadRange;
 
 static void
@@ -30,6 +34,12 @@ lead_empty(LeadRange *r)
 	r->lo = PG_INT64_MAX;
 	r->hi = PG_INT64_MIN;
 	r->ints_only = true;
+}
+
+static bool
+nan_passes(SiftColOp op)
+{
+	return op == SIFT_COLOP_GT || op == SIFT_COLOP_GE || op == SIFT_COLOP_NOTNULL;
 }
 
 static void
@@ -85,6 +95,7 @@ lead_narrow(LeadRange *r, const SiftColPred *p)
 			return;
 	}
 	r->ints_only = true;
+	r->nan &= nan_passes(p->op);
 }
 
 /* The bound that has the lead component alone: the integer or the NULL as the lead column is ordered (flags), or the least bound above all such */
@@ -110,6 +121,7 @@ static void
 range_of(const LeadRange *r, unsigned flags, SiftF2KeyRange *k)
 {
 	bool		desc = flags & SIFT_KEY_DESC,
+				nulls_first = flags & SIFT_KEY_NULLS_FIRST,
 				open_below = desc ? r->hi == PG_INT64_MAX : r->lo == PG_INT64_MIN;
 
 	*k = (SiftF2KeyRange) {.ilo = r->lo,.ihi = r->hi,.null_only = r->null_only};
@@ -120,8 +132,8 @@ range_of(const LeadRange *r, unsigned flags, SiftF2KeyRange *k)
 	}
 	else if (r->ints_only)
 	{
-		k->has_lo = ((flags & SIFT_KEY_NULLS_FIRST) || !open_below) && pack_prefix(desc ? r->hi : r->lo, false, false, flags, k->lo);
-		k->has_hi = pack_prefix(desc ? r->lo : r->hi, false, true, flags, k->hi);
+		k->has_lo = (nulls_first ? !r->nan : !open_below) && pack_prefix(desc ? r->hi : r->lo, false, false, flags, k->lo);
+		k->has_hi = (nulls_first || !r->nan) && pack_prefix(desc ? r->lo : r->hi, false, true, flags, k->hi);
 	}
 }
 
@@ -168,7 +180,7 @@ lead_in_values(const SiftColPred *in, const LeadRange *r, unsigned flags, int64 
 static bool
 key_ranges(const SiftF2Rel *f, const SiftColPred *preds, int npreds, SiftF2KeySet *ks)
 {
-	LeadRange	r = {.lo = PG_INT64_MIN,.hi = PG_INT64_MAX};
+	LeadRange	r = {.lo = PG_INT64_MIN,.hi = PG_INT64_MAX,.nan = f->nkey > 0 && f->hints[f->key_cols[0]] == SIFT_CHINT_NUM64};
 	int64		local[SIFT_F2_MAX_RANGES];
 	const SiftColPred *in;
 	int64	   *vals;
@@ -183,8 +195,10 @@ key_ranges(const SiftF2Rel *f, const SiftColPred *preds, int npreds, SiftF2KeySe
 	for (int i = 0; i < npreds; i++)
 		if (preds[i].col == f->key_cols[0])
 			lead_narrow(&r, &preds[i]);
-	if ((r.null_only && r.ints_only) || r.lo > r.hi)
+	if ((r.null_only && r.ints_only) || (r.lo > r.hi && !r.nan))
 		return false;
+	if (r.lo > r.hi)
+		r = (LeadRange) {.null_only = true};
 	range_of(&r, flags, &ks->hull);
 	in = lead_in_pred(f->key_cols[0], preds, npreds);
 	if (in == NULL)
