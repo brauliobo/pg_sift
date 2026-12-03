@@ -465,14 +465,14 @@ crash hpc
 node_start hpc || bail "restart after kill -9 failed"
 
 # Verify BM25 indexes with sift.verify(..., true) = ''
-v_col_bm25=$(psql_sess -c "SELECT coalesce(sift.verify('docs_bm25', true)::text, '');" 2>&1); v1_rc=$?
-v_col_kw=$(psql_sess -c "SELECT coalesce(sift.verify('docs_kw', true)::text, '');" 2>&1); v2_rc=$?
-v_tbl_bm25=$(psql_sess -c "SELECT coalesce(sift.verify('docs_tbl_bm25', true)::text, '');" 2>&1); v3_rc=$?
-v_tbl_kw=$(psql_sess -c "SELECT coalesce(sift.verify('docs_tbl_kw', true)::text, '');" 2>&1); v4_rc=$?
+v_col_bm25=$(psql_sess -c "SELECT coalesce(sift.verify('docs_bm25', true)::text, '');" 2>&1); rc_col_bm25=$?
+v_col_kw=$(psql_sess -c "SELECT coalesce(sift.verify('docs_kw', true)::text, '');" 2>&1); rc_col_kw=$?
+v_tbl_bm25=$(psql_sess -c "SELECT coalesce(sift.verify('docs_tbl_bm25', true)::text, '');" 2>&1); rc_tbl_bm25=$?
+v_tbl_kw=$(psql_sess -c "SELECT coalesce(sift.verify('docs_tbl_kw', true)::text, '');" 2>&1); rc_tbl_kw=$?
 check "Phase 2 post-crash: sift.verify(docs_bm25/docs_kw, true) = ''" \
-	test "$v1_rc" -eq 0 -a -z "$v_col_bm25" -a "$v2_rc" -eq 0 -a -z "$v_col_kw"
+	test "$rc_col_bm25" -eq 0 -a -z "$v_col_bm25" -a "$rc_col_kw" -eq 0 -a -z "$v_col_kw"
 check "Phase 2 post-crash: sift.verify(docs_tbl_bm25/docs_tbl_kw, true) = ''" \
-	test "$v3_rc" -eq 0 -a -z "$v_tbl_bm25" -a "$v4_rc" -eq 0 -a -z "$v_tbl_kw"
+	test "$rc_tbl_bm25" -eq 0 -a -z "$v_tbl_bm25" -a "$rc_tbl_kw" -eq 0 -a -z "$v_tbl_kw"
 
 # Verify Format 2.0 stores with sift.check(..., true) = 0
 chk_col=$(psql_sess -c "SELECT count(*) FROM sift.check('docs_col', true);")

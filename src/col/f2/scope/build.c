@@ -566,6 +566,48 @@ replaced_extents(Relation rel, const SiftManifestScopeRef *refs, int nrefs, int 
 	return release;
 }
 
+SiftManifestScopeRef *
+sift_f2s_expect_refs(Relation rel, int nscope)
+{
+	SiftColMetaPageData meta = sift_col_meta_read(rel);
+	int			n;
+	SiftManifestScopeRef *old = sift_manifest_read_scopes(rel, &meta, &n);
+	SiftManifestScopeRef *cur = palloc0(Max(nscope, 1) * sizeof(SiftManifestScopeRef));
+
+	for (int s = 0; s < nscope; s++)
+		cur[s].scope_ord = (uint16) s;
+	for (int i = 0; i < n; i++)
+		if (old[i].scope_ord < nscope)
+			cur[old[i].scope_ord] = old[i];
+	return cur;
+}
+
+static SiftExtent *
+refs_extents(Relation rel, const SiftManifestScopeRef *refs, int nrefs, int *nrel)
+{
+	SiftExtent *release = NULL;
+	int			cap = 0;
+
+	*nrel = 0;
+	for (int i = 0; i < nrefs; i++)
+	{
+		int			nb;
+		SiftExtent *ext;
+
+		if (!(refs[i].flags & SIFT_SCOPEREF_HELD))
+			continue;
+		ext = sift_part_blocks(sift_part_open(rel, refs[i].header_blk, refs[i].meta_gen, 0), &nb);
+		if (*nrel + nb > cap)
+		{
+			cap = Max(cap * 2, Max(8, *nrel + nb));
+			release = release ? repalloc(release, (Size) cap * sizeof(SiftExtent)) : palloc((Size) cap * sizeof(SiftExtent));
+		}
+		memcpy(release + *nrel, ext, (Size) nb * sizeof(SiftExtent));
+		*nrel += nb;
+	}
+	return release;
+}
+
 /* Publish the new summaries in scope order and release the blocks of the summaries (active or prebuilt) they replace in the same commit */
 void
 sift_f2s_commit_scopes(Relation rel, const SiftManifestRead *mr, SiftManifestScopeRef *refs, int nrefs)
@@ -580,6 +622,39 @@ sift_f2s_commit_scopes(Relation rel, const SiftManifestRead *mr, SiftManifestSco
 	sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = mr->entries[0].part_id,.key_lo = mr->entries[0].key_lo,.update_scopes = refs,.nupdate_scopes = nrefs,
 	.release = release,.nrelease = nrel});
 	unnamed.relNumber = InvalidRelFileNumber;
+}
+
+/* Compare-and-swap variant for concurrent scope refreshes: rejects stale summaries if another refresh committed first */
+bool
+sift_f2s_commit_scopes_cas(Relation rel, const SiftManifestRead *mr, SiftManifestScopeRef *refs,
+						   const SiftManifestScopeRef *expect, int nrefs)
+{
+	int			nrel = 0;
+	SiftExtent *release;
+	bool		applied = true;
+
+	if (nrefs == 0)
+		return true;
+	release = refs_extents(rel, expect, nrefs, &nrel);
+	SIFT_F2_GATE(SIFT_F2_GATE_SCOPE);
+	sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = mr->entries[0].part_id,.key_lo = mr->entries[0].key_lo,
+		.update_scopes = refs,.nupdate_scopes = nrefs,
+		.expect_scopes = expect,.scope_applied = &applied,
+		.release = release,.nrelease = nrel});
+	if (!applied)
+	{
+		int			nmade = 0;
+		SiftExtent *made = refs_extents(rel, refs, nrefs, &nmade);
+
+		if (nmade > 0)
+			sift_fsm_release(rel, made, nmade, InvalidFullTransactionId);
+		if (made != NULL)
+			pfree(made);
+	}
+	if (release != NULL)
+		pfree(release);
+	unnamed.relNumber = InvalidRelFileNumber;
+	return applied;
 }
 
 /* Every supported scope summarized by one, published under flags in one commit */

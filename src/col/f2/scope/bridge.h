@@ -44,7 +44,7 @@ typedef struct SiftBridgeUnnamed
 /* Look up a retired part_gen for rel; briefly waits if compaction is mid-commit */
 extern bool sift_f2s_bridge_lookup(Relation rel, uint64 old_gen, SiftPartDesc *out_desc,
 								   uint64 *out_part_id, SiftPartDesc *out_old_parts, uint32 *out_nold,
-								   uint64 *out_new_gens, uint32 *out_nnew);
+								   uint64 *out_new_gens, uint64 *out_new_dv_sigs, uint32 *out_nnew);
 
 /* Per-query backend-local skip set for replacement part_gens and bridged unnamed inputs (auto-freed on MemoryContext reset/delete) */
 extern void sift_f2s_bridge_mark_replacements(const void *owner, MemoryContext cx, const uint64 *new_gens, uint32 nnew);
