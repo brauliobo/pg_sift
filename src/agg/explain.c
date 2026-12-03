@@ -900,8 +900,14 @@ sift_agg_explain_parts(const SiftAggSpec *spec, ExplainState *es)
 }
 
 void
-sift_agg_explain_proj(const SiftProjResult *proj, ExplainState *es)
+sift_agg_explain_proj(const SiftAggSpec *spec, const SiftProjResult *proj, ExplainState *es)
 {
+	if (!es->analyze)
+	{
+		if (spec->proj != NULL)
+			ExplainPropertyText("Projection", spec->proj, es);
+		return;
+	}
 	if (!proj->used)
 		return;
 	ExplainPropertyText("Projection", proj->name, es);

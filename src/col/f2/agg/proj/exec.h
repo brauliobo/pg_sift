@@ -23,4 +23,7 @@ extern bool sift_agg_proj_serve_table(const SiftAggSpec *spec, Relation rel, Sca
 /* The next group as the Datums of the keys then the aggregates; false after the last */
 extern bool sift_agg_proj_next(SiftProjResult *r, Datum *values, bool *isnull);
 
+/* Planner-time read-only SIFT_PROJ_AGG match and size estimate for costing and inline EXPLAIN */
+extern bool sift_agg_proj_plan_agg(Oid relid, bool is_table, const SiftAggSpec *spec, SiftProjPlanEst *out);
+
 #endif							/* SIFT_COL_F2_AGG_PROJ_EXEC_H */

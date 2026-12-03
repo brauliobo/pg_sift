@@ -11,6 +11,7 @@
 #include "col/f2/gbuf/gbuf.h"
 #include "col/f2/proj/overlay.h"
 #include "col/f2/l0/stage.h"
+#include "col/f2/slab_view.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "access/xlog.h"
 
@@ -98,36 +99,24 @@ pin_version(SiftAggProjCtx *c)
 	return false;
 }
 
-/* A sift_table's slabs are written out as parts before the plan is pinned (a standby cannot, and reads the relation); a sift_col scan reads its slabs where they are */
 static bool
-settle_slabs(const SiftAggProjHost *h)
-{
-	if (h->heap != NULL)
-		return true;
-	if (RecoveryInProgress())
-	{
-		const SiftPlanSnapshot *p = sift_plan_cache_get(h->rel, CurrentMemoryContext);
-
-		for (int i = 0; i < p->npartitions; i++)
-			if (p->partitions[i].l0_slab_blk != InvalidBlockNumber)
-				return false;
-		return true;
-	}
-	(void) sift_f2_view(h->rel, h->store, CurrentMemoryContext);
-	return true;
-}
-
-bool
-sift_agg_proj_ctx_open(SiftAggProjCtx *c, const SiftAggProjHost *h, SiftProjKind kind)
+ctx_open(SiftAggProjCtx *c, const SiftAggProjHost *h, SiftProjKind kind, bool flush)
 {
 	SiftProjDef *defs;
 	int			ndefs;
 
 	*c = (SiftAggProjCtx) {.h = h};
-	if (!RecoveryInProgress() && sift_stage_has_pending(h->rel))
+	if (flush && !RecoveryInProgress() && sift_stage_has_pending(h->rel))
 		sift_stage_flush(h->rel);
-	if (!settle_slabs(h) || !pin_version(c))
+	if (!pin_version(c))
 		return false;
+	/*
+	 * A sift_table scan reads its unsealed L0 micro-slabs as in-memory parts
+	 * via sift_f2_slab_view; attach them to the pinned plan so rest_of_table
+	 * never drops unsealed slab rows (works on hot standbys too).
+	 */
+	if (flush && h->heap == NULL)
+		c->plan = sift_f2_slab_view(h->rel, h->store, c->plan, CurrentMemoryContext);
 	c->cols = sift_proj_columns_of_store(h->rel, h->store);
 	defs = sift_proj_defs_load(h->rel, &c->cols, &ndefs);
 	c->base = sift_agg_host_base(h, c->plan, kind);
@@ -135,6 +124,18 @@ sift_agg_proj_ctx_open(SiftAggProjCtx *c, const SiftAggProjHost *h, SiftProjKind
 		return false;
 	c->nsrc = sources(c, defs, ndefs, kind, &c->src);
 	return c->nsrc > 0;
+}
+
+bool
+sift_agg_proj_ctx_open(SiftAggProjCtx *c, const SiftAggProjHost *h, SiftProjKind kind)
+{
+	return ctx_open(c, h, kind, true);
+}
+
+bool
+sift_agg_proj_ctx_open_ro(SiftAggProjCtx *c, const SiftAggProjHost *h, SiftProjKind kind)
+{
+	return ctx_open(c, h, kind, false);
 }
 
 /* The key_order of the relation as a sort spec: what its own parts give the statement for nothing, so that a projection is chosen only when it gives more */

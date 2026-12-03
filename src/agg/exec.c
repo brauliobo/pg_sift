@@ -826,7 +826,7 @@ agg_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	if (es->analyze && ((st->spec->ext != NULL && st->spec->ext->unnest) || st->spec->jmembers != NIL || st->stats.heap_reread_rows > 0))
 		ExplainPropertyUInteger("Rows Reread From Heap", NULL, st->stats.heap_reread_rows, es);
 	sift_agg_fuse_explain(&st->arm, es);
-	sift_agg_explain_proj(&st->proj, es);
+	sift_agg_explain_proj(st->spec, &st->proj, es);
 	if (st->group != NULL)
 	{
 		ex.group_mode = sift_agg_group_mode(st->group);
