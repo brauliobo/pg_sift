@@ -15,6 +15,8 @@
 #include "core/memtrack.h"
 #include "core/par/pool.h"
 
+#define SIFT_SCOPE_PACK_WINDOW_MAX	((Size) 64 << 20)
+
 /* A sub-chunk as a thread left it: its compressed bytes are in its slot when clen is not 0 */
 typedef struct PackedSub
 {
@@ -138,7 +140,9 @@ pack_subs_core(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len, co
 						errhint("Use fewer keys per member or cluster the scope.")));
 	nsub = (uint32) nsub64;
 	nthreads = pack_threads(nsub);
-	per_window = (uint32) Max((Size) nthreads, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 8) / (2 * SIFT_SCOPE_CHUNK_BYTES + cap));
+	per_window = (uint32) Max((Size) nthreads,
+							  Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 8), SIFT_SCOPE_PACK_WINDOW_MAX) /
+							  (2 * SIFT_SCOPE_CHUNK_BYTES + cap));
 	wsubs = Min(Max(nsub, 1), per_window);
 	index = palloc0((Size) Max(nsub, 1) * sizeof(ScopeSubChunk));
 	/* check-memory: allow one window of sub-chunks, bounded by an eighth of the maintenance memory */

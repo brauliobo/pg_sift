@@ -554,6 +554,14 @@ void
 sift_scope_ctree_pack(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 					  ScopeChunkReader *old_ctree, const bool *chunk_dirty)
 {
+	sift_scope_ctree_pack_ex(raw_obj, out, old_ctree, chunk_dirty, SIFT_SCOPE_CHUNK_MAX_RAW);
+}
+
+void
+sift_scope_ctree_pack_ex(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
+						 ScopeChunkReader *old_ctree, const bool *chunk_dirty,
+						 uint64 chunk_max_raw)
+{
 	SiftScopeTrailer tr;
 	SiftScopeSecEntry dir[SIFT_SCOPE_SECTIONS_CAP];
 	SiftScopeMetaHeader mh = {0};
@@ -684,8 +692,8 @@ sift_scope_ctree_pack(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 		old_ctree->rawlen > 0 && raw_obj->len >= old_ctree->rawlen / 2 && raw_obj->len <= old_ctree->rawlen * 2)
 		target = old_ctree->hdr.nchunks;
 
-	nhot_segs = sift_scope_partition_stream(&kl, dir, tr.nsec, cold_end, hot_hdr_start, target, hot_segs);
-	ncold_segs = sift_scope_partition_stream(&kl, dir, tr.nsec, 0, cold_end, target, cold_segs);
+	nhot_segs = sift_scope_partition_stream_ex(&kl, dir, tr.nsec, cold_end, hot_hdr_start, target, chunk_max_raw, hot_segs);
+	ncold_segs = sift_scope_partition_stream_ex(&kl, dir, tr.nsec, 0, cold_end, target, chunk_max_raw, cold_segs);
 	nchunks = Max(1, Max(nhot_segs, ncold_segs));
 	chunks = palloc0(nchunks * sizeof(*chunks));
 

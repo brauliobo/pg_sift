@@ -19,6 +19,7 @@
 #define SIFT_SCOPE_CTREE_VER		4
 #define SIFT_SCOPE_CTREE_MAX_CHUNKS	128
 #define SIFT_SCOPE_CHUNK_BYTES		(64U * 1024)
+#define SIFT_SCOPE_CHUNK_MAX_RAW	(UINT64CONST(2) << 30)	/* 2 GiB raw cap per chunk (< UINT32_MAX packed even if incompressible) */
 #define SIFT_SCOPE_COMPACT_BYTES	(2U * SIFT_SCOPE_CHUNK_BYTES)
 #define SIFT_SCOPE_SUB_LRU_SLOTS	24
 #define SIFT_SCOPE_IDX_WIN_SLOTS	8
@@ -102,6 +103,9 @@ typedef struct ScopeChunkReader ScopeChunkReader;
 /* Pack flat v2 object bytes/BufFile into chunked Hot/Cold SEC_SCOPE_HDR stream */
 extern void sift_scope_ctree_pack(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 								  ScopeChunkReader *old_ctree, const bool *chunk_dirty);
+extern void sift_scope_ctree_pack_ex(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
+									 ScopeChunkReader *old_ctree, const bool *chunk_dirty,
+									 uint64 chunk_max_raw);
 
 /* Open chunked Hot/Cold SEC_SCOPE_HDR part into SiftScopeMeta (with hot_cache LRU) */
 extern bool sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint32 flags);
@@ -211,6 +215,9 @@ extern bool sift_scope_read_footer_meta(const SiftScopeSection *obj, const SiftS
 										uint32 *nrec, uint64 *recs_off, uint64 *pool_len, bool *off64);
 extern uint16 sift_scope_partition_stream(const ScopeKeyLayout *kl, const SiftScopeSecEntry *dir, uint32 nsec,
 										  uint64 stream_start, uint64 stream_end, uint16 target, ScopeStreamSeg *segs);
+extern uint16 sift_scope_partition_stream_ex(const ScopeKeyLayout *kl, const SiftScopeSecEntry *dir, uint32 nsec,
+											 uint64 stream_start, uint64 stream_end, uint16 target,
+											 uint64 max_raw, ScopeStreamSeg *segs);
 
 #ifdef SIFT_TESTING
 typedef struct SiftScopeChunkStats

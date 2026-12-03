@@ -451,6 +451,7 @@ TESTING_REGRESS += col/f2/rowbuf_flush_cap
 TESTING_REGRESS += col/f2/scope_assemble_stream
 TESTING_REGRESS += col/f2/scope_build_bloat
 TESTING_REGRESS += col/f2/scope_build_evict_l1pool
+TESTING_REGRESS += col/f2/scope_chunk_part_4gb
 TESTING_REGRESS += col/f2/scope_cube_ceilings
 TESTING_REGRESS += col/f2/scope_ddl
 TESTING_REGRESS += col/f2/scope_f2_refresh_fuse
