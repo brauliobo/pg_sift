@@ -35,6 +35,103 @@ extern void sift_emit_stream_finish(SiftEmitStream *st, SiftEmit *em);
 /* Closes all open section pools and deletes the stream's MemoryContext without writing output */
 extern void sift_emit_stream_abort(SiftEmitStream *st);
 
+/* Parallel merge shard mode & leader stitch helpers (emit_stream.c / merge_par.c) */
+#define SIFT_PAR_SHARD_MAGIC	UINT32_C(0x53504D31)
+#define SIFT_PAR_SHARD_L1_OFF64	(1U << 0)
+#define SIFT_PAR_SHARD_OFF64	(1U << 1)
+
+typedef struct SiftParShardFooter
+{
+	uint32		magic;
+	uint32		flags;
+	uint32		nkeys;
+	uint32		nnodes;
+	uint32		nyears;
+	uint32		ndays;
+	uint32		nexcl_keys;
+	uint32		nexcl_years;
+	uint32		nexcl_months;
+	uint32		nexcl_dbs;
+	uint64		l1_off;
+	uint64		l1_len;
+	uint64		l1_desc_off;
+	uint64		l1_desc_len;
+	uint64		l1_hi_off;
+	uint64		l1_hi_len;
+	uint64		topk_off;
+	uint64		topk_len;
+	uint64		mm_off;
+	uint64		mm_len;
+	uint64		l2_off;
+	uint64		l2_len;
+	uint64		root_off;
+	uint64		root_len;
+	uint64		year_off;
+	uint64		year_len;
+	uint64		year_desc_off;
+	uint64		year_desc_len;
+	uint64		day_off;
+	uint64		day_len;
+	uint64		day_desc_off;
+	uint64		day_desc_len;
+	uint64		excl_off;
+	uint64		excl_len;
+	uint64		excl_key_off;
+	uint64		excl_key_len;
+	uint64		excl_year_off;
+	uint64		excl_year_len;
+	uint64		excl_month_off;
+	uint64		excl_month_len;
+	uint64		excl_db_off;
+	uint64		excl_db_len;
+} SiftParShardFooter;
+
+typedef struct SiftEmitStreamStitch
+{
+	SiftScopeWrite *out;
+	uint64		l1_start;
+	bool		wide;
+	uint32		nrings;
+	bool		has_time;
+	bool		has_excl;
+	SiftScopeWrite *mm_wr;
+	SiftScopeWrite *l2_wr;
+	SiftScopeWrite *year_wr;
+	SiftScopePool *year_desc_pool;
+	uint32	   *nyears;
+	SiftScopeWrite *day_wr;
+	SiftScopePool *day_desc_pool;
+	uint32	   *ndays;
+	SiftScopeWrite *excl_wr;
+	SiftScopePool *excl_key_pool;
+	SiftScopePool *excl_year_pool;
+	SiftScopePool *excl_month_pool;
+	SiftScopePool *excl_db_pool;
+	uint32	   *nexcl_keys;
+	uint32	   *nexcl_years;
+	uint32	   *nexcl_months;
+	uint32	   *nexcl_dbs;
+	uint32	   *nkeys;
+	uint32	   *nnodes;
+} SiftEmitStreamStitch;
+
+extern SiftEmitStream *sift_emit_stream_shard_begin(SiftScopeWrite *l1_out, bool wide, uint32 nrings,
+													bool has_time, bool has_excl, uint64 pool_limit);
+extern void sift_emit_stream_shard_finish(SiftEmitStream *st, SiftScopeWrite *out, SiftParShardFooter *ft);
+extern void sift_emit_stream_stitch_info(SiftEmitStream *st, SiftEmitStreamStitch *info);
+extern void sift_emit_stream_stitch_l1_desc(SiftEmitStream *st, const SiftScopeL1Node *d, uint32 hi, bool need_off64);
+extern void sift_emit_stream_stitch_root(SiftEmitStream *st, SiftScopeL2Root *root,
+										 const char *topk_bytes, uint32 topk_len, bool need_off64);
+
+/* Shared merge driver & key-range stream helper (merge.c / merge_par.c) */
+typedef void (*SiftScopeMergeKeysFn) (const SiftScopeMergeJob *job, const uint32 *slice_base,
+									  bool wide, SiftEmitStream *st, MemoryContext root_cx, void *arg);
+extern void sift_scope_merge_with(const SiftScopeMergeJob *job, StringInfo out,
+								  SiftScopeMergeKeysFn keys_fn, void *arg);
+extern void sift_scope_merge_key_range(const SiftScopeMergeJob *job, const uint32 *slice_base,
+									   const uint32 *depth, uint32 nrings, bool wide,
+									   uint32 key_lo, uint32 key_hi, SiftEmitStream *st, MemoryContext root_cx);
+
 /* Streams a SiftScopePool sequentially to out and closes it immediately */
 extern void sift_scpool_stream_and_close(SiftScopeWrite *out, SiftScopePool *p);
 

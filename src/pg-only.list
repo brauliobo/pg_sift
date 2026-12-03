@@ -695,6 +695,8 @@ col/f2/cube/assemble.c
 col/f2/cube/join.c
 col/f2/cube/join_coal.c
 col/f2/cube/merge.c
+col/f2/cube/merge_par.c
+col/f2/cube/merge_par.h
 col/f2/cube/build.c
 col/f2/cube/build_end.c
 col/f2/cube/build_int.h
