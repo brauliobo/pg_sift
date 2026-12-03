@@ -120,7 +120,7 @@ delta_of_inputs(void)
 {
 	CompactIn	in = {.d = {.part_gen = 7}};
 	SiftCompactDeletes del = {0};
-	SiftDv	   *now = all_dead(&in.dead.settled);
+	SiftDv	   *now = all_dead(&in.dead.all);
 
 	in.dead.settled = in.dead.committed = in.dead.all;
 
