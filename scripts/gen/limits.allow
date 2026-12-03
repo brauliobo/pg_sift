@@ -219,6 +219,7 @@ HOT_LIVE_SLOTS	cross-query rebuilt object-live cube LRU cache slots (col/f2/scop
 SIFT_DV_PART_CACHE_MAX_ROWS	rows (16384) of one dirty part's deletion vector cached per backend (col/f2/scope/over_delta.c): dirtier parts fall back to granule scan; rows stay identical
 SIFT_SLAB_CACHE_MAX_ROWS	rows (16384) of one L0 micro-slab cached per backend (col/f2/scope/over_delta.c): larger slabs read uncached; rows stay identical
 SIFT_SCOPE_CTREE_MAX_CHUNKS	maximum key-range chunks (128) per chunked scope metadata tree (col/f2/scope/chunk_tree.h): larger scopes partition keys into at most this many chunks
+SIFT_SCOPE_CHUNK_MAX_RAW	2 GiB per-chunk raw byte cap for chunked scope streams (col/f2/scope/chunk_tree.h): keeps uint32 hot_raw_len, cold_raw_len, hot_len, and cold_len well below UINT32_MAX
 SLOT_BATCH_MAX_GRANS	granules (64) per batched segment read request in scope feeder (col/f2/scope/slot.c): larger scans read in consecutive 64-granule waves
 SLOT_BATCH_MAX_BYTES	bytes (8 MB) per batched segment read request in scope feeder (col/f2/scope/slot.c): larger batches split across read waves
 INV_MAX_BUDGET	the most memory (256 MB) the bm25 build buffer takes, whatever maintenance_work_mem or the build budget say (bm25/inv.c): the buffer spills to a run at it, so that no array of it passes 1 GB; the index is the same

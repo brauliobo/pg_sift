@@ -6,6 +6,7 @@
 
 #include "storage/buffile.h"
 #include "storage/bufmgr.h"
+#include "storage/fd.h"
 
 #include "port/pg_crc32c.h"
 
@@ -176,10 +177,16 @@ sift_f2s_obj_read(void *arg, uint64 off, uint64 len, void *dst)
 	sift_scpool_read(&((ScopeObjectOutput *) arg)->pool, off, len, dst);
 }
 
+#define SIFT_SCOPE_OBJ_INLINE_CAP	(UINT64CONST(32) << 20)
+
 uint64
 sift_f2s_obj_limit(void)
 {
-	return sift_scope_inline_pool_cap((uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1));
+	uint64		maint_eighth = (uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1);
+
+	if (temp_file_limit != 0)
+		maint_eighth = Min(maint_eighth, SIFT_SCOPE_OBJ_INLINE_CAP);
+	return sift_scope_inline_pool_cap(maint_eighth);
 }
 
 SiftManifestScopeRef
