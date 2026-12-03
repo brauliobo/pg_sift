@@ -122,11 +122,9 @@ sift_shm_dhash_attach(SiftShmDHashLocal *loc, SiftShmDHashCtrl *ctrl, bool creat
 			/* MEM[MEM-SHM-25]: DSA area for dynamic sharded SHM hash table */
 			a = dsa_create(ctrl->tranche);
 			ctrl->area_handle = dsa_get_handle(a);
-			if (RecoveryInProgress())
-			{
-				dsa_pin(a);
-				ctrl->area_pinned = true;
-			}
+			/* Keep cluster-wide state (e.g. vblock recycle pool, retired leases) alive across idle backend exits */
+			dsa_pin(a);
+			ctrl->area_pinned = true;
 		}
 	}
 	PG_CATCH();

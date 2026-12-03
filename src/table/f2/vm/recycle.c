@@ -23,6 +23,7 @@
 
 #include "col/dsmreg.h"
 #include "core/hash.h"
+#include "core/shm/budget.h"
 #include "core/shm/dhash.h"
 #include "core/shm/manifest.h"
 #include "table/f2/vm/vm.h"
@@ -302,7 +303,7 @@ sift_tbl_vm_recycle_pop(Relation rel, uint64 want, uint64 min_want, uint64 *got,
 		return InvalidBlockNumber;
 	if (!exit_hooked)
 	{
-		before_shmem_exit(recycle_exit_cb, (Datum) 0);
+		sift_shm_register_before_exit(recycle_exit_cb, (Datum) 0);
 		exit_hooked = true;
 	}
 	(void) sift_shm_dhash_mutate(&recycle_loc, &rel->rd_locator, recycle_hash64(&rel->rd_locator),
