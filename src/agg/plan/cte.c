@@ -27,8 +27,10 @@
 #include "agg/plan/key_push.h"
 #include "agg/plan/lateral_union.h"
 #include "agg/plan/lineage.h"
+#include "agg/plan/mark_join.h"
 #include "agg/plan/pk_strip.h"
 #include "agg/plan/union_partial.h"
+#include "agg/join/batch_agg.h"
 #include "agg/order/order.h"
 #include "agg/refuse.h"
 #include "agg/safety.h"
@@ -606,6 +608,7 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	priced |= sift_agg_inline_mappings(alt, true);
 	priced |= sift_agg_place_dimension_unnests(alt, true);
 	priced |= sift_agg_flat_decorrelate(alt, true);
+	priced |= sift_agg_mark_join_unnest(alt, true);
 	priced |= sift_agg_invert_parents(alt, true);
 	priced |= sift_agg_factor_constants(alt, true);
 	priced |= sift_agg_lateral_union(alt, true);
@@ -671,6 +674,7 @@ agg_planner(SIFT_PLANNER_PARAMS)
 void
 sift_agg_cte_init(void)
 {
+	RegisterCustomScanMethods(&sift_agg_batch_agg_plan_methods);
 	prev_planner_hook = planner_hook;
 	planner_hook = agg_planner;
 }

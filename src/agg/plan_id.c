@@ -3,6 +3,7 @@
 #include "agg/engine.h"
 #include "agg/first/node.h"
 #include "agg/hybrid/int.h"
+#include "agg/join/batch_agg.h"
 #include "agg/join/join.h"
 #include "agg/join/push.h"
 #include "agg/plan_id.h"
@@ -20,6 +21,7 @@ sift_is_agg_path(const CustomPath *cp)
 	const CustomPathMethods *m = cp->methods;
 
 	return m == &sift_agg_group_path_methods || m == &sift_agg_asof_path_methods || m == &sift_agg_first_path_methods ||
+		m == &sift_agg_batch_agg_path_methods ||
 		m == &sift_agg_join_path_methods || m == &sift_agg_push_path_methods || m == &sift_agg_scope_path_methods || m == &sift_agg_sip_path_methods ||
 		m == &sift_agg_stream_path_methods || m == &sift_agg_topn_path_methods || m == &sift_agg_two_path_methods || m == &sift_agg_window_path_methods;
 }
@@ -51,6 +53,7 @@ sift_is_agg_scan_excl_join_filter(const CustomScan *cs)
 	const CustomScanMethods *m = cs->methods;
 
 	return sift_has_agg_spec(cs) || m == &sift_agg_asof_plan_methods || m == &sift_agg_first_plan_methods ||
+		m == &sift_agg_batch_agg_plan_methods ||
 		m == &sift_agg_join_plan_methods || m == &sift_agg_push_plan_methods || m == &sift_agg_stream_plan_methods ||
 		m == &sift_agg_topn_plan_methods || m == &sift_agg_two_plan_methods || m == &sift_agg_window_plan_methods || sift_is_scope_scan(cs);
 }

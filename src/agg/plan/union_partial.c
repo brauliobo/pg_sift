@@ -1,5 +1,8 @@
 /*
- * agg/plan/union_partial.c - an aggregate over the rows of a UNION ALL as the aggregate of the groups of each arm (agg/plan/union_partial.h).
+ * agg/plan/union_partial.c - an aggregate over the rows of a UNION ALL as the aggregate of the
+ * groups of each arm (agg/plan/union_partial.h): supports count, exact sum, min, max,
+ * exact avg (decomposed into partial sum + count per arm), and count(DISTINCT x) (deduplicated
+ * per arm via arm GROUP BY keys + x).
  */
 #include "postgres.h"
 
@@ -9,29 +12,44 @@
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
+#include "parser/parse_clause.h"
 #include "parser/parse_coerce.h"
 #include "parser/parse_func.h"
+#include "parser/parse_oper.h"
 #include "parser/parsetree.h"
 #include "rewrite/rewriteManip.h"
+#include "utils/builtins.h"
 #include "utils/lsyscache.h"
 
 #include "agg/agg.h"
 #include "agg/plan/flat_rewrite.h"
 #include "agg/plan/union_partial.h"
 
+typedef enum PartialKind
+{
+	PARTIAL_NONE,
+	PARTIAL_SUM,				/* the sum of the arms' values: a count, an exact sum */
+	PARTIAL_SAME,				/* the aggregate of the arms' values: a min, a max */
+	PARTIAL_AVG,				/* exact avg(int2/int4/int8/numeric): partial sum + partial count per arm */
+	PARTIAL_DIST				/* count(DISTINCT x): push x into arm GROUP BY to deduplicate per arm */
+} PartialKind;
+
 typedef struct Partial
 {
-	Query	   *q;				/* the aggregate over the rows of the UNION ALL */
-	Index		rti;			/* its one FROM item, the sub-select of the UNION ALL */
+	Query	   *q;
+	Index		rti;
 	Query	   *setop;
-	List	   *arms;			/* the RangeTblRef of each arm in setop, in the order of the set operation */
-	List	   *keys;			/* the GROUP BY expressions of q, of the columns of the UNION ALL */
-	List	   *aggs;			/* the aggregates of q, each once */
-	Bitmapset  *read;			/* the columns of the UNION ALL that q reads */
+	List	   *arms;
+	List	   *keys;			/* GROUP BY expressions of q */
+	Node	   *dist_key;		/* extra arm GROUP BY expression for count(DISTINCT x), or NULL */
+	int			dist_attno;		/* 1-based column number of dist_key in the rewritten UNION ALL */
+	List	   *aggs;			/* Aggrefs of q, each once */
+	List	   *arm_aggs;		/* partial Aggrefs emitted by each arm (avg expands to sum + count; dist emits none) */
+	List	   *agg_attnos;		/* 1-based starting column in UNION ALL for each Aggref in aggs */
+	Bitmapset  *read;
 	bool		ok;
 } Partial;
 
-/* an arm whose rows are those of its FROM list: no aggregate, grouping, window, set-returning function, DISTINCT, sort, limit, row lock or WITH */
 static bool
 plain_arm(const Query *a)
 {
@@ -40,7 +58,6 @@ plain_arm(const Query *a)
 		a->cteList == NIL;
 }
 
-/* the arms of the tree n under UNION ALL alone, each a plain sub-select */
 static bool
 collect_arms(Partial *p, const Node *n)
 {
@@ -58,31 +75,33 @@ collect_arms(Partial *p, const Node *n)
 	return IsA(n, SetOperationStmt) && op->op == SETOP_UNION && op->all && collect_arms(p, op->larg) && collect_arms(p, op->rarg);
 }
 
-typedef enum PartialKind
-{
-	PARTIAL_NONE,
-	PARTIAL_SUM,				/* the sum of the arms' values: a count, an exact sum */
-	PARTIAL_SAME				/* the aggregate of the arms' values: a min, a max */
-} PartialKind;
-
-/* how the values of the arms give an aggregate of pg_catalog over their rows: count, sum of integers or numerics (a float sum depends on the order), min, max */
 static PartialKind
 partial_kind(const Aggref *a)
 {
 	char	   *name = get_func_name(a->aggfnoid);
 	Oid			arg = list_length(a->aggargtypes) == 1 ? linitial_oid(a->aggargtypes) : InvalidOid;
 
-	if (name == NULL || a->agglevelsup != 0 || a->aggkind != AGGKIND_NORMAL || a->aggdistinct != NIL || a->aggorder != NIL || a->aggdirectargs != NIL || a->aggvariadic ||
+	if (name == NULL || a->agglevelsup != 0 || a->aggkind != AGGKIND_NORMAL || a->aggorder != NIL || a->aggdirectargs != NIL || a->aggvariadic ||
 		get_func_namespace(a->aggfnoid) != PG_CATALOG_NAMESPACE)
 		return PARTIAL_NONE;
+	if (a->aggdistinct != NIL)
+	{
+		Oid			eqop;
+
+		if (strcmp(name, "count") != 0 || a->aggfilter != NULL || list_length(a->args) != 1)
+			return PARTIAL_NONE;
+		get_sort_group_operators(arg, true, true, false, NULL, &eqop, NULL, NULL);
+		return OidIsValid(eqop) ? PARTIAL_DIST : PARTIAL_NONE;
+	}
 	if (strcmp(name, "min") == 0 || strcmp(name, "max") == 0)
 		return PARTIAL_SAME;
 	if (strcmp(name, "count") == 0 || (strcmp(name, "sum") == 0 && (arg == INT2OID || arg == INT4OID || arg == INT8OID || arg == NUMERICOID)))
 		return PARTIAL_SUM;
+	if (strcmp(name, "avg") == 0 && (arg == INT2OID || arg == INT4OID || arg == INT8OID || arg == NUMERICOID))
+		return PARTIAL_AVG;
 	return PARTIAL_NONE;
 }
 
-/* the aggregates of q, each once (ok turns false for one that the groups of the arms do not give) */
 static bool
 collect_aggs(Node *n, Partial *p)
 {
@@ -90,7 +109,26 @@ collect_aggs(Node *n, Partial *p)
 		return false;
 	if (IsA(n, Aggref))
 	{
-		p->ok = partial_kind((Aggref *) n) != PARTIAL_NONE;
+		Aggref	   *a = (Aggref *) n;
+		const PartialKind pk = partial_kind(a);
+
+		if (pk == PARTIAL_NONE)
+		{
+			p->ok = false;
+			return false;
+		}
+		if (pk == PARTIAL_DIST)
+		{
+			Node	   *dexpr = (Node *) linitial_node(TargetEntry, a->args)->expr;
+
+			if (p->dist_key == NULL)
+				p->dist_key = copyObject(dexpr);
+			else if (!equal(p->dist_key, dexpr))
+			{
+				p->ok = false;
+				return false;
+			}
+		}
 		if (!list_member(p->aggs, n))
 			p->aggs = lappend(p->aggs, n);
 		return false;
@@ -98,7 +136,6 @@ collect_aggs(Node *n, Partial *p)
 	return expression_tree_walker(n, collect_aggs, p);
 }
 
-/* what the arms compute reads only columns of the UNION ALL, and nothing volatile; the columns it reads */
 static bool
 collect_reads(Node *n, Partial *p)
 {
@@ -115,7 +152,6 @@ collect_reads(Node *n, Partial *p)
 	return expression_tree_walker(n, collect_reads, p);
 }
 
-/* the expressions of the output columns of the arm */
 static List *
 arm_columns(const Partial *p, const RangeTblRef *ref)
 {
@@ -127,7 +163,6 @@ arm_columns(const Partial *p, const RangeTblRef *ref)
 	return cols;
 }
 
-/* every column q reads is in each arm of the type and collation of the set operation's, and computed alike however often the arm computes it */
 static bool
 columns_alike(const Partial *p)
 {
@@ -152,7 +187,57 @@ columns_alike(const Partial *p)
 	return true;
 }
 
-/* the aggregate query over one UNION ALL sub-select whose keys, aggregates and WHERE the arms can compute */
+static Aggref *
+make_partial_agg(const char *funcname, Oid argtype, Expr *arg, Expr *filter)
+{
+	Oid			farg = strcmp(funcname, "count") == 0 ? ANYOID : argtype;
+	Oid			fn = LookupFuncName(list_make2(makeString("pg_catalog"), makeString((char *) funcname)), 1, &farg, false);
+	Aggref	   *a = makeNode(Aggref);
+
+	a->aggfnoid = fn;
+	a->aggtype = get_func_rettype(fn);
+	a->aggcollid = InvalidOid;
+	a->inputcollid = InvalidOid;
+	a->aggargtypes = list_make1_oid(argtype);
+	a->args = list_make1(makeTargetEntry(copyObject(arg), 1, NULL, false));
+	a->aggfilter = copyObject(filter);
+	a->aggkind = AGGKIND_NORMAL;
+	a->location = -1;
+	return a;
+}
+
+/* Build arm_aggs and column offsets for each Aggref in p->aggs */
+static void
+plan_arm_outputs(Partial *p)
+{
+	int			col = list_length(p->keys);
+
+	if (p->dist_key != NULL)
+		p->dist_attno = ++col;
+	foreach_node(Aggref, a, p->aggs)
+	{
+		const PartialKind pk = partial_kind(a);
+
+		if (pk == PARTIAL_DIST)
+			p->agg_attnos = lappend_int(p->agg_attnos, p->dist_attno);
+		else if (pk == PARTIAL_AVG)
+		{
+			Oid			argtype = linitial_oid(a->aggargtypes);
+			Expr	   *arg = linitial_node(TargetEntry, a->args)->expr;
+
+			p->agg_attnos = lappend_int(p->agg_attnos, col + 1);
+			p->arm_aggs = lappend(p->arm_aggs, make_partial_agg("sum", argtype, arg, a->aggfilter));
+			p->arm_aggs = lappend(p->arm_aggs, make_partial_agg("count", argtype, arg, a->aggfilter));
+			col += 2;
+		}
+		else
+		{
+			p->agg_attnos = lappend_int(p->agg_attnos, ++col);
+			p->arm_aggs = lappend(p->arm_aggs, a);
+		}
+	}
+}
+
 static bool
 partial_of(Partial *p)
 {
@@ -178,7 +263,11 @@ partial_of(Partial *p)
 		collect_reads((Node *) a, p);
 	collect_reads((Node *) p->keys, p);
 	collect_reads(where, p);
-	return p->ok && !contain_volatile_functions((Node *) p->keys) && !contain_volatile_functions((Node *) p->aggs) && !contain_volatile_functions(where) && columns_alike(p);
+	if (!p->ok || contain_volatile_functions((Node *) p->keys) || contain_volatile_functions((Node *) p->aggs) ||
+		contain_volatile_functions(where) || !columns_alike(p))
+		return false;
+	plan_arm_outputs(p);
+	return true;
 }
 
 typedef struct ToArm
@@ -187,7 +276,6 @@ typedef struct ToArm
 	List	   *cols;
 } ToArm;
 
-/* the expression of the query as the arm computes it: each column of the UNION ALL the arm's expression of it */
 static Node *
 to_arm(Node *n, ToArm *t)
 {
@@ -196,7 +284,6 @@ to_arm(Node *n, ToArm *t)
 	return expression_tree_mutator(n, to_arm, t);
 }
 
-/* the arm grouped by the keys of the query, its columns the keys and the aggregates of its rows that pass the WHERE of the query too */
 static Query *
 arm_groups(const Partial *p, const RangeTblRef *ref)
 {
@@ -216,18 +303,28 @@ arm_groups(const Partial *p, const RangeTblRef *ref)
 		a->groupClause = lappend(a->groupClause, g);
 		sgc = lnext(p->q->groupClause, sgc);
 	}
-	foreach_ptr(Node, agg, p->aggs)
+	if (p->dist_key != NULL)
+	{
+		Node	   *dk = to_arm(p->dist_key, &t);
+		TargetEntry *te = makeTargetEntry((Expr *) dk, resno + 1, psprintf("d%d", resno + 1), false);
+		SortGroupClause *g = makeNode(SortGroupClause);
+
+		get_sort_group_operators(exprType(dk), true, true, false, &g->sortop, &g->eqop, NULL, &g->hashable);
+		te->ressortgroupref = g->tleSortGroupRef = ++resno;
+		a->targetList = lappend(a->targetList, te);
+		a->groupClause = lappend(a->groupClause, g);
+	}
+	foreach_ptr(Node, agg, p->arm_aggs)
 	{
 		resno++;
 		a->targetList = lappend(a->targetList, makeTargetEntry((Expr *) to_arm(agg, &t), resno, psprintf("a%d", resno), false));
 	}
 	if (p->q->jointree->quals != NULL)
 		a->jointree->quals = (Node *) make_and_qual(a->jointree->quals, to_arm(p->q->jointree->quals, &t));
-	a->hasAggs = true;
+	a->hasAggs = p->arm_aggs != NIL;
 	return a;
 }
 
-/* the set operation n over the grouped arms, its columns of the types of cols */
 static Node *
 setop_of(Node *n, const List *cols)
 {
@@ -248,15 +345,17 @@ setop_of(Node *n, const List *cols)
 	return (Node *) op;
 }
 
-/* the UNION ALL of the grouped arms: its columns the keys, then the aggregates of each arm's rows */
 static void
 group_arms(Partial *p, RangeTblEntry *rte)
 {
-	List	   *cols = list_concat_copy(p->keys, p->aggs),
-			   *names = NIL;
+	List	   *cols = list_copy(p->keys);
+	List	   *names = NIL;
 	const Index leftmost = linitial_node(RangeTblRef, p->arms)->rtindex;
 	AttrNumber	resno = 0;
 
+	if (p->dist_key != NULL)
+		cols = lappend(cols, p->dist_key);
+	cols = list_concat(cols, list_copy(p->arm_aggs));
 	p->setop->setOperations = setop_of(p->setop->setOperations, cols);
 	p->setop->targetList = NIL;
 	foreach_ptr(Node, c, cols)
@@ -267,7 +366,6 @@ group_arms(Partial *p, RangeTblEntry *rte)
 		p->setop->targetList = lappend(p->setop->targetList, makeTargetEntry((Expr *) v, resno, name, false));
 		names = lappend(names, makeString(name));
 	}
-	/* the planner makes the arms members of the UNION ALL relation and sizes each by the names of its entry */
 	foreach_node(RangeTblRef, ref, p->arms)
 	{
 		RangeTblEntry *arm = rt_fetch(ref->rtindex, p->setop->rtable);
@@ -278,28 +376,77 @@ group_arms(Partial *p, RangeTblEntry *rte)
 	rte->eref->colnames = names;
 }
 
-/* the aggregate of the values of a, the column of the arms at attno: the sum of the counts or the sums in the type of a, the min or the max of the minima or maxima */
 static Node *
-combined(const Partial *p, Aggref *a, AttrNumber attno)
+sum_of_col(Index rti, AttrNumber attno, Oid coltype, Oid target_type)
 {
-	Var		   *v = makeVar(p->rti, attno, a->aggtype, -1, a->aggcollid, 0);
-	Aggref	   *c = copyObject(a);
-	Oid			sum;
+	Var		   *v = makeVar(rti, attno, coltype, -1, InvalidOid, 0);
+	Oid			sum = LookupFuncName(list_make2(makeString("pg_catalog"), makeString("sum")), 1, &coltype, false);
+	Aggref	   *c = makeNode(Aggref);
 
-	c->args = list_make1(makeTargetEntry((Expr *) v, 1, NULL, false));
-	c->aggfilter = NULL;
-	c->aggstar = false;
-	if (partial_kind(a) == PARTIAL_SAME)
-		return (Node *) c;
-	sum = LookupFuncName(list_make2(makeString("pg_catalog"), makeString("sum")), 1, &a->aggtype, false);
 	c->aggfnoid = sum;
 	c->aggtype = get_func_rettype(sum);
-	c->aggargtypes = list_make1_oid(a->aggtype);
-	c->aggcollid = c->inputcollid = InvalidOid;
-	return coerce_to_target_type(NULL, (Node *) c, c->aggtype, a->aggtype, -1, COERCION_EXPLICIT, COERCE_IMPLICIT_CAST, -1);
+	c->aggargtypes = list_make1_oid(coltype);
+	c->args = list_make1(makeTargetEntry((Expr *) v, 1, NULL, false));
+	c->aggkind = AGGKIND_NORMAL;
+	c->location = -1;
+	if (c->aggtype == target_type)
+		return (Node *) c;
+	return coerce_to_target_type(NULL, (Node *) c, c->aggtype, target_type, -1, COERCION_EXPLICIT, COERCE_IMPLICIT_CAST, -1);
 }
 
-/* the position of the first element of l equal to n, -1 for none */
+static Node *
+combined(const Partial *p, Aggref *a, int agg_idx)
+{
+	const PartialKind pk = partial_kind(a);
+	const AttrNumber attno = (AttrNumber) list_nth_int(p->agg_attnos, agg_idx);
+
+	if (pk == PARTIAL_DIST)
+	{
+		Aggref	   *c = copyObject(a);
+		Var		   *v = makeVar(p->rti, attno, exprType(p->dist_key), exprTypmod(p->dist_key), exprCollation(p->dist_key), 0);
+		TargetEntry *te = makeTargetEntry((Expr *) v, 1, NULL, false);
+
+		te->ressortgroupref = linitial_node(TargetEntry, a->args)->ressortgroupref;
+		c->args = list_make1(te);
+		c->aggfilter = NULL;
+		return (Node *) c;
+	}
+	if (pk == PARTIAL_AVG)
+	{
+		Oid			argtype = linitial_oid(a->aggargtypes);
+		Oid			arm_sum_fn = LookupFuncName(list_make2(makeString("pg_catalog"), makeString("sum")), 1, &argtype, false);
+		Oid			arm_sum_type = get_func_rettype(arm_sum_fn);
+		Node	   *num_sum = sum_of_col(p->rti, attno, arm_sum_type, NUMERICOID);
+		Node	   *num_cnt = sum_of_col(p->rti, attno + 1, INT8OID, NUMERICOID);
+		Oid			gt_op = LookupOperName(NULL, list_make2(makeString("pg_catalog"), makeString(">")), NUMERICOID, NUMERICOID, false, -1);
+		Oid			div_op = LookupOperName(NULL, list_make2(makeString("pg_catalog"), makeString("/")), NUMERICOID, NUMERICOID, false, -1);
+		Const	   *zero = makeConst(NUMERICOID, -1, InvalidOid, -1, DirectFunctionCall1(int8_numeric, Int64GetDatum(0)), false, false);
+		CaseWhen   *when = makeNode(CaseWhen);
+		CaseExpr   *ce = makeNode(CaseExpr);
+
+		when->expr = (Expr *) make_opclause(gt_op, BOOLOID, false, (Expr *) copyObject(num_cnt), (Expr *) zero, InvalidOid, InvalidOid);
+		when->result = (Expr *) make_opclause(div_op, NUMERICOID, false, (Expr *) num_sum, (Expr *) num_cnt, InvalidOid, InvalidOid);
+		when->location = -1;
+		ce->casetype = NUMERICOID;
+		ce->casecollid = InvalidOid;
+		ce->args = list_make1(when);
+		ce->defresult = (Expr *) makeNullConst(NUMERICOID, -1, InvalidOid);
+		ce->location = -1;
+		return (Node *) ce;
+	}
+	if (pk == PARTIAL_SAME)
+	{
+		Var		   *v = makeVar(p->rti, attno, a->aggtype, -1, a->aggcollid, 0);
+		Aggref	   *c = copyObject(a);
+
+		c->args = list_make1(makeTargetEntry((Expr *) v, 1, NULL, false));
+		c->aggfilter = NULL;
+		c->aggstar = false;
+		return (Node *) c;
+	}
+	return sum_of_col(p->rti, attno, a->aggtype, a->aggtype);
+}
+
 static int
 index_of(const List *l, const Node *n)
 {
@@ -314,7 +461,6 @@ index_of(const List *l, const Node *n)
 	return -1;
 }
 
-/* an expression of q above its rows: a key the column of the arms that holds it, an aggregate the combination of the arms' values; ok turns false for any other read of the UNION ALL */
 static Node *
 to_combined(Node *n, Partial *p)
 {
@@ -325,13 +471,12 @@ to_combined(Node *n, Partial *p)
 	if ((at = index_of(p->keys, n)) >= 0)
 		return (Node *) makeVar(p->rti, at + 1, exprType(n), exprTypmod(n), exprCollation(n), 0);
 	if (IsA(n, Aggref))
-		return combined(p, (Aggref *) n, list_length(p->keys) + index_of(p->aggs, n) + 1);
+		return combined(p, (Aggref *) n, index_of(p->aggs, n));
 	if (IsA(n, Var) && ((Var *) n)->varlevelsup == 0 && ((Var *) n)->varno == (int) p->rti)
 		p->ok = false;
 	return expression_tree_mutator(n, to_combined, p);
 }
 
-/* the expressions of the grouping entry of 18, NULL for none */
 static List **
 group_exprs(const Query *q)
 {
@@ -343,7 +488,6 @@ group_exprs(const Query *q)
 	return NULL;
 }
 
-/* q as the aggregate of the groups of its arms (apply), or whether it is one: false when q reads the UNION ALL otherwise than through its keys and aggregates */
 static bool
 rewrite_level(Query *q, bool apply)
 {

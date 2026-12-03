@@ -42,6 +42,7 @@
 #include "agg/par/pg.h"
 #include "agg/ext.h"
 #include "agg/engine.h"
+#include "agg/join/batch_agg.h"
 #include "agg/join/push.h"
 #include "agg/vexpr.h"
 #include "agg/expr/num.h"
@@ -889,6 +890,7 @@ sift_agg_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *inp
 	if (stage != UPPERREL_GROUP_AGG)
 		return;
 	group_agg_paths(root, input_rel, output_rel, extra);
+	sift_agg_batch_agg_paths(root, input_rel, output_rel, (GroupPathExtraData *) extra);
 	sift_agg_order_paths(root, output_rel);
 }
 

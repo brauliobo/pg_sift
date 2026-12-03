@@ -1,15 +1,10 @@
 /*
- * agg/join/join.c - the partitioned (Grace) hash join of Sift Aggregate: the path of an inner, left, semi or anti join of columns compared for equality whose build side does not fit in half of work_mem, and
- * the node that runs it through agg/join/grace.h instead of the batches of PostgreSQL's hash join.
- *
- * The path takes the cheapest unparameterized paths of the two sides as its children (PostgreSQL plans them, with every scan and filter of its own), the outer side is probed and the inner one built. The
- * keys are plain columns of the children, which the node encodes as the exact bytes of agg/distinct/pg.h (the integer types are one key type, the float types another: two columns of other types are no
- * key); a join clause that is anything else is no join for this node and the path is not offered. Each child tuple is the payload of its row, a minimal tuple the node stores in the join's files and
- * reads back, so the join holds no more than its share of work_mem whatever the rows. The rows it makes are the tuple of the scan the planner asked for: the columns of the outer child and then those of
- * the inner one, the inner ones NULL for a probe row of a left join that matched nothing. They are given as they are made: the node reads the probe side a row at a time and hands out the rows of each
- * row before it reads the next (what the partitions that went to files join is given after the last probe row), holding one output row at a time.
+ * agg/join/join.c - Standalone parallel vectorized Sift Hash Join over SiftPipeBatch
+ * (INNER, LEFT, RIGHT, FULL, SEMI, ANTI; multi-column and expression keys; optional residual
+ * ON clauses; automatic radix-partitioned Grace spill; composable SiftBatch producer & consumer;
+ * DSM-coordinated Parallel Custom Scan).
  */
-/* check-memory: allow-allocs every array here follows the columns of one statement, not the rows of the tables */
+/* check-memory: allow-allocs allocations scale with columns and SIFT_VEC_LEN, not table rows */
 #include "postgres.h"
 
 #include "access/htup_details.h"
@@ -20,150 +15,35 @@
 #include "nodes/extensible.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/clauses.h"
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
 #include "optimizer/paths.h"
 #include "parser/parsetree.h"
+#include "rewrite/rewriteManip.h"
 
-#include "agg/plan_id.h"
 #include "agg/agg.h"
-#include "core/catalog.h"
+#include "agg/batch.h"
+#include "agg/datum.h"
 #include "agg/distinct/pg.h"
+#include "agg/join/batch_agg.h"
+#include "agg/join/batch_pipe.h"
 #include "agg/join/grace.h"
-#include "agg/spill.h"
 #include "agg/join/join.h"
+#include "agg/join/join_par.h"
 #include "agg/plan/int.h"
 #include "agg/plan/shape.h"
-#include "agg/vexpr.h"
+#include "agg/plan_id.h"
 #include "agg/settings.h"
+#include "agg/spill.h"
+#include "agg/vexpr.h"
+#include "core/catalog.h"
+#include "core/memtrack.h"
 
 #define JOIN_MAX_KEYS	8
 
-/*
- * What the relations of one planning are to the library, decided once for each: a join search asks for every pair of relations it builds, and every hook of a statement asks whether
- * the statement has anything to do with it. owned: a format owns the base relation or one of its indexes; touched: owned, or an index of the sift access method (or the relation
- * is a partition of that kind).
- */
-typedef struct PlanRels
-{
-	MemoryContextCallback gone;
-	PlannerInfo *root;
-	Relids		decided;
-	Relids		owned;
-	Relids		touched;
-} PlanRels;
-
-static PlanRels *plan_rels;
-
-static void
-plan_rels_gone(void *arg)
-{
-	if (plan_rels == arg)
-		plan_rels = NULL;
-}
-
-static PlanRels *
-plan_rels_of(PlannerInfo *root)
-{
-	PlanRels   *pr = plan_rels;
-
-	if (pr == NULL || pr->root != root)
-	{
-		pr = MemoryContextAllocZero(root->planner_cxt, sizeof(PlanRels));
-		pr->root = root;
-		pr->gone = (MemoryContextCallback) {.func = plan_rels_gone,.arg = pr};
-		MemoryContextRegisterResetCallback(root->planner_cxt, &pr->gone);
-		plan_rels = pr;
-	}
-	return pr;
-}
-
-static void
-decide_rel(PlanRels *pr, int i, const RelOptInfo *r)
-{
-	const RangeTblEntry *rte = planner_rt_fetch(i, pr->root);
-	const Oid	am = sift_catalog()->am;
-	bool		owner = rte->rtekind == RTE_RELATION && sift_agg_rel_owned(rte->relid, true),
-				sifted = false;
-	MemoryContext old = MemoryContextSwitchTo(pr->root->planner_cxt);
-
-	foreach_ptr(IndexOptInfo, ix, r->indexlist)
-	{
-		owner |= sift_agg_index_owned(ix);
-		sifted |= ix->relam == am;
-	}
-	pr->decided = bms_add_member(pr->decided, i);
-	if (owner && r->reloptkind == RELOPT_BASEREL)
-		pr->owned = bms_add_member(pr->owned, i);
-	if (owner || sifted)
-		pr->touched = bms_add_member(pr->touched, i);
-	MemoryContextSwitchTo(old);
-}
-
-static bool
-decidable(const RelOptInfo *r)
-{
-	return r != NULL && (r->reloptkind == RELOPT_BASEREL || r->reloptkind == RELOPT_OTHER_MEMBER_REL);
-}
-
-bool
-sift_agg_rels_have_index(PlannerInfo *root, Relids relids)
-{
-	PlanRels   *pr;
-	int			i = -1;
-
-	if (!sift_db_has_extension() || !sift_store_ops_any())
-		return false;
-	pr = plan_rels_of(root);
-	if (!bms_is_subset(relids, pr->decided))
-		while ((i = bms_next_member(relids, i)) >= 0)
-		{
-			RelOptInfo *r = root->simple_rel_array[i];
-
-			if (r != NULL && decidable(r) && !bms_is_member(i, pr->decided))
-				decide_rel(pr, i, r);
-		}
-	return bms_overlap(relids, pr->owned);
-}
-
-bool
-sift_query_touches_sift(PlannerInfo *root)
-{
-	PlanRels   *pr;
-
-	if (!sift_db_has_extension())
-		return false;
-	pr = plan_rels_of(root);
-	for (int i = 1; i < root->simple_rel_array_size; i++)
-	{
-		RelOptInfo *r = root->simple_rel_array[i];
-
-		if (r != NULL && decidable(r) && !bms_is_member(i, pr->decided))
-			decide_rel(pr, i, r);
-	}
-	return !bms_is_empty(pr->touched);
-}
-
-int
-sift_agg_child_resno(const List *tlist, const Var *v)
-{
-	foreach_node(TargetEntry, te, (List *) tlist)
-		if (IsA(te->expr, Var) && ((Var *) te->expr)->varno == v->varno && ((Var *) te->expr)->varattno == v->varattno)
-			return te->resno;
-	return 0;
-}
-
-bool
-sift_agg_target_has(const PathTarget *target, const Var *v)
-{
-	foreach_ptr(Expr, e, target->exprs)
-		if (IsA(e, Var) && ((Var *) e)->varno == v->varno && ((Var *) e)->varattno == v->varattno)
-			return true;
-	return false;
-}
-
-/* ---- the planner ---- */
+/* ---- planner ---- */
 
 static SiftShapeJoinType
 shape_type(JoinType t)
@@ -180,12 +60,13 @@ shape_type(JoinType t)
 			return SSJ_SEMI;
 		case JOIN_ANTI:
 			return SSJ_ANTI;
-		default:
+		case JOIN_FULL:
 			return SSJ_FULL;
+		default:
+			return SSJ_OTHER;
 	}
 }
 
-/* the key type two columns are compared as: the integer types are one, the float types another, and text and varchar one */
 static Oid
 key_family(Oid t)
 {
@@ -209,9 +90,83 @@ key_pair_ok(Oid l, Oid r, Oid collation)
 	return sift_distinct_type_ok(l) && sift_distinct_type_ok(r) && key_family(l) == key_family(r) && sift_distinct_collation_ok(collation);
 }
 
-/* the clauses of the join as the shape counts them; the key columns of each side in okeys and ikeys */
+typedef struct JoinVarCheck
+{
+	const PathTarget *ot;
+	const PathTarget *it;
+	bool		allow_inner;
+	bool		ok;
+} JoinVarCheck;
+
+static bool
+join_expr_vars_walker(Node *n, JoinVarCheck *vc)
+{
+	if (n == NULL || !vc->ok)
+		return false;
+	if (IsA(n, Var))
+	{
+		const Var  *v = (const Var *) n;
+
+		if (v->varlevelsup != 0)
+		{
+			vc->ok = false;
+			return false;
+		}
+		if (!sift_agg_target_has(vc->ot, v) && (!vc->allow_inner || !sift_agg_target_has(vc->it, v)))
+			vc->ok = false;
+		return false;
+	}
+	if (IsA(n, SubLink) || IsA(n, SubPlan) || IsA(n, PlaceHolderVar) ||
+		(IsA(n, Param) && ((const Param *) n)->paramkind == PARAM_EXEC))
+	{
+		vc->ok = false;
+		return false;
+	}
+	return expression_tree_walker(n, join_expr_vars_walker, vc);
+}
+
+static bool
+expr_in_targets(Node *n, const PathTarget *ot, const PathTarget *it, bool allow_inner)
+{
+	JoinVarCheck vc = {.ot = ot, .it = it, .allow_inner = allow_inner, .ok = true};
+
+	if (n == NULL)
+		return true;
+	if (contain_volatile_functions(n))
+		return false;
+	join_expr_vars_walker(n, &vc);
+	return vc.ok;
+}
+
+static bool
+relids_have_volatile_rte(PlannerInfo *root, Relids relids)
+{
+	int			rti = -1;
+
+	while ((rti = bms_next_member(relids, rti)) >= 0)
+	{
+		const RangeTblEntry *rte = planner_rt_fetch(rti, root);
+
+		if (rte->rtekind == RTE_SUBQUERY && contain_volatile_functions((Node *) rte->subquery))
+			return true;
+		if (rte->rtekind == RTE_VALUES && contain_volatile_functions((Node *) rte->values_lists))
+			return true;
+		if (rte->rtekind == RTE_FUNCTION && contain_volatile_functions((Node *) rte->functions))
+			return true;
+	}
+	return false;
+}
+
+static bool
+key_expr_ok(Node *n)
+{
+	return !contain_volatile_functions(n) && !checkExprHasSubLink(n);
+}
+
+/* Classify join restrictlist into hashable equi-keys (Var or expression) and residual ON quals */
 static void
-classify(const RelOptInfo *outerrel, const RelOptInfo *innerrel, const List *restrictlist, SiftJoinShape *shape, List **okeys, List **ikeys)
+classify(const RelOptInfo *outerrel, const RelOptInfo *innerrel, const List *restrictlist,
+		 SiftJoinShape *shape, List **okeys, List **ikeys, List **resid)
 {
 	foreach_node(RestrictInfo, ri, (List *) restrictlist)
 	{
@@ -222,6 +177,7 @@ classify(const RelOptInfo *outerrel, const RelOptInfo *innerrel, const List *res
 		if (!IsA(ri->clause, OpExpr) || list_length(op->args) != 2 || !OidIsValid(ri->hashjoinoperator))
 		{
 			shape->nother++;
+			*resid = lappend(*resid, ri->clause);
 			continue;
 		}
 		l = linitial(op->args);
@@ -236,11 +192,14 @@ classify(const RelOptInfo *outerrel, const RelOptInfo *innerrel, const List *res
 		else if (!bms_is_subset(ri->left_relids, outerrel->relids) || !bms_is_subset(ri->right_relids, innerrel->relids))
 		{
 			shape->nother++;
+			*resid = lappend(*resid, ri->clause);
 			continue;
 		}
-		if (!IsA(l, Var) || !IsA(r, Var) || !key_pair_ok(exprType(l), exprType(r), op->inputcollid) || list_length(*okeys) == JOIN_MAX_KEYS)
+		if (!key_expr_ok(l) || !key_expr_ok(r) || !key_pair_ok(exprType(l), exprType(r), op->inputcollid) ||
+			list_length(*okeys) == JOIN_MAX_KEYS)
 		{
-			shape->nunhashable++;
+			shape->nother++;
+			*resid = lappend(*resid, ri->clause);
 			continue;
 		}
 		*okeys = lappend(*okeys, l);
@@ -249,76 +208,157 @@ classify(const RelOptInfo *outerrel, const RelOptInfo *innerrel, const List *res
 	}
 }
 
-/* every column the join gives is a column of a child: the node copies columns, it does not compute any */
 static bool
-resolvable(const RelOptInfo *joinrel, const Path *op, const Path *ip, SiftJoinType type)
+resolvable(const RelOptInfo *joinrel, const Path *op, const Path *ip, SiftJoinType type,
+		   const List *okeys, const List *ikeys, const List *resid)
 {
+	const bool	allow_inner = type != SGJ_SEMI && type != SGJ_ANTI;
+
+	if (list_length(op->pathtarget->exprs) > SIFT_PIPE_MAX_COLS ||
+		list_length(ip->pathtarget->exprs) > SIFT_PIPE_MAX_COLS ||
+		list_length(joinrel->reltarget->exprs) > SIFT_PIPE_MAX_COLS)
+		return false;
 	foreach_ptr(Expr, e, joinrel->reltarget->exprs)
 	{
 		const Var  *v = (const Var *) e;
 
 		if (!IsA(e, Var) || v->varlevelsup != 0)
 			return false;
-		if (!sift_agg_target_has(op->pathtarget, v) && (type == SGJ_SEMI || type == SGJ_ANTI || !sift_agg_target_has(ip->pathtarget, v)))
+		if (!sift_agg_target_has(op->pathtarget, v) && (!allow_inner || !sift_agg_target_has(ip->pathtarget, v)))
 			return false;
 	}
+	foreach_ptr(Node, k, okeys)
+		if (!expr_in_targets(k, op->pathtarget, NULL, false))
+			return false;
+	foreach_ptr(Node, k, ikeys)
+		if (!expr_in_targets(k, ip->pathtarget, NULL, false))
+			return false;
+	foreach_ptr(Node, q, resid)
+		if (!expr_in_targets(q, op->pathtarget, ip->pathtarget, true))
+			return false;
 	return true;
+}
+
+typedef struct JoinRemap
+{
+	const List *otlist;
+	const List *itlist;
+	bool		only_inner;
+} JoinRemap;
+
+static Node *
+remap_join_vars(Node *n, JoinRemap *rm)
+{
+	if (n == NULL)
+		return NULL;
+	if (IsA(n, Var))
+	{
+		const Var  *v = (const Var *) n;
+		int			r;
+
+		if (!rm->only_inner && rm->otlist != NULL && (r = sift_agg_child_resno(rm->otlist, v)) > 0)
+			return (Node *) makeVar(OUTER_VAR, r, v->vartype, v->vartypmod, v->varcollid, 0);
+		if (rm->itlist != NULL && (r = sift_agg_child_resno(rm->itlist, v)) > 0)
+			return (Node *) makeVar(INNER_VAR, r, v->vartype, v->vartypmod, v->varcollid, 0);
+	}
+	return expression_tree_mutator(n, remap_join_vars, rm);
 }
 
 static Plan *join_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
 
 const CustomPathMethods sift_agg_join_path_methods = {"Sift Hash Join", join_plan_path, NULL};
 
-void
-sift_agg_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra)
+static CustomPath *
+make_join_path(PlannerInfo *root, RelOptInfo *joinrel, const Path *op, const Path *ip, SiftJoinType type,
+			   const SiftJoinShape *shape, List *okeys, List *ikeys, List *resid,
+			   double build_bytes, double rows, bool parallel_aware, int parallel_workers)
 {
-	SiftJoinShape shape = {.type = shape_type(jointype),.work_mem_bytes = (uint64) work_mem * 1024};
-	List	   *okeys = NIL,
-			   *ikeys = NIL;
-	const Path *op = outerrel->cheapest_total_path;
-	const Path *ip = innerrel->cheapest_total_path;
-	SiftJoinType type;
-	CustomPath *cp;
-	double		build_bytes,
-				spilled,
-				startup,
-				spill_build,
-				spill_probe;
+	const double spilled = build_bytes > shape->work_mem_bytes / 2
+		? 1.0 - 1.0 / sift_spill_nparts(build_bytes, shape->work_mem_bytes / 2) : 0.0;
+	const double spill_build = seq_page_cost * spilled * (build_bytes / BLCKSZ);
+	const double spill_probe = seq_page_cost * spilled * ((double) sift_shape_build_bytes(op->rows, op->pathtarget->width) / BLCKSZ);
+	const bool	vec_child = sift_agg_path_has_sift_op(root, op) || sift_agg_path_has_sift_op(root, ip);
+	const double cpu_f = (vec_child || spilled > 0.0) ? 0.65 : 2.5;
+	const double startup = ip->total_cost + (cpu_tuple_cost * cpu_f + cpu_operator_cost * shape->nequi) * ip->rows + spill_build;
+	CustomPath *cp = makeNode(CustomPath);
 
-	if (!sift_enable_agg || root->parse->commandType != CMD_SELECT || root->rowMarks != NIL || outerrel->lateral_relids != NULL || innerrel->lateral_relids != NULL ||
-		op == NULL || ip == NULL || op->param_info != NULL || ip->param_info != NULL || !sift_agg_rels_have_index(root, joinrel->relids))
-		return;
-	shape.build_rows = ip->rows;
-	shape.build_width = ip->pathtarget->width;
-	classify(outerrel, innerrel, extra->restrictlist, &shape, &okeys, &ikeys);
-	if (sift_shape_join(&shape, &type) != SSV_OK || !resolvable(joinrel, op, ip, type))
-		return;
-
-	build_bytes = (double) sift_shape_build_bytes(ip->rows, ip->pathtarget->width);
-	spilled = build_bytes > shape.work_mem_bytes / 2
-		? 1.0 - 1.0 / sift_spill_nparts(build_bytes, shape.work_mem_bytes / 2) : 0.0;
-	spill_build = seq_page_cost * spilled * (build_bytes / BLCKSZ);
-	spill_probe = seq_page_cost * spilled * ((double) sift_shape_build_bytes(op->rows, op->pathtarget->width) / BLCKSZ);
-	startup = ip->total_cost + (cpu_tuple_cost + cpu_operator_cost * shape.nequi) * ip->rows + spill_build;
-	cp = makeNode(CustomPath);
 	cp->path.pathtype = T_CustomScan;
 	cp->path.parent = joinrel;
 	cp->path.pathtarget = joinrel->reltarget;
-	cp->path.rows = joinrel->rows;
+	cp->path.disabled_nodes = op->disabled_nodes + ip->disabled_nodes;
+	cp->path.rows = clamp_row_est(rows);
 	cp->path.startup_cost = startup;
-	cp->path.total_cost = startup + op->total_cost + (cpu_tuple_cost + cpu_operator_cost * shape.nequi) * op->rows + cpu_tuple_cost * joinrel->rows +
-		spill_build + 2.0 * spill_probe;
+	cp->path.total_cost = startup + op->total_cost + (cpu_tuple_cost * cpu_f + cpu_operator_cost * shape->nequi) * op->rows +
+		cpu_tuple_cost * cpu_f * rows + spill_build + 2.0 * spill_probe;
+	cp->path.parallel_aware = parallel_aware;
+	cp->path.parallel_safe = joinrel->consider_parallel && op->parallel_safe && ip->parallel_safe;
+	cp->path.parallel_workers = parallel_workers;
 	cp->custom_paths = list_make2((Path *) op, (Path *) ip);
-	cp->custom_private = list_make3(list_make3_int((int) type, (int) (uint32) (uint64) build_bytes, (int) (uint32) ((uint64) build_bytes >> 32)), okeys, ikeys);
+	cp->custom_private = list_make4(list_make3_int((int) type, (int) (uint32) (uint64) build_bytes,
+												   (int) (uint32) ((uint64) build_bytes >> 32)),
+									okeys, ikeys, resid);
 	cp->methods = &sift_agg_join_path_methods;
-	sift_agg_force_price(&cp->path);
-	add_path(joinrel, &cp->path);
+	return cp;
 }
 
-/*
- * The private list of the plan, all ints: the join type and the bytes the planner expects the build side to take (two halves), the number of keys, for each its column in the outer child, its column in
- * the inner child, its type in the outer child and its type in the inner child; the number of columns of the scan tuple and, for each, 0 or 1 (the outer or inner child) and its column in that child.
- */
+void
+sift_agg_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra)
+{
+	SiftJoinShape shape = {.type = shape_type(jointype), .work_mem_bytes = (uint64) work_mem * 1024};
+	List	   *okeys = NIL,
+			   *ikeys = NIL,
+			   *resid = NIL;
+	const Path *op = outerrel->cheapest_total_path;
+	const Path *ip = innerrel->cheapest_total_path;
+	SiftJoinType type;
+	double		build_bytes;
+
+	if (!sift_enable_agg || root->parse->commandType != CMD_SELECT || root->rowMarks != NIL ||
+		outerrel->lateral_relids != NULL || innerrel->lateral_relids != NULL ||
+		op == NULL || ip == NULL || op->param_info != NULL || ip->param_info != NULL)
+		return;
+	if (!sift_agg_rels_have_index(root, joinrel->relids) &&
+		!sift_agg_path_has_sift(root, op) && !sift_agg_path_has_sift(root, ip))
+		return;
+	if (relids_have_volatile_rte(root, joinrel->relids))
+		return;
+
+	shape.build_rows = ip->rows;
+	shape.build_width = ip->pathtarget->width;
+	classify(outerrel, innerrel, extra->restrictlist, &shape, &okeys, &ikeys, &resid);
+	if (sift_shape_join(&shape, &type) != SSV_OK)
+		return;
+
+	build_bytes = (double) sift_shape_build_bytes(ip->rows, ip->pathtarget->width);
+	if (resolvable(joinrel, op, ip, type, okeys, ikeys, resid))
+	{
+		CustomPath *cp = make_join_path(root, joinrel, op, ip, type, &shape, okeys, ikeys, resid,
+										build_bytes, joinrel->rows, false, 0);
+
+		sift_agg_force_price(&cp->path);
+		add_path(joinrel, &cp->path);
+	}
+
+	/* Parallel-aware partial path when outer side has partial paths and join needs no cross-worker build unmatched sync */
+	if (joinrel->consider_parallel && outerrel->partial_pathlist != NIL &&
+		(type == SGJ_INNER || type == SGJ_LEFT || type == SGJ_SEMI || type == SGJ_ANTI))
+	{
+		const Path *pop = linitial(outerrel->partial_pathlist);
+		const Path *pip = ip->parallel_safe ? ip : get_cheapest_parallel_safe_total_inner(innerrel->pathlist);
+
+		if (pop != NULL && pip != NULL && pop->param_info == NULL && pip->param_info == NULL &&
+			pop->parallel_workers > 0 && resolvable(joinrel, pop, pip, type, okeys, ikeys, resid))
+		{
+			const double prows = joinrel->rows / Max(op->rows / Max(pop->rows, 1.0), 1.0);
+			CustomPath *pcp = make_join_path(root, joinrel, pop, pip, type, &shape, copyObject(okeys), copyObject(ikeys),
+											 copyObject(resid), build_bytes, prows, true, pop->parallel_workers);
+
+			sift_agg_force_price(&pcp->path);
+			add_partial_path(joinrel, &pcp->path);
+		}
+	}
+}
+
 static Plan *
 join_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans)
 {
@@ -327,17 +367,28 @@ join_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist
 	const Plan *op = linitial(custom_plans);
 	const Plan *ip = lsecond(custom_plans);
 	const List *head = linitial(priv);
-	List	   *ints = list_make4_int(linitial_int(head), lsecond_int(head), lthird_int(head), list_length(lsecond(priv)));
+	const List *okeys = lsecond(priv);
+	const List *ikeys = lthird(priv);
+	const List *resid_in = lfourth(priv);
+	List	   *ints = list_make4_int(linitial_int(head), lsecond_int(head), lthird_int(head), list_length(okeys));
+	List	   *oexprs = NIL;
+	List	   *iexprs = NIL;
+	List	   *resid_out = NIL;
 	ListCell   *ol,
 			   *il;
 
-	forboth(ol, lsecond(priv), il, lthird(priv))
+	forboth(ol, okeys, il, ikeys)
 	{
-		const Var  *ok = lfirst(ol);
-		const Var  *ik = lfirst(il);
+		Node	   *ok = lfirst(ol);
+		Node	   *ik = lfirst(il);
+		const int	ores = IsA(ok, Var) ? sift_agg_child_resno(op->targetlist, (const Var *) ok) : 0;
+		const int	ires = IsA(ik, Var) ? sift_agg_child_resno(ip->targetlist, (const Var *) ik) : 0;
+		JoinRemap	orm = {.otlist = op->targetlist, .itlist = NULL, .only_inner = false};
+		JoinRemap	irm = {.otlist = NULL, .itlist = ip->targetlist, .only_inner = true};
 
-		ints = list_concat(ints, list_make4_int(sift_agg_child_resno(op->targetlist, ok), sift_agg_child_resno(ip->targetlist, ik), (int) exprType((Node *) ok),
-												(int) exprType((Node *) ik)));
+		ints = list_concat(ints, list_make4_int(ores, ires, (int) exprType(ok), (int) exprType(ik)));
+		oexprs = lappend(oexprs, ores == 0 ? remap_join_vars(copyObject(ok), &orm) : NULL);
+		iexprs = lappend(iexprs, ires == 0 ? remap_join_vars(copyObject(ik), &irm) : NULL);
 	}
 	ints = lappend_int(ints, list_length(tlist));
 	foreach_node(TargetEntry, te, tlist)
@@ -347,17 +398,25 @@ join_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist
 
 		ints = list_concat(ints, o > 0 ? list_make2_int(0, o) : list_make2_int(1, sift_agg_child_resno(ip->targetlist, v)));
 	}
+	if (resid_in != NIL)
+	{
+		JoinRemap	rm = {.otlist = op->targetlist, .itlist = ip->targetlist, .only_inner = false};
+
+		foreach_ptr(Node, q, resid_in)
+			resid_out = lappend(resid_out, remap_join_vars(copyObject(q), &rm));
+	}
+
 	cs->scan.plan.targetlist = tlist;
 	cs->scan.scanrelid = 0;
 	cs->flags = best->flags;
 	cs->custom_plans = custom_plans;
 	cs->custom_scan_tlist = tlist;
-	cs->custom_private = list_make1(ints);
+	cs->custom_private = list_make4(ints, oexprs, iexprs, resid_out);
 	cs->methods = &sift_agg_join_plan_methods;
 	return &cs->scan.plan;
 }
 
-/* ---- the node ---- */
+/* ---- executor ---- */
 
 typedef struct AggJoin
 {
@@ -365,62 +424,41 @@ typedef struct AggJoin
 	SiftJoinType type;
 	uint64		est_build_bytes;
 	int			nkeys;
-	AttrNumber	key[2][JOIN_MAX_KEYS];	/* of the outer child, then of the inner one: a key's two columns may be of two types of one family */
+	AttrNumber	key[2][JOIN_MAX_KEYS];	/* >0: direct column resno; 0: expression in kexpr */
 	Oid			ktyp[2][JOIN_MAX_KEYS];
+	ExprState  *kexpr[2][JOIN_MAX_KEYS];
+	ExprState  *resid_qual;
 	int			nout;
-	bool	   *inner;			/* of each column of the scan tuple: its child is the inner one */
+	bool	   *inner;
 	AttrNumber *resno;
 	PlanState  *ops;
 	PlanState  *ips;
+	SiftBatchPuller opuller;
+	SiftBatchPuller ipuller;
+	SiftPipeBatch obatch;
+	SiftPipeBatch ibatch;
+	uint16		obatch_pos;
+	bool		have_obatch;
+	SiftBatchEmitter emitter;
 	TupleTableSlot *oslot;
 	TupleTableSlot *islot;
-	MemoryContext cx;			/* one run of the join: its table, its keys and its queue */
-	bool		started;		/* the build side is in */
-	bool		probe_read;		/* the probe side is read */
-	TupleTableSlot *probe_slot;
+	TupleTableSlot *vslot[2];	/* virtual slots for batch row -> MinimalTuple / ExprState eval */
+	MemoryContext cx;
+	bool		started;
+	bool		probe_read;
 	bool		probed;
-	MinimalTuple pbuf;			/* the probe and build tuples of an output row, rebuilt in place for each row */
+	bool		is_builder;
+	bool		probe_live;		/* current cursor pair comes from vslot[0] */
+	MinimalTuple pbuf;
 	MinimalTuple bbuf;
 	Size		pcap;
 	Size		bcap;
 	SiftDistinctKey kb;
 	SiftGraceJoin *gj;
 	SiftGraceStats stats;
+	SiftJoinParDsm *par_dsm;
 } AggJoin;
 
-static void
-join_begin(CustomScanState *node, EState *estate, int eflags)
-{
-	AggJoin	   *st = (AggJoin *) node;
-	const CustomScan *cs = (const CustomScan *) node->ss.ps.plan;
-	const List *ints = linitial(cs->custom_private);
-	int			at = 4;
-
-	st->ops = ExecInitNode(linitial(cs->custom_plans), estate, eflags);
-	st->ips = ExecInitNode(lsecond(cs->custom_plans), estate, eflags);
-	node->custom_ps = list_make2(st->ops, st->ips);
-	st->type = (SiftJoinType) list_nth_int(ints, 0);
-	st->est_build_bytes = ((uint64) (uint32) list_nth_int(ints, 2) << 32) | (uint32) list_nth_int(ints, 1);
-	st->nkeys = list_nth_int(ints, 3);
-	for (int k = 0; k < st->nkeys; k++, at += 4)
-		for (int side = 0; side < 2; side++)
-		{
-			st->key[side][k] = (AttrNumber) list_nth_int(ints, at + side);
-			st->ktyp[side][k] = (Oid) list_nth_int(ints, at + 2 + side);
-		}
-	st->nout = list_nth_int(ints, at++);
-	st->inner = palloc(Max(st->nout, 1) * sizeof(bool));
-	st->resno = palloc(Max(st->nout, 1) * sizeof(AttrNumber));
-	for (int i = 0; i < st->nout; i++, at += 2)
-	{
-		st->inner[i] = list_nth_int(ints, at) != 0;
-		st->resno[i] = (AttrNumber) list_nth_int(ints, at + 1);
-	}
-	st->oslot = MakeSingleTupleTableSlot(ExecGetResultType(st->ops), &TTSOpsMinimalTuple);
-	st->islot = MakeSingleTupleTableSlot(ExecGetResultType(st->ips), &TTSOpsMinimalTuple);
-}
-
-/* the tuple of a side of an output row, copied to the buffer (aligned, grown when a tuple is longer) the slot reads it from */
 static void
 load_side(MemoryContext cx, TupleTableSlot *slot, MinimalTuple *buf, Size *cap, const uint8 *bytes, uint32 len)
 {
@@ -433,46 +471,96 @@ load_side(MemoryContext cx, TupleTableSlot *slot, MinimalTuple *buf, Size *cap, 
 	ExecStoreMinimalTuple(*buf, slot, false);
 }
 
-static TupleTableSlot *
-join_project(AggJoin *st, const SiftJoinPair *pair)
+static bool
+join_resid_match(void *ctx, const SiftJoinPair *pair)
 {
-	TupleTableSlot *out = st->css.ss.ss_ScanTupleSlot;
-	TupleTableSlot *outer = st->probe_slot;
+	AggJoin    *st = (AggJoin *) ctx;
+	ExprContext *ecxt = st->css.ss.ps.ps_ExprContext;
+	MemoryContext old;
+	TupleTableSlot *outer;
+	bool		ok;
 
-	if (outer == NULL)
+	if (st->probe_live)
+		outer = st->vslot[0];
+	else
 	{
 		load_side(st->cx, st->oslot, &st->pbuf, &st->pcap, pair->probe, pair->plen);
 		outer = st->oslot;
+	}
+	load_side(st->cx, st->islot, &st->bbuf, &st->bcap, pair->build, pair->blen);
+	old = MemoryContextSwitchTo(ecxt->ecxt_per_tuple_memory);
+	ecxt->ecxt_outertuple = outer;
+	ecxt->ecxt_innertuple = st->islot;
+	ok = ExecQual(st->resid_qual, ecxt);
+	MemoryContextSwitchTo(old);
+	return ok;
+}
+
+static void
+project_pair_to_slot(AggJoin *st, const SiftJoinPair *pair, TupleTableSlot *out)
+{
+	TupleTableSlot *outer = NULL;
+
+	if (pair->probe != NULL)
+	{
+		if (st->probe_live)
+			outer = st->vslot[0];
+		else
+		{
+			load_side(st->cx, st->oslot, &st->pbuf, &st->pcap, pair->probe, pair->plen);
+			outer = st->oslot;
+		}
 	}
 	if (pair->build != NULL)
 		load_side(st->cx, st->islot, &st->bbuf, &st->bcap, pair->build, pair->blen);
 	ExecClearTuple(out);
 	for (int i = 0; i < st->nout; i++)
 	{
-		TupleTableSlot *side = st->inner[i] ? st->islot : outer;
-
-		if (st->inner[i] && pair->build == NULL)
+		if (st->inner[i])
 		{
-			out->tts_isnull[i] = true;
-			out->tts_values[i] = (Datum) 0;
+			if (pair->build == NULL)
+			{
+				out->tts_isnull[i] = true;
+				out->tts_values[i] = (Datum) 0;
+			}
+			else
+				out->tts_values[i] = slot_getattr(st->islot, st->resno[i], &out->tts_isnull[i]);
 		}
 		else
-			out->tts_values[i] = slot_getattr(side, st->resno[i], &out->tts_isnull[i]);
+		{
+			if (outer == NULL)
+			{
+				out->tts_isnull[i] = true;
+				out->tts_values[i] = (Datum) 0;
+			}
+			else
+				out->tts_values[i] = slot_getattr(outer, st->resno[i], &out->tts_isnull[i]);
+		}
 	}
-	return ExecStoreVirtualTuple(out);
+	ExecStoreVirtualTuple(out);
 }
 
-/* the key of the tuple in the slot as bytes: true when a column of it is NULL, which no key equals */
+/* Compute join key bytes for row r of batch b (side 0=outer, 1=inner) */
 static bool
-key_of(AggJoin *st, TupleTableSlot *slot, int side)
+key_of_batch_row(AggJoin *st, const SiftPipeBatch *b, uint16 r, int side, TupleTableSlot *slot)
 {
+	ExprContext *ecxt = st->css.ss.ps.ps_ExprContext;
 	Datum		d[JOIN_MAX_KEYS];
 	bool		n[JOIN_MAX_KEYS];
 	bool		any_null = false;
 
 	for (int k = 0; k < st->nkeys; k++)
 	{
-		d[k] = slot_getattr(slot, st->key[side][k], &n[k]);
+		if (st->key[side][k] > 0)
+			d[k] = sift_agg_vec_datum(&b->col[st->key[side][k] - 1], r, st->ktyp[side][k], 0, &n[k]);
+		else
+		{
+			if (side == 0)
+				ecxt->ecxt_outertuple = slot;
+			else
+				ecxt->ecxt_innertuple = slot;
+			d[k] = ExecEvalExpr(st->kexpr[side][k], ecxt, &n[k]);
+		}
 		any_null |= n[k];
 	}
 	if (any_null)
@@ -485,37 +573,77 @@ key_of(AggJoin *st, TupleTableSlot *slot, int side)
 	return any_null;
 }
 
-/* the tuple of the child as a row of the join: the build side into the table, the probe side positioned for one cursor; the key and the copy of the tuple die with the row, what the join allocates (the files of its partitions) lives with the join */
 static void
-take_row(AggJoin *st, TupleTableSlot *slot, bool build)
+build_from_puller(AggJoin *st, bool to_dsm, bool *dsm_ok)
 {
-	MemoryContext old = MemoryContextSwitchTo(st->css.ss.ps.ps_ExprContext->ecxt_per_tuple_memory);
-	bool		free_mt;
-	const bool	key_null = key_of(st, slot, build ? 1 : 0);
-	MinimalTuple mt = ExecFetchSlotMinimalTuple(slot, &free_mt);
+	while (sift_batch_pull(&st->ipuller, &st->ibatch))
+	{
+		const uint16 nrows = st->ibatch.nrows;
 
-	MemoryContextSwitchTo(st->cx);
-	if (build)
-		sift_gjoin_build(st->gj, st->kb.buf, st->kb.len, key_null, mt, mt->t_len);
-	else
-		sift_gjoin_probe(st->gj, st->kb.buf, st->kb.len, key_null, mt, mt->t_len);
-	MemoryContextSwitchTo(old);
-	if (build)
-		ResetExprContext(st->css.ss.ps.ps_ExprContext);
+		for (uint16 r = 0; r < nrows; r++)
+		{
+			MemoryContext old;
+			bool		key_null;
+			bool		free_mt;
+			MinimalTuple mt;
+
+			if (!st->ibatch.sel.all_active && !((st->ibatch.sel.mask[r >> 6] >> (r & 63)) & 1))
+				continue;
+			CHECK_FOR_INTERRUPTS();
+			ResetExprContext(st->css.ss.ps.ps_ExprContext);
+			old = MemoryContextSwitchTo(st->css.ss.ps.ps_ExprContext->ecxt_per_tuple_memory);
+			sift_pipe_batch_slot_at(&st->ibatch, r, st->vslot[1]);
+			key_null = key_of_batch_row(st, &st->ibatch, r, 1, st->vslot[1]);
+			mt = ExecFetchSlotMinimalTuple(st->vslot[1], &free_mt);
+			MemoryContextSwitchTo(st->cx);
+			sift_gjoin_build(st->gj, st->kb.buf, st->kb.len, key_null, mt, mt->t_len);
+			if (to_dsm && *dsm_ok)
+				*dsm_ok = sift_jpar_buf_append(st->par_dsm, st->kb.buf, st->kb.len, key_null, mt, mt->t_len);
+			MemoryContextSwitchTo(old);
+		}
+	}
 }
 
 static void
 join_start(AggJoin *st, EState *estate)
 {
-	TupleTableSlot *slot = NULL;
-
 	st->cx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg join");
 	sift_dkey_init(&st->kb, st->cx);
 	st->gj = sift_gjoin_create(st->cx, st->type, (uint64) work_mem * 1024, st->est_build_bytes);
-	for (slot = ExecProcNode(st->ips); !TupIsNull(slot); slot = ExecProcNode(st->ips))
+	if (st->resid_qual != NULL)
+		sift_gjoin_set_filter(st->gj, join_resid_match, st);
+
+	if (st->par_dsm != NULL)
 	{
-		CHECK_FOR_INTERRUPTS();
-		take_row(st, slot, true);
+		if (sift_jpar_try_claim_build(st->par_dsm))
+		{
+			bool		dsm_ok = true;
+
+			st->is_builder = true;
+			build_from_puller(st, true, &dsm_ok);
+			sift_jpar_publish(st->par_dsm, dsm_ok);
+		}
+		else if (sift_jpar_wait_build(st->par_dsm) == SJPAR_SHARED_READY)
+		{
+			MemoryContext old = MemoryContextSwitchTo(st->cx);
+
+			sift_jpar_replay_into(st->par_dsm, st->gj);
+			MemoryContextSwitchTo(old);
+		}
+		else
+		{
+			bool		unused = false;
+
+			st->is_builder = !IsParallelWorker();
+			build_from_puller(st, false, &unused);
+		}
+	}
+	else
+	{
+		bool		unused = false;
+
+		st->is_builder = true;
+		build_from_puller(st, false, &unused);
 	}
 	sift_gjoin_build_done(st->gj);
 	st->started = true;
@@ -525,55 +653,183 @@ static void
 join_probe_done(AggJoin *st)
 {
 	st->stats = *sift_gjoin_stats(st->gj);
+	if (st->par_dsm != NULL)
+		sift_jpar_record_stats(st->par_dsm, &st->stats, st->is_builder);
 	sift_gjoin_free(st->gj);
 	st->gj = NULL;
 	sift_dkey_free(&st->kb);
 	st->probed = true;
 }
 
-static TupleTableSlot *
-join_next(ScanState *ss)
+/* Produce next joined pair (returns false at EOF) */
+static bool
+join_next_pair(AggJoin *st, SiftJoinPair *pair)
 {
-	AggJoin	   *st = (AggJoin *) ss;
-	SiftJoinPair pair;
-
 	if (!st->started)
-		join_start(st, ss->ps.state);
+		join_start(st, st->css.ss.ps.state);
 	while (!st->probe_read)
 	{
-		if (sift_gjoin_probe_next(st->gj, &pair))
-			return join_project(st, &pair);
-		ResetExprContext(ss->ps.ps_ExprContext);
-		st->probe_slot = ExecProcNode(st->ops);
-		if (TupIsNull(st->probe_slot))
+		if (sift_gjoin_probe_next(st->gj, pair))
 		{
-			st->probe_slot = NULL;
-			st->probe_read = true;
-			break;
+			st->probe_live = true;
+			return true;
 		}
-		CHECK_FOR_INTERRUPTS();
-		take_row(st, st->probe_slot, false);
+		for (;;)
+		{
+			if (!st->have_obatch)
+			{
+				if (!sift_batch_pull(&st->opuller, &st->obatch))
+				{
+					st->probe_read = true;
+					st->probe_live = false;
+					break;
+				}
+				st->have_obatch = true;
+				st->obatch_pos = 0;
+			}
+			while (st->obatch_pos < st->obatch.nrows)
+			{
+				const uint16 r = st->obatch_pos++;
+				MemoryContext old;
+				bool		key_null;
+				bool		free_mt;
+				MinimalTuple mt;
+
+				if (!st->obatch.sel.all_active && !((st->obatch.sel.mask[r >> 6] >> (r & 63)) & 1))
+					continue;
+				CHECK_FOR_INTERRUPTS();
+				ResetExprContext(st->css.ss.ps.ps_ExprContext);
+				old = MemoryContextSwitchTo(st->css.ss.ps.ps_ExprContext->ecxt_per_tuple_memory);
+				sift_pipe_batch_slot_at(&st->obatch, r, st->vslot[0]);
+				key_null = key_of_batch_row(st, &st->obatch, r, 0, st->vslot[0]);
+				mt = ExecFetchSlotMinimalTuple(st->vslot[0], &free_mt);
+				MemoryContextSwitchTo(st->cx);
+				sift_gjoin_probe(st->gj, st->kb.buf, st->kb.len, key_null, mt, mt->t_len);
+				MemoryContextSwitchTo(old);
+				goto probe_ready;
+			}
+			st->have_obatch = false;
+		}
+probe_ready:;
 	}
 	if (!st->probed)
 	{
-		if (sift_gjoin_next(st->gj, &pair))
-			return join_project(st, &pair);
+		st->probe_live = false;
+		if (sift_gjoin_next(st->gj, pair))
+			return true;
 		join_probe_done(st);
 	}
-	return NULL;
+	return false;
 }
 
+/* SiftBatchProducer callback: fills up to SIFT_VEC_LEN joined rows into out */
 static bool
-join_recheck(ScanState *ss, TupleTableSlot *slot)
+join_batch_next(void *ctx, SiftPipeBatch *out)
 {
+	AggJoin    *st = (AggJoin *) ctx;
+	TupleTableSlot *scan_slot = st->css.ss.ss_ScanTupleSlot;
+	ExprContext *ecxt = st->css.ss.ps.ps_ExprContext;
+	ProjectionInfo *proj = st->css.ss.ps.ps_ProjInfo;
+	ExprState  *qual = st->css.ss.ps.qual;
+	SiftJoinPair pair;
+
+	sift_pipe_batch_reset(out);
+	while (out->nrows < SIFT_VEC_LEN && join_next_pair(st, &pair))
+	{
+		TupleTableSlot *res;
+
+		project_pair_to_slot(st, &pair, scan_slot);
+		ecxt->ecxt_scantuple = scan_slot;
+		if (qual != NULL && !ExecQual(qual, ecxt))
+			continue;
+		res = proj != NULL ? ExecProject(proj) : scan_slot;
+		sift_pipe_batch_append_slot(out, res);
+	}
+	if (out->nrows == 0)
+		return false;
+	sift_pipe_batch_finalize(out);
 	return true;
 }
 
-static TupleTableSlot *
-join_exec(CustomScanState *node)
+static void join_reset(AggJoin *st);
+
+static void
+join_batch_reset(void *ctx)
 {
-	return ExecScan(&node->ss, join_next, join_recheck);
+	join_reset((AggJoin *) ctx);
 }
+
+static void
+join_begin(CustomScanState *node, EState *estate, int eflags)
+{
+	AggJoin    *st = (AggJoin *) node;
+	const CustomScan *cs = (const CustomScan *) node->ss.ps.plan;
+	const List *priv = cs->custom_private;
+	const List *ints = linitial(priv);
+	const List *oexprs = lsecond(priv);
+	const List *iexprs = lthird(priv);
+	List	   *resid = lfourth(priv);
+	int			at = 4;
+
+	st->ops = ExecInitNode(linitial(cs->custom_plans), estate, eflags);
+	st->ips = ExecInitNode(lsecond(cs->custom_plans), estate, eflags);
+	node->custom_ps = list_make2(st->ops, st->ips);
+	st->type = (SiftJoinType) list_nth_int(ints, 0);
+	st->est_build_bytes = ((uint64) (uint32) list_nth_int(ints, 2) << 32) | (uint32) list_nth_int(ints, 1);
+	st->nkeys = list_nth_int(ints, 3);
+	for (int k = 0; k < st->nkeys; k++, at += 4)
+	{
+		Expr	   *oe = list_nth(oexprs, k);
+		Expr	   *ie = list_nth(iexprs, k);
+
+		for (int side = 0; side < 2; side++)
+		{
+			st->key[side][k] = (AttrNumber) list_nth_int(ints, at + side);
+			st->ktyp[side][k] = (Oid) list_nth_int(ints, at + 2 + side);
+		}
+		if (oe != NULL)
+			st->kexpr[0][k] = ExecInitExpr(oe, &node->ss.ps);
+		if (ie != NULL)
+			st->kexpr[1][k] = ExecInitExpr(ie, &node->ss.ps);
+	}
+	if (resid != NIL)
+		st->resid_qual = ExecInitQual(resid, &node->ss.ps);
+	st->nout = list_nth_int(ints, at++);
+	st->inner = palloc(Max(st->nout, 1) * sizeof(bool));
+	st->resno = palloc(Max(st->nout, 1) * sizeof(AttrNumber));
+	for (int i = 0; i < st->nout; i++, at += 2)
+	{
+		st->inner[i] = list_nth_int(ints, at) != 0;
+		st->resno[i] = (AttrNumber) list_nth_int(ints, at + 1);
+	}
+	st->oslot = MakeSingleTupleTableSlot(ExecGetResultType(st->ops), &TTSOpsMinimalTuple);
+	st->islot = MakeSingleTupleTableSlot(ExecGetResultType(st->ips), &TTSOpsMinimalTuple);
+	st->vslot[0] = MakeSingleTupleTableSlot(ExecGetResultType(st->ops), &TTSOpsVirtual);
+	st->vslot[1] = MakeSingleTupleTableSlot(ExecGetResultType(st->ips), &TTSOpsVirtual);
+	sift_pipe_batch_init(&st->obatch, estate->es_query_cxt, ExecGetResultType(st->ops));
+	sift_pipe_batch_init(&st->ibatch, estate->es_query_cxt, ExecGetResultType(st->ips));
+	sift_batch_puller_init(&st->opuller, estate, st->ops, estate->es_query_cxt);
+	sift_batch_puller_init(&st->ipuller, estate, st->ips, estate->es_query_cxt);
+	sift_batch_register(estate, &node->ss.ps, "SiftHashJoin", join_batch_next, join_batch_reset, st);
+}
+
+static TupleTableSlot *
+join_next(ScanState *ss)
+{
+	AggJoin    *st = (AggJoin *) ss;
+	SiftJoinPair pair;
+
+	if (!join_next_pair(st, &pair))
+		return NULL;
+	project_pair_to_slot(st, &pair, ss->ss_ScanTupleSlot);
+	return ss->ss_ScanTupleSlot;
+}
+
+static bool
+join_recheck(ScanState *ss, TupleTableSlot *slot) { return true; }
+
+static TupleTableSlot *
+join_exec(CustomScanState *node) { return ExecScan(&node->ss, join_next, join_recheck); }
 
 static void
 join_reset(AggJoin *st)
@@ -582,34 +838,51 @@ join_reset(AggJoin *st)
 		sift_gjoin_free(st->gj);
 	if (st->cx != NULL)
 		MemoryContextDelete(st->cx);
-	st->probe_slot = NULL;
 	ExecClearTuple(st->oslot);
 	ExecClearTuple(st->islot);
+	ExecClearTuple(st->vslot[0]);
+	ExecClearTuple(st->vslot[1]);
 	ResetExprContext(st->css.ss.ps.ps_ExprContext);
 	st->gj = NULL;
 	st->cx = NULL;
 	st->pbuf = st->bbuf = NULL;
 	st->pcap = st->bcap = 0;
-	st->started = st->probe_read = st->probed = false;
+	st->started = st->probe_read = st->probed = st->probe_live = false;
+	st->have_obatch = false;
+	st->obatch_pos = 0;
+	sift_batch_puller_reset(&st->opuller);
+	sift_batch_puller_reset(&st->ipuller);
 }
 
 static void
 join_end(CustomScanState *node)
 {
-	AggJoin	   *st = (AggJoin *) node;
+	AggJoin    *st = (AggJoin *) node;
 
-	join_reset(st);
+	sift_batch_unregister(node->ss.ps.state, &node->ss.ps);
+	if (st->gj != NULL)
+		sift_gjoin_free(st->gj);
+	if (st->cx != NULL)
+		MemoryContextDelete(st->cx);
+	st->gj = NULL;
+	st->cx = NULL;
+	sift_batch_puller_free(&st->opuller);
+	sift_batch_puller_free(&st->ipuller);
+	sift_pipe_batch_free(&st->obatch);
+	sift_pipe_batch_free(&st->ibatch);
+	sift_batch_emitter_free(&st->emitter);
 	ExecDropSingleTupleTableSlot(st->oslot);
 	ExecDropSingleTupleTableSlot(st->islot);
+	ExecDropSingleTupleTableSlot(st->vslot[0]);
+	ExecDropSingleTupleTableSlot(st->vslot[1]);
 	ExecEndNode(st->ops);
 	ExecEndNode(st->ips);
 }
 
-/* a scan again runs the join again over children that are scanned again: the rows are given as they are made and are not kept */
 static void
 join_rescan(CustomScanState *node)
 {
-	AggJoin	   *st = (AggJoin *) node;
+	AggJoin    *st = (AggJoin *) node;
 
 	foreach_ptr(PlanState, child, node->custom_ps)
 	{
@@ -621,22 +894,77 @@ join_rescan(CustomScanState *node)
 	join_reset(st);
 }
 
+static Size
+join_par_estimate(CustomScanState *node, ParallelContext *pcxt)
+{
+	AggJoin    *st = (AggJoin *) node;
+
+	return sift_jpar_dsm_estimate(st->est_build_bytes);
+}
+
+static void
+join_par_initialize(CustomScanState *node, ParallelContext *pcxt, void *coordinate)
+{
+	AggJoin    *st = (AggJoin *) node;
+
+	sift_jpar_dsm_init(coordinate, st->est_build_bytes);
+	st->par_dsm = (SiftJoinParDsm *) coordinate;
+}
+
+static void
+join_par_reinitialize(CustomScanState *node, ParallelContext *pcxt, void *coordinate)
+{
+	AggJoin    *st = (AggJoin *) node;
+
+	sift_jpar_dsm_reinit(coordinate);
+	st->par_dsm = (SiftJoinParDsm *) coordinate;
+}
+
+static void
+join_par_worker(CustomScanState *node, shm_toc *toc, void *coordinate)
+{
+	AggJoin    *st = (AggJoin *) node;
+
+	st->par_dsm = (SiftJoinParDsm *) coordinate;
+}
+
+static void
+join_par_shutdown(CustomScanState *node)
+{
+	AggJoin    *st = (AggJoin *) node;
+
+	if (st->par_dsm != NULL)
+	{
+		if (st->gj != NULL && !st->probed)
+		{
+			st->stats = *sift_gjoin_stats(st->gj);
+			sift_jpar_record_stats(st->par_dsm, &st->stats, st->is_builder);
+		}
+		if (!IsParallelWorker())
+			sift_jpar_read_stats(st->par_dsm, &st->stats);
+	}
+}
+
 static void
 join_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 {
-	AggJoin	   *st = (AggJoin *) node;
-	static const char *const names[] = {"Inner", "Left", "Semi", "Anti"};
+	AggJoin    *st = (AggJoin *) node;
+	static const char *const names[] = {"Inner", "Left", "Semi", "Anti", "Right", "Full"};
 
 	ExplainPropertyText("Join Type", names[st->type], es);
-	if (st->started)
+	if (st->started || st->par_dsm != NULL)
 	{
-		const SiftGraceStats *gs = st->gj != NULL ? sift_gjoin_stats(st->gj) : &st->stats;
+		SiftGraceStats gs;
 
-		sift_agg_explain_count(es, "Build Rows", (int64) gs->build_rows);
-		sift_agg_explain_count(es, "Probe Rows", (int64) gs->probe_rows);
-		sift_agg_explain_count(es, "Hash Partitions", (int64) gs->partitions);
-		ExplainPropertyUInteger("Spill Bytes", "bytes", gs->spilled_bytes, es);
-		ExplainPropertyUInteger("Peak Memory", "bytes", gs->peak_bytes, es);
+		if (st->par_dsm != NULL && !IsParallelWorker())
+			sift_jpar_read_stats(st->par_dsm, &gs);
+		else
+			gs = st->gj != NULL ? *sift_gjoin_stats(st->gj) : st->stats;
+		sift_agg_explain_count(es, "Build Rows", (int64) gs.build_rows);
+		sift_agg_explain_count(es, "Probe Rows", (int64) gs.probe_rows);
+		sift_agg_explain_count(es, "Hash Partitions", (int64) gs.partitions);
+		ExplainPropertyUInteger("Spill Bytes", "bytes", gs.spilled_bytes, es);
+		ExplainPropertyUInteger("Peak Memory", "bytes", gs.peak_bytes, es);
 	}
 }
 
@@ -647,12 +975,17 @@ static const CustomExecMethods join_exec_methods = {
 	.EndCustomScan = join_end,
 	.ReScanCustomScan = join_rescan,
 	.ExplainCustomScan = join_explain,
+	.EstimateDSMCustomScan = join_par_estimate,
+	.InitializeDSMCustomScan = join_par_initialize,
+	.ReInitializeDSMCustomScan = join_par_reinitialize,
+	.InitializeWorkerCustomScan = join_par_worker,
+	.ShutdownCustomScan = join_par_shutdown,
 };
 
 static Node *
 join_create_state(CustomScan *cscan)
 {
-	AggJoin	   *st = (AggJoin *) newNode(sizeof(AggJoin), T_CustomScanState);
+	AggJoin    *st = (AggJoin *) newNode(sizeof(AggJoin), T_CustomScanState);
 
 	st->css.methods = &join_exec_methods;
 	st->css.slotOps = &TTSOpsVirtual;

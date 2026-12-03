@@ -1,0 +1,129 @@
+/*
+ * agg/join/rels.c - per-planning relation ownership cache and target-list lookup helpers (agg/join/join.h).
+ */
+#include "postgres.h"
+
+#include "parser/parsetree.h"
+
+#include "agg/join/join.h"
+#include "agg/plan/int.h"
+#include "agg/vexpr.h"
+#include "core/catalog.h"
+
+typedef struct PlanRels
+{
+	MemoryContextCallback gone;
+	PlannerInfo *root;
+	Relids		decided;
+	Relids		owned;
+	Relids		touched;
+} PlanRels;
+
+static PlanRels *plan_rels;
+
+static void
+plan_rels_gone(void *arg)
+{
+	if (plan_rels == arg)
+		plan_rels = NULL;
+}
+
+static PlanRels *
+plan_rels_of(PlannerInfo *root)
+{
+	PlanRels   *pr = plan_rels;
+
+	if (pr == NULL || pr->root != root)
+	{
+		pr = MemoryContextAllocZero(root->planner_cxt, sizeof(PlanRels));
+		pr->root = root;
+		pr->gone = (MemoryContextCallback) {.func = plan_rels_gone, .arg = pr};
+		MemoryContextRegisterResetCallback(root->planner_cxt, &pr->gone);
+		plan_rels = pr;
+	}
+	return pr;
+}
+
+static void
+decide_rel(PlanRels *pr, int i, const RelOptInfo *r)
+{
+	const RangeTblEntry *rte = planner_rt_fetch(i, pr->root);
+	const Oid	am = sift_catalog()->am;
+	bool		owner = rte->rtekind == RTE_RELATION && sift_agg_rel_owned(rte->relid, true),
+				sifted = false;
+	MemoryContext old = MemoryContextSwitchTo(pr->root->planner_cxt);
+
+	foreach_ptr(IndexOptInfo, ix, r->indexlist)
+	{
+		owner |= sift_agg_index_owned(ix);
+		sifted |= ix->relam == am;
+	}
+	pr->decided = bms_add_member(pr->decided, i);
+	if (owner && r->reloptkind == RELOPT_BASEREL)
+		pr->owned = bms_add_member(pr->owned, i);
+	if (owner || sifted)
+		pr->touched = bms_add_member(pr->touched, i);
+	MemoryContextSwitchTo(old);
+}
+
+static bool
+decidable(const RelOptInfo *r)
+{
+	return r != NULL && (r->reloptkind == RELOPT_BASEREL || r->reloptkind == RELOPT_OTHER_MEMBER_REL);
+}
+
+bool
+sift_agg_rels_have_index(PlannerInfo *root, Relids relids)
+{
+	PlanRels   *pr;
+	int			i = -1;
+
+	if (!sift_db_has_extension() || !sift_store_ops_any())
+		return false;
+	pr = plan_rels_of(root);
+	if (!bms_is_subset(relids, pr->decided))
+		while ((i = bms_next_member(relids, i)) >= 0)
+		{
+			RelOptInfo *r = root->simple_rel_array[i];
+
+			if (r != NULL && decidable(r) && !bms_is_member(i, pr->decided))
+				decide_rel(pr, i, r);
+		}
+	return bms_overlap(relids, pr->owned);
+}
+
+bool
+sift_query_touches_sift(PlannerInfo *root)
+{
+	PlanRels   *pr;
+
+	if (!sift_db_has_extension())
+		return false;
+	pr = plan_rels_of(root);
+	for (int i = 1; i < root->simple_rel_array_size; i++)
+	{
+		RelOptInfo *r = root->simple_rel_array[i];
+
+		if (r != NULL && decidable(r) && !bms_is_member(i, pr->decided))
+			decide_rel(pr, i, r);
+	}
+	return !bms_is_empty(pr->touched);
+}
+
+int
+sift_agg_child_resno(const List *tlist, const Var *v)
+{
+	foreach_node(TargetEntry, te, (List *) tlist)
+		if (IsA(te->expr, Var) && ((Var *) te->expr)->varno == v->varno && ((Var *) te->expr)->varattno == v->varattno)
+			return te->resno;
+	return 0;
+}
+
+bool
+sift_agg_target_has(const PathTarget *target, const Var *v)
+{
+	foreach_ptr(Expr, e, target->exprs)
+		if (IsA(e, Var) && ((Var *) e)->varno == v->varno && ((Var *) e)->varattno == v->varattno)
+			return true;
+	return false;
+}

@@ -25,6 +25,7 @@
 #include "agg/gpu.h"
 #include "agg/group/order.h"
 #include "agg/group/topk.h"
+#include "agg/join/batch_pipe.h"
 #include "agg/sweep.h"
 #include "agg/open_scan.h"
 #include "agg/par/node.h"
@@ -126,7 +127,7 @@ static bool
 agg_fusable(const SiftAggState *st)
 {
 	return st->sources[0].ops->zone != NULL && st->spec->nparts == 0 && !st->spec->is_table && sift_agg_fuse_batch_quals_ok(st->spec) && fusable_source(st) &&
-		st->spec->par_strategy == 0 && !OidIsValid(st->spec->text_indexoid) && !st->spec->rows && st->spec->topk == 0;
+		!OidIsValid(st->spec->text_indexoid) && !st->spec->rows && st->spec->topk == 0;
 }
 
 static void
@@ -168,6 +169,8 @@ use_postgres(SiftAggState *st)
 		node->custom_ps = list_make1(ExecInitNode(linitial(plan->custom_plans), node->ss.ps.state, st->eflags));
 	st->fallback = linitial(node->custom_ps);
 }
+
+static bool agg_batch_next(void *ctx, SiftPipeBatch *out);
 
 static void
 agg_begin(CustomScanState *node, EState *estate, int eflags)
@@ -218,6 +221,7 @@ agg_begin(CustomScanState *node, EState *estate, int eflags)
 	begin_arm(st, node, estate, eflags);
 	if (st->spec->par_strategy != 0)
 		begin_par(st, node, estate);
+	sift_batch_register(estate, &node->ss.ps, "SiftAgg", agg_batch_next, NULL, st);
 }
 
 static bool
@@ -716,11 +720,32 @@ agg_run_end(SiftAggState *st)
 	return peak;
 }
 
+static bool
+agg_batch_next(void *ctx, SiftPipeBatch *out)
+{
+	SiftAggState *st = (SiftAggState *) ctx;
+
+	sift_pipe_batch_reset(out);
+	while (out->nrows < SIFT_VEC_LEN)
+	{
+		TupleTableSlot *slot = agg_exec(&st->css);
+
+		if (TupIsNull(slot))
+			break;
+		sift_pipe_batch_append_slot(out, slot);
+	}
+	if (out->nrows == 0)
+		return false;
+	sift_pipe_batch_finalize(out);
+	return true;
+}
+
 static void
 agg_end(CustomScanState *node)
 {
 	SiftAggState    *st = (SiftAggState *) node;
 
+	sift_batch_unregister(node->ss.ps.state, &node->ss.ps);
 	agg_fold_stats(st);
 	/* MEM[MEM-AGG-06]: agg_end teardown (the heap the groups of the query peaked at goes back to the system: sift_mem_release_os with the bytes of the groups context; was never trimmed) */
 	sift_mem_release_os(agg_run_end(st));
@@ -883,13 +908,21 @@ agg_par_estimate(CustomScanState *node, ParallelContext *pcxt)
 static void
 agg_par_initialize(CustomScanState *node, ParallelContext *pcxt, void *coordinate)
 {
-	sift_agg_par_node_initialize(((SiftAggState *) node)->par, pcxt, coordinate);
+	SiftAggState *st = (SiftAggState *) node;
+
+	sift_agg_par_node_initialize(st->par, pcxt, coordinate);
+	if (agg_parallel(st))
+		sift_agg_fuse_detach(&st->arm);
 }
 
 static void
 agg_par_reinitialize(CustomScanState *node, ParallelContext *pcxt, void *coordinate)
 {
-	sift_agg_par_node_reinitialize(((SiftAggState *) node)->par, pcxt, coordinate);
+	SiftAggState *st = (SiftAggState *) node;
+
+	sift_agg_par_node_reinitialize(st->par, pcxt, coordinate);
+	if (agg_parallel(st))
+		sift_agg_fuse_detach(&st->arm);
 }
 
 static void
@@ -899,6 +932,8 @@ agg_par_worker(CustomScanState *node, shm_toc *toc, void *coordinate)
 
 	bind_group_bound(st);
 	sift_agg_par_node_worker(st->par, coordinate);
+	if (agg_parallel(st))
+		sift_agg_fuse_detach(&st->arm);
 }
 
 static void

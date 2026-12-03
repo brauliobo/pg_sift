@@ -112,6 +112,12 @@ sift_shape_join(const SiftJoinShape *s, SiftJoinType *type)
 		case SSJ_LEFT:
 			*type = SGJ_LEFT;
 			break;
+		case SSJ_RIGHT:
+			*type = SGJ_RIGHT;
+			break;
+		case SSJ_FULL:
+			*type = SGJ_FULL;
+			break;
 		case SSJ_SEMI:
 			*type = SGJ_SEMI;
 			break;
@@ -123,12 +129,8 @@ sift_shape_join(const SiftJoinShape *s, SiftJoinType *type)
 	}
 	if (s->nequi == 0)
 		return SSV_JOIN_NO_EQUI;
-	if (s->nother > 0)
-		return SSV_JOIN_RESIDUAL;
 	if (s->nunhashable > 0)
 		return SSV_JOIN_UNHASHABLE;
-	if (sift_shape_build_bytes(s->build_rows, s->build_width) <= s->work_mem_bytes / 2)
-		return SSV_JOIN_FITS;
 	return SSV_OK;
 }
 
