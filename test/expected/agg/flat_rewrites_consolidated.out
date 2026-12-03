@@ -552,13 +552,13 @@ SELECT * FROM check_query('both, a condition of the table', $q$
 SELECT * FROM check_query('under an OR', $q$ SELECT o.id FROM key_sets o WHERE o.grp = 1 OR EXISTS (SELECT 1 FROM items i WHERE i.set_id = o.k AND i.amt > 95) $q$);
     label    | in_scan | same | rows 
 -------------+---------+------+------
- under an OR | f       | t    |  221
+ under an OR | t       | t    |  221
 (1 row)
 
 SELECT * FROM check_query('NOT EXISTS under an OR', $q$ SELECT o.id FROM key_sets o WHERE o.grp = 1 OR NOT EXISTS (SELECT 1 FROM items i WHERE i.set_id = o.k AND i.amt > 50) $q$);
          label          | in_scan | same | rows 
 ------------------------+---------+------+------
- NOT EXISTS under an OR | f       | t    |  262
+ NOT EXISTS under an OR | t       | t    |  262
 (1 row)
 
 SELECT * FROM check_query('in a CASE', $q$ SELECT o.id, CASE WHEN EXISTS (SELECT 1 FROM items i WHERE i.set_id = o.k) THEN 'a' WHEN o.grp > 3 THEN 'b' ELSE 'c' END AS c FROM key_sets o $q$);
@@ -577,7 +577,7 @@ SELECT * FROM check_query('with the other conjuncts of a WHERE that has an OR', 
  SELECT o.id FROM key_sets o WHERE o.id > 100 AND (EXISTS (SELECT 1 FROM items i WHERE i.set_id = o.k AND i.cat = 3) OR o.k2 = 2) AND NOT EXISTS (SELECT 1 FROM items i WHERE i.set_id = o.k AND i.amt = 7) $q$);
                        label                        | in_scan | same | rows 
 ----------------------------------------------------+---------+------+------
- with the other conjuncts of a WHERE that has an OR | f       | t    |  266
+ with the other conjuncts of a WHERE that has an OR | t       | t    |  266
 (1 row)
 
 -- keys: NULL, repeated, of several types, two columns, an empty table, a table whose rows the condition drops

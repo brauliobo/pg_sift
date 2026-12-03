@@ -353,7 +353,7 @@ find_kept(SiftAggStarRun *r, int d, uint64 budget)
 
 /* Load current partition (or next chunk / distinct-keys pass) from radix spill set without any ExecReScan */
 static void
-load_from_radix(SiftAggStarRun *r, int d, uint64 budget)
+load_from_radix(SiftAggStarRun *r, int d, uint64 budget, uint32 pass)
 {
 	SiftStarRadix *rx = r->radix[d];
 	StarRead	rd;
@@ -372,7 +372,7 @@ load_from_radix(SiftAggStarRun *r, int d, uint64 budget)
 		return;
 	}
 	rd.shape.mode = r->x->dim[d].mode;
-	fits = sift_star_radix_load(rx, r->part[d], &rd.shape, &r->dim[d], false, true, false, &r->chunk_more[d]);
+	fits = sift_star_radix_fit(rx, r->part[d], &rd.shape, &r->dim[d], STAR_MAX_PARTS, pass == 0, &r->nparts[d], &r->chunk_more[d]);
 	if (fits)
 		return;
 
@@ -439,7 +439,7 @@ build_dim(SiftAggStarRun *r, int d, uint32 pass)
 	/* Already radix-partitioned on pass 0: load next partition / chunk from BufFile (zero ExecReScan!) */
 	if (r->radix[d] != NULL && r->radix[d]->parts != NULL)
 	{
-		load_from_radix(r, d, budget);
+		load_from_radix(r, d, budget, pass);
 		r->have[d] = true;
 		r->dirty[d] = false;
 		MemoryContextSwitchTo(old);
@@ -552,7 +552,7 @@ build_dim(SiftAggStarRun *r, int d, uint32 pass)
 
 	MemoryContextSwitchTo(r->cx);
 	if (spilled)
-		load_from_radix(r, d, budget);
+		load_from_radix(r, d, budget, pass);
 	else
 	{
 		MemoryContextSwitchTo(dim_cx);

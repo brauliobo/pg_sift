@@ -225,7 +225,7 @@ direct_vec_child(const Path *p)
 
 static CustomPath *
 make_join_path(PlannerInfo *root, RelOptInfo *joinrel, const Path *op, const Path *ip, SiftJoinType type,
-			   const SiftJoinShape *shape, List *okeys, List *ikeys, List *resid, List *post,
+			   JoinType jointype, List *restrictlist, const SiftJoinShape *shape, List *okeys, List *ikeys, List *resid, List *post,
 			   double build_bytes, double rows, bool parallel_aware, int parallel_workers)
 {
 	const double spilled = build_bytes > shape->work_mem_bytes / 2
@@ -255,11 +255,24 @@ make_join_path(PlannerInfo *root, RelOptInfo *joinrel, const Path *op, const Pat
 	cp->path.parallel_safe = joinrel->consider_parallel && op->parallel_safe && ip->parallel_safe;
 	cp->path.parallel_workers = parallel_workers;
 	cp->custom_paths = list_make2((Path *) op, (Path *) ip);
-	cp->custom_private = list_make5(list_make3_int((int) type, (int) (uint32) (uint64) build_bytes,
-												   (int) (uint32) ((uint64) build_bytes >> 32)),
-									okeys, ikeys, resid, post);
+	cp->custom_private = lappend(lappend(list_make5(list_make3_int((int) type, (int) (uint32) (uint64) build_bytes,
+																   (int) (uint32) ((uint64) build_bytes >> 32)),
+													okeys, ikeys, resid, post),
+										 makeInteger((int) jointype)),
+								 restrictlist);
 	cp->methods = &sift_agg_join_path_methods;
 	return cp;
+}
+
+bool
+sift_agg_join_path_info(const CustomPath *cp, JoinType *jointype, Relids *outer_relids, List **restrictlist)
+{
+	if (cp->methods != &sift_agg_join_path_methods || list_length(cp->custom_private) < 7 || cp->custom_paths == NIL)
+		return false;
+	*jointype = (JoinType) intVal(list_nth(cp->custom_private, 5));
+	*outer_relids = linitial_node(Path, cp->custom_paths)->parent->relids;
+	*restrictlist = (List *) list_nth(cp->custom_private, 6);
+	return true;
 }
 
 void
@@ -297,7 +310,7 @@ sift_agg_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel
 	build_bytes = (double) sift_shape_build_bytes(ip->rows, ip->pathtarget->width);
 	if (resolvable(joinrel, op, ip, type, okeys, ikeys, resid, post))
 	{
-		CustomPath *cp = make_join_path(root, joinrel, op, ip, type, &shape, okeys, ikeys, resid, post,
+		CustomPath *cp = make_join_path(root, joinrel, op, ip, type, jointype, extra->restrictlist, &shape, okeys, ikeys, resid, post,
 										build_bytes, joinrel->rows, false, 0);
 
 		sift_agg_force_price(&cp->path);
@@ -315,7 +328,7 @@ sift_agg_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel
 			pop->parallel_workers > 0 && resolvable(joinrel, pop, pip, type, okeys, ikeys, resid, post))
 		{
 			const double prows = joinrel->rows / Max(op->rows / Max(pop->rows, 1.0), 1.0);
-			CustomPath *pcp = make_join_path(root, joinrel, pop, pip, type, &shape, copyObject(okeys), copyObject(ikeys),
+			CustomPath *pcp = make_join_path(root, joinrel, pop, pip, type, jointype, extra->restrictlist, &shape, copyObject(okeys), copyObject(ikeys),
 											 copyObject(resid), copyObject(post), build_bytes, prows, true, pop->parallel_workers);
 
 			sift_agg_force_price(&pcp->path);
@@ -921,7 +934,7 @@ join_par_worker(CustomScanState *node, shm_toc *toc, void *coordinate)
 {
 	AggJoin    *st = (AggJoin *) node;
 
-	st->par_dsm = (SiftJoinParDsm *) coordinate;
+	st->par_dsm = sift_jpar_worker_attach(coordinate);
 }
 
 static void
@@ -938,7 +951,7 @@ join_par_shutdown(CustomScanState *node)
 		}
 		if (!IsParallelWorker())
 		{
-			sift_jpar_read_stats(st->par_dsm, &st->stats);
+			sift_jpar_finish_stats(st->par_dsm, &st->stats);
 			st->par_stats_saved = true;
 		}
 		st->par_dsm = NULL;

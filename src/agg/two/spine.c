@@ -14,6 +14,7 @@
 #include "parser/parsetree.h"
 #include "utils/lsyscache.h"
 
+#include "agg/join/join.h"
 #include "agg/plan/int.h"
 #include "agg/two/plan_int.h"
 
@@ -68,9 +69,9 @@ spine_pair(TwoPlan *t, const RestrictInfo *ri)
 	return OidIsValid(llast_oid(t->spine.ops));
 }
 
-/* a join path of the rel, under the projection of the scan/join target */
-static const JoinPath *
-join_path(const RelOptInfo *rel)
+/* a join path of the rel, under the projection of the scan/join target (including Sift Hash Join when it dominates pathlist) */
+static bool
+join_info(const RelOptInfo *rel, JoinType *jointype, Relids *outer_relids, List **restrictlist)
 {
 	foreach_ptr(Path, p, rel->pathlist)
 	{
@@ -79,21 +80,30 @@ join_path(const RelOptInfo *rel)
 		while (IsA(q, ProjectionPath))
 			q = ((const ProjectionPath *) q)->subpath;
 		if (IsA(q, NestPath) || IsA(q, MergePath) || IsA(q, HashPath))
-			return (const JoinPath *) q;
+		{
+			const JoinPath *jp = (const JoinPath *) q;
+
+			*jointype = jp->jointype;
+			*outer_relids = jp->outerjoinpath->parent->relids;
+			*restrictlist = jp->joinrestrictinfo;
+			return true;
+		}
+		if (IsA(q, CustomPath) && sift_agg_join_path_info((const CustomPath *) q, jointype, outer_relids, restrictlist))
+			return true;
 	}
-	return NULL;
+	return false;
 }
 
 /* spine JOIN arms, or spine LEFT JOIN arms (the spine on the preserved side of a left or of a right join) */
 static bool
-spine_join(TwoPlan *t, const JoinPath *jp)
+spine_join(TwoPlan *t, JoinType jointype, Relids outer_relids, List *restrictlist)
 {
-	const bool	spine_outer = bms_equal(jp->outerjoinpath->parent->relids, t->spine.rel->relids);
+	const bool	spine_outer = bms_equal(outer_relids, t->spine.rel->relids);
 
-	t->spine.left = jp->jointype != JOIN_INNER;
-	if (!(jp->jointype == JOIN_INNER || (jp->jointype == JOIN_LEFT && spine_outer) || (jp->jointype == JOIN_RIGHT && !spine_outer)))
+	t->spine.left = jointype != JOIN_INNER;
+	if (!(jointype == JOIN_INNER || (jointype == JOIN_LEFT && spine_outer) || (jointype == JOIN_RIGHT && !spine_outer)))
 		return false;
-	foreach_node(RestrictInfo, ri, jp->joinrestrictinfo)
+	foreach_node(RestrictInfo, ri, restrictlist)
 	{
 		const bool	post = t->spine.left && ri->is_pushed_down;
 		Node	   *e;
@@ -115,13 +125,16 @@ bool
 sift_two_from(TwoPlan *t)
 {
 	PlannerInfo *root = t->root;
-	const JoinPath *jp = NULL;
+	JoinType	jointype = JOIN_INNER;
+	Relids		outer_relids = NULL;
+	List	   *restrictlist = NIL;
 	Relids		base;
 	int			i = -1;
 
 	if (t->input->reloptkind == RELOPT_BASEREL)
 		t->rel = arms_rel(root, t->input) ? t->input : NULL;
-	else if (t->input->reloptkind == RELOPT_JOINREL && (jp = join_path(t->input)) != NULL && bms_num_members(base = sift_agg_plan_base_relids(root, t->input)) == 2)
+	else if (t->input->reloptkind == RELOPT_JOINREL && join_info(t->input, &jointype, &outer_relids, &restrictlist) &&
+			 bms_num_members(base = sift_agg_plan_base_relids(root, t->input)) == 2)
 		while ((i = bms_next_member(base, i)) >= 0)
 		{
 			RelOptInfo *rel = find_base_rel(root, i);
@@ -138,5 +151,6 @@ sift_two_from(TwoPlan *t)
 		return t->input->reloptkind == RELOPT_BASEREL;
 	t->spine.path = t->spine.rel->cheapest_total_path;
 	return t->spine.path != NULL && t->spine.path->param_info == NULL && t->spine.rel->lateral_relids == NULL &&
-		t->spine.path->rows * (t->spine.path->pathtarget->width + 64) <= (double) work_mem * 1024 && spine_join(t, jp);
+		t->spine.path->rows * (t->spine.path->pathtarget->width + 64) <= (double) work_mem * 1024 &&
+		spine_join(t, jointype, outer_relids, restrictlist);
 }

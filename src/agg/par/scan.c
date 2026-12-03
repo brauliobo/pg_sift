@@ -7,6 +7,7 @@
 
 #include "access/parallel.h"
 #include "executor/nodeAgg.h"
+#include "optimizer/optimizer.h"
 
 #include "agg/par/par.h"
 #include "agg/topn/topk_run.h"
@@ -29,9 +30,8 @@ sift_agg_par_barrier_event(void)
 uint64
 sift_agg_par_share(const SiftAggParDsmHdr *hdr)
 {
-	const uint64 slice = sift_par_budget_worker_limit(&hdr->mem_budget,
-													  (uint32) hdr->nworkers_planned + 1,
-													  SIFT_PAR_MIN_SHARE_BYTES);
+	const uint32 planned = Max((uint32) hdr->nworkers_planned + (parallel_leader_participation ? 1U : 0U), 1U);
+	const uint64 slice = sift_par_budget_worker_limit(&hdr->mem_budget, planned, SIFT_PAR_MIN_SHARE_BYTES);
 
 	return Min(slice, SIFT_PAR_LOCAL_BYTES);
 }

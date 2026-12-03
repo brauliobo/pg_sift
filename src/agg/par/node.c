@@ -8,6 +8,7 @@
 #include "postgres.h"
 
 #include "access/parallel.h"
+#include "optimizer/optimizer.h"
 #include "storage/dsm.h"
 #include "utils/guc.h"
 
@@ -168,7 +169,7 @@ chunk_budget(const SiftAggParNode *pn, int nparticipants, uint32 radix_nparts)
 	else
 		bytes = rows * (sizeof(SiftAggDistRec) + 8 * (spec->nkeys + 2)) + group_recs * rec_size;
 	bytes = bytes * (groups >= SIFT_PAR_POOL_BIG_GROUPS ? SIFT_PAR_POOL_BIG : SIFT_PAR_POOL_SAFETY) + (double) radix_nparts * SIFT_RADIX_CHUNK_SIZE;
-	return Min(Min((double) get_hash_memory_limit() / 4.0, (double) SIFT_RADIX_DSM_POOL_MAX_BYTES), bytes);
+	return Min(Min((double) get_hash_memory_limit() * 0.50, (double) SIFT_RADIX_DSM_POOL_MAX_BYTES), bytes);
 }
 
 /* The units of every source, one after the other, each tagged with its source, and the deletes of the transaction of every source with where each starts */
@@ -240,10 +241,11 @@ estimate_shape(SiftAggParNode *pn, ParallelContext *pcxt, Size lookup_bytes)
 		return sift_agg_par_dsm_size(&pn->shape);
 	}
 	const uint32 radix_nparts = sift_agg_par_radix_parts((SiftAggParStrategy) spec->par_strategy, pcxt->nworkers);
+	const int	npart = Max(pcxt->nworkers + (parallel_leader_participation ? 1 : 0), 1);
 
 	pn->shape = (SiftAggParShape) {.strategy = (SiftAggParStrategy) spec->par_strategy,.nworkers = pcxt->nworkers,.n_parts = pn->plan.nrefs,.part_ref_bytes = pn->plan.ref_bytes,
 		.n_children = pn->nsources,.n_staged_dead = pn->plan.nstaged,.n_aggs = (uint32) spec->naggs,.n_dist = count_distinct(spec),
-		.max_chunks = sift_agg_par_chunks((SiftAggParStrategy) spec->par_strategy, chunk_budget(pn, pcxt->nworkers + 1, radix_nparts)),.radix_nparts = radix_nparts,
+		.max_chunks = sift_agg_par_chunks((SiftAggParStrategy) spec->par_strategy, chunk_budget(pn, npart, radix_nparts)),.radix_nparts = radix_nparts,
 		.plain_slot_bytes = (uint32) (sizeof(SiftAggRecHdr) + (Size) Max(spec->naggs, 1) * sizeof(AggAcc)),.lookup_bytes = lookup_bytes,
 		.mem_budget = get_hash_memory_limit()};
 	return sift_agg_par_dsm_size(&pn->shape);

@@ -9,6 +9,7 @@
 #include "utils/wait_event.h"
 
 #include "agg/join/par.h"
+#include "agg/stats.h"
 
 #define SIFT_JPAR_MIN_WORKER_MEM	((uint64) 64 * 1024)
 
@@ -82,6 +83,7 @@ jpar_reset_header(SiftJoinParDsm *dsm, uint64 cap, uint32 npart)
 	pg_atomic_init_u64(&dsm->peak_bytes, 0);
 	pg_atomic_init_u32(&dsm->partitions, 0);
 	pg_atomic_init_u32(&dsm->participants, 0);
+	pg_atomic_init_u32(&dsm->workers, 0);
 	dsm->nparticipants = npart;
 	dsm->buf_cap = cap;
 }
@@ -376,4 +378,27 @@ sift_jpar_read_stats(const SiftJoinParDsm *dsm, SiftGraceStats *out)
 	out->spilled_bytes = pg_atomic_read_u64(&((SiftJoinParDsm *) dsm)->spilled_bytes);
 	out->peak_bytes = pg_atomic_read_u64(&((SiftJoinParDsm *) dsm)->peak_bytes);
 	out->partitions = pg_atomic_read_u32(&((SiftJoinParDsm *) dsm)->partitions);
+}
+
+SiftJoinParDsm *
+sift_jpar_worker_attach(void *coordinate)
+{
+	SiftJoinParDsm *dsm = (SiftJoinParDsm *) coordinate;
+
+	if (dsm != NULL)
+		pg_atomic_fetch_add_u32(&dsm->workers, 1);
+	return dsm;
+}
+
+void
+sift_jpar_finish_stats(const SiftJoinParDsm *dsm, SiftGraceStats *out)
+{
+	uint32		workers;
+
+	if (dsm == NULL)
+		return;
+	sift_jpar_read_stats(dsm, out);
+	workers = pg_atomic_read_u32(&((SiftJoinParDsm *) dsm)->workers);
+	if (workers > 0)
+		sift_stat_add(SIFT_STAT_WORKERS, (int64) workers);
 }

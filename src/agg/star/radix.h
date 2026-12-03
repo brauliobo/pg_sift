@@ -24,6 +24,8 @@ typedef struct SiftStarRadix
 	SiftSpillSet *nulls;		/* 1-partition spill set for NULL-key rows of preserved dims */
 	uint32		nparts;
 	uint32		nnull;
+	uint64		nrows;
+	uint64		bytes;
 	uint8	   *scan_buf;
 	uint32		scan_cap;
 	SiftBytes	rec;
@@ -51,6 +53,9 @@ extern bool sift_star_radix_get(SiftStarRadix *rx, SiftSpillSet *set, uint32 par
 /* Load a full partition, distinct-keys pass, or one streamed chunk from rx->parts[part] into dim */
 extern bool sift_star_radix_load(SiftStarRadix *rx, uint32 part, const SiftStarShape *sh, SiftStarDim *dim,
 								 bool chunked, bool rewind, bool in_keys, bool *chunk_more);
+/* Load partition part, repartitioning rx from local BufFiles (zero ExecReScan) on pass 0 when needed */
+extern bool sift_star_radix_fit(SiftStarRadix *rx, uint32 part, const SiftStarShape *sh, SiftStarDim *dim,
+								uint32 max_parts, bool can_repart, uint32 *nparts_io, bool *chunk_more);
 
 /* Accumulate dim->matched bits for slot_id across odometer cycles and merge back on final pass */
 extern void sift_star_radix_accum_matched(SiftStarRadix *rx, uint32 slot_id, const SiftStarDim *dim);

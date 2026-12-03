@@ -56,6 +56,7 @@ typedef struct SiftJoinParDsm
 	pg_atomic_uint64 peak_bytes;
 	pg_atomic_uint32 partitions;
 	pg_atomic_uint32 participants;
+	pg_atomic_uint32 workers;
 	uint32		nparticipants;
 	uint64		buf_cap;
 	uint64		buf_used;
@@ -84,5 +85,7 @@ extern void sift_jpar_run_build(SiftJoinParDsm *dsm, SiftGraceJoin *gj, MemoryCo
 extern void sift_jpar_replay_into(const SiftJoinParDsm *dsm, SiftGraceJoin *gj);
 extern void sift_jpar_record_stats(SiftJoinParDsm *dsm, const SiftGraceStats *st, bool is_builder);
 extern void sift_jpar_read_stats(const SiftJoinParDsm *dsm, SiftGraceStats *out);
+extern SiftJoinParDsm *sift_jpar_worker_attach(void *coordinate);
+extern void sift_jpar_finish_stats(const SiftJoinParDsm *dsm, SiftGraceStats *out);
 
 #endif							/* SIFT_AGG_JOIN_PAR_H */

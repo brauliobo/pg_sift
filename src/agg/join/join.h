@@ -16,6 +16,7 @@ extern PGDLLIMPORT const CustomScanMethods sift_agg_join_plan_methods;
 extern PGDLLIMPORT const CustomScanMethods sift_agg_asof_plan_methods;
 
 extern void sift_agg_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra);
+extern bool sift_agg_join_path_info(const CustomPath *cp, JoinType *jointype, Relids *outer_relids, List **restrictlist);
 extern void sift_agg_asof_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra);
 /* The distinct right side of a semi join that PostgreSQL joins as an inner join (JOIN_UNIQUE_INNER, JOIN_UNIQUE_OUTER) as a group-by of the scan (join/semi.c) */
 extern void sift_agg_semi_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra);
