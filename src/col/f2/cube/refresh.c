@@ -12,6 +12,7 @@
 
 #include "core/cmp.h"
 #include "core/memtrack.h"
+#include "core/popcount.h"
 #include "col/f2/cube/int.h"
 
 static int
@@ -277,7 +278,7 @@ pass_list(const SiftKeyPlan *plans, uint32 nplans, uint32 total_granules, uint32
 			bits[g >> 6] |= UINT64CONST(1) << (g & 63);
 		}
 	for (uint64 w = 0; w < nwords; w++)
-		count += (uint32) __builtin_popcountll(bits[w]);
+		count += sift_pc64(bits[w]);
 	all = palloc(sizeof(uint32) * Max(count, 1));
 	for (uint64 w = 0; w < nwords; w++)
 	{

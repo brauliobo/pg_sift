@@ -35,6 +35,7 @@
 #include "agg/plan/int.h"
 #include "agg/plan/shape.h"
 #include "agg/plan_id.h"
+#include "agg/safety.h"
 #include "agg/settings.h"
 #include "agg/spill.h"
 #include "agg/vexpr.h"
@@ -285,7 +286,9 @@ make_join_path(PlannerInfo *root, RelOptInfo *joinrel, const Path *op, const Pat
 	cp->path.pathtype = T_CustomScan;
 	cp->path.parent = joinrel;
 	cp->path.pathtarget = joinrel->reltarget;
+#if PG_VERSION_NUM >= 180000
 	cp->path.disabled_nodes = op->disabled_nodes + ip->disabled_nodes;
+#endif
 	cp->path.rows = clamp_row_est(rows);
 	cp->path.startup_cost = startup;
 	cp->path.total_cost = startup + op->total_cost + (cpu_tuple_cost * cpu_f + cpu_operator_cost * shape->nequi) * op->rows +
@@ -314,6 +317,7 @@ sift_agg_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel
 	double		build_bytes;
 
 	if (!sift_enable_agg || root->parse->commandType != CMD_SELECT || root->rowMarks != NIL ||
+		agg_query_has_rls(root) || root->qual_security_level > 0 ||
 		outerrel->lateral_relids != NULL || innerrel->lateral_relids != NULL ||
 		op == NULL || ip == NULL || op->param_info != NULL || ip->param_info != NULL)
 		return;

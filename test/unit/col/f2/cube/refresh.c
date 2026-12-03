@@ -572,7 +572,7 @@ test_keys_touched_exact_members(void)
 }
 
 
-#include "refresh_f2_off64.h"
+#include "refresh_off64.h"
 
 int
 main(void)

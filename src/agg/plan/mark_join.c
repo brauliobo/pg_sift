@@ -433,7 +433,7 @@ sift_agg_mark_join_unnest(Query *q, bool apply)
 {
 	MarkWalk	w = {.apply = apply};
 
-	if (q->commandType != CMD_SELECT || q->rowMarks != NIL)
+	if (q->commandType != CMD_SELECT || q->rowMarks != NIL || agg_query_reads_rls(q))
 		return false;
 	mark_query_walker((Node *) q, &w);
 	return w.found;

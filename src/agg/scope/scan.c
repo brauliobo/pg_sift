@@ -224,6 +224,7 @@ key_members_retry_dedup(ScopeScanState *st, ScopeScanSource *src, EState *estate
 		for (uint32 i = 0; i < one.n; i++)
 			cur[i] = (SiftScopeMemberWeight) {one.member[i], one.nkeys[i]};
 		if (one.n > 1)
+			/* check-complexity: allow qsort-in-loop: each key's fresh member list is sorted once before linear merge-dedup */
 			qsort_arg(cur, one.n, sizeof(*cur), member_weight_cmp, cmp);
 		if (nacc == 0)
 		{

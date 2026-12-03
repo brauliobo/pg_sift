@@ -362,7 +362,7 @@ dsm_try(const char *name, Size size, SiftDsmInit init, bool first_size)
 	if (d == NULL)
 		return NULL;
 	SIFT_INVARIANT(strlen(name) < sizeof(e->name) && strlen(build) < sizeof(e->build), "sift: the name or the build of the shared table %s is too long", name);
-	if (strcmp(name, "sift_shm_ledger") != 0)
+	if (strncmp(name, "sift_shm_ledger", 15) != 0)
 		sift_shm_fixed_prepare();
 	cx = MemoryContextSwitchTo(TopMemoryContext);
 	LWLockAcquire(AddinShmemInitLock, LW_SHARED);
@@ -443,7 +443,7 @@ sift_dsm_unmap(const char *name, Size size)
 
 	if (d == NULL)
 		return;
-	if (strcmp(name, "sift_shm_ledger") != 0)
+	if (strncmp(name, "sift_shm_ledger", 15) != 0)
 		sift_shm_fixed_prepare();
 	LWLockAcquire(AddinShmemInitLock, LW_EXCLUSIVE);
 	if ((e = dir_find(d, name, build, size)) != NULL && (seg = dsm_find_mapping(e->handle)) != NULL)

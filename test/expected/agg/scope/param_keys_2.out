@@ -226,23 +226,23 @@ INSERT INTO pargs VALUES
  ('latest 5, $1', 'NULL'), ('latest 5, $1', '4'),
  ('IN, ($1, $2)', 'NULL, 3'), ('IN, ($1, $2)', '3, 3');
 SELECT a.form, a.extra, arg_run(f, a.extra) AS run, same_rows(f, 'force_generic_plan', a.extra) AS same_rows FROM pargs a JOIN pforms f ON f.name = a.form ORDER BY a.form COLLATE "C", a.extra COLLATE "C";
-     form     |   extra    |                         run                         | same_rows 
---------------+------------+-----------------------------------------------------+-----------
- IN, $1       | 11         | no scope read                                       | t
- IN, $1       | 3          | no scope read                                       | t
- IN, $1       | NULL       | no scope read                                       | t
- IN, ($1, $2) | 3, 3       | no scope read                                       | t
- IN, ($1, $2) | NULL, 3    | no scope read                                       | t
- IN, ANY ($1) | '{11,12}'  | no scope read                                       | t
- IN, ANY ($1) | '{3,3,4}'  | no scope read                                       | t
- IN, ANY ($1) | '{3,NULL}' | no scope read                                       | t
- IN, ANY ($1) | '{NULL}'   | no scope read                                       | t
- IN, ANY ($1) | '{}'       | no scope read                                       | t
- IN, ANY ($1) | NULL       | no scope read                                       | t
- join, $1     | 3          | no scope read                                       | t
- join, $1     | NULL       | no scope read                                       | t
- latest 5, $1 | 4          | no scope read                                       | t
- latest 5, $1 | NULL       | Fallback: the summary is not exact for the snapshot | t
+     form     |   extra    |      run      | same_rows 
+--------------+------------+---------------+-----------
+ IN, $1       | 11         | no scope read | t
+ IN, $1       | 3          | no scope read | t
+ IN, $1       | NULL       | no scope read | t
+ IN, ($1, $2) | 3, 3       | no scope read | t
+ IN, ($1, $2) | NULL, 3    | no scope read | t
+ IN, ANY ($1) | '{11,12}'  | no scope read | t
+ IN, ANY ($1) | '{3,3,4}'  | no scope read | t
+ IN, ANY ($1) | '{3,NULL}' | no scope read | t
+ IN, ANY ($1) | '{NULL}'   | no scope read | t
+ IN, ANY ($1) | '{}'       | no scope read | t
+ IN, ANY ($1) | NULL       | no scope read | t
+ join, $1     | 3          | no scope read | t
+ join, $1     | NULL       | no scope read | t
+ latest 5, $1 | 4          | no scope read | t
+ latest 5, $1 | NULL       | no scope read | t
 (15 rows)
 
 DROP TABLE pargs;
