@@ -107,5 +107,69 @@ SELECT tag, (par_check(tag, q)).* FROM (VALUES
  topk_i64max_vs_null_by_count | t        |        0 | t
 (2 rows)
 
+-- Mirror ~1% NULL parallel GROUP BY and INT64_MAX/NULL Top-K parity on sift_table
+-- (ParShape.table = spec->is_table). Explicitly force Format 2.0 inside a transaction so
+-- Format 1 CI lanes (sift.test_create_format1 = on) exercise the exact same path.
+BEGIN;
+SET LOCAL sift.test_create_format1 = off;
+CREATE TABLE facts_tbl (
+	id int NOT NULL,
+	entity_id int,
+	dim_code text COLLATE "C",
+	metric_i4 int4,
+	metric_i8 int8,
+	metric_f8 float8
+) USING sift_table WITH (autovacuum_enabled = false);
+CREATE TABLE facts_i64_tbl (
+	k1 int8,
+	k2 int4
+) USING sift_table WITH (autovacuum_enabled = false);
+COMMIT;
+INSERT INTO facts_tbl SELECT * FROM facts;
+VACUUM (FREEZE, ANALYZE) facts_tbl;
+INSERT INTO facts_i64_tbl SELECT * FROM facts_i64;
+VACUUM (FREEZE, ANALYZE) facts_i64_tbl;
+SELECT n, tag || '_tbl' AS tag, (par_check(tag || '_tbl', replace(q, 'FROM facts', 'FROM facts_tbl'))).*
+FROM cases ORDER BY n;
+ n |         tag          | threaded | replayed | same 
+---+----------------------+----------+----------+------
+ 1 | int_key_all_aggs_tbl | t        |        0 | t
+ 2 | str_key_i8_aggs_tbl  | t        |        0 | t
+ 3 | int_key_f8_aggs_tbl  | t        |        0 | t
+ 4 | two_keys_nulls_tbl   | t        |        0 | t
+ 5 | topk_count_nulls_tbl | t        |        0 | t
+ 6 | topk_str_nulls_tbl   | t        |        0 | t
+(6 rows)
+
+SELECT tag, (par_check(tag, q)).* FROM (VALUES
+	('topk_i64max_vs_null_by_key_tbl',   'SELECT k1, k2, count(*) AS c FROM facts_i64_tbl GROUP BY k1, k2 ORDER BY k1, k2 LIMIT 15'),
+	('topk_i64max_vs_null_by_count_tbl', 'SELECT k1, k2, count(*) AS c FROM facts_i64_tbl GROUP BY k1, k2 ORDER BY c DESC, k1, k2 LIMIT 15')
+) AS v(tag, q);
+               tag                | threaded | replayed | same 
+----------------------------------+----------+----------+------
+ topk_i64max_vs_null_by_key_tbl   | t        |        0 | t
+ topk_i64max_vs_null_by_count_tbl | t        |        0 | t
+(2 rows)
+
+-- Verify exact EXCEPT ALL parity of sift_table Sift Aggregate against heap PG SeqScan.
+SET sift.enable_agg = on;
+CREATE TEMP TABLE got_tbl AS
+	SELECT entity_id, count(*) AS c_all, count(metric_i4) AS c_col, sum(metric_i4) AS s_i4,
+	       round(avg(metric_i4), 4) AS a_i4, min(metric_i4) AS mn_i4, max(metric_i4) AS mx_i4
+	FROM facts_tbl GROUP BY entity_id;
+SET sift.enable_agg = off;
+CREATE TEMP TABLE want_heap AS
+	SELECT entity_id, count(*) AS c_all, count(metric_i4) AS c_col, sum(metric_i4) AS s_i4,
+	       round(avg(metric_i4), 4) AS a_i4, min(metric_i4) AS mn_i4, max(metric_i4) AS mx_i4
+	FROM facts GROUP BY entity_id;
+SET sift.enable_agg = on;
+SELECT (SELECT count(*) FROM (SELECT * FROM got_tbl EXCEPT ALL SELECT * FROM want_heap) a)
+     + (SELECT count(*) FROM (SELECT * FROM want_heap EXCEPT ALL SELECT * FROM got_tbl) b) AS heap_except_all_diff;
+ heap_except_all_diff 
+----------------------
+                    0
+(1 row)
+
+DROP TABLE got_tbl, want_heap;
 DROP FUNCTION par_check(text, text);
-DROP TABLE cases, facts, facts_i64;
+DROP TABLE cases, facts, facts_i64, facts_tbl, facts_i64_tbl;
