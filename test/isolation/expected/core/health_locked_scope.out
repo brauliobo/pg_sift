@@ -72,3 +72,19 @@ hl_events_scope|ready|scope_refresh|           1
 hl_table       |ready|scope_refresh|           1
 (2 rows)
 
+
+starting permutation: s1journal s2state s2health s1rollback
+step s1journal: BEGIN; REINDEX INDEX hl_pairs_journal;
+step s2state: SELECT relation, state, maint_due, stale_scopes FROM sift.status() WHERE relation IN ('hl_events_scope'::regclass, 'hl_table'::regclass) ORDER BY 1;
+relation       |state|maint_due|stale_scopes
+---------------+-----+---------+------------
+hl_events_scope|ready|         |           0
+hl_table       |ready|         |           0
+(2 rows)
+
+step s2health: SELECT relation, check_name, action_sql FROM sift.health() WHERE relation IN ('hl_events_scope'::regclass, 'hl_table'::regclass) ORDER BY 1, 2;
+relation|check_name|action_sql
+--------+----------+----------
+(0 rows)
+
+step s1rollback: ROLLBACK;

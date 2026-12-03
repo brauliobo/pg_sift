@@ -19,6 +19,19 @@ typedef struct SiftAuxPart
 	const SiftKeySpec *km_spec;	/* the key of the marks, of the sort order of the part; NULL: it sorts by no such key */
 } SiftAuxPart;
 
+/* SEC_SCHEMA of the part: its columns, its sort order and, for a sift_table, the identity of each column (NULL for a column index) */
+typedef struct SiftAuxSchema
+{
+	int			ncols;
+	int			nsort;
+	uint16		sort_cols[SIFT_KEY_ORDER_MAX];
+	uint8		sort_flags[SIFT_KEY_ORDER_MAX];
+	const SiftPartColIdentity *ids;
+} SiftAuxSchema;
+
+/* What is wrong with the schema of the part, NULL when nothing is: then every sort column is one of the schema and of the part, and s->ids points into sec */
+extern const char *sift_aux_schema(const SiftAuxPart *p, const uint8 *sec, uint64 len, SiftAuxSchema *s);
+
 /* What is wrong with section tag of the part, NULL when nothing is or the tag is not one checked here */
 extern const char *sift_aux_check(const SiftAuxPart *p, uint16 tag, const void *sec, uint64 len);
 

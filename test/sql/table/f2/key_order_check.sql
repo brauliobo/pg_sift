@@ -62,6 +62,23 @@ SELECT tbl, key_order, mode, after_writes, after_maintain, after_vacuum, same_as
 FROM cases ORDER BY length(tbl), tbl;
 SELECT count(*) AS problems FROM sift.check();
 
+-- A part sorted by a column dropped since (its key_order reset first, a trailing or a middle one) is checked by the columns it was written with
+CREATE TABLE kd_tail (id int PRIMARY KEY, g int NOT NULL, w text) USING sift_table;
+CREATE TABLE kd_mid (id int PRIMARY KEY, w int, g int NOT NULL) USING sift_table;
+SELECT sift.table_set_option('kd_tail', 'key_order', 'w, id');
+SELECT sift.table_set_option('kd_mid', 'key_order', 'w, g');
+INSERT INTO kd_tail SELECT i, i % 9, (i % 101)::text FROM generate_series(1, 6000) i;
+INSERT INTO kd_mid SELECT i, i % 101, i % 9 FROM generate_series(1, 6000) i;
+SELECT sift.table_maintain('kd_tail') IS NOT NULL AS maintained, sift.table_maintain('kd_mid') IS NOT NULL AS maintained;
+SELECT sift.table_reset_option('kd_tail', 'key_order');
+SELECT sift.table_reset_option('kd_mid', 'key_order');
+ALTER TABLE kd_tail DROP COLUMN w;
+ALTER TABLE kd_mid DROP COLUMN w;
+SELECT (SELECT count(*) FROM sift.check('kd_tail'::regclass, true)) AS tail_problems, (SELECT count(*) FROM sift.check('kd_mid'::regclass, true)) AS mid_problems;
+SELECT count(*), sum(g) FROM kd_tail;
+SELECT count(*), sum(g) FROM kd_mid;
+DROP TABLE kd_tail, kd_mid;
+
 DROP PROCEDURE run_case(int, text, text);
 DROP FUNCTION same_as_twin(regclass);
 DROP TABLE cases, twin, st_1, st_2, st_3, st_4, st_5, st_6, st_7, st_8, st_9, st_10, st_11, st_12, st_13, st_14, st_15, st_16;

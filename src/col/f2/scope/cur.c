@@ -279,20 +279,40 @@ sift_f2_scope_current(Relation rel, int ord)
 	return ok;
 }
 
-/* The tables the scope s reads (its table, the pairs and the relations of a second hop), locked AccessShare if no session holds a conflicting lock now; false when one does */
+/* The relation and every index of it (the btrees and the journals a scope reads, the ones its journal is chosen among) locked AccessShare if no session holds a conflicting lock now */
+static bool
+lock_with_indexes_nowait(Oid oid)
+{
+	Relation	r;
+	List	   *indexes;
+	bool		ok = true;
+
+	if (!ConditionalLockRelationOid(oid, AccessShareLock))
+		return false;
+	r = relation_open(oid, NoLock);
+	indexes = RelationGetIndexList(r);
+	relation_close(r, NoLock);
+	foreach_oid(ix, indexes)
+		if (!(ok = ConditionalLockRelationOid(ix, AccessShareLock)))
+			break;
+	list_free(indexes);
+	return ok;
+}
+
+/* The tables the scope s reads (its table, the pairs and the relations of a second hop) and their indexes, locked AccessShare if no session holds a conflicting lock now; false when one does */
 static bool
 scope_tables_lock_nowait(Relation rel, const SiftScopeSpec *s)
 {
 	const SiftScopeRel *rels[] = {&s->rel, s->joined, s->via};
 	Oid			fact = sift_scope_fact_oid(rel);
 
-	if (!ConditionalLockRelationOid(fact, AccessShareLock))
+	if (!lock_with_indexes_nowait(fact))
 		return false;
 	for (int i = 0; i < lengthof(rels); i++)
 	{
 		Oid			oid = rels[i] != NULL ? sift_conn_relation_oid(fact, rels[i]->schema, rels[i]->name, NoLock, true) : InvalidOid;
 
-		if (OidIsValid(oid) && !ConditionalLockRelationOid(oid, AccessShareLock))
+		if (OidIsValid(oid) && !lock_with_indexes_nowait(oid))
 			return false;
 	}
 	return true;

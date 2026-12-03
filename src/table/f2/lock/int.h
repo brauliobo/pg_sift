@@ -27,6 +27,8 @@ typedef struct SiftTouched
 
 /* True when the (sub)transaction did not hold the row already: a row is one entry for each xid that holds it, however many statements lock or update it */
 extern bool sift_touched_add(const SiftRowLockKey *k, uint64 part_id);
+/* sift_touched_add for the (sub)transaction xid, of subtransaction sub, that wrote a staged row: the one whose end settles it */
+extern bool sift_touched_add_by(const SiftRowLockKey *k, uint64 part_id, TransactionId xid, SubTransactionId sub);
 
 /* The row a speculative insert gave up leaves the table of the transaction */
 extern void sift_touched_forget(const SiftRowLockKey *k, TransactionId xid);

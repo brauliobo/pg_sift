@@ -297,7 +297,7 @@ publish_staged(Relation rel, SiftF2Store *store, uint64 tid, uint32 token)
 
 	if (token == 0 && !sift_tbl_extra(store)->has_unique)
 		return;
-	ok = token == 0 ? sift_tbl_rowlock_set_staged_range(rel, tid, tid, GetCurrentTransactionId()) : sift_tbl_rowlock_set_staged(rel, tid, token);
+	ok = token == 0 ? sift_tbl_rowlock_set_staged_range(rel, tid, tid, GetCurrentTransactionId(), GetCurrentSubTransactionId()) : sift_tbl_rowlock_set_staged(rel, tid, token);
 	if (!ok)
 		sift_stage_flush(rel);
 }
@@ -358,7 +358,8 @@ publish_batch(Relation rel, TupleTableSlot **slots, int nslots)
 
 		for (to = from + 1; to < nslots && ItemPointerGetBlockNumber(&slots[to]->tts_tid) == blk; to++)
 			;
-		if (!sift_tbl_rowlock_set_staged_range(rel, sift_tbl_tid_pack(&slots[from]->tts_tid), sift_tbl_tid_pack(&slots[to - 1]->tts_tid), GetCurrentTransactionId()))
+		if (!sift_tbl_rowlock_set_staged_range(rel, sift_tbl_tid_pack(&slots[from]->tts_tid), sift_tbl_tid_pack(&slots[to - 1]->tts_tid),
+											   GetCurrentTransactionId(), GetCurrentSubTransactionId()))
 		{
 			sift_stage_flush(rel);
 			sift_tbl_rowlock_staged_written(rel);
