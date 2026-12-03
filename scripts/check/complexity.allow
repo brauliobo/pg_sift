@@ -70,7 +70,7 @@ repalloc-additive	sqlite/auxfn_facets.c	1	a bounded array or a sentinel slot; Sp
 repalloc-additive	src/agg/stream_exec.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
 repalloc-additive	src/col/f2/scope/build.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
 repalloc-additive	src/col/f2/tail.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
-repalloc-additive	src/col/f2/cube/refresh.c	2	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
+repalloc-additive	src/col/f2/cube/refresh.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
 repalloc-additive	src/col/f1/batch/int.h	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
 repalloc-additive	src/col/f1/build/from_index.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
 repalloc-additive	src/col/f1/maint/scope.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites

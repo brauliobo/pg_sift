@@ -107,6 +107,8 @@ struct SiftScopeBuild
 	uint32		depth[SIFT_SCOPE_TOPK_RINGS_CAP];	/* the rows each ring keeps for a key */
 	SiftHomeSet homes;			/* the entity runs of the granule in hand and the homes of every entity so far (a scope clustered by primary key) */
 	SiftEntityMonthAcc *em;		/* shared per-entity monthly summary accumulator */
+	MemoryContextCallback reset_cb;
+	bool		closed;
 };
 
 #define IN_BUILD(b)	MemoryContext old_cx_ = MemoryContextSwitchTo((b)->mcxt); (b)->caller = old_cx_
@@ -130,5 +132,7 @@ extern void sift_sbld_account(SiftScopeBuild *b, KeyAcc *k);
 extern void sift_sbld_unspill(SiftScopeBuild *b, KeyAcc *k);
 /* Brings the accumulators back under the budget: flushes open nodes, then spills month cubes */
 extern void sift_sbld_evict_if_over(SiftScopeBuild *b);
+/* MemoryContext reset callback closing spill/pool BufFiles and entity-month state on abort */
+extern void sift_scope_build_reset_cb(void *arg);
 
 #endif							/* SIFT_COL_SCOPE_BUILD_INT_H */

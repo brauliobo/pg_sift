@@ -11,6 +11,7 @@
 #include "core/host.h"
 
 #include "core/cmp.h"
+#include "core/memtrack.h"
 #include "col/f2/cube/int.h"
 
 static int
@@ -257,28 +258,61 @@ plan_dirty_key(const SiftScopeMeta *old, const SiftScopeDirty *d, const Hits *hi
 	p->nmask = union_sorted(p->drop, p->ndrop, hits->g, hits->n, p->mask);
 }
 
-/* The granules a refresh passes over: every granule of a mask, once */
+/* The granules a refresh passes over: every granule of a mask, once (total_granules-bit bitset) */
 static uint32
-pass_list(const SiftKeyPlan *plans, uint32 nplans, uint32 **out)
+pass_list(const SiftKeyPlan *plans, uint32 nplans, uint32 total_granules, uint32 **out)
 {
-	uint32		total = 0,
+	const uint64 nwords = ((uint64) total_granules + 63) / 64;
+	uint64	   *bits = palloc0(sizeof(uint64) * Max(nwords, (uint64) 1));
+	uint32		count = 0,
 				n = 0;
 	uint32	   *all;
 
 	for (uint32 p = 0; p < nplans; p++)
-		total += plans[p].nmask;
-	all = palloc(sizeof(uint32) * Max(total, 1));
-	for (uint32 p = 0; p < nplans; p++)
 		for (uint32 i = 0; i < plans[p].nmask; i++)
-			all[n++] = plans[p].mask[i];
-	if (n > 0)
-		qsort(all, n, sizeof(uint32), u32_cmp);
-	total = 0;
-	for (uint32 i = 0; i < n; i++)
-		if (total == 0 || all[total - 1] != all[i])
-			all[total++] = all[i];
+		{
+			uint32		g = plans[p].mask[i];
+
+			SIFT_INVARIANT(g < total_granules, "scope refresh: granule %u out of %u", g, total_granules);
+			bits[g >> 6] |= UINT64CONST(1) << (g & 63);
+		}
+	for (uint64 w = 0; w < nwords; w++)
+		count += (uint32) __builtin_popcountll(bits[w]);
+	all = palloc(sizeof(uint32) * Max(count, 1));
+	for (uint64 w = 0; w < nwords; w++)
+	{
+		uint64		v = bits[w];
+
+		while (v != 0)
+		{
+			all[n++] = (uint32) (w * 64 + (uint64) __builtin_ctzll(v));
+			v &= v - 1;
+		}
+	}
+	pfree(bits);
 	*out = all;
-	return total;
+	return count;
+}
+
+static void
+free_plans(SiftKeyPlan *plans, uint32 nplans)
+{
+	for (uint32 i = 0; plans != NULL && i < nplans; i++)
+	{
+		if (plans[i].dirty_node != NULL) pfree(plans[i].dirty_node);
+		if (plans[i].drop != NULL) pfree(plans[i].drop);
+		if (plans[i].dead_slices != NULL) pfree(plans[i].dead_slices);
+		if (plans[i].mask != NULL) pfree(plans[i].mask);
+	}
+	if (plans != NULL) pfree(plans);
+}
+
+static void
+free_hits(Hits *hits, uint32 ndirty)
+{
+	for (uint32 i = 0; hits != NULL && i < ndirty; i++)
+		if (hits[i].g != NULL) pfree(hits[i].g);
+	if (hits != NULL) pfree(hits);
 }
 
 void
@@ -299,18 +333,23 @@ sift_scope_refresh_dirty(const SiftScopeMeta *old, const SiftScopeBuildSpec *spe
 		keys[k] = dirty[k].key;
 		plan_dirty_key(old, &dirty[k], &hits[k], &job.plans[k]);
 	}
+	free_hits(hits, ndirty);
 	job.nplans = ndirty;
 	job.old = old;
 	job.spec = *spec;
 	job.pairs = pm;
 	job.sub = key_pairs(pm, keys, ndirty, (spec->flags & SIFT_SMETA_MULTISET) != 0);
+	pfree(keys);
 	job.nparts = old->hdr.nparts;
 	job.total_granules = (uint32) old->hdr.total_granules;
 	job.max_part_gen = old->hdr.max_part_gen;
-	job.npass = pass_list(job.plans, ndirty, &pass);
+	job.npass = pass_list(job.plans, ndirty, job.total_granules, &pass);
 	job.pass = pass;
 	sift_refresh_run(&job, src, out, stats);
 	sift_spm_free(job.sub);
+	pfree(pass);
+	free_plans(job.plans, job.nplans);
+	pfree(job.parts);
 }
 
 /* ---------------------------------------------------------------------------
@@ -341,108 +380,307 @@ in_ranges(const Range *r, uint32 n, uint32 g)
 	return lo < n && g >= r[lo].lo;
 }
 
-static int
-zone_cmp(const void *a, const void *b)
+static void
+mark_member_keys(const SiftScopePairMap *pm, int64 member, bool *hit)
 {
-	return sift_cmp_i64(a, b);
+	const uint32 *ords;
+	uint32		no;
+
+	if (sift_spm_slice(pm, member, &ords, &no))
+		for (uint32 j = 0; j < no; j++)
+			hit[ords[j]] = true;
 }
 
-/* The sorted (min, max) pairs as disjoint ascending ones; returns their count */
-static uint32
-merge_zones(int64 *zone, uint32 n)
-{
-	uint32		w = 0;
-
-	for (uint32 i = 1; i < n; i++)
-		if (zone[2 * i] <= zone[2 * w + 1])
-			zone[2 * w + 1] = Max(zone[2 * w + 1], zone[2 * i + 1]);
-		else
-		{
-			w++;
-			zone[2 * w] = zone[2 * i];
-			zone[2 * w + 1] = zone[2 * i + 1];
-		}
-	return n == 0 ? 0 : w + 1;
-}
-
-#define KEYS_TOUCHED_SCAN_GRANS 64
-
-/* The keys that may have rows in the granules [lo, hi), ascending: those with a member inside the zone of one of them, every key of the pairs when a granule has no zone */
+/* The keys that actually have rows in the granules [lo, hi), ascending: uses exact members (single-member zone, runs, or rows) instead of coarse zone ranges */
 static int64 *
 keys_touched(const SiftScopePairMap *pm, const SiftScopeGranSource *src, uint32 lo, uint32 hi, uint32 *n)
 {
-	int64	   *zone = palloc(sizeof(int64) * 2 * Max(hi - lo, 1));
 	int64	   *keys = palloc(sizeof(int64) * Max(pm->nkeys, 1));
 	bool	   *hit = palloc0(sizeof(bool) * Max(pm->nkeys, 1));
-	uint32		nozone_g[KEYS_TOUCHED_SCAN_GRANS];
-	uint32		nzone = 0,
-				nozone = 0;
+	SiftEntHome *runs = NULL;
+	MemoryContext gcx = NULL;
+	const bool	have_bounds = pm->member_ids != NULL && pm->nmembers > 0;
 
 	*n = 0;
+	if (pm->nkeys == 0 || lo >= hi)
+	{
+		pfree(hit);
+		return keys;
+	}
 	for (uint32 g = lo; g < hi; g++)
 	{
-		SiftScopeGranHead h;
+		SiftScopeGranHead h = {0};
 
-		memset(&h, 0, sizeof(h));
+		CHECK_FOR_INTERRUPTS();
 		src->head(src->arg, g, &h);
-		if (!h.member.has_min_max)
+		if (h.nrows == 0)
+			continue;
+		if (h.member.has_min_max && have_bounds &&
+			(h.member.max < pm->member_ids[0] || h.member.min > pm->member_ids[pm->nmembers - 1]))
+			continue;
+		if (h.member.has_min_max && h.member.nnull == 0 && h.member.min == h.member.max)
 		{
-			if (src->runs == NULL || hi - lo > KEYS_TOUCHED_SCAN_GRANS || nozone == KEYS_TOUCHED_SCAN_GRANS)
-			{
-				memset(hit, true, sizeof(bool) * pm->nkeys);
-				nzone = UINT32_MAX;
-				break;
-			}
-			nozone_g[nozone++] = g;
+			mark_member_keys(pm, h.member.min, hit);
 			continue;
 		}
-		zone[2 * nzone] = h.member.min;
-		zone[2 * nzone + 1] = h.member.max;
-		nzone++;
-	}
-	if (nzone != UINT32_MAX)
-	{
-		if (nzone > 0)
+		if (src->runs != NULL)
 		{
-			qsort(zone, nzone, sizeof(int64) * 2, zone_cmp);
-			nzone = merge_zones(zone, nzone);
-			for (uint32 i = 0, z = 0; i < pm->nmembers; i++)
-			{
-				while (z < nzone && zone[2 * z + 1] < pm->member_ids[i])
-					z++;
-				if (z < nzone && zone[2 * z] <= pm->member_ids[i])
-					for (uint64 j = pm->offsets[i]; j < pm->offsets[i + 1]; j++)
-						hit[pm->key_ordinals[j]] = true;
-			}
+			uint32		nr;
+
+			if (runs == NULL)
+				runs = palloc(sizeof(SiftEntHome) << SIFT_GRANULE_ROW_BITS);
+			nr = src->runs(src->arg, g, runs);
+			for (uint32 i = 0; i < nr; i++)
+				mark_member_keys(pm, runs[i].entity_id, hit);
 		}
-		if (nozone > 0)
+		else if (src->rows != NULL)
 		{
-			SiftEntHome *runs = palloc(sizeof(SiftEntHome) << SIFT_GRANULE_ROW_BITS);
+			SiftScopeRows rows = {0};
+			const SiftScopeDictMap *map = NULL;
+			MemoryContext prev_cx;
+			bool		have_prev = false;
+			int64		prev_m = 0;
 
-			for (uint32 k = 0; k < nozone; k++)
+			if (gcx == NULL)
+				gcx = sift_mem_allocset_create(CurrentMemoryContext, "scope refresh touched");
+			prev_cx = MemoryContextSwitchTo(gcx);
+			src->rows(src->arg, g, &rows, &map);
+			for (uint32 r = 0; r < rows.n; r++)
 			{
-				const uint32 nr = src->runs(src->arg, nozone_g[k], runs);
+				int64		m;
 
-				for (uint32 i = 0; i < nr; i++)
-				{
-					const uint32 *ords;
-					uint32		no;
-
-					if (sift_spm_slice(pm, runs[i].entity_id, &ords, &no))
-						for (uint32 j = 0; j < no; j++)
-							hit[ords[j]] = true;
-				}
+				if (rows.member_null != NULL && rows.member_null[r])
+					continue;
+				m = rows.member[r];
+				if (have_prev && m == prev_m)
+					continue;
+				have_prev = true;
+				prev_m = m;
+				mark_member_keys(pm, m, hit);
 			}
-			pfree(runs);
+			MemoryContextSwitchTo(prev_cx);
+			MemoryContextReset(gcx);
+		}
+		else if (!h.member.has_min_max || !have_bounds)
+		{
+			memset(hit, true, sizeof(bool) * pm->nkeys);
+			break;
+		}
+		else
+		{
+			for (uint32 i = lower_bound(pm->member_ids, pm->nmembers, h.member.min);
+				 i < pm->nmembers && pm->member_ids[i] <= h.member.max; i++)
+				for (uint64 j = pm->offsets[i]; j < pm->offsets[i + 1]; j++)
+					hit[pm->key_ordinals[j]] = true;
 		}
 	}
+	if (runs != NULL)
+		pfree(runs);
+	if (gcx != NULL)
+		MemoryContextDelete(gcx);
 	for (uint32 o = 0; o < pm->nkeys; o++)
 		if (hit[o])
 			keys[(*n)++] = pm->scope_keys[o];
 	qsort(keys, *n, sizeof(int64), sift_cmp_i64);
-	pfree(zone);
 	pfree(hit);
 	return keys;
+}
+
+/* Remapping wrapper that compacts live parts into contiguous [0..live_granules) for full rebuild */
+typedef struct RemapRun
+{
+	uint32		new_base;
+	uint32		old_base;
+	uint32		ng;
+} RemapRun;
+
+typedef struct RemapSrc
+{
+	const SiftScopeGranSource *inner;
+	RemapRun   *runs;
+	uint32		nruns;
+} RemapSrc;
+
+static uint32
+remap_gidx(const RemapSrc *rs, uint32 gidx)
+{
+	uint32		lo = 0,
+				hi = rs->nruns;
+
+	while (lo < hi)
+	{
+		uint32		mid = lo + (hi - lo) / 2;
+
+		if (rs->runs[mid].new_base + rs->runs[mid].ng <= gidx)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	SIFT_INVARIANT(lo < rs->nruns && gidx >= rs->runs[lo].new_base && gidx < rs->runs[lo].new_base + rs->runs[lo].ng,
+				   "scope refresh compact: granule %u out of range", gidx);
+	return rs->runs[lo].old_base + (gidx - rs->runs[lo].new_base);
+}
+
+static void retire_parts(const SiftScopeMeta *old, const SiftScopePartSwap *swap, SiftScopePartMapEntry *parts);
+
+static void remap_head(void *arg, uint32 g, SiftScopeGranHead *h) { const RemapSrc *rs = arg; rs->inner->head(rs->inner->arg, remap_gidx(rs, g), h); }
+static void remap_cube(void *arg, uint32 g, SiftScopeGranCube *c) { const RemapSrc *rs = arg; rs->inner->cube(rs->inner->arg, remap_gidx(rs, g), c); }
+static uint32 remap_tail_ring(void *arg, uint32 g, uint32 ring, uint32 max, SiftScopeTail *out) { const RemapSrc *rs = arg; return rs->inner->tail_ring(rs->inner->arg, remap_gidx(rs, g), ring, max, out); }
+static void remap_rows(void *arg, uint32 g, SiftScopeRows *r, const SiftScopeDictMap **map) { const RemapSrc *rs = arg; rs->inner->rows(rs->inner->arg, remap_gidx(rs, g), r, map); }
+static uint32 remap_runs(void *arg, uint32 g, SiftEntHome *out) { const RemapSrc *rs = arg; return rs->inner->runs(rs->inner->arg, remap_gidx(rs, g), out); }
+
+static void
+remap_member_mask(void *arg, const int64 *members, uint32 n, uint32 first, uint32 ng, bool *keep)
+{
+	const RemapSrc *rs = arg;
+
+	for (uint32 pos = 0; pos < ng;)
+	{
+		uint32		lo = 0, hi = rs->nruns, chunk;
+
+		while (lo < hi)
+		{
+			uint32		mid = lo + (hi - lo) / 2;
+
+			if (rs->runs[mid].new_base + rs->runs[mid].ng <= first + pos)
+				lo = mid + 1;
+			else
+				hi = mid;
+		}
+		SIFT_INVARIANT(lo < rs->nruns, "scope refresh compact: member_mask granule out of range");
+		chunk = Min(ng - pos, rs->runs[lo].new_base + rs->runs[lo].ng - (first + pos));
+		rs->inner->member_mask(rs->inner->arg, members, n, rs->runs[lo].old_base + (first + pos - rs->runs[lo].new_base), chunk, keep + pos);
+		pos += chunk;
+	}
+}
+
+static bool
+needs_part_compaction(const SiftScopePartMapEntry *parts, uint32 nparts, uint64 total64)
+{
+	uint32		live_parts = 0,
+				dead_parts = 0;
+	uint64		live_granules = 0;
+
+	for (uint32 i = 0; i < nparts; i++)
+	{
+		if (parts[i].part_gen != 0)
+		{
+			live_parts++;
+			live_granules += parts[i].ngranules;
+		}
+		else
+			dead_parts++;
+	}
+	if (live_granules > UINT32_MAX)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+						errmsg("scope summary live granule count %llu exceeds %u limit",
+							   (unsigned long long) live_granules, UINT32_MAX),
+						errhint("Partition the table or reduce rows per scope summary.")));
+	return (dead_parts > live_parts) || (total64 > 2 * live_granules) || (total64 > UINT32_MAX);
+}
+
+static void
+compact_full_rebuild(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, SiftScopePairMap *pm,
+					 const SiftScopePartMapEntry *parts, uint32 nparts,
+					 const SiftScopeGranSource *src, StringInfo out, SiftScopeBuildStats *stats)
+{
+	SiftScopeBuildSpec bs = *spec;
+	SiftScopeBuild *b;
+	RemapRun   *runs = palloc(sizeof(*runs) * Max(nparts, 1));
+	RemapSrc	rs = {.inner = src, .runs = runs, .nruns = 0};
+	SiftScopeGranSource rsrc = {
+		.arg = &rs, .head = remap_head,
+		.cube = src->cube != NULL ? remap_cube : NULL,
+		.tail_ring = src->tail_ring != NULL ? remap_tail_ring : NULL,
+		.rows = src->rows != NULL ? remap_rows : NULL,
+		.runs = src->runs != NULL ? remap_runs : NULL,
+		.member_mask = src->member_mask != NULL ? remap_member_mask : NULL
+	};
+	uint32		cur = 0;
+
+	if (old->hdr.flags & SIFT_SMETA_ENTITY_MONTH)
+		bs.flags |= SIFT_SMETA_ENTITY_MONTH;
+	b = sift_scope_build_begin(&bs, pm);
+	sift_scope_build_seed_dict(b, old);
+	for (uint32 i = 0; i < nparts; i++)
+	{
+		if (parts[i].part_gen == 0)
+			continue;
+		runs[rs.nruns++] = (RemapRun) {cur, parts[i].base_granule_idx, parts[i].ngranules};
+		sift_scope_build_add_part(b, parts[i].part_gen, parts[i].ngranules);
+		cur += parts[i].ngranules;
+	}
+	sift_scope_build_pass2(b, &rsrc);
+	sift_scope_build_end(b, out, stats);
+	pfree(runs);
+}
+
+/* Shared part-swap preparation: retires old parts, appends new parts, and returns false after running a full compacted rebuild when tombstones dominate */
+static bool
+prepare_part_swap(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, SiftScopePairMap *pm,
+				  const SiftScopePartSwap *swap, const SiftScopeGranSource *src, StringInfo out,
+				  SiftScopeBuildStats *stats, SiftRefreshJob *job, Range **retired_out, uint32 *nretired_out)
+{
+	Range	   *retired = palloc(sizeof(*retired) * Max(swap->nold, 1));
+	uint32		nretired = 0;
+	uint64		total64 = old->hdr.total_granules;
+
+	memset(job, 0, sizeof(*job));
+	job->parts = palloc(sizeof(*job->parts) * (old->hdr.nparts + swap->nadded + 1));
+	sift_scope_bytes_read(&old->partmap, 0, sizeof(*job->parts) * old->hdr.nparts, job->parts);
+	retire_parts(old, swap, job->parts);
+	for (uint32 p = 0; p < old->hdr.nparts; p++)
+		if (job->parts[p].part_gen == 0 && sift_scope_part_at(old, p, &(SiftScopePartMapEntry) {0})->part_gen != 0)
+			retired[nretired++] = (Range) {job->parts[p].base_granule_idx, job->parts[p].base_granule_idx + job->parts[p].ngranules};
+	job->nparts = old->hdr.nparts;
+	job->max_part_gen = old->hdr.max_part_gen;
+	for (uint32 i = 0; i < swap->nadded; i++)
+	{
+		job->parts[job->nparts++] = (SiftScopePartMapEntry) {swap->added[i].part_gen, (uint32) total64, swap->added[i].ngranules};
+		total64 += swap->added[i].ngranules;
+		job->max_part_gen = Max(job->max_part_gen, swap->added[i].part_gen);
+	}
+	if (needs_part_compaction(job->parts, job->nparts, total64))
+	{
+		compact_full_rebuild(old, spec, pm, job->parts, job->nparts, src, out, stats);
+		pfree(job->parts);
+		pfree(retired);
+		return false;
+	}
+	job->total_granules = (uint32) total64;
+	job->all_lo = (uint32) old->hdr.total_granules;
+	job->all_hi = (uint32) total64;
+	*retired_out = retired;
+	*nretired_out = nretired;
+	return true;
+}
+
+static void
+finish_part_swap_job(SiftRefreshJob *job, const SiftScopeMeta *old, const SiftScopeBuildSpec *spec,
+					 SiftScopePairMap *pm, const SiftScopePartSwap *swap, const int64 *keys, uint32 nkeys,
+					 const SiftScopeGranSource *src, StringInfo out, SiftScopeBuildStats *stats)
+{
+	uint32	   *pass;
+	uint32		npass;
+
+	job->nplans = nkeys;
+	job->old = old;
+	job->spec = *spec;
+	job->pairs = pm;
+	job->sub = key_pairs(pm, keys, nkeys, (spec->flags & SIFT_SMETA_MULTISET) != 0);
+	npass = pass_list(job->plans, nkeys, job->total_granules, &pass);
+	pass = repalloc(pass, sizeof(uint32) * (npass + (job->all_hi - job->all_lo) + 1));
+	for (uint32 g = job->all_lo; g < job->all_hi; g++)
+		pass[npass++] = g;
+	job->pass = pass;
+	job->npass = npass;
+	job->retired_gens = swap->old_gens;
+	job->nretired_gens = swap->nold;
+	sift_refresh_run(job, src, out, stats);
+	sift_spm_free(job->sub);
+	pfree(pass);
+	free_plans(job->plans, job->nplans);
+	pfree(job->parts);
 }
 
 /* The plan of a key whose nodes that hold a retired granule go and that takes the new granules; false when there is nothing to do for it */
@@ -519,35 +757,15 @@ void
 sift_scope_refresh_parts(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, SiftScopePairMap *pm, const SiftScopePartSwap *swap, const SiftScopeGranSource *src, StringInfo out, SiftScopeBuildStats *stats)
 {
 	SiftRefreshJob job;
-	Range	   *retired = palloc(sizeof(*retired) * Max(swap->nold, 1));
-	uint32		nretired = 0,
-				total = (uint32) old->hdr.total_granules,
+	Range	   *retired;
+	uint32		nretired,
 				nkeys = 0,
-				ntouched,
-				npass = 0;
+				ntouched;
 	int64	   *keys,
 			   *touched;
-	uint32	   *pass;
 
-	memset(&job, 0, sizeof(job));
-	job.parts = palloc(sizeof(*job.parts) * (old->hdr.nparts + swap->nadded + 1));
-	sift_scope_bytes_read(&old->partmap, 0, sizeof(*job.parts) * old->hdr.nparts, job.parts);
-	retire_parts(old, swap, job.parts);
-	for (uint32 p = 0; p < old->hdr.nparts; p++)
-		if (job.parts[p].part_gen == 0 && sift_scope_part_at(old, p, &(SiftScopePartMapEntry) {0})->part_gen != 0)
-			retired[nretired++] = (Range) {job.parts[p].base_granule_idx, job.parts[p].base_granule_idx + job.parts[p].ngranules};
-	job.nparts = old->hdr.nparts;
-	job.max_part_gen = old->hdr.max_part_gen;
-	for (uint32 i = 0; i < swap->nadded; i++)
-	{
-		job.parts[job.nparts++] = (SiftScopePartMapEntry) {swap->added[i].part_gen, total, swap->added[i].ngranules};
-		total += swap->added[i].ngranules;
-		job.max_part_gen = Max(job.max_part_gen, swap->added[i].part_gen);
-	}
-	job.total_granules = total;
-	job.all_lo = (uint32) old->hdr.total_granules;
-	job.all_hi = total;
-
+	if (!prepare_part_swap(old, spec, pm, swap, src, out, stats, &job, &retired, &nretired))
+		return;
 	touched = keys_touched(pm, src, job.all_lo, job.all_hi, &ntouched);
 	job.plans = palloc0(sizeof(SiftKeyPlan) * Max(old->hdr.nkeys + ntouched, 1));
 	keys = palloc(sizeof(int64) * Max(old->hdr.nkeys + ntouched, 1));
@@ -563,21 +781,10 @@ sift_scope_refresh_parts(const SiftScopeMeta *old, const SiftScopeBuildSpec *spe
 		if (plan_key(old, r, key, takes_new, retired, nretired, &job.plans[nkeys]))
 			keys[nkeys++] = key;
 	}
-	job.nplans = nkeys;
-	job.old = old;
-	job.spec = *spec;
-	job.pairs = pm;
-	job.sub = key_pairs(pm, keys, nkeys, (spec->flags & SIFT_SMETA_MULTISET) != 0);
-	npass = pass_list(job.plans, nkeys, &pass);
-	pass = repalloc(pass, sizeof(uint32) * (npass + (job.all_hi - job.all_lo) + 1));
-	for (uint32 g = job.all_lo; g < job.all_hi; g++)
-		pass[npass++] = g;
-	job.pass = pass;
-	job.npass = npass;
-	job.retired_gens = swap->old_gens;
-	job.nretired_gens = swap->nold;
-	sift_refresh_run(&job, src, out, stats);
-	sift_spm_free(job.sub);
+	pfree(touched);
+	pfree(retired);
+	finish_part_swap_job(&job, old, spec, pm, swap, keys, nkeys, src, out, stats);
+	pfree(keys);
 }
 
 /* ---------------------------------------------------------------------------
@@ -633,36 +840,17 @@ void
 sift_scope_refresh_combined(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, SiftScopePairMap *pm, const SiftScopePartSwap *swap, const SiftScopeDirty *dirty, uint32 ndirty, const SiftScopeGranSource *src, StringInfo out, SiftScopeBuildStats *stats)
 {
 	SiftRefreshJob job;
-	Range	   *retired = palloc(sizeof(*retired) * Max(swap->nold, 1));
-	Hits	   *hits = palloc0(sizeof(*hits) * Max(ndirty, 1));
-	uint32		nretired = 0,
-				total = (uint32) old->hdr.total_granules,
+	Range	   *retired;
+	Hits	   *hits;
+	uint32		nretired,
 				nkeys = 0,
-				ntouched,
-				npass;
+				ntouched;
 	int64	   *keys,
 			   *touched;
-	uint32	   *pass;
 
-	memset(&job, 0, sizeof(job));
-	job.parts = palloc(sizeof(*job.parts) * (old->hdr.nparts + swap->nadded + 1));
-	sift_scope_bytes_read(&old->partmap, 0, sizeof(*job.parts) * old->hdr.nparts, job.parts);
-	retire_parts(old, swap, job.parts);
-	for (uint32 p = 0; p < old->hdr.nparts; p++)
-		if (job.parts[p].part_gen == 0 && sift_scope_part_at(old, p, &(SiftScopePartMapEntry) {0})->part_gen != 0)
-			retired[nretired++] = (Range) {job.parts[p].base_granule_idx, job.parts[p].base_granule_idx + job.parts[p].ngranules};
-	job.nparts = old->hdr.nparts;
-	job.max_part_gen = old->hdr.max_part_gen;
-	for (uint32 i = 0; i < swap->nadded; i++)
-	{
-		job.parts[job.nparts++] = (SiftScopePartMapEntry) {swap->added[i].part_gen, total, swap->added[i].ngranules};
-		total += swap->added[i].ngranules;
-		job.max_part_gen = Max(job.max_part_gen, swap->added[i].part_gen);
-	}
-	job.total_granules = total;
-	job.all_lo = (uint32) old->hdr.total_granules;
-	job.all_hi = total;
-
+	if (!prepare_part_swap(old, spec, pm, swap, src, out, stats, &job, &retired, &nretired))
+		return;
+	hits = palloc0(sizeof(*hits) * Max(ndirty, 1));
 	granules_hit(job.parts, old->hdr.nparts, dirty, ndirty, src, (spec->flags & SIFT_SMETA_CODED_MEM) != 0, hits);
 	touched = keys_touched(pm, src, job.all_lo, job.all_hi, &ntouched);
 	job.plans = palloc0(sizeof(SiftKeyPlan) * Max(old->hdr.nkeys + ntouched + ndirty, 1));
@@ -691,21 +879,11 @@ sift_scope_refresh_combined(const SiftScopeMeta *old, const SiftScopeBuildSpec *
 			keys[nkeys++] = key;
 		id += d != NULL;
 	}
-	job.nplans = nkeys;
-	job.old = old;
-	job.spec = *spec;
-	job.pairs = pm;
-	job.sub = key_pairs(pm, keys, nkeys, (spec->flags & SIFT_SMETA_MULTISET) != 0);
-	npass = pass_list(job.plans, nkeys, &pass);
-	pass = repalloc(pass, sizeof(uint32) * (npass + (job.all_hi - job.all_lo) + 1));
-	for (uint32 g = job.all_lo; g < job.all_hi; g++)
-		pass[npass++] = g;
-	job.pass = pass;
-	job.npass = npass;
-	job.retired_gens = swap->old_gens;
-	job.nretired_gens = swap->nold;
-	sift_refresh_run(&job, src, out, stats);
-	sift_spm_free(job.sub);
+	free_hits(hits, ndirty);
+	pfree(touched);
+	pfree(retired);
+	finish_part_swap_job(&job, old, spec, pm, swap, keys, nkeys, src, out, stats);
+	pfree(keys);
 }
 
 /* ---------------------------------------------------------------------------

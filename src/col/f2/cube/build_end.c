@@ -293,6 +293,7 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 			em.entity_month = sift_scpool_section(&em_pool);
 		else
 			em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
+		b->em = NULL;
 	}
 	else
 		em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
@@ -305,5 +306,36 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 		sift_scpool_close(&em_pool);
 	if (stats != NULL)
 		*stats = b->stats;
+	b->closed = true;
 	MemoryContextDelete(b->mcxt);
+}
+
+void
+sift_scope_build_reset_cb(void *arg)
+{
+	SiftScopeBuild *b = arg;
+
+	if (b->closed)
+		return;
+	b->closed = true;
+	if (b->spills != NULL)
+	{
+		BufFileClose(b->spills);
+		b->spills = NULL;
+	}
+	if (b->l0pool.file != NULL)
+	{
+		BufFileClose(b->l0pool.file);
+		b->l0pool.file = NULL;
+	}
+	if (b->l1pool.file != NULL)
+	{
+		BufFileClose(b->l1pool.file);
+		b->l1pool.file = NULL;
+	}
+	if (b->em != NULL)
+	{
+		sift_em_drop(b->em);
+		b->em = NULL;
+	}
 }

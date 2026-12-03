@@ -247,25 +247,138 @@ sift_emit_end_section(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec,
 }
 
 void
-sift_emit_l0_section(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec, const SiftEmit *em)
+sift_emit_l0_section(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec, const SiftEmit *em, bool *off64)
 {
 	uint64		s = sift_emit_begin_section(out, dir, nsec, SEC_SCOPE_L0_SLICE);
+	bool		use64 = em->l0.len > UINT32_MAX;
+	uint32	   *hi = NULL;
+	uint64		cur = 0;
 
+	if (use64 && em->l0_nentries > 0)
+		/* check-memory: allow 4-byte high-offset table follows level-0 slice entries only past 4 GiB */
+		hi = MemoryContextAllocHuge(CurrentMemoryContext, (Size) em->l0_nentries * sizeof(uint32));
 	for (uint32 i = 0; i < em->l0_nentries; i++)
+	{
 		if (em->l0_entries[i].cube_len > 0)
-			SIFT_INVARIANT(sift_scope_bytes_fit(&em->l0, em->l0_entries[i].cube_off, em->l0_entries[i].cube_len),
+		{
+			uint64		off = use64 ? cur + (uint32) (em->l0_entries[i].cube_off - (uint32) cur) : (uint64) em->l0_entries[i].cube_off;
+
+			SIFT_INVARIANT(sift_scope_bytes_fit(&em->l0, off, em->l0_entries[i].cube_len),
 						   "scope object: level-0 slice outside pool");
+			if (use64)
+				hi[i] = (uint32) (off >> 32);
+			cur = off + em->l0_entries[i].cube_len;
+		}
+		else if (use64)
+			hi[i] = (uint32) (cur >> 32);
+	}
 	sift_scope_stream_range(out, &em->l0, 0, em->l0.len);
 	sift_scope_write_pad(out);
 	if (em->l0_nentries > 0)
 		sift_scope_write(out, (char *) em->l0_entries, (uint64) em->l0_nentries * sizeof(SiftScopeL0SliceEntry));
+	if (use64)
 	{
-		uint32		f[2] = {em->l0_nentries, 0};
+		if (em->l0_nentries > 0)
+			sift_scope_write(out, (char *) hi, (uint64) em->l0_nentries * sizeof(uint32));
+		if (off64 != NULL)
+			*off64 = true;
+	}
+	if (hi != NULL)
+		pfree(hi);
+	{
+		uint32		f[2] = {em->l0_nentries, use64 ? SIFT_SEC_FOOTER_OFF64 : 0};
 
 		sift_scope_write(out, (char *) f, sizeof(f));
 		sift_scope_write(out, (char *) &em->l0.len, sizeof(uint64));
 	}
 	sift_emit_end_section(out, dir, nsec, s);
+}
+
+void
+sift_emit_l1_node(SiftScopeWrite *out, uint64 l1_start, uint32 node_id, uint32 key_ord,
+				  const SiftKeyNodeRec *nr, SiftScopeL1Node *out_desc, uint32 *out_hi, bool *l1_off64)
+{
+	SiftScopeL1Node d = nr->node;
+	const SiftScopeSection *sec = nr->sec != NULL ? nr->sec : (nr->from != NULL ? &nr->from->l1 : NULL);
+	const uint32 old_base = (d.flags & SIFT_L1_REL_OFF) != 0 ? 0 : d.ref_off;
+	const bool	src_cell_rel = (d.flags & (SIFT_L1_REL_OFF | SIFT_L1_CELL_REL)) != 0;
+	const int64 cell_delta = (!src_cell_rel && old_base != 0) ? -(int64) old_base : 0;
+	uint64		at;
+
+	sift_scope_write_pad(out);
+	at = out->len - l1_start;
+	sift_emit_block(out, nr->block, sec, nr->block_off, nr->block_len,
+					old_base, d.month_dir_off, d.nmonths, cell_delta);
+	d.node_id = node_id;
+	d.key_ordinal = key_ord;
+	if (at + nr->block_len <= UINT32_MAX)
+	{
+		d.flags = (d.flags & ~SIFT_L1_REL_OFF) | SIFT_L1_CELL_REL;
+		d.ref_off = (uint32) at;
+		if (d.bloom_len > 0)
+			d.bloom_off = (uint32) (at + (d.bloom_off - old_base));
+		d.all_cube_off = (uint32) (at + (d.all_cube_off - old_base));
+		if (d.nmonths > 0)
+			d.month_dir_off = (uint32) (at + (d.month_dir_off - old_base));
+		if (d.day_len > 0)
+			d.day_off = (uint32) (at + (d.day_off - old_base));
+		if (d.excl_len > 0)
+			d.excl_off = (uint32) (at + (d.excl_off - old_base));
+		*out_hi = 0;
+	}
+	else
+	{
+		d.flags |= SIFT_L1_REL_OFF | SIFT_L1_CELL_REL;
+		d.ref_off = (uint32) at;
+		if (d.bloom_len > 0)
+			d.bloom_off = d.bloom_off - old_base;
+		d.all_cube_off = d.all_cube_off - old_base;
+		if (d.nmonths > 0)
+			d.month_dir_off = d.month_dir_off - old_base;
+		if (d.day_len > 0)
+			d.day_off = d.day_off - old_base;
+		if (d.excl_len > 0)
+			d.excl_off = d.excl_off - old_base;
+		*out_hi = (uint32) (at >> 32);
+		*l1_off64 = true;
+	}
+	*out_desc = d;
+}
+
+void
+sift_emit_l2_root(SiftScopeWrite *out, uint64 l2_start, const SiftKeyRec *rec,
+				  SiftScopeL2Root *out_root, bool *off64)
+{
+	const uint32 old_base = (rec->root.flags & SIFT_L2_REL_OFF) != 0 ? 0 : rec->root.all_cube_off;
+	const bool	src_cell_rel = (rec->root.flags & (SIFT_L2_REL_OFF | SIFT_L2_CELL_REL)) != 0;
+	const int64 cell_delta = (!src_cell_rel && old_base != 0) ? -(int64) old_base : 0;
+	const uint64 src_lo = rec->from != NULL ? sift_scope_l2_base(&rec->root) : (uint64) rec->l2block_off;
+	uint64		at;
+
+	if (rec->l2block_len == 0)
+		return;
+	sift_scope_write_pad(out);
+	at = out->len - l2_start;
+	sift_emit_block(out, rec->from == NULL ? rec->l2block : NULL,
+					rec->from != NULL ? &rec->from->l2 : NULL, src_lo, rec->l2block_len,
+					old_base, rec->root.month_dir_off, rec->root.nmonths, cell_delta);
+	if (at + rec->l2block_len <= UINT32_MAX)
+	{
+		out_root->flags = (out_root->flags & ~SIFT_L2_REL_OFF) | SIFT_L2_CELL_REL;
+		out_root->all_cube_off = (uint32) at;
+		if (out_root->nmonths > 0)
+			out_root->month_dir_off = (uint32) (at + (rec->root.month_dir_off - old_base));
+		out_root->reserved1[1] &= UINT64CONST(0xFFFFFFFF);
+	}
+	else
+	{
+		out_root->flags |= SIFT_L2_REL_OFF | SIFT_L2_CELL_REL;
+		out_root->all_cube_off = (uint32) at;
+		if (out_root->nmonths > 0)
+			out_root->month_dir_off = rec->root.month_dir_off - old_base;
+		out_root->reserved1[1] = (out_root->reserved1[1] & UINT64CONST(0xFFFFFFFF)) | ((at >> 32) << 32);
+		*off64 = true;
+	}
 }
 
 void
@@ -377,7 +490,7 @@ sift_emit_tail_sections(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nse
 		sift_emit_end_section(out, dir, nsec, s);
 	}
 
-	if (em->pairs != NULL && !em->pairs->from_btree)
+	if (em->pairs != NULL && em->pairs->probe == NULL)
 	{
 		s = sift_emit_begin_section(out, dir, nsec, SEC_SCOPE_MEMBER_KEYS);
 		sift_ent_route_write_pairs(out, em->pairs, hdr->max_part_gen);
@@ -399,6 +512,10 @@ sift_emit_object(StringInfo flat, SiftScopeWrite *stream, SiftEmit *em, SiftKeyR
 	uint32		nsec = 0;
 	uint64		s;
 	SiftScopeL1Node *descs;
+	uint32	   *l1_hi;
+	bool		l0_off64 = false,
+				l1_off64 = false,
+				any_off64 = false;
 	uint32		nnodes = 0,
 				nl2 = 0,
 				nkeydir = (nrecs + SIFT_SCOPE_KEY_BLOCK - 1) / SIFT_SCOPE_KEY_BLOCK;
@@ -410,13 +527,15 @@ sift_emit_object(StringInfo flat, SiftScopeWrite *stream, SiftEmit *em, SiftKeyR
 
 	SIFT_INVARIANT(out->len == 0, "scope object: the output is not empty");
 	hdr.flags = (wide ? hdr.flags | SIFT_SMETA_TOPK_WIDE : hdr.flags & ~SIFT_SMETA_TOPK_WIDE) | SIFT_SMETA_VAR_TOPK | SIFT_SMETA_TOPK_DELTA;
-	hdr.flags &= ~SIFT_SMETA_OFF64;
+	hdr.flags &= ~(SIFT_SMETA_OFF64 | SIFT_SMETA_L0_OFF64 | SIFT_SMETA_L1_OFF64);
 	for (uint32 i = 0; i < nrecs; i++)
 		nnodes += recs[i].nnodes;
 	/* check-memory: allow descriptor array follows the level-1 nodes of one summary */
 	descs = MemoryContextAllocHuge(CurrentMemoryContext, sizeof(*descs) * Max(nnodes, 1));
+	/* check-memory: allow 4-byte high-offset table follows level-1 nodes of one summary */
+	l1_hi = MemoryContextAllocHuge(CurrentMemoryContext, sizeof(*l1_hi) * Max(nnodes, 1));
 
-	sift_emit_l0_section(out, dir, &nsec, em);
+	sift_emit_l0_section(out, dir, &nsec, em, &l0_off64);
 
 	s = sift_emit_begin_section(out, dir, &nsec, SEC_SCOPE_L1);
 	nnodes = 0;
@@ -428,41 +547,21 @@ sift_emit_object(StringInfo flat, SiftScopeWrite *stream, SiftEmit *em, SiftKeyR
 		r->root.l1_count = r->nnodes;
 		for (uint32 j = 0; j < r->nnodes; j++)
 		{
-			SiftKeyNodeRec *nr = &r->nodes[j];
-			SiftScopeL1Node d = nr->node;
-			const SiftScopeSection *sec = nr->sec != NULL ? nr->sec : (nr->from != NULL ? &nr->from->l1 : NULL);
-			int64		delta;
-			uint64		at;
-
-			sift_scope_write_pad(out);
-			at = out->len - s;
-			if (at + nr->block_len > UINT32_MAX)
-				ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-								errmsg("scope summary level-1 section exceeds 4 GiB offset limit"),
-								errhint("Use fewer scope keys or granules per summary.")));
-			delta = (int64) at - (int64) d.ref_off;
-			sift_emit_block(out, nr->block, sec, nr->block_off, nr->block_len,
-							d.ref_off, d.month_dir_off, d.nmonths, delta);
-			d.node_id = nnodes;
-			d.key_ordinal = i;
-			d.ref_off = sift_scope_shift_u32(d.ref_off, delta, "scope level-1 ref");
-			if (d.bloom_len > 0)
-				d.bloom_off = sift_scope_shift_u32(d.bloom_off, delta, "scope level-1 bloom");
-			d.all_cube_off = sift_scope_shift_u32(d.all_cube_off, delta, "scope level-1 cube");
-			if (d.nmonths > 0)
-				d.month_dir_off = sift_scope_shift_u32(d.month_dir_off, delta, "scope level-1 month directory");
-			if (d.day_len > 0)
-				d.day_off = sift_scope_shift_u32(d.day_off, delta, "scope level-1 days");
-			if (d.excl_len > 0)
-				d.excl_off = sift_scope_shift_u32(d.excl_off, delta, "scope level-1 excl");
-			descs[nnodes++] = d;
+			sift_emit_l1_node(out, s, nnodes, i, &r->nodes[j], &descs[nnodes], &l1_hi[nnodes], &l1_off64);
+			nnodes++;
 		}
 	}
 	pool = out->len - s;
 	sift_scope_write_pad(out);
 	sift_scope_write(out, (char *) descs, (uint64) nnodes * sizeof(*descs));
+	if (l1_off64)
 	{
-		uint32		f[2] = {nnodes, 0};
+		if (nnodes > 0)
+			sift_scope_write(out, (char *) l1_hi, (uint64) nnodes * sizeof(*l1_hi));
+		any_off64 = true;
+	}
+	{
+		uint32		f[2] = {nnodes, l1_off64 ? SIFT_SEC_FOOTER_OFF64 : 0};
 
 		sift_scope_write(out, (char *) f, sizeof(f));
 		sift_scope_write(out, (char *) &pool, sizeof(uint64));
@@ -487,36 +586,14 @@ sift_emit_object(StringInfo flat, SiftScopeWrite *stream, SiftEmit *em, SiftKeyR
 			recs[i].root.monthmap_off = (uint32) off;
 			recs[i].root.reserved1[1] = (recs[i].root.reserved1[1] & ~UINT64CONST(0xFFFFFFFF)) | (off >> 32);
 			if (off > UINT32_MAX)
-				hdr.flags |= SIFT_SMETA_OFF64;
+				any_off64 = true;
 			sift_scope_write_pad(out);
 		}
 	sift_emit_end_section(out, dir, &nsec, s);
 
 	s = sift_emit_begin_section(out, dir, &nsec, SEC_SCOPE_L2);
 	for (uint32 i = 0; i < nrecs; i++)
-	{
-		SiftKeyRec *r = &recs[i];
-
-		if (r->l2block_len == 0)
-			continue;
-		{
-			int64		delta;
-			uint64		at;
-
-			sift_scope_write_pad(out);
-			at = out->len - s;
-			if (at + r->l2block_len > UINT32_MAX)
-				ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-								errmsg("scope summary level-2 section exceeds 4 GiB offset limit"),
-								errhint("Use fewer scope keys or dimensions per summary.")));
-			delta = (int64) at - (int64) r->l2block_off;
-			sift_emit_block(out, r->from == NULL ? r->l2block : NULL, r->from != NULL ? &r->from->l2 : NULL, r->l2block_off, r->l2block_len,
-							r->l2block_off, r->root.month_dir_off, r->root.nmonths, delta);
-			r->root.all_cube_off = sift_scope_shift_u32(r->root.all_cube_off, delta, "scope level-2 cube");
-			if (r->root.nmonths > 0)
-				r->root.month_dir_off = sift_scope_shift_u32(r->root.month_dir_off, delta, "scope level-2 month directory");
-		}
-	}
+		sift_emit_l2_root(out, s, &recs[i], &recs[i].root, &any_off64);
 	pool = out->len - s;
 	sift_scope_write_pad(out);
 	for (uint32 i = 0; i < nrecs; i++)
@@ -529,6 +606,13 @@ sift_emit_object(StringInfo flat, SiftScopeWrite *stream, SiftEmit *em, SiftKeyR
 		sift_scope_write(out, (char *) &pool, sizeof(uint64));
 	}
 	sift_emit_end_section(out, dir, &nsec, s);
+
+	if (l0_off64)
+		hdr.flags |= SIFT_SMETA_OFF64 | SIFT_SMETA_L0_OFF64;
+	if (l1_off64)
+		hdr.flags |= SIFT_SMETA_OFF64 | SIFT_SMETA_L1_OFF64;
+	if (any_off64)
+		hdr.flags |= SIFT_SMETA_OFF64;
 
 	if (hdr.time_leaf >= 0)
 	{
@@ -556,5 +640,6 @@ sift_emit_object(StringInfo flat, SiftScopeWrite *stream, SiftEmit *em, SiftKeyR
 	sift_emit_tail_sections(out, dir, &nsec, em, &hdr, nrecs, nnodes, keydir, nkeydir);
 	if (keydir != NULL)
 		pfree(keydir);
+	pfree(l1_hi);
 	pfree(descs);
 }

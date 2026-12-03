@@ -53,6 +53,8 @@ extern void sift_f2s_obj_close(ScopeObjectOutput *obj);
 extern void sift_f2s_obj_append(void *arg, const void *bytes, uint64 len);
 extern void sift_f2s_obj_read(void *arg, uint64 off, uint64 len, void *dst);
 extern uint64 sift_f2s_obj_limit(void);
+/* Writes one scope summary part through the BAS_BULKWRITE ring and registers it for orphan reclaim on abort */
+extern SiftManifestScopeRef sift_f2s_write_summary(Relation rel, int ord, const SiftSecInput *sec, uint64 gen, uint32 nkeys);
 /* The object packed into the part of a summary; old_ctree: the summary it replaces, whose chunks that did not change are copied as they are */
 extern SiftManifestScopeRef sift_f2s_write_object(Relation rel, int ord, ScopeObjectOutput *obj, uint64 len, uint64 gen, uint32 nkeys, ScopeChunkReader *old_ctree, const bool *chunk_dirty);
 extern void sift_f2s_spec_init(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *sc, Snapshot snap, uint64 gen, SiftScopeBuildSpec *spec);
