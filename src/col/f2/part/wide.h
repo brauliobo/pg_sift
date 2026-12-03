@@ -161,6 +161,9 @@ extern uint32 sift_wide_prefetch_pages(Relation rel, const SiftPart *part, const
 extern uint32 sift_wide_adaptive_marks(const SiftWidePart *wp);
 extern uint64 sift_wide_disk_bytes(const SiftWidePart *wp);
 
+/* sift.check() of a wide part: every stream's header, block bounds, checksums and decoding, and every chunk inside its stream */
+extern void sift_wide_check(Relation rel, const SiftPart *part);
+
 /* Build SEC_DYN_JSONB automatically for Format 2.1 sift_table parts with JSONBOID columns (col/f2/part/dyn_part.c) */
 extern bool sift_dyn_part_build_sec(Relation rel, const SiftPartIn *in, SiftSecInput *secs, int *nsec, uint16 hdr_ver);
 

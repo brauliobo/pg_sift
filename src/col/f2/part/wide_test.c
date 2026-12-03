@@ -7,14 +7,17 @@
 #ifdef SIFT_TESTING
 
 #include "access/relation.h"
+#include "access/xloginsert.h"
 #include "funcapi.h"
+#include "storage/bufmgr.h"
 #include "storage/lockdefs.h"
 #include "utils/builtins.h"
 #include "utils/jsonb.h"
 
 #include "col/f2/meta.h"
 #include "col/f2/part/pin_scan.h"
-#include "col/f2/part/wide.h"
+#include "col/f2/part/wide_int.h"
+#include "col/f2/test_int.h"
 #include "col/shred/dyn.h"
 #include "core/catname.h"
 #include "core/f2/io_stream.h"
@@ -24,6 +27,8 @@ PG_FUNCTION_INFO_V1(sift_test_wide_io_stats);
 PG_FUNCTION_INFO_V1(sift_test_wide_part_bytes);
 PG_FUNCTION_INFO_V1(sift_test_meta_compat_flags);
 PG_FUNCTION_INFO_V1(sift_test_part_dyn_inspect);
+PG_FUNCTION_INFO_V1(sift_test_part_desc_flags);
+PG_FUNCTION_INFO_V1(sift_test_part_corrupt);
 
 Datum
 sift_test_wide_io_stats(PG_FUNCTION_ARGS)
@@ -191,6 +196,92 @@ sift_test_part_dyn_inspect(PG_FUNCTION_ARGS)
 	v[11] = BoolGetDatum(recon_ok && n_dyn_parts > 0);
 	tuplestore_putvalues(rsinfo->setResult, td, v, n);
 	return (Datum) 0;
+}
+
+/* (rel): the part_gen, remote state and descriptor section_flags of every part */
+Datum
+sift_test_part_desc_flags(PG_FUNCTION_ARGS)
+{
+	Relation	rel = relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
+	ReturnSetInfo *rsi = f2t_srf_begin(fcinfo);
+	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
+
+	for (int i = 0; i < mr.n; i++)
+	{
+		int			np = 0;
+		SiftPartDesc *parts = sift_manifest_read_parts(rel, &mr.entries[i], &np);
+
+		for (int j = 0; j < np; j++)
+		{
+			Datum		v[3] = {Int64GetDatum((int64) parts[j].part_gen), BoolGetDatum((parts[j].ext_flags & SIFT_PART_EXT_REMOTE) != 0),
+			Int32GetDatum((int32) parts[j].section_flags)};
+			bool		n[3] = {false, false, false};
+
+			f2t_srf_put(rsi, v, n);
+		}
+	}
+	relation_close(rel, AccessShareLock);
+	return (Datum) 0;
+}
+
+/* The physical offset of the middle of the first block of the last column stream of a local wide part */
+static uint64
+wide_block_phys(Relation rel, const SiftPart *p)
+{
+	const SiftSecDirEntry *sec = sift_part_section(p, SEC_WIDE_STREAMS);
+	SiftWideMeta m;
+	SiftWideStreamLoc loc;
+	SiftWideStreamHdr hdr;
+	SiftWideBlockDesc bd;
+
+	memcpy(&m, p->inline_payload + sec->off, sizeof(m));
+	sift_part_read_phys_bytes(rel, p, m.idx_phys_off + sizeof(WideIdxHdr) + (uint64) m.nstreams * sizeof(loc), sizeof(loc), &loc);
+	sift_part_read_phys_bytes(rel, p, loc.phys_off, sizeof(hdr), &hdr);
+	sift_part_read_phys_bytes(rel, p, loc.phys_off + sizeof(hdr), sizeof(bd), &bd);
+	return loc.phys_off + bd.file_off + bd.comp_len / 2;
+}
+
+/* (rel, target): flips one byte of the first local part holding the target, 'wide' (a non-key column stream block) or 'dyn' (SEC_DYN_JSONB) */
+Datum
+sift_test_part_corrupt(PG_FUNCTION_ARGS)
+{
+	Relation	rel = relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
+	bool		wide = strcmp(text_to_cstring(PG_GETARG_TEXT_PP(1)), "wide") == 0;
+	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
+
+	for (int i = 0; i < mr.n; i++)
+	{
+		int			np = 0;
+		SiftPartDesc *parts = sift_manifest_read_parts(rel, &mr.entries[i], &np);
+
+		for (int j = 0; j < np; j++)
+		{
+			SiftPart   *p;
+			const SiftSecDirEntry *dyn;
+			uint64		phys;
+			Buffer		buf;
+
+			if ((parts[j].ext_flags & SIFT_PART_EXT_REMOTE) != 0)
+				continue;
+			p = sift_part_open_desc(rel, &parts[j], (uint32) mr.entries[i].part_id);
+			dyn = sift_part_section(p, SEC_DYN_JSONB);
+			if (wide ? p->wide == NULL : (p->wide != NULL || dyn == NULL || (dyn->flags & SIFT_SEC_FLAG_INLINE)))
+				continue;
+			phys = wide ? wide_block_phys(rel, p) : dyn->off + dyn->len / 2;
+			buf = ReadBuffer(rel, sift_part_page_block(p, SIFT_PAYLOAD_PAGE(phys)));
+			LockBuffer(buf, BUFFER_LOCK_EXCLUSIVE);
+			START_CRIT_SECTION();
+			SiftPageGetData(BufferGetPage(buf))[SIFT_PAYLOAD_OFF(phys)] ^= 0x5A;
+			MarkBufferDirty(buf);
+			log_newpage_buffer(buf, false);
+			END_CRIT_SECTION();
+			UnlockReleaseBuffer(buf);
+			relation_close(rel, AccessShareLock);
+			PG_RETURN_INT64((int64) parts[j].part_gen);
+		}
+	}
+	relation_close(rel, AccessShareLock);
+	PG_RETURN_NULL();
 }
 
 #endif

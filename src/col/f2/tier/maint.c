@@ -299,6 +299,7 @@ commit_tiered(const Step *s, const SiftPartitionEntry *listed, const SiftPartDes
 			gens[nup] = now->part_gen;
 			remote[nup] = *now;
 			remote[nup].ext_flags |= SIFT_PART_EXT_REMOTE;
+			remote[nup].section_flags &= ~SIFT_PART_DESC_F21_WIDE;
 			remote[nup].header_blk = InvalidBlockNumber;
 			Assert(nup < n);
 			refs[nup++] = refs[i];

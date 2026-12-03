@@ -618,3 +618,53 @@ sift_wide_prefetch_pages(Relation rel, const SiftPart *part, const uint32 spans[
 	}
 	return npages;
 }
+
+/* Every block of a stream lies inside it, after its directory, matches its checksum and decodes to its length, and the blocks hold exactly the bytes of the stream */
+static void
+check_stream(Relation rel, const SiftPart *part, SiftWidePart *wp, uint32 stream_id, char *scratch)
+{
+	const WideStreamDir *sd = wide_load_stream_dir(rel, part, wp, stream_id);
+	WideBlockLoadCtx ctx = {.rel = rel,.part = part,.loc = wp->streams[stream_slot_of(wp, stream_id)],.sd = sd};
+	uint64		data_base = sizeof(SiftWideStreamHdr) + (uint64) sd->hdr.nblocks * sizeof(SiftWideBlockDesc),
+				raw = 0;
+
+	for (ctx.block_idx = 0; ctx.block_idx < sd->hdr.nblocks; ctx.block_idx++)
+	{
+		const SiftWideBlockDesc *bd = &sd->blocks[ctx.block_idx];
+
+		CHECK_FOR_INTERRUPTS();
+		if (bd->file_off < data_base || (ctx.block_idx + 1 < sd->hdr.nblocks && bd->raw_len != wp->meta.block_size))
+			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Wide stream %u block %u lies at %llu with %u bytes.", stream_id, ctx.block_idx,
+							 (unsigned long long) bd->file_off, bd->raw_len);
+		raw += wide_block_loader(&ctx, scratch, wp->meta.block_size);
+	}
+	if (raw != sd->hdr.raw_bytes)
+		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Wide stream %u blocks hold %llu bytes and its header %llu.", stream_id, (unsigned long long) raw,
+						 (unsigned long long) sd->hdr.raw_bytes);
+}
+
+void
+sift_wide_check(Relation rel, const SiftPart *part)
+{
+	SiftWidePart *wp = part->wide;
+	char	   *scratch;
+
+	if (wp == NULL)
+		return;
+	if (wp->meta.block_size != SIFT_WIDE_BLOCK_SIZE)
+		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Wide part blocks are %u bytes.", wp->meta.block_size);
+	scratch = palloc(SIFT_WIDE_BLOCK_SIZE);
+	for (uint32 slot = 0; slot <= wp->meta.nstreams; slot++)
+		if (wp->streams[slot].phys_len > 0)
+			check_stream(rel, part, wp, slot == 0 ? SIFT_WIDE_STREAM_HDR : slot - 1, scratch);
+	for (uint32 i = 0; i < wp->n_chunks; i++)
+	{
+		const SiftWideChunkLoc *cl = &wp->chunks[i];
+		uint32		slot = stream_slot_of(wp, cl->stream_id);
+
+		if (cl->len > 0 && (slot > wp->meta.nstreams || !wp->dirs[slot].loaded || cl->raw_off + cl->len > wp->dirs[slot].hdr.raw_bytes))
+			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Wide chunk %u names [%llu, +%u) of stream %u, which does not hold it.", i,
+							 (unsigned long long) cl->raw_off, cl->len, (unsigned) cl->stream_id);
+	}
+	pfree(scratch);
+}
