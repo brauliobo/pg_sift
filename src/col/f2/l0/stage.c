@@ -662,24 +662,22 @@ stage_row(Relation rel, SiftTxnStage *st, SiftStagePart *p, const uint8 *key, ui
 }
 
 void
-sift_stage_add(Relation rel, SiftTxnStage *st, const uint8 *key, uint64 tid, uint32 xmin, uint32 cmin, const SiftCell *cells, const SiftCell *const *elem)
+sift_stage_add(Relation rel, SiftTxnStage *st, const uint8 *key, uint64 tid, SiftStageBy by, const SiftCell *cells, const SiftCell *const *elem)
 {
 	SiftStagePart *p = sift_stage_part_get(st, &st->routing.entries[sift_stage_route(&st->routing, key)]);
 
-	stage_row(rel, st, p, key, tid, xmin, cmin, GetCurrentSubTransactionId(), cells, elem);
+	stage_row(rel, st, p, key, tid, by.xid, by.cid, by.sub, cells, elem);
 }
 
 void
-sift_stage_add_batch(Relation rel, SiftTxnStage *st, int n, const uint8 (*keys)[SIFT_BOUND_BYTES], const uint64 *tids, uint32 xmin, uint32 cmin, const SiftCell *cells,
+sift_stage_add_batch(Relation rel, SiftTxnStage *st, int n, const uint8 (*keys)[SIFT_BOUND_BYTES], const uint64 *tids, SiftStageBy by, const SiftCell *cells,
 						const SiftCell *const *elem)
 {
-	SubTransactionId sub = GetCurrentSubTransactionId();
-
 	for (int i = 0; i < n; i++)
 	{
 		SiftStagePart *p = sift_stage_part_get(st, &st->routing.entries[sift_stage_route(&st->routing, keys[i])]);
 
-		stage_row(rel, st, p, keys[i], tids[i], xmin, cmin, sub, cells + (size_t) i * st->spec.ncols,
+		stage_row(rel, st, p, keys[i], tids[i], by.xid, by.cid, by.sub, cells + (size_t) i * st->spec.ncols,
 			  elem != NULL ? elem + (size_t) i * st->spec.ncols : NULL);
 	}
 }
@@ -692,7 +690,7 @@ sift_stage_set_bulk(SiftTxnStage *st, uint32 flush_rows, uint64 budget_bytes)
 }
 
 static void
-add_delete(SiftTxnStage *st, const uint8 *key, uint64 tid, uint64 succ_tid, TransactionId xmax, CommandId cmax, bool is_update)
+add_delete(SiftTxnStage *st, const uint8 *key, uint64 tid, uint64 succ_tid, SiftStageBy by, bool is_update)
 {
 	MemoryContext old = MemoryContextSwitchTo(st->cx);
 
@@ -702,8 +700,7 @@ add_delete(SiftTxnStage *st, const uint8 *key, uint64 tid, uint64 succ_tid, Tran
 		st->dels = st->dels ? repalloc(st->dels, st->capdels * sizeof(SiftStageDel)) : palloc(st->capdels * sizeof(SiftStageDel));
 	}
 	MemoryContextSwitchTo(old);
-	st->dels[st->ndels] = (SiftStageDel) {.tid = tid,.succ_tid = succ_tid,.xmax = xmax,.cmax = cmax,
-		.subxid = GetCurrentSubTransactionId(),.is_update = is_update};
+	st->dels[st->ndels] = (SiftStageDel) {.tid = tid,.succ_tid = succ_tid,.xmax = by.xid,.cmax = by.cid,.subxid = by.sub,.is_update = is_update};
 	st->sub_max = Max(st->sub_max, st->dels[st->ndels].subxid);
 	memcpy(st->dels[st->ndels++].key, key, SIFT_BOUND_BYTES);
 	if (st->del_htab == NULL || (uint32) st->ndels * 4 > st->del_htab_cap * 3)
@@ -715,21 +712,21 @@ add_delete(SiftTxnStage *st, const uint8 *key, uint64 tid, uint64 succ_tid, Tran
 }
 
 void
-sift_stage_delete(SiftTxnStage *st, const uint8 *key, uint64 tid, CommandId cid)
+sift_stage_delete(SiftTxnStage *st, const uint8 *key, uint64 tid, SiftStageBy by)
 {
-	add_delete(st, key, tid, 0, GetCurrentTransactionId(), cid, false);
+	add_delete(st, key, tid, 0, by, false);
 }
 
 void
-sift_stage_delete_update(SiftTxnStage *st, const uint8 *key, uint64 old_tid, uint64 new_tid, CommandId cid)
+sift_stage_delete_update(SiftTxnStage *st, const uint8 *key, uint64 old_tid, uint64 new_tid, SiftStageBy by)
 {
-	add_delete(st, key, old_tid, new_tid, GetCurrentTransactionId(), cid, true);
+	add_delete(st, key, old_tid, new_tid, by, true);
 }
 
 void
 sift_stage_delete_spec_abort(SiftTxnStage *st, const uint8 *key, uint64 tid)
 {
-	add_delete(st, key, tid, 0, FrozenTransactionId, InvalidCommandId, false);
+	add_delete(st, key, tid, 0, sift_stage_by(FrozenTransactionId, InvalidCommandId), false);
 }
 
 /* The row at the place goes (the table is valid): the table follows the rows the buffer moves; a buffer that keeps its order marks the row, and loses it at stage_compact */

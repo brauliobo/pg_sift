@@ -301,6 +301,7 @@ TESTING_REGRESS += col/track/ctid_chains
 TESTING_REGRESS += col/track/default
 TESTING_REGRESS += col/track/deletes
 TESTING_REGRESS += col/track/drop_concurrently
+TESTING_REGRESS += col/track/ended_cmax
 TESTING_REGRESS += col/track/key_quoted
 TESTING_REGRESS += col/track/own_statement_reads
 TESTING_REGRESS += col/track/rebaseline

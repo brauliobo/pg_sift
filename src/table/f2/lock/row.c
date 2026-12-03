@@ -175,15 +175,15 @@ sift_tbl_f2_lock_for_modify(Relation rel, uint64 tid, LockTupleMode mode, bool w
 /* ---- the callbacks ---- */
 
 void
-sift_tbl_f2_record_update(Relation rel, uint64 old_tid, uint64 new_tid, CommandId cid)
+sift_tbl_f2_record_update(Relation rel, uint64 old_tid, uint64 new_tid, TransactionId xid, CommandId cid)
 {
-	sift_tbl_rowlock_mark_updated(rel, old_tid, new_tid, cid, false, false);
+	sift_tbl_rowlock_mark_updated(rel, old_tid, new_tid, xid, cid, false, false);
 }
 
 void
 sift_tbl_f2_record_delete(Relation rel, uint64 tid, CommandId cid, bool changing_part)
 {
-	sift_tbl_rowlock_mark_updated(rel, tid, 0, cid, true, changing_part);
+	sift_tbl_rowlock_mark_updated(rel, tid, 0, GetCurrentTransactionId(), cid, true, changing_part);
 }
 
 /*

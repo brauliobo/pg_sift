@@ -30,6 +30,7 @@
 
 #include "core/compat.h"
 #include "core/dispatch.h"
+#include "core/xid_cache.h"
 #include "table/f2/lock/2pc.h"
 #include "table/f2/lock/esc.h"
 #include "table/f2/lock/int.h"
@@ -754,7 +755,7 @@ held_entry(const SiftRowLockKey *k, int *si)
 }
 
 void
-sift_tbl_rowlock_mark_updated(Relation rel, uint64 old_tid, uint64 new_tid, CommandId cid, bool deleted, bool moved_partition)
+sift_tbl_rowlock_mark_updated(Relation rel, uint64 old_tid, uint64 new_tid, TransactionId xid, CommandId cid, bool deleted, bool moved_partition)
 {
 	SiftRowLockKey k = key_of(&rel->rd_locator, old_tid);
 	int			si;
@@ -765,7 +766,7 @@ sift_tbl_rowlock_mark_updated(Relation rel, uint64 old_tid, uint64 new_tid, Comm
 	e->flags = (e->flags & ~(SIFT_ROWLOCK_COMMITTED_UPD | SIFT_ROWLOCK_COL_DELTA)) |
 		(deleted && !moved_partition ? SIFT_ROWLOCK_DELETED : SIFT_ROWLOCK_UPDATE_CHAIN);
 	e->updated_tid = moved_partition ? SIFT_MOVED_PARTITIONS_TID : new_tid;
-	e->updater_fxid = GetCurrentFullTransactionId();
+	e->updater_fxid = sift_xid_fxid_at(GetTopFullTransactionId(), xid);
 	e->updater_cid = cid;
 	stripe_unlock(si);
 }
@@ -807,14 +808,13 @@ stage_range(SiftRowLockEntry *e, FullTransactionId xid, uint64 bounds)
 }
 
 static bool
-set_staged(Relation rel, uint64 tid, uint32 token, uint64 bounds)
+set_staged(Relation rel, uint64 tid, uint32 token, uint64 bounds, FullTransactionId xid)
 {
 	SiftRowLockKey k = key_of(&rel->rd_locator, tid);
 	int			si = sift_rowlock_stripe_of(&k);
 	SiftRowLockEntry *e;
 	SiftXidAsk	ask = {.rel = rel};
 	Outside		out = OUTSIDE_INIT(&ask);
-	FullTransactionId xid = GetCurrentFullTransactionId();
 
 	if (!tier1_ready())
 		return false;
@@ -842,10 +842,13 @@ set_staged(Relation rel, uint64 tid, uint32 token, uint64 bounds)
 }
 
 bool
-sift_tbl_rowlock_set_staged(Relation rel, uint64 tid, uint32 token) { return set_staged(rel, tid, token, 0); }
+sift_tbl_rowlock_set_staged(Relation rel, uint64 tid, uint32 token) { return set_staged(rel, tid, token, 0, GetCurrentFullTransactionId()); }
 
 bool
-sift_tbl_rowlock_set_staged_range(Relation rel, uint64 lo, uint64 hi) { return set_staged(rel, sift_spec_range_key(lo), 0, range_bounds(lo, hi)); }
+sift_tbl_rowlock_set_staged_range(Relation rel, uint64 lo, uint64 hi, TransactionId xid)
+{
+	return set_staged(rel, sift_spec_range_key(lo), 0, range_bounds(lo, hi), sift_xid_fxid_at(GetTopFullTransactionId(), xid));
+}
 
 SiftRowLockEntry *
 sift_tbl_rowlock_find_locked(Relation rel, uint64 tid, LWLockMode mode, int *si, uint8 **tag)

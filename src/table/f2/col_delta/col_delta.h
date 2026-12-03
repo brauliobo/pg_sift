@@ -801,7 +801,7 @@ typedef struct SiftColDeltaPlan
 /* loc: the row as sift_f2_locate_cached found it; old and new: the row now and as the UPDATE leaves it */
 extern void sift_col_delta_plan(Relation rel, SiftF2Store *store, const SiftF2Loc *loc, TupleTableSlot *old, TupleTableSlot *new, SiftColDeltaPlan *plan);
 
-/* Encodes the planned record and stages it for the (sub)transaction; the row lock's mark is the caller's */
+/* Encodes the planned record and stages it for the (sub)transaction; the row lock's mark is the caller's. A stage the record would fill is written first, so a fallback never moves the row being updated */
 extern void sift_col_delta_stage_plan(Relation rel, const SiftColDeltaPlan *plan, CommandId cid);
 
 /* The stage's host hook (SiftTxnStage.host_event): rolls back, hands over, normalizes and writes the records */

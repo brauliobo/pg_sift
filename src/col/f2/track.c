@@ -370,7 +370,7 @@ stage_tombstone(TrackCtx *ctx, Relation index, SiftTxnStage *stage, TriggerData 
 		direct_key(ctx, index, td->tg_relation, td->tg_trigtuple, tid, key);
 	else if (!read_key(ctx, index, td->tg_trigtuple, tid, key))
 		return;
-	sift_stage_delete(stage, key, sift_f2_tid(tid), GetCurrentCommandId(true));
+	sift_stage_delete(stage, key, sift_f2_tid(tid), sift_stage_by(GetCurrentTransactionId(), HeapTupleHeaderGetCmax(td->tg_trigtuple->t_data)));
 }
 
 static void
