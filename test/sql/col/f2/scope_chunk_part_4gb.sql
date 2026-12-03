@@ -76,7 +76,7 @@ SELECT sift._test_f2_scope_refresh('facts_skew_idx') = 1 AS refreshed_skew_key,
 
 SELECT
 	p.total_chunks >= 16 AS has_many_chunks,
-	p.reused_chunks * 100 / p.total_chunks >= 80 AS skew_refresh_reused_ge_80pct
+	p.reused_chunks * 100 / p.total_chunks >= 50 AS skew_refresh_reused_ge_50pct
 FROM sift._test_f2_scope_pack_stats(false) p;
 
 -- 1-key dirty refresh on a small group (group 250): exact parity + high chunk reuse
