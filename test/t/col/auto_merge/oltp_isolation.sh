@@ -61,10 +61,10 @@ pair() {
 
 # Each window starts from the same churned fixture, with setup WAL flushed before timing begins.
 measure() {
-	local eng=$1 tbl=$2 rows=$3 i async tag
+	local eng=$1 tbl=$2 rows=$3 runs=$4 i async tag
 	local qw=() qr=() aw=() ar=()
 	local fails=0 seen=0 throttled=0 slept=0 delay=0
-	for i in $(seq "$RUNS"); do
+	for i in $(seq "$runs"); do
 		for async in off on; do
 			setup_$eng "$tbl" "$rows" >/dev/null || bail "$tbl setup failed"
 			churn_$eng "$tbl" "$rows" | sql iso >/dev/null || bail "$tbl churn failed"
@@ -84,7 +84,7 @@ measure() {
 			else
 				qw+=("$W_P99") qr+=("$R_P99")
 			fi
-			if [[ $i != "$RUNS" || $async == off ]]; then
+			if [[ $i != "$runs" || $async == off ]]; then
 				sql iso "DROP TABLE $tbl" >/dev/null || bail "$tbl drop failed"
 			fi
 		done
@@ -181,11 +181,11 @@ churn_row() {
 }
 
 measure_engine() {
-	local scale rows tbl rel count
+	local runs=$1 scale rows tbl rel count
 	for scale in 1 2; do
 		rows=$((16384 * scale))
 		tbl=${eng}_${scale}x
-		measure "$eng" "$tbl" "$rows"
+		measure "$eng" "$tbl" "$rows" "$runs"
 		fails=$((fails + FAILS))
 		rw[$scale]=$(ratio "$W_P99" "$QW_P99") rs[$scale]=$(ratio "$R_P99" "$QR_P99")
 		diag "$eng ${scale}x: write p99 ${QW_P99}us -> ${W_P99}us (R ${rw[$scale]}), select p99 ${QR_P99}us -> ${R_P99}us (R ${rs[$scale]}), worker samples $SEEN, throttled samples $THROTTLED, worker naps $NAPS, longest pacer delay ${MAX_DELAY}ms"
@@ -199,10 +199,10 @@ run_engine() {
 	local eng=$1 fails=0 scale tbl before
 	local -a rw rs issues=(0 0 0)
 	before=$(sql iso "SELECT completed FROM sift._test_maint_stats()")
-	measure_engine
+	measure_engine "$RUNS"
 	if ((RUNS == 1)) && ! { within_bounds "${rw[1]}" "${rw[2]}" 2.5 && within_bounds "${rs[1]}" "${rs[2]}" 2.0; }; then
-		diag "$eng: repeating the latency measurements"
-		measure_engine
+		diag "$eng: repeating the latency measurements (median of 3)"
+		measure_engine 3
 	fi
 	for scale in 1 2; do
 		tbl=${eng}_${scale}x

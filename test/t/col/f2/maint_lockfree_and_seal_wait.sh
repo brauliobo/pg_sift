@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# tap: pooled
 # Production-readiness TAP regression test (Pillars 6 & 5, Format 2.0):
 #   1. Zero fact-table ShareRowExclusiveLock freeze during live maintenance
 #      (sift._test_f2_pack_tails, sift.maintain tail_shrink, sift._test_f2_sweep)
@@ -17,7 +16,8 @@ if [[ ${SIFT_FORMAT:-2} == 1 ]]; then echo '1..0 # SKIP Format 2 only'; exit 0; 
 [[ -n ${SIFT_TESTING:-} ]] || { echo '1..0 # SKIP needs pg_sift_test'; exit 0; }
 
 plan 14
-node_init mlf 0 "autovacuum = off
+node_init mlf 0 "shared_preload_libraries = 'pg_sift'
+autovacuum = off
 sift.async_maintenance = off
 sift.test_create_format1 = off
 max_parallel_maintenance_workers = 0
@@ -43,29 +43,18 @@ CREATE TABLE facts (
 	id int PRIMARY KEY,
 	entity_id bigint NOT NULL,
 	event_date date NOT NULL,
-	metric_val int NOT NULL
+	metric_val int NOT NULL,
+	payload text NOT NULL DEFAULT ''
 ) WITH (autovacuum_enabled = false);
 
-CREATE INDEX facts_idx ON facts USING sift_col (id, entity_id, event_date, metric_val)
+CREATE INDEX facts_idx ON facts USING sift_col (id, entity_id, event_date, metric_val, payload)
 	WITH (key_order = 'entity_id, event_date', track_changes = 'ctid', preagg = 'off');
-
--- Seed a large batch first, flush, delete 95%, and VACUUM to leave deleted extents
--- before splitting into 40 partitions (VACUUM would merge empty partitions).
-INSERT INTO facts
-SELECT 50000 + g, 1 + (g % 40), date '2025-03-01' + (g % 60), g
-FROM generate_series(1, 4000) g;
-SELECT count(*) FROM (
-	SELECT sift._test_f2_slab_flush('facts_idx', part_id, key_lo)
-	FROM sift._test_f2_partitions('facts_idx')
-) s;
-DELETE FROM facts WHERE id BETWEEN 50001 AND 53800;
-VACUUM facts;
 
 -- Split into 40 key-ordered partitions: (-inf, 100), [100, 200), ..., [3900, +inf).
 SELECT sift._test_f2_split_many('facts_idx', 1, NULL, 39, 100);
 
 -- Batch 1: 12 real rows in each of the 40 partitions -> flush slabs to L0 parts.
-INSERT INTO facts
+INSERT INTO facts (id, entity_id, event_date, metric_val)
 SELECT p * 100 + g, p * 100 + 10 + (g % 50), date '2025-01-01' + (g % 30), g * 3
 FROM generate_series(0, 39) p, generate_series(1, 12) g;
 SELECT count(*) FROM (
@@ -74,7 +63,7 @@ SELECT count(*) FROM (
 ) s;
 
 -- Batch 2: 12 more real rows in each of the 40 partitions -> flush slabs to second L0 parts.
-INSERT INTO facts
+INSERT INTO facts (id, entity_id, event_date, metric_val)
 SELECT 10000 + p * 100 + g, p * 100 + 10 + (g % 50), date '2025-02-01' + (g % 30), g * 5
 FROM generate_series(0, 39) p, generate_series(1, 12) g;
 SELECT count(*) FROM (
@@ -96,6 +85,19 @@ LATERAL (
 ) x
 WHERE x.g1 IS NOT NULL AND x.g2 IS NOT NULL \gexec
 \o
+
+-- Append a wide trailing batch in the last partition so high_water extends well above the
+-- metadata slab with real data extents, then delete 97.5% of it so sift.maintain compacts
+-- and tail_shrink truncates the dead trailing extents.
+INSERT INTO facts (id, entity_id, event_date, metric_val, payload)
+SELECT 50000 + g, 3950 + (g % 40), date '2025-03-01' + (g % 60), g, repeat(md5(g::text), 6)
+FROM generate_series(1, 4000) g;
+SELECT count(*) FROM (
+	SELECT sift._test_f2_slab_flush('facts_idx', part_id, key_lo)
+	FROM sift._test_f2_partitions('facts_idx')
+	WHERE key_lo = 3900
+) s;
+DELETE FROM facts WHERE id BETWEEN 50001 AND 53900;
 SQL
 
 read -r hw_before used_before < <(sql mlf "SELECT high_water || ' ' || used_blocks FROM sift.space('facts_idx')")
@@ -117,7 +119,7 @@ run_writer() {
 		psqlf <<SQL >/dev/null 2>>"$errf" || echo "WRITER_${wid}_ERR_ITER_${it}" >>"$errf"
 SET lock_timeout = '1s'; -- # timeout-ok: concurrent writers must not block on maintenance locks
 BEGIN;
-INSERT INTO facts
+INSERT INTO facts (id, entity_id, event_date, metric_val)
 SELECT $id0 + g, (($wid - 1) * 100) + 15 + (g % 20), date '2025-04-01' + (g % 28), g * 7
 FROM generate_series(1, 10) g;
 UPDATE facts SET metric_val = metric_val + 1 WHERE id BETWEEN $id0 + 1 AND $id0 + 5;
@@ -165,13 +167,19 @@ sweep_freed=$(psqlf -c "SELECT sift._test_f2_sweep('facts_idx')") || sweep_freed
 touch "$STOP_FILE"
 wait "$w1_pid" "$w2_pid" "$obs_pid" 2>/dev/null || true
 
-# If a concurrent writer happened to hold RowExclusiveLock on facts_idx during the non-blocking
-# ConditionalLockRelation of tail_shrink, one final maintain pass confirms truncation completes.
+# Concurrent writers hold RowExclusiveLock on facts_idx (so tail_shrink/rehome_run's
+# non-blocking ConditionalLockRelation skips) and pin snapshots during the live window.
+# Once writers stop, run up to 2 maintain passes so quarantine drains, neighbors merge,
+# and tail_shrink truncates high_water below hw_before.
 read -r hw_mid used_mid < <(sql mlf "SELECT high_water || ' ' || used_blocks FROM sift.space('facts_idx')")
-if (( hw_mid >= hw_before )); then
-	maint_busy2=$(psqlf -c "SELECT (sift.maintain('facts_idx')).busy") || maint_busy2=err
-fi
-read -r hw_after used_after < <(sql mlf "SELECT high_water || ' ' || used_blocks FROM sift.space('facts_idx')")
+hw_after=$hw_mid
+used_after=$used_mid
+for _pass in 1 2; do
+	(( hw_after < hw_before )) && break
+	_b=$(psqlf -c "SELECT (sift.maintain('facts_idx')).busy") || _b=err
+	[[ $_b == f ]] || maint_busy2=$_b
+	read -r hw_after used_after < <(sql mlf "SELECT high_water || ' ' || used_blocks FROM sift.space('facts_idx')")
+done
 read -r sre_hits obs_polls <"$D/obs.out"
 w1_iters=$(cat "$D/w1.iters" 2>/dev/null || echo 0)
 w2_iters=$(cat "$D/w2.iters" 2>/dev/null || echo 0)
