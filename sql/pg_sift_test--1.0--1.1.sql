@@ -64,6 +64,7 @@ CREATE FUNCTION sift._test_f2_release(index regclass, start int8, nblocks int4, 
 CREATE FUNCTION sift._test_f2_reclaim(index regclass) RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_f2_reclaim' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_sweep(index regclass) RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_f2_sweep' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_extend_file(index regclass, blocks int8) RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_f2_extend_file' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_bulk_extent(index regclass, blocks int4) RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_f2_bulk_extent' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_tail_shrink(index regclass, OUT blocks_truncated int8, OUT lock_skipped bool, OUT high_water int8, OUT file_blocks int8) RETURNS record AS 'MODULE_PATHNAME', 'sift_test_f2_tail_shrink' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_tail_relocate(index regclass) RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_f2_tail_relocate' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_meta_inline(index regclass, OUT inline_off int4, OUT inline_len int4, OUT inline_parts int4, OUT flagged bool) RETURNS record AS 'MODULE_PATHNAME', 'sift_test_f2_meta_inline' LANGUAGE C STRICT;
@@ -195,6 +196,7 @@ CREATE FUNCTION sift._test_f2_pack_tails(index regclass) RETURNS int4 AS 'MODULE
 CREATE FUNCTION sift._test_f2_pack_info(index regclass, part_id int8, plo int8, OUT part_gen int8, OUT header_blk int8, OUT packed bool, OUT slot int4, OUT inline bool)
 	RETURNS SETOF record AS 'MODULE_PATHNAME', 'sift_test_f2_pack_info' LANGUAGE C;
 CREATE FUNCTION sift._test_f2_compact_racing(index regclass, part_id int8, plo int8, gens int8[], deleted_meanwhile int4) RETURNS bool AS 'MODULE_PATHNAME', 'sift_test_f2_compact_racing' LANGUAGE C;
+CREATE FUNCTION sift._test_f2_compact_racing(index regclass, part_id int8, plo int8, gens int8[], deleted_meanwhile int4, aborted_first bool) RETURNS bool AS 'MODULE_PATHNAME', 'sift_test_f2_compact_racing' LANGUAGE C;
 -- The guards of the planners of the aggregation (src/agg/safety.c) and the bridges of Sift Aggregate (src/agg/bridge_test.c): whether a rewritten query has row security or a security barrier; the guards on
 -- built nodes (the number of wrong answers); the ids of the rows the vector machine passes for a WHERE clause over the columns of the table of an index (NULL: it does not run it); what a query is as the
 -- planner and the executor give it with the bridges (the plan has the node, the rows are those of the normal plan: 'ok' or what differs); the clauses the cardinality bridge made of a query.

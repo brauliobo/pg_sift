@@ -510,7 +510,7 @@ move_scope(Relation rel, const TailItem *it, const SiftTailPart *part, BlockNumb
  * Runs 100% online under per-partition locks without acquiring AccessExclusiveLock on the relation.
  */
 static PiecesMove
-move_pieces(Relation rel, SiftTailKind kind, const TailItem *it, const SiftTailPart *part, BlockNumber cut, const SiftTailPick *whole)
+move_pieces_of(Relation rel, SiftTailKind kind, const TailItem *it, const SiftTailPart *part, BlockNumber cut, const SiftTailPick *whole)
 {
 	PiecesMove	moved;
 	uint64		part_id;
@@ -524,6 +524,25 @@ move_pieces(Relation rel, SiftTailKind kind, const TailItem *it, const SiftTailP
 		return PIECES_SKIPPED;
 	moved = move_pieces_locked(rel, it, cut, whole);
 	UnlockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock);
+	return moved;
+}
+
+/* The blocks a move took below the cut are named by no manifest when it fails: the orphan sweep is told to look for them */
+static PiecesMove
+move_pieces(Relation rel, SiftTailKind kind, const TailItem *it, const SiftTailPart *part, BlockNumber cut, const SiftTailPick *whole)
+{
+	PiecesMove volatile moved = PIECES_SKIPPED;
+
+	PG_TRY();
+	{
+		moved = move_pieces_of(rel, kind, it, part, cut, whole);
+	}
+	PG_CATCH();
+	{
+		sift_fsm_note_orphans(&rel->rd_locator);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	return moved;
 }
 

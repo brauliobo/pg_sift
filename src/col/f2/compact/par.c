@@ -259,7 +259,7 @@ finish_workers(ParallelContext *pcxt, MemoryContext cx)
 
 /*
  * A participant failed: the others take no more shares and are waited for (their errors after the first are dropped) before their slots are read, then the parts of the shares that were done are
- * given back, as no manifest will take them.
+ * given back, as no manifest will take them; what the failed share wrote is in no slot, and the orphan sweep is told to look for it.
  */
 static void
 abort_shares(Relation rel, uint64 part_id, SiftParLeader *ldr, uint32 cap, uint32 nshares, MemoryContext cx)
@@ -276,6 +276,7 @@ abort_shares(Relation rel, uint64 part_id, SiftParLeader *ldr, uint32 cap, uint3
 	sift_par_end(ldr);
 	if (!space)
 		sift_compact_release_outputs(rel, part_id, out, nout);
+	sift_fsm_note_orphans(&rel->rd_locator);
 	ReThrowError(e);
 }
 

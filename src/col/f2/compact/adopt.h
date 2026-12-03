@@ -24,6 +24,8 @@ extern bool sift_compact_adopt_deletes(Relation rel, uint64 part_id, const SiftC
 #ifdef SIFT_TESTING
 /* The first rows of the input d, deleted as settled deletes through the bulk path, as a deleter that reaches the partition while a compaction writes its outputs */
 extern void sift_compact_test_delete_meanwhile(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartDesc *d, const SiftPartSpec *spec);
+/* The first n rows of the input of generation gen deleted by a subtransaction that rolls back: a vector that names rows whose deleter aborted */
+extern void sift_compact_test_delete_aborted(Relation rel, uint64 part_id, const uint8 *key_lo, uint64 gen, const SiftPartSpec *spec, int n);
 #endif
 
 #endif

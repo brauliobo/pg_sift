@@ -9,6 +9,8 @@
  * that lock group members do not share, src/backend/storage/lmgr/README "group locking"); every other write extends through sift_extend_zeroed_to and holds the lock for that extension only.
  * A test gate waits for an advisory lock, which is a heavyweight lock: it never waits under this one (sift_test_wait fails there), a gate of the directory updates waits when the lock is released.
  * scripts/check/extlock.sh fails a file that takes the lock or extends a relation under it any other way.
+ * Lock order: the content lock of a buffer of the relation (Block 0 above all) is taken before the extension lock, never while it is held, as PostgreSQL extends a relation under the
+ * buffers a split holds: sift_blk_new extends under Block 0, so the extension lock waits on nothing that Block 0 waits on.
  */
 #ifndef SIFT_EXTLOCK_H
 #define SIFT_EXTLOCK_H
@@ -43,7 +45,7 @@ sift_main_nblocks(Relation rel)
 extern Buffer sift_extend_zeroed_to(Relation rel, BlockNumber nblocks);
 /* The same through a buffer access strategy (a bulk write ring keeps the extension of a big build out of the shared buffers) */
 extern Buffer sift_extend_zeroed_to_bas(Relation rel, BlockNumber nblocks, BufferAccessStrategy bas);
-/* Extend [eof, nblocks) through shared buffers when the caller already holds sift_extension_lock(rel) and NOT Block 0; returns the new EOF */
+/* Extend [eof, nblocks) through shared buffers when the caller already holds sift_extension_lock(rel); returns the new EOF */
 extern BlockNumber sift_extend_zeroed_locked_to(Relation rel, BlockNumber eof, BlockNumber nblocks);
 
 #endif							/* SIFT_EXTLOCK_H */

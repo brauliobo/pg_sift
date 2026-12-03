@@ -26,6 +26,7 @@ PG_FUNCTION_INFO_V1(sift_test_f2_release);
 PG_FUNCTION_INFO_V1(sift_test_f2_reclaim);
 PG_FUNCTION_INFO_V1(sift_test_f2_sweep);
 PG_FUNCTION_INFO_V1(sift_test_f2_extend_file);
+PG_FUNCTION_INFO_V1(sift_test_f2_bulk_extent);
 PG_FUNCTION_INFO_V1(sift_test_f2_tail_shrink);
 PG_FUNCTION_INFO_V1(sift_test_f2_tail_relocate);
 PG_FUNCTION_INFO_V1(sift_test_f2_meta_inline);
@@ -163,6 +164,19 @@ sift_test_f2_extend_file(PG_FUNCTION_ARGS)
 	UnlockReleaseBuffer(buf);
 	index_close(rel, NoLock);
 	PG_RETURN_INT64(PG_GETARG_INT64(1));
+}
+
+/* (index, blocks): an extent of fresh blocks taken at the end of the file as a bulk write takes one (sift_fsm_alloc_bulk_extent) and given back at once; its first block */
+Datum
+sift_test_f2_bulk_extent(PG_FUNCTION_ARGS)
+{
+	Relation	rel = f2t_open_index(fcinfo, RowExclusiveLock);
+	SiftExtent	e;
+
+	sift_fsm_alloc_bulk_extent(rel, (uint32) PG_GETARG_INT32(1), &e, NULL);
+	sift_fsm_release(rel, &e, 1, InvalidFullTransactionId);
+	index_close(rel, NoLock);
+	PG_RETURN_INT64(e.start);
 }
 
 /* (index): the free run at the end of the file given back: the blocks cut, whether the index was busy, the high-water mark and the length of the file after it */
