@@ -45,14 +45,6 @@
 #define GT_NUM		2u
 #define GT_F64		3u
 
-#define VE_INT4		1u		/* integer out of range */
-#define VE_INT8		2u		/* bigint out of range */
-#define VE_DIV0		3u		/* division by zero */
-#define VE_FLOAT_OVF	4u	/* value out of range: overflow */
-#define VE_FLOAT_UNF	5u	/* value out of range: underflow */
-#define VE_TIME		6u		/* a timestamp the calendar does not take (an infinity) */
-#define VE_UNSUP	7u		/* an operation the machine does not run */
-
 int64_t R[16];
 uint RV;
 uint MT, MK;
@@ -191,7 +183,7 @@ void vm_op(uint ob, uint i, uint dtrow, uint row)
 		bool ok = rvalid(a);
 
 		if (tt == GT_F64 && ty != GT_F64)
-			rset(dst, bitsd(ty == GT_NUM ? double(v) / double(P10I[scale]) : double(v)), ok);
+			rset(dst, bitsd(ty == GT_NUM ? double(v) / double(P10I[min(aux, 18)]) : double(v)), ok);
 		else if (tt == GT_NUM && ty != GT_NUM && ty != GT_F64)
 		{
 			int64_t m = P10I[scale], r = v * m;
@@ -221,7 +213,7 @@ void vm_op(uint ob, uint i, uint dtrow, uint row)
 				z = op == VOP_ADD ? p + q : op == VOP_SUB ? p - q : op == VOP_MUL ? p * q : p / q;
 				if (check && isinf(z) && !isinf(p) && !isinf(q))
 					verr(VE_FLOAT_OVF, i);
-				if (check && (op == VOP_MUL || op == VOP_DIV) && z == 0.0lf && p != 0.0lf && (op == VOP_DIV || q != 0.0lf))
+				if (check && (op == VOP_MUL || op == VOP_DIV) && z == 0.0lf && p != 0.0lf && (op == VOP_DIV ? !isinf(q) : q != 0.0lf))
 					verr(VE_FLOAT_UNF, i);
 			}
 			r = bitsd(z);
@@ -344,13 +336,10 @@ void vm_op(uint ob, uint i, uint dtrow, uint row)
 		int64_t x = R[a];
 		bool ok = rvalid(a);
 		bool date = ty == GT_I32;
+		bool inf = date ? (x == 2147483647l || x == -2147483648l) : (x == I64_MAX || x == I64_MIN);
+		int64_t sign_inf = x > 0l ? I64_MAX : I64_MIN;
 		int64_t days = date ? x : fdiv64(x, US_DAY);
 
-		if (ok && !date && lv && (x == I64_MAX || x == I64_MIN))
-		{
-			verr(VE_TIME, i);
-			ok = false;
-		}
 		if (op == VOP_DATE_TRUNC)
 		{
 			uint u = uint(aux);
@@ -367,7 +356,7 @@ void vm_op(uint ob, uint i, uint dtrow, uint row)
 			}
 			else
 				r = trunc_days(days, u) * US_DAY;
-			rset(dst, r, ok);
+			rset(dst, inf ? sign_inf : r, ok);
 		}
 		else
 		{
@@ -375,7 +364,7 @@ void vm_op(uint ob, uint i, uint dtrow, uint row)
 			int64_t y, mo, dd, r = 0l;
 			civil_from_days(days + 10957l, y, mo, dd);
 			int64_t tod = date ? 0l : x - days * US_DAY;
-			if (f == 0u) r = y;
+			if (f == 0u) r = y > 0l ? y : y - 1l;
 			else if (f == 1u) r = (mo - 1l) / 3l + 1l;
 			else if (f == 2u) r = mo;
 			else if (f == 3u) r = dd;
@@ -385,7 +374,7 @@ void vm_op(uint ob, uint i, uint dtrow, uint row)
 			else if (f == 7u) r = tod / 3600000000l;
 			else if (f == 8u) r = (tod / 60000000l) % 60l;
 			else r = date ? (days + 10957l) * 86400l : x + 946684800000000l;
-			rset(dst, r, ok);
+			rset(dst, inf ? sign_inf : r, ok && (!inf || f == 0u || f == 9u));
 		}
 	}
 	else if (op == VOP_MASK_BLEND)

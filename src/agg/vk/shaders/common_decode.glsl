@@ -106,6 +106,12 @@ int64_t f8_key(double f)
 	return int64_t(b ^ ((uint64_t(int64_t(b) >> 63)) >> 1));
 }
 
+/* the key of the float8 order of SQL, where -0.0 is +0.0 (agg/kern/int.h ak_f8_key); f8_key keeps the sign of a zero, so a stored value comes back whole */
+int64_t f8_sort_key(double f)
+{
+	return f8_key(f == 0.0lf ? 0.0lf : f);
+}
+
 double f8_from_key(int64_t key)
 {
 	uint64_t b = uint64_t(key) ^ ((uint64_t(key >> 63)) >> 1);
