@@ -5,9 +5,11 @@
 #include "postgres.h"
 
 #include "miscadmin.h"
+#include "storage/condition_variable.h"
 #include "storage/lwlock.h"
 #include "storage/procarray.h"
 #include "utils/memutils.h"
+#include "utils/wait_event.h"
 
 #include "col/dsmreg.h"
 #include "col/f2/scope/bridge.h"
@@ -15,8 +17,8 @@
 #define SIFT_BRIDGE_NAME		"sift_scope_bridge_1"
 #define SIFT_BRIDGE_SLOTS		32
 #define SIFT_BRIDGE_MAX_OLD		32
-#define SIFT_BRIDGE_WAIT_ITERS	100
-#define SIFT_BRIDGE_WAIT_US		500
+#define SIFT_BRIDGE_WAIT_ITERS	5
+#define SIFT_BRIDGE_WAIT_MS		10
 
 typedef struct BridgeEntry
 {
@@ -37,6 +39,7 @@ typedef struct BridgeShm
 {
 	int			tranche;
 	LWLock		lock;
+	ConditionVariable cv;
 	BridgeEntry entries[SIFT_BRIDGE_SLOTS];
 } BridgeShm;
 
@@ -52,6 +55,7 @@ bridge_init(SIFT_DSM_INIT_ARGS)
 	memset(s, 0, sizeof(*s));
 	s->tranche = sift_tranche_new("sift_scope_bridge");
 	LWLockInitialize(&s->lock, s->tranche);
+	ConditionVariableInit(&s->cv);
 }
 
 static BridgeShm *
@@ -190,7 +194,10 @@ sift_f2s_bridge_finish(int slot, Relation rel, uint64 part_id, const uint8 *key_
 		}
 	}
 	if (bridge_shared(s))
+	{
 		LWLockRelease(&s->lock);
+		ConditionVariableBroadcast(&s->cv);
+	}
 }
 
 void
@@ -206,7 +213,10 @@ sift_f2s_bridge_abort(int slot)
 	if (s->entries[slot].in_use && s->entries[slot].owner_pid == MyProcPid)
 		s->entries[slot].in_use = false;
 	if (bridge_shared(s))
+	{
 		LWLockRelease(&s->lock);
+		ConditionVariableBroadcast(&s->cv);
+	}
 }
 
 void
@@ -225,7 +235,10 @@ sift_f2s_bridge_clear_rel(Relation rel)
 			e->in_use = false;
 	}
 	if (bridge_shared(s))
+	{
 		LWLockRelease(&s->lock);
+		ConditionVariableBroadcast(&s->cv);
+	}
 }
 
 bool
@@ -234,13 +247,16 @@ sift_f2s_bridge_lookup(Relation rel, uint64 old_gen, SiftPartDesc *out_desc,
 {
 	BridgeShm  *s = bridge_get();
 	const RelFileLocator loc = rel->rd_locator;
+	const bool	shared = bridge_shared(s);
 
+	if (shared)
+		ConditionVariablePrepareToSleep(&s->cv);
 	for (int iter = 0; iter < SIFT_BRIDGE_WAIT_ITERS; iter++)
 	{
 		bool		pending = false;
 		bool		found = false;
 
-		if (bridge_shared(s))
+		if (shared)
 			LWLockAcquire(&s->lock, LW_SHARED);
 		for (int i = 0; i < SIFT_BRIDGE_SLOTS && !found; i++)
 		{
@@ -270,15 +286,24 @@ sift_f2s_bridge_lookup(Relation rel, uint64 old_gen, SiftPartDesc *out_desc,
 				break;
 			}
 		}
-		if (bridge_shared(s))
+		if (shared)
 			LWLockRelease(&s->lock);
 		if (found)
+		{
+			if (shared)
+				ConditionVariableCancelSleep();
 			return true;
-		if (!pending)
+		}
+		if (!pending || !shared)
+		{
+			if (shared)
+				ConditionVariableCancelSleep();
 			return false;
-		CHECK_FOR_INTERRUPTS();
-		pg_usleep(SIFT_BRIDGE_WAIT_US);
+		}
+		ConditionVariableTimedSleep(&s->cv, SIFT_BRIDGE_WAIT_MS, PG_WAIT_EXTENSION);
 	}
+	if (shared)
+		ConditionVariableCancelSleep();
 	return false;
 }
 

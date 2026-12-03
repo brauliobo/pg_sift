@@ -19,6 +19,7 @@
 #include "col/f2/part/pin_scan.h"
 #include "col/f2/store/jsonb_path.h"
 #include "col/f2/store/store.h"
+#include "core/ring.h"
 #include "core/shm/budget.h"
 
 #define JPATH_MASK_WORDS	8
@@ -64,7 +65,7 @@ typedef struct JpathShm
 } JpathShm;
 
 static JpathLocalEntry jpath_local[JPATH_CACHE_SLOTS];
-static uint32 jpath_local_victim;
+static SiftRing jpath_local_victim;
 static JpathShm *jpath_shm;
 static bool jpath_shm_failed;
 
@@ -169,7 +170,7 @@ jpath_local_store(const JpathKey *key, bool covered)
 		else if (!jpath_local[i].valid && slot < 0)
 			slot = i;
 	if (slot < 0)
-		slot = (int) (jpath_local_victim++ % JPATH_CACHE_SLOTS);
+		slot = (int) SIFT_RING_SLOT(jpath_local_victim, JPATH_CACHE_SLOTS);
 	jpath_local[slot].key = *key;
 	jpath_local[slot].covered = covered;
 	jpath_local[slot].valid = true;

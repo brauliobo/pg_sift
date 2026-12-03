@@ -15,3 +15,4 @@ scripts/check/pg-bare.sh	starts no server: the commands are the text of its self
 test/t/lib/docker.bash	the nodes are containers of test/t/lib/common.bash: finish scans their logs (node_leakcheck here), the host process table the wait reads is not theirs
 test/t/lib/upgrade.bash	a layer of test/t/lib/common.bash: its nodes start through node_start and finish ends them with leak_end
 bench/steps/f2/cluster.sh	benchmark cluster of the 6.0 scaling ladder: it measures timings of the release library, a leak check would change what it measures; the test lanes check the same code
+scripts/ci/build.sh	starts no server: bundle_pgtools and its selftest only stage pg_regress and pg_isolation_regress binaries
