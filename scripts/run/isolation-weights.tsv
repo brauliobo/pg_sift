@@ -51,7 +51,7 @@ col/f2/ssi_table_agg	0.1
 col/f2/stage_rollback_commit	0.0
 col/fold_marks	0.3	quiet
 col/key_cut_merge_lock	2.2
-col/merge_keys	0.7
+col/merge_keys	0.7	quiet
 col/proj_concurrent_dml	0.6
 col/refresh	0.5
 col/reindex_readers	0.1
