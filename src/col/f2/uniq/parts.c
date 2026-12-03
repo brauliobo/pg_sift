@@ -68,6 +68,7 @@ typedef struct Filter
 	bool		tombstone;		/* collapsed to a 128 B tombstone after !sift_cache_commit() */
 	bool		parts_fp_valid;
 	bool		all_covered;
+	bool		torn;			/* a refresh began and has not ended: an error left the filter of the index and the covered parts apart */
 	int			tomb_budget_kb;
 	int			npartitions;
 	Covered    *covered;		/* ascending by generation */
@@ -466,6 +467,7 @@ refresh(Filter *f, Relation index, Relation heap, const SiftPlanSnapshot *plan, 
 				nparts = 0;
 	uint64		rows = 0;
 
+	f->torn = true;
 	for (int i = 0; i < plan->npartitions; i++)
 		nparts += plan->partlists[i].nparts;
 	now = palloc(Max(Min(nparts, COVERED_MAX), 1) * sizeof(Covered));
@@ -514,6 +516,7 @@ refresh(Filter *f, Relation index, Relation heap, const SiftPlanSnapshot *plan, 
 	f->parts_fp = pfp;
 	f->parts_fp_valid = true;
 	f->npartitions = plan->npartitions;
+	f->torn = false;
 }
 
 static SiftPlanSnapshot *
@@ -635,6 +638,20 @@ filter_make(void)
 	return f;
 }
 
+/* The filter of the entry, made again empty when a refresh an error cut short left it torn: its covered parts are no longer all in the filter of the index */
+static Filter *
+filter_whole(FilterEntry *e)
+{
+	Filter	   *torn = e->filter;
+
+	if (!torn->torn)
+		return torn;
+	e->filter = filter_make();
+	e->filter->used = torn->used;
+	sift_cache_delete_context(torn->cx);
+	return e->filter;
+}
+
 static FilterEntry *
 filter_get(Relation index, bool create)
 {
@@ -683,7 +700,7 @@ sift_uniq_parts_prune(Relation index, Relation heap, const SiftPlanSnapshot *pla
 
 	if (e == NULL)
 		return plan;
-	Filter	   *f = e->filter;
+	Filter	   *f = filter_whole(e);
 
 	pfp = plan_parts_fp(plan);
 	if (f->tombstone)

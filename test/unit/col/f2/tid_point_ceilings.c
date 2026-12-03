@@ -264,9 +264,32 @@ run_point_dir_ceilings(void *arg)
 	}
 }
 
+/* A version 3 bucket of more 12-byte entries than one allocation holds: damage, never a request past MaxAllocSize */
+static void
+run_tid_hash_v3_bucket_past_alloc(void *arg)
+{
+	const uint32 n = (uint32) (MaxAllocSize / sizeof(SiftTidHashSlotV3)) + 1;
+	SiftTidHashHdr hdr = {.magic = SIFT_TID_HASH_MAGIC,.version = SIFT_TID_HASH_VER_V3,.log2_buckets = 1,.nrows = 2 * n};
+	char		blob[sizeof(SiftTidHashHdr) + 3 * sizeof(uint32)];
+	const uint32 span[3] = {0, n, 2 * n};
+	SiftPart	part = {0};
+	SiftTidHashHit *hits = NULL;
+
+	SIFT_CHECK(n * sizeof(SiftTidHashHit) <= MaxAllocSize);
+	memcpy(blob, &hdr, sizeof(hdr));
+	memcpy(blob + sizeof(hdr), span, sizeof(span));
+	mock_sec_tag = SEC_TID_HASH;
+	mock_sec_data = blob;
+	mock_sec_len = sizeof(blob);
+	(void) sift_tid_hash_find(&fake_rel, &part, 2 * n, 1, &hdr, &hits);
+}
+
 int
 main(void)
 {
+	SIFT_CHECKF(!pgshim_try(run_tid_hash_v3_bucket_past_alloc, NULL) && strstr(pgshim_errmsg, "bucket past its entries") != NULL,
+				"a bucket of more 12-byte entries than an allocation holds is damage: %s", pgshim_errmsg);
+	pgshim_reset();
 	SIFT_CHECKF(pgshim_try(run_tid_hash_v3, NULL), "tid_hash_v3 failed: %s", pgshim_errmsg);
 	pgshim_reset();
 	SIFT_CHECKF(pgshim_try(run_point_dir_ceilings, NULL), "point_dir_ceilings failed: %s", pgshim_errmsg);

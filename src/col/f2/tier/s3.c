@@ -488,10 +488,30 @@ put_parts(S3Be *b, const char *key, const SiftTierSrc *src, const char *query, u
 static void
 multipart_abort(S3Be *b, const char *key, const char *query)
 {
-	SiftCurlReq abort = {0};
+	SiftCurlReq abort = {.cleanup = true};
 	SiftTierErr ignored = {0};
 
 	s3_request(b, "DELETE", key, query, 0, 0, EMPTY_SHA256, &abort, &ignored);
+}
+
+/* The abort of an upload that an error unwinds: an error the abort raises itself gives way to the one unwinding, which the caller raises again */
+static void
+multipart_abort_unwinding(S3Be *b, const char *key, const char *query)
+{
+	MemoryContext cx = CurrentMemoryContext;
+
+	PG_TRY();
+	{
+		HOLD_INTERRUPTS();
+		multipart_abort(b, key, query);
+		RESUME_INTERRUPTS();
+	}
+	PG_CATCH();
+	{
+		MemoryContextSwitchTo(cx);
+		FlushErrorState();
+	}
+	PG_END_TRY();
 }
 
 static SiftTierStatus
@@ -528,11 +548,13 @@ s3_multipart(SiftTierBackend *be, const char *key, const SiftTierSrc *src, uint3
 	}
 	PG_CATCH();
 	{
+		ErrorData  *raised;
+
 		MemoryContextSwitchTo(cx);
-		HOLD_INTERRUPTS();
-		multipart_abort(b, key, query);
-		RESUME_INTERRUPTS();
-		PG_RE_THROW();
+		raised = CopyErrorData();
+		FlushErrorState();
+		multipart_abort_unwinding(b, key, query);
+		ReThrowError(raised);
 	}
 	PG_END_TRY();
 	if (st == SIFT_TIER_OK)

@@ -482,6 +482,7 @@ test_tierdir_cow_and_batch(void)
 	SIFT_CHECK(sift_tier_batch_size(64) > SIFT_TIER_BATCH_MIN);
 	SIFT_CHECK(sift_tier_batch_size(128) > sift_tier_batch_size(64));
 	SIFT_CHECK(sift_tier_batch_size(100000) == SIFT_TIER_BATCH_MAX);
+	SIFT_CHECK(sift_tier_batch_size(17) == SIFT_TIER_BATCH_MIN && sift_tier_batch_size(195) == 97 && sift_tier_batch_size(513) == SIFT_TIER_BATCH_MAX);
 #else
 	SIFT_CHECKF(false, "SIFT_TIER_BATCH must scale dynamically (missing SIFT_TIER_BATCH_MAX / sift_tier_batch_size)");
 #endif

@@ -67,6 +67,7 @@ typedef struct SiftCurlReq
 	const char *const *headers;	/* "Name: value" */
 	int			nheaders;
 	const SiftTierSrc *upload;	/* the body of a PUT */
+	bool		cleanup;		/* sent while an error unwinds: one short attempt that a pending interrupt does not stop */
 	char	   *dst;			/* the body of a response goes here, at most dst_cap bytes of it ... */
 	uint64		dst_cap;
 	char	  **grow;			/* ... or into a palloc'd NUL ended string that grows (a listing) */

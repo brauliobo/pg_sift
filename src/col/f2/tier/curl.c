@@ -52,6 +52,7 @@ typedef struct Xfer
 #define BACKOFF_MAX_MS		5000
 #define FLOOR_SECS			60	/* every transfer may take this long, and one second more for each FLOOR_BYTES_PER_SEC of its body */
 #define FLOOR_BYTES_PER_SEC	(UINT64_C(256) << 10)
+#define CLEANUP_SECS		10
 #define GROW_MAX			(UINT64_C(64) << 20)
 
 /* The host's work that may raise, run where curl cannot be jumped out of: the error is kept to be raised again when curl is out of the way */
@@ -260,12 +261,19 @@ read_cb(char *buf, size_t size, size_t nitems, void *ud)
 static int
 progress_cb(void *ud, curl_off_t dltotal, curl_off_t dlnow, curl_off_t ultotal, curl_off_t ulnow)
 {
-	(void) ud;
+	Xfer	   *x = ud;
+
 	(void) dltotal;
 	(void) dlnow;
 	(void) ultotal;
 	(void) ulnow;
-	return InterruptPending ? 1 : 0;
+	return InterruptPending && !x->r->cleanup ? 1 : 0;
+}
+
+static long
+timeout_secs(const SiftCurlReq *r)
+{
+	return r->cleanup ? CLEANUP_SECS : (long) (FLOOR_SECS + (r->upload != NULL ? r->upload->len : r->dst_cap) / FLOOR_BYTES_PER_SEC);
 }
 
 static CURLcode
@@ -279,7 +287,7 @@ set_options(SiftCurl *c, SiftCurlReq *r, Xfer *x, struct curl_slist *hdrs)
 	rc = rc ? rc : c->easy_setopt(c->easy, SC_CONNECTTIMEOUT, 10L);
 	rc = rc ? rc : c->easy_setopt(c->easy, SC_LOW_SPEED_LIMIT, 1L);
 	rc = rc ? rc : c->easy_setopt(c->easy, SC_LOW_SPEED_TIME, 60L);
-	rc = rc ? rc : c->easy_setopt(c->easy, SC_TIMEOUT, (long) (FLOOR_SECS + (r->upload != NULL ? r->upload->len : r->dst_cap) / FLOOR_BYTES_PER_SEC));
+	rc = rc ? rc : c->easy_setopt(c->easy, SC_TIMEOUT, timeout_secs(r));
 	rc = rc ? rc : c->easy_setopt(c->easy, SC_USERAGENT, "pg_sift-tier");
 	rc = rc ? rc : c->easy_setopt(c->easy, SC_HTTPHEADER, hdrs);
 	rc = rc ? rc : c->easy_setopt(c->easy, SC_WRITEFUNCTION, write_cb);
@@ -466,7 +474,7 @@ sift_curl_perform(SiftCurl *c, SiftCurlReq *r, SiftTierErr *err)
 		long		retry_after_s;
 		SiftTierStatus st = perform_once(c, r, err, &again, &retry_after_s);
 
-		if (!again || attempt == RETRY_ATTEMPTS)
+		if (!again || attempt == RETRY_ATTEMPTS || r->cleanup)
 			return st;
 		sift_wait(SIFT_WAIT_NAP, Max(Min((long) BACKOFF_FIRST_MS << (attempt - 1), BACKOFF_MAX_MS), Min(retry_after_s * 1000, BACKOFF_MAX_MS)));
 	}

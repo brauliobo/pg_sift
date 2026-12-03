@@ -41,6 +41,8 @@ measure_of(const SiftAggProjHost *h, const SiftAggSpec *spec, const SiftAggCall 
 
 	if (sift_agg_class(a->arg.typid) == SAGG_C_TEXT)
 		return false;
+	if ((a->kind == SAGG_COUNT_DISTINCT || a->kind == SAGG_MIN || a->kind == SAGG_MAX) && !sift_proj_type_supported(a->arg.typid, a->arg.collid, false))
+		return false;
 	if (a->kind != SAGG_COUNT_STAR && (a->arg.src != SAGG_SRC_ATTR || a->arg.jleaf > 0 || a->arg.jmember > 0 || a->arg.attno <= 0 || a->arg.attno > h->store->natts || h->store->att_first[a->arg.attno] < 0))
 		return false;
 	for (int i = 0; i < lengthof(map); i++)
