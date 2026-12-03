@@ -100,7 +100,19 @@ sift_test_f2_scope_latest(PG_FUNCTION_ARGS)
 	PG_RETURN_ARRAYTYPE_P(a);
 }
 
-/* (index, scope): "keys parts granules flags rings bytes" of the object and the refreshes this backend has made (whole/parts/pairs) */
+/* The packed bytes of the hot and cold chunks: what the threads pack, without the header, whose stamps differ from build to build */
+static uint64
+chunks_packed(const SiftScopeMeta *m)
+{
+	const ScopeChunkReader *r = m->chunk_reader;
+	uint64		n = 0;
+
+	for (uint16 c = 0; r != NULL && c < r->hdr.nchunks; c++)
+		n += (uint64) r->chunks[c].hot_len + r->chunks[c].cold_len;
+	return n;
+}
+
+/* (index, scope): "keys parts granules flags rings bytes chunks_packed" of the object and the refreshes this backend has made (whole/parts/pairs) */
 Datum
 sift_test_f2_scope_info(PG_FUNCTION_ARGS)
 {
@@ -110,9 +122,10 @@ sift_test_f2_scope_info(PG_FUNCTION_ARGS)
 
 	if (sc == NULL)
 		ereport(ERROR, (errcode(ERRCODE_NO_DATA_FOUND), errmsg("index \"%s\" has no summary for scope %d", RelationGetRelationName(rel), PG_GETARG_INT32(1))));
-	t = cstring_to_text(psprintf("keys=%u parts=%u granules=%llu flags=%x rings=%u bytes=%llu refreshes=%d/%d/%d combined=%d prebuilt=%d/%d/%d parallel=%d workers=%d fused=%d declined=%d reread_granules=%lld fused_sources=%d merge_peak_bytes=%lld sections=l0:%llu l1:%llu topk:%llu monthmap:%llu l2:%llu keydir:%llu dict:%llu route:%llu",
+	t = cstring_to_text(psprintf("keys=%u parts=%u granules=%llu flags=%x rings=%u bytes=%llu chunks_packed=%llu refreshes=%d/%d/%d combined=%d prebuilt=%d/%d/%d parallel=%d workers=%d fused=%d declined=%d reread_granules=%lld fused_sources=%d merge_peak_bytes=%lld sections=l0:%llu l1:%llu topk:%llu monthmap:%llu l2:%llu keydir:%llu dict:%llu route:%llu",
 								 sc->meta.hdr.nkeys, sc->meta.hdr.nparts,
 								 (unsigned long long) sc->meta.hdr.total_granules, sc->meta.hdr.flags, sc->meta.ntopk_rings, (unsigned long long) sc->meta.len,
+								 (unsigned long long) chunks_packed(&sc->meta),
 								 sift_f2_scope_refreshes.full, sift_f2_scope_refreshes.parts, sift_f2_scope_refreshes.dirty, sift_f2_scope_refreshes.combined,
 								 sift_f2_scope_refreshes.prebuilt_flipped, sift_f2_scope_refreshes.prebuilt_patched, sift_f2_scope_refreshes.prebuilt_rebuilt,
 								 sift_f2_scope_refreshes.par_built, sift_f2_scope_refreshes.par_workers,

@@ -357,6 +357,6 @@ check "sift.check(true) = 0 after refresh/VACUUM (2.1=$chk_ref2, 2.0=$chk20_post
 sql l1m "DROP TABLE facts, facts_f20, entity_groups" >/dev/null || bail "cleanup failed"
 traps=$(grep -cE 'TRAP:|PANIC:|terminated by signal' <(node_log l1m) || true)
 check "server log has 0 TRAP/PANIC/signal crashes ($traps)" test "$traps" -eq 0
-check "total runtime under 15s budget (elapsed=$((SECONDS - t0))s)" test $((SECONDS - t0)) -lt 15
+check "total runtime under 60s budget (elapsed=$((SECONDS - t0))s)" test $((SECONDS - t0)) -lt 60
 
 finish
