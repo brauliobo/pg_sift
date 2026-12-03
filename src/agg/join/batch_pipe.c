@@ -162,6 +162,7 @@ sift_pipe_batch_init(SiftPipeBatch *b, MemoryContext cx, TupleDesc desc)
 	memset(b, 0, sizeof(*b));
 	b->desc = desc;
 	b->ncols = Min(natts, SIFT_PIPE_MAX_COLS);
+	b->sel = MemoryContextAllocAligned(cx, sizeof(SiftBatchSel), 64, MCXT_ALLOC_ZERO);
 	b->batch_cx = sift_mem_allocset_create(cx, "sift pipe batch");
 	if (b->ncols == 0)
 		return;
@@ -195,11 +196,11 @@ void
 sift_pipe_batch_reset(SiftPipeBatch *b)
 {
 	b->nrows = 0;
-	b->sel.n_raw = 0;
-	b->sel.n_active = 0;
-	b->sel.all_active = true;
-	b->sel.has_sel = false;
-	memset(b->sel.mask, 0, sizeof(b->sel.mask));
+	b->sel->n_raw = 0;
+	b->sel->n_active = 0;
+	b->sel->all_active = true;
+	b->sel->has_sel = false;
+	memset(b->sel->mask, 0, sizeof(b->sel->mask));
 	if (b->ncols > 0 && b->valid != NULL)
 		memset(b->valid, 0, (Size) b->ncols * SIFT_VEC_WORDS * sizeof(uint64));
 	for (int c = 0; c < b->ncols; c++)
@@ -223,6 +224,8 @@ sift_pipe_batch_free(SiftPipeBatch *b)
 			pfree(b->data[c]);
 	if (b->valid != NULL)
 		pfree(b->valid);
+	if (b->sel != NULL)
+		pfree(b->sel);
 	memset(b, 0, sizeof(*b));
 }
 
@@ -289,7 +292,7 @@ sift_pipe_batch_append_slot(SiftPipeBatch *b, TupleTableSlot *slot)
 	slot_getallattrs(slot);
 	for (int c = 0; c < b->ncols; c++)
 		put_cell(b, c, r, slot->tts_values[c], slot->tts_isnull[c]);
-	b->sel.mask[r >> 6] |= UINT64CONST(1) << (r & 63);
+	b->sel->mask[r >> 6] |= UINT64CONST(1) << (r & 63);
 	b->nrows = r + 1;
 }
 
@@ -300,12 +303,12 @@ sift_pipe_batch_finalize(SiftPipeBatch *b)
 	const uint32 nwords = (n + 63) / 64;
 	uint16		active = 0;
 
-	b->sel.n_raw = n;
+	b->sel->n_raw = n;
 	for (uint32 w = 0; w < nwords; w++)
-		active += (uint16) sift_pc64(b->sel.mask[w]);
-	b->sel.n_active = active;
-	b->sel.all_active = (active == n);
-	b->sel.has_sel = false;
+		active += (uint16) sift_pc64(b->sel->mask[w]);
+	b->sel->n_active = active;
+	b->sel->all_active = (active == n);
+	b->sel->has_sel = false;
 	for (int c = 0; c < b->ncols; c++)
 	{
 		b->col[c].len = n;
@@ -331,9 +334,9 @@ sift_pipe_batch_filter_qual(SiftPipeBatch *b, ExprState *qual, ExprContext *ecxt
 	uint32		row;
 	uint16		kept = 0;
 
-	if (qual == NULL || b->sel.n_active == 0)
+	if (qual == NULL || b->sel->n_active == 0)
 		return;
-	sift_batch_iter_init(&it, &b->sel);
+	sift_batch_iter_init(&it, b->sel);
 	while (sift_batch_iter_next(&it, &row))
 	{
 		MemoryContext old;
@@ -348,11 +351,11 @@ sift_pipe_batch_filter_qual(SiftPipeBatch *b, ExprState *qual, ExprContext *ecxt
 		if (ok)
 			kept++;
 		else
-			b->sel.mask[row >> 6] &= ~(UINT64CONST(1) << (row & 63));
+			b->sel->mask[row >> 6] &= ~(UINT64CONST(1) << (row & 63));
 	}
-	b->sel.n_active = kept;
-	b->sel.all_active = (kept == b->sel.n_raw);
-	b->sel.has_sel = false;
+	b->sel->n_active = kept;
+	b->sel->all_active = (kept == b->sel->n_raw);
+	b->sel->has_sel = false;
 }
 
 void
@@ -362,9 +365,9 @@ sift_pipe_batch_compact(SiftPipeBatch *b)
 	uint32		row;
 	uint16		out = 0;
 
-	if (b->sel.all_active)
+	if (b->sel->all_active)
 		return;
-	sift_batch_iter_init(&it, &b->sel);
+	sift_batch_iter_init(&it, b->sel);
 	while (sift_batch_iter_next(&it, &row))
 	{
 		if (out != row)
@@ -387,9 +390,9 @@ sift_pipe_batch_compact(SiftPipeBatch *b)
 		out++;
 	}
 	b->nrows = out;
-	memset(b->sel.mask, 0, sizeof(b->sel.mask));
+	memset(b->sel->mask, 0, sizeof(b->sel->mask));
 	for (uint16 i = 0; i < out; i++)
-		b->sel.mask[i >> 6] |= UINT64CONST(1) << (i & 63);
+		b->sel->mask[i >> 6] |= UINT64CONST(1) << (i & 63);
 	/* clear stale validity bits >= out */
 	for (int c = 0; c < b->ncols; c++)
 	{
@@ -558,7 +561,7 @@ sift_batch_emitter_next(SiftBatchEmitter *e, SiftBatchNextFn next_fn, void *ctx,
 		{
 			const uint16 r = e->pos++;
 
-			if (e->batch.sel.all_active || ((e->batch.sel.mask[r >> 6] >> (r & 63)) & 1))
+			if (e->batch.sel->all_active || ((e->batch.sel->mask[r >> 6] >> (r & 63)) & 1))
 			{
 				sift_pipe_batch_slot_at(&e->batch, r, out_slot);
 				return out_slot;

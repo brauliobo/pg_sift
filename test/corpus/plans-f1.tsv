@@ -76,11 +76,11 @@ pred_eq_high_card	-	single:f:cost
 pred_in_list_status	Sift Aggregate	single:t
 pred_range_amount	-	single:f:cost
 pred_null_heavy	Sift Aggregate	single:t
-pred_like_prefix	-	single:f:cost
+pred_like_prefix	Sift Aggregate	single:t
 pred_like_suffix	Sift Aggregate	single:t
 pred_like_contains	Sift Aggregate	single:t
-pred_ilike	-	single:f:cost
-pred_regex	-	single:f:cost
+pred_ilike	Sift Aggregate	single:t
+pred_regex	Sift Aggregate	single:t
 pred_jsonb_contains	-	single:f:where
 pred_jsonb_contains_not_true	-	single:f:where
 agg_jsonb_contains_case_pivot	-	single:f:aggregate
@@ -97,7 +97,7 @@ pred_jsonb_path	Sift Aggregate	single:t
 pred_array_overlap	-	single:f:cost
 pred_array_contains	-	single:f:cost
 pred_or_mix	Sift Aggregate	single:t
-pred_correlated_scalar	-	single:f:cost
+pred_correlated_scalar	Sift Aggregate	single:t
 pred_union_all_arms	-	single:f:cost
 pred_cte_inlined	Sift Aggregate	single:t,two_level:f:two_arms,two_level:f:two_arms
 acc_point_pk	-	index:f:where
@@ -371,7 +371,7 @@ having_ungrouped_no_rows	-	single:f:cost
 having_key_only	Sift Aggregate	single:t
 having_key_and_count	Sift Aggregate	single:t
 having_where_and_having	Sift Aggregate	single:t
-having_text_key_count	-	single:f:cost
+having_text_key_count	Sift Aggregate	single:t
 having_date_key_count	Sift Aggregate	single:t
 having_top_n	Sift Aggregate	single:t
 having_with_ties	Sift Aggregate	single:t
@@ -448,7 +448,7 @@ scope_array_or	-	scope:f:scope,single:f:cost
 sip_materialize_nl	Sift Aggregate	single:t
 sip_materialize_twice	Sift Aggregate	single:t
 sip_materialize_semi	Sift Aggregate	single:t
-param_rescan_scalar	-	single:f:cost
+param_rescan_scalar	Sift Aggregate	single:t
 param_rescan_max	-	single:f:cost
 param_rescan_exists	-	single:f:cost
 param_rescan_lateral_group	Sift Aggregate	single:t

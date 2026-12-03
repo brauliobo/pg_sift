@@ -31,10 +31,12 @@ typedef struct SiftPipeBatch
 	Oid			typid[SIFT_PIPE_MAX_COLS];
 	int16		typlen[SIFT_PIPE_MAX_COLS];
 	bool		typbyval[SIFT_PIPE_MAX_COLS];
-	SiftBatchSel sel;
+	SiftBatchSel *sel;			/* 64-byte aligned via MemoryContextAllocAligned so SiftPipeBatch stays MAXALIGN-safe */
 	TupleDesc	desc;
 	MemoryContext batch_cx;		/* reset per batch; holds detoasted strings/datums */
 } SiftPipeBatch;
+
+_Static_assert(_Alignof(SiftPipeBatch) <= MAXIMUM_ALIGNOF, "SiftPipeBatch must fit in MAXALIGN storage (e.g. CustomScanState newNode)");
 
 typedef bool (*SiftBatchNextFn) (void *ctx, SiftPipeBatch *out);
 typedef void (*SiftBatchResetFn) (void *ctx);
