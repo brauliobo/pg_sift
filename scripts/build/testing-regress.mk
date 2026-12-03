@@ -102,6 +102,7 @@ TESTING_REGRESS += agg/olap_in_vexpr_jsonb
 TESTING_REGRESS += agg/pacer_foreground
 TESTING_REGRESS += agg/par/basic
 TESTING_REGRESS += agg/par/blob_chunks
+TESTING_REGRESS += agg/par/boundary_3vl_tz_parity
 TESTING_REGRESS += agg/par/dist_lean
 TESTING_REGRESS += agg/par/dist_sum_ceilings
 TESTING_REGRESS += agg/par/dist_wide_key
