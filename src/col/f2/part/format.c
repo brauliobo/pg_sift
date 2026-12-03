@@ -476,8 +476,8 @@ parse_part(Relation rel, char *payload, uint32 used, BlockNumber header_blk, uin
 			ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("sift index \"%s\": part %llu has a required section 0x%04x this pg_sift does not know",
 																		   RelationGetRelationName(rel), (unsigned long long) part_gen, s->tag),
 							errhint("Install the pg_sift release that wrote the index.")));
-		if (inl ? (s->off < h->inline_meta_off || s->off + s->len > h->inline_meta_off + h->inline_meta_len)
-			: ((h->flags & SIFT_PART_FLAG_INLINE_STREAM) || s->off % 8 != 0 || s->off + s->len > h->stream_bytes))
+		if (inl ? (s->off < h->inline_meta_off || !sift_range_within(s->off - h->inline_meta_off, s->len, h->inline_meta_len))
+			: ((h->flags & SIFT_PART_FLAG_INLINE_STREAM) || s->off % 8 != 0 || !sift_range_within(s->off, s->len, h->stream_bytes)))
 			SIFT_SEG_CORRUPT(rel, part_gen, "Section 0x%04x of the part lies outside its bytes.", s->tag);
 	}
 	p->extents = palloc(Max(h->total_extents, 1) * sizeof(SiftExtent));

@@ -251,7 +251,7 @@ sift_part_codec_dicts(Relation rel, const SiftPart *part)
 SiftGranuleDesc *
 sift_part_granule_dir(Relation rel, const SiftPart *part)
 {
-	uint64		len;
+	uint64		len = 0;
 	SiftGranuleDesc *dir = sift_part_read_section(rel, part, SEC_GRANULE_DIR, &len);
 
 	if (dir == NULL || len != (uint64) part->hdr.ngranules * sizeof(SiftGranuleDesc))

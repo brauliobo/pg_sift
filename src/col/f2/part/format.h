@@ -15,6 +15,13 @@
 #include "core/f2/io_stream.h"
 #include "core/f2/manifest/manifest.h"
 
+/* Whether bytes [off, off + len) lie within [0, limit): a stored offset and length checked so that the sum cannot wrap */
+static inline bool
+sift_range_within(uint64 off, uint64 len, uint64 limit)
+{
+	return off <= limit && len <= limit - off;
+}
+
 #define SIFT_PARTHDR_MAGIC		0x50484432U		/* "PHD2" */
 #define SIFT_PARTHDR_VERSION	1
 

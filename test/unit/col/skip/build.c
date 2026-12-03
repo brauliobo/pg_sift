@@ -1,5 +1,6 @@
 /*
- * test/unit/col/skip/build.c - the skip index of a part (col/skip/build.c) reads no string column past the rows of its part, and the trigrams of a wide string take a cancel.
+ * test/unit/col/skip/build.c - the skip index of a part (col/skip/build.c) reads no string column past the rows of its part, the trigrams of a wide string take a cancel,
+ * and a filter records the bits for each key it was built with.
  */
 #define SIFT_S49_STANDALONE 1
 
@@ -124,11 +125,28 @@ test_trigram_cardinality(void)
 	pfree(b.tris);
 }
 
+/* The lean filter the budget falls back to says it is lean: its param is the bits for each key it was built with */
+static void
+test_filter_records_its_bpk(void)
+{
+	bool		want[1] = {false};
+	Candidate	cd = {.col = 0,.kind = SIFT_SKIP_BLOOM_SB,.want = want};
+	SiftColIn	col = {.kind = SIFT_CELL_STR};
+	SiftRows	rows = {.nrows = 1,.ncols = 1,.cols = &col};
+	int			gstart[2] = {0, 1};
+	Builder		b = {.ng = 1};
+	Stream	   *s = filter_build(&b, &rows, gstart, &cd, SIFT_SBBF_BPK_LEAN);
+
+	SIFT_CHECKF(s->param == SIFT_SBBF_BPK_LEAN, "a filter of %d bits a key says %u", SIFT_SBBF_BPK_LEAN, s->param);
+	stream_drop(s);
+}
+
 int
 main(void)
 {
 	test_avg_len_stays_in_the_part();
 	test_wide_string_takes_a_cancel();
 	test_trigram_cardinality();
+	test_filter_records_its_bpk();
 	return sift_check_summary();
 }
