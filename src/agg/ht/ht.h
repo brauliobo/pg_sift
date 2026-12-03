@@ -153,6 +153,8 @@ extern void sift_ht_init_ex(SiftSaltedHT *ht, uint32 min_slots, bool wide_key, u
  */
 extern void sift_ht_init_str(SiftSaltedHT *ht, uint32 min_slots, Oid collid, uint32 ext_stride, uint32 ext_dist_off);
 extern bool sift_text_bytes_equal(Oid collid);
+/* Whether the scan orders (total_order) or groups the values of a column of type typid and collation collid as PostgreSQL does: a text by its bytes, where the collation is C or, to group, deterministic */
+extern bool sift_agg_col_order_ok(Oid typid, Oid collid, bool total_order);
 extern void sift_ht_destroy(SiftSaltedHT *ht);
 /* The bytes the table holds: its slots, its state blocks and its arena (not the distinct sets of its groups) */
 static inline uint64

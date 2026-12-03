@@ -4,6 +4,7 @@
 #include "agg/win/datebin.h"
 
 #include "agg/tseries_fast.h"
+#include "agg/acc_wide.h"
 
 /* ---- date_bin ---- */
 
@@ -504,9 +505,9 @@ winx_fill(const SiftWinx *w, int f, WinxState *s, SiftWinxVal *v)
 				v->f = s->f / (double) s->n;
 			else
 			{
-				SiftI128	sum = {(uint64) s->sum, (int64) (s->sum >> 64)};
-
-				sift_numavg_exact(sum, s->n, is_num ? fn->scale : 0, &v->avg);
+				v->w.lo = (uint64) s->sum;
+				v->w.hi = (int64) (s->sum >> 64);
+				sift_numavg_exact(v->w, s->n, is_num ? fn->scale : 0, &v->avg);
 			}
 			break;
 		default:
@@ -550,8 +551,13 @@ winx_fold(WinxState *s, SiftWinxKind kind, SiftVecType type, const SiftVec *v, u
 				if (!sift_winvar_f64_add(&s->vf, x))
 					ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("value out of range: overflow")));
 			}
+			else if (sum && s->n == 0)
+				s->f = x;
 			else if (sum)
-				s->f = s->n == 0 ? x : s->f + x;
+			{
+				if (!sift_win_f8_add(&s->f, x))
+					ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("value out of range: overflow")));
+			}
 			else if (s->n == 0 || (min ? f8_cmp(x, s->f) < 0 : f8_cmp(x, s->f) > 0))
 				s->f = x;
 			break;
@@ -561,9 +567,9 @@ winx_fold(WinxState *s, SiftWinxKind kind, SiftVecType type, const SiftVec *v, u
 			const SiftI128 *p = &((const SiftI128 *) v->data)[r];
 			__int128	x = (__int128) (((u128) (uint64) p->hi << 64) | p->lo);
 
-			if (sum)
-				s->sum += x;
-			else if (s->n == 0 || (min ? x < s->ext : x > s->ext))
+			if (sum && !sift_win_i128_add(&s->sum, x))
+				sift_agg_wide_overflow();
+			else if (!sum && (s->n == 0 || (min ? x < s->ext : x > s->ext)))
 				s->ext = x;
 			break;
 		}

@@ -140,6 +140,7 @@ sift_agg_kind_takes(SiftAggKind kind, Oid typid)
 			return typid == TEXTOID;
 		case SAGG_ARG_MAX:
 		case SAGG_ARG_MIN:
+			return sift_agg_arg_val_type(typid);
 		case SAGG_COUNT_ROWS:
 			return cls == SAGG_C_I32 || cls == SAGG_C_I64;
 		default:

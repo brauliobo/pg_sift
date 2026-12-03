@@ -7,6 +7,7 @@
 #include "access/table.h"
 #include "access/sysattr.h"
 #include "access/xact.h"
+#include "executor/executor.h"
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
@@ -228,4 +229,20 @@ sift_agg_source_enter(Relation source, bool is_table, Snapshot snap)
 	PredicateLockRelation(heap, snap);
 	if (!is_table)
 		table_close(heap, NoLock);
+}
+
+void
+sift_agg_rescan_child(PlanState *node, PlanState *child)
+{
+	if (node->chgParam != NULL)
+		UpdateChangedParamSet(child, node->chgParam);
+	if (child->chgParam == NULL)
+		ExecReScan(child);
+}
+
+void
+sift_agg_rescan_propagate(CustomScanState *node)
+{
+	foreach_ptr(PlanState, child, node->custom_ps)
+		sift_agg_rescan_child(&node->ss.ps, child);
 }

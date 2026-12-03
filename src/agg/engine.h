@@ -108,6 +108,19 @@ sift_agg_class(Oid typid)
 	}
 }
 
+/* The val and the cmp of sift.arg_max and sift.arg_min the groups fold as integers: a numeric is a scaled integer with its NaN apart, which PostgreSQL folds */
+static inline bool
+sift_agg_arg_val_type(Oid typid)
+{
+	return (sift_agg_class(typid) == SAGG_C_I32 || sift_agg_class(typid) == SAGG_C_I64) && typid != NUMERICOID;
+}
+
+static inline bool
+sift_agg_arg_cmp_type(Oid typid)
+{
+	return sift_agg_class(typid) != SAGG_C_BOOL && sift_agg_class(typid) != SAGG_C_TEXT && typid != NUMERICOID;
+}
+
 /* the class of a column in the batches of an unnest: a char(n) is read as the strings of its dictionary */
 static inline SiftAggClass
 sift_agg_unnest_class(Oid typid)

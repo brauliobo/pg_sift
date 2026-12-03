@@ -8,6 +8,7 @@
 #include "executor/instrument.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
+#include "utils/relcache.h"
 #include "utils/memutils.h"
 
 #include "agg/datum.h"
@@ -207,17 +208,19 @@ renumber(Node *n, Renumber *c)
 	return expression_tree_mutator(n, renumber, c);
 }
 
-/* the conditions that choose the rows of a scan of the table: those of a sequential scan, and the index conditions of an index scan */
+/* the conditions that choose the rows of a scan of the table: those of a sequential scan, and the index conditions and the predicate of a partial index of an index scan */
 static bool
-scan_conditions(const Plan *plan, Renumber *rn, List **qual)
+scan_conditions(const PlanState *ps, Renumber *rn, List **qual)
 {
-	List	   *conds = plan->qual;
+	List	   *conds = ps->plan->qual;
 
-	if (IsA(plan, IndexScan))
-		conds = list_concat_copy(((const IndexScan *) plan)->indexqualorig, conds);
-	else if (!IsA(plan, SeqScan))
+	if (IsA(ps->plan, IndexScan))
+		conds = list_concat_copy(((const IndexScan *) ps->plan)->indexqualorig, conds);
+	else if (!IsA(ps->plan, SeqScan))
 		return false;
 	*qual = (List *) renumber((Node *) conds, rn);
+	if (IsA(ps, IndexScanState))
+		*qual = list_concat(*qual, RelationGetIndexPredicate(((const IndexScanState *) ps)->iss_RelationDesc));
 	return true;
 }
 
@@ -275,12 +278,12 @@ sift_agg_shared_dim_open(const PlanState *ps, const SiftAggXDim *xd, const SiftS
 	int			pay_of[SIFT_STAR_MAX_PAY];
 
 	*hit = false;
-	if (sift_star_preserves_dim(sh->mode) || ps->plan->initPlan != NIL || contain_volatile_functions((Node *) ps->plan->qual) || !scan_conditions(ps->plan, &rn, &qual))
+	if (sift_star_preserves_dim(sh->mode) || ps->plan->initPlan != NIL || !scan_conditions(ps, &rn, &qual))
 		return NULL;
 	key = plan_columns(ps->plan->targetlist, xd->kcol, xd->nkeys, &rn);
 	pay = plan_columns(ps->plan->targetlist, xd->pcol, xd->npay, &rn);
 	relid = exec_rt_fetch(scan->scanrelid, estate)->relid;
-	if (!rn.same || !OidIsValid(relid))
+	if (!rn.same || !OidIsValid(relid) || contain_volatile_functions((Node *) list_make3(qual, key, pay)))
 		return NULL;
 	for (SiftAggSharedDim *e = shared_dims; e != NULL; e = e->next)
 		if (e->ready && e->estate == estate && e->relid == relid && equal(e->qual, qual) && keys_equal(e, sh, key) && pay_found(e, sh, pay, pay_of))

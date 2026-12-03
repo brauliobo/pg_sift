@@ -20,6 +20,7 @@
 #include "utils/selfuncs.h"
 
 #include "agg/plan_id.h"
+#include "agg/ht/ht.h"
 #include "agg/refuse.h"
 
 #include "agg/safety.h"
@@ -218,7 +219,7 @@ vars_of(WinPlan *p, const List *clauses, bool reverse, List **out)
 	{
 		Var		   *v = clause_var(p->root, sgc, p->rel->relid);
 
-		if (v == NULL || !sort_is(sgc, reverse))
+		if (v == NULL || !sort_is(sgc, reverse) || !sift_agg_col_order_ok(v->vartype, v->varcollid, true))
 			return false;
 		*out = lappend(*out, v);
 	}
@@ -412,7 +413,7 @@ vars_any(WinPlan *p, const List *clauses, List **vars, List **flags)
 		Var		   *v = clause_var(p->root, sgc, p->rel->relid);
 		bool		desc;
 
-		if (v == NULL || !OidIsValid(get_equality_op_for_ordering_op(sgc->sortop, &desc)) || (sift_agg_class(v->vartype) == SAGG_C_TEXT && !sift_collate_is_c(v->varcollid)))
+		if (v == NULL || !OidIsValid(get_equality_op_for_ordering_op(sgc->sortop, &desc)) || !sift_agg_col_order_ok(v->vartype, v->varcollid, true))
 			return false;
 		*vars = lappend(*vars, v);
 		if (flags != NULL)

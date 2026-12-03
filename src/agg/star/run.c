@@ -753,7 +753,7 @@ sift_agg_star_open(SiftAggStarRun *r, uint32 pass, uint32 scans)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("more than one star join dimension exceeded its work_mem budget"),
 						errhint("Increase work_mem or run the statement with sift.enable_agg = off.")));
 	for (int d = 0; d < r->x->ndims; d++)
-		if (r->found[d] == NULL && r->dim[d].nrows == 0 && (((r->x->dim[d].mode == SAGG_J_RIGHT_EQUI || sift_star_only_marks(r->x->dim[d].mode)) && !streams_nulls(r, d)) || r->x->dim[d].mode == SAGG_J_RANGE_RIGHT))
+		if (r->found[d] == NULL && r->dim[d].nrows == 0 && (r->x->dim[d].mode == SAGG_J_RIGHT_EQUI || r->x->dim[d].mode == SAGG_J_RANGE_RIGHT || sift_star_only_marks(r->x->dim[d].mode)) && !streams_nulls(r, d))
 			return SSO_EMPTY;
 	return !preserves && sift_agg_star_joins_none(r) ? SSO_EMPTY : SSO_SCAN;
 }

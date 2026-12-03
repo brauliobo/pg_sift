@@ -21,6 +21,7 @@
 #include "agg/plan_id.h"
 #include "agg/agg.h"
 #include "agg/plan/int.h"
+#include "agg/scan_src.h"
 #include "agg/first/first.h"
 #include "agg/first/node.h"
 #include "agg/settings.h"
@@ -443,10 +444,7 @@ first_rescan(CustomScanState *node)
 
 	first_release(st);
 	st->done = (SiftAggFirstStats) {0};
-	if (node->ss.ps.chgParam != NULL)
-		UpdateChangedParamSet(st->child, node->ss.ps.chgParam);
-	if (st->child->chgParam == NULL)
-		ExecReScan(st->child);
+	sift_agg_rescan_child(&node->ss.ps, st->child);
 }
 
 static void

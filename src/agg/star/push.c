@@ -81,7 +81,7 @@ key_cmp(const void *a, const void *b, void *arg)
 				j = *(const uint32 *) b;
 
 	if (d->shape.kcls[k] != SSC_STR)
-		return d->col[k][i] < d->col[k][j] ? -1 : d->col[k][i] > d->col[k][j];
+		return i64_cmp(&d->col[k][i], &d->col[k][j]);
 	const uint32 ni = d->len[k][i],
 				nj = d->len[k][j];
 
