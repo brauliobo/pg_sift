@@ -534,8 +534,7 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *vers
 				ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: the extents of the commit find no room in the release queue (manifest_reserve)")));	/* check-errors: allow */
 #endif
 			sift_fsm_reserve_release(rel, buf0, first_batch);
-			held = !sift_manifest_unshared(rel);
-			if (held)
+			if ((held = !sift_manifest_unshared(rel)))
 				sift_shm_manifest_hold(&rel->rd_locator, new_version);
 #ifdef SIFT_TESTING
 			if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "manifest_held") != NULL)
@@ -548,23 +547,8 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *vers
 			m->manifest_version = new_version;
 			m->partdir_root_blk = root;
 			m->partdir_level = level;
-			m->npartitions += ch->d_partitions;
 			sift_col_meta_set_inline(p0, ch->ents, !t->sparse && ch->first == 0 && ch->span == t->nleaves && ch->nents <= SIFT_META_INLINE_MAX_PARTS ? ch->nents : -1);
-			m->total_rows += ch->d_rows;
-			m->total_dead += ch->d_dead;
-			m->total_bytes += ch->d_bytes;
-			if (ch->set_scopes)
-				m->scope_dir_blk = ch->scope_dir_blk, m->nscopes = ch->nscopes, m->scope_dir_gen = ch->scope_dir_gen;
-			if (ch->set_projs)
-			{
-				m->proj_dir_blk = ch->proj_dir_blk, m->nprojs = ch->nprojs, m->proj_dir_gen = ch->proj_dir_gen;
-				m->common.ro_compat_flags = ch->nprojs > 0 ? (m->common.ro_compat_flags | SIFT_ROCOMPAT_PROJECTIONS) : (m->common.ro_compat_flags & ~SIFT_ROCOMPAT_PROJECTIONS);
-			}
-			m->common.compat_flags |= (ch->set_cd_dir ? SIFT_COMPAT_COL_DELTA_DIR : 0) | (sift_meta_is_f21(&m->common) ? SIFT_F21_LOG_MANIFEST : 0);
-			if (ch->set_tier)
-				sift_mf_apply_tier(m, ch);
-			m->oldest_active_xid = sift_mf_older_active(m->oldest_active_xid, ch->new_min_xid);
-			sift_mf_stamp_key(m, ch);
+			sift_mf_stamp_change(m, ch);
 			sift_meta_seal(p0, m->common.struct_size);
 			committed = *m;
 			sift_fsm_release_in(rel, &x, rel_ext, first_batch, sx);

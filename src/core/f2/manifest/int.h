@@ -275,7 +275,7 @@ extern void sift_mf_note_key_sig(Change *ch, uint32 sig);
 extern void sift_mf_note_list(Change *ch, uint64 least_gen);
 extern uint64 sift_mf_least_gen(const SiftPartDesc *parts, int n);
 extern void sift_mf_key_cut(Relation rel, const SiftColMetaPageData *read, Change *ch);
-extern void sift_mf_stamp_key(SiftColMetaPageData *m, const Change *ch);
+extern void sift_mf_stamp_change(SiftColMetaPageData *m, const Change *ch);
 
 /* What the blocks a commit releases wait for (release.c) */
 extern bool sift_manifest_unshared(Relation rel);
