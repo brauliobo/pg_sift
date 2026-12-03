@@ -129,6 +129,8 @@ extern uint32 sift_plan_dir_version(const SiftPlan *plan);
 extern void *sift_plan_export(const SiftPlan *plan, Size *len);
 extern const SiftDirSnapshot *sift_shared_dir(const void *shared);
 extern void *sift_dir_export(const SiftDirSnapshot *dir, Size *len);
+extern void *sift_index_dir_export(Relation index, Size *len);
+extern SiftIndexState *sift_state_open_shared(Relation index, MemoryContext mcxt, const void *shared);
 extern SiftPlan *sift_plan_bind_shared(SiftIndexState *st, SiftQuery **queries, int nqueries, int flags,
 									   const void *shared);
 

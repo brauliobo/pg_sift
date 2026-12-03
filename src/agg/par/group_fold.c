@@ -887,7 +887,7 @@ sift_agg_par_engine_make(SiftAggParEngine *eng, const SiftAggSpec *spec, MemoryC
 	e->star = star;
 	e->nsources = hdr->n_children;
 	e->snap = snap;
-	e->scan = MemoryContextAllocZero(cx, e->nsources * sizeof(SiftAggScan *));
+	e->scan = e->nsources > 0 ? MemoryContextAllocZero(cx, e->nsources * sizeof(SiftAggScan *)) : NULL;
 	e->lean = sift_agg_par_dist_lean(spec);
 	e->op = MemoryContextAlloc(cx, Max(spec->naggs, 1) * sizeof(AggAccOp));
 	for (int j = 0; j < spec->naggs; j++)
@@ -902,6 +902,15 @@ sift_agg_par_engine_make(SiftAggParEngine *eng, const SiftAggSpec *spec, MemoryC
 	for (int d = 0; spec->ext != NULL && d < spec->ext->ndims; d++)
 		if (sift_star_preserves_dim(spec->ext->dim[d].mode))
 			eng->scan_unmatched = par_scan_unmatched;
+}
+
+SiftAggGroup *
+sift_agg_par_local_group(void *local)
+{
+	ParLocal   *l = local;
+
+	scan_into(l);
+	return l->g;
 }
 
 void
