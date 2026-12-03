@@ -177,7 +177,7 @@ for my $kind (qw(lsn time))
 	is($clone->safe_psql('postgres', 'SELECT answers_off()'), $mid_answers, "and as the primary did at the note");
 	$clone->safe_psql('postgres', q{
 		UPDATE ev SET v = v + 1 WHERE id % 5 = 0;
-		INSERT INTO ev SELECT g, 1, 1, 'p' FROM generate_series(900001, 900100) g;
+		INSERT INTO ev SELECT g, 1, 1, 'p' FROM generate_series(200000001, 200000100) g;
 		DELETE FROM ev WHERE id % 7 = 0;
 		UPDATE wb SET w = repeat('q', 30000) WHERE id = 1;
 		VACUUM (FREEZE) ev;
