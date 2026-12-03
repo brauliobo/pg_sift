@@ -4,6 +4,7 @@
 #include "postgres.h"
 
 #include "access/table.h"
+#include "miscadmin.h"
 #include "utils/memutils.h"
 
 #include "core/cachebudget.h"
@@ -734,6 +735,7 @@ members_keys(const SiftScopeMeta *m, const MemberAsk *a, int64 **keys, uint32 *n
 		const int64 mem = a->members[i];
 		uint32		lo = cur_f, hi = h.nfences, f, b_lo, b_hi;
 
+		CHECK_FOR_INTERRUPTS();
 		while (lo < hi)
 		{
 			const uint32 mid = lo + (hi - lo) / 2;
@@ -757,9 +759,7 @@ members_keys(const SiftScopeMeta *m, const MemberAsk *a, int64 **keys, uint32 *n
 			sift_scope_bytes_read(s, ids_off + (uint64) f * SIFT_ENT_ROUTE_FENCE * 8, (uint64) blk_cnt * 8, blk_ids);
 			blk_f = f;
 		}
-		b_lo = 0;
-		b_hi = blk_cnt;
-		while (b_lo < b_hi)
+		for (b_lo = 0, b_hi = blk_cnt; b_lo < b_hi;)
 		{
 			const uint32 mid = b_lo + (b_hi - b_lo) / 2;
 
@@ -781,8 +781,14 @@ members_keys(const SiftScopeMeta *m, const MemberAsk *a, int64 **keys, uint32 *n
 			if (ref & SIFT_ENT_ROUTE_MULTI)
 			{
 				off = ref & ~SIFT_ENT_ROUTE_MULTI;
+				if (off >= h.noverflow)
+					goto all_keyless;
 				sift_scope_bytes_read(s, over_off + (uint64) off++ * 4, 4, &cnt);
+				if (cnt == 0 || cnt > h.noverflow - off)
+					goto all_keyless;
 			}
+			else if (ref >= h.nhome_keys)
+				goto all_keyless;
 			if (*nkeys + cnt > cap)
 			{
 				cap = 2 * cap + cnt;
@@ -794,7 +800,11 @@ members_keys(const SiftScopeMeta *m, const MemberAsk *a, int64 **keys, uint32 *n
 				uint32		k = ref;
 
 				if (ref & SIFT_ENT_ROUTE_MULTI)
+				{
 					sift_scope_bytes_read(s, over_off + (uint64) (off + q) * 4, 4, &k);
+					if (k >= h.nhome_keys)
+						goto all_keyless;
+				}
 				sift_scope_bytes_read(s, keys_off + (uint64) k * 8, 8, &(*keys)[(*nkeys)++]);
 			}
 		}
@@ -803,6 +813,7 @@ members_keys(const SiftScopeMeta *m, const MemberAsk *a, int64 **keys, uint32 *n
 	return;
 
 all_keyless:
+	*nkeys = *nkeyless = 0;
 	for (uint32 i = 0; i < a->n; i++)
 		(*keyless)[(*nkeyless)++] = a->members[i];
 }
@@ -816,10 +827,8 @@ member_mask(Relation rel, SiftF2Store *store, const SiftPlanSnapshot *plan, cons
 {
 	const SiftManifestRead mr = {.entries = plan->partitions,.n = plan->npartitions,.version = plan->manifest_version};
 	SiftF2ScopeCfg cfg;
-	int64	   *keys,
-			   *keyless;
-	uint32		nkeys,
-				nkeyless;
+	int64	   *keys, *keyless;
+	uint32		nkeys, nkeyless;
 
 	sift_f2s_cfg(rel, store, ord, &cfg);
 	if (m->member_keys.len == 0 || (m->hdr.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_CODED_MEM)) || store->schema->cols[cfg.member_leaf].store != SIFT_COLS_INT ||
@@ -901,10 +910,7 @@ route_part(const SiftScopeRouter *r, uint64 part_gen)
 }
 
 uint32
-sift_scope_router_nparts(const SiftScopeRouter *r)
-{
-	return r->parts_touched;
-}
+sift_scope_router_nparts(const SiftScopeRouter *r) { return r->parts_touched; }
 
 bool
 sift_scope_router_wants_part(const SiftScopeRouter *r, uint64 part_gen)
@@ -938,10 +944,7 @@ sift_scope_router_filter_spans(const SiftScopeRouter *r, uint64 part_gen, uint32
 		return nspans;
 	for (int i = 0; i < nspans; i++)
 		if (sift_scope_router_wants_any(&r->mask, p, spans[i][0], spans[i][1]))
-		{
-			spans[n][0] = spans[i][0];
-			spans[n++][1] = spans[i][1];
-		}
+			spans[n][0] = spans[i][0], spans[n++][1] = spans[i][1];
 	return n;
 }
 

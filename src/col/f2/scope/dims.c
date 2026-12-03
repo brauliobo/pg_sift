@@ -425,14 +425,27 @@ sift_f2s_dims_of(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftScopeM
 		cfg->shape.rollup[r] = meta->rollup_def[r];
 }
 
+static int
+doc_present_leaf(const SiftF2Store *store, int leaf)
+{
+	const int	attno = store->schema->cols[leaf].attno;
+
+	for (int i = store->att_first[attno]; i < store->ncols && store->schema->cols[i].attno == attno; i++)
+		if (sift_col_def_is_present(&store->schema->cols[i]))
+			return i;
+	return -1;
+}
+
 bool
 sift_f2s_dim_reads(const SiftF2Store *store, const SiftF2ScopeCfg *cfg, int leaf)
 {
 	const SiftColDef *d = &store->schema->cols[leaf];
 
 	if (!sift_f2s_kept(store, cfg->spec, leaf) || (d->flags & (SIFT_COLD_DERIVED | SIFT_COLD_SCOPE | SIFT_COLD_LOSSY)) ||
-		d->lanes > 1 || d->lane != 0 || sift_col_def_is_present(d))
+		d->lanes > 1 || d->lane != 0)
 		return false;
+	if (sift_col_def_is_present(d))
+		return store->spec.key_leaf != NULL;
 	if (sift_f2s_plain_leaf(d) && (d->type == SIFT_COLT_BOOL || d->type == SIFT_COLT_TEXT ||
 								   (d->store == SIFT_COLS_INT && d->type >= SIFT_COLT_INT2 && d->type <= SIFT_COLT_INT8)))
 		return true;
@@ -463,6 +476,14 @@ sift_f2s_dims_want(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 dim_mask, boo
 		{
 			const int	parent = p->store->schema->cols[desc->leaf].parent;
 			const int	pphys = parent >= 0 ? sift_f2s_slot_phys(p, s, parent) : -1;
+
+			if (pphys >= 0)
+				want[pphys] = true;
+		}
+		else if (desc->kind == SIFT_SDIM_KEY_EXISTS)
+		{
+			const int	pleaf = doc_present_leaf(p->store, desc->leaf);
+			const int	pphys = pleaf >= 0 ? sift_f2s_slot_phys(p, s, pleaf) : -1;
 
 			if (pphys >= 0)
 				want[pphys] = true;
@@ -561,10 +582,11 @@ decode_dict_dim(const SiftF2ScopeParts *p, const SiftGranuleView *v, int phys, c
 }
 
 static int64 *
-decode_key_exists_dim(const SiftGranuleView *v, int phys, const uint16 *at, uint32 nsel)
+decode_key_exists_dim(const SiftGranuleView *v, int phys, int pphys, const uint16 *at, uint32 nsel)
 {
 	const uint32 nr = v->hdr->nrows;
 	uint8	   *kp = palloc0(Max(nr, 1));
+	bool	   *pnl = NULL;
 	int64	   *out = palloc(Max(nsel, 1) * sizeof(int64));
 	uint64		mask[(SIFT_VEC_LEN + 63) / 64];
 
@@ -579,8 +601,22 @@ decode_key_exists_dim(const SiftGranuleView *v, int phys, const uint16 *at, uint
 			for (uint16 j = 0; j < chunk; j++)
 				kp[off + j] = (mask[j >> 6] >> (j & 63)) & 1;
 	}
+	if (pphys >= 0)
+	{
+		int64	   *pvals = palloc(Max(nr, 1) * sizeof(int64));
+
+		pnl = palloc(Max(nr, 1) * sizeof(bool));
+		sift_granule_ints(v, pphys, pvals, pnl);
+		pfree(pvals);
+	}
 	for (uint32 i = 0; i < nsel; i++)
-		out[i] = kp[at == NULL ? i : at[i]];
+	{
+		const uint32 row = at == NULL ? i : at[i];
+
+		out[i] = (pnl != NULL && pnl[row]) ? SIFT_SCOPE_DIM_NULL : kp[row];
+	}
+	if (pnl != NULL)
+		pfree(pnl);
 	return out;
 }
 
@@ -684,8 +720,13 @@ sift_f2s_dims_decode(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftGranuleV
 				r->dim[d] = decode_dict_dim(p, v, phys, at, nsel);
 				break;
 			case SIFT_SDIM_KEY_EXISTS:
-				r->dim[d] = decode_key_exists_dim(v, phys, at, nsel);
-				break;
+				{
+					const int	pleaf = doc_present_leaf(p->store, desc->leaf);
+					const int	pphys = pleaf >= 0 ? sift_f2s_slot_phys(p, s, pleaf) : -1;
+
+					r->dim[d] = decode_key_exists_dim(v, phys, pphys, at, nsel);
+					break;
+				}
 			case SIFT_SDIM_ARR_FLAGS:
 				{
 					const int	parent = p->store->schema->cols[desc->leaf].parent;
@@ -718,8 +759,14 @@ sift_f2s_dim_slab(const SiftF2ScopeParts *p, const SiftRowBuf *rb, int row, int 
 				return c >= 0 ? c : SIFT_SCOPE_DIM_DICT_UNSEEN;
 			}
 		case SIFT_SDIM_KEY_EXISTS:
-			return sift_key_row_present(rb->isnull[leaf][row],
-										rb->tag != NULL && rb->tag[leaf] != NULL ? rb->tag[leaf][row] : 0) ? 1 : 0;
+			{
+				const int	pleaf = doc_present_leaf(p->store, leaf);
+
+				if (pleaf >= 0 && rb->isnull[pleaf][row])
+					return SIFT_SCOPE_DIM_NULL;
+				return sift_key_row_present(rb->isnull[leaf][row],
+											rb->tag != NULL && rb->tag[leaf] != NULL ? rb->tag[leaf][row] : 0) ? 1 : 0;
+			}
 		case SIFT_SDIM_ARR_FLAGS:
 			{
 				const int	parent = p->store->schema->cols[leaf].parent;

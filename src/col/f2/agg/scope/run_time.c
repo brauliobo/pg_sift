@@ -146,7 +146,8 @@ month_is_whole(const SiftScopeMonthWindow *w, int32 month)
 
 uint32
 sift_f2_scope_key_months(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key,
-						 const SiftScopeQueryNeeds *q, int32 **months_out)
+						 const SiftScopeQueryNeeds *q, const SiftScopeMonthWindow *w,
+						 int32 **months_out, bool *inexact)
 {
 	const SiftScopeL2Root zero = {.scope_key = key};
 	int32	   *months = NULL;
@@ -200,18 +201,37 @@ sift_f2_scope_key_months(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key
 				{
 					if (mc.has_time)
 					{
-						const int32 m0 = sift_scope_month_of(mc.time_min);
-						const int32 m1 = sift_scope_month_of(mc.time_max);
+						int32		m0 = sift_scope_month_of(mc.time_min);
+						int32		m1 = sift_scope_month_of(mc.time_max);
 
-						if ((int64) m1 - m0 < 600)
+						if (w != NULL && w->ranged)
 						{
-							const uint32 span = (uint32) (m1 - m0 + 1);
+							if (w->has_lo && m0 < w->first)
+								m0 = w->first;
+							if (!w->hi_max && m1 > w->last)
+								m1 = w->last;
+						}
+						if (m0 <= m1)
+						{
+							if ((int64) m1 - m0 >= 600)
+							{
+								sift_scube_free(&mc);
+								sift_scope_edit_free(&ed);
+								pfree(all);
+								*months_out = NULL;
+								if (inexact != NULL)
+									*inexact = true;
+								return 0;
+							}
+							{
+								const uint32 span = (uint32) (m1 - m0 + 1);
 
-							while (n + span > cap)
-								cap *= 2;
-							all = repalloc(all, cap * sizeof(int32));
-							for (int32 m = m0; m <= m1; m++)
-								all[n++] = m;
+								while (n + span > cap)
+									cap *= 2;
+								all = repalloc(all, cap * sizeof(int32));
+								for (int32 m = m0; m <= m1; m++)
+									all[n++] = m;
+							}
 						}
 					}
 					sift_scube_free(&mc);
@@ -242,7 +262,9 @@ sift_f2_scope_read_years(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2
 
 	if (w->empty)
 		return true;
-	nm = sift_f2_scope_key_months(sc, root, key, &q, &months);
+	nm = sift_f2_scope_key_months(sc, root, key, &q, w, &months, inexact);
+	if (*inexact)
+		return false;
 	for (uint32 i = 0; i < nm;)
 	{
 		const int32 yr = sift_scope_year_of(months[i]);
@@ -439,7 +461,9 @@ sift_f2_scope_read_days(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2R
 	if ((int64) d_hi - d_lo > SIFT_SCOPE_DAY_GROUP_MAX)
 		return false;
 	key_ord = root != NULL ? sift_scope_root_ordinal(m, root) : UINT32_MAX;
-	nm = sift_f2_scope_key_months(sc, root, key, &q, &months);
+	nm = sift_f2_scope_key_months(sc, root, key, &q, w, &months, inexact);
+	if (*inexact)
+		return false;
 	for (uint32 i = 0; i < nm; i++)
 	{
 		const int32 mo = months[i];
