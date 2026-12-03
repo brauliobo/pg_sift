@@ -2,11 +2,13 @@
 # reported without a wait (the check read sift.scope_stats of every scope index, which waited for the lock, and a Format 2.0 summary has no dirty_keys, so it never fired).
 # stale_scopes counts apart from maint_due, which names the first of the pending steps only (a slab to flush comes before a scope refresh), and counts the scopes of a sift_table
 # too. Whether a summary is stale is asked of the pairs only while no session holds a lock on them that a read waits for: the status does not wait, and does not count it.
+# Format 2 only (scope summaries; a Format 1 sift_table takes no scope): every session that creates or rebuilds pins it.
 # requires: col
 
 setup
 {
 	SET sift.async_maintenance = off;
+	SET sift.test_create_format1 = off;
 	CREATE TABLE hl_pairs (member_id int NOT NULL, tenant_id int NOT NULL, PRIMARY KEY (member_id, tenant_id));
 	INSERT INTO hl_pairs SELECT i, 1 + i % 5 FROM generate_series(1, 400) i;
 	CREATE INDEX hl_pairs_journal ON hl_pairs USING sift_col (member_id, tenant_id) WITH (track_changes = 'ctid');
@@ -27,6 +29,7 @@ teardown
 }
 
 session s1
+setup			{ SET sift.test_create_format1 = off; }
 step s1lock		{ BEGIN; LOCK TABLE hl_events IN ACCESS EXCLUSIVE MODE; REINDEX INDEX hl_events_scope; }
 step s1pairs	{ BEGIN; LOCK TABLE hl_pairs IN ACCESS EXCLUSIVE MODE; }
 step s1rollback	{ ROLLBACK; }
