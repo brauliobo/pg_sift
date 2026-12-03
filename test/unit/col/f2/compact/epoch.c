@@ -104,6 +104,19 @@ test_parts_granules_and_aging(void)
 	SIFT_CHECK(!sift_epoch_of_part(&straddle, &cut, true, &ep));
 	SIFT_CHECK(sift_epoch_of_part(&all_null, &cut, true, &ep) && ep == SIFT_EPOCH_NULL);
 
+	/* A hot part whose time is all null: with epochs its rows are of the cold NULL epoch (aged once); without them they stay hot, so it never ages (it would be rewritten hot forever) */
+	{
+		SiftCompactCut flat = {.slot = 0,.at = 9591,.tier = true,.epoch_kind = SIFT_EPOCH_NONE,.time_unit = USECS_PER_DAY};
+		SiftPartDesc hot_null = all_null;
+
+		hot_null.flags |= SIFT_PART_FLAG_TIME_HOT;
+		SIFT_CHECK(sift_epoch_part_aged(&hot_null, &cut, false) && sift_epoch_part_flag(&cut, SIFT_EPOCH_NULL) == SIFT_PART_FLAG_TIME_COLD);
+		SIFT_CHECK(!sift_epoch_part_aged(&hot_null, &flat, false));
+		SIFT_CHECK(sift_epoch_of_part(&hot_null, &flat, true, &ep) && sift_epoch_part_flag(&flat, ep) == SIFT_PART_FLAG_TIME_HOT);
+		hot_old.time_max[0] = 9590;
+		SIFT_CHECK(sift_epoch_part_aged(&hot_old, &flat, false));
+	}
+
 	/* Granule checks */
 	SIFT_CHECK(sift_epoch_of_granule(&cut, &z_pure, 100, &ok) == sift_epoch_of(&cut, 9587) && ok);
 	(void) sift_epoch_of_granule(&cut, &z_mixed_null, 100, &ok);

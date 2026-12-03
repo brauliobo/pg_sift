@@ -9,6 +9,7 @@
 #include "catalog/pg_type.h"
 #include "fmgr.h"
 #include "nodes/miscnodes.h"
+#include "utils/builtins.h"
 #include "utils/fmgroids.h"
 #include "utils/jsonb.h"
 #include "utils/memutils.h"
@@ -72,15 +73,15 @@ keep_error(SiftShredRecheck *rc, ErrorData *err)
 		rc->err = err;
 }
 
-/* an error raised by the function the query calls, as SQL raises it */
+/* an error SQL raises for the value, kept */
 static void
-function_error(SiftShredRecheck *rc, int sqlstate, const char *fmt, const char *fn)
+save_error(SiftShredRecheck *rc, int sqlstate, const char *msg, const char *arg1, const char *arg2)
 {
 	ErrorSaveContext esc = {T_ErrorSaveContext};
 	MemoryContext old = MemoryContextSwitchTo(rc->err_cx);
 
 	esc.details_wanted = true;
-	errsave((Node *) &esc, (errcode(sqlstate), errmsg(fmt, fn)));
+	errsave((Node *) &esc, (errcode(sqlstate), errmsg(msg, arg1, arg2)));
 	keep_error(rc, esc.error_data);
 	MemoryContextSwitchTo(old);
 }
@@ -220,19 +221,55 @@ root_has_keys(SiftShred *sh, const JsonbValue *v, const SiftShredRecheck *rc)
 	}
 }
 
-/* the error of a cast of a jsonb value that is no number: its type is named as jsonb_float8, jsonb_int4 and jsonb_int8 name it */
+/* the type a jsonb cast to the leaf's number type gives */
+static Oid
+leaf_type(SiftShredType t)
+{
+	switch (t)
+	{
+		case SIFT_SHRED_INT2:
+			return INT2OID;
+		case SIFT_SHRED_INT4:
+			return INT4OID;
+		case SIFT_SHRED_INT8:
+			return INT8OID;
+		case SIFT_SHRED_FLOAT4:
+			return FLOAT4OID;
+		default:
+			return FLOAT8OID;
+	}
+}
+
+/* the error of a cast of a jsonb value that is no number: its type is named as jsonb_int4, jsonb_int8 and jsonb_float8 name it */
 static void
 cast_error(SiftShredRecheck *rc, const JsonbValue *v, Oid to)
 {
 	const char *type = v->type == jbvString ? "string" : v->type == jbvBool ? "boolean" : v->type == jbvNull ? "null" :
 		JsonContainerIsArray(v->val.binary.data) ? "array" : "object";
-	ErrorSaveContext esc = {T_ErrorSaveContext};
-	MemoryContext old = MemoryContextSwitchTo(rc->err_cx);
 
-	esc.details_wanted = true;
-	errsave((Node *) &esc, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("cannot cast jsonb %s to type %s", type, to == INT4OID ? "integer" : to == INT8OID ? "bigint" : "double precision")));
-	keep_error(rc, esc.error_data);
-	MemoryContextSwitchTo(old);
+	save_error(rc, ERRCODE_INVALID_PARAMETER_VALUE, "cannot cast jsonb %s to type %s", type, format_type_be(to));
+}
+
+/* a jsonb number cast to type to, as numeric_int2/int4/int8 (rounded: 3.0 and 1e2 are integers) and numeric_float4/float8 give it */
+static bool
+cast_number(SiftShred *sh, SiftShredRecheck *rc, int col, Numeric n, Oid to)
+{
+	bool		err = false;
+	int64		i;
+
+	if (to == FLOAT4OID || to == FLOAT8OID)
+		return convert(sh, rc, col, DatumGetCString(DirectFunctionCall1(numeric_out, NumericGetDatum(n))));
+	i = sift_numeric_int8(n, &err);
+	if (err || (to == INT4OID && i != (int32) i) || (to == INT2OID && i != (int16) i))
+	{
+		save_error(rc, ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE, "%s out of range", format_type_be(to), NULL);
+		return false;
+	}
+	if (rc->spec->cols[col].type == SIFT_SHRED_FLOAT4 || rc->spec->cols[col].type == SIFT_SHRED_FLOAT8)
+		sift_shred_value_f64(sh, (double) i);
+	else
+		sift_shred_value_i64(sh, i);
+	return true;
 }
 
 /* a value where a leaf is declared, read as the query's expression reads it */
@@ -244,9 +281,9 @@ recheck_leaf(SiftShred *sh, const JsonbValue *v, SiftShredRecheck *rc, int col)
 	if (rc->col[col] == SRC_JSONCAST)
 	{
 		if (v->type == jbvNumeric)
-			return convert(sh, rc, col, value_text(v));
+			return cast_number(sh, rc, col, v->val.numeric, leaf_type(rc->spec->cols[col].type));
 		if (v->type != jbvNull || SIFT_JSON_NULL_CAST_RAISES)
-			cast_error(rc, v, FLOAT8OID);
+			cast_error(rc, v, leaf_type(rc->spec->cols[col].type));
 		return false;
 	}
 	if (rc->col[col] == SRC_MEMBER)
@@ -255,7 +292,7 @@ recheck_leaf(SiftShred *sh, const JsonbValue *v, SiftShredRecheck *rc, int col)
 			if (rc->mem[i].col == col && rc->mem[i].keylen == rc->keylen && memcmp(rc->mem[i].key, rc->key, rc->keylen) == 0)
 			{
 				if (v->type == jbvNumeric)
-					return convert(sh, rc, col, value_text(v));
+					return cast_number(sh, rc, col, v->val.numeric, rc->mem[i].cast);
 				if (v->type != jbvNull || SIFT_JSON_NULL_CAST_RAISES)
 					cast_error(rc, v, rc->mem[i].cast);
 				return false;
@@ -302,7 +339,7 @@ sift_shred_recheck_value(SiftShred *sh, const JsonbValue *v, SiftShredRecheck *r
 				return false;
 			if (rc->grp[id] == SRG_RECORDSET)
 			{
-				function_error(rc, ERRCODE_INVALID_PARAMETER_VALUE, "argument of %s must be an array of objects", "jsonb_to_recordset");
+				save_error(rc, ERRCODE_INVALID_PARAMETER_VALUE, "argument of %s must be an array of objects", "jsonb_to_recordset", NULL);
 				rc->poison_grp = id;
 			}
 			sift_shred_null(sh);
@@ -310,7 +347,7 @@ sift_shred_recheck_value(SiftShred *sh, const JsonbValue *v, SiftShredRecheck *r
 		case SIFT_SHRED_T_LIST:
 			if (arr || rc->grp[id] != SRG_RECORDSET)
 				return false;
-			function_error(rc, ERRCODE_INVALID_PARAMETER_VALUE, "cannot call %s on a non-array", "jsonb_to_recordset");
+			save_error(rc, ERRCODE_INVALID_PARAMETER_VALUE, "cannot call %s on a non-array", "jsonb_to_recordset", NULL);
 			if (v->type != jbvNull)
 				return false;
 			sift_shred_bool(sh, false);

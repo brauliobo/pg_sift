@@ -16,6 +16,11 @@ AUTOSTUB += col/granule/part/codecs
 LIB_col/granule/part/codecs = core/par/arena.c $(CODEC_SRC) $(GRANULE_WRITE) col/granule/part/codecs.c
 FX_col/granule/part/codecs  = $(CPU)
 
+TESTS    += col/granule/dict_guard
+AUTOSTUB += col/granule/dict_guard
+LIB_col/granule/dict_guard = $(GRANULE_LIB) col/granule/vec.c
+FX_col/granule/dict_guard  = $(GRANULE_FX)
+
 TESTS    += col/granule/sparse_guard
 AUTOSTUB += col/granule/sparse_guard
 LIB_col/granule/sparse_guard = $(GRANULE_LIB)

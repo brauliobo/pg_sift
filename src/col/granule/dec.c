@@ -53,7 +53,13 @@ values_hold(const SiftChunk *c, int k1)
 		SIFT_FAIL_CORRUPT("sift: values up to %d are read of a chunk that holds %d", k1, c->nnonnull);
 }
 
-/* The exceptions that hold only kinds, made into the block the entries of the others are read from: the entries in row order, the mask when there are many */
+static void
+check_validity_ref(const SiftChunkRef *ref, int nrows)
+{
+	if (ref->nnonnull > (uint32) nrows || ((ref->enc & SIFT_ENC_NULL_SPARSE) && (ref->enc & SIFT_ENC_NONNULL_SPARSE)))
+		SIFT_FAIL_CORRUPT("sift: a chunk of %d rows says %u have a value, or lists both its nulls and its values", nrows, ref->nnonnull);
+}
+
 /* The listed rows of a sparse validity: as many as the rows with (or without) a value say, ascending and inside the rows */
 static void
 check_row_list(const SiftChunkRef *ref, const char *p, int nrows)
@@ -61,6 +67,7 @@ check_row_list(const SiftChunkRef *ref, const char *p, int nrows)
 	bool		nulls = (ref->enc & SIFT_ENC_NULL_SPARSE) != 0;
 	uint16		listed;
 
+	check_validity_ref(ref, nrows);
 	memcpy(&listed, p, 2);
 	if (listed != (nulls ? nrows - ref->nnonnull : ref->nnonnull))
 		SIFT_FAIL_CORRUPT("sift: a list of %u rows does not match the %d rows with a value", listed, ref->nnonnull);
@@ -75,6 +82,7 @@ check_row_list(const SiftChunkRef *ref, const char *p, int nrows)
 	}
 }
 
+/* The exceptions that hold only kinds, made into the block the entries of the others are read from: the entries in row order, the mask when there are many */
 static const SiftExcHeader *
 exc_unpack(const SiftExcHeader *stored, int nrows)
 {
@@ -293,6 +301,7 @@ sift_chunk_validity_len(const SiftChunkRef *ref, int nrows)
 {
 	if (ref->flags & (SIFT_CHUNK_ALL_VALID | SIFT_CHUNK_ALL_NULL))
 		return 0;
+	check_validity_ref(ref, nrows);
 	if (ref->enc & SIFT_ENC_NULL_SPARSE)
 		return MAXALIGN(2 + 2 * (uint32) (nrows - ref->nnonnull));
 	if (ref->enc & SIFT_ENC_NONNULL_SPARSE)

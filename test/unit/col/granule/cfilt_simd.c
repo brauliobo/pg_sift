@@ -389,23 +389,25 @@ test_scatter_null_masks(SiftSimdLevel simd_lvl)
 	pfree(out_vec);
 }
 
-/* A monotone run of negative values under a bound at or past zero is not past the bound: the AVX2 range reads on to its guard bytes, it does not stop at the first group */
+/* A monotone run that climbs from negative values through the bound: the vector range reads the negative ones as under it (a signed compare) and stops at the group of 8 that passes it */
 static void
 test_delta_signed_stop(SiftSimdLevel simd_lvl)
 {
-	enum { ND = 1024 };
+	enum { ND = 1024, START = -100, HI = 200, STOP = (HI - START) / 8 * 8 };
 	uint8	   *packed = palloc0(ND / 8 + 64);
 	uint64	   *out = palloc0((ND / 64 + 2) * sizeof(uint64));
-	uint64		v = (uint64) INT64CONST(-100);
+	uint64		v = (uint64) (int64) START;
 	bool		stopped;
 	uint32		done;
 
 	if (simd_lvl < SIFT_SIMD_AVX2)
 		return;
-	done = sift_cf_delta_range_avx2(packed, 1, ND, true, false, -150, 350, &v, out, &stopped);
-	SIFT_CHECKF(done >= ND / 2 && !stopped, "the monotone range read %u of %d values", done, ND);
-	for (uint32 w = 0; w < done / 64; w++)
-		SIFT_CHECK(out[w] == ~UINT64CONST(0) << (w == 0));
+	memset(packed, 0xFF, ND / 8);
+	sift_cpu.active = simd_lvl;
+	done = sift_cf_simd_delta_range(packed, 1, ND, true, false, -150, HI + 150, &v, out, &stopped);
+	SIFT_CHECKF(done == STOP && (int64) v == START + STOP, "the range stopped after %u of %d deltas at %lld", done, ND, (long long) (int64) v);
+	for (uint32 i = 0; i < ND + 64; i++)
+		SIFT_CHECKF(((out[i / 64] >> (i % 64)) & 1) == (i >= 1 && i <= STOP), "bit %u", i);
 	pfree(packed);
 	pfree(out);
 }
