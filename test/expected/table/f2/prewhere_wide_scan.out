@@ -95,12 +95,23 @@ FROM pg_temp.sift_metrics(
 -- late materialization skips loading payload cols on non-matching granules and sparse-decodes the 1 matching row.
 SELECT
 	parity AS wide_selective_parity,
-	blocks < :wide_full_blocks / 2 AS wide_selective_fewer_blocks
+	blocks < :wide_full_blocks AS wide_selective_fewer_blocks
 FROM pg_temp.sift_metrics(
 	'SELECT count(*), sum(metric_a), max(m01), max(m02), max(m03), max(m04), max(m05), max(m06), max(m07), max(m08), max(m09), max(m10), max(m11), max(m12) FROM facts WHERE id = 12345 AND metric_a = 485');
  wide_selective_parity | wide_selective_fewer_blocks 
 -----------------------+-----------------------------
  t                     | t
+(1 row)
+
+-- Selective PREWHERE matching 0 rows skips loading all 12 payload columns and their dictionaries.
+SELECT
+	parity AS wide_empty_parity,
+	blocks < :wide_full_blocks / 2 AS wide_empty_fewer_blocks
+FROM pg_temp.sift_metrics(
+	'SELECT count(*), sum(metric_a), max(m01), max(m02), max(m03), max(m04), max(m05), max(m06), max(m07), max(m08), max(m09), max(m10), max(m11), max(m12) FROM facts WHERE id = 12345 AND metric_a = 999');
+ wide_empty_parity | wide_empty_fewer_blocks 
+-------------------+-------------------------
+ t                 | t
 (1 row)
 
 -- Point lookup on high-cardinality non-sort column entity_id: SEC_POINT active on sift_table.

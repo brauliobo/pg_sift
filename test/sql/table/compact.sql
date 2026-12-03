@@ -7,6 +7,7 @@ CREATE TEMP TABLE sz (round int, blocks bigint);
 
 -- the segment sealed from the load lies above the write buffer it replaced; with its layout current the VACUUM moves it down
 :fill;
+DELETE FROM cp WHERE id <= 6000;
 INSERT INTO sz SELECT 1, relation_blocks FROM sift.table_space('cp');
 VACUUM cp;
 SELECT relation_blocks < (SELECT blocks FROM sz WHERE round = 1) AS moved_down FROM sift.table_space('cp');

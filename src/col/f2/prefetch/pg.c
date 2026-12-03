@@ -5,6 +5,8 @@
  */
 #include "postgres.h"
 
+#include "storage/bufmgr.h"
+
 #include "col/f2/f2.h"
 #include "col/f2/marks.h"
 #include "col/f2/prefetch/prefetch.h"
@@ -53,15 +55,25 @@ issue_prefetch_pages(Relation rel, const SiftPart *part, const uint64 *pages, ui
 	SiftExtentReadStream ios;
 	SiftIoBufMeta meta;
 	Buffer		buf;
+	uint32		ncold = 0;
 
 	if (n == 0)
 		return 0;
 	for (uint32 i = 0; i < n; i++)
-		reqs[i] = (SiftBlockReq) {.blkno = sift_part_page_block(part, pages[i]),.logical_page = (uint32) pages[i]};
-	sift_ios_begin_reqs(&ios, rel, reqs, n, SIFT_PT_DATA, part->hdr.part_gen, part->hdr.part_id, SIFT_IOS_SELECTIVE);
-	while ((buf = sift_ios_next(&ios, &meta)) != InvalidBuffer)
-		UnlockReleaseBuffer(buf);
-	sift_ios_end(&ios);
+	{
+		BlockNumber blkno = sift_part_page_block(part, pages[i]);
+		PrefetchBufferResult pr = PrefetchBuffer(rel, MAIN_FORKNUM, blkno);
+
+		if (!BufferIsValid(pr.recent_buffer))
+			reqs[ncold++] = (SiftBlockReq) {.blkno = blkno,.logical_page = (uint32) pages[i]};
+	}
+	if (ncold > 0)
+	{
+		sift_ios_begin_reqs(&ios, rel, reqs, ncold, SIFT_PT_DATA, part->hdr.part_gen, part->hdr.part_id, SIFT_IOS_SELECTIVE);
+		while ((buf = sift_ios_next(&ios, &meta)) != InvalidBuffer)
+			UnlockReleaseBuffer(buf);
+		sift_ios_end(&ios);
+	}
 	return n;
 }
 
@@ -119,7 +131,7 @@ sift_f2_prefetch_cols(Relation rel, const SiftPart *part, const SiftGranuleDesc 
 				glist[ng++] = g;
 	if (ng == 0)
 		return 0;
-	if (ng == 1 && dir[glist[0]].data_len < (uint32) SIFT_PF_SINGLE_MIN_PAGES * SIFT_PAGE_PAYLOAD)
+	if (ng == 1 && (uint64) dir[glist[0]].data_len < SIFT_PAYLOAD_BYTES(SIFT_PF_SINGLE_MIN_PAGES))
 		return 0;
 	hdrlen = (uint32) (offsetof(SiftGranuleHeader, chunks) + (Size) nchunks * sizeof(SiftChunkRef));
 	for (uint32 i = 0; i < ng; i++)
