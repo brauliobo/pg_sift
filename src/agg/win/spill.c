@@ -1,31 +1,22 @@
 /*
- * agg/win/spill.c - the sorted spill of a partition of agg/win/spill.h.
+ * agg/win/spill.c - the sorted spill of a partition of agg/win/spill.h, backed by SiftBlockSort.
  *
- * A row is a tuple of: for each order key its state (NULL first or last, a NaN before or after the values, as the key says) and its value (an int8, a float8 or the bytes of the cell, whose
- * order is the order of the cell), the number the row came in and the bytes of the row. The sort gives the rows as sort_rows() of agg/win/partsort.c does.
+ * Each row is encoded directly into a compact binary record:
+ *   [uint32 payload_off][int64 seq][order key 0..n_ord-1][payload: tag + column states/cells]
+ * avoiding TupleDesc/MinimalTuple boxing and allowing parallel pure-C sorting of in-memory runs.
  */
 #include "postgres.h"
 
 #include <math.h>
 
-#include "access/tupdesc.h"
-#include "catalog/pg_operator_d.h"
-#include "catalog/pg_type_d.h"
-#include "executor/tuptable.h"
 #include "miscadmin.h"
-#include "utils/datum.h"
 #include "utils/memutils.h"
-#include "utils/tuplesort.h"
 
 #include "agg/batch.h"
+#include "agg/order/bsort.h"
 #include "agg/win/spill.h"
-#include "core/compat.h"
 #include "core/memtrack.h"
 
-#define INT2_LT			95
-#define INT8_GT			413
-#define FLOAT8_GT		674
-#define BYTEA_GT		1959
 #define INLINE_STR		12
 #define CODE_NULL_FIRST	(-2)
 #define CODE_NULL_LAST	2
@@ -40,18 +31,19 @@ typedef enum KeyKind
 struct SiftWinSpill
 {
 	MemoryContext cx;
-	MemoryContext row_cx;
-	MemoryContext prev_cx;
 	SiftWinPsSpec spec;
-	TupleDesc	desc;
-	Tuplesortstate *ts;
-	TupleTableSlot *in;
-	TupleTableSlot *out;
+	SiftBlockSort *bs;
 	int64		seq;
 	size_t		esz[SIFT_AGG_MAX_COLS];
+	uint8	   *row_buf;
+	size_t		row_cap;
 	bool		have_prev;
 	int16		prev_code[SIFT_WIN_SORT_KEYS];
-	Datum		prev_val[SIFT_WIN_SORT_KEYS];
+	int64		prev_i64[SIFT_WIN_SORT_KEYS];
+	double		prev_f64[SIFT_WIN_SORT_KEYS];
+	uint8	   *prev_bytes[SIFT_WIN_SORT_KEYS];
+	uint32		prev_blen[SIFT_WIN_SORT_KEYS];
+	uint32		prev_bcap[SIFT_WIN_SORT_KEYS];
 	int64		changes[SIFT_WIN_SORT_KEYS];
 };
 
@@ -71,19 +63,19 @@ key_kind(SiftVecType t)
 	}
 }
 
-static KeyKind
+static inline KeyKind
 ord_kind(const SiftWinSpill *sp, int k)
 {
 	return key_kind(sp->spec.type[sp->spec.ord[k].slot]);
 }
 
-static int16
+static inline int16
 value_code(const SiftWinPsKey *key)
 {
 	return key->desc ? 1 : 0;
 }
 
-static int16
+static inline int16
 state_code(const SiftWinPsKey *key, uint8 state)
 {
 	if (state == SIFT_CELL_STATE_NULL)
@@ -91,173 +83,13 @@ state_code(const SiftWinPsKey *key, uint8 state)
 	return (state == SIFT_CELL_STATE_NAN) != key->desc ? 1 : 0;
 }
 
-static Datum
-bytes_datum(const void *p, size_t len)
-{
-	bytea	   *b = palloc(VARHDRSZ + len);
-
-	SET_VARSIZE(b, VARHDRSZ + len);
-	memcpy(VARDATA(b), p, len);
-	return PointerGetDatum(b);
-}
-
-static Datum
-int128_datum(const char *cell)
-{
-	SiftI128	v;
-	uint8		be[16];
-
-	memcpy(&v, cell, sizeof(v));
-	for (int i = 0; i < 8; i++)
-	{
-		be[i] = (uint8) (((uint64) v.hi ^ (UINT64CONST(1) << 63)) >> (56 - 8 * i));
-		be[8 + i] = (uint8) (((uint64) v.lo) >> (56 - 8 * i));
-	}
-	return bytes_datum(be, sizeof(be));
-}
-
-static const char *
+static inline const char *
 str_bytes(const SiftStrView *sv)
 {
 	return sv->len > INLINE_STR ? sv->u.ptr : (const char *) sv->prefix;
 }
 
-/* the value of a cell as its key: what the sort compares */
-static Datum
-key_datum(SiftVecType t, const char *cell)
-{
-	switch (t)
-	{
-		case SVEC_I32:
-		{
-			int32		v;
-
-			memcpy(&v, cell, sizeof(v));
-			return Int64GetDatum(v);
-		}
-		case SVEC_F64:
-		{
-			double		v;
-
-			memcpy(&v, cell, sizeof(v));
-			return Float8GetDatum(v);
-		}
-		case SVEC_NUM128:
-			return int128_datum(cell);
-		case SVEC_STRVIEW:
-		{
-			SiftStrView sv;
-
-			memcpy(&sv, cell, sizeof(sv));
-			return bytes_datum(str_bytes(&sv), sv.len);
-		}
-		default:
-		{
-			int64		v;
-
-			memcpy(&v, cell, sizeof(v));
-			return Int64GetDatum(v);
-		}
-	}
-}
-
-static Datum
-empty_key(KeyKind kind)
-{
-	return kind == KEY_BYTEA ? bytes_datum("", 0) : Int64GetDatum(0);
-}
-
-static bool
-key_same(KeyKind kind, Datum a, Datum b)
-{
-	switch (kind)
-	{
-		case KEY_INT8:
-			return DatumGetInt64(a) == DatumGetInt64(b);
-		case KEY_FLOAT8:
-			return DatumGetFloat8(a) == DatumGetFloat8(b) || (isnan(DatumGetFloat8(a)) && isnan(DatumGetFloat8(b)));
-		default:
-			return VARSIZE_ANY_EXHDR(DatumGetPointer(a)) == VARSIZE_ANY_EXHDR(DatumGetPointer(b))
-				&& memcmp(VARDATA_ANY(DatumGetPointer(a)), VARDATA_ANY(DatumGetPointer(b)), VARSIZE_ANY_EXHDR(DatumGetPointer(a))) == 0;
-	}
-}
-
-static Oid
-value_type(KeyKind kind)
-{
-	return kind == KEY_INT8 ? INT8OID : kind == KEY_FLOAT8 ? FLOAT8OID : BYTEAOID;
-}
-
-static Oid
-value_op(KeyKind kind, bool desc)
-{
-	switch (kind)
-	{
-		case KEY_INT8:
-			return desc ? INT8_GT : Int8LessOperator;
-		case KEY_FLOAT8:
-			return desc ? FLOAT8_GT : Float8LessOperator;
-		default:
-			return desc ? BYTEA_GT : ByteaLessOperator;
-	}
-}
-
-static TupleDesc
-spill_desc(const SiftWinSpill *sp)
-{
-	const int	n = sp->spec.n_ord;
-	TupleDesc	desc = CreateTemplateTupleDesc(2 * n + 2);
-
-	for (int k = 0; k < n; k++)
-	{
-		TupleDescInitEntry(desc, 2 * k + 1, NULL, INT2OID, -1, 0);
-		TupleDescInitEntry(desc, 2 * k + 2, NULL, value_type(ord_kind(sp, k)), -1, 0);
-	}
-	TupleDescInitEntry(desc, 2 * n + 1, NULL, INT8OID, -1, 0);
-	TupleDescInitEntry(desc, 2 * n + 2, NULL, BYTEAOID, -1, 0);
-	sift_tupdesc_finalize(desc);
-	return desc;
-}
-
-SiftWinSpill *
-sift_win_spill_begin(MemoryContext parent, const SiftWinPsSpec *spec, uint64 bytes)
-{
-	MemoryContext cx = sift_mem_allocset_create(parent, "sift window spill");
-	MemoryContext old = MemoryContextSwitchTo(cx);
-	SiftWinSpill *sp = palloc0(sizeof(SiftWinSpill));
-	const int	nkeys = 2 * spec->n_ord + 1;
-	AttrNumber	att[2 * SIFT_WIN_SORT_KEYS + 1];
-	Oid			op[2 * SIFT_WIN_SORT_KEYS + 1];
-	Oid			coll[2 * SIFT_WIN_SORT_KEYS + 1] = {InvalidOid};
-	bool		nulls_first[2 * SIFT_WIN_SORT_KEYS + 1] = {false};
-
-	sp->cx = cx;
-	sp->spec = *spec;
-	sp->row_cx = AllocSetContextCreate(cx, "sift window spill row", ALLOCSET_SMALL_SIZES);
-	sp->prev_cx = AllocSetContextCreate(cx, "sift window spill peer", ALLOCSET_SMALL_SIZES);
-	for (int c = 0; c < spec->ncols; c++)
-		sp->esz[c] = sift_win_ps_elem_size(spec->type[c]);
-	sp->desc = spill_desc(sp);
-	for (int k = 0; k < spec->n_ord; k++)
-	{
-		att[2 * k] = 2 * k + 1;
-		op[2 * k] = INT2_LT;
-		att[2 * k + 1] = 2 * k + 2;
-		op[2 * k + 1] = value_op(ord_kind(sp, k), spec->ord[k].desc);
-	}
-	att[nkeys - 1] = 2 * spec->n_ord + 1;
-	op[nkeys - 1] = Int8LessOperator;
-	sp->ts = tuplesort_begin_heap(sp->desc, nkeys, att, op, coll, nulls_first, (int) Max(1, bytes / 1024), NULL,
-								  spec->keep > 0 ? TUPLESORT_ALLOWBOUNDED : TUPLESORT_NONE);
-	if (spec->keep > 0)
-		tuplesort_set_bound(sp->ts, (int64) spec->keep);
-	sp->in = MakeSingleTupleTableSlot(sp->desc, &TTSOpsVirtual);
-	sp->out = MakeSingleTupleTableSlot(sp->desc, &TTSOpsMinimalTuple);
-	MemoryContextSwitchTo(old);
-	return sp;
-}
-
-static size_t
+static inline size_t
 long_len(SiftVecType t, const char *cell)
 {
 	SiftStrView sv;
@@ -268,25 +100,273 @@ long_len(SiftVecType t, const char *cell)
 	return sv.len > INLINE_STR ? sv.len : 0;
 }
 
-static Datum
-payload_datum(const SiftWinSpill *sp, uint64 tag, const uint8 *state, const char *const *cell)
+static inline void
+encode_i128_be(const char *cell, uint8 be[16])
 {
-	size_t		len = sizeof(tag);
-	bytea	   *b;
-	char	   *p;
+	SiftI128	v;
 
+	memcpy(&v, cell, sizeof(v));
+	for (int i = 0; i < 8; i++)
+	{
+		be[i] = (uint8) (((uint64) v.hi ^ (UINT64CONST(1) << 63)) >> (56 - 8 * i));
+		be[8 + i] = (uint8) (((uint64) v.lo) >> (56 - 8 * i));
+	}
+}
+
+static int
+win_spill_cmp(const uint8 *a, uint32 alen, uint64 ak0,
+			  const uint8 *b, uint32 blen, uint64 bk0, void *arg)
+{
+	const SiftWinSpill *sp = arg;
+	const uint8 *pa = a + sizeof(uint32) + sizeof(int64);
+	const uint8 *pb = b + sizeof(uint32) + sizeof(int64);
+	int64		sa,
+				sb;
+
+	(void) alen;
+	(void) blen;
+	(void) ak0;
+	(void) bk0;
+	for (int k = 0; k < sp->spec.n_ord; k++)
+	{
+		const SiftWinPsKey *key = &sp->spec.ord[k];
+		const KeyKind kind = ord_kind(sp, k);
+		int16		ca,
+					cb;
+
+		memcpy(&ca, pa, sizeof(ca));
+		pa += sizeof(ca);
+		memcpy(&cb, pb, sizeof(cb));
+		pb += sizeof(cb);
+		if (ca != cb)
+			return ca < cb ? -1 : 1;
+		if (kind == KEY_INT8)
+		{
+			int64		va,
+						vb;
+
+			memcpy(&va, pa, sizeof(va));
+			pa += sizeof(va);
+			memcpy(&vb, pb, sizeof(vb));
+			pb += sizeof(vb);
+			if (ca == value_code(key) && va != vb)
+				return (va < vb) != key->desc ? -1 : 1;
+		}
+		else if (kind == KEY_FLOAT8)
+		{
+			double		va,
+						vb;
+
+			memcpy(&va, pa, sizeof(va));
+			pa += sizeof(va);
+			memcpy(&vb, pb, sizeof(vb));
+			pb += sizeof(vb);
+			if (ca == value_code(key))
+			{
+				const bool	an = isnan(va),
+							bn = isnan(vb);
+				int			c = 0;
+
+				if (an || bn)
+					c = an == bn ? 0 : (an ? 1 : -1);
+				else if (va < vb)
+					c = -1;
+				else if (va > vb)
+					c = 1;
+				if (c != 0)
+					return key->desc ? -c : c;
+			}
+		}
+		else
+		{
+			uint32		la,
+						lb;
+			int			c;
+
+			memcpy(&la, pa, sizeof(la));
+			pa += sizeof(la);
+			memcpy(&lb, pb, sizeof(lb));
+			pb += sizeof(lb);
+			if (ca == value_code(key))
+			{
+				uint32		m = Min(la, lb);
+
+				c = m > 0 ? memcmp(pa, pb, m) : 0;
+				if (c == 0 && la != lb)
+					c = la < lb ? -1 : 1;
+				if (c != 0)
+					return (c < 0) != key->desc ? -1 : 1;
+			}
+			pa += la;
+			pb += lb;
+		}
+	}
+	memcpy(&sa, a + sizeof(uint32), sizeof(sa));
+	memcpy(&sb, b + sizeof(uint32), sizeof(sb));
+	return sa < sb ? -1 : (sa > sb ? 1 : 0);
+}
+
+SiftWinSpill *
+sift_win_spill_begin(MemoryContext parent, const SiftWinPsSpec *spec, uint64 bytes)
+{
+	MemoryContext cx = sift_mem_allocset_create(parent, "sift window spill");
+	MemoryContext old = MemoryContextSwitchTo(cx);
+	SiftWinSpill *sp = palloc0(sizeof(SiftWinSpill));
+
+	sp->cx = cx;
+	sp->spec = *spec;
+	for (int c = 0; c < spec->ncols; c++)
+		sp->esz[c] = sift_win_ps_elem_size(spec->type[c]);
+	sp->bs = sift_bsort_begin_raw(cx, bytes, spec->keep > 0 ? (int64) spec->keep : -1,
+								  false, true, win_spill_cmp, sp);
+	MemoryContextSwitchTo(old);
+	return sp;
+}
+
+static void
+ensure_row_buf(SiftWinSpill *sp, size_t need)
+{
+	if (need <= sp->row_cap)
+		return;
+	sp->row_cap = Max(need, 1024);
+	/* check-memory: allow single window spill encode buffer bounded by row width */
+	sp->row_buf = sp->row_buf ? repalloc_huge(sp->row_buf, sp->row_cap)
+		: MemoryContextAllocHuge(sp->cx, sp->row_cap);
+}
+
+void
+sift_win_spill_put(SiftWinSpill *sp, uint64 tag, const uint8 *state, const char *const *cell)
+{
+	const int	n = sp->spec.n_ord;
+	size_t		key_bytes = sizeof(uint32) + sizeof(int64);
+	size_t		pay_bytes = sizeof(tag);
+	uint8	   *p;
+	uint32		payload_off;
+	int64		seq = sp->seq++;
+
+	CHECK_FOR_INTERRUPTS();
+	for (int k = 0; k < n; k++)
+	{
+		const SiftWinPsKey *key = &sp->spec.ord[k];
+		const KeyKind kind = ord_kind(sp, k);
+		const uint8 st = state[key->slot];
+
+		key_bytes += sizeof(int16);
+		if (kind == KEY_INT8)
+			key_bytes += sizeof(int64);
+		else if (kind == KEY_FLOAT8)
+			key_bytes += sizeof(double);
+		else
+		{
+			uint32		blen = 0;
+
+			if (st == SIFT_CELL_STATE_VALUE)
+			{
+				if (sp->spec.type[key->slot] == SVEC_NUM128)
+					blen = 16;
+				else if (sp->spec.type[key->slot] == SVEC_STRVIEW)
+				{
+					SiftStrView sv;
+
+					memcpy(&sv, cell[key->slot], sizeof(sv));
+					blen = sv.len;
+				}
+			}
+			key_bytes += sizeof(uint32) + blen;
+		}
+	}
 	for (int c = 0; c < sp->spec.ncols; c++)
-		len += 1 + (state[c] == SIFT_CELL_STATE_VALUE ? sp->esz[c] + long_len(sp->spec.type[c], cell[c]) : 0);
-	b = palloc(sift_alloc_grow(0, VARHDRSZ + len, "a row of a window that spills"));
-	SET_VARSIZE(b, VARHDRSZ + len);
-	p = VARDATA(b);
+		pay_bytes += 1 + (state[c] == SIFT_CELL_STATE_VALUE ? sp->esz[c] + long_len(sp->spec.type[c], cell[c]) : 0);
+
+	ensure_row_buf(sp, sift_alloc_grow(0, key_bytes + pay_bytes, "a row of a window that spills"));
+	payload_off = (uint32) key_bytes;
+	p = sp->row_buf;
+	memcpy(p, &payload_off, sizeof(payload_off));
+	p += sizeof(payload_off);
+	memcpy(p, &seq, sizeof(seq));
+	p += sizeof(seq);
+
+	for (int k = 0; k < n; k++)
+	{
+		const SiftWinPsKey *key = &sp->spec.ord[k];
+		const KeyKind kind = ord_kind(sp, k);
+		const uint8 st = state[key->slot];
+		int16		sc = state_code(key, st);
+
+		memcpy(p, &sc, sizeof(sc));
+		p += sizeof(sc);
+		if (kind == KEY_INT8)
+		{
+			int64		v = 0;
+
+			if (st == SIFT_CELL_STATE_VALUE)
+			{
+				if (sp->spec.type[key->slot] == SVEC_I32)
+				{
+					int32		v32;
+
+					memcpy(&v32, cell[key->slot], sizeof(v32));
+					v = v32;
+				}
+				else
+					memcpy(&v, cell[key->slot], sizeof(v));
+			}
+			memcpy(p, &v, sizeof(v));
+			p += sizeof(v);
+		}
+		else if (kind == KEY_FLOAT8)
+		{
+			double		v = 0.0;
+
+			if (st == SIFT_CELL_STATE_VALUE)
+				memcpy(&v, cell[key->slot], sizeof(v));
+			memcpy(p, &v, sizeof(v));
+			p += sizeof(v);
+		}
+		else
+		{
+			uint32		blen = 0;
+
+			if (st == SIFT_CELL_STATE_VALUE)
+			{
+				if (sp->spec.type[key->slot] == SVEC_NUM128)
+				{
+					uint8		be[16];
+
+					blen = 16;
+					encode_i128_be(cell[key->slot], be);
+					memcpy(p, &blen, sizeof(blen));
+					p += sizeof(blen);
+					memcpy(p, be, 16);
+					p += 16;
+					continue;
+				}
+				if (sp->spec.type[key->slot] == SVEC_STRVIEW)
+				{
+					SiftStrView sv;
+
+					memcpy(&sv, cell[key->slot], sizeof(sv));
+					blen = sv.len;
+					memcpy(p, &blen, sizeof(blen));
+					p += sizeof(blen);
+					if (blen > 0)
+						memcpy(p, str_bytes(&sv), blen);
+					p += blen;
+					continue;
+				}
+			}
+			memcpy(p, &blen, sizeof(blen));
+			p += sizeof(blen);
+		}
+	}
+
 	memcpy(p, &tag, sizeof(tag));
 	p += sizeof(tag);
 	for (int c = 0; c < sp->spec.ncols; c++)
 	{
 		const size_t extra = state[c] == SIFT_CELL_STATE_VALUE ? long_len(sp->spec.type[c], cell[c]) : 0;
 
-		*p++ = (char) state[c];
+		*p++ = state[c];
 		if (state[c] != SIFT_CELL_STATE_VALUE)
 			continue;
 		memcpy(p, cell[c], sp->esz[c]);
@@ -300,51 +380,26 @@ payload_datum(const SiftWinSpill *sp, uint64 tag, const uint8 *state, const char
 			p += extra;
 		}
 	}
-	return PointerGetDatum(b);
-}
-
-void
-sift_win_spill_put(SiftWinSpill *sp, uint64 tag, const uint8 *state, const char *const *cell)
-{
-	const int	n = sp->spec.n_ord;
-	MemoryContext old = MemoryContextSwitchTo(sp->row_cx);
-
-	CHECK_FOR_INTERRUPTS();
-	ExecClearTuple(sp->in);
-	for (int k = 0; k < n; k++)
-	{
-		const SiftWinPsKey *key = &sp->spec.ord[k];
-		const uint8	st = state[key->slot];
-
-		sp->in->tts_values[2 * k] = Int16GetDatum(state_code(key, st));
-		sp->in->tts_values[2 * k + 1] = st == SIFT_CELL_STATE_VALUE ? key_datum(sp->spec.type[key->slot], cell[key->slot]) : empty_key(ord_kind(sp, k));
-	}
-	sp->in->tts_values[2 * n] = Int64GetDatum(sp->seq++);
-	sp->in->tts_values[2 * n + 1] = payload_datum(sp, tag, state, cell);
-	memset(sp->in->tts_isnull, 0, sizeof(bool) * (2 * n + 2));
-	ExecStoreVirtualTuple(sp->in);
-	tuplesort_puttupleslot(sp->ts, sp->in);
-	MemoryContextSwitchTo(old);
-	MemoryContextReset(sp->row_cx);
+	sift_bsort_put_raw(sp->bs, 0, sp->row_buf, (uint32) (p - sp->row_buf));
 }
 
 void
 sift_win_spill_sort(SiftWinSpill *sp)
 {
-	tuplesort_performsort(sp->ts);
+	sift_bsort_finish(sp->bs);
 }
 
 static void
-decode_row(const SiftWinSpill *sp, const bytea *payload, uint16 i, SiftWinSpillOut *out)
+decode_row(const SiftWinSpill *sp, const uint8 *payload, uint16 i, SiftWinSpillOut *out)
 {
-	const char *p = VARDATA_ANY(payload);
+	const uint8 *p = payload;
 
 	memcpy(&out->tag[i], p, sizeof(uint64));
 	p += sizeof(uint64);
 	for (int c = 0; c < sp->spec.ncols; c++)
 	{
 		char	   *cell = out->col[c] + (size_t) i * sp->esz[c];
-		const uint8	st = (uint8) *p++;
+		const uint8 st = *p++;
 
 		out->state[c][i] = st;
 		memset(cell, 0, sp->esz[c]);
@@ -365,35 +420,83 @@ decode_row(const SiftWinSpill *sp, const bytea *payload, uint16 i, SiftWinSpillO
 }
 
 static void
-count_changes(SiftWinSpill *sp, uint16 i, SiftWinSpillOut *out)
+count_changes(SiftWinSpill *sp, const uint8 *row, uint16 i, SiftWinSpillOut *out)
 {
 	const int	n = sp->spec.n_ord;
-	int16		code[SIFT_WIN_SORT_KEYS];
-	Datum		val[SIFT_WIN_SORT_KEYS];
-	MemoryContext old;
+	const uint8 *p = row + sizeof(uint32) + sizeof(int64);
 
 	for (int k = 0; k < n; k++)
 	{
 		const KeyKind kind = ord_kind(sp, k);
+		int16		sc;
 
-		if (out->peer[k] == NULL)
-			continue;
-		code[k] = DatumGetInt16(sp->out->tts_values[2 * k]);
-		val[k] = sp->out->tts_values[2 * k + 1];
-		if (sp->have_prev && (code[k] != sp->prev_code[k] || (code[k] == value_code(&sp->spec.ord[k]) && !key_same(kind, val[k], sp->prev_val[k]))))
-			sp->changes[k]++;
-		out->peer[k][i] = sp->changes[k];
+		memcpy(&sc, p, sizeof(sc));
+		p += sizeof(sc);
+		if (kind == KEY_INT8)
+		{
+			int64		v;
+
+			memcpy(&v, p, sizeof(v));
+			p += sizeof(v);
+			if (out->peer[k] != NULL)
+			{
+				if (sp->have_prev && (sc != sp->prev_code[k] ||
+									  (sc == value_code(&sp->spec.ord[k]) && v != sp->prev_i64[k])))
+					sp->changes[k]++;
+				out->peer[k][i] = sp->changes[k];
+				sp->prev_code[k] = sc;
+				sp->prev_i64[k] = v;
+			}
+		}
+		else if (kind == KEY_FLOAT8)
+		{
+			double		v;
+
+			memcpy(&v, p, sizeof(v));
+			p += sizeof(v);
+			if (out->peer[k] != NULL)
+			{
+				bool		same = (v == sp->prev_f64[k]) || (isnan(v) && isnan(sp->prev_f64[k]));
+
+				if (sp->have_prev && (sc != sp->prev_code[k] ||
+									  (sc == value_code(&sp->spec.ord[k]) && !same)))
+					sp->changes[k]++;
+				out->peer[k][i] = sp->changes[k];
+				sp->prev_code[k] = sc;
+				sp->prev_f64[k] = v;
+			}
+		}
+		else
+		{
+			uint32		blen;
+
+			memcpy(&blen, p, sizeof(blen));
+			p += sizeof(blen);
+			if (out->peer[k] != NULL)
+			{
+				bool		same = blen == sp->prev_blen[k] && (blen == 0 || memcmp(p, sp->prev_bytes[k], blen) == 0);
+
+				if (sp->have_prev && (sc != sp->prev_code[k] ||
+									  (sc == value_code(&sp->spec.ord[k]) && !same)))
+					sp->changes[k]++;
+				out->peer[k][i] = sp->changes[k];
+				sp->prev_code[k] = sc;
+				if (blen > sp->prev_bcap[k])
+				{
+					uint32		ncap = Max(blen, 64);
+
+					/* check-memory: allow single previous-key compare buffer bounded by key length */
+					sp->prev_bytes[k] = sp->prev_bytes[k] ? repalloc_huge(sp->prev_bytes[k], ncap)
+						: MemoryContextAllocHuge(sp->cx, ncap);
+					sp->prev_bcap[k] = ncap;
+				}
+				if (blen > 0)
+					memcpy(sp->prev_bytes[k], p, blen);
+				sp->prev_blen[k] = blen;
+			}
+			p += blen;
+		}
 	}
-	MemoryContextReset(sp->prev_cx);
-	old = MemoryContextSwitchTo(sp->prev_cx);
-	for (int k = 0; k < n; k++)
-	{
-		if (out->peer[k] == NULL)
-			continue;
-		sp->prev_code[k] = code[k];
-		sp->prev_val[k] = ord_kind(sp, k) == KEY_BYTEA ? datumCopy(val[k], false, -1) : val[k];
-	}
-	MemoryContextSwitchTo(old);
 	sp->have_prev = true;
 }
 
@@ -401,12 +504,16 @@ uint16
 sift_win_spill_read(SiftWinSpill *sp, uint16 m, SiftWinSpillOut *out)
 {
 	uint16		i = 0;
+	const uint8 *row;
+	uint32		rlen;
 
-	while (i < m && tuplesort_gettupleslot(sp->ts, true, false, sp->out, NULL))
+	while (i < m && sift_bsort_next_raw(sp->bs, &row, &rlen))
 	{
-		slot_getallattrs(sp->out);
-		count_changes(sp, i, out);
-		decode_row(sp, DatumGetByteaPP(sp->out->tts_values[2 * sp->spec.n_ord + 1]), i, out);
+		uint32		payload_off;
+
+		memcpy(&payload_off, row, sizeof(payload_off));
+		count_changes(sp, row, i, out);
+		decode_row(sp, row + payload_off, i, out);
 		i++;
 	}
 	return i;
@@ -415,8 +522,6 @@ sift_win_spill_read(SiftWinSpill *sp, uint16 m, SiftWinSpillOut *out)
 void
 sift_win_spill_end(SiftWinSpill *sp)
 {
-	ExecDropSingleTupleTableSlot(sp->in);
-	ExecDropSingleTupleTableSlot(sp->out);
-	tuplesort_end(sp->ts);
+	sift_bsort_end(sp->bs);
 	MemoryContextDelete(sp->cx);
 }

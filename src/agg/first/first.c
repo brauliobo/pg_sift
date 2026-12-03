@@ -13,10 +13,10 @@
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
 #include "utils/sortsupport.h"
-#include "utils/tuplesort.h"
 #include "utils/tuplestore.h"
 
 #include "agg/first/first.h"
+#include "agg/order/bsort.h"
 #include "core/compat.h"
 #include "core/errctx.h"
 #include "core/memtrack.h"
@@ -43,7 +43,7 @@ typedef struct FirstPass
 	int			level;
 	bool		full;
 	Tuplestorestate *part[FIRST_PARTS];
-	Tuplesortstate *sort;		/* the rows of a pass of the last level, by key, order and arrival (seq) */
+	SiftBlockSort *sort;		/* the rows of a pass of the last level, by key, order and arrival (seq) */
 	int64		seq;
 	MinimalTuple last;			/* the row of the last group the sort gave */
 } FirstPass;
@@ -114,7 +114,7 @@ sift_agg_first_new(MemoryContext cx, TupleDesc tupdesc, const SiftAggFirstKeys *
 }
 
 /* the sort of a pass of the last level: the key, the order, then the seq of the row, so that of rows that tie the first one offered comes first */
-static Tuplesortstate *
+static SiftBlockSort *
 sort_new(const SiftAggFirst *f)
 {
 	const SiftAggFirstKeys *k = &f->k;
@@ -142,7 +142,7 @@ sort_new(const SiftAggFirst *f)
 	op[n - 1] = Int8LessOperator;
 	coll[n - 1] = InvalidOid;
 	nf[n - 1] = false;
-	return tuplesort_begin_heap(f->sdesc, n, att, op, coll, nf, (int) Max(f->budget / 1024, 64), NULL, TUPLESORT_NONE);
+	return sift_bsort_begin_tuple(CurrentMemoryContext, f->sdesc, n, att, op, coll, nf, f->budget, -1, false);
 }
 
 static FirstPass *
@@ -271,7 +271,7 @@ sort_offer(SiftAggFirst *f, FirstPass *p, TupleTableSlot *slot)
 	f->sput->tts_values[natts] = Int64GetDatum(p->seq++);
 	f->sput->tts_isnull[natts] = false;
 	ExecStoreVirtualTuple(f->sput);
-	tuplesort_puttupleslot(p->sort, f->sput);
+	sift_bsort_put_slot(p->sort, f->sput);
 }
 
 static void
@@ -362,7 +362,7 @@ static void
 pass_free(FirstPass *p)
 {
 	if (p->sort != NULL)
-		tuplesort_end(p->sort);
+		sift_bsort_end(p->sort);
 	MemoryContextDelete(p->cx);
 	pfree(p);
 }
@@ -375,10 +375,10 @@ sort_next(SiftAggFirst *f, FirstPass *p, TupleTableSlot *slot)
 	MemoryContext old;
 
 	if (p->emit_at++ == 0)
-		tuplesort_performsort(p->sort);
+		sift_bsort_finish(p->sort);
 	for (;;)
 	{
-		if (!tuplesort_gettupleslot(p->sort, true, false, f->sget, NULL))
+		if (!sift_bsort_get_slot(p->sort, true, f->sget))
 			return false;
 		CHECK_FOR_INTERRUPTS();
 		old = MemoryContextSwitchTo(f->row_cx);

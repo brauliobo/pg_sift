@@ -290,6 +290,17 @@ local_make(ParEnv *e, const SiftAggSpec *spec, bool whole)
 	l->env = e;
 	l->cx = sift_mem_allocset_create(e->cx, "sift agg parallel state");
 	l->g = sift_agg_group_new(spec, l->cx, e->desc);
+	if (!whole)
+	{
+		const uint64 worker_budget = sift_agg_par_share(e->hdr);
+
+		l->g->budget = worker_budget;
+		if (l->g->dist_budget > worker_budget / 2)
+			l->g->dist_budget = worker_budget / 2;
+		if (l->g->gen != NULL)
+			l->g->gen->limit = worker_budget;
+		group_mem_begin(l->g);
+	}
 	MemoryContextSwitchTo(l->cx);
 	if (l->g->gkeys != NULL)
 		sift_hbytes_init(&l->keys, l->cx);

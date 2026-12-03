@@ -26,6 +26,7 @@
 #include "storage/ipc.h"
 #include "utils/wait_event.h"
 
+#include "core/par/budget.h"
 #include "core/par/morsel.h"
 #include "agg/par/radix.h"
 #include "agg/acc.h"
@@ -35,11 +36,11 @@
 #define SIFT_PAR_TWO_STAGE_MERGE_RATIO	0.05		/* est_groups * workers at most this share of the rows: the merge is not the scan's tail */
 #define SIFT_PAR_MIN_GRANULES_PER_W	2U
 #define SIFT_PAR_RADIX_PARTS		64U
-#define SIFT_PAR_RADIX_PARTS_WIDE	128U			/* from SIFT_PAR_WIDE_WORKERS workers */
-#define SIFT_PAR_WIDE_WORKERS		16
+#define SIFT_PAR_RADIX_PARTS_WIDE	256U			/* 256 buckets from SIFT_PAR_WIDE_WORKERS workers */
+#define SIFT_PAR_WIDE_WORKERS		4
 #define SIFT_PAR_LOCAL_GROUPS		65536U			/* the slots the coordinator of the partitions is told for a local table (agg/par/radix.h): a participant of this node makes its own */
 #define SIFT_PAR_LOCAL_BYTES		((uint64) 32 << 20)	/* the table of a participant: it is handed over at this many bytes, or at its share of the hash memory when that is less; the groups of a query that fit it are exported once, at the end of the scan */
-#define SIFT_PAR_MIN_SHARE_BYTES	((uint64) 256 << 10)	/* the least a participant folds before it hands over, whatever the hash memory */
+#define SIFT_PAR_MIN_SHARE_BYTES	((uint64) 64 << 10)	/* floor per active worker under tight work_mem */
 #define SIFT_PAR_MAX_DIST			PG_UINT16_MAX
 #define SIFT_PAR_DIST_FLAT_SHARE	0.3			/* the share of the rows whose values a participant of a query of no keys hands over: it dedups them first */
 
@@ -266,6 +267,7 @@ typedef struct SiftAggParDsmHdr
 	pg_atomic_uint32 final_emitter pg_attribute_aligned(PG_CACHE_LINE_SIZE);	/* the one that emits the single row (distinct) */
 	pg_atomic_uint32 escalated pg_attribute_aligned(PG_CACHE_LINE_SIZE);	/* the two-stage run turned into a radix one */
 	SiftParPartialRing ring;
+	SiftParMemBudget mem_budget;		/* query-global shared memory budget (budget / active_workers) */
 } pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftAggParDsmHdr;
 
 /* What the block holds, for its size and its offsets */
@@ -284,6 +286,7 @@ typedef struct SiftAggParShape
 	uint32		radix_nparts;
 	uint32		plain_slot_bytes;
 	Size		lookup_bytes;
+	uint64		mem_budget;			/* query-global memory budget (0: default 4 MiB for unit tests) */
 } SiftAggParShape;
 
 extern uint32 sift_agg_par_chunks(SiftAggParStrategy strategy, double expected_bytes);

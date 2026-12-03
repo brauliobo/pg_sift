@@ -14,9 +14,9 @@
 #include "utils/rel.h"
 #include "utils/syscache.h"
 #include "utils/lsyscache.h"
-#include "utils/tuplesort.h"
 
 #include "agg/group/order.h"
+#include "agg/order/bsort.h"
 #include "agg/scan_src.h"
 #include "agg/sweep.h"
 #include "core/compat.h"
@@ -30,7 +30,7 @@ struct SiftAggOrder
 	SiftAggSweep *sweep;			/* the groups come as the bands of a sweep, each sorted by itself (NULL: one sort of them all) */
 	uint32		batches;		/* the bands sorted */
 	uint64		spills;			/* the spills of their group tables */
-	Tuplesortstate *sort;
+	SiftBlockSort *sort;
 	TupleTableSlot *in;			/* the node's tuple and the expressions of the keys, as the sort takes it */
 	TupleTableSlot *out;		/* ... and as it gives it back */
 	int			natts;			/* the columns of the node's tuple */
@@ -85,7 +85,7 @@ sort_begin(SiftAggOrder *o, const SiftAggSpec *spec, TupleDesc desc)
 		coll[i] = spec->ord[i].collid;
 		nulls_first[i] = spec->ord[i].nulls_first;
 	}
-	o->sort = tuplesort_begin_heap(desc, spec->nord, att, op, coll, nulls_first, work_mem, NULL, TUPLESORT_NONE);
+	o->sort = sift_bsort_begin_tuple(o->cx, desc, spec->nord, att, op, coll, nulls_first, (uint64) work_mem * 1024, -1, false);
 }
 
 /* The node's tuple in slot, and the expressions of the keys on it, into the sort */
@@ -106,7 +106,7 @@ sort_put(SiftAggOrder *o, const SiftAggSpec *spec, const TupleTableSlot *slot)
 			in->tts_values[a] = ExecEvalExpr(o->expr[i], o->econtext, &in->tts_isnull[a]);
 			a++;
 		}
-	tuplesort_puttupleslot(o->sort, in);
+	sift_bsort_put_slot(o->sort, in);
 	ResetExprContext(o->econtext);
 	o->groups++;
 }
@@ -128,7 +128,7 @@ sort_groups(SiftAggOrder *o, TupleTableSlot *slot, SiftAggGroupNext next, void *
 	}
 	MemoryContextSwitchTo(o->cx);
 	MemoryContextDelete(row);
-	tuplesort_performsort(o->sort);
+	sift_bsort_finish(o->sort);
 	MemoryContextSwitchTo(old);
 }
 
@@ -169,7 +169,7 @@ next_band(SiftAggOrder *o, TupleTableSlot *slot)
 	if (g == NULL)
 		return false;
 	if (o->sort != NULL)
-		tuplesort_end(o->sort);
+		sift_bsort_end(o->sort);
 	sort_groups(o, slot, band_next, g);
 	sift_agg_sweep_done(o->sweep, g);
 	o->batches++;
@@ -180,7 +180,7 @@ next_band(SiftAggOrder *o, TupleTableSlot *slot)
 bool
 sift_agg_order_next(SiftAggOrder *o, TupleTableSlot *slot)
 {
-	while (o->sort == NULL || !tuplesort_gettupleslot(o->sort, true, false, o->out, NULL))
+	while (o->sort == NULL || !sift_bsort_get_slot(o->sort, true, o->out))
 		if (o->sweep == NULL || !next_band(o, slot))
 			return false;
 	slot_getsomeattrs(o->out, o->natts);
@@ -193,7 +193,7 @@ void
 sift_agg_order_end(SiftAggOrder *o)
 {
 	if (o->sort != NULL)
-		tuplesort_end(o->sort);
+		sift_bsort_end(o->sort);
 	if (o->sweep != NULL)
 		sift_agg_sweep_end(o->sweep);
 	ExecDropSingleTupleTableSlot(o->in);

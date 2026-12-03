@@ -22,7 +22,7 @@ struct SiftParWinSpill
 	int			arg_col[SIFT_WIN_MAX_FUNCS];
 	SiftVecType type[SIFT_AGG_MAX_COLS];
 	SiftWinSpillOut out;
-	uint8		state[SIFT_AGG_MAX_COLS][SIFT_VEC_LEN];
+	uint8	   *state[SIFT_AGG_MAX_COLS];
 	int64		peer[SIFT_WIN_MAX_KEYS][SIFT_VEC_LEN];
 	char	   *buf[SIFT_AGG_MAX_COLS];
 	uint64		valid[SIFT_AGG_MAX_COLS][SIFT_VEC_WORDS];
@@ -68,7 +68,10 @@ sift_par_win_spill_open(MemoryContext cx, const SiftParWinSpec *ws, const int *a
 	ps.ncols = s->ncols;
 	memcpy(ps.type, s->type, sizeof(ps.type));
 	for (int c = 0; c < s->ncols; c++)
+	{
 		s->buf[c] = MemoryContextAllocAligned(s->cx, sift_win_ps_elem_size(s->type[c]) * SIFT_VEC_LEN + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
+		s->state[c] = MemoryContextAllocZero(s->cx, SIFT_VEC_LEN);
+	}
 	s->out = (SiftWinSpillOut) {.cx = s->bcx,.tag = s->tag};
 	for (int c = 0; c < s->ncols; c++)
 	{

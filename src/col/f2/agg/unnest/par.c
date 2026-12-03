@@ -44,6 +44,17 @@ typedef struct UnCursor
 	bool		hit;
 } UnCursor;
 
+typedef struct UnDictSnap
+{
+	uint32		refcnt;
+	const SiftGranuleDict *src_dict;
+	const char *src_bytes;
+	uint32		src_n;
+	SiftGranuleDict dict;
+	uint32	   *off;
+	char	   *bytes;
+} UnDictSnap;
+
 typedef struct UnPar
 {
 	const SiftAggUnnestSrc *src;
@@ -62,6 +73,7 @@ typedef struct UnPar
 	SiftVecType type[SIFT_UN_COLS_MAX + SIFT_UN_ELEMS_MAX];
 	uint32		nslots;
 	UnParSlot **slot;
+	UnDictSnap *cur_snap[SIFT_UN_ELEMS_MAX];
 	uint32	   *seq;			/* the batch of each slot */
 	uint32		nbatch;			/* the batches read, the ones the leader folded itself too */
 	UnCursor	cursor;
@@ -70,6 +82,46 @@ typedef struct UnPar
 	size_t		state_bytes;	/* the state arena and the stream of groups of each thread */
 	size_t		sink_bytes;
 } UnPar;
+
+static void
+snap_unref(UnDictSnap *s)
+{
+	if (s == NULL || --s->refcnt > 0)
+		return;
+	if (s->off != NULL)
+		pfree(s->off);
+	if (s->bytes != NULL)
+		pfree(s->bytes);
+	pfree(s);
+}
+
+static UnDictSnap *
+snap_acquire(UnPar *r, int c, const SiftGranuleDict *src)
+{
+	UnDictSnap *s = r->cur_snap[c];
+	size_t		nbytes;
+
+	if (s != NULL && s->src_dict == src && s->src_bytes == src->bytes && s->src_n == src->n)
+	{
+		s->refcnt++;
+		return s;
+	}
+	snap_unref(s);
+	s = MemoryContextAllocZero(r->cx, sizeof(UnDictSnap));
+	s->refcnt = 2;				/* 1 for r->cur_snap[c], 1 for caller slot */
+	s->src_dict = src;
+	s->src_bytes = src->bytes;
+	s->src_n = src->n;
+	s->off = MemoryContextAlloc(r->cx, (size_t) (src->n + 1) * sizeof(uint32));
+	memcpy(s->off, src->off, (size_t) (src->n + 1) * sizeof(uint32));
+	nbytes = src->off[src->n];
+	s->bytes = MemoryContextAlloc(r->cx, Max(nbytes, (size_t) 1));
+	if (nbytes > 0)
+		memcpy(s->bytes, src->bytes, nbytes);
+	s->dict = (SiftGranuleDict) {.n = src->n,.off = s->off,.bytes = s->bytes};
+	r->cur_snap[c] = s;
+	return s;
+}
 
 /* ---- the slots ---- */
 
@@ -147,47 +199,34 @@ own_strings(UnStrings *dst, SiftVec *v, uint32 n, const uint64 *mask)
 }
 
 static void
-fill_dict_elem_strings(UnStrings *dst, const SiftF2ElemStream *es, int c, uint32 first, uint32 nelems, SiftStrView *out, uint64 *valid)
+slot_materialize_dict_elems(UnParSlot *sl)
 {
-	const SiftGranuleDict *dict = es->child_dict[c];
-	const uint32 *codes = (const uint32 *) es->child_data[c];
-	SiftStrView *dsv = palloc_aligned(Max(dict->n, 1) * sizeof(SiftStrView), SIFT_VEC_ALIGN, 0);
-	uint8	   *copied = palloc0(Max(dict->n, 1));
-
-	for (uint32 i = 0; i < nelems; i++)
+	for (int c = 0; c < sl->base.nel; c++)
 	{
-		const uint32 e = first + i;
-		uint32		code;
+		SiftVec    *v = &sl->base.elem[c];
+		const SiftGranuleDict *d = v->dict;
+		const uint32 *codes;
+		SiftStrView *out;
 
-		if (!bit_at(es->child_valid[c], e))
+		if (v->type != SVEC_DICT32 || d == NULL)
 			continue;
-		valid[i >> 6] |= UINT64CONST(1) << (i & 63);
-		code = codes[e];
-		if (!copied[code])
+		codes = (const uint32 *) v->data;
+		out = (SiftStrView *) sl->base.edata[c];
+		/* Reverse sweep converts in-place from 4-byte uint32 codes to 16-byte SiftStrView pointing into stable snap->bytes. */
+		for (uint32 i = sl->base.nelems; i-- > 0;)
 		{
-			const uint32 len = dict->off[code + 1] - dict->off[code];
-			const char *p = dict->bytes + dict->off[code];
-
-			if (len > INLINE_BYTES)
-			{
-				if (len > dst->left)
-				{
-					dst->left = Max(len, STRING_BLOCK);
-					dst->at = MemoryContextAlloc(dst->cx, dst->left);
-				}
-				memcpy(dst->at, p, len);
-				dsv[code] = sift_vstr_make(dst->at, len);
-				dst->at += len;
-				dst->left -= len;
-			}
+			if (!bit_at(v->valid, i))
+				out[i] = (SiftStrView) {0};
 			else
-				dsv[code] = sift_vstr_make(p, len);
-			copied[code] = 1;
+			{
+				const uint32 code = codes[i];
+
+				out[i] = sift_vstr_make(d->bytes + d->off[code], d->off[code + 1] - d->off[code]);
+			}
 		}
-		out[i] = dsv[code];
+		v->type = SVEC_STRVIEW;
+		v->dict = NULL;
 	}
-	pfree(copied);
-	pfree(dsv);
 }
 
 static bool
@@ -206,18 +245,7 @@ element_bytes(const UnPar *r, const SiftF2ElemStream *es, uint32 elem)
 		const int	c = __builtin_ctzll(bits);
 
 		if (es->child_type[c] == SVEC_DICT32 && es->child_dict[c] != NULL)
-		{
-			if (bit_at(es->child_valid[c], elem))
-			{
-				const uint32 code = ((const uint32 *) es->child_data[c])[elem];
-				const SiftGranuleDict *d = es->child_dict[c];
-				const uint32 len = d->off[code + 1] - d->off[code];
-
-				if (len > INLINE_BYTES)
-					bytes += len;
-			}
-		}
-		else
+			continue;
 		{
 			const SiftVec v = {.type = r->type[r->ncols + c],.data = (void *) es->child_data[c],.valid = (uint64 *) es->child_valid[c]};
 
@@ -346,13 +374,19 @@ slot_fill(UnPar *r, UnParSlot *sl, const UnCursor *cur, const UnChunk *chunk)
 			continue;
 		if (es->child_type[c] == SVEC_DICT32 && es->child_dict[c] != NULL && type == SVEC_STRVIEW)
 		{
-			memset(sl->base.evalid[c], 0, ((nelems + 63) / 64 + 1) * sizeof(uint64));
+			UnDictSnap *snap = snap_acquire(r, c, es->child_dict[c]);
+
+			snap_unref(sl->ed_snap[c]);
+			sl->ed_snap[c] = snap;
 			if (nelems > 0)
-				fill_dict_elem_strings(&strings, es, c, first, nelems, (SiftStrView *) sl->base.edata[c], sl->base.evalid[c]);
-			sl->base.elem[c] = (SiftVec) {.data = sl->base.edata[c],.valid = sl->base.evalid[c],.dense = true,.type = type};
+				memcpy(sl->base.edata[c], (const uint32 *) es->child_data[c] + first, (size_t) nelems * sizeof(uint32));
+			copy_valid(sl->base.evalid[c], &(SiftVec) {.valid = (uint64 *) es->child_valid[c]}, first, nelems);
+			sl->base.elem[c] = (SiftVec) {.data = sl->base.edata[c],.valid = sl->base.evalid[c],.dense = true,.type = SVEC_DICT32,.dict = &snap->dict};
 		}
 		else
 		{
+			snap_unref(sl->ed_snap[c]);
+			sl->ed_snap[c] = NULL;
 			if (nelems > 0)
 				memcpy(sl->base.edata[c], (const char *) es->child_data[c] + first * ew, nelems * ew);
 			copy_valid(sl->base.evalid[c], &(SiftVec) {.valid = (uint64 *) es->child_valid[c]}, first, nelems);
@@ -446,6 +480,14 @@ op_feed(void *vr, uint32 item)
 static void
 op_release(void *vr, uint32 item)
 {
+	UnPar	   *r = vr;
+	UnParSlot  *sl = r->slot[item % r->nslots];
+
+	for (int c = 0; c < r->nel; c++)
+	{
+		snap_unref(sl->ed_snap[c]);
+		sl->ed_snap[c] = NULL;
+	}
 }
 
 static void
@@ -456,7 +498,10 @@ op_fallback(void *vr, uint32 item)
 
 	mark_folded(r, r->seq[at], false);
 	if (r->src->fold_slot != NULL)
+	{
+		slot_materialize_dict_elems(r->slot[at]);
 		r->src->fold_slot(r->src->arg, r->slot[at]);
+	}
 	else
 		sift_un_slot_pairs(r->src->pairs, &r->slot[at]->base, r->src->left, NULL);
 }
@@ -526,7 +571,10 @@ redo_serial(UnPar *r)
 		{
 			slot_fill(r, slot, &r->cursor, &chunk);
 			if (src->fold_slot != NULL)
+			{
+				slot_materialize_dict_elems(slot);
 				src->fold_slot(src->arg, slot);
+			}
 			else
 				sift_un_slot_pairs(src->pairs, &slot->base, src->left, NULL);
 		}

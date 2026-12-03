@@ -176,10 +176,17 @@ plain_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *const
 			continue;
 		if (group_is_gen(a))
 		{
-			uint32		r;
+			AggGenAgg  *ga = g->gen->agg[j];
 
-			AGG_FOR_EACH_ROW(mk, bs->n_raw, r)
-				agg_gen_fold(g->gen, j, acc, argvec, (uint16) r);
+			if (ga->hll_vec)
+				sift_approx_fold_vec_plain(ga, acc, argvec[ga->col[ga->arg[0].col].vec], mk, bs->n_raw);
+			else
+			{
+				uint32		r;
+
+				AGG_FOR_EACH_ROW(mk, bs->n_raw, r)
+					agg_gen_fold(g->gen, j, acc, argvec, (uint16) r);
+			}
 			continue;
 		}
 		if (a->kind == SAGG_ARG_MAX || a->kind == SAGG_ARG_MIN)

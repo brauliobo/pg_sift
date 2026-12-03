@@ -14,11 +14,13 @@
 #include "col/f2/sink/ext.h"
 
 struct UnRun;
+struct UnDictSnap;
 
 /* One batch of rows with their arrays, immutable from the leader's feed until the release of its slot */
 typedef struct UnParSlot
 {
 	SiftUnSlot	base;
+	struct UnDictSnap *ed_snap[SIFT_UN_ELEMS_MAX];
 	bool		serial_only;
 	bool		has_dict;
 	uint32		dict_n;

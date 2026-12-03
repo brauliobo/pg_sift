@@ -118,7 +118,7 @@ sift_agg_win_order_free(const SiftWindowSpec *w)
 }
 
 bool
-sift_agg_win_func_spec(SiftAggInput *in, const WindowFunc *wf, bool range, SiftAggWindowSpec *s, int f)
+sift_agg_win_func_spec(SiftAggInput *in, const WindowFunc *wf, const SiftWinFrameSpec *fr, SiftAggWindowSpec *s, int f)
 {
 	SiftWinFuncSpec *fs = &s->win.funcs[f];
 	const int	nargs = list_length(wf->args);
@@ -146,7 +146,13 @@ sift_agg_win_func_spec(SiftAggInput *in, const WindowFunc *wf, bool range, SiftA
 			return false;
 	}
 	if (kind >= SWIN_COUNT_STAR)
-		fs->range_frame = range;
+		fs->range_frame = fr->range;
+	if ((kind == SWIN_FIRST_VALUE || kind >= SWIN_COUNT_STAR) && fr->rows_frame)
+	{
+		fs->rows_frame = true;
+		fs->frame_start = fr->frame_start;
+		fs->frame_end = fr->frame_end;
+	}
 	if (kind == SWIN_LAG || kind == SWIN_LEAD)
 	{
 		const Const *off = nargs > 1 ? lsecond(wf->args) : NULL;

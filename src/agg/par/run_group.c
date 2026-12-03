@@ -195,18 +195,40 @@ fill_float_sum(const ParLoad *ld, const ParSrc *src, SiftArena *scratch, const u
 	}
 	PAR_EACH_ROW(ld, r, i)
 	{
-		AggAcc		a = {.n = 1};
+		if (cv->isnull[r])
+		{
+			words[0][i] = 0;
+			words[1][i] = 0;
+			words[2][i] = 0;
+			words[3][i] = 0;
+			continue;
+		}
+		{
+			AggAcc		a = {.n = 1};
 
-		fsum_add(&a, cv->f[r]);
-		words[0][i] = (uint64) a.n;
-		words[1][i] = a.v0;
-		words[2][i] = (uint64) a.v1;
-		words[3][i] = (uint64) a.aux;
+			fsum_add(&a, cv->f[r]);
+			words[0][i] = (uint64) a.n;
+			words[1][i] = a.v0;
+			words[2][i] = (uint64) a.v1;
+			words[3][i] = (uint64) a.aux;
+		}
 	}
 	return true;
 }
 
-/* The keys and the sums of the rows that pass, into the batch */
+static bool
+leaf_handles_null(const ParShape *sh, int leaf_idx)
+{
+	for (int m = 0; m < sh->nsum; m++)
+		if (((sh->gs.float_sums >> m) & 1) && sh->sum_src[m].at == leaf_idx)
+			return true;
+	for (int j = 0; j < sh->nk; j++)
+		if (sift_par_group_is_str(&sh->gs, j) && sh->key_src[j].d == NULL && sh->key_src[j].at == leaf_idx)
+			return true;
+	return false;
+}
+
+/* The keys and the sums of the rows that pass, into the batch (native NULL handling for float8 & string keys) */
 static bool
 group_fill(void *arg, int worker, uint32 lo, uint32 hi, SiftArena *scratch, SiftParGroupBatch *out, SiftErr *err)
 {
@@ -218,8 +240,8 @@ group_fill(void *arg, int worker, uint32 lo, uint32 hi, SiftArena *scratch, Sift
 		return false;
 	if (ld.nact == 0)
 		return true;
-	for (int c = 0; c < sh->nleaves; c++)
-		if (par_has_null(&ld, &ld.cv[c]))
+	for (int c = 0; c < sh->nchk; c++)
+		if (!leaf_handles_null(sh, sh->chk[c]) && par_has_null(&ld, &ld.cv[sh->chk[c]]))
 			return par_serial(err, "a NULL in a column of the aggregate");
 	for (int j = 0; j < sh->nk; j++)
 		if (!fill_key(sh, j, &ld, scratch, out, err))
@@ -237,6 +259,8 @@ group_fill(void *arg, int worker, uint32 lo, uint32 hi, SiftArena *scratch, Sift
 			m += 3;
 			continue;
 		}
+		if (sh->sum_src[m].at >= 0 && par_has_null(&ld, &ld.cv[sh->sum_src[m].at]))
+			return par_serial(err, "a NULL in an integer sum argument");
 		sum = scratch_array(scratch, ld.nact, sizeof(uint64), err);
 		if (sum == NULL)
 			return false;
