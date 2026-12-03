@@ -126,7 +126,7 @@ enum { CUTOFF = 1000 };
 static SiftPartDesc
 cold_part(int slot)
 {
-	SiftPartDesc d = {.level = 2,.flags = SIFT_PART_FLAG_ALL_VISIBLE | (slot == 0 ? SIFT_PART_FLAG_HAS_TIME0 : SIFT_PART_FLAG_HAS_TIME1),
+	SiftPartDesc d = {.level = 2,.flags = SIFT_PART_FLAG_ALL_VISIBLE | SIFT_PART_FLAG_HAS_TIME(slot),
 	.dv_blk = InvalidBlockNumber,.header_blk = 7};
 
 	d.time_min[slot] = 10;
@@ -147,6 +147,10 @@ test_only_cold_settled_parts_are_eligible(void)
 		d = cold_part(slot);
 		d.dv_blk = 3;
 		SIFT_CHECKF(!sift_tier_part_eligible(&d, slot, CUTOFF), "a part with a deletion vector is not eligible on slot %d", slot);
+		d = cold_part(slot);
+		d.time_min[slot] = PG_INT64_MAX;
+		d.time_max[slot] = PG_INT64_MIN;
+		SIFT_CHECKF(!sift_tier_part_eligible(&d, slot, CUTOFF), "a part whose time column is all null is not eligible on slot %d", slot);
 	}
 }
 

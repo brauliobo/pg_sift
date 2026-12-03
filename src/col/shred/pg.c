@@ -250,8 +250,9 @@ walk_value(SiftShred *sh, JsonbValue *v, SiftShredRecheck *rc)
 }
 
 void
-sift_shred_container_rc(SiftShred *sh, JsonbContainer *c, SiftShredRecheck *rc)
+sift_shred_value_rc(SiftShred *sh, Jsonb *jb, SiftShredRecheck *rc)
 {
+	JsonbContainer *c = &jb->root;
 	JsonbValue	v;
 
 	if (JsonContainerIsScalar(c))
@@ -266,21 +267,21 @@ sift_shred_container_rc(SiftShred *sh, JsonbContainer *c, SiftShredRecheck *rc)
 	}
 	v.type = jbvBinary;
 	v.val.binary.data = c;
-	v.val.binary.len = c->header & JB_CMASK;
+	v.val.binary.len = VARSIZE(jb) - VARHDRSZ;
 	walk_value(sh, &v, rc);
 }
 
 void
-sift_shred_container(SiftShred *sh, JsonbContainer *c)
+sift_shred_value(SiftShred *sh, Jsonb *jb)
 {
-	sift_shred_container_rc(sh, c, NULL);
+	sift_shred_value_rc(sh, jb, NULL);
 }
 
 void
 sift_shred_jsonb(SiftShred *sh, Jsonb *jb)
 {
 	sift_shred_begin(sh);
-	sift_shred_container(sh, &jb->root);
+	sift_shred_value(sh, jb);
 	sift_shred_finish(sh);
 }
 

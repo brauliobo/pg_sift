@@ -736,7 +736,7 @@ validity_words(const SiftChunk *c, uint64 *valid)
 {
 	uint32		nwords = (c->nrows + 63) / 64;
 
-	memset(valid, 0, sizeof(uint64) * (nwords + 1));
+	memset(valid, 0, sizeof(uint64) * nwords);
 	memcpy(valid, c->validity, ((size_t) c->nrows + 7) / 8);
 	if (c->nrows & 63)
 		valid[nwords - 1] &= (UINT64CONST(1) << (c->nrows & 63)) - 1;
@@ -755,7 +755,7 @@ dense_live_make(const SiftChunk *c, const uint64 *live, uint64 *dense_live)
 	uint32		nw = (c->nrows + 63) / 64,
 				n = 0,
 				rank = 0;
-	uint64		valid[SIFT_CFILT_WORDS + 1];
+	uint64		valid[SIFT_CFILT_WORDS];
 
 	memset(dense_live, 0, sizeof(uint64) * DENSE_WORDS);
 	if (c->validity == NULL)
@@ -885,7 +885,7 @@ static SiftCfiltResult
 filter_opened(SiftStrMemo *memo, const SiftCfiltPred *cp, const SiftChunk *c, const uint64 *live, uint64 *out_mask)
 {
 	uint64		dense[DENSE_WORDS];
-	uint64		valid[SIFT_CFILT_WORDS + 1];
+	uint64		valid[SIFT_CFILT_WORDS];
 	uint32		nrows = c->nrows;
 	SiftCfiltResult res;
 

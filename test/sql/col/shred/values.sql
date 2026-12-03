@@ -12,6 +12,10 @@ SELECT * FROM sh('{"a":5,"e":"x"}', 'a.b int4, e.f int4');
 SELECT * FROM sh('{"a":[{"b":1}]}', 'a.b int4');
 SELECT * FROM sh('[1,2]', 'a int4');
 SELECT * FROM sh('5', 'a int4');
+SELECT * FROM sh('"a"', 'a int4');
+-- an attribute whose document a leaf cannot hold keeps the whole document (its bytes, not its element count) as the payload
+SELECT * FROM sift._test_shred_payloads('[1, {"x": "yy"}, [2, 3]]', 'doc int4', 'doc');
+SELECT * FROM sift._test_shred_payloads('{"k": [1, 2], "s": "long text value"}', 'doc int4', 'doc');
 SELECT * FROM sh('null', 'a int4');
 SELECT * FROM sh('{}', 'a int4, b[] text, c.* int4');
 

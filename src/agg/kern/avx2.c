@@ -387,14 +387,7 @@ const SiftAggKernels sift_aggkern_avx2 = {
 	AK_OTHER_AVX2(AK_INIT2X)
 	AK_FMV_SLOTS(AK_INIT_FMV)
 	AK_ADDED_SLOTS(AK_INIT2X)
-	.count_gid = ak_g_count_gid,
-	.sum_gid_i32 = ak_g_sum_gid_i32,
-	.sum_gid_i64 = ak_g_sum_gid_i64,
-	.sum_gid_i64_to_i128 = ak_g_sum_gid_i64_to_i128,
-	.sum_gid_i128 = ak_g_sum_gid_i128,
-	.sum_gid_f64_fast = ak_g_sum_gid_f64_fast,
-	.minmax_gid_i64 = ak_g_minmax_gid_i64,
-	.minmax_gid_f64 = ak_g_minmax_gid_f64,
+	AK_GID_INIT
 };
 
 #endif							/* __x86_64__ */

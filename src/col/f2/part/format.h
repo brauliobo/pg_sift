@@ -52,6 +52,9 @@ StaticAssertDecl(sizeof(SiftSecDirEntry) == 24, "SiftSecDirEntry must be 24 byte
 #define SIFT_PART_FLAG_TIME_COLD (UINT32_C(1) << 6)	/* output of the cold side: the rows older than the watermark (late arrivals, history) */
 #define SIFT_PART_FLAG_HAS_TIME0 (UINT32_C(1) << 7)	/* SiftPartDesc.time_min[0] and time_max[0] are valid */
 #define SIFT_PART_FLAG_HAS_TIME1 (UINT32_C(1) << 8)	/* SiftPartDesc.time_min[1] and time_max[1] are valid */
+#define SIFT_PART_FLAG_HAS_TIME(slot) ((slot) == 0 ? SIFT_PART_FLAG_HAS_TIME0 : SIFT_PART_FLAG_HAS_TIME1)
+/* The part has rows in a range of time column slot: one whose time column is all null has the flag and an empty range (time_min > time_max), which a union of ranges ignores */
+#define sift_part_has_time(d, slot) (((d)->flags & SIFT_PART_FLAG_HAS_TIME(slot)) && (d)->time_min[slot] <= (d)->time_max[slot])
 /* Of the descriptor in the manifest only (the header of a part is immutable): sift_part_try_seal sets them without rewriting a page of the part */
 #define SIFT_PART_FLAG_ALL_VISIBLE (UINT32_C(1) << 9)	/* every inserter of the part is frozen or known committed: that it is older than a snapshot says it is there for it */
 #define SIFT_PART_FLAG_DV_SETTLED (UINT32_C(1) << 10)	/* every deleter of the deletion vector is committed (SIFT_DV_FLAG_ALL_SETTLED): its rows are dead for the snapshots past dv_max_xid */

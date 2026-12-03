@@ -359,6 +359,30 @@ check_delta_wrap(void)
 	free(keys);
 }
 
+/* A wrap node whose compressed length is near UINT32_MAX is truncated, not rounded to a length that fits */
+static void
+check_wrap_len_overflow(void)
+{
+	static const uint32 lens[] = {UINT32_MAX, UINT32_MAX - 6, UINT32_MAX - 7};
+
+	for (size_t i = 0; i < lengthof(lens); i++)
+	{
+		int64		keys[ROWS + SIFT_COL_PAD / sizeof(int64)] = {0};
+		StringInfoData out;
+		Blob		b;
+
+		fill(LOWCARD, keys);
+		initStringInfo(&out);
+		encode(&out, SIFT_CC_INT, keys, ROWS, NULL, "for+zstd");
+		SIFT_CHECK((uint8) out.data[24] == SIFT_CCN_WRAP);
+		memcpy(out.data + 32, &lens[i], 4);
+		b = (Blob) {(const uint8 *) out.data, out.len, false};
+		SIFT_CHECK(!pgshim_try(open_damaged, &b));
+		SIFT_CHECKF(strcmp(pgshim_errmsg, "invalid column chunk: node is truncated") == 0, "len %u: %s", lens[i], pgshim_errmsg);
+		pfree(out.data);
+	}
+}
+
 int
 main(void)
 {
@@ -369,5 +393,6 @@ main(void)
 	check_policy();
 	check_damage();
 	check_delta_wrap();
+	check_wrap_len_overflow();
 	return sift_check_summary();
 }

@@ -4,6 +4,7 @@
  *   - read_str_dict clamps its initial guess to MaxAllocSize and uses huge allocs past 256 MiB
  *   - sift_part_read_section uses MemoryContextAllocHuge for > 1 GiB sections
  *   - sift_granule_assemble handles >= 1 GiB single-row granules without StringInfo failure
+ *   - sift_part_read_nonnull_rows reads a compressed chunk shorter than its uncompressed validity list
  */
 #define SIFT_S49_STANDALONE 1
 
@@ -262,6 +263,49 @@ run_zones_size_and_alloc(void *arg)
 	SIFT_CHECK(z != NULL && z[0].flags == 0);
 }
 
+/* 240 rows of 8192 with a value, listed (a validity of 488 bytes) in a chunk zstd compresses to fewer bytes than that */
+static void
+run_nonnull_compressed(void *arg)
+{
+	enum { NN = 240 };
+	SiftPart   *p = make_part(1, BLCKSZ, false);
+	bool	   *isnull = palloc(SIFT_GRANULE_ROWS);
+	double	   *vals = palloc(SIFT_GRANULE_ROWS * sizeof(double));
+	SiftColIn	col = {.kind = SIFT_CELL_F8,.f = vals,.isnull = isnull};
+	SiftChunkOpts opt = {.tier = SIFT_TIER_COLD_L2,.alg = SIFT_CC_ALG_ZSTD};
+	const uint32 hlen = offsetof(SiftGranuleHeader, chunks) + 2 * sizeof(SiftChunkRef);
+	SiftGranuleHeader *hdr = palloc0(hlen);
+	SiftChunkRef *ref = &hdr->chunks[1];
+	StringInfoData rec;
+	SiftGranuleDesc gd = {.nrows = SIFT_GRANULE_ROWS};
+	uint16		out[SIFT_GRANULE_ROWS / SIFT_NULL_SPARSE_MAX_DIV];
+	StringInfoData body;
+
+	(void) arg;
+	for (int r = 0; r < SIFT_GRANULE_ROWS; r++)
+	{
+		isnull[r] = r >= NN;
+		vals[r] = r % 2 ? M_PI : M_E;
+	}
+	initStringInfo(&body);
+	*hdr = (SiftGranuleHeader) {.magic = SIFT_GRANULE_MAGIC,.nrows = SIFT_GRANULE_ROWS,.nchunks = 2};
+	sift_chunk_put(&body, &col, SIFT_GRANULE_ROWS, ref, &opt);
+	ref->off = hlen;
+	ref->len = body.len;
+	SIFT_CHECKF(ref->flags & SIFT_CHUNK_COMPRESSED, "enc %x, %d bytes", ref->enc, body.len);
+	SIFT_CHECKF(sift_chunk_validity_len(ref, SIFT_GRANULE_ROWS) > ref->len, "chunk of %u bytes", ref->len);
+	initStringInfo(&rec);
+	appendBinaryStringInfo(&rec, (char *) hdr, hlen);
+	appendBinaryStringInfo(&rec, body.data, body.len);
+	gd.data_len = rec.len;
+	p->hdr.flags |= SIFT_PART_FLAG_INLINE_STREAM;
+	p->inline_payload = rec.data;
+	p->inline_len = rec.len;
+	SIFT_CHECK(sift_part_read_nonnull_rows(&fake_rel, p, &gd, 0, out, lengthof(out)) == NN);
+	for (int r = 0; r < NN; r++)
+		SIFT_CHECK(out[r] == r);
+}
+
 int
 main(void)
 {
@@ -277,6 +321,8 @@ main(void)
 	SIFT_CHECKF(pgshim_try(run_granule_assemble_huge, NULL), "sift_granule_assemble_buf handles >=1 GiB granule: %s", pgshim_errmsg);
 	pgshim_reset();
 	SIFT_CHECKF(pgshim_try(run_zones_size_and_alloc, NULL), "SEC_ZONES handles 64-bit nc * ng and >1 GiB alloc: %s", pgshim_errmsg);
+	pgshim_reset();
+	SIFT_CHECKF(pgshim_try(run_nonnull_compressed, NULL), "a compressed chunk is not measured by its uncompressed validity: %s", pgshim_errmsg);
 	pgshim_reset();
 	return sift_check_summary();
 }

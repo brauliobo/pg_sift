@@ -14,3 +14,6 @@ LIB_col/granule/filter_bench = $(LIB_col/granule/filter)
 FX_col/granule/filter_bench  = $(FX_col/granule/filter)
 LIB_col/granule/cfilt_simd   = col/granule/cfilt/kern.c col/granule/cfilt/simd_x86.c col/granule/cfilt/simd_neon.c core/par/arena.c core/cpu.c
 FX_col/granule/cfilt_simd    = $(B)/core/cpu_guc.o
+TESTS    += col/granule/filter_validity
+AUTOSTUB += col/granule/filter_validity
+LIB_col/granule/filter_validity = core/par/arena.c

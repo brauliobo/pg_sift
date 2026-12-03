@@ -295,3 +295,7 @@ CREATE FUNCTION sift._test_f2_scope_pack_stats(reset bool DEFAULT false, OUT reu
 -- src/col/f2/track.c: thin wrapper for sift_f2_track_seal_step(regclass, bool, timestamptz)
 CREATE FUNCTION sift._test_f2_track_seal_step(index regclass, allow_rearm bool, enqueued_at timestamptz) RETURNS text
 	AS 'MODULE_PATHNAME', 'sift_test_f2_track_seal_step_at' LANGUAGE C;
+
+-- the payloads of the OVERFLOW slots of a document as the value of an attribute of a row (col/shred/test.c): key is a column, -(1 + group) for a list
+CREATE FUNCTION sift._test_shred_payloads(doc jsonb, spec text, attname text, OUT key int4, OUT slot int8, OUT payload jsonb) RETURNS SETOF record
+	AS 'MODULE_PATHNAME', 'sift_test_shred_payloads' LANGUAGE C STRICT;

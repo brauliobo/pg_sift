@@ -770,6 +770,7 @@ leaf_text(SiftShred *sh, NodeP t, const char *s, int len)
 void
 sift_shred_string(SiftShred *sh, const char *s, int len)
 {
+	bool		at_root = sift_shred_at_root(sh);
 	NodeP		t;
 
 	sh->evtag = SIFT_COLTAG_STRING;
@@ -780,7 +781,7 @@ sift_shred_string(SiftShred *sh, const char *s, int len)
 	/* a document that is a string says "has the key" of itself (doc ? 'k'): like an array, it is no object, and a stored NULL would tell it from nothing */
 	if (t->kind == N_OBJ)
 	{
-		if (!sift_test_no_roots && sift_shred_at_root(sh))
+		if (!sift_test_no_roots && at_root)
 			mark_overflow(sh, t, SIFT_SHRED_OVF_SHAPE, SIFT_COLTAG_NONE);
 		else
 			scalar_in_object(sh, t);
