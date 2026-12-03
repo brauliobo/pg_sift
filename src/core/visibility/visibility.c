@@ -274,22 +274,41 @@ sift_vis_end(SiftVis *v)
 	v->fetch = NULL;
 }
 
-/* Copies len map bytes starting at byte offset off of VM page mapblk; zeros past the fork's end */
-static void
-vm_read(SiftVis *v, BlockNumber mapblk, uint32 off, uint32 len, uint8 *out)
+/* The map page mapblk through the one buffer the scan keeps pinned (v->vmbuf); NULL past the end of the fork */
+static const uint8 *
+vm_map(SiftVis *v, BlockNumber mapblk)
 {
 	if (mapblk >= v->vm_nblocks)
-	{
-		memset(out, 0, len);
-		return;
-	}
+		return NULL;
 	if (!BufferIsValid(v->vmbuf) || BufferGetBlockNumber(v->vmbuf) != mapblk)
 	{
 		if (BufferIsValid(v->vmbuf))
 			ReleaseBuffer(v->vmbuf);
 		v->vmbuf = ReadBufferExtended(v->heap, VISIBILITYMAP_FORKNUM, mapblk, RBM_ZERO_ON_ERROR, NULL);
 	}
-	memcpy(out, PageGetContents(BufferGetPage(v->vmbuf)) + off, len);
+	return (const uint8 *) PageGetContents(BufferGetPage(v->vmbuf));
+}
+
+/* Copies len map bytes starting at byte offset off of VM page mapblk; zeros past the fork's end */
+static void
+vm_read(SiftVis *v, BlockNumber mapblk, uint32 off, uint32 len, uint8 *out)
+{
+	const uint8 *map = vm_map(v, mapblk);
+
+	if (map == NULL)
+		memset(out, 0, len);
+	else
+		memcpy(out, map + off, len);
+}
+
+/* Clears the bits of the pages past the heap the scan began with in the mask of nwords words whose first bit is page first: their map bits were never set for it */
+static void
+mask_past_heap(const SiftVis *v, uint64 first, uint64 *mask, uint32 nwords)
+{
+	uint64		keep = v->heap_nblocks > first ? v->heap_nblocks - first : 0;
+
+	for (uint64 w = keep / 64; w < nwords; w++)
+		mask[w] &= w > keep / 64 ? 0 : (UINT64CONST(1) << (keep % 64)) - 1;
 }
 
 static bool
@@ -341,23 +360,9 @@ sift_vis_sb_mask(SiftVis *v, uint32 sb, uint64 *pagemask)
 	if (head < VM_BYTES_PER_SB)
 		vm_read(v, first / VM_MAPSIZE + 1, 0, VM_BYTES_PER_SB - head, bytes + head);
 	sift_kern->vm_allvisible(pagemask, bytes);
+	mask_past_heap(v, (uint64) sb * SIFT_SB_PAGES, pagemask, SIFT_PAGEMASK_WORDS);
 	if (any_page(pagemask) && !dir_current(v))
 		memset(pagemask, 0, SIFT_PAGEMASK_WORDS * sizeof(uint64));
-}
-
-/* The map page mapblk through the one buffer the scan keeps pinned (v->vmbuf); NULL past the end of the fork */
-static const uint8 *
-vm_map(SiftVis *v, BlockNumber mapblk)
-{
-	if (mapblk >= v->vm_nblocks)
-		return NULL;
-	if (!BufferIsValid(v->vmbuf) || BufferGetBlockNumber(v->vmbuf) != mapblk)
-	{
-		if (BufferIsValid(v->vmbuf))
-			ReleaseBuffer(v->vmbuf);
-		v->vmbuf = ReadBufferExtended(v->heap, VISIBILITYMAP_FORKNUM, mapblk, RBM_ZERO_ON_ERROR, NULL);
-	}
-	return (const uint8 *) PageGetContents(BufferGetPage(v->vmbuf));
 }
 
 /* The all-visible bits of the table pages [b0, b1) of a map page (numbered from its first page), all set? The first and the last byte are cut to their pages, the middle is read 32 pages at a time */
@@ -421,7 +426,7 @@ sift_vis_range_allvisible(SiftVis *v, BlockNumber lo, BlockNumber hi)
 	return dir_current(v);
 }
 
-/* The all-visible bit of each of the n blocks (ascending, as a key-cut unit lists its pages) in bits, one bit per block; the same directory rule as sift_vis_sb_mask */
+/* The all-visible bit of each of the n blocks (ascending, as a key-cut unit lists its pages) in bits, one bit per block; the same directory and heap end rules as sift_vis_sb_mask */
 void
 sift_vis_blocks_allvisible(SiftVis *v, const BlockNumber *blocks, uint32 n, uint64 *bits)
 {
@@ -444,19 +449,9 @@ sift_vis_blocks_allvisible(SiftVis *v, const BlockNumber *blocks, uint32 n, uint
 		if (mapblk != curmap)
 		{
 			curmap = mapblk;
-			map = NULL;
-			if (mapblk < v->vm_nblocks)
-			{
-				if (!BufferIsValid(v->vmbuf) || BufferGetBlockNumber(v->vmbuf) != mapblk)
-				{
-					if (BufferIsValid(v->vmbuf))
-						ReleaseBuffer(v->vmbuf);
-					v->vmbuf = ReadBufferExtended(v->heap, VISIBILITYMAP_FORKNUM, mapblk, RBM_ZERO_ON_ERROR, NULL);
-				}
-				map = (const uint8 *) PageGetContents(BufferGetPage(v->vmbuf));
-			}
+			map = vm_map(v, mapblk);
 		}
-		if (map != NULL && (map[byteno % VM_MAPSIZE] >> ((blocks[i] % 4) * 2)) & 1)
+		if (map != NULL && blocks[i] < v->heap_nblocks && (map[byteno % VM_MAPSIZE] >> ((blocks[i] % 4) * 2)) & 1)
 			for (uint32 r = i; r < j;)
 			{
 				uint32		upto = Min(j, (r | 63) + 1);

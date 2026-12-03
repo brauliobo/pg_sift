@@ -115,6 +115,7 @@ TESTING_REGRESS += col/f2/scope_prebuilt
 TESTING_REGRESS += col/f2/scope_regress
 TESTING_REGRESS += col/f2/scope_subchunk_cache
 TESTING_REGRESS += col/f2/size
+TESTING_REGRESS += col/f2/sparse_part_col_delta
 TESTING_REGRESS += col/f2/stage_multiflush_partitions
 TESTING_REGRESS += col/f2/stage_spec_abort
 TESTING_REGRESS += col/f2/stage_subxact

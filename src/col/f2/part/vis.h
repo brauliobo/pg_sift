@@ -44,7 +44,8 @@ extern bool sift_vis_granule_inserts_settled(const SiftPartDesc *d, const SiftGr
  */
 extern bool sift_vis_inserted(uint32 xmin, uint32 cmin, Snapshot snap);
 
-/* The delete by (xmax, cmax) is visible to the snapshot: an invalid xmax is a delete settled before every snapshot; a snapshot that is not MVCC judges it as heapam does. */
+/* The delete by (xmax, cmax) is visible to the snapshot: an xmax that is not normal (invalid, frozen) is a delete settled before every snapshot; SnapshotAny sees no delete, and
+ * another snapshot that is not MVCC judges it as heapam does. */
 extern bool sift_vis_deleted(TransactionId xmax, CommandId cmax, Snapshot snap);
 
 /* The same as sift_vis_inserted and sift_vis_deleted, the log asked once for each transaction of the cache (made for the same snapshot) */

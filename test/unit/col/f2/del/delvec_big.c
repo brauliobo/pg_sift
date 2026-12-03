@@ -13,6 +13,7 @@
 
 #include "col/f2/del/delvec.h"
 #include "col/f2/del/delvec_delta.h"
+#include "core/f2/fsm/fsm.h"
 #include "core/f2/meta.h"
 #include "core/xlog.h"
 #include "test/common/check.h"
@@ -340,10 +341,47 @@ test_delta_gran65536(void)
 	pgshim_reset();
 }
 
+/*
+ * A vector of more blocks than an extent of the free space map holds lists its other extents in its first page: a settle hands every one of them back, after the extents already
+ * gathered (R2-B4-03)
+ */
+static void
+run_multi_extent(void *arg)
+{
+	struct
+	{
+		SiftDvHeaderData h;
+		SiftExtent	ext[3];
+	}			page = {.h = {.nextents = 3},.ext = {{5000, SIFT_FSM_MAX_EXTENT}, {7000, SIFT_FSM_MAX_EXTENT}, {9000, 2}}};
+	SiftPartDesc desc = {.part_gen = 7,.dv_gen = 13,.dv_blk = HUGE_BLK_BASE,.dv_nblocks = 2 * SIFT_FSM_MAX_EXTENT + 3};
+	SiftExtent *v = palloc(sizeof(SiftExtent));
+	int			n = 1,
+				cap = 1;
+
+	v[0] = (SiftExtent) {42, 1};
+	huge_stream_ptr = (const char *) &page;
+	huge_stream_len = sizeof(page);
+	huge_dv_gen = 13;
+	sift_dv_extents_push(&fake_rel, &desc, &v, &n, &cap);
+	SIFT_CHECKF(n == 5 && cap >= n, "%d extents gathered, want the one before and the 4 of the vector", n);
+	SIFT_CHECKF(v[0].start == 42 && v[1].start == HUGE_BLK_BASE && v[1].nblocks == 1, "the first page of the vector is not handed back first");
+	for (int i = 0; i < 3; i++)
+		SIFT_CHECKF(n == 5 && v[2 + i].start == page.ext[i].start && v[2 + i].nblocks == page.ext[i].nblocks, "extent %d of the vector is not handed back", i);
+	pfree(v);
+}
+
+static void
+test_multi_extent(void)
+{
+	SIFT_CHECKF(pgshim_try(run_multi_extent, NULL), "the extents of a vector of many failed: %s", pgshim_errmsg);
+	pgshim_reset();
+}
+
 int
 main(void)
 {
 	BufferBlocks = buf_storage;
+	test_multi_extent();
 	test_delta_gran65536();
 	test_dvb_past_512m_and_1g();
 	return sift_check_summary();

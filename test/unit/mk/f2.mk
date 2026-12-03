@@ -9,6 +9,7 @@ AUTOSTUB += $(F2_TESTS)
 LIB_col/f2/preagg_join = col/f2/preagg/v2_read.c col/f2/preagg/decl.c
 LIB_col/f2/preagg_buckets = col/f2/preagg/decl.c
 LIB_col/f2/prefetch_plan = col/f2/prefetch/prefetch.c
+LIB_col/f2/vis_snapshots = col/f2/del/delvec.c
 LIB_col/f2/vac_sparse = col/f2/vac_sparse.c col/f2/tid/hash.c col/f2/vacuum/vm.c col/f2/del/delvec.c col/f2/col_delta/idx.c
 $(foreach t,$(F2_TESTS),$(eval XFLAGS_$(t) = $(XFLAGS_BASE)))
 XFLAGS_col/f2/tier_cache += -Wno-format-truncation
