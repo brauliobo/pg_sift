@@ -9,11 +9,15 @@
 
 #define SCOPE_TOPK_MAX_KEYS			64
 
+/* Flag bit in ScopeSpec.bound_strat[i]: bound was unwrapped from session-TZ-dependent date_trunc(tstz) and requires UTC at runtime */
+#define SCOPE_BOUND_UTC_ONLY		0x100
+
 /* Encoded per-aggregate FILTER (WHERE <dim predicate>) in SiftAggCall.fclause (disjoint from SCOPE_FCLAUSE_ARR_FLAG 0x1000) */
 #define SCOPE_FCLAUSE_DIM_EQ_STR	0x2000
 #define SCOPE_FCLAUSE_DIM_EQ_INT	0x4000
 #define SCOPE_FCLAUSE_DIM_NULL		0x6000
 #define SCOPE_FCLAUSE_DIM_KEY_EX	0x8000
+#define SCOPE_FCLAUSE_DIM_JOIN_FLT	0xA000
 #define SCOPE_FCLAUSE_DIM_TAG_MASK	0xE000
 #define SCOPE_FCLAUSE_DIM_DIM(fc)	((fc) & 0x7)
 #define SCOPE_FCLAUSE_DIM_NEG(fc)	(((fc) >> 3) & 1)
@@ -34,6 +38,7 @@ extern ScopeTimeGrain sift_agg_scope_expr_grain(const Node *e);
 /* plan_ext.c */
 extern int	sift_agg_scope_measure_json(ScopePlan *p, const Expr *arg, bool *is_f8_leaf);
 extern bool sift_agg_scope_check_dim_output_usage(PlannerInfo *root, Index relid, RelOptInfo *out, GroupPathExtraData *extra, bool *used_out);
+extern bool sift_agg_scope_compile_dim_join_filter(ScopePlan *p, const Node *filter, int *fclause_out);
 
 /* dim_compose.c */
 extern bool sift_agg_scope_compile_dim_filter(ScopePlan *p, const Node *filter, int *fclause_out);

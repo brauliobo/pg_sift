@@ -13,6 +13,7 @@
 #include "col/am.h"
 #include "col/f2/del/delvec.h"
 #include "core/f2/col_delta_anchor.h"
+#include "col/f2/agg/bridge.h"
 #include "col/f2/agg/read.h"
 #include "col/f2/l0/stage.h"
 #include "col/f2/l0/slab.h"
@@ -378,4 +379,62 @@ f2agg_fetch(F2AggCtx *c, uint64 addr, const AttrNumber *attnos, int n, Datum *va
 	for (int i = 0; i < n; i++)
 		values[i] = slot_getattr(c->slot, attnos[i], &isnull[i]);
 	return true;
+}
+
+static bool
+plain_leaf(const SiftColDef *d)
+{
+	return d->lane == 0 && d->kind == SIFT_COLK_SCALAR && !(d->flags & (SIFT_COLD_LOSSY | SIFT_COLD_DERIVED)) && d->path[0] == '\0';
+}
+
+static bool
+leaf_serves(const SiftColDef *d, SiftAggClass cls)
+{
+	switch (cls)
+	{
+		case SAGG_C_I32:
+		case SAGG_C_I64:
+		case SAGG_C_BOOL:
+			return d->store == SIFT_COLS_INT && d->lanes <= 1;
+		case SAGG_C_F64:
+			return d->store == SIFT_COLS_F4 || d->store == SIFT_COLS_F8;
+		case SAGG_C_TEXT:
+			return d->store == SIFT_COLS_STR && d->type == SIFT_COLT_TEXT;
+		default:
+			return false;
+	}
+}
+
+SiftF2OrderMatch
+sift_f2_agg_order_match(Oid indexoid, int att, bool want_desc, bool want_nulls_first)
+{
+	Relation	ix = index_open(indexoid, AccessShareLock);
+	const SiftColRel *r = sift_col_rel_private(ix, CurrentMemoryContext);
+	const SiftF2Rel *f = sift_f2_rel(ix);
+	SiftF2OrderMatch m = SF2_ORDER_NONE;
+
+	if (!r->stale && f->nkey >= 1 && r->schema->cols[f->key_cols[0]].attno == att && plain_leaf(&r->schema->cols[f->key_cols[0]]))
+		m = sift_f2_order_match(f->spec.sort_flags[0] & SIFT_KEY_DESC, f->spec.sort_flags[0] & SIFT_KEY_NULLS_FIRST, want_desc, want_nulls_first);
+	index_close(ix, AccessShareLock);
+	return m;
+}
+
+bool
+sift_f2_agg_resolve_path(Oid indexoid, int att, const char *path, SiftAggClass cls, int *leaf_out)
+{
+	Relation	ix = index_open(indexoid, AccessShareLock);
+	const SiftColRel *r = sift_col_rel_private(ix, CurrentMemoryContext);
+	bool		found = false;
+
+	for (int c = 0; !r->stale && !found && c < r->schema->ncols; c++)
+	{
+		const SiftColDef *d = &r->schema->cols[c];
+
+		found = d->attno == att && d->lane == 0 && d->kind == SIFT_COLK_SCALAR && !(d->flags & (SIFT_COLD_LOSSY | SIFT_COLD_DERIVED | SIFT_COLD_ASTEXT)) &&
+			strcmp(d->path, path) == 0 && leaf_serves(d, cls);
+		if (found)
+			*leaf_out = c;
+	}
+	index_close(ix, AccessShareLock);
+	return found;
 }

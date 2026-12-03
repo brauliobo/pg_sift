@@ -7,6 +7,7 @@
 #include "col/f2/store/store.h"
 #include "col/f2/store/ops_int.h"
 #include "col/f2/store/scan.h"
+#include "col/f2/agg/format.h"
 #include "col/f2/agg/scan.h"
 #include "col/f2/point_dir.h"
 
@@ -55,5 +56,6 @@ const SiftStoreParOps sift_f2_par_ops = {
 	.morsel = sift_agg_scan_morsel,
 	.unmatched = sift_agg_scan_unmatched,
 	.end = sift_agg_scan_end,
-	.zones = sift_agg_scan_zones
+	.zones = sift_agg_scan_zones,
+	.source_plan = sift_f2_agg_source_par_plan
 };

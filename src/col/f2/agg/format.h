@@ -13,5 +13,6 @@ extern void sift_f2_agg_format_init(void);
 
 /* The batches of the input over the relation (SiftStoreOps.open); the source is closed by its close */
 extern SiftAggSource *sift_f2_agg_source_open(EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted);
+extern void sift_f2_agg_source_par_plan(EState *estate, const SiftAggInput *in, SiftParPlan *out);
 
 #endif							/* SIFT_F2_FORMAT_H */

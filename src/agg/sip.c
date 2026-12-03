@@ -31,11 +31,16 @@ sip_size(uint32 n_blocks)
 	return add_size(SIFT_SIP_HDR_BYTES, mul_size(n_blocks, SIFT_SBBF_BLOCK_BYTES));
 }
 
-SiftSipFilter *
-sift_sip_create(MemoryContext cxt, SiftVecType key_type, uint64 est_ndv, uint64 max_bytes)
+Size
+sift_sip_byte_size(uint64 est_ndv, uint64 max_bytes)
+{
+	return sip_size(sip_blocks_for(est_ndv, max_bytes));
+}
+
+void
+sift_sip_init_at(SiftSipFilter *sip, SiftVecType key_type, uint64 est_ndv, uint64 max_bytes)
 {
 	const uint32 n_blocks = sip_blocks_for(est_ndv, max_bytes);
-	SiftSipFilter *sip = MemoryContextAllocAligned(cxt, sip_size(n_blocks), SIFT_SBBF_BLOCK_BYTES, 0);
 
 	Assert(key_type == SVEC_I32 || key_type == SVEC_I64);
 	memset(sip, 0, sip_size(n_blocks));
@@ -44,6 +49,14 @@ sift_sip_create(MemoryContext cxt, SiftVecType key_type, uint64 est_ndv, uint64 
 	sip->min_key = INT64_MAX;
 	sip->max_key = INT64_MIN;
 	sip->exact_open = true;
+}
+
+SiftSipFilter *
+sift_sip_create(MemoryContext cxt, SiftVecType key_type, uint64 est_ndv, uint64 max_bytes)
+{
+	SiftSipFilter *sip = MemoryContextAllocAligned(cxt, sift_sip_byte_size(est_ndv, max_bytes), SIFT_SBBF_BLOCK_BYTES, 0);
+
+	sift_sip_init_at(sip, key_type, est_ndv, max_bytes);
 	return sip;
 }
 
@@ -178,7 +191,7 @@ count_prune(SiftSipStats *st, bool keep)
 	return keep;
 }
 
-#define SIFT_SIP_BLOOM_RANGE_MAX	64
+#define SIFT_SIP_BLOOM_RANGE_MAX	256
 
 bool
 sift_sip_probe_granule(const SiftSipFilter *sip, int64 zmin, int64 zmax, SiftSipStats *st)
