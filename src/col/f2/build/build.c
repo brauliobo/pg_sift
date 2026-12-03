@@ -512,7 +512,8 @@ build_ranges(BuildState *bs, IndexInfo *info)
 
 	pool_cap = sift_f2_stage_pool_cap(bs->budget);
 	total_pool_cap = Min((double) sift_mem_maint_kb() * 1024.0 * 0.75, (double) pool_cap * bs->nparticipants);
-	est_spill = Max(0.0, est_comp_bytes * 1.25 - total_pool_cap);
+	/* Add 3 B/row headroom for tid/key delta entropy across full-table slices vs the 16-range clustered sample. */
+	est_spill = Max(0.0, est_comp_bytes * 1.25 + tuples * 3.0 - total_pool_cap);
 	if (temp_file_limit >= 0 && est_spill > (double) temp_file_limit * 1024.0)
 	{
 		MemoryContextSwitchTo(old);

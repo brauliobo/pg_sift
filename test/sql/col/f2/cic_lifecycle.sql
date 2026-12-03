@@ -13,8 +13,8 @@ SET sift.test_create_format1 = off;
 
 CREATE FUNCTION _swept_start(regclass) RETURNS int8
 	AS 'pg_sift', 'sift_test_f2_swept_start' LANGUAGE C STRICT;
-CREATE FUNCTION _sweep_due(regclass) RETURNS bool
-	AS 'pg_sift', 'sift_test_f2_sweep_due' LANGUAGE C STRICT;
+CREATE FUNCTION _swept_current(regclass) RETURNS bool
+	AS 'pg_sift', 'sift_test_f2_swept_current' LANGUAGE C STRICT;
 CREATE FUNCTION _tail_held_sre() RETURNS bool
 	AS 'pg_sift', 'sift_test_f2_build_tail_held_sre' LANGUAGE C STRICT;
 CREATE FUNCTION _fast_flip_stats(reset bool, OUT flips int8, OUT spans_copied int8, OUT bytes_copied int8) RETURNS record
@@ -43,21 +43,21 @@ SELECT i, 1 + (i * 7919) % 600,
        i % 1000
 FROM generate_series(1, 24000) i;
 
--- 1. Fresh non-concurrent build sets swept_start != 0 and sweep_due = false.
+-- 1. Fresh non-concurrent build sets swept_start to current server_start (nonzero).
 SET max_parallel_maintenance_workers = 0;
 SELECT (sift._test_f2_scope_build_stats(true)).last_mode IS NOT NULL AS reset_ref;
 CREATE INDEX facts_ref ON facts USING sift_col (id, entity_id, event_date, metrics)
 	WITH (scope = 'group_id: entity_id -> entity_groups(entity_id, group_id)', track_changes = 'ctid');
 SELECT granules AS ref_granules FROM sift._test_f2_scope_build_stats(true) \gset
 SELECT _swept_start('facts_ref') <> 0 AS ref_swept_nonzero,
-       NOT _sweep_due('facts_ref') AS ref_sweep_not_due;
+       _swept_current('facts_ref') AS ref_swept_current;
 
 -- 2. 0-change CIC Phase 2 triggers fast-flip: 0 Phase-2 granules/recompressions, verbatim stream copy.
 SELECT (_fast_flip_stats(true)).flips >= 0 AS reset_flip_ok;
 CREATE INDEX CONCURRENTLY facts_cic ON facts USING sift_col (id, entity_id, event_date, metrics)
 	WITH (scope = 'group_id: entity_id -> entity_groups(entity_id, group_id)', track_changes = 'ctid');
 SELECT _swept_start('facts_cic') <> 0 AS cic_swept_nonzero,
-       NOT _sweep_due('facts_cic') AS cic_sweep_not_due,
+       _swept_current('facts_cic') AS cic_swept_current,
        NOT _tail_held_sre() AS tail_before_sre;
 SELECT last_mode,
        "full" = 0 AND parts = 0 AND dirty = 0 AND combined = 0 AS no_rewrite_refresh,
@@ -155,6 +155,6 @@ SELECT count(*) = 0 AS multiset_check_clean FROM sift.check('facts_ms_cic', true
 RESET max_parallel_maintenance_workers;
 
 DROP TABLE facts, entity_groups, facts_txt, entities_txt, facts_ms, entity_groups_ms;
-DROP FUNCTION _swept_start(regclass), _sweep_due(regclass), _tail_held_sre(), _fast_flip_stats(bool);
+DROP FUNCTION _swept_start(regclass), _swept_current(regclass), _tail_held_sre(), _fast_flip_stats(bool);
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;
