@@ -339,6 +339,156 @@ sift_tier_remote_read(const SiftTierVia *via, SiftTierRemote *r, uint64 off, uin
 	return SIFT_TIER_OK;
 }
 
+typedef struct VerifySpan
+{
+	uint32		first;
+	uint32		last;
+	uint64		off;
+	uint64		len;
+	char	   *buf;
+} VerifySpan;
+
+static int
+u32_range_cmp(const void *a, const void *b)
+{
+	uint32		x = *(const uint32 *) a,
+				y = *(const uint32 *) b;
+
+	return x < y ? -1 : x > y;
+}
+
+SiftTierStatus
+sift_tier_remote_read_ranges(const SiftTierVia *via, SiftTierRemote *r, const SiftTierReadReq *reqs, int nreqs, SiftTierErr *err)
+{
+	uint32	   *unver = NULL;
+	int			nunver = 0,
+				unver_cap = 0;
+	SiftTierReadReq *obj_reqs = NULL;
+	SiftTierStatus st = SIFT_TIER_OK;
+
+	if (nreqs <= 0)
+		return SIFT_TIER_OK;
+	if (nreqs == 1)
+		return sift_tier_remote_read(via, r, reqs[0].off, reqs[0].len, reqs[0].dst, err);
+
+	/* 1. Validate all ranges and collect unique unverified SiftRemoteRange entries */
+	for (int i = 0; i < nreqs; i++)
+	{
+		uint32		first = 0,
+					n;
+
+		if (reqs[i].len == 0)
+			continue;
+		if (reqs[i].off + reqs[i].len > r->hdr.stream_len || reqs[i].off + reqs[i].len < reqs[i].off)
+		{
+			if (unver)
+				pfree(unver);
+			return sift_tier_fail(err, SIFT_TIER_E_ARG, "the range [%llu, +%llu) is outside the stream of %llu bytes",
+								  (unsigned long long) reqs[i].off, (unsigned long long) reqs[i].len,
+								  (unsigned long long) r->hdr.stream_len);
+		}
+		n = sift_tier_ranges_cover(r->ranges, r->hdr.nranges, reqs[i].off, reqs[i].len, &first);
+		if (n == 0)
+		{
+			if (unver)
+				pfree(unver);
+			return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "bytes %llu to %llu of the stream of object %s are in no range with a checksum",
+								  (unsigned long long) reqs[i].off, (unsigned long long) (reqs[i].off + reqs[i].len), r->key);
+		}
+		for (uint32 j = first; j < first + n; j++)
+		{
+			if (range_verified(r, j))
+				continue;
+			if (nunver == unver_cap)
+			{
+				unver_cap = unver_cap ? unver_cap * 2 : 32;
+				unver = unver ? repalloc(unver, (Size) unver_cap * sizeof(uint32)) : palloc((Size) unver_cap * sizeof(uint32));
+			}
+			unver[nunver++] = j;
+		}
+	}
+
+	/* 2. Coalesce unverified ranges into runs and fetch all of them in one coalesced async batch */
+	if (nunver > 0)
+	{
+		int			uniq = 0,
+					nspans = 0;
+		VerifySpan *spans;
+		SiftTierReadReq *vreqs;
+
+		qsort(unver, nunver, sizeof(uint32), u32_range_cmp);
+		for (int i = 0; i < nunver; i++)
+			if (i == 0 || unver[i] != unver[i - 1])
+				unver[uniq++] = unver[i];
+
+		spans = palloc((Size) uniq * sizeof(VerifySpan));
+		vreqs = palloc((Size) uniq * sizeof(SiftTierReadReq));
+		for (int i = 0; i < uniq;)
+		{
+			uint32		first = unver[i],
+						last = unver[i];
+			uint64		start = r->ranges[first].off,
+						end = start + r->ranges[first].len;
+
+			i++;
+			while (i < uniq && unver[i] == last + 1 && r->ranges[unver[i]].off == end &&
+				   end + r->ranges[unver[i]].len - start <= SIFT_TIER_MAX_RUN_BYTES)
+			{
+				last = unver[i++];
+				end += r->ranges[last].len;
+			}
+			spans[nspans] = (VerifySpan) {
+				.first = first,
+				.last = last,
+				.off = start,
+				.len = end - start,
+				.buf = palloc(end - start)
+			};
+			vreqs[nspans] = (SiftTierReadReq) {
+				.off = stream_base(r) + start,
+				.len = end - start,
+				.dst = spans[nspans].buf
+			};
+			nspans++;
+		}
+		st = sift_tier_cache_read_batch(via->cache, via->be, r->key, &r->ref, vreqs, nspans, err);
+		for (int s = 0; s < nspans; s++)
+		{
+			if (st == SIFT_TIER_OK)
+			{
+				for (uint32 j = spans[s].first; j <= spans[s].last; j++)
+				{
+					const SiftRemoteRange *g = &r->ranges[j];
+
+					if (sift_tier_crc32c_extend(0, spans[s].buf + (g->off - spans[s].off), g->len) != g->crc32c)
+					{
+						sift_tier_cache_forget(via->cache, &r->ref, stream_base(r) + spans[s].off, spans[s].len);
+						st = sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "range %u of object %s has the wrong checksum", j, r->key);
+						break;
+					}
+				}
+				if (st == SIFT_TIER_OK)
+					for (uint32 j = spans[s].first; j <= spans[s].last; j++)
+						r->verified[j / 8] |= 1 << (j % 8);
+			}
+			pfree(spans[s].buf);
+		}
+		pfree(vreqs);
+		pfree(spans);
+		pfree(unver);
+		if (st != SIFT_TIER_OK)
+			return st;
+	}
+
+	/* 3. Now every covering range is verified: fetch/serve all caller ranges in one coalesced batch */
+	obj_reqs = palloc((Size) nreqs * sizeof(SiftTierReadReq));
+	for (int i = 0; i < nreqs; i++)
+		obj_reqs[i] = (SiftTierReadReq) {.off = stream_base(r) + reqs[i].off, .len = reqs[i].len, .dst = reqs[i].dst};
+	st = sift_tier_cache_read_batch(via->cache, via->be, r->key, &r->ref, obj_reqs, nreqs, err);
+	pfree(obj_reqs);
+	return st;
+}
+
 typedef struct KeyList
 {
 	char	  **keys;

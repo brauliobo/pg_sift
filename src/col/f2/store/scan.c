@@ -324,7 +324,7 @@ offer_zones(const SiftStorePart *p, uint32 g)
 		const SiftZone *zones = leaf >= 0 ? sift_f2_pin_zones(s->o->rel, p->pin, leaf) : NULL;
 
 		s->offer_zones[k] = zones != NULL ? &zones[g] : NULL;
-		s->offer_exceptions[k] = leaf < 0 || sift_f2_exc_has(exc, nexc, g, leaf);
+		s->offer_exceptions[k] = leaf < 0 || sift_f2_exc_blocks_pred(s->o->rel, p->pin, p->pin->part, &s->store->schema->cols[s->o->preds[k].col], &s->o->preds[k], exc, nexc, g, leaf);
 	}
 }
 
@@ -460,7 +460,7 @@ sift_f2_store_zones_exclude(Relation rel, const SiftF2Store *store, struct SiftF
 					leaf = map == NULL ? col : map->mode[col] == SIFT_CMAP_DIRECT ? map->phys_col[col] : -1;
 		const SiftZone *zones = leaf >= 0 ? sift_f2_pin_zones(rel, pin, leaf) : NULL;
 
-		if (zones != NULL && sift_f2_zone_verdict(&store->schema->cols[col], &preds[k], &zones[g], pin->gdir[g].nrows, sift_f2_exc_has(exc, nexc, g, leaf), psets != NULL ? &psets[k] : NULL) == Z_NONE)
+		if (zones != NULL && sift_f2_zone_verdict(&store->schema->cols[col], &preds[k], &zones[g], pin->gdir[g].nrows, sift_f2_exc_blocks_pred(rel, pin, pin->part, &store->schema->cols[col], &preds[k], exc, nexc, g, leaf), psets != NULL ? &psets[k] : NULL) == Z_NONE)
 			return true;
 	}
 	return false;

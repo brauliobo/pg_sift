@@ -44,7 +44,7 @@ emit_prefetch(const SiftStorePart *p, const uint32 spans[][2], int nspans)
 	bool		want_tids;
 	uint64		pf;
 
-	if (nspans <= 0 || dir == NULL || s->o->pinwin != NULL || (part->hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) || r->has_cands)
+	if (nspans <= 0 || dir == NULL || s->o->pinwin != NULL || (part->hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) || r->has_cands || part->wide != NULL)
 		return;
 	if (r->pf_win > 0 && !sift_afilt_dense(&s->lf.af))
 		return;

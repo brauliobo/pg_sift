@@ -24,6 +24,7 @@
 #include "col/f2/part/idx.h"
 #include "col/f2/tier/host.h"
 #include "col/f2/part/format.h"
+#include "col/f2/part/pin_scan.h"
 #include "core/crash_point.h"
 #include "core/memtrack.h"
 #include "core/f2/gate.h"
@@ -220,6 +221,7 @@ object_image(const SiftPart *p, uint32 *len)
 	h->total_extents = 0;
 	h->ninline_extents = 0;
 	h->extlist_blk = InvalidBlockNumber;
+	h->fmt21_flags &= ~SIFT_PART_F21_WIDE;
 	*len = p->inline_len;
 	return image;
 }
@@ -338,8 +340,20 @@ move_part(const Step *s, const TierRun *t, const SiftPartitionEntry *e, const Si
 	char		key[160];
 	SiftTierStatus st;
 
-	if (part->is_packed || (part->hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) || sift_part_section(part, SEC_VARIANT_EXC) != NULL)
+	if (part->is_packed || (part->hdr.flags & SIFT_PART_FLAG_INLINE_STREAM))
 		return TIER_SKIPPED;
+	/*
+	 * Format 2.1 allows tiering of wide parts (SIFT_PART_F21_WIDE), dynamic JSONB parts,
+	 * and variant parts with inline SEC_VARIANT_EXC; only skip if Format 2.0 or if a
+	 * sift_table part references external PG-fork wide-blob extents (SIFT_COLTAG_WIDE_BLOB).
+	 */
+	if (sift_part_section(part, SEC_VARIANT_EXC) != NULL)
+	{
+		if (part->hdr.version < SIFT_PARTHDR_VERSION_2_1)
+			return TIER_SKIPPED;
+		if (s->rel->rd_rel->relkind != RELKIND_INDEX && sift_f2_exc_has_wide_blob(s->rel, part))
+			return TIER_SKIPPED;
+	}
 	image = object_image(part, &image_len);
 	ranges = object_ranges(part, &nranges);
 	src = (SiftTierPartSrc) {.part_gen = d->part_gen,.part_id = (uint32) e->part_id,.image = image,.image_len = image_len,.stream_len = part->hdr.stream_bytes,

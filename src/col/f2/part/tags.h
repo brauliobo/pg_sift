@@ -16,6 +16,8 @@ typedef enum SiftSectionTag
 	SEC_TID_OFFSETS = 0x0105,	/* uint32 per granule: the end of its _tid chunk in the record, so one read takes the header and the chunk */
 	SEC_GRANULE_TSTRIDE = 0x0110,	/* 256-row SiftTimeStride[] per granule */
 	SEC_VARIANT_EXC = 0x0111,	/* the (granule, column) pairs that keep an exception stream */
+	SEC_WIDE_STREAMS = 0x0112,	/* Format 2.1 wide per-column direct stream metadata */
+	SEC_DYN_JSONB = 0x0113,		/* Format 2.1 dynamic per-part JSONB subcolumn directory & residual */
 
 	SEC_ZONES = 0x0200,
 	SEC_PREAGG = 0x0201,

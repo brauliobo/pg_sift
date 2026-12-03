@@ -50,6 +50,7 @@ typedef struct SiftF2PartPin
 	SiftVariantExcSummary *exc;
 	int			nexc;
 	bool		exc_read;
+	void	   *exc_class;		/* Format 2.1 per-exc typed/blob classifier cache (col/f2/part/pin_scan.c) */
 	const struct SiftRangeZone *range_zones;
 	int			nrange_zones;
 	bool		range_zones_read;
@@ -59,6 +60,8 @@ typedef struct SiftF2PartPin
 	struct SiftTidDir *tdir;	/* the granule of every address of the part, made when a lookup finds the envelopes of no use (f2_tid_dir.c); lives in cx */
 	bool		tdir_denied;	/* the budget had no room for it: the lookups use the envelopes */
 	struct SiftRescanPart *rescan;	/* the granules an ordered scan decoded (scan/rescan_cache.c) */
+	struct SiftDynPart *dyn;	/* SEC_DYN_JSONB: automatic Format 2.1 dynamic JSONB subcolumns; lives in cx */
+	bool		dyn_read;
 } SiftF2PartPin;
 
 typedef struct SiftF2GranuleBuf
