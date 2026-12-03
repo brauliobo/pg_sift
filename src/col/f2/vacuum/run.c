@@ -623,8 +623,9 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift compaction");
 	uint64		written = 0,
 				budget = full ? UINT64_MAX : sift_vacuum_rewrite_budget(false);
-	bool		within,
+	bool		within = false,
 				here;
+	volatile bool vac_read = false;
 	BufferAccessStrategy prev_ring;
 
 	if (stats == NULL)
@@ -640,6 +641,7 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 		sift_f2_trace_begin(&tr, rel, SIFT_JOB_VACUUM, info->message_level == INFO);
 		sift_errctx_push(&ctx, RelationGetRelid(rel));
 		sift_horizon_vacuum_read_begin(rel);
+		vac_read = true;
 		sift_stage_flush(rel);
 		sift_f2_journal_trim(rel);
 		sift_f2_trace_phase(&tr, "settle");
@@ -648,8 +650,10 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 		else
 			settle_due(rel, &f->spec, horizon);
 		sift_horizon_vacuum_read_end(rel);
+		vac_read = false;
 		(void) sift_fsm_reclaim(rel);
 		sift_horizon_vacuum_read_begin(rel);
+		vac_read = true;
 		mr = sift_manifest_read_range(rel, NULL, NULL);
 		sift_f2_trace_phase(&tr, "seal");
 		seal_parts(rel, horizon, 0);
@@ -666,12 +670,15 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 			sift_mem_release_os(sift_maint_worker_budget_bytes(1, 1));
 			within = written < budget;
 			if (within)
-			{
 				(void) sift_compact_merge_neighbours(rel);
-				relocate_tail(rel, horizon, hot_cut);
-			}
 			else
 				sift_vacuum_say_deferred(info->message_level, written);
+			sift_horizon_vacuum_read_end(rel);
+			vac_read = false;
+			if (within)
+				relocate_tail(rel, horizon, hot_cut);
+			sift_horizon_vacuum_read_begin(rel);
+			vac_read = true;
 			if (sift_f2_scoped(rel))
 			{
 				sift_f2_trace_phase(&tr, "scope");
@@ -682,6 +689,7 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 				(void) sift_compact_pack_tails(rel);
 		}
 		sift_horizon_vacuum_read_end(rel);
+		vac_read = false;
 		if (here && !sift_vacuum_owes(info, owed_tail, NULL))
 		{
 			sift_f2_trace_phase(&tr, "shrink");
@@ -698,6 +706,8 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 	PG_FINALLY();
 	{
 		sift_f2s_bridge_clear_rel(rel);
+		if (vac_read)
+			sift_horizon_vacuum_read_end(rel);
 		sift_maint_ring = prev_ring;
 	}
 	PG_END_TRY();

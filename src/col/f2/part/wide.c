@@ -185,7 +185,7 @@ wide_load_stream_dir(Relation rel, const SiftPart *part, SiftWidePart *wp, uint3
 	}
 	sd->hdr = hdr;
 	sd->loaded = true;
-	sift_ios_wide_stats_mut()->streams_opened++;
+	sift_ios_wide_note_stream();
 	return sd;
 }
 
@@ -212,14 +212,14 @@ wide_block_loader(void *arg, char *out_buf, uint32 out_cap)
 	if (bd->alg == SIFT_CC_ALG_NONE)
 	{
 		sift_part_read_phys_bytes(c->rel, c->part, phys_off, bd->comp_len, out_buf);
-		sift_ios_wide_stats_mut()->disk_bytes_read += bd->comp_len;
+		sift_ios_wide_note_disk(bd->comp_len);
 		if (sift_crc32c(out_buf, bd->comp_len) != bd->crc32c)
 			SIFT_SEG_CORRUPT(c->rel, c->part->hdr.part_gen, "Wide block %u CRC mismatch.", c->block_idx);
 		return bd->raw_len;
 	}
 	comp = palloc(bd->comp_len);
 	sift_part_read_phys_bytes(c->rel, c->part, phys_off, bd->comp_len, comp);
-	sift_ios_wide_stats_mut()->disk_bytes_read += bd->comp_len;
+	sift_ios_wide_note_disk(bd->comp_len);
 	if (sift_crc32c(comp, bd->comp_len) != bd->crc32c)
 	{
 		pfree(comp);

@@ -855,7 +855,7 @@ try_lock_truncate(Relation rel, bool foreground)
 {
 	int			attempts = foreground ? SIFT_TAIL_SHRINK_FOREGROUND_TRIES : SIFT_TAIL_SHRINK_BACKGROUND_TRIES;
 
-	if (sift_fsm_scanned_here(rel))
+	if (sift_fsm_scanned_here(rel) || sift_horizon_vacuum_reading(rel))
 		return false;
 	while (!ConditionalLockRelation(rel, AccessExclusiveLock))
 	{
@@ -864,6 +864,11 @@ try_lock_truncate(Relation rel, bool foreground)
 		CHECK_FOR_INTERRUPTS();
 		(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, SIFT_TAIL_SHRINK_WAIT_MS, WAIT_EVENT_VACUUM_TRUNCATE);
 		ResetLatch(MyLatch);
+	}
+	if (sift_horizon_vacuum_reading(rel))
+	{
+		UnlockRelation(rel, AccessExclusiveLock);
+		return false;
 	}
 	return true;
 }

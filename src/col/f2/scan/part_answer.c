@@ -119,7 +119,7 @@ sift_f2_prefetch_window(Relation rel, F2Scan *s, SiftF2PartPin *pin, const SiftC
 	if (s->survey || s->pinwin != NULL || dir == NULL || !sift_pf_window_wanted(w->base - g0, s->router != NULL || sift_afilt_dense(&s->lf.af)))
 		return;
 	ns = sift_pf_survivor_spans(w->skipped, w->base, wn, spans);
-	if (ns > 0 && pin->part->wide == NULL)
+	if (ns > 0)
 	{
 		bool	   *used = palloc0(Max(schema->ncols, 1));
 		bool		all_used = false;

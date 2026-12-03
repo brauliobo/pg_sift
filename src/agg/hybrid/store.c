@@ -170,6 +170,18 @@ sift_hybrid_verify_b(void *arg, ItemPointer tid, bool want_doc, text **doc)
 }
 
 bool
+sift_hybrid_recheck_tid(HybridState *st, ItemPointer tid)
+{
+	MemoryContext old = MemoryContextSwitchTo(st->chunk_cxt);
+	text	   *doc;
+	bool		match = with_text(st, tid, true, &doc) && sift_plan_recheck(st->plan, doc);
+
+	MemoryContextSwitchTo(old);
+	MemoryContextReset(st->chunk_cxt);
+	return match;
+}
+
+bool
 sift_hybrid_next_candidate(void *arg, SiftKey *key, float4 *score)
 {
 	HybridState *st = arg;
@@ -618,6 +630,8 @@ sift_hybrid_bind(HybridState *st)
 
 		st->ist = sift_state_open_dir(st->text_index, st->cxt, sift_shared_dir(blob));
 	}
+	else if (st->shared_dir != NULL)
+		st->ist = sift_state_open_shared(st->text_index, st->cxt, st->shared_dir);
 	else
 		st->ist = sift_state_open(st->text_index, st->cxt);
 	st->bound_queries = MemoryContextAlloc(st->cxt, Max(st->nqueries, 1) * sizeof(SiftQuery *));
@@ -625,7 +639,7 @@ sift_hybrid_bind(HybridState *st)
 		st->bound_queries[i] = sift_state_query(st->ist, VARDATA_ANY(qtexts[i]), VARSIZE_ANY_EXHDR(qtexts[i]));
 	if (st->par.sh != NULL)
 		st->plan = sift_plan_bind(st->ist, st->bound_queries, st->nqueries, 0);
-	else if (st->adaptive || st->dir != SIFT_HYB_COL_TO_BM25)
+	else if (st->adaptive || st->dir != SIFT_HYB_COL_TO_BM25 || st->par_b_only)
 		st->plan = sift_plan_bind(st->ist, st->bound_queries, st->nqueries, SIFT_BIND_SCORE);
 	if (!st->or_col_empty)
 		take_hints(st);

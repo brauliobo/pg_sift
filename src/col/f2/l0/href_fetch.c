@@ -311,8 +311,8 @@ sift_href_rows(Relation index, Snapshot snap, const SiftPendDelIndex *px, SiftL0
 		sift_xid_cache_init(&vc.xc, snap);
 	else
 		sift_xid_horizon_init(&vc.hc, InvalidFullTransactionId);
-	n = sift_href_sort_dedup(refs, n);
 	n = sift_href_prefilter(refs, n, &vis, mvcc);
+	n = sift_href_sort_dedup(refs, n);
 	if (n == 0)
 		return;
 	c = cursor_open(index, snap, refs, n, rb);

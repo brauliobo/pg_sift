@@ -3,12 +3,14 @@
 #include "nodes/makefuncs.h"
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
+#include "optimizer/paths.h"
 #include "parser/parsetree.h"
 #include "utils/selfuncs.h"
 
 #include "agg/cost/card.h"
 #include "agg/cost/model.h"
 #include "agg/scope/scope.h"
+#include "agg/settings.h"
 #include "agg/source_rel.h"
 #include "agg/unnest/exists.h"
 
@@ -44,10 +46,16 @@ sift_agg_scope_scan_price(ScopePlan *p, double kept, RelOptInfo *input_rel, doub
 		open += SIFT_OPEN_PART_OPS * cpu_operator_cost;
 	path->startup_cost = open + Max(parts * kept, 1.0) * part_cost;
 	path->total_cost = path->startup_cost + kept * scan + cpu_tuple_cost * groups;
+	const bool	parallel_safe = p->root->glob->parallelModeOK && p->fact->consider_parallel && p->scan_spec.ext == NULL;
+	int			par_workers = 0;
+
+	if (parallel_safe && !p->spec.is_table && max_parallel_workers_per_gather > 0 && sift_parallel_scan &&
+		sift_agg_par_shareable(&p->scan_spec))
+		par_workers = compute_parallel_worker(rel, Max(rel->pages, (BlockNumber) 1), -1, max_parallel_workers_per_gather);
 	*prices = list_make5(makeFloat(psprintf("%.17g", open)), makeFloat(psprintf("%.17g", scan)), makeFloat(psprintf("%.17g", cpu_tuple_cost * groups)),
 						 makeFloat(psprintf("%.17g", clamp_row_est(p->pairs->rows))), makeFloat(psprintf("%.17g", join)));
 	*prices = lappend(lappend(*prices, makeFloat(psprintf("%.17g", parts))), makeFloat(psprintf("%.17g", part_cost)));
-	*prices = lappend(*prices, makeInteger(p->root->glob->parallelModeOK && p->fact->consider_parallel && p->scan_spec.ext == NULL));
+	*prices = lappend(lappend(*prices, makeInteger(parallel_safe)), makeInteger(par_workers));
 }
 
 bool

@@ -124,6 +124,8 @@ typedef struct SiftWideIoStats
 
 extern void sift_ios_wide_read_block(const SiftBlockCacheKey *key, uint32 slice_off, uint32 slice_len, char *dst,
 									 SiftBlockLoadFn loader, void *loader_arg);
+extern void sift_ios_wide_note_stream(void);
+extern void sift_ios_wide_note_disk(uint64 bytes);
 extern const SiftWideIoStats *sift_ios_wide_stats(void);
 extern SiftWideIoStats *sift_ios_wide_stats_mut(void);
 extern void sift_ios_wide_stats_reset(void);

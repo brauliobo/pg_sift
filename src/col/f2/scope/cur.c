@@ -13,6 +13,7 @@
 #include "col/f2/l0/stage.h"
 #include "col/f2/part/vis.h"
 #include "col/f2/vacuum/run.h"
+#include "core/horizon.h"
 #include "core/page_io.h"
 #include "col/scope/scope.h"
 #include "table/f2/col_delta/col_delta.h"
@@ -260,9 +261,19 @@ sift_f2_scope_current(Relation rel, int ord)
 {
 	Snapshot	snap = sift_f2s_fresh_snapshot();
 	SiftF2Store *store = sift_f2_store_open(rel);
-	bool		ok = sift_f2s_supported(rel, store, ord) && scope_matches(rel, store, ord, snap, false);
+	volatile bool ok = false;
 
-	UnregisterSnapshot(snap);
+	sift_horizon_vacuum_read_begin(rel);
+	PG_TRY();
+	{
+		ok = sift_f2s_supported(rel, store, ord) && scope_matches(rel, store, ord, snap, false);
+	}
+	PG_FINALLY();
+	{
+		UnregisterSnapshot(snap);
+		sift_horizon_vacuum_read_end(rel);
+	}
+	PG_END_TRY();
 	return ok;
 }
 

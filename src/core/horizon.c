@@ -4,6 +4,7 @@
 #include "core/host.h"
 
 #include "access/transam.h"
+#include "storage/lock.h"
 #include "storage/procarray.h"
 
 #include "core/catname.h"
@@ -34,6 +35,16 @@ void
 sift_horizon_vacuum_read_end(Relation index)
 {
 	UnlockPage(index, SIFT_F2_VACUUM_READ_LOCK_BLKNO, ShareLock);
+}
+
+void
+sift_horizon_vacuum_read_end_lockrel(LockRelId lock_rel)
+{
+	LOCKTAG		tag;
+
+	SET_LOCKTAG_PAGE(tag, lock_rel.dbId, lock_rel.relId, SIFT_F2_VACUUM_READ_LOCK_BLKNO);
+	if (LockHeldByMe(&tag, ShareLock, false))
+		LockRelease(&tag, ShareLock, false);
 }
 
 bool

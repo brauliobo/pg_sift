@@ -86,10 +86,12 @@ fi
 touch "$flag_dir/rb_b_done"
 wait "$pid_rb" || bail "rollback session failed: $(cat "$flag_dir/rb.err")"
 
-mapfile -t rb_lines <"$flag_dir/rb.out"
-rb_rss_base="${rb_lines[0]:-0}"
-rb_esc="${rb_lines[1]:-99}"
-rb_rss_peak="${rb_lines[2]:-0}"
+rb_rss_base=$(sed -n '1p' "$flag_dir/rb.out")
+rb_esc=$(sed -n '2p' "$flag_dir/rb.out")
+rb_rss_peak=$(sed -n '3p' "$flag_dir/rb.out")
+rb_rss_base="${rb_rss_base:-0}"
+rb_esc="${rb_esc:-99}"
+rb_rss_peak="${rb_rss_peak:-0}"
 rb_rss_delta=$((rb_rss_peak - rb_rss_base))
 
 # Immediate post-rollback UPDATE on id <= 70000 must succeed without blocking on phantom row locks

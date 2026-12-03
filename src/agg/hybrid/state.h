@@ -151,6 +151,8 @@ typedef struct HybridState
 	bool		point;			/* B with at most SIFT_TIDB_POINT_MAX hits: no store scan */
 	uint64		point_verifies;
 	SiftHybridStats stats;
+	const void *shared_dir;		/* parallel hybrid agg: leader-exported BM25 directory blob */
+	bool		par_b_only;		/* parallel hybrid agg: run Direction B over partitioned BM25 superblock ranges */
 } HybridState;
 
 extern void sift_hybrid_explain_strategy(const HybridState *st, List *ancestors, ExplainState *es);
@@ -185,6 +187,7 @@ extern void sift_hybrid_finish(HybridState *st);
 /* The verifications of the ranked search, the next hit of the text scan and the heap's checks of a TID */
 extern bool sift_hybrid_verify_a(void *arg, ItemPointer tid, bool want_doc, text **doc);
 extern bool sift_hybrid_verify_b(void *arg, ItemPointer tid, bool want_doc, text **doc);
+extern bool sift_hybrid_recheck_tid(HybridState *st, ItemPointer tid);
 extern bool sift_hybrid_verify_point(void *arg, ItemPointer tid, bool want_doc, text **doc);
 extern bool sift_hybrid_verify_rest(void *arg, ItemPointer tid, bool want_doc, text **doc);
 /* SIFT_HYB_OR: the heap shows the version of tid (kept in the heap slot) and the structured quals do not take it: the match alone does */

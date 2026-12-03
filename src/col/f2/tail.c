@@ -605,50 +605,58 @@ relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, 
 	MemoryContext move = sift_mem_allocset_create(pass, "sift tail move");
 	MemoryContext old = MemoryContextSwitchTo(move);
 	int			left = -1;
-	bool		pieces = false;
-	bool		changed = false;
+	volatile bool pieces = false;
+	volatile bool changed = false;
 	bool		any_rewritten = false;
 
 	sift_horizon_vacuum_read_begin(rel);
-	MemoryContextSwitchTo(pass);
-	t = collect(rel, &meta, slab_run_start(rel, meta.high_water));
-	MemoryContextSwitchTo(move);
-	for (;;)
+	PG_TRY();
 	{
-		uint64		free_blocks = sift_fsm_reusable_blocks(rel);
-		SiftTailPick pick;
-		bool		moved;
+		MemoryContextSwitchTo(pass);
+		t = collect(rel, &meta, slab_run_start(rel, meta.high_water));
+		MemoryContextSwitchTo(move);
+		for (;;)
+		{
+			uint64		free_blocks = sift_fsm_reusable_blocks(rel);
+			SiftTailPick pick;
+			bool		moved;
 
-		if (left < 0 && (pieces = relocate_pieces(rel, &t, meta.high_water, free_blocks)))
-			break;
-		if (!sift_tail_pick(t.span, t.n, meta.high_water, free_blocks, SIFT_TAIL_SHRINK_MIN_BLOCKS, &pick))
-			break;
-		if (left < 0)
-			left = pick.run;
-		const SiftTailPart *part = &t.part[pick.top];
-		const TailItem *it = &t.item[pick.top];
+			if (left < 0 && (pieces = relocate_pieces(rel, &t, meta.high_water, free_blocks)))
+				break;
+			if (!sift_tail_pick(t.span, t.n, meta.high_water, free_blocks, SIFT_TAIL_SHRINK_MIN_BLOCKS, &pick))
+				break;
+			if (left < 0)
+				left = pick.run;
+			const SiftTailPart *part = &t.part[pick.top];
+			const TailItem *it = &t.item[pick.top];
 
-		moved = part->nstream > 0 && part->dv_hi == 0 ?
-			move_pieces(rel, t.span[pick.top].kind, it, part, 0, &pick) == PIECES_MOVED :
-			move_below(rel, store, &t.span[pick.top], it, &pick, horizon, hot_cut, &any_rewritten);
-		if (!moved)
-			break;
-		changed = true;
-		t.span[pick.top].hi = 0;
-		t.part[pick.top].nstream = 0;
-		MemoryContextReset(move);
-		if (--left == 0)
-			break;
-		for (int i = 0; i < t.n; i++)
-			meta.high_water = i == 0 ? t.span[i].hi : Max(meta.high_water, t.span[i].hi);
-		sift_vacuum_delay_point();
-		sift_f2_pace_pay();
+			moved = part->nstream > 0 && part->dv_hi == 0 ?
+				move_pieces(rel, t.span[pick.top].kind, it, part, 0, &pick) == PIECES_MOVED :
+				move_below(rel, store, &t.span[pick.top], it, &pick, horizon, hot_cut, &any_rewritten);
+			if (!moved)
+				break;
+			changed = true;
+			t.span[pick.top].hi = 0;
+			t.part[pick.top].nstream = 0;
+			MemoryContextReset(move);
+			if (--left == 0)
+				break;
+			for (int i = 0; i < t.n; i++)
+				meta.high_water = i == 0 ? t.span[i].hi : Max(meta.high_water, t.span[i].hi);
+			sift_vacuum_delay_point();
+			sift_f2_pace_pay();
+		}
+		if (any_rewritten)
+			refresh_scopes_below(rel, &t, meta.high_water);
 	}
-	if (any_rewritten)
-		refresh_scopes_below(rel, &t, meta.high_water);
-	MemoryContextSwitchTo(old);
-	MemoryContextDelete(move);
-	sift_horizon_vacuum_read_end(rel);
+	PG_FINALLY();
+	{
+		MemoryContextSwitchTo(old);
+		MemoryContextDelete(move);
+		sift_f2s_bridge_clear_rel(rel);
+		sift_horizon_vacuum_read_end(rel);
+	}
+	PG_END_TRY();
 	(void) sift_fsm_tail_shrink(rel, changed || pieces);
 	return pieces;
 }
@@ -717,12 +725,17 @@ rehome_run(Relation rel)
 	BlockNumber	top;
 	Tail		t;
 
-	if (sift_maint_standby_streams() || sift_fsm_scanned_here(rel))
+	if (sift_maint_standby_streams() || sift_fsm_scanned_here(rel) || sift_horizon_vacuum_reading(rel))
 		return;
 	meta = sift_col_meta_read(rel);
 	top = sift_fsm_slab_rehome_start(rel, meta.high_water);
 	if (top == InvalidBlockNumber || !reclaimable_significant(rel, &meta) || !ConditionalLockRelation(rel, AccessExclusiveLock))
 		return;
+	if (sift_horizon_vacuum_reading(rel))
+	{
+		UnlockRelation(rel, AccessExclusiveLock);
+		return;
+	}
 	PG_TRY();
 	{
 		sift_fsm_meta_pool_drain(rel);

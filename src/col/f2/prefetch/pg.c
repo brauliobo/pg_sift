@@ -142,7 +142,7 @@ sift_f2_prefetch_cols(Relation rel, const SiftPart *part, const SiftGranuleDesc 
 				glist[ng++] = g;
 	if (ng == 0)
 		return 0;
-	if (ng == 1 && (uint64) dir[glist[0]].data_len < SIFT_PAYLOAD_BYTES(SIFT_PF_SINGLE_MIN_PAGES))
+	if (ng == 1 && (uint64) dir[glist[0]].data_len < SIFT_PAYLOAD_BYTES(nwant >= 2 ? SIFT_PF_MIN_PAGES : SIFT_PF_SINGLE_MIN_PAGES))
 		return 0;
 	hdrlen = (uint32) (offsetof(SiftGranuleHeader, chunks) + (Size) nchunks * sizeof(SiftChunkRef));
 	for (uint32 i = 0; i < ng; i++)
@@ -213,7 +213,7 @@ sift_f2_prefetch_cols(Relation rel, const SiftPart *part, const SiftGranuleDesc 
 		}
 	}
 	pfree(pspans);
-	if (total_pages < (ng <= 1 ? SIFT_PF_SINGLE_MIN_PAGES : SIFT_PF_MIN_PAGES))
+	if (total_pages < SIFT_PF_MIN_PAGES)
 		return 0;
 	return issue_prefetch_pages(rel, part, pages, npages);
 }

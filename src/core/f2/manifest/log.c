@@ -180,7 +180,7 @@ sift_mf_read_delta_chain(Relation rel, const SiftPartitionEntry *entry, Page fir
 {
 	MemoryContext caller = CurrentMemoryContext;
 	MemoryContext scratch = sift_mem_allocset_create(caller, "sift mf delta");
-	Page		dpages[SIFT_PARTLIST_DELTA_MAX_DEPTH + 4];
+	SiftPartListDeltaHdr *deltas[SIFT_PARTLIST_DELTA_MAX_DEPTH + 4];
 	int			ndp = 0;
 	BlockNumber blk = entry->manifest_blk;
 	uint64		expect_gen = entry->manifest_gen;
@@ -191,7 +191,6 @@ sift_mf_read_delta_chain(Relation rel, const SiftPartitionEntry *entry, Page fir
 	bool	   *dead;
 	SiftGenMap	map;
 	int			kept = 0;
-	bool		first_is_caller = (first_page != NULL);
 
 	MemoryContextSwitchTo(scratch);
 	if (anchor != NULL)
@@ -212,11 +211,14 @@ sift_mf_read_delta_chain(Relation rel, const SiftPartitionEntry *entry, Page fir
 			first_page = p;
 			break;
 		}
-		if (ndp >= (int) lengthof(dpages))
+		if (ndp >= (int) lengthof(deltas))
 			SIFT_CORRUPT(rel, "The delta manifest chain of partition %llu exceeds the maximum depth.", (unsigned long long) entry->part_id);
 		{
 			const SiftPartListDeltaHdr *dh = delta_hdr(rel, l, p);
+			Size		dlen = delta_body_bytes(dh->ndrop, dh->nadd, dh->nupdate) - offsetof(SiftPartListPageData, parts);
+			SiftPartListDeltaHdr *copy = palloc(dlen);
 
+			memcpy(copy, dh, dlen);
 			total_adds += dh->nadd;
 			if (blocks != NULL)
 			{
@@ -224,9 +226,10 @@ sift_mf_read_delta_chain(Relation rel, const SiftPartitionEntry *entry, Page fir
 				sift_mf_blk_add(blocks, blk);
 				MemoryContextSwitchTo(scratch);
 			}
-			dpages[ndp++] = p;
+			deltas[ndp++] = copy;
 			expect_gen = dh->prev_gen;
 			blk = l->next_blk;
+			pfree(p);
 			first_page = NULL;
 		}
 	}
@@ -272,9 +275,7 @@ sift_mf_read_delta_chain(Relation rel, const SiftPartitionEntry *entry, Page fir
 	sift_gen_map_init(&map, out, n, (int) total_adds);
 	for (int d = ndp - 1; d >= 0; d--)
 	{
-		Page		p = dpages[d];
-		const SiftPartListPageData *l = PLIST(p);
-		const SiftPartListDeltaHdr *dh = delta_hdr(rel, l, p);
+		const SiftPartListDeltaHdr *dh = deltas[d];
 		const char *cur = (const char *) (dh + 1);
 		const uint64 *drops = (const uint64 *) cur;
 		const SiftPartDesc *adds = (const SiftPartDesc *) (drops + dh->ndrop);
@@ -302,8 +303,6 @@ sift_mf_read_delta_chain(Relation rel, const SiftPartitionEntry *entry, Page fir
 			dead[n] = false;
 			sift_gen_map_add(&map, n++);
 		}
-		if (d == 0 && first_is_caller)
-			pfree(p);
 	}
 	for (int i = 0; i < n; i++)
 		if (!dead[i])

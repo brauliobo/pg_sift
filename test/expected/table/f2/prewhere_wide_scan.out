@@ -279,11 +279,12 @@ FROM pg_temp.sift_metrics(
  t
 (1 row)
 
--- 5. Parallel wide-table ad-hoc OLAP without rollups (sift_table vs sift_col):
---    asserts Gather/parallel execution, PREWHERE/granule pruning (Scanned < total),
---    projected prefetch (Async Read Batches > 0), and exact differential parity vs PG SeqScan.
+-- 5. Parallel 104-column wide-table ad-hoc OLAP without rollups (sift_table vs sift_col):
+--    asserts Gather/parallel workers launched, PREWHERE/granule pruning (Scanned < total),
+--    projected prefetch (Async Read Batches > 0), selective-vs-full Shared Hit+Read Blocks < full/2,
+--    and exact differential parity vs PG SeqScan on BOTH wide_par_tbl and wide_par_col.
 CREATE FUNCTION pg_temp.par_wide_check(q text, total_grans bigint,
-	OUT has_gather bool, OUT parallel_sift bool, OUT pruned_grans bool, OUT prefetch_fired bool, OUT parity bool)
+	OUT has_gather bool, OUT parallel_sift bool, OUT pruned_grans bool, OUT prefetch_fired bool, OUT blocks bigint, OUT parity bool)
 LANGUAGE plpgsql AS $$
 DECLARE
 	j jsonb;
@@ -298,8 +299,8 @@ BEGIN
 	SET LOCAL parallel_tuple_cost = 0;
 	SET LOCAL min_parallel_table_scan_size = 0;
 	SET LOCAL min_parallel_index_scan_size = 0;
-	EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, FORMAT JSON) ' || q INTO j;
-	has_gather := jsonb_path_exists(j, 'lax $.** ? (@."Node Type" == "Gather" && @."Workers Planned" >= 1)');
+	EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING OFF, SUMMARY OFF, FORMAT JSON) ' || q INTO j;
+	has_gather := jsonb_path_exists(j, 'lax $.** ? (@."Node Type" == "Gather" && @."Workers Launched" >= 1)');
 	SELECT x INTO n FROM jsonb_path_query(j, 'lax $.** ? (exists(@."Sift"))') x LIMIT 1;
 	IF n IS NULL THEN
 		RAISE EXCEPTION 'Expected Sift plan node in parallel EXPLAIN JSON: %', j;
@@ -309,6 +310,7 @@ BEGIN
 	pruned_grans := scanned > 0 AND scanned < total_grans;
 	aio_batches := coalesce((n->'Sift'->'I/O and Memory'->>'Async Read Batches')::bigint, 0);
 	prefetch_fired := aio_batches > 0;
+	blocks := coalesce((j->0->'Plan'->>'Shared Hit Blocks')::bigint, 0) + coalesce((j->0->'Plan'->>'Shared Read Blocks')::bigint, 0);
 	SET LOCAL sift.enable_agg = on;
 	EXECUTE 'SELECT md5(coalesce(string_agg(r::text, ''|'' ORDER BY r::text), '''')) FROM (' || q || ') r' INTO a;
 	SET LOCAL sift.enable_agg = off;
@@ -321,15 +323,17 @@ BEGIN
 END $$;
 DO $$
 DECLARE
-	cols text;
+	cols_tbl text;
+	cols_col text;
 BEGIN
-	SELECT string_agg(format('m%s text NOT NULL', lpad(i::text, 2, '0')), ', ') INTO cols FROM generate_series(1, 54) i;
+	SELECT string_agg(format('m%s text NOT NULL', lpad(i::text, 2, '0')), ', ') INTO cols_tbl FROM generate_series(1, 98) i;
+	SELECT string_agg(format('m%s text NOT NULL', lpad(i::text, 2, '0')), ', ') INTO cols_col FROM generate_series(1, 12) i;
 	EXECUTE format(
 		'CREATE TABLE wide_par_tbl (id int NOT NULL, entity_id int NOT NULL, event_date date NOT NULL, k_code int NOT NULL, dim_tag text NOT NULL, metric_a int NOT NULL, %s) USING sift_table WITH (autovacuum_enabled = false)',
-		cols);
+		cols_tbl);
 	EXECUTE format(
-		'CREATE TABLE wide_par_col (id int NOT NULL, entity_id int NOT NULL, event_date date NOT NULL, k_code int NOT NULL, dim_tag text NOT NULL, metric_a int NOT NULL, %s) WITH (autovacuum_enabled = false)',
-		cols);
+		'CREATE TABLE wide_par_col (id int NOT NULL, entity_id int NOT NULL, event_date date NOT NULL, k_code int NOT NULL, dim_tag text NOT NULL, metric_a int NOT NULL, %s, ext jsonb NOT NULL) WITH (autovacuum_enabled = false)',
+		cols_col);
 END $$;
 SELECT sift.table_set_option('wide_par_tbl', 'key_order', 'event_date, id') IS NOT NULL AS wide_par_key_order_set;
  wide_par_key_order_set 
@@ -348,6 +352,10 @@ SET maintenance_work_mem = '128MB';
 DO $$
 DECLARE
 	vals text;
+	ext_paths text;
+	ext_pool jsonb[];
+	k int;
+	obj jsonb;
 BEGIN
 	SELECT string_agg(
 		CASE
@@ -356,44 +364,66 @@ BEGIN
 		END,
 		', ')
 	INTO vals
-	FROM generate_series(1, 54) i;
+	FROM generate_series(1, 98) i;
 	EXECUTE format(
 		'INSERT INTO wide_par_tbl SELECT g, g * 7 + 3, DATE ''2025-01-01'' + ((g - 1) %% 60), ((g * 7919) %% 8000) * 2, ''tag_'' || (g %% 2000), (g * 13) %% 10000, %s FROM generate_series(1, 48000) g',
 		vals);
-	EXECUTE 'INSERT INTO wide_par_col SELECT * FROM wide_par_tbl';
+	ext_pool := ARRAY[]::jsonb[];
+	FOR k IN 0..19 LOOP
+		SELECT jsonb_object_agg(format('m%s', lpad(i::text, 2, '0')), format('v%s_%s', lpad(i::text, 2, '0'), k))
+		INTO obj
+		FROM generate_series(13, 98) i;
+		ext_pool := array_append(ext_pool, obj);
+	END LOOP;
+	EXECUTE
+		'INSERT INTO wide_par_col SELECT id, entity_id, event_date, k_code, dim_tag, metric_a, m01, m02, m03, m04, m05, m06, m07, m08, m09, m10, m11, m12, ($1)[(id % 20) + 1] FROM wide_par_tbl'
+		USING ext_pool;
+	SELECT string_agg(format('ext.m%s text', lpad(i::text, 2, '0')), ', ') INTO ext_paths FROM generate_series(13, 98) i;
+	EXECUTE format(
+		'CREATE INDEX wide_par_col_idx ON wide_par_col USING sift_col (id, entity_id, event_date, k_code, dim_tag, metric_a, m01, m02, m03, m04, m05, m06, m07, m08, m09, m10, m11, m12, ext) WITH (key_order = ''event_date, id'', skip_index = ''k_code: bloom'', paths = %L)',
+		ext_paths);
 END $$;
-CREATE INDEX wide_par_col_idx ON wide_par_col USING sift_col (
-	id, entity_id, event_date, k_code, dim_tag, metric_a,
-	m01, m02, m03, m04, m05, m06, m07, m08, m09, m10, m11, m12
-) WITH (key_order = 'event_date, id', skip_index = 'k_code: bloom');
 RESET maintenance_work_mem;
 RESET work_mem;
 VACUUM (FREEZE, ANALYZE) wide_par_tbl, wide_par_col;
 SELECT sum(granules) AS tbl_total_grans FROM sift.parts('wide_par_tbl') \gset
 SELECT sum(granules) AS col_total_grans FROM sift.parts('wide_par_col_idx') \gset
+-- Full-scan parallel baselines projecting all 12 payload columns across all rows.
+SELECT blocks AS tbl_par_full_blocks
+FROM pg_temp.par_wide_check(
+	'SELECT event_date, count(*), sum(metric_a), max(m01), max(m02), max(m03), max(m04), max(m05), max(m06), max(m07), max(m08), max(m09), max(m10), max(m11), max(m12) FROM wide_par_tbl WHERE metric_a >= 0 GROUP BY event_date',
+	:tbl_total_grans) \gset
+SELECT blocks AS col_par_full_blocks
+FROM pg_temp.par_wide_check(
+	'SELECT event_date, count(*), sum(metric_a), max(m01), max(m02), max(m03), max(m04), max(m05), max(m06), max(m07), max(m08), max(m09), max(m10), max(m11), max(m12) FROM wide_par_col WHERE metric_a >= 0 GROUP BY event_date',
+	:col_total_grans) \gset
+-- Selective parallel PREWHERE projecting 12 payload columns on 104-column sift_table and 104-column sift_col.
 SELECT has_gather AS tbl_gather,
        parallel_sift AS tbl_parallel_sift,
        pruned_grans AS tbl_pruned_grans,
        prefetch_fired AS tbl_prefetch_fired,
+       blocks < :tbl_par_full_blocks / 2 AS tbl_blocks_under_half,
        parity AS tbl_parity
 FROM pg_temp.par_wide_check(
-	'SELECT event_date, count(*), sum(metric_a), max(m01), max(m02), max(m03), max(m04), max(m05), max(m06) FROM wide_par_tbl WHERE event_date BETWEEN DATE ''2025-01-10'' AND DATE ''2025-02-05'' AND metric_a < 2500 GROUP BY event_date',
+	'SELECT event_date, count(*), sum(metric_a), max(m01), max(m02), max(m03), max(m04), max(m05), max(m06), max(m07), max(m08), max(m09), max(m10), max(m11), max(m12) FROM wide_par_tbl WHERE event_date BETWEEN DATE ''2025-01-10'' AND DATE ''2025-01-24'' AND metric_a < 2500 GROUP BY event_date',
 	:tbl_total_grans);
- tbl_gather | tbl_parallel_sift | tbl_pruned_grans | tbl_prefetch_fired | tbl_parity 
-------------+-------------------+------------------+--------------------+------------
- t          | t                 | t                | t                  | t
+ tbl_gather | tbl_parallel_sift | tbl_pruned_grans | tbl_prefetch_fired | tbl_blocks_under_half | tbl_parity 
+------------+-------------------+------------------+--------------------+-----------------------+------------
+ t          | t                 | t                | t                  | t                     | t
 (1 row)
 
 SELECT has_gather AS col_gather,
        parallel_sift AS col_parallel_sift,
        pruned_grans AS col_pruned_grans,
+       prefetch_fired AS col_prefetch_fired,
+       blocks < :col_par_full_blocks / 2 AS col_blocks_under_half,
        parity AS col_parity
 FROM pg_temp.par_wide_check(
-	'SELECT event_date, count(*), sum(metric_a), max(m01), max(m02), max(m03), max(m04), max(m05), max(m06) FROM wide_par_col WHERE event_date BETWEEN DATE ''2025-01-10'' AND DATE ''2025-02-05'' AND metric_a < 2500 GROUP BY event_date',
+	'SELECT event_date, count(*), sum(metric_a), max(m01), max(m02), max(m03), max(m04), max(m05), max(m06), max(m07), max(m08), max(m09), max(m10), max(m11), max(m12) FROM wide_par_col WHERE event_date BETWEEN DATE ''2025-01-10'' AND DATE ''2025-01-24'' AND metric_a < 2500 GROUP BY event_date',
 	:col_total_grans);
- col_gather | col_parallel_sift | col_pruned_grans | col_parity 
-------------+-------------------+------------------+------------
- t          | t                 | t                | t
+ col_gather | col_parallel_sift | col_pruned_grans | col_prefetch_fired | col_blocks_under_half | col_parity 
+------------+-------------------+------------------+--------------------+-----------------------+------------
+ t          | t                 | t                | t                  | t                     | t
 (1 row)
 
 -- Cross-storage parity: parallel sift_table result equals heap SeqScan on wide_par_col.
@@ -403,9 +433,9 @@ SET LOCAL parallel_setup_cost = 0;
 SET LOCAL parallel_tuple_cost = 0;
 SET LOCAL min_parallel_table_scan_size = 0;
 CREATE TEMP TABLE _res_tbl ON COMMIT DROP AS
-SELECT event_date, count(*) AS n, sum(metric_a) AS s, max(m01) AS x1, max(m06) AS x6
+SELECT event_date, count(*) AS n, sum(metric_a) AS s, max(m01) AS x1, max(m12) AS x12
 FROM wide_par_tbl
-WHERE event_date BETWEEN DATE '2025-01-10' AND DATE '2025-02-05' AND metric_a < 2500
+WHERE event_date BETWEEN DATE '2025-01-10' AND DATE '2025-01-24' AND metric_a < 2500
 GROUP BY event_date;
 SET LOCAL sift.enable_agg = off;
 SET LOCAL sift.enable_col_scan = off;
@@ -413,9 +443,9 @@ SET LOCAL enable_indexscan = off;
 SET LOCAL enable_bitmapscan = off;
 SET LOCAL enable_indexonlyscan = off;
 CREATE TEMP TABLE _res_heap ON COMMIT DROP AS
-SELECT event_date, count(*) AS n, sum(metric_a) AS s, max(m01) AS x1, max(m06) AS x6
+SELECT event_date, count(*) AS n, sum(metric_a) AS s, max(m01) AS x1, max(m12) AS x12
 FROM wide_par_col
-WHERE event_date BETWEEN DATE '2025-01-10' AND DATE '2025-02-05' AND metric_a < 2500
+WHERE event_date BETWEEN DATE '2025-01-10' AND DATE '2025-01-24' AND metric_a < 2500
 GROUP BY event_date;
 SELECT (SELECT md5(string_agg(r::text, '|' ORDER BY event_date)) FROM _res_tbl r)
      = (SELECT md5(string_agg(r::text, '|' ORDER BY event_date)) FROM _res_heap r) AS tbl_vs_heap_parity;

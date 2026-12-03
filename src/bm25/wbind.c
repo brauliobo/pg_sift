@@ -666,6 +666,23 @@ sift_dir_export(const SiftDirSnapshot *dir, Size *len)
 	return blob;
 }
 
+/* Reads and exports the directory snapshot for parallel participants without exposing SiftDirSnapshot to callers */
+void *
+sift_index_dir_export(Relation index, Size *len)
+{
+	SiftDirSnapshot *dir = sift_dir_read(index);
+	void	   *blob = sift_dir_export(dir, len);
+
+	pfree(dir);
+	return blob;
+}
+
+SiftIndexState *
+sift_state_open_shared(Relation index, MemoryContext mcxt, const void *shared)
+{
+	return sift_state_open_dir(index, mcxt, shared != NULL ? sift_shared_dir(shared) : NULL);
+}
+
 /* The write buffer half of the bind as the exporting participant had it */
 void
 import_wbuf(SiftPlan *p, const SharedBind *h)

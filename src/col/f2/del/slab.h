@@ -24,9 +24,12 @@ extern int	sift_del_slab_hits(const uint64 *sorted_tids, uint32 nrefs, const Sif
 extern bool sift_l0_grace_due(uint32 rows, uint32 pages, bool inserters_settled);
 
 #ifndef SIFT_S49_STANDALONE
+#define SIFT_DEL_SLAB_BUSY		(-2)	/* slab holds target rows, but could not be drained under the caller's partition lock */
+
 /*
- * The slab of the partition at tail, under the partition's lock the caller holds. A directory, or a slab that is not of references, is flushed as it was. For one that is: -1 when none of the n deletes names
- * a reference (nothing is done), else the slab is flushed, done[i] is set for every delete of a settled deleter whose version it held (nothing of it was written), and their number returned.
+ * The slab of the partition at tail, under the partition's lock the caller holds. A directory, or a slab that is not of references, is flushed as it was (returning SIFT_DEL_SLAB_BUSY if it holds
+ * targets and cannot be drained cleanly). For one that is: -1 when none of the n deletes names a reference (nothing is done), else the slab is flushed, done[i] is set for every delete of a
+ * settled deleter whose version it held (nothing of it was written), and their number returned.
  */
 extern int	sift_del_slab_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec, BlockNumber tail, const SiftPendDelRec *recs, int n, bool *done);
 

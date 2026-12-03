@@ -146,7 +146,18 @@ sift_del_slab_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const Sif
 	if (n == 0)
 		return -1;
 	if (sift_l0_slab_is_dir(rel, part_id, tail) || !sift_l0_slab_is_href(rel, part_id, tail))
-		return slab_holds_deleted(rel, part_id, tail, spec, recs, n) && sift_l0_slab_flush(rel, part_id, key_lo, spec) ? 0 : -1;
+	{
+		SiftPartitionEntry now;
+
+		if (!slab_holds_deleted(rel, part_id, tail, spec, recs, n))
+			return -1;
+		if (!sift_l0_slab_flush(rel, part_id, key_lo, spec))
+			return SIFT_DEL_SLAB_BUSY;
+		if (sift_manifest_find_entry(rel, part_id, key_lo, &now) && now.l0_slab_blk != InvalidBlockNumber &&
+			slab_holds_deleted(rel, part_id, now.l0_slab_blk, spec, recs, n))
+			return SIFT_DEL_SLAB_BUSY;
+		return 0;
+	}
 	sift_href_io_init(&h, rel, (uint32) part_id);
 	refs = sift_l0_href_chain_read(&h.io, tail, &nrefs, &pages, &npages, &why, &bad);
 	if (refs == NULL)

@@ -593,7 +593,7 @@ scan_pinned(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *sc
 	F2_STAT(parts_read);
 	if (nspans > 0 && part_open(rel, s, schema, e, pin, snap, &cx))
 	{
-		if (nspans > 1 && s->router != NULL && !s->survey && s->gran_sink == NULL && pin->part->wide == NULL)
+		if (nspans > 1 && s->router != NULL && !s->survey && s->gran_sink == NULL)
 			(void) sift_f2_prefetch_spans(rel, pin->part, pin->gdir, (const uint32 (*)[2]) spans.items, Min(nspans, 32));
 		for (int i = 0; i < nspans; i++)
 			scan_span(rel, s, schema, pin, &cx.pp, spans.items[i][0], spans.items[i][1], px, snap);

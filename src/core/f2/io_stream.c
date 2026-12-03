@@ -3,10 +3,13 @@
  */
 #include "core/host.h"
 
+#include "access/parallel.h"
 #include "executor/instrument.h"
+#include "port/atomics.h"
 #include "storage/bufmgr.h"
 #include "storage/read_stream.h"
 
+#include "col/dsmreg.h"
 #include "core/compat.h"
 #include "core/maint/pace.h"
 #include "core/f2/io_stream.h"
@@ -179,6 +182,72 @@ sift_ios_exec_slices(Relation rel, const SiftBlockReq *reqs, uint32 nreqs, const
 
 static SiftWideIoStats wide_io_stats = {0};
 
+#ifdef SIFT_TESTING
+typedef struct WideIoShm
+{
+	pg_atomic_uint64 blocks_read;
+	pg_atomic_uint64 disk_bytes_read;
+	pg_atomic_uint64 raw_bytes_served;
+	pg_atomic_uint64 streams_opened;
+	pg_atomic_uint64 cache_hits;
+	pg_atomic_uint64 cache_misses;
+} WideIoShm;
+
+static WideIoShm *wide_shm;
+static bool wide_shm_tried;
+
+static void
+wide_shm_init(SIFT_DSM_INIT_ARGS)
+{
+	WideIoShm  *s = ptr;
+
+	pg_atomic_init_u64(&s->blocks_read, 0);
+	pg_atomic_init_u64(&s->disk_bytes_read, 0);
+	pg_atomic_init_u64(&s->raw_bytes_served, 0);
+	pg_atomic_init_u64(&s->streams_opened, 0);
+	pg_atomic_init_u64(&s->cache_hits, 0);
+	pg_atomic_init_u64(&s->cache_misses, 0);
+}
+
+static WideIoShm *
+wide_shm_get(void)
+{
+	if (wide_shm != NULL)
+		return wide_shm;
+	if (IsInParallelMode())
+		wide_shm = sift_dsm_find("sift_wide_io_stats_1", NULL);
+	else if (!wide_shm_tried)
+	{
+		/* MEM[MEM-SHM-27]: DSM wide stream I/O test counters (48 B fixed, SIFT_TESTING only) */
+		wide_shm = sift_dsm_try("sift_wide_io_stats_1", sizeof(WideIoShm), wide_shm_init);
+		wide_shm_tried = true;
+	}
+	return wide_shm;
+}
+
+#define WIDE_STAT_ADD(field, delta) \
+	do { \
+		WideIoShm *_ws = wide_shm_get(); \
+		wide_io_stats.field += (delta); \
+		if (_ws != NULL) \
+			pg_atomic_fetch_add_u64(&_ws->field, (delta)); \
+	} while (0)
+#else
+#define WIDE_STAT_ADD(field, delta) (wide_io_stats.field += (delta))
+#endif
+
+void
+sift_ios_wide_note_stream(void)
+{
+	WIDE_STAT_ADD(streams_opened, 1);
+}
+
+void
+sift_ios_wide_note_disk(uint64 bytes)
+{
+	WIDE_STAT_ADD(disk_bytes_read, bytes);
+}
+
 void
 sift_ios_wide_read_block(const SiftBlockCacheKey *key, uint32 slice_off, uint32 slice_len, char *dst,
 						 SiftBlockLoadFn loader, void *loader_arg)
@@ -189,8 +258,8 @@ sift_ios_wide_read_block(const SiftBlockCacheKey *key, uint32 slice_off, uint32 
 	uint32		got;
 	bool		use_bc = key->cacheable && sift_shm_block_cache_enabled();
 
-	wide_io_stats.blocks_read++;
-	wide_io_stats.raw_bytes_served += slice_len;
+	WIDE_STAT_ADD(blocks_read, 1);
+	WIDE_STAT_ADD(raw_bytes_served, slice_len);
 	if (use_bc)
 	{
 		uint64		key_gen = ((uint64) key->header_blk << 32) | (uint32) key->part_gen;
@@ -205,7 +274,7 @@ sift_ios_wide_read_block(const SiftBlockCacheKey *key, uint32 slice_off, uint32 
 			{
 				uint32		hit_blks = (pin.bytes + BLCKSZ - 1) / BLCKSZ;
 
-				wide_io_stats.cache_hits++;
+				WIDE_STAT_ADD(cache_hits, 1);
 				SIFT_INVARIANT(slice_off + slice_len <= pin.bytes,
 							   "sift: wide stream %u block %u cached %u bytes, need [%u, +%u)",
 							   key->stream_id, key->block_idx, pin.bytes, slice_off, slice_len);
@@ -219,7 +288,7 @@ sift_ios_wide_read_block(const SiftBlockCacheKey *key, uint32 slice_off, uint32 
 	}
 	raw = palloc(SIFT_WIDE_BLOCK_SIZE);
 	got = loader(loader_arg, raw, SIFT_WIDE_BLOCK_SIZE);
-	wide_io_stats.cache_misses++;
+	WIDE_STAT_ADD(cache_misses, 1);
 	SIFT_INVARIANT(slice_off + slice_len <= got, "sift: wide stream %u block %u returned %u bytes, need [%u, +%u)",
 				   key->stream_id, key->block_idx, got, slice_off, slice_len);
 	memcpy(dst, raw + slice_off, slice_len);
@@ -231,6 +300,19 @@ sift_ios_wide_read_block(const SiftBlockCacheKey *key, uint32 slice_off, uint32 
 const SiftWideIoStats *
 sift_ios_wide_stats(void)
 {
+#ifdef SIFT_TESTING
+	WideIoShm  *ws = wide_shm_get();
+
+	if (ws != NULL)
+	{
+		wide_io_stats.blocks_read = pg_atomic_read_u64(&ws->blocks_read);
+		wide_io_stats.disk_bytes_read = pg_atomic_read_u64(&ws->disk_bytes_read);
+		wide_io_stats.raw_bytes_served = pg_atomic_read_u64(&ws->raw_bytes_served);
+		wide_io_stats.streams_opened = pg_atomic_read_u64(&ws->streams_opened);
+		wide_io_stats.cache_hits = pg_atomic_read_u64(&ws->cache_hits);
+		wide_io_stats.cache_misses = pg_atomic_read_u64(&ws->cache_misses);
+	}
+#endif
 	return &wide_io_stats;
 }
 
@@ -244,4 +326,19 @@ void
 sift_ios_wide_stats_reset(void)
 {
 	memset(&wide_io_stats, 0, sizeof(wide_io_stats));
+#ifdef SIFT_TESTING
+	{
+		WideIoShm  *ws = wide_shm_get();
+
+		if (ws != NULL)
+		{
+			pg_atomic_write_u64(&ws->blocks_read, 0);
+			pg_atomic_write_u64(&ws->disk_bytes_read, 0);
+			pg_atomic_write_u64(&ws->raw_bytes_served, 0);
+			pg_atomic_write_u64(&ws->streams_opened, 0);
+			pg_atomic_write_u64(&ws->cache_hits, 0);
+			pg_atomic_write_u64(&ws->cache_misses, 0);
+		}
+	}
+#endif
 }

@@ -47,8 +47,8 @@ sift_agg_scope_member_key(ScanKey key, AttrNumber col, ArrayType *members)
 	*key = (ScanKeyData) {.sk_flags = SK_SEARCHARRAY,.sk_attno = col,.sk_strategy = BTEqualStrategyNumber,.sk_argument = PointerGetDatum(members)};
 }
 
-static bool
-shareable(const SiftAggSpec *spec)
+bool
+sift_agg_par_shareable(const SiftAggSpec *spec)
 {
 	if (spec->vqual != NIL || spec->pgexpr != NIL || spec->filter != NIL || spec->ext != NULL || spec->tid_range || spec->constant_groups)
 		return false;
@@ -189,7 +189,7 @@ sift_agg_par_run(const SiftAggScanSrc *src, SiftAggGroup *group, ArrayType *memb
 	int max_workers = Min(max_parallel_workers_per_gather, max_parallel_workers);
 	int launched = 0;
 
-	if (max_workers <= 0 || !sift_parallel_scan || src->nrt != 0 || src->ops->par == NULL || IsInParallelMode() || !IsMVCCSnapshot(snap) || !shareable(src->spec))
+	if (max_workers <= 0 || !sift_parallel_scan || src->nrt != 0 || src->ops->par == NULL || IsInParallelMode() || !IsMVCCSnapshot(snap) || !sift_agg_par_shareable(src->spec))
 		return 0;
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift parallel scope scan");
 	MemoryContext old = MemoryContextSwitchTo(cx);
