@@ -178,6 +178,13 @@ sift_f2_gbuf_unref(SiftF2GranuleBuf *gb)
 		pfree(gb);
 }
 
+Size
+sift_f2_gbuf_bytes(const SiftF2GranuleBuf *gb)
+{
+	(void) gb;
+	return 0;
+}
+
 bool
 sift_granule_frame_ref(const SiftGranuleView *view, int col, uint16 row, SiftFrameRef *out)
 {

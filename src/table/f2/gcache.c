@@ -158,20 +158,45 @@ sift_f2_gcache_has(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 
 	return e != NULL && e->gb->pin == pin;
 }
 
-/* The bytes a cached granule holds: its compressed record buffer, row versions, TIDs and decoded column arrays */
+/* The bytes a cached granule holds: its real context allocation, or the struct estimate in unit tests without a context */
 static Size
 granule_bytes(const SiftF2GranuleBuf *gb)
 {
-	Size		n = sizeof(SiftF2GranuleBuf) + gb->gdesc.data_len +
+	Size		n;
+
+	if (gb->cx != NULL)
+		return sift_f2_gbuf_bytes(gb);
+	n = sizeof(SiftF2GranuleBuf) + gb->gdesc.data_len +
 		(gb->tids != NULL ? (Size) gb->nrows * sizeof(uint64) : 0) +
 		(gb->vers != NULL ? (Size) gb->nrows * sizeof(SiftRowVer) : 0);
-
 	for (uint16 c = 0; c < gb->ncols; c++)
 		if (gb->col_decoded[c])
 			n += (Size) gb->nrows * (sizeof(bool) + (gb->col_i[c] != NULL ? sizeof(int64) :
 													 gb->col_f[c] != NULL ? sizeof(double) : sizeof(SiftStrCell)) +
 									(gb->col_tag[c] != NULL ? 1 : 0));
 	return n;
+}
+
+static void
+refresh_entry_bytes(GEntry *e)
+{
+	Size		now = granule_bytes(e->gb);
+
+	gcache_cached_bytes = gcache_cached_bytes - Min(gcache_cached_bytes, e->bytes) + now;
+	e->bytes = now;
+}
+
+static void
+gcache_evict_to(Size limit, Size extra)
+{
+	while (sift_backend_cache_kb != 0 && gcache_cached_bytes + extra > limit)
+	{
+		GEntry	   *v = victim();
+
+		if (v == NULL)
+			break;
+		drop_entry(v);
+	}
 }
 
 SiftF2GranuleBuf *
@@ -189,27 +214,21 @@ sift_f2_gcache_get(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 
 	e = pin->uncached ? NULL : hash_search(gcache, &key, HASH_FIND, NULL);
 	if (e != NULL && e->gb->pin == pin)
 	{
-		Size		now_bytes = granule_bytes(e->gb);
-
-		gcache_cached_bytes = gcache_cached_bytes - Min(gcache_cached_bytes, e->bytes) + now_bytes;
-		e->bytes = now_bytes;
+		gb = sift_f2_gbuf_ref(e->gb);
+		refresh_entry_bytes(e);
 		e->tick = sift_cache_tick();
 		dlist_move_tail(&gcache_lru, &e->lru);
-		return sift_f2_gbuf_ref(e->gb);
+		gcache_evict_to(limit, 0);
+		return gb;
 	}
 	/* a granule decoded under an older pin of the part reads that pin's deletion vector, not the one the part has now */
 	if (e != NULL)
 		drop_entry(e);
+	if (!dlist_is_empty(&gcache_lru))
+		refresh_entry_bytes(dlist_tail_element(GEntry, lru, &gcache_lru));
 	gb = sift_f2_gbuf_load_lazy(rel, store, pin, g, CurrentMemoryContext);
 	entry_bytes = granule_bytes(gb);
-	while (sift_backend_cache_kb != 0 && gcache_cached_bytes + entry_bytes > limit)
-	{
-		GEntry	   *v = victim();
-
-		if (v == NULL)
-			break;
-		drop_entry(v);
-	}
+	gcache_evict_to(limit, entry_bytes);
 	if (sift_backend_cache_kb == 0 || pin->uncached || gcache_cached_bytes + entry_bytes > limit)
 	{
 		MemoryContextSetParent(gb->cx, TopTransactionContext);
