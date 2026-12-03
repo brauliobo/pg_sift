@@ -25,6 +25,11 @@ def at(size):
     return f"drop index if exists ix; create index ix on t using sift_col (id, k, v) with (point_tid_columns = 'k') where id <= {size * ROWS};"
 
 
+# Units and point_tid_columns are Format 1's (the 8-page geometry is theirs, as in units.py): the gate's index is a Format 1 index
+def at_gate(size):
+    return f"set sift.test_create_format1 = on; {at(size)} reset sift.test_create_format1;"
+
+
 def q(name, body):
     return Query(name, lambda size: f"select {body.format(bound=size * ROWS)}", 'flat')
 
@@ -36,4 +41,4 @@ QUERIES = [
 ]
 CHECK = lambda size: [f"select count(*) = 51 and sum(v) = (select sum(i % 1000) from unnest(array[{', '.join(map(str, IDS))}]) i) from t where k in ({KEYS}) and id <= {size * ROWS}"]
 CASES = [Case('pointkeys', SIZES, setup=setup, at=at, native=False, unit='units', check=CHECK, queries=QUERIES)]
-GATE = CASES if PAGES == 8 else []
+GATE = [Case('pointkeys', SIZES, setup=setup, at=at_gate, native=False, unit='units', check=CHECK, queries=QUERIES)] if PAGES == 8 else []
