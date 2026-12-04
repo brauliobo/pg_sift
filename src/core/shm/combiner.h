@@ -8,7 +8,8 @@
  * A leader applies no batch it is not in: an error of apply() is the leader's own. The requests it did not apply (of other groups, apply()
  * runs with the leader's context, or past the batch) go back on the stack, oldest at the bottom, and where they are all that is on it the
  * oldest is woken to lead them (SIFT_COMB_LEAD): one wake-up.
- * apply() runs under the queue lock, writes hdr.result (and hdr.out) of every request of the batch and must not submit.
+ * apply() runs under the queue lock, writes hdr.result (and hdr.out) of every request of the batch and must not submit. With apply_unlocked it runs after the lock is let go, and no writer
+ * leads another batch of the queue until it ends: the writers that arrive meanwhile park, and the leader puts them back on the stack with the oldest told to lead them, one batch.
  */
 #ifndef SIFT_SHM_COMBINER_H
 #define SIFT_SHM_COMBINER_H
@@ -47,6 +48,7 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftCombQueue
 	pg_atomic_uint32 wait_head;
 	pg_atomic_uint32 contend_streak;
 	pg_atomic_uint32 hot_epoch;
+	uint32		appliers;		/* the leaders that apply a batch with the queue lock let go (apply_unlocked); read and written under the lock */
 } SiftCombQueue;
 
 StaticAssertDecl(sizeof(SiftCombQueue) == PG_CACHE_LINE_SIZE, "SiftCombQueue must occupy exactly one cache line");
@@ -77,7 +79,7 @@ typedef struct SiftCombOps
 	void		(*apply) (void *ctx, SiftCombHdr *const *batch, uint32 n);
 	uint32		max_batch;
 	uint32		gather_spins;	/* where the queue is hot, the leader waits for this many pauses for the writers that find the lock busy to join its batch (0: it does not) */
-	bool		apply_unlocked;	/* apply() is safe beside another of the group (it retries where one moved what it read): the queue lock is let go before it, so a batch's I/O holds no queue */
+	bool		apply_unlocked;	/* apply() is safe beside another of the group (it retries where one moved what it read): the queue lock is let go before it, so a batch's I/O holds no queue, and the writers park until it ends */
 } SiftCombOps;
 
 /* A pool of SIFT_COMB_MAX_SLOTS slots (the arena holds that many) */

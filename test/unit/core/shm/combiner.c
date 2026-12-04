@@ -392,6 +392,7 @@ enum { STRESS_THREADS = 16, STRESS_ITERS = 400 };
 
 static pg_atomic_uint32 stress_applied[STRESS_THREADS + 1];
 static pg_atomic_uint32 stress_batches;
+static pg_atomic_uint32 stress_applying;
 
 static void
 apply_stress(void *ctx, SiftCombHdr *const *batch, uint32 n)
@@ -401,9 +402,11 @@ apply_stress(void *ctx, SiftCombHdr *const *batch, uint32 n)
 		SIFT_CHECKF(same_grp(batch[0], batch[i]), "a batch holds requests of two groups");
 		pg_atomic_fetch_add_u32(&stress_applied[((TestSlot *) batch[i])->who], 1);
 	}
+	SIFT_CHECKF(pg_atomic_fetch_add_u32(&stress_applying, 1) == 0, "two batches of one queue are applied at once");
 	pg_atomic_fetch_add_u32(&stress_batches, 1);
 	for (int i = 0; i < 50; i++)
 		pg_spin_delay();
+	pg_atomic_fetch_sub_u32(&stress_applying, 1);
 }
 
 static bool queue_free_in_apply;
@@ -435,7 +438,7 @@ stress_main(void *arg)
 	return NULL;
 }
 
-/* Scenario 4: writers of two groups on one queue: each request is applied once, and none waits for ever; with apply_unlocked as well, where batches overlap */
+/* Scenario 4: writers of two groups on one queue: each request is applied once, none waits for ever and no two batches run at once; with apply_unlocked as well, where the lock is let go */
 static void
 two_groups_stress(const SiftCombOps *ops)
 {
@@ -445,6 +448,7 @@ two_groups_stress(const SiftCombOps *ops)
 
 	reset(4);
 	pg_atomic_init_u32(&stress_batches, 0);
+	pg_atomic_init_u32(&stress_applying, 0);
 	for (int i = 1; i <= STRESS_THREADS; i++)
 		pg_atomic_init_u32(&stress_applied[i], 0);
 	for (int i = 0; i < STRESS_THREADS; i++)

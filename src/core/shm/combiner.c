@@ -9,6 +9,7 @@ typedef struct CombLead
 	SiftCombArena arena;
 	uint32		own;
 	bool		locked;			/* the queue lock is held (apply_unlocked lets it go before the batch) */
+	SiftCombQueue *applying;	/* the queue whose batch this backend applies with the lock let go */
 	int32		handoff;		/* the procno of the writer woken to lead the requests put back on the stack, -1: none */
 	uint32		n;
 	uint32		idx[SIFT_COMB_MAX_SLOTS];
@@ -34,6 +35,7 @@ sift_comb_queue_init(SiftCombQueue *q, int tranche_id)
 	pg_atomic_init_u32(&q->wait_head, SIFT_COMB_NONE);
 	pg_atomic_init_u32(&q->contend_streak, 0);
 	pg_atomic_init_u32(&q->hot_epoch, 0);
+	q->appliers = 0;
 }
 
 static inline SiftCombHdr *
@@ -155,7 +157,8 @@ select_group(const SiftCombArena *a, CombLead *ld, const SiftCombOps *ops, SiftC
 
 /*
  * The requests of other groups go back on the stack, oldest at the bottom, still WAITING, and are no longer the leader's to resolve. Where the stack was empty the oldest is told to lead
- * them while the queue lock is held, so that no other leader detaches it before: it is woken once the lock is let go (resolve)
+ * them while the queue lock is held, so that no other leader detaches it before: it is woken once the lock is let go (resolve). While a batch is applied with the lock let go
+ * none is told: the leader of that batch hands the stack on when it ends (end_apply)
  */
 static void
 requeue(const SiftCombArena *a, SiftCombQueue *q, CombLead *ld)
@@ -174,7 +177,7 @@ requeue(const SiftCombArena *a, SiftCombQueue *q, CombLead *ld)
 			ld->fin[kept++] = ld->fin[i];
 			continue;
 		}
-		if (push(q, s, ld->idx[i]) == SIFT_COMB_NONE && bottom)
+		if (push(q, s, ld->idx[i]) == SIFT_COMB_NONE && bottom && q->appliers == 0)
 		{
 			pg_write_barrier();
 			pg_atomic_write_u32(&s->state, SIFT_COMB_LEAD);
@@ -227,6 +230,11 @@ leader_round(const SiftCombArena *a, SiftCombQueue *q, const SiftCombOps *ops, v
 	}
 	for (uint32 b = key_local ? 1 : 0; b < nb; b++)
 		ld->fin[sel[b]] = SIFT_COMB_WAITING;
+	if (ops->apply_unlocked)
+	{
+		q->appliers++;
+		ld->applying = q;
+	}
 	/* what requeue keeps is the batch, each WAITING (RETRY to its writer where apply fails) */
 	requeue(a, q, ld);
 	if (ops->apply_unlocked)
@@ -234,6 +242,25 @@ leader_round(const SiftCombArena *a, SiftCombQueue *q, const SiftCombOps *ops, v
 	ops->apply(ctx, batch, nb);
 	for (uint32 i = 0; i < ld->n; i++)
 		ld->fin[i] = SIFT_COMB_DONE;
+}
+
+/* The batch applied with the lock let go is over (or failed): where it was the last one, the requests that parked while it ran go back on the stack, the oldest told to lead them as one batch */
+static void
+end_apply(const SiftCombArena *a, CombLead *ld)
+{
+	SiftCombQueue *q = ld->applying;
+
+	if (q == NULL)
+		return;
+	sift_shm_lock(&q->lock);
+	ld->applying = NULL;
+	if (--q->appliers == 0)
+	{
+		detach(a, q, ld);
+		requeue(a, q, ld);
+	}
+	sift_shm_unlock(&q->lock);
+	resolve(a, ld, SIFT_COMB_NONE);
 }
 
 static void
@@ -264,6 +291,7 @@ lead_exit(int code, Datum arg)
 
 	if (ld->n > 0 || ld->handoff >= 0)
 		resolve(&ld->arena, ld, ld->own);
+	end_apply(&ld->arena, ld);
 	if (ld->own != SIFT_COMB_NONE)
 	{
 		wait_slot(slot_at(&ld->arena, ld->own));
@@ -302,6 +330,7 @@ run_leader(const SiftCombArena *a, SiftCombQueue *q, const SiftCombOps *ops, voi
 			ld->locked = false;
 		}
 		resolve(a, ld, key_idx);
+		end_apply(a, ld);
 		if (!key_local)
 		{
 			wait_slot(key);
@@ -315,6 +344,7 @@ run_leader(const SiftCombArena *a, SiftCombQueue *q, const SiftCombOps *ops, voi
 		sift_shm_unlock(&q->lock);
 	ld->locked = false;
 	resolve(a, ld, key_idx);
+	end_apply(a, ld);
 	ld->own = SIFT_COMB_NONE;
 }
 
@@ -338,13 +368,11 @@ static void
 leader_parked(const SiftCombArena *a, SiftCombQueue *q, const SiftCombOps *ops, void *ctx, SiftCombHdr *slot, uint32 idx)
 {
 	sift_shm_lock(&q->lock);
-	if (pg_atomic_read_u32(&slot->state) != SIFT_COMB_WAITING)
-	{
+	if (pg_atomic_read_u32(&slot->state) == SIFT_COMB_WAITING && q->appliers == 0)
+		run_leader(a, q, ops, ctx, slot, idx);
+	else
 		sift_shm_unlock(&q->lock);
-		return;
-	}
-	run_leader(a, q, ops, ctx, slot, idx);
-	/* an earlier lock holder may have detached this slot and not resolved it yet: it does so without the lock */
+	/* an earlier lock holder may have detached this slot and not resolved it yet (it does so without the lock), or a batch is applied: its leader hands the stack on when it ends */
 	wait_slot(slot);
 }
 
@@ -383,6 +411,18 @@ park(const SiftCombArena *a, SiftCombQueue *q, const SiftCombOps *ops, void *ctx
 	return pg_atomic_read_u32(&slot->state);
 }
 
+/* The queue lock, where it is free and no batch of the queue is applied with the lock let go */
+static bool
+lead_now(SiftCombQueue *q)
+{
+	if (!sift_shm_lock_try(&q->lock))
+		return false;
+	if (q->appliers == 0)
+		return true;
+	sift_shm_unlock(&q->lock);
+	return false;
+}
+
 void
 sift_comb_submit(const SiftCombArena *a, SiftCombQueue *q, const SiftCombOps *ops, void *ctx, SiftCombHdr *req,
 				 Size used)
@@ -396,7 +436,7 @@ sift_comb_submit(const SiftCombArena *a, SiftCombQueue *q, const SiftCombOps *op
 		sift_shm_before_exit(lead_exit);
 		exit_hooked = true;
 	}
-	if (sift_shm_lock_try(&q->lock))
+	if (lead_now(q))
 	{
 		if (pg_atomic_read_u32(&q->contend_streak) != 0)
 			pg_atomic_write_u32(&q->contend_streak, 0);
