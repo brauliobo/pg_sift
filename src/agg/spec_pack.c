@@ -396,12 +396,21 @@ source_pgexpr(const List *items, const SourceVars *sv)
 	return out;
 }
 
+/* a copy of the n cells of an array the planner grows as it adds them: NULL while it has none */
+static void *
+copy_cells(const void *cells, int n, Size size)
+{
+	void	   *copy = palloc(Max(n, 1) * size);
+
+	return n > 0 ? memcpy(copy, cells, n * size) : copy;
+}
+
 /* the columns of a sift_table partition as it numbers them */
 static void
 table_columns(SiftAggSpec *own, SourceVars *sv)
 {
-	own->key = memcpy(palloc(Max(own->nkeys, 1) * sizeof(SiftAggCol)), own->key, own->nkeys * sizeof(SiftAggCol));
-	own->agg = memcpy(palloc(Max(own->naggs, 1) * sizeof(SiftAggCall)), own->agg, own->naggs * sizeof(SiftAggCall));
+	own->key = copy_cells(own->key, own->nkeys, sizeof(SiftAggCol));
+	own->agg = copy_cells(own->agg, own->naggs, sizeof(SiftAggCall));
 	spec_cols(own, source_col, sv);
 	own->indexqual = (List *) source_vars((Node *) own->indexqual, sv);
 	own->filter = (List *) source_vars((Node *) own->filter, sv);
