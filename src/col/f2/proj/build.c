@@ -431,8 +431,8 @@ static int
 refresh_partition(Relation rel, const SiftF2Store *store, const SiftProjColumns *cols, const SiftProjDef *defs, int ndefs, const SiftPartitionEntry *entry)
 {
 	uint64		budget = (uint64) sift_limit_or(proj_cube_budget, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2));
-	SiftManifestRead mr = sift_manifest_read_range(rel, entry->key_lo, entry->key_hi);
-	SiftColMetaPageData meta = sift_col_meta_read(rel);
+	SiftManifestRead mr;
+	SiftColMetaPageData meta;
 	SiftManifestProjRef *refs;
 	int			nrefs,
 				nbase,
@@ -444,24 +444,26 @@ refresh_partition(Relation rel, const SiftF2Store *store, const SiftProjColumns 
 	BaseSnap	was,
 				after;
 	SiftProjDelta *deltas;
-	Built	   *bs;
-	bool volatile guarded;
+	Built	   *bs = NULL;
+	bool volatile guarded = sift_horizon_read_guard(rel);
 
-	refs = sift_manifest_read_projs(rel, &meta, &nrefs);
-	if (mr.n != 1 || mr.entries[0].part_id != entry->part_id || nrefs == 0 || (mr.entries[0].flags & SIFT_PARTENTRY_HAS_COL_DELTA))
-		return 0;
-	bs = palloc0(nrefs * sizeof(Built));
-	guarded = sift_horizon_read_guard(rel);
 	PG_TRY();
 	{
-		base = sift_manifest_read_parts(rel, &mr.entries[0], &nbase);
-		was = base_snap(rel, base, nbase);
-		for (int i = 0; i < nrefs; i++)
+		mr = sift_manifest_read_range(rel, entry->key_lo, entry->key_hi);
+		meta = sift_col_meta_read(rel);
+		refs = sift_manifest_read_projs(rel, &meta, &nrefs);
+		if (mr.n == 1 && mr.entries[0].part_id == entry->part_id && nrefs > 0 && !(mr.entries[0].flags & SIFT_PARTENTRY_HAS_COL_DELTA))
 		{
-			const SiftProjDef *def = refs[i].state == SIFT_PROJ_STALE ? NULL : def_of(defs, ndefs, &refs[i]);
+			bs = palloc0(nrefs * sizeof(Built));
+			base = sift_manifest_read_parts(rel, &mr.entries[0], &nbase);
+			was = base_snap(rel, base, nbase);
+			for (int i = 0; i < nrefs; i++)
+			{
+				const SiftProjDef *def = refs[i].state == SIFT_PROJ_STALE ? NULL : def_of(defs, ndefs, &refs[i]);
 
-			if (def != NULL)
-				refresh_projection(rel, store, cols, &refs[i], &def->spec, base, nbase, entry->part_id, budget, &bs[i]);
+				if (def != NULL)
+					refresh_projection(rel, store, cols, &refs[i], &def->spec, base, nbase, entry->part_id, budget, &bs[i]);
+			}
 		}
 	}
 	PG_CATCH();
@@ -472,6 +474,8 @@ refresh_partition(Relation rel, const SiftF2Store *store, const SiftProjColumns 
 	}
 	PG_END_TRY();
 	sift_horizon_read_unguard(rel, guarded);
+	if (bs == NULL)
+		return 0;
 	LockPage(rel, SIFT_PART_LOCK_BLKNO(entry->part_id), ExclusiveLock);
 	mr = sift_manifest_read_range(rel, entry->key_lo, entry->key_hi);
 	now = mr.n == 1 && mr.entries[0].part_id == entry->part_id && !(mr.entries[0].flags & SIFT_PARTENTRY_HAS_COL_DELTA) ? sift_manifest_read_parts(rel, &mr.entries[0], &nnow) : NULL;

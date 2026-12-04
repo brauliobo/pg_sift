@@ -43,6 +43,7 @@ typedef struct BarrierTest
 	pg_atomic_uint32 passed;	/* phases the workers passed */
 	pg_atomic_uint32 first_gone;	/* worker 0 left the barrier */
 	pg_atomic_uint32 tested;	/* worker 1 tried its first phase */
+	pg_atomic_uint32 held;	/* the leader holds its interrupts */
 	ConditionVariable cv;
 } BarrierTest;
 
@@ -79,7 +80,10 @@ first_worker(BarrierTest *t, SiftParMember *m)
 	if (t->scenario == FATAL_JOINED)
 		ereport(FATAL, errcode(ERRCODE_ADMIN_SHUTDOWN), errmsg("participant 0 of the test exited"));
 	if (t->scenario == GHOST)
+	{
+		await_flag(t, &t->held);
 		cancel_self();
+	}
 	if (sift_par_barrier_arrive(m, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN))
 		pg_atomic_fetch_add_u32(&t->passed, 1);
 	if (sift_par_barrier_arrive(m, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN))
@@ -138,13 +142,14 @@ scenario_of(const char *name)
 	ereport(ERROR, errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("unknown barrier scenario \"%s\"", name));
 }
 
-/* The leader: in the ghost scenario it arrives only once worker 1 tried its phase, its interrupts held so that the error of worker 0 waits until then */
+/* The leader: in the ghost scenario it arrives only once worker 1 tried its phase, its interrupts held before worker 0 fails so that the error of worker 0 waits until then */
 static void
 lead(BarrierTest *t, SiftParMember *m)
 {
 	if (t->scenario == GHOST)
 	{
 		HOLD_INTERRUPTS();
+		flag(t, &t->held);
 		await_flag(t, &t->tested);
 		RESUME_INTERRUPTS();
 		ereport(NOTICE, errmsg("phases passed without the leader: %u", pg_atomic_read_u32(&t->passed)));
@@ -178,6 +183,7 @@ sift_test_par_barrier(PG_FUNCTION_ARGS)
 	pg_atomic_init_u32(&t->passed, 0);
 	pg_atomic_init_u32(&t->first_gone, 0);
 	pg_atomic_init_u32(&t->tested, 0);
+	pg_atomic_init_u32(&t->held, 0);
 	ConditionVariableInit(&t->cv);
 	shm_toc_insert(pcxt->toc, KEY_TEST, t);
 	sift_par_barrier_join(&m, &t->b, pcxt);

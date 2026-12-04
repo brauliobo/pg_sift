@@ -17,7 +17,7 @@ SET LOCAL enable_seqscan = off;
 SET LOCAL sift.enable_agg = off;
 INSERT INTO events SELECT g, g * 100, g, 'p' FROM generate_series(0, 127) g;
 SELECT count(*) = 0 AS initial_flush FROM events WHERE k = 50;
-SELECT pg_stat_get_xact_blocks_hit('events_idx'::regclass) AS hits_before \gset
+SELECT pg_stat_get_xact_blocks_fetched('events_idx'::regclass) AS fetched_before \gset
 DO $$
 DECLARE
 	c bigint;
@@ -30,7 +30,7 @@ BEGIN
 		END IF;
 	END LOOP;
 END $$;
-SELECT pg_stat_get_xact_blocks_hit('events_idx'::regclass) - :hits_before < 5000 AS linear_idx_blks_hit;
+SELECT pg_stat_get_xact_blocks_fetched('events_idx'::regclass) - :fetched_before BETWEEN 1 AND 5000 AS linear_idx_blks_fetched;
 COMMIT;
 
 SELECT count(*) = 228 AS total_rows, sum(v) = 8128 + 5050 AS total_sum FROM events;

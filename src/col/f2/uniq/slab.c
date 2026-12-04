@@ -408,7 +408,7 @@ refresh_refs(SlabFilter *f, SlabTail *s, Relation index, Relation heap, BlockNum
 		BlockNumber prev = sl->prev_blk;
 
 		sift_page_expect(index, pg, blk, SIFT_PT_L0_SLAB, 0, (uint32) f->part_id);
-		if (sl->magic != SIFT_L0_SLAB_MAGIC || (sl->flags & SIFT_L0_SLAB_HEAPREF) == 0 || prows > SIFT_L0_HEAPREF_CAP || !sift_l0_slab_sum_ok(pg))
+		if (sl->magic != SIFT_L0_SLAB_MAGIC || (sl->flags & SIFT_L0_SLAB_HEAPREF) == 0 || prows > SIFT_L0_HEAPREF_CAP || !sift_l0_slab_sum_ok(pg, false))
 			SIFT_CORRUPT(index, "Block %u: the slab of partition %u is damaged.", blk, (uint32) f->part_id);
 		if (blk == tail)
 		{
@@ -506,7 +506,7 @@ refresh_batches(SlabFilter *f, SlabTail *s, Relation index, Relation heap, Block
 			BlockNumber prev = sl->prev_blk;
 
 			sift_page_expect(index, pg, blk, SIFT_PT_L0_SLAB, 0, (uint32) f->part_id);
-			if (sl->magic != SIFT_L0_SLAB_MAGIC || used < sizeof(SiftL0SlabPageData) || !sift_l0_slab_sum_ok(pg))
+			if (sl->magic != SIFT_L0_SLAB_MAGIC || used < sizeof(SiftL0SlabPageData) || !sift_l0_slab_sum_ok(pg, false))
 				SIFT_CORRUPT(index, "Block %u: the slab of partition %u is damaged.", blk, (uint32) f->part_id);
 			if (blk == tail)
 			{
@@ -603,13 +603,15 @@ chain_stamp(Relation index, uint64 part_id, BlockNumber tail, bool *href, bool *
 	SiftChainStamp stamp = {.lsn = PageGetLSN(page),.count = sl->chain_rows,.pages = sl->chain_pages};
 
 	sift_page_expect(index, page, tail, SIFT_PT_L0_SLAB, 0, (uint32) part_id);
-	if (sl->magic != SIFT_L0_SLAB_MAGIC || !sift_l0_slab_sum_ok(page))
+	if (sl->magic != SIFT_L0_SLAB_MAGIC || !sift_l0_slab_sum_ok(page, dir != NULL))
 		SIFT_CORRUPT(index, "Block %u: the slab of partition %u is damaged.", tail, (uint32) part_id);
 	*href = (sl->flags & SIFT_L0_SLAB_HEAPREF) != 0;
 	if (rev != NULL)
 		*rev = (sl->flags & SIFT_L0_SLAB_REV) != 0;
 	if (dir != NULL && sift_l0_page_is_dir(page))
 	{
+		if (SiftPageGetUsed(page) < sizeof(SiftL0SlabPageData) + sizeof(SiftL0ShardDirData))
+			SIFT_CORRUPT(index, "Block %u: the shard directory of partition %u is cut short.", tail, (uint32) part_id);
 		*dir = *SIFT_L0_DIR(page);
 		if (dir->dir_magic != SIFT_L0_SHARD_DIR_MAGIC || dir->nshards > SIFT_L0_SHARD_ABS_MAX)
 			SIFT_CORRUPT(index, "Block %u: the shard directory of partition %u names %u shards.", tail, (uint32) part_id, dir->nshards);
