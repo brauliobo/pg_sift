@@ -18,7 +18,7 @@ sift_f2_unnest_vet_rows(UnRun *u, const SiftF2ExtBatch *b)
 	sift_agg_vis_part(&u->vis, b->part);
 	if (s->tid_range && sift_agg_tid_mask(&u->vet, s->tid_lo, s->tid_hi, b->tid, 0, b->n, &u->bs) == 0)
 		return 0;
-	return sift_agg_vet_mask(&u->vet, b->tid, 0, b->visible, b->n, &u->bs);
+	return sift_agg_vet_mask(&u->vet, b->tid, 0, sift_agg_vet_why(b->visible, b->part != NULL), b->n, &u->bs);
 }
 
 /* the keys of dimension d as the plain columns of the batch the pipe probes it with, when the table of its pass keeps only the fact rows they match (an inner or semi join it holds in full) */

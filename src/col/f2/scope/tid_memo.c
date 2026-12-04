@@ -182,6 +182,7 @@ resolve(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const uint64 *miss, uint32 nmis
 	{
 		SiftTidHashHdr hdr = {0};
 
+		SIFT_XS_ADD(pd_hash, nmiss);
 		for (uint32 i = 0; i < nmiss; i++)
 		{
 			SiftTidHashHit *hits;
@@ -196,6 +197,7 @@ resolve(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const uint64 *miss, uint32 nmis
 	{
 		SiftPendDelIndex *set = sift_pdel_idx_build(miss, (int) nmiss);
 
+		SIFT_XS_ADD(pd_scan, nmiss);
 		for (uint32 g = 0; g < s->ng; g++)
 		{
 			uint64	   *tids;
@@ -313,6 +315,7 @@ sift_f2s_tid_granules(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint64 *tids, uin
 		for (; e != NULL && at < e->n && e->pair[at].tid == tids[i]; at++)
 			push_gran(gran, &ngran, &cap, e->pair[at].gran);
 	}
+	SIFT_XS_ADD(pd_memo, n - nmiss);
 	if (nmiss > 0)
 	{
 		MemoPair   *add;

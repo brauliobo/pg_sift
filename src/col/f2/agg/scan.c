@@ -478,7 +478,7 @@ sift_f2_agg_bin_keys(AggScan *s)
 }
 
 uint16
-sift_f2_agg_vet_slice(AggScan *s, const SiftPartDesc *part, const uint64 *live, const uint64 *tid, bool visible, int off, int n)
+sift_f2_agg_vet_slice(AggScan *s, const SiftPartDesc *part, const uint64 *live, const uint64 *tid, SiftVetWhy why, int off, int n)
 {
 	SiftBatchSel *bs = &s->bs;
 	const int	words = (n + 63) / 64;
@@ -491,7 +491,7 @@ sift_f2_agg_vet_slice(AggScan *s, const SiftPartDesc *part, const uint64 *live, 
 		bs->mask[words - 1] &= (UINT64CONST(1) << (n & 63)) - 1;
 	if (s->spec->tid_range && sift_agg_tid_mask(&s->vet, s->spec->tid_lo, s->spec->tid_hi, tid, off, n, bs) == 0)
 		return 0;
-	return sift_agg_vet_mask(&s->vet, tid, off, visible, n, bs);
+	return sift_agg_vet_mask(&s->vet, tid, off, why, n, bs);
 }
 
 bool
@@ -650,7 +650,7 @@ sift_f2_agg_sink(void *arg, const SiftF2Batch *b)
 		const int	n = Min(SIFT_VEC_LEN, b->n - off);
 
 		s->stats->batches++;
-		if (sift_f2_agg_vet_slice(s, b->part, b->live, b->tid, visible, off, n) == 0)
+		if (sift_f2_agg_vet_slice(s, b->part, b->live, b->tid, sift_agg_vet_why(visible, b->part != NULL), off, n) == 0)
 			continue;
 		sift_f2_agg_fold_slice(s, b->views, NULL, b->tid, b->part != NULL ? b->part->part_gen : 0, off, n);
 	}

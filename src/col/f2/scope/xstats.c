@@ -1,0 +1,140 @@
+/*
+ * col/f2/scope/xstats.c - the counters of a read of a summary for EXPLAIN (ANALYZE, SIFT) (col/f2/scope/xstats.h)
+ */
+#include "postgres.h"
+
+#include "lib/stringinfo.h"
+
+#include "col/f2/scope/xstats.h"
+#include "core/explain.h"
+
+bool		sift_scope_xs_on;
+SiftScopeExecStats sift_scope_xs;
+
+void
+sift_scope_xs_begin(void)
+{
+	memset(&sift_scope_xs, 0, sizeof(sift_scope_xs));
+	sift_scope_xs_on = true;
+}
+
+static void
+cache_add(SiftXsCache *into, const SiftXsCache *c)
+{
+	into->hit += c->hit;
+	into->miss += c->miss;
+}
+
+void
+sift_scope_xs_end(SiftScopeExecStats *into)
+{
+	const SiftScopeExecStats *x = &sift_scope_xs;
+
+	sift_scope_xs_on = false;
+	into->years += x->years;
+	into->months += x->months;
+	into->dayblocks += x->dayblocks;
+	into->slice_fallbacks += x->slice_fallbacks;
+	into->slice_why = into->slice_why != NULL ? into->slice_why : x->slice_why;
+	into->l1_mask_scans += x->l1_mask_scans;
+	into->l1_mask_granules += x->l1_mask_granules;
+	into->pd_memo += x->pd_memo;
+	into->pd_hash += x->pd_hash;
+	into->pd_scan += x->pd_scan;
+	into->added_rows += x->added_rows;
+	into->added_parts += x->added_parts;
+	into->added_slabs += x->added_slabs;
+	into->gone_rows += x->gone_rows;
+	into->gone_grans += x->gone_grans;
+	cache_add(&into->dv_delta, &x->dv_delta);
+	cache_add(&into->slab, &x->slab);
+	cache_add(&into->gone, &x->gone);
+	cache_add(&into->hot_sub, &x->hot_sub);
+	cache_add(&into->live_cube, &x->live_cube);
+	into->bypass = into->bypass != NULL ? into->bypass : x->bypass;
+}
+
+static void
+prop(ExplainState *es, const char *name, uint64 v)
+{
+	ExplainPropertyUInteger(name, NULL, v, es);
+}
+
+static void
+work_structured(const SiftScopeExecStats *x, ExplainState *es)
+{
+	prop(es, "Years", x->years);
+	prop(es, "Months", x->months);
+	prop(es, "Day Blocks", x->dayblocks);
+	prop(es, "Slice Fallbacks", x->slice_fallbacks);
+	if (x->slice_why != NULL)
+		ExplainPropertyText("Slice Fallback Reason", x->slice_why, es);
+	prop(es, "L1 Mask Scans", x->l1_mask_scans);
+	prop(es, "L1 Mask Granules", x->l1_mask_granules);
+	prop(es, "Pending Delete TIDs From Memo", x->pd_memo);
+	prop(es, "Pending Delete TIDs From Hash", x->pd_hash);
+	prop(es, "Pending Delete TIDs From Scan", x->pd_scan);
+	prop(es, "Overlay Added Rows", x->added_rows);
+	prop(es, "Overlay Added Parts", x->added_parts);
+	prop(es, "Overlay Added Slabs", x->added_slabs);
+	prop(es, "Overlay Gone Rows", x->gone_rows);
+	prop(es, "Overlay Gone Granules", x->gone_grans);
+}
+
+static void
+cache_structured(const char *name, const SiftXsCache *c, ExplainState *es)
+{
+	ExplainOpenGroup(name, name, true, es);
+	prop(es, "Hits", c->hit);
+	prop(es, "Misses", c->miss);
+	ExplainCloseGroup(name, name, true, es);
+}
+
+static void
+cache_text(StringInfo b, const char *name, const SiftXsCache *c)
+{
+	appendStringInfo(b, "%s%s=" UINT64_FORMAT "/" UINT64_FORMAT, b->len > 0 ? ", " : "", name, c->hit, c->miss);
+}
+
+void
+sift_scope_xs_explain(const SiftScopeExecStats *x, ExplainState *es)
+{
+	StringInfoData b;
+
+	if (es->format != EXPLAIN_FORMAT_TEXT)
+	{
+		ExplainOpenGroup("Scope Summary Work", "Scope Summary Work", true, es);
+		work_structured(x, es);
+		ExplainCloseGroup("Scope Summary Work", "Scope Summary Work", true, es);
+		ExplainOpenGroup("Scope Caches", "Scope Caches", true, es);
+		cache_structured("DV Delta", &x->dv_delta, es);
+		cache_structured("Slab", &x->slab, es);
+		cache_structured("Gone", &x->gone, es);
+		cache_structured("Hot Sub", &x->hot_sub, es);
+		cache_structured("Live Cube", &x->live_cube, es);
+		if (x->bypass != NULL)
+			ExplainPropertyText("Bypass", x->bypass, es);
+		ExplainCloseGroup("Scope Caches", "Scope Caches", true, es);
+		return;
+	}
+	initStringInfo(&b);
+	appendStringInfo(&b, "years=" UINT64_FORMAT ", months=" UINT64_FORMAT ", dayblocks=" UINT64_FORMAT ", slice_fallbacks=" UINT64_FORMAT,
+					 x->years, x->months, x->dayblocks, x->slice_fallbacks);
+	if (x->slice_why != NULL)
+		appendStringInfo(&b, " (%s)", x->slice_why);
+	appendStringInfo(&b, ", l1_mask_scans=" UINT64_FORMAT " (granules=" UINT64_FORMAT "), pend_del_tids: memo=" UINT64_FORMAT " hash=" UINT64_FORMAT " scan=" UINT64_FORMAT,
+					 x->l1_mask_scans, x->l1_mask_granules, x->pd_memo, x->pd_hash, x->pd_scan);
+	appendStringInfo(&b, ", overlay: added=" UINT64_FORMAT " rows (" UINT64_FORMAT " parts, " UINT64_FORMAT " slabs), gone=" UINT64_FORMAT " rows (" UINT64_FORMAT " grans)",
+					 x->added_rows, x->added_parts, x->added_slabs, x->gone_rows, x->gone_grans);
+	ExplainPropertyText("Scope Summary Work", b.data, es);
+	resetStringInfo(&b);
+	cache_text(&b, "dv_delta", &x->dv_delta);
+	cache_text(&b, "slab", &x->slab);
+	cache_text(&b, "gone", &x->gone);
+	cache_text(&b, "hot_sub", &x->hot_sub);
+	cache_text(&b, "live_cube", &x->live_cube);
+	if (x->bypass != NULL)
+		appendStringInfo(&b, ", bypass: %s", x->bypass);
+	ExplainPropertyText("Scope Caches", b.data, es);
+	pfree(b.data);
+}

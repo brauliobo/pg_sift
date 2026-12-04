@@ -299,7 +299,7 @@ sift_agg_fold_batch_scored(SiftAggFold *s, const uint64 *tid, const uint64 *live
 		const int	n = Min(SIFT_VEC_LEN, total - off);
 
 		s->stats->batches++;
-		sift_f2_agg_vet_slice(s, NULL, live, tid, false, off, n);
+		sift_f2_agg_vet_slice(s, NULL, live, tid, SIFT_VET_VM, off, n);
 		if (maybe != NULL)
 			vet_maybe(s, maybe, tid, off, n);
 		if (s->bs.n_active > 0)

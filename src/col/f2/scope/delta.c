@@ -167,6 +167,12 @@ sift_f2_scope_window_cube(SiftF2Scope *sc, int64 key, const SiftScopeQueryNeeds 
 		has = sift_f2_scope_range_cube(sc, key, q, true, true, false, lo, hi, out, &served);
 	if (!served && end < PG_INT64_MAX && rest * SIFT_SCOPE_REST_RATIO <= hi - lo && rest_subtracts(sc, q))
 		has = month_less_rest(sc, key, *q, lo, hi, out, &served);
+	if (!served)
+	{
+		SIFT_XS_ADD(slice_fallbacks, 1);
+		SIFT_XS_WHY(slice_why, !sift_f2_scope_flat_need(q) ? "dims" : sift_scope_xs.range_why != NULL ? sift_scope_xs.range_why :
+					!rest_subtracts(sc, q) ? "minmax_distinct_or_float" : "rest_of_month_too_large");
+	}
 	return served ? has : slice_cube(sc, key, q, lo, hi, out);
 }
 
@@ -340,6 +346,7 @@ sift_f2_scope_range_cube(SiftF2Scope *sc, int64 key, const SiftScopeQueryNeeds *
 	}
 	if (q->distinct || sc->nchanged > 0 || p->need_summary_excl || m->hdr.time_leaf < 0 || m->dayblocks.len == 0)
 	{
+		SIFT_XS_WHY(range_why, q->distinct ? "distinct" : sc->nchanged > 0 ? "changed_pairs" : p->need_summary_excl ? "null_filter" : "no_dayblocks");
 		*served = false;
 		return false;
 	}
@@ -401,6 +408,7 @@ sift_f2_scope_range_cube(SiftF2Scope *sc, int64 key, const SiftScopeQueryNeeds *
 
 				if (m->l2_year.len > 0 && cur == yr_d0 && w_dhi >= yr_d1)
 				{
+					SIFT_XS_ADD(years, 1);
 					if (sift_scope_key_year_cube(m, key_ord, yr, &c))
 						fold_into(out, &have, &c);
 					if (qq.unfiltered_excl && m->excl.len > 0 && sift_scope_excl_year_cube(m, key_ord, yr, &c))
@@ -409,6 +417,7 @@ sift_f2_scope_range_cube(SiftF2Scope *sc, int64 key, const SiftScopeQueryNeeds *
 				}
 				else if (cur == mo_d0 && w_dhi >= mo_d1)
 				{
+					SIFT_XS_ADD(months, 1);
 					if (sift_scope_key_cube(m, r, m_id, &c))
 						fold_into(out, &have, &c);
 					if (qq.unfiltered_excl && m->excl.len > 0 && sift_scope_excl_cube(m, key_ord, m_id, &c))
@@ -419,6 +428,7 @@ sift_f2_scope_range_cube(SiftF2Scope *sc, int64 key, const SiftScopeQueryNeeds *
 				{
 					int32		sub_hi = Min(w_dhi, mo_d1);
 
+					SIFT_XS_ADD(dayblocks, 1);
 					if (sift_scope_key_dayrange_cube(m, key_ord, cur, sub_hi, &c))
 						fold_into(out, &have, &c);
 					if (qq.unfiltered_excl && m->excl.len > 0 && sift_scope_excl_dayrange_cube(m, key_ord, cur, sub_hi, &c))

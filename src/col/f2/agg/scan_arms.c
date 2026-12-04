@@ -118,7 +118,7 @@ arms_sink(void *arg, const SiftF2Batch *b)
 		a->b = b;
 		a->off = off;
 		a->n = n;
-		a->n_live = sift_f2_agg_vet_slice(lead, b->part, b->live, b->tid, sift_f2_agg_batch_visible(lead, b), off, n);
+		a->n_live = sift_f2_agg_vet_slice(lead, b->part, b->live, b->tid, sift_agg_vet_why(sift_f2_agg_batch_visible(lead, b), b->part != NULL), off, n);
 		memcpy(a->live, lead->bs.mask, sizeof(a->live));
 		sift_agg_fuse_dispatch(a->cohort, &ops, a, a->live, a->n_live);
 	}

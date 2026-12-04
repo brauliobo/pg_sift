@@ -319,6 +319,15 @@ scope_abandon(MemoryContext cx, MemoryContext old, Relation rel, Relation heap)
 	return NULL;
 }
 
+/* EXPLAIN (ANALYZE, SIFT): the rows the read adds of the parts the summary does not name and of the slabs they were read from */
+static void
+count_added(const SiftF2ScopeParts *p)
+{
+	SIFT_XS_ADD(added_rows, p->added->n);
+	SIFT_XS_ADD(added_parts, p->nadd);
+	SIFT_XS_ADD(added_slabs, p->added->nbufs + p->added->ncslabs);
+}
+
 uint64
 sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const SiftScopeMeta *m)
 {
@@ -596,6 +605,8 @@ retry_manifest:;
 	}
 	if (live && !sift_f2s_overlay_open(p, plan, &sc->meta))
 		return scope_abandon(cx, old, rel, heap);
+	if (live && p->added != NULL)
+		count_added(p);
 	if (!live)
 		sift_f2s_stored_visibility(p, &mr);
 	p->meta_dual_excl = (sc->meta.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0;

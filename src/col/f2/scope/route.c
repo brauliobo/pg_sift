@@ -538,6 +538,7 @@ sift_f2s_read_mask(SiftF2ScopeParts *p, const SiftScopeMeta *m, const int64 *key
 	const SiftScopeGranSource src = {.arg = p,.head = span->all ? member_head : timed_head};
 
 	sift_scope_rmask_build(m, keys, nkeys, changed, nchanged, &src, span, mask);
+	SIFT_XS_MASK(mask->kept);
 }
 
 /* Date month maps store scaled microseconds. An existing map can wrap on dates outside that range. */

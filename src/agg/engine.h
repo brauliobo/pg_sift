@@ -712,6 +712,19 @@ extern Datum sift_agg_scaled_numeric(SiftI128 v, int scale);
 extern const char *sift_agg_group_mode(const SiftAggGroup *g);
 
 /* The scan: every batch of rows of the index of the spec goes to the group (or to the function of the caller) */
+/* Why the rows of a batch are checked against the heap (agg/vet.c): none, the visibility map leaves them in doubt, the inserts of their part are not settled, the map's fence failed, they are
+ * the rows of a write buffer slab, or of an unsettled part a column delta patches */
+typedef enum SiftVetWhy
+{
+	SIFT_VET_NONE,
+	SIFT_VET_VM,
+	SIFT_VET_UNSETTLED,
+	SIFT_VET_FENCE,
+	SIFT_VET_L0_SLAB,
+	SIFT_VET_COL_DELTA,
+	SIFT_VET_NWHY
+} SiftVetWhy;
+
 typedef struct SiftAggScanStats
 {
 	uint64		batches;
@@ -727,6 +740,8 @@ typedef struct SiftAggScanStats
 	uint64		src_filters;	/* the equalities of a periodic calendar step whose ranges the source left the granules outside of unread (agg/periodic.c) */
 	uint64		rows;
 	uint64		heap_vet_rows;
+	uint64		heap_vet_blocks;	/* the distinct heap blocks of the rows of each batch checked against the heap */
+	uint64		heap_vet_why[SIFT_VET_NWHY];	/* heap_vet_rows by why they were checked */
 	uint64		log_vet_rows;
 	uint64		heap_rows_dead;
 	uint64		dirty_rows;

@@ -94,7 +94,7 @@ struct F2Src
 	uint64		live_mask[SIFT_VEC_WORDS];
 	uint64		mask[SIFT_VEC_WORDS];
 	uint64		tag[SIFT_VEC_LEN];
-	bool		batch_settled;	/* the rows of the batch are of one part whose rows are as the heap shows them (f2agg_part_settled) */
+	SiftVetWhy	batch_why;		/* why the rows of the batch are checked against the heap (f2agg_part_why): none when of one part whose rows are as the heap shows them */
 	const SiftSourceParState *par;
 	uint32		par_ref;
 	uint64		par_base;
@@ -490,7 +490,7 @@ static void
 batch_reset(F2Src *s)
 {
 	MemoryContextReset(s->batch_cx);
-	s->batch_settled = false;
+	s->batch_why = SIFT_VET_VM;
 	for (int i = 0; i < s->in.ncols; i++)
 	{
 		memset(s->valid[i], 0, SIFT_VEC_WORDS * sizeof(uint64));
@@ -540,7 +540,7 @@ batch_finish(F2Src *s, int n, SiftAggBatch *out)
 	cover_zone(s, n);
 	left = sift_agg_vexpr_filter(s->vctx, s->has_quals ? &s->quals : NULL, out, s->mask);
 	if (left > 0)
-		left = f2agg_vet(s->c, s->tag, n, s->batch_settled, s->mask);
+		left = f2agg_vet(s->c, s->tag, n, s->batch_why, s->mask);
 	out->mask = s->mask;
 	return left > 0;
 }
@@ -553,7 +553,7 @@ slice_granule(F2Src *s, F2Run *r)
 	const int	n = Min(SIFT_VEC_LEN, r->cur.n - r->pos);
 
 	batch_reset(s);
-	s->batch_settled = f2agg_part_settled(s->c, r->part);
+	s->batch_why = f2agg_part_why(s->c, r->part);
 	fill_rows(s, &r->cur, r->pos, n, 0, false);
 	memset(s->live_mask, 0, sizeof(s->live_mask));
 	memcpy(s->live_mask, r->cur.live + r->pos / 64, (n + 63) / 64 * sizeof(uint64));

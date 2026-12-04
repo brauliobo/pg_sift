@@ -72,6 +72,7 @@ typedef struct ArmPrice
 	const char *spill_detail;
 	bool		of_shape;		/* why is about the shape of one form of the statement: the reason a planning of another form names replaces it */
 	bool		placed;			/* why is the plan's (why_scope_placed): whatever the arm priced, it is the reason */
+	const char *cost_note;		/* what the cheapest scan was priced from (sift_agg_arm_cost_note), for EXPLAIN (SIFT) */
 } ArmPrice;
 
 static List *arms;
@@ -248,6 +249,18 @@ sift_agg_normal_cost(const RelOptInfo *rel, double k)
 }
 
 void
+sift_agg_arm_cost_note(const char *arm, double scan, const char *note)
+{
+	ArmPrice   *a;
+
+	if (!noting_arms())
+		return;
+	a = arm_of(arm);
+	if (scan <= a->scan)
+		a->cost_note = MemoryContextStrdup(arms_cx, note);
+}
+
+void
 sift_agg_arm_used(const char *arm)
 {
 	if (noting_arms())
@@ -304,12 +317,14 @@ arm_why(const ArmPrice *a)
 	return a->spill > 0 && a->normal >= 0 && a->scan - a->spill <= a->normal ? AGG_REFUSE_GROUP_MEMORY : AGG_REFUSE_COST;
 }
 
-/* what the row of the arm names beside its reason */
+/* what the row of the arm names beside its reason; EXPLAIN (SIFT) names the costs of a cost refusal and what the scan's was priced from */
 static const char *
 arm_detail(const ArmPrice *a)
 {
 	const AggRefusal why = arm_why(a);
 
+	if (why == AGG_REFUSE_COST && why != a->why && explaining)
+		return psprintf("sift_cost=%.2f vs pg_cost=%.2f%s%s", a->scan, a->normal, a->cost_note != NULL ? ", " : "", a->cost_note != NULL ? a->cost_note : "");
 	return why == AGG_REFUSE_GROUP_MEMORY ? a->spill_detail : why == a->why ? a->detail : NULL;
 }
 

@@ -377,7 +377,7 @@ f2agg_zones(F2AggCtx *c, const F2AggPart *p, int leaf)
 }
 
 uint16
-f2agg_vet(F2AggCtx *c, const uint64 *tid, int n, bool settled, uint64 *mask)
+f2agg_vet(F2AggCtx *c, const uint64 *tid, int n, SiftVetWhy why, uint64 *mask)
 {
 	SiftBatchSel bs;
 	const int	words = (n + 63) / 64;
@@ -385,15 +385,15 @@ f2agg_vet(F2AggCtx *c, const uint64 *tid, int n, bool settled, uint64 *mask)
 
 	memset(bs.mask, 0, sizeof(bs.mask));
 	memcpy(bs.mask, mask, words * sizeof(uint64));
-	left = sift_agg_vet_mask(&c->vet, tid, 0, settled, n, &bs);
+	left = sift_agg_vet_mask(&c->vet, tid, 0, why, n, &bs);
 	memcpy(mask, bs.mask, words * sizeof(uint64));
 	return left;
 }
 
-bool
-f2agg_part_settled(F2AggCtx *c, const F2AggPart *p)
+SiftVetWhy
+f2agg_part_why(F2AggCtx *c, const F2AggPart *p)
 {
-	return p != NULL && sift_agg_vis_part_settled(&c->vet, p->d);
+	return p == NULL ? SIFT_VET_L0_SLAB : sift_agg_vis_part_settled(&c->vet, p->d) ? SIFT_VET_NONE : p->cd != NULL ? SIFT_VET_COL_DELTA : SIFT_VET_UNSETTLED;
 }
 
 bool

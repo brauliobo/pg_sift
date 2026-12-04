@@ -65,6 +65,8 @@ extern void sift_agg_arm_priced(const char *arm, double scan, double normal);
 /* the same for a path whose cost holds spill for the groups it cannot hold in memory (detail: the bytes of the groups and of the memory): the arm left for that spill is refused for group_memory */
 extern void sift_agg_arm_priced_spill(const char *arm, double scan, double normal, double spill, const char *detail);
 extern void sift_agg_arm_used(const char *arm);
+/* EXPLAIN (SIFT): what the arm's path of cost scan was priced from, named beside its cost refusal when that path is the arm's cheapest */
+extern void sift_agg_arm_cost_note(const char *arm, double scan, const char *note);
 /* the cheapest path of rel that no arm of the aggregate added, once a LIMIT stops it after k rows (k < 0: all of them); -1: none */
 extern double sift_agg_normal_cost(const RelOptInfo *rel, double k);
 extern void sift_agg_arm_refused(const char *arm, AggRefusal why);

@@ -25,6 +25,9 @@
 /* Matches ROUTE_MAX_SHARE_PCT in the scope router: above this share, routing does not activate and every granule is read. */
 #define ROUTE_SHARE_MAX		0.60
 
+/* EXPLAIN (SIFT): why the last share sift_agg_scope_route_share priced keeps every granule (NULL: it cuts them) */
+static const char *route_why;
+
 /* dimension xd of the join keeps only the fact rows whose key k, a column of the index, has a row of it */
 static bool
 routing_key(const SiftAggXDim *xd, int k)
@@ -37,6 +40,28 @@ static bool
 rescan_param(Node *n, void *context)
 {
 	return n != NULL && ((IsA(n, Param) && ((Param *) n)->paramkind != PARAM_EXTERN) || expression_tree_walker(n, rescan_param, context));
+}
+
+/* keys a rescan changes route no scan: EXPLAIN (SIFT) names why the route was not taken */
+static bool
+rescan_keys(AggPlan *p, Expr *keys)
+{
+	p->route_why = rescan_param((Node *) keys, NULL) ? "rescan_param" : NULL;
+	return p->route_why != NULL;
+}
+
+static bool
+route_refused(bool refused, const char *why)
+{
+	if (refused)
+		route_why = why;
+	return refused;
+}
+
+const char *
+sift_agg_scope_route_why(void)
+{
+	return route_why;
 }
 
 static int64
@@ -109,12 +134,12 @@ card_route_share(const SiftCardStatsView *v, Oid indexoid, int member_col, doubl
 	const SiftColCardStats *cs = leaf >= 0 ? sift_card_col(v, (uint32) leaf) : NULL;
 	double		est;
 
-	if (v == NULL || cs == NULL || v->total_granules == 0 || row_share < 0.0 || row_share >= 1.0)
+	if (route_refused(v == NULL || cs == NULL || v->total_granules == 0, "no_card_stats") || route_refused(row_share < 0.0 || row_share >= 1.0, "est_share >= 1"))
 		return 1.0;
-	if (cs->zone_overlap_ratio >= ROUTE_SHARE_MAX)
+	if (route_refused(cs->zone_overlap_ratio >= ROUTE_SHARE_MAX, "zone_overlap > 0.60"))
 		return 1.0;
 	est = Min(row_share + Max(cs->zone_overlap_ratio, 1.0 / (double) v->total_granules), 1.0);
-	return est > ROUTE_SHARE_MAX ? 1.0 : est;
+	return route_refused(est > ROUTE_SHARE_MAX, "est_share > 0.60") ? 1.0 : est;
 }
 
 double
@@ -125,7 +150,8 @@ sift_agg_scope_route_share(const SiftStoreOps *ops, Oid indexoid, int ord, const
 	int64	   *k = NULL;
 	int			n;
 
-	if (ops == NULL || ops->scope == NULL || ops->scope->build_router == NULL || ops->scope->router_counts == NULL || !OidIsValid(indexoid))
+	route_why = NULL;
+	if (route_refused(ops == NULL || ops->scope == NULL || ops->scope->build_router == NULL || ops->scope->router_counts == NULL || !OidIsValid(indexoid), "no_router"))
 		return 1.0;
 	v = sift_agg_rel_card_view(indexoid, false);
 	if ((n = const_int_keys(keys, stk, lengthof(stk), &k)) >= 0)
@@ -142,6 +168,8 @@ sift_agg_scope_route_share(const SiftStoreOps *ops, Oid indexoid, int ord, const
 		}
 		else if (n > 0 && join_share > 0.0)
 			share = card_route_share(v, indexoid, member_col, join_share);
+		else
+			route_refused(true, n == 0 ? "no_keys" : ord != 0 ? "ord != 0" : "no_card_stats");
 		if (k != stk)
 			pfree(k);
 		return share;
@@ -223,7 +251,7 @@ sift_agg_scope_route_attach(AggPlan *p)
 			int			ord;
 			Expr	   *keys;
 
-			if (routing_key(xd, k) && xd->fatt[k] <= p->index->ncolumns && route_by(p, list_nth(p->dim_rels, d), xd, k, &ord, &keys) && !rescan_param((Node *) keys, NULL))
+			if (routing_key(xd, k) && xd->fatt[k] <= p->index->ncolumns && route_by(p, list_nth(p->dim_rels, d), xd, k, &ord, &keys) && !rescan_keys(p, keys))
 			{
 				p->spec.route = palloc0(sizeof(SiftAggScopeRoute));
 				*p->spec.route = (SiftAggScopeRoute) {.ord = ord,.keys = keys,.once = xd->mode == SAGG_J_SEMI_EQUI,.member_col = xd->fatt[k],.share = -1.0};

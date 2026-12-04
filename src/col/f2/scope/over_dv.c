@@ -191,6 +191,8 @@ gone_open(SiftF2ScopeParts *p)
 	}
 	else
 		p->gone_many = true;
+	SIFT_XS_ADD(gone_rows, p->gone != NULL ? p->gone->n : 0);
+	SIFT_XS_ADD(gone_grans, ngran);
 	for (uint32 i = 0; i < ngran; i++)
 		pfree(gran[i].rows);
 	if (gran != NULL)
