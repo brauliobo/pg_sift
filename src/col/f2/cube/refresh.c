@@ -685,6 +685,8 @@ finish_part_swap_job(SiftRefreshJob *job, const SiftScopeMeta *old, const SiftSc
 	pfree(pass);
 	free_plans(job->plans, job->nplans);
 	pfree(job->parts);
+	if (job->changed != NULL)
+		pfree(job->changed);
 }
 
 /* The plan of a key whose nodes that hold a retired granule go and that takes the new granules; false when there is nothing to do for it */

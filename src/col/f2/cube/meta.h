@@ -725,10 +725,11 @@ typedef enum SiftScopeGone
 	SIFT_GONE_ABORT
 } SiftScopeGone;
 
-/* The rows a read takes by their time: every row (those whose time is NULL too), or those whose time is in [lo, hi) */
+/* The rows a read takes by their time: every row (those whose time is NULL too), or those whose time is in [lo, hi), or in [lo, +infinity] when hi_open (hi is PG_INT64_MAX at the end of the last finite month too) */
 typedef struct SiftScopeSpan
 {
 	bool		all;
+	bool		hi_open;
 	int64		lo;
 	int64		hi;
 } SiftScopeSpan;
@@ -738,13 +739,14 @@ typedef struct SiftScopeSpan
 static inline SiftScopeSpan
 sift_scope_span_month(int32 month)
 {
-	return month == SIFT_SCOPE_NO_MONTH ? SIFT_SPAN_ALL : (SiftScopeSpan) {.lo = sift_scope_month_start(month),.hi = sift_scope_month_end(month)};
+	return month == SIFT_SCOPE_NO_MONTH ? SIFT_SPAN_ALL : (SiftScopeSpan) {.lo = sift_scope_month_start(month),.hi = sift_scope_month_end(month),
+		.hi_open = month >= sift_scope_month_of(PG_INT64_MAX)};
 }
 
 static inline bool
 sift_scope_span_empty(SiftScopeSpan s)
 {
-	return !s.all && s.lo >= s.hi;
+	return !s.all && !s.hi_open && s.lo >= s.hi;
 }
 
 /* The smallest span that holds a and b */
@@ -757,13 +759,13 @@ sift_scope_span_union(SiftScopeSpan a, SiftScopeSpan b)
 		return b;
 	if (sift_scope_span_empty(b))
 		return a;
-	return (SiftScopeSpan) {.lo = Min(a.lo, b.lo),.hi = Max(a.hi, b.hi)};
+	return (SiftScopeSpan) {.lo = Min(a.lo, b.lo),.hi = Max(a.hi, b.hi),.hi_open = a.hi_open || b.hi_open};
 }
 
 static inline bool
 sift_scope_span_has(const SiftScopeSpan *s, int64 time, bool time_null)
 {
-	return s->all || (!time_null && time >= s->lo && time < s->hi);
+	return s->all || (!time_null && time >= s->lo && (s->hi_open || time < s->hi));
 }
 
 typedef struct SiftScopeEntity

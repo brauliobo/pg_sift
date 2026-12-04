@@ -141,6 +141,7 @@ typedef struct ScopePlan
 	List	   *fact_tlist;
 	int			cap_aggs;
 	int			cap_cols;
+	Bitmapset  *f8_aggs;		/* the aggregates (by position) whose measure leaf holds floats: partitions that differ do not merge their cubes */
 	bool		semi;			/* the pairs are the right side of a semi join: IN or EXISTS over them */
 	bool		outer;			/* the pairs are joined by an outer or an anti join */
 	const char *why;			/* why the pairs side the statement names is not the scope: the first reason a check found (sift.explain_why, arm scope) */

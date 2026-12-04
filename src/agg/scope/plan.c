@@ -136,6 +136,7 @@ compile_agg_arg(ScopePlan *p, const Aggref *a, SiftAggCall *g)
 	g->arg = (SiftAggCol) {.attno = m,.typid = exprType((const Node *) arg),.scale = p->layout.meas_scale[m]};
 	if (g->kind == SAGG_COUNT)
 		return true;
+	p->f8_aggs = is_f8_leaf ? bms_add_member(p->f8_aggs, p->spec.naggs) : p->f8_aggs;
 	if (is_f8_leaf || sift_agg_class(g->arg.typid) == SAGG_C_F64)
 		return !sift_agg_exact_float || (g->kind != SAGG_SUM && g->kind != SAGG_AVG);
 	return is_int(g->arg.typid) || g->arg.typid == NUMERICOID;

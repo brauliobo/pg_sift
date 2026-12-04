@@ -27,6 +27,7 @@
 #include "col/f2/scope/mem.h"
 #include "col/f2/scope/map_meas.h"
 #include "col/f2/store/jsonb_path.h"
+#include "col/f2/cube/span.h"
 
 static SiftTidIndexEntry *
 slot_tix(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
@@ -579,8 +580,8 @@ entry_meets_span(const SiftF2ScopeParts *p, const SiftF2Rel *f, const SiftPartit
 		{
 			const int64 u = p->sc->time_unit;
 
-			if (e->time_max[i] < e->time_min[i] || sift_scope_scale_time(e->time_max[i], u) < p->added_span.lo ||
-				sift_scope_scale_time(e->time_min[i], u) >= p->added_span.hi)
+			if (e->time_max[i] < e->time_min[i] ||
+				!sift_scope_span_meets(&p->added_span, sift_scope_scale_time(e->time_min[i], u), sift_scope_scale_time(e->time_max[i], u)))
 				return false;
 		}
 	}
@@ -853,7 +854,7 @@ granule_in_added_span(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g)
 	if (p->added_span.all || p->sc->time_leaf < 0)
 		return true;
 	z = sift_f2s_slot_zone(p, s, p->sc->time_leaf, g);
-	return !(z.flags & SIFT_ZONE_NONE) && sift_scope_scale_time(z.max, p->sc->time_unit) >= p->added_span.lo && sift_scope_scale_time(z.min, p->sc->time_unit) < p->added_span.hi;
+	return !(z.flags & SIFT_ZONE_NONE) && sift_scope_span_meets(&p->added_span, sift_scope_scale_time(z.min, p->sc->time_unit), sift_scope_scale_time(z.max, p->sc->time_unit));
 }
 
 static bool
@@ -890,7 +891,7 @@ added_open(SiftF2ScopeParts *p, const SiftManifestRead *mr, MemoryContext cx, ui
 				any_slab = false;
 
 	*ok = true;
-	if (!p->added_span.all && p->added_span.lo >= p->added_span.hi)
+	if (sift_scope_span_empty(p->added_span))
 	{
 		MemoryContextSwitchTo(old);
 		return NULL;

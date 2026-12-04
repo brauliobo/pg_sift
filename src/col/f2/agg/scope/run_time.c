@@ -15,6 +15,7 @@
 #include "agg/agg.h"
 #include "col/f2/agg/scope/topn_ext.h"
 #include "col/f2/scope/int.h"
+#include "col/f2/cube/span.h"
 #include "core/cmp.h"
 
 #define SIFT_SCOPE_DAY_GROUP_MAX	4096
@@ -306,7 +307,7 @@ sift_f2_scope_read_years(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2
 				}
 			}
 			if (sc->entity.added_cube != NULL &&
-				sc->entity.added_cube(sc->entity.arg, key, (SiftScopeSpan) {.lo = ystart,.hi = yend}, &c))
+				sc->entity.added_cube(sc->entity.arg, key, sift_scope_span_months((yr - 2000) * 12, (yr - 2000) * 12 + 11), &c))
 			{
 				sift_scube_flatten_leaves(&c);
 				if (have)

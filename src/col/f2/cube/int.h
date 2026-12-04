@@ -406,7 +406,7 @@ typedef struct SiftRefreshJob
 	uint32		npass;
 	const uint64 *retired_gens;
 	uint32		nretired_gens;
-	const int64 *changed;		/* ascending: the members whose pairs the refresh changes */
+	int64	   *changed;		/* ascending: the members whose pairs the refresh changes */
 	uint32		nchanged;
 } SiftRefreshJob;
 

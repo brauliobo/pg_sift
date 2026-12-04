@@ -570,7 +570,7 @@ window_span(const SiftScopeMonthWindow *w)
 		return SIFT_SPAN_ALL;
 	if (w->empty)
 		return (SiftScopeSpan) {0};
-	return (SiftScopeSpan) {.all = !w->has_lo && w->hi_max,
+	return (SiftScopeSpan) {.all = !w->has_lo && w->hi_max,.hi_open = w->hi_max,
 		.lo = w->has_lo ? sift_scope_month_start(w->first) : PG_INT64_MIN,
 		.hi = w->hi_max ? PG_INT64_MAX : sift_scope_month_end(w->last)};
 }

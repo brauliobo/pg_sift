@@ -85,6 +85,7 @@ typedef struct TWorldSpec
 	uint32		nrings;			/* the extra order leaves, rings 1..nrings (at most 3) */
 	bool		rich;			/* the cubes also hold two rollups, a distinct set and the minimum and maximum of each group */
 	bool		null_filtered;	/* some members have soft-deleted rows (one in three of them: a few, or all) and the scope is built with a null filter on that leaf */
+	uint32		inf_pct;		/* the rows at +infinity, per cent */
 } TWorldSpec;
 
 typedef struct TWorld
