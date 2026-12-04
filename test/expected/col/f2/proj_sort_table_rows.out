@@ -118,5 +118,26 @@ SELECT k, v FROM sp WHERE g = 0 ORDER BY k LIMIT 5;
  500 | 5000
 (5 rows)
 
+-- A prepared statement plans the partial projection under the snapshot of the transaction when none is active: a generic plan reads the same rows.
+SET plan_cache_mode = force_generic_plan;
+PREPARE sp_q(int) AS SELECT k, v FROM sp WHERE g = 0 AND k > $1 ORDER BY k LIMIT 3;
+EXECUTE sp_q(0);
+  k  |  v   
+-----+------
+ 100 | 1000
+ 200 | 2000
+ 300 | 3000
+(3 rows)
+
+EXECUTE sp_q(500);
+  k  |  v   
+-----+------
+ 600 | 6000
+ 700 | 7000
+ 800 | 8000
+(3 rows)
+
+DEALLOCATE sp_q;
+RESET plan_cache_mode;
 DROP FUNCTION sp_plan(text);
 DROP TABLE sp;

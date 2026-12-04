@@ -497,7 +497,7 @@ static double
 rest_rows(const SortPlan *p)
 {
 	Relation	heap = p->ix != NULL ? table_open(planner_rt_fetch(p->rel->relid, p->root)->relid, NoLock) : NULL;
-	double		rows = sift_agg_proj_plan_rest_rows(&(SiftAggProjHost) {.rel = p->owner,.store = p->store,.heap = heap,.snap = GetActiveSnapshot()}, p->spec.proj, p->rel->tuples);
+	double		rows = sift_agg_proj_plan_rest_rows((SiftAggProjHost) {.rel = p->owner,.store = p->store,.heap = heap}, p->spec.proj, p->rel->tuples);
 
 	if (heap != NULL)
 		table_close(heap, NoLock);

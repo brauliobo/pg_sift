@@ -95,15 +95,20 @@ path_hash(const SiftColDef *d)
 	return hash_combine(h, (uint32) d->kind << 24 | (uint32) d->store << 16 | (uint32) d->type << 8 | (d->flags & 0xFF)) & 0x00FFFFFF;
 }
 
-/* ERROR when two of the k leaves of column `name` hash alike: a part could not tell them apart */
+/* ERROR when two of the k leaves of column `name` hash alike, or one hashes as the column itself (0): a part could not tell them apart */
 static void
 paths_distinct(Relation rel, const SiftColDef *d, int k, const char *name)
 {
 	for (int i = 0; i < k; i++)
+	{
+		if (path_hash(&d[i]) == 0)
+			ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("the path \"%s\" of column \"%s\" of table \"%s\" cannot be told apart from the column", d[i].path, name,
+																			 RelationGetRelationName(rel))));
 		for (int j = 0; j < i; j++)
 			if (path_hash(&d[j]) == path_hash(&d[i]))
 				ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("the paths \"%s\" and \"%s\" of column \"%s\" of table \"%s\" cannot be told apart", d[j].path, d[i].path, name,
 																				 RelationGetRelationName(rel))));
+	}
 }
 
 /* The count of the leaves the paths make for attribute a; ERROR when two of them hash alike */

@@ -16,6 +16,7 @@
 #include "core/memtrack.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "access/xlog.h"
+#include "utils/snapmgr.h"
 
 static const SiftProjDef *
 def_for(const SiftProjDef *defs, int ndefs, const SiftManifestProjRef *ref)
@@ -178,7 +179,7 @@ sift_agg_proj_rest_size(const SiftAggProjCtx *c, const SiftAggProjSource *s, dou
 			*bytes += (double) c->base.part[i].nbytes;
 		}
 	for (int i = 0; i < c->plan->npartitions; i++)
-		if (c->plan->partitions[i].l0_slab_blk != InvalidBlockNumber)
+		if (!c->plan->slabs_in_memory && c->plan->partitions[i].l0_slab_blk != InvalidBlockNumber)
 		{
 			SiftChainStamp st = sift_l0_slab_stamp(c->h->rel, c->plan->partitions[i].part_id, c->plan->partitions[i].l0_slab_blk);
 
@@ -188,15 +189,20 @@ sift_agg_proj_rest_size(const SiftAggProjCtx *c, const SiftAggProjSource *s, dou
 }
 
 double
-sift_agg_proj_plan_rest_rows(const SiftAggProjHost *h, const char *name, double all)
+sift_agg_proj_plan_rest_rows(SiftAggProjHost h, const char *name, double all)
 {
-	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift proj plan"),
-				old = MemoryContextSwitchTo(cx);
+	MemoryContext cx,
+				old;
 	SiftAggProjCtx c;
 	double		rows = all,
 				bytes;
 
-	if (sift_agg_proj_ctx_open_ro(&c, h, SIFT_PROJ_SORT))
+	h.snap = ActiveSnapshotSet() ? GetActiveSnapshot() : GetTransactionSnapshot();
+	if (h.snap == NULL)
+		return all;
+	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift proj plan");
+	old = MemoryContextSwitchTo(cx);
+	if (sift_agg_proj_ctx_open_ro(&c, &h, SIFT_PROJ_SORT))
 		for (int i = 0; i < c.nsrc; i++)
 			if (strcmp(c.src[i].ref->name, name) == 0)
 				sift_agg_proj_rest_size(&c, &c.src[i], &rows, &bytes);
