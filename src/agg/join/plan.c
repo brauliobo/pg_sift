@@ -774,14 +774,13 @@ key_prune(AggPlan *p, const SiftAggJoinShape *sh)
 	{
 		const SiftAggJoinDim *jd = &sh->dim[d];
 
-		if (jd->lateral || (jd->mode != SAGG_J_INNER_EQUI && jd->mode != SAGG_J_SEMI_EQUI) || bms_membership(jd->rels) != BMS_SINGLETON)
+		if (jd->lateral || (jd->mode != SAGG_J_INNER_EQUI && jd->mode != SAGG_J_SEMI_EQUI))
 			continue;
 		for (int k = 0; k < jd->nkeys; k++)
 		{
 			const Var  *fvar = jd->kexpr[k] == NULL ? sift_agg_plain_var(jd->probe[k]) : NULL;
 			double		keys = 0;
-			const double share = fvar != NULL && fvar->varno == sh->fact->relid && jd->key[k] != NULL &&
-				jd->key[k]->varno == jd->rel->relid ?
+			const double share = fvar != NULL && fvar->varno == sh->fact->relid && jd->key[k] != NULL && bms_is_member(jd->key[k]->varno, jd->rels) ?
 				sift_agg_join_key_share(p->root, p->rel, p->index, fvar, jd->rel, jd->key[k], &keys) : 1.0;
 
 			if (share < p->spec.key_share)

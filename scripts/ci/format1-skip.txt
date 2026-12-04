@@ -188,5 +188,6 @@ installcheck-agg/scope/delta_slabs_and_mvcc_budgets
 installcheck-agg/scope/summary_relative_and_param_bounds
 installcheck-agg/scope/window_buffers_key_order
 installcheck-agg/scope/wide_weight_part
+installcheck-agg/scope/chained_dims_and_values
 installcheck-col/scope/groupkey installcheck-col/text/tsig
 tap-shell-table/vacuum_unsettled_deleter tap-shell-table/vm

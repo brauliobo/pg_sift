@@ -19,16 +19,16 @@
 #include "agg/scope/route.h"
 #include "agg/vexpr.h"
 #include "col/scope/scope.h"
+#include "core/compat.h"
 
 /* Matches ROUTE_MAX_SHARE_PCT in the scope router: above this share, routing does not activate and every granule is read. */
 #define ROUTE_SHARE_MAX		0.60
 
-/* dimension d of the join keeps the fact rows whose one key, a column of the index, has a row of it */
+/* dimension xd of the join keeps only the fact rows whose key k, a column of the index, has a row of it */
 static bool
-routing_dim(const SiftAggXDim *xd)
+routing_key(const SiftAggXDim *xd, int k)
 {
-	return (xd->mode == SAGG_J_INNER_EQUI || xd->mode == SAGG_J_SEMI_EQUI) && xd->nkeys == 1 && xd->fsrc[0] == SAGG_SRC_ATTR && xd->kx[0] == 0 && xd->kres[0] == 0 &&
-		!xd->first_row && !xd->probed;
+	return (xd->mode == SAGG_J_INNER_EQUI || xd->mode == SAGG_J_SEMI_EQUI) && xd->fsrc[k] == SAGG_SRC_ATTR && xd->kx[k] == 0 && xd->kres[k] == 0 && !xd->first_row && !xd->probed;
 }
 
 /* a Param an execution sets once: the keys the node evaluates when it begins hold for every rescan */
@@ -160,6 +160,52 @@ sift_agg_scope_plan_route_share(const AggPlan *p, double join_share)
 	return r->share;
 }
 
+/* the column of base relation r that every row of the join holds equal to column att of the fact (an equivalence no outer join nulls); 0 for none */
+static AttrNumber
+equal_att(PlannerInfo *root, Index fact, AttrNumber att, int r)
+{
+	foreach_node(EquivalenceClass, ec, root->eq_classes)
+	{
+		AttrNumber	found = InvalidAttrNumber;
+		bool		has_fact = false;
+
+		if (ec->ec_has_const || ec->ec_has_volatile)
+			continue;
+		foreach_node(EquivalenceMember, em, sift_ec_parent_members(ec))
+		{
+			const Var  *v = sift_agg_plain_var((const Node *) em->em_expr);
+
+			if (v == NULL || !bms_is_empty(v->varnullingrels))
+				continue;
+			has_fact |= v->varno == fact && v->varattno == att;
+			found = (int) v->varno == r ? v->varattno : found;
+		}
+		if (has_fact && found != InvalidAttrNumber)
+			return found;
+	}
+	return InvalidAttrNumber;
+}
+
+/* the pairs of a scope key k of dimension dim of the join routes the facts by: the dimension, or a relation of the join it is that holds the key of the fact */
+static bool
+route_by(AggPlan *p, RelOptInfo *dim, const SiftAggXDim *xd, int k, int *ord, Expr **keys)
+{
+	const AttrNumber fatt = p->index->indexkeys[xd->fatt[k] - 1];
+	bool		routed = false;
+	int			r = -1;
+
+	if (dim->reloptkind == RELOPT_BASEREL)
+		return p->ops->scope->route_key(p->root, p->rel, dim, p->index, fatt, xd->kcol[k], ord, keys);
+	while (!routed && (r = bms_next_member(dim->relids, r)) >= 0)
+	{
+		RelOptInfo *rel = p->root->simple_rel_array[r];
+		const AttrNumber att = rel != NULL ? equal_att(p->root, p->rel->relid, fatt, r) : InvalidAttrNumber;
+
+		routed = att != InvalidAttrNumber && p->ops->scope->route_key(p->root, p->rel, rel, p->index, fatt, att, ord, keys);
+	}
+	return routed;
+}
+
 void
 sift_agg_scope_route_attach(AggPlan *p)
 {
@@ -170,20 +216,19 @@ sift_agg_scope_route_attach(AggPlan *p)
 	if (!sift_agg_scope || x == NULL || p->index == NULL || p->spec.nparts != 0 || p->ops == NULL || p->ops->scope == NULL || p->ops->scope->route_key == NULL)
 		return;
 	for (int d = 0; d < x->ndims; d++)
-	{
-		const SiftAggXDim *xd = &x->dim[d];
-		int			ord;
-		Expr	   *keys;
-
-		if (routing_dim(xd) && xd->fatt[0] <= p->index->ncolumns &&
-			p->ops->scope->route_key(p->root, p->rel, list_nth(p->dim_rels, d), p->index, p->index->indexkeys[xd->fatt[0] - 1], xd->kcol[0], &ord, &keys) &&
-			!rescan_param((Node *) keys, NULL))
+		for (int k = 0; k < x->dim[d].nkeys; k++)
 		{
-			p->spec.route = palloc0(sizeof(SiftAggScopeRoute));
-			*p->spec.route = (SiftAggScopeRoute) {.ord = ord,.keys = keys,.once = xd->mode == SAGG_J_SEMI_EQUI,.member_col = xd->fatt[0],.share = -1.0};
-			return;
+			const SiftAggXDim *xd = &x->dim[d];
+			int			ord;
+			Expr	   *keys;
+
+			if (routing_key(xd, k) && xd->fatt[k] <= p->index->ncolumns && route_by(p, list_nth(p->dim_rels, d), xd, k, &ord, &keys) && !rescan_param((Node *) keys, NULL))
+			{
+				p->spec.route = palloc0(sizeof(SiftAggScopeRoute));
+				*p->spec.route = (SiftAggScopeRoute) {.ord = ord,.keys = keys,.once = xd->mode == SAGG_J_SEMI_EQUI,.member_col = xd->fatt[k],.share = -1.0};
+				return;
+			}
 		}
-	}
 }
 
 List *

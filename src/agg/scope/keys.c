@@ -210,7 +210,7 @@ sift_agg_scope_key_filter(ScopePlan *p)
 		refuse(p, "the scope key is bound more than once");
 		return false;
 	}
-	if (p->pairs->joininfo != NIL && !p->outer)
+	if (p->pairs->joininfo != NIL && !p->outer && !p->route)
 	{
 		refuse(p, psprintf("the scope relation has another condition: %s", condition_text(p, (Node *) linitial_node(RestrictInfo, p->pairs->joininfo)->clause, false, true)));
 		return false;
