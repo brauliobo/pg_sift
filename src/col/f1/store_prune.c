@@ -103,5 +103,17 @@ sift_f1_src_prune_begin(SiftF1Src *s, const SiftF1Scan *scan)
 		prune[np++] = scan->prunes[i];
 	if (scan->bound != NULL && !s->in.is_table)
 		bind_bound(s, scan);
+	s->prune = prune;
+	s->nprune = np;
 	s->rd->begin(s->src, range ? range->sb_lo : 0, range ? Min(range->sb_hi, nsb) : nsb, prune, np);
+}
+
+void
+sift_f1_source_range(SiftAggSource *base, const SiftF1Range *range, const SiftF1UnitSink *cube)
+{
+	SiftF1Src  *s = (SiftF1Src *) base;
+
+	SIFT_INVARIANT(range->view == s->view && cube == s->cube && !s->in_unit, "a Format 1 source of relation %u begins a range of another view or sink, or before its last range ended",
+				   s->in.indexoid);
+	s->rd->begin(s->src, range->sb_lo, Min(range->sb_hi, s->rd->nsb(s->src)), s->prune, s->nprune);
 }

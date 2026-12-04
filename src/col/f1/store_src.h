@@ -85,6 +85,9 @@ typedef struct SiftF1Src
 	uint64	   *bits;			/* the rows of the unit the tombstones leave and nothing has been taken of */
 	int			pos;
 	SiftAggVexpr *quals;
+	const SiftSrcPrune *prune;	/* what the quals and the scan say of the units, for every range the source begins */
+	int			nprune;
+	const void *view;			/* the directory view the reader was opened on (SiftF1Range.view) */
 	const SiftTidBridge *bridge;
 	const SiftTombLog *hot;		/* a sift_table with HOT chains: the bridge holds a row by the TID of its chain's root */
 	const SiftF1UnitSink *cube;

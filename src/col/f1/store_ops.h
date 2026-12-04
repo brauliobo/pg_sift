@@ -202,6 +202,8 @@ extern SiftF1Scan sift_f1_key_scan(Relation index, ScanKey keys, int nkeys, cons
 extern void sift_f1_star_prunes(Relation index, const struct SiftAggStarRun *star, SiftF1Scan *scan);
 
 /* The batches of the columns of in over the snapshot, only the rows that pass quals (NULL: all) and scan (NULL: no more); the source and what it holds open live in parent */
+/* Begins the open source again over another range of the view and the unit sink it was opened with, its last range read to the end (col/f1/store_prune.c): a parallel participant reopens nothing between morsels */
+extern void sift_f1_source_range(SiftAggSource *src, const SiftF1Range *range, const SiftF1UnitSink *cube);
 extern SiftAggSource *sift_f1_source_open(MemoryContext parent, Snapshot snap, const SiftAggInput *in, const SiftAggVexpr *quals, const SiftF1Scan *scan);
 
 /* The elements of the rows of the last batch of a source opened with a SiftF1Scan.elem: one batch for each array of the scan, in its order */
