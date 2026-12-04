@@ -8,6 +8,7 @@
 #   temp_bytes = the growth of pg_stat_database.temp_bytes         == 0
 #   alpha_disk = pg_relation_size / live bytes of the index      <= 2.0
 #   alpha_time = seconds(largest) / max(seconds(smallest), 0.05), scaled to a 4x size ratio <= 5.5
+# shared_buffers holds the heap of the largest case (113 MB): with less, only the larger sizes read and write their heap through the page cache, and that tier, not the index, grows alpha_time.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 REPO=${SIFT_REPO:?}
 
@@ -26,7 +27,7 @@ maintenance_work_mem = 64MB
 temp_file_limit = 1MB
 max_parallel_maintenance_workers = 0
 max_parallel_workers_per_gather = 0
-shared_buffers = 32MB
+shared_buffers = 192MB
 full_page_writes = off
 max_wal_size = 512MB
 sift.async_maintenance = off"
