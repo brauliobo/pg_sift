@@ -11,6 +11,7 @@ from .fam.units import gen_arrlen, gen_dead, gen_floor, gen_keycut, gen_nullzone
 from .fam.groups import gen_groupsplit, render_groupsplit
 from .fam.having import gen_having, render_having
 from .fam.scope import dml_scope, gen_scope, render_scope
+from .fam.edge_types import gen_edge_types, render_edge_types
 from .fam.cte import gen_ctecopies, gen_dictcount, gen_exceptions, gen_flatkeys, gen_gorder, gen_keylist, gen_keytable, gen_zonekey, render_ctecopies, render_exceptions, render_flatkeys, render_gorder, render_keylist
 
 def base_of(parts, nl):
@@ -30,13 +31,18 @@ FAMILIES = {
     'having': (gen_having, render_having, 0),   # opt-in: --families having, --having-weight
     'listpage': (gen_listpage, render_listpage, 3), 'groupsplit': (gen_groupsplit, render_groupsplit, 4),
     'flatkeys': (gen_flatkeys, render_flatkeys, 4), 'ctecopies': (gen_ctecopies, render_ctecopies, 4), 'keylist': (gen_keylist, render_keylist, 4), 'txnmix': (gen_txnmix, render_txnmix, 3), 'zonekey': (gen_zonekey, render_preagg, 4), 'keytable': (gen_keytable, render_preagg, 4), 'dictcount': (gen_dictcount, render_preagg, 4),
-    'scope': (gen_scope, render_scope, 4), 'corrsub': (gen_corrsub, render_corrsub, 3),
+    'scope': (gen_scope, render_scope, 4), 'corrsub': (gen_corrsub, render_corrsub, 3), 'edge_types': (gen_edge_types, render_edge_types, 3),
 }
+# the families sift serves no plan of, with the reason; every other family that ran PUSH_RUNS variants must have sift serve one of them
+UNSERVED = {'txnmix': 'the query calls a function: the statements of its body are planned out of the EXPLAIN of the query'}
+PUSH_RUNS = 100
 # the variants of the pushdown (settings after BASE); the reference is REF
 LEADER = ['on', 'off']
 PAR = 'max_parallel_workers_per_gather=%d;parallel_setup_cost=0;parallel_tuple_cost=0;min_parallel_table_scan_size=0;min_parallel_index_scan_size=0;parallel_leader_participation=%s'
 
 
+# the aggregate scan wherever one is possible, whatever it costs (the plans of the small tables of the fuzz)
+SCAN = 'sift.enable_agg=on;sift.agg_force=on;'
 POINT = 'sift.enable_col_scan=on;sift.enable_agg=off;enable_seqscan=off;max_parallel_workers_per_gather=0;'
 
 
@@ -54,49 +60,43 @@ def simd_levels():
 SIMD_LEVELS = simd_levels()
 
 
-def variants(r, fam):
+def declared(r, fam):
+    """every variant the family runs, before the library and the format decide which apply (usable)"""
     if fam == 'point':  # the access method: an index scan, a bitmap scan; the reference is the normal plan
         return [('idx', POINT + 'enable_bitmapscan=off'), ('bmp', POINT + 'enable_indexscan=off;enable_indexonlyscan=off')]
-    v = [('pre', 'sift.enable_agg=on;max_parallel_workers_per_gather=0'),
-         ('scan', 'sift.enable_agg=on;sift.agg_preagg=off;max_parallel_workers_per_gather=0')]
+    v = [('pre', 'sift.enable_agg=on;max_parallel_workers_per_gather=0'), ('scan', SCAN + 'max_parallel_workers_per_gather=0')]
     # every SIMD level below the top one the host supports, on the scan: the answers are the same bit for bit
-    v += [('simd' + lvl, 'sift.enable_agg=on;sift.agg_preagg=off;sift.simd=%s;max_parallel_workers_per_gather=0' % lvl) for lvl in SIMD_LEVELS]
-    if fam == 'dead':  # the dead rows scanned, and any share of them netted
-        v.append(('nodelta', 'sift.enable_agg=on;sift.test_agg_dead_delta=0;max_parallel_workers_per_gather=0'))
-        v.append(('alldead', 'sift.enable_agg=on;sift.test_agg_dead_delta=100;max_parallel_workers_per_gather=0'))
+    v += [('simd' + lvl, SCAN + 'sift.simd=%s;max_parallel_workers_per_gather=0' % lvl) for lvl in SIMD_LEVELS]
     if fam == 'window':  # the index scan alone, with the pushdown off: the access method answers a range too
         v.append(('amscan', 'sift.enable_agg=off;sift.enable_col_scan=on;max_parallel_workers_per_gather=0'))
-    if fam == 'numsum':  # every SIMD level of the host (a level it lacks runs the next lower one): the sums must be the same bytes
-        v += [('simd_' + lv, f'sift.enable_agg=on;sift.agg_preagg=off;sift.simd={lv};max_parallel_workers_per_gather=0') for lv in ('scalar', 'avx2', 'avx512', 'neon')]
-    if fam in ('widew', 'distleaf'):  # 0 (the scan above), 2 and 4 workers, the leader in and out of the scan
-        v += [('par2', 'sift.enable_agg=on;sift.agg_preagg=off;' + PAR % (2, 'on')), ('par4', 'sift.enable_agg=on;sift.agg_preagg=off;' + PAR % (4, 'off'))]
-    if fam == 'colcmp':  # every SIMD level of the host (a level it lacks runs the next lower one): the bitmaps must be the same
-        v += [('simd_' + lv, f'sift.enable_agg=on;sift.agg_preagg=off;sift.simd={lv};max_parallel_workers_per_gather=0') for lv in ('scalar', 'avx2', 'avx512', 'neon')]
-    if fam == 'gorder':  # the scan of the units, which the arrays stand for
-        v.append(('nogorder', 'sift.enable_agg=on;sift.test_topn_gorder=off;max_parallel_workers_per_gather=0'))
+    if fam in ('numsum', 'colcmp'):  # every SIMD level (a level the host lacks runs the next lower one): the sums and bitmaps must be the same bytes
+        v += [('simd_' + lv, SCAN + f'sift.simd={lv};max_parallel_workers_per_gather=0') for lv in ('scalar', 'avx2', 'avx512', 'neon')]
+    if fam in ('widew', 'distleaf', 'edge_types'):  # 0 (the scan above), 2 and 4 workers, the leader in and out of the scan
+        v += [('par2', SCAN + PAR % (2, 'on')), ('par4', SCAN + PAR % (4, 'off'))]
+    if fam == 'edge_types':  # the floats added in the order of the rows
+        v.append(('exactfloat', SCAN + 'sift.agg_exact_float=on;max_parallel_workers_per_gather=0'))
+    if fam == 'gorder':
         v += [('gpar%d' % n, 'sift.enable_agg=on;' + PAR % (n, 'on')) for n in (2, 4)]
-    if fam == 'keys':  # the units' key lists and bitmaps off: the pre-aggregate scan reads the key chunks
-        v.append(('nodistinct', 'sift.enable_agg=on;sift.agg_preagg_distinct=off;max_parallel_workers_per_gather=0'))
     if fam == 'scope':  # the join the plan keeps (the switch off), and the planner's two plans with workers planned (a scope read has none)
         v += [('scopepar', 'sift.enable_agg=on;' + PAR % (2, 'on')), ('scopeoff', 'sift.enable_agg=on;sift.agg_scope=off;max_parallel_workers_per_gather=0'),
               # the price chooses between the scope read and the join as written for the keys of the execution (the cluster of the tests takes the units whatever they cost)
               ('scopeprice', 'sift.enable_agg=on;sift.test_scope_patch=off;max_parallel_workers_per_gather=0'),
               ('scopegeneric', 'sift.enable_agg=on;sift.test_scope_patch=off;plan_cache_mode=force_generic_plan;max_parallel_workers_per_gather=0')]
-    if fam in ('twolevel', 'union', 'lookup', 'oneleaf', 'setkeys'):
-        v.append(('arms', 'sift.enable_agg=on;sift.test_agg_two_level=off;max_parallel_workers_per_gather=0'))
     extra = [
         ('par', 'sift.enable_agg=on;' + PAR % (r.choice([1, 2, 3, 4]), r.choice(LEADER))),
         ('parscalar', 'sift.enable_agg=on;sift.simd=scalar;' + PAR % (r.choice([2, 3]), r.choice(LEADER))),
         ('plainpar', 'sift.enable_agg=off;' + PAR % (2, 'on')),
-        ('nolookup', 'sift.enable_agg=on;sift.agg_lookup_pushdown=off;sift.agg_share_lookups=off;max_parallel_workers_per_gather=0'),
-        ('nodense', 'sift.enable_agg=on;sift.test_agg_dense=off;sift.simd=scalar;max_parallel_workers_per_gather=0'),
+        ('exact', 'sift.enable_agg=on;sift.agg_exact_float=on;sift.simd=scalar;max_parallel_workers_per_gather=0'),
         ('notopn', 'sift.enable_agg=off;max_parallel_workers_per_gather=0'),
-        ('childwarm', 'sift.enable_agg=on;sift.test_child_warm=on;max_parallel_workers_per_gather=0'),
     ]
     v += r.sample(extra, r.choice([1, 2]))
-    if fam == 'having':  # 0 and 2 workers, the pre-aggregates off
-        v += [('hpar2', 'sift.enable_agg=on;' + PAR % (2, 'on')), ('hscan2', 'sift.enable_agg=on;sift.agg_preagg=off;' + PAR % (2, 'off'))]
-    return [(n, spec) for n, spec in v if usable(spec)]
+    if fam == 'having':  # 0 and 2 workers, the scan forced
+        v += [('hpar2', 'sift.enable_agg=on;' + PAR % (2, 'on')), ('hscan2', SCAN + PAR % (2, 'off'))]
+    return v
+
+
+def variants(r, fam):
+    return [(n, spec) for n, spec in declared(r, fam) if usable(spec)]
 
 
 def prepared_variants(vs):

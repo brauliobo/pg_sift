@@ -47,6 +47,7 @@ TESTING_REGRESS += col/merge/memory
 TESTING_REGRESS += col/scan/basic
 TESTING_REGRESS += core/cache_discard
 TESTING_REGRESS += core/roles/ddl
+TESTING_REGRESS += core/roles/diagnostics_60
 TESTING_REGRESS += core/roles/dml_query
 TESTING_REGRESS += core/roles/maintenance
 TESTING_REGRESS += table/agg/basic

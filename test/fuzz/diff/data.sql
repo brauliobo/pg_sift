@@ -404,6 +404,28 @@ CREATE FUNCTION fz.gen_zkf(lo bigint, hi bigint, salt int) RETURNS SETOF zkf LAN
 INSERT INTO zkf SELECT * FROM fz.gen_zkf(1, @ROWS@, 0);
 CREATE INDEX zkf_idx ON zkf USING sift_col (id sift.col_int4_ops, org sift.col_int4_ops, z sift.col_timestamptz_ops, amount sift.col_int4_ops);
 
+-- the edge values of the types (family edge_types): a nondeterministic ICU collation, domains, float8 JSON leaves under keys with whitespace, BC timestamps,
+-- signed zeros, NaN and the infinities
+CREATE COLLATION fz.ci (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
+CREATE DOMAIN fz.dtext AS text CHECK (VALUE <> '');
+CREATE DOMAIN fz.dints AS int[];
+CREATE TABLE edg (id int PRIMARY KEY, g int, ci text COLLATE fz.ci, dt fz.dtext, da fz.dints, doc jsonb, ts timestamp, f float8, fx float8) WITH (autovacuum_enabled = false);
+INSERT INTO edg SELECT i, fz.h(i, 300) % 7,
+	CASE WHEN fz.h(i, 301) % 20 = 0 THEN NULL ELSE (ARRAY['abc', 'ABC', 'Abc', 'abd', 'ABD', 'é', 'É', 'e', 'E', 'x y', 'X Y'])[1 + fz.h(i, 302) % 11] END,
+	CASE WHEN fz.h(i, 303) % 15 = 0 THEN NULL ELSE 'd' || fz.h(i, 304) % 9 END,
+	CASE WHEN fz.h(i, 305) % 12 = 0 THEN NULL ELSE ARRAY(SELECT (fz.h(i, 306) + j) % 6 FROM generate_series(1, fz.h(i, 307) % 4) j) END,
+	CASE WHEN fz.h(i, 308) % 18 = 0 THEN NULL
+	     ELSE jsonb_build_object('v', CASE WHEN fz.h(i, 309) % 40 = 0 THEN 1e-50 ELSE (fz.h(i, 310) % 20000) / 64.0 - 150 END::float8,
+	                             'a b', fz.h(i, 311) % 5, ' k', 'w' || fz.h(i, 312) % 3, 'x	y', fz.h(i, 313) % 2 = 0) END,
+	CASE WHEN fz.h(i, 314) % 25 = 0 THEN NULL
+	     ELSE timestamp '0001-01-01 00:00:00 BC' + make_interval(days => fz.h(i, 315) % 1500 - 750, secs => fz.h(i, 316) % 86400) END,
+	CASE WHEN fz.h(i, 317) % 9 = 0 THEN '-0'::float8 WHEN fz.h(i, 317) % 9 = 1 THEN 0::float8 WHEN fz.h(i, 317) % 9 = 2 THEN NULL
+	     ELSE (fz.h(i, 318) % 4000) / 8.0 - 250 END,
+	CASE WHEN fz.h(i, 319) % 30 = 0 THEN 'NaN'::float8 WHEN fz.h(i, 319) % 30 = 1 THEN 'Infinity'::float8 WHEN fz.h(i, 319) % 30 = 2 THEN '-Infinity'::float8
+	     WHEN fz.h(i, 319) % 30 = 3 THEN NULL ELSE (fz.h(i, 320) % 1000) / 4.0 END
+FROM generate_series(1, @ROWS@) i;
+CREATE INDEX edg_col ON edg USING sift_col (id, g, ci, dt, da, doc, ts, f, fx) WITH (paths = 'doc.* float8');
+
 -- @table
 -- the fact tables rewritten as sift_tables (the --table mode of the driver, which also drops the sift_col indexes above): the jsonb paths of those indexes are
 -- declared per column, a VACUUM FULL writes their leaves; ev_part has sift_table partitions
@@ -419,11 +441,14 @@ ALTER TABLE exf SET ACCESS METHOD sift_table;
 SELECT sift.table_set_paths('exf', 'metrics_a', 'metrics_a.* float8');
 SELECT sift.table_set_paths('exf', 'parts', 'parts[]{cat text, score float8}');
 VACUUM FULL exf;
+ALTER TABLE edg SET ACCESS METHOD sift_table;
+SELECT sift.table_set_paths('edg', 'doc', 'doc.* float8');
+VACUUM FULL edg;
 -- @end
 
 -- COPY of the rows a generator makes (a superuser: through a file of the data directory); a table without a unique index takes it as a group of columns
 CREATE FUNCTION fz.bulk_insert(tbl regclass, gen text, lo bigint, hi bigint, salt int) RETURNS void LANGUAGE plpgsql AS $$
-DECLARE f text := current_setting('data_directory') || '/fz_bulk.dat';
+DECLARE f text := format('%s/fz_bulk_%s.dat', current_setting('data_directory'), pg_backend_pid());
 BEGIN
 	EXECUTE format('COPY (SELECT * FROM fz.%I(%s, %s, %s)) TO %L', gen, lo, hi, salt, f);
 	EXECUTE format('COPY %s FROM %L', tbl, f);
@@ -540,4 +565,4 @@ INSERT INTO cc_fat SELECT i, i % 50, i % 1000 FROM generate_series(1, 6000) i;
 VACUUM (FREEZE, ANALYZE) cc_docs, cc_fat;
 -- @end
 
-VACUUM (FREEZE, ANALYZE) dcf, items, events, ok_kind, ok_big, ok_val, ok_grp, ok_ts, ev_part, kc, dims, vers, dims2, lookup, lookup_dup, buckets, dims_dup, nzf, arf, exf, trf, gof, gog, goe, zkf, ktf, kcut_a, kcut_b, kcut_c, kcut_d;
+VACUUM (FREEZE, ANALYZE) edg, dcf, items, events, ok_kind, ok_big, ok_val, ok_grp, ok_ts, ev_part, kc, dims, vers, dims2, lookup, lookup_dup, buckets, dims_dup, nzf, arf, exf, trf, gof, gog, goe, zkf, ktf, kcut_a, kcut_b, kcut_c, kcut_d;

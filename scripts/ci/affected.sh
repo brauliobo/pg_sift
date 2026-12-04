@@ -56,11 +56,11 @@ COMPAT_F1_JOBS='^(compat-f1-fast-gate|tap-(compat/v51_full)|tap-(compat/dump_res
 # What a dispatch runs on the compatibility entries (PostgreSQL 17, PostgreSQL 19, AArch64): full regression SQL plus what depends on the major or architecture
 # (the isolation specs, the crash, standby and upgrade tests, the corpus, the plan bands and the pushdown differential). On regular pushes, compat_jobs_push
 # narrows the SQL to the high-signal version/arch/planner-hook/SIMD/DDL/storage subset while keeping every non-SQL compat job. The fuzzers, soaks and slopes run on PostgreSQL 18 x86.
-COMPAT_NON_SQL='isolation-[0-9]+|isolation-emulated|tap-(bm25/crash|bm25/parallel_crash|bm25/standby|bm25/wal_minimal|col/f2/minimal_wal|col/f2/wal|compat/v51_full|compat/dump_restore_tablespace|table/basic|table/logical)|tap-shell-(bm25/index/build_crash|bm25/store/crash|bm25/store/replica|col/crash_matrix|col/dict/shared_shm|col/index_crash|col/index_replica|compat/pg_upgrade/basic|core/leakcheck_gate|core/replication|core/storage_bpr|fault/matrix-smoke-[12]|maint/standby|table/load_workers|table/replica_mixed)|plan-gate(-table)?|corpus|difftest-col(-tbl|-selftest)?|isa-baseline|tools-build|simd-level'
+COMPAT_NON_SQL='isolation-[0-9]+|isolation-emulated|tap-(bm25/crash|bm25/parallel_crash|bm25/standby|bm25/wal_minimal|col/f2/minimal_wal|col/f2/wal|compat/v51_full|compat/dump_restore_tablespace|table/basic|table/logical)|tap-shell-(bm25/index/build_crash|bm25/store/crash|bm25/store/replica|col/crash_matrix|col/dict/shared_shm|col/f2/pg_upgrade|col/index_crash|col/index_replica|compat/pg_upgrade/basic|core/leakcheck_gate|core/replication|core/storage_bpr|fault/matrix-smoke-[12]|maint/standby|table/load_workers|table/replica_mixed)|plan-gate(-table)?|corpus|difftest-col(-tbl|-selftest)?|isa-baseline|tools-build|simd-level'
 COMPAT_JOBS="^(installcheck-|($COMPAT_NON_SQL)\$)"
-# the entry of PostgreSQL 19 runs all of it; 17 has no pg_upgrade job (it upgrades from the major before 18), and AArch64 no mixed-version replication job, which builds the older release it replicates
+# the entry of PostgreSQL 19 runs all of it; 17 has no pg_upgrade jobs (they upgrade from the major before 18), and AArch64 no mixed-version replication job, which builds the older release it replicates
 # from: only the PostgreSQL 18 x86 entry reads the history of the release tags
-COMPAT_JOBS_17=${COMPAT_JOBS/compat\/pg_upgrade\/basic|/} COMPAT_JOBS_ARM=${COMPAT_JOBS_17/|table\/replica_mixed)/)}
+COMPAT_JOBS_17=${COMPAT_JOBS/compat\/pg_upgrade\/basic|/} COMPAT_JOBS_17=${COMPAT_JOBS_17/col\/f2\/pg_upgrade|/} COMPAT_JOBS_ARM=${COMPAT_JOBS_17/|table\/replica_mixed)/)}
 COMPAT_PUSH_PREFIXES='core/.*|bm25/.*|table/f2/.*|col/f2/.*|agg/plan/.*|agg/par/.*|col/codec/.*'
 # compat_push_sql: ERE over SQL test names (without installcheck-) kept by push-mode compatibility shards
 compat_push_sql() {
