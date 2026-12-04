@@ -55,7 +55,8 @@ typedef struct DelRun
 	bool		done;
 } DelRun;
 
-/* The records of a run: one for a delete, the adjacent pair of the old address and its successor for an update (nrecs of them); the top xid ends them at the commit, each its own while the transaction runs */
+/* The records of a run: one for a delete, the adjacent pair of the old address and its successor for an update (nrecs of them); the top xid ends them at the commit, each its own while the transaction runs.
+ * A withdrawn speculative insertion keeps FrozenTransactionId: it was never there for any snapshot */
 static SiftPendDelRec *
 run_recs(const SiftStageDel *dels, const DelRun *r, int *nrecs, bool at_end)
 {
@@ -67,7 +68,7 @@ run_recs(const SiftStageDel *dels, const DelRun *r, int *nrecs, bool at_end)
 	{
 		const SiftStageDel *d = &dels[i];
 
-		recs[n++] = (SiftPendDelRec) {.tid = d->tid | (d->is_update ? SIFT_PD_TID_UPDATED : 0),.xmax = at_end ? top : d->xmax,.cmax = d->cmax};
+		recs[n++] = (SiftPendDelRec) {.tid = d->tid | (d->is_update ? SIFT_PD_TID_UPDATED : 0),.xmax = at_end && TransactionIdIsNormal(d->xmax) ? top : d->xmax,.cmax = d->cmax};
 		if (d->is_update)
 			recs[n++] = (SiftPendDelRec) {.tid = d->succ_tid | SIFT_PD_TID_SUCC,.xmax = InvalidTransactionId,.cmax = 0};
 	}

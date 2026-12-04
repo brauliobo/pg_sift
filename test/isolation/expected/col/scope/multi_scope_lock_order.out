@@ -1,0 +1,25 @@
+Parsed test spec with 3 sessions
+
+starting permutation: s3hold s1pq s2qp s3go s3n
+step s3hold: SELECT pg_advisory_lock(82020);
+pg_advisory_lock
+----------------
+                
+(1 row)
+
+step s1pq: CREATE INDEX iso_lo_f1_col ON iso_lo_f1 USING sift_col (id, a, b) WITH (scope = 'ga: a -> iso_lo_p(a, g); gb: b -> iso_lo_q(b, g)'); <waiting ...>
+step s2qp: CREATE INDEX iso_lo_f2_col ON iso_lo_f2 USING sift_col (id, a, b) WITH (scope = 'gb: b -> iso_lo_q(b, g); ga: a -> iso_lo_p(a, g)'); <waiting ...>
+step s3go: SELECT pg_advisory_unlock(82020);
+pg_advisory_unlock
+------------------
+t                 
+(1 row)
+
+step s1pq: <... completed>
+step s2qp: <... completed>
+step s3n: SELECT count(*) AS journals FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE i.indrelid IN ('iso_lo_p'::regclass, 'iso_lo_q'::regclass) AND c.relname LIKE '%sift_journal%';
+journals
+--------
+       2
+(1 row)
+

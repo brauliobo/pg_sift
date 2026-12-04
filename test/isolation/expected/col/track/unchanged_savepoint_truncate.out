@@ -1,0 +1,31 @@
+Parsed test spec with 1 sessions
+
+starting permutation: s1b s1dup s1rb s1trunc s1upd s1c s1q
+step s1b: BEGIN; SAVEPOINT a;
+step s1dup: UPDATE iso_us SET u = 2 WHERE id = 1;
+ERROR:  duplicate key value violates unique constraint "iso_us_u"
+step s1rb: ROLLBACK TO SAVEPOINT a;
+step s1trunc: TRUNCATE iso_us; INSERT INTO iso_us VALUES (1, 1, 10), (2, 2, 20); REINDEX INDEX iso_us_col;
+step s1upd: UPDATE iso_us SET k = 99 WHERE id = 1;
+step s1c: COMMIT;
+step s1q: SELECT iso_us_q('heap') AS heap, iso_us_q('index') AS index;
+heap     |index    
+---------+---------
+1=99 2=20|1=99 2=20
+(1 row)
+
+
+starting permutation: s1b s1dup s1rb s1trunc s1upd s1q s1c
+step s1b: BEGIN; SAVEPOINT a;
+step s1dup: UPDATE iso_us SET u = 2 WHERE id = 1;
+ERROR:  duplicate key value violates unique constraint "iso_us_u"
+step s1rb: ROLLBACK TO SAVEPOINT a;
+step s1trunc: TRUNCATE iso_us; INSERT INTO iso_us VALUES (1, 1, 10), (2, 2, 20); REINDEX INDEX iso_us_col;
+step s1upd: UPDATE iso_us SET k = 99 WHERE id = 1;
+step s1q: SELECT iso_us_q('heap') AS heap, iso_us_q('index') AS index;
+heap     |index    
+---------+---------
+1=99 2=20|1=99 2=20
+(1 row)
+
+step s1c: COMMIT;

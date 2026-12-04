@@ -219,6 +219,7 @@ sift_f2s_gone_cache_put(const SiftF2ScopeParts *p, int64 key, SiftScopeSpan span
 		old = MemoryContextSwitchTo(cx);
 		copy = palloc(sizeof(*copy));
 		sift_scube_copy(copy, cube);
+		copy->shape.bin_cut = NULL;
 		MemoryContextSwitchTo(old);
 	}
 	e = hash_search(c->cubes, &gk, HASH_ENTER, NULL);

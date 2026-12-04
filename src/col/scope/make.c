@@ -18,6 +18,7 @@
 #include "catalog/pg_description.h"
 #include "commands/comment.h"
 #include "commands/defrem.h"
+#include "common/int.h"
 #include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "parser/parse_node.h"
@@ -175,6 +176,9 @@ sift_scope_journal_make(const SiftScopeSpec *s, Relation rel, int hop, AttrNumbe
 						errhint("The owner of the table makes it: %s.", journal_statement(rel, mname, kname, false))));
 	sift_col_drain_writers(relid, ShareRowExclusiveLock);
 	LockRelationOid(relid, ShareRowExclusiveLock);
+#ifdef SIFT_TESTING
+	sift_test_phase_wait(SIFT_COL_GATE_JOURNAL_LOCK);
+#endif
 	journal = sift_scope_hop_journal(rel, hop, hop == 2 ? key : member, hop == 2 ? member : key, btree);
 	if (OidIsValid(journal))
 		return journal;
@@ -303,9 +307,21 @@ journal_phase_context(void *arg)
 	const JournalPhase *p = arg;
 
 	if (OidIsValid(p->journal))
-		errcontext("scope journal \"%s\": %s", sift_errctx_name(p->journal), p->what);
+	{
+		char	   *name = sift_errctx_name(p->journal);
+
+		errcontext("scope journal \"%s\": %s", name, p->what);
+		pfree(name);
+	}
 	else
 		errcontext("scope journals: %s", p->what);
+}
+
+/* The journals are validated in the order of the OIDs of their relations, each locked ShareUpdateExclusive to the end: two builds whose scopes name them in other orders do not deadlock */
+static int
+journal_table_cmp(const ListCell *a, const ListCell *b)
+{
+	return pg_cmp_u32(IndexGetRelation(lfirst_oid(a), false), IndexGetRelation(lfirst_oid(b), false));
 }
 
 /*
@@ -328,6 +344,7 @@ sift_scope_journals_validate(void)
 
 	if (pending == NIL)
 		return;
+	list_sort(pending, journal_table_cmp);
 	error_context_stack = &cb;
 	foreach_oid(journal, pending)
 	{

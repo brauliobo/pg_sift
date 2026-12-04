@@ -23,6 +23,7 @@
 
 #include "col/f1/am.h"
 #include "col/f1/conn/conn.h"
+#include "col/track_hear.h"
 #include "core/cachebudget.h"
 #include "core/compat.h"
 #include "core/dispatch.h"
@@ -170,7 +171,7 @@ sift_col_row_key_check(Relation index)
 
 	if (!sift_col_row_key_on(index))
 		return;
-	heap = table_open(index->rd_index->indrelid, AccessShareLock);
+	heap = sift_col_open_heap_briefly(index, AccessShareLock, "check its track_changes column");
 	check_column(heap, index, pstrdup(sift_col_options_row_key(index)), false);
 	table_close(heap, NoLock);
 }

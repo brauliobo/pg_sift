@@ -57,6 +57,8 @@ col/merge_keys	0.7	quiet
 col/proj_concurrent_dml	0.6
 col/refresh	0.5
 col/reindex_readers	0.1
+col/scope/alter_deadlock	0.2
+col/scope/multi_scope_lock_order	0.1
 col/scope/par_edits	0.7
 col/scope/read_directory	0.1
 col/scope/twohop_snapshot	0.1
@@ -67,6 +69,8 @@ col/track/alter_deadlock	0.2
 col/track/convert_drop	0.1
 col/track/drop_lock	0.1
 col/track/own_baseline	0.4
+col/track/rowkey_alter_deadlock	0.2
+col/track/unchanged_savepoint_truncate	0.1
 col/unique_concurrent	0.2
 col/unique_shm	2.7
 col/unique_shm_sweep	1.0	quiet
@@ -105,7 +109,9 @@ table/f2/prepare_failed_shared	0.1	quiet
 table/f2/prepared_overflow_reap	2.0	quiet
 table/f2/key_change_col_delta	0.1
 table/f2/key_share_cic	0.1
+table/f2/speculative_abort_2pc_ssi	0.1
 table/f2/speculative_ssi	0.0
+table/f2/ssi_col_delta_attnum_bloom	0.6
 table/f2/ssi_col_delta_maps	0.4
 table/f2/ssi_delvec	0.1
 table/f2/ssi_pk_skew	0.2

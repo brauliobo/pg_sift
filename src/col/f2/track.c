@@ -288,16 +288,24 @@ read_key(TrackTarget *t, Relation index, HeapTuple old, const ItemPointerData *t
 
 typedef struct UnchangedKey
 {
-	Oid			index;
+	RelFileLocator index;		/* the files, not the oid: TRUNCATE and REINDEX give the index new ones, and the addresses of the table start over */
 	ItemPointerData tid;
 } UnchangedKey;
 
+/* What aminsert said, and when: the trigger of the same command reads it; a note of an older command or of a subtransaction that rolled back is not about the row the address holds now */
+typedef struct UnchangedNote
+{
+	UnchangedKey key;
+	SubTransactionId subid;
+	CommandId	cid;
+} UnchangedNote;
+
 /* The key is hashed as bytes: its padding is zero */
 static void
-unchanged_key(UnchangedKey *key, Oid index, const ItemPointerData *tid)
+unchanged_key(UnchangedKey *key, Relation index, const ItemPointerData *tid)
 {
 	memset(key, 0, sizeof(*key));
-	key->index = index;
+	key->index = index->rd_locator;
 	key->tid = *tid;
 }
 
@@ -306,44 +314,73 @@ unchanged_key(UnchangedKey *key, Oid index, const ItemPointerData *tid)
 static HTAB *unchanged = NULL;
 static bool unchanged_ended_registered = false;
 
-/* The table lives in the transaction's memory: the pointer is forgotten with it */
+/* The table lives in the transaction's memory: the pointer is forgotten with it (PREPARE too) */
 static void
 unchanged_ended(XactEvent event pg_attribute_unused(), void *arg pg_attribute_unused())
 {
 	unchanged = NULL;
 }
 
+/* A subtransaction that rolls back takes its notes and those of the subtransactions it began, which have the later ids, with it */
+static void
+unchanged_sub_ended(SubXactEvent event, SubTransactionId sub, SubTransactionId parent pg_attribute_unused(), void *arg pg_attribute_unused())
+{
+	HASH_SEQ_STATUS seq;
+	UnchangedNote *n;
+
+	if (event != SUBXACT_EVENT_ABORT_SUB || unchanged == NULL)
+		return;
+	hash_seq_init(&seq, unchanged);
+	while ((n = hash_seq_search(&seq)) != NULL)
+		if (n->subid >= sub)
+			(void) hash_search(unchanged, &n->key, HASH_REMOVE, NULL);
+}
+
 void
 sift_f2_track_note_unchanged(Relation index, ItemPointer new_tid)
 {
 	UnchangedKey key;
+	UnchangedNote *n;
 
 	if (!sift_col_track_on(index))
 		return;
 	sift_xact_touch();
-	unchanged_key(&key, RelationGetRelid(index), new_tid);
+	unchanged_key(&key, index, new_tid);
 	if (unchanged == NULL)
 	{
-		HASHCTL		hc = {.keysize = sizeof(UnchangedKey),.entrysize = sizeof(UnchangedKey),.hcxt = TopTransactionContext};
+		HASHCTL		hc = {.keysize = sizeof(UnchangedKey),.entrysize = sizeof(UnchangedNote),.hcxt = TopTransactionContext};
 
 		if (!unchanged_ended_registered)
 		{
 			sift_xact_callback(unchanged_ended, NULL);
+			sift_subxact_callback(unchanged_sub_ended, NULL);
 			unchanged_ended_registered = true;
 		}
 		unchanged = hash_create("sift_col indexUnchanged notes", 64, &hc, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	}
-	if (hash_get_num_entries(unchanged) < (long) work_mem * UNCHANGED_NOTES_PER_KB)
-		(void) hash_search(unchanged, &key, HASH_ENTER, NULL);
+	if (hash_get_num_entries(unchanged) >= (long) work_mem * UNCHANGED_NOTES_PER_KB)
+		return;
+	n = hash_search(unchanged, &key, HASH_ENTER, NULL);
+	n->subid = GetCurrentSubTransactionId();
+	n->cid = GetCurrentCommandId(false);
 }
 
 static bool
-unchanged_take(Oid index, const ItemPointerData *new_tid)
+unchanged_take(Relation index, const ItemPointerData *new_tid)
 {
 	UnchangedKey key;
+	UnchangedNote note;
+	UnchangedNote *n;
 
+	if (unchanged == NULL)
+		return false;
 	unchanged_key(&key, index, new_tid);
-	return unchanged != NULL && hash_search(unchanged, &key, HASH_REMOVE, NULL) != NULL;
+	n = hash_search(unchanged, &key, HASH_FIND, NULL);
+	if (n == NULL)
+		return false;
+	note = *n;
+	(void) hash_search(unchanged, &key, HASH_REMOVE, NULL);
+	return note.cid == GetCurrentCommandId(false);
 }
 
 /* An UPDATE whose index entry stays and only changes its address and a few leaves is a record of the column delta chain (col/f2/col_delta/idx.h), not a tombstone and a new entry */
@@ -352,7 +389,7 @@ staged_as_delta(TrackTarget *t, MemoryContext diff_cx, Relation index, TriggerDa
 {
 	SiftF2DiffEnv env = {.heap = td->tg_relation,.index = index,.f = sift_f2_rel(index),.direct = t->plain,.info = t->info,.estate = t->estate,.slot = t->slot,.pred = t->pred,
 		.cx = diff_cx};
-	bool		staged = sift_cdi_stage_update(&env, t->stage, td->tg_trigtuple, td->tg_newtuple, sift_f2_tid(tid), unchanged_take(t->index, &td->tg_newtuple->t_self));
+	bool		staged = sift_cdi_stage_update(&env, t->stage, td->tg_trigtuple, td->tg_newtuple, sift_f2_tid(tid), unchanged_take(index, &td->tg_newtuple->t_self));
 
 	if (t->slot != NULL)
 		ExecClearTuple(t->slot);

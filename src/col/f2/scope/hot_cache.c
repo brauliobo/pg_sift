@@ -899,6 +899,7 @@ sift_scope_live_cube_put(const SiftLiveCubeKey *key, Snapshot snap, bool settled
 		old = MemoryContextSwitchTo(cx);
 		c = palloc(sizeof(*c));
 		sift_scube_copy(c, cube);
+		c->shape.bin_cut = NULL;
 		MemoryContextSwitchTo(old);
 	}
 	sift_cache_adopt(cx);

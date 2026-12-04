@@ -355,7 +355,7 @@ cuts_apart(const SiftPreaggCubeDesc *cd)
 {
 	const double mid = sift_pag_bin_mid(cd->bin_cut);
 
-	return cd->meas_kind[cd->bin_meas - 1] != SIFT_PMEAS_F8 || (cd->bin_cut[0] < mid && mid < cd->bin_cut[1]);
+	return cd->meas_kind[cd->bin_meas - 1] < SIFT_PMEAS_F4 || (cd->bin_cut[0] < mid && mid < cd->bin_cut[1]);
 }
 
 /* The element column bind_dims left to the bins, when the cube counts its values in bins that the FILTER clauses and the aggregates that read it can be answered from */
@@ -368,7 +368,7 @@ bind_bins(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 	for (int c = 0; c < m->u->nel; c++)
 		if (((m->dims >> c) & 1) && pb->cdim[c] < 0)
 		{
-			const SiftVecType want = cd->bin_meas != 0 && cd->meas_kind[cd->bin_meas - 1] == SIFT_PMEAS_F8 ? SVEC_F64 : SVEC_I64;
+			const SiftVecType want = cd->bin_meas != 0 && cd->meas_kind[cd->bin_meas - 1] >= SIFT_PMEAS_F4 ? SVEC_F64 : SVEC_I64;
 
 			if (pb->bcol >= 0 || cd->bin_meas == 0 || cd->meas_leaf[cd->bin_meas - 1] != sift_f2_offer_leaf(o, m->spec->ext->elem.col_leaf[c]) || m->ev[c].type != want)
 				return false;

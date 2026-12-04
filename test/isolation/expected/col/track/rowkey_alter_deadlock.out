@@ -1,0 +1,10 @@
+Parsed test spec with 2 sessions
+
+starting permutation: s2lock s1b s1set s2idx s1r s2c
+step s2lock: BEGIN; LOCK TABLE iso_rk IN ACCESS EXCLUSIVE MODE;
+step s1b: BEGIN;
+step s1set: ALTER INDEX iso_rk_idx SET (track_changes = 'id');
+ERROR:  could not lock the table of index "iso_rk_idx" to check its track_changes column
+step s2idx: ALTER INDEX iso_rk_idx RESET (track_changes);
+step s1r: ROLLBACK;
+step s2c: COMMIT;
