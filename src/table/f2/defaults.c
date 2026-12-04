@@ -112,6 +112,15 @@ sift_tbl_f2_part_defaults(Relation rel, const SiftPart *part)
 	return d;
 }
 
+/* The bytes are one whole plain varlena, its header telling their length: what a part keeps of the numeric an exception holds */
+static bool
+plain_varlena(const char *s, uint32 len)
+{
+	if (s == NULL || len < VARHDRSZ_SHORT || (!VARATT_IS_1B(s) && len < VARHDRSZ))
+		return false;
+	return !VARATT_IS_EXTERNAL(s) && !VARATT_IS_COMPRESSED(s) && VARSIZE_ANY(s) == len;
+}
+
 /* A part written before its numeric(p,s) column was widened in place keeps the default as the scaled integer of the old scale, or as the numeric its exception keeps (NaN, an infinity):
  * it is the numeric the catalog has now */
 static void
@@ -125,13 +134,15 @@ widen_defaults(Relation rel, const SiftF2Store *store, const SiftF2ColMap *m, Si
 		Datum		num;
 
 		if (e->isnull || leaf < 0 || m->phys_col[leaf] < 0 || m->phys_kind[leaf] != SIFT_CELL_INT || store->kinds[leaf] != SIFT_CELL_STR ||
-			(e->kind != SIFT_DEFAULT_INT && (e->kind != SIFT_DEFAULT_STR || e->slen < VARHDRSZ_SHORT)))
+			(e->kind != SIFT_DEFAULT_INT && (e->kind != SIFT_DEFAULT_STR || !plain_varlena((const char *) e->s, e->slen))))
 			continue;
 		num = e->kind == SIFT_DEFAULT_INT ? sift_f2_num64_datum(e->i, m->old_scale[leaf]) : sift_f2_num64_exception_datum((const char *) e->s, e->slen, CurrentMemoryContext);
 		sift_f2_cell_of_datum(store, TupleDescAttr(RelationGetDescr(rel), e->attnum - 1), num, CurrentMemoryContext, false, &cell);
 		if (e->s != NULL)
 			pfree((void *) e->s);
 		*e = (SiftDefaultVal) {.attnum = e->attnum,.kind = SIFT_DEFAULT_STR,.s = memcpy(palloc(Max(cell.slen, 1)), cell.s, cell.slen),.slen = cell.slen};
+		if (cell.s != DatumGetPointer(num))
+			pfree((void *) cell.s);
 		pfree(DatumGetPointer(num));
 	}
 }

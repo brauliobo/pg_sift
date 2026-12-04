@@ -43,5 +43,12 @@ BEGIN
 END $$;
 SELECT sp_plan('SELECT k, v FROM sp WHERE g = 0 ORDER BY k LIMIT 5');
 SELECT k, v FROM sp WHERE g = 0 ORDER BY k LIMIT 5;
+-- A prepared statement plans the partial projection under the snapshot of the transaction when none is active: a generic plan reads the same rows.
+SET plan_cache_mode = force_generic_plan;
+PREPARE sp_q(int) AS SELECT k, v FROM sp WHERE g = 0 AND k > $1 ORDER BY k LIMIT 3;
+EXECUTE sp_q(0);
+EXECUTE sp_q(500);
+DEALLOCATE sp_q;
+RESET plan_cache_mode;
 DROP FUNCTION sp_plan(text);
 DROP TABLE sp;

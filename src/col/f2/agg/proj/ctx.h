@@ -45,8 +45,9 @@ extern SiftAggProjChoice sift_agg_proj_ctx_choose(const SiftAggProjCtx *c, const
 /* The rows and the on-disk bytes the source leaves to the relation: the base parts it does not stand for, the L0 slabs and the stage */
 extern void sift_agg_proj_rest_size(const SiftAggProjCtx *c, const SiftAggProjSource *s, double *rows, double *bytes);
 
-/* Planner: the rows a scan by the sort projection of the name reads from the relation, by the manifest as it is now; all when the projection stands for no part */
-extern double sift_agg_proj_plan_rest_rows(const SiftAggProjHost *h, const char *name, double all);
+/* Planner: the rows a scan by the sort projection of the name reads from the relation, by the manifest as it is now under the snapshot of the statement (h.snap is set here: a PREPARE
+ * plans with no active snapshot); all when the projection stands for no part */
+extern double sift_agg_proj_plan_rest_rows(SiftAggProjHost h, const char *name, double all);
 
 /* The projection part a link names; the part must be there */
 extern const SiftPartDesc *sift_agg_proj_part_of(const SiftAggProjSource *s, uint64 gen);
