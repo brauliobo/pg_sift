@@ -1,7 +1,6 @@
 #include "postgres.h"
 
 #include "catalog/pg_collation_d.h"
-#include "catalog/pg_type_d.h"
 #include "utils/typcache.h"
 
 #include "col/f2/agg/scope/int.h"
@@ -36,11 +35,7 @@ sift_scope_merge_begin(const ScopeSpec *spec)
 		const SiftAggCall *agg = &spec->agg[i];
 
 		if (agg->kind != SAGG_COUNT_STAR)
-		{
 			merge->shape.nmeas = Max(merge->shape.nmeas, agg->arg.attno + 1);
-			if (agg->arg.typid == FLOAT8OID)
-				merge->shape.float_meas |= UINT32_C(1) << agg->arg.attno;
-		}
 	}
 	return merge;
 }
@@ -59,7 +54,13 @@ sift_scope_merge_add(SiftScopeMerge *merge, Datum key, int32 month, const ScopeS
 	row->count = cube->row_count;
 	for (int i = 0; i < spec->naggs; i++)
 		if (spec->agg[i].kind != SAGG_COUNT_STAR)
-			row->leaf[merge->spec->agg[i].arg.attno] = cube->leaf[spec->agg[i].arg.attno];
+		{
+			const SiftScopeLeafAgg *l = &cube->leaf[spec->agg[i].arg.attno];
+
+			row->leaf[merge->spec->agg[i].arg.attno] = *l;
+			if (l->zflags & SIFT_SLA_FLOAT)
+				merge->shape.float_meas |= UINT32_C(1) << merge->spec->agg[i].arg.attno;
+		}
 	merge->rows = lappend(merge->rows, row);
 }
 

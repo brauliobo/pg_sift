@@ -528,7 +528,7 @@ timed_head(void *arg, uint32 gidx, SiftScopeGranHead *h)
 	SiftF2ScopeSlot *s = sift_f2s_slot_of(p, gidx, &g);
 	const SiftZone z = sift_f2s_slot_zone(p, s, p->sc->time_leaf, g);
 
-	h->time = (SiftScopeZone) {.min = z.min * p->sc->time_unit,.max = z.max * p->sc->time_unit,.has_min_max = !(z.flags & SIFT_ZONE_NONE)};
+	h->time = (SiftScopeZone) {.min = sift_scope_scale_time(z.min, p->sc->time_unit),.max = sift_scope_scale_time(z.max, p->sc->time_unit),.has_min_max = !(z.flags & SIFT_ZONE_NONE)};
 	member_head(arg, gidx, h);
 }
 

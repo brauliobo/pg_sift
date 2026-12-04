@@ -174,7 +174,7 @@ row_in_span(const SiftF2ScopeParts *p, const SiftScopeSpan *span, const SiftRowB
 {
 	const int	tl = p->sc->time_leaf;
 
-	return span->all || tl < 0 || (!rb->isnull[tl][r] && sift_scope_span_has(span, rb->i[tl][r] * p->sc->time_unit, false));
+	return span->all || tl < 0 || (!rb->isnull[tl][r] && sift_scope_span_has(span, sift_scope_scale_time(rb->i[tl][r], p->sc->time_unit), false));
 }
 
 static inline bool
@@ -289,7 +289,7 @@ cache_slab_entry(SiftF2ScopeParts *p, const SiftPartitionEntry *e, const SiftPen
 			val.raw_row[n] = (uint32) r;
 			if (val.has_time)
 			{
-				const int64 t = rb->i[sc->time_leaf][r] * sc->time_unit;
+				const int64 t = sift_scope_scale_time(rb->i[sc->time_leaf][r], sc->time_unit);
 				const uint8 tn = rb->isnull[sc->time_leaf][r];
 
 				val.time[n] = t;
@@ -307,7 +307,7 @@ cache_slab_entry(SiftF2ScopeParts *p, const SiftPartitionEntry *e, const SiftPen
 			{
 				const int	rl = sc->ring_leaf[q - 1];
 
-				val.ring[q - 1][n] = rb->i[rl][r] * sc->ring_unit[q - 1];
+				val.ring[q - 1][n] = sift_scope_scale_time(rb->i[rl][r], sc->ring_unit[q - 1]);
 				val.ring_null[q - 1][n] = rb->isnull[rl][r];
 			}
 			for (int d = 0; d < sc->shape.ndims; d++)

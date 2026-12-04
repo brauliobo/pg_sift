@@ -192,7 +192,7 @@ slab_row_in_span(const SiftF2ScopeParts *p, const SiftRowBuf *rb, int r)
 	const int	tl = p->sc->time_leaf;
 
 	return p->added_span.all || tl < 0 ||
-		(!rb->isnull[tl][r] && sift_scope_span_has(&p->added_span, rb->i[tl][r] * p->sc->time_unit, false));
+		(!rb->isnull[tl][r] && sift_scope_span_has(&p->added_span, sift_scope_scale_time(rb->i[tl][r], p->sc->time_unit), false));
 }
 
 void
@@ -221,7 +221,7 @@ sift_f2s_added_slab_rows(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, const
 			a->tid[k] = rb->tid[r];
 		if (a->time != NULL)
 		{
-			a->time[k] = rb->i[sc->time_leaf][r] * sc->time_unit;
+			a->time[k] = sift_scope_scale_time(rb->i[sc->time_leaf][r], sc->time_unit);
 			a->time_null[k] = rb->isnull[sc->time_leaf][r];
 		}
 		if (a->want_rings)
@@ -230,7 +230,7 @@ sift_f2s_added_slab_rows(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, const
 				{
 					const int	rl = sc->ring_leaf[q - 1];
 
-					a->ring[q - 1][k] = rb->i[rl][r] * sc->ring_unit[q - 1];
+					a->ring[q - 1][k] = sift_scope_scale_time(rb->i[rl][r], sc->ring_unit[q - 1]);
 					a->ring_null[q - 1][k] = rb->isnull[rl][r];
 				}
 		for (int d = 0; d < sc->shape.ndims; d++)
@@ -577,13 +577,10 @@ entry_meets_span(const SiftF2ScopeParts *p, const SiftF2Rel *f, const SiftPartit
 
 		if (f->spec.time_cols[i] - 1 == p->sc->time_leaf && (e->flags & flag))
 		{
-			const int64 u = p->sc->time_unit,
-						lo = PG_INT64_MIN / u,
-						hi = PG_INT64_MAX / u;
+			const int64 u = p->sc->time_unit;
 
-			if (e->time_max[i] < e->time_min[i] ||
-				(e->time_max[i] >= lo && e->time_max[i] <= hi && e->time_max[i] * u < p->added_span.lo) ||
-				(e->time_min[i] >= lo && e->time_min[i] <= hi && e->time_min[i] * u >= p->added_span.hi))
+			if (e->time_max[i] < e->time_min[i] || sift_scope_scale_time(e->time_max[i], u) < p->added_span.lo ||
+				sift_scope_scale_time(e->time_min[i], u) >= p->added_span.hi)
 				return false;
 		}
 	}
@@ -856,7 +853,7 @@ granule_in_added_span(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g)
 	if (p->added_span.all || p->sc->time_leaf < 0)
 		return true;
 	z = sift_f2s_slot_zone(p, s, p->sc->time_leaf, g);
-	return !(z.flags & SIFT_ZONE_NONE) && z.max * p->sc->time_unit >= p->added_span.lo && z.min * p->sc->time_unit < p->added_span.hi;
+	return !(z.flags & SIFT_ZONE_NONE) && sift_scope_scale_time(z.max, p->sc->time_unit) >= p->added_span.lo && sift_scope_scale_time(z.min, p->sc->time_unit) < p->added_span.hi;
 }
 
 static bool

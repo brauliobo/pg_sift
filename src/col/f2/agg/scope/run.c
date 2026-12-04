@@ -197,16 +197,6 @@ key_datum(const ScopeState *st, int64 key)
 	return sift_scope_key_datum(st->spec->key_type, st->km, key);
 }
 
-static Datum
-month_datum(const ScopeState *st, int32 bucket)
-{
-	const int64 start = st->time_grain == SCOPE_GRAIN_YEAR ? sift_scope_year_start(bucket) :
-						st->time_grain == SCOPE_GRAIN_DAY ? sift_scope_day_start(bucket) :
-						sift_scope_month_start(bucket);
-
-	return st->spec->month_type == DATEOID ? DateADTGetDatum((DateADT) (start / USECS_PER_DAY)) : TimestampTzGetDatum(start);
-}
-
 static void
 push_row(void *arg, Datum *v, bool *n)
 {
@@ -299,7 +289,7 @@ emit_row(void *arg, Datum key, int32 month, const SiftScopeCubeAcc *c)
 	{
 		if (sp->col[i] >= 0 && sp->agg[sp->col[i]].fclause > 0 && !(c->leaf[sp->agg[sp->col[i]].arg.attno].zflags & SIFT_SLA_BINS))
 			st->inexact = true;
-		v[i] = sp->col[i] == SCOPE_COL_KEY ? key : sp->col[i] == SCOPE_COL_MONTH ? month_datum(st, month) : agg_datum(&sp->agg[sp->col[i]], c, &n[i]);
+		v[i] = sp->col[i] == SCOPE_COL_KEY ? key : sp->col[i] == SCOPE_COL_MONTH ? sift_f2_scope_bucket_datum(sp->month_type, st->time_grain, month) : agg_datum(&sp->agg[sp->col[i]], c, &n[i]);
 	}
 	push_row(st, v, n);
 }
@@ -339,16 +329,10 @@ needs_minmax(const ScopeSpec *sp)
 
 #define MONTH_WINDOW_MAX	600
 
-static int64
-safe_month_start(int32 month)
-{
-	return month <= sift_scope_month_of(PG_INT64_MIN) ? PG_INT64_MIN : sift_scope_month_start(month);
-}
-
 static bool
 month_whole(const SiftScopeMonthWindow *w, int32 month)
 {
-	const int64 start = safe_month_start(month);
+	const int64 start = sift_scope_month_start(month);
 	const int64 end = sift_scope_month_end(month);
 
 	return w->lo <= start && (w->hi_max || (end < PG_INT64_MAX && end <= w->hi));
@@ -380,7 +364,7 @@ window_month_cube(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, 
 			st->inexact = true;
 			return false;
 		}
-		return sift_f2_scope_window_cube(sc, key, &q, Max(w->lo, safe_month_start(month)), Min(w->hi, end), out);
+		return sift_f2_scope_window_cube(sc, key, &q, Max(w->lo, sift_scope_month_start(month)), Min(w->hi, end), out);
 	}
 	q.month = month;
 	return cube_at(st, sc, root, key, &q, out);
@@ -587,7 +571,7 @@ window_span(const SiftScopeMonthWindow *w)
 	if (w->empty)
 		return (SiftScopeSpan) {0};
 	return (SiftScopeSpan) {.all = !w->has_lo && w->hi_max,
-		.lo = w->has_lo ? safe_month_start(w->first) : PG_INT64_MIN,
+		.lo = w->has_lo ? sift_scope_month_start(w->first) : PG_INT64_MIN,
 		.hi = w->hi_max ? PG_INT64_MAX : sift_scope_month_end(w->last)};
 }
 

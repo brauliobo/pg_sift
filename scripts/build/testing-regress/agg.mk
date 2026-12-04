@@ -173,6 +173,7 @@ TESTING_REGRESS += agg/scope/key_table_choice
 TESTING_REGRESS += agg/scope/live_overlay
 TESTING_REGRESS += agg/scope/low_io_sparse_scan
 TESTING_REGRESS += agg/scope/member_array_limit
+TESTING_REGRESS += agg/scope/member_budget_band
 TESTING_REGRESS += agg/scope/member_router
 TESTING_REGRESS += agg/scope/member_scale_dedup
 TESTING_REGRESS += agg/scope/overlay_cache_need_mask

@@ -406,7 +406,11 @@ typedef struct SiftRefreshJob
 	uint32		npass;
 	const uint64 *retired_gens;
 	uint32		nretired_gens;
+	const int64 *changed;		/* ascending: the members whose pairs the refresh changes */
+	uint32		nchanged;
 } SiftRefreshJob;
+
+extern void sift_refresh_job_changed(SiftRefreshJob *job, const SiftScopeDirty *dirty, uint32 ndirty);
 
 /* join.c: one key of a new object from the nodes of the key in several objects */
 typedef struct SiftJoinSrc
