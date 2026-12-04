@@ -214,7 +214,8 @@ sift_f2_slab_view(Relation rel, SiftF2Store *store, const SiftPlanSnapshot *snap
 		}
 		list = &view->partlists[i];
 		parts = MemoryContextAlloc(mcxt, (list->nparts + 1) * sizeof(SiftPartDesc));
-		memcpy(parts, list->parts, list->nparts * sizeof(SiftPartDesc));
+		for (int p = 0; p < list->nparts; p++)
+			parts[p] = list->parts[p];
 		parts[list->nparts] = d;
 		list->parts = parts;
 		list->nparts++;
