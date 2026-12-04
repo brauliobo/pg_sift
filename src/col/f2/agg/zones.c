@@ -11,6 +11,7 @@
 #include "commands/defrem.h"
 #include "executor/executor.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
 #include "utils/array.h"
 #include "utils/builtins.h"
@@ -310,7 +311,7 @@ eval_const_or_runtime(const SiftAggSpec *spec, const Node *r, Datum *out, bool *
 		*out = ((const Const *) r)->constvalue;
 		return true;
 	}
-	if (ps != NULL && !contain_var_clause((Node *) r) && !contain_volatile_functions((Node *) r))
+	if (ps != NULL && !contain_var_clause((Node *) r) && !contain_volatile_functions((Node *) r) && !contain_subplans((Node *) r))
 	{
 		ExprState  *es = ExecInitExpr((Expr *) r, ps);
 		int16		len;
@@ -586,8 +587,8 @@ json_leaf_value(const SiftColDef *d, int base, Oid vartype, Oid ctype, int strat
 		*out = (SiftColValue) {.v.s = copy,.len = VARSIZE_ANY_EXHDR(t)};
 		return sift_agg_json_text_unambiguous(copy);
 	}
-	if (base == SIFT_AGG_JF8_VATT && (vartype == FLOAT8OID || vartype == FLOAT4OID) && (d->store == SIFT_COLS_F8 || d->store == SIFT_COLS_F4) &&
-		(ctype == FLOAT8OID || ctype == FLOAT4OID))
+	if (base == SIFT_AGG_JF8_VATT && (vartype == FLOAT8OID || (vartype == FLOAT4OID && d->store == SIFT_COLS_F4)) &&
+		(d->store == SIFT_COLS_F8 || d->store == SIFT_COLS_F4) && (ctype == FLOAT8OID || ctype == FLOAT4OID))
 	{
 		key_value(ctype, -1, c, out);
 		return !arr || !isnan(out->v.f);

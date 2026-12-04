@@ -51,10 +51,11 @@ typedef struct SiftScopeKeyArgs
 
 /* The next row of a child the node reads before the summary (the keys, a dimension): in the query's context, where the child keeps what it opens for every rescan */
 extern TupleTableSlot *sift_f2_scope_child_next(PlanState *child);
-/* The keys of the run, sorted, each once, palloc'd: how many */
-extern uint32 sift_f2_scope_key_list(const SiftScopeKeyArgs *a, int64 **keys);
+/* The keys of the run, sorted, each once, palloc'd, and how many; false: the joined relations give more than SIFT_SCOPE_KEY_REL_MAX_KEYS */
+extern bool sift_f2_scope_key_list(const SiftScopeKeyArgs *a, int64 **keys, uint32 *nkeys);
 
 #define SIFT_SCOPE_DIM_JOIN_MAX_KEYS 256
+#define SIFT_SCOPE_KEY_REL_MAX_KEYS 65536
 
 typedef struct SiftScopeDimExec
 {

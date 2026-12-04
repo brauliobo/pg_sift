@@ -22,11 +22,12 @@
 
 #define KEY_EDGES_MAX	8
 
-/* a = b of an equivalence class with no other member; b is NULL when a equals the column of the pairs, pairs_col */
+/* a = b of an equivalence class ec with no other member; b is NULL when a equals the column of the pairs, pairs_col */
 typedef struct KeyEdge
 {
 	const Var  *a;
 	const Var  *b;
+	const EquivalenceClass *ec;
 } KeyEdge;
 
 typedef struct KeySide
@@ -36,6 +37,7 @@ typedef struct KeySide
 	KeyEdge		edge[KEY_EDGES_MAX];
 	const Var  *pairs_col;
 	const Var  *root;			/* the column of the key side equal to pairs_col */
+	const EquivalenceClass *root_ec;
 } KeySide;
 
 static bool
@@ -81,18 +83,21 @@ add_edge(PlannerInfo *root, KeySide *k, const EquivalenceClass *ec, Index pairs)
 		if ((v[n++] = sift_agg_plain_var((const Node *) em->em_expr)) == NULL || !bms_is_empty(v[n - 1]->varnullingrels))
 			return false;
 	}
+	if (!sift_agg_scope_ec_equality(ec, v[0]->vartype))
+		return false;
 	if (v[1]->varno == pairs)
-		k->edge[k->nedges++] = (KeyEdge) {.a = v[0]};
+		k->edge[k->nedges++] = (KeyEdge) {.a = v[0],.ec = ec};
 	else if (v[0]->varno == pairs)
-		k->edge[k->nedges++] = (KeyEdge) {.a = v[1]};
+		k->edge[k->nedges++] = (KeyEdge) {.a = v[1],.ec = ec};
 	else
-		k->edge[k->nedges++] = (KeyEdge) {.a = v[0],.b = v[1]};
+		k->edge[k->nedges++] = (KeyEdge) {.a = v[0],.b = v[1],.ec = ec};
 	if (k->edge[k->nedges - 1].b == NULL)
 	{
 		if (k->pairs_col != NULL)
 			return false;
 		k->pairs_col = v[0]->varno == pairs ? v[0] : v[1];
 		k->root = k->edge[k->nedges - 1].a;
+		k->root_ec = ec;
 	}
 	return bms_is_member(k->edge[k->nedges - 1].a->varno, k->rels) && (k->edge[k->nedges - 1].b == NULL || bms_is_member(k->edge[k->nedges - 1].b->varno, k->rels));
 }
@@ -106,7 +111,7 @@ side_is_tree(PlannerInfo *root, KeySide *k)
 	bool		grew = true;
 
 	if (k->root == NULL || root->simple_rel_array[k->root->varno] == NULL
-		|| !sift_agg_scope_unique_col(root->simple_rel_array[k->root->varno], k->root->varattno))
+		|| !sift_agg_scope_unique_col(root->simple_rel_array[k->root->varno], k->root->varattno, k->root_ec))
 		return false;
 	reached = bms_make_singleton(k->root->varno);
 	for (int e = 0; e < k->nedges; e++)
@@ -127,7 +132,7 @@ side_is_tree(PlannerInfo *root, KeySide *k)
 				continue;
 			}
 			if (root->simple_rel_array[child->varno] == NULL
-				|| !sift_agg_scope_unique_col(root->simple_rel_array[child->varno], child->varattno))
+				|| !sift_agg_scope_unique_col(root->simple_rel_array[child->varno], child->varattno, k->edge[e].ec))
 				return false;
 			reached = bms_add_member(reached, child->varno);
 			used[e] = grew = true;

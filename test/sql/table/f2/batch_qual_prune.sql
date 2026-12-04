@@ -7,6 +7,7 @@ SET sift.async_maintenance = off;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 
+CREATE DOMAIN d_text AS text;
 -- 16 granules of 8,192 rows: granule g holds status s<g>, code c<g>, amounts g * 100 + a fraction and documents of key n = g; the label of a few rows of granule 12 starts with the
 -- Kelvin sign, which lower() folds to k: the part that holds them is read for any lower(label) constant
 CREATE TABLE events (id int, status text, code text COLLATE "C", label text COLLATE "und-x-icu", tlabel text COLLATE "tr-x-icu", amt numeric(12,2), raw numeric, doc jsonb)
@@ -84,7 +85,9 @@ INSERT INTO q VALUES
 	(32, true, '(doc->>''f'')::float8 IN (3.5, 9.5)'),
 	(33, true, '(doc->>''b'')::bool'),
 	(34, false, '(doc->>''n'')::numeric = 3'),
-	(35, false, '(doc->>''d'')::date = date ''2026-01-04''');
+	(35, false, '(doc->>''d'')::date = date ''2026-01-04'''),
+	(36, true, 'status = ANY (''{s5,s9}''::d_text[])'),
+	(37, true, 'status = ''s5''::d_text');
 SELECT n, w, scanned < :full_scan AS pruned, same FROM q, pg_temp.prune(q.w) ORDER BY n;
 -- the clauses pruned where they should, and nothing else did
 SELECT count(*) FILTER (WHERE (scanned < :full_scan) <> prunes) AS unexpected, bool_and(same) AS all_same FROM q, pg_temp.prune(q.w);
@@ -130,4 +133,28 @@ SELECT count(*), sum(id) FROM wide WHERE big = repeat('z', 20000);
 SELECT count(*), sum(id) FROM wide WHERE big IN (repeat(md5('70'), 400), 'short71');
 RESET sift.enable_agg;
 
-DROP TABLE events, heap_events, wide;
+-- a float4 cast of a float8 leaf is the float4 of the document's text, which the leaf widened from no float4 constant decides: 0.1 is no binary32, so every granule is read for it
+CREATE TABLE fdocs (id int, doc jsonb) USING sift_table WITH (autovacuum_enabled = false);
+SELECT sift.table_set_option('fdocs', 'key_order', 'id') IS NOT NULL AS key_order_set;
+SELECT sift.table_set_paths('fdocs', 'doc', 'doc->f float8') IS NOT NULL AS paths_set;
+INSERT INTO fdocs SELECT i, jsonb_build_object('f', (i / 8192) / 10.0) FROM generate_series(0, 32767) i;
+VACUUM (FREEZE, ANALYZE) fdocs;
+CREATE FUNCTION pg_temp.fsame(w text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE a text; b text;
+BEGIN
+	SET LOCAL sift.enable_agg = on;
+	EXECUTE 'SELECT count(*) || '':'' || coalesce(sum(id), 0) FROM fdocs WHERE ' || w INTO a;
+	SET LOCAL sift.enable_agg = off;
+	EXECUTE 'SELECT count(*) || '':'' || coalesce(sum(id), 0) FROM fdocs WHERE ' || w INTO b;
+	RETURN a || CASE WHEN a = b THEN ' same' ELSE ' DIFFERENT ' || b END;
+END $$;
+SELECT w, pg_temp.fsame(w) FROM (VALUES
+	('(doc->>''f'')::float4 = 0.1::float4'),
+	('(doc->>''f'')::float4 = ANY (ARRAY[0.1::float4, 0.2::float4])'),
+	('(doc->>''f'')::float4 < 0.1::float4'),
+	('(doc->>''f'')::float4 >= 0.1::float4'),
+	('(doc->>''f'')::float4 <= 0.3::float4'),
+	('(doc->>''f'')::float8 = 0.1')) x(w);
+
+DROP TABLE events, heap_events, wide, fdocs;
+DROP DOMAIN d_text;

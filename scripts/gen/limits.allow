@@ -299,6 +299,7 @@ SIFT_F2S_DIM_CELL_BUDGET	cumulative cell budget (128) across auto-inferred singl
 SIFT_F2S_CUBE_CELL_BUDGET	cumulative cell budget (320) across auto-inferred dims and rollups per scope cube (col/f2/scope/dims.h): excess rollups fall back to the scan or join, the rows are the same
 SIFT_F2S_AUTO_ROLLUPS_CAP	auto-inferred two-dimension rollup count cap (3) per scope cube (col/f2/scope/dims.h): extra combinations fall back to the scan or join, the rows are the same
 SIFT_SCOPE_DIM_JOIN_MAX_KEYS	maximum small-dimension join keys (256) materialized for scope summary composition (col/f2/agg/scope/int.h): larger dimension sides fall back to the child join plan, the rows are the same
+SIFT_SCOPE_KEY_REL_MAX_KEYS	maximum keys (65536) materialized from the relations joined to a scope key (col/f2/agg/scope/int.h): more fall back to the child join plan, the rows are the same
 SIFT_DV_MAX_EXTENTS	derived from the directory page layout (col/f2/del/delvec_delta.h): covers over 8 GiB of deletion-vector stream blocks, exceeding the 32-bit stream length
 VRUN_MAX_BYTES	internal 256 MiB serialized run size target for keystore runs (col/keystore/run.c): bounds each run below PostgreSQL's 1 GiB StringInfoData limit, splitting larger writes across multiple runs; no key count is refused
 HOT_SUB_SLOTS	sub-chunk hot_cache slot count (1024) in col/f2/scope/hot_cache.c: LRU evicts oldest 64 KiB sub-chunk on fill; does not bound summary size

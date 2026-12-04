@@ -144,14 +144,17 @@ scope_begin(CustomScanState *node, EState *estate, int eflags)
 		st->scan_spec = sift_agg_spec_unpack(lsecond(cs->custom_private), estate->es_param_list_info);
 }
 
-static void
+static bool
 key_list(ScopeState *st, int64 **keys, uint32 *nkeys)
 {
 	const ScopeSpec *sp = st->spec;
 	const SiftScopeKeyArgs a = {.key = st->key,.key_type = st->key_type,.array = sp->key_array,.km = st->km,.ec = st->css.ss.ps.ps_ExprContext,
 	.rel = sp->key_rel ? list_nth(st->css.custom_ps, 1 + sp->ndim_joins) : NULL};
 
-	*nkeys = sift_f2_scope_key_list(&a, keys);
+	if (sift_f2_scope_key_list(&a, keys, nkeys))
+		return true;
+	st->fallback = "the relations joined to the scope key give more keys than the summary is read for";
+	return false;
 }
 
 static Datum
@@ -762,7 +765,8 @@ read_source(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 	SiftF2Scope *sc;
 	bool		ok;
 
-	key_list(st, &keys, &nkeys);
+	if (!key_list(st, &keys, &nkeys))
+		return false;
 	sc = open_summary(st, estate, w, keys, nkeys);
 	if (sc == NULL)
 		return false;
@@ -906,6 +910,8 @@ static void
 scope_reset(ScopeState *st)
 {
 	MemoryContextReset(st->rcx);
+	if (st->km != NULL)
+		sift_keymap_forget(st->km);
 	st->vals = NULL;
 	st->nulls = NULL;
 	st->nrows = st->cap_rows = st->at = 0;

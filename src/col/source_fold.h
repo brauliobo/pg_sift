@@ -44,6 +44,8 @@ extern SiftSrcFold *sift_srcfold_new(const SiftSrcFoldArgs *a, MemoryContext cx)
 extern void sift_srcfold_run(SiftSrcFold *f, SiftSrcOpen open, void *open_arg);
 /* A source the fold keeps open across runs, and one run over it: a parallel participant reopens nothing between its morsels, the caller closes the source */
 extern SiftAggSource *sift_srcfold_open(SiftSrcFold *f, SiftSrcOpen open, void *open_arg);
+/* No fact row joins the star join of the fold: a run reads no source */
+extern bool sift_srcfold_joins_none(const SiftSrcFold *f);
 extern void sift_srcfold_drain(SiftSrcFold *f, SiftAggSource *src);
 /* The group the emit of a parallel morsel folds its batches into: an argument only aggregates with a FILTER take is derived for the rows those FILTERs keep, as when the fold folds into its group */
 extern void sift_srcfold_set_into(SiftSrcFold *f, struct SiftAggGroup *into);

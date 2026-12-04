@@ -12,6 +12,7 @@
 #include "col/f2/slab_view.h"
 #include "col/f2/gbuf/gbuf.h"
 #include "col/f2/l0/slab.h"
+#include "col/f2/part/vis.h"
 #include "col/f2/rowbuf/rowbuf.h"
 #include "core/f2/gate.h"
 #include "core/memtrack.h"
@@ -91,7 +92,7 @@ copy_rows(const SiftRowBuf *rb, const SiftPartSpec *spec, bool (*keep) (const Si
 static bool
 row_seen(const SiftRowBuf *rb, int r, void *arg)
 {
-	return sift_xid_visible_cached(arg, rb->xmin[r], rb->cmin[r], true);
+	return sift_vis_inserted_cached(arg, rb->xmin[r], rb->cmin[r]);
 }
 
 /*

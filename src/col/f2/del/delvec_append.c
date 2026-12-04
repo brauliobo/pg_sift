@@ -118,7 +118,7 @@ append_pages(Relation rel, const SiftPartDesc *d, const SiftDvHeaderData *h, uin
 	Page		head;
 	Buffer		root;
 
-	Assert(last - first < MAX_GENERIC_XLOG_PAGES);
+	Assert((last - first) + 1 + (first > 0) <= MAX_GENERIC_XLOG_PAGES);
 	for (uint32 p = Max(first, 1); p <= last; p++)
 		pages[p - first] = tail_page(rel, &x, d, p);
 	root = sift_blk_read(rel, d->dv_blk, BUFFER_LOCK_EXCLUSIVE);

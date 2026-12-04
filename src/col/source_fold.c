@@ -757,13 +757,19 @@ count_grans(SiftSrcFold *f, SiftAggSource *src)
 	f->seen = g;
 }
 
+bool
+sift_srcfold_joins_none(const SiftSrcFold *f)
+{
+	return f->pipe != NULL && sift_agg_star_joins_none(f->a.star);
+}
+
 void
 sift_srcfold_drain(SiftSrcFold *f, SiftAggSource *src)
 {
 	SiftAggBatch b;
 	SiftErrCtx	ctx;
 
-	if (f->pipe != NULL && sift_agg_star_joins_none(f->a.star))
+	if (sift_srcfold_joins_none(f))
 		return;
 	sift_errctx_push(&ctx, RelationGetRelid(f->a.host));
 	while (src->next(src, &b))
@@ -779,7 +785,7 @@ sift_srcfold_run(SiftSrcFold *f, SiftSrcOpen open, void *open_arg)
 {
 	SiftAggSource *src;
 
-	if (f->pipe != NULL && sift_agg_star_joins_none(f->a.star))
+	if (sift_srcfold_joins_none(f))
 		return;
 	src = sift_srcfold_open(f, open, open_arg);
 	sift_srcfold_drain(f, src);

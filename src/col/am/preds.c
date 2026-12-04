@@ -830,7 +830,7 @@ sift_col_key_preds(const ScanKeyData *keys, int nkeys, ColKeys *k, SiftColPred *
 		else if (key->sk_flags & SK_SEARCHARRAY)
 		{
 			ArrayType  *arr = DatumGetArrayTypeP(key->sk_argument);
-			Oid			elemtype = ARR_ELEMTYPE(arr);
+			Oid			elemtype = getBaseType(ARR_ELEMTYPE(arr));
 			int16		len;
 			bool		byval;
 			char		align;

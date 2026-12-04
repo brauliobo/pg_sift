@@ -40,8 +40,12 @@ extern int	sift_agg_scope_measure_json(ScopePlan *p, const Expr *arg, bool *is_f
 extern bool sift_agg_scope_check_dim_output_usage(PlannerInfo *root, Index relid, RelOptInfo *out, GroupPathExtraData *extra, bool *used_out);
 extern bool sift_agg_scope_compile_dim_join_filter(ScopePlan *p, const Node *filter, int *fclause_out);
 
-/* dim_compose.c; sift_agg_scope_unique_col: a unique, immediate, total index of the column alone, so a join on it keeps a row of the other side at most once */
-extern bool sift_agg_scope_unique_col(const RelOptInfo *rel, AttrNumber att);
+/*
+ * dim_compose.c; sift_agg_scope_ec_equality: the class equates its members by the default btree equality of type under a deterministic collation, the bytes a key map compares;
+ * sift_agg_scope_unique_col: a unique, immediate, total index of the column alone by an operator family of the class, so a join on it keeps a row of the other side at most once
+ */
+extern bool sift_agg_scope_ec_equality(const EquivalenceClass *ec, Oid type);
+extern bool sift_agg_scope_unique_col(const RelOptInfo *rel, AttrNumber att, const EquivalenceClass *ec);
 extern bool sift_agg_scope_compile_dim_filter(ScopePlan *p, const Node *filter, int *fclause_out);
 extern bool sift_agg_scope_compile_dim_out_group(ScopePlan *p, Node *g);
 
