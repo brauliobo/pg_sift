@@ -1,0 +1,222 @@
+name: ci-san
+
+# The sanitizer jobs of ci.yml (`sanitizers`), which block like the others: the unit tests of test/unit under ASan+UBSan and ThreadSanitizer, and with `asan` the ASan+UBSan
+# flavor built once (asan-build) and run on the leak set, the fuzz harnesses and one seed of each differential fuzzer (asan-ubsan) on PostgreSQL 18, one job for each format.
+on:
+  workflow_call:
+    inputs:
+      asan:
+        description: 'Build the ASan+UBSan flavor and run its leak set and fuzzers'
+        type: boolean
+        required: true
+      formats:
+        description: 'The formats of asan-ubsan, a JSON array'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  CCACHE_COMPRESS: 1
+  CCACHE_COMPRESSLEVEL: 6
+  CCACHE_COMPILERCHECK: content
+  CCACHE_MAXSIZE: 500M
+
+jobs:
+  # the unit tests of test/unit (scripts/ci.sh does not run them) under ASan+UBSan, then ThreadSanitizer: the pure-C engine with no backend, about five minutes
+  unit-san:
+    name: Unit tests (ASan+UBSan, TSan)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: ./.github/actions/apt-limits
+
+      - name: PGDG repository
+        timeout-minutes: 5
+        run: scripts/build/pgdg-repo.sh
+
+      # the server binary too: test/common/autostub.sh sizes the server variables a test reaches from its symbols
+      - name: Install PostgreSQL 18 and its headers
+        timeout-minutes: 10
+        run: |
+          scripts/build/apt-install.sh postgresql-18 postgresql-server-dev-18 liblz4-dev libzstd-dev libicu-dev ccache
+          echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
+
+      - name: Cache the compiler
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/ccache
+          key: ccache-unit-san-${{ runner.arch }}-${{ hashFiles('src/**', 'test/unit/**', 'test/common/**') }}
+          restore-keys: ccache-unit-san-${{ runner.arch }}-
+
+      - name: Unit tests under ASan+UBSan
+        run: make -C test/unit -j"$(nproc)" OUT="$RUNNER_TEMP/unit" run-asan
+
+      # vm.mmap_rnd_bits: the runner's address randomization is too wide for TSan's shadow memory
+      - name: Unit tests under ThreadSanitizer
+        run: |
+          sudo sysctl -w vm.mmap_rnd_bits=28
+          make -C test/unit -j"$(nproc)" OUT="$RUNNER_TEMP/unit" run-tsan
+
+  # the ASan+UBSan flavor of the library (scripts/ci/build.sh), built once for the formats of `asan-ubsan`
+  asan-build:
+    name: ASan+UBSan build (PostgreSQL 18)
+    if: ${{ inputs.asan }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: ./.github/actions/apt-limits
+
+      - id: day
+        run: |
+          echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+          echo "APT_ARCHIVES=$HOME/apt-debs" >> "$GITHUB_ENV"
+
+      - name: Cache the apt packages
+        uses: actions/cache@v5
+        with:
+          path: ~/apt-debs
+          key: apt-pg18-${{ runner.os }}-${{ runner.arch }}-${{ steps.day.outputs.day }}
+          restore-keys: |
+            apt-pg18-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: PGDG repository
+        timeout-minutes: 5
+        run: scripts/build/pgdg-repo.sh
+
+      - name: Install PostgreSQL 18
+        timeout-minutes: 10
+        run: |
+          scripts/build/apt-install.sh postgresql-18 postgresql-server-dev-18 liblz4-dev libzstd-dev libicu-dev ccache zstd lld
+          echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
+
+      - name: Cache the compiler
+        id: ccache
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.cache/ccache
+          key: ccache-asan-pg18-${{ runner.arch }}-${{ hashFiles('src/**', 'Makefile', 'scripts/ci/build.sh') }}
+          restore-keys: |
+            ccache-asan-pg18-${{ runner.arch }}-
+
+      - name: Stage the ASan+UBSan flavor
+        env:
+          SIFT_SRC_DIR: ${{ runner.temp }}/sift-src
+        run: scripts/ci/build.sh "$RUNNER_TEMP/bin" asan
+
+      - name: Compiler cache statistics
+        if: ${{ !cancelled() }}
+        run: |
+          ccache -c >/dev/null || true
+          ccache -s
+
+      - name: Keep the compiler cache
+        if: ${{ !cancelled() && steps.ccache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: ~/.cache/ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: sift-bin-asan
+          path: ${{ runner.temp }}/bin/sift-bin.tar.zst
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+  # what only the ASan+UBSan build sees: the leak set (scripts/mem/leaks-asan.sh), the fuzz harnesses (scripts/run/fuzz.sh) and one seed of each differential fuzzer (scripts/ci/plan.sh shortens
+  # them when SANITIZE is set); every job scans the sanitizer reports of its processes (scripts/pgtest.sh sanitizer-report, scripts/mem/leakcheck.sh) and fails on any finding
+  asan-ubsan:
+    name: ASan+UBSan leak set and fuzzers (PostgreSQL 18, Format ${{ matrix.format }})
+    needs: asan-build
+    if: ${{ !cancelled() && needs.asan-build.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        format: ${{ fromJSON(inputs.formats) }}
+    env:
+      SIFT_FORMAT: ${{ matrix.format }}
+      SIFT_CI_PG_MAJOR: 18
+      SANITIZE: 1
+      SIFT_CI_JOBS: ^(asan-leaks|fuzz|difftest-fuzz|difftest-txn)$
+      SIFT_CI_NO_HARNESS: 1
+      SIFT_CI_STATS: 1
+      CI_JOB_TIMEOUT: 1800
+      CI_MAX_MB: 8192
+      PG_LDFLAGS: -fuse-ld=lld
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Scratch directory
+        run: echo "SIFT_CI_TMP=$RUNNER_TEMP/sift-ci" >> "$GITHUB_ENV"
+
+      - uses: ./.github/actions/apt-limits
+
+      - id: day
+        run: |
+          echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+          echo "APT_ARCHIVES=$HOME/apt-debs" >> "$GITHUB_ENV"
+
+      - name: Cache the apt packages
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/apt-debs
+          key: apt-pg18-${{ runner.os }}-${{ runner.arch }}-${{ steps.day.outputs.day }}
+          restore-keys: |
+            apt-pg18-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: PGDG repository
+        timeout-minutes: 5
+        run: scripts/build/pgdg-repo.sh
+
+      - name: Install PostgreSQL 18
+        timeout-minutes: 10
+        run: |
+          scripts/build/apt-install.sh postgresql-18 postgresql-server-dev-18 libipc-run-perl zstd liblz4-dev libzstd-dev libicu-dev ccache lld
+          echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
+          echo /usr/lib/ccache >> "$GITHUB_PATH"
+
+      # the fuzz harnesses compile against the sources: the generation `asan-build` saved
+      - name: Cache the compiler
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.cache/ccache
+          key: ccache-asan-pg18-${{ runner.arch }}-${{ hashFiles('src/**', 'Makefile', 'scripts/ci/build.sh') }}
+          restore-keys: |
+            ccache-asan-pg18-${{ runner.arch }}-
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: sift-bin-asan
+          path: ${{ runner.temp }}/bin-archive
+
+      - name: Unpack the ASan+UBSan flavor
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          zstd -dc "$RUNNER_TEMP/bin-archive/sift-bin.tar.zst" | tar -C "$RUNNER_TEMP/bin" -xf -
+          echo "SIFT_PREBUILT_ROOT=$RUNNER_TEMP/bin/root-asan" >> "$GITHUB_ENV"
+
+      - name: Leak set, fuzz harnesses and differential fuzzers on the sanitizer build
+        run: scripts/ci.sh quick
+
+      - name: Keep the logs and sanitizer reports of a failed run
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v6
+        with:
+          name: pg_sift-asan-logs-f${{ matrix.format }}
+          path: |
+            ${{ runner.temp }}/sift-ci/logs
+            ${{ runner.temp }}/sift-ci/lane*/**/postgres.log
+            ${{ runner.temp }}/sift-ci/lane*/**/sanitizer
+            ${{ runner.temp }}/sift-ci/**/leaks-asan/cluster/**/*.log
+            ${{ runner.temp }}/sift-ci/**/leaks-asan/cluster/sanitizer
+          if-no-files-found: ignore

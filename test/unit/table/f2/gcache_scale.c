@@ -141,10 +141,10 @@ sift_cache_commit(void)
 }
 
 void
-MemoryContextSetParent(MemoryContext context, MemoryContext new_parent)
+sift_cache_adopt_in(MemoryContext cx, MemoryContext parent)
 {
-	(void) context;
-	(void) new_parent;
+	(void) cx;
+	(void) parent;
 }
 
 SiftF2GranuleBuf *

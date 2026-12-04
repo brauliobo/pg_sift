@@ -456,7 +456,7 @@ static void
 refresh(SiftQSet *q)
 {
 	uint64		gen;
-	uint32		n;
+	uint32		n = 0;
 
 	if (pg_atomic_read_u32(&q->dsa_state) == 0)
 	{

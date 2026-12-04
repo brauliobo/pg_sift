@@ -18,7 +18,8 @@
 #include "postgres.h"
 
 #include "storage/block.h"
-#include "storage/relfilelocator.h"
+
+#include "core/locator.h"
 
 #define SIFT_LEASE_SLOTS			4096
 #define SIFT_LEASE_PROBES			32

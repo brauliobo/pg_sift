@@ -18,6 +18,7 @@
 #include "test/common/pgshim.h"
 
 #include "col/f2/cube/int.h"
+#include "col/f2/cube/emit_stream.h"
 #include "col/f2/scope/lz4file.h"
 #include "col/f2/scope/scope.h"
 #include "core/memtrack.h"
@@ -623,13 +624,20 @@ test_lz4_merge_perf(void)
 	SIFT_CHECK(sift_scope_meta_open(&merged_meta, merged_out.data, merged_out.len));
 	check_full_parity(&ref_meta, &merged_meta, true);
 
-	/* Also verify uncoalesced singleton path (coalesce_nodes = false) on key 0 with gidx_shift */
+	/* Also verify uncoalesced singleton path (coalesce_nodes = false) on key 0 with gidx_shift, streamed as the one key of a summary on the merged L0 */
 	{
 		SiftJoinSrc js[MP_NSRC];
 		SiftScopeL2Root rbuf[MP_NSRC];
-		SiftKeyRec	rec;
 		const SiftScopeL2Root *ref_root = sift_scope_root_at(&ref_meta, 0, &(SiftScopeL2Root) {0});
+		const SiftScopeL2Root *one_root;
 		uint32		depth[1] = {sift_scope_ring_depth(&spec, pm->nkeys, 0)};
+		SiftEmit	em = {.hdr = merged_meta.hdr,.parts = merged_meta.parts,.l0 = merged_meta.l0,.l0_entries = merged_meta.slices,
+		.l0_nentries = merged_meta.hdr.nl0_slices,.dict = merged_meta.dict,.dim_desc = merged_meta.dim_desc,
+		.ndims_meta = merged_meta.ndims_meta,.rollup_def = merged_meta.rollup_def,.nrollups_meta = merged_meta.nrollups_meta};
+		StringInfoData one_out;
+		SiftScopeMeta one_meta;
+		SiftScopeCubeAcc ex;
+		SiftEmitStream *st;
 
 		for (uint32 i = 0; i < MP_NSRC; i++)
 		{
@@ -640,13 +648,17 @@ test_lz4_merge_perf(void)
 				.slice_base = i * 10
 			};
 		}
-		SIFT_CHECK(sift_join_key(&spec, ref_root->scope_key, js, MP_NSRC, depth, 1, false, false, &rec));
-		SIFT_CHECKF(rec.nnodes == MP_NSRC, "uncoalesced join expected %u nodes, got %u", MP_NSRC, rec.nnodes);
-		SIFT_CHECKF(rec.root.row_count == ref_root->row_count && rec.root.nmonths == ref_root->nmonths,
-					"uncoalesced join root mismatch");
-		SIFT_CHECKF(rec.l2_years != NULL && rec.l2_years->n == 5, "uncoalesced join years mismatch");
-		SIFT_CHECKF(rec.l2_days != NULL && rec.l2_days->n > 0, "uncoalesced join days missing");
-		SIFT_CHECKF(rec.excl != NULL && rec.excl->all.row_count > 0, "uncoalesced join excl missing");
+		initStringInfo(&one_out);
+		st = sift_emit_stream_begin(&one_out, NULL, &em, 1024 * 1024);
+		SIFT_CHECK(sift_join_key_stream(st, &spec, ref_root->scope_key, js, MP_NSRC, depth, 1, false, false, NULL, NULL));
+		sift_emit_stream_finish(st, &em);
+		SIFT_CHECK(sift_scope_meta_open(&one_meta, one_out.data, one_out.len));
+		one_root = sift_scope_root_at(&one_meta, 0, &(SiftScopeL2Root) {0});
+		SIFT_CHECKF(one_meta.hdr.nkeys == 1 && one_root->l1_count == MP_NSRC, "uncoalesced join expected %u nodes, got %u", MP_NSRC, one_root->l1_count);
+		SIFT_CHECKF(one_root->row_count == ref_root->row_count && one_root->nmonths == ref_root->nmonths, "uncoalesced join root mismatch");
+		SIFT_CHECKF(sift_scope_excl_cube(&one_meta, 0, SIFT_SCOPE_NO_MONTH, &ex) && ex.row_count > 0, "uncoalesced join excl missing");
+		sift_scope_meta_close(&one_meta);
+		pfree(one_out.data);
 	}
 
 	sift_scope_meta_close(&merged_meta);

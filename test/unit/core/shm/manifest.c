@@ -37,6 +37,7 @@ sub_fetch_then(volatile pg_atomic_uint32 *ptr, int32 sub)
 	return left;
 }
 
+#undef pg_atomic_sub_fetch_u32
 #define pg_atomic_sub_fetch_u32(ptr, sub) sub_fetch_then((ptr), (sub))
 
 #include "core/shm/manifest.c"

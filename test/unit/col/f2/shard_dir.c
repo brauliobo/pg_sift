@@ -34,6 +34,7 @@ typedef struct MemIo
 	int			pool_left;		/* the pages the pool of the file holds, -1: no end */
 } MemIo;
 
+int64_t		sift_limit_eff[SIFT_LIM_COUNT];
 static MemIo mem;
 static sigjmp_buf fail_jmp;
 static bool stripes_held;
@@ -418,6 +419,7 @@ test_pinned_entry_stays(void)
 int
 main(void)
 {
+	sift_limit_eff[SIFT_LIM_l0_slab_flush_rows] = SIFT_L0_SLAB_FLUSH_ROWS;
 	test_dry_pool_places_nothing();
 	test_compact_records_scan();
 	test_record_length_is_damage();
