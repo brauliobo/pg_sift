@@ -781,15 +781,11 @@ emit_leaf(const CcW *w, StringInfo out, const int64 *v, uint32 n, const CcStats 
 
 extern void sift_cc_cold_pin(uint8 tag);
 extern uint8 sift_cc_cold_last_tag(void);
-
-extern void sift_cc_cold_pin(uint8 tag);
-extern uint8 sift_cc_cold_last_tag(void);
 extern void sift_cc_plan_begin(uint8 outer_mode, uint8 leaf_mode);
 extern void sift_cc_plan_end(uint8 *outer_out, uint8 *leaf_out);
 
 static bool cc_plan_active = false;
 static uint8 cc_plan_outer = 0;
-static uint8 cc_plan_leaf = 0;
 static uint8 cc_last_outer = 0;
 static uint8 cc_last_leaf = 0;
 
@@ -798,7 +794,6 @@ sift_cc_plan_begin(uint8 outer_mode, uint8 leaf_mode)
 {
 	cc_plan_active = true;
 	cc_plan_outer = outer_mode;
-	cc_plan_leaf = leaf_mode;
 	cc_last_outer = 1;
 	cc_last_leaf = 0;
 	sift_cc_cold_pin(outer_mode == 1 ? leaf_mode : 0);
@@ -813,7 +808,6 @@ sift_cc_plan_end(uint8 *outer_out, uint8 *leaf_out)
 		*leaf_out = cc_last_leaf;
 	cc_plan_active = false;
 	cc_plan_outer = 0;
-	cc_plan_leaf = 0;
 	sift_cc_cold_pin(0);
 }
 

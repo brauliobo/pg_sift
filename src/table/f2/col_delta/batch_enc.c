@@ -271,7 +271,8 @@ sift_col_delta_batch_check(const uint8 *rec, uint32 avail, SiftColDeltaBatch *su
 		if (p == NULL || (r == 0 && x != 0) || x >= UINT64CONST(1) << 49)
 			return "the row of a batch is not one of the format";
 		tid += sift_unzigzag(x);
-		if (ord < 0 || ord >= SIFT_COL_DELTA_MAX_ROW_ORDINAL || (tid & 0xFFFF) == 0)
+		if (ord < 0 || ord >= SIFT_COL_DELTA_MAX_ROW_ORDINAL || tid < 0 || tid >= (INT64CONST(1) << 48) ||
+			(tid & 0xFFFF) == 0)
 			return "a batch names a row the format does not have";
 		if (summary != NULL)
 			tid_bloom |= sift_cd_tid_bit((uint64) tid);

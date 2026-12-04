@@ -180,7 +180,7 @@ sift_scope_stream_range(SiftScopeWrite *out, const SiftScopeSection *section, ui
 {
 	if (section->p != NULL)
 	{
-		SIFT_INVARIANT(sift_scope_bytes_fit(section, off, len), "scope object: byte range outside section");
+		sift_scope_bytes_check(section, off, len);
 		sift_scope_write(out, section->p + off, len);
 	}
 	else if (len != 0)

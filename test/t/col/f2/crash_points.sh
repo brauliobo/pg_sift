@@ -5,7 +5,7 @@
 # runs again to its end.
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
-plan 36
+plan 39
 
 p=cpt
 node_init "$p" 77 "autovacuum = off
@@ -17,15 +17,13 @@ STORE=$D/store
 SIFT_TMP=$D leak_expect 9 'terminated by signal 9'
 sql "$p" "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "setup failed"
 
-await_exit() { for _ in $(seq 600); do kill -0 "$1" 2>/dev/null || return 0; sleep 0.1; done; return 1; }
-
 # crash TAG SQL...: the statements run with the crash point armed; the server must die at it, and starts again
 crash() {
 	local tag=$1 pm
 	shift
 	pm=$(head -1 "$D/data/postmaster.pid")
 	sql "$p" "SET sift.test_crash_point = '$tag'" "$@" >/dev/null 2>&1
-	await_exit "$pm" || bail "$tag: the server was not killed"
+	wait_for "! kill -0 $pm 2>/dev/null" 60 || bail "$tag: the server was not killed"
 	node_start "$p" || bail "$tag: restart failed"
 }
 
@@ -76,7 +74,16 @@ sound ev "4000/$(sql "$p" "SELECT sum(i % 7) FROM generate_series(1, 4000) i")" 
 sql "$p" "VACUUM ev" >/dev/null
 check "f2_proj_drop_post_p2: the projection is gone" test "$(sql "$p" "SELECT count(*) FROM sift.secondary_projections WHERE name = 'by_k'")" == 0
 
-# a part older than the policy goes to object storage (a directory here) in VACUUM: uploaded, then its pages released by the manifest record
+# a part older than the policy goes to object storage (a directory here) in VACUUM: uploaded, then its pages released by the manifest record. The store holds no object that is
+# neither a part a commit names (sift.tier_status) nor marked by a sweep as an orphan, which it deletes once the grace has passed
+named_objects() { sql "$p" "SELECT substr(location, 8) FROM sift.tier_status"; }
+store_tracked() {
+	local named o
+	named=$(named_objects)
+	while IFS= read -r o; do
+		grep -qxF "$o" <<<"$named" || compgen -G "$o.orphan-*" >/dev/null || { diag "an object no commit names and no sweep marked: $o"; return 1; }
+	done < <(find "$STORE" -name '*.siftpart')
+}
 tier_setup() {
 	rm -rf "$STORE"
 	sql "$p" "DROP TABLE IF EXISTS tr" "CREATE TABLE tr (id int8, ts timestamp NOT NULL, v int) USING sift_table" \
@@ -86,9 +93,12 @@ tier_setup() {
 for tag in f2_tier_upload_post_remote_pre_commit f2_tier_evict_post_p2; do
 	tier_setup
 	crash "$tag" "VACUUM tr"
+	[[ $tag != f2_tier_upload_* ]] || check "$tag: the object is in the store and no commit names it" \
+		test "$(find "$STORE" -name '*.siftpart' | wc -l)/$(named_objects | wc -w)" == 1/0
 	sound tr "5000/247500" "$tag"
 	sql "$p" "VACUUM tr" >/dev/null
 	check "$tag: the move runs again" test "$(sql "$p" "SELECT count(*) || '/' || sum(v) FROM tr")" == "5000/247500"
+	check "$tag: every object of the store is named by a commit or marked as an orphan" store_tracked
 done
 
 # parts past the TTL are dropped by VACUUM (all of them here: the rows are of 2020): the manifest record drops them, before it the parts are all there, after it all gone

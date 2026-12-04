@@ -116,6 +116,13 @@ footer_open(const SiftScopeSection *s, uint32 expect, uint64 rec_size, uint64 *o
 	return true;
 }
 
+/* A table of the object read in place: where its bytes are in memory and aligned for its entries; NULL makes the accessors copy each entry out (col/f2/cube/access.h) */
+static const void *
+table_at(const char *p, uint64 off, size_t align)
+{
+	return p != NULL && ((uintptr_t) (p + off) & (align - 1)) == 0 ? p + off : NULL;
+}
+
 static bool
 filter_valid(const SiftScopeMetaHeader *h)
 {
@@ -272,7 +279,7 @@ sift_scope_meta_open_range(SiftScopeMeta *m, const SiftScopeSection *obj, uint32
 	m->partmap.len -= sizeof(m->hdr);
 	if (hdr.p != NULL)
 		m->partmap.p += sizeof(m->hdr);
-	m->parts = (const SiftScopePartMapEntry *) m->partmap.p;
+	m->parts = table_at(m->partmap.p, 0, _Alignof(SiftScopePartMapEntry));
 	if (!section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_L0_SLICE, &m->l0) || !section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_L1, &m->l1) ||
 		!section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_TOPK, &m->topk) || !section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_MONTHMAP, &m->monthmap) ||
 		!section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_L2, &m->l2) || !section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_KEYDIR, &m->keydir) ||
@@ -317,19 +324,16 @@ sift_scope_meta_open_range(SiftScopeMeta *m, const SiftScopeSection *obj, uint32
 		if (!footer_open(&m->l0, m->hdr.nl0_slices, sizeof(SiftScopeL0SliceEntry), &off, lazy, l0_hi, &m->l0_off64))
 			return false;
 		m->slices_off = off;
-		if (m->l0.p != NULL)
-			m->slices = (const SiftScopeL0SliceEntry *) (m->l0.p + off);
+		m->slices = table_at(m->l0.p, off, _Alignof(SiftScopeL0SliceEntry));
 		if (!footer_open(&m->l1, m->hdr.nl1_nodes, sizeof(SiftScopeL1Node), &off, lazy, l1_hi, &m->l1_off64))
 			return false;
 		m->nodes_off = off;
-		if (m->l1.p != NULL)
-			m->nodes = (const SiftScopeL1Node *) (m->l1.p + off);
+		m->nodes = table_at(m->l1.p, off, _Alignof(SiftScopeL1Node));
 		/* L2 never writes a hi[] table (high bits live in SiftScopeL2Root.reserved1[1]); always stays O(1) lazy */
 		if (!footer_open(&m->l2, m->hdr.nkeys, sizeof(SiftScopeL2Root), &off, lazy, false, NULL))
 			return false;
 		m->roots_off = off;
-		if (m->l2.p != NULL)
-			m->roots = (const SiftScopeL2Root *) (m->l2.p + off);
+		m->roots = table_at(m->l2.p, off, _Alignof(SiftScopeL2Root));
 	}
 	if (m->keydir.len != (uint64) ((m->hdr.nkeys + SIFT_SCOPE_KEY_BLOCK - 1) / SIFT_SCOPE_KEY_BLOCK) * sizeof(int64))
 		return false;
@@ -442,12 +446,18 @@ sift_scope_node_refs(const SiftScopeMeta *m, const SiftScopeL1Node *n, SiftScope
 		uint64		g = wire_get_var(&c);
 		uint32		slice = (uint32) wire_get_var(&c) - 1;
 
-		prev = i == 0 ? wire_unzig(g) : prev + wire_unzig(g);
+		if (i == 0)
+			prev = wire_unzig(g);
+		else if (pg_add_s64_overflow(prev, wire_unzig(g), &prev))
+			c.bad = true;
+		if (prev < 0 || prev > PG_UINT32_MAX)
+			c.bad = true;
 		out[i] = (SiftScopeGranRef) {(uint32) prev, slice};
 	}
 	if (owned != NULL)
 		pfree(owned);
-	SIFT_INVARIANT(!c.bad, "scope object: a damaged ref list");
+	if (c.bad)
+		SIFT_DAMAGE_OTHER_INDEX(errmsg("corrupt scope object: a damaged list of the granules of a node"));
 	return n->nrefs;
 }
 

@@ -19,7 +19,8 @@ sift_granule_open(Relation rel, const char *rec, uint32 len, const SiftGranuleDe
 	SiftGranuleView v = {.rec = rec,.len = len,.hdr = h};
 	uint32		hdrlen;
 
-	if (len < sizeof(SiftGranuleHeader) || h->magic != SIFT_GRANULE_MAGIC || h->nrows == 0 || h->nrows > SIFT_GRANULE_ROWS || (desc != NULL && h->nrows != desc->nrows))
+	if (len < sizeof(SiftGranuleHeader) || h->magic != SIFT_GRANULE_MAGIC || h->nrows == 0 || h->nrows > SIFT_GRANULE_ROWS || h->nchunks == 0 ||
+		(desc != NULL && h->nrows != desc->nrows))
 		SIFT_CORRUPT(rel, "A granule does not start with its header.");
 	hdrlen = offsetof(SiftGranuleHeader, chunks) + h->nchunks * sizeof(SiftChunkRef);
 	if (hdrlen > len || (desc != NULL && sift_crc32c(rec, hdrlen) != desc->crc32c))

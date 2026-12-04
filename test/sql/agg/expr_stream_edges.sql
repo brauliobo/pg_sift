@@ -153,12 +153,16 @@ RESET seq_page_cost;
 RESET random_page_cost;
 SET sift.agg_force = on;
 
--- the same constants against the cut points of a buckets cube (an integer leaf takes cuts up to 2^52): an exact cut (3, 2^52) is answered from the stored bins, a numeric
--- constant a double rounds onto a cut (3.00000000000000000001, 2^52 + 0.5) is not, nor is an int8 one past 2^53, and every answer is the normal plan's
+-- constants against the cut points of a buckets cube (an integer leaf takes cuts up to 2^52), every answer the normal plan's. The avg of a list element is a numeric: a numeric
+-- constant that is the cut (3) is answered from the stored bins, one a double rounds onto it (3.00000000000000000001) is not. The max of a map member is an int8: an int8
+-- constant that is the cut (2^52) is answered from the bins, one past 2^53 is not (a double does not hold it), nor is a numeric one that a double rounds (2^52 + 0.5)
 CREATE TABLE fb (id int PRIMARY KEY, items jsonb) WITH (autovacuum_enabled = false);
 INSERT INTO fb SELECT i, jsonb_build_array(jsonb_build_object('kind', 'k' || (i % 3), 'n', CASE WHEN i % 7 = 0 THEN 4503599627370496 WHEN i % 11 = 0 THEN 9007199254740992 ELSE i % 6 END)) FROM generate_series(1, 3000) i;
 CREATE INDEX fb_col ON fb USING sift_col (id, items) WITH (paths = 'items[]{kind text, n int8}', buckets = 'items[].n: [3, 4503599627370496]');
-VACUUM ANALYZE fb;
+CREATE TABLE fbm (id int PRIMARY KEY, m jsonb) WITH (autovacuum_enabled = false);
+INSERT INTO fbm SELECT i, jsonb_build_object('k' || (i % 3), CASE WHEN i % 7 = 0 THEN 4503599627370496 WHEN i % 11 = 0 THEN 9007199254740992 ELSE i % 6 END) FROM generate_series(1, 3000) i;
+CREATE INDEX fbm_col ON fbm USING sift_col (id, m) WITH (paths = 'm.* int8', buckets = 'm.*: [3, 4503599627370496]');
+VACUUM ANALYZE fb, fbm;
 CREATE FUNCTION from_bins(q text) RETURNS bool LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
@@ -169,10 +173,14 @@ BEGIN
 END $$;
 SET seq_page_cost = 10000;
 SET random_page_cost = 10000;
-SELECT c, from_bins(x.q) AS from_bins, (check_q(x.q)).same
-FROM unnest(ARRAY['3', '3.00000000000000000001', '4503599627370496', '4503599627370496.5', '9007199254740993::int8']) c,
-	LATERAL (SELECT format($$SELECT kind, count(*) FILTER (WHERE fm = %s), count(*) FILTER (WHERE fm > %s), count(*) FILTER (WHERE fm <= %s)
-		FROM (SELECT f.id, it.kind, avg(it.n) AS fm FROM fb f, jsonb_to_recordset(f.items) it(kind text, n int8) GROUP BY f.id, it.kind) s GROUP BY kind$$, c, c, c) AS q) x;
+SELECT src, c, from_bins(x.q) AS from_bins, (check_q(x.q)).same
+FROM (VALUES ('list avg', '3'), ('list avg', '3.00000000000000000001'), ('map max', '4503599627370496'), ('map max', '9007199254740993::int8'),
+		('map max', '4503599627370496.5')) v(src, c),
+	LATERAL (SELECT CASE WHEN src = 'list avg' THEN
+		format($$SELECT kind, count(*) FILTER (WHERE fm = %s), count(*) FILTER (WHERE fm > %s), count(*) FILTER (WHERE fm <= %s)
+			FROM (SELECT f.id, it.kind, avg(it.n) AS fm FROM fb f, jsonb_to_recordset(f.items) it(kind text, n int8) GROUP BY f.id, it.kind) s GROUP BY kind$$, c, c, c)
+		ELSE format($$SELECT key, count(*) FILTER (WHERE fm = %s), count(*) FILTER (WHERE fm > %s), count(*) FILTER (WHERE fm <= %s)
+			FROM (SELECT f.id, e.key, max(e.value::int8) AS fm FROM fbm f, jsonb_each_text(f.m) e GROUP BY f.id, e.key) s GROUP BY key$$, c, c, c) END AS q) x;
 RESET seq_page_cost;
 RESET random_page_cost;
 
@@ -214,5 +222,5 @@ SELECT count(*) FILTER (WHERE e->>'kind' = 'b'), sum((e->>'q')::int) FROM fx f C
 RESET seq_page_cost;
 RESET random_page_cost;
 
-DROP TABLE st, tzc, ju, fl, fb, jt, fx, eg;
+DROP TABLE st, tzc, ju, fl, fb, fbm, jt, fx, eg;
 DROP FUNCTION answer(text), node_of(text), check_q(text), deep(int), group_key(text), from_bins(text);
