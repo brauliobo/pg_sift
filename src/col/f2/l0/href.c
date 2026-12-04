@@ -13,6 +13,7 @@
 #include "storage/lmgr.h"
 
 #include "col/f2/l0/href_fetch.h"
+#include "col/dsmreg.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/page_io.h"
@@ -588,61 +589,74 @@ sift_l0_href_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, 
 
 	if (!sift_l0_lock_range(rel, part_id, key_lo, key_hi, &e))
 		return SIFT_L0_MOVED;
-	if (e.l0_slab_blk == InvalidBlockNumber && n <= SIFT_L0_HEAPREF_CAP)
-		slab_page = sift_meta_new(rel);
-	if (e.pend_del_blk == InvalidBlockNumber)
-		pend_page = sift_meta_new(rel);
-	x = sift_xlog_start(rel);
-	fused = e.pend_del_blk == InvalidBlockNumber || sift_pend_del_place(&x, rel, part_id, e.pend_del_blk, dels, ndel);
-	if (fused && e.l0_slab_blk == InvalidBlockNumber)
+	PG_TRY();
 	{
-		edit.set_l0_slab = true;
-		fused = n <= SIFT_L0_HEAPREF_CAP;
-		if (fused)
+		if (e.l0_slab_blk == InvalidBlockNumber && n <= SIFT_L0_HEAPREF_CAP)
+			slab_page = sift_meta_new(rel);
+		if (e.pend_del_blk == InvalidBlockNumber)
+			pend_page = sift_meta_new(rel);
+#ifdef SIFT_TESTING
+		if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "l0_href_append") != NULL)
+			ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: the pages of a new slab were taken and its append failed (l0_href_append)")));	/* check-errors: allow */
+#endif
+		x = sift_xlog_start(rel);
+		fused = e.pend_del_blk == InvalidBlockNumber || sift_pend_del_place(&x, rel, part_id, e.pend_del_blk, dels, ndel);
+		if (fused && e.l0_slab_blk == InvalidBlockNumber)
 		{
-			Page		pg = sift_xlog_register(&x, sift_blk_new(rel, slab_page.blk), GENERIC_XLOG_FULL_IMAGE);
-
-			sift_page_init_part(pg, SIFT_PT_L0_SLAB, slab_page.gen, (uint32) part_id);
-			sift_l0_href_format(pg, InvalidBlockNumber, 1, 0);
-			sift_l0_href_add(pg, refs, n);
-			edit.new_l0_slab_blk = slab_page.blk;
-			slab_used = true;
-		}
-	}
-	else if (fused)
-	{
-		fused = chain_takes(rel, part_id, e.l0_slab_blk, n);
-		if (fused)
-		{
-			buf = sift_blk_read(rel, e.l0_slab_blk, BUFFER_LOCK_EXCLUSIVE);
-			fused = sift_l0_href_room(BufferGetPage(buf)) >= n;
+			edit.set_l0_slab = true;
+			fused = n <= SIFT_L0_HEAPREF_CAP;
 			if (fused)
-				sift_l0_href_add(sift_xlog_register(&x, buf, 0), refs, n);
-			else
-				UnlockReleaseBuffer(buf);
+			{
+				Page		pg = sift_xlog_register(&x, sift_blk_new(rel, slab_page.blk), GENERIC_XLOG_FULL_IMAGE);
+
+				sift_page_init_part(pg, SIFT_PT_L0_SLAB, slab_page.gen, (uint32) part_id);
+				sift_l0_href_format(pg, InvalidBlockNumber, 1, 0);
+				sift_l0_href_add(pg, refs, n);
+				edit.new_l0_slab_blk = slab_page.blk;
+				slab_used = true;
+			}
 		}
+		else if (fused)
+		{
+			fused = chain_takes(rel, part_id, e.l0_slab_blk, n);
+			if (fused)
+			{
+				buf = sift_blk_read(rel, e.l0_slab_blk, BUFFER_LOCK_EXCLUSIVE);
+				fused = sift_l0_href_room(BufferGetPage(buf)) >= n;
+				if (fused)
+					sift_l0_href_add(sift_xlog_register(&x, buf, 0), refs, n);
+				else
+					UnlockReleaseBuffer(buf);
+			}
+		}
+		if (fused && e.pend_del_blk == InvalidBlockNumber)
+		{
+			edit.set_pend_del = true;
+			edit.new_pend_del_blk = sift_pend_del_first(&x, rel, pend_page, part_id, dels, ndel);
+		}
+		if (fused)
+		{
+			sift_xlog_done(&x);
+			if (edit.set_l0_slab || edit.set_pend_del)
+				sift_manifest_commit(rel, &edit);
+		}
+		else
+		{
+			sift_xlog_abort(&x);
+			for (int i = 0; i < x.n; i++)
+				UnlockReleaseBuffer(x.buf[i]);
+		}
+		if (slab_page.blk != InvalidBlockNumber && !(fused && slab_used))
+			sift_meta_new_release(rel, slab_page);
+		if (pend_page.blk != InvalidBlockNumber && !(fused && edit.set_pend_del))
+			sift_meta_new_release(rel, pend_page);
 	}
-	if (fused && e.pend_del_blk == InvalidBlockNumber)
+	PG_CATCH();
 	{
-		edit.set_pend_del = true;
-		edit.new_pend_del_blk = sift_pend_del_first(&x, rel, pend_page, part_id, dels, ndel);
+		sift_fsm_note_orphans(&rel->rd_locator);
+		PG_RE_THROW();
 	}
-	if (fused)
-	{
-		sift_xlog_done(&x);
-		if (edit.set_l0_slab || edit.set_pend_del)
-			sift_manifest_commit(rel, &edit);
-	}
-	else
-	{
-		sift_xlog_abort(&x);
-		for (int i = 0; i < x.n; i++)
-			UnlockReleaseBuffer(x.buf[i]);
-	}
-	if (slab_page.blk != InvalidBlockNumber && !(fused && slab_used))
-		sift_meta_new_release(rel, slab_page);
-	if (pend_page.blk != InvalidBlockNumber && !(fused && edit.set_pend_del))
-		sift_meta_new_release(rel, pend_page);
+	PG_END_TRY();
 	UnlockPage(rel, lock, ExclusiveLock);
 	if (fused && edit.set_l0_slab)
 		sift_l0_slab_request_flush(rel, part_id);

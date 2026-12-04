@@ -28,6 +28,7 @@
 #include "utils/rel.h"
 #include "utils/timestamp.h"
 
+#include "col/dsmreg.h"
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/drop/parts.h"
 #include "col/f2/gbuf/gbuf.h"
@@ -111,6 +112,10 @@ sift_part_wide_extents(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, Sif
 	int			ng;
 	uint32	   *g = exception_granules(rel, pin->part, &ng);
 
+#ifdef SIFT_TESTING
+	if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "wide_extents") != NULL)
+		ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_RESOURCES), errmsg("sift test: the wide values of a part cannot be read (wide_extents)")));	/* check-errors: allow */
+#endif
 	for (int k = 0; k < ng; k++)
 		release_granule_blobs(rel, store, pin, g[k], v);
 	pfree(g);
@@ -130,9 +135,9 @@ sift_drop_wide_extents(Relation rel, SiftF2Store *store, uint32 part_id, const S
 
 		if (d->ext_flags & SIFT_PART_EXT_REMOTE)
 			continue;
-		pin = sift_f2_pin_open(rel, store, d, part_id);
+		pin = sift_f2_pin_hold(sift_f2_pin_open(rel, store, d, part_id));
 		sift_part_wide_extents(rel, store, pin, &v);
-		sift_f2_pin_release(pin);
+		sift_f2_pin_unhold(pin);
 	}
 	sift_part_gen_idx_free(&by_gen);
 	*release = v.ext;

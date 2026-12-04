@@ -1,0 +1,119 @@
+-- What a backend keeps between statements gives way to errors and to its budget, and a worker's step gives way to the work above it:
+-- a failed write hands the pages it took to the orphan sweep (sift.check then finds no leak); a failed reload of the plan snapshot leaves nothing in it; the indexes of the manifests by
+-- address stay at 64 however many relations a statement reads; the index-only scan nodes that never run leave with their query; a step of the whole relation compacts one partition,
+-- and a step at a lower tier yields once a higher one waits; a part pin an error interrupts is given back (sift.test_dsm_fail names the failure each time).
+CREATE EXTENSION pg_sift_test CASCADE;
+SET sift.test_create_format1 = off;
+SET sift.async_maintenance = off;
+SET client_min_messages = warning;
+\set VERBOSITY terse
+
+-- A slab append that took its pages and failed: the next sift.check sweeps them and finds no leaked block
+CREATE TABLE st (id int, v int) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO st SELECT i, i FROM generate_series(1, 5000) i;
+SELECT sift.maintain('st') IS NOT NULL AS maintained;
+SELECT count(*) AS clean FROM sift.check('st', true);
+SET sift.test_dsm_fail = 'l0_slab_append';
+BEGIN;
+DELETE FROM st WHERE id < 4;
+INSERT INTO st VALUES (1, 1), (2, 2);
+COMMIT;
+RESET sift.test_dsm_fail;
+SELECT count(*) AS problems FROM sift.check('st', true);
+SELECT count(*) AS rows FROM st;
+
+-- Reloads of the plan snapshot of 202 partitions that fail while they read: the snapshot is no larger after the next reload than after the last good one
+CREATE TABLE pc (v int);
+CREATE INDEX pc_idx ON pc USING sift_store_test (v);
+SELECT sift._test_f2_init('pc_idx');
+SELECT sift._test_f2_add_part('pc_idx', 1, NULL, 100, 0, 1) > 0 AS added;
+SELECT sift._test_f2_split('pc_idx', 1, NULL, 1000) > 1 AS split;
+SELECT part_id AS tail_id FROM sift._test_f2_partitions('pc_idx') WHERE key_lo = 1000 \gset
+SELECT sift._test_f2_split_many('pc_idx', :tail_id, 1000, 200, 1001);
+SELECT partitions, parts FROM sift._test_f2_plan_snapshot('pc_idx');
+SELECT cache_total AS before_reloads FROM sift._test_col_dict_cache() \gset
+SELECT sift._test_f2_add_part('pc_idx', 1, NULL, 10, 300, 7000) > 0 AS added;
+SET sift.test_dsm_fail = 'part_list_install';
+SELECT parts FROM sift._test_f2_plan_snapshot('pc_idx');
+RESET sift.test_dsm_fail;
+SELECT sift._test_f2_add_part('pc_idx', 1, NULL, 10, 320, 7100) > 0 AS added;
+SET sift.test_dsm_fail = 'part_list_install';
+SELECT parts FROM sift._test_f2_plan_snapshot('pc_idx');
+RESET sift.test_dsm_fail;
+SELECT sift._test_f2_add_part('pc_idx', 1, NULL, 10, 340, 7200) > 0 AS added;
+SET sift.test_dsm_fail = 'part_list_install';
+SELECT parts FROM sift._test_f2_plan_snapshot('pc_idx');
+RESET sift.test_dsm_fail;
+SELECT partitions, parts FROM sift._test_f2_plan_snapshot('pc_idx');
+SELECT cache_total - :before_reloads < 16384 AS nothing_left_behind FROM sift._test_col_dict_cache();
+
+-- Index fetches from 80 partitions in one statement: the backend keeps the indexes of 64 of them
+CREATE TABLE lp (id int, v int) PARTITION BY LIST (id);
+DO $$ BEGIN FOR i IN 1..80 LOOP EXECUTE format('CREATE TABLE lp_%s PARTITION OF lp FOR VALUES IN (%s) USING sift_table', i, i); END LOOP; END $$;
+INSERT INTO lp SELECT i % 80 + 1, i FROM generate_series(1, 8000) i;
+CREATE INDEX lp_v ON lp (v);
+VACUUM ANALYZE lp;
+SET enable_seqscan = off;
+SET enable_bitmapscan = off;
+SET max_parallel_workers_per_gather = 0;
+SET sift.enable_agg = off;
+SELECT sum(id) FROM lp WHERE v BETWEEN 1 AND 400;
+SELECT sift._test_f2_tid_indexes() AS kept;
+RESET enable_bitmapscan;
+RESET sift.enable_agg;
+
+-- Index-only scans that never run (an InitPlan nobody asks): nothing of them is pending once their statements end
+CREATE TABLE io (id int, v int);
+CREATE INDEX io_i ON io USING sift_col (id, v);
+INSERT INTO io SELECT i, i % 7 FROM generate_series(1, 1000) i;
+VACUUM ANALYZE io;
+SET sift.enable_agg = off;
+EXPLAIN (COSTS OFF) SELECT CASE WHEN random() < 0 THEN (SELECT id FROM io ORDER BY id LIMIT 1) END;
+BEGIN;
+SELECT CASE WHEN random() < 0 THEN (SELECT id FROM io ORDER BY id LIMIT 1) END AS never;
+SELECT CASE WHEN random() < 0 THEN (SELECT id FROM io ORDER BY id LIMIT 1) END AS never;
+SELECT CASE WHEN random() < 0 THEN (SELECT id FROM io ORDER BY id LIMIT 1) END AS never;
+SELECT sift._test_col_ioss_pending() AS pending;
+COMMIT;
+RESET sift.enable_agg;
+RESET enable_seqscan;
+RESET max_parallel_workers_per_gather;
+
+-- A step of the whole relation (part_id 0) compacts the first partition that needs it and asks for another step for the next one
+CREATE TABLE cs (v int);
+CREATE INDEX cs_idx ON cs USING sift_store_test (v);
+SELECT sift._test_f2_init('cs_idx');
+SELECT sift._test_f2_add_part('cs_idx', 1, NULL, 100, 0, 1) > 0 AS added;
+SELECT sift._test_f2_split('cs_idx', 1, NULL, 1000) AS hi_id \gset
+SELECT count(sift._test_f2_add_part('cs_idx', 1, NULL, 20, 100 + 20 * i, 1000 + 20 * i)) AS low_l0 FROM generate_series(0, 6) i;
+SELECT count(sift._test_f2_add_part('cs_idx', :hi_id, 1000, 20, 1000 + 20 * i, 9000 + 20 * i)) AS high_l0 FROM generate_series(0, 6) i;
+SELECT sift._test_f2_compact_step('cs_idx', 0, 1) AS step;
+SELECT key_lo, nparts FROM sift._test_f2_partitions('cs_idx') ORDER BY key_lo NULLS FIRST;
+
+-- A step of a lower tier (P2) whose partition has two groups yields after the first once a request of a higher tier (P1) found no worker
+CREATE TABLE cy (v int);
+CREATE INDEX cy_idx ON cy USING sift_store_test (v);
+SELECT sift._test_f2_init('cy_idx');
+SELECT count(sift._test_f2_add_part('cy_idx', 1, NULL, 50, 50 * i, 1 + 50 * i, 0, 1)) AS l1 FROM generate_series(0, 7) i;
+SELECT count(sift._test_f2_add_part('cy_idx', 1, NULL, 20, 1000 + 20 * i, 5000 + 20 * i)) AS l0 FROM generate_series(0, 6) i;
+SELECT sift._test_pacer_starve(1, (extract(epoch FROM clock_timestamp() - '2000-01-01 UTC'::timestamptz) * 1e6)::int8);
+SELECT sift._test_f2_compact_step('cy_idx', 1, 2) AS step;
+SELECT sift._test_pacer_reset();
+SELECT level, count(*) FROM sift._test_f2_parts('cy_idx', 1, NULL) GROUP BY level ORDER BY level;
+
+-- A sift.check whose read of the wide values of a part fails: the pin of the part is given back, and a backend that drops all it keeps keeps no more than before
+CREATE TABLE tw (id int, p text) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO tw SELECT i, repeat(md5(i::text), 4) FROM generate_series(1, 5000) i;
+SELECT sift.maintain('tw') IS NOT NULL AS maintained;
+SELECT count(*) AS clean FROM sift.check('tw', true);
+DISCARD ALL;
+SELECT cache_total AS kept_clean FROM sift._test_col_dict_cache() \gset
+SET sift.test_dsm_fail = 'wide_extents';
+SELECT count(*) FROM sift.check('tw', true);
+SELECT count(*) FROM sift.check('tw', true);
+RESET sift.test_dsm_fail;
+DISCARD ALL;
+SELECT cache_total - :kept_clean AS kept_after_errors FROM sift._test_col_dict_cache();
+DROP TABLE st, pc, lp, io, cs, cy, tw;
+DROP EXTENSION pg_sift_test;
+DROP EXTENSION pg_sift;

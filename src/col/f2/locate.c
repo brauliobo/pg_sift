@@ -226,6 +226,7 @@ typedef struct TidIndex
 	uint32		relhash;		/* sift_f2_rel_hash of the relation, taken when the index is made */
 	uint64		manifest_version;
 	uint64		tick;			/* sift_cache_tick() of its last use */
+	int			visits;			/* the lookups that walk it now: it is neither evicted nor rebuilt under them */
 	MemoryContext cx;			/* what the index holds */
 	int			n;
 	TidSlot    *slots;			/* the parts with an envelope, ascending by tid_min */
@@ -245,7 +246,6 @@ static struct
 	HTAB	   *by_rel;
 	MemoryContext cx;
 	dlist_head	lru;
-	int			visits;			/* lookups that walk an index now: it is not evicted under them */
 } tids;
 
 static int
@@ -278,9 +278,18 @@ tid_index_drop(TidIndex *ix)
 static TidIndex *
 tid_index_victim(void)
 {
-	if (tids.by_locator == NULL || tids.visits > 0 || dlist_is_empty(&tids.lru))
+	dlist_iter	it;
+
+	if (tids.by_locator == NULL)
 		return NULL;
-	return dlist_container(TidIndex, lru_node, dlist_head_node(&tids.lru));
+	dlist_foreach(it, &tids.lru)
+	{
+		TidIndex   *ix = dlist_container(TidIndex, lru_node, it.cur);
+
+		if (ix->visits == 0)
+			return ix;
+	}
+	return NULL;
 }
 
 static uint64
@@ -302,7 +311,7 @@ tid_index_evict_one(void)
 	return true;
 }
 
-/* Every index goes in one pass over the list (none while a visit reads one) */
+/* Every index that no visit reads goes */
 static void
 tid_index_evict_all(void)
 {
@@ -318,16 +327,30 @@ f2_locate_invalidate(Oid relid)
 	dlist_head	mine;
 	dlist_mutable_iter it;
 
-	if (tids.by_locator == NULL || tids.visits > 0)
+	if (tids.by_locator == NULL)
 		return;
 	if (!OidIsValid(relid))
 	{
+		dlist_iter	in_use;
+
 		tid_index_evict_all();
+		dlist_foreach(in_use, &tids.lru)
+			dlist_container(TidIndex, lru_node, in_use.cur)->manifest_version = UINT64_MAX;
 		return;
 	}
 	rel_list_detach(tids.by_rel, relid, &mine);
 	dlist_foreach_modify(it, &mine)
-		tid_index_free(dlist_container(TidIndex, rel_node, it.cur));
+	{
+		TidIndex   *ix = dlist_container(TidIndex, rel_node, it.cur);
+
+		if (ix->visits == 0)
+			tid_index_free(ix);
+		else
+		{
+			ix->manifest_version = UINT64_MAX;
+			rel_list_link(tids.by_rel, ix->relid, ix->relhash, &ix->rel_node);
+		}
+	}
 }
 
 /* The index of a relation file whose generations start again must not be taken for one of the new rows: a visit that reads it keeps it, but no later lookup finds it */
@@ -338,7 +361,7 @@ f2_locate_forget(const RelFileLocator *locator)
 
 	if (ix == NULL)
 		return;
-	if (tids.visits > 0)
+	if (ix->visits > 0)
 		ix->manifest_version = UINT64_MAX;
 	else
 		tid_index_drop(ix);
@@ -384,11 +407,38 @@ tid_index_build(const SiftPlanSnapshot *v, MemoryContext parent)
 		maxes[k] = ix.slots[k].tid_max;
 	ix.tree = tree_build(ix.cx, maxes, ix.n);
 	pfree(maxes);
-	MemoryContextSetParent(ix.cx, parent);
+	sift_cache_adopt_in(ix.cx, parent);
 	return ix;
 }
 
-/* The index of the version of the manifest the view has, kept for the next lookup; one of a view that lists micro-slabs is made for the lookup, in mcxt */
+static void
+tid_visit_done(void *arg)
+{
+	((TidIndex *) arg)->visits--;
+}
+
+/* The index read by a lookup until the context of its visit goes */
+static TidIndex *
+tid_visit(TidIndex *ix, MemoryContext visit)
+{
+	MemoryContextCallback *done = MemoryContextAlloc(visit, sizeof(MemoryContextCallback));
+
+	*done = (MemoryContextCallback) {tid_visit_done, ix, NULL};
+	MemoryContextRegisterResetCallback(visit, done);
+	ix->visits++;
+	return ix;
+}
+
+static TidIndex *
+tid_index_private(const SiftPlanSnapshot *v, MemoryContext mcxt)
+{
+	TidIndex   *own = MemoryContextAlloc(mcxt, sizeof(TidIndex));
+
+	*own = tid_index_build(v, mcxt);
+	return own;
+}
+
+/* The index of the version of the manifest the view has, read by the visit of mcxt and kept for the next lookup; one of a view that lists micro-slabs, or of a version another visit's index of the file is not, is made for the lookup, in mcxt */
 static TidIndex *
 tid_index_of(Relation rel, const SiftPlanSnapshot *v, MemoryContext mcxt)
 {
@@ -407,26 +457,23 @@ tid_index_of(Relation rel, const SiftPlanSnapshot *v, MemoryContext mcxt)
 		f2_gbuf_register_invalidation();
 	}
 	if (v->slabs_in_memory)
-	{
-		TidIndex   *own = MemoryContextAlloc(mcxt, sizeof(TidIndex));
-
-		*own = tid_index_build(v, mcxt);
-		return own;
-	}
+		return tid_index_private(v, mcxt);
 	e = hash_search(tids.by_locator, &v->locator, HASH_FIND, NULL);
 	if (e != NULL && e->manifest_version == v->manifest_version)
 	{
 		e->tick = sift_cache_tick();
 		dlist_move_tail(&tids.lru, &e->lru_node);
-		return e;
+		return tid_visit(e, mcxt);
 	}
+	if (e != NULL && e->visits > 0)
+		return tid_index_private(v, mcxt);
 	built = tid_index_build(v, tids.cx);
 	built.relid = RelationGetRelid(rel);
 	built.relhash = sift_f2_rel_hash(rel);
 	built.tick = sift_cache_tick();
 	if (e != NULL)
 	{
-		MemoryContextDelete(e->cx);
+		sift_cache_delete_context(e->cx);
 		e->cx = built.cx;
 		e->slots = built.slots;
 		e->loose = built.loose;
@@ -437,14 +484,18 @@ tid_index_of(Relation rel, const SiftPlanSnapshot *v, MemoryContext mcxt)
 		e->manifest_version = built.manifest_version;
 		e->tick = built.tick;
 		dlist_move_tail(&tids.lru, &e->lru_node);
-		return e;
 	}
-	if (hash_get_num_entries(tids.by_locator) >= TID_INDEX_MAX)
-		tid_index_evict_one();
-	e = hash_search(tids.by_locator, &v->locator, HASH_ENTER, NULL);
-	*e = built;
-	dlist_push_tail(&tids.lru, &e->lru_node);
-	rel_list_link(tids.by_rel, e->relid, e->relhash, &e->rel_node);
+	else
+	{
+		while (hash_get_num_entries(tids.by_locator) >= TID_INDEX_MAX && tid_index_evict_one())
+			;
+		e = hash_search(tids.by_locator, &v->locator, HASH_ENTER, NULL);
+		*e = built;
+		dlist_push_tail(&tids.lru, &e->lru_node);
+		rel_list_link(tids.by_rel, e->relid, e->relhash, &e->rel_node);
+	}
+	(void) tid_visit(e, mcxt);
+	(void) sift_cache_commit();
 	return e;
 }
 
@@ -646,23 +697,6 @@ visit_part(const TidSlot *slot, void *arg)
 	return visit_desc(vp, &vp->view->partitions[slot->partition], &vp->view->partlists[slot->partition].parts[slot->part]);
 }
 
-static void
-tid_visit_done(void *arg pg_attribute_unused())
-{
-	tids.visits--;
-}
-
-/* A visit reads an index while it opens pins, which may ask the budget for room: no index is dropped until the context of the visit is deleted */
-static void
-tid_visit_begin(MemoryContext visit)
-{
-	MemoryContextCallback *done = MemoryContextAlloc(visit, sizeof(MemoryContextCallback));
-
-	*done = (MemoryContextCallback) {tid_visit_done, NULL, NULL};
-	MemoryContextRegisterResetCallback(visit, done);
-	tids.visits++;
-}
-
 struct SiftF2TidScan
 {
 	Relation rel;
@@ -696,7 +730,6 @@ sift_f2_tid_scan_visit(const SiftF2TidScan *scan, uint64 lo, uint64 hi, SiftF2Gr
 	MemoryContext pins = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 visit");
 	VisitPart vp = {scan->rel, scan->store, scan->view, lo, hi, (lo >> 16) == (hi >> 16), load, cb, arg};
 
-	tid_visit_begin(pins);
 	tid_index_visit(scan->index != NULL ? scan->index : tid_index_of(scan->rel, scan->view, pins), lo, hi, visit_part, &vp);
 	MemoryContextDelete(pins);
 }
@@ -766,7 +799,6 @@ sift_f2_locate_published_if(Relation rel, SiftF2Store *store, uint64 tid, SiftF2
 	const SiftPlanSnapshot *v = sift_plan_cache_get(rel, pinned);
 	VisitPart	vp = {rel, store, v, tid, tid, true, sift_f2_gcache_get, locate_cb, &a};
 
-	tid_visit_begin(pinned);
 	tid_index_visit(tid_index_of(rel, v, pinned), tid, tid, visit_part, &vp);
 	MemoryContextDelete(pinned);
 	return a.found;
@@ -788,7 +820,6 @@ sift_f2_locate_packed(Relation rel, SiftF2Store *store, uint64 tid, SiftF2Packed
 	if (sift_stage_holds_in(rel, tid, tid))
 		return false;
 	pinned = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 visit");
-	tid_visit_begin(pinned);
 	v = sift_plan_cache_get(rel, pinned);
 	vp = (VisitPart) {.rel = rel,.store = store,.view = v,.lo = tid,.hi = tid,.one_block = true,.packed = hit,.packed_arg = arg};
 	tid_index_visit(tid_index_of(rel, v, pinned), tid, tid, visit_part, &vp);
@@ -833,7 +864,6 @@ sift_f2_locate_order(Relation rel, SiftF2Store *store, uint64 tid)
 	uint64		key = UINT64_MAX;
 	VisitPart	vp = {rel, store, v, tid, tid, true, sift_f2_gbuf_load, NULL, &key};
 
-	tid_visit_begin(pinned);
 	tid_index_visit(tid_index_of(rel, v, pinned), tid, tid, order_part, &vp);
 	MemoryContextDelete(pinned);
 	return key;
@@ -910,7 +940,6 @@ sift_f2_locate_read(Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleL
 	{
 		uint64		ver;
 
-		tid_visit_begin(pins);
 		v = sift_plan_cache_get(rel, pins);
 		ver = v->manifest_version;
 		ix = tid_index_of(rel, v, pins);
@@ -926,3 +955,14 @@ sift_f2_locate_read(Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleL
 	MemoryContextDelete(pins);
 	return a.found;
 }
+
+#ifdef SIFT_TESTING
+PG_FUNCTION_INFO_V1(sift_test_f2_tid_indexes);
+
+/* The indexes of the manifests by address the backend keeps (at most TID_INDEX_MAX) */
+Datum
+sift_test_f2_tid_indexes(PG_FUNCTION_ARGS)
+{
+	PG_RETURN_INT32(tids.by_locator != NULL ? (int32) hash_get_num_entries(tids.by_locator) : 0);
+}
+#endif

@@ -490,7 +490,10 @@ preserve_scope_maps(SiftPlanSnapshot *s, const SiftManifestScopeRef *scopes, int
 	s->nscope_maps = nscopes;
 }
 
-/* Reads the directory and the part lists that moved since s was loaded into s->cx; s is left as it was when a read fails */
+/*
+ * Reads the directory and the part lists that moved since s was loaded, in scratch memory that an error or a cancel frees with the statement; only a read that completed is copied into
+ * s->cx (no interrupt is taken after it), so s is left as it was when a read fails
+ */
 static void
 load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 {
@@ -502,27 +505,39 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 	MemoryContext scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift plan snapshot read");
 	MemoryContext caller = MemoryContextSwitchTo(scratch);
 	SiftManifestRead mr = read_directory_of(rel, &at, &shared, &scopes, &nscopes);
-	/* MEM[MEM-IDLE-07]: cachebudget plan snapshot ctx (1 KB init + partitions + part lists + card view; evictable LRU) */
-	MemoryContext prev = MemoryContextSwitchTo(s->cx);
-	SiftPlanPartList *lists = palloc0(Max(mr.n, 1) * sizeof(SiftPlanPartList));
+	SiftPlanPartList *read = palloc0(Max(mr.n, 1) * sizeof(SiftPlanPartList));
 	bool	   *reused = palloc0(Max(s->npartitions, 1));
-	SiftPartitionEntry *entries = palloc(Max(mr.n, 1) * sizeof(SiftPartitionEntry));
-	SiftManifestScopeRef *kept = palloc(Max(nscopes, 1) * sizeof(SiftManifestScopeRef));
+	bool	   *fresh = palloc0(Max(mr.n, 1));
+	SiftPlanPartList *lists;
+	SiftPartitionEntry *entries;
+	SiftManifestScopeRef *kept;
 	bool		keep_card;
 
-	reuse_lists(s, &mr, lists, reused);
+	reuse_lists(s, &mr, read, reused);
 	for (int i = 0; i < mr.n; i++)
 	{
-		if (lists[i].parts != NULL)
+		if (read[i].parts != NULL)
 			continue;
-		lists[i].part_id = mr.entries[i].part_id;
-		lists[i].manifest_gen = mr.entries[i].manifest_gen;
-		if (shared && shm_list_get(&rel->rd_locator, mr.version, i, &mr.entries[i], &lists[i]))
+		read[i].part_id = mr.entries[i].part_id;
+		read[i].manifest_gen = mr.entries[i].manifest_gen;
+		fresh[i] = true;
+		if (shared && shm_list_get(&rel->rd_locator, mr.version, i, &mr.entries[i], &read[i]))
 			continue;
-		lists[i].parts = read_parts_exact(s->cx, prev, rel, &mr.entries[i], &lists[i].nparts);
+		read[i].parts = read_parts_exact(scratch, scratch, rel, &mr.entries[i], &read[i].nparts);
 		PLAN_STAT(partlists_read, 1);
-		if (shared && lists[i].nparts > 0)
-			shm_list_put(&rel->rd_locator, mr.version, i, &lists[i]);
+		if (shared && read[i].nparts > 0)
+			shm_list_put(&rel->rd_locator, mr.version, i, &read[i]);
+	}
+	/* MEM[MEM-IDLE-07]: cachebudget plan snapshot ctx (1 KB init + partitions + part lists + card view; evictable LRU) */
+	MemoryContextSwitchTo(s->cx);
+	lists = palloc(Max(mr.n, 1) * sizeof(SiftPlanPartList));
+	entries = palloc(Max(mr.n, 1) * sizeof(SiftPartitionEntry));
+	kept = palloc(Max(nscopes, 1) * sizeof(SiftManifestScopeRef));
+	for (int i = 0; i < mr.n; i++)
+	{
+		lists[i] = read[i];
+		if (fresh[i])
+			lists[i].parts = memcpy(palloc(Max(read[i].nparts, 1) * sizeof(SiftPartDesc)), read[i].parts, read[i].nparts * sizeof(SiftPartDesc));
 	}
 	keep_card = keep_card_view(s, meta, &mr, lists, reused);
 	for (int k = 0; k < s->npartitions; k++)
@@ -656,7 +671,12 @@ sift_plan_cache_get(Relation rel, MemoryContext mcxt)
 	{
 		load(s, rel, &meta);
 		PLAN_STAT(refreshes, 1);
-		return pin(s, mcxt);
+		pin(s, mcxt);
+		if (s->size > sift_cache_limit_bytes())
+			retire(s);
+		else
+			(void) sift_cache_commit();
+		return s;
 	}
 	if (s != NULL)
 		retire(s);
