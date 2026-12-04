@@ -49,6 +49,28 @@ sift_agg_scope_key_var(const ScopePlan *p, const Node *n)
 	return IsA(n, Var) && sift_agg_scope_pairs_attno(p, (const Var *) n) == p->leg.key;
 }
 
+/* count(DISTINCT key) of the scope key: the keys whose cube of the row holds a row of the join, which the summary counts as it reads them (a NULL key has no pair in it) */
+bool
+sift_agg_scope_key_count(const ScopePlan *p, const Aggref *a)
+{
+	SiftAggKind kind;
+	const Node *arg = list_length(a->args) == 1 ? (const Node *) linitial_node(TargetEntry, a->args)->expr : NULL;
+
+	return arg != NULL && sift_agg_agg_kind(a, &kind) && kind == SAGG_COUNT_DISTINCT && sift_agg_scope_key_var(p, arg) &&
+		(!type_is_collatable(exprType(arg)) || !OidIsValid(a->inputcollid) || get_collation_isdeterministic(a->inputcollid));
+}
+
+/* A tuple of the summary is the cube of one key, or of every key the statement names when its scope is one summary: what the count of the keys of the tuple is read from */
+bool
+sift_agg_scope_key_count_ok(const ScopePlan *p, int nparts)
+{
+	bool		counts = false;
+
+	for (int i = 0; i < p->spec.ncols; i++)
+		counts |= p->spec.col[i] == SCOPE_COL_KEYS;
+	return !counts || (!p->spec.has_dim_usage && (nparts == 1 || p->spec.by_key || (sift_agg_scope_keys_bound(&p->spec) && !sift_agg_scope_keys_listed(&p->spec))));
+}
+
 /* Is opno the equality of the scope key column, under a deterministic collation for a string key */
 static bool
 key_equality(Oid key_type, Oid opno, Oid inputcollid)

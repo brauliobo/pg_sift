@@ -754,8 +754,8 @@ sift_agg_scope_finalize_dims(ScopePlan *p)
 	return false;
 }
 
-static bool
-dim_has_unique_pk(const RelOptInfo *drel, AttrNumber pk_att)
+bool
+sift_agg_scope_unique_col(const RelOptInfo *drel, AttrNumber pk_att)
 {
 	foreach_node(IndexOptInfo, ix, drel->indexlist)
 		if (ix->unique && ix->immediate && !ix->hypothetical && ix->indpred == NIL && ix->nkeycolumns == 1 && ix->indexkeys[0] == pk_att)
@@ -879,7 +879,7 @@ check_dim_rel(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *drel, RelOptInfo 
 		*pk_type = dv->vartype;
 		ec_hits++;
 	}
-	return ec_hits == 1 && dim_has_unique_pk(drel, *pk_att);
+	return ec_hits == 1 && sift_agg_scope_unique_col(drel, *pk_att);
 }
 
 bool

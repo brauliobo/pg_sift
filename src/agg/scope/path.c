@@ -178,7 +178,7 @@ sift_agg_scope_read_price(const ScopePlan *p, Path *path)
 	path->total_cost = path->startup_cost + 2 * random_page_cost * cold;
 }
 
-/* What the node pays once, however many partitions it reads: a record for each of the rows it leaves (a cube of a key or a month, a row of a ring), and the dimensions it joins */
+/* What the node pays once, however many partitions it reads: a record for each of the rows it leaves (a cube of a key or a month, a row of a ring), the dimensions it joins and the keys it reads */
 void
 sift_agg_scope_out_price(const ScopePlan *p, double rows, Path *path)
 {
@@ -187,6 +187,11 @@ sift_agg_scope_out_price(const ScopePlan *p, double rows, Path *path)
 	{
 		path->startup_cost += p->dim_rels[k]->cheapest_total_path->total_cost;
 		path->total_cost += p->dim_rels[k]->cheapest_total_path->total_cost;
+	}
+	if (p->key_path != NULL)
+	{
+		path->startup_cost += p->key_path->total_cost;
+		path->total_cost += p->key_path->total_cost;
 	}
 }
 

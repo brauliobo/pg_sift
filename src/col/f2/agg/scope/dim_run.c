@@ -85,7 +85,7 @@ prepare_one_dim_join(PlanState *dps, int64 **keys_out, int *nkeys_out)
 
 	for (;;)
 	{
-		TupleTableSlot *slot = ExecProcNode(dps);
+		TupleTableSlot *slot = sift_f2_scope_child_next(dps);
 		bool		isnull = false;
 		Datum		d;
 		Oid			typid;

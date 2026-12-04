@@ -71,6 +71,7 @@ typedef struct ScopeState
 	int			cap_rows;
 	int			at;
 	uint64		keys_read;
+	int64		merged_keys;	/* of the cube the keys of a list or of the summary add up to: those that hold a row */
 	int64		nkeys;			/* the keys the run had (-1: not run) */
 	const char *fallback;		/* why the run took the join (NULL: it read the summary) */
 	SiftAggSpec *scan_spec;				/* the newest rows of a key (spec->topk): the columns of the rows */
@@ -143,53 +144,14 @@ scope_begin(CustomScanState *node, EState *estate, int eflags)
 		st->scan_spec = sift_agg_spec_unpack(lsecond(cs->custom_private), estate->es_param_list_info);
 }
 
-static int64
-key_value(ScopeState *st, bool *isnull)
-{
-	ExprContext *ec = st->css.ss.ps.ps_ExprContext;
-	Datum		d = ExecEvalExprSwitchContext(st->key, ec, isnull);
-
-	return *isnull ? 0 : sift_scope_key_code(st->key_type, st->km, d);
-}
-
 static void
 key_list(ScopeState *st, int64 **keys, uint32 *nkeys)
 {
-	bool		isnull = true;
-	Datum		d;
-	Datum	   *vals;
-	bool	   *nulls;
-	int			n = 0;
-	uint32		u = 0;
-	int16		typlen;
-	bool		typbyval;
-	char		typalign;
+	const ScopeSpec *sp = st->spec;
+	const SiftScopeKeyArgs a = {.key = st->key,.key_type = st->key_type,.array = sp->key_array,.km = st->km,.ec = st->css.ss.ps.ps_ExprContext,
+	.rel = sp->key_rel ? list_nth(st->css.custom_ps, 1 + sp->ndim_joins) : NULL};
 
-	*keys = palloc(sizeof(int64));
-	*nkeys = 0;
-	if (!st->spec->key_given)
-		return;
-	if (!st->spec->key_array)
-	{
-		const int64 k = key_value(st, &isnull);
-
-		if (!isnull)
-			(*keys)[(*nkeys)++] = k;
-		return;
-	}
-	d = ExecEvalExprSwitchContext(st->key, st->css.ss.ps.ps_ExprContext, &isnull);
-	if (isnull)
-		return;
-	get_typlenbyvalalign(st->key_type, &typlen, &typbyval, &typalign);
-	deconstruct_array(DatumGetArrayTypeP(d), st->key_type, typlen, typbyval, typalign, &vals, &nulls, &n);
-	*keys = repalloc(*keys, (Size) Max(n, 1) * sizeof(int64));
-	for (int i = 0; i < n; i++)
-		if (!nulls[i])
-			(*keys)[u++] = sift_scope_key_code(st->key_type, st->km, vals[i]);
-	qsort(*keys, u, sizeof(int64), sift_cmp_i64);
-	for (uint32 i = 0; i < u; i++)
-		if (*nkeys == 0 || (*keys)[*nkeys - 1] != (*keys)[i])
-			(*keys)[(*nkeys)++] = (*keys)[i];
+	*nkeys = sift_f2_scope_key_list(&a, keys);
 }
 
 static Datum
@@ -276,6 +238,15 @@ agg_datum(const SiftAggCall *a, const SiftScopeCubeAcc *c, bool *isnull)
 	return sift_f2_scope_agg_datum(a, c, isnull);
 }
 
+/* count(DISTINCT key) of a tuple: the keys added into it that hold a row, or whether the one key of it does */
+static int64
+row_keys(const ScopeState *st, const SiftScopeCubeAcc *c)
+{
+	const ScopeSpec *sp = st->spec;
+
+	return !sp->by_key && (!sift_agg_scope_keys_bound(sp) || sift_agg_scope_keys_listed(sp)) ? st->merged_keys : c->row_count > 0;
+}
+
 /* A tuple: the key, the time bucket and the aggregates of the cube, in the order of the scan tlist */
 static void
 emit_row(void *arg, Datum key, int32 month, const SiftScopeCubeAcc *c)
@@ -290,7 +261,8 @@ emit_row(void *arg, Datum key, int32 month, const SiftScopeCubeAcc *c)
 	{
 		if (sp->col[i] >= 0 && sp->agg[sp->col[i]].fclause > 0 && !(c->leaf[sp->agg[sp->col[i]].arg.attno].zflags & SIFT_SLA_BINS))
 			st->inexact = true;
-		v[i] = sp->col[i] == SCOPE_COL_KEY ? key : sp->col[i] == SCOPE_COL_MONTH ? sift_f2_scope_bucket_datum(sp->month_type, st->time_grain, month) : agg_datum(&sp->agg[sp->col[i]], c, &n[i]);
+		v[i] = sp->col[i] == SCOPE_COL_KEY ? key : sp->col[i] == SCOPE_COL_MONTH ? sift_f2_scope_bucket_datum(sp->month_type, st->time_grain, month) :
+			sp->col[i] == SCOPE_COL_KEYS ? Int64GetDatum(row_keys(st, c)) : agg_datum(&sp->agg[sp->col[i]], c, &n[i]);
 	}
 	push_row(st, v, n);
 }
@@ -517,6 +489,7 @@ read_merged(ScopeState *st, SiftF2Scope *sc, const int64 *keys, uint32 nkeys, co
 	int64	   *ak = NULL;
 	uint32		na = keys == NULL ? sift_f2_scope_added_keys(sc, &ak) : 0;
 
+	st->merged_keys = 0;
 	for (uint32 i = 0, j = 0; i < nkeys || j < na;)
 	{
 		SiftScopeL2Root scratch;
@@ -547,6 +520,7 @@ read_merged(ScopeState *st, SiftF2Scope *sc, const int64 *keys, uint32 nkeys, co
 		st->keys_read++;
 		if (!read_cube(st, sc, root, key, *q, w, &c))
 			continue;
+		st->merged_keys += c.row_count > 0;
 		if (!st->spec->has_dim_usage)
 			sift_scube_flatten_leaves(&c);
 		if (any)
@@ -599,16 +573,16 @@ read_summary(ScopeState *st, SiftF2Scope *sc, const SiftScopeMonthWindow *w, con
 	const SiftScopeSpan span = window_span(w);
 	bool		ok = true;
 
-	if (!w->empty && (!st->spec->key_given || nkeys > 0) && !sift_f2_scope_prepare_exclusions(sc, span))
+	if (!w->empty && (!sift_agg_scope_keys_bound(st->spec) || nkeys > 0) && !sift_f2_scope_prepare_exclusions(sc, span))
 	{
 		st->fallback = "the exclusion overlay exceeds its row limit";
 		return false;
 	}
-	if (!st->spec->key_given && !st->spec->by_key)
+	if (!sift_agg_scope_keys_bound(st->spec) && !st->spec->by_key)
 		return read_merged(st, sc, NULL, sc->meta.hdr.nkeys, &q, w);
-	if (st->spec->key_array && !st->spec->by_key)
+	if (sift_agg_scope_keys_listed(st->spec) && !st->spec->by_key)
 		return read_merged(st, sc, keys, nkeys, &q, w);
-	if (st->spec->key_given)
+	if (sift_agg_scope_keys_bound(st->spec))
 	{
 		if (nkeys == 0)
 		{
@@ -806,7 +780,7 @@ read_source(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 	}
 	st->sc = sc;
 	st->mode = Max(st->mode, sift_f2_scope_mode(sc));
-	st->nkeys = st->spec->key_given || st->spec->topk ? nkeys : sc->meta.hdr.nkeys;
+	st->nkeys = sift_agg_scope_keys_bound(st->spec) || st->spec->topk ? nkeys : sc->meta.hdr.nkeys;
 	ok = st->spec->topk ? topk_read(st, sc, keys, nkeys) : read_summary(st, sc, w, keys, nkeys);
 	st->sc = NULL;
 	sift_f2_scope_close(sc);

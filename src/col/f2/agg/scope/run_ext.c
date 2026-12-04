@@ -199,7 +199,7 @@ ext_prepare_dim_join(PlanState *dps, const ScopeSpec *sp, int64 **keys_out, int 
 	}
 	for (;;)
 	{
-		TupleTableSlot *slot = ExecProcNode(dps);
+		TupleTableSlot *slot = sift_f2_scope_child_next(dps);
 		bool		isnull = false;
 		Datum		d;
 		Oid			typid;

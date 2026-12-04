@@ -38,6 +38,22 @@ extern bool sift_f2_scope_bucket_ok(Oid time_type, ScopeTimeGrain grain, int32 b
 extern bool sift_f2_scope_month_window(ExprContext *ec, const ScopeSpec *spec, ExprState *const *lo, const Oid *lo_type,
 									   ExprState *const *hi, const Oid *hi_type, SiftScopeMonthWindow *w);
 
+/* What names the keys of a run (keys.c): the expression of the statement (NULL: none; array: of an array type, key_type its element), the child of the relations joined to the key (NULL: none) */
+typedef struct SiftScopeKeyArgs
+{
+	ExprState  *key;
+	Oid			key_type;
+	bool		array;
+	PlanState  *rel;
+	SiftKeyMap *km;
+	ExprContext *ec;
+} SiftScopeKeyArgs;
+
+/* The next row of a child the node reads before the summary (the keys, a dimension): in the query's context, where the child keeps what it opens for every rescan */
+extern TupleTableSlot *sift_f2_scope_child_next(PlanState *child);
+/* The keys of the run, sorted, each once, palloc'd: how many */
+extern uint32 sift_f2_scope_key_list(const SiftScopeKeyArgs *a, int64 **keys);
+
 #define SIFT_SCOPE_DIM_JOIN_MAX_KEYS 256
 
 typedef struct SiftScopeDimExec
