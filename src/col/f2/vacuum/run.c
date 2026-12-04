@@ -189,6 +189,7 @@ seal_parts(Relation rel, FullTransactionId horizon, uint64 part_id)
 		for (int i = 0; i < mr.n; i++)
 			if (part_id == 0 || mr.entries[i].part_id == part_id)
 				seal_partition(rel, &mr.entries[i], &hc);
+		pfree(mr.entries);
 	}
 	PG_FINALLY();
 	{
@@ -212,6 +213,7 @@ settle_due(Relation rel, const SiftPartSpec *spec, FullTransactionId horizon)
 			(void) sift_l0_slab_flush(rel, e->part_id, e->key_lo, spec);
 		(void) sift_dv_consolidate(rel, e->part_id, e->key_lo);
 	}
+	pfree(mr.entries);
 }
 
 /*
@@ -223,6 +225,7 @@ plan_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *pa
 {
 	uint64	   *folds;
 	SiftCompactChain chain;
+	SiftCompactGroup *groups;
 
 	if (all)
 		return sift_compact_plan_all_cut(parts, np, sift_maint_worker_budget_bytes(4, 1), &cut, ngroups);
@@ -234,7 +237,9 @@ plan_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *pa
 		chain.nfold = sift_col_delta_fold_gens(rel, e, parts, np, horizon, fold_short, folds, 0);
 		chain.dirty_time = sift_manifest_read_col_delta(rel, e).flags & (SIFT_CDLA_DIRTY_TIME0 | SIFT_CDLA_DIRTY_TIME1);
 	}
-	return sift_compact_plan_chained_cut(parts, np, sift_maint_worker_budget_bytes(4, 1), &cut, &chain, ngroups);
+	groups = sift_compact_plan_chained_cut(parts, np, sift_maint_worker_budget_bytes(4, 1), &cut, &chain, ngroups);
+	pfree(folds);
+	return groups;
 }
 
 /* Whether the plan of the partition, as the groups it wrote left it, has a group: what a worker that wrote asks a second step for */
@@ -600,6 +605,7 @@ hand_off(Relation rel, const SiftF2Rel *f, const SiftManifestRead *mr, FullTrans
 		SiftPartDesc *parts = sift_manifest_read_parts(rel, e, &np);
 
 		(void) plan_partition(rel, e, parts, np, horizon, cut, false, false, &ngroups);
+		pfree(parts);
 		if (e->l0_slab_blk != InvalidBlockNumber && !sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, e->part_id))
 			return false;
 		if (ngroups > 0 && !request_compact(rel, e))
@@ -811,7 +817,7 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 	SiftErrCtx	ctx;
 	SiftTailShrinkResult shrink = {0};
 	SiftF2Trace tr;
-	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift compaction");
+	MemoryContext cx;
 	uint64		written = 0,
 				budget = full ? UINT64_MAX : sift_vacuum_rewrite_budget(false);
 	bool		within = false,
@@ -828,6 +834,7 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 		return stats;
 	if (!sift_worker_paced())
 		VacuumUpdateCosts();
+	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift compaction");
 	prev_ring = sift_maint_ring;
 	sift_maint_ring_open();
 	PG_TRY();
@@ -885,7 +892,7 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 			sift_f2_trace_phase(&tr, "shrink");
 			shrink = sift_fsm_tail_shrink(rel, false);
 		}
-		MemoryContextDelete(cx);
+		pfree(mr.entries);
 		if (rel->rd_index->indisvalid && (pgWalUsage.wal_bytes != wal_base || stats->tuples_removed > 0))
 			sift_col_meta_note_ok(rel, SIFT_JOB_VACUUM, start, false);
 		(void) sift_col_open_meta(rel, &meta);
@@ -901,6 +908,7 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 		if (vac_read)
 			sift_horizon_vacuum_read_end(rel);
 		sift_maint_ring = prev_ring;
+		MemoryContextDelete(cx);
 	}
 	PG_END_TRY();
 	return stats;

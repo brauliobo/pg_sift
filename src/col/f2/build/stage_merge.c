@@ -111,7 +111,7 @@ static void
 open_batch_cursors(SiftF2Stage *st, MemoryContext batch_cx, SiftF2StageSlice *batch, int k,
 				   const bool *is_group_parent, BufFile *reduce_out, uint32 io_cap,
 				   StringInfo shared_comp, StageSliceCursor **cursors,
-				   BatchSpillHandle *handles, int *nhandles_out)
+				   BatchSpillHandle *handles)
 {
 	const SiftPartSpec *spec = &st->f->spec;
 	int			nhandles = 0;
@@ -170,7 +170,6 @@ open_batch_cursors(SiftF2Stage *st, MemoryContext batch_cx, SiftF2StageSlice *ba
 			SIFT_INVARIANT(sf != reduce_out, "sift: staged reduce input aliases output");
 		cursors[i] = sift_f2_stage_cursor_open(batch_cx, s, spec, is_group_parent, io_cap, mem_base, sf, owns_file, shared_comp);
 	}
-	*nhandles_out = nhandles;
 }
 
 static int64
@@ -541,7 +540,6 @@ stage_merge_batch(SiftF2Stage *st, MemoryContext merge_cx, SiftF2StageSlice *bat
 	const SiftPartSpec *spec = &st->f->spec;
 	StageSliceCursor **cursors = palloc0((Size) k * sizeof(StageSliceCursor *));
 	BatchSpillHandle *handles = palloc0((Size) Max(k, 1) * sizeof(BatchSpillHandle));
-	int			nhandles = 0;
 	StringInfoData shared_comp;
 	SiftLoserTree *lt;
 	SiftRowBuf *dst_rb = NULL;
@@ -563,79 +561,86 @@ stage_merge_batch(SiftF2Stage *st, MemoryContext merge_cx, SiftF2StageSlice *bat
 		dst_rb = sift_rowbuf_new(spec);
 	}
 
-	open_batch_cursors(st, batch_cx, batch, k, is_group_parent, reduce_out, io_cap, &shared_comp, cursors, handles, &nhandles);
-	lt = sift_loser_tree_create(batch_cx, cursors, k, st->keys_cover_order);
-
-	for (;;)
+	PG_TRY();
 	{
-		StageSliceCursor *top = sift_loser_tree_winner(lt);
-		SiftF2StageDel del;
-		bool		has_del = false;
-		int			exhausted = -1;
+		open_batch_cursors(st, batch_cx, batch, k, is_group_parent, reduce_out, io_cap, &shared_comp, cursors, handles);
+		lt = sift_loser_tree_create(batch_cx, cursors, k, st->keys_cover_order);
 
-		if (top == NULL)
-			break;
-		CHECK_FOR_INTERRUPTS();
-		if (es != NULL)
-			epoch_sink_push_row(es, top);
-		else if (sw != NULL)
-			sift_part_stream_push_cursor_row(sw, top);
-		else
+		for (;;)
 		{
-			sift_f2_stage_cursor_emit(top, dst_rb, &del, &has_del);
-			if (has_del)
+			StageSliceCursor *top = sift_loser_tree_winner(lt);
+			SiftF2StageDel del;
+			bool		has_del = false;
+			int			exhausted = -1;
+
+			if (top == NULL)
+				break;
+			CHECK_FOR_INTERRUPTS();
+			if (es != NULL)
+				epoch_sink_push_row(es, top);
+			else if (sw != NULL)
+				sift_part_stream_push_cursor_row(sw, top);
+			else
 			{
-				if (ndels == dels_cap)
+				sift_f2_stage_cursor_emit(top, dst_rb, &del, &has_del);
+				if (has_del)
 				{
-					dels_cap = Max(32, dels_cap * 2);
-					dels = dels ? repalloc(dels, (Size) dels_cap * sizeof(SiftF2StageDel))
-						: palloc((Size) dels_cap * sizeof(SiftF2StageDel));
+					if (ndels == dels_cap)
+					{
+						dels_cap = Max(32, dels_cap * 2);
+						dels = dels ? repalloc(dels, (Size) dels_cap * sizeof(SiftF2StageDel))
+							: palloc((Size) dels_cap * sizeof(SiftF2StageDel));
+					}
+					dels[ndels++] = del;
 				}
-				dels[ndels++] = del;
+				if (dst_rb->n >= SIFT_STAGE_CHUNK_ROWS || sift_stage_rowbuf_used(dst_rb) >= reduce_target || sift_rowbuf_at_cap(dst_rb, 0))
+				{
+					Size		freed = dst_rb->mem_bytes;
+					Size		chunk_written pg_attribute_unused() = sift_f2_stage_stream_chunk(dst_rb, dels, ndels, reduce_out);
+
+					sift_stage_stats_add_spill(st, chunk_written, 0, 0);
+					sift_build_rowbuf_reset(dst_rb);
+					if (freed > dst_rb->mem_bytes)
+						sift_mem_release_os(freed - dst_rb->mem_bytes);
+					ndels = 0;
+				}
 			}
-			if (dst_rb->n >= SIFT_STAGE_CHUNK_ROWS || sift_stage_rowbuf_used(dst_rb) >= reduce_target || sift_rowbuf_at_cap(dst_rb, 0))
+			sift_loser_tree_advance(lt, &exhausted);
+			if (exhausted >= 0)
 			{
-				Size		freed = dst_rb->mem_bytes;
-				Size		chunk_written pg_attribute_unused() = sift_f2_stage_stream_chunk(dst_rb, dels, ndels, reduce_out);
+				const SiftF2StageSlice *done_slice = sift_f2_stage_cursor_slice(cursors[exhausted]);
 
-				sift_stage_stats_add_spill(st, chunk_written, 0, 0);
-				sift_build_rowbuf_reset(dst_rb);
-				if (freed > dst_rb->mem_bytes)
-					sift_mem_release_os(freed - dst_rb->mem_bytes);
-				ndels = 0;
+				sift_f2_stage_cursor_close(cursors[exhausted]);
+				cursors[exhausted] = NULL;
+				free_consumed_slice(st, done_slice);
 			}
 		}
-		sift_loser_tree_advance(lt, &exhausted);
-		if (exhausted >= 0)
-		{
-			const SiftF2StageSlice *done_slice = sift_f2_stage_cursor_slice(cursors[exhausted]);
 
-			sift_f2_stage_cursor_close(cursors[exhausted]);
-			cursors[exhausted] = NULL;
-			free_consumed_slice(st, done_slice);
+		if (sw == NULL && es == NULL)
+		{
+			Size		freed = dst_rb->mem_bytes;
+			Size		chunk_written pg_attribute_unused() = sift_f2_stage_stream_chunk(dst_rb, dels, ndels, reduce_out);
+			Size		end_written pg_attribute_unused() = sift_f2_stage_stream_end(reduce_out);
+
+			sift_stage_stats_add_spill(st, chunk_written + end_written, 0, 1);
+			*reduced_out = (SiftF2StageSlice) {
+				.part_idx = batch[0].part_idx,
+				.worker_id = UINT32_MAX,
+				.bucket_id = (uint16) reduce_out_slot,
+				.in_spill = true,
+				.fileno = reduced_out->fileno,
+				.offset = reduced_out->offset
+			};
+			sift_rowbuf_free(dst_rb);
+			sift_mem_release_os(freed);
 		}
 	}
-
-	if (sw == NULL && es == NULL)
+	PG_FINALLY();
 	{
-		Size		freed = dst_rb->mem_bytes;
-		Size		chunk_written pg_attribute_unused() = sift_f2_stage_stream_chunk(dst_rb, dels, ndels, reduce_out);
-		Size		end_written pg_attribute_unused() = sift_f2_stage_stream_end(reduce_out);
-
-		sift_stage_stats_add_spill(st, chunk_written + end_written, 0, 1);
-		*reduced_out = (SiftF2StageSlice) {
-			.part_idx = batch[0].part_idx,
-			.worker_id = UINT32_MAX,
-			.bucket_id = (uint16) reduce_out_slot,
-			.in_spill = true,
-			.fileno = reduced_out->fileno,
-			.offset = reduced_out->offset
-		};
-		sift_rowbuf_free(dst_rb);
-		sift_mem_release_os(freed);
+		for (int h = 0; h < k && handles[h].file != NULL; h++)
+			BufFileClose(handles[h].file);
 	}
-	for (int h = 0; h < nhandles; h++)
-		BufFileClose(handles[h].file);
+	PG_END_TRY();
 	pfree(handles);
 	if (shared_comp.data != NULL)
 		pfree(shared_comp.data);
@@ -844,17 +849,20 @@ merge_partition(SiftF2Stage *st, SiftF2Build *bs, int part_idx)
 	else
 	{
 		SiftPartStreamWriter *volatile sw = NULL;
+		SiftPartDesc desc;
+		bool volatile unrecorded = false;
 
 		PG_TRY();
 		{
-			SiftPartDesc desc;
 			const SiftPendDelRec *ended = NULL;
 			int			nended = 0;
 
 			sw = sift_part_stream_begin(bs, part_idx, st->shared_codecs, total_rows, est_bytes);
 			stage_merge_batch(st, merge_cx, slices, k, is_group_parent, 0, NULL, NULL, sw, NULL);
 			desc = sift_part_stream_finish(sw, &ended, &nended);
+			unrecorded = true;
 			sift_f2_build_record_parts(bs, part_idx, &desc, 1, ended, nended);
+			unrecorded = false;
 			sift_part_stream_free(sw);
 			sw = NULL;
 		}
@@ -865,6 +873,8 @@ merge_partition(SiftF2Stage *st, SiftF2Build *bs, int part_idx)
 			MemoryContextSwitchTo(old);
 			edata = CopyErrorData();
 			FlushErrorState();
+			if (unrecorded)
+				sift_part_stream_release_parts(sift_f2_build_index(bs), sift_f2_build_part_id(bs, part_idx), &desc, 1);
 			if (sw != NULL)
 			{
 				sift_part_stream_abort(sw);

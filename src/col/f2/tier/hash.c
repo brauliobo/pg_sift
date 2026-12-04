@@ -62,6 +62,8 @@ sift_sha256_update(SiftSha256 *c, const void *data, size_t len)
 {
 	const uint8 *p = data;
 
+	if (len == 0)
+		return;
 	c->len += len;
 	if (c->nbuf > 0)
 	{
@@ -116,7 +118,7 @@ sift_hmac_sha256(const void *key, size_t klen, const void *msg, size_t mlen, uin
 		sift_sha256_update(&c, key, klen);
 		sift_sha256_final(&c, k);
 	}
-	else
+	else if (klen > 0)
 		memcpy(k, key, klen);
 	for (int i = 0; i < 64; i++)
 	{

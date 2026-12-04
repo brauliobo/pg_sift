@@ -72,14 +72,62 @@ row_raw_est(const SiftRowBuf *rb, int r)
 	return bytes;
 }
 
+/* v in its low w bytes (1, 2 or 4), into the room put_u32_tag or put_i64_tag made */
+static inline void
+put_uint(StringInfo out, uint32 v, Size w)
+{
+	if (w == 1)
+		out->data[out->len] = (char) (uint8) v;
+	else if (w == 2)
+	{
+		uint16		h = (uint16) v;
+
+		memcpy(out->data + out->len, &h, sizeof(h));
+	}
+	else
+		memcpy(out->data + out->len, &v, sizeof(v));
+	out->len += (int) w;
+}
+
+/* The tag of n uint32 values, CONST with the value when they are all first, else the narrowest of U8, U16 and RAW that holds max, and room for them: the width of each, 0 for CONST */
+static Size
+put_u32_tag(StringInfo out, bool same, uint32 first, uint32 max, uint32 n)
+{
+	Size		w = max <= PG_UINT8_MAX ? 1 : (max <= PG_UINT16_MAX ? 2 : 4);
+
+	if (same)
+	{
+		appendStringInfoChar(out, STAGE_ENC_CONST);
+		appendBinaryStringInfo(out, (const char *) &first, sizeof(uint32));
+		return 0;
+	}
+	appendStringInfoChar(out, (char) (w == 1 ? STAGE_ENC_U8 : (w == 2 ? STAGE_ENC_U16 : STAGE_ENC_RAW)));
+	enlargeStringInfo(out, (int) (n * w));
+	return w;
+}
+
+/* The tag of n int64 values from min_v to min_v + span: CONST, U8, U16 or U32 of the deltas, each with min_v, else RAW; and room for them: the width of each, 0 for CONST */
+static Size
+put_i64_tag(StringInfo out, int64 min_v, uint64 span, uint32 n)
+{
+	Size		w = span == 0 ? 0 : (span <= PG_UINT8_MAX ? 1 : (span <= PG_UINT16_MAX ? 2 : (span <= PG_UINT32_MAX ? 4 : sizeof(int64))));
+	static const uint8 tags[] = {[0] = STAGE_ENC_CONST,[1] = STAGE_ENC_U8,[2] = STAGE_ENC_U16,[4] = STAGE_ENC_U32,[8] = STAGE_ENC_RAW};
+
+	appendStringInfoChar(out, (char) tags[w]);
+	if (w < sizeof(int64))
+		appendBinaryStringInfo(out, (const char *) &min_v, sizeof(int64));
+	enlargeStringInfo(out, (int) (n * w));
+	return w;
+}
+
 static void
 write_compact_u32s(const uint32 *vals, const bool *isnull, const int *perm, int lo, int hi, StringInfo out)
 {
-	uint32		nvals = (uint32) (hi - lo);
 	uint32		first = 0,
 				max_v = 0;
 	bool		have = false,
 				same = true;
+	Size		w;
 
 	for (int k = lo; k < hi; k++)
 	{
@@ -97,54 +145,17 @@ write_compact_u32s(const uint32 *vals, const bool *isnull, const int *perm, int 
 		if (vals[idx] > max_v)
 			max_v = vals[idx];
 	}
-	if (same)
-	{
-		appendStringInfoChar(out, STAGE_ENC_CONST);
-		appendBinaryStringInfo(out, (const char *) &first, sizeof(uint32));
-	}
-	else if (max_v <= PG_UINT8_MAX)
-	{
-		appendStringInfoChar(out, STAGE_ENC_U8);
-		enlargeStringInfo(out, (int) nvals);
-		for (int k = lo; k < hi; k++)
-			out->data[out->len++] = (char) ((uint8) vals[row_at(perm, k)]);
-	}
-	else if (max_v <= PG_UINT16_MAX)
-	{
-		appendStringInfoChar(out, STAGE_ENC_U16);
-		enlargeStringInfo(out, (int) (nvals * sizeof(uint16)));
-		for (int k = lo; k < hi; k++)
-		{
-			uint16		v = (uint16) vals[row_at(perm, k)];
-
-			memcpy(out->data + out->len, &v, sizeof(uint16));
-			out->len += sizeof(uint16);
-		}
-	}
-	else
-	{
-		appendStringInfoChar(out, STAGE_ENC_RAW);
-		if (perm == NULL)
-			appendBinaryStringInfo(out, (const char *) (vals + lo), (int) (nvals * sizeof(uint32)));
-		else
-		{
-			enlargeStringInfo(out, (int) (nvals * sizeof(uint32)));
-			for (int k = lo; k < hi; k++)
-			{
-				memcpy(out->data + out->len, &vals[perm[k]], sizeof(uint32));
-				out->len += sizeof(uint32);
-			}
-		}
-	}
+	w = put_u32_tag(out, same, first, max_v, (uint32) (hi - lo));
+	for (int k = lo; w > 0 && k < hi; k++)
+		put_uint(out, vals[row_at(perm, k)], w);
 }
 
 static void
 write_compact_ints(const int64 *vals, const bool *isnull, const int *perm, int lo, int hi, StringInfo out)
 {
-	uint32		nvals = (uint32) (hi - lo);
 	int64		min_v = PG_INT64_MAX,
 				max_v = PG_INT64_MIN;
-	uint64		span;
+	Size		w;
 
 	for (int k = lo; k < hi; k++)
 	{
@@ -159,67 +170,18 @@ write_compact_ints(const int64 *vals, const bool *isnull, const int *perm, int l
 	}
 	if (min_v > max_v)
 		min_v = max_v = 0;
-	span = (uint64) max_v - (uint64) min_v;
-	if (span == 0)
+	w = put_i64_tag(out, min_v, (uint64) max_v - (uint64) min_v, (uint32) (hi - lo));
+	for (int k = lo; w > 0 && k < hi; k++)
 	{
-		appendStringInfoChar(out, STAGE_ENC_CONST);
-		appendBinaryStringInfo(out, (const char *) &min_v, sizeof(int64));
-	}
-	else if (span <= PG_UINT8_MAX)
-	{
-		appendStringInfoChar(out, STAGE_ENC_U8);
-		appendBinaryStringInfo(out, (const char *) &min_v, sizeof(int64));
-		enlargeStringInfo(out, (int) nvals);
-		for (int k = lo; k < hi; k++)
-		{
-			int			idx = row_at(perm, k);
-			uint64		d = (isnull != NULL && isnull[idx]) ? 0 : (uint64) vals[idx] - (uint64) min_v;
+		int			idx = row_at(perm, k);
 
-			out->data[out->len++] = (char) ((uint8) d);
-		}
-	}
-	else if (span <= PG_UINT16_MAX)
-	{
-		appendStringInfoChar(out, STAGE_ENC_U16);
-		appendBinaryStringInfo(out, (const char *) &min_v, sizeof(int64));
-		enlargeStringInfo(out, (int) (nvals * sizeof(uint16)));
-		for (int k = lo; k < hi; k++)
+		if (w == sizeof(int64))
 		{
-			int			idx = row_at(perm, k);
-			uint16		d = (uint16) ((isnull != NULL && isnull[idx]) ? 0 : (uint64) vals[idx] - (uint64) min_v);
-
-			memcpy(out->data + out->len, &d, sizeof(uint16));
-			out->len += sizeof(uint16);
+			memcpy(out->data + out->len, &vals[idx], sizeof(int64));
+			out->len += sizeof(int64);
 		}
-	}
-	else if (span <= PG_UINT32_MAX)
-	{
-		appendStringInfoChar(out, STAGE_ENC_U32);
-		appendBinaryStringInfo(out, (const char *) &min_v, sizeof(int64));
-		enlargeStringInfo(out, (int) (nvals * sizeof(uint32)));
-		for (int k = lo; k < hi; k++)
-		{
-			int			idx = row_at(perm, k);
-			uint32		d = (uint32) ((isnull != NULL && isnull[idx]) ? 0 : (uint64) vals[idx] - (uint64) min_v);
-
-			memcpy(out->data + out->len, &d, sizeof(uint32));
-			out->len += sizeof(uint32);
-		}
-	}
-	else
-	{
-		appendStringInfoChar(out, STAGE_ENC_RAW);
-		if (perm == NULL)
-			appendBinaryStringInfo(out, (const char *) (vals + lo), (int) (nvals * sizeof(int64)));
 		else
-		{
-			enlargeStringInfo(out, (int) (nvals * sizeof(int64)));
-			for (int k = lo; k < hi; k++)
-			{
-				memcpy(out->data + out->len, &vals[perm[k]], sizeof(int64));
-				out->len += sizeof(int64);
-			}
-		}
+			put_uint(out, (isnull != NULL && isnull[idx]) ? 0 : (uint32) ((uint64) vals[idx] - (uint64) min_v), w);
 	}
 }
 
@@ -355,41 +317,19 @@ write_child_compact_ints(const SiftRowBuf *rb, const int *perm, int lo, int hi, 
 {
 	const int64 *iv = rb->i[c];
 	const bool *nu = all_valid ? NULL : rb->isnull[c];
-	uint64		span = min_v <= max_v ? (uint64) max_v - (uint64) min_v : 0;
-	uint8		enc;
 	Size		w;
 
 	if (min_v > max_v)
-		min_v = 0;
-	if (span == 0)
+		min_v = max_v = 0;
+	w = put_i64_tag(out, min_v, (uint64) max_v - (uint64) min_v, nvals);
+	if (w == sizeof(int64))
 	{
-		appendStringInfoChar(out, STAGE_ENC_CONST);
-		appendBinaryStringInfo(out, (const char *) &min_v, sizeof(int64));
-		return;
-	}
-	if (span > PG_UINT32_MAX)
-	{
-		appendStringInfoChar(out, STAGE_ENC_RAW);
 		write_child_raw(rb, perm, lo, hi, g, iv, sizeof(int64), out);
 		return;
 	}
-	enc = span <= PG_UINT8_MAX ? STAGE_ENC_U8 : (span <= PG_UINT16_MAX ? STAGE_ENC_U16 : STAGE_ENC_U32);
-	w = enc == STAGE_ENC_U8 ? 1 : (enc == STAGE_ENC_U16 ? 2 : 4);
-	appendStringInfoChar(out, (char) enc);
-	appendBinaryStringInfo(out, (const char *) &min_v, sizeof(int64));
-	enlargeStringInfo(out, (int) ((Size) nvals * w));
-	for (int k = lo; k < hi; k++)
-	{
-		int			r = perm[k];
-
-		for (uint32 j = rb->estart[g][r]; j < rb->estart[g][r + 1]; j++)
-		{
-			uint32		d = (uint32) ((nu != NULL && nu[j]) ? 0 : (uint64) iv[j] - (uint64) min_v);
-
-			memcpy(out->data + out->len, &d, w);
-			out->len += (int) w;
-		}
-	}
+	for (int k = lo; w > 0 && k < hi; k++)
+		for (uint32 j = rb->estart[g][perm[k]]; j < rb->estart[g][perm[k] + 1]; j++)
+			put_uint(out, (nu != NULL && nu[j]) ? 0 : (uint32) ((uint64) iv[j] - (uint64) min_v), w);
 }
 
 static void
@@ -398,35 +338,16 @@ write_child_compact_lens(const SiftRowBuf *rb, const int *perm, int lo, int hi, 
 {
 	const uint32 *lv = rb->slen[c];
 	const bool *nu = all_valid ? NULL : rb->isnull[c];
-	Size		w;
+	Size		w = put_u32_tag(out, same_l, first_l, max_l, nvals);
 
-	if (same_l)
+	if (w == sizeof(uint32))
 	{
-		appendStringInfoChar(out, STAGE_ENC_CONST);
-		appendBinaryStringInfo(out, (const char *) &first_l, sizeof(uint32));
-		return;
-	}
-	if (max_l > PG_UINT16_MAX)
-	{
-		appendStringInfoChar(out, STAGE_ENC_RAW);
 		write_child_raw(rb, perm, lo, hi, g, lv, sizeof(uint32), out);
 		return;
 	}
-	w = max_l <= PG_UINT8_MAX ? 1 : 2;
-	appendStringInfoChar(out, (char) (w == 1 ? STAGE_ENC_U8 : STAGE_ENC_U16));
-	enlargeStringInfo(out, (int) ((Size) nvals * w));
-	for (int k = lo; k < hi; k++)
-	{
-		int			r = perm[k];
-
-		for (uint32 j = rb->estart[g][r]; j < rb->estart[g][r + 1]; j++)
-		{
-			uint32		v = (nu != NULL && nu[j]) ? 0 : lv[j];
-
-			memcpy(out->data + out->len, &v, w);
-			out->len += (int) w;
-		}
-	}
+	for (int k = lo; w > 0 && k < hi; k++)
+		for (uint32 j = rb->estart[g][perm[k]]; j < rb->estart[g][perm[k] + 1]; j++)
+			put_uint(out, (nu != NULL && nu[j]) ? 0 : lv[j], w);
 }
 
 static void
@@ -618,6 +539,7 @@ encode_chunk(const SiftRowBuf *rb, const int *perm, int lo, int hi, int row_base
 				uint32		first_c = 0,
 							max_c = 0;
 				bool		same_c = true;
+				Size		w;
 
 				for (int k = lo; k < hi; k++)
 				{
@@ -631,48 +553,9 @@ encode_chunk(const SiftRowBuf *rb, const int *perm, int lo, int hi, int row_base
 					if (cnt > max_c)
 						max_c = cnt;
 				}
-				if (same_c)
-				{
-					appendStringInfoChar(raw, STAGE_ENC_CONST);
-					appendBinaryStringInfo(raw, (const char *) &first_c, sizeof(uint32));
-				}
-				else if (max_c <= PG_UINT8_MAX)
-				{
-					appendStringInfoChar(raw, STAGE_ENC_U8);
-					enlargeStringInfo(raw, (int) nrows);
-					for (int k = lo; k < hi; k++)
-					{
-						int			r = row_at(perm, k);
-
-						raw->data[raw->len++] = (char) ((uint8) (rb->estart[c][r + 1] - rb->estart[c][r]));
-					}
-				}
-				else if (max_c <= PG_UINT16_MAX)
-				{
-					appendStringInfoChar(raw, STAGE_ENC_U16);
-					enlargeStringInfo(raw, (int) (nrows * sizeof(uint16)));
-					for (int k = lo; k < hi; k++)
-					{
-						int			r = row_at(perm, k);
-						uint16		cnt = (uint16) (rb->estart[c][r + 1] - rb->estart[c][r]);
-
-						memcpy(raw->data + raw->len, &cnt, sizeof(uint16));
-						raw->len += sizeof(uint16);
-					}
-				}
-				else
-				{
-					appendStringInfoChar(raw, STAGE_ENC_RAW);
-					enlargeStringInfo(raw, (int) (nrows * sizeof(uint32)));
-					for (int k = lo; k < hi; k++)
-					{
-						int			r = row_at(perm, k);
-						uint32		cnt = rb->estart[c][r + 1] - rb->estart[c][r];
-
-						memcpy(raw->data + raw->len, &cnt, sizeof(uint32));
-						raw->len += sizeof(uint32);
-					}
-				}
+				w = put_u32_tag(raw, same_c, first_c, max_c, nrows);
+				for (int k = lo; w > 0 && k < hi; k++)
+					put_uint(raw, rb->estart[c][row_at(perm, k) + 1] - rb->estart[c][row_at(perm, k)], w);
 			}
 		}
 		else

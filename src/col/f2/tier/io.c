@@ -113,7 +113,7 @@ typedef struct FileBe
 static int
 file_path(const FileBe *b, const char *key, char *out, size_t cap)
 {
-	return sift_tier_key_ok(key) ? snprintf(out, cap, "%s/%s", b->dir, key) : -1;
+	return sift_tier_key_ok(key) && sift_tier_join_path(out, cap, b->dir, key) ? 0 : -1;
 }
 
 /* mkdir -p of the directory part of path (after the first len0 bytes, which exist) */
@@ -251,7 +251,7 @@ static SiftTierStatus
 file_get(SiftTierBackend *be, const char *key, uint64 off, uint64 len, void *dst, SiftTierErr *err)
 {
 	char		path[1024];
-	char	   *out = dst;
+	ssize_t		r;
 	int			fd;
 
 	if (file_path((const FileBe *) be, key, path, sizeof(path)) < 0)
@@ -259,22 +259,12 @@ file_get(SiftTierBackend *be, const char *key, uint64 off, uint64 len, void *dst
 	fd = open(path, O_RDONLY);
 	if (fd < 0)
 		return sift_tier_fail(err, errno == ENOENT ? SIFT_TIER_E_NOT_FOUND : SIFT_TIER_E_IO, "object %s: %m", key);
-	while (len > 0)
-	{
-		ssize_t		r = pread(fd, out, Min(len, SIFT_TIER_CHUNK), off);
-
-		if (r < 0 && errno == EINTR)
-			continue;
-		if (r <= 0)
-		{
-			close(fd);
-			return r < 0 ? sift_tier_fail(err, SIFT_TIER_E_IO, "reading object %s: %m", key) : sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "object %s ends before byte %llu", key, (unsigned long long) off);
-		}
-		out += r;
-		off += r;
-		len -= r;
-	}
+	r = sift_tier_pread_all(fd, dst, len, off);
 	close(fd);
+	if (r < 0)
+		return sift_tier_fail(err, SIFT_TIER_E_IO, "reading object %s: %m", key);
+	if ((uint64) r < len)
+		return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "object %s ends before byte %llu", key, (unsigned long long) (off + r));
 	return SIFT_TIER_OK;
 }
 

@@ -306,6 +306,11 @@ sift_f2_build_fuse_begin(SiftF2Build *bs)
 {
 }
 
+void
+sift_f2_build_fuse_end(SiftF2Build *bs, bool leader, bool concurrent)
+{
+}
+
 /* ---- T3-6 streaming page capture mocks ---- */
 static char *mock_stream_captured = NULL;
 static uint64 mock_stream_captured_len = 0;

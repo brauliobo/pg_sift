@@ -10,6 +10,7 @@
 #include <sys/stat.h>
 
 #include "catalog/namespace.h"
+#include "common/int.h"
 #include "executor/spi.h"
 #include "miscadmin.h"
 #include "storage/fd.h"
@@ -511,9 +512,11 @@ sift_tier_time_slot(Relation rel, const SiftF2Store *store, const char *col)
 int64
 sift_tier_cutoff(const SiftF2Store *store, int slot, TimestampTz now, int64 span_us)
 {
-	int64		t = now - span_us,
+	int64		t,
 				unit = store->time_unit[slot];
 
+	if (pg_sub_s64_overflow(now, span_us, &t))
+		t = PG_INT64_MIN;
 	return t / unit + (t % unit > 0 ? 1 : 0);
 }
 

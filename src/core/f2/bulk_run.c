@@ -87,24 +87,31 @@ extend_run_extents(Relation rel, const SiftExtent *ext, int next, SiftExtent *fr
 			if (eof >= end)
 				break;
 			sift_extension_lock(rel);
-			eof = smgrnblocks(smgr, MAIN_FORKNUM);
-			if (eof < start)
+			PG_TRY();
 			{
-				/*
-				 * Zero-extend any unextended gap before start via smgrzeroextend without touching shared buffers:
-				 * ExtendBufferedRelTo(start, RBM_ZERO_AND_LOCK) would read/cache block start-1 from disk if a
-				 * concurrent worker just extended [.., start-1] for smgr_bulk_write, poisoning shared buffers with
-				 * an all-zero page. Gap owners will see eof >= their end and write through shared buffers via RBM_ZERO_AND_LOCK.
-				 */
-				smgrzeroextend(smgr, MAIN_FORKNUM, eof, start - eof, false);
-				eof = start;
+				eof = smgrnblocks(smgr, MAIN_FORKNUM);
+				if (eof < start)
+				{
+					/*
+					 * Zero-extend any unextended gap before start via smgrzeroextend without touching shared buffers:
+					 * ExtendBufferedRelTo(start, RBM_ZERO_AND_LOCK) would read/cache block start-1 from disk if a
+					 * concurrent worker just extended [.., start-1] for smgr_bulk_write, poisoning shared buffers with
+					 * an all-zero page. Gap owners will see eof >= their end and write through shared buffers via RBM_ZERO_AND_LOCK.
+					 */
+					smgrzeroextend(smgr, MAIN_FORKNUM, eof, start - eof, false);
+					eof = start;
+				}
+				if (eof < end)
+				{
+					smgrzeroextend(smgr, MAIN_FORKNUM, eof, end - eof, false);
+					fresh[nfresh++] = (SiftExtent) {eof, end - eof};
+				}
 			}
-			if (eof < end)
+			PG_FINALLY();
 			{
-				smgrzeroextend(smgr, MAIN_FORKNUM, eof, end - eof, false);
-				fresh[nfresh++] = (SiftExtent) {eof, end - eof};
+				sift_extension_release(rel);
 			}
-			sift_extension_unlock(rel);
+			PG_END_TRY();
 			break;
 		}
 	}

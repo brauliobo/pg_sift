@@ -79,10 +79,13 @@ fake_reset(CURL *h)
 {
 }
 
+static char fake_list;
+
+/* A list that is never empty: curl's NULL is an append that had no memory */
 static struct curl_slist *
 fake_append(struct curl_slist *l, const char *s)
 {
-	return l;
+	return (struct curl_slist *) &fake_list;
 }
 
 static void
