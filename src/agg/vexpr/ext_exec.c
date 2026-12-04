@@ -775,19 +775,21 @@ static bool
 like_pg_fallback(const SiftVexprPat *pat, const char *s, uint32 len)
 {
 	char		sbuf[128];
-	Datum		tdatum;
+	text	   *t;
+	Datum		res;
 
 	if (len <= 126)
 	{
+		t = (text *) sbuf;
 		SET_VARSIZE_SHORT(sbuf, len + VARHDRSZ_SHORT);
 		memcpy(sbuf + VARHDRSZ_SHORT, s, len);
-		tdatum = PointerGetDatum(sbuf);
 	}
 	else
-		tdatum = PointerGetDatum(cstring_to_text_with_len(s, (int) len));
-	if (pat->icase)
-		return DatumGetBool(DirectFunctionCall2Coll(texticlike, pat->collid, tdatum, PointerGetDatum(pat->pat_text)));
-	return DatumGetBool(DirectFunctionCall2Coll(textlike, pat->collid, tdatum, PointerGetDatum(pat->pat_text)));
+		t = cstring_to_text_with_len(s, (int) len);
+	res = DirectFunctionCall2Coll(pat->icase ? texticlike : textlike, pat->collid, PointerGetDatum(t), PointerGetDatum(pat->pat_text));
+	if (t != (text *) sbuf)
+		pfree(t);
+	return DatumGetBool(res);
 }
 
 static bool

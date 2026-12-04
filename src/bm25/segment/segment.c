@@ -13,6 +13,7 @@
 
 #include "bm25/segment/int.h"
 #include "core/cmp.h"
+#include "core/span.h"
 
 static SiftSegment *
 seg_open(Relation index, const SiftSegEntry *entry, MemoryContext mcxt, bool once)
@@ -521,7 +522,7 @@ field_rows(SiftSegment *seg, DocMap *dm, int f)
 	seg_read(seg, dm->ft->fdir_off + ((uint64) dm->cur * dm->ft->nfields + f) * sizeof(ref), sizeof(ref), &ref);
 	if (ref.dlcode > 2)
 		corrupt(seg, "Field length record of SB %u has rows of width code %d.", dm->dir[dm->cur].sb, ref.dlcode);
-	if (ref.len != 0 && (ref.off < dm->recs_end || ref.off + ref.len > dm->dir_off))
+	if (ref.len != 0 && (ref.off < dm->recs_end || !sift_range_within(ref.off, ref.len, dm->dir_off)))
 		corrupt(seg, "Field length record of SB %u (%u bytes at %llu) is outside the records.", dm->dir[dm->cur].sb, ref.len, ULL(ref.off));
 	for (int p = 0; p < SIFT_SB_PAGES; p++)
 		if (dm->rows[p])
@@ -618,7 +619,7 @@ static const SiftAttrRef *
 attr_ref(SiftSegment *seg, DocMap *dm, int64 i, int col)
 {
 	const SiftAttrRef *a = (const SiftAttrRef *) attr_dir_ref(seg, dm, i, col);
-	if (a->off < dm->recs_end || a->len < sizeof(SiftAttrColHdr) || a->off % 4 != 0 || a->off + a->len > dm->dir_off)
+	if (a->off < dm->recs_end || a->len < sizeof(SiftAttrColHdr) || a->off % 4 != 0 || !sift_range_within(a->off, a->len, dm->dir_off))
 		corrupt(seg, "INCLUDE record of SB %u (%u bytes at %llu) is outside the records.", dm->dir[i].sb, a->len, ULL(a->off));
 	return a;
 }

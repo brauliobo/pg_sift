@@ -178,16 +178,49 @@ walk_number(SiftShred *sh, Numeric num)
 		sift_shred_number(sh, NULL, 0);
 }
 
-/* A stored payload is the varlena sift_shred_pay_jsonb made: its 4-byte header says its length, and a root container follows */
+/* The value the one entry of a raw scalar's root says it has lies within the avail bytes of body: a string or a numeric varlena no longer than its entry */
+static bool
+held_scalar_fits(const char *body, uint32 avail, JEntry je)
+{
+	const uint32 elen = JBE_OFFLENFLD(je);
+	varattrib_4b w = {0};
+
+	if (JBE_ISNULL(je) || JBE_ISBOOL(je))
+		return true;
+	if (elen > avail || !(JBE_ISSTRING(je) || JBE_ISNUMERIC(je)))
+		return false;
+	if (JBE_ISSTRING(je))
+		return true;
+	memcpy(&w, body, Min(elen, VARHDRSZ));
+	if (elen < 1 || VARATT_IS_1B_E(&w) || (!VARATT_IS_1B(&w) && elen < VARHDRSZ))
+		return false;
+	return (VARATT_IS_1B(&w) ? VARSIZE_1B(&w) : VARSIZE_4B(&w)) <= elen;
+}
+
+/*
+ * A stored payload is the varlena sift_shred_pay_jsonb made: its 4-byte header says its length, and a root container follows. A container JsonbExtractScalar
+ * reads past its header is a raw scalar: an array of one element, not an object, whose entry and value lie within the payload.
+ */
 static bool
 held_payload_ok(const char *payload, uint32 len)
 {
-	uint32		hdr;
+	const uint32 head = VARHDRSZ + sizeof(uint32) + sizeof(JEntry);
+	uint32		hdr,
+				root;
+	JEntry		je;
 
 	if (len < VARHDRSZ + sizeof(uint32) || len > MaxAllocSize)
 		return false;
 	memcpy(&hdr, payload, sizeof(hdr));
-	return VARATT_IS_4B_U(&hdr) && VARSIZE_4B(&hdr) == len;
+	if (!VARATT_IS_4B_U(&hdr) || VARSIZE_4B(&hdr) != len)
+		return false;
+	memcpy(&root, payload + VARHDRSZ, sizeof(root));
+	if ((root & (JB_FSCALAR | JB_FARRAY)) != (JB_FSCALAR | JB_FARRAY))
+		return true;
+	if ((root & JB_FOBJECT) || (root & JB_CMASK) != 1 || len < head)
+		return false;
+	memcpy(&je, payload + VARHDRSZ + sizeof(uint32), sizeof(je));
+	return held_scalar_fits(payload + head, len - head, je);
 }
 
 bool
@@ -352,6 +385,8 @@ sift_shred_array(SiftShred *sh, ArrayType *arr)
 			text	   *t = DatumGetTextPP(d);
 
 			sift_shred_string(sh, VARDATA_ANY(t), VARSIZE_ANY_EXHDR(t));
+			if ((Pointer) t != DatumGetPointer(d))
+				pfree(t);
 		}
 	}
 	array_free_iterator(it);

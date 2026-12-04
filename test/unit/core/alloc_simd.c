@@ -112,7 +112,8 @@ typedef struct MemoRun
 static void
 word_of(int i, char *w, int *n)
 {
-	*n = snprintf(w, 32, "word%06d", i);
+	snprintf(w, 32, "word%06d", i);
+	*n = (int) strlen(w);
 }
 
 static void

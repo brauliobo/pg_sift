@@ -231,7 +231,7 @@ postw_add(SiftPostingWriter *w, const SiftKey *keys, const uint8 *tf, const uint
 		w->keys = sift_regrow_to(w->mcxt, w->keys, (Size) cap * sizeof(SiftKey));
 		w->tf = sift_regrow_to(w->mcxt, w->tf, cap);
 		w->bound = sift_regrow_to(w->mcxt, w->bound, cap);
-		w->ckpt = sift_regrow_to(w->mcxt, w->ckpt, (Size) ((cap + SIFT_POS_EVERY - 1) / SIFT_POS_EVERY) * sizeof(uint32));
+		w->ckpt = sift_regrow_to(w->mcxt, w->ckpt, (((Size) cap + SIFT_POS_EVERY - 1) / SIFT_POS_EVERY) * sizeof(uint32));
 		w->cap = cap;
 	}
 	if (w->n == 0)

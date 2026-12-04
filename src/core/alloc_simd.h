@@ -10,11 +10,24 @@
 
 #include "core/host.h"
 
+/* n items of width bytes: a count whose size does not fit in Size is an error, not a smaller buffer */
+static inline Size
+sift_alloc_bytes(Size n, Size width)
+{
+	if (width != 0 && n > SIZE_MAX / width)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift: a buffer of %zu items of %zu bytes is too large", n, width)));
+	return n * width;
+}
+
 /* len bytes and pad zero bytes after them, aligned to align, in cx (above 1 GB too) */
 static inline void *
 sift_vec_alloc(MemoryContext cx, Size len, Size pad, Size align)
 {
-	char	   *p = MemoryContextAllocAligned(cx, len + pad, align, MCXT_ALLOC_HUGE);
+	char	   *p;
+
+	if (pad > SIZE_MAX - len)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift: a buffer of %zu bytes and %zu of padding is too large", len, pad)));
+	p = MemoryContextAllocAligned(cx, len + pad, align, MCXT_ALLOC_HUGE);
 
 	memset(p + len, 0, pad);
 	return p;
@@ -39,9 +52,9 @@ sift_regrow_to(MemoryContext cx, void *p, Size bytes)
 }
 
 #define sift_window_grow_safe(cx, buf, cap, newcap, width, pad, align) \
-	((buf) = sift_window_replace((cx), (buf), (Size) (newcap) * (width), (pad), (align)), (cap) = (newcap))
+	((buf) = sift_window_replace((cx), (buf), sift_alloc_bytes((Size) (newcap), (width)), (pad), (align)), (cap) = (newcap))
 
 #define sift_regrow_safe(cx, p, cap, newcap, width) \
-	((p) = sift_regrow_to((cx), (p), (Size) (newcap) * (width)), (cap) = (newcap))
+	((p) = sift_regrow_to((cx), (p), sift_alloc_bytes((Size) (newcap), (width))), (cap) = (newcap))
 
 #endif							/* SIFT_CORE_ALLOC_SIMD_H */
