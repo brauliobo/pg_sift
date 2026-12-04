@@ -31,8 +31,8 @@ INSERT INTO sp_queries VALUES
 	('join', 'SELECT d.name, count(*), sum(f.amount) AS amount FROM sp_facts f JOIN sp_dims d USING (kind) GROUP BY d.name'),
 	('join having', 'SELECT d.name, count(*) FROM sp_facts f JOIN sp_dims d USING (kind) GROUP BY d.name HAVING count(*) > 5714');
 
--- S-01. Every shape gives the rows of the normal plan
-SELECT name, sift_helpers.agg_check(q) AS differences FROM sp_queries ORDER BY name;
+-- S-01. Every shape gives the rows of the normal plan, through the plan the pushdown makes of it
+SELECT name, sift_helpers.plan_label(q) AS plan, sift_helpers.agg_check(q) AS differences FROM sp_queries ORDER BY name;
 
 -- S-02. The same under a small hash memory, and with more of it
 BEGIN;

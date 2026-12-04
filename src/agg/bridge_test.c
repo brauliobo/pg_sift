@@ -466,6 +466,12 @@ fmt_sorted_by(Oid indexoid, bool is_table, const int *atts, int n)
 }
 
 static int
+fmt_lead_att(Oid indexoid, bool is_table)
+{
+	return 1;
+}
+
+static int
 fmt_card_leaf(Oid indexoid, int col)
 {
 	return col;
@@ -497,7 +503,7 @@ fmt_stats(Oid relid, bool is_table, SiftStoreStats *out)
 
 static bool topn_open(EState *estate, const SiftAggTopNSpec *spec, const SiftAggInput *in, const SiftAggVexpr *quals, List *clauses, SiftAggTopNSource *dst);
 
-static const SiftOrderOps test_order = {.sorted_by = fmt_sorted_by,.topn_open = topn_open};
+static const SiftOrderOps test_order = {.sorted_by = fmt_sorted_by,.lead_att = fmt_lead_att,.topn_open = topn_open};
 
 static const SiftStoreOps test_ops = {
 	.name = "test",
