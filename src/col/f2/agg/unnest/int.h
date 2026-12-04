@@ -62,6 +62,7 @@ typedef struct UnCol
 	int			map;			/* member: 1 + the map among those of the pull whose member it is, the leaf of the column its lengths; 0: a path the index declares, the leaf of its values */
 	List	   *path;			/* member: the keys from the document of heap_att to the member, key the last */
 	bool		length;			/* member: jsonb_array_length of the list whose group is the leaf (path: the keys to the list) */
+	bool		ileaf;			/* member: a path whose leaf holds integers or booleans, which the pull reads as int64 (a map's values are floats) */
 	int			mask;			/* 1 + the key-presence mask of the pull (SiftF2PullMask) the column is: whether the document has the key of the leaf, 1 or 0; 0: a column of values */
 } UnCol;
 

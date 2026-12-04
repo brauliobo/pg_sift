@@ -18,6 +18,7 @@
 #include "utils/numeric.h"
 
 #include "agg/filter/eval.h"
+#include "agg/qual/step.h"
 #include "agg/vexpr.h"
 #include "agg/vexpr/ext.h"
 #include "core/zoneoff.h"
@@ -702,19 +703,12 @@ calendar_node(Comp *c, List *args, bool trunc)
 		return NULL;
 	if (has_tz)
 	{
-		if (pg_strcasecmp(tz, "UTC") == 0)
-			utc = true;
-		else
-		{
-			pg_tz	   *tzp = pg_tzset(tz);
+		pg_tz	   *tzp = sift_agg_resolve_tz(tz);
 
-			if (tzp == NULL)
-				return NULL;
-			if (zone_is_utc(tzp))
-				utc = true;
-			else
-				exp_zone = zone_open(c->keep, tzp);
-		}
+		if (tzp == NULL)
+			return NULL;
+		utc = zone_is_utc(tzp);
+		exp_zone = utc ? NULL : zone_open(c->keep, tzp);
 	}
 	d = domain_of(exprType(lsecond(args)));
 	src = trunc && !has_tz ? date_coerced(lsecond(args)) : NULL;

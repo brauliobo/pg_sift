@@ -295,11 +295,20 @@ average(const SiftAggStreamVal *c, const SiftStreamVal *v)
 	return DirectFunctionCall2(numeric_div, sift_agg_numeric_from_i128(v->sum, c->scale), DirectFunctionCall1(int8_numeric, Int64GetDatum((int64) v->n)));
 }
 
+/* the sum of a float8 slot: float8pl raises once the sum of finite values overflows, which only sum and avg ask for */
+static double
+f64_sum(const SiftStreamVal *v)
+{
+	if (v->fsum_overflow)
+		ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("value out of range: overflow")));
+	return v->fsum;
+}
+
 static Datum
 sum_datum(const SiftAggStreamAgg *a, const SiftAggStreamVal *c, const SiftStreamVal *v)
 {
 	if (c->is_f64)
-		return Float8GetDatum(v->fsum);
+		return Float8GetDatum(f64_sum(v));
 	if (a->restype == NUMERICOID)
 		return sift_agg_numeric_from_i128(v->sum, c->scale);
 	if (v->sum.hi != ((int64) v->sum.lo < 0 ? -1 : 0))
@@ -326,7 +335,7 @@ sift_agg_stream_datum(const SiftAggStreamSpec *s, int j, const SiftStreamGroup *
 	else if (a->kind == SAGG_SUM)
 		*out = sum_datum(a, c, v);
 	else if (a->kind == SAGG_AVG)
-		*out = c->is_f64 ? Float8GetDatum(v->fsum / (double) v->n) : average(c, v);
+		*out = c->is_f64 ? Float8GetDatum(f64_sum(v) / (double) v->n) : average(c, v);
 	else if (c->is_f64)
 		*out = Float8GetDatum(a->kind == SAGG_MIN ? v->fmin : v->fmax);
 	else if (a->restype == NUMERICOID)
@@ -429,7 +438,7 @@ sift_agg_stream_open(MemoryContext cx, SiftAggSource *src, const SiftAggStreamSp
 
 	fd->src = src;
 	fd->spec = spec;
-	fd->filters = filters;
+	fd->filters = memcpy(MemoryContextAlloc(cx, spec->nfilters * sizeof(SiftAggVexpr)), filters, spec->nfilters * sizeof(SiftAggVexpr));
 	fd->vctx = sift_vexpr_ctx_new(cx);
 	for (int k = 0; k < spec->nbins; k++)
 	{

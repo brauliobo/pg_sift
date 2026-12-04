@@ -158,8 +158,7 @@ fold_f64(SiftStreamVal *v, double x)
 	{
 		const double sum = v->fsum + x;
 
-		if (isinf(sum) && !isinf(v->fsum) && !isinf(x))
-			ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("value out of range: overflow")));
+		v->fsum_overflow |= isinf(sum) && !isinf(v->fsum) && !isinf(x);
 		v->fsum = sum;
 		if (f8_cmp(x, v->fmin) < 0)
 			v->fmin = x;

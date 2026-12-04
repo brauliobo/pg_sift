@@ -192,20 +192,24 @@ vcal_date_to_ts(int64 *d, const int32 *a, uint16 n, ZoneOff *zone, const uint64 
 	for (int i = 0; i < n; i++)
 	{
 		const bool	inf = a[i] == INT32_MIN || a[i] == INT32_MAX;
+		const bool	out = !inf && (a[i] < DATE_TS_FIRST || a[i] >= DATE_TS_END);
 
-		d[i] = inf ? (a[i] == INT32_MIN ? INT64_MIN : INT64_MAX) : (int64) a[i] * USECS_PER_DAY_I;
-		if (!inf && (a[i] < DATE_TS_FIRST || a[i] >= DATE_TS_END) && (chk[i >> 6] >> (i & 63) & 1))
+		d[i] = inf ? (a[i] == INT32_MIN ? INT64_MIN : INT64_MAX) : out ? 0 : (int64) a[i] * USECS_PER_DAY_I;
+		if (out && (chk[i >> 6] >> (i & 63) & 1))
 		{
 			first = first < 0 ? i : first;
 			ok[i >> 6] &= ~(UINT64CONST(1) << (i & 63));
-			d[i] = 0;
 		}
 	}
 	if (zone)
 	{
 		local_offsets(offs, zone, d, d, n, ok);
 		for (int i = 0; i < n; i++)
+		{
 			d[i] -= offs[i];
+			if ((ok[i >> 6] >> (i & 63) & 1) && !is_special_ts(d[i]) && !IS_VALID_TIMESTAMP(d[i]) && (first < 0 || i < first))
+				first = i;
+		}
 	}
 	return first;
 }

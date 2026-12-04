@@ -44,6 +44,7 @@ typedef struct SiftStreamVal
 	int64		min;
 	int64		max;
 	double		fsum;
+	bool		fsum_overflow;	/* the sum of finite values overflowed: float8 sum and avg raise, count, min and max do not */
 	double		fmin;
 	double		fmax;
 } SiftStreamVal;
