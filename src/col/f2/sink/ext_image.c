@@ -70,7 +70,7 @@ image_lengths(SiftF2Pull *p, PullGroup *gr, SiftArrKind kind, const SiftStrCell 
 		offsets[r] = total;
 		if (tag[r] == 0 && img[r].isnull)
 			continue;
-		if (tag[r] != 0 || !sift_arr_img_open(&a, kind, (const uint8 *) img[r].p, img[r].len))
+		if (tag[r] != 0 || !sift_arr_img_open(&a, kind, (const uint8 *) img[r].p, img[r].len) || a.nitems > PG_UINT32_MAX - total)
 		{
 			bit_set(p->poison, r);
 			continue;
@@ -102,8 +102,8 @@ sift_f2_pull_image_elems(SiftF2Pull *p, int g, const SiftStrCell *img, const uin
 	total = image_lengths(p, gr, sg->image, img, tag, lengths, offsets);
 	for (uint32 b = 0; b <= words; b++)
 		blocks[b] = offsets[Min(b * 64, n)];
-	data = palloc_aligned(Max((Size) total, 1) * (text ? sizeof(SiftStrView) : sizeof(int64)) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
-	valid = palloc0(((total + 63) / 64 + 1) * sizeof(uint64));
+	data = palloc_aligned(Max((Size) total, 1) * (text ? sizeof(SiftStrView) : sizeof(int64)) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO | MCXT_ALLOC_HUGE);
+	valid = palloc_extended((((Size) total + 63) / 64 + 1) * sizeof(uint64), MCXT_ALLOC_ZERO | MCXT_ALLOC_HUGE);
 	for (uint32 r = 0; r < n; r++)
 		if (((gr->doc_valid[r >> 6] >> (r & 63)) & 1) && !put_elems(&img[r], sg->image, offsets[r], data, data, valid))
 			bit_set(p->poison, r);

@@ -77,7 +77,7 @@ decode_child_vec(SiftF2Pull *p, int g, int c, SiftVecType type)
 	SiftVec		tmp = {.type = type,.scale = p->spec.group[g].child[c].scale};
 	uint64		tv[SIFT_VEC_WORDS];
 
-	tmp.data = palloc_aligned(SIFT_VEC_LEN * sizeof(SiftStrView) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
+	tmp.data = palloc_aligned(SIFT_VEC_LEN * es + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
 	tmp.valid = tv;
 	gr->child_data[c] = palloc_aligned(Max((Size) gr->n_elems * es, 1) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, gr->every_elem ? 0 : MCXT_ALLOC_ZERO);
 	gr->child_valid[c] = palloc0(((gr->n_elems + 63) / 64 + 1) * sizeof(uint64));

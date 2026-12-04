@@ -192,6 +192,7 @@ extern void cc_delta_byte_decode(const CcNode *nd, int64 *dst);
 extern void cc_delta_byte_block(const CcNode *nd, uint32 b, uint32 upto, int64 *run);
 extern int64 cc_delta_byte_get(const CcNode *nd, uint32 i);
 extern void cc_bss_decode(const CcNode *nd, int64 *dst);
+extern void cc_bss_range(const CcNode *nd, uint32 s, uint32 len, int64 *dst);
 extern int64 cc_bss_get(const CcNode *nd, uint32 i);
 
 /* The parser of a chunk (codec_parse.c) the blobs use */

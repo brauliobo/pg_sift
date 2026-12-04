@@ -32,6 +32,22 @@ pad8(StringInfo s)
 #define SIFT_ALP_RD_MAX_LEFT	16
 #define SIFT_ALPRD_HAS_EXC		UINT8_C(1)
 #define SIFT_ALPRD_MAX_TZ		48
+
+/* The header of an ALP_RD chunk, read and checked once (col/granule/dec_alprd.c) */
+typedef struct SiftAlpRd
+{
+	const uint8 *codes,
+			   *rights,
+			   *exc;
+	uint64		clen,
+				rlen;
+	uint32		nn,
+				n_exc;
+	int			nd,
+				rb,
+				tz;
+	uint16		dict[SIFT_ALP_RD_DICT];
+} SiftAlpRd;
 #define SIFT_FSST_CHECKPOINT_ROWS 256
 #define SIFT_FSST_CHECKPOINT_MAGIC UINT32_C(0x46534350)
 
@@ -111,6 +127,10 @@ extern void sift_chunk_f8(const SiftChunk *c, int k0, int k1, double *out);
 /* The values at the nonnull indexes idx[0..m) (ascending), decoded together */
 extern void sift_chunk_ints_sel(const SiftChunk *c, const uint32 *idx, int m, int64 *out);
 extern void sift_chunk_f8_sel(const SiftChunk *c, const uint32 *idx, int m, double *out);
+extern void sift_alp_rd_open(const SiftChunk *c, SiftAlpRd *rd);
+extern void sift_alp_rd_f8(const SiftAlpRd *rd, int k0, int k1, double *out);
+/* The rows idx[0..m): an ascending selection walks the exceptions once */
+extern void sift_alp_rd_f8_sel(const SiftAlpRd *rd, const uint32 *idx, int m, double *out);
 
 /* The strings of a string-class chunk: the nonnull indexes [k0, k1) as pointers into the chunk and lengths */
 extern void sift_fsst_chunk_select(const SiftChunk *c, const uint32 *idx, int n, const char **out, uint32 *len, void **own);

@@ -98,6 +98,8 @@ pull_new(Relation rel, Snapshot snap, const SiftF2PullSpec *spec)
 	p->bools = MemoryContextAllocZero(cx, nc * sizeof(int64 *));
 	p->masks = MemoryContextAllocZero(cx, nm * sizeof(SiftVexprMaskIn));
 	p->mbits = MemoryContextAllocZero(cx, nm * sizeof(uint64 *));
+	p->mcur = MemoryContextAllocZero(cx, nm * sizeof(SiftGranVecCursor));
+	p->mcur_on = MemoryContextAllocZero(cx, nm * sizeof(bool));
 	p->es = MemoryContextAllocZero(cx, ng * sizeof(SiftF2ElemStream));
 	p->xtag = MemoryContextAllocZero(cx, nc * sizeof(uint8 *));
 	p->chunks = MemoryContextAlloc(cx, nchunks * sizeof(int));
@@ -309,6 +311,12 @@ close_cursors(SiftF2Pull *p)
 	for (int c = 0; c < p->nchild_cur; c++)
 		sift_vec_cursor_close(&p->child_cur[c]);
 	p->nchild_cur = 0;
+	for (int m = 0; m < p->spec.nmasks; m++)
+		if (p->mcur_on[m])
+		{
+			sift_vec_cursor_close(&p->mcur[m]);
+			p->mcur_on[m] = false;
+		}
 }
 
 /* a value a vector cannot hold (an exception of a chunk): the consumer reads the rows of the granule from the heap, as it does those of a slab */
@@ -723,8 +731,17 @@ fill_slab_mask(SiftF2Pull *p, int m, uint16 off, uint16 cnt)
 static void
 fill_granule_mask(SiftF2Pull *p, int m, uint16 off, uint16 cnt)
 {
-	const SiftMaskState st = sift_granule_decode_key_present(&p->gv, p->spec.mask[m].leaf, off, cnt, p->mbits[m]);
+	SiftMaskState st;
 
+	if (!p->mcur_on[m])
+	{
+		MemoryContext old = MemoryContextSwitchTo(p->gcx);
+
+		sift_vec_cursor_open_key_present(&p->gv, p->spec.mask[m].leaf, &p->mcur[m]);
+		MemoryContextSwitchTo(old);
+		p->mcur_on[m] = true;
+	}
+	st = sift_vec_cursor_key_present(&p->mcur[m], off, cnt, p->mbits[m]);
 	if (st == SIFT_MASK_BITS)
 		return;
 	memset(p->mbits[m], st == SIFT_MASK_ALL_ONE ? 0xff : 0, SIFT_VEC_WORDS * sizeof(uint64));

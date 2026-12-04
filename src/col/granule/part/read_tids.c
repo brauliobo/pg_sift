@@ -26,11 +26,9 @@ tid_range_cmp(const void *av, const void *bv)
 static uint32
 tid_span(Relation rel, const SiftPart *part, const SiftSecDirEntry *gs, const SiftGranuleDesc *gd, uint32 g, uint32 end)
 {
-	uint32		hdrlen = offsetof(SiftGranuleHeader, chunks) + (part->hdr.ncols + 1) * sizeof(SiftChunkRef);
-
-	if (gs == NULL || gd->data_off + gd->data_len > gs->len || hdrlen > gd->data_len)
+	if (!sift_part_granule_fits(part, gs, gd))
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Granule %u of the part is outside its section.", g);
-	if (end > gd->data_len || end < hdrlen)
+	if (end > gd->data_len || end < sift_part_granule_hdrlen(part))
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The _tid chunk of granule %u lies outside it.", g);
 	return end;
 }
@@ -41,7 +39,7 @@ tid_view(Relation rel, const SiftPart *part, const SiftGranuleDesc *gd, uint32 g
 {
 	const SiftGranuleHeader *hdr = (const SiftGranuleHeader *) rec;
 
-	if (hdr->magic != SIFT_GRANULE_MAGIC || hdr->nchunks != part->hdr.ncols + 1 || hdr->nrows == 0 || hdr->nrows > SIFT_GRANULE_ROWS || hdr->nrows != gd->nrows)
+	if (!sift_part_granule_head_ok(part, rec, gd))
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The row count of granule %u is invalid.", g);
 	if (sift_granule_tid_end(rec) != end)
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The _tid offset of granule %u does not match its header.", g);
