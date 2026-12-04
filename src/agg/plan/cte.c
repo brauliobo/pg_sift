@@ -432,6 +432,7 @@ typedef struct CteWalk
 {
 	Query	   *top;			/* the statement walked */
 	ScanMemo   *memo;
+	bool		scope_only;		/* inline the scope-key CTEs alone */
 	int			found;
 	int			scope_keys;		/* of found, the scope-key CTEs: inline, they plan no worse */
 	int			hoisted;
@@ -450,7 +451,7 @@ mark_ctes(Query *q, CteWalk *w)
 		const bool	shared = shared_cte(cte, q, w->top, w->memo);
 		const bool	scope_key = !shared && scope_key_cte(cte, q, w->top);
 
-		if (shared || scope_key)
+		if ((shared && !w->scope_only) || scope_key)
 		{
 			w->found++;
 			w->scope_keys += scope_key;
@@ -463,6 +464,32 @@ mark_ctes(Query *q, CteWalk *w)
 		ctes = lappend(ctes, cte);
 	}
 	q->cteList = ctes;
+}
+
+static void
+clear_cte_memo(ScanMemo *memo)
+{
+	if (memo->ctes == NULL)
+		return;
+	hash_destroy(memo->ctes);
+	hash_destroy(memo->names);
+	memo->ctes = memo->names = NULL;
+}
+
+/* mark the CTEs of every WITH of q that its plan inlines (scope_only: the scope-key ones alone) */
+static void
+inline_ctes(Query *q, CteWalk *w, bool scope_only)
+{
+	ScanWalk	scan = {.memo = w->memo};
+
+	w->top = q;
+	w->scope_only = scope_only;
+	w->memo->collect_with = true;
+	reads_scannable_walker((Node *) q, &scan);
+	foreach_ptr(Query, with, w->memo->with_queries)
+		mark_ctes(with, w);
+	w->memo->with_queries = NIL;
+	clear_cte_memo(w->memo);
 }
 
 static bool
@@ -513,20 +540,28 @@ no_costlier(const Plan *a, const Plan *b)
 	return da != db ? da < db : ca <= cb * CTE_COST_FUZZ;
 }
 
-static void
-clear_cte_memo(ScanMemo *memo)
-{
-	if (memo->ctes == NULL)
-		return;
-	hash_destroy(memo->ctes);
-	hash_destroy(memo->names);
-	memo->ctes = memo->names = NULL;
-}
-
 static PlannedStmt *
 plan_query(SIFT_PLANNER_PARAMS)
 {
 	return prev_planner_hook ? prev_planner_hook(SIFT_PLANNER_ARGS(parse)) : standard_planner(SIFT_PLANNER_ARGS(parse));
+}
+
+/*
+ * The plan a priced rewrite has to beat: the statement with its scope-key CTEs inline when that plan runs the aggregate scan (they plan no worse), else the statement
+ */
+static PlannedStmt *
+plan_scope_keys_inline(SIFT_PLANNER_PARAMS, CteWalk *w)
+{
+	Query	   *keys;
+	PlannedStmt *stmt;
+	CteWalk		kw = {.memo = w->memo};
+
+	if (w->scope_keys == 0 || agg_query_reads_rls(parse))
+		return plan_query(SIFT_PLANNER_ARGS(parse));
+	keys = copyObject(parse);
+	inline_ctes(keys, &kw, true);
+	stmt = plan_query(SIFT_PLANNER_ARGS(keys));
+	return runs_agg_scan(stmt) ? stmt : plan_query(SIFT_PLANNER_ARGS(parse));
 }
 
 /*
@@ -541,7 +576,7 @@ plan_statement(SIFT_PLANNER_PARAMS)
 {
 	ScanMemo memo = {0};
 	ScanWalk scan;
-	CteWalk w = {.top = parse, .memo = &memo};
+	CteWalk w = {.memo = &memo};
 	MemoryContext caller = CurrentMemoryContext;
 	MemoryContext cx;
 	Query	   *alt;
@@ -573,17 +608,8 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	cx = sift_mem_allocset_create(caller, "sift rewritten plan");
 	MemoryContextSwitchTo(cx);
 	alt = copyObject(parse);
-	w.top = alt;
 	if (has_cte)
-	{
-		memo.collect_with = true;
-		scan = (ScanWalk) {.memo = &memo};
-		reads_scannable_walker((Node *) alt, &scan);
-		foreach_ptr(Query, q, memo.with_queries)
-			mark_ctes(q, &w);
-		clear_cte_memo(&memo);
-	}
-	hash_destroy(memo.rels);
+		inline_ctes(alt, &w, false);
 
 	priced = w.found > w.scope_keys;
 	rows = w.scope_keys > 0;
@@ -605,6 +631,7 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	priced |= scoped | keyed;
 	if (!priced && rows && !equal(alt, parse) && !agg_query_reads_rls(parse))
 	{
+		hash_destroy(memo.rels);
 		rewritten = sift_hybrid_plan_base(SIFT_PLANNER_ARGS(alt));
 		MemoryContextSwitchTo(caller);
 		if (runs_agg_scan(rewritten))
@@ -613,7 +640,8 @@ plan_statement(SIFT_PLANNER_PARAMS)
 		return plan_query(SIFT_PLANNER_ARGS(parse));
 	}
 	MemoryContextSwitchTo(caller);
-	plain = plan_query(SIFT_PLANNER_ARGS(parse));
+	plain = plan_scope_keys_inline(SIFT_PLANNER_ARGS(parse), &w);
+	hash_destroy(memo.rels);
 	if (!priced || equal(alt, parse) ||
 		agg_query_reads_rls(parse) ||
 		(scoped && !keyed && w.found == 0 && sift_agg_scope_planned(plain)))

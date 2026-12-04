@@ -111,13 +111,14 @@ typedef struct Ties
 	List	   *keys;			/* the Var of the table of each equality; a sub-select the gates alone tie to the outer rows has the one key 1 (gate_key) */
 	List	   *probes;			/* the expression of the outer relations it is equal to, in the terms of the planner of the node */
 	List	   *colls;			/* the collation each equality compares by */
+	List	   *ops;			/* and its operator */
 	List	   *rest;
 	List	   *gates;			/* the conditions of the outer relations alone, in the terms of the planner of the node: a row that fails one has no row of the sub-select */
 	const Index *map;
 } Ties;
 
 static bool
-tie_sides(Ties *t, Node *inner, Node *outer, Oid inputcollid)
+tie_sides(Ties *t, Node *inner, Node *outer, const OpExpr *op)
 {
 	const Var  *key = sift_agg_plain_var(inner);
 	Levels		r = levels_of(outer);
@@ -131,7 +132,8 @@ tie_sides(Ties *t, Node *inner, Node *outer, Oid inputcollid)
 		probe = (Node *) sift_agg_plain_var(probe);
 	t->keys = lappend(t->keys, copyObject((Var *) key));
 	t->probes = lappend(t->probes, probe);
-	t->colls = lappend_oid(t->colls, inputcollid);
+	t->colls = lappend_oid(t->colls, op->inputcollid);
+	t->ops = lappend_oid(t->ops, op->opno);
 	return l.ok;
 }
 
@@ -160,7 +162,7 @@ tie_clause(Ties *t, Node *qual)
 		return true;
 	}
 	if (IsA(qual, OpExpr) && list_length(op->args) == 2 && op_hashjoinable(op->opno, exprType(linitial(op->args))) &&
-		(tie_sides(t, linitial(op->args), lsecond(op->args), op->inputcollid) || tie_sides(t, lsecond(op->args), linitial(op->args), op->inputcollid)))
+		(tie_sides(t, linitial(op->args), lsecond(op->args), op) || tie_sides(t, lsecond(op->args), linitial(op->args), op)))
 		return true;
 	return gate_clause(t, qual, r);
 }
@@ -225,6 +227,7 @@ gate_key(Ties *t)
 	t->keys = list_make1(one);
 	t->probes = list_make1(copyObject(one));
 	t->colls = list_make1_oid(InvalidOid);
+	t->ops = list_make1_oid(InvalidOid);
 }
 
 static bool
@@ -252,12 +255,12 @@ sort_clause(Query *q, TargetEntry *tle)
 static bool
 unique_key(const RangeTblEntry *rte, const Ties *t)
 {
-	int			atts[SIFT_STAR_MAX_KEYS];
+	SiftAggKey	keys[SIFT_STAR_MAX_KEYS];
 	const int	nkeys = Min(list_length(t->keys), SIFT_STAR_MAX_KEYS);
 
 	for (int k = 0; k < nkeys; k++)
-		atts[k] = IsA(list_nth(t->keys, k), Var) ? ((const Var *) list_nth(t->keys, k))->varattno : InvalidAttrNumber;
-	return atts[0] != InvalidAttrNumber && sift_agg_unique_key(rte->relid, nkeys, 0, atts, NULL);
+		keys[k] = (SiftAggKey) {.expr = list_nth(t->keys, k),.opno = list_nth_oid(t->ops, k),.collid = list_nth_oid(t->colls, k)};
+	return sift_agg_unique_key(rte->relid, 1, nkeys, 0, keys);
 }
 
 /* the column is read above the sub-select, or by a condition of its own relation (which the plan of the dimension applies to the rows of a key) */
@@ -348,17 +351,16 @@ native_backward(const RelOptInfo *lateral)
 static bool
 total_order(const RangeTblEntry *rte, const Query *q, const Ties *t)
 {
-	int			atts[INDEX_MAX_KEYS];
+	SiftAggKey	keys[INDEX_MAX_KEYS];
 	int			nkeys = 0;
 	int			nord = 0;
 
 	foreach_ptr(Node, key, t->keys)
 	{
-		if (!IsA(key, Var))
-			continue;
 		if (nkeys == INDEX_MAX_KEYS)
 			return false;
-		atts[nkeys++] = ((const Var *) key)->varattno;
+		keys[nkeys] = (SiftAggKey) {.expr = key,.opno = list_nth_oid(t->ops, nkeys),.collid = list_nth_oid(t->colls, nkeys)};
+		nkeys++;
 	}
 	foreach_node(SortGroupClause, sgc, q->sortClause)
 	{
@@ -366,9 +368,9 @@ total_order(const RangeTblEntry *rte, const Query *q, const Ties *t)
 
 		if (!IsA(v, Var) || v->varno != 1 || v->varlevelsup != 0 || v->varattno <= 0 || nkeys + nord == INDEX_MAX_KEYS)
 			return false;
-		atts[nkeys + nord++] = v->varattno;
+		keys[nkeys + nord++] = (SiftAggKey) {.expr = (const Node *) v,.opno = sgc->eqop,.collid = v->varcollid};
 	}
-	return sift_agg_unique_key(rte->relid, nkeys, nord, atts, NULL);
+	return sift_agg_unique_key(rte->relid, 1, nkeys, nord, keys);
 }
 
 /*

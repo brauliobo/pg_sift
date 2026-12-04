@@ -201,14 +201,14 @@ fromless_cols(const Query *s, JoinType jointype, Inline *in)
 	}
 }
 
-/* a one-row sub-select of a FROM list whose outputs that may raise move out of it: none of them is a key of its order */
+/* a one-row sub-select of a FROM list whose outputs that may raise move out of it: none of them is a key of its order, and no sub-select reads its columns (hoist_mutator moves expressions) */
 static bool
 raising_lookup(RangeTblEntry *rte, Inline *in)
 {
 	Query	   *s = rte->subquery;
 
-	if (rte->rtekind != RTE_SUBQUERY || !sift_agg_one_row_query(s) || s->jointree->fromlist == NIL || s->hasAggs || s->hasWindowFuncs || s->hasTargetSRFs || s->groupClause != NIL ||
-		s->setOperations != NULL || s->distinctClause != NIL || s->limitOffset != NULL)
+	if (rte->rtekind != RTE_SUBQUERY || !sift_agg_one_row_query(s) || s->jointree->fromlist == NIL || s->hasAggs || s->hasWindowFuncs || s->hasTargetSRFs || s->hasSubLinks ||
+		s->groupClause != NIL || s->setOperations != NULL || s->distinctClause != NIL || s->limitOffset != NULL)
 		return false;
 	foreach_node(TargetEntry, te, s->targetList)
 		if (!te->resjunk && agg_node_may_raise((Node *) te->expr))

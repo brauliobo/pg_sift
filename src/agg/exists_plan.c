@@ -279,7 +279,7 @@ sift_agg_exists_main_unique(PlannerInfo *root, const SiftAggJoinShape *sh)
 	for (int d = 0; sh->semi && d < sh->nmain; d++)
 	{
 		const SiftAggJoinDim *jd = &sh->dim[d];
-		int			atts[SIFT_STAR_MAX_KEYS];
+		SiftAggKey	keys[SIFT_STAR_MAX_KEYS];
 		const RangeTblEntry *rte;
 
 		if (jd->lateral || sift_star_filters(jd->mode) || sift_star_preserves_dim(jd->mode))
@@ -288,12 +288,8 @@ sift_agg_exists_main_unique(PlannerInfo *root, const SiftAggJoinShape *sh)
 			return false;
 		rte = planner_rt_fetch(bms_singleton_member(jd->rels), root);
 		for (int k = 0; k < jd->nkeys; k++)
-		{
-			if (jd->kexpr[k] != NULL)
-				return false;
-			atts[k] = jd->key[k]->varattno;
-		}
-		if (rte->rtekind != RTE_RELATION || !sift_agg_unique_key(rte->relid, jd->nkeys, 0, atts, NULL))
+			keys[k] = sift_agg_key_default(jd->kexpr[k] != NULL ? jd->kexpr[k] : (const Node *) jd->key[k], jd->kcoll[k]);
+		if (rte->rtekind != RTE_RELATION || !sift_agg_unique_key(rte->relid, bms_singleton_member(jd->rels), jd->nkeys, 0, keys))
 			return false;
 	}
 	return true;

@@ -228,9 +228,9 @@ sift_amcostestimate(PlannerInfo *root, IndexPath *path, double loop_count,
 }
 
 /*
- * Matches of a ranked query the planner cannot read (a parameter of a generic plan), as a fraction of
- * the rows, for placing the filter's entries in the heap: the queries a ranker is asked for hold common
- * words (26% to 78% of the articles in the benchmark's ranked classes)
+ * Matches of a query the planner cannot read (a parameter of a generic plan), as a fraction of the rows: the queries a ranker is asked
+ * for hold common words (26% to 78% of the articles in the benchmark's ranked classes). An unranked scan fetches them all too: the rows
+ * the other quals of the rel keep are not what it reads, and with a selective filter they priced it below a btree or BitmapAnd plan.
  */
 #define UNKNOWN_QUERY_SEL		0.1
 
@@ -264,9 +264,9 @@ scan_cost(PlannerInfo *root, RelOptInfo *rel, ScanCand *c, bool ranked, ScanCost
 		index_work(c->index->indexoid, c->index->reltablespace, c->queries, &sc->idx);
 	cost_qual_eval(&qual, c->residual, root);
 	sc->qual = qual.per_tuple;
-	scan_cost_docs(root, rel, c, sc->idx.known ? sc->idx.est.docs : ranked ? rel->tuples * UNKNOWN_QUERY_SEL : rel->rows, sc);
+	scan_cost_docs(root, rel, c, sc->idx.known ? sc->idx.est.docs : rel->tuples * UNKNOWN_QUERY_SEL, sc);
 	/* rows holds the default match fraction when the query is unknown: the quals' own selectivity is what passes */
-	sc->pass = sc->idx.known || !ranked ? Min(rel->rows / sc->docs, 1.0) : clauselist_selectivity(root, c->residual, rel->relid, JOIN_INNER, NULL);
+	sc->pass = sc->idx.known ? Min(rel->rows / sc->docs, 1.0) : clauselist_selectivity(root, c->residual, rel->relid, JOIN_INNER, NULL);
 	/* the tests of the INCLUDE columns keep attr_sel of the matches inside the scan: what reaches the heap passes the rest of the quals more often */
 	if (ranked && (c->attr != NIL || c->semi != NIL) && c->attr_sel < 1.0)
 		sc->pass = Min(sc->pass / Max(c->attr_sel, 1e-9), 1.0);

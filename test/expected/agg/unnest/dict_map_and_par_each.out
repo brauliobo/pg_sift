@@ -241,7 +241,7 @@ SELECT * FROM verify_each('par_each_text_uniq_left', $q$
 $q$, 2);
            tag           | same | node | nonempty | planned_workers 
 -------------------------+------+------+----------+-----------------
- par_each_text_uniq_left | t    | t    | t        |               0
+ par_each_text_uniq_left | t    | t    | t        |               2
 (1 row)
 
 SELECT * FROM verify_each('par_each_text_multi_fallback', $q$
@@ -252,7 +252,7 @@ SELECT * FROM verify_each('par_each_text_multi_fallback', $q$
 $q$, 2);
              tag              | same | node | nonempty | planned_workers 
 ------------------------------+------+------+----------+-----------------
- par_each_text_multi_fallback | t    | t    | t        |               0
+ par_each_text_multi_fallback | t    | t    | t        |               2
 (1 row)
 
 SELECT * FROM verify_each('par_each_text_2key_left', $q$
@@ -263,7 +263,7 @@ SELECT * FROM verify_each('par_each_text_2key_left', $q$
 $q$, 2);
            tag           | same | node | nonempty | planned_workers 
 -------------------------+------+------+----------+-----------------
- par_each_text_2key_left | t    | t    | t        |               0
+ par_each_text_2key_left | t    | t    | t        |               2
 (1 row)
 
 -- 4. Dirty / live DML rows (updates, deletes, inserts) + heap fallback parity in serial & parallel
@@ -280,7 +280,7 @@ SELECT * FROM verify_each('par_dirty_after_dml', $q$
 $q$, 2);
          tag         | same | node | nonempty | planned_workers 
 ---------------------+------+------+----------+-----------------
- par_dirty_after_dml | t    | t    | t        |               0
+ par_dirty_after_dml | t    | t    | t        |               2
 (1 row)
 
 DROP FUNCTION verify_each(text, text, int), query_rows(text, bool), plan_text(text);

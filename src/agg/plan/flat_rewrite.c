@@ -515,7 +515,7 @@ static bool
 unique_lookup(const Query *s, List *eqs)
 {
 	const Oid	relid = rt_fetch(1, s->rtable)->relid;
-	int		   *atts = palloc_array(int, list_length(eqs));
+	SiftAggKey *keys = palloc_array(SiftAggKey, list_length(eqs));
 
 	if (s->hasAggs || contain_vars_of_level((Node *) s->targetList, 1) || get_rel_relkind(relid) != RELKIND_RELATION || has_subclass(relid))
 		return false;
@@ -527,9 +527,9 @@ unique_lookup(const Query *s, List *eqs)
 		sift_agg_key_equality((Node *) eq, &in, &out);
 		if (!agg_coll_det(eq->inputcollid))
 			return false;
-		atts[foreach_current_index(eq)] = in->varattno;
+		keys[foreach_current_index(eq)] = (SiftAggKey) {.expr = (Node *) in,.opno = eq->opno,.collid = eq->inputcollid};
 	}
-	return sift_agg_unique_key(relid, list_length(eqs), 0, atts, NULL);
+	return sift_agg_unique_key(relid, 1, list_length(eqs), 0, keys);
 }
 
 static bool

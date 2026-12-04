@@ -217,7 +217,7 @@ SELECT * FROM same($$SELECT ev.grp, count(*) AS n, sum(ev.amount) AS s FROM ev, 
 SELECT * FROM same($$SELECT k.w, count(*) AS n FROM ev, jsonb_to_recordset(ev.tags->'items') AS o(sub text) JOIN ks k ON k.k = o.sub GROUP BY 1$$);
             plan            | result_rows | vs_no_filter | vs_normal_plan 
 ----------------------------+-------------+--------------+----------------
- SiftAgg text key filters 1 |           9 |            0 |              0
+ SiftAgg text key filters 2 |           9 |            0 |              0
 (1 row)
 
 VACUUM ev;
