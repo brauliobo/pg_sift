@@ -5,6 +5,8 @@
  * candidate. A vblock gets its bits when it is below the floor of the leases, a clean part covers it, no unfit span does and it is full: an address that no row has is one a transaction took
  * and gave up (an abort drops its staged rows, the index entries it made stay) and only a vblock without such a hole is sure to have no index entry for a row that is not there. The same words say
  * it for 32 vblocks at a time (two bits each, the layout of the page of the map), so a page of the map is built by OR-ing spans into arrays of words and combining them.
+ * Recycling an empty vblock (table/f2/vm/recycle.c) needs the same proof: a table with indexes recycles only with the map on, where aborts are counted and swept out of the indexes,
+ * else a new row would take the address of an aborted one whose index entry still names another key.
  */
 #include "postgres.h"
 
@@ -978,7 +980,7 @@ sift_tbl_vm_vacuum(Relation rel, FullTransactionId oldest, FullTransactionId fre
 				set_flags = SIFT_META_FLAG_VM_ORPHANS;
 			sift_vm_store_counts(rel, true, all_visible, all_frozen, total, set_flags, clear_flags);
 		}
-		if (plan.floor > 0 && (!orphan_flag || already_swept || nindexes == 0))
+		if (plan.floor > 0 && (nindexes == 0 || (vm_on && (!orphan_flag || already_swept))))
 		{
 			int nocc = plan.clean.n + plan.unfit.n;
 			SiftVmClearRange *occ = MemoryContextAlloc(cx, Max(nocc, 1) * sizeof(SiftVmClearRange));

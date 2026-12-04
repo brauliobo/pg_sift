@@ -71,6 +71,17 @@ SELECT (4294967294 - vblocks_left) <= :used_c2 + 4 AS vblocks_recycled,
        count(*) = 5000 AS items_rows_ok
 FROM items, sift.space('items') GROUP BY vblocks_left;
 DROP TABLE items;
+-- An aborted insert leaves its index entries: VACUUM never recycles its vblocks to rows the entries would name under other keys, so the upsert inserts every key.
+CREATE TABLE keyed (pk int PRIMARY KEY, v int) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO keyed SELECT g, g FROM generate_series(1, 1000) g;
+VACUUM keyed;
+BEGIN;
+INSERT INTO keyed SELECT g, g FROM generate_series(2001, 2007) g;
+ROLLBACK;
+VACUUM keyed;
+INSERT INTO keyed SELECT g, 0 FROM generate_series(1990, 2010) g ON CONFLICT DO NOTHING;
+SELECT count(*) = 1021 AS upsert_after_abort_ok FROM keyed;
+DROP TABLE keyed;
 
 -- 4. Widened col_delta admission: updating 3 of 4 columns (75% ratio) preserves ctid in place.
 CREATE TABLE dims (id int, c1 int, c2 int, c3 int) USING sift_table WITH (autovacuum_enabled = false);
