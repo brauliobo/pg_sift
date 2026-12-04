@@ -284,6 +284,7 @@ sift_store_orphans(Relation index, SiftDirSnapshot **seen)
 	{
 		Buffer		buf;
 
+		CHECK_FOR_INTERRUPTS();
 		if (bms_is_member(b, ref))
 			continue;
 		buf = read_locked(index, b, BUFFER_LOCK_SHARE);

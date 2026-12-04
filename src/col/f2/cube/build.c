@@ -49,7 +49,8 @@ sift_scope_inline_pool_cap(uint64 maint_eighth)
 	const uint64 max_cap = (uint64) (MaxAllocSize / 2) - 1;
 	const uint64 lim = (uint64) sift_limit(scope_pool_inline, SIFT_SCOPE_POOL_INLINE);
 	const uint64 capped = temp_file_limit != 0 ? Min(maint_eighth, SIFT_SCOPE_POOL_INLINE_MAX) : maint_eighth;
-	const uint64 raw = lim != SIFT_SCOPE_POOL_INLINE ? lim : Max(SIFT_SCOPE_POOL_INLINE, capped);
+	const uint64 floor = Min((uint64) SIFT_SCOPE_POOL_INLINE, Max(maint_eighth * 4, (uint64) BLCKSZ));
+	const uint64 raw = lim != SIFT_SCOPE_POOL_INLINE ? lim : Max(floor, capped);
 
 	return Min(raw, max_cap);
 }

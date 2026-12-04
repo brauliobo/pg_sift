@@ -6,6 +6,7 @@
 #include "core/host.h"
 #include "storage/fd.h"
 
+#include "core/memtrack.h"
 #include "col/f2/cube/emit_stream.h"
 #include "col/f2/cube/ent_month_int.h"
 
@@ -13,7 +14,7 @@ void
 sift_em_out_init(EmOut *eo, SiftScopeWrite *out)
 {
 	uint64		pool_limit = temp_file_limit == 0 ? (uint64) (MaxAllocSize / 2) - 1 :
-		Min(sift_scope_inline_pool_cap(0), (uint64) SIFT_EMIT_STREAM_POOL_CAP);
+		Min(sift_scope_inline_pool_cap((uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1)), (uint64) SIFT_EMIT_STREAM_POOL_CAP);
 
 	memset(eo, 0, sizeof(*eo));
 	eo->out = out;

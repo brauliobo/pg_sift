@@ -197,7 +197,7 @@ sift_f2s_build_mem(const SiftF2ScopeCfg *cfg)
 {
 	uint64		maint = (uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) >> (cfg->run != NULL && cfg->run->sort_resident);
 
-	return Max(maint, (uint64) sift_limit(scope_build_mem_min, SIFT_SCOPE_BUILD_MEM_MIN));
+	return Max(maint, Min((uint64) sift_limit(scope_build_mem_min, SIFT_SCOPE_BUILD_MEM_MIN), maint * 2));
 }
 
 void
