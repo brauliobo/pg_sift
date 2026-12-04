@@ -73,6 +73,8 @@ sift_scope_month_start(int32 month_id)
 	int64		y = 2000 + floor_div(month_id, 12);
 	int			m = (int) (month_id - floor_div(month_id, 12) * 12) + 1;
 
+	if (month_id <= sift_scope_month_of(PG_INT64_MIN) || month_id >= sift_scope_month_of(PG_INT64_MAX))
+		return month_id < 0 ? PG_INT64_MIN : PG_INT64_MAX;
 	return (days_from_civil(y, m) - DAYS_1970_TO_2000) * SIFT_AGG_USECS_PER_DAY;
 }
 

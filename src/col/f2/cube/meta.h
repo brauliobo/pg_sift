@@ -341,6 +341,14 @@ typedef struct SiftScopeRows
 	SiftScopeNeedMask need;
 } SiftScopeRows;
 
+/* A value of a time leaf in microseconds: unit is a day for a date, whose infinities (and days no timestamp reaches) become DT_NOBEGIN and DT_NOEND */
+static inline int64
+sift_scope_scale_time(int64 v, int64 unit)
+{
+	return v < PG_INT64_MIN / unit ? PG_INT64_MIN : v > PG_INT64_MAX / unit ? PG_INT64_MAX : v * unit;
+}
+
+/* A bucket that holds PG_INT64_MIN or PG_INT64_MAX holds no finite timestamp: its start is DT_NOBEGIN or DT_NOEND, the value of its rows */
 extern int32 sift_scope_month_of(int64 pg_timestamp);
 extern int64 sift_scope_month_start(int32 month_id);
 extern int64 sift_scope_month_end(int32 month_id);		/* the first microsecond of the next month */

@@ -8,7 +8,7 @@
 
 #include "nodes/extensible.h"
 
-#include "agg/scope/scope.h"
+#include "agg/scope/ext.h"
 #include "col/f2/scope/scope.h"
 
 /* The cells of the leaves (leaves[0 .. nleaves - 1]) of the newest rows of a key under the order of the statement, from its ring and the rows the summary lacks; false: the join answers */
@@ -32,6 +32,9 @@ typedef struct SiftScopeMonthWindow
 	int32		first;
 	int32		last;
 } SiftScopeMonthWindow;
+
+/* The value of the time bucket a row of the summary is in: its start as a date or a timestamp, an infinity for the bucket of the infinite rows */
+extern Datum sift_f2_scope_bucket_datum(Oid type, ScopeTimeGrain grain, int32 bucket);
 
 extern bool sift_f2_scope_month_window(ExprContext *ec, const ScopeSpec *spec, ExprState *const *lo, const Oid *lo_type,
 									   ExprState *const *hi, const Oid *hi_type, SiftScopeMonthWindow *w);

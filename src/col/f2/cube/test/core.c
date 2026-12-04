@@ -27,6 +27,7 @@ extern void scope_scenario_evict(TCheck *t);
 extern void scope_scenario_delta(TCheck *t);
 extern void scope_scenario_refresh(TCheck *t);
 extern void scope_scenario_compact(TCheck *t);
+extern void scope_scenario_compact_em(TCheck *t);
 extern void scope_scenario_primary(TCheck *t);
 extern void scope_scenario_route(TCheck *t);
 extern void scope_scenario_rings(TCheck *t);
@@ -967,6 +968,7 @@ static const Scenario scenarios[] = {
 	{"edit", scope_scenario_edit}, {"dedupe", scope_scenario_dedupe}, {"format", scope_scenario_format},
 	{"cubewire", scope_scenario_cubewire}, {"heap", scope_scenario_heap},
 	{"spill", scope_scenario_spill}, {"evict", scope_scenario_evict}, {"delta", scope_scenario_delta}, {"refresh", scope_scenario_refresh}, {"compact", scope_scenario_compact},
+	{"compact_em", scope_scenario_compact_em},
 	{"primary", scope_scenario_primary}, {"route", scope_scenario_route}, {"rings", scope_scenario_rings}, {"union", scope_scenario_union}, {"probed", scope_scenario_probed},
 	{"f8", scope_scenario_f8}, {"monthtz", scope_scenario_monthtz}, {"inline", scope_scenario_inline},
 	{"nullfilter", scope_scenario_nullfilter}, {"mapedit", scope_scenario_mapedit},

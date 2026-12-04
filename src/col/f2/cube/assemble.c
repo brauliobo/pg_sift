@@ -212,7 +212,103 @@ em_collect_section_ents(const SiftScopeSection *sec, int64 **arr, uint32 *n, uin
 	}
 }
 
-/* Collects sorted unique entity_ids that appeared in retired parts or newly added compacted parts */
+/* The members whose pairs the refresh changes, ascending: the pairs of the job are not theirs in the old object */
+void
+sift_refresh_job_changed(SiftRefreshJob *job, const SiftScopeDirty *dirty, uint32 ndirty)
+{
+	int64	   *v = NULL;
+	uint32		n = 0,
+				cap = 0;
+
+	for (uint32 d = 0; d < ndirty; d++)
+		for (uint32 i = 0; i < dirty[d].nmembers; i++)
+			i64_push(&v, &n, &cap, dirty[d].members[i]);
+	job->changed = v;
+	job->nchanged = i64_dedup(v, n);
+}
+
+static void
+i64_push_all(int64 **arr, uint32 *n, uint32 *cap, const int64 *v, uint32 nv, bool skip_unassigned)
+{
+	for (uint32 j = 0; j < nv; j++)
+		if (!skip_unassigned || v[j] != SIFT_SCOPE_UNASSIGNED_KEY)
+			i64_push(arr, n, cap, v[j]);
+}
+
+/* Appends the keys whose nodes in the old object hold the rows of e: its old pairs or route, or the pairs of the job when the old object records
+ * neither and the refresh does not change the pairs of e; returns how many */
+static uint32
+em_old_keys(const SiftRefreshJob *job, int64 e, int64 **keys, uint32 *nkeys, uint32 *cap)
+{
+	const SiftScopeMeta *old = job->old;
+	const uint32 before = *nkeys;
+	int64		kbuf[32];
+
+	if (old->member_keys.len > 0)
+	{
+		uint32		nk = sift_scope_member_keys(old, e, kbuf, lengthof(kbuf));
+		int64	   *big = nk > lengthof(kbuf) ? palloc(sizeof(int64) * nk) : kbuf;
+
+		if (big != kbuf)
+			(void) sift_scope_member_keys(old, e, big, nk);
+		i64_push_all(keys, nkeys, cap, big, nk, false);
+		if (big != kbuf)
+			pfree(big);
+	}
+	if (old->ent_route.len > 0)
+	{
+		uint32		nh = 0;
+
+		if (sift_scope_ent_route(old, e, kbuf, lengthof(kbuf), &nh) != SIFT_ROUTE_NONE && nh > 0)
+		{
+			int64	   *big = nh > lengthof(kbuf) ? palloc(sizeof(int64) * nh) : kbuf;
+
+			if (big != kbuf)
+				(void) sift_scope_ent_route(old, e, big, nh, &nh);
+			i64_push_all(keys, nkeys, cap, big, nh, true);
+			if (big != kbuf)
+				pfree(big);
+		}
+	}
+	if (old->member_keys.len == 0 && old->ent_route.len == 0 && job->pairs != NULL && !i64_in_sorted(job->changed, job->nchanged, e))
+	{
+		const uint32 *ords;
+		uint32		no = 0;
+
+		if (sift_spm_slice(job->pairs, e, &ords, &no))
+			for (uint32 j = 0; j < no; j++)
+				i64_push(keys, nkeys, cap, sift_spm_key_of(job->pairs, ords[j]));
+	}
+	return *nkeys - before;
+}
+
+/* Every entity of the old entity months that no key of the old object holds, and every member whose pairs change: a retired part may have held
+ * rows of them that no level-1 node names */
+static void
+em_collect_unmapped_ents(const SiftRefreshJob *job, int64 **ents, uint32 *n, uint32 *cap)
+{
+	int64	   *old_ents = NULL,
+			   *keys = NULL;
+	uint32		nold = 0,
+				cap_old = 0,
+				nkeys = 0,
+				cap_keys = 0;
+
+	i64_push_all(ents, n, cap, job->changed, job->nchanged, false);
+	em_collect_section_ents(&job->old->entity_month, &old_ents, &nold, &cap_old);
+	for (uint32 i = 0; i < nold; i++)
+	{
+		nkeys = 0;
+		if (em_old_keys(job, old_ents[i], &keys, &nkeys, &cap_keys) == 0)
+			i64_push(ents, n, cap, old_ents[i]);
+	}
+	if (old_ents != NULL)
+		pfree(old_ents);
+	if (keys != NULL)
+		pfree(keys);
+}
+
+/* Collects sorted unique entity_ids that may have rows in retired parts or have rows in newly added compacted parts */
 static bool
 em_collect_affected_ents(const SiftRefreshJob *job, const SiftScopeMeta *fresh, uint64 added_grans, int64 **out, uint32 *nout)
 {
@@ -223,6 +319,7 @@ em_collect_affected_ents(const SiftRefreshJob *job, const SiftScopeMeta *fresh, 
 
 	if (added_grans > 0 && fresh->entity_month.len > 0)
 		em_collect_section_ents(&fresh->entity_month, &ents, &n, &cap);
+	em_collect_unmapped_ents(job, &ents, &n, &cap);
 	for (uint32 p = 0; p < job->nplans; p++)
 	{
 		const SiftKeyPlan *pl = &job->plans[p];
@@ -243,8 +340,7 @@ em_collect_affected_ents(const SiftRefreshJob *job, const SiftScopeMeta *fresh, 
 				int64	   *buf = palloc(sizeof(int64) * Max(nm, 1));
 
 				sift_scope_bytes_read(&old->l1, boff, (uint64) nm * sizeof(int64), buf);
-				for (uint32 j = 0; j < nm; j++)
-					i64_push(&ents, &n, &cap, buf[j]);
+				i64_push_all(&ents, &n, &cap, buf, nm, false);
 				pfree(buf);
 			}
 			else if (nd->member_count > 0)
@@ -295,74 +391,8 @@ em_mark_affected_granules(const SiftRefreshJob *job, const SiftScopeGranSource *
 			bit_set(live_bits, g);
 	}
 	for (uint32 i = 0; i < naffected; i++)
-	{
-		const int64 e = affected[i];
-		bool		mapped = false;
-		int64		kbuf[32];
-
-		if (old->member_keys.len > 0)
-		{
-			uint32		nk = sift_scope_member_keys(old, e, kbuf, 32);
-
-			if (nk > 32)
-			{
-				int64	   *big = palloc(sizeof(int64) * nk);
-
-				(void) sift_scope_member_keys(old, e, big, nk);
-				for (uint32 j = 0; j < nk; j++)
-					i64_push(&keys, &nkeys, &cap_keys, big[j]);
-				pfree(big);
-			}
-			else
-				for (uint32 j = 0; j < nk; j++)
-					i64_push(&keys, &nkeys, &cap_keys, kbuf[j]);
-			mapped |= nk > 0;
-		}
-		if (job->pairs != NULL)
-		{
-			const uint32 *ords;
-			uint32		no = 0;
-
-			if (sift_spm_slice(job->pairs, e, &ords, &no) && no > 0)
-			{
-				for (uint32 j = 0; j < no; j++)
-					i64_push(&keys, &nkeys, &cap_keys, sift_spm_key_of(job->pairs, ords[j]));
-				mapped = true;
-			}
-		}
-		if (old->ent_route.len > 0)
-		{
-			uint32		nh = 0;
-
-			if (sift_scope_ent_route(old, e, kbuf, 32, &nh) != SIFT_ROUTE_NONE && nh > 0)
-			{
-				uint32		take = Min(nh, (uint32) 32);
-
-				if (nh > 32)
-				{
-					int64	   *big = palloc(sizeof(int64) * nh);
-
-					(void) sift_scope_ent_route(old, e, big, nh, &nh);
-					for (uint32 j = 0; j < nh; j++)
-						if (big[j] != SIFT_SCOPE_UNASSIGNED_KEY)
-						{
-							i64_push(&keys, &nkeys, &cap_keys, big[j]);
-							mapped = true;
-						}
-					pfree(big);
-				}
-				else
-					for (uint32 j = 0; j < take; j++)
-						if (kbuf[j] != SIFT_SCOPE_UNASSIGNED_KEY)
-						{
-							i64_push(&keys, &nkeys, &cap_keys, kbuf[j]);
-							mapped = true;
-						}
-			}
-		}
-		if (!mapped)
-			i64_push(&unmapped, &nunmapped, &cap_unmapped, e);
-	}
+		if (em_old_keys(job, affected[i], &keys, &nkeys, &cap_keys) == 0)
+			i64_push(&unmapped, &nunmapped, &cap_unmapped, affected[i]);
 	nkeys = i64_dedup(keys, nkeys);
 	for (uint32 k = 0; k < nkeys; k++)
 	{
@@ -454,7 +484,7 @@ rebuild_affected_em(const SiftRefreshJob *job, const SiftScopeGranSource *src,
 
 				if (single_mem && !i64_in_sorted(affected, naffected, h.member.min))
 					handled = true;
-				else if (single_mem && src->cube != NULL && src->rows != NULL && (all_live || (dual && all_excl)))
+				else if (single_mem && src->cube != NULL && (src->rows != NULL || !has_time || h.time.nnull == 0) && (all_live || (dual && all_excl)))
 				{
 					(void) sift_em_fold_granule(acc, src, g, &h, NULL, has_time, all_excl ? 1 : 0);
 					handled = true;

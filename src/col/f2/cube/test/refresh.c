@@ -16,6 +16,7 @@
 
 extern void scope_scenario_refresh(TCheck *t);
 extern void scope_scenario_compact(TCheck *t);
+extern void scope_scenario_compact_em(TCheck *t);
 
 static uint64
 reads_of(const SiftScopeBuildStats *s)
@@ -482,6 +483,168 @@ scope_scenario_compact(TCheck *t)
 	TCHK(t, kept > 0 && moved > 0, "some nodes are copied and some moved: %u and %u", kept, moved);
 	OUTL(t, "compact rounds=2 nodes_without_old_granules_copied=%d nodes_moved_to_new_part=%d", kept > 0, moved > 0);
 	OUTL(t, "compact retired_parts_keep_their_range=1 ring_and_month_map_follow=1 reads_fewer_than_all_granules=1");
+}
+
+/* The parts that hold rows of a member, a bit each */
+static uint32
+member_parts(const TWorld *w, int64 member)
+{
+	uint32		bits = 0;
+
+	for (uint32 gi = 0; gi < w->ngran; gi++)
+		for (uint32 r = 0; r < w->g[gi].n && !w->g[gi].retired; r++)
+			if (!w->g[gi].mnull[r] && w->g[gi].member[r] == member)
+				bits |= 1U << w->g[gi].part;
+	return bits;
+}
+
+static bool
+member_paired(const TWorld *w, int64 member)
+{
+	for (uint32 p = 0; p < w->npairs; p++)
+		if (w->pairs[p].member == member)
+			return true;
+	return false;
+}
+
+/* Every member but one in a key: a full build keeps entity months only when no granule is of unpaired members alone */
+static void
+pair_all_but(TWorld *w, int64 member)
+{
+	SiftScopeMemberKey *v = palloc(sizeof(*v) * (w->npairs + w->nmembers));
+	uint32		n = 0;
+
+	for (uint32 p = 0; p < w->npairs; p++)
+		if (w->pairs[p].member != member)
+			v[n++] = w->pairs[p];
+	for (uint32 i = 0; i < w->nmembers; i++)
+		if (w->member_ids[i] != member && !member_paired(w, w->member_ids[i]))
+			v[n++] = (SiftScopeMemberKey) {w->member_ids[i], 100 + 7 * (int64) (i % w->spec.nkeys)};
+	set_pairs(w, v, n);
+}
+
+/* The entity months of every member against its live rows: their count and the sum of the first measure */
+static void
+em_check(TCheck *t, const TWorld *w, const SiftScopeMeta *m, const char *label)
+{
+	TCHK(t, (m->hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0, "%s: the refresh keeps the entity months", label);
+	for (uint32 i = 0; i < w->nmembers; i++)
+	{
+		const int64 e = w->member_ids[i];
+		SiftScopeCubeAcc c;
+		uint64		rows = 0;
+		int64		sum = 0;
+		bool		has;
+
+		sift_scube_init(&c, w->shape);
+		has = sift_scope_entity_month_cube(m, e, SIFT_SCOPE_NO_MONTH, 0, true, true, w->shape, &c);
+		for (uint32 gi = 0; gi < w->ngran; gi++)
+			for (uint32 r = 0; r < w->g[gi].n && !w->g[gi].retired; r++)
+				if (!w->g[gi].dead[r] && !w->g[gi].mnull[r] && w->g[gi].member[r] == e)
+				{
+					rows++;
+					sum += w->g[gi].m0null[r] ? 0 : w->g[gi].m0[r];
+				}
+		TCHK(t, (has ? c.row_count : 0) == rows && (!has || (int64) c.leaf[0].sum == sum),
+			 "%s: member %lld has %llu rows and sum %lld in the entity months, %llu and %lld live", label, (long long) e,
+			 (unsigned long long) (has ? c.row_count : 0), (long long) (has ? (int64) c.leaf[0].sum : 0), (unsigned long long) rows, (long long) sum);
+		if (has)
+			sift_scube_free(&c);
+	}
+}
+
+/* Builds the summary with entity months over the world and its current pairs */
+static SiftScopePairMap *
+em_build(TCheck *t, TWorld *w, SiftScopeBuildSpec *spec, StringInfo obj, SiftScopeMeta *m)
+{
+	SiftScopePairMap *pm = tw_pm(w);
+
+	tw_spec(w, spec, SIFT_SMETA_ENTITY_MONTH);
+	spec->nrows = 0;			/* no density cut: the world has a few rows a month of a member */
+	initStringInfo(obj);
+	tw_build(w, spec, pm, false, obj, NULL);
+	tw_open(t, obj, m);
+	em_check(t, w, m, "built");
+	return pm;
+}
+
+/*
+ * A compaction keeps the entity months of the rows that are left. (A) A member with no pair whose rows all die in the part that goes: no node names
+ * it, and its old months must still go. (B) A member with rows in a part that stays and in the part that goes, with no pair in the old summary and
+ * one in the refresh that also compacts: its rows in the part that stays are found by the old summary's pairs, not the new ones.
+ */
+void
+scope_scenario_compact_em(TCheck *t)
+{
+	TWorldSpec	sp = {.nmembers = 120, .maxrows = 30, .long_pct = 10, .granule_rows = 16, .nparts = 3, .months = 6, .nkeys = 4, .keys_per_member = 2};
+	TWorld		w;
+	SiftScopeBuildSpec spec;
+	SiftScopePartSwap swap;
+	SiftScopeNewPart added;
+	SiftScopeGranSource src;
+	SiftScopeBuildStats st;
+	StringInfoData obj,
+				fresh;
+	SiftScopeMeta m,
+				mn;
+	SiftScopePairMap *pm,
+			   *pm_new;
+	SiftScopeDirty *dd;
+	uint64		old_gen;
+	int64		lone = 0,
+				both = 0;
+	uint32		nd;
+
+	tw_gen(&w, t, &sp);
+	for (uint32 i = 0; i < w.nmembers && lone == 0; i++)
+		if (member_parts(&w, w.member_ids[i]) == 2 && !member_paired(&w, w.member_ids[i]))
+			lone = w.member_ids[i];
+	TCHK(t, lone != 0, "a member with no pair has rows in part 1 only");
+	pair_all_but(&w, lone);
+	pm = em_build(t, &w, &spec, &obj, &m);
+	for (uint32 gi = w.part_base[1]; gi < w.part_base[1] + w.part_n[1]; gi++)
+		for (uint32 r = 0; r < w.g[gi].n; r++)
+			if (!w.g[gi].mnull[r] && w.g[gi].member[r] == lone && !w.g[gi].dead[r])
+			{
+				w.g[gi].dead[r] = 1;
+				w.g[gi].ndead++;
+			}
+	tw_kill_part_rows(&w, t, 1, 100);
+	tw_compact(&w, t, 1, 24, &swap, &added, &old_gen);
+	spec.meta_epoch = 2;
+	src = tw_source(&w);
+	w.cur_pm = pm;
+	initStringInfo(&fresh);
+	sift_scope_refresh_parts(&m, &spec, pm, &swap, &src, &fresh, &st);
+	tw_open(t, &fresh, &mn);
+	em_check(t, &w, &mn, "unpaired member gone");
+
+	tw_gen(&w, t, &sp);
+	for (uint32 i = 0; i < w.nmembers && both == 0; i++)
+		if (member_parts(&w, w.member_ids[i]) == 3)
+			both = w.member_ids[i];
+	TCHK(t, both != 0, "a member has rows in parts 0 and 1");
+	pair_all_but(&w, both);
+	pm = em_build(t, &w, &spec, &obj, &m);
+	{
+		SiftScopeMemberKey *with = palloc(sizeof(*with) * (w.npairs + 1));
+
+		memcpy(with, w.pairs, sizeof(*with) * w.npairs);
+		with[w.npairs] = (SiftScopeMemberKey) {both, 100};
+		set_pairs(&w, with, w.npairs + 1);
+	}
+	pm_new = tw_pm(&w);
+	nd = sift_spm_diff(pm, pm_new, &dd);
+	TCHK(t, nd == 1 && dd[0].nmembers == 1 && dd[0].members[0] == both, "one key gains the member");
+	tw_compact(&w, t, 1, 24, &swap, &added, &old_gen);
+	spec.meta_epoch = 2;
+	src = tw_source(&w);
+	w.cur_pm = pm_new;
+	initStringInfo(&fresh);
+	sift_scope_refresh_combined(&m, &spec, pm_new, &swap, dd, nd, &src, &fresh, &st);
+	tw_open(t, &fresh, &mn);
+	em_check(t, &w, &mn, "member paired while its part compacts");
+	OUTL(t, "compact_em unpaired_member_gone=%d newly_paired_keeps_old_rows=%d", lone != 0, both != 0);
 }
 
 #endif							/* SIFT_TESTING */

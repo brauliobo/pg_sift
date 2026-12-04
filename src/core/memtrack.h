@@ -104,9 +104,9 @@ extern void sift_mem_trim_if_free(Size min_free_bytes);
 static inline void
 sift_budget_check(Size bytes, int budget_kb, const char *what, const char *setting, const char *hint)
 {
-	if (bytes / 1024 > (Size) budget_kb)
+	if (bytes > (Size) budget_kb * 1024)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-						errmsg("%s needs %zu kB, more than %s (%d kB)", what, (size_t) (bytes / 1024), setting, budget_kb),
+						errmsg("%s needs %zu kB, more than %s (%d kB)", what, (size_t) ((bytes + 1023) / 1024), setting, budget_kb),
 						errhint("Raise %s%s%s.", setting, hint ? ", or " : "", hint ? hint : "")));
 }
 

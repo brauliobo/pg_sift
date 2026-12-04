@@ -35,7 +35,7 @@ zone_meets_span(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const SiftSco
 	if (span->all)
 		return true;
 	z = sift_f2s_slot_zone(p, s, p->sc->time_leaf, g);
-	return !(z.flags & SIFT_ZONE_NONE) && z.max * p->sc->time_unit >= span->lo && z.min * p->sc->time_unit < span->hi;
+	return !(z.flags & SIFT_ZONE_NONE) && sift_scope_scale_time(z.max, p->sc->time_unit) >= span->lo && sift_scope_scale_time(z.min, p->sc->time_unit) < span->hi;
 }
 
 static void

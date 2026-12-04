@@ -105,6 +105,7 @@ TESTING_REGRESS += col/f2/scope_build_evict_l1pool
 TESTING_REGRESS += col/f2/scope_chunk_part_4gb
 TESTING_REGRESS += col/f2/scope_cube_ceilings
 TESTING_REGRESS += col/f2/scope_ddl
+TESTING_REGRESS += col/f2/scope_em_compact
 TESTING_REGRESS += col/f2/scope_f2_refresh_fuse
 TESTING_REGRESS += col/f2/scope_flip_error
 TESTING_REGRESS += col/f2/scope_fuse_holds_tombstone

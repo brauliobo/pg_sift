@@ -387,16 +387,6 @@ ext_agg_datum(const SiftAggCall *a, const ExtAggAcc *acc, bool stored_float, boo
 }
 
 static Datum
-ext_bucket_time(const ScopeSpec *sp, int32 bucket, ScopeTimeGrain grain)
-{
-	const int64 start = grain == SCOPE_GRAIN_YEAR ? sift_scope_year_start(bucket) :
-						grain == SCOPE_GRAIN_DAY ? sift_scope_day_start(bucket) :
-						sift_scope_month_start(bucket);
-
-	return sp->month_type == DATEOID ? DateADTGetDatum((DateADT) (start / USECS_PER_DAY)) : TimestampTzGetDatum(start);
-}
-
-static Datum
 ext_dim_group_datum(const ScopeSpec *sp, const SiftF2Scope *sc, int64 gkey, bool *isnull)
 {
 	const SiftScopeDimKind kind = (SiftScopeDimKind) sc->meta.dim_desc[sp->group_dim].kind;
@@ -458,7 +448,7 @@ ext_emit_bucket(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimEx
 		if (c == SCOPE_COL_KEY)
 			v[i] = key;
 		else if (c == SCOPE_COL_MONTH)
-			v[i] = ext_bucket_time(sp, bucket, grain);
+			v[i] = sift_f2_scope_bucket_datum(sp->month_type, grain, bucket);
 		else if (c == SCOPE_COL_DIM)
 		{
 			if (ext->out_join_idx >= 0)
