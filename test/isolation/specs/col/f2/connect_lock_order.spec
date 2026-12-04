@@ -1,4 +1,4 @@
-# A connect that makes the journal of its parent index locks the parent table in ShareLock before it locks the parent index: a session that holds the parent table in the mode of a
+# A connect that makes the journal of its parent index reserves the parent table (ShareUpdateExclusiveLock, no writer held out) before it locks the parent index: a session that holds the parent table in the mode of a
 # VACUUM and then locks the parent index (COMMENT ON INDEX takes it in ShareUpdateExclusiveLock) waits for nothing of the connect, which waits for the table, and neither is chosen by the
 # deadlock detector. A connect that holds the parent index already (it resolved the connection under it) only tries the table briefly: a session that holds the parent table and
 # then takes the parent index exclusively (ALTER INDEX SET TABLESPACE, as DROP or REINDEX INDEX CONCURRENTLY do) is never waited for, by CREATE INDEX or by ALTER INDEX SET connect.
