@@ -559,14 +559,14 @@ sift_col_f1_track_reconcile(Relation index)
 	bool		done;
 
 	/* an ALTER INDEX of any other option must not hold the writers of the table out: lock it only to install or to drop */
-	heap = table_open(index->rd_index->indrelid, AccessShareLock);
+	heap = sift_col_open_heap_briefly(index, AccessShareLock, "read its track_changes triggers");
 	if (sift_col_track_on(index))
 	{
 		done = channel_as_asked(heap, index, sift_col_log(index));
 		table_close(heap, AccessShareLock);
 		if (done)
 			return;
-		heap = table_open(index->rd_index->indrelid, ShareRowExclusiveLock);
+		heap = sift_col_open_heap_briefly(index, ShareRowExclusiveLock, "change its track_changes triggers");
 		sift_col_track_check(heap, index);
 		sift_col_track_install(heap, index, false);
 		table_close(heap, NoLock);
@@ -580,7 +580,7 @@ sift_col_f1_track_reconcile(Relation index)
 	table_close(heap, AccessShareLock);
 	if (done)
 		return;
-	heap = table_open(index->rd_index->indrelid, AccessExclusiveLock);
+	heap = sift_col_open_heap_briefly(index, AccessExclusiveLock, "change its track_changes triggers");
 	sift_col_track_remove(heap, index);
 	table_close(heap, NoLock);
 }

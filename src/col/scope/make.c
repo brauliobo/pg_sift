@@ -46,10 +46,6 @@
 #define JOURNAL_COMMENT	"Journal of the pairs of \"%s\" (%s, %s), made by CREATE INDEX of a scope index and managed by sift: it records the pairs that change, and goes with the last scope index that uses it."
 #define JOURNAL_MARK	"Journal of the pairs of "
 
-#ifdef SIFT_TESTING
-extern void sift_test_phase_wait(int phase);
-#endif
-
 bool		sift_col_journal_empty = false;
 bool		sift_col_journal_validating = false;
 

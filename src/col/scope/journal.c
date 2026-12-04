@@ -14,8 +14,10 @@
 #include "access/relation.h"
 #include "access/table.h"
 #include "access/xact.h"
+#include "common/int.h"
 #include "executor/tuptable.h"
 #include "miscadmin.h"
+#include "storage/lmgr.h"
 #include "storage/sinval.h"
 #include "utils/rel.h"
 #include "utils/resowner.h"
@@ -574,32 +576,61 @@ sift_scope_changed(Relation index, int scope, const SiftConnStamp *stamp, Snapsh
 	return why;
 }
 
+typedef struct StartJournal
+{
+	Relation	rel;
+	Relation	jidx;
+	AttrNumber	skey;
+	int			ord;			/* the declaration order: of two scopes of one journal index, the first declared tags it */
+} StartJournal;
+
+static int
+start_journal_cmp(const void *a, const void *b)
+{
+	const StartJournal *x = a;
+	const StartJournal *y = b;
+
+	if (RelationGetRelid(x->rel) != RelationGetRelid(y->rel))
+		return pg_cmp_u32(RelationGetRelid(x->rel), RelationGetRelid(y->rel));
+	if (RelationGetRelid(x->jidx) != RelationGetRelid(y->jidx))
+		return pg_cmp_u32(RelationGetRelid(x->jidx), RelationGetRelid(y->jidx));
+	return pg_cmp_s32(x->ord, y->ord);
+}
+
 /*
  * The journals of the scopes of the index, as those of the parents of a connected child are (sift_conn_start): the writers of the scope relations are held out from here to the end of the
  * statement, and an index that has one already is not locked at all. The restore of a binary upgrade starts none: the files of the indexes are the old cluster's, journals included.
+ * The journal indexes of all the scopes are locked in the order of the OIDs of their relations and indexes, whatever the order of the declaration: two builds
+ * whose scopes name the same relations in other orders take them in one order, and do not deadlock.
  */
 void
 sift_scope_start(Relation heap, Relation index, bool read_after)
 {
 	SiftScopeSpecs *specs = sift_scope_specs(index);
-	List	   *seen = NIL;
+	ScopeJournals J[SIFT_SCOPE_MAX];
+	StartJournal all[SIFT_SCOPE_MAX * SIFT_SCOPE_JOURNALS];
+	int			nscope = specs != NULL ? specs->n : 0;
+	int			n = 0;
 
 	if (IsBinaryUpgrade)
 		return;
-	for (int i = 0; specs != NULL && i < specs->n; i++)
+	for (int i = 0; i < nscope; i++)
+		if (journals_open(index, i, AccessShareLock, &J[i]))
+			for (int j = 0; j < J[i].n; j++)
+			{
+				all[n] = (StartJournal) {J[i].rel[j], J[i].jidx[j], J[i].skey[j], n};
+				n++;
+			}
+	qsort(all, n, sizeof(StartJournal), start_journal_cmp);
+	for (int k = 0; k < n; k++)
 	{
-		ScopeJournals J;
-		bool		ok = journals_open(index, i, ShareUpdateExclusiveLock, &J);
-
-		for (int j = 0; ok && j < J.n; j++)
-		{
-			if (!list_member_oid(seen, RelationGetRelid(J.jidx[j])))
-				(void) sift_conn_enable(J.rel[j], J.jidx[j], read_after, J.skey[j]);
-			seen = lappend_oid(seen, RelationGetRelid(J.jidx[j]));
-		}
-		journals_close(&J);
+		if (k > 0 && RelationGetRelid(all[k].jidx) == RelationGetRelid(all[k - 1].jidx))
+			continue;
+		LockRelationOid(RelationGetRelid(all[k].jidx), ShareUpdateExclusiveLock);
+		(void) sift_conn_enable(all[k].rel, all[k].jidx, read_after, all[k].skey);
 	}
-	list_free(seen);
+	for (int i = 0; i < nscope; i++)
+		journals_close(&J[i]);
 }
 
 /*

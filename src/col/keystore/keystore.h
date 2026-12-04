@@ -8,6 +8,7 @@
 
 #include "postgres.h"
 
+#include "nodes/pg_list.h"
 #include "storage/lockdefs.h"
 #include "utils/relcache.h"
 
@@ -20,6 +21,10 @@
 
 /* The store of the column of the table: found by its dependency on the table, else adopted by its name (a restored dump has no dependency), else made; the index depends on it */
 extern Oid	sift_keystore_ensure(Relation heap, Relation index, AttrNumber attno);
+/* Adds the store of the column of the table to the needs of an index, which sift_keystore_ensure_all ensures */
+extern List *sift_keystore_need(List *needs, Relation heap, AttrNumber attno);
+/* sift_keystore_ensure of each need once, in the order of the OIDs of the tables: two indexes that need the same stores lock their tables in one order, and do not deadlock */
+extern void sift_keystore_ensure_all(List *needs, Relation index);
 /* The store of the column, InvalidOid when there is none */
 extern Oid	sift_keystore_find(Relation heap, AttrNumber attno);
 /* Whether a relation is a scope key store */

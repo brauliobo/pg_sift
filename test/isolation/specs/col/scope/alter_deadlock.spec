@@ -1,5 +1,6 @@
 # ALTER INDEX ... SET (scope = ...) of a sift_col index resolves the scope against the table while it holds the index. A statement that holds the table and then asks for the index waits for the
-# ALTER, so the ALTER must not wait for the table: it is refused at once (55P03, "run the statement again"), not left to a deadlock the server breaks after deadlock_timeout.
+# ALTER, so the ALTER must not wait for the table: it is refused at once (55P03, "run the statement again"), not left to a deadlock the server breaks after deadlock_timeout. The connections
+# and the scopes are resolved under one brief lock of the table (sift_col_alter_reconcile), which the scope resolution needs: the index has no connect and its track_changes is off.
 # requires: col
 
 setup
