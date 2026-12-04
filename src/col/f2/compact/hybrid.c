@@ -25,23 +25,12 @@
 #include "core/maint/pace.h"
 #include "core/page_io.h"
 
-typedef struct ClassItem
-{
-	uint16		p;
-	uint32		g;
-	bool		rewrite;
-	bool		epoch_ok;
-	int64		epoch_id;
-	uint8		lo[SIFT_KEY_BYTES_MAX];
-	uint8		hi[SIFT_KEY_BYTES_MAX];
-} ClassItem;
-
 static const SiftKeySpec *cmp_km_spec;
 
 static int
 class_item_cmp(const void *a, const void *b)
 {
-	const ClassItem *x = a,
+	const SiftHybClassItem *x = a,
 			   *y = b;
 	uint8		kb = cmp_km_spec->key_bytes;
 	int			c = memcmp(x->lo, y->lo, kb);
@@ -154,27 +143,6 @@ part_codec_entry_matches(Relation rel, const SiftPart *a, const SiftPart *b, int
 	return eq;
 }
 
-static void
-invert_key(uint8 *dst, const uint8 *src, uint8 kb)
-{
-	for (uint8 k = 0; k < kb; k++)
-		dst[k] = (uint8) ~src[k];
-}
-
-static bool
-mark_small_if_adj(ClassItem *items, const uint32 *p2i, const SiftGranuleDesc *dir, uint32 g, uint32 nbr, uint32 min_rows)
-{
-	uint32		idx = p2i[g];
-	const ClassItem *it = &items[idx],
-			   *nb = &items[p2i[nbr]];
-
-	if (it->rewrite || dir[g].nrows >= min_rows || !nb->rewrite ||
-		(it->epoch_ok && nb->epoch_ok && it->epoch_id != nb->epoch_id))
-		return false;
-	items[idx].rewrite = true;
-	return true;
-}
-
 static bool
 init_inputs(SiftHybridCtx *hx, const SiftPartDesc *const *at, SiftPart *const *parts_in, const SiftCompactDead *deads)
 {
@@ -273,18 +241,16 @@ init_inputs(SiftHybridCtx *hx, const SiftPartDesc *const *at, SiftPart *const *p
 }
 
 static uint32
-classify_granules(SiftHybridCtx *hx, ClassItem **out_items, uint32 *out_total)
+classify_granules(SiftHybridCtx *hx, SiftHybClassItem **out_items, uint32 *out_total)
 {
 	int			nc = hx->spec->ncols;
 	int			dom = hx->dp.dominant;
 	uint32		total = 0;
-	ClassItem  *items;
+	SiftHybClassItem *items;
 	uint8	   *codec_diff = palloc0((Size) hx->ngens * nc);
 	bool	   *any_cdiff = palloc0(hx->ngens);
 	uint8		kb = hx->km_spec.key_bytes;
-	uint32	  **p2idx = palloc(hx->ngens * sizeof(uint32 *));
 	uint32		n_pass = 0;
-	bool		changed;
 
 	for (int p = 0; p < hx->ngens; p++)
 	{
@@ -313,7 +279,7 @@ classify_granules(SiftHybridCtx *hx, ClassItem **out_items, uint32 *out_total)
 			}
 		}
 	}
-	items = palloc0(Max(total, 1) * sizeof(ClassItem));
+	items = palloc0(Max(total, 1) * sizeof(SiftHybClassItem));
 	for (int p = 0, idx = 0; p < hx->ngens; p++)
 	{
 		const SiftHybridIn *in = &hx->in[p];
@@ -338,6 +304,7 @@ classify_granules(SiftHybridCtx *hx, ClassItem **out_items, uint32 *out_total)
 			items[idx].rewrite = rew;
 			items[idx].epoch_ok = ep_ok;
 			items[idx].epoch_id = ep;
+			items[idx].small = in->dir[g].nrows < in->part->hdr.granule_rows / 4;
 			if (in->km_ok)
 			{
 				memcpy(items[idx].lo, sift_key_marks_lo(&in->km, g), kb);
@@ -348,100 +315,10 @@ classify_granules(SiftHybridCtx *hx, ClassItem **out_items, uint32 *out_total)
 		}
 	}
 	cmp_km_spec = &hx->km_spec;
-	qsort(items, total, sizeof(ClassItem), class_item_cmp);
-	for (int p = 0; p < hx->ngens; p++)
-		p2idx[p] = palloc(Max(hx->in[p].ngranules, 1) * sizeof(uint32));
-	for (uint32 i = 0; i < total; i++)
-		p2idx[items[i].p][items[i].g] = i;
-
-	{
-		uint32	   *active = palloc(Max(total, 1) * sizeof(uint32));
-		SiftHybDirtyMap dm = {0};
-
-		do
-		{
-			int			nact = 0;
-
-			sift_hyb_dirty_reset(&dm);
-			changed = false;
-			for (uint32 i = 0; i < total; i++)
-			{
-				ClassItem  *cur = &items[i];
-				int			keep = 0;
-
-				for (int a = 0; a < nact; a++)
-				{
-					ClassItem  *act = &items[active[a]];
-
-					if (act->rewrite)
-					{
-						sift_hyb_dirty_add(&dm, act->epoch_ok, act->epoch_id, act->hi, kb);
-						continue;
-					}
-					if (memcmp(act->hi, cur->lo, kb) < 0)
-						continue;
-					if ((cur->rewrite && (!cur->epoch_ok || act->epoch_id == cur->epoch_id)) ||
-						(!cur->rewrite && act->p != cur->p && act->epoch_id == cur->epoch_id))
-					{
-						act->rewrite = true;
-						if (!cur->rewrite)
-							cur->rewrite = true;
-						sift_hyb_dirty_add(&dm, act->epoch_ok, act->epoch_id, act->hi, kb);
-						changed = true;
-						continue;
-					}
-					active[keep++] = active[a];
-				}
-				nact = keep;
-				if (!cur->rewrite && cur->epoch_ok && sift_hyb_dirty_overlaps(&dm, cur->epoch_id, cur->lo, kb))
-				{
-					cur->rewrite = true;
-					changed = true;
-				}
-				if (cur->rewrite)
-					sift_hyb_dirty_add(&dm, cur->epoch_ok, cur->epoch_id, cur->hi, kb);
-				else
-					active[nact++] = i;
-			}
-			sift_hyb_dirty_reset(&dm);
-			for (uint32 i = total; i-- > 0;)
-			{
-				ClassItem  *cur = &items[i];
-				uint8		inv[SIFT_KEY_BYTES_MAX];
-
-				if (!cur->rewrite && cur->epoch_ok)
-				{
-					invert_key(inv, cur->hi, kb);
-					if (sift_hyb_dirty_overlaps(&dm, cur->epoch_id, inv, kb))
-					{
-						cur->rewrite = true;
-						changed = true;
-					}
-				}
-				if (cur->rewrite)
-				{
-					invert_key(inv, cur->lo, kb);
-					sift_hyb_dirty_add(&dm, cur->epoch_ok, cur->epoch_id, inv, kb);
-				}
-			}
-			for (int p = 0; p < hx->ngens; p++)
-			{
-				uint32		ng = hx->in[p].ngranules,
-							min_rows = hx->in[p].part->hdr.granule_rows / 4;
-
-				for (uint32 g = 1; g < ng; g++)
-					changed |= mark_small_if_adj(items, p2idx[p], hx->in[p].dir, g, g - 1, min_rows);
-				for (uint32 g = ng; g > 1; g--)
-					changed |= mark_small_if_adj(items, p2idx[p], hx->in[p].dir, g - 2, g - 1, min_rows);
-			}
-		} while (changed);
-		pfree(active);
-	}
+	qsort(items, total, sizeof(SiftHybClassItem), class_item_cmp);
+	sift_hyb_class_close(items, total, kb);
 	for (uint32 i = 0; i < total; i++)
 		n_pass += !items[i].rewrite;
-	for (int p = 0; p < hx->ngens; p++)
-		pfree(p2idx[p]);
-	pfree(p2idx);
 	pfree(codec_diff);
 	pfree(any_cdiff);
 	*out_items = items;
@@ -493,7 +370,7 @@ hyb_row_drops(SiftRowBuf *one, int r, void *arg)
 }
 
 static bool
-decode_rewrites(SiftHybridCtx *hx, const ClassItem *items, uint32 total, SiftCompactResult *res, SiftHybEpochs *he)
+decode_rewrites(SiftHybridCtx *hx, const SiftHybClassItem *items, uint32 total, SiftCompactResult *res, SiftHybEpochs *he)
 {
 	MemoryContext gcx = sift_mem_allocset_create(CurrentMemoryContext, "sift hybrid rewrite");
 	uint64		seen = 0;
@@ -502,7 +379,7 @@ decode_rewrites(SiftHybridCtx *hx, const ClassItem *items, uint32 total, SiftCom
 
 	for (uint32 i = 0; i < total; i++)
 	{
-		const ClassItem *it = &items[i];
+		const SiftHybClassItem *it = &items[i];
 		const SiftHybridIn *in;
 		const SiftGranuleDesc *gd;
 		MemoryContext old;
@@ -588,7 +465,7 @@ grow_out_grans(SiftHybridOutGran *out, uint32 *cap, uint32 ng)
 }
 
 static SiftHybridOutGran *
-interleave_side(SiftHybridCtx *hx, const ClassItem *items, uint32 total, SiftRowBuf *rb, int64 epoch_id,
+interleave_side(SiftHybridCtx *hx, const SiftHybClassItem *items, uint32 total, SiftRowBuf *rb, int64 epoch_id,
 				SiftCompactResult *res, uint32 *ng_out)
 {
 	uint32		cap = 64,
@@ -603,7 +480,7 @@ interleave_side(SiftHybridCtx *hx, const ClassItem *items, uint32 total, SiftRow
 
 	for (uint32 i = 0; i < total; i++)
 	{
-		const ClassItem *it = &items[i];
+		const SiftHybClassItem *it = &items[i];
 
 		if (it->rewrite || it->epoch_id != epoch_id)
 			continue;
@@ -683,7 +560,7 @@ sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPartDesc *cons
 	MemoryContext hcx,
 				old;
 	SiftHybridCtx hx = {.rel = rel,.part_id = part_id,.spec = spec,.cut = cut,.split = split,.bounds_hold = bounds_hold,.hc = hc,.mem = mem,.slack = slack,.ngens = ngens};
-	ClassItem  *items = NULL;
+	SiftHybClassItem *items = NULL;
 	uint32		total_g = 0,
 				n_pass;
 	SiftHybEpochs he;

@@ -118,6 +118,20 @@ typedef struct SiftHybridCtx
 	bool		any_tid_hash;
 } SiftHybridCtx;
 
+/* A granule of an input of a hybrid compaction: rewritten (decoded and encoded again) or passed through as it is (hybrid_class.c) */
+typedef struct SiftHybClassItem
+{
+	uint16		p;
+	uint32		g;
+	bool		rewrite;
+	bool		epoch_ok;
+	bool		small;			/* under a quarter of the granule rows of its part */
+	int64		epoch_id;
+	uint8		lo[SIFT_KEY_BYTES_MAX];
+	uint8		hi[SIFT_KEY_BYTES_MAX];
+} SiftHybClassItem;
+
+extern void sift_hyb_class_close(SiftHybClassItem *items, uint32 n, uint8 kb);
 extern bool sift_compact_hybrid_parts_disjoint(const SiftPartDesc *const *at, int ngens);
 extern void sift_hybrid_row_key_bytes(const SiftHybridCtx *hx, const SiftRowBuf *rb, int r, uint8 *out, bool *cut_out);
 extern void sift_hybrid_encode_slice(SiftHybridCtx *hx, SiftRowBuf *rb, int from, int to, int64 epoch_id, SiftHybridOutGran *og);

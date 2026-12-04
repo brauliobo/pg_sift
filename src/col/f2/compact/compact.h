@@ -41,6 +41,12 @@ extern PGDLLIMPORT int sift_test_compact_delete;
 #define SIFT_COMPACT_L0_SHARE		4
 #define SIFT_COMPACT_L0_MAX			(4 * SIFT_COMPACT_L0_FANOUT)
 #define SIFT_MAX_PART_LEVEL			2
+/*
+ * The parts of level 1 merge into the last level with the parts of it their keys overlap, which they rewrite: beside overlapped parts over SIFT_COMPACT_L2_SHARE times their bytes they wait (each
+ * byte of level 1 then rewrites at most that many of the last level), up to SIFT_COMPACT_L1_MAX of them; parts with dead rows, aged or straddling an epoch, or on a long delta chain never wait.
+ */
+#define SIFT_COMPACT_L2_SHARE		8
+#define SIFT_COMPACT_L1_MAX			(4 * SIFT_COMPACT_FANOUT)
 
 /* A batch of at least this many rows is written as a part of level 1 at once, not as one of level 0 that the next compaction rewrites */
 #define SIFT_L0_TO_L1_DIRECT_ROWS	1024
