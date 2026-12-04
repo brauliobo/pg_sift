@@ -24,7 +24,7 @@ FX_col/granule/part/codecs  = $(CPU)
 
 TESTS    += col/granule/dict_guard
 AUTOSTUB += col/granule/dict_guard
-LIB_col/granule/dict_guard = $(GRANULE_LIB) col/granule/vec.c
+LIB_col/granule/dict_guard = $(GRANULE_LIB)
 FX_col/granule/dict_guard  = $(GRANULE_FX)
 
 TESTS    += col/granule/fsst_range

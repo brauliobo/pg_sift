@@ -41,7 +41,7 @@ tid_view(Relation rel, const SiftPart *part, const SiftGranuleDesc *gd, uint32 g
 
 	if (!sift_part_granule_head_ok(part, rec, gd))
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The row count of granule %u is invalid.", g);
-	if (sift_granule_tid_end(rec) != end)
+	if (!sift_granule_tid_ends_at(rec, sift_part_granule_hdrlen(part), end))
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The _tid offset of granule %u does not match its header.", g);
 	return (SiftGranuleView) {.rec = rec,.len = end,.hdr = hdr};
 }

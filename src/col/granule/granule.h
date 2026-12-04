@@ -234,6 +234,15 @@ sift_granule_tid_end(const char *rec)
 	return tid->off + tid->len;
 }
 
+/* The _tid chunk of a record read back starts 8-aligned after a header of hdrlen bytes and ends at end, with no wrap of off + len */
+static inline bool
+sift_granule_tid_ends_at(const char *rec, uint32 hdrlen, uint32 end)
+{
+	const SiftChunkRef *tid = &((const SiftGranuleHeader *) rec)->chunks[SIFT_COL_TID_IDX];
+
+	return tid->off >= hdrlen && tid->off % 8 == 0 && (uint64) tid->off + tid->len == end;
+}
+
 /* One column of rows in memory; isnull is NULL when no value is */
 typedef struct SiftColIn
 {

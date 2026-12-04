@@ -391,9 +391,12 @@ char *
 sift_part_read_granule_cols(Relation rel, const SiftPart *part, uint32 g, const bool *want, SiftGranuleDesc *desc)
 {
 	SiftGranuleDesc d = sift_part_read_gdesc(rel, part, g);
-	/* check-memory: allow one granule record, bounded by its rows */
-	char	   *rec = MemoryContextAllocHuge(CurrentMemoryContext, d.data_len);
+	char	   *rec;
 
+	if (!sift_part_granule_fits(part, sift_part_section(part, SEC_GRANULES), &d))
+		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Granule %u of the part is outside its section.", g);
+	/* check-memory: allow one granule record, bounded by its rows */
+	rec = MemoryContextAllocHuge(CurrentMemoryContext, d.data_len);
 	sift_part_read_granule_into(rel, part, g, want, &d, rec);
 	*desc = d;
 	return rec;

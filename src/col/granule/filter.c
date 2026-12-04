@@ -380,15 +380,22 @@ static SiftCfiltResult
 float_dense(const SiftChunk *c, const SiftCTest *test, uint64 *dense)
 {
 	uint32		nn = c->nnonnull;
+	bool		alp_rd = c->enc == SIFT_CENC_ALP_RD;
+	SiftAlpRd	rd;
 
 	StaticAssertStmt(SIFT_FRAME_ROWS % 64 == 0, "a frame of doubles must fill whole words of the dense mask");
 	memset(dense, 0, (nn + 63) / 64 * sizeof(uint64));
+	if (alp_rd)
+		sift_alp_rd_open(c, &rd);
 	for (uint32 base = 0; base < nn; base += SIFT_FRAME_ROWS)
 	{
 		double		f[SIFT_FRAME_ROWS];
 		uint32		n = Min(SIFT_FRAME_ROWS, nn - base);
 
-		sift_chunk_f8(c, base, base + n, f);
+		if (alp_rd)
+			sift_alp_rd_f8(&rd, base, base + n, f);
+		else
+			sift_chunk_f8(c, base, base + n, f);
 		for (uint32 i = 0; i < n; i++)
 			dense[(base + i) / 64] |= (uint64) sift_ctest_key(test, sift_col_f8_key(f[i])) << ((base + i) % 64);
 	}
