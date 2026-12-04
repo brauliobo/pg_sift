@@ -470,11 +470,11 @@ sift_scope_key_refs(const SiftScopeMeta *m, const SiftScopeL2Root *r, SiftScopeG
 	{
 		const SiftScopeL1Node *nd = sift_scope_node_at(m, r->l1_first + i, &(SiftScopeL1Node) {0});
 
+		if (nd->nrefs > MaxAllocSize / sizeof(SiftScopeGranRef) - n)
+			SIFT_DAMAGE_INDEX(NULL, errmsg("corrupt scope object: the granules of a key pass %zu", MaxAllocSize / sizeof(SiftScopeGranRef)));
 		if (out != NULL)
 			sift_scope_node_refs(m, nd, out + n);
 		n += nd->nrefs;
-		if (n > MaxAllocSize / sizeof(SiftScopeGranRef))
-			SIFT_DAMAGE_INDEX(NULL, errmsg("corrupt scope object: the granules of a key pass %zu", MaxAllocSize / sizeof(SiftScopeGranRef)));
 	}
 	return (uint32) n;
 }

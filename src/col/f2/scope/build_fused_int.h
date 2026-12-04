@@ -31,7 +31,7 @@ typedef struct FuseScope
 	int			excl_leaf;
 	uint64		gen;
 	SiftScopeMapMeasures maps;
-	SiftScopeBuildSpec spec;	/* no pointers: the map measures, bin cuts, output, scratch and em_dropped are the builder's */
+	SiftScopeBuildSpec spec;	/* no pointers: the map measures, output, scratch, em_dropped and end_peak_bytes are the builder's */
 	uint32		em_dropped;		/* atomic flag: any participant dropped sparse entity_month */
 	uint32		dict_n;
 	uint16		dict_off[FUSE_DICT_CAP + 1];

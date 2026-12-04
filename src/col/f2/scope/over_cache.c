@@ -204,7 +204,7 @@ sift_f2s_gone_cache_put(const SiftF2ScopeParts *p, int64 key, SiftScopeSpan span
 	e->cx = cx;
 	e->cube = copy;
 	if (cx != NULL)
-		MemoryContextSetParent(cx, c->slot.cx);
+		sift_cache_adopt_in(cx, c->slot.cx);
 	c->slot.used = sift_cache_tick();
 	if (!sift_cache_commit())
 		sift_pin_cache_drop(&gone_pool, &c->slot);

@@ -111,7 +111,7 @@ sift_cache_cx_bytes(MemoryContext cx)
 }
 
 void
-MemoryContextSetParent(MemoryContext context, MemoryContext new_parent)
+sift_cache_adopt_in(MemoryContext cx, MemoryContext parent)
 {
 }
 

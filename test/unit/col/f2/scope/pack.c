@@ -305,6 +305,18 @@ check_dict_outside_hot_hdr(void)
 	check_dict_roundtrip(26000, "subchunk-dict");
 }
 
+/* A one-byte chunk inside the last record of a UINT32_MAX-record span clips to first = UINT32_MAX, end = first - 1 */
+static void
+check_last_record_clip(void)
+{
+	const ScopePlaneSpan span = {.off = 0, .nrec = UINT32_MAX, .width = 3};
+	char		from = 'x',
+				to = 'y';
+
+	SIFT_CHECK(!sift_scope_chunk_planes(&to, &from, (uint64) UINT32_MAX * 3 - 2, 1, &span, 1, true));
+	SIFT_CHECK(to == 'y');
+}
+
 static void
 check_chunk_planes_and_pack(void)
 {
@@ -324,6 +336,7 @@ check_chunk_planes_and_pack(void)
 	SIFT_CHECK(sift_scope_chunk_planes(tmp, src, 0, sizeof(src), &span, 1, true));
 	SIFT_CHECK(sift_scope_chunk_planes(dst, tmp, 0, sizeof(src), &span, 1, false));
 	SIFT_CHECK(memcmp(src, dst, sizeof(src)) == 0);
+	check_last_record_clip();
 
 	initStringInfo(&raw);
 	em.hdr.nkeys = 1;

@@ -157,6 +157,18 @@ sift_scope_spans_valid(const ScopePlaneSpan *spans, uint32 nspans, uint64 rawlen
 	return true;
 }
 
+static bool
+clip_span(const ScopePlaneSpan *s, uint64 off, uint32 len, uint32 *first, uint32 *end)
+{
+	const uint64 s_off = s->off;
+
+	if (off + len <= s_off || off >= s_off + (uint64) s->nrec * s->width)
+		return false;
+	*first = off <= s_off ? 0 : (uint32) ((off - s_off + s->width - 1) / s->width);
+	*end = (uint32) Min((uint64) s->nrec, (off + len - s_off) / s->width);
+	return *end > *first && *end - *first >= 2;
+}
+
 bool
 sift_scope_chunk_planes(char *to, const char *from, uint64 off, uint32 len,
 						const ScopePlaneSpan *spans, uint32 nspans, bool put)
@@ -166,22 +178,16 @@ sift_scope_chunk_planes(char *to, const char *from, uint64 off, uint32 len,
 	for (uint32 i = 0; i < nspans; i++)
 	{
 		const ScopePlaneSpan *s = &spans[i];
-		const uint64 s_off = s->off;
-		const uint64 s_end = s_off + (uint64) s->nrec * s->width;
 		uint32		first,
 					end;
 
-		if (off + len <= s_off || off >= s_end)
-			continue;
-		first = off <= s_off ? 0 : (uint32) ((off - s_off + s->width - 1) / s->width);
-		end = (uint32) Min((uint64) s->nrec, (off + len - s_off) / s->width);
-		if (end <= first + 1)
+		if (!clip_span(s, off, len, &first, &end))
 			continue;
 		if (!moved)
 			memcpy(to, from, len);
 		moved = true;
 		{
-			uint32		at = (uint32) (s_off + (uint64) first * s->width - off);
+			uint32		at = (uint32) (s->off + (uint64) first * s->width - off);
 
 			planes_move_bytes(to + at, from + at, &(ScopePlaneSpan) {.nrec = end - first, .width = s->width}, put);
 		}
@@ -204,19 +210,13 @@ collect_clipped_spans(uint64 off, uint32 len, const ScopePlaneSpan *spans, uint3
 	for (uint32 i = 0; i < nspans; i++)
 	{
 		const ScopePlaneSpan *s = &spans[i];
-		const uint64 s_off = s->off;
-		const uint64 s_end = s_off + (uint64) s->nrec * s->width;
 		uint32		first,
 					end;
 
-		if (off + len <= s_off || off >= s_end)
-			continue;
-		first = off <= s_off ? 0 : (uint32) ((off - s_off + s->width - 1) / s->width);
-		end = (uint32) Min((uint64) s->nrec, (off + len - s_off) / s->width);
-		if (end <= first + 1)
+		if (!clip_span(s, off, len, &first, &end))
 			continue;
 		out[n++] = (ClipSpan) {
-			.at = (uint32) (s_off + (uint64) first * s->width - off),
+			.at = (uint32) (s->off + (uint64) first * s->width - off),
 			.nrec = end - first,
 			.width = s->width
 		};

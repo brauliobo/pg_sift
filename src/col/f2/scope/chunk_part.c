@@ -766,8 +766,10 @@ sift_scope_l1_exact_delta(char *to, const char *from, uint64 off, uint32 len, ui
 	memcpy(&footer_nrec, from + (footer_off - off), sizeof(footer_nrec));
 	memcpy(&footer_flags, from + (footer_off - off) + 4, sizeof(footer_flags));
 	memcpy(&pool_len, from + (footer_off - off) + 8, sizeof(pool_len));
+	if (footer_nrec != l1_span->nrec || (footer_flags & SIFT_SEC_FOOTER_OFF64) != 0 || pool_len > l1_span->off)
+		return false;
 	padded_pool = (pool_len + 7) & ~UINT64CONST(7);
-	if (footer_nrec != l1_span->nrec || (footer_flags & SIFT_SEC_FOOTER_OFF64) != 0 || padded_pool > l1_span->off)
+	if (padded_pool > l1_span->off)
 		return false;
 	l1_off = (uint64) l1_span->off - padded_pool;
 	if (l1_off < off)
