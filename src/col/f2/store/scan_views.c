@@ -210,7 +210,12 @@ decoded_view(SiftStorePart *p, int leaf, int phys, SiftCellKind kind, const uint
 		v.isnull = nulls;
 	}
 	if (sift_f2_leaf_is_path(s->store, leaf) && v.tag != NULL)
+	{
+		MemoryContext old = MemoryContextSwitchTo(p->r->gcx);
+
 		sift_f2_decode_payloads(&gb->view, phys, &v);
+		MemoryContextSwitchTo(old);
+	}
 	return v;
 }
 

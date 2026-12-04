@@ -140,7 +140,7 @@ table_child(SiftF2Pull *p, int g, int c)
 	gr->child_type[c] = v.type;
 	gr->child_dict[c] = NULL;
 	gr->child_valid[c] = palloc0(((n + 63) / 64 + 1) * sizeof(uint64));
-	gr->child_data[c] = palloc_aligned(Max((Size) n * sift_vec_cell_size(v.type), 1) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
+	gr->child_data[c] = palloc_aligned(Max((Size) n * sift_vec_cell_size(v.type), 1) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
 	for (uint32 r = 0; r < p->n; r++)
 		for (uint32 e = gr->lay.offsets[r]; e < gr->lay.offsets[r + 1]; e++)
 		{
