@@ -347,12 +347,10 @@ schema_nsort_case(Case *c)
 	SiftPartDesc d;
 	SiftManifestEdit e = {.part_id = 1};
 	uint8		lo[SIFT_BOUND_BYTES] = {0};
-	uint64		gen = sift_manifest_new_gen(c->rel, 1);
-	SiftPartIn	in = {.part_id = 1,.part_gen = gen,.level = 1,.min_xid = InvalidFullTransactionId,.max_xid = InvalidFullTransactionId,.nsections = 1,.sections = secs};
 
 	memcpy(schema, hdr, sizeof(hdr));
 	secs[0] = sec(SEC_SCHEMA, schema, sizeof(schema));
-	d = sift_part_write(c->rel, &in);
+	(void) write_part_desc(c->rel, hdr[0], 0, 0, secs, 1, &d);
 	e.key_lo = lo;
 	e.add_parts = &d;
 	e.nadd = 1;
