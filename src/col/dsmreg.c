@@ -22,6 +22,7 @@
 
 #include "access/xact.h"
 #include "miscadmin.h"
+#include "core/sift.h"
 #include "port/atomics.h"
 #include "storage/dsm.h"
 #include "storage/dsm_registry.h"
@@ -622,7 +623,7 @@ dsm_attach_table(const char *name, Size size, SiftDsmInit init, bool *failed, co
 	}
 	BeginInternalSubTransaction(NULL);
 	MemoryContextSwitchTo(cx);
-	PG_TRY();
+	SIFT_PG_TRY_QUIET();
 	{
 		if (test_fail)
 			ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_RESOURCES), errmsg("sift: test: the table of %s fails", what)));
@@ -632,12 +633,10 @@ dsm_attach_table(const char *name, Size size, SiftDsmInit init, bool *failed, co
 		MemoryContextSwitchTo(cx);
 		CurrentResourceOwner = owner;
 	}
-	PG_CATCH();
+	SIFT_PG_CATCH_QUIET();
 	{
-		ErrorData  *e;
+		ErrorData  *e = CopyErrorData();
 
-		MemoryContextSwitchTo(cx);
-		e = CopyErrorData();
 		FlushErrorState();
 		RollbackAndReleaseCurrentSubTransaction();
 		MemoryContextSwitchTo(cx);
@@ -646,7 +645,7 @@ dsm_attach_table(const char *name, Size size, SiftDsmInit init, bool *failed, co
 		shortage(failed, name, what, guc, e->message, e->hint);
 		FreeErrorData(e);
 	}
-	PG_END_TRY();
+	SIFT_PG_END_TRY_QUIET();
 	return s;
 }
 

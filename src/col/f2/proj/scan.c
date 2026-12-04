@@ -219,7 +219,7 @@ load_whole(SiftProjCursor *c)
 	if (c->keyed)
 		window_rows(c, &c->view, &r0, &r1);
 /* check-memory: allow bounded to one granule: SIFT_GRANULE_ROWS rows */
-	c->one = sift_rowbuf_new(c->spec);
+	c->one = sift_rowbuf_new_in(c->gcx, c->spec);
 	sift_rowbuf_add_granule_rows(c->one, &c->view, c->spec, r0, r1, c->want);
 	c->r = 0;
 	c->r0 = r0;
@@ -315,14 +315,14 @@ load_window(SiftProjCursor *c, int lo, int hi)
 	if (hi - lo <= SIFT_POINT_ROWS_MAX && hi - lo < c->gn)
 	{
 /* check-memory: allow bounded to one granule: SIFT_GRANULE_ROWS rows */
-		c->one = sift_rowbuf_new(c->spec);
+		c->one = sift_rowbuf_new_in(c->gcx, c->spec);
 		add_window(c, c->one, lo, hi);
 		c->r = 0;
 		c->r0 = lo;
 		return;
 	}
 /* check-memory: allow bounded to one granule: SIFT_GRANULE_ROWS rows */
-	c->one = sift_rowbuf_new(c->spec);
+	c->one = sift_rowbuf_new_in(c->gcx, c->spec);
 	sift_rowbuf_add_granule_rows(c->one, &c->view, c->spec, 0, c->gn, c->want);
 	c->r = lo;
 	c->r0 = 0;

@@ -150,6 +150,13 @@ sift_proj_merge_next(SiftProjMerge *m, uint64 *tid, const SiftCell **row)
 	return true;
 }
 
+void *
+sift_proj_merge_source(const SiftProjMerge *m)
+{
+	Assert(m->n > 0);
+	return m->head[0].src.arg;
+}
+
 void
 sift_proj_merge_free(SiftProjMerge *m)
 {

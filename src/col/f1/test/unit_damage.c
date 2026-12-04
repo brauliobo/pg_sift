@@ -5,6 +5,7 @@
  */
 /* check-memory: allow-allocs every array here follows the rows of one unit (at most SIFT_COL_UNIT_MAX_ROWS, 74,496) or of one chunk, not the rows of the table */
 #include "postgres.h"
+#include "core/sift.h"
 #ifdef SIFT_TESTING
 #include "funcapi.h"
 #include "col/am.h"
@@ -96,7 +97,7 @@ damage_read(Damage *d, const uint8 *p, uint32 len, const SiftColSchema *orig)
 	MemoryContextReset(d->cx);
 	old = MemoryContextSwitchTo(d->cx);
 	d->sound = true;
-	PG_TRY();
+	SIFT_PG_TRY_QUIET();
 	{
 		SiftCChunk	c;
 
@@ -153,7 +154,7 @@ damage_read(Damage *d, const uint8 *p, uint32 len, const SiftColSchema *orig)
 				break;
 		}
 	}
-	PG_CATCH();
+	SIFT_PG_CATCH_QUIET();
 	{
 		ErrorData  *e;
 
@@ -163,7 +164,7 @@ damage_read(Damage *d, const uint8 *p, uint32 len, const SiftColSchema *orig)
 		d->sound = e->sqlerrcode == ERRCODE_DATA_CORRUPTED || e->sqlerrcode == ERRCODE_INDEX_CORRUPTED || e->sqlerrcode == ERRCODE_FEATURE_NOT_SUPPORTED;
 		ok = false;
 	}
-	PG_END_TRY();
+	SIFT_PG_END_TRY_QUIET();
 	MemoryContextSwitchTo(old);
 	return ok;
 }

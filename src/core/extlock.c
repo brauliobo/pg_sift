@@ -77,8 +77,15 @@ sift_extend_zeroed_to_bas(Relation rel, BlockNumber nblocks, BufferAccessStrateg
 
 	sift_test_check_disk_full(nblocks);
 	sift_errctx_freeze(&extend_owner);
-	buf = ExtendBufferedRelTo(BMR_REL(rel), MAIN_FORKNUM, bas, 0, nblocks, RBM_ZERO_AND_LOCK);
-	sift_errctx_thaw(&extend_owner);
+	PG_TRY();
+	{
+		buf = ExtendBufferedRelTo(BMR_REL(rel), MAIN_FORKNUM, bas, 0, nblocks, RBM_ZERO_AND_LOCK);
+	}
+	PG_FINALLY();
+	{
+		sift_errctx_thaw(&extend_owner);
+	}
+	PG_END_TRY();
 	return buf;
 }
 

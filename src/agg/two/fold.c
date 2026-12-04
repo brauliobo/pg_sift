@@ -91,13 +91,13 @@ input_init(TwoIn *in, Expr *e, MemoryContext cx)
 }
 
 TwoFold *
-sift_two_fold_new(const SiftAggSpec *spec, List *inputs, EState *estate, MemoryContext cx, TupleDesc desc)
+sift_two_fold_new(const SiftAggSpec *spec, List *inputs, ExprContext *econtext, MemoryContext cx, TupleDesc desc)
 {
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	TwoFold    *f = palloc0(sizeof(TwoFold));
 
 	f->group = sift_agg_group_new(spec, cx, desc);
-	f->econtext = CreateExprContext(estate);
+	f->econtext = econtext;
 	f->bcx = sift_mem_allocset_create(cx, "sift agg two cells");
 	f->ninputs = list_length(inputs);
 	f->in = palloc0(Max(f->ninputs, 1) * sizeof(TwoIn));

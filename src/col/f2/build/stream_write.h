@@ -36,6 +36,7 @@ extern void sift_part_stream_push_cursor_row(SiftPartStreamWriter *w, StageSlice
 extern SiftPartDesc sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_out, int *nended_out);
 extern void sift_part_stream_abort(SiftPartStreamWriter *w);
 extern void sift_part_stream_free(SiftPartStreamWriter *w);
+extern void sift_part_stream_release_parts(Relation rel, uint64 part_id, const SiftPartDesc *descs, int nparts);
 
 /* Build accessors used by stream_write.c */
 extern Relation sift_f2_build_index(const SiftF2Build *bs);

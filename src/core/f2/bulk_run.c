@@ -1,6 +1,7 @@
 #include "postgres.h"
 
 #include "miscadmin.h"
+#include "core/sift.h"
 #include "storage/bulk_write.h"
 
 #include "col/dsmreg.h"
@@ -255,18 +256,15 @@ sift_bulk_run_abort(SiftBulkRun *run)
 {
 	if (run->written)
 	{
-		MemoryContext volatile old = CurrentMemoryContext;
-
-		PG_TRY();
+		SIFT_PG_TRY_QUIET();
 		{
 			smgr_bulk_finish(run->state);
 		}
-		PG_CATCH();
+		SIFT_PG_CATCH_QUIET();
 		{
-			MemoryContextSwitchTo(old);
 			FlushErrorState();
 		}
-		PG_END_TRY();
+		SIFT_PG_END_TRY_QUIET();
 	}
 	pfree(run->fresh);
 	pfree(run);

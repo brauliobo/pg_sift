@@ -877,6 +877,7 @@ asof_release(AggAsof *st)
 	st->rest = NULL;
 	st->pending = NULL;
 	ExecClearTuple(st->first);
+	ExecClearTuple(st->css.ss.ss_ScanTupleSlot);
 	st->cx = st->row_cx = NULL;
 	st->phase = ASOF_IDLE;
 }

@@ -17,6 +17,7 @@
 #include "common/int.h"
 #include "executor/tuptable.h"
 #include "miscadmin.h"
+#include "core/sift.h"
 #include "storage/lmgr.h"
 #include "storage/sinval.h"
 #include "utils/rel.h"
@@ -229,17 +230,17 @@ sift_scope_journals_probe(Relation index, int scope, int fail_at, bool *failed)
 	MemoryContextSwitchTo(mcx);
 	journal_fail_at = fail_at;
 	journal_steps = 0;
-	PG_TRY();
+	SIFT_PG_TRY_QUIET();
 	{
 		journals_open(index, scope, AccessShareLock, &J);
 	}
-	PG_CATCH();
+	SIFT_PG_CATCH_QUIET();
 	{
 		MemoryContextSwitchTo(mcx);
 		FlushErrorState();
 		*failed = true;
 	}
-	PG_END_TRY();
+	SIFT_PG_END_TRY_QUIET();
 	journal_fail_at = 0;
 	/* read from memory: after the longjmp of the error, clang on arm64 takes J.n for its initial 0 */
 	counted = ((volatile ScopeJournals *) &J)->n;

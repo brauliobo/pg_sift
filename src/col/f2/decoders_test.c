@@ -3,6 +3,7 @@
  * damaged bytes of one case, runs the reader in a subtransaction and answers "ok" or the SQLSTATE and message it raised, so that a reader that checks nothing is told from one that refuses.
  */
 #include "postgres.h"
+#include "core/sift.h"
 
 #ifdef SIFT_TESTING
 
@@ -52,14 +53,14 @@ outcome(void (*fn) (Case *), Case *c)
 
 	BeginInternalSubTransaction(NULL);
 	MemoryContextSwitchTo(old);
-	PG_TRY();
+	SIFT_PG_TRY_QUIET();
 	{
 		fn(c);
 		RollbackAndReleaseCurrentSubTransaction();
 		MemoryContextSwitchTo(old);
 		CurrentResourceOwner = owner;
 	}
-	PG_CATCH();
+	SIFT_PG_CATCH_QUIET();
 	{
 		ErrorData  *e;
 
@@ -72,7 +73,7 @@ outcome(void (*fn) (Case *), Case *c)
 		res = psprintf("%s %s", unpack_sql_state(e->sqlerrcode), e->message);
 		FreeErrorData(e);
 	}
-	PG_END_TRY();
+	SIFT_PG_END_TRY_QUIET();
 	return cstring_to_text(res);
 }
 

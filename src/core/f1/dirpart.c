@@ -9,7 +9,7 @@
 #include "core/f1/store/int.h"
 #include "core/f1/dirpart.h"
 
-/* The partitions of the update in hand, for sift_dir_part_replace: the mutators run inside it and are not passed it */
+/* The partitions of the mutator that runs (sift_dirpart_mutate), for sift_dir_part_replace: the mutators are not passed them */
 static SiftDirParts *cur = NULL;
 
 static void
@@ -242,15 +242,24 @@ sift_dirpart_arrange(Relation index, const SiftDirParts *e, SiftSegEntry *segs, 
 }
 
 void
-sift_dirpart_enter(SiftDirParts *e)
+sift_dirpart_mutate(SiftDirParts *e, const SiftDirChange *chg, SiftMetaPageData *meta, SiftDirectoryData *dir, Page extra)
 {
+	Assert(cur == NULL);
 	cur = e;
+	PG_TRY();
+	{
+		chg->fn(meta, dir, extra, chg->arg);
+	}
+	PG_FINALLY();
+	{
+		cur = NULL;
+	}
+	PG_END_TRY();
 }
 
 void
 sift_dirpart_leave(SiftDirParts *e)
 {
-	cur = NULL;
 	if (e->of != NULL)
 		pfree(e->of);
 }

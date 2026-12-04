@@ -4,6 +4,7 @@
  */
 /* check-memory: allow-allocs synthetic unit scenario of a few keys and granules */
 #include "postgres.h"
+#include "core/sift.h"
 
 #ifdef SIFT_TESTING
 
@@ -82,7 +83,7 @@ try_sdict_overflow(SiftScopeDict *d)
 
 	BeginInternalSubTransaction(NULL);
 	MemoryContextSwitchTo(old);
-	PG_TRY();
+	SIFT_PG_TRY_QUIET();
 	{
 		StringInfoData buf;
 
@@ -92,7 +93,7 @@ try_sdict_overflow(SiftScopeDict *d)
 		MemoryContextSwitchTo(old);
 		CurrentResourceOwner = owner;
 	}
-	PG_CATCH();
+	SIFT_PG_CATCH_QUIET();
 	{
 		ErrorData  *e;
 
@@ -105,7 +106,7 @@ try_sdict_overflow(SiftScopeDict *d)
 		code = e->sqlerrcode;
 		FreeErrorData(e);
 	}
-	PG_END_TRY();
+	SIFT_PG_END_TRY_QUIET();
 	return code;
 }
 
@@ -118,14 +119,14 @@ try_shift_overflow(uint32 off, int64 delta)
 
 	BeginInternalSubTransaction(NULL);
 	MemoryContextSwitchTo(old);
-	PG_TRY();
+	SIFT_PG_TRY_QUIET();
 	{
 		(void) sift_scope_shift_u32(off, delta, "test level-1");
 		ReleaseCurrentSubTransaction();
 		MemoryContextSwitchTo(old);
 		CurrentResourceOwner = owner;
 	}
-	PG_CATCH();
+	SIFT_PG_CATCH_QUIET();
 	{
 		ErrorData  *e;
 
@@ -138,7 +139,7 @@ try_shift_overflow(uint32 off, int64 delta)
 		code = e->sqlerrcode;
 		FreeErrorData(e);
 	}
-	PG_END_TRY();
+	SIFT_PG_END_TRY_QUIET();
 	return code;
 }
 

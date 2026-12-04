@@ -573,6 +573,8 @@ rank_rescan(CustomScanState *node)
 	RankExec   *ex = (RankExec *) node;
 	PlanState  *child = linitial(node->custom_ps);
 
+	/* the slot may hold a row of the sort, which ends below */
+	ExecClearTuple(node->ss.ss_ScanTupleSlot);
 	/* the same rows, again: only a sort that can go back to the start can, and only when the child's rows are the same */
 	if (ex->done && ex->random && child->chgParam == NULL && !bms_overlap(node->ss.ps.chgParam, child->plan->allParam))
 	{

@@ -10,6 +10,7 @@
 #include <unistd.h>
 
 #include "miscadmin.h"
+#include "core/sift.h"
 #include "postmaster/bgworker.h"
 #include "storage/ipc.h"
 #include "storage/latch.h"
@@ -432,7 +433,7 @@ serve(WorkerState *w, SiftGpuSlot *s, uint32 gen, char *stage)
 	w->gen = gen;
 	s->error[0] = '\0';
 	s->res = (SiftVkResult) {0};
-	PG_TRY();
+	SIFT_PG_TRY_QUIET();
 	{
 		char		err[160];
 
@@ -446,7 +447,7 @@ serve(WorkerState *w, SiftGpuSlot *s, uint32 gen, char *stage)
 		else
 			serve_run(w, s, stage);
 	}
-	PG_CATCH();
+	SIFT_PG_CATCH_QUIET();
 	{
 		ErrorData  *ed;
 
@@ -460,7 +461,7 @@ serve(WorkerState *w, SiftGpuSlot *s, uint32 gen, char *stage)
 		if (!sift_gpu_slot_cancelled(s, gen))
 			ereport(LOG, (errmsg("sift: GPU worker: %s", ed->message)));
 	}
-	PG_END_TRY();
+	SIFT_PG_END_TRY_QUIET();
 	MemoryContextSwitchTo(old);
 	sift_mem_release_os(MemoryContextMemAllocated(w->jobcx, true));
 	MemoryContextDelete(w->jobcx);

@@ -962,15 +962,23 @@ sift_maint_space_rounds(Relation rel, SiftRelocatePage relocate_page, int elevel
 	budget = Min(budget, (uint64) RelationGetNumberOfBlocks(rel) * BLCKSZ);
 	quantum = Max(SPACE_QUANTUM, budget / SPACE_ROUNDS);
 	space_resume = false;
-	for (int round = 0; round < SPACE_ROUNDS; round++)
+	/* a round that fails leaves no resume for the space step of another caller */
+	PG_TRY();
 	{
-		BlockNumber freed = sift_maint_space_budget(rel, relocate_page, elevel, Min(budget - copied, quantum));
+		for (int round = 0; round < SPACE_ROUNDS; round++)
+		{
+			BlockNumber freed = sift_maint_space_budget(rel, relocate_page, elevel, Min(budget - copied, quantum));
 
-		copied += space_copied;
-		if (budget == 0 || copied >= budget || (space_copied == 0 && !space_worth(freed, RelationGetNumberOfBlocks(rel) + freed)))
-			break;
-		space_resume = space_copied > 0;
-		CHECK_FOR_INTERRUPTS();
+			copied += space_copied;
+			if (budget == 0 || copied >= budget || (space_copied == 0 && !space_worth(freed, RelationGetNumberOfBlocks(rel) + freed)))
+				break;
+			space_resume = space_copied > 0;
+			CHECK_FOR_INTERRUPTS();
+		}
 	}
-	space_resume = false;
+	PG_FINALLY();
+	{
+		space_resume = false;
+	}
+	PG_END_TRY();
 }

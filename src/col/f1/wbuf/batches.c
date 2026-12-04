@@ -592,7 +592,6 @@ stamp_new_dead(Relation index, Page page, PageStamp *st, StampList *sl, DeadKeys
 	}
 	if (n > st->dead)
 	{
-		st->dpos = NULL;
 		SIFT_REGROW_IN(sl->cx, st->dpos, n * sizeof(uint32));
 		memcpy(st->dpos, pos, n * sizeof(uint32));
 		st->dead = n;

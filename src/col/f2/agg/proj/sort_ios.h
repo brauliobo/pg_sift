@@ -15,6 +15,7 @@
 #include "utils/snapshot.h"
 
 #include "col/f2/agg/proj/proj.h"
+#include "col/f2/agg/proj/sort_exec.h"
 #include "core/f2/vis.h"
 
 #define SORT_IOS_MAX	8
@@ -38,5 +39,8 @@ extern bool sift_agg_sort_ios_visible(Relation rel, uint64 addr, Buffer *vmbuf);
 
 /* Whether the map may answer for a row of the base part of guard (NULL: a row of no base part) under snap: an MVCC snapshot, and no column delta moved the rows of the part */
 extern bool sift_agg_sort_ios_trusted(const SiftVisF2Guard *guard, Snapshot snap);
+
+/* Whether the map may answer for the row scan gave last under snap: a row of a base part that is trusted and still current */
+extern bool sift_agg_proj_sort_ios_trusted(const SiftAggSortScan *scan, Snapshot snap);
 
 #endif							/* SIFT_COL_F2_AGG_PROJ_SORT_IOS_H */

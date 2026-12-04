@@ -592,11 +592,18 @@ sift_two_hash_join_spilled(TwoHash *h, TupleDesc cell_desc, SiftTwoPairFn emit, 
 	TupleTableSlot *cell_slot = cell_desc != NULL ? MakeSingleTupleTableSlot(cell_desc, &TTSOpsMinimalTuple) : NULL;
 	TupleTableSlot *none_slot = h->left && cell_desc != NULL ? ExecStoreAllNullTuple(MakeSingleTupleTableSlot(cell_desc, &TTSOpsVirtual)) : NULL;
 
-	join_spilled_set(h, h->spill, h->cell_spill, 0, cell_slot, none_slot, emit, arg);
-	if (none_slot != NULL)
-		ExecDropSingleTupleTableSlot(none_slot);
-	if (cell_slot != NULL)
-		ExecDropSingleTupleTableSlot(cell_slot);
+	PG_TRY();
+	{
+		join_spilled_set(h, h->spill, h->cell_spill, 0, cell_slot, none_slot, emit, arg);
+	}
+	PG_FINALLY();
+	{
+		if (none_slot != NULL)
+			ExecDropSingleTupleTableSlot(none_slot);
+		if (cell_slot != NULL)
+			ExecDropSingleTupleTableSlot(cell_slot);
+	}
+	PG_END_TRY();
 }
 
 TupleTableSlot *
@@ -634,7 +641,7 @@ void
 sift_two_hash_close(TwoHash *h)
 {
 	ExecDropSingleTupleTableSlot(h->slot);
-	FreeExprContext(h->econtext, true);
+	ResetExprContext(h->econtext);
 	if (h->spill != NULL)
 		sift_spill_free(h->spill);
 	if (h->cell_spill != NULL)

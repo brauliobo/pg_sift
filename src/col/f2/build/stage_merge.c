@@ -495,34 +495,6 @@ epoch_sink_finish_all(StageEpochSink *es, const bool *is_group_parent)
 }
 
 static void
-release_finished_parts(Relation rel, uint64 part_id, const SiftPartDesc *parts, int nparts)
-{
-	for (int i = 0; i < nparts; i++)
-	{
-		MemoryContext volatile old = CurrentMemoryContext;
-
-		if (parts[i].header_blk == InvalidBlockNumber)
-			continue;
-		PG_TRY();
-		{
-			int			nb = 0;
-			SiftPart   *part = sift_part_open(rel, parts[i].header_blk, parts[i].part_gen, (uint32) part_id);
-			SiftExtent *blocks = sift_part_blocks(part, &nb);
-
-			if (nb > 0)
-				sift_fsm_release(rel, blocks, nb, InvalidFullTransactionId);
-			pfree(blocks);
-		}
-		PG_CATCH();
-		{
-			MemoryContextSwitchTo(old);
-			FlushErrorState();
-		}
-		PG_END_TRY();
-	}
-}
-
-static void
 epoch_sink_abort(StageEpochSink *es)
 {
 	if (es->open != NULL)
@@ -554,7 +526,7 @@ epoch_sink_abort(StageEpochSink *es)
 		}
 	if (es->ndone > 0)
 	{
-		release_finished_parts(sift_f2_build_index(es->bs), sift_f2_build_part_id(es->bs, es->part_idx), es->done, es->ndone);
+		sift_part_stream_release_parts(sift_f2_build_index(es->bs), sift_f2_build_part_id(es->bs, es->part_idx), es->done, es->ndone);
 		es->ndone = 0;
 	}
 }

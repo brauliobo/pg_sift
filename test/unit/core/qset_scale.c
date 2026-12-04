@@ -12,6 +12,7 @@
 
 #include "test/common/bench.h"
 #include "test/common/pgshim.h"
+#include "test/common/oom.h"
 
 #include "core/quarantine/set.c"
 #include "test/unit/core/shm/stub_lwlock.h"
@@ -163,6 +164,35 @@ test_small_bss_and_beyond_8192(void)
 	}
 }
 
+static void
+has_first(void *arg)
+{
+	(void) sift_qset_has(arg);
+}
+
+/* A refresh whose mirror cannot grow leaves it naming the generation it had: the next lookup reads the set again and finds what it holds */
+static void
+test_qset_oom_recover(void)
+{
+	RelFileLocator locs[3];
+
+	for (int i = 0; i < 3; i++)
+	{
+		locs[i] = (RelFileLocator) {.spcOid = 1663,.dbOid = 6,.relNumber = (RelFileNumber) (300 + i)};
+		sift_qset_add(&locs[i]);
+	}
+	SIFT_CHECK(mine.cap == 0);
+	oom_after = 0;
+	SIFT_CHECKF(!pgshim_try(has_first, &locs[0]) && pgshim_sqlstate == ERRCODE_OUT_OF_MEMORY, "the mirror's allocation fails");
+	oom_after = -1;
+	SIFT_CHECKF(mine.n == 0 && mine.gen != sift_qset_generation(), "a failed refresh keeps the old generation (n %u)", mine.n);
+	for (int i = 0; i < 3; i++)
+		SIFT_CHECKF(sift_qset_has(&locs[i]), "relation %d is found after the failed refresh", i);
+	for (int i = 0; i < 3; i++)
+		sift_qset_remove(&locs[i]);
+	SIFT_CHECK(sift_qset_count() == 0);
+}
+
 /* An inline writer that saw dsa_state 0 under the spinlock still writes while dsa_lock is ready: a refresh under dsa_lock waits for it */
 int
 s_lock(volatile slock_t *lock, const char *file, int line, const char *func)
@@ -230,6 +260,7 @@ test_refresh_waits_for_inline_writer(void)
 int
 main(void)
 {
+	test_qset_oom_recover();
 	test_small_bss_and_beyond_8192();
 #ifndef __SANITIZE_THREAD__
 	/* the spinlock of PostgreSQL is a test-and-set instruction that ThreadSanitizer does not see as a lock */

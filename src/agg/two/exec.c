@@ -35,6 +35,8 @@ typedef struct TwoState
 	List	   *spine;			/* the equalities of the join to the spine (agg/two/int.h), NIL for none */
 	ExprState  *post;			/* the WHERE above a LEFT JOIN to the spine, tested on each joined row (NULL: none) */
 	ExprContext *post_cx;
+	ExprContext *fold_cx;		/* the inputs of the fold, and the keys of the spine's hash: made once, every run of a rescan uses them */
+	ExprContext *hash_cx;
 	List	   *arms;			/* the PlanState of each arm, which are not the node's custom_ps: EXPLAIN shows no node of them; the spine's is */
 	MemoryContext gcx;
 	SiftAggGroup *group;
@@ -66,7 +68,9 @@ two_begin(CustomScanState *node, EState *estate, int eflags)
 		fix_opfuncids(list_nth(st->spine, 4));
 		st->post = ExecInitQual(lsecond(list_nth(st->spine, 4)), NULL);
 		st->post_cx = CreateExprContext(estate);
+		st->hash_cx = CreateExprContext(estate);
 	}
+	st->fold_cx = CreateExprContext(estate);
 	if (st->sort != NIL)
 		st->sorted_slot = ExecInitExtraTupleSlot(estate, node->ss.ss_ScanTupleSlot->tts_tupleDescriptor, &TTSOpsMinimalTuple);
 	foreach_ptr(Plan, arm, cs->custom_plans)
@@ -154,7 +158,7 @@ fold_hashed(TwoState *st, TwoFold *fold, TwoHash *hash)
 
 /* every cell of the arms, and with a spine every pair of a cell and a spine row it matches; the hash of the spine and its spill files go whichever way the fold ends */
 static void
-fold_arms(TwoState *st, TwoFold *fold, EState *estate)
+fold_arms(TwoState *st, TwoFold *fold)
 {
 	TwoHash    *hash;
 
@@ -165,7 +169,7 @@ fold_arms(TwoState *st, TwoFold *fold, EState *estate)
 				fold_pair(st, fold, cell, NULL);
 		return;
 	}
-	hash = sift_two_hash_new(st->spine, linitial(st->css.custom_ps), CreateExprContext(estate), st->gcx);
+	hash = sift_two_hash_new(st->spine, linitial(st->css.custom_ps), st->hash_cx, st->gcx);
 	PG_TRY();
 	{
 		fold_hashed(st, fold, hash);
@@ -251,7 +255,7 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 		if ((plan.rewrite_dist_id >> j) & 1)
 			outer_aggs[j].kind = plan.agg[j].src == STWO_AGG_FACT_COUNT ? SAGG_COUNT_STAR : SAGG_COUNT;
 	outer_spec->agg = outer_aggs;
-	fold = sift_two_fold_new(outer_spec, st->inputs, estate, st->gcx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
+	fold = sift_two_fold_new(outer_spec, st->inputs, st->fold_cx, st->gcx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
 	grans0 = ist->stats.grans_preagg;
 	for (int k = 0; k < ist->nsources; k++)
 	{
@@ -327,8 +331,8 @@ two_run(TwoState *st, EState *estate)
 	st->preagg_grans = 0;
 	if (!two_run_preagg(st, estate, &fold))
 	{
-		fold = sift_two_fold_new(st->spec, st->inputs, estate, st->gcx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
-		fold_arms(st, fold, estate);
+		fold = sift_two_fold_new(st->spec, st->inputs, st->fold_cx, st->gcx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
+		fold_arms(st, fold);
 	}
 	st->group = sift_two_fold_finish(fold);
 	st->cells = sift_two_fold_cells(fold);
@@ -384,6 +388,7 @@ two_reset(TwoState *st)
 	st->gcx = NULL;
 	st->group = NULL;
 	st->ran = false;
+	ResetExprContext(st->fold_cx);
 }
 
 static void

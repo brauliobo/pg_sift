@@ -8,6 +8,7 @@
 
 #include "lib/stringinfo.h"
 #include "miscadmin.h"
+#include "core/sift.h"
 #include "utils/memutils.h"
 
 #include "col/f2/build/stream_int.h"
@@ -515,9 +516,9 @@ sift_part_stream_abort(SiftPartStreamWriter *w)
 	}
 	if (w->nextents > 0 || w->extlist_blk != InvalidBlockNumber || w->hdr_blk != InvalidBlockNumber)
 	{
-		MemoryContext volatile old = CurrentMemoryContext;
+		MemoryContext old = CurrentMemoryContext;
 
-		PG_TRY();
+		SIFT_PG_TRY_QUIET();
 		{
 			BlockNumber *pages = NULL;
 			int			npages = 0;
@@ -544,15 +545,40 @@ sift_part_stream_abort(SiftPartStreamWriter *w)
 			pfree(back);
 			MemoryContextSwitchTo(old);
 		}
-		PG_CATCH();
+		SIFT_PG_CATCH_QUIET();
 		{
-			MemoryContextSwitchTo(old);
 			FlushErrorState();
 		}
-		PG_END_TRY();
+		SIFT_PG_END_TRY_QUIET();
 		w->nextents = 0;
 		w->extlist_blk = InvalidBlockNumber;
 		w->extlist_n = 0;
 		w->hdr_blk = InvalidBlockNumber;
+	}
+}
+
+/* The blocks of parts written and never committed go back to the free space map; one that cannot be read is left an orphan */
+void
+sift_part_stream_release_parts(Relation rel, uint64 part_id, const SiftPartDesc *descs, int nparts)
+{
+	for (int i = 0; i < nparts; i++)
+	{
+		if (descs[i].header_blk == InvalidBlockNumber)
+			continue;
+		SIFT_PG_TRY_QUIET();
+		{
+			int			nb = 0;
+			SiftPart   *part = sift_part_open(rel, descs[i].header_blk, descs[i].part_gen, (uint32) part_id);
+			SiftExtent *blocks = sift_part_blocks(part, &nb);
+
+			if (nb > 0)
+				sift_fsm_release(rel, blocks, nb, InvalidFullTransactionId);
+			pfree(blocks);
+		}
+		SIFT_PG_CATCH_QUIET();
+		{
+			FlushErrorState();
+		}
+		SIFT_PG_END_TRY_QUIET();
 	}
 }

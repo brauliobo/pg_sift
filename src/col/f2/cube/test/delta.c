@@ -10,6 +10,7 @@
 
 #include "access/xact.h"
 #include "miscadmin.h"
+#include "core/sift.h"
 #include "utils/resowner.h"
 
 #include "core/cmp.h"
@@ -116,7 +117,7 @@ cancelled_build(TWorld *w, SiftScopeBuildSpec *spec, SiftScopePairMap *pm)
 	initStringInfo(&out);
 	BeginInternalSubTransaction(NULL);
 	MemoryContextSwitchTo(old);
-	PG_TRY();
+	SIFT_PG_TRY_QUIET();
 	{
 		QueryCancelPending = InterruptPending = true;
 		probed_build(w, spec, pm, &out, NULL);
@@ -125,7 +126,7 @@ cancelled_build(TWorld *w, SiftScopeBuildSpec *spec, SiftScopePairMap *pm)
 		MemoryContextSwitchTo(old);
 		CurrentResourceOwner = owner;
 	}
-	PG_CATCH();
+	SIFT_PG_CATCH_QUIET();
 	{
 		ErrorData  *e;
 
@@ -139,7 +140,7 @@ cancelled_build(TWorld *w, SiftScopeBuildSpec *spec, SiftScopePairMap *pm)
 		code = e->sqlerrcode;
 		FreeErrorData(e);
 	}
-	PG_END_TRY();
+	SIFT_PG_END_TRY_QUIET();
 	return code;
 }
 

@@ -38,6 +38,9 @@ extern SiftAggSortScan *sift_agg_proj_sort_begin(const SiftAggProjHost *h, const
 /* The next row: its address and one cell for each column of the relation, of which the columns the query reads are set (the others are NULL); valid until the next call. false after the last. */
 extern bool sift_agg_proj_sort_next(SiftAggSortScan *s, uint64 *tid, const SiftCell **row);
 
+/* The base part of the row the last sift_agg_proj_sort_next gave (core/f2/vis.h); NULL for a row of no base part */
+extern SiftVisF2Guard *sift_agg_proj_sort_guard(const SiftAggSortScan *s);
+
 extern const char *sift_agg_proj_sort_name(const SiftAggSortScan *s);
 
 /* For EXPLAIN: projection parts read and how many of them were sought by their marks, base parts read from the relation, rows the relation's scan found, granules left out and read so far */

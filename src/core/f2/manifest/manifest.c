@@ -21,6 +21,7 @@
 #include "core/memtrack.h"
 #include "core/page_io.h"
 #include "core/shm/lease.h"
+#include "core/sift.h"
 
 void
 sift_mf_blk_add(BlkVec *b, BlockNumber blk)
@@ -632,19 +633,16 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *vers
 	PG_END_TRY();
 	if (nrel > first_batch)
 	{
-		MemoryContext cx = CurrentMemoryContext;
-
-		PG_TRY();
+		SIFT_PG_TRY_QUIET();
 		{
 			sift_fsm_release(rel, rel_ext + first_batch, nrel - first_batch, FullTransactionIdFromU64(safexid_u64));
 		}
-		PG_CATCH();
+		SIFT_PG_CATCH_QUIET();
 		{
-			MemoryContextSwitchTo(cx);
 			FlushErrorState();
 			sift_fsm_note_orphans(&rel->rd_locator);
 		}
-		PG_END_TRY();
+		SIFT_PG_END_TRY_QUIET();
 	}
 	*version = new_version;
 	return true;
@@ -728,7 +726,7 @@ sift_mf_run_change(Relation rel, const uint64 *lock_ids, int nlocks, BuildFn bui
 	int volatile locked = 0;
 	MemoryContext old = CurrentMemoryContext;
 	MemoryContext scratch = sift_mem_allocset_create(old, "sift manifest change");
-	BlkVec		created = {0};
+	BlkVec	   *created = palloc0(sizeof(BlkVec));
 
 	Assert(nlocks <= lengthof(blks));
 	nlocks = part_lock_blocks(lock_ids, nlocks, blks);
@@ -746,17 +744,17 @@ sift_mf_run_change(Relation rel, const uint64 *lock_ids, int nlocks, BuildFn bui
 			Tree	   *t = path_key != NULL ? sift_mf_read_tree_path(rel, &meta, path_key) : sift_mf_read_tree(rel, &meta);
 			Change		ch = {0};
 
-			created = (BlkVec) {0};
-			build(rel, t, &ch, &created, arg);
+			*created = (BlkVec) {0};
+			build(rel, t, &ch, created, arg);
 			if (combine && sift_mf_commit_combined(rel, &ch, lock_ids[0], path_key, &version))
 			{
-				created.n = 0;
+				created->n = 0;
 				break;
 			}
-			if (sift_mf_publish(rel, t, &ch, &created, &version))
+			if (sift_mf_publish(rel, t, &ch, created, &version))
 				break;
-			sift_mf_free_created(rel, &created);
-			created = (BlkVec) {0};
+			sift_mf_free_created(rel, created);
+			*created = (BlkVec) {0};
 			MemoryContextReset(scratch);
 		}
 	}
@@ -768,7 +766,7 @@ sift_mf_run_change(Relation rel, const uint64 *lock_ids, int nlocks, BuildFn bui
 		edata = CopyErrorData();
 		FlushErrorState();
 		HOLD_INTERRUPTS();
-		sift_mf_free_created_quiet(rel, &created);
+		sift_mf_free_created_quiet(rel, created);
 		RESUME_INTERRUPTS();
 		sift_fsm_note_orphans(&rel->rd_locator);
 		MemoryContextDelete(scratch);
@@ -779,6 +777,7 @@ sift_mf_run_change(Relation rel, const uint64 *lock_ids, int nlocks, BuildFn bui
 	PG_END_TRY();
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(scratch);
+	pfree(created);
 	for (int i = locked - 1; i >= 0; i--)
 		UnlockPage(rel, blks[i], ExclusiveLock);
 	return version;

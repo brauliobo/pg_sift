@@ -8,6 +8,7 @@
 #include <dlfcn.h>
 
 #include "miscadmin.h"
+#include "core/sift.h"
 
 #include "col/f2/tier/curlabi.h"
 #include "col/f2/tier/int.h"
@@ -60,19 +61,17 @@ static ErrorData *
 run_guarded(void (*fn) (void *arg), void *arg)
 {
 	ErrorData *volatile held = NULL;
-	MemoryContext cx = CurrentMemoryContext;
 
-	PG_TRY();
+	SIFT_PG_TRY_QUIET();
 	{
 		fn(arg);
 	}
-	PG_CATCH();
+	SIFT_PG_CATCH_QUIET();
 	{
-		MemoryContextSwitchTo(cx);
 		held = CopyErrorData();
 		FlushErrorState();
 	}
-	PG_END_TRY();
+	SIFT_PG_END_TRY_QUIET();
 	return held;
 }
 
