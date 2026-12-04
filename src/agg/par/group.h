@@ -56,7 +56,7 @@ typedef struct SiftParGroupSpec
 static inline uint64
 sift_par_thread_hash_bytes(int nthreads)
 {
-	return (uint64) get_hash_memory_limit() * 3 / 4 / nthreads;
+	return (uint64) (get_hash_memory_limit() / 4) * 3 / nthreads;
 }
 
 static inline uint16

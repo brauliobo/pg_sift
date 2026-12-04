@@ -52,8 +52,9 @@ sift_f2_scope_child_next(PlanState *child)
 	return slot;
 }
 
-static uint32
-rel_keys(const SiftScopeKeyArgs *a, int64 **keys)
+/* The keys of the relations joined to the scope key; false past SIFT_SCOPE_KEY_REL_MAX_KEYS of them, more than the summary is worth reading key by key */
+static bool
+rel_keys(const SiftScopeKeyArgs *a, int64 **keys, uint32 *nkeys)
 {
 	uint32		n = 0,
 				cap = 64;
@@ -71,15 +72,18 @@ rel_keys(const SiftScopeKeyArgs *a, int64 **keys)
 
 		if (isnull)
 			continue;
+		if (n == SIFT_SCOPE_KEY_REL_MAX_KEYS)
+			return false;
 		if (n == cap)
 			*keys = repalloc(*keys, (Size) (cap *= 2) * sizeof(int64));
 		(*keys)[n++] = sift_scope_key_code(TupleDescAttr(slot->tts_tupleDescriptor, 0)->atttypid, a->km, d);
 	}
-	return sift_i64_sort_unique(*keys, n);
+	*nkeys = sift_i64_sort_unique(*keys, n);
+	return true;
 }
 
-uint32
-sift_f2_scope_key_list(const SiftScopeKeyArgs *a, int64 **keys)
+bool
+sift_f2_scope_key_list(const SiftScopeKeyArgs *a, int64 **keys, uint32 *nkeys)
 {
 	int64	   *named = NULL;
 	uint32		nnamed = a->key != NULL ? named_keys(a, &named) : 0;
@@ -90,13 +94,16 @@ sift_f2_scope_key_list(const SiftScopeKeyArgs *a, int64 **keys)
 	if (a->rel == NULL)
 	{
 		*keys = named != NULL ? named : palloc(sizeof(int64));
-		return nnamed;
+		*nkeys = nnamed;
+		return true;
 	}
-	ngot = rel_keys(a, &got);
+	if (!rel_keys(a, &got, &ngot))
+		return false;
 	if (a->key == NULL)
 	{
 		*keys = got;
-		return ngot;
+		*nkeys = ngot;
+		return true;
 	}
 	for (uint32 i = 0, j = 0; i < nnamed && j < ngot;)
 		if (named[i] == got[j])
@@ -110,5 +117,6 @@ sift_f2_scope_key_list(const SiftScopeKeyArgs *a, int64 **keys)
 			j++;
 	pfree(got);
 	*keys = named;
-	return n;
+	*nkeys = n;
+	return true;
 }

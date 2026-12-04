@@ -127,6 +127,8 @@ par_morsel(struct SiftAggScan *scan, struct SiftAggGroup *into, const SiftParPar
 	F1ParScan  *s = (F1ParScan *) scan;
 	F1Morsel	m = {.s = s,.range = {.view = s->view,.sb_lo = first,.sb_hi = first + n},.cube = into != NULL ? s->cube : NULL};
 
+	if (sift_srcfold_joins_none(s->fold))
+		return;
 	if (m.cube != NULL)
 		sift_f1_cube_set_group(s->cube, into);
 	sift_srcfold_set_into(s->fold, into);

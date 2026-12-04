@@ -25,6 +25,7 @@
 #include "col/api/predicate.h"
 #include "col/scope/scope.h"
 #include "col/keystore/keystore.h"
+#include "core/memtrack.h"
 
 #ifdef SIFT_TESTING
 int			sift_test_member_hash_bits = 0;
@@ -38,6 +39,7 @@ struct SiftKeyMap
 	bool		write;
 	SiftCDict  *pending;		/* collecting: the values the store lacks, to intern together */
 	SiftCDict  *extra;			/* a reader's: the values the store lacks, as the transient codes -1, -2, ... */
+	MemoryContext extra_cx;		/* where extra lives, emptied by sift_keymap_forget */
 	SiftKeyStore *held;			/* the store, open for a loop that asks for many codes (sift_keymap_hold) */
 	int			holds;
 	MemoryContext cx;
@@ -244,6 +246,14 @@ sift_keymap_transient(Relation rel, AttrNumber att)
 	return sift_keymap_type(a->atttypid) ? sift_keymap_transient_of(a->atttypid, a->attcollation) : NULL;
 }
 
+void
+sift_keymap_forget(SiftKeyMap *m)
+{
+	if (m->extra_cx != NULL)
+		MemoryContextReset(m->extra_cx);
+	m->extra = NULL;
+}
+
 /* The values a map with no store has a code for, in the order of their codes -1, -2, ...: another process interning them in this order has the same codes */
 uint32
 sift_keymap_transient_n(const SiftKeyMap *m)
@@ -346,8 +356,10 @@ sift_keymap_code_bytes(SiftKeyMap *m, const char *s, uint32 len, int64 *code)
 	c = OidIsValid(m->store) ? stored_code(m, s, len) : -1;
 	if (c < 0)
 	{
+		if (m->extra_cx == NULL)
+			m->extra_cx = sift_mem_allocset_create(m->cx, "sift keymap transient codes");
 		if (m->extra == NULL)
-			m->extra = sift_cdict_create(m->cx);
+			m->extra = sift_cdict_create(m->extra_cx);
 		c = -1 - (int64) sift_cdict_intern(m->extra, s, len);
 	}
 	*code = c;

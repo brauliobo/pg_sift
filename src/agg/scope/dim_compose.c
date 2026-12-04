@@ -755,10 +755,20 @@ sift_agg_scope_finalize_dims(ScopePlan *p)
 }
 
 bool
-sift_agg_scope_unique_col(const RelOptInfo *drel, AttrNumber pk_att)
+sift_agg_scope_ec_equality(const EquivalenceClass *ec, Oid type)
+{
+	const Oid	opfamily = lookup_type_cache(type, TYPECACHE_BTREE_OPFAMILY)->btree_opf;
+
+	return !ec->ec_broken && OidIsValid(opfamily) && list_member_oid(ec->ec_opfamilies, opfamily) &&
+		(!OidIsValid(ec->ec_collation) || get_collation_isdeterministic(ec->ec_collation));
+}
+
+bool
+sift_agg_scope_unique_col(const RelOptInfo *drel, AttrNumber pk_att, const EquivalenceClass *ec)
 {
 	foreach_node(IndexOptInfo, ix, drel->indexlist)
-		if (ix->unique && ix->immediate && !ix->hypothetical && ix->indpred == NIL && ix->nkeycolumns == 1 && ix->indexkeys[0] == pk_att)
+		if (ix->unique && ix->immediate && !ix->hypothetical && ix->indpred == NIL && ix->nkeycolumns == 1 && ix->indexkeys[0] == pk_att &&
+			list_member_oid(ec->ec_opfamilies, ix->opfamily[0]))
 			return true;
 	return false;
 }
@@ -818,6 +828,7 @@ check_dim_rel(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *drel, RelOptInfo 
 			  AttrNumber *pk_att, AttrNumber *fk_att, Oid *pk_type, bool *used_out)
 {
 	int			ec_hits = 0;
+	const EquivalenceClass *hit = NULL;
 
 	if (drel == NULL || drel->reloptkind != RELOPT_BASEREL ||
 		!sift_agg_plain_table(planner_rt_fetch(drel->relid, root)) ||
@@ -877,9 +888,10 @@ check_dim_rel(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *drel, RelOptInfo 
 		*pk_att = dv->varattno;
 		*fk_att = fv->varattno;
 		*pk_type = dv->vartype;
+		hit = ec;
 		ec_hits++;
 	}
-	return ec_hits == 1 && sift_agg_scope_unique_col(drel, *pk_att);
+	return ec_hits == 1 && sift_agg_scope_ec_equality(hit, *pk_type) && sift_agg_scope_unique_col(drel, *pk_att, hit);
 }
 
 bool

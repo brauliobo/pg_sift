@@ -85,5 +85,24 @@ RESET enable_mergejoin;
 VACUUM facts;
 SELECT n, label, scope_same(q) FROM stmts ORDER BY n;
 
+-- a text scope key joined to a key relation under a nondeterministic collation ('T1' equals 't1') is not the byte equality the summary keys its keys by, and a unique index under "C" keeps
+-- 'T1' and 't1' both, so it makes no row unique under that collation: the statement keeps the join; the same join under the key's own collation reads the summary
+CREATE COLLATION ci (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
+CREATE TABLE tpairs (member int NOT NULL, tenant text NOT NULL, PRIMARY KEY (member, tenant)) WITH (autovacuum_enabled = false);
+INSERT INTO tpairs SELECT m, 't' || (1 + m % 6) FROM generate_series(1, 300) m;
+CREATE TABLE tfacts (id int PRIMARY KEY, member int, at date NOT NULL, v int) WITH (autovacuum_enabled = false);
+INSERT INTO tfacts SELECT i, 1 + (i * 7919) % 300, DATE '2026-01-01' + i % 90, i % 17 FROM generate_series(1, 6000) i;
+CREATE INDEX tfacts_s ON tfacts USING sift_col (id, member, at, v) WITH (key_order = 'member, at', scope = 'tenant: member -> tpairs(member, tenant)', track_changes = 'ctid');
+CREATE TABLE tkeys (id text NOT NULL, tier int NOT NULL);
+CREATE UNIQUE INDEX tkeys_id ON tkeys (id COLLATE "C");
+INSERT INTO tkeys VALUES ('t1', 1), ('T1', 1), ('t2', 1), ('t3', 2), ('T4', 1), ('t5', 1);
+ANALYZE tfacts, tpairs, tkeys;
+SELECT n, scope_same(q) FROM (VALUES
+	(1, 'SELECT count(*), sum(f.v) FROM tfacts f JOIN tpairs s ON s.member = f.member JOIN tkeys t ON t.id = s.tenant COLLATE ci WHERE t.tier = 1'),
+	(2, 'SELECT s.tenant, count(*) FROM tfacts f JOIN tpairs s ON s.member = f.member JOIN tkeys t ON t.id = s.tenant COLLATE ci WHERE t.tier = 1 GROUP BY s.tenant'),
+	(3, 'SELECT count(*), sum(f.v) FROM tfacts f JOIN tpairs s ON s.member = f.member JOIN tkeys t ON t.id = s.tenant COLLATE "C" WHERE t.tier = 1')) x(n, q) ORDER BY n;
+DROP TABLE tfacts, tpairs, tkeys;
+DROP COLLATION ci;
+
 DROP TABLE stmts, facts, pairs, tenants, regions;
 DROP FUNCTION scope_same(text);
