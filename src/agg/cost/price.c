@@ -253,13 +253,26 @@ filters_counted(PlannerInfo *root, const RelOptInfo *rel)
 	return all;
 }
 
-/* Is the count of a lookup PostgreSQL's own: a VALUES list, a function of constants (unnest of a list), a table whose filters all have statistics; a sub-select is counted through its defaults */
+/*
+ * Is the count of a lookup PostgreSQL's own: a VALUES list, a function of constants (unnest of a list), a table whose filters all have statistics, a join of such lookups; a sub-select is
+ * counted through its defaults
+ */
 static bool
 lookup_counted(PlannerInfo *root, const RelOptInfo *lookup)
 {
-	const RangeTblEntry *rte = planner_rt_fetch(lookup->relid, root);
-	const RangeTblFunction *rtf = rte->rtekind == RTE_FUNCTION && list_length(rte->functions) == 1 ? linitial_node(RangeTblFunction, rte->functions) : NULL;
+	const RangeTblEntry *rte;
+	const RangeTblFunction *rtf;
+	int			r = -1;
+	bool		all = true;
 
+	if (lookup->reloptkind == RELOPT_JOINREL)
+	{
+		while ((r = bms_next_member(lookup->relids, r)) >= 0)
+			all &= root->simple_rel_array[r] == NULL || lookup_counted(root, root->simple_rel_array[r]);
+		return all;
+	}
+	rte = planner_rt_fetch(lookup->relid, root);
+	rtf = rte->rtekind == RTE_FUNCTION && list_length(rte->functions) == 1 ? linitial_node(RangeTblFunction, rte->functions) : NULL;
 	if (rte->rtekind == RTE_VALUES)
 		return true;
 	if (rtf != NULL && IsA(rtf->funcexpr, FuncExpr))
@@ -919,7 +932,7 @@ sift_agg_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, c
 	if (spec->key_runs > 0)
 	{
 		b.f_prune = Min(b.f_prune, Min(spec->key_share + spec->key_runs / b.granules, 1.0));
-		b.surv = Min(b.surv, b.f_prune * b.table_rows);
+		b.surv = Min(b.surv, Max(spec->key_share * b.table_rows, 1.0));
 	}
 	price.rows_in_units = Max(b.f_prune * b.table_rows, b.surv);
 	if ((answered = sift_agg_preagg_answered(root, rel, ix, spec)) > 0)

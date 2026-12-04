@@ -32,7 +32,7 @@ join_two_dims	Sift Aggregate	single:t
 join_four_dims	Sift Aggregate	single:t
 join_left_dim	Sift Aggregate	single:t
 join_set_in_subselect_11	Sift Join Key Aggregate	index:t
-join_set_in_subselect_75_group	-	single:f:cost
+join_set_in_subselect_75_group	Sift Aggregate	single:t
 join_set_in_subselect_1000	Sift Join Key Aggregate	index:t
 join_set_in_pairs_10	Sift Join Key Aggregate	single:f:cost
 join_set_in_pairs_200	Sift Join Key Aggregate	single:f:cost
@@ -386,7 +386,7 @@ c3_case_else_avg_min	Sift Aggregate	single:t
 c3_case_else_value	Sift Aggregate	single:t
 bridge_group_join	Sift Aggregate	single:t
 bridge_group_left	Sift Aggregate	single:t
-bridge_group_distinct	-	single:f:cost
+bridge_group_distinct	Sift Aggregate	single:t
 bridge_group_lateral_exists	-	single:f:other
 bridge_group_lateral_in	-	single:f:other
 bridge_group_lateral_filter	-	single:f:other

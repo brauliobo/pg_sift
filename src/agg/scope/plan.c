@@ -703,7 +703,7 @@ int_keys(const Expr *keys)
 bool
 sift_agg_scope_route_key(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, IndexOptInfo *ix, AttrNumber fact_att, AttrNumber pairs_att, int *ord, Expr **keys)
 {
-	ScopePlan	p = {.scope = scope,.root = root,.fact = fact,.pairs = pairs,.index = ix};
+	ScopePlan	p = {.scope = scope,.root = root,.fact = fact,.pairs = pairs,.index = ix,.route = true};
 	bool		ok = false;
 
 	if (!sift_agg_scope || fact->reloptkind != RELOPT_BASEREL || !sift_agg_plain_table(planner_rt_fetch(fact->relid, root)) || !sift_agg_scope_pairs_ok(&p) || !index_usable(&p, ix))

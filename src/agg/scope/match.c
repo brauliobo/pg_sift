@@ -810,7 +810,7 @@ sift_agg_scope_matches(ScopePlan *p, int ord)
 	if (!p->scope->key_codes(p->spec.key_type, p->spec.key_type))
 		return false;
 	fk = sift_agg_scope_fact_attno(p, p->layout.member_col);
-	if (joined_by_member(p, fk))
+	if (p->route || joined_by_member(p, fk))
 		return true;
 	if (p->why == NULL)
 		p->why = psprintf("the join is not by the declared member column %s and the declared column %s of the scanned table", get_attname(p->leg.rel, p->leg.member, false),

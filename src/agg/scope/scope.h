@@ -150,6 +150,7 @@ typedef struct ScopePlan
 	const char *why;			/* why the pairs side the statement names is not the scope: the first reason a check found (sift.explain_why, arm scope) */
 	bool		written_once;	/* the statement wrote IN or EXISTS over the pairs (a semi join, or the inner join PostgreSQL made of it) */
 	bool		once;			/* a fact counts once: written_once, or the scope ord matched pairs of distinct members */
+	bool		route;			/* the pairs only route the facts a dimension of the join keeps by them: the join runs as written, so no proof of it is asked */
 	Expr	   *dim_group_expr;
 	int			ndim_rels;
 	RelOptInfo *dim_rels[SCOPE_DIM_JOINS_MAX];

@@ -165,6 +165,7 @@ TESTING_REGRESS += agg/scalar/dirty_where_f1
 TESTING_REGRESS += agg/scaling_guards
 TESTING_REGRESS += agg/scan_stats
 TESTING_REGRESS += agg/scope/array_path_exists
+TESTING_REGRESS += agg/scope/chained_dims_and_values
 TESTING_REGRESS += agg/scope/choice
 TESTING_REGRESS += agg/scope/cost
 TESTING_REGRESS += agg/scope/cost_and_vet_order

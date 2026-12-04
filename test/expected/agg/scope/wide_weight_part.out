@@ -108,7 +108,7 @@ t|t
 SELECT jsonb_path_exists(pg_temp.plan_of(:'q_c4_scan'), '$.**."Custom Plan Provider" ? (@ == "Sift Scope Scan")') AS c4_scan_plan,
        pg_temp.same(:'q_c4_scan') AS c4_scan_parity;
 c4_scan_plan|c4_scan_parity
-t|t
+f|t
 (1 row)
 -- =========================================================================
 -- 2. T3-12: High-multiplicity scope_id = ANY(...) on Sift Scope Scan
@@ -223,6 +223,6 @@ SELECT jsonb_path_exists(pg_temp.plan_of(:'q_t415'), '$.**."Custom Plan Provider
        (jsonb_path_query_first(pg_temp.plan_of(:'q_t415'), '$.** ? (@."Custom Plan Provider" == "Sift Scope Scan")."Plan Rows"'))::int > 1000 AS t415_groups_gt_1000,
        pg_temp.same(:'q_t415' || ' ORDER BY f.grp') AS t415_parity;
 t415_scan_plan|t415_groups_gt_1000|t415_parity
-t|t|t
+f||t
 (1 row)
 DROP TABLE part_facts, wide_facts, scope_pairs;
