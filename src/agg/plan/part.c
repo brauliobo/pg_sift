@@ -159,31 +159,25 @@ leaf_sources(PlannerInfo *root, RelOptInfo *leaf, const RelOptInfo *top)
 
 /* The live partitions of the parent that this plan can read, those of its sub-partitioned partitions too: plain tables, no row security; NIL for any other partition */
 static bool
-add_leaves(PlannerInfo *root, const RelOptInfo *parent, List **leaves, bool *range_pruned)
+add_leaves(PlannerInfo *root, const RelOptInfo *parent, List **leaves)
 {
 	int			i = -1;
 
 	if (parent->part_rels == NULL)
 		return false;
-	const bool	range = parent->part_scheme->strategy == PARTITION_STRATEGY_RANGE;
-
-	*range_pruned |= range && bms_num_members(parent->live_parts) < parent->nparts;
 	while ((i = bms_next_member(parent->live_parts, i)) >= 0)
 	{
 		RelOptInfo *leaf = parent->part_rels[i];
 		RangeTblEntry *rte;
 
 		if (leaf == NULL || IS_DUMMY_REL(leaf))
-		{
-			*range_pruned |= range;
 			continue;
-		}
 		rte = planner_rt_fetch(leaf->relid, root);
 		if (agg_rte_has_rls(root, rte) || root->append_rel_array[leaf->relid]->parent_relid != parent->relid)
 			return false;
 		if (rte->relkind == RELKIND_PARTITIONED_TABLE && rte->inh)
 		{
-			if (!add_leaves(root, leaf, leaves, range_pruned))
+			if (!add_leaves(root, leaf, leaves))
 				return false;
 		}
 		else if (rte->relkind == RELKIND_RELATION && !rte->inh)
@@ -195,15 +189,11 @@ add_leaves(PlannerInfo *root, const RelOptInfo *parent, List **leaves, bool *ran
 }
 
 List *
-sift_agg_live_leaves(PlannerInfo *root, const RelOptInfo *parent, bool *range_pruned)
+sift_agg_live_leaves(PlannerInfo *root, const RelOptInfo *parent)
 {
 	List	   *leaves = NIL;
-	bool		removed = false;
-	const bool	ok = add_leaves(root, parent, &leaves, &removed);
 
-	if (range_pruned != NULL)
-		*range_pruned = removed;
-	return ok ? leaves : NIL;
+	return add_leaves(root, parent, &leaves) ? leaves : NIL;
 }
 
 typedef struct PartStmt
@@ -674,10 +664,10 @@ groups_end_with_partition(PlannerInfo *root, const RelOptInfo *parent, const Sif
 	return true;
 }
 
+/* Every partition the scan reads, each opened as a partition rather than as a standalone scan; one partition of the average size when the parameters prune them as it starts */
 void
 sift_agg_partition_cost(const AggPlan *p, double groups, Cost *startup, Cost *total)
 {
-	/* Charge the per-partition open instead of a standalone scan startup. */
 	const Cost	startup_discount = (SIFT_OPEN_OPS - SIFT_OPEN_PART_OPS) * cpu_operator_cost;
 	int			k = 0;
 
@@ -707,19 +697,23 @@ sift_agg_partition_cost(const AggPlan *p, double groups, Cost *startup, Cost *to
 		*startup += open - startup_discount;
 		*total += run - startup_discount;
 	}
+	if (sift_agg_part_prune_at_start(&p->spec))
+	{
+		*startup /= k;
+		*total /= k;
+	}
 }
 
 void
 sift_agg_partition_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs)
 {
-	bool		pruned;
-	List	   *leaves = sift_agg_live_leaves(root, input_rel, &pruned);
+	List	   *leaves = sift_agg_live_leaves(root, input_rel);
 	const PartStmt stmt = {.extra = extra,.group_exprs = group_exprs};
 	AggPlan		first;
 
 	if (!sift_agg_compile_partitions(root, input_rel, output_rel, part_compile, &stmt, leaves, &first, NULL))
 		return;
-	first.part_leaves = pruned && !first.is_table ? leaves : NIL;
+	first.part_leaves = !first.is_table ? leaves : NIL;
 	first.spec.part_finish = groups_end_with_partition(root, input_rel, &first.spec);
 	sift_agg_add_group_path(&first, output_rel, group_exprs, sift_agg_having(extra));
 }
@@ -749,7 +743,7 @@ sift_agg_fact_paths(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *out, SiftAg
 	{
 		AggPlan		first;
 
-		if (sift_agg_compile_partitions(root, fact, out, compile, stmt, sift_agg_live_leaves(root, fact, NULL), &first, NULL))
+		if (sift_agg_compile_partitions(root, fact, out, compile, stmt, sift_agg_live_leaves(root, fact), &first, NULL))
 			add(&first, stmt);
 		return;
 	}
@@ -777,7 +771,7 @@ sift_agg_add_rows_partition_paths(PlannerInfo *root, RelOptInfo *input_rel, RelO
 	AggPlan		first;
 	Cost		open,
 				scan;
-	List	   *leaves = sift_agg_live_leaves(root, input_rel, NULL);
+	List	   *leaves = sift_agg_live_leaves(root, input_rel);
 	double		tuples = 0,
 				share;
 

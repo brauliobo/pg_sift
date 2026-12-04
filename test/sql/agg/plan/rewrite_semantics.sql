@@ -2,6 +2,11 @@
 -- changes it: each statement is run with the aggregate scan off and on (same), and scan says whether a Sift node answers it.
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
+-- Format 2: Format 1 tables have no Lookup Joins and no jsonb_typeof in the scan
+SELECT current_setting('sift.test_create_format1', true) IS NOT NULL AS testing \gset
+\if :testing
+SET sift.test_create_format1 = off;
+\endif
 \ir test/common/sql/agg/base.sql
 
 \ir test/common/sql/agg/same.sql
@@ -51,7 +56,8 @@ GRANT SELECT ON rs_f, rs_dp TO rs_role;
 ANALYZE rs_f, rs_d, rs_dci, rs_dp;
 SELECT name, keyed(q), same(q) FROM (VALUES
 	('key push', $$SELECT a.k, a.c FROM (SELECT k, count(*) c FROM rs_f GROUP BY k) a JOIN rs_d d ON d.id = a.k WHERE d.name = 'x'$$),
-	('key push ci column', $$SELECT a.k, a.c FROM (SELECT k, count(*) c FROM rs_f GROUP BY k) a JOIN rs_dci d ON d.id = a.k WHERE d.name = 'x'$$)
+	('key push ci column', $$SELECT a.k, a.c FROM (SELECT k, count(*) c FROM rs_f GROUP BY k) a JOIN rs_dci d ON d.id = a.k WHERE d.name = 'x'$$),
+	('key push ci group', $$SELECT a.k, a.c FROM (SELECT k COLLATE rs_ci AS k, count(*) c FROM rs_f GROUP BY 1) a JOIN rs_d d ON d.id = a.k COLLATE "C" WHERE d.name = 'x'$$)
 ) v(name, q) ORDER BY 1;
 SET ROLE rs_role;
 SELECT name, keyed(q), same(q) FROM (VALUES
@@ -69,6 +75,18 @@ SELECT name, runs_in_scan(q) AS scan, same(q) FROM (VALUES
 	('window ci by case', $$SELECT * FROM (SELECT k, sum(v), count(*) OVER (PARTITION BY k COLLATE rs_ci) FROM rs_w GROUP BY k) w
 		ORDER BY (CASE WHEN k COLLATE "C" = 'A' THEN 'x' ELSE 'z' END) COLLATE rs_ci$$)
 ) v(name, q) ORDER BY 1;
+-- the ORDER BY an expression of the key is a Sort above the window, never one the scan's groups stand for below it
+CREATE FUNCTION sorted_above_window(q text) RETURNS bool LANGUAGE plpgsql AS $$
+DECLARE l text; sorted bool := false;
+BEGIN
+	PERFORM set_config(s, 'off', true) FROM unnest(ARRAY['enable_seqscan', 'enable_indexscan', 'enable_bitmapscan', 'enable_indexonlyscan']) s;
+	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
+		IF l ~ 'WindowAgg' THEN RETURN sorted; END IF;
+		sorted := sorted OR l ~ 'Sort Key: .*COALESCE';
+	END LOOP;
+	RETURN false;
+END $$;
+SELECT sorted_above_window($$SELECT * FROM (SELECT k, sum(v), count(*) OVER (PARTITION BY k COLLATE rs_ci) FROM rs_w GROUP BY k) w ORDER BY coalesce(k, 'a') COLLATE rs_ci$$) AS window_ci_by_expr;
 
 -- GROUP BY the partition key in a collation whose equal values span partitions: each group is made over every partition
 CREATE TABLE rs_p (k text COLLATE rs_ci, v int) PARTITION BY LIST (k COLLATE "C");
@@ -80,11 +98,12 @@ SELECT name, runs_in_scan(q) AS scan, same(q) FROM (VALUES
 	('distinct per key', $$SELECT k COLLATE "C" AS k, count(*), count(DISTINCT v) FROM rs_p GROUP BY k$$)
 ) v(name, q);
 
--- a stored generated column of a partition whose columns are in another order than its partitioned table's
+-- a stored generated column of a partition whose columns are in another order than its partitioned table's; rows enough for the scan to be cheaper, as PostgreSQL 18.6 ranks
+-- the disabled scan of the lone partition by its cost alone
 CREATE TABLE rs_g (id int, x int, g int GENERATED ALWAYS AS (x * 2) STORED) PARTITION BY RANGE (id);
 CREATE TABLE rs_g1 (g int GENERATED ALWAYS AS (x * 2) STORED, x int, id int) USING sift_table;
-ALTER TABLE rs_g ATTACH PARTITION rs_g1 FOR VALUES FROM (0) TO (1000);
-INSERT INTO rs_g (id, x) SELECT i, i % 17 FROM generate_series(1, 500) i;
+ALTER TABLE rs_g ATTACH PARTITION rs_g1 FOR VALUES FROM (0) TO (100000);
+INSERT INTO rs_g (id, x) SELECT i, i % 17 FROM generate_series(1, 20000) i;
 ANALYZE rs_g;
 SELECT name, runs_in_scan(q) AS scan, same(q) FROM (VALUES
 	('generated expr', $$SELECT sum(x * 2), sum(id), count(*) FROM rs_g$$),
@@ -136,5 +155,5 @@ SELECT 'Infinity'::numeric(10, 2);
 
 DROP TABLE rs_n, rs_fv, rs_f, rs_d, rs_dci, rs_dp, rs_w, rs_p, rs_g, rs_pp, rs_o, rs_h, rs_hk, rs_j;
 DROP COLLATION rs_ci;
-DROP FUNCTION same(text), runq(text, bool), pushed(text), outcome(text, bool), runs_in_scan(text), keyed(text);
+DROP FUNCTION same(text), runq(text, bool), pushed(text), outcome(text, bool), runs_in_scan(text), keyed(text), sorted_above_window(text);
 DROP ROLE rs_role;
