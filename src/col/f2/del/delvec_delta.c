@@ -724,9 +724,12 @@ sift_dv_dirty_granules(Relation rel, const SiftPartDesc *d, const uint16 *granul
 	if (d->dv_blk == InvalidBlockNumber)
 		return 0;
 	buf = sift_blk_read(rel, d->dv_blk, BUFFER_LOCK_SHARE);
+	sift_page_expect(rel, BufferGetPage(buf), d->dv_blk, SIFT_PT_DELVEC, d->dv_gen, SIFT_PART_ID_ANY);
 	bytes = (const char *) DV_HDR(BufferGetPage(buf));
 	h = (const SiftDvHeaderData *) bytes;
-	ng = ngranules > 0 ? ngranules : h->ngranules;
+	if (h->magic != SIFT_DV_MAGIC || h->version != SIFT_DV_VERSION)
+		SIFT_CORRUPT(rel, "Block %u: the deletion vector of part %llu has the wrong magic.", d->dv_blk, (unsigned long long) d->part_gen);
+	ng = ngranules;
 	if (dirty_bits == NULL && (h->flags & SIFT_DV_FLAG_DELTA_TAIL) == 0)
 	{
 		uint32		ndirty = h->ndirty_granules;
@@ -758,7 +761,7 @@ sift_dv_dirty_granules(Relation rel, const SiftPartDesc *d, const uint16 *granul
 	}
 	if (bits == NULL)
 	{
-		bits = palloc0(((ng + 63) / 64) * sizeof(uint64));
+		bits = palloc0(((uint64) ng + 63) / 64 * sizeof(uint64));
 		own = true;
 	}
 	{

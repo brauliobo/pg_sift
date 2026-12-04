@@ -21,14 +21,24 @@ check_chain_header(Relation rel, BlockNumber blk, const SiftProjDirPageData *d, 
 					 (unsigned long long) d->proj_dir_gen, room);
 }
 
+/* A count the manifest stores is damage when its entries could not be one allocation (the chain that holds them could not either) */
+static void
+check_count(Relation rel, uint32 n, size_t esize, const char *what)
+{
+	if (!AllocSizeIsValid((Size) Max(n, 1) * esize))
+		SIFT_CORRUPT(rel, "The manifest names %u %s, more than one allocation holds.", n, what);
+}
+
 /* The entries of a chain of nentries in all (refs when proj_id is 0, else the links of that projection), appended to blocks */
 static char *
 read_chain(Relation rel, BlockNumber head, uint32 nentries, uint64 gen, uint32 proj_id, size_t esize, size_t cap, BlkVec *blocks, int *pages)
 {
-	char	   *out = palloc(Max(nentries, 1) * esize);
+	char	   *out;
 	uint32		n = 0;
 	uint16		flags = proj_id == 0 ? 0 : SIFT_PROJDIR_FLAG_LINKS;
 
+	check_count(rel, nentries, esize, "projection directory entries");
+	out = palloc(Max(nentries, 1) * esize);
 	for (BlockNumber blk = head; blk != InvalidBlockNumber;)
 	{
 		Page		p = sift_mf_read_page(rel, blk, SIFT_PT_PROJDIR, SIFT_PROJDIR_MAGIC, gen, proj_id, pages);
@@ -118,9 +128,11 @@ read_part_list(Relation rel, const SiftManifestProjRef *ref, BlkVec *blocks, int
 {
 	Page		leaf = sift_mf_read_page(rel, ref->partdir_root_blk, SIFT_PT_PARTDIR, SIFT_PARTDIR_MAGIC, ref->manifest_gen, 0, pages);
 	const SiftPartitionEntry *e = (const SiftPartitionEntry *) (SiftPageGetData(leaf) + sizeof(SiftPartDirPageData));
-	SiftPartDesc *out = palloc(Max(ref->nparts, 1) * sizeof(SiftPartDesc));
+	SiftPartDesc *out;
 	uint32		n = 0;
 
+	check_count(rel, ref->nparts, sizeof(SiftPartDesc), "parts of a projection");
+	out = palloc(Max(ref->nparts, 1) * sizeof(SiftPartDesc));
 	if (ref->partdir_level != 0 || PNODE(leaf)->level != 0 || PNODE(leaf)->nentries != 1 || e->part_id != 1 || e->nparts != ref->nparts || e->manifest_gen != ref->manifest_gen)
 		SIFT_CORRUPT(rel, "Block %u: the directory of projection \"%s\" is damaged.", ref->partdir_root_blk, ref->name);
 	if (blocks != NULL)

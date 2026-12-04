@@ -7,12 +7,13 @@
 #  - removed sift.* settings in postgresql.auto.conf and postgresql.conf emit actionable warnings naming the exact
 #    ALTER SYSTEM RESET / sourcefile:sourceline, SELECT pg_reload_conf(), and the PostgreSQL restart needed to clear
 #    the postmaster placeholder
+#  - the -1 (unlimited) of sift.backend_cache_kb, which 6.0 no longer takes, is reset as a removed setting is; a cap in kB stays
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 q() { local db=$1; shift; PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 -h "$(dir ug)/sock" -p "$(port ug)" -U postgres -d "$db" "${@/#/--command=}"; }
 qn() { local user=$1 db=$2; shift 2; PGOPTIONS="-c client_min_messages=notice" psql -X -At -q -v ON_ERROR_STOP=1 -h "$(dir ug)/sock" -p "$(port ug)" -U "$user" -d "$db" "${@/#/--command=}" 2>"$TAPDIR/err.txt"; }
 
-plan 30
+plan 32
 node_init ug 25 "sift.async_maintenance = on"
 sed_i "/^sift\.test_/d;/^sift\.col_build_source/d" "$(dir ug)/data/postgresql.conf"
 node_start ug || bail "start failed"
@@ -34,7 +35,10 @@ q postgres "CREATE ROLE app_role LOGIN" \
 	"ALTER ROLE app_role SET sift.simd = 'scalar'" \
 	"ALTER ROLE app_role IN DATABASE app SET sift.col_format_minor = 4" \
 	"ALTER ROLE app_role IN DATABASE app SET sift.enable_col_scan = off" \
-	"ALTER ROLE ALL SET sift.table_auto_defrag = off" >/dev/null || bail "setting setup failed"
+	"ALTER ROLE ALL SET sift.table_auto_defrag = off" \
+	"ALTER ROLE ALL SET sift.backend_cache_kb = 1024" \
+	"UPDATE pg_db_role_setting SET setconfig = setconfig || ARRAY['sift.backend_cache_kb=-1'] WHERE setdatabase = (SELECT oid FROM pg_database WHERE datname = 'app') AND setrole = 0" \
+	>/dev/null || bail "setting setup failed"
 
 qn postgres app "ALTER EXTENSION pg_sift UPDATE TO '6.0'" >/dev/null; rc=$?
 check "5.1 -> 6.0 upgrade with stale pg_db_role_setting succeeds" test $rc -eq 0
@@ -46,12 +50,14 @@ check "notice logged for reset of sift.col_format_minor" grep -qF 'pg_sift 6.0 u
 check "detail names ALTER ROLE IN DATABASE RESET sift.col_format_minor" grep -qF 'ALTER ROLE app_role IN DATABASE app RESET sift.col_format_minor;' "$TAPDIR/err.txt"
 check "notice logged for reset of sift.table_auto_defrag" grep -qF 'pg_sift 6.0 upgrade: reset removed setting sift.table_auto_defrag (use sift.async_maintenance)' "$TAPDIR/err.txt"
 check "detail names ALTER ROLE ALL RESET sift.table_auto_defrag" grep -qF 'ALTER ROLE ALL RESET sift.table_auto_defrag;' "$TAPDIR/err.txt"
+check "notice logged for reset of sift.backend_cache_kb = -1" grep -qF 'pg_sift 6.0 upgrade: reset removed setting sift.backend_cache_kb (its value -1 (unlimited); 6.0 takes a cap in kB, 32768 by default)' "$TAPDIR/err.txt"
+check "the -1 of sift.backend_cache_kb is gone from pg_db_role_setting" test "$(q postgres "SELECT count(*) FROM pg_db_role_setting d, unnest(d.setconfig) c WHERE c = 'sift.backend_cache_kb=-1'")" == 0
 
 stale_left=$(q postgres "SELECT count(*) FROM pg_db_role_setting d, unnest(d.setconfig) c WHERE split_part(c, '=', 1) IN ('sift.col_auto_merge', 'sift.eval_methods', 'sift.col_format_minor', 'sift.table_auto_defrag')")
 check "all four removed sift.* settings are gone from pg_db_role_setting" test "$stale_left" == 0
 
-preserved=$(q postgres "SELECT string_agg(c, ',' ORDER BY c) FROM pg_db_role_setting d, unnest(d.setconfig) c WHERE c IN ('sift.enable_agg=off', 'sift.simd=scalar', 'sift.enable_col_scan=off', 'work_mem=32MB')")
-check "active 6.0 sift.* settings and non-sift settings are preserved" test "$preserved" == "sift.enable_agg=off,sift.enable_col_scan=off,sift.simd=scalar,work_mem=32MB"
+preserved=$(q postgres "SELECT string_agg(c, ',' ORDER BY c) FROM pg_db_role_setting d, unnest(d.setconfig) c WHERE c IN ('sift.enable_agg=off', 'sift.simd=scalar', 'sift.enable_col_scan=off', 'sift.backend_cache_kb=1024', 'work_mem=32MB')")
+check "active 6.0 sift.* settings and non-sift settings are preserved" test "$preserved" == "sift.backend_cache_kb=1024,sift.enable_agg=off,sift.enable_col_scan=off,sift.simd=scalar,work_mem=32MB"
 
 qn app_role app "SELECT sift.version()" >/dev/null; rc=$?
 check "new session as app_role after upgrade loads pg_sift cleanly" test $rc -eq 0

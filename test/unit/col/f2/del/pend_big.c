@@ -53,6 +53,13 @@ sift_page_sum_ok(const Page page)
 	return true;
 }
 
+/* the relation of the test holds the pages of its chain and no more */
+void
+sift_walk_grow(SiftWalk *w, BlockNumber blk)
+{
+	w->bound = PAGES;
+}
+
 /* Page blk of a forward chain: one run of PAIRS_PAGE pairs of a deleter that no fold settles here (no xmax a horizon is asked about) */
 static void
 run_page(BlockNumber blk)

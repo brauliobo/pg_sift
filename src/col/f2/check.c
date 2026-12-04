@@ -6,6 +6,7 @@
 #include "postgres.h"
 
 #include "access/genam.h"
+#include "access/htup_details.h"
 #include "access/table.h"
 #include "access/tableam.h"
 #include "catalog/index.h"
@@ -343,12 +344,26 @@ index_window_fill(Relation heap, Relation index, Snapshot snap, HeapWindow *w)
 	index_endscan(scan);
 }
 
+/*
+ * The snapshot the heap is checked by: the transaction's, unless the index was built by CREATE INDEX CONCURRENTLY after that snapshot was taken (indcheckxmin), when the snapshot
+ * may see versions the build left out by right (the planner does not use the index for it either). The latest snapshot sees only versions the index holds.
+ */
+static Snapshot
+heap_check_snapshot(Relation index)
+{
+	Snapshot	snap = GetTransactionSnapshot();
+
+	if (index->rd_index->indcheckxmin && !TransactionIdPrecedes(HeapTupleHeaderGetXmin(index->rd_indextuple->t_data), snap->xmin))
+		snap = GetLatestSnapshot();
+	return RegisterSnapshot(snap);
+}
+
 /* Every row the heap shows to a snapshot is a live row of the index: the index may hold more, the versions that UPDATE, DELETE and aborted INSERTs left until its next VACUUM */
 void
 sift_f2_check_heap(Relation index)
 {
 	Relation	heap = table_open(index->rd_index->indrelid, AccessShareLock);
-	Snapshot	snap = RegisterSnapshot(GetTransactionSnapshot());
+	Snapshot	snap = heap_check_snapshot(index);
 	Size		bytes = Min(Max(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2), (Size) HEAP_WINDOW_MIN_BYTES), (Size) 256 << 20);
 	/* check-memory: allow one window of the maintenance budget */
 	HeapWindow	w = {.seen = palloc(bytes),.nblocks = (uint32) ((uint64) bytes * 8 / SIFT_MAX_OFFSET),.index = index};

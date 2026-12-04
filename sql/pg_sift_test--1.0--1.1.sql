@@ -315,3 +315,5 @@ CREATE FUNCTION sift._test_f2_compact_step(index regclass, part_id int8, tier in
 CREATE FUNCTION sift._test_f2_l0_hot_promote(rel regclass, href bool) RETURNS bool AS 'MODULE_PATHNAME', 'sift_test_f2_l0_hot_promote' LANGUAGE C STRICT;
 -- the entries of the registry of damaged indexes in force for this database, and whether its count of those in force is right (src/core/quarantine/sql.c)
 CREATE FUNCTION sift._test_quarantine_active(OUT in_force int4, OUT count_right bool) RETURNS record AS 'MODULE_PATHNAME', 'sift_test_quarantine_active' LANGUAGE C STRICT;
+-- the last page of the pending deletes of a partition linked back to the first, its checksum made again: a chain that loops (src/col/f2/del/pend_test.c); the pages of the chain
+CREATE FUNCTION sift._test_f2_pend_loop(index regclass, part_id int8, plo int8) RETURNS int4 AS 'MODULE_PATHNAME', 'sift_test_f2_pend_loop' LANGUAGE C;

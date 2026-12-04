@@ -1,6 +1,8 @@
 #ifndef SIFT_COL_SCOPE_ACCESS_H
 #define SIFT_COL_SCOPE_ACCESS_H
 
+#include "core/damage.h"
+
 #define SIFT_SCOPE_KEY_BLOCK		256
 
 /* SEC_SCOPE_TOPK: legacy LZ4 has a uint32 raw length, while the blocks end with a fence per key block and a final end fence. */
@@ -92,10 +94,19 @@ sift_scope_bytes_fit(const SiftScopeSection *s, uint64 off, uint64 len)
 	return off <= s->len && len <= s->len - off;
 }
 
+/* A stored offset or length that points outside its section is damage of the scope object */
+static inline void
+sift_scope_bytes_check(const SiftScopeSection *s, uint64 off, uint64 len)
+{
+	if (unlikely(!sift_scope_bytes_fit(s, off, len)))
+		SIFT_DAMAGE_OTHER_INDEX(errmsg("corrupt scope object: %llu bytes at %llu lie outside a section of %llu bytes",
+									   (unsigned long long) len, (unsigned long long) off, (unsigned long long) s->len));
+}
+
 static inline void
 sift_scope_bytes_read(const SiftScopeSection *s, uint64 off, uint64 len, void *dst)
 {
-	SIFT_INVARIANT(sift_scope_bytes_fit(s, off, len), "scope object: byte range outside section");
+	sift_scope_bytes_check(s, off, len);
 	if (s->p != NULL)
 		memcpy(dst, s->p + off, len);
 	else if (len != 0)
@@ -105,7 +116,7 @@ sift_scope_bytes_read(const SiftScopeSection *s, uint64 off, uint64 len, void *d
 static inline const char *
 sift_scope_bytes_view(const SiftScopeSection *s, uint64 off, uint64 len, char **owned)
 {
-	SIFT_INVARIANT(sift_scope_bytes_fit(s, off, len), "scope object: byte range outside section");
+	sift_scope_bytes_check(s, off, len);
 	*owned = NULL;
 	if (s->p != NULL)
 		return s->p + off;

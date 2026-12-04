@@ -16,7 +16,7 @@ look_boff(DictLook *l, uint32 b, uint32 *o)
 {
 	if (l->boffw == NULL || b < l->boffw_b0 || b + 1 >= l->boffw_b0 + l->boffw_n)
 	{
-		uint32		nblk = (l->n + DICT_BLOCK - 1) / DICT_BLOCK;
+		uint32		nblk = (uint32) (((uint64) l->n + DICT_BLOCK - 1) / DICT_BLOCK);
 		uint32		k = b == l->boffw_last1 ? Min(BOFF_WIN, nblk + 1 - b) : 2;
 
 		if (l->boffw == NULL)
@@ -40,7 +40,7 @@ sift_cseg_look_load(DictLook *l, uint32 b)
 				pos = 0;
 
 	look_boff(l, b, o);
-	if (o[1] < o[0] + DICT_BLOCK_HEAD || o[1] - o[0] > sizeof(l->blkz) || o[1] > l->blk_len)
+	if (o[1] < o[0] || o[1] - o[0] < DICT_BLOCK_HEAD || o[1] - o[0] > sizeof(l->blkz) || o[1] > l->blk_len)
 		corrupt(l->seg, "The dictionary of leaf %d is malformed.", l->col);
 	seg_read(l->seg, l->blk_at + o[0], o[1] - o[0], l->blkz);
 	rawlen = l->blkz[2] | (uint32) l->blkz[3] << 8;
