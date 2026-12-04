@@ -56,6 +56,7 @@ typedef struct SiftAggPipe
 	int16	   *typlen;			/* [nslots]: of a payload slot of SVEC_DATUM, its type's length and passing */
 	bool	   *typbyval;
 	SiftAggResid *resid;			/* the conditions of the join no key says, run on the pairs that went through every dimension (NULL: none) */
+	uint32		held;			/* the dimensions (bit d) whose rows no fact row matched a later pass sends: sift_agg_pipe_finish keeps them */
 	int			rslot[SIFT_AGG_RESID_COLS];	/* the slot of each of their columns */
 	int		   *key_slot;		/* [nkeys] */
 	int		   *arg_slot;		/* [nvec] */

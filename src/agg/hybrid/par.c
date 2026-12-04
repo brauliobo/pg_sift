@@ -150,15 +150,8 @@ sift_hybrid_agg_add_par_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out
 			return;
 	if (sift_agg_exact_float && has_float_sum_avg(spec))
 		return;
-	{
-		const uint32 ndist = count_distinct(spec);
-		bool		plain_set = spec->nkeys == 0 && spec->nsets == 0;
-
-		for (int i = 0; i < spec->nsets; i++)
-			plain_set |= spec->set_mask[i] == 0;
-		if (ndist > SIFT_PAR_MAX_DIST || (ndist > 0 && plain_set && (spec->nkeys > 0 || spec->nsets > 0)))
-			return;
-	}
+	if (sift_agg_par_distinct_why(spec) != NULL)
+		return;
 	force = parallel_setup_cost == 0.0 || debug_parallel_query != DEBUG_PARALLEL_OFF || sift_agg_par_min_rows == 0;
 	if (!force && e->rows * e->sel_bm25 < Max((double) sift_agg_par_min_rows, SIFT_HYB_PAR_MIN_ROWS))
 		return;

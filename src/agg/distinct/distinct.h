@@ -61,7 +61,6 @@ extern void sift_distinct_reset(SiftDistinct *d);
 /* Resolves the partitions that went to temporary files; the counts are final after it, and no row can be added */
 extern void sift_distinct_finish(SiftDistinct *d);
 extern uint64 sift_distinct_count(const SiftDistinct *d, uint32 slot);
-extern uint32 sift_distinct_nslots(const SiftDistinct *d);
 extern uint64 sift_distinct_bytes(const SiftDistinct *d);
 extern const SiftDistinctStats *sift_distinct_stats(const SiftDistinct *d);
 extern void sift_distinct_free(SiftDistinct *d);
@@ -87,9 +86,7 @@ extern void sift_dkey_group(SiftDistinctKey *k, const void *prefix, uint32 plen)
  * sift_dkey_datum_type; slab as for sift_distinct_add_str); a NULL is sift_dkey_null */
 extern void sift_dkey_vec(SiftDistinctKey *k, const SiftVec *v, uint32 row, const char *slab);
 extern void sift_distinct_add_dkey(SiftDistinct *d, uint32 slot, const SiftDistinctKey *k);
-/* Every key the table holds (a set that never spilled holds them all) */
 typedef void (*SiftDistinctVisit) (void *arg, uint32 slot, const void *key, uint32 len);
-extern void sift_distinct_foreach(const SiftDistinct *d, SiftDistinctVisit visit, void *arg);
 /* The keys of the slots whose bit is set in slots[0 .. nwords-1], each distinct key once, to visit as the set is finished (the table's, then those of each partition read back): the values a SUM or AVG adds */
 extern void sift_distinct_visit_values(SiftDistinct *d, const uint64 *slots, uint32 nwords, SiftDistinctVisit visit, void *arg);
 /* The same with the hash each key was added with */

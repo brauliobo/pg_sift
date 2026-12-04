@@ -51,6 +51,7 @@ sift_gtopk_new(MemoryContext cx, uint32 k, TupleDesc desc, int nitems, const Sif
 {
 	SiftGTopK   *t = MemoryContextAllocZero(cx, sizeof(SiftGTopK));
 
+	SIFT_INVARIANT(k > 0, "a heap of the best groups keeps no group");
 	t->cx = cx;
 	t->k = k;
 	t->ties = ties;

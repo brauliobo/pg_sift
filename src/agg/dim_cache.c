@@ -243,7 +243,7 @@ journal_index(Relation heap)
 	return found;
 }
 
-/* the expression of column col of what the plan leaves, as the scan computes it: a Gather passes the columns of its scan on */
+/* the expression of column col of what the plan leaves, as the scan computes it: a Gather passes the columns of its scan on, an index-only scan reads a column of its index */
 static Node *
 scan_expr(const PlanState *ps, int col)
 {
@@ -251,6 +251,8 @@ scan_expr(const PlanState *ps, int col)
 
 	if (IsA(ps->plan, Gather) && IsA(e, Var) && ((const Var *) e)->varno == OUTER_VAR)
 		return scan_expr(outerPlanState(ps), ((const Var *) e)->varattno);
+	if (IsA(ps->plan, IndexOnlyScan) && IsA(e, Var) && ((const Var *) e)->varno == INDEX_VAR)
+		return (Node *) ((TargetEntry *) list_nth(((const IndexOnlyScan *) ps->plan)->indextlist, ((const Var *) e)->varattno - 1))->expr;
 	return (Node *) e;
 }
 
@@ -261,11 +263,12 @@ identity(const PlanState *ps, const DimScan *s, const SiftAggXDim *xd, const Sif
 	StringInfoData id;
 
 	initStringInfo(&id);
-	appendStringInfo(&id, "%u:%u:%u:%d:%d:%d", RelationGetRelid(s->heap), GetUserId(), s->indexid, sh->mode, sh->nkeys, sh->npay);
+	appendStringInfo(&id, "%u:%u:%u:%d:%d:%d:%d%d%d%d%d", RelationGetRelid(s->heap), GetUserId(), s->indexid, sh->mode, sh->nkeys, sh->npay, sh->left, sh->on, sh->lo_inc,
+					 sh->hi_inc, sh->sparse);
 	for (int k = 0; k < sh->nkeys; k++)
 		appendStringInfo(&id, "|%d:%s", sh->kcls[k], nodeToString(scan_expr(ps, xd->kcol[k])));
 	for (int c = 0; c < sh->npay; c++)
-		appendStringInfo(&id, "|%d:%s", sh->pcls[c], nodeToString(scan_expr(ps, xd->pcol[c])));
+		appendStringInfo(&id, "|%d:%d:%s", sh->pcls[c], sh->pwidth[c], nodeToString(scan_expr(ps, xd->pcol[c])));
 	appendStringInfo(&id, "|%s", nodeToString(s->filters));
 	return id.data;
 }
@@ -347,6 +350,8 @@ sift_dimcache_find(SiftDimTry *t, uint64 budget, SiftStarDim *out)
 		return false;
 	}
 	*out = *found->dim;
+	if (out->matched != NULL)
+		out->matched = MemoryContextAllocZero(t->mcx, sift_star_matched_bytes(out));
 	return true;
 }
 

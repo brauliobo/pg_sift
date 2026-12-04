@@ -135,7 +135,6 @@ static void
 unit_of(const SiftAggSweep *w, const SiftUnitZone *z, Unit *u)
 {
 	const uint32 nnull = Min(z->nnull, z->rows - Min(z->loose, z->rows));
-	const bool	vals = nnull + z->loose < z->rows;
 	int64		a = 0,
 				b = 0,
 				la = 0,
@@ -143,19 +142,19 @@ unit_of(const SiftAggSweep *w, const SiftUnitZone *z, Unit *u)
 	Place		llo;
 
 	*u = (Unit) {.rows = z->rows,.dlo = -SWEEP_FAR,.dhi = SWEEP_FAR};
-	u->exact = z->exact && (!vals || (lead_value(w, z->min, &a) && lead_value(w, z->max, &b))) && (z->loose == 0 || (lead_value(w, z->lmin, &la) && lead_value(w, z->lmax, &lb)));
+	u->exact = z->exact && (!z->vals || (lead_value(w, z->min, &a) && lead_value(w, z->max, &b))) && (z->loose == 0 || (lead_value(w, z->lmin, &la) && lead_value(w, z->lmax, &lb)));
 	if (!u->exact)
 		return;
 	u->rows = z->rows - nnull - z->loose;
 	u->lrows = z->loose;
 	u->lo = null_place(w);
 	u->dlo = u->dhi = place_d(u->lo);
-	if (vals)
+	if (z->vals)
 		places_of(w, a, b, &u->lo, &u->dlo, &u->dhi);
 	if (z->loose > 0)
 	{
 		places_of(w, la, lb, &llo, &u->llo, &u->lhi);
-		u->lo = vals && place_cmp(u->lo, llo) <= 0 ? u->lo : llo;
+		u->lo = z->vals && place_cmp(u->lo, llo) <= 0 ? u->lo : llo;
 	}
 	/* the groups of NULL in the first places are final only once every unit that holds one is read */
 	if (nnull > 0 && w->lead.nulls_first)
