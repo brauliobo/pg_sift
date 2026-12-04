@@ -5,7 +5,8 @@
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-ROWS=$(knob SIFT_SHRINK_PINNED_ROWS 300000 100000)
+# The quick fixture frees a tail past SIFT_TAIL_SHRINK_MIN_BLOCKS once the meta pool takes its share of the reclaimed blocks
+ROWS=$(knob SIFT_SHRINK_PINNED_ROWS 300000 200000)
 GRANULE_ROWS=$(knob SIFT_SHRINK_PINNED_GRANULE_ROWS 8192 2048)
 plan 4
 node_init primary 2 "wal_level = replica
