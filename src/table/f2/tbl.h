@@ -122,7 +122,9 @@ extern void sift_tbl_f2_define_leaves(Relation rel, SiftF2Store *store);
 /* ---- the declared paths of the jsonb columns (f2_paths.c) ---- */
 
 /* The paths declared in sift.table_paths for table paths_relid that rel has jsonb columns of the name of, as one specification of the grammar of sift_col's paths option; NULL when it has none */
-extern char *sift_tbl_f2_declared_paths(Relation rel, Oid paths_relid, MemoryContext cx);
+extern char *sift_tbl_f2_declared_paths(Relation rel, Oid paths_relid, AttrNumber attno, const char *spec, MemoryContext cx);
+extern void sift_tbl_f2_check_ncols(Relation rel, int ncols);
+extern void sift_tbl_f2_paths_check(Relation rel, AttrNumber attno, const char *spec);
 
 /* The leaves the paths make: the shredder of the specification is made and kept in store->paths; the number of leaves it adds to those of the columns (0, and no shredder, for NULL) */
 extern int	sift_tbl_f2_path_leaf_count(Relation rel, SiftF2Store *store, const char *paths);

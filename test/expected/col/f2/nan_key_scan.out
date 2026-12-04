@@ -71,6 +71,9 @@ INSERT INTO nk_preds SELECT replace(p, 'c', c) FROM unnest(ARRAY['x', 'f8', 'f4'
 INSERT INTO nk_preds SELECT replace(p, 'c', c) FROM unnest(ARRAY['f8', 'f4']) c, unnest(ARRAY[
 	'c = ''Infinity''', 'c = ''-Infinity''', 'c > ''Infinity''', 'c >= ''Infinity''', 'c < ''-Infinity''', 'c <= ''-Infinity''', 'c > ''-Infinity''',
 	'c < ''Infinity''', 'c BETWEEN ''-Infinity'' AND ''Infinity''', 'c IN (''Infinity'', ''NaN'')', 'c > 1e30', 'c < -1e30']) p;
+INSERT INTO nk_preds SELECT replace(p, 'c', c) FROM unnest(ARRAY['x', 'f8', 'w']) c, unnest(ARRAY[
+	'(k, c) > (1, 1200)', '(k, c) >= (1, 1200)', '(k, c) < (2, 1200)', '(k, c) <= (2, 1200)', '(k, c) > (1, ''NaN'')', '(k, c) >= (1, ''NaN'')',
+	'(k, c) < (1, ''NaN'')', '(k, c) <= (1, ''NaN'')', '(k, c) > (1, 92233720368547758.07)', '(k, c) < (2, -1)']) p;
 -- the rows of the predicate through the plan the mode leaves to the planner and through the heap twin, compared as multisets: the rows one has and the other has not
 CREATE FUNCTION nk_diff(tbl text, p text, mode text) RETURNS bigint LANGUAGE plpgsql AS $$
 DECLARE n bigint;
@@ -96,7 +99,7 @@ WHERE m.mode IN ('seq', 'agg') = c.heap_table OR m.mode = 'agg';
 SELECT count(*) AS checks, count(*) FILTER (WHERE diff <> 0) AS wrong FROM nk_runs;
  checks | wrong 
 --------+-------
-   4092 |     0
+   5022 |     0
 (1 row)
 
 SELECT tbl, mode, p, diff FROM nk_runs WHERE diff <> 0 ORDER BY 1, 2, 3;
@@ -143,7 +146,7 @@ CREATE TEMP TABLE nk_compacted AS SELECT c.tbl, p.p, nk_diff(c.tbl, p.p, 'index'
 SELECT count(*) AS checks, count(*) FILTER (WHERE diff <> 0) AS wrong FROM nk_compacted;
  checks | wrong 
 --------+-------
-   1188 |     0
+   1458 |     0
 (1 row)
 
 SELECT tbl, p, diff FROM nk_compacted WHERE diff <> 0 ORDER BY 1, 2;

@@ -365,6 +365,7 @@ typedef struct SiftTblGroupScan SiftTblGroupScan;
 
 /* ERROR when the table has more columns than a column segment holds (called at CREATE TABLE) */
 extern void sift_tbl_layout_check(Relation rel);
+extern void sift_tbl_f1_paths_check(Relation rel, AttrNumber attno, const char *spec);
 /* Builds (once) the column layout of the table: errors when it is not representable, as ALTER TABLE ADD COLUMN can make it */
 extern void sift_tbl_layout_ready(Relation rel, SiftTblRel *st);
 /* The layout of the new table of a rewrite: the columns of `rel` with the paths declared for the table it replaces */

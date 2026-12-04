@@ -25,8 +25,9 @@
 #include "col/pg.h"
 #include "table/f2/tbl.h"
 
+/* The paths the table declares for its jsonb columns, with spec in place of the declaration of column attno when attno is valid */
 char *
-sift_tbl_f2_declared_paths(Relation rel, Oid paths_relid, MemoryContext cx)
+sift_tbl_f2_declared_paths(Relation rel, Oid paths_relid, AttrNumber attno, const char *spec_of, MemoryContext cx)
 {
 	Oid			nsp = get_namespace_oid("sift", true);
 	Oid			reloid = OidIsValid(nsp) ? get_relname_relid("table_paths", nsp) : InvalidOid;
@@ -54,13 +55,15 @@ sift_tbl_f2_declared_paths(Relation rel, Oid paths_relid, MemoryContext cx)
 		{
 			Form_pg_attribute att = TupleDescAttr(desc, a - 1);
 
-			if (sift_f2_attr_has_leaf(att) && att->atttypid == JSONBOID && namestrcmp(name, NameStr(att->attname)) == 0)
+			if (a != attno && sift_f2_attr_has_leaf(att) && att->atttypid == JSONBOID && namestrcmp(name, NameStr(att->attname)) == 0)
 				appendStringInfo(&spec, "%s%s", spec.len ? ", " : "", TextDatumGetCString(heap_getattr(tup, 3, RelationGetDescr(pr), &isnull)));
 		}
 	}
 	systable_endscan(scan);
 	UnregisterSnapshot(snap);
 	table_close(pr, AccessShareLock);
+	if (AttributeNumberIsValid(attno) && spec_of != NULL && spec_of[0] != '\0')
+		appendStringInfo(&spec, "%s%s", spec.len ? ", " : "", spec_of);
 	return spec.len ? MemoryContextStrdup(cx, spec.data) : NULL;
 }
 
@@ -77,6 +80,31 @@ sift_tbl_f2_path_leaf_count(Relation rel, SiftF2Store *store, const char *paths)
 		if (sift_f2_attr_has_leaf(TupleDescAttr(RelationGetDescr(rel), a - 1)))
 			n += sift_col_shred_nleaves(store->paths, a);
 	return n;
+}
+
+void
+sift_tbl_f2_check_ncols(Relation rel, int ncols)
+{
+	if (ncols > SIFT_TBL_F2_MAX_COLS)
+		ereport(ERROR, (errcode(ERRCODE_TOO_MANY_COLUMNS), errmsg("table \"%s\" has %d columns, the most a sift_table keeps is %d", RelationGetRelationName(rel), ncols, SIFT_TBL_F2_MAX_COLS)));
+}
+
+void
+sift_tbl_f2_paths_check(Relation rel, AttrNumber attno, const char *spec)
+{
+	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "sift_table paths check", ALLOCSET_SMALL_SIZES);
+	MemoryContext old = MemoryContextSwitchTo(cx);
+	const char *paths = sift_tbl_f2_declared_paths(rel, RelationGetRelid(rel), attno, spec, cx);
+	TupleDesc	desc = RelationGetDescr(rel);
+	SiftColShredAdapter *shred = paths != NULL ? sift_col_shred_create_for(cx, desc, desc->natts, paths) : NULL;
+	int			n = 0;
+
+	for (int a = 1; a <= desc->natts; a++)
+		if (sift_f2_attr_has_leaf(TupleDescAttr(desc, a - 1)))
+			n += 1 + (shred != NULL ? sift_col_shred_nleaves(shred, a) : 0);
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(cx);
+	sift_tbl_f2_check_ncols(rel, n);
 }
 
 /* What a part keeps to tell this leaf from the others of its column: the hash of the path and of how its values are held, in the 24 bits of the identity that a column leaves free */

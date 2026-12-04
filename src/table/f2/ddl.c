@@ -33,6 +33,7 @@
 #include "catalog/pg_index.h"
 
 #include "col/names.h"
+#include "col/f2/l0/stage.h"
 #include "col/f2/proj/proj.h"
 #include "col/f2/store/schema.h"
 #include "col/f2/tier/host.h"
@@ -165,7 +166,7 @@ define_leaves_from(Relation rel, SiftF2Store *store, Oid paths_relid)
 	store->natts = desc->natts;
 	store->paths = NULL;
 	store->has_groups = false;
-	cap = desc->natts + sift_tbl_f2_path_leaf_count(rel, store, sift_tbl_f2_declared_paths(rel, paths_relid, cx));
+	cap = desc->natts + sift_tbl_f2_path_leaf_count(rel, store, sift_tbl_f2_declared_paths(rel, paths_relid, InvalidAttrNumber, NULL, cx));
 	store->att_first = MemoryContextAlloc(cx, sizeof(int) * (desc->natts + 1));
 	store->leaf_attno = MemoryContextAlloc(cx, sizeof(int16) * Max(cap, 1));
 	store->kinds = MemoryContextAlloc(cx, sizeof(SiftCellKind) * Max(cap, 1));
@@ -201,8 +202,7 @@ define_leaves_from(Relation rel, SiftF2Store *store, Oid paths_relid)
 			n = sift_tbl_f2_add_path_leaves(rel, store, a, n);
 		store->has_jsonb = store->has_jsonb || att->atttypid == JSONBOID;
 	}
-	if (n > SIFT_TBL_F2_MAX_COLS)
-		ereport(ERROR, (errcode(ERRCODE_TOO_MANY_COLUMNS), errmsg("table \"%s\" has %d columns, the most a sift_table keeps is %d", RelationGetRelationName(rel), n, SIFT_TBL_F2_MAX_COLS)));
+	sift_tbl_f2_check_ncols(rel, n);
 	store->ncols = n;
 
 	store->spec = (SiftPartSpec) {
@@ -219,6 +219,7 @@ define_leaves_from(Relation rel, SiftF2Store *store, Oid paths_relid)
 	sift_f2_store_hydrate(rel, store);
 	declare_preagg(rel, store);
 	sift_tbl_f2_defaults_attach(rel, store);
+	sift_part_spec_stamp(&store->spec);
 	old = MemoryContextSwitchTo(cx);
 	x->key_attrs = bms_copy(RelationGetIndexAttrBitmap(rel, INDEX_ATTR_BITMAP_KEY));
 	x->hot_blocking_attrs = bms_copy(RelationGetIndexAttrBitmap(rel, INDEX_ATTR_BITMAP_HOT_BLOCKING));
@@ -260,6 +261,7 @@ sift_tbl_f2_adopt_layout(Relation to_rel, SiftF2Store *to, const SiftF2Store *fr
 		to->key_cols[to->nkey++] = to->att_first[from->leaf_attno[from->key_cols[k]]];
 	}
 	to->spec.nsort = to->nkey;
+	sift_part_spec_stamp(&to->spec);
 }
 
 /* ---- SEC_SCHEMA ---- */

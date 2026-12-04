@@ -55,6 +55,7 @@ typedef struct SiftPartSpec
 	const void *defaults;		/* a sift_table that has fast defaults or dropped columns: SEC_SCHEMA_DEFAULTS of the parts written, and its stamp (NULL: none) */
 	uint64		defaults_len;
 	uint32		defaults_stamp;
+	uint64		gen;			/* the build of the spec in this backend (sift_part_spec_stamp): specs of one nonzero gen are the same; 0: unstamped */
 } SiftPartSpec;
 
 typedef struct SiftRowBuf
