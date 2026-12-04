@@ -624,7 +624,7 @@ member_leaf_reads(const SiftAggRel *rel, int leaf, Oid typid, bool jsonb_cast)
 
 	if (typid == JSONBOID || (typid == BOOLOID && !jsonb_cast))
 		return d->parent >= 0 && rel->ops->jsonb->exact_values;
-	if (typid == TEXTOID && d->parent >= 0 && rel->ops->jsonb->exact_values)
+	if (typid == TEXTOID && d->parent >= 0 && d->store != SIFT_COLS_INT && rel->ops->jsonb->exact_values)
 		return true;
 	if (typid == BOOLOID || typid == TEXTOID)
 		return cast && (typid == BOOLOID ? d->store == SIFT_COLS_INT && d->type == SIFT_COLT_BOOL : d->store == SIFT_COLS_STR);

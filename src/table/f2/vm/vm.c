@@ -452,33 +452,26 @@ window_open(CountWindow *win, uint64 base)
 static void
 count_part(Relation rel, SiftF2Store *store, const Span *s, CountWindow *win, uint64 *tids)
 {
-	SiftF2PartPin *pin = sift_f2_pin_open(rel, store, s->part, s->part_id);
+	SiftF2PartPin *pin = sift_f2_pin_hold(sift_f2_pin_open(rel, store, s->part, s->part_id));
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift vm granule");
 
-	PG_TRY();
+	for (uint32 g = 0; g < pin->part->hdr.ngranules; g++)
 	{
-		for (uint32 g = 0; g < pin->part->hdr.ngranules; g++)
-		{
-			const SiftGranuleDesc *gd = &pin->gdir[g];
-			MemoryContext old;
+		const SiftGranuleDesc *gd = &pin->gdir[g];
+		MemoryContext old;
 
-			sift_vacuum_delay_point();
-			if ((gd->tid_max >> 16) < win->base || (gd->tid_min >> 16) >= win->base + win->nvblocks)
-				continue;
-			old = MemoryContextSwitchTo(cx);
-			sift_f2_pin_granule_tids(rel, pin, g, tids);
-			MemoryContextSwitchTo(old);
-			MemoryContextReset(cx);
-			for (uint16 r = 0; r < gd->nrows; r++)
-				if ((tids[r] >> 16) >= win->base && (tids[r] >> 16) < win->base + win->nvblocks)
-					win->counts[(tids[r] >> 16) - win->base]++;
-		}
+		sift_vacuum_delay_point();
+		if ((gd->tid_max >> 16) < win->base || (gd->tid_min >> 16) >= win->base + win->nvblocks)
+			continue;
+		old = MemoryContextSwitchTo(cx);
+		sift_f2_pin_granule_tids(rel, pin, g, tids);
+		MemoryContextSwitchTo(old);
+		MemoryContextReset(cx);
+		for (uint16 r = 0; r < gd->nrows; r++)
+			if ((tids[r] >> 16) >= win->base && (tids[r] >> 16) < win->base + win->nvblocks)
+				win->counts[(tids[r] >> 16) - win->base]++;
 	}
-	PG_FINALLY();
-	{
-		sift_f2_pin_release(pin);
-	}
-	PG_END_TRY();
+	sift_f2_pin_unhold(pin);
 	MemoryContextDelete(cx);
 }
 
@@ -607,44 +600,37 @@ vm_orphan_reaped(ItemPointer itemptr, void *state)
 static void
 mark_live_part(Relation rel, SiftF2Store *store, const Span *s, const VmPartial *entries, uint32 n, uint64 *live, uint64 *tids)
 {
-	SiftF2PartPin *pin = sift_f2_pin_open(rel, store, s->part, s->part_id);
+	SiftF2PartPin *pin = sift_f2_pin_hold(sift_f2_pin_open(rel, store, s->part, s->part_id));
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift vm live");
 	uint64		lo = entries[0].vblock,
 				hi = entries[n - 1].vblock;
 
-	PG_TRY();
+	for (uint32 g = 0; g < pin->part->hdr.ngranules; g++)
 	{
-		for (uint32 g = 0; g < pin->part->hdr.ngranules; g++)
+		const SiftGranuleDesc *gd = &pin->gdir[g];
+		MemoryContext old;
+
+		sift_vacuum_delay_point();
+		if ((gd->tid_max >> 16) < lo || (gd->tid_min >> 16) > hi)
+			continue;
+		old = MemoryContextSwitchTo(cx);
+		sift_f2_pin_granule_tids(rel, pin, g, tids);
+		MemoryContextSwitchTo(old);
+		MemoryContextReset(cx);
+		for (uint16 r = 0; r < gd->nrows; r++)
 		{
-			const SiftGranuleDesc *gd = &pin->gdir[g];
-			MemoryContext old;
+			BlockNumber blk = (BlockNumber) (tids[r] >> 16);
+			OffsetNumber off = (OffsetNumber) (tids[r] & 0xFFFF);
+			int32		idx;
 
-			sift_vacuum_delay_point();
-			if ((gd->tid_max >> 16) < lo || (gd->tid_min >> 16) > hi)
+			if (blk < lo || blk > hi || off < 1 || off > SIFT_TBL_ROWS_PER_VBLOCK)
 				continue;
-			old = MemoryContextSwitchTo(cx);
-			sift_f2_pin_granule_tids(rel, pin, g, tids);
-			MemoryContextSwitchTo(old);
-			MemoryContextReset(cx);
-			for (uint16 r = 0; r < gd->nrows; r++)
-			{
-				BlockNumber blk = (BlockNumber) (tids[r] >> 16);
-				OffsetNumber off = (OffsetNumber) (tids[r] & 0xFFFF);
-				int32		idx;
-
-				if (blk < lo || blk > hi || off < 1 || off > SIFT_TBL_ROWS_PER_VBLOCK)
-					continue;
-				idx = swept_find(entries, n, blk);
-				if (idx >= 0)
-					live[(uint64) idx * SIFT_TBL_OFFMASK_WORDS + off / 64] |= UINT64CONST(1) << (off % 64);
-			}
+			idx = swept_find(entries, n, blk);
+			if (idx >= 0)
+				live[(uint64) idx * SIFT_TBL_OFFMASK_WORDS + off / 64] |= UINT64CONST(1) << (off % 64);
 		}
 	}
-	PG_FINALLY();
-	{
-		sift_f2_pin_release(pin);
-	}
-	PG_END_TRY();
+	sift_f2_pin_unhold(pin);
 	MemoryContextDelete(cx);
 }
 

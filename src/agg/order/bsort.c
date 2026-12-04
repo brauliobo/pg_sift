@@ -666,6 +666,29 @@ sift_bsort_put_raw(SiftBlockSort *s, uint64 k0, const void *data, uint32 len)
 	bsort_append_row(s, k0, len & BSORT_LEN_MASK, data);
 }
 
+int
+sift_bsort_bytes_cmp(const uint8 *a, uint32 alen, uint64 ak0, const uint8 *b, uint32 blen, uint64 bk0, void *arg)
+{
+	const uint32 m = Min(alen, blen);
+	int			c;
+
+	(void) arg;
+	if (ak0 != bk0)
+		return ak0 < bk0 ? -1 : 1;
+	c = m > 8 ? memcmp(a + 8, b + 8, m - 8) : 0;
+	return c != 0 ? c : (alen > blen) - (alen < blen);
+}
+
+void
+sift_bsort_put_bytes(SiftBlockSort *s, const void *data, uint32 len)
+{
+	uint64		k0 = 0;
+
+	for (uint32 i = 0; i < Min(len, 8); i++)
+		k0 |= (uint64) ((const uint8 *) data)[i] << (56 - 8 * i);
+	sift_bsort_put_raw(s, k0, data, len);
+}
+
 void
 sift_bsort_put_slot(SiftBlockSort *s, TupleTableSlot *slot)
 {

@@ -183,6 +183,13 @@ typedef struct SiftStarDim
 	uint32	   *dlen[SIFT_STAR_MAX_PAY];	/* the length of each string of an SSC_STR column */
 } SiftStarDim;
 
+/* the bytes of the bitmap of the rows of a dimension a fact row matched (SiftStarDim.matched) */
+static inline Size
+sift_star_matched_bytes(const SiftStarDim *d)
+{
+	return ((Size) d->nrows + 63) / 64 * sizeof(uint64);
+}
+
 /* row i (0-based) of a table of the hash form has a NULL key, which no fact row matches (the dense form has no NULL key) */
 static inline bool
 sift_star_row_null_key(const SiftStarDim *d, uint32 i)

@@ -8,7 +8,6 @@
 #include "postgres.h"
 
 #include "miscadmin.h"
-#include "storage/barrier.h"
 #include "storage/buffile.h"
 #include "storage/sharedfileset.h"
 #include "utils/dsa.h"
@@ -395,12 +394,21 @@ sift_f2_scope_fuse_par_leader(SiftF2ScopeFuse *fz, SharedFileSet *sfs, dsa_area 
 	fz->dsa = dsa;
 	if (h->nparticipants < 2 || h->nscopes <= 0)
 		return;
-	BarrierArriveAndWait(&h->phase3_barrier, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
-	SIFT_F2_GATE(SIFT_F2_GATE_SCOPE);
-	par_plan_scopes(fz, sfs, dsa, ranges, range_out, nranges, concurrent);
-	BarrierArriveAndWait(&h->phase3_barrier, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
-	par_run_scopes(h, sfs, dsa);
-	BarrierArriveAndWait(&h->phase3_barrier, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
+	PG_TRY();
+	{
+		sift_par_barrier_await(&h->phase3, h->nparticipants, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
+		BarrierArriveAndWait(&h->phase3.barrier, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
+		SIFT_F2_GATE(SIFT_F2_GATE_SCOPE);
+		par_plan_scopes(fz, sfs, dsa, ranges, range_out, nranges, concurrent);
+		BarrierArriveAndWait(&h->phase3.barrier, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
+		par_run_scopes(h, sfs, dsa);
+		BarrierArriveAndWait(&h->phase3.barrier, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
+	}
+	PG_FINALLY();
+	{
+		sift_par_barrier_leave(&h->phase3);
+	}
+	PG_END_TRY();
 }
 
 void
@@ -410,10 +418,19 @@ sift_f2_scope_fuse_par_worker(void *fuse_shm, SharedFileSet *sfs, dsa_area *dsa)
 
 	if (h->nparticipants < 2 || h->nscopes <= 0)
 		return;
-	BarrierArriveAndWait(&h->phase3_barrier, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
-	BarrierArriveAndWait(&h->phase3_barrier, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
-	par_run_scopes(h, sfs, dsa);
-	BarrierArriveAndWait(&h->phase3_barrier, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
+	sift_par_barrier_join(&h->phase3);
+	PG_TRY();
+	{
+		BarrierArriveAndWait(&h->phase3.barrier, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
+		BarrierArriveAndWait(&h->phase3.barrier, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
+		par_run_scopes(h, sfs, dsa);
+		BarrierArriveAndWait(&h->phase3.barrier, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
+	}
+	PG_FINALLY();
+	{
+		sift_par_barrier_leave(&h->phase3);
+	}
+	PG_END_TRY();
 }
 
 void

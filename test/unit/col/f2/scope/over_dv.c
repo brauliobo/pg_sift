@@ -1,7 +1,8 @@
 /*
  * test/unit/col/f2/scope/over_dv.c - the rows a summary names that the snapshot does not see, read for the span asked (col/f2/scope/over_dv.c). A
  * query for the rows whose leaf is NULL takes out of the summary the rows of every part whose leaf holds a value: a read for a wider span reads the
- * parts the narrower one left out (a window of May prepared, sift_f2_scope_prepare_exclusions, then June asked), and a span that starts empty widens to the one asked, not back to the epoch of the summary months.
+ * parts the narrower one left out (a window of May prepared, sift_f2_scope_prepare_exclusions, then June asked), and a span that starts empty widens to the one asked, not back to the epoch of the summary months. The page the gone rows decode through
+ * is theirs: each part keeps the page of its outer reader, so a widening that resets the gone rows frees nothing a part still points to.
  */
 #define SIFT_S49_STANDALONE 1
 
@@ -21,10 +22,25 @@ static SiftGranuleDesc gdir[NPART];
 static SiftZone zones[NPART];
 static uint16 gone_rows_at[NGONE] = {1, 3, 5, 7};
 static int64 row_time[NROWS];
-static SiftPart part;
+sigjmp_buf *PG_exception_stack;
+ErrorContextCallback *error_context_stack;
+static SiftPart part[NPART];
+static SiftPartReadPage outer_page;
 static int64 kept_time[NPART * NGONE];
 static int	nkept;
 static int	decoded[NPART];
+
+bool
+sift_f2s_mem_transient(const SiftF2Mem *mem)
+{
+	return false;
+}
+
+TransactionId
+GetTopTransactionIdIfAny(void)
+{
+	return InvalidTransactionId;
+}
 
 void
 sift_f2s_read_mask(SiftF2ScopeParts *p, const SiftScopeMeta *m, const int64 *keys, uint32 nkeys, const int64 *changed, uint32 nchanged,
@@ -90,18 +106,13 @@ sift_f2s_dv_delta_cube(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span,
 	return false;
 }
 
-SiftPart *
-sift_f2s_slot_part(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
-{
-	return &part;
-}
-
 void
 sift_f2s_decode_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, uint32 nat, bool member_only, SiftScopeRows *r)
 {
 	const int	i = (int) (s - p->s);
 
 	decoded[i]++;
+	SIFT_CHECKF(s->part->read_page != NULL && s->part->read_page != &outer_page, "the gone rows decode through a page of their own");
 	for (int j = 0; j < NROWS; j++)
 		row_time[j] = sift_scope_month_start(part_month[i]) + j;
 	r->n = nat;
@@ -151,8 +162,11 @@ parts(SiftScopeSpan gone_span)
 	p->s = palloc0(NPART * sizeof(SiftF2ScopeSlot));
 	p->n = NPART;
 	for (int i = 0; i < NPART; i++)
-		p->s[i] = (SiftF2ScopeSlot) {.part_gen = i + 1,.base = i,.ng = 1};
-	p->meta = (const SiftScopeMeta *) &part;
+	{
+		part[i].read_page = &outer_page;
+		p->s[i] = (SiftF2ScopeSlot) {.part_gen = i + 1,.base = i,.ng = 1,.part = &part[i]};
+	}
+	p->meta = (const SiftScopeMeta *) &outer_page;
 	p->excl_leaf = 0;
 	p->need_summary_excl = true;
 	p->any_dirty = true;
@@ -186,5 +200,19 @@ main(void)
 	SIFT_CHECKF(sift_f2s_gone_span_cube(p, 1, (SiftScopeSpan) {0}, &out) == SIFT_GONE_NONE, "an empty span takes out nothing");
 	SIFT_CHECKF(sift_f2s_gone_cube(p, 1, part_month[1], &out) == SIFT_GONE_ROWS, "June, after an empty span, takes out the rows of its part");
 	SIFT_CHECKF(decoded[0] == 0 && decoded[1] == 1, "an empty span widened to June decodes June only (%d, %d)", decoded[0], decoded[1]);
+	{
+		SiftF2ScopeCfg sc = {0};
+		SnapshotData mvcc = {.snapshot_type = SNAPSHOT_MVCC},
+					any = {.snapshot_type = SNAPSHOT_ANY};
+
+		p->sc = &sc;
+		p->pair_gen = 1;
+		p->snap = &mvcc;
+		SIFT_CHECKF(gone_cacheable(p), "the gone rows of an MVCC snapshot are cached");
+		p->snap = &any;
+		SIFT_CHECKF(!gone_cacheable(p), "the gone rows of SnapshotAny are cached, evicting those of an MVCC snapshot");
+	}
+	for (int i = 0; i < NPART; i++)
+		SIFT_CHECKF(part[i].read_page == &outer_page, "part %d keeps the page of its outer reader, not one freed with the gone rows", i);
 	return sift_check_summary();
 }

@@ -1,7 +1,8 @@
 -- Edges of the vectorized expressions, the streaming aggregate and the JSONB members of an unnest, each compared with the normal plan (sift.enable_agg = off), errors included:
 -- the FILTER programs of a Sift Streaming Aggregate outlive the call that compiled them; count, min and max of float8 values whose sum overflows do not raise, sum and avg do;
 -- date_trunc in a zone named by a fixed-offset abbreviation (CET is +01:00 all year); a LIKE whose pattern is a NULL parameter still evaluates its text; a date cast to timestamptz
--- out of range in the session zone; date_bin strides whose microseconds overflow; integer and boolean casts of declared JSONB paths read beside an unnest.
+-- out of range in the session zone; date_bin strides whose microseconds overflow, or whose origin past them would; integer and boolean casts of declared JSONB paths read beside an unnest;
+-- constants of a two-level FILTER a double cannot hold, or holds only as an infinity; the ->> text of the members of a float8 map whose values are of every JSON type; members of an element whose cast raises.
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET sift.agg_force = on;
@@ -136,12 +137,32 @@ SET TIME ZONE 'UTC';
 -- date_bin strides whose microseconds overflow raise as in PostgreSQL
 SELECT q, (check_q(q)).* FROM (VALUES
 	($$SELECT date_bin('214000000 days', ts, timestamptz '2000-01-01'), count(*) FROM tzc GROUP BY 1$$),
-	($$SELECT date_bin('106751991 days 20 hours', ts, timestamptz '2000-01-01'), count(*) FROM tzc GROUP BY 1$$)
+	($$SELECT date_bin('106751991 days 20 hours', ts, timestamptz '2000-01-01'), count(*) FROM tzc GROUP BY 1$$),
+	($$SELECT date_bin('106751991 days', ts, timestamptz '2000-01-02'), count(*) FROM tzc GROUP BY 1$$),
+	($$SELECT date_bin('106751991 days', ts, timestamptz '1999-12-31'), count(*) FROM tzc GROUP BY 1$$)
 ) v(q);
-                                                   q                                                    |      node      | same |             got              
---------------------------------------------------------------------------------------------------------+----------------+------+------------------------------
+                                                   q                                                    |      node      | same |                  got                  
+--------------------------------------------------------------------------------------------------------+----------------+------+---------------------------------------
  SELECT date_bin('214000000 days', ts, timestamptz '2000-01-01'), count(*) FROM tzc GROUP BY 1          | Sift Aggregate | t    | error: interval out of range
  SELECT date_bin('106751991 days 20 hours', ts, timestamptz '2000-01-01'), count(*) FROM tzc GROUP BY 1 | Sift Aggregate | t    | error: interval out of range
+ SELECT date_bin('106751991 days', ts, timestamptz '2000-01-02'), count(*) FROM tzc GROUP BY 1          | Sift Aggregate | t    | ("Sun Jan 02 00:00:00 2000 UTC",1502)
+ SELECT date_bin('106751991 days', ts, timestamptz '1999-12-31'), count(*) FROM tzc GROUP BY 1          | Sift Aggregate | t    | ("Fri Dec 31 00:00:00 1999 UTC",1502)
+(4 rows)
+
+-- the step of such a bin, from an origin after the epoch as from one before it: a day
+CREATE FUNCTION group_key(q text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE l text;
+BEGIN
+	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
+		IF l ~ 'Group Key:' THEN RETURN substring(l from '(\(per [a-z]+\))$'); END IF;
+	END LOOP;
+	RETURN NULL;
+END $$;
+SELECT o, group_key(format($$SELECT date_bin('106751991 days', ts, timestamptz %L), count(*) FROM tzc GROUP BY 1$$, o)) AS step FROM unnest(ARRAY['2000-01-02', '1999-12-31']) o;
+     o      |   step    
+------------+-----------
+ 2000-01-02 | (per day)
+ 1999-12-31 | (per day)
 (2 rows)
 
 -- integer and boolean casts of declared paths beside an unnest: their leaves hold integers
@@ -150,17 +171,105 @@ INSERT INTO ju SELECT i, jsonb_build_object('n', i % 9, 'big', (i % 4) * 3000000
 INSERT INTO ju VALUES (1000, '{"n": "x", "flag": null}', ARRAY['t0']), (1001, '{"n": null, "flag": null}', ARRAY['t1']), (1002, NULL, ARRAY['t2']);
 CREATE INDEX ju_col ON ju USING sift_col (id, doc, tags) WITH (paths = 'doc.n int4, doc.big int8, doc.flag bool, doc.b bool');
 VACUUM ANALYZE ju;
-SELECT q, (check_q(q)).* FROM (VALUES
+-- before PostgreSQL 18 the casts stay on the normal plan, and the cast of a JSON null to bool raises: its answer is the one line that differs between majors
+SELECT q, node = CASE WHEN current_setting('server_version_num')::int >= 180000 THEN 'Sift Aggregate' ELSE 'none' END AS planned, same, CASE WHEN q ~ '::bool' THEN '-' ELSE got END AS got
+FROM (VALUES
 	($$SELECT tag, sum((doc->'n')::int4), sum((doc->'big')::int8) FROM ju, LATERAL unnest(ju.tags) AS tag WHERE id < 1000 GROUP BY tag$$),
 	($$SELECT tag, sum((doc->'n')::int4) FROM ju, LATERAL unnest(ju.tags) AS tag GROUP BY tag$$),
 	($$SELECT tag, count(*) FROM ju, LATERAL unnest(ju.tags) AS tag WHERE (doc->'flag')::bool GROUP BY tag$$)
-) v(q);
-                                                                q                                                                |      node      | same |                                              got                                               
----------------------------------------------------------------------------------------------------------------------------------+----------------+------+------------------------------------------------------------------------------------------------
- SELECT tag, sum((doc->'n')::int4), sum((doc->'big')::int8) FROM ju, LATERAL unnest(ju.tags) AS tag WHERE id < 1000 GROUP BY tag | Sift Aggregate | t    | (t0,300,450000000000) | (t1,397,450000000000) | (t2,497,450000000000) | (u,1194,1350000000000)
- SELECT tag, sum((doc->'n')::int4) FROM ju, LATERAL unnest(ju.tags) AS tag GROUP BY tag                                          | Sift Aggregate | t    | error: cannot cast jsonb string to type integer
- SELECT tag, count(*) FROM ju, LATERAL unnest(ju.tags) AS tag WHERE (doc->'flag')::bool GROUP BY tag                             | Sift Aggregate | t    | (t0,100) | (u,100)
+) v(q), LATERAL check_q(q);
+                                                                q                                                                | planned | same |                                              got                                               
+---------------------------------------------------------------------------------------------------------------------------------+---------+------+------------------------------------------------------------------------------------------------
+ SELECT tag, sum((doc->'n')::int4), sum((doc->'big')::int8) FROM ju, LATERAL unnest(ju.tags) AS tag WHERE id < 1000 GROUP BY tag | t       | t    | (t0,300,450000000000) | (t1,397,450000000000) | (t2,497,450000000000) | (u,1194,1350000000000)
+ SELECT tag, sum((doc->'n')::int4) FROM ju, LATERAL unnest(ju.tags) AS tag GROUP BY tag                                          | t       | t    | error: cannot cast jsonb string to type integer
+ SELECT tag, count(*) FROM ju, LATERAL unnest(ju.tags) AS tag WHERE (doc->'flag')::bool GROUP BY tag                             | t       | t    | -
 (3 rows)
 
-DROP TABLE st, tzc, ju;
-DROP FUNCTION answer(text), node_of(text), check_q(text), deep(int);
+-- a FILTER of a two-level aggregate over the elements: a numeric constant out of the range of a double, or one it cannot hold exactly, an int8 past 2^53, NaN and the infinities
+CREATE TABLE fl (id int PRIMARY KEY, items jsonb) WITH (autovacuum_enabled = false);
+INSERT INTO fl SELECT i, jsonb_build_array(jsonb_build_object('kind', 'k' || (i % 3), 'n', i % 10), jsonb_build_object('kind', 'k' || ((i + 1) % 3), 'n', CASE WHEN i % 500 = 0 THEN 9007199254740993 ELSE (i + 2) % 10 END))
+	FROM generate_series(1, 3000) i;
+CREATE INDEX fl_col ON fl USING sift_col (id, items) WITH (paths = 'items[]{kind text, n int8}');
+VACUUM ANALYZE fl;
+SET sift.agg_force = off;
+SET seq_page_cost = 10000;
+SET random_page_cost = 10000;
+SELECT c, (check_q(format($$SELECT kind, count(*) FILTER (WHERE fs >= %s), count(*) FILTER (WHERE fm >= %s) FROM (SELECT f.id, it.kind, sum(it.n) AS fs, min(it.n) AS fm
+	FROM fl f, jsonb_to_recordset(f.items) it(kind text, n int8) GROUP BY f.id, it.kind) s GROUP BY kind$$, c, c))).*
+FROM unnest(ARRAY['3.00000000000000000001', '1e400', '1e-400', '-1e400', '9007199254740993', $$'NaN'::numeric$$, $$'Infinity'::numeric$$, $$'-Infinity'::numeric$$]) c;
+           c            |           node           | same |                       got                        
+------------------------+--------------------------+------+--------------------------------------------------
+ 3.00000000000000000001 | Sift Two-Level Aggregate | t    | (k0,1202,1202) | (k1,1202,1202) | (k2,1202,1202)
+ 1e400                  | Sift Two-Level Aggregate | t    | (k0,0,0) | (k1,0,0) | (k2,0,0)
+ 1e-400                 | Sift Two-Level Aggregate | t    | (k0,1800,1800) | (k1,1800,1800) | (k2,1800,1800)
+ -1e400                 | Sift Two-Level Aggregate | t    | (k0,2000,2000) | (k1,2000,2000) | (k2,2000,2000)
+ 9007199254740993       | Sift Two-Level Aggregate | t    | (k0,2,2) | (k1,2,2) | (k2,2,2)
+ 'NaN'::numeric         | Sift Two-Level Aggregate | t    | (k0,0,0) | (k1,0,0) | (k2,0,0)
+ 'Infinity'::numeric    | Sift Two-Level Aggregate | t    | (k0,0,0) | (k1,0,0) | (k2,0,0)
+ '-Infinity'::numeric   | Sift Two-Level Aggregate | t    | (k0,2000,2000) | (k1,2000,2000) | (k2,2000,2000)
+(8 rows)
+
+RESET seq_page_cost;
+RESET random_page_cost;
+SET sift.agg_force = on;
+-- the ->> text of a member of a float8 map: the values the leaf holds and those it does not (an integer, a boolean, a numeric, a string, a JSON null, an object, a key some rows lack)
+CREATE TABLE jt (id int, m jsonb) WITH (autovacuum_enabled = false);
+INSERT INTO jt SELECT i, jsonb_build_object('i', i % 4, 'b', i % 2 = 0, 'x', (i % 3) + 0.25, 's', 's' || (i % 3), 'z', NULL::int, 'o', jsonb_build_object('a', i % 2))
+	|| CASE WHEN i % 5 = 0 THEN '{}'::jsonb ELSE '{"q": 1}' END FROM generate_series(1, 3000) i;
+CREATE INDEX jt_col ON jt USING sift_col (id, m) WITH (paths = 'm.* float8');
+VACUUM ANALYZE jt;
+SELECT k, (check_q(format($$SELECT m->>%L, count(*) FROM jt GROUP BY 1$$, k))).* FROM unnest(ARRAY['i', 'b', 'x', 's', 'z', 'o', 'q', 'nope']) k;
+  k   |      node      | same |                    got                    
+------+----------------+------+-------------------------------------------
+ i    | Sift Aggregate | t    | (0,750) | (1,750) | (2,750) | (3,750)
+ b    | Sift Aggregate | t    | (false,1500) | (true,1500)
+ x    | Sift Aggregate | t    | (0.25,1000) | (1.25,1000) | (2.25,1000)
+ s    | Sift Aggregate | t    | (s0,1000) | (s1,1000) | (s2,1000)
+ z    | Sift Aggregate | t    | (,3000)
+ o    | Sift Aggregate | t    | ("{""a"": 0}",1500) | ("{""a"": 1}",1500)
+ q    | Sift Aggregate | t    | (,600) | (1,2400)
+ nope | Sift Aggregate | t    | (,3000)
+(8 rows)
+
+-- a member of an element whose cast raises ("x" as an integer): the statement raises only where PostgreSQL evaluates the cast, an aggregate that reads no member of the element
+-- does not raise it, a lookup join of groups that share entities (each pair weighted by its groups) keeps the elements apart, and the error the statement raises reaches the client
+CREATE TABLE eg (entity_id int NOT NULL, group_id int NOT NULL, deleted_at timestamptz) WITH (autovacuum_enabled = false);
+CREATE UNIQUE INDEX eg_live ON eg (entity_id, group_id) WHERE deleted_at IS NULL;
+INSERT INTO eg SELECT e, 1, NULL FROM generate_series(1, 20) e;
+INSERT INTO eg SELECT e, 2, NULL FROM generate_series(11, 32) e;
+INSERT INTO eg SELECT e, 4 + (e - 41) / 20, NULL FROM generate_series(33, 180) e;
+CREATE TABLE fx (id int PRIMARY KEY, entity_id int NOT NULL, items jsonb) WITH (autovacuum_enabled = false);
+INSERT INTO fx SELECT i, 1 + i % 180, jsonb_build_array(jsonb_build_object('kind', 'a', 'q', i % 7),
+	jsonb_build_object('kind', 'b', 'q', CASE WHEN i % 50 = 0 THEN to_jsonb('x'::text) ELSE to_jsonb(i % 5) END)) FROM generate_series(1, 12000) i;
+CREATE INDEX fx_col ON fx USING sift_col (id, entity_id, items) WITH (paths = 'items[]{kind text, q int4}');
+VACUUM ANALYZE fx;
+ANALYZE eg;
+SET seq_page_cost = 1000;
+SET random_page_cost = 1000;
+SELECT q, (check_q(q)).* FROM (VALUES
+	($$SELECT count(*), count(*) FILTER (WHERE e->>'kind' = 'b'), sum((e->>'q')::int) FILTER (WHERE e->>'kind' = 'a') FROM fx f CROSS JOIN LATERAL jsonb_array_elements(f.items) e$$),
+	($$SELECT count(*), sum((e->>'q')::int) FILTER (WHERE e->>'kind' = 'a') FROM fx f JOIN eg g ON g.entity_id = f.entity_id CROSS JOIN LATERAL jsonb_array_elements(f.items) e
+		WHERE g.group_id IN (1, 2) AND g.deleted_at IS NULL$$),
+	($$SELECT count(*), sum((e->>'q')::int) FILTER (WHERE e->>'kind' = 'b') FROM fx f JOIN eg g ON g.entity_id = f.entity_id CROSS JOIN LATERAL jsonb_array_elements(f.items) e
+		WHERE g.group_id IN (1, 2) AND g.deleted_at IS NULL$$)
+) v(q);
+                                                                                      q                                                                                      |      node      | same |                        got                        
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------+----------------+------+---------------------------------------------------
+ SELECT count(*), count(*) FILTER (WHERE e->>'kind' = 'b'), sum((e->>'q')::int) FILTER (WHERE e->>'kind' = 'a') FROM fx f CROSS JOIN LATERAL jsonb_array_elements(f.items) e | Sift Aggregate | t    | (24000,12000,35997)
+ SELECT count(*), sum((e->>'q')::int) FILTER (WHERE e->>'kind' = 'a') FROM fx f JOIN eg g ON g.entity_id = f.entity_id CROSS JOIN LATERAL jsonb_array_elements(f.items) e   +| Sift Aggregate | t    | (5626,8444)
+                 WHERE g.group_id IN (1, 2) AND g.deleted_at IS NULL                                                                                                         |                |      | 
+ SELECT count(*), sum((e->>'q')::int) FILTER (WHERE e->>'kind' = 'b') FROM fx f JOIN eg g ON g.entity_id = f.entity_id CROSS JOIN LATERAL jsonb_array_elements(f.items) e   +| Sift Aggregate | t    | error: invalid input syntax for type integer: "x"
+                 WHERE g.group_id IN (1, 2) AND g.deleted_at IS NULL                                                                                                         |                |      | 
+(3 rows)
+
+\set VERBOSITY terse
+SELECT count(*), sum((e->>'q')::int) FILTER (WHERE e->>'kind' = 'b') FROM fx f JOIN eg g ON g.entity_id = f.entity_id CROSS JOIN LATERAL jsonb_array_elements(f.items) e
+	WHERE g.group_id IN (1, 2) AND g.deleted_at IS NULL;
+ERROR:  invalid input syntax for type integer: "x"
+SELECT count(*) FILTER (WHERE e->>'kind' = 'b'), sum((e->>'q')::int) FROM fx f CROSS JOIN LATERAL jsonb_array_elements(f.items) e;
+ERROR:  invalid input syntax for type integer: "x"
+\set VERBOSITY default
+RESET seq_page_cost;
+RESET random_page_cost;
+DROP TABLE st, tzc, ju, fl, jt, fx, eg;
+DROP FUNCTION answer(text), node_of(text), check_q(text), deep(int), group_key(text);

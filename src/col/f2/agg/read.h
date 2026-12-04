@@ -40,6 +40,7 @@ typedef struct F2AggCtx
 	Buffer		vmbuf;
 	BlockNumber vm_blk;
 	bool		vm_visible;
+	bool		vm_untrusted;	/* a part was opened whose deletion vector can take delta tails, which change it without a new manifest: the map is not trusted */
 	uint64		dirty_rows;
 	SiftXidCache xc;			/* the snapshot, for the column deltas of the partitions */
 } F2AggCtx;

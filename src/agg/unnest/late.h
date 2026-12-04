@@ -15,7 +15,7 @@
 #include "agg/unnest/jsonb.h"
 #include "agg/unnest/test.h"
 
-/* The items of the statement p plans (NIL: no column of the element is computed late) */
+/* The items of the statement p plans, (filter, args) of each key and aggregate that reads the element, (true) of one that reads what a pair does not hold (NIL: no column of the element is computed late) */
 extern List *sift_agg_late_probe_plan(const AggPlan *p);
 /* The quals of the element of p as the statement has them, over the member (SiftAggExt.late_where) */
 extern List *sift_agg_late_where_plan(const AggPlan *p);

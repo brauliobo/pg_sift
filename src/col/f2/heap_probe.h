@@ -6,6 +6,8 @@
 
 #include "postgres.h"
 
+#include "access/htup_details.h"
+#include "storage/bufpage.h"
 #include "utils/rel.h"
 
 #include "col/f2/del/pend.h"
@@ -48,6 +50,21 @@ typedef struct SiftHeapProbe
 	uint64		vm_overflow_skips;
 #endif
 } SiftHeapProbe;
+
+/*
+ * The versions of a HOT chain from its root (an index entry's address) on a page the caller holds locked, first to last: a redirect is followed, and the chain ends at a version that no HOT
+ * update followed or whose inserter is not the deleter of the one before (its slot was reused). off: the offset of the version last returned.
+ */
+typedef struct SiftHotWalk
+{
+	Page		page;
+	OffsetNumber off;
+	OffsetNumber next;
+	TransactionId prior;
+} SiftHotWalk;
+
+extern void sift_hot_walk_begin(SiftHotWalk *w, Page page, OffsetNumber root);
+extern HeapTupleHeader sift_hot_walk_next(SiftHotWalk *w);
 
 extern void sift_heap_probe_begin(SiftHeapProbe *pr, Relation heap);
 extern void sift_heap_probe_end(SiftHeapProbe *pr);

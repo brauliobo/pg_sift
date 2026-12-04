@@ -97,7 +97,9 @@ bin_step(const FuncExpr *f)
 	org = DatumGetTimestamp(o->constvalue);
 	if (pg_mul_s64_overflow(iv->day, USECS_PER_DAY, &us) || pg_add_s64_overflow(us, iv->time, &us) || iv->month != 0 || us <= 0 || us % USECS_PER_SEC != 0 || TIMESTAMP_NOT_FINITE(org))
 		return 0;
-	org = ((org % us) + us) % us;
+	org %= us;
+	if (org < 0)
+		org += us;
 	if (org % USECS_PER_SEC != 0)
 		return 0;
 	while (org != 0)

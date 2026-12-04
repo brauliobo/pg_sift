@@ -457,7 +457,7 @@ dv_drop(SiftPartDesc *d)
 void
 sift_dv_settle_part(Relation rel, uint32 part_id, SiftPartDesc *d, FullTransactionId horizon, SiftExtent **release, int *nrelease, int *rel_cap)
 {
-	SiftF2PartPin *pin = sift_f2_pin_open_uncached(rel, sift_f2_store_open(rel), d, part_id);
+	SiftF2PartPin *pin = sift_f2_pin_hold(sift_f2_pin_open_uncached(rel, sift_f2_store_open(rel), d, part_id));
 	MemoryContext old = CurrentMemoryContext;
 	MemoryContext scx = AllocSetContextCreate(old, "sift dv settle", ALLOCSET_SMALL_SIZES);
 	FullTransactionId stripped = InvalidFullTransactionId;
@@ -484,9 +484,9 @@ sift_dv_settle_part(Relation rel, uint32 part_id, SiftPartDesc *d, FullTransacti
 	{
 		MemoryContextSwitchTo(old);
 		MemoryContextDelete(scx);
-		sift_f2_pin_release(pin);
 	}
 	PG_END_TRY();
+	sift_f2_pin_unhold(pin);
 }
 
 static char *
@@ -625,6 +625,18 @@ gran_unabort(SiftDvGran *g, SiftXidHorizonCache *hc)
 	g->ndead = k;
 	xmax_bounds(g, hc->next, &lo, &g->xid_max);
 	return true;
+}
+
+SiftDv *
+sift_dv_read_unaborted(Relation rel, const SiftPartDesc *desc, uint32 part_id, const uint16 *granule_rows)
+{
+	SiftDv	   *dv = sift_dv_read(rel, desc, part_id, granule_rows);
+	SiftXidHorizonCache hc;
+
+	sift_xid_horizon_init(&hc, InvalidFullTransactionId);
+	for (int i = 0; i < dv->ndirty; i++)
+		(void) gran_unabort(&dv->gran[i], &hc);
+	return dv;
 }
 
 void

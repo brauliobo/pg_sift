@@ -1,0 +1,13 @@
+Parsed test spec with 2 sessions
+
+starting permutation: hlock maintain hreindex hend
+step hlock: BEGIN; LOCK TABLE iso_ml IN SHARE UPDATE EXCLUSIVE MODE;
+step maintain: SELECT sift.col_maintain('iso_ml_col') IS NOT NULL AS maintained; <waiting ...>
+step hreindex: REINDEX INDEX iso_ml_col;
+step hend: COMMIT;
+step maintain: <... completed>
+maintained
+----------
+t         
+(1 row)
+

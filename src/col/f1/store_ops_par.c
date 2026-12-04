@@ -153,6 +153,7 @@ sb_zone(const SiftF1ReaderOps *rd, void *src, uint32 sb, int leaf, SiftUnitZone 
 		out->rows += z.nvals;
 		out->nnull += z.nnull;
 	}
+	out->vals = out->rows > out->nnull;
 }
 
 static bool

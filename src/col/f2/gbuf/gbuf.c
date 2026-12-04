@@ -317,10 +317,9 @@ pin_load_dv(Relation rel, SiftF2PartPin *pin, const SiftPartDesc *d)
 		dv = sift_dv_read_stream(rel, d, pin->part_id, rows, &len);
 		pfree(rows);
 		MemoryContextSwitchTo(old);
-		MemoryContextSetParent(cx, pin->cx);
+		sift_cache_adopt_in(cx, pin->cx);
 	}
-	if (pin->dv_cx != NULL)
-		MemoryContextDelete(pin->dv_cx);
+	sift_cache_delete_context(pin->dv_cx);
 	pin->dv_cx = cx;
 	pin->dv = dv;
 	pin->dv_gen = d->dv_gen;
@@ -404,7 +403,7 @@ pin_build(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32 part_i
 static SiftF2PartPin *
 pin_uncached(SiftF2PartPin *pin)
 {
-	MemoryContextSetParent(pin->cx, TopTransactionContext);
+	sift_cache_adopt_in(pin->cx, TopTransactionContext);
 	pin->uncached = true;
 	pin->refcnt = 1;
 	pin->lru_tick = sift_cache_tick();
@@ -462,7 +461,7 @@ sift_f2_pin_open(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32
 		e->idle_bytes = 0;
 		e->scan_touched = false;
 		pin->entry = e;
-		MemoryContextSetParent(pin->cx, pins.cx);
+		sift_cache_adopt_in(pin->cx, pins.cx);
 		rel_list_link(pins.by_rel, e->relid, e->relhash, &e->rel_node);
 		built = true;
 	}
@@ -495,7 +494,7 @@ sift_f2_pin_release(SiftF2PartPin *pin)
 		return;
 	if (pin->uncached)
 	{
-		MemoryContextDelete(pin->cx);
+		sift_cache_delete_context(pin->cx);
 		return;
 	}
 	if (pin->stale || sift_backend_cache_kb == 0)

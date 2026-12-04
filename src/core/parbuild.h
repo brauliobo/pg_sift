@@ -11,6 +11,8 @@
 #include "access/parallel.h"
 #include "executor/instrument.h"
 #include "nodes/execnodes.h"
+#include "storage/barrier.h"
+#include "storage/condition_variable.h"
 #include "utils/rel.h"
 
 typedef struct SiftParCommon
@@ -54,7 +56,8 @@ extern void sift_par_terminate(SiftParLeader *ldr);
 /* Stops the workers and waits until their processes are gone, the interrupts of the leader held: what they write to is the leader's alone after it */
 extern void sift_par_stop(SiftParLeader *ldr);
 
-/* Destroys the context and leaves parallel mode */
+/* Destroys the context and leaves parallel mode. An error out of a sleep on a condition variable of the segment (a cancel) leaves the sleep prepared: it is cancelled
+ * before the segment goes, or the abort that follows reads the condition variable from unmapped memory */
 extern void sift_par_end(SiftParLeader *ldr);
 
 /* A worker: the shared state and parts of the build, its relations and snapshot, opened and closed as the leader locked them */
@@ -74,5 +77,21 @@ typedef struct SiftParWorker
 
 extern void sift_par_worker_begin(SiftParWorker *w, shm_toc *toc);
 extern void sift_par_worker_end(SiftParWorker *w);
+
+/*
+ * The barrier of the phases of a build, in shared memory: a participant joins it before its first phase and leaves it when done or on an error, so one that
+ * stops early never holds the others; the first arrival waits for every participant to join (sift_par_barrier_await), so no phase ends without one.
+ */
+typedef struct SiftParBarrier
+{
+	Barrier		barrier;
+	pg_atomic_uint32 joined;
+	ConditionVariable joined_cv;
+} SiftParBarrier;
+
+extern void sift_par_barrier_init(SiftParBarrier *b);
+extern void sift_par_barrier_join(SiftParBarrier *b);
+extern void sift_par_barrier_await(SiftParBarrier *b, int nparticipants, uint32 wait_event);
+extern void sift_par_barrier_leave(SiftParBarrier *b);
 
 #endif							/* SIFT_PARBUILD_H */

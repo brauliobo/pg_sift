@@ -278,6 +278,7 @@ parts_sketch(Relation idx, Relation heap, int leaf, SiftKll *out)
 
 	seen.heard_xmin = sift_f2_deletes_heard(idx, seen.heap, seen.snap) ? sift_vis_snap_xmin(seen.snap) : InvalidFullTransactionId;
 	sift_agg_vis_init(&seen.vis, CurrentMemoryContext);
+	sift_agg_vis_fence(&seen.vis, idx, seen.snap, all.version);
 	sift_xid_cache_init(&xc, seen.snap);
 	index_rows(idx, &all, &rows, &dirty);
 	ok = !sift_stage_has_pending(idx) && sift_kll_dirty_ok(rows, dirty, SIFT_F2_KLL_DIRTY_PPM);

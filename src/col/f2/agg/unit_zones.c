@@ -7,6 +7,7 @@
 
 #include "col/am.h"
 #include "col/f2/agg/scan_int.h"
+#include "col/f2/gbuf/gbuf.h"
 #include "col/f2/l0/slab.h"
 #include "col/f2/part/pin_scan.h"
 #include "col/f2/col_delta/idx.h"
@@ -20,8 +21,9 @@ granule_zone(const SiftZone *z, uint32 rows, bool exc)
 	SiftUnitZone u = {.rows = rows,.nnull = z != NULL ? Min(z->nnull, rows) : 0};
 
 	u.exact = z != NULL && !exc && (sift_zone_has_int_range(z) || u.nnull == rows);
-	u.min = u.exact && u.nnull < rows ? z->min : 0;
-	u.max = u.exact && u.nnull < rows ? z->max : 0;
+	u.vals = u.exact && u.nnull < rows;
+	u.min = u.vals ? z->min : 0;
+	u.max = u.vals ? z->max : 0;
 	return u;
 }
 
@@ -73,7 +75,7 @@ patch_zones(Relation index, const SiftParPartRef *ref, const SiftF2PartPin *pin,
 static void
 part_zones(Relation index, const SiftParPartRef *ref, int leaf, Snapshot snap, SiftUnitZone *out)
 {
-	SiftF2PartPin *pin = sift_f2_scan_pin(index, &ref->desc, (uint32) ref->part_id);
+	SiftF2PartPin *pin = sift_f2_pin_hold(sift_f2_scan_pin(index, &ref->desc, (uint32) ref->part_id));
 	const SiftZone *z = pin->col_map != NULL ? NULL : sift_f2_pin_zones(index, pin, leaf);
 	int			nexc;
 	const SiftVariantExcSummary *exc = sift_f2_pin_exc(index, pin, &nexc);
@@ -86,7 +88,7 @@ part_zones(Relation index, const SiftParPartRef *ref, int leaf, Snapshot snap, S
 	}
 	if (z != NULL && (ref->entry_flags & SIFT_PARTENTRY_HAS_COL_DELTA))
 		patch_zones(index, ref, pin, leaf, snap, out);
-	sift_f2_pin_release(pin);
+	sift_f2_pin_unhold(pin);
 }
 
 bool

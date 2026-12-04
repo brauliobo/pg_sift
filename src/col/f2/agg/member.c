@@ -263,6 +263,8 @@ member_cell(AggScan *s, const AggCol *c, const ColView *views, int r, uint32 fir
 		}
 		return (Cell) {.kind = MC_INT,.i = equal};
 	}
+	if (m.kind == MC_INT && c->typid == TEXTOID)
+		return row_cell(s, c, tid);
 	if (m.kind == MC_FLOAT && c->cls != SAGG_C_F64 &&
 		(!c->jsonb_cast || sift_agg_json_float_int(c->typid, m.f, &ignored) == SAGG_JX_INEXACT))
 		return row_cell(s, c, tid);
@@ -306,6 +308,7 @@ put_cell(AggScan *s, AggCol *c, int i, const Cell *m)
 		res = sift_agg_json_exception_read(c->typid, c->jsonb_cast, m->pay, m->plen, s->batch_cx, &val);
 	if (m->kind == MC_TEXT)
 		((SiftStrView *) c->vec.data)[i] = m->str;
+	SIFT_INVARIANT(m->kind != MC_INT || c->cls != SAGG_C_TEXT, "an integer member of the aggregate scan is no text column");
 	if (m->kind == MC_INT)
 		((int64 *) c->vec.data)[i] = m->i;
 	if (m->kind == MC_TEXT || m->kind == MC_INT)

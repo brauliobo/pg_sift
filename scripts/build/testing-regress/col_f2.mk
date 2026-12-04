@@ -152,6 +152,7 @@ TESTING_REGRESS += col/f2/unique_parts_cache_thrash
 TESTING_REGRESS += col/f2/unique_slab_turnover
 TESTING_REGRESS += col/f2/unlogged_rename
 TESTING_REGRESS += col/f2/ux_progress
+TESTING_REGRESS += col/f2/vacuum_aborted_deleter
 TESTING_REGRESS += col/f2/vacuum_horizon
 TESTING_REGRESS += col/f2/wal_conflict_horizons
 TESTING_REGRESS += col/f2/wide_parts_scale

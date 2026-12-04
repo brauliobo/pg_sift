@@ -251,30 +251,23 @@ part_tag_put(void *arg, uint64 fp)
 static bool
 read_part(Relation index, Relation heap, uint64 partition_id, const SiftPartDesc *d, SiftUniqSlabKeyFn key_fp, void *arg, PartTags *tags)
 {
-	SiftF2PartPin *pin = sift_f2_scan_pin(index, d, (uint32) partition_id);
+	SiftF2PartPin *pin = sift_f2_pin_hold(sift_f2_scan_pin(index, d, (uint32) partition_id));
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift unique part keys");
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	bool		room = true;
 
-	PG_TRY();
+	for (uint32 g = 0; g < pin->part->hdr.ngranules && room; g++)
 	{
-		for (uint32 g = 0; g < pin->part->hdr.ngranules && room; g++)
-		{
-			const uint32 n = pin->gdir[g].nrows;
-			uint64	   *addr = sift_part_read_tids(index, pin->part, pin->gdir, g);
-			ItemPointerData *tids = palloc(Max(n, 1) * sizeof(ItemPointerData));
+		const uint32 n = pin->gdir[g].nrows;
+		uint64	   *addr = sift_part_read_tids(index, pin->part, pin->gdir, g);
+		ItemPointerData *tids = palloc(Max(n, 1) * sizeof(ItemPointerData));
 
-			for (uint32 i = 0; i < n; i++)
-				sift_f2_tid_set(&tids[i], addr[i]);
-			room = sift_uniq_fold_tids(heap, tids, n, key_fp, arg, part_tag_put, tags);
-			MemoryContextReset(cx);
-		}
+		for (uint32 i = 0; i < n; i++)
+			sift_f2_tid_set(&tids[i], addr[i]);
+		room = sift_uniq_fold_tids(heap, tids, n, key_fp, arg, part_tag_put, tags);
+		MemoryContextReset(cx);
 	}
-	PG_FINALLY();
-	{
-		sift_f2_pin_release(pin);
-	}
-	PG_END_TRY();
+	sift_f2_pin_unhold(pin);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
 	return room;

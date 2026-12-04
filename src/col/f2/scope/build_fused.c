@@ -354,7 +354,9 @@ sift_f2_scope_fuse_share(SiftF2ScopeFuse *fz, void *at, FileSet *fs)
 	pfree(fz->h);
 	fz->h = at;
 	fz->fs = fs;
-	BarrierInit(&fz->h->phase3_barrier, fz->h->nparticipants);
+	sift_par_barrier_init(&fz->h->phase3);
+	if (fz->h->nparticipants >= 2 && fz->h->nscopes > 0)
+		sift_par_barrier_join(&fz->h->phase3);
 	fz->h->phase3_ready = false;
 	fz->h->merge_nparts = 0;
 	fz->h->merge_parts_dp = InvalidDsaPointer;

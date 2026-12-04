@@ -4,7 +4,7 @@
  *
  * The metapage names a header page (jrnl_blk) that holds the lineage of the journal (the id of the file's journal: a rebuilt index has another), the first transaction id the records are
  * complete from (trim), the identities of the triggers that hear the table (witness) and the blocks of SIFT_KJ_SLOTS record pages. A record names a key (a CHG record: a version of the row of the
- * key was ended by the transaction) or counts rows (an ADD record: the transaction inserted that many into the table). A transaction appends its records starting at the page its id hashes to and
+ * key was ended by the transaction) or counts rows no key names (an ADD record: the transaction inserted that many into the table, or ended versions of a row whose key is NULL). A transaction appends its records starting at the page its id hashes to and
  * spills across the other SIFT_KJ_SLOTS pages when a page fills (up to SIFT_KJ_SLOTS * SIFT_KJ_CAP records), in one logged record of generic WAL per page, when it is about to commit and before
  * it reads the journal; a transaction that aborts leaves records that no reader counts and that are compacted in place before any live slot is evicted. Only when all SIFT_KJ_SLOTS pages are full
  * of live records is the oldest slot emptied and its trim raised so a stamp older than that falls back to the join.

@@ -25,6 +25,7 @@
 #include "agg/dictseen.h"
 #include "agg/ext.h"
 #include "agg/pipe.h"
+#include "agg/test_gucs.h"
 #include "col/f2/agg/preagg.h"
 #include "agg/scope/scope.h"
 #include "col/dictshm/dictshm.h"
@@ -360,7 +361,8 @@ setup_spec(AggScan *s, const int *first)
 
 	for (int i = 0; i < spec->nkeys; i++)
 		if (reads_fact(&spec->key[i]) && !sourceless(s, &spec->key[i]))
-			s->keyvec[i] = &col_for(s, first, spec->key[i], x == NULL && (!spec->rows || sift_agg_rows_code_key(spec, i)), spec->rows, 0)->vec;
+			s->keyvec[i] = &col_for(s, first, spec->key[i], x == NULL && (!spec->rows || sift_agg_rows_code_key(spec, i)),
+								   spec->rows || spec->key[i].typid == NUMERICOID, 0)->vec;
 	for (int v = 0; v < nvec; v++)
 		if (sift_agg_vec_col(spec, v) != NULL && reads_fact(sift_agg_vec_col(spec, v)) && !sourceless(s, sift_agg_vec_col(spec, v)))
 			s->argvec[v] = &col_for(s, first, *sift_agg_vec_col(spec, v), false, sift_agg_vec_takes_nan(spec, v), sift_agg_vec_fclause(spec, v))->vec;
@@ -476,10 +478,12 @@ sift_f2_agg_bin_keys(AggScan *s)
 }
 
 uint16
-sift_f2_agg_vet_slice(AggScan *s, const uint64 *live, const uint64 *tid, bool visible, int off, int n)
+sift_f2_agg_vet_slice(AggScan *s, const SiftPartDesc *part, const uint64 *live, const uint64 *tid, bool visible, int off, int n)
 {
 	SiftBatchSel *bs = &s->bs;
 	const int	words = (n + 63) / 64;
+
+	sift_agg_vis_part(&s->vis, part);
 
 	memset(bs->mask, 0, sizeof(bs->mask));
 	memcpy(bs->mask, live + off / 64, words * sizeof(uint64));
@@ -521,6 +525,7 @@ part_offer(void *arg, const SiftPartDesc *d, bool countable, bool *tids_unneeded
 {
 	AggScan	   *s = arg;
 
+	sift_agg_test_wait();
 	s->visible_part = sift_agg_vis_part_settled(&s->vet, d) || sift_agg_vis_part_all_visible(&s->vis, s->vet.heap, d) ? d : NULL;
 	if (s->visible_part == NULL || s->spec->tid_range || s->spec->cpu_rows != NULL)
 		return false;
@@ -631,7 +636,7 @@ sift_f2_agg_sink(void *arg, const SiftF2Batch *b)
 		const int	n = Min(SIFT_VEC_LEN, b->n - off);
 
 		s->stats->batches++;
-		if (sift_f2_agg_vet_slice(s, b->live, b->tid, visible, off, n) == 0)
+		if (sift_f2_agg_vet_slice(s, b->part, b->live, b->tid, visible, off, n) == 0)
 			continue;
 		sift_f2_agg_fold_slice(s, b->views, NULL, b->tid, b->part != NULL ? b->part->part_gen : 0, off, n);
 	}
@@ -770,7 +775,7 @@ agg_scan_shortcuts(const AggScan *s, int nkeys, bool chunked)
 	sc |= direct && plain && !chunked && s->group != NULL ? SC_CUBES : 0;
 	sc |= (sc & SC_CUBES) && !s->spec->tid_range ? SC_PREAGG : 0;
 	sc |= solo && s->pipe == NULL && (s->group != NULL) != (s->rows != NULL) ? SC_PAR : 0;
-	sc |= solo && s->rows == NULL && s->group != NULL ? SC_PIN : 0;
+	sc |= solo && s->rows == NULL && s->group != NULL && s->bq == NULL ? SC_PIN : 0;
 	sc |= plain && part_whole(s) && s->gate == NULL && s->group != NULL && s->nbins == 0 && s->nderived == 0 && s->ncols <= SC_DICT_COLS && group_dist_dict_only(s->group) ? SC_DICT : 0;
 	return sc;
 }
@@ -800,6 +805,8 @@ scan_run(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sna
 	s->rows_rel = heap; s->rows_snap = snap;
 	sift_agg_vis_ask_index(&s->vet, index);
 	sift_agg_vis_init(&s->vis, CurrentMemoryContext);
+	sift_agg_vis_fence(&s->vis, index, snap, sift_vis_f2_manifest_now(index));
+	sift_agg_vet_fence(&s->vet, sift_agg_vis_trusted, &s->vis);
 	if (s->router != NULL)
 		sift_agg_vis_set_sparse(&s->vis, s->router->mask.kept <= 256 || s->router->mask.kept * 8 <= s->router->mask.n);
 	if (s->shortcuts & SC_STAT)
@@ -864,13 +871,15 @@ sift_agg_scan_begin(const SiftAggSpec *spec, Relation heap, Relation index, Scan
 	sift_agg_vet_begin(&s->vet, heap, snap, stats);
 	s->rows_rel = heap;
 	s->rows_snap = snap;
+	sift_agg_vis_init(&s->vis, CurrentMemoryContext);
+	sift_agg_vis_fence(&s->vis, index, snap, sift_vis_f2_manifest_now(index));
+	sift_agg_vet_fence(&s->vet, sift_agg_vis_trusted, &s->vis);
 	s->scan = sift_index_beginscan(heap, index, snap, nkeys);
 	index_rescan(s->scan, keys, nkeys, NULL, 0);
 	sift_f2_scan_set_dict_leaves(s->scan, sift_f2_agg_dict_leaves(s));
 	sift_f2_scan_count_granules(s->scan, &s->grans);
 	zones = sift_f2_agg_zone_tests(spec, index, star, &nzones, stats);
 	sift_f2_scan_set_zones(s->scan, zones, nzones); sift_f2_agg_scan_set_ext(s->scan, spec, index);
-	sift_agg_vis_init(&s->vis, CurrentMemoryContext);
 	s->preagg = s->emit != NULL && !spec->tid_range && !sift_agg_spec_distinct(spec) ? sift_agg_preagg_begin(spec, NULL, sift_col_rel(index)->first, &s->vet, &s->vis, stats) : NULL;
 	if (s->preagg != NULL)
 		sift_f2_scan_set_gran_sink(s->scan, sift_agg_preagg_try_granule, s->preagg);

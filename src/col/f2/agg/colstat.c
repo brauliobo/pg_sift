@@ -8,6 +8,7 @@
 #include "catalog/pg_type_d.h"
 #include "port/pg_bitutils.h"
 #include "storage/bufmgr.h"
+#include "utils/snapmgr.h"
 
 #include "agg/group/int.h"
 #include "col/am.h"
@@ -21,6 +22,29 @@ void
 sift_agg_vis_init(AggVisMap *m, MemoryContext cx)
 {
 	*m = (AggVisMap) {.cx = cx,.vmbuf = InvalidBuffer};
+}
+
+void
+sift_agg_vis_fence(AggVisMap *m, Relation index, Snapshot snap, uint64 manifest_ver)
+{
+	m->fenced = true;
+	m->mvcc = IsMVCCSnapshot(snap);
+	sift_vis_f2_begin(&m->guard, index, manifest_ver);
+}
+
+void
+sift_agg_vis_part(AggVisMap *m, const SiftPartDesc *d)
+{
+	if (m->fenced && (d == NULL || m->guard.part_gen != d->part_gen))
+		sift_vis_f2_desc(&m->guard, d);
+}
+
+bool
+sift_agg_vis_trusted(void *arg)
+{
+	AggVisMap  *m = arg;
+
+	return !m->fenced || (m->mvcc && sift_vis_f2_current(&m->guard));
 }
 
 void
@@ -72,25 +96,29 @@ sift_agg_vis_part_settled(const SiftAggVet *v, const SiftPartDesc *d)
 	return d != NULL && sift_vis_part_inserts_settled(d, v->heard_xmin);
 }
 
-bool
-sift_agg_vis_range_all_visible(AggVisMap *m, Relation heap, uint64 tid_min, uint64 tid_max)
+static bool
+range_all_visible(AggVisMap *m, Relation heap, uint64 tid_min, uint64 tid_max, BlockNumber sparse_max)
 {
 	if (tid_max == 0 || tid_max < tid_min)
 		return false;
 	if (m->sparse)
-		return vis_range_lazy(m, heap, (BlockNumber) (tid_min >> 16), (BlockNumber) (tid_max >> 16), 4096);
+		return vis_range_lazy(m, heap, (BlockNumber) (tid_min >> 16), (BlockNumber) (tid_max >> 16), sparse_max);
 	vis_build(m, heap);
 	return !sift_vm_dirty_overlaps(&m->dirty, (BlockNumber) (tid_min >> 16), (BlockNumber) (tid_max >> 16));
 }
 
 bool
+sift_agg_vis_range_all_visible(AggVisMap *m, Relation heap, const SiftPartDesc *d, uint64 tid_min, uint64 tid_max)
+{
+	sift_agg_vis_part(m, d);
+	return range_all_visible(m, heap, tid_min, tid_max, 4096) && !m->guard.remapped && sift_agg_vis_trusted(m);
+}
+
+bool
 sift_agg_vis_part_all_visible(AggVisMap *m, Relation heap, const SiftPartDesc *d)
 {
-	if (d->tid_max == 0 || d->tid_max < d->tid_min)
-		return false;
-	if (m->sparse)
-		return vis_range_lazy(m, heap, (BlockNumber) (d->tid_min >> 16), (BlockNumber) (d->tid_max >> 16), 256);
-	return sift_agg_vis_range_all_visible(m, heap, d->tid_min, d->tid_max);
+	sift_agg_vis_part(m, d);
+	return range_all_visible(m, heap, d->tid_min, d->tid_max, 256) && !m->guard.remapped && sift_agg_vis_trusted(m);
 }
 
 void

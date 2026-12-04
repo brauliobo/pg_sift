@@ -22,6 +22,34 @@ RESET sift.test_dsm_fail;
 SELECT count(*) AS problems FROM sift.check('st', true);
 SELECT count(*) AS rows FROM st;
 
+-- A heap-reference append of a sift_col index that took its pages and failed: the same
+CREATE TABLE hr (id int, v int) WITH (autovacuum_enabled = false);
+CREATE INDEX hr_idx ON hr USING sift_col (id, v);
+INSERT INTO hr SELECT i, i FROM generate_series(1, 5000) i;
+SELECT sift.maintain('hr_idx') IS NOT NULL AS maintained;
+SELECT count(*) AS clean FROM sift.check('hr_idx', true);
+SET sift.test_dsm_fail = 'l0_href_append';
+BEGIN;
+DELETE FROM hr WHERE id < 4;
+INSERT INTO hr VALUES (1, 1), (2, 2);
+COMMIT;
+RESET sift.test_dsm_fail;
+SELECT count(*) AS problems FROM sift.check('hr_idx', true);
+SELECT count(*) AS rows FROM hr;
+
+-- A flush of a hot directory of a sift_col index that wrote its part and failed to publish it: the same
+CREATE TABLE sh (id int, v int) WITH (autovacuum_enabled = false);
+CREATE INDEX sh_idx ON sh USING sift_col (id, v);
+INSERT INTO sh SELECT i, i FROM generate_series(1, 50) i;
+SELECT sift._test_f2_l0_hot_promote('sh_idx', true) AS hot;
+INSERT INTO sh VALUES (51, 51);
+SELECT part_id AS sh_part FROM sift._test_f2_partitions('sh_idx') \gset
+SET sift.test_dsm_fail = 'l0_hot_flush';
+SELECT sift._test_f2_slab_flush('sh_idx', :sh_part, NULL);
+RESET sift.test_dsm_fail;
+SELECT count(*) AS problems FROM sift.check('sh_idx', true);
+SELECT count(*) AS rows FROM sh;
+
 -- Reloads of the plan snapshot of 202 partitions that fail while they read: the snapshot is no larger after the next reload than after the last good one
 CREATE TABLE pc (v int);
 CREATE INDEX pc_idx ON pc USING sift_store_test (v);
@@ -114,6 +142,6 @@ SELECT count(*) FROM sift.check('tw', true);
 RESET sift.test_dsm_fail;
 DISCARD ALL;
 SELECT cache_total - :kept_clean AS kept_after_errors FROM sift._test_col_dict_cache();
-DROP TABLE st, pc, lp, io, cs, cy, tw;
+DROP TABLE st, hr, sh, pc, lp, io, cs, cy, tw;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

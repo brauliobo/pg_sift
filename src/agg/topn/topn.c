@@ -481,7 +481,7 @@ offset_spec(const CustomPath *cp, Node *offset)
 	return rows->rows ? sift_agg_spec_pack(rows) : NIL;
 }
 
-/* the OFFSET of a Limit over a Top-N scan goes into the scan, which passes over those rows itself: the Limit neither receives nor discards them */
+/* the OFFSET of a Limit over a Top-N scan goes into the scan, which passes over those rows itself; the Limit keeps the check of its sign: the lesser of it and 0 (LIMIT 0 runs no scan) */
 static void
 push_offsets(RelOptInfo *final_rel)
 {
@@ -494,11 +494,11 @@ push_offsets(RelOptInfo *final_rel)
 
 		if (!IsA(path, LimitPath) || lp->limitOffset == NULL || (cp = topn_under(&lp->subpath)) == NULL || (spec = offset_spec(*cp, lp->limitOffset)) == NIL)
 			continue;
-		pushed = makeNode(CustomPath);
-		*pushed = **cp;
+		pushed = memcpy(makeNode(CustomPath), *cp, sizeof(CustomPath));
 		pushed->custom_private = lcons(spec, list_copy_tail((*cp)->custom_private, 1));
 		*cp = pushed;
-		lp->limitOffset = NULL;
+		lp->limitOffset = (Node *) makeFuncExpr(F_INT8SMALLER, INT8OID, list_make2(lp->limitOffset, makeConst(INT8OID, -1, InvalidOid, sizeof(int64), Int64GetDatum(0), false, FLOAT8PASSBYVAL)),
+												InvalidOid, InvalidOid, COERCE_EXPLICIT_CALL);
 	}
 }
 

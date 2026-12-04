@@ -721,8 +721,7 @@ sip_par_estimate(CustomScanState *node, ParallelContext *pcxt)
 	SIFT_INVARIANT(slot >= 0, "parallel join filter key column missing");
 	st->par_sip = sip_build(st, estate, st->par_cx, in.col[slot].type);
 	st->par_plan = (SiftParPlan) {0};
-	if (!sift_sip_is_empty(st->par_sip))
-		sift_agg_rel_par_plan(estate, &in, &st->par_plan);
+	sift_agg_rel_par_plan(estate, &in, &st->par_plan);
 	MemoryContextSwitchTo(old);
 
 	st->dsm_sip_off = TYPEALIGN(SIFT_SBBF_BLOCK_BYTES, sizeof(SipParDSM));
@@ -762,13 +761,24 @@ sip_par_initialize(CustomScanState *node, ParallelContext *pcxt, void *coordinat
 	}
 }
 
+/* A rescan of the Gather (a parameter of the dimension's conditions changed): the filter of the keys is read again into its place in the segment, the size its estimate fixed */
 static void
 sip_par_reinitialize(CustomScanState *node, ParallelContext *pcxt, void *coordinate)
 {
+	SipState   *st = (SipState *) node;
 	SipParDSM  *dsm = (SipParDSM *) coordinate;
+	SiftSipFilter *shared = (SiftSipFilter *) ((char *) dsm + dsm->sip_off);
+	MemoryContext cx;
+	SiftSipFilter *sip;
 
 	if (!((const CustomScan *) node->ss.ps.plan)->scan.plan.parallel_aware)
 		return;
+	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg sip rescan");
+	sip = sip_build(st, node->ss.ps.state, cx, shared->key_type);
+	SIFT_INVARIANT(sip->n_blocks == shared->n_blocks, "the join filter of a rescan has %u blocks, its segment %u", sip->n_blocks, shared->n_blocks);
+	memcpy(shared, sip, SIFT_SIP_HDR_BYTES + (Size) sip->n_blocks * SIFT_SBBF_BLOCK_BYTES);
+	MemoryContextDelete(cx);
+	sip_bind_dsm(st, dsm);
 	dsm->next_unit = 0;
 	dsm->granules_probed = 0;
 	dsm->granules_pruned = 0;

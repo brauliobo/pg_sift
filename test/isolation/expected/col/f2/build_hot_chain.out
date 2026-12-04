@@ -1,0 +1,36 @@
+Parsed test spec with 3 sessions
+
+starting permutation: prune rsnap del build rread rend
+step prune: VACUUM iso_hot;
+step rsnap: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) AS rows FROM iso_hot;
+rows
+----
+   2
+(1 row)
+
+step del: DELETE FROM iso_hot WHERE id = 1;
+step build: CREATE INDEX iso_hot_col ON iso_hot USING sift_col (id, v);
+step rread: SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off; SELECT count(*) AS rows, sum(v) AS total FROM iso_hot;
+rows|total
+----+-----
+   2|   30
+(1 row)
+
+step rend: COMMIT;
+
+starting permutation: rsnap del build rread rend
+step rsnap: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) AS rows FROM iso_hot;
+rows
+----
+   2
+(1 row)
+
+step del: DELETE FROM iso_hot WHERE id = 1;
+step build: CREATE INDEX iso_hot_col ON iso_hot USING sift_col (id, v);
+step rread: SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off; SELECT count(*) AS rows, sum(v) AS total FROM iso_hot;
+rows|total
+----+-----
+   2|   30
+(1 row)
+
+step rend: COMMIT;

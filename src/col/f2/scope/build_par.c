@@ -76,11 +76,9 @@ typedef struct ParShared
 	Size		dict_data_off;
 	pg_atomic_uint32 next_item;
 	uint32		em_dropped;		/* atomic flag: any participant dropped sparse entity_month */
-	pg_atomic_uint32 phase_ready;	/* 1 once leader has initialized phase_barrier with np */
 	int			nparticipants;
 	bool		merge_active;
-	ConditionVariable ready_cv;
-	Barrier		phase_barrier;
+	SiftParBarrier phase;
 	SiftScopeParMergePlan merge_plan;
 	SharedFileSet fileset;
 } ParShared;
@@ -479,6 +477,7 @@ sift_f2_scope_par_worker(dsm_segment *seg, shm_toc *toc)
 	SiftParWorker w;
 	ParShared  *sh;
 	ParWorkerCleanup wc = {0};
+	volatile bool joined = false;
 
 	sift_par_worker_begin(&w, toc);
 	sh = w.shared;
@@ -491,21 +490,18 @@ sift_f2_scope_par_worker(dsm_segment *seg, shm_toc *toc)
 	par_worker_active = &wc;
 	PG_TRY();
 	{
+		if (sh->mode == MODE_BUILD)
+		{
+			sift_par_barrier_join(&sh->phase);
+			joined = true;
+		}
 		participate(w.heap, w.index, w.snapshot, sh, w.parts, ParallelWorkerNumber + 1, &wc);
 		if (sh->mode == MODE_BUILD)
 		{
-			uint32		ev = par_barrier_event();
-
-			if (pg_atomic_read_u32(&sh->phase_ready) == 0)
-			{
-				ConditionVariablePrepareToSleep(&sh->ready_cv);
-				while (pg_atomic_read_u32(&sh->phase_ready) == 0)
-					ConditionVariableSleep(&sh->ready_cv, ev);
-				ConditionVariableCancelSleep();
-			}
-			pg_read_barrier();
-			BarrierArriveAndWait(&sh->phase_barrier, ev);
-			BarrierArriveAndWait(&sh->phase_barrier, ev);
+			BarrierArriveAndWait(&sh->phase.barrier, par_barrier_event());
+			BarrierArriveAndWait(&sh->phase.barrier, par_barrier_event());
+			sift_par_barrier_leave(&sh->phase);
+			joined = false;
 			if (sh->merge_active)
 				merge_worker_phase2(sh, w.parts, &wc);
 		}
@@ -514,6 +510,8 @@ sift_f2_scope_par_worker(dsm_segment *seg, shm_toc *toc)
 	{
 		par_worker_active = NULL;
 		ConditionVariableCancelSleep();
+		if (joined)
+			sift_par_barrier_leave(&sh->phase);
 	}
 	PG_END_TRY();
 	sift_par_worker_end(&w);
@@ -554,10 +552,9 @@ fill(const SiftF2ScopePar *par, ParShared *sh, const ParShared *hdr, const SiftS
 	sh->pm_npairs = pm->npairs;
 	pg_atomic_init_u32(&sh->next_item, 0);
 	sh->em_dropped = 0;
-	pg_atomic_init_u32(&sh->phase_ready, 0);
 	sh->nparticipants = 0;
 	sh->merge_active = false;
-	ConditionVariableInit(&sh->ready_cv);
+	sift_par_barrier_init(&sh->phase);
 	memcpy(PARTS_OF(sh), par->parts, sizeof(ParPart) * par->nparts);
 	memcpy(AT(sh, sh->items_off), par->items, sizeof(ParItem) * par->nitems);
 	memcpy(AT(sh, sh->keys_off), pm->scope_keys, sizeof(int64) * pm->nkeys);
@@ -599,6 +596,8 @@ launch(SiftF2ScopePar *par, const ParShared *hdr, const SiftScopeDimPlan *dim_pl
 	fill(par, sh, &probe, dim_plan);
 	memset(ldr->parts, 0, sizeof(uint64) * (par->nworkers + 1));
 	SharedFileSetInit(&sh->fileset, ldr->pcxt->seg);
+	if (sh->mode == MODE_BUILD)
+		sift_par_barrier_join(&sh->phase);
 	if (!sift_par_launch(ldr, "sift_col scope", par->rel, par->nworkers))
 		return false;
 	PG_TRY();
@@ -607,10 +606,7 @@ launch(SiftF2ScopePar *par, const ParShared *hdr, const SiftScopeDimPlan *dim_pl
 		if (sh->mode == MODE_BUILD)
 		{
 			sh->nparticipants = np;
-			BarrierInit(&sh->phase_barrier, np);
-			pg_write_barrier();
-			pg_atomic_write_u32(&sh->phase_ready, 1);
-			ConditionVariableBroadcast(&sh->ready_cv);
+			sift_par_barrier_await(&sh->phase, np, par_barrier_event());
 		}
 		participate(par->heap, par->rel, par->snap, sh, ldr->parts, 0, NULL);
 		if (sh->mode != MODE_BUILD)
@@ -621,6 +617,8 @@ launch(SiftF2ScopePar *par, const ParShared *hdr, const SiftScopeDimPlan *dim_pl
 	PG_FINALLY();
 	{
 		ConditionVariableCancelSleep();
+		if (sh->mode == MODE_BUILD)
+			sift_par_barrier_leave(&sh->phase);
 		sift_par_end(ldr);
 	}
 	PG_END_TRY();
@@ -707,7 +705,7 @@ collect_objects(void *arg, SiftParLeader *ldr, ParShared *sh, const uint64 *out_
 	SiftScopeMergeJob job;
 	uint64		peak = 0;
 
-	BarrierArriveAndWait(&sh->phase_barrier, ev);
+	BarrierArriveAndWait(&sh->phase.barrier, ev);
 
 	mcx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope parallel merge");
 	old = MemoryContextSwitchTo(mcx);
@@ -727,7 +725,7 @@ collect_objects(void *arg, SiftParLeader *ldr, ParShared *sh, const uint64 *out_
 		};
 
 		sh->merge_active = sift_scope_par_merge_plan(&job, np, &sh->merge_plan);
-		BarrierArriveAndWait(&sh->phase_barrier, ev);
+		BarrierArriveAndWait(&sh->phase.barrier, ev);
 
 		if (sh->merge_active)
 		{

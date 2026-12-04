@@ -30,7 +30,6 @@ struct SiftF2Build
 	MemoryContext cx;
 	MemoryContext runcx;		/* what writing one run allocates: the part, its sections and the commit; reset after each run */
 	MemoryContext rowcxt;
-	TupleTableSlot *slot;
 	SiftPendDelRec *ended;		/* the rows of the run the heap has deleted but a snapshot may still see: deleted in the part once it is committed */
 	int			nended;
 	int			capended;

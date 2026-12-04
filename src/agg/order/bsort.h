@@ -37,6 +37,10 @@ extern SiftBlockSort *sift_bsort_begin_raw(MemoryContext parent, uint64 budget, 
 extern void sift_bsort_put_raw(SiftBlockSort *s, uint64 k0, const void *data, uint32 len);
 extern bool sift_bsort_next_raw(SiftBlockSort *s, const uint8 **out, uint32 *out_len);
 
+/* Records ordered by their bytes, as memcmp and then the shorter first: begin_raw with sift_bsort_bytes_cmp, rows put by sift_bsort_put_bytes */
+extern int	sift_bsort_bytes_cmp(const uint8 *a, uint32 alen, uint64 ak0, const uint8 *b, uint32 blen, uint64 bk0, void *arg);
+extern void sift_bsort_put_bytes(SiftBlockSort *s, const void *data, uint32 len);
+
 /*
  * PostgreSQL TupleDesc / SortSupport block sort: stores compact MinimalTuples in the block
  * arena and caches by-value leading key k0 in the 16-byte index entry to avoid tuple deforming.

@@ -104,6 +104,8 @@ sift_agg_host_base(const SiftAggProjHost *h, const SiftPlanSnapshot *plan, SiftP
 	sift_agg_vis_init(&vm, CurrentMemoryContext);
 	if (h->heap == NULL)
 		sift_tbl_f2_vis_begin(&vis, h->rel, h->snap);
+	else
+		sift_agg_vis_fence(&vm, h->rel, h->snap, plan->manifest_version);
 	for (int i = 0; i < plan->npartitions; i++)
 	{
 		const SiftPartitionEntry *e = &plan->partitions[i];
@@ -291,6 +293,7 @@ typedef struct RestScan
 	Buffer		vmbuf;
 	BlockNumber vm_blk;
 	bool		vm_visible;
+	SiftVisF2Guard guard;		/* the map is trusted for the rows of the part of the batch while the part is current (core/f2/vis.h) */
 } RestScan;
 
 static bool
@@ -304,7 +307,7 @@ row_visible(RestScan *s, uint64 addr)
 	if (ItemPointerGetBlockNumber(&tid) != s->vm_blk)
 	{
 		s->vm_blk = ItemPointerGetBlockNumber(&tid);
-		s->vm_visible = VM_ALL_VISIBLE(s->h->heap, s->vm_blk, &s->vmbuf);
+		s->vm_visible = VM_ALL_VISIBLE(s->h->heap, s->vm_blk, &s->vmbuf) && IsMVCCSnapshot(s->h->snap) && sift_vis_f2_current(&s->guard);
 	}
 	return s->vm_visible || table_index_fetch_tuple(s->fetch, &tid, s->h->snap, s->slot, &again, &dead);
 }
@@ -333,6 +336,11 @@ rest_sink(void *arg, const SiftF2Batch *b)
 {
 	RestScan   *s = arg;
 
+	if (b->part == NULL || s->guard.part_gen != b->part->part_gen)
+	{
+		sift_vis_f2_desc(&s->guard, b->part);
+		s->vm_blk = InvalidBlockNumber;
+	}
 	for (int r = 0; r < b->n; r++)
 	{
 		bool		live = ((b->live[r >> 6] >> (r & 63)) & 1) != 0;
@@ -355,6 +363,7 @@ rest_of_col(const SiftAggProjHost *h, const SiftPlanSnapshot *plan, const uint64
 	s.row = null_row(h->store->ncols);
 	s.fetch = sift_table_index_fetch_begin(h->heap);
 	s.slot = table_slot_create(h->heap, NULL);
+	sift_vis_f2_begin(&s.guard, h->rel, plan->manifest_version);
 	scan = sift_index_beginscan(h->heap, h->rel, h->snap, h->nkeys);
 	index_rescan(scan, h->keys, h->nkeys, NULL, 0);
 	sift_f2_scan_skip_parts(scan, skip, nskip);

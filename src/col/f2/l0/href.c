@@ -504,11 +504,46 @@ seal_if_full(Relation rel, uint64 part_id, BlockNumber tail)
 	return true;
 }
 
+/* A new chain of the refs: its first page, then the pages they need after it; its tail */
+static BlockNumber
+first_chain(SiftHrefIo *h, const SiftL0HeapRef *refs, uint32 n)
+{
+	uint32		k = Min(n, (uint32) SIFT_L0_HEAPREF_CAP);
+	BlockNumber head;
+
+	h->io.record_begin(h);
+	head = sift_l0_href_first(&h->io, refs, k);
+	h->io.record_done(h);
+	return k < n ? sift_l0_href_chain_append(&h->io, head, refs + k, n - k) : head;
+}
+
+/* The refs at the end of the chain at head (InvalidBlockNumber: a new chain), committed as the anchor when the tail moves; its tail. The pages a failure took go to the orphan sweep */
+static BlockNumber
+append_chain(Relation rel, uint64 part_id, const uint8 *key_lo, BlockNumber head, const SiftL0HeapRef *refs, uint32 n)
+{
+	SiftHrefIo	h;
+	BlockNumber tail;
+
+	sift_href_io_init(&h, rel, (uint32) part_id);
+	PG_TRY();
+	{
+		tail = head == InvalidBlockNumber ? first_chain(&h, refs, n) : sift_l0_href_chain_append(&h.io, head, refs, n);
+		if (tail != head)
+			sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = part_id,.key_lo = key_lo,.set_l0_slab = true,.new_l0_slab_blk = tail});
+	}
+	PG_CATCH();
+	{
+		sift_fsm_note_orphans(&rel->rd_locator);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	return tail;
+}
+
 SiftL0Append
 sift_l0_href_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0HeapRef *refs, uint32 n, const SiftPartSpec *spec, bool flush_cold)
 {
 	SiftPartitionEntry e;
-	SiftHrefIo	h;
 	BlockNumber head,
 				tail;
 	bool		first,
@@ -559,24 +594,8 @@ sift_l0_href_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uin
 		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
 		return SIFT_L0_NO_ROOM;
 	}
-	sift_href_io_init(&h, rel, (uint32) part_id);
 	first = head == InvalidBlockNumber;
-	if (head == InvalidBlockNumber)
-	{
-		uint32		k = Min(n, (uint32) SIFT_L0_HEAPREF_CAP);
-
-		h.io.record_begin(&h);
-		head = sift_l0_href_first(&h.io, refs, k);
-		h.io.record_done(&h);
-		tail = k < n ? sift_l0_href_chain_append(&h.io, head, refs + k, n - k) : head;
-		sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = part_id,.key_lo = key_lo,.set_l0_slab = true,.new_l0_slab_blk = tail});
-	}
-	else
-	{
-		tail = sift_l0_href_chain_append(&h.io, head, refs, n);
-		if (tail != head)
-			sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = part_id,.key_lo = key_lo,.set_l0_slab = true,.new_l0_slab_blk = tail});
-	}
+	tail = append_chain(rel, part_id, key_lo, head, refs, n);
 	{
 		bool		watchdog = seal_if_full(rel, part_id, tail);
 

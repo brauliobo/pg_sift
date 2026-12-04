@@ -266,7 +266,7 @@ sift_agg_rows_given_k(const List *count, ExprContext *ec)
 
 	if (limit_null || limit < 0 || pg_add_s64_overflow(limit, offset_null || skip < 0 ? 0 : skip, &sum) || sum >= SIFT_AGG_ROWS_ALL)
 		return SIFT_AGG_ROWS_ALL;
-	return (uint32) sum;
+	return (uint32) Max(sum, 1);
 }
 
 int64

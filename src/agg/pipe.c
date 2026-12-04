@@ -493,7 +493,7 @@ pairs_pass(SiftAggPipe *p, SiftAggPipeBatch *b)
 	SiftBatchSel *bs = b->bs;
 
 	if (p->late_row != NULL)
-		ReThrowError(p->late_row);
+		ThrowErrorData(p->late_row);
 	if (sift_agg_resid_has(p->resid, SIFT_AGG_RESID_JOIN))
 	{
 		const SiftVec *rv[SIFT_AGG_RESID_COLS];

@@ -464,6 +464,7 @@ sift_l0_slab_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uin
 	}
 	first = c.tail == InvalidBlockNumber;
 	anchor = c.tail;
+	PG_TRY();
 	{
 		uint64		appended_bytes = 0;
 
@@ -474,9 +475,15 @@ sift_l0_slab_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uin
 		}
 		if (appended_bytes > 0)
 			sift_pacer_note_rel_write(RelationGetRelid(rel), appended_bytes);
+		if (c.reverse && c.tail != anchor)
+			sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = part_id,.key_lo = key_lo,.set_l0_slab = true,.new_l0_slab_blk = c.tail});
 	}
-	if (c.reverse && c.tail != anchor)
-		sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = part_id,.key_lo = key_lo,.set_l0_slab = true,.new_l0_slab_blk = c.tail});
+	PG_CATCH();
+	{
+		sift_fsm_note_orphans(&rel->rd_locator);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
 	{
 		bool		watchdog = c.rows >= (uint32) (sift_limit(l0_slab_flush_rows, SIFT_L0_SLAB_FLUSH_ROWS) / 2) ||
@@ -848,12 +855,21 @@ sift_l0_slab_publish(Relation rel, uint64 part_id, const uint8 *key_lo, const Si
 	SiftPartDesc d;
 	SiftManifestEdit e = {.part_id = part_id,.key_lo = key_lo,.set_l0_slab = true,.new_l0_slab_blk = InvalidBlockNumber,.add_parts = &d,.key_sig = sift_f2_spec_key_sig(spec)};
 
-	e.nadd = sift_l0_slab_write_part(rel, part_id, spec, rb, &d);
 	for (int i = 0; i < npages; i++)
 		rel_ext[i] = (SiftExtent) {pages[i], 1};
 	e.release = rel_ext;
 	e.nrelease = npages;
-	sift_manifest_commit(rel, &e);
+	PG_TRY();
+	{
+		e.nadd = sift_l0_slab_write_part(rel, part_id, spec, rb, &d);
+		sift_manifest_commit(rel, &e);
+	}
+	PG_CATCH();
+	{
+		sift_fsm_note_orphans(&rel->rd_locator);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	pfree(rel_ext);
 }
 

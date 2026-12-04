@@ -54,7 +54,7 @@ views_drop_gone(Oid keep)
 				continue;
 			}
 			view_unlink(v);
-			MemoryContextDelete(v->cx);
+			sift_cache_delete_context(v->cx);
 			hash_search(views, &v->key, HASH_REMOVE, NULL);
 		}
 }

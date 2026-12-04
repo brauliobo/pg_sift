@@ -321,3 +321,7 @@ CREATE FUNCTION sift._test_shred_payloads(doc jsonb, spec text, attname text, OU
 CREATE FUNCTION sift._test_f2_tid_indexes() RETURNS int4 AS 'MODULE_PATHNAME', 'sift_test_f2_tid_indexes' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_col_ioss_pending() RETURNS int4 AS 'MODULE_PATHNAME', 'sift_test_col_ioss_pending' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_compact_step(index regclass, part_id int8, tier int4) RETURNS text AS 'MODULE_PATHNAME', 'sift_test_f2_compact_step' LANGUAGE C STRICT;
+-- a partition of a sift_col index or a sift_table made hot as its contending writers would (src/col/f2/l0/stage_test.c)
+CREATE FUNCTION sift._test_f2_l0_hot_promote(rel regclass, href bool) RETURNS bool AS 'MODULE_PATHNAME', 'sift_test_f2_l0_hot_promote' LANGUAGE C STRICT;
+-- the entries of the registry of damaged indexes in force for this database, and whether its count of those in force is right (src/core/quarantine/sql.c)
+CREATE FUNCTION sift._test_quarantine_active(OUT in_force int4, OUT count_right bool) RETURNS record AS 'MODULE_PATHNAME', 'sift_test_quarantine_active' LANGUAGE C STRICT;

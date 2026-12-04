@@ -278,7 +278,7 @@ admit(const Admit *a, const SiftPartDesc *d, PlanPart *pp, const char **why)
 		return false;
 	if (a->vm != NULL && !part_heap_clean(a->vm, d))
 		return refuse(why, "the heap blocks of the part are not all visible");
-	pin = sift_f2_pin_open(q->rel, store_of(q), d, (uint32) a->e->part_id);
+	pin = sift_f2_pin_hold(sift_f2_pin_open(q->rel, store_of(q), d, (uint32) a->e->part_id));
 	pp->pin = pin;
 	pp->part_id = (uint32) a->e->part_id;
 	pp->part_gen = d->part_gen;
@@ -288,9 +288,10 @@ admit(const Admit *a, const SiftPartDesc *d, PlanPart *pp, const char **why)
 	else if (columns_ok(q, pin, pp, why) && read_zones(q, pp, why) && (cls != SIFT_VIS_PER_ROW || inserters_settled(d, pin, a->xmin, why)))
 	{
 		pp->pend = a->pdel != NULL ? pending_masks(q->rel, pin, a->pdel) : NULL;
+		sift_f2_pin_disown(pin);
 		return true;
 	}
-	sift_f2_pin_release(pin);
+	sift_f2_pin_unhold(pin);
 	return false;
 }
 

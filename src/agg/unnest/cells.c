@@ -10,6 +10,7 @@
 #include "optimizer/tlist.h"
 #include "parser/parsetree.h"
 #include "port/pg_bitutils.h"
+#include "utils/builtins.h"
 #include "utils/fmgrprotos.h"
 #include "utils/lsyscache.h"
 
@@ -217,8 +218,8 @@ two_const_double(const Node *n, double *out)
 			v = DatumGetFloat8(c->constvalue);
 			break;
 		case NUMERICOID:
-			v = DatumGetFloat8(DirectFunctionCall1(numeric_float8, c->constvalue));
-			if (!DatumGetBool(DirectFunctionCall2(numeric_eq, c->constvalue, DirectFunctionCall1(float8_numeric, Float8GetDatum(v)))))
+			v = DatumGetFloat8(DirectFunctionCall1(numeric_float8_no_overflow, c->constvalue));
+			if (!isfinite(v) || !DatumGetBool(DirectFunctionCall2(numeric_eq, c->constvalue, DirectFunctionCall1(float8_numeric, Float8GetDatum(v)))))
 				return false;
 			break;
 		default:

@@ -249,6 +249,7 @@ extern void sift_l0_dir_pages_frozen(Relation rel, uint64 part_id, BlockNumber a
 /* Holds the entry of the partition (claimed when it has none) and exits as a FATAL error does; the backends that hold the entry of the partition */
 extern void sift_l0_hot_test_hold_fatal(Relation rel, uint64 part_id);
 extern uint32 sift_l0_hot_test_holders(Relation rel, uint64 part_id);
+extern bool sift_l0_hot_test_promote(Relation rel, bool href);
 #endif
 
 /* The flushes of the slabs of this backend, counted by a testing build only (l0/stats_test.c): a cond of SIFT_L0_NOTE_IF is not evaluated in a release build */

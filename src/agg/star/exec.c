@@ -420,7 +420,7 @@ sift_star_dim_finish(SiftStarDim *d)
 	uint32		inserted = 0;
 
 	if (sift_star_preserves_dim(d->shape.mode))
-		d->matched = palloc0(((size_t) d->nrows + 63) / 64 * sizeof(uint64));
+		d->matched = palloc0(sift_star_matched_bytes(d));
 	if (d->dense)
 	{
 		sift_star_dense_finish(d);

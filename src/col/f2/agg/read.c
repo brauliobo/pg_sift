@@ -6,12 +6,16 @@
 #include "core/page_io.h"
 
 #include "access/table.h"
+#include "port/atomics.h"
 #include "storage/bufmgr.h"
 #include "utils/memutils.h"
+#include "utils/snapmgr.h"
 
 #include "agg/stats.h"
 #include "col/am.h"
 #include "col/f2/del/delvec.h"
+#include "col/f2/del/delvec_delta.h"
+#include "col/f2/meta.h"
 #include "core/f2/col_delta_anchor.h"
 #include "col/f2/agg/bridge.h"
 #include "col/f2/agg/read.h"
@@ -104,6 +108,7 @@ f2agg_part_open(F2AggCtx *c, const SiftPartitionEntry *e, const SiftPartDesc *d,
 	p->ngranules = p->part->hdr.ngranules;
 	p->dir = sift_part_granule_dir(c->index, p->part);
 	p->cd = sift_cdi_part_map(c->index, e, p->part, &c->xc);
+	c->vm_untrusted |= sift_dvd_part_takes(d);
 	if (d->dv_blk != InvalidBlockNumber)
 	{
 		uint16	   *rows = palloc(Max(p->ngranules, 1) * sizeof(uint16));
@@ -350,6 +355,17 @@ f2agg_zones(F2AggCtx *c, const F2AggPart *p, int leaf)
 	return z;
 }
 
+/*
+ * Called after the map was read: a VACUUM removes rows from the index (a new manifest) before it marks their pages all-visible (core/f2/vis.h), and the rows of a bridge come from parts merged
+ * together, so the manifest of the plan is what the map is held to
+ */
+static bool
+vm_trusted(F2AggCtx *c)
+{
+	pg_read_barrier();
+	return IsMVCCSnapshot(c->snap) && !c->vm_untrusted && sift_col_meta_read(c->index).manifest_version == c->plan->manifest_version;
+}
+
 bool
 f2agg_row_visible(F2AggCtx *c, uint64 addr)
 {
@@ -361,7 +377,7 @@ f2agg_row_visible(F2AggCtx *c, uint64 addr)
 	if (ItemPointerGetBlockNumber(&tid) != c->vm_blk)
 	{
 		c->vm_blk = ItemPointerGetBlockNumber(&tid);
-		c->vm_visible = VM_ALL_VISIBLE(c->heap, c->vm_blk, &c->vmbuf);
+		c->vm_visible = VM_ALL_VISIBLE(c->heap, c->vm_blk, &c->vmbuf) && vm_trusted(c);
 	}
 	return c->vm_visible || table_index_fetch_tuple(c->fetch, &tid, c->snap, c->slot, &again, &dead);
 }

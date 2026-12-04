@@ -42,9 +42,7 @@ sift_f2_num64_cell(Datum d, uint8 scale, MemoryContext row_cx, SiftCell *c)
 	MemoryContext old = MemoryContextSwitchTo(row_cx);
 	Numeric		num = DatumGetNumeric(d);
 
-	if (!numeric_is_nan(num))
-		c->i = sift_col_numeric_key(scale, d, SIFT_COL_ROUND_NEAREST);
-	else
+	if (!sift_col_numeric_leaf_key(scale, d, &c->i))
 	{
 		c->xp = (const char *) num;
 		c->xplen = VARSIZE_ANY(c->xp);

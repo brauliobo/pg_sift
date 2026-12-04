@@ -3,8 +3,6 @@
  */
 #include "postgres.h"
 
-#include "catalog/pg_operator_d.h"
-#include "catalog/pg_type_d.h"
 #include "lib/stringinfo.h"
 #include "miscadmin.h"
 #include "utils/memutils.h"
@@ -197,12 +195,16 @@ dist_arena_copy(SiftDistinct *d, const void *key, uint32 len)
 	return dst;
 }
 
+/* room for the count of slot */
 static void
 dist_count_grow(SiftDistinct *d, uint32 slot)
 {
 	Size			ncap = Max(Max(d->ncount * 2, (Size) slot + 1), 64);
-	uint64	   *n = MemoryContextAllocExtended(d->cx, sizeof(uint64) * ncap, MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
+	uint64	   *n;
 
+	if (slot < d->ncount)
+		return;
+	n = MemoryContextAllocExtended(d->cx, sizeof(uint64) * ncap, MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
 	if (d->count != NULL)
 	{
 		memcpy(n, d->count, sizeof(uint64) * d->ncount);
@@ -532,8 +534,7 @@ dist_add_with(SiftDistinct *d, uint64 h, uint32 slot, const void *key, uint32 le
 	d->nent++;
 	if (d->emit != NULL)
 		return;
-	if (slot >= d->ncount)
-		dist_count_grow(d, slot);
+	dist_count_grow(d, slot);
 	d->count[slot]++;
 }
 
@@ -553,14 +554,6 @@ void
 sift_distinct_add_prehashed(SiftDistinct *d, uint32 slot, const void *key, uint32 len, uint64 hash)
 {
 	dist_add_with(d, hash, slot, key, len);
-}
-
-void
-sift_distinct_foreach(const SiftDistinct *d, SiftDistinctVisit visit, void *arg)
-{
-	for (Size i = 0; i < d->cap; i++)
-		if (d->tab[i].key != NULL)
-			visit(arg, d->tab[i].slot, d->tab[i].key, d->tab[i].len);
 }
 
 static inline bool
@@ -634,8 +627,7 @@ dist_merge_child(SiftDistinct *d, SiftDistinct *c)
 	{
 		if (c->count[s] == 0)
 			continue;
-		if (s >= d->ncount)
-			dist_count_grow(d, s);
+		dist_count_grow(d, s);
 		d->count[s] += c->count[s];
 	}
 	d->st.passes += c->st.passes + 1;
@@ -741,108 +733,132 @@ dist_visit_values(const SiftDistinct *d)
 			d->value_visit(d->value_arg, d->tab[k].slot, d->tab[k].key, d->tab[k].len);
 }
 
-static void
-dist_emit_sorted(SiftDistinct *d, const uint8 *rec, uint32 prefix, uint64 count)
+/* A group of a block of a sorted partition: its bytes, the values it counted, and the run of the value it counted last */
+typedef struct SortGroup
 {
+	uint8	   *bytes;
+	uint32		len;
+	uint64		count;
+	uint64		run;
+} SortGroup;
+
+#define SORT_HEAD	(sizeof(uint32) + sizeof(uint64))
+
+typedef struct SortBlock
+{
+	uint8		head[SORT_HEAD];	/* the slot and the hash of the groups */
 	uint32		slot;
+	SortGroup  *group;
+	uint32		n;
+	uint32		cap;
+} SortBlock;
 
-	if (count == 0)
-		return;
-	memcpy(&slot, rec, sizeof(slot));
-	if (d->emit != NULL)
-		d->emit(d->emit_arg, slot, rec + 2 * sizeof(uint32), prefix - 2 * sizeof(uint32), count);
-	else
-	{
-		if (slot >= d->ncount)
-			dist_count_grow(d, slot);
-		d->count[slot] += count;
-	}
-}
-
-static inline uint64
-dist_key_prefix(const uint8 *p, uint32 n)
+/* the counts of the groups of the block (a set of no groups has one, of no bytes, for the slot) */
+static void
+dist_emit_sorted(SiftDistinct *d, SortBlock *b, MemoryContext cx)
 {
-	uint64		k = 0;
-	uint32		m = Min(n, 8);
+	MemoryContext sort_cx = MemoryContextSwitchTo(cx);
 
-	for (uint32 i = 0; i < m; i++)
-		k |= ((uint64) p[i]) << (56 - 8 * i);
-	return k;
+	for (uint32 i = 0; i < b->n; i++)
+		if (d->emit != NULL)
+			d->emit(d->emit_arg, b->slot, b->group[i].bytes + sizeof(uint32), b->group[i].len - sizeof(uint32), b->group[i].count);
+		else
+		{
+			dist_count_grow(d, b->slot);
+			d->count[b->slot] += b->group[i].count;
+		}
+	MemoryContextSwitchTo(sort_cx);
+	b->n = 0;
 }
 
-static int
-dist_raw_cmp(const uint8 *a, uint32 alen, uint64 ak0,
-			 const uint8 *b, uint32 blen, uint64 bk0, void *arg)
+/* the group of the block the bytes g stand for: its own bytes, or a group the set takes as equal (sift_distinct_group_keys) */
+static SortGroup *
+dist_sort_group(const SiftDistinct *d, SortBlock *b, const uint8 *g, uint32 glen)
 {
-	uint32		m;
-	int			c;
-
-	(void) arg;
-	if (ak0 != bk0)
-		return ak0 < bk0 ? -1 : 1;
-	m = Min(alen, blen);
-	if (m > 8)
-	{
-		c = memcmp(a + 8, b + 8, m - 8);
-		if (c != 0)
-			return c;
-	}
-	return alen < blen ? -1 : (alen > blen ? 1 : 0);
+	for (uint32 i = 0; i < b->n; i++)
+		if ((b->group[i].len == glen && memcmp(b->group[i].bytes, g, glen) == 0) || (d->equal != NULL && d->equal(d->emit_arg, b->group[i].bytes, b->group[i].len, g, glen)))
+			return &b->group[i];
+	if (b->n == b->cap)
+		b->group = repalloc(b->group, (b->cap *= 2) * sizeof(SortGroup));
+	b->group[b->n] = (SortGroup) {.bytes = memcpy(palloc(Max(glen, 1)), g, glen),.len = glen};
+	return &b->group[b->n++];
 }
 
+/* A partition the tables did not take, counted by a sort of records of the slot and the hash of the group (a block: groups the set takes as equal have one hash), the length of the value,
+ * the value and the group: the records of one value of a block are next to each other, and each group of the block counts the value once */
 static void
 dist_sorted_partition(SiftDistinct *d, uint32 p, uint64 budget, uint8 **buf, uint32 *bufcap)
 {
 	MemoryContext pcx = sift_mem_allocset_create(d->cx, "sift distinct sort");
 	MemoryContext old = MemoryContextSwitchTo(pcx);
-	SiftBlockSort *sort = sift_bsort_begin_raw(pcx, budget, -1, false, true, dist_raw_cmp, NULL);
-	SiftBytes	prev;
-	uint32		len;
-	uint64		tag;
-	uint32		prev_prefix = 0;
-	uint64		count = 0;
-	const uint8 *key;
-	uint32		n;
+	SiftBlockSort *sort = sift_bsort_begin_raw(pcx, budget, -1, false, true, sift_bsort_bytes_cmp, NULL);
+	SortBlock	b = {.group = palloc(8 * sizeof(SortGroup)),.cap = 8};
+	StringInfoData rec;
+	SiftBytes	value,
+				key;
+	uint32		len,
+				n;
+	uint64		tag,
+				run = 0;
+	const uint8 *r;
 
-	sift_bytes_init(&prev, pcx);
+	initStringInfo(&rec);
+	sift_bytes_init(&value, pcx);
+	sift_bytes_init(&key, pcx);
 	while (sift_spill_get(d->spill, p, &tag, buf, bufcap, &len))
 	{
 		uint8		unpacked[DIST_PACK_MAX];
-		const uint8 *uk = dist_unpack(*buf, len, unpacked, &n);
+		const uint8 *k = dist_unpack(*buf, len, unpacked, &n);
+		const uint8 *g = k + sizeof(uint32);
+		const uint32 glen = d->emit != NULL ? dist_group_bytes(g) : 0;
+		const uint32 vlen = n - (uint32) sizeof(uint32) - glen;
+		const uint64 gh = d->group_hash != NULL ? d->group_hash(g) : hash_bytes_extended(g, (int) glen, 0);
 
-		sift_bsort_put_raw(sort, dist_key_prefix(uk, n), uk, n);
+		resetStringInfo(&rec);
+		appendBinaryStringInfo(&rec, (const char *) k, sizeof(uint32));
+		appendBinaryStringInfo(&rec, (const char *) &gh, sizeof(gh));
+		appendBinaryStringInfo(&rec, (const char *) &vlen, sizeof(vlen));
+		appendBinaryStringInfo(&rec, (const char *) g + glen, vlen);
+		appendBinaryStringInfo(&rec, (const char *) g, glen);
+		sift_bsort_put_bytes(sort, rec.data, rec.len);
 	}
 	sift_spill_drop(d->spill, p);
 	sift_bsort_finish(sort);
-	while (sift_bsort_next_raw(sort, &key, &n))
+	while (sift_bsort_next_raw(sort, &r, &n))
 	{
-		const uint32 prefix = sizeof(uint32) + (d->emit != NULL ? dist_group_bytes(key + sizeof(uint32)) : 0);
-		uint32		slot;
+		uint32		vlen;
+		SortGroup  *grp;
 
 		CHECK_FOR_INTERRUPTS();
-		if (n == prev.len && memcmp(key, prev.buf, n) == 0)
+		memcpy(&vlen, r + SORT_HEAD, sizeof(vlen));
+		if (memcmp(r, b.head, SORT_HEAD) != 0)
+		{
+			dist_emit_sorted(d, &b, old);
+			memcpy(b.head, r, SORT_HEAD);
+			memcpy(&b.slot, r, sizeof(b.slot));
+		}
+		if (value.len != sizeof(vlen) + vlen || memcmp(value.buf, r + SORT_HEAD, value.len) != 0)
+		{
+			run++;
+			sift_bytes_reset(&value);
+			sift_bytes_put(&value, r + SORT_HEAD, sizeof(vlen) + vlen);
+		}
+		grp = dist_sort_group(d, &b, r + SORT_HEAD + sizeof(vlen) + vlen, n - SORT_HEAD - (uint32) sizeof(vlen) - vlen);
+		if (grp->run == run)
 			continue;
-		if (prefix != prev_prefix || memcmp(key, prev.buf, prefix) != 0)
-		{
-			MemoryContextSwitchTo(old);
-			dist_emit_sorted(d, prev.buf, prev_prefix, count);
-			MemoryContextSwitchTo(pcx);
-			count = 0;
-		}
-		memcpy(&slot, key, sizeof(slot));
-		if (slot_is_valued(d, slot))
-		{
-			MemoryContextSwitchTo(old);
-			d->value_visit(d->value_arg, slot, key + sizeof(slot), n - sizeof(slot));
-			MemoryContextSwitchTo(pcx);
-		}
-		count++;
-		prev_prefix = prefix;
-		sift_bytes_reset(&prev);
-		sift_bytes_put(&prev, key, n);
+		grp->run = run;
+		grp->count++;
+		if (!slot_is_valued(d, b.slot))
+			continue;
+		sift_bytes_reset(&key);
+		sift_bytes_put(&key, grp->bytes, grp->len);
+		sift_bytes_put(&key, r + SORT_HEAD + sizeof(vlen), vlen);
+		MemoryContextSwitchTo(old);
+		d->value_visit(d->value_arg, b.slot, key.buf, key.len);
+		MemoryContextSwitchTo(pcx);
 	}
+	dist_emit_sorted(d, &b, old);
 	MemoryContextSwitchTo(old);
-	dist_emit_sorted(d, prev.buf, prev_prefix, count);
 	sift_bsort_end(sort);
 	MemoryContextDelete(pcx);
 	d->st.passes++;
@@ -890,8 +906,8 @@ sift_distinct_finish(SiftDistinct *d)
 		if (records == 0)
 			continue;
 		sift_spill_rewind(d->spill, p);
-		if (d->equal == NULL && (d->level >= SIFT_DISTINCT_MAX_LEVEL - 1 || part_need > child_budget ||
-								(d->by_group && records >= total - total / 4 && sift_spill_part_bytes(d->spill, p) > d->budget)))
+		if (d->level >= SIFT_DISTINCT_MAX_LEVEL - 1 || part_need > child_budget ||
+			(d->by_group && records >= total - total / 4 && sift_spill_part_bytes(d->spill, p) > d->budget))
 		{
 			dist_sorted_partition(d, p, child_budget, &buf, &bufcap);
 			continue;
@@ -931,12 +947,6 @@ uint64
 sift_distinct_count(const SiftDistinct *d, uint32 slot)
 {
 	return slot < d->ncount ? d->count[slot] : 0;
-}
-
-uint32
-sift_distinct_nslots(const SiftDistinct *d)
-{
-	return d->ncount;
 }
 
 uint64

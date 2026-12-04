@@ -6,6 +6,7 @@
 
 #include "access/relation.h"
 #include "access/xact.h"
+#include "catalog/index.h"
 #include "catalog/pg_am_d.h"
 #include "funcapi.h"
 #include "pgstat.h"
@@ -61,6 +62,17 @@ open_f2(Oid relid)
 	sift_check_inspect(index);
 	sift_inspect_require_ready(index);
 	return index;
+}
+
+/* sift.col_maintain(): the table in the mode of a VACUUM before the index is opened, so that its lock is never raised while the index is held (a DDL queued between would deadlock) */
+static Relation
+open_f2_maintain(Oid relid)
+{
+	Oid			heap = IndexGetRelation(relid, true);
+
+	if (OidIsValid(heap))
+		LockRelationOid(heap, ShareUpdateExclusiveLock);
+	return open_f2(relid);
 }
 
 /* The relation of a worker inspector, a sift_col index or a sift_table of format major 2, locked for reading: NULL while another session holds it in a lock the probe would wait for, or when it is gone */
@@ -557,14 +569,14 @@ sift_f2_check(SiftCheck *ck, Oid indexoid, bool heapallindexed)
 	index_close(index, AccessShareLock);
 }
 
-/* The steps a VACUUM takes on the index (the slab, the compaction, the summaries, the end of the file), without the heap's */
+/* The steps a VACUUM takes on the index (the slab, the compaction, the summaries, the end of the file), without the heap's; the caller holds the table as a VACUUM does (open_f2_maintain) */
 void
 sift_f2_maintain(Relation index)
 {
 	IndexVacuumInfo info = {.index = index};
 	SiftF2Trace tr;
 
-	LockRelationOid(index->rd_index->indrelid, ShareUpdateExclusiveLock);
+	Assert(CheckRelationOidLockedByMe(index->rd_index->indrelid, ShareUpdateExclusiveLock, true));
 	sift_f2_trace_begin(&tr, index, SIFT_JOB_NONE, true);
 	(void) sift_f2_vacuum_run(&info, NULL, SIFT_F2_VACUUM_FULL);
 	sift_f2_say_maintain(&tr);
@@ -577,7 +589,7 @@ f2_maintain(FunctionCallInfo fcinfo)
 
 	PreventCommandIfReadOnly("sift.col_maintain()");
 	PreventCommandDuringRecovery("sift.col_maintain()");
-	index = open_f2(PG_GETARG_OID(0));
+	index = open_f2_maintain(PG_GETARG_OID(0));
 	sift_check_maintain(index);
 	sift_f2_maintain(index);
 	index_close(index, AccessShareLock);
