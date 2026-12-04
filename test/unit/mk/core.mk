@@ -16,3 +16,6 @@ TESTS += core/spool
 TESTS += core/cachebudget_o1
 AUTOSTUB += core/cachebudget_o1
 XFLAGS_core/cachebudget_o1 = -D_GNU_SOURCE -DSIFT_TESTING -Wno-unused-function
+
+TESTS += core/alloc_simd
+LIB_core/alloc_simd = bm25/analyze/analyze.c bm25/analyze/config.c bm25/analyze/stem.c

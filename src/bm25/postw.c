@@ -113,12 +113,6 @@ sift_postw_begin(SiftStreamWriter *sw, const SiftScoreRef *ref, MemoryContext mc
 	return w;
 }
 
-static void *
-grow(MemoryContext mcxt, void *p, Size sz)
-{
-	return p ? repalloc_huge(p, sz) : MemoryContextAllocHuge(mcxt, sz);
-}
-
 static pg_noinline void
 bound1_grow(SiftPostingWriter *w, uint16 dl)
 {
@@ -191,8 +185,9 @@ pos_put(SiftPostingWriter *w, const uint8 *pos, const uint32 *poslen, int n, uin
 	{
 		if (w->poslen + len > w->poscap)
 		{
-			w->poscap = Max(w->poslen + len, Max(4096, w->poscap * 2));
-			w->pos = grow(w->mcxt, w->pos, w->poscap);
+			const Size	cap = Max(w->poslen + len, Max(4096, w->poscap * 2));
+
+			sift_regrow_safe(w->mcxt, w->pos, w->poscap, cap, 1);
 		}
 		memcpy(w->pos + w->poslen, pos, len);
 	}
@@ -231,11 +226,13 @@ postw_add(SiftPostingWriter *w, const SiftKey *keys, const uint8 *tf, const uint
 		uint32		grown = w->cap > PG_UINT32_MAX / 2 ? PG_UINT32_MAX : Max(1024, w->cap * 2);
 
 		/* Cap at spool_limit while below it; grow geometrically once a dense SB exceeds spool_limit. */
-		w->cap = need <= limit ? Max(need, Min(grown, limit)) : Max(need, grown);
-		w->keys = grow(w->mcxt, w->keys, (Size) w->cap * sizeof(SiftKey));
-		w->tf = grow(w->mcxt, w->tf, w->cap);
-		w->bound = grow(w->mcxt, w->bound, w->cap);
-		w->ckpt = grow(w->mcxt, w->ckpt, (Size) ((w->cap + SIFT_POS_EVERY - 1) / SIFT_POS_EVERY) * sizeof(uint32));
+		const uint32 cap = need <= limit ? Max(need, Min(grown, limit)) : Max(need, grown);
+
+		w->keys = sift_regrow_to(w->mcxt, w->keys, (Size) cap * sizeof(SiftKey));
+		w->tf = sift_regrow_to(w->mcxt, w->tf, cap);
+		w->bound = sift_regrow_to(w->mcxt, w->bound, cap);
+		w->ckpt = sift_regrow_to(w->mcxt, w->ckpt, (Size) ((cap + SIFT_POS_EVERY - 1) / SIFT_POS_EVERY) * sizeof(uint32));
+		w->cap = cap;
 	}
 	if (w->n == 0)
 		w->haspos = pos != NULL;
@@ -294,8 +291,9 @@ out_grow(SiftPostingWriter *w, Size len)
 {
 	if (len > w->outcap)
 	{
-		w->outcap = Max(len, Max(4096, w->outcap * 2));
-		w->out = grow(w->mcxt, w->out, w->outcap);
+		const Size	cap = Max(len, Max(4096, w->outcap * 2));
+
+		sift_regrow_safe(w->mcxt, w->out, w->outcap, cap, 1);
 	}
 }
 
@@ -640,12 +638,14 @@ spool_group(SiftPostingWriter *w, uint32 i, uint32 j)
 	memcpy(&plen, blob + 20, sizeof(plen));
 	if (sp->ng == sp->maxg)
 	{
-		sp->maxg = Max(64, sp->maxg * 2);
-		sp->key = grow(w->mcxt, sp->key, (Size) sp->maxg * sizeof(uint32));
-		sp->poff = grow(w->mcxt, sp->poff, (Size) (sp->maxg + 1) * sizeof(uint32));
-		sp->base = grow(w->mcxt, sp->base, (Size) (sp->maxg + 1) * sizeof(uint32));
-		sp->gs = grow(w->mcxt, sp->gs, (Size) sp->maxg * sizeof(SiftGroupScore));
-		sp->rows = grow(w->mcxt, sp->rows, (Size) sp->maxg * SIFT_BLKS_PER_SB);
+		const uint32 maxg = Max(64, sp->maxg * 2);
+
+		sp->key = sift_regrow_to(w->mcxt, sp->key, (Size) maxg * sizeof(uint32));
+		sp->poff = sift_regrow_to(w->mcxt, sp->poff, (Size) (maxg + 1) * sizeof(uint32));
+		sp->base = sift_regrow_to(w->mcxt, sp->base, (Size) (maxg + 1) * sizeof(uint32));
+		sp->gs = sift_regrow_to(w->mcxt, sp->gs, (Size) maxg * sizeof(SiftGroupScore));
+		sp->rows = sift_regrow_to(w->mcxt, sp->rows, (Size) maxg * SIFT_BLKS_PER_SB);
+		sp->maxg = maxg;
 	}
 	if (20 + 12 * (uint64) (sp->ng + 1) + sp->npayload + plen > SIFT_BLOB_MAX)
 		blob_too_big();
@@ -706,7 +706,11 @@ spool_blocks(SiftPostingWriter *w)
 			BufFileReadExact(sp->ckpt, &next, sizeof(next));
 		to = b + 1 < nck ? next : rawlen;
 		if (to - from > rawcap)
-			raw = grow(w->mcxt, raw, rawcap = to - from);
+		{
+			const Size	cap = to - from;
+
+			sift_regrow_safe(w->mcxt, raw, rawcap, cap, 1);
+		}
 		BufFileSeek(sp->pos, 0, from, SEEK_SET);
 		BufFileReadExact(sp->pos, raw, to - from);
 		out.len = 0;

@@ -33,3 +33,7 @@ TESTS += agg/vexpr/compile
 AUTOSTUB += agg/vexpr/compile
 LIB_agg/vexpr/compile = agg/vexpr/compile.c agg/vexpr/cal.c agg/vexpr/kern.c
 FX_agg/vexpr/compile  = $(SIMD_FX)
+
+TESTS += agg/kern_edges
+LIB_agg/kern_edges = $(LIB_agg/kernels)
+FX_agg/kern_edges  = $(SIMD_FX)

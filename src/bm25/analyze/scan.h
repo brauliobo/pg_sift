@@ -129,7 +129,7 @@ append_fold(const SiftAnalyzer *a, uint16 info, const uint8 *src, int clen,
 		f = &sift_fold_pool[sift_fold_recs[rec * 3 + a->mode - 1]];
 		flen = *f++;
 	}
-	if (*n + flen > *cap)
+	if (flen > *cap - *n)
 		*cap = *n;
 	else
 	{
@@ -284,6 +284,19 @@ scan_ascii(const SiftAnalyzer *a, const uint8 *s, int len, int *i, int *start, c
 
 static int	fold_chars(const SiftAnalyzer *a, const uint8 *s, int len, char *dst);
 
+/* The longest text whose folding (SIFT_FOLD_MAX_EXPAND bytes a byte, and a terminator) has an int length */
+#define FOLD_MAX_LEN	((PG_INT32_MAX - 1) / SIFT_FOLD_MAX_EXPAND)
+
+/* Before the buffer of a folding is made: a longer text has a folding no int counts */
+static inline void
+fold_len_check(int len)
+{
+	if (len > FOLD_MAX_LEN)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+						errmsg("sift: a text of %d bytes is longer than the %d bytes a word or a keyword can be folded from", len, FOLD_MAX_LEN),
+						errhint("Store the text in smaller values, or index it without case and accent folding.")));
+}
+
 /*
  * A keyword value, or a word of the text analyzer, over TERM_CAP bytes (folded) is a term of its first bytes, cut at a
  * character boundary, then U+FFFF and the 16 hex digits of the 64-bit FNV-1a hash of all of it: values that share their
@@ -323,6 +336,7 @@ long_word(SiftAnalyzer *a, const uint8 *s, int from, int to, char *dst)
 {
 	int			n;
 
+	fold_len_check(to - from);
 	ENSURE(a, kw, kwcap, (size_t) (to - from) * SIFT_FOLD_MAX_EXPAND + 1);
 	n = fold_chars(a, s + from, to - from, a->kw);
 	return n > TERM_CAP ? keyword_long(a, (const uint8 *) a->kw, n, dst) : 0;
@@ -340,6 +354,7 @@ scan_keyword(SiftAnalyzer *a, const uint8 *s, int len, int *off, int *start, cha
 	*off = len;
 	if (a->cfg.case_fold || a->cfg.accent_fold)
 	{
+		fold_len_check(len);
 		ENSURE(a, kw, kwcap, (size_t) len * SIFT_FOLD_MAX_EXPAND + 1);
 		n = fold_chars(a, s, len, a->kw);
 		s = (const uint8 *) a->kw;

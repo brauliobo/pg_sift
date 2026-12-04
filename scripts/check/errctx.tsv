@@ -27,6 +27,7 @@ src/col/granule/promo.c	src/col/f2/agg/bridge.c src/col/f2/scan/fetch.c src/col/
 src/col/granule/promo_prefix.c	src/col/f2/agg/bridge.c src/col/f2/scan/fetch.c src/col/f2/write.c
 src/col/granule/tid.c	src/col/f2/agg/bridge.c src/col/f2/scan/fetch.c src/col/f2/write.c
 src/col/granule/vec.c	src/col/f2/agg/bridge.c src/col/f2/scan/fetch.c src/col/f2/write.c
+src/col/shred/pg.c	src/col/f2/agg/bridge.c src/col/f2/scan/fetch.c src/col/f2/write.c
 src/col/f2/cube/ring_io.c	-
 src/col/f2/l0/batch_codec.c	src/col/f2/agg/bridge.c src/col/f2/scan/fetch.c src/col/f2/write.c
 src/col/f2/l0/shard_dir.c	src/col/f2/agg/bridge.c src/col/f2/scan/fetch.c src/col/f2/write.c

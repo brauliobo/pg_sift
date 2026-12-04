@@ -330,7 +330,7 @@ ext_own_reg(SiftVec *regs, bool *own, uint64 (*valid)[SIFT_VEC_WORDS], uint8 *bu
 }
 
 static void
-ext_op(MemoryContext bcx, SiftVec *regs, bool *own, uint64 (*valid)[SIFT_VEC_WORDS], uint8 *bufs, size_t reg_bytes, const SiftVecOp *op, const uint64 *act, uint16 n, uint64 *m_v, uint64 *m_k, Fail *f)
+ext_op(MemoryContext bcx, SiftVec *regs, bool *own, uint64 (*valid)[SIFT_VEC_WORDS], uint8 *bufs, uint8 *scratch, size_t reg_bytes, const SiftVecOp *op, const uint64 *act, uint16 n, uint64 *m_v, uint64 *m_k, Fail *f)
 {
 	const SiftVec a = regs[op->a];
 	const int	nw = AK_NW(n);
@@ -352,8 +352,11 @@ ext_op(MemoryContext bcx, SiftVec *regs, bool *own, uint64 (*valid)[SIFT_VEC_WOR
 	if (op->op == VOP_JSONB_TEXT)
 	{
 		const SiftVec b = regs[op->b];
+		SiftVec    *d = ext_own_reg(regs, own, valid, bufs, reg_bytes, op->dst, n);
+		SiftVec		doc = a;
 
-		vx_ext_jsonb_text(bcx, ext_own_reg(regs, own, valid, bufs, reg_bytes, op->dst, n), &a, &b, act, n, f);
+		doc.data = (void *) vx_source_of(scratch, a.data, d->data, n, sizeof(Datum), sizeof(SiftStrView));
+		vx_ext_jsonb_text(bcx, d, &doc, &b, act, n, f);
 		return;
 	}
 	{
@@ -396,7 +399,7 @@ ext_op(MemoryContext bcx, SiftVec *regs, bool *own, uint64 (*valid)[SIFT_VEC_WOR
 }
 
 void
-vx_ext_op_run(MemoryContext bcx, SiftVec *regs, bool *own, uint64 (*valid)[SIFT_VEC_WORDS], uint8 *bufs, size_t reg_bytes, const SiftVecOp *op, const uint64 *act, uint16 n, uint64 *m_v, uint64 *m_k, Fail *f)
+vx_ext_op_run(MemoryContext bcx, SiftVec *regs, bool *own, uint64 (*valid)[SIFT_VEC_WORDS], uint8 *bufs, uint8 *scratch, size_t reg_bytes, const SiftVecOp *op, const uint64 *act, uint16 n, uint64 *m_v, uint64 *m_k, Fail *f)
 {
 	uint64		live[SIFT_VEC_WORDS];
 	const uint32 holdoff = InterruptHoldoffCount,
@@ -406,7 +409,7 @@ vx_ext_op_run(MemoryContext bcx, SiftVec *regs, bool *own, uint64 (*valid)[SIFT_
 	act = before_fail(live, act, f, AK_NW(n));
 	PG_TRY();
 	{
-		ext_op(bcx, regs, own, valid, bufs, reg_bytes, op, act, n, m_v, m_k, f);
+		ext_op(bcx, regs, own, valid, bufs, scratch, reg_bytes, op, act, n, m_v, m_k, f);
 	}
 	PG_CATCH();
 	{
@@ -553,6 +556,13 @@ vx_ext_str_unary(MemoryContext bcx, SiftVec *d, const SiftVec *a, bool upper, Oi
 	MemoryContextSwitchTo(old);
 }
 
+/* The bytes of the character at s[pos] of a string of len bytes that has no terminator: a character cut by the end of the string ends with it */
+static inline uint32
+mb_step(const char *s, uint32 pos, uint32 len)
+{
+	return Min((uint32) pg_mblen(s + pos), len - pos);
+}
+
 void
 vx_ext_str_substr(SiftVec *d, const SiftVec *a, const SiftVec *start, const SiftVec *cnt, bool has_cnt, const uint64 *chk, uint16 n, Fail *f)
 {
@@ -613,7 +623,7 @@ vx_ext_str_substr(SiftVec *d, const SiftVec *a, const SiftVec *start, const Sift
 
 				while (skip > 0 && pos < slen)
 				{
-					pos += (uint32) pg_mblen(s + pos);
+					pos += mb_step(s, pos, slen);
 					skip--;
 				}
 				if (pos >= slen)
@@ -630,11 +640,9 @@ vx_ext_str_substr(SiftVec *d, const SiftVec *a, const SiftVec *start, const Sift
 
 					while (left > 0 && end < slen)
 					{
-						end += (uint32) pg_mblen(s + end);
+						end += mb_step(s, end, slen);
 						left--;
 					}
-					if (end > slen)
-						end = slen;
 					out[row] = sift_vstr_make(s + pos, end - pos);
 				}
 			}
@@ -751,8 +759,11 @@ vx_ext_jsonb_text(MemoryContext bcx, SiftVec *d, const SiftVec *doc, const SiftV
 			if (!fcinfo->isnull)
 			{
 				text	   *t = DatumGetTextPP(res);
+				const uint32 tl = VARSIZE_ANY_EXHDR(t);
 
-				out[row] = sift_vstr_make(VARDATA_ANY(t), VARSIZE_ANY_EXHDR(t));
+				out[row] = sift_vstr_make(VARDATA_ANY(t), tl);
+				if (tl <= 12)
+					pfree(t);
 				d->valid[w] |= UINT64CONST(1) << bit;
 			}
 		}
@@ -865,13 +876,15 @@ vx_ext_str_match(MemoryContext bcx, const SiftVec *a, const SiftVexprPat *pat, u
 	regex_t    *re = NULL;
 	MemoryContext old = MemoryContextSwitchTo(bcx);
 
+	/* a row that raises leaves the words after its own unwritten: they are known to be no row's */
+	memset(true_out, 0, nw * sizeof(uint64));
+	memset(known_out, 0, nw * sizeof(uint64));
 	for (int w = 0; w < nw; w++)
 	{
 		const uint64 valid = ext_vword(a, w, nw, tail);
 		uint64		rows = act[w] & valid;
 
 		known_out[w] = valid;
-		true_out[w] = 0;
 		for (; rows != 0; rows &= rows - 1)
 		{
 			const int	bit = pg_rightmost_one_pos64(rows);

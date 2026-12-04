@@ -153,17 +153,25 @@ convert(SiftShred *sh, SiftShredRecheck *rc, int col, char *text)
 	}
 }
 
+/* Room for one more member: the capacity changes after the array has grown */
+static void
+member_room(SiftShredRecheck *rc)
+{
+	const int	cap = Max(8, rc->memcap * 2);
+
+	if (rc->nmem < rc->memcap)
+		return;
+	SIFT_REGROW(rc->mem, (Size) cap * sizeof(SiftRecheckMember));
+	rc->memcap = cap;
+}
+
 void
 sift_shred_recheck_member(SiftShredRecheck *rc, int col, const char *key, Oid cast)
 {
 	MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(rc->col));
 	SiftRecheckMember *m;
 
-	if (rc->nmem == rc->memcap)
-	{
-		rc->memcap = Max(8, rc->memcap * 2);
-		SIFT_REGROW(rc->mem, rc->memcap * sizeof(SiftRecheckMember));
-	}
+	member_room(rc);
 	m = &rc->mem[rc->nmem++];
 	m->col = col;
 	m->key = pstrdup(key);
@@ -179,11 +187,7 @@ sift_shred_recheck_haskey(SiftShredRecheck *rc, int col, const char *key)
 	MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(rc->col));
 	SiftRecheckMember *m;
 
-	if (rc->nmem == rc->memcap)
-	{
-		rc->memcap = Max(8, rc->memcap * 2);
-		SIFT_REGROW(rc->mem, rc->memcap * sizeof(SiftRecheckMember));
-	}
+	member_room(rc);
 	m = &rc->mem[rc->nmem++];
 	m->col = col;
 	m->key = pstrdup(key);

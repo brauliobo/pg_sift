@@ -400,7 +400,8 @@ akc_equiv_new(const SiftAggKernels *a, const SiftAggKernels *b, uint64 seed, int
 
 		PRED_RUN(k[t_]->lut_u32(o[t_], vu, n, base, nlut, lut));
 		PRED_RUN(k[t_]->in_set_i64(o[t_], v64, n, set, nset));
-		PRED_RUN(k[t_]->cmp_strview_eq(o[t_], sv, n, target));
+		PRED_RUN(k[t_]->cmp_strview_eq(o[t_], sv, NULL, n, target));
+		PRED_RUN(k[t_]->cmp_strview_eq(o[t_], sv, vm, n, target));
 		PRED_RUN(k[t_]->stream_run_ne_i64(o[t_], v64, NULL, n));
 		PRED_RUN(k[t_]->stream_run_ne_i64(o[t_], w64, vm, n));
 		bad += !ok;

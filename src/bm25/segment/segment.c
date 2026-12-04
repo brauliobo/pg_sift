@@ -265,10 +265,9 @@ index_sb(SiftSegment *seg, DocMap *dm)
 		corrupt(seg, "DOCMAP record of SB %u spans %llu bytes, its rows %llu.", sb, ULL(dm->reclen), ULL(row - dm->rec));
 	if (dm->dlcode != 0 && nslots > dm->xcap)
 	{
-		if (dm->xdl)
-			pfree(dm->xdl);
-		dm->xcap = Max(nslots, 4096);
-		dm->xdl = MemoryContextAlloc(dm->mcxt, dm->xcap * sizeof(uint16));
+		const Size	cap = Max(nslots, 4096);
+
+		sift_window_grow_safe(dm->mcxt, dm->xdl, dm->xcap, cap, sizeof(uint16), 0, SIFT_SIMD_ALIGN);
 	}
 	dm->xslots = nslots;
 	memset(dm->xdone, 0, sizeof(dm->xdone));
@@ -293,12 +292,12 @@ load_sb(SiftSegment *seg, DocMap *dm, int64 i)
 		dm->om = MemoryContextAllocAligned(seg->mcxt, SIFT_SB_PAGES * SIFT_OFFMASK_WORDS * sizeof(uint64), SIFT_SIMD_ALIGN, 0);
 	if (len > dm->reccap)
 	{
-		dm->reccap = Max(len, 4096);
-		if (dm->rec)
-			pfree(dm->rec);
-		dm->rec = MemoryContextAllocAligned(seg->mcxt, dm->reccap + 16, SIFT_SIMD_ALIGN, MCXT_ALLOC_HUGE);
+		const Size	cap = Max(len, 4096);
+
+		sift_window_grow_safe(seg->mcxt, dm->rec, dm->reccap, cap, 1, 16, SIFT_SIMD_ALIGN);
 	}
 	seg_read(seg, r->off, len, dm->rec);
+	memset(dm->rec + len, 0, 16);
 	h = (uint32 *) dm->rec;
 	dm->dlcode = h[0] >> SIFT_DL_CODE_SHIFT;
 	h[0] &= (1U << SIFT_DL_CODE_SHIFT) - 1;
@@ -515,14 +514,15 @@ field_rows(SiftSegment *seg, DocMap *dm, int f)
 		return dm->fxdl[f];
 	if ((Size) dm->xslots + 16 > dm->fxcap[f])
 	{
-		if (dm->fxdl[f])
-			pfree(dm->fxdl[f]);
-		dm->fxcap[f] = Max(dm->xslots + 16, 4096);
-		dm->fxdl[f] = MemoryContextAlloc(seg->mcxt, dm->fxcap[f] * sizeof(uint16));
+		const Size	cap = Max(dm->xslots + 16, 4096);
+
+		sift_window_grow_safe(seg->mcxt, dm->fxdl[f], dm->fxcap[f], cap, sizeof(uint16), 0, SIFT_SIMD_ALIGN);
 	}
 	seg_read(seg, dm->ft->fdir_off + ((uint64) dm->cur * dm->ft->nfields + f) * sizeof(ref), sizeof(ref), &ref);
 	if (ref.dlcode > 2)
 		corrupt(seg, "Field length record of SB %u has rows of width code %d.", dm->dir[dm->cur].sb, ref.dlcode);
+	if (ref.len != 0 && (ref.off < dm->recs_end || ref.off + ref.len > dm->dir_off))
+		corrupt(seg, "Field length record of SB %u (%u bytes at %llu) is outside the records.", dm->dir[dm->cur].sb, ref.len, ULL(ref.off));
 	for (int p = 0; p < SIFT_SB_PAGES; p++)
 		if (dm->rows[p])
 			bytes += SIFT_DL_ROW_BYTES(ref.dlcode, dm->rowlen[p]);
@@ -535,12 +535,12 @@ field_rows(SiftSegment *seg, DocMap *dm, int f)
 
 		if (ref.len + 32 > dm->freccap)
 		{
-			if (dm->frec)
-				pfree(dm->frec);
-			dm->freccap = Max(ref.len + 32, 4096);
-			dm->frec = MemoryContextAlloc(seg->mcxt, dm->freccap);
+			const Size	cap = Max(ref.len + 32, 4096);
+
+			sift_window_grow_safe(seg->mcxt, dm->frec, dm->freccap, cap, 1, 0, SIFT_SIMD_ALIGN);
 		}
 		seg_read(seg, ref.off, ref.len, dm->frec);
+		memset((uint8 *) dm->frec + ref.len, 0, 32);
 		row = dm->frec;
 		for (int p = 0; p < SIFT_SB_PAGES; p++)
 		{
@@ -638,12 +638,12 @@ attr_load(SiftSegment *seg, DocMap *dm, int col)
 	a = attr_ref(seg, dm, i, col);
 	if (a->len > dm->arecap[col])
 	{
-		dm->arecap[col] = Max(a->len, 4096);
-		if (dm->arec[col])
-			pfree(dm->arec[col]);
-		dm->arec[col] = MemoryContextAlloc(seg->mcxt, dm->arecap[col] + SIFT_KERN_PAD);
+		const Size	cap = Max(a->len, 4096);
+
+		sift_window_grow_safe(seg->mcxt, dm->arec[col], dm->arecap[col], cap, 1, SIFT_KERN_PAD, SIFT_SIMD_ALIGN);
 	}
 	seg_read(seg, a->off, a->len, dm->arec[col]);
+	memset((uint8 *) dm->arec[col] + a->len, 0, SIFT_KERN_PAD);
 	memcpy(h, dm->arec[col], sizeof(*h));
 	if (!(h->flags & SIFT_ATTR_NOROWS))
 	{
@@ -770,8 +770,9 @@ sift_seg_attr_page_mask(const SiftAttrBlock *ab, int pg, const SiftAttrTest *tes
 		for (uint64 m = mask[k]; m; m &= m - 1)
 		{
 			int			bit = pg_rightmost_one_pos64(m);
+			int			slot = k * 64 + bit;
 			int64		v = 0;
-			int			st = sift_attr_get(ab, pg, k * 64 + bit, &v);
+			int			st = slot < ab->nslots[pg] ? sift_attr_get(ab, pg, slot, &v) : SIFT_AV_UNKNOWN;
 
 			if (unknown && st == SIFT_AV_UNKNOWN)
 				unknown[k] |= UINT64CONST(1) << bit;

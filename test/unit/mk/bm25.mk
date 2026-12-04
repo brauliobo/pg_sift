@@ -5,10 +5,11 @@ BM25_TESTS = bm25/bitmap_seek_lim bm25/bounds_huge bm25/doc bm25/doc_interrupts 
              bm25/pos_records_huge bm25/posblk_huge bm25/posblk_postw bm25/post_bounds_huge bm25/rank_budget bm25/runs_batch_pos bm25/segcache_huge bm25/segcache_oom bm25/step_safety bm25/tail_bounds \
              bm25/wbind_export_huge bm25/wread_huge bm25/writer_posblk_huge
 
-TESTS    += $(BM25_TESTS) bm25/analyze_huge bm25/field_terms
+TESTS    += $(BM25_TESTS) bm25/analyze_huge bm25/analyze_fold_overflow bm25/field_terms
 AUTOSTUB += $(BM25_TESTS)
 $(foreach t,$(BM25_TESTS),$(eval XFLAGS_$(t) = -D_GNU_SOURCE -Wno-unused-function))
 LIB_bm25/analyze_huge   = bm25/analyze/analyze.c bm25/analyze/config.c bm25/analyze/stem.c
+LIB_bm25/analyze_fold_overflow = $(LIB_bm25/analyze_huge)
 LIB_bm25/doc            = $(LIB_bm25/analyze_huge)
 LIB_bm25/field_terms    = $(LIB_bm25/analyze_huge)
 LIB_bm25/doc_interrupts = $(LIB_bm25/analyze_huge)
@@ -20,3 +21,7 @@ LIB_bm25/par_units_spill = core/par/topk.c
 LIB_bm25/posblk_postw   = bm25/blob.c bm25/bitmap/bitmap.c bm25/bitmap/scalar.c bm25/bitmap/avx2.c bm25/bitmap/avx512.c bm25/bitmap/neon.c core/cpu.c
 LIB_bm25/post_bounds_huge = $(BITMAP_KERNELS)
 LIB_bm25/writer_posblk_huge = bm25/bitmap/bitmap.c bm25/bitmap/scalar.c bm25/bitmap/avx2.c bm25/bitmap/avx512.c bm25/bitmap/neon.c core/cpu.c
+
+TESTS    += bm25/corrupt_bounds
+AUTOSTUB += bm25/corrupt_bounds
+XFLAGS_bm25/corrupt_bounds = -D_GNU_SOURCE -Wno-unused-function

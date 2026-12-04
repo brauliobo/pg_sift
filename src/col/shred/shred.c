@@ -101,6 +101,17 @@ sift_shred_free(SiftShred *sh)
 	MemoryContextDelete(sh->mcxt);
 }
 
+/* The capacity that doubles from cur (16 at least) to hold need, computed in 64 bits */
+static uint32
+grown_cap(uint32 cur, uint32 need)
+{
+	uint64		cap = Max(16, (uint64) cur * 2);
+
+	while (cap < need)
+		cap *= 2;
+	return (uint32) Min(cap, PG_UINT32_MAX);
+}
+
 /* Room for `need` elements in group g: the slots of its columns and the member ids of a map */
 static void
 reserve_elems(SiftShred *sh, int g, uint32 need)
@@ -111,18 +122,17 @@ reserve_elems(SiftShred *sh, int g, uint32 need)
 
 	if (need <= gr->cap)
 		return;
-	for (cap = Max(16, gr->cap * 2); cap < need;)
-		cap *= 2;
+	cap = grown_cap(gr->cap, need);
 	for (int i = 0; i < gd->ncols; i++)
 	{
 		SiftShredCol *col = &sh->doc.col[gd->cols[i]];
 
 		col->state = regrow(sh, col->state, cap);
 		col->tag = regrow(sh, col->tag, cap);
-		col->val = regrow(sh, col->val, cap * sizeof(SiftShredVal));
+		col->val = regrow(sh, col->val, (Size) cap * sizeof(SiftShredVal));
 	}
 	if (gd->kind == SIFT_SHRED_MAP)
-		gr->keyid = regrow(sh, gr->keyid, cap * sizeof(uint32));
+		gr->keyid = regrow(sh, gr->keyid, (Size) cap * sizeof(uint32));
 	gr->cap = cap;
 }
 
@@ -135,9 +145,8 @@ reserve_parents(SiftShred *sh, int g, uint32 need)
 
 	if (need <= gr->pcap)
 		return;
-	for (cap = Max(16, gr->pcap * 2); cap < need;)
-		cap *= 2;
-	gr->end = regrow(sh, gr->end, cap * sizeof(uint32));
+	cap = grown_cap(gr->pcap, need);
+	gr->end = regrow(sh, gr->end, (Size) cap * sizeof(uint32));
 	gr->lstate = regrow(sh, gr->lstate, cap);
 	gr->ltag = regrow(sh, gr->ltag, cap);
 	gr->pcap = cap;
@@ -331,12 +340,16 @@ list_set(SiftShred *sh, NodeP n, SiftShredState st, uint8 tag)
 static void *
 pay_grow(SiftShred *sh, void *p, uint32 *cap, Size min, Size need, Size width)
 {
+	const Size	grown = Min(Max(Max(min, (Size) *cap * 2), need), MaxAllocSize / width);
+	void	   *q;
+
 	if (need > MaxAllocSize / width)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
 						errmsg("sift shred: the values of a document its columns cannot hold need more than %zu bytes", (size_t) MaxAllocSize),
 						errhint("Take the paths of those values out of the declared paths, or store them in smaller documents.")));
-	*cap = Min(Max(Max(min, (Size) *cap * 2), need), MaxAllocSize / width);
-	return regrow(sh, p, *cap * width);
+	q = regrow(sh, p, grown * width);
+	*cap = (uint32) grown;
+	return q;
 }
 
 /* Keeps the value of the current event as the payload of an OVERFLOW slot, when the driver can serialise it and the slot holds that value (not the absence of one) */
@@ -754,10 +767,12 @@ leaf_text(SiftShred *sh, NodeP t, const char *s, int len)
 		leaf_overflow(sh, t, SIFT_SHRED_OVF_TRUNC, sh->evtag);
 	else
 	{
-		if (doc->text == NULL || doc->ntext + len > doc->textcap)
+		if (doc->text == NULL || (uint64) doc->ntext + len > doc->textcap)
 		{
-			doc->textcap = Max(Max(4096, doc->textcap * 2), doc->ntext + len);
-			doc->text = regrow(sh, doc->text, doc->textcap);
+			const uint32 cap = (uint32) Max(Min(Max(4096, (uint64) doc->textcap * 2), sh->limits.max_bytes), (uint64) doc->ntext + len);
+
+			doc->text = regrow(sh, doc->text, cap);
+			doc->textcap = cap;
 		}
 		memcpy(doc->text + doc->ntext, s, len);
 		v->s.off = doc->ntext;

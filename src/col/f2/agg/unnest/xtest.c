@@ -518,7 +518,7 @@ eval_conj_chunk(const UnXConj *cj, const SiftAggStreamIn *st, uint32 abs_at, uin
 		const SiftStrView *sv = (const SiftStrView *) vvec->data + abs_at;
 		const SiftStrView target = sift_vstr_make(cj->str_val, cj->str_len);
 
-		sift_aggk->cmp_strview_eq(bits, sv, (uint16) cnt, target);
+		sift_aggk->cmp_strview_eq(bits, sv, vvalid, (uint16) cnt, target);
 		if (cj->op == SCMP_NE)
 			for (uint32 w = 0; w < nwords; w++)
 				bits[w] = ~bits[w];

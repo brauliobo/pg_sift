@@ -15,6 +15,19 @@ get_varint(const uint8 *p, const uint8 *end, uint64 *x)
 	return p;
 }
 
+/* A varint that the dictionary stores for a 32-bit field */
+static const uint8 *
+get_u32(const uint8 *p, const uint8 *end, uint32 *x)
+{
+	uint64		v;
+
+	p = get_varint(p, end, &v);
+	if (v > PG_UINT32_MAX)
+		corrupt("Dictionary value %llu is past 32 bits.", (unsigned long long) v);
+	*x = (uint32) v;
+	return p;
+}
+
 SiftDict *
 sift_dict_open(SiftStreamReader *sr, const SiftSegHeaderData *hdr, MemoryContext mcxt)
 {
@@ -143,7 +156,9 @@ block_next_impl(BlockIter *it, SiftTermInfo *info, bool slots)
 		if (info->df == 15)
 		{
 			it->p = get_varint(it->p, it->end, &v);
-			info->df += v;
+			if (v > PG_UINT32_MAX - 15)
+				corrupt("Dictionary df %llu is past 32 bits.", (unsigned long long) v);
+			info->df += (uint32) v;
 		}
 		if (info->df == 0 || it->p >= it->end)
 			corrupt("Truncated dictionary entry.");
@@ -151,9 +166,8 @@ block_next_impl(BlockIter *it, SiftTermInfo *info, bool slots)
 	}
 	else
 	{
-		it->p = get_varint(it->p, it->end, &v);
-		info->df = v;
-		if (it->end - it->p < 2)
+		it->p = get_u32(it->p, it->end, &info->df);
+		if (info->df == 0 || it->end - it->p < 2)
 			corrupt("Truncated dictionary entry.");
 		info->flags = *it->p++;
 		info->max_bound = *it->p++;
@@ -189,17 +203,13 @@ block_next_impl(BlockIter *it, SiftTermInfo *info, bool slots)
 		}
 		return true;
 	}
-	it->p = get_varint(it->p, it->end, &v);
-	info->post_len = v;
+	it->p = get_u32(it->p, it->end, &info->post_len);
 	it->p = get_varint(it->p, it->end, &v);
 	if (v > info->post_len)
 		corrupt("Sidecar of %llu bytes in a term blob of %u.", (unsigned long long) v, info->post_len);
 	info->codec_len = info->post_len - v;
 	if (!(info->flags & SIFT_TERM_ALL_TF1))
-	{
-		it->p = get_varint(it->p, it->end, &v);
-		info->nnib = v;
-	}
+		it->p = get_u32(it->p, it->end, &info->nnib);
 	if (info->flags & SIFT_TERM_POS)
 	{
 		it->p = get_varint(it->p, it->end, &v);

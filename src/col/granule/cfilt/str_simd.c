@@ -346,11 +346,16 @@ sift_cfstr_bits_live_in(SiftStrMemo *m, const SiftCfiltPred *cp, const SiftChunk
 	switch (c->enc)
 	{
 		case SIFT_CENC_STR_INLINE:
-			src = (StrSrc) {.offs = (const uint32 *) c->body,.bytes = (const uint8 *) c->body + 4 * ((uint64) nn + 1)};
-			src_bits(&o, &src, nn, live, dense);
+			{
+				const char *bytes;
+
+				sift_chunk_open_str_inline(c, &src.offs, &bytes);
+				src.bytes = (const uint8 *) bytes;
+				src_bits(&o, &src, nn, live, dense);
+			}
 			break;
 		case SIFT_CENC_STR_VIEW:
-			src = (StrSrc) {.views = c->body,.heap = c->body + (uint64) nn * sizeof(SiftStrView)};
+			sift_chunk_open_str_view(c, &src.views, &src.heap);
 			src_bits(&o, &src, nn, live, dense);
 			break;
 		case SIFT_CENC_STR_BLOCK:

@@ -19,6 +19,7 @@
 #include "col/shred/pg.h"
 #include "col/api/rel.h"
 #include "core/compat.h"
+#include "core/par/arena.h"
 
 /* An object with more than this many members per declared key is searched by key, else walked */
 #define LOOKUP_RATIO 3
@@ -177,14 +178,31 @@ walk_number(SiftShred *sh, Numeric num)
 		sift_shred_number(sh, NULL, 0);
 }
 
+/* A stored payload is the varlena sift_shred_pay_jsonb made: its 4-byte header says its length, and a root container follows */
+static bool
+held_payload_ok(const char *payload, uint32 len)
+{
+	uint32		hdr;
+
+	if (len < VARHDRSZ + sizeof(uint32) || len > MaxAllocSize)
+		return false;
+	memcpy(&hdr, payload, sizeof(hdr));
+	return VARATT_IS_4B_U(&hdr) && VARSIZE_4B(&hdr) == len;
+}
+
 bool
 sift_shred_held_int(const char *payload, uint32 len, int64 *out)
 {
-	Jsonb	   *jb = memcpy(palloc(len), payload, len);
+	Jsonb	   *jb;
 	JsonbValue	v;
-	bool		held = JsonbExtractScalar(&jb->root, &v) && v.type == jbvNumeric &&
-		sift_col_numeric_key_exact(0, NumericGetDatum(v.val.numeric), out);
+	bool		held;
 
+	if (payload == NULL)
+		return false;
+	if (!held_payload_ok(payload, len))
+		SIFT_FAIL_CORRUPT("sift: a kept jsonb value of %u bytes is not one", len);
+	jb = memcpy(palloc(len), payload, len);
+	held = JsonbExtractScalar(&jb->root, &v) && v.type == jbvNumeric && sift_col_numeric_key_exact(0, NumericGetDatum(v.val.numeric), out);
 	pfree(jb);
 	return held;
 }
@@ -294,31 +312,29 @@ elem_storage(Oid elem, int16 *len, bool *byval, char *align)
 	*align = elem == INT2OID ? TYPALIGN_SHORT : elem == INT8OID ? TYPALIGN_DOUBLE : TYPALIGN_INT;
 }
 
-/* A native array as the value of a list: its elements flattened in storage order (a multidimensional array is one list, as unnest reads it) */
+/* A native array as the value of a list: its elements flattened in storage order (a multidimensional array is one list, as unnest reads it), read one at a time up to
+ * the elements a document keeps */
 void
 sift_shred_array(SiftShred *sh, ArrayType *arr)
 {
-	Oid			elem = ARR_ELEMTYPE(arr);
-	int16		len;
-	bool		byval;
-	char		align;
-	Datum	   *vals;
-	bool	   *nulls;
-	int			n;
+	const Oid	elem = ARR_ELEMTYPE(arr);
+	ArrayMetaState meta = {.element_type = elem};
+	ArrayIterator it;
+	Datum		d;
+	bool		isnull;
 
 	if (!sift_shred_enter(sh, true))
 		return;
-	elem_storage(elem, &len, &byval, &align);
-	deconstruct_array(arr, elem, len, byval, align, &vals, &nulls, &n);
-	for (int i = 0; i < n; i++)
+	elem_storage(elem, &meta.typlen, &meta.typbyval, &meta.typalign);
+	it = array_create_iterator(arr, 0, &meta);
+	while (!sift_shred_full(sh) && array_iterate(it, &d, &isnull))
 	{
 		CHECK_FOR_INTERRUPTS();
-		if (nulls[i])
+		if (isnull)
 			sift_shred_null(sh);
 		else if (elem == INT2OID || elem == INT4OID || elem == INT8OID)
 		{
-			int64		v = elem == INT2OID ? DatumGetInt16(vals[i]) : elem == INT4OID ? DatumGetInt32(vals[i]) : DatumGetInt64(vals[i]);
-
+			int64		v = elem == INT2OID ? DatumGetInt16(d) : elem == INT4OID ? DatumGetInt32(d) : DatumGetInt64(d);
 			int			col;
 
 			if (sift_shred_target(sh, &col) == SIFT_SHRED_T_LEAF && sh->spec->cols[col].type == SIFT_SHRED_ASTEXT)
@@ -333,15 +349,12 @@ sift_shred_array(SiftShred *sh, ArrayType *arr)
 		}
 		else
 		{
-			text	   *t = DatumGetTextPP(vals[i]);
+			text	   *t = DatumGetTextPP(d);
 
 			sift_shred_string(sh, VARDATA_ANY(t), VARSIZE_ANY_EXHDR(t));
 		}
-		if (sift_shred_full(sh))
-			break;
 	}
-	pfree(vals);
-	pfree(nulls);
+	array_free_iterator(it);
 	sift_shred_leave(sh);
 }
 

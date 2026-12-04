@@ -60,7 +60,8 @@ word_at(const uint8 *p, uint32 n)
 {
 	uint64		w = 0;
 
-	memcpy(&w, p, Min(n, 8));
+	if (n > 0)
+		memcpy(&w, p, Min(n, 8));
 	return w;
 }
 
@@ -108,9 +109,16 @@ have_crc(void)
 #endif
 }
 
+/* the bytes of p of len after the first skip, none (p itself, which may be NULL for no bytes) when there are no more */
+static inline const uint8 *
+rest_at(const void *p, uint32 len, uint32 skip)
+{
+	return len > skip ? (const uint8 *) p + skip : (const uint8 *) p;
+}
+
 /* the first word of the bytes p of len: the length of a key with a length in front takes the first 4 bytes of it */
-#define BYTES_HASH(CORE, p, len) CORE(word_at((p), (len)), (const uint8 *) (p) + 8, (len) > 8 ? (len) - 8 : 0, (len))
-#define LENPFX_HASH(CORE, p, len) CORE((uint64) (len) | (word_at((p), Min((len), 4)) << 32), (const uint8 *) (p) + 4, (len) > 4 ? (len) - 4 : 0, (len) + 4)
+#define BYTES_HASH(CORE, p, len) CORE(word_at((p), (len)), rest_at((p), (len), 8), (len) > 8 ? (len) - 8 : 0, (len))
+#define LENPFX_HASH(CORE, p, len) CORE((uint64) (len) | (word_at((p), Min((len), 4)) << 32), rest_at((p), (len), 4), (len) > 4 ? (len) - 4 : 0, (len) + 4)
 
 static inline const uint8 *
 view_bytes(const SiftStrView *v)

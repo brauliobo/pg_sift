@@ -234,23 +234,23 @@ ak_in_set_i64_avx512(uint64 *out, const int64 *v, uint16 n, const int64 *set, ui
 
 /* Four views a vector: the equal halves of a pair say it, and only a view of more than 12 bytes with an equal first half is compared by content */
 K5 uint64
-bits_strview(const SiftStrView *v, __m512i t, bool tlong, const SiftStrView *target)
+bits_strview(const SiftStrView *v, __m512i t, bool tlong, const SiftStrView *target, uint32 vb)
 {
 	const uint32 e = _mm512_cmpeq_epi64_mask(LD(v), t);
 
 	if (!tlong)
-		return _pext_u32(e & (e >> 1), 0x55);
-	return ((e & 1) && ak_sv_eq(&v[0], target)) | ((uint64) ((e & 4) && ak_sv_eq(&v[1], target)) << 1) |
-		((uint64) ((e & 16) && ak_sv_eq(&v[2], target)) << 2) | ((uint64) ((e & 64) && ak_sv_eq(&v[3], target)) << 3);
+		return _pext_u32(e & (e >> 1), 0x55) & vb;
+	return ((e & 1) && (vb & 1) && ak_sv_eq(&v[0], target)) | ((uint64) ((e & 4) && (vb & 2) && ak_sv_eq(&v[1], target)) << 1) |
+		((uint64) ((e & 16) && (vb & 4) && ak_sv_eq(&v[2], target)) << 2) | ((uint64) ((e & 64) && (vb & 8) && ak_sv_eq(&v[3], target)) << 3);
 }
 
 X5 void
-ak_cmp_strview_eq_avx512(uint64 *out, const SiftStrView *v, uint16 n, SiftStrView target)
+ak_cmp_strview_eq_avx512(uint64 *out, const SiftStrView *v, const uint64 *valid, uint16 n, SiftStrView target)
 {
 	const __m512i t = _mm512_broadcast_i32x4(_mm_loadu_si128((const __m128i *) &target));
 	const bool	tlong = target.len > 12;
 
-	PRED_BITS(out, n, 4, bits_strview(v + j, t, tlong, &target), ak_sv_eq(&v[j], &target));
+	PRED_BITS(out, n, 4, bits_strview(v + j, t, tlong, &target, valid4(valid, j)), ak_valid_at(valid, j) && ak_sv_eq(&v[j], &target));
 }
 
 /* ---- the run boundaries ---- */

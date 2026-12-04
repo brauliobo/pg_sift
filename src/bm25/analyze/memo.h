@@ -10,6 +10,7 @@
 #define SIFT_ANALYZE_MEMO_H
 
 #include "core/host.h"
+#include "core/alloc_simd.h"
 
 #include "bm25/analyze/analyze.h"
 
@@ -41,28 +42,31 @@ memo_clear(StemMemo *m)
 		memset(m->tab, 0, (m->tabmask + 1) * sizeof(uint32));
 }
 
+/* The table twice as large (MEMO_TAB0 the first time), the entries of the arena put back in it: the old one is freed once the new one is had */
 static void
 memo_grow_tab(StemMemo *m)
 {
-	uint32		size = m->tab ? (m->tabmask + 1) * 2 : MEMO_TAB0;
+	const uint32 size = m->tab ? (m->tabmask + 1) * 2 : MEMO_TAB0,
+				mask = size - 1;
+	uint32	   *tab = MemoryContextAllocZero(m->mcxt, size * sizeof(uint32));
 
-	if (m->tab)
-		pfree(m->tab);
-	m->tab = MemoryContextAllocZero(m->mcxt, size * sizeof(uint32));
-	m->tabmask = size - 1;
 	for (uint32 off = 0; off < m->used;)
 	{
 		uint16		h[2];
 		uint32		i;
 
 		memcpy(h, m->arena + off, sizeof(h));
-		i = (uint32) sift_term_hash(m->arena + off + sizeof(h), h[0]) & m->tabmask;
+		i = (uint32) sift_term_hash(m->arena + off + sizeof(h), h[0]) & mask;
 
-		while (m->tab[i])
-			i = (i + 1) & m->tabmask;
-		m->tab[i] = off + 1;
+		while (tab[i])
+			i = (i + 1) & mask;
+		tab[i] = off + 1;
 		off += 4 + h[0] + (h[1] == MEMO_STOP ? 0 : h[1]);
 	}
+	if (m->tab)
+		pfree(m->tab);
+	m->tab = tab;
+	m->tabmask = mask;
 }
 
 /* fn(ctx, w, n) through the memo; the answer in w, as fn gives it */
@@ -104,8 +108,9 @@ memo_stem(StemMemo *m, MemoStemFn fn, void *ctx, char *w, int n)
 		}
 		else
 		{
-			m->cap = m->cap ? m->cap * 2 : 64 * 1024;
-			SIFT_REGROW_IN(m->mcxt, m->arena, m->cap);
+			const uint32 cap = m->cap ? m->cap * 2 : 64 * 1024;
+
+			sift_regrow_safe(m->mcxt, m->arena, m->cap, cap, 1);
 		}
 	}
 	hd[0] = n;

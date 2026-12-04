@@ -9,6 +9,7 @@
  */
 #include "core/host.h"
 
+#include "core/alloc_simd.h"
 #include "core/varint.h"
 
 #include "bm25/posting/posting.h"
@@ -75,8 +76,9 @@ rice_param(uint32 n, uint64 sum, uint64 *bits)
 void
 sift_posbuf_grow(SiftPosBuf *out, uint32 n)
 {
-	out->cap = Max(n, Max(64, out->cap * 2));
-	SIFT_REGROW_HUGE_IN(out->mcxt, out->v, (Size) out->cap * sizeof(uint32));
+	const uint32 cap = Max(n, Max(64, out->cap * 2));
+
+	sift_regrow_safe(out->mcxt, out->v, out->cap, cap, sizeof(uint32));
 }
 
 /* LEB128 at *pp, which the writer made */
@@ -328,7 +330,7 @@ sift_posblk_open(SiftPosBlk *bk, const uint8 *b, uint32 len, uint32 k)
 				return false;
 			x = (1U << nb) | br_get(b, bp, nb);
 			bp += nb;
-			if (bp > nbits || x > nbits)
+			if (bp > nbits || x > nbits || x == UINT32_MAX)
 				return false;
 			bk->cnt[i] = x + 1;
 			gaps += x;

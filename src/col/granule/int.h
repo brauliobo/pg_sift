@@ -145,6 +145,12 @@ extern void sift_str_own_free(SiftStrOwn *own);
 extern void sift_chunk_fixed16_sel(const SiftChunk *c, const uint32 *idx, int n, const char **p, uint32 *len);
 extern void sift_chunk_str_one(const SiftChunk *c, int k, const char **p, uint32 *len);
 
+/* The strings of a STR_INLINE chunk as they lie in it: nnonnull + 1 offsets from 0 that do not go down, and the bytes they end within; a chunk that is not so raises */
+extern void sift_chunk_open_str_inline(const SiftChunk *c, const uint32 **offs, const char **bytes);
+
+/* The views of a STR_VIEW chunk and the heap after them; a chunk whose views do not fit it or point outside the heap raises */
+extern void sift_chunk_open_str_view(const SiftChunk *c, const char **views, const char **heap);
+
 /* The offsets and bytes of every string of a STR_BLOCK chunk, palloc'd */
 extern void sift_chunk_block_strs_own(const SiftChunk *c, uint32 **offs, char **bytes);
 

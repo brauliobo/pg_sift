@@ -3,6 +3,7 @@
  */
 #include "core/host.h"
 #include "core/sift.h"
+#include "core/slice.h"
 
 #include <errno.h>
 #include <math.h>
@@ -102,6 +103,7 @@ sift_shred_dec_float(const SiftShredDec *d, const char *text, int len, bool is4,
 	double		v;
 	char	   *end;
 	uint64		mag;
+	bool		ok;
 
 	/* up to 15 digits are exact in a double and so are the powers of ten up to 10^22: one division is the correctly rounded value strtod gives (a float4 only for an integer) */
 	if (d->ex == 0 && d->nint + d->nfrac <= 15 && (!is4 || d->nfrac == 0))
@@ -119,9 +121,16 @@ sift_shred_dec_float(const SiftShredDec *d, const char *text, int len, bool is4,
 			return true;
 		}
 	}
-	errno = 0;
-	v = is4 ? (double) strtof(text, &end) : strtod(text, &end);
-	if (end != text + len || isinf(v) || (errno == ERANGE && v == 0))
+	{
+		SiftCStrBuf b;
+		const char *cs = sift_cstr_of(&b, text, len);
+
+		errno = 0;
+		v = is4 ? (double) strtof(cs, &end) : strtod(cs, &end);
+		ok = end == cs + len && !isinf(v) && !(errno == ERANGE && v == 0);
+		sift_cstr_done(&b);
+	}
+	if (!ok)
 		return false;
 	if (!is4 && sift_f8_exact_int(v) && !sift_shred_dec_integral(d, &mag))
 		return false;

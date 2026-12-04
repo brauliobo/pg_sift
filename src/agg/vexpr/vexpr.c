@@ -38,12 +38,21 @@ struct SiftVexprCtx
 
 typedef __int128 i128;
 
+/* The register file of reg_bytes a register, in place of the one the context had: the old one is freed once the new one is had */
 static void
 ctx_alloc_bufs(SiftVexprCtx *c, size_t reg_bytes)
 {
+	uint8	   *bufs = MemoryContextAllocAligned(c->cxt, reg_bytes * SIFT_VEXPR_MAX_REGS, 64, MCXT_ALLOC_ZERO);
+	uint8	   *scratch = MemoryContextAllocAligned(c->cxt, reg_bytes, 64, MCXT_ALLOC_ZERO);
+
+	if (c->bufs != NULL)
+	{
+		pfree(c->bufs);
+		pfree(c->scratch);
+	}
+	c->bufs = bufs;
+	c->scratch = scratch;
 	c->reg_bytes = reg_bytes;
-	c->bufs = MemoryContextAllocAligned(c->cxt, reg_bytes * SIFT_VEXPR_MAX_REGS, 64, MCXT_ALLOC_ZERO);
-	c->scratch = MemoryContextAllocAligned(c->cxt, reg_bytes, 64, MCXT_ALLOC_ZERO);
 }
 
 SiftVexprCtx *
@@ -397,16 +406,6 @@ pow10_i128(int shift)
 	return p;
 }
 
-/* The source of an operation that writes a wider element into the buffer of its source: the source is read from a copy */
-static const void *
-source_of(Run *r, const SiftVec *a, const SiftVec *d, size_t from_size, size_t to_size)
-{
-	if (a->data != d->data || to_size <= from_size)
-		return a->data;
-	memcpy(r->c->scratch, a->data, (size_t) r->n * from_size);
-	return r->c->scratch;
-}
-
 static void
 op_cast(Run *r, const SiftVecOp *op)
 {
@@ -425,7 +424,7 @@ op_cast(Run *r, const SiftVecOp *op)
 		d->valid = NULL;
 	if (numeric)
 		d->nan = a.nan;
-	src = source_of(r, &a, d, esize(op->type), esize(op->type_to));
+	src = vx_source_of(r->c->scratch, a.data, d->data, r->n, esize(op->type), esize(op->type_to));
 	if (to_datum)
 	{
 		uint64		chk[SIFT_VEC_WORDS];
@@ -886,7 +885,7 @@ op_calendar(Run *r, const SiftVecOp *op)
 	const bool	trunc = op->op == VOP_DATE_TRUNC;
 	const bool	is_date = op->type == SVEC_I32;
 	SiftVec    *d = own_reg(r, op->dst, op->type_to, op->scale);
-	const void *src = source_of(r, &a, d, esize(op->type), esize(op->type_to));
+	const void *src = vx_source_of(r->c->scratch, a.data, d->data, r->n, esize(op->type), esize(op->type_to));
 	const uint64 *act = slot(r, op->act)->v;
 	uint64		chk[SIFT_VEC_WORDS],
 				special[SIFT_VEC_WORDS];
@@ -923,7 +922,7 @@ op_ext(Run *r, const SiftVecOp *op)
 {
 	VMask	   *m = op->op == VOP_STR_MATCH ? slot(r, op->dst) : NULL;
 
-	vx_ext_op_run(batch_cxt(r->c), r->c->regs, r->c->own, r->c->valid, r->c->bufs, r->c->reg_bytes,
+	vx_ext_op_run(batch_cxt(r->c), r->c->regs, r->c->own, r->c->valid, r->c->bufs, r->c->scratch, r->c->reg_bytes,
 				  op, slot(r, op->act)->v, r->n, m != NULL ? m->v : NULL, m != NULL ? m->k : NULL, &r->fail);
 }
 
@@ -937,11 +936,7 @@ sift_vexpr_eval(SiftVexprCtx *c, const SiftVexprProg *prog, const SiftVexprIn *i
 	if (c->batch_cxt != NULL)
 		MemoryContextReset(c->batch_cxt);
 	if (prog->wide && c->reg_bytes < REG_BYTES_WIDE)
-	{
-		pfree(c->bufs);
-		pfree(c->scratch);
 		ctx_alloc_bufs(c, REG_BYTES_WIDE);
-	}
 	for (int w = 0; w < run.nw; w++)
 	{
 		m0->v[w] = active[w] & ones(&run, w);

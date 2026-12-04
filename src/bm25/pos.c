@@ -5,6 +5,7 @@
 
 #include "bm25/posting/posting.h"
 #include "bm25/posting/int.h"
+#include "core/alloc_simd.h"
 #include "core/damage.h"
 
 static void
@@ -85,12 +86,10 @@ pos_window(const SiftPostingCursor *c, PosWin *w, uint64 off, Size want, Size *a
 		corrupt_pos(c);
 	if (w->buf == NULL || want > w->cap)
 	{
-		if (w->buf)
-			pfree(w->buf);
-		w->cap = Max(want, w->cap ? w->cap : POS_WINDOW);
+		const Size	cap = Max(want, w->cap ? w->cap : POS_WINDOW);
+
 		/* check-memory: allow bounded by one term's position block (<= SIFT_BLOB_MAX) */
-		w->buf = MemoryContextAllocHuge(c->mcxt, w->cap + POS_SLACK);
-		memset(w->buf + w->cap, 0, POS_SLACK);
+		sift_window_grow_safe(c->mcxt, w->buf, w->cap, cap, 1, POS_SLACK, MAXIMUM_ALIGNOF);
 		w->len = 0;
 	}
 	if (w->len == 0 || off < w->lo || (off + want > w->lo + w->len && w->lo + w->len < recs))
@@ -330,9 +329,10 @@ sift_post_pos_next(SiftPosReader *r, uint32 *len)
 		/* the record is cut off by the window: its start moves to the front and the window is refilled (a record longer than the window grows it) */
 		if (keep == r->cap)
 		{
-			r->cap *= 2;
+			const Size	cap = (Size) r->cap * 2;
+
 			/* check-memory: allow bounded by one posting's position record */
-			r->buf = repalloc_huge(r->buf, r->cap);
+			sift_regrow_safe(r->c->mcxt, r->buf, r->cap, cap, 1);
 		}
 		memmove(r->buf, r->buf + r->pos, keep);
 		have = Min(r->recs - r->next, r->cap - keep);

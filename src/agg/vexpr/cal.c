@@ -116,14 +116,32 @@ first_row(const uint64 *rows, uint16 n)
 
 static const int64 no_offset[SIFT_VEC_LEN];
 
-/* the least and greatest of v over the rows of chk that are not an infinity of a; false when there is none */
+static inline bool
+bit_of(const uint64 *m, int i)
+{
+	return (m[i >> 6] >> (i & 63)) & 1;
+}
+
+/* sp = the rows of a that are an infinity: read before a kernel that computes in place overwrites them */
+static void
+special_rows(uint64 *sp, const int64 *a, uint16 n)
+{
+	for (int w = 0; w < (n + 63) / 64; w++)
+	{
+		sp[w] = 0;
+		for (int j = 0; j < Min(64, n - w * 64); j++)
+			sp[w] |= (uint64) is_special_ts(a[w * 64 + j]) << j;
+	}
+}
+
+/* the least and greatest of v over the rows of chk that are not an infinity (sp); false when there is none */
 static bool
-finite_span(const int64 *v, const int64 *a, uint16 n, const uint64 *chk, int64 *lo, int64 *hi)
+finite_span(const int64 *v, const uint64 *sp, uint16 n, const uint64 *chk, int64 *lo, int64 *hi)
 {
 	*lo = INT64_MAX;
 	*hi = INT64_MIN;
 	for (int i = 0; i < n; i++)
-		if ((chk[i >> 6] >> (i & 63) & 1) && !is_special_ts(a[i]))
+		if (bit_of(chk, i) && !bit_of(sp, i))
 		{
 			*lo = Min(*lo, v[i]);
 			*hi = Max(*hi, v[i]);
@@ -131,26 +149,26 @@ finite_span(const int64 *v, const int64 *a, uint16 n, const uint64 *chk, int64 *
 	return *lo <= *hi;
 }
 
-/* offs[i] = the offset of the piece of the zone that holds the instant a[i], for the rows of chk (the others are 0) */
+/* offs[i] = the offset of the piece of the zone that holds the instant a[i], for the rows of chk that are no infinity (sp) (the others are 0) */
 static void
-row_offsets(int64 *offs, ZoneOff *zone, const int64 *a, uint16 n, const uint64 *chk)
+row_offsets(int64 *offs, ZoneOff *zone, const int64 *a, const uint64 *sp, uint16 n, const uint64 *chk)
 {
 	int64		lo,
 				hi;
 
-	if (!finite_span(a, a, n, chk, &lo, &hi))
+	if (!finite_span(a, sp, n, chk, &lo, &hi))
 	{
 		memset(offs, 0, sizeof(int64) * n);
 		return;
 	}
 	zone_cover(zone, lo, hi);
 	for (int i = 0; i < n; i++)
-		offs[i] = (chk[i >> 6] >> (i & 63) & 1) && !is_special_ts(a[i]) ? zone_offset_at(zone, a[i]) : 0;
+		offs[i] = bit_of(chk, i) && !bit_of(sp, i) ? zone_offset_at(zone, a[i]) : 0;
 }
 
-/* offs[i] = the offset of the local time local[i], for the rows of chk (the others are 0): the piece PostgreSQL puts a local time in */
+/* offs[i] = the offset of the local time local[i], for the rows of chk that are no infinity (sp) (the others are 0): the piece PostgreSQL puts a local time in */
 static void
-local_offsets(int64 *offs, ZoneOff *zone, const int64 *local, const int64 *a, uint16 n, const uint64 *chk)
+local_offsets(int64 *offs, ZoneOff *zone, const int64 *local, const uint64 *sp, uint16 n, const uint64 *chk)
 {
 	int64		lo,
 				hi,
@@ -158,7 +176,7 @@ local_offsets(int64 *offs, ZoneOff *zone, const int64 *local, const int64 *a, ui
 				prev_off = 0;
 	bool		have_prev = false;
 
-	if (!finite_span(local, a, n, chk, &lo, &hi))
+	if (!finite_span(local, sp, n, chk, &lo, &hi))
 	{
 		memset(offs, 0, sizeof(int64) * n);
 		return;
@@ -166,7 +184,7 @@ local_offsets(int64 *offs, ZoneOff *zone, const int64 *local, const int64 *a, ui
 	zone_cover(zone, lo, hi);
 	for (int i = 0; i < n; i++)
 	{
-		if (!((chk[i >> 6] >> (i & 63) & 1) && !is_special_ts(a[i])))
+		if (!bit_of(chk, i) || bit_of(sp, i))
 			offs[i] = 0;
 		else
 		{
@@ -204,7 +222,10 @@ vcal_date_to_ts(int64 *d, const int32 *a, uint16 n, ZoneOff *zone, const uint64 
 	}
 	if (zone)
 	{
-		local_offsets(offs, zone, d, d, n, ok);
+		uint64		sp[SIFT_VEC_WORDS];
+
+		special_rows(sp, d, n);
+		local_offsets(offs, zone, d, sp, n, ok);
 		for (int i = 0; i < n; i++)
 		{
 			d[i] -= offs[i];
@@ -219,27 +240,22 @@ int
 vcal_date_trunc(int64 *d, const int64 *a, uint16 n, SiftVxUnit unit, ZoneOff *zone, const uint64 *chk, int32 *scratch)
 {
 	uint64		bad[SIFT_VEC_WORDS],
-				is_min[SIFT_VEC_WORDS],
+				sp[SIFT_VEC_WORDS],
 				is_max[SIFT_VEC_WORDS];
 	int64		offs[SIFT_VEC_LEN];
 	const int64 *off = no_offset;
 
+	/* d may be a: the infinities are read before the first write */
+	special_rows(sp, a, n);
 	for (int w = 0; w < (n + 63) / 64; w++)
 	{
-		uint64		lo = 0,
-					hi = 0;
-
+		is_max[w] = 0;
 		for (int j = 0; j < Min(64, n - w * 64); j++)
-		{
-			lo |= (uint64) (a[w * 64 + j] == INT64_MIN) << j;
-			hi |= (uint64) (a[w * 64 + j] == INT64_MAX) << j;
-		}
-		is_min[w] = lo;
-		is_max[w] = hi;
+			is_max[w] |= (uint64) (a[w * 64 + j] == INT64_MAX) << j;
 	}
 	if (zone)
 	{
-		row_offsets(offs, zone, a, n, chk);
+		row_offsets(offs, zone, a, sp, n, chk);
 		off = offs;
 	}
 	if (unit <= SVU_WEEK)
@@ -269,7 +285,7 @@ vcal_date_trunc(int64 *d, const int64 *a, uint16 n, SiftVxUnit unit, ZoneOff *zo
 	if (zone)
 	{
 		if (unit >= SVU_DAY)
-			local_offsets(offs, zone, d, a, n, chk);
+			local_offsets(offs, zone, d, sp, n, chk);
 		for (int i = 0; i < n; i++)
 			d[i] -= offs[i];
 	}
@@ -282,7 +298,7 @@ vcal_date_trunc(int64 *d, const int64 *a, uint16 n, SiftVxUnit unit, ZoneOff *zo
 		{
 			const int	i = w * 64 + j;
 
-			if ((is_min[w] | is_max[w]) >> j & 1)
+			if (sp[w] >> j & 1)
 				d[i] = (is_max[w] >> j & 1) ? INT64_MAX : INT64_MIN;
 			else
 				low |= (uint64) (d[i] < MIN_TS_US) << j;
@@ -330,18 +346,21 @@ vcal_extract(void *out, const void *a, bool is_date, uint16 n, SiftVxField field
 	const int32 *dt = a;
 	int64		offs[SIFT_VEC_LEN],
 				finite[SIFT_VEC_LEN];
-	uint64		sp[SIFT_VEC_WORDS];
+	uint64		sp[SIFT_VEC_WORDS],
+				pos_sp[SIFT_VEC_WORDS];
 	const int64 *off = no_offset;
 	bool		any_special;
 
+	/* out may be a: the infinities and their signs are read before the first write */
 	for (int w = 0; w < (n + 63) / 64; w++)
 	{
-		sp[w] = 0;
+		sp[w] = pos_sp[w] = 0;
 		for (int j = 0; j < Min(64, n - w * 64); j++)
 		{
 			const int	i = w * 64 + j;
 
 			sp[w] |= (uint64) (is_date ? (dt[i] == INT32_MIN || dt[i] == INT32_MAX) : is_special_ts(ts[i])) << j;
+			pos_sp[w] |= (uint64) (is_date ? dt[i] == INT32_MAX : ts[i] == INT64_MAX) << j;
 		}
 		special[w] = is_infinity_extract(field) ? 0 : sp[w];
 	}
@@ -365,7 +384,7 @@ vcal_extract(void *out, const void *a, bool is_date, uint16 n, SiftVxField field
 	{
 		if (zone)
 		{
-			row_offsets(offs, zone, ts, n, chk);
+			row_offsets(offs, zone, ts, sp, n, chk);
 			off = offs;
 		}
 		ts_days(days, ts, n, off);
@@ -429,9 +448,9 @@ vcal_extract(void *out, const void *a, bool is_date, uint16 n, SiftVxField field
 					wd[i] = epoch_us(ts[i]);
 	}
 	for (int i = 0; any_special && is_infinity_extract(field) && i < n; i++)
-		if ((sp[i >> 6] >> (i & 63)) & 1)
+		if (bit_of(sp, i))
 		{
-			const bool	pos = is_date ? ((const int32 *) a)[i] == INT32_MAX : ((const int64 *) a)[i] == INT64_MAX;
+			const bool	pos = bit_of(pos_sp, i);
 
 			if (vcal_extract_wide(field, is_date))
 				wd[i] = pos ? SIFT_W128_MAX : SIFT_W128_MIN;

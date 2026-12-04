@@ -36,3 +36,8 @@ TESTS    += col/granule/sparse_guard
 AUTOSTUB += col/granule/sparse_guard
 LIB_col/granule/sparse_guard = $(GRANULE_LIB)
 FX_col/granule/sparse_guard  = $(CPU)
+
+TESTS    += col/granule/str_corrupt
+AUTOSTUB += col/granule/str_corrupt
+LIB_col/granule/str_corrupt = $(GRANULE_LIB)
+FX_col/granule/str_corrupt  = $(GRANULE_FX)

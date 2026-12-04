@@ -59,8 +59,6 @@ huge	bm25/inv.c	1
 huge	bm25/liveness.c	1
 huge	bm25/livestream.c	1
 huge	bm25/phrase.c	1
-huge	bm25/posblk.c	1
-huge	bm25/postw.c	1
 huge	bm25/runs/reader.c	1
 huge	bm25/wbind.c	2
 huge	bm25/wread.c	4
@@ -78,6 +76,7 @@ huge	col/f1/seg/points.c	1
 huge	col/f1/seg/unitbuf.c	1
 huge	col/f1/seg_write/add.c	8
 huge	col/f1/seg_write/seg_write.c	13
+huge	core/alloc_simd.h	1
 huge	core/filter.c	2
 huge	core/f1/freelist/alloc.c	3
 huge	core/host.h	1

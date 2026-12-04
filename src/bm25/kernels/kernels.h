@@ -31,6 +31,7 @@
 
 #include "core/sift.h"
 #include "core/cpu.h"
+#include "core/alloc_simd.h"
 
 #define SIFT_KERN_SLOTS		(SIFT_OFFMASK_WORDS * 64)
 #define SIFT_KERN_PAD		64
@@ -41,8 +42,9 @@ sift_simd_window(MemoryContext cx, uint8 **buf, Size *cap, Size n)
 {
 	if (n + SIFT_KERN_PAD > *cap)
 	{
-		*cap = Max(2 * *cap, n + SIFT_KERN_PAD);
-		SIFT_REGROW_IN(cx, *buf, *cap);
+		const Size	grown = Max(2 * *cap, n + SIFT_KERN_PAD);
+
+		sift_regrow_safe(cx, *buf, *cap, grown, 1);
 	}
 	memset(*buf + n, 0, SIFT_KERN_PAD);
 	return *buf;
