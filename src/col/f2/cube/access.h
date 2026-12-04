@@ -139,7 +139,7 @@ static inline void
 sift_scope_index_check(uint32 i, uint32 count)
 {
 	if (unlikely(i >= count))
-		SIFT_DAMAGE_OTHER_INDEX(errmsg("corrupt scope object: entry %u of a table of %u", i, count));
+		SIFT_DAMAGE_INDEX(NULL, errmsg("corrupt scope object: entry %u of a table of %u", i, count));
 }
 
 static inline const SiftScopePartMapEntry *

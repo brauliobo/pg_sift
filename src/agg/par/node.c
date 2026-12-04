@@ -498,7 +498,7 @@ sift_agg_par_node_shutdown(SiftAggParNode *pn)
 	SiftAggParDsmHdr *h = pn->hdr;
 
 	sift_agg_par_node_end(pn);
-	if (h == NULL || pn->have_total)
+	if (h == NULL || pn->have_total || h->alone)
 		return;
 	for (uint32 pid = 0; pid < pg_atomic_read_u32(&h->next_pid); pid++)
 		add_stats(&pn->total, sift_agg_par_stats(h, (int) pid));

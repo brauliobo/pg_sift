@@ -472,35 +472,37 @@ INSERT INTO evk VALUES (12001, 1, 9223372036854775807, 'max', '2024-01-01', 'inf
                        (12003, 1, 5000000000 + 90000000, 'far', '2024-01-01', '2024-01-01', '2024-01-01+00', 3, 3.5);
 CREATE INDEX evk_col ON evk USING sift_col (k2, k8, kt, kd, kts, ktz, g, amount);
 VACUUM (FREEZE, ANALYZE) evk;
+SET enable_indexscan = off;
+SET enable_bitmapscan = off;
 SELECT * FROM compare_modes('SELECT g, count(*) AS n, sum(amount) AS s FROM evk WHERE k2 = ANY ($1) GROUP BY g', '''{-1500,-3,0,7,1499,NULL}''::int2[]');
- pushed | rows_on | rows_diff 
---------+---------+-----------
- normal |       3 |         0
+ pushed  | rows_on | rows_diff 
+---------+---------+-----------
+ SiftAgg |       3 |         0
 (1 row)
 
 SELECT * FROM compare_modes('SELECT g, count(*) AS n, sum(amount) AS s FROM evk WHERE k8 = ANY ($1) GROUP BY g', '''{5000000001,5000000007,5000002999,4999999999,NULL}''::int8[]');
- pushed | rows_on | rows_diff 
---------+---------+-----------
- normal |       3 |         0
+ pushed  | rows_on | rows_diff 
+---------+---------+-----------
+ SiftAgg |       3 |         0
 (1 row)
 
 -- int8 and timestamp lists: a dense range, one too wide for a table (hashed), the extremes of the type, a NULL
 SELECT * FROM compare_modes('SELECT g, count(*) AS n, sum(amount) AS s FROM evk WHERE k8 = ANY ($1) GROUP BY g', '''{5000000001,5000000007,5090000000,9223372036854775807,-9223372036854775808,NULL}''::int8[]');
- pushed | rows_on | rows_diff 
---------+---------+-----------
- normal |       4 |         0
+ pushed  | rows_on | rows_diff 
+---------+---------+-----------
+ SiftAgg |       4 |         0
 (1 row)
 
 SELECT * FROM compare_modes('SELECT g, count(*) AS n, sum(amount) AS s FROM evk WHERE k8 = ANY ($1) GROUP BY g', '''{5000000001,5000000002}''::int8[]');
- pushed | rows_on | rows_diff 
---------+---------+-----------
- normal |       2 |         0
+ pushed  | rows_on | rows_diff 
+---------+---------+-----------
+ SiftAgg |       2 |         0
 (1 row)
 
 SELECT * FROM compare_modes('SELECT g, count(*) AS n, sum(amount) AS s FROM evk WHERE k8 = ANY ($1) GROUP BY g', '''{}''::int8[]');
- pushed | rows_on | rows_diff 
---------+---------+-----------
- normal |       0 |         0
+ pushed  | rows_on | rows_diff 
+---------+---------+-----------
+ SiftAgg |       0 |         0
 (1 row)
 
 SELECT * FROM compare_modes('SELECT g, count(*) AS n, sum(amount) AS s FROM evk WHERE k8 <> ALL ($1) GROUP BY g', '''{5000000001,5090000000}''::int8[]');
@@ -516,33 +518,33 @@ SELECT * FROM compare_modes('SELECT g, count(*) AS n, sum(amount) AS s FROM evk 
 (1 row)
 
 SELECT * FROM compare_modes('SELECT g, count(*) AS n, sum(amount) AS s FROM evk WHERE k8 = ANY ($1) GROUP BY g', 'int8_set(5000000000, 5000003000, 7)');
- pushed | rows_on | rows_diff 
---------+---------+-----------
- normal |       5 |         0
+ pushed  | rows_on | rows_diff 
+---------+---------+-----------
+ SiftAgg |       5 |         0
 (1 row)
 
 SELECT * FROM compare_modes('SELECT g, count(*) AS n, sum(amount) AS s FROM evk WHERE k8 = ANY ($1) GROUP BY g', 'int8_set(-4000000000000000000, 4000000000000000000, 100000000000000000)');
- pushed | rows_on | rows_diff 
---------+---------+-----------
- normal |       0 |         0
+ pushed  | rows_on | rows_diff 
+---------+---------+-----------
+ SiftAgg |       0 |         0
 (1 row)
 
 SELECT * FROM compare_modes('SELECT g, count(*) AS n, sum(amount) AS s FROM evk WHERE kts = ANY ($1) GROUP BY g', '''{infinity,-infinity,"2024-01-01 00:07:00"}''::timestamp[]');
- pushed | rows_on | rows_diff 
---------+---------+-----------
- normal |       2 |         0
+ pushed  | rows_on | rows_diff 
+---------+---------+-----------
+ SiftAgg |       2 |         0
 (1 row)
 
 SELECT * FROM compare_modes('SELECT g, count(*) AS n, sum(amount) AS s FROM evk WHERE ktz = ANY ($1) GROUP BY g', '''{infinity,-infinity,"2024-01-01 00:07:00+00"}''::timestamptz[]');
- pushed | rows_on | rows_diff 
---------+---------+-----------
- normal |       2 |         0
+ pushed  | rows_on | rows_diff 
+---------+---------+-----------
+ SiftAgg |       2 |         0
 (1 row)
 
 SELECT * FROM compare_modes('SELECT g, count(*) AS n, sum(amount) AS s FROM evk WHERE k8 = ANY ($1) GROUP BY g', '''{1,2,3}''::int4[]');
- pushed | rows_on | rows_diff 
---------+---------+-----------
- normal |       0 |         0
+ pushed  | rows_on | rows_diff 
+---------+---------+-----------
+ SiftAgg |       0 |         0
 (1 row)
 
 SELECT * FROM compare_modes('SELECT g, count(*) AS n, sum(amount) AS s FROM evk WHERE kt = ANY ($1) GROUP BY g', '''{key-1,key-7,key-2999,key-3000,NULL}''::text[]');
@@ -570,33 +572,33 @@ SELECT * FROM compare_modes('SELECT g, count(*) AS n, sum(amount) AS s FROM evk 
 (1 row)
 
 SELECT * FROM compare_modes('SELECT g, count(*) AS n, sum(amount) AS s FROM evk WHERE kd = ANY ($1) GROUP BY g', '''{2024-01-01,2024-01-08,2032-03-20,1999-01-01,NULL}''::date[]');
- pushed | rows_on | rows_diff 
---------+---------+-----------
- normal |       4 |         0
+ pushed  | rows_on | rows_diff 
+---------+---------+-----------
+ SiftAgg |       4 |         0
 (1 row)
 
 SELECT * FROM compare_modes('SELECT g, count(*) AS n, sum(amount) AS s FROM evk WHERE kd = ANY ($1) GROUP BY g', '''{2024-01-01,2032-03-20}''::date[]');
- pushed | rows_on | rows_diff 
---------+---------+-----------
- normal |       4 |         0
+ pushed  | rows_on | rows_diff 
+---------+---------+-----------
+ SiftAgg |       4 |         0
 (1 row)
 
 SELECT * FROM compare_modes('SELECT count(*) AS n, sum(amount) AS s FROM evk WHERE kd = ANY ($1)', '''{2024-01-01,2032-03-20}''::date[]');
- pushed | rows_on | rows_diff 
---------+---------+-----------
- normal |       1 |         0
+ pushed  | rows_on | rows_diff 
+---------+---------+-----------
+ SiftAgg |       1 |         0
 (1 row)
 
 SELECT * FROM compare_modes('SELECT g, count(*) AS n, sum(amount) AS s FROM evk WHERE kts = ANY ($1) GROUP BY g', '''{"2024-01-01 00:07:00","2024-01-01 00:14:00","2024-01-01 00:01:00",NULL}''::timestamp[]');
- pushed | rows_on | rows_diff 
---------+---------+-----------
- normal |       3 |         0
+ pushed  | rows_on | rows_diff 
+---------+---------+-----------
+ SiftAgg |       3 |         0
 (1 row)
 
 SELECT * FROM compare_modes('SELECT g, count(*) AS n, sum(amount) AS s FROM evk WHERE ktz = ANY ($1) GROUP BY g', '''{"2024-01-01 00:07:00+00","2024-01-01 00:14:00+00","2024-01-01 00:01:00+00",NULL}''::timestamptz[]');
- pushed | rows_on | rows_diff 
---------+---------+-----------
- normal |       3 |         0
+ pushed  | rows_on | rows_diff 
+---------+---------+-----------
+ SiftAgg |       3 |         0
 (1 row)
 
 SELECT * FROM compare_modes('SELECT g, count(*) AS n FROM evk WHERE k8 = ANY ($1) AND kt = ANY ($2) GROUP BY g',
@@ -613,6 +615,8 @@ SELECT * FROM compare_modes('SELECT g, count(*) AS n FROM evk WHERE kt = ANY ($1
  SiftAgg |       5 |         0
 (1 row)
 
+RESET enable_indexscan;
+RESET enable_bitmapscan;
 DROP TABLE evk;
 DROP FUNCTION key_set(int, int, int);
 DROP FUNCTION int8_set(int8, int8, int8);

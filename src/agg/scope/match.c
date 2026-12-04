@@ -787,6 +787,7 @@ sift_agg_scope_matches(ScopePlan *p, int ord)
 	const int	nlegs = sift_scope_legs(p->irel, ord, legs);
 	AttrNumber	fk;
 
+	p->once = p->written_once;
 	if (p->pairs_raw != NULL)
 		p->pairs_query = nlegs == 2 ? match_planned(p, legs) : NULL;
 	/* the distinct members of two paths, without the key: a member of several keys is there once */

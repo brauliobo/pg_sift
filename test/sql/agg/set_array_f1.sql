@@ -194,6 +194,8 @@ INSERT INTO evk VALUES (12001, 1, 9223372036854775807, 'max', '2024-01-01', 'inf
 CREATE INDEX evk_col ON evk USING sift_col (k2, k8, kt, kd, kts, ktz, g, amount);
 VACUUM (FREEZE, ANALYZE) evk;
 
+SET enable_indexscan = off;
+SET enable_bitmapscan = off;
 SELECT * FROM compare_modes('SELECT g, count(*) AS n, sum(amount) AS s FROM evk WHERE k2 = ANY ($1) GROUP BY g', '''{-1500,-3,0,7,1499,NULL}''::int2[]');
 SELECT * FROM compare_modes('SELECT g, count(*) AS n, sum(amount) AS s FROM evk WHERE k8 = ANY ($1) GROUP BY g', '''{5000000001,5000000007,5000002999,4999999999,NULL}''::int8[]');
 -- int8 and timestamp lists: a dense range, one too wide for a table (hashed), the extremes of the type, a NULL
@@ -220,6 +222,8 @@ SELECT * FROM compare_modes('SELECT g, count(*) AS n FROM evk WHERE k8 = ANY ($1
                             '''{5000000001,5000000007,5000000011,5000000013}''::int8[]', '''{key-1,key-7,key-11,key-13}''::text[]');
 SELECT * FROM compare_modes('SELECT g, count(*) AS n FROM evk WHERE kt = ANY ($1) GROUP BY g',
                             'key_set(0, 2999, 3)');
+RESET enable_indexscan;
+RESET enable_bitmapscan;
 DROP TABLE evk;
 DROP FUNCTION key_set(int, int, int);
 DROP FUNCTION int8_set(int8, int8, int8);
