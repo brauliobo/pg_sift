@@ -1,6 +1,6 @@
 /*
  * test/unit/col/f2/compact/epoch.c - N-epoch time_slice parsing, calendar/interval mapping,
- * part/granule classification, and per-epoch dirty-map isolation (col/f2/compact/epoch.c).
+ * part/granule classification, and per-epoch bucket lookup (col/f2/compact/epoch.c).
  */
 #include "postgres.h"
 
@@ -138,28 +138,7 @@ test_parts_granules_and_aging(void)
 static void
 test_epoch_maps(void)
 {
-	SiftHybDirtyMap dm = {0};
 	SiftHybEpochs he;
-	uint8		hi_hot[SIFT_KEY_BYTES_MAX] = {0},
-				lo_cold[SIFT_KEY_BYTES_MAX] = {0},
-				lo_hot[SIFT_KEY_BYTES_MAX] = {0};
-
-	sift_hyb_dirty_reset(&dm);
-	hi_hot[0] = 50;
-	lo_cold[0] = 10;
-	lo_hot[0] = 20;
-	sift_hyb_dirty_add(&dm, true, 100, hi_hot, SIFT_KEY_BYTES_MAX);
-	SIFT_CHECK(sift_hyb_dirty_overlaps(&dm, 100, lo_hot, SIFT_KEY_BYTES_MAX));
-	SIFT_CHECK(!sift_hyb_dirty_overlaps(&dm, 99, lo_cold, SIFT_KEY_BYTES_MAX));
-
-	/* >16 entries triggers hash table rebuild */
-	for (int64 e = 0; e < 32; e++)
-		sift_hyb_dirty_add(&dm, true, e, hi_hot, SIFT_KEY_BYTES_MAX);
-	SIFT_CHECK(sift_hyb_dirty_overlaps(&dm, 31, lo_cold, SIFT_KEY_BYTES_MAX) &&
-			   !sift_hyb_dirty_overlaps(&dm, 32, lo_cold, SIFT_KEY_BYTES_MAX));
-
-	sift_hyb_dirty_add(&dm, false, 0, lo_hot, SIFT_KEY_BYTES_MAX);
-	SIFT_CHECK(sift_hyb_dirty_overlaps(&dm, 99, lo_cold, SIFT_KEY_BYTES_MAX));
 
 	sift_hyb_epochs_init(&he);
 	for (int64 e = -10; e < 20; e++)

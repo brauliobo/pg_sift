@@ -115,28 +115,6 @@ extern int	sift_epoch_sink_largest(const SiftEpochSink *es);
 extern bool sift_epoch_split_rb(const SiftCompactCut *cut, const SiftPartSpec *spec, SiftRowBuf *src, SiftEpochSink *es,
 								SiftEpochNewRbFn new_rb, void *rb_ctx, int64 *single_ep);
 
-/* Per-epoch dirty key bounds for hybrid classification (hybrid.c). */
-typedef struct SiftHybDirtyEntry
-{
-	int64		epoch_id;
-	uint8		hi[SIFT_KEY_BYTES_MAX];
-} SiftHybDirtyEntry;
-
-typedef struct SiftHybDirtyMap
-{
-	bool		has_mixed;
-	uint8		mixed_hi[SIFT_KEY_BYTES_MAX];
-	SiftHybDirtyEntry *items;
-	int			nbuckets;
-	int			cap;
-	int		   *ht;
-	int			ht_cap;
-} SiftHybDirtyMap;
-
-extern void sift_hyb_dirty_reset(SiftHybDirtyMap *dm);
-extern void sift_hyb_dirty_add(SiftHybDirtyMap *dm, bool epoch_known, int64 epoch_id, const uint8 *hi, uint8 kb);
-extern bool sift_hyb_dirty_overlaps(const SiftHybDirtyMap *dm, int64 epoch_id, const uint8 *lo, uint8 kb);
-
 /* Distinct output epochs for hybrid compaction (hybrid.c). */
 typedef struct SiftHybEpochInfo
 {

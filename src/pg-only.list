@@ -552,6 +552,7 @@ col/f2/compact/epoch.c
 col/f2/compact/epoch.h
 col/f2/compact/hybrid.c
 col/f2/compact/hybrid.h
+col/f2/compact/hybrid_class.c
 col/f2/compact/hybrid_dict.c
 col/f2/compact/hybrid_encode.c
 col/f2/compact/hybrid_point.c
