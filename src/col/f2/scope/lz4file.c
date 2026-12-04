@@ -164,7 +164,8 @@ static uint32
 lz4r_fetch_block(SiftLz4Reader *r, uint32 blk, uint32 blk_raw)
 {
 	uint32		victim = 0;
-	uint64		foff;
+	uint64		foff,
+				span;
 	uint32		clen;
 	char	   *slot_buf;
 
@@ -179,7 +180,10 @@ lz4r_fetch_block(SiftLz4Reader *r, uint32 blk, uint32 blk_raw)
 			victim = i;
 	}
 	foff = r->blk_off[blk];
-	clen = (uint32) (r->blk_off[blk + 1] - foff);
+	span = r->blk_off[blk + 1] - foff;
+	SIFT_INVARIANT(r->blk_lz4[blk] ? span > 0 && span < blk_raw : span == blk_raw,
+				   "lz4file: block %u spans %llu bytes for %u", blk, (unsigned long long) span, blk_raw);
+	clen = (uint32) span;
 	slot_buf = r->rbuf + (Size) victim * SIFT_LZ4F_BLK;
 	sift_f2_scope_file_seek(r->file, foff);
 	if (r->blk_lz4[blk])

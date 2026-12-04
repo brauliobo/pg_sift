@@ -279,7 +279,10 @@ sift_f2_scope_current(Relation rel, int ord)
 	return ok;
 }
 
-/* The relation and every index of it (the btrees and the journals a scope reads, the ones its journal is chosen among) locked AccessShare if no session holds a conflicting lock now */
+/*
+ * The relation and every index of it (the btrees and the journals a scope reads, the ones its journal is chosen among) locked AccessShare if no session holds a conflicting lock now;
+ * false as well when the relation was dropped before its lock was taken
+ */
 static bool
 lock_with_indexes_nowait(Oid oid)
 {
@@ -289,7 +292,9 @@ lock_with_indexes_nowait(Oid oid)
 
 	if (!ConditionalLockRelationOid(oid, AccessShareLock))
 		return false;
-	r = relation_open(oid, NoLock);
+	r = try_relation_open(oid, NoLock);
+	if (r == NULL)
+		return false;
 	indexes = RelationGetIndexList(r);
 	relation_close(r, NoLock);
 	foreach_oid(ix, indexes)

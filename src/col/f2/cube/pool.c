@@ -167,7 +167,8 @@ static uint32
 pool_fetch_block(SiftScopePool *p, uint32 blk)
 {
 	uint32		victim = 0;
-	uint64		foff;
+	uint64		foff,
+				span;
 	uint32		clen;
 
 	for (uint32 i = 0; i < SIFT_SCPOOL_CACHE_SLOTS; i++)
@@ -188,7 +189,10 @@ pool_fetch_block(SiftScopePool *p, uint32 blk)
 		MemoryContextSwitchTo(old);
 	}
 	foff = p->blk_off[blk];
-	clen = (uint32) (p->blk_off[blk + 1] - foff);
+	span = p->blk_off[blk + 1] - foff;
+	SIFT_INVARIANT((p->blk_flags[blk] & 1) ? span > 0 && span < SIFT_SCPOOL_BLK : span == SIFT_SCPOOL_BLK,
+				   "scope pool: block %u spans %llu bytes", blk, (unsigned long long) span);
+	clen = (uint32) span;
 	pool_seek(p->file, foff);
 	p->need_seek = true;
 	if (p->blk_flags[blk] & 1)
