@@ -87,11 +87,11 @@ SELECT min(format) AS format FROM sift.col_segments('ga_list') WHERE kind = 'imm
      38
 (1 row)
 
--- off is not a gain to reindex for: the update list holds only optional cleanup (two deprecated options to reset, the optional REINDEX of Format 1), nothing required
+-- off is not a gain to reindex for: the update list holds only optional cleanup (the deprecated option it was given to reset, the optional REINDEX of Format 1), nothing required
 SELECT count(*) FILTER (WHERE required) AS required_commands, count(*) AS total_commands FROM sift.upgrade_commands() WHERE object = 'ga_off'::regclass;
  required_commands | total_commands 
 -------------------+----------------
-                 0 |              3
+                 0 |              2
 (1 row)
 
 DROP INDEX ga_auto, ga_off, ga_list;
