@@ -3,7 +3,8 @@
  * a text column. Each state is the 32 bytes of a AggAcc (agg/group/int.h): n, v0, v1 and pad; the functions here are portable and know nothing of the group around them.
  *
  * The moments are the transition state of PostgreSQL's float8_accum (N, Sx, Sxx, the update of Youngs and Cramer) and its float8_combine, computed the way they compute it, so that a
- * variance over the rows in the order PostgreSQL reads them is the one it gives. The final functions are float8_var_pop, float8_var_samp and their square roots.
+ * variance over the rows in the order PostgreSQL reads them is the one it gives; a combine scales the difference of the means by N1 / N * N2 before it squares it, so that a product of the
+ * counts past the range of a double does not overflow a variance within it. The final functions are float8_var_pop, float8_var_samp and their square roots.
  *
  * A text state keeps its winner in the byte arena of the group: the offset in v0 and the length in v1, or the bytes themselves in v0 when there are at most 8 of them (pad bit 0); the rest of pad
  * is the room the winner has, so a later winner that fits takes its place without a new copy. The offsets stay valid while the group lives, in whatever table or spill the state is moved to.
@@ -76,6 +77,7 @@ sift_mom_merge(SiftMom *d, const SiftMom *s)
 	const double n1 = (double) d->n,
 				n2 = (double) s->n;
 	double		tmp,
+				scale,
 				sx,
 				sxx;
 
@@ -88,7 +90,8 @@ sift_mom_merge(SiftMom *d, const SiftMom *s)
 	}
 	sx = d->sx + s->sx;
 	tmp = d->sx / n1 - s->sx / n2;
-	sxx = d->sxx + s->sxx + n1 * n2 * tmp * tmp / (n1 + n2);
+	scale = n1 / (n1 + n2) * n2;
+	sxx = d->sxx + s->sxx + tmp * scale * tmp;
 	if ((isinf(sx) && !isinf(d->sx) && !isinf(s->sx)) || (isinf(sxx) && !isinf(d->sxx) && !isinf(s->sxx)))
 		d->flags |= SIFT_MOM_OVERFLOW;
 	d->flags |= s->flags;

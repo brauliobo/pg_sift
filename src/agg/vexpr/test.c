@@ -8,7 +8,7 @@
  * (add a b) (sub a b) (mul a b) (div a b) (neg a) (abs a) (eq a b) (ne a b) (lt a b) (le a b) (gt a b) (ge a b) (and a b) (or a b) (not a) (isnull a)
  * (isnotnull a) (coalesce a b ...) (case (when c t) ... (else e)) (cast_i8 a) (cast_f8 a) (cast_n2 a) (has a) (has b).
  *
- * The numeric columns n (numeric(15, 2), as the unscaled int64 of an array) and w (numeric(30, 3), as the unscaled integers of a numeric array), the columns t
+ * The numeric columns n (numeric(15, 2), as the unscaled int64 of an array) and w (numeric(30, 3), as the unscaled integers of a numeric array; a NaN is a NULL row of nan), the columns t
  * (timestamp) and dt (date), the numeric constants 125n2 (1.25: the unscaled value, n, and the scale) and 12500N3 (the same of 128 bits), and the calendar:
  * (trunc unit t) and (trunctz unit t) of second minute hour day week month quarter year (the second is a timestamptz read in the zone of the session),
  * (extract field t|dt) and (extracttz field t) of year quarter month day dow isodow doy hour minute epoch. Booleans have the type SVEC_BOOL, so that
@@ -73,6 +73,7 @@ typedef struct Cols
 	SiftVec		v[NCOLS];
 	SiftVexprMaskIn m[3];
 	uint64		valid[NCOLS][SIFT_VEC_WORDS];
+	uint64		nan[NCOLS][SIFT_VEC_WORDS];
 	uint64		bits[3][SIFT_VEC_WORDS];
 	uint64		mvalid[3][SIFT_VEC_WORDS];
 } Cols;
@@ -117,8 +118,11 @@ load_col(Cols *c, int idx, SiftVecType type, int scale, ArrayType *a, Oid oid, i
 	c->v[idx].scale = (int16) scale;
 	for (int i = 0; i < n; i++)
 	{
-		const bool	null = !a || nl[i];
+		const bool	nan = a && !nl[i] && oid == NUMERICOID && numeric_is_nan(DatumGetNumeric(d[i]));
+		const bool	null = !a || nl[i] || nan;
 
+		c->nan[idx][i >> 6] |= (uint64) nan << (i & 63);
+		c->v[idx].nan = nan ? c->nan[idx] : c->v[idx].nan;
 		if (!null)
 		{
 			if (type == SVEC_I64 || type == SVEC_NUM64)

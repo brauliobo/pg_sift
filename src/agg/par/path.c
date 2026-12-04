@@ -371,20 +371,20 @@ par_input(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel, const Sift
 		.granule_workers = granule_worker_budget(root, rel, spec, groups),
 		.est_groups = groups,.hash_limit = (double) get_hash_memory_limit(),.cost_workers = pick_workers,.cost_arg = pick};
 	uint32		ndist = 0;
-	bool		slot_text = false;
+	bool		has_tail = false;
 
 	for (int j = 0; j < spec->naggs; j++)
 	{
 		const SiftAggCall *a = &spec->agg[j];
 
 		ndist += sift_agg_kind_distinct(a->kind);
-		slot_text |= group_is_ext(a) && sift_agg_class(a->arg.typid) == SAGG_C_TEXT;
+		has_tail |= sift_agg_has_record_tail(a);
 		in.float_sum_avg |= (a->kind == SAGG_SUM || a->kind == SAGG_AVG) && sift_agg_class(a->arg.typid) == SAGG_C_F64;
 	}
 	in.has_distinct = ndist > 0;
 	in.has_rls = agg_query_has_rls(root);
-	if (slot_text && ndist > 0 && spec->nkeys == 0)
-		in.hazard = "a text aggregate beside a count(DISTINCT) of no keys keeps its values in one process";
+	if (has_tail && ndist > 0 && spec->nkeys == 0)
+		in.hazard = "an aggregate that keeps its values beside a count(DISTINCT) of no keys runs in one process";
 	else if (OidIsValid(spec->text_indexoid))
 		in.hazard = "the text search of its index runs in one process";
 	else if (unsafe_for_workers(root, spec, output_rel, having))

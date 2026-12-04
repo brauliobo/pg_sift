@@ -106,13 +106,12 @@ ensure_tiered_arrays(SiftAggGroup *g, AggSet *set)
 	if (set->tiered == NULL)
 	{
 		set->tiered = MemoryContextAllocZero(g->cx, Max(g->ndist, 1) * sizeof(SiftTieredSet *));
-		set->tiered_active = MemoryContextAllocZero(g->cx, Max(g->ndist, 1) * sizeof(bool));
 		set->tiered_in_dist = MemoryContextAllocZero(g->cx, Max(g->ndist, 1) * sizeof(bool));
 	}
 	if (set->gflat == NULL)
 	{
 		set->gflat = MemoryContextAllocZero(g->cx, Max(g->ndist, 1) * sizeof(SiftDu64G *));
-		set->gflat_moved = MemoryContextAllocZero(g->cx, Max(g->ndist, 1) * sizeof(bool));
+		set->dist_tier = MemoryContextAllocZero(g->cx, Max(g->ndist, 1) * sizeof(AggDistTier));
 	}
 }
 
@@ -170,7 +169,7 @@ tiered_flush_slot(SiftAggGroup *g, AggSet *set, uint32 slot)
 	const int	j = g->dagg[slot];
 
 	sift_dkey_init(&k, g->cx);
-	if (set->tiered_active != NULL && set->tiered_active[slot])
+	if (set->dist_tier != NULL && set->dist_tier[slot] == DIST_TIER_ACTIVE)
 	{
 		DrainSlotCtx ctx = {g, set, slot, &k, NULL};
 
@@ -181,7 +180,7 @@ tiered_flush_slot(SiftAggGroup *g, AggSet *set, uint32 slot)
 			ctx.s = s;
 			sift_tiered_drain_acc(ts, acc, drain_tiered_cb, &ctx);
 		}
-		set->tiered_active[slot] = false;
+		set->dist_tier[slot] = DIST_TIER_IDLE;
 	}
 	if (set->gflat != NULL && set->gflat[slot] != NULL)
 	{
@@ -236,12 +235,12 @@ group_dist_tiered_rows(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argv
 	uint64		avail;
 
 	ensure_tiered_arrays(g, set);
-	if (set->gflat_moved[slot])
+	if (set->dist_tier[slot] == DIST_TIER_MOVED)
 	{
 		fallback_rows_to_dist(g, set, j, argvec, 0, n);
 		return;
 	}
-	set->tiered_active[slot] = true;
+	set->dist_tier[slot] = DIST_TIER_ACTIVE;
 	self_bytes = (set->tiered[slot] != NULL ? sift_tiered_bytes(set->tiered[slot]) : 0) +
 		(set->gflat[slot] != NULL ? sift_du64g_bytes(set->gflat[slot]) : 0);
 	avail = avail_dist_budget(g, self_bytes);
@@ -266,7 +265,7 @@ group_dist_tiered_rows(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argv
 		if (!sift_tiered_add_slow(g->cx, avail, &set->tiered[slot], &set->gflat[slot], acc, g->slots[k]->ext_idx, val))
 		{
 			tiered_flush_slot(g, set, slot);
-			set->gflat_moved[slot] = true;
+			set->dist_tier[slot] = DIST_TIER_MOVED;
 			fallback_rows_to_dist(g, set, j, argvec, k, n);
 			return;
 		}
@@ -644,7 +643,7 @@ group_dist_tiered_finish(SiftAggGroup *g, AggSet *set)
 			tiered_flush_slot(g, set, (uint32) k);
 			continue;
 		}
-		if (set->tiered_active != NULL && set->tiered_active[k])
+		if (set->dist_tier != NULL && set->dist_tier[k] == DIST_TIER_ACTIVE)
 		{
 			const int	j = g->dagg[k];
 			SiftAggSlot64 *s;
@@ -715,12 +714,9 @@ group_dist_tiered_free_set(AggSet *set)
 			sift_tiered_free(set->tiered[k]);
 	if (set->tiered != NULL)
 		pfree(set->tiered);
-	if (set->tiered_active != NULL)
-		pfree(set->tiered_active);
 	if (set->tiered_in_dist != NULL)
 		pfree(set->tiered_in_dist);
 	set->tiered = NULL;
-	set->tiered_active = NULL;
 	set->tiered_in_dist = NULL;
 	for (int f = 0; set->fused != NULL && f < set->owner->nfused; f++)
 		if (set->fused[f] != NULL)

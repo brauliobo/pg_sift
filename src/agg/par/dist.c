@@ -299,7 +299,7 @@ move_to_generic(SiftAggParDist *d, uint32 slot)
 static bool
 is_moved(const AggSet *set, uint32 slot)
 {
-	return set->nk == 0 ? set->flat_moved != NULL && set->flat_moved[slot] : set->gflat_moved != NULL && set->gflat_moved[slot];
+	return set->nk == 0 ? set->flat_moved != NULL && set->flat_moved[slot] : set->dist_tier != NULL && set->dist_tier[slot] == DIST_TIER_MOVED;
 }
 
 /* the flat set of the slot, made when it is the first record of the slot */
@@ -325,7 +325,7 @@ open_flat(SiftAggParDist *d, uint32 slot)
 		if (set->gflat == NULL)
 		{
 			set->gflat = MemoryContextAllocZero(g->cx, g->ndist * sizeof(SiftDu64G *));
-			set->gflat_moved = MemoryContextAllocZero(g->cx, g->ndist * sizeof(bool));
+			set->dist_tier = MemoryContextAllocZero(g->cx, g->ndist * sizeof(AggDistTier));
 		}
 		if (set->gflat[slot] == NULL)
 			set->gflat[slot] = sift_du64g_create(g->cx, budget);
@@ -448,7 +448,7 @@ sift_agg_par_dist_reset(SiftAggParDist *d)
 			set->gflat[k] = NULL;
 		if (set->flat_moved != NULL)
 			set->flat_moved[k] = false;
-		if (set->gflat_moved != NULL)
-			set->gflat_moved[k] = false;
+		if (set->dist_tier != NULL)
+			set->dist_tier[k] = DIST_TIER_IDLE;
 	}
 }

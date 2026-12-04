@@ -102,10 +102,14 @@ sift_dkey_group(SiftDistinctKey *k, const void *prefix, uint32 plen)
 void
 sift_dkey_vec(SiftDistinctKey *k, const SiftVec *v, uint32 row, const char *slab)
 {
-	if (!sift_vec_valid_at(v, row))
+	switch (sift_vec_state_at(v, row))
 	{
-		sift_dkey_null(k);
-		return;
+		case SIFT_CELL_STATE_NULL:
+			sift_dkey_null(k);
+			return;
+		case SIFT_CELL_STATE_NAN:
+			sift_bytes_put1(k, 3);
+			return;
 	}
 	switch (v->type)
 	{
@@ -118,6 +122,10 @@ sift_dkey_vec(SiftDistinctKey *k, const SiftVec *v, uint32 row, const char *slab
 		case SVEC_I64:
 		case SVEC_NUM64:
 			sift_dkey_i64(k, ((const int64 *) v->data)[row]);
+			break;
+		case SVEC_NUM128:
+			sift_bytes_put1(k, 1);
+			sift_bytes_put(k, &((const SiftI128 *) v->data)[row], sizeof(SiftI128));
 			break;
 		case SVEC_F64:
 			sift_dkey_f64(k, ((const double *) v->data)[row]);
