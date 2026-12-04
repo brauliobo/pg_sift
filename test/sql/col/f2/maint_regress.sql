@@ -437,9 +437,14 @@ SELECT count(*) = 2 AS m14_two_parts FROM sift._test_f2_parts('m14_idx', 1, NULL
 -- Create initial 1-page DV (~4.6 KB) on Part A (1 dead row in each of 512 granules)
 DELETE FROM m14 WHERE id <= 32768 AND (id - 1) % 64 = 0;
 
+-- A DELETE resolves under the partition lock its flush holds, so lockfree_attempt runs only for a bulk delete without it: VACUUM's.
+-- Without track_changes the next delete reaches the index through VACUUM, while Part A keeps the unsettled DV above.
+ALTER INDEX m14_idx SET (track_changes = 'off');
+
 -- Single lock-free bulk delete hitting Part A (1536 <= 2048 marks -> can_append=true, 10.2 KB > 1 page -> FALLBACK!)
 -- AND Part B (no DV -> can_append=false, allocates only nparts - 1 = 1 gen in first loop!)
 DELETE FROM m14 WHERE (id <= 32768 AND (id - 1) % 64 BETWEEN 1 AND 3) OR id = 40001;
+VACUUM m14;
 
 -- Verify Part A fell back to full DV rewrite immediately inside lockfree_attempt (ndead updated to 2048)
 SELECT bool_and(CASE WHEN level = 2 THEN ndead = 2048 ELSE ndead = 1 END) AS m14_fallback_rewrote_dv
@@ -453,6 +458,7 @@ FROM sift._test_f2_parts('m14_idx', 1, NULL);
 
 -- Subsequent delete must never collide on dv_gen / part_gen
 DELETE FROM m14 WHERE id BETWEEN 40002 AND 40070;
+VACUUM m14;
 SELECT count(*) = 0 AS m14_check_clean FROM sift.check('m14_idx', true);
 SELECT sift_helpers.f2_same('SELECT count(*), sum(k) FROM m14') AS m14_parity;
 
