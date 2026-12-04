@@ -24,7 +24,8 @@
 #include "core/range.h"
 
 #define STAGE_MERGE_FANIN_CAP	512
-#define STAGE_EPOCH_OPEN_MIN	32
+#define STAGE_EPOCH_OPEN_MIN	2
+#define STAGE_EPOCH_WRITER_MEM	(512 * 1024)
 #define STAGE_EPOCH_OPEN_MAX	128
 #define STAGE_EPOCH_OVF_FILES	8
 
@@ -245,7 +246,7 @@ epoch_sink_init(StageEpochSink *es, SiftF2Build *bs, SiftF2Stage *st, int part_i
 {
 	MemoryContext old = MemoryContextSwitchTo(merge_cx);
 	int			open_max = (int) Min((Size) STAGE_EPOCH_OPEN_MAX,
-									 Max((Size) STAGE_EPOCH_OPEN_MIN, st->budget / (512 * 1024)));
+									 Max((Size) STAGE_EPOCH_OPEN_MIN, st->budget / STAGE_EPOCH_WRITER_MEM));
 	int			ht_cap = 64;
 
 	while (ht_cap < open_max * 2)
