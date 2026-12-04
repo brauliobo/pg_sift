@@ -60,7 +60,6 @@ test/expected/agg/first_row_dup_1.out	a58f6662c4ab61b31097259e2c3489cdf00ad151	1
 test/expected/agg/fuse/arms_1.out	e8bcc6d18e007b972769812b3c4da0722a579439	18	3 | t                  | t                    | t
 test/expected/agg/hybrid/or_direct_1.out	0ab1ea516d9b55d232dde0557d6e18b55c75f9dc	18	10 | da_col | Sift Hybrid Aggregate OR |    1 |    0
 test/expected/agg/hybrid/or_direct_1.out	0cccf54bcfdd698814f9a365bdf4b28870dc5c33	18	10 | da_col | Sift Hybrid Aggregate OR |    1 |    0
-test/expected/agg/hybrid/or_direct_1.out	54aa3a4f12a9427c81b2b54a967d820c50ce58c0	18	5 | da_tbl | none                     |    1 |    0
 test/expected/agg/hybrid/score_1.out	2d29fc6c094e3e1322dfb18ac6966efea0238d49	18	name    |                    node                     | rows | diff
 test/expected/agg/hybrid/score_1.out	af2740c93a8012c9fd08b8c057461fd0a5a2557d	18	Sift Hybrid Aggregate Columnar filter first | Sift Hybrid Aggregate BM25 search
 test/expected/agg/jsonb/cast_order_1.out	20357c606bbb91d84b854fb5bb55515443b39a6d	17	n |                           outcome
