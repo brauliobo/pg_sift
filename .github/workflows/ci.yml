@@ -326,7 +326,7 @@ jobs:
         timeout-minutes: 8
         run: |
           scripts/build/pgdg-repo.sh
-          scripts/build/apt-install.sh postgresql-server-dev-18 liblz4-dev libzstd-dev
+          scripts/build/apt-install.sh postgresql-server-dev-18 liblz4-dev libzstd-dev clang-tidy libicu-dev
 
       - run: scripts/check/analyze.sh --diff HEAD^1
         env:

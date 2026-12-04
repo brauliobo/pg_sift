@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # The static analysis of the C sources that a build does not run, on the files a change touches (a header stands for the sources that include it):
-#   clang       the focused warnings (a constant cut by a conversion is an error), when clang is installed
+#   clang       the focused warnings (a constant cut by a conversion is an error), when clang is installed (required under CI)
 #   gcc         -O2 -fanalyzer with the allocation attributes of scripts/check/pg-alloc-attrs.h: a use after pfree(), a double pfree(), a NULL argument and a dereference
 #               before its NULL check are errors
-#   clang-tidy  the bugprone checks that report no false positive here and the uninitialized reads of the clang analyzer, when clang-tidy is installed
-# A pass reports every finding; the exit status is 1 when any pass found an error. ANALYZE_JOBS (default 4) files run at a time.
+#   clang-tidy  the bugprone checks that report no false positive here and the uninitialized reads of the clang analyzer, in the sources and the headers of src/, when
+#               clang-tidy is installed (required under CI)
+# A pass reports every finding; the exit status is 1 when any pass found an error. A warning made an error counts, with --diff, on a line of the change only; any other error
+# (a syntax error, a bad flag, a crash, a tool that fails without a diagnostic) counts wherever it is. ANALYZE_JOBS (default 4) files run at a time.
 #
 #   scripts/check/analyze.sh [--diff BASE]    the files changed from the merge base of BASE (default ANALYZE_BASE, else origin/$GITHUB_BASE_REF, else origin/main), committed or not
 #   scripts/check/analyze.sh --all            every source of src/
@@ -38,12 +40,14 @@ sources() {
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+diff_mode=0
 case ${1:---diff} in
 	--all) mapfile -t files < <(sources $(git ls-files 'src/*.c')) ;;
 	--files) shift; mapfile -t files < <(sources "$@") ;;
 	--diff)
 		base=${2:-${ANALYZE_BASE:-origin/${GITHUB_BASE_REF:-main}}}
 		base=$(git merge-base "$base" HEAD)
+		diff_mode=1
 		mapfile -t files < <(sources $(git diff --name-only --diff-filter=d "$base" -- 'src/*.c' 'src/*.h'))
 		# the lines the change wrote, as FILE:LINE: an error elsewhere in the files predates it, and is reported without failing the change
 		git diff -U0 --diff-filter=d "$base" -- 'src/*.c' 'src/*.h' | awk '/^\+\+\+ b\// { f = substr($0, 7) } /^@@/ { split($3, a, ","); n = a[2] == "" ? 1 : a[2]
@@ -54,26 +58,38 @@ esac
 
 clang_file() { clang -fsyntax-only $CLANG_FLAGS $INC "$1"; }
 gcc_file() { gcc -c -o /dev/null $GCC_FLAGS $INC "$1"; }
-tidy_file() { clang-tidy --quiet --header-filter='^$' --checks="$TIDY_CHECKS" --warnings-as-errors='*' "$1" -- $INC; }
+clang_tidy_file() { clang-tidy --quiet --header-filter='^src/' --checks="$TIDY_CHECKS" --warnings-as-errors='*' "$1" -- $INC; }
+# one FUNCTION FILE: the output of FUNCTION FILE, and an error when it was killed or failed without reporting an error
+one() {
+	local out rc=0
+	out=$("$1" "$2" 2>&1) || rc=$?
+	printf '%s\n' "$out"
+	if ((rc >= 128)) || { ((rc)) && ! grep -qE ': (fatal error|error): ' <<<"$out"; }; then echo "$2: error: $1 exited with status $rc"; fi
+}
 export INC CLANG_FLAGS GCC_FLAGS TIDY_CHECKS
-export -f clang_file gcc_file tidy_file
+export -f clang_file gcc_file clang_tidy_file one
 
-# pass NAME FUNCTION: FUNCTION FILE on every file side by side; its findings, then the errors (with --diff, on a line of the change) and the seconds it took
+# pass NAME FUNCTION: FUNCTION FILE on every file side by side; its findings, then the errors and the seconds it took
 pass() {
 	local name=$1 start=$SECONDS errors
-	printf '%s\n' "${files[@]}" | xargs -P "${ANALYZE_JOBS:-4}" -I{} bash -c "$2 {} 2>&1" | sed "s#^$PWD/##" |
-		grep -E ': (fatal error|error|warning): ' | sort -u >"$tmp/$name" || true
+	printf '%s\n' "${files[@]}" | xargs -P "${ANALYZE_JOBS:-4}" -I{} bash -c 'one "$@"' _ "$2" {} >"$tmp/$name.out" ||
+		echo "$name: error: xargs exited with status $?" >>"$tmp/$name.out"
+	sed "s#^$PWD/##" "$tmp/$name.out" | grep -E ': (fatal error|internal compiler error|error|warning): ' | sort -u >"$tmp/$name" || true
 	sed 's/^/  /' "$tmp/$name"
-	errors=$(awk -F: -v changed="$tmp/changed" 'BEGIN { gate = (getline l <changed) > 0; do on[l] = 1; while ((getline l <changed) > 0) }
-		/: (fatal error|error): / && (!gate || ($1 ":" $2) in on || /fatal error/) { n++ } END { print n + 0 }' "$tmp/$name")
-	echo "analyze: $name: ${#files[@]} files, $(wc -l <"$tmp/$name") findings, $errors errors$([[ -s $tmp/changed ]] && echo ' on the lines of the change') ($((SECONDS - start)) s)"
+	errors=$(awk -F: -v gate="$diff_mode" -v changed="$tmp/changed" 'BEGIN { while (gate && (getline l <changed) > 0) on[l] = 1 }
+		/: (fatal error|internal compiler error|error): / && !(gate && /(\[-W[^ ]*|,-warnings-as-errors)\]$/ && !(($1 ":" $2) in on)) { n++ }
+		END { print n + 0 }' "$tmp/$name")
+	echo "analyze: $name: ${#files[@]} files, $(wc -l <"$tmp/$name") findings, $errors errors$(((diff_mode)) && echo ' (warnings on the lines of the change)') ($((SECONDS - start)) s)"
 	((errors == 0))
 }
 
 bad=0
-if command -v clang >/dev/null; then pass clang clang_file || bad=1; else echo "analyze: clang: not installed, skipped"; fi
-pass gcc gcc_file || bad=1
-if command -v clang-tidy >/dev/null; then
-	pass clang-tidy tidy_file || bad=1
-else echo "analyze: clang-tidy: not installed, skipped"; fi
+for tool in clang gcc clang-tidy; do
+	if ! command -v "$tool" >/dev/null; then
+		[[ $tool == gcc || ${CI:-} ]] && { echo "analyze: $tool: not installed"; exit 1; }
+		echo "analyze: $tool: not installed, skipped"
+		continue
+	fi
+	pass "$tool" "${tool/-/_}_file" || bad=1
+done
 exit "$bad"

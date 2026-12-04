@@ -20,6 +20,7 @@ RATCHET = ('pfree_before_alloc', 'regrow_cap_before_alloc')
 ALLOC = re.compile(r'\b(palloc0?|palloc_extended|repalloc0?|repalloc_huge|MemoryContextAlloc\w*|pstrdup|pnstrdup|psprintf|SIFT_REGROW|sift_regrow\w*)\s*\(')
 FUNC = re.compile(r'^[A-Za-z_][\w \t\*]*?\b([A-Za-z_]\w*)\s*\(([^;{]*?)\)\s*$', re.M)
 SWITCH = re.compile(r'\b([A-Za-z_]\w*)\s*=\s*MemoryContextSwitchTo\s*\(')
+EVENT = re.compile(r'(?P<open>\{)|(?P<close>\})|(?P<ret>\breturn\b[^;]*)|\bMemoryContextSwitchTo\s*\(\s*(?P<restore>[A-Za-z_]\w*)\s*\)')
 MEMBER = r'[A-Za-z_]\w*(?:(?:->|\.)[A-Za-z_]\w*)+'
 PFREE = re.compile(r'\bpfree\s*\(\s*(' + MEMBER + r')\s*\)')
 CAP = re.compile(r'(?<![\w>.])(' + MEMBER + r')\s*(\*=|<<=|\+=|=(?!=))')
@@ -61,16 +62,40 @@ def functions(src):
         i += 1
 
 
+def branch(text, at):
+    """whether the block opened at AT runs only on some paths: the body of an if, else, loop, switch or PG_CATCH()"""
+    last = re.split(r'[{}]', text[:at])[-1]
+    while re.search(r'\([^()]*\)', last):
+        last = re.sub(r'\([^()]*\)', '', last)
+    head = last.split(';')[-1]
+    return bool(re.match(r'\s*(if|else|for|while|do|switch|case|default)\b', head) or (not head.strip() and CATCH.search(last) and 'FINALLY' not in last))
+
+
 def mcxt_switch_leak(name, params, first, body):
-    live = {}
-    for n, line in enumerate(body):
-        for m in SWITCH.finditer(line):
-            live[m.group(1)] = True
-        for var in list(live):
-            if re.search(r'\bMemoryContextSwitchTo\s*\(\s*' + var + r'\s*\)', line):
-                del live[var]
-        if live and re.search(r'\breturn\b', line) and not any(re.search(r'\b%s\b' % v, line) for v in live):
-            yield first + n, ','.join(sorted(live)), 'return in the context switched to: MemoryContextSwitchTo(%s) first' % sorted(live)[0]
+    """live: the variables a switch saved, each with the depth of its block and the depth of the branch that restored it (None while not restored)"""
+    text = '\n'.join(body)
+    live, branches = {}, []
+    events = sorted([(m.start(), 'switch', m.group(1)) for m in SWITCH.finditer(text)] + [(m.start(), m.lastgroup, m.group(m.lastgroup)) for m in EVENT.finditer(text)])
+    for at, kind, word in events:
+        depth = len(branches)
+        if kind == 'open':
+            branches.append(branch(text, at))
+        elif kind == 'close':
+            branches.pop()
+            live = {v: (d, None if r is not None and depth - 1 < r else r) for v, (d, r) in live.items() if depth - 1 >= d}
+        elif kind == 'switch':
+            live[word] = (depth, None)
+        elif kind == 'restore' and word in live:
+            d, r = live[word]
+            within = [k + 1 for k in range(d, depth) if branches[k]]
+            if within:
+                live[word] = (d, r or within[0])
+            else:
+                del live[word]
+        elif kind == 'ret':
+            active = sorted(v for v, (d, r) in live.items() if r is None)
+            if active and not any(re.search(r'\b%s\b' % v, word) for v in active):
+                yield first + text.count('\n', 0, at), ','.join(active), 'return in the context switched to: MemoryContextSwitchTo(%s) first' % active[0]
 
 
 def pfree_before_alloc(name, params, first, body):
@@ -139,7 +164,7 @@ def pg_try_volatile(name, params, first, body):
             reset = re.compile(r'\b' + var + r'\s*=(?!=)')
             read = re.search(r'\b' + var + r'\b', reset.sub('', handler)) or (not reset.search(handler) and re.search(r'\b' + var + r'\b', after))
             if read:
-                line = first + text.count('\n', 0, t.end() + m.start())
+                line = first + text.count('\n', 0, t.end() + m.start(m.lastindex))
                 yield line, var, '%s is set in PG_TRY() and read after the longjmp of an ERROR: declare it volatile' % var
 
 
@@ -189,6 +214,16 @@ SELFTEST = [
                             '\tMemoryContextSwitchTo(old);\n\treturn;\n}\n'),
     ('mcxt_switch_leak', 0, 'void *\nf(W *w)\n{\n\tMemoryContext old = MemoryContextSwitchTo(w->cxt);\n\n\tif (w->n)\n\t\treturn give_up(w, old);\n\tMemoryContextSwitchTo(old);\n\treturn w;\n}\n'),
     ('mcxt_switch_leak', 0, 'void *\nf(W *w)\n{\n\tMemoryContext old = MemoryContextSwitchTo(w->cxt);\n\tvoid *p = palloc(8);\n\n\tMemoryContextSwitchTo(old);\n\treturn p;\n}\n'),
+    ('mcxt_switch_leak', 1, 'void\nf(W *w)\n{\n\tMemoryContext old = MemoryContextSwitchTo(w->cxt);\n\n\tif (w->n)\n\t{\n\t\tMemoryContextSwitchTo(old);\n\t\treturn;\n\t}\n'
+                            '\treturn;\n}\n'),
+    ('mcxt_switch_leak', 0, 'void\nf(W *w)\n{\n\tif (w->n)\n\t{\n\t\tMemoryContext old = MemoryContextSwitchTo(w->cxt);\n\n\t\tif (g())\n\t\t{\n\t\t\tMemoryContextSwitchTo(old);\n\t\t}\n'
+                            '\t\telse\n\t\t{\n\t\t\tMemoryContextSwitchTo(old);\n\t\t}\n\t}\n\treturn;\n}\n'),
+    ('mcxt_switch_leak', 1, 'void\nf(W *w)\n{\n\tMemoryContext old = MemoryContextSwitchTo(w->cxt);\n\n\tfor (int i = 0; i < w->n; i++)\n\t{\n\t\tMemoryContextSwitchTo(old);\n\t}\n'
+                            '\treturn;\n}\n'),
+    ('mcxt_switch_leak', 0, 'void\nf(W *w)\n{\n\tMemoryContext old = MemoryContextSwitchTo(w->cxt);\n\n\tPG_TRY();\n\t{\n\t\tg();\n\t}\n\tPG_FINALLY();\n\t{\n'
+                            '\t\tMemoryContextSwitchTo(old);\n\t}\n\tPG_END_TRY();\n\treturn;\n}\n'),
+    ('pg_try_volatile', 1, 'int\nf(void)\n{\n\tint\t\t\tn = 0;\n\n\tPG_TRY();\n\t{\n\t\tg();\n\n\t\tn = 1;\n\t}\n\tPG_CATCH();\n\t{\n\t\th(n);\n\t\tPG_RE_THROW();\n\t}\n'
+                           '\tPG_END_TRY();\n\treturn 0;\n}\n'),
     ('pfree_before_alloc', 1, 'void\nf(S *s, int n)\n{\n\tif (s->p != NULL)\n\t\tpfree(s->p);\n\ts->p = palloc(n);\n}\n'),
     ('pfree_before_alloc', 1, 'void\nf(S *s, int n)\n{\n\tpfree(s->p);\n\ts->q = palloc(n);\n\ts->p = s->q;\n}\n'),
     ('pfree_before_alloc', 0, 'void\nf(S *s, int n)\n{\n\tpfree(s->p);\n\ts->p = NULL;\n\ts->p = palloc(n);\n}\n'),
