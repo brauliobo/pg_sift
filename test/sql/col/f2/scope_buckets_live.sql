@@ -50,7 +50,10 @@ INSERT INTO forms VALUES
   (3, 'sum of a case',   $q$SELECT sum(CASE WHEN (f.m->>'a')::float8 < 6.0 THEN 1 ELSE 0 END), sum(CASE WHEN (f.m->>'a')::float8 IS NULL THEN 1 ELSE 0 END) FROM sf f JOIN sg g ON g.entity_id = f.entity_id WHERE g.group_id = $K$q$),
   (4, 'between cuts',    $q$SELECT count(*) FILTER (WHERE (f.m->>'a')::float8 >= 7.0) FROM sf f JOIN sg g ON g.entity_id = f.entity_id WHERE g.group_id = $K$q$),
   (5, 'other sum',       $q$SELECT sum(CASE WHEN (f.m->>'a')::float8 < 6.0 THEN 2 ELSE 0 END) FROM sf f JOIN sg g ON g.entity_id = f.entity_id WHERE g.group_id = $K$q$),
-  (6, 'count of a null', $q$SELECT count(CASE WHEN (f.m->>'a')::float8 < 6.0 THEN NULL END) FROM sf f JOIN sg g ON g.entity_id = f.entity_id WHERE g.group_id = $K$q$);
+  (6, 'count of a null', $q$SELECT count(CASE WHEN (f.m->>'a')::float8 < 6.0 THEN NULL END) FROM sf f JOIN sg g ON g.entity_id = f.entity_id WHERE g.group_id = $K$q$),
+  -- a predicate the summary cannot answer (no cut, a fact column, a member column) runs the join, which reads the columns of the CASE
+  (7, 'case off the bins', $q$SELECT count(CASE WHEN (f.m->>'a')::float8 >= 7.0 THEN 1 END), count(CASE WHEN f.id % 3 = 0 THEN 'x' END), sum(CASE WHEN f.event_date > '2024-02-01' THEN 1 ELSE 0 END), count(CASE WHEN g.entity_id > 50 THEN 1 END) FROM sf f JOIN sg g ON g.entity_id = f.entity_id WHERE g.group_id = $K$q$),
+  (8, 'case in a having', $q$SELECT count(*) FROM sf f JOIN sg g ON g.entity_id = f.entity_id WHERE g.group_id = $K HAVING count(CASE WHEN f.id % 3 = 0 THEN 1 END) > 0$q$);
 
 -- S-02. Every form on a key of rows and on a key of none (no member of the scope holds 9)
 SELECT k, n, label, stored(replace(q, '$K', k::text)) AS outcome FROM forms, (VALUES (2), (9)) v(k) ORDER BY k, n;

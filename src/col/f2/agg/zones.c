@@ -587,8 +587,8 @@ json_leaf_value(const SiftColDef *d, int base, Oid vartype, Oid ctype, int strat
 		*out = (SiftColValue) {.v.s = copy,.len = VARSIZE_ANY_EXHDR(t)};
 		return sift_agg_json_text_unambiguous(copy);
 	}
-	if (base == SIFT_AGG_JF8_VATT && (vartype == FLOAT8OID || (vartype == FLOAT4OID && d->store == SIFT_COLS_F4)) &&
-		(d->store == SIFT_COLS_F8 || d->store == SIFT_COLS_F4) && (ctype == FLOAT8OID || ctype == FLOAT4OID))
+	if (base == SIFT_AGG_JF8_VATT && ((vartype == FLOAT8OID && d->store == SIFT_COLS_F8) || (vartype == FLOAT4OID && d->store == SIFT_COLS_F4)) &&
+		(ctype == FLOAT8OID || ctype == FLOAT4OID))
 	{
 		key_value(ctype, -1, c, out);
 		return !arr || !isnan(out->v.f);

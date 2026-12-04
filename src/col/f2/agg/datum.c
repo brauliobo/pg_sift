@@ -159,7 +159,7 @@ fill_native_key(AggCol *c, const ColView *head, int off, int n, const uint64 *ma
 	memset(c->valid, 0, sizeof(c->valid));
 	memset(c->nan, 0, sizeof(c->nan));
 	for (int w = 0; w < (n + 63) / 64; w++)
-		for (uint64 bits = mask[w]; bits != 0; bits &= bits - 1)
+		for (uint64 bits = mask != NULL ? mask[w] : ~UINT64CONST(0); bits != 0; bits &= bits - 1)
 		{
 			const int	i = w * 64 + __builtin_ctzll(bits);
 			const int	r = off + i;

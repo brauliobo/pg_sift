@@ -8,6 +8,7 @@
 
 #include <math.h>
 
+#include "catalog/pg_proc.h"
 #include "catalog/pg_type_d.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
@@ -535,7 +536,35 @@ arm_id_attno(const TwoPlan *t)
 	return 0;
 }
 
-/* Whether the outer aggregate's inputs, output, HAVING and join to the spine may run in a parallel worker */
+static bool
+op_parallel_safe(Oid op)
+{
+	const Oid	fn = get_opcode(op);
+
+	return OidIsValid(fn) && func_parallel(fn) == PROPARALLEL_SAFE;
+}
+
+/* the equalities of the spine join and their hash functions, and the sort operators of the groups, which the node calls by Oid */
+static bool
+ops_parallel_safe(const TwoPlan *t)
+{
+	foreach_oid(op, t->spine.ops)
+	{
+		Oid			lhs,
+					rhs;
+
+		if (!op_parallel_safe(op) || !get_op_hash_functions(op, &lhs, &rhs) || func_parallel(lhs) != PROPARALLEL_SAFE ||
+			func_parallel(rhs) != PROPARALLEL_SAFE)
+			return false;
+	}
+	if (t->sorted)
+		foreach_ptr(List, s, t->sort)
+			if (!op_parallel_safe((Oid) lsecond_int(s)))
+				return false;
+	return true;
+}
+
+/* Whether the outer aggregate's inputs, output, HAVING, join to the spine and the operators it calls may run in a parallel worker */
 static bool
 outer_parallel_safe(const TwoPlan *t, RelOptInfo *output_rel, List *having)
 {
@@ -543,7 +572,8 @@ outer_parallel_safe(const TwoPlan *t, RelOptInfo *output_rel, List *having)
 
 	return root->glob->parallelModeOK && is_parallel_safe(root, (Node *) t->inputs) && is_parallel_safe(root, (Node *) having) &&
 		is_parallel_safe(root, (Node *) output_rel->reltarget->exprs) &&
-		is_parallel_safe(root, (Node *) list_make4(t->spine.cell_keys, t->spine.spine_keys, t->spine.match_quals, t->spine.post_quals));
+		is_parallel_safe(root, (Node *) list_make4(t->spine.cell_keys, t->spine.spine_keys, t->spine.match_quals, t->spine.post_quals)) &&
+		ops_parallel_safe(t);
 }
 
 /*
