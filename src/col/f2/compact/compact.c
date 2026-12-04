@@ -12,6 +12,7 @@
 #include "col/f2/compact/merge.h"
 #include "col/f2/compact/par.h"
 #include "col/f2/compact/reorder.h"
+#include "col/f2/compact/wide.h"
 #include "col/f2/part/idx.h"
 #include "core/maint/sched.h"
 #include "core/memtrack.h"
@@ -62,21 +63,6 @@ inserter_of(uint32 xmin, SiftXidHorizonCache *hc, FullTransactionId *stripped)
 		default:
 			return INS_KEEP;
 	}
-}
-
-/* An input has its own context, which the caller deletes after its last use. */
-SiftPart *
-sift_compact_open_input(Relation rel, const SiftPartDesc *d, uint32 part_id, MemoryContext *cx)
-{
-	MemoryContext old;
-	SiftPart   *part;
-
-	*cx = sift_mem_allocset_create(CurrentMemoryContext, "sift compact input");
-	old = MemoryContextSwitchTo(*cx);
-	part = sift_part_open(rel, d->header_blk, d->part_gen, part_id);
-	MemoryContextSwitchTo(old);
-	part->io_mode = SIFT_IOS_MAINT_SEQ;
-	return part;
 }
 
 typedef struct Sink
@@ -258,6 +244,8 @@ typedef struct GranuleRows
 	uint32		row0;			/* the row of the granule the first row of the slice is */
 	SiftXidHorizonCache *hc;
 	SiftCompactResult *res;
+	Relation	rel;
+	SiftExtVec	wide;			/* the extents of the wide values of the rows dropped */
 } GranuleRows;
 
 static bool
@@ -268,23 +256,22 @@ row_goes(SiftRowBuf *one, int r, void *arg)
 
 	gr->res->rows_in++;
 	if (sift_compact_bits_dead(gr->dead, gr->granule, (uint16) (gr->row0 + r)))
-	{
 		gr->res->dead_dropped++;
-		return true;
-	}
-	if (ins == INS_DROP)
-	{
+	else if (ins == INS_DROP)
 		gr->res->aborted_dropped++;
-		return true;
-	}
-	if (ins == INS_FREEZE)
+	else
 	{
-		gr->res->frozen += TransactionIdIsNormal(one->xmin[r]);
-		one->xmin[r] = FrozenTransactionId;
-		one->cmin[r] = 0;
+		if (ins == INS_FREEZE)
+		{
+			gr->res->frozen += TransactionIdIsNormal(one->xmin[r]);
+			one->xmin[r] = FrozenTransactionId;
+			one->cmin[r] = 0;
+		}
+		one->subxid[r] = 0;
+		return false;
 	}
-	one->subxid[r] = 0;
-	return false;
+	sift_compact_drop_row_wide(gr->rel, one, r, &gr->wide);
+	return true;
 }
 
 static void
@@ -386,11 +373,14 @@ add_slice(Sink *sink, const SiftGranuleView *v, const SiftRowVer *vers, int r0, 
 
 	MemoryContextSwitchTo(old);
 	sift_rowbuf_add_granule_mapped(one, v, vers, sink->spec, code_map, remap, r0, r1);
+	if (remap != NULL)
+		sift_compact_drop_cols_wide(gr->rel, v, remap, r0, r1, rel_ext, nrel);
 	if (fold != NULL)
 		sift_compact_fold->apply(fold, part_gen, gr->granule, (uint32) r0, one, rel_ext, nrel);
 	sink->row_bytes = buffer_row_bytes(one);
 	gr->row0 = (uint32) r0;
 	(void) sift_rowbuf_drop_if(one, row_goes, gr);
+	sift_ext_vec_drain(&gr->wide, rel_ext, nrel);
 	sift_compact_merge_read(merge, input, one);
 	sink_take(sink, one);
 }
@@ -420,7 +410,7 @@ add_part_rows(Relation rel, CompactIn *in, Sink *sink, const SiftCodeMap *code_m
 		MemoryContext old = MemoryContextSwitchTo(granule_cx);
 		const SiftGranuleDesc *gd = &in->dir[g];
 		const Size incoming = (Size) gd->nrows * sink->row_bytes;
-		GranuleRows gr = {.dead = in->dead.settled,.granule = g,.hc = hc,.res = sink->res};
+		GranuleRows gr = {.dead = in->dead.settled,.granule = g,.hc = hc,.res = sink->res,.rel = rel};
 		Size		least_held = 0;
 
 		sift_vacuum_delay_point();
@@ -540,7 +530,7 @@ folds_any(void *fold, const SiftPartDesc **at, int n)
 
 /* The rows read and the outputs written by the participants of a VACUUM (PARALLEL n), each a share of the granules of the inputs (compact/par.c); the blocks of the inputs are given back as those of a serial compaction are */
 static SiftCompactParResult
-par_written(Relation rel, uint64 part_id, const CompactIn *in, const int *order, int ngens, const SiftCompactCut *cut, bool bounds_hold, FullTransactionId horizon, SiftCompactResult *res, SiftExtent **rel_ext, int *nrel,
+par_written(Relation rel, uint64 part_id, const CompactIn *in, const int *order, int ngens, const SiftCompactCut *cut, bool bounds_hold, SiftXidHorizonCache *hc, SiftCompactResult *res, SiftExtent **rel_ext, int *nrel,
 			SiftPartDesc **out, int *nout)
 {
 	SiftPartDesc *descs = palloc(Max(ngens, 1) * sizeof(SiftPartDesc));
@@ -552,7 +542,7 @@ par_written(Relation rel, uint64 part_id, const CompactIn *in, const int *order,
 		descs[i] = in[order[i]].d;
 		granules[i] = in[order[i]].ngranules;
 	}
-	par = sift_compact_par_write(rel, part_id, descs, granules, ngens, cut, bounds_hold, horizon, res, out, nout);
+	par = sift_compact_par_write(rel, part_id, descs, granules, ngens, cut, bounds_hold, hc->horizon, res, out, nout);
 	if (par == SIFT_COMPACT_PAR_UNSETTLED)
 	{
 		sift_compact_release_outputs(rel, part_id, *out, *nout);
@@ -565,6 +555,7 @@ par_written(Relation rel, uint64 part_id, const CompactIn *in, const int *order,
 
 		sift_compact_release_part(sift_compact_open_input(rel, &in[i].d, (uint32) part_id, &icx), rel_ext, nrel);
 		MemoryContextDelete(icx);
+		sift_compact_par_drop_wide(rel, (uint32) part_id, &in[i].d, in[i].dead.settled, hc, rel_ext, nrel);
 	}
 	pfree(descs);
 	pfree(granules);
@@ -620,7 +611,7 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 			return false;
 	if (!reorder && !slice && !mapped && !folds_any(fold, at, ngens) &&
 		(spec->nsort == 0 || sift_compact_hybrid_parts_disjoint(at, ngens)) &&
-		(par = par_written(rel, part_id, in, sift_compact_key_order(at, ngens), ngens, cut, bounds_hold, hc->horizon, res, rel_ext, nrel, out, nout)) != SIFT_COMPACT_PAR_OFF)
+		(par = par_written(rel, part_id, in, sift_compact_key_order(at, ngens), ngens, cut, bounds_hold, hc, res, rel_ext, nrel, out, nout)) != SIFT_COMPACT_PAR_OFF)
 		return par == SIFT_COMPACT_PAR_DONE;
 	opened = palloc0(Max(ngens, 1) * sizeof(SiftPart *));
 	deads = palloc(Max(ngens, 1) * sizeof(SiftCompactDead));

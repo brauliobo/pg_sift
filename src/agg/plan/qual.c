@@ -31,6 +31,7 @@
 #include "agg/unnest/jsonb.h"
 #include "col/am/preds.h"
 #include "col/col.h"
+#include "core/store/table_qual.h"
 
 /* an expression of constants and stable functions: its value is the same for the whole scan, which reads it when it starts */
 static bool
@@ -152,6 +153,7 @@ qual_compare(AggPlan *p, OpExpr *op)
 			   *r;
 	OpExpr	   *q = copyObject(op);
 	SiftAggCol	col;
+	int			strat;
 
 	if (list_length(op->args) != 2)
 		return NULL;
@@ -168,7 +170,8 @@ qual_compare(AggPlan *p, OpExpr *op)
 		r = t;
 		q->args = list_make2(l, r);
 	}
-	if (!key_column(p, (Expr *) l, true, &col) || !operand_usable(p, r) || compare_strategy(p, q, &col, r) == 0)
+	if (!key_column(p, (Expr *) l, true, &col) || !operand_usable(p, r) || (strat = compare_strategy(p, q, &col, r)) == 0 ||
+		(p->is_table && !p->in_filter && !sift_store_table_operand_exact(col.typid, col.scale, r, strat == BTEqualStrategyNumber)))
 		return NULL;
 	linitial(q->args) = index_var((Expr *) l, col.attno - 1);
 	q->opfuncid = get_opcode(q->opno);

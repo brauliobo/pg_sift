@@ -94,20 +94,28 @@ exception_granules(Relation rel, const SiftPart *part, int *n)
 }
 
 static void
-release_granule_blobs(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 granule, SiftExtVec *v)
+release_granule_blobs(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 granule, SiftWideRowGoes goes, void *arg, SiftExtVec *v)
 {
 	SiftF2GranuleBuf *gb = sift_f2_gbuf_load(rel, store, pin, granule);
 	/* check-memory: allow the rows of one granule, at most SIFT_GRANULE_ROWS */
-	uint64	   *all = palloc((gb->nrows + 63) / 64 * sizeof(uint64));
+	uint64	   *mask = palloc0((gb->nrows + 63) / 64 * sizeof(uint64));
 
-	memset(all, 0xFF, (gb->nrows + 63) / 64 * sizeof(uint64));
-	store->host->reclaim_dead_blobs(rel, store, &gb->view, all, v);
-	pfree(all);
+	for (uint16 r = 0; r < gb->nrows; r++)
+		if (goes == NULL || goes(gb, r, arg))
+			mask[r / 64] |= UINT64CONST(1) << (r % 64);
+	store->host->reclaim_dead_blobs(rel, store, &gb->view, mask, v);
+	pfree(mask);
 	sift_f2_gbuf_unref(gb);
 }
 
 void
 sift_part_wide_extents(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, SiftExtVec *v)
+{
+	sift_part_wide_extents_if(rel, store, pin, NULL, NULL, v);
+}
+
+void
+sift_part_wide_extents_if(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, SiftWideRowGoes goes, void *arg, SiftExtVec *v)
 {
 	int			ng;
 	uint32	   *g = exception_granules(rel, pin->part, &ng);
@@ -117,7 +125,7 @@ sift_part_wide_extents(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, Sif
 		ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_RESOURCES), errmsg("sift test: the wide values of a part cannot be read (wide_extents)")));	/* check-errors: allow */
 #endif
 	for (int k = 0; k < ng; k++)
-		release_granule_blobs(rel, store, pin, g[k], v);
+		release_granule_blobs(rel, store, pin, g[k], goes, arg, v);
 	pfree(g);
 }
 

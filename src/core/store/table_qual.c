@@ -3,12 +3,15 @@
  */
 #include "postgres.h"
 
+#include <math.h>
+
 #include "access/stratnum.h"
 #include "catalog/pg_operator_d.h"
 #include "catalog/pg_type_d.h"
 #include "nodes/makefuncs.h"
 #include "optimizer/clauses.h"
 #include "nodes/nodeFuncs.h"
+#include "utils/array.h"
 #include "utils/lsyscache.h"
 
 #include "col/am.h"
@@ -57,6 +60,64 @@ sift_store_table_col_exact(const SiftStoreSchema *t, AttrNumber attno)
 	return !(d->flags & SIFT_COLD_LOSSY) && !sift_col_def_is_wide(d) && d->store != SIFT_COLS_STR && d->type != SIFT_COLT_VARLENA && d->type != SIFT_COLT_TIMETZ;
 }
 
+/* Of the time types a date or the column's own type: a timestamptz on a timestamp has no exact bound, and the others none past the range */
+static bool
+table_time_exact(Oid coltype, Oid typid)
+{
+	return typid == coltype || typid == DATEOID || (coltype == DATEOID && typid == TIMESTAMPOID);
+}
+
+/*
+ * Does the store test the constant exactly against a column of type coltype (col/am/preds.c gives the others up to the heap, as IS NOT NULL)? Not a NaN, not a numeric the leaf cannot
+ * hold or, for =, of more digits than its scale, and a time as table_time_exact says
+ */
+static bool
+table_value_exact(Oid coltype, int scale, Oid typid, Datum value, bool eq)
+{
+	switch (typid)
+	{
+		case FLOAT4OID:
+			return !isnan(DatumGetFloat4(value));
+		case FLOAT8OID:
+			return !isnan(DatumGetFloat8(value));
+		case NUMERICOID:
+			return sift_col_numeric_key_fits(scale, value) &&
+				(!eq || sift_col_numeric_key(scale, value, SIFT_COL_ROUND_DOWN) == sift_col_numeric_key(scale, value, SIFT_COL_ROUND_UP));
+		case TIMESTAMPOID:
+		case TIMESTAMPTZOID:
+			return table_time_exact(coltype, typid);
+		default:
+			return true;
+	}
+}
+
+bool
+sift_store_table_operand_exact(Oid coltype, int scale, const Node *operand, bool eq)
+{
+	const Oid	typid = exprType(operand);
+
+	if (IsA(operand, Const))
+		return table_value_exact(coltype, scale, typid, ((const Const *) operand)->constvalue, eq);
+	switch (typid)
+	{
+		case FLOAT4OID:
+		case FLOAT8OID:
+		case NUMERICOID:
+			return false;
+		case TIMESTAMPOID:
+		case TIMESTAMPTZOID:
+			return table_time_exact(coltype, typid);
+		default:
+			return true;
+	}
+}
+
+static int
+table_scale(const SiftStoreSchema *t, AttrNumber attno)
+{
+	return t->leaves->cols[t->att_first[attno]].scale;
+}
+
 static Node *
 strip_relabel(Node *e)
 {
@@ -101,10 +162,29 @@ table_compare(const SiftStoreSchema *t, OpExpr *op)
 		!(((Const *) r)->consttype == exprType(l) || (table_const_type(((Const *) r)->consttype) && table_const_type(exprType(l)))))
 		return NULL;
 	strat = get_op_opfamily_strategy(q->opno, t->att_opfamily[att]);
-	if (strat < BTLessStrategyNumber || strat > BTGreaterStrategyNumber)
+	if (strat < BTLessStrategyNumber || strat > BTGreaterStrategyNumber ||
+		!sift_store_table_operand_exact(exprType(l), table_scale(t, att), r, strat == BTEqualStrategyNumber))
 		return NULL;
 	linitial(q->args) = strip_relabel(l);
 	return (Expr *) q;
+}
+
+static bool
+table_array_exact(const SiftStoreSchema *t, AttrNumber attno, Oid typid, ArrayType *arr)
+{
+	int16		len;
+	bool		byval;
+	char		align;
+	Datum	   *el;
+	bool	   *nl;
+	int			n;
+
+	get_typlenbyvalalign(typid, &len, &byval, &align);
+	deconstruct_array(arr, typid, len, byval, align, &el, &nl, &n);
+	for (int i = 0; i < n; i++)
+		if (!nl[i] && !table_value_exact(typid, table_scale(t, attno), typid, el[i], true))
+			return false;
+	return true;
 }
 
 /* An IN list of constants on a column of a sift_table: the store takes it as one array key of equalities */
@@ -117,7 +197,8 @@ table_in_list(const SiftStoreSchema *t, ScalarArrayOpExpr *sa)
 
 	if (!sa->useOr || att == 0 || !IsA(r, Const) || ((Const *) r)->constisnull || !table_key_type(exprType(l)) ||
 		get_element_type(((Const *) r)->consttype) != exprType(l) ||
-		get_op_opfamily_strategy(sa->opno, t->att_opfamily[att]) != BTEqualStrategyNumber)
+		get_op_opfamily_strategy(sa->opno, t->att_opfamily[att]) != BTEqualStrategyNumber ||
+		!table_array_exact(t, att, exprType(l), DatumGetArrayTypeP(((Const *) r)->constvalue)))
 		return NULL;
 	sa = copyObject(sa);
 	linitial(sa->args) = strip_relabel(l);

@@ -90,6 +90,7 @@ fill_preds(Relation rel, const SiftF2Store *store, SiftStoreQuals *q)
 	/* check-memory: allow the scan keys of one statement, which the planner passed, and the lanes of their network tests */
 	q->preds = palloc(Max(q->nkeys * (1 + SIFT_COL_SHAPE_PREDS), 1) * sizeof(SiftColPred));
 	q->possible = sift_col_key_preds(q->keys, q->nkeys, &ck, q->preds);
+	q->recheck = ck.recheck;
 	q->npreds = q->possible ? sift_f2_net_lane_preds(ck.defs, q->preds, sift_col_preds_keep(q->preds, q->nkeys)) : 0;
 }
 

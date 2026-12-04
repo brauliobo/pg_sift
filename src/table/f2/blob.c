@@ -13,17 +13,6 @@
 
 #include "table/f2/tbl.h"
 
-void
-sift_ext_vec_add(SiftExtVec *v, const SiftExtent *e)
-{
-	if (v->n == v->cap)
-	{
-		v->cap = Max(16, v->cap * 2);
-		v->ext = v->ext == NULL ? palloc(sizeof(SiftExtent) * v->cap) : repalloc(v->ext, sizeof(SiftExtent) * v->cap);
-	}
-	v->ext[v->n++] = *e;
-}
-
 static const char *
 compressed(const char *raw, uint32 raw_len, uint32 *stored_len, uint16 *flags)
 {

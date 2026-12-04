@@ -104,6 +104,7 @@ core/tidbridge.h
 bm25/kernels/kernels.h
 bm25/kernels/int.h
 bm25/wbuf.h
+core/extent.c
 core/extent.h
 core/page.h
 core/f1/page.h

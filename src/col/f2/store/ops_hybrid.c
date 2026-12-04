@@ -73,6 +73,7 @@ table_scan(const SiftHybridScan *s, HybridSinkArg *a)
 	SiftStoreScanOpts o = {.rel = s->heap,.store = store,.snap = s->snap,.preds = q->preds,.npreds = q->npreds,.leaves = s->leaves,.nleaves = s->nleaves,
 		.nan_leaves = folded_leaves(s, store),.bridge = s->bridge,.bridge_seen = s->granules_seen,.bridge_skipped = s->granules_skipped};
 
+	SIFT_INVARIANT(!q->recheck, "sift: a hybrid scan of a table with a qual its store does not decide exactly (core/store/table_qual.c)");
 	if (q->possible)
 		sift_f2_store_scan_sink(&o, hybrid_sink, a);
 }

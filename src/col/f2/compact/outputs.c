@@ -13,6 +13,21 @@
 #include "core/memtrack.h"
 #include "core/part_lock.h"
 
+/* An input has its own context, which the caller deletes after its last use. */
+SiftPart *
+sift_compact_open_input(Relation rel, const SiftPartDesc *d, uint32 part_id, MemoryContext *cx)
+{
+	MemoryContext old;
+	SiftPart   *part;
+
+	*cx = sift_mem_allocset_create(CurrentMemoryContext, "sift compact input");
+	old = MemoryContextSwitchTo(*cx);
+	part = sift_part_open(rel, d->header_blk, d->part_gen, part_id);
+	MemoryContextSwitchTo(old);
+	part->io_mode = SIFT_IOS_MAINT_SEQ;
+	return part;
+}
+
 /* The blocks of a part, added to those a commit releases: its deletion vector is not among them, the commit releases the one the manifest holds when it is made */
 void
 sift_compact_release_part(const SiftPart *part, SiftExtent **rel_ext, int *nrel)

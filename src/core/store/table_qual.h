@@ -14,6 +14,12 @@
 /* A column of a sift_table whose comparisons its store decides: a number or a time held as it is (not LOSSY, not wide, not a string, whose order a collation may decide) */
 extern bool sift_store_table_col_exact(const SiftStoreSchema *t, AttrNumber attno);
 
+/*
+ * Does the store decide a comparison of a column of type coltype (numeric: of the scale) with the operand exactly, for = when eq? col/am/preds.c tests the keys it cannot (a NaN, a
+ * numeric past the leaf, a timestamptz against a timestamp) as IS NOT NULL and leaves them to a recheck that no scan of a table makes: a parameter is decided only for a type of no such value
+ */
+extern bool sift_store_table_operand_exact(Oid coltype, int scale, const Node *operand, bool eq);
+
 /* The clause as the store decides it (the column on the left, without a relabel), NULL when it does not */
 extern OpExpr *sift_store_bool_qual(Expr *clause);
 extern Expr *sift_store_table_qual(const SiftStoreSchema *t, Expr *clause);

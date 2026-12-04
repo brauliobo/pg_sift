@@ -263,17 +263,6 @@ extern void sift_tbl_f2_bulk_begin(SiftTblF2Bulk *b, Relation rel);
 extern void sift_tbl_f2_bulk_add(SiftTblF2Bulk *b, TupleTableSlot *slot, TransactionId xmin, CommandId cmin, ItemPointer tid, uint8 *key);
 extern void sift_tbl_f2_bulk_end(SiftTblF2Bulk *b);
 
-/* ---- extents ---- */
-
-typedef struct SiftExtVec
-{
-	SiftExtent *ext;
-	int			n;
-	int			cap;
-} SiftExtVec;
-
-extern void sift_ext_vec_add(SiftExtVec *v, const SiftExtent *e);
-
 /* ---- granules and parts (col/f2/gbuf/gbuf.h, f2_scan.c) ---- */
 
 

@@ -54,6 +54,9 @@ typedef struct SiftF2HostOps
 	/* The wide-value extents of the rows a compaction drops, appended to release; NULL on sift_col */
 	void		(*reclaim_dead_blobs) (Relation rel, const struct SiftF2Store *store, const SiftGranuleView *v, const uint64 *dropped_mask, struct SiftExtVec *release);
 
+	/* The extents of the wide value one cell refers to (its payload under SIFT_COLTAG_WIDE_BLOB), appended to release; NULL on sift_col */
+	void		(*release_wide_ref) (Relation rel, const char *ref_bytes, uint32 ref_len, struct SiftExtVec *release);
+
 	/* The settled dead addresses, before compaction drops their rows, so that the secondary indexes lose them first; NULL on sift_col */
 	void		(*on_vacuum_dead_tids) (void *vac_ctx, const uint64 *tids, uint32 ntids);
 
