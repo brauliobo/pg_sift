@@ -7,7 +7,8 @@ plain heap tables (a twin, a join over the source tables) with sift.enable_agg o
      become dead), the reader answers again: the same digests as its first answer, and the sift query as the oracle;
   3. the settle() statements (a VACUUM that removes what the reader held), every check again in a fresh transaction, and the probes: the EXPLAIN ANALYZE
      of each must show, in some round, that the path under test ran.
-A statement that fails under sift but not in the oracle, a digest that differs or a crashed backend ends the seed with the log in OUT/NAME_SEED.log.
+A statement that fails (under sift or in the oracle), a digest that differs, a statement past STATEMENT_TIMEOUT or a crashed backend ends the seed with the log in
+OUT/NAME_SEED.log.
 
 Connection: PGHOST / PGPORT when set, else the scripts/pgtest.sh cluster of SIFT_TMP / SIFT_PORT.
 """
@@ -15,13 +16,15 @@ import argparse
 import os
 import random
 import re
+import select
 import subprocess
 import sys
 import time
 
+STATEMENT_TIMEOUT = 300
 TMP = os.environ.get('SIFT_TMP', '/tmp/sift-arch')
 ENV = dict(os.environ, LC_ALL='C', PGHOST=os.environ.get('PGHOST', f'{TMP}/sock'), PGPORT=os.environ.get('PGPORT', os.environ.get('SIFT_PORT', '56100')),
-           PGUSER='postgres', PGOPTIONS='-c client_min_messages=warning -c lc_messages=C')
+           PGUSER='postgres', PGOPTIONS=f'-c client_min_messages=warning -c lc_messages=C -c statement_timeout={STATEMENT_TIMEOUT}s')
 for k in ('PGDATABASE', 'PGSERVICE'):
     ENV.pop(k, None)
 ERR = re.compile(r'^(ERROR|FATAL|PANIC|server closed|connection to server|psql: error|WARNING: .*(leak|corrupt))', re.M)
@@ -44,21 +47,28 @@ class Sess:
 
     def __init__(self, db, log):
         self.log = log
+        self.buf = b''
         self.p = subprocess.Popen(['psql', '-X', '-q', '-A', '-t', '-d', db, '-v', 'ON_ERROR_STOP=0'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                  stderr=subprocess.STDOUT, text=True, bufsize=1, env=ENV)
+                                  stderr=subprocess.STDOUT, env=ENV)
+
+    def read_script(self, sql):
+        """the output up to the end marker; a psql that answers nothing for twice the statement timeout ends the seed"""
+        end, fd = f'\n{END}\n'.encode(), self.p.stdout.fileno()
+        while end not in b'\n' + self.buf:
+            if not select.select([fd], [], [], 2 * STATEMENT_TIMEOUT)[0]:
+                raise Fail(f'no answer in {2 * STATEMENT_TIMEOUT} s: {sql[:300]}')
+            chunk = os.read(fd, 1 << 16)
+            if not chunk:
+                return self.buf.decode(errors='replace') + '\nserver closed the connection: psql exited'
+            self.buf += chunk
+        out, _, self.buf = (b'\n' + self.buf).partition(end)
+        return out[1:].decode(errors='replace')
 
     def run(self, sql):
         self.log(sql)
-        self.p.stdin.write(f'{sql}\n\\echo {END}\n')
+        self.p.stdin.write(f'{sql}\n\\echo {END}\n'.encode())
         self.p.stdin.flush()
-        out = []
-        for line in self.p.stdout:
-            if line.rstrip('\n') == END:
-                break
-            out.append(line.rstrip('\n'))
-        else:
-            out.append('server closed the connection: psql exited')
-        text = '\n'.join(out)
+        text = self.read_script(sql)
         if CRASH.search(text):
             raise Fail(f'crash: {text[-400:]}')
         return text
@@ -70,8 +80,11 @@ class Sess:
         return text
 
     def answer(self, settings, q):
-        text = self.run(f'{settings} {digest(q)};')
-        return text.splitlines()[-1] if text and not ERR.search(text) else 'error ' + text[-300:]
+        text = self.must(f'{settings} {digest(q)};')
+        last = text.splitlines()[-1] if text else ''
+        if not re.fullmatch(r'[0-9a-f]{32}', last):
+            raise Fail(f'no digest: {q[:300]}\n{text[-300:]}')
+        return last
 
     def close(self):
         self.p.stdin.close()

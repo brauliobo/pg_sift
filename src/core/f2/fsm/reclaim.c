@@ -550,8 +550,9 @@ sift_fsm_coalesce_lists(FsmCtx *c)
 }
 
 /*
- * The blocks of the quarantine a cut under AccessExclusiveLock reclaims: those whose safexid precedes the standby horizon. All of them when it is invalid, or when it is the next xid: nothing
- * holds it back, and a safexid passes it only once an xid is taken, which on an idle primary only the WAL-logged lock of the cut does, so that the pass after it reclaims them
+ * The blocks of the quarantine a cut under AccessExclusiveLock reclaims: those whose safexid precedes the standby horizon. All of them when it is invalid, or when it is the next xid and the
+ * cut may run: nothing holds it back, and a safexid passes it only once an xid is taken, which on an idle primary only the WAL-logged lock of the cut does, so that the pass after it reclaims
+ * them. With standby conflicts on, a streaming standby skips the cut, so no xid advances and an idle VACUUM must not count that work
  */
 uint64
 sift_fsm_quarantine_cuttable(Relation rel, const SiftFsmMetaPageData *m, FullTransactionId standby)
@@ -560,7 +561,7 @@ sift_fsm_quarantine_cuttable(Relation rel, const SiftFsmMetaPageData *m, FullTra
 				pages = {0};
 	uint64		n = 0;
 
-	if (!FullTransactionIdIsValid(standby) || FullTransactionIdEquals(standby, ReadNextFullTransactionId()) || m->quarantine_head == InvalidBlockNumber)
+	if (!FullTransactionIdIsValid(standby) || (!sift_standby_conflicts && FullTransactionIdEquals(standby, ReadNextFullTransactionId())) || m->quarantine_head == InvalidBlockNumber)
 		return m->quarantine_blocks;
 	sift_fsm_walk_list(rel, m->quarantine_head, SIFT_FSM_CLASS_QUEUE, &queue, &pages);
 	for (Size i = 0; i < queue.n; i++)

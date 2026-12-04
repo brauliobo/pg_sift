@@ -43,13 +43,13 @@ QS=(
 	"SELECT k, id, v FROM st ORDER BY k, id LIMIT 40"
 	"SELECT count(*), sum(v), min(k), max(k) FROM st WHERE k BETWEEN 100 AND 400"
 )
-# answers NODE SETTING...: the md5 of the sorted rows of every query, one line each
+# answers NODE SETTING...: the md5 of the sorted rows of every query, one line each; nothing when a statement fails
 answers() {
-	local n=$1 q
+	local n=$1 q out
 	shift
 	local -a stmts=("$@")
 	for q in "${QS[@]}"; do stmts+=("SELECT md5(coalesce(string_agg(r::text, '|' ORDER BY r::text), '')) FROM ($q) r"); done
-	sql "$n" "${stmts[@]}" 2>&1
+	out=$(sql "$n" "${stmts[@]}") && [[ $(grep -cE '^[0-9a-f]{32}$' <<<"$out")/$(wc -l <<<"$out") == "${#QS[@]}/${#QS[@]}" ]] && echo "$out"
 }
 HEAP=("SET sift.enable_agg = off" "SET enable_indexscan = off" "SET enable_bitmapscan = off" "SET enable_indexonlyscan = off")
 SIFT=("SET sift.agg_force = on")
@@ -69,13 +69,13 @@ plan $((4 + 2 * (ROUNDS + 1)))
 check "the standby catches up" catchup "$p" "$s"
 for r in $(seq 0 "$ROUNDS"); do
 	((r == 0)) || { writes "$r" || bail "writes of round $r failed"; catchup "$p" "$s" || bail "the standby did not catch up after round $r"; }
-	want=$(answers "$p" "${HEAP[@]}")
+	want=$(answers "$p" "${HEAP[@]}") || bail "round $r: the heap answers of the primary failed"
 	out=$(answers "$p" "${SIFT[@]}")
 	check "round $r: the primary answers through sift as its heap" test "$out" == "$want"
 	out=$(answers "$s" "${SIFT[@]}")
 	check "round $r: the standby answers through sift as the primary's heap" test "$out" == "$want"
 done
-out=$(for q in "${QS[@]}"; do sql "$s" "${SIFT[@]}" "EXPLAIN (COSTS OFF) $q" | grep -c 'Custom Scan (Sift'; done | grep -c '^0$')
+out=$(for q in "${QS[@]}"; do sql "$s" "${SIFT[@]}" "EXPLAIN (COSTS OFF) $q" | grep -c 'Custom Scan (Sift'; done | grep -cv '^[1-9]')
 check "the standby plans a Sift node for every query" test "$out" == 0
 out=$(sql "$s" "SELECT count(*) > 0, coalesce(sum(standby_bypassed), 0) > 0 FROM sift.cache_stats()" 2>&1)
 check "sift.cache_stats() answers on the standby and counts the reads that went past a shared pool in recovery" test "$out" == "t|t"

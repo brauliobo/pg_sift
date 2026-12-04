@@ -201,9 +201,11 @@ verify() {
 	check "$m: writes (column deltas, deletes, wide values, partitions, the sift_col table) keep every table equal to its twin" test "$(twins "$n")" == t
 	check "$m: after the writes of the journals and the bucketed map, the scope of two paths and the buckets answer as the normal plan" test "$(q "$n" postgres "SELECT bkq_on() = bkq_off() AND hopq_on() = hopq_off()")" == t
 	q "$n" postgres "VACUUM (FREEZE) ev" "VACUUM (FREEZE) fz" "VACUUM (FREEZE) dl" "VACUUM wb" "VACUUM pt" "VACUUM pr" "VACUUM fc" "VACUUM bk, hop_events, grants, memberships" "SELECT count(*) FROM sift.maintain('ev')" "SELECT count(*) FROM sift.maintain('fc_idx')" >/dev/null
-	check "$m: VACUUM (FREEZE) and the maintenance pass, and the tables are still their twins' and verify" test "$(twins "$n")" == t -a "$(problems "$n")" == 0
+	ran=$?
+	check "$m: VACUUM (FREEZE) and the maintenance pass run, and the tables are still their twins' and verify" test "$ran" == 0 -a "$(twins "$n")" == t -a "$(problems "$n")" == 0
 	q "$n" postgres "REINDEX INDEX fc_idx" "REINDEX INDEX vs_a" "REINDEX INDEX ev_k" "REINDEX INDEX bk_col" "REINDEX INDEX hop_col" >/dev/null
-	check "$m: REINDEX of the sift_col indexes and the B-tree passes: the answers are the normal plan's and the tables verify" test "$(agree "$n")" == t -a "$(problems "$n")" == 0
+	ran=$?
+	check "$m: REINDEX of the sift_col indexes and the B-tree passes: the answers are the normal plan's and the tables verify" test "$ran" == 0 -a "$(agree "$n")" == t -a "$(problems "$n")" == 0
 	check "$m: a projection is dropped and made again after the upgrade" test "$(q "$n" postgres "SELECT sift.drop_projection('ev', 'by_k')" "SELECT sift.create_projection('ev', 'by_k', 'GROUP BY k MEASURES count(*), sum(v)')" "SELECT ans_on('ev') = ans_off('ev')" | tr '\n' ' ')" == "t t t "
 }
 

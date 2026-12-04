@@ -49,7 +49,8 @@ def stale(names):
 
 def named_settings():
     """the sift settings the run sets outside the variants: BASE, REF, the reset list of fz.apply and the SETs of the data"""
-    text = f"{BASE};{REF};{' '.join(F1_ONLY)}" + open(f'{HERE}/schema.sql').read() + ''.join(re.findall(r'^(?:SET|RESET) (sift\.\w+)', open(f'{HERE}/data.sql').read(), re.M))
+    data = ' '.join(re.findall(r'^(?:SET|RESET) (sift\.\w+)', open(f'{HERE}/data.sql').read(), re.M))
+    text = f"{BASE};{REF};{' '.join(F1_ONLY)} " + open(f'{HERE}/schema.sql').read() + ' ' + data
     return set(re.findall(r"\bsift\.[a-z0-9_]+(?=[=;' ]|$)", text))
 
 

@@ -2,7 +2,8 @@
 # The full road from the release candidate of 6.0 to 6.0 on one cluster. The SQL of 6.0rc is the install script of 6.0 with the shapes the candidate shipped (sift_internal.maint_queue
 # and sift.activity without last_skip and last_sqlstate, sift.index_size_breakdown(regclass) without exact), installed over this tree's library from a directory of the test
 # (extension_control_path); the update script from 6.0rc is the update script of 6.0 (every part of sql/6.0, which must hold over a catalog that has them already).
-#   rolling binary: every function of sift and sift_internal that takes no argument or a relation is called over the 6.0rc SQL (no internal error, no crash), a queued job is
+#   rolling binary: every function of sift and sift_internal that takes no argument or a relation is called over the 6.0rc SQL (some run, none fails but on a relation of a kind
+#                   it does not describe, no crash), a queued job is
 #                   read through the 11 columns of the candidate's maint_queue and sift.activity, and the indexes answer as the heap;
 #   preflight:      a view of a user on sift.activity() and on sift.index_size_breakdown(regclass) is a blocker of sift.upgrade_check() and of pg_sift_upgrade_check.sql, and the update
 #                   stops on it with nothing changed; with the views gone it runs;
@@ -34,7 +35,7 @@ INSTALL=$EXT/extension/pg_sift--6.0.sql
 	echo "CREATE FUNCTION sift.index_size_breakdown(idx regclass) RETURNS TABLE (category text, bytes bigint, pct_of_total numeric, bytes_per_row numeric)
 	AS 'MODULE_PATHNAME', 'sift_index_size_breakdown' LANGUAGE C STRICT STABLE;"
 } >"$EXT/extension/pg_sift--6.0rc.sql"
-cp "$(ls "$EXT"/extension/pg_sift--*--6.0.sql | head -n 1)" "$EXT/extension/pg_sift--6.0rc--6.0.sql"
+cp "$EXT/extension/pg_sift--5.1--6.0.sql" "$EXT/extension/pg_sift--6.0rc--6.0.sql" || bail "no update script to 6.0"
 
 q() { local d=$1; shift; PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 -h "$(dir rc)/sock" -p "$(port rc)" -U postgres -d "$d" "${@/#/--command=}"; }
 VER="SELECT extversion FROM pg_extension WHERE extname = 'pg_sift'"
@@ -69,9 +70,16 @@ BEGIN
 		END LOOP;
 	END LOOP;
 END \$\$"
-SWEEP="SELECT count(*) FILTER (WHERE outcome = 'ok') || ' ok, internal errors: ' || coalesce(string_agg(fn || '(' || arg || ') ' || outcome, '; ') FILTER (WHERE outcome ~ '^XX'), 'none')
-	FROM pg_temp.call_all('{ev,ev_col,st,docs_idx}')"
-sweep() { q "$1" "$CALL_ALL" "$SWEEP"; }
+# the refusals of a relation a function does not describe: of another kind (42809), an index without a scope (55000), a table without a primary key (42704), a function of
+# Format 1 on the Format 2.0 fixture (0A000, 55000); any other failure is a fault
+REFUSALS="('sift.col_scope_verify', '55000'), ('sift.table_find_stale_versions', '42704'), ('sift.table_layouts', '0A000'),
+	('sift_internal.f1_table_segments', '0A000'), ('sift_internal.f1_col_stamps', '55000')"
+SWEEP="SELECT count(*) FILTER (WHERE outcome = 'ok') || ' ok, unexpected: ' || coalesce(string_agg(fn || '(' || arg || ') ' || outcome, '; ')
+	FILTER (WHERE outcome NOT IN ('ok', '42809') AND (split_part(fn, '(', 1), outcome) NOT IN (VALUES $REFUSALS)), 'none') FROM pg_temp.call_all('{ev,ev_col,st,docs_idx}')"
+sweep() { q "$1" "$CALL_ALL" "$SWEEP" 2>&1; }
+swept() { [[ $1 =~ ^[1-9][0-9]*\ ok,\ unexpected:\ none$ ]]; }
+# answers DB SET...: the digest of ANSWERS under the settings, nothing when the query fails or answers no rows
+answers() { local a; a=$(q "$@" "$ANSWERS") && [[ $a =~ ^[0-9a-f]{32}$ ]] && echo "$a"; }
 # queued SELECT...: the reads, in one session that holds every maintenance worker slot while a compaction of ev_col is queued, so the job stays in the queue
 queued() {
 	q rc "CREATE EXTENSION pg_sift_test" "SELECT sift._test_maint_workers_hold(256) > 0" "SELECT sift._test_maint_enqueue('ev_col', 3)" "$@" \
@@ -94,52 +102,54 @@ q rc "CREATE TABLE ev (id int, grp int, v int) WITH (autovacuum_enabled = false)
 	"CREATE TABLE docs (id int PRIMARY KEY, body text)" \
 	"INSERT INTO docs SELECT i, (ARRAY['quick brown fox', 'lazy dog', 'fox and dog', 'brown cow'])[1 + i % 4] FROM generate_series(1, 400) i" \
 	"CREATE INDEX docs_idx ON docs USING sift (body)" "VACUUM ANALYZE ev, docs" >/dev/null || bail "fixtures failed"
-heap=$(q rc "SET sift.enable_agg = off" "SET enable_indexscan = off" "SET enable_bitmapscan = off" "$ANSWERS")
-before=$(q rc "SET sift.agg_force = on" "$ANSWERS")
-check "rolling binary: the indexes answer over the 6.0rc SQL as the heap" test -n "$heap" -a "$before" == "$heap"
+HEAP_READ=("SET sift.enable_agg = off" "SET enable_indexscan = off" "SET enable_bitmapscan = off")
+heap=$(answers rc "${HEAP_READ[@]}") || bail "the heap answers failed"
+check "rolling binary: the indexes answer over the 6.0rc SQL as the heap" test "$(answers rc "SET sift.agg_force = on")" == "$heap"
 
-out=$(sweep rc 2>&1)
-check "rolling binary: every function of the 6.0rc SQL that takes no argument or a relation runs, none with an internal error ($out)" test "${out#* ok, }" == "internal errors: none"
+out=$(sweep rc)
+check "rolling binary: every function of the 6.0rc SQL that takes no argument or a relation runs, none with an unexpected error ($out)" swept "$out"
 
 out=$(queued "SELECT count(*) FROM sift_internal.maint_queue() WHERE relation = 'ev_col'::regclass AND queued" \
 	"SELECT count(*) FROM sift.activity() WHERE kind = 'queued' AND relation = 'ev_col'::regclass")
 check "a queued job is read through the 11 columns of the candidate's maint_queue and its sift.activity" test "$out" == "queued|1|1"
 check "the one-argument index_size_breakdown of the candidate answers on this library" test "$(q rc "SELECT sum(bytes) = pg_relation_size('ev_col') FROM sift.index_size_breakdown('ev_col')")" == t
 
-q rc "CREATE VIEW user_activity AS SELECT kind, relation FROM sift.activity()" "CREATE VIEW user_breakdown AS SELECT category, bytes FROM sift.index_size_breakdown('ev_col')" >/dev/null
+q rc "CREATE VIEW user_activity AS SELECT kind, relation FROM sift.activity()" "CREATE VIEW user_breakdown AS SELECT category, bytes FROM sift.index_size_breakdown('ev_col')" >/dev/null || bail "views failed"
 out=$(q rc "SELECT object || ' ' || status FROM sift.upgrade_check() WHERE kind = 'dependency' ORDER BY 1")
 check "sift.upgrade_check() names both views of the user as blockers" test "$out" == $'public.user_activity blocker\npublic.user_breakdown blocker'
 out=$(PGOPTIONS="-c client_min_messages=warning" psql -X -At -q -v ON_ERROR_STOP=1 -h "$(dir rc)/sock" -p "$(port rc)" -U postgres -d rc -f "$EXT/extension/pg_sift_upgrade_check.sql" 2>&1); rc=$?
 check "pg_sift_upgrade_check.sql runs over 6.0rc and names them" test "$rc|$(grep -c '^blocker|public[.]user_\(activity\|breakdown\)|dependency|' <<<"$out")" == "0|2"
 out=$(q rc "ALTER EXTENSION pg_sift UPDATE TO '6.0'" 2>&1)
 check "the update stops on the views of the user and leaves 6.0rc" test "$(grep -c 'other objects depend on it' <<<"$out")|$(q rc "$VER")|$(q rc "$COLS")" == "1|6.0rc|11"
-q rc "DROP VIEW user_activity, user_breakdown" >/dev/null
+q rc "DROP VIEW user_activity, user_breakdown" >/dev/null || bail "drop views failed"
 check "sift.upgrade_check() has no blocker left" test "$(q rc "SELECT count(*) FROM sift.upgrade_check() WHERE status = 'blocker' AND kind = 'dependency'")" == 0
 
 out=$(q rc "ALTER EXTENSION pg_sift UPDATE TO '6.0'" 2>&1)
 check "ALTER EXTENSION pg_sift UPDATE TO '6.0' runs over 6.0rc" test "$out|$(q rc "$VER")" == "|6.0"
-check "no duplicate pg_proc overload in sift or sift_internal: the overloads of a fresh install" test "$(q rc "$OVERLOADS")" == "$(q fresh "$OVERLOADS")"
-out=$(diff <(q fresh "$MEMBERS") <(q rc "$MEMBERS") | head -n 40)
-check "the members of the extension and their definitions are those of a fresh 6.0 install" test -z "$out"
+D=$(dir rc)
+fresh=$(q fresh "$OVERLOADS") || bail "the overloads of the fresh install failed"
+check "no duplicate pg_proc overload in sift or sift_internal: the overloads of a fresh install ($fresh)" test "$(q rc "$OVERLOADS")" == "$fresh"
+q fresh "$MEMBERS" >"$D/members.fresh" && q rc "$MEMBERS" >"$D/members.rc" || bail "the members failed"
+out=$(diff "$D/members.fresh" "$D/members.rc" | head -n 40)
+check "the members of the extension and their definitions are those of a fresh 6.0 install" test -s "$D/members.fresh" -a -z "$out"
 out="$(q rc "$COLS")|$(queued "SELECT count(*) FROM sift_internal.maint_queue() WHERE relation = 'ev_col'::regclass AND queued AND last_sqlstate IS NULL" \
 	"SELECT count(*) FROM sift.activity() WHERE kind = 'queued' AND relation = 'ev_col'::regclass")"
 check "maint_queue has its 13 columns and reads the job queued over 6.0rc, as sift.activity does" test "$out" == "13|coalesced|1|1"
 check "index_size_breakdown has its one overload, with exact" \
 	test "$(q rc "SELECT string_agg(oid::regprocedure::text, ',') FROM pg_proc WHERE proname = 'index_size_breakdown'")" == "sift.index_size_breakdown(regclass,boolean)"
-out=$(sweep rc 2>&1)
-check "every function runs after the update, none with an internal error ($out)" test "${out#* ok, }" == "internal errors: none"
-check "the answers after the update are those of the heap" test "$(q rc "SET sift.agg_force = on" "$ANSWERS")" == "$heap"
-q rc "INSERT INTO ev SELECT i, i % 7, i % 100 FROM generate_series($ROWS + 1, $ROWS + 500) i" "DELETE FROM st WHERE id % 9 = 0" "VACUUM ev, st" >/dev/null
-heap=$(q rc "SET sift.enable_agg = off" "SET enable_indexscan = off" "SET enable_bitmapscan = off" "$ANSWERS")
-check "writes and VACUUM after the update: the answers are those of the heap" test "$(q rc "SET sift.agg_force = on" "$ANSWERS")" == "$heap"
+out=$(sweep rc)
+check "every function runs after the update, none with an unexpected error ($out)" swept "$out"
+check "the answers after the update are those of the heap" test "$(answers rc "SET sift.agg_force = on")" == "$heap"
+q rc "INSERT INTO ev SELECT i, i % 7, i % 100 FROM generate_series($ROWS + 1, $ROWS + 500) i" "DELETE FROM st WHERE id % 9 = 0" "VACUUM ev, st" >/dev/null || bail "writes failed"
+heap=$(answers rc "${HEAP_READ[@]}") || bail "the heap answers after the writes failed"
+check "writes and VACUUM after the update: the answers are those of the heap" test "$(answers rc "SET sift.agg_force = on")" == "$heap"
 
-D=$(dir rc)
-pg_dump -h "$D/sock" -p "$(port rc)" -U postgres -Fc -f "$D/rc.dump" rc 2>"$D/dump.log"
-check "pg_dump of the updated database" test -s "$D/rc.dump" -a ! -s "$D/dump.log"
-q postgres "CREATE DATABASE restored" >/dev/null
-out=$(pg_restore -h "$D/sock" -p "$(port rc)" -U postgres -d restored --exit-on-error "$D/rc.dump" 2>&1)
-check "pg_restore into a new database" test -z "$out"
-check "the restored database is at 6.0 and answers as the heap" test "$(q restored "$VER")|$(q restored "SET sift.agg_force = on" "$ANSWERS")" == "6.0|$heap"
+pg_dump -h "$D/sock" -p "$(port rc)" -U postgres -Fc -f "$D/rc.dump" rc 2>"$D/dump.log"; rc=$?
+check "pg_dump of the updated database" test "$rc" == 0 -a -s "$D/rc.dump" -a ! -s "$D/dump.log"
+q postgres "CREATE DATABASE restored" >/dev/null || bail "CREATE DATABASE restored failed"
+out=$(pg_restore -h "$D/sock" -p "$(port rc)" -U postgres -d restored --exit-on-error "$D/rc.dump" 2>&1); rc=$?
+check "pg_restore into a new database" test "$rc|$out" == "0|"
+check "the restored database is at 6.0 and answers as the heap" test "$(q restored "$VER")|$(answers restored "SET sift.agg_force = on")" == "6.0|$heap"
 out="$(q restored "DROP TABLE ev, st, docs" "DROP EXTENSION pg_sift" 2>&1)|$(q restored "SELECT count(*) FROM pg_namespace WHERE nspname = 'sift_internal'" \
 	"SELECT (SELECT count(*) FROM pg_proc WHERE pronamespace = 'sift'::regnamespace OR prosrc LIKE 'sift%') + (SELECT count(*) FROM pg_class WHERE relnamespace = 'sift'::regnamespace)
 		+ (SELECT count(*) FROM pg_type WHERE typnamespace = 'sift'::regnamespace)" | tr '\n' ' ')"

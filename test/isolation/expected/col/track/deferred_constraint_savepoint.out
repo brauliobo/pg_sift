@@ -1,6 +1,6 @@
 Parsed test spec with 2 sessions
 
-starting permutation: wbegin wsp wbad wfix wsame rsame wcommit rsame rcheck
+starting permutation: wbegin wsp wbadfk wbaduq wfix wsame rsame wcommit rsame rcheck
 step wbegin: 
 	BEGIN;
 	SET CONSTRAINTS ALL DEFERRED;
@@ -17,7 +17,8 @@ step wsp:
 	DELETE FROM iso_dcs WHERE id BETWEEN 8000 AND 8099;
 	RELEASE b;
 
-step wbad: UPDATE iso_dcs SET dim_a_id = 99 WHERE id = 7; UPDATE iso_dcs SET label = 'l100' WHERE id = 8;
+step wbadfk: UPDATE iso_dcs SET dim_a_id = 99 WHERE id = 7;
+step wbaduq: UPDATE iso_dcs SET label = 'l100' WHERE id = 8;
 step wfix: UPDATE iso_dcs SET dim_a_id = 1 WHERE id = 7; UPDATE iso_dcs SET label = 'l8' WHERE id = 8;
 step wsame: SELECT * FROM iso_dcs_same();
 rows|  amount|scan  |index_scan
@@ -45,7 +46,7 @@ problems
 (1 row)
 
 
-starting permutation: wbegin wsp wbad wsame rsame wcommit rsame rcheck
+starting permutation: wbegin wsp wbadfk wsame rsame wcommit rsame rcheck
 step wbegin: 
 	BEGIN;
 	SET CONSTRAINTS ALL DEFERRED;
@@ -62,7 +63,7 @@ step wsp:
 	DELETE FROM iso_dcs WHERE id BETWEEN 8000 AND 8099;
 	RELEASE b;
 
-step wbad: UPDATE iso_dcs SET dim_a_id = 99 WHERE id = 7; UPDATE iso_dcs SET label = 'l100' WHERE id = 8;
+step wbadfk: UPDATE iso_dcs SET dim_a_id = 99 WHERE id = 7;
 step wsame: SELECT * FROM iso_dcs_same();
 rows|  amount|scan  |index_scan
 ----+--------+------+----------
@@ -77,6 +78,45 @@ rows| amount|scan  |index_scan
 
 step wcommit: COMMIT;
 ERROR:  insert or update on table "iso_dcs" violates foreign key constraint "iso_dcs_dim_a_id_fkey"
+step rsame: SELECT * FROM iso_dcs_same();
+rows| amount|scan  |index_scan
+----+-------+------+----------
+4000|8002000|agrees|agrees    
+(1 row)
+
+step rcheck: SELECT count(*) AS problems FROM sift.check('iso_dcs_c', true);
+problems
+--------
+       0
+(1 row)
+
+
+starting permutation: wbegin wsp wbaduq wsame wcommit rsame rcheck
+step wbegin: 
+	BEGIN;
+	SET CONSTRAINTS ALL DEFERRED;
+	INSERT INTO iso_dcs SELECT i, 1 + i % 20, 'l' || i, i FROM generate_series(4001, 9000) i;
+	UPDATE iso_dcs SET amount = amount + 1000 WHERE id % 50 = 0;
+
+step wsp: 
+	SAVEPOINT a;
+	UPDATE iso_dcs SET amount = -1, label = 'gone' || id WHERE id BETWEEN 1 AND 300;
+	DELETE FROM iso_dcs WHERE id BETWEEN 4400 AND 4600;
+	ROLLBACK TO a;
+	SAVEPOINT b;
+	UPDATE iso_dcs SET amount = amount * 2 WHERE id % 97 = 0;
+	DELETE FROM iso_dcs WHERE id BETWEEN 8000 AND 8099;
+	RELEASE b;
+
+step wbaduq: UPDATE iso_dcs SET label = 'l100' WHERE id = 8;
+step wsame: SELECT * FROM iso_dcs_same();
+rows|  amount|scan  |index_scan
+----+--------+------+----------
+8900|40285465|agrees|agrees    
+(1 row)
+
+step wcommit: COMMIT;
+ERROR:  duplicate key value violates unique constraint "iso_dcs_label"
 step rsame: SELECT * FROM iso_dcs_same();
 rows| amount|scan  |index_scan
 ----+-------+------+----------

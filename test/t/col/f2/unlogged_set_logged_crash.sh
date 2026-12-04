@@ -57,6 +57,6 @@ sql "$p" "$F2" "UPDATE u SET n = 0 WHERE id <= 10" "UPDATE ut SET n = 0 WHERE id
 check "the primary writes after the crash" test $? -eq 0
 check "the standby replays the writes after the crash" catchup "$p" "$s"
 check "the standby answers the same rows" answers "$s"
-out=$(sql "$s" "SELECT sift.verify('u_col')" 2>&1)
-check "sift.verify is clean on the standby" test -z "$out"
+out=$(sql "$s" "SELECT sift.verify('u_col')" "SELECT problem FROM sift.check('ut')" 2>&1)
+check "sift.verify and the sift.check of the sift_table are clean on the standby" test -z "$out"
 finish
