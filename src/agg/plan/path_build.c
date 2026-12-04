@@ -83,7 +83,7 @@ sift_agg_spec_collect_params(const SiftAggSpec *spec, List **out)
 		sift_agg_collect_params(linitial(item), out);
 	if (spec->ext == NULL)
 		return;
-	sift_agg_collect_params((Node *) list_make2(spec->ext->where, spec->ext->heap_where), out);
+	sift_agg_collect_params((Node *) list_make3(spec->ext->where, spec->ext->heap_where, spec->ext->jexpr), out);
 	foreach_ptr(List, tq, spec->ext->test_quals)
 		sift_agg_collect_params((Node *) list_make3(linitial(tq), lsecond(tq), lthird(tq)), out);
 }
