@@ -508,10 +508,11 @@ store_source(TupleTableSlot *slot, Relation rel, SiftF2Store *store, SiftF2PartP
 	ExecClearTuple(slot);
 	if (slot->tts_ops != &f2_slot_ops)
 	{
-		SiftF2GranuleBuf *loaded = gb;
-		const CellSource src = {&loaded, false, pin, granule_id, row, blk != NULL ? pack_row(blk, blk_row, rowcx) : NULL, frames, frames ? GetMemoryChunkContext(frames) : NULL};
+		SiftF2GranuleBuf **loaded = MemoryContextAlloc(rowcx, sizeof(*loaded));
+		const CellSource src = {loaded, false, pin, granule_id, row, blk != NULL ? pack_row(blk, blk_row, rowcx) : NULL, frames, frames ? GetMemoryChunkContext(frames) : NULL};
 		MemoryContext old = MemoryContextSwitchTo(rowcx);
 
+		*loaded = gb;
 		/* a granule a cell loaded is given back whether the row is made or not */
 		PG_TRY();
 		{
@@ -520,8 +521,8 @@ store_source(TupleTableSlot *slot, Relation rel, SiftF2Store *store, SiftF2PartP
 		}
 		PG_FINALLY();
 		{
-			if (loaded != gb)
-				sift_f2_gbuf_unref(loaded);
+			if (*loaded != gb)
+				sift_f2_gbuf_unref(*loaded);
 		}
 		PG_END_TRY();
 		MemoryContextSwitchTo(old);
@@ -533,8 +534,8 @@ store_source(TupleTableSlot *slot, Relation rel, SiftF2Store *store, SiftF2PartP
 
 		ss->rel = rel;
 		ss->store = store;
-		ss->gb = gb != NULL ? sift_f2_gbuf_hold_ref(gb) : NULL;
 		ss->rp = blk != NULL ? pack_row(blk, blk_row, ss->rowcx) : NULL;
+		ss->gb = gb != NULL ? sift_f2_gbuf_hold_ref(gb) : NULL;
 		ss->pin = blk != NULL ? sift_f2_pin_hold_ref(pin) : NULL;
 		ss->granule_id = granule_id;
 		ss->row = row;

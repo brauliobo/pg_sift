@@ -168,7 +168,17 @@ open_batch_cursors(SiftF2Stage *st, MemoryContext batch_cx, SiftF2StageSlice *ba
 
 		if (reduce_out != NULL && sf != NULL)
 			SIFT_INVARIANT(sf != reduce_out, "sift: staged reduce input aliases output");
-		cursors[i] = sift_f2_stage_cursor_open(batch_cx, s, spec, is_group_parent, io_cap, mem_base, sf, owns_file, shared_comp);
+		PG_TRY();
+		{
+			cursors[i] = sift_f2_stage_cursor_open(batch_cx, s, spec, is_group_parent, io_cap, mem_base, sf, owns_file, shared_comp);
+		}
+		PG_CATCH();
+		{
+			if (owns_file)
+				BufFileClose(sf);
+			PG_RE_THROW();
+		}
+		PG_END_TRY();
 	}
 }
 
@@ -637,6 +647,9 @@ stage_merge_batch(SiftF2Stage *st, MemoryContext merge_cx, SiftF2StageSlice *bat
 	}
 	PG_FINALLY();
 	{
+		for (int i = 0; i < k; i++)
+			if (cursors[i] != NULL)
+				sift_f2_stage_cursor_close(cursors[i]);
 		for (int h = 0; h < k && handles[h].file != NULL; h++)
 			BufFileClose(handles[h].file);
 	}
@@ -849,7 +862,7 @@ merge_partition(SiftF2Stage *st, SiftF2Build *bs, int part_idx)
 	else
 	{
 		SiftPartStreamWriter *volatile sw = NULL;
-		SiftPartDesc desc;
+		SiftPartDesc *desc = MemoryContextAlloc(merge_cx, sizeof(SiftPartDesc));
 		bool volatile unrecorded = false;
 
 		PG_TRY();
@@ -859,9 +872,9 @@ merge_partition(SiftF2Stage *st, SiftF2Build *bs, int part_idx)
 
 			sw = sift_part_stream_begin(bs, part_idx, st->shared_codecs, total_rows, est_bytes);
 			stage_merge_batch(st, merge_cx, slices, k, is_group_parent, 0, NULL, NULL, sw, NULL);
-			desc = sift_part_stream_finish(sw, &ended, &nended);
+			*desc = sift_part_stream_finish(sw, &ended, &nended);
 			unrecorded = true;
-			sift_f2_build_record_parts(bs, part_idx, &desc, 1, ended, nended);
+			sift_f2_build_record_parts(bs, part_idx, desc, 1, ended, nended);
 			unrecorded = false;
 			sift_part_stream_free(sw);
 			sw = NULL;
@@ -874,7 +887,7 @@ merge_partition(SiftF2Stage *st, SiftF2Build *bs, int part_idx)
 			edata = CopyErrorData();
 			FlushErrorState();
 			if (unrecorded)
-				sift_part_stream_release_parts(sift_f2_build_index(bs), sift_f2_build_part_id(bs, part_idx), &desc, 1);
+				sift_part_stream_release_parts(sift_f2_build_index(bs), sift_f2_build_part_id(bs, part_idx), desc, 1);
 			if (sw != NULL)
 			{
 				sift_part_stream_abort(sw);

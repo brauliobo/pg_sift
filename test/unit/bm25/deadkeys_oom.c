@@ -1,6 +1,7 @@
 /*
- * test/unit/bm25/deadkeys_oom.c - the dead docs of a segment (bm25/deadkeys.c): a segment whose block table could not be made enters no entry (an entry
- * with no table was left behind, and the next note of the segment read it), and a key of offset 0 or past the offset words of a page is noted nowhere.
+ * test/unit/bm25/deadkeys_oom.c - the dead docs of a segment (bm25/deadkeys.c): a segment whose block table or table slot could not be made enters no entry
+ * (an entry with no table was left behind, and the next note of the segment read it) and leaves no context in the cache budget, and a key of offset 0 or past
+ * the offset words of a page is noted nowhere.
  */
 #include "postgres.h"
 
@@ -17,6 +18,7 @@
 
 typedef struct FakeTab
 {
+	const char *name;
 	Size		keysize;
 	Size		entrysize;
 	bool		used[NENT];
@@ -28,11 +30,51 @@ int			sift_backend_cache_kb = 64;
 static FakeTab tabs[4];
 static int	ntabs;
 static bool fail_blocks;
+static bool fail_enter;
+
+typedef struct FakeCx
+{
+	struct FakeCx *parent;
+} FakeCx;
+
+static FakeCx top,
+			stmt,
+			cxs[NENT];
+static int	ncxs;
+
+static MemoryContext
+fake_cx(FakeCx *parent)
+{
+	cxs[ncxs] = (FakeCx) {.parent = parent};
+	return (MemoryContext) &cxs[ncxs++];
+}
 
 MemoryContext
 sift_cache_create_context(const char *name)
 {
-	return AllocSetContextCreate(CurrentMemoryContext, "test cache", ALLOCSET_SMALL_SIZES);
+	return fake_cx(&top);
+}
+
+MemoryContext
+sift_cache_create_context_in(MemoryContext parent, const char *name)
+{
+	return fake_cx(&stmt);
+}
+
+void
+MemoryContextSetParent(MemoryContext cx, MemoryContext parent)
+{
+	((FakeCx *) cx)->parent = (FakeCx *) parent;
+}
+
+static int
+children(const FakeCx *parent)
+{
+	int			n = 0;
+
+	for (int i = 0; i < ncxs; i++)
+		n += cxs[i].parent == parent;
+	return n;
 }
 
 void
@@ -67,6 +109,7 @@ hash_create(const char *tabname, long nelem, const HASHCTL *info, int flags)
 		ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY), errmsg("out of memory: dead blocks")));
 	t = &tabs[ntabs++];
 	memset(t, 0, sizeof(*t));
+	t->name = tabname;
 	t->keysize = info->keysize;
 	t->entrysize = info->entrysize;
 	return (HTAB *) t;
@@ -92,6 +135,8 @@ hash_search(HTAB *hashp, const void *keyPtr, HASHACTION action, bool *foundPtr)
 		*foundPtr = false;
 	if (action != HASH_ENTER)
 		return NULL;
+	if (fail_enter && strcmp(t->name, "sift dead segments") == 0)
+		ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY), errmsg("out of memory: dead segments")));
 	t->used[free_slot] = true;
 	memset(t->ent[free_slot], 0, t->entrysize);
 	memcpy(t->ent[free_slot], keyPtr, t->keysize);
@@ -144,9 +189,17 @@ main(void)
 	SIFT_CHECKF(!pgshim_try(note, &live), "the failed allocation did not fail the note");
 	fail_blocks = false;
 	SIFT_CHECKF(segments != NULL && entries((FakeTab *) segments) == 0, "a segment with no block table was left in the table");
+	SIFT_CHECKF(children(&top) == 1 && children((FakeCx *) segments_cx) == 0, "a failed block table left a context in the cache budget");
+
+	fail_enter = true;
+	SIFT_CHECKF(!pgshim_try(note, &live), "the failed table slot did not fail the note");
+	fail_enter = false;
+	SIFT_CHECKF(entries((FakeTab *) segments) == 0, "a segment with no table slot was left in the table");
+	SIFT_CHECKF(children(&top) == 1 && children((FakeCx *) segments_cx) == 0, "a failed table slot left a context in the cache budget");
 
 	SIFT_CHECKF(pgshim_try(note, &live), "a note after the failure failed: %s", pgshim_errmsg);
 	SIFT_CHECKF(noted(live), "the dead doc was not noted");
+	SIFT_CHECKF(children((FakeCx *) segments_cx) == 1, "the noted segment's context is not in the cache budget");
 	pgshim_reset();
 	return sift_check_summary();
 }

@@ -30,6 +30,7 @@ typedef struct DeadBlock
 } DeadBlock;
 
 static HTAB *segments;
+static MemoryContext segments_cx;
 static DeadSeg *recent;
 static DeadSeg *oldest;
 
@@ -109,16 +110,17 @@ deadkeys_segment(const DeadKey *key)
 	if (segments == NULL)
 	{
 		HASHCTL		ctl = {.keysize = sizeof(DeadKey),.entrysize = sizeof(DeadSeg),
-			.hcxt = sift_cache_create_context("sift cache dead docs")};
+			.hcxt = segments_cx = sift_cache_create_context("sift cache dead docs")};
 
 		segments = hash_create("sift dead segments", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 		sift_cache_register(&deadkeys_kind);
 	}
 	if ((s = hash_search(segments, key, HASH_FIND, NULL)) != NULL)
 		return s;
-	bctl.hcxt = sift_cache_create_context("sift cache dead segment");
+	bctl.hcxt = sift_cache_create_context_in(CurrentMemoryContext, "sift cache dead segment");
 	blocks = hash_create("sift dead blocks", 4, &bctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	s = hash_search(segments, key, HASH_ENTER, NULL);
+	MemoryContextSetParent(bctl.hcxt, segments_cx);
 	s->cx = bctl.hcxt;
 	s->blocks = blocks;
 	deadkeys_touch(s);

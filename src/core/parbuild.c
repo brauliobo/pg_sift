@@ -139,7 +139,8 @@ void
 sift_par_end(SiftParLeader *ldr)
 {
 	ConditionVariableCancelSleep();
-	DestroyParallelContext(ldr->pcxt);
+	if (ldr->pcxt != NULL)
+		DestroyParallelContext(ldr->pcxt);
 	ExitParallelMode();
 	if (IsMVCCSnapshot(ldr->snapshot))
 		UnregisterSnapshot(ldr->snapshot);

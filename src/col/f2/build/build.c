@@ -647,8 +647,7 @@ sift_f2_build_commit_hands(SiftF2Build *leader, const SiftF2BuildHand *hands, in
 
 	for (int i = 0; i < n; i++)
 	{
-		if (hands[i].n > SIFT_PARTLIST_CAP)
-			elog(ERROR, "parallel build participant %d left %u parts, more than a list holds", i, hands[i].n);
+		SIFT_INVARIANT(hands[i].n <= SIFT_PARTLIST_CAP, "parallel build participant %d left %u parts, more than a list holds", i, hands[i].n);
 		memcpy(all + nall, hands[i].parts, hands[i].n * sizeof(SiftPartDesc));
 		nall += hands[i].n;
 		leader->tiny |= hands[i].tiny;

@@ -252,7 +252,8 @@ file_get(SiftTierBackend *be, const char *key, uint64 off, uint64 len, void *dst
 {
 	char		path[1024];
 	ssize_t		r;
-	int			fd;
+	int			fd,
+				saved;
 
 	if (file_path((const FileBe *) be, key, path, sizeof(path)) < 0)
 		return sift_tier_fail(err, SIFT_TIER_E_ARG, "%s is not an object name", key);
@@ -260,7 +261,9 @@ file_get(SiftTierBackend *be, const char *key, uint64 off, uint64 len, void *dst
 	if (fd < 0)
 		return sift_tier_fail(err, errno == ENOENT ? SIFT_TIER_E_NOT_FOUND : SIFT_TIER_E_IO, "object %s: %m", key);
 	r = sift_tier_pread_all(fd, dst, len, off);
+	saved = errno;
 	close(fd);
+	errno = saved;
 	if (r < 0)
 		return sift_tier_fail(err, SIFT_TIER_E_IO, "reading object %s: %m", key);
 	if ((uint64) r < len)

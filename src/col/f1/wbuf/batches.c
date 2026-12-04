@@ -788,6 +788,9 @@ sift_cwbuf_batches_shared(Relation index, const SiftSegEntry *entry, const SiftC
 
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(tmp);
+	*cb = (MemoryContextCallback) {set_release, s};
+	MemoryContextRegisterResetCallback(mcxt, cb);
+	s->refs++;
 	if (!s->kept && s->n > 0)
 	{
 		int			slot = 0;
@@ -804,17 +807,12 @@ sift_cwbuf_batches_shared(Relation index, const SiftSegEntry *entry, const SiftC
 			set_drop(sets[slot]);
 		sets[slot] = s;
 		s->kept = true;
-		s->refs++;
 		if (!sift_cache_commit())
 		{
 			sets[slot] = NULL;
 			s->kept = false;
 		}
-		s->refs--;
 	}
-	*cb = (MemoryContextCallback) {set_release, s};
-	MemoryContextRegisterResetCallback(mcxt, cb);
-	s->refs++;
 #ifdef SIFT_TESTING
 	{
 		int64		rows = 0;
