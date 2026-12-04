@@ -8,10 +8,10 @@
 #include "agg/scope/ext.h"
 #include "col/f2/agg/scope/int.h"
 
-/* Multi-key Top-N k-way merge: returns up to sp->limit rows across keys[0..nkeys), with each row's winning scope key in *keys_out */
+/* Multi-key Top-N k-way merge: returns up to sp->limit rows across keys[0..nkeys), with each row's winning scope key in *keys_out; false: *why says why the join answers */
 extern bool sift_agg_scope_topn_multi(SiftF2Scope *sc, const ScopeSpec *sp, const int64 *keys, uint32 nkeys,
 									  int tie_leaf, const int *leaves, int nleaves,
-									  SiftF2ScopeCell **out, int64 **keys_out, int *nout);
+									  SiftF2ScopeCell **out, int64 **keys_out, int *nout, const char **why);
 
 /* Extended dim executor state: handles FILTER (WHERE dim ...), JOIN dims GROUP BY d.name, and F8/INT cast emit */
 typedef struct SiftScopeDimExt

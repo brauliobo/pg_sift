@@ -329,6 +329,10 @@ extern void sift_agg_fact_paths(PlannerInfo *root, RelOptInfo *fact, RelOptInfo 
 extern void sift_agg_partition_cost(const AggPlan *p, double groups, Cost *startup, Cost *total);
 /* The price of a scan of every row of the plan's relation, or of all its partitions */
 extern void sift_agg_plan_scan_price(const AggPlan *p, Cost *open, Cost *total);
+/* the share of the granules a scan reads: those the key the parts are sorted by first keeps of a join of join_rows rows (spec.key_share), and those the scope route keeps */
+extern double sift_agg_plan_read_share(const AggPlan *p, double join_rows);
+/* the scan of the best K rows of a join of join_rows rows over the granules its keys and its scope route leave */
+extern Cost sift_agg_plan_rows_scan_price(const AggPlan *p, double join_rows);
 extern void sift_agg_partition_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs);
 
 #endif							/* SIFT_AGG_PLAN_INT_H */

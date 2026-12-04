@@ -9,6 +9,7 @@
 
 #include "agg/cost/card.h"
 #include "agg/cost/model.h"
+#include "agg/plan_id.h"
 #include "agg/scope/scope.h"
 #include "agg/settings.h"
 #include "agg/source_rel.h"
@@ -205,4 +206,25 @@ sift_agg_scope_summary_groups(const ScopePlan *p)
 	else if (p->spec.by_key && p->spec.key_array)
 		keys = 10.0;
 	return clamp_row_est(keys * (p->spec.by_month ? 24 : 1) * (p->spec.group_dim >= 0 ? 16 : 1));
+}
+
+/* What the first limit rows of p cost (-1: all of them) */
+static Cost
+limit_cost(const Path *p, double limit)
+{
+	return limit < 0 ? p->total_cost : p->startup_cost + (p->total_cost - p->startup_cost) * Min(limit / Max(p->rows, 1.0), 1.0);
+}
+
+/* add_path frees a path it rejects or drops from the list, and a path out of the list is no one's to free */
+Path *
+sift_agg_scope_take_child(RelOptInfo *out, double limit)
+{
+	Path	   *best = NULL;
+
+	foreach_ptr(Path, p, out->pathlist)
+		if (!(IsA(p, CustomPath) && ((CustomPath *) p)->methods == &sift_agg_scope_path_methods) && (best == NULL || limit_cost(p, limit) < limit_cost(best, limit)))
+			best = p;
+	if (best != NULL)
+		out->pathlist = list_delete_ptr(out->pathlist, best);
+	return best;
 }

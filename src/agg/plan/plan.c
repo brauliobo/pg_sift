@@ -877,14 +877,14 @@ sift_agg_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *inp
 	}
 	if (stage == UPPERREL_ORDERED)
 	{
-		for (int i = 0; i < sift_store_ops_count(); i++)
-			if (sift_store_ops_at(i)->scope != NULL && sift_store_ops_at(i)->scope->topk_paths != NULL)
-				sift_store_ops_at(i)->scope->topk_paths(root, input_rel, output_rel);
 		if (sift_enable_agg)
 		{
 			sift_agg_topk_paths(root, input_rel, output_rel);
 			sift_agg_add_rows_paths(root, input_rel, output_rel);
 		}
+		for (int i = 0; i < sift_store_ops_count(); i++)
+			if (sift_store_ops_at(i)->scope != NULL && sift_store_ops_at(i)->scope->topk_paths != NULL)
+				sift_store_ops_at(i)->scope->topk_paths(root, input_rel, output_rel);
 		return;
 	}
 	if (stage != UPPERREL_GROUP_AGG)

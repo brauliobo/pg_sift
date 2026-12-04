@@ -273,7 +273,7 @@ tbl_scan_pruned(TblTopSrc *s, SiftTournament *t)
 	FreeExprContext(ec, false);
 
 	rows = sift_agg_rows_new(scx, &agg_spec);
-	s->ops->order->scan_rows(&agg_spec, rows, NULL, NULL, s->rel, NULL, NULL, 0, sq, s->estate->es_snapshot,
+	s->ops->order->scan_rows(&agg_spec, rows, NULL, NULL, s->rel, NULL, NULL, 0, sq, s->estate->es_snapshot, NULL,
 							 &stats, NULL, NULL, NULL);
 	sift_agg_rows_finish(rows);
 	while (sift_agg_rows_next(rows, &source, &tid))
