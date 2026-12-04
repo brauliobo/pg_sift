@@ -398,13 +398,13 @@ measure_merge(SiftProjMState *dst, const SiftProjMeasure *m, const SiftProjColum
 
 /* A FILTER of the query that names group columns of the stored row only: tested on the stored key cells, laid out as the relation's columns */
 static bool
-stored_filter_passes(SiftProjCube *c, const SiftProjLayoutCol *layout, int n, int measure, const SiftCell *stored)
+stored_filter_passes(SiftProjCube *c, const SiftProjSpec *src, int measure, const SiftCell *stored)
 {
 	if (c->scratch == NULL)
 		c->scratch = MemoryContextAllocZero(c->cx, Max(c->cols->n, 1) * sizeof(SiftCell));
-	for (int i = 0; i < n; i++)
-		if (layout[i].role == SPR_KEY)
-			c->scratch[layout[i].leaf] = stored[i];
+	for (int i = 0; i < src->nkeys; i++)
+		if (sift_proj_leaf_key(src, src->key[i].leaf) == i)
+			c->scratch[src->key[i].leaf] = stored[i];
 	return sift_proj_preds_pass(c->filters[measure], c->spec.meas[measure].nfilter, c->scratch);
 }
 
@@ -429,7 +429,7 @@ sift_proj_cube_absorb(SiftProjCube *c, const SiftProjSpec *src, const SiftProjLa
 	{
 		SiftProjMState in;
 
-		if (map->filter_mode[j] == SPFM_ON_KEY && !stored_filter_passes(c, layout, nlayout, j, stored))
+		if (map->filter_mode[j] == SPFM_ON_KEY && !stored_filter_passes(c, src, j, stored))
 			continue;
 		in = map->src_meas[j] < 0 ? (SiftProjMState) {.cnt = rows} : state_of_stored(src, sc->at[map->src_meas[j]], map->src_meas[j], stored);
 		measure_merge(&g->st[j], &c->spec.meas[j], c->cols, &in);

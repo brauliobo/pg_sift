@@ -5,6 +5,7 @@
 
 #include "access/genam.h"
 #include "access/stratnum.h"
+#include "executor/executor.h"
 #include "executor/nodeIndexscan.h"
 #include "mb/pg_wchar.h"
 #include "nodes/nodeFuncs.h"
@@ -60,7 +61,9 @@ sift_agg_qual_scankeys(PlanState *ps, List *jsonqual, Relation index, List *qual
 	List	   *standard = NIL,
 			   *own = NIL;
 	ScanKey		std_keys;
+	IndexRuntimeKeyInfo *std_rt;
 	int			nstd = 0,
+				nstd_rt = 0,
 				at;
 
 	foreach_ptr(Node, qual, quals)
@@ -68,26 +71,35 @@ sift_agg_qual_scankeys(PlanState *ps, List *jsonqual, Relation index, List *qual
 			own = lappend(own, qual);
 		else
 			standard = lappend(standard, qual);
-	ExecIndexBuildScanKeys(ps, index, standard, false, &std_keys, &nstd, rtkeys, nrt, NULL, NULL);
+	ExecIndexBuildScanKeys(ps, index, standard, false, &std_keys, &nstd, &std_rt, &nstd_rt, NULL, NULL);
 	*keys = palloc(Max(nstd + list_length(own) + list_length(jsonqual) + extra, 1) * sizeof(ScanKeyData));
+	*rtkeys = palloc(Max(nstd_rt + list_length(own), 1) * sizeof(IndexRuntimeKeyInfo));
+	*nrt = nstd_rt;
 	memcpy(*keys, std_keys, nstd * sizeof(ScanKeyData));
-	for (int i = 0; i < *nrt; i++)
-		(*rtkeys)[i].scan_key = *keys + ((*rtkeys)[i].scan_key - std_keys);
+	for (int i = 0; i < nstd_rt; i++)
+	{
+		(*rtkeys)[i] = std_rt[i];
+		(*rtkeys)[i].scan_key = *keys + (std_rt[i].scan_key - std_keys);
+	}
 	at = nstd;
 	foreach_node(OpExpr, op, own)
 	{
 		const Var  *v = linitial(op->args);
-		const Const *c = lsecond(op->args);
+		Expr	   *arg = lsecond(op->args);
+		ScanKey		k = *keys + at++;
 
 		/* Private strategies (<>, NOT LIKE) never invoke sk_func; avoid ScanKeyEntryInitialize(..., InvalidOid) which asserts SK_SEARCHNULL|SK_SEARCHNOTNULL. */
-		(*keys)[at++] = (ScanKeyData) {
-			.sk_flags = 0,
+		*k = (ScanKeyData) {
 			.sk_attno = v->varattno,
 			.sk_strategy = sift_agg_qual_private_strategy(op->opno, index->rd_opfamily[v->varattno - 1]),
-			.sk_subtype = c->consttype,
-			.sk_collation = op->inputcollid,
-			.sk_argument = c->constvalue
+			.sk_subtype = exprType((Node *) arg),
+			.sk_collation = op->inputcollid
 		};
+		/* a parameter: ExecIndexEvalRuntimeKeys sets the argument (and SK_ISNULL) before each start of the scan, as for the keys of the operator class */
+		if (IsA(arg, Const))
+			k->sk_argument = castNode(Const, arg)->constvalue;
+		else
+			(*rtkeys)[(*nrt)++] = (IndexRuntimeKeyInfo) {.scan_key = k,.key_expr = ExecInitExpr(arg, ps),.key_toastable = TypeIsToastable(exprType((Node *) arg))};
 	}
 	*nkeys = at;
 	sift_agg_json_append_scankeys(jsonqual, RelationGetRelid(index), false, *keys, nkeys);

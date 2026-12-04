@@ -388,6 +388,18 @@ parse_unit(Parser *ps)
 	return SPU_NONE;
 }
 
+int
+sift_proj_leaf_key(const SiftProjSpec *s, int leaf)
+{
+	int			best = -1;
+
+	for (int i = 0; i < s->nkeys; i++)
+		if (s->key[i].leaf == leaf && (best < 0 || s->key[i].fn == SPF_COLUMN ||
+									   (s->key[best].fn != SPF_COLUMN && sift_proj_unit_refines((SiftProjUnit) s->key[i].unit, (SiftProjUnit) s->key[best].unit))))
+			best = i;
+	return best;
+}
+
 static void
 add_key(Parser *ps, SiftProjSpec *s, SiftProjKey k)
 {
