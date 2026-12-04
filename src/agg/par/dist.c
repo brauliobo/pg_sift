@@ -15,7 +15,8 @@
 
 #define DIST_BATCH			512
 #define DIST_PREFIX_MAX		((uint32) 1 << 20)	/* the bytes of the groups of the records a batch holds: a batch of wide groups is handed over before it is full */
-#define DIST_OUT_FLUSH_BYTES	(32u << 20)
+#define DIST_OUT_FLUSH_MAX	((uint64) 32 << 20)
+#define DIST_OUT_FLUSH_MIN	((uint64) 64 << 10)
 #define DIST_MORSEL_BYTES	((uint64) SIFT_MORSEL_MAX * 8192 * sizeof(uint64) * 2)	/* what the values of one morsel add to a flat set of a participant: a flat set has room for its share and for them, whatever the batches in which the hand over runs */
 
 static inline bool
@@ -61,6 +62,7 @@ struct SiftAggParDistOut
 	SiftBytes	recs;			/* a GROUP BY: the records of its rows, as they will go to the partitions */
 	SiftAggRecPut put;
 	void	   *put_arg;
+	uint64		flush_bytes;	/* the records it hands over at: a quarter of its share, at most DIST_OUT_FLUSH_MAX */
 };
 
 /* The routing hash of the group of a prefix (its nulls, then its key): the one the group has in its table, so that the value reaches the partition of the group's accumulators */
@@ -124,11 +126,11 @@ row_sink(void *arg, uint32 set_idx, uint32 slot, const void *bytes, uint32 len)
 	size = MAXALIGN((Size) value_head(plen) + plen);
 	sift_agg_par_check_record_size(size);
 	rlen = (uint32) size;
-	if (o->put != NULL && o->recs.len > 0 && (uint64) o->recs.len + rlen > DIST_OUT_FLUSH_BYTES)
+	if (o->put != NULL && o->recs.len > 0 && (uint64) o->recs.len + rlen > o->flush_bytes)
 		sift_agg_par_dist_export(o, o->put, o->put_arg);
 	fill_value(sift_bytes_room(&o->recs, rlen), rlen, slot, prefix_hash(&o->g->set[set_idx], b + sizeof(plen), plen), (uint64) value, b + sizeof(plen), plen);
 	o->recs.len += rlen;
-	if (o->put != NULL && o->recs.len >= DIST_OUT_FLUSH_BYTES)
+	if (o->put != NULL && o->recs.len >= o->flush_bytes)
 		sift_agg_par_dist_export(o, o->put, o->put_arg);
 }
 
@@ -140,6 +142,7 @@ sift_agg_par_dist_out_new(SiftAggGroup *g, uint64 share, SiftAggRecPut put, void
 	o->g = g;
 	o->put = put;
 	o->put_arg = put_arg;
+	o->flush_bytes = Max(Min(share / 4, DIST_OUT_FLUSH_MAX), DIST_OUT_FLUSH_MIN);
 	if (g->set[0].nk > 0)
 	{
 		o->cache = MemoryContextAllocZero(g->cx, SIFT_DIST_CACHE_SLOTS * sizeof(SiftDistCache));

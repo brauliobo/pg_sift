@@ -484,7 +484,10 @@ cd_index(SiftColDeltaLog *l)
 		nrecs += cd_page_records(sift_col_delta_chain_page(&l->chain, i), NULL);
 	cd_reserve(l, nrecs);
 	for (int i = 0; i < l->chain.npages; i++)
+	{
+		CHECK_FOR_INTERRUPTS();
 		cd_index_page(l, i, NULL);
+	}
 }
 
 static void

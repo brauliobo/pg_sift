@@ -25,6 +25,7 @@
 #include "agg/group/nan.h"
 #include "agg/engine.h"
 #include "agg/argext/argext.h"
+#include "agg/batch.h"
 #include "agg/datum.h"
 #include "agg/gen/gen.h"
 #include "agg/settings.h"
@@ -580,15 +581,12 @@ sift_agg_group_add_rows(SiftAggGroup *g, uint64 n)
 		g->set[0].plain_row = true;
 }
 
-void
-group_update_set(SiftAggGroup *g, int only, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec)
+static void
+update_slice(SiftAggGroup *g, int only, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec)
 {
 	const uint64 arena_cap = g->tx.cap;
-	MemoryContext old;
+	MemoryContext old = MemoryContextSwitchTo(g->cx);
 
-	if (bs->n_active == 0)
-		return;
-	old = MemoryContextSwitchTo(g->cx);
 	group_filter_use(g, bs, argvec);
 	if (g->gkeys != NULL)
 		keyvec = sift_agg_genkeys_apply(g->gkeys, bs, keyvec);
@@ -613,6 +611,26 @@ group_update_set(SiftAggGroup *g, int only, const SiftBatchSel *bs, SiftVec *con
 	g->codes_in_flight = false;
 	group_rows_if_over(g, arena_cap);
 	MemoryContextSwitchTo(old);
+}
+
+/* The generic keys of a batch of wide values are interned a slice at a time, so that the groups may spill between slices */
+void
+group_update_set(SiftAggGroup *g, int only, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec)
+{
+	const uint64 cap = Max(Min((g->budget - g->dist_budget) / 4, MaxAllocSize / 4), 64 * 1024);
+	SiftBatchSel slice;
+	SiftBatchIter it;
+
+	if (bs->n_active == 0)
+		return;
+	if (g->gkeys == NULL || bs->n_active == 1)
+	{
+		update_slice(g, only, bs, keyvec, argvec);
+		return;
+	}
+	sift_batch_iter_init(&it, bs);
+	while (sift_agg_genkeys_slice(g->gkeys, bs, keyvec, cap, &it, &slice))
+		update_slice(g, only, &slice, keyvec, argvec);
 }
 
 void

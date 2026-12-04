@@ -24,6 +24,7 @@
 
 #define ROW_PARTS		32
 #define ROW_STAGE		(32 * 1024)
+#define ROW_STAGE_MIN	1024
 #define ROW_MAX_LEVEL	6
 #define VEC_BYTES		(SIFT_VEC_LEN * sizeof(SiftI256) + SIFT_VEC_PAD + SIFT_VEC_ALIGN)
 #define ROW_VALID		1
@@ -83,6 +84,7 @@ struct AggRows
 	RowFile		out[ROW_PARTS];
 	char	   *stage[ROW_PARTS];
 	uint32		used[ROW_PARTS];
+	uint32		stage_bytes;	/* the bytes a partition collects before it writes: ROW_STAGE, less under a small work_mem */
 	Tuplesortstate *sort;
 	const uint8 *next_sorted;
 	uint64		batch_bytes;
@@ -123,6 +125,7 @@ rows_of(SiftAggGroup *g)
 	old = MemoryContextSwitchTo(cx);
 	rs = g->rows = palloc0(sizeof(AggRows));
 	rs->cx = cx;
+	rs->stage_bytes = (uint32) Max(Min(g->budget / (4 * ROW_PARTS), ROW_STAGE), ROW_STAGE_MIN);
 	rs->nslots = g->spec->nkeys + sift_agg_spec_nvec(g->spec);
 	/* check-memory: allow the columns of the statement, not its rows */
 	rs->slot = palloc0(rs->nslots * sizeof(RowSlot));
@@ -239,12 +242,12 @@ row_write(AggRows *rs, uint32 part, const char *rec, uint32 len)
 		MemoryContext old = MemoryContextSwitchTo(rs->cx);
 
 		out->file = BufFileCreateTemp(false);
-		rs->stage[part] = palloc(ROW_STAGE);
+		rs->stage[part] = palloc(rs->stage_bytes);
 		MemoryContextSwitchTo(old);
 	}
-	if (rs->used[part] + len > ROW_STAGE)
+	if (rs->used[part] + len > rs->stage_bytes)
 		stage_flush(rs, part);
-	if (len > ROW_STAGE)
+	if (len > rs->stage_bytes)
 		BufFileWrite(out->file, rec, len);
 	else
 	{

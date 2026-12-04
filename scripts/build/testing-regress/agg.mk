@@ -232,6 +232,7 @@ TESTING_REGRESS += agg/sip_window_expr
 TESTING_REGRESS += agg/spill/contexts
 TESTING_REGRESS += agg/spill/group
 TESTING_REGRESS += agg/spill/tight_work_mem
+TESTING_REGRESS += agg/spill/wide_generic_keys
 TESTING_REGRESS += agg/spill/wide_string
 TESTING_REGRESS += agg/spill_context
 TESTING_REGRESS += agg/star/range

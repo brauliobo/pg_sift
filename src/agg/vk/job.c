@@ -221,15 +221,21 @@ set_desc(uint32_t *d, const SiftVkChunk *c, uint32_t woff, uint32_t vw)
 	d[6] = d[7] = 0;
 }
 
-static void
-remember(Slot *s, const SiftVkKey *key)
+/* room for one more cache entry of the batch; false when the host is out of memory (the batch keeps what it had) */
+static bool
+pend_room(Slot *s)
 {
-	if (s->npend == s->cappend)
-	{
-		s->cappend = s->cappend ? s->cappend * 2 : 1024;
-		s->pend = realloc(s->pend, s->cappend * sizeof(SiftVkKey));
-	}
-	s->pend[s->npend++] = *key;
+	const uint32_t cap = s->cappend ? s->cappend * 2 : 1024;
+	SiftVkKey  *p;
+
+	if (s->npend < s->cappend)
+		return true;
+	p = realloc(s->pend, cap * sizeof(SiftVkKey));
+	if (!p)
+		return false;
+	s->pend = p;
+	s->cappend = cap;
+	return true;
 }
 
 /* the chunk staged as a decode job; false when the batch has no room for it (nothing is changed then) */
@@ -245,12 +251,12 @@ stage_chunk(SiftVk *vk, Slot *s, const SiftVkChunk *c, uint32_t *desc, Batch *b)
 	bool		lz4 = (c->flags & SIFT_VK_CF_LZ4) != 0;
 	Ent		   *e;
 
-	if (b->njobs >= DJ_MAX || s->up + len8 > UP_CAP || (lz4 && s->unw + raw8 > UNW_CAP))
+	if (b->njobs >= DJ_MAX || s->up + len8 > UP_CAP || (lz4 && s->unw + raw8 > UNW_CAP) || !pend_room(s))
 		return false;
 	e = cache_insert(vk, &c->key, words ? words : 2, &woff);
 	if (!e)
 		return false;
-	remember(s, &c->key);
+	s->pend[s->npend++] = c->key;
 	set_desc(e->desc, c, woff, vw);
 	memcpy(desc, e->desc, 32);
 	dj = (uint32_t *) s->dj.map + (size_t) b->njobs * SIFT_VK_DJ_WORDS;

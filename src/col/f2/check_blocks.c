@@ -370,7 +370,10 @@ claim_partitions(BlockMap *m)
 		m->complete = false;
 	claim_tree(m, m->meta.partdir_root_blk, m->meta.partdir_level);
 	for (int i = 0; i < mr.n; i++)
+	{
+		CHECK_FOR_INTERRUPTS();
 		claim_partition(m, &mr.entries[i]);
+	}
 }
 
 /* The extents of one list of the allocator with the pages of the list */
@@ -468,19 +471,26 @@ check_windows(Relation rel)
 {
 	BlockMap	m = {.rel = rel,.meta = sift_col_meta_read(rel),.complete = sift_fsm_names_all_extents(rel) && !sift_fsm_sweep_due(rel)};
 	Size		budget = Min(Max(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2), (Size) (1024 * 1024)), (Size) 256 << 20);
+	MemoryContext walk_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 check blocks window");
+	MemoryContext old;
 
 	m.span = Min((uint64) m.meta.high_water, budget);
 	m.open_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 check blocks part");
 	/* check-memory: allow one window of the maintenance budget */
 	m.owner = palloc(Max(m.span, 1));
+	old = MemoryContextSwitchTo(walk_cx);
 	for (m.from = 0; m.from < m.meta.high_water; m.from += m.span)
 	{
+		CHECK_FOR_INTERRUPTS();
 		walk(&m);
 		if (m.complete)
 			report_leaks(&m);
+		MemoryContextReset(walk_cx);
 	}
+	MemoryContextSwitchTo(old);
 	pfree(m.owner);
 	MemoryContextDelete(m.open_cx);
+	MemoryContextDelete(walk_cx);
 }
 
 void

@@ -1,6 +1,7 @@
 /*
- * test_distinct - the exact COUNT(DISTINCT) set (agg/distinct/distinct.c) past 1 GB: its table grows as far as its budget, and a key of more than ~477 MB goes to its partition
- * file as one record of its bytes, with no scratch twice its size.
+ * test_distinct - the exact COUNT(DISTINCT) set (agg/distinct/distinct.c) past 1 GB: its table grows as far as its budget, a key of more than ~477 MB goes to its partition
+ * file as one record of its bytes, with no scratch twice its size, a key whose chunk passes MaxAllocSize is kept, and a key too long for the record of a sorted partition
+ * is refused when it spills, not when the partition is sorted.
  */
 #include "postgres.h"
 
@@ -76,11 +77,54 @@ test_wide_key_spills_as_one_whole_record(void)
 	pgshim_reset();
 }
 
+#define HUGE_KEY	((uint32) (MaxAllocSize - 8))
+
+static void
+keep_huge(void *arg)
+{
+	Wide	   *w = arg;
+
+	dist_arena_copy(w->d, w->key, HUGE_KEY);
+}
+
+static void
+test_key_past_max_alloc_is_kept(void)
+{
+	Wide		w = {.d = sift_distinct_create(CurrentMemoryContext, 64 * 1024),.key = calloc(1, HUGE_KEY)};
+
+	SIFT_CHECK(pgshim_try(keep_huge, &w));
+	SIFT_CHECK(w.d->chunks != NULL && w.d->chunks->size >= HUGE_KEY && w.d->arena_bytes > MaxAllocSize);
+	free(w.key);
+	pgshim_reset();
+}
+
+static void
+spill_unsortable(void *arg)
+{
+	Wide	   *w = arg;
+
+	w->d->spill = sift_spill_create(w->d->cx, SIFT_SPILL_MIN_PARTS);
+	dist_put_spill(w->d, 1, 7, 0, w->key, (uint32) (MaxAllocSize - DIST_SORT_EXTRA - sizeof(uint32) + 1));
+}
+
+static void
+test_unsortable_key_refused_at_spill(void)
+{
+	Wide		w = {.d = sift_distinct_create(CurrentMemoryContext, 64 * 1024),.key = NULL};
+
+	spilled_len = 0;
+	SIFT_CHECK(!pgshim_try(spill_unsortable, &w));
+	SIFT_CHECK(spilled_len == 0 && w.d->scratch_cap == 0);
+	pgshim_reset();
+}
+
 int
 main(void)
 {
 	test_table_grows_past_1gb_within_its_budget();
 	test_wide_key_spills_as_one_whole_record();
+	test_key_past_max_alloc_is_kept();
+	test_unsortable_key_refused_at_spill();
 	puts("test_distinct: ok");
 	return 0;
 }

@@ -89,6 +89,7 @@ flat_blocks(Trail *t, const SiftColDeltaAnchor *anchor, BlockNumber *blks)
 
 	for (int i = anchor->npages - 1; i >= 0 && why == NULL; i--)
 	{
+		CHECK_FOR_INTERRUPTS();
 		blks[i] = blk;
 		why = trail_read(t, blk);
 		blk = sift_col_delta_page_hdr(t->page.data)->prev_blk;
@@ -130,6 +131,7 @@ trail_summarize(Trail *t, const BlockNumber *blks, const Trail *pre)
 	{
 		const SiftColDeltaPageData *h;
 
+		CHECK_FOR_INTERRUPTS();
 		if (i != first || !t->prefix_held)
 			why = trail_read(t, blks[i]);
 		if (why == NULL)

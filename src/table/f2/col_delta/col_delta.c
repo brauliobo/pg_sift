@@ -598,6 +598,7 @@ read_flat(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader
 	{
 		char	   *dst = out->arena + (Size) i * BLCKSZ;
 
+		CHECK_FOR_INTERRUPTS();
 		out->blks[i] = blk;
 		why = reader->read(reader->ctx, blk, dst);
 		if (why == NULL)

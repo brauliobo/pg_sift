@@ -184,6 +184,7 @@ sift_cddir_chain_blocks(const SiftColDeltaAnchor *anchor, const SiftColDeltaPage
 		int			lo;
 		int			hi;
 
+		CHECK_FOR_INTERRUPTS();
 		why = blk == InvalidBlockNumber ? "the directory of a chain is shorter than its anchor says" : reader->read_dir(reader->ctx, blk, buf);
 		if (why == NULL)
 			why = dir_page_span(buf, anchor->npages, *ndir == 0, &lo, &hi);
@@ -220,6 +221,7 @@ sift_cddir_chain_walk(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageRe
 		int			lo;
 		int			hi;
 
+		CHECK_FOR_INTERRUPTS();
 		why = reader->read_dir(reader->ctx, dir_blks[k], buf);
 		if (why == NULL)
 			why = dir_page_span(buf, anchor->npages, k == 0, &lo, &hi);
@@ -287,6 +289,7 @@ sift_cddir_chain_read(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageRe
 
 		if (!sift_cddir_entry_wanted(&ent[i], prune))
 			continue;
+		CHECK_FOR_INTERRUPTS();
 		why = reader->read(reader->ctx, ent[i].blkno, dst);
 		if (why == NULL)
 			why = sift_col_delta_page_check(dst);

@@ -39,6 +39,8 @@
 #include "agg/osa/osa.h"
 #include "col/api/rel.h"
 
+#define GEN_TMP_ROW_BYTES	((Size) 1 << 20)	/* the scratch of the rows of a batch an aggregate took, given back once it passes this */
+
 /* ---- the argument values ---- */
 
 static Datum
@@ -406,6 +408,8 @@ agg_gen_fold(AggGen *gen, int j, AggAcc *acc, SiftVec *const *argvec, uint16 r)
 			agg_gen_sort_put(ga->sort, (uint32) acc->v1 - 1, args, nulls);
 	}
 	MemoryContextSwitchTo(old);
+	if (gen->tmp->ecxt_per_tuple_memory->mem_allocated > GEN_TMP_ROW_BYTES)
+		ResetExprContext(gen->tmp);
 }
 
 /* ---- the scan has ended ---- */
@@ -817,8 +821,8 @@ agg_gen_limit(const AggGen *gen)
 uint64
 agg_gen_bytes(AggGen *gen)
 {
-	const bool sample = (gen->mem_checks++ & 63) == 0;
 	uint64		bytes = MemoryContextMemAllocated(gen->res, false);
+	const bool	sample = (gen->mem_checks++ & 63) == 0 || bytes + gen->nested_bytes > gen->limit / 2;
 	uint64		nested = sample ? MemoryContextMemAllocated(gen->res, true) - bytes : 0;
 
 	for (int j = 0; j < gen->spec->naggs; j++)

@@ -556,7 +556,10 @@ sift_col_delta_build_part_map(SiftColDeltaChain *chain, uint64 part_gen, uint32 
 
 	*why = NULL;
 	for (int i = 0; i < chain->npages && ok; i++)
+	{
+		CHECK_FOR_INTERRUPTS();
 		ok = sift_col_delta_collect_page(c, sift_col_delta_chain_page(chain, i), 0, SiftPageGetUsed(sift_col_delta_chain_page(chain, i)), part_gen, ngranules, PG_UINT32_MAX, ops, why);
+	}
 	if (ok && c->n > 0)
 		m = sift_col_delta_part_map_take(c, part_gen, ngranules);
 	sift_col_delta_chain_free(chain);
@@ -802,6 +805,7 @@ sift_col_delta_fetch_row(const SiftColDeltaChain *chain, const SiftColDeltaTarge
 		SiftColDeltaEntryHdr h;
 		const uint8 *rec;
 
+		CHECK_FOR_INTERRUPTS();
 		if (!page_may_hold_row(page, t))
 			continue;
 		sift_col_delta_recs_init(&recs, sift_col_delta_page_first(page), sift_col_delta_page_end(page));
