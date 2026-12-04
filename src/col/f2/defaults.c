@@ -419,25 +419,3 @@ sift_defaults_map_columns(const int16 *part_attnums, int npart, const int16 *cur
 	}
 }
 
-void
-sift_defaults_synth(const SiftDefaultVal *v, SiftSynth *out)
-{
-	*out = (SiftSynth) {.enc = SIFT_SYNTH_ALL_NULL};
-	if (v == NULL || v->isnull)
-		return;
-	*out = (SiftSynth) {.enc = SIFT_SYNTH_CONST,.kind = v->kind,.i = v->i,.f = v->f,.s = v->s,.slen = v->slen};
-}
-
-void
-sift_synth_fill(const SiftSynth *sy, uint32 nrows, int64 *i, double *f, bool *isnull)
-{
-	for (uint32 r = 0; r < nrows; r++)
-	{
-		if (isnull != NULL)
-			isnull[r] = sy->enc == SIFT_SYNTH_ALL_NULL;
-		if (i != NULL)
-			i[r] = sy->enc == SIFT_SYNTH_CONST && sy->kind == SIFT_DEFAULT_INT ? sy->i : 0;
-		if (f != NULL)
-			f[r] = sy->enc == SIFT_SYNTH_CONST && sy->kind == SIFT_DEFAULT_F8 ? sy->f : 0;
-	}
-}

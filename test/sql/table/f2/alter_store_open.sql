@@ -21,3 +21,22 @@ SELECT sift.table_set_paths('aso', 'doc', 'doc->a int, doc->b int, doc->c int, d
 SELECT c1, doc->>'a' AS a, extra FROM aso ORDER BY c1;
 SELECT spec FROM sift.table_paths WHERE relid = 'aso'::regclass;
 DROP TABLE aso;
+-- A declaration counts the leaves of every declaration committed before it, not those of the snapshot of its REPEATABLE READ transaction: a second session declares paths of d1
+-- after the transaction took its snapshot, and the paths of d2 that would take the pair past the 1,600 leaves are refused.
+DO $$ BEGIN EXECUTE (SELECT format('CREATE TABLE aso2 (d1 jsonb, d2 jsonb, %s) USING sift_table', string_agg(format('c%s int', g), ', ')) FROM generate_series(1, 1594) g); END $$;
+CREATE EXTENSION IF NOT EXISTS dblink;
+SELECT dblink_connect('s2', format('dbname=%s user=%s', current_database(), current_user));
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT 1 AS snapshot_taken;
+SELECT * FROM dblink('s2', $$SELECT sift.table_set_paths('aso2', 'd1', 'd1->a int, d1->b int')::text$$) AS x(declared text);
+SELECT sift.table_set_paths('aso2', 'd2', 'd2->a int, d2->b int, d2->c int');
+ROLLBACK;
+SELECT dblink_disconnect('s2');
+SELECT count(*) AS declarations FROM sift.table_paths WHERE relid = 'aso2'::regclass;
+SELECT sift.table_set_paths('aso2', 'd1', NULL);
+-- Paths whose identities collide in the 24 bits a part keeps of them are refused when declared, before the table keeps a declaration no store of it could open.
+SELECT sift.table_set_paths('aso2', 'd1', 'd1->k3373 int, d1->k4084 int');
+SELECT count(*) AS declarations FROM sift.table_paths WHERE relid = 'aso2'::regclass;
+SELECT count(*) FROM aso2;
+DROP TABLE aso2;
+DROP EXTENSION dblink;

@@ -69,3 +69,68 @@ SELECT spec FROM sift.table_paths WHERE relid = 'aso'::regclass;
 (1 row)
 
 DROP TABLE aso;
+-- A declaration counts the leaves of every declaration committed before it, not those of the snapshot of its REPEATABLE READ transaction: a second session declares paths of d1
+-- after the transaction took its snapshot, and the paths of d2 that would take the pair past the 1,600 leaves are refused.
+DO $$ BEGIN EXECUTE (SELECT format('CREATE TABLE aso2 (d1 jsonb, d2 jsonb, %s) USING sift_table', string_agg(format('c%s int', g), ', ')) FROM generate_series(1, 1594) g); END $$;
+CREATE EXTENSION IF NOT EXISTS dblink;
+SELECT dblink_connect('s2', format('dbname=%s user=%s', current_database(), current_user));
+ dblink_connect 
+----------------
+ OK
+(1 row)
+
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT 1 AS snapshot_taken;
+ snapshot_taken 
+----------------
+              1
+(1 row)
+
+SELECT * FROM dblink('s2', $$SELECT sift.table_set_paths('aso2', 'd1', 'd1->a int, d1->b int')::text$$) AS x(declared text);
+ declared 
+----------
+ 
+(1 row)
+
+SELECT sift.table_set_paths('aso2', 'd2', 'd2->a int, d2->b int, d2->c int');
+ERROR:  table "aso2" has 1601 columns, the most a sift_table keeps is 1600
+CONTEXT:  SQL statement "SELECT sift.table_paths_check(tbl, col, spec)"
+PL/pgSQL function sift.table_set_paths(regclass,name,text) line 3 at PERFORM
+ROLLBACK;
+SELECT dblink_disconnect('s2');
+ dblink_disconnect 
+-------------------
+ OK
+(1 row)
+
+SELECT count(*) AS declarations FROM sift.table_paths WHERE relid = 'aso2'::regclass;
+ declarations 
+--------------
+            1
+(1 row)
+
+SELECT sift.table_set_paths('aso2', 'd1', NULL);
+ table_set_paths 
+-----------------
+ 
+(1 row)
+
+-- Paths whose identities collide in the 24 bits a part keeps of them are refused when declared, before the table keeps a declaration no store of it could open.
+SELECT sift.table_set_paths('aso2', 'd1', 'd1->k3373 int, d1->k4084 int');
+ERROR:  the paths "d1.k3373" and "d1.k4084" of column "d1" of table "aso2" cannot be told apart
+CONTEXT:  SQL statement "SELECT sift.table_paths_check(tbl, col, spec)"
+PL/pgSQL function sift.table_set_paths(regclass,name,text) line 3 at PERFORM
+SELECT count(*) AS declarations FROM sift.table_paths WHERE relid = 'aso2'::regclass;
+ declarations 
+--------------
+            0
+(1 row)
+
+SELECT count(*) FROM aso2;
+ count 
+-------
+     0
+(1 row)
+
+DROP TABLE aso2;
+DROP EXTENSION dblink;

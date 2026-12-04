@@ -125,27 +125,4 @@ extern const char *sift_defaults_status_text(SiftDefaultsStatus st);
  * Both lists ascend, as the columns of a table do; the chunks of the part that no current column names are those of dropped columns and are never read */
 extern void sift_defaults_map_columns(const int16 *part_attnums, int npart, const int16 *cur_attnums, int ncur, int16 *phys);
 
-/* The chunk a reader synthesizes for a column an old part does not have: all null, or one constant */
-typedef enum SiftSynthEnc
-{
-	SIFT_SYNTH_ALL_NULL = 0,
-	SIFT_SYNTH_CONST = 1
-} SiftSynthEnc;
-
-typedef struct SiftSynth
-{
-	SiftSynthEnc enc;
-	uint8		kind;
-	int64		i;
-	double		f;
-	const uint8 *s;
-	uint32		slen;
-} SiftSynth;
-
-/* v NULL: the attribute has no default */
-extern void sift_defaults_synth(const SiftDefaultVal *v, SiftSynth *out);
-
-/* nrows values of the chunk: isnull always, i for INT, f for F8 (NULL arrays are skipped) */
-extern void sift_synth_fill(const SiftSynth *sy, uint32 nrows, int64 *i, double *f, bool *isnull);
-
 #endif							/* SIFT_F2_DEFAULTS_H */

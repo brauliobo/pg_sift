@@ -19,3 +19,29 @@ SELECT k, v FROM st ORDER BY k LIMIT 5;
 EXPLAIN (VERBOSE, COSTS OFF) SELECT k, v FROM sh ORDER BY k LIMIT 5;
 SELECT k, v FROM sh ORDER BY k LIMIT 5;
 DROP TABLE st, sh;
+-- A partial sort projection (ORDER BY .. WHERE) that holds every row of its WHERE is priced by the rows the scan reads from the table besides it, none here, not by the rows of
+-- the table it leaves out by its WHERE: it costs far less than a pass over the table and serves the statement.
+SET client_min_messages = warning;
+CREATE TABLE sp (k int, g int, v int) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO sp SELECT i, i % 100, i * 10 FROM generate_series(1, 100000) i;
+VACUUM sp;
+SELECT sift.create_projection('sp', 'sp_g0', 'ORDER BY k WHERE g = 0');
+VACUUM ANALYZE sp;
+RESET client_min_messages;
+CREATE FUNCTION sp_plan(q text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE l text; proj text := 'none'; cost float8;
+BEGIN
+	FOR l IN EXECUTE 'EXPLAIN ' || q LOOP
+		IF l ~ 'Sift Projection Scan' THEN
+			cost := substring(l from '\.\.([0-9.]+) rows=')::float8;
+		ELSIF l ~ 'Projection: ' THEN
+			proj := substring(l from 'Projection: ([^[:space:]]+)');
+		END IF;
+	END LOOP;
+	RETURN proj || CASE WHEN cost < 0.5 * (SELECT reltuples FROM pg_class WHERE relname = 'sp') * current_setting('cpu_tuple_cost')::float8 THEN ', below a pass over the table'
+		ELSE ', cost ' || cost END;
+END $$;
+SELECT sp_plan('SELECT k, v FROM sp WHERE g = 0 ORDER BY k LIMIT 5');
+SELECT k, v FROM sp WHERE g = 0 ORDER BY k LIMIT 5;
+DROP FUNCTION sp_plan(text);
+DROP TABLE sp;

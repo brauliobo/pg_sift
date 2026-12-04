@@ -120,16 +120,19 @@ widen_defaults(Relation rel, const SiftF2Store *store, const SiftF2ColMap *m, Si
 	for (int i = 0; i < pd->n; i++)
 	{
 		SiftDefaultVal *e = &pd->e[i];
-		int			leaf = store->att_first[e->attnum];
+		int			leaf = e->attnum <= store->natts ? store->att_first[e->attnum] : -1;
 		SiftCell	cell = {0};
-
 		Datum		num;
 
-		if (e->isnull || leaf < 0 || m->phys_col[leaf] < 0 || m->phys_kind[leaf] != SIFT_CELL_INT || store->kinds[leaf] != SIFT_CELL_STR)
+		if (e->isnull || leaf < 0 || m->phys_col[leaf] < 0 || m->phys_kind[leaf] != SIFT_CELL_INT || store->kinds[leaf] != SIFT_CELL_STR ||
+			(e->kind != SIFT_DEFAULT_INT && (e->kind != SIFT_DEFAULT_STR || e->slen < VARHDRSZ_SHORT)))
 			continue;
 		num = e->kind == SIFT_DEFAULT_INT ? sift_f2_num64_datum(e->i, m->old_scale[leaf]) : sift_f2_num64_exception_datum((const char *) e->s, e->slen, CurrentMemoryContext);
 		sift_f2_cell_of_datum(store, TupleDescAttr(RelationGetDescr(rel), e->attnum - 1), num, CurrentMemoryContext, false, &cell);
+		if (e->s != NULL)
+			pfree((void *) e->s);
 		*e = (SiftDefaultVal) {.attnum = e->attnum,.kind = SIFT_DEFAULT_STR,.s = memcpy(palloc(Max(cell.slen, 1)), cell.s, cell.slen),.slen = cell.slen};
+		pfree(DatumGetPointer(num));
 	}
 }
 
@@ -172,12 +175,4 @@ sift_tbl_f2_build_col_remap(const SiftF2Store *store, Relation rel, const SiftPa
 	for (int c = 0; c < store->ncols; c++)
 		r->incomplete = r->incomplete || (m->phys_col[c] < 0 && sift_f2_leaf_is_path(store, c));
 	return r;
-}
-
-void
-sift_tbl_f2_col_synth(const SiftF2Store *store, int leaf, SiftSynth *out)
-{
-	const SiftSchemaDefaults *d = sift_tbl_extra(store)->defaults;
-
-	sift_defaults_synth(d != NULL && !sift_f2_leaf_is_path(store, leaf) ? sift_defaults_find(d, store->leaf_attno[leaf]) : NULL, out);
 }

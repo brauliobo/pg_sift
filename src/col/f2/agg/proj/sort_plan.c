@@ -492,6 +492,18 @@ unknown_param_values(SiftAggProjQuery *q, const List *keys)
 			q->pred[k].cell = NULL;
 }
 
+/* The rows of the relation the chosen projection does not stand for under the snapshot: the scan reads them from the relation */
+static double
+rest_rows(const SortPlan *p)
+{
+	Relation	heap = p->ix != NULL ? table_open(planner_rt_fetch(p->rel->relid, p->root)->relid, NoLock) : NULL;
+	double		rows = sift_agg_proj_plan_rest_rows(&(SiftAggProjHost) {.rel = p->owner,.store = p->store,.heap = heap,.snap = GetActiveSnapshot()}, p->spec.proj, p->rel->tuples);
+
+	if (heap != NULL)
+		table_close(heap, NoLock);
+	return rows;
+}
+
 /* The ready sort projection of the relation that serves the statement by its order; its name, "" when there is none */
 static bool
 pick_projection(SortPlan *p, const SiftProjPred *preds)
@@ -523,7 +535,7 @@ pick_projection(SortPlan *p, const SiftProjPred *preds)
 	if (best < 0)
 		return false;
 	strlcpy(p->spec.proj, def[best]->name, sizeof(p->spec.proj));
-	p->base_rows = Max(p->rel->tuples - (double) sift_proj_find(refs, nrefs, def[best]->name)->total_rows, 0.0);
+	p->base_rows = rest_rows(p);
 	return true;
 }
 

@@ -332,7 +332,7 @@ static void store_row(HybridState *st, TupleTableSlot *slot, const HybridRow *ro
 static bool
 or_columnar_row(HybridState *st, const SiftHybridBatch *b, int r, TupleTableSlot *slot, ItemPointer tid)
 {
-	if (!b->cols || !st->covered || !st->exact_quals || (b->maybe && (b->maybe[r / 64] >> (r % 64) & 1)))
+	if (b->maybe && (b->maybe[r / 64] >> (r % 64) & 1))
 		return false;
 	st->out_tid = *tid;
 	for (int c = 0; c < st->ncols; c++)
@@ -351,11 +351,29 @@ or_columnar_row(HybridState *st, const SiftHybridBatch *b, int r, TupleTableSlot
 	return true;
 }
 
-/* The map has the row's page all-visible, and the store says that holds for the rows of the batch (read after the map) */
 static bool
-vm_visible(HybridState *st, const SiftHybridBatch *b, ItemPointer tid)
+row_live(const SiftHybridBatch *b, int r)
 {
-	return VM_ALL_VISIBLE(st->heap, ItemPointerGetBlockNumber(tid), &st->vmbuf) && (b->vm_trusted == NULL || b->vm_trusted(b->vm_arg));
+	return b->live == NULL || (b->live[r / 64] >> (r % 64) & 1);
+}
+
+/* The live rows whose page the map has all-visible; the store is asked once, after the map was read for every row, whether what it said holds for the batch */
+static uint64 *
+vm_rows(HybridState *st, const SiftHybridBatch *b)
+{
+	const int	words = Max((b->n + 63) / 64, 1);
+	uint64	   *vis = palloc0(words * sizeof(uint64));
+
+	for (int r = 0; r < b->n; r++)
+	{
+		ItemPointerData tid = sift_hybrid_tid_of(b->tid[r]);
+
+		if (row_live(b, r) && VM_ALL_VISIBLE(st->heap, ItemPointerGetBlockNumber(&tid), &st->vmbuf))
+			vis[r / 64] |= UINT64_C(1) << (r % 64);
+	}
+	if (b->vm_trusted != NULL && !b->vm_trusted(b->vm_arg))
+		memset(vis, 0, words * sizeof(uint64));
+	return vis;
 }
 
 static void
@@ -364,17 +382,18 @@ or_sink(void *arg, const SiftHybridBatch *b)
 	HybridState *st = arg;
 	TupleTableSlot *slot = st->css.ss.ss_ScanTupleSlot;
 	MemoryContext old = MemoryContextSwitchTo(st->chunk_cxt);
+	const bool	columnar = b->cols != NULL && st->covered && st->exact_quals;
+	const uint64 *vis = columnar && !b->exact_vis ? vm_rows(st, b) : NULL;
 
 	for (int r = 0; r < b->n; r++)
 	{
 		ItemPointerData tid;
 
-		if (b->live && !(b->live[r / 64] >> (r % 64) & 1))
+		if (!row_live(b, r))
 			continue;
 		tid = sift_hybrid_tid_of(b->tid[r]);
 		ExecClearTuple(slot);
-		if ((!b->exact_vis && !vm_visible(st, b, &tid)) ||
-			!or_columnar_row(st, b, r, slot, &tid))
+		if (!columnar || (vis != NULL && !(vis[r / 64] >> (r % 64) & 1)) || !or_columnar_row(st, b, r, slot, &tid))
 		{
 			if (!sift_hybrid_heap_check(st, b->tid[r], true))
 				continue;
