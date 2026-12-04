@@ -12,6 +12,7 @@
  *   SIFT_V_WIDEN(a, b)        the product of the low signed 32 bits of each int64 lane as a full lane
  *   SIFT_V_BITS32/BITS64(m)   the lane masks of an int32 / int64 compare as the bits of its lanes
  *   SIFT_V_BITS8(m)           the lane masks of a byte compare as bits; AND with SIFT_V_BITS8_ONES keeps one bit a byte, at bit SIFT_V_BITS8_SHIFT * byte index (NEON: four bits a byte)
+ *   sift_hsum_u64x8(x)        the wrapping sum of the eight 64-bit lanes of an __m512i (x86-64, whatever the including file defines)
  */
 #ifndef SIFT_SIMD_ISA_H
 #define SIFT_SIMD_ISA_H
@@ -85,6 +86,20 @@ sift_v_bits32_neon(uint32x4_t m)
 #define SIFT_V_BITS8_SHIFT 2
 #define SIFT_VEC_PUSH
 #define SIFT_VEC_POP
+#endif
+
+#if defined(__x86_64__)
+#include <immintrin.h>
+
+/* The sum of the eight 64-bit lanes of x, wrapping (GCC's reduce-add intrinsic adds them as signed C integers, an overflow UBSan reports) */
+static inline __attribute__((target("avx512f"))) uint64
+sift_hsum_u64x8(__m512i x)
+{
+	const __m256i h = _mm256_add_epi64(_mm512_castsi512_si256(x), _mm512_extracti64x4_epi64(x, 1));
+	const __m128i q = _mm_add_epi64(_mm256_castsi256_si128(h), _mm256_extracti128_si256(h, 1));
+
+	return (uint64) _mm_cvtsi128_si64(_mm_add_epi64(q, _mm_unpackhi_epi64(q, q)));
+}
 #endif
 
 #endif							/* SIFT_SIMD_ISA_H */

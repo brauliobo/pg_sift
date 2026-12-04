@@ -187,7 +187,7 @@ bits_and_count_avx512(const uint64 *a, const uint64 *b, uint32 nwords)
 
 		acc = _mm512_add_epi64(acc, _mm512_popcnt_epi64(_mm512_and_si512(_mm512_maskz_loadu_epi64(k, a + i), _mm512_maskz_loadu_epi64(k, b + i))));
 	}
-	return _mm512_reduce_add_epi64(acc);
+	return sift_hsum_u64x8(acc);
 }
 
 /* Stores the first c (<= 16) of the byte positions in p, as dwords plus base, at o */
@@ -316,10 +316,10 @@ unpack16(const uint8 *g, const uint32 *lb, __m512i ca, __m512i cb, __m512i vs, _
 K5 void
 unpack_tmpl(const uint8 *src, uint32 bits, uint32 n, uint32 *dst, const bool wide)
 {
-	uint8		ca[64],
-				cb[64];
-	uint32		sh[16],
-				sh2[16],
+	uint8		ca[64] pg_attribute_aligned(64),
+				cb[64] pg_attribute_aligned(64);
+	uint32		sh[16] pg_attribute_aligned(64),
+				sh2[16] pg_attribute_aligned(64),
 				lb[4],
 				i = 0;
 
@@ -401,7 +401,7 @@ gather_stats_avx512(const int64 *a, const uint32 *idx, uint32 n, int64 *sum, int
 		vlo = _mm512_mask_min_epi64(vlo, k, vlo, v);
 		vhi = _mm512_mask_max_epi64(vhi, k, vhi, v);
 	}
-	*sum = (int64) _mm512_reduce_add_epi64(vs);
+	*sum = (int64) sift_hsum_u64x8(vs);
 	*mn = _mm512_reduce_min_epi64(vlo);
 	*mx = _mm512_reduce_max_epi64(vhi);
 }

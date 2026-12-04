@@ -8,6 +8,7 @@
 #define SIFT_AGGKERN_AVX512_H
 
 #include "agg/kern/int.h"
+#include "core/simd_isa.h"
 
 #if defined(__x86_64__)
 

@@ -55,7 +55,7 @@ static uint64_t popcount_v(const uint8_t *p, size_t n)
 	size_t i = 0;
 	for (; i + 64 <= n; i += 64) acc = _mm512_add_epi64(acc, _mm512_popcnt_epi64(_mm512_loadu_si512(p + i)));
 	if (i < n) acc = _mm512_add_epi64(acc, _mm512_popcnt_epi64(_mm512_maskz_loadu_epi8(BZ(n - i), p + i)));
-	return (uint64_t)_mm512_reduce_add_epi64(acc);
+	return sift_hsum_u64x8(acc);
 }
 
 /* L: lane bits = 8 * w, MT: mask type, CH = 512 / L pages per vector */
@@ -134,7 +134,7 @@ static uint64_t popcount_v(const uint8_t *p, size_t n)
 						EXPAND(L, MT, pa, ma), EXPAND(L, MT, pb, mb))));                  \
 				pa += _mm_popcnt_u64(ma) * (L / 8), pb += _mm_popcnt_u64(mb) * (L / 8);           \
 			}                                                                                         \
-		return (uint64_t)_mm512_reduce_add_epi64(acc);                                                    \
+		return sift_hsum_u64x8(acc);                                                    \
 	}                                                                                                         \
 	static uint64_t count_mask_e##L(const sift_grp *g, const uint64_t *m)                                     \
 	{                                                                                                         \
@@ -148,7 +148,7 @@ static uint64_t popcount_v(const uint8_t *p, size_t n)
 						_mm512_maskz_mov_epi##L(mk, EXPAND(L, MT, p, mg))));              \
 				p += _mm_popcnt_u64(mg) * (L / 8);                                                \
 			}                                                                                         \
-		return (uint64_t)_mm512_reduce_add_epi64(acc);                                                    \
+		return sift_hsum_u64x8(acc);                                                    \
 	}
 
 NARROW_KERNELS(8, __mmask64, 64)
@@ -206,7 +206,7 @@ SIFT_INLINE uint32_t lane_pages(uint32_t lm, uint32_t k)
 						EXPAND(64, __mmask8, pa, lane_spread(ma, K)), EXPAND(64, __mmask8, pb, lane_spread(mb, K))))); \
 				pa += _mm_popcnt_u32(ma) * K * 8, pb += _mm_popcnt_u32(mb) * K * 8;               \
 			}                                                                                         \
-		return (uint64_t)_mm512_reduce_add_epi64(acc);                                                    \
+		return sift_hsum_u64x8(acc);                                                    \
 	}
 
 WIDE_KERNELS(2)
