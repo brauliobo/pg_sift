@@ -19,7 +19,10 @@ PGLIBS         := $(PGLIB) -lpgport -lpgcommon $(SIFT_PGLIBS)
 FLOCK           = $(if $(shell command -v flock),flock /tmp/sift-perf.lock)
 SIFT_TEST_INC  := -I$(ROOT)
 
-SAN_ASAN       := -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer
+# $(call san_uar,CC): no fake stack frames (detect_stack_use_after_return) under gcc, which lays out an ASan frame for a base 32 bytes off the 64-byte
+# boundary these frames have: an aligned AVX-512 access to a local then faults (gcc PR110027, seen in 13 to 15)
+san_uar         = $(if $(shell $(1) -dM -E -x c /dev/null 2>/dev/null | grep -w __clang__),,--param=asan-use-after-return=0)
+SAN_ASAN       := -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer $(call san_uar,$(CC))
 OPT_plain       = -O2
 OPT_asan        = -O1 $(SAN_ASAN)
 OPT_tsan        = -O1 -fsanitize=thread -I$(COMMON)/tsan -include $(COMMON)/tsan_atomics.h

@@ -74,6 +74,7 @@ typedef struct Chunk
 } Chunk;
 
 static Chunk arena = {&arena, &arena, 0, 0};
+static Chunk kept = {&kept, &kept, 0, 0};	/* the chunks pgshim_keep made permanent, never freed at a reset */
 static MemoryContextCallback *reset_cbs;
 static size_t live;
 
@@ -130,7 +131,13 @@ void
 pgshim_keep(void)
 {
 	reset_cbs = NULL;
-	arena.next = arena.prev = &arena;	/* what exists now is permanent; the chunks keep their stale links and are never freed */
+	if (arena.next == &arena)
+		return;
+	arena.next->prev = kept.prev;
+	kept.prev->next = arena.next;
+	arena.prev->next = &kept;
+	kept.prev = arena.prev;
+	arena.next = arena.prev = &arena;
 }
 
 size_t
