@@ -16,8 +16,8 @@
 extern const TupleTableSlotOps *sift_f2_slot_ops(void);
 
 /*
- * Makes slot hold row of the granule, decoded by the store of rel the reader holds (a store a transaction used lives to its end): a reference to gb is kept until the slot is cleared or overwritten. The slot keeps a copy of the frame (of the point cache) of each attribute its last row read
- * from one until a row of another frame replaces it, so that the rows of a reader in order decode each frame once. gm: the patches of column deltas the reader's snapshot sees on the granule
+ * Makes slot hold row of the granule, decoded by the store of rel the reader holds (a store a transaction used lives to its end): a reference to gb is kept until the slot is cleared or overwritten. The slot keeps a copy of the frame (of the point cache) of each attribute once a second row
+ * reads from it, until a row of another frame replaces it, so that the rows of a reader in order decode each frame once. gm: the patches of column deltas the reader's snapshot sees on the granule
  * (a granule map of map, which the slot holds a reference of while it reads them; NULL for none, and for a granule whose decoded columns already hold them: the sequential scan's). A slot of
  * another kind is filled with every attribute now, from the copies of the frames the reader keeps by attribute in frames (in the context of the array; NULL for none).
  */

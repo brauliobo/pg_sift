@@ -273,8 +273,9 @@ typedef struct FEntry
 struct SiftF2Frame
 {
 	MemoryContext cx;
-	FKey		key;
-	bool		valid;
+	FKey		key;			/* the frame the reader read last */
+	bool		seen;			/* key is set */
+	bool		valid;			/* the copy holds the frame of key */
 	uint32	   *off;
 	char	   *bytes;
 	double	   *f8;
@@ -461,10 +462,21 @@ frame_drop(SiftF2Frame *f)
 	f->valid = false;
 }
 
+/* A reader that copied a frame walks its rows: the entry goes when the reader leaves the frame, so that a statement that walks a table does not fill the cache with frames read once */
+static void
+frame_leave(SiftF2Frame *f)
+{
+	FEntry	   *e = f->valid && fcache != NULL ? hash_search(fcache, &f->key, HASH_FIND, NULL) : NULL;
+
+	if (e != NULL)
+		fdrop_entry(e);
+	frame_drop(f);
+}
+
 void
 sift_f2_gcache_frame_free(SiftF2Frame *f)
 {
-	frame_drop(f);
+	frame_leave(f);
 	pfree(f);
 }
 
@@ -484,7 +496,10 @@ frame_copy(SiftF2Frame *f, const FEntry *e)
 	f->valid = true;
 }
 
-/* Where the cell is read from: the reader's copy (copied now when it is of another frame), or the entry of the cache when the reader keeps none */
+/*
+ * Where the cell is read from: the entry of the cache for the first row of a frame, the reader's copy for the rows of the frame that follow (copied at the second, so that a reader of
+ * one row, a slot of an update or a delete, copies nothing)
+ */
 static bool
 frame_of(Relation rel, const SiftF2GranuleBuf *gb, int phys, SiftCellKind kind, uint16 row, SiftF2Frame *keep, uint16 *within, const uint32 **off, const char **bytes,
 		 const double **f8)
@@ -494,21 +509,25 @@ frame_of(Relation rel, const SiftF2GranuleBuf *gb, int phys, SiftCellKind kind, 
 
 	if (!frame_key(rel, gb, phys, row, &key, within))
 		return false;
-	if (keep == NULL || !keep->valid || memcmp(&keep->key, &key, sizeof(key)) != 0)
+	if (keep != NULL && keep->seen && memcmp(&keep->key, &key, sizeof(key)) == 0)
 	{
-		e = frame_get(rel, gb, kind, &key);
-		if (keep == NULL)
-		{
-			*off = e->off;
-			*bytes = e->bytes_buf;
-			*f8 = e->f8;
-			return true;
-		}
-		frame_copy(keep, e);
+		if (!keep->valid)
+			frame_copy(keep, frame_get(rel, gb, kind, &key));
+		*off = keep->off;
+		*bytes = keep->bytes;
+		*f8 = keep->f8;
+		return true;
 	}
-	*off = keep->off;
-	*bytes = keep->bytes;
-	*f8 = keep->f8;
+	if (keep != NULL)
+	{
+		frame_leave(keep);
+		keep->key = key;
+		keep->seen = true;
+	}
+	e = frame_get(rel, gb, kind, &key);
+	*off = e->off;
+	*bytes = e->bytes_buf;
+	*f8 = e->f8;
 	return true;
 }
 
