@@ -62,6 +62,17 @@ table_merge_ext(const SiftAggSpec *spec, const SiftF2Store *store, SiftStoreScan
 	}
 }
 
+/* A row Top-N leaves out the granules whose zone of the first sort column holds no row better than the K-th best it has */
+static void
+table_set_bound(const AggScan *s, SiftStoreScanOpts *o)
+{
+	if (s->rows != NULL && s->group == NULL && sift_agg_rows_bound(s->rows) != NULL && sift_f2_agg_rows_bound_leaf(s) >= 0)
+	{
+		o->bound = sift_agg_rows_bound(s->rows);
+		o->bound_leaf = s->cols[sift_f2_agg_rows_bound_leaf(s)].leaf;
+	}
+}
+
 void
 sift_f2_agg_scan_table_morsels(AggScan *s, Relation rel, const SiftStoreQuals *quals, Snapshot snap, SiftAggStarRun *star)
 {
@@ -77,6 +88,7 @@ sift_f2_agg_scan_table_morsels(AggScan *s, Relation rel, const SiftStoreQuals *q
 	*o = (SiftStoreScanOpts) {.rel = rel,.store = store,.snap = snap,.preds = quals->preds,.npreds = quals->npreds,.leaves = s->leaves,.nleaves = s->ncols,
 		.nan_leaves = sift_f2_agg_scan_nan_leaves(s, store->ncols),.grans = &s->grans,.tids_unneeded = s->rows == NULL && !s->members && !s->spec->tid_range};
 	table_merge_ext(s->spec, store, o);
+	table_set_bound(s, o);
 	o->zones = sift_f2_agg_zone_tests(s->spec, rel, star, &o->nzones, s->stats);
 	s->preagg = s->emit != NULL && !s->spec->tid_range && !sift_agg_spec_distinct(s->spec) ? sift_agg_preagg_begin(s->spec, NULL, store->att_first, NULL, NULL, s->stats) : NULL;
 	o->gran_sink = s->preagg != NULL ? sift_agg_preagg_try_granule : NULL;
@@ -189,11 +201,7 @@ sift_f2_agg_scan_table_run(AggScan *s, Relation rel, const SiftStoreQuals *quals
 	o.dict_leaves = s->rows != NULL ? table_dict_leaves(s, store->ncols) : NULL;
 	o.tids_unneeded = s->rows == NULL && !s->members && !s->spec->tid_range;
 	s->preagg = s->scope_member == NULL && use_quals->possible && !s->spec->tid_range && s->rows == NULL && s->group != NULL ? sift_agg_preagg_begin(s->spec, s->group, store->att_first, NULL, NULL, s->stats) : NULL;
-	if (s->rows != NULL && s->group == NULL && sift_agg_rows_bound(s->rows) != NULL && sift_f2_agg_rows_bound_leaf(s) >= 0)
-	{
-		o.bound = sift_agg_rows_bound(s->rows);
-		o.bound_leaf = s->cols[sift_f2_agg_rows_bound_leaf(s)].leaf;
-	}
+	table_set_bound(s, &o);
 	o.gran_sink = s->preagg != NULL ? sift_agg_preagg_try_granule : NULL;
 	o.gran_arg = s->preagg;
 	if (s->spec->cpu_rows == NULL && s->scope_member == NULL && use_quals->possible && !s->spec->tid_range && next_chunk == NULL && s->pipe == NULL && (s->group != NULL) != (s->rows != NULL))

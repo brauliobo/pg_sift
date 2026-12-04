@@ -191,7 +191,7 @@ sift_agg_key_skew(PlannerInfo *root, RelOptInfo *rel, AttrNumber att)
 }
 
 double
-sift_agg_key_top_excess(PlannerInfo *root, RelOptInfo *rel, AttrNumber att, double keys)
+sift_agg_key_top_excess(PlannerInfo *root, RelOptInfo *rel, AttrNumber att, double keys, double share)
 {
 	AttStatsSlot slot;
 	double		nd,
@@ -199,9 +199,9 @@ sift_agg_key_top_excess(PlannerInfo *root, RelOptInfo *rel, AttrNumber att, doub
 				mean,
 				top = 0;
 
-	if (!key_mcv(root, rel, att, &nd, &left, &slot))
+	if (keys <= 0 || !key_mcv(root, rel, att, &nd, &left, &slot))
 		return 0;
-	mean = keys * left / Max(nd, 1.0);
+	mean = left * Min(share, 1.0);
 	for (int i = 0; i < slot.nnumbers; i++)
 	{
 		top += slot.numbers[i] * Max(Min(keys - i, 1.0), 0.0);

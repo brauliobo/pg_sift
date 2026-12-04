@@ -276,6 +276,7 @@ kept_share(PlannerInfo *root, RelOptInfo *rel, const SipJoin *j)
 	double		keys,
 				per_key,
 				kept,
+				osel,
 				share;
 
 	examine_variable(root, (Node *) j->dim_key, 0, &vd);
@@ -293,8 +294,9 @@ kept_share(PlannerInfo *root, RelOptInfo *rel, const SipJoin *j)
 			others = lappend(others, ri);
 	}
 	kept = clauselist_selectivity(root, on_key, same_type ? rel->relid : 0, JOIN_INNER, NULL);
-	share = -expm1(per_key * log1p(-clauselist_selectivity(root, others, j->dim->relid, JOIN_INNER, NULL)));
-	return kept * Min(share + sift_agg_key_top_excess(root, rel, j->fact_key->varattno, keys * share), 1.0);
+	osel = clauselist_selectivity(root, others, j->dim->relid, JOIN_INNER, NULL);
+	share = osel >= 1.0 ? 1.0 : -expm1(per_key * log1p(-osel));
+	return kept * Min(share + sift_agg_key_top_excess(root, rel, j->fact_key->varattno, keys * share, share), 1.0);
 }
 
 static bool
@@ -551,6 +553,15 @@ sip_bind_dsm(SipState *st, SipParDSM *dsm)
 	};
 }
 
+/* The segment is the Gather's: it is gone once the Gather shut down, so a node that ends after that never touches it */
+static void
+sip_forget_dsm(SipState *st)
+{
+	st->dsm = NULL;
+	st->sip = NULL;
+	st->par_state = (SiftSourceParState) {0};
+}
+
 static void
 sip_flush_par_stats(SipState *st)
 {
@@ -676,8 +687,8 @@ sip_end(CustomScanState *node)
 {
 	SipState   *st = (SipState *) node;
 
-	sip_flush_par_stats(st);
 	sip_release(st);
+	sip_forget_dsm(st);
 	if (st->par_cx != NULL)
 	{
 		MemoryContextDelete(st->par_cx);
@@ -770,12 +781,13 @@ sip_par_reinitialize(CustomScanState *node, ParallelContext *pcxt, void *coordin
 {
 	SipState   *st = (SipState *) node;
 	SipParDSM  *dsm = (SipParDSM *) coordinate;
-	SiftSipFilter *shared = (SiftSipFilter *) ((char *) dsm + dsm->sip_off);
+	SiftSipFilter *shared;
 	MemoryContext cx;
 	SiftSipFilter *sip;
 
 	if (!((const CustomScan *) node->ss.ps.plan)->scan.plan.parallel_aware)
 		return;
+	shared = (SiftSipFilter *) ((char *) dsm + dsm->sip_off);
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg sip rescan");
 	sip = sip_build(st, node->ss.ps.state, cx, shared->key_type, (uint64) shared->n_blocks * SIFT_SBBF_BLOCK_BYTES);
 	SIFT_INVARIANT(sip->n_blocks == shared->n_blocks, "the join filter of a rescan has %u blocks, its segment %u", sip->n_blocks, shared->n_blocks);
@@ -812,8 +824,7 @@ sip_par_shutdown(CustomScanState *node)
 	st->par_totals.rows_out = __atomic_load_n(&st->dsm->rows_out, __ATOMIC_ACQUIRE);
 	st->has_par_totals = true;
 	sip_release(st);
-	st->dsm = NULL;
-	st->sip = NULL;
+	sip_forget_dsm(st);
 }
 
 static void

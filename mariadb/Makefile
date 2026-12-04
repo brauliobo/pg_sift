@@ -18,7 +18,7 @@ SIFT_VERSION ?= $(shell cat $(HERE)/VERSION)
 MDB_VER := $(shell sed -n 's/^\#define MYSQL_SERVER_VERSION[[:space:]]*"\(.*\)"/\1/p' $(MDB_INC)/mysql_version.h)
 CC      ?= gcc
 
-CFLAGS  = -O2 -g -std=gnu11 -fPIC -ffp-contract=off -fwrapv -fno-strict-aliasing -D_GNU_SOURCE -MMD -MP -Wall \
+CFLAGS  = -O2 -g -std=gnu11 -fPIC -ffp-contract=off -fwrapv -fno-strict-aliasing -D_GNU_SOURCE -MMD -MP -MQ $@ -Wall \
           -Wno-declaration-after-statement -Wno-unused-function -Wno-misleading-indentation $(SIFT_BASE_ISA) $(SIFT_FMV_CPPFLAGS) \
           -fvisibility=hidden -DSIFT_HOST_MARIADB -I$(HERE)/host -I$(HERE) $(SIFT_INC) -DSIFT_MDB_SERVER_VERSION='"$(MDB_VER)"' \
           -DSIFT_MDB_RELEASE='"$(SIFT_VERSION)"'
@@ -60,7 +60,7 @@ $(OUT)/sift_cli: $(OUT)/cli.o $(OBJS)
 
 # the UDFs include MariaDB headers and nothing of the engine; the engine is linked in with its symbols hidden
 $(UDFOBJS): $(OUT)/%.o: $(HERE)/%.c $(HERE)/engine.h | $(OUT)
-	$(CC) -O2 -g -fPIC -fvisibility=hidden -Wall -MMD -MP -I$(MDB_INC) -I$(MDB_INC)/private -c -o $@ $<
+	$(CC) -O2 -g -fPIC -fvisibility=hidden -Wall -MMD -MP -MQ $@ -I$(MDB_INC) -I$(MDB_INC)/private -c -o $@ $<
 
 $(OUT)/libsift_udf.so: $(UDFOBJS) $(OBJS)
 	$(CC) -shared -o $@ $^ $(LIBS) -Wl,--exclude-libs,ALL -Wl,-Bsymbolic

@@ -396,6 +396,14 @@ two_end(CustomScanState *node)
 	two_reset(st);
 }
 
+/* The arms are not the node's custom_ps, so ExecShutdownNode reaches their nodes (a Gather and the parallel nodes under it) only through the node */
+static void
+two_shutdown(CustomScanState *node)
+{
+	foreach_ptr(PlanState, arm, ((TwoState *) node)->arms)
+		ExecShutdownNode(arm);
+}
+
 static void
 two_rescan(CustomScanState *node)
 {
@@ -439,6 +447,7 @@ static const CustomExecMethods two_exec_methods = {
 	.EndCustomScan = two_end,
 	.ReScanCustomScan = two_rescan,
 	.ExplainCustomScan = two_explain,
+	.ShutdownCustomScan = two_shutdown,
 };
 
 static Node *
