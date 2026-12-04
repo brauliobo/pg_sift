@@ -438,7 +438,7 @@ sift_agg_stream_open(MemoryContext cx, SiftAggSource *src, const SiftAggStreamSp
 
 	fd->src = src;
 	fd->spec = spec;
-	fd->filters = memcpy(MemoryContextAlloc(cx, spec->nfilters * sizeof(SiftAggVexpr)), filters, spec->nfilters * sizeof(SiftAggVexpr));
+	fd->filters = spec->nfilters > 0 ? memcpy(MemoryContextAlloc(cx, spec->nfilters * sizeof(SiftAggVexpr)), filters, spec->nfilters * sizeof(SiftAggVexpr)) : NULL;
 	fd->vctx = sift_vexpr_ctx_new(cx);
 	for (int k = 0; k < spec->nbins; k++)
 	{
