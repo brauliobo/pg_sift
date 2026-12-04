@@ -245,25 +245,60 @@ sift_agg_unnest_where(AggPlan *p)
 	return !any_col(p, is_non_native);
 }
 
+/* a numeric the batches hold as the 64-bit scaled integer of its typmod: a precision of at most 18 digits and a scale of 0 to the precision */
+static bool
+numeric_num64(const Var *v)
+{
+	SiftAggInCol col;
+
+	return sift_agg_vec_type(v->vartype, v->vartypmod, &col) && col.type == SVEC_NUM64;
+}
+
 /*
  * the batch quals of the table read their columns as the vectors of the batches of the unnest, which hold the native classes only (a whole array or document is no such vector, nor a numeric
- * of no typmod that fits a scaled integer); a blank-padded text is no text there where the format keeps no exact values
+ * that is no 64-bit scaled integer); a blank-padded text is no text there where the format keeps no exact values
  */
 static bool
 vquals_native(const AggPlan *p)
 {
-	foreach_node(Var, v, pull_var_clause((Node *) p->spec.vqual, PVC_RECURSE_PLACEHOLDERS))
+	List	   *vars = pull_var_clause((Node *) p->spec.vqual, PVC_RECURSE_PLACEHOLDERS);
+	bool		ok = true;
+
+	foreach_node(Var, v, vars)
 	{
 		const SiftAggClass cls = sift_agg_unnest_class(v->vartype);
-		SiftAggInCol col = {.typid = v->vartype};
 
 		if (sift_agg_vatt_is_json(v->varattno))
 			continue;
-		if (v->vartype == NUMERICOID)
-			sift_agg_vec_type(v->vartype, v->vartypmod, &col);
-		if (cls == SAGG_C_DATUM || cls == SAGG_C_NONE || col.scale == SIFT_AGG_SCALE_DATUM || (v->vartype == BPCHAROID && !p->ops->jsonb->exact_values))
-			return false;
+		ok = cls != SAGG_C_DATUM && cls != SAGG_C_NONE && (v->vartype != NUMERICOID || numeric_num64(v)) && (v->vartype != BPCHAROID || p->ops->jsonb->exact_values);
+		if (!ok)
+			break;
 	}
+	list_free(vars);
+	return ok;
+}
+
+bool
+sift_agg_unnest_match_type(Oid typid)
+{
+	const SiftAggClass cls = sift_agg_unnest_class(typid);
+
+	return cls != SAGG_C_DATUM && cls != SAGG_C_NONE && getBaseType(typid) != NUMERICOID;
+}
+
+/* the keys of the joins and the inputs of their residuals are columns the scan matches rows on (sift_agg_unnest_match_type) */
+static bool
+matches_native(const AggPlan *p)
+{
+	const SiftAggExt *x = p->spec.ext;
+
+	for (int i = 0; i < x->nrcol; i++)
+		if (x->rcol[i].src == SAGG_SRC_ATTR && !sift_agg_unnest_match_type(x->rcol[i].typid))
+			return false;
+	for (int d = 0; d < x->ndims; d++)
+		for (int k = 0; k < x->dim[d].nkeys; k++)
+			if (sift_agg_xdim_key_is_col(&x->dim[d], k) && x->dim[d].fsrc[k] == SAGG_SRC_ATTR && !sift_agg_unnest_match_type(x->dim[d].ftype[k]))
+				return false;
 	return true;
 }
 
@@ -285,7 +320,7 @@ sift_agg_unnest_compile(AggPlan *p, GroupPathExtraData *extra, List *group_exprs
 bool
 sift_agg_unnest_ready(AggPlan *p)
 {
-	return unnest_computes(p) && !any_col(p, is_type_tag) && sift_agg_unnest_elem_quals(p) && sift_agg_unnest_where(p);
+	return unnest_computes(p) && !any_col(p, is_type_tag) && sift_agg_unnest_elem_quals(p) && sift_agg_unnest_where(p) && matches_native(p);
 }
 
 /* the pairs the filter of an aggregate drops are not skipped by an argument PostgreSQL computes for every pair: as the CASE of its filter, the executor leaves them out of the argument; the members of jsonb_each of a map are float8 leaves, a cast of one that raises is the statement's error only where an expression reads it (agg/unnest/late.h), and its filter is a clause of the pairs */

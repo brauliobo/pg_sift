@@ -33,7 +33,7 @@ typedef struct ArmMap
 static bool
 same_col(const SiftF2PullCol *a, const SiftF2PullCol *b)
 {
-	return a->leaf == b->leaf && a->type == b->type && a->scale == b->scale && a->kind == b->kind && a->int_bits == b->int_bits && a->null_raises == b->null_raises;
+	return a->leaf == b->leaf && a->type == b->type && a->scale == b->scale && a->kind == b->kind && a->int_bits == b->int_bits && a->null_raises == b->null_raises && a->nan == b->nan;
 }
 
 /* one array the pull reads the same way for both: its leaf, as an image or a leaf of lengths, absent arrays empty or not */

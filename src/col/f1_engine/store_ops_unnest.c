@@ -143,7 +143,6 @@ setup_cols(UnRun *u)
 			const SiftAggCol outer = {.attno = cmp->outer,.typid = cmp->outer_type};
 
 			u->outer_slot[k * SIFT_AGG_XCMPS + c] = sift_f1_unnest_col_index(u, &outer, false);
-			u->cols[u->outer_slot[k * SIFT_AGG_XCMPS + c]].nan_refused = true;
 		}
 }
 
@@ -267,8 +266,6 @@ compute_columns(UnRun *u, const SiftAggBatch *b, const SiftBatchSel *bs)
 	{
 		const SiftVec *src = &b->col[i];
 
-		if (u->cols[i].nan_refused)
-			sift_agg_refuse_nan(src, bs);
 		u->fv[i] = *src;
 		if (!u->cols[i].month)
 			continue;
@@ -380,6 +377,7 @@ sift_f1_unnest_batch(UnRun *u, const SiftAggBatch *b, const SiftF1ElemBatch *con
 	if (u->row_slot >= 0)
 		sift_agg_pipe_semi_reset(u->pipe);
 	memset(bs->mask, 0, sizeof(bs->mask));
+	bs->n_raw = b->n;
 	for (int w = 0; w < words; w++)
 		bs->mask[w] = b->mask != NULL ? b->mask[w] : ~UINT64CONST(0);
 	if (b->n & 63)
@@ -397,6 +395,9 @@ sift_f1_unnest_batch(UnRun *u, const SiftAggBatch *b, const SiftF1ElemBatch *con
 	compute_columns(u, b, bs);
 	if (u->bq != NULL && eb != NULL)
 		restrict_quals(u, b, eb[0]);
+	for (int i = 0; i < u->ncols; i++)
+		if (u->cols[i].nan_refused)
+			sift_agg_refuse_nan(&b->col[i], bs);
 	for (int w = 0; w < words; w++)
 		u->stats->rows += sift_pc64(bs->mask[w]);
 	if (u->x->row_tests)

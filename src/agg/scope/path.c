@@ -119,9 +119,8 @@ sift_agg_scope_compile_scan_fact(ScopePlan *p, GroupPathExtraData *extra, RelOpt
 	if (!ok)
 	{
 		const Form_pg_attribute matt = TupleDescAttr(RelationGetDescr(p->irel), p->spec.member_col - 1);
-		const SiftAggClass mcls = sift_agg_unnest_class(matt->atttypid);
 
-		if (mcls != SAGG_C_DATUM && mcls != SAGG_C_NONE)
+		if (sift_agg_unnest_match_type(matt->atttypid))
 		{
 			fact = (AggPlan) {.root = p->root,.rel = p->fact,.out = out,.relid = p->spec.relid,.index = p->index};
 			if (p->spec.is_table)
