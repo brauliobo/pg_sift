@@ -358,6 +358,7 @@ key_granules_slice(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftS
 			rows.has_need = true;
 			rows.need = q->need;
 		}
+		rows.span = span;
 		e->granule_rows(e->arg, gidx, &rows, &dead, &map);
 		read++;
 		for (uint32 i = 0; i < rows.n; i++)

@@ -339,6 +339,7 @@ typedef struct SiftScopeRows
 	const uint8 *excluded;		/* out, when asked: 1 for a row whose null_filter leaf is not NULL: no cube or ring of the scope holds it, so every SiftScopeEntity call treats it as absent (NULL: no row is) */
 	bool		has_need;		/* in: when true, decode only the measures/dims/maps in need; else decode all */
 	SiftScopeNeedMask need;
+	const struct SiftScopeSpan *span;	/* in, granule_rows: when set, only the rows whose time is in it are decoded */
 } SiftScopeRows;
 
 /* A value of a time leaf in microseconds: unit is a day for a date, whose infinities (and days no timestamp reaches) become DT_NOBEGIN and DT_NOEND */
@@ -769,12 +770,6 @@ sift_scope_span_union(SiftScopeSpan a, SiftScopeSpan b)
 	if (sift_scope_span_empty(b))
 		return a;
 	return (SiftScopeSpan) {.lo = Min(a.lo, b.lo),.hi = Max(a.hi, b.hi),.hi_open = a.hi_open || b.hi_open};
-}
-
-static inline bool
-sift_scope_span_has(const SiftScopeSpan *s, int64 time, bool time_null)
-{
-	return s->all || (!time_null && time >= s->lo && (s->hi_open || time < s->hi));
 }
 
 typedef struct SiftScopeEntity

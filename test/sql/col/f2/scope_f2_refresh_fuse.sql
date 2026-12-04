@@ -119,7 +119,7 @@ SELECT
 FROM sift._test_f2_scope_build_stats(false) b,
 	sift._test_f2_scope_pack_stats(false) p;
 
--- (c) Single-key Sift Scope Summary query on cold new summary decompresses <= 512 KiB (< full object)
+-- (c) Single-key Sift Scope Summary query on a new summary with nothing pending reads no cold stream: no read mask is built for it
 SELECT (sift._test_f2_scope_pack_stats(true)).decompressed_bytes >= 0 AS pack_stats_reset;
 SET sift.agg_force = on;
 DO $$
@@ -136,7 +136,7 @@ END $$;
 RESET sift.agg_force;
 SELECT
 	info('facts_s', 'bytes') > 524288 AS object_gt_512k,
-	p.decompressed_bytes > 0 AS single_key_decompressed,
+	p.decompressed_bytes = 0 AS single_key_no_cold_read,
 	p.decompressed_bytes <= 524288 AS single_key_le_512k
 FROM sift._test_f2_scope_pack_stats(false) p;
 

@@ -142,8 +142,9 @@ phys_cfg(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
 	return c;
 }
 
+/* batch: a build reads every column of the granules in order, a read ahead of whole records; a query reads only the columns it wants */
 static void
-decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, uint32 nat, uint32 need, SiftScopeRows *r)
+decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, uint32 nat, uint32 need, bool batch, SiftScopeRows *r)
 {
 	const SiftF2ScopeCfg ph = phys_cfg(p, s),
 			   *sc = &ph;
@@ -174,7 +175,7 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 	}
 	for (int q = 1; q < sc->nrings; q++)
 		want[sc->ring_leaf[q - 1]] |= (want_extra >> (q - 1) & 1) != 0;
-	rec = sift_f2s_slot_granule_cols(p, s, g, (need == SIFT_F2S_NEED_ALL && at == NULL) ? NULL : want, &gd);
+	rec = sift_f2s_slot_granule_cols(p, s, g, batch ? NULL : want, &gd);
 	v = sift_granule_open_part(p->rel, part, rec, gd.data_len, &gd);
 	sel = (RowSel) {at, at != NULL ? nat : gd.nrows};
 	*r = (SiftScopeRows) {.n = sel.n,.want_extra = want_extra,.want_filter = want_filter};
@@ -214,13 +215,13 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 static void
 decode_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, SiftScopeRows *r)
 {
-	decode_sel(p, s, g, NULL, 0, SIFT_F2S_NEED_ALL, r);
+	decode_sel(p, s, g, NULL, 0, SIFT_F2S_NEED_ALL, true, r);
 }
 
 void
 sift_f2s_decode_cols(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, uint32 nat, uint32 need, SiftScopeRows *r)
 {
-	decode_sel(p, s, g, at, nat, need, r);
+	decode_sel(p, s, g, at, nat, need, false, r);
 }
 
 static SiftScopeZone
@@ -369,7 +370,7 @@ src_tail_ring(void *arg, uint32 gidx, uint32 ring, uint32 max, SiftScopeTail *ou
 	if (p->has_last_gidx && p->last_gidx == gidx && (ring == 0 || (p->last_rows.want_extra & (1U << (ring - 1)))))
 		r = p->last_rows;
 	else
-		decode_sel(p, s, g, NULL, 0, ring == 0 ? SIFT_F2S_NEED_TIME : 0, &r);
+		decode_sel(p, s, g, NULL, 0, ring == 0 ? SIFT_F2S_NEED_TIME : 0, false, &r);
 	{
 		const int64 *val = ring == 0 ? r.time : r.extra[ring - 1];
 		const uint8 *nl = ring == 0 ? r.time_null : r.extra_null[ring - 1];
@@ -429,7 +430,7 @@ src_runs(void *arg, uint32 gidx, SiftEntHome *out)
 	}
 	MemoryContextReset(p->gcx);
 	old = MemoryContextSwitchTo(p->gcx);
-	decode_sel(p, s, g, NULL, 0, SIFT_F2S_NEED_MEMBER, &r);
+	decode_sel(p, s, g, NULL, 0, SIFT_F2S_NEED_MEMBER, false, &r);
 	m = palloc(Max(r.n, 1) * sizeof(int64));
 	for (uint32 i = 0; i < r.n; i++)
 		if (!r.member_null[i])
@@ -639,7 +640,7 @@ stride_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g)
 		MemoryContextReset(p->dcx2);
 		old = MemoryContextSwitchTo(p->dcx2);
 		p->dec_rows = (SiftScopeRows) {0};
-		decode_sel(p, s, g, NULL, 0, SIFT_F2S_NEED_MEMBER | SIFT_F2S_NEED_TIME, &p->dec_rows);
+		decode_sel(p, s, g, NULL, 0, SIFT_F2S_NEED_MEMBER | SIFT_F2S_NEED_TIME, false, &p->dec_rows);
 		MemoryContextSwitchTo(old);
 		p->dec_slot = (int) (s - p->s);
 		p->dec_g = g;
@@ -707,7 +708,7 @@ dead_rows_of(SiftF2ScopeParts *p, uint32 gidx)
 	MemoryContextReset(p->gcx);
 	old = MemoryContextSwitchTo(p->gcx);
 	all.want_filter = p->meta_excl_covered;
-	decode_sel(p, s, g, few ? ords : NULL, few ? nd : 0, SIFT_F2S_NEED_ALL, &all);
+	decode_sel(p, s, g, few ? ords : NULL, few ? nd : 0, SIFT_F2S_NEED_ALL, false, &all);
 	MemoryContextSwitchTo(p->dcx);
 	r = palloc0(sizeof(SiftScopeRows));
 	r->n = nd;
@@ -751,6 +752,21 @@ ent_dead_rows(void *arg, uint32 gidx, SiftScopeRows *r, const SiftScopeDictMap *
 	*map = NULL;
 }
 
+/* Every row of granule g, and a flag for each of the nd rows of ords that are gone (NULL: none is) */
+static const uint8 *
+decode_flag_dead(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, SiftScopeRows *r, const uint16 *ords, uint32 nd)
+{
+	uint8	   *flags;
+
+	decode_sel(p, s, g, NULL, 0, SIFT_F2S_NEED_ALL, false, r);
+	if (nd == 0)
+		return NULL;
+	flags = palloc0(Max(r->n, 1));
+	for (uint32 i = 0; i < nd; i++)
+		flags[ords[i]] = 1;
+	return flags;
+}
+
 static void
 ent_granule_rows(void *arg, uint32 gidx, SiftScopeRows *r, const uint8 **dead, const SiftScopeDictMap **map)
 {
@@ -764,16 +780,11 @@ ent_granule_rows(void *arg, uint32 gidx, SiftScopeRows *r, const uint8 **dead, c
 	MemoryContextReset(p->gcx);
 	old = MemoryContextSwitchTo(p->gcx);
 	r->want_extra = 0;
-	decode_rows(p, s, g, r);
 	*dead = NULL;
-	if (nd > 0)
-	{
-		uint8	   *flags = palloc0(Max(r->n, 1));
-
-		for (uint32 i = 0; i < nd; i++)
-			flags[ords[i]] = 1;
-		*dead = flags;
-	}
+	if (r->span != NULL && p->sc->time_leaf >= 0)
+		sift_f2s_span_rows(p, s, g, r, ords, nd, dead);
+	else
+		*dead = decode_flag_dead(p, s, g, r, ords, nd);
 	MemoryContextSwitchTo(old);
 	*map = NULL;
 }
@@ -790,7 +801,7 @@ ent_granule_cube(void *arg, uint32 gidx, int32 month, SiftScopeCubeAcc *out, con
 	*map = NULL;
 	MemoryContextReset(p->gcx);
 	old = MemoryContextSwitchTo(p->gcx);
-	decode_rows(p, s, g, &r);
+	decode_sel(p, s, g, NULL, 0, SIFT_F2S_NEED_ALL, false, &r);
 	MemoryContextSwitchTo(old);
 	sift_scube_init(out, p->sc->shape);
 	if (month == SIFT_SCOPE_NO_MONTH)
@@ -834,7 +845,7 @@ ent_scan_ring(void *arg, uint32 gidx, uint32 ring, bool impure, int64 key, int64
 
 	MemoryContextReset(p->gcx);
 	old = MemoryContextSwitchTo(p->gcx);
-	decode_sel(p, s, g, NULL, 0, impure ? SIFT_F2S_NEED_MEMBER : 0, &r);
+	decode_sel(p, s, g, NULL, 0, impure ? SIFT_F2S_NEED_MEMBER : 0, false, &r);
 	for (uint32 i = 0; i < r.n; i++)
 	{
 		const int64 v = r.extra[ring - 1][i];
@@ -894,7 +905,7 @@ sift_f2s_entity(SiftF2ScopeParts *p)
 void
 sift_f2s_decode_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, uint32 nat, bool member_only, SiftScopeRows *r)
 {
-	decode_sel(p, s, g, at, nat, member_only ? SIFT_F2S_NEED_MEMBER : SIFT_F2S_NEED_ALL, r);
+	decode_sel(p, s, g, at, nat, member_only ? SIFT_F2S_NEED_MEMBER : SIFT_F2S_NEED_ALL, false, r);
 }
 
 SiftScopePairMap *

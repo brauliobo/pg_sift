@@ -198,6 +198,7 @@ TESTING_REGRESS += agg/scope/slab_cache_exact
 TESTING_REGRESS += agg/scope/small_key_choice
 TESTING_REGRESS += agg/scope/sublink
 TESTING_REGRESS += agg/scope/sublink_f1
+TESTING_REGRESS += agg/scope/summary_io_hygiene
 TESTING_REGRESS += agg/scope/topn_delta
 TESTING_REGRESS += agg/scope/topn_l0_and_dated
 TESTING_REGRESS += agg/scope/two_indexes

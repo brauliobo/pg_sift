@@ -346,7 +346,7 @@ sift_f2_scope_read_years(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2
 				}
 				if (!has)
 					continue;
-				if (!sp->has_dim_usage)
+				if (!sp->has_dim_usage || sift_f2_scope_flat_need(&q))
 					sift_scube_flatten_leaves(&c);
 				if (have)
 				{

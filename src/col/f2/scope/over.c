@@ -68,7 +68,7 @@ sift_f2s_unseen_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, uint16 *
 		const SiftColDeltaGranMap *gm = sift_f2s_slot_gran_map(p, s, g);
 		const bool	moved = sift_cdi_gran_remaps(gm);
 
-		if (moved || sift_pdel_idx_may_hit_granule(s->px, &slot_tix(p, s)[g]))
+		if (moved || sift_f2s_px_may_hit(p, s, g, &slot_tix(p, s)[g]))
 		{
 			tids = sift_part_read_tids(p->rel, part, dir, g);
 			if (moved)
@@ -619,7 +619,7 @@ load_partitions(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftScope
 				ok = true;
 	const bool	use_ks = sift_f2s_slab_keyset(p, &f, &ks, &ks_empty);
 	SiftScopeReadMask mask = {0};
-	const bool	have_mask = p->nfkeys > 0 && p->nchanged == 0 && m != NULL;
+	const bool	have_mask = p->nfkeys > 0 && p->nchanged == 0 && m != NULL && sift_f2s_pend_need_mask(p, mr);
 	bool	   *wanted = palloc0(Max(mr->n, 1));
 	uint64		npend = 0;
 	SiftGenMap	part_at;
@@ -699,8 +699,7 @@ load_partitions(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftScope
 			s->unseen = px_hits;
 		ok = *rows <= max_rows;
 	}
-	if (mask.want != NULL)
-		pfree(mask.want);
+	p->open_mask = mask;
 	pfree(wanted);
 	return ok;
 }
@@ -926,6 +925,8 @@ part_path_exact(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, int leaf)
 
 	if (phys < 0 || (s->map != NULL && s->map->mode[leaf] != SIFT_CMAP_DIRECT))
 		return false;
+	if (sift_f2s_slot_leaf_exact(p, s, phys))
+		return true;
 	exc = sift_f2s_slot_exc(p, s, &nexc);
 	for (uint32 e = 0; e < nexc; e++)
 		if (exc[e].col == phys && !sift_f2_path_granule_exact(p->rel, sift_f2s_slot_part(p, s), sift_f2s_slot_gdir(p, s), &exc[e]))
@@ -958,13 +959,12 @@ static bool
 part_paths_exact(SiftF2ScopeParts *p, const SiftScopeMeta *m)
 {
 	SiftScopeReadMask mask = {0};
-	const SiftScopeSpan all = {.all = true};
 	bool		exact = true;
 
 	if (p->path_meas == 0 && p->map_meas == 0 && (p->excl_leaf < 0 || !sift_f2s_is_table(p->store)))
 		return true;
 	if (p->nfkeys != 0)
-		sift_f2s_read_mask(p, m, p->fkeys, p->nfkeys, p->changed, p->nchanged, &all, &mask);
+		sift_f2s_paths_mask(p, m, &mask);
 	for (int i = 0; exact && i < p->n; i++)
 	{
 		SiftF2ScopeSlot *s = &p->s[i];

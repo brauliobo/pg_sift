@@ -401,3 +401,40 @@ sift_f2s_member_cube(void *arg, int64 member, SiftScopeSpan span, SiftScopeCubeA
 	sift_f2s_members_cubes(arg, &member, 1, span, out, &has);
 	return has;
 }
+
+void
+sift_f2s_span_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, SiftScopeRows *r, const uint16 *gone, uint32 ngone, const uint8 **dead)
+{
+	const SiftScopeRows in = *r;
+	SiftScopeRows t = {0};
+	uint16		at[SIFT_GRANULE_ROWS];
+	int64	   *time;
+	uint8	   *time_null;
+	uint8	   *flags;
+	uint32		n = 0;
+
+	sift_f2s_decode_cols(p, s, g, NULL, 0, SIFT_F2S_NEED_TIME, &t);
+	for (uint32 i = 0; i < t.n; i++)
+		if (sift_scope_span_has(in.span, t.time[i], t.time_null[i]))
+		{
+			Assert(n < lengthof(at));
+			at[n++] = (uint16) i;
+		}
+	*r = in;
+	r->n = 0;
+	if (n == 0)
+		return;
+	sift_f2s_decode_cols(p, s, g, at, n, SIFT_F2S_NEED_ALL & ~SIFT_F2S_NEED_TIME, r);
+	time = palloc(n * sizeof(int64));
+	time_null = palloc0(n);
+	flags = ngone > 0 ? palloc0(n) : NULL;
+	for (uint32 i = 0; i < n; i++)
+	{
+		time[i] = t.time[at[i]];
+		if (flags != NULL)
+			flags[i] = sift_f2s_has_row(gone, ngone, at[i]);
+	}
+	r->time = time;
+	r->time_null = time_null;
+	*dead = flags;
+}

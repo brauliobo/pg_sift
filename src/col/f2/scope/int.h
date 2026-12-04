@@ -72,6 +72,9 @@ typedef struct SiftF2ScopeSlot
 	SiftChainStamp dv_stamp;
 	const SiftPendDelIndex *px;	/* the pending deletes of its partition that the snapshot sees, NULL: none */
 	SiftTidIndexEntry *tix;
+	uint32	   *px_gran;		/* the granules that hold an address of px, ascending (sift_f2s_tid_granules); NULL: each granule may hold one */
+	uint32		px_ngran;
+	bool		px_gran_built;
 	bool		unseen;			/* a row of it may be one the snapshot does not see: its partition has pending deletes, or its inserters are not settled */
 	bool		px_lazy;		/* its partition has pending deletes that px does not hold yet: the first read of the rows of a granule builds it (sift_f2s_slot_px) */
 	struct SiftColDeltaPartMap *cd;	/* the address changes the snapshot sees in the column delta chain of its partition, NULL: none */
@@ -164,6 +167,7 @@ typedef struct SiftF2ScopeParts
 	uint32		map_meas;
 	SiftScopeNeedMask need;
 	SiftScopeSpan added_span;
+	SiftScopeReadMask open_mask;	/* the read mask the partitions were loaded under, until part_paths_exact takes it */
 	int			excl_leaf;		/* a query for the rows whose leaf is NULL: the leaf whose non-NULL rows leave the cubes; -1 for none */
 	SiftF2ScopeExcl xcache[SIFT_F2S_EXCL_SLOTS];
 	uint16	   *xscratch;		/* the dead and the non-NULL rows of a granule while the rows that leave are made: 3 * SIFT_GRANULE_ROWS */
@@ -299,6 +303,16 @@ extern bool sift_f2s_preagg_single_day(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, 
 enum { SIFT_F2S_NEED_MEMBER = 1, SIFT_F2S_NEED_TIME = 2, SIFT_F2S_NEED_DIMS = 4, SIFT_F2S_NEED_MEAS = 8, SIFT_F2S_NEED_ALL = 15 };
 extern void sift_f2s_decode_cols(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, uint32 nat, uint32 need, SiftScopeRows *r);
 extern bool sift_f2s_has_row(const uint16 *rows, uint32 n, uint32 row);
+/* over_px.c: the partitions have pending deletes or the parts unsettled inserts, which only the granules a read mask keeps are asked for */
+extern bool sift_f2s_pend_need_mask(const SiftF2ScopeParts *p, const SiftManifestRead *mr);
+/* The read mask of every time for the keys of the query: the one the partitions were loaded under when it is that one */
+extern void sift_f2s_paths_mask(SiftF2ScopeParts *p, const SiftScopeMeta *m, SiftScopeReadMask *mask);
+/* tid_memo.c: the granules of the part of s that hold one of tids[0..n) (sorted in place), ascending and distinct; *gran is palloc'd */
+extern uint32 sift_f2s_tid_granules(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint64 *tids, uint32 n, uint32 **gran);
+/* over_px.c: granule g (its SEC_TID_INDEX entry tix) may hold an address of s->px */
+extern bool sift_f2s_px_may_hit(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const SiftTidIndexEntry *tix);
+/* The rows of granule g whose time is in r->span: the time leaf first, the other leaves only at those rows; *dead flags those of gone */
+extern void sift_f2s_span_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, SiftScopeRows *r, const uint16 *gone, uint32 ngone, const uint8 **dead);
 extern void sift_f2s_member_mask(void *arg, const int64 *members, uint32 n, uint32 first, uint32 ng, bool *keep);
 extern void sift_f2s_members_cubes(void *arg, const int64 *members, uint32 n, SiftScopeSpan span, SiftScopeCubeAcc *out, bool *has);
 extern bool sift_f2s_member_cube(void *arg, int64 member, SiftScopeSpan span, SiftScopeCubeAcc *out);

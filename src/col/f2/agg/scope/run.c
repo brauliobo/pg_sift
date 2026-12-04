@@ -430,6 +430,8 @@ read_cube(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 ke
 
 		if (m < first || m > last || !window_month_cube(st, sc, root, key, q, w, m, any ? &c : out))
 			continue;
+		if (sift_f2_scope_flat_need(&q))
+			sift_scube_flatten_leaves(any ? &c : out);
 		if (any)
 		{
 			sift_scube_merge(out, &c, NULL);

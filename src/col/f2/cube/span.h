@@ -13,6 +13,13 @@ sift_scope_span_months(int32 first, int32 last)
 	return (SiftScopeSpan) {.lo = sift_scope_month_first(first),.hi = sift_scope_month_end(last),.hi_open = last >= sift_scope_month_of(PG_INT64_MAX)};
 }
 
+/* A row of time (NULL when time_null) is in the span */
+static inline bool
+sift_scope_span_has(const SiftScopeSpan *s, int64 time, bool time_null)
+{
+	return s->all || (!time_null && time >= s->lo && (s->hi_open || time < s->hi));
+}
+
 /* A zone of times [min, max] may hold a row of the span */
 static inline bool
 sift_scope_span_meets(const SiftScopeSpan *s, int64 min, int64 max)
