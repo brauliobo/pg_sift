@@ -734,6 +734,25 @@ sift_scope_span_month(int32 month)
 }
 
 static inline bool
+sift_scope_span_empty(SiftScopeSpan s)
+{
+	return !s.all && s.lo >= s.hi;
+}
+
+/* The smallest span that holds a and b */
+static inline SiftScopeSpan
+sift_scope_span_union(SiftScopeSpan a, SiftScopeSpan b)
+{
+	if (a.all || b.all)
+		return SIFT_SPAN_ALL;
+	if (sift_scope_span_empty(a))
+		return b;
+	if (sift_scope_span_empty(b))
+		return a;
+	return (SiftScopeSpan) {.lo = Min(a.lo, b.lo),.hi = Max(a.hi, b.hi)};
+}
+
+static inline bool
 sift_scope_span_has(const SiftScopeSpan *s, int64 time, bool time_null)
 {
 	return s->all || (!time_null && time >= s->lo && time < s->hi);

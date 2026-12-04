@@ -48,6 +48,7 @@ sift_f2s_parts_new(Relation rel, SiftF2Store *store, Relation heap, const SiftF2
 	p->scx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope strides");
 	p->xcx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope exclusion");
 	p->dcx2 = sift_mem_allocset_create(CurrentMemoryContext, "sift scope stride granule");
+	p->gone_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope gone rows");
 	p->dec_slot = -1;
 	p->batch_slot = -1;
 	for (int i = 0; i < SIFT_F2S_EXCL_SLOTS; i++)
@@ -662,14 +663,6 @@ ent_scan_stride(void *arg, uint32 gidx, uint32 stride, bool impure, int64 key, S
 		if (!(r->time_null[i] || sift_f2s_has_row(dead, nd, i) || (impure && (r->member_null[i] || !owns_member(p, r->member[i], key)))))
 			out[n++] = (SiftScopeNewest) {r->time[i], gidx, i};
 	return n;
-}
-
-bool
-sift_f2s_slot_dirty(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
-{
-	return s->dirty ||
-		(((!p->gone_read || p->gone_span.all || s->excl_zones != NULL) &&
-		  ((int) (s - p->s) >= p->n || p->need_summary_excl)) && sift_f2s_slot_excl(p, s));
 }
 
 static bool

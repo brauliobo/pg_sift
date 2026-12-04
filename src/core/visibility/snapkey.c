@@ -32,14 +32,14 @@ sift_snap_vis_copy(Snapshot snap, TransactionId *xids)
 		memcpy(xids, snap->xip, snap->xcnt * sizeof(TransactionId));
 	if (nsub > 0)
 		memcpy(xids + snap->xcnt, snap->subxip, nsub * sizeof(TransactionId));
-	return (SiftSnapVisKey) {.xmin = snap->xmin,.xmax = snap->xmax,.xcnt = snap->xcnt,.nsub = nsub,.suboverflowed = snap->suboverflowed,
+	return (SiftSnapVisKey) {.mvcc = snap->snapshot_type == SNAPSHOT_MVCC,.xmin = snap->xmin,.xmax = snap->xmax,.xcnt = snap->xcnt,.nsub = nsub,.suboverflowed = snap->suboverflowed,
 	.recovery = snap->takenDuringRecovery,.xids = xids};
 }
 
 bool
 sift_snap_vis_equal(const SiftSnapVisKey *k, Snapshot snap)
 {
-	return snap != NULL && k->xmin == snap->xmin && k->xmax == snap->xmax && k->xcnt == snap->xcnt && k->nsub == snap_nsub(snap) &&
+	return snap != NULL && k->mvcc && snap->snapshot_type == SNAPSHOT_MVCC && k->xmin == snap->xmin && k->xmax == snap->xmax && k->xcnt == snap->xcnt && k->nsub == snap_nsub(snap) &&
 		k->suboverflowed == snap->suboverflowed && k->recovery == snap->takenDuringRecovery && same_xids(k->xids, snap->xip, k->xcnt) &&
 		(k->nsub == 0 || same_xids(k->xids + k->xcnt, snap->subxip, k->nsub));
 }
