@@ -43,6 +43,7 @@ echo "COMMIT;" >&$FDS
 wait "$REINDEX"
 check "the REINDEX ends once the old snapshot does" test $? == 0
 exec {FDS}>&-
+track_seal rd events_col
 check "the read is from the summary of the copy ($(verdict))" test "$(verdict)" == "Stored summary"
 check "every tenant reads as the join does, the rows ended while the copy waited taken out" every_tenant
 check "the index verifies" test -z "$(sql rd "SELECT sift.col_verify('events_col', true)" 2>&1 | grep -v '^$')"

@@ -291,23 +291,45 @@ sift_f2s_maps_sort(void)
 	return tuplesort_begin_datum(BYTEAOID, ByteaLessOperator, InvalidOid, false, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 8) / 1024, NULL, TUPLESORT_NONE);
 }
 
+/* The bins of a map measure: the cuts the option buckets declares for its value leaf */
+static void
+map_bins(const SiftF2Store *store, SiftScopeMapMeasure *m)
+{
+	const SiftPreaggDecl *dc = store->spec.preagg_decl;
+
+	m->has_bins = 0;
+	memset(m->bin_cut, 0, sizeof(m->bin_cut));
+	for (int b = 0; dc != NULL && b < dc->nbuckets; b++)
+		if (dc->bleaf[b] == m->val_leaf)
+		{
+			m->has_bins = 1;
+			m->bin_cut[0] = dc->bcut[b][0];
+			m->bin_cut[1] = dc->bcut[b][1];
+			return;
+		}
+}
+
+bool
+sift_f2s_maps_buckets_match(const SiftF2Store *store, const SiftScopeMapMeasures *maps)
+{
+	for (int i = 0; i < maps->n; i++)
+	{
+		SiftScopeMapMeasure m = maps->entry[i];
+
+		map_bins(store, &m);
+		if (m.has_bins != maps->entry[i].has_bins || (m.has_bins && memcmp(m.bin_cut, maps->entry[i].bin_cut, sizeof(m.bin_cut)) != 0))
+			return false;
+	}
+	return true;
+}
+
 static void
 finish_maps_pick(MapCount *top, int n, const SiftF2Store *store, SiftF2ScopeCfg *cfg, SiftScopeMapMeasures *maps)
 {
 	for (int i = 0; i < n; i++)
 	{
-		const SiftPreaggDecl *dc = store->spec.preagg_decl;
-
 		top[i].m.slot = cfg->shape.nmeas + i;
-		top[i].m.has_bins = 0;
-		for (int b = 0; dc != NULL && b < dc->nbuckets; b++)
-			if (dc->bleaf[b] == top[i].m.val_leaf)
-			{
-				top[i].m.has_bins = 1;
-				top[i].m.bin_cut[0] = dc->bcut[b][0];
-				top[i].m.bin_cut[1] = dc->bcut[b][1];
-				break;
-			}
+		map_bins(store, &top[i].m);
 		maps->entry[maps->n++] = top[i].m;
 	}
 	bind_maps(cfg, store, maps);

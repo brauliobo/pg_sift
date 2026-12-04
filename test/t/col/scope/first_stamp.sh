@@ -56,6 +56,7 @@ check "the index verifies" test -z "$(sql fs "SELECT sift.col_verify('events_col
 sql fs "DROP INDEX events_col" "DELETE FROM tenant_scope WHERE dim_a_id = 1 AND tenant_id = 12" "DROP INDEX tenant_scope_journal" \
 	"CREATE INDEX tenant_scope_journal ON tenant_scope USING sift_col (dim_a_id, tenant_id) WITH (track_changes = 'ctid')" \
 	"CREATE INDEX CONCURRENTLY events_col ON events USING sift_col (id, dim_a_id, created_at, v) WITH ($SCOPE)" >/dev/null
+track_seal fs events_col
 stamped_exact() { [[ $(verdict) == "Stored summary" ]] && same; }
 check "a concurrent build: the read is from the summary and the join's, with no REINDEX ($(verdict))" stamped_exact
 finish

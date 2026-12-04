@@ -150,11 +150,11 @@ sift_f2s_deltas_clear(Relation rel, const SiftF2Store *store, int ord, const Sif
 	return true;
 }
 
-/* The records of the journals of the pairs are tagged by integer and string keys: for the keys of a date or a timestamp a read takes every change, and cuts them to its keys itself */
+/* The records of the journals of the pairs of scope ord are tagged by integer and string keys: for the keys of a date or a timestamp a read takes every change, and cuts them to its keys itself */
 static bool
-journal_tags_keys(Relation rel)
+journal_tags_keys(Relation rel, int ord)
 {
-	return rel->rd_index == NULL || !sift_scope_stamp_key(rel);
+	return rel->rd_index == NULL || !sift_scope_stamp_key_of(rel, ord);
 }
 
 /* More edits of the pairs than a read overlays (or any for a read of every key) leave a summary that only a refresh makes useful again: the maintenance queue is asked for it */
@@ -175,7 +175,7 @@ pair_changes(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, uint3
 		memcpy(&stamp[j], m->hdr.stamps[j].raw, sizeof(SiftConnStamp));
 	why = sift_scope_vouch(rel, ord, stamp, snap);
 
-	return why == SIFT_CONN_OK ? sift_scope_changed(rel, ord, stamp, snap, cap, nkeys > 0 && journal_tags_keys(rel) ? keys : NULL, nkeys, km, changed) : why;
+	return why == SIFT_CONN_OK ? sift_scope_changed(rel, ord, stamp, snap, cap, nkeys > 0 && journal_tags_keys(rel, ord) ? keys : NULL, nkeys, km, changed) : why;
 }
 
 bool
@@ -246,7 +246,7 @@ scope_matches(Relation rel, const SiftF2Store *store, int ord, Snapshot snap, bo
 	if (ref == NULL)
 		return false;
 	sift_f2_scope_open_ref(rel, ref, &m, SIFT_SMETA_OPEN_LAZY_TOPK);
-	ok = sift_f2s_schema_matches(store, &m) && parts_match(plan, &m, snap, settled) &&
+	ok = sift_f2s_schema_matches(store, &m) && sift_f2s_maps_buckets_match(store, &m.map_meas) && parts_match(plan, &m, snap, settled) &&
 		sift_f2s_pairs_unchanged(rel, ord, &m, snap) && (!settled || sift_f2s_deltas_clear(rel, store, ord, &mr));
 	sift_scope_meta_close(&m);
 	return ok;
