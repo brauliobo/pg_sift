@@ -203,7 +203,7 @@ table_granule(SiftF2Pull *p)
 	const uint32 words = (b->n + 63) / 64 + 1;
 	MemoryContext old;
 
-	MemoryContextReset(p->gcx);
+	sift_f2_pull_reset_granule(p);
 	old = MemoryContextSwitchTo(p->gcx);
 	p->n = b->n;
 	p->off = 0;
