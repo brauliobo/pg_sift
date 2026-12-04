@@ -412,8 +412,7 @@ sift_f2_pin_open(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32
 	e->pin->stale = false;
 	e->pin->refcnt++;
 	e->pin->lru_tick = sift_cache_tick();
-	e->pin->desc = *d;
-	e->pin->dv_current = false;
+	sift_f2_pin_take_desc(e->pin, d);
 	if (built && !sift_cache_commit())
 	{
 		SiftF2PartPin *pin = e->pin;

@@ -105,6 +105,12 @@ sift_xact_callback(XactCallback cb, void *arg)
 {
 }
 
+SubTransactionId
+GetCurrentSubTransactionId(void)
+{
+	return TopSubTransactionId;
+}
+
 void
 sift_subxact_callback(SubXactCallback cb, void *arg)
 {
@@ -216,7 +222,6 @@ check_page_versions(void)
 	static const OffsetNumber offs[] = {0, 1, 5, PAGE_OFFS, PAGE_OFFS + 1, PG_UINT16_MAX};
 	OffsetNumber prev = 0;
 
-	pg.rows = palloc(sizeof(SiftTblF2PageRow));
 	s.page = &pg;
 	for (int v = 0; v < PAGE_VERSIONS; v++)
 		for (int o = 1; o <= PAGE_OFFS; o++)

@@ -11,14 +11,35 @@
 #include "col/f2/gbuf/gbuf.h"
 #include "core/cachebudget.h"
 
-/* A holder may still read the granules of the vector a reload replaces: it is kept under dv_old, which the last release frees */
+/* A holder may still read the granules of the vector a reload replaces: it is kept under dv_old, which the last release frees; a pin with one holder frees it now */
 static void
 pin_retire_dv(SiftF2PartPin *pin)
 {
-	if (pin->dv_old == NULL)
+	if (pin->refcnt <= 1)
+		sift_cache_delete_context(pin->dv_cx);
+	else if (pin->dv_old == NULL)
 		pin->dv_old = pin->dv_cx;
 	else if (pin->dv_cx != NULL)
 		sift_cache_adopt_in(pin->dv_cx, pin->dv_old);
+}
+
+static bool
+desc_dv_older(const SiftPartDesc *d, const SiftPartDesc *cur)
+{
+	if (d->dv_gen != cur->dv_gen)
+		return d->dv_gen < cur->dv_gen;
+	if (d->dv_blk != cur->dv_blk)
+		return d->dv_blk == InvalidBlockNumber || cur->dv_blk != InvalidBlockNumber;
+	return d->dv_nblocks < cur->dv_nblocks || d->ndead < cur->ndead;
+}
+
+void
+sift_f2_pin_take_desc(SiftF2PartPin *pin, const SiftPartDesc *d)
+{
+	if (pin->refcnt > 1 && desc_dv_older(d, &pin->desc))
+		return;
+	pin->desc = *d;
+	pin->dv_current = false;
 }
 
 static void

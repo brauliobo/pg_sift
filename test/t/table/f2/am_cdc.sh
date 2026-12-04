@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 # A sift_table (Format 2.0) at the edges of the table access method: ALTER TABLE .. SET TABLESPACE copies the file with the staged deletes of the transaction in it (and an UNLOGGED table keeps its init
-# fork), a published table writes a change record that carries the value of a TOAST column of another table, VACUUM gives relminmxid
+# fork), a published table writes a change record that carries the value of a TOAST column of another table and the old rows of staged jsonb rows it updates and deletes, VACUUM gives relminmxid
 # the oldest MultiXactId a row lock still holds, and a VACUUM that has a cost delay pays it (pg_stat_progress_vacuum.delay_time).
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 11
+plan 12
 node_init am 0 "wal_level = logical
 shared_preload_libraries = 'pg_sift'
 max_replication_slots = 4
@@ -38,6 +38,13 @@ sql am "INSERT INTO pub_t SELECT id, big, 'p' FROM heap_src" "DROP TABLE heap_sr
 out=$(sql am "SELECT max(length(data)) FROM pg_logical_slot_peek_binary_changes('cdc', NULL, NULL, 'proto_version', '1', 'publication_names', 'pb')" 2>&1)
 check "a row inserted from a TOASTed value is decoded with the value, not its pointer" test "${out:-0}" -gt 128000
 sql am "SELECT count(*) FROM pg_logical_slot_get_binary_changes('cdc', NULL, NULL, 'proto_version', '1', 'publication_names', 'pb')" >/dev/null 2>&1
+
+sql am "CREATE TABLE pub_j (id int, doc jsonb) USING sift_table" "ALTER TABLE pub_j REPLICA IDENTITY FULL" "CREATE PUBLICATION pj FOR TABLE pub_j" \
+	"SELECT pg_create_logical_replication_slot('cdcj', 'pgoutput')" >/dev/null || bail "jsonb publication setup failed"
+sql am "INSERT INTO pub_j SELECT g, jsonb_build_object('k', g, 's', repeat('x', 40)) FROM generate_series(1, 50) g" \
+	"UPDATE pub_j SET doc = doc || '{\"u\": 1}' WHERE id % 2 = 0" "DELETE FROM pub_j WHERE id % 5 = 0" >/dev/null
+check "the UPDATE and DELETE of staged jsonb rows publish their old rows" test "$(sql am "SELECT count(*) FILTER (WHERE get_byte(data, 0) = ascii('U')) || '|' || count(*) FILTER (WHERE get_byte(data, 0) = ascii('D'))
+	FROM pg_logical_slot_get_binary_changes('cdcj', NULL, NULL, 'proto_version', '1', 'publication_names', 'pj')")" == "25|10"
 
 sql am "CREATE TABLE locked (id int PRIMARY KEY, v int) USING sift_table" "INSERT INTO locked SELECT g, 0 FROM generate_series(1, 10) g" >/dev/null
 rm -f "$D"/held.* "$D/release"

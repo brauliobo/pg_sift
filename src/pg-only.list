@@ -667,6 +667,7 @@ col/f2/dv_join.c
 col/f2/dv_join.h
 col/f2/enc_test.c
 col/f2/f2.h
+col/f2/gbuf/dv.c
 col/f2/gbuf/gbuf.c
 col/f2/gbuf/gbuf.h
 col/f2/gbuf/int.h
