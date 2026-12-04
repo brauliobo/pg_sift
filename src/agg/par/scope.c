@@ -10,6 +10,7 @@
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
 #include "utils/array.h"
+#include "utils/datum.h"
 #include "utils/snapmgr.h"
 #include "utils/typcache.h"
 
@@ -35,11 +36,12 @@ typedef struct ScopeParInput
 	char		spec[FLEXIBLE_ARRAY_MEMBER];
 } ScopeParInput;
 
-/* The hash table of SiftScopeWeights, read only by every participant: a varlena member is the offset of its bytes from bytes, which follow the entries */
+/* The hash table of SiftScopeWeights, read only by every participant: a by-reference member is the offset of its MAXALIGNed bytes from bytes, which follow the entries */
 typedef struct ScopeParWeights
 {
 	SiftAggCol	col;
 	uint32		mask;
+	int16		typlen;
 	bool		byval;
 	SiftScopeMemberWeight entries[FLEXIBLE_ARRAY_MEMBER];
 } ScopeParWeights;
@@ -53,13 +55,20 @@ typedef struct ScopeParUsage
 PGDLLEXPORT void sift_agg_scope_worker(dsm_segment *seg, shm_toc *toc);
 
 static Size
+member_size(const SiftScopeWeights *w, Size i)
+{
+	return datumGetSize(w->entries[i].member, false, w->typlen);
+}
+
+static Size
 weights_size(const SiftScopeWeights *w)
 {
-	Size		bytes = add_size(offsetof(ScopeParWeights, entries), mul_size((Size) w->mask + 1, sizeof(SiftScopeMemberWeight)));
+	const Size	nentries = (Size) w->mask + 1;
+	Size		bytes = add_size(offsetof(ScopeParWeights, entries), mul_size(nentries, sizeof(SiftScopeMemberWeight)));
 
-	for (uint32 i = 0; !w->byval && i <= w->mask; i++)
+	for (Size i = 0; !w->byval && i < nentries; i++)
 		if (w->entries[i].count != 0)
-			bytes = add_size(bytes, MAXALIGN(VARSIZE_ANY(DatumGetPointer(w->entries[i].member))));
+			bytes = add_size(bytes, MAXALIGN(member_size(w, i)));
 	return bytes;
 }
 
@@ -70,27 +79,25 @@ weights_share(ScopeParWeights *out, const SiftScopeWeights *w)
 	char	   *bytes = (char *) &out->entries[nentries];
 	Size		off = 0;
 
-	*out = (ScopeParWeights) {.col = w->col,.mask = w->mask,.byval = w->byval};
-	memcpy(out->entries, w->entries, nentries * sizeof(SiftScopeMemberWeight));
+	*out = (ScopeParWeights) {.col = w->col,.mask = w->mask,.byval = w->byval,.typlen = w->typlen};
+	memcpy(out->entries, w->entries, mul_size(nentries, sizeof(SiftScopeMemberWeight)));
 	for (Size i = 0; !w->byval && i < nentries; i++)
 		if (w->entries[i].count != 0)
 		{
-			const Pointer v = DatumGetPointer(w->entries[i].member);
-
-			memcpy(bytes + off, v, VARSIZE_ANY(v));
+			memcpy(bytes + off, DatumGetPointer(w->entries[i].member), member_size(w, i));
 			out->entries[i].member = (Datum) off;
-			off += MAXALIGN(VARSIZE_ANY(v));
+			off += MAXALIGN(member_size(w, i));
 		}
 }
 
-/* The weights of the leader in a worker: by value, the entries in DSM; a varlena member is found at its offset, in a copy of the entries the hash places where the leader did */
+/* The weights of the leader in a worker: by value, the entries in DSM; a by-reference member is found at its offset, in a copy of the entries the hash places where the leader did */
 static SiftScopeWeights *
 weights_attach(const ScopeParWeights *in)
 {
 	const Size	nentries = (Size) in->mask + 1;
 	SiftScopeWeights *w = palloc(sizeof(SiftScopeWeights));
 
-	*w = (SiftScopeWeights) {.col = in->col,.mask = in->mask,.byval = in->byval,.entries = (SiftScopeMemberWeight *) in->entries};
+	*w = (SiftScopeWeights) {.col = in->col,.mask = in->mask,.typlen = in->typlen,.byval = in->byval,.entries = (SiftScopeMemberWeight *) in->entries};
 	if (in->byval)
 		return w;
 	TypeCacheEntry *type = lookup_type_cache(in->col.typid, TYPECACHE_CMP_PROC_FINFO | TYPECACHE_HASH_PROC_FINFO);
@@ -98,7 +105,7 @@ weights_attach(const ScopeParWeights *in)
 
 	w->cmp = &type->cmp_proc_finfo;
 	w->hash = &type->hash_proc_finfo;
-	w->entries = MemoryContextAllocExtended(CurrentMemoryContext, nentries * sizeof(SiftScopeMemberWeight), MCXT_ALLOC_HUGE);
+	w->entries = MemoryContextAllocExtended(CurrentMemoryContext, mul_size(nentries, sizeof(SiftScopeMemberWeight)), MCXT_ALLOC_HUGE);
 	for (Size i = 0; i < nentries; i++)
 		w->entries[i] = (SiftScopeMemberWeight) {in->entries[i].count != 0 ? PointerGetDatum(bytes + in->entries[i].member) : 0, in->entries[i].count};
 	return w;

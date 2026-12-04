@@ -146,10 +146,10 @@ SELECT pg_temp.gate('scope count, dirty', pg_temp.scope_count(16), pg_temp.scope
  PASS | scope count, dirty | node_ok=t | temp=0 | ratio_ok=t
 (1 row)
 
-SELECT pg_temp.gate('scope top 20, dirty', pg_temp.scope_top(16), pg_temp.scope_top(128), 'Sift Scope Summary', 2.0, 'Spec 66 #3: dirty ring and added slab (63D-Scope)');
-                                                            gate                                                             
------------------------------------------------------------------------------------------------------------------------------
- PENDING | scope top 20, dirty | node_ok=t | temp=0 | ratio_ok=f | pending Spec 66 #3: dirty ring and added slab (63D-Scope)
+SELECT pg_temp.gate('scope top 20, dirty', pg_temp.scope_top(16), pg_temp.scope_top(128), 'Sift Scope Summary', 2.0);
+                             gate                             
+--------------------------------------------------------------
+ PASS | scope top 20, dirty | node_ok=t | temp=0 | ratio_ok=t
 (1 row)
 
 SELECT pg_temp.gate('bulk delete', 'DELETE FROM tb2k WHERE id % 8 = 0', 'DELETE FROM tb16k WHERE id % 8 = 0', 'ModifyTable', 10.5);

@@ -143,7 +143,7 @@ SELECT pg_temp.gate('point lookup', 'SELECT val FROM pt2k WHERE id = 1234', 'SEL
 SELECT pg_temp.gate('scope count, clean', pg_temp.scope_count(16), pg_temp.scope_count(128), 'Sift Scope Summary', 1.8);
 SELECT pg_temp.dirty_scope(16000), pg_temp.dirty_scope(128000) \gset
 SELECT pg_temp.gate('scope count, dirty', pg_temp.scope_count(16), pg_temp.scope_count(128), 'Sift Scope Summary', 1.8);
-SELECT pg_temp.gate('scope top 20, dirty', pg_temp.scope_top(16), pg_temp.scope_top(128), 'Sift Scope Summary', 2.0, 'Spec 66 #3: dirty ring and added slab (63D-Scope)');
+SELECT pg_temp.gate('scope top 20, dirty', pg_temp.scope_top(16), pg_temp.scope_top(128), 'Sift Scope Summary', 2.0);
 SELECT pg_temp.gate('bulk delete', 'DELETE FROM tb2k WHERE id % 8 = 0', 'DELETE FROM tb16k WHERE id % 8 = 0', 'ModifyTable', 10.5);
 SELECT pg_temp.gate('column update', 'UPDATE tb2k SET v = v + 1 WHERE id % 8 = 0', 'UPDATE tb16k SET v = v + 1 WHERE id % 8 = 0', 'ModifyTable', 10.5);
 SELECT pg_temp.gate('in list', pg_temp.inlist(2, 2000), pg_temp.inlist(16, 16000), 'Sift Aggregate', 10.0, NULL, '{"sift.agg_force = on"}', '{"sift.agg_force = on"}');

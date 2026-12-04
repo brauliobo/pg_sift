@@ -106,6 +106,7 @@ typedef struct SiftScopeWeights
 	FmgrInfo   *hash;
 	SiftScopeMemberWeight *entries;
 	uint32		mask;
+	int16		typlen;
 	bool		byval;
 } SiftScopeWeights;
 
