@@ -1,0 +1,56 @@
+-- Rows at +infinity in the reads of a scope summary that take rows by their time: the newest rows of a key past the 64 of its ring (read month by month from the
+-- month of +infinity, whose strides hold nothing but +infinity), and the rows a slab or a part written since the summary holds, under a window open above, a month
+-- of +infinity and a year of it.
+-- Each statement is run with the node and with the heap (sift.enable_agg) after every change; the first word says they agree, the second where the node read.
+SET client_min_messages = warning;
+SET max_parallel_workers_per_gather = 0;
+SET jit = off;
+SET sift.async_maintenance = off;
+SET TimeZone = 'UTC';
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
+
+CREATE TABLE ts_pairs (member_id int NOT NULL, key_id int NOT NULL, PRIMARY KEY (key_id, member_id)) WITH (autovacuum_enabled = false);
+INSERT INTO ts_pairs SELECT m, 1 + m % 4 FROM generate_series(1, 40) m;
+CREATE TABLE ts_facts (id int PRIMARY KEY, member_id int NOT NULL, at timestamp NOT NULL, amount int NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO ts_facts SELECT g, 1 + g % 40, TIMESTAMP '2025-01-01' + g % 90 * interval '1 day', g % 7 FROM generate_series(1, 6000) g;
+INSERT INTO ts_facts SELECT 10000 + g, 4 + (g * 4) % 40, 'infinity', 100 + g FROM generate_series(1, 700) g;
+INSERT INTO ts_facts VALUES (20001, 1, '-infinity', 5000);
+CREATE INDEX ts_facts_col ON ts_facts USING sift_col (id, member_id, at, amount) WITH (scope = 'key_id: member_id -> ts_pairs(member_id, key_id)', track_changes = 'ctid');
+VACUUM ANALYZE ts_pairs, ts_facts;
+
+CREATE FUNCTION pg_temp.same(q text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE a text; b text; l text; read text := '-';
+BEGIN
+	SET LOCAL sift.enable_agg = on;
+	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
+		read := coalesce(substring(l from 'Scope Source: ([^(]+)'), read);
+	END LOOP;
+	EXECUTE 'SELECT string_agg(r::text, ''|'' ORDER BY r::text) FROM (' || q || ') r' INTO a;
+	SET LOCAL sift.enable_agg = off;
+	EXECUTE 'SELECT string_agg(r::text, ''|'' ORDER BY r::text) FROM (' || q || ') r' INTO b;
+	RETURN (CASE WHEN a IS DISTINCT FROM b THEN 'DIFFERENT' ELSE 'same' END) || ' ' || trim(read);
+END $$;
+
+CREATE TABLE ts_q (n int PRIMARY KEY, q text);
+INSERT INTO ts_q VALUES
+	(1, 'SELECT count(*) FROM (SELECT f.at FROM ts_facts f JOIN ts_pairs p ON p.member_id = f.member_id WHERE p.key_id = 1 ORDER BY f.at DESC LIMIT 300) s WHERE s.at = ''infinity'''),
+	(2, 'SELECT count(*), sum(f.amount) FROM ts_facts f JOIN ts_pairs p ON p.member_id = f.member_id WHERE p.key_id = 1 AND f.at >= ''2025-02-01'''),
+	(3, 'SELECT date_trunc(''month'', f.at) m, count(*), sum(f.amount) FROM ts_facts f JOIN ts_pairs p ON p.member_id = f.member_id WHERE p.key_id = 1 GROUP BY 1'),
+	(4, 'SELECT date_trunc(''year'', f.at) y, count(*), sum(f.amount) FROM ts_facts f JOIN ts_pairs p ON p.member_id = f.member_id WHERE p.key_id = 1 GROUP BY 1'),
+	(5, 'SELECT p.key_id, count(*), sum(f.amount) FROM ts_facts f JOIN ts_pairs p ON p.member_id = f.member_id WHERE p.key_id IN (1, 2) AND f.at >= ''2025-03-01'' GROUP BY 1');
+\set check 'SELECT n, pg_temp.same(q) FROM ts_q ORDER BY n'
+
+-- clean
+:check;
+-- some of the rows at +infinity are gone
+DELETE FROM ts_facts WHERE id BETWEEN 10600 AND 10700 AND id % 2 = 0;
+:check;
+-- single-row inserts at +infinity: a slab the summary does not hold
+INSERT INTO ts_facts VALUES (30001, 4, 'infinity', 7);
+INSERT INTO ts_facts VALUES (30002, 8, 'infinity', 11);
+:check;
+-- one statement at +infinity: a part the summary does not name
+INSERT INTO ts_facts SELECT 40000 + g, 4 * g, 'infinity', 13 * g FROM generate_series(1, 10) g;
+:check;
+
+DROP TABLE ts_q, ts_facts, ts_pairs;

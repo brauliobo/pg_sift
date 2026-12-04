@@ -1,0 +1,30 @@
+/*
+ * col/f2/cube/span.h - the time spans of scope reads (SiftScopeSpan, col/f2/cube/meta.h) as month ranges and zone tests
+ */
+#ifndef SIFT_COL_SCOPE_SPAN_H
+#define SIFT_COL_SCOPE_SPAN_H
+
+#include "col/f2/cube/meta.h"
+
+/* The span of the months first..last: the month of +infinity ends open, since the month before it ends at PG_INT64_MAX too */
+static inline SiftScopeSpan
+sift_scope_span_months(int32 first, int32 last)
+{
+	return (SiftScopeSpan) {.lo = sift_scope_month_start(first),.hi = sift_scope_month_end(last),.hi_open = last >= sift_scope_month_of(PG_INT64_MAX)};
+}
+
+/* A zone of times [min, max] may hold a row of the span */
+static inline bool
+sift_scope_span_meets(const SiftScopeSpan *s, int64 min, int64 max)
+{
+	return s->all || (max >= s->lo && (s->hi_open || min < s->hi));
+}
+
+/* The month of the last time a bounded span holds */
+static inline int32
+sift_scope_span_last_month(const SiftScopeSpan *s)
+{
+	return sift_scope_month_of(s->hi_open ? PG_INT64_MAX : s->hi - 1);
+}
+
+#endif							/* SIFT_COL_SCOPE_SPAN_H */

@@ -83,7 +83,7 @@ sift_agg_scope_alike(const ScopePlan *a, const ScopePlan *b)
 	same = equal(sift_agg_scope_spec_pack(&x), sift_agg_scope_spec_pack(&y));
 	pfree(x.agg);
 	pfree(y.agg);
-	if (!same || a->once != b->once || !equal(sift_agg_scope_exprs(a), sift_agg_scope_exprs(b)))
+	if (!same || a->once != b->once || !bms_equal(a->f8_aggs, b->f8_aggs) || !equal(sift_agg_scope_exprs(a), sift_agg_scope_exprs(b)))
 		return false;
 	if (x.scan)
 	{

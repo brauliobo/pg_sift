@@ -98,7 +98,8 @@ scope_time_span(Relation index, const ScanKeyData *quals, int nquals)
 		span.lo = Max(span.lo, lo);
 		span.hi = Min(span.hi, hi);
 	}
-	span.all = span.lo == PG_INT64_MIN && span.hi == PG_INT64_MAX;
+	span.hi_open = span.hi == PG_INT64_MAX;
+	span.all = span.lo == PG_INT64_MIN && span.hi_open;
 	return span;
 }
 

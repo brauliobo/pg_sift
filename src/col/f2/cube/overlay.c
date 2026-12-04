@@ -10,6 +10,7 @@
 
 #include "core/cmp.h"
 #include "col/f2/cube/overlay.h"
+#include "col/f2/cube/span.h"
 
 typedef enum OldMember
 {
@@ -325,7 +326,7 @@ strides_overlap(const SiftScopeEntity *e, uint32 gidx, const SiftScopeSpan *span
 	const uint32 n = e->strides(e->arg, gidx, &st);
 
 	for (uint32 i = 0; i < n; i++)
-		if (st[i].time_max >= span->lo && st[i].time_min < span->hi)
+		if (sift_scope_span_meets(span, st[i].time_min, st[i].time_max))
 			return true;
 	return n == 0;
 }
@@ -340,7 +341,7 @@ span_granules(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeS
 	uint32	   *want = palloc(sizeof(uint32) * nrefs);
 	uint32		n = 0;
 
-	for (int32 mo = sift_scope_month_of(span->lo); mo <= sift_scope_month_of(span->hi - 1); mo++)
+	for (int32 mo = sift_scope_month_of(span->lo); mo <= sift_scope_span_last_month(span); mo++)
 	{
 		const uint32 k = sift_scope_monthmap_granules(m, r, mo, ords, cap);
 
@@ -434,7 +435,7 @@ sift_scope_overlay_slice(const SiftScopeMeta *m, const SiftScopeL2Root *r, int64
 	SiftScopeCubeAcc added;
 
 	SIFT_INVARIANT(!span.all, "scope slice: a span of the time leaf");
-	if (span.lo >= span.hi)
+	if (sift_scope_span_empty(span))
 		return 0;
 	own = palloc(sizeof(int64) * Max(nchanged, 1));
 	for (uint32 i = 0; i < nchanged; i++)

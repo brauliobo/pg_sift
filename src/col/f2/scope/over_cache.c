@@ -27,6 +27,7 @@ typedef struct GoneKey
 	int64		lo;
 	int64		hi;
 	bool		all;
+	bool		hi_open;
 } GoneKey;
 
 typedef struct GoneEntry
@@ -103,6 +104,7 @@ gone_key(int64 key, SiftScopeSpan span)
 	{
 		gk.lo = span.lo;
 		gk.hi = span.hi;
+		gk.hi_open = span.hi_open;
 	}
 	return gk;
 }

@@ -11,6 +11,7 @@
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/mem.h"
 #include "col/f2/tier/host.h"
+#include "col/f2/cube/span.h"
 
 struct GoneGranule
 {
@@ -81,7 +82,7 @@ gone_granules(SiftF2ScopeParts *p, struct GoneGranule **out, uint32 *ngran, uint
 			const SiftDv *dv;
 
 			if (!p->gone_span.all && (s->d.section_flags & SIFT_PART_DESC_DV_META) &&
-				(s->d.dv_nrows == 0 || s->d.dv_time_max < p->gone_span.lo || s->d.dv_time_min >= p->gone_span.hi))
+				(s->d.dv_nrows == 0 || !sift_scope_span_meets(&p->gone_span, s->d.dv_time_min, s->d.dv_time_max)))
 				continue;
 			(void) sift_f2s_slot_dv(p, s, 0);
 			dv = s->dv;
@@ -206,7 +207,7 @@ gone_open(SiftF2ScopeParts *p)
 static bool
 span_covers(SiftScopeSpan outer, SiftScopeSpan inner)
 {
-	return outer.all || sift_scope_span_empty(inner) || (!inner.all && outer.lo <= inner.lo && inner.hi <= outer.hi);
+	return outer.all || sift_scope_span_empty(inner) || (!inner.all && outer.lo <= inner.lo && (outer.hi_open || (!inner.hi_open && inner.hi <= outer.hi)));
 }
 
 /* gone read for a span that holds span: the rows read for another span do not tell those of this one */
@@ -240,8 +241,8 @@ cache_has_key_span(const SiftF2ScopeParts *p, int64 key, SiftScopeSpan span)
 	if (span.all)
 		return sift_f2s_gone_cache_has(p, key, SIFT_SPAN_ALL);
 	lo_m = sift_scope_month_of(span.lo);
-	hi_m = sift_scope_month_of(span.hi - 1);
-	if (span.lo == sift_scope_month_start(lo_m) && span.hi == sift_scope_month_end(hi_m) && (int64) hi_m - lo_m < 64)
+	hi_m = sift_scope_span_last_month(&span);
+	if (span.lo == sift_scope_month_start(lo_m) && (span.hi_open || span.hi == sift_scope_month_end(hi_m)) && (int64) hi_m - lo_m < 64)
 	{
 		for (int32 m = lo_m; m <= hi_m; m++)
 			if (!sift_f2s_gone_cache_has(p, key, sift_scope_span_month(m)))
@@ -270,7 +271,7 @@ cache_covers_exclusions(const SiftF2ScopeParts *p, SiftScopeSpan span)
 {
 	if (!gone_cacheable(p))
 		return false;
-	if (!span.all && span.lo >= span.hi)
+	if (sift_scope_span_empty(span))
 		return true;
 	if (p->nfkeys > 0)
 	{

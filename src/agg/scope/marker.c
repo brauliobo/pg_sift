@@ -242,6 +242,7 @@ sift_agg_marker_begin(SiftAggSpec *spec, EState *estate, int eflags)
 	int			nkeys;
 	int64		kept,
 				total;
+	Size		need;
 
 	if (m == NULL || m->ord < 0 || (eflags & EXEC_FLAG_EXPLAIN_ONLY))
 		return;
@@ -250,7 +251,9 @@ sift_agg_marker_begin(SiftAggSpec *spec, EState *estate, int eflags)
 	att = TupleDescAttr(RelationGetDescr(index), m->member_col - 1);
 	keys = marker_keys(m->keys, &nkeys);
 	sift_store_ops_for_oid(spec->relid, false)->scope->key_members(heap, index, m->ord, estate->es_snapshot, INT8OID, keys, nkeys, att->atttypid, NULL, 0, estate->es_query_cxt, &mem, &m->router);
-	sift_budget_check(mem.n * (sizeof(Datum) + sizeof(uint32)), work_mem, "the members of the scope keys", "work_mem", NULL);
+	need = (Size) mem.n * (sizeof(Datum) + sizeof(uint32));
+	/* no array: the members passed the budget of work_mem, and n (capped at UINT32_MAX) only estimates them */
+	sift_budget_check(mem.n > 0 && mem.member == NULL ? Max(need, (Size) work_mem * 1024 + 1) : need, work_mem, "the members of the scope keys", "work_mem", NULL);
 	m->members = mem.n;
 	m->qual = member_qual(att, m->member_col, &mem);
 	spec->indexqual = lappend(spec->indexqual, m->qual);

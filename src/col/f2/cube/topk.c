@@ -11,6 +11,7 @@
 #include "core/cmp.h"
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/wire.h"
+#include "col/f2/cube/span.h"
 
 /* ---------------------------------------------------------------------------
  * 1. The ring
@@ -630,13 +631,12 @@ scan_months(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeEnt
 	rows = palloc(sizeof(*rows) * SIFT_TSTRIDE_ROWS);
 	for (uint32 i = 0; i < nb; i++)
 	{
-		int64		mstart = sift_scope_month_start(bk[i].month_id),
-					mend = sift_scope_month_end(bk[i].month_id);
+		const SiftScopeSpan ms = sift_scope_span_month(bk[i].month_id);
 		uint32		ng;
 
-		if (bound != NULL && mstart > bound->time)
+		if (bound != NULL && ms.lo > bound->time)
 			continue;
-		if (set->n == set->cap && mend <= set->e[0].time)
+		if (set->n == set->cap && !ms.hi_open && ms.hi <= set->e[0].time)
 			break;
 		ng = sift_scope_monthmap_bucket_granules(m, r, &bk[i], ords, sift_scope_monthmap_ngranules(m, r));
 		for (uint32 g = 0; g < ng; g++)
@@ -649,8 +649,8 @@ scan_months(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeEnt
 			{
 				uint32		nr;
 
-				if (st[s].time_min > st[s].time_max || (bound != NULL && st[s].time_min > bound->time) || st[s].time_max < mstart ||
-					st[s].time_min >= mend || (set->n == set->cap && st[s].time_max < set->e[0].time))
+				if (st[s].time_min > st[s].time_max || (bound != NULL && st[s].time_min > bound->time) || !sift_scope_span_meets(&ms, st[s].time_min, st[s].time_max) ||
+					(set->n == set->cap && st[s].time_max < set->e[0].time))
 					continue;
 				nr = e->scan_stride(e->arg, ref->global_granule_idx, s, ref->slice_id != SIFT_SCOPE_PURE_GRANULE, r->scope_key, rows);
 				for (uint32 k = 0; k < nr; k++)
