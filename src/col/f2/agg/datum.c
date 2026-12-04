@@ -6,6 +6,7 @@
  */
 #include "postgres.h"
 
+#include "port/pg_bswap.h"
 #include "utils/builtins.h"
 #include "utils/jsonb.h"
 
@@ -131,14 +132,72 @@ json_member_datum(const ColView *cv, int r, Datum *out)
 	return true;
 }
 
+static SiftUuid16
+uuid16_of(const char *p)
+{
+	uint64		hi;
+	uint64		lo;
+
+	memcpy(&hi, p, sizeof(hi));
+	memcpy(&lo, p + sizeof(hi), sizeof(lo));
+	return (SiftUuid16) {.hi = pg_ntoh64(hi),.lo = pg_ntoh64(lo)};
+}
+
+/*
+ * A key and nothing else, of a numeric of one integer lane or of a uuid of an index: the batch as the native vector the interner of the key reads by its bytes, which makes the datum of a value once
+ * (agg/datum.c), a NaN in nan. False when a row holds a number its lane does not (an infinity, more digits): only a datum holds it.
+ */
+static bool
+fill_native_key(AggCol *c, const ColView *head, int off, int n, const uint64 *mask)
+{
+	const bool	num = c->def->type == SIFT_COLT_NUMERIC && head->kind == SIFT_CELL_INT && (c->is_table || sift_col_def_value_lanes(c->def) == 1);
+	const bool	uuid = c->def->type == SIFT_COLT_UUID && !c->is_table;
+	SiftVec    *v = &c->vec;
+
+	if (!c->key_only || c->json || !(num || uuid))
+		return false;
+	memset(c->valid, 0, sizeof(c->valid));
+	memset(c->nan, 0, sizeof(c->nan));
+	for (int w = 0; w < (n + 63) / 64; w++)
+		for (uint64 bits = mask[w]; bits != 0; bits &= bits - 1)
+		{
+			const int	i = w * 64 + __builtin_ctzll(bits);
+			const int	r = off + i;
+
+			if (i >= n)
+				break;
+			if (head->isnull[r] && nan_cell(head, r) && head->xpay != NULL && head->xplen[r] > 0)
+				return false;
+			if (head->isnull[r])
+				c->nan[w] |= (uint64) nan_cell(head, r) << (i & 63);
+			else if (num)
+				((int64 *) v->data)[i] = head->i[r];
+			else
+				((SiftUuid16 *) v->data)[i] = uuid16_of(head->s[r]);
+			c->valid[w] |= (uint64) !head->isnull[r] << (i & 63);
+		}
+	v->type = num ? SVEC_NUM64 : SVEC_UUID;
+	v->scale = c->def->scale;
+	v->nan = num ? c->nan : NULL;
+	v->valid = c->valid;
+	v->all_valid = false;
+	v->len = n;
+	v->dense = true;
+	v->sel = NULL;
+	return true;
+}
+
 void
 sift_f2_agg_fill_datum(AggCol *c, const ColView *views, int off, int n, MemoryContext cx, const uint64 *mask)
 {
 	SiftVec    *v = &c->vec;
 	Datum	   *out = v->data;
 	const ColView *head = &views[c->leaf];
-	MemoryContext old = MemoryContextSwitchTo(cx);
+	MemoryContext old;
 
+	if (fill_native_key(c, head, off, n, mask))
+		return;
+	old = MemoryContextSwitchTo(cx);
 	memset(c->valid, 0, sizeof(c->valid));
 	for (int w = 0; w < (n + 63) / 64; w++)
 		for (uint64 bits = mask != NULL ? mask[w] : ~UINT64CONST(0); bits != 0; bits &= bits - 1)

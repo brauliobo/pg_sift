@@ -55,12 +55,6 @@ extern void sift_agg_result_put(Oid typid, void *data, uint16 r, Datum d);
 extern SiftVecType sift_agg_result_vec_type(Oid typid);
 
 /*
- * The vector v of a column of typid as the codes of the interner k, for the active rows of bs: codes[r] of a valid row or a NaN one (the NULL ones have no code and are not valid in *valid). scratch holds the datums
- * made on the way (numeric, string); it is reset by the caller once the batch is folded. The vector is native (of typid) or a SVEC_DATUM.
- */
-extern void sift_agg_key_codes(SiftGenKey *k, const SiftVec *v, Oid typid, int scale, const SiftBatchSel *bs, MemoryContext scratch, int64 *codes, uint64 *valid);
-
-/*
  * The generic keys of the groups of a statement (SiftAggGroup): the keys whose type the table does not group by its bytes (sift_agg_key_generic), each with an interner. The batch of such a key goes to the
  * table as its vector of codes, an int8 key like any other (sift_agg_genkeys_apply), and the group leaves with the value of its code (sift_agg_genkeys_resolve). The spec the groups run on is a copy of the
  * statement's in which those keys are int8, so that the packing, the hashing, the compact table and the spill of the group see integers.

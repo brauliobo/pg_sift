@@ -579,6 +579,7 @@ group_update_set(SiftAggGroup *g, int only, const SiftBatchSel *bs, SiftVec *con
 	group_filter_use(g, bs, argvec);
 	if (g->gkeys != NULL)
 		keyvec = sift_agg_genkeys_apply(g->gkeys, bs, keyvec);
+	g->codes_in_flight = g->gkeys != NULL;
 	if (only < 0 && g->fold >= 0 && !g->fold_off)
 	{
 		only = g->fold;
@@ -596,6 +597,7 @@ group_update_set(SiftAggGroup *g, int only, const SiftBatchSel *bs, SiftVec *con
 			grouped_batch(g, &g->set[s], bs, keyvec, argvec);
 	if (g->gen != NULL)
 		ResetExprContext(g->gen->tmp);
+	g->codes_in_flight = false;
 	group_rows_if_over(g, arena_cap);
 	MemoryContextSwitchTo(old);
 }

@@ -17,6 +17,7 @@
 #include "agg/batch.h"
 #include "agg/datum.h"
 #include "agg/ht/ht.h"
+#include "agg/ht/rawkey.h"
 #include "core/memtrack.h"
 
 void
@@ -299,34 +300,19 @@ sift_agg_result_put(Oid typid, void *data, uint16 r, Datum d)
 	}
 }
 
-void
-sift_agg_key_codes(SiftGenKey *k, const SiftVec *v, Oid typid, int scale, const SiftBatchSel *bs, MemoryContext scratch, int64 *codes, uint64 *valid)
-{
-	MemoryContext old = MemoryContextSwitchTo(scratch);
-
-	typid = getBaseType(typid);
-	memset(valid, 0, sizeof(uint64) * SIFT_VEC_WORDS);
-	for (uint16 w = 0; w < (bs->n_raw + 63) / 64; w++)
-		for (uint64 bits = bs->mask[w]; bits != 0; bits &= bits - 1)
-		{
-			const uint16 r = (uint16) (w * 64 + __builtin_ctzll(bits));
-			bool		isnull;
-			const Datum d = sift_agg_vec_datum(v, r, typid, scale, &isnull);
-
-			if (isnull)
-				continue;
-			codes[r] = sift_genkey_intern(k, d);
-			valid[r >> 6] |= UINT64CONST(1) << (r & 63);
-		}
-	MemoryContextSwitchTo(old);
-}
-
 struct SiftAggGenKeys
 {
 	SiftAggSpec	spec;
+	MemoryContext cx;
 	MemoryContext scratch;
 	int			nkeys;
 	SiftGenKey *gen[SIFT_AGG_MAX_KEYS];
+	SiftRawKeys *raw[SIFT_AGG_MAX_KEYS][SVEC_NUM256 + 1];	/* by the type of the vector: equal bytes of two types are not one value */
+	uint32		nan_code[SIFT_AGG_MAX_KEYS];
+	uint32		dict_cap;		/* the dictionary codes dict_seen and dict_code have room for */
+	uint32		epoch;			/* dict_seen[c] == epoch: dict_code[c] is the code of dictionary code c in the key and batch at hand */
+	uint32	   *dict_seen;
+	uint32	   *dict_code;
 	Oid			typid[SIFT_AGG_MAX_KEYS];
 	int			scale[SIFT_AGG_MAX_KEYS];
 	int16		typlen[SIFT_AGG_MAX_KEYS];
@@ -350,6 +336,7 @@ sift_agg_genkeys_new(MemoryContext cx, const SiftAggSpec *spec)
 		{
 			g = MemoryContextAllocZero(cx, sizeof(SiftAggGenKeys));
 			g->spec = *spec;
+			g->cx = cx;
 			g->nkeys = spec->nkeys;
 			g->spec.key = MemoryContextAlloc(cx, SIFT_AGG_MAX_KEYS * sizeof(SiftAggCol));
 			memcpy(g->spec.key, spec->key, spec->nkeys * sizeof(SiftAggCol));
@@ -373,6 +360,151 @@ sift_agg_genkeys_spec(const SiftAggGenKeys *g)
 	return &g->spec;
 }
 
+/* the bytes of the image of a datum, when they are the whole value: not those of a compressed or toasted varlena, whose equal values can be different bytes */
+static const void *
+key_datum_image(const SiftAggGenKeys *g, int k, const Datum *d, uint32 *len)
+{
+	const struct varlena *p = (const struct varlena *) DatumGetPointer(*d);
+
+	if (g->typbyval[k])
+	{
+		*len = sizeof(Datum);
+		return d;
+	}
+	if (g->typlen[k] > 0)
+	{
+		*len = g->typlen[k];
+		return p;
+	}
+	if (g->typlen[k] == -2)
+	{
+		*len = strlen((const char *) p);
+		return p;
+	}
+	if (VARATT_IS_EXTENDED(p) && !VARATT_IS_SHORT(p))
+		return NULL;
+	*len = VARSIZE_ANY_EXHDR(p);
+	return VARDATA_ANY(p);
+}
+
+/* the bytes a row's datum is built from: the cell, the string of a view or of a dictionary code, or the image of a datum */
+static const void *
+key_raw_bytes(const SiftAggGenKeys *g, int k, const SiftVec *v, uint16 r, uint32 *len)
+{
+	if (v->type == SVEC_DATUM)
+		return key_datum_image(g, k, &((const Datum *) v->data)[r], len);
+	if (v->type == SVEC_STRVIEW)
+	{
+		const SiftStrView *sv = &((const SiftStrView *) v->data)[r];
+
+		*len = sv->len;
+		return sift_strview_bytes(sv);
+	}
+	if (v->type == SVEC_DICT32)
+	{
+		const SiftGranuleDict *d = v->dict;
+		const uint32 c = ((const uint32 *) v->data)[r];
+
+		*len = d->off[c + 1] - d->off[c];
+		return d->bytes + d->off[c];
+	}
+	*len = sift_vec_cell_size(v->type);
+	return (const char *) v->data + (Size) r * *len;
+}
+
+static uint32
+key_native_code(SiftAggGenKeys *g, int k, const SiftVec *v, uint16 r)
+{
+	uint32		len;
+	const void *p = key_raw_bytes(g, k, v, r, &len);
+	uint32	   *code;
+
+	if (p == NULL)
+		return sift_genkey_intern(g->gen[k], ((const Datum *) v->data)[r]);
+	if (g->raw[k][v->type] == NULL)
+		g->raw[k][v->type] = sift_rawkeys_new(g->cx);
+	code = sift_rawkeys_code(g->raw[k][v->type], p, len);
+	if (*code == 0)
+		*code = sift_genkey_intern(g->gen[k], sift_agg_native_datum(v, r, g->typid[k], g->scale[k] == SIFT_AGG_SCALE_DATUM ? v->scale : g->scale[k]));
+	return *code;
+}
+
+static void
+key_dict_room(SiftAggGenKeys *g, uint32 n)
+{
+	if (n <= g->dict_cap)
+		return;
+	if (g->dict_seen != NULL)
+	{
+		pfree(g->dict_seen);
+		pfree(g->dict_code);
+	}
+	g->dict_cap = Max(n, g->dict_cap * 2);
+	g->dict_seen = MemoryContextAllocExtended(g->cx, g->dict_cap * sizeof(uint32), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
+	g->dict_code = MemoryContextAllocExtended(g->cx, g->dict_cap * sizeof(uint32), MCXT_ALLOC_HUGE);
+	g->epoch = 0;
+}
+
+static void
+key_dict_epoch(SiftAggGenKeys *g)
+{
+	if (++g->epoch == 0)
+	{
+		memset(g->dict_seen, 0, g->dict_cap * sizeof(uint32));
+		g->epoch = 1;
+	}
+}
+
+/* the code of row r of key k: a dictionary code once per batch, the bytes of a value once per interner */
+static uint32
+key_row_code(SiftAggGenKeys *g, int k, const SiftVec *v, uint16 r)
+{
+	if (sift_vec_nan_at(v, r))
+	{
+		if (g->nan_code[k] == 0)
+			g->nan_code[k] = sift_genkey_intern(g->gen[k], sift_agg_numeric_nan());
+		return g->nan_code[k];
+	}
+	if (v->type == SVEC_DICT32)
+	{
+		const uint32 c = ((const uint32 *) v->data)[r];
+
+		if (g->dict_seen[c] != g->epoch)
+		{
+			g->dict_code[c] = key_native_code(g, k, v, r);
+			g->dict_seen[c] = g->epoch;
+		}
+		return g->dict_code[c];
+	}
+	return key_native_code(g, k, v, r);
+}
+
+static void
+key_codes(SiftAggGenKeys *g, int k, const SiftVec *v, const SiftBatchSel *bs)
+{
+	MemoryContext old = MemoryContextSwitchTo(g->scratch);
+	int64	   *codes = g->codes[k];
+	uint64	   *valid = g->valid[k];
+
+	if (v->type == SVEC_DICT32)
+	{
+		key_dict_room(g, ((const SiftGranuleDict *) v->dict)->n);
+		key_dict_epoch(g);
+	}
+	memset(valid, 0, sizeof(uint64) * SIFT_VEC_WORDS);
+	for (uint16 w = 0; w < (bs->n_raw + 63) / 64; w++)
+		for (uint64 bits = bs->mask[w]; bits != 0; bits &= bits - 1)
+		{
+			const uint16 r = (uint16) (w * 64 + __builtin_ctzll(bits));
+
+			if (!sift_vec_nan_at(v, r) && !sift_vec_valid_at(v, r))
+				continue;
+			codes[r] = key_row_code(g, k, v, r);
+			valid[r >> 6] |= UINT64CONST(1) << (r & 63);
+		}
+	MemoryContextSwitchTo(old);
+}
+
 SiftVec *const *
 sift_agg_genkeys_apply(SiftAggGenKeys *g, const SiftBatchSel *bs, SiftVec *const *keyvec)
 {
@@ -381,7 +513,7 @@ sift_agg_genkeys_apply(SiftAggGenKeys *g, const SiftBatchSel *bs, SiftVec *const
 		g->out[i] = keyvec[i];
 		if (g->gen[i] == NULL)
 			continue;
-		sift_agg_key_codes(g->gen[i], keyvec[i], g->typid[i], g->scale[i], bs, g->scratch, g->codes[i], g->valid[i]);
+		key_codes(g, i, keyvec[i], bs);
 		g->vec[i] = (SiftVec) {.data = g->codes[i],.valid = g->valid[i],.len = bs->n_raw,.dense = true,.type = SVEC_I64};
 		g->out[i] = &g->vec[i];
 	}
@@ -405,7 +537,10 @@ sift_agg_genkeys_bytes(const SiftAggGenKeys *g)
 	for (int i = 0; i < g->nkeys; i++)
 		if (g->gen[i] != NULL)
 			bytes += sift_genkey_bytes(g->gen[i]) + SIFT_VEC_LEN * sizeof(int64);
-	return bytes;
+	for (int i = 0; i < g->nkeys; i++)
+		for (int t = 0; t <= SVEC_NUM256; t++)
+			bytes += g->raw[i][t] != NULL ? sift_rawkeys_bytes(g->raw[i][t]) : 0;
+	return bytes + (uint64) g->dict_cap * 2 * sizeof(uint32);
 }
 
 bool
@@ -470,7 +605,13 @@ sift_agg_genkeys_reset(SiftAggGenKeys *g)
 {
 	for (int i = 0; i < g->nkeys; i++)
 		if (g->gen[i] != NULL)
+		{
 			sift_genkey_reset(g->gen[i]);
+			for (int t = 0; t <= SVEC_NUM256; t++)
+				if (g->raw[i][t] != NULL)
+					sift_rawkeys_reset(g->raw[i][t]);
+			g->nan_code[i] = 0;
+		}
 }
 
 void
@@ -480,8 +621,16 @@ sift_agg_genkeys_free(SiftAggGenKeys *g)
 		if (g->gen[i] != NULL)
 		{
 			sift_genkey_free(g->gen[i]);
+			for (int t = 0; t <= SVEC_NUM256; t++)
+				if (g->raw[i][t] != NULL)
+					sift_rawkeys_free(g->raw[i][t]);
 			pfree(g->codes[i]);
 		}
+	if (g->dict_seen != NULL)
+	{
+		pfree(g->dict_seen);
+		pfree(g->dict_code);
+	}
 	MemoryContextDelete(g->scratch);
 	pfree(g->spec.key);
 	pfree(g);

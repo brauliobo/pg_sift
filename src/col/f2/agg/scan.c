@@ -57,7 +57,7 @@ type_of_leaf_value(const AggScan *s, int leaf)
 	return d->type == SIFT_COLT_BOOL ? SIFT_COLTAG_BOOLEAN : d->type == SIFT_COLT_TEXT ? SIFT_COLTAG_STRING : SIFT_COLTAG_NUMBER;
 }
 
-/* the vector of a column of a leaf: 16 bytes an element for a text or a JSON key, 8 for the others (a datum too) */
+/* the vector of a column of a leaf: 16 bytes an element for a text, a JSON key or a datum (a uuid key is read as SVEC_UUID), 8 for the others */
 static void
 col_init(AggScan *s, int leaf, const SiftAggCol *c, bool key, bool takes_nan)
 {
@@ -67,7 +67,7 @@ col_init(AggScan *s, int leaf, const SiftAggCol *c, bool key, bool takes_nan)
 		.typid = c->typid,.cls = sift_agg_col_class(c),.nan_ok = takes_nan,.key_only = key,.is_table = s->is_table && c->jleaf == 0};
 	n->bare = n->is_table && sift_f2_store_open(s->host)->headerless && sift_f2_type_bare_bytes(c->typid);
 	/* MEM[MEM-AGG-05]: SiftAggScan batch column buffer (SIFT_VEC_LEN * elem + SIFT_VEC_PAD: 8B an element, 16KB a column; 16B, 32KB, only for a text or JSON column; was 32KB for every column) */
-	n->vec.data = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * (n->cls == SAGG_C_TEXT || c->jleaf > 0 ? sizeof(SiftStrView) : sizeof(int64)) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
+	n->vec.data = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * (n->cls == SAGG_C_TEXT || n->cls == SAGG_C_DATUM || c->jleaf > 0 ? sizeof(SiftStrView) : sizeof(int64)) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
 	s->ncols++;
 }
 
