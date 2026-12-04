@@ -136,6 +136,86 @@ month_is_whole(const SiftScopeMonthWindow *w, int32 month)
 	return w->lo <= sift_scope_month_first(month) && (w->hi_max || sift_scope_ends_by(sift_scope_month_end(month), w->hi));
 }
 
+static void
+month_add_run(int32 **all, uint32 *n, uint32 *cap, const int32 *months, uint32 got)
+{
+	if (*n + got > *cap)
+	{
+		while (*n + got > *cap)
+			*cap *= 2;
+		*all = repalloc(*all, *cap * sizeof(int32));
+	}
+	memcpy(*all + *n, months, got * sizeof(int32));
+	*n += got;
+}
+
+/* The months of a member's cube, clamped to w, into all; false when they are too many to list */
+static bool
+cube_months(const SiftScopeCubeAcc *mc, const SiftScopeMonthWindow *w, int32 **all, uint32 *n, uint32 *cap)
+{
+	int32		m0,
+				m1;
+
+	if (!mc->has_time)
+		return true;
+	m0 = sift_scope_month_of(mc->time_min);
+	m1 = sift_scope_month_of(mc->time_max);
+	if (w != NULL && w->ranged)
+	{
+		if (w->has_lo && m0 < w->first)
+			m0 = w->first;
+		if (!w->hi_max && m1 > w->last)
+			m1 = w->last;
+	}
+	if (m0 > m1)
+		return true;
+	if ((int64) m1 - m0 >= 600)
+		return false;
+	if (*n + (uint32) (m1 - m0 + 1) > *cap)
+	{
+		while (*n + (uint32) (m1 - m0 + 1) > *cap)
+			*cap *= 2;
+		*all = repalloc(*all, *cap * sizeof(int32));
+	}
+	for (int32 m = m0; m <= m1; m++)
+		(*all)[(*n)++] = m;
+	return true;
+}
+
+/* The months of the cubes of members (ascending, distinct), read SIFT_SCOPE_MEMBERS_BATCH at a time, into all; false when a member's are too many to list */
+static bool
+member_months(SiftF2Scope *sc, const int64 *members, uint32 nmembers, const SiftScopeMonthWindow *w, int32 **all, uint32 *n, uint32 *cap)
+{
+	SiftScopeCubeAcc *cubes;
+	bool	   *has;
+	bool		ok = true;
+
+	if (nmembers == 0 || (sc->entity.members_cubes == NULL && sc->entity.member_cube == NULL))
+		return true;
+	cubes = palloc(SIFT_SCOPE_MEMBERS_BATCH * sizeof(SiftScopeCubeAcc));
+	has = palloc0(SIFT_SCOPE_MEMBERS_BATCH * sizeof(bool));
+	for (uint32 from = 0; from < nmembers && ok; from += SIFT_SCOPE_MEMBERS_BATCH)
+	{
+		const uint32 nb = Min(SIFT_SCOPE_MEMBERS_BATCH, nmembers - from);
+
+		CHECK_FOR_INTERRUPTS();
+		if (sc->entity.members_cubes != NULL)
+			sc->entity.members_cubes(sc->entity.arg, members + from, nb, SIFT_SPAN_ALL, cubes, has);
+		else
+			for (uint32 i = 0; i < nb; i++)
+				has[i] = sc->entity.member_cube(sc->entity.arg, members[from + i], SIFT_SPAN_ALL, &cubes[i]);
+		for (uint32 i = 0; i < nb; i++)
+			if (has[i])
+			{
+				ok = ok && cube_months(&cubes[i], w, all, n, cap);
+				sift_scube_free(&cubes[i]);
+			}
+	}
+	pfree(cubes);
+	pfree(has);
+	return ok;
+}
+
 uint32
 sift_f2_scope_key_months(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key,
 						 const SiftScopeQueryNeeds *q, const SiftScopeMonthWindow *w,
@@ -154,8 +234,10 @@ sift_f2_scope_key_months(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key
 		SiftScopeEdit ed;
 		uint32		cap = Max(nm + 32, 32);
 		int32	   *all = palloc(cap * sizeof(int32));
+		int64	   *need;
 		uint32		n = 0,
-					u = 0;
+					u = 0,
+					nneed = 0;
 
 		if (nm > 0)
 		{
@@ -165,6 +247,7 @@ sift_f2_scope_key_months(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key
 		if (months != NULL)
 			pfree(months);
 		sift_scope_overlay_classify(&sc->meta, root, key, &sc->entity, sc->changed, NULL, sc->nchanged, &ed);
+		need = palloc(Max(ed.nown, 1) * sizeof(int64));
 		for (uint32 i = 0; i < ed.nown; i++)
 		{
 			int32		mbuf[512];
@@ -173,64 +256,21 @@ sift_f2_scope_key_months(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key
 			if (sc->meta.entity_month.len > 0)
 				got = sift_scope_entity_months(&sc->meta, ed.own[i], true, q->unfiltered_excl, mbuf, lengthof(mbuf));
 			if (got > 0 && got <= lengthof(mbuf))
-			{
-				while (n + got > cap)
-					cap *= 2;
-				all = repalloc(all, cap * sizeof(int32));
-				memcpy(all + n, mbuf, got * sizeof(int32));
-				n += got;
-			}
+				month_add_run(&all, &n, &cap, mbuf, got);
 			else
-			{
-				SiftScopeCubeAcc mc;
-				bool		has = false;
-
-				if (sc->entity.members_cubes != NULL)
-					sc->entity.members_cubes(sc->entity.arg, &ed.own[i], 1, SIFT_SPAN_ALL, &mc, &has);
-				else if (sc->entity.member_cube != NULL)
-					has = sc->entity.member_cube(sc->entity.arg, ed.own[i], SIFT_SPAN_ALL, &mc);
-				if (has)
-				{
-					if (mc.has_time)
-					{
-						int32		m0 = sift_scope_month_of(mc.time_min);
-						int32		m1 = sift_scope_month_of(mc.time_max);
-
-						if (w != NULL && w->ranged)
-						{
-							if (w->has_lo && m0 < w->first)
-								m0 = w->first;
-							if (!w->hi_max && m1 > w->last)
-								m1 = w->last;
-						}
-						if (m0 <= m1)
-						{
-							if ((int64) m1 - m0 >= 600)
-							{
-								sift_scube_free(&mc);
-								sift_scope_edit_free(&ed);
-								pfree(all);
-								*months_out = NULL;
-								if (inexact != NULL)
-									*inexact = true;
-								return 0;
-							}
-							{
-								const uint32 span = (uint32) (m1 - m0 + 1);
-
-								while (n + span > cap)
-									cap *= 2;
-								all = repalloc(all, cap * sizeof(int32));
-								for (int32 m = m0; m <= m1; m++)
-									all[n++] = m;
-							}
-						}
-					}
-					sift_scube_free(&mc);
-				}
-			}
+				need[nneed++] = ed.own[i];
 		}
 		sift_scope_edit_free(&ed);
+		if (!member_months(sc, need, nneed, w, &all, &n, &cap))
+		{
+			pfree(need);
+			pfree(all);
+			*months_out = NULL;
+			if (inexact != NULL)
+				*inexact = true;
+			return 0;
+		}
+		pfree(need);
 		if (n > 1)
 			qsort(all, n, sizeof(int32), sift_cmp_i32);
 		for (uint32 i = 0; i < n; i++)
@@ -373,7 +413,7 @@ sift_f2_scope_read_years(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2
 		pfree(months);
 	if (*inexact)
 		return false;
-	if (w->ranged)
+	if (w->ranged || sift_f2_scope_known_timed(sc, root, key, q.unfiltered_excl))
 		return true;
 	{
 		SiftScopeCubeAcc all;
@@ -393,6 +433,57 @@ sift_f2_scope_read_years(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2
 		sift_scube_free(&all);
 		return in_years != 0;
 	}
+}
+
+/* c into acc: the first one taken, the next merged */
+static void
+take_cube(SiftScopeCubeAcc *acc, bool *have, SiftScopeCubeAcc *c)
+{
+	sift_scube_flatten_leaves(c);
+	if (*have)
+	{
+		sift_scube_merge(acc, c, NULL);
+		sift_scube_free(c);
+	}
+	else
+	{
+		*acc = *c;
+		*have = true;
+	}
+}
+
+/* The day cube c (when *has) into acc */
+static void
+take_day(SiftScopeCubeAcc *acc, bool *have, SiftScopeCubeAcc *c, bool *has)
+{
+	if (!*has)
+		return;
+	*has = false;
+	take_cube(acc, have, c);
+}
+
+/* The overlay of a day on acc: its gone rows taken out, its added rows put in (each taken from its sink); false when what is left cannot serve the query */
+static bool
+day_overlay(SiftScopeCubeAcc *acc, bool *have, const SiftScopeQueryNeeds *q, SiftScopeCubeAcc *gone, SiftScopeCubeAcc *added)
+{
+	bool		ok = true;
+
+	if (gone != NULL)
+	{
+		if (*have)
+		{
+			sift_scube_flatten_leaves(gone);
+			ok = sift_scope_cube_take_out(acc, gone, q);
+		}
+		sift_scube_free(gone);
+		pfree(gone);
+	}
+	if (added != NULL)
+	{
+		take_cube(acc, have, added);
+		pfree(added);
+	}
+	return ok;
 }
 
 bool
@@ -456,112 +547,67 @@ sift_f2_scope_read_days(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2R
 	nm = sift_f2_scope_key_months(sc, root, key, &q, w, &months, inexact);
 	if (*inexact)
 		return false;
-	for (uint32 i = 0; i < nm; i++)
 	{
-		const int32 mo = months[i];
-		const int32 mo_d0 = sift_scope_day_of(sift_scope_month_start(mo));
-		const int32 mo_d1 = sift_scope_day_of(sift_scope_month_end(mo) - 1);
-		const int32 lo = Max(mo_d0, d_lo);
-		const int32 hi = Min(mo_d1, d_hi);
+		const SiftScopeSpan span = {.lo = sift_scope_day_start(d_lo),.hi = sift_scope_day_end(d_hi)};
+		const uint32 nd = (uint32) (d_hi - d_lo + 1);
+		SiftF2sSink gone = sift_f2s_sink_days(p->sc->shape, d_lo, nd),
+					added = sift_f2s_sink_days(p->sc->shape, d_lo, nd);
+		SiftScopeCubeAcc *day = palloc(2 * 31 * sizeof(SiftScopeCubeAcc));
+		bool	   *has = palloc0(2 * 31 * sizeof(bool));
+		bool		ok = !p->any_dirty || sift_f2s_gone_sink(p, key, span, &gone) != SIFT_GONE_ABORT;
 
-		for (int32 d = lo; d <= hi; d++)
+		if (ok && sc->entity.added_cube != NULL)
+			sift_f2s_rowset_sink(p, p->added, key, span, &added);
+		for (uint32 i = 0; ok && i < nm; i++)
 		{
-			const int64 ds = sift_scope_day_start(d);
-			const int64 de = sift_scope_day_end(d);
-			const bool	whole = (!w->ranged || (c_lo <= ds && de <= c_hi));
-			SiftScopeCubeAcc acc;
-			bool		have = false;
+			const int32 lo = Max(sift_scope_day_of(sift_scope_month_start(months[i])), d_lo);
+			const int32 hi = Min(sift_scope_day_of(sift_scope_month_end(months[i]) - 1), d_hi);
 
-			if (!whole)
+			CHECK_FOR_INTERRUPTS();
+			ok = lo > hi || key_ord == UINT32_MAX ||
+				(sift_scope_key_days_cubes(m, key_ord, lo, hi, day, has) &&
+				 (!q.unfiltered_excl || m->excl.len == 0 || sift_scope_excl_days_cubes(m, key_ord, lo, hi, day + 31, has + 31)));
+			for (int32 d = lo; ok && d <= hi; d++)
 			{
-				if (sift_f2_scope_window_cube(sc, key, &q, Max(c_lo, ds), Min(c_hi, de), &acc))
-				{
-					sift_scube_flatten_leaves(&acc);
-					have = true;
-				}
-			}
-			else
-			{
-				SiftScopeCubeAcc c;
+				const int64 ds = sift_scope_day_start(d),
+							de = sift_scope_day_end(d);
+				SiftScopeCubeAcc acc;
+				bool		have = false;
 
-				if (key_ord != UINT32_MAX)
+				if (w->ranged && (ds < c_lo || de > c_hi))
 				{
-					if (sift_scope_key_dayrange_cube(m, key_ord, d, d, &c))
-					{
-						sift_scube_flatten_leaves(&c);
-						acc = c;
-						have = true;
-					}
-					if (q.unfiltered_excl && m->excl.len > 0 && sift_scope_excl_dayrange_cube(m, key_ord, d, d, &c))
-					{
-						sift_scube_flatten_leaves(&c);
-						if (have)
-						{
-							sift_scube_merge(&acc, &c, NULL);
-							sift_scube_free(&c);
-						}
-						else
-						{
-							acc = c;
-							have = true;
-						}
-					}
-				}
-				if (have && p->any_dirty)
-				{
-					SiftScopeCubeAcc gone;
-					SiftScopeGone wg = sift_f2s_gone_span_cube(p, key, (SiftScopeSpan) {.lo = ds,.hi = de}, &gone);
-
-					if (wg == SIFT_GONE_ABORT || wg == SIFT_GONE_MANY)
-					{
-						sift_scube_free(&acc);
-						if (months != NULL)
-							pfree(months);
-						return false;
-					}
-					if (wg == SIFT_GONE_ROWS)
-					{
-						bool		ok;
-
-						sift_scube_flatten_leaves(&gone);
-						ok = sift_scope_cube_take_out(&acc, &gone, &q);
-						sift_scube_free(&gone);
-						if (!ok)
-						{
-							sift_scube_free(&acc);
-							if (months != NULL)
-								pfree(months);
-							return false;
-						}
-					}
-				}
-				if (sc->entity.added_cube != NULL &&
-					sc->entity.added_cube(sc->entity.arg, key, (SiftScopeSpan) {.lo = ds,.hi = de}, &c))
-				{
-					sift_scube_flatten_leaves(&c);
+					have = sift_f2_scope_window_cube(sc, key, &q, Max(c_lo, ds), Min(c_hi, de), &acc);
 					if (have)
-					{
-						sift_scube_merge(&acc, &c, NULL);
-						sift_scube_free(&c);
-					}
-					else
-					{
-						acc = c;
-						have = true;
-					}
+						sift_scube_flatten_leaves(&acc);
 				}
+				else
+				{
+					take_day(&acc, &have, &day[d - lo], &has[d - lo]);
+					take_day(&acc, &have, &day[31 + d - lo], &has[31 + d - lo]);
+					ok = day_overlay(&acc, &have, &q, sift_f2s_sink_take(&gone, d), sift_f2s_sink_take(&added, d));
+				}
+				if (ok && have && acc.row_count > 0)
+				{
+					in_days += acc.row_count;
+					emit(arg, &acc, key, d);
+				}
+				if (have)
+					sift_scube_free(&acc);
 			}
-			if (have && acc.row_count > 0)
-			{
-				in_days += acc.row_count;
-				emit(arg, &acc, key, d);
-			}
-			if (have)
-				sift_scube_free(&acc);
+			for (int32 d = 0; d < 2 * 31; d++)
+				if (has[d])
+					sift_scube_free(&day[d]);
+			memset(has, 0, 2 * 31 * sizeof(bool));
 		}
+		sift_f2s_sink_free(&gone);
+		sift_f2s_sink_free(&added);
+		pfree(day);
+		pfree(has);
+		if (months != NULL)
+			pfree(months);
+		if (!ok)
+			return false;
 	}
-	if (months != NULL)
-		pfree(months);
 	if (!w->ranged && have_all)
 		return in_days == all_rows;
 	return true;

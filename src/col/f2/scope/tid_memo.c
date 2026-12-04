@@ -131,22 +131,29 @@ push(MemoPair **pr, uint32 *n, uint32 *cap, uint64 tid, uint32 gran)
 	(*pr)[(*n)++] = (MemoPair) {tid, gran};
 }
 
-/* Sorts pr[0..n), drops its repeated pairs and adds a MEMO_NONE pair for each address of miss[0..nmiss) (ascending, distinct) that none of them holds */
+/* Sorts pr[0..n) and drops its repeated pairs, then gives each address of miss[0..nmiss) (ascending, distinct) that none of them holds a MEMO_NONE pair, in order */
 static void
 push_unmatched(MemoPair **pr, uint32 *n, uint32 *cap, const uint64 *miss, uint32 nmiss)
 {
-	uint32		had,
+	MemoPair   *hit = *pr,
+			   *out;
+	uint32		nhit,
 				j = 0;
 
-	qsort(*pr, *n, sizeof(MemoPair), pair_cmp);
-	had = *n = (uint32) qunique(*pr, *n, sizeof(MemoPair), pair_cmp);
+	qsort(hit, *n, sizeof(MemoPair), pair_cmp);
+	nhit = (uint32) qunique(hit, *n, sizeof(MemoPair), pair_cmp);
+	*cap = nhit + nmiss;
+	out = palloc(Max(*cap, 1) * sizeof(MemoPair));
+	*n = 0;
 	for (uint32 i = 0; i < nmiss; i++)
 	{
-		while (j < had && (*pr)[j].tid < miss[i])
-			j++;
-		if (j == had || (*pr)[j].tid != miss[i])
-			push(pr, n, cap, miss[i], MEMO_NONE);
+		if (j == nhit || hit[j].tid != miss[i])
+			out[(*n)++] = (MemoPair) {miss[i], MEMO_NONE};
+		for (; j < nhit && hit[j].tid == miss[i]; j++)
+			out[(*n)++] = hit[j];
 	}
+	pfree(hit);
+	*pr = out;
 }
 
 /* The granules of miss[0..nmiss) (ascending, distinct), by the hash when its two reads an address cost less than the addresses of the granules whose SEC_TID_INDEX entry
@@ -212,19 +219,30 @@ memo_claim(const RelFileLocator *locator, uint64 part_gen)
 	return e;
 }
 
-/* The memo of the part: pair[0..n), ascending */
+/* The memo of the part: the pairs it had (ascending) merged with add[0..nadd) (ascending, of addresses it had none of) in one pass, before making room can evict them */
 static void
-memo_put(const RelFileLocator *locator, uint64 part_gen, const MemoPair *pair, uint32 n)
+memo_put(const RelFileLocator *locator, uint64 part_gen, const MemoSlot *had, const MemoPair *add, uint32 nadd)
 {
+	const uint32 nhad = had != NULL ? had->n : 0,
+				n = nhad + nadd;
 	MemoryContext cx;
 	MemoPair   *kept;
 	MemoSlot   *e;
+	uint32		i = 0,
+				j = 0;
 
-	if (n > MEMO_PAIRS_MAX || !sift_cache_room(n * sizeof(MemoPair)))
+	if (n > MEMO_PAIRS_MAX)
 		return;
-	memo_register();
 	cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache scope tid memo");
-	kept = memcpy(MemoryContextAlloc(cx, n * sizeof(MemoPair)), pair, n * sizeof(MemoPair));
+	kept = MemoryContextAlloc(cx, n * sizeof(MemoPair));
+	for (uint32 k = 0; k < n; k++)
+		kept[k] = j == nadd || (i < nhad && pair_cmp(&had->pair[i], &add[j]) <= 0) ? had->pair[i++] : add[j++];
+	if (!sift_cache_room(n * sizeof(MemoPair)))
+	{
+		sift_cache_delete_context(cx);
+		return;
+	}
+	memo_register();
 	sift_cache_adopt(cx);
 	e = memo_claim(locator, part_gen);
 	*e = (MemoSlot) {.in_use = true,.locator = *locator,.part_gen = part_gen,.n = n,.pair = kept,.cx = cx,.used = sift_cache_tick()};
@@ -261,22 +279,6 @@ push_gran(uint32 **gran, uint32 *n, uint32 *cap, uint32 g)
 	(*gran)[(*n)++] = g;
 }
 
-/* The pairs of the memo and of add, ascending, in the statement's memory */
-static MemoPair *
-merged(const MemoSlot *e, const MemoPair *add, uint32 nadd, uint32 *n)
-{
-	const uint32 had = e != NULL ? e->n : 0;
-	const Size	nall = (Size) had + nadd;
-	MemoPair   *all = palloc(nall * sizeof(MemoPair));
-
-	if (had > 0)
-		memcpy(all, e->pair, had * sizeof(MemoPair));
-	memcpy(all + had, add, nadd * sizeof(MemoPair));
-	qsort(all, nall, sizeof(MemoPair), pair_cmp);
-	*n = (uint32) nall;
-	return all;
-}
-
 uint32
 sift_f2s_tid_granules(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint64 *tids, uint32 n, uint32 **gran)
 {
@@ -301,16 +303,12 @@ sift_f2s_tid_granules(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint64 *tids, uin
 	}
 	if (nmiss > 0)
 	{
-		MemoPair   *add,
-				   *all;
+		MemoPair   *add;
 		const uint32 nadd = resolve(p, s, miss, nmiss, &add);
-		uint32		nall;
 
 		for (uint32 i = 0; i < nadd; i++)
 			push_gran(gran, &ngran, &cap, add[i].gran);
-		all = merged(e, add, nadd, &nall);
-		memo_put(locator, s->part_gen, all, nall);
-		pfree(all);
+		memo_put(locator, s->part_gen, e, add, nadd);
 		pfree(add);
 	}
 	pfree(miss);

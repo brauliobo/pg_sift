@@ -26,6 +26,7 @@ sigjmp_buf *PG_exception_stack;
 ErrorContextCallback *error_context_stack;
 static SiftPart part[NPART];
 static SiftPartReadPage outer_page;
+static SiftF2ScopeCfg cfg;
 static int64 kept_time[NPART * NGONE];
 static int	nkept;
 static int	decoded[NPART];
@@ -97,9 +98,22 @@ sift_f2s_overlay_cap(const SiftF2ScopeParts *p)
 }
 
 bool
-sift_f2s_dv_delta_cube(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span, SiftScopeCubeAcc *out, bool *have)
+sift_f2s_dv_delta_sink(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span, SiftF2sSink *k)
 {
 	return false;
+}
+
+SiftF2sSink
+sift_f2s_sink_one(SiftScopeCubeAcc *out, SiftScopeShape shape)
+{
+	sift_scube_init(out, shape);
+	return (SiftF2sSink) {.shape = shape,.one = out};
+}
+
+void
+sift_f2s_sink_reset(SiftF2sSink *k)
+{
+	k->one->row_count = 0;
 }
 
 void
@@ -140,14 +154,14 @@ sift_f2s_rowset_finish(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a)
 {
 }
 
-bool
-sift_f2s_rowset_cube(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a, int64 scope_key, SiftScopeSpan span, SiftScopeCubeAcc *out)
+void
+sift_f2s_rowset_sink(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a, int64 scope_key, SiftScopeSpan span, SiftF2sSink *k)
 {
 	int			n = 0;
 
 	for (int i = 0; i < nkept; i++)
 		n += sift_scope_span_has(&span, kept_time[i], false);
-	return n == NGONE;
+	k->one->row_count = n == NGONE;
 }
 
 static SiftF2ScopeParts *
@@ -163,6 +177,7 @@ parts(SiftScopeSpan gone_span)
 		p->s[i] = (SiftF2ScopeSlot) {.part_gen = i + 1,.base = i,.ng = 1,.part = &part[i]};
 	}
 	p->meta = (const SiftScopeMeta *) &outer_page;
+	p->sc = &cfg;
 	p->excl_leaf = 0;
 	p->need_summary_excl = true;
 	p->any_dirty = true;

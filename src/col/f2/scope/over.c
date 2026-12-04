@@ -148,14 +148,12 @@ sift_f2s_rowset_new(SiftF2ScopeParts *p, bool owned_only)
 	return a;
 }
 
-/* Row i of a decoded granule, after the rows of a (room for it made); a row of no member counts for no key and is left out */
-void
-sift_f2s_rowset_append(struct SiftF2ScopeRowSet *a, const SiftScopeRows *r, uint32 i, uint32 row)
+/* Row i of a decoded granule, after the rows of a (room for it made), its member known to count */
+static void
+rowset_put(struct SiftF2ScopeRowSet *a, const SiftScopeRows *r, uint32 i, uint32 row)
 {
 	const uint32 k = a->n;
 
-	if (r->member_null[i] || (a->only_keys != NULL && !sift_f2s_owns_any(a->only_keys, r->member[i], a->only_keys->fkeys, a->only_keys->nfkeys)))
-		return;
 	a->member[k] = r->member[i];
 	a->src[k] = SIFT_F2S_SRC_PART | (uint32) a->cur_slot;
 	a->g[k] = a->cur_g;
@@ -185,6 +183,14 @@ sift_f2s_rowset_append(struct SiftF2ScopeRowSet *a, const SiftScopeRows *r, uint
 			a->meas_null[m][k] = r->meas_null[m][i];
 		}
 	a->n++;
+}
+
+/* The same for a row whose member is not known to count: a row of no member counts for no key and is left out */
+void
+sift_f2s_rowset_append(struct SiftF2ScopeRowSet *a, const SiftScopeRows *r, uint32 i, uint32 row)
+{
+	if (!r->member_null[i] && (a->only_keys == NULL || sift_f2s_owns_any(a->only_keys, r->member[i], a->only_keys->fkeys, a->only_keys->nfkeys)))
+		rowset_put(a, r, i, row);
 }
 
 static inline bool
@@ -445,16 +451,23 @@ sift_f2s_key_runs(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a, int64 key, u
 	const uint32 first = at != NULL ? a->key_off[ord] : 0,
 				last = at != NULL ? a->key_off[ord + 1] : 0;
 	uint32	   *runs = palloc(Max(last - first + p->npair_changed, 1) * sizeof(uint32));
+	uint32		c = 0;
 
 	*n = 0;
 	for (uint32 i = first; i < last; i++)
-		if (find_i64(p->pair_changed, p->npair_changed, a->member[a->run_first[a->key_run[i]]]) == NULL)
-			runs[(*n)++] = a->key_run[i];
-	for (uint32 c = 0; c < p->npair_changed; c++)
 	{
-		const uint32 j = run_of(a, p->pair_changed[c]);
+		const int64 member = a->member[a->run_first[a->key_run[i]]];
 
-		if (j != UINT32_MAX && sift_f2s_owns(p, p->pair_changed[c], key))
+		while (c < p->npair_changed && p->pair_changed[c] < member)
+			c++;
+		if (c == p->npair_changed || p->pair_changed[c] != member)
+			runs[(*n)++] = a->key_run[i];
+	}
+	for (uint32 i = 0; i < p->npair_changed; i++)
+	{
+		const uint32 j = run_of(a, p->pair_changed[i]);
+
+		if (j != UINT32_MAX && sift_f2s_owns(p, p->pair_changed[i], key))
 			runs[(*n)++] = j;
 	}
 	return runs;
@@ -463,15 +476,9 @@ sift_f2s_key_runs(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a, int64 key, u
 bool
 sift_f2s_rowset_cube(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a, int64 scope_key, SiftScopeSpan span, SiftScopeCubeAcc *out)
 {
-	uint32		nruns;
-	uint32	   *runs = sift_f2s_key_runs(p, a, scope_key, &nruns);
+	SiftF2sSink k = sift_f2s_sink_one(out, a->shape);
 
-	sift_scube_init(out, a->shape);
-	for (uint32 r = 0; r < nruns; r++)
-		for (uint32 i = a->run_first[runs[r]]; i < a->run_first[runs[r] + 1]; i++)
-			if (span.all || (a->time != NULL && sift_scope_span_has(&span, a->time[i], a->time_null[i])))
-				sift_scube_add_row(out, &a->rows, i, NULL);
-	pfree(runs);
+	sift_f2s_rowset_sink(p, a, scope_key, span, &k);
 	if (out->row_count > 0)
 		return true;
 	sift_scube_free(out);
@@ -772,25 +779,36 @@ add_unnamed_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const SiftS
 
 static bool slot_paths_exact(SiftF2ScopeParts *p, SiftF2ScopeSlot *s);
 
+/* The rows of granule g the key set owns, its gone rows never decoded, each member tested once */
 static bool
 added_part_granule(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, bool *checked)
 {
-	SiftScopeRows r = {0};
-	uint16		rows[SIFT_GRANULE_ROWS];
-	uint32		n = 0,
-				kept = 0,
-				ngone;
+	SiftScopeRows r = {0},
+				selected = {0};
+	uint16		live[SIFT_GRANULE_ROWS],
+				rows[SIFT_GRANULE_ROWS];
 	const uint16 *gone;
+	const uint32 ngone = sift_f2s_granule_excl(p, s, g, &gone);
+	uint32		nlive = 0,
+				n = 0;
+	int64	   *members;
 	MemoryContext old;
 
+	for (uint32 i = 0, nrows = ngone > 0 ? sift_f2s_slot_gdir(p, s)[g].nrows : 0; i < nrows; i++)
+		if (!sift_f2s_has_row(gone, ngone, i))
+			live[nlive++] = i;
+	if (ngone > 0 && nlive == 0)
+		return true;
 	MemoryContextReset(p->gcx);
 	old = MemoryContextSwitchTo(p->gcx);
-	sift_f2s_decode_cols(p, s, g, NULL, 0, SIFT_F2S_NEED_MEMBER, &r);
+	sift_f2s_decode_cols(p, s, g, ngone > 0 ? live : NULL, nlive, SIFT_F2S_NEED_MEMBER, &r);
+	members = palloc(Max(r.n, 1) * sizeof(*members));
 	for (uint32 i = 0; i < r.n; i++)
 		if (!r.member_null[i] && (a->only_keys == NULL || sift_f2s_owns_any(p, r.member[i], p->fkeys, p->nfkeys)))
 		{
 			Assert(n < lengthof(rows));
-			rows[n++] = i;
+			members[n] = r.member[i];
+			rows[n++] = ngone > 0 ? live[i] : i;
 		}
 	MemoryContextSwitchTo(old);
 	if (n == 0)
@@ -798,27 +816,15 @@ added_part_granule(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, SiftF2Scope
 	if (!*checked && !slot_paths_exact(p, s))
 		return false;
 	*checked = true;
-	ngone = sift_f2s_granule_excl(p, s, g, &gone);
+	MemoryContextSwitchTo(p->gcx);
+	selected.want_extra = a->want_rings && p->sc->nrings > 1 ? (uint8) ((1U << (p->sc->nrings - 1)) - 1) : 0;
+	sift_f2s_decode_cols(p, s, g, rows, n, SIFT_F2S_NEED_ALL & ~SIFT_F2S_NEED_MEMBER, &selected);
+	selected.member = members;
+	selected.member_null = palloc0(n);
+	MemoryContextSwitchTo(old);
+	sift_f2s_rowset_room(a, n);
 	for (uint32 i = 0; i < n; i++)
-		if (!sift_f2s_has_row(gone, ngone, rows[i]))
-			rows[kept++] = rows[i];
-	if (kept != 0)
-	{
-		SiftScopeRows selected = {0};
-		int64	   *members = MemoryContextAlloc(p->gcx, kept * sizeof(*members));
-
-		for (uint32 i = 0; i < kept; i++)
-			members[i] = r.member[rows[i]];
-		MemoryContextSwitchTo(p->gcx);
-		selected.want_extra = a->want_rings && p->sc->nrings > 1 ? (uint8) ((1U << (p->sc->nrings - 1)) - 1) : 0;
-		sift_f2s_decode_cols(p, s, g, rows, kept, SIFT_F2S_NEED_ALL & ~SIFT_F2S_NEED_MEMBER, &selected);
-		selected.member = members;
-		selected.member_null = palloc0(kept);
-		MemoryContextSwitchTo(old);
-		sift_f2s_rowset_room(a, kept);
-		for (uint32 i = 0; i < kept; i++)
-			sift_f2s_rowset_append(a, &selected, i, rows[i]);
-	}
+		rowset_put(a, &selected, i, rows[i]);
 	return true;
 }
 

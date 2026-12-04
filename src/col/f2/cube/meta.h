@@ -75,6 +75,7 @@ sift_scope_min_slice_rows(uint32 nrows)
 #define SIFT_SCOPE_L1_TARGET		32
 #define SIFT_SCOPE_L1_CAP			64
 #define SIFT_SCOPE_EXACT_MEMBERS	32
+#define SIFT_SCOPE_MEMBERS_BATCH	256
 #define SIFT_SCOPE_BUILD_MEM_MIN	(16 * 1024 * 1024)
 #define SIFT_SCOPE_BUILD_MEM_DEF	(64 * 1024 * 1024)
 #define SIFT_SCOPE_DIMS_CAP			8
@@ -699,6 +700,10 @@ extern bool sift_scope_key_dayrange_cube(const SiftScopeMeta *m, uint32 key_ord,
 extern bool sift_scope_excl_cube(const SiftScopeMeta *m, uint32 key_ord, int32 month, SiftScopeCubeAcc *out);
 extern bool sift_scope_excl_year_cube(const SiftScopeMeta *m, uint32 key_ord, int32 year, SiftScopeCubeAcc *out);
 extern bool sift_scope_excl_dayrange_cube(const SiftScopeMeta *m, uint32 key_ord, int32 lo_day, int32 hi_day, SiftScopeCubeAcc *out);
+/* The day cubes of key_ord (its excluded rows) for each day d of [lo_day, hi_day] into day[d - lo_day], merged into it when has[d - lo_day]: a block of a month
+ * decompressed once for all its days; false for a damaged block */
+extern bool sift_scope_key_days_cubes(const SiftScopeMeta *m, uint32 key_ord, int32 lo_day, int32 hi_day, SiftScopeCubeAcc *day, bool *has);
+extern bool sift_scope_excl_days_cubes(const SiftScopeMeta *m, uint32 key_ord, int32 lo_day, int32 hi_day, SiftScopeCubeAcc *day, bool *has);
 extern uint32 sift_scope_excl_months(const SiftScopeMeta *m, uint32 key_ord, int32 **months);
 extern bool sift_scope_entity_month_cube(const SiftScopeMeta *m, int64 entity_id, int32 month_lo, int32 month_hi, bool include_live, bool include_excl, SiftScopeShape shape, SiftScopeCubeAcc *out);
 extern uint32 sift_scope_entity_months(const SiftScopeMeta *m, int64 entity_id, bool include_live, bool include_excl, int32 *months, uint32 max);
@@ -808,7 +813,7 @@ typedef struct SiftScopeEntity
 	SiftScopeGone (*gone_cube) (void *arg, int64 scope_key, int32 month, SiftScopeCubeAcc *out);
 	/* how many of keys (ascending, distinct) the member belongs to, at most one when semi (NULL: owns for each key) */
 	uint32		(*owns_count) (void *arg, int64 member, const int64 *keys, uint32 nkeys, bool semi);
-	/* member_cube for members (ascending, distinct) in one pass over the granules: out[i] is initialized, and has[i] set when it holds a row (NULL: member_cube for each) */
+	/* member_cube for members (ascending, distinct, at most SIFT_SCOPE_MEMBERS_BATCH) in one pass over the granules: out[i] is initialized, and has[i] set when it holds a row (NULL: member_cube for each) */
 	void		(*members_cubes) (void *arg, const int64 *members, uint32 n, SiftScopeSpan span, SiftScopeCubeAcc *out, bool *has);
 	/* Returns true when the base can tell whether the member belonged to the key. */
 	bool		(*old_owns) (void *arg, int64 member, int64 scope_key, bool *owns);

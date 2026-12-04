@@ -14,7 +14,7 @@
 #include "col/f2/cube/span.h"
 #include "core/cmp.h"
 
-#define BATCH_MAX 256
+#define BATCH_MAX SIFT_SCOPE_MEMBERS_BATCH
 
 /* The slot of a member in the batch: open-addressed, 2 * BATCH_MAX slots of idx + 1 */
 static inline uint32
