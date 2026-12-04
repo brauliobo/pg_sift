@@ -25,7 +25,7 @@ CREATE FUNCTION label(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; r text; scoped bool := false;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		scoped := scoped OR l ~ 'Scope Index: ';
+		scoped := scoped OR l ~ 'Scope (Index|Route): ';
 	END LOOP;
 	SELECT regexp_replace(reason, '^.*the join runs as written \((.*)\)$', '\1') INTO r FROM sift.explain_why(q) WHERE arm = 'scope';
 	RETURN CASE WHEN scoped THEN 'scope read' || coalesce(', and ' || r, '') ELSE 'join, ' || coalesce(r, 'no reason') END;

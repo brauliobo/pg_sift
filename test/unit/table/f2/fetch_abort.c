@@ -1,6 +1,6 @@
 /*
  * test/unit/table/f2/fetch_abort.c - the fetch a transaction keeps for its rows (table/f2/fetch.c, tx_fetch_for): a fetch for another relation that fails to be made leaves no fetch whose
- * context is gone, so that the abort that follows does not read it.
+ * context is gone, so that the abort that follows does not read it; a manifest that moved gives the kept fetch up for a new one.
  */
 #define SIFT_S49_STANDALONE 1
 
@@ -19,11 +19,12 @@
 MemoryContext TopTransactionContext = (MemoryContext) 1;
 static bool fail_begin;
 static int	unrefs;
+static uint64 manifest_version = 1;
 
-SiftColMetaPageData
-sift_col_meta_read(Relation rel)
+uint64
+sift_vis_f2_manifest_now(Relation index)
 {
-	return (SiftColMetaPageData) {.manifest_version = 1};
+	return manifest_version;
 }
 
 SiftF2Store *
@@ -44,12 +45,6 @@ void
 sift_f2_gbuf_unref(SiftF2GranuleBuf *gb)
 {
 	unrefs++;
-}
-
-bool
-sift_shm_manifest_peek(const RelFileLocator *locator, SiftShmIndexMeta *out)
-{
-	return false;
 }
 
 void
@@ -74,10 +69,16 @@ main(void)
 	f = tx_fetch_for(&a);
 	SIFT_CHECKF(f != NULL && tx_fetch == f, "the transaction keeps a fetch for its relation");
 	f->gb = (SiftF2GranuleBuf *) &a;
+	SIFT_CHECKF(tx_fetch_for(&a) == f && unrefs == 0, "the same manifest keeps the fetch and its granule");
+	manifest_version++;
+	f = tx_fetch_for(&a);
+	SIFT_CHECKF(tx_fetch == f && tx_manifest_version == manifest_version && f->gb == NULL && unrefs == 1,
+				"a moved manifest gives the granule back and makes a new fetch: %d", unrefs);
+	f->gb = (SiftF2GranuleBuf *) &a;
 	fail_begin = true;
 	SIFT_CHECKF(!pgshim_try(fetch_other, &b), "the fetch for another relation fails to be made");
 	SIFT_CHECKF(tx_fetch == NULL, "a failed fetch leaves none whose context it deleted");
 	tx_fetch_xact_callback(XACT_EVENT_ABORT, NULL);
-	SIFT_CHECKF(unrefs == 1, "the granule of the fetch is given back once: %d", unrefs);
+	SIFT_CHECKF(unrefs == 2, "the granule of the fetch is given back once: %d", unrefs);
 	return sift_check_summary();
 }

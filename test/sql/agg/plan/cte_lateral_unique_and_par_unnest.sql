@@ -28,14 +28,14 @@ CREATE TABLE tenants (id int PRIMARY KEY, kind text);
 INSERT INTO tenants SELECT i, (ARRAY['x', 'y', 'z'])[1 + i % 3] FROM generate_series(0, 1799) i;
 VACUUM (FREEZE, ANALYZE) events, events_heap, tenant_entities, lookup_map, lookup_hist, tenants;
 
--- the lines of the plan that name a node, a lookup join or a CTE
+-- the lines of the plan that name a node, a lookup join or a CTE; an InitPlan without its number (PostgreSQL 19 numbers them by kind: expr_1)
 CREATE FUNCTION cl_plan(q text) RETURNS SETOF text LANGUAGE plpgsql AS $$
 DECLARE
 	l text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
 		IF l ~ '(Custom Scan|CTE |InitPlan|Lookup Joins|Gather|Seq Scan|Nested Loop|Hash)' AND l !~ '(Hash Cond|Recheck Cond|Filter)' THEN
-			RETURN NEXT l;
+			RETURN NEXT regexp_replace(l, 'InitPlan [a-z_]*[0-9]+', 'InitPlan');
 		END IF;
 	END LOOP;
 END $$;
