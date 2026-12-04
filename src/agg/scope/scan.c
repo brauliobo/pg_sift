@@ -513,28 +513,53 @@ decrement_weights(SiftBatchSel *active, uint32 *weight, uint16 n_raw)
 		}
 }
 
-void
-sift_agg_scope_fold(const SiftScopeWeights *w, const SiftVec *member, SiftAggGroup *group, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *const *args)
+/* The weight of each row of bs in weight[], the rows of a member in *active; the largest weight */
+static uint32
+weigh_rows(const SiftScopeWeights *w, const SiftVec *member, const SiftBatchSel *bs, uint32 *weight, SiftBatchSel *active)
 {
-	uint32		weight[SIFT_VEC_LEN] = {0};
-	SiftBatchSel active = {.n_raw = bs->n_raw};
 	uint32		max_weight = 0;
-	const int	naggs = group->spec->naggs;
-	bool		need_extra = false;
-	bool		can_scale;
 
+	*active = (SiftBatchSel) {.n_raw = bs->n_raw};
 	for (uint16 row = 0; row < bs->n_raw; row++)
 		if (bs->mask[row >> 6] & (UINT64CONST(1) << (row & 63)))
 		{
 			weight[row] = row_weight(w, member, row);
 			if (weight[row] != 0)
 			{
-				active.mask[row >> 6] |= UINT64CONST(1) << (row & 63);
-				active.n_active++;
-				if (weight[row] > max_weight)
-					max_weight = weight[row];
+				active->mask[row >> 6] |= UINT64CONST(1) << (row & 63);
+				active->n_active++;
+				max_weight = Max(max_weight, weight[row]);
 			}
 		}
+	return max_weight;
+}
+
+/* Hands each row of a member to emit as many times as its weight: the target is a participant of a parallel run, whose aggregates repeat (COUNT, SUM, AVG, MIN, MAX) */
+void
+sift_agg_scope_emit(const SiftScopeWeights *w, const SiftVec *member, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *const *args, SiftAggBatchFn emit, void *arg)
+{
+	uint32		weight[SIFT_VEC_LEN] = {0};
+	SiftBatchSel active;
+
+	weigh_rows(w, member, bs, weight, &active);
+	while (active.n_active != 0)
+	{
+		active.all_active = active.n_active == active.n_raw;
+		emit(arg, &active, keys, args);
+		decrement_weights(&active, weight, bs->n_raw);
+	}
+}
+
+void
+sift_agg_scope_fold(const SiftScopeWeights *w, const SiftVec *member, SiftAggGroup *group, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *const *args)
+{
+	uint32		weight[SIFT_VEC_LEN] = {0};
+	SiftBatchSel active;
+	const uint32 max_weight = weigh_rows(w, member, bs, weight, &active);
+	const int	naggs = group->spec->naggs;
+	bool		need_extra = false;
+	bool		can_scale;
+
 	if (active.n_active == 0)
 		return;
 	/* Fold every active row once: creates groups, runs idempotent aggs (MIN/MAX/DISTINCT) and the 1st copy of linear aggs. */
@@ -647,8 +672,7 @@ source_parallel_body(const ScopeScanState *st, const ScopeScanSource *source, Co
 {
 	double		div;
 
-	if (st->par_workers <= 0 || source->spec->is_table || use_hash_filter(source) ||
-		weight_capacity(source) != 0 || source->nrt != 0 || !sift_parallel_scan)
+	if (st->par_workers <= 0 || source->spec->is_table || source->nrt != 0 || !sift_parallel_scan)
 		return body;
 	div = (double) st->par_workers;
 	if (parallel_leader_participation)
@@ -756,21 +780,18 @@ scan_members(ScopeScanState *st, ScopeScanSource *source, EState *estate)
 		return;
 	}
 	/* Large member sets stream via the hash filter without materializing a huge PG ArrayType */
-	if (use_hash_filter(source))
-	{
-		source->ops->zone->scan_run(spec, st->group, source->heap, source->rel, source->keys, source->nkeys, estate->es_snapshot, NULL, 0, source->router, &st->stats, NULL, NULL, NULL);
-		return;
-	}
-	ArrayType  *members = construct_array(m->member, m->n, att->atttypid, att->attlen, att->attbyval, att->attalign);
-	SiftAggScanSrc src = {.spec = spec,.heap = source->heap,.index = source->rel,.router = source->router,.keys = source->keys,.nkeys = source->nkeys + 1,.nrt = source->nrt,.ops = source->ops};
+	ArrayType  *members = use_hash_filter(source) ? NULL : construct_array(m->member, m->n, att->atttypid, att->attlen, att->attbyval, att->attalign);
+	SiftAggScanSrc src = {.spec = spec,.heap = source->heap,.index = source->rel,.router = source->router,.keys = source->keys,.nkeys = source->nkeys + (members != NULL),.nrt = source->nrt,
+	.ops = source->ops};
 
-	sift_agg_scope_member_key(&src.keys[source->nkeys], source->spec->member_col, members);
+	if (members != NULL)
+		sift_agg_scope_member_key(&src.keys[source->nkeys], source->spec->member_col, members);
 	if (unnest)
 	{
 		source->ops->jsonb->unnest_run(spec, st->group, source->heap, source->rel, src.keys, src.nkeys, estate->es_snapshot, source->router, &st->stats, NULL);
 		return;
 	}
-	if (st->parallel_safe && spec->scope_weights == NULL)
+	if (st->parallel_safe)
 		st->workers = sift_agg_par_run(&src, st->group, members, source->spec->member_col, estate->es_snapshot, &st->stats);
 	if (st->workers == 0)
 		source->ops->zone->scan_run(spec, st->group, source->heap, source->rel, src.keys, src.nkeys, estate->es_snapshot, NULL, 0, source->router, &st->stats, NULL, NULL, NULL);

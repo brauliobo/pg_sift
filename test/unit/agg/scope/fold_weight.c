@@ -358,6 +358,66 @@ test_fallback_frozen_and_stddev(void)
 	pgshim_reset();
 }
 
+static SiftAggGroup *emit_group;
+static uint64 emit_calls;
+
+static void
+emit_to_group(void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec)
+{
+	SIFT_CHECK(arg == &emit_calls);
+	emit_calls++;
+	sift_agg_group_update(emit_group, bs, keyvec, argvec);
+}
+
+/* The emit of a parallel participant: each row of a member as many times as its weight, the rows of no member never; equal to the fold */
+static void
+test_emit_repeats_weighted_rows(void)
+{
+	SiftScopeMemberWeight entries[16] = {0};
+	SiftScopeWeights w = {.col = {.attno = 1,.typid = INT8OID},.entries = entries,.mask = 15,.byval = true};
+	int64		mem_data[4] = {1, 2, 3, 99};
+	int64		val_data[4] = {10, -4, 7, 1000};
+	SiftVec		v_mem = {.type = SVEC_I64,.all_valid = true,.data = mem_data};
+	SiftVec		v_val = {.type = SVEC_I64,.all_valid = true,.data = val_data};
+	SiftAggCall aggs[5] = {
+		{.kind = SAGG_COUNT_STAR},
+		{.kind = SAGG_SUM,.arg = {.typid = INT8OID}},
+		{.kind = SAGG_AVG,.arg = {.typid = INT8OID}},
+		{.kind = SAGG_MIN,.arg = {.typid = INT8OID}},
+		{.kind = SAGG_MAX,.arg = {.typid = INT8OID}},
+	};
+	SiftVec	   *args[5] = {NULL, &v_val, &v_val, &v_val, &v_val};
+	SiftAggSpec spec = {.naggs = 5,.agg = aggs};
+	SiftAggGroup group = {.spec = &spec};
+	SiftBatchSel bs = {.n_raw = 4,.n_active = 4,.all_active = true};
+	AggAcc		folded[5];
+
+	bs.mask[0] = 0xF;
+	put_weight(&w, 1, 1);
+	put_weight(&w, 2, 3);
+	put_weight(&w, 3, 2);
+	mock_reset();
+	sift_agg_scope_fold(&w, &v_mem, &group, &bs, NULL, args);
+	memcpy(folded, mock_acc, sizeof(folded));
+	mock_reset();
+	emit_group = &group;
+	emit_calls = 0;
+	sift_agg_scope_emit(&w, &v_mem, &bs, NULL, args, emit_to_group, &emit_calls);
+	SIFT_CHECKF(emit_calls == 3, "emit: one batch per weight step, got %llu", (unsigned long long) emit_calls);
+	SIFT_CHECKF(mock_acc[0].n == 6, "emit count(*): got %lld want 6", (long long) mock_acc[0].n);
+	for (int j = 0; j < 3; j++)
+		SIFT_CHECKF(mock_acc[j].n == folded[j].n && mock_acc[j].v0 == folded[j].v0 && mock_acc[j].v1 == folded[j].v1,
+					"emit agg %d differs from the fold", j);
+	SIFT_CHECK((int64) mock_acc[3].v0 == -4 && (int64) mock_acc[4].v0 == 10 && mock_acc[3].v0 == folded[3].v0 && mock_acc[4].v0 == folded[4].v0);
+	bs.mask[0] = 0x8;
+	bs.n_active = 1;
+	bs.all_active = false;
+	emit_calls = 0;
+	sift_agg_scope_emit(&w, &v_mem, &bs, NULL, args, emit_to_group, &emit_calls);
+	SIFT_CHECKF(emit_calls == 0, "emit of no member: got %llu batches", (unsigned long long) emit_calls);
+	pgshim_reset();
+}
+
 int
 main(void)
 {
@@ -365,5 +425,6 @@ main(void)
 	test_weighted_fold_mixed_aggs();
 	test_idempotent_only_single_pass();
 	test_fallback_frozen_and_stddev();
+	test_emit_repeats_weighted_rows();
 	return sift_check_summary();
 }

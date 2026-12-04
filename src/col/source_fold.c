@@ -692,7 +692,9 @@ sift_srcfold_batch(SiftSrcFold *f, const SiftAggBatch *b)
 	if (b->raises != NULL)
 		take_raises(f, b->raises, FR_GATED, NULL);
 	bin_keys(f);
-	if (f->a.emit != NULL)
+	if (f->a.emit != NULL && f->scope_member != NULL)
+		sift_agg_scope_emit(f->a.spec->scope_weights, f->scope_member, bs, f->keyvec, f->argvec, f->a.emit, f->a.emit_arg);
+	else if (f->a.emit != NULL)
 		f->a.emit(f->a.emit_arg, bs, f->keyvec, f->argvec);
 	else if (f->pipe != NULL)
 	{

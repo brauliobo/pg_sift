@@ -185,6 +185,7 @@ TESTING_REGRESS += agg/scope/overlay_cache_need_mask
 TESTING_REGRESS += agg/scope/overlay_parity
 TESTING_REGRESS += agg/scope/pair_edit_live
 TESTING_REGRESS += agg/scope/pair_predicate
+TESTING_REGRESS += agg/scope/par_large_weights
 TESTING_REGRESS += agg/scope/param_keys
 TESTING_REGRESS += agg/scope/param_plan_f1
 TESTING_REGRESS += agg/scope/preserved

@@ -11,6 +11,7 @@
 #include "optimizer/optimizer.h"
 #include "utils/array.h"
 #include "utils/snapmgr.h"
+#include "utils/typcache.h"
 
 #include "agg/datum.h"
 #include "agg/par/pg.h"
@@ -26,12 +27,22 @@
 #define SCOPE_PAR_MEMBERS	3
 #define SCOPE_PAR_SNAPSHOT	4
 #define SCOPE_PAR_USAGE		5
+#define SCOPE_PAR_WEIGHTS	6
 
 typedef struct ScopeParInput
 {
 	AttrNumber	member_col;
 	char		spec[FLEXIBLE_ARRAY_MEMBER];
 } ScopeParInput;
+
+/* The hash table of SiftScopeWeights, read only by every participant: a varlena member is the offset of its bytes from bytes, which follow the entries */
+typedef struct ScopeParWeights
+{
+	SiftAggCol	col;
+	uint32		mask;
+	bool		byval;
+	SiftScopeMemberWeight entries[FLEXIBLE_ARRAY_MEMBER];
+} ScopeParWeights;
 
 typedef struct ScopeParUsage
 {
@@ -40,6 +51,58 @@ typedef struct ScopeParUsage
 } ScopeParUsage;
 
 PGDLLEXPORT void sift_agg_scope_worker(dsm_segment *seg, shm_toc *toc);
+
+static Size
+weights_size(const SiftScopeWeights *w)
+{
+	Size		bytes = add_size(offsetof(ScopeParWeights, entries), mul_size((Size) w->mask + 1, sizeof(SiftScopeMemberWeight)));
+
+	for (uint32 i = 0; !w->byval && i <= w->mask; i++)
+		if (w->entries[i].count != 0)
+			bytes = add_size(bytes, MAXALIGN(VARSIZE_ANY(DatumGetPointer(w->entries[i].member))));
+	return bytes;
+}
+
+static void
+weights_share(ScopeParWeights *out, const SiftScopeWeights *w)
+{
+	const Size	nentries = (Size) w->mask + 1;
+	char	   *bytes = (char *) &out->entries[nentries];
+	Size		off = 0;
+
+	*out = (ScopeParWeights) {.col = w->col,.mask = w->mask,.byval = w->byval};
+	memcpy(out->entries, w->entries, nentries * sizeof(SiftScopeMemberWeight));
+	for (Size i = 0; !w->byval && i < nentries; i++)
+		if (w->entries[i].count != 0)
+		{
+			const Pointer v = DatumGetPointer(w->entries[i].member);
+
+			memcpy(bytes + off, v, VARSIZE_ANY(v));
+			out->entries[i].member = (Datum) off;
+			off += MAXALIGN(VARSIZE_ANY(v));
+		}
+}
+
+/* The weights of the leader in a worker: by value, the entries in DSM; a varlena member is found at its offset, in a copy of the entries the hash places where the leader did */
+static SiftScopeWeights *
+weights_attach(const ScopeParWeights *in)
+{
+	const Size	nentries = (Size) in->mask + 1;
+	SiftScopeWeights *w = palloc(sizeof(SiftScopeWeights));
+
+	*w = (SiftScopeWeights) {.col = in->col,.mask = in->mask,.byval = in->byval,.entries = (SiftScopeMemberWeight *) in->entries};
+	if (in->byval)
+		return w;
+	TypeCacheEntry *type = lookup_type_cache(in->col.typid, TYPECACHE_CMP_PROC_FINFO | TYPECACHE_HASH_PROC_FINFO);
+	const char *bytes = (const char *) &in->entries[nentries];
+
+	w->cmp = &type->cmp_proc_finfo;
+	w->hash = &type->hash_proc_finfo;
+	w->entries = MemoryContextAllocExtended(CurrentMemoryContext, nentries * sizeof(SiftScopeMemberWeight), MCXT_ALLOC_HUGE);
+	for (Size i = 0; i < nentries; i++)
+		w->entries[i] = (SiftScopeMemberWeight) {in->entries[i].count != 0 ? PointerGetDatum(bytes + in->entries[i].member) : 0, in->entries[i].count};
+	return w;
+}
 
 void
 sift_agg_scope_member_key(ScanKey key, AttrNumber col, ArrayType *members)
@@ -93,17 +156,22 @@ sift_agg_scope_worker(dsm_segment *seg, shm_toc *toc)
 {
 	const ScopeParInput *input = shm_toc_lookup(toc, SCOPE_PAR_SPEC, false);
 	ScopeParUsage *usage = shm_toc_lookup(toc, SCOPE_PAR_USAGE, false);
-	ArrayType  *members = shm_toc_lookup(toc, SCOPE_PAR_MEMBERS, false);
+	ArrayType  *members = shm_toc_lookup(toc, SCOPE_PAR_MEMBERS, true);
+	const ScopeParWeights *weights = shm_toc_lookup(toc, SCOPE_PAR_WEIGHTS, true);
 	SiftAggParDsmHdr *hdr = sift_agg_par_dsm_block(shm_toc_lookup(toc, SCOPE_PAR_RUN, false));
 	Snapshot	snap = RegisterSnapshot(RestoreSnapshot(shm_toc_lookup(toc, SCOPE_PAR_SNAPSHOT, false)));
 	SiftAggSpec *spec = sift_agg_spec_unpack(stringToNode(input->spec), NULL);
+
+	if (weights != NULL)
+		spec->scope_weights = weights_attach(weights);
 	Relation	index = index_open(spec->relid, AccessShareLock);
 	Relation	heap = table_open(index->rd_index->indrelid, AccessShareLock);
 	SiftAggScanSrc src = {.spec = spec,.heap = heap,.index = index,.ops = sift_store_ops_for_oid(spec->relid, false)};
 	SiftAggParEngine eng;
 
 	sift_agg_qual_scankeys(NULL, spec->jsonqual, index, spec->indexqual, 1, &src.keys, &src.nkeys, &src.rtkeys, &src.nrt);
-	sift_agg_scope_member_key(&src.keys[src.nkeys++], input->member_col, members);
+	if (members != NULL)
+		sift_agg_scope_member_key(&src.keys[src.nkeys++], input->member_col, members);
 	sift_par_worker_attach_custom(sift_agg_par_coord(hdr), seg);
 	sift_agg_par_engine_make(&eng, spec, CurrentMemoryContext, NULL, NULL, hdr, &src, NULL, snap);
 	SiftAggParRun *r = sift_agg_par_run_new(hdr, &eng, NULL);
@@ -119,7 +187,7 @@ sift_agg_scope_worker(dsm_segment *seg, shm_toc *toc)
 }
 
 static void
-share_input(ParallelContext *pcxt, const char *spec, const ArrayType *members, AttrNumber member_col, Snapshot snap)
+share_input(ParallelContext *pcxt, const char *spec, const ArrayType *members, AttrNumber member_col, const SiftScopeWeights *weights, Snapshot snap)
 {
 	const Size	spec_len = strlen(spec) + 1;
 	ScopeParInput *input = shm_toc_allocate(pcxt->toc, offsetof(ScopeParInput, spec) + spec_len);
@@ -127,7 +195,15 @@ share_input(ParallelContext *pcxt, const char *spec, const ArrayType *members, A
 	input->member_col = member_col;
 	memcpy(input->spec, spec, spec_len);
 	shm_toc_insert(pcxt->toc, SCOPE_PAR_SPEC, input);
-	shm_toc_insert(pcxt->toc, SCOPE_PAR_MEMBERS, memcpy(shm_toc_allocate(pcxt->toc, VARSIZE(members)), members, VARSIZE(members)));
+	if (members != NULL)
+		shm_toc_insert(pcxt->toc, SCOPE_PAR_MEMBERS, memcpy(shm_toc_allocate(pcxt->toc, VARSIZE(members)), members, VARSIZE(members)));
+	if (weights != NULL)
+	{
+		ScopeParWeights *shared = shm_toc_allocate(pcxt->toc, weights_size(weights));
+
+		weights_share(shared, weights);
+		shm_toc_insert(pcxt->toc, SCOPE_PAR_WEIGHTS, shared);
+	}
 	char *snapshot = shm_toc_allocate(pcxt->toc, EstimateSnapshotSpace(snap));
 
 	SerializeSnapshot(snap, snapshot);
@@ -135,7 +211,7 @@ share_input(ParallelContext *pcxt, const char *spec, const ArrayType *members, A
 }
 
 static int
-launch(SiftAggParNode *pn, ParallelContext *pcxt, SiftAggGroup *group, const ArrayType *members, AttrNumber member_col, SiftAggScanStats *stats)
+launch(SiftAggParNode *pn, ParallelContext *pcxt, SiftAggGroup *group, const ArrayType *members, AttrNumber member_col, const SiftScopeWeights *weights, SiftAggScanStats *stats)
 {
 	const char *spec = nodeToString(sift_agg_spec_pack(pn->spec));
 	const Size	run_size = sift_agg_par_node_estimate_planned(pn, pcxt);
@@ -144,14 +220,17 @@ launch(SiftAggParNode *pn, ParallelContext *pcxt, SiftAggGroup *group, const Arr
 
 	shm_toc_estimate_chunk(&pcxt->estimator, run_size);
 	shm_toc_estimate_chunk(&pcxt->estimator, offsetof(ScopeParInput, spec) + strlen(spec) + 1);
-	shm_toc_estimate_chunk(&pcxt->estimator, VARSIZE(members));
+	if (members != NULL)
+		shm_toc_estimate_chunk(&pcxt->estimator, VARSIZE(members));
+	if (weights != NULL)
+		shm_toc_estimate_chunk(&pcxt->estimator, weights_size(weights));
 	shm_toc_estimate_chunk(&pcxt->estimator, EstimateSnapshotSpace(pn->snap));
 	shm_toc_estimate_chunk(&pcxt->estimator, usage_bytes);
-	shm_toc_estimate_keys(&pcxt->estimator, 5);
+	shm_toc_estimate_keys(&pcxt->estimator, 4 + (members != NULL) + (weights != NULL));
 	InitializeParallelDSM(pcxt);
 	if (pcxt->seg == NULL)
 		return 0;
-	share_input(pcxt, spec, members, member_col, pn->snap);
+	share_input(pcxt, spec, members, member_col, weights, pn->snap);
 	void *chunk = shm_toc_allocate(pcxt->toc, run_size);
 	ScopeParUsage *usage = shm_toc_allocate(pcxt->toc, usage_bytes);
 
@@ -211,7 +290,7 @@ sift_agg_par_run(const SiftAggScanSrc *src, SiftAggGroup *group, ArrayType *memb
 		pcxt = CreateParallelContext("pg_sift", "sift_agg_scope_worker", Min((uint64) max_workers, granules / SIFT_PAR_MIN_GRANULES_PER_W));
 		PG_TRY();
 		{
-			launched = launch(pn, pcxt, group, members, member_col, stats);
+			launched = launch(pn, pcxt, group, members, member_col, src->spec->scope_weights, stats);
 		}
 		PG_FINALLY();
 		{
