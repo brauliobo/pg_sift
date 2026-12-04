@@ -327,7 +327,7 @@ sift_host_pin_heap(void)
 #endif
 }
 
-/* The workspaces of the codec contexts of the backend thread (col/compress.c) count in the cache budget; sift_colz_thread_fini gives them back at the idle trim of the backend */
+/* The workspaces of the codec contexts of the backend thread (col/compress.c) count in the cache budget until the end of the transaction (sift_colz_cctx_release) */
 MemoryContext
 sift_host_codec_context(void)
 {

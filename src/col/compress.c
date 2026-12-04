@@ -49,7 +49,7 @@ sift_colz_bound(int alg, Size n)
 
 #ifdef SIFT_HAVE_ZSTD
 /*
- * The contexts of the thread, made once for a transaction (a backend frees them at its end, core/cachebudget.c): ZSTD_compress and ZSTD_decompress make and free one for each call,
+ * The contexts of the thread, made once for a transaction (a backend frees its compression context at the end of each, and the rest at its idle trim, core/cachebudget.c): ZSTD_compress and ZSTD_decompress make and free one for each call,
  * which a dictionary of 200,000 strings in blocks of 64 does 3,000 times. The compression context of the backend is static, in a workspace of sift_host_codec_context() that only
  * grows to what the largest frame of the transaction needs: one that zstd sizes itself frees and allocates its workspace again whenever the frames alternate between small and large, which
  * fragments the heap in proportion to the frames compressed. A thread of a pool has no memory context and keeps the one zstd sizes.
@@ -70,7 +70,7 @@ sift_colz_thread_init(void)
 }
 
 void
-sift_colz_thread_fini(void)
+sift_colz_cctx_release(void)
 {
 #ifdef SIFT_HAVE_ZSTD
 	if (zstd_pool_thread)
@@ -80,6 +80,14 @@ sift_colz_thread_fini(void)
 	zstd_cctx = NULL;
 	zstd_cctx_work = NULL;
 	zstd_cctx_size = 0;
+#endif
+}
+
+void
+sift_colz_thread_fini(void)
+{
+	sift_colz_cctx_release();
+#ifdef SIFT_HAVE_ZSTD
 	ZSTD_freeDCtx(zstd_dctx);
 	zstd_dctx = NULL;
 #endif

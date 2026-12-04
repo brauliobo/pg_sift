@@ -920,6 +920,7 @@ cache_xact_event(XactEvent event, void *arg)
 	if (event != XACT_EVENT_COMMIT && event != XACT_EVENT_ABORT && event != XACT_EVENT_PREPARE &&
 		event != XACT_EVENT_PARALLEL_COMMIT && event != XACT_EVENT_PARALLEL_ABORT)
 		return;
+	sift_colz_cctx_release();
 	used = clock_now != xact_floor;
 	xact_floor = clock_now;
 	if (used && cache_root != NULL)

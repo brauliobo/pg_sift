@@ -31,6 +31,9 @@ extern bool sift_colz_decompress(int alg, const void *src, Size clen, void *dst,
  * A thread of a pool calls init when it starts (it has no memory context) and fini before it exits; the backend thread keeps its own.
  */
 extern void sift_colz_thread_init(void);
+
+/* Frees the compression context of the calling thread: the backend gives its workspace back to the cache budget at the end of every transaction */
+extern void sift_colz_cctx_release(void);
 extern void sift_colz_thread_fini(void);
 
 #define SIFT_ZSTD_DICT_MIN_BYTES	1024u
