@@ -1,0 +1,61 @@
+Parsed test spec with 3 sessions
+
+starting permutation: s1b s2d s3v s3v s1sort s1agg s1ref s1c
+create_projection
+-----------------
+t                
+(1 row)
+
+step s1b: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM iso_rd;
+count
+-----
+ 6000
+(1 row)
+
+step s2d: DELETE FROM iso_rd WHERE id % 10 = 3;
+step s3v: VACUUM (FREEZE) iso_rd;
+step s3v: VACUUM (FREEZE) iso_rd;
+step s1sort: SELECT iso_rd_node($$SELECT id FROM iso_rd WHERE v = 3 ORDER BY v, id LIMIT 3$$) AS node; SELECT id FROM iso_rd WHERE v = 3 ORDER BY v, id LIMIT 3;
+node                                     
+-----------------------------------------
+Sift Projection Scan, Projection: rd_sort
+(1 row)
+
+id
+--
+ 3
+13
+23
+(3 rows)
+
+step s1agg: SET LOCAL sift.agg_force = on; SELECT iso_rd_node($$SELECT k, count(*), sum(v) FROM iso_rd GROUP BY k$$) AS node; SELECT k, count(*), sum(v) FROM iso_rd GROUP BY k ORDER BY k;
+node          
+--------------
+Sift Aggregate
+(1 row)
+
+k|count| sum
+-+-----+----
+0| 1500|6000
+1| 1500|7500
+2| 1500|6000
+3| 1500|7500
+(4 rows)
+
+step s1ref: SET LOCAL sift.enable_agg = off; SELECT k, count(*), sum(v) FROM iso_rd GROUP BY k ORDER BY k; SELECT id FROM iso_rd WHERE v = 3 ORDER BY v + 0, id LIMIT 3;
+k|count| sum
+-+-----+----
+0| 1500|6000
+1| 1500|7500
+2| 1500|6000
+3| 1500|7500
+(4 rows)
+
+id
+--
+ 3
+13
+23
+(3 rows)
+
+step s1c: COMMIT;

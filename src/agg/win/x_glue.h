@@ -33,6 +33,8 @@ typedef struct SiftAggWinx
 extern bool sift_agg_winx_wanted(const List *funcs);
 /* The spec of SiftWinx for the functions; false when it does not have one of them. range: RANGE, not ROWS */
 extern bool sift_agg_winx_spec(const List *funcs, bool range, SiftAggInput *in, SiftAggWinx *out);
+/* Whether no result of the functions depends on the order of the rows of a partition: rank, dense_rank and an aggregate over the RANGE frame of its peers */
+extern bool sift_agg_winx_order_free(const SiftWinxSpec *s);
 /* The programs of the FILTER clauses, out[k] for the k-th clause of the spec; their columns are added to in. false: the machine does not run one */
 extern bool sift_agg_winx_filters(MemoryContext cx, const List *funcs, Index rti, ParamListInfo params, SiftAggInput *in, SiftAggVexpr *out);
 extern Datum sift_agg_winx_datum(const SiftAggWinx *w, int f, const SiftWinxVal *v);

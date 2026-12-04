@@ -31,7 +31,7 @@ sift_proj_vis_class(const SiftProjVisIn *in)
 	if (!in->inserts_settled)
 		return SPV_UNSETTLED;
 	if (in->heap_host && in->sort_kind)
-		return SPV_SORT_INS_SETTLED;
+		return in->has_dv && !in->dv_settled ? SPV_LIVE_DV : SPV_SORT_INS_SETTLED;
 	if (in->heap_host)
 	{
 		if (!in->has_envelope)
@@ -94,6 +94,8 @@ sift_proj_serve_part(const SiftProjServeIn *in)
 		return verdict(SPS_BASE, SPW_NOT_SETTLED, in->link);
 	if (in->link->flags & SIFT_PROJLINK_HAS_WHERE_EXC)
 		return verdict(SPS_BASE, SPW_WHERE_EXC, in->link);
+	if (in->link->src_ndead > 0 && in->vis != SPV_SETTLED_DV && in->vis != SPV_SORT_INS_SETTLED)
+		return verdict(SPS_BASE, SPW_NOT_SETTLED, in->link);
 	unchanged = sift_proj_dv_unchanged(in->base, in->link);
 	clean = in->vis == SPV_CLEAN || in->vis == SPV_SETTLED_DV;
 	if (unchanged && !in->part_has_pend && clean)

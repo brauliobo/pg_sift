@@ -535,6 +535,17 @@ arm_id_attno(const TwoPlan *t)
 	return 0;
 }
 
+/* Whether the outer aggregate's inputs, output, HAVING and join to the spine may run in a parallel worker */
+static bool
+outer_parallel_safe(const TwoPlan *t, RelOptInfo *output_rel, List *having)
+{
+	PlannerInfo *root = t->root;
+
+	return root->glob->parallelModeOK && is_parallel_safe(root, (Node *) t->inputs) && is_parallel_safe(root, (Node *) having) &&
+		is_parallel_safe(root, (Node *) output_rel->reltarget->exprs) &&
+		is_parallel_safe(root, (Node *) list_make4(t->spine.cell_keys, t->spine.spine_keys, t->spine.match_quals, t->spine.post_quals));
+}
+
 /*
  * The arms as they cost, and the fold of their cells into the outer groups: a hash lookup and a fold for each key and aggregate, as PostgreSQL's grouping prices them, without
  * the Append and the grouping node above the arms. An arm gives the cells its scan estimates (add_arm), not the rows PostgreSQL guesses of its sub-select (100 a call of a function that
@@ -551,7 +562,7 @@ add_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having)
 	List	   *arms = NIL;
 	const bool	sorted = t->sorted && t->sort != NIL;
 
-	cp->path.parallel_safe = true;
+	cp->path.parallel_safe = outer_parallel_safe(t, output_rel, having);
 	for (int i = 0; i < t->narms; i++)
 	{
 		cells += t->arm[i].path->rows;

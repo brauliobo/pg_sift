@@ -836,7 +836,7 @@ sort_begin_scan(ProjSortState *st)
 	st->vet_slot = table_slot_create(st->css.ss.ss_currentRelation, NULL);
 	st->fetch = sift_table_index_fetch_begin(st->css.ss.ss_currentRelation);
 	st->host = (SiftAggProjHost) {.rel = owner_of(st),.store = st->store,.heap = st->index != NULL ? st->css.ss.ss_currentRelation : NULL,
-		.snap = st->css.ss.ps.state->es_snapshot,.keys = st->index != NULL ? s->key : NULL,.nkeys = st->index != NULL ? s->nkeys : 0,.npreds = s->nkeys};
+		.snap = st->css.ss.ps.state->es_snapshot,.keys = s->key,.nkeys = s->nkeys,.npreds = s->nkeys};
 	if (sift_agg_proj_preds_of_keys(st->store, RelationGetDescr(owner_of(st)), s->key, s->nkeys, &preds, st->cx))
 	{
 		st->host.preds = preds;
