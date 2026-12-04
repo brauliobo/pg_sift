@@ -58,8 +58,9 @@ test_sdict_oom_growth(void)
 	sdict_cur = &d;
 	sift_sdict_init(&d, CurrentMemoryContext);
 	intern_n(0, 32);
-	SIFT_CHECKF(intern_fails_at(1, "s32"), "the 33rd string fails to rehash the slots");
-	intern_n(33, 64);
+	SIFT_CHECKF(intern_fails_at(0, "s32"), "the 33rd string fails to rehash the slots");
+	SIFT_CHECKF(d.n == 32, "the failed string takes no code (%u strings)", d.n);
+	intern_n(32, 64);
 	SIFT_CHECKF(d.n == 64 && d.cap == 64, "64 strings fill the arrays (%u of %u)", d.n, d.cap);
 	SIFT_CHECKF(intern_fails_at(1, "s64"), "the 65th string fails to grow the lengths");
 	SIFT_CHECKF(d.cap == 64, "the capacity stays that of the lengths (%u)", d.cap);

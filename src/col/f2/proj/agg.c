@@ -198,6 +198,12 @@ group_for(SiftProjCube *c, const SiftCell *key)
 		c->hash = c->hash == NULL ? MemoryContextAllocHuge(c->cx, (Size) cap * sizeof(uint64)) : repalloc_huge(c->hash, (Size) cap * sizeof(uint64));
 		c->cap = cap;
 	}
+	if ((c->ngroups + 1) * 2 > c->tabcap)
+	{
+		rehash(c, c->tabcap * 2);
+		for (at = h & (c->tabcap - 1); c->tab[at] != 0; at = (at + 1) & (c->tabcap - 1))
+			;
+	}
 	g = c->g[c->ngroups] = MemoryContextAllocZero(c->groups, c->group_bytes);
 	g->key = (SiftCell *) (g + 1);
 	memcpy(g->key, key, c->spec.nkeys * sizeof(SiftCell));
@@ -205,10 +211,8 @@ group_for(SiftProjCube *c, const SiftCell *key)
 		if (!key[i].isnull && key_kind(&c->spec, c->cols, i) == SIFT_CELL_STR && key[i].s != NULL)
 			g->key[i].s = sift_str_arena_copy(&c->strs, key[i].s, key[i].slen);
 	g->st = (SiftProjMState *) TYPEALIGN(_Alignof(SiftProjMState), (uintptr_t) g + c->key_bytes);
-	c->hash[c->ngroups++] = h;
-	c->tab[at] = c->ngroups;
-	if (c->ngroups * 2 > c->tabcap)
-		rehash(c, c->tabcap * 2);
+	c->hash[c->ngroups] = h;
+	c->tab[at] = ++c->ngroups;
 	return g;
 }
 
@@ -329,10 +333,11 @@ static const StoredCols *
 stored_cols_of(SiftProjCube *c, const SiftProjSpec *src, const SiftProjLayoutCol *layout, int n)
 {
 	StoredCols *sc = &c->stored_cols;
+	StoredCols	tmp;
 
 	if (sc->src == src && sc->layout == layout && sc->nlayout == n)
 		return sc;
-	*sc = (StoredCols) {src, layout, n, find_col(layout, n, -1, SPR_ROWS)};
+	tmp = (StoredCols) {src, layout, n, find_col(layout, n, -1, SPR_ROWS)};
 	for (int m = 0; m < src->nmeas; m++)
 		switch (src->meas[m].fn)
 		{
@@ -340,18 +345,19 @@ stored_cols_of(SiftProjCube *c, const SiftProjSpec *src, const SiftProjLayoutCol
 				break;
 			case SPM_COUNT_STAR:
 			case SPM_COUNT:
-				sc->at[m][0] = find_col(layout, n, m, SPR_COUNT);
+				tmp.at[m][0] = find_col(layout, n, m, SPR_COUNT);
 				break;
 			case SPM_SUM:
 			case SPM_AVG:
-				sc->at[m][0] = find_col(layout, n, m, SPR_SUM_HI);
-				sc->at[m][1] = find_col(layout, n, m, SPR_SUM_LO);
-				sc->at[m][2] = find_col(layout, n, m, SPR_SUM_NN);
+				tmp.at[m][0] = find_col(layout, n, m, SPR_SUM_HI);
+				tmp.at[m][1] = find_col(layout, n, m, SPR_SUM_LO);
+				tmp.at[m][2] = find_col(layout, n, m, SPR_SUM_NN);
 				break;
 			default:
-				sc->at[m][0] = find_col(layout, n, m, src->meas[m].fn == SPM_MIN ? SPR_MIN : SPR_MAX);
+				tmp.at[m][0] = find_col(layout, n, m, src->meas[m].fn == SPM_MIN ? SPR_MIN : SPR_MAX);
 				break;
 		}
+	*sc = tmp;
 	return sc;
 }
 

@@ -398,7 +398,8 @@ test_proj_agg_oom_growth(void)
 	proj_cur = sift_proj_cube_new(&spec, &cols);
 	for (proj_key = 0; proj_key < 32; proj_key++)
 		run_touch(NULL);
-	SIFT_CHECKF(touch_fails_at(1), "the 33rd group fails to rehash the table of 64");
+	SIFT_CHECKF(touch_fails_at(0), "the 33rd group fails to rehash the table of 64");
+	SIFT_CHECKF(sift_proj_cube_size(proj_cur) == 32, "the failed group is not counted (%llu)", (unsigned long long) sift_proj_cube_size(proj_cur));
 	for (proj_key = 0; proj_key < 64; proj_key++)
 		run_touch(NULL);
 	SIFT_CHECKF(sift_proj_cube_size(proj_cur) == 64, "the table kept after the failure still finds every group (%llu)", (unsigned long long) sift_proj_cube_size(proj_cur));
@@ -410,7 +411,9 @@ test_proj_agg_oom_growth(void)
 		same &= sift_proj_cube_group(proj_cur, i)->key[0].i == (int64) i;
 	SIFT_CHECKF(same, "every group keeps its key");
 
+#ifndef USE_ASSERT_CHECKING
 	SIFT_CHECKF(!pgshim_try(run_absorb, layout), "a stored layout without a count of rows is an error, not a read of column -1");
+#endif
 
 	pgshim_reset();
 }

@@ -13,15 +13,18 @@
 #include "core/maint/maint.h"
 #include "core/maint/int.h"
 #include "core/errctx.h"
+#include "core/inspect.h"
 #include "core/sql/sql.h"
 
 Datum
 sift_mops_sql_promote(const SiftMaintOps *ops, PG_FUNCTION_ARGS)
 {
-	Relation	index = sift_mops_open_maintain(ops, PG_GETARG_OID(0));
+	Relation	index;
 	SiftErrCtx	ctx;
 	int			n;
 
+	sift_require_writable("sift.promote()");
+	index = sift_mops_open_maintain(ops, PG_GETARG_OID(0));
 	sift_maint_lock(index, true);
 	sift_errctx_push(&ctx, RelationGetRelid(index));
 	n = promote_locked(ops, index, true, true);
@@ -35,12 +38,14 @@ sift_mops_sql_promote(const SiftMaintOps *ops, PG_FUNCTION_ARGS)
 Datum
 sift_mops_sql_merge(const SiftMaintOps *ops, PG_FUNCTION_ARGS)
 {
-	Relation	index = sift_mops_open_maintain(ops, PG_GETARG_OID(0));
+	Relation	index;
 	bool		force = PG_NARGS() > 1 && PG_GETARG_BOOL(1);
 	SiftErrCtx	ctx;
 	uint64		busy = 0;
 	int			n = 0;
 
+	sift_require_writable("sift.merge()");
+	index = sift_mops_open_maintain(ops, PG_GETARG_OID(0));
 	sift_maint_lock(index, true);
 	sift_errctx_push(&ctx, RelationGetRelid(index));
 	promote_locked(ops, index, force && ops->force_seals, true);

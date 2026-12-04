@@ -148,10 +148,12 @@ typedef struct RowVals
 static bool
 rows_within(const SiftGranuleView *v, int col, const uint32 *r, uint32 n)
 {
-	const uint32 clen = n > 0 ? (uint32) sift_granule_chunk_len(v, col) : 0;
+	const int	clen = n > 0 ? sift_granule_chunk_len(v, col) : 0;
 
+	if (clen < 0)
+		return false;
 	for (uint32 i = 0; i < n; i++)
-		if (r[i] >= clen)
+		if (r[i] >= (uint32) clen)
 			return false;
 	return true;
 }
@@ -834,7 +836,8 @@ sift_preagg_v2_subtract(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, cons
 	}
 	if (!read_rows(cd, v, rows, nrows, erows, nerows, edim, emeas, edist, reads, &rv))
 		return false;
-	memcpy(work, gran->cells, (uint64) gran->ncells * size);
+	if (gran->ncells > 0)
+		memcpy(work, gran->cells, (uint64) gran->ncells * size);
 	if (!index_cells(cd, work, gran->ncells, &rv, &ix))
 		return false;
 	for (int i = 0, e_i = 0; i < nrows; i++)
@@ -885,7 +888,8 @@ sift_preagg_v2_subtract(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, cons
 	}
 	if (dw != NULL)
 		flush_dist_work(cd, gran, work, dw);
-	memcpy(gran->cells, work, (uint64) gran->ncells * size);
+	if (gran->ncells > 0)
+		memcpy(gran->cells, work, (uint64) gran->ncells * size);
 	return true;
 }
 
@@ -913,7 +917,8 @@ sift_preagg_v2_repatch(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, const
 	if (!read_rows(cd, v, rows, nrows, NULL, 0, (bool[SIFT_PREAGG_MAX_DIMS]) {0}, (bool[SIFT_PREAGG_MAX_MEAS]) {0},
 				   (bool[SIFT_PREAGG_MAX_DIST]) {0}, &(SiftPreaggReads) {.meas = UINT32_C(1) << m}, &rv))
 		return false;
-	memcpy(work, gran->cells, (uint64) gran->ncells * size);
+	if (gran->ncells > 0)
+		memcpy(work, gran->cells, (uint64) gran->ncells * size);
 	if (!index_cells(cd, work, gran->ncells, &rv, &ix))
 		return false;
 	for (int i = 0; i < nrows; i++)
@@ -933,6 +938,7 @@ sift_preagg_v2_repatch(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, const
 		if (!isnull[i] && cd->bin_meas == m + 1)
 			((SiftPreaggBins *) sift_pag_bins(cd, grp))->n[sift_pag_bin_i64(cd->bin_cut, values[i])]++;
 	}
-	memcpy(gran->cells, work, (uint64) gran->ncells * size);
+	if (gran->ncells > 0)
+		memcpy(gran->cells, work, (uint64) gran->ncells * size);
 	return true;
 }

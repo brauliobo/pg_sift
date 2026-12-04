@@ -25,6 +25,7 @@
 #include "col/api/predicate.h"
 #include "col/scope/scope.h"
 #include "col/keystore/keystore.h"
+#include "core/damage.h"
 #include "core/memtrack.h"
 
 #ifdef SIFT_TESTING
@@ -185,13 +186,16 @@ store_close(const SiftKeyMap *m, SiftKeyStore *vs)
 void
 sift_keymap_hold(SiftKeyMap *m)
 {
-	if (OidIsValid(m->store) && m->holds++ == 0)
+	if (!OidIsValid(m->store))
+		return;
+	if (m->holds == 0)
 	{
 		MemoryContext old = MemoryContextSwitchTo(m->cx);
 
 		m->held = store_open(m);
 		MemoryContextSwitchTo(old);
 	}
+	m->holds++;
 }
 
 void
@@ -381,8 +385,11 @@ sift_keymap_datum(SiftKeyMap *m, int64 code)
 
 	if (m->typid == UUIDOID)
 	{
-		pg_uuid_t  *u = palloc(UUID_LEN);
+		pg_uuid_t  *u;
 
+		if (len != UUID_LEN)
+			SIFT_DAMAGE_OTHER_DATA(errmsg("the scope key store of a uuid column holds code %lld of %u bytes", (long long) code, len));
+		u = palloc(UUID_LEN);
 		memcpy(u->data, s, UUID_LEN);
 		d = UUIDPGetDatum(u);
 	}

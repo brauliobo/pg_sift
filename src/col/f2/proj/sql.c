@@ -274,7 +274,8 @@ open_for_change(Oid relid, const char *fn)
 static void
 spec_too_long(const char *name)
 {
-	ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("the spec of projection \"%s\" is longer than %d bytes once written out", name, SIFT_PROJ_SPEC_MAX - 1)));
+	ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("the spec of projection \"%s\" is longer than %d bytes once written out", name, SIFT_PROJ_SPEC_MAX - 1),
+					errhint("Name fewer or shorter columns in the projection.")));
 }
 
 /* The relation of a projection listing, locked when the caller may read its table and it is a relation that has projections: a stale or foreign OID is not listed */

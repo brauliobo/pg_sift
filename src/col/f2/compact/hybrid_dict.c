@@ -40,7 +40,7 @@ str_ref_cmp(const void *a, const void *b)
 {
 	const HybStrRef *x = a,
 			   *y = b;
-	int			c = memcmp(x->p, y->p, Min(x->len, y->len));
+	int			c = Min(x->len, y->len) > 0 ? memcmp(x->p, y->p, Min(x->len, y->len)) : 0;
 
 	return c != 0 ? c : (x->len > y->len) - (x->len < y->len);
 }
@@ -163,7 +163,7 @@ build_dict_for_col(SiftHybridCtx *hx, int c, const SiftHybEpochs *he, uint64 est
 			if (j == nd || str_ref_cmp(&all[j], &key) != 0)
 				SIFT_SEG_CORRUPT(hx->rel, hx->in[p].part->hdr.part_gen, "The strings of a dictionary are not in ascending order.");
 			map[i] = j;
-			if (j != i)
+			if (j++ != i)
 				ident = false;
 		}
 		dp->code_map[p * dp->ncols + c] = map;
@@ -184,6 +184,7 @@ sift_hybrid_union_code(const SiftHybridCtx *hx, int p, int c, uint64 code)
 	const SiftHybridDictPlan *dp = &hx->dp;
 	int			k = p * hx->spec->ncols + c;
 
+	SIFT_INVARIANT(c >= 0 && c < hx->spec->ncols, "column %d of a hybrid compaction is past its %d columns", c, hx->spec->ncols);
 	if (code >= dp->map_n[k])
 		SIFT_SEG_CORRUPT(hx->rel, hx->in[p].part->hdr.part_gen, "A dictionary code %llu is past the %u strings of its dictionary.", (unsigned long long) code, dp->map_n[k]);
 	return dp->code_map[k][code];

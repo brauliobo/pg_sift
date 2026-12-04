@@ -42,6 +42,9 @@ src/table/f2/row/pack.c	-
 src/col/f2/locate.c	-
 src/core/f2/vm_xlog.c	-
 src/table/f2/col_delta/xlog.c	-
+src/table/wal.c	-
+src/col/f2/proj/spec_util.c	-
+src/col/scope/keys.c	-
 src/col/f2/vac_sparse.c	src/col/f2/write.c
 src/col/f2/col_delta/idx.c	src/col/f2/scan/fetch.c src/col/f2/track.c
 src/col/f2/cube/access.h	src/col/f2/agg/scope/run.c src/col/f2/scope/refresh.c src/col/f2/store/ops_scope.c

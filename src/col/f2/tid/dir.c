@@ -71,7 +71,7 @@ dir_build(Relation rel, SiftF2PartPin *pin)
 	MemoryContextDelete(scratch);
 	pfree(tids);
 	sort_entries(d->entry, d->n);
-	MemoryContextSetParent(dcx, pin->cx);
+	sift_cache_adopt_in(dcx, pin->cx);
 	sift_cache_commit();
 	return d;
 }

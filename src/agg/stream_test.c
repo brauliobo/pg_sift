@@ -19,6 +19,7 @@
 #include "agg/ht/state.h"
 #include "agg/kern/kern.h"
 #include "agg/stream_exec.h"
+#include "core/int128.h"
 #include "utils/builtins.h"
 #include "utils/jsonb.h"
 #include "utils/numeric.h"
@@ -246,7 +247,7 @@ stream_case(void)
 		{
 			SiftStreamGroup *g = &want_groups[nwant - 1];
 			SiftStreamVal *v = &g->v[0];
-			i128		sum = ((i128) v->sum.hi << 64) | v->sum.lo;
+			i128		sum = sift_i128_from_parts(v->sum.hi, v->sum.lo);
 
 			g->rows++;
 			if (!rows[i].vnull)

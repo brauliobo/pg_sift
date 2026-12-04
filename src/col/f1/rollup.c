@@ -36,6 +36,7 @@
 #include "core/maint/maint.h"
 #include "core/ops.h"
 #include "core/sql/sql.h"
+#include "core/inspect.h"
 #include "core/worker.h"
 
 #define ROLLUP_QUEUE		64		/* segments waiting */
@@ -377,10 +378,12 @@ PG_FUNCTION_INFO_V1(sift_col_rollup_refresh);
 Datum
 sift_col_rollup_refresh(PG_FUNCTION_ARGS)
 {
-	Relation	index = sift_col_open_index(PG_GETARG_OID(0), RowExclusiveLock);
+	Relation	index;
 	RollupReq	r;
 	int			n = 0;
 
+	sift_require_writable("sift.col_rollup_refresh()");
+	index = sift_col_open_index(PG_GETARG_OID(0), RowExclusiveLock);
 	sift_check_maintain(index);
 	if (RecoveryInProgress())
 		ereport(ERROR, (errcode(ERRCODE_READ_ONLY_SQL_TRANSACTION), errmsg("recovery is in progress"),
@@ -656,6 +659,7 @@ sift_col_f1_refresh(PG_FUNCTION_ARGS)
 	Datum		v[2];
 	bool		nulls[2] = {false};
 
+	sift_require_writable("sift.col_refresh()");
 	limit = PG_ARGISNULL(1) ? PG_INT32_MAX : PG_GETARG_INT32(1);
 	if (limit < 0)
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("max_segments must not be negative")));

@@ -19,6 +19,7 @@
 #include "commands/comment.h"
 #include "commands/defrem.h"
 #include "common/int.h"
+#include "lib/ilist.h"
 #include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "parser/parse_node.h"
@@ -59,16 +60,19 @@ typedef struct PendingJournal
 	Oid			index;			/* InvalidOid once the subtransaction that made it aborted */
 	SubTransactionId sub;
 	MemoryContextCallback gone; /* on the context of the command */
+	dlist_node	node;
 } PendingJournal;
 
-static List *pending = NIL;
+static dlist_head pending = DLIST_STATIC_INIT(pending);
 static bool pending_hooked = false;
 
 bool
 sift_scope_journal_pending(Oid index)
 {
-	foreach_ptr(PendingJournal, p, pending)
-		if (p->index == index)
+	dlist_iter	it;
+
+	dlist_foreach(it, &pending)
+		if (dlist_container(PendingJournal, node, it.cur)->index == index)
 			return true;
 	return false;
 }
@@ -103,29 +107,31 @@ sift_scope_journal_managed(Oid index)
 static void
 journal_gone(void *arg)
 {
-	pending = list_delete_ptr(pending, arg);
-	pfree(arg);
+	dlist_delete(&((PendingJournal *) arg)->node);
 }
 
 /* The journal is pending until the context of the command that made it goes */
 static void
 journal_pending_add(Oid index)
 {
-	MemoryContext old = MemoryContextSwitchTo(TopMemoryContext);
-	PendingJournal *p = palloc(sizeof(PendingJournal));
+	MemoryContext cx = PortalContext != NULL ? PortalContext : TopTransactionContext;
+	PendingJournal *p = MemoryContextAlloc(cx, sizeof(PendingJournal));
 
 	*p = (PendingJournal) {index, GetCurrentSubTransactionId(), {journal_gone, p, NULL}};
-	pending = lappend(pending, p);
-	MemoryContextSwitchTo(old);
-	MemoryContextRegisterResetCallback(PortalContext != NULL ? PortalContext : TopTransactionContext, &p->gone);
+	dlist_push_tail(&pending, &p->node);
+	MemoryContextRegisterResetCallback(cx, &p->gone);
 }
 
 /* A subtransaction that aborts forgets the journals it made; one that commits hands them to its parent */
 static void
 journal_subxact(SubXactEvent event, SubTransactionId sub, SubTransactionId parent, void *arg)
 {
-	foreach_ptr(PendingJournal, p, pending)
+	dlist_iter	it;
+
+	dlist_foreach(it, &pending)
 	{
+		PendingJournal *p = dlist_container(PendingJournal, node, it.cur);
+
 		if (p->sub == sub && event == SUBXACT_EVENT_ABORT_SUB)
 			p->index = InvalidOid;
 		else if (p->sub == sub && event == SUBXACT_EVENT_COMMIT_SUB)
@@ -370,10 +376,15 @@ sift_scope_journals_validate(void)
 	ErrorContextCallback cb = {.previous = error_context_stack,.callback = journal_phase_context,.arg = &phase};
 	TransactionId limit = InvalidTransactionId;
 	List	   *journals = NIL;
+	dlist_iter	it;
 
-	foreach_ptr(PendingJournal, p, pending)
+	dlist_foreach(it, &pending)
+	{
+		const PendingJournal *p = dlist_container(PendingJournal, node, it.cur);
+
 		if (OidIsValid(p->index))
 			journals = lappend_oid(journals, p->index);
+	}
 	if (journals == NIL)
 		return;
 	list_sort(journals, journal_table_cmp);
@@ -409,6 +420,6 @@ sift_scope_journals_validate(void)
 		CommandCounterIncrement();
 	}
 	list_free(journals);
-	foreach_ptr(PendingJournal, p, pending)
-		p->index = InvalidOid;
+	dlist_foreach(it, &pending)
+		dlist_container(PendingJournal, node, it.cur)->index = InvalidOid;
 }
