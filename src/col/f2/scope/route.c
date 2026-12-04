@@ -162,6 +162,7 @@ route_chunk_get(RouteScopeReader *r, uint32 number)
 	if (s->bytes == NULL)
 		s->bytes = MemoryContextAlloc(r->cx, ROUTE_CHUNK_BYTES);
 	s->number = ROUTE_CHUNK_NONE;
+	s->used = 0;
 	if (c.len == len)
 		sift_part_read_section_bytes(r->rel, r->part, r->sec, c.off, c.len, s->bytes);
 	else
@@ -354,7 +355,9 @@ route_meta_acquire(Relation rel, const SiftManifestScopeRef *ref, RouteMetaSlot 
 	sift_pin_cache_fill(&slot->slot, cx);
 	*slot = (RouteMetaSlot) {.slot = slot->slot,.locator = rel->rd_locator,.relhash = sift_f2_rel_hash(rel),.scope_ord = ref->scope_ord,
 		.meta_gen = ref->meta_gen,.header_blk = ref->header_blk,.meta = meta,.reader = reader};
+	route_bind(slot, NULL);
 	*pin = sift_pin_cache_pin(&route_pool, &slot->slot, CurrentMemoryContext);
+	route_bind(slot, rel);
 	if (!sift_cache_commit())
 		sift_pin_cache_drop(&route_pool, &slot->slot);
 	return slot;

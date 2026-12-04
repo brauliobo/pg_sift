@@ -423,6 +423,7 @@ col/f2/agg/member.c
 col/f2/agg/preagg.c
 col/f2/agg/preagg.h
 col/f2/agg/preagg_count.c
+col/f2/agg/preagg_elem.c
 col/f2/agg/preagg_internal.h
 col/f2/agg/preagg_map.c
 col/f2/agg/preagg_pred.c
@@ -1005,6 +1006,8 @@ col/track_hear.h
 col/types.c
 core/adapt_pipe.c
 core/adapt_pipe.h
+core/cache_slot.c
+core/cache_slot.h
 core/cachebudget.c
 core/cachebudget_test.c
 core/catalog.h

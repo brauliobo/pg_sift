@@ -271,7 +271,8 @@ cache_keep(SiftF2ScopeParts *p, const SiftScopePairMap *pm, bool probed, bool ex
 	sift_pin_cache_fill(&slot->slot, cx);
 	*slot = (PairsCache) {.slot = slot->slot,.index = RelationGetRelid(p->rel),.relnumber = p->rel->rd_locator.relNumber,.gen = p->pair_gen,
 		.pm = kept,.keys = keys,.nkeys = nkeys,.unknown = kept_unknown,.nunknown = nunknown};
-	(void) sift_cache_commit();
+	if (!sift_cache_commit())
+		sift_pin_cache_drop(&pairs_pool, &slot->slot);
 }
 
 static int
