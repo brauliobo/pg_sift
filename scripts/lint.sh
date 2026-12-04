@@ -45,6 +45,7 @@ CHECKS+=(
 	'testing-regress	scripts/check/lint-cache.sh testing-regress Makefile test/sql src scripts/build/testing-regress.mk scripts/build/testing-regress scripts/check/test-settings.sh scripts/check/testing-regress.sh -- scripts/check/testing-regress.sh'
 	'worker-tests	scripts/check/lint-cache.sh worker-tests test/sql scripts/check/worker-tests.sh scripts/check/worker-tests.allow -- scripts/check/worker-tests.sh --selftest && scripts/check/worker-tests.sh'
 	'host-stubs	a=$(mktemp -d) b=$(mktemp -d) && trap "rm -rf $a $b" EXIT && make -s -C sqlite B=$a $a/host/stubs.o && make -s -C mariadb OUT=$b $b/sqhost/stubs.o && echo "host/stubs.c compiles for the SQLite and MariaDB hosts"'
+	'depfile-target	scripts/check/depfile-target.sh'
 	'neutral	scripts/check/neutral.sh'
 	'pgtest-bisect		scripts/test/pgtest-bisect.sh'
 	'pgtest-auto-conf	d=$(mktemp -d) && trap "rm -rf $d" EXIT && echo "work_mem = 1GB" >$d/postgresql.auto.conf && scripts/pgtest.sh reset-auto-conf $d 2>/dev/null && [ ! -s $d/postgresql.auto.conf ]'

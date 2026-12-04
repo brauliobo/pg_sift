@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# The .d of an object names the object as make names it, else a header edit does not rebuild it and the library mixes two layouts of a struct. An object of
+# SIFT_BUILD_DIR (Makefile) and one of test/unit are compiled on a ccache miss into a directory of the checkout, under CCACHE_BASEDIR: the case where ccache writes
+# the paths it makes relative. Without ccache the compiler alone writes the .d.
+#
+#   scripts/check/depfile-target.sh
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+d=$(mktemp -d "$PWD/.depfile-target.XXXXXX") && trap 'rm -rf "$d"' EXIT
+export CCACHE_DIR=$d/cache CCACHE_BASEDIR=$PWD
+
+check() {
+	local named; named=$(sed -n '1s/:.*//p' "${1%.o}.d")
+	[[ $named == "$1" ]] && return
+	echo "depfile-target: FAIL: ${1%.o}.d names '$named', make reads '$1': name the target of the object rule with -MQ \$@" >&2
+	exit 1
+}
+
+make -s USE_PGXS=1 SIFT_BUILD_DIR="$d/lib" "$d/lib/src/core/span.o"
+check "$d/lib/src/core/span.o"
+make -s -C test/unit OUT="$d/unit" "$d/unit/plain/lib/core/span.o"
+check "$d/unit/plain/lib/core/span.o"
+echo "depfile-target: ok"
