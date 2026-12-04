@@ -1,0 +1,116 @@
+Parsed test spec with 2 sessions
+
+starting permutation: rbegin rcursor rplan wdml wvacuum rsame rfetch wmerge wrefresh wvacuum rsame rfetch wcheck rcommit wvacuum rrest rnew ragree wcheck
+step rbegin: 
+	BEGIN ISOLATION LEVEL REPEATABLE READ;
+	INSERT INTO iso_ch_seen SELECT 'first', m, iso_ch_q(m) FROM unnest(ARRAY['heap', 'agg', 'ios']) m;
+	SELECT count(DISTINCT answer) AS answers FROM iso_ch_seen;
+
+answers
+-------
+      1
+(1 row)
+
+step rcursor: 
+	SET enable_seqscan = off;
+	SET enable_bitmapscan = off;
+	SET max_parallel_workers_per_gather = 0;
+	DECLARE iso_ch_cur CURSOR WITH HOLD FOR SELECT id FROM iso_ch_f WHERE dim_a_id < 100;
+	RESET enable_seqscan;
+	RESET enable_bitmapscan;
+	RESET max_parallel_workers_per_gather;
+	INSERT INTO iso_ch_seen SELECT 'fetch', NULL, got || ':' || ids FROM iso_ch_fetch(2500);
+
+step rplan: 
+	SET enable_seqscan = off;
+	SET enable_bitmapscan = off;
+	SET max_parallel_workers_per_gather = 0;
+	EXPLAIN (COSTS OFF) SELECT id FROM iso_ch_f WHERE dim_a_id < 100;
+	RESET enable_seqscan;
+	RESET enable_bitmapscan;
+	RESET max_parallel_workers_per_gather;
+
+QUERY PLAN                                  
+--------------------------------------------
+Index Only Scan using iso_ch_f_c on iso_ch_f
+  Index Cond: (dim_a_id < 100)              
+(2 rows)
+
+step wdml: 
+	DELETE FROM iso_ch_f WHERE id % 7 = 0;
+	UPDATE iso_ch_f SET v = v + 1, dim_a_id = 1 + (dim_a_id + 50) % 200 WHERE id % 11 = 0;
+	INSERT INTO iso_ch_f SELECT g, 1 + g % 200, g % 10, md5(g::text) FROM generate_series(20001, 21000) g;
+	DELETE FROM iso_ch_p WHERE group_id = 2 AND dim_a_id % 3 = 0;
+	INSERT INTO iso_ch_p SELECT m, 2 FROM generate_series(1, 200, 5) m ON CONFLICT DO NOTHING;
+
+step wvacuum: VACUUM iso_ch_f, iso_ch_p;
+step rsame: SELECT m AS mode, iso_ch_q(m) = (SELECT answer FROM iso_ch_seen WHERE step = 'first' AND mode = m) AS as_first FROM unnest(ARRAY['heap', 'agg', 'ios']) m;
+mode|as_first
+----+--------
+heap|t       
+agg |t       
+ios |t       
+(3 rows)
+
+step rfetch: INSERT INTO iso_ch_seen SELECT 'fetch', NULL, got || ':' || ids FROM iso_ch_fetch(2500);
+step wmerge: SELECT sift.merge('iso_ch_f_c', true) >= 0 AS merged;
+merged
+------
+t     
+(1 row)
+
+step wrefresh: SELECT remaining FROM sift.col_refresh('iso_ch_f_c');
+remaining
+---------
+        0
+(1 row)
+
+step wvacuum: VACUUM iso_ch_f, iso_ch_p;
+step rsame: SELECT m AS mode, iso_ch_q(m) = (SELECT answer FROM iso_ch_seen WHERE step = 'first' AND mode = m) AS as_first FROM unnest(ARRAY['heap', 'agg', 'ios']) m;
+mode|as_first
+----+--------
+heap|t       
+agg |t       
+ios |t       
+(3 rows)
+
+step rfetch: INSERT INTO iso_ch_seen SELECT 'fetch', NULL, got || ':' || ids FROM iso_ch_fetch(2500);
+step wcheck: SELECT count(*) AS problems FROM sift.check('iso_ch_f_c', true);
+problems
+--------
+       0
+(1 row)
+
+step rcommit: COMMIT;
+step wvacuum: VACUUM iso_ch_f, iso_ch_p;
+step rrest: 
+	INSERT INTO iso_ch_seen SELECT 'fetch', NULL, got || ':' || ids FROM iso_ch_fetch(1000000);
+	CLOSE iso_ch_cur;
+	SELECT sum(split_part(answer, ':', 1)::int) || ':' || sum(split_part(answer, ':', 2)::bigint) = (SELECT split_part(answer, '|', 2) FROM iso_ch_seen WHERE step = 'first' AND mode = 'heap')
+		AS cursor_as_snapshot FROM iso_ch_seen WHERE step = 'fetch';
+
+cursor_as_snapshot
+------------------
+t                 
+(1 row)
+
+step rnew: SELECT m AS mode, iso_ch_q(m) = (SELECT answer FROM iso_ch_seen WHERE step = 'first' AND mode = m) AS as_first FROM unnest(ARRAY['heap', 'agg', 'ios']) m;
+mode|as_first
+----+--------
+heap|f       
+agg |f       
+ios |f       
+(3 rows)
+
+step ragree: SELECT count(DISTINCT iso_ch_q(m)) AS answers FROM unnest(ARRAY['heap', 'agg', 'ios']) m;
+answers
+-------
+      1
+(1 row)
+
+step wcheck: SELECT count(*) AS problems FROM sift.check('iso_ch_f_c', true);
+problems
+--------
+       0
+(1 row)
+

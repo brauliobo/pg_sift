@@ -1,0 +1,161 @@
+Parsed test spec with 4 sessions
+
+starting permutation: rrbegin srbegin wbegin wover wsp wrb wprep mpending rrread srread mcommit mvacuum rrread srread mread maddr rrend srend mvacuum mread mcheck
+busy
+----
+f   
+(1 row)
+
+step rrbegin: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) AS n, sum(b) AS sb FROM iso_sxo;
+   n|sb
+----+--
+4000| 0
+(1 row)
+
+step srbegin: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT count(*) AS n, sum(b) AS sb FROM iso_sxo;
+   n|sb
+----+--
+4000| 0
+(1 row)
+
+step wbegin: BEGIN; SELECT iso_sxo_nest(70) AS levels;
+levels
+------
+    70
+(1 row)
+
+step wover: SELECT s.subxact_overflowed AS overflowed FROM pg_stat_get_backend_idset() i, pg_stat_get_backend_subxact(i) s WHERE pg_stat_get_backend_pid(i) = pg_backend_pid();
+overflowed
+----------
+t         
+(1 row)
+
+step wsp: SAVEPOINT x; UPDATE iso_sxo SET b = b + 100 WHERE id BETWEEN 1001 AND 1100;
+step wrb: ROLLBACK TO x;
+step wprep: PREPARE TRANSACTION 'iso_sxo_2pc';
+step mpending: SELECT count(*) AS prepared FROM pg_prepared_xacts WHERE gid = 'iso_sxo_2pc';
+prepared
+--------
+       1
+(1 row)
+
+step rrread: SELECT count(*) AS n, sum(b) AS sb, sum(b) FILTER (WHERE id % 10 = 0) AS s10 FROM iso_sxo;
+   n|sb|s10
+----+--+---
+4000| 0|  0
+(1 row)
+
+step srread: SELECT id, b FROM iso_sxo WHERE id IN (10, 350, 700, 1050) ORDER BY id;
+  id|b
+----+-
+  10|0
+ 350|0
+ 700|0
+1050|0
+(4 rows)
+
+step mcommit: COMMIT PREPARED 'iso_sxo_2pc';
+step mvacuum: VACUUM iso_sxo;
+step rrread: SELECT count(*) AS n, sum(b) AS sb, sum(b) FILTER (WHERE id % 10 = 0) AS s10 FROM iso_sxo;
+   n|sb|s10
+----+--+---
+4000| 0|  0
+(1 row)
+
+step srread: SELECT id, b FROM iso_sxo WHERE id IN (10, 350, 700, 1050) ORDER BY id;
+  id|b
+----+-
+  10|0
+ 350|0
+ 700|0
+1050|0
+(4 rows)
+
+step mread: SELECT count(*) AS n, sum(b) AS sb, count(*) FILTER (WHERE b = 1) AS ones, count(*) FILTER (WHERE b >= 100) AS rolled_back FROM iso_sxo;
+   n|sb|ones|rolled_back
+----+--+----+-----------
+4000|70|  70|          0
+(1 row)
+
+step maddr: SELECT count(*) AS moved FROM iso_sxo t JOIN iso_sxo_addr o USING (id) WHERE t.ctid::text <> o.addr;
+moved
+-----
+    0
+(1 row)
+
+step rrend: COMMIT;
+step srend: COMMIT;
+step mvacuum: VACUUM iso_sxo;
+step mread: SELECT count(*) AS n, sum(b) AS sb, count(*) FILTER (WHERE b = 1) AS ones, count(*) FILTER (WHERE b >= 100) AS rolled_back FROM iso_sxo;
+   n|sb|ones|rolled_back
+----+--+----+-----------
+4000|70|  70|          0
+(1 row)
+
+step mcheck: SELECT count(*) AS problems FROM sift.check('iso_sxo'::regclass, true);
+problems
+--------
+       0
+(1 row)
+
+
+starting permutation: rrbegin wbegin wsp wrb wprep mvacuum rrread mrollback mpending rrread rrend mread maddr mcheck
+busy
+----
+f   
+(1 row)
+
+step rrbegin: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) AS n, sum(b) AS sb FROM iso_sxo;
+   n|sb
+----+--
+4000| 0
+(1 row)
+
+step wbegin: BEGIN; SELECT iso_sxo_nest(70) AS levels;
+levels
+------
+    70
+(1 row)
+
+step wsp: SAVEPOINT x; UPDATE iso_sxo SET b = b + 100 WHERE id BETWEEN 1001 AND 1100;
+step wrb: ROLLBACK TO x;
+step wprep: PREPARE TRANSACTION 'iso_sxo_2pc';
+step mvacuum: VACUUM iso_sxo;
+step rrread: SELECT count(*) AS n, sum(b) AS sb, sum(b) FILTER (WHERE id % 10 = 0) AS s10 FROM iso_sxo;
+   n|sb|s10
+----+--+---
+4000| 0|  0
+(1 row)
+
+step mrollback: ROLLBACK PREPARED 'iso_sxo_2pc';
+step mpending: SELECT count(*) AS prepared FROM pg_prepared_xacts WHERE gid = 'iso_sxo_2pc';
+prepared
+--------
+       0
+(1 row)
+
+step rrread: SELECT count(*) AS n, sum(b) AS sb, sum(b) FILTER (WHERE id % 10 = 0) AS s10 FROM iso_sxo;
+   n|sb|s10
+----+--+---
+4000| 0|  0
+(1 row)
+
+step rrend: COMMIT;
+step mread: SELECT count(*) AS n, sum(b) AS sb, count(*) FILTER (WHERE b = 1) AS ones, count(*) FILTER (WHERE b >= 100) AS rolled_back FROM iso_sxo;
+   n|sb|ones|rolled_back
+----+--+----+-----------
+4000| 0|   0|          0
+(1 row)
+
+step maddr: SELECT count(*) AS moved FROM iso_sxo t JOIN iso_sxo_addr o USING (id) WHERE t.ctid::text <> o.addr;
+moved
+-----
+    0
+(1 row)
+
+step mcheck: SELECT count(*) AS problems FROM sift.check('iso_sxo'::regclass, true);
+problems
+--------
+       0
+(1 row)
+
