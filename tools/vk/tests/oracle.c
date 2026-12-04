@@ -8,7 +8,7 @@
 
 #include "common.h"
 
-static const double P10[19] = {1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18};
+static const double P10[23] = {1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22};
 static const int64_t P10I[19] = {1LL, 10LL, 100LL, 1000LL, 10000LL, 100000LL, 1000000LL, 10000000LL, 100000000LL, 1000000000LL, 10000000000LL,
 	100000000000LL, 1000000000000LL, 10000000000000LL, 100000000000000LL, 1000000000000000LL, 10000000000000000LL, 100000000000000000LL,
 	1000000000000000000LL};
@@ -120,7 +120,7 @@ floordiv(int64_t a, int64_t b)
 }
 
 static void
-op_time(VM *m, uint32_t op, uint32_t ty, uint32_t dst, uint32_t a, int32_t aux)
+op_time(VM *m, uint32_t op, uint32_t ty, uint32_t dst, uint32_t a, int32_t aux, uint32_t i, bool live)
 {
 	bool		date = ty == SIFT_VK_T_I32,
 				inf = date ? m->R[a] == INT32_MAX || m->R[a] == INT32_MIN : m->R[a] == INT64_MAX || m->R[a] == INT64_MIN,
@@ -134,13 +134,18 @@ op_time(VM *m, uint32_t op, uint32_t ty, uint32_t dst, uint32_t a, int32_t aux)
 	gmtime_r(&t, &tm);
 	if (op == SIFT_VK_OP_DATE_TRUNC)
 	{
+		bool		far = date && (x < -2451545 || x >= 106751983);
 		int64_t		r;
 
-		if (aux <= 3)
+		if (ok && live && far)
+			err(m, SIFT_VK_PE_DATE, i);
+		if (far)
+			r = 0;
+		else if (aux <= 3)
 		{
 			int64_t		per = aux == 0 ? 1000000LL : aux == 1 ? 60000000LL : aux == 2 ? 3600000000LL : 86400000000LL;
 
-			r = floordiv(x, per) * per;
+			r = floordiv(date ? x * 86400000000LL : x, per) * per;
 		}
 		else
 		{
@@ -165,6 +170,8 @@ op_time(VM *m, uint32_t op, uint32_t ty, uint32_t dst, uint32_t a, int32_t aux)
 			s = timegm(&u);
 			r = ((int64_t) s - 946684800) * 1000000LL;
 		}
+		if (ok && live && !inf && !far && r < -211813488000000000LL)
+			err(m, SIFT_VK_PE_TIME, i);
 		rset(m, dst, inf ? sign_inf : r, ok);
 	}
 	else
@@ -263,7 +270,7 @@ vm_op(VM *m, const SiftVkJob *job, const TGran *g, uint32_t row, uint32_t i)
 								q = dbl(y),
 								z = 0;
 
-					if (op == SIFT_VK_OP_DIV && q == 0)
+					if (op == SIFT_VK_OP_DIV && q == 0 && !isnan(p))
 					{
 						if (check)
 							err(m, SIFT_VK_PE_DIV0, i);
@@ -404,7 +411,7 @@ vm_op(VM *m, const SiftVkJob *job, const TGran *g, uint32_t row, uint32_t i)
 			}
 		case SIFT_VK_OP_DATE_TRUNC:
 		case SIFT_VK_OP_EXTRACT:
-			op_time(m, op, ty, dst, a, aux);
+			op_time(m, op, ty, dst, a, aux, i, live);
 			break;
 		case SIFT_VK_OP_MASK_BLEND:
 			if (mt(m, c))

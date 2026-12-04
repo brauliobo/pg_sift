@@ -42,6 +42,8 @@ bool row_dead(uint gi, uint row)
 #define VE_FLOAT_UNF	5u	/* value out of range: underflow */
 #define VE_UNSUP	6u		/* an operation the machine does not run */
 #define VE_RANGE	7u		/* a key outside the range of the dense table */
+#define VE_TIME		8u		/* timestamp out of range */
+#define VE_DATE		9u		/* date out of range for timestamp */
 
 void report_error(uint row, uint code, uint op)
 {
