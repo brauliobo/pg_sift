@@ -512,8 +512,8 @@ arith_walk(Arith *a, const Expr *e)
 
 		a->has_const = true;
 		memcpy(&a->d->aux, &v, sizeof(v));
-		a->max_depth = Max(a->max_depth, ++a->depth);
-		return arith_token(a, SIFT_ARITH_CONST);
+		a->depth++;
+		return arith_token(a, SIFT_ARITH_CONST) && (a->max_depth = Max(a->max_depth, a->depth)) > 0;
 	}
 	return exprType((const Node *) e) == FLOAT8OID && arith_col(a, e);
 }
@@ -598,7 +598,7 @@ case_of(const SiftAggResolver *rs, const CaseExpr *c, SiftAggDerive *d)
 		if (k->constisnull || fn == NULL || strlen(fn) < 4 || strcmp(fn + strlen(fn) - 2, "eq") != 0 || strncmp(fn, "int", 3) != 0 ||
 			!rs->column(rs->ctx, linitial(op->args), false, &d->cond[d->ncond]) || sift_agg_class(d->cond[d->ncond].typid) != SAGG_C_I32)
 			return false;
-		d->cval[d->ncond++] = k->consttype == INT2OID ? DatumGetInt16(k->constvalue) : k->consttype == INT4OID ? DatumGetInt32(k->constvalue) : DatumGetInt64(k->constvalue);
+		d->cval[d->ncond++] = getBaseType(k->consttype) == INT2OID ? DatumGetInt16(k->constvalue) : getBaseType(k->consttype) == INT4OID ? DatumGetInt32(k->constvalue) : DatumGetInt64(k->constvalue);
 	}
 	return d->ncond > 0;
 }

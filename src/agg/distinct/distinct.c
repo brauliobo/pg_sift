@@ -336,7 +336,11 @@ dist_groups_spread(const SiftDistinct *d)
 
 	for (Size i = 0; i < d->cap; i++)
 		if (d->tab[i].key != NULL)
-			fullest = Max(fullest, ++keys[dist_group_part(d, d->tab[i].key)]);
+		{
+			const uint64 n = ++keys[dist_group_part(d, d->tab[i].key)];
+
+			fullest = Max(fullest, n);
+		}
 	return fullest * nparts < 2 * d->nent;
 }
 

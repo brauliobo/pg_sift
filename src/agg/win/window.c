@@ -875,7 +875,6 @@ window_create_state(CustomScan *cscan)
 
 	st->css.methods = &window_exec_methods;
 	st->css.slotOps = &TTSOpsVirtual;
-	st->css.slotOps = &TTSOpsMinimalTuple;
 	return (Node *) st;
 }
 

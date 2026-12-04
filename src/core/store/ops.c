@@ -5,6 +5,7 @@
 #include "postgres.h"
 
 #include "core/catalog.h"
+#include "core/sift.h"
 #include "core/store/ops.h"
 
 static const SiftStoreOps *registered_ops[SIFT_STORE_OPS_MAX];
@@ -72,6 +73,26 @@ sift_store_ops_for_oid(Oid relid, bool is_table)
 		if (registered_ops[i]->owns_rel(relid, is_table))
 			return registered_ops[i];
 	return NULL;
+}
+
+const SiftStoreOps *
+sift_store_ops_require(Oid relid, bool is_table)
+{
+	const SiftStoreOps *ops = sift_store_ops_for_oid(relid, is_table);
+
+	if (ops == NULL)
+		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+						errmsg("relation %s is no longer stored by a format of pg_sift", sift_rel_label(relid)),
+						errhint("Run the statement again: its plan was made before the access method of the relation changed.")));
+	return ops;
+}
+
+const SiftOrderOps *
+sift_store_order_ops(Oid relid, bool is_table)
+{
+	const SiftStoreOps *ops = sift_store_ops_for_oid(relid, is_table);
+
+	return ops != NULL ? ops->order : NULL;
 }
 
 bool

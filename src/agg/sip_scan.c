@@ -438,9 +438,9 @@ typedef struct SipParDSM
 	uint32		nrefs;
 	uint32		ref_bytes;
 	uint32		nstaged;
-	uint32		sip_off;
-	uint32		refs_off;
-	uint32		staged_off;
+	Size		sip_off;
+	Size		refs_off;
+	Size		staged_off;
 	uint64		next_unit;
 	uint64		granules_probed;
 	uint64		granules_pruned;
@@ -703,6 +703,7 @@ sip_rescan(CustomScanState *node)
 
 	st->stats_flushed = false;
 	sip_release(st);
+	ExecScanReScan(&node->ss);
 }
 
 static Size
@@ -758,9 +759,9 @@ sip_par_initialize(CustomScanState *node, ParallelContext *pcxt, void *coordinat
 	dsm->nrefs = st->par_plan.nrefs;
 	dsm->ref_bytes = st->par_plan.ref_bytes;
 	dsm->nstaged = st->par_plan.nstaged;
-	dsm->sip_off = (uint32) st->dsm_sip_off;
-	dsm->refs_off = (uint32) st->dsm_refs_off;
-	dsm->staged_off = (uint32) st->dsm_staged_off;
+	dsm->sip_off = st->dsm_sip_off;
+	dsm->refs_off = st->dsm_refs_off;
+	dsm->staged_off = st->dsm_staged_off;
 	memcpy((char *) dsm + dsm->sip_off, st->par_sip, st->dsm_sip_sz);
 	if (dsm->nrefs > 0)
 		memcpy((char *) dsm + dsm->refs_off, st->par_plan.refs, (Size) dsm->nrefs * dsm->ref_bytes);

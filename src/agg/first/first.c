@@ -388,16 +388,12 @@ sort_next(SiftAggFirst *f, FirstPass *p, TupleTableSlot *slot)
 		if (got)
 			break;
 	}
-	slot_getallattrs(f->sget);
 	ExecClearTuple(f->held);
 	ExecClearTuple(slot);
-	memcpy(slot->tts_values, f->sget->tts_values, slot->tts_tupleDescriptor->natts * sizeof(Datum));
-	memcpy(slot->tts_isnull, f->sget->tts_isnull, slot->tts_tupleDescriptor->natts * sizeof(bool));
-	ExecStoreVirtualTuple(slot);
 	old = MemoryContextSwitchTo(p->cx);
 	if (p->last != NULL)
 		pfree(p->last);
-	p->last = ExecCopySlotMinimalTuple(slot);
+	p->last = ExecCopySlotMinimalTuple(f->sget);
 	MemoryContextSwitchTo(old);
 	ExecStoreMinimalTuple(p->last, slot, false);
 	return true;

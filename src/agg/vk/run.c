@@ -145,8 +145,11 @@ submit(SiftVk *vk, Slot *s, bool split)
 	}
 	sigs_block(&old);
 	r = split ? vk->vkQueueSubmit(vk->tq, 1, &ts, VK_NULL_HANDLE) : VK_SUCCESS;
-	if (r == VK_SUCCESS)
-		r = vk->vkQueueSubmit(vk->cq, 1, &cs, s->fence);
+	if (r == VK_SUCCESS && (r = vk->vkQueueSubmit(vk->cq, 1, &cs, s->fence)) != VK_SUCCESS && split)
+	{
+		vk->vkDeviceWaitIdle(vk->dev);
+		vk->lost = true;
+	}
 	sigs_restore(&old);
 	if (r != VK_SUCCESS)
 		return fail(vk, "vkQueueSubmit", r);
@@ -396,7 +399,7 @@ run_scan(RunCtx *rc, uint32_t g0, uint32_t g1)
 			bs = batch_build(vk, s, rc->job, &rc->plan, g, g1, b);
 		}
 		if (bs != BUILD_OK)
-			return SIFT_VK_FAIL;
+			return bs == BUILD_NEED_BYTES ? SIFT_VK_NEED_BYTES : SIFT_VK_FAIL;
 		last = b->g0 + b->ng >= g1;
 		if (!record_batch(rc, b, first, last))
 		{
@@ -920,6 +923,7 @@ sift_vk_run(SiftVk *vk, const SiftVkJob *job, bool (*cancelled) (void), SiftVkRe
 			st = publish_tab(rc);
 	}
 	st = run_status(rc, st);
+	job_release(vk);
 	res->fast = rc->plan.fast;
 	res->tab_hit = rc->plan.tab != NULL;
 	plan_free(&rc->plan);

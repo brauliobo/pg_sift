@@ -15,6 +15,7 @@
 #include "executor/executor.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
 #include "utils/array.h"
 #include "utils/builtins.h"
@@ -85,11 +86,11 @@ store_column(IndexOptInfo *ix, Node *e)
 	return -1;
 }
 
-/* A value the scan evaluates when it starts: no column of the row, nothing that changes within a statement but a parameter */
+/* A value the scan evaluates when it starts: no column of the row, nothing that changes within a statement but a parameter, no sub-select (its SubPlan needs a parent the store's keys have not) */
 static bool
 runtime_value(Node *e)
 {
-	return e != NULL && !contain_var_clause(e) && !contain_volatile_functions(e) && !(IsA(e, Const) && ((Const *) e)->constisnull);
+	return e != NULL && !contain_var_clause(e) && !contain_volatile_functions(e) && !contain_subplans(e) && !(IsA(e, Const) && ((Const *) e)->constisnull);
 }
 
 static const SiftColDef *
@@ -101,7 +102,7 @@ leaf_def(Relation indexrel, int col)
 bool
 sift_hybrid_numeric_stored(Relation index, const SiftColDef *def)
 {
-	return def->type == SIFT_COLT_NUMERIC && !sift_col_def_is_wide(def) && sift_store_ops_for_oid(RelationGetRelid(index), false)->hybrid->numeric_keys;
+	return def->type == SIFT_COLT_NUMERIC && !sift_col_def_is_wide(def) && sift_store_ops_require(RelationGetRelid(index), false)->hybrid->numeric_keys;
 }
 
 static bool

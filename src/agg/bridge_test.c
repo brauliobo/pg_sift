@@ -814,6 +814,7 @@ sift_test_agg_check(PG_FUNCTION_ARGS)
 			   *with,
 			   *without;
 	bool		found = false;
+	MemoryContext outer = CurrentMemoryContext;
 
 	SPI_connect();
 	register_once();
@@ -842,6 +843,7 @@ sift_test_agg_check(PG_FUNCTION_ARGS)
 				break;
 			}
 	}
+	verdict = MemoryContextStrdup(outer, verdict);
 	SPI_finish();
 	PG_RETURN_TEXT_P(cstring_to_text(verdict));
 }

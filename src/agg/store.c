@@ -35,9 +35,7 @@ sift_agg_rel_owned(Oid relid, bool is_table)
 bool
 sift_agg_rel_ordered(Oid relid, bool is_table)
 {
-	const SiftStoreOps *ops = sift_store_ops_for_oid(relid, is_table);
-
-	return ops != NULL && ops->order != NULL;
+	return sift_store_order_ops(relid, is_table) != NULL;
 }
 
 bool
@@ -51,9 +49,9 @@ sift_agg_input_holds(const SiftAggInput *in, int att, SiftAggClass cls)
 bool
 sift_agg_rel_sorted_by(Oid relid, bool is_table, const int *atts, int n)
 {
-	const SiftStoreOps *ops = sift_store_ops_for_oid(relid, is_table);
+	const SiftOrderOps *order = sift_store_order_ops(relid, is_table);
 
-	return ops != NULL && ops->order != NULL && ops->order->sorted_by(relid, is_table, atts, n);
+	return order != NULL && order->sorted_by(relid, is_table, atts, n);
 }
 
 const SiftCardStatsView *
@@ -93,10 +91,7 @@ sift_agg_index_addr_frac(Oid indexoid)
 SiftAggSource *
 sift_agg_rel_open(EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted)
 {
-	const SiftStoreOps *ops = sift_store_ops_for_oid(in->indexoid, in->is_table);
-
-	SIFT_INVARIANT(ops != NULL, "relation %u is owned by no storage format", in->indexoid);
-	return ops->open(estate, in, quals, sorted);
+	return sift_store_ops_require(in->indexoid, in->is_table)->open(estate, in, quals, sorted);
 }
 
 bool

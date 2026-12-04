@@ -149,10 +149,11 @@ qual_close(SiftAggSource *s)
 SiftAggSource *
 sift_agg_source_over_quals(MemoryContext cx, SiftAggSource *inner, const SiftAggInput *in, const SiftAggSplitQuals *sq)
 {
-	QualSource *q = MemoryContextAllocZero(cx, sizeof(QualSource));
+	QualSource *q;
 
 	if (sq->text == NIL)
 		return inner;
+	q = MemoryContextAllocZero(cx, sizeof(QualSource));
 	q->inner = inner;
 	q->in = *in;
 	q->sel = MemoryContextAllocAligned(cx, sizeof(SiftBatchSel), 64, MCXT_ALLOC_ZERO);

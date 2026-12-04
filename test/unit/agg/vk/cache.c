@@ -1,6 +1,7 @@
 /*
  * test_vk_cache - the cache of decoded chunks (agg/vk/cache.c) with no device: a table full at its largest size evicts slabs that hold entries until
- * it has room, and a slab no chunk ever went to is never chosen, so an insert always ends.
+ * it has room, and a slab no chunk ever went to is never chosen, so an insert always ends. A chunk a running job left out (bytes NULL) because the cache held it stays
+ * there until the job ends, whatever the chunks the job stages evict.
  */
 #include "postgres.h"
 
@@ -79,11 +80,37 @@ test_every_slab_pinned_gives_no_entry(void)
 	free(vk);
 }
 
+static void
+test_job_holds_its_resident_chunks(void)
+{
+	SiftVk	   *vk = small_cache();
+	const SiftVkChunk kept = {.key = {.granule_id = 1}};
+	const SiftVkGranule gran = {.id = 1,.col = {&kept}};
+	const SiftVkJob job = {.gran = &gran,.ngran = 1,.ncols = 1};
+	uint32_t	woff;
+
+	for (uint32_t i = 0; i < NSLAB; i++)
+		SIFT_CHECK(cache_insert(vk, &(SiftVkKey) {.granule_id = i + 1}, SLAB_WORDS, &woff) != NULL);
+	SIFT_CHECK(job_resident(vk, &job));
+	for (uint32_t i = 0; i < 2 * NSLAB; i++)
+		SIFT_CHECK(cache_insert(vk, &(SiftVkKey) {.granule_id = 100 + i}, SLAB_WORDS, &woff) != NULL);
+	SIFT_CHECK(cache_find(vk, &kept.key) != NULL);
+	job_release(vk);
+	for (uint32_t i = 0; i < NSLAB; i++)
+		SIFT_CHECK(cache_insert(vk, &(SiftVkKey) {.granule_id = 200 + i}, SLAB_WORDS, &woff) != NULL);
+	SIFT_CHECK(cache_find(vk, &kept.key) == NULL);
+	SIFT_CHECK(!job_resident(vk, &job));
+	free(vk->ent);
+	free(vk->slab);
+	free(vk);
+}
+
 int
 main(void)
 {
 	test_full_table_evicts_a_slab_with_entries();
 	test_every_slab_pinned_gives_no_entry();
+	test_job_holds_its_resident_chunks();
 	puts("test_vk_cache: ok");
 	return 0;
 }

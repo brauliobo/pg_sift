@@ -120,11 +120,11 @@ shape_ok(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte)
 		root->parse->commandType == CMD_SELECT && root->rowMarks == NIL && bms_membership(root->all_baserels) == BMS_SINGLETON && !rel_secured(root, rel) && scores_only(root, rel);
 }
 
-/* (col = ANY (set)) IS NOT UNKNOWN: the hint of hybrid_semi_plan.c, which no row fails */
+/* (col = ANY (set)) IS NOT UNKNOWN that hybrid_semi_plan.c puts next to an EXISTS implying col = ANY (set), with no location: the same test a query says is a qual like any other */
 static bool
 is_key_set(Expr *clause)
 {
-	return IsA(clause, BooleanTest) && ((BooleanTest *) clause)->booltesttype == IS_NOT_UNKNOWN && IsA(((BooleanTest *) clause)->arg, ScalarArrayOpExpr);
+	return IsA(clause, BooleanTest) && ((BooleanTest *) clause)->booltesttype == IS_NOT_UNKNOWN && ((BooleanTest *) clause)->location < 0 && IsA(((BooleanTest *) clause)->arg, ScalarArrayOpExpr);
 }
 
 /* The index holds attribute v in a form the scan can decode and return without fetching the heap */
@@ -303,7 +303,7 @@ close_store(HybridPlan *h)
 static bool
 runtime_query(Expr *q)
 {
-	return !contain_var_clause((Node *) q) && !contain_volatile_functions((Node *) q) && !(IsA(q, Const) && ((Const *) q)->constisnull);
+	return !contain_var_clause((Node *) q) && !contain_volatile_functions((Node *) q) && !contain_subplans((Node *) q) && !(IsA(q, Const) && ((Const *) q)->constisnull);
 }
 
 static bool
