@@ -483,6 +483,7 @@ sift_f2_scope_refresh(Relation rel)
 	Relation	heap;
 	int			nnews = 0;
 	SiftErrCtx	ctx;
+	volatile bool keystores_ensured;
 
 	if (nscope == 0)
 		return 0;
@@ -497,6 +498,7 @@ sift_f2_scope_refresh(Relation rel)
 		heap = table_open(heap_oid, NoLock);
 	}
 	sift_errctx_push(&ctx, RelationGetRelid(rel));
+	keystores_ensured = heap == rel;
 	for (int attempt = 0; attempt < 16; attempt++)
 	{
 		SiftManifestScopeRef *volatile expect_all = NULL;
@@ -525,8 +527,11 @@ sift_f2_scope_refresh(Relation rel)
 				mr = sift_f2_settled_manifest(rel, &store->spec);
 				snap = sift_f2s_fresh_snapshot();
 				expect_all = sift_f2s_expect_refs(rel, nscope);
-				if (heap != rel)
+				if (!keystores_ensured)
+				{
 					sift_scope_keystores(heap, rel);
+					keystores_ensured = true;
+				}
 				for (int s = 0; s < nscope; s++)
 				{
 					SiftF2ScopeCfg sc;

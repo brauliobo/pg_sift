@@ -524,17 +524,6 @@ stats_groups(PlannerInfo *root, RelOptInfo *rel, const Var *v, const Node *e)
 	return lo > hi ? -1 : span_groups(root, rel, v, e, lo, hi, isdefault ? -1 : ndv);
 }
 
-/* the one Var of e; NULL: none or several */
-static const Var *
-sole_var(const Node *e)
-{
-	List	   *vars = pull_var_clause((Node *) e, PVC_RECURSE_PLACEHOLDERS);
-	const Var  *v = list_length(vars) == 1 ? linitial(vars) : NULL;
-
-	list_free(vars);
-	return v;
-}
-
 /*
  * the groups of a calendar key of one date or timestamp column (date_trunc, extract): the units its span holds, where PostgreSQL counts the column's values; the span of its leaf in view,
  * else of the statistics of PostgreSQL (a table, a column the view has no range of); -1: no such key
@@ -542,7 +531,8 @@ sole_var(const Node *e)
 static double
 calendar_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, const Node *e)
 {
-	const Var  *v = sole_var(e);
+	List	   *vars = pull_var_clause((Node *) e, PVC_RECURSE_PLACEHOLDERS);
+	const Var  *v = list_length(vars) == 1 ? linitial(vars) : NULL;
 	const int	leaf = view != NULL && v != NULL ? leaf_of(ix, rel->relid, (Node *) v) : -1;
 	const SiftColCardStats *cs = leaf >= 0 ? sift_card_col(view, (uint32) leaf) : NULL;
 
@@ -595,14 +585,22 @@ key_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const Sif
 	return view != NULL ? modulo_groups(rel, ix, view, e, rows) : -1;
 }
 
+/*
+ * the groups of keys some of which the statistics of the index do not count (d[i] < 0): PostgreSQL's count of each of those, combined with the others, and never more than PostgreSQL's
+ * count of all of them, which knows a key computed from columns of the other keys adds no group (wk + 1 beside wk) and reads the extended statistics of the table
+ */
 static double
-pg_groups(PlannerInfo *root, Node *e, double rows)
+mixed_groups(PlannerInfo *root, const List *group_exprs, double *d, double rows)
 {
-	List	   *one = list_make1(e);
-	const double g = estimate_num_groups(root, one, rows, NULL, NULL);
+	for (int i = 0; i < list_length(group_exprs); i++)
+		if (d[i] < 0)
+		{
+			List	   *one = list_make1(list_nth(group_exprs, i));
 
-	list_free(one);
-	return g;
+			d[i] = estimate_num_groups(root, one, rows, NULL, NULL);
+			list_free(one);
+		}
+	return Min(sift_card_ndv_multi(d, list_length(group_exprs), rows, 0), estimate_num_groups(root, (List *) group_exprs, rows, NULL, NULL));
 }
 
 double
@@ -619,15 +617,13 @@ sift_agg_card_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix,
 		sift_agg_card_query(rel->baserestrictinfo, rel->relid, ix, &cq);
 	foreach_ptr(Node, e, (List *) group_exprs)
 	{
-		const double g = key_groups(root, rel, ix, view, &cq.q, strip_relabel(e), rows);
-
-		known += g >= 0;
-		d[n++] = g >= 0 ? g : pg_groups(root, e, rows);
+		d[n] = key_groups(root, rel, ix, view, &cq.q, strip_relabel(e), rows);
+		known += d[n++] >= 0;
 	}
 	if (cq.vals != NULL)
 		pfree(cq.vals);
 	list_free(cq.rest);
 	if (n > 0 && known == 0)
 		return -1;
-	return n == 0 ? 1.0 : sift_card_ndv_multi(d, n, rows, 0);
+	return known < n ? mixed_groups(root, group_exprs, d, rows) : n == 0 ? 1.0 : sift_card_ndv_multi(d, n, rows, 0);
 }

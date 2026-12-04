@@ -13,7 +13,7 @@ sift_shape_name(SiftShapeVerdict v)
 		[SSV_JOIN_NO_EQUI] = "no equality join clause",
 		[SSV_JOIN_RESIDUAL] = "a join clause that is not an equality",
 		[SSV_JOIN_UNHASHABLE] = "an equality without a hash function",
-		[SSV_JOIN_FITS] = "build side fits in half of work_mem",
+		[SSV_JOIN_FITS] = "build side fits in half of the hash memory",
 		[SSV_ASOF_JOIN_TYPE] = "asof: join type",
 		[SSV_ASOF_SUBQUERY] = "asof: sub-select",
 		[SSV_ASOF_LIMIT] = "asof: not LIMIT 1",
