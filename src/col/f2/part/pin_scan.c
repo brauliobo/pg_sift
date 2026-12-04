@@ -59,7 +59,7 @@ sift_f2_pin_zones(Relation rel, SiftF2PartPin *pin, int leaf)
 	const SiftSecDirEntry *zs = sift_part_section(pin->part, SEC_ZONES);
 	const uint32 ng = pin->part->hdr.ngranules;
 
-	if (zs == NULL || zs->len != (uint64) pin->part->hdr.ncols * ng * sizeof(SiftZone))
+	if (zs == NULL || leaf >= pin->part->hdr.ncols || zs->len != (uint64) pin->part->hdr.ncols * ng * sizeof(SiftZone))
 		return NULL;
 	if (pin->zones == NULL)
 		pin->zones = MemoryContextAllocZero(pin->cx, (uint64) pin->part->hdr.ncols * sizeof(SiftZone *));
