@@ -674,6 +674,13 @@ sift_cache_create_context_in(MemoryContext parent, const char *name)
 	return AllocSetContextCreate(parent, name, ALLOCSET_DEFAULT_SIZES);
 }
 
+void
+sift_cache_adopt_in(MemoryContext cx, MemoryContext parent)
+{
+	pthread_once(&cache_once, cache_root_create);
+	MemoryContextSetParent(cx, parent != NULL ? parent : cache_root);
+}
+
 uint64
 sift_cache_tick(void)
 {

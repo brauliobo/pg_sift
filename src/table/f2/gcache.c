@@ -237,7 +237,16 @@ sift_f2_gcache_get(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 
 	}
 	relhash = sift_f2_rel_hash(rel);
 	e = hash_search(gcache, &key, HASH_ENTER, NULL);
-	MemoryContextSetParent(gb->cx, gcache_cx);
+	PG_TRY();
+	{
+		sift_cache_adopt_in(gb->cx, gcache_cx);
+	}
+	PG_CATCH();
+	{
+		hash_search(gcache, &key, HASH_REMOVE, NULL);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	gb->cached = true;
 	e->gb = sift_f2_gbuf_ref(gb);
 	e->bytes = entry_bytes;

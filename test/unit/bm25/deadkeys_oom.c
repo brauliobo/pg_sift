@@ -1,5 +1,5 @@
 /*
- * test/unit/bm25/deadkeys_oom.c - the dead docs of a segment (bm25/deadkeys.c): a segment whose block table or table slot could not be made enters no entry
+ * test/unit/bm25/deadkeys_oom.c - the dead docs of a segment (bm25/deadkeys.c): a segment whose block table, table slot or adoption by the cache budget failed enters no entry
  * (an entry with no table was left behind, and the next note of the segment read it) and leaves no context in the cache budget, and a key of offset 0 or past
  * the offset words of a page is noted nowhere.
  */
@@ -16,6 +16,24 @@
 
 #define NENT		8
 
+sigjmp_buf *PG_exception_stack;
+ErrorContextCallback *error_context_stack;
+
+/* an error inside the PG_TRY of deadkeys.c unwinds to its PG_CATCH; outside one, and when its PG_RE_THROW leaves it, to pgshim_try */
+static void
+unwind_to_catch(void)
+{
+	if (PG_exception_stack != NULL)
+		siglongjmp(*PG_exception_stack, 1);
+}
+
+void
+pg_re_throw(void)
+{
+	ereport(ERROR, (errcode(pgshim_sqlstate), errmsg("%s", pgshim_errmsg)));
+	pg_unreachable();
+}
+
 typedef struct FakeTab
 {
 	const char *name;
@@ -31,6 +49,7 @@ static FakeTab tabs[4];
 static int	ntabs;
 static bool fail_blocks;
 static bool fail_enter;
+static bool fail_adopt;
 
 typedef struct FakeCx
 {
@@ -62,8 +81,10 @@ sift_cache_create_context_in(MemoryContext parent, const char *name)
 }
 
 void
-MemoryContextSetParent(MemoryContext cx, MemoryContext parent)
+sift_cache_adopt_in(MemoryContext cx, MemoryContext parent)
 {
+	if (fail_adopt)
+		ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY), errmsg("out of memory: adopt")));
 	((FakeCx *) cx)->parent = (FakeCx *) parent;
 }
 
@@ -182,6 +203,7 @@ main(void)
 				past = ((SiftKey) 5 << 16) | (SIFT_OFFMASK_WORDS * 64 + 1),
 				live = ((SiftKey) 5 << 16) | 3;
 
+	pgshim_error_hook = unwind_to_catch;
 	SIFT_CHECKF(pgshim_try(note, &zero) && segments == NULL, "a key of offset 0 was noted");
 	SIFT_CHECKF(pgshim_try(note, &past) && segments == NULL, "a key past the offset words of a page was noted");
 
@@ -196,6 +218,12 @@ main(void)
 	fail_enter = false;
 	SIFT_CHECKF(entries((FakeTab *) segments) == 0, "a segment with no table slot was left in the table");
 	SIFT_CHECKF(children(&top) == 1 && children((FakeCx *) segments_cx) == 0, "a failed table slot left a context in the cache budget");
+
+	fail_adopt = true;
+	SIFT_CHECKF(!pgshim_try(note, &live), "the failed adoption did not fail the note");
+	fail_adopt = false;
+	SIFT_CHECKF(entries((FakeTab *) segments) == 0, "a segment whose context the budget did not adopt was left in the table");
+	SIFT_CHECKF(children((FakeCx *) segments_cx) == 0, "a failed adoption left a context in the cache budget");
 
 	SIFT_CHECKF(pgshim_try(note, &live), "a note after the failure failed: %s", pgshim_errmsg);
 	SIFT_CHECKF(noted(live), "the dead doc was not noted");

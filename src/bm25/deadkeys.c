@@ -120,7 +120,16 @@ deadkeys_segment(const DeadKey *key)
 	bctl.hcxt = sift_cache_create_context_in(CurrentMemoryContext, "sift cache dead segment");
 	blocks = hash_create("sift dead blocks", 4, &bctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	s = hash_search(segments, key, HASH_ENTER, NULL);
-	MemoryContextSetParent(bctl.hcxt, segments_cx);
+	PG_TRY();
+	{
+		sift_cache_adopt_in(bctl.hcxt, segments_cx);
+	}
+	PG_CATCH();
+	{
+		hash_search(segments, key, HASH_REMOVE, NULL);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	s->cx = bctl.hcxt;
 	s->blocks = blocks;
 	deadkeys_touch(s);
