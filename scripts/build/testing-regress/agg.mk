@@ -133,6 +133,7 @@ TESTING_REGRESS += agg/parity_batch_dual
 TESTING_REGRESS += agg/parity_par_limits_dual
 TESTING_REGRESS += agg/parity_sweep_mem_bound
 TESTING_REGRESS += agg/parity_workload
+TESTING_REGRESS += agg/partition_scale
 TESTING_REGRESS += agg/partitions
 TESTING_REGRESS += agg/partitions_many
 TESTING_REGRESS += agg/plan/tables

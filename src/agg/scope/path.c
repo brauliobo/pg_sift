@@ -18,10 +18,11 @@
 
 /*
  * The scan of the members of the keys reads the granules of its keys: the plan keeps its price over every granule, which the node scales by the share the keys of its run route to (scan.c),
- * and the pairs the planner expects, by which the node scales the price of the join for the members its keys have
+ * and the pairs the planner expects, by which the node scales the price of the join for the members its keys have. A table has no router: its price is the share it keeps. The first
+ * partition pays for the groups the node returns
  */
 void
-sift_agg_scope_scan_price(ScopePlan *p, double kept, RelOptInfo *input_rel, double groups, Path *path, const Path *fallback, List **prices)
+sift_agg_scope_scan_price(ScopePlan *p, double kept, RelOptInfo *input_rel, double groups, bool first, Path *path, const Path *fallback, List **prices)
 {
 	Cost		open,
 				scan;
@@ -44,15 +45,19 @@ sift_agg_scope_scan_price(ScopePlan *p, double kept, RelOptInfo *input_rel, doub
 	open = p->leaf != NULL ? part_cpu : open - parts * part_cpu;
 	if (p->spec.key_array && IsA(p->key_expr, Param) && ((const Param *) p->key_expr)->paramkind == PARAM_EXEC)
 		open += SIFT_OPEN_PART_OPS * cpu_operator_cost;
+	const Cost	out = first ? cpu_tuple_cost * groups : 0;
+
+	if (ix == NULL)
+		scan *= kept;
 	path->startup_cost = open + Max(parts * kept, 1.0) * part_cost;
-	path->total_cost = path->startup_cost + kept * scan + cpu_tuple_cost * groups;
+	path->total_cost = path->startup_cost + (ix == NULL ? scan : kept * scan) + out;
 	const bool	parallel_safe = p->root->glob->parallelModeOK && p->fact->consider_parallel && p->scan_spec.ext == NULL;
 	int			par_workers = 0;
 
 	if (parallel_safe && !p->spec.is_table && max_parallel_workers_per_gather > 0 && sift_parallel_scan &&
 		sift_agg_par_shareable(&p->scan_spec))
 		par_workers = compute_parallel_worker(rel, Max(rel->pages, (BlockNumber) 1), -1, max_parallel_workers_per_gather);
-	*prices = list_make5(makeFloat(psprintf("%.17g", open)), makeFloat(psprintf("%.17g", scan)), makeFloat(psprintf("%.17g", cpu_tuple_cost * groups)),
+	*prices = list_make5(makeFloat(psprintf("%.17g", open)), makeFloat(psprintf("%.17g", scan)), makeFloat(psprintf("%.17g", out)),
 						 makeFloat(psprintf("%.17g", clamp_row_est(p->pairs->rows))), makeFloat(psprintf("%.17g", join)));
 	*prices = lappend(lappend(*prices, makeFloat(psprintf("%.17g", parts))), makeFloat(psprintf("%.17g", part_cost)));
 	*prices = lappend(lappend(*prices, makeInteger(parallel_safe)), makeInteger(par_workers));
@@ -161,15 +166,22 @@ sift_agg_scope_exprs(const ScopePlan *p)
 	return l;
 }
 
-/* A read of the summary reads two pages of the relation, as cold as a scan of it finds them (agg/cost/model.h), and a record for each of the rows it leaves (a cube of a key or a month, a row of a ring) */
+/* A read of the summary reads two pages of the relation, as cold as a scan of it finds them (agg/cost/model.h) */
 void
-sift_agg_scope_summary_price(const ScopePlan *p, double rows, Path *path)
+sift_agg_scope_read_price(const ScopePlan *p, Path *path)
 {
 	const double cold = sift_agg_cold_share(p->index != NULL ? p->index->pages : p->leaf != NULL ? p->leaf->pages : p->fact->pages);
 	const double parts = p->spec.excl_col != 0 && p->index != NULL ? sift_agg_index_parts(p->index) : 0;
 
 	path->startup_cost = parts * (cpu_tuple_cost + random_page_cost * cold);
-	path->total_cost = path->startup_cost + 2 * random_page_cost * cold + cpu_tuple_cost * rows;
+	path->total_cost = path->startup_cost + 2 * random_page_cost * cold;
+}
+
+/* What the node pays once, however many partitions it reads: a record for each of the rows it leaves (a cube of a key or a month, a row of a ring), and the dimensions it joins */
+void
+sift_agg_scope_out_price(const ScopePlan *p, double rows, Path *path)
+{
+	path->total_cost += cpu_tuple_cost * rows;
 	for (int k = 0; k < p->ndim_rels; k++)
 	{
 		path->startup_cost += p->dim_rels[k]->cheapest_total_path->total_cost;

@@ -211,7 +211,7 @@ struct SiftF2ScopeRowSet
 	SiftScopeRows rows;
 	uint32		nruns;
 	uint32	   *run_first;		/* the rows are ordered by member: run j is rows run_first[j] .. run_first[j + 1] - 1, those of one member */
-	uint32		nkeys;			/* the keys of the pairs of the object, ascending (key_val), each with the runs of the members that hold it: key_run[key_off[k] .. key_off[k + 1] - 1] */
+	uint32		nkeys;			/* the keys of the pairs of the object that the runs hold, ascending (key_val), each with the runs of the members that hold it: key_run[key_off[k] .. key_off[k + 1] - 1] */
 	int64	   *key_val;
 	uint32	   *key_off;
 	uint32	   *key_run;

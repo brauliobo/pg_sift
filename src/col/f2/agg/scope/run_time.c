@@ -130,19 +130,10 @@ sift_f2_scope_agg_datum(const SiftAggCall *a, const SiftScopeCubeAcc *c, bool *i
 	}
 }
 
-static int64
-safe_mstart(int32 month)
-{
-	return month <= sift_scope_month_of(PG_INT64_MIN) ? PG_INT64_MIN : sift_scope_month_start(month);
-}
-
 static bool
 month_is_whole(const SiftScopeMonthWindow *w, int32 month)
 {
-	const int64 start = safe_mstart(month);
-	const int64 end = sift_scope_month_end(month);
-
-	return w->lo <= start && (w->hi_max || (end < PG_INT64_MAX && end <= w->hi));
+	return w->lo <= sift_scope_month_first(month) && (w->hi_max || sift_scope_ends_by(sift_scope_month_end(month), w->hi));
 }
 
 uint32
@@ -270,15 +261,15 @@ sift_f2_scope_read_years(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2
 	{
 		const int32 yr = sift_scope_year_of(months[i]);
 		uint32		j = i;
-		const int64 ystart = sift_scope_year_start(yr);
+		const int64 ystart = sift_scope_month_first((yr - 2000) * 12);
 		const int64 yend = sift_scope_year_end(yr);
-		const bool	yr_whole = !w->ranged || (w->lo <= ystart && (w->hi_max || yend <= w->hi));
+		const bool	yr_whole = !w->ranged || (w->lo <= ystart && (w->hi_max || sift_scope_ends_by(yend, w->hi)));
 		SiftScopeCubeAcc acc;
 		bool		have = false;
 
 		while (j < nm && sift_scope_year_of(months[j]) == yr)
 			j++;
-		if (w->ranged && ((w->has_lo && yend <= w->lo) || (!w->hi_max && ystart >= w->hi)))
+		if (w->ranged && ((w->has_lo && sift_scope_ends_by(yend, w->lo)) || (!w->hi_max && ystart >= w->hi)))
 		{
 			i = j;
 			continue;
@@ -341,7 +332,7 @@ sift_f2_scope_read_years(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2
 						*inexact = true;
 						break;
 					}
-					has = sift_f2_scope_window_cube(sc, key, &q, Max(w->lo, safe_mstart(mo)), Min(w->hi, mend), &c);
+					has = sift_f2_scope_window_cube(sc, key, &q, Max(w->lo, sift_scope_month_first(mo)), Min(w->hi, mend), &c);
 				}
 				else
 				{

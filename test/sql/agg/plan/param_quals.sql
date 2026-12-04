@@ -108,8 +108,17 @@ SELECT pq_cost('SELECT v, count(*), sum(id) FROM pqc GROUP BY v') / pq_cost('SEL
 EXPLAIN (COSTS OFF) SELECT v, count(*), sum(id) FROM pqc GROUP BY v;
 SELECT runq('SELECT v, count(*), sum(id) FROM pqc GROUP BY v', true) = runq('SELECT v, count(*), sum(id) FROM pqc GROUP BY v', false) AS same_rows;
 SET max_parallel_workers_per_gather = 0; RESET parallel_setup_cost; RESET parallel_tuple_cost;
+-- so do the row Top-N and a join of the partitions to a dimension: the price of the same rows in one table
+CREATE TABLE pqd (id int PRIMARY KEY, label text);
+INSERT INTO pqd SELECT i, 'd' || i % 3 FROM generate_series(0, 9) i;
+ANALYZE pqd;
+EXPLAIN (COSTS OFF) SELECT id, v FROM pqc WHERE v < 9 ORDER BY id DESC LIMIT 5;
+SELECT pq_cost('SELECT id, v FROM pqc WHERE v < 9 ORDER BY id DESC LIMIT 5') / pq_cost('SELECT id, v FROM pqf WHERE v < 9 ORDER BY id DESC LIMIT 5') BETWEEN 0.5 AND 2 AS rows_price;
+EXPLAIN (COSTS OFF) SELECT d.label, sum(f.id) FROM pqc f JOIN pqd d ON d.id = f.v WHERE d.label <> 'x' GROUP BY d.label;
+SELECT pq_cost('SELECT d.label, sum(f.id) FROM pqc f JOIN pqd d ON d.id = f.v WHERE d.label <> ''x'' GROUP BY d.label') /
+	pq_cost('SELECT d.label, sum(f.id) FROM pqf f JOIN pqd d ON d.id = f.v WHERE d.label <> ''x'' GROUP BY d.label') BETWEEN 0.5 AND 2 AS join_price;
 
 DROP VIEW pqp_one;
-DROP TABLE pq, pqp, pqc, pqf;
+DROP TABLE pq, pqp, pqc, pqf, pqd;
 DROP DOMAIN pq_ints;
 DROP FUNCTION pq_leak(int), pq_parts(text), pq_keys(), pq_cost(text), same(text), runq(text, bool), pushed(text), outcome(text, bool), runs_in_scan(text);

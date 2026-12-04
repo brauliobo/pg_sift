@@ -289,6 +289,14 @@ group_sum_wide(const SiftAggCall *a)
 	return (a->kind == SAGG_SUM || a->kind == SAGG_AVG) && a->arg.derive > 0 && a->arg.typid == NUMERICOID;
 }
 
+/* The rows of a sum in 128 bits are integers of 64 bits at most: a numeric of 128 bits or more is a derived one, whose sum is wide (group_sum_wide) */
+static inline const SiftVec *
+group_sum_narrow(const SiftVec *v)
+{
+	SIFT_INVARIANT(v->type != SVEC_NUM128 && v->type != SVEC_NUM256, "a numeric of 128 bits summed in 128 bits");
+	return v;
+}
+
 /* How the states of aggregate a combine: the one operation of agg/acc.h for the merge of the spill of a serial run and the partitions of a parallel one */
 static inline AggAccOp
 group_acc_op(const SiftAggCall *a)

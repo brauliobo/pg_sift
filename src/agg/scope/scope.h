@@ -212,10 +212,11 @@ extern void sift_agg_scope_dim_unpack(const List *packed, ScopeSpec *s);
 /* The paths of the scope aggregate over the relations of the format whose scopes are scope, for SiftScopeOps.upper_paths, .topk_paths and .route_key */
 extern List *sift_agg_scope_exprs(const ScopePlan *p);
 extern double sift_agg_scope_summary_groups(const ScopePlan *p);
-extern void sift_agg_scope_summary_price(const ScopePlan *p, double rows, Path *path);
+extern void sift_agg_scope_read_price(const ScopePlan *p, Path *path);
+extern void sift_agg_scope_out_price(const ScopePlan *p, double rows, Path *path);
 extern bool sift_agg_scope_alike(const ScopePlan *a, const ScopePlan *b);
 extern bool sift_agg_scope_compile_scan_fact(ScopePlan *p, GroupPathExtraData *extra, RelOptInfo *out);
-extern void sift_agg_scope_scan_price(ScopePlan *p, double kept, RelOptInfo *input_rel, double groups, Path *path, const Path *fallback, List **prices);
+extern void sift_agg_scope_scan_price(ScopePlan *p, double kept, RelOptInfo *input_rel, double groups, bool first, Path *path, const Path *fallback, List **prices);
 
 extern void sift_agg_scope_upper_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
 extern void sift_agg_scope_topk_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel);

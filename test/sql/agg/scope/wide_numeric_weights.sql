@@ -1,4 +1,4 @@
--- SUM and AVG of numeric(38, s) values near 9e37 whose member belongs to three of the keys a statement names: the scan of the members counts such a row three
+-- SUM and AVG of numeric(38, s) values near 9e37, and of products of numeric(18) values past 128 and 192 bits, whose member belongs to three of the keys a statement names: the scan of the members counts such a row three
 -- times, a total past 2^127 that a 128-bit sum would wrap. Plain, derived and filtered forms, on the summary and on the scan, equal the heap's.
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -31,7 +31,7 @@ BEGIN
 END $$;
 
 SELECT c, x, pg_temp.same(format('SELECT sum(%s), avg(%s), count(*) FROM wn f JOIN wn_pairs p ON p.member_id = f.member_id WHERE p.key_id IN (1, 2, 3, 4) %s', c, c, x))
-FROM unnest(ARRAY['f.w', 'f.w2', 'f.n18', 'f.w * 1', 'f.n18 * 3']) WITH ORDINALITY c(c, i), unnest(ARRAY['', 'AND f.id > 0']) WITH ORDINALITY x(x, j) ORDER BY i, j;
+FROM unnest(ARRAY['f.w', 'f.w2', 'f.n18', 'f.w * 1', 'f.n18 * 3', 'f.n18 * f.n18', 'f.n18 * f.n18 * f.n18']) WITH ORDINALITY c(c, i), unnest(ARRAY['', 'AND f.id > 0']) WITH ORDINALITY x(x, j) ORDER BY i, j;
 SELECT pg_temp.same('SELECT date_trunc(''month'', f.at::timestamp), sum(f.w), avg(f.w2) FROM wn f JOIN wn_pairs p ON p.member_id = f.member_id WHERE p.key_id IN (1, 2, 3, 4) GROUP BY 1') AS by_month;
 
 DROP TABLE wn, wn_pairs;

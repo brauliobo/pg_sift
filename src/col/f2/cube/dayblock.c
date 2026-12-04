@@ -67,6 +67,18 @@ sift_scope_year_of(int32 month_id)
 }
 
 int64
+sift_scope_month_start(int32 month_id)
+{
+	return month_id >= sift_scope_month_of(PG_INT64_MAX) ? PG_INT64_MAX : sift_scope_month_first(month_id);
+}
+
+int64
+sift_scope_month_end(int32 month_id)
+{
+	return month_id >= sift_scope_month_of(PG_INT64_MAX) ? PG_INT64_MAX : sift_scope_month_first(month_id + 1);
+}
+
+int64
 sift_scope_year_start(int32 year)
 {
 	return sift_scope_month_start((year - 2000) * 12);
@@ -75,7 +87,7 @@ sift_scope_year_start(int32 year)
 int64
 sift_scope_year_end(int32 year)
 {
-	return sift_scope_month_start((year + 1 - 2000) * 12);
+	return sift_scope_month_end((year - 2000) * 12 + 11);
 }
 
 /* ---------------------------------------------------------------------------

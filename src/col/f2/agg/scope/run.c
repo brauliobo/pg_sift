@@ -333,10 +333,10 @@ needs_minmax(const ScopeSpec *sp)
 static bool
 month_whole(const SiftScopeMonthWindow *w, int32 month)
 {
-	const int64 start = sift_scope_month_start(month);
+	const int64 start = sift_scope_month_first(month);
 	const int64 end = sift_scope_month_end(month);
 
-	return w->lo <= start && (w->hi_max || (end < PG_INT64_MAX && end <= w->hi));
+	return w->lo <= start && (w->hi_max || sift_scope_ends_by(end, w->hi));
 }
 
 /* The cube of the key (of the month q names) as the snapshot sees it: with the pairs edited the entity side tells what the summary lacks or counts too many */
@@ -365,7 +365,7 @@ window_month_cube(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, 
 			st->inexact = true;
 			return false;
 		}
-		return sift_f2_scope_window_cube(sc, key, &q, Max(w->lo, sift_scope_month_start(month)), Min(w->hi, end), out);
+		return sift_f2_scope_window_cube(sc, key, &q, Max(w->lo, sift_scope_month_first(month)), Min(w->hi, end), out);
 	}
 	q.month = month;
 	return cube_at(st, sc, root, key, &q, out);
@@ -572,7 +572,7 @@ window_span(const SiftScopeMonthWindow *w)
 	if (w->empty)
 		return (SiftScopeSpan) {0};
 	return (SiftScopeSpan) {.all = !w->has_lo && w->hi_max,.hi_open = w->hi_max,
-		.lo = w->has_lo ? sift_scope_month_start(w->first) : PG_INT64_MIN,
+		.lo = w->has_lo ? sift_scope_month_first(w->first) : PG_INT64_MIN,
 		.hi = w->hi_max ? PG_INT64_MAX : sift_scope_month_end(w->last)};
 }
 
