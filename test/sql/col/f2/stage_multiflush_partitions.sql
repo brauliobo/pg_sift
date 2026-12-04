@@ -1,5 +1,6 @@
 -- Multi-flush transaction write stage: after flushing 128 partitions, empty st->parts buffers
--- are dropped so subsequent INSERT+SELECT flushes stay O(F) rather than O(F * P).
+-- are dropped so subsequent INSERT+SELECT flushes stay O(F) rather than O(F * P). Only the cycles are
+-- counted: the first flush writes every partition once, O(P) by design.
 \set ON_ERROR_STOP on
 SET client_min_messages = warning;
 CREATE EXTENSION pg_sift_test CASCADE;
@@ -11,16 +12,12 @@ CREATE TABLE events (id bigint, k bigint, v int, payload text) WITH (autovacuum_
 CREATE INDEX events_idx ON events USING sift_col (id, k, v) WITH (key_order = 'k');
 SELECT sift._test_f2_split_many('events_idx', 1, NULL, 127, 100) = 127 AS partitions_created;
 
-SELECT pg_stat_force_next_flush();
-SELECT coalesce(idx_blks_hit, 0) AS hits_before
-FROM pg_statio_user_indexes
-WHERE indexrelname = 'events_idx' \gset
-
 BEGIN;
 SET LOCAL enable_seqscan = off;
 SET LOCAL sift.enable_agg = off;
 INSERT INTO events SELECT g, g * 100, g, 'p' FROM generate_series(0, 127) g;
 SELECT count(*) = 0 AS initial_flush FROM events WHERE k = 50;
+SELECT pg_stat_get_xact_blocks_hit('events_idx'::regclass) AS hits_before \gset
 DO $$
 DECLARE
 	c bigint;
@@ -33,12 +30,8 @@ BEGIN
 		END IF;
 	END LOOP;
 END $$;
+SELECT pg_stat_get_xact_blocks_hit('events_idx'::regclass) - :hits_before < 5000 AS linear_idx_blks_hit;
 COMMIT;
-
-SELECT pg_stat_force_next_flush();
-SELECT (idx_blks_hit - :hits_before) < 5000 AS linear_idx_blks_hit
-FROM pg_statio_user_indexes
-WHERE indexrelname = 'events_idx';
 
 SELECT count(*) = 228 AS total_rows, sum(v) = 8128 + 5050 AS total_sum FROM events;
 
