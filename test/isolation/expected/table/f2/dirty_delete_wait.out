@@ -1,0 +1,126 @@
+Parsed test spec with 3 sessions
+
+starting permutation: s1_begin s1_delete s2_insert s1_commit s3_read
+step s1_begin: BEGIN;
+step s1_delete: DELETE FROM iso_dd WHERE id = 1;
+step s2_insert: INSERT INTO iso_dd VALUES (1, 'new'); <waiting ...>
+step s1_commit: COMMIT;
+step s2_insert: <... completed>
+step s3_read: SELECT id, v FROM iso_dd ORDER BY id;
+id|v  
+--+---
+ 1|new
+ 2|old
+ 3|old
+(3 rows)
+
+
+starting permutation: s1_begin s1_delete s1_flush s2_insert s1_commit s3_read
+step s1_begin: BEGIN;
+step s1_delete: DELETE FROM iso_dd WHERE id = 1;
+step s1_flush: SELECT count(*) FROM iso_dd;
+count
+-----
+    2
+(1 row)
+
+step s2_insert: INSERT INTO iso_dd VALUES (1, 'new'); <waiting ...>
+step s1_commit: COMMIT;
+step s2_insert: <... completed>
+step s3_read: SELECT id, v FROM iso_dd ORDER BY id;
+id|v  
+--+---
+ 1|new
+ 2|old
+ 3|old
+(3 rows)
+
+
+starting permutation: s1_begin s1_delete s2_nothing s1_commit s3_read
+step s1_begin: BEGIN;
+step s1_delete: DELETE FROM iso_dd WHERE id = 1;
+step s2_nothing: INSERT INTO iso_dd VALUES (1, 'new') ON CONFLICT (id) DO NOTHING; <waiting ...>
+step s1_commit: COMMIT;
+step s2_nothing: <... completed>
+step s3_read: SELECT id, v FROM iso_dd ORDER BY id;
+id|v  
+--+---
+ 1|new
+ 2|old
+ 3|old
+(3 rows)
+
+
+starting permutation: s1_begin s1_delete s1_flush s2_nothing s1_commit s3_read
+step s1_begin: BEGIN;
+step s1_delete: DELETE FROM iso_dd WHERE id = 1;
+step s1_flush: SELECT count(*) FROM iso_dd;
+count
+-----
+    2
+(1 row)
+
+step s2_nothing: INSERT INTO iso_dd VALUES (1, 'new') ON CONFLICT (id) DO NOTHING; <waiting ...>
+step s1_commit: COMMIT;
+step s2_nothing: <... completed>
+step s3_read: SELECT id, v FROM iso_dd ORDER BY id;
+id|v  
+--+---
+ 1|new
+ 2|old
+ 3|old
+(3 rows)
+
+
+starting permutation: s1_begin s1_move s2_insert s1_commit s3_read
+step s1_begin: BEGIN;
+step s1_move: UPDATE iso_dd SET id = 10 WHERE id = 1;
+step s2_insert: INSERT INTO iso_dd VALUES (1, 'new'); <waiting ...>
+step s1_commit: COMMIT;
+step s2_insert: <... completed>
+step s3_read: SELECT id, v FROM iso_dd ORDER BY id;
+id|v  
+--+---
+ 1|new
+ 2|old
+ 3|old
+10|old
+(4 rows)
+
+
+starting permutation: s1_begin s1_delete s2_insert s1_abort s3_read
+step s1_begin: BEGIN;
+step s1_delete: DELETE FROM iso_dd WHERE id = 1;
+step s2_insert: INSERT INTO iso_dd VALUES (1, 'new'); <waiting ...>
+step s1_abort: ROLLBACK;
+step s2_insert: <... completed>
+ERROR:  duplicate key value violates unique constraint "iso_dd_pkey"
+step s3_read: SELECT id, v FROM iso_dd ORDER BY id;
+id|v  
+--+---
+ 1|old
+ 2|old
+ 3|old
+(3 rows)
+
+
+starting permutation: s1_begin s1_delete s1_flush s2_nothing s1_abort s3_read
+step s1_begin: BEGIN;
+step s1_delete: DELETE FROM iso_dd WHERE id = 1;
+step s1_flush: SELECT count(*) FROM iso_dd;
+count
+-----
+    2
+(1 row)
+
+step s2_nothing: INSERT INTO iso_dd VALUES (1, 'new') ON CONFLICT (id) DO NOTHING; <waiting ...>
+step s1_abort: ROLLBACK;
+step s2_nothing: <... completed>
+step s3_read: SELECT id, v FROM iso_dd ORDER BY id;
+id|v  
+--+---
+ 1|old
+ 2|old
+ 3|old
+(3 rows)
+

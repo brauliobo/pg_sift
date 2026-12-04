@@ -239,6 +239,8 @@ CREATE FUNCTION sift._test_rowlock_stats(OUT in_table int8, OUT in_chunks int8, 
 	AS 'MODULE_PATHNAME', 'sift_test_rowlock_stats' LANGUAGE C STRICT;
 -- the entries of those row locks that still announce a staged insert (SIFT_ROWLOCK_STAGED_INSERT): none once every inserter has ended
 CREATE FUNCTION sift._test_rowlock_staged() RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_rowlock_staged' LANGUAGE C STRICT;
+-- the entries of those row locks that a prepared transaction holds (SIFT_ROWLOCK_PREPARE_HELD): a PREPARE TRANSACTION that fails leaves none
+CREATE FUNCTION sift._test_rowlock_prepared() RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_rowlock_prepared' LANGUAGE C STRICT;
 
 -- The pages of column delta chains the cache of a sift_table's chains has read since the backend started (src/table/f2/chain_cache.c): a chain that grew is read from its newest page on, not whole
 CREATE FUNCTION sift._test_chain_cache_pages() RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_chain_cache_pages' LANGUAGE C STRICT;

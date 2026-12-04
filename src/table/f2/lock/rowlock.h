@@ -81,6 +81,13 @@ sift_rowlock_unheld(const SiftRowLockEntry *e)
 	return e->nholders == 0 && !MultiXactIdIsValid(e->overflow_mxid);
 }
 
+/* The xmax the locks of a held row leave: its first holder, or the MultiXactId of the holders past the room of the entry */
+static inline TransactionId
+sift_rowlock_first_locker(const SiftRowLockEntry *e)
+{
+	return e->nholders > 0 ? e->holders[0].xid : (TransactionId) e->overflow_mxid;
+}
+
 typedef struct SiftRowLockStripe
 {
 	SiftRowLockEntry entries[SIFT_ROWLOCK_BUCKETS];
@@ -125,7 +132,8 @@ extern void sift_tbl_rowlock_clear_lockers(Relation rel);
 extern bool sift_tbl_rowlock_set_staged(Relation rel, uint64 tid, uint32 token);
 /* The rows lo..hi the (sub)transaction xid of subtransaction sub staged and has not written, held until it ends: a unique check of another transaction waits for it */
 extern bool sift_tbl_rowlock_set_staged_range(Relation rel, uint64 lo, uint64 hi, TransactionId xid, SubTransactionId sub);
-extern uint32 sift_tbl_rowlock_speculative_token(Relation rel, uint64 tid);
+/* What a dirty snapshot learns of a row it sees from its entry: the token of a speculative insert, and the deleter or updater that runs while its change is still in its stage (the xmax to wait for) */
+extern void sift_tbl_rowlock_dirty_probe(Relation rel, uint64 tid, Snapshot snap);
 
 /* The speculative insert of the row ended (table/f2/spec.h): true when a probe asked for the stage that holds it to be written; the stage was written; what a dirty probe of an address no part holds learns */
 extern bool sift_tbl_rowlock_spec_done(Relation rel, uint64 tid, bool succeeded);

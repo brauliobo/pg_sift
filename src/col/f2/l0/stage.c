@@ -626,11 +626,15 @@ bound_stages(const SiftTxnStage *keep)
 	}
 }
 
+/* Only a stage that grew is bounded: one that shrank (a subtransaction rolled back, while the stages of the transaction are walked) writes and drops none */
 void
 sift_stage_host_staged(SiftTxnStage *st, uint64 bytes)
 {
+	bool		grew = bytes > st->host_mem;
+
 	host_mem_set(st, bytes);
-	bound_stages(st);
+	if (grew)
+		bound_stages(st);
 }
 
 /* A transaction of an index over a heap whose rows alone fill work_mem loads rows, it does not trickle them in: its stage writes them as parts, as the stage of a bulk insert does */

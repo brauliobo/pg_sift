@@ -1,0 +1,52 @@
+Parsed test spec with 3 sessions
+
+starting permutation: s1_begin s1_move s2_update s1_commit s3_read
+step s1_begin: BEGIN;
+step s1_move: UPDATE iso_mp SET tenant_id = 2 WHERE id = 1;
+step s2_update: UPDATE iso_mp SET label = 'new' WHERE id = 1; <waiting ...>
+step s1_commit: COMMIT;
+step s2_update: <... completed>
+ERROR:  tuple to be locked was already moved to another partition due to concurrent update
+step s3_read: SELECT tableoid::regclass AS part, id, tenant_id, label FROM iso_mp ORDER BY id;
+part    |id|tenant_id|label
+--------+--+---------+-----
+iso_mp_2| 1|        2|old  
+iso_mp_1| 2|        1|old  
+(2 rows)
+
+
+starting permutation: s1_begin s1_move s1_flush s2_delete s1_commit s3_read
+step s1_begin: BEGIN;
+step s1_move: UPDATE iso_mp SET tenant_id = 2 WHERE id = 1;
+step s1_flush: SELECT count(*) FROM iso_mp;
+count
+-----
+    2
+(1 row)
+
+step s2_delete: DELETE FROM iso_mp WHERE id = 1; <waiting ...>
+step s1_commit: COMMIT;
+step s2_delete: <... completed>
+ERROR:  tuple to be locked was already moved to another partition due to concurrent update
+step s3_read: SELECT tableoid::regclass AS part, id, tenant_id, label FROM iso_mp ORDER BY id;
+part    |id|tenant_id|label
+--------+--+---------+-----
+iso_mp_2| 1|        2|old  
+iso_mp_1| 2|        1|old  
+(2 rows)
+
+
+starting permutation: s1_begin s1_move s2_lock s1_commit s3_read
+step s1_begin: BEGIN;
+step s1_move: UPDATE iso_mp SET tenant_id = 2 WHERE id = 1;
+step s2_lock: SELECT id FROM iso_mp WHERE id = 1 FOR UPDATE; <waiting ...>
+step s1_commit: COMMIT;
+step s2_lock: <... completed>
+ERROR:  tuple to be locked was already moved to another partition due to concurrent update
+step s3_read: SELECT tableoid::regclass AS part, id, tenant_id, label FROM iso_mp ORDER BY id;
+part    |id|tenant_id|label
+--------+--+---------+-----
+iso_mp_2| 1|        2|old  
+iso_mp_1| 2|        1|old  
+(2 rows)
+

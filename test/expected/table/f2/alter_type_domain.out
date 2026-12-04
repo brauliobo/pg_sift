@@ -1,0 +1,46 @@
+-- A change between a domain and its base type that PostgreSQL makes without a rewrite keeps the cells of the parts: one that changes how a part keeps the strings (bare bytes against the
+-- datum image) is refused, a USING expression that computes the value rewrites the rows, and one that keeps the form (a number, a domain of a number) is let through.
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
+\set VERBOSITY default
+CREATE DOMAIN atd_txt AS text;
+CREATE DOMAIN atd_num AS numeric(10,2);
+CREATE DOMAIN atd_int AS int;
+CREATE TABLE atd (id int, label atd_txt, body text, value_num atd_num, counter_a atd_int) USING sift_table;
+INSERT INTO atd SELECT g, 'label' || g, 'body' || g, g + 0.25, g * 10 FROM generate_series(1, 3) g;
+-- the domain of a string and its base type: refused both ways
+ALTER TABLE atd ALTER COLUMN label TYPE text;
+ERROR:  cannot change the type of column "label" of sift_table "atd" to text without rewriting it
+DETAIL:  The parts of a sift_table keep the strings of the two types in different forms, and PostgreSQL changes this type without rewriting the rows.
+HINT:  Give a USING expression that computes each value, such as USING label || ''.
+ALTER TABLE atd ALTER COLUMN body TYPE atd_txt;
+ERROR:  cannot change the type of column "body" of sift_table "atd" to atd_txt without rewriting it
+DETAIL:  The parts of a sift_table keep the strings of the two types in different forms, and PostgreSQL changes this type without rewriting the rows.
+HINT:  Give a USING expression that computes each value, such as USING body || ''.
+ALTER TABLE atd ALTER COLUMN label TYPE text USING label::text;
+ERROR:  cannot change the type of column "label" of sift_table "atd" to text without rewriting it
+DETAIL:  The parts of a sift_table keep the strings of the two types in different forms, and PostgreSQL changes this type without rewriting the rows.
+HINT:  Give a USING expression that computes each value, such as USING label || ''.
+-- a USING expression that computes the value rewrites the rows
+ALTER TABLE atd ALTER COLUMN label TYPE text USING label || '';
+ALTER TABLE atd ALTER COLUMN body TYPE atd_txt USING body || '';
+-- the same form either way: no rewrite needed
+ALTER TABLE atd ALTER COLUMN counter_a TYPE int;
+ALTER TABLE atd ALTER COLUMN value_num TYPE numeric;
+SELECT id, label, length(label) AS label_len, body, length(body) AS body_len, value_num, counter_a FROM atd ORDER BY id;
+ id | label  | label_len | body  | body_len | value_num | counter_a 
+----+--------+-----------+-------+----------+-----------+-----------
+  1 | label1 |         6 | body1 |        5 |      1.25 |        10
+  2 | label2 |         6 | body2 |        5 |      2.25 |        20
+  3 | label3 |         6 | body3 |        5 |      3.25 |        30
+(3 rows)
+
+SELECT pg_typeof(label) AS label_type, pg_typeof(body) AS body_type FROM atd LIMIT 1;
+ label_type | body_type 
+------------+-----------
+ text       | atd_txt
+(1 row)
+
+DROP TABLE atd;
+DROP DOMAIN atd_txt;
+DROP DOMAIN atd_num;
+DROP DOMAIN atd_int;

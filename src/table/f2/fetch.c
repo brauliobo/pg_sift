@@ -65,6 +65,7 @@ typedef struct SiftTblF2Fetch
 	MemoryContext cx;
 	MemoryContext rowcx;
 	SiftF2GranuleBuf *gb;
+	uint64		gb_version;		/* the manifest version gb and entry were located under: a newer one may have given the partition its first pending delete or column delta */
 	bool		held;			/* gb is held across the calls of an index scan (sift_f2_gbuf_hold); the fetch of a transaction gives it back at its end itself */
 	bool		reset;			/* reset since its last row: an index scan that ends resets it too, so its next row, not the reset, writes the column deltas staged since */
 	SiftPartitionEntry entry;
@@ -135,6 +136,25 @@ fetch_new(Relation rel, MemoryContext parent, bool held)
 	f->rowcx = AllocSetContextCreate(parent, "sift f2 fetch row", ALLOCSET_SMALL_SIZES);
 	f->frames = MemoryContextAllocZero(parent, Max(RelationGetDescr(rel)->natts, 1) * sizeof(SiftF2Frame *));
 	return f;
+}
+
+/* The manifest version of the relation, from shared memory when it is there */
+static uint64
+manifest_version(Relation rel)
+{
+	SiftShmIndexMeta peek;
+
+	return sift_shm_manifest_peek(&rel->rd_locator, &peek) ? peek.manifest_version : sift_col_meta_read(rel).manifest_version;
+}
+
+bool
+sift_tbl_f2_flush_host_pending(Relation rel)
+{
+	const SiftTxnStage *st = sift_stage_peek(rel);
+	bool		any = st != NULL && st->host_pending > 0;
+
+	sift_stage_flush_host_pending(rel);
+	return any;
 }
 
 /* The column deltas of earlier commands are written before the index is read, as a sequential scan writes the stage at its start: a chain at its cap moves rows to new addresses */
@@ -309,7 +329,10 @@ sift_tbl_f2_fetch_filter_page(IndexFetchTableData *data, Snapshot snap, BlockNum
 	return left;
 }
 
-/* A SERIALIZABLE fetch locates each row again: the entry of its partition can have taken its first column delta since the last row of the granule; so does a row the stage holds a record of, which locating writes */
+/*
+ * A SERIALIZABLE fetch locates each row again: the entry of its partition can have taken its first column delta since the last row of the granule; so does a row the stage holds a record of,
+ * which locating writes, and any row once the manifest changed since the granule was located (a pending delete or a column delta of the partition written by another command)
+ */
 static bool
 fetch_one(SiftTblF2Fetch *f, uint64 tid, Snapshot snapshot, TupleTableSlot *slot)
 {
@@ -317,13 +340,13 @@ fetch_one(SiftTblF2Fetch *f, uint64 tid, Snapshot snapshot, TupleTableSlot *slot
 	const SiftColDeltaGranMap *gm;
 	int			row;
 
-	if (f->reset)
-		sift_stage_flush_host_pending(rel);
+	if (f->reset && sift_tbl_f2_flush_host_pending(rel))
+		sift_col_delta_scan_reset(f->delta);
 	f->reset = false;
 	fetch_snapshot(f, snapshot);
 	/* Acquire the page predicate lock before reading the manifest/slabs so a concurrent writer's conflict-in check cannot slip past before we lock. */
 	sift_tbl_f2_predicate_point(rel, tid, snapshot);
-	row = f->gb != NULL && !f->vis.serializable && !sift_stage_holds_in(rel, tid, tid) ? row_in_granule(f->gb, tid) : -1;
+	row = f->gb != NULL && !f->vis.serializable && !sift_stage_holds_in(rel, tid, tid) && f->gb_version == manifest_version(rel) ? row_in_granule(f->gb, tid) : -1;
 	ExecClearTuple(slot);
 	MemoryContextReset(f->rowcx);
 	if (row < 0)
@@ -335,6 +358,7 @@ fetch_one(SiftTblF2Fetch *f, uint64 tid, Snapshot snapshot, TupleTableSlot *slot
 			return true;
 		fetch_drop_granule(f);
 		f->store = sift_f2_store_open(rel);
+		f->gb_version = manifest_version(rel);
 		if (!sift_tbl_f2_locate_or_wait(rel, f->store, tid, snapshot, &loc, &waiting))
 		{
 			if (waiting)
@@ -346,7 +370,7 @@ fetch_one(SiftTblF2Fetch *f, uint64 tid, Snapshot snapshot, TupleTableSlot *slot
 		row = loc.row;
 	}
 	SIFT_POINT("sift-fetch-located");
-	if (!sift_tbl_f2_vis_point(&f->vis, f->gb, (uint16) row, sift_tbl_f2_pending_dead(&f->vis, &f->entry, tid)))
+	if (!sift_tbl_f2_vis_point(&f->vis, f->gb, (uint16) row, &f->entry))
 		return false;
 	gm = sift_col_delta_scan_map(f->delta, &f->entry, f->gb);
 	sift_f2_slot_store(slot, rel, f->store, f->gb, (uint16) row, sift_col_delta_scan_part_map(f->delta), gm, f->rowcx, f->frames);
@@ -394,9 +418,8 @@ static SiftTblF2Fetch *
 tx_fetch_for(Relation rel)
 {
 	SiftTblF2Fetch *f = tx_fetch;
-	SiftShmIndexMeta peek;
-	uint64		version = sift_shm_manifest_peek(&rel->rd_locator, &peek) ? peek.manifest_version : sift_col_meta_read(rel).manifest_version;
 	SiftF2Store *store = sift_f2_store_open(rel);
+	uint64		version = manifest_version(rel);
 
 	if (f == NULL || f->base.rel != rel || tx_relid != RelationGetRelid(rel) || tx_manifest_version != version || f->store != store)
 	{

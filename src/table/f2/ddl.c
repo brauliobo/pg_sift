@@ -21,6 +21,7 @@
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
 #include "utils/syscache.h"
+#include "utils/typcache.h"
 #include "catalog/namespace.h"
 #include "catalog/pg_constraint.h"
 #include "catalog/pg_index.h"
@@ -437,6 +438,30 @@ check_ttl_column(Relation rel, const char *column, const char *what)
 						errhint("Clear the TTL first with SELECT sift.set_ttl('%s'::regclass, '%s', NULL).", RelationGetRelationName(rel), column)));
 }
 
+/*
+ * A change between a domain and its base type that PostgreSQL makes without a rewrite (no USING expression that computes a value, no domain constraint to check) keeps the cells the parts
+ * hold: one between a type whose string a headerless store keeps bare and one whose string it keeps as its datum (sift_f2_attr_bare_bytes judges the declared type) would have them read in
+ * the other form
+ */
+static void
+check_type_change(Relation rel, const SiftF2Store *store, const AlterTableCmd *cmd)
+{
+	const ColumnDef *def = castNode(ColumnDef, cmd->def);
+	AttrNumber	attnum = get_attnum(RelationGetRelid(rel), cmd->name);
+	Oid			typid;
+
+	if (!store->headerless || attnum <= 0 || (def->raw_default != NULL && !IsA(def->raw_default, ColumnRef) && !IsA(def->raw_default, TypeCast)))
+		return;
+	typid = typenameTypeId(NULL, def->typeName);
+	if (getBaseType(typid) != getBaseType(TupleDescAttr(RelationGetDescr(rel), attnum - 1)->atttypid) || DomainHasConstraints(typid) ||
+		sift_f2_type_bare_bytes(typid) == sift_f2_attr_bare_bytes(TupleDescAttr(RelationGetDescr(rel), attnum - 1)))
+		return;
+	ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+					errmsg("cannot change the type of column \"%s\" of sift_table \"%s\" to %s without rewriting it", cmd->name, RelationGetRelationName(rel), format_type_be(typid)),
+					errdetail("The parts of a sift_table keep the strings of the two types in different forms, and PostgreSQL changes this type without rewriting the rows."),
+					errhint("Give a USING expression that computes each value, such as USING %s || ''.", quote_identifier(cmd->name))));
+}
+
 /* From PostgreSQL 18 the NOT NULL of a column is a constraint too, which DROP CONSTRAINT drops by its name */
 static void
 check_ttl_constraint(Relation rel, const char *conname)
@@ -505,6 +530,7 @@ sift_tbl_f2_ddl_before(Relation rel, AlterTableStmt *stmt)
 			case AT_AlterColumnType:
 				if (!is_time_type(getBaseType(typenameTypeId(NULL, castNode(ColumnDef, cmd->def)->typeName))))
 					check_ttl_column(rel, cmd->name, "change the type of");
+				check_type_change(rel, store, cmd);
 				fold = fence = true;
 				break;
 			case AT_AddColumn:

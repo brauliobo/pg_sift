@@ -233,7 +233,13 @@ sift_col_meta_init(Relation rel, SiftAmKind am, uint64 compat_flags, uint32 sche
 void
 sift_col_meta_init_fork(Relation rel, SiftAmKind am, uint64 compat_flags, uint32 schema_hash, uint32 state_flags)
 {
-	BulkWriteState *bulk = smgr_bulk_start_rel(rel, INIT_FORKNUM);
+	sift_col_meta_init_smgr(RelationGetSmgr(rel), INIT_FORKNUM, true, am, compat_flags, schema_hash, state_flags);
+}
+
+void
+sift_col_meta_init_smgr(SMgrRelation srel, ForkNumber fork, bool use_wal, SiftAmKind am, uint64 compat_flags, uint32 schema_hash, uint32 state_flags)
+{
+	BulkWriteState *bulk = smgr_bulk_start_smgr(srel, fork, use_wal);
 	BulkWriteBuffer buf[SIFT_FIRST_SLAB_BLKNO + SIFT_FIRST_SLAB_BLOCKS];
 
 	for (BlockNumber b = 0; b < lengthof(buf); b++)

@@ -9,6 +9,9 @@
 #include "storage/lock.h"
 
 #include "table/f2/lock/2pc.h"
+#include "table/f2/lock/esc.h"
+#include "table/f2/lock/int.h"
+#include "table/f2/lock/mxid.h"
 
 static LOCKMODE
 lock_mode(LockTupleMode mode)
@@ -45,6 +48,38 @@ sift_lock_2pc_hold(Oid dbid, Oid relid, uint64 tid, LockTupleMode mode, bool fir
 	(void) LockAcquire(&tuple, lock_mode(mode), false, false);
 	if (first_of_relation)
 		(void) LockAcquire(&marker, RowShareLock, false, false);
+}
+
+void
+sift_lock_2pc_prepare_row(const SiftTouched *t)
+{
+	SiftRowLockTable *rows = sift_tbl_rowlock_map();
+	int			si = sift_rowlock_stripe_of(&t->key);
+	SiftRowLockEntry *e;
+	SiftMxMembers members = SIFT_MX_NONE;
+	MultiXactId overflow = InvalidMultiXactId;
+	int			mode = -1;
+	Oid			dbid,
+				relid;
+	bool		first;
+
+	sift_rowlock_stripe_acquire(rows, si, LW_EXCLUSIVE);
+	e = sift_rowlock_find(rows, si, &t->key);
+	if (e != NULL)
+	{
+		e->flags |= SIFT_ROWLOCK_PREPARE_HELD;
+		mode = sift_hold_held_mode(e);
+		overflow = e->overflow_mxid;
+	}
+	sift_tbl_rowlock_unlock(si);
+	if (MultiXactIdIsValid(overflow))
+	{
+		sift_mx_read(&members, overflow);
+		mode = Max(mode, sift_mx_held_mode(&members));
+		sift_mx_free(&members);
+	}
+	if (mode >= 0 && sift_esc_prepared_ids(&t->key.locator, &dbid, &relid, &first))
+		sift_lock_2pc_hold(dbid, relid, t->key.tid, (LockTupleMode) mode, first);
 }
 
 bool
