@@ -970,7 +970,7 @@ sift_agg_agg_cost(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, co
 }
 
 void
-sift_agg_scan_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, AttrNumber key, Cost *open, Cost *total)
+sift_agg_scan_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, AttrNumber key, const List *vqual, Cost *open, Cost *total)
 {
 	ScanBytes	b;
 	SiftCostInputs in;
@@ -992,7 +992,7 @@ sift_agg_scan_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, 
 	b.measure_io_row = cols_bytes(b.view, measure, ix, false, NULL, NULL, true, b.io_col_row);
 	price_addresses(&b, ix);
 	in = scan_inputs(&b);
-	in.qual_row = in_lists_cost(b.view, ix, false, rel->baserestrictinfo) + image_ops(root, rel, ix, bms_union(filter, measure), false) * cpu_operator_cost;
+	in.qual_row = pg_qual_cost(root, ix, vqual) + in_lists_cost(b.view, ix, false, rel->baserestrictinfo) + image_ops(root, rel, ix, bms_union(filter, measure), false) * cpu_operator_cost;
 	*open = open_cost(SIFT_OPEN_OPS * cpu_operator_cost, stats_parts(b.view) - 1.0);
 	sift_agg_choose_workers(&in, Min(b.surv / (in.g_eff * sift_f2_granule_rows()), 1.0), false, false, *open, 0, &startup, total);
 }

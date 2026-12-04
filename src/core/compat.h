@@ -206,6 +206,13 @@ typedef JsonbParseState *SiftJsonbBuild;
 #define sift_define_index(relid, stmt)	DefineIndex(relid, stmt, InvalidOid, InvalidOid, InvalidOid, -1, false, true, false, false, true)
 #endif
 
+/* Equalities of the relation's own restrictions bind every column of one of its unique indexes: at most one row (19 dropped the operator lists) */
+#if PG_VERSION_NUM >= 190000
+#define sift_rel_unique_bound(root, rel)	relation_has_unique_index_for(root, rel, NIL, NULL)
+#else
+#define sift_rel_unique_bound(root, rel)	relation_has_unique_index_for(root, rel, NIL, NIL, NIL)
+#endif
+
 /* The checksum of a page about to be written to the file (19 renamed the in-place form) */
 #if PG_VERSION_NUM >= 190000
 #define sift_page_set_checksum	PageSetChecksum

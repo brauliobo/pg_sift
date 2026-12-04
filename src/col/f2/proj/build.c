@@ -15,6 +15,7 @@
 #include "storage/lmgr.h"
 
 #include "col/f2/agg/proj/pred.h"
+#include "col/f2/cache.h"
 #include "col/f2/compact/compact.h"
 #include "col/f2/del/delvec.h"
 #include "col/f2/del/delvec_delta.h"
@@ -633,10 +634,11 @@ sift_proj_refresh(Relation rel, const SiftF2Store *store)
 	return built;
 }
 
+/* from the registry in shared memory, which every commit of the projection directory updates: the planner of a relation without projections reads no block of it */
 bool
 sift_proj_relation_has(Relation rel)
 {
-	return sift_col_meta_read(rel).nprojs > 0;
+	return (sift_f2_manifest_meta(rel).ro_compat_flags & SIFT_ROCOMPAT_PROJECTIONS) != 0;
 }
 
 SiftExtent *

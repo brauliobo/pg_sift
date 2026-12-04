@@ -402,7 +402,7 @@ index_total(TopNPlan *p, double k, double page)
 	Cost		open,
 				scan;
 
-	p->spec.is_table ? sift_agg_source_scan_price(p->root, p->rel, p->src, 0, &open, &scan) : sift_agg_scan_price(p->root, p->rel, p->index, 0, &open, &scan);
+	p->spec.is_table ? sift_agg_source_scan_price(p->root, p->rel, p->src, 0, &open, &scan) : sift_agg_scan_price(p->root, p->rel, p->index, 0, NIL, &open, &scan);
 	if (walked >= 0)
 		return open + (sift_agg_fetch_cost(false) + cpu_operator_cost) * Min(walked, p->rel->tuples) + cpu_tuple_cost * k;
 	if (!p->spec.is_table && !p->spec.with_ties && !ordered && sift_agg_gpu_topn_forced(&p->spec))

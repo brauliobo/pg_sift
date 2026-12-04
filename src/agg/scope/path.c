@@ -36,7 +36,7 @@ sift_agg_scope_scan_price(ScopePlan *p, double kept, RelOptInfo *input_rel, doub
 	const Cost join = sift_agg_read_cost(input_rel->cheapest_total_path) + fallback->total_cost - input_rel->cheapest_total_path->total_cost;
 
 	if (ix != NULL)
-		sift_agg_scan_price(p->root, rel, ix, 0, &open, &scan);
+		sift_agg_scan_price(p->root, rel, ix, 0, NIL, &open, &scan);
 	else
 	{
 		sift_agg_table_spec_cost(p->root, rel, p->spec.relid, &p->scan_spec, groups, &open, &scan);
