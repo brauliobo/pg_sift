@@ -76,6 +76,7 @@ typedef struct TWorldSpec
 	uint32		months;
 	bool		coded;			/* member ids scattered over a wide range */
 	bool		big_float;		/* a few floats of 1e15 */
+	bool		bins;			/* the float measure is a map measure with buckets: its leaves count the five bins around TW_BIN_CUT */
 	uint32		nkeys;
 	uint32		keys_per_member;	/* 0..keys_per_member keys a member */
 	bool		clustered;		/* each member one key, rows ordered by key */

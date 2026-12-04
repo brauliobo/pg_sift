@@ -195,6 +195,8 @@ extern bool sift_agg_scope_key_count_ok(const ScopePlan *p, int nparts);
 extern bool sift_agg_scope_runtime_stable_expr(Node *r);
 extern Node *sift_agg_strip_relabel(Node *n);
 extern bool sift_agg_scope_bin_filter(ScopePlan *p, const Node *n, int *meas, int *mask);
+/* The predicate of count(CASE WHEN pred THEN c END) of a constant c or sum(CASE WHEN pred THEN 1 ELSE 0 END) of integers, which count the rows count(*) FILTER (WHERE pred) does; NULL: none */
+extern const Node *sift_agg_scope_case_count(const Aggref *a, SiftAggKind kind);
 
 /* window.c: time window predicates and date_trunc('month', ...) group expressions */
 extern bool sift_agg_scope_compile_window_qual(ScopePlan *p, OpExpr *op);

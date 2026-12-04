@@ -16,6 +16,7 @@
 #include "utils/typcache.h"
 
 #include "agg/explain.h"
+#include "agg/expr/pg.h"
 #include "agg/safety.h"
 #include "agg/scope/scope.h"
 #include "core/catname.h"
@@ -280,6 +281,16 @@ const_double(const Const *c, double *out)
 		default:
 			return false;
 	}
+}
+
+const Node *
+sift_agg_scope_case_count(const Aggref *a, SiftAggKind kind)
+{
+	const Node *arg = list_length(a->args) == 1 ? (const Node *) ((const TargetEntry *) linitial(a->args))->expr : NULL;
+	const Node *res;
+	const Node *pred = a->aggfilter != NULL || (kind != SAGG_COUNT && (kind != SAGG_SUM || a->aggtype != INT8OID)) ? NULL : sift_agg_case_count_pred(arg, kind == SAGG_SUM, &res);
+
+	return pred != NULL && IsA(res, Const) && !((const Const *) res)->constisnull ? pred : NULL;
 }
 
 bool

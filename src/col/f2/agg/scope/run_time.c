@@ -96,6 +96,8 @@ sift_f2_scope_agg_datum(const SiftAggCall *a, const SiftScopeCubeAcc *c, bool *i
 		const uint32 mask = (uint32) (a->fclause - 1);
 		uint64		cnt = (mask & 32) ? l->nnull : 0;
 
+		*isnull = a->kind == SAGG_SUM && c->row_count == 0;
+
 		for (int b = 0; b < 5; b++)
 			if ((mask >> b) & 1)
 				cnt += l->bin_n[b];

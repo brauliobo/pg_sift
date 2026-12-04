@@ -104,7 +104,7 @@ add_bins(const SiftPreaggDecl *dc, SiftPreaggCubeDesc *cd)
 {
 	for (int m = 0; dc != NULL && m < cd->nmeasures; m++)
 		for (int b = 0; b < dc->nbuckets; b++)
-			if (dc->bleaf[b] == cd->meas_leaf[m] && cd->meas_kind[m] != SIFT_PMEAS_F4)
+			if (dc->bleaf[b] == cd->meas_leaf[m])
 			{
 				cd->bin_meas = (uint8) (m + 1);
 				memcpy(cd->bin_cut, dc->bcut[b], sizeof(cd->bin_cut));

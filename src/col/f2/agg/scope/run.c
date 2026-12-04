@@ -267,7 +267,7 @@ emit_row(void *arg, Datum key, int32 month, const SiftScopeCubeAcc *c)
 
 	for (int i = 0; i < sp->ncols; i++)
 	{
-		if (sp->col[i] >= 0 && sp->agg[sp->col[i]].fclause > 0 && !(c->leaf[sp->agg[sp->col[i]].arg.attno].zflags & SIFT_SLA_BINS))
+		if (sp->col[i] >= 0 && sp->agg[sp->col[i]].fclause > 0 && c->row_count > 0 && !(c->leaf[sp->agg[sp->col[i]].arg.attno].zflags & SIFT_SLA_BINS))
 			st->inexact = true;
 		v[i] = sp->col[i] == SCOPE_COL_KEY ? key : sp->col[i] == SCOPE_COL_MONTH ? sift_f2_scope_bucket_datum(sp->month_type, st->time_grain, month) :
 			sp->col[i] == SCOPE_COL_KEYS ? Int64GetDatum(row_keys(st, c)) : agg_datum(&sp->agg[sp->col[i]], c, &n[i]);

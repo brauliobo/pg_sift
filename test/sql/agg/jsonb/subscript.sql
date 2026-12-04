@@ -1,5 +1,5 @@
 -- doc['k'] (and doc['o']['a']) is doc -> 'k' (doc -> 'o' -> 'a') for every document: both read the member of an object and give NULL for an array or a scalar. Sift Aggregate reads a subscript of
--- constant object keys as it reads the chain of ->: a comparison of a member, a group key on Format 1, a key under ->>. A key an array reads as the index of an element ('0', ' 1') or an integer
+-- constant object keys as it reads the chain of ->: a comparison of a member, a group key on Format 1, a key under ->>. A key an array reads as the index of an element ('0', ' 1', E'\t1') or an integer
 -- subscript is not one, and keeps the normal plan. Each statement runs with the scan and without it: `scan` or `plain`, then whether the rows are the same; `why`: an arm the plan uses.
 CREATE EXTENSION pg_sift_test CASCADE;
 CREATE EXTENSION pg_sift_helpers;
@@ -41,7 +41,10 @@ INSERT INTO shapes VALUES
   (8,  'text compare',      $q$SELECT count(*) FROM $T WHERE doc['s'] ->> 0 IS NULL$q$),
   (9,  'index key',         $q$SELECT count(*) FROM $T WHERE doc['0'] = '{"f": true, "s": "a"}'$q$),
   (10, 'spaced index key',  $q$SELECT count(*) FROM $T WHERE doc[' 1'] = '7'$q$),
-  (11, 'integer subscript', $q$SELECT count(*) FROM $T WHERE doc[1] = '7'$q$);
+  (11, 'integer subscript', $q$SELECT count(*) FROM $T WHERE doc[1] = '7'$q$),
+  (12, 'tab index key',     $q$SELECT count(*) FROM $T WHERE doc[E'\t1'] = '7'$q$),
+  (13, 'newline index key', $q$SELECT count(*) FROM $T WHERE doc[E'\n 1'] = '7'$q$),
+  (14, 'tab path key',      $q$SELECT doc #>> ARRAY[E'\t0', 's'] AS s, count(*) FROM $T GROUP BY 1$q$);
 
 SELECT tbl, n, label, ss_check(replace(q, '$T', tbl)) AS outcome FROM (VALUES (1, 'ss'), (2, 'ss_f1')) t(ord, tbl), shapes ORDER BY ord, n;
 

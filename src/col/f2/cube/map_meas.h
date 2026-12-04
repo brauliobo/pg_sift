@@ -20,6 +20,7 @@ typedef struct SiftScopeMapMeasures
 {
 	uint16		n;
 	SiftScopeMapMeasure entry[SIFT_SCOPE_MEAS_CAP];
+	double		slot_cut[SIFT_SCOPE_MEAS_CAP][2];	/* read: the cuts of the measure of each slot that has bins, the bin_cut of a shape read from the object */
 } SiftScopeMapMeasures;
 
 struct SiftScopeSection;

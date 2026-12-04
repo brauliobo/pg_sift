@@ -221,6 +221,9 @@ live_round(TCheck *t, TWorld *w, const SiftScopeMeta *m, SiftScopePairMap *tpm, 
 		TCHK(t, gh == th, "%s: key %lld presence", label, (long long) key);
 		if (gh && th)
 			TCHK(t, sift_scube_same(&got, &truth, SIFT_SAME_TIME | (minmax ? 0 : SIFT_SAME_EXTREMES) | (distinct ? 0 : SIFT_SAME_DSETS)), "%s: key %lld minmax %d distinct %d: cube differs", label, (long long) key, minmax, distinct);
+		if (gh && th && w->shape.bin_meas != 0)
+			TCHK(t, (got.leaf[1].zflags & SIFT_SLA_BINS) && memcmp(got.leaf[1].bin_n, truth.leaf[1].bin_n, sizeof(truth.leaf[1].bin_n)) == 0,
+				 "%s: key %lld: the bins of the live cube are those of its live rows", label, (long long) key);
 		if (gh)
 			sift_scube_free(&got);
 		if (th)
@@ -327,7 +330,7 @@ void
 scope_scenario_delta(TCheck *t)
 {
 	TWorld		w;
-	TWorldSpec	sp = {.nmembers = 200, .maxrows = 200, .long_pct = 10, .granule_rows = 128, .nparts = 3, .months = 8, .nkeys = 5, .keys_per_member = 2, .rich = true};
+	TWorldSpec	sp = {.nmembers = 200, .maxrows = 200, .long_pct = 10, .granule_rows = 128, .nparts = 3, .months = 8, .nkeys = 5, .keys_per_member = 2, .rich = true, .bins = true};
 	SiftScopeBuildSpec spec;
 	StringInfoData obj;
 	SiftScopeMeta m;

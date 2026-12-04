@@ -62,6 +62,9 @@ extern bool sift_agg_pgexpr_plan_ok_bound(PlannerInfo *root, const Expr *e);
 /* The function is the cast of a jsonb to a number (int2, int4, int8, float8), which raises for a JSON null before PostgreSQL 18 */
 extern bool sift_agg_jsonb_number_cast(Oid funcid);
 
+/* CASE WHEN pred THEN res END (sum: CASE WHEN pred THEN 1 ELSE 0 END of integers), which counts the rows pred holds for: pred and res; NULL: e is no such CASE */
+extern const Node *sift_agg_case_count_pred(const Node *e, bool sum, const Node **res);
+
 /* The expression starts a sub-plan or reads an executor parameter: only the node that runs the scan can evaluate it */
 extern bool sift_agg_pgexpr_exec(const Node *e);
 

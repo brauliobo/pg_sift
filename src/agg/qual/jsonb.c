@@ -146,7 +146,7 @@ path_key(const Expr *e)
 static bool
 object_key(const char *key)
 {
-	return key != NULL && strchr(" +-0123456789", key[strspn(key, " ")]) == NULL;
+	return key != NULL && strchr(" +-0123456789", key[strspn(key, " \t\n\r\v\f")]) == NULL;
 }
 
 /* doc -> 'k' as a call with a path of one key: jsonb_extract_path(doc, 'k') or doc #> '{k}' (as_text false), jsonb_extract_path_text(doc, 'k') or doc #>> '{k}' (as_text true) */

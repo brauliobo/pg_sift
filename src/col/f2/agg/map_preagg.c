@@ -301,7 +301,7 @@ bin_pred(const SiftPreaggCubeDesc *cd, const SiftPred *p)
 
 	if (p->op == SPO_IS_NULL || p->op == SPO_NOT_NULL)
 		return true;
-	if (p->op > SPO_GE || f8 != (cd->meas_kind[cd->bin_meas - 1] == SIFT_PMEAS_F8) || (!f8 && p->kind != SPK_INT))
+	if (p->op > SPO_GE || f8 != (cd->meas_kind[cd->bin_meas - 1] >= SIFT_PMEAS_F4) || (!f8 && p->kind != SPK_INT))
 		return false;
 	return f8 ? p->f == cd->bin_cut[0] || p->f == cd->bin_cut[1] : p->i == (int64) cd->bin_cut[0] || p->i == (int64) cd->bin_cut[1];
 }

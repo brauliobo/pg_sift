@@ -78,6 +78,7 @@ sift_scope_map_meas_read(SiftScopeMapMeasures *maps, const SiftScopeSection *sec
 			.has_bins = (uint8) (w->flags & 1U),
 			.bin_cut = {w->bin_cut[0], w->bin_cut[1]}
 		};
+		memcpy(maps->slot_cut[w->slot], w->bin_cut, sizeof(w->bin_cut));
 		sift_scope_bytes_read(sec, pool + off, w->key_len, m->key);
 		if (memchr(m->key, 0, w->key_len) != NULL || pg_encoding_verifymbstr(PG_UTF8, m->key, w->key_len) != w->key_len)
 			return false;

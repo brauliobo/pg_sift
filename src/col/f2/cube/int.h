@@ -16,8 +16,13 @@ sift_scube_shape_bin_add(const SiftScopeShape *sh, SiftScopeLeafAgg *l, uint32 m
 	const double *cut;
 	int			b;
 
-	if (!((sh->bin_meas >> m) & 1) || sh->bin_cut == NULL)
+	if (!((sh->bin_meas >> m) & 1))
 		return;
+	if (sh->bin_cut == NULL)
+	{
+		l->zflags &= ~SIFT_SLA_BINS;
+		return;
+	}
 	cut = sh->bin_cut[m];
 	if ((sh->float_meas >> m) & 1)
 	{
