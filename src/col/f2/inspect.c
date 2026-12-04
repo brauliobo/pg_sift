@@ -255,7 +255,7 @@ granule_bytes(Relation rel, const SiftPart *part, Census *c)
 			c->bytes[CAT_GRANULE_EXC] += exc;
 			c->bytes[chunk_cat(ch.ref->enc)] += ch.ref->len - Min(exc, ch.ref->len);
 		}
-		c->bytes[CAT_GRANULE_TID] += gd.data_len - chunks;
+		c->bytes[CAT_GRANULE_TID] += gd.data_len - Min(chunks, gd.data_len);
 		covered += gd.data_len;
 	}
 	return covered;
@@ -423,6 +423,7 @@ size_census(Relation rel, const SiftColMetaPageData *meta, Census *c)
 	}
 	else
 		census_pages_fast(rel, meta, &all, live_pages, nblocks, c);
+	pfree(all.entries);
 	return (uint64) nblocks * BLCKSZ;
 }
 

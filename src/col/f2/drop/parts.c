@@ -41,6 +41,7 @@
 #include "core/inspect.h"
 #include "core/memtrack.h"
 #include "core/meta_peek.h"
+#include "core/sql/sql.h"
 #include "core/wal_conflict.h"
 #include "core/xid_cache.h"
 #include "col/f2/l0/stage.h"
@@ -331,11 +332,8 @@ sift_f2_drop_parts_before(Relation rel, SiftF2Store *store, int slot, int64 cuto
 static Relation
 open_table(Oid relid)
 {
-	Relation	rel;
+	Relation	rel = sift_open_target(relid, AccessExclusiveLock, SIFT_RETENTION_ACL);
 
-	sift_require_acl(relid, SIFT_RETENTION_ACL);
-	rel = relation_open(sift_rel_must_exist(relid), AccessExclusiveLock);
-	sift_require_acl(relid, SIFT_RETENTION_ACL);
 	sift_rel_reject_partitioned(rel);
 	if (rel->rd_rel->relkind == RELKIND_INDEX)
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("\"%s\" is an index: dropping its parts would leave it without rows its table keeps", RelationGetRelationName(rel)),
@@ -395,7 +393,6 @@ sift_drop_parts_before(PG_FUNCTION_ARGS)
 	SiftDropResult r;
 	TimestampTz cutoff;
 	int			slot;
-	TupleDesc	tupdesc;
 	Datum		values[5];
 	bool		nulls[5] = {false};
 
@@ -405,9 +402,7 @@ sift_drop_parts_before(PG_FUNCTION_ARGS)
 	cutoff = PG_GETARG_TIMESTAMPTZ(1);
 	if (TIMESTAMP_NOT_FINITE(cutoff))
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("cutoff must be a finite timestamp")));
-	if (RecoveryInProgress())
-		ereport(ERROR, (errcode(ERRCODE_READ_ONLY_SQL_TRANSACTION), errmsg("cannot drop parts during recovery")));
-	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &tupdesc) == TYPEFUNC_COMPOSITE, "sift.drop_parts_before returns a row type");
+	sift_require_writable("sift.drop_parts_before()");
 	rel = open_table(PG_GETARG_OID(0));
 	store = sift_f2_store_open(rel);
 	slot = time_slot_of(rel, store, PG_ARGISNULL(2) ? NULL : text_to_cstring(PG_GETARG_TEXT_PP(2)));
@@ -419,5 +414,5 @@ sift_drop_parts_before(PG_FUNCTION_ARGS)
 	values[2] = Int64GetDatum(r.bytes_reclaimed);
 	values[3] = Int32GetDatum(r.parts_partial);
 	values[4] = Int32GetDatum(r.parts_unsettled);
-	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(BlessTupleDesc(tupdesc), values, nulls)));
+	PG_RETURN_DATUM(sift_result_row(fcinfo, values, nulls));
 }

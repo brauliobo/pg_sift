@@ -127,29 +127,58 @@ read_page(const BlockMap *m, BlockNumber blk, SiftPageType type, uint32 magic, b
 	return copy;
 }
 
-/* Every page of a chain, from head on; a chain that loops, or one this pass cannot follow, is not named and its blocks are no orphans' */
+/* Names the page at blk (its payload is data) and returns the next block of the chain, InvalidBlockNumber at its end */
+typedef BlockNumber (*PageVisit) (BlockMap *m, BlockNumber blk, const char *data, void *arg);
+
+/* Every page of a chain of pages of one type, from head on: a chain longer than the file loops, wherever its pages lie */
 static void
-claim_chain(BlockMap *m, Owner kind, BlockNumber head, const ChainSpec *c)
+claim_page_chain(BlockMap *m, BlockNumber head, SiftPageType type, uint32 magic, bool sum, const char *what, PageVisit visit, void *arg)
 {
-	uint32		limit = RelationGetNumberOfBlocks(m->rel);
+	uint64		steps = 0,
+				nblocks = RelationGetNumberOfBlocks(m->rel);
 
 	for (BlockNumber blk = head; blk != InvalidBlockNumber;)
 	{
-		Page		p = read_page(m, blk, c->type, c->magic, c->sum, OWNER_LABELS[kind]);
+		Page		p;
 
 		CHECK_FOR_INTERRUPTS();
-		if (limit-- == 0)
-			SIFT_CORRUPT(m->rel, "The chain of %s pages from block %u loops.", OWNER_LABELS[kind], head);
-		if (c->flags_off >= 0 && (*(uint16 *) (SiftPageGetData(p) + c->flags_off) & c->unsupported) != 0)
-		{
-			m->complete = false;
-			pfree(p);
-			return;
-		}
-		claim(m, kind, blk, 1);
-		memcpy(&blk, SiftPageGetData(p) + c->link_off, sizeof(blk));
+		if (++steps > nblocks)
+			SIFT_CORRUPT(m->rel, "The chain of %s pages from block %u loops.", what, head);
+		p = read_page(m, blk, type, magic, sum, what);
+		blk = visit(m, blk, SiftPageGetData(p), arg);
 		pfree(p);
 	}
+}
+
+typedef struct ChainVisit
+{
+	Owner		kind;
+	const ChainSpec *c;
+} ChainVisit;
+
+/* a chain this pass cannot follow is not named and its blocks are no orphans' */
+static BlockNumber
+chain_page(BlockMap *m, BlockNumber blk, const char *data, void *arg)
+{
+	const ChainVisit *v = arg;
+	BlockNumber next;
+
+	if (v->c->flags_off >= 0 && (*(const uint16 *) (data + v->c->flags_off) & v->c->unsupported) != 0)
+	{
+		m->complete = false;
+		return InvalidBlockNumber;
+	}
+	claim(m, v->kind, blk, 1);
+	memcpy(&next, data + v->c->link_off, sizeof(next));
+	return next;
+}
+
+static void
+claim_chain(BlockMap *m, Owner kind, BlockNumber head, const ChainSpec *c)
+{
+	ChainVisit	v = {kind, c};
+
+	claim_page_chain(m, head, c->type, c->magic, c->sum, OWNER_LABELS[kind], chain_page, &v);
 }
 
 static void
@@ -263,26 +292,34 @@ claim_slab(BlockMap *m, const SiftPartitionEntry *e)
 		claim_chain(m, OWN_SLAB, e->l0_slab_blk, &L0_SLAB);
 }
 
+typedef struct ListVisit
+{
+	const SiftPartitionEntry *e;
+	uint64		listed;
+} ListVisit;
+
+static BlockNumber
+part_list_page(BlockMap *m, BlockNumber blk, const char *data, void *arg)
+{
+	ListVisit  *v = arg;
+	const SiftPartListPageData *l = (const SiftPartListPageData *) data;
+
+	if (l->part_id != v->e->part_id || l->nparts == 0 || (v->listed += l->nparts) > v->e->nparts)
+		SIFT_CORRUPT(m->rel, "The part list page at block %u is not partition %llu's.", blk, (unsigned long long) v->e->part_id);
+	claim(m, OWN_LIST, blk, 1);
+	return l->next_blk;
+}
+
 static void
 claim_partition(BlockMap *m, const SiftPartitionEntry *e)
 {
 	SiftPartDesc *parts;
 	int			np;
-	uint32		listed = 0;
+	ListVisit	v = {e, 0};
 
-	for (BlockNumber blk = e->manifest_blk; blk != InvalidBlockNumber;)
-	{
-		Page		p = read_page(m, blk, SIFT_PT_PARTLIST, SIFT_PARTLIST_MAGIC, true, "part list page");
-		const SiftPartListPageData *l = (const SiftPartListPageData *) SiftPageGetData(p);
-
-		if (l->part_id != e->part_id || l->nparts == 0 || (listed += l->nparts) > e->nparts)
-			SIFT_CORRUPT(m->rel, "The part list page at block %u is not partition %llu's.", blk, (unsigned long long) e->part_id);
-		claim(m, OWN_LIST, blk, 1);
-		blk = l->next_blk;
-		pfree(p);
-	}
-	if (listed != e->nparts)
-		SIFT_CORRUPT(m->rel, "Partition %llu lists %u parts and its entry counts %u.", (unsigned long long) e->part_id, listed, (unsigned) e->nparts);
+	claim_page_chain(m, e->manifest_blk, SIFT_PT_PARTLIST, SIFT_PARTLIST_MAGIC, true, "part list page", part_list_page, &v);
+	if (v.listed != e->nparts)
+		SIFT_CORRUPT(m->rel, "Partition %llu lists %llu parts and its entry counts %u.", (unsigned long long) e->part_id, (unsigned long long) v.listed, (unsigned) e->nparts);
 	parts = sift_manifest_read_parts(m->rel, e, &np);
 	for (int i = 0; i < np; i++)
 	{
@@ -376,25 +413,24 @@ claim_partitions(BlockMap *m)
 	}
 }
 
-/* The extents of one list of the allocator with the pages of the list */
+/* A page of one list of the allocator with its extents */
+static BlockNumber
+free_list_page(BlockMap *m, BlockNumber blk, const char *data, void *arg)
+{
+	const SiftFsmPageData *l = (const SiftFsmPageData *) data;
+
+	if (l->nentries > SIFT_FSM_PAGE_CAP)
+		SIFT_CORRUPT(m->rel, "The free list page at block %u holds %u extents.", blk, (unsigned) l->nentries);
+	claim(m, OWN_LIST, blk, 1);
+	for (uint32 i = 0; i < l->nentries; i++)
+		claim(m, OWN_FREE, l->ext[i].start, l->ext[i].nblocks);
+	return l->next_blk;
+}
+
 static void
 claim_list(BlockMap *m, BlockNumber head)
 {
-	uint32		limit = RelationGetNumberOfBlocks(m->rel);
-
-	for (BlockNumber blk = head; blk != InvalidBlockNumber;)
-	{
-		Page		p = read_page(m, blk, SIFT_PT_FSM_PAGE, SIFT_FSM_MAGIC, false, "free list page");
-		const SiftFsmPageData *l = (const SiftFsmPageData *) SiftPageGetData(p);
-
-		if (limit-- == 0 || l->nentries > SIFT_FSM_PAGE_CAP)
-			SIFT_CORRUPT(m->rel, "The free list page at block %u loops or holds %u extents.", blk, (unsigned) l->nentries);
-		claim(m, OWN_LIST, blk, 1);
-		for (uint32 i = 0; i < l->nentries; i++)
-			claim(m, OWN_FREE, l->ext[i].start, l->ext[i].nblocks);
-		blk = l->next_blk;
-		pfree(p);
-	}
+	claim_page_chain(m, head, SIFT_PT_FSM_PAGE, SIFT_FSM_MAGIC, false, "free list page", free_list_page, NULL);
 }
 
 /* The free lists with their pages, the queue of released extents, the pages of the chain of the slabs, and the free blocks of every slab of metadata pages */

@@ -18,6 +18,7 @@
 #include "col/scope/scope.h"
 #include "col/track_hear.h"
 #include "core/meta_peek.h"
+#include "core/sql/sql.h"
 
 /* ---- the journal of a parent index ---- */
 
@@ -206,7 +207,6 @@ sift_col_conn_state(PG_FUNCTION_ARGS)
 	Relation	index = sift_col_open_inspect(PG_GETARG_OID(0), NULL);
 	Relation	heap = table_open(index->rd_index->indrelid, AccessShareLock);
 	SiftConnStamp st;
-	TupleDesc	desc;
 	Datum		v[3];
 	bool		nulls[3] = {false};
 	uint64		lineage = 0,
@@ -214,14 +214,13 @@ sift_col_conn_state(PG_FUNCTION_ARGS)
 	bool		has = sift_jrnl_state(index, &lineage, &records);
 	SiftConnWhy why = sift_jrnl_take(heap, index, GetTransactionSnapshot(), &st);
 
-	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &desc) == TYPEFUNC_COMPOSITE, "return type must be a row type");
 	v[0] = Int64GetDatum((int64) lineage);
 	v[1] = Int64GetDatum((int64) records);
 	v[2] = CStringGetTextDatum(sift_conn_why_name(why));
 	nulls[0] = nulls[1] = !has;
 	table_close(heap, NoLock);
 	index_close(index, NoLock);
-	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(desc, v, nulls)));
+	PG_RETURN_DATUM(sift_result_row(fcinfo, v, nulls));
 }
 
 PG_FUNCTION_INFO_V1(sift_col_conn_fill);

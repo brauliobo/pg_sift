@@ -34,6 +34,7 @@ sift_owner_sql(Oid rel, const SiftOwnerSql *q)
 	int			sec;
 	int			nest;
 	bool		pushed = !ActiveSnapshotSet();
+	volatile bool spi = false;
 
 	GetUserIdAndSecContext(&uid, &sec);
 	SetUserIdAndSecContext(rel_owner(rel), sec | SECURITY_LOCAL_USERID_CHANGE | SECURITY_RESTRICTED_OPERATION);
@@ -46,6 +47,7 @@ sift_owner_sql(Oid rel, const SiftOwnerSql *q)
 		int			rc;
 
 		SPI_connect();
+		spi = true;
 		rc = SPI_execute_with_args(q->sql, q->nargs, (Oid *) q->types, (Datum *) q->values, q->nulls, q->read_only, q->limit);
 		SIFT_INVARIANT(rc == q->expect, "sift: could not run a statement as the owner of a relation: %s", q->sql);
 		if (q->rows != NULL)
@@ -53,7 +55,8 @@ sift_owner_sql(Oid rel, const SiftOwnerSql *q)
 	}
 	PG_FINALLY();
 	{
-		SPI_finish();
+		if (spi)
+			SPI_finish();
 		if (pushed)
 			PopActiveSnapshot();
 		AtEOXact_GUC(false, nest);

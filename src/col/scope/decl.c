@@ -847,13 +847,16 @@ sift_scope_member_text(Relation index, int scope)
 }
 
 int
-sift_scope_leaves(Relation index, SiftColDef *defs, int n, int *leaf, int *nscope, bool (*kept)[SIFT_COL_MAX_COLS])
+sift_scope_leaves(Relation index, SiftColDef *defs, int n, int max, int *leaf, int *nscope, bool (*kept)[SIFT_COL_MAX_COLS])
 {
 	SiftScopeSpecs *specs = sift_scope_specs(index);
 	int			first = n,
 				time;
 
 	*nscope = 0;
+	if (specs != NULL && n + specs->n > Min(max, SIFT_COL_MAX_COLS))
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("an index with a scope holds at most %d columns", Min(max, SIFT_COL_MAX_COLS)),
+						errhint("Leave out the columns the queries do not read, or create several indexes.")));
 	for (int c = 0; specs != NULL && c < specs->n; c++)
 	{
 		const SiftScopeSpec *s = specs->s[c];
@@ -868,9 +871,6 @@ sift_scope_leaves(Relation index, SiftColDef *defs, int n, int *leaf, int *nscop
 		n++;
 		(*nscope)++;
 	}
-	if (*nscope > 0 && n > SIFT_COL_MAX_COLS)
-		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("an index with a scope holds at most %d columns", SIFT_COL_MAX_COLS),
-						errhint("Leave out the columns the queries do not read, or create several indexes.")));
 	time = sift_scope_time_leaf(defs, first);
 	for (int c = 0; c < *nscope; c++)
 		scope_kept(index, specs->s[c], leaf[c], time, defs, n, kept[c]);

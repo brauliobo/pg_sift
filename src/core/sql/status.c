@@ -83,11 +83,12 @@ sift_table_options_unapplied(PG_FUNCTION_ARGS)
 {
 	Oid			relid = PG_GETARG_OID(0);
 	Relation	rel;
-	bool		unapplied = false;
+	bool		unapplied = false,
+				busy;
 
-	if (!sift_may_inspect(relid) || !ConditionalLockRelationOid(relid, AccessShareLock))
+	if (!sift_may_inspect(relid))
 		PG_RETURN_BOOL(false);
-	rel = try_relation_open(relid, NoLock);
+	rel = sift_try_open_listed(relid, AccessShareLock, &busy);
 	if (rel != NULL)
 	{
 		if (sift_tbl_is_table(rel))
@@ -111,15 +112,10 @@ static void
 fill_heap_bytes(StatusRow *row, const Candidate *c, int64 size)
 {
 	Relation	heap;
+	bool		busy;
 
-	if (c->heap == c->relid || !ConditionalLockRelationOid(c->heap, AccessShareLock))
+	if (c->heap == c->relid || (heap = sift_try_open_listed(c->heap, AccessShareLock, &busy)) == NULL)
 		return;
-	heap = try_relation_open(c->heap, NoLock);
-	if (heap == NULL)
-	{
-		UnlockRelationOid(c->heap, AccessShareLock);
-		return;
-	}
 	put_i64(row, ST_HEAP_BYTES, (int64) RelationGetNumberOfBlocks(heap) * BLCKSZ);
 	put_ratio(row, ST_COMPRESSION_RATIO, (int64) RelationGetNumberOfBlocks(heap) * BLCKSZ, size);
 	relation_close(heap, AccessShareLock);
@@ -191,7 +187,8 @@ status_one(const Candidate *c, StatusRow *row)
 	SiftApiRel	r = {.am = c->am};
 	SiftApiSpace sp;
 	int64		size;
-	bool		quarantined;
+	bool		quarantined,
+				busy;
 
 	if (!sift_may_inspect(c->heap))
 		return false;
@@ -201,22 +198,11 @@ status_one(const Candidate *c, StatusRow *row)
 		put_text(row, ST_STATE, "invalid");
 		return true;
 	}
-	if (!ConditionalLockRelationOid(c->relid, AccessShareLock))
-	{
+	r.rel = sift_try_open_listed(c->relid, AccessShareLock, &busy);
+	if (r.rel == NULL && busy)
 		put_text(row, ST_STATE, "locked");
-		return true;
-	}
-	r.rel = try_relation_open(c->relid, NoLock);
 	if (r.rel == NULL)
-	{
-		UnlockRelationOid(c->relid, AccessShareLock);
-		return false;
-	}
-	if (RELATION_IS_OTHER_TEMP(r.rel))
-	{
-		relation_close(r.rel, AccessShareLock);
-		return false;
-	}
+		return busy;
 	r.peek = sift_meta_peek_format(r.rel);
 	r.inspect = sift_meta_inspect_ops(r.peek, r.am == SIFT_API_TABLE);
 	size = (int64) RelationGetNumberOfBlocks(r.rel) * BLCKSZ;

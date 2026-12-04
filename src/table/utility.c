@@ -326,14 +326,15 @@ read_rebuilt(void *arg)
 		bool		isnull;
 		Oid			relid = DatumGetObjectId(SPI_getbinval(SPI_tuptable->vals[i], SPI_tuptable->tupdesc, 1, &isnull));
 		HeapTuple	tp = SearchSysCache1(RELOID, ObjectIdGetDatum(relid));
+		Oid			table = IndexGetRelation(relid, true);
 		Rebuilt    *b;
 
 		if (!HeapTupleIsValid(tp))
 			continue;
-		if (((Form_pg_class) GETSTRUCT(tp))->relkind == RELKIND_INDEX)
+		if (((Form_pg_class) GETSTRUCT(tp))->relkind == RELKIND_INDEX && OidIsValid(table))
 		{
 			b = palloc(sizeof(Rebuilt));
-			*b = (Rebuilt) {relid, IndexGetRelation(relid, false), ((Form_pg_class) GETSTRUCT(tp))->relnamespace, ((Form_pg_class) GETSTRUCT(tp))->relname};
+			*b = (Rebuilt) {relid, table, ((Form_pg_class) GETSTRUCT(tp))->relnamespace, ((Form_pg_class) GETSTRUCT(tp))->relname};
 			r->out = lappend(r->out, b);
 		}
 		ReleaseSysCache(tp);
@@ -363,7 +364,7 @@ rebuilt_as(const Rebuilt *b)
 {
 	Oid			relid = SearchSysCacheExists1(RELOID, ObjectIdGetDatum(b->relid)) ? InvalidOid : get_relname_relid(NameStr(b->name), b->nsp);
 
-	return OidIsValid(relid) && get_rel_relkind(relid) == RELKIND_INDEX && IndexGetRelation(relid, false) == b->table ? relid : InvalidOid;
+	return OidIsValid(relid) && get_rel_relkind(relid) == RELKIND_INDEX && IndexGetRelation(relid, true) == b->table ? relid : InvalidOid;
 }
 
 static const char *const rebind_sql[] = {

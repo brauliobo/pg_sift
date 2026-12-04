@@ -20,6 +20,7 @@
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
 #include "utils/timestamp.h"
+#include "common/int.h"
 
 #include "col/f2/meta.h"
 #include "col/f2/tier/host.h"
@@ -64,15 +65,12 @@ may_read_policy(Oid relid)
  * index is locked first, as VACUUM and the maintenance lock it, so that no maintenance runs on the directory while the policy changes.
  */
 static Relation
-open_f2_rel(Oid relid, AclMode any_of)
+open_f2_rel(Oid relid, AclMode any_of, const char *fn)
 {
 	Relation	rel;
 
-	sift_require_acl(relid, any_of);
-	if (get_rel_relkind(sift_rel_must_exist(relid)) == RELKIND_INDEX)
-		LockRelationOid(IndexGetRelation(relid, false), ShareUpdateExclusiveLock);
-	rel = relation_open(relid, ShareUpdateExclusiveLock);
-	sift_require_acl(relid, any_of);
+	sift_require_writable(fn);
+	rel = sift_open_target(relid, ShareUpdateExclusiveLock, any_of);
 	sift_rel_reject_partitioned(rel);
 	if (!is_col_index(rel) && !sift_tbl_is_table(rel))
 		ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("\"%s\" is not a sift_table or a sift_col index", RelationGetRelationName(rel))));
@@ -101,7 +99,14 @@ require_arg(FunctionCallInfo fcinfo, int i, const char *name)
 static int64
 interval_us(const Interval *iv)
 {
-	return iv->time + (int64) iv->day * USECS_PER_DAY + (int64) iv->month * 30 * USECS_PER_DAY;
+	int64		day,
+				month,
+				us;
+
+	if (pg_mul_s64_overflow(iv->day, USECS_PER_DAY, &day) || pg_mul_s64_overflow(iv->month, 30 * USECS_PER_DAY, &month) ||
+		pg_add_s64_overflow(iv->time, day, &us) || pg_add_s64_overflow(us, month, &us))
+		ereport(ERROR, (errcode(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), errmsg("interval out of range")));
+	return us;
 }
 
 static void
@@ -178,7 +183,7 @@ sift_set_tier_policy(PG_FUNCTION_ARGS)
 	require_arg(fcinfo, 1, "uri");
 	require_arg(fcinfo, 2, "move_after");
 	require_server_resource_owner("set a tier policy");
-	rel = open_f2_rel(PG_GETARG_OID(0), ACL_MAINTAIN);
+	rel = open_f2_rel(PG_GETARG_OID(0), ACL_MAINTAIN, "sift.set_tier_policy()");
 	uri = text_to_cstring(PG_GETARG_TEXT_PP(1));
 	move_after = PG_GETARG_INTERVAL_P(2);
 	endpoint = PG_ARGISNULL(3) ? NULL : text_to_cstring(PG_GETARG_TEXT_PP(3));
@@ -215,7 +220,7 @@ sift_clear_tier_policy(PG_FUNCTION_ARGS)
 	bool		had;
 
 	require_server_resource_owner("clear a tier policy");
-	rel = open_f2_rel(PG_GETARG_OID(0), ACL_MAINTAIN);
+	rel = open_f2_rel(PG_GETARG_OID(0), ACL_MAINTAIN, "sift.clear_tier_policy()");
 	had = sift_tier_policy_of(rel, &old);
 	if (had)
 	{
@@ -283,9 +288,7 @@ sift_set_ttl(PG_FUNCTION_ARGS)
 	require_arg(fcinfo, 1, "col");
 	(void) sift_rel_must_exist(PG_GETARG_OID(0));
 	PreventInTransactionBlock(true, "sift.set_ttl()");
-	if (RecoveryInProgress())
-		ereport(ERROR, (errcode(ERRCODE_READ_ONLY_SQL_TRANSACTION), errmsg("cannot set a TTL during recovery")));
-	rel = open_f2_rel(PG_GETARG_OID(0), SIFT_RETENTION_ACL);
+	rel = open_f2_rel(PG_GETARG_OID(0), SIFT_RETENTION_ACL, "sift.set_ttl()");
 	if (is_col_index(rel))
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("\"%s\" is a sift_col index: a TTL would drop index entries of rows its table keeps", RelationGetRelationName(rel)),
 						errhint("Set the TTL on the sift_table, or delete the old rows of the table and let the index follow.")));
@@ -359,7 +362,7 @@ sift_tier_status(PG_FUNCTION_ARGS)
 
 		if (!may_read_policy(rows[i].relid))
 			continue;
-		rel = try_relation_open(rows[i].relid, AccessShareLock);
+		rel = sift_try_open_listed(rows[i].relid, AccessShareLock, NULL);
 		if (rel == NULL)
 			continue;
 		if (may_read_policy(rows[i].relid) && is_f2(rel))

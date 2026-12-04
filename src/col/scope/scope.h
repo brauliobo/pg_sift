@@ -68,7 +68,7 @@ extern Oid	sift_scope_fact_oid(Relation owner);
  * The leaves a scope index adds after its own and the connection leaves: one "<key_name>#scope" per scope. Appended to defs from n; returns the new count, leaf[] the leaf of each scope,
  * kept[s][leaf]: the leaves the scope segments of scope s store values of (the others are empty in them: no chunk, no directory, no summary)
  */
-extern int	sift_scope_leaves(Relation index, SiftColDef *defs, int n, int *leaf, int *nscope, bool (*kept)[SIFT_COL_MAX_COLS]);
+extern int	sift_scope_leaves(Relation index, SiftColDef *defs, int n, int max, int *leaf, int *nscope, bool (*kept)[SIFT_COL_MAX_COLS]);
 /* The leaf the units of a scope are cut by after its key: the first date, timestamp or timestamptz column of the index, -1 when there is none */
 extern int	sift_scope_time_leaf(const SiftColDef *defs, int n);
 /* The checks of a declared scope's relation (ERROR with a hint when it does not qualify); left open in *rel, AccessShare */

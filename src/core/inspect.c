@@ -15,6 +15,9 @@
 #include "catalog/pg_index.h"
 #include "commands/defrem.h"
 #include "commands/trigger.h"
+#include "access/relation.h"
+#include "storage/lmgr.h"
+#include "tcop/utility.h"
 #include "catalog/namespace.h"
 #include "fmgr.h"
 #include "miscadmin.h"
@@ -89,10 +92,53 @@ sift_require_acl(Oid relid, AclMode any_of)
 
 	if (kind == '\0')
 		sift_rel_missing(relid);
-	table = kind == RELKIND_INDEX ? IndexGetRelation(relid, false) : relid;
-
+	table = kind == RELKIND_INDEX ? IndexGetRelation(relid, true) : relid;
+	if (!OidIsValid(table))
+		sift_rel_missing(relid);
 	if (pg_class_aclmask(table, GetUserId(), any_of, ACLMASK_ANY) == 0)
 		aclcheck_error(ACLCHECK_NO_PRIV, get_relkind_objtype(kind), sift_rel_name(relid));
+}
+
+Relation
+sift_open_target(Oid relid, LOCKMODE lock, AclMode any_of)
+{
+	Relation	rel;
+	Oid			table;
+
+	sift_require_acl(relid, any_of);
+	table = get_rel_relkind(relid) == RELKIND_INDEX ? IndexGetRelation(relid, true) : InvalidOid;
+	if (OidIsValid(table))
+		LockRelationOid(table, lock);
+	rel = try_relation_open(relid, lock);
+	if (rel == NULL)
+		sift_rel_missing(relid);
+	sift_require_acl(relid, any_of);
+	return rel;
+}
+
+Relation
+sift_try_open_listed(Oid relid, LOCKMODE lock, bool *busy)
+{
+	Relation	rel;
+
+	if (busy != NULL && (*busy = !ConditionalLockRelationOid(relid, lock)))
+		return NULL;
+	rel = try_relation_open(relid, busy != NULL ? NoLock : lock);
+	if (rel == NULL && busy != NULL)
+		UnlockRelationOid(relid, lock);
+	if (rel != NULL && RELATION_IS_OTHER_TEMP(rel))
+	{
+		relation_close(rel, lock);
+		return NULL;
+	}
+	return rel;
+}
+
+void
+sift_require_writable(const char *fn)
+{
+	PreventCommandIfReadOnly(fn);
+	PreventCommandDuringRecovery(fn);
 }
 
 bool
@@ -201,7 +247,7 @@ sift_require_select(PG_FUNCTION_ARGS)
 
 	if (!OidIsValid(relid))
 		ereport(ERROR, (errcode(ERRCODE_UNDEFINED_TABLE), errmsg("the relation does not exist")));
-	if (pg_class_aclcheck(relid, GetOuterUserId(), ACL_SELECT) != ACLCHECK_OK)
+	if (pg_class_aclcheck(sift_rel_must_exist(relid), GetOuterUserId(), ACL_SELECT) != ACLCHECK_OK)
 		aclcheck_error(ACLCHECK_NO_PRIV, get_relkind_objtype(get_rel_relkind(relid)), get_rel_name(relid));
 	PG_RETURN_VOID();
 }

@@ -186,7 +186,12 @@ void
 sift_keymap_hold(SiftKeyMap *m)
 {
 	if (OidIsValid(m->store) && m->holds++ == 0)
+	{
+		MemoryContext old = MemoryContextSwitchTo(m->cx);
+
 		m->held = store_open(m);
+		MemoryContextSwitchTo(old);
+	}
 }
 
 void
@@ -370,25 +375,22 @@ Datum
 sift_keymap_datum(SiftKeyMap *m, int64 code)
 {
 	uint32		len;
-	const char *s;
+	SiftKeyStore *vs = code < 0 ? NULL : store_open(m);
+	const char *s = vs ? sift_keystore_string(vs, (uint32) code, &len) : sift_cdict_str(m->extra, (uint32) (-1 - code), &len);
+	Datum		d;
 
-	if (code < 0)
-		s = sift_cdict_str(m->extra, (uint32) (-1 - code), &len);
-	else
-	{
-		SiftKeyStore *vs = store_open(m);
-
-		s = sift_keystore_string(vs, (uint32) code, &len);
-		store_close(m, vs);
-	}
 	if (m->typid == UUIDOID)
 	{
 		pg_uuid_t  *u = palloc(UUID_LEN);
 
 		memcpy(u->data, s, UUID_LEN);
-		return UUIDPGetDatum(u);
+		d = UUIDPGetDatum(u);
 	}
-	return PointerGetDatum(cstring_to_text_with_len(s, len));
+	else
+		d = PointerGetDatum(cstring_to_text_with_len(s, len));
+	if (vs)
+		store_close(m, vs);
+	return d;
 }
 
 /* The bytes of the value a transient code stands for (a map with no store) */

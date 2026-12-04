@@ -139,7 +139,7 @@ extern SiftConnWhy sift_conn_vouches(Relation parent_heap, Relation parent_index
  * The leaves a connected index takes from its parents (SIFT_COLD_FOUND): for each connection, in the order of the option, the flag that the parent row was found
  * ("<fk>#found"). Appended to defs from n; returns the new count, and found[] the leaf of the flag of each of the *nconn connections.
  */
-extern int	sift_conn_leaves(Relation child_index, SiftColDef *defs, int n, int *found, int *nconn);
+extern int	sift_conn_leaves(Relation child_index, SiftColDef *defs, int n, int max, int *found, int *nconn);
 /* The parent index that serves a connection (ERROR with a hint when there is none); the parent table is left open in *parent, locked AccessShare */
 extern Oid	sift_conn_parent_index(Relation child_heap, Relation child_index, const SiftConnSpec *s, Relation *parent);
 extern PGDLLIMPORT int sift_col_connect_refresh_pct;

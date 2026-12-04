@@ -169,7 +169,8 @@ time_literal(const char *p, SiftProjTime kind, int64 *out)
 {
 	int64		y, mo, d, hh = 0, mi = 0, ss = 0, us = 0;
 
-	if (!read_digits(&p, 4, &y) || *p++ != '-' || !read_digits(&p, 2, &mo) || *p++ != '-' || !read_digits(&p, 2, &d) || mo < 1 || mo > 12 || d < 1 || d > 31)
+	if (!read_digits(&p, 4, &y) || *p++ != '-' || !read_digits(&p, 2, &mo) || *p++ != '-' || !read_digits(&p, 2, &d) || mo < 1 || mo > 12 || d < 1 ||
+		d > sift_proj_days_from_civil(mo == 12 ? y + 1 : y, mo % 12 + 1, 1) - sift_proj_days_from_civil(y, (int) mo, 1))
 		return false;
 	*out = sift_proj_days_from_civil(y, (int) mo, (int) d) - DAYS_1970_TO_2000;
 	if (kind == SPT_DATE)
@@ -179,7 +180,7 @@ time_literal(const char *p, SiftProjTime kind, int64 *out)
 		p++;
 		if (!read_digits(&p, 2, &hh) || *p++ != ':' || !read_digits(&p, 2, &mi))
 			return false;
-		if (*p == ':' && (p++, !read_digits(&p, 2, &ss)))
+		if ((*p == ':' && (p++, !read_digits(&p, 2, &ss))) || hh > 23 || mi > 59 || ss > 59)
 			return false;
 		if (*p == '.')
 		{
@@ -656,6 +657,7 @@ typedef struct Buf
 {
 	char	   *p;
 	size_t		n;
+	bool		cut;
 } Buf;
 
 static void bput(Buf *b, const char *fmt,...) pg_attribute_printf(2, 3);
@@ -669,6 +671,7 @@ bput(Buf *b, const char *fmt, ...)
 	va_start(ap, fmt);
 	w = vsnprintf(b->p + b->n, SIFT_PROJ_SPEC_MAX - b->n, fmt, ap);
 	va_end(ap);
+	b->cut |= b->n + (size_t) w >= SIFT_PROJ_SPEC_MAX;
 	b->n = Min(b->n + (size_t) w, SIFT_PROJ_SPEC_MAX - 1);
 }
 
@@ -773,7 +776,7 @@ put_where(Buf *b, const SiftProjSpec *s, const SiftProjColumns *cols)
 	put_preds(b, cols, s->where, s->nwhere);
 }
 
-void
+bool
 sift_proj_spec_canonical(const SiftProjSpec *s, const SiftProjColumns *cols, char out[SIFT_PROJ_SPEC_MAX])
 {
 	Buf			b = {.p = out};
@@ -800,7 +803,7 @@ sift_proj_spec_canonical(const SiftProjSpec *s, const SiftProjColumns *cols, cha
 	if (s->kind != SIFT_PROJ_AGG)
 	{
 		put_where(&b, s, cols);
-		return;
+		return !b.cut;
 	}
 	bput(&b, " MEASURES ");
 	for (int i = 0; i < s->nmeas; i++)
@@ -824,6 +827,7 @@ sift_proj_spec_canonical(const SiftProjSpec *s, const SiftProjColumns *cols, cha
 		}
 	}
 	put_where(&b, s, cols);
+	return !b.cut;
 }
 
 uint32

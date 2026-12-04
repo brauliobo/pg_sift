@@ -306,11 +306,26 @@ tbl_identify(uint8 info)
 	return NULL;
 }
 
+/* The header of a change whose rows fit in the data of the record: NULL for one cut short, or that names more bytes than it holds */
+static const SiftTblChange *
+change_of(XLogReaderState *r)
+{
+	const SiftTblChange *hdr = (const SiftTblChange *) XLogRecGetData(r);
+	uint32		len = XLogRecGetDataLen(r);
+
+	return len >= sizeof(SiftTblChange) && (uint64) hdr->newlen + hdr->oldlen <= len - sizeof(SiftTblChange) ? hdr : NULL;
+}
+
 static void
 tbl_desc(StringInfo buf, XLogReaderState *record)
 {
-	const SiftTblChange *hdr = (const SiftTblChange *) XLogRecGetData(record);
+	const SiftTblChange *hdr = change_of(record);
 
+	if (hdr == NULL)
+	{
+		appendStringInfo(buf, "invalid: %u bytes", XLogRecGetDataLen(record));
+		return;
+	}
 	appendStringInfo(buf, "rel %u/%u/%u new %u old %u bytes", hdr->rlocator.spcOid, hdr->rlocator.dbOid, hdr->rlocator.relNumber,
 					 hdr->newlen, hdr->oldlen);
 }
@@ -339,10 +354,14 @@ tbl_decode(LogicalDecodingContext *ctx, XLogRecordBuffer *buf)
 {
 	XLogReaderState *r = buf->record;
 	TransactionId xid = XLogRecGetXid(r);
-	const SiftTblChange *hdr = (const SiftTblChange *) XLogRecGetData(r);
-	const char *rows = (const char *) (hdr + 1);
+	const SiftTblChange *hdr = change_of(r);
+	const char *rows;
 	ReorderBufferChange *change;
 
+	if (hdr == NULL)
+		ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED), errmsg("the sift_table change at %X/%X holds %u bytes, fewer than the rows it names", LSN_FORMAT_ARGS(buf->origptr),
+															   XLogRecGetDataLen(r))));
+	rows = (const char *) (hdr + 1);
 	ReorderBufferProcessXid(ctx->reorder, xid, buf->origptr);
 	if (SnapBuildCurrentState(ctx->snapshot_builder) < SNAPBUILD_FULL_SNAPSHOT ||
 		!SnapBuildProcessChange(ctx->snapshot_builder, xid, buf->origptr) || ctx->fast_forward)

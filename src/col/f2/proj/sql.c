@@ -261,19 +261,20 @@ require_f2_target(Relation rel)
  * first, as VACUUM and the maintenance lock it: every writer of the projection directory then waits for the change to commit, and none drops a projection whose definition is not yet visible.
  */
 static Relation
-open_for_change(Oid relid)
+open_for_change(Oid relid, const char *fn)
 {
 	Relation	rel;
 
-	if (RecoveryInProgress())
-		ereport(ERROR, (errcode(ERRCODE_READ_ONLY_SQL_TRANSACTION), errmsg("cannot change projections during recovery")));
-	sift_require_acl(relid, ACL_MAINTAIN);
-	if (get_rel_relkind(sift_rel_must_exist(relid)) == RELKIND_INDEX)
-		LockRelationOid(IndexGetRelation(relid, false), ShareUpdateExclusiveLock);
-	rel = relation_open(relid, ShareUpdateExclusiveLock);
-	sift_require_acl(relid, ACL_MAINTAIN);
+	sift_require_writable(fn);
+	rel = sift_open_target(relid, ShareUpdateExclusiveLock, ACL_MAINTAIN);
 	require_f2_target(rel);
 	return rel;
+}
+
+static void
+spec_too_long(const char *name)
+{
+	ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("the spec of projection \"%s\" is longer than %d bytes once written out", name, SIFT_PROJ_SPEC_MAX - 1)));
 }
 
 /* The relation of a projection listing, locked when the caller may read its table and it is a relation that has projections: a stale or foreign OID is not listed */
@@ -290,7 +291,7 @@ open_listed(Oid relid)
 	table = kind == RELKIND_INDEX ? IndexGetRelation(relid, true) : relid;
 	if (!OidIsValid(table) || pg_class_aclcheck_ext(table, GetUserId(), ACL_SELECT, &missing) != ACLCHECK_OK || missing)
 		return NULL;
-	rel = try_relation_open(relid, AccessShareLock);
+	rel = sift_try_open_listed(relid, AccessShareLock, NULL);
 	if (rel != NULL && (rel->rd_rel->relkind == RELKIND_PARTITIONED_TABLE || !is_f2_target(rel)))
 	{
 		relation_close(rel, AccessShareLock);
@@ -323,7 +324,8 @@ sift_proj_defs_rename_column(Relation rel, const char *from, const char *to)
 
 		if (!sift_proj_spec_parse(r->spec, &(SiftProjColumns) {now.n, before}, &spec, err, sizeof(err)))
 			continue;
-		sift_proj_spec_canonical(&spec, &now, canonical);
+		if (!sift_proj_spec_canonical(&spec, &now, canonical))
+			spec_too_long(r->name);
 		if (strcmp(canonical, r->spec) != 0)
 		{
 			(void) def_delete(RelationGetRelid(rel), r->name);
@@ -364,7 +366,7 @@ sift_proj_defs_check_drop_column(Relation rel, const char *column)
 Datum
 sift_create_projection(PG_FUNCTION_ARGS)
 {
-	Relation	rel = open_for_change(PG_GETARG_OID(0));
+	Relation	rel = open_for_change(PG_GETARG_OID(0), "sift.create_projection()");
 	char	   *name = text_to_cstring(PG_GETARG_TEXT_PP(1));
 	char	   *spec_text = text_to_cstring(PG_GETARG_TEXT_PP(2));
 	SiftF2Store *store = sift_f2_store_open(rel);
@@ -380,7 +382,8 @@ sift_create_projection(PG_FUNCTION_ARGS)
 		ereport(ERROR, (errcode(ERRCODE_INVALID_NAME), errmsg("the name of a projection is 1 to %d bytes", SIFT_PROJ_NAME_LEN - 1)));
 	if (!sift_proj_spec_parse(spec_text, &cols, &spec, err, sizeof(err)))
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid projection spec: %s", err)));
-	sift_proj_spec_canonical(&spec, &cols, canonical);
+	if (!sift_proj_spec_canonical(&spec, &cols, canonical))
+		spec_too_long(name);
 	meta = sift_col_meta_read(rel);
 	refs = sift_manifest_read_projs(rel, &meta, &nrefs);
 	if (def_exists(RelationGetRelid(rel), name))
@@ -399,7 +402,7 @@ sift_create_projection(PG_FUNCTION_ARGS)
 Datum
 sift_drop_projection(PG_FUNCTION_ARGS)
 {
-	Relation	rel = open_for_change(PG_GETARG_OID(0));
+	Relation	rel = open_for_change(PG_GETARG_OID(0), "sift.drop_projection()");
 	Oid			relid = RelationGetRelid(rel);
 	char	   *name = text_to_cstring(PG_GETARG_TEXT_PP(1));
 	bool		dropped = def_delete(relid, name);

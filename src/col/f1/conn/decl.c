@@ -34,6 +34,7 @@
 #include "col/f1/conn/conn.h"
 #include "col/pg.h"
 #include "core/restrict.h"
+#include "core/sql/sql.h"
 
 const char *
 sift_conn_skip_ws(const char *p)
@@ -399,13 +400,16 @@ sift_conn_alter(Relation index)
 }
 
 int
-sift_conn_leaves(Relation index, SiftColDef *defs, int n, int *found, int *nconn)
+sift_conn_leaves(Relation index, SiftColDef *defs, int n, int max, int *found, int *nconn)
 {
 	SiftConnSpecs *specs = sift_conn_specs(index);
 
 	*nconn = 0;
 	if (specs == NULL)
 		return n;
+	if (n + specs->n > Min(max, SIFT_COL_MAX_COLS))
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("an index with connections holds at most %d columns", Min(max, SIFT_COL_MAX_COLS)),
+						errhint("Leave out the columns the queries do not read, or create several indexes.")));
 	for (int c = 0; c < specs->n; c++)
 	{
 		const SiftConnSpec *s = specs->c[c];
@@ -459,21 +463,18 @@ sift_col_connection_state(PG_FUNCTION_ARGS)
 	Relation	heap = table_open(index->rd_index->indrelid, AccessShareLock);
 	SiftConnStamp st;
 	SiftConnGen gen;
-	TupleDesc	desc;
 	Datum		v[3];
 	bool		nulls[3] = {false};
 	bool		has = sift_conn_gen(index, &gen);
 	SiftConnWhy why = sift_conn_take(heap, index, GetTransactionSnapshot(), &st, NULL);
-	bool		composite = get_call_result_type(fcinfo, NULL, &desc) == TYPEFUNC_COMPOSITE;
 
-	SIFT_INVARIANT(composite, "return type must be a row type");
 	v[0] = Int64GetDatum((int64) gen.lineage);
 	v[1] = Int64GetDatum((int64) gen.records);
 	v[2] = CStringGetTextDatum(sift_conn_why_name(why));
 	nulls[0] = nulls[1] = !has;
 	table_close(heap, NoLock);
 	index_close(index, NoLock);
-	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(desc, v, nulls)));
+	PG_RETURN_DATUM(sift_result_row(fcinfo, v, nulls));
 }
 
 PG_FUNCTION_INFO_V1(sift_col_connection_fill);
