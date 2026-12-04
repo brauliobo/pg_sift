@@ -37,6 +37,7 @@
 #include "col/f2/uniq/slab.h"
 #include "col/f2/uniq/unique.h"
 #include "col/f2/l0/stage.h"
+#include "col/f2/rel_ops.h"
 #include "col/f2/cache.h"
 #include "col/f2/gbuf/gbuf.h"
 #include "col/scope/scope.h"
@@ -776,6 +777,7 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 	sift_col_warn_f2_build_relopts(heap, index);
 	sift_xact_touch();
 	sift_f2_forget_file(index);
+	sift_f2_schema_hash_forget(index);
 	sift_f2_connect_resolve(heap, index);
 	sift_scope_resolve(heap, index, false, info->ii_Concurrent ? SIFT_JOURNAL_DEFER : SIFT_JOURNAL_PLAIN);
 	choices = sift_f2_choices(index);

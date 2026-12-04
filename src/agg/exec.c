@@ -892,7 +892,10 @@ agg_par_initialize(CustomScanState *node, ParallelContext *pcxt, void *coordinat
 static void
 agg_par_reinitialize(CustomScanState *node, ParallelContext *pcxt, void *coordinate)
 {
-	sift_agg_par_node_reinitialize(((SiftAggState *) node)->par, pcxt, coordinate);
+	SiftAggState *st = (SiftAggState *) node;
+
+	bind_params(st);
+	sift_agg_par_node_reinitialize(st->par, pcxt, coordinate);
 }
 
 static void

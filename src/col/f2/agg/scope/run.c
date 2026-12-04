@@ -39,6 +39,7 @@
 #include "col/am.h"
 #include "col/col.h"
 #include "col/f2/scope/scope.h"
+#include "core/errctx.h"
 #include "col/f2/scope/route.h"
 #include "core/page_io.h"
 #include "core/cmp.h"
@@ -801,6 +802,7 @@ read_sources(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 	Relation	first = st->rel;
 	SiftKeyMap *km = st->km;
 	bool		ok = true;
+	SiftErrCtx	ctx;
 
 	if (list_length(st->scopes) > 1)
 		st->merge = sift_scope_merge_begin(st->spec);
@@ -812,7 +814,9 @@ read_sources(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 			st->rel = spec->is_table ? table_open(spec->relid, AccessShareLock) : index_open(spec->relid, AccessShareLock);
 			st->km = km == NULL ? NULL : sift_f2_scope_keymap(st->rel, spec->ord);
 		}
+		sift_errctx_push(&ctx, RelationGetRelid(st->rel));
 		ok = read_source(st, estate, w);
+		sift_errctx_pop(&ctx);
 		if (st->rel != first)
 			relation_close(st->rel, AccessShareLock);
 		if (!ok)

@@ -1,6 +1,6 @@
 /*
  * test_gtopk - the heap of the best K groups (agg/group/topk.c): the by-reference values it copies stay within work_mem, past which the rows move to a
- * sort, and a row whose values are over 1 GB fails before a copy, never writing past the buffer of its slot.
+ * sort, a row whose values are over 1 GB fails before a copy, never writing past the buffer of its slot, and a heap of no group (k = 0) is refused.
  */
 #include "postgres.h"
 
@@ -147,12 +147,23 @@ test_row_over_1gb_fails_before_the_copy(void)
 	work_mem = 4096;
 }
 
+static void
+test_k_0_keeps_no_group_and_fails(void)
+{
+	Fill		f = {.k = 0,.rows = 1,.bytes = 16,.ncols = 2};
+
+	SIFT_CHECK(!run(&f));
+	SIFT_CHECKF(f.t == NULL && strstr(pgshim_errmsg, "keeps no group") != NULL, "k = 0: %s", pgshim_errmsg);
+	pgshim_reset();
+}
+
 int
 main(void)
 {
 	test_values_within_work_mem_are_held();
 	test_values_past_work_mem_move_to_a_sort();
 	test_row_over_1gb_fails_before_the_copy();
+	test_k_0_keeps_no_group_and_fails();
 	puts("test_gtopk: ok");
 	return 0;
 }

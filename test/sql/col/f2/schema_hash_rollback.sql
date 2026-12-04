@@ -44,6 +44,19 @@ SELECT 1 / 0;
 COMMIT;
 SELECT * FROM sh_serves('body');
 
+-- a rename cannot be prepared: ROLLBACK PREPARED could not take the metapage back. The transaction rolls back and the index serves the names it had
+BEGIN;
+ALTER TABLE sh RENAME COLUMN body TO doc;
+PREPARE TRANSACTION 'sh_rename';
+SELECT * FROM sh_serves('body');
+
+-- a REINDEX after a rename in one transaction writes the hash of the new names, which its commit keeps
+BEGIN;
+ALTER TABLE sh RENAME COLUMN body TO doc;
+REINDEX INDEX sh_col;
+COMMIT;
+SELECT * FROM sh_serves('doc');
+
 -- the paths of an empty index, set and rolled back
 CREATE TABLE she (id int, doc jsonb) WITH (autovacuum_enabled = off);
 CREATE INDEX she_col ON she USING sift_col (id, doc) WITH (paths = 'doc.k int4');
