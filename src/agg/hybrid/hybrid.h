@@ -128,7 +128,7 @@ typedef struct SiftHybridBatch
 	uint16		part_slot;				/* where the row is in the store: the row locator of a TID */
 	uint32		local_g;
 	bool		exact_vis;				/* the store decided visibility of every row of the batch */
-	bool		(*vm_trusted) (void *arg);	/* not exact_vis: asked after the visibility map was read for a row, whether what it said holds (NULL: always) */
+	bool		(*vm_trusted) (void *arg);	/* not exact_vis: asked once after the visibility map was read for the rows of the batch, whether what it said holds (NULL: always) */
 	void	   *vm_arg;
 	const void *cols;					/* the store's own decoded columns of the batch, handed to the sink as they are */
 } SiftHybridBatch;

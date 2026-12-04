@@ -21,8 +21,6 @@
 #include "col/f2/agg/proj/exec.h"
 #include "col/f2/agg/proj/fold.h"
 #include "col/f2/agg/proj/key.h"
-#include "col/f2/l0/slab.h"
-#include "col/f2/l0/stage.h"
 #include "col/am.h"
 #include "core/errctx.h"
 #include "core/memtrack.h"
@@ -415,6 +413,7 @@ fill_plan_est(const SiftAggProjCtx *c, const SiftAggProjSource *src, SiftProjPla
 
 	memset(out, 0, sizeof(*out));
 	strlcpy(out->name, src->ref->name, sizeof(out->name));
+	sift_agg_proj_rest_size(c, src, &out->base_rows, &out->base_bytes);
 	for (int i = 0; i < c->base.n; i++)
 	{
 		const SiftProjLink *l;
@@ -422,8 +421,6 @@ fill_plan_est(const SiftAggProjCtx *c, const SiftAggProjSource *src, SiftProjPla
 		if (src->serve[i].serve == SPS_BASE)
 		{
 			out->nbase++;
-			out->base_rows += (double) (c->base.part[i].nrows - c->base.part[i].ndead);
-			out->base_bytes += (double) c->base.part[i].nbytes;
 			continue;
 		}
 		out->nserved++;
@@ -441,16 +438,6 @@ fill_plan_est(const SiftAggProjCtx *c, const SiftAggProjSource *src, SiftProjPla
 		if (src->serve[i].serve == SPS_OVERLAY)
 			out->dead_rows += (double) c->base.part[i].ndead;
 	}
-	for (int i = 0; i < c->plan->npartitions; i++)
-		if (c->plan->partitions[i].l0_slab_blk != InvalidBlockNumber)
-		{
-			SiftChainStamp st = sift_l0_slab_stamp(c->h->rel, c->plan->partitions[i].part_id,
-												   c->plan->partitions[i].l0_slab_blk);
-
-			out->base_rows += (double) st.count;
-			out->base_bytes += (double) st.pages * BLCKSZ;
-		}
-	out->base_rows += (double) sift_stage_rows(c->h->rel);
 }
 
 bool

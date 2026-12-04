@@ -18,7 +18,6 @@
 #include "utils/hsearch.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
-#include "utils/snapmgr.h"
 
 #include "col/f2/f2.h"
 #include "col/f2/cache.h"
@@ -34,7 +33,6 @@ sift_tbl_f2_declared_paths(Relation rel, Oid paths_relid, AttrNumber attno, cons
 	TupleDesc	desc = RelationGetDescr(rel);
 	StringInfoData spec;
 	Relation	pr;
-	Snapshot	snap;
 	SysScanDesc scan;
 	ScanKeyData key;
 	HeapTuple	tup;
@@ -43,9 +41,8 @@ sift_tbl_f2_declared_paths(Relation rel, Oid paths_relid, AttrNumber attno, cons
 		return NULL;
 	initStringInfo(&spec);
 	pr = table_open(reloid, AccessShareLock);
-	snap = RegisterSnapshot(GetTransactionSnapshot());
 	ScanKeyInit(&key, 1, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(paths_relid));
-	scan = systable_beginscan(pr, InvalidOid, false, snap, 1, &key);
+	scan = systable_beginscan(pr, InvalidOid, false, NULL, 1, &key);
 	while (HeapTupleIsValid(tup = systable_getnext(scan)))
 	{
 		bool		isnull;
@@ -60,7 +57,6 @@ sift_tbl_f2_declared_paths(Relation rel, Oid paths_relid, AttrNumber attno, cons
 		}
 	}
 	systable_endscan(scan);
-	UnregisterSnapshot(snap);
 	table_close(pr, AccessShareLock);
 	if (AttributeNumberIsValid(attno) && spec_of != NULL && spec_of[0] != '\0')
 		appendStringInfo(&spec, "%s%s", spec.len ? ", " : "", spec_of);
@@ -89,6 +85,44 @@ sift_tbl_f2_check_ncols(Relation rel, int ncols)
 		ereport(ERROR, (errcode(ERRCODE_TOO_MANY_COLUMNS), errmsg("table \"%s\" has %d columns, the most a sift_table keeps is %d", RelationGetRelationName(rel), ncols, SIFT_TBL_F2_MAX_COLS)));
 }
 
+/* What a part keeps to tell this leaf from the others of its column: the hash of the path and of how its values are held, in the 24 bits of the identity that a column leaves free */
+static uint32
+path_hash(const SiftColDef *d)
+{
+	const char *below = strncmp(d->path, d->name, strlen(d->name)) == 0 ? d->path + strlen(d->name) : d->path;	/* under the name of its column: a rename of the column keeps the leaves */
+	uint32		h = hash_bytes((const unsigned char *) below, strlen(below));
+
+	return hash_combine(h, (uint32) d->kind << 24 | (uint32) d->store << 16 | (uint32) d->type << 8 | (d->flags & 0xFF)) & 0x00FFFFFF;
+}
+
+/* ERROR when two of the k leaves of column `name` hash alike: a part could not tell them apart */
+static void
+paths_distinct(Relation rel, const SiftColDef *d, int k, const char *name)
+{
+	for (int i = 0; i < k; i++)
+		for (int j = 0; j < i; j++)
+			if (path_hash(&d[j]) == path_hash(&d[i]))
+				ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("the paths \"%s\" and \"%s\" of column \"%s\" of table \"%s\" cannot be told apart", d[j].path, d[i].path, name,
+																				 RelationGetRelationName(rel))));
+}
+
+/* The count of the leaves the paths make for attribute a; ERROR when two of them hash alike */
+static int
+attr_paths_distinct(Relation rel, SiftColShredAdapter *shred, AttrNumber a)
+{
+	const int	k = sift_col_shred_nleaves(shred, a);
+	SiftColDef *d = palloc0(Max(k, 1) * sizeof(SiftColDef));
+	const char *name = NameStr(TupleDescAttr(RelationGetDescr(rel), a - 1)->attname);
+
+	for (int i = 0; i < k; i++)
+	{
+		sift_col_shred_leaf(shred, a, i, &d[i]);
+		d[i].name = name;
+	}
+	paths_distinct(rel, d, k, name);
+	return k;
+}
+
 void
 sift_tbl_f2_paths_check(Relation rel, AttrNumber attno, const char *spec)
 {
@@ -101,20 +135,10 @@ sift_tbl_f2_paths_check(Relation rel, AttrNumber attno, const char *spec)
 
 	for (int a = 1; a <= desc->natts; a++)
 		if (sift_f2_attr_has_leaf(TupleDescAttr(desc, a - 1)))
-			n += 1 + (shred != NULL ? sift_col_shred_nleaves(shred, a) : 0);
+			n += 1 + (shred != NULL ? attr_paths_distinct(rel, shred, a) : 0);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
 	sift_tbl_f2_check_ncols(rel, n);
-}
-
-/* What a part keeps to tell this leaf from the others of its column: the hash of the path and of how its values are held, in the 24 bits of the identity that a column leaves free */
-static uint32
-path_hash(const SiftColDef *d)
-{
-	const char *below = strncmp(d->path, d->name, strlen(d->name)) == 0 ? d->path + strlen(d->name) : d->path;	/* under the name of its column: a rename of the column keeps the leaves */
-	uint32		h = hash_bytes((const unsigned char *) below, strlen(below));
-
-	return hash_combine(h, (uint32) d->kind << 24 | (uint32) d->store << 16 | (uint32) d->type << 8 | (d->flags & 0xFF)) & 0x00FFFFFF;
 }
 
 void
@@ -155,11 +179,8 @@ sift_tbl_f2_add_path_leaves(Relation rel, SiftF2Store *store, int a, int n)
 		store->scales[n + i] = d->scale;
 		store->parent[n + i] = d->parent;
 		store->has_groups = store->has_groups || d->kind == SIFT_COLK_GROUP;
-		for (int j = 0; j < i; j++)
-			if (path_hash(&store->path_def[n + j]) == path_hash(d))
-				ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("the paths \"%s\" and \"%s\" of column \"%s\" of table \"%s\" cannot be told apart", store->path_def[n + j].path,
-																				 d->path, name, RelationGetRelationName(rel))));
 	}
+	paths_distinct(rel, &store->path_def[n], k, name);
 	return n + k;
 }
 

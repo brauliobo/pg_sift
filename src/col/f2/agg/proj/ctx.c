@@ -10,8 +10,10 @@
 #include "col/am.h"
 #include "col/f2/gbuf/gbuf.h"
 #include "col/f2/proj/overlay.h"
+#include "col/f2/l0/slab.h"
 #include "col/f2/l0/stage.h"
 #include "col/f2/slab_view.h"
+#include "core/memtrack.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "access/xlog.h"
 
@@ -162,6 +164,45 @@ sift_agg_proj_ctx_choose(const SiftAggProjCtx *c, const SiftAggProjQuery *q)
 	in = (SiftAggProjInput) {.q = q,.cost = {seq_page_cost, random_page_cost, cpu_tuple_cost, cpu_operator_cost, cpu_index_tuple_cost},.base_order = base_order.nkeys > 0 ? &base_order : NULL,.base = c->base.part,.nbase = c->base.n,
 	.ncols = c->h->store->ncols,.ncand = c->nsrc,.cand = cand};
 	return sift_agg_proj_choose(&in, &c->cols);
+}
+
+void
+sift_agg_proj_rest_size(const SiftAggProjCtx *c, const SiftAggProjSource *s, double *rows, double *bytes)
+{
+	*rows = (double) sift_stage_rows(c->h->rel);
+	*bytes = 0;
+	for (int i = 0; i < c->base.n; i++)
+		if (s->serve[i].serve == SPS_BASE)
+		{
+			*rows += (double) (c->base.part[i].nrows - c->base.part[i].ndead);
+			*bytes += (double) c->base.part[i].nbytes;
+		}
+	for (int i = 0; i < c->plan->npartitions; i++)
+		if (c->plan->partitions[i].l0_slab_blk != InvalidBlockNumber)
+		{
+			SiftChainStamp st = sift_l0_slab_stamp(c->h->rel, c->plan->partitions[i].part_id, c->plan->partitions[i].l0_slab_blk);
+
+			*rows += (double) st.count;
+			*bytes += (double) st.pages * BLCKSZ;
+		}
+}
+
+double
+sift_agg_proj_plan_rest_rows(const SiftAggProjHost *h, const char *name, double all)
+{
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift proj plan"),
+				old = MemoryContextSwitchTo(cx);
+	SiftAggProjCtx c;
+	double		rows = all,
+				bytes;
+
+	if (sift_agg_proj_ctx_open_ro(&c, h, SIFT_PROJ_SORT))
+		for (int i = 0; i < c.nsrc; i++)
+			if (strcmp(c.src[i].ref->name, name) == 0)
+				sift_agg_proj_rest_size(&c, &c.src[i], &rows, &bytes);
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(cx);
+	return rows;
 }
 
 const SiftPartDesc *

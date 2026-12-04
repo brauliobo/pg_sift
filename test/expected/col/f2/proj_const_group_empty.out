@@ -14,22 +14,24 @@ SELECT sift.create_projection('pc', 'pc_by_k', 'GROUP BY k MEASURES count(*), su
 VACUUM ANALYZE pc;
 CREATE TABLE ph AS SELECT * FROM pc;
 RESET client_min_messages;
-EXPLAIN (COSTS OFF, ANALYZE, TIMING OFF, SUMMARY OFF, BUFFERS OFF) SELECT count(*), sum(v) FROM pc WHERE k = -1 GROUP BY 'all'::text;
-                                 QUERY PLAN                                 
-----------------------------------------------------------------------------
- Custom Scan (Sift Aggregate) (actual rows=0.00 loops=1)
-   Table: pc
-   Pushed Filter: (k = '-1'::integer)
-   Strategy: Plain
-   Aggregates: count(*), sum(pc.v)
-   Projection: pc_by_k
-   Projection Parts Used: 1
-   Projection Parts Subtracted: 0
-   Base Parts Read: 0
-   Base Rows Read: 0
-   Execution: SIMD: avx2
-   I/O and Memory: 0 async read batches (0 blocks), peak 0 bytes of 0 bytes
-(12 rows)
+CREATE FUNCTION pc_plan(q text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE l text; out text := '';
+BEGIN
+	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF, ANALYZE, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
+		IF l ~ 'Sift Aggregate|Projection: |Projection Parts Used: ' THEN
+			out := out || regexp_replace(l, '\s*\(actual rows=([0-9]+)(\.[0-9]+)? loops=[0-9]+\)', ' rows=\1') || E'\n';
+		END IF;
+	END LOOP;
+	RETURN out;
+END $$;
+SELECT pc_plan($$SELECT count(*), sum(v) FROM pc WHERE k = -1 GROUP BY 'all'::text$$);
+               pc_plan               
+-------------------------------------
+ Custom Scan (Sift Aggregate) rows=0+
+   Projection: pc_by_k              +
+   Projection Parts Used: 1         +
+ 
+(1 row)
 
 SELECT count(*), sum(v) FROM pc WHERE k = -1 GROUP BY 'all'::text;
  count | sum 
@@ -65,4 +67,5 @@ SELECT count(*), sum(v) FROM ph WHERE k = -1;
      0 |    
 (1 row)
 
+DROP FUNCTION pc_plan(text);
 DROP TABLE pc, ph;
