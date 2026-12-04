@@ -891,10 +891,43 @@ check_par_small_l1_delta_parity(void)
 	max_parallel_maintenance_workers = 0;
 }
 
+static void
+check_hdr_bit_flips_refused(void)
+{
+	SiftEmit	em = {0};
+	SiftKeyRec	rec = {0};
+	StringInfoData raw,
+				packed;
+	RelationData dummy_rel = {0};
+	SiftPart	dummy_part = {0};
+	const size_t fields[] = {offsetof(ScopeChunkTreeHdr, raw_total_len), offsetof(ScopeChunkTreeHdr, hot_hdr_raw_len)};
+	const size_t widths[] = {sizeof(uint64), sizeof(uint32)};
+
+	initStringInfo(&raw);
+	em.hdr.nkeys = 1;
+	em.hdr.time_leaf = -1;
+	sift_emit_object(&raw, NULL, &em, &rec, 1);
+	sift_f2_scope_pack(&raw, &packed);
+	mock_sec = (SiftSecDirEntry) {.tag = SEC_SCOPE_HDR, .len = (uint64) packed.len};
+	mock_sec_data = packed.data;
+	for (int f = 0; f < 2; f++)
+		for (size_t bit = 0; bit < widths[f] * 8; bit++)
+		{
+			SiftScopeMeta m = {0};
+
+			packed.data[fields[f] + bit / 8] ^= (char) (1 << (bit % 8));
+			SIFT_CHECKF(!sift_scope_ctree_open(&dummy_rel, &dummy_part, &m, 0), "header field %d bit %zu flipped is opened", f, bit);
+			packed.data[fields[f] + bit / 8] ^= (char) (1 << (bit % 8));
+		}
+	pfree(raw.data);
+	pfree(packed.data);
+}
+
 int
 main(void)
 {
 	check_chunk_planes_and_pack();
+	check_hdr_bit_flips_refused();
 	check_buffile_past_1gb();
 	check_dict_outside_hot_hdr();
 	check_compact_and_l1_delta();

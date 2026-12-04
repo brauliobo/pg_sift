@@ -798,7 +798,7 @@ sift_fsm_walk_list(Relation rel, BlockNumber head, uint16 size_class, ExtVec *ou
 {
 	for (BlockNumber blk = head; blk != InvalidBlockNumber;)
 	{
-		Buffer		buf = sift_fsm_lock_list_page(rel, blk, size_class);
+		Buffer		buf = sift_fsm_share_list_page(rel, blk, size_class);
 		Page		page = BufferGetPage(buf);
 
 		for (uint32 i = 0; i < FSMP(page)->nentries; i++)

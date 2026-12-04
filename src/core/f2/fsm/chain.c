@@ -161,6 +161,8 @@ sift_fsm_dir_read(Relation rel, Page root, SiftXlog *x)
 {
 	SiftFsmSlabDir d = {.rel = rel,.x = x,.lowest_free = -1,.maxpages = 4};
 
+	if (SLABS(root)->nslabs > SIFT_FSM_ROOT_SLABS)
+		SIFT_CORRUPT(rel, "The allocator root lists %u metadata slabs, more than it holds.", SLABS(root)->nslabs);
 	d.blk = palloc(d.maxpages * sizeof(BlockNumber));
 	d.page = palloc(d.maxpages * sizeof(Page));
 	d.own = palloc(d.maxpages * sizeof(bool));

@@ -34,6 +34,7 @@
 #include "col/f2/l0/shard_dir.h"
 #include "col/f2/l0/slab.h"
 #include "core/cmp.h"
+#include "core/f2/walk.h"
 #include "core/horizon.h"
 #include "core/page_io.h"
 #include "core/maint/vacuum.h"
@@ -471,6 +472,8 @@ compact_chunks(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, co
 					written;
 		int			k = 0;
 
+		CHECK_FOR_INTERRUPTS();
+
 		for (; i < n && (k == 0 || attached[i] || mem + part_mem(chosen[i]) <= budget); i++, k++)
 		{
 			group[k] = chosen[i]->part_gen;
@@ -500,7 +503,10 @@ compact_planned(Relation rel, SiftF2Store *store, const SiftPartitionEntry *cand
 	parts = sift_manifest_read_parts(rel, &e, &np);
 	groups = sift_compact_plan_rewrites_cut(parts, np, before, nbefore, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 4, 1), &cut, &ngroups);
 	for (int k = 0; k < ngroups && *rewrite_left > 0; k++) {
-		uint64		written = compact_group(rel, store, &e, groups[k].gens, groups[k].n, groups[k].join, oldest_fx);
+		uint64		written;
+
+		CHECK_FOR_INTERRUPTS();
+		written = compact_group(rel, store, &e, groups[k].gens, groups[k].n, groups[k].join, oldest_fx);
 		*rewrite_left -= Min(written, *rewrite_left);
 	}
 }
@@ -563,7 +569,9 @@ older_normal(FullTransactionId lowest, FullTransactionId xid)
 static FullTransactionId
 chain_oldest(Relation rel, uint64 part_id, BlockNumber head, SiftPageType type, FullTransactionId lowest)
 {
-	for (BlockNumber blk = head; blk != InvalidBlockNumber;)
+	SiftWalk	w = SIFT_WALK_INIT(rel, type == SIFT_PT_L0_SLAB ? "the micro-slab chain" : "the pending delete chain");
+
+	for (BlockNumber blk = head; sift_walk_on(&w, blk);)
 	{
 		Buffer		buf = sift_blk_read(rel, blk, BUFFER_LOCK_SHARE);
 		const char *data = SiftPageGetData(BufferGetPage(buf));
@@ -607,9 +615,12 @@ static FullTransactionId
 dv_oldest(Relation rel, const SiftPartDesc *d, FullTransactionId lowest)
 {
 	Buffer		buf = sift_blk_read(rel, d->dv_blk, BUFFER_LOCK_SHARE);
+	Page		pg = BufferGetPage(buf);
+	const SiftDvHeaderData *h = (const SiftDvHeaderData *) SiftPageGetData(pg);
 
-	const SiftDvHeaderData *h = (const SiftDvHeaderData *) SiftPageGetData(BufferGetPage(buf));
-
+	sift_page_expect(rel, pg, d->dv_blk, SIFT_PT_DELVEC, d->dv_gen, SIFT_PART_ID_ANY);
+	if (SiftPageGetUsed(pg) < sizeof(*h) || h->magic != SIFT_DV_MAGIC)
+		SIFT_SEG_CORRUPT(rel, d->part_gen, "The deletion vector at block %u has no header.", d->dv_blk);
 	if (!(h->flags & SIFT_DV_FLAG_ALL_SETTLED))
 		lowest = older_normal(lowest, h->xid_min);
 	UnlockReleaseBuffer(buf);
@@ -646,7 +657,10 @@ recompute_oldest(Relation rel, FullTransactionId oldest_fx)
 	FullTransactionId lowest = oldest_fx;
 
 	for (int i = 0; i < mr.n; i++)
+	{
+		CHECK_FOR_INTERRUPTS();
 		lowest = partition_oldest(rel, &mr.entries[i], lowest);
+	}
 	return lowest;
 }
 
@@ -761,6 +775,7 @@ settle_all(Relation rel, SiftF2Store *store, const SiftManifestRead *mr, const s
 
 	for (int i = 0; i < mr->n; i++)
 	{
+		CHECK_FOR_INTERRUPTS();
 		order[i] = (Held) {i, oldest_held(rel, &mr->entries[i], oldest_fx)};
 		MemoryContextReset(cx);
 	}
@@ -839,8 +854,11 @@ sift_tbl_f2_fold_col_deltas(Relation rel)
 	sift_tbl_f2_flush_all_slabs(rel);
 	mr = sift_manifest_read_range(rel, NULL, NULL);
 	for (int i = 0; i < mr.n; i++)
+	{
+		CHECK_FOR_INTERRUPTS();
 		if ((mr.entries[i].flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
 			fold_partition(rel, sift_f2_store_open(rel), &mr.entries[i], horizon, cx);
+	}
 	MemoryContextDelete(cx);
 	pfree(mr.entries);
 }

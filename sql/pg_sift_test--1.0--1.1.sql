@@ -317,5 +317,8 @@ CREATE FUNCTION sift._test_f2_l0_hot_promote(rel regclass, href bool) RETURNS bo
 CREATE FUNCTION sift._test_quarantine_active(OUT in_force int4, OUT count_right bool) RETURNS record AS 'MODULE_PATHNAME', 'sift_test_quarantine_active' LANGUAGE C STRICT;
 -- the last page of the pending deletes of a partition linked back to the first, its checksum made again: a chain that loops (src/col/f2/del/pend_test.c); the pages of the chain
 CREATE FUNCTION sift._test_f2_pend_loop(index regclass, part_id int8, plo int8) RETURNS int4 AS 'MODULE_PATHNAME', 'sift_test_f2_pend_loop' LANGUAGE C;
+-- width bytes of a page set to a little-endian value and the checksum of the page made again, without WAL (src/col/f2/del/pend_test.c): damage that the checksum does not see
+CREATE FUNCTION sift._test_f2_poke_sealed(rel regclass, blkno int8, "offset" int4, value int8, width int4) RETURNS void
+	AS 'MODULE_PATHNAME', 'sift_test_f2_poke_sealed' LANGUAGE C STRICT;
 -- The barrier of the phases of a parallel build with a leader and two workers, one of which stops as the scenario says (src/core/parbuild_test.c): the phases the workers passed
 CREATE FUNCTION sift._test_par_barrier(scenario text) RETURNS int4 AS 'MODULE_PATHNAME', 'sift_test_par_barrier' LANGUAGE C STRICT;

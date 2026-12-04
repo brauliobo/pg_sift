@@ -27,6 +27,7 @@
 #include "col/f2/l0/shard_dir.h"
 #include "col/f2/l0/slab.h"
 #include "col/f2/part/format.h"
+#include "col/f2/del/delvec_delta.h"
 #include "col/f2/del/pend.h"
 #include "core/cachebudget.h"
 #include "core/f2/fsm/fsm.h"
@@ -327,7 +328,13 @@ hold_part(Sweep *s, const SiftPartDesc *d, uint32 part_id)
 			return false;
 	}
 	if (d->dv_blk != InvalidBlockNumber)
-		hold(s, NAMED_DV, d->dv_blk, d->dv_nblocks);
+	{
+		SiftExtent *exts;
+		int			n = sift_dv_extents(s->rel, d, &exts);
+
+		hold_extents(s, NAMED_DV, exts, n);
+		pfree(exts);
+	}
 	if ((d->ext_flags & SIFT_PART_EXT_REMOTE) == 0)
 	{
 		SiftF2Store *wide = wide_store(s);

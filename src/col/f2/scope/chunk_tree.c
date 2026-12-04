@@ -33,6 +33,7 @@ reader_hot_hdr_read(ScopeChunkReader *r, uint64 local, uint64 len, char *dst)
 	uint32		clen = 0;
 	char	   *raw;
 
+	Assert(sift_range_within(local, len, r->hdr.hot_hdr_raw_len));
 	if (len == 0)
 		return;
 	if (r->hot_hdr_raw != NULL)
@@ -590,6 +591,9 @@ sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint
 		if (sum_hot != r->hot_hdr_start - r->cold_end || sum_cold != r->cold_end)
 			return false;
 	}
+	if (hdr.hot_hdr_len > MaxAllocSize || hdr.hot_hdr_raw_len > MaxAllocSize || !sift_range_within(hdr.hot_hdr_off, hdr.hot_hdr_len, sec->len) ||
+		(r->dict_start - r->hot_hdr_start) + (r->rawlen - r->tail_start) != hdr.hot_hdr_raw_len)
+		return false;
 
 	obj = (SiftScopeSection) {.len = r->rawlen, .read = ctree_read, .arg = r};
 	if (!sift_scope_meta_open_range(m, &obj, flags))
