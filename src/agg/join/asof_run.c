@@ -871,13 +871,13 @@ asof_release(AggAsof *st)
 		merge_close(st, &st->merge);
 	if (st->rest != NULL)
 		tuplesort_end(st->rest);
+	ExecClearTuple(st->first);
+	ExecClearTuple(st->css.ss.ss_ScanTupleSlot);
 	if (st->cx != NULL)
 		MemoryContextDelete(st->cx);
 	st->merge = (Merge) {0};
 	st->rest = NULL;
 	st->pending = NULL;
-	ExecClearTuple(st->first);
-	ExecClearTuple(st->css.ss.ss_ScanTupleSlot);
 	st->cx = st->row_cx = NULL;
 	st->phase = ASOF_IDLE;
 }

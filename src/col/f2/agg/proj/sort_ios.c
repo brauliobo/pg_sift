@@ -66,21 +66,11 @@ sift_agg_sort_ios_fill(TupleTableSlot *slot, const SortIosCols *cols, const Sift
 }
 
 bool
-sift_agg_sort_ios_visible(Relation rel, uint64 addr, Buffer *vmbuf)
+sift_agg_sort_ios_answers(SiftVisF2Guard *guard, Snapshot snap, Relation rel, uint64 addr, Buffer *vmbuf)
 {
-	return (visibilitymap_get_status(rel, (BlockNumber) (addr >> 16), vmbuf) & VISIBILITYMAP_ALL_VISIBLE) != 0;
-}
-
-bool
-sift_agg_sort_ios_trusted(const SiftVisF2Guard *guard, Snapshot snap)
-{
-	return guard != NULL && !guard->remapped && IsMVCCSnapshot(snap);
-}
-
-bool
-sift_agg_proj_sort_ios_trusted(const SiftAggSortScan *scan, Snapshot snap)
-{
-	SiftVisF2Guard *guard = sift_agg_proj_sort_guard(scan);
-
-	return sift_agg_sort_ios_trusted(guard, snap) && sift_vis_f2_current(guard);
+	if (guard == NULL || guard->remapped || !IsMVCCSnapshot(snap))
+		return false;
+	if ((visibilitymap_get_status(rel, (BlockNumber) (addr >> 16), vmbuf) & VISIBILITYMAP_ALL_VISIBLE) == 0)
+		return false;
+	return sift_vis_f2_current(guard);
 }

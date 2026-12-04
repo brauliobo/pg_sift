@@ -258,14 +258,14 @@ status_guarded(const Candidate *c, StatusRow *row, MemoryContext scratch)
 
 	BeginInternalSubTransaction(NULL);
 	MemoryContextSwitchTo(scratch);
-	PG_TRY();
+	SIFT_PG_TRY_QUIET();
 	{
 		emit = status_one(c, row);
 		ReleaseCurrentSubTransaction();
 		MemoryContextSwitchTo(oldcontext);
 		CurrentResourceOwner = oldowner;
 	}
-	PG_CATCH();
+	SIFT_PG_CATCH_QUIET();
 	{
 		ErrorData  *edata;
 
@@ -285,7 +285,7 @@ status_guarded(const Candidate *c, StatusRow *row, MemoryContext scratch)
 		FreeErrorData(edata);
 		emit = true;
 	}
-	PG_END_TRY();
+	SIFT_PG_END_TRY_QUIET();
 	return emit;
 }
 

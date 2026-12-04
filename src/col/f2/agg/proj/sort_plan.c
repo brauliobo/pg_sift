@@ -767,7 +767,7 @@ vet_row(void *arg, SiftVisF2Guard *guard, uint64 tid, bool quals)
 	ExprContext *econtext = st->css.ss.ps.ps_ExprContext;
 	bool		ok;
 
-	if (!quals && st->index != NULL && sift_agg_sort_ios_trusted(guard, st->css.ss.ps.state->es_snapshot) && sift_agg_sort_ios_visible(st->css.ss.ss_currentRelation, tid, &st->vmbuf) && sift_vis_f2_current(guard))
+	if (!quals && st->index != NULL && sift_agg_sort_ios_answers(guard, st->css.ss.ps.state->es_snapshot, st->css.ss.ss_currentRelation, tid, &st->vmbuf))
 		return true;
 	if (!fetch_visible(st, tid, st->vet_slot))
 		return false;
@@ -897,7 +897,7 @@ sort_next(ScanState *ss)
 		return tuplesort_gettupleslot(st->sort, true, false, st->sort_slot, NULL) ? ExecCopySlot(slot, st->sort_slot) : NULL;
 	while (sift_agg_proj_sort_next(st->scan, &tid, &row))
 	{
-		if (st->spec->ios && st->index != NULL && sift_agg_proj_sort_ios_trusted(st->scan, ss->ps.state->es_snapshot) && sift_agg_sort_ios_visible(ss->ss_currentRelation, tid, &st->vmbuf) && sift_agg_sort_ios_fill(slot, &st->spec->iosc, row))
+		if (st->spec->ios && st->index != NULL && sift_agg_sort_ios_answers(sift_agg_proj_sort_guard(st->scan), ss->ps.state->es_snapshot, ss->ss_currentRelation, tid, &st->vmbuf) && sift_agg_sort_ios_fill(slot, &st->spec->iosc, row))
 			return slot;
 		if (fetch_row(st, tid, slot))
 			return slot;

@@ -163,11 +163,11 @@ sift_agg_recfn_open(SiftAggRecFn *f, Datum doc, MemoryContext cx, ErrorData **er
 		recfn_invoke(f, doc, cx);
 		return;
 	}
-	PG_TRY();
+	SIFT_PG_TRY_QUIET();
 	{
 		recfn_invoke(f, doc, cx);
 	}
-	PG_CATCH();
+	SIFT_PG_CATCH_QUIET();
 	{
 		if (ERRCODE_TO_CATEGORY(geterrcode()) != ERRCODE_DATA_EXCEPTION)
 			PG_RE_THROW();
@@ -176,7 +176,7 @@ sift_agg_recfn_open(SiftAggRecFn *f, Datum doc, MemoryContext cx, ErrorData **er
 		FlushErrorState();
 		f->rsinfo.setResult = NULL;
 	}
-	PG_END_TRY();
+	SIFT_PG_END_TRY_QUIET();
 }
 
 uint32
@@ -265,11 +265,11 @@ json_cast_error(SiftAggRecFn *f, Datum value, MemoryContext cx)
 
 	InitFunctionCallInfoData(*fcinfo, &f->vfn, 1, InvalidOid, NULL, NULL);
 	fcinfo->args[0] = (NullableDatum) {value, false};
-	PG_TRY();
+	SIFT_PG_TRY_QUIET();
 	{
 		(void) FunctionCallInvoke(fcinfo);
 	}
-	PG_CATCH();
+	SIFT_PG_CATCH_QUIET();
 	{
 		if (ERRCODE_TO_CATEGORY(geterrcode()) != ERRCODE_DATA_EXCEPTION)
 			PG_RE_THROW();
@@ -277,7 +277,7 @@ json_cast_error(SiftAggRecFn *f, Datum value, MemoryContext cx)
 		error = CopyErrorData();
 		FlushErrorState();
 	}
-	PG_END_TRY();
+	SIFT_PG_END_TRY_QUIET();
 	Assert(error != NULL);
 	return error;
 }

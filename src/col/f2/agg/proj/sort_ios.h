@@ -34,13 +34,11 @@ extern bool sift_agg_sort_ios_type(Oid type);
 /* The tuple of the cells of the row in slot, the attributes the statement does not read NULL; false when a cell holds a value its column could not keep, and the relation must say */
 extern bool sift_agg_sort_ios_fill(TupleTableSlot *slot, const SortIosCols *cols, const SiftCell *row);
 
-/* Whether the page of the address is all visible in rel; vmbuf is the page of the map in hand between calls (InvalidBuffer at first) */
-extern bool sift_agg_sort_ios_visible(Relation rel, uint64 addr, Buffer *vmbuf);
-
-/* Whether the map may answer for a row of the base part of guard (NULL: a row of no base part) under snap: an MVCC snapshot, and no column delta moved the rows of the part */
-extern bool sift_agg_sort_ios_trusted(const SiftVisF2Guard *guard, Snapshot snap);
-
-/* Whether the map may answer for the row scan gave last under snap: a row of a base part that is trusted and still current */
-extern bool sift_agg_proj_sort_ios_trusted(const SiftAggSortScan *scan, Snapshot snap);
+/*
+ * Whether the visibility map of rel answers for the row at addr of the base part of guard (NULL: a row of no base part) under snap: an MVCC snapshot, no column delta moved the rows of
+ * the part, its page all visible (vmbuf: the page of the map in hand between calls, InvalidBuffer at first), and the part still current. The map is read before the manifest is
+ * (core/f2/vis.h): VACUUM commits the deletion vector before it marks the page.
+ */
+extern bool sift_agg_sort_ios_answers(SiftVisF2Guard *guard, Snapshot snap, Relation rel, uint64 addr, Buffer *vmbuf);
 
 #endif							/* SIFT_COL_F2_AGG_PROJ_SORT_IOS_H */
