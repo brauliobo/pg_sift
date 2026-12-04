@@ -495,7 +495,8 @@ read_stream(Relation rel, const SiftPartDesc *desc, uint32 *len)
 	Buffer		buf = sift_blk_read(rel, desc->dv_blk, BUFFER_LOCK_SHARE);
 	Page		pg = BufferGetPage(buf);
 	const SiftDvHeaderData *h;
-	uint32		nextents;
+	uint32		nextents,
+				ngranules;
 	char	   *bytes;
 
 	sift_page_expect(rel, pg, desc->dv_blk, SIFT_PT_DELVEC, desc->dv_gen, SIFT_PART_ID_ANY);
@@ -512,6 +513,7 @@ read_stream(Relation rel, const SiftPartDesc *desc, uint32 *len)
 	}
 	*len = h->stream_len;
 	nextents = h->nextents;
+	ngranules = h->ngranules;
 	if (nextents > 1)
 	{
 		SiftExtent *exts;
@@ -550,6 +552,8 @@ read_stream(Relation rel, const SiftPartDesc *desc, uint32 *len)
 			}
 		}
 		pfree(exts);
+		if (((const SiftDvHeaderData *) bytes)->ngranules != ngranules)
+			SIFT_SEG_CORRUPT(rel, desc->part_gen, "The deletion vector at block %u covers %u granules in its stream, %u in its header.", desc->dv_blk, ((const SiftDvHeaderData *) bytes)->ngranules, ngranules);
 		return bytes;
 	}
 	if (*len < sizeof(SiftDvHeaderData) || (uint64) *len > SIFT_PAYLOAD_BYTES(desc->dv_nblocks))
@@ -686,6 +690,8 @@ sift_dv_walk_next(SiftDvWalk *w, SiftDvGran *g)
 	if (e == h->ndirty_granules && t == tail->ndirty)
 		return false;
 	gid = e == h->ndirty_granules ? tail->gran[t].granule_id : t == tail->ndirty ? ent[e].granule_id : Min(ent[e].granule_id, tail->gran[t].granule_id);
+	if (gid >= h->ngranules)
+		SIFT_SEG_CORRUPT(w->rel, w->desc->part_gen, "The deletion vector %llu names granule %u of %u.", (unsigned long long) w->desc->dv_gen, gid, h->ngranules);
 	w->ent = e < h->ndirty_granules && ent[e].granule_id == gid ? &ent[w->e++] : NULL;
 	w->patched = t < tail->ndirty && tail->gran[t].granule_id == gid;
 	*g = (SiftDvGran) {.granule_id = gid,.granule_rows = w->granule_rows[gid],.rows = palloc(1),.xmax = palloc(1)};

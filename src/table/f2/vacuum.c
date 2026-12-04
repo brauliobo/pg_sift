@@ -620,7 +620,10 @@ dv_oldest(Relation rel, const SiftPartDesc *d, FullTransactionId lowest)
 
 	sift_page_expect(rel, pg, d->dv_blk, SIFT_PT_DELVEC, d->dv_gen, SIFT_PART_ID_ANY);
 	if (SiftPageGetUsed(pg) < sizeof(*h) || h->magic != SIFT_DV_MAGIC)
+	{
+		UnlockReleaseBuffer(buf);
 		SIFT_SEG_CORRUPT(rel, d->part_gen, "The deletion vector at block %u has no header.", d->dv_blk);
+	}
 	if (!(h->flags & SIFT_DV_FLAG_ALL_SETTLED))
 		lowest = older_normal(lowest, h->xid_min);
 	UnlockReleaseBuffer(buf);

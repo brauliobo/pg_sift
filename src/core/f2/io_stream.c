@@ -133,7 +133,7 @@ sift_ios_next(SiftExtentReadStream *ios, SiftIoBufMeta *meta)
 	}
 	else
 	{
-		if (!next_block(ios, &m))
+		if (!next_block(ios, &m) || m.blkno == InvalidBlockNumber)
 			return InvalidBuffer;
 		buf = ReadBufferExtended(ios->rel, MAIN_FORKNUM, m.blkno, RBM_NORMAL, ios->bas);
 	}
