@@ -15,11 +15,11 @@
 
 /* lag: the standby-safe horizon an extent's id must precede too; invalid while no physical standby streams, and when the quarantine holds over a tenth of the index, which is then released at the raw horizon */
 static FullTransactionId
-quarantine_lag(Relation rel, uint64 held)
+quarantine_lag(const FsmCtx *c, uint64 held)
 {
-	if (!sift_maint_standby_streams() || held > Max(RelationGetNumberOfBlocks(rel) / SIFT_FSM_LAG_PRESSURE_DIV, SIFT_FSM_LAG_MIN_BLOCKS))
+	if (held > Max(RelationGetNumberOfBlocks(c->rel) / SIFT_FSM_LAG_PRESSURE_DIV, SIFT_FSM_LAG_MIN_BLOCKS))
 		return InvalidFullTransactionId;
-	return sift_standby_safe_horizon(rel, false);
+	return c->standby_lag;
 }
 
 /*
@@ -37,6 +37,7 @@ sift_fsm_ctx_horizon(FsmCtx *c)
 	UnlockReleaseBuffer(rootbuf);
 	c->horizon = queued ? sift_horizon(c->rel) : InvalidFullTransactionId;
 	c->vacuum_reading = queued && sift_horizon_vacuum_reading(c->rel);
+	c->standby_lag = queued && sift_maint_standby_streams() ? sift_standby_safe_horizon(c->rel, false) : InvalidFullTransactionId;
 }
 
 static bool
@@ -237,7 +238,7 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw)
 					lag;
 
 		sift_fsm_walk_list(rel, m->quarantine_head, SIFT_FSM_CLASS_QUEUE, &queue, &pages);
-		lag = quarantine_lag(rel, m->quarantine_blocks);
+		lag = quarantine_lag(c, m->quarantine_blocks);
 		horizon = c->horizon;
 		vacuum_reading = !c->exclusive && c->vacuum_reading;
 		for (Size i = 0; i < queue.n; i++)
@@ -610,7 +611,7 @@ sift_fsm_reclaim_batch(FsmCtx *c)
 	}
 	c->reclaimed_batch = true;
 	head = FSMM(BufferGetPage(rootbuf))->quarantine_head;
-	lag = quarantine_lag(rel, FSMM(BufferGetPage(rootbuf))->quarantine_blocks);
+	lag = quarantine_lag(c, FSMM(BufferGetPage(rootbuf))->quarantine_blocks);
 	UnlockReleaseBuffer(rootbuf);
 	if (head == InvalidBlockNumber)
 	{
@@ -710,42 +711,65 @@ queue_tail_with_room(Relation rel, Page root, int n)
 	return InvalidBuffer;
 }
 
+/* A new tail page of the queue taken from the slabs and linked in one record x; false, with nothing locked, when the slabs have no page */
+static bool
+queue_tail_record(FsmCtx *c, SiftXlog *x)
+{
+	Page		root;
+	SiftFsmMetaPageData *m;
+	BlockNumber blk;
+	Page		page;
+
+	*x = sift_xlog_start(c->rel);
+	root = sift_xlog_register(x, sift_fsm_lock_root(c->rel), 0);
+	m = FSMM(root);
+	blk = sift_fsm_slab_take(c->rel, x, root);
+
+	if (blk == InvalidBlockNumber)
+	{
+		sift_xlog_abort_release(x);
+		return false;
+	}
+	if (m->quarantine_tail != InvalidBlockNumber)
+	{
+		Page		old = sift_xlog_register(x, sift_fsm_lock_list_page(c->rel, m->quarantine_tail, SIFT_FSM_CLASS_QUEUE), 0);
+
+		FSMP(old)->next_blk = blk;
+		sift_fsm_list_seal(old);
+	}
+	else
+		m->quarantine_head = blk;
+	m->quarantine_tail = blk;
+	page = sift_xlog_register(x, sift_blk_new(c->rel, blk), GENERIC_XLOG_FULL_IMAGE);
+	sift_fsm_init_list_page(page, SIFT_FSM_CLASS_QUEUE, SIFT_FSM_PAGE_DEFERRED, InvalidBlockNumber);
+	sift_fsm_list_seal(page);
+	sift_fsm_root_seal(root);
+	sift_xlog_done(x);
+	return true;
+}
+
+/* The record lets its buffers go before an error goes on: the caller's cleanup may lock the root again */
 void
 sift_fsm_queue_new_tail(FsmCtx *c)
 {
-	for (;;)
+	SiftXlog	x = {0};
+	uint32		holdoff = InterruptHoldoffCount;
+	bool		done = false;
+
+	while (!done)
 	{
-		SiftXlog	x = sift_xlog_start(c->rel);
-		Buffer		rootbuf = sift_fsm_lock_root(c->rel);
-		Page		root = sift_xlog_register(&x, rootbuf, 0);
-		SiftFsmMetaPageData *m = FSMM(root);
-		BlockNumber blk = sift_fsm_slab_take(c->rel, &x, root);
-		Page		page;
-
-		if (blk == InvalidBlockNumber)
+		PG_TRY();
 		{
-			sift_xlog_abort(&x);
-			UnlockReleaseBuffer(rootbuf);
+			done = queue_tail_record(c, &x);
+		}
+		PG_CATCH();
+		{
+			sift_xlog_catch_release(&x, holdoff, InvalidBuffer);
+			PG_RE_THROW();
+		}
+		PG_END_TRY();
+		if (!done)
 			sift_fsm_grow_meta(c);
-			continue;
-		}
-		if (m->quarantine_tail != InvalidBlockNumber)
-		{
-			Buffer		obuf = sift_fsm_lock_list_page(c->rel, m->quarantine_tail, SIFT_FSM_CLASS_QUEUE);
-			Page		old = sift_xlog_register(&x, obuf, 0);
-
-			FSMP(old)->next_blk = blk;
-			sift_fsm_list_seal(old);
-		}
-		else
-			m->quarantine_head = blk;
-		m->quarantine_tail = blk;
-		page = sift_xlog_register(&x, sift_blk_new(c->rel, blk), GENERIC_XLOG_FULL_IMAGE);
-		sift_fsm_init_list_page(page, SIFT_FSM_CLASS_QUEUE, SIFT_FSM_PAGE_DEFERRED, InvalidBlockNumber);
-		sift_fsm_list_seal(page);
-		sift_fsm_root_seal(root);
-		sift_xlog_done(&x);
-		return;
 	}
 }
 

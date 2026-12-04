@@ -201,7 +201,15 @@ sift_l0_hot_refs(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftL0
 	c = (SiftL0ShardCtx) {.io = &h.io,.shm = shm};
 	PG_TRY();
 	{
-		result = sift_l0_href_submit(&t->gc, &c, &rel->rd_locator, part_id, my_shard(), dir, refs, n, applied);
+		uint32		part;
+
+		while ((result = sift_l0_href_submit(&t->gc, &c, &rel->rd_locator, part_id, my_shard(), dir, refs + *applied, n - *applied, &part)) == SIFT_L0_GC_NO_PAGES)
+		{
+			*applied += part;
+			sift_href_io_spare_fill(&h);
+		}
+		*applied += part;
+		sift_href_io_spare_release(&h);
 		if (result == SIFT_L0_GC_APPLIED)
 			flush_if_wanted(rel, part_id, key_lo, shm);
 	}
@@ -234,14 +242,20 @@ sift_l0_hot_batches(Relation rel, uint64 part_id, const uint8 *key_lo, const Sif
 	c = (SiftL0ShardCtx) {.io = &h.io,.shm = shm};
 	PG_TRY();
 	{
-		for (; *applied < nrecs; (*applied)++)
+		while (*applied < nrecs)
 		{
 			SiftL0GcReq req = {.locator = rel->rd_locator,.part_id = part_id,.shard_id = (uint16) my_shard(),.expect_slab_blk = dir,
 				.expect_pd_blk = NO_BLOCK,.rec = recs[*applied],.rec_bytes = recs[*applied]->bytes};
 
-			if ((result = sift_l0_gc_submit(&t->gc, &req, sift_l0_shard_apply, &c)) != SIFT_L0_GC_APPLIED)
+			result = sift_l0_gc_submit(&t->gc, &req, sift_l0_shard_apply, &c);
+			if (result == SIFT_L0_GC_NO_PAGES)
+				sift_href_io_spare_fill(&h);
+			else if (result == SIFT_L0_GC_APPLIED)
+				(*applied)++;
+			else
 				break;
 		}
+		sift_href_io_spare_release(&h);
 		if (result == SIFT_L0_GC_APPLIED)
 			flush_if_wanted(rel, part_id, key_lo, shm);
 	}

@@ -16,6 +16,7 @@
 #include "core/maint/pacer.h"
 #include "core/f2/meta.h"
 #include "core/page_io.h"
+#include "core/ring.h"
 #include "core/sift.h"
 
 uint32
@@ -75,7 +76,18 @@ sift_blk_new(Relation rel, BlockNumber blk)
 	return sift_extend_zeroed_to(rel, blk + 1);
 }
 
-/* Block 0 locked in share mode when that is free now; PostgreSQL 19 tries a share lock of a buffer no longer, and the exclusive one it does try stands in for it */
+void
+sift_blk_cover(Relation rel, const BlockNumber *blks, int n)
+{
+	BlockNumber last = 0;
+
+	for (int i = 0; i < n; i++)
+		last = Max(last, blks[i]);
+	if (n > 0 && last >= sift_main_nblocks(rel))
+		UnlockReleaseBuffer(sift_extend_zeroed_to(rel, last + 1));
+}
+
+/* Block 0 locked in share mode when that is free now; the content lock of a buffer is no LWLock in PostgreSQL 19, whose bufmgr.h tries only an exclusive one (ConditionalLockBuffer), which stands in for it */
 static bool
 meta_share_now(Buffer buf)
 {
@@ -115,7 +127,7 @@ typedef struct RecycledSeen
 typedef struct RecycledShm
 {
 	slock_t		lock;
-	uint32		next;
+	SiftRing	next;
 	RecycledSeen seen[RECYCLED_SEEN];
 } RecycledShm;
 
@@ -130,7 +142,7 @@ recycled_init(SIFT_DSM_INIT_ARGS)
 
 static RecycledShm *recycled;
 
-/* On a standby, the table of the blocks that failed, mapped while no page is locked: a reader locks Block 0 before any other page, and a block fails under the lock of its page */
+/* On a standby, the table of the blocks that failed, mapped while no page is locked: a reader locks Block 0 before any other page, a parallel worker that locks none opens the store of the relation first, and a block fails under the lock of its page */
 void
 sift_standby_recycled_attach(void)
 {
@@ -155,7 +167,7 @@ failed_before(Relation rel, BlockNumber blk, uint64 stamp)
 	for (int i = 0; i < RECYCLED_SEEN && !seen; i++)
 		seen = RelFileLocatorEquals(r->seen[i].file, rel->rd_locator) && r->seen[i].blk == blk && r->seen[i].stamp == stamp;
 	if (!seen)
-		r->seen[r->next++ % RECYCLED_SEEN] = (RecycledSeen) {rel->rd_locator, blk, stamp};
+		r->seen[SIFT_RING_SLOT(r->next, RECYCLED_SEEN)] = (RecycledSeen) {rel->rd_locator, blk, stamp};
 	SpinLockRelease(&r->lock);
 	return seen;
 }

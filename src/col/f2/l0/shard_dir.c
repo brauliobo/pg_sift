@@ -655,7 +655,7 @@ sift_l0_shard_apply(void *ctx, SiftL0GcSlot *const *items, uint32 n)
 	Assert(nsucc <= lengthof(succ));
 	if (nsucc > 0 && !c->io->alloc_pooled(c->io->ctx, succ, (int) nsucc))
 	{
-		set_results(items, n, SIFT_L0_GC_STALE);
+		set_results(items, n, SIFT_L0_GC_NO_PAGES);
 		return;
 	}
 	for (;;)
@@ -694,7 +694,7 @@ chain_step(uint32 *walked, BlockNumber blk)
 	CHECK_FOR_INTERRUPTS();
 }
 
-/* The batch records of a slab page, each within the page and at least its header long (the first SIFT_L0_COMPACT_HDR bytes of it for a compact one) */
+/* The batch records of a slab page, each within the page, a multiple of 8 bytes and longer than its header (the first SIFT_L0_COMPACT_HDR bytes of it for a compact one) */
 static bool
 scan_batches(const char *pg, const SiftL0ScanVisitor *v)
 {
@@ -707,8 +707,9 @@ scan_batches(const char *pg, const SiftL0ScanVisitor *v)
 		const SiftL0BatchHeader *rec = (const SiftL0BatchHeader *) sift_span_ptr(sift_span_sub(recs, 0, SIFT_L0_COMPACT_HDR));
 		size_t		hdr = (rec->flags & SIFT_L0_BATCH_ROW_COMPACT) != 0 ? SIFT_L0_COMPACT_HDR : sizeof(SiftL0BatchHeader);
 
-		if (rec->bytes < hdr)
-			sift_span_fail("L0 batch record", hdr, rec->bytes);
+		if (rec->bytes <= hdr || rec->bytes % 8 != 0)
+			SIFT_DAMAGE_INDEX(NULL, errmsg("sift: an L0 batch record of %u bytes is not one (its header takes %zu, and a record is a multiple of 8 bytes)", rec->bytes, hdr),
+							  errdetail("The slab page is damaged."));
 		(void) sift_span_take(&recs, rec->bytes);
 		if (v->batch)
 			v->batch(v->ctx, rec);

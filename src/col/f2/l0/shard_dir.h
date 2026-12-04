@@ -201,7 +201,7 @@ extern void sift_l0_flush_publish(SiftL0Flush *f, SiftL0AnchorFn publish, void *
 /* The most references one slot of the group commit holds: a statement with more goes to the lock of the partition (a directory is flushed to a part first) */
 #define SIFT_L0_HOT_MAX_REFS		(SIFT_L0_GC_MAX_BYTES / sizeof(SiftL0HeapRef))
 
-/* The results of a hot submit when the partition has no directory writers go to, or one of the other kind (SIFT_L0_GC_APPLIED and SIFT_L0_GC_STALE are the others) */
+/* The results of a hot submit when the partition has no directory writers go to, or one of the other kind (SIFT_L0_GC_APPLIED, SIFT_L0_GC_STALE and SIFT_L0_GC_NO_PAGES are the others) */
 #define SIFT_L0_NOT_HOT				2U
 #define SIFT_L0_OTHER_KIND			3U
 
@@ -215,7 +215,7 @@ typedef enum SiftL0Route
 
 /*
  * Places the references, or the batch records, through the group commit of the partition's directory, with no lock of the partition: *applied of them are placed on return. SIFT_L0_GC_APPLIED when all
- * are, SIFT_L0_GC_STALE when a flush changed the directory (the caller goes on past *applied), SIFT_L0_NOT_HOT when the partition has none, and SIFT_L0_OTHER_KIND when the directory
+ * are (a writer whose apply found no pages fills its spare pages under no lock and submits again), SIFT_L0_GC_STALE when a flush changed the directory (the caller goes on past *applied), SIFT_L0_NOT_HOT when the partition has none, and SIFT_L0_OTHER_KIND when the directory
  * takes the other kind (references vs batch records).
  */
 extern bool sift_l0_hot_active(Relation rel, uint64 part_id);

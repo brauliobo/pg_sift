@@ -23,6 +23,7 @@
 #include "col/f2/store/store.h"
 #include "col/f2/store/schema.h"
 #include "core/cachebudget.h"
+#include "core/f2/meta.h"
 #include "core/memtrack.h"
 
 typedef struct StoreEntry
@@ -269,6 +270,7 @@ sift_f2_store_open(Relation rel)
 	StoreEntry *e;
 	Oid			relid = RelationGetRelid(rel);
 
+	sift_standby_recycled_attach();
 	if (store_cache == NULL)
 		store_cache_init();
 	e = hash_search(store_cache, &relid, HASH_FIND, NULL);
