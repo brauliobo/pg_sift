@@ -114,6 +114,7 @@ sift_f2_agg_fill_col(AggCol *c, const ColView *cv, int off, int n, uint64 part_g
 		{
 			const bool	nan = cv->isnull[off + i] && cv->tag[off + i] == SIFT_COLTAG_UNSURE;
 
+			SIFT_INVARIANT(!cv->isnull[off + i] || cv->tag[off + i] != SIFT_COLTAG_NUMBER, "a numeric read as a scaled integer holds no number outside its typmod");
 			c->nan[i >> 6] |= (uint64) nan << (i & 63);
 			nans |= nan;
 		}

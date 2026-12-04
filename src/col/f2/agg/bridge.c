@@ -438,6 +438,7 @@ fill_rows(F2Src *s, const F2AggGran *g, int r0, int n, int k0, bool own_strs)
 			const bool	ok = !v->isnull[r];
 
 			set_bit(s->valid[i], k, ok);
+			SIFT_INVARIANT(ok || ic->typid != NUMERICOID || v->tag == NULL || v->tag[r] != SIFT_COLTAG_NUMBER, "a numeric read as a scaled integer holds no number outside its typmod");
 			if (!ok && ic->typid == NUMERICOID && v->tag != NULL && v->tag[r] == SIFT_COLTAG_UNSURE)
 			{
 				set_bit(s->nan[i], k, true);

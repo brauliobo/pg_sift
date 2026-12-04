@@ -18,6 +18,7 @@
 #include "utils/date.h"
 #include "utils/memutils.h"
 #include "utils/ruleutils.h"
+#include "utils/snapmgr.h"
 #include "utils/uuid.h"
 #include "port/pg_bitutils.h"
 
@@ -364,6 +365,8 @@ vm_rows(HybridState *st, const SiftHybridBatch *b)
 	const int	words = Max((b->n + 63) / 64, 1);
 	uint64	   *vis = palloc0(words * sizeof(uint64));
 
+	if (!IsMVCCSnapshot(st->css.ss.ps.state->es_snapshot))
+		return vis;
 	for (int r = 0; r < b->n; r++)
 	{
 		ItemPointerData tid = sift_hybrid_tid_of(b->tid[r]);
@@ -458,7 +461,7 @@ start_directed(HybridState *st)
 	st->store.exact_quals = st->exact_quals;
 	if (!a && !st->point && !st->ranked && !st->scored)
 		sift_hybrid_unscored_plan(st);
-	st->run = sift_hybrid_begin(st->cxt, st->dir, &st->store, (Size) work_mem * 1024 / 2, a ? sift_hybrid_heap_check : sift_hybrid_visible_only, st);
+	st->run = sift_hybrid_begin(st->cxt, st->dir, &st->store, (Size) work_mem * 1024 / 2, sift_hybrid_heap_check, st);
 	if (a)
 	{
 		st->bridge = sift_hybrid_a_bridge(st->run, false, false);

@@ -282,8 +282,10 @@ sift_agg_fold_cols(const SiftAggFold *s, int *n)
 }
 
 void
-sift_agg_fold_batch_scored(SiftAggFold *s, const uint64 *tid, const uint64 *live, const uint64 *maybe, const void *views, const float4 *score, int total)
+sift_agg_fold_batch_scored(SiftAggFold *s, const uint64 *tid, const uint64 *live, const uint64 *maybe, const void *views, const float4 *score, int total,
+						   bool (*vm_trusted) (void *arg), void *vm_arg)
 {
+	sift_agg_vet_fence(&s->vet, vm_trusted, vm_arg);
 	for (int off = 0; off < total; off += SIFT_VEC_LEN)
 	{
 		const int	n = Min(SIFT_VEC_LEN, total - off);
@@ -295,12 +297,6 @@ sift_agg_fold_batch_scored(SiftAggFold *s, const uint64 *tid, const uint64 *live
 		if (s->bs.n_active > 0)
 			sift_f2_agg_fold_slice(s, views, score, tid, 0, off, n);
 	}
-}
-
-void
-sift_agg_fold_batch(SiftAggFold *s, const uint64 *tid, const uint64 *live, const uint64 *maybe, const void *views, int total)
-{
-	sift_agg_fold_batch_scored(s, tid, live, maybe, views, NULL, total);
 }
 
 void

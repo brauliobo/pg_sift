@@ -55,5 +55,28 @@ SELECT k.n, a.via_index, a.same FROM (VALUES
 	(18, 'SELECT count(*) FROM orders WHERE amount_of(price) > 3')
 ) k(n, q), answers(k.q) a ORDER BY k.n;
 DROP TABLE orders;
+-- a column of the domain holds such values too: an aggregate reads them as the datums they are, from the parts and from the rows written since
+CREATE TABLE amounts (id int, amt amount_d) WITH (autovacuum_enabled = off);
+INSERT INTO amounts SELECT g, amount_of((ARRAY[2.5, 'Infinity', 'NaN', 1e30, -7.25, 1.234, '-Infinity', NULL]::numeric[])[g % 8 + 1]) FROM generate_series(1, 40) g;
+CREATE INDEX amounts_c ON amounts USING sift_col (id, amt);
+INSERT INTO amounts SELECT g, amount_of((ARRAY[3.75, '-Infinity', 1e30, NULL, 'NaN', 0.001]::numeric[])[g % 6 + 1]) FROM generate_series(41, 52) g;
+SELECT k.n, a.via_index, a.same FROM (VALUES
+	(19, 'SELECT count(amt), min(amt), max(amt), sum(amt) FROM amounts'),
+	(20, 'SELECT count(amt), min(amt), max(amt), sum(amt) FROM amounts WHERE amt IS DISTINCT FROM ''NaN'''),
+	(21, 'SELECT amt, count(*) FROM amounts GROUP BY 1')
+) k(n, q), answers(k.q) a ORDER BY k.n;
+VACUUM amounts;
+SET enable_seqscan = off;
+SET enable_bitmapscan = off;
+EXPLAIN (COSTS OFF) SELECT count(amt), min(amt), max(amt), sum(amt) FROM amounts;
+RESET enable_seqscan;
+RESET enable_bitmapscan;
+SELECT k.n, a.via_index, a.same FROM (VALUES
+	(22, 'SELECT count(amt), min(amt), max(amt), sum(amt) FROM amounts'),
+	(23, 'SELECT count(amt), min(amt), max(amt), sum(amt) FROM amounts WHERE id % 8 NOT IN (1, 2, 6) AND id <= 40'),
+	(24, 'SELECT amt, count(*) FROM amounts GROUP BY 1'),
+	(25, 'SELECT id, amt FROM amounts WHERE id < 20')
+) k(n, q), answers(k.q) a ORDER BY k.n;
+DROP TABLE amounts;
 DROP FUNCTION answers, amount_of, wide_of;
 DROP DOMAIN amount_d, wide_d;

@@ -299,7 +299,7 @@ row_visible(RestScan *s, uint64 addr)
 	if (ItemPointerGetBlockNumber(&tid) != s->vm_blk)
 	{
 		s->vm_blk = ItemPointerGetBlockNumber(&tid);
-		s->vm_visible = VM_ALL_VISIBLE(s->h->heap, s->vm_blk, &s->vmbuf) && IsMVCCSnapshot(s->h->snap) && sift_vis_f2_current(&s->guard);
+		s->vm_visible = VM_ALL_VISIBLE(s->h->heap, s->vm_blk, &s->vmbuf) && IsMVCCSnapshot(s->h->snap) && !s->guard.remapped && sift_vis_f2_current(&s->guard);
 	}
 	return s->vm_visible || table_index_fetch_tuple(s->fetch, &tid, s->h->snap, s->slot, &again, &dead);
 }
@@ -307,7 +307,7 @@ row_visible(RestScan *s, uint64 addr)
 static SiftCell
 cell_of_view(const ColView *v, int r)
 {
-	SiftCell	c = {.isnull = v->isnull[r],.tag = v->tag != NULL ? v->tag[r] : 0};
+	SiftCell	c = {.isnull = v->isnull[r],.tag = v->tag != NULL ? v->tag[r] : 0,.xp = v->xpay != NULL ? v->xpay[r] : NULL,.xplen = v->xpay != NULL ? v->xplen[r] : 0};
 
 	if (c.isnull)
 		return c;

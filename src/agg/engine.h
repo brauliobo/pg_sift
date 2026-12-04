@@ -772,9 +772,10 @@ extern bool sift_agg_text_chunk(void *text, const SiftTidBridge **bridge);
 extern void sift_agg_text_close(SiftAggText *t);
 
 /*
- * The fold of the rows of a scan into the groups, which the zone scan of the format (core/store/ops.h) drives with the rows of a scan of the index and a caller with the rows of its own (agg/hybrid/exec_fold.c): sift_agg_fold_batch
+ * The fold of the rows of a scan into the groups, which the zone scan of the format (core/store/ops.h) drives with the rows of a scan of the index and a caller with the rows of its own (agg/hybrid/exec_fold.c): sift_agg_fold_batch_scored
  * takes a batch of rows (the ColView of each leaf, indexed by leaf; sift_agg_fold_cols are the ones to decode), the live ones decided by the stored values and the maybe ones they could not decide;
- * the recheck says whether the heap keeps a maybe row (visible, and passing the quals the scan holds). A fold lives in the memory context it began in.
+ * the recheck says whether the heap keeps a maybe row (visible, and passing the quals the scan holds); the visibility map is trusted for the batch only while vm_trusted(vm_arg) says so after
+ * it was read (NULL: always). A fold lives in the memory context it began in.
  */
 typedef struct SiftAggScan SiftAggFold;
 typedef bool (*SiftAggRecheck) (void *arg, uint64 key);

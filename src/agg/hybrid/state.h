@@ -195,7 +195,6 @@ extern bool sift_hybrid_next_hit(void *arg, SiftKey *key, float4 *score);
 /* The text plan of a scan that reads no score and wants no order: the matches in heap order, unless the plan needs the text of a hit (a phrase) */
 extern void sift_hybrid_unscored_plan(HybridState *st);
 extern bool sift_hybrid_heap_check(void *arg, SiftKey key, bool quals);
-extern bool sift_hybrid_visible_only(void *arg, SiftKey key, bool quals);
 extern ItemPointerData sift_hybrid_tid_of(SiftKey key);
 
 #endif							/* SIFT_HYBRID_STATE_H */

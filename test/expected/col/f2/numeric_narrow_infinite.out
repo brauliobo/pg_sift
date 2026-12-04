@@ -83,5 +83,51 @@ SELECT k.n, a.via_index, a.same FROM (VALUES
 (18 rows)
 
 DROP TABLE orders;
+-- a column of the domain holds such values too: an aggregate reads them as the datums they are, from the parts and from the rows written since
+CREATE TABLE amounts (id int, amt amount_d) WITH (autovacuum_enabled = off);
+INSERT INTO amounts SELECT g, amount_of((ARRAY[2.5, 'Infinity', 'NaN', 1e30, -7.25, 1.234, '-Infinity', NULL]::numeric[])[g % 8 + 1]) FROM generate_series(1, 40) g;
+CREATE INDEX amounts_c ON amounts USING sift_col (id, amt);
+INSERT INTO amounts SELECT g, amount_of((ARRAY[3.75, '-Infinity', 1e30, NULL, 'NaN', 0.001]::numeric[])[g % 6 + 1]) FROM generate_series(41, 52) g;
+SELECT k.n, a.via_index, a.same FROM (VALUES
+	(19, 'SELECT count(amt), min(amt), max(amt), sum(amt) FROM amounts'),
+	(20, 'SELECT count(amt), min(amt), max(amt), sum(amt) FROM amounts WHERE amt IS DISTINCT FROM ''NaN'''),
+	(21, 'SELECT amt, count(*) FROM amounts GROUP BY 1')
+) k(n, q), answers(k.q) a ORDER BY k.n;
+ n  |                                                         via_index                                                          | same 
+----+----------------------------------------------------------------------------------------------------------------------------+------
+ 19 | (45,-Infinity,NaN,NaN)                                                                                                     | t
+ 20 | (38,-Infinity,Infinity,NaN)                                                                                                | t
+ 21 | (,7) (-7.25,5) (-Infinity,7) (0.001,2) (1.234,5) (1000000000000000000000000000000,7) (2.5,5) (3.75,2) (Infinity,5) (NaN,7) | t
+(3 rows)
+
+VACUUM amounts;
+SET enable_seqscan = off;
+SET enable_bitmapscan = off;
+EXPLAIN (COSTS OFF) SELECT count(amt), min(amt), max(amt), sum(amt) FROM amounts;
+                                                       QUERY PLAN                                                        
+-------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (Sift Aggregate)
+   Index: amounts_c
+   Strategy: Plain
+   Aggregates: count(amounts.amt), min((amounts.amt)::numeric), max((amounts.amt)::numeric), sum((amounts.amt)::numeric)
+(4 rows)
+
+RESET enable_seqscan;
+RESET enable_bitmapscan;
+SELECT k.n, a.via_index, a.same FROM (VALUES
+	(22, 'SELECT count(amt), min(amt), max(amt), sum(amt) FROM amounts'),
+	(23, 'SELECT count(amt), min(amt), max(amt), sum(amt) FROM amounts WHERE id % 8 NOT IN (1, 2, 6) AND id <= 40'),
+	(24, 'SELECT amt, count(*) FROM amounts GROUP BY 1'),
+	(25, 'SELECT id, amt FROM amounts WHERE id < 20')
+) k(n, q), answers(k.q) a ORDER BY k.n;
+ n  |                                                                                                                                     via_index                                                                                                                                      | same 
+----+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+------
+ 22 | (45,-Infinity,NaN,NaN)                                                                                                                                                                                                                                                             | t
+ 23 | (20,-7.25,1000000000000000000000000000000,4999999999999999999999999999982.420)                                                                                                                                                                                                     | t
+ 24 | (,7) (-7.25,5) (-Infinity,7) (0.001,2) (1.234,5) (1000000000000000000000000000000,7) (2.5,5) (3.75,2) (Infinity,5) (NaN,7)                                                                                                                                                         | t
+ 25 | (1,Infinity) (10,NaN) (11,1000000000000000000000000000000) (12,-7.25) (13,1.234) (14,-Infinity) (15,) (16,2.5) (17,Infinity) (18,NaN) (19,1000000000000000000000000000000) (2,NaN) (3,1000000000000000000000000000000) (4,-7.25) (5,1.234) (6,-Infinity) (7,) (8,2.5) (9,Infinity) | t
+(4 rows)
+
+DROP TABLE amounts;
 DROP FUNCTION answers, amount_of, wide_of;
 DROP DOMAIN amount_d, wide_d;

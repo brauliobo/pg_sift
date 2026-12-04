@@ -89,7 +89,7 @@ table_datum(const AggCol *c, const ColView *cv, int r, MemoryContext cx, Datum *
 {
 	if (cv->isnull[r])
 	{
-		if (c->typid != NUMERICOID || !nan_cell(cv, r))
+		if (c->def->type != SIFT_COLT_NUMERIC || !nan_cell(cv, r))
 			return false;
 		*d = sift_f2_view_numeric_exception(cv, r);
 		return true;
