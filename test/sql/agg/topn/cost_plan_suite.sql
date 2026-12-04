@@ -118,7 +118,10 @@ BEGIN
 	EXECUTE format('CREATE INDEX ON %I USING sift_col (id, tenant, ts) WITH (order_array_columns = ''ts'', order_array_group = ''tenant'')', nm);
 END $$;
 
-SELECT pc_make('p4', 4), pc_make('p16', 16), pc_make('p64', 64), pc_make('q2', 2), pc_make('q8', 8);
+SELECT pc_make('p4', 4), pc_make('p16', 16), pc_make('p64', 64);
+-- the partitions of q2 and q8 are of Format 2, which scans the one it reads: Format 1 walks the order array of ts from its end, a price that follows the rows of the walk, not those of the partition
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
+SELECT pc_make('q2', 2), pc_make('q8', 8);
 CREATE TABLE tn AS SELECT n FROM generate_series(0, 99) n;
 VACUUM (FREEZE, ANALYZE) p4, p16, p64, q2, q8, tn;
 

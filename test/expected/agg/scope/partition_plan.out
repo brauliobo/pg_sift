@@ -1,7 +1,9 @@
 -- A denormalised copy partitioned by its tenant (a list partition for each tenant) has one sift_col index per partition. A statement on one key reads one partition and is priced
 -- for that partition, not for the whole copy: the largest tenant (the one most likely to be priced like the table) keeps the scan for every class, the small ones follow the cost
--- of their own size, and every answer equals the normal plan's. Plans and rows only.
+-- of their own size, and every answer equals the normal plan's. Plans and rows only. The indexes are of Format 2: Format 1 walks its order of created_at for the latest rows of the middle
+-- tenant, faster than the normal plan (0.11 ms against 0.42)
 CREATE EXTENSION pg_sift_helpers;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET sift.async_maintenance = off;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
