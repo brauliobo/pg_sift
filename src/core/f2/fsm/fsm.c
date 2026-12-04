@@ -834,16 +834,24 @@ sift_fsm_reclaim_exclusive(Relation rel)
 	return n;
 }
 
-/* Counts the shrink that found the file busy (the relation lock was not free), or clears the count when the file was cut */
+/* Marks the file blocked when a shrink could not cut it, once (a cut a streaming standby keeps blocked logs nothing on each idle VACUUM), or clears the mark when the file was cut */
 static void
 note_shrink(Relation rel, bool done)
 {
 	Buffer		buf = sift_col_meta_lock(rel, BUFFER_LOCK_EXCLUSIVE);
-	SiftXlog	x = sift_xlog_start(rel);
-	Page		p0 = sift_xlog_register(&x, buf, 0);
-	SiftColMetaPageData *m = SIFT_COL_META(p0);
+	SiftXlog	x;
+	Page		p0;
+	SiftColMetaPageData *m;
 
-	m->shrink_blocked = done ? 0 : Min(m->shrink_blocked + 1, PG_UINT16_MAX);
+	if (!done && SIFT_COL_META(BufferGetPage(buf))->shrink_blocked != 0)
+	{
+		UnlockReleaseBuffer(buf);
+		return;
+	}
+	x = sift_xlog_start(rel);
+	p0 = sift_xlog_register(&x, buf, 0);
+	m = SIFT_COL_META(p0);
+	m->shrink_blocked = !done;
 	if (done)
 		m->last_shrink_at = GetCurrentTimestamp();
 	sift_meta_seal(p0, m->common.struct_size);
