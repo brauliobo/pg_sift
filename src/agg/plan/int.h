@@ -139,7 +139,7 @@ extern Path *sift_agg_rows_store_path(PlannerInfo *root, RelOptInfo *rel);
  * reads into the heap of the winners; dims are the plans of the dimensions of a join, and what they cost */
 extern bool sift_agg_rows_compile(AggPlan *p, uint32 k);
 extern Node *sift_agg_rows_window_aggs(Node *expr);
-extern double sift_agg_rows_index_price(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ix, const SiftAggSpec *spec, Cost *open, Cost *scan);
+extern double sift_agg_rows_index_price(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ix, const SiftAggSpec *spec, Cost *open, Cost *scan, bool *walks);
 extern void sift_agg_rows_add(AggPlan *p, uint32 k, double offered, double fed, Cost scan, List *dims, Cost dims_startup, Cost dims_total);
 /* a partitioned table the plan can read as one scan, and the row Top-N over the partitions left after pruning */
 extern const AttrNumber *sift_agg_table_attnos(PlannerInfo *root, const RelOptInfo *leaf, const RelOptInfo *top);

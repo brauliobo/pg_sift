@@ -322,16 +322,17 @@ rows_table_scan(AggPlan *p, Oid relid, uint32 k, Cost *scan)
 }
 
 /* the price of the scan of index ix of rel for the best rows of spec, and the rows that reach the heap of the winners: those of the order its format walks, each confirmed on the heap, else every
- * row */
+ * row; walks: the scan walks the order, and emits no groups */
 double
-sift_agg_rows_index_price(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ix, const SiftAggSpec *spec, Cost *open, Cost *scan)
+sift_agg_rows_index_price(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ix, const SiftAggSpec *spec, Cost *open, Cost *scan, bool *walks)
 {
 	const SiftOrderOps *order = sift_store_ops_for_oid(ix->indexoid, false)->order;
 	const double walked = order->walk_rows != NULL ? order->walk_rows(spec, Max(rel->rows / Max(rel->tuples, 1.0), 1e-9)) : -1,
 				fed = walked >= 0 ? Min(walked, rel->tuples) : rel->rows;
 
 	sift_agg_scan_price(root, rel, ix, 0, open, scan);
-	if (walked >= 0)
+	*walks = walked >= 0;
+	if (*walks)
 		*scan = *open + sift_agg_fetch_cost(false) * fed;
 	if (order->walk_rows != NULL)
 		*scan += SIFT_OPEN_PART_OPS * cpu_operator_cost;
@@ -344,7 +345,8 @@ rows_index_scan(AggPlan *p, uint32 k, Cost *scan, double *fed)
 {
 	Relation	irel;
 	Cost		open;
-	bool		ok;
+	bool		ok,
+				walks;
 
 	if (!sift_agg_index_owned(p->index))
 		return false;
@@ -353,7 +355,7 @@ rows_index_scan(AggPlan *p, uint32 k, Cost *scan, double *fed)
 	ok = sift_agg_rows_compile(p, k);
 	index_close(irel, NoLock);
 	if (ok)
-		*fed = sift_agg_rows_index_price(p->root, p->rel, p->index, &p->spec, &open, scan);
+		*fed = sift_agg_rows_index_price(p->root, p->rel, p->index, &p->spec, &open, scan, &walks);
 	return ok;
 }
 
