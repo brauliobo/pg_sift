@@ -606,15 +606,14 @@ sift_l0_hot_test_hold_fatal(Relation rel, uint64 part_id)
 	ereport(FATAL, (errcode(ERRCODE_ADMIN_SHUTDOWN), errmsg("sift: the backend exits holding the entry of partition %llu (test)", (unsigned long long) part_id)));
 }
 
-/* The only partition of the relation is hot as though its writers fought for its lock: its micro-slab is a directory of shards (of references when href) from here on */
+/* The partition is hot as though its writers fought for its lock: its micro-slab is a directory of shards (of references when href) from here on */
 bool
-sift_l0_hot_test_promote(Relation rel, bool href)
+sift_l0_hot_test_promote(Relation rel, const SiftPartitionEntry *part, bool href)
 {
-	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
 	SiftPartitionEntry e;
 	SiftL0Route route = SIFT_L0_COLD;
 
-	if (mr.n != 1 || !sift_l0_lock_range(rel, mr.entries[0].part_id, mr.entries[0].key_lo, NULL, &e))
+	if (!sift_l0_lock_range(rel, part->part_id, part->key_lo, NULL, &e))
 		return false;
 	for (int i = 0; i < SIFT_COMB_HOT_STREAK && route != SIFT_L0_HOT; i++)
 		route = sift_l0_settle(rel, e.part_id, e.key_lo, &e, href, true);

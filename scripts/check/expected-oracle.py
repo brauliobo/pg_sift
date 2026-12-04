@@ -48,13 +48,13 @@ def scan_text(text):
         if i + 1 < len(lines) and SEP.match(lines[i + 1]) and '|' in l and not l.startswith(('--', '+')) and '+' in lines[i + 1]:
             names = cells(l)
             i += 2
-            more = False        # a value of several lines: the line before ends with `+` and the next one holds the rest of its cells, empty for the others
+            more = False        # a value of several lines: its cell ends with `+` (at the `|` or the end of the line) and the next line holds the rest of its cells, empty for the others
             while i < len(lines) and lines[i].strip() and not ROW_END.match(lines[i]):
                 row = cells(lines[i])
                 if len(row) == len(names) and not more:
                     for n, v in zip(names, row):
                         yield from verdict(i + 1, n, v)
-                more = lines[i].rstrip().endswith('+')
+                more = any(s.endswith('+') for s in lines[i].split('|')[:-1]) or lines[i].rstrip().endswith('+')
                 i += 1
             continue
         i += 1
@@ -99,6 +99,8 @@ def selftest():
         ('-[ RECORD 1 ]--\nsame | \nn    | 1\n', 1),
         (' pushed | same |  result  \n--------+------+----------\n t      | t    | (0,2000)+\n        |      | (1,2000)\n(1 row)\n', 0),   # the rest of a value of several lines is no NULL
         (' pushed | same |  result  \n--------+------+----------\n t      |      | (0,2000)+\n        |      | (1,2000)\n(1 row)\n', 1),
+        ('  q   | same \n------+------\n a   +| t\n b    | \n(1 row)\n', 0),         # a value of several lines in a column before the last
+        ('  q   | same \n------+------\n a+   | t\n b    | \n(2 rows)\n', 1),       # a value that ends with + is no wrap
     ]
     bad = 0
     for n, (text, want) in enumerate(cases):

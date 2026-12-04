@@ -94,7 +94,8 @@ Datum
 sift_test_f2_l0_hot_promote(PG_FUNCTION_ARGS)
 {
 	Relation	rel = relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), RowExclusiveLock);
-	bool		hot = sift_l0_hot_test_promote(rel, PG_GETARG_BOOL(1));
+	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
+	bool		hot = mr.n == 1 && sift_l0_hot_test_promote(rel, &mr.entries[0], PG_GETARG_BOOL(1));
 
 	relation_close(rel, RowExclusiveLock);
 	PG_RETURN_BOOL(hot);

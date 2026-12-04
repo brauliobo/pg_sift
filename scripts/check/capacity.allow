@@ -95,3 +95,4 @@ array-append	src/core/f2/manifest/combine.c	leaves[distinct++] = leaves[i];	the 
 array-append	src/agg/group/gid_fold.c	uniq[ng++] = p;	uniq holds SIFT_VEC_LEN pointers and the loop visits at most n <= SIFT_VEC_LEN rows
 array-append	src/agg/group/gid_fold.c	sel_v[nv++] = g->sel[k];	sel_v holds SIFT_VEC_LEN indices and k runs over at most n <= SIFT_VEC_LEN rows
 array-append	src/agg/group/gid_fold.c	sel_v[nv++] = r;	sel_v holds SIFT_VEC_LEN indices and k runs over at most n <= SIFT_VEC_LEN rows
+array-append	src/col/f2/scope/unnamed.c	unnamed[kept++] = u;	a compaction in place of the relations of the transaction, kept never passes i
