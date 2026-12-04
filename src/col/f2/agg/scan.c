@@ -389,7 +389,6 @@ setup_spec(AggScan *s, const int *first)
 		AggBin	   *bn = &s->bins[s->nbins++];
 
 		bn->key = spec->bin[b].key;
-		bn->month = spec->bin[b].stride_us == SIFT_DATEBIN_MONTH;
 		bn->bin = (SiftDateBin) {.stride_us = spec->bin[b].stride_us,.origin = spec->bin[b].origin,.stride_status = spec->bin[b].status};
 		bn->src = s->keyvec[bn->key];
 		bn->out = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * sizeof(int64) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
@@ -464,14 +463,8 @@ sift_f2_agg_bin_keys(AggScan *s)
 	{
 		AggBin	   *b = &s->bins[i];
 		uint32		err_row;
-		SiftDateBinStatus st = SDB_OK;
 
-		if (b->month)
-			sift_datemonth_batch(&s->bs, b->src, b->out);
-		else
-			st = sift_datebin_batch(&b->bin, &s->bs, b->src, b->out, &err_row);
-		if (st != SDB_OK)
-			sift_datebin_raise(st);
+		sift_datebin_raise(sift_datebin_batch(&b->bin, &s->bs, b->src, b->out, &err_row));
 		b->vec = *b->src;
 		b->vec.data = b->out;
 	}

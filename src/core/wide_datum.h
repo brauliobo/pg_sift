@@ -11,6 +11,9 @@
 typedef __int128 sift_w128 __attribute__((aligned(8)));
 typedef unsigned __int128 sift_wu128 __attribute__((aligned(8)));
 
+#define SIFT_W128_MAX			((sift_w128) (~(sift_wu128) 0 >> 1))
+#define SIFT_W128_MIN			(-SIFT_W128_MAX - 1)
+
 #define SIFT_COL_USECS_PER_DAY	INT64CONST(86400000000)
 #define SIFT_COL_SIGN64			UINT64CONST(0x8000000000000000)
 #define SIFT_COL_MAX_WIDE_SCALE	38			/* numeric(p <= 38, s <= 38): the scaled value fits a signed 128-bit integer */

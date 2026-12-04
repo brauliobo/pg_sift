@@ -12,6 +12,7 @@
 #include "agg/vexpr/cal.h"
 #include "core/zoneoff.h"
 #include "core/fmv.h"
+#include "core/wide_datum.h"
 
 #define USECS_PER_DAY_I		INT64CONST(86400000000)
 #define MIN_TS_US			INT64CONST(-211813488000000000)
@@ -303,9 +304,11 @@ is_infinity_extract(SiftVxField field)
 	return field == SVF_YEAR || field == SVF_EPOCH;
 }
 
-int
-vcal_extract(int64 *d, const void *a, bool is_date, uint16 n, SiftVxField field, ZoneOff *zone, const uint64 *chk, uint64 *special, int32 *scratch)
+void
+vcal_extract(void *out, const void *a, bool is_date, uint16 n, SiftVxField field, ZoneOff *zone, const uint64 *chk, uint64 *special, int32 *scratch)
 {
+	int64	   *d = out;
+	__int128   *wd = out;
 	int32	   *days = scratch,
 			   *y = scratch + SIFT_VEC_LEN,
 			   *m = scratch + 2 * SIFT_VEC_LEN,
@@ -317,7 +320,6 @@ vcal_extract(int64 *d, const void *a, bool is_date, uint16 n, SiftVxField field,
 				finite[SIFT_VEC_LEN];
 	uint64		sp[SIFT_VEC_WORDS];
 	const int64 *off = no_offset;
-	int			bad = -1;
 	bool		any_special;
 
 	for (int w = 0; w < (n + 63) / 64; w++)
@@ -411,11 +413,17 @@ vcal_extract(int64 *d, const void *a, bool is_date, uint16 n, SiftVxField field,
 			for (int i = 0; i < n; i++)
 				if (is_date)
 					d[i] = (int64) dt[i] * 86400 + PG_EPOCH_UNIX_S;
-				else if (__builtin_add_overflow(ts[i], PG_EPOCH_UNIX_US, &d[i]) && bad < 0 && ((chk[i >> 6] >> (i & 63)) & 1))
-					bad = i;
+				else
+					wd[i] = (__int128) ts[i] + PG_EPOCH_UNIX_US;
 	}
 	for (int i = 0; any_special && is_infinity_extract(field) && i < n; i++)
 		if ((sp[i >> 6] >> (i & 63)) & 1)
-			d[i] = (is_date ? ((const int32 *) a)[i] == INT32_MAX : ((const int64 *) a)[i] == INT64_MAX) ? INT64_MAX : INT64_MIN;
-	return bad;
+		{
+			const bool	pos = is_date ? ((const int32 *) a)[i] == INT32_MAX : ((const int64 *) a)[i] == INT64_MAX;
+
+			if (vcal_extract_wide(field, is_date))
+				wd[i] = pos ? SIFT_W128_MAX : SIFT_W128_MIN;
+			else
+				d[i] = pos ? INT64_MAX : INT64_MIN;
+		}
 }

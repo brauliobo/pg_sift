@@ -412,6 +412,17 @@ test_delta_signed_stop(SiftSimdLevel simd_lvl)
 	pfree(out);
 }
 
+/* a vertical delta wider than the kernel takes is refused before its step range is computed (a shift by 64 is undefined) */
+static void
+test_delta_vert_wide_refused(void)
+{
+	const SiftCfDeltaVert c = {.bits = 64,.n = 1};
+	const SiftCfTest t = {.kind = SIFT_CFT_RANGE,.lo = 0,.hi = 1};
+	uint64		out[1] = {0};
+
+	SIFT_CHECK(sift_cf_delta_vert(&c, &t, out) == SIFT_CF_UNSUPPORTED);
+}
+
 int
 main(void)
 {
@@ -426,6 +437,7 @@ main(void)
 	test_delta_all_widths(simd_lvl);
 	test_scatter_null_masks(simd_lvl);
 	test_delta_signed_stop(simd_lvl);
+	test_delta_vert_wide_refused();
 	sift_cpu.active = simd_lvl;
 	return sift_check_summary();
 }

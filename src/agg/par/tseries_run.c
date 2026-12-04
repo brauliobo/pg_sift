@@ -64,7 +64,6 @@ keys_of(const SiftAggSpec *sp, const int *first, TsRun *t)
 		SiftTsKey  *k = &sh->key[sp->bin[b].key];
 
 		k->binned = true;
-		k->month = sp->bin[b].stride_us == SIFT_DATEBIN_MONTH;
 		k->bin = (SiftDateBin) {.stride_us = sp->bin[b].stride_us,.origin = sp->bin[b].origin,.stride_status = sp->bin[b].status};
 	}
 	return true;

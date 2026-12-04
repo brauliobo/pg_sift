@@ -1,0 +1,1 @@
+agg/float/neg_zero_sum	src/agg/group/ext.c:group_sum_f64_batch src/agg/group/group.c:sum_f64_batch src/agg/group/out.c:sum_f64_datum

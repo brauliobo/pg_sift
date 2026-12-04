@@ -24,7 +24,6 @@ typedef struct SiftTsKey
 {
 	int			at;				/* its column among the columns of the shape */
 	bool		binned;
-	bool		month;
 	SiftDateBin bin;
 } SiftTsKey;
 

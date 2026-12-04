@@ -138,13 +138,17 @@ sift_in_set_add_numeric(SiftInSet *set, Datum num, int scale)
 		set->has_nan = true;
 	else if (numeric_is_inf(n))
 	{
+		const bool	neg = DatumGetBool(DirectFunctionCall2(numeric_lt, num, NumericGetDatum(int64_to_numeric(0))));
+
 		if (set->kind == SPK_INT)
-			set->values[set->n++].i = DatumGetBool(DirectFunctionCall2(numeric_lt, num, NumericGetDatum(int64_to_numeric(0)))) ? PG_INT64_MIN : PG_INT64_MAX;
+			set->values[set->n++].i = neg ? PG_INT64_MIN : PG_INT64_MAX;
+		else
+			set->values[set->n++].wide = neg ? SIFT_W128_MIN : SIFT_W128_MAX;
 	}
 	else
 	{
 		text = DatumGetCString(DirectFunctionCall1(numeric_out, num));
-		ok = sift_col_decimal_to_w128(text, scale, &value) == SIFT_W128_OK && (set->kind == SPK_WIDE || (value > PG_INT64_MIN && value < PG_INT64_MAX));
+		ok = sift_col_decimal_to_w128(text, scale, &value) == SIFT_W128_OK && (set->kind == SPK_WIDE ? value > SIFT_W128_MIN && value < SIFT_W128_MAX : value > PG_INT64_MIN && value < PG_INT64_MAX);
 		pfree(text);
 		if (ok && set->kind == SPK_INT)
 			set->values[set->n++].i = (int64) value;

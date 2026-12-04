@@ -115,7 +115,10 @@ group_sum_f64_batch(AggAcc *acc, const double *v, const uint64 *mask, uint16 n)
 
 		memcpy(&bits, &v[r], sizeof(bits));
 		if ((bits << 1) == 0)
+		{
+			fsum_add(acc, v[r]);
 			continue;
+		}
 		exp = (bits >> 52) & 0x7FF;
 		if (exp == 0 || exp == 0x7FF)
 			return false;

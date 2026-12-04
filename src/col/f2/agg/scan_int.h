@@ -80,7 +80,6 @@ col_gate(AggCol *c, int gate)
 typedef struct AggBin
 {
 	int			key;
-	bool		month;
 	SiftDateBin bin;
 	const SiftVec *src;
 	int64	   *out;

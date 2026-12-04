@@ -52,10 +52,8 @@ extern SiftDateBinStatus sift_datebin_one(const SiftDateBin *b, int64 ts, int64 
 /* The active rows of the batch whose input is not NULL into out[row]; on an error *err_row is the first row that raised it and the rest of the batch is not computed */
 extern SiftDateBinStatus sift_datebin_batch(const SiftDateBin *b, const SiftBatchSel *bs, const SiftVec *in, int64 *out, uint32 *err_row);
 extern const char *sift_datebin_message(SiftDateBinStatus s);
-/* date_trunc('month', source) of a timestamp (no zone: the calendar is the proleptic Gregorian one of PostgreSQL) for the active rows of the batch whose input is not NULL; an infinite source is itself.
- * A SiftAggBin whose stride_us is SIFT_DATEBIN_MONTH is binned by it. */
+/* The stride_us of date_trunc('month', source) of a timestamp (no zone: the calendar is the proleptic Gregorian one of PostgreSQL); sift_datebin_batch bins by it and an infinite source is itself */
 #define SIFT_DATEBIN_MONTH	(-1)
-extern void sift_datemonth_batch(const SiftBatchSel *bs, const SiftVec *in, int64 *out);
 
 /* ---- the average of a numeric ---- */
 

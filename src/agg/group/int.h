@@ -258,12 +258,12 @@ sift_agg_has_record_tail(const SiftAggCall *a)
 
 extern PGDLLIMPORT bool sift_agg_exact_float;
 
-/* a float into the sum of a group: in the order of the rows under sift.agg_exact_float, else into the bins of agg/fsum.h (the count of rows is the caller's) */
+/* a float into the sum of a group: in the order of the rows under sift.agg_exact_float, else into the bins of agg/fsum.h (the caller counts the row after it) */
 static inline void
 group_sum_f64(AggAcc *acc, double x)
 {
 	if (sift_agg_exact_float)
-		acc_set_f64(acc, float8_pl(acc_f64(acc), x));
+		acc_set_f64(acc, float8_pl(acc_f64_row(acc), x));
 	else
 		fsum_add(acc, x);
 }

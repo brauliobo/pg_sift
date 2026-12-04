@@ -112,40 +112,6 @@ bin_run(const SiftDateBin *b, int64 stride, u128 recip, const SiftBatchSel *bs, 
 	return SDB_OK;
 }
 
-SiftDateBinStatus
-sift_datebin_batch_run(const SiftDateBin *b, const SiftBatchSel *bs, const SiftVec *in, int64 *out, uint32 *err_row)
-{
-	switch (b->stride_us)
-	{
-		case INT64CONST(1000000):
-			return bin_run(b, INT64CONST(1000000), 0, bs, in, out, err_row);
-		case INT64CONST(60000000):
-			return bin_run(b, INT64CONST(60000000), 0, bs, in, out, err_row);
-		case INT64CONST(300000000):
-			return bin_run(b, INT64CONST(300000000), 0, bs, in, out, err_row);
-		case INT64CONST(600000000):
-			return bin_run(b, INT64CONST(600000000), 0, bs, in, out, err_row);
-		case INT64CONST(900000000):
-			return bin_run(b, INT64CONST(900000000), 0, bs, in, out, err_row);
-		case INT64CONST(1800000000):
-			return bin_run(b, INT64CONST(1800000000), 0, bs, in, out, err_row);
-		case INT64CONST(3600000000):
-			return bin_run(b, INT64CONST(3600000000), 0, bs, in, out, err_row);
-		case INT64CONST(21600000000):
-			return bin_run(b, INT64CONST(21600000000), 0, bs, in, out, err_row);
-		case INT64CONST(43200000000):
-			return bin_run(b, INT64CONST(43200000000), 0, bs, in, out, err_row);
-		case INT64CONST(86400000000):
-			return bin_run(b, INT64CONST(86400000000), 0, bs, in, out, err_row);
-		case INT64CONST(604800000000):
-			return bin_run(b, INT64CONST(604800000000), 0, bs, in, out, err_row);
-		case 1:
-			return bin_run(b, 1, 0, bs, in, out, err_row);
-		default:
-			return bin_run(b, b->stride_us, recip_of((uint64) b->stride_us), bs, in, out, err_row);
-	}
-}
-
 /* ---- date_trunc('month') ---- */
 
 /* The first day of the month of a day counted from 2000-01-01 (the civil-from-days and days-from-civil of the proleptic Gregorian calendar, with the era as the unit) */
@@ -163,8 +129,9 @@ month_first_day(int64 day)
 	return day - (dom - 1);
 }
 
-void
-sift_datemonth_batch(const SiftBatchSel *bs, const SiftVec *in, int64 *out)
+/* date_trunc('month') of the batch: a month that starts before the first timestamp raises like timestamp_trunc */
+static SiftDateBinStatus
+month_run(const SiftBatchSel *bs, const SiftVec *in, int64 *out, uint32 *err_row)
 {
 	const int64 *x = in->data;
 	BinSpan		span = BIN_SPAN_EMPTY;
@@ -191,8 +158,50 @@ sift_datemonth_batch(const SiftBatchSel *bs, const SiftVec *in, int64 *out)
 		}
 		first = month_first_day(ts >= 0 ? ts / MONTH_US_PER_DAY : -((-ts + MONTH_US_PER_DAY - 1) / MONTH_US_PER_DAY));
 		lo = first * MONTH_US_PER_DAY;
+		if (lo < SIFT_TS_MIN_VALID)
+		{
+			*err_row = r;
+			return SDB_TS_RANGE;
+		}
 		out[r] = lo;
 		if (!__builtin_mul_overflow(month_first_day(first + MONTH_MAX_DAYS), MONTH_US_PER_DAY, &hi) && lo <= ts && ts < hi)
 			span = (BinSpan) {lo, hi};
+	}
+	return SDB_OK;
+}
+
+SiftDateBinStatus
+sift_datebin_batch_run(const SiftDateBin *b, const SiftBatchSel *bs, const SiftVec *in, int64 *out, uint32 *err_row)
+{
+	switch (b->stride_us)
+	{
+		case SIFT_DATEBIN_MONTH:
+			return month_run(bs, in, out, err_row);
+		case INT64CONST(1000000):
+			return bin_run(b, INT64CONST(1000000), 0, bs, in, out, err_row);
+		case INT64CONST(60000000):
+			return bin_run(b, INT64CONST(60000000), 0, bs, in, out, err_row);
+		case INT64CONST(300000000):
+			return bin_run(b, INT64CONST(300000000), 0, bs, in, out, err_row);
+		case INT64CONST(600000000):
+			return bin_run(b, INT64CONST(600000000), 0, bs, in, out, err_row);
+		case INT64CONST(900000000):
+			return bin_run(b, INT64CONST(900000000), 0, bs, in, out, err_row);
+		case INT64CONST(1800000000):
+			return bin_run(b, INT64CONST(1800000000), 0, bs, in, out, err_row);
+		case INT64CONST(3600000000):
+			return bin_run(b, INT64CONST(3600000000), 0, bs, in, out, err_row);
+		case INT64CONST(21600000000):
+			return bin_run(b, INT64CONST(21600000000), 0, bs, in, out, err_row);
+		case INT64CONST(43200000000):
+			return bin_run(b, INT64CONST(43200000000), 0, bs, in, out, err_row);
+		case INT64CONST(86400000000):
+			return bin_run(b, INT64CONST(86400000000), 0, bs, in, out, err_row);
+		case INT64CONST(604800000000):
+			return bin_run(b, INT64CONST(604800000000), 0, bs, in, out, err_row);
+		case 1:
+			return bin_run(b, 1, 0, bs, in, out, err_row);
+		default:
+			return bin_run(b, b->stride_us, recip_of((uint64) b->stride_us), bs, in, out, err_row);
 	}
 }

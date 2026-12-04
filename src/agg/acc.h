@@ -48,6 +48,13 @@ acc_f64(const AggAcc *a)
 	return d;
 }
 
+/* the running sum of an AGGA_SUM_F64_ROW state: -0.0, the identity of float8pl, while it is empty (PostgreSQL's sum starts from the first row) */
+static inline double
+acc_f64_row(const AggAcc *a)
+{
+	return a->n == 0 ? -0.0 : acc_f64(a);
+}
+
 static inline void
 acc_set_f64(AggAcc *a, double d)
 {
@@ -93,7 +100,7 @@ sift_agg_acc_combine(AggAccOp op, AggAcc *d, const AggAcc *s)
 			fsum_combine(d, s);
 			break;
 		case AGGA_SUM_F64_ROW:
-			acc_set_f64(d, float8_pl(acc_f64(d), acc_f64(s)));
+			acc_set_f64(d, float8_pl(acc_f64_row(d), acc_f64_row(s)));
 			d->n += s->n;
 			d->aux += s->aux;
 			break;

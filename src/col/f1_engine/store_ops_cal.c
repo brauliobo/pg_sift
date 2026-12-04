@@ -148,10 +148,7 @@ bin_vec(SiftF1CalKey *k, const SiftBatchSel *bs, const SiftVec *in)
 {
 	uint32		err_row;
 
-	if (k->bin.stride_us == SIFT_DATEBIN_MONTH)
-		sift_datemonth_batch(bs, in, k->out.data);
-	else
-		sift_datebin_raise(sift_datebin_batch(&k->bin, bs, in, k->out.data, &err_row));
+	sift_datebin_raise(sift_datebin_batch(&k->bin, bs, in, k->out.data, &err_row));
 	memcpy(k->out.valid, k->valid, sizeof(k->valid));
 	k->out.vec = (SiftVec) {.data = k->out.data,.valid = k->out.valid,.len = bs->n_raw,.dense = true,.type = SVEC_I64};
 }

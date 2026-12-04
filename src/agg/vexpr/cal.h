@@ -25,11 +25,18 @@ extern int	vcal_date_trunc(int64 *d, const int64 *a, uint16 n, SiftVxUnit unit, 
 extern int	vcal_date_to_ts(int64 *d, const int32 *a, uint16 n, ZoneOff *zone, const uint64 *chk);
 
 /*
- * d = EXTRACT(field FROM a): a is a date when is_date, else a timestamp, read in the zone when it is a timestamptz (NULL: a timestamp); the result is the numeric of scale 0 (6 for the epoch of a timestamp) in int64.
- * special: the rows of a that are an infinity, which are NULL for every field but year and epoch; those two give the infinity as PostgreSQL does, which no numeric of 64 bits
- * holds, as the least or greatest int64 of the register (an order the comparisons of the program keep). Returns the first row of chk whose epoch no int64 holds (after 294246 AD), -1: none.
+ * d = EXTRACT(field FROM a): a is a date when is_date, else a timestamp, read in the zone when it is a timestamptz (NULL: a timestamp); the result is the numeric of scale 0 in int64, or of scale 6 in
+ * __int128 for the epoch of a timestamp (which passes int64 after 294246 AD). special: the rows of a that are an infinity, which are NULL for every field but year and epoch; those two give the
+ * infinity as PostgreSQL does, which no numeric of the register holds, as its least or greatest integer (an order the comparisons of the program keep).
  */
-extern int	vcal_extract(int64 *d, const void *a, bool is_date, uint16 n, SiftVxField field, ZoneOff *zone, const uint64 *chk, uint64 *special, int32 *scratch);
+extern void vcal_extract(void *d, const void *a, bool is_date, uint16 n, SiftVxField field, ZoneOff *zone, const uint64 *chk, uint64 *special, int32 *scratch);
+
+/* the register of EXTRACT(field FROM a): an epoch of a timestamp is 128 bits */
+static inline bool
+vcal_extract_wide(SiftVxField field, bool is_date)
+{
+	return field == SVF_EPOCH && !is_date;
+}
 
 /* the scale of EXTRACT(field FROM a) */
 extern int	vcal_extract_scale(SiftVxField field, bool is_date);

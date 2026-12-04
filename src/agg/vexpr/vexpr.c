@@ -90,8 +90,6 @@ raise_fail(const Fail *f)
 		case E_DATERANGE: ereport(ERROR, (errcode(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), errmsg("date out of range for timestamp"))); break;
 		case E_SUBSTR: ereport(ERROR, (errcode(ERRCODE_SUBSTRING_ERROR), errmsg("negative substring length not allowed"))); break;
 		case E_HOST: ReThrowError(f->host); break;
-		case E_EPOCH: ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("the epoch of a timestamp past 294246 AD cannot be computed by the vectorized expressions"),
-									  errhint("Run the statement with sift.enable_agg = off."))); break;
 	}
 }
 
@@ -234,10 +232,13 @@ op_arith(Run *r, const SiftVecOp *op)
 	Fail	   *f = &r->fail;
 	SiftVec    *d;
 
-	refuse_nan(r, &a, op->act);
-	if (!bk && !unary)
-		refuse_nan(r, &b, op->act);
 	d = own_reg(r, op->dst, op->type, op->scale);
+	if (a.nan != NULL || (!bk && !unary && b.nan != NULL))
+	{
+		for (int w = 0; w < r->nw; w++)
+			r->c->nan[op->dst][w] = bk || unary ? nword(r, &a, w) : (nword(r, &a, w) | nword(r, &b, w)) & (vword(r, &a, w) | nword(r, &a, w)) & (vword(r, &b, w) | nword(r, &b, w));
+		d->nan = r->c->nan[op->dst];
+	}
 	for (int w = 0; w < r->nw; w++)
 	{
 		const uint64 res = vword(r, &a, w) & (bk || unary ? ~UINT64CONST(0) : vword(r, &b, w));
@@ -412,15 +413,14 @@ op_cast(Run *r, const SiftVecOp *op)
 	const SiftVec a = r->c->regs[op->a];
 	const bool	numeric = op->type_to == SVEC_NUM128;
 	const bool	to_datum = op->type_to == SVEC_DATUM;
+	const bool	nan_valid = to_datum || op->type_to == SVEC_F64;
 	SiftVec    *d;
 	const void *src;
 
-	if (!numeric && !to_datum)
-		refuse_nan(r, &a, op->act);
 	d = own_reg(r, op->dst, op->type_to, op->scale);
 	for (int w = 0; w < r->nw; w++)
-		d->valid[w] = vword(r, &a, w) | (to_datum ? nword(r, &a, w) : 0);
-	d->all_valid = a.all_valid && (!to_datum || a.nan == NULL);
+		d->valid[w] = vword(r, &a, w) | (nan_valid ? nword(r, &a, w) : 0);
+	d->all_valid = a.all_valid && (!nan_valid || a.nan == NULL);
 	if (d->all_valid)
 		d->valid = NULL;
 	if (numeric)
@@ -456,6 +456,9 @@ op_cast(Run *r, const SiftVecOp *op)
 		cast_num64_f64(d->data, src, r->n, pow10_f64(op->aux));
 	else
 		cast_num128_f64(d->data, src, r->n, pow10_f64(op->aux));
+	for (int i = 0; op->type_to == SVEC_F64 && a.nan != NULL && i < r->n; i++)
+		if ((nword(r, &a, i >> 6) >> (i & 63)) & 1)
+			((double *) d->data)[i] = NAN;
 }
 
 static void
@@ -910,8 +913,7 @@ op_calendar(Run *r, const SiftVecOp *op)
 			note(&r->fail, row, E_TSRANGE);
 		return;
 	}
-	if ((row = vcal_extract(d->data, src, is_date, r->n, (SiftVxField) op->aux, op->zone, chk, special, r->c->civ)) >= 0)
-		note(&r->fail, row, E_EPOCH);
+	vcal_extract(d->data, src, is_date, r->n, (SiftVxField) op->aux, op->zone, chk, special, r->c->civ);
 	for (int w = 0; w < r->nw; w++)
 		d->valid[w] &= ~special[w];
 }
