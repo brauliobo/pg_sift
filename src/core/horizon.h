@@ -23,5 +23,8 @@ extern void sift_horizon_vacuum_read_begin(Relation index);
 extern void sift_horizon_vacuum_read_end(Relation index);
 extern void sift_horizon_vacuum_read_end_lockrel(LockRelId lock_rel);
 extern bool sift_horizon_vacuum_reading(Relation index);
+/* The guard of a read only where the xmin of this backend leaves the horizon (PROC_XMIN_FLAGS: a VACUUM, a safe concurrent build) or it has no snapshot; true when taken, for unguard */
+extern bool sift_horizon_read_guard(Relation index);
+extern void sift_horizon_read_unguard(Relation index, bool guarded);
 
 #endif

@@ -423,7 +423,10 @@ def_of(const SiftProjDef *defs, int ndefs, const SiftManifestProjRef *ref)
 	return NULL;
 }
 
-/* The partition is projected as it is found: no row of it is held up for the build, and the part lock is taken for the commit only, which first finds what changed since */
+/*
+ * The partition is projected as it is found: no row of it is held up for the build, and the part lock is taken for the commit only, which first finds what changed since. The parts it reads
+ * stay out of the reclaim through the xmin of this backend, or under the read guard where that xmin leaves the horizon (VACUUM): the build reuses the extents freed before it either way
+ */
 static int
 refresh_partition(Relation rel, const SiftF2Store *store, const SiftProjColumns *cols, const SiftProjDef *defs, int ndefs, const SiftPartitionEntry *entry)
 {
@@ -442,12 +445,13 @@ refresh_partition(Relation rel, const SiftF2Store *store, const SiftProjColumns 
 				after;
 	SiftProjDelta *deltas;
 	Built	   *bs;
+	bool volatile guarded;
 
 	refs = sift_manifest_read_projs(rel, &meta, &nrefs);
 	if (mr.n != 1 || mr.entries[0].part_id != entry->part_id || nrefs == 0 || (mr.entries[0].flags & SIFT_PARTENTRY_HAS_COL_DELTA))
 		return 0;
 	bs = palloc0(nrefs * sizeof(Built));
-	sift_horizon_vacuum_read_begin(rel);
+	guarded = sift_horizon_read_guard(rel);
 	PG_TRY();
 	{
 		base = sift_manifest_read_parts(rel, &mr.entries[0], &nbase);
@@ -462,12 +466,12 @@ refresh_partition(Relation rel, const SiftF2Store *store, const SiftProjColumns 
 	}
 	PG_CATCH();
 	{
-		sift_horizon_vacuum_read_end(rel);
+		sift_horizon_read_unguard(rel, guarded);
 		sift_fsm_note_orphans(&rel->rd_locator);
 		PG_RE_THROW();
 	}
 	PG_END_TRY();
-	sift_horizon_vacuum_read_end(rel);
+	sift_horizon_read_unguard(rel, guarded);
 	LockPage(rel, SIFT_PART_LOCK_BLKNO(entry->part_id), ExclusiveLock);
 	mr = sift_manifest_read_range(rel, entry->key_lo, entry->key_hi);
 	now = mr.n == 1 && mr.entries[0].part_id == entry->part_id && !(mr.entries[0].flags & SIFT_PARTENTRY_HAS_COL_DELTA) ? sift_manifest_read_parts(rel, &mr.entries[0], &nnow) : NULL;
