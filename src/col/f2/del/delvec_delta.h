@@ -127,7 +127,7 @@ extern void sift_dv_write_streams(Relation rel, uint32 part_id, const SiftDvStre
 /* Extents occupied by a deletion vector (1 extent for single-extent vectors, 1 + nextents for multi-extent vectors); palloc'd in *out */
 extern int	sift_dv_extents(Relation rel, const SiftPartDesc *d, SiftExtent **out);
 extern void sift_dv_release(Relation rel, const SiftPartDesc *d);
-extern void sift_dv_extents_push(Relation rel, const SiftPartDesc *d, SiftExtent **v, int *n, int *cap);
+extern void sift_dv_extents_push(Relation rel, const SiftPartDesc *d, SiftExtent **v, int *n);
 
 /* The vector of the part has a delete to settle before the horizon (an unknown greatest deleter is one) */
 extern bool sift_dv_settle_due(const SiftPartDesc *d, FullTransactionId horizon);
@@ -136,7 +136,7 @@ extern bool sift_dv_settle_due(const SiftPartDesc *d, FullTransactionId horizon)
  * Settles the vector of the part into d for the commit of its partition: a new vector with a new dv_gen, or none where no dead row is left; every extent of the old one is pushed on
  * release (sift_dv_extents_push), for the commit to free with the descriptor that names them
  */
-extern void sift_dv_settle_part(Relation rel, uint32 part_id, SiftPartDesc *d, FullTransactionId horizon, SiftExtent **release, int *nrelease, int *rel_cap);
+extern void sift_dv_settle_part(Relation rel, uint32 part_id, SiftPartDesc *d, FullTransactionId horizon, SiftExtent **release, int *nrelease);
 
 /* Writes the vectors whole, up to MAX_GENERIC_XLOG_PAGES one-page vectors to a record; dv_gen of each is its own, from one sift_manifest_new_gen(rel, n) the caller made; the extents it replaces are the caller's to release */
 extern void sift_dv_write_batch(Relation rel, uint32 part_id, const SiftDv *const *dvs, SiftPartDesc **descs, int n);

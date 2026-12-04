@@ -35,9 +35,7 @@ sift_compact_release_part(const SiftPart *part, SiftExtent **rel_ext, int *nrel)
 	int			nb;
 	SiftExtent *blocks = sift_part_blocks(part, &nb);
 
-	*rel_ext = repalloc(*rel_ext, sizeof(SiftExtent) * pg_nextpower2_32(Max(16, *nrel + nb + 1)));
-	memcpy(*rel_ext + *nrel, blocks, nb * sizeof(SiftExtent));
-	*nrel += nb;
+	sift_ext_append(rel_ext, nrel, blocks, nb);
 }
 
 static uint64

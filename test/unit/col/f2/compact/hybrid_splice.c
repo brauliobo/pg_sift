@@ -195,6 +195,29 @@ test_skip_filter_other_param(void)
 	pgshim_reset();
 }
 
+/* A section whose header counts more descriptors than it holds splices none of them */
+static void
+test_skip_truncated_descs(void)
+{
+	SpliceFixture f;
+	uint32		map[4] = {0, 1, 2, 3};
+	uint64		bits[2] = {UINT64CONST(0x1), UINT64CONST(0x2)};
+	SiftPartBuf src = skip_section(SIFT_SKIP_DICT_BITSET, 1, 2, bits, 8);
+	const Size	len = sizeof(SiftSkipIndexHeader) + sizeof(SiftSkipColDesc);
+	char	   *cut = memcpy(palloc(len), src.data, len);
+	SiftPartBuf out = {0};
+
+	((SiftSkipIndexHeader *) cut)->nentries = 64;
+	fixture(&f, 4);
+	f.maps[0] = map;
+	f.map_n[0] = 4;
+	f.in[0] = (SiftHybridIn) {.part = &f.part,.ngranules = 2,.skip_blob = cut,.skip_len = len};
+	SIFT_CHECKF(!sift_hybrid_splice_skip_index(&f.hx, f.grans, 2, NULL, &out), "a header of 64 descriptors in the room of one is not read past its section");
+	pfree(cut);
+	sift_part_buf_free(&src);
+	pgshim_reset();
+}
+
 static void
 put_key(uint8 *k, int64 v)
 {
@@ -396,6 +419,7 @@ main(void)
 	sift_limit_eff[SIFT_LIM_skip_off_max] = SIFT_SKIP_MAX_OFF;
 	test_skip_dict_bitset_remapped();
 	test_skip_filter_other_param();
+	test_skip_truncated_descs();
 	test_key_marks();
 	test_preagg_budget();
 	test_preagg_cells_fit();

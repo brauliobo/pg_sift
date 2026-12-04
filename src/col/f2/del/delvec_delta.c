@@ -882,8 +882,7 @@ folds_flush(Relation rel, uint64 part_id, const uint8 *key_lo, Fold *folds, int 
 		SiftPartDesc *updated = palloc(n * sizeof(*updated));
 		SiftPartDesc **descs = palloc(n * sizeof(*descs));
 		SiftExtent *release = NULL;
-		int			nrel = 0,
-					rel_cap = 0;
+		int			nrel = 0;
 		SiftDvStream *streams = palloc(n * sizeof(*streams));
 
 		sift_part_gen_idx_init(&by_gen, parts, np);
@@ -895,7 +894,7 @@ folds_flush(Relation rel, uint64 part_id, const uint8 *key_lo, Fold *folds, int 
 				continue;
 			updated[out] = *now;
 			descs[out] = &updated[out];
-			sift_dv_extents_push(rel, now, &release, &nrel, &rel_cap);
+			sift_dv_extents_push(rel, now, &release, &nrel);
 			streams[out++] = folds[i].stream;
 		}
 		if (out > 0)

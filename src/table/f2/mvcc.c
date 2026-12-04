@@ -8,7 +8,10 @@
  */
 #include "postgres.h"
 
+#include "access/transam.h"
+#include "access/xact.h"
 #include "lib/ilist.h"
+#include "storage/procarray.h"
 #include "utils/hsearch.h"
 
 #include "core/cachebudget.h"
@@ -214,6 +217,36 @@ sift_tbl_f2_vis_inserts(SiftTblVis *v, SiftF2GranuleBuf *gb, uint64 *sel)
 		if (!change_visible(v, gb->vers[r].xmin, gb->vers[r].cmin, true))
 			sel[r / 64] &= ~(UINT64CONST(1) << (r % 64));
 	return count_set(sel);
+}
+
+/* Did the insert of xmin end without a commit (aborted, or lost in a crash)? Its rows are dead to every snapshot */
+static bool
+insert_failed(TransactionId xmin)
+{
+	return TransactionIdIsNormal(xmin) && !TransactionIdIsCurrentTransactionId(xmin) && !TransactionIdIsInProgress(xmin) && !TransactionIdDidCommit(xmin);
+}
+
+uint16
+sift_tbl_f2_vis_failed_inserts(const SiftF2GranuleBuf *gb, const uint64 *sel)
+{
+	TransactionId last = InvalidTransactionId;
+	bool		last_failed = false;
+	uint16		n = 0;
+
+	if (gb->is_single_xact)
+		return insert_failed(gb->single_xmin) ? gb->nrows - count_set(sel) : 0;
+	for (uint16 r = 0; r < gb->nrows; r++)
+	{
+		if ((sel[r / 64] & (UINT64CONST(1) << (r % 64))) != 0)
+			continue;
+		if (gb->vers[r].xmin != last)
+		{
+			last = gb->vers[r].xmin;
+			last_failed = insert_failed(last);
+		}
+		n += last_failed;
+	}
+	return n;
 }
 
 uint16

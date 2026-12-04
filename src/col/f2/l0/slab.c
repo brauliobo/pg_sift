@@ -316,19 +316,34 @@ place_or_add(Relation rel, uint64 part_id, SlabChain *c, const char *rec)
 	c->rows += ((const SiftL0BatchHeader *) rec)->nrows;
 }
 
-SiftL0Append
-sift_l0_slab_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftRowBuf *rows, const SiftPartSpec *spec)
+/* The batch records of the rows, of one transaction batch, which work_mem bounds */
+static StringInfo *
+recs_encode(const SiftRowBuf *rows, int *nrecs)
 {
 	/* check-memory: allow the rows of one transaction batch, which work_mem bounds */
 	StringInfo *recs = palloc((rows->n + 1) * sizeof(StringInfo));
-	int			nrecs;
+
+	sift_l0_encode_batches(rows, recs, nrecs);
+	return recs;
+}
+
+static void
+recs_free(StringInfo *recs, int nrecs)
+{
+	for (int i = 0; i < nrecs; i++)
+		destroyStringInfo(recs[i]);
+	pfree(recs);
+}
+
+static SiftL0Append
+append_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftPartSpec *spec, StringInfo *recs, int nrecs)
+{
 	bool		hot_ok,
 				first;
 	SiftPartitionEntry e;
 	SlabChain	c;
 	BlockNumber anchor;
 
-	sift_l0_encode_batches(rows, recs, &nrecs);
 	for (int i = 0; i < nrecs; i++)
 		if (recs[i]->len > SLAB_ROOM)
 			return SIFT_L0_NO_ROOM;
@@ -404,7 +419,18 @@ sift_l0_slab_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uin
 }
 
 SiftL0Append
-sift_l0_slab_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftRowBuf *rows, const SiftPendDelRec *dels, int ndel)
+sift_l0_slab_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftRowBuf *rows, const SiftPartSpec *spec)
+{
+	int			nrecs;
+	StringInfo *recs = recs_encode(rows, &nrecs);
+	SiftL0Append res = append_recs(rel, part_id, key_lo, key_hi, spec, recs, nrecs);
+
+	recs_free(recs, nrecs);
+	return res;
+}
+
+static SiftL0Append
+append_deleting_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, StringInfo *recs, int nrecs, const SiftPendDelRec *dels, int ndel)
 {
 	SiftPartitionEntry e;
 	BlockNumber lock = SIFT_PART_LOCK_BLKNO(part_id);
@@ -415,11 +441,7 @@ sift_l0_slab_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, 
 				pend_used = false;
 	SiftXlog	x;
 	bool		fused;
-	/* check-memory: allow the rows of one transaction batch, which work_mem bounds */
-	StringInfo *recs = palloc((rows->n + 1) * sizeof(StringInfo));
-	int			nrecs;
 
-	sift_l0_encode_batches(rows, recs, &nrecs);
 	if (nrecs != 1 || recs[0]->len > SLAB_ROOM)
 		return SIFT_L0_NO_ROOM;
 	if (!sift_l0_lock_range(rel, part_id, key_lo, key_hi, &e))
@@ -484,6 +506,17 @@ sift_l0_slab_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, 
 	if (fused && edit.set_l0_slab)
 		sift_l0_slab_request_flush(rel, part_id);
 	return fused ? SIFT_L0_APPENDED : SIFT_L0_NO_ROOM;
+}
+
+SiftL0Append
+sift_l0_slab_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftRowBuf *rows, const SiftPendDelRec *dels, int ndel)
+{
+	int			nrecs;
+	StringInfo *recs = recs_encode(rows, &nrecs);
+	SiftL0Append res = append_deleting_recs(rel, part_id, key_lo, key_hi, recs, nrecs, dels, ndel);
+
+	recs_free(recs, nrecs);
+	return res;
 }
 
 typedef struct DirDecode

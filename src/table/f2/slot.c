@@ -7,6 +7,7 @@
 #include "access/htup_details.h"
 #include "access/sysattr.h"
 #include "access/xact.h"
+#include "utils/datum.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
 #include "utils/snapmgr.h"
@@ -165,10 +166,14 @@ read_cell(Relation rel, SiftF2Store *store, const CellSource *src, int a, int ph
 	return sift_f2_gbuf_cell(rel, *src->gb, phys, kind, src->row, cell);
 }
 
-/* True when the attribute made the granule decode a column that no row asked for before: only then does the cache hold more */
+/*
+ * True when the attribute made the granule decode a column that no row asked for before: only then does the cache hold more. A slot of another kind (copy_all) holds no reference of
+ * what its values are read from, so each value by reference is a copy in cx.
+ */
 static bool
 fill_att(Relation rel, SiftF2Store *store, const CellSource *src, const SiftColDeltaGranMap *gm, TupleTableSlot *slot, int a, MemoryContext cx)
 {
+	const bool	copy_all = slot->tts_ops != &f2_slot_ops;
 	Form_pg_attribute att = TupleDescAttr(slot->tts_tupleDescriptor, a - 1);
 	const SiftF2ColMap *map = src->pin->col_map;
 	const SiftColDeltaPatch *p;
@@ -194,7 +199,7 @@ fill_att(Relation rel, SiftF2Store *store, const CellSource *src, const SiftColD
 	if (phys < 0)
 	{
 		slot->tts_isnull[a - 1] = map->missing_null[leaf];
-		slot->tts_values[a - 1] = map->missing_val[leaf];
+		slot->tts_values[a - 1] = copy_all && !map->missing_null[leaf] ? datumCopy(map->missing_val[leaf], att->attbyval, att->attlen) : map->missing_val[leaf];
 		return false;
 	}
 	kind = map == NULL ? store->kinds[leaf] : (SiftCellKind) map->phys_kind[leaf];
@@ -214,7 +219,7 @@ fill_att(Relation rel, SiftF2Store *store, const CellSource *src, const SiftColD
 	else if (kind == SIFT_CELL_F8)
 		slot->tts_values[a - 1] = f8_datum(att, cell.f);
 	else
-		slot->tts_values[a - 1] = str_datum(rel, store, *src->gb, phys, src->row, &cell, att, *src->gb == NULL || (*src->gb)->lazy == NULL, cx);
+		slot->tts_values[a - 1] = str_datum(rel, store, *src->gb, phys, src->row, &cell, att, !copy_all && (*src->gb == NULL || (*src->gb)->lazy == NULL), cx);
 	return decoded;
 }
 
@@ -415,25 +420,23 @@ f2_slot_is_current_xact_tuple(TupleTableSlot *slot)
 	return TransactionIdIsCurrentTransactionId(DatumGetTransactionId(f2_slot_getsysattr(slot, MinTransactionIdAttributeNumber, &isnull)));
 }
 
-/* Decodes what is left: the callbacks below read tts_values of every attribute */
+/* Decodes what is left: the callbacks below read tts_values of every attribute, which may still point into the granule or the row pack the slot holds */
 static void
-realize(TupleTableSlot *slot)
+fill_all_attrs(TupleTableSlot *slot)
 {
-	SiftF2Slot *ss = (SiftF2Slot *) slot;
-
-	if (ss->gb == NULL && ss->rp == NULL)
-		return;
-	f2_slot_getsomeattrs(slot, slot->tts_tupleDescriptor->natts);
-	lazy_drop(ss);
+	if (slot->tts_nvalid < slot->tts_tupleDescriptor->natts)
+		f2_slot_getsomeattrs(slot, slot->tts_tupleDescriptor->natts);
 }
 
+/* The values are copied into the slot's memory: only then does it give back what they were read from */
 static void
 slot_materialize(TupleTableSlot *slot)
 {
 	SiftF2Slot *ss = (SiftF2Slot *) slot;
 
-	realize(slot);
+	fill_all_attrs(slot);
 	TTSOpsVirtual.materialize(slot);
+	lazy_drop(ss);
 	ss->gm = NULL;
 	if (ss->holder != NULL)
 		holder_release(ss->holder);
@@ -444,7 +447,7 @@ slot_copy_heap_tuple(TupleTableSlot *slot)
 {
 	HeapTuple	tuple;
 
-	realize(slot);
+	fill_all_attrs(slot);
 	tuple = TTSOpsVirtual.copy_heap_tuple(slot);
 	tuple->t_self = slot->tts_tid;
 	tuple->t_tableOid = slot->tts_tableOid;
@@ -455,14 +458,14 @@ slot_copy_heap_tuple(TupleTableSlot *slot)
 static MinimalTuple
 slot_copy_minimal_tuple(TupleTableSlot *slot, Size extra)
 {
-	realize(slot);
+	fill_all_attrs(slot);
 	return TTSOpsVirtual.copy_minimal_tuple(slot, extra);
 }
 #else
 static MinimalTuple
 slot_copy_minimal_tuple(TupleTableSlot *slot)
 {
-	realize(slot);
+	fill_all_attrs(slot);
 	return TTSOpsVirtual.copy_minimal_tuple(slot);
 }
 #endif
@@ -507,9 +510,11 @@ store_source(TupleTableSlot *slot, Relation rel, SiftF2Store *store, SiftF2PartP
 	{
 		SiftF2GranuleBuf *loaded = gb;
 		const CellSource src = {&loaded, false, pin, granule_id, row, blk != NULL ? pack_row(blk, blk_row, rowcx) : NULL, frames, frames ? GetMemoryChunkContext(frames) : NULL};
+		MemoryContext old = MemoryContextSwitchTo(rowcx);
 
 		for (int a = 1; a <= slot->tts_tupleDescriptor->natts; a++)
 			(void) fill_att(rel, store, &src, gm, slot, a, rowcx);
+		MemoryContextSwitchTo(old);
 		ExecStoreVirtualTuple(slot);
 		if (loaded != gb)
 			sift_f2_gbuf_unref(loaded);

@@ -903,6 +903,8 @@ sift_rowbuf_drop_if(SiftRowBuf *rb, SiftRowDrop drop, void *arg)
 		rb->estart[g][keep] = total[g];
 		rb->nelem[g] = total[g];
 	}
+	if (total != NULL)
+		pfree(total);
 	return dropped;
 }
 

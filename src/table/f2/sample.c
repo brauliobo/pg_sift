@@ -134,9 +134,6 @@ sift_tbl_f2_scan_sample_next_block(TableScanDesc scan, struct SampleScanState *s
 	SiftTblF2Sample *sm = *slot;
 	TsmRoutine *tsm = scanstate->tsmroutine;
 	BlockNumber pos;
-	const OffsetNumber *off;
-	uint16		n,
-			   *ppos;
 
 	if (sm == NULL)
 	{
@@ -162,8 +159,7 @@ sift_tbl_f2_scan_sample_next_block(TableScanDesc scan, struct SampleScanState *s
 	}
 	sm->blk = sample_vblock(sm, pos);
 	sift_tbl_f2_scan_page_load(scan, sm->blk, NULL, -1);
-	sift_tbl_f2_scan_page_offsets(scan, &off, &n, &ppos);
-	sm->max = n > 0 ? off[n - 1] : 0;
+	sm->max = sift_tbl_f2_scan_page_max_off(scan);
 	return true;
 }
 
@@ -204,18 +200,12 @@ bool
 sift_tbl_f2_scan_sample_next_tuple(TableScanDesc scan, struct SampleScanState *scanstate, TupleTableSlot *slot)
 {
 	SiftTblF2Sample *sm = *sift_tbl_f2_scan_sample_slot(scan);
-	const OffsetNumber *off_arr;
-	uint16		n,
-			   *pos;
 	OffsetNumber off;
 
-	sift_tbl_f2_scan_page_offsets(scan, &off_arr, &n, &pos);
 	while ((off = scanstate->tsmroutine->NextSampleTuple(scanstate, sm->blk, sm->max)) != InvalidOffsetNumber)
 	{
 		CHECK_FOR_INTERRUPTS();
-		while (*pos < n && off_arr[*pos] < off)
-			(*pos)++;
-		if (*pos < n && off_arr[*pos] == off)
+		if (sift_tbl_f2_scan_page_seek(scan, off))
 			return sift_tbl_f2_scan_page_emit(scan, slot);
 	}
 	return false;

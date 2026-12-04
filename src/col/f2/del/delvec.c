@@ -418,20 +418,14 @@ sift_dv_release(Relation rel, const SiftPartDesc *d)
 }
 
 void
-sift_dv_extents_push(Relation rel, const SiftPartDesc *d, SiftExtent **v, int *n, int *cap)
+sift_dv_extents_push(Relation rel, const SiftPartDesc *d, SiftExtent **v, int *n)
 {
 	SiftExtent *exts;
 	int			ne = sift_dv_extents(rel, d, &exts);
 
 	if (ne <= 0)
 		return;
-	if (*n + ne > *cap)
-	{
-		*cap = Max(*cap * 2, *n + ne);
-		*v = *v != NULL ? repalloc(*v, (Size) *cap * sizeof(SiftExtent)) : palloc((Size) *cap * sizeof(SiftExtent));
-	}
-	memcpy(*v + *n, exts, (Size) ne * sizeof(SiftExtent));
-	*n += ne;
+	sift_ext_append(v, n, exts, ne);
 	pfree(exts);
 }
 
@@ -455,7 +449,7 @@ dv_drop(SiftPartDesc *d)
 }
 
 void
-sift_dv_settle_part(Relation rel, uint32 part_id, SiftPartDesc *d, FullTransactionId horizon, SiftExtent **release, int *nrelease, int *rel_cap)
+sift_dv_settle_part(Relation rel, uint32 part_id, SiftPartDesc *d, FullTransactionId horizon, SiftExtent **release, int *nrelease)
 {
 	SiftF2PartPin *pin = sift_f2_pin_hold(sift_f2_pin_open_uncached(rel, sift_f2_store_open(rel), d, part_id));
 	MemoryContext old = CurrentMemoryContext;
@@ -470,7 +464,7 @@ sift_dv_settle_part(Relation rel, uint32 part_id, SiftPartDesc *d, FullTransacti
 		MemoryContextSwitchTo(old);
 		if (FullTransactionIdIsValid(stripped))
 			sift_wal_snapshot_conflict(rel, d->dv_blk, stripped);
-		sift_dv_extents_push(rel, d, release, nrelease, rel_cap);
+		sift_dv_extents_push(rel, d, release, nrelease);
 		if (settled->ndirty == 0)
 			dv_drop(d);
 		else

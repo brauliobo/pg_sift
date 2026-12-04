@@ -76,3 +76,26 @@ sift_stage_part_get(SiftTxnStage *st, const SiftPartitionEntry *e)
 	sift_stage_part_changed(st, p);
 	return p;
 }
+
+void
+sift_stage_part_trim_tail(SiftTxnStage *st, SiftStagePart *p)
+{
+	while (p->ndropped > 0 && bms_is_member(p->rb->n - 1, p->dropped))
+	{
+		p->dropped = bms_del_member(p->dropped, p->rb->n - 1);
+		p->ndropped--;
+		st->ndropped--;
+		sift_rowbuf_drop_at(p->rb, p->rb->n - 1);
+	}
+}
+
+void
+sift_stage_part_mark_dropped(SiftTxnStage *st, SiftStagePart *p, uint32 row_idx)
+{
+	MemoryContext old = MemoryContextSwitchTo(st->cx);
+
+	p->dropped = bms_add_member(p->dropped, (int) row_idx);
+	MemoryContextSwitchTo(old);
+	p->ndropped++;
+	st->ndropped++;
+}

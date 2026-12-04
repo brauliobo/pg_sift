@@ -653,9 +653,7 @@ lockfree_run(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDe
 	}
 	updated = palloc(Max(nparts, 1) * sizeof(*updated));
 	{
-		int			rel_cap = nparts + 1;
-
-		rel_ext = palloc((Size) rel_cap * sizeof(*rel_ext));
+		rel_ext = palloc((Size) (nparts + 1) * sizeof(*rel_ext));
 		for (int p = 0; p < nparts; p++)
 		{
 			LockfreePartWork *w = &work[p];
@@ -694,13 +692,13 @@ lockfree_run(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDe
 					stream.bytes = sift_dv_image_merge(img, w->mk.v, w->mk.n, d->part_gen, stream.dv_gen, w->ngranules, w->grows, &stream.len);
 					*outp = *d;
 					sift_dv_write_streams(rel, (uint32) part_id, &stream, &outp, 1);
-					sift_dv_extents_push(rel, d, &rel_ext, &nrel, &rel_cap);
+					sift_dv_extents_push(rel, d, &rel_ext, &nrel);
 				}
 			}
 			else if (w->stream_written)
 			{
 				updated[nupdated++] = w->out;
-				sift_dv_extents_push(rel, d, &rel_ext, &nrel, &rel_cap);
+				sift_dv_extents_push(rel, d, &rel_ext, &nrel);
 			}
 		}
 	}
@@ -792,10 +790,8 @@ del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPen
 	rm = sift_cdi_remap_load(rel, &entry);
 	parts = sift_manifest_read_parts(rel, &entry, &nparts);
 	cs = cand_set(recs, n);
-	int			rel_cap = nparts + npend_pages + nsettled_pages + 1;
-
 	updated = palloc(Max(nparts, 1) * sizeof(*updated));
-	rel_ext = palloc((Size) rel_cap * sizeof(*rel_ext));
+	rel_ext = palloc((Size) (nparts + npend_pages + nsettled_pages + 1) * sizeof(*rel_ext));
 	for (int i = npin; i < npend_pages; i++)
 		rel_ext[nrel++] = (SiftExtent) {pend_pages[i], 1};
 	for (int i = 0; i < nsettled_pages; i++)
@@ -847,7 +843,7 @@ del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPen
 			stream.bytes = sift_dv_image_merge(dead_rows.img, mk.v, mk.n, d->part_gen, stream.dv_gen, part->hdr.ngranules, grows, &stream.len);
 			*out = *d;
 			sift_dv_write_streams(rel, (uint32) part_id, &stream, &out, 1);
-			sift_dv_extents_push(rel, d, &rel_ext, &nrel, &rel_cap);
+			sift_dv_extents_push(rel, d, &rel_ext, &nrel);
 		}
 		resolved += mk.n;
 		remaining -= mk.n;
