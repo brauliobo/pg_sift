@@ -24,6 +24,7 @@ TESTING_REGRESS += col/f2/clustering
 TESTING_REGRESS += col/f2/compact
 TESTING_REGRESS += col/f2/compact_aborted_race
 TESTING_REGRESS += col/f2/compact_error_orphans
+TESTING_REGRESS += col/f2/corrupt_bounds
 TESTING_REGRESS += col/f2/cube/refresh_race
 TESTING_REGRESS += col/f2/ddl_catalog_sync
 TESTING_REGRESS += col/f2/decoders

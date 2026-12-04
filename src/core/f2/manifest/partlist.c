@@ -2,6 +2,7 @@
 
 #include "col/f2/part/format.h"
 #include "core/f2/manifest/int.h"
+#include "core/f2/walk.h"
 #include "core/page_io.h"
 
 /* The anchor the first page of a list keeps behind its parts: none when the page does not say it has one */
@@ -24,10 +25,14 @@ partlist_anchor(Relation rel, const SiftPartListPageData *l, const char *page)
 SiftPartDesc *
 sift_mf_read_parts_chain(Relation rel, const SiftPartitionEntry *entry, int *nparts, BlkVec *blocks, int *pages, SiftColDeltaAnchor *anchor)
 {
-	/* check-memory: allow one huge array of part descriptors for one partition */
-	SiftPartDesc *out = palloc_extended(Max((Size) entry->nparts, (Size) 1) * sizeof(SiftPartDesc), MCXT_ALLOC_HUGE);
+	SiftPartDesc *out;
 	int			n = 0;
 
+	if (entry->nparts > PG_INT32_MAX ||
+		(entry->nparts > SIFT_PARTLIST_CAP * SIFT_WALK_EAGER && entry->nparts / SIFT_PARTLIST_CAP >= RelationGetNumberOfBlocks(rel)))
+		SIFT_CORRUPT(rel, "The directory says partition %llu has %u parts, more than its part list pages can hold.", (unsigned long long) entry->part_id, entry->nparts);
+	/* check-memory: allow one huge array of part descriptors for one partition */
+	out = palloc_extended(Max((Size) entry->nparts, (Size) 1) * sizeof(SiftPartDesc), MCXT_ALLOC_HUGE);
 	if (anchor != NULL)
 		*anchor = sift_col_delta_anchor_none();
 

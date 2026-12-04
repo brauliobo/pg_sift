@@ -57,8 +57,11 @@ sift_page_sum_ok(const Page page)
 Buffer
 sift_blk_read(Relation rel, BlockNumber blk, int lockmode)
 {
-	Buffer		buf = ReadBufferExtended(rel, MAIN_FORKNUM, blk, RBM_NORMAL, sift_maint_ring);
+	Buffer		buf;
 
+	if (blk == InvalidBlockNumber)
+		SIFT_CORRUPT(rel, "A link names the invalid block number %u.", blk);
+	buf = ReadBufferExtended(rel, MAIN_FORKNUM, blk, RBM_NORMAL, sift_maint_ring);
 	LockBuffer(buf, lockmode);
 	return buf;
 }

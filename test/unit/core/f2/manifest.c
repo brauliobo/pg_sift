@@ -154,6 +154,12 @@ sift_newlog_end(SiftNewPageLog *log)
 {
 }
 
+BlockNumber
+RelationGetNumberOfBlocksInFork(Relation relation, ForkNumber forkNum)
+{
+	return MaxBlockNumber;
+}
+
 Buffer
 sift_blk_read(Relation rel, BlockNumber blk, int lockmode)
 {

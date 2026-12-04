@@ -279,6 +279,8 @@ sift_tbl_f2_schema_identities(const char *schema, uint64 len, int *n)
 	Size		off;
 	int			nsort;
 
+	if (len < sizeof(hdr))
+		SIFT_DAMAGE_OTHER_DATA(errmsg("the schema section of a part of a sift_table is shorter than its header"));
 	memcpy(hdr, schema, sizeof(hdr));
 	if ((hdr[1] & SIFT_SCHEMA_EXT_ATTNUM) == 0)
 		return NULL;
@@ -289,6 +291,8 @@ sift_tbl_f2_schema_identities(const char *schema, uint64 len, int *n)
 		uint16		npromo;
 
 		off = align8(off);
+		if (off + sizeof(npromo) > len)
+			SIFT_DAMAGE_OTHER_DATA(errmsg("the schema section of a part of a sift_table is shorter than its promotions"));
 		memcpy(&npromo, schema + off, sizeof(npromo));
 		off = align8(off + 2) + (Size) npromo * sizeof(SiftColPromo);
 	}

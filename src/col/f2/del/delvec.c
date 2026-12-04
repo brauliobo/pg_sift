@@ -505,6 +505,11 @@ read_stream(Relation rel, const SiftPartDesc *desc, uint32 *len)
 		SIFT_SEG_CORRUPT(rel, desc->part_gen, "The deletion vector at block %u is shorter than its header.", desc->dv_blk);
 	}
 	h = (const SiftDvHeaderData *) SiftPageGetData(pg);
+	if (desc->ngranules != 0 && h->ngranules != desc->ngranules)
+	{
+		UnlockReleaseBuffer(buf);
+		SIFT_SEG_CORRUPT(rel, desc->part_gen, "The deletion vector at block %u covers %u granules, its part has %u.", desc->dv_blk, h->ngranules, desc->ngranules);
+	}
 	*len = h->stream_len;
 	nextents = h->nextents;
 	if (nextents > 1)
