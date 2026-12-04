@@ -149,6 +149,11 @@ compile_agg(ScopePlan *p, Aggref *a)
 	const Expr *arg;
 	int			m;
 
+	if (sift_agg_scope_key_count(p, a))
+	{
+		add_col(p, (Expr *) a, SCOPE_COL_KEYS);
+		return true;
+	}
 	if (a->aggfilter != NULL)
 	{
 		Aggref		plain = *a;
@@ -355,7 +360,7 @@ compile_target(ScopePlan *p, GroupPathExtraData *extra, RelOptInfo *out)
 		  (!p->spec.grouped_const || p->spec.key_given) &&
 		  ((p->spec.key_given && !p->spec.key_array) || p->spec.by_key || !p->spec.by_month) &&
 		  compile_exprs(p, (Node *) out->reltarget->exprs) && (extra->havingQual == NULL || compile_exprs(p, extra->havingQual)) &&
-		  sift_agg_scope_finalize_dims(p)))
+		  sift_agg_scope_finalize_dims(p) && sift_agg_scope_key_count_ok(p, 1)))
 		return false;
 	order_like_target(p, out->reltarget);
 	return true;
@@ -781,7 +786,7 @@ compile_partitions(ScopePlan *p, List *leaves, GroupPathExtraData *extra, RelOpt
 
 		*part = *p;
 		part->leaf = leaf;
-		if (!compile_relation(part, parts == NIL ? NULL : linitial(parts), extra, out, mode))
+		if (!compile_relation(part, parts == NIL ? NULL : linitial(parts), extra, out, mode) || !sift_agg_scope_key_count_ok(part, list_length(leaves)))
 			return NIL;
 		parts = lappend(parts, part);
 	}
@@ -799,7 +804,7 @@ sift_agg_scope_upper_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptI
 		return;
 	if (!two_relations(root, input_rel))
 	{
-		if (sift_agg_scope_try_dim_compose(scope, root, input_rel, out, extra))
+		if (sift_agg_scope_try_dim_compose(scope, root, input_rel, out, extra) || sift_agg_scope_try_key_rels(scope, root, input_rel, out, extra))
 			return;
 		return scope_refuse(sift_agg_scope_shape_why(root, base_relids(root, input_rel)), true);
 	}
@@ -891,6 +896,8 @@ sift_agg_scope_add_path(List *parts, RelOptInfo *input_rel, RelOptInfo *out, Gro
 	cp->custom_paths = list_make1(sift_agg_postgres_path(p->root, input_rel, out, make_pathtarget_from_tlist(p->spec.scan ? p->fact_tlist : p->scan_tlist), (List *) extra->havingQual, groups));
 	if (p->ndim_rels > 0)
 		cp->custom_paths = list_concat(cp->custom_paths, sift_agg_scope_dim_join_paths(p));
+	if (p->key_path != NULL)
+		cp->custom_paths = lappend(cp->custom_paths, p->key_path);
 	cp->methods = &sift_agg_scope_path_methods;
 	foreach_ptr(ScopePlan, part, parts)
 	{
@@ -930,7 +937,7 @@ sift_agg_scope_spec_pack(const ScopeSpec *s)
 	ints = list_concat(ints, list_make3_int(s->is_table, s->scan, s->member_col));
 	ints = list_concat(ints, list_make5_int(s->topk, s->ring_col, s->nulls_first, s->leaf_not_null, s->limit));
 	ints = list_concat(ints, list_make5_int(s->key_array, s->tie_col, s->tie_desc, s->once, s->month_utc));
-	ints = lappend_int(ints, s->month_zoned);
+	ints = list_concat(ints, list_make2_int(s->month_zoned, s->key_rel));
 	for (int i = 0; i < s->ncols; i++)
 		ints = lappend_int(ints, s->col != NULL ? s->col[i] : 0);
 	for (int i = 0; i < s->nlo + s->nhi; i++)
@@ -948,7 +955,7 @@ sift_agg_scope_spec_unpack(const List *packed)
 {
 	const List *ints = linitial(packed);
 	ScopeSpec  *s = palloc0(sizeof(ScopeSpec));
-	int			at = 29;
+	int			at = 30;
 
 	SIFT_INVARIANT(list_length(ints) >= at, "corrupt packed scope spec header");
 	s->map_meas = lsecond(packed);
@@ -959,6 +966,7 @@ sift_agg_scope_spec_unpack(const List *packed)
 	s->is_table = list_nth_int(ints, 15), s->scan = list_nth_int(ints, 16), s->member_col = list_nth_int(ints, 17), s->topk = list_nth_int(ints, 18), s->ring_col = list_nth_int(ints, 19);
 	s->nulls_first = list_nth_int(ints, 20), s->leaf_not_null = list_nth_int(ints, 21), s->limit = list_nth_int(ints, 22), s->key_array = list_nth_int(ints, 23), s->tie_col = list_nth_int(ints, 24);
 	s->tie_desc = list_nth_int(ints, 25), s->once = list_nth_int(ints, 26), s->month_utc = list_nth_int(ints, 27), s->month_zoned = list_nth_int(ints, 28);
+	s->key_rel = list_nth_int(ints, 29);
 	SIFT_INVARIANT(s->ncols >= 0 && s->nlo >= 0 && s->nhi >= 0 && s->naggs >= 0 &&
 				   (int64) at + s->ncols + s->nlo + s->nhi + (int64) s->naggs * 6 <= list_length(ints),
 				   "corrupt packed scope spec");

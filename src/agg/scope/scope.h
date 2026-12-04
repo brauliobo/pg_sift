@@ -21,6 +21,7 @@
 #define SCOPE_COL_KEY		(-1)
 #define SCOPE_COL_MONTH		(-2)
 #define SCOPE_COL_DIM		(-3)
+#define SCOPE_COL_KEYS		(-4)	/* count(DISTINCT key): the keys of the tuple that hold a row */
 
 #define SCOPE_TOPK_MAX	1000
 #define SCOPE_DIM_FILTERS_MAX 4
@@ -56,6 +57,7 @@ typedef struct ScopeSpec
 	Oid			key_type;
 	bool		key_given;		/* key = constant, or key = ANY(array): the keys the statement names */
 	bool		key_array;		/* key_given by an array: the sorted distinct keys it holds; the cubes of the keys, added when the statement does not group by the key */
+	bool		key_rel;		/* the keys are also those the relations joined to the key give, read from the child after the dimensions (agg/scope/key_rels.c) */
 	bool		grouped_const;	/* GROUP BY of columns that are constants: no tuple when there is no row */
 	bool		once;			/* a semi join (IN, EXISTS): a fact counts once, not once for each pair of its member with the keys */
 	bool		by_month;		/* GROUP BY date_trunc('month', time leaf) */
@@ -158,13 +160,33 @@ typedef struct ScopePlan
 	AttrNumber	dim_fk_att[SCOPE_DIM_JOINS_MAX];
 	Oid			dim_pk_type[SCOPE_DIM_JOINS_MAX];
 	List	   *dim_filter_exprs[SCOPE_DIM_JOINS_MAX];
+	Path	   *key_path;		/* the keys of the relations joined to the scope key, one column (NULL: none) */
 } ScopePlan;
+
+/* The statement binds the keys of the summary: by an expression, or by the relations it joins to the key (intersected with the keys it names) */
+static inline bool
+sift_agg_scope_keys_bound(const ScopeSpec *s)
+{
+	return s->key_given || s->key_rel;
+}
+
+/* ... and they may be several, read as a list */
+static inline bool
+sift_agg_scope_keys_listed(const ScopeSpec *s)
+{
+	return s->key_array || (s->key_rel && !s->key_given);
+}
+
+/* key_rels.c: `facts JOIN pairs ON member JOIN keys ON keys.id = pairs.key [JOIN ...]` read from the summary of the keys the relations joined to the key give */
+extern bool sift_agg_scope_try_key_rels(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out, GroupPathExtraData *extra);
 
 /* keys.c: the key the statement binds the pairs to, and the attribute of the pairs relation a Var of the pairs side is */
 extern AttrNumber sift_agg_scope_pairs_attno(const ScopePlan *p, const Var *v);
 extern bool sift_agg_scope_key_var(const ScopePlan *p, const Node *n);
 extern bool sift_agg_scope_key_filter(ScopePlan *p);
 extern bool sift_agg_scope_key_bound(ScopePlan *p);
+extern bool sift_agg_scope_key_count(const ScopePlan *p, const Aggref *a);
+extern bool sift_agg_scope_key_count_ok(const ScopePlan *p, int nparts);
 extern bool sift_agg_scope_runtime_stable_expr(Node *r);
 extern Node *sift_agg_strip_relabel(Node *n);
 extern bool sift_agg_scope_bin_filter(ScopePlan *p, const Node *n, int *meas, int *mask);

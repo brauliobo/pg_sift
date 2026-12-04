@@ -1,6 +1,7 @@
 /*
  * agg/scope/show.c - the EXPLAIN lines every node of the scope aggregate prints, whatever format reads it (docs/SCOPES.md): the relation and the scope it reads (Scope Index), the keys (Scope
- * Keys: their number when the statement names them by constants, else the expression the node evaluates when it starts, and in a run the number it had; all: every key of the summary),
+ * Keys: their number when the statement names them by constants, else the expression the node evaluates when it starts, and in a run the number it had; all: every key of the summary;
+ * Scope Keys From: the relations the statement joins to the key narrow them),
  * whether a fact counts once or once for each pair of its member (Scope Semantics), the scope whose key the statement groups by (Scope Group Key), and in a run why the node ran the join
  * instead (Scope Fallback).
  */
@@ -59,9 +60,14 @@ show_keys(const ScopeShow *s, PlanState *ps, List *ancestors, ExplainState *es)
 {
 	char	   *expr;
 
+	if (s->spec->key_rel)
+		ExplainPropertyText("Scope Keys From", "Joined relations", es);
 	if (s->key == NULL)
 	{
-		ExplainPropertyText("Scope Key", "All", es);
+		if (!s->spec->key_rel)
+			ExplainPropertyText("Scope Key", "All", es);
+		else if (s->nkeys >= 0)
+			ExplainPropertyInteger("Scope Key Count", NULL, s->nkeys, es);
 		return;
 	}
 	if (IsA(s->key, Const))
