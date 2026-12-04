@@ -296,16 +296,16 @@ col_name(Oid relid, bool is_table, const SiftAggCol *c)
 }
 
 /* a key the scan computes from a column of the relation: `column: expression`, and the step of a calendar key (agg/qual/step.h), whose value the scan takes once for each step */
-static void
-computed_key(StringInfo buf, Expr *e, List *dpcontext)
+static char *
+computed_key(Expr *e, List *dpcontext)
 {
 	List	   *vars = pull_var_clause((Node *) e, 0);
 	const Var  *col;
 	bool		local;
-	const int64 step = sift_agg_calendar_step((const Node *) e, ((const Var *) linitial(vars))->varno, &col, &local);
+	const int64 step = vars != NIL ? sift_agg_calendar_step((const Node *) e, ((const Var *) linitial(vars))->varno, &col, &local) : 0;
 
-	appendStringInfo(buf, "%s: %s%s", deparse_expression(linitial(vars), dpcontext, false, false), deparse_expression((Node *) e, dpcontext, true, false),
-					 step > 0 ? sift_agg_step_text(step) : "");
+	return psprintf("%s%s%s%s", vars != NIL ? deparse_expression(linitial(vars), dpcontext, false, false) : "", vars != NIL ? ": " : "",
+					deparse_expression((Node *) e, dpcontext, true, false), step > 0 ? sift_agg_step_text(step) : "");
 }
 
 static bool
@@ -371,13 +371,7 @@ sift_agg_explain_group_keys(CustomScanState *css, List *ancestors, const SiftAgg
 		const char *name = col_name(sift_agg_spec_part_oid(spec, 0), sift_agg_spec_part_is_table(spec, 0), &spec->key[i]);
 
 		if (key_computed(spec, i) && spec->ext == NULL && !IsA(e, Var) && pull_var_clause((Node *) e, 0) != NIL)
-		{
-			StringInfoData buf;
-
-			initStringInfo(&buf);
-			computed_key(&buf, e, dpcontext);
-			keys = lappend(keys, buf.data);
-		}
+			keys = lappend(keys, computed_key(e, dpcontext));
 		else if (name != NULL)
 			keys = lappend(keys, (char *) quote_identifier(name));
 		else
@@ -397,11 +391,12 @@ void
 sift_agg_explain_rows_counted(const SiftAggSpec *spec, ExplainState *es)
 {
 	StringInfoData buf;
+	const char *name;
 
 	initStringInfo(&buf);
 	for (int j = 0; j < spec->naggs; j++)
-		if (spec->agg[j].kind == SAGG_COUNT_ROWS)
-			appendStringInfo(&buf, "%s%s", buf.len ? ", " : "", col_name(sift_agg_spec_part_oid(spec, 0), sift_agg_spec_part_is_table(spec, 0), &spec->agg[j].arg));
+		if (spec->agg[j].kind == SAGG_COUNT_ROWS && (name = col_name(sift_agg_spec_part_oid(spec, 0), sift_agg_spec_part_is_table(spec, 0), &spec->agg[j].arg)) != NULL)
+			appendStringInfo(&buf, "%s%s", buf.len ? ", " : "", name);
 	if (buf.len)
 		ExplainPropertyText("Distinct Row Key", buf.data, es);
 	pfree(buf.data);
@@ -420,16 +415,7 @@ sift_agg_explain_stream_keys(const List *ints, const List *keys, ExplainState *e
 		Expr	   *e = copyObject(key);
 
 		ChangeVarNodes((Node *) e, list_nth_int(ints, 1), 1, 0);
-		if (IsA(e, Var))
-			labels = lappend(labels, deparse_expression((Node *) e, dpcontext, false, false));
-		else
-		{
-			StringInfoData buf;
-
-			initStringInfo(&buf);
-			computed_key(&buf, e, dpcontext);
-			labels = lappend(labels, buf.data);
-		}
+		labels = lappend(labels, IsA(e, Var) ? deparse_expression((Node *) e, dpcontext, false, false) : computed_key(e, dpcontext));
 	}
 	ExplainPropertyList("Group Key", labels, es);
 }

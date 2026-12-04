@@ -355,10 +355,10 @@ static void
 rank_to_tuplesort(RankExec *ex, const char *why)
 {
 	TupleTableSlot *slot = ex->css.ss.ss_ScanTupleSlot;
-	AttrNumber *att = palloc(ex->nkeys * sizeof(AttrNumber));
-	Oid		   *op = palloc(ex->nkeys * sizeof(Oid));
-	Oid		   *coll = palloc(ex->nkeys * sizeof(Oid));
-	bool	   *nf = palloc(ex->nkeys * sizeof(bool));
+	AttrNumber *att = MemoryContextAlloc(ex->cxt, ex->nkeys * sizeof(AttrNumber));
+	Oid		   *op = MemoryContextAlloc(ex->cxt, ex->nkeys * sizeof(Oid));
+	Oid		   *coll = MemoryContextAlloc(ex->cxt, ex->nkeys * sizeof(Oid));
+	bool	   *nf = MemoryContextAlloc(ex->cxt, ex->nkeys * sizeof(bool));
 	MemoryContext old = MemoryContextSwitchTo(ex->pcxt);
 
 	for (int i = 0; i < ex->nkeys; i++)

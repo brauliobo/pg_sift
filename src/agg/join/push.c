@@ -221,7 +221,7 @@ compile_fact(PlannerInfo *root, const PushJoin *j, RelOptInfo *out, void *extra,
 		return false;
 	*int_col = index_pos(ix, j->fact_attno);
 	ops = sift_store_ops_for_oid(ix->indexoid, false);
-	return *int_col >= 0 && ops->zone != NULL && ops->leaf_holds(ix->indexoid, false, *int_col + 1, SAGG_C_I64) &&
+	return *int_col >= 0 && ops != NULL && ops->zone != NULL && ops->leaf_holds(ix->indexoid, false, *int_col + 1, SAGG_C_I64) &&
 		sift_agg_compile_fact(root, j->fact, out, ix, extra, spec, scan_tlist);
 }
 
@@ -541,7 +541,7 @@ push_begin(CustomScanState *node, EState *estate, int eflags)
 	st->semi = boolVal(lthird(cs->custom_private));
 	if (boolVal(list_nth(join, 4)))
 		st->scope_key = ExecInitExpr(linitial(cs->custom_exprs), &node->ss.ps);
-	st->ops = sift_store_ops_for_oid(st->spec->relid, st->spec->is_table);
+	st->ops = sift_store_ops_require(st->spec->relid, st->spec->is_table);
 	st->index = st->spec->is_table ? NULL : index_open(st->spec->relid, AccessShareLock);
 	st->heap = table_open(st->spec->is_table ? st->spec->relid : st->index->rd_index->indrelid, AccessShareLock);
 	if (!(eflags & EXEC_FLAG_EXPLAIN_ONLY))

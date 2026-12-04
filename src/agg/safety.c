@@ -11,6 +11,7 @@
 #include "executor/executor.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
 #include "parser/parse_relation.h"
 #include "parser/parsetree.h"
@@ -128,19 +129,35 @@ agg_query_reads_rls(const Query *q)
 }
 
 static bool
-param_walker(Node *node, void *context)
+param_walker(Node *node, void *kind)
 {
 	if (node == NULL)
 		return false;
 	if (IsA(node, Param))
-		return ((Param *) node)->paramkind == PARAM_EXTERN;
-	return expression_tree_walker(node, param_walker, context);
+		return ((Param *) node)->paramkind == *(const ParamKind *) kind;
+	return expression_tree_walker(node, param_walker, kind);
 }
 
 bool
 agg_node_has_extern_param(const Node *node)
 {
-	return param_walker((Node *) node, NULL);
+	const ParamKind kind = PARAM_EXTERN;
+
+	return param_walker((Node *) node, (void *) &kind);
+}
+
+bool
+agg_node_alone(Node *node)
+{
+	return !contain_volatile_functions(node) && !contain_subplans(node) && !agg_node_has_exec_param(node);
+}
+
+bool
+agg_node_has_exec_param(const Node *node)
+{
+	const ParamKind kind = PARAM_EXEC;
+
+	return param_walker((Node *) node, (void *) &kind);
 }
 
 static bool

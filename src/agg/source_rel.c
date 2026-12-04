@@ -138,9 +138,9 @@ sift_agg_source_filter_price(PlannerInfo *root, RelOptInfo *rel, const SiftAggRe
 AttrNumber
 sift_agg_table_lead(Oid relid)
 {
-	const SiftStoreOps *ops = sift_store_ops_for_oid(relid, true);
+	const SiftOrderOps *order = sift_store_order_ops(relid, true);
 
-	return ops->order != NULL ? ops->order->lead_att(relid, true) : 0;
+	return order != NULL ? order->lead_att(relid, true) : 0;
 }
 
 /* per row decoded, what the quals of the scan of the sift_table relid that PostgreSQL's executor evaluates cost it (a cast of a JSON member, an array an InitPlan gives ...) */

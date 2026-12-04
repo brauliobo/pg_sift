@@ -332,8 +332,8 @@ rows_table_scan(AggPlan *p, Oid relid, uint32 k, Cost *scan)
 double
 sift_agg_rows_index_price(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ix, const SiftAggSpec *spec, Cost *open, Cost *scan, bool *walks)
 {
-	const SiftOrderOps *order = sift_store_ops_for_oid(ix->indexoid, false)->order;
-	const double walked = order->walk_rows != NULL ? order->walk_rows(spec, Max(rel->rows / Max(rel->tuples, 1.0), 1e-9)) : -1,
+	const SiftOrderOps *order = sift_store_order_ops(ix->indexoid, false);
+	const double walked = order != NULL && order->walk_rows != NULL ? order->walk_rows(spec, Max(rel->rows / Max(rel->tuples, 1.0), 1e-9)) : -1,
 				fed = walked >= 0 ? Min(walked, rel->tuples) : rel->rows;
 
 	sift_agg_scan_price(root, rel, ix, 0, spec->vqual, open, scan);

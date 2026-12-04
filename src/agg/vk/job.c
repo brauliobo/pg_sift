@@ -176,7 +176,7 @@ plan_job(SiftVk *vk, const SiftVkJob *job, Plan *p)
 	}
 	p->gen0 = vk->evict_gen;
 	p->tab = tab_find(vk, job);
-	if (job->tab.rel != 0 && !p->tab && (p->tab_host = calloc((size_t) job->ngran * job->ncols * 8, 4)) == NULL)
+	if (job->tab.rel != 0 && job->ngran && job->ncols && !p->tab && (p->tab_host = calloc((size_t) job->ngran * job->ncols * 8, 4)) == NULL)
 	{
 		snprintf(vk->err, sizeof(vk->err), "no memory for the table of the job");
 		return false;
@@ -366,8 +366,9 @@ mark_undo(SiftVk *vk, Slot *s, Batch *b, const Mark *m)
 	b->bytes_lz4 = m->bytes_lz4;
 }
 
-/* the descriptors of the columns of a granule, a row of ncols * 8 words: the chunks the cache holds, the others staged for upload; false when the batch has no room for one */
-static bool
+/* the descriptors of the columns of a granule, a row of ncols * 8 words: the chunks the cache holds, the others staged for upload; BUILD_NO_ROOM when the batch has no room
+ * for one, BUILD_NEED_BYTES when one the job left out (bytes NULL) is not in the cache */
+static BuildStatus
 fill_row(SiftVk *vk, Slot *s, const SiftVkGranule *g, uint32_t nc, uint32_t *row, Batch *b)
 {
 	for (uint32_t c = 0; c < nc; c++)
@@ -383,10 +384,12 @@ fill_row(SiftVk *vk, Slot *s, const SiftVkGranule *g, uint32_t nc, uint32_t *row
 			cache_touch(vk, e);
 			b->chunks_resident++;
 		}
+		else if (ch && ch->bytes == NULL)
+			return BUILD_NEED_BYTES;
 		else if (ch && !stage_chunk(vk, s, ch, row + c * 8, b))
-			return false;
+			return BUILD_NO_ROOM;
 	}
-	return true;
+	return BUILD_OK;
 }
 
 /* the granules a batch takes at most: what its control words hold (a table hit has no decode jobs to bound it) */
@@ -447,11 +450,14 @@ batch_build(SiftVk *vk, Slot *s, const SiftVkJob *job, const Plan *p, uint32_t g
 			break;
 		if (!p->tab)
 		{
-			if (!fill_row(vk, s, g, nc, row, b))
-			{
+			const BuildStatus fs = fill_row(vk, s, g, nc, row, b);
+
+			if (fs != BUILD_OK)
 				mark_undo(vk, s, b, &mark);
+			if (fs == BUILD_NEED_BYTES)
+				return fs;
+			if (fs != BUILD_OK)
 				break;
-			}
 			memcpy(ctl + dt_w + (size_t) i * nc * 8, row, (size_t) nc * 32);
 			if (p->tab_host)
 				memcpy(p->tab_host + (size_t) (g0 + i) * nc * 8, row, (size_t) nc * 32);

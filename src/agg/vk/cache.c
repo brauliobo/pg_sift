@@ -51,6 +51,22 @@ cache_slabs(const SiftVk *vk, uint64_t bytes)
 	return (uint32_t) (Min(Min(bytes, limit), room) / SLAB_BYTES);
 }
 
+/* the cache and its tables given back: the descriptor tables that name its slabs, the arena, the slabs and the entries */
+static void
+release_cache(SiftVk *vk)
+{
+	account(vk, -((int64_t) vk->slab_cap * (int64_t) sizeof(Slab) + (int64_t) vk->nent * (int64_t) sizeof(Ent)));
+	free_tabs(vk);
+	buf_free(vk, &vk->arena);
+	free(vk->slab);
+	free(vk->ent);
+	vk->slab = NULL;
+	vk->ent = NULL;
+	vk->slab_cap = vk->nslab = vk->nent = vk->used = 0;
+	vk->cur = -1;
+	vk->caps.cache_bytes = 0;
+}
+
 bool
 make_cache(SiftVk *vk, uint64_t bytes)
 {
@@ -80,12 +96,13 @@ make_cache(SiftVk *vk, uint64_t bytes)
 		vk->nent <<= 1;
 	vk->used = 0;
 	vk->ent = calloc(vk->nent, sizeof(Ent));
+	account(vk, (int64_t) n * (int64_t) sizeof(Slab) + (int64_t) vk->nent * (int64_t) sizeof(Ent));
 	if (!vk->slab || !vk->ent)
 	{
+		release_cache(vk);
 		snprintf(vk->err, sizeof(vk->err), "out of memory");
 		return false;
 	}
-	account(vk, (int64_t) n * (int64_t) sizeof(Slab) + (int64_t) vk->nent * (int64_t) sizeof(Ent));
 	vk->cur = -1;
 	vk->clock = 1;
 	vk->caps.cache_bytes = (uint64_t) n * SLAB_BYTES;
@@ -228,7 +245,7 @@ slab_lru(const SiftVk *vk)
 	{
 		const Slab *s = &vk->slab[i];
 
-		if ((s->ent_head != VK_ENT_NONE || s->used > 0) && s->pin <= vk->done_batch && (best < 0 || s->stamp < vk->slab[best].stamp))
+		if ((s->ent_head != VK_ENT_NONE || s->used > 0) && s->pin <= vk->done_batch && !s->held && (best < 0 || s->stamp < vk->slab[best].stamp))
 			best = (int64_t) i;
 	}
 	return best;
@@ -355,7 +372,7 @@ sift_vk_resident_share(SiftVk *vk, const SiftVkKey *keys, uint32_t n)
 	return n ? (double) hit / n : 0.0;
 }
 
-/* Every chunk the job left out (bytes NULL) is on the device */
+/* Every chunk the job left out (bytes NULL) is on the device, its slab held until the job ends (job_release): the chunks the job stages evict none of them */
 bool
 job_resident(SiftVk *vk, const SiftVkJob *job)
 {
@@ -363,11 +380,24 @@ job_resident(SiftVk *vk, const SiftVkJob *job)
 		for (uint32_t c = 0; c < job->ncols; c++)
 		{
 			const SiftVkChunk *ch = job->gran[g].col[c];
+			const Ent  *e = ch != NULL && ch->bytes == NULL ? cache_find(vk, &ch->key) : NULL;
 
-			if (ch != NULL && ch->bytes == NULL && cache_find(vk, &ch->key) == NULL)
+			if (ch != NULL && ch->bytes == NULL && e == NULL)
+			{
+				job_release(vk);
 				return false;
+			}
+			if (e != NULL)
+				vk->slab[e->slab].held = true;
 		}
 	return true;
+}
+
+void
+job_release(SiftVk *vk)
+{
+	for (uint32_t i = 0; i < vk->nslab; i++)
+		vk->slab[i].held = false;
 }
 
 uint32_t
@@ -386,22 +416,6 @@ sift_vk_resident_batch(SiftVk *vk, const SiftVkKey *keys, uint32_t n, uint8_t *r
 		hit += resident[i];
 	}
 	return hit;
-}
-
-/* the cache and its tables given back: the arena, the slabs and the entries */
-static void
-release_cache(SiftVk *vk)
-{
-	if (vk->slab || vk->ent)
-		account(vk, -((int64_t) vk->slab_cap * (int64_t) sizeof(Slab) + (int64_t) vk->nent * (int64_t) sizeof(Ent)));
-	buf_free(vk, &vk->arena);
-	free(vk->slab);
-	free(vk->ent);
-	vk->slab = NULL;
-	vk->ent = NULL;
-	vk->slab_cap = vk->nslab = vk->nent = vk->used = 0;
-	vk->cur = -1;
-	vk->caps.cache_bytes = 0;
 }
 
 /* Slab offsets are device addresses in the descriptors. Retain the prefix at the same offsets and invalidate the removed slab generations. */
@@ -500,7 +514,6 @@ sift_vk_release(SiftVk *vk, bool cache)
 	vk->trimmed = true;
 	if (cache && !vk->released)
 	{
-		free_tabs(vk);
 		vk->evict_gen++;
 		release_cache(vk);
 		vk->released = true;

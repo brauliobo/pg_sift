@@ -45,6 +45,10 @@ extern int	agg_op_strategy(Oid opno, Oid type);
 
 /* A PARAM_EXTERN is in the tree: a generic plan keeps it, so no plan-time value, zone proof or constant may stand for it */
 extern bool agg_node_has_extern_param(const Node *node);
+/* A node evaluates the tree by itself, and as often as it likes: no volatile function, no sub-select, no value of an initplan or of an outer row */
+extern bool agg_node_alone(Node *node);
+/* A PARAM_EXEC is in the tree: an initplan's or a correlated outer value, which only the node of the plan that owns it evaluates, and that changes on rescan */
+extern bool agg_node_has_exec_param(const Node *node);
 /* A Param of any kind is in the tree: an expression the scan evaluates by itself has no value for it */
 extern bool agg_node_has_param(const Node *node);
 

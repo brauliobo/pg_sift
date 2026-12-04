@@ -27,17 +27,21 @@ fail(SiftGpuEmit *b, const char *why)
 static uint32
 reg_new(SiftGpuEmit *b)
 {
-	if (b->nregs >= MAX_REGS)
+	const uint32 r = b->nregs++;
+
+	if (r >= MAX_REGS)
 		fail(b, "the program needs more registers than the device has");
-	return Min(b->nregs++, MAX_REGS - 1);
+	return Min(r, MAX_REGS - 1);
 }
 
 static uint32
 slot_new(SiftGpuEmit *b)
 {
-	if (b->nmasks >= MAX_SLOTS)
+	const uint32 s = b->nmasks++;
+
+	if (s >= MAX_SLOTS)
 		fail(b, "the program needs more masks than the device has");
-	return Min(b->nmasks++, MAX_SLOTS - 1);
+	return Min(s, MAX_SLOTS - 1);
 }
 
 static uint32 *
@@ -98,8 +102,9 @@ type_of(SiftGpuEmit *b, SiftVecType t)
 /* What each of the four operand fields of an operation of SiftVecOpCode is: R register, S mask slot, A mask slot of the live rows (0: those of the scan), C column, - none */
 static const char *const OPERANDS[] = {
 	"RC--", "R---", "R---", "RR--", "RRR-", "RRR-", "RRR-", "RRR-", "RR--", "RR--", "SRR-", "SR--", "SSS-", "SSS-", "SS--", "SC--", "S---",
-	"R---", "RR--", "RR-S", "SA--", "SAS-", "SAS-", "SAS-", "SAR-", "A---", "RR--", "RR--", "RR--", "SS-S", "S---", "SS--", "SAS-", "RRR-"
+	"R---", "RR--", "RR-S", "SA--", "SAS-", "SAS-", "SAS-", "SAR-", "A---", "RR--", "RR--", "RR--", "SS-S", "S---", "SS--", "SAS-"
 };
+StaticAssertDecl(lengthof(OPERANDS) == VOP_MOD, "the device runs the operations before VOP_MOD, and only those");
 
 typedef struct Rename
 {
@@ -129,17 +134,20 @@ emit_op(SiftGpuEmit *b, const SiftGpuQuery *q, const SiftVecOp *o, const Rename 
 {
 	uint32		f[4] = {o->dst, o->a, o->b, o->c};
 	uint32		fl = o->flags & VOP_FLAG_CONST_B,
-				ty = type_of(b, o->type),
-				tt = type_of(b, o->type_to);
+				ty,
+				tt;
 	bool		real = o->type == SVEC_F64 && (o->op == VOP_LOAD_CONST || fl);
 	int64		imm = o->imm_i64;
 
-	if (o->op == VOP_MOD || o->op == VOP_IN || o->op == VOP_MASK_CMP || o->type == SVEC_DATUM ||
-		(o->flags & VOP_FLAG_DISTINCT) || (o->op == VOP_MASK_CONST && o->aux < 0))
+	if ((uint32) o->op >= lengthof(OPERANDS) || o->type == SVEC_DATUM || (o->flags & VOP_FLAG_DISTINCT) || (o->op == VOP_MASK_CONST && o->aux < 0))
 	{
 		fail(b, "the expression operation has no device kernel");
 		return;
 	}
+	ty = type_of(b, o->type);
+	tt = type_of(b, o->type_to);
+	if (b->why != NULL)
+		return;
 	if (o->op == VOP_EXTRACT && o->aux == SVF_EPOCH && o->type != SVEC_I32)
 	{
 		fail(b, "the epoch of a timestamp past 294246 AD overflows the device kernel, which does not refuse it");
@@ -202,13 +210,14 @@ emit_in(SiftGpuEmit *b, const SiftGpuQuery *q, const SiftGpuIn *in)
 	uint32		r = col_reg(b, q, in->col),
 				slot = slot_new(b),
 				m = 0;
-	int64	   *s = palloc(Max(in->n, 1) * sizeof(int64));
 	uint32	   *o = raw_op(b, SIFT_VK_OP_IN_SET, 0, 0, 0, slot, r, 0, 0, 0, 0, 0, 0);
 
-	if (in->n == 0 || b->npool + 2 * in->n > POOL_WORDS)
+	if (in->n == 0 || (uint64) b->npool + 2 * (uint64) in->n > POOL_WORDS)
 		fail(b, "an empty IN list, or one that does not fit the program");
 	else
 	{
+		int64	   *s = palloc(in->n * sizeof(int64));
+
 		memcpy(s, in->vals, in->n * sizeof(int64));
 		qsort(s, in->n, sizeof(int64), int64_cmp);
 		for (uint32 i = 0; i < in->n; i++)
@@ -221,8 +230,8 @@ emit_in(SiftGpuEmit *b, const SiftGpuQuery *q, const SiftGpuIn *in)
 		o[6] = b->npool;
 		o[7] = m;
 		b->npool += 2 * m;
+		pfree(s);
 	}
-	pfree(s);
 	if (!in->negate)
 		return slot;
 	r = slot_new(b);

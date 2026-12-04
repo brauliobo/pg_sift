@@ -19,8 +19,8 @@
 extern void sift_agg_rows_explain(ExplainState *es, const SiftAggSpec *spec);
 /* The K of a row Top-N whose LIMIT and OFFSET the execution gives (SiftAggSpec.topk_count), evaluated in ec as the Limit node above evaluates them: their sum (at least 1: a heap keeps a row), SIFT_AGG_ROWS_ALL for no limit */
 extern uint32 sift_agg_rows_given_k(const List *count, ExprContext *ec);
-/* The rows an OFFSET passes over, evaluated in ec as the Limit node evaluates it: 0 for none or NULL, the Limit's own error for a negative one */
-extern int64 sift_agg_offset_value(const Node *offset, ExprContext *ec);
+/* The rows an OFFSET passes over, evaluated by node ps as the Limit node evaluates it: 0 for none or NULL, the Limit's own error for a negative one */
+extern int64 sift_agg_offset_value(const Node *offset, PlanState *ps);
 /* the next n best rows are passed over */
 extern void sift_agg_rows_skip(SiftAggRows *r, int64 n);
 /* spec.topk rows, the sort columns being the keys of the spec in the order of spec.topk_item: a heap of the best, or a sort bounded by K for a K past what the heap holds */

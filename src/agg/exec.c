@@ -75,7 +75,7 @@ static void
 begin_table(EState *estate, SiftAggScanSrc *src, Oid tableoid)
 {
 	src->heap = table_open(tableoid, AccessShareLock);
-	src->ops = sift_store_ops_for_oid(tableoid, true);
+	src->ops = sift_store_ops_require(tableoid, true);
 	if (src->ops->zone != NULL)
 		src->quals = src->ops->zone->compile_quals(src->heap, src->spec->indexqual, src->spec->jsonqual, estate->es_query_cxt);
 }
@@ -424,7 +424,7 @@ static bool agg_parallel(const SiftAggState *st);
 static void
 agg_run_rows(SiftAggState *st, EState *estate)
 {
-	const int64 skip = sift_agg_offset_value(st->spec->skip, st->css.ss.ps.ps_ExprContext);
+	const int64 skip = sift_agg_offset_value(st->spec->skip, &st->css.ss.ps);
 
 	st->spec->skip_rows = st->spec->nparts == 0 ? (uint64) skip : 0;
 	if (st->spec->topk_count != NIL)

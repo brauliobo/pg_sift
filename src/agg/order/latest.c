@@ -69,7 +69,7 @@ row_bound(Node *qual, Index rti, AttrNumber *attno)
 	if (strcmp(name, swapped ? ">=" : "<=") == 0)
 		return Max(n, 0);
 	if (strcmp(name, swapped ? ">" : "<") == 0)
-		return Max(n - 1, 0);
+		return n > 1 ? n - 1 : 0;
 	return 0;
 }
 

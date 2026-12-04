@@ -29,6 +29,7 @@
 #include "agg/ht/ht.h"
 #include "agg/plan/int.h"
 #include "agg/refuse.h"
+#include "agg/safety.h"
 #include "agg/settings.h"
 #include "agg/two/int.h"
 #include "agg/two/plan_int.h"
@@ -57,16 +58,6 @@ sift_two_has_phv(Node *n, void *context)
 	if (IsA(n, PlaceHolderVar))
 		return true;
 	return expression_tree_walker(n, sift_two_has_phv, context);
-}
-
-static bool
-exec_param_walker(Node *n, void *context)
-{
-	if (n == NULL)
-		return false;
-	if (IsA(n, Param) && ((Param *) n)->paramkind == PARAM_EXEC)
-		return true;
-	return expression_tree_walker(n, exec_param_walker, context);
 }
 
 /* The path of the arm's statement that is its Sift Aggregate aggregate, under the projection of its final target */
@@ -303,7 +294,7 @@ sift_two_cell_expr(TwoPlan *t, Node *e)
 	foreach_node(Var, v, pull_var_clause(e, PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS))
 		if (sift_two_side(t, (Node *) v) < 0)
 			return false;
-	return !contain_agg_clause(e) && !contain_subplans(e) && !exec_param_walker(e, NULL) && !contain_volatile_functions(e) && !contain_window_function(e);
+	return !contain_agg_clause(e) && !contain_subplans(e) && !agg_node_has_exec_param(e) && !contain_volatile_functions(e) && !contain_window_function(e);
 }
 
 static SiftAggCol

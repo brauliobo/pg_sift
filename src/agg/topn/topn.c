@@ -380,7 +380,7 @@ leading_key_clustered(const TopNPlan *p)
 static double
 index_walk_rows(TopNPlan *p, double k, bool allow_quals)
 {
-	const SiftOrderOps *order = p->spec.is_table ? NULL : sift_store_ops_for_oid(p->spec.indexoid, false)->order;
+	const SiftOrderOps *order = p->spec.is_table ? NULL : sift_store_order_ops(p->spec.indexoid, false);
 	SiftAggSpec	walk;
 	const double sel = allow_quals && p->quals != NIL ? Max(p->rel->rows / Max(p->rel->tuples, 1.0), 1e-9) : 1.0;
 
@@ -453,13 +453,12 @@ topn_add_path(TopNPlan *p)
 }
 
 /* the Top-N scan a path of the final relation reads, through the projection that computes the output columns from its rows: this node's, or the row Top-N of Sift Aggregate; NULL: none */
-static CustomPath **
-topn_under(Path **pp)
+static CustomPath *
+topn_under(Path *p)
 {
-	if (IsA(*pp, ProjectionPath))
-		pp = &((ProjectionPath *) *pp)->subpath;
-	return IsA(*pp, CustomPath) && (((CustomPath *) *pp)->methods == &sift_agg_topn_path_methods || ((CustomPath *) *pp)->methods == sift_agg_group_methods()) ?
-		(CustomPath **) pp : NULL;
+	if (IsA(p, ProjectionPath))
+		p = ((ProjectionPath *) p)->subpath;
+	return IsA(p, CustomPath) && (((CustomPath *) p)->methods == &sift_agg_topn_path_methods || ((CustomPath *) p)->methods == sift_agg_group_methods()) ? (CustomPath *) p : NULL;
 }
 
 /* the spec of the scan cp that passes over the rows of offset itself; NIL when its rows are not a Top-N's, or WITH TIES needs them in the Limit */
@@ -480,23 +479,25 @@ offset_spec(const CustomPath *cp, Node *offset)
 	return rows->rows ? sift_agg_spec_pack(rows) : NIL;
 }
 
-/* the OFFSET of a Limit over a Top-N scan goes into the scan, which passes over those rows itself; the Limit keeps the check of its sign: the lesser of it and 0 (LIMIT 0 runs no scan) */
+/* the OFFSET of a Limit over a Top-N scan goes into the scan, which passes over those rows itself, when the scan evaluates it alone; the Limit keeps the check of its sign: the lesser of it and 0
+ * (LIMIT 0 runs no scan). The paths under the Limit are copied: other paths share them */
 static void
 push_offsets(RelOptInfo *final_rel)
 {
 	foreach_ptr(Path, path, final_rel->pathlist)
 	{
 		LimitPath  *lp = (LimitPath *) path;
-		CustomPath **cp,
+		CustomPath *cp,
 				   *pushed;
 		List	   *spec;
 
-		if (!IsA(path, LimitPath) || lp->limitOffset == NULL || (cp = topn_under(&lp->subpath)) == NULL || (spec = offset_spec(*cp, lp->limitOffset)) == NIL)
+		if (!IsA(path, LimitPath) || lp->limitOffset == NULL || !agg_node_alone(lp->limitOffset) || (cp = topn_under(lp->subpath)) == NULL || (spec = offset_spec(cp, lp->limitOffset)) == NIL)
 			continue;
-		pushed = makeNode(CustomPath);
-		*pushed = **cp;
-		pushed->custom_private = lcons(spec, list_copy_tail((*cp)->custom_private, 1));
-		*cp = pushed;
+		pushed = memcpy(makeNode(CustomPath), cp, sizeof(CustomPath));
+		pushed->custom_private = lcons(spec, list_copy_tail(cp->custom_private, 1));
+		if (IsA(lp->subpath, ProjectionPath))
+			lp->subpath = memcpy(makeNode(ProjectionPath), lp->subpath, sizeof(ProjectionPath));
+		*(IsA(lp->subpath, ProjectionPath) ? &((ProjectionPath *) lp->subpath)->subpath : &lp->subpath) = &pushed->path;
 		lp->limitOffset = (Node *) makeFuncExpr(F_INT8SMALLER, INT8OID, list_make2(lp->limitOffset, makeConst(INT8OID, -1, InvalidOid, sizeof(int64), Int64GetDatum(0), false, FLOAT8PASSBYVAL)),
 												InvalidOid, InvalidOid, COERCE_EXPLICIT_CALL);
 	}
@@ -861,8 +862,9 @@ topn_run(TopNState *st, EState *estate)
 				opened;
 	bool		(*topn_open) (EState *estate, const SiftAggTopNSpec *spec, const SiftAggInput *in, const SiftAggVexpr *quals, List *clauses, SiftAggTopNSource *dst);
 	Relation	source = sift_agg_source_open(st->spec->indexoid, st->spec->is_table, AccessShareLock, &in);
+	const SiftOrderOps *order = st->spec->is_table ? NULL : sift_store_order_ops(st->spec->indexoid, false);
 
-	st->skip = st->spec->skips_offset ? sift_agg_offset_value(st->spec->offset, st->css.ss.ps.ps_ExprContext) : 0;
+	st->skip = st->spec->skips_offset ? sift_agg_offset_value(st->spec->offset, &st->css.ss.ps) : 0;
 	st->spec->skip = (uint64) st->skip;
 	sift_agg_source_enter(source, st->spec->is_table, estate->es_snapshot);
 	st->cx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg topn");
@@ -870,8 +872,7 @@ topn_run(TopNState *st, EState *estate)
 	compiled = sift_agg_vexpr_quals(st->cx, st->quals, st->spec->rti, estate->es_param_list_info, &in, &quals);
 	SIFT_INVARIANT(compiled, "the quals of the Top-N scan of relation %u are not compiled", st->spec->indexoid);
 	st->ran = true;
-	topn_open = !tournament_keys_ok(st->spec) ? NULL : st->spec->is_table ? sift_agg_topn_table_open :
-		sift_store_ops_for_oid(st->spec->indexoid, false)->order->topn_open;
+	topn_open = !tournament_keys_ok(st->spec) ? NULL : st->spec->is_table ? sift_agg_topn_table_open : order != NULL ? order->topn_open : NULL;
 	opened = topn_open != NULL && tournament_rows(estate->es_param_list_info, st->spec, &st->spec->rows) &&
 		topn_open(estate, st->spec, &in, st->quals == NIL ? NULL : &quals, st->quals, &st->src);
 	if (!opened)

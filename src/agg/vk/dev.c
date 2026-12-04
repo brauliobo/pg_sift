@@ -512,7 +512,7 @@ release(SiftVk *vk)
 {
 	if (vk->dev)
 	{
-		if (!vk->lost && !vk->inflight)
+		if (!vk->lost)
 			vk->vkDeviceWaitIdle(vk->dev);
 		free_tabs(vk);
 		free_slots(vk);

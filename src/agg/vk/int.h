@@ -74,6 +74,7 @@ typedef struct Slab
 	uint64_t	stamp;			/* last use */
 	uint64_t	pin;			/* the batch that last used it: not evictable until that batch ended */
 	uint64_t	gen;			/* bumped when the slab is evicted: a table that names it from before is stale */
+	bool		held;			/* holds a chunk the running job left out (bytes NULL): not evictable until the job ends */
 } Slab;
 
 typedef struct Ent
@@ -222,6 +223,7 @@ void free_fast(SiftVk *vk);
 bool make_cache(SiftVk *vk, uint64_t bytes);
 bool revive(SiftVk *vk);
 bool job_resident(SiftVk *vk, const SiftVkJob *job);
+void job_release(SiftVk *vk);
 Ent *cache_find(SiftVk *vk, const SiftVkKey *k);
 Ent *cache_insert(SiftVk *vk, const SiftVkKey *k, uint32_t words, uint32_t *woff);
 void cache_remove(SiftVk *vk, Ent *e);
