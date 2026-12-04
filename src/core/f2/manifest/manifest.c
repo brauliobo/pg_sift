@@ -530,12 +530,11 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *vers
 	{
 		SiftColMetaPageData *m;
 
-		/* held before Block 0, whose holder takes no lock of the registry: a commit that finds the version moved lets it go */
+		/* held before Block 0, whose holder takes no lock of the registry: a commit that finds the version moved lets its own hold go, never the hold of the commit that moved it */
 		if (!sift_manifest_unshared(rel))
 		{
 			sift_shm_manifest_attach();
-			sift_shm_manifest_hold(&rel->rd_locator, new_version);
-			held = true;
+			held = sift_shm_manifest_hold(&rel->rd_locator, new_version);
 		}
 		buf0 = lock_with_release_room(rel, first_batch);
 		SIFT_NOTE_BLOCK0_X(SIFT_B0_PUBLISH);
@@ -602,7 +601,6 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *vers
 			committed = *m;
 			sift_fsm_release_in(rel, x, rel_ext, first_batch, sx);
 			sift_xlog_done(x);
-			held = false;
 			created->n = 0;
 		}
 	}
@@ -610,7 +608,7 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *vers
 	{
 		sift_xlog_catch_release(x, holdoff, buf0);
 		if (held)
-			sift_shm_manifest_unhold(&rel->rd_locator);
+			sift_shm_manifest_unhold(&rel->rd_locator, new_version);
 		PG_RE_THROW();
 	}
 	PG_END_TRY();
@@ -618,11 +616,13 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *vers
 	if (!matched)
 	{
 		if (held)
-			sift_shm_manifest_unhold(&rel->rd_locator);
+			sift_shm_manifest_hold_end(&rel->rd_locator);
 		return false;
 	}
 	shm_meta = sift_col_meta_shm(rel, &committed);
 	(void) sift_shm_manifest_publish(&shm_meta, NULL);
+	if (held)
+		sift_shm_manifest_hold_end(&rel->rd_locator);
 	if (nrel > first_batch)
 	{
 		MemoryContext cx = CurrentMemoryContext;

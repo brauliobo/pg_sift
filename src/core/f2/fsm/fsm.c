@@ -443,8 +443,18 @@ sift_fsm_ctx_exclusive(FsmCtx *c)
 	if (!c->shared)
 		return;
 	UnlockReleaseBuffer(c->buf0);
+	c->buf0 = InvalidBuffer;
 	c->shared = false;
 	ctx_lock(c);
+}
+
+/* The PG_CATCH of a step under the ctx: block 0 is let go before the error goes on, so that a cleanup of the caller that locks it again (sift_mf_free_created_quiet) does not wait for itself */
+static void
+ctx_catch_close(FsmCtx *c, uint32 holdoff)
+{
+	SiftXlog	none = {0};
+
+	sift_xlog_catch_release(&none, holdoff, c->buf0);
 }
 
 void
@@ -638,6 +648,7 @@ meta_pool_refill(Relation rel)
 			(void) sift_f2_maint_request(rel, SIFT_MK_TAIL_SHRINK, 0);
 			n = 0;
 		}
+		sift_blk_cover(rel, pages, n);
 	}
 	PG_CATCH();
 	{
@@ -669,14 +680,25 @@ sift_fsm_alloc_meta_page(Relation rel)
 	BlockNumber blk;
 	FsmCtx		c;
 	bool		grew;
+	uint32		holdoff;
 
 	if (sift_lease_page_pop(&rel->rd_locator, &blk) || (meta_pool_refill(rel) && sift_lease_page_pop(&rel->rd_locator, &blk)))
 		return blk;
+	holdoff = InterruptHoldoffCount;
 	c = sift_fsm_ctx_open(rel);
-	blk = sift_fsm_alloc_meta_locked(&c);
-	grew = !sift_fsm_meta_move_active(rel) && sift_fsm_below_reserve(&c);
-	if (grew)
-		sift_fsm_grow_meta(&c);
+	PG_TRY();
+	{
+		blk = sift_fsm_alloc_meta_locked(&c);
+		grew = !sift_fsm_meta_move_active(rel) && sift_fsm_below_reserve(&c);
+		if (grew)
+			sift_fsm_grow_meta(&c);
+	}
+	PG_CATCH();
+	{
+		ctx_catch_close(&c, holdoff);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	sift_fsm_ctx_close(&c);
 	if (grew)
 	{
@@ -698,11 +720,21 @@ void
 sift_fsm_prepare_release(Relation rel, int n)
 {
 	FsmCtx		c;
+	uint32		holdoff = InterruptHoldoffCount;
 
 	if (sift_fsm_release_room(rel, n))
 		return;
 	c = ctx_open_shared(rel);
-	sift_fsm_queue_new_tail(&c);
+	PG_TRY();
+	{
+		sift_fsm_queue_new_tail(&c);
+	}
+	PG_CATCH();
+	{
+		ctx_catch_close(&c, holdoff);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	sift_fsm_ctx_close(&c);
 }
 
@@ -883,6 +915,7 @@ sift_fsm_tail_shrink(Relation rel, bool relocated)
 	SiftTailShrinkResult res = {0};
 	BlockNumber new_hw,
 				nblocks;
+	FullTransactionId standby;
 	FsmCtx		c;
 
 	/* The locks of the sweep and of the cut are WAL-logged for a standby, which takes a transaction id */
@@ -904,10 +937,11 @@ sift_fsm_tail_shrink(Relation rel, bool relocated)
 		return res;
 	}
 	sift_fsm_meta_pool_drain(rel);
+	standby = sift_maint_standby_streams() ? sift_standby_safe_horizon(rel, false) : InvalidFullTransactionId;
 	c = sift_fsm_ctx_open(rel);
 	c.exclusive = true;
 	c.trim_inner_slabs = relocated && rel->rd_rel->relkind == RELKIND_INDEX;
-	c.standby_horizon = sift_maint_standby_streams() ? sift_standby_safe_horizon(rel, false) : InvalidFullTransactionId;
+	c.standby_horizon = standby;
 	(void) sift_fsm_reclaim_locked(&c, &new_hw);
 	sift_fsm_ctx_close(&c);
 	nblocks = RelationGetNumberOfBlocks(rel);

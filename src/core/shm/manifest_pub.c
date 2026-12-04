@@ -148,6 +148,7 @@ slot_adopt(SiftShmIndexSlot *s, const RelFileLocator *locator)
 	pg_atomic_write_u64(&s->snap_hits, 0);
 	pg_atomic_write_u64(&s->snap_misses, 0);
 	pg_atomic_write_u64(&s->building, 0);
+	s->holds = 0;
 }
 
 /* A meta with no snapshot of the version the slot has the snapshot of (the counters of a VACUUM, the flags of a TTL): the snapshot is of the version, and stays */
@@ -203,23 +204,31 @@ slot_put(Table *t, SiftShmIndexSlot *s, const SiftShmIndexMeta *meta, SnapWrite 
 		m.state_flags |= SIFT_SHM_SLOT_REUSABLE;
 	else if (write != SNAP_HOLD || !RelFileLocatorEquals(s->meta.locator, m.locator))
 		*old = sift_shm_slot_set_snap(s, dp);
+	if (write == SNAP_HOLD)
+		s->holds++;
 	sift_shm_meta_write(s, &m);
 	pg_atomic_write_u64(&s->last_used_tick, sift_shm_tick(t));
 	return STEADY_WRITTEN;
 }
 
-/* The slot is dead or quarantined (flags) for the index of the locator, its meta read and written in one hold of its build_lock */
+/* The slot is dead or quarantined (flags) for the index of the locator (build_lock held) */
 static void
-slot_mark(Table *t, SiftShmIndexSlot *s, const RelFileLocator *locator, uint32 flags)
+slot_mark_locked(Table *t, SiftShmIndexSlot *s, const RelFileLocator *locator, uint32 flags)
 {
-	SiftShmIndexMeta m;
+	SiftShmIndexMeta m = RelFileLocatorEquals(s->meta.locator, *locator) ? s->meta : (SiftShmIndexMeta) {.locator = *locator};
 
-	LWLockAcquire(&s->build_lock, LW_EXCLUSIVE);
-	m = RelFileLocatorEquals(s->meta.locator, *locator) ? s->meta : (SiftShmIndexMeta) {.locator = *locator};
 	m.state_flags = flags;
 	slot_adopt(s, locator);
 	sift_shm_meta_write(s, &m);
 	pg_atomic_write_u64(&s->last_used_tick, sift_shm_tick(t));
+}
+
+/* The same, its meta read and written in one hold of its build_lock */
+static void
+slot_mark(Table *t, SiftShmIndexSlot *s, const RelFileLocator *locator, uint32 flags)
+{
+	LWLockAcquire(&s->build_lock, LW_EXCLUSIVE);
+	slot_mark_locked(t, s, locator, flags);
 	LWLockRelease(&s->build_lock);
 }
 
@@ -390,17 +399,19 @@ sift_shm_manifest_attach(void)
 		(void) sift_shm_area_attach(t, SIFT_SHM_AREA_ATTACH);
 }
 
-void
+bool
 sift_shm_manifest_hold(const RelFileLocator *locator, uint64 version)
 {
 	Table	   *t;
 	SiftShmIndexMeta m = {.locator = *locator,.manifest_version = version,.state_flags = SIFT_SHM_SLOT_HELD};
+	Steady		steady;
 
 	if (!sift_shm_manifest_enabled() || (t = sift_shm_registry()) == NULL)
-		return;
+		return false;
 	sift_xact_track_file(locator);
-	if (write_steady(t, NULL, &m, SNAP_HOLD, InvalidDsaPointer) == STEADY_NO)
-		(void) publish_claimed(t, NULL, &m, SNAP_HOLD, InvalidDsaPointer);
+	if ((steady = write_steady(t, NULL, &m, SNAP_HOLD, InvalidDsaPointer)) == STEADY_NO)
+		steady = publish_claimed(t, NULL, &m, SNAP_HOLD, InvalidDsaPointer);
+	return steady == STEADY_WRITTEN;
 }
 
 /* The reader that is to make the snapshot of the version: the first one to claim it since the slot lost its snapshot. An index with no slot yet has none to claim: claim_lock gives it one */
@@ -600,8 +611,9 @@ sift_shm_manifest_forget(const RelFileLocator *locator)
 	invalidate(locator, false, SIFT_SHM_AREA_HELD);
 }
 
-void
-sift_shm_manifest_unhold(const RelFileLocator *locator)
+/* One hold of the slot of the locator let go; a failed commit (version valid) puts the slot out of service when it let go the last hold of a slot still held at its version */
+static void
+hold_release(const RelFileLocator *locator, uint64 failed_version)
 {
 	Table	   *t;
 	SiftShmIndexSlot *s;
@@ -609,9 +621,28 @@ sift_shm_manifest_unhold(const RelFileLocator *locator)
 	if (!sift_shm_manifest_enabled() || (t = sift_shm_registry()) == NULL)
 		return;
 	LWLockAcquire(&t->claim_lock, LW_EXCLUSIVE);
-	if ((s = slot_find(t, locator)) != NULL && (s->meta.state_flags & SIFT_SHM_SLOT_HELD))
-		slot_mark(t, s, locator, SIFT_SHM_SLOT_DEAD);
+	if ((s = slot_find(t, locator)) != NULL)
+	{
+		LWLockAcquire(&s->build_lock, LW_EXCLUSIVE);
+		if (RelFileLocatorEquals(s->meta.locator, *locator) && s->holds > 0 && --s->holds == 0 && failed_version != 0 &&
+			(s->meta.state_flags & SIFT_SHM_SLOT_HELD) && s->meta.manifest_version == failed_version)
+			slot_mark_locked(t, s, locator, SIFT_SHM_SLOT_DEAD);
+		LWLockRelease(&s->build_lock);
+	}
 	LWLockRelease(&t->claim_lock);
+}
+
+void
+sift_shm_manifest_hold_end(const RelFileLocator *locator)
+{
+	hold_release(locator, 0);
+}
+
+void
+sift_shm_manifest_unhold(const RelFileLocator *locator, uint64 version)
+{
+	Assert(version != 0);
+	hold_release(locator, version);
 }
 
 #define DROP_BATCH	64

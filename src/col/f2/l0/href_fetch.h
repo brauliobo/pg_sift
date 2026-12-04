@@ -71,10 +71,18 @@ typedef struct SiftHrefIo
 	Buffer		rd;
 	SiftMetaNew fresh[SIFT_L0_FRESH_MAX];	/* the pages handed out and not formatted yet */
 	int			nfresh;
+	SiftMetaNew spare[SIFT_L0_FRESH_MAX];	/* pages and generations taken outside the stripe of a shard, which an apply of this backend takes before the pool */
+	int			nspare;
+	BlockNumber bare[SIFT_L0_FRESH_MAX];	/* pages taken from the pool when the chunk of generations had none for them: numbered outside the stripe */
+	int			nbare;
 	SiftL0PageIO io;
 } SiftHrefIo;
 
 extern void sift_href_io_init(SiftHrefIo *h, Relation rel, uint32 part_id);
+/* After SIFT_L0_GC_NO_PAGES, under no lock: the spare pages of h filled for any apply (the bare ones numbered), and the relation extended to them */
+extern void sift_href_io_spare_fill(SiftHrefIo *h);
+/* The spare and bare pages h did not use go back to the allocator */
+extern void sift_href_io_spare_release(SiftHrefIo *h);
 
 /*
  * The rows of the references: dropped as above, sorted by heap block, fetched through a read stream of the blocks, the columns of each tuple formed as the index's and added to rb

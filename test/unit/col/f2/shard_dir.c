@@ -17,6 +17,7 @@
 #include <setjmp.h>
 
 #include "test/common/bench.h"
+#include "test/common/pgshim.h"
 
 #include "col/f2/l0/shard_dir.c"
 
@@ -242,6 +243,41 @@ test_compact_records_scan(void)
 }
 
 static void
+throw_damage(void)
+{
+	siglongjmp(fail_jmp, 1);
+}
+
+/* A record whose length is no multiple of 8 bytes, or no longer than its header, is damage of the slab page: the reader stops there and does not take the bytes after it for a record */
+static void
+test_record_length_is_damage(void)
+{
+	static const uint32 bad[] = {REC_BYTES - 4, sizeof(SiftL0BatchHeader)};
+
+	for (int b = 0; b < lengthof(bad); b++)
+	{
+		SiftL0ShardShm shm;
+		BlockNumber dir = fresh_dir(&shm);
+		SiftL0ShardCtx c = {.io = &io,.shm = &shm};
+		SiftL0BatchHeader *rec;
+		volatile bool raised = false;
+
+		make_items(dir);
+		sift_l0_shard_apply(&c, batch, 1);
+		rec = (SiftL0BatchHeader *) (mem.page[pg_atomic_read_u32(&shm.tail[0])].data + SIFT_L0_PAGE_DATA_OFFSET + sizeof(SiftL0SlabPageData));
+		SIFT_CHECKF(rec->bytes == REC_BYTES, "the first record of the tail is the one applied (%u bytes)", rec->bytes);
+		rec->bytes = bad[b];
+		pgshim_error_hook = throw_damage;
+		if (sigsetjmp(fail_jmp, 0) == 0)
+			(void) rows_of(dir);
+		else
+			raised = true;
+		pgshim_error_hook = NULL;
+		SIFT_CHECKF(raised, "a record of %u bytes is reported as damage", bad[b]);
+	}
+}
+
+static void
 test_dry_pool_places_nothing(void)
 {
 	SiftL0ShardShm shm;
@@ -254,7 +290,8 @@ test_dry_pool_places_nothing(void)
 	if (sigsetjmp(fail_jmp, 0) != 0)
 		SIFT_CHECKF(false, "the apply asked the allocator for a page under the stripe");
 	sift_l0_shard_apply(&c, batch, NITEMS);
-	SIFT_CHECKF(items[0].h.hdr.result == SIFT_L0_GC_STALE && items[NITEMS - 1].h.hdr.result == SIFT_L0_GC_STALE, "a batch the pool has too few pages for is stale");
+	SIFT_CHECKF(items[0].h.hdr.result == SIFT_L0_GC_NO_PAGES && items[NITEMS - 1].h.hdr.result == SIFT_L0_GC_NO_PAGES,
+				"a batch the pool has too few pages for asks its writers for pages, not for the anchor again (a writer that reads the same anchor would submit forever)");
 	SIFT_CHECKF(rows_of(dir) == 0 && mem.pool_left == 2, "a batch the pool has too few pages for places no request and takes no page (%u rows)", rows_of(dir));
 	mem.pool_left = -1;
 	sift_l0_shard_apply(&c, batch, NITEMS);
@@ -383,6 +420,7 @@ main(void)
 {
 	test_dry_pool_places_nothing();
 	test_compact_records_scan();
+	test_record_length_is_damage();
 	test_failed_anchor_leaves_tails_open();
 	test_flush_holds_no_stripe_across_io();
 	test_hot_entries_are_reclaimed(true);

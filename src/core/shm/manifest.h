@@ -84,7 +84,8 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftShmIndexSlot
 	pg_atomic_uint64 snap_misses;
 	pg_atomic_uint64 building;	/* the newest manifest version a reader makes the snapshot of, 0 for none since the slot last lost its snapshot: the other readers of it make none */
 	LWLock		build_lock;
-	char		pad_line1[PG_CACHE_LINE_SIZE - 5 * sizeof(pg_atomic_uint64) - sizeof(LWLock)];
+	uint32		holds;			/* the commits of the index that hold the slot and have not let it go (build_lock) */
+	char		pad_line1[PG_CACHE_LINE_SIZE - 5 * sizeof(pg_atomic_uint64) - sizeof(LWLock) - sizeof(uint32)];
 } SiftShmIndexSlot;
 
 /*
@@ -182,10 +183,18 @@ extern bool sift_shm_manifest_publish(const SiftShmIndexMeta *meta, const SiftSh
 
 /* The area of the snapshots attached by a commit before it locks Block 0, so that its hold never maps a segment with the buffer locked (nothing where the registry is off) */
 extern void sift_shm_manifest_attach(void);
-/* An index that is committing version `version` of its manifest, with Block 0 locked and before it changes: the registry serves no snapshot of it and takes no older version of it until the commit publishes, even if the publication fails */
-extern void sift_shm_manifest_hold(const RelFileLocator *locator, uint64 version);
-/* The hold of a commit that failed before Block 0 changed is let go: the slot is out of service until a reader publishes the version on disk; nothing is attached or raised (an error is being handled) */
-extern void sift_shm_manifest_unhold(const RelFileLocator *locator);
+/*
+ * An index that is committing version `version` of its manifest, before Block 0 changes: the registry serves no snapshot of it and takes no older version of it until the commit publishes, even if
+ * the publication fails. True when the slot counts the hold, which the commit then lets go once with sift_shm_manifest_hold_end or sift_shm_manifest_unhold
+ */
+extern bool sift_shm_manifest_hold(const RelFileLocator *locator, uint64 version);
+/* The hold of a commit that published, or that found Block 0 moved past it by another commit (whose hold, of a version no older, still guards the slot), is let go and the slot stays as it is */
+extern void sift_shm_manifest_hold_end(const RelFileLocator *locator);
+/*
+ * The hold of a commit that failed before Block 0 changed is let go: the last one of a slot still held at `version` puts it out of service until a reader publishes the version on disk, and a hold of
+ * another commit, of this version or a newer one, is never undone; nothing is attached or raised (an error is being handled)
+ */
+extern void sift_shm_manifest_unhold(const RelFileLocator *locator, uint64 version);
 
 /* The index is no longer what the registry says (DROP, REINDEX, a damaged manifest): readers find nothing, the snapshot is released, the lease slot of the file (core/shm/lease.h) is given up; quarantine keeps the slot as one that is not to be trusted */
 extern void sift_shm_manifest_invalidate(const RelFileLocator *locator, bool quarantine);

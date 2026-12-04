@@ -426,6 +426,34 @@ test_peek_miss_preserves_out(void)
 }
 
 
+/*
+ * Two commits of version 12 hold the slot of version 11 at once: the one that fails lets only its own hold go, so no reader of version 11 publishes it over the hold of the other until that
+ * one publishes; a commit that finds Block 0 moved never undoes the hold, and the last failed hold of the version puts the slot out of service for the version on disk
+ */
+static void
+test_concurrent_holds_survive_unhold(void)
+{
+	SiftShmIndexMeta m = meta_of(23, 21000, 11),
+				winner = meta_of(23, 21000, 12);
+	SiftShmIndexMeta out;
+
+	SIFT_CHECK(sift_shm_manifest_publish(&m, NULL));
+	SIFT_CHECKF(sift_shm_manifest_hold(&m.locator, 12) && sift_shm_manifest_hold(&m.locator, 12), "both commits of version 12 hold the slot");
+	SIFT_CHECKF(!sift_shm_manifest_hold(&m.locator, 11), "a commit of an older version does not hold a slot held at a newer one");
+	sift_shm_manifest_unhold(&m.locator, 12);
+	SIFT_CHECKF(!sift_shm_manifest_publish(&m, NULL) && !sift_shm_manifest_peek(&m.locator, &out), "a failed commit undid the hold of the commit of version 12 still in flight");
+	sift_shm_manifest_hold_end(&m.locator);
+	SIFT_CHECKF(!sift_shm_manifest_publish(&m, NULL), "a commit that found Block 0 moved undid the hold of version 12");
+	SIFT_CHECK(sift_shm_manifest_publish(&winner, NULL));
+	SIFT_CHECKF(sift_shm_manifest_peek(&m.locator, &out) && out.manifest_version == 12, "the commit of version 12 publishes over its hold");
+	SIFT_CHECKF(sift_shm_manifest_hold(&m.locator, 13), "a commit of version 13 holds the slot");
+	sift_shm_manifest_unhold(&m.locator, 13);
+	winner.manifest_version = 12;
+	SIFT_CHECKF(sift_shm_manifest_publish(&winner, NULL) && sift_shm_manifest_peek(&m.locator, &out) && out.manifest_version == 12,
+				"the last failed hold lets a reader publish the version on disk");
+	sift_shm_manifest_invalidate(&m.locator, false);
+}
+
 /* The writer of version 3, which holds only the build_lock of the slot, commits while the writer of version 2 has chosen the slot under claim_lock and not written it yet */
 static SiftShmIndexMeta newer;
 static dsa_pointer newer_dp;
@@ -911,6 +939,7 @@ main(void)
 	test_last_decref_reads_no_freed_snap();
 	test_invalidate_db();
 	test_peek_miss_preserves_out();
+	test_concurrent_holds_survive_unhold();
 	test_claimed_writer_rechecks();
 	test_meta_keeps_snapshot();
 	test_oom_build_released();

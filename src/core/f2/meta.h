@@ -104,6 +104,8 @@ extern bool sift_page_sum_ok(const Page page);
 /* The block of a relation read or overwritten for a record of generic WAL: an exclusively locked buffer; sift_blk_new extends the relation to the block when it is past its end and zeroes it */
 extern Buffer sift_blk_read(Relation rel, BlockNumber blk, int lockmode);
 extern Buffer sift_blk_new(Relation rel, BlockNumber blk);
+/* The relation reaches the highest of the blocks (extended with zeroed pages where it ends before): a later sift_blk_new of them, under a lock that excludes extension, only reads */
+extern void sift_blk_cover(Relation rel, const BlockNumber *blks, int n);
 
 /*
  * The one open of an index: checks the page is block 0 of format 2 and returns its metapage (in the page). The order is fixed: magic, then the major
