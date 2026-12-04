@@ -4,6 +4,7 @@
 #include "postgres.h"
 
 #include "fmgr.h"
+#include "miscadmin.h"
 #include "mb/pg_wchar.h"
 #include "port/pg_bitutils.h"
 #include "regex/regex.h"
@@ -139,25 +140,55 @@ before_fail(uint64 *out, const uint64 *m, const Fail *f, int nw)
 	if (f->row == INT32_MAX)
 		return m;
 	for (int w = 0; w < nw; w++)
-		out[w] = m[w] & (f->row >= 64 * (w + 1) ? ~UINT64CONST(0) : f->row <= 64 * w ? 0 : (UINT64CONST(1) << (f->row - 64 * w)) - 1);
+		out[w] = m[w] & fail_live(f, w);
 	return out;
 }
 
+/* The rows of register d an operation skipped for an earlier row that failed (before_fail) hold no value: the operations after it read them as NULL; buf is the validity of the register */
 void
-vx_ext_num_arith(MemoryContext bcx, SiftVec *d, const SiftVec *a, const SiftVec *b, SiftVecOpCode code, const uint64 *chk, uint16 n, const Fail *f)
+vx_ext_drop_dead(SiftVec *d, uint64 *buf, const Fail *f, uint16 n)
+{
+	const int	nw = AK_NW(n);
+	const uint64 tail = AK_TAIL(n);
+
+	if (f->row == INT32_MAX)
+		return;
+	for (int w = 0; w < nw; w++)
+		buf[w] = ext_vword(d, w, nw, tail) & fail_live(f, w);
+	d->valid = buf;
+	d->all_valid = false;
+}
+
+/* In the PG_CATCH of an operation that calls functions of PostgreSQL: a data exception is the error of row f->at, raised at the end of the batch unless an earlier row fails first, as
+ * PostgreSQL evaluates the rows in order; errfinish() zeroed the interrupt holdoffs, given back here (holdoff, cancel_holdoff). Any other error is raised at once. */
+static void
+host_fail(MemoryContext bcx, MemoryContext cx, uint32 holdoff, uint32 cancel_holdoff, Fail *f)
+{
+	if (ERRCODE_TO_CATEGORY(geterrcode()) != ERRCODE_DATA_EXCEPTION)
+		PG_RE_THROW();
+	InterruptHoldoffCount = holdoff;
+	QueryCancelHoldoffCount = cancel_holdoff;
+	MemoryContextSwitchTo(bcx);
+	f->host = CopyErrorData();
+	MemoryContextSwitchTo(cx);
+	FlushErrorState();
+	Assert(f->at < f->row);
+	f->row = f->at;
+	f->kind = E_HOST;
+}
+
+static void
+num_arith_rows(SiftVec *d, const SiftVec *a, const SiftVec *b, SiftVecOpCode code, const uint64 *chk, uint16 n, Fail *f)
 {
 	const Datum *x = a->data;
 	const Datum *y = b->data;
 	Datum	   *o = d->data;
 	const int	nw = AK_NW(n);
-	uint64		live[SIFT_VEC_WORDS];
-	MemoryContext old = MemoryContextSwitchTo(bcx);
 
-	chk = before_fail(live, chk, f, nw);
 	for (int w = 0; w < nw; w++)
 		for (uint64 m = chk[w]; m != 0; m &= m - 1)
 		{
-			const int	row = 64 * w + pg_rightmost_one_pos64(m);
+			const int	row = f->at = 64 * w + pg_rightmost_one_pos64(m);
 
 			switch (code)
 			{
@@ -178,7 +209,28 @@ vx_ext_num_arith(MemoryContext bcx, SiftVec *d, const SiftVec *a, const SiftVec 
 					break;
 			}
 		}
-	MemoryContextSwitchTo(old);
+}
+
+void
+vx_ext_num_arith(MemoryContext bcx, SiftVec *d, uint64 *buf, const SiftVec *a, const SiftVec *b, SiftVecOpCode code, const uint64 *chk, uint16 n, Fail *f)
+{
+	uint64		live[SIFT_VEC_WORDS];
+	const uint32 holdoff = InterruptHoldoffCount,
+				cancel_holdoff = QueryCancelHoldoffCount;
+	MemoryContext cx = MemoryContextSwitchTo(bcx);
+
+	chk = before_fail(live, chk, f, AK_NW(n));
+	PG_TRY();
+	{
+		num_arith_rows(d, a, b, code, chk, n, f);
+	}
+	PG_CATCH();
+	{
+		host_fail(bcx, cx, holdoff, cancel_holdoff, f);
+	}
+	PG_END_TRY();
+	MemoryContextSwitchTo(cx);
+	vx_ext_drop_dead(d, buf, f, n);
 }
 
 void
@@ -277,33 +329,31 @@ ext_own_reg(SiftVec *regs, bool *own, uint64 (*valid)[SIFT_VEC_WORDS], uint8 *bu
 	return d;
 }
 
-void
-vx_ext_op_run(MemoryContext bcx, SiftVec *regs, bool *own, uint64 (*valid)[SIFT_VEC_WORDS], uint8 *bufs, size_t reg_bytes, const SiftVecOp *op, const uint64 *act, uint16 n, uint64 *m_v, uint64 *m_k, Fail *f)
+static void
+ext_op(MemoryContext bcx, SiftVec *regs, bool *own, uint64 (*valid)[SIFT_VEC_WORDS], uint8 *bufs, size_t reg_bytes, const SiftVecOp *op, const uint64 *act, uint16 n, uint64 *m_v, uint64 *m_k, Fail *f)
 {
 	const SiftVec a = regs[op->a];
 	const int	nw = AK_NW(n);
 	const uint64 tail = AK_TAIL(n);
 	uint64		chk[SIFT_VEC_WORDS];
-	uint64		live[SIFT_VEC_WORDS];
 
-	act = before_fail(live, act, f, nw);
 	if (op->op == VOP_STR_MATCH)
 	{
-		vx_ext_str_match(bcx, &a, op->ext, op->flags, act, n, m_v, m_k);
+		vx_ext_str_match(bcx, &a, op->ext, op->flags, act, n, m_v, m_k, f);
 		return;
 	}
 	if (op->op == VOP_STR_CONCAT)
 	{
 		const SiftVec b = regs[op->b];
 
-		vx_ext_str_concat(bcx, ext_own_reg(regs, own, valid, bufs, reg_bytes, op->dst, n), &a, &b, (op->flags & VOP_FLAG_STRICT) != 0, act, n);
+		vx_ext_str_concat(bcx, ext_own_reg(regs, own, valid, bufs, reg_bytes, op->dst, n), &a, &b, (op->flags & VOP_FLAG_STRICT) != 0, act, n, f);
 		return;
 	}
 	if (op->op == VOP_JSONB_TEXT)
 	{
 		const SiftVec b = regs[op->b];
 
-		vx_ext_jsonb_text(bcx, ext_own_reg(regs, own, valid, bufs, reg_bytes, op->dst, n), &a, &b, act, n);
+		vx_ext_jsonb_text(bcx, ext_own_reg(regs, own, valid, bufs, reg_bytes, op->dst, n), &a, &b, act, n, f);
 		return;
 	}
 	{
@@ -322,7 +372,7 @@ vx_ext_op_run(MemoryContext bcx, SiftVec *regs, bool *own, uint64 (*valid)[SIFT_
 					d->valid[w] = vw;
 				chk[w] = act[w] & vw;
 			}
-			vx_ext_str_unary(bcx, d, &a, op->aux != 0, op->collid, chk, n);
+			vx_ext_str_unary(bcx, d, &a, op->aux != 0, op->collid, chk, n, f);
 		}
 		else
 		{
@@ -343,6 +393,28 @@ vx_ext_op_run(MemoryContext bcx, SiftVec *regs, bool *own, uint64 (*valid)[SIFT_
 			vx_ext_str_substr(d, &a, &st, &ln, op->aux != 0, chk, n, f);
 		}
 	}
+}
+
+void
+vx_ext_op_run(MemoryContext bcx, SiftVec *regs, bool *own, uint64 (*valid)[SIFT_VEC_WORDS], uint8 *bufs, size_t reg_bytes, const SiftVecOp *op, const uint64 *act, uint16 n, uint64 *m_v, uint64 *m_k, Fail *f)
+{
+	uint64		live[SIFT_VEC_WORDS];
+	const uint32 holdoff = InterruptHoldoffCount,
+				cancel_holdoff = QueryCancelHoldoffCount;
+	MemoryContext cx = CurrentMemoryContext;
+
+	act = before_fail(live, act, f, AK_NW(n));
+	PG_TRY();
+	{
+		ext_op(bcx, regs, own, valid, bufs, reg_bytes, op, act, n, m_v, m_k, f);
+	}
+	PG_CATCH();
+	{
+		host_fail(bcx, cx, holdoff, cancel_holdoff, f);
+	}
+	PG_END_TRY();
+	if (op->op != VOP_STR_MATCH)
+		vx_ext_drop_dead(&regs[op->dst], valid[op->dst], f, n);
 }
 
 Datum
@@ -434,7 +506,7 @@ vx_ext_cmp_str(const SiftVec *a, const SiftVec *b, const SiftStrView *bc, bool b
 }
 
 void
-vx_ext_str_unary(MemoryContext bcx, SiftVec *d, const SiftVec *a, bool upper, Oid collid, const uint64 *chk, uint16 n)
+vx_ext_str_unary(MemoryContext bcx, SiftVec *d, const SiftVec *a, bool upper, Oid collid, const uint64 *chk, uint16 n, Fail *f)
 {
 	const SiftStrView *in = a->data;
 	SiftStrView *out = d->data;
@@ -446,7 +518,7 @@ vx_ext_str_unary(MemoryContext bcx, SiftVec *d, const SiftVec *a, bool upper, Oi
 	for (int w = 0; w < nw; w++)
 		for (uint64 m = chk[w]; m != 0; m &= m - 1)
 		{
-			const int	row = 64 * w + pg_rightmost_one_pos64(m);
+			const int	row = f->at = 64 * w + pg_rightmost_one_pos64(m);
 			const char *s = sift_vstr_bytes(&in[row]);
 			const uint32 len = in[row].len;
 
@@ -493,7 +565,7 @@ vx_ext_str_substr(SiftVec *d, const SiftVec *a, const SiftVec *start, const Sift
 	for (int w = 0; w < nw; w++)
 		for (uint64 m = chk[w]; m != 0; m &= m - 1)
 		{
-			const int	row = 64 * w + pg_rightmost_one_pos64(m);
+			const int	row = f->at = 64 * w + pg_rightmost_one_pos64(m);
 			const char *s = sift_vstr_bytes(&in[row]);
 			const uint32 slen = in[row].len;
 			int64		S = st[row];
@@ -570,7 +642,7 @@ vx_ext_str_substr(SiftVec *d, const SiftVec *a, const SiftVec *start, const Sift
 }
 
 void
-vx_ext_str_concat(MemoryContext bcx, SiftVec *d, const SiftVec *a, const SiftVec *b, bool strict, const uint64 *act, uint16 n)
+vx_ext_str_concat(MemoryContext bcx, SiftVec *d, const SiftVec *a, const SiftVec *b, bool strict, const uint64 *act, uint16 n, Fail *f)
 {
 	const SiftStrView *av = a->data;
 	const SiftStrView *bv = b->data;
@@ -602,7 +674,7 @@ vx_ext_str_concat(MemoryContext bcx, SiftVec *d, const SiftVec *a, const SiftVec
 		for (; rows != 0; rows &= rows - 1)
 		{
 			const int	bit = pg_rightmost_one_pos64(rows);
-			const int	row = 64 * w + bit;
+			const int	row = f->at = 64 * w + bit;
 			const bool	ha = strict || ((va >> bit) & 1) != 0;
 			const bool	hb = strict || ((vb >> bit) & 1) != 0;
 			const char *as = ha ? sift_vstr_bytes(&av[row]) : "";
@@ -632,7 +704,7 @@ vx_ext_str_concat(MemoryContext bcx, SiftVec *d, const SiftVec *a, const SiftVec
 }
 
 void
-vx_ext_jsonb_text(MemoryContext bcx, SiftVec *d, const SiftVec *doc, const SiftVec *key, const uint64 *act, uint16 n)
+vx_ext_jsonb_text(MemoryContext bcx, SiftVec *d, const SiftVec *doc, const SiftVec *key, const uint64 *act, uint16 n, Fail *f)
 {
 	const Datum *docs = doc->data;
 	const SiftStrView *keys = key->data;
@@ -646,13 +718,13 @@ vx_ext_jsonb_text(MemoryContext bcx, SiftVec *d, const SiftVec *doc, const SiftV
 	d->all_valid = false;
 	for (int w = 0; w < nw; w++)
 	{
-		uint64		vbits = 0;
 		uint64		rows = act[w] & ext_vword(doc, w, nw, tail) & ext_vword(key, w, nw, tail);
 
+		d->valid[w] = 0;
 		for (; rows != 0; rows &= rows - 1)
 		{
 			const int	bit = pg_rightmost_one_pos64(rows);
-			const int	row = 64 * w + bit;
+			const int	row = f->at = 64 * w + bit;
 			const char *ks = sift_vstr_bytes(&keys[row]);
 			const uint32 kl = keys[row].len;
 			char		kbuf[128];
@@ -681,10 +753,9 @@ vx_ext_jsonb_text(MemoryContext bcx, SiftVec *d, const SiftVec *doc, const SiftV
 				text	   *t = DatumGetTextPP(res);
 
 				out[row] = sift_vstr_make(VARDATA_ANY(t), VARSIZE_ANY_EXHDR(t));
-				vbits |= UINT64CONST(1) << bit;
+				d->valid[w] |= UINT64CONST(1) << bit;
 			}
 		}
-		d->valid[w] = vbits;
 	}
 	MemoryContextSwitchTo(old);
 }
@@ -785,7 +856,7 @@ like_match_row(const SiftVexprPat *pat, const char *s, uint32 len)
 }
 
 void
-vx_ext_str_match(MemoryContext bcx, const SiftVec *a, const SiftVexprPat *pat, uint16 flags, const uint64 *act, uint16 n, uint64 *true_out, uint64 *known_out)
+vx_ext_str_match(MemoryContext bcx, const SiftVec *a, const SiftVexprPat *pat, uint16 flags, const uint64 *act, uint16 n, uint64 *true_out, uint64 *known_out, Fail *f)
 {
 	const SiftStrView *av = a->data;
 	const int	nw = AK_NW(n);
@@ -798,13 +869,13 @@ vx_ext_str_match(MemoryContext bcx, const SiftVec *a, const SiftVexprPat *pat, u
 	{
 		const uint64 valid = ext_vword(a, w, nw, tail);
 		uint64		rows = act[w] & valid;
-		uint64		res = 0;
 
 		known_out[w] = valid;
+		true_out[w] = 0;
 		for (; rows != 0; rows &= rows - 1)
 		{
 			const int	bit = pg_rightmost_one_pos64(rows);
-			const int	row = 64 * w + bit;
+			const int	row = f->at = 64 * w + bit;
 			const char *s = sift_vstr_bytes(&av[row]);
 			const uint32 slen = av[row].len;
 			bool		hit;
@@ -835,11 +906,8 @@ vx_ext_str_match(MemoryContext bcx, const SiftVec *a, const SiftVexprPat *pat, u
 			}
 			else
 				hit = like_match_row(pat, s, slen);
-			if (neg)
-				hit = !hit;
-			res |= (uint64) hit << bit;
+			true_out[w] |= (uint64) (hit != neg) << bit;
 		}
-		true_out[w] = res;
 	}
 	MemoryContextSwitchTo(old);
 }

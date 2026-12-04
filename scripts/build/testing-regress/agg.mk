@@ -17,6 +17,7 @@ TESTING_REGRESS += agg/datum_decode_types
 TESTING_REGRESS += agg/datum_expr
 TESTING_REGRESS += agg/dict/blocks_lazy
 TESTING_REGRESS += agg/dim_unnest_aggs
+TESTING_REGRESS += agg/distinct/nan
 TESTING_REGRESS += agg/distinct/narrow
 TESTING_REGRESS += agg/distinct/tiered_and_fused
 TESTING_REGRESS += agg/eligibility_survey
