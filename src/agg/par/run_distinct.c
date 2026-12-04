@@ -133,7 +133,7 @@ distinct_sizes(const ParShape *sh, uint32 groups_est, uint64 rows, int nthreads,
 	const uint32 kw = sh->ds.kw + (sh->ds.kw > 0 && sh->ds.kw < SIFT_PAR_GROUP_MAX_KEYS);
 	const uint32 pay = 2 + sh->ds.nsum + 3 * sh->ds.nmm;
 	const uint64 key_bytes = (uint64) (5 * (SIFT_KEY_HEAD + kw + pay) + 8 + pay) * sizeof(uint64) + (sh->ds.kstr ? 64 : 0);
-	const uint64 each = (uint64) work_mem * 1024 * 3 / 4 / nthreads;
+	const uint64 each = sift_par_thread_hash_bytes(nthreads);
 	const uint64 base = STATE_MIN + (direct ? Min((uint64) DIRECT_MAX * pay * sizeof(uint64), each / 8) : 0) +
 		3 * (grouped ? sizeof(uint64) * 2 : sizeof(uint64)) * per_hi + key_bytes * keys + 256 * texts;
 

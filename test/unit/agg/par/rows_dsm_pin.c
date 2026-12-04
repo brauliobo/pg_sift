@@ -13,6 +13,13 @@
 #include "test/common/pgshim.h"
 
 int			work_mem = 65536;
+double		hash_mem_multiplier = 1.0;
+
+size_t
+get_hash_memory_limit(void)
+{
+	return (size_t) ((double) work_mem * hash_mem_multiplier * 1024.0);
+}
 
 /* ---- stubs for run_rows.c / dsm.c / pinrun.c ---- */
 

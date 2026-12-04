@@ -97,11 +97,41 @@ col_ns(const SiftAggSpec *spec, const SiftAggCol *c, double text_ns, double numb
 	return (c->derive > 0 ? PAR_DERIVE_NS : 0.0) + (c->attno > 0 && sift_agg_class(type) == SAGG_C_TEXT ? text_ns : number_ns);
 }
 
+/* The attribute of the table that attribute attno of the index is: 0 for an expression, a virtual attribute of the scan (a leaf of a document), or an index dropped concurrently */
+static AttrNumber
+index_heap_attno(Oid indexoid, int attno)
+{
+	HeapTuple	tup = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(indexoid));
+	Form_pg_index ix;
+	AttrNumber	att;
+
+	if (!HeapTupleIsValid(tup))
+		return 0;
+	ix = (Form_pg_index) GETSTRUCT(tup);
+	att = attno >= 1 && attno <= ix->indnatts ? ix->indkey.values[attno - 1] : 0;
+	ReleaseSysCache(tup);
+	return att;
+}
+
+/* The attribute of the table that column attno of the input of the spec is: of the index, or of the table itself */
+static AttrNumber
+spec_heap_attno(const SiftAggSpec *spec, int attno)
+{
+	return attno <= 0 ? 0 : spec->is_table ? attno : index_heap_attno(spec->relid, attno);
+}
+
+/* The attribute of the table a Var of the quals reads: a scan key reads a column of the index (INDEX_VAR), a batch qual one of the table */
+static AttrNumber
+qual_heap_attno(const SiftAggSpec *spec, const Var *v)
+{
+	return v->varno == INDEX_VAR ? spec_heap_attno(spec, v->varattno) : v->varattno;
+}
+
 static bool
-is_key_column(const SiftAggSpec *spec, int attno)
+is_key_column(const SiftAggSpec *spec, AttrNumber heap_attno)
 {
 	for (int i = 0; i < spec->nkeys; i++)
-		if (spec->key[i].attno == attno && spec->key[i].derive == 0)
+		if (heap_attno > 0 && spec->key[i].derive == 0 && spec_heap_attno(spec, spec->key[i].attno) == heap_attno)
 			return true;
 	return false;
 }
@@ -121,11 +151,15 @@ text_qual_ns(const SiftAggSpec *spec, double groups)
 	double		ns = 0;
 
 	foreach_ptr(Var, v, pull_var_clause((Node *) quals_of(spec), 0))
-		if (sift_agg_class(v->vartype) == SAGG_C_TEXT && !bms_is_member(v->varattno, cols))
+	{
+		const AttrNumber att = qual_heap_attno(spec, v);
+
+		if (sift_agg_class(v->vartype) == SAGG_C_TEXT && !bms_is_member(att, cols))
 		{
-			cols = bms_add_member(cols, v->varattno);
-			ns += groups <= SIFT_DICT_MAX_VALUES && is_key_column(spec, v->varattno) ? PAR_DICT_QUAL_NS : PAR_TEXT_QUAL_NS;
+			cols = att > 0 ? bms_add_member(cols, att) : cols;
+			ns += groups <= SIFT_DICT_MAX_VALUES && is_key_column(spec, att) ? PAR_DICT_QUAL_NS : PAR_TEXT_QUAL_NS;
 		}
+	}
 	return ns;
 }
 
@@ -140,8 +174,8 @@ spec_index(const RelOptInfo *rel, const SiftAggSpec *spec)
 	return NULL;
 }
 
-/* the rows of the granules the scan reads: those the zone maps of an index leave to the quals (agg/cost/card.h), the share the quals leave of a table or of partitions, all of them for a
- * qual on a text column that is not a key (a LIKE keeps every granule of the zone maps and decodes it); per_granule: the rows of one of them */
+/* the rows of the granules the scan reads: those the zone maps of an index leave to the quals (agg/cost/card.h), the share the quals leave of a table or of partitions; a qual on a text column
+ * that is not a key prunes no granule (no zone answers a LIKE) but leaves the pruning of the other quals, and its decode is priced by text_qual_ns; per_granule: the rows of one of them */
 static double
 read_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups, double *per_granule)
 {
@@ -149,9 +183,6 @@ read_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double gr
 	const SiftAggAggPrice price = ix != NULL ? sift_agg_agg_price(root, rel, ix, spec, groups) : (SiftAggAggPrice) {.granule_rows = GRANULE_ROWS};
 
 	*per_granule = price.granule_rows;
-	foreach_ptr(Var, v, pull_var_clause((Node *) quals_of(spec), 0))
-		if (sift_agg_class(v->vartype) == SAGG_C_TEXT && !is_key_column(spec, v->varattno))
-			return rel->tuples;
 	if (spec->is_table)
 	{
 		const double prune = sift_agg_table_prune(root, rel->relid, rel->baserestrictinfo, sift_agg_table_lead(spec->relid));
@@ -189,27 +220,11 @@ granule_worker_budget(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spe
 	return ceil(rows / Max(per_granule, 1.0)) / SIFT_PAR_MIN_GRANULES_PER_W - parallel_leader_participation;
 }
 
-/* The attribute of the table that attribute attno of the index is: 0 for an expression, a virtual attribute of the scan (a leaf of a document), or an index dropped concurrently */
-static AttrNumber
-index_heap_attno(Oid indexoid, int attno)
-{
-	HeapTuple	tup = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(indexoid));
-	Form_pg_index ix;
-	AttrNumber	att;
-
-	if (!HeapTupleIsValid(tup))
-		return 0;
-	ix = (Form_pg_index) GETSTRUCT(tup);
-	att = attno >= 1 && attno <= ix->indnatts ? ix->indkey.values[attno - 1] : 0;
-	ReleaseSysCache(tup);
-	return att;
-}
-
 /* The distinct values of a key column in the statistics of the table: 0 when it has none */
 static double
 key_distinct(const PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec, const SiftAggCol *c)
 {
-	const AttrNumber attno = c->attno <= 0 ? 0 : spec->is_table ? c->attno : index_heap_attno(spec->relid, c->attno);
+	const AttrNumber attno = spec_heap_attno(spec, c->attno);
 	HeapTuple	tup;
 	double		nd;
 
@@ -324,7 +339,7 @@ threads_take(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double
 void
 sift_agg_threads_price(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups, Path *path)
 {
-	const double scan = scan_ms(spec, rel->tuples, rel->rows, groups);
+	const double scan = scan_ms(spec, sift_agg_granule_rows(root, rel, spec, groups), rel->rows, groups);
 	const double serial = scan + (groups >= PAR_COLD_GROUPS ? rel->rows * cold_ns(root, rel, spec) / 1e6 : 0.0);
 	double		share;
 
@@ -470,7 +485,7 @@ lookup_serial_why(PlannerInfo *root, const SiftAggSpec *spec, List *child_paths,
 {
 	const SiftAggExt *x = spec->ext;
 
-	if (child_paths == NIL)
+	if (x->ndims > 0 && child_paths == NIL)
 		return "the plan of a lookup table is not parallel safe";
 	if (!is_parallel_safe(root, (Node *) x->kexpr) || !is_parallel_safe(root, (Node *) x->jexpr) || !is_parallel_safe(root, (Node *) x->resid))
 		return "an expression of its joins is not parallel safe";
@@ -583,11 +598,11 @@ plan_serial_why(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spe
 	if (spec->proj != NULL)
 		return "a materialized projection answers it in one process";
 	*child_paths = parallel_safe_children(root, *child_paths);
-	if (spec->ext != NULL && (spec->ext->unnest ? spec->is_table || spec->nparts > 0 : spec->ext->ndims == 0 || spec->ext->series.lo > 0))
+	if (spec->ext != NULL && (spec->ext->unnest ? spec->is_table || spec->nparts > 0 : !sift_agg_ext_piped(spec->ext)))
 		return "the rows it unnests are made by the process that runs the scan";
 	if (spec->ext != NULL && spec->ext->unnest && !unnest_dims_par(spec->ext))
 		return "a lookup join of the rows it unnests keeps its unmatched rows, reads its first row or has a condition on its pairs";
-	if (spec->ext != NULL && spec->ext->ndims > 0 && (why = lookup_serial_why(root, spec, *child_paths, passes)) != NULL)
+	if (sift_agg_ext_piped(spec->ext) && (why = lookup_serial_why(root, spec, *child_paths, passes)) != NULL)
 		return why;
 	if (!sources_par(spec))
 		return "a format it reads has no parallel scan";

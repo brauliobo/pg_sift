@@ -122,6 +122,7 @@ TESTING_REGRESS += agg/par/jsonb_unnest
 TESTING_REGRESS += agg/par/lookup
 TESTING_REGRESS += agg/par/partitions
 TESTING_REGRESS += agg/par/pct_cont
+TESTING_REGRESS += agg/par/pruned_gates
 TESTING_REGRESS += agg/par/rows_dsm_radix_regress
 TESTING_REGRESS += agg/par/sip_sbbf_variant_exc
 TESTING_REGRESS += agg/par/tseries_unnest

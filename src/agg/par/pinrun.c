@@ -22,11 +22,11 @@
 #define SINK_MIN_BYTES	(1u << 20)
 #define TSERIES_SCRATCH_BYTES	(2u << 20)
 
-/* Largest thread count in [2, max_threads] whose fixed + minimum arenas fit 3/4 of work_mem, or 0 when even 2 do not. */
+/* Largest thread count in [2, max_threads] whose fixed + minimum arenas fit the budget of the threads (sift_par_thread_hash_bytes), or 0 when even 2 do not. */
 static int
 pin_fit_threads(size_t scratch_bytes, int max_threads)
 {
-	const uint64 budget = (uint64) work_mem * 1024 * 3 / 4;
+	const uint64 budget = sift_par_thread_hash_bytes(1);
 	const uint64 min_per_thread = (uint64) scratch_bytes + WORK_BYTES + STATE_MIN + SINK_MIN_BYTES;
 
 	if (max_threads < 2)
@@ -174,7 +174,7 @@ replay_from(SiftAggPinRun *r, uint32 first)
 }
 
 /*
- * The bytes of the state arena and of the stream of each of nthreads threads: what the rows of the window can fill at most, within the share of work_mem that is left after the decode and phase 2
+ * The bytes of the state arena and of the stream of each of nthreads threads: what the rows of the window can fill at most, within the share of the hash aggregate memory that is left after the decode and phase 2
  * arenas (the planner's number of groups is no bound of either: a window of rows holds at most that many groups, and a state arena that fills hands what it folded to the scan)
  */
 static bool
@@ -185,7 +185,7 @@ arenas_fit(const SiftAggPinRun *r, int nthreads, size_t *state, size_t *sink)
 	const uint32 words = gs->nk + gs->nsum;
 	const uint64 rec = gs->strs ? 64 : 8 * (words <= 1 ? 1 : pg_nextpower2_32(words));
 	const uint64 out_rec = sift_agg_gsink_record_bytes(gs);
-	const uint64 per_thread = (uint64) work_mem * 1024 * 3 / 4 / nthreads;
+	const uint64 per_thread = sift_par_thread_hash_bytes(nthreads);
 	const uint64 fixed = r->d.scratch_bytes + WORK_BYTES;
 	uint64		share;
 
@@ -259,7 +259,7 @@ sift_agg_pinrun_end(SiftAggPinRun *r)
 			elog(DEBUG1, "sift agg %s: no granule handed over (%u refused)", r->d.name, sift_pin_win_refused(r->win));
 		else if (nthreads < 2 || !arenas_fit(r, nthreads, &state, &sink))
 		{
-			elog(DEBUG1, "sift agg %s: %u granules replayed by the scan (the arenas do not fit work_mem: %d threads, %zu state, %zu sink, scratch %zu)", r->d.name, items, max_threads, state, sink, r->d.scratch_bytes);
+			elog(DEBUG1, "sift agg %s: %u granules replayed by the scan (the arenas do not fit the hash aggregate memory: %d threads, %zu state, %zu sink, scratch %zu)", r->d.name, items, max_threads, state, sink, r->d.scratch_bytes);
 			replay_from(r, 0);
 		}
 		else
