@@ -442,7 +442,8 @@ shrink_tail(Relation rel, FullTransactionId horizon, int64 hot_cut)
 
 /*
  * What the transaction asks of the queue is asked when it has committed: a worker that starts at once finds the rows its statement deleted or wrote still in doubt, and its step does nothing but
- * come back later. What the transaction that aborts asked is not asked.
+ * come back later. What the transaction that aborts asked is not asked. A prepared transaction asks at PREPARE: nothing of it is left in the backend for COMMIT PREPARED to ask, and the step
+ * that finds its rows still in doubt comes back for them.
  */
 static List *asked;
 static HTAB *asked_set;
@@ -460,7 +461,7 @@ ask_queue(XactEvent event, void *arg pg_attribute_unused())
 {
 	if (asked == NIL || (event != XACT_EVENT_COMMIT && event != XACT_EVENT_ABORT && event != XACT_EVENT_PREPARE))
 		return;
-	if (event == XACT_EVENT_COMMIT)
+	if (event != XACT_EVENT_ABORT)
 		foreach_ptr(SiftMaintReq, req, asked)
 		{
 			SiftMaintEnq res = sift_maint_enqueue_here(req);
@@ -886,7 +887,7 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 			shrink = sift_fsm_tail_shrink(rel, false);
 		}
 		MemoryContextDelete(cx);
-		if (rel->rd_index->indisvalid && pgWalUsage.wal_bytes != wal_base)
+		if (rel->rd_index->indisvalid && (pgWalUsage.wal_bytes != wal_base || stats->tuples_removed > 0))
 			sift_col_meta_note_ok(rel, SIFT_JOB_VACUUM, start, false);
 		(void) sift_col_open_meta(rel, &meta);
 		stats->num_pages = RelationGetNumberOfBlocks(rel);

@@ -23,6 +23,7 @@
 #include "catalog/pg_am_d.h"
 #include "catalog/pg_depend.h"
 #include "catalog/pg_index.h"
+#include "common/int.h"
 #include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "optimizer/optimizer.h"
@@ -39,6 +40,7 @@
 #include "col/am.h"
 #include "col/scope/scope.h"
 #include "col/keystore/keystore.h"
+#include "col/track_hear.h"
 #include "core/meta_peek.h"
 #include "core/ring.h"
 #include "core/restrict.h"
@@ -611,28 +613,48 @@ choose_btree(Oid owner, const SiftScopeSpec *s, int i, Relation rel, AttrNumber 
 	return btree;
 }
 
-/* The journal index of the pairs relation (of a scope of one path), which must hear of every pair: the one the relation has, else the one CREATE INDEX makes (sift_scope_journal_make) */
-static Oid
-require_journal(const SiftScopeSpec *s, Relation rel, AttrNumber member, AttrNumber key, Oid btree, SiftJournalMake make)
+/* A journal a scope needs and its relation does not have: made once every scope is resolved, in the order of the relations (JournalNeed) */
+typedef struct JournalNeed
 {
-	Oid			journal = sift_scope_journal_index(rel, member, key, btree);
+	const SiftScopeSpec *s;
+	Relation	rel;
+	int			hop;
+	AttrNumber	member;
+	AttrNumber	key;
+	Oid			btree;
+} JournalNeed;
 
-	return OidIsValid(journal) || make == SIFT_JOURNAL_DEFER ? journal : sift_scope_journal_make(s, rel, 0, member, key, btree, make);
+/* The journal of the relation of hop h (0: the pairs of a scope of one path), which must hear of every pair: the one it has (added to keep), else a need */
+static void
+require_journal(const SiftScopeSpec *s, Relation rel, int h, const AttrNumber *att, Oid btree, List **keep, List **needs)
+{
+	Oid			journal = s->joined ? sift_scope_hop_journal(rel, h, att[0], att[1], btree) : sift_scope_journal_index(rel, att[0], att[1], btree);
+	JournalNeed *n;
+
+	if (OidIsValid(journal))
+	{
+		*keep = list_append_unique_oid(*keep, journal);
+		return;
+	}
+	n = palloc(sizeof(JournalNeed));
+	*n = (JournalNeed) {s, rel, h, att[h == 2 ? 1 : 0], att[h == 2 ? 0 : 1], btree};
+	*needs = lappend(*needs, n);
 }
 
-/* The journal indexes of the three relations of a scope of two paths (added to keep), which must hear of every pair: the ones the relations have, else the ones CREATE INDEX makes */
-static void
-require_journals(const SiftScopeSpec *s, Relation *rel, const AttrNumber (*att)[2], const Oid *btree, SiftJournalMake make, List **keep)
+static int
+need_cmp(const ListCell *a, const ListCell *b)
 {
-	for (int h = 0; h < 3; h++)
-	{
-		Oid			journal = sift_scope_hop_journal(rel[h], h, att[h][0], att[h][1], btree[h]);
+	return pg_cmp_u32(RelationGetRelid(((const JournalNeed *) lfirst(a))->rel), RelationGetRelid(((const JournalNeed *) lfirst(b))->rel));
+}
 
-		if (!OidIsValid(journal) && make != SIFT_JOURNAL_DEFER)
-			journal = sift_scope_journal_make(s, rel[h], h, att[h][h == 2 ? 1 : 0], att[h][h == 2 ? 0 : 1], btree[h], make);
-		if (OidIsValid(journal))
-			*keep = list_append_unique_oid(*keep, journal);
-	}
+/* The journals the scopes need are made in the order of the OIDs of their relations, each of which sift_scope_journal_make locks ShareRowExclusive: two builds whose scopes name the same
+ * relations in other orders take them in one order, and do not deadlock */
+static void
+make_journals(List *needs, SiftJournalMake make, List **keep)
+{
+	list_sort(needs, need_cmp);
+	foreach_ptr(JournalNeed, n, needs)
+		*keep = list_append_unique_oid(*keep, sift_scope_journal_make(n->s, n->rel, n->hop, n->member, n->key, n->btree, make));
 }
 
 /*
@@ -671,7 +693,9 @@ sift_scope_resolve(Relation heap, Relation index, bool sticky, SiftJournalMake m
 	SiftScopeSpecs *specs = sift_scope_specs(index);
 	Oid			origin = specs != NULL ? sift_col_swap_origin(heap, index, false) : InvalidOid;
 	Oid			owner = OidIsValid(origin) ? origin : RelationGetRelid(index);
-	List	   *keep = NIL;
+	List	   *keep = NIL,
+			   *needs = NIL,
+			   *opened = NIL;
 
 	if (specs != NULL && (!sift_col_is_index(index) || heap->rd_rel->relam != HEAP_TABLE_AM_OID))
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("scope: the index must be a sift_col index on a heap table"),
@@ -685,8 +709,7 @@ sift_scope_resolve(Relation heap, Relation index, bool sticky, SiftJournalMake m
 		int			npath = s->joined ? 3 : 1;
 		Relation	rel[3];
 		AttrNumber	att[3][2];
-		Oid			btree[3],
-					journal;
+		Oid			btree[3];
 
 		sift_scope_relation(heap, index, s, &rel[0], &att[0][0], &att[0][1]);
 		for (int h = 1; h < npath; h++)
@@ -708,13 +731,16 @@ sift_scope_resolve(Relation heap, Relation index, bool sticky, SiftJournalMake m
 		if (sift_keymap_type(get_atttype(RelationGetRelid(rel[0]), att[0][1])))
 			(void) sift_keystore_ensure(rel[0], index, att[0][1]);
 		/* a scope needs its journal, a scope of two paths the three of its relations */
-		if (npath == 1 && OidIsValid(journal = require_journal(s, rel[0], att[0][0], att[0][1], btree[0], make)))
-			keep = list_append_unique_oid(keep, journal);
-		if (npath == 3)
-			require_journals(s, rel, att, btree, make, &keep);
 		for (int h = 0; h < npath; h++)
-			table_close(rel[h], NoLock);
+		{
+			require_journal(s, rel[h], h, att[h], btree[h], &keep, &needs);
+			opened = lappend(opened, rel[h]);
+		}
 	}
+	if (make != SIFT_JOURNAL_DEFER)
+		make_journals(needs, make, &keep);
+	foreach_ptr(RelationData, r, opened)
+		table_close(r, NoLock);
 	sync_edges(RelationGetRelid(index), keep);
 	list_free(keep);
 	if (specs != NULL && !sticky)
@@ -725,7 +751,7 @@ sift_scope_resolve(Relation heap, Relation index, bool sticky, SiftJournalMake m
 void
 sift_scope_alter(Relation index)
 {
-	Relation	heap = table_open(index->rd_index->indrelid, AccessShareLock);
+	Relation	heap = sift_col_open_heap_briefly(index, AccessShareLock, "resolve its scopes");
 
 	if (sift_meta_resolve_major(index) != SIFT_FORMAT2_MAJOR && sift_scope_stamp_key(index))
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("a sift_col index of format major 1 has no scope keyed by a date or a timestamp"),

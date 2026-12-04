@@ -319,10 +319,11 @@ sift_col_delta_scan_reset(SiftColDeltaScan *ds)
 		dlist_container(ScanPart, lru, it.cur)->valid = false;
 }
 
+/* The columns the reader decodes: the patches of the others are skipped, but for a serializable reader, whose rows a patch of any column by a writer it cannot see is a conflict out of */
 void
 sift_col_delta_scan_set_attnums(SiftColDeltaScan *ds, uint64 attnum_bloom)
 {
-	ds->attnum_bloom = attnum_bloom | sift_cd_att_bit(SIFT_CD_ATT_TID_REMAP);
+	ds->attnum_bloom = ds->vis->serializable ? 0 : attnum_bloom | sift_cd_att_bit(SIFT_CD_ATT_TID_REMAP);
 	while (!dlist_is_empty(&ds->lru))
 		scan_part_drop(ds, dlist_head_element(ScanPart, lru, &ds->lru));
 	if (ds->parts != NULL)

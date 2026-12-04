@@ -83,12 +83,13 @@ static dlist_head own_slots = DLIST_STATIC_INIT(own_slots);
 
 /* ---- which writers the cache can answer for ---- */
 
+/* A serializable reader learns of every writer of a patch it cannot see from the chain itself, which a settled map has folded away */
 static bool
 snapshot_supported(const SiftTblVis *vis)
 {
 	SnapshotType t = vis->snap->snapshot_type;
 
-	return t == SNAPSHOT_MVCC || t == SNAPSHOT_ANY || t == SNAPSHOT_DIRTY;
+	return !vis->serializable && (t == SNAPSHOT_MVCC || t == SNAPSHOT_ANY || t == SNAPSHOT_DIRTY);
 }
 
 typedef struct Settled
