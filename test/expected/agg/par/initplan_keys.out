@@ -27,7 +27,8 @@ INSERT INTO queries VALUES
 	('SELECT count(*), sum(counter_a) FROM facts WHERE id < (SELECT 50000)'),
 	('SELECT count(*), sum(counter_a) FROM facts WHERE id > (SELECT 50000)'),
 	('SELECT o.g, s.* FROM (VALUES (1), (2), (3)) o(g) LEFT JOIN (SELECT count(*), sum(counter_a) FROM facts WHERE id < (SELECT 50000) OFFSET 0) s ON o.g > 0'),
-	('SELECT o.g, (SELECT sum(counter_a) FROM facts WHERE id < (SELECT o.g * 30000)) FROM (VALUES (1), (2), (3)) o(g)');
+	('SELECT o.g, (SELECT sum(counter_a) FROM facts WHERE id < (SELECT o.g * 30000)) FROM (VALUES (1), (2), (3)) o(g)'),
+	('SELECT o.g, s.* FROM (VALUES (1), (2), (3)) o(g) LEFT JOIN (SELECT id, counter_a FROM facts WHERE id < (SELECT 50000) ORDER BY counter_a DESC, id LIMIT 3 OFFSET 0) s ON o.g > 0');
 SET sift.enable_agg = off;
 CREATE TEMP TABLE want AS SELECT q, answer(q) AS a FROM queries;
 RESET sift.enable_agg;
@@ -43,15 +44,61 @@ SET enable_bitmapscan = off;
 SET enable_material = off;
 SET enable_hashjoin = off;
 SET enable_mergejoin = off;
-SELECT plan(q) ~ 'Parallel Custom Scan \(Sift Aggregate\)' AS parallel, plan(q) ~ 'Gather \(actual rows=1(\.00)? loops=3\)' AS rescanned, answer(q) AS got, answer(q) = a AS same
+SELECT plan(q) ~ 'Parallel Custom Scan \(Sift (Aggregate|Ordered Scan)\)' AS parallel, plan(q) ~ 'Gather( Merge)? \(actual rows=[13](\.00)? loops=3\)' AS rescanned, answer(q) AS got,
+	answer(q) = a AS same
 FROM want ORDER BY q;
- parallel | rescanned |                           got                            | same 
-----------+-----------+----------------------------------------------------------+------
- t        | f         | (49999,24975000)                                         | t
- t        | f         | (56496,28095256)                                         | t
- f        | f         | (1,14985000);(2,29970000);(3,44955000)                   | t
- t        | t         | (1,49999,24975000);(2,49999,24975000);(3,49999,24975000) | t
-(4 rows)
+ parallel | rescanned |                                                        got                                                        | same 
+----------+-----------+-------------------------------------------------------------------------------------------------------------------+------
+ t        | f         | (49999,24975000)                                                                                                  | t
+ t        | f         | (56496,28095256)                                                                                                  | t
+ f        | t         | (1,14985000);(2,29970000);(3,44955000)                                                                            | t
+ t        | t         | (1,49999,24975000);(2,49999,24975000);(3,49999,24975000)                                                          | t
+ t        | t         | (1,1999,999);(1,2999,999);(1,999,999);(2,1999,999);(2,2999,999);(2,999,999);(3,1999,999);(3,2999,999);(3,999,999) | t
+(5 rows)
 
-DROP FUNCTION answer(text), plan(text);
-DROP TABLE facts;
+-- A value only the leader computes (a PARALLEL RESTRICTED function) in a FILTER, a scan key, an OR the scan tests, a key of a jsonb document or the array that prunes the partitions keeps
+-- the scan in the leader; the same query with a constant runs in the workers. Every answer is the heap's.
+CREATE FUNCTION leader_int(v int) RETURNS int LANGUAGE plpgsql STABLE PARALLEL RESTRICTED AS $$ BEGIN RETURN v; END $$;
+CREATE FUNCTION leader_ints(v int[]) RETURNS int[] LANGUAGE plpgsql STABLE PARALLEL RESTRICTED AS $$ BEGIN RETURN v; END $$;
+CREATE TABLE docs (id int NOT NULL, doc jsonb NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO docs SELECT i, jsonb_build_object('k', i % 7) FROM generate_series(1, 106496) i;
+CREATE INDEX docs_col ON docs USING sift_col (id, doc) WITH (paths = 'doc.k int4');
+CREATE TABLE parts (p int NOT NULL, id int NOT NULL, counter_a int NOT NULL) PARTITION BY LIST (p);
+CREATE TABLE parts_1 PARTITION OF parts FOR VALUES IN (1) WITH (autovacuum_enabled = false);
+CREATE TABLE parts_2 PARTITION OF parts FOR VALUES IN (2) WITH (autovacuum_enabled = false);
+CREATE TABLE parts_3 PARTITION OF parts FOR VALUES IN (3) WITH (autovacuum_enabled = false);
+INSERT INTO parts SELECT 1 + i % 3, i, i % 1000 FROM generate_series(1, 106496) i;
+CREATE INDEX parts_col ON parts USING sift_col (p, id, counter_a);
+VACUUM (FREEZE, ANALYZE) docs, parts;
+TRUNCATE queries;
+INSERT INTO queries VALUES
+	('SELECT count(*) FILTER (WHERE counter_a < leader_int(500)), sum(counter_a) FROM facts WHERE id < 50000'),
+	('SELECT count(*) FILTER (WHERE counter_a < 500), sum(counter_a) FROM facts WHERE id < 50000'),
+	('SELECT count(*), sum(counter_a) FROM facts WHERE id < leader_int(50000)'),
+	('SELECT count(*), sum(counter_a) FROM facts WHERE counter_a < leader_int(500) OR id < 10'),
+	('SELECT count(*), sum(counter_a) FROM facts WHERE counter_a < 500 OR id < 10'),
+	('SELECT count(*), sum(id) FROM docs WHERE (doc->>''k'')::int4 = leader_int(3)'),
+	('SELECT count(*), sum(id) FROM docs WHERE (doc->>''k'')::int4 = 3'),
+	('SELECT count(*), sum(counter_a) FROM parts WHERE p = ANY (leader_ints(ARRAY[1, 3]))'),
+	('SELECT count(*), sum(counter_a) FROM parts WHERE p = ANY (ARRAY[1, 3])');
+SET sift.enable_agg = off;
+DROP TABLE want;
+CREATE TEMP TABLE want AS SELECT q, answer(q) AS a FROM queries;
+RESET sift.enable_agg;
+SELECT q ~ 'leader_' AS leader, plan(q) ~ 'Custom Scan \(Sift Aggregate\)' AS sift, plan(q) ~ 'Parallel Custom Scan' AS parallel, answer(q) = a AS same
+FROM want ORDER BY q;
+ leader | sift | parallel | same 
+--------+------+----------+------
+ f      | t    | t        | t
+ t      | t    | f        | t
+ f      | t    | t        | t
+ t      | t    | f        | t
+ t      | t    | f        | t
+ f      | t    | t        | t
+ t      | t    | f        | t
+ f      | t    | t        | t
+ t      | t    | f        | t
+(9 rows)
+
+DROP FUNCTION answer(text), plan(text), leader_int(int), leader_ints(int[]);
+DROP TABLE facts, docs, parts;

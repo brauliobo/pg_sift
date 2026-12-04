@@ -35,6 +35,7 @@ typedef struct PendingHash
 	Oid			index;
 	uint32		hash;
 	SubTransactionId subid;
+	SubTransactionId superseded_by;	/* a REINDEX of this subtransaction wrote the metapage anew: its abort brings the hash back (Invalid: in force) */
 } PendingHash;
 
 static List *pending_hashes;	/* in TopTransactionContext, the newest first */
@@ -43,7 +44,7 @@ static const PendingHash *
 pending_hash_of(Oid index)
 {
 	foreach_ptr(PendingHash, p, pending_hashes)
-		if (p->index == index)
+		if (p->index == index && p->superseded_by == InvalidSubTransactionId)
 			return p;
 	return NULL;
 }
@@ -57,7 +58,7 @@ pending_hashes_write(void)
 	{
 		Relation	index;
 
-		if (list_member_oid(done, p->index) || (index = try_index_open(p->index, NoLock)) == NULL)
+		if (p->superseded_by != InvalidSubTransactionId || list_member_oid(done, p->index) || (index = try_index_open(p->index, NoLock)) == NULL)
 			continue;
 		sift_col_meta_set_schema_hash(index, p->hash);
 		index_close(index, NoLock);
@@ -82,13 +83,17 @@ pending_hashes_xact(XactEvent event, void *arg)
 static void
 pending_hashes_subxact(SubXactEvent event, SubTransactionId mySubid, SubTransactionId parentSubid, void *arg)
 {
+	if (event != SUBXACT_EVENT_ABORT_SUB && event != SUBXACT_EVENT_COMMIT_SUB)
+		return;
 	foreach_ptr(PendingHash, p, pending_hashes)
 	{
+		if (p->superseded_by == mySubid)
+			p->superseded_by = event == SUBXACT_EVENT_ABORT_SUB ? InvalidSubTransactionId : parentSubid;
 		if (p->subid != mySubid)
 			continue;
 		if (event == SUBXACT_EVENT_ABORT_SUB)
 			pending_hashes = foreach_delete_current(pending_hashes, p);
-		else if (event == SUBXACT_EVENT_COMMIT_SUB)
+		else
 			p->subid = parentSubid;
 	}
 }
@@ -97,8 +102,8 @@ void
 sift_f2_schema_hash_forget(Relation index)
 {
 	foreach_ptr(PendingHash, p, pending_hashes)
-		if (p->index == RelationGetRelid(index))
-			pending_hashes = foreach_delete_current(pending_hashes, p);
+		if (p->index == RelationGetRelid(index) && p->superseded_by == InvalidSubTransactionId)
+			p->superseded_by = GetCurrentSubTransactionId();
 }
 
 static void
@@ -114,7 +119,7 @@ schema_hash_defer(Relation index, uint32 hash)
 		RegisterSubXactCallback(pending_hashes_subxact, NULL);
 		hooked = true;
 	}
-	*p = (PendingHash) {RelationGetRelid(index), hash, GetCurrentSubTransactionId()};
+	*p = (PendingHash) {RelationGetRelid(index), hash, GetCurrentSubTransactionId(), InvalidSubTransactionId};
 	pending_hashes = lcons(p, pending_hashes);
 	MemoryContextSwitchTo(old);
 }

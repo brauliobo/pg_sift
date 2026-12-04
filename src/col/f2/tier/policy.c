@@ -293,8 +293,17 @@ revalidate(void)
 	{
 		SiftTierPolicy now;
 
-		if (opened[i].loaded && !(policy_row("policy_id = $1", INT4OID, Int32GetDatum((int32) opened[i].policy_id), &now) && same_policy(&now, &opened[i].policy)))
+		if (!opened[i].loaded)
+			continue;
+		if (!policy_row("policy_id = $1", INT4OID, Int32GetDatum((int32) opened[i].policy_id), &now))
+		{
 			opened[i].retired = true;
+			continue;
+		}
+		opened[i].retired |= !same_policy(&now, &opened[i].policy);
+		pfree(now.uri);
+		if (now.endpoint != NULL)
+			pfree(now.endpoint);
 	}
 	policies_checked = seen;
 }
