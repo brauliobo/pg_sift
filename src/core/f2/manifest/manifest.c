@@ -624,15 +624,12 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *vers
 	{
 		(void) sift_shm_manifest_publish(&shm_meta, NULL);
 	}
-	PG_CATCH();
+	PG_FINALLY();
 	{
 		if (held)
-			sift_shm_manifest_unhold(&rel->rd_locator, new_version);
-		PG_RE_THROW();
+			sift_shm_manifest_hold_end(&rel->rd_locator, new_version);
 	}
 	PG_END_TRY();
-	if (held)
-		sift_shm_manifest_hold_end(&rel->rd_locator, new_version);
 	if (nrel > first_batch)
 	{
 		MemoryContext cx = CurrentMemoryContext;
