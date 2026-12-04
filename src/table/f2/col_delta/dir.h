@@ -90,8 +90,16 @@ extern const char *sift_cddir_page_check(const char *page);
 /* The chain of an anchor with a directory: the pages its entries name that the prune (NULL: none) does not leave out */
 extern const char *sift_cddir_chain_read(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, const SiftColDeltaPrune *prune, SiftColDeltaChain *out);
 
-/* Directory entries from start (zero-based, oldest first) through the anchor's head, with the directory blocks read. */
-extern const char *sift_cddir_chain_entries(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, int start, SiftColDeltaDirEntry **entries, BlockNumber **dir_blks, int *ndir);
+/* The blocks of the directory pages of the chain, newest first, down to the one that holds entry start (zero-based, oldest first) */
+extern const char *sift_cddir_chain_blocks(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, int start, BlockNumber **dir_blks, int *ndir);
+
+/* Each entry i of the chain from start through the anchor's head, oldest first, one directory page in memory at a time; a why of the visit ends the walk with it */
+typedef const char *(*SiftCddirEntryVisit) (void *arg, int i, const SiftColDeltaDirEntry *e);
+extern const char *sift_cddir_chain_walk(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, int start, const BlockNumber *dir_blks, int ndir, SiftCddirEntryVisit visit,
+										 void *arg);
+
+/* Every directory entry of the chain, oldest first, with the directory blocks read */
+extern const char *sift_cddir_chain_entries(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, SiftColDeltaDirEntry **entries, BlockNumber **dir_blks, int *ndir);
 
 /* The directory of the flat chain of n pages, the newest at head: its entries, oldest first */
 extern const char *sift_cddir_promote_entries(BlockNumber head, int n, const SiftColDeltaPageReader *reader, SiftColDeltaDirEntry *entries, FullTransactionId *min_xid, FullTransactionId *max_xid);

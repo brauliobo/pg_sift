@@ -449,11 +449,12 @@ typedef struct News
 	uint32		granule;
 	uint32		settled_granule;
 	char	   *cut_page;		/* a copy of the page the cut is on; NULL: every record is settled */
+	BlockNumber cut_blk;
 	uint32		cut_used;
 } News;
 
 static bool
-collect_news(void *arg, const char *page, uint32 from_used)
+collect_news(void *arg, BlockNumber blk, const char *page, uint32 from_used)
 {
 	News	   *n = arg;
 	const char *why = NULL;
@@ -469,6 +470,7 @@ collect_news(void *arg, const char *page, uint32 from_used)
 			return true;
 		n->cut_page = palloc(BLCKSZ);
 		memcpy(n->cut_page, page, BLCKSZ);
+		n->cut_blk = blk;
 		n->cut_used = from_used = cut;
 	}
 	return sift_col_delta_collect_page(n->tail, page, from_used, used, n->part_gen, n->ngranules, n->granule, &n->tail_ops, &why);
@@ -480,7 +482,7 @@ slot_cover(MapSlot *s, const SiftColDeltaAnchor *a, const SiftColDeltaWatchRead 
 	sift_col_delta_part_map_unref(s->map);
 	s->map = map;
 	if (n->cut_page != NULL)
-		sift_col_delta_watch_cover(&s->watch, r, sift_col_delta_page_hdr(n->cut_page)->chain_pages, n->cut_page, n->cut_used);
+		sift_col_delta_watch_cover(&s->watch, r, sift_col_delta_page_hdr(n->cut_page)->chain_pages, n->cut_blk, n->cut_page, n->cut_used);
 	else
 		sift_col_delta_watch_set(&s->watch, a, r);
 	s->skipped_bloom |= r->skipped_bloom;

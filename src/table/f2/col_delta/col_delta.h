@@ -904,23 +904,20 @@ typedef struct SiftColDeltaWatchRead
 {
 	BlockNumber manifest_blk;
 	uint64		manifest_gen;
-	int			start;
-	struct SiftColDeltaDirEntry *ent;
-	BlockNumber *dir_blks;
-	int			ndir;
-	char	   *last;
+	char	   *last;			/* the newest page read */
+	BlockNumber last_blk;
 	uint64		skipped_bloom;	/* the attributes of the pages the prune left out of this read */
 } SiftColDeltaWatchRead;
 
-typedef bool (*SiftColDeltaPageVisit) (void *arg, const char *page, uint32 from_used);
+typedef bool (*SiftColDeltaPageVisit) (void *arg, BlockNumber blk, const char *page, uint32 from_used);
 
 extern void sift_col_delta_watch_reset(SiftColDeltaWatch *w);
 extern bool sift_col_delta_watch_matches(const SiftColDeltaWatch *w, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *a);
 extern bool sift_col_delta_watch_read(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *a, const SiftColDeltaWatch *w, const SiftColDeltaPrune *prune, SiftColDeltaPageVisit visit, void *arg,
 									  SiftColDeltaWatchRead *r);
 extern void sift_col_delta_watch_set(SiftColDeltaWatch *w, const SiftColDeltaAnchor *a, const SiftColDeltaWatchRead *r);
-/* ... or cover the first npages of the chain only, the last of them (head, a copy) to byte used of its data */
-extern void sift_col_delta_watch_cover(SiftColDeltaWatch *w, const SiftColDeltaWatchRead *r, int npages, const char *head, uint32 used);
+/* ... or cover the first npages of the chain only, the last of them (block blk, head a copy) to byte used of its data */
+extern void sift_col_delta_watch_cover(SiftColDeltaWatch *w, const SiftColDeltaWatchRead *r, int npages, BlockNumber blk, const char *head, uint32 used);
 extern void sift_col_delta_watch_release(SiftColDeltaWatchRead *r);
 
 /* The writers of the patches of the row, as ops judge them (sift_col_delta_writers_add) */

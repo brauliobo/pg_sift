@@ -272,7 +272,7 @@ run_hdr(const ForeignRun *r, int k)
 }
 
 static bool
-log_visit(void *arg pg_attribute_unused(), const char *page, uint32 from_used)
+log_visit(void *arg pg_attribute_unused(), BlockNumber blk pg_attribute_unused(), const char *page, uint32 from_used)
 {
 	const uint8 *p = from_used > 0 ? (const uint8 *) SiftPageGetData(page) + from_used : sift_col_delta_page_first(page);
 	const uint8 *end = sift_col_delta_page_end(page);
