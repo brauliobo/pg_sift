@@ -175,16 +175,47 @@ sift_fsst_chunk_select(const SiftChunk *c, const uint32 *idx, int n, const char 
 	sift_fsst_chunk_close(&f);
 }
 
+/* The strings of rows [k0, k1) are one run of the coded bytes: they are decoded by one call */
 void
 sift_fsst_chunk_range(const SiftChunk *c, int k0, int k1, const char **out, uint32 *len, void **own)
 {
-	uint32	   *idx;
+	const int	n = k1 - k0;
+	SiftFsstChunk f;
+	uint32	   *idx,
+			   *start,
+			   *off,
+			   *outoff;
+	uint64		cap;
+	uint8	   *bytes;
 
-	if (k1 <= k0)
+	if (n <= 0)
 		return;
-	idx = sift_alloc((k1 - k0) * sizeof(uint32));
-	for (int k = k0; k < k1; k++)
-		idx[k - k0] = k;
-	sift_fsst_chunk_select(c, idx, k1 - k0, out, len, own);
+	if (!sift_fsst_chunk_open(c, &f))
+		SIFT_FAIL_CORRUPT("sift: the symbol table of a string chunk is damaged");
+	idx = sift_alloc(n * sizeof(uint32));
+	start = sift_alloc(n * sizeof(uint32));
+	off = sift_alloc((n + 1) * sizeof(uint32));
+	outoff = sift_alloc((n + 1) * sizeof(uint32));
+	for (int k = 0; k < n; k++)
+		idx[k] = k0 + k;
+	selected_offsets(&f, c->nnonnull, idx, n, start, len);
+	for (int k = 0; k < n; k++)
+		off[k] = start[k] - start[0];
+	off[n] = off[n - 1] + len[n - 1];
+	cap = Min((uint64) off[n] * 8, f.raw_bytes) + SIFT_FSST_SLACK;
+	bytes = sift_alloc(cap);
+	if (!sift_fsst_decode_strs(f.t, f.coded + start[0], off, n, bytes, cap, outoff))
+		SIFT_FAIL_CORRUPT("sift: a coded string does not decode");
+	for (int k = 0; k < n; k++)
+	{
+		out[k] = (const char *) bytes + outoff[k];
+		len[k] = outoff[k + 1] - outoff[k];
+	}
+	if (own != NULL)
+		*own = bytes;
 	sift_free(idx);
+	sift_free(start);
+	sift_free(off);
+	sift_free(outoff);
+	sift_fsst_chunk_close(&f);
 }

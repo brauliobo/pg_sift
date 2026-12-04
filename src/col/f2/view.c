@@ -178,3 +178,24 @@ sift_f2_decode_view_a(SiftArena *a, SiftErr *err, const SiftStrMemo *memo, const
 		*out = decode_view(memo, d, v, c, n, codes, rows, nrows);
 	SIFT_ARENA_END
 }
+
+/* The rows of n of the leaf of a key that have it, from the rows the granule keeps of it: its chunk is opened once */
+bool *
+sift_f2_decode_keyp(const SiftGranuleView *v, int c, int n)
+{
+	bool	   *kp = palloc0(n);
+	SiftGranVecCursor cur;
+
+	sift_vec_cursor_open_key_present(v, c, &cur);
+	for (int off = 0; off < n; off += SIFT_VEC_LEN)
+	{
+		uint64		mask[SIFT_VEC_WORDS];
+		uint16		cnt = Min(SIFT_VEC_LEN, n - off);
+		SiftMaskState st = sift_vec_cursor_key_present(&cur, off, cnt, mask);
+
+		for (int i = 0; i < cnt; i++)
+			kp[off + i] = st == SIFT_MASK_ALL_ONE || (st == SIFT_MASK_BITS && ((mask[i >> 6] >> (i & 63)) & 1));
+	}
+	sift_vec_cursor_close(&cur);
+	return kp;
+}

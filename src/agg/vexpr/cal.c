@@ -318,6 +318,7 @@ vcal_extract(int64 *d, const void *a, bool is_date, uint16 n, SiftVxField field,
 	uint64		sp[SIFT_VEC_WORDS];
 	const int64 *off = no_offset;
 	int			bad = -1;
+	bool		any_special;
 
 	for (int w = 0; w < (n + 63) / 64; w++)
 	{
@@ -331,7 +332,8 @@ vcal_extract(int64 *d, const void *a, bool is_date, uint16 n, SiftVxField field,
 		special[w] = is_infinity_extract(field) ? 0 : sp[w];
 	}
 	/* an infinity is computed as 2000-01-01, so that no field overflows on it, and answered at the end */
-	if (first_row(sp, n) >= 0)
+	any_special = first_row(sp, n) >= 0;
+	if (any_special)
 	{
 		int32	   *fdt = (int32 *) finite;
 
@@ -365,29 +367,55 @@ vcal_extract(int64 *d, const void *a, bool is_date, uint16 n, SiftVxField field,
 		}
 		days_from_civil(jan1, y, m, dd, n);
 	}
-	for (int i = 0; i < n; i++)
+	switch (field)
 	{
-		const int32 dow = (int32) ((days[i] + 6) % 7 + 7) % 7;
+		case SVF_YEAR:
+			for (int i = 0; i < n; i++)
+				d[i] = y[i] > 0 ? y[i] : y[i] - 1;
+			break;
+		case SVF_QUARTER:
+			for (int i = 0; i < n; i++)
+				d[i] = (m[i] - 1) / 3 + 1;
+			break;
+		case SVF_MONTH:
+			for (int i = 0; i < n; i++)
+				d[i] = m[i];
+			break;
+		case SVF_DAY:
+			for (int i = 0; i < n; i++)
+				d[i] = dd[i];
+			break;
+		case SVF_DOW:
+		case SVF_ISODOW:
+			for (int i = 0; i < n; i++)
+			{
+				const int32 r = (int32) ((days[i] + 6) % 7);
+				const int32 dow = r < 0 ? r + 7 : r;
 
-		switch (field)
-		{
-			case SVF_YEAR: d[i] = y[i] > 0 ? y[i] : y[i] - 1; break;
-			case SVF_QUARTER: d[i] = (m[i] - 1) / 3 + 1; break;
-			case SVF_MONTH: d[i] = m[i]; break;
-			case SVF_DAY: d[i] = dd[i]; break;
-			case SVF_DOW: d[i] = dow; break;
-			case SVF_ISODOW: d[i] = dow == 0 ? 7 : dow; break;
-			case SVF_DOY: d[i] = days[i] - jan1[i] + 1; break;
-			case SVF_HOUR: d[i] = (int64) (((ts[i] + off[i]) - (int64) days[i] * USECS_PER_DAY_I) / 3600000000); break;
-			case SVF_MINUTE: d[i] = (int64) ((((ts[i] + off[i]) - (int64) days[i] * USECS_PER_DAY_I) % 3600000000) / 60000000); break;
-			default:
+				d[i] = field == SVF_ISODOW && dow == 0 ? 7 : dow;
+			}
+			break;
+		case SVF_DOY:
+			for (int i = 0; i < n; i++)
+				d[i] = days[i] - jan1[i] + 1;
+			break;
+		case SVF_HOUR:
+			for (int i = 0; i < n; i++)
+				d[i] = (int64) (((ts[i] + off[i]) - (int64) days[i] * USECS_PER_DAY_I) / 3600000000);
+			break;
+		case SVF_MINUTE:
+			for (int i = 0; i < n; i++)
+				d[i] = (int64) ((((ts[i] + off[i]) - (int64) days[i] * USECS_PER_DAY_I) % 3600000000) / 60000000);
+			break;
+		default:
+			for (int i = 0; i < n; i++)
 				if (is_date)
 					d[i] = (int64) dt[i] * 86400 + PG_EPOCH_UNIX_S;
 				else if (__builtin_add_overflow(ts[i], PG_EPOCH_UNIX_US, &d[i]) && bad < 0 && ((chk[i >> 6] >> (i & 63)) & 1))
 					bad = i;
-		}
-		if (is_infinity_extract(field) && ((sp[i >> 6] >> (i & 63)) & 1))
-			d[i] = (is_date ? ((const int32 *) a)[i] == INT32_MAX : ((const int64 *) a)[i] == INT64_MAX) ? INT64_MAX : INT64_MIN;
 	}
+	for (int i = 0; any_special && is_infinity_extract(field) && i < n; i++)
+		if ((sp[i >> 6] >> (i & 63)) & 1)
+			d[i] = (is_date ? ((const int32 *) a)[i] == INT32_MAX : ((const int64 *) a)[i] == INT64_MAX) ? INT64_MAX : INT64_MIN;
 	return bad;
 }

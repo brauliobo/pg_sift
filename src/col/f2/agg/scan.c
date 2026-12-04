@@ -628,9 +628,14 @@ sift_f2_agg_sink(void *arg, const SiftF2Batch *b)
 {
 	AggScan	   *s = arg;
 	const bool	visible = sift_f2_agg_batch_visible(s, b);
+	const uint64 noted = s->stat != NULL && visible ? sift_agg_colstat_note(s->stat, b) : UINT64_MAX;
 
-	if (s->stat != NULL && visible)
-		sift_agg_colstat_note(s->stat, b);
+	if (noted != UINT64_MAX)
+	{
+		s->stats->batches += (b->n + SIFT_VEC_LEN - 1) / SIFT_VEC_LEN;
+		s->stats->rows += noted;
+		return;
+	}
 	for (int off = 0; off < b->n; off += SIFT_VEC_LEN)
 	{
 		const int	n = Min(SIFT_VEC_LEN, b->n - off);

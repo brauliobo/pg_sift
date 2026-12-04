@@ -12,6 +12,7 @@
 #include "col/f2/f2.h"
 #include "col/f2/scope/dims_int.h"
 #include "col/f2/store/jsonb_path.h"
+#include "col/f2/view.h"
 #include "core/cmp.h"
 #include "table/f2/tbl.h"
 
@@ -585,22 +586,10 @@ static int64 *
 decode_key_exists_dim(const SiftGranuleView *v, int phys, int pphys, const uint16 *at, uint32 nsel)
 {
 	const uint32 nr = v->hdr->nrows;
-	uint8	   *kp = palloc0(Max(nr, 1));
+	bool	   *kp = sift_f2_decode_keyp(v, phys, nr);
 	bool	   *pnl = NULL;
 	int64	   *out = palloc(Max(nsel, 1) * sizeof(int64));
-	uint64		mask[(SIFT_VEC_LEN + 63) / 64];
 
-	for (uint32 off = 0; off < nr; off += SIFT_VEC_LEN)
-	{
-		const uint16 chunk = (uint16) Min((uint32) SIFT_VEC_LEN, nr - off);
-		const SiftMaskState ms = sift_granule_decode_key_present(v, phys, (uint16) off, chunk, mask);
-
-		if (ms == SIFT_MASK_ALL_ONE)
-			memset(kp + off, 1, chunk);
-		else if (ms != SIFT_MASK_ALL_ZERO)
-			for (uint16 j = 0; j < chunk; j++)
-				kp[off + j] = (mask[j >> 6] >> (j & 63)) & 1;
-	}
 	if (pphys >= 0)
 	{
 		int64	   *pvals = palloc(Max(nr, 1) * sizeof(int64));

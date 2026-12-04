@@ -24,4 +24,7 @@ extern bool sift_f2_decode_view_a(SiftArena *a, SiftErr *err, const SiftStrMemo 
 /* The rows (the elements) of the leaf of a path of a document that hold a value of a JSON type it could not store: their value is the payload of their exception, which the view then has (xpay) */
 extern void sift_f2_decode_payloads(const SiftGranuleView *v, int c, ColView *cv);
 
+/* The rows of the n of a granule that have the key of leaf c (its chunk is opened once for all of them) */
+extern bool *sift_f2_decode_keyp(const SiftGranuleView *v, int c, int n);
+
 #endif							/* SIFT_F2_VIEW_H */

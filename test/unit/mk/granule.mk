@@ -3,7 +3,7 @@
 # storage-layer symbols the writer and the reader reach and a test does not.
 GRANULE_WRITE = col/granule/enc.c col/granule/enc_frame.c col/granule/put.c col/granule/enc_str.c col/granule/promo.c col/granule/promo_prefix.c col/granule/tid.c
 GRANULE_READ  = col/granule/granule.c col/granule/dec.c col/granule/dec_fsst.c col/granule/dec_a.c col/granule/codes.c col/granule/point_decode.c \
-                col/f2/view.c col/granule/cfilt/str_simd.c col/like/simd.c col/like/x86.c col/like/neon.c
+                col/granule/vec.c col/f2/view.c col/granule/cfilt/str_simd.c col/like/simd.c col/like/x86.c col/like/neon.c
 GRANULE_LIB   = core/par/arena.c $(CODEC_SRC) $(GRANULE_WRITE) $(GRANULE_READ)
 GRANULE_FX    = $(B)/col/granule/fixture.o $(B)/col/granule/stubs.o $(CPU)
 
@@ -18,7 +18,7 @@ FX_col/granule/part/codecs  = $(CPU)
 
 TESTS    += col/granule/dict_guard
 AUTOSTUB += col/granule/dict_guard
-LIB_col/granule/dict_guard = $(GRANULE_LIB) col/granule/vec.c
+LIB_col/granule/dict_guard = $(GRANULE_LIB)
 FX_col/granule/dict_guard  = $(GRANULE_FX)
 
 TESTS    += col/granule/sparse_guard

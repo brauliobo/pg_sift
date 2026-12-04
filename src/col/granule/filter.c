@@ -433,6 +433,8 @@ numeric_dense(const SiftCfiltPred *cp, const SiftChunk *c, uint64 *dense)
 			cc = sift_cc_blob_open(c->body + 8, c->body_len - 8, nn, NULL);
 			break;
 		case SIFT_CENC_ALP_RD:
+		case SIFT_CENC_FLOAT_RAW:
+		case SIFT_CENC_FLOAT_BSS:
 			return float_dense(c, &cp->ct, dense);
 		case SIFT_CENC_ALP:
 			if (cp->def->store == SIFT_COLS_INT)

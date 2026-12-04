@@ -171,14 +171,15 @@ decoded_view(SiftStorePart *p, int leaf, int phys, SiftCellKind kind, const uint
 	{
 		const char **ss = MemoryContextAlloc(p->r->gcx, sizeof(char *) * gb->nrows);	/* check-memory: allow the rows of one granule (SIFT_GRANULE_ROWS at most) */
 		uint32	   *lens = MemoryContextAlloc(p->r->gcx, sizeof(uint32) * gb->nrows);
-		bool	   *nulls = memcpy(MemoryContextAlloc(p->r->gcx, gb->nrows), gb->col_isnull[phys], gb->nrows);
+		const uint8 *tags = gb->col_tag[phys];
+		bool	   *nulls = tags != NULL ? memcpy(MemoryContextAlloc(p->r->gcx, gb->nrows), gb->col_isnull[phys], gb->nrows) : gb->col_isnull[phys];
 		Form_pg_attribute att = TupleDescAttr(RelationGetDescr(s->o->rel), s->store->leaf_attno[leaf] - 1);
 
 		for (int r = 0; r < gb->nrows; r++)
 		{
 			const SiftStrCell *c = &gb->col_s[phys][r];
 
-			if (gb->col_tag[phys] != NULL && gb->col_tag[phys][r] == SIFT_COLTAG_WIDE_BLOB &&
+			if (tags != NULL && tags[r] == SIFT_COLTAG_WIDE_BLOB &&
 				(mask == NULL || ((mask[r >> 6] >> (r & 63)) & 1)))
 			{
 				uint32		len;

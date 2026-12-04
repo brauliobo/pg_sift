@@ -38,7 +38,7 @@ typedef struct F2AggCtx
 	IndexFetchTableData *fetch;
 	TupleTableSlot *slot;
 	Buffer		vmbuf;
-	BlockNumber vm_blk;
+	BlockNumber vm_blk;			/* the heap block vm_visible is of, in the part last opened: a part opened asks the map and the manifest again */
 	bool		vm_visible;
 	bool		vm_untrusted;	/* a part was opened whose deletion vector can take delta tails, which change it without a new manifest: the map is not trusted */
 	uint64		dirty_rows;
