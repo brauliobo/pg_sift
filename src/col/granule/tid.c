@@ -441,7 +441,7 @@ sift_chunk_put_tids(StringInfo s, const uint64 *tid, int n, SiftChunkRef *ref, c
 		blk[i] = (uint32) (tid[i] >> 16);
 	}
 	sift_sb_init(&tail);
-	if (!(tid_plan_active && tid_plan_mode == 4))
+	if (!(tid_plan_active && tid_plan_mode == 4 && cold))
 		put_offsets(&tail, blk, offs, n, opt, &oflags);
 	for (int k = 0; k < TID_NMODES; k++)
 	{

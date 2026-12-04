@@ -475,17 +475,22 @@ sift_granule_array_layout(const SiftGranuleView *v, int col, SiftArrayLayout *ou
 				nb = (n + 63) / 64 + 1;
 	int64	   *vals;
 	uint32	   *lengths,
-			   *offsets;
+			   *offsets,
+			   *blocks;
 	int			k = 0;
 
 	if (col < 0 || col + 1 >= v->hdr->nchunks)
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("sift: column %d is not in the granule", col)));
 	sift_chunk_open(v, col + 1, &c);
 	if (c.enc != SIFT_CENC_LIST_LEN)
+	{
+		sift_chunk_close(&c);
 		return false;
+	}
 	vals = palloc(Max(c.nnonnull, 1) * sizeof(int64));
 	lengths = palloc(n * sizeof(uint32));
 	offsets = palloc((n + 1) * sizeof(uint32));
+	blocks = memcpy(palloc(nb * sizeof(uint32)), c.body + 8, nb * sizeof(uint32));
 	sift_chunk_ints(&c, 0, c.nnonnull, vals);
 	offsets[0] = 0;
 	for (int i = 0; i < n; i++)
@@ -493,8 +498,8 @@ sift_granule_array_layout(const SiftGranuleView *v, int col, SiftArrayLayout *ou
 		lengths[i] = sift_chunk_row_valid(&c, i) ? (uint32) vals[k++] : 0;
 		offsets[i + 1] = offsets[i] + lengths[i];
 	}
-	*out = (SiftArrayLayout) {.n_parents = n,.n_elems = offsets[n],.block_elem_off = (const uint32 *) (c.body + 8),.lengths = lengths,.offsets = offsets};
-	(void) nb;
+	sift_chunk_close(&c);
+	*out = (SiftArrayLayout) {.n_parents = n,.n_elems = offsets[n],.block_elem_off = blocks,.lengths = lengths,.offsets = offsets};
 	pfree(vals);
 	return true;
 }

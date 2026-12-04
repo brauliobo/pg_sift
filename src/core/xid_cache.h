@@ -113,7 +113,7 @@ sift_xid_nonmvcc_sees(Snapshot snap, TransactionId xid, bool insert)
 			return insert;
 		case SNAPSHOT_NON_VACUUMABLE:
 			if (insert)
-				return !TransactionIdDidAbort(xid) || TransactionIdIsInProgress(xid);
+				return TransactionIdIsCurrentTransactionId(xid) || TransactionIdIsInProgress(xid) || TransactionIdDidCommit(xid);
 			return TransactionIdDidCommit(xid) && sift_vis_removable_xid(snap->vistest, xid);
 		default:
 			return TransactionIdIsInProgress(xid) ? insert : TransactionIdDidCommit(xid);

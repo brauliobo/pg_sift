@@ -263,6 +263,28 @@ VACUUM (FREEZE, ANALYZE) tf, tl;
 SELECT same, proofs FROM found_run('SELECT l.label, count(*) AS n FROM tf f JOIN tl l ON l.parent_id = f.p_id AND l.status = 0 GROUP BY 1 ORDER BY 1');
 DROP TABLE tf, tl;
 
+-- a scan of a partial index of the parent reads the rows of its predicate only: its keys are no proof that the parent holds a fact's key, so the join reads the scan
+CREATE TABLE pp (id int PRIMARY KEY, flag bool, label text) WITH (autovacuum_enabled = false);
+INSERT INTO pp SELECT i * 7, i % 3 = 0, 'l' || i FROM generate_series(1, 40000) i;
+CREATE INDEX pp_col ON pp USING sift_col (id, label);
+CREATE INDEX pp_flag ON pp (id) WHERE flag;
+CREATE TABLE pc (id int, pp_id int, v int) WITH (autovacuum_enabled = false);
+INSERT INTO pc SELECT i, (1 + i % 40000) * 7, i % 10 FROM generate_series(1, 6000) i;
+CREATE INDEX pc_col ON pc USING sift_col (id, pp_id, v) WITH (connect = 'pp_id -> pp(id)');
+VACUUM (FREEZE, ANALYZE) pp, pc;
+SELECT sift.col_maintain('pc_col') IS NOT NULL AS rewritten;
+SET enable_seqscan = off;
+SET enable_bitmapscan = off;
+SELECT label, same, proofs FROM (VALUES
+	('whole parent', 'SELECT count(*) FROM pc c JOIN pp d ON d.id = c.pp_id'),
+	('partial index join', 'SELECT count(*) FROM pc c JOIN pp d ON d.id = c.pp_id WHERE d.flag'),
+	('partial index exists', 'SELECT count(*) FROM pc c WHERE EXISTS (SELECT 1 FROM pp d WHERE d.id = c.pp_id AND d.flag)'),
+	('partial index not exists', 'SELECT count(*) FROM pc c WHERE NOT EXISTS (SELECT 1 FROM pp d WHERE d.id = c.pp_id AND d.flag)')
+) v(label, q), LATERAL found_run(q);
+RESET enable_seqscan;
+RESET enable_bitmapscan;
+DROP TABLE pc, pp;
+
 DROP TABLE facts_p, dim_p, tc, tp, big_events, dim_big, events, dim_a, facts, dim_c, shapes, shapes2, tshapes, cols CASCADE;
 DROP TABLE c_int2, c_int4, c_int8, p_int2, p_int4, p_int8 CASCADE;
 DROP FUNCTION found_run(text), phase(), phase2(), tphase();

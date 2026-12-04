@@ -308,9 +308,7 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 			pfree(sift_key_marks_finish(w->km_builder, &marks_len));
 		w->km_builder = NULL;
 	}
-	statsec = sift_f2_col_stats_finish(w->col_stats, nc,
-									   w->shared != NULL ? (SiftDictEnc *const *) w->shared->dicts : NULL,
-									   w->ngranules, &stats_len);
+	statsec = sift_f2_col_stats_finish(w->col_stats, nc, NULL, w->ngranules, &stats_len);
 	w->col_stats = NULL;
 	stats_in = sift_aux_col_stats(&aux, stats_len);
 	if (sift_stream_skip_finish(w, &aux, &skipsec))
@@ -334,7 +332,7 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 	if (stats_in)
 		sift_part_add_section(secs, &nsec, SEC_COL_STATS, 0, statsec, stats_len, false);
 
-	w->time_flags = sift_stream_part_time_bounds(w);
+	w->time_flags = sift_part_zones_time_bounds(w->zones, w->ngranules, 1, nc, w->f->spec.time_cols, w->tmin, w->tmax);
 	part_flags = (w->unfrozen ? SIFT_PART_FLAG_UNFROZEN : SIFT_PART_FLAG_ALL_VISIBLE) |
 		(spec->nsort == 0 ? SIFT_PART_FLAG_UNKEYED : 0) | SIFT_PART_FLAG_BUILT | w->time_flags | w->extra_part_flags;
 

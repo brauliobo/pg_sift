@@ -54,7 +54,7 @@ SELECT count(*) AS check_errors FROM sift.check('ht_events_idx', true);
 SELECT hs_diff('SELECT set_id, status, kind, v FROM ht_events WHERE set_id = 2') AS tie_diff;
 
 -- 3. a numeric key with NaN in rewritten rows, kept as a variant exception: the new rows lie above the lower granules of the first part, which pass through, while the marks cannot order
--- the rewritten ones, so the part has none (SIFT_PART_EXT_KEY_MARKS = 2: the first part had them), and the scans by the key answer as the heap does
+-- the rewritten ones, so the part has none (SIFT_PART_EXT_KEY_MARKS = 2: the first part had them), and the scans by the key answer as the heap does, the NaN above every number included
 CREATE TABLE hn_events (x numeric(12, 2), v int) WITH (autovacuum_enabled = false);
 INSERT INTO hn_events SELECT i / 10.0, i FROM generate_series(1, 12288) i;
 CREATE INDEX hn_events_idx ON hn_events USING sift_col (x, v sift.col_int4_ops) WITH (key_order = 'x');
@@ -65,7 +65,9 @@ SELECT copied > 0 AS passed_through FROM hs_compact('hn_events_idx');
 SELECT count(*) AS parts, bool_or(ext_flags & 2 <> 0) AS marked_after FROM sift._test_f2_parts('hn_events_idx', 1, NULL);
 SELECT count(*) AS check_errors FROM sift.check('hn_events_idx', true);
 SELECT hs_diff('SELECT x, v FROM hn_events WHERE x > 500 AND x < 1400') AS above_500_diff,
-       hs_diff('SELECT count(*), sum(v) FROM hn_events WHERE x BETWEEN 10 AND 20') AS range_diff;
+       hs_diff('SELECT count(*), sum(v) FROM hn_events WHERE x BETWEEN 10 AND 20') AS range_diff,
+       hs_diff('SELECT x, v FROM hn_events WHERE x > 500') AS nan_above_diff,
+       hs_diff('SELECT x, v FROM hn_events WHERE x = ''NaN''') AS nan_diff;
 
 -- 4. a cube over a string column reads its dictionary codes, so passing granules through needs the union dictionary: a rewritten row longer than it takes leaves the compaction to the
 -- full rewrite, which keeps the aggregates exact; the same rows with short strings pass through

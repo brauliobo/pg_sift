@@ -1,6 +1,7 @@
 /*
  * test/unit/agg/gpu/scan.c - the candidates of a GPU top-N (agg/gpu/scan.c): the batches of a scan each bring their best rows, and the backend keeps twice the k of the LIMIT at most, so a
- * scan of many batches holds as many candidates as one batch does, and the k it keeps are the k best of all of them.
+ * scan of many batches holds as many candidates as one batch does, and the k it keeps are the k best of all of them. COUNT(DISTINCT) beside other aggregates is counted by
+ * the dense groups of the main job: groups too many for a dense job of those aggregates are left to the CPU, not counted 0.
  */
 #include "postgres.h"
 
@@ -76,11 +77,47 @@ test_distinct_counts_fold_once(void)
 	SIFT_CHECKF(total == 10, "the distinct counts of 4 batches add to %lld, not 10", (long long) total);
 }
 
+/* one key of width + 2 dense slots, naggs aggregates beside COUNT(DISTINCT): the kernel of the main job and whether the device counts the distinct values */
+static const char *
+distinct_finish(uint32 width, uint32 naggs, SiftVkMode *mode)
+{
+	SiftGpuPlan plan = {.rows = 4000,.zrange = {true, true},.zmin = {0, 0},.zmax = {width, 1000}};
+	SiftGpuQuery q = {0};
+	SiftGpuEmit em = {.key_slot = {0},.dist_slot = 1,.dist_reg = 1};
+	Exec		x = {.q = &q,.em = &em,.plan = &plan,.job = {.nkeys = 1,.naggs = naggs}};
+	const char *why;
+
+	choose_kernel(&x);
+	why = choose_finish(&x);
+	*mode = x.job.mode;
+	pgshim_reset();
+	return why;
+}
+
+static void
+test_distinct_beside_aggregates_needs_dense_groups(void)
+{
+	const uint32 naggs = 1,
+				cap = SIFT_VK_MAX_DENSE_WORDS / (1 + 3 * naggs);
+	const uint32 widths[] = {cap - 3, cap - 1, cap + 1000, SIFT_VK_MAX_DENSE_WORDS - 3};
+	SiftVkMode	mode;
+
+	for (int i = 0; i < lengthof(widths); i++)
+	{
+		const char *why = distinct_finish(widths[i], naggs, &mode);
+
+		SIFT_CHECKF((why == NULL) == (mode == SIFT_VK_DENSE), "width %u: main job mode %d, the device counts COUNT(DISTINCT): %d", widths[i], (int) mode, why == NULL);
+	}
+	SIFT_CHECK(distinct_finish(cap - 3, naggs, &mode) == NULL && mode == SIFT_VK_DENSE);
+	SIFT_CHECK(distinct_finish(cap + 1000, naggs, &mode) != NULL && mode == SIFT_VK_HASH);
+	SIFT_CHECK(distinct_finish(SIFT_VK_MAX_DENSE_WORDS - 3, 0, &mode) == NULL);
+}
+
 int
 main(void)
 {
 	test_distinct_counts_fold_once();
+	test_distinct_beside_aggregates_needs_dense_groups();
 	test_candidates_stay_within_twice_k();
-	puts("test_gpu_scan: ok");
-	return 0;
+	return sift_check_summary();
 }

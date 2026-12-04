@@ -89,25 +89,6 @@ typedef struct SiftVstrPipe
 	void	   *lower_arg;
 } SiftVstrPipe;
 
-
-
-typedef enum SiftVstrCmp
-{
-	SVC_EQ,
-	SVC_NE,
-	SVC_LT,
-	SVC_LE,
-	SVC_GT,
-	SVC_GE
-} SiftVstrCmp;
-
-/* the order of two strings under the collation of the column (NULL: bytes: the C collation, and any deterministic one for = and <>) */
-typedef int (*SiftVstrCmpFn) (void *arg, const char *a, uint32 alen, const char *b, uint32 blen);
-
-/* true_out / known_out (n bits): v[r] op c over the rows of active; a NULL row is unknown. v is the strings (valid NULL: every row) */
-extern void sift_vstr_cmp_const(const SiftStrView *v, const uint64 *valid, const uint64 *active, uint16 n, SiftVstrCmp op, const char *c, uint32 clen,
-								SiftVstrCmpFn fn, void *fn_arg, uint64 *true_out, uint64 *known_out);
-
 /* The strings of a constant or parameter array of text, sorted and without repeats; has_null: an element is NULL. From SIFT_VSTR_HASH_MIN strings on they are also in a hash table, which a lookup probes (a string whose length no element has is not even hashed): tab holds the number of a string + 1, 0 for a free slot */
 #define SIFT_VSTR_HASH_MIN	8
 

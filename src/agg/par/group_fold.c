@@ -906,7 +906,7 @@ sift_agg_par_engine_make(SiftAggParEngine *eng, const SiftAggSpec *spec, MemoryC
 	for (int j = 0; j < spec->naggs; j++)
 	{
 		e->op[j] = group_acc_op(&spec->agg[j]);
-		e->has_tail |= group_is_gen(&spec->agg[j]) || group_is_text_slot(&spec->agg[j]);
+		e->has_tail |= sift_agg_has_record_tail(&spec->agg[j]);
 	}
 	*eng = (SiftAggParEngine) {.env = e,.local_new = par_local_new,.scan_new = par_scan_new,.local_free = par_local_free,.scan_hook = par_scan_hook,.scan_morsel = par_scan_morsel,
 		.local_load = par_local_load,.local_groups = par_local_groups,.local_export = par_local_export,.local_merge = par_local_merge,.local_merge_block = par_local_merge_block,.local_presize = par_local_presize,

@@ -86,11 +86,14 @@ vm_plan_start(Relation rel, VmPlan *plan, SiftColMetaPageData *meta)
 		sift_shm_tid_lease_floor(&rel->rd_locator, plan->limit, &plan->floor) && plan->floor > 0;
 }
 
-/* Every vblock an orphan may hide in was judged by the plan: none past the floor of the leases, and no unfit span, whose orphans the sweep never meets */
+/* Every vblock an orphan may hide in was judged by the plan: none handed out past the floor of the leases since (the next_vblock of the meta bounds a file whose slot has no chunk), and
+ * no unfit span, whose orphans the sweep never meets */
 static bool
 all_vblocks_swept(Relation rel, const VmPlan *plan)
 {
-	return !plan->incomplete && plan->unfit.n == 0 && plan->floor >= Min(plan->limit, sift_lease_vblock_cursor(&rel->rd_locator));
+	uint64		cursor = sift_lease_vblock_cursor(&rel->rd_locator);
+
+	return !plan->incomplete && plan->unfit.n == 0 && plan->floor >= (cursor != UINT64_MAX ? cursor : sift_col_meta_read(rel).next_vblock);
 }
 
 static bool
@@ -969,11 +972,8 @@ sift_tbl_vm_vacuum(Relation rel, FullTransactionId oldest, FullTransactionId fre
 			flush_partial(&fc, old);
 			MemoryContextSwitchTo(old);
 			visibilitymap_count(rel, &all_visible, &all_frozen);
-			if (all_vblocks_swept(rel, &plan))
-			{
-				sift_shm_tid_vm_orphan_clear(&rel->rd_locator, now_orphans);
+			if (all_vblocks_swept(rel, &plan) && sift_shm_tid_vm_orphan_clear(&rel->rd_locator, now_orphans))
 				clear_flags = SIFT_META_FLAG_VM_ORPHANS;
-			}
 			else if (now_orphans != 0)
 				set_flags = SIFT_META_FLAG_VM_ORPHANS;
 			sift_vm_store_counts(rel, true, all_visible, all_frozen, total, set_flags, clear_flags);

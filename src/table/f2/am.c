@@ -9,6 +9,7 @@
 
 #include "access/genam.h"
 #include "access/multixact.h"
+#include "access/subtrans.h"
 #include "access/tableam.h"
 #include "access/transam.h"
 #include "access/xlogutils.h"
@@ -248,6 +249,22 @@ seen_by_all(const SiftTblRewrite *r, TransactionId xid)
 	return !TransactionIdIsNormal(xid) || TransactionIdPrecedes(xid, r->oldest);
 }
 
+/*
+ * The top transaction of a writer: the subtransactions of a committed transaction commit with it, so no snapshot sees a state between two of them. pg_subtrans answers for the ids from
+ * TransactionXmin on; an older one stays apart, which keeps a version no snapshot reads, as the heap keeps a recently dead one
+ */
+static TransactionId
+xact_of(TransactionId xid)
+{
+	return TransactionIdFollowsOrEquals(xid, TransactionXmin) ? SubTransGetTopmostTransaction(xid) : xid;
+}
+
+static bool
+same_xact(TransactionId a, TransactionId b)
+{
+	return a == b || (TransactionIdIsNormal(a) && TransactionIdIsNormal(b) && xact_of(a) == xact_of(b));
+}
+
 static void
 hide_writer(SiftTblRewrite *r, TransactionId xid)
 {
@@ -370,15 +387,16 @@ put_version(SiftTblRewrite *r, TupleTableSlot *slot, SiftRowState ins, Transacti
 }
 
 /*
- * A snapshot may read the version of the row before the delta of writer: one of the transaction that inserted the row only where it is this transaction, at a command after the insert (the others
- * see the insert with its deltas or nothing), one of another transaction until every snapshot sees it
+ * A snapshot may read the version of the row before the delta of writer: one of this transaction only at a command after the insert of a row it inserted (a delta of a subtransaction
+ * may share the command of the insert), one of another transaction until every snapshot sees it, never one of the transaction that inserted the row (the others see the insert with its
+ * deltas or nothing). The ids are compared as transactions, the snapshot before hides the writer's own id: the visibility of a delta asks for that one
  */
 static bool
 before_readable(const SiftTblRewrite *r, const SiftRowState *row, const SiftRowState *writer)
 {
-	if (writer->xmin == row->xmin)
-		return TransactionIdIsCurrentTransactionId(writer->xmin) && writer->cmin != row->cmin;
-	return !seen_by_all(r, writer->xmin);
+	if (TransactionIdIsCurrentTransactionId(writer->xmin))
+		return !TransactionIdIsCurrentTransactionId(row->xmin) || writer->cmin > row->cmin;
+	return !same_xact(writer->xmin, row->xmin) && !seen_by_all(r, writer->xmin);
 }
 
 /* The row the scan read, as the newest delta that committed made it, and the versions before it that a snapshot may still read; none of a row its inserter deleted, which no other snapshot sees */
@@ -393,7 +411,7 @@ rewrite_row(SiftTblRewrite *r, TupleTableSlot *slot, const SiftF2Loc *loc)
 	CommandId	curcid = FirstCommandId;
 
 	CHECK_FOR_INTERRUPTS();
-	if (TransactionIdIsValid(xmax) && (seen_by_all(r, xmax) || (xmax == rs.xmin && !TransactionIdIsCurrentTransactionId(xmax))))
+	if (TransactionIdIsValid(xmax) && (seen_by_all(r, xmax) || (same_xact(xmax, rs.xmin) && !TransactionIdIsCurrentTransactionId(xmax))))
 	{
 		r->vacuumed++;
 		return;

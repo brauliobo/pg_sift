@@ -72,7 +72,7 @@ extern void sift_vis_unpin(SiftVis *v);
 
 /*
  * 256-bit mask of all-visible pages of an SB (all zero when !use_vm). The directory version is read after the map: once the directory has
- * changed since the scan read it, no page is all-visible, so the heap decides every candidate.
+ * changed since the scan read it, no page is all-visible, so the heap decides every candidate. A page past the heap the scan began with is never all-visible.
  */
 extern void sift_vis_sb_mask(SiftVis *v, uint32 sb, uint64 *pagemask);
 /* Is every page in [lo, hi] all-visible? Read from the map bytes of those pages; false when they span more than SIFT_VIS_RANGE_MAP_PAGES map pages. Same directory rule as sift_vis_sb_mask */

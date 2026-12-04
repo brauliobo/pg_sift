@@ -371,20 +371,20 @@ par_input(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel, const Sift
 		.granule_workers = granule_worker_budget(root, rel, spec, groups),
 		.est_groups = groups,.hash_limit = (double) get_hash_memory_limit(),.cost_workers = pick_workers,.cost_arg = pick};
 	uint32		ndist = 0;
-	bool		slot_text = false;
+	bool		has_tail = false;
 
 	for (int j = 0; j < spec->naggs; j++)
 	{
 		const SiftAggCall *a = &spec->agg[j];
 
 		ndist += sift_agg_kind_distinct(a->kind);
-		slot_text |= group_is_ext(a) && sift_agg_class(a->arg.typid) == SAGG_C_TEXT;
+		has_tail |= sift_agg_has_record_tail(a);
 		in.float_sum_avg |= (a->kind == SAGG_SUM || a->kind == SAGG_AVG) && sift_agg_class(a->arg.typid) == SAGG_C_F64;
 	}
 	in.has_distinct = ndist > 0;
 	in.has_rls = agg_query_has_rls(root);
-	if (slot_text && ndist > 0 && spec->nkeys == 0)
-		in.hazard = "a text aggregate beside a count(DISTINCT) of no keys keeps its values in one process";
+	if (has_tail && ndist > 0 && spec->nkeys == 0)
+		in.hazard = "an aggregate that keeps its values beside a count(DISTINCT) of no keys runs in one process";
 	else if (OidIsValid(spec->text_indexoid))
 		in.hazard = "the text search of its index runs in one process";
 	else if (unsafe_for_workers(root, spec, output_rel, having))
@@ -547,6 +547,20 @@ sift_agg_par_add_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *ser
 	return NULL;
 }
 
+/* every relation the scan reads (each partition its own format) runs in the participants of a parallel run */
+static bool
+sources_par(const SiftAggSpec *spec)
+{
+	for (int k = 0; k < Max(spec->nparts, 1); k++)
+	{
+		const SiftStoreOps *ops = sift_store_ops_for_oid(sift_agg_spec_part_oid(spec, k), sift_agg_spec_part_is_table(spec, k));
+
+		if (ops == NULL || sift_agg_par_ops(spec, ops) == NULL)
+			return false;
+	}
+	return true;
+}
+
 /* The rules of the plan that keep the scan in one process, before the numbers of the query are looked at: its joins, a LIMIT that stops it, an output a Gather cannot find, what a worker cannot compute */
 static const char *
 plan_serial_why(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec, List **child_paths, double passes, bool as_written)
@@ -562,6 +576,8 @@ plan_serial_why(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spe
 		return "the rows it unnests are made by the process that runs the scan";
 	if (spec->ext != NULL && spec->ext->ndims > 0 && (why = lookup_serial_why(root, spec, *child_paths, passes)) != NULL)
 		return why;
+	if (!sources_par(spec))
+		return "a format it reads has no parallel scan";
 	if (spec->lock_k > 0)
 		return "a LIMIT with no ORDER BY stops it at the first groups it holds";
 	if (!as_written)

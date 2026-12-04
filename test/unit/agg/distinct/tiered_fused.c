@@ -128,6 +128,25 @@ test_tiered_budget_exhaustion_preserves_state(void)
 		sift_du64g_free(gflat);
 }
 
+/* a drained slot keeps its NaN: draining it again (a spill that flushes the slot twice) emits nothing and leaves aux as it is */
+static void
+test_tiered_drain_twice_keeps_nan(void)
+{
+	AggAcc		acc = {0};
+	uint64		sum = 0;
+
+	SIFT_CHECK(sift_tiered_try_inline(&acc, 7));
+	sift_tiered_add_nan(&acc);
+	sift_tiered_drain_acc(NULL, &acc, collect_emit, &sum);
+	SIFT_CHECK(sum == 7 && acc.n == 0 && acc.aux == 1);
+	sift_tiered_drain_acc(NULL, &acc, collect_emit, &sum);
+	SIFT_CHECK(sum == 7 && acc.n == 0 && acc.aux == 1);
+	acc = (AggAcc) {0};
+	sift_tiered_add_nan(&acc);
+	sift_tiered_drain_acc(NULL, &acc, collect_emit, &sum);
+	SIFT_CHECK(sum == 7 && acc.n == 0 && acc.aux == 1);
+}
+
 typedef struct FusedExpect
 {
 	uint64		arm_counts[4][16];
@@ -193,6 +212,7 @@ main(void)
 	test_tiered_inline_and_transitions();
 	test_tiered_dense_bitset_and_expand();
 	test_tiered_budget_exhaustion_preserves_state();
+	test_tiered_drain_twice_keeps_nan();
 	test_fused_distinct_and_buckets();
 	puts("test_tiered_fused: ok");
 	return 0;

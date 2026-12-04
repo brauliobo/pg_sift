@@ -132,15 +132,28 @@ vx_ext_arith_f32(double *o, const double *x, const double *y, double c, bool bk,
 	}
 }
 
+/* The rows of mask m below the first one an earlier operation failed on (kern.h): an error a function of PostgreSQL raises at once for a later row must not come before the one PostgreSQL raises first */
+static const uint64 *
+before_fail(uint64 *out, const uint64 *m, const Fail *f, int nw)
+{
+	if (f->row == INT32_MAX)
+		return m;
+	for (int w = 0; w < nw; w++)
+		out[w] = m[w] & (f->row >= 64 * (w + 1) ? ~UINT64CONST(0) : f->row <= 64 * w ? 0 : (UINT64CONST(1) << (f->row - 64 * w)) - 1);
+	return out;
+}
+
 void
-vx_ext_num_arith(MemoryContext bcx, SiftVec *d, const SiftVec *a, const SiftVec *b, SiftVecOpCode code, const uint64 *chk, uint16 n)
+vx_ext_num_arith(MemoryContext bcx, SiftVec *d, const SiftVec *a, const SiftVec *b, SiftVecOpCode code, const uint64 *chk, uint16 n, const Fail *f)
 {
 	const Datum *x = a->data;
 	const Datum *y = b->data;
 	Datum	   *o = d->data;
 	const int	nw = AK_NW(n);
+	uint64		live[SIFT_VEC_WORDS];
 	MemoryContext old = MemoryContextSwitchTo(bcx);
 
+	chk = before_fail(live, chk, f, nw);
 	for (int w = 0; w < nw; w++)
 		for (uint64 m = chk[w]; m != 0; m &= m - 1)
 		{
@@ -271,7 +284,9 @@ vx_ext_op_run(MemoryContext bcx, SiftVec *regs, bool *own, uint64 (*valid)[SIFT_
 	const int	nw = AK_NW(n);
 	const uint64 tail = AK_TAIL(n);
 	uint64		chk[SIFT_VEC_WORDS];
+	uint64		live[SIFT_VEC_WORDS];
 
+	act = before_fail(live, act, f, nw);
 	if (op->op == VOP_STR_MATCH)
 	{
 		vx_ext_str_match(bcx, &a, op->ext, op->flags, act, n, m_v, m_k);

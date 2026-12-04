@@ -246,6 +246,15 @@ check_policy(void)
 	SIFT_CHECK(sift_cc_policy_for_column("auto; \"Mixed Case\"=none", "mixed case", &pol) == NULL && pol.mode == SIFT_CCM_AUTO);
 	SIFT_CHECK(sift_cc_policy_for_column("auto; \"a\"=none", "\"a\"", &pol) == NULL && pol.mode == SIFT_CCM_AUTO);
 	SIFT_CHECK(sift_cc_policy_validate_list("auto; \"Mixed Case\"=zstd:3") == NULL);
+	/* a ';' or a '=' inside the quotes of a name is the name's */
+	SIFT_CHECK(sift_cc_policy_for_column("auto; \"a;b\"=none; c=lz4", "a;b", &pol) == NULL && pol.mode == SIFT_CCM_NONE);
+	SIFT_CHECK(sift_cc_policy_for_column("auto; \"a;b\"=none; c=lz4", "c", &pol) == NULL && pol.alg == SIFT_CC_ALG_LZ4);
+	SIFT_CHECK(sift_cc_policy_for_column("\"a=b\" = zstd:3;none", "a=b", &pol) == NULL && pol.alg == SIFT_CC_ALG_ZSTD && pol.level == 3);
+	SIFT_CHECK(sift_cc_policy_for_column("\"a=b\" = zstd:3;none", "a", &pol) == NULL && pol.mode == SIFT_CCM_NONE);
+	SIFT_CHECK(sift_cc_policy_for_column("\"x\"\";=\"=lz4;;", "x\";=", &pol) == NULL && pol.alg == SIFT_CC_ALG_LZ4);
+	SIFT_CHECK(sift_cc_policy_validate_list("\"a;b\"=none; \"c=d\"=zstd:3;") == NULL);
+	SIFT_CHECK(sift_cc_policy_validate_list("\"a;b=gzip\"=none") == NULL);
+	SIFT_CHECK(sift_cc_policy_validate_list("\"a;b\"=gzip") != NULL);
 	SIFT_CHECK(sift_cc_policy_validate_list("id:zstd") != NULL);
 	initStringInfo(&a);
 	initStringInfo(&b);

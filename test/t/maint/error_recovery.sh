@@ -19,9 +19,9 @@ sql mr "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" >/dev/null || 
 completed() { sql mr "SELECT completed FROM sift._test_maint_stats()"; }
 load() {
 	sql mr "SET sift.test_dsm_fail = ''" "CREATE TABLE $1 (id int, k int) WITH (autovacuum_enabled = false)" "CREATE INDEX $1_col ON $1 USING sift_col (id, k)" \
-		"INSERT INTO $1 SELECT g, g % 10 FROM generate_series(1, 3000) g" "SELECT sift.col_promote('$1_col')" \
-		"INSERT INTO $1 SELECT g, g % 10 FROM generate_series(3001, 6000) g" "SELECT sift.col_promote('$1_col')" \
-		"INSERT INTO $1 SELECT g, g % 10 FROM generate_series(6001, 9000) g" "SELECT sift.col_promote('$1_col')" \
+		"INSERT INTO $1 SELECT g, g % 10 FROM generate_series(1, 3000) g" "SELECT sift.promote('$1_col')" \
+		"INSERT INTO $1 SELECT g, g % 10 FROM generate_series(3001, 6000) g" "SELECT sift.promote('$1_col')" \
+		"INSERT INTO $1 SELECT g, g % 10 FROM generate_series(6001, 9000) g" "SELECT sift.promote('$1_col')" \
 		"SELECT sift._test_maint_rescan()" "SELECT sift._test_maint_enqueue('$1_col', 3)" >/dev/null || bail "the load of $1 failed"
 }
 logged() { [[ $(node_log mr | grep -c "$1") -ge 1 ]]; }

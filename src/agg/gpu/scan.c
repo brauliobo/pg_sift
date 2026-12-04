@@ -188,7 +188,7 @@ choose_kernel(Exec *x)
 		return;
 	j->mode = j->nkeys == 0 ? SIFT_VK_UNGROUPED : SIFT_VK_HASH;
 	x->groups = 1;
-	if ((total = dense_groups(x, j, SIFT_VK_MAX_DENSE_WORDS / (1 + 3 * j->naggs))) > 0)
+	if ((total = dense_groups(x, j, SIFT_VK_DENSE_GROUPS(j->naggs))) > 0)
 	{
 		j->mode = SIFT_VK_DENSE;
 		x->groups = (double) total;
@@ -252,7 +252,7 @@ choose_finish(Exec *x)
 	}
 	make_prime(x);
 	*d = *j;
-	x->dgroups = j->nkeys == 0 ? 1 : dense_groups(x, d, SIFT_VK_MAX_DENSE_WORDS);
+	x->dgroups = j->nkeys == 0 ? 1 : dense_groups(x, d, SIFT_VK_DENSE_GROUPS(j->naggs));
 	if (x->dgroups == 0)
 		return "COUNT(DISTINCT) of the groups of keys that are not dense numbers";
 	d->mode = SIFT_VK_HASH;

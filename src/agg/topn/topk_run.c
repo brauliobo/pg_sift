@@ -10,6 +10,7 @@
 
 #include "agg/group/int.h"
 #include "agg/group/compact.h"
+#include "agg/group/nan.h"
 #include "agg/group/topk.h"
 #include "agg/topn/topk_run.h"
 #include "core/memtrack.h"
@@ -229,7 +230,7 @@ count_loses_n(const SiftAggTopKRun *r, const CountBar *bar, int64 n)
 static inline bool
 count_loses(const SiftAggTopKRun *r, const CountBar *bar, const AggAcc *acc)
 {
-	return bar->set && count_loses_n(r, bar, (int64) acc[r->count_agg].n);
+	return bar->set && count_loses_n(r, bar, acc_count(&r->spec->agg[r->count_agg], &acc[r->count_agg]));
 }
 
 static void

@@ -43,10 +43,11 @@ sift_granule_chunk_len(const SiftGranuleView *v, int col)
 	return col == 0 ? 2 : 3;
 }
 
-void
+int
 sift_granule_tags(const SiftGranuleView *v, int col, uint8 *tag)
 {
 	memset(tag, 0, sift_granule_chunk_len(v, col));
+	return sift_granule_chunk_len(v, col);
 }
 
 void

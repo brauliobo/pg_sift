@@ -27,7 +27,7 @@ typedef struct DimScan
 	Relation	heap;
 	PlanState  *scan;
 	Oid			indexid;
-	List	   *filters[2];
+	List	   *filters[2];		/* the quals of the plan; the index conditions and the predicate of a partial index */
 } DimScan;
 
 typedef struct DimEnt
@@ -202,11 +202,11 @@ plain_scan(PlanState *ps, DimScan *s)
 			break;
 		case T_IndexScan:
 			s->indexid = ((const IndexScan *) p)->indexid;
-			s->filters[1] = ((const IndexScan *) p)->indexqualorig;
+			s->filters[1] = list_concat_copy(((const IndexScan *) p)->indexqualorig, RelationGetIndexPredicate(((IndexScanState *) ps)->iss_RelationDesc));
 			break;
 		case T_IndexOnlyScan:
 			s->indexid = ((const IndexOnlyScan *) p)->indexid;
-			s->filters[1] = ((const IndexOnlyScan *) p)->recheckqual;
+			s->filters[1] = list_concat_copy(((const IndexOnlyScan *) p)->recheckqual, RelationGetIndexPredicate(((IndexOnlyScanState *) ps)->ioss_RelationDesc));
 			break;
 		default:
 			return false;

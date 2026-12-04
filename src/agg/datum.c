@@ -310,10 +310,12 @@ sift_agg_key_codes(SiftGenKey *k, const SiftVec *v, Oid typid, int scale, const 
 		for (uint64 bits = bs->mask[w]; bits != 0; bits &= bits - 1)
 		{
 			const uint16 r = (uint16) (w * 64 + __builtin_ctzll(bits));
+			bool		isnull;
+			const Datum d = sift_agg_vec_datum(v, r, typid, scale, &isnull);
 
-			if (!(v->all_valid || ((v->valid[r >> 6] >> (r & 63)) & 1)))
+			if (isnull)
 				continue;
-			codes[r] = sift_genkey_intern(k, sift_agg_native_datum(v, r, typid, scale));
+			codes[r] = sift_genkey_intern(k, d);
 			valid[r >> 6] |= UINT64CONST(1) << (r & 63);
 		}
 	MemoryContextSwitchTo(old);

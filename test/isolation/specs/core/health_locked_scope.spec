@@ -1,8 +1,8 @@
 # sift.health reads the stale scope summaries from sift.status (stale_scopes) and opens no index itself: a scope index that another session holds under an exclusive lock is
 # reported without a wait (the check read sift.scope_stats of every scope index, which waited for the lock, and a Format 2.0 summary has no dirty_keys, so it never fired).
 # stale_scopes counts apart from maint_due, which names the first of the pending steps only (a slab to flush comes before a scope refresh), and counts the scopes of a sift_table
-# too. Whether a summary is stale is asked of the pairs only while no session holds a lock on them that a read waits for: the status does not wait, and does not count it.
-# Format 2 only (scope summaries; a Format 1 sift_table takes no scope): every session that creates or rebuilds pins it.
+# too. Whether a summary is stale is asked of the pairs only while no session holds a lock on them or on an index of them (their journal under REINDEX) that a read waits for: the status
+# does not wait, and does not count it. The scope of a sift_table is a Format 2.0 option: the tables and indexes are Format 2.0 on both runs.
 # requires: col
 
 setup
@@ -29,9 +29,9 @@ teardown
 }
 
 session s1
-setup			{ SET sift.test_create_format1 = off; }
 step s1lock		{ BEGIN; LOCK TABLE hl_events IN ACCESS EXCLUSIVE MODE; REINDEX INDEX hl_events_scope; }
 step s1pairs	{ BEGIN; LOCK TABLE hl_pairs IN ACCESS EXCLUSIVE MODE; }
+step s1journal	{ BEGIN; REINDEX INDEX hl_pairs_journal; }
 step s1rollback	{ ROLLBACK; }
 
 session s2
@@ -47,3 +47,5 @@ permutation s2write s2state s2health
 permutation s1lock s2state s2health s1rollback
 # the pairs locked by another session: no wait, and no summary counted stale that could not be looked at
 permutation s1pairs s2state s2health s1rollback s2state
+# the journal of the pairs under REINDEX in another session: no wait either
+permutation s1journal s2state s2health s1rollback

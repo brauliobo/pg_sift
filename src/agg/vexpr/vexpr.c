@@ -23,6 +23,7 @@ struct SiftVexprCtx
 	SiftVec		regs[SIFT_VEXPR_MAX_REGS];
 	bool		own[SIFT_VEXPR_MAX_REGS];
 	uint64		valid[SIFT_VEXPR_MAX_REGS][SIFT_VEC_WORDS] __attribute__((aligned(64)));
+	uint64		nan[SIFT_VEXPR_MAX_REGS][SIFT_VEC_WORDS];	/* a register's own NaN rows, when a copy or a blend put them there */
 	VMask		m[SIFT_VEXPR_MAX_MASKS] __attribute__((aligned(64)));
 	int32		civ[VCAL_SCRATCH_INTS] __attribute__((aligned(64)));
 	uint8	   *bufs;
@@ -130,6 +131,22 @@ refuse_nan(const Run *r, const SiftVec *v, int act)
 		if (nword(r, v, w) & r->c->m[act].v[w])
 			ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("a numeric NaN cannot be computed by the vectorized expressions"),
 							errhint("Run the statement with sift.enable_agg = off.")));
+}
+
+/* The NaN rows of register dst: those of a under the mask m (all rows when m is NULL), its own outside; a NaN only moves with its row */
+static void
+put_nan(Run *r, int dst, const SiftVec *a, const uint64 *m)
+{
+	SiftVec    *d = &r->c->regs[dst];
+
+	if (a->nan == NULL && (m == NULL || d->nan == NULL))
+	{
+		d->nan = m == NULL ? NULL : d->nan;
+		return;
+	}
+	for (int w = 0; w < r->nw; w++)
+		r->c->nan[dst][w] = m == NULL ? nword(r, a, w) : (nword(r, d, w) & ~m[w]) | (nword(r, a, w) & m[w]);
+	d->nan = r->c->nan[dst];
 }
 
 static inline size_t
@@ -278,7 +295,7 @@ op_arith(Run *r, const SiftVecOp *op)
 			arith128(d->data, a.data, b.data, (i128) op->imm_i64, bk, op->op, r->n);
 			break;
 		case SVEC_DATUM:
-			vx_ext_num_arith(batch_cxt(r->c), d, &a, &b, (SiftVecOpCode) op->op, chk, r->n);
+			vx_ext_num_arith(batch_cxt(r->c), d, &a, &b, (SiftVecOpCode) op->op, chk, r->n, f);
 			break;
 		default:
 			{
@@ -747,7 +764,6 @@ op_copy(Run *r, const SiftVecOp *op)
 	const SiftVec a = r->c->regs[op->a];
 	SiftVec    *d;
 
-	refuse_nan(r, &a, op->act);
 	if (op->dst == op->a && r->c->own[op->dst])
 		return;
 	d = own_reg(r, op->dst, op->type, op->scale);
@@ -758,6 +774,7 @@ op_copy(Run *r, const SiftVecOp *op)
 	else
 		for (int w = 0; w < r->nw; w++)
 			d->valid[w] = a.valid[w];
+	put_nan(r, op->dst, &a, NULL);
 }
 
 /* The rows of the mask take the value of the source; the mask goes by words of 64 rows, so that the loop of a word has a fixed length, and the rows of the last word one by one */
@@ -800,7 +817,7 @@ op_blend(Run *r, const SiftVecOp *op)
 	const SiftVec s = r->c->regs[op->a];
 	const uint64 *m = slot(r, op->c)->v;
 
-	refuse_nan(r, &s, op->c);
+	put_nan(r, op->dst, &s, m);
 	if (d->all_valid)
 	{
 		d->valid = r->c->valid[op->dst];

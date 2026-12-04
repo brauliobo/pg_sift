@@ -49,7 +49,7 @@ extern void vx_ext_load_str_col(SiftVec *d, const SiftVec *src, uint16 n);
 extern void vx_ext_load_str_const(SiftVec *d, const SiftStrView *sv, uint16 n);
 extern void vx_ext_arith_i16(int32 *o, const int32 *x, const int32 *y, int32 c, bool bk, SiftVecOpCode code, const uint64 *chk, uint16 n, Fail *f);
 extern void vx_ext_arith_f32(double *o, const double *x, const double *y, double c, bool bk, SiftVecOpCode code, const uint64 *chk, uint16 n, Fail *f);
-extern void vx_ext_num_arith(MemoryContext bcx, SiftVec *d, const SiftVec *a, const SiftVec *b, SiftVecOpCode code, const uint64 *chk, uint16 n);
+extern void vx_ext_num_arith(MemoryContext bcx, SiftVec *d, const SiftVec *a, const SiftVec *b, SiftVecOpCode code, const uint64 *chk, uint16 n, const Fail *f);
 extern void vx_ext_cast_to_datum(MemoryContext bcx, SiftVec *d, const SiftVec *a, SiftVecType from, int scale_from, const uint64 *chk, uint16 n);
 extern void vx_ext_cmp_str(const SiftVec *a, const SiftVec *b, const SiftStrView *bc, bool bk, SiftCmpOp cmp, Oid collid, const uint64 *act, uint16 n, uint64 *true_out);
 extern void vx_ext_cmp_numeric(const SiftVec *a, const SiftVec *b, SiftCmpOp cmp, const uint64 *act, uint16 n, uint64 *true_out);

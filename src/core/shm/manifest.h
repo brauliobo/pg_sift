@@ -244,7 +244,8 @@ extern uint64 sift_shm_tid_vm_changes(const RelFileLocator *locator, uint32 stri
 extern bool sift_shm_tid_lease_floor(const RelFileLocator *locator, uint64 next_vblock, uint64 *floor);
 extern void sift_shm_tid_vm_orphan_note(const RelFileLocator *locator);
 extern uint32 sift_shm_tid_vm_orphan_read(const RelFileLocator *locator);
-extern void sift_shm_tid_vm_orphan_clear(const RelFileLocator *locator, uint32 seen);
+/* Drops the orphan count VACUUM read (seen) once it swept every vblock: false when an orphan was noted since, whose mark the meta then keeps */
+extern bool sift_shm_tid_vm_orphan_clear(const RelFileLocator *locator, uint32 seen);
 
 #ifdef SIFT_TESTING
 /* A reader that found the slot of `looked_up` and pins it for `expected`: the slot went to another index between the two */

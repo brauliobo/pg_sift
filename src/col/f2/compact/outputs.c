@@ -3,6 +3,8 @@
  */
 #include "core/host.h"
 
+#include "storage/lmgr.h"
+
 #include "col/f2/compact/compact.h"
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/part/idx.h"
@@ -10,6 +12,7 @@
 #include "core/cmp.h"
 #include "core/part_lock.h"
 #include "core/memtrack.h"
+#include "core/part_lock.h"
 
 /* The blocks of a part, added to those a commit releases: its deletion vector is not among them, the commit releases the one the manifest holds when it is made */
 void
@@ -63,7 +66,6 @@ sift_compact_release_outputs(Relation rel, uint64 part_id, const SiftPartDesc *o
 	}
 }
 
-/* The compaction gives up under its locks: the outputs and what the fold wrote go back, nothing was committed */
 bool
 sift_compact_abandon(Relation rel, uint64 part_id, const SiftPartDesc *out, int nout, bool packed, void *fold)
 {

@@ -118,7 +118,9 @@ sift_agg_arg_val_type(Oid typid)
 static inline bool
 sift_agg_arg_cmp_type(Oid typid)
 {
-	return sift_agg_class(typid) != SAGG_C_BOOL && sift_agg_class(typid) != SAGG_C_TEXT && typid != NUMERICOID;
+	const SiftAggClass c = sift_agg_class(typid);
+
+	return (c == SAGG_C_I32 || c == SAGG_C_I64 || c == SAGG_C_F64) && typid != NUMERICOID;
 }
 
 /* the class of a column in the batches of an unnest: a char(n) is read as the strings of its dictionary */

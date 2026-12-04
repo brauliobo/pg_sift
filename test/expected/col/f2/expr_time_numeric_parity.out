@@ -236,8 +236,7 @@ SELECT k, colq(q, true) = colq(q, false) AS same FROM (VALUES
 (5 rows)
 
 -- the compute threads fold the leaves of plain integer columns; a numeric(p, 0), whose NaN in every granule the leaf holds out of line, is read by the scan alone (par_plain_col, as pin_begin);
--- a float4 path read with a test of its JSON type keeps the normal plan, as a float8 one does (a string the test leaves out raises in the cast; one string, so that
--- the error names the same value whichever row each path reads first)
+-- a float4 path read with a test of its JSON type keeps the normal plan, as a float8 one does (a string the test leaves out raises in the cast)
 RESET sift.test_limits;
 SET max_parallel_workers_per_gather = 2;
 SET parallel_setup_cost = 10000000;

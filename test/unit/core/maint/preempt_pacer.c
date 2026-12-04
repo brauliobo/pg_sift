@@ -78,7 +78,7 @@ test_p0_signals_yield_when_db_busy(void)
 
 	/* 1 worker in DB 5 actively running a P1 compaction on rel 1; P0 SLAB_FLUSH arrives on rel 2. */
 	fresh(1);
-	t = sift_maint_worker_reserve(m, &host, 5);
+	t = sift_maint_worker_reserve(m, &host, 5, SIFT_TIER_P0);
 	SIFT_CHECK(t.worker >= 0 && sift_maint_worker_started(m, t, 5, 4242, 1));
 	SIFT_CHECK(enq(5, 1, SIFT_MK_COMPACT_PART) == SIFT_ENQ_QUEUED);
 	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.tier == SIFT_TIER_P1);
@@ -91,7 +91,7 @@ test_p0_signals_yield_when_db_busy(void)
 
 	/* Also verify same-relation blocking: P0 PEND_DEL_FOLD arrives on rel 1 (stepped behind P1 compaction on rel 1). */
 	fresh(2);
-	t = sift_maint_worker_reserve(m, &host, 5);
+	t = sift_maint_worker_reserve(m, &host, 5, SIFT_TIER_P0);
 	SIFT_CHECK(t.worker >= 0 && sift_maint_worker_started(m, t, 5, 4242, 1));
 	SIFT_CHECK(enq(5, 1, SIFT_MK_COMPACT_PART) == SIFT_ENQ_QUEUED);
 	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.tier == SIFT_TIER_P1);
@@ -128,7 +128,7 @@ test_fast_lane_reserved_for_p0_p1(void)
 
 	/* Also verify claim_next does not let a second worker claim cold work when cap - 1 cold jobs are already running. */
 	fresh(2);
-	t0 = sift_maint_worker_reserve(m, &host, 5);
+	t0 = sift_maint_worker_reserve(m, &host, 5, SIFT_TIER_P0);
 	SIFT_CHECK(t0.worker >= 0 && sift_maint_worker_started(m, t0, 5, 4242, 1));
 	SIFT_CHECK(enq(5, 1, SIFT_MK_TAIL_SHRINK) == SIFT_ENQ_QUEUED);
 	SIFT_CHECK(enq(5, 2, SIFT_MK_SPLIT_PART) == SIFT_ENQ_QUEUED);
@@ -164,6 +164,26 @@ test_per_db_defer_cold_isolation(void)
 				(int) k, spawns, last_defer_db);
 }
 
+/* Without a launcher a deferred request starts the worker of its database, which waits the deferral out; a launcher comes back for it on its own */
+static void
+test_dynamic_deferred_starts_worker(void)
+{
+	SiftMaintReq r = {.db = 5, .rel = 1, .kind = SIFT_MK_TAIL_SHRINK, .tier = SIFT_MAINT_TIER_DEFAULT};
+
+	fresh(2);
+	deferred_db = 5;
+	SIFT_CHECKF(sift_maint_request(m, &host, SIFT_MAINT_MODE_LAUNCHER, &r) == SIFT_ENQ_QUEUED && spawns == 0,
+				"the launcher, not the request, comes back for deferred work (spawns=%d)", spawns);
+
+	fresh(2);
+	deferred_db = 5;
+	SIFT_CHECK(sift_maint_request(m, &host, SIFT_MAINT_MODE_DYNAMIC, &r) == SIFT_ENQ_QUEUED);
+	SIFT_CHECKF(spawns == 1 && sift_maint_due_soon(m, &host, 5), "deferred work of DB 5 must start a worker that stays (spawns=%d)", spawns);
+	r.rel = 2;
+	SIFT_CHECKF(sift_maint_request(m, &host, SIFT_MAINT_MODE_DYNAMIC, &r) == SIFT_ENQ_QUEUED && spawns == 1,
+				"a database with a worker gets no second one (spawns=%d)", spawns);
+}
+
 /* Unserved-DB P0 preemption: neither an aged lower-tier job on an unserved DB nor a lower-tier unserved DB
  * may suppress note_starved(SIFT_TIER_P0) when a P0 claim waits behind a lower-tier claim. */
 static void
@@ -174,7 +194,7 @@ test_unserved_db_p0_preemption(void)
 
 	/* Case 1: DB 5 runs P1 (max_workers=1); unserved DB 6 has aged P2 AND fresh P0 -> must starve P0, not P2! */
 	fresh(1);
-	t = sift_maint_worker_reserve(m, &host, 5);
+	t = sift_maint_worker_reserve(m, &host, 5, SIFT_TIER_P0);
 	SIFT_CHECK(t.worker >= 0 && sift_maint_worker_started(m, t, 5, 4242, 1));
 	SIFT_CHECK(enq(5, 1, SIFT_MK_COMPACT_PART) == SIFT_ENQ_QUEUED);
 	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.tier == SIFT_TIER_P1);
@@ -188,7 +208,7 @@ test_unserved_db_p0_preemption(void)
 
 	/* Case 2: DB 5 runs P1 (max_workers=1); served DB 5 has P0 AND unserved DB 7 has P2 -> must starve P0! */
 	fresh(1);
-	t = sift_maint_worker_reserve(m, &host, 5);
+	t = sift_maint_worker_reserve(m, &host, 5, SIFT_TIER_P0);
 	SIFT_CHECK(t.worker >= 0 && sift_maint_worker_started(m, t, 5, 4242, 1));
 	SIFT_CHECK(enq(5, 1, SIFT_MK_COMPACT_PART) == SIFT_ENQ_QUEUED);
 	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.tier == SIFT_TIER_P1);
@@ -206,6 +226,7 @@ main(void)
 	test_p0_signals_yield_when_db_busy();
 	test_fast_lane_reserved_for_p0_p1();
 	test_per_db_defer_cold_isolation();
+	test_dynamic_deferred_starts_worker();
 	test_unserved_db_p0_preemption();
 	free(m);
 	return sift_check_summary();

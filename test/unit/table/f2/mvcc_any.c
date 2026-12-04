@@ -2,7 +2,8 @@
  * test/unit/table/f2/mvcc_any.c - what a snapshot that takes any row (CLUSTER, VACUUM FULL, CREATE INDEX) and a dirty one see of a sift_table (table/f2/mvcc.c): the rows and column deltas
  * of committed writers ask the transaction log alone, never the process array (every TransactionIdIsInProgress takes ProcArrayLock and walks every backend), and the rows of a writer
  * that rolled back are gone while those of one still running are there. Every snapshot that is not MVCC judges a change as heapam does (core/xid_cache.h, R2-B4-10): SnapshotSelf sees the
- * changes of its own transaction, its deletes included, and not the inserts of a writer that runs.
+ * changes of its own transaction, its deletes included, and not the inserts of a writer that runs. SnapshotNonVacuumable never keeps the insert of a writer that crashed (neither
+ * committed nor aborted in the log), and a frozen deleter is settled without a question to the log.
  */
 #define SIFT_S49_STANDALONE 1
 
@@ -21,6 +22,7 @@
 #define RUNNING_XID 1100
 #define ABORTED_XID 1101
 #define OWN_XID 1102
+#define CRASHED_XID 1103
 
 static int	in_progress_calls;
 
@@ -34,7 +36,8 @@ TransactionIdIsInProgress(TransactionId xid)
 bool
 TransactionIdDidCommit(TransactionId xid)
 {
-	return xid != RUNNING_XID && xid != ABORTED_XID && xid != OWN_XID;
+	SIFT_CHECKF(TransactionIdIsNormal(xid), "the log was asked of the special xid %u", xid);
+	return xid != RUNNING_XID && xid != ABORTED_XID && xid != OWN_XID && xid != CRASHED_XID;
 }
 
 bool
@@ -97,6 +100,8 @@ check_nonmvcc_sees(void)
 		{SNAPSHOT_DIRTY, 1000, false, true}, {SNAPSHOT_DIRTY, ABORTED_XID, true, false},
 		{SNAPSHOT_ANY, OWN_XID, true, true}, {SNAPSHOT_ANY, 1000, false, false}, {SNAPSHOT_ANY, ABORTED_XID, true, false},
 		{SNAPSHOT_NON_VACUUMABLE, RUNNING_XID, true, true}, {SNAPSHOT_NON_VACUUMABLE, ABORTED_XID, true, false},
+		{SNAPSHOT_NON_VACUUMABLE, OWN_XID, true, true}, {SNAPSHOT_NON_VACUUMABLE, 1000, true, true}, {SNAPSHOT_NON_VACUUMABLE, CRASHED_XID, true, false},
+		{SNAPSHOT_ANY, CRASHED_XID, true, false}, {SNAPSHOT_SELF, CRASHED_XID, true, false}, {SNAPSHOT_DIRTY, CRASHED_XID, true, false},
 		{SNAPSHOT_TOAST, RUNNING_XID, true, true}, {SNAPSHOT_TOAST, RUNNING_XID, false, false}, {SNAPSHOT_TOAST, 1000, false, true},
 	};
 
@@ -111,10 +116,29 @@ check_nonmvcc_sees(void)
 	}
 }
 
+/* A frozen or invalid xid is settled: every insert is there, every delete is done but for SnapshotAny, which takes every row */
+static void
+check_special_xids(void)
+{
+	static const SnapshotType types[] = {SNAPSHOT_SELF, SNAPSHOT_DIRTY, SNAPSHOT_ANY, SNAPSHOT_NON_VACUUMABLE, SNAPSHOT_TOAST};
+	static const TransactionId xids[] = {InvalidTransactionId, FrozenTransactionId, BootstrapTransactionId};
+
+	for (size_t i = 0; i < lengthof(types); i++)
+		for (size_t x = 0; x < lengthof(xids); x++)
+		{
+			SnapshotData snap = {.snapshot_type = types[i]};
+			SiftTblVis	v = {.snap = &snap};
+
+			SIFT_CHECKF(change_visible(&v, xids[x], 0, true), "snapshot type %d: the insert of xid %u is not seen", (int) types[i], xids[x]);
+			SIFT_CHECKF(change_visible(&v, xids[x], 0, false) == (types[i] != SNAPSHOT_ANY), "snapshot type %d: the delete of xid %u judged wrong", (int) types[i], xids[x]);
+		}
+}
+
 int
 main(void)
 {
 	check_nonmvcc_sees();
+	check_special_xids();
 	check_snapshot(SNAPSHOT_ANY, "any");
 	check_snapshot(SNAPSHOT_DIRTY, "dirty");
 	return sift_check_summary();

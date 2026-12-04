@@ -353,14 +353,15 @@ sift_f2_path_granule_exact(Relation rel, const SiftPart *part, const SiftGranule
 	char	   *rec = MemoryContextAllocHuge(CurrentMemoryContext, gd->data_len);	/* check-memory: allow bounded to one granule record */
 	SiftGranuleView v;
 	uint8		tags[SIFT_GRANULE_ROWS];
+	int			n;
 
 	want[exc->col] = true;
 	sift_part_read_granule_into(rel, part, exc->granule, want, gd, rec);
 	v = sift_granule_open_part(rel, part, rec, gd->data_len, gd);
-	sift_granule_tags(&v, exc->col, tags);
+	n = sift_granule_tags(&v, exc->col, tags);
 	pfree(rec);
 	pfree(want);
-	for (int r = 0; r < gd->nrows; r++)
+	for (int r = 0; r < n; r++)
 		if (!sift_f2_path_tag_exact(tags[r]))
 			return false;
 	return true;

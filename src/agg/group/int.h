@@ -46,6 +46,14 @@ typedef struct AggCodeSlot
 	uint64		hash;
 } AggCodeSlot;
 
+/* where the pairs of a distinct slot of a set of keys are: in its grouped flat set, in the tiered pool of its groups (agg/group/dist_tiered.c), or moved to the exact set for good */
+typedef enum AggDistTier
+{
+	DIST_TIER_IDLE,
+	DIST_TIER_ACTIVE,
+	DIST_TIER_MOVED
+} AggDistTier;
+
 typedef struct AggSet
 {
 	struct SiftAggGroup *owner;
@@ -69,9 +77,8 @@ typedef struct AggSet
 	SiftDistinctU64 **flat;		/* a set with no keys: the flat set of each integer COUNT(DISTINCT), NULL once its values moved to dist */
 	bool	   *flat_moved;
 	SiftDu64G **gflat;			/* a set of keys: the grouped flat set of each integer COUNT(DISTINCT), NULL once its pairs moved to dist */
-	bool	   *gflat_moved;
+	AggDistTier *dist_tier;		/* a set of keys: where the pairs of each distinct slot are */
 	SiftTieredSet **tiered;		/* a set of keys: Tier 1/2 slab/bitset pool per distinct slot (NULL while Tier 0 suffices) */
-	bool	   *tiered_active;	/* per distinct slot: tiered path ran on this set */
 	bool	   *tiered_in_dist; /* per distinct slot: pairs were flushed to dist on spill or budget */
 	SiftFusedDistinct **fused;	/* fused distinct tables per fused group (0..nfused-1) */
 	bool	   *fused_moved;
@@ -243,6 +250,13 @@ static inline bool
 group_is_ext(const SiftAggCall *a)
 {
 	return (a->kind >= SAGG_STDDEV_POP && a->kind <= SAGG_BOOL_AND) || a->kind == SAGG_COUNT_ROWS || group_is_text_slot(a);
+}
+
+/* the state of the aggregate does not fit an AggAcc: a record of it carries a tail (a generic or ordered-set state, or text values) */
+static inline bool
+sift_agg_has_record_tail(const SiftAggCall *a)
+{
+	return group_is_gen(a) || group_is_text_slot(a);
 }
 
 extern PGDLLIMPORT bool sift_agg_exact_float;

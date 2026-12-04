@@ -72,10 +72,10 @@ SELECT m, dec_schema_nsort('dec_idx', m) FROM (VALUES (1), (200)) v(m) ORDER BY 
 -- the check of an index reads the row pack of each of its parts (an index for each case: a part written stays in its manifest)
 CREATE TABLE rpa (id int, v text);
 INSERT INTO rpa SELECT i, md5(i::text) FROM generate_series(1, 200) i;
-CREATE INDEX rpa_idx ON rpa USING sift_col (id, v);
+CREATE INDEX rpa_idx ON rpa USING sift_col (id);
 CREATE TABLE rpb (id int, v text);
 INSERT INTO rpb SELECT i, md5(i::text) FROM generate_series(1, 200) i;
-CREATE INDEX rpb_idx ON rpb USING sift_col (id, v);
+CREATE INDEX rpb_idx ON rpb USING sift_col (id);
 SELECT dec_row_pack_check('rpa_idx', 0);
  dec_row_pack_check 
 --------------------

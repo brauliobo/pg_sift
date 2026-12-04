@@ -529,11 +529,14 @@ sift_shm_tid_vm_orphan_read(const RelFileLocator *locator)
 	return t != NULL ? pg_atomic_read_u32(vm_orphan_of(t, locator)) : 0;
 }
 
-void
+bool
 sift_shm_tid_vm_orphan_clear(const RelFileLocator *locator, uint32 seen)
 {
 	Table	   *t = sift_shm_registry();
 
-	if (t != NULL && seen != 0)
-		(void) pg_atomic_compare_exchange_u32(vm_orphan_of(t, locator), &seen, 0);
+	if (t == NULL)
+		return true;
+	if (seen == 0)
+		return pg_atomic_read_u32(vm_orphan_of(t, locator)) == 0;
+	return pg_atomic_compare_exchange_u32(vm_orphan_of(t, locator), &seen, 0);
 }

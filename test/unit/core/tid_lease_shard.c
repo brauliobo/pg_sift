@@ -183,9 +183,28 @@ test_shard_overflow_and_slot_scaling(void)
 	SIFT_CHECK(floor == 1000 && tid_lease_reads <= 128);
 }
 
+/* VACUUM drops the orphan count it read only while no orphan was noted since: the count of one noted during its sweep stays, so the meta keeps its mark (R2-B4-02) */
+static void
+test_vm_orphan_clear_race(void)
+{
+	RelFileLocator loc = {.spcOid = 1663,.dbOid = 5,.relNumber = 50001};
+	uint32		seen;
+
+	setup_tables();
+	SIFT_CHECK(sift_shm_tid_vm_orphan_clear(&loc, 0));
+	sift_shm_tid_vm_orphan_note(&loc);
+	SIFT_CHECKF(!sift_shm_tid_vm_orphan_clear(&loc, 0), "a count read as 0 dropped an orphan noted after the read");
+	seen = sift_shm_tid_vm_orphan_read(&loc);
+	sift_shm_tid_vm_orphan_note(&loc);
+	SIFT_CHECKF(!sift_shm_tid_vm_orphan_clear(&loc, seen) && sift_shm_tid_vm_orphan_read(&loc) == 2, "an orphan noted during the sweep was dropped");
+	seen = sift_shm_tid_vm_orphan_read(&loc);
+	SIFT_CHECKF(sift_shm_tid_vm_orphan_clear(&loc, seen) && sift_shm_tid_vm_orphan_read(&loc) == 0, "the count read is not dropped");
+}
+
 int
 main(void)
 {
+	test_vm_orphan_clear_race();
 	test_sharded_floor_no_4096_scan();
 	test_no_bucket_wide_floor_zero();
 	test_shard_overflow_and_slot_scaling();

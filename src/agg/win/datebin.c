@@ -4,7 +4,6 @@
 #include "agg/win/datebin.h"
 
 #include "agg/tseries_fast.h"
-#include "agg/acc_wide.h"
 
 /* ---- date_bin ---- */
 
@@ -325,7 +324,8 @@ sift_winx_create(MemoryContext cx, const SiftWinxSpec *spec, SiftWinxNext next, 
 		const SiftWinxFunc *fn = &spec->func[f];
 
 		SIFT_INVARIANT(!winx_has_cell(fn->kind) || fn->offset <= SIFT_WINX_MAX_OFFSET, "window: LAG or LEAD offset out of range");
-		SIFT_INVARIANT(!sift_winx_is_var(fn->kind) || fn->arg_type != SVEC_NUM128, "window: the variance of a numeric of more than 18 digits stays with PostgreSQL");
+		SIFT_INVARIANT(fn->arg_type != SVEC_NUM128 || !(sift_winx_is_var(fn->kind) || fn->kind == SWX_SUM || fn->kind == SWX_AVG),
+					   "window: the sum, average and variance of a numeric of more than 18 digits stay with PostgreSQL");
 		w->cell_of_func[f] = winx_has_cell(fn->kind) ? w->ncells++ : -1;
 		if (fn->kind == SWX_LAG && fn->offset > 0)
 			w->fs[f].ring = MemoryContextAllocZero(cx, sizeof(WinxCell) * fn->offset);
@@ -458,7 +458,7 @@ winx_fill(const SiftWinx *w, int f, WinxState *s, SiftWinxVal *v)
 	const SiftWinxFunc *fn = &w->spec.func[f];
 	bool		is_float = fn->arg_type == SVEC_F64;
 	bool		is_wide = fn->arg_type == SVEC_NUM128;
-	bool		is_num = fn->arg_type == SVEC_NUM64 || is_wide;
+	bool		is_num = fn->arg_type == SVEC_NUM64;
 
 	memset(v, 0, sizeof(*v));
 	v->n = s->n;
@@ -567,9 +567,7 @@ winx_fold(WinxState *s, SiftWinxKind kind, SiftVecType type, const SiftVec *v, u
 			const SiftI128 *p = &((const SiftI128 *) v->data)[r];
 			__int128	x = (__int128) (((u128) (uint64) p->hi << 64) | p->lo);
 
-			if (sum && !sift_win_i128_add(&s->sum, x))
-				sift_agg_wide_overflow();
-			else if (!sum && (s->n == 0 || (min ? x < s->ext : x > s->ext)))
+			if (s->n == 0 || (min ? x < s->ext : x > s->ext))
 				s->ext = x;
 			break;
 		}

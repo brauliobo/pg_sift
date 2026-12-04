@@ -7,6 +7,7 @@
 #include "col/codec/codec.h"
 #include "col/f2/gpu/chunk.h"
 #include "col/granule/int.h"
+#include "core/span.h"
 
 SiftVkKey
 sift_gpu_chunk_key(const RelFileLocator *loc, uint32 part_id, uint64 part_gen, uint32 phys, uint32 granule)
@@ -122,16 +123,16 @@ static bool
 unwrap_chunk(SiftVkChunk *out, uint32 body_off, const char **why)
 {
 	const uint8 *raw = out->bytes;
-	uint32		blen,
-				tail;
+	uint32		blen;
+	uint64		tail;
 	StringInfoData blob,
 				chunk;
 	uint32		head[2];
 
-	if ((uint64) body_off + 8 > out->len)
+	if (!sift_range_within(body_off, 8, out->len))
 		return refuse(why, "a chunk is shorter than its blob");
 	memcpy(&blen, raw + body_off, sizeof(blen));
-	tail = body_off + 8 + ((blen + 7) & ~7u);
+	tail = (uint64) body_off + 8 + (((uint64) blen + 7) & ~(uint64) 7);
 	if (tail > out->len)
 		return refuse(why, "the blob of a chunk is longer than the chunk");
 	initStringInfo(&blob);

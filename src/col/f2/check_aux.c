@@ -286,6 +286,55 @@ check_preagg(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 	return NULL;
 }
 
+static uint64
+align8(uint64 n)
+{
+	return (n + 7) & ~(uint64) 7;
+}
+
+const char *
+sift_aux_schema(const SiftAuxPart *p, const uint8 *sec, uint64 len, SiftAuxSchema *s)
+{
+	uint16		hdr[2];
+	uint64		off;
+	uint16		npromo;
+
+	if (len < sizeof(hdr))
+		return "the schema is shorter than its header";
+	memcpy(hdr, sec, sizeof(hdr));
+	if (hdr[0] != p->ncols)
+		return "the schema names another number of columns than the part has";
+	s->ncols = hdr[0];
+	s->nsort = hdr[1] & 0x00FF;
+	off = (4 + (uint64) hdr[0] + 1) & ~(uint64) 1;
+	if (s->nsort > SIFT_KEY_ORDER_MAX || off + (uint64) s->nsort * (sizeof(uint16) + 1) > len)
+		return "the schema does not hold the sort columns it names";
+	memcpy(s->sort_cols, sec + off, s->nsort * sizeof(uint16));
+	memcpy(s->sort_flags, sec + off + s->nsort * sizeof(uint16), s->nsort);
+	off += (uint64) s->nsort * (sizeof(uint16) + 1);
+	for (int k = 0; k < s->nsort; k++)
+		if (s->sort_cols[k] >= hdr[0])
+			return "the schema sorts by a column the part does not have";
+	if ((hdr[1] & SIFT_SCHEMA_EXT_PROMO) != 0)
+	{
+		off = align8(off);
+		if (off + sizeof(npromo) > len)
+			return "the schema does not hold its promotions";
+		memcpy(&npromo, sec + off, sizeof(npromo));
+		off = align8(off + sizeof(npromo)) + (uint64) npromo * sizeof(SiftColPromo);
+		if (off > len)
+			return "the schema does not hold its promotions";
+	}
+	s->ids = NULL;
+	if ((hdr[1] & SIFT_SCHEMA_EXT_ATTNUM) == 0)
+		return NULL;
+	off = align8(off);
+	if (off + (uint64) hdr[0] * sizeof(SiftPartColIdentity) > len)
+		return "the schema does not hold the identities of its columns";
+	s->ids = (const SiftPartColIdentity *) (sec + off);
+	return NULL;
+}
+
 typedef const char *(*AuxCheck) (const SiftAuxPart *p, const uint8 *sec, uint64 len);
 
 static const struct

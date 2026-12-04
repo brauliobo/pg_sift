@@ -229,6 +229,8 @@ sift_dv_mask64(const SiftDvGran *g, Snapshot snap, uint64 *words128)
 	SiftXidCache xc;
 
 	memset(words128, 0, SIFT_DV_MASK_WORDS * sizeof(uint64));
+	if (snap != NULL && snap->snapshot_type == SNAPSHOT_ANY)
+		return 0;
 	if (snap != NULL && g->xmax != NULL)
 		sift_xid_cache_init(&xc, snap);
 	for (int i = 0; i < g->ndead; i++)

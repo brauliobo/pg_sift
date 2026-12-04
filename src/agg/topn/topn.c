@@ -33,6 +33,7 @@
 #include "agg/cost/card.h"
 #include "agg/cost/cost.h"
 #include "agg/gpu.h"
+#include "agg/ht/ht.h"
 #include "agg/explain.h"
 #include "agg/refuse.h"
 #include "agg/par/pg.h"
@@ -363,7 +364,8 @@ leading_key_ordered(const SiftAggTopNSpec *spec)
 {
 	const int	att = spec->key[0].attno;
 
-	return !spec->is_table && sift_agg_rel_sorted_by(spec->indexoid, false, &att, 1) && spec->order[0].desc == spec->order[0].nulls_first;
+	return !spec->is_table && sift_agg_col_order_ok(spec->key[0].typid, spec->collation[0], true) && sift_agg_rel_sorted_by(spec->indexoid, false, &att, 1) &&
+		spec->order[0].desc == spec->order[0].nulls_first;
 }
 
 /* How far the granules follow the leading key, best first: all the way when the parts are sorted by it, else as far as its column follows the order of the rows (the zones of the granules

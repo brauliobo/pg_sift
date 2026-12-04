@@ -29,11 +29,15 @@ typedef enum SiftKeyOp
 	SIFT_KOP_PREFIX				/* TEXT: the bytes of vals[0] are a prefix of the value */
 } SiftKeyOp;
 
-/* A predicate of one conjunct on key column col (its place in key_order); a predicate on a column that is none of them is not given */
+/*
+ * A predicate of one conjunct on key column col (its place in key_order); a predicate on a column that is none of them is not given. nan: the NULL of the column also stands for a NaN (a
+ * numeric held as an integer), which the predicate keeps: a column whose predicates all keep it reaches its NULLs too.
+ */
 typedef struct SiftKeyPred
 {
 	uint8		col;
 	uint8		op;				/* SiftKeyOp */
+	bool		nan;
 	int			nvals;
 	const SiftKeyVal *vals;
 } SiftKeyPred;

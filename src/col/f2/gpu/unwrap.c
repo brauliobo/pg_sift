@@ -119,7 +119,10 @@ node_bytes(Unwrap *u, const uint8 *p, uint32 size)
 	/* check-memory: allow the values of one chunk of a granule, at most SIFT_GRANULE_ROWS */
 	v = palloc(u->rows * sizeof(int64));
 	if (!byte_values(u, p, size, v))
+	{
+		pfree(v);
 		return false;
+	}
 	lo = hi = v[0];
 	for (uint32 i = 1; i < u->rows; i++)
 	{
@@ -145,13 +148,20 @@ static bool
 node_children(Unwrap *u, const uint8 *p, uint32 size, uint32 head, uint32 len_off, bool two, uint32 rows_a, uint32 rows_b)
 {
 	uint32		rows = u->rows,
-				na = u32_at(p + len_off),
-				nb = two ? u32_at(p + len_off + 4) : 0,
-				start = u->out != NULL ? u->out->len - head : 0,
+				na,
+				nb,
+				start = u->out != NULL ? u->out->len : 0,
 				mark;
 
-	if (head > size || (uint64) head + na + nb > size)
+	if (head > size)
+		return fail(u, "a node of a chunk is shorter than its head");
+	na = u32_at(p + len_off);
+	nb = two ? u32_at(p + len_off + 4) : 0;
+	if ((uint64) head + na + nb > size)
 		return fail(u, "a node of a chunk is longer than its parent says");
+	if (rows_a > SIFT_CC_MAXROWS || rows_b > SIFT_CC_MAXROWS)
+		return fail(u, "a node of a chunk has a child of more rows than a chunk holds");
+	put(u, p, head);
 	u->rows = rows_a;
 	mark = u->out != NULL ? u->out->len : 0;
 	if (!node(u, p + head, na))
@@ -225,13 +235,10 @@ node_at(Unwrap *u, const uint8 *p, uint32 size)
 			return true;
 		case SIFT_CCN_RLE:
 		case SIFT_CCN_DICT:
-			put(u, p, 16);
 			return node_children(u, p, size, 16, 8, true, u32_at(p + 4), p[0] == SIFT_CCN_RLE ? u32_at(p + 4) : u->rows);
 		case SIFT_CCN_ALP:
-			put(u, p, 32);
 			return node_children(u, p, size, 32, 8, true, u->rows, u32_at(p + 4));
 		case SIFT_CCN_SCALE:
-			put(u, p, 24);
 			return node_children(u, p, size, 24, 4, false, u->rows, 0);
 		case SIFT_CCN_WRAP:
 			return node_wrap(u, p, size);

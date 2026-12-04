@@ -357,8 +357,8 @@ extern int	sift_granule_frame_str(const SiftGranuleView *v, int col, uint32 fram
 extern void sift_granule_frame_f8(const SiftGranuleView *v, int col, uint32 frame, double *out);
 extern uint8 sift_granule_point_tag(const SiftGranuleView *v, int col, uint16 row);
 
-/* The SIFT_COLTAG_* of the rows whose value the column could not hold (0 for the others) */
-extern void sift_granule_tags(const SiftGranuleView *v, int col, uint8 *tag);
+/* The SIFT_COLTAG_* of the values whose value the column could not hold (0 for the others): one for each value of the chunk (sift_granule_chunk_len), their count */
+extern int	sift_granule_tags(const SiftGranuleView *v, int col, uint8 *tag);
 
 /* A row of the leaf of a key of a jsonb document has the key when it holds a value or its tag says the key is there: a JSON null, a value of another type, a document that is an array or a string that holds it */
 extern bool sift_key_row_present(bool isnull, uint8 tag);
@@ -749,6 +749,36 @@ StaticAssertDecl(sizeof(SiftZone) == 24, "SiftZone must be 24 bytes");
 #define SIFT_ZONE_KEY_EXACT		(UINT32_C(1) << 7)	/* the key presence of the granule (SIFT_ZONE_KEY_ALL_*) is exact regardless of value-type exceptions */
 /* with SIFT_ZONE_FLOAT: every non-null value is an integral double below SIFT_F8_EXACT_INT (no NaN, no fraction), of a shredded float8 leaf exactly its JSON number; bit 24, past the bits of SIFT_ZONE_PROMO */
 #define SIFT_ZONE_ALL_INT_EXACT	(UINT32_C(1) << 24)
+
+/*
+ * The bounds of the time columns of a part (time_cols: 1 + the column, 0: none) over the zones of its ng granules, the zone of column c of granule g at zones[c * cstride + g * gstride]: the
+ * SIFT_PART_FLAG_HAS_TIME* of the slots that have a column. A slot whose zones bound no row is left empty (min above max).
+ */
+static inline uint32
+sift_part_zones_time_bounds(const SiftZone *zones, uint32 ng, size_t cstride, size_t gstride, const int *time_cols, int64 *tmin, int64 *tmax)
+{
+	uint32		flags = 0;
+
+	for (int s = 0; s < SIFT_MANIFEST_TIME_COLS; s++)
+	{
+		if (time_cols[s] <= 0)
+			continue;
+		tmin[s] = PG_INT64_MAX;
+		tmax[s] = PG_INT64_MIN;
+		for (uint32 g = 0; g < ng; g++)
+		{
+			const SiftZone *z = &zones[(size_t) (time_cols[s] - 1) * cstride + g * gstride];
+
+			if (!(z->flags & SIFT_ZONE_NONE))
+			{
+				tmin[s] = Min(tmin[s], z->min);
+				tmax[s] = Max(tmax[s], z->max);
+			}
+		}
+		flags |= SIFT_PART_FLAG_HAS_TIME(s);
+	}
+	return flags;
+}
 
 /* Whether min and max hold the least and the greatest integer of the column (and not the doubles of fmin and fmax, or nothing) */
 static inline bool

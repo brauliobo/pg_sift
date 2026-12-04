@@ -79,7 +79,9 @@ sift_vis_inserted(uint32 xmin, uint32 cmin, Snapshot snap)
 bool
 sift_vis_deleted(TransactionId xmax, CommandId cmax, Snapshot snap)
 {
-	return !TransactionIdIsValid(xmax) || sift_xid_snapshot_sees(snap, xmax, cmax, false);
+	if (snap->snapshot_type == SNAPSHOT_ANY)
+		return false;
+	return !TransactionIdIsNormal(xmax) || sift_xid_snapshot_sees(snap, xmax, cmax, false);
 }
 
 bool
@@ -91,7 +93,9 @@ sift_vis_inserted_cached(SiftXidCache *c, uint32 xmin, uint32 cmin)
 bool
 sift_vis_deleted_cached(SiftXidCache *c, TransactionId xmax, CommandId cmax)
 {
-	return !TransactionIdIsValid(xmax) || sift_xid_visible_cached(c, xmax, cmax, false);
+	if (c->snap->snapshot_type == SNAPSHOT_ANY)
+		return false;
+	return !TransactionIdIsNormal(xmax) || sift_xid_visible_cached(c, xmax, cmax, false);
 }
 
 static bool
@@ -206,7 +210,7 @@ sift_part_count_visible(Relation rel, const SiftPartDesc *d, uint32 part_id, con
 		bool		hit = px != NULL && sift_pdel_idx_may_hit_granule(px, &tix[g]);
 		FullTransactionId dv_xid = dg != NULL ? dg->xid_max : InvalidFullTransactionId;
 		SiftVisClass gc = pc == SIFT_VIS_PART_SETTLED_DV ? pc : sift_vis_granule_class(d, &dir[g], dv_xid, hit, sx);
-		bool		dv_outright = pc == SIFT_VIS_PART_SETTLED_DV || granule_dv_settled(d, dv_xid, sx);
+		bool		dv_outright = pc == SIFT_VIS_PART_SETTLED_DV || (FullTransactionIdIsValid(sx) && granule_dv_settled(d, dv_xid, sx));
 		SiftRowVer *vers = NULL;
 		uint64	   *tids = NULL;
 		int			n = dir[g].nrows;
