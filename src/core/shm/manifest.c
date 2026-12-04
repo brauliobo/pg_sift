@@ -543,7 +543,12 @@ sift_shm_manifest_peek(const RelFileLocator *locator, SiftShmIndexMeta *out)
 {
 	Table	   *t;
 
-	if (RecoveryInProgress() || !sift_shm_manifest_enabled() || (t = sift_shm_registry()) == NULL)
+	if (RecoveryInProgress())
+	{
+		sift_shm_note_standby_bypass(SIFT_SHM_MANIFEST);
+		return false;
+	}
+	if (!sift_shm_manifest_enabled() || (t = sift_shm_registry()) == NULL)
 		return false;
 	return slot_lookup(t, locator, out) != NULL && !(out->state_flags & SIFT_SHM_SLOT_STANDBY);
 }
@@ -677,8 +682,13 @@ pin_found_for(const RelFileLocator *looked_up, const RelFileLocator *expected, u
 	if (!sift_shm_manifest_enabled() || (t = sift_shm_registry()) == NULL)
 		return NULL;
 	s = slot_lookup(t, looked_up, &meta);
-	if (s == NULL || (version == 0 && (meta.state_flags & SIFT_SHM_SLOT_STANDBY)))
+	if (s == NULL)
 		return NULL;
+	if (version == 0 && (meta.state_flags & SIFT_SHM_SLOT_STANDBY))
+	{
+		sift_shm_note_standby_bypass(SIFT_SHM_MANIFEST);
+		return NULL;
+	}
 	if (!(meta.state_flags & SIFT_SHM_SLOT_HAS_SNAP) || (a = sift_shm_area_attach(t, SIFT_SHM_AREA_ATTACH)) == NULL)
 		return pin_missed(s);
 	snap = sift_shm_snap_ref(t, s, a);
@@ -706,6 +716,22 @@ sift_shm_manifest_pin_stat(const RelFileLocator *locator, uint64 *hits, uint64 *
 	*hits = pg_atomic_read_u64(&s->snap_hits) + (pending_hits.slot == s ? pending_hits.n : 0);
 	*misses = pg_atomic_read_u64(&s->snap_misses);
 	return true;
+}
+
+void
+sift_shm_manifest_pin_totals(uint64 *hits, uint64 *misses)
+{
+	Table	   *t;
+
+	*hits = *misses = 0;
+	if (!sift_shm_manifest_enabled() || (t = sift_shm_registry()) == NULL)
+		return;
+	for (int i = 0; i < SIFT_SHM_MANIFEST_SLOTS; i++)
+	{
+		*hits += pg_atomic_read_u64(&t->slot[i].snap_hits);
+		*misses += pg_atomic_read_u64(&t->slot[i].snap_misses);
+	}
+	*hits += pending_hits.n;
 }
 
 const SiftShmManifestSnap *

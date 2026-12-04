@@ -51,6 +51,7 @@ typedef struct SiftShmPoolStat
 	uint64		peak_bytes;
 	uint64		evictions;
 	uint64		refusals;
+	uint64		standby_bypassed;
 	bool		ledger;
 } SiftShmPoolStat;
 
@@ -59,6 +60,9 @@ extern void sift_shm_pool_stat(SiftShmPoolId pool, SiftShmPoolStat *out);
 
 /* a pool gave count entries back to make room for others */
 extern void sift_shm_note_eviction(SiftShmPoolId pool, uint64 count);
+
+/* a read went past the pool, to the disk, because the server is in recovery */
+extern void sift_shm_note_standby_bypass(SiftShmPoolId pool);
 
 /* Classifies a DSM table name to its fixed-ring pool, or SIFT_SHM_NPOOL if not a fixed ring. */
 static inline SiftShmPoolId

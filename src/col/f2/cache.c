@@ -128,7 +128,11 @@ sift_plan_cache_forget(const RelFileLocator *locator)
 		retire(s);
 }
 
-static const SiftCacheKind plan_kind = {"col_f2_part_cache", plan_oldest, plan_evict_one, sift_plan_cache_evict_all};
+static SiftCacheCounts plan_counts;
+
+static Size plan_bytes(void) { return sift_cache_cx_bytes(cache_cx); }
+
+static const SiftCacheKind plan_kind = {"col_f2_part_cache", plan_oldest, plan_evict_one, sift_plan_cache_evict_all, &plan_counts, plan_bytes};
 
 static void
 cache_init(void)
@@ -661,7 +665,7 @@ sift_plan_cache_get(Relation rel, MemoryContext mcxt)
 	if (cache == NULL)
 		cache_init();
 	s = cached(&rel->rd_locator);
-	if (s != NULL && s->manifest_version == meta.manifest_version && s->scope_dir_gen == meta.scope_dir_gen)
+	if (sift_cache_counted(&plan_counts, s != NULL && s->manifest_version == meta.manifest_version && s->scope_dir_gen == meta.scope_dir_gen))
 	{
 		PLAN_STAT(hits, 1);
 		return pin(s, mcxt);

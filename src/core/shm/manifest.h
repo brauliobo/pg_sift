@@ -210,6 +210,9 @@ extern void sift_shm_manifest_invalidate_db(Oid db);
 /* The pins of the snapshot of the index that found it and that did not, since the registry took the index; false: the registry has no slot for it */
 extern bool sift_shm_manifest_pin_stat(const RelFileLocator *locator, uint64 *hits, uint64 *misses);
 
+/* The same over every index the registry holds now (a slot given to another index starts its counts again) */
+extern void sift_shm_manifest_pin_totals(uint64 *hits, uint64 *misses);
+
 /* Pins the snapshot of the index until sift_shm_snap_unpin (or the end of the transaction, which warns of a pin left); NULL: there is none (or the slot went to another index meanwhile) */
 extern const SiftShmManifestSnap *sift_shm_snap_pin(const RelFileLocator *locator);
 extern const SiftShmManifestSnap *sift_shm_snap_pin_version(const RelFileLocator *locator, uint64 version);

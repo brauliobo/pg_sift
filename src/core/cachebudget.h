@@ -13,13 +13,32 @@
 
 #define SIFT_CACHE_MAX_KINDS 48
 
+/* lookups of a cache that found an entry and that did not, since the backend started (sift.cache_stats) */
+typedef struct SiftCacheCounts
+{
+	uint64		hits;
+	uint64		misses;
+} SiftCacheCounts;
+
 typedef struct SiftCacheKind
 {
 	const char *name;
 	uint64		(*oldest) (void);	/* the sift_cache_tick() of its least recently used entry nobody pins; UINT64_MAX when it has none */
 	bool		(*evict_one) (void);	/* drops that entry; false when none could be dropped */
 	void		(*evict_all) (void);	/* drops every entry nobody pins */
+	SiftCacheCounts *counts;	/* NULL: the cache does not count its lookups */
+	Size		(*bytes) (void);	/* the bytes its entries hold; NULL: it does not tell */
 } SiftCacheKind;
+
+static inline bool
+sift_cache_counted(SiftCacheCounts *c, bool hit)
+{
+	if (hit)
+		c->hits++;
+	else
+		c->misses++;
+	return hit;
+}
 
 extern PGDLLIMPORT int sift_backend_cache_kb;
 
@@ -54,6 +73,12 @@ extern uint64 sift_cache_tick(void);
 /* whether an entry last used at tick was used since the last transaction ended: a statement of this transaction may hold it, so a cache that keeps no count of its users does not evict it before the transaction does */
 extern bool sift_cache_used_in_xact(uint64 tick);
 extern void sift_cache_register(const SiftCacheKind *kind);
+
+/* the registered cache i of the backend and the entries the budget evicted from it; NULL past the last */
+extern const SiftCacheKind *sift_cache_kind_at(int i, uint64 *evictions);
+
+/* MemoryContextMemAllocated of an entry's context, 0 for none */
+extern Size sift_cache_cx_bytes(MemoryContext cx);
 
 /* drops the oldest unpinned entries of any cache until need more bytes fit the limit; false when need alone passes it or what is left is pinned */
 extern bool sift_cache_room(Size need);

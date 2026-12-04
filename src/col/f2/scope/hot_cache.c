@@ -96,6 +96,7 @@ static DvSlot dv_slots[HOT_DV_SLOTS];
 static SlabSlot slab_slots[HOT_SLAB_SLOTS];
 static LiveCubeSlot live_slots[HOT_LIVE_SLOTS];
 static bool hot_registered = false;
+static SiftCacheCounts hot_counts;
 
 static void
 sub_ensure_init(void)
@@ -368,10 +369,26 @@ hot_invalidate(uint32 hashvalue)
 			live_drop(&live_slots[i]);
 }
 
+static Size
+hot_bytes(void)
+{
+	Size		bytes = 0;
+
+	for (int i = 0; i < HOT_SUB_SLOTS; i++)
+		bytes += sift_cache_cx_bytes(sub_slots[i].cx);
+	for (int i = 0; i < HOT_DV_SLOTS; i++)
+		bytes += sift_cache_cx_bytes(dv_slots[i].cx);
+	for (int i = 0; i < HOT_SLAB_SLOTS; i++)
+		bytes += sift_cache_cx_bytes(slab_slots[i].cx);
+	for (int i = 0; i < HOT_LIVE_SLOTS; i++)
+		bytes += sift_cache_cx_bytes(live_slots[i].cx);
+	return bytes;
+}
+
 static void
 ensure_registered(void)
 {
-	static const SiftCacheKind kind = {"scope_hot", hot_oldest, hot_evict_one, hot_evict_all};
+	static const SiftCacheKind kind = {"scope_hot", hot_oldest, hot_evict_one, hot_evict_all, &hot_counts, hot_bytes};
 
 	if (!hot_registered)
 	{
@@ -412,7 +429,7 @@ sift_scope_hot_sub_get(const ScopeHotSubKey *key, uint32 *len)
 {
 	int16		idx = sub_find(key);
 
-	if (idx == HOT_SUB_NONE)
+	if (!sift_cache_counted(&hot_counts, idx != HOT_SUB_NONE))
 		return NULL;
 	sub_slots[idx].used = sift_cache_tick();
 	if (sub_lru_head != idx)
@@ -514,11 +531,13 @@ sift_scope_exact_cache_get(const RelFileLocator *locator, uint64 part_gen, uint6
 
 		if (e->kind == HOT_EXACT_MASK && RelFileLocatorEquals(e->locator, *locator) && e->meta_gen == part_gen)
 		{
+			sift_cache_counted(&hot_counts, true);
 			e->used = sift_cache_tick();
 			*mask = e->exact_mask;
 			return true;
 		}
 	}
+	sift_cache_counted(&hot_counts, false);
 	return false;
 }
 
@@ -613,10 +632,12 @@ sift_scope_dv_delta_get(const SiftDvDeltaKey *key, Snapshot snap, FullTransactio
 			need_covers(e->key.need, key->need) &&
 			mvcc_matches(e->settled, e->settled_after, &e->vis, snap, snap_xmin))
 		{
+			sift_cache_counted(&hot_counts, true);
 			e->used = sift_cache_tick();
 			return e->val;
 		}
 	}
+	sift_cache_counted(&hot_counts, false);
 	return NULL;
 }
 
@@ -727,10 +748,12 @@ sift_scope_slab_cache_get(const SiftSlabCacheKey *key, Snapshot snap, FullTransa
 		if (e->in_use && slab_key_eq(&e->key, key) &&
 			mvcc_matches(e->settled, e->settled_after, &e->vis, snap, snap_xmin))
 		{
+			sift_cache_counted(&hot_counts, true);
 			e->used = sift_cache_tick();
 			return e->val;
 		}
 	}
+	sift_cache_counted(&hot_counts, false);
 	return NULL;
 }
 
@@ -833,6 +856,7 @@ sift_scope_live_cube_get(const SiftLiveCubeKey *key, Snapshot snap, FullTransact
 			need_covers(e->key.need, key->need) &&
 			mvcc_matches(e->settled, e->settled_after, &e->vis, snap, snap_xmin))
 		{
+			sift_cache_counted(&hot_counts, true);
 			e->used = sift_cache_tick();
 			if (e->cube == NULL)
 				*is_empty = true;
@@ -844,6 +868,7 @@ sift_scope_live_cube_get(const SiftLiveCubeKey *key, Snapshot snap, FullTransact
 			return true;
 		}
 	}
+	sift_cache_counted(&hot_counts, false);
 	return false;
 }
 

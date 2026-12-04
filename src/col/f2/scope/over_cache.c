@@ -37,6 +37,7 @@ typedef struct GoneEntry
 } GoneEntry;
 
 static GoneCache gone_cache[4];
+static SiftCacheCounts gone_counts;
 
 static void
 gone_cache_drop(GoneCache *c)
@@ -90,6 +91,16 @@ gone_cache_clear(void)
 {
 	for (int i = 0; i < lengthof(gone_cache); i++)
 		gone_cache_drop(&gone_cache[i]);
+}
+
+static Size
+gone_cache_bytes(void)
+{
+	Size		bytes = 0;
+
+	for (int i = 0; i < lengthof(gone_cache); i++)
+		bytes += sift_cache_cx_bytes(gone_cache[i].cx);
+	return bytes;
 }
 
 static GoneKey
@@ -158,16 +169,18 @@ gone_cache_find_entry(const SiftF2ScopeParts *p, const GoneKey *gk, const GoneEn
 		if (e != NULL)
 		{
 			*entry = e;
+			sift_cache_counted(&gone_counts, true);
 			return c;
 		}
 	}
+	sift_cache_counted(&gone_counts, false);
 	return NULL;
 }
 
 void
 sift_f2s_gone_cache_put(const SiftF2ScopeParts *p, int64 key, SiftScopeSpan span, const SiftScopeCubeAcc *cube)
 {
-	static const SiftCacheKind kind = {"scope_exclusions", gone_cache_oldest, gone_cache_evict, gone_cache_clear};
+	static const SiftCacheKind kind = {"scope_exclusions", gone_cache_oldest, gone_cache_evict, gone_cache_clear, &gone_counts, gone_cache_bytes};
 	static bool registered;
 	GoneCache  *c;
 	GoneEntry  *e;

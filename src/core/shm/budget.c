@@ -38,7 +38,8 @@ typedef struct SiftShmPoolSlot
 	pg_atomic_uint64 refusals;
 	pg_atomic_uint64 evictions;
 	pg_atomic_uint64 fixed_bytes;	/* fixed DSM rings (dictshm/leafshm) mapped in dsmreg */
-	char		pad[PG_CACHE_LINE_SIZE - 5 * sizeof(pg_atomic_uint64)];
+	pg_atomic_uint64 standby_bypassed;	/* reads that went past the pool because the server is in recovery */
+	char		pad[PG_CACHE_LINE_SIZE - 6 * sizeof(pg_atomic_uint64)];
 } SiftShmPoolSlot;
 
 StaticAssertDecl(sizeof(SiftShmPoolSlot) == PG_CACHE_LINE_SIZE, "a pool of the ledger occupies one cache line");
@@ -56,6 +57,7 @@ StaticAssertDecl(sizeof(SiftShmLedger) == (SIFT_SHM_NPOOL + 1) * PG_CACHE_LINE_S
 static SiftShmLedger *ledger;
 static bool ledger_tried;
 static int64 local_credit[SIFT_SHM_NPOOL];
+static uint64 local_bypassed[SIFT_SHM_NPOOL];
 static bool exit_registered;
 
 void
@@ -98,6 +100,7 @@ ledger_init(SIFT_DSM_INIT_ARGS)
 		pg_atomic_init_u64(&l->pool[i].refusals, 0);
 		pg_atomic_init_u64(&l->pool[i].evictions, 0);
 		pg_atomic_init_u64(&l->pool[i].fixed_bytes, 0);
+		pg_atomic_init_u64(&l->pool[i].standby_bypassed, 0);
 	}
 	pg_atomic_init_u64(&l->total, 0);
 	pg_atomic_init_u64(&l->fixed_total, 0);
@@ -226,11 +229,18 @@ static void
 return_credits(int code, Datum arg)
 {
 	for (int i = 0; i < SIFT_SHM_NPOOL; i++)
+	{
 		if (local_credit[i] > 0)
 		{
 			ledger_give(ledger, i, local_credit[i]);
 			local_credit[i] = 0;
 		}
+		if (local_bypassed[i] > 0)
+		{
+			pg_atomic_fetch_add_u64(&ledger->pool[i].standby_bypassed, local_bypassed[i]);
+			local_bypassed[i] = 0;
+		}
+	}
 }
 
 static void
@@ -241,15 +251,20 @@ budget_xact_end(XactEvent event, void *arg)
 		return_credits(0, (Datum) 0);
 }
 
+static void
+register_exit(void)
+{
+	if (exit_registered)
+		return;
+	before_shmem_exit(return_credits, 0);
+	RegisterXactCallback(budget_xact_end, NULL);
+	exit_registered = true;
+}
+
 static int64
 credit(SiftShmPoolId pool, int64 bytes)
 {
-	if (!exit_registered)
-	{
-		before_shmem_exit(return_credits, 0);
-		RegisterXactCallback(budget_xact_end, NULL);
-		exit_registered = true;
-	}
+	register_exit();
 	return local_credit[pool] += bytes;
 }
 
@@ -364,6 +379,17 @@ sift_shm_pool_stat(SiftShmPoolId pool, SiftShmPoolStat *out)
 	out->peak_bytes = pg_atomic_read_u64(&l->pool[pool].peak_bytes);
 	out->evictions = pg_atomic_read_u64(&l->pool[pool].evictions);
 	out->refusals = pg_atomic_read_u64(&l->pool[pool].refusals);
+	out->standby_bypassed = pg_atomic_read_u64(&l->pool[pool].standby_bypassed) + local_bypassed[pool];
+}
+
+/* Counted by the backend and added to the ledger at the end of the transaction, as its credit is: a read in recovery writes no shared line */
+void
+sift_shm_note_standby_bypass(SiftShmPoolId pool)
+{
+	if (ledger_get() == NULL)
+		return;
+	register_exit();
+	local_bypassed[pool]++;
 }
 
 void

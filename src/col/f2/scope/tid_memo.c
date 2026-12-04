@@ -36,6 +36,7 @@ typedef struct MemoSlot
 
 static MemoSlot memo[MEMO_SLOTS];
 static bool memo_registered;
+static SiftCacheCounts memo_counts;
 
 static void
 memo_drop(MemoSlot *e)
@@ -90,10 +91,20 @@ memo_invalidate(uint32 hashvalue)
 	memo_evict_all();
 }
 
+static Size
+memo_bytes(void)
+{
+	Size		bytes = 0;
+
+	for (int i = 0; i < MEMO_SLOTS; i++)
+		bytes += sift_cache_cx_bytes(memo[i].cx);
+	return bytes;
+}
+
 static void
 memo_register(void)
 {
-	static const SiftCacheKind kind = {"scope_tid_memo", memo_oldest, memo_evict_one, memo_evict_all};
+	static const SiftCacheKind kind = {"scope_tid_memo", memo_oldest, memo_evict_one, memo_evict_all, &memo_counts, memo_bytes};
 
 	if (memo_registered)
 		return;
@@ -289,6 +300,7 @@ sift_f2s_tid_granules(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint64 *tids, uin
 				ngran = 0,
 				cap = Max(n, 1) * 2;
 
+	sift_cache_counted(&memo_counts, e != NULL);
 	*gran = palloc(cap * sizeof(uint32));
 	sift_sort_u64(tids, n);
 	n = (uint32) qunique(tids, n, sizeof(uint64), sift_cmp_u64);

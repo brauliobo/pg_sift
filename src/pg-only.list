@@ -266,6 +266,7 @@ col/am.h
 col/am/
 col/api/journal.h
 col/api/rel.h
+col/cache_stats.c
 col/chunk_hint.h
 col/cluster.c
 col/cluster.h
