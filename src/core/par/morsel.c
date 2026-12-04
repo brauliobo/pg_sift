@@ -153,7 +153,7 @@ sift_morsel_stop(SiftMorselQueue *q)
 SiftParArenas *
 sift_par_arenas_create(MemoryContext cx, uint32 nthreads, size_t scratch_bytes, size_t state_bytes, size_t work_bytes)
 {
-	SiftParArenas *ar = MemoryContextAllocZero(cx, sizeof(SiftParArenas));
+	SiftParArenas *ar = MemoryContextAllocAligned(cx, sizeof(SiftParArenas), PG_CACHE_LINE_SIZE, MCXT_ALLOC_ZERO);
 	const size_t sz[3] = {TYPEALIGN(SIFT_ARENA_ALIGN, scratch_bytes), TYPEALIGN(SIFT_ARENA_ALIGN, state_bytes), TYPEALIGN(SIFT_ARENA_ALIGN, work_bytes)};
 
 	Assert(nthreads >= 1 && nthreads <= SIFT_PAR_MAX_THREADS);

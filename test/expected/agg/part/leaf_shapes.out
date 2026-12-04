@@ -1,6 +1,6 @@
 -- Partitioned tables whose leaves differ from the parent or from each other, and generic plans that prune them as they begin. Every answer equals the
 -- normal plan's: an expression column of the index of the parent (lower(code)), an unnest of every partition of the table, a `= ANY ($1)` of a column that
--- is not the partition key before the `= ANY ($2)` of the key (the partitions of $2 are pruned), the Scope Summary and the Scope Scan of a partitioned table
+-- is not the partition key, or a `<> ANY ($1)` of the key, before the `= ANY ($2)` of the key (the partitions of $2 are pruned), the Scope Summary and the Scope Scan of a partitioned table
 -- pruned by the parameters of a generic plan (only the partitions kept are opened: the first one names the source), and a sift_table partition with a
 -- dropped column under the Scope Scan. Format 2: Format 1 keeps no scope summary and reads no expression column of an index.
 CREATE EXTENSION pg_sift_helpers;
@@ -86,6 +86,31 @@ EXECUTE any_key('{1,2}', '{2025-01-05,2025-03-07}');
  count | sum 
 -------+-----
     24 |  36
+(1 row)
+
+RESET sift.enable_agg;
+-- `<> ANY` of the key before its `= ANY`: the partitions of the `= ANY` are pruned
+PREPARE ne_key(date[], date[]) AS SELECT count(*), sum(score) FROM sp WHERE at <> ANY ($1) AND at = ANY ($2);
+SELECT pg_temp.plan('EXECUTE ne_key(''{2025-02-05}'', ''{2025-01-05,2025-03-07}'')');
+                          plan                           
+---------------------------------------------------------
+ Custom Scan (Sift Aggregate) (actual rows=1.00 loops=1)
+   Index: sp_1_id_member_id_at_score_idx
+   Partitions Considered: 2
+   Partitions Removed: 1
+(4 rows)
+
+EXECUTE ne_key('{2025-02-05}', '{2025-01-05,2025-03-07}');
+ count | sum 
+-------+-----
+   133 | 664
+(1 row)
+
+SET sift.enable_agg = off;
+EXECUTE ne_key('{2025-02-05}', '{2025-01-05,2025-03-07}');
+ count | sum 
+-------+-----
+   133 | 664
 (1 row)
 
 RESET sift.enable_agg;

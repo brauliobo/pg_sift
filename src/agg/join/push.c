@@ -414,10 +414,8 @@ sift_agg_charge_probes(const RelOptInfo *fact, double g, double *charged, RelOpt
 		if (probe->pathtype == T_IndexOnlyScan && fact->allvisfrac == 1.0 && ((const IndexPath *) probe)->indexinfo->relam == BTREE_AM_OID)
 		{
 			const IndexOptInfo *index = ((const IndexPath *) probe)->indexinfo;
-			const Cost extra = (g - *charged) * loops * probe->rows * btree_index_only_row_cost(index);
 
-			p->startup_cost += extra;
-			p->total_cost += extra;
+			p->total_cost += (g - *charged) * loops * probe->rows * btree_index_only_row_cost(index);
 		}
 		else
 		{

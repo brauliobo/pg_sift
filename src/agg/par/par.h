@@ -332,10 +332,19 @@ sift_agg_par_stats(SiftAggParDsmHdr *h, int pid)
 	return (SiftAggParWorkerStats *) ((char *) h + h->stats_off) + pid;
 }
 
-static inline pg_atomic_uint64 *
-sift_agg_par_dist_total(SiftAggParDsmHdr *h)
+/* One counter a line: the participants that end partitions add to every one of them */
+typedef union SiftAggParDistTotal
 {
-	return (pg_atomic_uint64 *) ((char *) h + h->dist_off);
+	pg_atomic_uint64 v;
+	char		pad[PG_CACHE_LINE_SIZE];
+} SiftAggParDistTotal;
+
+StaticAssertDecl(sizeof(SiftAggParDistTotal) == PG_CACHE_LINE_SIZE, "a distinct total owns its cache line");
+
+static inline pg_atomic_uint64 *
+sift_agg_par_dist_total(SiftAggParDsmHdr *h, uint32 s)
+{
+	return &((SiftAggParDistTotal *) ((char *) h + h->dist_off))[s].v;
 }
 
 /* ---- the run of one participant ---- */

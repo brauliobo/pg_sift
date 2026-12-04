@@ -38,5 +38,21 @@ SET parallel_tuple_cost = 0;
 SET min_parallel_table_scan_size = 0;
 SELECT result_of($q$SELECT count(*) AS c FROM mt GROUP BY date_trunc('month', ts) ORDER BY c LIMIT 1$q$) AS parallel;
 RESET ALL;
+-- Groups that do not fit hash memory are swept in bands of the month: each band holds whole months (the groups of Sift, and whether the heap gives the same rows)
+SET client_min_messages = warning;
+CREATE TABLE sh (k int, ts timestamp) WITH (autovacuum_enabled = false);
+INSERT INTO sh SELECT g % 29, '2020-01-01'::timestamp + g * interval '1 hour' FROM generate_series(1, 50000) g;
+CREATE TABLE sc (LIKE sh) WITH (autovacuum_enabled = false);
+INSERT INTO sc SELECT * FROM sh;
+CREATE INDEX sc_col ON sc USING sift_col (ts, k);
+VACUUM ANALYZE sh, sc;
+RESET client_min_messages;
+SET sift.agg_force = on;
+SET work_mem = '64kB';
+SET max_parallel_workers_per_gather = 0;
+SELECT sift_plan(q) AS sift, result_of('SELECT count(*) FROM (' || q || ') s') AS got, result_of(replace(q, 'sc', 'sh')) = result_of(q) AS same
+FROM (VALUES ($q$SELECT date_trunc('month', ts) AS m, k, count(*) FROM sc GROUP BY 1, 2 ORDER BY 1, 2$q$)) AS v(q);
+RESET ALL;
+DROP TABLE sh, sc;
 DROP TABLE mh, mt, mc;
 DROP FUNCTION result_of(text), sift_plan(text);
