@@ -81,7 +81,8 @@ def mcxt_switch_leak(name, params, first, body):
         if kind == 'open':
             branches.append(branch(text, at))
         elif kind == 'close':
-            branches.pop()
+            if branches:
+                branches.pop()
             live = {v: (d, None if r is not None and depth - 1 < r else r) for v, (d, r) in live.items() if depth - 1 >= d}
         elif kind == 'switch':
             live[word] = (depth, None)

@@ -62,7 +62,16 @@ sift_dirchain_memo_keep(Relation index, uint64 version, const SiftSegEntry *segs
 	if (!sift_cache_room(bytes))
 		return NULL;
 	at = MemoryContextAlloc(sift_cache_lru_context(&memos), Max(bytes, 1));
-	e = sift_cache_lru_enter(&memos, &index->rd_locator);
+	PG_TRY();
+	{
+		e = sift_cache_lru_enter(&memos, &index->rd_locator);
+	}
+	PG_CATCH();
+	{
+		sift_cache_free(at);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	e->root = chain->root;
 	e->version = version;
 	e->bytes = bytes;

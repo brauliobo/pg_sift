@@ -230,6 +230,7 @@ typedef struct SqErrorFrame
 	sigjmp_buf	jmp;
 	struct SqErrorFrame *prev;
 	MemoryContext cx;				/* restored on catch */
+	bool		cache_held;			/* the frame runs inside sift_host_cache_lock() */
 } SqErrorFrame;
 
 /* The lock of the process-wide caches of the engine (bm25/prefix.c); an error that leaves the section that holds it releases it */
@@ -240,6 +241,7 @@ extern void sift_host_cache_unlock(void);
 extern void sift_host_segcache_drop_rel(Oid rel);
 
 extern _Thread_local SqErrorFrame *sq_error_top;
+extern _Thread_local bool sq_cache_held;
 extern const char *sq_errmsg(void);
 extern int sq_errcode(void);
 extern void sq_error_set(int code, const char *fmt,...) pg_attribute_printf(2, 3);
@@ -250,6 +252,7 @@ extern void sq_error_rethrow(void) pg_attribute_noreturn();
 		SqErrorFrame sq_frame_; \
 		sq_frame_.prev = sq_error_top; \
 		sq_frame_.cx = CurrentMemoryContext; \
+		sq_frame_.cache_held = sq_cache_held; \
 		sq_error_top = &sq_frame_; \
 		if (sigsetjmp(sq_frame_.jmp, 0) == 0) {
 

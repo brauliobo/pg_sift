@@ -330,7 +330,7 @@ const char *
 sift_keystore_string(SiftKeyStore *ks, uint32 code, uint32 *len)
 {
 	if (code >= ks->view->total)
-		pfree(view_refresh(ks));
+		sift_dir_free(view_refresh(ks));
 	if (code >= ks->view->total)
 		ks_corrupt(ks->rel, "a code is past the codes of the store");
 	return view_string(ks->view, code, len);
@@ -569,7 +569,7 @@ merge_when_idle(SiftKeyStore *ks, const SiftCcPolicy *pol)
 		lock_extend(ks);
 	snap = view_refresh(ks);
 	merge_runs(ks, pol, snap);
-	pfree(snap);
+	sift_dir_free(snap);
 	if (in_group)
 		sift_extension_unlock(ks->rel);
 	UnlockPage(ks->rel, SIFT_KEYSTORE_MERGE_LOCK_BLKNO, ExclusiveLock);
@@ -613,7 +613,7 @@ map_codes(SiftKeyStore *ks, SiftCDict *batch, uint32 *map)
 void
 sift_keystore_refresh(SiftKeyStore *ks)
 {
-	pfree(view_refresh(ks));
+	sift_dir_free(view_refresh(ks));
 	view_index(ks);
 }
 
@@ -621,7 +621,7 @@ int64
 sift_keystore_find_code(SiftKeyStore *ks, const char *s, uint32 len)
 {
 	if (!ks->view->loaded)
-		pfree(view_refresh(ks));
+		sift_dir_free(view_refresh(ks));
 	view_index(ks);
 	return view_find(ks->view, s, len, sift_cdict_mem_hash(s, len));
 }
@@ -711,7 +711,7 @@ sift_keystore_word_codes(SiftKeyStore *ks, const int64 *words, uint32 nwords, in
 	if (nwords == 0)
 		return true;
 	if (!v->loaded)
-		pfree(view_refresh(ks));
+		sift_dir_free(view_refresh(ks));
 	word_index(ks);
 	if (v->word_slots == NULL)
 		return true;
@@ -795,12 +795,12 @@ sift_keystore_intern(SiftKeyStore *ks, const SiftCDict *batch_in, const SiftCcPo
 	uint32		appended;
 
 	memset(map, 0xff, batch->n * sizeof(uint32));
-	pfree(view_refresh(ks));
+	sift_dir_free(view_refresh(ks));
 	map_codes(ks, batch, map);
 	if (unmapped(map, batch->n) == 0)
 		return 0;
 	lock_extend(ks);
-	pfree(view_refresh(ks));
+	sift_dir_free(view_refresh(ks));
 	map_codes(ks, batch, map);
 	appended = unmapped(map, batch->n) > 0 ? append_missing(ks, batch, pol, map) : 0;
 	sift_extension_unlock(ks->rel);

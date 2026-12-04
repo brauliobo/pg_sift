@@ -25,6 +25,8 @@
 #include "bm25/query/query.h"
 #include "core/f1/store/store.h"
 
+#define ALIGN4(x)		(((uint64) (x) + 3) & ~(uint64) 3)	/* the alignment of the streams of a segment */
+
 #define SIFT_DICT_BLOCK			32
 #define SIFT_DICT_BLOCK_MAX_BYTES	PG_UINT16_MAX	/* the length of a block is the first two bytes of it */
 #define SIFT_DICT_ROOT_FANOUT	256
