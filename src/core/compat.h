@@ -92,6 +92,8 @@ sift_plan_kids(const Plan *plan)
 			return ((const BitmapOr *) plan)->bitmapplans;
 		case T_CustomScan:
 			return ((const CustomScan *) plan)->custom_plans;
+		case T_SubqueryScan:
+			return list_make1(((const SubqueryScan *) plan)->subplan);
 		default:
 			return NIL;
 	}
@@ -109,8 +111,9 @@ sift_node_disabled(const Plan *plan, const List *kids)
 		case T_HashJoin:
 			return !enable_hashjoin;
 		case T_Sort:
-		case T_IncrementalSort:
 			return !enable_sort && plan->startup_cost >= disable_cost;
+		case T_IncrementalSort:
+			return !enable_incremental_sort || (!enable_sort && plan->startup_cost >= disable_cost);
 		case T_BitmapHeapScan:
 			return !enable_bitmapscan;
 		default:

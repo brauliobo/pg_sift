@@ -358,12 +358,13 @@ rows_index_scan(AggPlan *p, uint32 k, Cost *scan, double *fed)
 	return true;
 }
 
-/* the path of the best K rows of the one relation of the statement: over its own store when it is a sift_table, else over the first of its indexes that serves it; NULL for none */
+/* the path of the best K rows of the one relation of the statement: over its own store when it is a sift_table, else over the cheapest of its indexes that serve it; NULL for none */
 static Path *
 rows_rel_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, uint32 k, bool from_store)
 {
 	const Oid	relid = planner_rt_fetch(rel->relid, root)->relid;
 	Cost		scan;
+	Path	   *best = NULL;
 
 	const double limit = k - offset_rows(root->parse);
 
@@ -380,11 +381,15 @@ rows_rel_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, uint32 k, boo
 	{
 		AggPlan		p = {.root = root,.rel = rel,.out = out,.relid = ix->indexoid,.index = ix,.batch_ok = true,.rows_from_store = from_store};
 		double		fed;
+		Path	   *path;
 
-		if (rows_index_scan(&p, k, &scan, &fed))
-			return rows_path(&p, k, rel->rows, scan, fed, NIL, 0, 0);
+		if (!rows_index_scan(&p, k, &scan, &fed))
+			continue;
+		path = rows_path(&p, k, rel->rows, scan, fed, NIL, 0, 0);
+		if (best == NULL || path->total_cost < best->total_cost)
+			best = path;
 	}
-	return NULL;
+	return best;
 }
 
 Path *

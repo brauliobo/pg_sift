@@ -273,7 +273,7 @@ sift_agg_part_prune_exec(SiftAggSpec *spec, PlanState *ps, int eflags)
 	Bitmapset  *keep;
 	ListCell   *rel;
 
-	if (spec->prune == NULL || (eflags & EXEC_FLAG_EXPLAIN_GENERIC) || ((eflags & EXEC_FLAG_EXPLAIN_ONLY) && contain_mutable_functions((Node *) spec->prune_array)))
+	if (spec->prune == NULL || (eflags & EXEC_FLAG_EXPLAIN_GENERIC) || ((eflags & EXEC_FLAG_EXPLAIN_ONLY) && spec->prune_array != NULL && !IsA(spec->prune_array, Const) && !IsA(spec->prune_array, Param)))
 		return;
 	prune_cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift part prune");
 	scratch = AllocSetContextCreate(prune_cxt, "sift part prune step", ALLOCSET_SMALL_SIZES);

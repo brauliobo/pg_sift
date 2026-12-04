@@ -614,7 +614,7 @@ sift_agg_par_add_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel
 		return "the threads of the backend share its scan";
 	pick.topk = spec.topk;
 	pick.rows = rel->rows;
-	pick.scan_ms = scan_ms(&spec, rel->tuples, rel->rows, groups);
+	pick.scan_ms = scan_ms(&spec, sift_agg_granule_rows(root, rel, &spec, groups), rel->rows, groups);
 	pick.serial_ms = pick.scan_ms + (groups >= PAR_COLD_GROUPS ? rel->rows * cold_ns(root, rel, &spec) / 1e6 : 0.0);
 	pick.values = false;
 	pick.nkeys = spec.nkeys;
@@ -648,10 +648,14 @@ sift_agg_par_add_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel
 	if (spec.topk > 0 && spec.topk_count == NIL && root->sort_pathkeys != NIL)
 	{
 		CustomPath *ordered = makeNode(CustomPath);
+		GatherMergePath *merge;
 
 		*ordered = *cp;
 		ordered->path.pathkeys = root->sort_pathkeys;
-		add_path(output_rel, (Path *) create_gather_merge_path(root, output_rel, &ordered->path, output_rel->reltarget, root->sort_pathkeys, NULL, &total_groups));
+		merge = create_gather_merge_path(root, output_rel, &ordered->path, output_rel->reltarget, root->sort_pathkeys, NULL, &total_groups);
+		merge->path.startup_cost = cp->path.total_cost;
+		merge->path.total_cost = cp->path.total_cost + 2.0 * cpu_operator_cost * total_groups * log2(nworkers + 1.0);
+		add_path(output_rel, (Path *) merge);
 	}
 	return NULL;
 }

@@ -506,13 +506,10 @@ star_add(AggPlan *p, const StarGoal *goal, double input_rows, List *children, Co
 	if (goal->topk > 0)
 	{
 		Cost		open,
-					scan,
-					dims = input_rows * cpu_operator_cost * list_length(children);
+					scan;
 
 		sift_agg_plan_scan_price(p, &open, &scan);
-		foreach_ptr(Path, child, children)
-			dims += Max(child->parent->tuples, child->rows) * (cpu_tuple_cost + cpu_operator_cost * 2.0);
-		sift_agg_rows_add(p, goal->topk, input_rows, scan, children, dims, dims);
+		sift_agg_rows_add(p, goal->topk, input_rows, scan, children, startup, total);
 	}
 	else
 		sift_agg_add_join_path(p, goal->group_exprs, sift_agg_having(goal->extra), children, startup, total, input_rows);
