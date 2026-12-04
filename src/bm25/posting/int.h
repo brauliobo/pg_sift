@@ -7,7 +7,7 @@
 #include "bm25/kernels/kernels.h"
 #include "bm25/posting/posting.h"
 
-#define ALIGN4(x)		(((x) + 3) & ~(uint64) 3)
+#define ALIGN4(x)		(((uint64) (x) + 3) & ~(uint64) 3)
 
 /* LEB128 at *pp; false when it runs past end */
 static inline bool

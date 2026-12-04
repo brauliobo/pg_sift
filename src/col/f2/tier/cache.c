@@ -17,8 +17,10 @@
 #define CHUNK_MAGIC		0x4B434653U		/* "SFCK" */
 #define MIN_BUCKETS		64
 #define MAX_FIRST_BUCKETS	(UINT32_C(1) << 20)
-#define MAX_BUCKETS		(UINT32_C(1) << 28)
+#define MAX_BUCKETS		(UINT32_C(1) << 26)
 #define CACHE_FDS 8
+
+StaticAssertDecl((Size) MAX_BUCKETS * sizeof(void *) <= MaxAllocSize, "the chains of the most buckets are one allocation");
 
 typedef struct Chunk
 {

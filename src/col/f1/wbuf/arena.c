@@ -291,7 +291,7 @@ arena_sync(Arena *a)
 		SpinLockRelease(&a->mutex);
 		return nmapped > mapped;
 	}
-	nmapped = n + 1;
+	nmapped = Max(nmapped, n + 1);
 	SpinLockAcquire(&a->mutex);
 	release = a->nsegs != n;
 	if (!release)

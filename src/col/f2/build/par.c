@@ -440,6 +440,7 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 	F2BuildShared *sh;
 	dsa_area   *volatile dsa = NULL;
 	volatile bool live = false;
+	volatile bool entered;
 	bool		ranged = sift_f2_build_ranges(leader, &lay.ranges) > 1;
 
 	if (nworkers < 1)
@@ -447,14 +448,15 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 	if (ranged)
 		sift_f2_build_fuse_begin(leader);
 	ldr = sift_par_enter(info->ii_Concurrent);
+	entered = true;
 	PG_TRY();
 	{
 		layout(&lay, heap, info, leader, ldr->snapshot, nworkers);
-		live = sift_par_setup(ldr, "sift_f2_build_worker", nworkers, lay.shared_size, lay.parts_size, false);
+		live = entered = sift_par_setup(ldr, "sift_f2_build_worker", nworkers, lay.shared_size, lay.parts_size, false);
 		if (live)
 		{
 			sh = init_shared(ldr, &lay, heap, index, info, leader, nworkers, &sort);
-			live = sift_par_launch(ldr, "sift_col", index, nworkers);
+			live = entered = sift_par_launch(ldr, "sift_col", index, nworkers);
 		}
 		if (live)
 		{
@@ -482,8 +484,9 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 			ConditionVariableCancelSleep();
 			if (dsa != NULL)
 				dsa_detach(dsa);
-			sift_par_end(ldr);
 		}
+		if (entered)
+			sift_par_end(ldr);
 	}
 	PG_END_TRY();
 	return live;

@@ -86,9 +86,9 @@ extend_run_extents(Relation rel, const SiftExtent *ext, int next, SiftExtent *fr
 
 			if (eof >= end)
 				break;
-			sift_extension_lock(rel);
 			PG_TRY();
 			{
+				sift_extension_lock(rel);
 				eof = smgrnblocks(smgr, MAIN_FORKNUM);
 				if (eof < start)
 				{

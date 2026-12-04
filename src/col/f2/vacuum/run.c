@@ -242,21 +242,29 @@ plan_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *pa
 	return groups;
 }
 
+/* The groups the plan of the partition has now */
+static int
+planned_groups(Relation rel, const SiftPartitionEntry *e, FullTransactionId horizon, SiftCompactCut cut)
+{
+	int			np,
+				ngroups;
+	SiftPartDesc *parts = sift_manifest_read_parts(rel, e, &np);
+	SiftCompactGroup *groups = plan_partition(rel, e, parts, np, horizon, cut, false, false, &ngroups);
+
+	for (int k = 0; k < ngroups; k++)
+		pfree(groups[k].gens);
+	pfree(groups);
+	pfree(parts);
+	return ngroups;
+}
+
 /* Whether the plan of the partition, as the groups it wrote left it, has a group: what a worker that wrote asks a second step for */
 static bool
 replan_due(Relation rel, const SiftPartitionEntry *e, FullTransactionId horizon, SiftCompactCut cut)
 {
 	SiftPartitionEntry fresh;
-	SiftPartDesc *parts;
-	int			np,
-				ngroups;
 
-	if (!sift_manifest_find_entry(rel, e->part_id, e->key_lo, &fresh))
-		return false;
-	parts = sift_manifest_read_parts(rel, &fresh, &np);
-	(void) plan_partition(rel, &fresh, parts, np, horizon, cut, false, false, &ngroups);
-	pfree(parts);
-	return ngroups > 0;
+	return sift_manifest_find_entry(rel, e->part_id, e->key_lo, &fresh) && planned_groups(rel, &fresh, horizon, cut) > 0;
 }
 
 /*
@@ -600,12 +608,8 @@ hand_off(Relation rel, const SiftF2Rel *f, const SiftManifestRead *mr, FullTrans
 	for (int i = 0; i < mr->n; i++)
 	{
 		const SiftPartitionEntry *e = &mr->entries[i];
-		int			np,
-					ngroups;
-		SiftPartDesc *parts = sift_manifest_read_parts(rel, e, &np);
+		int			ngroups = planned_groups(rel, e, horizon, cut);
 
-		(void) plan_partition(rel, e, parts, np, horizon, cut, false, false, &ngroups);
-		pfree(parts);
 		if (e->l0_slab_blk != InvalidBlockNumber && !sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, e->part_id))
 			return false;
 		if (ngroups > 0 && !request_compact(rel, e))

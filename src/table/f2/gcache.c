@@ -207,6 +207,7 @@ sift_f2_gcache_get(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 
 	SiftF2GranuleBuf *gb;
 	Size		limit = (Size) sift_backend_cache_kb * 1024 / 2;
 	Size		entry_bytes;
+	uint32		relhash;
 
 	if (gcache == NULL)
 		gcache_init();
@@ -234,12 +235,13 @@ sift_f2_gcache_get(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 
 		sift_cache_adopt_in(gb->cx, TopTransactionContext);
 		return gb;
 	}
+	relhash = sift_f2_rel_hash(rel);
 	e = hash_search(gcache, &key, HASH_ENTER, NULL);
-	sift_cache_adopt_in(gb->cx, gcache_cx);
+	MemoryContextSetParent(gb->cx, gcache_cx);
 	gb->cached = true;
 	e->gb = sift_f2_gbuf_ref(gb);
 	e->bytes = entry_bytes;
-	e->relhash = sift_f2_rel_hash(rel);
+	e->relhash = relhash;
 	e->tick = sift_cache_tick();
 	gcache_cached_bytes += entry_bytes;
 	dlist_push_tail(&gcache_lru, &e->lru);

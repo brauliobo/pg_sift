@@ -147,6 +147,13 @@ sift_cache_adopt_in(MemoryContext cx, MemoryContext parent)
 	(void) parent;
 }
 
+void
+MemoryContextSetParent(MemoryContext cx, MemoryContext parent)
+{
+	(void) cx;
+	(void) parent;
+}
+
 SiftF2GranuleBuf *
 sift_f2_gbuf_load_lazy(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, MemoryContext cx)
 {

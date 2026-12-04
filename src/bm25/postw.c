@@ -678,7 +678,7 @@ spool_stage(SiftPostingWriter *w, uint32 upto)
 	w->open_start = 0;
 }
 
-/* The records of the spooled term as blocks: its files hold those, w->poslen their bytes; the checkpoints are read and written a block at a time */
+/* The records of the spooled term as blocks: its files hold those, w->poslen their bytes; the checkpoints are read and written a block at a time, the records in one pass (checkpoint 0 is at 0, each block ends where the next begins) */
 static void
 spool_blocks(SiftPostingWriter *w)
 {
@@ -695,6 +695,7 @@ spool_blocks(SiftPostingWriter *w)
 
 	SIFT_INVARIANT(BufFileSeek(sp->ckpt, 0, 0, SEEK_SET) == 0, "sift: could not rewind the checkpoints of a spooled term");
 	BufFileReadExact(sp->ckpt, &from, sizeof(from));
+	SIFT_INVARIANT(from == 0 && BufFileSeek(sp->pos, 0, 0, SEEK_SET) == 0, "sift: could not rewind the positions of a spooled term");
 	w->poslen = 0;
 	for (uint32 b = 0; b < nck; b++)
 	{
@@ -711,7 +712,6 @@ spool_blocks(SiftPostingWriter *w)
 
 			sift_regrow_safe(w->mcxt, raw, rawcap, cap, 1);
 		}
-		SIFT_INVARIANT(BufFileSeek(sp->pos, 0, from, SEEK_SET) == 0, "sift: could not seek the positions of a spooled term");
 		BufFileReadExact(sp->pos, raw, to - from);
 		out.len = 0;
 		sift_posblk_put(raw, to - from, Min(SIFT_POS_EVERY, sp->nstaged - (uint64) b * SIFT_POS_EVERY), &out);
