@@ -159,7 +159,7 @@ sift_granule_assemble(StringInfo out, const SiftGranuleIn *in, const StringInfoD
 		ref.off = (uint32) (out->len - start);
 		ref.len = (uint32) bodies[c].len;
 		sift_sb_append(out, bodies[c].data, bodies[c].len);
-		pad8(out);
+		sift_sb_pad8(out);
 		memcpy(out->data + start + offsetof(SiftGranuleHeader, chunks) + c * sizeof(SiftChunkRef), &ref, sizeof(ref));
 	}
 	h = (SiftGranuleHeader *) (out->data + start);

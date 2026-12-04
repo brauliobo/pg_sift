@@ -25,7 +25,7 @@ sift_frames_put(StringInfo s, int nn, SiftFramePut put, void *arg)
 	for (uint32 f = 0; f < hdr.nframes; f++)
 	{
 		put(&frames, (int) (f * SIFT_FRAME_ROWS), Min(SIFT_FRAME_ROWS, nn - (int) (f * SIFT_FRAME_ROWS)), arg);
-		pad8(&frames);
+		sift_sb_pad8(&frames);
 		off[f + 1] = frames.len;
 	}
 	sift_sb_append(s, (char *) &hdr, sizeof(hdr));

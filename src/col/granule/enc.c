@@ -48,7 +48,7 @@ sift_cc_blob_put(StringInfo s, const StringInfoData *blob)
 
 	sift_sb_append(s, (char *) hdr, 8);
 	sift_sb_append(s, blob->data, blob->len);
-	pad8(s);
+	sift_sb_pad8(s);
 	return s->len - start;
 }
 
@@ -82,7 +82,7 @@ put_row_list(StringInfo s, const bool *isnull, int n, bool want_null, uint16 cnt
 
 			sift_sb_append(s, (char *) &idx, 2);
 		}
-	pad8(s);
+	sift_sb_pad8(s);
 }
 
 /* The validity of a column, apart from its body: nothing when every row has a value or none, else a list of the rows without one or of the rows with one, whichever are few, else a bit per row; the count of rows with a value */
@@ -117,7 +117,7 @@ put_validity(StringInfo s, const bool *isnull, int n, SiftChunkRef *ref)
 			if (!isnull[i])
 				bm[i >> 3] |= 1 << (i & 7);
 		sift_sb_append(s, (char *) bm, (n + 7) / 8);
-		pad8(s);
+		sift_sb_pad8(s);
 		sift_free(bm);
 	}
 	return nn;
@@ -175,7 +175,7 @@ put_exceptions(StringInfo s, const SiftColIn *col, int n, SiftChunkRef *ref, con
 			h.payload_bytes = kinds.len;
 			sift_sb_append(s, (char *) &h, sizeof(h));
 			sift_sb_append(s, kinds.data, kinds.len);
-			pad8(s);
+			sift_sb_pad8(s);
 			sift_free(kinds.data);
 			sift_free(pay.data);
 			return;
@@ -204,7 +204,7 @@ put_exceptions(StringInfo s, const SiftColIn *col, int n, SiftChunkRef *ref, con
 	e = (SiftVariantExcEntry) {.payload_off = pay.len};
 	sift_sb_append(s, (char *) &e, sizeof(e));
 	sift_sb_append(s, pay.data, pay.len);
-	pad8(s);
+	sift_sb_pad8(s);
 	sift_free(pay.data);
 }
 
@@ -228,7 +228,7 @@ put_bits(StringInfo s, const int64 *vals, int nn)
 		if (vals[i] != 0)
 			bits[i >> 3] |= 1 << (i & 7);
 	sift_sb_append(s, (char *) bits, (nn + 7) / 8);
-	pad8(s);
+	sift_sb_pad8(s);
 	sift_free(bits);
 }
 
@@ -283,7 +283,7 @@ sift_chunk_put_int(StringInfo s, const SiftColIn *col, int n, int nn, SiftChunkR
 		hdr[1] = total;
 		sift_sb_append(s, (char *) hdr, 8);
 		sift_sb_append(s, (char *) boff, ((n + 63) / 64 + 1) * sizeof(uint32));
-		pad8(s);
+		sift_sb_pad8(s);
 		sift_put_cc_ints(s, vals, nn, opt);
 		ref->enc |= SIFT_CENC_LIST_LEN;
 		sift_free(boff);
@@ -715,7 +715,7 @@ put_alp_rd(StringInfo s, const double *vals, int nn, int tz, uint64 raw_cap)
 		{
 			sift_sb_append(s, (char *) exc_pos, n_exc * 2);
 			sift_sb_append(s, (char *) exc_left, n_exc * 2);
-			pad8(s);
+			sift_sb_pad8(s);
 		}
 		sift_free(exc_pos);
 		sift_free(exc_left);
@@ -929,7 +929,7 @@ put_key_present(StringInfo s, const SiftColIn *col, int n, SiftChunkRef *ref)
 
 					sift_sb_append(s, (char *) &idx, 2);
 				}
-		pad8(s);
+		sift_sb_pad8(s);
 	}
 }
 

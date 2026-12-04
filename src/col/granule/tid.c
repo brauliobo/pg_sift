@@ -205,10 +205,10 @@ put_pfor_mini(StringInfo s, const uint32 *blk, int n, uint32 *npatches)
 	}
 	sift_sb_append(s, (char *) bases, nmb * sizeof(uint32));
 	sift_sb_append(s, (char *) widths, nmb);
-	pad8(s);
+	sift_sb_pad8(s);
 	sift_sb_append(s, data.data, data.len);
 	sift_sb_append(s, patches.data, patches.len);
-	pad8(s);
+	sift_sb_pad8(s);
 	sift_free(bases);
 	sift_free(widths);
 	sift_free(data.data);
@@ -238,7 +238,7 @@ zstd_frames(StringInfo s)
 	sift_sb_reset(s);
 	sift_sb_append(s, (char *) hdr, 8);
 	sift_sb_append(s, buf, (int) clen);
-	pad8(s);
+	sift_sb_pad8(s);
 	sift_free(buf);
 	return true;
 }
@@ -507,7 +507,7 @@ sift_chunk_put_tids(StringInfo s, const uint64 *tid, int n, SiftChunkRef *ref, c
 	sift_sb_append(s, m[pick].body.data, m[pick].body.len);
 	if (m[pick].offsets)
 		sift_sb_append(s, tail.data, tail.len);
-	pad8(s);
+	sift_sb_pad8(s);
 	ref->enc = SIFT_CENC_TID_BLOCK;
 	ref->flags = SIFT_CHUNK_ALL_VALID;
 	ref->nnonnull = n;
@@ -536,26 +536,24 @@ get_ints_head(const SiftChunk *c, const char *p, uint32 nvals, uint32 w, int64 *
 	return p + whole;
 }
 
-static void
-check_block(int64 v)
+/* The heap block delta past base: a block of 32 bits */
+static uint32
+block_at(int64 base, int64 delta)
 {
-	if (v < 0 || v > (int64) UINT32_MAX)
+	int64		v;
+
+	if (pg_add_s64_overflow(base, delta, &v) || v < 0 || v > (int64) UINT32_MAX)
 		SIFT_DAMAGE_DATA(NULL, errmsg("sift: a heap block of a _tid chunk is past 32 bits"));
+	return (uint32) v;
 }
 
 static const char *
 get_seq_delta(const SiftChunk *c, const char *p, int n, int w, uint32 *blk, int64 *scratch)
 {
 	p = get_ints_head(c, p, n, w, scratch);
-	check_block(scratch[0]);
-	blk[0] = (uint32) scratch[0];
+	blk[0] = block_at(0, scratch[0]);
 	for (int i = 1; i < w; i++)
-	{
-		int64		b = (int64) blk[i - 1] + sift_unzigzag((uint64) scratch[i]);
-
-		check_block(b);
-		blk[i] = (uint32) b;
-	}
+		blk[i] = block_at(blk[i - 1], sift_unzigzag((uint64) scratch[i]));
 	return p;
 }
 
@@ -572,8 +570,7 @@ get_blk_dict(const SiftChunk *c, const char *p, int n, int w, uint32 ndistinct, 
 	{
 		if ((uint64) scratch[i] >= ndistinct)
 			SIFT_DAMAGE_DATA(NULL, errmsg("sift: a _tid chunk indexes a heap block past its dictionary"));
-		check_block(dict[scratch[i]]);
-		blk[i] = (uint32) dict[scratch[i]];
+		blk[i] = block_at(0, dict[scratch[i]]);
 	}
 	return p;
 }
@@ -764,7 +761,8 @@ sift_chunk_tids_head(const SiftChunk *c, int n, int w, uint64 *out)
 		{
 			int64		prev = i > 0 && blk[i] == blk[i - 1] ? (int64) (out[i - 1] & 0xFFFF) + 1 : 1;
 
-			off = prev + sift_unzigzag((uint64) off);
+			if (pg_add_s64_overflow(prev, sift_unzigzag((uint64) off), &off))
+				SIFT_DAMAGE_DATA(NULL, errmsg("sift: an offset of a _tid chunk is past 64 bits"));
 		}
 		out[i] = ((uint64) blk[i] << 16) | (uint64) (off & 0xFFFF);
 	}

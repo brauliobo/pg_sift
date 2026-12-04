@@ -1,6 +1,7 @@
 /*
  * test/unit/col/dictshm.c - the readers of the ring of shared dictionaries of col/dictshm/dictshm.c that fail (ERROR) where the ring is not yet attached in their backend: the
  * record found in the directory is not pinned for ever, and the ring stays free to be overwritten; a reader that misses in a server that keeps no dictionary yet does not make the ring.
+ * Writers that replace the record of a key while readers pin it leave no replaced record behind, and the state of an entry is shared without a race (ThreadSanitizer).
  */
 #include "postgres.h"
 
@@ -132,7 +133,7 @@ pins_of(const DictKey *k)
 	uint32		n = 0;
 
 	for (int i = 0; i < dshm_entries(dshm); i++)
-		if (dshm->dir[i].state != E_FREE && memcmp(&dshm->dir[i].key, k, sizeof(*k)) == 0)
+		if (ent_state(&dshm->dir[i]) != E_FREE && memcmp(&dshm->dir[i].key, k, sizeof(*k)) == 0)
 			n += pg_atomic_read_u32(&dshm->dir[i].pins);
 	return n;
 }
@@ -209,6 +210,75 @@ test_bucket_admission(void)
 	SIFT_CHECK(sift_dictshm_write(&orders, &d) == SIFT_DICTSHM_KEPT);
 }
 
+#define CHURN_ROUNDS	5000
+#define CHURN_WRITERS	2
+
+/* A writer that replaces the record of the key by one with more arrays, as sift_dictshm_write enters it (under the ring lock and the lock of the bucket) */
+static void
+churn_write(Dshm *s, const DictKey *k, LWLock *lock, int round)
+{
+	int			evicted = 0;
+
+	LWLockAcquire(&s->ring_lock.lock, LW_EXCLUSIVE);
+	LWLockAcquire(lock, LW_EXCLUSIVE);
+	(void) ent_enter(s, k, round % 2 ? F_ORDER : F_ORDER | F_SLOTS, 0, DSHM_ALIGN, &evicted);
+	LWLockRelease(lock);
+	LWLockRelease(&s->ring_lock.lock);
+}
+
+/* A reader that pins the live record of the key, as sift_dictshm_read does, and gives the pin back without the lock of the bucket */
+static void
+churn_read(Dshm *s, const DictKey *k, DshmEnt *b, LWLock *lock)
+{
+	int			at = -1;
+
+	LWLockAcquire(lock, LW_SHARED);
+	for (int i = 0; i < DSHM_WAYS && at < 0; i++)
+		if (ent_state(&b[i]) == E_LIVE && memcmp(&b[i].key, k, sizeof(*k)) == 0)
+		{
+			pg_atomic_fetch_add_u32(&b[i].pins, 1);
+			at = (int) (b - s->dir) + i;
+		}
+	LWLockRelease(lock);
+	if (at >= 0)
+		slot_unpin(s, at);
+}
+
+static void
+churn(void *arg, int worker)
+{
+	const DictKey *k = arg;
+	DshmEnt    *b = bucket(dshm, k);
+	LWLock	   *lock = bucket_lock_of(dshm, (int) (b - dshm->dir));
+
+	for (int round = 0; round < CHURN_ROUNDS; round++)
+		if (worker < CHURN_WRITERS)
+			churn_write(dshm, k, lock, round);
+		else
+			churn_read(dshm, k, b, lock);
+}
+
+/*
+ * Two writers replace the record of a key while four readers pin and unpin it: the state of an entry is read without the lock of its bucket, and no record a newer one replaced
+ * stays unpinned and not free.
+ */
+static void
+test_replace_under_readers(void)
+{
+	DictKey		k = key_of(6);
+	DshmEnt    *b = bucket(dshm, &k);
+	int			live = 0;
+
+	unit_run_workers(CHURN_WRITERS + 4, churn, &k);
+	for (int i = 0; i < DSHM_WAYS; i++)
+	{
+		SIFT_CHECKF(pg_atomic_read_u32(&b[i].pins) == 0, "entry %d of the bucket holds %u pins after its readers left", i, pg_atomic_read_u32(&b[i].pins));
+		SIFT_CHECKF(ent_state(&b[i]) != E_STALE, "entry %d of the bucket was replaced and never freed", i);
+		live += ent_state(&b[i]) == E_LIVE && memcmp(&b[i].key, &k, sizeof(k)) == 0;
+	}
+	SIFT_CHECKF(live == 1, "the key has %d live records", live);
+}
+
 int
 main(void)
 {
@@ -220,5 +290,6 @@ main(void)
 	test_failed_attach_leaves_no_pin();
 #endif
 	test_bucket_admission();
+	test_replace_under_readers();
 	return sift_check_summary();
 }

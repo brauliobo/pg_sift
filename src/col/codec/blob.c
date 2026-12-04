@@ -70,7 +70,7 @@ put_strs(StringInfo out, const uint32 *off, const char *bytes, uint32 n, const S
 		put32(out, total);
 		sift_sb_append(out, (const char *) src, (int) total);
 	}
-	pad8(out);
+	sift_sb_pad8(out);
 	sift_free(lens);
 	sift_free(ln.data);
 	return wrapped && z.alg == SIFT_CC_ALG_ZSTD_DICT;
@@ -103,7 +103,7 @@ strs_size(const uint8 *blob, Size len, uint32 want, uint32 *ll)
 		CC_CORRUPT("bad string list header");
 	*ll = get32(blob + 8);
 	total = get32(blob + 12);
-	if (get32(blob + 4) != want || want > SIFT_CC_MAXROWS || (*ll & 7) || (uint64) *ll + 24 > len || total > (uint64) 1 << 31)
+	if (get32(blob + 4) != want || want > SIFT_CC_MAXROWS || (*ll & 7) || (uint64) *ll + 24 > len || (uint64) total + 1 > MaxAllocSize)
 		CC_CORRUPT("bad string list sizes");
 	return total;
 }

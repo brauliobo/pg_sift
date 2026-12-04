@@ -333,7 +333,7 @@ sift_mmap_write(SiftMonthMapAcc *a, uint32 ngranules, const uint32 *remap, Strin
 	}
 	memcpy(out->data + start + sizeof(h), b, a->n * sizeof(*b));
 	pfree(b);
-	wire_pad8(out);
+	sift_sb_pad8(out);
 }
 
 /* A key of one granule may store no map: its granule 0 holds every month the key has */

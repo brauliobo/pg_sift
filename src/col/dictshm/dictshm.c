@@ -129,6 +129,7 @@ dshm_init(SIFT_DSM_INIT_ARGS)
 		pg_atomic_init_u64(&s->dir[i].tick, 0);
 		pg_atomic_init_u32(&s->dir[i].asks, 0);
 		pg_atomic_init_u32(&s->dir[i].pins, 0);
+		pg_atomic_init_u32(&s->dir[i].state, E_FREE);
 	}
 	for (int i = 0; i < DSHM_COUNTS; i++)
 	{
@@ -257,7 +258,7 @@ ent_set(DshmEnt *e, const DictKey *k, Size off, Size len, uint32 hdr_flags, uint
 	pg_atomic_write_u32(&e->pins, 0);
 	pg_atomic_write_u64(&e->orows, orows);
 	pg_atomic_write_u64(&e->tick, tick);
-	e->state = E_LIVE;
+	ent_mark(e, E_LIVE);
 }
 
 /* the entry was read: when its tick is old it is made new, so that the oldest of a full bucket is one that nobody reads */
@@ -290,15 +291,15 @@ stale_free(Dshm *s, int slot)
 	DshmEnt    *e = &s->dir[slot];
 
 	LWLockAcquire(bucket_lock_of(s, slot), LW_EXCLUSIVE);
-	if (e->state == E_STALE && pg_atomic_read_u32(&e->pins) == 0)
-		e->state = E_FREE;
+	if (ent_state(e) == E_STALE && pg_atomic_read_u32(&e->pins) == 0)
+		ent_mark(e, E_FREE);
 	LWLockRelease(bucket_lock_of(s, slot));
 }
 
 static void
 slot_unpin(Dshm *s, int slot)
 {
-	if (pg_atomic_sub_fetch_u32(&s->dir[slot].pins, 1) == 0 && s->dir[slot].state == E_STALE)
+	if (pg_atomic_sub_fetch_u32(&s->dir[slot].pins, 1) == 0 && ent_state(&s->dir[slot]) == E_STALE)
 		stale_free(s, slot);
 }
 
@@ -388,7 +389,7 @@ read_dict(const DictKey *k, MemoryContext parent, bool cached)
 	b = bucket(s, k);
 	LWLockAcquire(bucket_lock_of(s, (int) (b - s->dir)), LW_SHARED);
 	for (int i = 0; i < DSHM_WAYS && ring != NULL; i++)
-		if (b[i].state == E_LIVE && memcmp(&b[i].key, k, sizeof(*k)) == 0)
+		if (ent_state(&b[i]) == E_LIVE && memcmp(&b[i].key, k, sizeof(*k)) == 0)
 		{
 			pg_atomic_fetch_add_u32(&b[i].pins, 1);
 			asks = pg_atomic_add_fetch_u32(&b[i].asks, 1);
@@ -489,7 +490,7 @@ ring_busy_until(Dshm *s, Size at, Size len)
 	Size		next = 0;
 
 	for (int i = ord_first(s, at); i < s->nord && s->dir[dshm_order(s)[i]].off < at + len; i++)
-		if (s->dir[dshm_order(s)[i]].state != E_FREE && pg_atomic_read_u32(&s->dir[dshm_order(s)[i]].pins) > 0)
+		if (ent_state(&s->dir[dshm_order(s)[i]]) != E_FREE && pg_atomic_read_u32(&s->dir[dshm_order(s)[i]].pins) > 0)
 			next = Max(next, s->dir[dshm_order(s)[i]].off + s->dir[dshm_order(s)[i]].len);
 	for (int i = 0; i < DSHM_FLIGHT; i++)
 		if (s->flight[i].len > 0 && s->flight[i].off < at + len && at < s->flight[i].off + s->flight[i].len)
@@ -510,15 +511,15 @@ ring_evict(Dshm *s, Size at, Size len, int *evicted)
 		LWLock	   *lock = bucket_lock_of(s, dshm_order(s)[i]);
 		Size		pinned_until = 0;
 
-		if (e->state == E_FREE)
+		if (ent_state(e) == E_FREE)
 			continue;
 		LWLockAcquire(lock, LW_EXCLUSIVE);
 		if (pg_atomic_read_u32(&e->pins) > 0)
 			pinned_until = e->off + e->len;
 		else
 		{
-			*evicted += e->state == E_LIVE;
-			e->state = E_FREE;
+			*evicted += ent_state(e) == E_LIVE;
+			ent_mark(e, E_FREE);
 		}
 		LWLockRelease(lock);
 		if (pinned_until > 0)
@@ -577,7 +578,7 @@ ent_with(Dshm *s, const DictKey *k, uint32 flags)
 	DshmEnt    *b = bucket(s, k);
 
 	for (int i = 0; i < DSHM_WAYS; i++)
-		if (b[i].state == E_LIVE && memcmp(&b[i].key, k, sizeof(*k)) == 0 && (b[i].hdr_flags & flags) == flags)
+		if (ent_state(&b[i]) == E_LIVE && memcmp(&b[i].key, k, sizeof(*k)) == 0 && (b[i].hdr_flags & flags) == flags)
 			return &b[i];
 	return NULL;
 }
@@ -596,10 +597,10 @@ in_flight(const Dshm *s, const DictKey *k, uint32 flags)
 static void
 ent_retire(DshmEnt *e)
 {
-	e->state = E_STALE;
+	ent_mark(e, E_STALE);
 	pg_memory_barrier();
 	if (pg_atomic_read_u32(&e->pins) == 0)
-		e->state = E_FREE;
+		ent_mark(e, E_FREE);
 }
 
 static bool
@@ -614,15 +615,15 @@ admit(Dshm *s, const DictKey *k, Size len)
 
 	for (int i = 0; i < DSHM_WAYS; i++)
 	{
-		if (b[i].state == E_LIVE && memcmp(&b[i].key, k, sizeof(*k)) == 0)
+		if (ent_state(&b[i]) == E_LIVE && memcmp(&b[i].key, k, sizeof(*k)) == 0)
 			return true;
-		room |= b[i].state == E_FREE;
+		room |= ent_state(&b[i]) == E_FREE;
 	}
 	if (room)
 	{
 		int			i = first;
 
-		while (i < s->nord && s->dir[dshm_order(s)[i]].off < at + len && s->dir[dshm_order(s)[i]].state == E_FREE)
+		while (i < s->nord && s->dir[dshm_order(s)[i]].off < at + len && ent_state(&s->dir[dshm_order(s)[i]]) == E_FREE)
 			i++;
 		if (i == s->nord || s->dir[dshm_order(s)[i]].off >= at + len)
 			return true;
@@ -648,14 +649,14 @@ ent_enter(Dshm *s, const DictKey *k, uint32 flags, Size off, Size total, int *ev
 	int			slot = -1;
 
 	for (int i = 0; i < DSHM_WAYS; i++)
-		if (b[i].state == E_LIVE && memcmp(&b[i].key, k, sizeof(*k)) == 0)
+		if (ent_state(&b[i]) == E_LIVE && memcmp(&b[i].key, k, sizeof(*k)) == 0)
 		{
 			asks = pg_atomic_read_u32(&b[i].asks);
 			orows = pg_atomic_read_u64(&b[i].orows);
 			ent_retire(&b[i]);
 		}
 	for (int i = 0; i < DSHM_WAYS && slot < 0; i++)
-		if (b[i].state == E_FREE)
+		if (ent_state(&b[i]) == E_FREE)
 			slot = i;
 	if (slot < 0)
 	{
@@ -745,7 +746,7 @@ sift_dictshm_stat(SiftShmStat *st)
 	{
 		LWLockAcquire(&dshm_buckets(s)[b].lock.lock, LW_SHARED);
 		for (int i = b * DSHM_WAYS; i < (b + 1) * DSHM_WAYS; i++)
-			if (s->dir[i].state == E_LIVE)
+			if (ent_state(&s->dir[i]) == E_LIVE)
 				st->used += s->dir[i].len;
 		LWLockRelease(&dshm_buckets(s)[b].lock.lock);
 	}

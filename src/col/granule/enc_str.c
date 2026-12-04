@@ -132,7 +132,7 @@ put_inline(StringInfo s, const char *const *p, const uint32 *len, const bool *is
 	for (int i = 0; i < n; i++)
 		if (isnull == NULL || !isnull[i])
 			sift_sb_append(s, p[i], len[i]);
-	pad8(s);
+	sift_sb_pad8(s);
 }
 
 typedef struct BlockFrames
@@ -252,7 +252,7 @@ put_fsst_payload(StringInfo s, const uint32 hdr[2], const int64 *coded, const ui
 	sift_put_cc_ints(s, coded, nn, opt);
 	sift_sb_append(s, (const char *) enc, hdr[1]);
 	sift_sb_char(s, '\0');
-	pad8(s);
+	sift_sb_pad8(s);
 	if (nn > SIFT_FSST_CHECKPOINT_ROWS)
 	{
 		uint32		magic = SIFT_FSST_CHECKPOINT_MAGIC;
@@ -265,7 +265,7 @@ put_fsst_payload(StringInfo s, const uint32 hdr[2], const int64 *coded, const ui
 				sift_sb_append(s, (const char *) &at, sizeof(at));
 			at += coded[k];
 		}
-		pad8(s);
+		sift_sb_pad8(s);
 	}
 }
 
@@ -417,7 +417,7 @@ put_view(StringInfo s, const char *const *p, const uint32 *len, const bool *isnu
 	}
 	sift_sb_append(s, (char *) views, nn * sizeof(SiftStrView));
 	sift_sb_append(s, heap.data, heap.len);
-	pad8(s);
+	sift_sb_pad8(s);
 	sift_free(views);
 	sift_free(heap.data);
 }

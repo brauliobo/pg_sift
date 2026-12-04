@@ -13,6 +13,7 @@
 #include "common/shortest_dec.h"
 
 #include "col/granule/int.h"
+#include "core/civil.h"
 #include "core/damage.h"
 
 #define SIFT_PROMO_SAMPLE		4096
@@ -27,40 +28,13 @@
 
 static const int64 p10[10] = {1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000};
 
+/* The days of the dates a promoted value spells, years 0001 to 9999: a value outside them was not written by promo_value */
 static int64
-days_from_civil(int64 y, unsigned m, unsigned d)
+promo_days(int64 days)
 {
-	int64		era;
-	unsigned	yoe,
-				doy,
-				doe;
-
-	y -= m <= 2;
-	era = (y >= 0 ? y : y - 399) / 400;
-	yoe = (unsigned) (y - era * 400);
-	doy = (153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 + d - 1;
-	doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-	return era * 146097 + (int64) doe - 719468;
-}
-
-static void
-civil_from_days(int64 z, int64 *y, unsigned *m, unsigned *d)
-{
-	int64		era;
-	unsigned	doe,
-				yoe,
-				doy,
-				mp;
-
-	z += 719468;
-	era = (z >= 0 ? z : z - 146096) / 146097;
-	doe = (unsigned) (z - era * 146097);
-	yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-	doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-	mp = (5 * doy + 2) / 153;
-	*d = doy - (153 * mp + 2) / 5 + 1;
-	*m = mp < 10 ? mp + 3 : mp - 9;
-	*y = (int64) yoe + era * 400 + (*m <= 2);
+	if (days < sift_days_from_civil(1, 1, 1) || days > sift_days_from_civil(9999, 12, 31))
+		SIFT_FAIL_CORRUPT("sift: a promoted date or timestamp of %lld days is outside the years it spells", (long long) days);
+	return days;
 }
 
 static bool
@@ -123,7 +97,7 @@ promo_date(const char *s, int64 *days)
 
 	if (s[4] != '-' || s[7] != '-' || !digits(s, 4, &y) || !digits(s + 5, 2, &m) || !digits(s + 8, 2, &d) || y < 1 || m < 1 || m > 12 || d < 1 || d > 31)
 		return false;
-	*days = days_from_civil(y, (unsigned) m, (unsigned) d);
+	*days = sift_days_from_civil(y, (int) m, (int) d);
 	return true;
 }
 
@@ -222,14 +196,14 @@ put_digits(char *out, int64 v, int width)
 static uint32
 format_ts(const SiftColPromo *pm, int64 v, char *out)
 {
-	int64		days = v >= 0 ? v / 86400000000 : -((-v + 86399999999) / 86400000000),
+	int64		days = promo_days(sift_floor_div(v, 86400000000)),
 				rem = v - days * 86400000000,
 				y;
-	unsigned	m,
+	int			m,
 				d;
 	uint32		n = 0;
 
-	civil_from_days(days, &y, &m, &d);
+	sift_civil_from_days(days, &y, &m, &d);
 	n += put_digits(out + n, y, 4);
 	out[n++] = '-';
 	n += put_digits(out + n, m, 2);
@@ -273,10 +247,10 @@ format_value(const SiftColPromo *pm, int64 v, char *out)
 		case SIFT_PROMO_DATE:
 			{
 				int64		y;
-				unsigned	m,
+				int			m,
 							d;
 
-				civil_from_days(v, &y, &m, &d);
+				sift_civil_from_days(promo_days(v), &y, &m, &d);
 				n += put_digits(out + n, y, 4);
 				out[n++] = '-';
 				n += put_digits(out + n, m, 2);
@@ -419,9 +393,9 @@ sift_chunk_put_promo(StringInfo s, const SiftColIn *col, int n, int nn, SiftChun
 	const SiftColPromo *pm = col->promo;
 	SiftPromoPrefix px = {0};
 	bool		prefixed = pm->kind == SIFT_PROMO_PREFIX_INT;
-	int64	   *typed = palloc(Max(nn, 1) * sizeof(int64));
-	uint16	   *xrank = palloc(Max(nn, 1) * sizeof(uint16));
-	uint32	   *xoff = palloc((Max(nn, 1) + 1) * sizeof(uint32));
+	int64	   *typed = sift_alloc(Max(nn, 1) * sizeof(int64));
+	uint16	   *xrank = sift_alloc(Max(nn, 1) * sizeof(uint16));
+	uint32	   *xoff = sift_alloc((Max(nn, 1) + 1) * sizeof(uint32));
 	StringInfoData xbytes,
 				inner;
 	SiftChunkRef iref = {0};
@@ -431,8 +405,8 @@ sift_chunk_put_promo(StringInfo s, const SiftColIn *col, int n, int nn, SiftChun
 				rank = 0;
 	uint32		hdr[2];
 
-	initStringInfo(&xbytes);
-	initStringInfo(&inner);
+	sift_sb_init(&xbytes);
+	sift_sb_init(&inner);
 	if (prefixed && !sift_prefix_derive(col, n, &px))
 		nn = 0;
 	for (int i = 0; i < n; i++)
@@ -447,41 +421,41 @@ sift_chunk_put_promo(StringInfo s, const SiftColIn *col, int n, int nn, SiftChun
 		{
 			xrank[nx] = (uint16) rank;
 			xoff[nx++] = xbytes.len;
-			appendBinaryStringInfo(&xbytes, col->s[i], col->slen[i]);
+			sift_sb_append(&xbytes, col->s[i], col->slen[i]);
 		}
 		rank++;
 	}
 	if (nt == 0 || (int64) nt * 100 < (int64) nn * SIFT_PROMO_GRANULE_PERCENT)
 	{
-		pfree(typed);
-		pfree(xrank);
-		pfree(xoff);
-		pfree(xbytes.data);
-		pfree(inner.data);
+		sift_free(typed);
+		sift_free(xrank);
+		sift_free(xoff);
+		sift_free(xbytes.data);
+		sift_free(inner.data);
 		return false;
 	}
 	xoff[nx] = xbytes.len;
 	t.i = typed;
 	sift_chunk_put_int(&inner, &t, nt, nt, &iref, opt);
-	appendBinaryStringInfo(s, (char *) pm, sizeof(*pm));
+	sift_sb_append(s, pm, sizeof(*pm));
 	hdr[0] = nx;
 	hdr[1] = iref.enc;
-	appendBinaryStringInfo(s, (char *) hdr, 8);
+	sift_sb_append(s, hdr, 8);
 	if (prefixed)
 		sift_prefix_put_head(s, &px);
-	appendBinaryStringInfo(s, (char *) xrank, nx * sizeof(uint16));
-	pad8(s);
-	appendBinaryStringInfo(s, (char *) xoff, (nx + 1) * sizeof(uint32));
-	pad8(s);
-	appendBinaryStringInfo(s, xbytes.data, xbytes.len);
-	pad8(s);
-	appendBinaryStringInfo(s, inner.data, inner.len);
+	sift_sb_append(s, xrank, nx * sizeof(uint16));
+	sift_sb_pad8(s);
+	sift_sb_append(s, xoff, (nx + 1) * sizeof(uint32));
+	sift_sb_pad8(s);
+	sift_sb_append(s, xbytes.data, xbytes.len);
+	sift_sb_pad8(s);
+	sift_sb_append(s, inner.data, inner.len);
 	ref->enc |= SIFT_CENC_STR_PROMO;
-	pfree(typed);
-	pfree(xrank);
-	pfree(xoff);
-	pfree(xbytes.data);
-	pfree(inner.data);
+	sift_free(typed);
+	sift_free(xrank);
+	sift_free(xoff);
+	sift_free(xbytes.data);
+	sift_free(inner.data);
 	return true;
 }
 

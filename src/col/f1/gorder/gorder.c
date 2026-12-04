@@ -66,13 +66,6 @@ ord_sort(OrdEnt *a, size_t n)
 	ord_sort_by_code_order(a, n);
 }
 
-void
-sift_cgord_pad8(StringInfo out)
-{
-	while (out->len % 8)
-		appendStringInfoChar(out, '\0');
-}
-
 /* the runs of equal group in ent[from, from + n): the groups, with the first entry and the number of the run, appended to out in the order of the entries (out NULL: only counted) */
 static uint32
 group_runs(const OrdEnt *ent, uint32 from, uint32 n, SiftCGOrdGrp *out, bool nulls)
@@ -166,7 +159,7 @@ addr_chunk(StringInfo body, SiftCGOrdDir *d, const int64 *kv, const int64 *av, u
 			hdr[1] = nf;
 			appendBinaryStringInfo(body, (const char *) hdr, sizeof(hdr));
 			appendBinaryStringInfo(body, first.data, first.len);
-			sift_cgord_pad8(body);
+			sift_sb_pad8(body);
 			appendBinaryStringInfo(body, gaps.data, gaps.len);
 			d->pad |= SIFT_CGORD_GAPS;
 			d->alen = body->len - k0;
@@ -190,10 +183,10 @@ compact_chunk(StringInfo body, SiftCGOrdDir *d, const int64 *kv, const int64 *av
 
 	sift_gq_encode(kv, m, SIFT_GQ_Q, body);
 	d->klen = body->len - k0;
-	sift_cgord_pad8(body);
+	sift_sb_pad8(body);
 	addr_chunk(body, d, kv, av, m, false, pol);
 	d->pad |= SIFT_CGORD_COMPACT;
-	sift_cgord_pad8(body);
+	sift_sb_pad8(body);
 }
 
 /* ... and as a whole one: the keys, and the addresses (as runs of equal keys where dense) */
@@ -204,7 +197,7 @@ plain_chunk(StringInfo body, SiftCGOrdDir *d, const int64 *kv, const int64 *av, 
 
 	sift_cc_encode(body, SIFT_CC_INT, (int64 *) kv, m, NULL, pol, NULL);
 	d->klen = body->len - k0;
-	sift_cgord_pad8(body);
+	sift_sb_pad8(body);
 	k0 = body->len;
 	if (dense)
 		addr_chunk(body, d, kv, av, m, true, pol);
@@ -213,7 +206,7 @@ plain_chunk(StringInfo body, SiftCGOrdDir *d, const int64 *kv, const int64 *av, 
 		sift_cc_encode(body, SIFT_CC_INT, (int64 *) av, m, NULL, pol, NULL);
 		d->alen = body->len - k0;
 	}
-	sift_cgord_pad8(body);
+	sift_sb_pad8(body);
 }
 
 /* the percent of the bytes of the plain chunk a seekable one may take (a testing build can make every chunk seekable: sift.test_col_gorder_seek) */
@@ -333,14 +326,14 @@ compact_group_chunk(StringInfo body, SiftCGOrdDir *d, const OrdEnt *e, const int
 	}
 	sift_gq_encode_sh(tv, m, sh, body);
 	d->klen = body->len - k0;
-	sift_cgord_pad8(body);
+	sift_sb_pad8(body);
 	addr_chunk(body, d, kv, av, m, false, pol);
 	d->pad |= SIFT_CGORD_COMPACT | (nan << SIFT_CGORD_RUNS_SHIFT);
-	sift_cgord_pad8(body);
+	sift_sb_pad8(body);
 	if (nan > 0)
 	{
 		appendBinaryStringInfo(body, (const char *) pos, nan * sizeof(uint16));
-		sift_cgord_pad8(body);
+		sift_sb_pad8(body);
 		appendBinaryStringInfo(body, (const char *) anc, nan * sizeof(int64));
 	}
 	pfree(tv);
@@ -958,7 +951,7 @@ sift_cgord_build_text(SiftEntSrc *src, uint32 nvals, uint32 nnull, const SiftCDi
 		appendBinaryStringInfo(&strs, body.data, body.len);
 		pfree(body.data);
 	}
-	sift_cgord_pad8(&strs);
+	sift_sb_pad8(&strs);
 	build_block(NULL, src, nvals, nnull, 0, false, dense, out, collid, &strs, perm ? SIFT_CGORD_VERSION_TEXTPERM : SIFT_CGORD_VERSION_TEXT, 0, 0, SIFT_CGORD_L_WHOLE, NULL);
 	pfree(boff);
 	pfree(strs.data);

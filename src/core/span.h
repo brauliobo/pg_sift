@@ -95,6 +95,13 @@ sift_span_is_aligned(SiftSpan s, size_t align)
 	return ((uintptr_t) s.ptr & (align - 1)) == 0;
 }
 
+/* n rounded up to a multiple of 8: the padding of the sections and arrays of the wire */
+static inline uint64_t
+sift_align8(uint64_t n)
+{
+	return (n + 7) & ~(uint64_t) 7;
+}
+
 /* [off, off + len) lies within [0, total); the comparison cannot wrap */
 static inline bool
 sift_range_within(uint64_t off, uint64_t len, uint64_t total)
@@ -288,6 +295,18 @@ sift_span_array(SiftSpan s, size_t off, size_t count, size_t stride)
 
 	SIFT_SPAN_CHECKED("array", count, off > s.len ? 0 : s.len - off, sift_span_try_array(s, off, count, stride, &r));
 	return r;
+}
+
+/* count elements of stride bytes at off, aligned to align (a power of two): the caller may read them through a typed pointer */
+static inline bool
+sift_span_try_aligned_array(SiftSpan s, size_t off, size_t count, size_t stride, size_t align, const void **out)
+{
+	SiftSpan	r;
+
+	if (!sift_span_try_array(s, off, count, stride, &r) || !sift_span_is_aligned(r, align))
+		return false;
+	*out = r.ptr;
+	return true;
 }
 
 static inline void

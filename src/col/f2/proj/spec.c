@@ -13,6 +13,7 @@
 #include <stdarg.h>
 
 #include "col/f2/proj/proj.h"
+#include "core/civil.h"
 #include "core/f2/meta.h"
 
 typedef struct Parser
@@ -172,7 +173,7 @@ time_literal(const char *p, SiftProjTime kind, int64 *out)
 	if (!read_digits(&p, 4, &y) || *p++ != '-' || !read_digits(&p, 2, &mo) || *p++ != '-' || !read_digits(&p, 2, &d) || mo < 1 || mo > 12 || d < 1 ||
 		d > sift_proj_days_from_civil(mo == 12 ? y + 1 : y, mo % 12 + 1, 1) - sift_proj_days_from_civil(y, (int) mo, 1))
 		return false;
-	*out = sift_proj_days_from_civil(y, (int) mo, (int) d) - DAYS_1970_TO_2000;
+	*out = sift_days_from_civil(y, (int) mo, (int) d) - DAYS_1970_TO_2000;
 	if (kind == SPT_DATE)
 		return *p == '\0';
 	if (*p == ' ' || *p == 'T')
@@ -713,7 +714,7 @@ put_literal(Buf *b, const SiftProjColumn *col, const SiftProjSpecPred *p, int i)
 		int64		days = col->time == SPT_DATE ? v : v / USECS_PER_DAY - (v % USECS_PER_DAY < 0),
 					rem = col->time == SPT_DATE ? 0 : v - days * USECS_PER_DAY;
 
-		sift_proj_civil_from_days(days + DAYS_1970_TO_2000, &y, &m, &d);
+		sift_civil_from_days(days + DAYS_1970_TO_2000, &y, &m, &d);
 		bput(b, "'%04lld-%02d-%02d", (long long) y, m, d);
 		if (col->time == SPT_TIMESTAMP)
 			bput(b, " %02lld:%02lld:%02lld", (long long) (rem / 3600000000), (long long) (rem / 60000000 % 60), (long long) (rem / 1000000 % 60));

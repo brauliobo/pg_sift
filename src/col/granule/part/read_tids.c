@@ -12,6 +12,7 @@
 #include "core/f2/io_stream.h"
 #include "core/maint/pacer.h"
 #include "core/page_io.h"
+#include "core/span.h"
 
 static int
 tid_range_cmp(const void *av, const void *bv)
@@ -226,7 +227,7 @@ sift_part_visit_tids(Relation rel, const SiftPart *part, const SiftGranuleDesc *
 
 			if (wn > 0 && total + end > SIFT_TID_VISIT_BATCH_BYTES)
 				break;
-			total += end;
+			total += sift_align8(end);
 			wn++;
 		}
 		/* check-memory: allow bounded to SIFT_TID_VISIT_BATCH_GRANULES */
@@ -239,7 +240,7 @@ sift_part_visit_tids(Relation rel, const SiftPart *part, const SiftGranuleDesc *
 			uint32		g = g0 + w0 + i;
 
 			ranges[i] = (SiftByteRange) {gs->off + dir[g].data_off, ends[g], (uint32) total};
-			total += ends[g];
+			total += sift_align8(ends[g]);
 		}
 		visit_read_ranges(rel, part, ranges, (int) wn, buf, mode);
 		for (uint32 i = 0; i < wn; i++)

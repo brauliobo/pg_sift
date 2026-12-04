@@ -11,6 +11,7 @@
 #include "core/catname.h"
 #include "core/damage.h"
 #include "core/memtrack.h"
+#include "core/par/sbuf.h"
 #include "table/f2/row/pack.h"
 
 #ifdef SIFT_TESTING
@@ -45,13 +46,6 @@ static inline int
 null_bytes(int ncols)
 {
 	return (ncols + 7) / 8;
-}
-
-static inline void
-pad8(StringInfo s)
-{
-	while (s->len % 8 != 0)
-		appendStringInfoChar(s, '\0');
 }
 
 /* ---- the writer ---- */
@@ -222,7 +216,7 @@ pack_block(const StringInfoData *raw, int n, StringInfo out, int data_off, SiftR
 	if (fits)
 	{
 		appendBinaryStringInfo(out, bytes, e->comp_len);
-		pad8(out);
+		sift_sb_pad8(out);
 	}
 	if (comp != NULL)
 		pfree(comp);
@@ -234,9 +228,9 @@ static int
 reserve_head(StringInfo out, const SiftRows *rows, int nblocks)
 {
 	appendStringInfoSpaces(out, sizeof(SiftRowPackHdr) + rows->ncols * sizeof(SiftRowPackCol));
-	pad8(out);
+	sift_sb_pad8(out);
 	appendStringInfoSpaces(out, nblocks * sizeof(SiftRowPackBlockEntry));
-	pad8(out);
+	sift_sb_pad8(out);
 	return out->len;
 }
 

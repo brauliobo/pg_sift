@@ -85,6 +85,7 @@ bm25/analyze/memo.h
 bm25/bitmap/bitmap.h
 bm25/bitmap/int.h
 bm25/bitmap/kern.h
+core/civil.h
 core/cmp.h
 core/format_ux.h
 core/hash.h

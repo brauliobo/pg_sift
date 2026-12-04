@@ -72,4 +72,14 @@ sift_sb_char(StringInfo s, char c)
 	sift_sb_append(s, &c, 1);
 }
 
+/* Zeros up to the next multiple of 8 bytes: what a reader of the wire MAXALIGNs past */
+static inline void
+sift_sb_pad8(StringInfo s)
+{
+	static const char zeros[8] = {0};
+
+	if (s->len & 7)
+		sift_sb_append(s, zeros, 8 - (s->len & 7));
+}
+
 #endif							/* SIFT_SBUF_H */

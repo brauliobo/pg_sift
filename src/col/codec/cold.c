@@ -176,7 +176,7 @@ dbyte_node(StringInfo cand, const int64 *v, uint32 n, int64 dmin, uint32 B)
 		memcpy(res + (size_t) i * B, &x, B);
 	}
 	sift_sb_append(cand, (const char *) res, (int) ((size_t) n * B));
-	pad8(cand);
+	sift_sb_pad8(cand);
 	sift_free(res);
 }
 
@@ -196,7 +196,7 @@ bss_node(StringInfo cand, const int64 *v, uint32 n, int64 base, uint32 B)
 	cc_put_head(cand, SIFT_CCN_BSS, (uint8) B, 0);
 	cc_put64(cand, base);
 	sift_sb_append(cand, (const char *) planes, (int) ((size_t) n * B));
-	pad8(cand);
+	sift_sb_pad8(cand);
 	sift_free(planes);
 }
 

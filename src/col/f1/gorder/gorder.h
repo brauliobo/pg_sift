@@ -59,6 +59,7 @@
 #include "col/f1/enc/enc.h"
 #include "col/f1/spool.h"
 #include "core/limits.h"
+#include "core/par/sbuf.h"
 
 #define SIFT_CGORD_MAGIC	0x44474F43		/* "COGD" */
 #define SIFT_CGORD_VERSION	1
@@ -351,7 +352,6 @@ sift_cgord_chunk_rows(const SiftCGOrdHdr *h, uint32 c)
 }
 
 /* The writer's helpers shared by col/f1/gorder/gorder.c and col/f1/gorder/seek.c: zero bytes to a multiple of 8, the codes of the addresses of a chunk (block << ob | offset into dv, and ob), and the chunk as a seekable one (false, nothing kept, when its addresses do not fit) */
-extern void sift_cgord_pad8(StringInfo out);
 extern uint32 sift_cgord_addr_codes(const int64 *av, uint32 m, int64 *dv);
 extern bool sift_cgord_seek_chunk(StringInfo body, SiftCGOrdDir *d, const int64 *kv, const int64 *av, uint32 m);
 /* ... and the chunk of the m positions pv as a positional one (d keeps its first key and offset) */
