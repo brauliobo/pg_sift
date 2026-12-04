@@ -1,6 +1,6 @@
 /*
  * col/shred/test.c - test-only SQL functions sift._test_shred* (compiled only with SIFT_TESTING, registered by the pg_sift_test
- * extension): the shredder output as rows, a throughput entry point, and the SIMD kernels checked against the scalar ones.
+ * extension): the shredder output as rows, the recheck walk of a row, a throughput entry point, and the SIMD kernels checked against the scalar ones.
  */
 #include "postgres.h"
 
@@ -19,6 +19,7 @@
 PG_FUNCTION_INFO_V1(sift_test_shred);
 PG_FUNCTION_INFO_V1(sift_test_shred_count);
 PG_FUNCTION_INFO_V1(sift_test_shred_payloads);
+PG_FUNCTION_INFO_V1(sift_test_shred_recheck);
 PG_FUNCTION_INFO_V1(sift_test_shred_summary);
 PG_FUNCTION_INFO_V1(sift_test_shred_kern_rate);
 
@@ -170,6 +171,49 @@ sift_test_shred_payloads(PG_FUNCTION_ARGS)
 		Datum		d[3] = {Int32GetDatum(p->key), Int64GetDatum(p->slot), PointerGetDatum(memcpy(palloc(p->len), sh->doc.paytext + p->off, p->len))};
 		bool		n[3] = {false, false, false};
 
+		tuplestore_putvalues(rsi->setResult, rsi->setDesc, d, n);
+	}
+	sift_shred_free(sh);
+	return (Datum) 0;
+}
+
+/*
+ * sift._test_shred_recheck(doc, spec, mode): doc walked again by the recheck of a row (col/shred/recheck.c) with every column read as mode says, 'cast' (a jsonb cast to the type of the
+ * leaf, SRC_JSONCAST) or 'text' (the text of the scalar through the input function of the type, SRC_TEXTIO): the slot of each column of the root and the error SQL raises for the document
+ */
+Datum
+sift_test_shred_recheck(PG_FUNCTION_ARGS)
+{
+	Jsonb	   *jb = PG_GETARG_JSONB_P(0);
+	SiftShredSpec *spec = sift_shred_spec_parse(text_to_cstring(PG_GETARG_TEXT_PP(1)));
+	char	   *mode = text_to_cstring(PG_GETARG_TEXT_PP(2));
+	SiftShred  *sh = sift_shred_create(spec, NULL, false);
+	SiftShredRecheck *rc = sift_shred_recheck_create(CurrentMemoryContext, spec);
+	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
+	StringInfoData val;
+
+	if (strcmp(mode, "cast") != 0 && strcmp(mode, "text") != 0)
+		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("mode is cast or text, not \"%s\"", mode)));
+	memset(rc->col, strcmp(mode, "cast") == 0 ? SRC_JSONCAST : SRC_TEXTIO, spec->ncols);
+	InitMaterializedSRF(fcinfo, 0);
+	sift_shred_recheck_begin(rc);
+	sift_shred_begin(sh);
+	sift_shred_value_rc(sh, jb, rc);
+	sift_shred_finish(sh);
+	initStringInfo(&val);
+	for (int c = 0; c < spec->ncols; c++)
+	{
+		const SiftShredCol *col = &sh->doc.col[c];
+		Datum		d[4];
+		bool		n[4] = {false, false, col->state[0] != SIFT_SHRED_VALUE, rc->err == NULL};
+
+		resetStringInfo(&val);
+		if (col->state[0] == SIFT_SHRED_VALUE)
+			render_value(&val, sh, &spec->cols[c], &col->val[0]);
+		d[0] = CStringGetTextDatum(spec->cols[c].name);
+		d[1] = CStringGetTextDatum(state_names[col->state[0]]);
+		d[2] = CStringGetTextDatum(val.data);
+		d[3] = rc->err != NULL ? CStringGetTextDatum(rc->err->message) : (Datum) 0;
 		tuplestore_putvalues(rsi->setResult, rsi->setDesc, d, n);
 	}
 	sift_shred_free(sh);

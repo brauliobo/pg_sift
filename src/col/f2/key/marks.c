@@ -112,6 +112,24 @@ sift_key_marks_check(const SiftKeyMarks *km)
 	return NULL;
 }
 
+const char *
+sift_key_marks_verify(const void *blob, uint64 len, const SiftKeySpec *spec, uint32 ngranules)
+{
+	SiftKeyMarks km;
+	const char *err = sift_key_marks_open(blob, len, spec, ngranules, &km);
+
+	return err != NULL ? err : sift_key_marks_check(&km);
+}
+
+void *
+sift_key_marks_sound(void *blob, uint64 len, const SiftKeySpec *spec, uint32 ngranules)
+{
+	if (sift_key_marks_verify(blob, len, spec, ngranules) == NULL)
+		return blob;
+	pfree(blob);
+	return NULL;
+}
+
 void *
 sift_key_marks_concat(const void *const *blobs, const uint64 *lens, int n, uint64 *len)
 {

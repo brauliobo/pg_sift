@@ -372,21 +372,16 @@ sift_part_stream_push_cursor_row(SiftPartStreamWriter *w, StageSliceCursor *cur)
 	int			dst;
 	int			grows = sift_f2_granule_rows();
 
-	if (rb->n > 0)
+	for (int gi = 0; gi < rb->ngroups; gi++)
 	{
-		if (rb->n >= grows || w->gbuf_str_bytes + row_str > SIFT_GRANULE_BYTES_MAX)
-			need_flush = true;
-		for (int gi = 0; gi < rb->ngroups && !need_flush; gi++)
-		{
-			int			g = rb->groups[gi];
-			uint32		add_e = cur->cols[g].estart[r + 1] - cur->cols[g].estart[r];
+		int			g = rb->groups[gi];
+		uint64		add_e = cur->cols[g].estart[r + 1] - cur->cols[g].estart[r];
 
-			if (rb->nelem[g] + add_e > (uint32) grows)
-				need_flush = true;
-		}
-		if (need_flush)
-			sift_stream_flush_granule(w);
+		sift_row_elems_fit(add_e);
+		need_flush |= rb->n > 0 && rb->nelem[g] + add_e > (uint64) grows;
 	}
+	if (rb->n > 0 && (need_flush || rb->n >= grows || w->gbuf_str_bytes + row_str > SIFT_GRANULE_BYTES_MAX))
+		sift_stream_flush_granule(w);
 
 	if (cur->del_at < cur->ndels && cur->dels[cur->del_at].row_idx == r)
 	{

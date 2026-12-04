@@ -18,6 +18,7 @@
 
 #define SIFT_CDLA_DIRTY_TIME0			(UINT16_C(1) << 0)	/* the chain patches time_cols[0]: the time bounds of the partition's parts do not hold for it */
 #define SIFT_CDLA_DIRTY_TIME1			(UINT16_C(1) << 1)
+#define SIFT_CDLA_DIRTY_TIME(slot)		((slot) == 0 ? SIFT_CDLA_DIRTY_TIME0 : SIFT_CDLA_DIRTY_TIME1)
 #define SIFT_CDLA_TID_ONLY				(UINT16_C(1) << 2)	/* the chain holds address changes only (SIFT_CD_ATT_TID_REMAP): no value of the index is patched, its summaries stay valid */
 #define SIFT_CDLA_DIRTY_SCOPE			(UINT16_C(1) << 3)	/* the chain patches a leaf a scope summary of the index reads */
 #define SIFT_CDLA_INDEXED_DIR			(UINT16_C(1) << 4)	/* delta_head_blkno points to SIFT_PT_COL_DELTA_DIR */

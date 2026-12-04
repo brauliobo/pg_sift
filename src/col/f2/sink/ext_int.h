@@ -113,6 +113,7 @@ struct SiftF2Pull
 /* ext.c: the `->>` text of a boolean of a bool leaf; a value a vector of a column cannot hold (the rows of the granule are then the consumer's, or the scan has no answer); every row of the granule poison */
 extern SiftStrView sift_f2_pull_bool_text(int64 b);
 extern void sift_f2_pull_unholdable(SiftF2Pull *p);
+extern void sift_f2_pull_put_cell(SiftF2Pull *p, SiftVecType type, void *data, uint32 j, const SiftCell *c, bool bools);
 extern void sift_f2_pull_poison_granule(SiftF2Pull *p);
 /*
  * The tag of a row's slot of the lengths leaf of an array says the leaves cannot hold the row: a value of another JSON type or a JSON null there, on which PostgreSQL raises. To a consumer that

@@ -120,6 +120,14 @@ row_string_bytes(const SiftRows *rows, int r)
 	return bytes;
 }
 
+void
+sift_row_elems_fit(uint64 n)
+{
+	if (n > SIFT_GRANULE_ROWS)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift: a row has more than %d elements in one array of objects", SIFT_GRANULE_ROWS),
+						errhint("Take the array out of the paths of the index.")));
+}
+
 int
 sift_rows_granule_len(const SiftRows *rows, int from)
 {
@@ -138,8 +146,7 @@ sift_rows_granule_len(const SiftRows *rows, int from)
 		to++;
 	}
 	if (to == from)
-		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift: a row has more than %d elements in one array of objects", SIFT_GRANULE_ROWS),
-						errhint("Take the array out of the paths of the index.")));
+		sift_row_elems_fit(SIFT_GRANULE_ROWS + 1);
 	return to - from;
 }
 

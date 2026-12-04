@@ -448,6 +448,8 @@ CREATE FUNCTION sift._test_shred(doc jsonb, spec text, max_elems int4 DEFAULT 0,
 								 OUT kind text, OUT path text, OUT parent int4, OUT ord int4, OUT key text,
 								 OUT state text, OUT val text) RETURNS SETOF record
 	AS 'MODULE_PATHNAME', 'sift_test_shred' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_shred_recheck(doc jsonb, spec text, mode text, OUT path text, OUT state text, OUT val text, OUT err text) RETURNS SETOF record
+	AS 'MODULE_PATHNAME', 'sift_test_shred_recheck' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_shred_count(doc jsonb, spec text) RETURNS int8
 	AS 'MODULE_PATHNAME', 'sift_test_shred_count' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_shred_summary(doc jsonb, spec text, OUT path text, OUT absent int4, OUT nulls int4,

@@ -291,6 +291,19 @@ SELECT chk('slab: elements and semi', e.a = (SELECT count(*) FROM o, jsonb_to_re
  slab: elements and semi: ok
 (1 row)
 
+-- a boolean column of the rows of the slab is a vector of bytes (SVEC_BOOL)
+CREATE TABLE bo (id int, flag bool) WITH (autovacuum_enabled = false);
+INSERT INTO bo SELECT i, i % 3 = 0 FROM generate_series(1, 1000) i;
+CREATE INDEX bo_col ON bo USING sift_col (id, flag) WITH (key_order = id);
+INSERT INTO bo SELECT i, i % 3 = 0 FROM generate_series(1001, 1300) i;
+SELECT chk('slab: a boolean column', (p.a, p.b) = (SELECT count(*), count(*) FROM bo WHERE flag) AND n.a = (SELECT count(*) FROM bo WHERE NOT flag))
+	FROM sift._test_f2_pull('bo_col', 'rows', false, ARRAY['2:eq:1'], 0, NULL, NULL) p, sift._test_f2_pull('bo_col', 'rows', false, ARRAY['2:eq:0'], 0, NULL, NULL) n;
+            chk             
+----------------------------
+ slab: a boolean column: ok
+(1 row)
+
+DROP TABLE bo;
 DROP TABLE o;
 DROP FUNCTION pull(text, bool, text[], int, int[], text[]);
 DROP FUNCTION chk(text, bool);

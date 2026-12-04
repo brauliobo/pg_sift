@@ -140,13 +140,9 @@ check_col_stats(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 static const char *
 check_key_marks(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 {
-	SiftKeyMarks km;
-	const char *err;
-
 	if (p->km_spec == NULL)
 		return "the part has key marks and its sort order has no key they can be of";
-	err = sift_key_marks_open(sec, len, p->km_spec, p->ngranules, &km);
-	return err != NULL ? err : sift_key_marks_check(&km);
+	return sift_key_marks_verify(sec, len, p->km_spec, p->ngranules);
 }
 
 static const char *

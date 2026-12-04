@@ -490,8 +490,8 @@ sift_granule_array_layout(const SiftGranuleView *v, int col, SiftArrayLayout *ou
 	vals = palloc(Max(c.nnonnull, 1) * sizeof(int64));
 	lengths = palloc(n * sizeof(uint32));
 	offsets = palloc((n + 1) * sizeof(uint32));
-	blocks = memcpy(palloc(nb * sizeof(uint32)), c.body + 8, nb * sizeof(uint32));
 	sift_chunk_ints(&c, 0, c.nnonnull, vals);
+	blocks = memcpy(palloc(nb * sizeof(uint32)), c.body + 8, nb * sizeof(uint32));
 	offsets[0] = 0;
 	for (int i = 0; i < n; i++)
 	{

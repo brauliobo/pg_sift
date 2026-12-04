@@ -90,14 +90,14 @@ test_parts_granules_and_aging(void)
 
 	/* 2026-04-01..03 in same month as cut (2026-04-05): must NOT flip to cold and loop! */
 	SIFT_CHECK(sift_epoch_of_part(&hot_partial, &cut, true, &ep) && ep == sift_epoch_of(&cut, 9591));
-	SIFT_CHECK(!sift_epoch_part_aged(&hot_partial, &cut, false));
+	SIFT_CHECK(!sift_epoch_part_aged(&hot_partial, &cut, true));
 	SIFT_CHECK(sift_epoch_part_flag(&cut, ep) == SIFT_PART_FLAG_TIME_HOT);
 	SIFT_CHECK(sift_epoch_part_flag(&untiered, ep) == 0);
 
 	/* 2026-03 (< 2026-04) ages out to TIME_COLD */
 	SIFT_CHECK(sift_epoch_of_part(&hot_old, &cut, true, &ep) && ep == sift_epoch_of(&cut, 9591) - 1);
-	SIFT_CHECK(sift_epoch_part_aged(&hot_old, &cut, false));
-	SIFT_CHECK(!sift_epoch_part_aged(&hot_old, &cut, true));
+	SIFT_CHECK(sift_epoch_part_aged(&hot_old, &cut, true));
+	SIFT_CHECK(!sift_epoch_part_aged(&hot_old, &cut, false));
 	SIFT_CHECK(sift_epoch_part_flag(&cut, ep) == SIFT_PART_FLAG_TIME_COLD);
 
 	/* Straddle & all-null */
@@ -110,11 +110,11 @@ test_parts_granules_and_aging(void)
 		SiftPartDesc hot_null = all_null;
 
 		hot_null.flags |= SIFT_PART_FLAG_TIME_HOT;
-		SIFT_CHECK(sift_epoch_part_aged(&hot_null, &cut, false) && sift_epoch_part_flag(&cut, SIFT_EPOCH_NULL) == SIFT_PART_FLAG_TIME_COLD);
-		SIFT_CHECK(!sift_epoch_part_aged(&hot_null, &flat, false));
+		SIFT_CHECK(sift_epoch_part_aged(&hot_null, &cut, true) && sift_epoch_part_flag(&cut, SIFT_EPOCH_NULL) == SIFT_PART_FLAG_TIME_COLD);
+		SIFT_CHECK(!sift_epoch_part_aged(&hot_null, &flat, true));
 		SIFT_CHECK(sift_epoch_of_part(&hot_null, &flat, true, &ep) && sift_epoch_part_flag(&flat, ep) == SIFT_PART_FLAG_TIME_HOT);
 		hot_old.time_max[0] = 9590;
-		SIFT_CHECK(sift_epoch_part_aged(&hot_old, &flat, false));
+		SIFT_CHECK(sift_epoch_part_aged(&hot_old, &flat, true));
 	}
 
 	/* A cut of the second time column ages a part by its bounds of that column, which the part has without those of the first */
@@ -123,7 +123,9 @@ test_parts_granules_and_aging(void)
 		SiftPartDesc hot_old1 = {.flags = SIFT_PART_FLAG_HAS_TIME1 | SIFT_PART_FLAG_TIME_HOT,.time_min = {0, 9560},.time_max = {0, 9586}};
 
 		cut1.slot = 1;
-		SIFT_CHECK(sift_epoch_part_aged(&hot_old1, &cut1, false));
+		SIFT_CHECK(sift_epoch_part_aged(&hot_old1, &cut1, true));
+		SIFT_CHECK(sift_epoch_bounds_hold(&cut1, SIFT_CDLA_DIRTY_TIME0) && !sift_epoch_bounds_hold(&cut1, SIFT_CDLA_DIRTY_TIME1));
+		SIFT_CHECK(!sift_epoch_bounds_hold(&cut, SIFT_CDLA_DIRTY_TIME0) && sift_epoch_bounds_hold(&cut, SIFT_CDLA_DIRTY_TIME1) && sift_epoch_bounds_hold(NULL, SIFT_CDLA_DIRTY_TIME0));
 	}
 
 	/* Granule checks */

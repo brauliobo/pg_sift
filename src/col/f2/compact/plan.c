@@ -8,7 +8,6 @@
 #include "col/f2/compact/compact.h"
 #include "col/f2/part/idx.h"
 #include "core/cmp.h"
-#include "core/f2/col_delta_anchor.h"
 
 int			sift_dead_rewrite_pct = 10;
 
@@ -497,7 +496,7 @@ plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *
 			int maxlevel, int level, bool cold, const EpochFilter *ef)
 {
 	bool		rewrites = sx != NULL;
-	bool		dirty_time0 = chain != NULL && (chain->dirty_time & SIFT_CDLA_DIRTY_TIME0) != 0;
+	bool		bounds_hold = sift_epoch_bounds_hold(cut, chain != NULL ? chain->dirty_time : 0);
 	int			count = 0,
 				small = 0,
 				dead = 0,
@@ -517,7 +516,7 @@ plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *
 			small += rewrites ? part_is_unsettled_small(&parts[i]) : part_is_small(&parts[i]);
 			level_bytes += parts[i].nbytes;
 			dead += part_is_dead(&parts[i]);
-			aged += sift_epoch_part_aged(&parts[i], cut, dirty_time0);
+			aged += sift_epoch_part_aged(&parts[i], cut, bounds_hold);
 			chained += part_has_long_delta_chain(&parts[i], chain);
 			straddle += (ef != NULL && ef->has_pe && !ef->want_pure && ef->pe[i].straddles);
 		}
@@ -534,7 +533,7 @@ plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *
 		for (int i = 0; i < nparts; i++)
 			if (!taken[i] && plannable(&parts[i], level, cold) && ef_match(ef, parts, &parts[i]) &&
 				((all && !part_is_consolidated(&parts[i])) || (!rewrites && part_is_dead(&parts[i])) ||
-				 (!rewrites && sift_epoch_part_aged(&parts[i], cut, dirty_time0)) ||
+				 (!rewrites && sift_epoch_part_aged(&parts[i], cut, bounds_hold)) ||
 				 (!rewrites && part_has_long_delta_chain(&parts[i], chain)) ||
 				 (ef != NULL && ef->has_pe && !ef->want_pure && ef->pe[i].straddles) ||
 				 (small >= 2 && (rewrites ? part_is_unsettled_small(&parts[i]) : part_is_small(&parts[i])))))
@@ -571,7 +570,7 @@ plan_groups(const SiftPartDesc *parts, int nparts, uint64 budget, const SiftComp
 	bool	   *taken = palloc(Max(nparts, 1) * sizeof(bool));
 	bool		rewrites = before != NULL;
 	bool		epoch_mode = cut != NULL && cut->epoch_kind != SIFT_EPOCH_NONE && cut->time_unit != 0;
-	bool		bounds_hold = chain == NULL || (chain->dirty_time & SIFT_CDLA_DIRTY_TIME0) == 0;
+	bool		bounds_hold = sift_epoch_bounds_hold(cut, chain != NULL ? chain->dirty_time : 0);
 	PartEpoch  *pe = epoch_mode ? palloc0(Max(nparts, 1) * sizeof(PartEpoch)) : NULL;
 	int64	   *eps = epoch_mode ? palloc(Max(nparts, 1) * sizeof(int64)) : NULL;
 	Strays		strays = rewrites ? strays_of(parts, nparts, before, pe, epoch_mode) : (Strays) {0};
@@ -585,7 +584,7 @@ plan_groups(const SiftPartDesc *parts, int nparts, uint64 budget, const SiftComp
 		if (epoch_mode)
 		{
 			pe[i].pure = sift_epoch_of_part(&parts[i], cut, bounds_hold, &pe[i].ep);
-			pe[i].straddles = parts[i].level > 0 && bounds_hold && (parts[i].flags & SIFT_PART_FLAG_HAS_TIME0) && !pe[i].pure;
+			pe[i].straddles = parts[i].level > 0 && bounds_hold && (parts[i].flags & SIFT_PART_FLAG_HAS_TIME(cut->slot)) && !pe[i].pure;
 		}
 	}
 	if (epoch_mode)

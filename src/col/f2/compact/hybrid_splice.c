@@ -410,7 +410,6 @@ sift_hybrid_splice_marks(const SiftHybridCtx *hx, const SiftHybridOutGran *grans
 		.key_bytes = kb,.ngranules = ng,.flags = SIFT_KEY_MARKS_HAS_HI | SIFT_KEY_MARKS_EXACT};
 	uint64		total = sizeof(h) + (uint64) ng * kb * 2;
 	uint8	   *out;
-	SiftKeyMarks km;
 
 	if (ng < 2)
 		return NULL;
@@ -426,13 +425,8 @@ sift_hybrid_splice_marks(const SiftHybridCtx *hx, const SiftHybridOutGran *grans
 		memcpy(out + sizeof(h) + (Size) g * kb * 2 + kb, grans[g].key_hi, kb);
 	}
 	memcpy(out, &h, sizeof(h));
-	if (sift_key_marks_open(out, total, &hx->km_spec, ng, &km) != NULL || sift_key_marks_check(&km) != NULL)
-	{
-		pfree(out);
-		return NULL;
-	}
 	*len = total;
-	return out;
+	return sift_key_marks_sound(out, total, &hx->km_spec, ng);
 }
 
 void *
