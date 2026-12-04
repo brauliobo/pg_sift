@@ -129,3 +129,11 @@ TESTS += col/f2/check_aux
 AUTOSTUB += col/f2/check_aux
 XFLAGS_col/f2/check_aux = -D_GNU_SOURCE -Wno-unused-function
 LIB_col/f2/check_aux = col/f2/key/enc.c col/f2/key/marks.c col/f2/stats.c
+
+TESTS += col/f2/preagg_hybrid_safety
+AUTOSTUB += col/f2/preagg_hybrid_safety
+XFLAGS_col/f2/preagg_hybrid_safety = -D_GNU_SOURCE -DSIFT_TESTING -Wno-unused-function
+LIB_col/f2/preagg_hybrid_safety = col/f2/preagg/v2.c col/f2/preagg/v2_read.c col/f2/preagg/delta.c
+
+TESTS += col/f2/cube/sdict_grow
+AUTOSTUB += col/f2/cube/sdict_grow

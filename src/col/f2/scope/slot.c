@@ -12,6 +12,7 @@
 #include "col/f2/preagg/v2.h"
 #include "col/f2/scope/hot_cache.h"
 #include "core/memtrack.h"
+#include "core/int128.h"
 #include "core/page_io.h"
 #include "table/f2/tbl.h"
 
@@ -423,7 +424,7 @@ sift_f2s_preagg_single_day(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g,
 		}
 		else
 		{
-			la->sum = ((SiftCI128) pm->u.i.sum_hi << 64) | (uint64) pm->u.i.sum_lo;
+			la->sum = sift_i128_from_parts(pm->u.i.sum_hi, (uint64) pm->u.i.sum_lo);
 			la->min = pm->u.i.min_i;
 			la->max = pm->u.i.max_i;
 		}

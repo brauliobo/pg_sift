@@ -18,18 +18,20 @@ sift_sdict_init(SiftScopeDict *d, MemoryContext mcxt)
 static void
 sdict_rehash(SiftScopeDict *d, uint32 nslot)
 {
-	if (d->slot != NULL)
-		pfree(d->slot);
-	d->nslot = nslot;
-	d->slot = MemoryContextAllocZero(d->mcxt, sizeof(uint32) * nslot);
+	uint32	   *slot = MemoryContextAllocZero(d->mcxt, sizeof(uint32) * nslot);
+
 	for (uint32 c = 0; c < d->n; c++)
 	{
 		uint32		h = hash_bytes((const unsigned char *) d->str[c], d->len[c]) & (nslot - 1);
 
-		while (d->slot[h] != 0)
+		while (slot[h] != 0)
 			h = (h + 1) & (nslot - 1);
-		d->slot[h] = c + 1;
+		slot[h] = c + 1;
 	}
+	if (d->slot != NULL)
+		pfree(d->slot);
+	d->slot = slot;
+	d->nslot = nslot;
 }
 
 uint32
@@ -49,9 +51,11 @@ sift_sdict_intern(SiftScopeDict *d, const char *s, uint32 len)
 	}
 	if (d->n == d->cap)
 	{
-		d->cap = d->cap == 0 ? 64 : d->cap * 2;
-		d->str = d->str == NULL ? MemoryContextAlloc(d->mcxt, d->cap * sizeof(char *)) : repalloc(d->str, d->cap * sizeof(char *));
-		d->len = d->len == NULL ? MemoryContextAlloc(d->mcxt, d->cap * sizeof(uint32)) : repalloc(d->len, d->cap * sizeof(uint32));
+		const uint32 cap = d->cap == 0 ? 64 : d->cap * 2;
+
+		d->str = d->str == NULL ? MemoryContextAlloc(d->mcxt, cap * sizeof(char *)) : repalloc(d->str, cap * sizeof(char *));
+		d->len = d->len == NULL ? MemoryContextAlloc(d->mcxt, cap * sizeof(uint32)) : repalloc(d->len, cap * sizeof(uint32));
+		d->cap = cap;
 	}
 	d->str[d->n] = MemoryContextAlloc(d->mcxt, len + 1);
 	memcpy(d->str[d->n], s, len);

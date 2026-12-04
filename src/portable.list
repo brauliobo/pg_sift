@@ -136,6 +136,7 @@ core/f1/live/live.h
 bm25/segment/segment.h
 bm25/segment/int.h
 core/range.h
+core/int128.h
 core/span.h
 core/alloc_simd.h
 core/slice.h

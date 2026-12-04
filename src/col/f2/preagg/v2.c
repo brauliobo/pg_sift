@@ -10,6 +10,7 @@
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/v2.h"
 #include "core/hash.h"
+#include "core/int128.h"
 #include "core/limits.h"
 #include "core/memtrack.h"
 #include "port/pg_bitutils.h"
@@ -322,7 +323,7 @@ flush_row_facts(const SiftPreaggCubeDesc *cd, const RowFactAcc *rfa, int nrfa)
 				favg = sift_pag_fact_mean_f8(rfa[k].fsum[m], rfa[k].fcomp[m], rfa[k].flags[m], rfa[k].cnt[m]);
 			else
 			{
-				const __int128 isum = ((__int128) rfa[k].isum_hi[m] << 64) | rfa[k].isum_lo[m];
+				const __int128 isum = sift_i128_from_parts(rfa[k].isum_hi[m], rfa[k].isum_lo[m]);
 
 				favg = (double) isum / (double) rfa[k].cnt[m];
 			}

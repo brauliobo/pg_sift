@@ -300,6 +300,13 @@ sift_pag_cell_size(const SiftPreaggCubeDesc *c)
 	return sizeof(SiftPreaggGroupHdr) + c->nmeasures * sizeof(SiftPreaggMeasure) + sift_pag_bins_size(c) + sift_pag_fact_size(c) + sift_pag_cell_ndist(c) * sizeof(SiftPreaggDistRef);
 }
 
+/* The cells of granule g, cell_first pf[g] to pf[g + 1], lie within a section of slen bytes */
+static inline bool
+sift_pag_gran_cells_ok(const SiftPreaggCubeDesc *c, const uint32 *pf, uint32 g, uint64 slen)
+{
+	return pf[g] <= pf[g + 1] && c->cells_off <= slen && (uint64) pf[g + 1] * sift_pag_cell_size(c) <= slen - c->cells_off;
+}
+
 static inline const SiftPreaggGroupHdr *
 sift_pag_group(const SiftPreaggCubeDesc *c, const void *cells, uint32 i)
 {

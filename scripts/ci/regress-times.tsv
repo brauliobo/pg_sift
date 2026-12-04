@@ -1091,6 +1091,7 @@ col/f2/prune	1.25
 col/f2/pull_prune	1.84
 col/f2/quarantine	0.20
 col/f2/query_regress	2.50
+col/f2/r10_3_boundary	0.50
 col/f2/relcache_scan_delta	0.19
 col/f2/relcache_uaf_closure	0.37
 col/f2/reloptions_deprecated	0.30

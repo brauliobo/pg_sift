@@ -12,6 +12,7 @@
 #include "col/f2/compact/hybrid.h"
 #include "col/granule/int.h"
 #include "col/granule/part/int.h"
+#include "core/page_io.h"
 
 typedef struct HybCdictCb
 {
@@ -159,7 +160,8 @@ build_dict_for_col(SiftHybridCtx *hx, int c, const SiftHybEpochs *he, uint64 est
 
 			while (j < nd && str_ref_cmp(&all[j], &key) < 0)
 				j++;
-			Assert(j < nd && str_ref_cmp(&all[j], &key) == 0);
+			if (j == nd || str_ref_cmp(&all[j], &key) != 0)
+				SIFT_SEG_CORRUPT(hx->rel, hx->in[p].part->hdr.part_gen, "The strings of a dictionary are not in ascending order.");
 			map[i] = j;
 			if (j != i)
 				ident = false;
@@ -173,6 +175,18 @@ build_dict_for_col(SiftHybridCtx *hx, int c, const SiftHybEpochs *he, uint64 est
 	pfree(all);
 	pfree(in_dicts);
 	return true;
+}
+
+/* The code of the union dictionary of code of part p's dictionary of column c */
+uint32
+sift_hybrid_union_code(const SiftHybridCtx *hx, int p, int c, uint64 code)
+{
+	const SiftHybridDictPlan *dp = &hx->dp;
+	int			k = p * hx->spec->ncols + c;
+
+	if (code >= dp->map_n[k])
+		SIFT_SEG_CORRUPT(hx->rel, hx->in[p].part->hdr.part_gen, "A dictionary code %llu is past the %u strings of its dictionary.", (unsigned long long) code, dp->map_n[k]);
+	return dp->code_map[k][code];
 }
 
 bool
@@ -287,6 +301,8 @@ sift_hybrid_build_dict_plan(SiftHybridCtx *hx, const SiftHybEpochs *he, bool dom
 				const SiftDictsEntry *e = &ds->dir[i];
 				int			col = e->col;
 
+				if (col < 0 || col >= nc)
+					SIFT_SEG_CORRUPT(hx->rel, hx->in[dom].part->hdr.part_gen, "A dictionary names column %d of %d.", col, nc);
 				if (dp->dicts[col] != NULL || (ds->d[i].kind != SIFT_DICT_KIND_FSST && ds->d[i].kind != SIFT_DICT_KIND_ZSTD))
 					continue;
 				dp->fsst_raw[col] = palloc(Max(e->len, 1));
@@ -391,7 +407,6 @@ sift_hybrid_remap_pass_granule(const SiftHybridCtx *hx, int p, uint32 g, SiftGra
 			(cr->enc & SIFT_ENC_MASK) == SIFT_CENC_DICT_CODE && (cr->enc & SIFT_ENC_PART_DICT) && cr->nnonnull > 0)
 		{
 			SiftChunk  *ch = &opened[k];
-			const uint32 *map = dp->code_map[p * nc + col];
 			int64	   *codes;
 			StringInfoData sb;
 			SiftChunkOpts opt = {.tier = SIFT_TIER_COLD_L2,.alg = hx->spec->compress_alg};
@@ -400,7 +415,7 @@ sift_hybrid_remap_pass_granule(const SiftHybridCtx *hx, int p, uint32 g, SiftGra
 			codes = palloc(ch->nnonnull * sizeof(int64));
 			sift_cc_blob_ints(ch->body, ch->body_len, ch->nnonnull, 0, ch->nnonnull, codes);
 			for (int r = 0; r < ch->nnonnull; r++)
-				codes[r] = map[(uint32) codes[r]];
+				codes[r] = sift_hybrid_union_code(hx, p, col, (uint64) codes[r]);
 			initStringInfo(&sb);
 			if (ch->body > ch->raw)
 				appendBinaryStringInfo(&sb, ch->raw, (int) (ch->body - ch->raw));

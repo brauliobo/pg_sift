@@ -413,6 +413,7 @@ sift_proj_scan_granule(Relation rel, const SiftPart *part, uint32 g, const SiftP
 
 	sift_rowbuf_add_granule(rows, &v, NULL, spec, NULL);
 	MemoryContextSwitchTo(old);
+	SIFT_INVARIANT(rows->n <= SIFT_DV_MASK_WORDS * 64, "a granule of %d rows within the mask", rows->n);
 	for (int r = 0; r < rows->n; r++)
 		if ((mask[r / 64] >> (r % 64)) & 1)
 			fn(arg, rows, r);
