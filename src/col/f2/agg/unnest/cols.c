@@ -169,8 +169,6 @@ sift_f2_unnest_setup_cols(UnRun *u, const UnLeaves *r)
 {
 	attr_cols(u->spec, add_col, &(ColsOf) {u, r});
 	u->scope_col = u->spec->scope_weights != NULL ? sift_f2_unnest_col_index(u, r, &u->spec->scope_weights->col, false) : -1;
-	if (u->scope_col >= 0)
-		u->cols[u->scope_col].nan_refused = true;
 	for (int k = 0; k < u->ntests; k++)
 	{
 		for (int c = 0; c < u->x->test[k].ncmps; c++)
@@ -179,7 +177,6 @@ sift_f2_unnest_setup_cols(UnRun *u, const UnLeaves *r)
 			const SiftAggCol outer = {.attno = cmp->outer,.typid = cmp->outer_type};
 
 			u->outer_slot[k * SIFT_AGG_XCMPS + c] = sift_f2_unnest_col_index(u, r, &outer, false);
-			u->cols[u->outer_slot[k * SIFT_AGG_XCMPS + c]].nan_refused = true;
 		}
 		u->doc_slot[k] = u->x->test[k].doc_leaf >= 0 ? source_col(u, r, u->x->test[k].doc_leaf, BOOLOID) : -1;
 	}

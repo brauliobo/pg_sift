@@ -214,8 +214,6 @@ compute_columns(UnRun *u, const SiftF2ExtBatch *b, const SiftBatchSel *bs)
 	{
 		const SiftVec *src = &b->col[i];
 
-		if (u->cols[i].nan_refused)
-			sift_agg_refuse_nan(src, bs);
 		u->fv[i] = *src;
 		if (u->cols[i].mask > 0)
 			presence_column(u, i, b);
@@ -241,6 +239,15 @@ compute_columns(UnRun *u, const SiftF2ExtBatch *b, const SiftBatchSel *bs)
 	}
 	for (int w = 0; w < (b->n + 63) / 64; w++)
 		u->heap[w] = b->elem->poison[w] | u->raised[w];
+}
+
+/* a NaN of a row the quals and the tests keep, in a column one of whose uses folds no NaN, refuses the statement as the plain scan does */
+static void
+refuse_nans(const UnRun *u, const SiftF2ExtBatch *b)
+{
+	for (int i = 0; i < u->ncols; i++)
+		if (u->cols[i].nan_refused)
+			sift_agg_refuse_nan(&b->col[i], &u->bs);
 }
 
 static void
@@ -394,6 +401,7 @@ sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b)
 		return;
 	if (u->bq != NULL && sift_f2_unnest_restrict_quals(u, b) == 0)
 		return;
+	refuse_nans(u, b);
 	u->stats->rows += bs->n_active;
 	elem_vecs(u, 0, es, ev);
 	sift_f2_unnest_dict_begin_batch(u, b, ev);
