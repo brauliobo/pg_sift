@@ -214,6 +214,7 @@ read_ended(BuildState *bs, ItemPointer tid, TransactionId *xmin, CommandId *cmin
 		*xmin = HeapTupleHeaderGetXmin(first);
 		*cmin = TransactionIdIsCurrentTransactionId(*xmin) ? HeapTupleHeaderGetCmin(first) : 0;
 		*del = (SiftPendDelRec) {.tid = sift_f2_tid(tid),.xmax = HeapTupleHeaderGetUpdateXid(last)};
+		held = TransactionIdIsValid(del->xmax) && !TransactionIdDidAbort(del->xmax);
 		del->cmax = TransactionIdIsCurrentTransactionId(del->xmax) ? HeapTupleHeaderGetCmax(last) : 0;
 	}
 	UnlockReleaseBuffer(buf);

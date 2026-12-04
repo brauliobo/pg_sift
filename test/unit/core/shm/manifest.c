@@ -442,7 +442,7 @@ test_concurrent_holds_survive_unhold(void)
 	SIFT_CHECKF(!sift_shm_manifest_hold(&m.locator, 11), "a commit of an older version does not hold a slot held at a newer one");
 	sift_shm_manifest_unhold(&m.locator, 12);
 	SIFT_CHECKF(!sift_shm_manifest_publish(&m, NULL) && !sift_shm_manifest_peek(&m.locator, &out), "a failed commit undid the hold of the commit of version 12 still in flight");
-	sift_shm_manifest_hold_end(&m.locator);
+	sift_shm_manifest_hold_end(&m.locator, 12);
 	SIFT_CHECKF(!sift_shm_manifest_publish(&m, NULL), "a commit that found Block 0 moved undid the hold of version 12");
 	SIFT_CHECK(sift_shm_manifest_publish(&winner, NULL));
 	SIFT_CHECKF(sift_shm_manifest_peek(&m.locator, &out) && out.manifest_version == 12, "the commit of version 12 publishes over its hold");
@@ -451,6 +451,29 @@ test_concurrent_holds_survive_unhold(void)
 	winner.manifest_version = 12;
 	SIFT_CHECKF(sift_shm_manifest_publish(&winner, NULL) && sift_shm_manifest_peek(&m.locator, &out) && out.manifest_version == 12,
 				"the last failed hold lets a reader publish the version on disk");
+	sift_shm_manifest_invalidate(&m.locator, false);
+}
+
+/*
+ * A commit of version 11 holds the slot and publishes; a commit of version 12 holds it and fails: its unhold is the last hold of version 12 and puts the slot out of service, and the late hold_end
+ * of version 11 counts no hold of a slot that left that version
+ */
+static void
+test_hold_counts_one_version(void)
+{
+	SiftShmIndexMeta m = meta_of(24, 21100, 11);
+	SiftShmIndexSlot *s;
+
+	SIFT_CHECK(sift_shm_manifest_hold(&m.locator, 11));
+	SIFT_CHECK(sift_shm_manifest_publish(&m, NULL));
+	s = slot_find(sift_shm_registry(), &m.locator);
+	SIFT_CHECKF(s != NULL && s->holds == 0, "a publication lets go the holds of the version it publishes");
+	SIFT_CHECK(sift_shm_manifest_hold(&m.locator, 12));
+	SIFT_CHECKF(s->holds == 1, "a hold of a newer version counts from one");
+	sift_shm_manifest_unhold(&m.locator, 12);
+	SIFT_CHECKF((s->meta.state_flags & SIFT_SHM_SLOT_DEAD) && s->holds == 0, "the last failed hold of version 12 puts the slot out of service");
+	sift_shm_manifest_hold_end(&m.locator, 11);
+	SIFT_CHECKF((s->meta.state_flags & SIFT_SHM_SLOT_DEAD) && s->holds == 0, "the hold_end of version 11 counts no hold of a slot that left it");
 	sift_shm_manifest_invalidate(&m.locator, false);
 }
 
@@ -940,6 +963,7 @@ main(void)
 	test_invalidate_db();
 	test_peek_miss_preserves_out();
 	test_concurrent_holds_survive_unhold();
+	test_hold_counts_one_version();
 	test_claimed_writer_rechecks();
 	test_meta_keeps_snapshot();
 	test_oom_build_released();

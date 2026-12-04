@@ -498,7 +498,10 @@ sift_agg_par_node_shutdown(SiftAggParNode *pn)
 	SiftAggParDsmHdr *h = pn->hdr;
 
 	sift_agg_par_node_end(pn);
-	if (h == NULL || pn->have_total || h->alone)
+	if (h == NULL || pn->have_total)
+		return;
+	pn->hdr = NULL;
+	if (h->alone)
 		return;
 	for (uint32 pid = 0; pid < pg_atomic_read_u32(&h->next_pid); pid++)
 		add_stats(&pn->total, sift_agg_par_stats(h, (int) pid));
@@ -509,7 +512,6 @@ sift_agg_par_node_shutdown(SiftAggParNode *pn)
 		elog(DEBUG1, "sift agg %s: %u of %u radix partitions spilled", sift_agg_par_strategy_name(h->strategy), sift_par_coord_parts_spilled(sift_agg_par_coord(h)), h->radix_nparts);
 	pn->escalated = pg_atomic_read_u32(&h->escalated) != 0;
 	pn->have_total = true;
-	pn->hdr = NULL;
 }
 
 void

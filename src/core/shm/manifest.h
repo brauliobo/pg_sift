@@ -188,8 +188,11 @@ extern void sift_shm_manifest_attach(void);
  * the publication fails. True when the slot counts the hold, which the commit then lets go once with sift_shm_manifest_hold_end or sift_shm_manifest_unhold
  */
 extern bool sift_shm_manifest_hold(const RelFileLocator *locator, uint64 version);
-/* The hold of a commit that published, or that found Block 0 moved past it by another commit (whose hold, of a version no older, still guards the slot), is let go and the slot stays as it is */
-extern void sift_shm_manifest_hold_end(const RelFileLocator *locator);
+/*
+ * The hold of a commit of `version` that published, or that found Block 0 moved past it by another commit (whose hold, of a version no older, still guards the slot), is let go and the slot stays as
+ * it is; a slot no longer held at `version` (published, invalidated, or held at a newer version) counts no hold of it
+ */
+extern void sift_shm_manifest_hold_end(const RelFileLocator *locator, uint64 version);
 /*
  * The hold of a commit that failed before Block 0 changed is let go: the last one of a slot still held at `version` puts it out of service until a reader publishes the version on disk, and a hold of
  * another commit, of this version or a newer one, is never undone; nothing is attached or raised (an error is being handled)

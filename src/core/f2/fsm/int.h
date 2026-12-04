@@ -74,6 +74,8 @@ extern BlockNumber sift_fsm_high_water(FsmCtx *c);
 extern void sift_fsm_set_high_water(FsmCtx *c, SiftXlog *x, BlockNumber high_water);
 extern void sift_fsm_set_chain_flag(FsmCtx *c, SiftXlog *x, bool on);
 extern void sift_fsm_xlog_done(FsmCtx *c, SiftXlog *x);
+/* The PG_CATCH of a record x under the ctx (x where a longjmp keeps it): its pages but block 0 go, holdoff the count before the first of them was locked */
+extern void sift_fsm_xlog_catch(FsmCtx *c, SiftXlog *x, uint32 holdoff);
 extern void sift_fsm_reclaim_batch(FsmCtx *c);
 extern uint64 sift_fsm_reclaim_locked(FsmCtx *c, BlockNumber *new_hw);
 
