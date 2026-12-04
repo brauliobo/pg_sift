@@ -27,6 +27,76 @@ body_holds(const SiftChunk *c, uint64 n)
 		SIFT_FAIL_CORRUPT("sift: the %u values of a chunk of encoding %u need %llu bytes of its %u", c->nnonnull, c->enc, (unsigned long long) n, c->body_len);
 }
 
+/* An inline chunk: nnonnull + 1 offsets, then the bytes of the strings (put_inline of enc_str.c) */
+static inline uint64
+inline_table(const SiftChunk *c)
+{
+	return 4 * ((uint64) c->nnonnull + 1);
+}
+
+/* The string k of an inline chunk whose table the body holds: its offsets do not go down and end within the bytes */
+static const char *
+inline_str(const SiftChunk *c, uint32 k, uint32 *len)
+{
+	const uint64 table = inline_table(c);
+	uint32		range[2];
+
+	memcpy(range, c->body + 4 * (size_t) k, sizeof(range));
+	if (range[1] < range[0] || range[1] > c->body_len - table)
+		SIFT_FAIL_CORRUPT("sift: an inline string of a chunk is past its end");
+	*len = range[1] - range[0];
+	return c->body + table + range[0];
+}
+
+/* A view chunk: nnonnull views, then the heap of the strings of more than 12 bytes (put_view of enc_str.c) */
+static inline uint64
+view_table(const SiftChunk *c)
+{
+	return (uint64) c->nnonnull * sizeof(SiftStrView);
+}
+
+/* The string k of a view chunk whose views the body holds: a long one lies within the heap */
+static const char *
+view_str(const SiftChunk *c, uint32 k, uint32 *len)
+{
+	const char *at = c->body + (uint64) k * sizeof(SiftStrView);
+	SiftStrView v;
+
+	memcpy(&v, at, sizeof(v));
+	if (v.len > 12 && !sift_range_within(v.u.offset, v.len, c->body_len - view_table(c)))
+		SIFT_FAIL_CORRUPT("sift: a string of a chunk lies outside its %u bytes", c->body_len);
+	*len = v.len;
+	return v.len <= 12 ? at + offsetof(SiftStrView, prefix) : c->body + view_table(c) + v.u.offset;
+}
+
+void
+sift_chunk_open_str_inline(const SiftChunk *c, const uint32 **offs, const char **bytes)
+{
+	uint32		first,
+				len;
+
+	body_holds(c, inline_table(c));
+	memcpy(&first, c->body, sizeof(first));
+	if (first != 0)
+		SIFT_FAIL_CORRUPT("sift: the strings of an inline chunk start at %u", first);
+	for (uint32 k = 0; k < c->nnonnull; k++)
+		(void) inline_str(c, k, &len);
+	*offs = (const uint32 *) c->body;
+	*bytes = c->body + inline_table(c);
+}
+
+void
+sift_chunk_open_str_view(const SiftChunk *c, const char **views, const char **heap)
+{
+	uint32		len;
+
+	body_holds(c, view_table(c));
+	for (uint32 k = 0; k < c->nnonnull; k++)
+		(void) view_str(c, k, &len);
+	*views = c->body;
+	*heap = c->body + view_table(c);
+}
+
 /* The elements of the arrays of column col of the granule: the total its chunk of lengths records (0 for a column that is all NULL) */
 static int
 group_total(const SiftGranuleView *v, int col)
@@ -755,22 +825,9 @@ sift_chunk_strs_own(const SiftChunk *c, int k0, int k1, const char **p, uint32 *
 			sift_promo_strs(c, k0, k1, p, len);
 			break;
 		case SIFT_CENC_STR_INLINE:
-			{
-				const uint64 table = 4 * ((uint64) nn + 1);
-				const char *bytes = body + table;
-
-				body_holds(c, table);
-				for (int k = k0; k < k1; k++)
-				{
-					uint32		range[2];
-
-					memcpy(range, body + 4 * (size_t) k, sizeof(range));
-					if (range[1] < range[0] || range[1] > c->body_len - table)
-						SIFT_FAIL_CORRUPT("sift: an inline string of a chunk is past its end");
-					p[k - k0] = bytes + range[0];
-					len[k - k0] = range[1] - range[0];
-				}
-			}
+			body_holds(c, inline_table(c));
+			for (int k = k0; k < k1; k++)
+				p[k - k0] = inline_str(c, k, &len[k - k0]);
 			break;
 		case SIFT_CENC_STR_BLOCK:
 			if (sift_chunk_framed(c))
@@ -821,22 +878,9 @@ sift_chunk_strs_own(const SiftChunk *c, int k0, int k1, const char **p, uint32 *
 			}
 			break;
 		case SIFT_CENC_STR_VIEW:
-			{
-				const char *heap = body + (uint64) nn * sizeof(SiftStrView);
-
-				body_holds(c, (uint64) nn * sizeof(SiftStrView));
-				for (int k = k0; k < k1; k++)
-				{
-					const char *at = body + (uint64) k * sizeof(SiftStrView);
-					SiftStrView v;
-
-					memcpy(&v, at, sizeof(v));
-					if (v.len > 12 && (uint64) v.u.offset + v.len > c->body_len - (uint64) nn * sizeof(SiftStrView))
-						SIFT_FAIL_CORRUPT("sift: a string of a chunk lies outside its %u bytes", c->body_len);
-					len[k - k0] = v.len;
-					p[k - k0] = v.len <= 12 ? at + offsetof(SiftStrView, prefix) : heap + v.u.offset;
-				}
-			}
+			body_holds(c, view_table(c));
+			for (int k = k0; k < k1; k++)
+				p[k - k0] = view_str(c, k, &len[k - k0]);
 			break;
 		case SIFT_CENC_UUID16:
 		case SIFT_CENC_NUM128:

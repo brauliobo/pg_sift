@@ -75,10 +75,9 @@ live2_rows(SiftSegment *seg, uint32 sb)
 			corrupt(seg, "Live rows of SB %u span %llu bytes.", sb, ULL(len));
 		if (l2->rcap < len + 24)
 		{
-			l2->rcap = Max(len + 24, 4096);
-			if (l2->rbuf)
-				pfree(l2->rbuf);
-			l2->rbuf = MemoryContextAllocAligned(seg->mcxt, l2->rcap, SIFT_SIMD_ALIGN, 0);
+			const Size	cap = Max(len + 24, 4096);
+
+			sift_window_grow_safe(seg->mcxt, l2->rbuf, l2->rcap, cap, 1, 0, SIFT_SIMD_ALIGN);
 		}
 		sift_live_copy(&l, l2->rstart, len, l2->rbuf + 24);
 		r = (SiftLive2RegionData *) (l2->rbuf + 24);
@@ -162,10 +161,9 @@ live_sb_bits(SiftSegment *seg, DocMap *dm, const SiftDocChunk *dc)
 		dm->live_ok = dm->live_om_ok = false;
 		if (dm->live_cap < len + pad)
 		{
-			dm->live_cap = Max(len + pad, 1024);
-			if (dm->live_bits)
-				pfree(dm->live_bits);
-			dm->live_bits = MemoryContextAlloc(seg->mcxt, dm->live_cap);
+			const Size	cap = Max(len + pad, 1024);
+
+			sift_window_grow_safe(seg->mcxt, dm->live_bits, dm->live_cap, cap, 1, 0, SIFT_SIMD_ALIGN);
 		}
 		sift_live_copy(&l, first, len, dm->live_bits);
 		memset(dm->live_bits + len, 0, pad);

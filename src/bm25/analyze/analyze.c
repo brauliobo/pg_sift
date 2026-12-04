@@ -594,6 +594,7 @@ sift_analyze_fold(SiftAnalyzer *a, const char *str, int len, char **out)
 {
 	int			n;
 
+	fold_len_check(len);
 	ENSURE(a, buf, bufcap, (size_t) len * SIFT_FOLD_MAX_EXPAND + 1);
 	n = fold_chars(a, (const uint8 *) str, len, a->buf);
 	a->buf[n] = '\0';

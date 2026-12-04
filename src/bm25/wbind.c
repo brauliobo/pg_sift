@@ -711,7 +711,7 @@ score_wbuf(SiftPlan *p)
 			const EvalLeaf *l = &p->leaves[r->leaf[x]];
 
 			score += sift_kern_bm25(l->nuniq > 0 ? l->uniq[0]->w : 0, r->tf[x],
-									l->field && r->field_dl ? sift_kern_knorm1(&p->bmf[l->field - 1], r->field_dl[l->field - 1]) : knorm);
+									l->field && r->field_dl && l->field <= r->nfields ? sift_kern_knorm1(&p->bmf[l->field - 1], r->field_dl[l->field - 1]) : knorm);
 		}
 		h->score = score;
 	}

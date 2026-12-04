@@ -327,8 +327,10 @@ sift_like_dict(const SiftLikeNeedle *nd, uint32 n, const uint32 *off, const uint
 		if (at < 0)
 			break;
 		pos = start + (size_t) at;
-		while (off[e + 1] <= pos)
+		while (e < n && off[e + 1] <= pos)
 			e++;
+		if (e >= n)
+			break;
 		if (pos + nd->len <= off[e + 1])
 		{
 			match[e >> 6] |= UINT64CONST(1) << (e & 63);

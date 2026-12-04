@@ -254,23 +254,23 @@ ak_in_set_i64_avx2(uint64 *out, const int64 *v, uint16 n, const int64 *set, uint
  * equal first half is compared by content
  */
 K2 uint64
-bits_strview(const SiftStrView *v, __m256i t, bool tlong, const SiftStrView *target)
+bits_strview(const SiftStrView *v, __m256i t, bool tlong, const SiftStrView *target, uint32 vb)
 {
 	const uint32 e = MS64(_mm256_cmpeq_epi64(LD(v), t)) | (MS64(_mm256_cmpeq_epi64(LD(v + 2), t)) << 4);
 
 	if (!tlong)
-		return _pext_u32(e & (e >> 1), 0x55);
-	return ((e & 1) && ak_sv_eq(&v[0], target)) | ((uint64) ((e & 4) && ak_sv_eq(&v[1], target)) << 1) |
-		((uint64) ((e & 16) && ak_sv_eq(&v[2], target)) << 2) | ((uint64) ((e & 64) && ak_sv_eq(&v[3], target)) << 3);
+		return _pext_u32(e & (e >> 1), 0x55) & vb;
+	return ((e & 1) && (vb & 1) && ak_sv_eq(&v[0], target)) | ((uint64) ((e & 4) && (vb & 2) && ak_sv_eq(&v[1], target)) << 1) |
+		((uint64) ((e & 16) && (vb & 4) && ak_sv_eq(&v[2], target)) << 2) | ((uint64) ((e & 64) && (vb & 8) && ak_sv_eq(&v[3], target)) << 3);
 }
 
 X2 void
-ak_cmp_strview_eq_avx2(uint64 *out, const SiftStrView *v, uint16 n, SiftStrView target)
+ak_cmp_strview_eq_avx2(uint64 *out, const SiftStrView *v, const uint64 *valid, uint16 n, SiftStrView target)
 {
 	const __m256i t = _mm256_broadcastsi128_si256(_mm_loadu_si128((const __m128i *) &target));
 	const bool	tlong = target.len > 12;
 
-	PRED_BITS(out, n, 4, bits_strview(v + j, t, tlong, &target), ak_sv_eq(&v[j], &target));
+	PRED_BITS(out, n, 4, bits_strview(v + j, t, tlong, &target, valid4(valid, j)), ak_valid_at(valid, j) && ak_sv_eq(&v[j], &target));
 }
 
 /* ---- the run boundaries ---- */

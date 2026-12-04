@@ -85,9 +85,9 @@ ak_in_set_i64_scalar(uint64 *out, const int64 *v, uint16 n, const int64 *set, ui
 }
 
 void
-ak_cmp_strview_eq_scalar(uint64 *out, const SiftStrView *v, uint16 n, SiftStrView target)
+ak_cmp_strview_eq_scalar(uint64 *out, const SiftStrView *v, const uint64 *valid, uint16 n, SiftStrView target)
 {
-	WORDS(out, n, i, ak_sv_eq(&v[i], &target));
+	WORDS(out, n, i, ak_valid_at(valid, i) && ak_sv_eq(&v[i], &target));
 }
 
 void

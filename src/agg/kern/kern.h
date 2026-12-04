@@ -66,8 +66,11 @@ typedef struct SiftAggKernels
 	void		(*lut_u32) (uint64 *out, const uint32 *v, uint16 n, uint32 base, uint32 nlut, const uint8 *lut);
 	/* bit i = v[i] equals one of set[0..nset); the kernels keep up to SIFT_AK_SET_REGS values in registers */
 	void		(*in_set_i64) (uint64 *out, const int64 *v, uint16 n, const int64 *set, uint8 nset);
-	/* bit i = the string v[i] equals target: the same length and bytes (views of more than 12 bytes hold a pointer, which is compared by content); the equality of a column of a deterministic collation only (sift_text_bytes_equal) */
-	void		(*cmp_strview_eq) (uint64 *out, const SiftStrView *v, uint16 n, SiftStrView target);
+	/*
+	 * bit i = row i is valid (a bitmap, NULL = all valid) and the string v[i] equals target: the same length and bytes (views of more than 12 bytes hold a pointer,
+	 * which is compared by content, never for a NULL row: what its view holds is no string); the equality of a column of a deterministic collation only (sift_text_bytes_equal)
+	 */
+	void		(*cmp_strview_eq) (uint64 *out, const SiftStrView *v, const uint64 *valid, uint16 n, SiftStrView target);
 	/*
 	 * The run boundaries of a sorted column: bit i = i == 0 or v[i] differs from v[i - 1]; with valid (a bitmap, NULL = all valid) a NULL row differs from a
 	 * valid one and equals another NULL row, whatever the values under the NULLs

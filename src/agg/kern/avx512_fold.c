@@ -197,13 +197,14 @@ distinct8(__m256i g)
  * The rows of a grouped slot: FAST(g, i) updates the cells of the groups g of the eight rows from i at once, ROW(r) one row. A window of
  * eight with a repeated group, and the rows after the last window, go row by row in order.
  */
-#define GID_ROWS(gid, sel, n, FAST, ROW) \
+#define GID_ROWS(gid, sel, n, FAST, ROW) GID_ROWS_IF(gid, sel, n, true, FAST, ROW)
+#define GID_ROWS_IF(gid, sel, n, OK, FAST, ROW) \
 	do { \
 		int i = 0; \
 		for (; i + 8 <= (n); i += 8) \
 		{ \
 			const __m256i g = gid8(gid, sel, i); \
-			if (distinct8(g)) \
+			if (distinct8(g) && (OK)) \
 			{ \
 				FAST; \
 				continue; \
@@ -245,6 +246,13 @@ ak_sum_gid_i64_avx512(int64 *acc, const uint32 *gid, const int64 *v, const uint1
 			 ak_upd_sum_i64(acc, gid[r], v[r]));
 }
 
+/* The groups g index the 64-bit halves of their 128-bit cells as signed 32-bit lanes (2 g, 2 g + 1): a group of 2^30 or more goes row by row */
+K5 bool
+halves_index8(__m256i g)
+{
+	return _mm256_cmpge_epu32_mask(g, _mm256_set1_epi32(1 << 30)) == 0;
+}
+
 /* acc += (lo, hi) of the cells of the groups g: the carry out of the low halves goes to the high ones */
 K5 void
 add128_cells(SiftI128 *acc, __m256i g, __m512i vlo, __m512i vhi)
@@ -264,17 +272,17 @@ add128_cells(SiftI128 *acc, __m256i g, __m512i vlo, __m512i vhi)
 X5 void
 ak_sum_gid_i64_to_i128_avx512(SiftI128 *acc, const uint32 *gid, const int64 *v, const uint16 *sel, uint16 n)
 {
-	GID_ROWS(gid, sel, n,
-			 ({ const __m512i x = ld64x8(v, sel, i); add128_cells(acc, g, x, _mm512_srai_epi64(x, 63)); }),
-			 ak_upd_sum_i64_i128(acc, gid[r], v[r]));
+	GID_ROWS_IF(gid, sel, n, halves_index8(g),
+				({ const __m512i x = ld64x8(v, sel, i); add128_cells(acc, g, x, _mm512_srai_epi64(x, 63)); }),
+				ak_upd_sum_i64_i128(acc, gid[r], v[r]));
 }
 
 X5 void
 ak_sum_gid_i128_avx512(SiftI128 *acc, const uint32 *gid, const SiftI128 *v, const uint16 *sel, uint16 n)
 {
-	GID_ROWS(gid, sel, n,
-			 ({ __m512i lo, hi; ld128x8(v, sel, i, &lo, &hi); add128_cells(acc, g, lo, hi); }),
-			 ak_upd_sum_i128(acc, gid[r], v[r]));
+	GID_ROWS_IF(gid, sel, n, halves_index8(g),
+				({ __m512i lo, hi; ld128x8(v, sel, i, &lo, &hi); add128_cells(acc, g, lo, hi); }),
+				ak_upd_sum_i128(acc, gid[r], v[r]));
 }
 
 X5 void

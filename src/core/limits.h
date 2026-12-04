@@ -176,6 +176,8 @@
 	  "longest wait before a failing background maintenance retries", "retried once an hour", "-", 0) \
 	X(semi_set, "SIFT_SEMI_MAX_SET", "bm25/planner/planner.h", 65536, "rows", \
 	  "rows of a table whose joined keys a ranked scan tests the INCLUDE column against (the planner offers a table of at most this many rows, the scan stops at this many keys)", "the join keeps every row the scan returns (the rows of the table are checked after it, as without INCLUDE columns)", "-", 0) \
+	X(fold_bytes, "FOLD_MAX_LEN", "bm25/analyze/scan.h", 715827882, "bytes", \
+	  "a text a word or a keyword of a sift_bm25 index is case or accent folded from (three bytes of folding a byte must have an int length)", "ERROR 54000", "-", 0) \
 	X(key_store_codes, "SIFT_KEYSTORE_MAX_CODES", "col/keystore/keystore.h", SIFT_KEYSTORE_MAX_CODES, "codes", \
 	  "keys of a scope key store (the distinct text, varchar or uuid values of a scope key column)", \
 	  "ERROR 54000 before the strings are appended", "-", 1) \

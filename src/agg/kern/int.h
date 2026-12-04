@@ -200,6 +200,20 @@ ak_i128_cmp(SiftI128 a, SiftI128 b)
 	return x < y ? -1 : x > y;
 }
 
+/* Row i of the bitmap valid (NULL: every row) */
+static inline bool
+ak_valid_at(const uint64 *valid, int i)
+{
+	return valid == NULL || ((valid[i >> 6] >> (i & 63)) & 1);
+}
+
+/* The bits of the four rows from j (a multiple of 4) of the bitmap valid (NULL: every row) */
+static inline uint32
+valid4(const uint64 *valid, int j)
+{
+	return valid == NULL ? 15 : (uint32) (valid[j >> 6] >> (j & 63)) & 15;
+}
+
 /* The views are equal: the same length and bytes. Their first 8 bytes (length, prefix) tell most pairs apart without a dereference */
 static inline bool
 ak_sv_eq(const SiftStrView *a, const SiftStrView *b)

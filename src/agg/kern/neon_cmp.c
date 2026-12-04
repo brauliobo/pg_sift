@@ -308,7 +308,7 @@ ak_in_set_i64_neon(uint64 *out, const int64 *v, uint16 n, const int64 *set, uint
 
 /* A view a register: the equal halves say it, and only a view of more than 12 bytes with an equal first half is compared by content */
 void
-ak_cmp_strview_eq_neon(uint64 *out, const SiftStrView *v, uint16 n, SiftStrView target)
+ak_cmp_strview_eq_neon(uint64 *out, const SiftStrView *v, const uint64 *valid, uint16 n, SiftStrView target)
 {
 	const uint64x2_t t = vld1q_u64((const uint64 *) &target);
 	const bool	tlong = target.len > 12;
@@ -322,7 +322,7 @@ ak_cmp_strview_eq_neon(uint64 *out, const SiftStrView *v, uint16 n, SiftStrView 
 		for (int j = w * 64; j < end; j++)
 		{
 			const uint64x2_t eq = vceqq_u64(vld1q_u64((const uint64 *) (v + j)), t);
-			const bool	hdr = vgetq_lane_u64(eq, 0) != 0,
+			const bool	hdr = vgetq_lane_u64(eq, 0) != 0 && ak_valid_at(valid, j),
 						hit = tlong ? hdr && ak_sv_eq(&v[j], &target) : hdr && vgetq_lane_u64(eq, 1) != 0;
 
 			word |= (uint64) hit << (j & 63);

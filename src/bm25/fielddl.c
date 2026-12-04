@@ -153,9 +153,14 @@ legacy_term(void *arg, const char *term, int len, const SiftTermInfo *info)
 		dm = indexed(lf->seg, &dc);
 		for (uint32 j = 0; j < k; j++)
 		{
-			SiftKey		key = lf->tids[j];
-			uint16	   *dl = &lf->dl[doc_rank(&dc, dm, sift_key_block(key) & (SIFT_SB_PAGES - 1), (key & 0xFFFF) - 1) * lf->nf + f];
+			const SiftKey key = lf->tids[j];
+			const int	page = sift_key_block(key) & (SIFT_SB_PAGES - 1),
+						off = (int) (key & 0xFFFF) - 1;
+			uint16	   *dl;
 
+			if (dm->rows[page] == NULL || off < 0 || off >= dm->rowlen[page])
+				corrupt(lf->seg, "A posting of SB %u is at offset %d of page %d, which has no doc there.", dc.sb, off + 1, page);
+			dl = &lf->dl[doc_rank(&dc, dm, page, off) * lf->nf + f];
 			*dl = Min(*dl + lf->tf[j], SIFT_MAX_DL);
 		}
 	}
