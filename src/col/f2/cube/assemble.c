@@ -454,24 +454,10 @@ rebuild_affected_em(const SiftRefreshJob *job, const SiftScopeGranSource *src,
 
 				if (single_mem && !i64_in_sorted(affected, naffected, h.member.min))
 					handled = true;
-				else if (single_mem && src->cube != NULL && (all_live || (dual && all_excl)) &&
-						 (!has_time || h.time.nnull == 0))
+				else if (single_mem && src->cube != NULL && src->rows != NULL && (all_live || (dual && all_excl)))
 				{
-					SiftScopeGranCube gc = {0};
-					uint8		is_excl = all_excl ? 1 : 0;
-
-					src->cube(src->arg, g, &gc);
-					if (has_time && gc.months != NULL && gc.months->n > 0)
-					{
-						for (uint32 i = 0; i < gc.months->n; i++)
-							sift_em_add_cube(acc, h.member.min, gc.months->e[i].month_id, is_excl, &gc.months->e[i].cube);
-						handled = true;
-					}
-					else if (!has_time && gc.all != NULL && gc.all->row_count > 0)
-					{
-						sift_em_add_cube(acc, h.member.min, SIFT_SCOPE_NO_MONTH, is_excl, gc.all);
-						handled = true;
-					}
+					(void) sift_em_fold_granule(acc, src, g, &h, NULL, has_time, all_excl ? 1 : 0);
+					handled = true;
 				}
 				if (!handled && (!all_excl || dual) && src->rows != NULL)
 				{

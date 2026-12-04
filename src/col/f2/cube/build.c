@@ -474,22 +474,15 @@ em_want(const SiftScopeBuild *b, uint32 gidx)
 	return b->em != NULL && (b->mask == NULL || (gidx >= b->mask->all_lo && gidx < b->mask->all_hi));
 }
 
-/* The entity months of a pure granule (gc NULL: not read yet); a granule of NULL and set times folds row by row */
+/* The entity months of a pure granule (gc NULL: not read yet) */
 static void
 em_fold_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, const SiftScopeGranHead *h, const SiftScopeGranCube *gc, uint8 is_excl)
 {
-	const bool	by_rows = has_time(b) && h->time.nnull > 0 && h->time.nnull < h->nrows;
-	SiftScopeGranCube own = {0};
-	SiftScopeRows rows = {0};
-	const SiftScopeDictMap *map;
+	bool		by_rows;
 
-	if (by_rows)
-		SRC_CALL(b, src->rows(src->arg, gidx, &rows, &map));
-	else if (gc == NULL)
-		SRC_CALL(b, src->cube(src->arg, gidx, &own));
+	SRC_CALL(b, by_rows = sift_em_fold_granule(b->em, src, gidx, h, gc, has_time(b), is_excl));
 	b->stats.row_decodes += by_rows;
 	b->stats.cube_reads += !by_rows && gc == NULL;
-	sift_em_add_granule(b->em, h->member.min, gc != NULL ? gc : &own, by_rows ? &rows : NULL, has_time(b), is_excl);
 }
 
 static void
