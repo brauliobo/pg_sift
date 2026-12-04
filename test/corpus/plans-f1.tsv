@@ -34,10 +34,10 @@ join_left_dim	Sift Aggregate	single:t
 join_set_in_subselect_11	Sift Join Key Aggregate	index:t
 join_set_in_subselect_75_group	-	single:f:cost
 join_set_in_subselect_1000	Sift Join Key Aggregate	index:t
-join_set_in_pairs_10	Sift Aggregate	single:t
-join_set_in_pairs_200	Sift Aggregate	single:t
-join_set_in_pairs_1800	Sift Aggregate	single:t
-join_set_in_pairs_all	Sift Aggregate	single:t
+join_set_in_pairs_10	Sift Join Key Aggregate	single:f:cost
+join_set_in_pairs_200	Sift Join Key Aggregate	single:f:cost
+join_set_in_pairs_1800	Sift Join Key Aggregate	single:f:cost
+join_set_in_pairs_all	Sift Join Key Aggregate	single:f:cost
 join_set_cte_materialized	Sift Aggregate	single:t
 join_set_bigdim	Sift Aggregate	single:t
 join_set_bigdim_cte	Sift Aggregate	single:t
@@ -445,13 +445,13 @@ scope_array_any_keys	Sift Aggregate	scope:f:scope,single:t
 scope_array_any_union	Sift Aggregate	scope:f:scope,single:t
 scope_array_limit	Sift Aggregate	scope:f:scope,single:t
 scope_array_or	-	scope:f:scope,single:f:cost
-sip_materialize_nl	Sift Aggregate	single:t
+sip_materialize_nl	Sift Join Key Aggregate	single:t
 sip_materialize_twice	Sift Aggregate	single:t
 sip_materialize_semi	Sift Aggregate	single:t
 param_rescan_scalar	-	single:f:cost
 param_rescan_max	-	single:f:cost
 param_rescan_exists	-	single:f:cost
-param_rescan_lateral_group	Sift Aggregate	single:t
+param_rescan_lateral_group	Sift Join Key Aggregate	single:f:cost
 param_rescan_having	-	single:f:cost
 tbl_keyset_desc_first	Sift Ordered Scan	topn:t
 tbl_keyset_desc_next	Sift Ordered Scan	topn:t
