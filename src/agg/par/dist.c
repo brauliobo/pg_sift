@@ -168,7 +168,7 @@ sift_agg_par_dist_load(const SiftAggParDistOut *o)
 	if (set->nk > 0)
 		return o->recs.len;
 	for (int k = 0; k < g->ndist; k++)
-		bytes += set->flat != NULL && set->flat[k] != NULL ? sift_du64_bytes_after(set->flat[k], SIFT_VEC_LEN) : 0;
+		bytes += set->dstate.flat != NULL && set->dstate.flat[k] != NULL ? sift_du64_bytes_after(set->dstate.flat[k], SIFT_VEC_LEN) : 0;
 	return bytes;
 }
 
@@ -201,8 +201,8 @@ sift_agg_par_dist_export(SiftAggParDistOut *o, SiftAggRecPut put, void *arg)
 	}
 	for (int k = 0; k < o->g->ndist; k++)
 	{
-		SIFT_INVARIANT(set->flat_moved == NULL || !set->flat_moved[k], "the flat set of a participant holds the values of a morsel over its share");
-		if (set->flat != NULL && set->flat[k] != NULL)
+		SIFT_INVARIANT(set->dstate.flat_moved == NULL || !set->dstate.flat_moved[k], "the flat set of a participant holds the values of a morsel over its share");
+		if (set->dstate.flat != NULL && set->dstate.flat[k] != NULL)
 		{
 			const struct
 			{
@@ -211,9 +211,9 @@ sift_agg_par_dist_export(SiftAggParDistOut *o, SiftAggRecPut put, void *arg)
 				uint32		slot;
 			}			to = {put, arg, (uint32) k};
 
-			sift_du64_each(set->flat[k], put_plain, (void *) &to);
-			sift_du64_free(set->flat[k]);
-			set->flat[k] = NULL;
+			sift_du64_each(set->dstate.flat[k], put_plain, (void *) &to);
+			sift_du64_free(set->dstate.flat[k]);
+			set->dstate.flat[k] = NULL;
 		}
 	}
 }
@@ -292,10 +292,10 @@ move_to_generic(SiftAggParDist *d, uint32 slot)
 
 	if (set->nk == 0)
 	{
-		sift_du64_each(set->flat[slot], move_value, (void *) &to);
-		sift_du64_free(set->flat[slot]);
-		set->flat[slot] = NULL;
-		set->flat_moved[slot] = true;
+		sift_du64_each(set->dstate.flat[slot], move_value, (void *) &to);
+		sift_du64_free(set->dstate.flat[slot]);
+		set->dstate.flat[slot] = NULL;
+		set->dstate.flat_moved[slot] = true;
 	}
 	else
 		group_dist_gflat_flush(d->g, set);
@@ -304,7 +304,7 @@ move_to_generic(SiftAggParDist *d, uint32 slot)
 static bool
 is_moved(const AggSet *set, uint32 slot)
 {
-	return set->nk == 0 ? set->flat_moved != NULL && set->flat_moved[slot] : set->dist_tier != NULL && set->dist_tier[slot] == DIST_TIER_MOVED;
+	return set->nk == 0 ? set->dstate.flat_moved != NULL && set->dstate.flat_moved[slot] : !group_dist_fast(set, slot);
 }
 
 /* the flat set of the slot, made when it is the first record of the slot */
@@ -317,23 +317,23 @@ open_flat(SiftAggParDist *d, uint32 slot)
 
 	if (set->nk == 0)
 	{
-		if (set->flat == NULL)
+		if (set->dstate.flat == NULL)
 		{
-			set->flat = MemoryContextAllocZero(g->cx, g->ndist * sizeof(SiftDistinctU64 *));
-			set->flat_moved = MemoryContextAllocZero(g->cx, g->ndist * sizeof(bool));
+			set->dstate.flat = MemoryContextAllocZero(g->cx, g->ndist * sizeof(SiftDistinctU64 *));
+			set->dstate.flat_moved = MemoryContextAllocZero(g->cx, g->ndist * sizeof(bool));
 		}
-		if (set->flat[slot] == NULL)
-			set->flat[slot] = sift_du64_create(g->cx, budget);
+		if (set->dstate.flat[slot] == NULL)
+			set->dstate.flat[slot] = sift_du64_create(g->cx, budget);
 	}
 	else
 	{
-		if (set->gflat == NULL)
+		if (set->dstate.gflat == NULL)
 		{
-			set->gflat = MemoryContextAllocZero(g->cx, g->ndist * sizeof(SiftDu64G *));
-			set->dist_tier = MemoryContextAllocZero(g->cx, g->ndist * sizeof(AggDistTier));
+			set->dstate.gflat = MemoryContextAllocZero(g->cx, g->ndist * sizeof(SiftDu64G *));
+			set->dstate.tier = MemoryContextAllocZero(g->cx, g->ndist * sizeof(AggDistTier));
 		}
-		if (set->gflat[slot] == NULL)
-			set->gflat[slot] = sift_du64g_create(g->cx, budget);
+		if (set->dstate.gflat[slot] == NULL)
+			set->dstate.gflat[slot] = sift_du64g_create(g->cx, budget);
 	}
 }
 
@@ -366,10 +366,10 @@ add_flat_pairs(SiftAggParDist *d, uint32 slot, DistIn *in)
 	uint32		done;
 
 	if (set->nk == 0)
-		return sift_du64_add(set->flat[slot], in->val, in->n);
+		return sift_du64_add(set->dstate.flat[slot], in->val, in->n);
 	for (uint32 i = 0; i < in->n; i++)
 		in->gid[i] = group_gid(set, in->hash[i], in->prefix.buf + in->off[i], in->plen[i]);
-	done = sift_du64g_add_batch(set->gflat[slot], in->gid, in->val, in->n);
+	done = sift_du64g_add_batch(set->dstate.gflat[slot], in->gid, in->val, in->n);
 	group_spill_if_over(d->g);
 	return done;
 }
@@ -429,31 +429,17 @@ sift_agg_par_dist_count(SiftAggParDist *d, uint32 slot)
 	AggSet	   *set = &d->g->set[0];
 
 	sift_agg_par_dist_flush(d);
-	if (set->nk == 0 && set->flat != NULL && set->flat[slot] != NULL)
-		return sift_du64_count(set->flat[slot]);
+	if (set->nk == 0 && set->dstate.flat != NULL && set->dstate.flat[slot] != NULL)
+		return sift_du64_count(set->dstate.flat[slot]);
 	return group_dist_count(d->g, slot);
 }
 
 void
 sift_agg_par_dist_reset(SiftAggParDist *d)
 {
-	AggSet	   *set = &d->g->set[0];
-
 	for (int k = 0; k < d->g->ndist; k++)
 	{
 		d->in[k].n = 0;
 		sift_bytes_reset(&d->in[k].prefix);
-		if (set->flat != NULL && set->flat[k] != NULL)
-			sift_du64_free(set->flat[k]);
-		if (set->gflat != NULL && set->gflat[k] != NULL)
-			sift_du64g_free(set->gflat[k]);
-		if (set->flat != NULL)
-			set->flat[k] = NULL;
-		if (set->gflat != NULL)
-			set->gflat[k] = NULL;
-		if (set->flat_moved != NULL)
-			set->flat_moved[k] = false;
-		if (set->dist_tier != NULL)
-			set->dist_tier[k] = DIST_TIER_IDLE;
 	}
 }

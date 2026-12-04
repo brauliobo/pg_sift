@@ -431,6 +431,54 @@ test_trap(void)
 	pfree(palloc(8));
 }
 
+/* A worker's allocation of 0 bytes at a full arena points at its end: sift_free of it is the arena's, never a pfree on the thread */
+static void
+zero_at_full_worker(void *arg, int w)
+{
+	static _Alignas(64) uint8 slab[SIFT_ARENA_ALIGN];
+	SiftArena	a;
+	SiftErr		err;
+	SiftScope	sc;
+	void	   *full;
+	void	   *zero;
+
+	sift_arena_init(&a, slab, sizeof(slab));
+	sift_scope_enter(&sc, &a, &err);
+	full = sift_alloc(SIFT_ARENA_ALIGN);
+	zero = sift_alloc(0);
+	sift_free(zero);
+	sift_free(full);
+	sift_scope_leave(&sc);
+	SIFT_CHECK(full == slab && zero == slab + SIFT_ARENA_ALIGN);
+}
+
+static void
+test_zero_alloc_at_full_arena(void)
+{
+	const uint64 traps = sift_test_trap_count();
+
+	sift_test_trap_soft = true;
+	unit_run_workers(1, zero_at_full_worker, NULL);
+	sift_test_trap_soft = false;
+	SIFT_CHECKF(sift_test_trap_count() == traps, "%llu traps", (unsigned long long) (sift_test_trap_count() - traps));
+}
+
+/* No size or alignment wraps the bounds of a full or nearly full arena */
+static void
+test_arena_bounds_never_wrap(void)
+{
+	static _Alignas(64) uint8 slab[SIFT_ARENA_ALIGN];
+	SiftArena	a;
+
+	sift_arena_init(&a, slab, sizeof(slab));
+	SIFT_CHECK(sift_arena_alloc(&a, 1, 1) == slab);
+	SIFT_CHECK(sift_arena_alloc(&a, SIZE_MAX, 1) == NULL && sift_arena_alloc(&a, SIZE_MAX - 62, 64) == NULL);
+	SIFT_CHECK(sift_arena_alloc(&a, 1, (size_t) 1 << 62) == NULL && a.used == 1);
+	SIFT_CHECK(sift_arena_alloc(&a, SIFT_ARENA_ALIGN - 1, 1) != NULL && a.used == SIFT_ARENA_ALIGN);
+	SIFT_CHECK(sift_arena_alloc(&a, 0, SIFT_ARENA_ALIGN) == slab + SIFT_ARENA_ALIGN);
+	SIFT_CHECK(sift_arena_alloc(&a, 1, 1) == NULL && sift_arena_alloc(&a, SIZE_MAX, SIFT_ARENA_ALIGN) == NULL);
+}
+
 int
 main(void)
 {
@@ -439,6 +487,8 @@ main(void)
 
 	test_trap();
 	test_arena_bump();
+	test_arena_bounds_never_wrap();
+	test_zero_alloc_at_full_arena();
 	a = sift_arena_create(CurrentMemoryContext, 64 * 1024);
 	b = sift_arena_create(CurrentMemoryContext, 4096);
 	SIFT_CHECK(((uintptr_t) a->base & (SIFT_ARENA_ALIGN - 1)) == 0);

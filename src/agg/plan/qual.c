@@ -203,7 +203,7 @@ qual_in_list(AggPlan *p, ScalarArrayOpExpr *sa)
 	if ((!sa->useOr && !p->in_filter) || (p->index != NULL && !p->index->amsearcharray) || list_length(sa->args) != 2 || !in_array_usable(p, lsecond(sa->args)) ||
 		!key_column(p, (Expr *) domain_column(linitial(sa->args)), p->in_filter, &col) || sift_agg_class(col.typid) == SAGG_C_F64 ||
 		(col.typid == NUMERICOID && !numeric_exact(p, BTEqualStrategyNumber, &col, domain_column(linitial(sa->args)), lsecond(sa->args))) ||
-		(p->is_table && !p->in_filter && xtime_pair(col.typid, getBaseType(get_element_type(exprType(lsecond(sa->args)))))) ||
+		(p->is_table && !p->in_filter && xtime_pair(col.typid, getBaseType(get_element_type(getBaseType(exprType(lsecond(sa->args))))))) ||
 		get_op_opfamily_strategy(sa->useOr ? sa->opno : get_negator(sa->opno), col_opfamily(p, &col)) != BTEqualStrategyNumber ||
 		(sift_agg_class(col.typid) == SAGG_C_TEXT && (p->is_table || !sift_text_bytes_equal(sa->inputcollid))))
 		return NULL;

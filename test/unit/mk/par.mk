@@ -66,6 +66,7 @@ LIB_agg/distinct/tiered_fused    = agg/distinct/u64.c
 TESTS    += agg/star/exec agg/ht/rec agg/group/fast agg/dictseen agg/par/scan
 AUTOSTUB += agg/star/exec agg/ht/rec agg/group/fast agg/dictseen agg/par/scan
 LIB_agg/star/exec = agg/star/exec.c agg/star/dense.c agg/star/push.c
+LIB_agg/dictseen  = agg/kern/hash.c
 FX_agg/par/scan   = $(HOST)
 
 TESTS    += agg/ht/core agg/ht/dist agg/ht/spill

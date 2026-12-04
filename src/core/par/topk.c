@@ -57,6 +57,8 @@ sift_par_topk_init(SiftParTopK *tk, SiftArena *a, uint32 k, size_t elem_size, si
 	uint8	   *str;
 
 	*tk = (SiftParTopK) {.elem_size = elem_size,.k = k,.better = better,.store = store,.ctx = ctx};
+	if (k != 0 && elem_size > SIZE_MAX / k)
+		return false;
 	tk->slot = sift_arena_alloc0(a, elem_size * k, SIFT_ARENA_ALIGN);
 	str = str_bytes > 0 ? sift_arena_alloc(a, str_bytes, SIFT_ARENA_ALIGN) : NULL;
 	if (tk->slot == NULL || (str_bytes > 0 && str == NULL))
@@ -104,6 +106,8 @@ sift_par_topk_merge(SiftParTopK *const *heap, int nw, SiftArena *out, const void
 
 	for (int t = 0; t < nw; t++)
 		total += heap[t]->n;
+	if (Max(total, 1) > SIZE_MAX / (2 * sizeof(*v)))
+		return false;
 	v = sift_arena_alloc(out, 2 * Max(total, 1) * sizeof(*v), sizeof(*v));
 	if (v == NULL)
 		return false;

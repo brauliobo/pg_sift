@@ -1,5 +1,6 @@
 /*
- * test/unit/agg/par/group.c - single-text-key 64-bit row-count bound and 128-bit wide_sums in agg/par/group.c.
+ * test/unit/agg/par/group.c - single-text-key 64-bit row-count bound and 128-bit wide_sums in agg/par/group.c; a delivery to the leader's stream is whole or
+ * nothing, so the overflow drain never hands a group over twice, and sift_radix_fits is an upper bound.
  */
 #include "postgres.h"
 
@@ -218,10 +219,100 @@ test_topk_int64_max_vs_null_nonfinal_key(void)
 	SIFT_CHECK(pgk_cmp(&sp_first, &r_null, &r_null_hi) < 0);
 }
 
+#define WHOLE_GROUPS	4096
+#define WHOLE_ROOM		(16 << 10)
+
+static uint64 emitted;
+
+static void
+count_emit(void *arg, int worker, const SiftParGroupRow *row)
+{
+	emitted += row->count;
+}
+
+/* A partition whose groups the stream of the leader cannot all take writes none of them: the overflow drain hands each row over once, from its raw record, and none twice */
+static void
+test_deliver_whole_or_nothing(void)
+{
+	const SiftParGroupSpec sp = {.nk = 1};
+	const SiftParGroupHooks hooks = {.fill = noop_fill,.emit = count_emit};
+	SiftParArenas *ar = sift_par_arenas_create(CurrentMemoryContext, 1, 64 << 10, 1 << 20, 8 << 20);
+	SiftErr		err = {0};
+	SiftParGroup *g = sift_par_group_create(ar, &sp, true, 1 << 20, &hooks, &err);
+	SiftArena  *state = &ar->w[0].state;
+	SiftCompact tab;
+	const Walk	wk = {.g = g,.t = 0,.from = &tab};
+	SiftArenaMark at;
+	uint64		left = 0;
+
+	SIFT_CHECK(g != NULL && tab_open(g, &tab, &ar->w[0].work, WHOLE_GROUPS));
+	for (uint64 k = 0; k < WHOLE_GROUPS; k++)
+	{
+		const SiftParGroupRow r = {.key = {k},.count = 1};
+
+		SIFT_CHECK(pgk_add(&tab, &sp, &r, NULL) && pgk_put(&tab, &sp, &g->w[0].raw, false, &r));
+	}
+	SIFT_CHECK(sift_arena_alloc(state, state->cap - state->used - WHOLE_ROOM, 1) != NULL);
+	at = sift_arena_mark(state);
+	SIFT_CHECK(!deliver_table(&wk));
+	for (uint32 p = 0; p < SIFT_RADIX_PARTS; p++)
+		left += sift_radix_nrec(&g->w[0].fin, p) + g->w[0].fin.fill[p];
+	SIFT_CHECKF(left == 0 && state->used == at, "a partial delivery left %llu records and %zu bytes", (unsigned long long) left, state->used - at);
+	emitted = 0;
+	group_overflow(g, NULL, 0);
+	SIFT_CHECKF(emitted == WHOLE_GROUPS, "the drain handed over %llu rows of %d", (unsigned long long) emitted, WHOLE_GROUPS);
+	pgshim_reset();
+}
+
+/* The bound of sift_radix_fits holds whatever the records: the streams take what it says they hold */
+static void
+test_radix_fits_is_an_upper_bound(void)
+{
+	static SiftRadixOut out;
+	SiftRadixOut *o = &out;
+	SiftArena  *a = sift_arena_create(CurrentMemoryContext, 1 << 20);
+	uint8		rec[200] = {0};
+
+	for (uint32 len = 8; len <= sizeof(rec); len += 64)
+	{
+		uint64		bytes = 0;
+
+		sift_arena_reset(a);
+		sift_radix_init(o, a);
+		while (sift_radix_fits(o, bytes + len))
+			bytes += len;
+		sift_radix_init(o, a);
+		sift_arena_reset(a);
+		for (uint64 put = 0; put < bytes; put += len)
+			SIFT_CHECKF(sift_radix_put(o, (uint32) (put / len) % SIFT_RADIX_PARTS, rec, len), "a record of %u bytes past %llu that fit was refused", len, (unsigned long long) put);
+	}
+	pgshim_reset();
+}
+
+/* A text key whose buffer would pass 32 bits, and a heap of more bytes than a size holds, are refused, not wrapped */
+static void
+test_topk_sizes_never_wrap(void)
+{
+	static _Alignas(64) uint8 slab[4096];
+	SiftArena	a;
+	SiftParTopK tk;
+	const SiftParGroupSpec sp = {.nk = 1,.strs = 1};
+	SiftTopEnt	e = {0};
+	SiftTopEnt	cand = {.row = {.str = {{(const uint8 *) "", UINT32_C(0x80000001)}}}};
+
+	sift_arena_init(&a, slab, sizeof(slab));
+	SIFT_CHECK(!sift_par_topk_init(&tk, &a, 4, SIZE_MAX / 2, 0, NULL, NULL, NULL) && a.used == 0);
+	SIFT_CHECK(sift_par_topk_init(&tk, &a, 1, sizeof(SiftTopEnt), 1024, NULL, ent_store, &sp));
+	SIFT_CHECK(!ent_store(&e, &cand, &tk) && e.buf[0] == NULL);
+}
+
 int
 main(void)
 {
 	pgshim_keep();
+	test_topk_sizes_never_wrap();
+	test_deliver_whole_or_nothing();
+	test_radix_fits_is_an_upper_bound();
 	test_single_text_key_64bit_count();
 	test_wide_sums_128bit_carry();
 	test_null_keys_and_minmax_semantics();

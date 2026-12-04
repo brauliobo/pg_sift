@@ -97,9 +97,26 @@ test_bucket_a_quarter_of_repeats_takes_more(void)
 	sift_du64g_free(d);
 }
 
+/* The move of a grouped set to buckets counts the array of the buckets and the first room of each it fills: a budget that holds the pairs twice over, and not those, keeps the table */
+static void
+test_buckets_count_their_first_room(void)
+{
+	SiftDu64G  *d = sift_du64g_create_ex(CurrentMemoryContext, BIG_BUDGET, DU64_FIRST_CAP);
+	uint64		v = 0;
+
+	while ((d->count + 1) * 10 <= d->cap * 7)
+		SIFT_CHECK(sift_du64g_add(d, 0, v++));
+	d->budget = sift_du64g_bytes(d) + (d->count + 1) * 2 * sizeof(DuPair);
+	SIFT_CHECK(!sift_du64g_add(d, 0, v));
+	SIFT_CHECKF(d->bk == NULL && sift_du64g_bytes(d) <= d->budget, "%llu bytes in buckets past a budget of %llu", (unsigned long long) sift_du64g_bytes(d),
+				(unsigned long long) d->budget);
+	sift_du64g_free(d);
+}
+
 int
 main(void)
 {
+	test_buckets_count_their_first_room();
 	test_flat_growth_budget();
 	test_grouped_growth_budget();
 	test_bucket_one_pair_short_of_full_is_full();

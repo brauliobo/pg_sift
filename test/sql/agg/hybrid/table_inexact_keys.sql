@@ -39,6 +39,7 @@ BEGIN
 	RETURN (a IS DISTINCT FROM b)::int + (a IS DISTINCT FROM c)::int;
 END $$;
 
+CREATE DOMAIN tik_date_arr AS date[];
 CREATE TABLE tik_q (name text PRIMARY KEY, q text);
 INSERT INTO tik_q VALUES
 	('ts_same_type',	$q$SELECT region, count(*) FROM tik WHERE tenant < 300 AND ts > '2026-01-01 02:00'::timestamp AND body @@> 'common' GROUP BY region$q$),
@@ -51,6 +52,7 @@ INSERT INTO tik_q VALUES
 	('v_in_nan',		$q$SELECT region, count(*) FROM tik WHERE tenant < 300 AND v IN (1.0, 'NaN'::float8) AND body @@> 'common' GROUP BY region$q$),
 	('ts_in_tstz',		$q$SELECT region, count(*) FROM tik WHERE tenant < 300 AND ts = ANY(ARRAY['2026-01-01 02:00'::timestamptz, '2026-01-01 03:30'::timestamptz]) GROUP BY region$q$),
 	('ts_in_date',		$q$SELECT region, count(*) FROM tik WHERE tenant < 300 AND ts = ANY(ARRAY['2026-01-01'::date, '2026-01-02'::date]) GROUP BY region$q$),
+	('ts_in_date_dom',	$q$SELECT region, count(*) FROM tik WHERE tenant < 300 AND ts = ANY(ARRAY['2026-01-01', '2026-01-02']::tik_date_arr) GROUP BY region$q$),
 	('ts_tstz_count',	$q$SELECT count(*) FROM tik WHERE ts > '2026-02-01'::timestamptz AND body @@> 'common'$q$),
 	('or_tstz',		$q$SELECT count(*) FROM (SELECT id FROM tik WHERE (body @@> 'tok3' OR id = 5) AND ts > '2026-02-01'::timestamptz OFFSET 0) s$q$),
 	('or_v_in_nan',		$q$SELECT count(*) FROM (SELECT id FROM tik WHERE (body @@> 'tok3' OR id = 5) AND v IN (1.0, 'NaN'::float8) OFFSET 0) s$q$);
@@ -58,3 +60,4 @@ SELECT name, tik_node(q) AS node, tik_diff(q) AS diff FROM tik_q ORDER BY name;
 
 DROP TABLE tik, tik_q;
 DROP FUNCTION tik_node(text), tik_rows(text), tik_diff(text);
+DROP DOMAIN tik_date_arr;

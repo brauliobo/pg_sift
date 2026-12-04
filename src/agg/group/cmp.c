@@ -12,12 +12,12 @@
 bool
 cmp_layout(SiftCompact *c, bool key1_u32)
 {
-	int			need = c->kw + 1 + c->nsum + c->has_gid;
+	int			need = c->kw + 1 + c->nsum;
 
 	if (c->kw < 1 || c->nsum < 0)
 		return false;
-	c->strm = c->strk == 0 && c->kw == 1 && c->nsum == 0 && !c->has_gid;
-	c->cnt_hi = c->strm || (key1_u32 && c->kw == 2 && c->strk < 0 && !c->has_gid && cmp_slot_words(need - 1) < cmp_slot_words(need));
+	c->strm = c->strk == 0 && c->kw == 1 && c->nsum == 0;
+	c->cnt_hi = c->strm || (key1_u32 && c->kw == 2 && c->strk < 0 && cmp_slot_words(need - 1) < cmp_slot_words(need));
 	need -= c->cnt_hi;
 	if (need > CMP_MAX_WORDS)
 		return false;
@@ -27,7 +27,6 @@ cmp_layout(SiftCompact *c, bool key1_u32)
 	c->cshift = c->cnt_hi ? 32 : 0;
 	c->cinc = UINT64CONST(1) << c->cshift;
 	c->last_mask = c->cnt_hi && !c->strm ? UINT32_MAX : UINT64_MAX;
-	c->gidw = c->sum0 + c->nsum;
 	return true;
 }
 
@@ -249,7 +248,6 @@ cmp_grow(SiftCompact *c, uint64 budget)
 	c->mask = c->cap - 1;
 	c->tab = tab;
 	c->count = 0;
-	c->by_n = 0;
 	if (c->strm)
 		sstr_move(c, old, ocap);
 	for (uint64 i = 0; !c->strm && i < ocap; i++)

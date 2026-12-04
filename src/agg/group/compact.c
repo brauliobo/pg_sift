@@ -183,7 +183,6 @@ compact_plan(const SiftAggGroup *g, const AggSet *set, SiftCompact *c)
 		c->nsum += words;
 		c->sum32 |= words == 2 && (a->kind == SAGG_SUM || a->kind == SAGG_AVG);
 	}
-	c->has_gid = g->ndist > 0;
 	if (!key_plan(spec, set, c) || !cmp_layout(c, false))
 		return false;
 	const uint64 avail = g->budget > g->dist_budget ? g->budget - g->dist_budget : 0;
@@ -206,7 +205,7 @@ compact_new(const SiftAggGroup *g, const AggSet *set)
 	const SiftAggSpec *spec = g->spec;
 	SiftCompact *c;
 
-	if ((g->dist_put != NULL && g->ndist > 0) || g->spilled || set->ht.count != 0 || set->spill != NULL)
+	if (g->spilled || set->ht.count != 0 || set->spill != NULL)
 		return NULL;
 	c = MemoryContextAllocZero(g->cx, sizeof(SiftCompact));
 	c->cx = g->cx;
@@ -368,7 +367,7 @@ group_compact_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVe
 	}
 	key_rows(c, g, set, keyvec, n);
 	/* Only batch slot pointers when cmp_find cannot grow and relocate c->tab mid-batch */
-	if (n >= 16 && !c->has_gid && c->nsum > 0 && c->count + n < c->cap / 2)
+	if (n >= 16 && c->nsum > 0 && c->count + n < c->cap / 2)
 	{
 		for (uint16 k = 0; k < n; k++)
 		{
@@ -392,12 +391,6 @@ group_compact_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVe
 			if (k + CMP_AHEAD < n)
 				__builtin_prefetch(c->tab + (g->hash[k + CMP_AHEAD] & c->mask) * c->sw, 1);
 			s = c->kw == 1 && g->ikey[k].i64[1] != 0 ? c->null_group : cmp_find(c, g->hash[k], key);
-			if (c->has_gid)
-			{
-				if (cmp_count(c, s) == 0)
-					s[c->gidw] = c->ngid++;
-				g->gid[k] = (uint32) s[c->gidw];
-			}
 			cmp_count_up(c, s);
 			for (int j = 0; j < g->spec->naggs; j++)
 				if (c->word[j] >= 0)
@@ -405,15 +398,6 @@ group_compact_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVe
 		}
 	}
 	c->rows += n;
-	if (c->has_gid)
-	{
-		g->gid_direct = true;
-		for (int d = 0; d < g->ndist; d++)
-			group_dist_group_rows(g, set, g->dagg[d], argvec, n);
-		g->gid_direct = false;
-		if (c->flush_after)
-			compact_flush(g, set, false);
-	}
 	return true;
 }
 
@@ -476,9 +460,7 @@ group_compact_acc(const SiftAggGroup *g, const AggSet *set, const uint64 *slot, 
 	for (int j = 0; j < g->spec->naggs; j++)
 	{
 		acc[j] = (AggAcc) {.n = (int64) cmp_count(c, slot)};
-		if (g->spec->agg[j].kind == SAGG_COUNT_DISTINCT)
-			acc[j] = (AggAcc) {.v0 = c->dv == NULL ? 0 : c->dv[(uint64) g->dslot[j] * c->ngid + slot[c->gidw]]};
-		else if (c->word[j] >= 0)
+		if (c->word[j] >= 0)
 		{
 			const SiftAggCall *a = &g->spec->agg[j];
 			const int	words = state_words(a);
@@ -552,39 +534,6 @@ group_compact_key_datums(const SiftAggGroup *g, const AggSet *set, const uint64 
 		sift_agg_genkeys_resolve(g->gkeys, values, isnull, want);
 }
 
-void
-group_compact_dist(AggSet *set, int dk, uint32 gid, uint64 count)
-{
-	SiftCompact *c = set->cmp;
-
-	if (c->dv == NULL)
-		c->dv = MemoryContextAllocZero(set->owner->cx, Max((uint64) c->ngid * set->owner->ndist, 1) * sizeof(uint64));
-	c->dv[(uint64) dk * c->ngid + gid] += count;
-}
-
-void
-group_compact_defer_flush(AggSet *set)
-{
-	set->cmp->flush_after = true;
-}
-
-/* The slots of the groups by number */
-static void
-by_gid_make(SiftCompact *c, const AggSet *set)
-{
-	if (c->by_n == c->ngid && c->by_gid != NULL)
-		return;
-	if (c->by_gid != NULL)
-		pfree(c->by_gid);
-	c->by_gid = MemoryContextAlloc(set->owner->cx, Max(c->ngid, 1) * sizeof(uint64 *));
-	for (uint64 i = 0; i < c->cap; i++)
-		if (cmp_count(c, c->tab + i * c->sw) != 0)
-			c->by_gid[c->tab[i * c->sw + c->gidw]] = c->tab + i * c->sw;
-	if (c->kw == 1 && cmp_count(c, c->null_group) != 0)
-		c->by_gid[c->null_group[c->gidw]] = c->null_group;
-	c->by_n = c->ngid;
-}
-
 static void
 key_bytes(const SiftCompact *c, const AggSet *set, const uint64 *slot, SiftHugeBytes *buf, uint64 *nulls)
 {
@@ -607,27 +556,6 @@ key_bytes(const SiftCompact *c, const AggSet *set, const uint64 *slot, SiftHugeB
 		else
 			sift_hbytes_put(buf, &x, sizeof(x));
 	}
-}
-
-void
-group_compact_rowkey(AggSet *set, uint32 gid, AggRowKey *rk)
-{
-	SiftCompact *c = set->cmp;
-	const uint64 *slot;
-
-	by_gid_make(c, set);
-	slot = c->by_gid[gid];
-	if (c->strk >= 0)
-	{
-		sift_hbytes_reset(&set->owner->kbuf);
-		key_bytes(c, set, slot, &set->owner->kbuf, &rk->nulls);
-		rk->p = sift_hbytes_data(&set->owner->kbuf);
-		rk->len = (uint32) set->owner->kbuf.len;
-	}
-	else if (c->kw == 1)
-		*rk = (AggRowKey) {slot, sizeof(int64), slot == c->null_group};
-	else
-		*rk = (AggRowKey) {slot, sizeof(SiftInlineKey16), 0};
 }
 
 /* ---- the groups to the group table ---- */
@@ -710,21 +638,14 @@ flush_group(void *arg, const uint64 *slot)
 static void
 compact_flush(SiftAggGroup *g, AggSet *set, bool spill)
 {
-	Flush		f = {set, spill && !set->cmp->has_gid, Min((g->budget - g->dist_budget) / 4, sift_spill_arena_limit())};
+	Flush		f = {set, spill, Min((g->budget - g->dist_budget) / 4, sift_spill_arena_limit())};
 	MemoryContext old;
 
 	if (set->cmp == NULL)
 		return;
 	old = MemoryContextSwitchTo(g->cx);
 	sift_ht_presize(&set->ht, (uint32) Min(set->cmp->count, f.spill ? Max(f.spill_at / (g->stride + sizeof(SiftAggSlot64) + 1), 1024) : UINT32_MAX));
-	if (set->cmp->has_gid)
-	{
-		by_gid_make(set->cmp, set);
-		for (uint32 gid = 0; gid < set->cmp->ngid; gid++)
-			flush_group(&f, set->cmp->by_gid[gid]);
-	}
-	else
-		group_compact_each(set, flush_group, &f);
+	group_compact_each(set, flush_group, &f);
 	group_mem_check(g, true);
 	group_compact_free(set);
 	set->cmp_off = true;
@@ -755,10 +676,6 @@ group_compact_free(AggSet *set)
 	cmp_free_all(c);
 	if (c->emit_acc != NULL)
 		pfree(c->emit_acc);
-	if (c->dv != NULL)
-		pfree(c->dv);
-	if (c->by_gid != NULL)
-		pfree(c->by_gid);
 	if (c->code_id != NULL)
 		pfree(c->code_id);
 	if (c->code_ent != NULL)

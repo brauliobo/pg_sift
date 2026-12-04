@@ -128,6 +128,7 @@ ht_free_sets(SiftSaltedHT *ht)
 {
 	if (ht->ext_dist_off == SIFT_HT_NO_EXT)
 		return;
+	SIFT_INVARIANT(!ht->inline_ext, "the count(DISTINCT) sets of an inline state block");
 	for (uint32 i = 0; i < ht->ext_used; i++)
 	{
 		SiftDistSet **set = (SiftDistSet **) (ht->ext_slab + (size_t) i * ht->ext_stride + ht->ext_dist_off);
@@ -263,6 +264,7 @@ sift_ht_reserve(SiftSaltedHT *ht, uint32 n)
 void
 sift_ht_reserve_batch(SiftSaltedHT *ht, uint32 n)
 {
+	SIFT_INVARIANT(ht->lock_at == 0 || ht->count <= ht->lock_at, "a locked group table holds more groups than its lock");
 	if (ht->lock_at != 0)
 		n = Min(n, ht->lock_at - ht->count);
 	sift_ht_reserve(ht, n);

@@ -842,7 +842,7 @@ sift_col_key_preds(const ScanKeyData *keys, int nkeys, ColKeys *k, SiftColPred *
 			SiftColValue *vals;
 
 			/* a list of another temporal type than the column's: the heap tests it */
-			if (xtime_pair(att->atttypid, elemtype))
+			if (xtime_pair(getBaseType(att->atttypid), elemtype))
 			{
 				key_any(p, k);
 				continue;

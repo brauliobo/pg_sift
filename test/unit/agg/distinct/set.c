@@ -118,9 +118,32 @@ test_unsortable_key_refused_at_spill(void)
 	pgshim_reset();
 }
 
+static void
+spill_wrapping(void *arg)
+{
+	Wide	   *w = arg;
+
+	w->d->spill = sift_spill_create(w->d->cx, SIFT_SPILL_MIN_PARTS);
+	dist_put_spill(w->d, 1, 7, 0, w->key, UINT32_MAX - 1);
+}
+
+/* A length whose record length wraps 32 bits is refused as over 1 GB, before a byte of it is read */
+static void
+test_wrapping_key_refused_at_spill(void)
+{
+	Wide		w = {.d = sift_distinct_create(CurrentMemoryContext, 64 * 1024),.key = NULL};
+
+	spilled_len = 0;
+	SIFT_CHECK(!pgshim_try(spill_wrapping, &w));
+	SIFT_CHECKF(strstr(pgshim_errmsg, "over 1 GB") != NULL, "%s", pgshim_errmsg);
+	SIFT_CHECK(spilled_len == 0 && w.d->scratch_cap == 0);
+	pgshim_reset();
+}
+
 int
 main(void)
 {
+	test_wrapping_key_refused_at_spill();
 	test_table_grows_past_1gb_within_its_budget();
 	test_wide_key_spills_as_one_whole_record();
 	test_key_past_max_alloc_is_kept();

@@ -101,3 +101,39 @@ sift_radix_scan(const SiftRadixOut *o, uint32 p, SiftRadixChunkFn fn, void *arg)
 			return false;
 	return o->fill[p] == 0 || fn(arg, o->line[p], o->fill[p]);
 }
+
+void
+sift_radix_mark(const SiftRadixOut *o, SiftRadixMark *m)
+{
+	m->arena = sift_arena_mark(o->arena);
+	for (uint32 p = 0; p < SIFT_RADIX_PARTS; p++)
+	{
+		m->tail[p] = o->st[p].tail;
+		m->used[p] = m->tail[p] != NULL ? m->tail[p]->used : 0;
+		m->nrec[p] = o->st[p].nrec;
+	}
+	memcpy(m->fill, o->fill, sizeof(m->fill));
+	memcpy(m->line, o->line, sizeof(m->line));
+}
+
+void
+sift_radix_rewind(SiftRadixOut *o, const SiftRadixMark *m)
+{
+	for (uint32 p = 0; p < SIFT_RADIX_PARTS; p++)
+	{
+		SiftRadixStream *st = &o->st[p];
+
+		st->tail = m->tail[p];
+		if (st->tail == NULL)
+			st->head = NULL;
+		else
+		{
+			st->tail->next = NULL;
+			st->tail->used = m->used[p];
+		}
+		st->nrec = m->nrec[p];
+	}
+	memcpy(o->fill, m->fill, sizeof(o->fill));
+	memcpy(o->line, m->line, sizeof(o->line));
+	sift_arena_rewind(o->arena, m->arena);
+}

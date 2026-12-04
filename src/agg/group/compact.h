@@ -19,11 +19,6 @@ extern bool group_compact_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel
 /* The groups of the table into the group table of the set, and no compact table again */
 extern void group_compact_flush(SiftAggGroup *g, AggSet *set);
 extern void group_compact_absorb(AggSet *into, const AggSet *from);
-/* The count of the distinct values of the COUNT(DISTINCT) number dk (AggSet.dict, SiftAggGroup.dagg) of the group gid, when the scan ends */
-extern void group_compact_dist(AggSet *set, int dk, uint32 gid, uint64 count);
-/* The key of group gid as the bytes its COUNT(DISTINCT) pairs name it by (valid until the next call), and the flush the table is to have when the batch in hand is done */
-extern void group_compact_rowkey(AggSet *set, uint32 gid, AggRowKey *rk);
-extern void group_compact_defer_flush(AggSet *set);
 extern uint64 group_compact_bytes(const AggSet *set);
 extern void group_compact_free(AggSet *set);
 

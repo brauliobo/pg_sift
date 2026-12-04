@@ -128,10 +128,22 @@ grow_array(ParWin *w, void *p, uint32 oldcap, uint32 cap, size_t esz)
 	return oldcap == 0 ? MemoryContextAlloc(w->cx, esz * (Size) cap) : repalloc(p, esz * (Size) cap);
 }
 
+/* The capacity an array of cap items grows to for need of them: twice cap at least, and never past what a uint32 counts */
+static uint32
+grow_cap(uint32 cap, uint64 need, uint32 first)
+{
+	const uint64 to = Max(Max(need, (uint64) cap * 2), first);
+
+	if (to > PG_UINT32_MAX)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("a window partition of the parallel aggregate has over %u rows", PG_UINT32_MAX),
+						errhint("Run the window function in PostgreSQL.")));
+	return (uint32) to;
+}
+
 static void
 in_grow(ParWin *w, WinSlot *s, uint32 need)
 {
-	const uint32 cap = Max(Max(need, s->cap * 2), ITEM_ROWS_MIN);
+	const uint32 cap = grow_cap(s->cap, need, ITEM_ROWS_MIN);
 
 	s->tag = grow_array(w, s->tag, s->cap, cap, sizeof(uint64));
 	for (int k = 0; k < w->ws.n_ord; k++)
@@ -159,6 +171,11 @@ out_free(WinSlot *s)
 	pfree(s->otag);
 	pfree(s->res);
 	pfree(s->res_nulls);
+	s->perm = s->tmp = NULL;
+	s->peer = NULL;
+	s->otag = NULL;
+	s->res = NULL;
+	s->res_nulls = NULL;
 	s->ocap = 0;
 }
 
@@ -183,6 +200,7 @@ slot_free(WinSlot *s)
 	if (s->cap > 0)
 	{
 		pfree(s->tag);
+		s->tag = NULL;
 		for (int k = 0; k < SIFT_WIN_MAX_KEYS; k++)
 			if (s->ord[k] != NULL)
 			{
@@ -201,6 +219,7 @@ slot_free(WinSlot *s)
 	}
 	if (s->pcap > 0)
 		pfree(s->pstart);
+	s->pstart = NULL;
 	s->pcap = 0;
 	out_free(s);
 }
@@ -239,9 +258,9 @@ starts_partition(const ParWin *w, uint32 r)
 static void
 open_partition(ParWin *w, WinSlot *s, uint32 r)
 {
-	if (s->nparts + 2 > s->pcap)
+	if ((uint64) s->nparts + 2 > s->pcap)
 	{
-		const uint32 pcap = Max(s->pcap * 2, 256);
+		const uint32 pcap = grow_cap(s->pcap, (uint64) s->nparts + 2, 256);
 
 		s->pstart = s->pcap == 0 ? MemoryContextAlloc(w->cx, sizeof(uint32) * pcap) : repalloc(s->pstart, sizeof(uint32) * pcap);
 		s->pcap = pcap;

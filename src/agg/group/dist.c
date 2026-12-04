@@ -229,17 +229,18 @@ group_dist_key_equal(void *arg, const uint8 *a, uint32 alen, const uint8 *b, uin
 SiftDistinct *
 group_dist_dist_of(SiftAggGroup *g, AggSet *set)
 {
-	if (set->dist == NULL)
+	if (set->dstate.dist == NULL)
 	{
 		const uint64 budget = g->dist_budget / (uint64) g->nsets;
 
-		set->dist = set->nk == 0 ? sift_distinct_create(g->cx, budget) : sift_distinct_create_grouped(g->cx, budget, dist_emit, set);
+		SIFT_INVARIANT(set->dstate.phase != DIST_PHASE_FINISHED, "count distinct: a pair came after the counts reached the groups");
+		set->dstate.dist = set->nk == 0 ? sift_distinct_create(g->cx, budget) : sift_distinct_create_grouped(g->cx, budget, dist_emit, set);
 		if (set->nk > 0 && g->gkeys != NULL)
-			sift_distinct_group_keys(set->dist, group_dist_key_hash, group_dist_key_equal);
+			sift_distinct_group_keys(set->dstate.dist, group_dist_key_hash, group_dist_key_equal);
 		if (g->dvalued != NULL)
-			sift_distinct_visit_values(set->dist, g->dvalued, g->dvalued_words, value_visit, set);
+			sift_distinct_visit_values(set->dstate.dist, g->dvalued, g->dvalued_words, value_visit, set);
 	}
-	return set->dist;
+	return set->dstate.dist;
 }
 
 #define dist_of(g, set) group_dist_dist_of((g), (set))
@@ -265,11 +266,11 @@ flat_move(SiftAggGroup *g, AggSet *set, uint32 slot)
 		uint32		slot;
 	}			to = {dist_of(g, set), slot};
 
-	sift_du64_each(set->flat[slot], move_value, &to);
+	sift_du64_each(set->dstate.flat[slot], move_value, &to);
 	group_dist_note_peak(g);
-	sift_du64_free(set->flat[slot]);
-	set->flat[slot] = NULL;
-	set->flat_moved[slot] = true;
+	sift_du64_free(set->dstate.flat[slot]);
+	set->dstate.flat[slot] = NULL;
+	set->dstate.flat_moved[slot] = true;
 }
 
 static void
@@ -277,16 +278,16 @@ flat_add(SiftAggGroup *g, AggSet *set, uint32 slot, const uint64 *vals, uint32 n
 {
 	uint32		done = 0;
 
-	if (set->flat == NULL)
+	if (set->dstate.flat == NULL)
 	{
-		set->flat = MemoryContextAllocZero(g->cx, g->ndist * sizeof(SiftDistinctU64 *));
-		set->flat_moved = MemoryContextAllocZero(g->cx, g->ndist * sizeof(bool));
+		set->dstate.flat = MemoryContextAllocZero(g->cx, g->ndist * sizeof(SiftDistinctU64 *));
+		set->dstate.flat_moved = MemoryContextAllocZero(g->cx, g->ndist * sizeof(bool));
 	}
-	if (!set->flat_moved[slot])
+	if (!set->dstate.flat_moved[slot])
 	{
-		if (set->flat[slot] == NULL)
-			set->flat[slot] = sift_du64_create(g->cx, g->dist_budget / ((uint64) g->nsets * g->ndist));
-		done = sift_du64_add(set->flat[slot], vals, n);
+		if (set->dstate.flat[slot] == NULL)
+			set->dstate.flat[slot] = sift_du64_create(g->cx, g->dist_budget / ((uint64) g->nsets * g->ndist));
+		done = sift_du64_add(set->dstate.flat[slot], vals, n);
 		if (done == n)
 			return;
 		flat_move(g, set, slot);
@@ -332,13 +333,13 @@ dict_emit(void *arg, const void *bytes, uint32 len)
 static AggDictSlot *
 dict_slot_of(SiftAggGroup *g, AggSet *set, uint32 slot)
 {
-	if (set->dict == NULL)
+	if (set->dstate.dict == NULL)
 	{
-		set->dict = MemoryContextAllocZero(g->cx, Max(g->ndist, 1) * sizeof(AggDictSlot));
+		set->dstate.dict = MemoryContextAllocZero(g->cx, Max(g->ndist, 1) * sizeof(AggDictSlot));
 		for (int k = 0; k < g->ndist; k++)
-			set->dict[k] = (AggDictSlot) {.g = g,.set = set,.slot = (uint32) k};
+			set->dstate.dict[k] = (AggDictSlot) {.g = g,.set = set,.slot = (uint32) k};
 	}
-	return &set->dict[slot];
+	return &set->dstate.dict[slot];
 }
 
 static AggDictSlot *
@@ -416,9 +417,9 @@ static void
 dict_exact(SiftAggGroup *g)
 {
 	for (int s = 0; s < g->nsets; s++)
-		for (int k = 0; g->dist_put == NULL && g->set[s].nk == 0 && g->set[s].dict != NULL && k < g->ndist; k++)
+		for (int k = 0; g->dist_put == NULL && g->set[s].nk == 0 && g->set[s].dstate.dict != NULL && k < g->ndist; k++)
 		{
-			AggDictSlot *ds = &g->set[s].dict[k];
+			AggDictSlot *ds = &g->set[s].dstate.dict[k];
 
 			ds->direct = ds->seen != NULL && !ds->mixed && sift_dictseen_exact(ds->seen, dict_emit, ds, &ds->direct_n) && !ds->mixed;
 		}
@@ -428,12 +429,12 @@ void
 group_dist_dict_drain(SiftAggGroup *g, AggDistKeyFn fn, void *arg)
 {
 	for (int s = 0; s < g->nsets; s++)
-		for (int k = 0; g->set[s].dict != NULL && k < g->ndist; k++)
-			if (g->set[s].dict[k].seen != NULL && !g->set[s].dict[k].direct)
+		for (int k = 0; g->set[s].dstate.dict != NULL && k < g->ndist; k++)
+			if (g->set[s].dstate.dict[k].seen != NULL && !g->set[s].dstate.dict[k].direct)
 			{
-				DrainArg	da = {&g->set[s].dict[k], fn, arg};
+				DrainArg	da = {&g->set[s].dstate.dict[k], fn, arg};
 
-				sift_dictseen_drain(g->set[s].dict[k].seen, drain_emit, &da);
+				sift_dictseen_drain(g->set[s].dstate.dict[k].seen, drain_emit, &da);
 			}
 }
 
@@ -443,8 +444,8 @@ group_dist_dict_load(const SiftAggGroup *g)
 	uint64		n = 0;
 
 	for (int s = 0; s < g->nsets; s++)
-		for (int k = 0; g->set[s].dict != NULL && k < g->ndist; k++)
-			n += g->set[s].dict[k].seen != NULL ? sift_dictseen_count(g->set[s].dict[k].seen) : 0;
+		for (int k = 0; g->set[s].dstate.dict != NULL && k < g->ndist; k++)
+			n += g->set[s].dstate.dict[k].seen != NULL ? sift_dictseen_count(g->set[s].dstate.dict[k].seen) : 0;
 	return n;
 }
 
@@ -515,6 +516,14 @@ group_dist_flat(SiftAggGroup *g, AggSet *set, int j, uint16 n_raw, const uint64 
 	if (n > 0)
 		flat_add(g, set, (uint32) g->dslot[j], vals, n);
 }
+
+/* The key of a group, as the bytes its COUNT(DISTINCT) pairs name it by */
+typedef struct AggRowKey
+{
+	const void *p;
+	uint32		len;
+	uint64		nulls;
+} AggRowKey;
 
 /* The group of a slot of the set as the bytes its COUNT(DISTINCT) pairs name it by: its nulls and its key */
 static AggRowKey
@@ -589,20 +598,6 @@ put_slot_prefix(SiftAggGroup *g, AggSet *set, SiftDistinctKey *k, const SiftAggS
 	}
 }
 
-static void
-add_pair_key(SiftAggGroup *g, AggSet *set, uint32 slot, SiftDistinctKey *k, const AggRowKey *rk, int64 value)
-{
-	put_prefix(k, rk);
-	sift_dkey_i64(k, value);
-	sift_distinct_add_dkey(dist_of(g, set), slot, k);
-}
-
-bool
-group_dist_groups_in_pairs(const SiftAggGroup *g, const AggSet *set)
-{
-	return false;
-}
-
 void
 group_dist_add_pair(SiftAggGroup *g, AggSet *set, uint32 slot, SiftDistinctKey *k, const SiftAggSlot64 *s, int64 value)
 {
@@ -629,74 +624,48 @@ gflat_move(SiftAggGroup *g, AggSet *set, uint32 slot)
 	MovePairs	to = {g, set, slot, &k, slots_by_gid(&set->ht)};
 
 	sift_dkey_init(&k, g->cx);
-	sift_du64g_pairs(set->gflat[slot], move_pair, &to);
+	sift_du64g_pairs(set->dstate.gflat[slot], move_pair, &to);
 	sift_dkey_free(&k);
 	pfree(to.by_gid);
 	group_dist_note_peak(g);
-	sift_du64g_free(set->gflat[slot]);
-	set->gflat[slot] = NULL;
-	set->dist_tier[slot] = DIST_TIER_MOVED;
-}
-
-typedef struct CompactPairs
-{
-	SiftAggGroup *g;
-	AggSet	   *set;
-	uint32		slot;
-	SiftDistinctKey *k;
-} CompactPairs;
-
-static void
-compact_pair(void *arg, uint32 gid, uint64 value)
-{
-	const CompactPairs *to = arg;
-	AggRowKey	rk;
-
-	group_compact_rowkey(to->set, gid, &rk);
-	add_pair_key(to->g, to->set, to->slot, to->k, &rk, (int64) value);
-}
-
-/* The grouped flat set of the slot is full while the groups are in the compact table: its pairs, and the batch's from done on, go to the generic set under the bytes of their groups, and the table is flushed when the batch is done */
-static void
-compact_move(SiftAggGroup *g, AggSet *set, uint32 slot, const AggDistBatch *b, uint32 done, uint32 m)
-{
-	SiftDistinctKey k;
-	CompactPairs to = {g, set, slot, &k};
-
-	sift_dkey_init(&k, g->cx);
-	sift_du64g_pairs(set->gflat[slot], compact_pair, &to);
-	for (uint32 i = done; i < m; i++)
-		compact_pair(&to, b->gid[i], b->val[i]);
-	sift_dkey_free(&k);
-	group_dist_note_peak(g);
-	sift_du64g_free(set->gflat[slot]);
-	set->gflat[slot] = NULL;
-	set->dist_tier[slot] = DIST_TIER_MOVED;
-	group_compact_defer_flush(set);
+	sift_du64g_free(set->dstate.gflat[slot]);
+	set->dstate.gflat[slot] = NULL;
+	set->dstate.tier[slot] = DIST_TIER_MOVED;
 }
 
 void
 group_dist_gflat_flush(SiftAggGroup *g, AggSet *set)
 {
-	for (int k = 0; set->gflat != NULL && k < g->ndist; k++)
-		if (set->gflat[k] != NULL)
+	for (int k = 0; set->dstate.gflat != NULL && k < g->ndist; k++)
+	{
+		if (set->dstate.gflat[k] != NULL)
 			gflat_move(g, set, (uint32) k);
+		set->dstate.tier[k] = DIST_TIER_MOVED;
+	}
+}
+
+void
+group_dist_enter_spill(SiftAggGroup *g, AggSet *set)
+{
+	group_dist_flush_set(g, set);
+	group_dist_gflat_flush(g, set);
+	set->dstate.phase = DIST_PHASE_SPILLED;
 }
 
 /* The grouped flat set of the slot, made when the first pair comes; NULL once its pairs moved to the generic set */
 static SiftDu64G *
 gflat_of(SiftAggGroup *g, AggSet *set, uint32 slot)
 {
-	if (set->gflat == NULL)
+	if (set->dstate.gflat == NULL)
 	{
-		set->gflat = MemoryContextAllocZero(g->cx, g->ndist * sizeof(SiftDu64G *));
-		set->dist_tier = MemoryContextAllocZero(g->cx, g->ndist * sizeof(AggDistTier));
+		set->dstate.gflat = MemoryContextAllocZero(g->cx, g->ndist * sizeof(SiftDu64G *));
+		set->dstate.tier = MemoryContextAllocZero(g->cx, g->ndist * sizeof(AggDistTier));
 	}
-	if (set->dist_tier[slot] == DIST_TIER_MOVED || (g->dist_done && set->dist != NULL))
+	if (!group_dist_fast(set, slot) || (g->dist_done && set->dstate.dist != NULL))
 		return NULL;
-	if (set->gflat[slot] == NULL)
-		set->gflat[slot] = sift_du64g_create(g->cx, g->dist_budget / ((uint64) g->nsets * g->ndist));
-	return set->gflat[slot];
+	if (set->dstate.gflat[slot] == NULL)
+		set->dstate.gflat[slot] = sift_du64g_create(g->cx, g->dist_budget / ((uint64) g->nsets * g->ndist));
+	return set->dstate.gflat[slot];
 }
 
 void
@@ -725,12 +694,12 @@ group_dist_group_rows(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argve
 	uint32		m = 0,
 				done;
 
-	if (!g->gid_direct && a->nxcols == 0 && argvec[j]->type == SVEC_DICT32)
+	if (a->nxcols == 0 && argvec[j]->type == SVEC_DICT32)
 	{
 		group_dist_dict_rows(g, set, j, argvec, n);
 		return;
 	}
-	if (flat && !g->gid_direct && group_dist_tiers(g))
+	if (flat && group_dist_tiers(g))
 	{
 		const uint32 slot = (uint32) g->dslot[j];
 
@@ -753,17 +722,12 @@ group_dist_group_rows(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argve
 			row_to_dist(g, set, j, argvec, r, g->slots[k]);
 			continue;
 		}
-		b->gid[m] = g->gid_direct ? g->gid[k] : g->slots[k]->ext_idx;
+		b->gid[m] = g->slots[k]->ext_idx;
 		b->val[m] = (uint64) int_at(argvec[j], r);
 		b->row[m++] = k;
 	}
 	if (m == 0 || (done = sift_du64g_add_batch(d, b->gid, b->val, m)) == m)
 		return;
-	if (g->gid_direct)
-	{
-		compact_move(g, set, (uint32) g->dslot[j], b, done, m);
-		return;
-	}
 	gflat_move(g, set, (uint32) g->dslot[j]);
 	for (uint32 i = done; i < m; i++)
 		row_to_dist(g, set, j, argvec, g->sel[b->row[i]], g->slots[b->row[i]]);
@@ -835,16 +799,48 @@ group_dist_add_dkey(SiftAggGroup *g, AggSet *set, uint32 slot, const SiftDistinc
 	sift_distinct_add_dkey(dist_of(g, set), slot, k);
 }
 
+/* Every store of the distinct state of the set given back, but dist */
+static void
+dist_state_release(AggSet *set)
+{
+	AggDistState *ds = &set->dstate;
+
+	for (int k = 0; ds->dict != NULL && k < set->owner->ndist; k++)
+		if (ds->dict[k].seen != NULL)
+			sift_dictseen_free(ds->dict[k].seen);
+	for (int k = 0; ds->flat != NULL && k < set->owner->ndist; k++)
+		if (ds->flat[k] != NULL)
+			sift_du64_free(ds->flat[k]);
+	if (ds->dict != NULL)
+		pfree(ds->dict);
+	if (ds->flat != NULL)
+	{
+		pfree(ds->flat);
+		pfree(ds->flat_moved);
+	}
+	group_dist_tiered_free_set(set);
+	group_dist_gflat_free(set);
+	group_dist_dict_pairs_free(set->owner, set);
+}
+
+/* The distinct state of the set empty for the records of another partition: dist keeps its memory */
+static void
+group_dist_reset_set(AggSet *set)
+{
+	SiftDistinct *dist = set->dstate.dist;
+
+	if (dist != NULL)
+		sift_distinct_reset(dist);
+	dist_state_release(set);
+	set->dstate = (AggDistState) {.dist = dist};
+}
+
 void
 group_dist_recycle(SiftAggGroup *g)
 {
 	g->dist_done = false;
 	for (int s = 0; s < g->nsets; s++)
-	{
-		if (g->set[s].dist != NULL)
-			sift_distinct_reset(g->set[s].dist);
-		group_dist_tiered_free_set(&g->set[s]);
-	}
+		group_dist_reset_set(&g->set[s]);
 }
 
 uint64
@@ -852,56 +848,26 @@ group_dist_count(SiftAggGroup *g, uint32 k)
 {
 	AggSet	   *set = &g->set[0];
 
-	if (set->dist == NULL)
+	if (set->dstate.dist == NULL)
 		return 0;
-	sift_distinct_finish(set->dist);
-	return sift_distinct_count(set->dist, k);
+	sift_distinct_finish(set->dstate.dist);
+	return sift_distinct_count(set->dstate.dist, k);
 }
 
 static void
 group_dist_free_set(AggSet *set)
 {
 	group_dist_note_peak(set->owner);
-	if (set->dist != NULL)
+	if (set->dstate.dist != NULL)
 	{
-		const SiftDistinctStats *st = sift_distinct_stats(set->dist);
+		const SiftDistinctStats *st = sift_distinct_stats(set->dstate.dist);
 
 		set->owner->dist_spill_puts += st->spilled_records;
 		set->owner->dist_spill_bytes += st->spilled_bytes;
-		sift_distinct_free(set->dist);
+		sift_distinct_free(set->dstate.dist);
 	}
-	set->dist = NULL;
-	for (int k = 0; set->flat != NULL && k < set->owner->ndist; k++)
-		if (set->flat[k] != NULL)
-			sift_du64_free(set->flat[k]);
-	set->flat = NULL;
-	group_dist_tiered_free_set(set);
-	group_dist_gflat_free(set);
-	group_dist_dict_pairs_free(set->owner, set);
-}
-
-typedef struct EmitGroup
-{
-	AggSet	   *set;
-	uint32		off;
-	int			dk;
-	const SiftAggSlot64 **by_gid;
-} EmitGroup;
-
-static void
-emit_group(void *arg, uint32 gid, uint64 count)
-{
-	const EmitGroup *at = arg;
-	const SiftSaltedHT *ht = &at->set->ht;
-
-	if (at->set->cmp != NULL)
-		group_compact_dist(at->set, at->dk, gid, count);
-	else
-	{
-		uint8	   *state = at->by_gid != NULL ? sift_ht_ext(ht, at->by_gid[gid]) : sift_ht_ext_idx(ht, gid);
-
-		((AggAcc *) (state + at->off))->v0 += count;
-	}
+	dist_state_release(set);
+	set->dstate = (AggDistState) {.phase = DIST_PHASE_FINISHED};
 }
 
 void
@@ -916,40 +882,25 @@ group_dist_finish(SiftAggGroup *g)
 	for (int s = 0; s < g->nsets; s++)
 	{
 		AggSet	   *set = &g->set[s];
-
 		const SiftAggSlot64 **by_gid = NULL;
 
-		for (int k = 0; set->gflat != NULL && k < g->ndist; k++)
-			if (set->gflat[k] != NULL)
-			{
-				EmitGroup	at = {.set = set, .off = g->off[g->dagg[k]], .dk = k};
-
-				if (set->ht.inline_ext && set->cmp == NULL && by_gid == NULL)
-					by_gid = slots_by_gid(&set->ht);
-				at.by_gid = by_gid;
-				sift_du64g_groups(set->gflat[k], emit_group, &at);
-				group_dist_note_peak(g);
-				sift_du64g_free(set->gflat[k]);
-				set->gflat[k] = NULL;
-			}
+		for (int k = 0; set->dstate.gflat != NULL && k < g->ndist; k++)
+			group_dist_gflat_emit(g, set, k, &by_gid);
 		if (by_gid != NULL)
 			pfree(by_gid);
-		if (set->dist != NULL)
-		{
-			group_compact_flush(g, set);
-			sift_distinct_finish(set->dist);
-		}
+		if (set->dstate.dist != NULL)
+			sift_distinct_finish(set->dstate.dist);
 		if (set->nk == 0)
 			for (int k = 0; k < g->ndist; k++)
 			{
 				if (group_dist_valued(g, (uint32) k) || group_dist_fused_counted(g, set, k))
 					continue;
-				if (set->dict != NULL && set->dict[k].direct)
-					set->plain[g->dagg[k]].v0 = set->dict[k].direct_n;
-				else if (set->flat != NULL && set->flat[k] != NULL)
-					set->plain[g->dagg[k]].v0 = sift_du64_count(set->flat[k]);
-				else if (set->dist != NULL)
-					set->plain[g->dagg[k]].v0 = sift_distinct_count(set->dist, (uint32) k);
+				if (set->dstate.dict != NULL && set->dstate.dict[k].direct)
+					set->plain[g->dagg[k]].v0 = set->dstate.dict[k].direct_n;
+				else if (set->dstate.flat != NULL && set->dstate.flat[k] != NULL)
+					set->plain[g->dagg[k]].v0 = sift_du64_count(set->dstate.flat[k]);
+				else if (set->dstate.dist != NULL)
+					set->plain[g->dagg[k]].v0 = sift_distinct_count(set->dstate.dist, (uint32) k);
 			}
 		group_dist_free_set(set);
 	}
@@ -959,12 +910,7 @@ void
 group_dist_free(SiftAggGroup *g)
 {
 	for (int s = 0; s < g->nsets; s++)
-	{
-		for (int k = 0; g->set[s].dict != NULL && k < g->ndist; k++)
-			if (g->set[s].dict[k].seen != NULL)
-				sift_dictseen_free(g->set[s].dict[k].seen);
 		group_dist_free_set(&g->set[s]);
-	}
 	sift_dkey_free(&g->dkey);
 	sift_dkey_free(&g->pkey);
 }
