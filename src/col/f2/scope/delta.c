@@ -149,7 +149,7 @@ static bool
 rest_subtracts(const SiftF2Scope *sc, const SiftScopeQueryNeeds *q)
 {
 	const SiftScopeShape *shape = &((const SiftF2ScopeParts *) sc->entity.arg)->sc->shape;
-	const uint32 meas = q->has_need ? q->need.meas_mask : UINT32_MAX;
+	const uint32 meas = q->has_need ? (q->need.meas_mask | q->need.map_mask) : UINT32_MAX;
 
 	return !q->minmax && !q->distinct && (shape->float_meas & meas) == 0;
 }

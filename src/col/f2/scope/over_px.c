@@ -1,5 +1,5 @@
 /*
- * col/f2/scope/over_px.c - the granules of a part that may hold a pending delete, and the read mask the partitions of a summary read are loaded under. The bloom of a granule's
+ * col/f2/scope/over_px.c - the granules of a part that may hold a pending delete, and the read masks of the keys of a summary read, one read of the summary per span. The bloom of a granule's
  * SEC_TID_INDEX entry tells nothing when the part is in the order of the key and not of the addresses: each granule then has rows in most heap blocks. The granules of the
  * addresses of px are named by the memo of the part (col/f2/scope/tid_memo.c) instead, so a read of the part reads the addresses of those granules only.
  */
@@ -21,7 +21,7 @@ px_tids(const SiftPendDelIndex *px, uint32 *n)
 	out = palloc(Max(cap, 1) * sizeof(uint64));
 	*n = 0;
 	for (; px != NULL; px = px->parent)
-		for (uint32 slot = 0; slot <= px->mask; slot++)
+		for (Size slot = 0; slot < (Size) px->mask + 1; slot++)
 			if (px->htab[slot] != 0)
 				out[(*n)++] = px->htab[slot];
 	return out;
@@ -68,18 +68,27 @@ sift_f2s_pend_need_mask(const SiftF2ScopeParts *p, const SiftManifestRead *mr)
 	return false;
 }
 
-void
-sift_f2s_paths_mask(SiftF2ScopeParts *p, const SiftScopeMeta *m, SiftScopeReadMask *mask)
+static bool
+span_same(SiftScopeSpan a, SiftScopeSpan b)
 {
-	const SiftScopeSpan all = {.all = true};
+	return a.all == b.all && (a.all || (a.lo == b.lo && a.hi_open == b.hi_open && (a.hi_open || a.hi == b.hi)));
+}
 
-	if (p->open_mask.want != NULL && p->nchanged == 0 && p->added_span.all)
-		*mask = p->open_mask;
-	else
-	{
-		if (p->open_mask.want != NULL)
-			pfree(p->open_mask.want);
-		sift_f2s_read_mask(p, m, p->fkeys, p->nfkeys, p->changed, p->nchanged, &all, mask);
-	}
-	p->open_mask = (SiftScopeReadMask) {0};
+const SiftScopeReadMask *
+sift_f2s_keys_mask(SiftF2ScopeParts *p, const SiftScopeSpan *span)
+{
+	SiftF2ScopeSpanMask *k;
+	MemoryContext old;
+
+	for (int i = 0; i < lengthof(p->keys_mask); i++)
+		if (p->keys_mask[i].mask.want != NULL && span_same(p->keys_mask[i].span, *span))
+			return &p->keys_mask[i].mask;
+	k = &p->keys_mask[p->keys_mask_next++ % lengthof(p->keys_mask)];
+	if (k->mask.want != NULL)
+		pfree(k->mask.want);
+	k->span = *span;
+	old = MemoryContextSwitchTo(GetMemoryChunkContext(p));
+	sift_f2s_read_mask(p, p->meta, p->fkeys, p->nfkeys, p->changed, p->nchanged, span, &k->mask);
+	MemoryContextSwitchTo(old);
+	return &k->mask;
 }

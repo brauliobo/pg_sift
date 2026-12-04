@@ -783,7 +783,7 @@ setup_clauses(UnRun *u, const UnLeaves *r)
 			const bool	flag = sift_agg_col_is_flag(&spec->fcol[i]);
 
 			u->wcol[i] = spec->fcol[i].src == SAGG_SRC_ATTR && !flag ? sift_f2_unnest_col_index(u, r, &spec->fcol[i], false) : -1;
-			u->where_flags |= flag;
+			u->where_flags |= flag && sift_clause_reads(&u->where, i);
 			if (flag)
 			{
 				u->flag_used[spec->fcol[i].attno - SIFT_AGG_XFLAG_VATT] = true;

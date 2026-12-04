@@ -31,26 +31,22 @@ static int	nkept;
 static int	decoded[NPART];
 
 bool
-sift_f2s_mem_transient(const SiftF2Mem *mem)
+sift_f2s_snap_cacheable(const SiftF2ScopeParts *p)
 {
-	return false;
+	return p->snap->snapshot_type == SNAPSHOT_MVCC;
 }
 
-TransactionId
-GetTopTransactionIdIfAny(void)
+const SiftScopeReadMask *
+sift_f2s_keys_mask(SiftF2ScopeParts *p, const SiftScopeSpan *span)
 {
-	return InvalidTransactionId;
-}
+	SiftScopeReadMask *mask = palloc0(sizeof(*mask));
 
-void
-sift_f2s_read_mask(SiftF2ScopeParts *p, const SiftScopeMeta *m, const int64 *keys, uint32 nkeys, const int64 *changed, uint32 nchanged,
-				   const SiftScopeSpan *span, SiftScopeReadMask *mask)
-{
 	mask->n = NPART;
 	mask->want = palloc0(sizeof(uint64));
 	for (int g = 0; g < NPART; g++)
 		if (span->all || (sift_scope_month_start(part_month[g]) < span->hi && span->lo < sift_scope_month_end(part_month[g])))
 			mask->want[0] |= UINT64_C(1) << g;
+	return mask;
 }
 
 bool

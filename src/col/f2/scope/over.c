@@ -618,7 +618,7 @@ load_partitions(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftScope
 	bool		ks_empty = false,
 				ok = true;
 	const bool	use_ks = sift_f2s_slab_keyset(p, &f, &ks, &ks_empty);
-	SiftScopeReadMask mask = {0};
+	const SiftScopeReadMask *mask = NULL;
 	const bool	have_mask = p->nfkeys > 0 && p->nchanged == 0 && m != NULL && sift_f2s_pend_need_mask(p, mr);
 	bool	   *wanted = palloc0(Max(mr->n, 1));
 	uint64		npend = 0;
@@ -630,13 +630,13 @@ load_partitions(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftScope
 		sift_f2s_gen_map_put(&part_at, mr->entries[k].part_id + 1, (uint32) k);
 	if (have_mask)
 	{
-		sift_f2s_read_mask(p, m, p->fkeys, p->nfkeys, NULL, 0, &p->added_span, &mask);
+		mask = sift_f2s_keys_mask(p, &p->added_span);
 		for (int i = 0; i < p->n + p->nadd; i++)
 		{
 			uint32		k;
 
 			if (sift_f2s_gen_map_find(&part_at, p->s[i].part_id + 1, &k) &&
-				(i >= p->n || sift_rmask_want_span(&mask, p->s[i].base, p->s[i].ng)))
+				(i >= p->n || sift_rmask_want_span(mask, p->s[i].base, p->s[i].ng)))
 				wanted[k] = true;
 		}
 		for (int k = 0; k < mr->n; k++)
@@ -688,7 +688,7 @@ load_partitions(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftScope
 			s->unseen = px_hits || !settled;
 			*rows += s->d.nrows;
 		}
-		else if (!settled && (!have_mask || sift_rmask_want_span(&mask, s->base, s->ng)))
+		else if (!settled && (!have_mask || sift_rmask_want_span(mask, s->base, s->ng)))
 		{
 			uint64		unseen = unsettled_part_rows(p, s, xmin, max_rows - Min(*rows, max_rows));
 
@@ -699,7 +699,6 @@ load_partitions(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftScope
 			s->unseen = px_hits;
 		ok = *rows <= max_rows;
 	}
-	p->open_mask = mask;
 	pfree(wanted);
 	return ok;
 }
@@ -956,26 +955,25 @@ slot_paths_exact(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
 }
 
 static bool
-part_paths_exact(SiftF2ScopeParts *p, const SiftScopeMeta *m)
+part_paths_exact(SiftF2ScopeParts *p)
 {
-	SiftScopeReadMask mask = {0};
+	const SiftScopeSpan all = SIFT_SPAN_ALL;
+	const SiftScopeReadMask none = {0};
+	const SiftScopeReadMask *mask;
 	bool		exact = true;
 
 	if (p->path_meas == 0 && p->map_meas == 0 && (p->excl_leaf < 0 || !sift_f2s_is_table(p->store)))
 		return true;
-	if (p->nfkeys != 0)
-		sift_f2s_paths_mask(p, m, &mask);
+	mask = p->nfkeys != 0 ? sift_f2s_keys_mask(p, &all) : &none;
 	for (int i = 0; exact && i < p->n; i++)
 	{
 		SiftF2ScopeSlot *s = &p->s[i];
 
 		if (i % SIFT_TIER_FETCH_BATCH == 0)
-			sift_f2s_prime_slots(p, i, Min(p->n, i + SIFT_TIER_FETCH_BATCH), &mask, false);
-		if (s->part_gen != 0 && sift_rmask_want_span(&mask, s->base, s->ng))
+			sift_f2s_prime_slots(p, i, Min(p->n, i + SIFT_TIER_FETCH_BATCH), mask, false);
+		if (s->part_gen != 0 && sift_rmask_want_span(mask, s->base, s->ng))
 			exact = slot_paths_exact(p, s);
 	}
-	if (mask.want != NULL)
-		pfree(mask.want);
 	return exact;
 }
 
@@ -989,7 +987,7 @@ sift_f2s_overlay_open(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const S
 
 	parts_visibility_begin(p, &mr);
 	add_unnamed_parts(p, plan, m);
-	if (!load_partitions(p, &mr, m, cap, &rows) || !part_paths_exact(p, m))
+	if (!load_partitions(p, &mr, m, cap, &rows) || !part_paths_exact(p))
 		return false;
 	p->added = added_open(p, &mr, GetMemoryChunkContext(p), rows, cap, &ok);
 	return ok;

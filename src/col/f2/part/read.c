@@ -248,6 +248,19 @@ sift_part_read_section_bytes(Relation rel, const SiftPart *part, const SiftSecDi
 		sift_part_read_bytes(rel, part, sec->off + off, len, dst);
 }
 
+void *
+sift_part_read_section_kept(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, uint64 off, uint64 len, MemoryContext cx)
+{
+	/* check-memory: allow a slice of one section of one part, which the caller bounds */
+	void	   *read = palloc(Max(len, 1));
+	void	   *kept;
+
+	sift_part_read_section_bytes(rel, part, sec, off, len, read);
+	kept = memcpy(MemoryContextAlloc(cx, Max(len, 1)), read, len);
+	pfree(read);
+	return kept;
+}
+
 SiftExtent *
 sift_part_blocks(const SiftPart *part, int *n)
 {

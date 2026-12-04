@@ -258,6 +258,16 @@ pred_holds(const SiftPred *p, const SiftVec *v, uint32 r)
 	return str_equal(s, p->s.bytes, p->s.len) == (p->op == SPO_EQ);
 }
 
+bool
+sift_clause_reads(const SiftClause *c, int vec)
+{
+	bool		reads = false;
+
+	for (int i = 0; i < c->npred && !reads; i++)
+		reads = c->pred[i].vec == vec;
+	return reads;
+}
+
 void
 sift_clause_eval(const SiftClause *c, SiftVec *const *vecs, uint32 n_raw, const uint64 *active, uint64 *out)
 {

@@ -169,7 +169,7 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 	if (need & SIFT_F2S_NEED_MEAS)
 	{
 		for (int m = 0; m < sift_f2s_base_measures(sc); m++)
-			if (mask.meas_mask >> m & 1)
+			if ((mask.meas_mask >> m & 1) && sc->meas_leaf[m] >= 0)
 				want[sc->meas_leaf[m]] = true;
 		sift_f2s_maps_want(p, s, mask.map_mask, want);
 	}

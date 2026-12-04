@@ -426,11 +426,12 @@ sift_f2s_span_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, SiftScopeR
 		return;
 	sift_f2s_decode_cols(p, s, g, at, n, SIFT_F2S_NEED_ALL & ~SIFT_F2S_NEED_TIME, r);
 	time = palloc(n * sizeof(int64));
-	time_null = palloc0(n);
+	time_null = palloc(n);
 	flags = ngone > 0 ? palloc0(n) : NULL;
 	for (uint32 i = 0; i < n; i++)
 	{
 		time[i] = t.time[at[i]];
+		time_null[i] = t.time_null[at[i]];
 		if (flags != NULL)
 			flags[i] = sift_f2s_has_row(gone, ngone, at[i]);
 	}
