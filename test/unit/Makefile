@@ -4,7 +4,7 @@
 #   make all                           the tests and benchmarks, optimized
 #   make run-plain|run-asan|run-tsan   build and run every test: plain, ASan+UBSan, ThreadSanitizer (-jN: N at a time, the output of each in one piece), then
 #                                      the HEAVY ones one after another
-#   make check-PATH                    build and run one test (MODE=asan|tsan: under that sanitizer)
+#   make check-PATH                    build and run one test (MODE=asan|tsan: under that sanitizer), aborted after SIFT_UNIT_TIMEOUT seconds (300)
 #   make bench                         the benchmarks, under flock /tmp/sift-perf.lock
 #   make PG_CONFIG=/path/to/pg_config  against another PostgreSQL
 # A test is PATH.c, listed in TESTS, with LIB_PATH = <sources of src/ it links> and FX_PATH = <objects of this directory it links>; a benchmark the same in
@@ -27,6 +27,7 @@ DEPFLAGS = -MMD -MP -MQ $@
 LDFLAGS  = $(foreach f,$(WRAPPED) pthread_create,-Wl,--wrap=$(f))
 LDLIBS   = $(PGLIBS) -lzstd -llz4 -lm
 SHIM     = $(B)/pgshim.o $(B)/trapshim.o
+TIMEOUT  = $(if $(shell command -v timeout),timeout -s ABRT $${SIFT_UNIT_TIMEOUT:-300})
 objs     = $(patsubst %.c,$(B)/lib/%.o,$(LIB_$(1)))
 
 include $(wildcard mk/*.mk)
@@ -70,7 +71,7 @@ check-heavy: $(addprefix $(B)/,$(HEAVY))
 	@rc=0; for t in $(HEAVY); do $(MAKE) -s check-$$t || rc=1; done; exit $$rc
 
 $(addprefix check-,$(TESTS)): check-%: $(B)/%
-	@echo "== $(MODE) $*"; $(ENV_$(MODE)) $< || { echo "FAILED $(MODE) $*"; exit 1; }
+	@echo "== $(MODE) $*"; $(ENV_$(MODE)) $(TIMEOUT) $< || { echo "FAILED $(MODE) $*"; exit 1; }
 
 run-%:
 	$(MAKE) -k -O MODE=$* test

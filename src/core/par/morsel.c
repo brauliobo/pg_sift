@@ -316,13 +316,20 @@ ring_helper(SiftParRun *r, int t)
 	pthread_mutex_unlock(&g->mu);
 }
 
+/* Whether the item at the head of the ring is settled by its thread, so that its slot can be passed on (the lock is held) */
+static bool
+ring_head_settled(const SiftRing *g)
+{
+	return g->released < g->published && g->state[g->released % g->slots] != RING_RUN && g->state[g->released % g->slots] != RING_FAILED;
+}
+
 /* The slots at the head of the ring whose items are done, passed on in the order of the items (the lock is held on entry and on return) */
 static void
 ring_reclaim(SiftParRun *r)
 {
 	SiftRing   *g = &r->ring;
 
-	while (g->released < g->published && g->state[g->released % g->slots] != RING_RUN && g->state[g->released % g->slots] != RING_FAILED)
+	while (ring_head_settled(g))
 	{
 		const uint32 item = g->released;
 		const uint8 st = g->state[item % g->slots];
@@ -374,7 +381,10 @@ ring_wait(SiftRing *g)
 	}
 }
 
-/* Thread 0: makes the items while there is room, takes one when the ring is full, passes the slots on; never waits while it has something to do */
+/*
+ * Thread 0: makes the items while there is room, takes one when the ring is full, passes the slots on; never waits while it has something to do. may_feed and feed_slot run without the lock, so
+ * a helper may settle the head and signal meanwhile: the leader waits only when the head is still unsettled under the lock it waits with.
+ */
 static void
 ring_leader(SiftParRun *r)
 {
@@ -412,7 +422,7 @@ ring_leader(SiftParRun *r)
 		}
 		else if (g->eof && g->released == g->published)
 			break;
-		else
+		else if (!ring_head_settled(g) && !halted(r))
 			ring_wait(g);
 	}
 	pthread_mutex_unlock(&g->mu);
