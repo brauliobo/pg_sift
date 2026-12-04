@@ -329,7 +329,20 @@ dict_evict_all(void)
 	cache = by_rel = NULL;
 }
 
-static const SiftCacheKind dict_kind = {"col_dictcache", dict_oldest, dict_evict_one, dict_evict_all};
+static SiftCacheCounts dict_counts;
+
+static Size dict_bytes(void) { return sift_cache_cx_bytes(cache_cx); }
+
+static const SiftCacheKind dict_kind = {"col_dictcache", dict_oldest, dict_evict_one, dict_evict_all, &dict_counts, dict_bytes};
+
+static DictEnt *
+dict_find(const DictKey *k)
+{
+	DictEnt    *e = cache == NULL ? NULL : hash_search(cache, k, HASH_FIND, NULL);
+
+	sift_cache_counted(&dict_counts, e != NULL);
+	return e;
+}
 
 static void
 dict_pin(DictEnt *e, MemoryContext mcxt)
@@ -399,7 +412,7 @@ sift_cseg_head_find(Relation index, const SiftSegEntry *entry, const SiftSegHead
 	if (cache == NULL)
 		return NULL;
 	entry_key(&k, index, entry, HEAD_COL, UINT32_MAX);
-	if ((e = hash_search(cache, &k, HASH_FIND, NULL)) == NULL)
+	if ((e = dict_find(&k)) == NULL)
 		return NULL;
 	hd = e->obj;
 	if (hd->hdrlen != SEG_HDRLEN(h) || memcmp(hd->hdr, h, hd->hdrlen) != 0)
@@ -477,7 +490,7 @@ leaf_find(SiftColSegment *seg, int col, uint32 unit)
 	if (cache == NULL)
 		return NULL;
 	dict_key(&k, seg, col, unit);
-	if ((e = hash_search(cache, &k, HASH_FIND, NULL)) == NULL)
+	if ((e = dict_find(&k)) == NULL)
 		return NULL;
 	dict_pin(e, seg->mcxt);
 	return e->obj;
@@ -714,7 +727,7 @@ dict_cx(SiftColSegment *seg)
 static SiftCDict *
 dict_lookup(SiftColSegment *seg, const DictKey *k)
 {
-	DictEnt    *e = cache == NULL ? NULL : hash_search(cache, k, HASH_FIND, NULL);
+	DictEnt    *e = dict_find(k);
 
 	if (e == NULL)
 		return dict_shared(sift_dictshm_read(k, seg->mcxt), k);
@@ -817,7 +830,7 @@ sift_cseg_lens_find(SiftColSegment *seg, uint32 unit, int col, MemoryContext are
 	if (cache == NULL)
 		return NULL;
 	dict_key(&k, seg, col, unit);
-	if ((e = hash_search(cache, &k, HASH_FIND, NULL)) == NULL)
+	if ((e = dict_find(&k)) == NULL)
 		return NULL;
 	CDICT_STAT(hits);
 	dict_pin(e, arena);
@@ -872,7 +885,7 @@ sift_cseg_sbhead(SiftColSegment *seg, uint32 u, int col, SiftCSbHead *out)
 	uint64		at;
 
 	dict_key(&k, seg, col, u | SBHEAD_UNIT);
-	if (cache != NULL && (e = hash_search(cache, &k, HASH_FIND, NULL)) != NULL)
+	if ((e = dict_find(&k)) != NULL)
 	{
 		dlist_move_tail(&lru, &e->node);
 		*out = *(SiftCSbHead *) e->obj;

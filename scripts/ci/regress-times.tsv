@@ -1590,6 +1590,7 @@ core/cache_budget_prepare	0.25
 core/cache_discard	0.16
 core/cache_discard_all	0.66
 core/cache_eviction_safety	0.27
+core/cache_stats	0.19
 core/ddl_hooks	0.10
 core/errors_hints	0.21
 core/ext_recreate	1.00

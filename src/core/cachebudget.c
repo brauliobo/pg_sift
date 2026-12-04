@@ -74,6 +74,7 @@ static bool has_pending_resets,
 			backend_cache_explicit;
 static const SiftCacheKind *kinds[SIFT_CACHE_MAX_KINDS];
 static int	nkinds;
+static uint64 evictions[SIFT_CACHE_MAX_KINDS];
 static uint64 clock_now,
 			xact_floor;
 static Size reclaimed,
@@ -804,6 +805,17 @@ sift_cache_register(const SiftCacheKind *kind)
 	kinds[nkinds++] = kind;
 }
 
+const SiftCacheKind *
+sift_cache_kind_at(int i, uint64 *evicted)
+{
+	if (i >= nkinds)
+		return NULL;
+	*evicted = evictions[i];
+	return kinds[i];
+}
+
+Size sift_cache_cx_bytes(MemoryContext cx) { return cx == NULL ? 0 : MemoryContextMemAllocated(cx, true); }
+
 /* The kinds' oldest ticks, read once for a run of evictions: dropping an entry of one kind changes that kind's oldest alone */
 typedef struct EvictRun { uint64 oldest[SIFT_CACHE_MAX_KINDS]; } EvictRun;
 
@@ -828,6 +840,7 @@ evict_oldest(EvictRun *run, uint64 keep_from)
 			best = run->oldest[i], victim = i;
 	if (victim < 0 || best >= keep_from || !kinds[victim]->evict_one())
 		return false;
+	evictions[victim]++;
 	run->oldest[victim] = kinds[victim]->oldest();
 	note_reclaimed(before, total_bytes);
 	return true;

@@ -105,7 +105,19 @@ pin_release(void *arg)
 	((PairsCache *) arg)->pins--;
 }
 
-static const SiftCacheKind cache_kind = {"scope_pairs", cache_oldest, cache_evict_one, cache_evict_all};
+static SiftCacheCounts cache_counts;
+
+static Size
+pairs_bytes(void)
+{
+	Size		bytes = 0;
+
+	for (int i = 0; i < lengthof(cache); i++)
+		bytes += sift_cache_cx_bytes(cache[i].cx);
+	return bytes;
+}
+
+static const SiftCacheKind cache_kind = {"scope_pairs", cache_oldest, cache_evict_one, cache_evict_all, &cache_counts, pairs_bytes};
 
 static SiftScopePairMap *
 copy_map(const SiftScopePairMap *pm, MemoryContext cx)
@@ -484,7 +496,7 @@ sift_f2s_object_pairs(SiftF2ScopeParts *p)
 		sift_cache_register(&cache_kind);
 		registered = true;
 	}
-	if ((slot = cache_match(p)) != NULL)
+	if (sift_cache_counted(&cache_counts, (slot = cache_match(p)) != NULL))
 	{
 		p->pm_object = cache_pin(slot, reader);
 		p->pair_unknown = slot->unknown;

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 3
+plan 4
 if [[ ${SIFT_FORMAT:-2} == 1 ]]; then
-	skip 3 "the format has no shared manifest"
+	skip 4 "the format has no shared manifest"
 	finish
 fi
 
@@ -44,6 +44,8 @@ check "a fresh standby backend reads the expected rows" test "$out" == "$before"
 cached="SELECT shm_manifest_cached AND shm_manifest_bytes BETWEEN 1 AND 65536 AND shm_hit_pct > 50 FROM sift.status('facts_idx')"
 out=$(sql standby "$cached")
 check "a fresh backend reuses the shared snapshot" test "$out" == t
+bypassed=$(sql standby "SELECT standby_bypassed > 0 FROM sift.cache_stats('shared') WHERE name = 'manifest'")
+check "the reads that skip the registry in recovery are counted in the manifest pool" test "$bypassed" == t
 
 mv "$archive"/* "$available/"
 replayed() {
