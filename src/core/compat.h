@@ -9,6 +9,7 @@
 
 #include "access/genam.h"
 #include "access/tableam.h"
+#include "nodes/extensible.h"
 #include "nodes/miscnodes.h"
 #include "nodes/pathnodes.h"
 #include "nodes/plannodes.h"
@@ -76,6 +77,27 @@ sift_plan_disabled(const Plan *plan, double *cost)
 	return plan->disabled_nodes;
 }
 #else
+/* The plans below a node besides lefttree and righttree */
+static inline List *
+sift_plan_kids(const Plan *plan)
+{
+	switch (nodeTag(plan))
+	{
+		case T_Append:
+			return ((const Append *) plan)->appendplans;
+		case T_MergeAppend:
+			return ((const MergeAppend *) plan)->mergeplans;
+		case T_BitmapAnd:
+			return ((const BitmapAnd *) plan)->bitmapplans;
+		case T_BitmapOr:
+			return ((const BitmapOr *) plan)->bitmapplans;
+		case T_CustomScan:
+			return ((const CustomScan *) plan)->custom_plans;
+		default:
+			return NIL;
+	}
+}
+
 static inline bool
 sift_node_disabled(const Plan *plan)
 {
@@ -92,8 +114,12 @@ sift_node_disabled(const Plan *plan)
 			return !enable_sort && plan->startup_cost >= disable_cost;
 		case T_BitmapHeapScan:
 			return !enable_bitmapscan;
+		case T_CustomScan:
+			if (strcmp(((const CustomScan *) plan)->methods->CustomName, "Sift Hash Join") == 0)
+				return !enable_hashjoin;
+			return sift_plan_kids(plan) == NIL && plan->startup_cost >= disable_cost;
 		default:
-			return plan->lefttree == NULL && plan->righttree == NULL && plan->startup_cost >= disable_cost;
+			return plan->lefttree == NULL && plan->righttree == NULL && sift_plan_kids(plan) == NIL && plan->startup_cost >= disable_cost;
 	}
 }
 
@@ -101,35 +127,13 @@ static inline int
 sift_nodes_disabled(const Plan *plan)
 {
 	int			nodes = sift_node_disabled(plan);
-	ListCell   *lc;
-	List	   *kids = NIL;
 
 	if (plan->lefttree)
 		nodes += sift_nodes_disabled(plan->lefttree);
 	if (plan->righttree)
 		nodes += sift_nodes_disabled(plan->righttree);
-	switch (nodeTag(plan))
-	{
-		case T_Append:
-			kids = ((const Append *) plan)->appendplans;
-			break;
-		case T_MergeAppend:
-			kids = ((const MergeAppend *) plan)->mergeplans;
-			break;
-		case T_BitmapAnd:
-			kids = ((const BitmapAnd *) plan)->bitmapplans;
-			break;
-		case T_BitmapOr:
-			kids = ((const BitmapOr *) plan)->bitmapplans;
-			break;
-		case T_CustomScan:
-			kids = ((const CustomScan *) plan)->custom_plans;
-			break;
-		default:
-			break;
-	}
-	foreach(lc, kids)
-		nodes += sift_nodes_disabled((const Plan *) lfirst(lc));
+	foreach_ptr(Plan, kid, sift_plan_kids(plan))
+		nodes += sift_nodes_disabled(kid);
 	return nodes;
 }
 

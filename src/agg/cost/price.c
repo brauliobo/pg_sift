@@ -953,7 +953,7 @@ sift_agg_scan_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, 
 	sift_agg_choose_workers(&in, Min(b.surv / (in.g_eff * sift_f2_granule_rows()), 1.0), false, false, *open, 0, &startup, total);
 }
 
-/* Bound multi-key spill groups by the proven single-key NDV floor so correlated key products do not cause false spills; a key of no known NDV (an expression) bounds nothing. */
+/* Bound multi-key spill groups by the proven single-key NDV floor so correlated key products do not cause false spills; a key of no known NDV (an expression) adds no floor. */
 static double
 spill_groups_bound(const SiftAggSpec *spec, double groups, double rows)
 {
@@ -975,11 +975,9 @@ spill_groups_bound(const SiftAggSpec *spec, double groups, double rows)
 		const double ndv = c != NULL && (c->flags & SIFT_CSTAT_HAS_NDV) && c->ndv_est > 0 ? sift_card_ndv(c->ndv_est, total, Max(rows, 1.0)) :
 			plain && k.jleaf == 0 ? sift_agg_key_pg_ndv(spec->relid, spec->is_table, k.attno, Max(rows, 1.0)) : 0;
 
-		if (ndv <= 0)
-			return groups;
 		bound = Max(bound, ndv);
 	}
-	return Min(groups, bound);
+	return bound > 0 ? Min(groups, bound) : groups;
 }
 
 /* Spill cost of groups exceeding hash memory (work_mem * hash_mem_multiplier), priced like PostgreSQL cost_agg. */
