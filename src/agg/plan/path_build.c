@@ -11,6 +11,9 @@
 #include "optimizer/tlist.h"
 #include "utils/lsyscache.h"
 
+#include "agg/engine.h"
+#include "agg/ext.h"
+#include "agg/scope/route.h"
 #include "agg/vexpr.h"
 #include "core/explain.h"
 
@@ -69,6 +72,20 @@ sift_agg_collect_params(Node *n, List **out)
 		return false;
 	}
 	return expression_tree_walker(n, sift_agg_collect_params, out);
+}
+
+void
+sift_agg_spec_collect_params(const SiftAggSpec *spec, List **out)
+{
+	sift_agg_collect_params((Node *) list_make4(spec->indexqual, spec->vqual, spec->filter, spec->topk_count), out);
+	sift_agg_collect_params((Node *) list_make3(spec->route != NULL ? spec->route->keys : NULL, spec->prune_array, spec->skip), out);
+	foreach_ptr(List, item, spec->pgexpr)
+		sift_agg_collect_params(linitial(item), out);
+	if (spec->ext == NULL)
+		return;
+	sift_agg_collect_params((Node *) list_make2(spec->ext->where, spec->ext->heap_where), out);
+	foreach_ptr(List, tq, spec->ext->test_quals)
+		sift_agg_collect_params((Node *) list_make3(linitial(tq), lsecond(tq), lthird(tq)), out);
 }
 
 Plan *

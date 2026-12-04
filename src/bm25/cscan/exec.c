@@ -19,6 +19,7 @@
 #include "utils/ruleutils.h"
 #include "utils/sortsupport.h"
 
+#include "agg/rescan.h"
 #include "bm25/eval/eval.h"
 #include "bm25/planner/planner.h"
 #include "bm25/semi_cache.h"
@@ -373,13 +374,7 @@ sift_rescan(CustomScanState *node)
 	close_scan(ss);
 	if (ss->group_floor)
 		*ss->group_floor = -INFINITY;
-	if (ss->bitmap)
-	{
-		if (node->ss.ps.chgParam != NULL)
-			UpdateChangedParamSet(ss->bitmap, node->ss.ps.chgParam);
-		if (ss->bitmap->chgParam == NULL)
-			ExecReScan(ss->bitmap);
-	}
+	sift_agg_rescan_propagate(node);
 	ExecScanReScan(&node->ss);
 }
 

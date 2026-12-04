@@ -953,13 +953,12 @@ sift_agg_scan_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, 
 	sift_agg_choose_workers(&in, Min(b.surv / (in.g_eff * sift_f2_granule_rows()), 1.0), false, false, *open, 0, &startup, total);
 }
 
-/* Bound multi-key spill groups by the proven single-key NDV floor so correlated key products do not cause false spills. */
+/* Bound multi-key spill groups by the proven single-key NDV floor so correlated key products do not cause false spills; a key of no known NDV (an expression) bounds nothing. */
 static double
 spill_groups_bound(const SiftAggSpec *spec, double groups, double rows)
 {
 	const SiftCardStatsView *view;
-	double		total,
-				bound = 0;
+	double		total, bound = 0;
 
 	if (spec->nkeys <= 1 || !OidIsValid(spec->relid))
 		return groups;
@@ -973,10 +972,12 @@ spill_groups_bound(const SiftAggSpec *spec, double groups, double rows)
 			(plain ? (spec->is_table ? k.attno - 1 : sift_agg_rel_card_leaf(spec->relid, k.attno - 1)) : -1);
 		const SiftColCardStats *c = leaf >= 0 ? sift_card_col(view, (uint32) leaf) : NULL;
 
-		if (c != NULL && (c->flags & SIFT_CSTAT_HAS_NDV) && c->ndv_est > 0)
-			bound = Max(bound, sift_card_ndv(c->ndv_est, total, Max(rows, 1.0)));
-		else if (plain && k.jleaf == 0)
-			bound = Max(bound, sift_agg_key_pg_ndv(spec->relid, spec->is_table, k.attno, Max(rows, 1.0)));
+		const double ndv = c != NULL && (c->flags & SIFT_CSTAT_HAS_NDV) && c->ndv_est > 0 ? sift_card_ndv(c->ndv_est, total, Max(rows, 1.0)) :
+			plain && k.jleaf == 0 ? sift_agg_key_pg_ndv(spec->relid, spec->is_table, k.attno, Max(rows, 1.0)) : 0;
+
+		if (ndv <= 0)
+			return groups;
+		bound = Max(bound, ndv);
 	}
 	return Min(groups, bound);
 }

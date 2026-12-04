@@ -16,6 +16,7 @@
 #include "utils/typcache.h"
 
 #include "agg/explain.h"
+#include "agg/safety.h"
 #include "agg/scope/scope.h"
 #include "core/catname.h"
 
@@ -250,7 +251,7 @@ const_double(const Const *c, double *out)
 			return true;
 		case INT8OID:
 			*out = (double) DatumGetInt64(c->constvalue);
-			return true;
+			return DatumGetInt64(c->constvalue) >= -(INT64CONST(1) << 53) && DatumGetInt64(c->constvalue) <= (INT64CONST(1) << 53);
 		default:
 			return false;
 	}
@@ -274,9 +275,8 @@ sift_agg_scope_bin_filter(ScopePlan *p, const Node *n, int *meas, int *mask)
 	{
 		const OpExpr *op = (const OpExpr *) n;
 		const Node *l, *r;
-		const char *nm;
 		double		v;
-		int			m, ci, flip = 0;
+		int			m, ci, st, flip = 0;
 
 		if (list_length(op->args) != 2)
 			return false;
@@ -296,24 +296,33 @@ sift_agg_scope_bin_filter(ScopePlan *p, const Node *n, int *meas, int *mask)
 		if (m < 0 || !((p->layout.bin_meas >> m) & 1))
 			return false;
 		ci = v == p->layout.bin_cut[m][0] ? 0 : v == p->layout.bin_cut[m][1] ? 1 : -1;
-		if (ci < 0 || (nm = get_opname(op->opno)) == NULL)
+		st = agg_op_strategy(op->opno, exprType(l));
+		if (ci < 0 || st == 0)
 			return false;
+		if (flip && st != BTEqualStrategyNumber && st != AGG_OP_NE)
+			st = BTGreaterStrategyNumber + BTLessStrategyNumber - st;
 		*meas = m;
-		if (strcmp(nm, "=") == 0)
-			*mask = ci == 0 ? 0x02 : 0x08;
-		else if (strcmp(nm, "<>") == 0)
-			*mask = ci == 0 ? 0x1D : 0x17;
-		else if (strcmp(nm, flip ? ">" : "<") == 0)
-			*mask = ci == 0 ? 0x01 : 0x07;
-		else if (strcmp(nm, flip ? ">=" : "<=") == 0)
-			*mask = ci == 0 ? 0x03 : 0x0F;
-		else if (strcmp(nm, flip ? "<" : ">") == 0)
-			*mask = ci == 0 ? 0x1C : 0x10;
-		else if (strcmp(nm, flip ? "<=" : ">=") == 0)
-			*mask = ci == 0 ? 0x1E : 0x18;
-		else
-			return false;
-		return true;
+		switch (st)
+		{
+			case BTEqualStrategyNumber:
+				*mask = ci == 0 ? 0x02 : 0x08;
+				return true;
+			case AGG_OP_NE:
+				*mask = ci == 0 ? 0x1D : 0x17;
+				return true;
+			case BTLessStrategyNumber:
+				*mask = ci == 0 ? 0x01 : 0x07;
+				return true;
+			case BTLessEqualStrategyNumber:
+				*mask = ci == 0 ? 0x03 : 0x0F;
+				return true;
+			case BTGreaterStrategyNumber:
+				*mask = ci == 0 ? 0x1C : 0x10;
+				return true;
+			default:
+				*mask = ci == 0 ? 0x1E : 0x18;
+				return true;
+		}
 	}
 	if (IsA(n, BoolExpr))
 	{

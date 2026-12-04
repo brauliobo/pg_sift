@@ -48,7 +48,7 @@ SELECT label, runs_in_scan(q) AS scan, outcome(q, true) = outcome(q, false) AS s
 	('numeric(38,0) max and min', $q$SELECT id, max(big) OVER w, min(big) OVER w FROM events WINDOW w AS (PARTITION BY set_id ORDER BY id)$q$)
 ) v(label, q);
 
--- parts sorted by the text of a collation that is not C are not in its order: those statements stay with PostgreSQL, the same over a text of C run in the scan
+-- parts sorted by the text of a collation that is not C are not in its order: a node that runs over them sorts by the collation itself, and every answer is PostgreSQL's
 SELECT label, t AS "table", runs_in_scan(format(q, t)) AS scan, ordered(format(q, t), true) = ordered(format(q, t), false) AS same FROM (VALUES
 	('DISTINCT ON a text of a collation', $q$SELECT DISTINCT ON (label) label, id FROM %I ORDER BY label, id$q$),
 	('the first text of a partition', $q$SELECT DISTINCT ON (set_id) set_id, label FROM %I ORDER BY set_id, label$q$),

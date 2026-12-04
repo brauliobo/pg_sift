@@ -444,17 +444,33 @@ sift_agg_index_complete(const AggPlan *p)
 	return predicate_implied_by(p->index->indpred, clauses, false);
 }
 
+/* the parameter is a value of a row of an outer query a sub-select reads (PlannerParamItem): evaluating it runs nothing */
+static bool
+outer_value(PlannerInfo *root, int paramid)
+{
+	for (PlannerInfo *r = root->parent_root; r != NULL; r = r->parent_root)
+		foreach_node(PlannerParamItem, it, r->plan_params)
+			if (it->paramId == paramid)
+				return true;
+	return false;
+}
+
+/* an executor parameter that is the output of an InitPlan of the query or of a query above it that may not run at the start of the scan, or of nothing the planner knows (the
+ * parameters of the test of a sub-plan are its own outputs) */
 static bool
 unsafe_initplan_walker(Node *n, PlannerInfo *root)
 {
 	if (n == NULL)
 		return false;
+	if (IsA(n, SubPlan))
+		return unsafe_initplan_walker((Node *) ((SubPlan *) n)->args, root);
 	if (IsA(n, Param) && ((Param *) n)->paramkind == PARAM_EXEC)
 	{
-		foreach_ptr(SubPlan, sp, root->init_plans)
-			if (list_member_int(sp->setParam, ((Param *) n)->paramid))
-				return !initplan_ok(root, (Param *) n);
-		return false;
+		for (PlannerInfo *r = root; r != NULL; r = r->parent_root)
+			foreach_ptr(SubPlan, sp, r->init_plans)
+				if (list_member_int(sp->setParam, ((Param *) n)->paramid))
+					return !initplan_ok(r, (Param *) n);
+		return !outer_value(root, ((Param *) n)->paramid);
 	}
 	return expression_tree_walker(n, unsafe_initplan_walker, root);
 }

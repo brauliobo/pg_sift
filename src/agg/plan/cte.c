@@ -634,7 +634,7 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	MemoryContextSwitchTo(caller);
 	plain = plan_query(SIFT_PLANNER_ARGS(parse));
 	if (!priced || equal(alt, parse) ||
-		(!keyed && agg_query_reads_rls(parse)) ||
+		agg_query_reads_rls(parse) ||
 		(scoped && !keyed && w.found == 0 && sift_agg_scope_planned(plain)))
 	{
 		MemoryContextDelete(cx);
