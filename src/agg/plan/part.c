@@ -114,7 +114,7 @@ sift_agg_index_as_parent(PlannerInfo *root, const RelOptInfo *leaf, Index top, c
 	for (int i = 0; i < ix->ncolumns; i++)
 	{
 		as_parent->indexkeys[i] = sift_agg_top_attno_of(root, leaf, top, ix->indexkeys[i]);
-		if (as_parent->indexkeys[i] == InvalidAttrNumber)
+		if (as_parent->indexkeys[i] == InvalidAttrNumber && ix->indexkeys[i] != InvalidAttrNumber)
 			return NULL;
 	}
 	return as_parent;
