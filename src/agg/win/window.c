@@ -226,6 +226,18 @@ vars_of(WinPlan *p, const List *clauses, bool reverse, List **out)
 	return true;
 }
 
+/* the order the window leaves its rows in: the parts stream the partitions ascending, NULLs last, and a regrouped window in none */
+static List *
+streamed_pathkeys(PlannerInfo *root, const WindowClause *wc, WinPartMode mode)
+{
+	if (mode == WIN_REGROUP)
+		return NIL;
+	foreach_node(SortGroupClause, sgc, wc->partitionClause)
+		if (!sort_is(sgc, false))
+			return NIL;
+	return root->window_pathkeys;
+}
+
 /* the keys the parts are cut and ordered by without a sort of the partition: of the types the sorted index holds as the order of the sort */
 static bool
 int_vars(const List *vars)
@@ -435,7 +447,7 @@ window_try(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, con
 	if (!frame_ok(wc, &p.range) || (mode == WIN_EXACT ? !(vars_of(&p, wc->partitionClause, false, &p.part) && vars_of(&p, wc->orderClause, false, &p.ord) && int_vars(p.part) && int_vars(p.ord)) :
 		((wc->partitionClause == NIL && mode == WIN_REGROUP) || !vars_any(&p, wc->partitionClause, &p.part, NULL) || !vars_any(&p, wc->orderClause, &p.ord, &p.ord_flags) || (mode == WIN_REGROUP && !int_vars(p.part)))))
 		return false;
-	return collect_funcs(&p, wc) && run_condition(&p) && window_finish(&p, mode == WIN_REGROUP ? NIL : root->window_pathkeys, input_rel->rows);
+	return collect_funcs(&p, wc) && run_condition(&p) && window_finish(&p, streamed_pathkeys(root, wc, mode), input_rel->rows);
 }
 
 /* a window function of the statement is cut by a condition on it (WHERE rn <= N): the first rows of each group are asked */

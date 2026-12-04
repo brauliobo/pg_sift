@@ -96,14 +96,29 @@ sift_agg_nulled_placeholder(Node *n, PlannerInfo *root)
 	return expression_tree_walker(n, sift_agg_nulled_placeholder, root);
 }
 
-/* the outer join oj of the placeholder is one the star join of p keeps the rows of a dimension for (a spine of buckets LEFT JOIN the rows of the scan), which nulls all the placeholder reads */
+/* the outer join sj nulls the relation rel: its nullable side, or either side of a FULL JOIN */
+static bool
+join_nulls(const SpecialJoinInfo *sj, Index rel)
+{
+	return bms_is_member(rel, sj->min_righthand) || (sj->jointype == JOIN_FULL && bms_is_member(rel, sj->min_lefthand));
+}
+
+/*
+ * the outer join oj of the placeholder is one the star join of p keeps the rows of a dimension for (a spine of buckets LEFT JOIN the rows of the scan), which nulls all the placeholder reads:
+ * a join that nulls the fact table, not the LEFT JOIN of its unnest, whose rows of no element the scan has
+ */
 static bool
 kept_dims_join(const AggPlan *p, const PlaceHolderVar *phv, Relids oj)
 {
 	const SiftAggExt *x = p->xseed;
-	bool		preserved = false;
+	bool		preserved = false,
+				fact = false;
 
 	if (x == NULL || !input_nulled_by(p->root, phv, oj))
+		return false;
+	foreach_node(SpecialJoinInfo, sj, p->root->join_info_list)
+		fact |= sj->ojrelid == bms_singleton_member(oj) && join_nulls(sj, p->rel->relid);
+	if (!fact)
 		return false;
 	for (int d = 0; d < x->ndims; d++)
 		preserved |= sift_star_preserves_dim(x->dim[d].mode);
@@ -240,7 +255,7 @@ fact_present(AggPlan *p, Index oj)
 	int			att = 0;
 
 	foreach_node(SpecialJoinInfo, sj, p->root->join_info_list)
-		if (sj->ojrelid == oj && (bms_is_member(rel->relid, sj->min_righthand) || (sj->jointype == JOIN_FULL && bms_is_member(rel->relid, sj->min_lefthand))))
+		if (sj->ojrelid == oj && join_nulls(sj, rel->relid))
 		{
 			const Bitmapset *atts = present_atts(p->root, sj, rel);
 
