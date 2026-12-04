@@ -27,6 +27,7 @@
 #include "utils/memutils.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
+#include "utils/snapmgr.h"
 #include "utils/timestamp.h"
 
 #include "col/f2/meta.h"
@@ -697,11 +698,16 @@ track_seal_ask(Relation index, Relation heap)
 									 .kind = SIFT_MK_TRACK_SEAL,.tier = SIFT_MAINT_TIER_DEFAULT});
 }
 
-/* The build that vouched for the deletes ended before the snapshot: its transaction precedes the snapshot's xmin, or VACUUM froze it once no snapshot could still see it running */
+/*
+ * The build that vouched for the deletes committed before the snapshot: VACUUM froze its transaction once no snapshot could still see it running, it precedes the snapshot's xmin, or the
+ * snapshot does not see it running and it committed. The xmin of a snapshot is that of the oldest transaction of the cluster, so a transaction of another database holds it back long after
+ * the build ended; the commit log of a transaction from that xmin on is never truncated.
+ */
 static bool
 track_xid_ended_before(TransactionId track_xid, Snapshot snap)
 {
-	return track_xid == FrozenTransactionId || (TransactionIdIsNormal(track_xid) && TransactionIdPrecedes(track_xid, snap->xmin));
+	return track_xid == FrozenTransactionId || (TransactionIdIsNormal(track_xid) && (TransactionIdPrecedes(track_xid, snap->xmin) ||
+		(!XidInMVCCSnapshot(track_xid, snap) && TransactionIdDidCommit(track_xid))));
 }
 
 /*
@@ -781,7 +787,6 @@ sift_f2_track_reconcile(Relation index)
 #ifdef SIFT_TESTING
 #include "funcapi.h"
 #include "utils/builtins.h"
-#include "utils/snapmgr.h"
 #include "core/catname.h"
 
 static const char *
