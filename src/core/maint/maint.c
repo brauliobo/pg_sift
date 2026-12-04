@@ -360,7 +360,7 @@ make_room_locked(const SiftMaintOps *ops, Relation index)
 		CHECK_FOR_INTERRUPTS();
 	}
 	room = snap->nsegs < room_segments(snap);
-	pfree(snap);
+	sift_dir_free(snap);
 	return room;
 }
 
@@ -403,7 +403,7 @@ sift_mops_make_room(const SiftMaintOps *ops, Relation index)
 		maint_unlock_mode(index, ops->step_lock);
 		sift_log_stall(index, start);
 	}
-	pfree(snap);
+	sift_dir_free(snap);
 	return room;
 }
 
@@ -444,18 +444,18 @@ sift_mops_after_seal(const SiftMaintOps *ops, Relation index)
 		sift_mops_make_room(ops, index);
 	if (ops->seal(index, false) == 0)
 	{
-		pfree(snap);
+		sift_dir_free(snap);
 		return;
 	}
 	if (sift_async_maintenance)
 		sift_maint_request_worker(index, ops->worker);
-	pfree(snap);
+	sift_dir_free(snap);
 	snap = sift_dir_read(index);
 	for (int i = 0; i < snap->nsegs; i++)
 		nsealed += snap->segs[i].kind == SIFT_SEG_WBUF_SEALED;
 	if (nsealed >= SELF_PROMOTE_SEALED && !in_backoff(&snap->meta))
 		sift_mops_promote(ops, index, false);
-	pfree(snap);
+	sift_dir_free(snap);
 }
 
 /*
@@ -662,7 +662,7 @@ sift_maint_request_worker(Relation index, SiftWorkerKind kind)
 	snap = sift_dir_read(index);
 	started = (stays || p0 ? !in_kind_backoff(&snap->meta, p0) : now - snap->meta.maint_requested_at >= backoff_ms(&snap->meta) * INT64CONST(1000)) &&
 		!sift_index_out(index, snap->meta.flags);
-	pfree(snap);
+	sift_dir_free(snap);
 	if (!started)
 		return false;
 	sift_meta_update(index, stamp_request, &now);

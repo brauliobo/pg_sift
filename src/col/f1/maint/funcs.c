@@ -230,7 +230,7 @@ sift_col_f1_index_info(PG_FUNCTION_ARGS)
 		else if (snap->segs[i].kind != SIFT_SEG_TOMB)
 			nwbuf++;
 	units += sift_cseg_dir_units(plain);
-	pfree(plain);
+	sift_dir_free(plain);
 	v[0] = Int64GetDatum(RelationGetNumberOfBlocks(index));
 	v[1] = Int64GetDatum(snap->meta.high_water);
 	v[2] = Int64GetDatum(fs.blocks);

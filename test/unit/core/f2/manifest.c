@@ -143,13 +143,6 @@ sift_mf_write_image(Relation rel, BlockNumber blk, const char *image)
 }
 
 void
-sift_mf_log_image(SiftNewPageLog *log, BlockNumber blk, const char *image)
-{
-	if (mock_mode == MOCK_MEM)
-		memcpy(pages_mem + (Size) blk * BLCKSZ, image, BLCKSZ);
-}
-
-void
 sift_newlog_end(SiftNewPageLog *log)
 {
 }

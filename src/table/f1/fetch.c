@@ -274,7 +274,7 @@ sift_tbl_filter_page_vers(Relation rel, const SiftTblScanState *ss, BlockNumber 
 				want = 0;
 				for (int wd = 0; wd < SIFT_OFFMASK_WORDS; wd++)
 					want += sift_pc64(offmask[wd]);
-				if (sift_tomb_deleted_offsets(&t.st->tomb, snapshot, vblock, 3 * want, deleted, NULL))
+				if (sift_tomb_deleted_offsets(rel, &t.st->tomb, snapshot, vblock, 3 * want, deleted, NULL))
 				{
 					for (int wd = 0; wd < SIFT_OFFMASK_WORDS; wd++)
 					{
@@ -509,7 +509,7 @@ bitmap_chains(Relation rel, SiftTblScan *s, BlockNumber vblock, const OffsetNumb
 
 	if (n < 0)
 	{
-		sift_tomb_hot_offsets(&s->st->tomb, vblock, NULL, roots);
+		sift_tomb_hot_offsets(rel, &s->st->tomb, vblock, NULL, roots);
 		cnt = SIFT_TBL_MAX_OFF;
 	}
 	for (int i = 0; i < cnt; i++)

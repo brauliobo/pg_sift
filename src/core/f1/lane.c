@@ -175,7 +175,7 @@ create_active(Relation index, uint32 hash, Size hdrsize, uint16 format, uint16 f
 		sift_dir_update(index, &(SiftDirChange) {.fn = open_first,.arg = &arg,.nadd = 1,.extra = InvalidBuffer});
 	}
 	UnlockPage(index, SIFT_ACTIVE_LOCK_BLKNO, ExclusiveLock);
-	pfree(snap);
+	sift_dir_free(snap);
 	return room;
 }
 
@@ -332,7 +332,7 @@ seal_open(Relation index, bool rotate, bool force, Size hdrsize, uint16 format, 
 	UnlockPage(index, SIFT_ACTIVE_LOCK_BLKNO, ExclusiveLock);
 	if (arg.sealed)
 		sift_lane_flag_sealed(index, &sealed);
-	pfree(snap);
+	sift_dir_free(snap);
 	return arg.sealed;
 }
 
@@ -379,7 +379,7 @@ sift_lane_refresh(Relation index, uint32 hash, const char *what, Size hdrsize, u
 		{
 			const char *why;
 
-			pfree(snap);
+			sift_dir_free(snap);
 			snap = sift_dir_read(index);
 			why = last_failure(snap);
 			ereport(ERROR,
@@ -396,7 +396,7 @@ sift_lane_refresh(Relation index, uint32 hash, const char *what, Size hdrsize, u
 	*seg_format = act->format;
 	for (int l = 0; l < SIFT_LANES; l++)
 		tail[l] = hdr.lanes[l].tail;
-	pfree(snap);
+	sift_dir_free(snap);
 }
 
 /* A page appends may still go to: the hinted segment's, not sealed */
@@ -411,11 +411,13 @@ open_tail(Page page, uint64 gen)
 static Buffer
 chain_end(Relation index, uint64 gen, Buffer buf)
 {
+	uint32		steps = 0;
+
 	for (;;)
 	{
 		BlockNumber next = InvalidBlockNumber;
 
-		CHECK_FOR_INTERRUPTS();
+		lane_step(index, gen, &steps);
 		LockBuffer(buf, BUFFER_LOCK_SHARE);
 		if (open_tail(BufferGetPage(buf), gen))
 			next = SiftLaneHead(BufferGetPage(buf))->next;

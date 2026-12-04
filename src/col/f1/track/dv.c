@@ -138,7 +138,7 @@ sift_col_dead_note_row(SiftColDead *d, TupleTableSlot *old, AttrNumber upto)
 
 		if (!snap->partial)
 			d->cut_leaf = -1;
-		pfree(snap);
+		sift_dir_free(snap);
 	}
 }
 
@@ -277,7 +277,7 @@ write_records(SiftColDead *d, uint32 *nrest)
 	}
 	UnlockPage(d->index, SIFT_TOMB_LOCK_BLKNO, ShareLock);
 	MemoryContextDelete(tmp);
-	pfree(snap);
+	sift_dir_free(snap);
 	return rest;
 }
 
@@ -304,7 +304,7 @@ records_pay(const SiftColDead *d)
 	snap = dead_dir_read(d);
 	for (int i = 0; i < snap->nsegs; i++)
 		rows += snap->segs[i].kind == SIFT_SEG_IMMUTABLE ? snap->segs[i].ndocs : 0;
-	pfree(snap);
+	sift_dir_free(snap);
 	return d->n >= rows * DV_ROW_INSTR / DV_GAIN_INSTR;
 }
 

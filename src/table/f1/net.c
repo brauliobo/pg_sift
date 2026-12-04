@@ -76,5 +76,5 @@ sift_tbl_net_refresh(Relation rel, SiftTblRel *st)
 	MemoryContextDelete(segcx);
 	if (wrote)
 		sift_tbl_refresh(rel, st);
-	pfree(snap);
+	sift_dir_free(snap);
 }

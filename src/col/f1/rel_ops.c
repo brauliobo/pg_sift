@@ -259,7 +259,7 @@ segments_have_leaves(Relation index, const SiftColSchema *s)
 			same = sift_cschema_same_leaves(seg->schema, s, RelationGetDescr(index));
 			sift_cseg_close(seg);
 		}
-	pfree(dir);
+	sift_dir_free(dir);
 	return same;
 }
 
@@ -282,7 +282,7 @@ sift_f1_alter_check(Relation index, Datum before)
 		snap = sift_dir_read(index);
 		if (sift_segs_have_layout(snap->segs, snap->nsegs))
 			sift_lane_alter_refuse(index, "column definitions");
-		pfree(snap);
+		sift_dir_free(snap);
 		return;
 	}
 	sift_col_alter_reconcile(index);

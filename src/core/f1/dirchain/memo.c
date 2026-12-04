@@ -61,12 +61,13 @@ sift_dirchain_memo_keep(Relation index, uint64 version, const SiftSegEntry *segs
 	sift_dirchain_memo_drop(index);
 	if (!sift_cache_room(bytes))
 		return NULL;
+	at = MemoryContextAlloc(sift_cache_lru_context(&memos), Max(bytes, 1));
 	e = sift_cache_lru_enter(&memos, &index->rd_locator);
 	e->root = chain->root;
 	e->version = version;
 	e->bytes = bytes;
 	e->nsegs = nsegs;
-	e->data = at = MemoryContextAlloc(memos.cx, Max(bytes, 1));
+	e->data = at;
 	e->segs = (SiftSegEntry *) at;
 	memcpy(at, segs, nsegs * sizeof(SiftSegEntry));
 	at += nsegs * sizeof(SiftSegEntry);

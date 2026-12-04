@@ -315,7 +315,7 @@ sift_tomb_hot_roots(const SiftTombLog *t, const uint64 *tag, int n, uint64 *out)
  * The offsets of the rows of block a HOT update entry names, as bits (SIFT_OFFMASK_WORDS words). pos: two indexes (the main and the recent array of the log)
  * of a walk over ascending blocks, zeroed at its start; NULL looks each block up alone
  */
-extern void sift_tomb_hot_offsets(const SiftTombLog *t, BlockNumber block, uint32 *pos, uint64 *mask);
+extern void sift_tomb_hot_offsets(Relation rel, const SiftTombLog *t, BlockNumber block, uint32 *pos, uint64 *mask);
 /* Does the tombstone e (not a LOCK) delete its row for the snapshot? Dirty snapshots also learn of an in-progress deleter */
 extern bool sift_tomb_deletes(Snapshot snapshot, const SiftTomb *e);
 
@@ -357,7 +357,7 @@ typedef struct SiftTombMemo
 extern bool sift_tomb_deleted_blocks(const SiftTombLog *t, Snapshot snapshot, BlockNumber first, uint32 nblocks, uint64 *mask, SiftTombMemo *memo);
 /* Sets the bit of the offset of each row of block that a tombstone deletes for the snapshot (an MVCC one): the page's tombstones are read once, where a lookup bisects the log for each row. false, mask unusable, when the page has more than budget entries or a tombstone of a transaction beyond the commit log */
 extern bool sift_tomb_deleted_in(const SiftTombLog *t, Snapshot snapshot, BlockNumber first, uint32 nblocks, const uint64 *pages, SiftTombMemo *memo);
-extern bool sift_tomb_deleted_offsets(const SiftTombLog *t, Snapshot snapshot, BlockNumber block, uint32 budget, uint64 *mask, SiftTombMemo *memo);
+extern bool sift_tomb_deleted_offsets(Relation rel, const SiftTombLog *t, Snapshot snapshot, BlockNumber block, uint32 budget, uint64 *mask, SiftTombMemo *memo);
 
 #ifdef SIFT_TESTING
 /* Test only: transactions older than this (not 0) are taken for older than the commit log keeps */

@@ -89,7 +89,7 @@ sift_page_layout_ok(const char *page)
 {
 	const PageHeaderData *ph = (const PageHeaderData *) page;
 
-	LocationIndex lower = __atomic_load_n(&ph->pd_lower, __ATOMIC_RELAXED);
+	uint16		lower = __atomic_load_n(&ph->pd_lower, __ATOMIC_RELAXED);
 
 	return ph->pd_special == BLCKSZ - MAXALIGN(sizeof(SiftPageOpaqueData)) && ph->pd_upper == ph->pd_special &&
 		lower >= SIFT_PAGE_DATA_OFFSET && lower <= ph->pd_upper;

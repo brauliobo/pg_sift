@@ -98,7 +98,7 @@ maint_wbuf_read_due(Relation index)
 		sift_cwbuf_summary(index, &snap->segs[i], &nrows, &npages);
 		due = (double) nrows >= least && paid >= MAINT_HALF * WBUF_PROMOTE_ROW_PRICE * (double) nrows;
 	}
-	pfree(snap);
+	sift_dir_free(snap);
 	return due;
 }
 
@@ -135,7 +135,7 @@ maint_wbuf_share_due(Relation index)
 		if (snap->segs[i].kind == SIFT_SEG_IMMUTABLE)
 			rows += snap->segs[i].ndocs;
 	due = buffer_share_due(index, snap, rows);
-	pfree(snap);
+	sift_dir_free(snap);
 	return due;
 }
 
@@ -239,7 +239,7 @@ maint_rewrite_due(Relation index)
 	covered = sift_cseg_dir_units(snap);
 	shared = sift_cseg_dir_shared(snap, &shared_listed);
 	MemoryContextDelete(cx);
-	pfree(snap);
+	sift_dir_free(snap);
 	if (dirty > 0)
 		why = "dirty units";
 	/*

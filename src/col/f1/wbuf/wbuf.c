@@ -376,7 +376,7 @@ wbuf_flag_overflow(Relation index, SiftCWbufHint *h, uint32 mask, uint32 jmask)
 			h->ovf_known = snap->segs[i].reserved | mask;
 			h->jnull_known = (uint32) snap->segs[i].sum_dl | jmask;
 		}
-	pfree(snap);
+	sift_dir_free(snap);
 }
 
 static void
@@ -400,7 +400,7 @@ wbuf_flag_ref(Relation index, SiftCWbufHint *h)
 		if (snap->segs[i].gen == h->gen && snap->segs[i].format < SIFT_COL_FORMAT_REFBUF)
 			sift_dir_update(index, &(SiftDirChange) {.fn = set_ref_format,.arg = &h->gen,.extra = InvalidBuffer});
 	h->ref_gen = h->gen;
-	pfree(snap);
+	sift_dir_free(snap);
 }
 
 /*

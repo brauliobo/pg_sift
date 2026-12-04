@@ -211,7 +211,7 @@ promote_sealed(Relation rel, SiftTblRel *st, TransactionId oldest, bool vacuum)
 		seal_segment(rel, st, e, &seg, oldest, vacuum, class == SEG_UNFROZEN);
 		promoted++;
 	}
-	pfree(dir);
+	sift_dir_free(dir);
 	if (promoted > 0)
 		sift_tbl_refresh(rel, st);
 	return promoted;

@@ -57,7 +57,7 @@ sift_col_scope_view(Relation heap, const SiftDirSnapshot *dir)
 	v->heap_sbs = nblocks == 0 ? 0 : sift_block_sb(nblocks - 1) + 1;
 	v->ends = false;
 	memcpy(v->dir, own, sift_dir_bytes(own));
-	pfree(own);
+	sift_dir_free(own);
 	return v;
 }
 

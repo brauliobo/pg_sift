@@ -15,6 +15,7 @@ sift_fsm_list_page_ok(Page page, uint16 size_class)
 	const SiftFsmPageData *p = FSMP(page);
 
 	return p->magic == SIFT_FSM_MAGIC && p->size_class == size_class && sift_page_sum_ok(page) && p->nentries <= SIFT_FSM_PAGE_CAP &&
+		SiftPageGetUsed(page) == offsetof(SiftFsmPageData, ext) + p->nentries * sizeof(SiftFsmExtent) &&
 		(p->nentries > 0 || size_class == SIFT_FSM_CLASS_QUEUE);
 }
 

@@ -150,7 +150,7 @@ col_hf_block_gone(SiftColSource *src, BlockNumber blk, uint64 *gone)
 		memcpy(gone, b->gone, sizeof(b->gone));
 		return b->ok;
 	}
-	ok = sift_tomb_deleted_offsets(src->hflog, src->snap, blk, 4096, gone, &src->hfmemo);
+	ok = sift_tomb_deleted_offsets(src->index, src->hflog, src->snap, blk, 4096, gone, &src->hfmemo);
 	if (b != NULL)
 	{
 		b->have |= HF_GONE;

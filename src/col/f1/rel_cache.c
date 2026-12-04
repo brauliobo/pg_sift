@@ -394,8 +394,8 @@ static void
 leaf_dirs_free(SiftDirSnapshot *own, SiftDirSnapshot *scope)
 {
 	if (own != NULL)
-		pfree(own);
-	pfree(scope);
+		sift_dir_free(own);
+	sift_dir_free(scope);
 }
 
 /* the entry of an index, built in a context of the statement: the cache holds it once it is complete */
@@ -526,7 +526,7 @@ sift_col_pre_stats(Relation index, bool scope)
 		SiftDirSnapshot *dir = sift_col_dir_read(index, scope);
 
 		fold(index, dir, &(Fold) {.kind = LSHM_PRE, .scope = scope, .pre = &pre}, true, NULL);
-		pfree(dir);
+		sift_dir_free(dir);
 		e = leaf_cache_entry(index, NULL);	/* the fold read the directory and the segments: the entry may be gone */
 		e->cls[scope].pre = MemoryContextAlloc(e->cx, sizeof(pre));
 		*e->cls[scope].pre = pre;
@@ -602,7 +602,7 @@ index_meta_read(Relation index, SiftColLeafMemo *memo)
 		memo->leaves = e->cls[0].st;
 		memo->scope_leaves = e->cls[1].st;
 	}
-	pfree(snap);
+	sift_dir_free(snap);
 	return m;
 }
 
@@ -688,7 +688,7 @@ sift_col_leaf_fold_check(Relation index, int *incremental, int *full)
 		pfree(st[k]);
 		pfree(pre[k]);
 	}
-	pfree(dir);
+	sift_dir_free(dir);
 	return same;
 }
 #endif							/* SIFT_TESTING */

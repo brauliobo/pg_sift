@@ -125,7 +125,7 @@ sift_scope_paid_flush(Relation index)
 		return;
 	dir = sift_dir_read(index);
 	f.half = sift_scope_refresh_half(index, dir);
-	pfree(dir);
+	sift_dir_free(dir);
 	sift_meta_update(index, add_pending, &f);
 	for (int i = 0; i < npending; i++)
 		if (pending[i].index != f.index)

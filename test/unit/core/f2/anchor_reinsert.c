@@ -1,6 +1,6 @@
 /*
  * test/unit/core/f2/anchor_reinsert.c - the anchors of the part lists a backend read (core/f2/manifest/anchor.c over core/cache_lru.c): a second put of the anchor of an entry the
- * cache holds replaces it in place and makes it the newest, so the list of the cache never links an entry to itself and an eviction of every entry ends (P0-7).
+ * cache holds replaces it in place and makes it the newest, so the list of the cache never links an entry to itself, an eviction of every entry ends (P0-7) and the last removal destroys the table.
  */
 #define SIFT_S49_STANDALONE 1
 
@@ -21,6 +21,7 @@
 
 static AnchorMemo ents[NENT];
 static bool ent_used[NENT];
+static int	destroyed;
 
 HTAB *
 hash_create(const char *tabname, long nelem, const HASHCTL *info, int flags)
@@ -50,6 +51,13 @@ hash_search(HTAB *hashp, const void *keyPtr, HASHACTION action, bool *foundPtr)
 	memcpy(&ents[free_at].key, keyPtr, sizeof(AnchorKey));
 	*foundPtr = false;
 	return &ents[free_at];
+}
+
+void
+sift_cache_destroy_hash(HTAB *hash)
+{
+	SIFT_CHECKF(hash == (HTAB *) ents, "the table of the cache is destroyed");
+	destroyed++;
 }
 
 void
@@ -129,6 +137,7 @@ main(void)
 	SIFT_CHECKF(lru_length() == 2, "two entries after a put of one again (%d)", lru_length());
 	SIFT_CHECK(sift_mf_anchor_get(&loc, &e1, &got) && ((uint8 *) &got)[0] == 3);
 	SIFT_CHECK(sift_mf_anchor_evict());
+	SIFT_CHECKF(destroyed == 0 && anchors.htab != NULL, "a table that holds an entry stays");
 	SIFT_CHECKF(!sift_mf_anchor_get(&loc, &e2, &got), "the entry put again is the newest: the other one goes first");
 	SIFT_CHECK(sift_mf_anchor_get(&loc, &e1, &got));
 	sift_mf_anchor_put(&loc, &e1, anchor_of(4));
@@ -138,5 +147,10 @@ main(void)
 		evicted++;
 	SIFT_CHECKF(evicted == 1 && lru_length() == 0, "every entry evicted once (%d)", evicted);
 	SIFT_CHECK(sift_cache_lru_oldest(&anchors) == UINT64_MAX);
+	SIFT_CHECKF(destroyed == 1 && anchors.htab == NULL, "the last removal gives the table back to the budget (%d)", destroyed);
+	sift_mf_anchor_put(&loc, &e2, anchor_of(6));
+	SIFT_CHECK(sift_mf_anchor_get(&loc, &e2, &got) && ((uint8 *) &got)[0] == 6);
+	sift_manifest_anchor_forget();
+	SIFT_CHECKF(destroyed == 2 && anchors.htab == NULL, "a cache made again is given back again (%d)", destroyed);
 	return sift_check_summary();
 }

@@ -606,7 +606,7 @@ gallop(const SiftTomb *a, uint32 na, uint32 from, uint64 key)
 
 /* Sets the bit of the offset of each row of block that has a HOT update entry (a root or a member of a chain); *pos, when given, is where the walk over ascending pages stands in a */
 static void
-hot_offsets(const SiftTomb *a, uint32 na, uint32 *pos, uint64 lo, uint64 hi, uint64 *mask)
+hot_offsets(Relation rel, const SiftTomb *a, uint32 na, uint32 *pos, uint64 lo, uint64 hi, uint64 *mask)
 {
 	uint32		i,
 				n;
@@ -619,7 +619,7 @@ hot_offsets(const SiftTomb *a, uint32 na, uint32 *pos, uint64 lo, uint64 hi, uin
 		i = tomb_find_run(a, na, lo, &n) - a;
 	for (; i < na && a[i].key <= hi; i++)
 		if (a[i].kind == SIFT_TOMB_UPDATE && (a[i].flags & SIFT_TOMB_HOT))
-			tomb_mask_offset(mask, a[i].key);
+			tomb_mask_offset(rel, mask, a[i].key);
 }
 
 #ifdef SIFT_TESTING
@@ -627,7 +627,7 @@ uint64		sift_tomb_hot_probes = 0;
 #endif
 
 void
-sift_tomb_hot_offsets(const SiftTombLog *t, BlockNumber block, uint32 *pos, uint64 *mask)
+sift_tomb_hot_offsets(Relation rel, const SiftTombLog *t, BlockNumber block, uint32 *pos, uint64 *mask)
 {
 	uint64		lo = (uint64) block << 16;
 
@@ -637,9 +637,9 @@ sift_tomb_hot_offsets(const SiftTombLog *t, BlockNumber block, uint32 *pos, uint
 	uint32		ns;
 	const SiftTomb *s = spilled_range(t, lo, lo | 0xFFFF, &ns);
 
-	hot_offsets(s, ns, NULL, lo, lo | 0xFFFF, mask);
-	hot_offsets(t->ents, t->nents, pos, lo, lo | 0xFFFF, mask);
-	hot_offsets(t->recent, t->nrecent, pos ? pos + 1 : NULL, lo, lo | 0xFFFF, mask);
+	hot_offsets(rel, s, ns, NULL, lo, lo | 0xFFFF, mask);
+	hot_offsets(rel, t->ents, t->nents, pos, lo, lo | 0xFFFF, mask);
+	hot_offsets(rel, t->recent, t->nrecent, pos ? pos + 1 : NULL, lo, lo | 0xFFFF, mask);
 }
 
 /* The entries of a with lo <= key <= lo | 0xFFFF: the first and how many (two bisections of the log) */
@@ -778,7 +778,7 @@ verdict_next(Snapshot snapshot, const SiftTomb *e, SiftTombMemo *memo, VerdictRu
 }
 
 static bool
-deleted_offsets(const SiftTomb *f, uint32 n, Snapshot snapshot, uint64 *mask, SiftTombMemo *memo, VerdictRun *run)
+deleted_offsets(Relation rel, const SiftTomb *f, uint32 n, Snapshot snapshot, uint64 *mask, SiftTombMemo *memo, VerdictRun *run)
 {
 	for (; n > 0; f++, n--)
 	{
@@ -790,7 +790,7 @@ deleted_offsets(const SiftTomb *f, uint32 n, Snapshot snapshot, uint64 *mask, Si
 		if (v == SIFT_TOMB_UNKNOWN)
 			return false;
 		if (v == SIFT_TOMB_DELETES)
-			tomb_mask_offset(mask, f->key);
+			tomb_mask_offset(rel, mask, f->key);
 	}
 	return true;
 }
@@ -880,7 +880,7 @@ sift_tomb_deleted_in(const SiftTombLog *t, Snapshot snapshot, BlockNumber first,
 }
 
 bool
-sift_tomb_deleted_offsets(const SiftTombLog *t, Snapshot snapshot, BlockNumber block, uint32 budget, uint64 *mask, SiftTombMemo *memo)
+sift_tomb_deleted_offsets(Relation rel, const SiftTombLog *t, Snapshot snapshot, BlockNumber block, uint32 budget, uint64 *mask, SiftTombMemo *memo)
 {
 	uint64		lo = (uint64) block << 16;
 	uint32		nm,
@@ -894,8 +894,8 @@ sift_tomb_deleted_offsets(const SiftTombLog *t, Snapshot snapshot, BlockNumber b
 
 	if (nm + nr + ns > budget)
 		return false;
-	return deleted_offsets(m, nm, snapshot, mask, memo, &run) && deleted_offsets(r, nr, snapshot, mask, memo, &run) &&
-		deleted_offsets(s, ns, snapshot, mask, memo, &run);
+	return deleted_offsets(rel, m, nm, snapshot, mask, memo, &run) && deleted_offsets(rel, r, nr, snapshot, mask, memo, &run) &&
+		deleted_offsets(rel, s, ns, snapshot, mask, memo, &run);
 }
 
 bool
