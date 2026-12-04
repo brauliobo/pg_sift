@@ -267,34 +267,6 @@ sift_f2_build_scopes_fused(const SiftF2Build *bs)
 	return bs->scopes_fused;
 }
 
-static void
-release_uncommitted_parts(Relation rel, uint64 part_id, const SiftPartDesc *descs, int nparts)
-{
-	for (int i = 0; i < nparts; i++)
-	{
-		MemoryContext volatile old = CurrentMemoryContext;
-
-		if (descs[i].header_blk == InvalidBlockNumber)
-			continue;
-		PG_TRY();
-		{
-			int			nb = 0;
-			SiftPart   *part = sift_part_open(rel, descs[i].header_blk, descs[i].part_gen, (uint32) part_id);
-			SiftExtent *blocks = sift_part_blocks(part, &nb);
-
-			if (nb > 0)
-				sift_fsm_release(rel, blocks, nb, InvalidFullTransactionId);
-			pfree(blocks);
-		}
-		PG_CATCH();
-		{
-			MemoryContextSwitchTo(old);
-			FlushErrorState();
-		}
-		PG_END_TRY();
-	}
-}
-
 void
 sift_f2_build_abort_ranged(SiftF2Build *bs)
 {
@@ -315,12 +287,12 @@ sift_f2_build_abort_ranged(SiftF2Build *bs)
 			{
 				const SiftPartDesc *descs = dsa_get_address(dsa, out->parts_dp);
 
-				release_uncommitted_parts(bs->index, bs->splits[r].id, descs, out->nparts);
+				sift_part_stream_release_parts(bs->index, bs->splits[r].id, descs, out->nparts);
 				dsa_free(dsa, out->parts_dp);
 				out->parts_dp = InvalidDsaPointer;
 			}
 			else if (out->nparts >= 1)
-				release_uncommitted_parts(bs->index, bs->splits[r].id, &out->desc, 1);
+				sift_part_stream_release_parts(bs->index, bs->splits[r].id, &out->desc, 1);
 			if (out->dels_dp != InvalidDsaPointer && dsa != NULL)
 			{
 				dsa_free(dsa, out->dels_dp);
@@ -335,12 +307,12 @@ sift_f2_build_abort_ranged(SiftF2Build *bs)
 
 			if (np > 1 && bs->ranged_multi[r] != NULL)
 			{
-				release_uncommitted_parts(bs->index, bs->splits[r].id, bs->ranged_multi[r], np);
+				sift_part_stream_release_parts(bs->index, bs->splits[r].id, bs->ranged_multi[r], np);
 				pfree(bs->ranged_multi[r]);
 				bs->ranged_multi[r] = NULL;
 			}
 			else if (np >= 1)
-				release_uncommitted_parts(bs->index, bs->splits[r].id, &bs->ranged_parts[r], 1);
+				sift_part_stream_release_parts(bs->index, bs->splits[r].id, &bs->ranged_parts[r], 1);
 			bs->ranged_has_part[r] = false;
 			bs->ranged_nparts[r] = 0;
 		}

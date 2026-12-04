@@ -7,6 +7,7 @@
  * is flagged. A heap that has such a document keeps the segments as they are (a read of them stays exact, and is priced as a read of the heap), and each VACUUM looks again.
  */
 #include "postgres.h"
+#include "core/sift.h"
 #include "access/tableam.h"
 #include "access/xact.h"
 #include "catalog/index.h"
@@ -108,7 +109,7 @@ maint_roots_verify(Relation index, Relation heap)
 	TimestampTz start = GetCurrentTimestamp();
 	MemoryContext cx = CurrentMemoryContext;
 	ResourceOwner owner = CurrentResourceOwner;
-	bool		found = true;
+	volatile bool found = true;
 
 	if (RecoveryInProgress())
 		return;
@@ -127,14 +128,14 @@ maint_roots_verify(Relation index, Relation heap)
 	else
 	{
 		BeginInternalSubTransaction(NULL);
-		PG_TRY();
+		SIFT_PG_TRY_QUIET();
 		{
 			found = string_root_in_heap(index, heap);
 			ReleaseCurrentSubTransaction();
 			MemoryContextSwitchTo(cx);
 			CurrentResourceOwner = owner;
 		}
-		PG_CATCH();
+		SIFT_PG_CATCH_QUIET();
 		{
 			ErrorData  *e;
 
@@ -144,10 +145,11 @@ maint_roots_verify(Relation index, Relation heap)
 			RollbackAndReleaseCurrentSubTransaction();
 			MemoryContextSwitchTo(cx);
 			CurrentResourceOwner = owner;
+			found = true;
 			ereport(LOG, (errmsg("sift_col index \"%s\": the string roots of its documents could not be looked for: %s", RelationGetRelationName(index), e->message)));
 			FreeErrorData(e);
 		}
-		PG_END_TRY();
+		SIFT_PG_END_TRY_QUIET();
 	}
 	if (found)
 		return;

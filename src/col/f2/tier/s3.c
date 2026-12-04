@@ -8,6 +8,7 @@
 #include <time.h>
 
 #include "miscadmin.h"
+#include "core/sift.h"
 
 #include "col/f2/tier/int.h"
 #include "core/limits.h"
@@ -512,20 +513,17 @@ multipart_abort(S3Be *b, const char *key, const char *query)
 static void
 multipart_abort_unwinding(S3Be *b, const char *key, const char *query)
 {
-	MemoryContext cx = CurrentMemoryContext;
-
-	PG_TRY();
+	SIFT_PG_TRY_QUIET();
 	{
 		HOLD_INTERRUPTS();
 		multipart_abort(b, key, query);
 		RESUME_INTERRUPTS();
 	}
-	PG_CATCH();
+	SIFT_PG_CATCH_QUIET();
 	{
-		MemoryContextSwitchTo(cx);
 		FlushErrorState();
 	}
-	PG_END_TRY();
+	SIFT_PG_END_TRY_QUIET();
 }
 
 static SiftTierStatus

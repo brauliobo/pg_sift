@@ -3,6 +3,7 @@
  * A call that allocates for its caller and does not free (a leak in a long-lived context) shows as bytes that grow with n; a clean one holds the same bytes whatever n is.
  */
 #include "postgres.h"
+#include "core/sift.h"
 #ifdef SIFT_TESTING
 #include "access/genam.h"
 #include "fmgr.h"
@@ -102,16 +103,16 @@ sift_test_unit_room_failure(PG_FUNCTION_ARGS)
 	const uint32 len = 100000;
 	bool		whole;
 
-	PG_TRY();
+	SIFT_PG_TRY_QUIET();
 	{
 		sift_cseg_unit_room(&fseg, &fpv, UINT32_C(1) << 31);
 	}
-	PG_CATCH();
+	SIFT_PG_CATCH_QUIET();
 	{
 		MemoryContextSwitchTo(outer);
 		FlushErrorState();
 	}
-	PG_END_TRY();
+	SIFT_PG_END_TRY_QUIET();
 	MemoryContextDelete(failed);
 	sift_cseg_unit_room(&nseg, &npv, len);
 	memset(npv.unitbuf, 0x5a, npv.unitcap);

@@ -19,7 +19,7 @@ defaultsizes	col/f1/order/streams.c	1
 defaultsizes	col/f1/rollup.c	2
 defaultsizes	col/f1/rowkey.c	1
 defaultsizes	col/f1/scan/gfree.c	2
-defaultsizes	col/f1/scan/gmem.c	2
+defaultsizes	col/f1/scan/gmem.c	1
 defaultsizes	col/f1/scan/gorder.c	2
 defaultsizes	col/f1/scope/fill.c	1
 defaultsizes	col/f1/scope/floor.c	1

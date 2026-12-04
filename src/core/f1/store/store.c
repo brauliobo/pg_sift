@@ -686,7 +686,6 @@ dir_edit_open(Relation index, Page dp, const SiftDirChange *chg, DirEdit *e)
 	memcpy(e->old, old, e->nold * sizeof(SiftSegEntry));
 	if (e->chained)
 		sift_dirpart_open(&e->parts, &e->chain, e->old);
-	sift_dirpart_enter(&e->parts);
 }
 
 static void
@@ -828,7 +827,7 @@ store_update(Relation index, const SiftDirChange *chg, bool publish, SiftWriteTa
 		dir_edit_open(index, dp, chg, &edit);
 		if (chg->fn)
 		{
-			chg->fn(META(mp), edit.dir, xp, chg->arg);
+			sift_dirpart_mutate(&edit.parts, chg, META(mp), edit.dir, xp);
 			SIFT_INVARIANT(edit.dir->nsegs <= edit.cap, "sift: a directory mutator added %d entries, its bound (SiftDirChange.nadd) is %d", edit.dir->nsegs - edit.nold, chg->nadd);
 		}
 		dir_edit_close(index, &state, metabuf, mp, dp, &before, chg, &edit, safexid, &plan);

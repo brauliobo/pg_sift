@@ -6,6 +6,7 @@
 #include "col/f1/point.h"
 #include "col/f1/wbuf.h"
 #include "core/cachebudget.h"
+#include "core/memtrack.h"
 #include "core/cmp.h"
 #include "common/hashfn.h"
 #include "core/hash.h"
@@ -148,6 +149,12 @@ static MemoryContext gkept_cxt;
 
 static GOrdKept *gkept[GKEPT_N];
 
+typedef struct GOrdPart GOrdPart;
+
+static GOrdPart *gpart;
+static uint64 gpart_used(void);
+static void gpart_free(void);
+
 static void
 gkept_drop(GOrdKept *k)
 {
@@ -176,17 +183,21 @@ gkept_oldest(void)
 {
 	GOrdKept   *victim = gkept_victim();
 
-	return victim ? victim->used : UINT64_MAX;
+	return Min(victim ? victim->used : UINT64_MAX, gpart_used());
 }
 
+/* the least recently used of the unpinned orders and of the rows in groups */
 static bool
 gkept_evict_one(void)
 {
 	GOrdKept   *victim = gkept_victim();
 
-	if (victim == NULL)
+	if (gpart != NULL && (victim == NULL || gpart_used() < victim->used))
+		gpart_free();
+	else if (victim != NULL)
+		gkept_drop(victim);
+	else
 		return false;
-	gkept_drop(victim);
 	return true;
 }
 
@@ -267,7 +278,7 @@ gkept_find(const SiftColSource *src, int leaf, int gleaf, int64 gval, uint32 col
  * the rows are no more than twice those it was cut for. The old arrays stay as they were until the new are complete (an error leaves the order as it was). False: made again.
  */
 static bool
-gkept_extend(SiftColSource *src, GOrdKept *k)
+gkept_extend_in(SiftColSource *src, GOrdKept *k, MemoryContext ncx)
 {
 	ColGOrdMem *g = k->g;
 	uint32	   *cov = palloc0(src->nmem * sizeof(uint32));
@@ -325,11 +336,11 @@ gkept_extend(SiftColSource *src, GOrdKept *k)
 		add[d]++;
 	}
 	newn = g->n + nv + nn;
-	nbstart = MemoryContextAllocZero(k->cx, ((Size) g->nb + 2) * sizeof(uint32));
-	nbdone = MemoryContextAllocZero(k->cx, ((Size) g->nb + 1) * sizeof(bool));
-	nraw = MemoryContextAlloc(k->cx, ((Size) g->nvals + nv + 1) * sizeof(GOrdPair));
-	nkey = MemoryContextAllocZero(k->cx, ((Size) newn + 1) * sizeof(int64));
-	ntid = MemoryContextAllocZero(k->cx, ((Size) newn + 1) * sizeof(uint64));
+	nbstart = MemoryContextAllocZero(ncx, ((Size) g->nb + 2) * sizeof(uint32));
+	nbdone = MemoryContextAllocZero(ncx, ((Size) g->nb + 1) * sizeof(bool));
+	nraw = MemoryContextAlloc(ncx, ((Size) g->nvals + nv + 1) * sizeof(GOrdPair));
+	nkey = MemoryContextAllocZero(ncx, ((Size) newn + 1) * sizeof(int64));
+	ntid = MemoryContextAllocZero(ncx, ((Size) newn + 1) * sizeof(uint64));
 	pos = palloc(((Size) g->nb + 1) * sizeof(uint32));
 	for (uint32 b = 0; b < g->nb; b++)
 	{
@@ -361,9 +372,9 @@ gkept_extend(SiftColSource *src, GOrdKept *k)
 		elog(ERROR, "kept order of the write buffer: injected failure before the order takes its new arrays");	/* check-errors: allow */
 #endif
 	/* what can fail is done: the entry changes */
-	ncb = MemoryContextAlloc(k->cx, src->nmem * sizeof(SiftColBatch *));
-	ncn = MemoryContextAlloc(k->cx, src->nmem * sizeof(uint32));
-	ntok = MemoryContextAlloc(k->cx, src->nwtok * sizeof(SiftCWbufToken));
+	ncb = MemoryContextAlloc(ncx, src->nmem * sizeof(SiftColBatch *));
+	ncn = MemoryContextAlloc(ncx, src->nmem * sizeof(uint32));
+	ntok = MemoryContextAlloc(ncx, src->nwtok * sizeof(SiftCWbufToken));
 	for (int i = 0; i < src->nmem; i++)
 	{
 		ncb[i] = src->mem[i].b;
@@ -389,14 +400,25 @@ gkept_extend(SiftColSource *src, GOrdKept *k)
 	k->cn = ncn;
 	k->ncov = src->nmem;
 	k->tok = ntok;
+	sift_cache_adopt_in(ncx, k->cx);
 	GKEPT_STAT(1);
-	pfree(pv);
-	pfree(pn);
-	pfree(add);
-	pfree(pos);
-	pfree(nulls);
-	pfree(cov);
 	return true;
+}
+
+/* The arrays and the scratch of an extension live in contexts of the statement until it completes: an error or a refusal leaves nothing in the entry */
+static bool
+gkept_extend(SiftColSource *src, GOrdKept *k)
+{
+	MemoryContext ncx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache write buffer order extension");
+	MemoryContext tmp = sift_mem_allocset_create(CurrentMemoryContext, "sift write buffer order extension scratch");
+	MemoryContext old = MemoryContextSwitchTo(tmp);
+	bool		ok = gkept_extend_in(src, k, ncx);
+
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(tmp);
+	if (ncx->parent != k->cx)
+		sift_cache_delete_context(ncx);
+	return ok;
 }
 
 /* The kept order for the sets of the scan, extended when they gained rows; NULL: none (a kept order the sets left is dropped) */
@@ -413,11 +435,7 @@ gkept_current(SiftColSource *src, int leaf, int gleaf, int64 gval, uint32 collid
 	if (k == NULL || same)
 		return k;
 	if (k->refs == 0 && gkept_extend(src, k))
-	{
-		if (MemoryContextMemAllocated(k->cx, true) > GKEPT_BYTES)
-			gkept_drop(k);
 		return k;
-	}
 	gkept_drop(k);
 	return NULL;
 }
@@ -533,9 +551,10 @@ gkept_store_free(SiftColSource *src, MemoryContext cx, ColGOrdMem *g, int leaf, 
  */
 #define GPART_AFTER		3
 
-typedef struct GOrdPart
+struct GOrdPart
 {
 	MemoryContext cx;
+	uint64		used;
 	Oid			db;
 	RelFileNumber rel;
 	int			ntok;
@@ -549,9 +568,23 @@ typedef struct GOrdPart
 	uint32	   *ns;
 	GOrdPair   *pv;
 	GOrdPair   *pn;
-} GOrdPart;
+};
 
-static GOrdPart *gpart;
+static uint64
+gpart_used(void)
+{
+	return gpart != NULL ? gpart->used : UINT64_MAX;
+}
+
+static void
+gpart_free(void)
+{
+	GOrdPart   *p = gpart;
+
+	gpart = NULL;
+	if (p != NULL)
+		sift_cache_delete_context(p->cx);
+}
 
 /* The orders of single groups this backend made by reading every row of the write buffers of one index in one state of their sets: the probes of a LATERAL rescan the index each */
 typedef struct GDirect
@@ -608,7 +641,7 @@ static GOrdPart *
 gpart_build(SiftColSource *src, int leaf, int gleaf)
 {
 	uint64		n = gord_mem_rows(src);
-	MemoryContext cx = AllocSetContextCreate(gkept_cxt, "sift cache write buffer groups", ALLOCSET_DEFAULT_SIZES);
+	MemoryContext cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache write buffer groups");
 	GOrdPart   *p = MemoryContextAllocZero(cx, sizeof(GOrdPart));
 	uint32	   *row = MemoryContextAlloc(cx, (n + 1) * sizeof(uint32));
 	uint32	   *cv,
@@ -703,9 +736,10 @@ gpart_build(SiftColSource *src, int leaf, int gleaf)
 	p->ntok = src->nwtok;
 	p->tok = MemoryContextAlloc(cx, src->nwtok * sizeof(SiftCWbufToken));
 	memcpy(p->tok, src->wtok, src->nwtok * sizeof(SiftCWbufToken));
+	sift_cache_adopt_in(cx, gkept_context());
 	return p;
 refused:
-	MemoryContextDelete(cx);
+	sift_cache_delete_context(cx);
 	return NULL;
 }
 
@@ -719,16 +753,15 @@ gpart_get(SiftColSource *src, int leaf, int gleaf)
 		return NULL;
 	if (p != NULL && p->db == src->index->rd_locator.dbOid && p->rel == src->index->rd_locator.relNumber && p->leaf == leaf && p->gleaf == gleaf && p->ntok == src->nwtok &&
 		memcmp(p->tok, src->wtok, src->nwtok * sizeof(SiftCWbufToken)) == 0)
+	{
+		p->used = sift_cache_tick();
 		return p;
+	}
 	if (!gdirect_same(src, leaf, gleaf) || gdirect.n < GPART_AFTER || gord_mem_rows(src) > GKEPT_BYTES / 64)
 		return NULL;
-	gkept_context();
-	if (gpart != NULL)
-	{
-		MemoryContextDelete(gpart->cx);
-		gpart = NULL;
-	}
-	gpart = gpart_build(src, leaf, gleaf);
+	gpart_free();
+	if ((gpart = gpart_build(src, leaf, gleaf)) != NULL)
+		gpart->used = sift_cache_tick();
 	return gpart;
 }
 
@@ -778,7 +811,10 @@ gord_mem(SiftColSource *src, int leaf, uint64 rows, int gleaf, int64 gval, int v
 		return true;
 	if ((k = gkept_current(src, leaf, gleaf, gval, collid)) != NULL)
 	{
+		/* an order extended past the bound leaves the cache once the scan holds it: the scan's release frees it */
 		src->gmem[v] = gkept_use(src, k);
+		if (MemoryContextMemAllocated(k->cx, true) > GKEPT_BYTES)
+			gkept_drop(k);
 		return true;
 	}
 	if (g != NULL && g->own != NULL)

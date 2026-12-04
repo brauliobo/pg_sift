@@ -162,7 +162,7 @@ flush_if_wanted(Relation rel, uint64 part_id, const uint8 *key_lo, SiftL0ShardSh
 		sift_l0_slab_request_flush_ex(rel, part_id, true);
 	else if (want == SIFT_L0_FLUSH_NOW && dir != NO_BLOCK && pg_atomic_compare_exchange_u32(&shm->flush_wanted, &want, SIFT_L0_FLUSH_RUNNING))
 	{
-		bool		flushed = false;
+		volatile bool flushed = false;
 
 		PG_TRY();
 		{

@@ -242,6 +242,24 @@ extern const SiftCatalog *sift_catalog(void);
 /* The cache of the catalog is valid and says the database has no access method of the library; no catalog read, so a transaction that failed may ask */
 extern bool sift_catalog_absent(void);
 
+/*
+ * A PG_TRY whose PG_CATCH swallows the error and goes on: errfinish() zeroed InterruptHoldoffCount and left the memory context where the error was raised, and the catch gives back
+ * both as they were at the try, so the caller's RESUME_INTERRUPTS() and allocations find their own. The catch block still flushes (or copies) the error itself:
+ *   SIFT_PG_TRY_QUIET(); { ... } SIFT_PG_CATCH_QUIET(); { FlushErrorState(); ... } SIFT_PG_END_TRY_QUIET();
+ */
+#define SIFT_PG_TRY_QUIET() \
+	do { \
+		volatile uint32 sift_quiet_holdoff = InterruptHoldoffCount; \
+		MemoryContext volatile sift_quiet_cx = CurrentMemoryContext; \
+		PG_TRY()
+#define SIFT_PG_CATCH_QUIET() \
+		PG_CATCH(); \
+		InterruptHoldoffCount = sift_quiet_holdoff; \
+		MemoryContextSwitchTo(sift_quiet_cx)
+#define SIFT_PG_END_TRY_QUIET() \
+		PG_END_TRY(); \
+	} while (0)
+
 extern void _PG_init(void);
 extern void sift_relopt_alias_notice(const char *old, const char *new);
 extern void sift_relopt_removed_notice(const char *name);

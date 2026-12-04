@@ -475,14 +475,15 @@ refresh(SiftQSet *q)
 		SpinLockRelease(&q->lock);
 		if (was_inline)
 		{
-			mine.gen = gen;
-			mine.n = n;
+			/* the mirror names the generation only once it holds it: a failure to grow leaves it stale, read again on the next call */
 			if (n > 0)
 			{
 				mirror_ensure(n);
 				memcpy(mine.rel, tmp, (Size) n * sizeof(RelFileLocator));
 				hash_rebuild(mine.rel, n, mine.at, mine.hcap);
 			}
+			mine.gen = gen;
+			mine.n = n;
 			return;
 		}
 	}
@@ -511,9 +512,9 @@ refresh(SiftQSet *q)
 			else
 				memcpy(mine.rel, dsa_get_address(a, q->rel_dp), (Size) n * sizeof(RelFileLocator));
 			LWLockRelease(&q->dsa_lock);
+			hash_rebuild(mine.rel, n, mine.at, mine.hcap);
 			mine.gen = gen;
 			mine.n = n;
-			hash_rebuild(mine.rel, n, mine.at, mine.hcap);
 			return;
 		}
 		need = n;

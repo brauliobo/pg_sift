@@ -77,6 +77,7 @@ TESTING_REGRESS += col/dv/oracle
 TESTING_REGRESS += col/dv/reads_paid
 TESTING_REGRESS += col/dv/switch
 TESTING_REGRESS += col/extent_map
+TESTING_REGRESS += col/f1/gmem_extend_evict
 TESTING_REGRESS += col/f1/par_morsel_reuse
 TESTING_REGRESS += col/f1/star_part_preserved
 TESTING_REGRESS += col/fold_due_count

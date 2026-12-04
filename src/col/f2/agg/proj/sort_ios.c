@@ -76,3 +76,11 @@ sift_agg_sort_ios_trusted(const SiftVisF2Guard *guard, Snapshot snap)
 {
 	return guard != NULL && !guard->remapped && IsMVCCSnapshot(snap);
 }
+
+bool
+sift_agg_proj_sort_ios_trusted(const SiftAggSortScan *scan, Snapshot snap)
+{
+	SiftVisF2Guard *guard = sift_agg_proj_sort_guard(scan);
+
+	return sift_agg_sort_ios_trusted(guard, snap) && sift_vis_f2_current(guard);
+}

@@ -390,6 +390,14 @@ sift_agg_proj_sort_next(SiftAggSortScan *s, uint64 *tid, const SiftCell **row)
 	return sift_proj_merge_next(s->merge, tid, row);
 }
 
+SiftVisF2Guard *
+sift_agg_proj_sort_guard(const SiftAggSortScan *s)
+{
+	PartStream *p = sift_proj_merge_source(s->merge);
+
+	return p >= s->streams && p < s->streams + s->nstreams ? &p->dead->guard : NULL;
+}
+
 const char *
 sift_agg_proj_sort_name(const SiftAggSortScan *s)
 {

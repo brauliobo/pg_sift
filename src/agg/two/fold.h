@@ -14,8 +14,8 @@
 
 typedef struct TwoFold TwoFold;
 
-/* the fold of the spec's inputs into groups that leave as tuples of desc, in memory under cx */
-extern TwoFold *sift_two_fold_new(const SiftAggSpec *spec, List *inputs, EState *estate, MemoryContext cx, TupleDesc desc);
+/* the fold of the spec's inputs into groups that leave as tuples of desc, in memory under cx; econtext (the caller's, made once for the node) evaluates the inputs */
+extern TwoFold *sift_two_fold_new(const SiftAggSpec *spec, List *inputs, ExprContext *econtext, MemoryContext cx, TupleDesc desc);
 /* one cell, the tuple of an arm, and the row of the spine it was joined to (NULL: no spine) */
 extern void sift_two_fold_cell(TwoFold *f, TupleTableSlot *cell, TupleTableSlot *spine);
 /* the last cells folded: the groups, done */

@@ -53,7 +53,7 @@ errctx_callback(void *arg)
 {
 	SiftErrCtx *ctx = arg;
 	const char *what = ctx->what;
-	char	   *name = ctx->name != NULL ? ctx->name : errctx_describe(ctx->relid, &what);
+	char	   *name = ctx->name[0] != '\0' ? ctx->name : errctx_describe(ctx->relid, &what);
 
 	if (ctx->segmented)
 		errcontext("sift %s \"%s\", segment %llu", what, name, (unsigned long long) ctx->segment);
@@ -78,7 +78,7 @@ sift_errctx_push(SiftErrCtx *ctx, Oid relid)
 	ctx->relid = relid;
 	ctx->segmented = false;
 	ctx->owner = NULL;
-	ctx->name = NULL;
+	ctx->name[0] = '\0';
 	error_context_stack = &ctx->cb;
 }
 
@@ -114,9 +114,13 @@ sift_errctx_freeze(const void *owner)
 	{
 		SiftErrCtx *ctx = cb->arg;
 
-		if ((cb->callback != errctx_callback && cb->callback != errctx_diagnostic_callback) || ctx->name != NULL)
+		char	   *name;
+
+		if ((cb->callback != errctx_callback && cb->callback != errctx_diagnostic_callback) || ctx->name[0] != '\0')
 			continue;
-		ctx->name = errctx_describe(ctx->relid, &ctx->what);
+		name = errctx_describe(ctx->relid, &ctx->what);
+		strlcpy(ctx->name, name, sizeof(ctx->name));
+		pfree(name);
 		ctx->owner = owner;
 	}
 }
@@ -128,7 +132,7 @@ sift_errctx_frozen_name(Oid relid)
 	{
 		SiftErrCtx *ctx = cb->arg;
 
-		if ((cb->callback == errctx_callback || cb->callback == errctx_diagnostic_callback) && ctx->name != NULL && ctx->relid == relid)
+		if ((cb->callback == errctx_callback || cb->callback == errctx_diagnostic_callback) && ctx->name[0] != '\0' && ctx->relid == relid)
 			return ctx->name;
 	}
 	return NULL;
@@ -143,8 +147,7 @@ sift_errctx_thaw(const void *owner)
 
 		if ((cb->callback != errctx_callback && cb->callback != errctx_diagnostic_callback) || ctx->owner != owner)
 			continue;
-		pfree(ctx->name);
-		ctx->name = NULL;
+		ctx->name[0] = '\0';
 		ctx->owner = NULL;
 	}
 }

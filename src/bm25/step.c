@@ -14,6 +14,7 @@
 #include "executor/executor.h"
 #include "mb/pg_wchar.h"
 #include "miscadmin.h"
+#include "core/sift.h"
 #include "port/pg_bswap.h"
 #include "storage/fd.h"
 #include "storage/lmgr.h"
@@ -188,20 +189,20 @@ run_step(Relation index, bool propagate, StepFn fn, const void *arg)
 	sift_recycle(index);
 	wt = sift_wt_begin(index, SIFT_WRITE_SHARED);
 	BeginInternalSubTransaction(NULL);
-	PG_TRY();
+	SIFT_PG_TRY_QUIET();
 	{
 		SIFT_TEST_GATE(sift_test_step_gate && MyBackendType == B_BG_WORKER, 17);
 		fn(index, wt, arg);
 		ReleaseCurrentSubTransaction();
 	}
-	PG_CATCH();
+	SIFT_PG_CATCH_QUIET();
 	{
 		MemoryContextSwitchTo(oldcx);
 		err = CopyErrorData();
 		FlushErrorState();
 		RollbackAndReleaseCurrentSubTransaction();
 	}
-	PG_END_TRY();
+	SIFT_PG_END_TRY_QUIET();
 	MemoryContextSwitchTo(oldcx);
 	CurrentResourceOwner = oldowner;
 	if (err == NULL)

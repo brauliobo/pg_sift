@@ -17,8 +17,8 @@ typedef struct SiftErrCtx
 	uint64		segment;
 	bool		segmented;
 	const void *owner;			/* who froze the line below (sift_errctx_freeze); NULL: nobody */
-	const char *what;			/* the frozen line: "index" or "table", and the name */
-	char	   *name;
+	const char *what;			/* the frozen line: "index" or "table", and the name ("schema.name", empty: not frozen), kept in the scope so that no context it outlives holds it */
+	char		name[2 * NAMEDATALEN + 2];
 } SiftErrCtx;
 
 /* Four stores: nothing is looked up until an error is reported. Pop before the relation can go away, in the order of the pushes */

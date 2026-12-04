@@ -4,6 +4,7 @@
  * to see the verification refuse it
  */
 #include "postgres.h"
+#include "core/sift.h"
 #ifdef SIFT_TESTING
 #include "col/am.h"
 #include "utils/array.h"
@@ -222,7 +223,7 @@ flip_refused(Relation index, const SiftSegEntry *entry, uint64 at, uint8 mask, v
 	sift_errctx_push_diagnostic(&errctx, RelationGetRelid(index));
 	BeginInternalSubTransaction(NULL);
 	MemoryContextSwitchTo(cx);
-	PG_TRY();
+	SIFT_PG_TRY_QUIET();
 	{
 		SiftColSegment *seg;
 
@@ -236,7 +237,7 @@ flip_refused(Relation index, const SiftSegEntry *entry, uint64 at, uint8 mask, v
 		ReleaseCurrentSubTransaction();
 		CurrentResourceOwner = owner;
 	}
-	PG_CATCH();
+	SIFT_PG_CATCH_QUIET();
 	{
 		sift_test_seg_flip_at = UINT64_MAX;
 		MemoryContextSwitchTo(old);
@@ -245,7 +246,7 @@ flip_refused(Relation index, const SiftSegEntry *entry, uint64 at, uint8 mask, v
 		CurrentResourceOwner = owner;
 		refused = true;
 	}
-	PG_END_TRY();
+	SIFT_PG_END_TRY_QUIET();
 	sift_errctx_pop(&errctx);
 	MemoryContextDelete(cx);
 	return refused;
