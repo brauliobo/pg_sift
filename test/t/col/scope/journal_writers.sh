@@ -4,11 +4,12 @@
 # A writer of the pairs that began after the journal of a concurrent scoped build was made records its own changes, and the validation pass records none of the pairs it adds. The wait of the build
 # for older snapshots does not wait for an idle READ COMMITTED transaction or a prepared one, so such a writer can commit after the stamp of the build, with an xid above the xmin of the stamp:
 # the read patches its pairs in from the records it made. This holds the build at its gates (sift.test_phase_gate + 4 before the journal window, + 6 before the validation snapshot, + 5 before
-# the stamp), leaves a writer open (committed, rolled back or prepared and committed) across each of them, and checks that every tenant reads as the join does, from the summary of the scope.
+# the stamp), leaves a writer open (committed, rolled back or prepared and committed) across each of them, and checks that every tenant reads as the join does, from the summary of the scope
+# once the maintenance step seals the tracking of the build (sift_f2_deletes_heard).
 # The index is of Format 2.0 on both runs: a Format 1 index has no scope read of its own.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 32
+plan 40
 node_init jw 34 "autovacuum = off
 max_prepared_transactions = 8"
 node_start jw || bail "start failed"
@@ -64,6 +65,7 @@ every_tenant() {
 }
 verified() { test "$(sql jw "SELECT count(*) FROM pg_index WHERE NOT indisvalid")" == 0 -a -z "$(sql jw "SELECT sift.col_verify('events_col', true)" 2>&1)"; }
 verify() {
+	check "$1: the maintenance step seals the build" test "$(sql jw "SELECT sift._test_f2_track_seal_step('events_col', true, NULL)")" == done
 	check "$1: the read is from the summary ($(verdict))" test "$(verdict)" == "Stored summary"
 	check "$1: every tenant reads as the join does" every_tenant
 	check "$1: no invalid index is left and the index verifies" verified

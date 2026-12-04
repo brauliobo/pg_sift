@@ -13,14 +13,6 @@
 #include "utils/numeric.h"
 #include "core/wide_datum.h"
 
-int
-sift_f8_cmp(double a, double b)
-{
-	if (isnan(a))
-		return isnan(b) ? 0 : 1;
-	return isnan(b) ? -1 : (a < b ? -1 : a > b);
-}
-
 static inline bool
 op_holds(SiftPredOp op, int c)
 {

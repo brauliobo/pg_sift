@@ -536,14 +536,17 @@ semi_joins(const PlannerInfo *root, Index pairs_relid)
 }
 
 /* the equality of ec is the one the scope keys its members by: of the default btree family of the member's type, and of a deterministic collation ('a' and 'A' differ) */
-static bool
-member_equality(const EquivalenceClass *ec, Oid type)
+bool
+sift_agg_scope_member_equality(const EquivalenceClass *ec, Oid type)
 {
 	return !ec->ec_broken && (!OidIsValid(ec->ec_collation) || get_collation_isdeterministic(ec->ec_collation)) &&
 		list_member_oid(ec->ec_opfamilies, lookup_type_cache(type, TYPECACHE_BTREE_OPFAMILY)->btree_opf);
 }
 
-/* s.member = f.fk and nothing else joins the two: the equivalence class of the two columns has no other member */
+/*
+ * s.member = f.fk by the member equality, and nothing else joins the two: the equivalence class of the two columns has no other member, but for a route, whose join runs as written (other
+ * relations of the lookup hold the member too)
+ */
 static bool
 joined_by_member(const ScopePlan *p, AttrNumber fk)
 {
@@ -553,7 +556,7 @@ joined_by_member(const ScopePlan *p, AttrNumber fk)
 		bool		has_fact = false;
 		Oid			pairs = InvalidOid;
 
-		if (ec->ec_has_const || ec->ec_has_volatile || list_length(members) != 2)
+		if (ec->ec_has_const || ec->ec_has_volatile || (!p->route && list_length(members) != 2))
 			continue;
 		foreach_node(EquivalenceMember, em, members)
 		{
@@ -565,8 +568,8 @@ joined_by_member(const ScopePlan *p, AttrNumber fk)
 			if (sift_agg_scope_pairs_attno(p, v) == p->leg.member)
 				pairs = v->vartype;
 		}
-		if (has_fact && OidIsValid(pairs))
-			return member_equality(ec, pairs);
+		if (has_fact && OidIsValid(pairs) && sift_agg_scope_member_equality(ec, pairs))
+			return true;
 	}
 	return false;
 }
@@ -819,7 +822,7 @@ sift_agg_scope_matches(ScopePlan *p, int ord)
 	if (!p->scope->key_codes(p->spec.key_type, p->spec.key_type))
 		return false;
 	fk = sift_agg_scope_fact_attno(p, p->layout.member_col);
-	if (p->route || joined_by_member(p, fk))
+	if (joined_by_member(p, fk))
 		return true;
 	if (p->why == NULL)
 		p->why = psprintf("the join is not by the declared member column %s and the declared column %s of the scanned table", get_attname(p->leg.rel, p->leg.member, false),

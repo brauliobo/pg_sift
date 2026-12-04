@@ -18,7 +18,6 @@
 #include "utils/relcache.h"
 #include "utils/snapmgr.h"
 #include "utils/syscache.h"
-#include "utils/typcache.h"
 
 #include "agg/jsonpath.h"
 #include "agg/plan/int.h"
@@ -43,22 +42,16 @@ sift_agg_att_not_null(Oid relid, int att)
 	return notnull;
 }
 
-SiftAggKey
-sift_agg_key_default(const Node *expr, Oid collid)
-{
-	return (SiftAggKey) {.expr = expr,.opno = lookup_type_cache(exprType(expr), TYPECACHE_EQ_OPR)->eq_opr,.collid = collid};
-}
-
 /*
  * is the index column (attno, or the expression expr of the key's range table entry when 0, of operator family opfamily and collation coll) the key, compared by an equality
  * that is the column's or finer (SiftAggKey)
  */
 static bool
-key_is(const SiftAggKey *key, AttrNumber attno, const Node *expr, Oid opfamily, Oid coll)
+key_is(const SiftAggKey *key, Index varno, AttrNumber attno, const Node *expr, Oid opfamily, Oid coll)
 {
 	const Node *e = strip_relabel((Node *) key->expr);
 
-	if (e == NULL || !(attno != 0 ? IsA(e, Var) && ((const Var *) e)->varattno == attno : !IsA(e, Var) && equal(e, strip_relabel((Node *) expr))))
+	if (e == NULL || !(attno != 0 ? IsA(e, Var) && ((const Var *) e)->varno == varno && ((const Var *) e)->varattno == attno : !IsA(e, Var) && equal(e, strip_relabel((Node *) expr))))
 		return false;
 	return OidIsValid(key->opno) && get_op_opfamily_strategy(key->opno, opfamily) == BTEqualStrategyNumber &&
 		(!OidIsValid(coll) || key->collid == coll || (OidIsValid(key->collid) && get_collation_isdeterministic(key->collid)));
@@ -79,7 +72,7 @@ index_holds_keys(Relation index, Index varno, int nkey, int nord, const SiftAggK
 		const Node *e = attno == 0 ? lfirst(expr) : NULL;
 		int			k = 0;
 
-		while (k < nkey + nord && !key_is(&keys[k], attno, e, index->rd_opfamily[n], index->rd_indcollation[n]))
+		while (k < nkey + nord && !key_is(&keys[k], varno, attno, e, index->rd_opfamily[n], index->rd_indcollation[n]))
 			k++;
 		if (k == nkey + nord || (k >= nkey && (attno == 0 || (!ix->indnullsnotdistinct && !sift_agg_att_not_null(ix->indrelid, attno)))))
 			return false;
@@ -164,7 +157,7 @@ static bool
 key_among(const SiftAggKey *keys, int n, const IndexOptInfo *ix, int k, const Node *expr)
 {
 	for (int i = 0; i < n; i++)
-		if (key_is(&keys[i], ix->indexkeys[k], expr, ix->opfamily[k], ix->indexcollations[k]))
+		if (key_is(&keys[i], ix->rel->relid, ix->indexkeys[k], expr, ix->opfamily[k], ix->indexcollations[k]))
 			return true;
 	return false;
 }

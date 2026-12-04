@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# tap: pooled
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 # The row locks of a sift_table past the 256 stripes of 64 entries of shared memory: writers on disjoint rows hold more entries than the stripes take, the entries of a full stripe go to chunks of
 # dynamic shared memory (sift._test_rowlock_stats), and no writer holds the relation to wait for another. Two writers in one transaction each hold 8,400 rows of two tables (16,800 entries, more than
@@ -130,6 +129,7 @@ window() {
 	waits=$(sql lo "SELECT lwlock_waits(30)")
 	wait "$bench" || bail "pgbench failed: $(tail -n 3 "$D/bench.out")"
 	tx=$(sed -n 's/^number of transactions actually processed: \([0-9]*\).*/\1/p' "$D/bench.out")
+	[[ ${tx:-0} -gt 0 ]] || bail "pgbench counted no transaction: $(tail -n 3 "$D/bench.out")"
 	wait_for "[[ \$(children) -le $kids ]]" 60 || bail "the backends of the writers did not exit"
 	awk -v t="$(($(reaped) - t0))" -v n="$tx" -v hz="$(getconf CLK_TCK)" -v w="$waits" 'BEGIN { printf "%.1f %s\n", t * 1e6 / hz / n, w }'
 }

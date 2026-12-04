@@ -234,8 +234,8 @@ memo_claim(const RelFileLocator *locator, uint64 part_gen)
 static void
 memo_put(const RelFileLocator *locator, uint64 part_gen, const MemoSlot *had, const MemoPair *add, uint32 nadd)
 {
-	const uint32 nhad = had != NULL ? had->n : 0,
-				n = nhad + nadd;
+	const uint32 nhad = had != NULL ? had->n : 0;
+	const uint64 n = (uint64) nhad + nadd;
 	MemoryContext cx;
 	MemoPair   *kept;
 	MemoSlot   *e;
@@ -256,7 +256,7 @@ memo_put(const RelFileLocator *locator, uint64 part_gen, const MemoSlot *had, co
 	memo_register();
 	sift_cache_adopt(cx);
 	e = memo_claim(locator, part_gen);
-	*e = (MemoSlot) {.in_use = true,.locator = *locator,.part_gen = part_gen,.n = n,.pair = kept,.cx = cx,.used = sift_cache_tick()};
+	*e = (MemoSlot) {.in_use = true,.locator = *locator,.part_gen = part_gen,.n = (uint32) n,.pair = kept,.cx = cx,.used = sift_cache_tick()};
 	if (!sift_cache_commit())
 		memo_drop(e);
 }

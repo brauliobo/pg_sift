@@ -86,6 +86,7 @@ sift_f2s_keys_mask(SiftF2ScopeParts *p, const SiftScopeSpan *span)
 	k = &p->keys_mask[p->keys_mask_next++ % lengthof(p->keys_mask)];
 	if (k->mask.want != NULL)
 		pfree(k->mask.want);
+	k->mask = (SiftScopeReadMask) {0};
 	k->span = *span;
 	old = MemoryContextSwitchTo(GetMemoryChunkContext(p));
 	sift_f2s_read_mask(p, p->meta, p->fkeys, p->nfkeys, p->changed, p->nchanged, span, &k->mask);

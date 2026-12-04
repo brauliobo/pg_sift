@@ -62,7 +62,7 @@ SELECT * FROM own_probe('committed');
 -----------+---+---------+----------------+-------
  committed | 1 | same    | Stored summary | f
  committed | 2 | same    | Stored summary | f
- committed | 3 | same    | Member scan    | f
+ committed | 3 | same    | no scope read  | f
  committed | 4 | same    | Stored summary | f
 (4 rows)
 

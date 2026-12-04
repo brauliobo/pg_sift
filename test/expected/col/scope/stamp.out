@@ -130,7 +130,7 @@ SELECT * FROM reads();
  n | same |     route      
 ---+------+----------------
  1 | t    | Stored summary
- 2 | t    | Member scan
+ 2 | t    | 
 (2 rows)
 
 INSERT INTO events SELECT 200000 + i, 1 + i % 160, timestamptz '2026-04-01', i % 10, 'z' FROM generate_series(1, 3000) i;

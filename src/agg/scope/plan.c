@@ -717,7 +717,7 @@ sift_agg_scope_route_key(const SiftScopeOps *scope, PlannerInfo *root, RelOptInf
 	for (int o = 0; o < p.scope->nscopes(p.irel) && !ok; o++)
 	{
 		reset_spec(&p, o);
-		ok = sift_agg_scope_matches(&p, o) && is_int(p.spec.key_type) && sift_agg_scope_fact_attno(&p, p.layout.member_col) == fact_att && p.leg.member == pairs_att && sift_agg_scope_key_filter(&p) &&
+		ok = sift_agg_scope_matches(&p, o) && is_int(p.spec.key_type) && sift_agg_scope_fact_attno(&p, p.layout.member_col) == fact_att && sift_agg_scope_pairs_col(&p, pairs_att) == p.leg.member && sift_agg_scope_key_filter(&p) &&
 			p.spec.key_given && int_keys(p.key_expr);
 		if (ok)
 		{

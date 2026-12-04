@@ -108,36 +108,36 @@ BEGIN
 	RETURN nullif(rtrim(r, '; '), '');
 END $$;
 SELECT name, label(q) AS plan, same(q) AS same_rows FROM forms ORDER BY name COLLATE "C";
-                   name                    |    plan     | same_rows 
--------------------------------------------+-------------+-----------
- EXISTS                                    | scope read  | t
- IN, ANY of an array                       | scope read  | t
- IN, a case other than the stored          | scope read  | t
- IN, a key only the pairs added later have | scope read  | t
- IN, a key the store has not               | scope read  | t
- IN, a list                                | scope read  | t
- IN, a long key                            | scope read  | t
- IN, a space and an accent                 | scope read  | t
- IN, nested IN                             | normal plan | t
- IN, nested IN, no keys                    | normal plan | t
- IN, no key the store has                  | scope read  | t
- IN, one key                               | scope read  | t
- IN, the empty key                         | scope read  | t
- group by the key and a column             | scope read  | t
- group by the key, a list                  | scope read  | t
- group by the key, a table of keys         | SiftAgg     | t
- group by the key, every key               | scope read  | t
- group by the key, ordered                 | scope read  | t
- group by the key, ordered and limited     | scope read  | t
- group by the key, uuid                    | scope read  | t
- group by the key, varchar                 | scope read  | t
- join, a list, a row for each pair         | scope read  | t
- join, a table of keys, one key            | normal plan | t
- join, one key                             | scope read  | t
- uuid key                                  | scope read  | t
- uuid key, a literal                       | scope read  | t
- varchar key                               | scope read  | t
- varchar key, a text parameter type        | scope read  | t
+                   name                    |    plan    | same_rows 
+-------------------------------------------+------------+-----------
+ EXISTS                                    | scope read | t
+ IN, ANY of an array                       | scope read | t
+ IN, a case other than the stored          | scope read | t
+ IN, a key only the pairs added later have | scope read | t
+ IN, a key the store has not               | scope read | t
+ IN, a list                                | scope read | t
+ IN, a long key                            | scope read | t
+ IN, a space and an accent                 | scope read | t
+ IN, nested IN                             | SiftAgg    | t
+ IN, nested IN, no keys                    | SiftAgg    | t
+ IN, no key the store has                  | scope read | t
+ IN, one key                               | scope read | t
+ IN, the empty key                         | scope read | t
+ group by the key and a column             | scope read | t
+ group by the key, a list                  | scope read | t
+ group by the key, a table of keys         | SiftAgg    | t
+ group by the key, every key               | scope read | t
+ group by the key, ordered                 | scope read | t
+ group by the key, ordered and limited     | scope read | t
+ group by the key, uuid                    | scope read | t
+ group by the key, varchar                 | scope read | t
+ join, a list, a row for each pair         | scope read | t
+ join, a table of keys, one key            | SiftAgg    | t
+ join, one key                             | scope read | t
+ uuid key                                  | scope read | t
+ uuid key, a literal                       | scope read | t
+ varchar key                               | scope read | t
+ varchar key, a text parameter type        | scope read | t
 (28 rows)
 
 SELECT name, run_of(q) AS run FROM forms ORDER BY name COLLATE "C";

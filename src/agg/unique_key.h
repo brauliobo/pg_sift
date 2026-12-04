@@ -23,9 +23,6 @@ typedef struct SiftAggKey
 	Oid			collid;
 } SiftAggKey;
 
-/* the key expr compared by the default equality of its type, as the lookups of a join compare it (bytes for a text) */
-extern SiftAggKey sift_agg_key_default(const Node *expr, Oid collid);
-
 /*
  * does a usable unique index of the table hold only keys (nkey compared with `=`, then nord of an ORDER BY, NOT NULL columns where the index holds them: it takes NULLs
  * for different)? A key is a column or an expression of the table as range table entry varno; an expression matches an expression of the index by its tree. Then a row
