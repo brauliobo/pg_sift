@@ -74,6 +74,14 @@ sift_dir_copy(const SiftDirSnapshot *src)
 	return dst;
 }
 
+void
+sift_dir_free(SiftDirSnapshot *snap)
+{
+	if (snap->chain != NULL)
+		pfree(snap->chain);
+	pfree(snap);
+}
+
 int
 sift_merge_pick(Relation index, const SiftMergePolicy *pol, const SiftDirSnapshot *snap, bool force, SiftSegEntry *out)
 {
