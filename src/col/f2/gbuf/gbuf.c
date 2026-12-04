@@ -12,7 +12,6 @@
 #include "utils/rel.h"
 #include "utils/resowner.h"
 
-#include "col/f2/del/delvec_delta.h"
 #include "col/f2/cache.h"
 #include "col/f2/gbuf/int.h"
 #include "col/f2/rowbuf/rowbuf.h"
@@ -296,64 +295,6 @@ pin_cache_init(void)
 	f2_gbuf_register_invalidation();
 }
 
-static void
-pin_load_dv(Relation rel, SiftF2PartPin *pin, const SiftPartDesc *d)
-{
-	MemoryContext cx = NULL;
-	SiftDv	   *dv = NULL;
-	uint32		len = 0;
-
-	if (d->dv_blk != InvalidBlockNumber)
-	{
-		/* MEM[MEM-IDLE-06]: cachebudget f2 part pin lazy dv_cx (0 B if no delvec; 1 KB min on first load) */
-		MemoryContext old;
-		uint16	   *rows;
-
-		cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache f2 part pin dv");
-		old = MemoryContextSwitchTo(cx);
-		rows = palloc(sizeof(uint16) * pin->part->hdr.ngranules);
-		for (uint32 g = 0; g < pin->part->hdr.ngranules; g++)
-			rows[g] = pin->gdir[g].nrows;
-		dv = sift_dv_read_stream(rel, d, pin->part_id, rows, &len);
-		pfree(rows);
-		MemoryContextSwitchTo(old);
-		sift_cache_adopt_in(cx, pin->cx);
-	}
-	sift_cache_delete_context(pin->dv_cx);
-	pin->dv_cx = cx;
-	pin->dv = dv;
-	pin->dv_gen = d->dv_gen;
-	pin->dv_blk = d->dv_blk;
-	pin->dv_len = len;
-}
-
-const SiftDv *
-sift_f2_pin_dv(Relation rel, SiftF2PartPin *pin)
-{
-	const SiftPartDesc *d = &pin->desc;
-
-	if (!pin->dv_current)
-	{
-		if (d->dv_gen != pin->dv_gen || d->dv_blk != pin->dv_blk ||
-			(sift_dvd_part_takes(d) && sift_dv_stream_len(rel, d->dv_blk) != pin->dv_len))
-		{
-			pin_load_dv(rel, pin, d);
-			if (!pin->uncached)
-				sift_cache_resync_context(pin->cx), sift_cache_commit();
-		}
-		pin->dv_current = true;
-	}
-	return pin->dv;
-}
-
-const SiftDvGran *
-sift_f2_pin_dv_granule(Relation rel, SiftF2PartPin *pin, uint32 g)
-{
-	const SiftDv *dv = sift_f2_pin_dv(rel, pin);
-
-	return dv != NULL ? sift_dv_granule(dv, g) : NULL;
-}
-
 const SiftTidIndexEntry *
 sift_f2_pin_tidx(Relation rel, SiftF2PartPin *pin)
 {
@@ -450,19 +391,20 @@ sift_f2_pin_open(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32
 	e = hash_search(pins.by_key, &key, HASH_FIND, NULL);
 	if (e == NULL)
 	{
-		SiftF2PartPin *pin;
+		SiftF2PartPin *pin = pin_build(rel, store, d, part_id);
+		uint32		relhash = sift_f2_rel_hash(rel);
+		RelList    *l = rel_list_of(pins.by_rel, RelationGetRelid(rel), relhash);
 
-		pin = pin_build(rel, store, d, part_id);
 		e = hash_search(pins.by_key, &key, HASH_ENTER, NULL);
 		e->pin = pin;
 		e->relid = RelationGetRelid(rel);
-		e->relhash = sift_f2_rel_hash(rel);
+		e->relhash = relhash;
 		e->idle = NULL;
 		e->idle_bytes = 0;
 		e->scan_touched = false;
 		pin->entry = e;
+		dlist_push_tail(&l->head, &e->rel_node);
 		sift_cache_adopt_in(pin->cx, pins.cx);
-		rel_list_link(pins.by_rel, e->relid, e->relhash, &e->rel_node);
 		built = true;
 	}
 	else
@@ -492,6 +434,8 @@ sift_f2_pin_release(SiftF2PartPin *pin)
 	Assert(pin->refcnt > 0);
 	if (--pin->refcnt > 0)
 		return;
+	sift_cache_delete_context(pin->dv_old);
+	pin->dv_old = NULL;
 	if (pin->uncached)
 	{
 		sift_cache_delete_context(pin->cx);

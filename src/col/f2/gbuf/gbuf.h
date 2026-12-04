@@ -28,6 +28,7 @@ typedef struct SiftF2PartPin
 	uint64		lru_tick;
 	MemoryContext cx;
 	MemoryContext dv_cx;
+	MemoryContext dv_old;		/* the vectors a reload replaced while another holder may still read them: freed when the last holder lets go */
 	struct PinEntry *entry;		/* its place in the cache of pins (f2_gbuf.c): a release finds it without a search */
 	struct SiftGranIntervalIdx *gidx;	/* the granules by their addresses, made when a lookup first meets a part of many granules (f2_locate.c); lives in cx */
 

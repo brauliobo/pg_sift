@@ -150,8 +150,15 @@ unpin(void *arg)
 {
 	SiftPlanSnapshot *s = ((Unpin *) arg)->snap;
 
-	if (--s->pins == 0 && s->retired)
+	if (--s->pins > 0)
+		return;
+	if (s->retired)
 		sift_cache_delete_context(s->cx);
+	else if (s->card_old != NULL)
+	{
+		sift_cache_delete_context(s->card_old);
+		s->card_old = NULL;
+	}
 }
 
 static const SiftPlanSnapshot *
@@ -466,20 +473,14 @@ keep_card_view(SiftPlanSnapshot *s, const SiftShmIndexMeta *meta, const SiftMani
 	return true;
 }
 
-static void
-preserve_scope_maps(SiftPlanSnapshot *s, const SiftManifestScopeRef *scopes, int nscopes)
+/* The scope maps of s that the scopes still name, in their order: NULL when s kept none or no scope is left */
+static SiftPlanScopeMap *
+next_scope_maps(const SiftPlanSnapshot *s, const SiftManifestScopeRef *scopes, int nscopes)
 {
 	SiftPlanScopeMap *next;
 
-	if (s->scope_maps == NULL)
-		return;
-	if (nscopes <= 0)
-	{
-		pfree(s->scope_maps);
-		s->scope_maps = NULL;
-		s->nscope_maps = 0;
-		return;
-	}
+	if (s->scope_maps == NULL || nscopes <= 0)
+		return NULL;
 	next = palloc0(nscopes * sizeof(SiftPlanScopeMap));
 	for (int i = 0; i < nscopes; i++)
 		for (int k = 0; k < s->nscope_maps; k++)
@@ -489,14 +490,13 @@ preserve_scope_maps(SiftPlanSnapshot *s, const SiftManifestScopeRef *scopes, int
 				next[i] = s->scope_maps[k];
 				break;
 			}
-	pfree(s->scope_maps);
-	s->scope_maps = next;
-	s->nscope_maps = nscopes;
+	return next;
 }
 
 /*
  * Reads the directory and the part lists that moved since s was loaded, in scratch memory that an error or a cancel frees with the statement; only a read that completed is copied into
- * s->cx (no interrupt is taken after it), so s is left as it was when a read fails
+ * s->cx (no interrupt is taken after it), so s is left as it was when a read fails; every allocation into s->cx comes before the first pfree of what s held, so an out-of-memory
+ * error leaves s whole
  */
 static void
 load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
@@ -515,6 +515,9 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 	SiftPlanPartList *lists;
 	SiftPartitionEntry *entries;
 	SiftManifestScopeRef *kept;
+	SiftPlanScopeMap *scope_maps;
+	uint32	   *part_id_ht = NULL;
+	uint32		part_id_mask = 0;
 	bool		keep_card;
 
 	reuse_lists(s, &mr, read, reused);
@@ -543,11 +546,16 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 		if (fresh[i])
 			lists[i].parts = memcpy(palloc(Max(read[i].nparts, 1) * sizeof(SiftPartDesc)), read[i].parts, read[i].nparts * sizeof(SiftPartDesc));
 	}
+	memcpy(entries, mr.entries, mr.n * sizeof(SiftPartitionEntry));
+	if (nscopes > 0)
+		memcpy(kept, scopes, nscopes * sizeof(SiftManifestScopeRef));
+	if (mr.n > PART_ID_HT_MIN_PARTITIONS)
+		part_id_ht = part_id_table(entries, mr.n, &part_id_mask);
+	scope_maps = next_scope_maps(s, scopes, nscopes);
 	keep_card = keep_card_view(s, meta, &mr, lists, reused);
 	for (int k = 0; k < s->npartitions; k++)
 		if (!reused[k])
 			pfree(s->partlists[k].parts);
-	pfree(reused);
 	if (!keep_card)
 	{
 		sift_cache_delete_context(s->card_cx);
@@ -556,19 +564,20 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 		s->card_built = false;
 		s->card_nsampled = 0;
 	}
-	preserve_scope_maps(s, scopes, nscopes);
+	if (s->scope_maps != NULL)
+		pfree(s->scope_maps);
+	s->scope_maps = scope_maps;
+	s->nscope_maps = scope_maps != NULL ? nscopes : 0;
 	if (s->partlists != NULL)
 	{
 		pfree(s->partlists);
 		pfree(s->partitions);
 		pfree(s->scopes);
 	}
-	memcpy(entries, mr.entries, mr.n * sizeof(SiftPartitionEntry));
-	if (nscopes > 0)
-		memcpy(kept, scopes, nscopes * sizeof(SiftManifestScopeRef));
 	if (s->part_id_ht != NULL)
 		pfree(s->part_id_ht);
-	s->part_id_ht = mr.n > PART_ID_HT_MIN_PARTITIONS ? part_id_table(entries, mr.n, &s->part_id_mask) : NULL;
+	s->part_id_ht = part_id_ht;
+	s->part_id_mask = part_id_mask;
 	s->partitions = entries;
 	s->partlists = lists;
 	s->npartitions = mr.n;
@@ -686,6 +695,16 @@ sift_plan_cache_get(Relation rel, MemoryContext mcxt)
 	return build(rel, &meta, mcxt);
 }
 
+/* Another statement may still read the view: it joins card_old, which the last unpin frees */
+static void
+retire_card(SiftPlanSnapshot *s)
+{
+	if (s->card_old == NULL)
+		s->card_old = s->card_cx;
+	else
+		sift_cache_adopt_in(s->card_cx, s->card_old);
+}
+
 bool
 sift_plan_card_built(const SiftPlanSnapshot *snap, uint32 schema_hash)
 {
@@ -704,7 +723,11 @@ sift_plan_card_put(const SiftPlanSnapshot *snap, struct SiftCardStatsView *view,
 {
 	SiftPlanSnapshot *s = (SiftPlanSnapshot *) snap;
 
-	if (s->card_cx != card_cx)
+	if (card_cx != NULL)
+		sift_cache_adopt_in(card_cx, s->cx);
+	if (s->card_cx != NULL && s->pins > 1)
+		retire_card(s);
+	else
 		sift_cache_delete_context(s->card_cx);
 	s->card_view = view;
 	s->card_cx = card_cx;

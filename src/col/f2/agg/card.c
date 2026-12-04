@@ -970,7 +970,7 @@ sift_f2_agg_card_view(Oid relid, bool is_table)
 			CardShmKey	shm_key;
 			bool		can_shm = card_shm_make_key(rel, &cr, is_table, plan, &shm_key);
 
-			card_cx = sift_cache_create_context_in(plan->cx, "sift cache card stats");
+			card_cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache card stats");
 			if (can_shm)
 				view = card_shm_load(rel, &shm_key, is_table, card_cx, sampled, &nsampled);
 			if (view != NULL)

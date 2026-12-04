@@ -2,7 +2,8 @@
  * test/unit/col/leafshm.c - the writers of the shared statistics of col/leafshm.c that come between the two halves of a write (the place in the ring taken, the directory not yet entered): the
  * directory keeps one entry for an index and kind, the one of the newest stamp, and the entry of another index that took the place the first writer chose is not thrown out for it. A writer
  * that wraps the ring onto the place another writer still copies its record into does not take it: no entry of the directory points to bytes another record is copied over. A writer whose
- * note of the evictions fails (ERROR) has given its place back first: the ring keeps no place held for a copy that is not happening.
+ * note of the evictions fails (ERROR) has given its place back first: the ring keeps no place held for a copy that is not happening. A reader copies no byte past the ring for an entry
+ * that names a place out of it, and keeps no copy of a place a writer took while it was copying.
  */
 #define SIFT_S49_STANDALONE 1
 
@@ -210,11 +211,66 @@ test_failed_note_frees_flight(void)
 	lshm = NULL;
 }
 
+static int
+entry_of(RelFileNumber rel)
+{
+	for (int i = 0; i < LSHM_DIR; i++)
+		if (lshm->dir[i].used && lshm->dir[i].rel == rel && lshm->dir[i].kind == LSHM_PRE)
+			return i;
+	return -1;
+}
+
+/* An entry whose place runs past the end of the ring is a miss: the reader copies nothing past it (AddressSanitizer would find the bytes it read) */
+static void
+test_entry_past_ring_misses(void)
+{
+	SiftColPreStats pre;
+	int			slot;
+	Size		len;
+
+	pool_bytes = 1 << 16;
+	SIFT_CHECK(lshm_get() != NULL);
+	marked_write(REL + 300);
+	slot = entry_of(REL + 300);
+	SIFT_CHECK(slot >= 0);
+	SIFT_CHECK(sift_col_leafshm_pre_read(REL + 300, false, 1, &pre));
+	len = lshm->dir[slot].len;
+	lshm->dir[slot].off = lshm->size - len / 2;
+	SIFT_CHECKF(!sift_col_leafshm_pre_read(REL + 300, false, 1, &pre), "a record that ends past the ring is read");
+	lshm->dir[slot].off = SIZE_MAX - len / 2;
+	SIFT_CHECKF(!sift_col_leafshm_pre_read(REL + 300, false, 1, &pre), "a place whose end wraps around the size is read");
+	lshm->dir[slot].off = 0;
+	lshm->dir[slot].len = lshm->size + 1;
+	SIFT_CHECKF(!sift_col_leafshm_pre_read(REL + 300, false, 1, &pre), "a record longer than the ring is read");
+	free(lshm);
+	lshm = NULL;
+}
+
+/* A writer that wraps the ring onto the place a reader copies from clears the entry first: the reader, which looks at it again after its copy, keeps nothing */
+static void
+test_copy_overtaken_misses(void)
+{
+	LshmHit		hit;
+	uint64		stamp = 1;
+
+	pool_bytes = record_size(LSHM_PRE, 0, 0, 0) * 3 / 2;
+	SIFT_CHECK(lshm_get() != NULL);
+	marked_write(REL + 400);
+	SIFT_CHECK(lshm_find(lshm, REL + 400, false, LSHM_PRE, &stamp, &hit));
+	SIFT_CHECK(lshm_hit_held(lshm, REL + 400, false, LSHM_PRE, &hit));
+	marked_write(REL + 401);
+	SIFT_CHECKF(!lshm_hit_held(lshm, REL + 400, false, LSHM_PRE, &hit), "a copy of a place another writer took is kept");
+	free(lshm);
+	lshm = NULL;
+}
+
 int
 main(void)
 {
 	test_overtaken_writer();
 	test_wrap_onto_copy();
+	test_entry_past_ring_misses();
+	test_copy_overtaken_misses();
 #ifndef __SANITIZE_THREAD__
 	/* one thread; ThreadSanitizer does not find the jmp_buf the ERROR goes to */
 	test_failed_note_frees_flight();

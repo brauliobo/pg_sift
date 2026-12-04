@@ -54,6 +54,7 @@ typedef struct SiftPlanSnapshot
 	int			nscope_maps;
 	struct SiftCardStatsView *card_view;	/* the statistics folded for the planner (col/f2/agg/card.c), in card_cx; NULL until built */
 	MemoryContext card_cx;			/* child context of cx holding card_view and lazy per-leaf zones */
+	MemoryContext card_old;			/* child context of cx holding the views a put replaced while another statement pinned cx: freed with the last pin */
 	bool		card_built;			/* a build was tried for this snapshot (it may have left no view) */
 	uint32		card_schema_hash;	/* schema hash card_view was built for */
 	uint64		card_version;		/* manifest_version at which card_view was built (advanced on scope-only ticks) */
@@ -78,7 +79,7 @@ typedef struct SiftPlanSnapshot
 extern SiftManifestRead sift_plan_cache_directory(Relation rel);
 extern const SiftPlanSnapshot *sift_plan_cache_get(Relation rel, MemoryContext mcxt);
 
-/* The statistics of the snapshot's version of the manifest, kept with it: a view allocated in card_cx (under snap->cx) is accounted to the snapshot; NULL stands for an index that has none to give */
+/* The statistics of the snapshot's version of the manifest, kept with it: card_cx, made under the caller's context so an error frees it, is adopted by snap->cx; NULL stands for an index that has none to give */
 extern bool sift_plan_card_built(const SiftPlanSnapshot *snap, uint32 schema_hash);
 extern const struct SiftCardStatsView *sift_plan_card_get(const SiftPlanSnapshot *snap);
 extern void sift_plan_card_put(const SiftPlanSnapshot *snap, struct SiftCardStatsView *view, MemoryContext card_cx,

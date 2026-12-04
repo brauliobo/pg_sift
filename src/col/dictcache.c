@@ -191,20 +191,28 @@ gens_has(const GenSet *g, uint64 gen)
 	return false;
 }
 
-/* The entries of an index that was dropped or got a new file (REINDEX, a rewrite) belong to no relation any more: looked for once after the relation cache changed */
+/*
+ * The entries of an index that was dropped or got a new file (REINDEX, a rewrite) belong to no relation any more: looked for once after the relation cache changed. The indexes are
+ * listed before any is looked up, as a lookup takes invalidations that drop entries of by_rel under a walk of it
+ */
 static void
 dict_drop_gone_relations(void)
 {
 	HASH_SEQ_STATUS seq;
 	RelEnts    *r;
+	RelFileLocator *rels = palloc(Max(hash_get_num_entries(by_rel), 1) * sizeof(RelFileLocator));
+	int			nrels = 0;
 
 	relations_changed = false;
 	hash_seq_init(&seq, by_rel);
 	while ((r = hash_seq_search(&seq)) != NULL)
+		rels[nrels++] = r->rel;
+	for (int i = 0; i < nrels; i++)
 	{
 		dlist_mutable_iter it;
 
-		if (OidIsValid(RelidByRelfilenumber(r->rel.spcOid == MyDatabaseTableSpace ? InvalidOid : r->rel.spcOid, r->rel.relNumber)))
+		if (OidIsValid(RelidByRelfilenumber(rels[i].spcOid == MyDatabaseTableSpace ? InvalidOid : rels[i].spcOid, rels[i].relNumber)) ||
+			(r = hash_search(by_rel, &rels[i], HASH_FIND, NULL)) == NULL)
 			continue;
 		dlist_foreach_modify(it, &r->ents)
 		{
@@ -214,6 +222,7 @@ dict_drop_gone_relations(void)
 				dict_drop(e);
 		}
 	}
+	pfree(rels);
 }
 
 /*
@@ -254,21 +263,6 @@ sift_cdict_retire(Relation index, const SiftDirSnapshot *snap)
 			dict_drop(e);
 	}
 	gens_close(&gens);
-}
-
-
-/* A new entry: the least recently used last, and the first of the entries of its index to be looked for */
-static void
-dict_add(DictEnt *e)
-{
-	bool		found;
-	RelEnts    *r = hash_search(by_rel, &e->key.rel, HASH_ENTER, &found);
-
-	if (!found)
-		dlist_init(&r->ents);
-	dlist_push_tail(&r->ents, &e->rnode);
-	e->used = sift_cache_tick();
-	dlist_push_tail(&lru, &e->node);
 }
 
 /* a pinned entry was used by the scan that holds it, so it is at the tail: the walk is as long as the entries dropped */
@@ -345,16 +339,50 @@ dict_find(const DictKey *k)
 }
 
 static void
-dict_pin(DictEnt *e, MemoryContext mcxt)
+dict_pin_with(DictEnt *e, Unpin *u, MemoryContext mcxt)
 {
-	Unpin	   *u = MemoryContextAlloc(mcxt, sizeof(Unpin));
-
 	e->pins++;
 	e->used = sift_cache_tick();
 	dlist_move_tail(&lru, &e->node);
 	u->cb = (MemoryContextCallback) {dict_unpin, u, NULL};
 	u->ent = e;
 	MemoryContextRegisterResetCallback(mcxt, &u->cb);
+}
+
+static void
+dict_pin(DictEnt *e, MemoryContext mcxt)
+{
+	dict_pin_with(e, MemoryContextAlloc(mcxt, sizeof(Unpin)), mcxt);
+}
+
+/*
+ * Enters obj, made in cx, under k and pins it for mcxt (NULL: no pin): what may fail (the list of its index, the table entry, the pin) comes first, and cx is adopted last, so an error
+ * leaves cx where it was made and no entry half linked
+ */
+static DictEnt *
+dict_insert(const DictKey *k, MemoryContext cx, void *obj, Size size, MemoryContext mcxt)
+{
+	bool		found;
+	RelEnts    *r = hash_search(by_rel, &k->rel, HASH_ENTER, &found);
+	Unpin	   *u = mcxt != NULL ? MemoryContextAlloc(mcxt, sizeof(Unpin)) : NULL;
+	DictEnt    *e;
+
+	if (!found)
+		dlist_init(&r->ents);
+	e = hash_search(cache, k, HASH_ENTER, NULL);
+	e->cx = cx;
+	e->obj = obj;
+	e->size = size;
+	e->pins = 0;
+	e->share_pending = false;
+	e->used = sift_cache_tick();
+	dlist_push_tail(&r->ents, &e->rnode);
+	dlist_push_tail(&lru, &e->node);
+	cache_bytes += size;
+	if (u != NULL)
+		dict_pin_with(e, u, mcxt);
+	sift_cache_adopt_in(cx, cache_cx);
+	return e;
 }
 
 static void
@@ -441,22 +469,13 @@ dict_vacate(const DictKey *k)
 static void
 obj_keep(const DictKey *k, MemoryContext cx, void *obj, MemoryContext mcxt)
 {
-	DictEnt    *e;
 	Size		size = MemoryContextMemAllocated(cx, true);
 
 	if (cache == NULL)
 		cache_init();
 	if (!dict_vacate(k) || size > CDICT_CACHE_BYTES / 2 || !sift_cache_room(size))
 		return;
-	sift_cache_adopt_in(cx, cache_cx);
-	e = hash_search(cache, k, HASH_ENTER, NULL);
-	e->cx = cx;
-	e->obj = obj;
-	e->size = size;
-	e->pins = 0;
-	dict_add(e);
-	cache_bytes += size;
-	dict_pin(e, mcxt);
+	(void) dict_insert(k, cx, obj, size, mcxt);
 }
 
 void
@@ -669,7 +688,6 @@ sift_cseg_dict_heavy(SiftColSegment *seg, int col, uint64 spent)
 static SiftCDict *
 dict_keep(SiftColSegment *seg, int col, const DictKey *k, MemoryContext cx, SiftCDict *d, bool share_pending)
 {
-	DictEnt    *e;
 	Size		size = MemoryContextMemAllocated(cx, true) + (Size) d->n * CDICT_SLOT_BYTES;
 
 	if (size > CDICT_CACHE_BYTES / 2 || !sift_cache_room(size))
@@ -677,16 +695,7 @@ dict_keep(SiftColSegment *seg, int col, const DictKey *k, MemoryContext cx, Sift
 		ask_ent(seg, col)->nokeep = true;
 		return d;
 	}
-	sift_cache_adopt_in(cx, cache_cx);
-	e = hash_search(cache, k, HASH_ENTER, NULL);
-	e->cx = cx;
-	e->obj = d;
-	e->size = size;
-	e->pins = 0;
-	e->share_pending = share_pending;
-	dict_add(e);
-	cache_bytes += size;
-	dict_pin(e, seg->mcxt);
+	dict_insert(k, cx, d, size, seg->mcxt)->share_pending = share_pending;
 	return d;
 }
 
@@ -841,7 +850,6 @@ void
 sift_cseg_lens_keep(SiftColSegment *seg, uint32 unit, int col, uint32 n, const uint32 *counts, uint32 nelems)
 {
 	DictKey		k;
-	DictEnt    *e;
 	MemoryContext cx;
 	SiftCLens  *l;
 	uint16	   *kept;
@@ -855,7 +863,7 @@ sift_cseg_lens_keep(SiftColSegment *seg, uint32 unit, int col, uint32 n, const u
 	for (uint32 i = 0; i < n; i++)
 		if (counts[i] > PG_UINT16_MAX)
 			return;
-	cx = AllocSetContextCreate(cache_cx, "sift cache segment lengths", ALLOCSET_SMALL_SIZES);
+	cx = AllocSetContextCreate(CurrentMemoryContext, "sift cache segment lengths", ALLOCSET_SMALL_SIZES);
 	l = MemoryContextAlloc(cx, size);
 	kept = (uint16 *) (l + 1);
 	for (uint32 i = 0; i < n; i++)
@@ -863,13 +871,7 @@ sift_cseg_lens_keep(SiftColSegment *seg, uint32 unit, int col, uint32 n, const u
 	l->counts = kept;
 	l->nelems = nelems;
 	CDICT_STAT(loads);
-	e = hash_search(cache, &k, HASH_ENTER, NULL);
-	e->cx = cx;
-	e->obj = l;
-	e->size = size;
-	e->pins = 0;
-	dict_add(e);
-	cache_bytes += size;
+	(void) dict_insert(&k, cx, l, size, NULL);
 }
 
 /* a unit's page mask and run head are kept under the unit number with this bit: the lengths of the unit are under the number alone */
@@ -904,14 +906,7 @@ sift_cseg_sbhead(SiftColSegment *seg, uint32 u, int col, SiftCSbHead *out)
 		cache_init();
 	if (!sift_cache_room(sizeof(*out)) || !dict_vacate(&k))
 		return true;
-	cx = AllocSetContextCreate(cache_cx, "sift cache segment run head", ALLOCSET_SMALL_SIZES);
-	e = hash_search(cache, &k, HASH_ENTER, NULL);
-	e->cx = cx;
-	e->obj = MemoryContextAlloc(cx, sizeof(*out));
-	memcpy(e->obj, out, sizeof(*out));
-	e->size = sizeof(*out);
-	e->pins = 0;
-	dict_add(e);
-	cache_bytes += sizeof(*out);
+	cx = AllocSetContextCreate(CurrentMemoryContext, "sift cache segment run head", ALLOCSET_SMALL_SIZES);
+	(void) dict_insert(&k, cx, memcpy(MemoryContextAlloc(cx, sizeof(*out)), out, sizeof(*out)), sizeof(*out), NULL);
 	return true;
 }

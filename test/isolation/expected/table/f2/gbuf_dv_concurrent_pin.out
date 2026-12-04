@@ -1,0 +1,39 @@
+Parsed test spec with 2 sessions
+
+starting permutation: rbegin wdelete rcount rrest rcommit
+step rbegin: 
+	BEGIN;
+	DECLARE c NO SCROLL CURSOR FOR SELECT id, v FROM iso_gdv;
+	DECLARE ch NO SCROLL CURSOR FOR SELECT id, v FROM iso_gdv_h;
+	SELECT iso_gdv_fetch('c', 100) AS sift, iso_gdv_fetch('ch', 100) AS heap;
+
+sift               |heap               
+-------------------+-------------------
+100 rows, sum 17502|100 rows, sum 17502
+(1 row)
+
+step wdelete: 
+	DELETE FROM iso_gdv WHERE id % 7 = 1;
+	DELETE FROM iso_gdv_h WHERE id % 7 = 1;
+
+step rcount: 
+	SELECT count(*), sum(v) FROM iso_gdv;
+	SELECT count(*), sum(v) FROM iso_gdv_h;
+
+count|      sum
+-----+---------
+21429|964356432
+(1 row)
+
+count|      sum
+-----+---------
+21429|964356432
+(1 row)
+
+step rrest: SELECT iso_gdv_fetch('c', 1000000) AS sift, iso_gdv_fetch('ch', 1000000) AS heap;
+sift                      |heap                      
+--------------------------+--------------------------
+25615 rows, sum 1157189643|25615 rows, sum 1157189643
+(1 row)
+
+step rcommit: COMMIT;
