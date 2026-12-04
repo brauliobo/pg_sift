@@ -1,7 +1,7 @@
 -- LATERAL jsonb_each(e.metrics) over a shredded numeric map, beside a scoped join: kv.value IS NOT NULL, kv.value <> 'null'::jsonb
 -- and CASE WHEN jsonb_typeof(kv.value) = 'number' THEN (kv.value)::float8 END are read by the scan without a cast that raises, on
--- compacted granules, rows whose members the leaves cannot hold and live rows, as PostgreSQL computes them; an element condition the
--- scan cannot test is refused by name.
+-- compacted granules, rows whose members the leaves cannot hold and live rows, as PostgreSQL computes them, also when a LEFT JOIN
+-- extends a row of no member with NULL; an element condition the scan cannot test is refused by name.
 SET client_min_messages = warning;
 SET sift.test_create_format1 = off;
 SET sift.async_maintenance = off;
@@ -138,6 +138,20 @@ INSERT INTO cases VALUES
 	CROSS JOIN LATERAL jsonb_each(e.metrics) kv
 	WHERE t.tenant_id = 2 AND t.deleted_at IS NULL AND (kv.value = 'null'::jsonb OR kv.key = 'm_c')
 	GROUP BY 1 $q$),
+-- a LEFT JOIN extends a row of no member (SQL NULL or an empty map) with a NULL value: NULL IS DISTINCT FROM 'null'::jsonb holds, NULL <> 'null'::jsonb does not
+('left_filter_distinct', $q$
+	SELECT e.event_date < DATE '2025-01-20' AS early, count(*) AS n, count(*) FILTER (WHERE kv.value IS DISTINCT FROM 'null'::jsonb) AS distinct_n,
+		count(*) FILTER (WHERE kv.value <> 'null'::jsonb) AS ne_n
+	FROM events e JOIN tenant_entities t ON t.entity_id = e.entity_id
+	LEFT JOIN LATERAL jsonb_each(e.metrics) kv ON true
+	WHERE t.tenant_id = 2 AND t.deleted_at IS NULL
+	GROUP BY 1 $q$),
+('left_where_distinct', $q$
+	SELECT e.event_date < DATE '2025-01-20' AS early, count(*) AS n, count(kv.key) AS members
+	FROM events e JOIN tenant_entities t ON t.entity_id = e.entity_id
+	LEFT JOIN LATERAL jsonb_each(e.metrics) kv ON true
+	WHERE t.tenant_id = 2 AND t.deleted_at IS NULL AND kv.value IS DISTINCT FROM 'null'::jsonb
+	GROUP BY 1 $q$),
 ('null_guard_left_on', $q$
 	SELECT e.event_date < DATE '2025-01-20' AS early, count(*) AS n, count(kv.key) AS members
 	FROM events e JOIN tenant_entities t ON t.entity_id = e.entity_id
@@ -168,6 +182,20 @@ INSERT INTO cases VALUES
 	CROSS JOIN LATERAL jsonb_each(e.metrics) kv
 	WHERE t.tenant_id = 2 AND t.deleted_at IS NULL AND kv.value IS NOT NULL AND kv.value <> 'null'::jsonb
 	GROUP BY 1 $q$),
+-- not the number of the member alone: another value for the other JSON types, or a second WHEN
+('number_guard_else_zero', $q$
+	SELECT kv.key, count(*) AS n, sum(CASE WHEN jsonb_typeof(kv.value) = 'number' THEN (kv.value)::float8 ELSE 0.0 END) AS s
+	FROM events e JOIN tenant_entities t ON t.entity_id = e.entity_id
+	CROSS JOIN LATERAL jsonb_each(e.metrics) kv
+	WHERE t.tenant_id = 2 AND t.deleted_at IS NULL
+	GROUP BY 1 $q$),
+('number_guard_two_whens', $q$
+	SELECT kv.key, count(*) AS n,
+		sum(CASE WHEN jsonb_typeof(kv.value) = 'number' THEN (kv.value)::float8 WHEN jsonb_typeof(kv.value) = 'boolean' THEN 1.0 END) AS s
+	FROM events e JOIN tenant_entities t ON t.entity_id = e.entity_id
+	CROSS JOIN LATERAL jsonb_each(e.metrics) kv
+	WHERE t.tenant_id = 2 AND t.deleted_at IS NULL
+	GROUP BY 1 $q$),
 ('number_guard_compacted_tenant', $q$
 	SELECT kv.key, count(*) AS n, avg(CASE WHEN jsonb_typeof(kv.value) = 'number' THEN (kv.value)::float8 END) AS a
 	FROM events e JOIN tenant_entities t ON t.entity_id = e.entity_id
@@ -194,6 +222,15 @@ FROM events e JOIN tenant_entities t ON t.entity_id = e.entity_id
 CROSS JOIN LATERAL jsonb_each(e.metrics) kv
 WHERE t.tenant_id = 2 AND t.deleted_at IS NULL AND e.deleted_at IS NULL
 GROUP BY 1 ORDER BY 1;
+
+-- a number past the range of float8 raises as PostgreSQL's cast does
+INSERT INTO events VALUES (200000, 41, DATE '2025-03-01', NULL, '{"m_a": 1e400}', NULL);
+\set overflow 'SELECT kv.key, sum(CASE WHEN jsonb_typeof(kv.value) = ''number'' THEN (kv.value)::float8 END) AS s FROM events e JOIN tenant_entities t ON t.entity_id = e.entity_id CROSS JOIN LATERAL jsonb_each(e.metrics) kv WHERE t.tenant_id = 2 AND t.deleted_at IS NULL GROUP BY 1'
+:overflow;
+SET sift.enable_agg = off;
+:overflow;
+RESET sift.enable_agg;
+DELETE FROM events WHERE id = 200000;
 
 -- an element condition the scan cannot test is refused for itself, not for another condition of the statement
 RESET sift.agg_force;

@@ -258,7 +258,9 @@ sift_chunk_open(const SiftGranuleView *v, int idx, SiftChunk *c)
 		SIFT_FAIL_CORRUPT("sift: the validity, exceptions and rows of a key of a chunk do not fit its %u bytes", len);
 	c->body = p;
 	c->body_len = len - (p - c->raw);
-	if (c->nnonnull != ((ref->flags & SIFT_CHUNK_ALL_NULL) || c->enc == SIFT_CENC_ALL_NULL ? 0 : c->validity == NULL ? c->nrows : sift_chunk_rank(c, c->nrows)))
+	if (c->enc == SIFT_CENC_ALL_NULL && c->nnonnull != 0)
+		SIFT_FAIL_CORRUPT("sift: a chunk encoded as all NULL says %d of its %d rows hold a value", c->nnonnull, c->nrows);
+	if (c->nnonnull != ((ref->flags & SIFT_CHUNK_ALL_NULL) ? 0 : c->validity == NULL ? c->nrows : sift_chunk_rank(c, c->nrows)))
 		SIFT_FAIL_CORRUPT("sift: a chunk of %d rows says %d hold a value, its validity another count", c->nrows, c->nnonnull);
 }
 

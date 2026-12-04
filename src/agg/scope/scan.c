@@ -15,6 +15,7 @@
 #include "commands/explain.h"
 #include "executor/executor.h"
 #include "executor/nodeIndexscan.h"
+#include "miscadmin.h"
 #include "nodes/extensible.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/cost.h"
@@ -544,6 +545,7 @@ sift_agg_scope_emit(const SiftScopeWeights *w, const SiftVec *member, const Sift
 	weigh_rows(w, member, bs, weight, &active);
 	while (active.n_active != 0)
 	{
+		CHECK_FOR_INTERRUPTS();
 		active.all_active = active.n_active == active.n_raw;
 		emit(arg, &active, keys, args);
 		decrement_weights(&active, weight, bs->n_raw);
@@ -748,7 +750,8 @@ scan_members(ScopeScanState *st, ScopeScanSource *source, EState *estate)
 	const SiftScopeMembers *m = &source->members;
 	const Form_pg_attribute att = TupleDescAttr(RelationGetDescr(source->rel), source->spec->member_col - 1);
 
-	SiftScopeWeights weights = {.col = {.attno = source->spec->member_col,.typid = att->atttypid},.byval = att->attbyval};
+	const int	scale = sift_agg_class(att->atttypid) == SAGG_C_NONE ? SIFT_AGG_SCALE_DATUM : 0;
+	SiftScopeWeights weights = {.col = {.attno = source->spec->member_col,.typid = att->atttypid,.scale = scale},.typlen = att->attlen,.byval = att->attbyval};
 	SiftAggSpec *spec = source->scan_spec;
 	const uint64 cap = weight_capacity(source);
 

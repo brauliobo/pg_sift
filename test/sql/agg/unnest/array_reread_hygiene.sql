@@ -3,8 +3,8 @@
 --    the heap has to give again row by row;
 -- 2. the rows of the other members of a kept granule leave the batch on the join key before their arrays or
 --    heap rows are read: their malformed arrays are never read and raise nothing;
--- 3. a row of the scope whose array the index cannot hold is read from the heap alone, and a JSON null array
---    raises the error of PostgreSQL.
+-- 3. a row of the scope whose array the index cannot hold is read from the heap alone, unless the WHERE leaves it out,
+--    and a JSON null array raises the error of PostgreSQL, in a slab or a compacted granule of no array.
 CREATE EXTENSION pg_sift_test;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -94,6 +94,8 @@ INSERT INTO events VALUES (20001, 9, 0, date '2025-01-15', NULL, '{}', '{"items"
 SET sift.enable_agg = off;
 :q;
 RESET sift.enable_agg;
+-- a WHERE on the columns of the row leaves it out before its array is read: it is not read from the heap, and raises nothing
+SELECT * FROM pg_temp.reread_check(replace(:'q', 'e.deleted_at IS NULL', 'e.deleted_at IS NULL AND e.kind_id = 1'));
 DELETE FROM events WHERE id = 20001;
 
 -- one row of the scope whose array the index cannot hold is the only one read from the heap
@@ -101,6 +103,18 @@ INSERT INTO events VALUES (20002, 9, 0, date '2025-01-15', NULL, '{}', '{"items"
 VACUUM (FREEZE, ANALYZE) events;
 SELECT * FROM pg_temp.reread_check(:'q');
 :q;
+DELETE FROM events WHERE id = 20002;
+
+-- a JSON null array in a compacted granule whose array column holds no array raises too
+SELECT (SELECT value FROM sift.index_choices('events_col') WHERE choice = 'encoding(payload.items[])') AS items_before;
+INSERT INTO events VALUES (20003, 45, 0, date '2025-01-15', NULL, '{}', '{"items": null}');
+VACUUM (FREEZE, ANALYZE) events;
+SELECT (SELECT value FROM sift.index_choices('events_col') WHERE choice = 'encoding(payload.items[])') AS items_after,
+       (SELECT count(*) FROM sift.parts('events_col') WHERE kind <> 'immutable') AS uncompacted;
+:q;
+SET sift.enable_agg = off;
+:q;
+RESET sift.enable_agg;
 
 DROP TABLE events, tenant_entities;
 DROP EXTENSION pg_sift_test;

@@ -73,27 +73,26 @@ each_kind_var(const AggPlan *p, const Node *n)
 }
 
 /*
- * value = 'null'::jsonb, value <> 'null'::jsonb or value IS DISTINCT FROM 'null'::jsonb of jsonb_each (the value is never NULL), either way round, as the test of the kind of the value: no cast,
- * so no element raises
+ * value = 'null'::jsonb or value <> 'null'::jsonb of jsonb_each, either way round, as the test of the kind of the value: no cast, so no element raises; IS DISTINCT FROM is not one, a value a
+ * LEFT JOIN extends with NULL being distinct from 'null'
  */
 static Expr *
 each_jnull_qual(const AggPlan *p, const OpExpr *op)
 {
 	const Oid	fn = get_opcode(op->opno);
-	const bool	distinct = IsA(op, DistinctExpr);
 	const Node *l,
 			   *r;
 	const Const *c;
 	int			k;
 
-	if ((fn != F_JSONB_EQ && (distinct || fn != F_JSONB_NE)) || list_length(op->args) != 2)
+	if ((fn != F_JSONB_EQ && fn != F_JSONB_NE) || list_length(op->args) != 2)
 		return NULL;
 	l = linitial(op->args);
 	r = lsecond(op->args);
 	c = (const Const *) (IsA(l, Const) ? l : r);
 	if (!IsA(c, Const) || c->constisnull || sift_agg_json_type(c->constvalue) != jbvNull || (k = sift_agg_each_kind_slot((AggPlan *) p, IsA(l, Const) ? r : l)) < 0)
 		return NULL;
-	return sift_agg_unnest_cmp_pred(k, INT8OID, fn == F_JSONB_EQ && !distinct ? SCMP_EQ : SCMP_NE, Int64GetDatum(SIFT_ELEM_KIND_JNULL));
+	return sift_agg_unnest_cmp_pred(k, INT8OID, fn == F_JSONB_EQ ? SCMP_EQ : SCMP_NE, Int64GetDatum(SIFT_ELEM_KIND_JNULL));
 }
 
 /*
@@ -103,7 +102,7 @@ each_jnull_qual(const AggPlan *p, const OpExpr *op)
 static Expr *
 elem_qual(const AggPlan *p, Node *clause)
 {
-	Expr	   *tests = (IsA(clause, OpExpr) || IsA(clause, DistinctExpr)) ? each_jnull_qual(p, (const OpExpr *) clause) : NULL;
+	Expr	   *tests = IsA(clause, OpExpr) ? each_jnull_qual(p, (const OpExpr *) clause) : NULL;
 
 	if (tests != NULL)
 		return tests;

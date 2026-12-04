@@ -409,7 +409,6 @@ compute_columns(UnRun *u, const SiftF2ExtBatch *b, const SiftBatchSel *bs)
 static void
 restrict_where(UnRun *u, const SiftF2ExtBatch *b)
 {
-	SiftBatchSel *bs = &u->bs;
 	uint64		keep[SIFT_VEC_WORDS];
 
 	for (int i = 0; i < u->spec->nfcols; i++)
@@ -417,7 +416,7 @@ restrict_where(UnRun *u, const SiftF2ExtBatch *b)
 			u->wvecs[i] = (SiftVec *) &b->col[u->wcol[i]];
 	sift_clause_eval(&u->where, u->wvecs, b->n, NULL, keep);
 	for (int w = 0; w < (b->n + 63) / 64; w++)
-		bs->mask[w] &= keep[w] | b->elem->poison[w];
+		u->bs.mask[w] &= keep[w] | (u->where_flags ? b->elem->poison[w] : 0);
 }
 
 /* the element columns of stream s of the batch */
@@ -769,13 +768,13 @@ static void
 setup_clauses(UnRun *u, const UnLeaves *r)
 {
 	const SiftAggSpec *spec = u->spec;
-	bool		bound;
 	int			k = 0;
 
 	if (u->x->where != NIL)
 	{
+		const bool	bound = sift_agg_clause_bind(CurrentMemoryContext, u->x->where, spec, &u->where);
+
 		u->has_where = true;
-		bound = sift_agg_clause_bind(CurrentMemoryContext, u->x->where, spec, &u->where);
 		SIFT_INVARIANT(bound, "the WHERE clause of the aggregate scan of an unnest compiled when it was planned");
 		u->wvecs = palloc0(Max(spec->nfcols, 1) * sizeof(SiftVec *));
 		u->wcol = palloc(Max(spec->nfcols, 1) * sizeof(int));
@@ -784,6 +783,7 @@ setup_clauses(UnRun *u, const UnLeaves *r)
 			const bool	flag = sift_agg_col_is_flag(&spec->fcol[i]);
 
 			u->wcol[i] = spec->fcol[i].src == SAGG_SRC_ATTR && !flag ? sift_f2_unnest_col_index(u, r, &spec->fcol[i], false) : -1;
+			u->where_flags |= flag;
 			if (flag)
 			{
 				u->flag_used[spec->fcol[i].attno - SIFT_AGG_XFLAG_VATT] = true;

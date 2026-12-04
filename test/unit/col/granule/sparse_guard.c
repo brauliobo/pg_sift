@@ -2,7 +2,7 @@
  * test/unit/col/granule/sparse_guard.c - col/granule/dec.c and promo.c refuse the lists and headers of a damaged chunk before they size a write or a read by them: a sparse list of nulls
  * that repeats a row, a chunk that lists both its nulls and its values or has more values than rows, a promoted chunk whose type parameter is past what its texts hold or whose texts are out
  * of order, and a dictionary code past 2^32 (it is checked before it is narrowed). A zone whose promotion flags are damaged matches no literal. The array layout (vec.c) of a chunk of
- * lengths cut before its block offsets reads none of them, and that of a chunk of no array is empty.
+ * lengths cut before its block offsets reads none of them, one encoded as all NULL whose validity has values is refused, and that of a chunk of no array is empty.
  */
 #include "postgres.h"
 
@@ -109,6 +109,23 @@ lengths_cut(void *arg)
 	(void) sift_granule_array_layout(&v, 0, &lay);
 }
 
+/* A chunk of lengths encoded as all NULL whose validity says every row holds an array */
+static void
+all_null_enc_valid_rows(void *arg)
+{
+	const uint32 hlen = offsetof(SiftGranuleHeader, chunks) + 2 * sizeof(SiftChunkRef);
+	char	   *rec = palloc0(hlen);
+	SiftGranuleHeader *h = (SiftGranuleHeader *) rec;
+	SiftGranuleView v;
+	SiftArrayLayout lay;
+
+	*h = (SiftGranuleHeader) {.magic = SIFT_GRANULE_MAGIC,.nrows = SIFT_GRANULE_ROWS,.nchunks = 2};
+	h->chunks[0].off = hlen;
+	h->chunks[1] = (SiftChunkRef) {.off = hlen,.enc = SIFT_CENC_ALL_NULL,.flags = SIFT_CHUNK_ALL_VALID};
+	v = sift_granule_open(NULL, rec, hlen, NULL);
+	(void) sift_granule_array_layout(&v, 0, &lay);
+}
+
 /* A granule of SIFT_GRANULE_ROWS rows whose array column holds no array: every row has no element, every block starts at element 0 */
 static void
 test_all_null_layout(void)
@@ -168,6 +185,7 @@ main(void)
 		{promo_texts_out_of_order, "texts of a promoted chunk are out of order"},
 		{code_past_uint32, "past its dictionary"},
 		{lengths_cut, "need"},
+		{all_null_enc_valid_rows, "its validity another count"},
 	};
 
 	for (size_t i = 0; i < lengthof(cases); i++)
