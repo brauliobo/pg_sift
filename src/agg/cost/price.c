@@ -151,26 +151,34 @@ clause_share(PlannerInfo *root, RestrictInfo *ri, AttrNumber lead_att)
 	return alpha * sel + (1.0 - alpha) * yao_share(sel);
 }
 
-double
-sift_agg_key_skew(PlannerInfo *root, RelOptInfo *rel, AttrNumber att)
+/* The statistics of a column of the relation: its distinct values, the share of its rows that are not NULL, and the frequencies of its most common values; false when ANALYZE left none */
+static bool
+key_mcv(PlannerInfo *root, RelOptInfo *rel, AttrNumber att, double *nd, double *left, AttStatsSlot *slot)
 {
 	Var		   *var = makeVar(rel->relid, att, InvalidOid, -1, InvalidOid, 0);
 	VariableStatData vd;
+	bool		isdefault,
+				got;
+
+	var->vartype = get_atttype(planner_rt_fetch(rel->relid, root)->relid, att);
+	examine_variable(root, (Node *) var, 0, &vd);
+	*nd = get_variable_numdistinct(&vd, &isdefault);
+	*left = HeapTupleIsValid(vd.statsTuple) ? 1.0 - ((Form_pg_statistic) GETSTRUCT(vd.statsTuple))->stanullfrac : 0;
+	got = !isdefault && HeapTupleIsValid(vd.statsTuple) && get_attstatsslot(slot, vd.statsTuple, STATISTIC_KIND_MCV, InvalidOid, ATTSTATSSLOT_NUMBERS);
+	ReleaseVariableStats(vd);
+	return got;
+}
+
+double
+sift_agg_key_skew(PlannerInfo *root, RelOptInfo *rel, AttrNumber att)
+{
 	AttStatsSlot slot;
-	bool		isdefault;
 	double		nd,
 				left,
 				sq = 0;
 
-	var->vartype = get_atttype(planner_rt_fetch(rel->relid, root)->relid, att);
-	examine_variable(root, (Node *) var, 0, &vd);
-	nd = get_variable_numdistinct(&vd, &isdefault);
-	left = HeapTupleIsValid(vd.statsTuple) ? 1.0 - ((Form_pg_statistic) GETSTRUCT(vd.statsTuple))->stanullfrac : 0;
-	if (isdefault || !HeapTupleIsValid(vd.statsTuple) || !get_attstatsslot(&slot, vd.statsTuple, STATISTIC_KIND_MCV, InvalidOid, ATTSTATSSLOT_NUMBERS))
-	{
-		ReleaseVariableStats(vd);
+	if (!key_mcv(root, rel, att, &nd, &left, &slot))
 		return 1.0;
-	}
 	for (int i = 0; i < slot.nnumbers; i++)
 	{
 		sq += (double) slot.numbers[i] * slot.numbers[i];
@@ -179,8 +187,30 @@ sift_agg_key_skew(PlannerInfo *root, RelOptInfo *rel, AttrNumber att)
 	if (left > 0 && nd > slot.nnumbers)
 		sq += left * left / (nd - slot.nnumbers);
 	free_attstatsslot(&slot);
-	ReleaseVariableStats(vd);
 	return Max(nd * sq, 1.0);
+}
+
+double
+sift_agg_key_top_excess(PlannerInfo *root, RelOptInfo *rel, AttrNumber att, double keys)
+{
+	AttStatsSlot slot;
+	double		nd,
+				left,
+				mean,
+				top = 0;
+
+	if (!key_mcv(root, rel, att, &nd, &left, &slot))
+		return 0;
+	mean = keys * left / Max(nd, 1.0);
+	for (int i = 0; i < slot.nnumbers; i++)
+	{
+		top += slot.numbers[i] * Max(Min(keys - i, 1.0), 0.0);
+		left -= slot.numbers[i];
+	}
+	if (keys > slot.nnumbers && left > 0 && nd > slot.nnumbers)
+		top += left * Min(keys - slot.nnumbers, nd - slot.nnumbers) / (nd - slot.nnumbers);
+	free_attstatsslot(&slot);
+	return Max(top - mean, 0.0);
 }
 
 /* Does PostgreSQL know the values a filter compares (statistics of the column or of an expression index, a unique column)? Its count of the rows the filter keeps is a default guess otherwise */

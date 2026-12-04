@@ -520,13 +520,20 @@ enum
 
 #define SC_DICT_COLS	(SIFT_AGG_MAX_KEYS + 16)
 
+/* No row of the part needs a look at the heap: its inserts settled before the snapshot, or the visibility map has every page of its rows all-visible */
+static bool
+part_visible(AggScan *s, const SiftPartDesc *d)
+{
+	return sift_agg_vis_part_settled(&s->vet, d) || sift_agg_vis_part_all_visible(&s->vis, s->vet.heap, d);
+}
+
 static bool
 part_offer(void *arg, const SiftPartDesc *d, bool countable, bool *tids_unneeded)
 {
 	AggScan	   *s = arg;
 
 	sift_agg_test_wait();
-	s->visible_part = sift_agg_vis_part_settled(&s->vet, d) || sift_agg_vis_part_all_visible(&s->vis, s->vet.heap, d) ? d : NULL;
+	s->visible_part = part_visible(s, d) ? d : NULL;
 	if (s->visible_part == NULL || s->spec->tid_range || s->spec->cpu_rows != NULL)
 		return false;
 	countable &= part_whole(s);
@@ -704,6 +711,16 @@ sift_f2_agg_rows_bound_leaf(const AggScan *s)
 	return -1;
 }
 
+/* A row Top-N leaves out the granules whose zone of the first sort column holds no row better than the K-th best it has */
+static void
+scan_set_rows_bound(const AggScan *s, IndexScanDesc scan)
+{
+	const int	leaf = s->rows != NULL && s->group == NULL && sift_agg_rows_bound(s->rows) != NULL ? sift_f2_agg_rows_bound_leaf(s) : -1;
+
+	if (leaf >= 0)
+		sift_f2_scan_set_bound(scan, leaf, sift_agg_rows_bound(s->rows));
+}
+
 /* Whether the rows of a part reach the threads as the scan reaches its own consumer: the part is all-visible, so that no row of it needs a look at the heap */
 static bool
 par_part_ok(void *arg, const SiftPartDesc *d)
@@ -744,13 +761,7 @@ scan_pass(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sn
 	sift_f2_scan_set_part_sink(scan, part_offer);
 	sift_f2_scan_set_part_dict_sink(scan, part_dict_offer);
 	sift_f2_scan_set_zone_sink(scan, zone_offer);
-	if (s->rows != NULL && s->group == NULL && sift_agg_rows_bound(s->rows) != NULL)
-	{
-		const int	leaf = sift_f2_agg_rows_bound_leaf(s);
-
-		if (leaf >= 0)
-			sift_f2_scan_set_bound(scan, leaf, sift_agg_rows_bound(s->rows));
-	}
+	scan_set_rows_bound(s, scan);
 	if (s->preagg != NULL)
 		sift_f2_scan_set_gran_sink(scan, sift_agg_preagg_try_granule, s->preagg);
 	sift_f2_scan_set_dict_leaves(scan, sift_f2_agg_dict_leaves(s));
@@ -876,6 +887,7 @@ sift_agg_scan_begin(const SiftAggSpec *spec, Relation heap, Relation index, Scan
 	sift_f2_agg_scan_setup(s, sift_col_rel(index)->schema->cols, sift_col_rel(index)->first, star);
 	s->leaves = sift_f2_agg_scan_leaves(s);
 	sift_agg_vet_begin(&s->vet, heap, snap, stats);
+	sift_agg_vis_ask_index(&s->vet, index);
 	s->rows_rel = heap;
 	s->rows_snap = snap;
 	sift_agg_vis_init(&s->vis, CurrentMemoryContext);
@@ -885,6 +897,7 @@ sift_agg_scan_begin(const SiftAggSpec *spec, Relation heap, Relation index, Scan
 	index_rescan(s->scan, keys, nkeys, NULL, 0);
 	sift_f2_scan_set_dict_leaves(s->scan, sift_f2_agg_dict_leaves(s));
 	sift_f2_scan_count_granules(s->scan, &s->grans);
+	scan_set_rows_bound(s, s->scan);
 	zones = sift_f2_agg_zone_tests(spec, index, star, &nzones, stats);
 	sift_f2_scan_set_zones(s->scan, zones, nzones); sift_f2_agg_scan_set_ext(s->scan, spec, index);
 	s->preagg = s->emit != NULL && !spec->tid_range && !sift_agg_spec_distinct(spec) ? sift_agg_preagg_begin(spec, NULL, sift_col_rel(index)->first, &s->vet, &s->vis, stats) : NULL;
@@ -936,7 +949,7 @@ sift_agg_scan_morsel(SiftAggScan *s, SiftAggGroup *into, const SiftParPartHdr *h
 	if (!s->plan_fenced)
 		sift_agg_vis_fence(&s->vis, s->host, s->rows_snap, ref->manifest_ver);
 	s->plan_fenced = true;
-	s->all_visible = (ref->hdr.flags & SIFT_PAR_PART_ALL_VISIBLE) != 0;
+	s->all_visible = (ref->hdr.flags & SIFT_PAR_PART_ALL_VISIBLE) != 0 || part_visible(s, &ref->desc);
 	sift_f2_scan_morsel(s->scan, ref, first, n);
 	sift_f2_agg_flush_grans(s);
 	s->all_visible = false;
