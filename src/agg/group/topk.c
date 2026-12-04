@@ -42,7 +42,8 @@ struct SiftGTopK
 	uint32		ntie;
 	uint32		tiecap;
 	TopRow		bar;			/* the worst row the heap held when it moved to a sort (values NULL: it was not full) */
-	TupleTableSlot *slot;
+	TupleTableSlot *in;			/* the rows the sort takes: virtual */
+	TupleTableSlot *slot;		/* the rows the sort gives back */
 	uint64		sorted;
 };
 
@@ -312,11 +313,11 @@ ties_put(SiftGTopK *t, const Datum *values, const bool *isnull, uint64 total)
 static void
 sort_put(SiftGTopK *t, const Datum *values, const bool *isnull)
 {
-	ExecClearTuple(t->slot);
-	memcpy(t->slot->tts_values, values, t->desc->natts * sizeof(Datum));
-	memcpy(t->slot->tts_isnull, isnull, t->desc->natts * sizeof(bool));
-	ExecStoreVirtualTuple(t->slot);
-	tuplesort_puttupleslot(t->sort, t->slot);
+	ExecClearTuple(t->in);
+	memcpy(t->in->tts_values, values, t->desc->natts * sizeof(Datum));
+	memcpy(t->in->tts_isnull, isnull, t->desc->natts * sizeof(bool));
+	ExecStoreVirtualTuple(t->in);
+	tuplesort_puttupleslot(t->sort, t->in);
 	t->sorted++;
 }
 
@@ -340,6 +341,7 @@ spill(SiftGTopK *t)
 	t->sort = tuplesort_begin_heap(t->desc, t->nitems, att, op, coll, nulls_first, work_mem, NULL, t->ties || t->k > INT_MAX ? TUPLESORT_NONE : TUPLESORT_ALLOWBOUNDED);
 	if (!t->ties && t->k <= INT_MAX)
 		tuplesort_set_bound(t->sort, t->k);
+	t->in = MakeSingleTupleTableSlot(t->desc, &TTSOpsVirtual);
 	t->slot = MakeSingleTupleTableSlot(t->desc, &TTSOpsMinimalTuple);
 	for (uint32 i = 0; i < t->ntie; i++)
 		sort_put(t, t->tie[i].values, t->tie[i].isnull);
@@ -466,6 +468,7 @@ sift_gtopk_end(SiftGTopK *t)
 	if (t->sort == NULL)
 		return;
 	tuplesort_end(t->sort);
+	ExecDropSingleTupleTableSlot(t->in);
 	ExecDropSingleTupleTableSlot(t->slot);
 	t->sort = NULL;
 }

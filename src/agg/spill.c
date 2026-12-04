@@ -218,6 +218,8 @@ sift_spill_get(SiftSpillSet *s, uint32 part, uint64 *tag, uint8 **buf, uint32 *c
 
 		if (*buf != NULL)
 			pfree(*buf);
+		*buf = NULL;
+		*cap = 0;
 		/* check-memory: allow single spill record buffer bounded by uint32 record length */
 		*buf = MemoryContextAllocHuge(s->cx, ncap);
 		*cap = (uint32) ncap;

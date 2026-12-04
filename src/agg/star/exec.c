@@ -356,6 +356,7 @@ key_index_room(SiftStarDim *d)
 		cap *= 2;
 	if (d->head != NULL)
 		pfree(d->head);
+	d->head = NULL;
 	d->ht_cap = (uint32) cap;
 	d->head = palloc0((Size) d->ht_cap * sizeof(uint32));
 	d->bytes = table_bytes(&d->shape, d->cap, d->nrows, d->arena_cap, d->ht_cap);

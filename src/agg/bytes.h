@@ -136,6 +136,17 @@ sift_hbytes_put(SiftHugeBytes *b, const void *p, Size n)
 	b->len += n;
 }
 
+/* the next bytes start MAXALIGNed: a by-reference Datum read in place */
+static inline void
+sift_hbytes_align(SiftHugeBytes *b)
+{
+	const Size	pad = MAXALIGN(b->len) - b->len;
+
+	if (pad > 0)
+		memset(sift_hbytes_room(b, pad), 0, pad);
+	b->len += pad;
+}
+
 static inline void
 sift_hbytes_put1(SiftHugeBytes *b, uint8 c)
 {

@@ -522,14 +522,16 @@ redo_serial(UnPar *r)
 	src->redo(src->arg);
 	r->cursor = (UnCursor) {0};
 	while (read_chunk(r, &chunk))
-		if (was_folded(r, seq++))
-		{
-			slot_fill(r, slot, &r->cursor, &chunk);
-			if (src->fold_slot != NULL)
-				src->fold_slot(src->arg, slot);
-			else
-				sift_un_slot_pairs(src->pairs, &slot->base, src->left, NULL);
-		}
+	{
+		CHECK_FOR_INTERRUPTS();
+		if (!was_folded(r, seq++))
+			continue;
+		slot_fill(r, slot, &r->cursor, &chunk);
+		if (src->fold_slot != NULL)
+			src->fold_slot(src->arg, slot);
+		else
+			sift_un_slot_pairs(src->pairs, &slot->base, src->left, NULL);
+	}
 }
 
 /*

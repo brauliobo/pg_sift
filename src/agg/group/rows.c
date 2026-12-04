@@ -476,6 +476,7 @@ slot_add(RowSlot *sl, uint16 r, const RowInput *in)
 				memcpy(&((Datum *) sl->data)[r], p, sizeof(Datum));
 			else
 			{
+				sift_hbytes_align(&sl->bytes);
 				((Datum *) sl->data)[r] = (Datum) sl->bytes.len;
 				put_bytes(&sl->bytes, p, len);
 			}

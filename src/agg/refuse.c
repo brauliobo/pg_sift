@@ -57,6 +57,7 @@ static Tuplestorestate *why_store;
 static TupleDesc why_desc;
 static bool noticing = false;			/* sift.explain_refusals or sift.count_refusals: the arms of the statement being planned are reported when its planning ends */
 static MemoryContext arms_cx;				/* the context that holds the arms of the statement being planned: of the EXPLAIN or sift.explain_why call, or of the planning */
+static MemoryContext watched_cx;			/* the last context forget_cx is registered on */
 
 /* an arm of the aggregate that priced a path for the statement sift.explain_why plans: the cheapest of its paths, of the normal plan beside it, and whether the plan takes it */
 typedef struct ArmPrice
@@ -370,13 +371,49 @@ set_explain_refusals(void)
 	sift_explain_refusals = notice_refusals || count_refusals || explaining;
 }
 
+/* the context that holds the notes or the arms is gone: whatever the end of the transaction did, nothing points into it */
+static void
+forget_cx(void *arg)
+{
+	if (arg == explain_cx)
+	{
+		explain_cx = NULL;
+		explained = NIL;
+		explaining = false;
+	}
+	if (arg == arms_cx)
+	{
+		arms_cx = NULL;
+		arms = NIL;
+		noticing = false;
+	}
+	if (arg == watched_cx)
+		watched_cx = NULL;
+	set_explain_refusals();
+}
+
+static MemoryContext
+watched(void)
+{
+	MemoryContext cx = CurrentMemoryContext;
+	MemoryContextCallback *cb;
+
+	sift_xact_touch();
+	if (cx == watched_cx)
+		return cx;
+	cb = MemoryContextAlloc(cx, sizeof(MemoryContextCallback));
+	*cb = (MemoryContextCallback) {.func = forget_cx, .arg = cx};
+	MemoryContextRegisterResetCallback(cx, cb);
+	return watched_cx = cx;
+}
+
 /* the statement EXPLAIN (SIFT) was given to is planned: its refusals are kept until the plan is printed */
 void
 agg_explain_begin(void)
 {
 	explaining = true;
 	explained = NIL;
-	explain_cx = arms_cx = CurrentMemoryContext;
+	explain_cx = arms_cx = watched();
 	set_explain_refusals();
 }
 
@@ -387,7 +424,7 @@ agg_refusals_begin(void)
 		return;
 	noticing = true;
 	arms = NIL;
-	arms_cx = CurrentMemoryContext;
+	arms_cx = watched();
 }
 
 void
@@ -399,6 +436,7 @@ agg_explain_planned(const PlannedStmt *ps)
 		why_scope_used(ps);
 	why_arms();
 	arms = NIL;
+	arms_cx = NULL;
 	explaining = noticing = false;
 	set_explain_refusals();
 }
@@ -412,6 +450,7 @@ agg_explain_take(void)
 	agg_explain_planned(NULL);
 	notes = explained;
 	explained = NIL;
+	explain_cx = NULL;
 	return notes;
 }
 
@@ -422,6 +461,7 @@ forget_arms(void)
 	explained = NIL;
 	explaining = noticing = false;
 	arms = NIL;
+	explain_cx = arms_cx = NULL;
 	set_explain_refusals();
 }
 

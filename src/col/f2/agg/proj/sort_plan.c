@@ -796,7 +796,6 @@ sort_relation(ProjSortState *st)
 		return;
 	}
 	old = MemoryContextSwitchTo(st->cx);
-
 	st->sort = tuplesort_begin_heap(td, s->norder, (AttrNumber *) s->heap_att, (Oid *) s->sortop, (Oid *) s->collid, (bool *) s->nulls_first, work_mem, NULL, TUPLESORT_ALLOWBOUNDED);
 	st->sort_slot = MakeSingleTupleTableSlot(td, &TTSOpsMinimalTuple);
 	MemoryContextSwitchTo(old);
@@ -804,6 +803,7 @@ sort_relation(ProjSortState *st)
 		tuplesort_set_bound(st->sort, s->limit);
 	while (table_scan_getnextslot(scan, ForwardScanDirection, st->vet_slot))
 	{
+		CHECK_FOR_INTERRUPTS();
 		econtext->ecxt_scantuple = scan_slot_of_vet(st);
 		if (ExecQual(st->css.ss.ps.qual, econtext))
 			tuplesort_puttupleslot(st->sort, st->vet_slot);

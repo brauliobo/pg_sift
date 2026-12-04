@@ -113,6 +113,7 @@ row_sink(void *arg, uint32 set_idx, uint32 slot, const void *bytes, uint32 len)
 	SiftAggParDistOut *o = arg;
 	const uint8 *b = bytes;
 	uint32		plen;
+	Size		size;
 	uint32		rlen;
 	int64		value;
 
@@ -120,8 +121,9 @@ row_sink(void *arg, uint32 set_idx, uint32 slot, const void *bytes, uint32 len)
 		return;
 	memcpy(&plen, b, sizeof(plen));
 	memcpy(&value, b + len - sizeof(value), sizeof(value));
-	rlen = (uint32) MAXALIGN(value_head(plen) + plen);
-	sift_agg_par_check_record_size(rlen);
+	size = MAXALIGN((Size) value_head(plen) + plen);
+	sift_agg_par_check_record_size(size);
+	rlen = (uint32) size;
 	if (o->put != NULL && o->recs.len > 0 && (uint64) o->recs.len + rlen > DIST_OUT_FLUSH_BYTES)
 		sift_agg_par_dist_export(o, o->put, o->put_arg);
 	fill_value(sift_bytes_room(&o->recs, rlen), rlen, slot, prefix_hash(&o->g->set[set_idx], b + sizeof(plen), plen), (uint64) value, b + sizeof(plen), plen);

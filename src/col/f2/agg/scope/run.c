@@ -386,6 +386,7 @@ read_cube(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 ke
 				last = w->last;
 	uint32		count;
 
+	CHECK_FOR_INTERRUPTS();
 	if (w->empty)
 		return false;
 	{
@@ -467,6 +468,7 @@ read_months(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 
 	{
 		SiftScopeCubeAcc c;
 
+		CHECK_FOR_INTERRUPTS();
 		if (w->ranged && (months[i] < w->first || months[i] > w->last))
 			continue;
 		if (!window_month_cube(st, sc, root, key, q, w, months[i], &c))
@@ -811,6 +813,7 @@ read_source(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 	return ok;
 }
 
+/* each partition takes the place of the first in st while it is read; the first is back however the read ends */
 static bool
 read_sources(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 {
@@ -821,25 +824,36 @@ read_sources(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 
 	if (list_length(st->scopes) > 1)
 		st->merge = sift_scope_merge_begin(st->spec);
-	foreach_ptr(ScopeSpec, spec, st->scopes)
+	PG_TRY();
 	{
-		st->spec = spec;
-		if (foreach_current_index(spec) > 0)
+		foreach_ptr(ScopeSpec, spec, st->scopes)
 		{
-			st->rel = spec->is_table ? table_open(spec->relid, AccessShareLock) : index_open(spec->relid, AccessShareLock);
-			st->km = km == NULL ? NULL : sift_f2_scope_keymap(st->rel, spec->ord);
+			st->spec = spec;
+			if (foreach_current_index(spec) > 0)
+			{
+				st->rel = spec->is_table ? table_open(spec->relid, AccessShareLock) : index_open(spec->relid, AccessShareLock);
+				st->km = km == NULL ? NULL : sift_f2_scope_keymap(st->rel, spec->ord);
+			}
+			sift_errctx_push(&ctx, RelationGetRelid(st->rel));
+			ok = read_source(st, estate, w);
+			sift_errctx_pop(&ctx);
+			if (st->rel != first)
+				relation_close(st->rel, AccessShareLock);
+			st->rel = first;
+			if (!ok)
+				break;
 		}
-		sift_errctx_push(&ctx, RelationGetRelid(st->rel));
-		ok = read_source(st, estate, w);
-		sift_errctx_pop(&ctx);
+	}
+	PG_FINALLY();
+	{
 		if (st->rel != first)
 			relation_close(st->rel, AccessShareLock);
-		if (!ok)
-			break;
+		st->spec = linitial(st->scopes);
+		st->rel = first;
+		st->km = km;
+		st->sc = NULL;
 	}
-	st->spec = linitial(st->scopes);
-	st->rel = first;
-	st->km = km;
+	PG_END_TRY();
 	if (ok && st->merge != NULL)
 	{
 		sift_scope_merge_emit(st->merge, emit_row, st);
