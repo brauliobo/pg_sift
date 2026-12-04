@@ -29,6 +29,7 @@
 bool
 sift_agg_rel_scannable(Oid relid)
 {
+	Oid			col_am = sift_catalog()->col_am;
 	Relation	rel;
 	bool		found = false;
 
@@ -37,12 +38,13 @@ sift_agg_rel_scannable(Oid relid)
 	rel = RelationIdGetRelation(relid);
 	if (!RelationIsValid(rel))
 		return false;
-	if (rel->rd_rel->relhasindex)
+	if (rel->rd_rel->relhasindex && OidIsValid(col_am))
 		foreach_oid(ix, RelationGetIndexList(rel))
-			found |= sift_relid_relam(ix) == sift_catalog()->col_am;
-	if (rel->rd_rel->relkind == RELKIND_PARTITIONED_TABLE)
-		foreach_oid(child, find_inheritance_children(relid, NoLock))
-			found = found || sift_agg_rel_scannable(child);
+			found |= sift_relid_relam(ix) == col_am;
+	if (!found && rel->rd_rel->relkind == RELKIND_PARTITIONED_TABLE)
+		foreach_oid(child, find_inheritance_children(relid, AccessShareLock))
+			if ((found = sift_agg_rel_scannable(child)))
+				break;
 	RelationClose(rel);
 	return found;
 }

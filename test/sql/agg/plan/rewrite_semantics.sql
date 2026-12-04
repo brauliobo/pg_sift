@@ -57,7 +57,8 @@ ANALYZE rs_f, rs_d, rs_dci, rs_dp;
 SELECT name, keyed(q), same(q) FROM (VALUES
 	('key push', $$SELECT a.k, a.c FROM (SELECT k, count(*) c FROM rs_f GROUP BY k) a JOIN rs_d d ON d.id = a.k WHERE d.name = 'x'$$),
 	('key push ci column', $$SELECT a.k, a.c FROM (SELECT k, count(*) c FROM rs_f GROUP BY k) a JOIN rs_dci d ON d.id = a.k WHERE d.name = 'x'$$),
-	('key push ci group', $$SELECT a.k, a.c FROM (SELECT k COLLATE rs_ci AS k, count(*) c FROM rs_f GROUP BY 1) a JOIN rs_dci d ON d.id = a.k WHERE d.name = 'x'$$)
+	('key push ci group', $$SELECT a.k, a.c FROM (SELECT k COLLATE rs_ci AS k, count(*) c FROM rs_f GROUP BY 1) a JOIN rs_dci d ON d.id = a.k WHERE d.name = 'x'$$),
+	('key push ci group as C', $$SELECT a.k, a.c FROM (SELECT k COLLATE rs_ci AS k, count(*) c FROM rs_f GROUP BY 1) a JOIN rs_d d ON d.id = a.k COLLATE "C" WHERE d.name = 'x'$$)
 ) v(name, q) ORDER BY 1;
 SET ROLE rs_role;
 SELECT name, keyed(q), same(q) FROM (VALUES
