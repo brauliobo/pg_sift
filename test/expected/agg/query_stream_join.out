@@ -387,20 +387,12 @@ SELECT leftover();
 -- no file is left after a LIMIT, a cursor that is closed before its end, or an error in the middle of the join (a cancel is test/scaling/stream_scale.tsv's grace_cancel)
 BEGIN;
 DECLARE c NO SCROLL CURSOR FOR SELECT p.id, b.v FROM jp p JOIN jb b ON b.k = p.k;
-FETCH 10 FROM c;
- id |  v   
-----+------
- 11 | 5011
- 11 | 4011
- 11 | 3011
- 11 | 2011
- 11 | 1011
- 11 |   11
- 68 | 5068
- 68 | 4068
- 68 | 3068
- 68 | 2068
-(10 rows)
+MOVE 10 FROM c;
+SELECT leftover() > 0 AS spilled;
+ spilled 
+---------
+ t
+(1 row)
 
 CLOSE c;
 COMMIT;

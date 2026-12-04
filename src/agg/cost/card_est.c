@@ -709,7 +709,7 @@ estimate(const SiftCardStatsView *s, const SiftCardQuery *q, SiftCardEst *out, V
 			return;
 		}
 		s_joint = Min(s_joint, Min(min_sel, s_part));
-		if (!sample_full)
+		if (!sample_full || np == 1)
 			s_joint = Max(s_joint, s_part * prod);
 	}
 	else
