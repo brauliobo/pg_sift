@@ -22,6 +22,11 @@ StaticAssertDecl(SIFT_F2_ROW_2PC_LOCK_BLKNO > 0xFFFFF803U && SIFT_F2_ROW_2PC_LOC
 /* The tuple lock for the row of the packed address in the mode, taken for the transaction that prepares, and the page lock of the relation that says there is one */
 extern void sift_lock_2pc_hold(Oid dbid, Oid relid, uint64 tid, LockTupleMode mode, bool first_of_relation);
 
+struct SiftTouched;
+
+/* The row stays held after the prepare: its entry says so (SIFT_ROWLOCK_PREPARE_HELD), and the lock manager gets the tuple lock that a restart finds again */
+extern void sift_lock_2pc_prepare_row(const struct SiftTouched *t);
+
 /* Whether some prepared transaction holds row locks of the relation in the lock manager */
 extern bool sift_lock_2pc_present(Oid dbid, Oid relid);
 

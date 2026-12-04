@@ -258,8 +258,6 @@ sift_tbl_f2_load_options(Relation rel, SiftF2Store *store, MemoryContext cx)
 {
 	const char *terr;
 
-	if (rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP && RelationGetNumberOfBlocks(rel) == 0)
-		sift_tbl_f2_init_layout(rel);
 	sift_tbl_f2_read_options(rel, &store->opts, cx);
 	terr = sift_epoch_parse(store->opts.time_slice, &store->epoch_kind, &store->epoch_mult);
 	if (terr != NULL)

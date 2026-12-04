@@ -112,11 +112,11 @@ sift_row_state_read(Relation rel, uint64 tid)
 	return rs;
 }
 
-/* The version of the row a reader holds: every one its own transaction wrote (the new row an UPDATE returns included), else what its snapshot sees */
+/* The version of the row a reader holds: what its snapshot sees (an open cursor not the later commands of its transaction), and the change of the running command (the row an UPDATE returns) */
 static bool
 reader_sees(void *ctx, TransactionId xmin, CommandId cid)
 {
-	return TransactionIdIsCurrentTransactionId(xmin) || sift_tbl_f2_delta_visible((SiftTblVis *) ctx, xmin, cid);
+	return (cid == GetCurrentCommandId(false) && TransactionIdIsCurrentTransactionId(xmin)) || sift_tbl_f2_delta_visible((SiftTblVis *) ctx, xmin, cid);
 }
 
 /* The writers of the column deltas of the row: the one whose entry of the row lock has not committed is the newest, wherever its record is */
