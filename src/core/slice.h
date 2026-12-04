@@ -17,8 +17,11 @@ typedef struct SiftCStrBuf
 static inline const char *
 sift_cstr_of(SiftCStrBuf *b, const char *p, Size len)
 {
+	if (len >= MaxAllocSize)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift: a string of %zu bytes is too large", len)));
 	b->s = len < sizeof(b->stack) ? b->stack : palloc(len + 1);
-	memcpy(b->s, p, len);
+	if (len > 0)
+		memcpy(b->s, p, len);
 	b->s[len] = '\0';
 	return b->s;
 }

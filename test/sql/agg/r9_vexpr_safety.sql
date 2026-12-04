@@ -1,8 +1,9 @@
 -- The vector expressions that write a register in place and the kernels that read what a NULL row leaves: each case keeps the answer, or the error, of the
--- normal plan. r9_vexpr_jsonb_alias: ->> of a document a register computed (a constant, COALESCE, CASE) over tables of 1 to 65 rows, around a word of the
--- batch bitmaps. r9_vexpr_cal_inf_alias: EXTRACT and date_trunc of a COALESCE, computed in place, of +-infinity. r9_vexpr_strmatch_err_tail: a LIKE whose
--- pattern raises for one row past the first word. r9_vexpr_substr_multibyte: substr of multibyte strings. r9_unnest_null_strview: an element test of a long
--- string over objects without the key (NULL slots).
+-- normal plan. r9_vexpr_jsonb_alias: ->> of a constant document, and of a jsonb column or a document a register computed in place (COALESCE, CASE) of a
+-- sift_table, over tables of 1 to 65 rows, around a word of the batch bitmaps. r9_vexpr_cal_inf_alias: EXTRACT and date_trunc of a COALESCE, computed in
+-- place, of +-infinity. r9_vexpr_strmatch_err_tail: a LIKE whose pattern raises for one row past the first word. r9_vexpr_substr_multibyte: substr of
+-- multibyte strings. r9_unnest_null_strview: an element test of a long string over objects without the key (NULL slots); kind is a text member, so != is
+-- tested in the scan too.
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -13,8 +14,7 @@ CREATE FUNCTION same(q text) RETURNS bool LANGUAGE sql AS $$ SELECT outcome(q, t
 
 -- r9_vexpr_jsonb_alias
 SELECT jsonb_object_agg('k' || i, CASE WHEN i % 2 = 0 THEN 'value_longer_than_12_bytes_' || i ELSE 'v' || i END)::text AS doc FROM generate_series(0, 7) i \gset
-CREATE TABLE docs (id int, d1 jsonb, d2 jsonb, k text) WITH (autovacuum_enabled = false);
-CREATE INDEX docs_col ON docs USING sift_col (id, d1, d2, k);
+CREATE TABLE docs (id int, d1 jsonb, d2 jsonb, k text) USING sift_table WITH (autovacuum_enabled = false);
 CREATE TABLE jsonb_alias (n int, tag text, pushed bool, same bool);
 SET r9.doc = :'doc';
 DO $$
@@ -91,7 +91,7 @@ INSERT INTO events SELECT i / 64, i,
 		CASE WHEN i % 4 = 0 THEN jsonb_build_object('score', 'x') ELSE jsonb_build_object('kind', 'kind_longer_than_12_bytes_' || (i % 37), 'score', 's' || (i % 3)) END,
 		jsonb_build_object('kind', CASE WHEN i % 5 = 0 THEN NULL ELSE 'k' || i END)))
 FROM generate_series(1, 4000) i;
-CREATE INDEX events_col ON events USING sift_col (entity_id, id, payload) WITH (paths = 'payload.parts[]{kind astext, score astext}');
+CREATE INDEX events_col ON events USING sift_col (entity_id, id, payload) WITH (paths = 'payload.parts[]{kind text, score astext}');
 VACUUM (FREEZE, ANALYZE) events;
 SELECT c.tag, runs_in_scan(c.q) AS pushed, same(c.q) AS same, outcome(c.q, false) <> 'no rows' AS nonempty
 FROM (VALUES

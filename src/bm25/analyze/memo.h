@@ -48,7 +48,7 @@ memo_grow_tab(StemMemo *m)
 {
 	const uint32 size = m->tab ? (m->tabmask + 1) * 2 : MEMO_TAB0,
 				mask = size - 1;
-	uint32	   *tab = MemoryContextAllocZero(m->mcxt, size * sizeof(uint32));
+	uint32	   *tab = MemoryContextAllocZero(m->mcxt, (Size) size * sizeof(uint32));
 
 	for (uint32 off = 0; off < m->used;)
 	{
@@ -78,7 +78,7 @@ memo_stem(StemMemo *m, MemoStemFn fn, void *ctx, char *w, int n)
 	char		in[SIFT_MAX_TERM_BYTES + 16];
 	uint16		hd[2];
 
-	if (!m->tab)
+	if (!m->tab || (m->nent + 1) * 2 > m->tabmask + 1)
 		memo_grow_tab(m);
 	i = (uint32) sift_term_hash(w, n) & m->tabmask;
 	for (; m->tab[i]; i = (i + 1) & m->tabmask)
@@ -121,8 +121,7 @@ memo_stem(StemMemo *m, MemoStemFn fn, void *ctx, char *w, int n)
 		memcpy(m->arena + m->used + 4 + n, w, r);
 	m->tab[i] = m->used + 1;
 	m->used += 4 + n + Max(r, 0);
-	if (++m->nent * 2 > m->tabmask + 1)
-		memo_grow_tab(m);
+	m->nent++;
 	return r;
 }
 
