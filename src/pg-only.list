@@ -822,6 +822,7 @@ col/f2/scope/over.c
 col/f2/scope/over_cache.c
 col/f2/scope/over_delta.c
 col/f2/scope/over_dv.c
+col/f2/scope/over_px.c
 col/f2/scope/pack.c
 col/f2/scope/pack_par.c
 col/f2/scope/pairs.c
@@ -838,6 +839,7 @@ col/f2/scope/spool.c
 col/f2/scope/spool.h
 col/f2/scope/stats_test.c
 col/f2/scope/test.c
+col/f2/scope/tid_memo.c
 col/f2/scope/twohop.c
 col/f2/scope/unnamed.c
 col/f2/sink/ext.c

@@ -131,6 +131,23 @@ push(MemoPair **pr, uint32 *n, uint32 *cap, uint64 tid, uint32 gran)
 	(*pr)[(*n)++] = (MemoPair) {tid, gran};
 }
 
+/* Sorts pr[0..n) and adds a MEMO_NONE pair for each address of miss[0..nmiss) (ascending, distinct) that none of them holds */
+static void
+push_unmatched(MemoPair **pr, uint32 *n, uint32 *cap, const uint64 *miss, uint32 nmiss)
+{
+	const uint32 had = *n;
+	uint32		j = 0;
+
+	qsort(*pr, had, sizeof(MemoPair), pair_cmp);
+	for (uint32 i = 0; i < nmiss; i++)
+	{
+		while (j < had && (*pr)[j].tid < miss[i])
+			j++;
+		if (j == had || (*pr)[j].tid != miss[i])
+			push(pr, n, cap, miss[i], MEMO_NONE);
+	}
+}
+
 /* The granules of miss[0..nmiss) (ascending, distinct), by the hash when its two reads an address cost less than the addresses of the granules whose SEC_TID_INDEX entry
  * (s->tix, which the caller read) may hold one of them */
 static uint32
@@ -138,7 +155,6 @@ resolve(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const uint64 *miss, uint32 nmis
 {
 	SiftPart   *part = sift_f2s_slot_part(p, s);
 	const SiftGranuleDesc *dir = sift_f2s_slot_gdir(p, s);
-	bool	   *found = palloc0(nmiss);
 	uint32		n = 0,
 				cap = nmiss + 16;
 	MemoPair   *pr = palloc(cap * sizeof(MemoPair));
@@ -155,7 +171,6 @@ resolve(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const uint64 *miss, uint32 nmis
 
 			for (int h = 0; h < nh; h++)
 				push(&pr, &n, &cap, miss[i], hits[h].granule_id);
-			found[i] = nh > 0;
 			pfree(hits);
 		}
 	}
@@ -168,22 +183,12 @@ resolve(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const uint64 *miss, uint32 nmis
 				continue;
 			tids = sift_part_read_tids(p->rel, part, dir, g);
 			for (uint32 r = 0; r < dir[g].nrows; r++)
-			{
-				const uint64 *at = bsearch(&tids[r], miss, nmiss, sizeof(uint64), sift_cmp_u64);
-
-				if (at != NULL)
-				{
-					push(&pr, &n, &cap, *at, g);
-					found[at - miss] = true;
-				}
-			}
+				if (sift_pdel_idx_has(set, tids[r]))
+					push(&pr, &n, &cap, tids[r], g);
 			pfree(tids);
 		}
-	for (uint32 i = 0; i < nmiss; i++)
-		if (!found[i])
-			push(&pr, &n, &cap, miss[i], MEMO_NONE);
+	push_unmatched(&pr, &n, &cap, miss, nmiss);
 	sift_pdel_idx_free(set);
-	pfree(found);
 	*out = pr;
 	return n;
 }
