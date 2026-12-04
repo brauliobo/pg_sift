@@ -524,6 +524,17 @@ stats_groups(PlannerInfo *root, RelOptInfo *rel, const Var *v, const Node *e)
 	return lo > hi ? -1 : span_groups(root, rel, v, e, lo, hi, isdefault ? -1 : ndv);
 }
 
+/* the one Var of e; NULL: none or several */
+static const Var *
+sole_var(const Node *e)
+{
+	List	   *vars = pull_var_clause((Node *) e, PVC_RECURSE_PLACEHOLDERS);
+	const Var  *v = list_length(vars) == 1 ? linitial(vars) : NULL;
+
+	list_free(vars);
+	return v;
+}
+
 /*
  * the groups of a calendar key of one date or timestamp column (date_trunc, extract): the units its span holds, where PostgreSQL counts the column's values; the span of its leaf in view,
  * else of the statistics of PostgreSQL (a table, a column the view has no range of); -1: no such key
@@ -531,8 +542,7 @@ stats_groups(PlannerInfo *root, RelOptInfo *rel, const Var *v, const Node *e)
 static double
 calendar_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, const Node *e)
 {
-	List	   *vars = pull_var_clause((Node *) e, PVC_RECURSE_PLACEHOLDERS);
-	const Var  *v = list_length(vars) == 1 ? linitial(vars) : NULL;
+	const Var  *v = sole_var(e);
 	const int	leaf = view != NULL && v != NULL ? leaf_of(ix, rel->relid, (Node *) v) : -1;
 	const SiftColCardStats *cs = leaf >= 0 ? sift_card_col(view, (uint32) leaf) : NULL;
 

@@ -275,8 +275,10 @@ json_cast_error(SiftAggRecFn *f, Datum value, MemoryContext cx)
 	{
 		if (ERRCODE_TO_CATEGORY(geterrcode()) != ERRCODE_DATA_EXCEPTION)
 			PG_RE_THROW();
-		MemoryContextSwitchTo(cx);
+		MemoryContext old = MemoryContextSwitchTo(cx);
+
 		error = CopyErrorData();
+		MemoryContextSwitchTo(old);
 		FlushErrorState();
 	}
 	SIFT_PG_END_TRY_QUIET();
