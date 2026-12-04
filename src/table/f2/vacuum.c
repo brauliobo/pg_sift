@@ -861,7 +861,9 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 	FullTransactionId new_oldest;
 	int			elevel = (params->options & VACOPT_VERBOSE) != 0 ? INFO : DEBUG2;
 	SiftF2TableTrace trace = {0};
-	SiftColMetaPageData meta;
+	SiftColMetaPageData meta = sift_col_meta_read(rel);
+	TimestampTz start = GetCurrentTimestamp();
+	uint64		manifest_before = meta.manifest_version;
 	/* STOR[STOR-TBL-01]: vacuum_rel resolves UNSPECIFIED to ENABLED/DISABLED before the AM runs, so the gate is the resolved value (tail shrink of the free trailing extents) */
 	const bool	truncate = params->truncate == VACOPTVALUE_ENABLED && store->opts.vacuum_truncate;
 
@@ -932,6 +934,8 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 		(void) sift_fsm_tail_shrink(rel, false);
 	}
 	meta = sift_col_meta_read(rel);
+	if (vc.total_dead > 0 || meta.manifest_version != manifest_before)
+		sift_col_meta_note_ok(rel, SIFT_JOB_VACUUM, start, false);
 	sift_f2_say_table_vacuum(&trace, rel, elevel, vc.total_dead, vc.batches, (double) (meta.total_rows - meta.total_dead), (double) meta.total_dead);
 	sift_f2_vacuum_progress_end();
 	sift_mem_trim_os();

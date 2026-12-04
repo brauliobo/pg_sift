@@ -411,8 +411,9 @@ RETURNS TABLE (relation regclass, severity text, check_name text, detail text, a
 			   format('Options of Format 1 that Format 2.0 no longer documents: %s', string_agg(format('%s (%s)', o.name, o.successor), ', ' ORDER BY o.name)),
 			   format('ALTER INDEX %s RESET (%s);', s.relation, string_agg(o.name, ', ' ORDER BY o.name))
 		FROM st s JOIN pg_class c ON c.oid = s.relation
-		CROSS JOIN LATERAL (SELECT split_part(x, '=', 1) AS name, sift_internal.removed_col_options() ->> split_part(x, '=', 1) AS successor FROM unnest(c.reloptions) x) o
-		WHERE s.am = 'sift_col' AND s.format_major >= 2 AND o.successor IS NOT NULL
+		CROSS JOIN LATERAL (SELECT split_part(x, '=', 1) AS name, sift_internal.removed_col_options() ->> split_part(x, '=', 1) AS successor,
+								   split_part(x, '=', 2) ~ '^auto(:|$)' AS built FROM unnest(c.reloptions) x) o
+		WHERE s.am = 'sift_col' AND s.format_major >= 2 AND o.successor IS NOT NULL AND NOT o.built
 		GROUP BY s.relation
 		UNION ALL
 		SELECT NULL::regclass, 'warn', 'shared_cache_pressure',
@@ -420,7 +421,7 @@ RETURNS TABLE (relation regclass, severity text, check_name text, detail text, a
 					  CASE WHEN NOT p.shared THEN ', not shared: ' || coalesce(p.reason, 'no shared memory') ELSE '' END),
 			   format('ALTER SYSTEM SET sift.shared_cache_kb = %L; SELECT pg_reload_conf();', (SELECT shared_kb * 2 FROM cfg) || 'kB')
 		FROM sift_internal.shared_memory_pools_visible() p
-		WHERE rel IS NULL AND p.limit_bytes > 0 AND (p.util_pct >= 90 OR p.refusals > 0 OR p.evictions > 1000 OR NOT p.shared)
+		WHERE rel IS NULL AND p.limit_bytes > 0 AND (p.util_pct >= 90 OR p.refusals > 0 OR NOT p.shared)
 		UNION ALL
 		SELECT NULL::regclass, 'warn', 'maint_workers_starved',
 			   format('sift.async_maintenance is on but no maintenance worker can start (sift.max_maint_workers = %s, max_worker_processes = %s)',

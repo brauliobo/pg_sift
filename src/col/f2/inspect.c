@@ -6,6 +6,7 @@
  */
 #include "postgres.h"
 
+#include "catalog/pg_type.h"
 #include "fmgr.h"
 #include "funcapi.h"
 #include "utils/builtins.h"
@@ -293,7 +294,7 @@ granule_bytes_fast(Relation rel, const SiftPart *part, uint64 sec_len, Census *c
 		}
 	else
 		sift_f2_part_chunk_refs(rel, part, add_chunk_ref, c);
-	c->bytes[CAT_GRANULE_TID] += sec_len - (c->cols - before);
+	c->bytes[CAT_GRANULE_TID] += sec_len - Min(sec_len, c->cols - before);
 	return sec_len;
 }
 
@@ -323,7 +324,7 @@ scope_bytes(Relation rel, const SiftManifestScopeRef *ref, uint64 stored, Census
 			split += share;
 		}
 	}
-	c->bytes[CAT_SCOPE_META] += stored - split;
+	c->bytes[CAT_SCOPE_META] += stored - Min(stored, split);
 	sift_scope_meta_close(&m);
 }
 
@@ -347,7 +348,7 @@ stream_bytes(Relation rel, const SiftPart *part, const SiftManifestScopeRef *ref
 			c->bytes[section_cat(s->tag)] += s->len;
 		counted += got;
 	}
-	c->bytes[CAT_PAGE_SLACK] += pages * BLCKSZ - counted;
+	c->bytes[CAT_PAGE_SLACK] += pages * BLCKSZ - Min(pages * BLCKSZ, counted);
 	return pages;
 }
 
@@ -388,9 +389,8 @@ census_streams(Relation rel, const SiftColMetaPageData *meta, const SiftManifest
  * past the high-water mark, the pages of the column delta chains; every other page is manifest_meta
  */
 static void
-census_pages_fast(Relation rel, const SiftColMetaPageData *meta, const SiftManifestRead *all, uint64 live_pages, Census *c)
+census_pages_fast(Relation rel, const SiftColMetaPageData *meta, const SiftManifestRead *all, uint64 live_pages, BlockNumber nblocks, Census *c)
 {
-	BlockNumber nblocks = RelationGetNumberOfBlocks(rel);
 	SiftFsmStats st = sift_fsm_stats_fast(rel);
 	int64		free_blocks = (int64) (st.quarantine_blocks + st.meta_free) + (int64) nblocks - (int64) meta->high_water;
 	uint64		delta_pages = 0;
@@ -414,6 +414,7 @@ size_census(Relation rel, const SiftColMetaPageData *meta, Census *c)
 {
 	SiftManifestRead all = sift_manifest_read_range(rel, NULL, NULL);
 	uint64		live_pages = census_streams(rel, meta, &all, c);
+	BlockNumber nblocks = RelationGetNumberOfBlocks(rel);
 
 	if (c->exact)
 	{
@@ -422,9 +423,12 @@ size_census(Relation rel, const SiftColMetaPageData *meta, Census *c)
 		c->bytes[CAT_FSM_FREE] += (data_pages - Min(data_pages, live_pages)) * BLCKSZ;
 	}
 	else
-		census_pages_fast(rel, meta, &all, live_pages, c);
-	return (uint64) RelationGetNumberOfBlocks(rel) * BLCKSZ;
+		census_pages_fast(rel, meta, &all, live_pages, nblocks, c);
+	return (uint64) nblocks * BLCKSZ;
 }
+
+static const Oid breakdown_types[] = {TEXTOID, INT8OID, NUMERICOID, NUMERICOID};
+static const Oid section_types[] = {TEXTOID, TEXTOID, INT8OID};
 
 static Relation
 open_inspected(Oid relid, SiftApiRel *r)
@@ -441,13 +445,14 @@ sift_index_size_breakdown(PG_FUNCTION_ARGS)
 	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
 	SiftApiRel	r;
 	Relation	rel = open_inspected(PG_GETARG_OID(0), &r);
-	Census		c = {.exact = PG_GETARG_BOOL(1)};
+	Census		c = {.exact = PG_NARGS() > 1 && PG_GETARG_BOOL(1)};
 	SiftColMetaPageData meta = sift_col_meta_read(rel);
 	uint64		total = size_census(rel, &meta, &c);
 	Datum		values[4];
 	bool		nulls[4] = {false};
 
 	InitMaterializedSRF(fcinfo, 0);
+	sift_api_check_desc(rsi->setDesc, breakdown_types, lengthof(breakdown_types), lengthof(breakdown_types));
 	for (int k = 0; k < CAT_COUNT; k++)
 	{
 		values[0] = CStringGetTextDatum(cat_names[k]);
@@ -486,6 +491,7 @@ sift_f2_sections(PG_FUNCTION_ARGS)
 	c.leaf = palloc0(Max(c.nleaf, 1) * sizeof(uint64));
 	size_census(rel, &meta, &c);
 	InitMaterializedSRF(fcinfo, 0);
+	sift_api_check_desc(rsi->setDesc, section_types, lengthof(section_types), lengthof(section_types));
 	for (int i = 0; i < c.nleaf; i++)
 		put_section(rsi, "chunks", schema->cols[i].path != NULL && schema->cols[i].path[0] != '\0' ? schema->cols[i].path : NameStr(TupleDescAttr(rel->rd_att, schema->cols[i].attno - 1)->attname), c.leaf[i]);
 	for (int k = 0; k < CAT_COUNT; k++)

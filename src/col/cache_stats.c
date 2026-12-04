@@ -4,6 +4,7 @@
  */
 #include "postgres.h"
 
+#include "catalog/pg_type.h"
 #include "funcapi.h"
 #include "utils/builtins.h"
 
@@ -11,6 +12,7 @@
 #include "core/inspect.h"
 #include "core/shm/budget.h"
 #include "core/shm/manifest.h"
+#include "core/sql/api.h"
 #include "col/dictshm/dictshm.h"
 #include "col/dsmreg.h"
 #include "col/leafshm.h"
@@ -18,6 +20,8 @@
 PG_FUNCTION_INFO_V1(sift_cache_stats);
 
 #define NCOLS	8
+
+static const Oid cache_types[NCOLS] = {TEXTOID, TEXTOID, INT8OID, INT8OID, INT8OID, INT8OID, INT8OID, INT8OID};
 
 typedef struct CacheRow
 {
@@ -113,6 +117,7 @@ sift_cache_stats(PG_FUNCTION_ARGS)
 	if (!all && shared)
 		sift_require_stats_reader("sift.cache_stats('shared')");
 	InitMaterializedSRF(fcinfo, 0);
+	sift_api_check_desc(rsi->setDesc, cache_types, NCOLS, NCOLS);
 	if (shared && sift_may_read_stats())
 		shared_rows(rsi);
 	if (backend)

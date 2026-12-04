@@ -94,6 +94,8 @@ SELECT count(*) AS starved FROM sift.health() WHERE check_name = 'maint_workers_
 CREATE INDEX dm_old ON dm USING sift_col (id, v) WITH (cluster_advice = on);
 SELECT severity, detail, action_sql FROM sift.health('dm_old') WHERE check_name = 'deprecated_reloptions';
 SELECT count(*) AS offered_for_the_plain_index FROM sift.health('dm_idx') WHERE check_name = 'deprecated_reloptions';
+CREATE INDEX dm_built ON dm USING sift_col (id, v) WITH (point_tid_columns = 'auto: id');
+SELECT count(*) AS offered_for_a_built_choice FROM sift.health('dm_built') WHERE check_name = 'deprecated_reloptions';
 
 DROP TABLE dg, dg_scope, dgt, dm, dq;
 DROP FUNCTION breakdown_parity(regclass);

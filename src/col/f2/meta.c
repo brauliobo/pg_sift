@@ -131,11 +131,17 @@ sift_col_meta_set_probed(Relation rel, uint32 witness)
 static void
 meta_note(Relation rel, void (*fn) (SiftColMetaPageData *m, const void *arg), const void *arg)
 {
-	Buffer		buf = sift_col_meta_lock(rel, BUFFER_LOCK_EXCLUSIVE);
-	SiftXlog	x = sift_xlog_start(rel);
-	Page		page = sift_xlog_register(&x, buf, 0);
-	SiftColMetaPageData *m = SIFT_COL_META(page);
+	Buffer		buf;
+	SiftXlog	x;
+	Page		page;
+	SiftColMetaPageData *m;
 
+	if (RecoveryInProgress())
+		return;
+	buf = sift_col_meta_lock(rel, BUFFER_LOCK_EXCLUSIVE);
+	x = sift_xlog_start(rel);
+	page = sift_xlog_register(&x, buf, 0);
+	m = SIFT_COL_META(page);
 	fn(m, arg);
 	sift_meta_seal(page, m->common.struct_size);
 	sift_xlog_done(&x);
@@ -164,7 +170,7 @@ sift_col_meta_note_ok(Relation rel, SiftJob job, TimestampTz start, bool burst)
 {
 	TimestampTz now = GetCurrentTimestamp();
 	SiftColMetaPageData cur = sift_col_meta_read(rel);
-	OkNote		n = {job, now, (uint32) Min((now - start) / 1000, PG_UINT32_MAX)};
+	OkNote		n = {job, now, (uint32) Min(Max(now - start, 0) / 1000, PG_UINT32_MAX)};
 
 	if (burst && cur.failures_consec == 0 && cur.maint_ok_at != 0 && now - cur.maint_ok_at < SIFT_META_OK_BURST_US)
 		return;

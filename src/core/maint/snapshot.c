@@ -111,7 +111,7 @@ sift_maint_rel_state(SiftMaintShmem *m, Oid db, Oid rel)
 		if (s->db != db || s->rel != rel || s->state == SIFT_SLOT_FREE)
 			continue;
 		st.running |= s->state == SIFT_SLOT_CLAIMED;
-		if (s->state == SIFT_SLOT_QUEUED && (st.next_retry == 0 || s->not_before < st.next_retry))
+		if (s->state == SIFT_SLOT_QUEUED && s->not_before > 0 && (st.next_retry == 0 || s->not_before < st.next_retry))
 			st.next_retry = s->not_before;
 		if (s->last_skip != SIFT_SKIP_NONE && s->enqueued_at >= last)
 		{
@@ -132,7 +132,7 @@ sift_maint_skip_name(SiftMaintSkip why)
 		[SIFT_SKIP_ERROR] = "error", [SIFT_SKIP_DB_CONNECT_BACKOFF] = "db_connect_backoff", [SIFT_SKIP_QUARANTINED] = "quarantined"
 	};
 
-	return names[why];
+	return (unsigned) why < SIFT_SKIP_N ? names[why] : "unknown";
 }
 
 void

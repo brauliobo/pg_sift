@@ -105,11 +105,11 @@ It returns **zero rows when everything is healthy**, and every row carries a cop
 | `stale_scope` | warn | A scope summary waits for a refresh (`sift.status().stale_scopes > 0`) | `SELECT * FROM sift.maintain('<rel>');` |
 | `format_upgrade_available` | info | A `sift_col` index or `sift_table` is still on Format Major 1 (works fully; Format 2.0 is smaller and faster) | `REINDEX INDEX CONCURRENTLY <idx>;` or `SELECT sift.upgrade_table('<tbl>');` |
 | `heap_visibility_low` | info | Under 50% of heap pages are all-visible, so scans vet extra heap pages | `VACUUM <table>;` |
-| `shared_cache_pressure` | warn | One shared-memory pool sits at 90% or more, refused a reservation, evicted over 1,000 entries, or is not shared (a row per pool) | `ALTER SYSTEM SET sift.shared_cache_kb = '<kb>';` |
+| `shared_cache_pressure` | warn | One shared-memory pool sits at 90% or more, refused a reservation, or is not shared (a row per pool) | `ALTER SYSTEM SET sift.shared_cache_kb = '<kb>';` |
 | `maint_workers_starved` | warn | `sift.async_maintenance` is on but no maintenance worker can start | `ALTER SYSTEM SET sift.max_maint_workers = 2;` |
 | `shared_preload_missing` | warn | `pg_sift` is not in `shared_preload_libraries`: the boot-time maintenance launcher and the standby horizon heartbeat are off | `ALTER SYSTEM SET shared_preload_libraries = '..., pg_sift';` and a restart |
 | `parallel_gather_disabled` | info | `max_parallel_workers_per_gather = 0` and a Format 2.0 relation is over 100 MB | `ALTER SYSTEM SET max_parallel_workers_per_gather = 2;` |
-| `deprecated_reloptions` | info | A Format 2.0 `sift_col` index carries options of Format 1 that 6.0 no longer documents | `ALTER INDEX <idx> RESET (<option>, ...);` |
+| `deprecated_reloptions` | info | A Format 2.0 `sift_col` index carries options of Format 1 that 6.0 no longer documents and the user wrote (not the `auto` choices a Format 1 build kept) | `ALTER INDEX <idx> RESET (<option>, ...);` |
 | `extension_not_preloaded` | info | `pg_sift` is in neither `session_preload_libraries` nor `shared_preload_libraries` | `ALTER DATABASE <db> SET session_preload_libraries = 'pg_sift';` |
 
 ### 3.4 Space, Free Extents, and `vblocks_left` (`sift.space()`)
