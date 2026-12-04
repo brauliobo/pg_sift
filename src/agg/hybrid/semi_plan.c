@@ -41,7 +41,11 @@
 #include "core/catalog.h"
 #include "core/sift.h"
 
+/* The location of a key-set test: PostgreSQL writes only offsets and -1 (every stored view, rule and SQL function body) */
+#define KEYSET_LOC (-2)
+
 static planner_hook_type prev_planner_hook;
+static bool semi_planning = false;
 
 static bool
 has_match(Node *node, void *context)
@@ -205,13 +209,13 @@ exists_key_set(Query *parse, SubLink *sl, int nquals)
 }
 
 static Node *
-boolean_test(Node *arg, BoolTestType type)
+boolean_test(Node *arg, BoolTestType type, ParseLoc location)
 {
 	BooleanTest *t = makeNode(BooleanTest);
 
 	t->arg = (Expr *) arg;
 	t->booltesttype = type;
-	t->location = -1;
+	t->location = location;
 	return (Node *) t;
 }
 
@@ -256,7 +260,7 @@ exists_as_arrays(Query *parse)
 		if (set == NULL)
 			out = lappend(out, q);
 		else
-			out = lappend(lappend(out, boolean_test(q, IS_TRUE)), boolean_test(set, IS_NOT_UNKNOWN));
+			out = lappend(lappend(out, boolean_test(q, IS_TRUE, -1)), boolean_test(set, IS_NOT_UNKNOWN, KEYSET_LOC));
 	}
 	if (!changed)
 		return NULL;
@@ -295,6 +299,38 @@ sift_hybrid_plan_base(SIFT_PLANNER_PARAMS)
 	return prev_planner_hook ? prev_planner_hook(SIFT_PLANNER_ARGS(parse)) : standard_planner(SIFT_PLANNER_ARGS(parse));
 }
 
+bool
+sift_hybrid_key_set(Expr *clause)
+{
+	const BooleanTest *bt = (const BooleanTest *) clause;
+	const Node *set;
+
+	if (!semi_planning || !IsA(clause, BooleanTest) || bt->booltesttype != IS_NOT_UNKNOWN || bt->location != KEYSET_LOC || !IsA(bt->arg, ScalarArrayOpExpr))
+		return false;
+	set = lsecond(((const ScalarArrayOpExpr *) bt->arg)->args);
+	return IsA(set, Param) && ((const Param *) set)->paramkind == PARAM_EXEC;
+}
+
+/* The plan of the query with key sets, the only one whose key-set tests the hybrid scan takes as hints */
+static PlannedStmt *
+plan_key_sets(SIFT_PLANNER_PARAMS)
+{
+	const bool	outer = semi_planning;
+	PlannedStmt *plan;
+
+	semi_planning = true;
+	PG_TRY();
+	{
+		plan = sift_hybrid_plan_base(SIFT_PLANNER_ARGS(parse));
+	}
+	PG_FINALLY();
+	{
+		semi_planning = outer;
+	}
+	PG_END_TRY();
+	return plan;
+}
+
 static PlannedStmt *
 semi_planner(SIFT_PLANNER_PARAMS)
 {
@@ -306,7 +342,7 @@ semi_planner(SIFT_PLANNER_PARAMS)
 
 	if (alt == NULL)
 		return std;
-	hyb = sift_hybrid_plan_base(SIFT_PLANNER_ARGS(alt));
+	hyb = plan_key_sets(SIFT_PLANNER_ARGS(alt));
 	if (is_hybrid_node(hyb->planTree) && (std == NULL || hyb->planTree->total_cost <= std->planTree->total_cost))
 		return hyb;
 	return std != NULL ? std : sift_hybrid_plan_base(SIFT_PLANNER_ARGS(parse));

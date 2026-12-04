@@ -512,8 +512,7 @@ arith_walk(Arith *a, const Expr *e)
 
 		a->has_const = true;
 		memcpy(&a->d->aux, &v, sizeof(v));
-		a->depth++;
-		return arith_token(a, SIFT_ARITH_CONST) && (a->max_depth = Max(a->max_depth, a->depth)) > 0;
+		return ++a->depth <= SIFT_ARITH_MAX_STACK && arith_token(a, SIFT_ARITH_CONST) && (a->max_depth = Max(a->max_depth, a->depth)) > 0;
 	}
 	return exprType((const Node *) e) == FLOAT8OID && arith_col(a, e);
 }

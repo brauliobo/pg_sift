@@ -163,6 +163,13 @@ sift_index_nulls_not_distinct(const IndexOptInfo *ix)
 #define sift_sort_disabled_cost()	(enable_sort ? 0.0 : disable_cost)
 #endif
 
+/* A minimal tuple of values (18 gives it room for extra bytes before the tuple) */
+#if PG_VERSION_NUM >= 180000
+#define sift_form_minimal_tuple(desc, values, isnull)	heap_form_minimal_tuple(desc, values, isnull, 0)
+#else
+#define sift_form_minimal_tuple(desc, values, isnull)	heap_form_minimal_tuple(desc, values, isnull)
+#endif
+
 /* A deliberate case fall-through: 19 builds with -Wimplicit-fallthrough=5, which ignores the comment form (its own is pg_fallthrough, absent in 17 and 18) */
 #if PG_VERSION_NUM >= 190000
 #define sift_fallthrough	pg_fallthrough

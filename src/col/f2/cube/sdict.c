@@ -46,7 +46,7 @@ sift_sdict_intern(SiftScopeDict *d, const char *s, uint32 len)
 	{
 		uint32		c = d->slot[h] - 1;
 
-		if (d->len[c] == len && memcmp(d->str[c], s, len) == 0)
+		if (d->len[c] == len && (len == 0 || memcmp(d->str[c], s, len) == 0))
 			return c;
 	}
 	if (d->n == d->cap)
@@ -64,7 +64,8 @@ sift_sdict_intern(SiftScopeDict *d, const char *s, uint32 len)
 			;
 	}
 	d->str[d->n] = MemoryContextAlloc(d->mcxt, len + 1);
-	memcpy(d->str[d->n], s, len);
+	if (len > 0)
+		memcpy(d->str[d->n], s, len);
 	d->len[d->n] = len;
 	d->slot[h] = ++d->n;
 	return d->n - 1;

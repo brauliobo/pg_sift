@@ -969,7 +969,7 @@ sift_agg_json_append_scankeys(List *jsonqual, Oid reloid, bool is_table, ScanKey
 
 	if (jsonqual == NIL)
 		return;
-	ops = sift_store_ops_for_oid(reloid, is_table)->jsonb;
+	ops = sift_store_ops_require(reloid, is_table)->jsonb;
 	foreach_ptr(List, q, jsonqual)
 	{
 		const char *key = intVal(linitial(q)) == JQ_LENGTH ? NULL : strVal(lthird(q));

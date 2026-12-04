@@ -99,7 +99,7 @@ scan_source_begin(ScopeScanSource *src, PlanState *ps, List *scope, List *scan, 
 	src->out = floatVal(lthird(prices));
 	src->parts = floatVal(list_nth(prices, 5));
 	src->part_cost = floatVal(list_nth(prices, 6));
-	src->ops = sift_store_ops_for_oid(src->spec->relid, src->spec->is_table);
+	src->ops = sift_store_ops_require(src->spec->relid, src->spec->is_table);
 	src->rel = sift_agg_source_open(src->spec->relid, src->spec->is_table, AccessShareLock, NULL);
 	if (src->spec->is_table)
 	{

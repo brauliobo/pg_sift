@@ -629,6 +629,7 @@ typedef struct TopNState
 	Datum	   *payload_values;
 	bool	   *payload_nulls;
 	int64		skip;			/* the OFFSET rows the node passes over */
+	ExprState  *offset;			/* the OFFSET the node skips itself (skips_offset), evaluated at each run */
 	SiftAggGpu	gpu;
 	bool		ran;
 	Tuplesortstate *sort;		/* the run that sorted its rows */
@@ -647,14 +648,14 @@ topn_begin(CustomScanState *node, EState *estate, int eflags)
 	const CustomScan *cs = (CustomScan *) node->ss.ps.plan;
 	List	   *tlist = lsecond(cs->custom_private);
 	sift_agg_test_wait();
-	int			i = 0;
 
 	st->spec = sift_agg_topn_spec_unpack(linitial(cs->custom_private));
 	st->quals = lthird(cs->custom_private);
+	st->offset = st->spec->skips_offset ? ExecInitExpr((Expr *) st->spec->offset, &node->ss.ps) : NULL;
 	st->nattrs = list_length(tlist);
 	st->attnos = palloc(st->nattrs * sizeof(AttrNumber));
 	foreach_node(TargetEntry, te, tlist)
-		st->attnos[i++] = ((Var *) te->expr)->varattno;
+		st->attnos[foreach_current_index(te)] = ((Var *) te->expr)->varattno;
 }
 
 static void
@@ -864,8 +865,7 @@ topn_run(TopNState *st, EState *estate)
 	Relation	source = sift_agg_source_open(st->spec->indexoid, st->spec->is_table, AccessShareLock, &in);
 	const SiftOrderOps *order = st->spec->is_table ? NULL : sift_store_order_ops(st->spec->indexoid, false);
 
-	st->skip = st->spec->skips_offset ? sift_agg_offset_value(st->spec->offset, &st->css.ss.ps) : 0;
-	st->spec->skip = (uint64) st->skip;
+	st->spec->skip = (uint64) (st->skip = sift_agg_offset_value(st->offset, st->css.ss.ps.ps_ExprContext));
 	sift_agg_source_enter(source, st->spec->is_table, estate->es_snapshot);
 	st->cx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg topn");
 	sift_agg_input_bind(&in, estate);

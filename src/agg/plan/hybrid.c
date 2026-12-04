@@ -40,10 +40,8 @@ compile_once(AggPlan *p, IndexOptInfo *ix, Relation irel, const SiftStoreSchema 
 		p->relid = ix->indexoid;
 		p->index = ix;
 		sift_agg_plan_index(p, irel);
-		if (p->ops == NULL)
-			return false;
 	}
-	return sift_agg_compile_head(p, (GroupPathExtraData *) extra, group_exprs);
+	return p->ops != NULL && sift_agg_compile_head(p, (GroupPathExtraData *) extra, group_exprs);
 }
 
 /* a member read that may raise for a row its leaves cannot hold (a cast of its text, the length of a value that is no array): all but the `->>` text of a member */
