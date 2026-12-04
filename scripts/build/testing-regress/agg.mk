@@ -261,4 +261,5 @@ TESTING_REGRESS += agg/wide/forms
 TESTING_REGRESS += agg/wide/sum_dict
 TESTING_REGRESS += agg/window/sum_overflow_cut
 TESTING_REGRESS += agg/window/topn_consolidated
+TESTING_REGRESS += agg/window_stacked_order
 TESTING_REGRESS += agg/zone_calendar

@@ -376,6 +376,13 @@ of_partition(Expr *e, Oid coll, List *part, List *colls)
 	return true;
 }
 
+/* The order the window wc sorts its input by, as the planner of subroot names it: its partition keys, then its own order. Not the pathkeys of its input, which reorder_chain leaves empty */
+static List *
+window_order(PlannerInfo *subroot, const WindowClause *wc)
+{
+	return make_pathkeys_for_sortclauses(subroot, list_concat_copy(wc->partitionClause, wc->orderClause), subroot->processed_tlist);
+}
+
 /*
  * The wants under the window of wp: those of its parent, which must keep each partition of the window in one run (an expression of the partition keys alone), then the order the window
  * sorts its input by (its partition keys, then its own order). in: the input of the window, under the Sort planned for it
@@ -412,7 +419,7 @@ window_wants(PlannerInfo *subroot, const WindowAggPath *wp, List *wants, List **
 			return false;
 		*out = lappend(*out, pw);
 	}
-	*out = list_concat(*out, wants_of(wp->subpath->pathkeys));
+	*out = list_concat(*out, wants_of(window_order(subroot, wp->winclause)));
 	return true;
 }
 
