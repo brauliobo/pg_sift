@@ -649,8 +649,33 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 				read[i].parts = (SiftPartDesc *) l->parts;
 			}
 
-			/* MEM[MEM-IDLE-07]: cachebudget plan snapshot ctx (L1 handle table; partition/part arrays zero-copy in SHM when available) */
+			keep_card = keep_card_view(s, meta, &mr, read, reused);
+			for (int k = 0; k < s->npartitions; k++)
+				if (!s->partlists[k].shm_borrowed && (!reused[k] || new_shm != NULL) && s->partlists[k].parts != NULL)
+					pfree(s->partlists[k].parts);
+			if (!keep_card)
+			{
+				sift_cache_delete_context(s->card_cx);
+				s->card_cx = NULL;
+				s->card_view = NULL;
+				s->card_built = false;
+				s->card_nsampled = 0;
+			}
+			if (s->partlists != NULL)
+				pfree(s->partlists);
+			if (!s->shm_owned_arrays)
+			{
+				if (s->partitions != NULL)
+					pfree(s->partitions);
+				if (s->scopes != NULL)
+					pfree(s->scopes);
+			}
+			if (s->part_id_ht != NULL)
+				pfree(s->part_id_ht);
+
+			/* MEM[MEM-IDLE-07]: cachebudget plan snapshot ctx (L1 handle table; partition/part arrays zero-copy in SHM when available); the old arrays are freed first, so a reload reuses their room */
 			MemoryContextSwitchTo(s->cx);
+			preserve_scope_maps(s, scopes, nscopes);
 			lists = palloc(Max(mr.n, 1) * sizeof(SiftPlanPartList));
 			for (int i = 0; i < mr.n; i++)
 			{
@@ -673,32 +698,6 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 				if (nscopes > 0)
 					memcpy(kept, scopes, (Size) nscopes * sizeof(SiftManifestScopeRef));
 			}
-
-			keep_card = keep_card_view(s, meta, &mr, lists, reused);
-			for (int k = 0; k < s->npartitions; k++)
-				if (!s->partlists[k].shm_borrowed && (!reused[k] || new_shm != NULL) && s->partlists[k].parts != NULL)
-					pfree(s->partlists[k].parts);
-			pfree(reused);
-			if (!keep_card)
-			{
-				sift_cache_delete_context(s->card_cx);
-				s->card_cx = NULL;
-				s->card_view = NULL;
-				s->card_built = false;
-				s->card_nsampled = 0;
-			}
-			preserve_scope_maps(s, scopes, nscopes);
-			if (s->partlists != NULL)
-				pfree(s->partlists);
-			if (!s->shm_owned_arrays)
-			{
-				if (s->partitions != NULL)
-					pfree(s->partitions);
-				if (s->scopes != NULL)
-					pfree(s->scopes);
-			}
-			if (s->part_id_ht != NULL)
-				pfree(s->part_id_ht);
 			s->part_id_ht = mr.n > PART_ID_HT_MIN_PARTITIONS ? part_id_table(entries, mr.n, &s->part_id_mask) : NULL;
 			s->partitions = entries;
 			s->partlists = lists;
