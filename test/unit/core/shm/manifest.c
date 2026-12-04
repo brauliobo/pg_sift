@@ -55,6 +55,8 @@ static uint64 allocs;
 static uint64 addresses;
 static int64 reserved;
 static bool reserve_fails;
+static int64 reserve_cap;
+static bool enlarge_fails;
 static pg_on_exit_callback exit_cb[4];
 static int	nexit;
 static bool exit_in_alloc;
@@ -145,6 +147,8 @@ sift_shm_reserve_shared(SiftShmPoolId pool, Size bytes)
 		reserve_fails = false;
 		throw_error();
 	}
+	if (reserve_cap > 0 && reserved + (int64) bytes > reserve_cap)
+		return false;
 	reserved += bytes;
 	return true;
 }
@@ -155,8 +159,31 @@ sift_shm_release_shared(SiftShmPoolId pool, Size bytes)
 	reserved -= bytes;
 }
 
+static uint64 evictions;
+
 void
 sift_shm_note_eviction(SiftShmPoolId pool, uint64 count)
+{
+	evictions += count;
+}
+
+void
+ResourceOwnerEnlarge(ResourceOwner owner)
+{
+	if (enlarge_fails)
+	{
+		enlarge_fails = false;
+		throw_error();
+	}
+}
+
+void
+ResourceOwnerRemember(ResourceOwner owner, Datum value, const ResourceOwnerDesc *kind)
+{
+}
+
+void
+ResourceOwnerForget(ResourceOwner owner, Datum value, const ResourceOwnerDesc *kind)
 {
 }
 
@@ -766,6 +793,72 @@ test_forget_attaches_nothing(void)
 	SIFT_CHECKF(snap_of(&m.locator) == InvalidDsaPointer, "a writer with the area retires the snapshot of the dead slot");
 }
 
+static int
+part_order_any(const void *a, const void *b)
+{
+	return 0;
+}
+
+static void
+publish_spec(void *arg)
+{
+	SiftShmSnapSpec *spec = arg;
+
+	(void) sift_shm_manifest_publish(&build_meta, spec);
+}
+
+/* A build whose part lists cannot be inherited from the snapshot it replaces (its pin fails) frees the snapshot it made: the area and the ledger are as they were */
+static void
+test_failed_inherit_frees_snapshot(void)
+{
+	SiftShmSnapSpec spec = spec_of(4);
+	int64		before_reserved;
+	uint32		before_snaps;
+
+	build_meta = meta_of(24, 21000, 3);
+	(void) published_snap(&build_meta);
+	build_meta.manifest_version = 4;
+	SIFT_CHECK(sift_shm_manifest_publish(&build_meta, NULL));
+	before_reserved = reserved;
+	before_snaps = pg_atomic_read_u32(&table->snaps_live);
+	spec.part_order = part_order_any;
+	enlarge_fails = true;
+	SIFT_CHECKF(raises(publish_spec, &spec), "the pin of the snapshot to inherit from fails");
+	SIFT_CHECKF(pg_atomic_read_u32(&table->snaps_live) == before_snaps && reserved == before_reserved,
+				"a build that failed to inherit keeps its snapshot (snaps_live %u, %u before; %lld bytes of the ledger)", pg_atomic_read_u32(&table->snaps_live), before_snaps,
+				(long long) (reserved - before_reserved));
+	sift_shm_manifest_invalidate(&build_meta.locator, false);
+}
+
+static void
+install_list(const SiftShmManifestSnap *snap, void *arg)
+{
+	static const uint8 list[256];
+
+	(void) sift_shm_snap_part_list_install(snap, 0, list, sizeof(list));
+}
+
+/* A reader that installs a list when the pool is full evicts a cold snapshot for it: in its epoch nothing it retires could be freed, so it evicts once it has left the epoch */
+static void
+test_list_install_evicts_when_full(void)
+{
+	SiftShmIndexMeta cold = meta_of(25, 21100, 3);
+	SiftShmIndexMeta hot = meta_of(25, 21101, 3);
+	SiftShmManifestSnap *snap;
+	uint64		evicted = evictions;
+
+	(void) published_snap(&cold);
+	snap = published_snap(&hot);
+	pg_atomic_write_u64(&slot_probe(table, &hot.locator)->last_used_tick, UINT64_MAX);
+	reserve_cap = reserved;
+	SIFT_CHECK(sift_shm_snap_with_epoch(&hot.locator, hot.manifest_version, install_list, NULL));
+	reserve_cap = 0;
+	SIFT_CHECKF(sift_shm_snap_part_list(snap, 0) != NULL, "a full pool refuses the list of a reader for ever (evictions %llu)", (unsigned long long) (evictions - evicted));
+	SIFT_CHECKF(evictions > evicted, "no cold snapshot was evicted for the list");
+	sift_shm_manifest_invalidate(&hot.locator, false);
+	sift_shm_manifest_invalidate(&cold.locator, false);
+}
+
 static void
 test_hold_evicts_victim_snapshot(void)
 {
@@ -822,6 +915,7 @@ main(void)
 	test_meta_keeps_snapshot();
 	test_oom_build_released();
 	test_hold_evicts_victim_snapshot();
+	test_list_install_evicts_when_full();
 #ifndef __SANITIZE_THREAD__
 	/* one thread; ThreadSanitizer does not find the jmp_buf of a PG_TRY that the ERROR goes to */
 	test_failed_build_released();
@@ -832,6 +926,7 @@ main(void)
 	test_hold_same_slot_ignores_drop_fail();
 	test_invalidate_unattached_raises_nothing();
 	test_forget_attaches_nothing();
+	test_failed_inherit_frees_snapshot();
 #endif
 	return sift_check_summary();
 }

@@ -72,7 +72,10 @@ del_index_remove(SiftTxnStage *st, int row)
 	uint32		at = del_slot(st, st->dels[row].tid);
 
 	while (st->del_htab[at] != row + 1)
+	{
+		SIFT_INVARIANT(st->del_htab[at] != 0, "sift: the index of the staged deletes does not name delete %d", row);
 		at = (at + 1) & mask;
+	}
 	for (uint32 next = (at + 1) & mask; st->del_htab[next] != 0; next = (next + 1) & mask)
 	{
 		uint32		home = del_slot(st, st->dels[st->del_htab[next] - 1].tid);

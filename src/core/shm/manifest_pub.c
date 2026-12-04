@@ -158,6 +158,31 @@ keeps_snapshot(const SiftShmIndexSlot *s, const SiftShmIndexMeta *m)
 		RelFileLocatorEquals(s->meta.locator, m->locator) && s->meta.manifest_version == m->manifest_version;
 }
 
+/* The snapshot of a slot, swapped out under the build_lock of the slot: the dsa_pointer the slot had */
+static dsa_pointer
+sift_shm_slot_swap_snap(SiftShmIndexSlot *s, dsa_pointer dp)
+{
+	dsa_pointer old;
+
+	LWLockAcquire(&s->build_lock, LW_EXCLUSIVE);
+	old = sift_shm_slot_set_snap(s, dp);
+	LWLockRelease(&s->build_lock);
+	return old;
+}
+
+#define TICK_EVERY		64
+
+/* The clock moves once in TICK_EVERY publications of a backend, and the slots are marked with it as it reads: LRU does not need more, and no publication writes the line of the clock */
+static uint64
+sift_shm_tick(Table *t)
+{
+	static uint32 publications;
+
+	if ((++publications % TICK_EVERY) == 0)
+		pg_atomic_fetch_add_u64(&t->clock, 1);
+	return pg_atomic_read_u64(&t->clock);
+}
+
 /*
  * The meta, and the snapshot dp when the write replaces it, go to the slot unless it refuses them; the check and the write are one hold of its build_lock (held), so a writer that holds that lock alone
  * and commits a newer version in between is not undone. The snapshot the slot had goes to *old
@@ -427,7 +452,18 @@ publish_built(Table *t, const SiftShmIndexMeta *meta, const SiftShmSnapSpec *spe
 	{
 		*dp = sift_shm_snap_build(t, a, &meta->locator, spec);
 		if (*dp != InvalidDsaPointer)
-			inherit_part_lists(t, a, meta, spec, *dp);
+		{
+			PG_TRY();
+			{
+				inherit_part_lists(t, a, meta, spec, *dp);
+			}
+			PG_CATCH();
+			{
+				sift_shm_snap_free(a, dsa_get_address(a, *dp));
+				PG_RE_THROW();
+			}
+			PG_END_TRY();
+		}
 	}
 	m.state_flags = SIFT_SHM_SLOT_VALID | (RecoveryInProgress() ? SIFT_SHM_SLOT_STANDBY : 0);
 	if (*dp != InvalidDsaPointer)
