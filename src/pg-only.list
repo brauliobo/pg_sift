@@ -1118,6 +1118,7 @@ core/inspect.h
 core/jsonbuild.c
 core/leak_test.c
 core/limits.c
+core/locator.h
 core/log_pages.c
 core/maint/cut.c
 core/maint/db.c

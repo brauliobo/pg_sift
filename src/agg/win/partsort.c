@@ -5,6 +5,7 @@
 #include "core/host.h"
 
 #include <math.h>
+#include <stdalign.h>
 
 #include "agg/batch.h"
 #include "agg/win/partsort.h"

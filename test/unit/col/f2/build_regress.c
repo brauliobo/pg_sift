@@ -68,6 +68,11 @@ FlushErrorState(void)
 }
 
 void
+sift_fsm_high_water_check(Relation rel, BlockNumber start, uint32 n)
+{
+}
+
+void
 pg_re_throw(void)
 {
 	if (PG_exception_stack != NULL)

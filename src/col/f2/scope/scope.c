@@ -703,6 +703,7 @@ sift_f2_scope_layout(Relation rel, int ord, SiftF2ScopeLayout *out)
 	const SiftF2Store *store = sift_f2_store_open(rel);
 	SiftF2ScopeCfg sc;
 	SiftScopeMeta meta;
+	SiftScopeMapMeasures cached_maps;
 	const SiftPlanSnapshot *plan;
 	const SiftManifestScopeRef *ref;
 
@@ -715,7 +716,6 @@ sift_f2_scope_layout(Relation rel, int ord, SiftF2ScopeLayout *out)
 	ref = sift_f2_scope_ref(plan, ord);
 	if (ref != NULL)
 	{
-		SiftScopeMapMeasures cached_maps;
 		uint32		schema_hash = 0;
 
 		if (sift_plan_scope_map_get(plan, ord, ref->meta_gen, &schema_hash, &cached_maps, &dims_layout))

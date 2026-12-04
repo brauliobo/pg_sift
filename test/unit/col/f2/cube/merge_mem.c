@@ -577,6 +577,30 @@ discard_append(void *arg, const void *bytes, uint64 len)
 	(void) len;
 }
 
+/* the record of key ord of m as sift_emit_object() and sift_emit_stream_key() take it: its level-1 nodes and level-2 block, read in place */
+static void
+rec_of(const SiftScopeMeta *m, uint32 ord, const SiftScopeL2Root *root, SiftKeyRec *rec)
+{
+	const uint32 l2_base = (root->flags & SIFT_L2_REL_OFF) != 0 ? 0 : root->all_cube_off;
+	const uint64 l2_end = root->nmonths > 0 ?
+		(uint64) root->month_dir_off + (uint64) root->nmonths * sizeof(SiftScopeMonthCell) :
+		(uint64) l2_base + root->all_cube_len;
+
+	*rec = (SiftKeyRec) {.root = *root,.from_ord = ord,.from = m,.nnodes = root->l1_count};
+	rec->nodes = palloc0(sizeof(SiftKeyNodeRec) * Max(root->l1_count, 1));
+	for (uint32 i = 0; i < root->l1_count; i++)
+	{
+		const SiftScopeL1Node *nd = sift_scope_node_at(m, root->l1_first + i, &(SiftScopeL1Node) {0});
+		const uint32 old_base = (nd->flags & SIFT_L1_REL_OFF) != 0 ? 0 : nd->ref_off;
+
+		rec->nodes[i] = (SiftKeyNodeRec) {.node = *nd,.block_len = (uint32) (sift_block_end(nd) - old_base),
+		.block_off = sift_scope_l1_base(m, nd),.from = m};
+	}
+	rec->topk_wide = (m->hdr.flags & SIFT_SMETA_TOPK_WIDE) != 0;
+	rec->l2block_len = (uint32) (l2_end - l2_base);
+	rec->l2block_off = root->all_cube_off;
+}
+
 static void
 test_byte_parity_and_abort(const RawBuf *src_buf)
 {
@@ -606,9 +630,9 @@ test_byte_parity_and_abort(const RawBuf *src_buf)
 			SiftScopeL2Root rbuf = {0};
 			const SiftScopeL2Root *rt = sift_scope_root_at(&src_meta, src_ord, &rbuf);
 
-			sift_join_rec_copy(&src_meta, src_ord, rt, &recs_leg[i]);
+			rec_of(&src_meta, src_ord, rt, &recs_leg[i]);
 			recs_leg[i].root.scope_key = 10000 + (int64) i;
-			sift_join_rec_copy(&src_meta, src_ord, rt, &recs_str[i]);
+			rec_of(&src_meta, src_ord, rt, &recs_str[i]);
 			recs_str[i].root.scope_key = 10000 + (int64) i;
 		}
 		em_leg.hdr = src_meta.hdr;
@@ -663,7 +687,7 @@ test_byte_parity_and_abort(const RawBuf *src_buf)
 			const SiftScopeL2Root *rt = sift_scope_root_at(&src_meta, src_ord, &rbuf);
 			SiftKeyRec	rec = {0};
 
-			sift_join_rec_copy(&src_meta, src_ord, rt, &rec);
+			rec_of(&src_meta, src_ord, rt, &rec);
 			rec.root.scope_key = 20000 + (int64) i;
 			sift_emit_stream_key(st, &rec);
 			sift_key_rec_free(&rec, true);

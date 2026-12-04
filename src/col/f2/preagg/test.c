@@ -678,7 +678,9 @@ sift_test_f2_compact(PG_FUNCTION_ARGS)
 	ArrayType  *a = PG_GETARG_ARRAYTYPE_P(3);
 	int			ng = ArrayGetNItems(ARR_NDIM(a), ARR_DIMS(a));
 	uint64	   *gens = palloc(Max(ng, 1) * sizeof(uint64));
-	SiftPartSpec spec = (sift_col_is_index(rel) && sift_col_format_major(rel) == SIFT_FORMAT2_MAJOR) ? sift_f2_rel(rel)->spec : f2t_spec(PG_GETARG_BOOL(4));
+	bool		f2 = sift_col_is_index(rel) && sift_col_format_major(rel) == SIFT_FORMAT2_MAJOR;
+	SiftPartSpec spec = f2 ? sift_f2_rel(rel)->spec : f2t_spec(PG_GETARG_BOOL(4));
+	const SiftCompactFold *fold = sift_compact_fold;
 	SiftCompactResult res;
 	bool		done;
 	Datum		v[13];
@@ -688,15 +690,19 @@ sift_test_f2_compact(PG_FUNCTION_ARGS)
 	for (int i = 0; i < ng; i++)
 		gens[i] = src[i];
 	sift_compact_dict_remap = PG_NARGS() < 6 || PG_GETARG_BOOL(5);
+	/* a relation of the test access method has no column-delta chain, and the leaves of the synthetic spec are not those of a store the fold could read */
+	if (!f2)
+		sift_compact_fold = NULL;
 	PG_TRY();
 	{
-		SiftCompactCut cut = (sift_col_is_index(rel) && sift_col_format_major(rel) == SIFT_FORMAT2_MAJOR) ? sift_f2_rel_cut(sift_f2_rel(rel)) : SIFT_COMPACT_HOT_CUT(PG_INT64_MIN);
+		SiftCompactCut cut = f2 ? sift_f2_rel_cut(sift_f2_rel(rel)) : SIFT_COMPACT_HOT_CUT(PG_INT64_MIN);
 
 		done = sift_partition_cut_online(rel, PG_GETARG_INT64(1), f2t_arg_bound(fcinfo, 2, lo), gens, ng, &spec, cut, sift_horizon(rel), &res);
 	}
 	PG_FINALLY();
 	{
 		sift_compact_dict_remap = true;
+		sift_compact_fold = fold;
 	}
 	PG_END_TRY();
 	v[0] = BoolGetDatum(done);

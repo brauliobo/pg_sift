@@ -5,6 +5,7 @@
 #include "core/host.h"
 
 #include <math.h>
+#include <stdalign.h>
 
 #include "agg/batch.h"
 #include "agg/win/par.h"
@@ -131,7 +132,7 @@ grow_rows(Regroup *g)
 		return false;
 	for (int c = 0; c < g->spec.ncols; c++)
 	{
-		g->data[c] = g->cap == 0 ? MemoryContextAlloc(g->cx, (Size) cap * g->esz[c]) : repalloc(g->data[c], (Size) cap * g->esz[c]);
+		g->data[c] = g->cap == 0 ? MemoryContextAllocAligned(g->cx, (Size) cap * g->esz[c], alignof(SiftI128), 0) : repalloc(g->data[c], (Size) cap * g->esz[c]);
 		g->valid[c] = g->cap == 0 ? MemoryContextAlloc(g->cx, cap) : repalloc(g->valid[c], cap);
 	}
 	g->tag = g->cap == 0 ? MemoryContextAlloc(g->cx, (Size) cap * sizeof(uint64)) : repalloc(g->tag, (Size) cap * sizeof(uint64));

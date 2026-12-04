@@ -28,6 +28,7 @@ counted_read_u32(volatile pg_atomic_uint32 *p)
 	return pg_atomic_read_u32(p);
 }
 
+#undef pg_atomic_read_u32
 #define pg_atomic_read_u32 counted_read_u32
 
 #include "core/shm/lease.c"

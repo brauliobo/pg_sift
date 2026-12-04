@@ -222,6 +222,12 @@ sift_par_end(SiftParLeader *ldr)
 {
 }
 
+bool
+sift_maint_file_is_new(Relation rel)
+{
+	return false;
+}
+
 Size
 dsa_minimum_size(void)
 {

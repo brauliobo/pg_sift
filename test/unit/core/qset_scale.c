@@ -30,6 +30,12 @@ sift_dsm_join(const char *name, Size size, SiftDsmInit init)
 	return stub_segment(size, init);
 }
 
+int
+sift_tranche_shared(const char *name)
+{
+	return 0;
+}
+
 dsa_area *
 dsa_create_ext(int tranche_id, size_t init_segment_size, size_t max_segment_size)
 {
@@ -200,6 +206,7 @@ test_refresh_waits_for_inline_writer(void)
 	pthread_t	t;
 
 	SIFT_DSM_INIT_CALL(qset_init, q);
+	qset_tranche_registered = false;	/* a set made again: this backend has not seen its lock yet */
 	pg_atomic_init_u32(&writer_held, 0);
 	pg_atomic_init_u32(&writer_go, 0);
 	for (int i = 0; i < 3; i++)

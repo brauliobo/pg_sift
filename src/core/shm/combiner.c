@@ -113,8 +113,8 @@ resolve(const SiftCombArena *a, CombLead *ld, uint32 own_idx)
 		SiftCombHdr *hdr = slot_at(a, ld->idx[i]);
 		int32		procno = hdr->procno;
 
-		pg_write_barrier();
-		pg_atomic_write_u32(&hdr->state, ld->fin[i] == SIFT_COMB_WAITING ? SIFT_COMB_RETRY : ld->fin[i]);
+		/* a full barrier: the read of procno and the writes of the batch come before the state that gives the slot back to its writer, who may reuse it */
+		pg_atomic_write_membarrier_u32(&hdr->state, ld->fin[i] == SIFT_COMB_WAITING ? SIFT_COMB_RETRY : ld->fin[i]);
 		if (ld->idx[i] != own_idx)
 			sift_shm_wake(procno);
 	}

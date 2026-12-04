@@ -79,6 +79,7 @@ typedef struct Fill
 	int			ncols;
 	uint32		put;
 	struct varlena *v;
+	TupleDesc	desc;
 	SiftGTopK  *t;
 } Fill;
 
@@ -89,7 +90,7 @@ fill(void *arg)
 	Datum		values[3] = {0, PointerGetDatum(f->v), PointerGetDatum(f->v)};
 	bool		isnull[3] = {false, false, false};
 
-	f->t = sift_gtopk_new(CurrentMemoryContext, f->k, desc_of(f->ncols), 1, &item, false);
+	f->t = sift_gtopk_new(CurrentMemoryContext, f->k, f->desc, 1, &item, false);
 	for (f->put = 0; f->put < f->rows; f->put++)
 	{
 		values[0] = Int64GetDatum(-(int64) f->put);
@@ -103,7 +104,9 @@ run(Fill *f)
 	bool		ok;
 
 	f->v = text_of(f->bytes);
+	f->desc = desc_of(f->ncols);
 	ok = pgshim_try(fill, f);
+	free(f->desc);
 	free(f->v);
 	return ok;
 }

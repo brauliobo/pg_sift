@@ -22,7 +22,7 @@
 #   fast-to-detect ones), the differential test of the aggregate pushdown and its self-test (scripts/run/coldiff.sh, docs/AGG.md), the proof of
 #   the coverage table, a 15 s soak, an 18 s column-index soak (scripts/run/colsoak.sh) and a
 #   fuzz pass with shorter loops (scripts/run/fuzz.sh).
-# SANITIZE=1 makes quick run on the ASan build too (assert.yml runs the fuzzers and the leak set that way, one seed each, weekly). The long soaks (scripts/run/soak.sh, scripts/run/colsoak.sh), the 250,000 row
+# SANITIZE=1 makes quick run on the ASan build too (the asan-ubsan job of ci-san.yml runs the fuzzers and the leak set that way, one seed each). The long soaks (scripts/run/soak.sh, scripts/run/colsoak.sh), the 250,000 row
 # plan gates (scripts/run/plangate.sh --rows 250000) and the exhaustive fault matrix (SIFT_CI_JOBS=fault/matrix) are run by hand.
 #
 # The suites are cut into jobs (a regression test, a TAP file, a differential test...) that a pool of lanes takes from one

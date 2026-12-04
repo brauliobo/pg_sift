@@ -292,6 +292,10 @@ check "post-cancel parallel rebuild succeeded (workers=$rec_w dig=$rec_dig chk=$
 sql spm "DROP TABLE facts, entity_groups" >/dev/null || bail "cleanup failed"
 traps=$(grep -cE 'TRAP:|PANIC:|terminated by signal' <(node_log spm) || true)
 check "server log has 0 TRAP/PANIC/signal crashes ($traps)" test "$traps" -eq 0
-check "total runtime under 20s budget (elapsed=$((SECONDS - t0))s)" test $((SECONDS - t0)) -lt 20
+if [[ -z ${SIFT_PRELOAD:-} ]]; then
+	check "total runtime under 20s budget (elapsed=$((SECONDS - t0))s)" test $((SECONDS - t0)) -lt 20
+else
+	skip 1 "the sanitizer's instrumentation, not the merge, sets the runtime (SANITIZE=1)"
+fi
 
 finish

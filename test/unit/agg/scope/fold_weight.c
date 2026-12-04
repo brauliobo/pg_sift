@@ -215,14 +215,15 @@ test_weighted_fold_mixed_aggs(void)
 		sift_i128_of_i64(999),
 		sift_i128_of_i64(400)
 	};
+	int64		n64_data[5] = {1000, -250, 0, 999, 400};
 	uint64		i32_valid[SIFT_VEC_WORDS] = {0x17};	/* row 3 is NULL */
-	uint64		n128_valid[SIFT_VEC_WORDS] = {0x1B};	/* row 2 is NaN (invalid + nan bit) */
-	uint64		n128_nan[SIFT_VEC_WORDS] = {0x04};
+	uint64		num_valid[SIFT_VEC_WORDS] = {0x1B};	/* row 2 is NaN (invalid + nan bit) */
+	uint64		num_nan[SIFT_VEC_WORDS] = {0x04};
 	SiftVec		v_mem = {.type = SVEC_I64,.all_valid = true,.data = members_data};
 	SiftVec		v_i32 = {.type = SVEC_I32,.all_valid = false,.data = i32_data,.valid = i32_valid};
 	SiftVec		v_i64 = {.type = SVEC_I64,.all_valid = true,.data = i64_data};
 	SiftVec		v_f64 = {.type = SVEC_F64,.all_valid = true,.data = f64_data};
-	SiftVec		v_n128 = {.type = SVEC_NUM128,.all_valid = false,.data = n128_data,.valid = n128_valid,.nan = n128_nan};
+	SiftVec		v_n64 = {.type = SVEC_NUM64,.all_valid = false,.data = n64_data,.valid = num_valid,.nan = num_nan};
 	SiftVec		v_wide = {.type = SVEC_NUM128,.all_valid = true,.data = n128_data};
 	SiftAggCall aggs[10] = {
 		{.kind = SAGG_COUNT_STAR},
@@ -236,7 +237,7 @@ test_weighted_fold_mixed_aggs(void)
 		{.kind = SAGG_MAX,.arg = {.typid = INT8OID}},
 		{.kind = SAGG_COUNT_DISTINCT,.arg = {.typid = INT8OID}},
 	};
-	SiftVec	   *args[10] = {NULL, &v_i32, &v_i64, &v_f64, &v_n128, &v_n128, &v_wide, &v_i64, &v_i64, &v_i64};
+	SiftVec	   *args[10] = {NULL, &v_i32, &v_i64, &v_f64, &v_n64, &v_n64, &v_wide, &v_i64, &v_i64, &v_i64};
 	SiftAggSpec spec = {.naggs = 10,.agg = aggs};
 	SiftAggGroup group = {.spec = &spec};
 	SiftBatchSel bs = {.n_raw = 5,.n_active = 5,.all_active = true};

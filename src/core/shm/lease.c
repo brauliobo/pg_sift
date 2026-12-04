@@ -141,7 +141,7 @@ slot_find(SiftMetaLeaseTable *t, const RelFileLocator *loc, uint64 *seq)
 		if (q & 1)
 			continue;
 		pg_read_barrier();
-		mine = s->live && RelFileLocatorEquals(s->locator, *loc);
+		mine = __atomic_load_n(&s->live, __ATOMIC_RELAXED) && RelFileLocatorEquals(sift_locator_load_relaxed(&s->locator), *loc);
 		pg_read_barrier();
 		if (mine && pg_atomic_read_u64(&s->seq) == q)
 		{
@@ -171,8 +171,8 @@ retire_pool(SiftMetaLeaseTable *t, SiftMetaLeaseSlot *s, RelFileLocator *discard
 static void
 slot_reset(SiftMetaLeaseSlot *s, const RelFileLocator *loc, uint64 odd_seq, TimestampTz now)
 {
-	s->locator = *loc;
-	s->live = 1;
+	sift_locator_store_relaxed(&s->locator, loc);
+	__atomic_store_n(&s->live, 1, __ATOMIC_RELAXED);
 	pg_atomic_write_u64(&s->tick, (uint64) now);
 	pg_atomic_write_u64(&s->gen_cur, 0);
 	pg_atomic_write_u64(&s->gen_end, 0);
@@ -193,7 +193,7 @@ slot_take(SiftMetaLeaseTable *t, const RelFileLocator *loc, TimestampTz now, uin
 	for (int p = 0; p < SIFT_LEASE_PROBES; p++)
 	{
 		SiftMetaLeaseSlot *s = lease_slot_at(t, (h + p) & mask);
-		uint64		tick = s->live ? pg_atomic_read_u64(&s->tick) : 0;
+		uint64		tick = __atomic_load_n(&s->live, __ATOMIC_RELAXED) ? pg_atomic_read_u64(&s->tick) : 0;
 		uint32		expected = 0;
 
 		if (tick >= oldest || !LWLockConditionalAcquire(&s->lock, LW_EXCLUSIVE))
@@ -267,7 +267,7 @@ slot_forget(SiftMetaLeaseSlot *s, uint64 seq)
 		pg_atomic_write_u64(&s->seq, seq + 1);
 		pg_write_barrier();
 		slot_reset(s, &s->locator, seq + 1, 0);
-		s->live = 0;
+		__atomic_store_n(&s->live, 0, __ATOMIC_RELAXED);
 		pg_write_barrier();
 		pg_atomic_write_u64(&s->seq, seq + 2);
 	}
