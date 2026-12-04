@@ -58,6 +58,7 @@
 #include "core/page_io.h"
 #include "col/scope/scope.h"
 #include "core/xid_cache.h"
+#include "core/sql/sql.h"
 
 #define F2_TID_BATCH_GRANULES		1024
 #define CIC_SNAPSHOT_LOG_MS		5000
@@ -82,11 +83,9 @@ Datum
 sift_test_f2_vac_stats(PG_FUNCTION_ARGS)
 {
 	bool		reset = PG_GETARG_BOOL(0);
-	TupleDesc	desc;
 	Datum		values[7];
 	bool		nulls[7] = {false};
 
-	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &desc) == TYPEFUNC_COMPOSITE, "return type must be a row type");
 	values[0] = Int64GetDatum((int64) vac_stats.parts_clean_skipped);
 	values[1] = Int64GetDatum((int64) vac_stats.parts_sparse_probed);
 	values[2] = Int64GetDatum((int64) vac_stats.parts_tid_scanned);
@@ -96,7 +95,7 @@ sift_test_f2_vac_stats(PG_FUNCTION_ARGS)
 	values[6] = Int64GetDatum((int64) vac_stats.slab_rows_offered);
 	if (reset)
 		memset(&vac_stats, 0, sizeof(vac_stats));
-	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(desc, values, nulls)));
+	PG_RETURN_DATUM(sift_result_row(fcinfo, values, nulls));
 }
 #endif
 

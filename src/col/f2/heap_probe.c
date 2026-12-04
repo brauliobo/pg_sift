@@ -30,6 +30,7 @@
 #include "core/limits.h"
 #include "core/memtrack.h"
 #include "core/visibility/visibility.h"
+#include "core/sql/sql.h"
 
 #ifdef SIFT_TESTING
 typedef struct ProbeStatsAccum
@@ -52,11 +53,9 @@ Datum
 sift_test_f2_probe_stats(PG_FUNCTION_ARGS)
 {
 	bool		reset = PG_GETARG_BOOL(0);
-	TupleDesc	desc;
 	Datum		values[8];
 	bool		nulls[8] = {false};
 
-	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &desc) == TYPEFUNC_COMPOSITE, "return type must be a row type");
 	values[0] = Int64GetDatum((int64) last_probe_stats.vm_pages_read);
 	values[1] = Int64GetDatum((int64) last_probe_stats.heap_pages_read);
 	values[2] = Int64GetDatum((int64) last_probe_stats.batches);
@@ -67,7 +66,7 @@ sift_test_f2_probe_stats(PG_FUNCTION_ARGS)
 	values[7] = Int64GetDatum((int64) last_probe_stats.vm_cache_overflow_skips);
 	if (reset)
 		memset(&last_probe_stats, 0, sizeof(last_probe_stats));
-	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(desc, values, nulls)));
+	PG_RETURN_DATUM(sift_result_row(fcinfo, values, nulls));
 }
 #endif
 

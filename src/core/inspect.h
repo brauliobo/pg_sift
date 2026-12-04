@@ -25,6 +25,18 @@ extern void sift_require_stats_reader(const char *fn);
 /* Errors unless the caller holds one of the rights any_of on the table of the relation (an index: the table of the index): the check a function makes before it locks the relation, and again after */
 extern void sift_require_acl(Oid relid, AclMode any_of);
 
+/* The relation a function changes, locked with lock: sift_require_acl before the lock and after it, and an index has the table of the index locked first, as VACUUM and the maintenance lock it */
+extern Relation sift_open_target(Oid relid, LOCKMODE lock, AclMode any_of);
+
+/*
+ * A relation a listing of every relation names, locked with lock: NULL for one that is gone, or a temporary relation of another session (only that session reads its pages). With busy, the
+ * lock is not waited for: NULL and *busy when another transaction holds one that conflicts.
+ */
+extern Relation sift_try_open_listed(Oid relid, LOCKMODE lock, bool *busy);
+
+/* Errors in a read-only transaction and during recovery: the check of a function, named fn, that writes a relation */
+extern void sift_require_writable(const char *fn);
+
 /* sift_may_inspect of the table of an index, or of a table: what the registries of the server (quarantine, jobs, progress) filter their rows by */
 extern bool sift_may_inspect_rel(Oid rel);
 

@@ -24,6 +24,7 @@
 #include "col/f2/scope/dims.h"
 #include "col/f2/scope/map_meas.h"
 #include "col/f2/scope/mem.h"
+#include "core/sql/sql.h"
 
 /* A prebuilt summary the validation can patch: of the schema and measures of now, with the pairs it was built from kept once each, as an uncoded member reads them */
 static SiftScopePairMap *
@@ -88,17 +89,15 @@ Datum
 sift_test_f2_fast_flip_stats(PG_FUNCTION_ARGS)
 {
 	bool		reset = PG_GETARG_BOOL(0);
-	TupleDesc	desc;
 	Datum		v[3];
 	bool		n[3] = {false};
 
-	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &desc) == TYPEFUNC_COMPOSITE, "return type must be a row type");
 	v[0] = Int64GetDatum(fast_flip_stats.flips);
 	v[1] = Int64GetDatum(fast_flip_stats.spans_copied);
 	v[2] = Int64GetDatum(fast_flip_stats.bytes_copied);
 	if (reset)
 		memset(&fast_flip_stats, 0, sizeof(fast_flip_stats));
-	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(desc, v, n)));
+	PG_RETURN_DATUM(sift_result_row(fcinfo, v, n));
 }
 #endif
 

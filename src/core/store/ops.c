@@ -28,7 +28,8 @@ sift_store_ops_register(const SiftStoreOps *ops)
 {
 	SIFT_INVARIANT(ops != NULL && ops->name != NULL && ops->owns_rel != NULL &&
 				   ops->schema != NULL && ops->stats != NULL &&
-				   ops->open != NULL && ops->leaf_holds != NULL,
+				   ops->open != NULL && ops->leaf_holds != NULL &&
+				   (ops->order == NULL || (ops->order->sorted_by != NULL && ops->order->lead_att != NULL)),
 				   "sift: incomplete SiftStoreOps registration");
 	for (int i = 0; i < nregistered_ops; i++)
 		if (registered_ops[i] == ops)

@@ -620,6 +620,9 @@ sift_keystore_refresh(SiftKeyStore *ks)
 int64
 sift_keystore_find_code(SiftKeyStore *ks, const char *s, uint32 len)
 {
+	if (!ks->view->loaded)
+		pfree(view_refresh(ks));
+	view_index(ks);
 	return view_find(ks->view, s, len, sift_cdict_mem_hash(s, len));
 }
 

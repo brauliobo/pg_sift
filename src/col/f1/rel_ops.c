@@ -24,10 +24,10 @@ sift_f1_max_leaves(void)
 }
 
 int
-sift_f1_derived_leaves(Relation index, SiftColRel *r, SiftColDef *defs, int n)
+sift_f1_derived_leaves(Relation index, SiftColRel *r, SiftColDef *defs, int n, int max)
 {
 	r->f1 = palloc0(sizeof(SiftColF1Rel));
-	return sift_conn_leaves(index, defs, n, r->f1->conn_found, &r->f1->nconn);
+	return sift_conn_leaves(index, defs, n, max, r->f1->conn_found, &r->f1->nconn);
 }
 
 /* The leaves the rollup options left out, said once by the statement that builds the index (its state is made again at every step of the build) */

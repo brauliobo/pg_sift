@@ -233,8 +233,10 @@ statement_begin(void)
 {
 	if (depth++ == 0 && census_kb >= 0)
 	{
-		if (dbname[0] == '\0')
-			strlcpy(dbname, get_database_name(MyDatabaseId), sizeof(dbname));
+		const char *db = dbname[0] == '\0' ? get_database_name(MyDatabaseId) : NULL;
+
+		if (db != NULL)
+			strlcpy(dbname, db, sizeof(dbname));
 		if (!have_last)
 			take(&last);
 		have_last = true;
@@ -264,9 +266,9 @@ statement_end(const char *query)
 static void
 census_run(SIFT_RUN_PARAMS)
 {
-	statement_begin();
 	PG_TRY();
 	{
+		statement_begin();
 		if (prev_run != NULL)
 			prev_run(SIFT_RUN_ARGS);
 		else
@@ -274,7 +276,7 @@ census_run(SIFT_RUN_PARAMS)
 	}
 	PG_CATCH();
 	{
-		depth = 0;
+		depth--;
 		PG_RE_THROW();
 	}
 	PG_END_TRY();
@@ -285,9 +287,9 @@ static void
 census_utility(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUtilityContext context,
 			   ParamListInfo params, QueryEnvironment *env, DestReceiver *dest, QueryCompletion *qc)
 {
-	statement_begin();
 	PG_TRY();
 	{
+		statement_begin();
 		if (prev_utility != NULL)
 			prev_utility(pstmt, query, readonly, context, params, env, dest, qc);
 		else
@@ -295,7 +297,7 @@ census_utility(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUtil
 	}
 	PG_CATCH();
 	{
-		depth = 0;
+		depth--;
 		PG_RE_THROW();
 	}
 	PG_END_TRY();

@@ -1,0 +1,53 @@
+Parsed test spec with 2 sessions
+
+starting permutation: otemp projections tiers status unapplied oread
+step otemp: 
+	CREATE TEMP TABLE r10_tmp (id int, at timestamptz NOT NULL) USING sift_table;
+	INSERT INTO r10_tmp SELECT i, timestamptz '2030-01-01' + i * interval '1 hour' FROM generate_series(1, 100) i;
+	SELECT sift.create_projection('r10_tmp', 'p', 'ORDER BY id') AS projection;
+	SELECT sift.set_tier_policy('r10_tmp', 'file:///tmp', '30 days') AS policy;
+
+projection
+----------
+t         
+(1 row)
+
+policy
+------
+t     
+(1 row)
+
+step projections: SELECT name FROM sift.secondary_projections;
+name
+----
+(0 rows)
+
+step tiers: SELECT count(*) AS tiered FROM sift.tier_status;
+tiered
+------
+     0
+(1 row)
+
+step status: SELECT count(*) > 0 AS listed FROM sift.status() WHERE relation = 'r10_listed'::regclass;
+listed
+------
+t     
+(1 row)
+
+step unapplied: SELECT sift_internal.table_options_unapplied(c.oid) AS unapplied FROM pg_class c WHERE c.relname = 'r10_tmp';
+unapplied
+---------
+f        
+(1 row)
+
+step oread: SELECT name, state FROM sift.secondary_projections; SELECT count(*) AS tiered FROM sift.tier_status;
+name|state
+----+-----
+p   |ready
+(1 row)
+
+tiered
+------
+     0
+(1 row)
+

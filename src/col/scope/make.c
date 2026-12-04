@@ -51,15 +51,26 @@ bool		sift_col_journal_validating = false;
 
 /*
  * The journals this backend made empty in the build that is running: ready for writes, not valid, filled by the validation pass of that build. Only the backend that made them reads them as journals
- * (journal_scan), and an abort forgets them: what is left is an invalid index that DROP INDEX removes and no scope index takes for a journal.
+ * (journal_scan). They live as long as the command that builds (its portal: CREATE INDEX CONCURRENTLY commits in the middle of it, else the transaction), and an abort of the transaction or of
+ * the subtransaction that made one forgets it: what an abort leaves is an invalid index that DROP INDEX removes and no scope index takes for a journal.
  */
+typedef struct PendingJournal
+{
+	Oid			index;			/* InvalidOid once the subtransaction that made it aborted */
+	SubTransactionId sub;
+	MemoryContextCallback gone; /* on the context of the command */
+} PendingJournal;
+
 static List *pending = NIL;
 static bool pending_hooked = false;
 
 bool
 sift_scope_journal_pending(Oid index)
 {
-	return list_member_oid(pending, index);
+	foreach_ptr(PendingJournal, p, pending)
+		if (p->index == index)
+			return true;
+	return false;
 }
 
 #define MANAGED_MEMO_N 8
@@ -90,10 +101,36 @@ sift_scope_journal_managed(Oid index)
 }
 
 static void
-pending_xact(XactEvent event, void *arg)
+journal_gone(void *arg)
 {
-	if (event == XACT_EVENT_ABORT)
-		pending = NIL;
+	pending = list_delete_ptr(pending, arg);
+	pfree(arg);
+}
+
+/* The journal is pending until the context of the command that made it goes */
+static void
+journal_pending_add(Oid index)
+{
+	MemoryContext old = MemoryContextSwitchTo(TopMemoryContext);
+	PendingJournal *p = palloc(sizeof(PendingJournal));
+
+	*p = (PendingJournal) {index, GetCurrentSubTransactionId(), {journal_gone, p, NULL}};
+	pending = lappend(pending, p);
+	MemoryContextSwitchTo(old);
+	MemoryContextRegisterResetCallback(PortalContext != NULL ? PortalContext : TopTransactionContext, &p->gone);
+}
+
+/* A subtransaction that aborts forgets the journals it made; one that commits hands them to its parent */
+static void
+journal_subxact(SubXactEvent event, SubTransactionId sub, SubTransactionId parent, void *arg)
+{
+	foreach_ptr(PendingJournal, p, pending)
+	{
+		if (p->sub == sub && event == SUBXACT_EVENT_ABORT_SUB)
+			p->index = InvalidOid;
+		else if (p->sub == sub && event == SUBXACT_EVENT_COMMIT_SUB)
+			p->sub = parent;
+	}
 }
 
 /* DefineIndex replaces the progress slot and validate_index writes into it. Keep the outer command visible across both. */
@@ -217,14 +254,9 @@ sift_scope_journal_make(const SiftScopeSpec *s, Relation rel, int hop, AttrNumbe
 		CommandCounterIncrement();
 		sift_xact_touch();
 		if (!pending_hooked)
-			sift_xact_callback(pending_xact, NULL);
+			sift_subxact_callback(journal_subxact, NULL);
 		pending_hooked = true;
-		{
-			MemoryContext old = MemoryContextSwitchTo(PortalContext);
-
-			pending = list_append_unique_oid(pending, addr.objectId);
-			MemoryContextSwitchTo(old);
-		}
+		journal_pending_add(addr.objectId);
 	}
 	sift_col_track_made(addr.objectId);
 	CreateComments(addr.objectId, RelationRelationId, 0, psprintf(JOURNAL_COMMENT, RelationGetRelationName(rel), mname, kname));
@@ -337,12 +369,16 @@ sift_scope_journals_validate(void)
 	JournalPhase phase = {0};
 	ErrorContextCallback cb = {.previous = error_context_stack,.callback = journal_phase_context,.arg = &phase};
 	TransactionId limit = InvalidTransactionId;
+	List	   *journals = NIL;
 
-	if (pending == NIL)
+	foreach_ptr(PendingJournal, p, pending)
+		if (OidIsValid(p->index))
+			journals = lappend_oid(journals, p->index);
+	if (journals == NIL)
 		return;
-	list_sort(pending, journal_table_cmp);
+	list_sort(journals, journal_table_cmp);
 	error_context_stack = &cb;
-	foreach_oid(journal, pending)
+	foreach_oid(journal, journals)
 	{
 		Oid			heap = IndexGetRelation(journal, false);
 		Snapshot	snap;
@@ -367,11 +403,12 @@ sift_scope_journals_validate(void)
 	phase.what = "waiting for the transactions with older snapshots";
 	WaitForOlderSnapshots(limit, false);
 	error_context_stack = cb.previous;
-	foreach_oid(journal, pending)
+	foreach_oid(journal, journals)
 	{
 		sift_index_set_state(journal, INDEX_CREATE_SET_VALID);
 		CommandCounterIncrement();
 	}
-	list_free(pending);
-	pending = NIL;
+	list_free(journals);
+	foreach_ptr(PendingJournal, p, pending)
+		p->index = InvalidOid;
 }

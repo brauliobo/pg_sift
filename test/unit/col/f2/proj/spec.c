@@ -101,6 +101,21 @@ implies(SiftProjOp qop, int64 q, SiftProjOp wop, int64 w)
 	return sift_proj_pred_implies(&qp, &wp);
 }
 
+/* A date or a clock that does not exist is no constant: it would be another day or hour */
+static void
+test_time_literals_exist(void)
+{
+	int64		v;
+
+	SIFT_CHECK(time_literal("2024-02-29", SPT_DATE, &v) && v == 8825);
+	SIFT_CHECK(time_literal("2024-12-31 23:59:59.5", SPT_TIMESTAMP, &v));
+	SIFT_CHECK(!time_literal("2023-02-29", SPT_DATE, &v));
+	SIFT_CHECK(!time_literal("2024-04-31", SPT_DATE, &v));
+	SIFT_CHECK(!time_literal("2024-01-01 24:00", SPT_TIMESTAMP, &v));
+	SIFT_CHECK(!time_literal("2024-01-01 12:60", SPT_TIMESTAMP, &v));
+	SIFT_CHECK(!time_literal("2024-01-01 12:00:60", SPT_TIMESTAMP, &v));
+}
+
 static void
 test_empty_intervals_imply_nothing(void)
 {
@@ -120,5 +135,6 @@ main(void)
 	test_not_takes_a_boolean_column_alone();
 	test_tagged_filter_and_where_leaves_are_not_decidable();
 	test_empty_intervals_imply_nothing();
+	test_time_literals_exist();
 	return sift_check_summary();
 }

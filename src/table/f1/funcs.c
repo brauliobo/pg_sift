@@ -26,16 +26,25 @@ PG_FUNCTION_INFO_V1(sift_table_segments);
 PG_FUNCTION_INFO_V1(sift_table_space);
 PG_FUNCTION_INFO_V1(sift_table_layouts);
 
+/* The table an inspection function reads, once the caller may inspect it: nothing of the table is read before */
+static Relation
+inspect_open(FunctionCallInfo fcinfo)
+{
+	Relation	rel = table_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
+
+	sift_check_inspect(rel);
+	return rel;
+}
+
 /* One row per segment of the table: buffer (row format write buffers), sealed buffer (waiting for promotion), columns, tombstones */
 Datum
 sift_table_segments(PG_FUNCTION_ARGS)
 {
 	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
-	Relation	rel = table_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
+	Relation	rel = inspect_open(fcinfo);
 	SiftTblRel *st = sift_tbl_rel(rel);
 	Snapshot	snap = RegisterSnapshot(GetTransactionSnapshot());
 
-	sift_check_inspect(rel);
 	InitMaterializedSRF(fcinfo, 0);
 	sift_tbl_refresh(rel, st);
 	for (int i = 0; i < st->dir->nsegs; i++)
@@ -104,7 +113,7 @@ Datum
 sift_table_layouts(PG_FUNCTION_ARGS)
 {
 	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
-	Relation	rel = table_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
+	Relation	rel = inspect_open(fcinfo);
 	SiftTblRel *st = sift_tbl_rel(rel);
 	SiftTblKeyState ks;
 	AttrNumber	att[SIFT_TBL_KEY_MAX];
@@ -113,7 +122,6 @@ sift_table_layouts(PG_FUNCTION_ARGS)
 	const char *order;
 	bool		keyed;
 
-	sift_check_inspect(rel);
 	InitMaterializedSRF(fcinfo, 0);
 	order = sift_tbl_opt_str(st, SIFT_TBLOPT_KEY_ORDER);
 	keyed = sift_tbl_key_order(rel, st, att) > 0;
@@ -145,13 +153,12 @@ sift_table_layouts(PG_FUNCTION_ARGS)
 Datum
 sift_table_space(PG_FUNCTION_ARGS)
 {
-	Relation	rel = table_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
+	Relation	rel = inspect_open(fcinfo);
 	SiftTblRel *st = sift_tbl_rel(rel);
 	SiftFreeStats fs;
 	Datum		v[6];
 	bool		nulls[6] = {0};
 
-	sift_check_inspect(rel);
 	sift_tbl_refresh_full(rel, st);
 	fs = RelationGetNumberOfBlocks(rel) > 0 ? sift_store_free_stats(rel) : (SiftFreeStats) {0};	/* nothing written yet: no metapage */
 	v[0] = Int64GetDatum(RelationGetNumberOfBlocks(rel));

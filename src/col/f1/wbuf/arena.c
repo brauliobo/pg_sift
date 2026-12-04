@@ -37,6 +37,7 @@
 #include "col/dsmreg.h"
 #include "col/f1/wbuf/int.h"
 #include "core/waits.h"
+#include "core/sql/sql.h"
 
 #define ARENA_SLOTS			256
 #define ARENA_PAGE_SHIFT	14
@@ -942,14 +943,11 @@ Datum
 sift_col_arena_status(PG_FUNCTION_ARGS)
 {
 	Arena	   *a = arena_get();
-	TupleDesc	tupdesc;
 	Datum		values[9];
 	bool		nulls[9] = {false};
 	int			used = 0;
 	uint64		bytes = 0;
 
-	if (get_call_result_type(fcinfo, NULL, &tupdesc) != TYPEFUNC_COMPOSITE)
-		elog(ERROR, "return type must be a row type");	/* check-errors: allow */
 	if (a == NULL)
 		ereport(ERROR, (errcode(ERRCODE_CONFIGURATION_LIMIT_EXCEEDED), errmsg("sift: the references of the write buffers are not shared: %s", sift_dsm_why())));
 	SpinLockAcquire(&a->mutex);
@@ -968,7 +966,7 @@ sift_col_arena_status(PG_FUNCTION_ARGS)
 	values[7] = Int32GetDatum(a->nsegs);
 	values[8] = Int64GetDatum((int64) (a->nsegs * ARENA_SEG_PAGES - a->pages_free) * ARENA_PAGE);
 	SpinLockRelease(&a->mutex);
-	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(tupdesc, values, nulls)));
+	PG_RETURN_DATUM(sift_result_row(fcinfo, values, nulls));
 }
 
 #ifdef SIFT_TESTING

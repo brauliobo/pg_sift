@@ -78,8 +78,8 @@ declared_paths(Relation rel, AttrNumber skip, const char *extra)
 	SysScanDesc scan;
 	ScanKeyData key;
 	HeapTuple	tup;
-	char	   *specs[SIFT_COL_MAX_COLS] = {NULL};
 	TupleDesc	desc = RelationGetDescr(rel);
+	char	  **specs = palloc0((Size) desc->natts * sizeof(char *));
 
 	initStringInfo(&spec);
 	if (OidIsValid(reloid))
@@ -94,7 +94,7 @@ declared_paths(Relation rel, AttrNumber skip, const char *extra)
 			Name		name = DatumGetName(heap_getattr(tup, 2, RelationGetDescr(pr), &isnull));
 
 			/* a column dropped or no longer jsonb since the declaration has no paths (a rename rewrites the declaration, col/names.c) */
-			for (int a = 1; a <= Min(desc->natts, SIFT_COL_MAX_COLS); a++)
+			for (int a = 1; a <= desc->natts; a++)
 			{
 				Form_pg_attribute att = TupleDescAttr(desc, a - 1);
 
@@ -106,11 +106,12 @@ declared_paths(Relation rel, AttrNumber skip, const char *extra)
 		UnregisterSnapshot(snap);
 		table_close(pr, AccessShareLock);
 	}
-	if (extra && extra[0])
+	if (extra && extra[0] && skip >= 1 && skip <= desc->natts)
 		specs[skip - 1] = (char *) extra;
-	for (int a = 0; a < SIFT_COL_MAX_COLS; a++)
+	for (int a = 0; a < desc->natts; a++)
 		if (specs[a] && specs[a][0])
 			appendStringInfo(&spec, "%s%s", spec.len ? ", " : "", specs[a]);
+	pfree(specs);
 	return spec.len ? spec.data : NULL;
 }
 

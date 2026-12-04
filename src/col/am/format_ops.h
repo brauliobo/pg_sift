@@ -47,7 +47,7 @@ typedef struct SiftColFormatOps
 
 	int			(*max_leaves) (void);
 	bool		infer_paths;
-	int			(*derived_leaves) (Relation index, struct SiftColRel *rel, struct SiftColDef *defs, int n);
+	int			(*derived_leaves) (Relation index, struct SiftColRel *rel, struct SiftColDef *defs, int n, int max);
 	void		(*init_rel) (Relation index, struct SiftColRel *rel, const struct SiftColDef *defs, char **names);
 	bool		(*stored_layout) (Relation index, uint32 *hash, uint32 *flags);
 	bool		(*rekey_layout) (Relation index, const struct SiftColSchema *schema, uint32 hash, int attno, const char *from, const char *to);

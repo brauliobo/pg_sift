@@ -68,6 +68,7 @@ typedef struct ColVerify
 	Relation	index;
 	SiftColRel *r;
 	MemoryContext cxt;
+	MemoryContext segcx;		/* the segment being read: reset when the next one starts, after a segment whose check failed too */
 	SiftDirSnapshot *snap;
 	SiftDirPart *parts;			/* the partitions of the directory's chain: their entries are those of snap from first on */
 	int			nparts;
@@ -174,7 +175,10 @@ check_wide(Relation index, const SiftColSchema *sc, const SiftColRow *row)
 			/* the lanes are what the image gives: the rows of a NULL head have NULL lanes, any other row the lanes of its datum (an overflow where a bound does not fit) */
 			if (!v->isnull)
 			{
-				sift_col_shape_values(def, PointerGetDatum(memcpy(palloc(v->len), v->v.s, v->len)), lane);
+				void	   *copy = memcpy(palloc(v->len), v->v.s, v->len);
+
+				sift_col_shape_values(def, PointerGetDatum(copy), lane);
+				pfree(copy);
 				for (int k = 1; k < def->lanes; k++)
 					if (row->val[c + k].isnull != lane[k].isnull || row->val[c + k].overflow != lane[k].overflow || (!lane[k].isnull && row->val[c + k].v.i != lane[k].v.i))
 						corrupt(index, "Lane %d of leaf %d is not what the value gives.", k, c);
@@ -558,10 +562,17 @@ verify_partition(ColVerify *cv, const SiftSegEntry *e, SiftColSegment *seg)
 	}
 }
 
+static MemoryContext
+seg_cx(ColVerify *cv)
+{
+	MemoryContextReset(cv->segcx);
+	return cv->segcx;
+}
+
 static void
 verify_immutable(ColVerify *cv, const SiftSegEntry *e)
 {
-	MemoryContext segcx = AllocSetContextCreate(cv->cxt, "sift_col verify segment", ALLOCSET_DEFAULT_SIZES);
+	MemoryContext segcx = seg_cx(cv);
 	SiftColSegment *seg = sift_cseg_open(cv->index, e, segcx);
 	uint64		live = sift_cseg_verify(seg);
 	bool		scope = (e->flags & SIFT_SEG_SCOPE) != 0;
@@ -579,7 +590,7 @@ verify_immutable(ColVerify *cv, const SiftSegEntry *e)
 		collect_batch(cv, cv->batch, scope);
 	}
 	sift_cseg_close(seg);
-	MemoryContextDelete(segcx);
+	MemoryContextReset(segcx);
 }
 
 static void
@@ -587,13 +598,13 @@ verify_wbuf(ColVerify *cv, const SiftSegEntry *e)
 {
 	int			n;
 	SiftColBatch **bs;
-	MemoryContext segcx = AllocSetContextCreate(cv->cxt, "sift_col verify write buffer", ALLOCSET_DEFAULT_SIZES);
+	MemoryContext segcx = seg_cx(cv);
 
 	sift_cwbuf_verify(cv->index, e, cv->r->schema);
 	bs = sift_cwbuf_batches(cv->index, e, cv->r->schema, segcx, &n, NULL);
 	for (int j = 0; j < n; j++)
 		collect_batch(cv, bs[j], false);
-	MemoryContextDelete(segcx);
+	MemoryContextReset(segcx);
 }
 
 /*
@@ -640,6 +651,7 @@ keys_end(ColVerify *cv)
 
 	CurrentResourceOwner = cv->owner;
 	tuplesort_end(cv->keys);
+	cv->keys = NULL;
 	CurrentResourceOwner = step;
 }
 
@@ -679,7 +691,7 @@ put_batch_keys(ColVerify *cv, const SiftColBatch *b)
 static void
 put_segment_keys(ColVerify *cv, const SiftSegEntry *e)
 {
-	MemoryContext segcx = AllocSetContextCreate(cv->cxt, "sift_col verify keys", ALLOCSET_DEFAULT_SIZES);
+	MemoryContext segcx = seg_cx(cv);
 
 	if (e->kind == SIFT_SEG_IMMUTABLE)
 	{
@@ -700,7 +712,7 @@ put_segment_keys(ColVerify *cv, const SiftSegEntry *e)
 		for (int j = 0; j < n; j++)
 			put_batch_keys(cv, bs[j]);
 	}
-	MemoryContextDelete(segcx);
+	MemoryContextReset(segcx);
 }
 
 /*
@@ -812,6 +824,7 @@ col_verify(SiftCheck *ck, Relation index, bool heapallindexed)
 	cv->heapallindexed = heapallindexed;
 	cv->cxt = AllocSetContextCreate(old, "sift_col verify", ALLOCSET_DEFAULT_SIZES);
 	MemoryContextSwitchTo(cv->cxt);
+	cv->segcx = AllocSetContextCreate(cv->cxt, "sift_col verify segment", ALLOCSET_DEFAULT_SIZES);
 	SiftMemTracker mt_col_verify;
 
 	sift_mem_init_sub(&mt_col_verify, "col_verify", cv->cxt, false, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1));

@@ -356,10 +356,11 @@ opt_require_owner(Relation rel)
 
 /* The table of a setter, opened for a change: the owner is asked before the lock, so that a role that does not own the table never waits for it, and again after it */
 static Relation
-opt_open_owned(Oid relid, LOCKMODE mode)
+opt_open_owned(Oid relid, LOCKMODE mode, const char *fn)
 {
 	Relation	rel;
 
+	sift_require_writable(fn);
 	if (!object_ownercheck(RelationRelationId, sift_rel_must_exist(relid), GetUserId()))
 		aclcheck_error(ACLCHECK_NOT_OWNER, get_relkind_objtype(get_rel_relkind(relid)), sift_rel_name(relid));
 	rel = opt_open(relid, mode);
@@ -431,7 +432,7 @@ opt_changed(Oid relid)
 Datum
 sift_table_set_option(PG_FUNCTION_ARGS)
 {
-	Oid			relid = PG_GETARG_OID(0);
+	Oid			relid;
 	Relation	rel,
 				cfg;
 	const SiftTableFormatOps *ops;
@@ -446,7 +447,8 @@ sift_table_set_option(PG_FUNCTION_ARGS)
 	if (PG_ARGISNULL(2))
 		ereport(ERROR, (errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED), errmsg("the value of an option must not be NULL"),
 						errhint("sift.table_reset_option takes the option off the table.")));
-	rel = opt_open_owned(relid, ShareUpdateExclusiveLock);
+	relid = PG_GETARG_OID(0);
+	rel = opt_open_owned(relid, ShareUpdateExclusiveLock, "sift.table_set_option()");
 	ops = sift_tbl_ops(rel);
 	if (ops->option_check_set != NULL)
 	{
@@ -482,14 +484,15 @@ sift_table_set_option(PG_FUNCTION_ARGS)
 Datum
 sift_table_reset_option(PG_FUNCTION_ARGS)
 {
-	Oid			relid = PG_GETARG_OID(0);
+	Oid			relid;
 	Relation	rel,
 				cfg;
 	const char *name = NULL;
 
 	if (PG_ARGISNULL(0))
 		ereport(ERROR, (errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED), errmsg("the table must not be NULL")));
-	rel = opt_open_owned(relid, ShareUpdateExclusiveLock);
+	relid = PG_GETARG_OID(0);
+	rel = opt_open_owned(relid, ShareUpdateExclusiveLock, "sift.table_reset_option()");
 	if (!PG_ARGISNULL(1))
 	{
 		name = text_to_cstring(PG_GETARG_TEXT_PP(1));

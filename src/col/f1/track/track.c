@@ -58,6 +58,7 @@
 #include "core/f1/tomb/tomb.h"
 #include "core/restrict.h"
 #include "core/visibility/visibility.h"
+#include "core/sql/sql.h"
 
 PG_FUNCTION_INFO_V1(sift_col_stamps);
 
@@ -705,14 +706,10 @@ sift_col_f1_tracking(PG_FUNCTION_ARGS)
 {
 	Relation	index = sift_col_open_inspect(PG_GETARG_OID(0), NULL);
 	Relation	heap;
-	TupleDesc	desc;
 	Datum		v[4];
 	bool		nulls[4] = {false};
 	SiftTombLog *log;
 
-	if (get_call_result_type(fcinfo, NULL, &desc) != TYPEFUNC_COMPOSITE)
-		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("function returning record called in context that cannot accept type record"),
-						errhint("Call it in the FROM clause: SELECT * FROM sift.col_tracking(index).")));
 	SIFT_COL_OPEN_GATE();
 	heap = table_open(index->rd_index->indrelid, AccessShareLock);
 	log = sift_col_track_on(index) ? sift_col_log_header(index) : NULL;
@@ -722,7 +719,7 @@ sift_col_f1_tracking(PG_FUNCTION_ARGS)
 	v[3] = BoolGetDatum(sift_col_track_ok(index, heap, NULL));
 	table_close(heap, NoLock);
 	index_close(index, NoLock);
-	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(desc, v, nulls)));
+	PG_RETURN_DATUM(sift_result_row(fcinfo, v, nulls));
 }
 
 /* The segments of an index and the xid before which every inserter of their entries committed (NULL: the segment does not say, and reads check the heap for its rows) */

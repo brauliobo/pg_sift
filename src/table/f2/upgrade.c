@@ -40,9 +40,8 @@ open_for_upgrade(Oid relid)
 {
 	Relation	rel;
 
-	sift_require_acl(relid, ACL_MAINTAIN);
-	rel = table_open(sift_rel_must_exist(relid), AccessExclusiveLock);
-	sift_require_acl(relid, ACL_MAINTAIN);
+	sift_require_writable("sift.upgrade_table()");
+	rel = sift_open_target(relid, AccessExclusiveLock, ACL_MAINTAIN);
 	sift_tbl_require(rel);
 	return rel;
 }
