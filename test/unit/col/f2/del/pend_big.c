@@ -60,6 +60,65 @@ sift_walk_grow(SiftWalk *w, BlockNumber blk)
 	w->bound = PAGES;
 }
 
+/* every deleter of a pair is one some snapshot may still wait for */
+bool
+GlobalVisCheckRemovableXid(Relation rel, TransactionId xid)
+{
+	return false;
+}
+
+/* Page blk of a reverse chain, unsettled: one update pair a fold keeps */
+static void
+pair_page(BlockNumber blk)
+{
+	Page		page = BufferBlocks + (Size) blk * BLCKSZ;
+	SiftPendDelRec pair[2] = {{.tid = ((UINT64CONST(1) << 16) * (blk + 1)) | SIFT_PD_TID_UPDATED,.xmax = 100},
+	{.tid = ((UINT64CONST(1) << 32) + (UINT64CONST(1) << 16) * (blk + 1)) | SIFT_PD_TID_SUCC,.xmax = 100}};
+
+	memset(page, 0, BLCKSZ);
+	PD(page)->magic = SIFT_PEND_DEL_MAGIC;
+	PD(page)->flags = SIFT_PEND_DEL_REV;
+	PD(page)->prev_blk = blk > 0 ? blk - 1 : InvalidBlockNumber;
+	PD(page)->nrecs = 2;
+	memcpy(PD(page)->recs, pair, sizeof(pair));
+	SiftPageSetUsed(page, offsetof(SiftPendDelPageData, recs) + sizeof(pair));
+}
+
+typedef struct Pin
+{
+	int			nsettle;
+	int			npin;
+	int			nrecs;
+} Pin;
+
+static void
+pin_pages(void *arg)
+{
+	static const BlockNumber pages[] = {0, 1, 2};
+	Pin		   *p = arg;
+
+	p->npin = sift_pend_del_settleable(NULL, 1, pages, lengthof(pages), p->nsettle, &p->nrecs);
+}
+
+/*
+ * The pages a fold keeps as they are sit below a settled page it writes before its commit: a walk of the unsettled pages ends there, and a crash before any later write leaves no
+ * kept pair to filter a row that reuses its address
+ */
+static void
+test_pinned_below_settled(void)
+{
+	Pin			all = {.nsettle = 6},
+				more = {.nsettle = 8};
+
+	for (BlockNumber b = 0; b < 3; b++)
+		pair_page(b);
+	SIFT_CHECK(pgshim_try(pin_pages, &all) && all.npin == 2 && all.nrecs == 4);
+	SIFT_CHECK(pgshim_try(pin_pages, &more) && more.npin == 3 && more.nrecs == 6);
+	PD(BufferBlocks + BLCKSZ)->flags = 0;
+	SIFT_CHECK(pgshim_try(pin_pages, &all) && all.npin == 1 && all.nrecs == 2);
+	pgshim_reset();
+}
+
 /* Page blk of a forward chain: one run of PAIRS_PAGE pairs of a deleter that no fold settles here (no xmax a horizon is asked about) */
 static void
 run_page(BlockNumber blk)
@@ -145,6 +204,7 @@ main(void)
 	interrupts = 0;
 	SIFT_CHECK(pgshim_try(stamp_chain, &st) && st.pages == 2 && st.count == 4 * PAIRS_PAGE);
 	SIFT_CHECK(interrupts == 3);
+	test_pinned_below_settled();
 	free(BufferBlocks);
 	return sift_check_summary();
 }

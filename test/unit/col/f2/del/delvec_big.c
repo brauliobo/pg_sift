@@ -31,6 +31,8 @@ static uint32 huge_stream_len;
 static uint64 huge_dv_gen;
 static FormData_pg_class rel_form = {.relkind = RELKIND_INDEX};
 static RelationData fake_rel = {.rd_rel = &rel_form};
+static Buffer registered[MAX_GENERIC_XLOG_PAGES];
+static int	nregistered;
 
 uint32
 sift_crc32c(const void *data, Size len)
@@ -109,6 +111,8 @@ GenericXLogStart(Relation relation)
 Page
 GenericXLogRegisterBuffer(GenericXLogState *state, Buffer buffer, int flags)
 {
+	SIFT_CHECK(nregistered < MAX_GENERIC_XLOG_PAGES);
+	registered[nregistered++] = buffer;
 	return BufferGetPage(buffer);
 }
 
@@ -305,8 +309,11 @@ run_delta_gran65536(void *arg)
 	desc.dv_nblocks = 4;		/* slack pages for delta tail */
 
 	img = sift_dv_image_read(&fake_rel, &desc, grows, &unaborted);
+	nregistered = 0;
 	SIFT_CHECKF(sift_dv_append_delta(&fake_rel, &desc, img, marks, lengthof(marks)),
 				"sift_dv_append_delta failed for granule 65536");
+	SIFT_CHECKF(registered[nregistered - 1] == (Buffer) (desc.dv_blk - STREAM_BASE_BLK + 1),
+				"the header page must be the last page of the append record so replay never shows it before its tail");
 
 	got = sift_dv_read(&fake_rel, &desc, 1, grows);
 	SIFT_CHECKF(got != NULL && got->ndirty == 3, "got %d dirty granules, want 3", got ? got->ndirty : -1);
@@ -338,6 +345,52 @@ static void
 test_delta_gran65536(void)
 {
 	SIFT_CHECKF(pgshim_try(run_delta_gran65536, NULL), "delta granule >= 65536 failed: %s", pgshim_errmsg);
+	pgshim_reset();
+}
+
+/* An append over three pages: replay applies the pages in the order of the record, so the header page with the new length comes after the tail */
+static void
+run_delta_spans_pages(void *arg)
+{
+	const uint32 ng = 8;
+	const int	n = 5 * 2048;
+	uint16	   *grows = palloc(ng * sizeof(uint16));
+	SiftDv	   *base = palloc0(sizeof(SiftDv));
+	SiftDvGran	bg = {.granule_id = 0,.granule_rows = 4096,.ndead = 1};
+	uint16		brow = 4095;
+	SiftDvXmaxEntry bxmax = {.xmax = 50,.cmax = 0};
+	SiftPartDesc desc = {.part_gen = 22,.dv_gen = 32};
+	SiftDvMark *marks = palloc(n * sizeof(SiftDvMark));
+	bool		unaborted = false;
+	SiftDvImage *img;
+	SiftDv	   *got;
+
+	for (uint32 i = 0; i < ng; i++)
+		grows[i] = 4096;
+	for (int i = 0; i < n; i++)
+		marks[i] = (SiftDvMark) {.granule = 1 + i / 2048,.row = (uint16) (i % 2048),.xmax = 102,.cmax = 1};
+	bg.rows = &brow;
+	bg.xmax = &bxmax;
+	*base = (SiftDv) {.part_gen = 22,.dv_gen = 32,.ngranules = ng,.ndirty = 1,.gran = &bg};
+	sift_dv_write(&fake_rel, base, 1, &desc);
+	desc.dv_nblocks = 4;
+	for (uint32 p = 1; p < desc.dv_nblocks; p++)
+		sift_page_init_part(BufferGetPage((Buffer) (desc.dv_blk - STREAM_BASE_BLK + 1 + p)), SIFT_PT_DELVEC, desc.dv_gen, 1);
+	img = sift_dv_image_read(&fake_rel, &desc, grows, &unaborted);
+	nregistered = 0;
+	SIFT_CHECKF(sift_dv_append_delta(&fake_rel, &desc, img, marks, n), "the append of %d marks did not fit 4 pages", n);
+	SIFT_CHECKF(nregistered == 3, "%d pages in the append record, want 3", nregistered);
+	SIFT_CHECKF(registered[nregistered - 1] == (Buffer) (desc.dv_blk - STREAM_BASE_BLK + 1), "the header page is not last in the record");
+	got = sift_dv_read(&fake_rel, &desc, 1, grows);
+	SIFT_CHECKF(got != NULL && got->ndirty == 6, "got %d dirty granules, want 6", got ? got->ndirty : -1);
+	for (uint32 g = 1; got != NULL && g <= 5; g++)
+		SIFT_CHECKF(sift_dv_granule(got, g) != NULL && sift_dv_granule(got, g)->ndead == 2048, "granule %u lost marks", g);
+}
+
+static void
+test_delta_spans_pages(void)
+{
+	SIFT_CHECKF(pgshim_try(run_delta_spans_pages, NULL), "delta over three pages failed: %s", pgshim_errmsg);
 	pgshim_reset();
 }
 
@@ -383,6 +436,7 @@ main(void)
 	BufferBlocks = buf_storage;
 	test_multi_extent();
 	test_delta_gran65536();
+	test_delta_spans_pages();
 	test_dvb_past_512m_and_1g();
 	return sift_check_summary();
 }

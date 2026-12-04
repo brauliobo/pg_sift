@@ -23,6 +23,7 @@ src/col/f1/conn/keys.c	scan_btree_keys	guarded	btree is the pair btree found by 
 src/col/f1/conn/probe.c	sift_conn_probe_begin_on	guarded	the btree OID is the one the caller just found and locked (the Assert on the lock)
 src/col/f1/conn/probe.c	sift_conn_probe_open	guarded	the relations were locked by sift_conn_probe_begin_on and the locks are held to the end of the transaction (the Assert on the lock)
 src/col/f1/keycols/keycols.c	write_options	unreachable	the OID is the constant of a system catalog, which cannot be dropped
+src/col/f2/scope/cur.c	index_heard	guarded	the OID is indrelid of the scoped index the statement holds open, whose table the planner or executor locked first; table_open raises for a missing relation
 src/col/f2/scope/probe.c	member_leads	guarded	the btree is the one the index recorded for its scope (sift_scope_relation_index raises when there is none); the index depends on it, and the pair relation it indexes is open and locked by the caller, so DROP INDEX of the btree waits
 src/col/f2/scope/probe.c	source_open	guarded	the btree is the one the index recorded for its scope (sift_scope_relation_index raises when there is none); the index depends on it, and the pair relation it indexes is open and locked by the caller, so DROP INDEX of the btree waits
 src/col/f2/scope/probe.c	survey_pass	guarded	the btree is the one the index recorded for its scope (sift_scope_relation_index raises when there is none); the index depends on it, and the pair relation it indexes is open and locked by the caller, so DROP INDEX of the btree waits

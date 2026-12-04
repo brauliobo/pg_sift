@@ -768,7 +768,7 @@ del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPen
 		memcpy(recs + npend, recs_in, n_in * sizeof(SiftPendDelRec));
 	n = drop_aborted(recs, sift_pend_del_unpair(recs, npend + n_in, 0, &keep, &nkeep));
 	nsettle = fold ? nkeep : 0;
-	npin = sift_pend_del_settleable(rel, part_id, pend_pages, fold && nsettled_pages == 0 ? npend_pages : 0, &nin_recs);
+	npin = sift_pend_del_settleable(rel, part_id, pend_pages, fold && nsettled_pages == 0 ? npend_pages : 0, nsettle, &nin_recs);
 	done = del_array(n, sizeof(bool), MCXT_ALLOC_ZERO);
 	if (entry.l0_slab_blk != InvalidBlockNumber)
 	{
@@ -872,7 +872,6 @@ del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPen
 	e.nrelease = nrel;
 	if (e.nupdate > 0 || e.set_pend_del || e.nrelease > 0)
 		sift_manifest_commit(rel, &e);
-	sift_pend_del_settle_pages(rel, part_id, pend_pages, npin);
 	if (nkeep > nsettle)
 		(void) sift_pend_del_append(rel, part_id, key_lo, keep + nsettle, nkeep - nsettle);
 	if (!fold && nwaiting > 0)

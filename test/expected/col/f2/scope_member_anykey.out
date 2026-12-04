@@ -302,10 +302,11 @@ SELECT relation::text, format_major, scopes > 0 AS summarized FROM sift.status('
 (1 row)
 
 DROP INDEX ev_text_i;
-SELECT count(*) AS differ FROM after_dml() WHERE member_type = 'text' AND result <> 'same summary';
- differ 
---------
-      0
+-- a concurrent build has not sealed its tracking (the maintenance worker does, which this test runs without): the statements answer from the join, with the same rows
+SELECT result, count(*) FROM after_dml() WHERE member_type = 'text' GROUP BY 1;
+  result   | count 
+-----------+-------
+ same join |     5
 (1 row)
 
 REINDEX INDEX CONCURRENTLY ev_varchar_i;
@@ -315,10 +316,10 @@ SELECT relation::text, format_major, scopes > 0 AS summarized FROM sift.status('
  ev_varchar_i |            2 | t
 (1 row)
 
-SELECT count(*) AS differ FROM after_dml() WHERE member_type = 'varchar' AND result <> 'same summary';
- differ 
---------
-      0
+SELECT result, count(*) FROM after_dml() WHERE member_type = 'varchar' GROUP BY 1;
+  result   | count 
+-----------+-------
+ same join |     5
 (1 row)
 
 -- 6. UNIQUE and INCLUDE compose with a text or uuid member in format major 2

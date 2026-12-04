@@ -76,6 +76,8 @@ CREATE TABLE tenant_pairs (dim_a_id int NOT NULL, tenant_id int NOT NULL, PRIMAR
 INSERT INTO tenant_pairs SELECT m, 1 + (m * 5 + j * 3) % 12 FROM generate_series(1, 200) m, generate_series(0, 2) j WHERE j < m % 4;
 CREATE INDEX tenant_pairs_journal ON tenant_pairs USING sift_col (dim_a_id, tenant_id) WITH (track_changes = 'ctid');
 CREATE INDEX CONCURRENTLY events_concurrent ON events USING sift_col (id, dim_a_id, created_at, kind, value_num) WITH (scope = 'tenant_id: dim_a_id -> tenant_pairs(dim_a_id, tenant_id) max_multiplicity(8)');
+-- the summary is read once the maintenance step seals the tracking of the concurrent build (sift_f2_deletes_heard)
+SELECT sift._test_f2_track_seal_step('events_concurrent', true, NULL) AS sealed;
 SELECT 'concurrent' AS state, problem, detail, count(*) AS keys FROM sift.col_scope_verify('events_concurrent', 4) GROUP BY problem, detail;
 
 -- a text and a uuid key: the keys are drawn from the pairs, and named as text

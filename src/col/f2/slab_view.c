@@ -15,12 +15,14 @@
 #include "col/f2/rowbuf/rowbuf.h"
 #include "core/f2/gate.h"
 #include "core/memtrack.h"
+#include "core/xid_cache.h"
 
 #define SLAB_REREAD_GATE	21	/* testing: a process reads again a slab of a view that it did not keep the rows of (the gates of core/f2/gate.h are 2 to 17, col/f2/uniq/shm.c has 20) */
 
 /*
- * The rows a view read of each slab, kept while the view is: a part this backend makes again from the descriptor is made from them. A directory of hot shards is read shard by shard and
- * newest page first, so a second read of a slab its writers append to between the two reads lists its rows in another order, and its first nrows rows are not the rows the view saw
+ * The rows a view read of each slab, kept while the view is: a part this backend makes again from the descriptor is made from them. A process that did not list the view reads the slab
+ * again, which its writers append to meanwhile (a directory of hot shards is read shard by shard and newest page first): only a standby lists a slab for a parallel scan, and there both
+ * reads keep the rows the snapshot of the statement sees, the same rows (seen_rows)
  */
 typedef struct SlabRows
 {
@@ -73,36 +75,57 @@ statement_snapshot(void)
 	return ActiveSnapshotSet() ? GetActiveSnapshot() : GetTransactionSnapshot();
 }
 
-/* The first n rows of rb, in the order they were added */
+/* The rows of rb that keep(rb, r, arg) takes, in the order they were added */
 static SiftRowBuf *
-copy_rows(const SiftRowBuf *rb, const SiftPartSpec *spec, int n)
+copy_rows(const SiftRowBuf *rb, const SiftPartSpec *spec, bool (*keep) (const SiftRowBuf *rb, int r, void *arg), void *arg)
 {
 	/* check-memory: allow bounded to one micro-slab: SIFT_L0_SLAB_MAX_PAGES pages */
 	SiftRowBuf *copy = sift_rowbuf_new(spec);
 
-	for (int r = 0; r < n; r++)
-		sift_rowbuf_copy_row(copy, rb, r, rb->xmin[r], rb->cmin[r], rb->subxid[r]);
+	for (int r = 0; r < rb->n; r++)
+		if (keep == NULL || keep(rb, r, arg))
+			sift_rowbuf_copy_row(copy, rb, r, rb->xmin[r], rb->cmin[r], rb->subxid[r]);
 	return copy;
 }
 
-/* The rows of the slab at head; limit >= 0: the first limit of them, in the order they were added, as a process that kept none reads what the slab held when the leader of a scan listed it */
+static bool
+row_seen(const SiftRowBuf *rb, int r, void *arg)
+{
+	return sift_xid_visible_cached(arg, rb->xmin[r], rb->cmin[r], true);
+}
+
+/*
+ * The rows of rb the snapshot sees. Replay appends to a slab only the rows of transactions a snapshot of the standby does not see (a transaction's rows come before its commit), so every
+ * process of a scan that reads the slab under its snapshot keeps the same rows, which the sort of a part puts in one order
+ */
+static SiftRowBuf *
+seen_rows(SiftRowBuf *rb, const SiftPartSpec *spec, Snapshot snap)
+{
+	SiftXidCache xc;
+	SiftRowBuf *seen;
+
+	sift_xid_cache_init(&xc, snap);
+	seen = copy_rows(rb, spec, row_seen, &xc);
+	sift_rowbuf_free(rb);
+	return seen;
+}
+
+/* The rows of the slab at head, those the snapshot sees on a standby; limit >= 0: as many as the leader of a scan listed, or the slab changed under the statement */
 static SiftRowBuf *
 slab_rows(Relation rel, const SiftPartSpec *spec, uint64 part_id, BlockNumber head, int limit, uint64 tid)
 {
 	/* check-memory: allow bounded to one micro-slab: SIFT_L0_SLAB_MAX_PAGES pages */
 	SiftRowBuf *rb = sift_rowbuf_new(spec);
-	SiftRowBuf *kept;
+	Snapshot	snap = statement_snapshot();
 
-	sift_l0_slab_read_tid(rel, part_id, head, rb, spec, statement_snapshot(), tid);
-	if (limit >= 0 && rb->n < limit)
+	sift_l0_slab_read_tid(rel, part_id, head, rb, spec, snap, tid);
+	if (tid == 0 && RecoveryInProgress())
+		rb = seen_rows(rb, spec, snap);
+	if (limit >= 0 && rb->n != limit)
 		ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE), errmsg("the micro-slab of partition %llu of \"%s\" changed while the statement read it", (unsigned long long) part_id,
 																		   RelationGetRelationName(rel)),
 						errhint("Run the statement again.")));
-	if (limit < 0 || rb->n == limit)
-		return rb;
-	kept = copy_rows(rb, spec, limit);
-	sift_rowbuf_free(rb);
-	return kept;
+	return rb;
 }
 
 /* The part of the rows, which it sorts, or NULL when there is none */
@@ -131,7 +154,7 @@ sift_f2_slab_part(Relation rel, const SiftF2Store *store, const SiftPartDesc *d,
 
 	if (kept == NULL)
 		SIFT_F2_GATE(SLAB_REREAD_GATE);
-	rb = kept != NULL ? copy_rows(kept, &store->spec, kept->n) : slab_rows(rel, &store->spec, part_id, d->header_blk, (int) d->nrows, 0);
+	rb = kept != NULL ? copy_rows(kept, &store->spec, NULL, NULL) : slab_rows(rel, &store->spec, part_id, d->header_blk, (int) d->nrows, 0);
 	part = rows_part(rel, &store->spec, part_id, rb, &made);
 
 	if (part == NULL)
@@ -159,7 +182,7 @@ sift_f2_slab_desc_read(Relation rel, const SiftF2Store *store, const SiftPartiti
 	}
 	scratch = sift_mem_allocset_create(caller, "sift f2 slab view");
 	MemoryContextSwitchTo(scratch);
-	(void) rows_part(rel, &store->spec, e->part_id, copy_rows(rb, &store->spec, rb->n), d);
+	(void) rows_part(rel, &store->spec, e->part_id, copy_rows(rb, &store->spec, NULL, NULL), d);
 	MemoryContextSwitchTo(caller);
 	MemoryContextDelete(scratch);
 	keep_rows(rel, e->part_id, e->l0_slab_blk, rb, mcxt);

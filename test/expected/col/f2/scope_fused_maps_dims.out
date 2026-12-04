@@ -221,6 +221,13 @@ CREATE INDEX CONCURRENTLY facts_cic_idx ON facts USING sift_col (
 SELECT pg_stat_force_next_flush() \g /dev/null
 SELECT pg_temp.db_temp_bytes() - :t_cic AS cic_temp_bytes,
        (SELECT sum(bytes) FROM sift.parts('facts_cic_idx')) AS cic_parts_bytes \gset
+-- a concurrent build reads from the summary once the maintenance step seals its tracking (sift_f2_deletes_heard)
+SELECT sift._test_f2_track_seal_step('facts_cic_idx', true, NULL) AS sealed;
+ sealed 
+--------
+ done
+(1 row)
+
 SELECT pg_temp.info('facts_cic_idx', 'fused') = :fused_before_cic + 1 AS cic_fused_ok,
        pg_temp.info('facts_cic_idx', 'declined') = :declined_before_cic AS cic_declined_zero,
        pg_temp.info('facts_cic_idx', 'reread_granules') = :reread_before_cic AS cic_reread_zero,
