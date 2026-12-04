@@ -635,6 +635,7 @@ agg/two_level_rows_consolidated	3.43
 agg/two_level_rows_consolidated_2	16.90
 agg/unique_key_in_list	0.60
 agg/unkeyed_json_cost	0.46
+agg/unnest/all_null_granule_uaf	0.50
 agg/unnest/array_reread_hygiene	0.60
 agg/unnest/dict_map_and_par_each	1.00
 agg/unnest/wide_and_xtest_per_granule	1.00

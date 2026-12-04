@@ -326,6 +326,13 @@ sift_f2_pull_poison_granule(SiftF2Pull *p)
 	memset(p->poison, 0xff, ((p->n + 63) / 64) * sizeof(uint64));
 }
 
+void
+sift_f2_pull_reset_granule(SiftF2Pull *p)
+{
+	MemoryContextReset(p->gcx);
+	memset(p->grp, 0, Max(p->spec.ngroups, 1) * sizeof(PullGroup));
+}
+
 /* a value a vector of a column cannot hold: the rows of the granule are the consumer's when it reads arrays, else the scan has no answer */
 void
 sift_f2_pull_unholdable(SiftF2Pull *p)
@@ -559,7 +566,7 @@ begin_granule(SiftF2Pull *p)
 	uint64	   *tids;
 
 	close_cursors(p);
-	MemoryContextReset(p->gcx);
+	sift_f2_pull_reset_granule(p);
 	if (p->spec.ncols > 0)
 		memset(p->xtag, 0, p->spec.ncols * sizeof(*p->xtag));
 	old = MemoryContextSwitchTo(p->gcx);
@@ -620,7 +627,7 @@ begin_slab(SiftF2Pull *p)
 	MemoryContext old;
 
 	close_cursors(p);
-	MemoryContextReset(p->gcx);
+	sift_f2_pull_reset_granule(p);
 	old = MemoryContextSwitchTo(p->gcx);
 	p->slab_pending = false;
 /* check-memory: allow bounded to one micro-slab: SIFT_L0_SLAB_MAX_PAGES pages */
@@ -844,7 +851,7 @@ fill_elems(SiftF2Pull *p, int g, uint16 off, uint16 cnt)
 	else
 		es->layout = (SiftArrayLayout) {.n_parents = 0,.n_elems = 0,.block_elem_off = zero_offsets,.lengths = zero_offsets,.offsets = zero_offsets};
 	es->n_elems = gr->n_elems;
-	for (int c = 0; gr->has_layout && c < p->spec.group[g].nchild; c++)
+	for (int c = 0; c < p->spec.group[g].nchild; c++)
 	{
 		es->child_data[c] = gr->child_data[c];
 		es->child_valid[c] = gr->child_valid[c];
