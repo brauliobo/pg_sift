@@ -153,6 +153,29 @@ RESET seq_page_cost;
 RESET random_page_cost;
 SET sift.agg_force = on;
 
+-- the same constants against the cut points of a buckets cube (an integer leaf takes cuts up to 2^52): an exact cut (3, 2^52) is answered from the stored bins, a numeric
+-- constant a double rounds onto a cut (3.00000000000000000001, 2^52 + 0.5) is not, nor is an int8 one past 2^53, and every answer is the normal plan's
+CREATE TABLE fb (id int PRIMARY KEY, items jsonb) WITH (autovacuum_enabled = false);
+INSERT INTO fb SELECT i, jsonb_build_array(jsonb_build_object('kind', 'k' || (i % 3), 'n', CASE WHEN i % 7 = 0 THEN 4503599627370496 WHEN i % 11 = 0 THEN 9007199254740992 ELSE i % 6 END)) FROM generate_series(1, 3000) i;
+CREATE INDEX fb_col ON fb USING sift_col (id, items) WITH (paths = 'items[]{kind text, n int8}', buckets = 'items[].n: [3, 4503599627370496]');
+VACUUM ANALYZE fb;
+CREATE FUNCTION from_bins(q text) RETURNS bool LANGUAGE plpgsql AS $$
+DECLARE l text;
+BEGIN
+	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
+		IF l ~ 'Pre-Aggregated Granules: [1-9]' THEN RETURN true; END IF;
+	END LOOP;
+	RETURN false;
+END $$;
+SET seq_page_cost = 10000;
+SET random_page_cost = 10000;
+SELECT c, from_bins(x.q) AS from_bins, (check_q(x.q)).same
+FROM unnest(ARRAY['3', '3.00000000000000000001', '4503599627370496', '4503599627370496.5', '9007199254740993::int8']) c,
+	LATERAL (SELECT format($$SELECT kind, count(*) FILTER (WHERE fm = %s), count(*) FILTER (WHERE fm > %s), count(*) FILTER (WHERE fm <= %s)
+		FROM (SELECT f.id, it.kind, avg(it.n) AS fm FROM fb f, jsonb_to_recordset(f.items) it(kind text, n int8) GROUP BY f.id, it.kind) s GROUP BY kind$$, c, c, c) AS q) x;
+RESET seq_page_cost;
+RESET random_page_cost;
+
 -- the ->> text of a member of a float8 map: the values the leaf holds and those it does not (an integer, a boolean, a numeric, a string, a JSON null, an object, a key some rows lack)
 CREATE TABLE jt (id int, m jsonb) WITH (autovacuum_enabled = false);
 INSERT INTO jt SELECT i, jsonb_build_object('i', i % 4, 'b', i % 2 = 0, 'x', (i % 3) + 0.25, 's', 's' || (i % 3), 'z', NULL::int, 'o', jsonb_build_object('a', i % 2))
@@ -191,5 +214,5 @@ SELECT count(*) FILTER (WHERE e->>'kind' = 'b'), sum((e->>'q')::int) FROM fx f C
 RESET seq_page_cost;
 RESET random_page_cost;
 
-DROP TABLE st, tzc, ju, fl, jt, fx, eg;
-DROP FUNCTION answer(text), node_of(text), check_q(text), deep(int), group_key(text);
+DROP TABLE st, tzc, ju, fl, fb, jt, fx, eg;
+DROP FUNCTION answer(text), node_of(text), check_q(text), deep(int), group_key(text), from_bins(text);

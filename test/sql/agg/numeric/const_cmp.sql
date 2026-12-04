@@ -4,6 +4,11 @@
 -- (an ungrouped aggregate, or grouped by one column) and when they are read.
 SET client_min_messages = warning;
 LOAD 'pg_sift';
+-- Format 2: the pre-aggregates are counted by its scan (with the test library the index is Format 2 on every run)
+SELECT current_setting('sift.test_create_format1', true) IS NOT NULL AS testing \gset
+\if :testing
+SET sift.test_create_format1 = off;
+\endif
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 10000;
 SET random_page_cost = 10000;
@@ -57,9 +62,17 @@ BEGIN
 	RETURN a = 0;
 END $$;
 
--- every statement that differs, with and without the pre-aggregates
+\ir test/common/sql/agg/preagg_units.sql
+
+-- every statement that differs, with the pre-aggregates of nf (nc has NaNs: its units are never exact) and without them (every unit scanned)
 SELECT shape, same_rows(q) AS same FROM shapes WHERE NOT same_rows(q) ORDER BY id;
+SELECT count(*) > 0 AS preagg_answered FROM shapes WHERE (pa_units(q)).pre > 0;
+ALTER INDEX nf_col SET (preagg = 'off');
+REINDEX INDEX nf_col;
 SELECT shape, same_rows(q) AS same FROM shapes WHERE NOT same_rows(q) ORDER BY id;
+SELECT count(*) AS preagg_answered FROM shapes WHERE (pa_units(q)).pre > 0;
+ALTER INDEX nf_col RESET (preagg);
+REINDEX INDEX nf_col;
 
 -- most of them are the scan's: the test is not about the normal plan
 SELECT count(*) > 60 AS mostly_pushed FROM shapes WHERE pushed(q);
@@ -71,4 +84,4 @@ SELECT sift.col_promote('nf_col') >= 0 AS promoted;
 SELECT shape, same_rows(q) AS same FROM shapes WHERE NOT same_rows(q) ORDER BY id;
 
 DROP TABLE nc, nf, shapes;
-DROP FUNCTION pushed(text), same_rows(text), outcome, runq, runs_in_scan;
+DROP FUNCTION pushed(text), same_rows(text), outcome, runq, runs_in_scan, pa_units(text);

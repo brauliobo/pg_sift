@@ -1,5 +1,5 @@
-# The fuzz targets of scripts/run/fuzz.sh (colchunk, bm25, shred; test/fuzz/README.md). No backend is linked: test/common/pgshim.c and c/shim.c stand in for it.
-#   nice make -j4 -C test/fuzz OUT=/tmp/x all         build the three targets
+# The fuzz targets of scripts/run/fuzz.sh (colchunk, bm25, shred, f2granule; test/fuzz/README.md). No backend is linked: test/common/pgshim.c and c/shim.c stand in for it.
+#   nice make -j4 -C test/fuzz OUT=/tmp/x all         build the four targets
 #   make FZ_DRIVER=1 ...                              the portable coverage-guided driver (c/driver.c) instead of libFuzzer
 #
 # With clang (and its libFuzzer runtime) the targets are libFuzzer binaries; with gcc, or FZ_DRIVER=1, c/driver.c is main() and the
@@ -54,7 +54,7 @@ ifndef FZ_LIBFUZZER
 DRIVER   = $(OUT)/c/driver.o
 endif
 
-all: $(addprefix $(OUT)/,colchunk bm25 shred)
+all: $(addprefix $(OUT)/,colchunk bm25 shred f2granule)
 
 $(OUT)/obj/%.o: $(SRC)/%.c $(HDR)
 	@mkdir -p $(@D)
@@ -88,6 +88,23 @@ $(OUT)/bm25: $(OUT)/c/bm25.o $(OBJ) $(DRIVER)
 
 $(OUT)/shred: $(OUT)/c/shred.o $(OBJ) $(DRIVER)
 	$(CC) $(CFLAGS) $(LINKFZ) -o $@ $^ $(LDLIBS)
+
+# the Format 2 decoders, which include the server's headers: the symbols of the server they do not reach link as stubs that trap (test/unit/Makefile, AUTOSTUB),
+# with the granule fixture and its storage stand-ins of test/unit/col/granule
+F2SRC    = col/fsst col/codec/a col/granule/enc col/granule/enc_frame col/granule/put col/granule/enc_str col/granule/promo col/granule/promo_prefix \
+           col/granule/tid col/granule/granule col/granule/dec col/granule/dec_fsst col/granule/dec_a col/granule/codes col/granule/point_decode col/f2/view \
+           col/granule/cfilt/str_simd col/like/simd col/like/x86 col/like/neon col/f2/del/delvec col/f2/del/delvec_delta col/f2/del/delvec_write \
+           col/f2/del/delvec_append table/f2/col_delta/col_delta table/f2/col_delta/batch_enc col/f2/cube/cubewire col/f2/cube/cube col/f2/cube/dim col/f2/cube/tstride
+F2OBJ    = $(addprefix $(OUT)/obj/,$(addsuffix .o,$(F2SRC))) $(OUT)/fx/fixture.o $(OUT)/fx/stubs.o
+
+$(OUT)/fx/%.o: ../unit/col/granule/%.c $(HDR)
+	@mkdir -p $(@D)
+	$(CCACHE) $(CC) $(CFLAGS) -I../unit/col/granule -c -o $@ $<
+
+f2link   = $(CC) $(CFLAGS) $(LINKFZ) -o $@ $^
+$(OUT)/f2granule: $(OUT)/c/f2granule.o $(F2OBJ) $(OBJ) $(DRIVER)
+	LC_ALL=C $(f2link) $(LDLIBS) 2>$@.log || { grep -o "undefined reference to \`[A-Za-z0-9_]*'" $@.log | sed "s/.*\`//; s/'//" | sort -u | \
+		sed 's/.*/void &(void) { __builtin_trap(); }/' >$@.stubs.c && $(f2link) $@.stubs.c $(LDLIBS); }
 
 # every file of regress/ is an input that crashed a target before its fix, named TARGET-what: replays them, fails if one comes back
 # (FZ_STRICT: an error of a class other than corruption is a failure too)
