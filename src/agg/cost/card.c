@@ -585,6 +585,16 @@ key_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const Sif
 	return view != NULL ? modulo_groups(rel, ix, view, e, rows) : -1;
 }
 
+static double
+pg_groups(PlannerInfo *root, Node *e, double rows)
+{
+	List	   *one = list_make1(e);
+	const double g = estimate_num_groups(root, one, rows, NULL, NULL);
+
+	list_free(one);
+	return g;
+}
+
 double
 sift_agg_card_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, const List *group_exprs, double rows)
 {
@@ -602,7 +612,7 @@ sift_agg_card_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix,
 		const double g = key_groups(root, rel, ix, view, &cq.q, strip_relabel(e), rows);
 
 		known += g >= 0;
-		d[n++] = g >= 0 ? g : estimate_num_groups(root, list_make1(e), rows, NULL, NULL);
+		d[n++] = g >= 0 ? g : pg_groups(root, e, rows);
 	}
 	if (cq.vals != NULL)
 		pfree(cq.vals);

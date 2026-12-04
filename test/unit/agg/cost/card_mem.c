@@ -15,6 +15,8 @@
 
 static bool stub_low_conf = false;
 static double stub_ndv = 100.0;
+static double stub_pg_groups = 7.0;
+static int	pg_group_calls = 0;
 
 struct varlena *
 pg_detoast_datum(struct varlena *datum)
@@ -96,6 +98,26 @@ lappend(List *list, void *datum)
 	}
 	list->elements[list->length++].ptr_value = datum;
 	return list;
+}
+
+List *
+list_make1_impl(NodeTag t, ListCell datum1)
+{
+	List	   *list = lappend(NIL, datum1.ptr_value);
+
+	list->type = t;
+	return list;
+}
+
+double
+estimate_num_groups(PlannerInfo *root, List *groupExprs, double input_rows, List **pgset, EstimationInfo *estinfo)
+{
+	(void) root;
+	(void) pgset;
+	(void) estinfo;
+	SIFT_CHECKF(list_length(groupExprs) == 1 && input_rows == 500.0, "PostgreSQL is asked for %d keys over %g rows", list_length(groupExprs), input_rows);
+	pg_group_calls++;
+	return stub_pg_groups;
 }
 
 void
@@ -249,7 +271,9 @@ test_card_no_leaks(void)
 	SIFT_CHECKF(pgshim_live_bytes() == before, "sift_agg_card_groups (normal) leaked %zu bytes", pgshim_live_bytes() - before);
 
 	stub_ndv = -1.0;
+	pg_group_calls = 0;
 	SIFT_CHECK(sift_agg_card_groups(&root, &rel, &ix, &view, &grp_list, 500.0) < 0);
+	SIFT_CHECKF(pg_group_calls == 1, "a key without its own count asked PostgreSQL %d times, want once", pg_group_calls);
 	SIFT_CHECKF(pgshim_live_bytes() == before, "sift_agg_card_groups (early -1) leaked %zu bytes", pgshim_live_bytes() - before);
 
 	pgshim_reset();

@@ -1,7 +1,7 @@
 /*
  * test/unit/col/f2/proj/scan_rowbuf_cx.c - the rows of the window a projection cursor holds (col/f2/proj/scan.c) are a row buffer made in the context of the cursor's granule,
  * not in whatever context the caller of sift_proj_cursor_next is in: a caller that resets its per-row context between calls would free the rows the cursor goes on reading. The
- * caller's context is the current one again after each call, whole granule or window alike.
+ * caller's context is the current one again after each call, whole granule or window alike: a window of the point decode (add_window) or a granule too small for one.
  */
 #define SIFT_S49_STANDALONE 1
 
@@ -16,12 +16,15 @@
 
 #include "col/f2/proj/scan.c"
 
-#define NROWS	3
+#define FEW_ROWS	3
+#define WIN_ROWS	(PROJ_WIN_FIRST + 2)
 
 static char cx_tokens[8];
+static SiftGranuleHeader ghdr;
 static int	ncx;
 static MemoryContext made_in;
 static int	nmade;
+static int	nwinrows;
 
 MemoryContext
 sift_mem_allocset_create(MemoryContext parent, const char *name)
@@ -45,6 +48,43 @@ sift_rowbuf_add_granule_rows(SiftRowBuf *rb, const SiftGranuleView *v, const Sif
 }
 
 void
+sift_rowbuf_add(SiftRowBuf *rb, uint64 tid, uint32 xmin, uint32 cmin, SubTransactionId subxid, const uint8 *key, const SiftCell *cells, const SiftCell *const *elem)
+{
+	SIFT_CHECKF(tid == (uint64) nwinrows && cells[0].i == nwinrows, "window row %d holds tid %llu value %lld", nwinrows, (unsigned long long) tid, (long long) cells[0].i);
+	nwinrows++;
+	rb->n++;
+}
+
+void
+sift_granule_tids_head(const SiftGranuleView *v, int w, uint64 *out)
+{
+	for (int i = 0; i < w; i++)
+		out[i] = i;
+}
+
+int
+sift_granule_tags(const SiftGranuleView *v, int col, uint8 *tag)
+{
+	memset(tag, 0, v->hdr->nrows);
+	return 0;
+}
+
+void
+sift_granule_point_ints(const SiftGranuleView *v, int col, const uint16 *rows, uint16 nrows, int64 *out, bool *isnull)
+{
+	for (int i = 0; i < nrows; i++)
+	{
+		out[i] = rows[i];
+		isnull[i] = false;
+	}
+}
+
+void
+sift_row_key(const SiftPartSpec *spec, const SiftCell *cells, uint64 tid, uint8 *key)
+{
+}
+
+void
 sift_rowbuf_free(SiftRowBuf *rb)
 {
 	pfree(rb);
@@ -58,16 +98,17 @@ sift_part_read_granule_into(Relation rel, const SiftPart *part, uint32 g, const 
 SiftGranuleView
 sift_granule_open_part(Relation rel, const SiftPart *part, const char *rec, uint32 len, const SiftGranuleDesc *gd)
 {
-	return (SiftGranuleView) {0};
+	ghdr.nrows = gd->nrows;
+	return (SiftGranuleView) {.hdr = &ghdr};
 }
 
 /* Reads the granule of one part through the cursor from caller, a context reset between calls, and checks where each buffer was made */
 static void
-read_from(const char *what, bool progressive)
+read_from(const char *what, bool progressive, int nrows, int nbufs)
 {
 	static const SiftCellKind kinds[] = {SIFT_CELL_INT};
 	const SiftPartSpec spec = {.ncols = 1,.kinds = kinds};
-	SiftGranuleDesc dir = {.nrows = NROWS,.data_len = 8};
+	SiftGranuleDesc dir = {.nrows = nrows,.data_len = 8};
 	SiftPart	part = {.hdr.ngranules = 1};
 	SiftProjRead read = {.part = &part,.dir = &dir};
 	MemoryContext caller = (MemoryContext) &made_in;
@@ -76,7 +117,7 @@ read_from(const char *what, bool progressive)
 	int			r,
 				n = 0;
 
-	ncx = nmade = 0;
+	ncx = nmade = nwinrows = 0;
 	c = sift_proj_cursor_on(&read, &spec, false);
 	if (progressive)
 		sift_proj_cursor_progressive(c);
@@ -87,14 +128,16 @@ read_from(const char *what, bool progressive)
 		SIFT_CHECKF(CurrentMemoryContext == caller, "%s: the caller's context is current again", what);
 		n++;
 	}
-	SIFT_CHECKF(n == NROWS && nmade == 1, "%s: every row of one buffer (%d rows, %d buffers)", what, n, nmade);
+	SIFT_CHECKF(nwinrows == (nbufs > 1 ? nrows : 0), "%s: %d rows decoded by the windows", what, nwinrows);
+	SIFT_CHECKF(n == nrows && nmade == nbufs, "%s: every row of %d buffers (%d rows, %d buffers)", what, nbufs, n, nmade);
 	sift_proj_cursor_close(c);
 }
 
 int
 main(void)
 {
-	read_from("whole granule", false);
-	read_from("window", true);
+	read_from("whole granule", false, FEW_ROWS, 1);
+	read_from("granule under a window", true, FEW_ROWS, 1);
+	read_from("windows", true, WIN_ROWS, 2);
 	return sift_check_summary();
 }

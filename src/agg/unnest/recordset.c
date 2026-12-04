@@ -171,8 +171,10 @@ sift_agg_recfn_open(SiftAggRecFn *f, Datum doc, MemoryContext cx, ErrorData **er
 	{
 		if (ERRCODE_TO_CATEGORY(geterrcode()) != ERRCODE_DATA_EXCEPTION)
 			PG_RE_THROW();
-		MemoryContextSwitchTo(cx);
+		MemoryContext old = MemoryContextSwitchTo(cx);
+
 		*err = CopyErrorData();
+		MemoryContextSwitchTo(old);
 		FlushErrorState();
 		f->rsinfo.setResult = NULL;
 	}
