@@ -193,36 +193,44 @@ typedef struct WideIoShm
 	pg_atomic_uint64 cache_misses;
 } WideIoShm;
 
+/* The counters of each session, at the proc number of its leader: the workers of a parallel query add to those of their leader, and no other session touches them */
 static WideIoShm *wide_shm;
 static bool wide_shm_tried;
+
+static int
+wide_shm_slots(void)
+{
+	return MaxBackends + NUM_AUXILIARY_PROCS;
+}
 
 static void
 wide_shm_init(SIFT_DSM_INIT_ARGS)
 {
 	WideIoShm  *s = ptr;
 
-	pg_atomic_init_u64(&s->blocks_read, 0);
-	pg_atomic_init_u64(&s->disk_bytes_read, 0);
-	pg_atomic_init_u64(&s->raw_bytes_served, 0);
-	pg_atomic_init_u64(&s->streams_opened, 0);
-	pg_atomic_init_u64(&s->cache_hits, 0);
-	pg_atomic_init_u64(&s->cache_misses, 0);
+	for (int i = 0; i < wide_shm_slots(); i++)
+	{
+		pg_atomic_init_u64(&s[i].blocks_read, 0);
+		pg_atomic_init_u64(&s[i].disk_bytes_read, 0);
+		pg_atomic_init_u64(&s[i].raw_bytes_served, 0);
+		pg_atomic_init_u64(&s[i].streams_opened, 0);
+		pg_atomic_init_u64(&s[i].cache_hits, 0);
+		pg_atomic_init_u64(&s[i].cache_misses, 0);
+	}
 }
 
 static WideIoShm *
 wide_shm_get(void)
 {
-	if (wide_shm != NULL)
-		return wide_shm;
-	if (IsInParallelMode())
-		wide_shm = sift_dsm_find("sift_wide_io_stats_1", NULL);
-	else if (!wide_shm_tried)
+	if (wide_shm == NULL && IsInParallelMode())
+		wide_shm = sift_dsm_find("sift_wide_io_stats_2", NULL);
+	else if (wide_shm == NULL && !wide_shm_tried)
 	{
-		/* MEM[MEM-SHM-27]: DSM wide stream I/O test counters (48 B fixed, SIFT_TESTING only) */
-		wide_shm = sift_dsm_try("sift_wide_io_stats_1", sizeof(WideIoShm), wide_shm_init);
+		/* MEM[MEM-SHM-27]: DSM wide stream I/O test counters (48 B per proc, SIFT_TESTING only) */
+		wide_shm = sift_dsm_try("sift_wide_io_stats_2", wide_shm_slots() * sizeof(WideIoShm), wide_shm_init);
 		wide_shm_tried = true;
 	}
-	return wide_shm;
+	return wide_shm == NULL ? NULL : &wide_shm[ParallelLeaderProcNumber == INVALID_PROC_NUMBER ? MyProcNumber : ParallelLeaderProcNumber];
 }
 
 #define WIDE_STAT_ADD(field, delta) \
