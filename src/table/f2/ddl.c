@@ -453,7 +453,7 @@ check_type_change(Relation rel, const SiftF2Store *store, const AlterTableCmd *c
 	if (!store->headerless || attnum <= 0 || (def->raw_default != NULL && !IsA(def->raw_default, ColumnRef) && !IsA(def->raw_default, TypeCast)))
 		return;
 	typid = typenameTypeId(NULL, def->typeName);
-	if (getBaseType(typid) != getBaseType(TupleDescAttr(RelationGetDescr(rel), attnum - 1)->atttypid) || DomainHasConstraints(typid) ||
+	if (getBaseType(typid) != getBaseType(TupleDescAttr(RelationGetDescr(rel), attnum - 1)->atttypid) || sift_domain_has_constraints(typid) ||
 		sift_f2_type_bare_bytes(typid) == sift_f2_attr_bare_bytes(TupleDescAttr(RelationGetDescr(rel), attnum - 1)))
 		return;
 	ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),

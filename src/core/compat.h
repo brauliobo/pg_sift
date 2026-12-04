@@ -195,6 +195,13 @@ typedef JsonbParseState *SiftJsonbBuild;
 #define sift_define_index(relid, stmt)	DefineIndex(relid, stmt, InvalidOid, InvalidOid, InvalidOid, -1, false, true, false, false, true)
 #endif
 
+/* Whether a domain has constraints to check (19 also reports whether one is volatile) */
+#if PG_VERSION_NUM >= 190000
+#define sift_domain_has_constraints(typid)	DomainHasConstraints(typid, NULL)
+#else
+#define sift_domain_has_constraints(typid)	DomainHasConstraints(typid)
+#endif
+
 /* The checksum of a page about to be written to the file (19 renamed the in-place form) */
 #if PG_VERSION_NUM >= 190000
 #define sift_page_set_checksum	PageSetChecksum
