@@ -5,6 +5,7 @@
  *   - sift_part_read_section uses MemoryContextAllocHuge for > 1 GiB sections
  *   - sift_granule_assemble handles >= 1 GiB single-row granules without StringInfo failure
  *   - sift_part_read_nonnull_rows reads a compressed chunk shorter than its uncompressed validity list
+ *   - sift_granule_chunk_put refuses a chunk of more values than a granule holds
  */
 #define SIFT_S49_STANDALONE 1
 
@@ -306,6 +307,29 @@ run_nonnull_compressed(void *arg)
 		SIFT_CHECK(out[r] == r);
 }
 
+/* One row whose array holds a value past what one chunk can, each element an exception: its chunk is refused before the masks of its exceptions overrun */
+static void
+run_row_elems_past_granule(void *arg)
+{
+	enum { NE = SIFT_GRANULE_ROWS + 1 };
+	uint32		eoff[2] = {0, NE};
+	int64		len = NE;
+	uint64		tid = 1;
+	bool	   *isnull = palloc(NE);
+	uint8	   *tag = palloc(NE);
+	int64	   *vals = palloc0(NE * sizeof(int64));
+	SiftColIn	cols[2] = {{.kind = SIFT_CELL_INT,.i = &len,.hint = SIFT_CHINT_LIST,.eoff = eoff},
+						   {.kind = SIFT_CELL_INT,.i = vals,.isnull = isnull,.tag = tag,.group1 = 1}};
+	SiftGranuleIn in = {.nrows = 1,.ncols = 2,.tid = &tid,.cols = cols};
+	StringInfoData body;
+	SiftChunkRef ref;
+
+	(void) arg;
+	memset(isnull, true, NE);
+	memset(tag, SIFT_COLTAG_OBJECT, NE);
+	sift_granule_chunk_put(&body, &ref, &in, 2);
+}
+
 int
 main(void)
 {
@@ -323,6 +347,9 @@ main(void)
 	SIFT_CHECKF(pgshim_try(run_zones_size_and_alloc, NULL), "SEC_ZONES handles 64-bit nc * ng and >1 GiB alloc: %s", pgshim_errmsg);
 	pgshim_reset();
 	SIFT_CHECKF(pgshim_try(run_nonnull_compressed, NULL), "a compressed chunk is not measured by its uncompressed validity: %s", pgshim_errmsg);
+	pgshim_reset();
+	SIFT_CHECKF(!pgshim_try(run_row_elems_past_granule, NULL) && strstr(pgshim_errmsg, "past the 8192 of a granule") != NULL,
+				"a chunk of more elements than a granule holds is refused: %s", pgshim_errmsg);
 	pgshim_reset();
 	return sift_check_summary();
 }

@@ -158,7 +158,7 @@ row_pack_case(Case *c)
 	secs[1] = sec(SEC_ROW_PACK, s.data, s.len);
 	if (c->check)
 	{
-		const uint16 schema[8] = {4, 1};
+		const uint16 schema[8] = {1, 1};
 		SiftPartDesc d;
 		SiftManifestEdit e = {.part_id = 1};
 		uint8		lo[SIFT_BOUND_BYTES] = {0};
@@ -342,15 +342,17 @@ static void
 schema_nsort_case(Case *c)
 {
 	char		schema[512] = {0};
-	uint16		hdr[2] = {4, (uint16) c->mode};
+	uint16		hdr[2] = {2, (uint16) c->mode};
 	SiftSecInput secs[1];
 	SiftPartDesc d;
 	SiftManifestEdit e = {.part_id = 1};
 	uint8		lo[SIFT_BOUND_BYTES] = {0};
+	uint64		gen = sift_manifest_new_gen(c->rel, 1);
+	SiftPartIn	in = {.part_id = 1,.part_gen = gen,.level = 1,.ncols = 2,.min_xid = InvalidFullTransactionId,.max_xid = InvalidFullTransactionId,.nsections = 1,.sections = secs};
 
 	memcpy(schema, hdr, sizeof(hdr));
 	secs[0] = sec(SEC_SCHEMA, schema, sizeof(schema));
-	(void) write_part_desc(c->rel, hdr[0], 0, 0, secs, 1, &d);
+	d = sift_part_write(c->rel, &in);
 	e.key_lo = lo;
 	e.add_parts = &d;
 	e.nadd = 1;
@@ -585,7 +587,7 @@ sift_test_dec_section(PG_FUNCTION_ARGS)
 {
 	Relation	rel = relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), RowExclusiveLock);
 	const int	mode = PG_GETARG_INT32(1);
-	const uint16 schema[8] = {4, 1};
+	const uint16 schema[8] = {2, 1};
 	const uint32 preagg[2] = {mode == 3 ? 7 : 0, 0};
 	StringInfoData pt = point_section(mode);
 	SiftSecInput secs[2];
@@ -595,7 +597,7 @@ sift_test_dec_section(PG_FUNCTION_ARGS)
 
 	secs[0] = sec(SEC_SCHEMA, schema, sizeof(schema));
 	secs[1] = mode < 2 ? sec(SEC_POINT, pt.data, pt.len) : sec(SEC_PREAGG, preagg, mode == 2 ? 4 : sizeof(preagg));
-	(void) write_part_desc(rel, 1, 0, 1, secs, 2, &d);
+	(void) write_part_desc(rel, 2, 0, 1, secs, 2, &d);
 	e.key_lo = lo;
 	e.add_parts = &d;
 	e.nadd = 1;

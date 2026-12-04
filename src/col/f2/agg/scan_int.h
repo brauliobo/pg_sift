@@ -131,6 +131,7 @@ struct SiftAggScan
 	uint64		read_again[SIFT_VEC_WORDS];	/* the rows of the batch whose value of a JSON key the leaf could not hold, read from the payload of its exception */
 	MemoryContext cx;			/* what the setup of the scan allocates, deleted by sift_f2_agg_scan_end */
 	MemoryContext batch_cx;
+	uint32		shortcuts;		/* the SC_* ways past the rows of the scan the statement may take (col/f2/agg/scan.c), decided once it is set up */
 	bool		count_only;
 	bool		minmax_only;	/* every aggregate is a MIN or MAX of an integer column and nothing else is asked: the zones of a part answer it */
 	const SiftPartDesc *visible_part;	/* the part whose rows part_offer found all-visible: its batches are not vetted */

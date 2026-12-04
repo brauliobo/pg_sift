@@ -3,12 +3,16 @@
 #include "col/f2/l0/batch_codec.h"
 #include "core/damage.h"
 
-/* A compact batch: after its header, for each row the address (the first raw, then the zigzag difference to the previous), two bits for the state of each column of the row (a value, a null, a null that keeps a tag), the values, and the elements of its arrays, each behind a state byte */
+/*
+ * A compact batch: after its header, for each row the address (the first raw, then the zigzag difference to the previous), two bits for the state of each column of the row (a value, a null,
+ * a null that keeps a tag, a value that keeps the kind of an astext leaf), the cells, and the elements of its arrays, each behind a state byte. A tag goes before the value it is of.
+ */
 enum
 {
 	CELL_VALUE,
 	CELL_NULL,
-	CELL_TAGGED
+	CELL_TAGGED,
+	CELL_VALUE_TAGGED
 };
 
 static inline uint64
@@ -53,7 +57,9 @@ get_varint(const char **p, const char *end)
 static int
 cell_state(const SiftCell *c)
 {
-	return !c->isnull ? CELL_VALUE : c->tag != 0 ? CELL_TAGGED : CELL_NULL;
+	if (c->isnull)
+		return c->tag != 0 ? CELL_TAGGED : CELL_NULL;
+	return c->tag != 0 ? CELL_VALUE_TAGGED : CELL_VALUE;
 }
 
 static void
@@ -80,37 +86,56 @@ put_tag(StringInfo s, const SiftCell *c)
 }
 
 static void
+put_cell(StringInfo s, SiftCellKind kind, const SiftCell *c)
+{
+	if (c->tag != 0)
+		put_tag(s, c);
+	if (!c->isnull)
+		put_value(s, kind, c);
+}
+
+/* The next n bytes of the batch */
+static const char *
+take(const char **p, const char *end, uint64 n)
+{
+	const char *at = *p;
+
+	if (n > (uint64) (end - at))
+		SIFT_DAMAGE_DATA(NULL, errmsg("sift: a compact slab batch ends inside a value"));
+	*p += n;
+	return at;
+}
+
+static void
 get_cell(const char **p, const char *end, SiftCellKind kind, int state, SiftCell *c)
 {
-	*c = (SiftCell) {.isnull = state != CELL_VALUE};
-	if (state == CELL_VALUE && kind == SIFT_CELL_INT)
-		c->i = unzigzag(get_varint(p, end));
-	else if (state == CELL_VALUE && kind == SIFT_CELL_F8)
-	{
-		memcpy(&c->f, *p, sizeof(double));
-		*p += sizeof(double);
-	}
-	else if (state == CELL_VALUE)
-	{
-		c->slen = (uint32) get_varint(p, end);
-		c->s = *p;
-		*p += c->slen;
-	}
-	else if (state == CELL_TAGGED)
-	{
-		uint64		xp;
+	uint64		len;
 
-		c->tag = (uint8) *(*p)++;
-		xp = get_varint(p, end);
-		if (xp > 0)
+	if (state > CELL_VALUE_TAGGED)
+		SIFT_DAMAGE_DATA(NULL, errmsg("sift: a compact slab batch holds a cell of state %d", state));
+	*c = (SiftCell) {.isnull = state == CELL_NULL || state == CELL_TAGGED};
+	if (state == CELL_TAGGED || state == CELL_VALUE_TAGGED)
+	{
+		c->tag = (uint8) *take(p, end, 1);
+		len = get_varint(p, end);
+		if (len > 0)
 		{
-			c->xplen = (uint32) (xp - 1);
-			c->xp = *p;
-			*p += c->xplen;
+			c->xp = take(p, end, len - 1);
+			c->xplen = (uint32) (len - 1);
 		}
 	}
-	if (*p > end)
-		SIFT_DAMAGE_DATA(NULL, errmsg("sift: a compact slab batch ends inside a value"));
+	if (c->isnull)
+		return;
+	if (kind == SIFT_CELL_INT)
+		c->i = unzigzag(get_varint(p, end));
+	else if (kind == SIFT_CELL_F8)
+		memcpy(&c->f, take(p, end, sizeof(double)), sizeof(double));
+	else
+	{
+		len = get_varint(p, end);
+		c->s = take(p, end, len);
+		c->slen = (uint32) len;
+	}
 }
 
 static void
@@ -138,10 +163,7 @@ put_row_compact(StringInfo s, const SiftRowBuf *rb, int r)
 		{
 			SiftCell	cell = sift_rowbuf_cell(rb, c, r);
 
-			if (cell.isnull && cell.tag != 0)
-				put_tag(s, &cell);
-			else if (!cell.isnull)
-				put_value(s, rb->kinds[c], &cell);
+			put_cell(s, rb->kinds[c], &cell);
 		}
 	for (int gi = 0; gi < rb->ngroups; gi++)
 	{
@@ -154,10 +176,7 @@ put_row_compact(StringInfo s, const SiftRowBuf *rb, int r)
 				SiftCell	cell = sift_rowbuf_cell(rb, c, j);
 
 				appendStringInfoChar(s, (char) cell_state(&cell));
-				if (cell.isnull && cell.tag != 0)
-					put_tag(s, &cell);
-				else if (!cell.isnull)
-					put_value(s, rb->kinds[c], &cell);
+				put_cell(s, rb->kinds[c], &cell);
 			}
 	}
 }
@@ -234,11 +253,8 @@ get_row_compact(const char *p, const char *end, SiftRowBuf *rb, const SiftPartSp
 			elem[c] = palloc(Max(cnt, 1) * sizeof(SiftCell));
 			for (uint32 j = 0; j < cnt; j++)
 			{
-				int			state;
+				int			state = (uint8) *take(&p, end, 1);
 
-				if (p >= end)
-					SIFT_DAMAGE_DATA(NULL, errmsg("sift: a compact slab batch ends inside an element"));
-				state = (uint8) *p++;
 				get_cell(&p, end, rb->kinds[c], state, &elem[c][j]);
 			}
 		}

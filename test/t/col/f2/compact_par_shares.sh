@@ -2,7 +2,8 @@
 # tap: pooled
 # The shares of a VACUUM (PARALLEL 2) of a sift_col index. A partition whose rows lie on both sides of the hot cut, compacted under a tight maintenance_work_mem, writes a part of each side
 # for every granule of a share: the slot of the share holds them all, and the VACUUM succeeds. When the leader and a worker both fail (both cancelled while they wait at the gate after a share,
-# sift.test_phase_gate), the leader waits out the second error too and gives back the parts of the shares that were done: no block is left that nothing names.
+# sift.test_phase_gate), the leader waits out the second error too and gives back the parts of the shares that were done: no block is left that nothing names. A leader cancelled alone
+# stops its workers where they wait instead of waiting for them to pass the gate.
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
@@ -56,6 +57,8 @@ cancelled() {
 		WHERE query = 'VACUUM (PARALLEL 2) $tbl' AND wait_event_type = 'Lock' AND wait_event = 'advisory' AND $targets") == "$count" ]] ||
 		bail "could not cancel $count participants of $tbl"
 	wait_for '[[ $(waiting "$tbl" "$targets") == 0 ]]' 60 || bail "the cancelled participants of $tbl did not leave the gate"
+	wait_for "! kill -0 $vac 2>/dev/null" 30
+	check "$tbl: the cancelled leader stops its workers and returns while the gate is still held" test "$(kill -0 "$vac" 2>/dev/null || echo ended)" = ended
 	sess_say gate "SELECT pg_advisory_unlock($((G + 16)));"
 	sess_close gate
 	if wait "$vac"; then bail "the VACUUM of $tbl succeeded after cancellation"; fi

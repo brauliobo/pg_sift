@@ -182,6 +182,5 @@ extern void sift_stream_skip_add(SiftPartStreamWriter *w, uint32 g, const SiftCo
 extern bool sift_stream_skip_finish(SiftPartStreamWriter *w, const SiftAuxBudget *aux, SiftPartBuf *out);
 extern void sift_stream_point_add(SiftPartStreamWriter *w, uint32 g, const SiftColIn *gcols, int cnt);
 extern bool sift_stream_point_finish(SiftPartStreamWriter *w, uint64 part_bytes, StringInfo out);
-extern uint32 sift_stream_part_time_bounds(SiftPartStreamWriter *w);
 
 #endif							/* SIFT_F2_BUILD_STREAM_INT_H */

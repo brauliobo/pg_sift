@@ -168,6 +168,47 @@ sift_pag_sum_add(uint64 *lo, int64 *hi, int64 v)
 	*lo += (uint64) v;
 }
 
+/*
+ * The n-th float of one fact (the elements of a row in a group of a cube of SIFT_PCUBE_PER_FACT) added to their compensated sum, a NaN or an infinity in the flags apart. Finite values whose
+ * sum leaves the range of a double are kept as their running mean from there on (SIFT_PM_SUM_OVERFLOW), which stays finite.
+ */
+static inline void
+sift_pag_fact_add_f8(double *sum, double *comp, uint32 *flags, uint32 n, double v)
+{
+	double		t;
+
+	if (isnan(v))
+		*flags |= SIFT_PM_HAS_NAN;
+	else if (isinf(v))
+		*flags |= v > 0 ? SIFT_PM_HAS_PINF : SIFT_PM_HAS_NINF;
+	else if (*flags & SIFT_PM_SUM_OVERFLOW)
+		*sum += v / n - *sum / n;
+	else if (isfinite(t = *sum + v))
+	{
+		*comp += fabs(*sum) >= fabs(v) ? (*sum - t) + v : (v - t) + *sum;
+		*sum = t;
+	}
+	else
+	{
+		const double mean = *sum / (n - 1) + *comp / (n - 1);
+
+		*sum = mean + v / n - mean / n;
+		*comp = 0;
+		*flags |= SIFT_PM_SUM_OVERFLOW;
+	}
+}
+
+/* The mean of the n floats of one fact */
+static inline double
+sift_pag_fact_mean_f8(double sum, double comp, uint32 flags, uint32 n)
+{
+	if ((flags & SIFT_PM_HAS_NAN) || ((flags & SIFT_PM_HAS_PINF) && (flags & SIFT_PM_HAS_NINF)))
+		return NAN;
+	if (flags & (SIFT_PM_HAS_PINF | SIFT_PM_HAS_NINF))
+		return flags & SIFT_PM_HAS_PINF ? INFINITY : -INFINITY;
+	return flags & SIFT_PM_SUM_OVERFLOW ? sum : (sum + comp) / n;
+}
+
 #define SIFT_PAG_DIST_LIST_MAX	64
 #define SIFT_PAG_DIST_BM_BITS	32768
 

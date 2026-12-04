@@ -445,7 +445,7 @@ build_str_codec(SiftBuildSharedCodecs *sc, const MergeColState *m, int c, SiftCo
 				pfree(bout);
 				pfree(raw.data);
 				if (with_d > 0 && plain > 0 && with_d * 100 <= plain * 92 &&
-					(fsst_est == UINT64_MAX || (zlen + m->total_str_bytes * with_d / Max(sample_bytes, 1)) * 100 < fsst_est * 90))
+					(fsst_est == UINT64_MAX || (zlen + m->total_str_bytes * with_d / Max((Size) raw.len, 1)) * 100 < fsst_est * 90))
 				{
 					cb->func = zstd_cdict_free_cb;
 					cb->arg = cdict;

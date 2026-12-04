@@ -808,20 +808,6 @@ dv_delta(Relation rel, uint32 part_id, const CompactIn *in, const SiftDv *now, v
 		MemoryContextDelete(icx);
 }
 
-/* The compaction gives up under its locks: the outputs and what the fold wrote go back, nothing was committed */
-static bool
-abandon(Relation rel, uint64 part_id, const SiftPartDesc *out, int nout, bool packed, void *fold)
-{
-	if (fold != NULL)
-		sift_compact_fold->forget(fold);
-	sift_compact_release_outputs(rel, part_id, out, nout);
-	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
-	if (packed)
-		UnlockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock);
-	UnlockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock);
-	return false;
-}
-
 /* A packed page is shared by the slots of parts of other partitions: whether a page is still referenced is decided, and its release committed, under the relation-wide lock of the splits */
 static bool
 any_packed_slot(const CompactIn *in, int ngens)
@@ -919,7 +905,7 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	}
 	sift_part_gen_idx_free(&by_gen);
 	if (parts == NULL || (delta.n > 0 && !sift_compact_adopt_deletes(rel, part_id, &delta, out, nout)))
-		return abandon(rel, part_id, out, nout, packed, fold);
+		return sift_compact_abandon(rel, part_id, out, nout, packed, fold);
 	int			rel_cap = nrel + 2 * ngens + 1;
 
 	rel_ext = repalloc(rel_ext, (Size) rel_cap * sizeof(SiftExtent));
@@ -932,7 +918,7 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 		sift_dv_extents_push(rel, &in[i].d, &rel_ext, &nrel, &rel_cap);
 	}
 	if (fold != NULL && !sift_compact_fold->commit(fold, &entry, parts, nparts, out, nout, &e, &rel_ext, &nrel, &res->stripped))
-		return abandon(rel, part_id, out, nout, packed, fold);
+		return sift_compact_abandon(rel, part_id, out, nout, packed, fold);
 	e.nadd = nout;
 	e.add_parts = out;
 	e.release = rel_ext;
@@ -951,7 +937,8 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 
 /*
  * The whole compaction runs in a context of its own, held to the maintenance budget (the half of it: the other half is what the part writer and the commit need), and what it
- * read and wrote is given back, to the system too, when it is done.
+ * read and wrote is given back, to the system too, when it is done. The outputs of one that fails before its commit (a hybrid write after its first epoch too) are named by no
+ * manifest: the orphan sweep is told to look for them.
  */
 static bool
 compact_budgeted(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec, SiftCompactCut cut, FullTransactionId horizon, bool join_only,
@@ -964,7 +951,16 @@ compact_budgeted(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64
 	sift_host_pin_heap();
 	sift_mem_init_sub(&mem, "f2_compact", sift_mem_allocset_create(CurrentMemoryContext, "f2_compact"), true, sift_maint_worker_budget_bytes(2, 1));
 	old = MemoryContextSwitchTo(mem.root_cx);
-	done = compact_online(rel, part_id, key_lo, gens, ngens, spec, &cut, horizon, join_only, res, &mem);
+	PG_TRY();
+	{
+		done = compact_online(rel, part_id, key_lo, gens, ngens, spec, &cut, horizon, join_only, res, &mem);
+	}
+	PG_CATCH();
+	{
+		sift_fsm_note_orphans(&rel->rd_locator);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	SIFT_COMPACT_NOTE(res, join_only, done);
 	MemoryContextSwitchTo(old);
 	sift_mem_end(&mem);

@@ -306,7 +306,7 @@ sift_stream_flush_granule(SiftPartStreamWriter *w)
 				if (key_exact)
 					z->flags |= SIFT_ZONE_KEY_EXACT;
 			}
-			sift_f2_col_stats_granule(w->col_stats, c, &w->gcols[c], nv, z->nnull, ref, gi.dicts != NULL ? gi.dicts[c] : NULL);
+			sift_f2_col_stats_granule(w->col_stats, c, &w->gcols[c], nv, z->nnull, ref, NULL);
 			if (w->gcols[c].kind == SIFT_CELL_STR && w->gcols[c].hint == SIFT_CHINT_UUID)
 				w->gdata_comp_bytes += 0;
 			else

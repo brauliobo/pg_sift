@@ -600,18 +600,7 @@ subtract_row_facts(const SiftPreaggCubeDesc *cd, void *work, const SiftPreaggRea
 			if (sfa[k].cnt[m] == 0)
 				continue;
 			if (cd->meas_kind[m] >= SIFT_PMEAS_F4)
-			{
-				const uint32 fl = sfa[k].flags[m];
-
-				if ((fl & SIFT_PM_HAS_NAN) || ((fl & SIFT_PM_HAS_PINF) && (fl & SIFT_PM_HAS_NINF)))
-					favg = NAN;
-				else if (fl & SIFT_PM_HAS_PINF)
-					favg = INFINITY;
-				else if (fl & SIFT_PM_HAS_NINF)
-					favg = -INFINITY;
-				else
-					favg = (sfa[k].fsum[m] + sfa[k].fcomp[m]) / (double) sfa[k].cnt[m];
-			}
+				favg = sift_pag_fact_mean_f8(sfa[k].fsum[m], sfa[k].fcomp[m], sfa[k].flags[m], sfa[k].cnt[m]);
 			else
 			{
 				const __int128 isum = ((__int128) sfa[k].isum_hi[m] << 64) | sfa[k].isum_lo[m];
@@ -658,21 +647,7 @@ subtract_cell_entry(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, SiftPrea
 		{
 			sf->cnt[m]++;
 			if (cd->meas_kind[m] >= SIFT_PMEAS_F4)
-			{
-				const double v = rv->fval[m][mi];
-
-				if (isnan(v))
-					sf->flags[m] |= SIFT_PM_HAS_NAN;
-				else if (isinf(v))
-					sf->flags[m] |= v > 0 ? SIFT_PM_HAS_PINF : SIFT_PM_HAS_NINF;
-				else
-				{
-					const double t = sf->fsum[m] + v;
-
-					sf->fcomp[m] += fabs(sf->fsum[m]) >= fabs(v) ? (sf->fsum[m] - t) + v : (v - t) + sf->fsum[m];
-					sf->fsum[m] = t;
-				}
-			}
+				sift_pag_fact_add_f8(&sf->fsum[m], &sf->fcomp[m], &sf->flags[m], sf->cnt[m], rv->fval[m][mi]);
 			else
 				sift_pag_sum_add(&sf->isum_lo[m], &sf->isum_hi[m], rv->ival[m][mi]);
 		}

@@ -117,6 +117,15 @@ test_parts_granules_and_aging(void)
 		SIFT_CHECK(sift_epoch_part_aged(&hot_old, &flat, false));
 	}
 
+	/* A cut of the second time column ages a part by its bounds of that column, which the part has without those of the first */
+	{
+		SiftCompactCut cut1 = cut;
+		SiftPartDesc hot_old1 = {.flags = SIFT_PART_FLAG_HAS_TIME1 | SIFT_PART_FLAG_TIME_HOT,.time_min = {0, 9560},.time_max = {0, 9586}};
+
+		cut1.slot = 1;
+		SIFT_CHECK(sift_epoch_part_aged(&hot_old1, &cut1, false));
+	}
+
 	/* Granule checks */
 	SIFT_CHECK(sift_epoch_of_granule(&cut, &z_pure, 100, &ok) == sift_epoch_of(&cut, 9587) && ok);
 	(void) sift_epoch_of_granule(&cut, &z_mixed_null, 100, &ok);

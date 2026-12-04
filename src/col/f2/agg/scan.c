@@ -503,6 +503,19 @@ part_whole(const AggScan *s)
 	return s->scope_member == NULL && s->router == NULL && s->spec->cpu_rows == NULL && !s->spec->tid_range;
 }
 
+/* The ways past the rows of the scan a statement may take, by what else reads its rows (AggScan.shortcuts) */
+enum
+{
+	SC_STAT = 1 << 0,			/* the totals of the parts read whole answer an ungrouped aggregate (AggColStat) */
+	SC_CUBES = 1 << 1,			/* the statement has the shape the cubes of the granules answer: a scan without them counts a miss */
+	SC_PREAGG = 1 << 2,			/* ... and every row of the scan is one of the statement's */
+	SC_PAR = 1 << 3,			/* the compute threads of the backend fold the granules */
+	SC_PIN = 1 << 4,			/* the same for a pinned run of a grouped statement */
+	SC_DICT = 1 << 5			/* a COUNT(DISTINCT) of text columns is the strings of the dictionaries of a part read whole */
+};
+
+#define SC_DICT_COLS	(SIFT_AGG_MAX_KEYS + 16)
+
 static bool
 part_offer(void *arg, const SiftPartDesc *d, bool countable, bool *tids_unneeded)
 {
@@ -650,10 +663,9 @@ static bool
 part_dict_offer(void *arg, const SiftPartDesc *d, const SiftGranuleDict *dicts)
 {
 	AggScan	   *s = arg;
-	SiftDictSrc src[SIFT_AGG_MAX_KEYS + 16];
+	SiftDictSrc src[SC_DICT_COLS];
 
-	if (s->visible_part == NULL || !part_whole(s) || s->visible_part->part_gen != d->part_gen || s->group == NULL || s->emit != NULL || s->pipe != NULL || s->rows != NULL || s->gate != NULL ||
-		s->nbins > 0 || s->nderived > 0 || s->ncols > lengthof(src) || !group_dist_dict_only(s->group))
+	if (s->visible_part == NULL || !(s->shortcuts & SC_DICT) || s->visible_part->part_gen != d->part_gen)
 		return false;
 	for (int i = 0; i < s->ncols; i++)
 	{
@@ -746,6 +758,23 @@ scan_pass(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sn
 	index_endscan(scan);
 }
 
+static uint32
+agg_scan_shortcuts(const AggScan *s, int nkeys, bool chunked)
+{
+	const bool	direct = s->emit == NULL && s->gate == NULL && s->scope_member == NULL;
+	const bool	solo = direct && !chunked && !s->spec->tid_range && s->spec->cpu_rows == NULL;
+	const bool	plain = s->emit == NULL && s->pipe == NULL && s->rows == NULL;
+	uint32		sc = 0;
+
+	sc |= plain && nkeys == 0 && part_whole(s) ? SC_STAT : 0;
+	sc |= direct && plain && !chunked && s->group != NULL ? SC_CUBES : 0;
+	sc |= (sc & SC_CUBES) && !s->spec->tid_range ? SC_PREAGG : 0;
+	sc |= solo && s->pipe == NULL && (s->group != NULL) != (s->rows != NULL) ? SC_PAR : 0;
+	sc |= solo && s->rows == NULL && s->group != NULL ? SC_PIN : 0;
+	sc |= plain && part_whole(s) && s->gate == NULL && s->group != NULL && s->nbins == 0 && s->nderived == 0 && s->ncols <= SC_DICT_COLS && group_dist_dict_only(s->group) ? SC_DICT : 0;
+	return sc;
+}
+
 static void
 scan_run(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, const uint64 *skip, int nskip, SiftAggStarRun *star, SiftAggChunkFn next_chunk,
 		 void *chunk_arg)
@@ -765,6 +794,7 @@ scan_run(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sna
 	s->host = index;
 	sift_f2_agg_scan_setup(s, sift_col_rel(index)->schema->cols, sift_col_rel(index)->first, star);
 	s->minmax_only = s->scope_member == NULL && s->rows == NULL && s->pipe == NULL && sift_agg_spec_minmax_only(s->spec);
+	s->shortcuts = agg_scan_shortcuts(s, nkeys, next_chunk != NULL);
 	reads = s->pipe == NULL || !sift_agg_star_joins_none(star);
 	sift_agg_vet_begin(&s->vet, heap, snap, s->stats);
 	s->rows_rel = heap; s->rows_snap = snap;
@@ -772,15 +802,15 @@ scan_run(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sna
 	sift_agg_vis_init(&s->vis, CurrentMemoryContext);
 	if (s->router != NULL)
 		sift_agg_vis_set_sparse(&s->vis, s->router->mask.kept <= 256 || s->router->mask.kept * 8 <= s->router->mask.n);
-	if (s->rows == NULL && s->pipe == NULL && s->emit == NULL && nkeys == 0 && part_whole(s))
+	if (s->shortcuts & SC_STAT)
 		s->stat = sift_agg_colstat_begin(s->spec, s->group, index, sift_col_rel(index)->first, CurrentMemoryContext);
-	if (s->scope_member == NULL && s->emit == NULL && s->rows == NULL && s->pipe == NULL && s->gate == NULL && next_chunk == NULL && s->group != NULL && !s->spec->tid_range)
+	if (s->shortcuts & SC_PREAGG)
 		s->preagg = sift_agg_preagg_begin(s->spec, s->group, sift_col_rel(index)->first, &s->vet, &s->vis, s->stats);
 	if (next_chunk == NULL)
 	{
-		if (s->spec->cpu_rows == NULL && s->scope_member == NULL && s->pipe == NULL && s->emit == NULL && s->gate == NULL && !s->spec->tid_range && (s->group != NULL) != (s->rows != NULL))
+		if (s->shortcuts & SC_PAR)
 			s->par = sift_agg_par_begin(s->spec, s->group, s->rows, s->stats, sift_col_rel(index)->first, index, snap, par_part_ok, s);
-		if (s->spec->cpu_rows == NULL && s->scope_member == NULL && s->par == NULL && s->rows == NULL && s->emit == NULL && s->gate == NULL && s->group != NULL && !s->spec->tid_range)
+		if ((s->shortcuts & SC_PIN) && s->par == NULL)
 			s->pin = pin_begin(s, index, snap);
 		if (reads)
 			scan_pass(s, heap, index, keys, nkeys, snap, skip, nskip, NULL);
@@ -797,7 +827,7 @@ scan_run(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sna
 		sift_agg_colstat_end(s->stat);
 	sift_agg_vis_free(&s->vis);
 	sift_agg_vet_end(&s->vet);
-	sift_agg_preagg_finish(s->preagg, s->spec, index, s->scope_member == NULL && s->emit == NULL && s->rows == NULL && s->pipe == NULL && s->gate == NULL && next_chunk == NULL && s->group != NULL, s->stats->grans - s->grans0);
+	sift_agg_preagg_finish(s->preagg, s->spec, index, (s->shortcuts & SC_CUBES) != 0, s->stats->grans - s->grans0);
 	sift_f2_agg_scan_end(s);
 }
 

@@ -420,6 +420,7 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 	}
 	PG_FINALLY();
 	{
+		sift_par_stop(ldr);
 		sift_f2_build_abort_ranged(leader);
 		if (ranged)
 			sift_f2_build_use_range_out(leader, NULL);

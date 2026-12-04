@@ -258,23 +258,6 @@ group_of(GranCtx *x, uint8 nullmask, const int64 *key, bool *full)
 }
 
 static void
-row_fact_add_float(RowFactAcc *rf, int m, double v)
-{
-	rf->cnt[m]++;
-	if (isnan(v))
-		rf->flags[m] |= SIFT_PM_HAS_NAN;
-	else if (isinf(v))
-		rf->flags[m] |= v > 0 ? SIFT_PM_HAS_PINF : SIFT_PM_HAS_NINF;
-	else
-	{
-		const double t = rf->fsum[m] + v;
-
-		rf->fcomp[m] += fabs(rf->fsum[m]) >= fabs(v) ? (rf->fsum[m] - t) + v : (v - t) + rf->fsum[m];
-		rf->fsum[m] = t;
-	}
-}
-
-static void
 fold_row(GranCtx *x, int r, int e, Grp *g, RowFactAcc *rf)
 {
 	const SiftPreaggCubeDesc *cd = x->cd;
@@ -292,7 +275,7 @@ fold_row(GranCtx *x, int r, int e, Grp *g, RowFactAcc *rf)
 		{
 			meas_add_float(&g->m[m], c->f[mr]);
 			if (rf != NULL)
-				row_fact_add_float(rf, m, c->f[mr]);
+				sift_pag_fact_add_f8(&rf->fsum[m], &rf->fcomp[m], &rf->flags[m], ++rf->cnt[m], c->f[mr]);
 		}
 		else
 		{
@@ -336,18 +319,7 @@ flush_row_facts(const SiftPreaggCubeDesc *cd, const RowFactAcc *rfa, int nrfa)
 			if (rfa[k].cnt[m] == 0)
 				continue;
 			if (cd->meas_kind[m] >= SIFT_PMEAS_F4)
-			{
-				const uint32 fl = rfa[k].flags[m];
-
-				if ((fl & SIFT_PM_HAS_NAN) || ((fl & SIFT_PM_HAS_PINF) && (fl & SIFT_PM_HAS_NINF)))
-					favg = NAN;
-				else if (fl & SIFT_PM_HAS_PINF)
-					favg = INFINITY;
-				else if (fl & SIFT_PM_HAS_NINF)
-					favg = -INFINITY;
-				else
-					favg = (rfa[k].fsum[m] + rfa[k].fcomp[m]) / (double) rfa[k].cnt[m];
-			}
+				favg = sift_pag_fact_mean_f8(rfa[k].fsum[m], rfa[k].fcomp[m], rfa[k].flags[m], rfa[k].cnt[m]);
 			else
 			{
 				const __int128 isum = ((__int128) rfa[k].isum_hi[m] << 64) | rfa[k].isum_lo[m];

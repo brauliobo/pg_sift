@@ -41,7 +41,7 @@ constant_view(SiftStorePart *p, int leaf, const SiftF2ColMap *map, const uint16 
 	SiftCellKind kind = p->s->store->kinds[leaf];
 	ColView		v = {.kind = kind};
 	bool	   *isnull = MemoryContextAllocZero(p->r->gcx, n);
-	uint8	   *tags = map->missing_cell[leaf].tag != 0 ? MemoryContextAllocZero(p->r->gcx, n) : NULL;
+	uint8	   *tags = map->missing_cell[leaf].tag != 0 || leaf_has_col_delta(p, leaf) ? MemoryContextAllocZero(p->r->gcx, n) : NULL;
 	int64	   *ints = kind == SIFT_CELL_INT ? MemoryContextAllocZero(p->r->gcx, sizeof(int64) * n) : NULL;
 	double	   *fs = kind == SIFT_CELL_F8 ? MemoryContextAllocZero(p->r->gcx, sizeof(double) * n) : NULL;
 	const char **ss = kind == SIFT_CELL_STR ? MemoryContextAllocZero(p->r->gcx, sizeof(char *) * n) : NULL;
@@ -56,7 +56,7 @@ constant_view(SiftStorePart *p, int leaf, const SiftF2ColMap *map, const uint16 
 
 		if (patch != NULL)
 		{
-			c.tag = 0;
+			c.tag = (patch->flags & SIFT_CDCOL_HAS_TAG) != 0 ? patch->tag : 0;
 			c.isnull = (patch->flags & SIFT_CDCOL_IS_NULL) != 0;
 			c.i = patch->val.i;
 			c.f = patch->val.f;
