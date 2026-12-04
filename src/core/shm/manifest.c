@@ -400,98 +400,68 @@ sift_shm_meta_write(SiftShmIndexSlot *s, const SiftShmIndexMeta *meta)
 	pg_atomic_write_u64(&s->seq, seq + 2);
 }
 
+/* The snapshot of a slot retired by the last backend to leave the area; a slot without one is passed over without its lock */
+static void
+drop_snapshot(Table *t, SiftShmIndexSlot *s)
+{
+	SiftShmIndexMeta meta;
+	dsa_pointer dp;
+
+	if (pg_atomic_read_u64(&s->current_snap_dp) == InvalidDsaPointer)
+		return;
+	LWLockAcquire(&s->build_lock, LW_EXCLUSIVE);
+	dp = sift_shm_slot_set_snap(s, InvalidDsaPointer);
+	meta = s->meta;
+	meta.state_flags &= ~SIFT_SHM_SLOT_HAS_SNAP;
+	if (dp != InvalidDsaPointer)
+		sift_shm_meta_write(s, &meta);
+	LWLockRelease(&s->build_lock);
+	if (dp != InvalidDsaPointer)
+		sift_shm_snap_retire(t, area, dp);
+}
+
 /*
  * The last backend of the area frees what it holds: the snapshots go with the area, and the meta they were the snapshots of stays. The pins of an open transaction are released with it,
- * which the exit of a backend would do only after this callback (the callbacks run last in, first out, and the abort is registered first)
+ * which the exit of a backend would do only after this callback (the callbacks run last in, first out, and the abort is registered first). One that is not the last takes area_lock alone
+ * and detaches with no lock held: the exits of parallel workers and pooled sessions do not queue the publishers of every index behind them
  */
 static void
 area_leave(int code, Datum arg)
 {
 	Table	   *t = table;
+	bool		last;
 
 	if (installing != NULL)
 		(void) list_give_up(installing, installing_bytes);
 	AbortOutOfAnyTransaction();
 	if (area == NULL)
 		return;
-	LWLockAcquire(&t->claim_lock, LW_EXCLUSIVE);
 	LWLockAcquire(&t->area_lock, LW_EXCLUSIVE);
-	if (--t->area_users == 0 && !t->area_pinned)
+	last = t->area_users == 1 && !t->area_pinned;
+	if (!last)
+		t->area_users--;
+	LWLockRelease(&t->area_lock);
+	if (last)
 	{
-		for (int i = 0; i < SIFT_SHM_MANIFEST_SLOTS; i++)
+		LWLockAcquire(&t->claim_lock, LW_EXCLUSIVE);
+		LWLockAcquire(&t->area_lock, LW_EXCLUSIVE);
+		if (--t->area_users == 0)
 		{
-			SiftShmIndexSlot *s = &t->slot[i];
-			SiftShmIndexMeta meta;
-			dsa_pointer dp;
-
-			LWLockAcquire(&s->build_lock, LW_EXCLUSIVE);
-			dp = sift_shm_slot_set_snap(s, InvalidDsaPointer);
-			meta = s->meta;
-			meta.state_flags &= ~SIFT_SHM_SLOT_HAS_SNAP;
-			if (dp != InvalidDsaPointer)
-				sift_shm_meta_write(s, &meta);
-			LWLockRelease(&s->build_lock);
-			if (dp != InvalidDsaPointer)
-				sift_shm_snap_retire(t, area, dp);
+			for (int i = 0; i < SIFT_SHM_MANIFEST_SLOTS; i++)
+				drop_snapshot(t, &t->slot[i]);
+			sift_shm_reclaim_now(t, area, true);
+			t->area_handle = DSA_HANDLE_INVALID;
 		}
-		sift_shm_reclaim_now(t, area, true);
-		t->area_handle = DSA_HANDLE_INVALID;
 	}
 	dsa_detach(area);
+	if (last)
+	{
+		LWLockRelease(&t->area_lock);
+		LWLockRelease(&t->claim_lock);
+	}
 	area = NULL;
 	sift_cache_delete_context(area_cx);
 	area_cx = NULL;
-	LWLockRelease(&t->area_lock);
-	LWLockRelease(&t->claim_lock);
-}
-
-dsa_pointer
-sift_shm_snap_build(Table *t, dsa_area *a, const RelFileLocator *locator, const SiftShmSnapSpec *spec)
-{
-	Size		entries = (Size) spec->npartitions * spec->part_entry_size;
-	Size		scopes = (Size) spec->nscopes * spec->scope_entry_size;
-	Size		lists = (Size) spec->npartitions * sizeof(pg_atomic_uint64);
-	Size		entries_at = MAXALIGN(sizeof(SiftShmManifestSnap));
-	Size		scopes_at = entries_at + MAXALIGN(entries);
-	Size		lists_at = scopes_at + MAXALIGN(scopes);
-	Size		total = lists_at + MAXALIGN(lists);
-	dsa_pointer self;
-	SiftShmManifestSnap *snap;
-
-	if (!sift_shm_reserve_shared(SIFT_SHM_MANIFEST, total) && !sift_shm_snap_evict(t, a, locator, total))
-		return InvalidDsaPointer;
-	/* MEM[MEM-SHM-04]: DSA manifest snapshot single contiguous alloc (charged to SIFT_SHM_MANIFEST) */
-	self = dsa_allocate_extended(a, total, DSA_ALLOC_ZERO | DSA_ALLOC_NO_OOM);
-	if (self == InvalidDsaPointer)
-	{
-		sift_shm_release_shared(SIFT_SHM_MANIFEST, total);
-		return InvalidDsaPointer;
-	}
-	snap = dsa_get_address(a, self);
-	pg_atomic_init_u32(&snap->refcount, 1);
-	pg_atomic_init_u32(&snap->retired, 0);
-	snap->locator = *locator;
-	snap->manifest_version = spec->manifest_version;
-	snap->scope_dir_gen = spec->scope_dir_gen;
-	snap->npartitions = spec->npartitions;
-	snap->nscopes = spec->nscopes;
-	snap->part_entry_size = spec->part_entry_size;
-	snap->scope_entry_size = spec->scope_entry_size;
-	snap->part_entries_dp = entries > 0 ? self + entries_at : InvalidDsaPointer;
-	snap->part_lists_dp = lists > 0 ? self + lists_at : InvalidDsaPointer;
-	snap->scopes_dp = scopes > 0 ? self + scopes_at : InvalidDsaPointer;
-	snap->self_dp = self;
-	snap->base_bytes = total;
-	pg_atomic_init_u64(&snap->snap_bytes, total);
-	if (entries > 0)
-		memcpy((char *) snap + entries_at, spec->part_entries, entries);
-	if (scopes > 0)
-		memcpy((char *) snap + scopes_at, spec->scopes, scopes);
-	for (uint32 p = 0; p < spec->npartitions; p++)
-		pg_atomic_init_u64(&((pg_atomic_uint64 *) ((char *) snap + lists_at))[p], InvalidDsaPointer);
-	pg_atomic_fetch_add_u32(&t->snaps_live, 1);
-	pg_atomic_fetch_add_u64(&t->snap_bytes, total);
-	return self;
 }
 
 /* One free for the snapshot; the lists that queries installed are each an allocation, given back before it. No lock of the registry is held by the callers that matter (reclaim_now) */

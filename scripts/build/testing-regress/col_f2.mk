@@ -89,6 +89,7 @@ TESTING_REGRESS += col/f2/proj_agg_planner
 TESTING_REGRESS += col/f2/proj_bounds
 TESTING_REGRESS += col/f2/proj_bytea_key
 TESTING_REGRESS += col/f2/proj_ddl_acid
+TESTING_REGRESS += col/f2/proj_leaves_indexes
 TESTING_REGRESS += col/f2/proj_rebuild
 TESTING_REGRESS += col/f2/proj_tiered
 TESTING_REGRESS += col/f2/projections

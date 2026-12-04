@@ -780,7 +780,7 @@ sift_f2_scope_fuse_finish(SiftF2ScopeFuse *fz, uint8 flags)
 	}
 	if (ok)
 	{
-		sift_f2s_commit_scopes(fz->index, &mr, refs, n);
+		sift_f2s_commit_scopes(fz->index, refs, n);
 		sift_f2_scope_refreshes.fused++;
 	}
 	else

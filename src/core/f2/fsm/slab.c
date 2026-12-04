@@ -195,6 +195,7 @@ sift_fsm_claim_slab(FsmCtx *c)
 	if (!sift_fsm_pop_class_in(c, &x, root, pg_ceil_log2_32(nblocks), &e, &emptied))
 	{
 		e.start = sift_fsm_high_water(c);
+		sift_fsm_high_water_check(c->rel, e.start, nblocks);
 		sift_fsm_set_high_water(c, &x, e.start + nblocks);
 	}
 	SIFT_POINT("sift-fsm-claim-slab");

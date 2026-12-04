@@ -3,7 +3,9 @@
 #   - a lock is released (UnlockReleaseBuffer, LockBuffer, LWLockRelease, sift_xlog_release/_abort_release/_done) only after the holdoff of the locks still held is given back: each release
 #     resumes one interrupt holdoff, and on a zero count an Assert-enabled server aborts (and a release one wraps the count, so the backend never takes an interrupt again). A record of
 #     core/xlog.h is given back with sift_xlog_catch_release(x, holdoff, extra) of core/f2/meta.h, any other lock after `InterruptHoldoffCount = Max(InterruptHoldoffCount, <saved> + <locks held>)`;
-#   - FlushErrorState() runs after a MemoryContextSwitchTo() out of ErrorContext, which it resets.
+#   - FlushErrorState() runs after a MemoryContextSwitchTo() out of ErrorContext, which it resets;
+#   - a cleanup that swallows its own errors (a *_quiet call) runs with interrupts held (HOLD_INTERRUPTS(), or the holdoff given back as above): with the count at zero a cancel that arrives
+#     during it is raised inside it and flushed there, and the cancel is lost while the caller goes on holding its locks.
 #
 #   scripts/check/pg-catch.sh            the tracked sources of src/
 #   scripts/check/pg-catch.sh --selftest
@@ -16,11 +18,14 @@ check() {
 	awk '
 		FNR == 1 { inb = 0 }
 		/^[ \t]*(\/?\*|\/\/)/ { next }
-		/PG_CATCH\(\)|PG_FINALLY\(\)/ { inb = 1; restored = 0; switched = 0; next }
+		/PG_CATCH\(\)|PG_FINALLY\(\)/ { inb = 1; restored = 0; switched = 0; held = 0; next }
 		/PG_END_TRY\(\)/ { inb = 0; next }
 		!inb { next }
 		/InterruptHoldoffCount *=|sift_xlog_catch_release\(/ { restored = 1 }
 		/MemoryContextSwitchTo\(/ { switched = 1 }
+		/HOLD_INTERRUPTS\(\)/ { held = 1 }
+		!restored && !held && /[A-Za-z0-9_]+_quiet\(/ {
+			print FILENAME ":" FNR ": a cleanup that swallows its errors runs in PG_CATCH/PG_FINALLY with the interrupt holdoff errfinish() zeroed: a cancel raised inside it is flushed and lost; HOLD_INTERRUPTS() around it" }
 		!restored && /(UnlockReleaseBuffer|LockBuffer|LWLockRelease|sift_xlog_release|sift_xlog_abort_release|sift_xlog_done)\(/ {
 			print FILENAME ":" FNR ": a lock released in PG_CATCH/PG_FINALLY before the interrupt holdoff errfinish() zeroed is given back: call sift_xlog_catch_release (core/f2/meta.h) or restore InterruptHoldoffCount from a count saved before the locks were taken" }
 		!switched && /FlushErrorState\(\)/ { print FILENAME ":" FNR ": FlushErrorState() in the error context: switch to the memory context of the caller first" }
@@ -34,10 +39,12 @@ if [[ ${1:-} == --selftest ]]; then
 	printf 'PG_TRY();\n{\n}\nPG_CATCH();\n{\n\tLWLockRelease(&t->lock);\n\tPG_RE_THROW();\n}\nPG_END_TRY();\n' >"$d/b.c"
 	printf 'PG_TRY();\n{\n}\nPG_FINALLY();\n{\n\tsift_xlog_abort_release(x);\n}\nPG_END_TRY();\n' >"$d/c.c"
 	printf 'PG_TRY();\n{\n}\nPG_CATCH();\n{\n\tFlushErrorState();\n}\nPG_END_TRY();\n' >"$d/d.c"
+	printf 'PG_TRY();\n{\n}\nPG_CATCH();\n{\n\tsift_mf_free_created_quiet(rel, \&created);\n\tPG_RE_THROW();\n}\nPG_END_TRY();\n' >"$d/e.c"
 	printf '%s\n' 'PG_TRY();' '{' '	UnlockReleaseBuffer(buf);' '}' 'PG_CATCH();' '{' '	/* UnlockReleaseBuffer(buf) */' '	sift_xlog_catch_release(x, holdoff, buf0);' \
 		'	PG_RE_THROW();' '}' 'PG_END_TRY();' 'LWLockRelease(&t->lock);' 'PG_TRY();' '{' '}' 'PG_CATCH();' '{' '	InterruptHoldoffCount = Max(InterruptHoldoffCount, holdoff + 1);' \
-		'	LWLockRelease(&t->lock);' '	MemoryContextSwitchTo(cx);' '	FlushErrorState();' '}' 'PG_END_TRY();' >"$d/ok.c"
-	for f in a b c d; do
+		'	LWLockRelease(&t->lock);' '	MemoryContextSwitchTo(cx);' '	FlushErrorState();' '}' 'PG_END_TRY();' \
+		'PG_TRY();' '{' '}' 'PG_CATCH();' '{' '	HOLD_INTERRUPTS();' '	sift_mf_free_created_quiet(rel, &created);' '	RESUME_INTERRUPTS();' '	PG_RE_THROW();' '}' 'PG_END_TRY();' >"$d/ok.c"
+	for f in a b c d e; do
 		[[ -n $(check "$d/$f.c") ]] || { echo "check-pg-catch: selftest: $f.c passed"; exit 1; }
 	done
 	[[ -z $(check "$d/ok.c") ]] || { echo "check-pg-catch: selftest: a clean file was reported:"; check "$d/ok.c"; exit 1; }

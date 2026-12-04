@@ -7,7 +7,7 @@
 #include "miscadmin.h"
 #include "storage/condition_variable.h"
 #include "storage/lwlock.h"
-#include "storage/procarray.h"
+#include "storage/proc.h"
 #include "utils/memutils.h"
 #include "utils/wait_event.h"
 
@@ -27,6 +27,7 @@ typedef struct BridgeEntry
 	bool		ready;
 	bool		unsafe;
 	int			owner_pid;
+	ProcNumber	owner_procno;
 	RelFileLocator locator;
 	uint64		part_id;
 	uint64		sum_old_ndead;
@@ -86,6 +87,13 @@ bridge_shared(const BridgeShm *s)
 	return s != &bridge_local;
 }
 
+/* Whether the backend that made the entry is alive: its PGPROC still carries its pid, read without ProcArrayLock, which no holder of the bridge lock waits for */
+static bool
+owner_alive(const BridgeEntry *e)
+{
+	return e->owner_pid == MyProcPid || GetPGProcByNumber(e->owner_procno)->pid == e->owner_pid;
+}
+
 static void
 bridge_reap_dead(BridgeShm *s)
 {
@@ -93,7 +101,7 @@ bridge_reap_dead(BridgeShm *s)
 	{
 		BridgeEntry *e = &s->entries[i];
 
-		if (e->in_use && e->owner_pid != MyProcPid && BackendPidGetProc(e->owner_pid) == NULL)
+		if (e->in_use && !owner_alive(e))
 			e->in_use = false;
 	}
 }
@@ -128,6 +136,7 @@ sift_f2s_bridge_begin(Relation rel, uint64 part_id, const SiftPartDesc *old_part
 			e->ready = false;
 			e->unsafe = false;
 			e->owner_pid = MyProcPid;
+			e->owner_procno = MyProcNumber;
 			e->locator = rel->rd_locator;
 			e->part_id = part_id;
 			e->sum_old_ndead = sum_ndead;
@@ -259,7 +268,7 @@ sift_f2s_bridge_lookup(Relation rel, uint64 old_gen, SiftPartDesc *out_desc,
 			{
 				if (e->old_parts[j].part_gen != old_gen)
 					continue;
-				if (e->owner_pid != MyProcPid && BackendPidGetProc(e->owner_pid) == NULL)
+				if (!owner_alive(e))
 					break;
 				if (!e->ready)
 				{

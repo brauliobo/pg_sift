@@ -346,21 +346,15 @@ write_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, const uint8 *key_hi
 	r = sift_rowbuf_rows(p->rb, cols, &st->spec);
 	r.bulk_tail = st->bulk_rows > 0 && p->rb->n >= sift_f2_granule_rows();
 	SIFT_L0_NOTE_IF(level > 0, SIFT_L0_EV_DIRECT_L1);
-	PG_TRY();
-	{
-		d = sift_part_write_rows(rel, (uint32) p->part_id, sift_manifest_new_gen(rel, 1), level, tier, &r);
-		committed = commit_part(rel, st, p, key_hi, &d);
-	}
-	PG_CATCH();
-	{
-		sift_fsm_note_orphans(&rel->rd_locator);
-		PG_RE_THROW();
-	}
-	PG_END_TRY();
+	d = sift_part_write_rows(rel, (uint32) p->part_id, sift_manifest_new_gen(rel, 1), level, tier, &r);
+	committed = commit_part(rel, st, p, key_hi, &d);
 	return committed ? SIFT_L0_APPENDED : SIFT_L0_MOVED;
 }
 
-/* Writes the rows of one partition as references or a slab batch when they are few, else as a part; SIFT_L0_MOVED, with none of them written, when a split or a merge changed the partition */
+/*
+ * Writes the rows of one partition as references or a slab batch when they are few, else as a part; SIFT_L0_MOVED, with none of them written, when a split or a merge changed the partition.
+ * The extents the wide values spill to and those of the part are named by nothing until the commit: an error before it leaves them to the orphan sweep
+ */
 static SiftL0Append
 flush_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const uint8 *key_hi)
 {
@@ -372,11 +366,20 @@ flush_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const 
 		done = append_refs(rel, st, p, run, key_hi);
 	if (done == SIFT_L0_NO_ROOM)
 	{
-		spill_wide_blobs(rel, p->rb);
-		if (p->rb->n < SIFT_L0_MICRO_MIN)
-			done = append_slab(rel, st, p, run, key_hi);
-		if (done == SIFT_L0_NO_ROOM)
-			done = write_part(rel, st, p, key_hi);
+		PG_TRY();
+		{
+			spill_wide_blobs(rel, p->rb);
+			if (p->rb->n < SIFT_L0_MICRO_MIN)
+				done = append_slab(rel, st, p, run, key_hi);
+			if (done == SIFT_L0_NO_ROOM)
+				done = write_part(rel, st, p, key_hi);
+		}
+		PG_CATCH();
+		{
+			sift_fsm_note_orphans(&rel->rd_locator);
+			PG_RE_THROW();
+		}
+		PG_END_TRY();
 	}
 	if (done == SIFT_L0_APPENDED)
 		sift_col_shred_reset_keys(rel->rd_rel->relkind == RELKIND_INDEX ? sift_col_rel(rel)->shred : sift_f2_store_open(rel)->paths);

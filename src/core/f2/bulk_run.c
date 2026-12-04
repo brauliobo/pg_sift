@@ -164,10 +164,7 @@ sift_fsm_alloc_bulk_extent(Relation rel, uint32 want_blocks, SiftExtent *out, Si
 		sift_extension_lock(rel);
 		hw = sift_fsm_high_water(&c);
 		eof = sift_extend_zeroed_locked_to(rel, smgrnblocks(smgr, MAIN_FORKNUM), hw);
-		if ((uint64) eof + want_blocks >= SIFT_F2_LOCK_FLOOR)
-			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-							errmsg("sift index \"%s\" cannot grow past %u blocks", RelationGetRelationName(rel), SIFT_F2_LOCK_FLOOR),
-							errhint("Split the table, or partition it, so that each index is smaller.")));
+		sift_fsm_high_water_check(rel, eof, want_blocks);
 		sift_test_check_disk_full(eof + want_blocks);
 		smgrzeroextend(smgr, MAIN_FORKNUM, eof, want_blocks, false);
 #ifdef SIFT_TESTING

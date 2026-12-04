@@ -50,13 +50,21 @@ step_of(Relation rel, const SiftMaintClaim *claim)
 	return sift_maint_storage_step(rel, claim);
 }
 
-/* The lock of the table of the claim, without waiting: a step that waited for a VACUUM or an ALTER TABLE would hold the slot of its database the while */
+/* The locks of the table of the claim and of its index, in that order and without waiting: a step that waited for a VACUUM, an ALTER TABLE or a REINDEX would hold the slot of its database the while */
 static bool
 lock_table(const SiftMaintClaim *claim)
 {
 	Oid			heapoid = IndexGetRelation(claim->rel, true);
+	LOCKMODE	mode = step_lock(claim);
 
-	return ConditionalLockRelationOid(OidIsValid(heapoid) ? heapoid : claim->rel, step_lock(claim));
+	if (!OidIsValid(heapoid))
+		return ConditionalLockRelationOid(claim->rel, mode);
+	if (!ConditionalLockRelationOid(heapoid, mode))
+		return false;
+	if (ConditionalLockRelationOid(claim->rel, mode))
+		return true;
+	UnlockRelationOid(heapoid, mode);
+	return false;
 }
 
 SiftMaintStep

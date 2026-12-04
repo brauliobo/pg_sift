@@ -189,6 +189,8 @@ drain_utility(PlannedStmt *pstmt, const char *queryString, bool readOnlyTree, Pr
 		{
 			sift_maint_db_purge(m, db);
 			sift_shm_manifest_invalidate_db(db);
+			if (IsA(pstmt->utilityStmt, DropdbStmt))
+				sift_pacer_forget_db(db);
 		}
 	}
 	PG_FINALLY();

@@ -7,6 +7,7 @@ CHUNK_MAX_N	sanity bound on the row count a decoder reads from a chunk: a corrup
 DAYBLOCK_LZ4_MAX_RATIO	bound of an on-disk record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 DSHM_MAX_BUCKETS	maximum directory size for the shared dictionary ring, without changing the ring size or the dictionaries it can read
 PROBE_CACHE_SLOTS	slots in the per-backend scope probe member cache (bounded by sift_backend_cache_kb; LRU eviction)
+PROJ_LEAVES_SLOTS	indexes whose projected leaves a backend remembers at once (the indexes of a table an UPDATE stages in turn); LRU, 8 small entries
 ROUTE_CHUNK_SLOTS	LRU chunk slots per cached scope summary reader (fixed window over decompressed 64 KB chunks)
 ROUTE_INDEX_SLOTS	cached chunk directory entries per scope summary reader (fixed 128-entry window)
 ROUTE_META_CACHE_SLOTS	slots in the per-backend scope summary reader cache (bounded by sift_backend_cache_kb; LRU eviction)

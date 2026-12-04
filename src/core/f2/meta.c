@@ -7,7 +7,9 @@
 
 #include "access/xlog.h"
 #include "miscadmin.h"
+#include "storage/spin.h"
 
+#include "col/dsmreg.h"
 #include "col/f2/meta.h"
 #include "core/extlock.h"
 #include "core/maint/pacer.h"
@@ -72,25 +74,92 @@ sift_blk_new(Relation rel, BlockNumber blk)
 	return sift_extend_zeroed_to(rel, blk + 1);
 }
 
+/* The manifest version on Block 0 when its content lock is free now (false: replay or a writer holds it). Never waited for: the caller may hold the lock of another page, and replay locks Block 0 first */
+static bool
+meta_version_now(Relation rel, uint64 *version)
+{
+	Buffer		buf = ReadBufferExtended(rel, MAIN_FORKNUM, SIFT_METAPAGE_BLKNO, RBM_NORMAL, NULL);
+	bool		got = ConditionalLockBuffer(buf);
+
+	if (got)
+	{
+		*version = SIFT_COL_META(BufferGetPage(buf))->manifest_version;
+		LockBuffer(buf, BUFFER_LOCK_UNLOCK);
+	}
+	ReleaseBuffer(buf);
+	return got;
+}
+
+/* The blocks that failed on this standby, with their stamp: a client retries on a new session as often as on the same one, so the memory of a failure is the server's */
+#define RECYCLED_SEEN	64
+
+typedef struct RecycledSeen
+{
+	RelFileLocator file;
+	BlockNumber blk;
+	uint64		stamp;
+} RecycledSeen;
+
+typedef struct RecycledShm
+{
+	slock_t		lock;
+	uint32		next;
+	RecycledSeen seen[RECYCLED_SEEN];
+} RecycledShm;
+
+static void
+recycled_init(SIFT_DSM_INIT_ARGS)
+{
+	RecycledShm *r = ptr;
+
+	memset(r, 0, sizeof(*r));
+	SpinLockInit(&r->lock);
+}
+
+/* Whether the block failed with this stamp before (and it is remembered now); false where the server has no room for the table: a retry, as before the table */
+static bool
+failed_before(Relation rel, BlockNumber blk, uint64 stamp)
+{
+	static RecycledShm *r;
+	bool		seen = false;
+
+	if (r == NULL && (r = sift_dsm_try("sift_standby_recycled", sizeof(RecycledShm), recycled_init)) == NULL)
+		return false;
+	SpinLockAcquire(&r->lock);
+	for (int i = 0; i < RECYCLED_SEEN && !seen; i++)
+		seen = RelFileLocatorEquals(r->seen[i].file, rel->rd_locator) && r->seen[i].blk == blk && r->seen[i].stamp == stamp;
+	if (!seen)
+		r->seen[r->next++ % RECYCLED_SEEN] = (RecycledSeen) {rel->rd_locator, blk, stamp};
+	SpinLockRelease(&r->lock);
+	return seen;
+}
+
 /*
  * A standby replays the primary's records while a scan reads: a block the scan's manifest names may be recycled (or cut off) by a record replayed since, and then it holds another
- * page, or none. That is a retry, not damage: with the standby's manifest ahead of the scan's (or no manifest version given), the statement fails with a serialization failure and is
- * read again from the new manifest, where the index is whole. Damage that stays at the same manifest version is still damage.
+ * page, or none. That is a retry, not damage. A reader that knows its manifest version retries when the version on Block 0 moved since, and reports damage when it did not. One that
+ * does not know it, or finds Block 0 locked by replay, retries the first time a block fails with a stamp (its page LSN, or the manifest version where no page was read): the same block
+ * failing again with the same stamp was not rewritten by replay in between, and is damage.
  */
-static void
-standby_retry(Relation rel, BlockNumber blk, SiftPageType type, uint64 gen, uint64 snap_manifest_ver)
+bool
+sift_standby_recycled(Relation rel, BlockNumber blk, uint64 stamp, uint64 snap_manifest_ver)
 {
 	uint64		now;
 
 	if (!RecoveryInProgress())
-		return;
-	now = sift_col_meta_read(rel).manifest_version;
-	if (snap_manifest_ver == 0 || now != snap_manifest_ver)
+		return false;
+	if (snap_manifest_ver != 0 && meta_version_now(rel, &now))
+		return now != snap_manifest_ver;
+	return !failed_before(rel, blk, stamp);
+}
+
+static void
+standby_retry(Relation rel, Page page, BlockNumber blk, SiftPageType type, uint64 gen, uint64 snap_manifest_ver)
+{
+	if (sift_standby_recycled(rel, blk, PageGetLSN(page), snap_manifest_ver))
 		ereport(ERROR,
 				(errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
 				 errmsg("sift index \"%s\": a page was recycled during the scan, retry", RelationGetRelationName(rel)),
-				 errdetail("Block %u, expected page type %d generation %llu; manifest %llu, now %llu.", blk, (int) type, (unsigned long long) gen,
-						   (unsigned long long) snap_manifest_ver, (unsigned long long) now),
+				 errdetail("Block %u, expected page type %d generation %llu; manifest %llu.", blk, (int) type, (unsigned long long) gen, (unsigned long long) snap_manifest_ver),
 				 errhint("Set hot_standby_feedback = on, or keep sift.standby_conflicts on at the primary.")));
 }
 
@@ -108,13 +177,13 @@ sift_page_expect_snap(Relation rel, Page page, BlockNumber blk, SiftPageType typ
 
 	if (!sift_page_layout_ok(page))
 	{
-		standby_retry(rel, blk, type, gen, snap_manifest_ver);
+		standby_retry(rel, page, blk, type, gen, snap_manifest_ver);
 		SIFT_CORRUPT(rel, "Block %u has an invalid page layout.", blk);
 	}
 	o = SiftPageGetOpaque(page);
 	if (o->type != type || (part_id != SIFT_PART_ID_ANY && o->part_id != part_id) || (gen != 0 && o->gen != gen) || (gen == 0 && o->gen == 0 && page_is_recycled_by_gen(type)) || o->flags != 0)
 	{
-		standby_retry(rel, blk, type, gen, snap_manifest_ver);
+		standby_retry(rel, page, blk, type, gen, snap_manifest_ver);
 		SIFT_CORRUPT(rel, "Block %u: expected page type %d of partition %u, found type %d of partition %u generation %llu.",
 					 blk, type, part_id, o->type, o->part_id, (unsigned long long) o->gen);
 	}

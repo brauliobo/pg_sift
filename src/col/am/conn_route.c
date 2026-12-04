@@ -16,6 +16,7 @@
 #include "col/am/conn_route.h"
 #include "col/am/format_ops.h"
 #include "col/scope/scope.h"
+#include "col/track_hear.h"
 #include "core/meta_peek.h"
 
 /* ---- the journal of a parent index ---- */
@@ -188,7 +189,7 @@ sift_conn_route_check_parents(Relation heap, Relation index, uint16 major)
 void
 sift_conn_route_alter(Relation index)
 {
-	Relation	heap = table_open(index->rd_index->indrelid, AccessShareLock);
+	Relation	heap = sift_col_open_heap_briefly(index, AccessShareLock, "check its connections");
 	const SiftColFormatOps *ops = sift_col_ops(index);
 
 	sift_conn_route_check_parents(heap, index, ops->major);
