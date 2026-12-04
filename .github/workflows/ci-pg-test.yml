@@ -327,6 +327,7 @@ jobs:
             ${{ env.SIFT_CI_TMP }}/main/tap-shell-*/**/sanitizer
             ${{ env.SIFT_CI_TMP }}/main/tap-shell-*/**/leakcheck.*
             ${{ env.SIFT_CI_TMP }}/lane*/regress/*/regression.diffs
+            ${{ env.SIFT_CI_TMP }}/lane*/isolation/*/*/regression.diffs
             ${{ env.SIFT_CI_TMP }}/lane*/regress/*.report
             test/regression.diffs
           if-no-files-found: ignore

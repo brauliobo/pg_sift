@@ -1,4 +1,4 @@
-Parsed test spec with 2 sessions
+Parsed test spec with 3 sessions
 
 starting permutation: rverify
 step rverify: SELECT scope_key, problem, detail FROM sift.col_scope_verify('iso_facts_col', 50) ORDER BY scope_key;
@@ -33,3 +33,18 @@ sift.enable_agg
 on             
 (1 row)
 
+
+starting permutation: hbegin wreindex rverify hend
+step hbegin: BEGIN; SELECT pg_current_xact_id() IS NOT NULL AS xid_taken;
+xid_taken
+---------
+t        
+(1 row)
+
+step wreindex: REINDEX INDEX iso_facts_col;
+step rverify: SELECT scope_key, problem, detail FROM sift.col_scope_verify('iso_facts_col', 50) ORDER BY scope_key;
+scope_key|problem|detail
+---------+-------+------
+(0 rows)
+
+step hend: COMMIT;
