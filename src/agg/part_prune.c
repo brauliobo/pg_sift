@@ -25,6 +25,7 @@
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
 #include "utils/partcache.h"
+#include "utils/selfuncs.h"
 
 #include "agg/part_prune.h"
 #include "core/memtrack.h"
@@ -51,9 +52,9 @@ exec_value(Node *n, void *context)
 	return n != NULL && ((IsA(n, Param) && ((const Param *) n)->paramkind == PARAM_EXEC) || IsA(n, SubPlan) || expression_tree_walker(n, exec_value, context));
 }
 
-/* e is a column of the partition key of parent or of a partitioned table under it, and opno the equality of that key */
+/* e is a column of the partition key of parent or of a partitioned table under it, opno the equality of that key and collid its collation (or the key has none) */
 static bool
-part_key_eq(PlannerInfo *root, RelOptInfo *parent, Node *e, Oid opno)
+part_key_eq(PlannerInfo *root, RelOptInfo *parent, Node *e, Oid opno, Oid collid)
 {
 	for (int r = 1; r < root->simple_rel_array_size; r++)
 	{
@@ -65,7 +66,7 @@ part_key_eq(PlannerInfo *root, RelOptInfo *parent, Node *e, Oid opno)
 		x = rel == parent ? e : adjust_appendrel_attrs_multilevel(root, e, rel, parent);
 		x = IsA(x, RelabelType) ? (Node *) ((RelabelType *) x)->arg : x;
 		for (int i = 0; i < rel->part_scheme->partnatts; i++)
-			if (list_member(rel->partexprs[i], x) &&
+			if (list_member(rel->partexprs[i], x) && (!OidIsValid(rel->part_scheme->partcollation[i]) || rel->part_scheme->partcollation[i] == collid) &&
 				get_op_opfamily_strategy(opno, rel->part_scheme->partopfamily[i]) == (rel->part_scheme->strategy == PARTITION_STRATEGY_HASH ? HTEqualStrategyNumber : BTEqualStrategyNumber))
 				return true;
 	}
@@ -85,7 +86,7 @@ with_elem_param(PlannerInfo *root, RelOptInfo *parent, List *quals, Expr **array
 		Expr	   *arr = sa != NULL ? lsecond(sa->args) : NULL;
 
 		if (*array == NULL && arr != NULL && sa->useOr && !IsA(arr, Const) && !IsA(arr, ArrayExpr) && !contain_var_clause((Node *) arr) &&
-			!contain_volatile_functions((Node *) arr) && !exec_value((Node *) arr, NULL) && part_key_eq(root, parent, linitial(sa->args), sa->opno))
+			!contain_volatile_functions((Node *) arr) && !exec_value((Node *) arr, NULL) && part_key_eq(root, parent, linitial(sa->args), sa->opno, sa->inputcollid))
 		{
 			Param	   *p = makeNode(Param);
 
@@ -400,4 +401,29 @@ sift_agg_part_prune_at_start(const SiftAggSpec *spec)
 			if (pi->initial_pruning_steps != NIL)
 				return true;
 	return false;
+}
+
+/* does every step of the partitioned table rel compare its key for equality, so that one value keeps one partition? */
+static bool
+steps_equal(const RelOptInfo *rel, const List *steps)
+{
+	const StrategyNumber eq = rel->part_scheme->strategy == PARTITION_STRATEGY_HASH ? HTEqualStrategyNumber : BTEqualStrategyNumber;
+
+	foreach_ptr(PartitionPruneStep, step, steps)
+		if (IsA(step, PartitionPruneStepOp) && ((const PartitionPruneStepOp *) step)->opstrategy != eq)
+			return false;
+	return true;
+}
+
+double
+sift_agg_part_prune_start_share(PlannerInfo *root, const SiftAggSpec *spec, int nparts)
+{
+	bool		equal = true;
+
+	if (!sift_agg_part_prune_at_start(spec))
+		return 1.0;
+	foreach_ptr(List, levels, spec->prune->prune_infos)
+		foreach_node(PartitionedRelPruneInfo, pi, levels)
+			equal &= steps_equal(root->simple_rel_array[pi->rtindex], pi->initial_pruning_steps);
+	return equal ? 1.0 / Max(nparts, 1) : Max(DEFAULT_INEQ_SEL, 1.0 / Max(nparts, 1));
 }

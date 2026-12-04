@@ -127,7 +127,7 @@ sift_shape_join(const SiftJoinShape *s, SiftJoinType *type)
 		return SSV_JOIN_RESIDUAL;
 	if (s->nunhashable > 0)
 		return SSV_JOIN_UNHASHABLE;
-	if (sift_shape_build_bytes(s->build_rows, s->build_width) <= s->work_mem_bytes / 2)
+	if (sift_shape_build_bytes(s->build_rows, s->build_width) <= s->hash_mem_bytes / 2)
 		return SSV_JOIN_FITS;
 	return SSV_OK;
 }

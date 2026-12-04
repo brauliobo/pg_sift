@@ -127,7 +127,7 @@ month_first_day(int64 day)
 static SiftDateBinStatus
 month_row(int64 ts, int64 *first, int64 *out)
 {
-	*first = month_first_day(ts >= 0 ? ts / MONTH_US_PER_DAY : -((-ts + MONTH_US_PER_DAY - 1) / MONTH_US_PER_DAY));
+	*first = month_first_day(ts / MONTH_US_PER_DAY - (ts < 0 && ts % MONTH_US_PER_DAY != 0));
 	*out = *first * MONTH_US_PER_DAY;
 	return *out < SIFT_TS_MIN_VALID ? SDB_TS_RANGE : SDB_OK;
 }

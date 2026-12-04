@@ -335,9 +335,10 @@ threads_take(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double
 	return (sift_agg_pin_wanted(spec) && granules >= 2.0) || (sift_agg_par_wanted(spec) && granules >= SIFT_PAR_ITEMS_MIN);
 }
 
-/* The threads split the scan as the participants of a Gather do, with no launch; the waits for memory of a large table stay the backend's */
+/* The threads split the scan as the participants of a Gather do, with no launch; the waits for memory of a large table and what the path pays once (once: the open of its sources,
+ * its spill and its child plans) stay the backend's */
 void
-sift_agg_threads_price(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups, Path *path)
+sift_agg_threads_price(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups, Cost once, Path *path)
 {
 	const double scan = scan_ms(spec, sift_agg_granule_rows(root, rel, spec, groups), rel->rows, groups);
 	const double serial = scan + (groups >= PAR_COLD_GROUPS ? rel->rows * cold_ns(root, rel, spec) / 1e6 : 0.0);
@@ -347,8 +348,9 @@ sift_agg_threads_price(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *sp
 		debug_parallel_query != DEBUG_PARALLEL_OFF || !threads_take(root, rel, spec, groups))
 		return;
 	share = (scan / (1.0 + SIFT_PAR_EFFICIENCY * (sift_par_pool_threads() - 1)) + serial - scan) / Max(serial, 1e-6);
-	path->startup_cost *= share;
-	path->total_cost *= share;
+	once = Min(once, path->startup_cost);
+	path->startup_cost = once + (path->startup_cost - once) * share;
+	path->total_cost = once + (path->total_cost - once) * share;
 }
 
 /* The share of the rows each participant takes, as PostgreSQL divides the rows of a partial path: the leader's share shrinks with the workers it has to serve */

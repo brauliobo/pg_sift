@@ -273,7 +273,7 @@ const CustomPathMethods sift_agg_join_path_methods = {"Sift Hash Join", join_pla
 void
 sift_agg_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra)
 {
-	SiftJoinShape shape = {.type = shape_type(jointype),.work_mem_bytes = (uint64) work_mem * 1024};
+	SiftJoinShape shape = {.type = shape_type(jointype),.hash_mem_bytes = get_hash_memory_limit()};
 	List	   *okeys = NIL,
 			   *ikeys = NIL;
 	const Path *op = outerrel->cheapest_total_path;
@@ -296,8 +296,8 @@ sift_agg_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel
 		return;
 
 	build_bytes = (double) sift_shape_build_bytes(ip->rows, ip->pathtarget->width);
-	spilled = build_bytes > shape.work_mem_bytes / 2
-		? 1.0 - 1.0 / sift_spill_nparts(build_bytes, shape.work_mem_bytes / 2) : 0.0;
+	spilled = build_bytes > shape.hash_mem_bytes / 2
+		? 1.0 - 1.0 / sift_spill_nparts(build_bytes, shape.hash_mem_bytes / 2) : 0.0;
 	spill_build = seq_page_cost * spilled * (build_bytes / BLCKSZ);
 	spill_probe = seq_page_cost * spilled * ((double) sift_shape_build_bytes(op->rows, op->pathtarget->width) / BLCKSZ);
 	startup = ip->total_cost + (cpu_tuple_cost + cpu_operator_cost * shape.nequi) * ip->rows + spill_build;
@@ -512,7 +512,7 @@ join_start(AggJoin *st, EState *estate)
 
 	st->cx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg join");
 	sift_dkey_init(&st->kb, st->cx);
-	st->gj = sift_gjoin_create(st->cx, st->type, (uint64) work_mem * 1024, st->est_build_bytes);
+	st->gj = sift_gjoin_create(st->cx, st->type, get_hash_memory_limit(), st->est_build_bytes);
 	for (slot = ExecProcNode(st->ips); !TupIsNull(slot); slot = ExecProcNode(st->ips))
 	{
 		CHECK_FOR_INTERRUPTS();

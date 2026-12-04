@@ -19,6 +19,7 @@
 #include "agg/cost/card.h"
 #include "agg/cost/cost.h"
 #include "agg/source_rel.h"
+#include "agg/qual/bqual.h"
 #include "agg/vexpr.h"
 #include "col/am.h"
 #include "core/catalog.h"
@@ -142,6 +143,27 @@ sift_agg_table_lead(Oid relid)
 	return ops->order != NULL ? ops->order->lead_att(relid, true) : 0;
 }
 
+/* per row decoded, what the quals of the scan of the sift_table relid that PostgreSQL's executor evaluates cost it (a cast of a JSON member, an array an InitPlan gives ...) */
+static Cost
+table_pg_qual_cost(PlannerInfo *root, Oid relid, const List *vqual)
+{
+	Relation	heap = table_open(relid, NoLock);
+	SiftAggInput in;
+	Cost		per_row = 0;
+
+	sift_agg_input_init_table(&in, heap);
+	table_close(heap, NoLock);
+	foreach_ptr(Expr, clause, (List *) vqual)
+		if (sift_agg_bq_runs_pg(&in, clause))
+		{
+			QualCost	qc;
+
+			cost_qual_eval_node(&qc, (Node *) clause, root);
+			per_row += qc.per_tuple;
+		}
+	return per_row;
+}
+
 void
 sift_agg_table_spec_cost(PlannerInfo *root, RelOptInfo *rel, Oid relid, const SiftAggSpec *spec, double groups, Cost *startup, Cost *total)
 {
@@ -149,13 +171,13 @@ sift_agg_table_spec_cost(PlannerInfo *root, RelOptInfo *rel, Oid relid, const Si
 	.row_frac = sift_agg_rel_row_frac(relid),.ncols_read = sift_agg_spec_ncols_read(spec)};
 
 	in.open = sift_agg_open_cost(root, rel, spec, relid, true);
+	in.qual_row = table_pg_qual_cost(root, relid, spec->vqual);
 	if (spec->ext != NULL && spec->ext->ndims > 0)
 	{
 		const double granules = Max(1.0, ceil(Max(in.tuples, 1.0) / sift_f2_granule_rows()));
-		const double jshare = sift_agg_range_join_prune(root, rel, NULL, spec, NULL, granules);
 
-		in.f_prune = Min(in.f_prune, jshare);
-		in.qual_row = sift_agg_in_lists_cost(NULL, rel->baserestrictinfo);
+		in.f_prune = Min(in.f_prune, sift_agg_range_join_prune(root, rel, NULL, spec, NULL, granules));
+		in.qual_row += sift_agg_in_lists_cost(NULL, rel->baserestrictinfo);
 	}
 	sift_agg_scan_cost(&in, startup, total);
 }

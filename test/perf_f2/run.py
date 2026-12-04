@@ -20,7 +20,7 @@ DEFAULT_BOUNDS = HERE / 'bounds.tsv'
 SESSION_PREAMBLE = """\
 SET client_min_messages = warning;
 SET jit = off;
-SET max_parallel_workers_per_gather = 0;
+SET max_parallel_workers_per_gather = {workers};
 SET work_mem = '64MB';
 SET effective_cache_size = '4GB';
 SET seq_page_cost = 1.0;
@@ -202,13 +202,13 @@ def sql_literal(s: str) -> str:
     return "'" + s.replace("'", "''") + "'"
 
 
-def run_case(db: str, case: dict[str, str], env: dict[str, str]) -> dict[str, object]:
+def run_case(db: str, case: dict[str, str], env: dict[str, str], workers: int) -> dict[str, object]:
     sql = case['sql']
     setup = case['setup']
     teardown = case['teardown']
     explain_opts = 'ANALYZE, BUFFERS, VERBOSE, TIMING OFF, FORMAT JSON'
     script = '\n'.join([
-        SESSION_PREAMBLE,
+        SESSION_PREAMBLE.format(workers=workers),
         setup,
         "SELECT '__COLD_BEGIN__';",
         f'EXPLAIN ({explain_opts}) {sql};',
@@ -361,6 +361,7 @@ def main() -> int:
     ap.add_argument('--keep-db', action='store_true')
     ap.add_argument('--measure', action='store_true', help='print measured metrics without failing on missing bounds')
     ap.add_argument('--only', default='', help='regex filter on case names')
+    ap.add_argument('--workers', type=int, default=0, help='max_parallel_workers_per_gather of the sessions: the bounds hold at 0, so a parallel run goes with --measure (its plans and parity)')
     args = ap.parse_args()
 
     env = dict(os.environ)
@@ -398,7 +399,7 @@ def main() -> int:
         if args.measure:
             print('case\tproviders\tcold_plan\twarm_plan\tcold_exec\twarm_exec\tscope_kept\tscope_total\tgr_scan\tgr_prune\theap_vet\tpeak_mem\taio\ttemp_w\tparity\twhy_refusals')
         for c in cases:
-            res = run_case(args.db, c, env)
+            res = run_case(args.db, c, env, args.workers)
             cold = res['cold']
             warm = res['warm']
             why = res['why']

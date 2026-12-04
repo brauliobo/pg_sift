@@ -53,3 +53,4 @@ src/agg/scope/match.c	pairs_table	list-first	a pairs_query is kept only when sin
 src/agg/topn/topn.c	offset_spec	list-first	cp is a CustomPath of topn_path_methods or sift_agg_group_methods (topn_under), whose custom_private is the list_make3 of the spec, the scan tlist and the quals or HAVING
 src/agg/two/plan.c	two_plan_path	list-first	custom_private of the path is list_make5(spec, scan tlist, having, inputs, list_make3(labels, sort, spine)), built by add_two_path of this file
 src/agg/two/label.c	elem_label	list-first	the column a Var of a function RTE names (varattno > 0) has its name in eref->colnames, which the parser fills for every column
+src/agg/part_prune.c	sift_agg_part_prune_start_share	planner-array	the rtindex of a PartitionedRelPruneInfo is a partitioned table of the query that sift_make_partition_pruneinfo built the steps of: it has an entry

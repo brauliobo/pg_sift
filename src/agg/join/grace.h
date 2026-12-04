@@ -1,8 +1,8 @@
 /*
- * agg/join/grace.h - the partitioned (Grace) hash join of Sift Aggregate: an inner, left, semi or anti equi-join whose build side does not fit in half of work_mem is not refused back to
+ * agg/join/grace.h - the partitioned (Grace) hash join of Sift Aggregate: an inner, left, semi or anti equi-join whose build side does not fit in half of the hash memory (work_mem * hash_mem_multiplier) is not refused back to
  * PostgreSQL's row-at-a-time join but split into radix partitions (16..256, agg/spill.h) that go through BufFile temporary files and are joined one at a time within the budget.
  *
- * The build side is read into a hash table of exact key bytes while it is under budget (work_mem / 2: the other half is the probe side's and the output's). At the first overflow the rows of every
+ * The build side is read into a hash table of exact key bytes while it is under budget (half of the hash memory: the other half is the probe side's and the output's). At the first overflow the rows of every
  * partition but one go to their files and the table keeps that partition (the hybrid hash join: the probe rows of the resident partition are joined as they arrive, the others are written to the probe
  * files of their partitions); a second overflow sends the resident partition away too. sift_gjoin_next then joins each pair of files: the build file is loaded into the table when it fits; when it does not,
  * both files are split again by a different hash (up to SIFT_GJOIN_MAX_LEVEL levels); a partition that still does not fit (more rows with one key than the budget holds) is joined in chunks of the build
@@ -48,8 +48,8 @@ typedef struct SiftJoinPair
 	uint32		blen;
 } SiftJoinPair;
 
-/* The build side takes half of work_mem_bytes. est_build_bytes is zero when unknown. */
-extern SiftGraceJoin *sift_gjoin_create(MemoryContext cx, SiftJoinType type, uint64 work_mem_bytes, uint64 est_build_bytes);
+/* The build side takes half of hash_mem_bytes. est_build_bytes is zero when unknown. */
+extern SiftGraceJoin *sift_gjoin_create(MemoryContext cx, SiftJoinType type, uint64 hash_mem_bytes, uint64 est_build_bytes);
 extern void sift_gjoin_build(SiftGraceJoin *j, const void *key, uint32 klen, bool key_null, const void *payload, uint32 plen);
 /* Every build row is in: the probe rows may come */
 extern void sift_gjoin_build_done(SiftGraceJoin *j);

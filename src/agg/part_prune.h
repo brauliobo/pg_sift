@@ -20,5 +20,7 @@ extern void sift_agg_part_prune_unpack(List *packed, SiftAggSpec *spec);
 extern Bitmapset *sift_agg_part_prune_packed(List *packed, int nparts, PlanState *ps, int eflags);
 /* do the values of the parameters pick the partitions as the scan begins? Else it reads every live partition, at each rescan too (a parameter of the execution prunes nothing) */
 extern bool sift_agg_part_prune_at_start(const SiftAggSpec *spec);
+/* the share of nparts partitions the parameters keep as the scan begins: one for an equality on the key, a third for a range (DEFAULT_INEQ_SEL); 1 without pruning at start */
+extern double sift_agg_part_prune_start_share(PlannerInfo *root, const SiftAggSpec *spec, int nparts);
 
 #endif

@@ -4,7 +4,7 @@
  * the standalone tests run every shape, the ones that are taken and each reason one is refused for.
  *
  *   FILTER   the distinct clauses of a statement get one number each (at most 64: one bit of the row mask of agg/filter/pivot.h each); a 65th distinct clause keeps the statement with PostgreSQL
- *   GRACE    an inner, left, semi or anti join of equality clauses over hashable operators and no other join clause, whose build side does not fit in half of work_mem
+ *   GRACE    an inner, left, semi or anti join of equality clauses over hashable operators and no other join clause, whose build side does not fit in half of the hash memory (work_mem * hash_mem_multiplier)
  *   ASOF     FROM fact LEFT | INNER JOIN LATERAL (SELECT .. FROM dim WHERE dim.k = fact.k AND dim.ts <= fact.ts ORDER BY dim.ts DESC LIMIT 1) ON true, and the mirror with >= and ASC
  *   DATEBIN  date_bin(stride, ts, origin) with constants a stride and an origin that PostgreSQL accepts for every source, as a GROUP BY key
  *   WINDOW   the window functions SiftWinx computes (FILTER, the exact NUMERIC average) with the frame it has
@@ -28,7 +28,7 @@ typedef enum SiftShapeVerdict
 	SSV_JOIN_NO_EQUI,
 	SSV_JOIN_RESIDUAL,			/* a join clause that is not an equality */
 	SSV_JOIN_UNHASHABLE,
-	SSV_JOIN_FITS,				/* the build side fits in half of work_mem: PostgreSQL's hash join stands */
+	SSV_JOIN_FITS,				/* the build side fits in half of the hash memory: PostgreSQL's hash join stands */
 	SSV_ASOF_JOIN_TYPE,
 	SSV_ASOF_SUBQUERY,			/* the sub-select is more than one table, or groups, aggregates, windows or sets */
 	SSV_ASOF_LIMIT,				/* not LIMIT 1 */
@@ -84,10 +84,10 @@ typedef struct SiftJoinShape
 	int			nunhashable;	/* equality clauses whose operator has no hash function */
 	double		build_rows;
 	double		build_width;
-	uint64		work_mem_bytes;
+	uint64		hash_mem_bytes;
 } SiftJoinShape;
 
-/* The bytes a hash table of the build side takes: what the planner compares with half of work_mem */
+/* The bytes a hash table of the build side takes: what the planner compares with half of the hash memory */
 extern uint64 sift_shape_build_bytes(double rows, double width);
 extern SiftShapeVerdict sift_shape_join(const SiftJoinShape *s, SiftJoinType *type);
 

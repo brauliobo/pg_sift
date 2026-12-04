@@ -62,11 +62,11 @@
 
 #define PUSH_HASH_MIN_VALS 4096
 
-/* Small-side key limit bounded by work_mem instead of a hardcoded constant */
+/* Small-side key limit bounded by the memory a hash may take (work_mem * hash_mem_multiplier) */
 static double
 push_rows_max(void)
 {
-	const uint64 lim = ((uint64) work_mem * 1024) / (4 * sizeof(int64));
+	const uint64 lim = get_hash_memory_limit() / (4 * sizeof(int64));
 
 	return (double) Max(lim, UINT64CONST(1024));
 }
@@ -286,10 +286,13 @@ add_push_path(PlannerInfo *root, const PushJoin *j, RelOptInfo *out, void *extra
 			   *group_exprs = NIL;
 	int			int_col;
 	CustomPath *cp;
-	double		groups;
+	double		groups,
+				need;
 	Cost		open,
-				scan;
+				scan,
+				spill;
 	const Path *dim_path = j->dim_path;
+	List	   *having = (List *) ((GroupPathExtraData *) extra)->havingQual;
 
 	if (!compile_fact(root, j, out, extra, ix, &int_col, &spec, &scan_tlist) || OidIsValid(spec.text_indexoid))
 		return;
@@ -299,7 +302,7 @@ add_push_path(PlannerInfo *root, const PushJoin *j, RelOptInfo *out, void *extra
 	cp->path.pathtype = T_CustomScan;
 	cp->path.parent = out;
 	cp->path.pathtarget = out->reltarget;
-	cp->path.rows = clamp_row_est(groups);
+	cp->path.rows = clamp_row_est(groups * (having == NIL ? 1.0 : sift_agg_quals_sel(root, having, 0)));
 	if (ix != NULL)
 	{
 		key_prune(root, j, ix, &spec);
@@ -307,12 +310,13 @@ add_push_path(PlannerInfo *root, const PushJoin *j, RelOptInfo *out, void *extra
 	}
 	else
 		sift_agg_table_spec_cost(root, j->fact, planner_rt_fetch(j->fact->relid, root)->relid, &spec, groups, &open, &scan);
-	cp->path.startup_cost = dim_path->total_cost + open;
-	cp->path.total_cost = dim_path->total_cost + scan + cpu_operator_cost * (dim_path->rows + 2.0 * j->fact->rows * (spec.key_runs > 0 ? spec.key_share : 1.0)) +
+	spill = sift_agg_group_spill_cost(&spec, groups, j->rows, &need);
+	cp->path.startup_cost = dim_path->total_cost + open + spill;
+	cp->path.total_cost = dim_path->total_cost + scan + spill + cpu_operator_cost * (dim_path->rows + 2.0 * j->fact->rows * (spec.key_runs > 0 ? spec.key_share : 1.0)) +
 		sift_agg_aggs_row_cost(root, &spec) * j->rows;
 	cp->methods = &sift_agg_push_path_methods;
 	cp->custom_paths = list_make1((Path *) dim_path);
-	cp->custom_private = list_make5(sift_agg_spec_pack(&spec), scan_tlist, ((GroupPathExtraData *) extra)->havingQual,
+	cp->custom_private = list_make5(sift_agg_spec_pack(&spec), scan_tlist, having,
 									list_make3(key_template(j, int_col, get_atttype(planner_rt_fetch(j->fact->relid, root)->relid, j->fact_attno)), copyObject(j->dim_var),
 											  makeBoolean(j->semi)),
 									scope_route(root, j, ix));
@@ -414,8 +418,10 @@ sift_agg_charge_probes(const RelOptInfo *fact, double g, double *charged, RelOpt
 		if (probe->pathtype == T_IndexOnlyScan && fact->allvisfrac == 1.0 && ((const IndexPath *) probe)->indexinfo->relam == BTREE_AM_OID)
 		{
 			const IndexOptInfo *index = ((const IndexPath *) probe)->indexinfo;
+			const double extra = (g - *charged) * loops * probe->rows * btree_index_only_row_cost(index);
 
-			p->total_cost += (g - *charged) * loops * probe->rows * btree_index_only_row_cost(index);
+			p->startup_cost += p->total_cost > 0 ? extra * (p->startup_cost / p->total_cost) : 0;
+			p->total_cost += extra;
 		}
 		else
 		{

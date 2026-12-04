@@ -10,6 +10,7 @@
 #include "utils/selfuncs.h"
 
 #include "agg/cost/card.h"
+#include "agg/cost/cost.h"
 #include "agg/cost/model.h"
 #include "agg/part_prune.h"
 #include "agg/plan_id.h"
@@ -293,7 +294,7 @@ sift_agg_scope_add_path(List *parts, RelOptInfo *input_rel, RelOptInfo *out, Gro
 	cp->path.pathtype = T_CustomScan;
 	cp->path.parent = out;
 	cp->path.pathtarget = out->reltarget;
-	cp->path.rows = groups;
+	cp->path.rows = clamp_row_est(groups * (extra->havingQual == NULL ? 1.0 : sift_agg_quals_sel(p->root, (List *) extra->havingQual, 0)));
 	cp->custom_paths = list_make1(sift_agg_postgres_path(p->root, input_rel, out, make_pathtarget_from_tlist(p->spec.scan ? p->fact_tlist : p->scan_tlist), (List *) extra->havingQual, groups));
 	if (p->ndim_rels > 0)
 		cp->custom_paths = list_concat(cp->custom_paths, sift_agg_scope_dim_join_paths(p));

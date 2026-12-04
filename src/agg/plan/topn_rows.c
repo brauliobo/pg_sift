@@ -169,19 +169,23 @@ rows_kept(const AggPlan *p, uint32 k, double offered)
 	return Min(offered, k + offered / estimate_num_groups(p->root, exprs, offered, NULL, NULL));
 }
 
-/* the fetch of the winners by their address, when the node gives a column of their heap row: a tuple each, and a random page for each page they are on (one a row, at most the table's)
- * that the cache does not hold */
+/* rows of the heap of rel read by their address: a tuple each, and a random page for each page they are on (one a row, at most the table's) that the cache does not hold */
 static Cost
-fetch_cost(const AggPlan *p, double rows)
+heap_fetch_cost(const RelOptInfo *rel, double rows)
 {
 	Cost		spc_random;
 
+	get_tablespace_page_costs(rel->reltablespace, &spc_random, NULL);
+	return rows * sift_agg_fetch_cost(false) + sift_agg_cold_share(rel->pages) * Min(rows, (double) rel->pages) * spc_random;
+}
+
+/* the fetch of the winners by their address, when the node gives a column of their heap row */
+static Cost
+fetch_cost(const AggPlan *p, double rows)
+{
 	if (!sift_agg_spec_rows_fetch(&p->spec))
 		return 0;
-	if (p->is_table)
-		return rows * sift_agg_fetch_cost(true);
-	get_tablespace_page_costs(p->rel->reltablespace, &spc_random, NULL);
-	return rows * sift_agg_fetch_cost(false) + sift_agg_cold_share(p->rel->pages) * Min(rows, (double) p->rel->pages) * spc_random;
+	return p->is_table ? rows * sift_agg_fetch_cost(true) : heap_fetch_cost(p->rel, rows);
 }
 
 /* the column att of rel */
@@ -335,7 +339,7 @@ sift_agg_rows_index_price(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ix, 
 	sift_agg_scan_price(root, rel, ix, 0, spec->vqual, open, scan);
 	*walks = walked >= 0;
 	if (*walks)
-		*scan = *open + sift_agg_fetch_cost(false) * fed;
+		*scan = *open + heap_fetch_cost(rel, fed);
 	if (order->walk_rows != NULL)
 		*scan += SIFT_OPEN_PART_OPS * cpu_operator_cost;
 	return fed;

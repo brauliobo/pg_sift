@@ -615,8 +615,8 @@ add_sort_path(SortPlan *p)
 	cp->path.pathtarget = p->rel->reltarget;
 	cp->path.pathkeys = p->root->query_pathkeys;
 	cp->path.rows = rows;
-	cp->path.startup_cost = 100 * cpu_operator_cost;
-	cp->path.total_cost = cp->path.startup_cost + read * (cpu_tuple_cost + row_fetch_cost(p)) + p->base_rows * cpu_tuple_cost;
+	cp->path.startup_cost = 100 * cpu_operator_cost + p->base_rows * cpu_tuple_cost;
+	cp->path.total_cost = cp->path.startup_cost + read * (cpu_tuple_cost + row_fetch_cost(p));
 	cp->methods = &sort_path_methods;
 	cp->custom_private = sort_pack(&p->spec, p->keys);
 	add_path(p->rel, &cp->path);
