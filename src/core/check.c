@@ -49,14 +49,14 @@ sift_check_step(SiftCheck *ck, uint64 segment, SiftCheckStep step, void *arg)
 		return false;
 	BeginInternalSubTransaction(NULL);
 	MemoryContextSwitchTo(old);
-	PG_TRY();
+	SIFT_PG_TRY_QUIET();
 	{
 		step(arg);
 		ReleaseCurrentSubTransaction();
 		MemoryContextSwitchTo(old);
 		CurrentResourceOwner = owner;
 	}
-	PG_CATCH();
+	SIFT_PG_CATCH_QUIET();
 	{
 		ErrorData  *e;
 
@@ -72,7 +72,7 @@ sift_check_step(SiftCheck *ck, uint64 segment, SiftCheckStep step, void *arg)
 		FreeErrorData(e);
 		sound = false;
 	}
-	PG_END_TRY();
+	SIFT_PG_END_TRY_QUIET();
 	return sound;
 }
 

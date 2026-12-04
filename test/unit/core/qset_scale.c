@@ -175,6 +175,8 @@ static void
 test_qset_oom_recover(void)
 {
 	RelFileLocator locs[3];
+	size_t		live;
+	int			allocs;
 
 	for (int i = 0; i < 3; i++)
 	{
@@ -182,10 +184,17 @@ test_qset_oom_recover(void)
 		sift_qset_add(&locs[i]);
 	}
 	SIFT_CHECK(mine.cap == 0);
+	live = pgshim_live_bytes();
 	oom_after = 0;
 	SIFT_CHECKF(!pgshim_try(has_first, &locs[0]) && pgshim_sqlstate == ERRCODE_OUT_OF_MEMORY, "the mirror's allocation fails");
+	SIFT_CHECKF(pgshim_live_bytes() == live, "a mirror that cannot grow keeps no chunk of its own (%zu bytes left)", pgshim_live_bytes() - live);
 	oom_after = -1;
 	SIFT_CHECKF(mine.n == 0 && mine.gen != sift_qset_generation(), "a failed refresh keeps the old generation (n %u)", mine.n);
+	oom_after = 1;
+	allocs = oom_allocs;
+	SIFT_CHECK(pgshim_try(has_first, &locs[0]));
+	SIFT_CHECKF(oom_allocs - allocs == 1, "the mirror grows in one allocation, none left behind by a later one that fails (%d)", oom_allocs - allocs);
+	oom_after = -1;
 	for (int i = 0; i < 3; i++)
 		SIFT_CHECKF(sift_qset_has(&locs[i]), "relation %d is found after the failed refresh", i);
 	for (int i = 0; i < 3; i++)

@@ -208,6 +208,7 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 		RESUME_INTERRUPTS();
 		sift_fsm_note_orphans(&rel->rd_locator);
 		MemoryContextDelete(scratch);
+		pfree(created);
 		ReThrowError(edata);
 	}
 	PG_END_TRY();

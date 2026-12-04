@@ -75,7 +75,7 @@ static struct
 	uint32		cap;
 	uint32		hcap;
 	RelFileLocator *rel;
-	uint32	   *at;				/* open addressing over rel: index + 1, 0 where empty */
+	uint32	   *at;				/* open addressing over rel, in its chunk after it: index + 1, 0 where empty */
 }			mine = {.gen = 1};
 
 static MemoryContext qset_mirror_cx;
@@ -318,9 +318,7 @@ mirror_ensure(uint32 need)
 {
 	uint32		new_cap;
 	uint32		new_hcap;
-	MemoryContext ctx;
 	RelFileLocator *new_rel;
-	uint32	   *new_at;
 
 	if (need <= mine.cap)
 		return;
@@ -328,15 +326,11 @@ mirror_ensure(uint32 need)
 	while (new_cap < need)
 		new_cap *= 2;
 	new_hcap = new_cap * 2;
-	ctx = qset_mirror_ctx();
-	new_rel = (RelFileLocator *) MemoryContextAlloc(ctx, (Size) new_cap * sizeof(RelFileLocator));
-	new_at = (uint32 *) MemoryContextAlloc(ctx, (Size) new_hcap * sizeof(uint32));
+	new_rel = (RelFileLocator *) MemoryContextAlloc(qset_mirror_ctx(), (Size) new_cap * sizeof(RelFileLocator) + (Size) new_hcap * sizeof(uint32));
 	if (mine.rel != NULL)
 		pfree(mine.rel);
-	if (mine.at != NULL)
-		pfree(mine.at);
 	mine.rel = new_rel;
-	mine.at = new_at;
+	mine.at = (uint32 *) (new_rel + new_cap);
 	mine.cap = new_cap;
 	mine.hcap = new_hcap;
 }

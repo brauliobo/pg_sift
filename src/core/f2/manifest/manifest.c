@@ -770,6 +770,7 @@ sift_mf_run_change(Relation rel, const uint64 *lock_ids, int nlocks, BuildFn bui
 		RESUME_INTERRUPTS();
 		sift_fsm_note_orphans(&rel->rd_locator);
 		MemoryContextDelete(scratch);
+		pfree(created);
 		for (int i = locked - 1; i >= 0; i--)
 			UnlockPage(rel, blks[i], ExclusiveLock);
 		ReThrowError(edata);

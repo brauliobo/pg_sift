@@ -125,6 +125,7 @@ bool		sift_test_col_gkept_fail = false;
 typedef struct GOrdKept
 {
 	MemoryContext cx;			/* everything of the entry; a child of gkept_cxt while kept, of the scan's context else */
+	MemoryContext ext_cx;		/* the child of cx that holds the arrays of the last extension (NULL: none yet): the next one deletes it */
 	Oid			db;
 	RelFileNumber rel;
 	int			ntok;
@@ -401,6 +402,9 @@ gkept_extend_in(SiftColSource *src, GOrdKept *k, MemoryContext ncx)
 	k->ncov = src->nmem;
 	k->tok = ntok;
 	sift_cache_adopt_in(ncx, k->cx);
+	if (k->ext_cx != NULL)
+		sift_cache_delete_context(k->ext_cx);
+	k->ext_cx = ncx;
 	GKEPT_STAT(1);
 	return true;
 }
