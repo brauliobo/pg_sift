@@ -62,6 +62,12 @@ CREATE OR REPLACE FUNCTION sift.upgrade_table(rel regclass) RETURNS bool
 COMMENT ON FUNCTION sift.upgrade_table(regclass) IS 'Rewrites a Format 1 sift_table in Format 2.0 under an ACCESS EXCLUSIVE lock, as VACUUM FULL does, and returns true; false (and a notice) when the table is in Format 2.0 already. Needs MAINTAIN on the table. Optional: a Format 1 table is fully supported.';
 
 -- The queue and the pace of the background maintenance, for sift.activity: the jobs that run and those that wait (the worker, the part, the phase, the priority), and what the workers are doing to the server.
+-- The release candidate of 6.0 had neither last_skip nor last_sqlstate: its function goes first (sift.activity names it in its body only)
+DO $$ BEGIN
+	IF NOT 'last_skip' = ANY (coalesce((SELECT proargnames FROM pg_proc WHERE oid = to_regprocedure('sift_internal.maint_queue()')), ARRAY['last_skip'])) THEN
+		DROP FUNCTION sift_internal.maint_queue();
+	END IF;
+END $$;
 CREATE OR REPLACE FUNCTION sift_internal.maint_queue(OUT pid int4, OUT relation oid, OUT part_id int8, OUT job text, OUT phase text, OUT priority int4,
 										  OUT done int8, OUT total int8, OUT bytes_written int8, OUT started_at timestamptz, OUT queued bool, OUT last_skip text, OUT last_sqlstate text)
 	RETURNS SETOF record

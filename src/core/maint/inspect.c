@@ -82,7 +82,7 @@ sift_maint_queue(PG_FUNCTION_ARGS)
 	int			n;
 
 	InitMaterializedSRF(fcinfo, 0);
-	sift_api_check_desc(rsi->setDesc, queue_types, MQ_NCOLS, MQ_NCOLS);
+	sift_api_check_desc(rsi->setDesc, queue_types, MQ_LAST_SKIP, MQ_NCOLS);	/* the release candidate of 6.0 has neither last_skip nor last_sqlstate */
 	n = queue_copy(rows, &status);
 	for (int i = 0; i < n; i++)
 	{

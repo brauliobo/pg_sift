@@ -106,7 +106,7 @@ in_dim_keys(const SiftColPred *in, const SiftStarDim *dim)
 {
 	const SiftStarPush push = sift_star_push(dim, 0);
 
-	if (push.kind != SSP_EXACT)
+	if (push.kind != SSP_EXACT || push.nkeys == 0 || in->nvals == 0)
 		return false;
 	for (int i = 0; i < in->nvals; i++)
 		if (!sift_set_meets_i64(push.keys, push.nkeys, in->vals[i].v.i, in->vals[i].v.i))

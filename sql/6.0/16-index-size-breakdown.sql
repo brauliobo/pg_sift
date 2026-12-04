@@ -1,3 +1,5 @@
+-- The release candidate of 6.0 had no exact argument: its overload goes, so that a call with one argument is not ambiguous
+DO $$ BEGIN DROP FUNCTION IF EXISTS sift.index_size_breakdown(regclass); END $$;
 CREATE OR REPLACE FUNCTION sift.index_size_breakdown(idx regclass, exact bool DEFAULT false)
 RETURNS TABLE (category text, bytes bigint, pct_of_total numeric, bytes_per_row numeric)
 	AS 'MODULE_PATHNAME', 'sift_index_size_breakdown' LANGUAGE C STRICT STABLE;

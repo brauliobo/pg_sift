@@ -395,6 +395,21 @@ recover_from_error(MemoryContext cx)
 	RESUME_INTERRUPTS();
 }
 
+/* A failure to record the failure of a step (its own ERROR) is reported and dropped: the slot keeps the error */
+static void
+note_step_failed(MemoryContext cx, const ErrorData *err)
+{
+	PG_TRY();
+	{
+		sift_maint_step_failed(&step_claim, err);
+	}
+	PG_CATCH();
+	{
+		recover_from_error(cx);
+	}
+	PG_END_TRY();
+}
+
 /* An ERROR of a step ends the transaction of the worker and hands its claim back as a failed step: the worker lives on */
 static int
 run_guarded(SiftMaintShmem *m, Oid db, bool *yielded)
@@ -409,17 +424,18 @@ run_guarded(SiftMaintShmem *m, Oid db, bool *yielded)
 	PG_CATCH();
 	{
 		ErrorData  *err;
+		bool		was_stepping = stepping;
 
+		stepping = false;
 		MemoryContextSwitchTo(cx);
 		err = CopyErrorData();
 		recover_from_error(cx);
 		sift_f2_pace_reset();
-		if (stepping)
+		if (was_stepping)
 			sift_maint_note_skip(m, &step_claim, MyProcPid, SIFT_SKIP_ERROR, (uint32) err->sqlerrcode);
 		sift_maint_release_pid(m, &sift_maint_server_host, MyProcPid, true);
-		if (stepping && ERRCODE_TO_CATEGORY(err->sqlerrcode) != ERRCODE_OPERATOR_INTERVENTION && !sift_damage_caught(err))
-			sift_maint_step_failed(&step_claim, err);
-		stepping = false;
+		if (was_stepping && ERRCODE_TO_CATEGORY(err->sqlerrcode) != ERRCODE_OPERATOR_INTERVENTION && !sift_damage_caught(err))
+			note_step_failed(cx, err);
 		FreeErrorData(err);
 	}
 	PG_END_TRY();

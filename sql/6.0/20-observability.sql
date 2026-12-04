@@ -136,9 +136,10 @@ CREATE OR REPLACE FUNCTION sift_internal.shrink_blocker(rel regclass) RETURNS TA
 	FROM sift_internal.shrink_detail(rel) d
 	LEFT JOIN LATERAL (
 		SELECT x.what, x.action FROM (
-			SELECT format('backend pid %s (xmin age %s, %s since %s)', a.pid, age(a.backend_xmin), coalesce(a.state, 'unknown'), coalesce(a.xact_start, a.backend_start)) AS what,
-				   format('SELECT pg_terminate_backend(%s);', a.pid) AS action, age(a.backend_xmin) AS age
-			FROM pg_stat_activity a WHERE a.backend_xmin IS NOT NULL AND a.pid <> pg_backend_pid()
+			SELECT format('backend pid %s (xmin age %s, %s since %s)', a.pid, greatest(age(a.backend_xmin), age(a.backend_xid)), coalesce(a.state, 'unknown'),
+						  coalesce(a.xact_start, a.backend_start)) AS what,
+				   format('SELECT pg_terminate_backend(%s);', a.pid) AS action, greatest(age(a.backend_xmin), age(a.backend_xid)) AS age
+			FROM pg_stat_activity a WHERE (a.backend_xmin IS NOT NULL OR a.backend_xid IS NOT NULL) AND a.pid <> pg_backend_pid()
 			UNION ALL
 			SELECT format('replication slot %s (xmin age %s)', r.slot_name, greatest(age(r.xmin), age(r.catalog_xmin))), format('SELECT pg_drop_replication_slot(%L);', r.slot_name),
 				   greatest(age(r.xmin), age(r.catalog_xmin))
@@ -154,6 +155,11 @@ COMMENT ON FUNCTION sift_internal.shrink_blocker(regclass) IS 'Internal: who hol
 
 -- sift.activity: what the background maintenance and the foreground jobs do now. kind: worker (a job that runs), queued (a job that waits) or summary (one row: the workers, the pace the
 -- maintenance keeps so as not to slow the statements of the database, and the shared memory). The columns of the summary are repeated on the other rows.
+DO $$ BEGIN
+	IF NOT 'last_skip' = ANY (coalesce((SELECT proargnames FROM pg_proc WHERE oid = to_regprocedure('sift.activity()')), ARRAY['last_skip'])) THEN
+		DROP FUNCTION sift.activity();
+	END IF;
+END $$;
 CREATE OR REPLACE FUNCTION sift.activity()
 RETURNS TABLE (kind text, pid int4, relation regclass, part_id int8, job text, phase text, priority int4, done int8, total int8, progress_pct numeric,
 			   bytes_written int8, elapsed_ms int8, throughput_mb_s numeric, eta_s numeric, started_at timestamptz, wait_event text,

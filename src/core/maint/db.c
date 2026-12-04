@@ -130,14 +130,14 @@ sift_maint_db_connect_failed(SiftMaintShmem *m, TimestampTz now, Oid db)
 	SiftMaintDbState *e;
 	uint32		failures = 0;
 
-	sift_shm_lock(&m->lock);
+	sift_maint_begin(m);
 	if ((e = entry_of(m, db)) != NULL)
 	{
 		failures = ++e->failures;
 		e->until = now + Min((TimestampTz) SIFT_MAINT_CONNECT_BACKOFF_US << Min(failures - 1, 5), SIFT_MAINT_CONNECT_BACKOFF_MAX_US);
 		note_backoff(m, db);
 	}
-	sift_shm_unlock(&m->lock);
+	sift_maint_end(m);
 	return failures;
 }
 
