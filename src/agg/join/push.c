@@ -176,7 +176,7 @@ find_join(PlannerInfo *root, PushJoin *j)
 static bool
 dim_unique(const PushJoin *j)
 {
-	return sift_agg_rel_unique_on(j->dim, 1, &j->dim_var->varattno);
+	return sift_agg_rel_unique_on(j->dim, 1, &(SiftAggKey) {.expr = (const Node *) j->dim_var,.opno = j->opno,.collid = j->dim_var->varcollid});
 }
 
 /* The small side of a semi join is the relation under the EXISTS or IN: the aggregates read the rows of the other one */

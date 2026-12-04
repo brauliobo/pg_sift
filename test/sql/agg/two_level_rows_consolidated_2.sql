@@ -682,8 +682,8 @@ INSERT INTO p_q (q, par) VALUES
 	-- float sums and averages of the cells
 	(report('round(sum(fs)::numeric, 3) AS fsum, round(avg(fa)::numeric, 4) AS favg, count(*) AS n'), true),
 	(report('round(avg(fa)::numeric, 4) AS favg, count(DISTINCT parent_id) AS parents', 'parent_id, tag'), true),
-	-- a joined table, a lookup of a unique key and one of a key a table holds twice, a sub-select
-	(report('sum(s) AS total, count(DISTINCT parent_id) AS parents', 'parent_id', '', '', 'true', 'JOIN parents pa ON pa.id = t.parent_id AND pa.live'), false),
+	-- a joined table (parallel: every participant reads the table), a lookup of a unique key and one of a key a table holds twice, a sub-select
+	(report('sum(s) AS total, count(DISTINCT parent_id) AS parents', 'parent_id', '', '', 'true', 'JOIN parents pa ON pa.id = t.parent_id AND pa.live'), true),
 	($q$WITH base AS (SELECT t.id, t.parent_id, kk.mk AS mk, p.k, p.n FROM items t CROSS JOIN LATERAL jsonb_to_recordset(t.doc -> 'parts') AS p(k text, n int)
 	                  LEFT JOIN LATERAL (SELECT mk FROM kinds_u m WHERE m.k = p.k LIMIT 1) kk ON true)
 	    SELECT mk, sum(s) AS total, count(*) AS n, count(DISTINCT id) AS ids, count(DISTINCT parent_id) AS parents

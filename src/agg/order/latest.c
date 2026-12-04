@@ -577,7 +577,7 @@ sift_agg_topk_limit(Query *s, bool *unique)
 	Query		shape = *s;
 	const Const *limit;
 	int64		k;
-	int		   *atts;
+	SiftAggKey *keys;
 	int			n = 0;
 	Oid			relid;
 	bool		image = true,
@@ -603,7 +603,7 @@ sift_agg_topk_limit(Query *s, bool *unique)
 			return 0;
 		image &= te->resjunk || sift_agg_topk_tie_safe(te->expr);
 	}
-	atts = palloc_array(int, list_length(s->sortClause));
+	keys = palloc_array(SiftAggKey, list_length(s->sortClause));
 	foreach_node(SortGroupClause, sc, s->sortClause)
 	{
 		const Var  *v = (const Var *) get_sortgroupclause_expr(sc, s->targetList);
@@ -612,10 +612,10 @@ sift_agg_topk_limit(Query *s, bool *unique)
 		if (sc->eqop != tc->eq_opr)
 			return 0;
 		if (v->vartype == INT2OID || v->vartype == INT4OID || v->vartype == INT8OID)
-			atts[n++] = v->varattno;
+			keys[n++] = (SiftAggKey) {.expr = (const Node *) v,.opno = sc->eqop,.collid = v->varcollid};
 	}
 	relid = rt_fetch(1, s->rtable)->relid;
-	ordered_unique = n > 0 && !has_subclass(relid) && sift_agg_unique_key(relid, 0, n, atts, NULL);
+	ordered_unique = n > 0 && !has_subclass(relid) && sift_agg_unique_key(relid, 1, 0, n, keys);
 	if (unique != NULL)
 		*unique = ordered_unique;
 	if (!image && !ordered_unique)

@@ -562,6 +562,16 @@ sources_par(const SiftAggSpec *spec)
 	return true;
 }
 
+/* each lookup join of an unnest is an equality join of one row of a table to the row, inner or left, that every participant builds from its own plan of the table */
+static bool
+unnest_dims_par(const SiftAggExt *x)
+{
+	for (int d = 0; d < x->ndims; d++)
+		if ((x->dim[d].mode != SAGG_J_INNER_EQUI && x->dim[d].mode != SAGG_J_LEFT_EQUI) || x->on[d] != NIL || x->dim[d].first_row)
+			return false;
+	return true;
+}
+
 /* The rules of the plan that keep the scan in one process, before the numbers of the query are looked at: its joins, a LIMIT that stops it, an output a Gather cannot find, what a worker cannot compute */
 static const char *
 plan_serial_why(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec, List **child_paths, double passes, bool as_written)
@@ -573,8 +583,10 @@ plan_serial_why(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spe
 	if (spec->proj != NULL)
 		return "a materialized projection answers it in one process";
 	*child_paths = parallel_safe_children(root, *child_paths);
-	if (spec->ext != NULL && (spec->ext->unnest ? spec->is_table || spec->nparts > 0 || spec->ext->ndims > 0 : spec->ext->ndims == 0 || spec->ext->series.lo > 0))
+	if (spec->ext != NULL && (spec->ext->unnest ? spec->is_table || spec->nparts > 0 : spec->ext->ndims == 0 || spec->ext->series.lo > 0))
 		return "the rows it unnests are made by the process that runs the scan";
+	if (spec->ext != NULL && spec->ext->unnest && !unnest_dims_par(spec->ext))
+		return "a lookup join of the rows it unnests keeps its unmatched rows, reads its first row or has a condition on its pairs";
 	if (spec->ext != NULL && spec->ext->ndims > 0 && (why = lookup_serial_why(root, spec, *child_paths, passes)) != NULL)
 		return why;
 	if (!sources_par(spec))

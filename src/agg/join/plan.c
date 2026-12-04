@@ -105,6 +105,7 @@ sift_agg_join_add_expr_key(SiftAggJoinDim *d, const Node *probe, const Var *key,
 		return false;
 	d->probe[d->nkeys] = probe;
 	d->kexpr[d->nkeys] = kexpr;
+	d->kcoll[d->nkeys] = inputcollid;
 	d->key[d->nkeys++] = key;
 	return true;
 }
@@ -649,11 +650,15 @@ pairs_ok(const SiftAggJoinShape *sh)
 static bool
 unique_on_keys(PlannerInfo *root, const SiftAggJoinDim *d)
 {
-	AttrNumber	atts[SIFT_STAR_MAX_KEYS];
+	SiftAggKey	keys[SIFT_STAR_MAX_KEYS];
 
 	for (int k = 0; k < d->nkeys; k++)
-		atts[k] = d->kexpr[k] == NULL && d->key[k]->varno == d->key_relid ? d->key[k]->varattno : InvalidAttrNumber;
-	return sift_agg_rel_unique_on(find_base_rel(root, d->key_relid), d->nkeys, atts);
+	{
+		const Node *key = d->kexpr[k] != NULL ? d->kexpr[k] : (const Node *) d->key[k];
+
+		keys[k] = bms_is_subset(pull_varnos(root, (Node *) key), bms_make_singleton(d->key_relid)) ? sift_agg_key_default(key, d->kcoll[k]) : (SiftAggKey) {0};
+	}
+	return sift_agg_rel_unique_on(find_base_rel(root, d->key_relid), d->nkeys, keys);
 }
 
 /* a dimension of the best K rows keeps or drops a fact row and never repeats it */

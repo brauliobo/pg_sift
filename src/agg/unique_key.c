@@ -3,17 +3,24 @@
  */
 #include "postgres.h"
 
+#include "access/genam.h"
 #include "access/htup_details.h"
 #include "access/stratnum.h"
 #include "access/table.h"
 #include "catalog/pg_attribute.h"
 #include "catalog/pg_index.h"
+#include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/restrictinfo.h"
+#include "rewrite/rewriteManip.h"
 #include "utils/lsyscache.h"
+#include "utils/rel.h"
+#include "utils/relcache.h"
 #include "utils/snapmgr.h"
 #include "utils/syscache.h"
+#include "utils/typcache.h"
 
+#include "agg/jsonpath.h"
 #include "agg/plan/int.h"
 #include "agg/unique_key.h"
 
@@ -36,8 +43,54 @@ sift_agg_att_not_null(Oid relid, int att)
 	return notnull;
 }
 
+SiftAggKey
+sift_agg_key_default(const Node *expr, Oid collid)
+{
+	return (SiftAggKey) {.expr = expr,.opno = lookup_type_cache(exprType(expr), TYPECACHE_EQ_OPR)->eq_opr,.collid = collid};
+}
+
+/*
+ * is the index column (attno, or the expression expr of the key's range table entry when 0, of operator family opfamily and collation coll) the key, compared by an equality
+ * that is the column's or finer (SiftAggKey)
+ */
+static bool
+key_is(const SiftAggKey *key, AttrNumber attno, const Node *expr, Oid opfamily, Oid coll)
+{
+	const Node *e = strip_relabel((Node *) key->expr);
+
+	if (e == NULL || !(attno != 0 ? IsA(e, Var) && ((const Var *) e)->varattno == attno : !IsA(e, Var) && equal(e, strip_relabel((Node *) expr))))
+		return false;
+	return OidIsValid(key->opno) && get_op_opfamily_strategy(key->opno, opfamily) == BTEqualStrategyNumber &&
+		(!OidIsValid(coll) || key->collid == coll || (OidIsValid(key->collid) && get_collation_isdeterministic(key->collid)));
+}
+
+/* does the index hold only keys: each of its columns among the nkey keys or the nord NOT NULL columns after them (NULLs differ in the index) */
+static bool
+index_holds_keys(Relation index, Index varno, int nkey, int nord, const SiftAggKey *keys)
+{
+	const Form_pg_index ix = index->rd_index;
+	List	   *exprs = RelationGetIndexExpressions(index);
+	ListCell   *expr = list_head(exprs);
+
+	ChangeVarNodes((Node *) exprs, 1, varno, 0);
+	for (int n = 0; n < ix->indnkeyatts; n++)
+	{
+		const AttrNumber attno = ix->indkey.values[n];
+		const Node *e = attno == 0 ? lfirst(expr) : NULL;
+		int			k = 0;
+
+		while (k < nkey + nord && !key_is(&keys[k], attno, e, index->rd_opfamily[n], index->rd_indcollation[n]))
+			k++;
+		if (k == nkey + nord || (k >= nkey && (attno == 0 || (!ix->indnullsnotdistinct && !sift_agg_att_not_null(ix->indrelid, attno)))))
+			return false;
+		if (attno == 0)
+			expr = lnext(exprs, expr);
+	}
+	return true;
+}
+
 bool
-sift_agg_unique_key(Oid relid, int nkey, int nord, const int *atts, List **cols)
+sift_agg_unique_key(Oid relid, Index varno, int nkey, int nord, const SiftAggKey *keys)
 {
 	Relation	rel = table_open(relid, AccessShareLock);
 	List	   *indexes = RelationGetIndexList(rel);
@@ -45,32 +98,14 @@ sift_agg_unique_key(Oid relid, int nkey, int nord, const int *atts, List **cols)
 
 	foreach_oid(indexoid, indexes)
 	{
-		HeapTuple	tup = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(indexoid));
-		Form_pg_index ix;
-		int			n;
+		Relation	index = index_open(indexoid, AccessShareLock);
+		Form_pg_index ix = index->rd_index;
 
-		if (!HeapTupleIsValid(tup))
-			continue;
-		ix = (Form_pg_index) GETSTRUCT(tup);
-		/* as the planner's own use of an index (get_relation_info): one that is not valid yet, is deferrable, partial or on an expression proves nothing */
-		if (ix->indisunique && ix->indimmediate && ix->indisvalid && ix->indislive && ix->indnkeyatts > 0 &&
-			heap_attisnull(tup, Anum_pg_index_indpred, NULL) && heap_attisnull(tup, Anum_pg_index_indexprs, NULL) &&
-			(!ix->indcheckxmin || TransactionIdPrecedes(HeapTupleHeaderGetXmin(tup->t_data), TransactionXmin)))
-		{
-			for (n = 0; n < ix->indnkeyatts; n++)
-			{
-				int			k = 0;
-
-				while (k < nkey + nord && atts[k] != ix->indkey.values[n])
-					k++;
-				if (k == nkey + nord || (k >= nkey && !ix->indnullsnotdistinct && !sift_agg_att_not_null(relid, atts[k])))
-					break;
-			}
-			found = n == ix->indnkeyatts;
-			for (n = 0; found && cols != NULL && n < ix->indnkeyatts; n++)
-				*cols = lappend_int(*cols, ix->indkey.values[n]);
-		}
-		ReleaseSysCache(tup);
+		/* as the planner's own use of an index (get_relation_info): one that is not valid yet, is deferrable or partial proves nothing */
+		found = ix->indisunique && ix->indimmediate && ix->indisvalid && ix->indislive && ix->indnkeyatts > 0 && RelationGetIndexPredicate(index) == NIL &&
+			(!ix->indcheckxmin || TransactionIdPrecedes(HeapTupleHeaderGetXmin(index->rd_indextuple->t_data), TransactionXmin)) &&
+			index_holds_keys(index, varno, nkey, nord, keys);
+		index_close(index, AccessShareLock);
 		if (found)
 			break;
 	}
@@ -126,27 +161,34 @@ pinned_key(const List *pinned, const IndexOptInfo *ix, int k)
 }
 
 static bool
-att_among(AttrNumber att, int n, const AttrNumber *atts)
+key_among(const SiftAggKey *keys, int n, const IndexOptInfo *ix, int k, const Node *expr)
 {
 	for (int i = 0; i < n; i++)
-		if (atts[i] == att && att != InvalidAttrNumber)
+		if (key_is(&keys[i], ix->indexkeys[k], expr, ix->opfamily[k], ix->indexcollations[k]))
 			return true;
 	return false;
 }
 
 bool
-sift_agg_rel_unique_on(const RelOptInfo *rel, int n, const AttrNumber *atts)
+sift_agg_rel_unique_on(const RelOptInfo *rel, int n, const SiftAggKey *keys)
 {
 	List	   *pinned = pinned_cols(rel);
 	List	   *clauses = extract_actual_clauses(rel->baserestrictinfo, false);
 
 	foreach_ptr(IndexOptInfo, ix, rel->indexlist)
 	{
-		bool		all = ix->unique && ix->immediate && ix->indexprs == NIL && !ix->hypothetical && ix->nkeycolumns > 0 &&
+		ListCell   *expr = list_head(ix->indexprs);
+		bool		all = ix->unique && ix->immediate && !ix->hypothetical && ix->nkeycolumns > 0 &&
 			(ix->indpred == NIL || predicate_implied_by(ix->indpred, clauses, false));
 
 		for (int k = 0; all && k < ix->nkeycolumns; k++)
-			all = att_among(ix->indexkeys[k], n, atts) || pinned_key(pinned, ix, k);
+		{
+			const Node *e = ix->indexkeys[k] == 0 ? lfirst(expr) : NULL;
+
+			all = key_among(keys, n, ix, k, e) || (e == NULL && pinned_key(pinned, ix, k));
+			if (e != NULL)
+				expr = lnext(ix->indexprs, expr);
+		}
 		if (all)
 			return true;
 	}

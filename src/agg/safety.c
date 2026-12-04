@@ -328,7 +328,7 @@ static bool
 one_row_query(Query *q)
 {
 	RangeTblEntry *t;
-	int			atts[64];
+	SiftAggKey	keys[64];
 	int			n = 0;
 
 	if (q->setOperations != NULL || q->hasTargetSRFs || q->groupingSets != NIL || q->hasWindowFuncs || q->limitOffset != NULL)
@@ -361,11 +361,11 @@ one_row_query(Query *q)
 			r = x;
 		}
 		if (!IsA(l, Var) || ((Var *) l)->varlevelsup != 0 || ((Var *) l)->varattno < 1 || !IsA(r, Const) || ((Const *) r)->constisnull ||
-			(tc = lookup_type_cache(((Var *) l)->vartype, TYPECACHE_EQ_OPR))->eq_opr != op->opno || exprType(r) != ((Var *) l)->vartype || n >= lengthof(atts))
+			(tc = lookup_type_cache(((Var *) l)->vartype, TYPECACHE_EQ_OPR))->eq_opr != op->opno || exprType(r) != ((Var *) l)->vartype || n >= lengthof(keys))
 			continue;
-		atts[n++] = ((Var *) l)->varattno;
+		keys[n++] = (SiftAggKey) {.expr = l,.opno = op->opno,.collid = op->inputcollid};
 	}
-	return n > 0 && sift_agg_unique_key(t->relid, n, 0, atts, NULL);
+	return n > 0 && sift_agg_unique_key(t->relid, 1, n, 0, keys);
 }
 
 bool
