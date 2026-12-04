@@ -133,6 +133,7 @@ struct SiftAggGroup
 {
 	const SiftAggSpec *spec;
 	struct SiftAggGenKeys *gkeys;/* the keys the table does not group by their bytes: the spec above is then the copy in which they are int8 codes (agg/datum.h) */
+	bool		codes_in_flight;	/* a batch whose keys are codes of gkeys is being folded: a spill in its middle keeps the values the codes stand for */
 	MemoryContext cx;
 	int			nsets;
 	AggSet	   *set;

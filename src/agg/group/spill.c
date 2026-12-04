@@ -445,14 +445,17 @@ tx_reset(SiftAggGroup *g)
 	MemoryContextDelete(tmp);
 }
 
-/* The values the groups of the tables point to are given back, when no table of the state holds a code or an offset into them (a compact table holds codes, a locked one does not spill) */
+/*
+ * The values the groups of the tables point to are given back, when no table of the state holds a code or an offset into them (a compact table holds codes, a locked one does not spill). The values of
+ * the generic keys stay while a batch is folded: the codes of its rows still to come stand for them.
+ */
 static void
 values_reset(SiftAggGroup *g)
 {
 	for (int s = 0; s < g->nsets; s++)
 		if (g->set[s].cmp != NULL || (g->set[s].nk > 0 && g->set[s].ht.count > 0))
 			return;
-	if (g->gkeys != NULL)
+	if (g->gkeys != NULL && !g->codes_in_flight)
 		sift_agg_genkeys_reset(g->gkeys);
 	if (g->gen != NULL)
 		agg_gen_release(g->gen);
