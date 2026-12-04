@@ -120,7 +120,7 @@ sift_tbl_rowlock_staged_written(Relation rel)
 }
 
 void
-sift_tbl_rowlock_dirty_probe(Relation rel, uint64 tid, Snapshot snap)
+sift_tbl_rowlock_dirty_probe(Relation rel, uint64 tid, const SiftPartitionEntry *entry, Snapshot snap)
 {
 	int			si;
 	SiftRowLockEntry *e = sift_tbl_rowlock_find_locked(rel, tid, LW_SHARED, &si, NULL);
@@ -128,12 +128,15 @@ sift_tbl_rowlock_dirty_probe(Relation rel, uint64 tid, Snapshot snap)
 
 	snap->speculativeToken = 0;
 	if (e == NULL)
-		return;
-	if ((e->flags & SIFT_ROWLOCK_SPECULATIVE) != 0)
-		snap->speculativeToken = e->spec_token;
-	if ((e->flags & (SIFT_ROWLOCK_DELETED | SIFT_ROWLOCK_UPDATE_CHAIN)) != 0 && (e->flags & SIFT_ROWLOCK_COMMITTED_UPD) == 0)
-		updater = XidFromFullTransactionId(e->updater_fxid);
-	sift_tbl_rowlock_unlock(si);
+		updater = sift_esc_find_conflicting_xid(&rel->rd_locator, entry != NULL ? entry->part_id : SIFT_ESC_PART_ALL, LockTupleKeyShare);
+	else
+	{
+		if ((e->flags & SIFT_ROWLOCK_SPECULATIVE) != 0)
+			snap->speculativeToken = e->spec_token;
+		if ((e->flags & (SIFT_ROWLOCK_DELETED | SIFT_ROWLOCK_UPDATE_CHAIN)) != 0 && (e->flags & SIFT_ROWLOCK_COMMITTED_UPD) == 0)
+			updater = XidFromFullTransactionId(e->updater_fxid);
+		sift_tbl_rowlock_unlock(si);
+	}
 	if (!TransactionIdIsValid(snap->xmax) && TransactionIdIsNormal(updater) && !TransactionIdIsCurrentTransactionId(updater) &&
 		sift_xid_dirty_status(updater) == SIFT_XSTAT_RUNNING)
 		snap->xmax = updater;

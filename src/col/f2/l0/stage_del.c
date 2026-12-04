@@ -43,26 +43,39 @@ sift_stage_del_index_reset(SiftTxnStage *st)
 		sift_stage_del_index_add(st, i);
 }
 
+/* The row of dels that deletes tid, -1 for none */
+static int
+del_row(const SiftTxnStage *st, uint64 tid)
+{
+	if (st == NULL || st->ndels == 0)
+		return -1;
+	for (uint32 p = del_slot(st, tid); st->del_htab[p] != 0; p = (p + 1) & (st->del_htab_cap - 1))
+		if (st->dels[st->del_htab[p] - 1].tid == tid)
+			return (int) st->del_htab[p] - 1;
+	return -1;
+}
+
 bool
 sift_stage_find_delete(Relation rel, uint64 tid, TransactionId *xmax, CommandId *cmax, bool *has_succ, uint64 *succ)
 {
 	const SiftTxnStage *st = sift_stage_peek(rel);
+	int			i = del_row(st, tid);
 
-	if (st == NULL || st->ndels == 0)
+	if (i < 0)
 		return false;
-	for (uint32 p = del_slot(st, tid); st->del_htab[p] != 0; p = (p + 1) & (st->del_htab_cap - 1))
-	{
-		const SiftStageDel *d = &st->dels[st->del_htab[p] - 1];
+	*xmax = st->dels[i].xmax;
+	*cmax = st->dels[i].cmax;
+	*has_succ = st->dels[i].is_update;
+	*succ = st->dels[i].succ_tid;
+	return true;
+}
 
-		if (d->tid != tid)
-			continue;
-		*xmax = d->xmax;
-		*cmax = d->cmax;
-		*has_succ = d->is_update;
-		*succ = d->succ_tid;
-		return true;
-	}
-	return false;
+SubTransactionId
+sift_stage_delete_sub(const SiftTxnStage *st, uint64 tid)
+{
+	int			i = del_row(st, tid);
+
+	return i < 0 ? InvalidSubTransactionId : st->dels[i].subxid;
 }
 
 static void

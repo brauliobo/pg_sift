@@ -304,6 +304,10 @@ extern void sift_tbl_f2_vis_begin(SiftTblVis *v, Relation rel, Snapshot snap);
 
 /* The rows of the granule the snapshot sees, as a bitmap of the granule's rows in sel; returns how many. pdel: the pending deletes of the partition the snapshot sees (or NULL) */
 extern uint16 sift_tbl_f2_vis_granule(SiftTblVis *v, SiftF2GranuleBuf *gb, const SiftPendDelIndex *pdel, uint64 *sel);
+
+/* The two steps of it: the rows whose insert the snapshot sees (sel set from scratch), then those of sel whose delete it does not see */
+extern uint16 sift_tbl_f2_vis_inserts(SiftTblVis *v, SiftF2GranuleBuf *gb, uint64 *sel);
+extern uint16 sift_tbl_f2_vis_deletes(SiftTblVis *v, SiftF2GranuleBuf *gb, const SiftPendDelIndex *pdel, uint64 *sel);
 extern bool sift_tbl_f2_vis_row(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPendDelIndex *pdel);
 
 /* The same for one row fetched by address: its pending deletes are those of the entry of its partition and of the stage */

@@ -264,7 +264,7 @@ typedef struct SiftTblF2Scan
 
 	uint64		an_next;		/* ANALYZE: the next granule of the block of the sample, and the end of them */
 	uint64		an_end;
-	uint16		hidden;			/* the rows of the granule made current that no row of the snapshot sees */
+	uint16		deleted;		/* the rows of the granule made current whose insert and delete the snapshot both sees: the dead rows ANALYZE counts */
 
 	bool		fg_sampled;		/* the pacer of the maintenance workers times this scan: it ends with the scan */
 	TimestampTz fg_t0;
@@ -554,10 +554,11 @@ load_granule(SiftTblF2Scan *s, int64 G)
 	const ScanPartRef *p = &s->parts[u->part_idx];
 	uint32		g = u->first + (uint32) (G - (int64) s->prefix[i]);
 	SiftF2PartPin *pin;
-	uint16		n;
+	uint16		inserted,
+				n;
 
 	drop_granule(s);
-	s->hidden = 0;
+	s->deleted = 0;
 	pin = part_pin(s, u);
 	if (s->has_range && (pin->gdir[g].tid_max < s->mintid || pin->gdir[g].tid_min > s->maxtid))
 		return false;
@@ -567,10 +568,11 @@ load_granule(SiftTblF2Scan *s, int64 G)
 	s->gb = sift_f2_gbuf_hold(sift_f2_gbuf_load(s->base.rs_rd, s->store, pin, g));
 	sift_col_delta_scan_attach(s->delta, &p->entry, s->gb);
 	select_pending(s, &p->entry);
-	n = sift_tbl_f2_vis_granule(&s->vis, s->gb, s->pdel, s->sel);
+	inserted = sift_tbl_f2_vis_inserts(&s->vis, s->gb, s->sel);
+	n = inserted == 0 ? 0 : sift_tbl_f2_vis_deletes(&s->vis, s->gb, s->pdel, s->sel);
+	s->deleted = inserted - n;
 	if (s->alive_snap != NULL)
 		(void) sift_tbl_f2_vis_granule(&s->alive_vis, s->gb, s->alive_pdel, s->alive);
-	s->hidden = s->gb->nrows - n;
 	if (n > 0 && s->has_range)
 		clip_to_tid_range(s);
 	if (n > 0 && s->prune != NULL)
@@ -767,7 +769,7 @@ sift_tbl_f2_scan_analyze_next(TableScanDesc scan, TupleTableSlot *slot, double *
 			return false;
 		s->G = (int64) s->an_next++;
 		(void) load_granule(s, s->G);
-		*deadrows += s->hidden;
+		*deadrows += s->deleted;
 		s->r = -1;
 	}
 }

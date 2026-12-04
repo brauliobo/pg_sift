@@ -33,6 +33,8 @@ extern void sift_f2_slot_store_packed(TupleTableSlot *slot, Relation rel, SiftF2
 
 /* Attribute attnum of the row alone, without the attributes before it: the others are decoded when a read of the leading attributes reaches them (PostgreSQL's callbacks ask for a number of leading ones) */
 extern Datum sift_f2_slot_getattr_single(TupleTableSlot *slot, int attnum, bool *isnull);
+/* The slot holds the version the running command wrote of its row (the row an UPDATE returns): its system columns name that command, which no snapshot of the command sees */
+extern void sift_f2_slot_mark_written(TupleTableSlot *slot, CommandId cid);
 extern Datum sift_f2_slot_patch_datum(const SiftF2Store *store, Form_pg_attribute att, SiftCellKind kind, uint8 scale, const SiftColDeltaPatch *p, MemoryContext cx);
 
 #endif							/* SIFT_TBL_F2_SLOT_H */
