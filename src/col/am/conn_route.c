@@ -187,14 +187,12 @@ sift_conn_route_check_parents(Relation heap, Relation index, uint16 major)
 }
 
 void
-sift_conn_route_alter(Relation index)
+sift_conn_route_alter(Relation heap, Relation index)
 {
-	Relation	heap = sift_col_open_heap_briefly(index, AccessShareLock, "check its connections");
 	const SiftColFormatOps *ops = sift_col_ops(index);
 
 	sift_conn_route_check_parents(heap, index, ops->major);
 	ops->journal->alter(heap, index);
-	table_close(heap, NoLock);
 }
 
 /* ---- sift.col_connection_state, sift.col_connection_fill ---- */

@@ -1,0 +1,17 @@
+Parsed test spec with 4 sessions
+
+starting permutation: s3w s4w s1pq s2qp s3c s4c s4n
+step s3w: BEGIN; INSERT INTO iso_so_p VALUES (100, 1);
+step s4w: BEGIN; INSERT INTO iso_so_q VALUES (100, 1);
+step s1pq: CREATE INDEX iso_so_f1_col ON iso_so_f1 USING sift_col (id, a, b) WITH (scope = 'ga: a -> iso_so_p(a, g); gb: b -> iso_so_q(b, g)'); <waiting ...>
+step s2qp: CREATE INDEX iso_so_f2_col ON iso_so_f2 USING sift_col (id, a, b) WITH (scope = 'gb: b -> iso_so_q(b, g); ga: a -> iso_so_p(a, g)'); <waiting ...>
+step s3c: COMMIT;
+step s4c: COMMIT;
+step s1pq: <... completed>
+step s2qp: <... completed>
+step s4n: SELECT count(*) AS scoped FROM pg_class WHERE relname IN ('iso_so_f1_col', 'iso_so_f2_col');
+scoped
+------
+     2
+(1 row)
+

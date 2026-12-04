@@ -59,9 +59,11 @@ col/proj_concurrent_dml	0.6
 col/refresh	0.5
 col/reindex_readers	0.1
 col/scope/alter_deadlock	0.2
+col/scope/keystore_lock_order	0.2
 col/scope/multi_scope_lock_order	0.1
 col/scope/par_edits	0.7
 col/scope/read_directory	0.1
+col/scope/start_lock_order	0.2
 col/scope/twohop_snapshot	0.1
 col/scope/verify_snapshot	0.2
 col/ssi_scan_shapes	0.2

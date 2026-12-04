@@ -4,7 +4,7 @@ starting permutation: s2lock s1b s1set s2idx s1r s2c
 step s2lock: BEGIN; LOCK TABLE iso_sa IN ACCESS EXCLUSIVE MODE;
 step s1b: BEGIN;
 step s1set: ALTER INDEX iso_sa_idx SET (scope = 'group_id: dim_a_id -> iso_sa_pairs(dim_a_id, group_id)');
-ERROR:  could not lock the table of index "iso_sa_idx" to check its connections
+ERROR:  could not lock the table of index "iso_sa_idx" to resolve its connections and scopes
 step s2idx: ALTER INDEX iso_sa_idx RESET (track_changes);
 step s1r: ROLLBACK;
 step s2c: COMMIT;

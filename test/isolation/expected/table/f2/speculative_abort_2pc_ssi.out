@@ -1,6 +1,6 @@
 Parsed test spec with 4 sessions
 
-starting permutation: s3hold s1up s2ins s3go s1prep s4b s1cp s4r s4c s4after
+starting permutation: s3hold s1up s2ins s3go s1prep s4b s2same s1cp s4r s4c s4after
 step s3hold: SELECT pg_advisory_lock(82042);
 pg_advisory_lock
 ----------------
@@ -8,7 +8,7 @@ pg_advisory_lock
 (1 row)
 
 step s1up: BEGIN; INSERT INTO iso_spa VALUES (500, 4242) ON CONFLICT (id) DO NOTHING; <waiting ...>
-step s2ins: INSERT INTO iso_spa VALUES (500, 1);
+step s2ins: INSERT INTO iso_spa VALUES (500, 501);
 step s3go: SELECT pg_advisory_unlock(82042);
 pg_advisory_unlock
 ------------------
@@ -20,20 +20,22 @@ step s1prep: PREPARE TRANSACTION 'iso_spa';
 step s4b: BEGIN; SELECT count(*), sum(v) FROM iso_spa WHERE id >= 500;
 count|sum
 -----+---
-    1|  1
+    1|501
 (1 row)
 
+step s2same: INSERT INTO iso_spa VALUES (600, 4242);
 step s1cp: COMMIT PREPARED 'iso_spa';
 step s4r: SELECT count(*), sum(v) FROM iso_spa WHERE id >= 500;
 count|sum
 -----+---
-    1|  1
+    1|501
 (1 row)
 
 step s4c: COMMIT;
-step s4after: SELECT id, v FROM iso_spa WHERE id >= 500;
- id|v
----+-
-500|1
-(1 row)
+step s4after: SELECT id, v FROM iso_spa WHERE id >= 500 ORDER BY id;
+ id|   v
+---+----
+500| 501
+600|4242
+(2 rows)
 

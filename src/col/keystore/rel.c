@@ -30,6 +30,7 @@
 #include "commands/defrem.h"
 #include "commands/matview.h"
 #include "commands/tablecmds.h"
+#include "common/int.h"
 #include "miscadmin.h"
 #include "parser/analyze.h"
 #include "parser/parser.h"
@@ -320,6 +321,50 @@ sift_keystore_ensure(Relation heap, Relation index, AttrNumber attno)
 		CommandCounterIncrement();
 	}
 	return store;
+}
+
+typedef struct KeystoreNeed
+{
+	Relation	heap;
+	AttrNumber	attno;
+} KeystoreNeed;
+
+List *
+sift_keystore_need(List *needs, Relation heap, AttrNumber attno)
+{
+	KeystoreNeed *n = palloc(sizeof(KeystoreNeed));
+
+	*n = (KeystoreNeed) {heap, attno};
+	return lappend(needs, n);
+}
+
+static int
+need_cmp(const ListCell *a, const ListCell *b)
+{
+	const KeystoreNeed *x = lfirst(a);
+	const KeystoreNeed *y = lfirst(b);
+
+	if (RelationGetRelid(x->heap) != RelationGetRelid(y->heap))
+		return pg_cmp_u32(RelationGetRelid(x->heap), RelationGetRelid(y->heap));
+	return pg_cmp_s16(x->attno, y->attno);
+}
+
+void
+sift_keystore_ensure_all(List *needs, Relation index)
+{
+	const KeystoreNeed *prev = NULL;
+
+	list_sort(needs, need_cmp);
+	foreach_ptr(KeystoreNeed, n, needs)
+	{
+		if (prev != NULL && prev->heap == n->heap && prev->attno == n->attno)
+			continue;
+		(void) sift_keystore_ensure(n->heap, index, n->attno);
+#ifdef SIFT_TESTING
+		sift_test_phase_wait(SIFT_COL_GATE_KEYSTORE_LOCK);
+#endif
+		prev = n;
+	}
 }
 
 /* The table whose keys the store holds (the one it depends on) */

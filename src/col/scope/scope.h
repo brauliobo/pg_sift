@@ -25,6 +25,8 @@
 #define SIFT_COL_GATE_FILL		5
 #define SIFT_COL_GATE_JOURNAL	6
 #define SIFT_COL_GATE_JOURNAL_LOCK	20	/* a journal a build makes: its relation is locked, the index not made */
+#define SIFT_COL_GATE_KEYSTORE_LOCK	22	/* a key store a scope needs: its table is locked to the end of the transaction */
+extern void sift_test_phase_wait(int phase);
 #endif
 
 /* A relation of a declaration and the two columns it names: (member, scope key) for the pairs, (via, scope key) for the joined path, (via, member) for the via relation */
@@ -88,7 +90,7 @@ typedef enum SiftJournalMake
  */
 extern void sift_scope_resolve(Relation heap, Relation index, bool sticky, SiftJournalMake make);
 /* After ALTER INDEX of any option of a sift_col index: resolves again, so that scope = 'off' or RESET (scope) of an index with no segment removes the dependency */
-extern void sift_scope_alter(Relation index);
+extern void sift_scope_alter(Relation heap, Relation index);
 /* col/scope/guard.c: what the declaration needs of its relations and journals, said when the index is made or altered */
 /* The sift_col indexes with a scope that depend on the index (they took it for the journal or the btree of a relation of their scopes) */
 extern List *sift_scope_users(Oid index);

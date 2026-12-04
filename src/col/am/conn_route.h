@@ -41,6 +41,6 @@ extern bool sift_conn_route_format1(Relation heap, Relation index);
 /* ERROR unless every parent index the connections of the index name is of the format major of the index */
 extern void sift_conn_route_check_parents(Relation heap, Relation index, uint16 major);
 /* ALTER INDEX of a sift_col index: the connections follow the option, in the format of the index */
-extern void sift_conn_route_alter(Relation index);
+extern void sift_conn_route_alter(Relation heap, Relation index);
 
 #endif							/* SIFT_COL_CONN_ROUTE_H */

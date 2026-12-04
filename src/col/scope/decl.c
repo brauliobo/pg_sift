@@ -40,7 +40,6 @@
 #include "col/am.h"
 #include "col/scope/scope.h"
 #include "col/keystore/keystore.h"
-#include "col/track_hear.h"
 #include "core/meta_peek.h"
 #include "core/ring.h"
 #include "core/restrict.h"
@@ -695,6 +694,7 @@ sift_scope_resolve(Relation heap, Relation index, bool sticky, SiftJournalMake m
 	Oid			owner = OidIsValid(origin) ? origin : RelationGetRelid(index);
 	List	   *keep = NIL,
 			   *needs = NIL,
+			   *keys = NIL,
 			   *opened = NIL;
 
 	if (specs != NULL && (!sift_col_is_index(index) || heap->rd_rel->relam != HEAP_TABLE_AM_OID))
@@ -729,7 +729,7 @@ sift_scope_resolve(Relation heap, Relation index, bool sticky, SiftJournalMake m
 		}
 		/* the codes of a text or uuid scope key are those of the scope key store of its column: the index depends on it */
 		if (sift_keymap_type(get_atttype(RelationGetRelid(rel[0]), att[0][1])))
-			(void) sift_keystore_ensure(rel[0], index, att[0][1]);
+			keys = sift_keystore_need(keys, rel[0], att[0][1]);
 		/* a scope needs its journal, a scope of two paths the three of its relations */
 		for (int h = 0; h < npath; h++)
 		{
@@ -737,29 +737,30 @@ sift_scope_resolve(Relation heap, Relation index, bool sticky, SiftJournalMake m
 			opened = lappend(opened, rel[h]);
 		}
 	}
+	sift_keystore_ensure_all(keys, index);
 	if (make != SIFT_JOURNAL_DEFER)
 		make_journals(needs, make, &keep);
 	foreach_ptr(RelationData, r, opened)
 		table_close(r, NoLock);
 	sync_edges(RelationGetRelid(index), keep);
 	list_free(keep);
+	list_free_deep(keys);
+	list_free_deep(needs);
+	list_free(opened);
 	if (specs != NULL && !sticky)
 		record_limits(index, specs);
 }
 
 /* After ALTER INDEX of any option of a sift_col index: the scopes follow the option */
 void
-sift_scope_alter(Relation index)
+sift_scope_alter(Relation heap, Relation index)
 {
-	Relation	heap = sift_col_open_heap_briefly(index, AccessShareLock, "resolve its scopes");
-
 	if (sift_meta_resolve_major(index) != SIFT_FORMAT2_MAJOR && sift_scope_stamp_key(index))
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("a sift_col index of format major 1 has no scope keyed by a date or a timestamp"),
 						errhint("REINDEX the index in format major 2, then declare the scope.")));
 	sift_scope_resolve(heap, index, true, SIFT_JOURNAL_PLAIN);
 	sift_scope_journal_drop_unused();
 	sift_scope_start(heap, index, false);
-	table_close(heap, NoLock);
 }
 
 int
