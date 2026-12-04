@@ -46,7 +46,7 @@ mask_andn_del_avx512(uint64 *dst, const uint64 *del, uint16 n)
 		__m512i		x = _mm512_andnot_si512(LD(del + w), LD(dst + w));
 
 		ST(dst + w, x);
-		pc += (uint32) _mm512_reduce_add_epi64(_mm512_popcnt_epi64(x));
+		pc += (uint32) sift_hsum_u64x8(_mm512_popcnt_epi64(x));
 	}
 	for (; w < full; w++)
 	{
@@ -74,7 +74,7 @@ mask_and_avx512(uint64 *dst, const uint64 *a, const uint64 *b, uint16 n)
 		__m512i		x = _mm512_and_si512(LD(a + w), LD(b + w));
 
 		ST(dst + w, x);
-		pc += (uint32) _mm512_reduce_add_epi64(_mm512_popcnt_epi64(x));
+		pc += (uint32) sift_hsum_u64x8(_mm512_popcnt_epi64(x));
 	}
 	for (; w < full; w++)
 	{
@@ -130,7 +130,7 @@ key_present_apply_avx512(uint64 *dst, const uint64 *kp, const uint64 *doc_valid,
 		__m512i		x = _mm512_and_si512(LD(dst + w), negate ? _mm512_andnot_si512(LD(kp + w), LD(doc_valid + w)) : LD(kp + w));
 
 		ST(dst + w, x);
-		pc += (uint32) _mm512_reduce_add_epi64(_mm512_popcnt_epi64(x));
+		pc += (uint32) sift_hsum_u64x8(_mm512_popcnt_epi64(x));
 	}
 	for (; w < nw; w++)
 	{
@@ -210,18 +210,10 @@ hash_strview_avx512(uint64 *h, const SiftStrView *v, const uint16 *sel, uint16 n
 		{
 			__m512i		r = hash_step(hash_step(mix ? LD(h + i) : _mm512_setzero_si512(), hdr, mix), tail, true);
 
-			if (longs)
-			{
-				uint64		lane[8];
-
-				ST(lane, r);
-				for (int j = 0; j < 8; j++)
-					if ((longs >> j) & 1)
-						lane[j] = ak_sv_hash(h[i + j], &v[ROW_OF_SEL(sel, i + j)], mix);
-				memcpy(h + i, lane, sizeof(lane));
-			}
-			else
-				ST(h + i, r);
+			for (int j = 0; j < 8; j++)
+				if ((longs >> j) & 1)
+					h[i + j] = ak_sv_hash(h[i + j], &v[ROW_OF_SEL(sel, i + j)], mix);
+			_mm512_mask_storeu_epi64(h + i, (__mmask8) ~longs, r);
 		}
 	}
 	for (; i < n; i++)
@@ -244,7 +236,7 @@ sum_i32_avx512(const int32 *v, const uint64 *mask, uint16 n)
 		acc = _mm512_add_epi64(acc, _mm512_add_epi64(_mm512_cvtepi32_epi64(_mm512_castsi512_si256(x)),
 													 _mm512_cvtepi32_epi64(_mm512_extracti64x4_epi64(x, 1))));
 	}
-	s = _mm512_reduce_add_epi64(acc);
+	s = (int64) sift_hsum_u64x8(acc);
 	for (; i < n; i++)
 		if (!mask || ROWBIT(mask, i))
 			s += v[i];
@@ -269,8 +261,7 @@ sum_i64_to_i128_avx512(const int64 *v, const uint64 *mask, uint16 n, SiftI128 in
 		b = _mm512_add_epi64(b, u);
 		c = _mm512_add_epi64(c, _mm512_srli_epi64(u, 31));
 	}
-	s += ak_split_total((uint64) _mm512_reduce_add_epi64(a), (uint64) _mm512_reduce_add_epi64(b),
-						 (uint64) _mm512_reduce_add_epi64(c));
+	s += ak_split_total(sift_hsum_u64x8(a), sift_hsum_u64x8(b), sift_hsum_u64x8(c));
 	for (; i < n; i++)
 		if (!mask || ROWBIT(mask, i))
 			s += (ak_u128) (__int128) v[i];
@@ -292,10 +283,7 @@ sum_i128_avx512(const SiftI128 *v, const uint64 *mask, uint16 n, SiftI128 init)
 	static const uint8 pair[16] = {0x00, 0x03, 0x0C, 0x0F, 0x30, 0x33, 0x3C, 0x3F, 0xC0, 0xC3, 0xCC, 0xCF, 0xF0, 0xF3, 0xFC, 0xFF};
 	__m512i		a = _mm512_setzero_si512(),
 				b = a;
-	uint64		la[8],
-				lb[8];
 	ak_u128	s = ak_u128_of(init);
-	uint64		hi = 0;
 	int			i = 0;
 
 	for (; i + 4 <= n; i += 4)
@@ -305,14 +293,8 @@ sum_i128_avx512(const SiftI128 *v, const uint64 *mask, uint16 n, SiftI128 init)
 		a = _mm512_add_epi64(a, _mm512_and_si512(x, LO32));
 		b = _mm512_add_epi64(b, _mm512_srli_epi64(x, 32));
 	}
-	ST(la, a);
-	ST(lb, b);
-	for (int j = 0; j < 8; j += 2)
-	{
-		s += (ak_u128) la[j] + ((ak_u128) lb[j] << 32);
-		hi += la[j + 1] + (lb[j + 1] << 32);
-	}
-	s += (ak_u128) hi << 64;
+	s += (ak_u128) sift_hsum_u64x8(_mm512_maskz_mov_epi64(0x55, a)) + ((ak_u128) sift_hsum_u64x8(_mm512_maskz_mov_epi64(0x55, b)) << 32);
+	s += (ak_u128) (sift_hsum_u64x8(_mm512_maskz_mov_epi64(0xAA, a)) + (sift_hsum_u64x8(_mm512_maskz_mov_epi64(0xAA, b)) << 32)) << 64;
 	for (; i < n; i++)
 		if (!mask || ROWBIT(mask, i))
 			s += ak_u128_of(v[i]);
@@ -323,7 +305,7 @@ F5 double
 sum_f64_fast_avx512(const double *v, const uint64 *mask, uint16 n, double init)
 {
 	__m512d		acc = _mm512_setzero_pd();
-	double		a[8];
+	double		a[8] pg_attribute_aligned(64);
 	int			i = 0;
 
 	for (; i + 8 <= n; i += 8)

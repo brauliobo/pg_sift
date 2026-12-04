@@ -67,6 +67,8 @@ CHECKS+=(
 	'refusals	scripts/gen/refusals.sh --check'
 	'approx		scripts/check/approx.sh'
 	'kernels	python3 scripts/check/kernels.py'
+	'simd-stack	python3 -I scripts/check/simd-stack.py --selftest && python3 -I scripts/check/simd-stack.py'
+	'no-reduce-add	if git grep -nE "_mm(256|512)?_reduce_(add|mul)_epi" -- src; then echo "GCC implements the integer reduce-add/mul intrinsics with signed C arithmetic, so a wrapping sum is undefined behavior (UBSan): sum the lanes with sift_hsum_u64x8() of core/simd_isa.h"; exit 1; fi'
 	'memory		scripts/check/memory.sh --strict && scripts/check/memory.sh --selftest'
 	'prod-viability-gate	python3 -I scripts/run/prod-viability-gate.py --selftest'
 	'bpr-selftest	python3 -I scripts/bpr/run.py --selftest'
