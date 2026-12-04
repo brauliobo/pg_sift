@@ -24,8 +24,8 @@ extern void sift_f2_gcache_frame_free(SiftF2Frame *f);
 
 /*
  * The string or the double of a row of column phys of a granule whose chunk is framed (SIFT_ENC_FRAMED), from the frame of 256 values the row lies in, which the cache keeps for the rows that follow; false
- * when the row is null or the chunk is not framed. keep (NULL: none) becomes a copy of the row's frame, which the rows of the reader that follow read whatever the cache evicts: a reader that walks the
- * rows in order decodes each frame once, at any budget
+ * when the row is null or the chunk is not framed. keep (NULL: none) names the row's frame, and becomes a copy of it at the second row of the frame, which the rows of the reader that follow read whatever
+ * the cache evicts: a reader that walks the rows in order copies each frame once, and a reader of one row (the old row of an update) copies none
  */
 extern bool sift_f2_gcache_cell_str(Relation rel, const SiftF2GranuleBuf *gb, int phys, uint16 row, SiftF2Frame *keep, SiftStrCell *cell);
 extern bool sift_f2_gcache_cell_f8(Relation rel, const SiftF2GranuleBuf *gb, int phys, uint16 row, SiftF2Frame *keep, double *value);
