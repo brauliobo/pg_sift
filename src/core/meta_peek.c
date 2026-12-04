@@ -17,6 +17,7 @@
 #include "utils/syscache.h"
 
 #include "col/dsmreg.h"
+#include "col/f2/meta.h"
 #include "col/f2/vacuum/run.h"
 #include "core/f2/meta_prefix.h"
 #include "core/f1/page.h"
@@ -88,13 +89,24 @@ sift_meta_is_f2(Relation rel)
 	return sift_meta_peek_format(rel).major == SIFT_FORMAT2_MAJOR;
 }
 
+static bool
+is_f2_storage(Relation rel)
+{
+	return (rel->rd_rel->relkind == RELKIND_INDEX && sift_meta_is_f2(rel)) ||
+		(rel->rd_rel->relkind == RELKIND_RELATION && sift_tbl_is_table(rel) && sift_meta_resolve_major(rel) == SIFT_FORMAT2_MAJOR);
+}
+
+void
+sift_maint_storage_failed(Relation rel, const ErrorData *err)
+{
+	if (is_f2_storage(rel))
+		sift_col_meta_note_failure(rel, err);
+}
+
 SiftMaintStep
 sift_maint_storage_step(Relation rel, const SiftMaintClaim *claim)
 {
-	bool		index = rel->rd_rel->relkind == RELKIND_INDEX && sift_meta_is_f2(rel);
-	bool		table = rel->rd_rel->relkind == RELKIND_RELATION && sift_tbl_is_table(rel) && sift_meta_resolve_major(rel) == SIFT_FORMAT2_MAJOR;
-
-	if (!index && !table)
+	if (!is_f2_storage(rel))
 		ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("\"%s\" is not an index of format major 2 or a sift_table of format major 2", RelationGetRelationName(rel))));
 	return sift_f2_maint_step(rel, claim);
 }

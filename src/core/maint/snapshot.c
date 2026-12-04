@@ -1,7 +1,7 @@
 /*
  * core/maint/snapshot.c - the coherent copy of the queue of maint_sched.h that sift.activity and sift.maint_pacer read.
  */
-#include "core/maint/sched.h"
+#include "core/maint/sched_pick.h"
 
 #include "datatype/timestamp.h"
 
@@ -33,7 +33,7 @@ copy_slot(const SiftMaintShmem *m, int i, TimestampTz now, SiftMaintRow *rows, S
 			.tier = (SiftPacerTier) s->tier, .phase = (SiftMaintPhase) s->phase, .done = s->done, .total = s->total,
 			.bytes_written = s->bytes_written, .queued = s->state == SIFT_SLOT_QUEUED,
 			.priority = s->state == SIFT_SLOT_QUEUED ? sift_maint_aged_score(s->score, (SiftPacerTier) s->tier, s->enqueued_at, now) : s->score,
-			.started_at = s->state == SIFT_SLOT_QUEUED ? s->enqueued_at : s->claimed_at};
+			.started_at = s->state == SIFT_SLOT_QUEUED ? s->enqueued_at : s->claimed_at, .last_skip = (SiftMaintSkip) s->last_skip, .last_sqlstate = s->last_sqlstate};
 	}
 	if (s->state == SIFT_SLOT_QUEUED)
 		st->queued[s->tier]++;
@@ -95,4 +95,56 @@ sift_maint_snapshot(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintRow *
 	if (rows != NULL)
 		qsort(rows, n, sizeof(SiftMaintRow), row_order);
 	return n;
+}
+
+SiftMaintRelState
+sift_maint_rel_state(SiftMaintShmem *m, Oid db, Oid rel)
+{
+	SiftMaintRelState st = {0};
+	TimestampTz last = 0;
+
+	sift_shm_lock(&m->lock);
+	for (int i = m->rel_head[sift_maint_rel_bucket(db, rel)]; i >= 0; i = m->slot[i].rel_next)
+	{
+		const SiftMaintSlot *s = &m->slot[i];
+
+		if (s->db != db || s->rel != rel || s->state == SIFT_SLOT_FREE)
+			continue;
+		st.running |= s->state == SIFT_SLOT_CLAIMED;
+		if (s->state == SIFT_SLOT_QUEUED && (st.next_retry == 0 || s->not_before < st.next_retry))
+			st.next_retry = s->not_before;
+		if (s->last_skip != SIFT_SKIP_NONE && s->enqueued_at >= last)
+		{
+			last = s->enqueued_at;
+			st.last_skip = (SiftMaintSkip) s->last_skip;
+			st.last_sqlstate = s->last_sqlstate;
+		}
+	}
+	sift_shm_unlock(&m->lock);
+	return st;
+}
+
+const char *
+sift_maint_skip_name(SiftMaintSkip why)
+{
+	static const char *const names[SIFT_SKIP_N] = {
+		[SIFT_SKIP_NONE] = "none", [SIFT_SKIP_LOCK_BUSY] = "lock_busy", [SIFT_SKIP_PACER_OLTP] = "pacer_oltp", [SIFT_SKIP_UNSETTLED_DV] = "unsettled_dv",
+		[SIFT_SKIP_ERROR] = "error", [SIFT_SKIP_DB_CONNECT_BACKOFF] = "db_connect_backoff", [SIFT_SKIP_QUARANTINED] = "quarantined"
+	};
+
+	return names[why];
+}
+
+void
+sift_maint_note_skip(SiftMaintShmem *m, const SiftMaintClaim *claim, int pid, SiftMaintSkip why, uint32 sqlstate)
+{
+	SiftMaintSlot *s = &m->slot[claim->slot];
+
+	sift_maint_begin(m);
+	if (s->state == SIFT_SLOT_CLAIMED && s->gen == claim->gen && s->pid == pid)
+	{
+		s->last_skip = (uint8) why;
+		s->last_sqlstate = why == SIFT_SKIP_NONE ? 0 : sqlstate != 0 ? sqlstate : s->last_sqlstate;
+	}
+	sift_maint_end(m);
 }

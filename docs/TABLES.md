@@ -228,7 +228,8 @@ SELECT * FROM sift.space('events_col');                 -- blocks, free extents,
 SELECT * FROM sift.parts('events_col');                 -- one row per part: level, rows, bytes, granules, deletion vector, pre-aggregate bytes
 SELECT * FROM sift.col_granules('events_col') LIMIT 20; -- one row per granule: rows, dead rows, bytes, frozen, pre-aggregates, time stride
 SELECT * FROM sift.col_sections('events_col');          -- section, column and bytes, summed over the parts
-SELECT * FROM sift.index_size_breakdown('events_col');  -- where the bytes are, by category; adds up to pg_relation_size
+SELECT * FROM sift.index_size_breakdown('events_col');  -- where the bytes are, by category, from the metadata; adds up to pg_relation_size
+SELECT * FROM sift.index_size_breakdown('events_col', exact => true);  -- the same from every granule and block
 SELECT choice, kind, value, why, off FROM sift.index_choices('events_col');
 ```
 

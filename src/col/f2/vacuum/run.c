@@ -377,6 +377,8 @@ compact_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEnt
 					ok = run_compact_group(rel, spec, &fresh, fparts, fnp, clean, nclean, false, scoped, horizon, cut, &res, progress);
 			}
 		}
+		if (!ok && paced != NULL)
+			sift_maint_skip(SIFT_SKIP_UNSETTLED_DV);
 		if (!ok)
 			r = SIFT_MSTEP_DEFERRED;
 		*written += res.bytes_out;
@@ -676,6 +678,26 @@ compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *
 	return r;
 }
 
+/* The job a step of the kind is noted as on the metapage (sift.worker_history) */
+static SiftJob
+job_of(SiftMaintKind kind)
+{
+	switch (kind)
+	{
+		case SIFT_MK_SLAB_FLUSH:
+			return SIFT_JOB_PROMOTE;
+		case SIFT_MK_SCOPE_REFRESH:
+			return SIFT_JOB_ROLLUP;
+		case SIFT_MK_TRACK_SEAL:
+			return SIFT_JOB_TRACK;
+		case SIFT_MK_PEND_DEL_FOLD:
+		case SIFT_MK_TAIL_SHRINK:
+			return SIFT_JOB_VACUUM;
+		default:
+			return SIFT_JOB_MERGE;
+	}
+}
+
 /* One request of a worker for a sift_col index: the kinds it is asked, one partition or one pass of the relation for each */
 SiftMaintStep
 sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
@@ -692,6 +714,7 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 	SiftMaintStep r = SIFT_MSTEP_DONE;
 	bool		progress = false;
 	BufferAccessStrategy prev_ring = sift_maint_ring;
+	TimestampTz start = GetCurrentTimestamp();
 
 	sift_maint_ring_open();
 	PG_TRY();
@@ -745,6 +768,8 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 	PG_END_TRY();
 	MemoryContextDelete(cx);
 	sift_mem_release_os(sift_maint_worker_budget_bytes(1, 1));
+	if ((r == SIFT_MSTEP_DONE || r == SIFT_MSTEP_MORE) && (!index || rel->rd_index->indisvalid))
+		sift_col_meta_note_ok(rel, job_of(claim->kind), start, claim->kind == SIFT_MK_SLAB_FLUSH);
 	return r;
 }
 
@@ -777,6 +802,7 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 	int			scopes_refreshed = 0;
 	volatile bool vac_read = false;
 	BufferAccessStrategy prev_ring;
+	TimestampTz start = GetCurrentTimestamp();
 
 	if (stats == NULL)
 		stats = palloc0(sizeof(IndexBulkDeleteResult));
@@ -842,6 +868,8 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 			shrink = sift_fsm_tail_shrink(rel, false);
 		}
 		MemoryContextDelete(cx);
+		if (rel->rd_index->indisvalid)
+			sift_col_meta_note_ok(rel, SIFT_JOB_VACUUM, start, false);
 		(void) sift_col_open_meta(rel, &meta);
 		stats->num_pages = RelationGetNumberOfBlocks(rel);
 		stats->num_index_tuples = meta.total_rows - meta.total_dead;

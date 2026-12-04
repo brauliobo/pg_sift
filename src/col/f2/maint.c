@@ -38,6 +38,7 @@
 #include "core/f2/progress.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/inspect.h"
+#include "core/maint/sched.h"
 #include "core/f2/meta.h"
 #include "core/inspect.h"
 #include "core/maint/maint.h"
@@ -215,7 +216,7 @@ f2_shrink_history(FunctionCallInfo fcinfo)
 {
 	Relation	index = open_f2(PG_GETARG_OID(0));
 	SiftColMetaPageData meta = sift_col_meta_read(index);
-	SiftFsmStats st = sift_fsm_check(index);
+	SiftFsmStats st = sift_fsm_stats_fast(index);
 	SiftShrinkBlock why = sift_f2_shrink_block(meta.shrink_blocked, st.quarantine_blocks);
 	Datum		v[2] = {0};
 	bool		nulls[2] = {false};
@@ -367,9 +368,24 @@ census_chunk(LeafCensus *lc, const SiftChunkRef *ref)
 	(*count[sift_f2_codec_class(ref)])++;
 }
 
-/* Fallback for small parts without SEC_COL_STATS: read only the granule headers, never the chunk bodies */
+typedef struct LeafVisit
+{
+	LeafCensus *lc;
+	int			ncols;
+} LeafVisit;
+
 static void
-leaves_from_granule_hdrs(Relation index, const SiftPart *part, int ncols, LeafCensus *lc)
+census_ref(int col, const SiftChunkRef *ref, void *arg)
+{
+	const LeafVisit *v = arg;
+
+	if (col < v->ncols)
+		census_chunk(&v->lc[col], ref);
+}
+
+/* For a part without SEC_COL_STATS: the chunk refs of the granule headers, never the chunk bodies; col is the column of the chunk (the _tid chunk is skipped) */
+void
+sift_f2_part_chunk_refs(Relation index, const SiftPart *part, void (*fn) (int col, const SiftChunkRef *ref, void *arg), void *arg)
 {
 	const uint32 ng = part->hdr.ngranules;
 	const uint32 nchunks = part->hdr.ncols + 1;
@@ -398,8 +414,8 @@ leaves_from_granule_hdrs(Relation index, const SiftPart *part, int ncols, LeafCe
 
 		if (hdr->magic != SIFT_GRANULE_MAGIC || hdr->nchunks != nchunks)
 			SIFT_SEG_CORRUPT(index, part->hdr.part_gen, "Granule %u of the part does not start with its header.", g);
-		for (int c = 0; c < Min((int) hdr->nchunks - 1, ncols); c++)
-			census_chunk(&lc[c], &hdr->chunks[c + 1]);
+		for (int c = 0; c < (int) hdr->nchunks - 1; c++)
+			fn(c, &hdr->chunks[c + 1], arg);
 	}
 	pfree(ranges);
 	pfree(buf);
@@ -447,7 +463,11 @@ f2_leaves(FunctionCallInfo fcinfo)
 				}
 			}
 			else
-				leaves_from_granule_hdrs(index, part, schema->ncols, lc);
+			{
+				LeafVisit	v = {lc, schema->ncols};
+
+				sift_f2_part_chunk_refs(index, part, census_ref, &v);
+			}
 			MemoryContextSwitchTo(old);
 			MemoryContextReset(part_cx);
 		}
@@ -669,25 +689,41 @@ f2_tracking(FunctionCallInfo fcinfo)
 	return sift_result_row(fcinfo, v, nulls);
 }
 
-/* An index of format major 2 has no directory of segments to seal or promote: what waits is its slabs */
+/*
+ * An index of format major 2 has no directory of segments to seal or promote: what waits is its slabs. Whether a step runs and the earliest retry are the queue's; the failures in a row, when
+ * the last one was, its SQLSTATE and message are the metapage's, the SQLSTATE of the queue standing in for a failure the metapage could not note
+ */
 static Datum
 f2_worker_state(FunctionCallInfo fcinfo)
 {
 	Relation	index = open_f2_worker(PG_GETARG_OID(0));
+	SiftMaintShmem *m = sift_maint_table();
+	SiftMaintRelState q = {0};
 	SiftColMetaPageData meta;
 	SiftF2Counts count;
+	uint32		sqlstate;
 	Datum		v[8] = {0};
 	bool		nulls[8] = {false};
 
 	if (index == NULL)
 		PG_RETURN_NULL();
+	if (m != NULL)
+		q = sift_maint_rel_state(m, MyDatabaseId, RelationGetRelid(index));
 	meta = sift_col_meta_read(index);
 	count = sift_f2_inspect_partitions(index, true, NULL, NULL);
+	sqlstate = meta.failures_consec > 0 ? meta.maint_errcode : q.last_skip == SIFT_SKIP_ERROR ? q.last_sqlstate : 0;
 	v[0] = Int32GetDatum((int32) count.parts);
 	v[1] = Int32GetDatum((int32) count.slabs);
-	v[2] = BoolGetDatum(false);
-	v[3] = Int32GetDatum((int32) meta.failures_total);
-	nulls[4] = nulls[5] = nulls[6] = nulls[7] = true;
+	v[2] = BoolGetDatum(q.running);
+	v[3] = Int32GetDatum((int32) meta.failures_consec);
+	nulls[4] = meta.failures_consec == 0 || meta.maint_failed_at == 0;
+	v[4] = TimestampTzGetDatum(meta.maint_failed_at);
+	nulls[5] = q.next_retry == 0 || q.last_skip == SIFT_SKIP_NONE;
+	v[5] = TimestampTzGetDatum(q.next_retry);
+	nulls[6] = sqlstate == 0;
+	v[6] = CStringGetTextDatum(unpack_sql_state((int) sqlstate));
+	nulls[7] = meta.failures_consec == 0 || meta.maint_errmsg[0] == '\0';
+	v[7] = CStringGetTextDatum(meta.maint_errmsg);
 	relation_close(index, AccessShareLock);
 	return sift_result_row(fcinfo, v, nulls);
 }

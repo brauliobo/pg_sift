@@ -60,6 +60,7 @@ extern void sift_fsm_init_list_page(Page page, uint16 size_class, uint16 flags, 
 extern void sift_fsm_list_seal(Page page);
 extern Buffer sift_fsm_lock_root(Relation rel);
 extern Buffer sift_fsm_lock_list_page(Relation rel, BlockNumber blk, uint16 size_class);
+extern Buffer sift_fsm_share_list_page(Relation rel, BlockNumber blk, uint16 size_class);
 extern FsmCtx sift_fsm_ctx_open(Relation rel);
 extern void sift_fsm_ctx_horizon(FsmCtx *c);
 extern void sift_fsm_queue_new_tail(FsmCtx *c);

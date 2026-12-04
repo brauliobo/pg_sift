@@ -21,17 +21,23 @@ CREATE OR REPLACE FUNCTION sift_internal.check_raise(rel regclass, heapallindexe
 	AS 'MODULE_PATHNAME', 'sift_check_raise' LANGUAGE C STRICT VOLATILE;
 COMMENT ON FUNCTION sift_internal.check_raise(regclass, bool) IS 'Internal: raises the first problem of sift.check, for the deprecated verify functions';
 
--- The ALTER DATABASE command that preloads the library for the database, or NULL when the library is preloaded already or the caller may not read the two settings
--- (they are for pg_read_all_settings: a monitoring role must get a health report, not an error, so it is told nothing about this).
+-- Whether a preload setting (shared_preload_libraries or session_preload_libraries) names the library, in any spelling of a library name; NULL when the caller may not read it
+-- (the setting is for pg_read_all_settings: a monitoring role must get a health report, not an error, so it is told nothing about this).
+CREATE OR REPLACE FUNCTION sift_internal.preloads(setting text) RETURNS bool
+	LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog, sift, pg_temp AS $$
+	SELECT EXISTS (SELECT 1 FROM unnest(string_to_array(s.setting, ',')) l
+				   WHERE regexp_replace(regexp_replace(btrim(l, E' \t"'), '^.*/', ''), '[.](so|dylib|dll)$', '') = 'pg_sift')
+	FROM pg_settings s WHERE s.name = preloads.setting AND s.setting IS NOT NULL
+$$;
+COMMENT ON FUNCTION sift_internal.preloads(text) IS 'Internal: whether the preload setting names pg_sift, NULL when the setting is not readable';
+
+-- The ALTER DATABASE command that preloads the library for the database, or NULL when the library is preloaded already or the caller may not read the two settings.
 CREATE OR REPLACE FUNCTION sift_internal.preload_hint() RETURNS text
 	LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog, sift, pg_temp AS $$
-	SELECT CASE WHEN count(*) = 2 AND count(s.setting) = 2
-				 AND NOT EXISTS (SELECT 1 FROM unnest(string_to_array(string_agg(s.setting, ','), ',')) l
-								 WHERE regexp_replace(regexp_replace(btrim(l, E' \t"'), '^.*/', ''), '[.](so|dylib|dll)$', '') = 'pg_sift')
+	SELECT CASE WHEN NOT sift_internal.preloads('shared_preload_libraries') AND NOT sift_internal.preloads('session_preload_libraries')
 				THEN format('ALTER DATABASE %I SET session_preload_libraries = %L;', current_database(),
-							CASE WHEN max(s.setting) FILTER (WHERE s.name = 'session_preload_libraries') = '' THEN 'pg_sift'
-								 ELSE max(s.setting) FILTER (WHERE s.name = 'session_preload_libraries') || ', pg_sift' END) END
-	FROM pg_settings s WHERE s.name IN ('shared_preload_libraries', 'session_preload_libraries')
+							concat_ws(', ', nullif(s.setting, ''), 'pg_sift')) END
+	FROM pg_settings s WHERE s.name = 'session_preload_libraries'
 $$;
 COMMENT ON FUNCTION sift_internal.preload_hint() IS 'Internal: the command that preloads the library for the database, NULL when it is preloaded or the settings are not readable';
 

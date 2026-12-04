@@ -44,7 +44,10 @@ step_of(Relation rel, const SiftMaintClaim *claim)
 		return SIFT_MSTEP_DONE;
 	}
 	if (sift_index_quarantined(rel))
+	{
+		sift_maint_skip(SIFT_SKIP_QUARANTINED);
 		return SIFT_MSTEP_DONE;
+	}
 	if (claim->kind == SIFT_MK_BM25_MERGE)
 		return bm25_step(rel);
 	return sift_maint_storage_step(rel, claim);
@@ -92,4 +95,28 @@ sift_maint_step(const SiftMaintClaim *claim, void *arg pg_attribute_unused())
 	PopActiveSnapshot();
 	CommitTransactionCommand();
 	return step;
+}
+
+/*
+ * A step that failed with err (its transaction aborted): the failure is noted where sift.status and sift.worker_state find it, in a transaction of its own, unless the locks of the claim are
+ * not free (the slot keeps the error) or the relation is gone
+ */
+void
+sift_maint_step_failed(const SiftMaintClaim *claim, const ErrorData *err)
+{
+	Relation	rel;
+
+	if (claim->kind == SIFT_MK_QUARANTINE_MARK || claim->kind == SIFT_MK_BM25_MERGE)
+		return;
+	StartTransactionCommand();
+	if (lock_table(claim))
+	{
+		rel = try_relation_open(claim->rel, NoLock);
+		if (rel != NULL)
+		{
+			sift_maint_storage_failed(rel, err);
+			relation_close(rel, NoLock);
+		}
+	}
+	CommitTransactionCommand();
 }

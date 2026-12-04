@@ -99,13 +99,17 @@ It returns **zero rows when everything is healthy**, and every row carries a cop
 | `index_invalid` | error | An interrupted concurrent build left an invalid index | `DROP INDEX CONCURRENTLY <idx>;` |
 | `vblocks_low` | error below 2%, warn below 10% | Virtual TID blocks of a `sift_table` are running out | `VACUUM <table>;` |
 | `worker_failing` | error from 5 failures, else warn | Background maintenance keeps failing | `SELECT * FROM sift.maintain('<rel>');` |
-| `tail_shrink_blocked` | warn | At least 4 MB and 15% of the file is free but a standby, snapshot, or lock blocks truncation | `SELECT * FROM sift.maintain('<rel>');` |
+| `tail_shrink_blocked` | warn | At least 4 MB and 15% of the file is free but a standby, snapshot, VACUUM, or lock blocks truncation; `detail` names the backend, slot, or prepared transaction holding a snapshot (`sift_internal.shrink_detail`) | `SELECT pg_terminate_backend(<pid>);`, `ROLLBACK PREPARED '<gid>';` or `SELECT * FROM sift.maintain('<rel>');` |
 | `high_dead_rows` | warn | Dead rows reach 25% and maintenance is off or stale | `SELECT sift.merge('<rel>');` |
 | `l0_backlog` | warn | 12 or more L0 parts or 32 or more slabs wait for compaction | `SELECT sift.promote('<rel>');` |
 | `stale_scope` | warn | A scope summary waits for a refresh (`sift.status().stale_scopes > 0`) | `SELECT * FROM sift.maintain('<rel>');` |
 | `format_upgrade_available` | info | A `sift_col` index or `sift_table` is still on Format Major 1 (works fully; Format 2.0 is smaller and faster) | `REINDEX INDEX CONCURRENTLY <idx>;` or `SELECT sift.upgrade_table('<tbl>');` |
 | `heap_visibility_low` | info | Under 50% of heap pages are all-visible, so scans vet extra heap pages | `VACUUM <table>;` |
-| `shared_cache_pressure` | info | A shared-memory pool refused a reservation or sits above 90% | `ALTER SYSTEM SET sift.shared_cache_kb = '<kb>';` |
+| `shared_cache_pressure` | warn | One shared-memory pool sits at 90% or more, refused a reservation, evicted over 1,000 entries, or is not shared (a row per pool) | `ALTER SYSTEM SET sift.shared_cache_kb = '<kb>';` |
+| `maint_workers_starved` | warn | `sift.async_maintenance` is on but no maintenance worker can start | `ALTER SYSTEM SET sift.max_maint_workers = 2;` |
+| `shared_preload_missing` | warn | `pg_sift` is not in `shared_preload_libraries`: the boot-time maintenance launcher and the standby horizon heartbeat are off | `ALTER SYSTEM SET shared_preload_libraries = '..., pg_sift';` and a restart |
+| `parallel_gather_disabled` | info | `max_parallel_workers_per_gather = 0` and a Format 2.0 relation is over 100 MB | `ALTER SYSTEM SET max_parallel_workers_per_gather = 2;` |
+| `deprecated_reloptions` | info | A Format 2.0 `sift_col` index carries options of Format 1 that 6.0 no longer documents | `ALTER INDEX <idx> RESET (<option>, ...);` |
 | `extension_not_preloaded` | info | `pg_sift` is in neither `session_preload_libraries` nor `shared_preload_libraries` | `ALTER DATABASE <db> SET session_preload_libraries = 'pg_sift';` |
 
 ### 3.4 Space, Free Extents, and `vblocks_left` (`sift.space()`)

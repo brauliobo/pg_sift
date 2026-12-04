@@ -125,14 +125,10 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $fn$
 $fn$;
 COMMENT ON FUNCTION sift_internal.test_only_settings() IS 'Internal: test-build-only sift.* settings without the sift.test_ prefix (read by sift_internal.upgrade_findings and the 6.0 upgrade cleanup)';
 
-CREATE OR REPLACE FUNCTION sift_internal.upgrade_findings(target text DEFAULT NULL)
-RETURNS TABLE (ord int, phase text, object text, kind text, detected text, status text, advice text, action_sql text, size_bytes int8)
-LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, sift, pg_temp AS $fn$
-DECLARE
-	removed CONSTANT jsonb := sift_internal.removed_settings();
-	test_only CONSTANT text[] := sift_internal.test_only_settings();
-	-- the reloptions of a sift_col index that 6.0 documents no more, each with where Format 2.0 takes its meaning from
-	col_removed CONSTANT jsonb := '{
+-- The reloptions of a sift_col index that 6.0 documents no more, each with where Format 2.0 takes its meaning from; shared by sift_internal.upgrade_findings() and sift.health().
+CREATE OR REPLACE FUNCTION sift_internal.removed_col_options() RETURNS jsonb
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $fn$
+	SELECT '{
 		"key_cut": "key_order",
 		"order_array_columns": "key_order",
 		"order_array_group": "key_order",
@@ -158,7 +154,17 @@ DECLARE
 		"cluster_advice": "tuned automatically",
 		"write_buffer_limit": "managed by the maintenance settings",
 		"hll_columns": "sketches"
-}';
+}'::jsonb
+$fn$;
+COMMENT ON FUNCTION sift_internal.removed_col_options() IS 'Internal: the reloptions of a sift_col index that 6.0 documents no more and where Format 2.0 takes their meaning from (read by sift_internal.upgrade_findings and sift.health)';
+
+CREATE OR REPLACE FUNCTION sift_internal.upgrade_findings(target text DEFAULT NULL)
+RETURNS TABLE (ord int, phase text, object text, kind text, detected text, status text, advice text, action_sql text, size_bytes int8)
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, sift, pg_temp AS $fn$
+DECLARE
+	removed CONSTANT jsonb := sift_internal.removed_settings();
+	test_only CONSTANT text[] := sift_internal.test_only_settings();
+	col_removed CONSTANT jsonb := sift_internal.removed_col_options();
 	-- the per-table options of a sift_table that 6.0 documents no more
 	tbl_removed CONSTANT text[] := ARRAY['wide_rows', 'inline_promote', 'async_promote', 'hot_update', 'bulk_groups', 'dict_lookup', 'key_table', 'auto_defrag_free_pct', 'auto_defrag_budget', 'auto_defrag_coalesce', 'auto_defrag_indexes', 'write_buffer_limit', 'backpressure'];
 	tgt text := coalesce(regexp_replace(target, '^([0-9]+\.[0-9]+).*$', '\1'), '6.0');
