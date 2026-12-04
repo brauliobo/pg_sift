@@ -616,13 +616,23 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *vers
 	if (!matched)
 	{
 		if (held)
-			sift_shm_manifest_hold_end(&rel->rd_locator);
+			sift_shm_manifest_hold_end(&rel->rd_locator, new_version);
 		return false;
 	}
 	shm_meta = sift_col_meta_shm(rel, &committed);
-	(void) sift_shm_manifest_publish(&shm_meta, NULL);
+	PG_TRY();
+	{
+		(void) sift_shm_manifest_publish(&shm_meta, NULL);
+	}
+	PG_CATCH();
+	{
+		if (held)
+			sift_shm_manifest_unhold(&rel->rd_locator, new_version);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	if (held)
-		sift_shm_manifest_hold_end(&rel->rd_locator);
+		sift_shm_manifest_hold_end(&rel->rd_locator, new_version);
 	if (nrel > first_batch)
 	{
 		MemoryContext cx = CurrentMemoryContext;

@@ -18,6 +18,7 @@
 #include "col/f2/part/vis.h"
 #include "col/f2/scope/route.h"
 #include "core/errctx.h"
+#include "core/f2/meta.h"
 #include "core/memtrack.h"
 
 typedef struct PlanBuild
@@ -162,6 +163,7 @@ sift_f2_scan_morsel_begin(IndexScanDesc scan, SiftF2Sink sink, void *arg, const 
 	MemoryContext old = MemoryContextSwitchTo(s->cx);
 	MorselCx   *m = palloc0(sizeof(MorselCx));
 
+	sift_standby_recycled_attach();
 	s->sink = sink;
 	s->sink_arg = arg;
 	s->sink_leaves = leaves;

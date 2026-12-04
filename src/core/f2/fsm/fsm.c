@@ -190,13 +190,33 @@ sift_fsm_set_chain_flag(FsmCtx *c, SiftXlog *x, bool on)
 }
 
 /* Logs the record and lets go of every page it holds but block 0, which the call keeps */
+/* The pages of x but block 0, which stays the ctx's */
+static void
+xlog_release_own(FsmCtx *c, SiftXlog *x)
+{
+	for (int i = 0; i < x->n; i++)
+		if (x->buf[i] != c->buf0)
+			UnlockReleaseBuffer(x->buf[i]);
+	x->n = 0;
+}
+
 void
 sift_fsm_xlog_done(FsmCtx *c, SiftXlog *x)
 {
 	sift_xlog_finish(x);
+	xlog_release_own(c, x);
+}
+
+void
+sift_fsm_xlog_catch(FsmCtx *c, SiftXlog *x, uint32 holdoff)
+{
+	uint32		nown = 0;
+
 	for (int i = 0; i < x->n; i++)
-		if (x->buf[i] != c->buf0)
-			UnlockReleaseBuffer(x->buf[i]);
+		nown += x->buf[i] != c->buf0;
+	InterruptHoldoffCount = Max(InterruptHoldoffCount, holdoff + nown);
+	sift_xlog_abort(x);
+	xlog_release_own(c, x);
 }
 
 BlockNumber
@@ -624,8 +644,8 @@ meta_pool_refill(Relation rel)
 	BlockNumber pages[SIFT_LEASE_PAGES];
 	MetaPoolMisses *miss = meta_pool_entry(rel);
 	bool		pool_lost;
-	int			n = 0,
-				kept;
+	int volatile n = 0;
+	int			kept;
 
 	StaticAssertStmt(SIFT_LEASE_PAGES == SIFT_FSM_POOL_SPAN, "a pool is one window of the root");
 	if (miss->dry && ++miss->misses % META_POOL_RETRY_EVERY != 0)
@@ -653,6 +673,8 @@ meta_pool_refill(Relation rel)
 	PG_CATCH();
 	{
 		(void) sift_lease_page_fill(NULL, 0);
+		if (n > 0)
+			sift_fsm_note_orphans(&rel->rd_locator);
 		PG_RE_THROW();
 	}
 	PG_END_TRY();
