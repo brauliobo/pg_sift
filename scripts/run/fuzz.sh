@@ -4,7 +4,7 @@
 #   scripts/run/fuzz.sh [--scale N] [--seed N] [--budget SEC] [TARGET...]
 #   scripts/run/fuzz.sh --build-only DIR
 #
-# Targets (default: all): canary codec blob kernels analyze query sql colchunk bm25 shred colwide gquant bench_on (bm25-raw is opt-in).
+# Targets (default: all): canary codec blob kernels analyze query sql colchunk bm25 shred f2granule colwide gquant bench_on (bm25-raw is opt-in).
 # Standalone harnesses run under ASan/UBSan. SQL and query replay run against a pgtest cluster, with the ASan canary first.
 # SIFT_QUICK=1 runs one scale-1 pass: 100 codec and 5,000 analyzer iterations, 50,000 kernel calls, every seventh BM25 grid entry,
 # and two seconds per coverage-guided target. Full defaults to scale 10: 3,000 codec and 200,000 analyzer iterations, two million
@@ -33,7 +33,7 @@ while [[ ${1:-} == --* ]]; do
 	case $1 in --scale) SCALE=$2 ;; --seed) SEED=$2 ;; --budget) BUDGET=$2 ;; --build-only) BUILD_ONLY=$2 ;; *) sed -n '2,16p' "$0"; exit 1 ;; esac
 	shift 2
 done
-TARGETS=(canary codec blob kernels analyze query sql colchunk bm25 shred colwide gquant bench_on)
+TARGETS=(canary codec blob kernels analyze query sql colchunk bm25 shred f2granule colwide gquant bench_on)
 (( $# == 0 )) || TARGETS=("$@")
 BIN=${BUILD_ONLY:-${FZ_PREBUILT:-$OUT}}
 (( JOBS >= 1 )) || { echo 'FZ_JOBS must be positive' >&2; exit 2; }
@@ -68,7 +68,7 @@ prep() {
 	for t in "${TARGETS[@]}"; do
 		case $t in
 			codec|blob) [[ " ${targets[*]} " == *' codec '* ]] || targets+=(codec) ;;
-			colchunk|bm25|shred|bm25-raw)
+			colchunk|bm25|shred|f2granule|bm25-raw)
 				[[ ${#guided[@]} != 0 ]] || targets+=(guided)
 				t="$BIN/lf/${t%-raw}"
 				[[ " ${guided[*]} " == *" $t "* ]] || guided+=("$t")
@@ -110,20 +110,39 @@ bench_on() {
 
 analyze() { "$BIN/analyze-$HARNESS_KEY" fuzz "${FZ_ANALYZE_ITERS:-$((20000 * SCALE))}" "$SEED"; }
 
-# libfuzz TARGET [NAME]: a test/fuzz target for 6 s per scale step (FZ_SECS: that many seconds instead; the seeds and the inputs of the fixed findings run first either way); a kept corpus in $OUT/lf-NAME (default TARGET), crash files in $OUT/lf-NAME/artifacts
+# libfuzz TARGET [NAME [SECS]]: a test/fuzz target for 6 s per scale step (FZ_SECS, else SECS: that many seconds instead; the seeds and the inputs of the fixed findings run first either way); a kept corpus in $OUT/lf-NAME (default TARGET), crash files in $OUT/lf-NAME/artifacts.
+# FZ_SLICE=M keeps only the seeds and fixed findings whose mode byte (the first) is M
 libfuzz() {
-	local t=$1 d=$OUT/lf-${2:-$1} known=${FZ_SKIP-} supp="$REPO/test/fuzz/ubsan.supp"
+	local t=$1 d=$OUT/lf-${2:-$1} secs=${FZ_SECS:-${3:-$((6 * SCALE))}} known=${FZ_SKIP-} supp="$REPO/test/fuzz/ubsan.supp" f
 	[[ -z ${FZ_NO_SUPP:-} ]] || supp=/dev/null
 	rm -rf "$d/seeds" && mkdir -p "$d/corpus" "$d/artifacts"
-	FZ_GEN="$d/seeds" "$BIN/lf/$t" >/dev/null 2>&1 && cp -n "$d"/seeds/* "$d/corpus/" || { echo "no seeds"; return 1; }
-	find "$REPO/test/fuzz/regress" -name "$t-*" -exec cp -n {} "$d/corpus/" \;		# the inputs of the fixed findings run first
+	FZ_GEN="$d/seeds" "$BIN/lf/$t" >/dev/null 2>&1 || { echo "no seeds"; return 1; }
+	find "$REPO/test/fuzz/regress" -name "$t-*" -exec cp -n {} "$d/seeds/" \;		# the inputs of the fixed findings run first
+	if [[ -n ${FZ_SLICE-} ]]; then
+		for f in "$d"/seeds/*; do (( $(od -An -tu1 -N1 "$f") == FZ_SLICE )) || rm "$f"; done
+	fi
+	cp -n "$d"/seeds/* "$d/corpus/" 2>/dev/null || { echo "no seeds of mode ${FZ_SLICE-}"; return 1; }
 	env FZ_SKIP="$known" ${FZ_MODE:+FZ_MODE=$FZ_MODE} UBSAN_OPTIONS="suppressions=$supp:print_stacktrace=1" \
-		"$BIN/lf/$t" -max_total_time="${FZ_SECS:-$((6 * SCALE))}" -seed="$SEED" -timeout=10 -rss_limit_mb=4096 -artifact_prefix="$d/artifacts/" "$d/corpus" 2>&1 |
+		"$BIN/lf/$t" -max_total_time="$secs" -seed="$SEED" -timeout=10 -rss_limit_mb=4096 -artifact_prefix="$d/artifacts/" "$d/corpus" 2>&1 |
 		grep -v -E '^(#[0-9]+\s+(NEW|REDUCE|pulse)|MS:|stat::|\s*$|"|#+ )'
 }
 
-colchunk() { libfuzz colchunk; }
+# sliced TARGET NMODES: one run for each mode of a target of several (its mode byte), each on the seeds of its mode and a share of the time, so that the
+# many seeds of one mode never crowd out the few of another
+sliced() {
+	local t=$1 n=$2 m rc=0 secs=${FZ_SECS:-$((6 * SCALE))}
+	for ((m = 0; m < n; m++)); do
+		echo "-- $t mode $m"
+		FZ_SECS= FZ_MODE=$m FZ_SLICE=$m libfuzz "$t" "$t-$m" $(( secs / n > 0 ? secs / n : 1 )) || rc=1
+	done
+	return $rc
+}
+
+colchunk() { sliced colchunk 7; }
 shred() { libfuzz shred; }
+# the Format 2 granules (and their filters, vectors and addresses at every SIMD level), deletion vectors, column delta records, scope cube sections, part images, scope objects,
+# day blocks and entity-month sections (test/fuzz/c/f2granule.c, f2sec.c)
+f2granule() { sliced f2granule 9; }
 # the checked blobs only: sift_blob_check must keep every cursor inside the blob (the unverified query path is bm25-raw)
 bm25() { FZ_MODE=1 libfuzz bm25; }
 bm25-raw() { FZ_MODE='' libfuzz bm25 bm25-raw; }
@@ -211,7 +230,7 @@ deadline=$((SECONDS + BUDGET))
 run "${TARGETS[@]}"
 seeded=()
 for t in "${TARGETS[@]}"; do
-	case $t in blob|analyze|query|sql|colchunk|bm25|bm25-raw|shred) seeded+=("$t") ;; esac
+	case $t in blob|analyze|query|sql|colchunk|bm25|bm25-raw|shred|f2granule) seeded+=("$t") ;; esac
 done
 while (( ${#seeded[@]} && SECONDS < deadline && status == 0 )); do
 	SEED=$((SEED + 1))

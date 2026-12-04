@@ -40,9 +40,11 @@ extern void sift_agg_vis_init(AggVisMap *m, MemoryContext cx);
  * index before it marks their pages all-visible. manifest_ver: the version of the manifest the scan reads (sift_vis_f2_manifest_now before it reads it).
  */
 extern void sift_agg_vis_fence(AggVisMap *m, Relation index, Snapshot snap, uint64 manifest_ver);
+/* A map begun for the vet of the rows of index (sift_agg_vet_begin first): fenced and asked by the vet; never trusted without an index or a heap (a sift_table) */
+extern void sift_agg_vis_open(AggVisMap *m, SiftAggVet *v, Relation index);
 /* The part the next rows are of (NULL: the slab of a partition) */
 extern void sift_agg_vis_part(AggVisMap *m, const SiftPartDesc *d);
-/* Called after the map was read for the rows of the part: whether what it said holds */
+/* Called after the map was read for the rows of the part: whether what it said holds (never for a map that sift_agg_vis_fence did not fence) */
 extern bool sift_agg_vis_trusted(void *m);
 extern void sift_agg_vis_set_sparse(AggVisMap *m, bool sparse);
 /* Whether every heap block of the addresses [tid_min, tid_max] of rows of part d is all-visible; never for a part whose rows a column delta moved off its addresses */
@@ -69,9 +71,9 @@ extern void sift_agg_colstat_forget(const RelFileLocator *rel);
 extern AggColStat *sift_agg_colstat_begin(const SiftAggSpec *spec, SiftAggGroup *g, Relation index, const int *first, MemoryContext cx);
 /* The part is offered to the scan: when its totals are known they are folded into the group and true says the part is answered; else it is read, and whole says that its batches are all of its rows */
 extern bool sift_agg_colstat_offer(AggColStat *cs, const SiftPartDesc *d, bool whole);
-/* A batch of the part last offered */
-extern void sift_agg_colstat_note(AggColStat *cs, const SiftF2Batch *b);
-/* The scan is over: the last part read whole is kept */
+/* A batch of the part last offered: when that part is read whole its live rows (their count is returned) go into its totals, which reach the group when the part is over; UINT64_MAX: the caller folds the batch */
+extern uint64 sift_agg_colstat_note(AggColStat *cs, const SiftF2Batch *b);
+/* The scan is over: the last part read whole is folded and kept */
 extern void sift_agg_colstat_end(AggColStat *cs);
 
 #endif							/* SIFT_COL_F2_AGG_COLSTAT_H */

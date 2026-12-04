@@ -32,10 +32,8 @@ typedef struct Chunk
 	struct Chunk *prev;			/* towards the most recently used */
 	struct Chunk *next;			/* towards the least recently used */
 	struct Chunk *hnext;
-	dev_t		dev;
-	ino_t		ino;
 	struct timespec mtime;
-	bool		verified;
+	bool		fresh;			/* written by this backend and not opened since: its bytes are the ones it checksummed */
 } Chunk;
 
 typedef struct ChunkTrailer
@@ -522,7 +520,8 @@ chunk_fd(SiftTierCache *c, Chunk *e, char **scratch)
 	}
 	if (fstat(fd, &st) != 0 || st.st_size != (off_t) (e->bytes + sizeof(t)))
 		goto fail_close;
-	if (!e->verified || e->dev != st.st_dev || e->ino != st.st_ino)
+	/* the file is checked whole each time it is opened but the first after this backend wrote it: a file damaged in place since is not served */
+	if (!e->fresh)
 	{
 		if (*scratch == NULL && (*scratch = MemoryContextAllocExtended(CurrentMemoryContext, c->chunk_bytes, MCXT_ALLOC_NO_OOM)) == NULL)
 		{
@@ -534,10 +533,8 @@ chunk_fd(SiftTierCache *c, Chunk *e, char **scratch)
 			pread(fd, &t, sizeof(t), e->bytes) != sizeof(t) || t.magic != CHUNK_MAGIC ||
 			t.crc32c != sift_tier_crc32c_extend(0, *scratch, e->bytes))
 			goto fail_close;
-		e->verified = true;
-		e->dev = st.st_dev;
-		e->ino = st.st_ino;
 	}
+	e->fresh = false;
 	e->mtime = sift_stat_mtime(&st);
 	*oldest = (ChunkFd) {e, fd, ++c->fd_clock};
 	return oldest;
@@ -589,14 +586,14 @@ serve_hit(SiftTierCache *c, Chunk *e, uint32 from, uint32 n, char *dst, char **s
 
 /* The chunk written to tmp and renamed to path; false with errno set when the file system refused */
 static bool
-write_chunk_file(const char *tmp, const char *path, const char *payload, uint32 bytes, const ChunkTrailer *t, struct stat *st)
+write_chunk_file(const char *tmp, const char *path, const char *payload, uint32 bytes, const ChunkTrailer *t)
 {
 	int			fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600), saved;
 	bool		ok;
 
 	if (fd < 0)
 		return false;
-	ok = sift_tier_write_all(fd, payload, bytes) && sift_tier_write_all(fd, (const char *) t, sizeof(*t)) && fstat(fd, st) == 0;
+	ok = sift_tier_write_all(fd, payload, bytes) && sift_tier_write_all(fd, (const char *) t, sizeof(*t));
 	saved = errno;
 	close(fd);
 	if (ok && rename(tmp, path) != 0)
@@ -615,7 +612,6 @@ store_chunk(SiftTierCache *c, uint64 hi, uint64 lo, uint32 idx, const char *payl
 {
 	Chunk		probe = {.hash_hi = hi, .hash_lo = lo, .idx = idx, .bytes = bytes};
 	char		dir[sizeof(c->dir) + 4], path[600], tmp[700];
-	struct stat st;
 	Chunk	   *e;
 	ChunkTrailer t = {sift_tier_crc32c_extend(0, payload, bytes), CHUNK_MAGIC};
 	static uint32 serial;
@@ -629,11 +625,11 @@ store_chunk(SiftTierCache *c, uint64 hi, uint64 lo, uint32 idx, const char *payl
 	}
 	chunk_path(c, &probe, path, sizeof(path));
 	snprintf(tmp, sizeof(tmp), "%s.tmp.%d.%u", path, (int) getpid(), serial++);
-	ok = write_chunk_file(tmp, path, payload, bytes, &t, &st);
+	ok = write_chunk_file(tmp, path, payload, bytes, &t);
 	if (!ok && (errno == ENOSPC || errno == EDQUOT))
 	{
 		evict_down_to(c, c->st.resident_bytes / 2);
-		ok = write_chunk_file(tmp, path, payload, bytes, &t, &st);
+		ok = write_chunk_file(tmp, path, payload, bytes, &t);
 	}
 	if (!ok)
 	{
@@ -641,9 +637,7 @@ store_chunk(SiftTierCache *c, uint64 hi, uint64 lo, uint32 idx, const char *payl
 		return;
 	}
 	e = add(c, hi, lo, idx, bytes);
-	e->verified = true;
-	e->dev = st.st_dev;
-	e->ino = st.st_ino;
+	e->fresh = true;
 #ifndef SIFT_S49_STANDALONE
 	if (c->use_shm)
 	{

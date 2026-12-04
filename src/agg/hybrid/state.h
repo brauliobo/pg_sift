@@ -160,8 +160,8 @@ extern void sift_hybrid_explain_strategy(const HybridState *st, List *ancestors,
 /* The structured quals of the scan leave a store scan to do: an A scan with none has nothing to start from */
 extern bool sift_hybrid_has_store_quals(const HybridState *st);
 
-/* B: clears the bits of the live rows of tid[0..n) the heap does not show, a page of all-visible rows at a time (a SiftHybridBatchCheck) */
-extern void sift_hybrid_visible_batch(void *arg, const uint64 *tid, uint64 *live, int n);
+/* B: clears the bits of the live rows of b the heap does not show, a page of all-visible rows at a time while the store trusts the map for b (a SiftHybridBatchCheck) */
+extern void sift_hybrid_visible_batch(void *arg, const SiftHybridBatch *b, uint64 *live);
 
 /* The rows the store hands over are exactly those that pass every qual of the scan: no qual is left to the heap */
 extern bool sift_hybrid_rows_exact(const HybridState *st);
@@ -197,7 +197,6 @@ extern bool sift_hybrid_next_hit(void *arg, SiftKey *key, float4 *score);
 /* The text plan of a scan that reads no score and wants no order: the matches in heap order, unless the plan needs the text of a hit (a phrase) */
 extern void sift_hybrid_unscored_plan(HybridState *st);
 extern bool sift_hybrid_heap_check(void *arg, SiftKey key, bool quals);
-extern bool sift_hybrid_visible_only(void *arg, SiftKey key, bool quals);
 extern ItemPointerData sift_hybrid_tid_of(SiftKey key);
 
 #endif							/* SIFT_HYBRID_STATE_H */

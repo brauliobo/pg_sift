@@ -77,7 +77,7 @@ fold_sink(void *arg, const SiftHybridBatch *b)
 		maybe[w] = st->recheck_all ? b->live[w] : (b->maybe != NULL ? b->maybe[w] : 0);
 		live[w] = b->live[w] & ~maybe[w];
 	}
-	st->h.ops->hybrid->fold_batch_scored(st->fold, b->tid, live, maybe, b->cols, b->score, b->n);
+	st->h.ops->hybrid->fold_batch_scored(st->fold, b->tid, live, maybe, b->cols, b->score, b->n, b->vm_trusted, b->vm_arg);
 	pfree(live);
 	pfree(maybe);
 }
@@ -265,7 +265,7 @@ point_flush(HybridAggState *st, const uint64 *keys, const float4 *scores, int n)
 	memset(live, 0, sizeof(live));
 	for (int r = 0; r < n; r++)
 		live[r / 64] |= UINT64CONST(1) << (r % 64);
-	st->h.ops->hybrid->fold_batch_scored(st->fold, keys, live, NULL, st->point_views, scores, n);
+	st->h.ops->hybrid->fold_batch_scored(st->fold, keys, live, NULL, st->point_views, scores, n, NULL, NULL);
 	MemoryContextReset(st->batch_cx);
 }
 

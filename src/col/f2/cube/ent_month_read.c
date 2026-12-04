@@ -151,6 +151,16 @@ em_find_entity(const SiftScopeMeta *m, const SiftScopeEntityMonthHeader *hdr, in
 	return lo;
 }
 
+/* The cubes of one entity and month that the section or the sections keep, summed: one shape is the section's, another is damage */
+static void
+em_merge_cube(SiftScopeCubeAcc *acc, SiftScopeCubeAcc *c)
+{
+	if (!sift_scope_shape_equal(&acc->shape, &c->shape))
+		SIFT_DAMAGE_INDEX(NULL, errmsg("corrupt scope object: the cubes of an entity and month differ in shape"));
+	sift_scube_merge(acc, c, NULL);
+	sift_scube_free(c);
+}
+
 bool
 sift_scope_entity_month_cube(const SiftScopeMeta *m, int64 entity_id, int32 month_lo, int32 month_hi,
 							 bool include_live, bool include_excl, SiftScopeShape shape, SiftScopeCubeAcc *out)
@@ -188,10 +198,7 @@ sift_scope_entity_month_cube(const SiftScopeMeta *m, int64 entity_id, int32 mont
 				any = true;
 			}
 			else
-			{
-				sift_scube_merge(out, &c, NULL);
-				sift_scube_free(&c);
-			}
+				em_merge_cube(out, &c);
 		}
 		if (owned != NULL)
 			pfree(owned);
@@ -401,10 +408,7 @@ em_merge_sections_impl(const SiftScopeSection *secs, uint32 nsecs,
 						have = true;
 					}
 					else
-					{
-						sift_scube_merge(&acc, &cb, NULL);
-						sift_scube_free(&cb);
-					}
+						em_merge_cube(&acc, &cb);
 				}
 				if (ob != NULL)
 					pfree(ob);

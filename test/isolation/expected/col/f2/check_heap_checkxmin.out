@@ -1,0 +1,24 @@
+Parsed test spec with 2 sessions
+
+starting permutation: rsnap hot build flag rcheck rend
+step rsnap: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) AS rows FROM iso_cx;
+rows
+----
+ 200
+(1 row)
+
+step hot: UPDATE iso_cx SET v = v + 1000 WHERE id <= 20;
+step build: CREATE INDEX iso_cx_col ON iso_cx USING sift_col (id, v);
+step flag: SELECT indcheckxmin FROM pg_index WHERE indexrelid = 'iso_cx_col'::regclass;
+indcheckxmin
+------------
+t           
+(1 row)
+
+step rcheck: SELECT count(*) AS problems FROM sift.check('iso_cx_col', true);
+problems
+--------
+       0
+(1 row)
+
+step rend: COMMIT;

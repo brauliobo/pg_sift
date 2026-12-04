@@ -243,7 +243,7 @@ setup_pipe(AggScan *s, const int *first, SiftAggStarRun *star)
 	for (int i = 0; i < x->nrcol; i++)
 		s->pipe->rslot[i] = sift_f2_agg_slot_of(s, first, &x->rcol[i], false);
 	for (int i = 0; i < spec->nkeys; i++)
-		s->pipe->key_slot[i] = sift_f2_agg_slot_of(s, first, &spec->key[i], spec->rows);
+		s->pipe->key_slot[i] = sift_f2_agg_slot_of(s, first, &spec->key[i], sift_agg_key_takes_nan(spec, i));
 	for (int b = 0; b < s->nbins; b++)
 		s->pipe->key_slot[s->bins[b].key] = nbin + b;
 	for (int v = 0; v < sift_agg_spec_nvec(spec); v++)
@@ -362,7 +362,7 @@ setup_spec(AggScan *s, const int *first)
 	for (int i = 0; i < spec->nkeys; i++)
 		if (reads_fact(&spec->key[i]) && !sourceless(s, &spec->key[i]))
 			s->keyvec[i] = &col_for(s, first, spec->key[i], x == NULL && (!spec->rows || sift_agg_rows_code_key(spec, i)),
-								   spec->rows || spec->key[i].typid == NUMERICOID, 0)->vec;
+								   sift_agg_key_takes_nan(spec, i), 0)->vec;
 	for (int v = 0; v < nvec; v++)
 		if (sift_agg_vec_col(spec, v) != NULL && reads_fact(sift_agg_vec_col(spec, v)) && !sourceless(s, sift_agg_vec_col(spec, v)))
 			s->argvec[v] = &col_for(s, first, *sift_agg_vec_col(spec, v), false, sift_agg_vec_takes_nan(spec, v), sift_agg_vec_fclause(spec, v))->vec;
@@ -628,9 +628,14 @@ sift_f2_agg_sink(void *arg, const SiftF2Batch *b)
 {
 	AggScan	   *s = arg;
 	const bool	visible = sift_f2_agg_batch_visible(s, b);
+	const uint64 noted = s->stat != NULL && visible ? sift_agg_colstat_note(s->stat, b) : UINT64_MAX;
 
-	if (s->stat != NULL && visible)
-		sift_agg_colstat_note(s->stat, b);
+	if (noted != UINT64_MAX)
+	{
+		s->stats->batches += (b->n + SIFT_VEC_LEN - 1) / SIFT_VEC_LEN;
+		s->stats->rows += noted;
+		return;
+	}
 	for (int off = 0; off < b->n; off += SIFT_VEC_LEN)
 	{
 		const int	n = Min(SIFT_VEC_LEN, b->n - off);
@@ -926,6 +931,9 @@ sift_agg_scan_morsel(SiftAggScan *s, SiftAggGroup *into, const SiftParPartHdr *h
 		sift_f2_agg_flush_grans(s);
 		return;
 	}
+	if (!s->plan_fenced)
+		sift_agg_vis_fence(&s->vis, s->host, s->rows_snap, ref->manifest_ver);
+	s->plan_fenced = true;
 	s->all_visible = (ref->hdr.flags & SIFT_PAR_PART_ALL_VISIBLE) != 0;
 	sift_f2_scan_morsel(s->scan, ref, first, n);
 	sift_f2_agg_flush_grans(s);

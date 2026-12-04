@@ -40,8 +40,6 @@
 #include "table/f2/tbl.h"
 
 SIFT_BACKEND_LOCAL SiftRowLockTable *rows = NULL;
-/* The rows were marked held by a prepared transaction (XACT_EVENT_PRE_PREPARE): a prepare that fails after that aborts, and its marks go with its holders */
-SIFT_BACKEND_LOCAL bool pre_prepared = false;
 
 /* The table mapped, and the area of its chunks where it exists: no stripe lock waits for a mapping */
 static bool
@@ -135,7 +133,8 @@ typedef struct Outside
 	FullTransactionId horizon;
 	SiftXidAsk *ask;			/* whether the holders of the entries of prepared transactions run: NULL asks nothing, and they do */
 	SiftMxMembers seen;			/* the members of the overflow of an entry of a prepared transaction that a full stripe would reclaim */
-	MultiXactId wants_mx;		/* the overflow to read into seen */
+	MultiXactId wants_mx;		/* the overflow to read into seen: the oldest after swept, so that a stripe of several reads each once, in order */
+	MultiXactId swept;
 	bool		wants_horizon,
 				wants_chunk,
 				wants_answers,
@@ -149,10 +148,11 @@ static inline bool needs_outside(const Outside *o) { return o->wants_horizon || 
 static void
 provide(Outside *o)
 {
+	CHECK_FOR_INTERRUPTS();
 	if (MultiXactIdIsValid(o->wants_mx))
 	{
 		sift_mx_free(&o->seen);
-		sift_mx_read(&o->seen, o->wants_mx);
+		sift_mx_read(&o->seen, o->swept = o->wants_mx);
 		o->wants_mx = InvalidMultiXactId;
 	}
 	else if (o->wants_answers)
@@ -169,7 +169,8 @@ reclaimable(SiftRowLockEntry *e, void *arg)
 {
 	Outside    *o = arg;
 
-	if ((e->flags & SIFT_ROWLOCK_PREPARE_HELD) != 0 && MultiXactIdIsValid(e->overflow_mxid) && !sift_mx_has(&o->seen, e->overflow_mxid))
+	if ((e->flags & SIFT_ROWLOCK_PREPARE_HELD) != 0 && MultiXactIdIsValid(e->overflow_mxid) && (!MultiXactIdIsValid(o->swept) || MultiXactIdPrecedes(o->swept, e->overflow_mxid)) &&
+		(!MultiXactIdIsValid(o->wants_mx) || MultiXactIdPrecedes(e->overflow_mxid, o->wants_mx)))
 		o->wants_mx = e->overflow_mxid;
 	reap_prepared(e, &o->seen, o->ask);
 	return ((e->flags & SIFT_ROWLOCK_COMMITTED_UPD) != 0 && sift_rowlock_unheld(e) && FullTransactionIdPrecedes(e->updater_fxid, o->horizon)) || idle(e);
@@ -314,8 +315,6 @@ settle_locked(const SiftTouched *t, int si, bool commit, bool keep_staged, Multi
 				i++;
 		if (updater_of(e) == t->xid)
 			resolve_updater(e, commit);
-		if (pre_prepared && sift_rowlock_unheld(e) && !TransactionIdIsValid(updater_of(e)))
-			e->flags &= ~SIFT_ROWLOCK_PREPARE_HELD;
 		if ((e->flags & SIFT_ROWLOCK_COMMITTED_UPD) != 0 && sift_rowlock_unheld(e))
 			sift_rowlock_keep(rows, si, e->updater_fxid);
 		if (idle(e) && e->nholders < nholders && in_table(si, e))
@@ -566,14 +565,14 @@ sift_tbl_rowlock_xact_callback(XactEvent event, void *arg pg_attribute_unused())
 		if (sift_rowlock_spill_has_runs())
 			(void) sift_rowlock_spill_merge_batches(NULL, SIFT_ESC_PART_ALL, InvalidSubTransactionId, false, spill_prepare_cb, NULL);
 		sift_esc_prepared();
-		pre_prepared = true;
 		return;
 	}
 	if (event != XACT_EVENT_PREPARE && !commit && event != XACT_EVENT_ABORT && event != XACT_EVENT_PARALLEL_ABORT)
 		return;
-	if (event != XACT_EVENT_PREPARE)
+	if (event == XACT_EVENT_PREPARE)
+		sift_lock_2pc_mark_prepared();
+	else
 		settle_all(commit);
-	pre_prepared = false;
 	sift_rowlock_chunks_release();
 	if (rows != NULL && (event == XACT_EVENT_COMMIT || event == XACT_EVENT_ABORT))
 		reclaim_kept();

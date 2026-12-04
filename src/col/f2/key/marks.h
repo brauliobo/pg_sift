@@ -63,6 +63,12 @@ extern const char *sift_key_marks_open(const void *blob, uint64 len, const SiftK
 /* The marks of a keyed part ascend: the first keys, the last keys, and each granule's first not above its last, its last not above the next one's first; NULL when they do, else what breaks */
 extern const char *sift_key_marks_check(const SiftKeyMarks *km);
 
+/* sift_key_marks_open and sift_key_marks_check of a section: NULL when it is sound, else what is wrong with it */
+extern const char *sift_key_marks_verify(const void *blob, uint64 len, const SiftKeySpec *spec, uint32 ngranules);
+
+/* The section a writer made (palloc'd) when it is sound, else NULL, the section freed: a part keeps no marks it could not read back */
+extern void *sift_key_marks_sound(void *blob, uint64 len, const SiftKeySpec *spec, uint32 ngranules);
+
 /* The writer: add the first and the last row of each granule, in the order of the granules (vals: spec->ncols values each); finish returns the section (palloc'd) and frees the builder */
 typedef struct SiftKeyMarksBuilder SiftKeyMarksBuilder;
 

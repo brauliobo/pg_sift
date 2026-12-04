@@ -454,6 +454,26 @@ em_mark_affected_granules(const SiftRefreshJob *job, const SiftScopeGranSource *
 	return true;
 }
 
+/* A granule of one member folded whole: without the rows its cube must tell the months of all of them, else false */
+static bool
+em_fold_whole(SiftEntityMonthAcc *acc, const SiftScopeGranSource *src, uint32 g, const SiftScopeGranHead *h, bool has_time, uint8 is_excl)
+{
+	SiftScopeGranCube gc = {0};
+
+	if (src->rows != NULL)
+	{
+		(void) sift_em_fold_granule(acc, src, g, h, NULL, has_time, is_excl);
+		return true;
+	}
+	if (has_time && h->time.nnull > 0 && h->time.nnull < h->nrows)
+		return false;
+	src->cube(src->arg, g, &gc);
+	if (has_time && h->time.nnull == 0 && (gc.months == NULL || gc.months->n == 0))
+		return false;
+	(void) sift_em_fold_granule(acc, src, g, h, &gc, has_time, is_excl);
+	return true;
+}
+
 static bool
 rebuild_affected_em(const SiftRefreshJob *job, const SiftScopeGranSource *src,
 					const int64 *affected, uint32 naffected, const uint64 *scan_bits,
@@ -493,12 +513,16 @@ rebuild_affected_em(const SiftRefreshJob *job, const SiftScopeGranSource *src,
 
 				if (single_mem && !i64_in_sorted(affected, naffected, h.member.min))
 					handled = true;
-				else if (single_mem && src->cube != NULL && (src->rows != NULL || !has_time || h.time.nnull == 0) && (all_live || (dual && all_excl)))
+				else if (single_mem && src->cube != NULL && (all_live || (dual && all_excl)))
+					handled = em_fold_whole(acc, src, g, &h, has_time, all_excl ? 1 : 0);
+				if (!handled && (!all_excl || dual) && src->rows == NULL)
 				{
-					(void) sift_em_fold_granule(acc, src, g, &h, NULL, has_time, all_excl ? 1 : 0);
-					handled = true;
+					MemoryContextSwitchTo(prev_cx);
+					sift_em_drop(acc);
+					MemoryContextDelete(em_cx);
+					return false;
 				}
-				if (!handled && (!all_excl || dual) && src->rows != NULL)
+				if (!handled && (!all_excl || dual))
 				{
 					SiftScopeRows rows = {.want_filter = filt};
 					const SiftScopeDictMap *map = NULL;

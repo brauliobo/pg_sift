@@ -141,10 +141,12 @@ typedef struct ScopePlan
 	List	   *fact_tlist;
 	int			cap_aggs;
 	int			cap_cols;
+	Bitmapset  *f8_aggs;		/* the aggregates (by position) whose measure leaf holds floats: partitions that differ do not merge their cubes */
 	bool		semi;			/* the pairs are the right side of a semi join: IN or EXISTS over them */
 	bool		outer;			/* the pairs are joined by an outer or an anti join */
 	const char *why;			/* why the pairs side the statement names is not the scope: the first reason a check found (sift.explain_why, arm scope) */
-	bool		once;			/* the statement wrote IN or EXISTS over the pairs (a semi join, or the inner join PostgreSQL made of it): a fact counts once */
+	bool		written_once;	/* the statement wrote IN or EXISTS over the pairs (a semi join, or the inner join PostgreSQL made of it) */
+	bool		once;			/* a fact counts once: written_once, or the scope ord matched pairs of distinct members */
 	Expr	   *dim_group_expr;
 	int			ndim_rels;
 	RelOptInfo *dim_rels[SCOPE_DIM_JOINS_MAX];
@@ -211,10 +213,11 @@ extern void sift_agg_scope_dim_unpack(const List *packed, ScopeSpec *s);
 /* The paths of the scope aggregate over the relations of the format whose scopes are scope, for SiftScopeOps.upper_paths, .topk_paths and .route_key */
 extern List *sift_agg_scope_exprs(const ScopePlan *p);
 extern double sift_agg_scope_summary_groups(const ScopePlan *p);
-extern void sift_agg_scope_summary_price(const ScopePlan *p, double rows, Path *path);
+extern void sift_agg_scope_read_price(const ScopePlan *p, Path *path);
+extern void sift_agg_scope_out_price(const ScopePlan *p, double rows, Path *path);
 extern bool sift_agg_scope_alike(const ScopePlan *a, const ScopePlan *b);
 extern bool sift_agg_scope_compile_scan_fact(ScopePlan *p, GroupPathExtraData *extra, RelOptInfo *out);
-extern void sift_agg_scope_scan_price(ScopePlan *p, double kept, RelOptInfo *input_rel, double groups, Path *path, const Path *fallback, List **prices);
+extern void sift_agg_scope_scan_price(ScopePlan *p, double kept, RelOptInfo *input_rel, double groups, bool first, Path *path, const Path *fallback, List **prices);
 
 extern void sift_agg_scope_upper_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
 extern void sift_agg_scope_topk_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel);

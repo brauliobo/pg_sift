@@ -391,15 +391,37 @@ sift_shm_meta_write(SiftShmIndexSlot *s, const SiftShmIndexMeta *meta)
 	pg_atomic_write_u64(&s->seq, seq + 2);
 }
 
+/* The snapshot of a slot retired by the last backend to leave the area; a slot without one is passed over without its lock */
+static void
+drop_snapshot(Table *t, SiftShmIndexSlot *s)
+{
+	SiftShmIndexMeta meta;
+	dsa_pointer dp;
+
+	if (pg_atomic_read_u64(&s->current_snap_dp) == InvalidDsaPointer)
+		return;
+	LWLockAcquire(&s->build_lock, LW_EXCLUSIVE);
+	dp = sift_shm_slot_set_snap(s, InvalidDsaPointer);
+	meta = s->meta;
+	meta.state_flags &= ~SIFT_SHM_SLOT_HAS_SNAP;
+	if (dp != InvalidDsaPointer)
+		sift_shm_meta_write(s, &meta);
+	LWLockRelease(&s->build_lock);
+	if (dp != InvalidDsaPointer)
+		sift_shm_snap_retire(t, area, dp);
+}
+
 /*
  * The last backend of the area frees what it holds: the snapshots go with the area, and the meta they were the snapshots of stays.
  * Drain both cache-lifetime pins and any ResourceOwner pins from an open transaction directly before detaching DSA, without calling
  * AbortOutOfAnyTransaction() (which would clobber ExecutorState ahead of other before_shmem_exit callbacks such as parallel scan guards).
+ * One that is not the last takes area_lock alone and detaches with no lock held: the exits of parallel workers and pooled sessions do not queue the publishers of every index behind them
  */
 static void
 area_leave(int code, Datum arg)
 {
 	Table	   *t = table;
+	bool		last;
 
 	if (installing != NULL)
 		(void) list_give_up(installing, installing_bytes);
@@ -417,51 +439,33 @@ area_leave(int code, Datum arg)
 	}
 	if (area == NULL)
 		return;
-	/* Fast path: when other backends remain attached (or area is pinned), leave without taking any claim shard lock */
 	LWLockAcquire(&t->area_lock, LW_EXCLUSIVE);
-	if (t->area_users > 1 || t->area_pinned)
-	{
+	last = t->area_users == 1 && !t->area_pinned;
+	if (!last)
 		t->area_users--;
-		dsa_detach(area);
-		area = NULL;
-		MemoryContextDelete(area_cx);
-		area_cx = NULL;
-		LWLockRelease(&t->area_lock);
-		return;
-	}
 	LWLockRelease(&t->area_lock);
-
-	for (int sh = 0; sh < SIFT_SHM_CLAIM_SHARDS; sh++)
-		LWLockAcquire(&t->claim[sh].lock, LW_EXCLUSIVE);
-	LWLockAcquire(&t->area_lock, LW_EXCLUSIVE);
-	if (--t->area_users == 0 && !t->area_pinned)
+	if (last)
 	{
-		for (int i = 0; i < SIFT_SHM_MANIFEST_SLOTS; i++)
+		for (int sh = 0; sh < SIFT_SHM_CLAIM_SHARDS; sh++)
+			LWLockAcquire(&t->claim[sh].lock, LW_EXCLUSIVE);
+		LWLockAcquire(&t->area_lock, LW_EXCLUSIVE);
+		if (--t->area_users == 0 && !t->area_pinned)
 		{
-			SiftShmIndexSlot *s = &t->slot[i];
-			SiftShmIndexMeta meta;
-			dsa_pointer dp;
-
-			LWLockAcquire(&s->build_lock, LW_EXCLUSIVE);
-			dp = sift_shm_slot_set_snap(s, InvalidDsaPointer);
-			meta = s->meta;
-			meta.state_flags &= ~SIFT_SHM_SLOT_HAS_SNAP;
-			if (dp != InvalidDsaPointer)
-				sift_shm_meta_write(s, &meta);
-			LWLockRelease(&s->build_lock);
-			if (dp != InvalidDsaPointer)
-				sift_shm_snap_retire(t, area, dp);
+			for (int i = 0; i < SIFT_SHM_MANIFEST_SLOTS; i++)
+				drop_snapshot(t, &t->slot[i]);
+			sift_shm_reclaim_now(t, area, true);
+			t->area_handle = DSA_HANDLE_INVALID;
 		}
-		sift_shm_reclaim_now(t, area, true);
-		t->area_handle = DSA_HANDLE_INVALID;
 	}
 	dsa_detach(area);
+	if (last)
+	{
+		LWLockRelease(&t->area_lock);
+		for (int sh = SIFT_SHM_CLAIM_SHARDS - 1; sh >= 0; sh--)
+			LWLockRelease(&t->claim[sh].lock);
+	}
 	area = NULL;
-	MemoryContextDelete(area_cx);
-	area_cx = NULL;
-	LWLockRelease(&t->area_lock);
-	for (int sh = SIFT_SHM_CLAIM_SHARDS - 1; sh >= 0; sh--)
-		LWLockRelease(&t->claim[sh].lock);
+	sift_shm_drop_context(&area_cx);
 }
 
 /* One free for the snapshot; the lists that queries installed are each an allocation, given back before it. No lock of the registry is held by the callers that matter (reclaim_now) */

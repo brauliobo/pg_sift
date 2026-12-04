@@ -282,7 +282,8 @@ snapshot_before(const SiftTblRewrite *r, CommandId curcid)
 	snap->xmin = r->oldest;
 	snap->xmax = ReadNextTransactionId();
 	snap->xip = (TransactionId *) (snap + 1);
-	memcpy(snap->xip, r->hide, sizeof(TransactionId) * r->nhide);
+	if (r->nhide > 0)
+		memcpy(snap->xip, r->hide, sizeof(TransactionId) * r->nhide);
 	snap->xcnt = (uint32) r->nhide;
 	snap->curcid = curcid;
 	snap->copied = true;

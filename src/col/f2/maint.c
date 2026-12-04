@@ -6,7 +6,6 @@
 
 #include "access/relation.h"
 #include "access/xact.h"
-#include "catalog/index.h"
 #include "catalog/pg_am_d.h"
 #include "funcapi.h"
 #include "pgstat.h"
@@ -49,14 +48,14 @@
 #include "core/sql/sql.h"
 #include "core/worker.h"
 
-/* The table before the index, as the statements do: a DROP TABLE takes them in that order */
+/* The table before the index, as the statements do: a DROP TABLE takes them in that order. table_lock: the mode of the table */
 static Relation
-open_f2(Oid relid)
+open_f2_under(Oid relid, LOCKMODE table_lock)
 {
 	Relation	index;
 
 	sift_inspect_expect(relid, "sift_col", NULL);
-	index = sift_try_open_index(relid, AccessShareLock);
+	index = sift_try_open_index_under(relid, table_lock, AccessShareLock);
 	if (index == NULL)
 		sift_rel_missing(relid);
 	sift_check_inspect(index);
@@ -64,15 +63,10 @@ open_f2(Oid relid)
 	return index;
 }
 
-/* sift.col_maintain(): the table in the mode of a VACUUM before the index is opened, so that its lock is never raised while the index is held (a DDL queued between would deadlock) */
 static Relation
-open_f2_maintain(Oid relid)
+open_f2(Oid relid)
 {
-	Oid			heap = IndexGetRelation(relid, true);
-
-	if (OidIsValid(heap))
-		LockRelationOid(heap, ShareUpdateExclusiveLock);
-	return open_f2(relid);
+	return open_f2_under(relid, AccessShareLock);
 }
 
 /* The relation of a worker inspector, a sift_col index or a sift_table of format major 2, locked for reading: NULL while another session holds it in a lock the probe would wait for, or when it is gone */
@@ -502,6 +496,7 @@ f2_verify(FunctionCallInfo fcinfo)
 	sift_tier_check_remote(index);
 	sift_f2_check_blocks(index);
 	ereport(NOTICE, (errmsg("sift_col index \"%s\": %s", RelationGetRelationName(index), sift_f2_check_keys(index))));
+	sift_f2_journal_check(index);
 	if (PG_GETARG_BOOL(1))
 		sift_f2_check_heap(index);
 	sift_errctx_pop(&ctx);
@@ -569,7 +564,7 @@ sift_f2_check(SiftCheck *ck, Oid indexoid, bool heapallindexed)
 	index_close(index, AccessShareLock);
 }
 
-/* The steps a VACUUM takes on the index (the slab, the compaction, the summaries, the end of the file), without the heap's; the caller holds the table as a VACUUM does (open_f2_maintain) */
+/* The steps a VACUUM takes on the index (the slab, the compaction, the summaries, the end of the file), without the heap's; the caller holds the table as a VACUUM does (open_f2_under) */
 void
 sift_f2_maintain(Relation index)
 {
@@ -589,7 +584,7 @@ f2_maintain(FunctionCallInfo fcinfo)
 
 	PreventCommandIfReadOnly("sift.col_maintain()");
 	PreventCommandDuringRecovery("sift.col_maintain()");
-	index = open_f2_maintain(PG_GETARG_OID(0));
+	index = open_f2_under(PG_GETARG_OID(0), ShareUpdateExclusiveLock);
 	sift_check_maintain(index);
 	sift_f2_maintain(index);
 	index_close(index, AccessShareLock);

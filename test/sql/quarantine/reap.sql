@@ -1,5 +1,5 @@
 -- The registry of damaged indexes forgets a file no index has any more: once REINDEX gives the index another file, or DROP INDEX takes it, sift._quarantine() lists it no more,
--- and the count of the entries in force drops with it.
+-- and the count of the entries in force drops with it. A DROP or REINDEX that rolls back forgets nothing, even when the dropping transaction reads the registry.
 CREATE EXTENSION pg_sift_test CASCADE;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
@@ -16,6 +16,13 @@ $$;
 
 SELECT damage() AS detected;
 SELECT count(*) AS listed FROM sift._quarantine() WHERE index = 'qr_idx'::regclass;
+SELECT in_force, count_right FROM sift._test_quarantine_active();
+SELECT 'qr_idx'::regclass::oid AS qr_oid \gset
+BEGIN;
+DROP INDEX qr_idx;
+SELECT count(*) AS listed_in_dropping_xact FROM sift._quarantine() WHERE index = :qr_oid;
+ROLLBACK;
+SELECT count(*) AS listed_after_rollback FROM sift._quarantine() WHERE index = 'qr_idx'::regclass;
 SELECT in_force, count_right FROM sift._test_quarantine_active();
 REINDEX INDEX qr_idx;
 SELECT count(*) AS listed_after_reindex FROM sift._quarantine() WHERE index = 'qr_idx'::regclass;

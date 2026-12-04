@@ -268,22 +268,26 @@ BEGIN
 		END LOOP;
 	END IF;
 
-	-- the rows of the per-table definitions that name a table that is gone: pg_dump does not write them, so a dump and a restore lose them, and a restore without the table reads their key as 0
-	FOR r IN SELECT c.tbl, c.col FROM (VALUES ('sift.table_paths', 'relid'), ('sift.ttl_policies', 'relid'), ('sift.projection_defs', 'rel')) c(tbl, col)
+	-- the rows of the per-table definitions that name a table that is gone: pg_dump does not write them, so a dump and a restore lose them, and a restore without the table reads their key as 0.
+	-- A projection with rel 0 waits for the CREATE INDEX of a restore (18-projections.sql, as 37-upgrade-cleanup.sql keeps it): it names no table yet
+	FOR r IN SELECT c.tbl, c.col, c.kept FROM (VALUES ('sift.table_paths', 'relid', 'false'), ('sift.ttl_policies', 'relid', 'false'),
+														  ('sift.projection_defs', 'rel', 't.rel::pg_catalog.oid = 0')) c(tbl, col, kept)
 			 WHERE to_regclass(c.tbl) IS NOT NULL AND has_table_privilege(to_regclass(c.tbl), 'SELECT') ORDER BY 1
 	LOOP
-		EXECUTE format('SELECT count(*) FROM %s t WHERE NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = t.%I::pg_catalog.oid)', r.tbl, r.col) INTO orphans;
+		EXECUTE format('SELECT count(*) FROM %s t WHERE NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = t.%I::pg_catalog.oid) AND NOT (%s)', r.tbl, r.col, r.kept) INTO orphans;
 		CONTINUE WHEN orphans = 0;
 		ord := 3; phase := 'post_cleanup'; object := r.tbl; kind := 'option'; detected := format('%s rows of a table that is gone', orphans); status := 'warn'; size_bytes := NULL;
 		advice := 'a table that was dropped left rows behind (or a restore met them without the table); a dump does not write them. Delete them';
-		action_sql := format('DELETE FROM %s t WHERE NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = t.%I::pg_catalog.oid);', r.tbl, r.col);
+		action_sql := format('DELETE FROM %s t WHERE NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = t.%I::pg_catalog.oid) AND NOT (%s);', r.tbl, r.col, r.kept);
 		RETURN NEXT;
 	END LOOP;
 
 	-- 4. index and table: the format of what is written
 	FOR r IN SELECT c.oid AS relid, c.oid::regclass::text AS rel, a.amname::text AS am, pg_relation_size(c.oid) AS bytes, coalesce(i.indisvalid AND i.indisready, true) AS is_valid
 			 FROM pg_class c JOIN pg_am a ON a.oid = c.relam LEFT JOIN pg_index i ON i.indexrelid = c.oid
-			 WHERE a.amname IN ('sift', 'sift_col', 'sift_table') AND c.relkind IN ('i', 'r', 'm') ORDER BY 4, 2
+			 WHERE a.amname IN ('sift', 'sift_col', 'sift_table') AND c.relkind IN ('i', 'r', 'm')
+			   AND (c.relpersistence <> 't' OR c.relnamespace = pg_my_temp_schema()) AND (c.relpersistence <> 'u' OR NOT pg_is_in_recovery())
+			 ORDER BY 4, 2
 	LOOP
 		ord := 4; phase := NULL; object := r.rel; kind := CASE r.am WHEN 'sift_table' THEN 'table' ELSE 'index' END; action_sql := NULL; size_bytes := r.bytes; advice := NULL;
 		IF NOT r.is_valid THEN
@@ -295,7 +299,13 @@ BEGIN
 		ELSE
 			BEGIN
 				SELECT f.major, f.minor INTO maj, mnr FROM sift.index_format(r.relid) f;
-			EXCEPTION WHEN OTHERS THEN
+			EXCEPTION WHEN undefined_table THEN
+				CONTINUE;
+			WHEN insufficient_privilege THEN
+				detected := 'not readable by this role'; status := 'warn'; advice := 'run sift.upgrade_check() as a superuser or the owner to read its format';
+				RETURN NEXT;
+				CONTINUE;
+			WHEN OTHERS THEN
 				GET STACKED DIAGNOSTICS advice = PG_EXCEPTION_HINT;
 				detected := 'unreadable'; status := 'blocker'; advice := SQLERRM || coalesce('. ' || advice, '');
 				RETURN NEXT;
@@ -349,17 +359,21 @@ BEGIN
 		advice := format('6.0 recreates %s with one more column (action), which a dependent object stops: drop %s before ALTER EXTENSION pg_sift UPDATE and create it again after', r.used, r.dep);
 		RETURN NEXT;
 	END LOOP;
-	-- the update makes sift.table_paths_maintained again, for the key of the declared paths that it changes: a view over it stops the update, as one over the two functions above
-	FOR r IN SELECT DISTINCT w.ev_class::regclass::text AS dep
-			 FROM pg_depend d JOIN pg_rewrite w ON w.oid = d.objid
-			 WHERE d.classid = 'pg_rewrite'::regclass AND d.refclassid = 'pg_class'::regclass AND d.refobjid = to_regclass('sift.table_paths_maintained') AND d.deptype = 'n'
-			   AND w.ev_class <> d.refobjid
-			   AND (SELECT a.atttypid FROM pg_attribute a WHERE a.attrelid = 'sift.table_paths'::regclass AND a.attname = 'relid') = 'pg_catalog.regclass'::regtype
+	-- the update makes sift.table_paths_maintained again and changes the type of sift.table_paths.relid, for the key of the declared paths: a view, a rule or a BEGIN ATOMIC function over
+	-- either stops the update, as one over the two functions above (the rule of sift.table_paths_maintained itself is the extension's)
+	FOR r IN SELECT DISTINCT CASE d.classid WHEN 'pg_rewrite'::regclass THEN w.ev_class::regclass::text
+											  WHEN 'pg_proc'::regclass THEN d.objid::regprocedure::text
+											  ELSE pg_describe_object(d.classid, d.objid, d.objsubid) END AS dep, d.refobjid::regclass::text AS used
+			 FROM pg_depend d LEFT JOIN pg_rewrite w ON d.classid = 'pg_rewrite'::regclass AND w.oid = d.objid
+			 WHERE d.refclassid = 'pg_class'::regclass AND d.deptype = 'n'
+			   AND d.refobjid IN (to_regclass('sift.table_paths_maintained'), to_regclass('sift.table_paths'))
+			   AND w.ev_class IS DISTINCT FROM to_regclass('sift.table_paths_maintained')
+			   AND (SELECT a.atttypid FROM pg_attribute a WHERE a.attrelid = to_regclass('sift.table_paths') AND a.attname = 'relid') = 'pg_catalog.regclass'::regtype
 			   AND NOT EXISTS (SELECT 1 FROM pg_depend e WHERE e.classid = d.classid AND e.objid = d.objid AND e.deptype = 'e')
 			 ORDER BY 1
 	LOOP
-		ord := 5; phase := 'pre_dep'; object := r.dep; kind := 'dependency'; detected := 'depends on sift.table_paths_maintained'; status := 'blocker'; action_sql := NULL; size_bytes := NULL;
-		advice := format('6.0 drops sift.table_paths_maintained and creates it again with the declared paths keyed by sift.tblref, which a dependent view stops: drop %s before ALTER EXTENSION pg_sift UPDATE and create it again after', r.dep);
+		ord := 5; phase := 'pre_dep'; object := r.dep; kind := 'dependency'; detected := 'depends on ' || r.used; status := 'blocker'; action_sql := NULL; size_bytes := NULL;
+		advice := format('6.0 drops sift.table_paths_maintained and changes sift.table_paths to key the declared paths by sift.tblref, which a dependent object stops: drop %s before ALTER EXTENSION pg_sift UPDATE and create it again after', r.dep);
 		RETURN NEXT;
 	END LOOP;
 	-- a 6.0 release candidate whose sift.status has no stale_scopes: the update drops sift.status(regclass) and sift.indexes and makes them again (15-unified-api.sql), which an object that

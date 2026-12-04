@@ -285,7 +285,20 @@ db_slot(SiftPacerTelemetry *t, Oid db, bool create)
 				return s;
 		}
 	}
-	return create ? &t->dbs[start] : NULL;
+	return NULL;
+}
+
+void
+sift_pacer_forget_db(Oid db)
+{
+	SiftPacerDbSlot *s = db_slot(telemetry(), db, false);
+
+	if (s == NULL)
+		return;
+	memset(&s->fg, 0, sizeof(s->fg));
+	memset(&s->w, 0, sizeof(s->w));
+	pg_write_barrier();
+	pg_atomic_write_u32(&s->db, InvalidOid);
 }
 
 static bool
@@ -299,7 +312,7 @@ slot_ptrs(SiftPacerTelemetry *t, Oid db, bool create, SiftPacerForeground **fg, 
 		return true;
 	s = db_slot(t, db, create);
 	if (s == NULL)
-		return false;
+		return create;
 	*fg = &s->fg;
 	*w = &s->w;
 	return true;

@@ -60,7 +60,7 @@ sift_cdict_perm_bytes(uint32 n, uint32 bits)
  * lowest first (a block of one count, as a dictionary of unique strings has, takes no bytes)
  */
 /* The bytes of the row counts of a form 4 dictionary of n strings before the packed bytes (the records and cmin), and the number of blocks */
-#define DICT_COUNT_NB(n)		(((n) + DICT_BLOCK - 1) / DICT_BLOCK)
+#define DICT_COUNT_NB(n)		((uint32) (((uint64) (n) + DICT_BLOCK - 1) / DICT_BLOCK))
 #define DICT_COUNT_HEAD(n)		((uint64) 8 * (DICT_COUNT_NB(n) + 1) + ((uint64) DICT_COUNT_NB(n) + 3) / 4 * 4)
 /*
  * The hash of a dictionary of DICT_HASHED: SIFT_CDICT_HASH_SLOTS(n) u32 slots, linear probing from the position of the 64-bit hash of the string (its high half scaled to the slots), a slot

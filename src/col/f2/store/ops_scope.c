@@ -17,6 +17,7 @@
 #include "col/f2/store/ops_int.h"
 #include "col/f2/agg/scope/int.h"
 #include "core/cmp.h"
+#include "core/errctx.h"
 
 StaticAssertDecl(SIFT_SCOPE_MEAS_CAP == SIFT_SCOPE_LAYOUT_MEAS, "the layout of a scope holds the measures of the summary");
 
@@ -31,8 +32,13 @@ static bool
 scope_layout(Relation rel, int ord, SiftScopeLayout *out)
 {
 	SiftF2ScopeLayout l;
+	SiftErrCtx	ctx;
+	bool		found;
 
-	if (!sift_f2_scope_layout(rel, ord, &l))
+	sift_errctx_push(&ctx, RelationGetRelid(rel));
+	found = sift_f2_scope_layout(rel, ord, &l);
+	sift_errctx_pop(&ctx);
+	if (!found)
 		return false;
 	*out = (SiftScopeLayout) {.member_col = l.member_col,.time_col = l.time_col,.nmeas = l.nmeas,.bin_meas = l.bin_meas,.ndims = l.ndims,.nrollups = l.nrollups};
 	memcpy(out->meas_col, l.meas_col, sizeof(l.meas_col));
@@ -98,7 +104,8 @@ scope_time_span(Relation index, const ScanKeyData *quals, int nquals)
 		span.lo = Max(span.lo, lo);
 		span.hi = Min(span.hi, hi);
 	}
-	span.all = span.lo == PG_INT64_MIN && span.hi == PG_INT64_MAX;
+	span.hi_open = span.hi == PG_INT64_MAX;
+	span.all = span.lo == PG_INT64_MIN && span.hi_open;
 	return span;
 }
 
@@ -107,19 +114,23 @@ static void
 scope_key_members(Relation heap, Relation rel, int ord, Snapshot snap, Oid key_type, const Datum *keys, int nkeys, Oid member_type, const ScanKeyData *quals, int nquals, MemoryContext cx, SiftScopeMembers *out,
 				  const struct SiftScopeRouter **router)
 {
-	SiftKeyMap *km = sift_keymap_type(key_type) ? sift_f2_scope_keymap(rel, ord) : NULL;
+	SiftErrCtx	ctx;
+	SiftKeyMap *km;
 	uint32		n;
-	const int64 *codes = key_codes_of(key_type, km, keys, nkeys, &n);
+	const int64 *codes;
 
+	sift_errctx_push(&ctx, RelationGetRelid(rel));
+	km = sift_keymap_type(key_type) ? sift_f2_scope_keymap(rel, ord) : NULL;
+	codes = key_codes_of(key_type, km, keys, nkeys, &n);
 	sift_f2s_key_members(heap, rel, ord, snap, km, codes, n, member_type, out);
+	*router = NULL;
 	if (out->n > 0 && heap != rel)
 	{
 		const SiftScopeSpan span = scope_time_span(rel, quals, nquals);
 
 		*router = sift_f2_scope_build_router(rel, ord, snap, codes, n, km, &span, cx);
 	}
-	else
-		*router = NULL;
+	sift_errctx_pop(&ctx);
 }
 
 static void
@@ -143,7 +154,13 @@ scope_route_key(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, IndexOpt
 static const struct SiftScopeRouter *
 scope_build_router(Relation index, int ord, Snapshot snap, const int64 *keys, int nkeys, MemoryContext cx)
 {
-	return sift_f2_scope_build_router(index, ord, snap, keys, (uint32) nkeys, NULL, &SIFT_SPAN_ALL, cx);
+	SiftErrCtx	ctx;
+	const struct SiftScopeRouter *r;
+
+	sift_errctx_push(&ctx, RelationGetRelid(index));
+	r = sift_f2_scope_build_router(index, ord, snap, keys, (uint32) nkeys, NULL, &SIFT_SPAN_ALL, cx);
+	sift_errctx_pop(&ctx);
+	return r;
 }
 
 static void

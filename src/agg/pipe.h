@@ -81,6 +81,8 @@ extern void sift_agg_pipe_take_emit(SiftAggPipe *p, SiftAggBatchFn *emit, void *
 extern SiftAggPipe *sift_agg_pipe_clone(MemoryContext cx, const SiftAggPipe *p, SiftAggBatchFn sink, void *sink_arg);
 /* The column the vector v of a batch is: argvec[j] is the argument of aggregate j, argvec[naggs + j] its second, then the columns of the COUNT(DISTINCT ..) rows and those of the FILTER clauses; NULL for none */
 extern const SiftAggCol *sift_agg_vec_col(const SiftAggSpec *spec, int v);
+/* Does key i hold a NaN as a value of its own: a numeric key (of a domain too) groups the NaN rows, a row scan orders by every key (sift_agg_vec_takes_nan for the vectors) */
+extern bool sift_agg_key_takes_nan(const SiftAggSpec *spec, int i);
 /* The FILTER clause (SiftAggCall.fclause) of the aggregate that takes the vector v: PostgreSQL computes its column for the rows the clause keeps only; 0 for none, or for a column of a FILTER clause */
 extern int	sift_agg_vec_fclause(const SiftAggSpec *spec, int v);
 /* The slot of the payload column of a dimension, of an expression of the joined rows (SIFT_AGG_JOINED_DIM) or of the value of the series (SIFT_AGG_SERIES_DIM) */

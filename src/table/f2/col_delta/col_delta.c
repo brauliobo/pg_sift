@@ -131,7 +131,7 @@ sift_col_delta_decode_col(const uint8 *p, const uint8 *end, SiftColDeltaPatch *o
 	p += sizeof(ch);
 	kind = SIFT_CDCOL_KIND(ch.flags);
 	if (ch.attnum < 0 || (ch.pad != 0) != ((ch.flags & SIFT_CDCOL_HAS_TAG) != 0) || (ch.flags & ~SIFT_CDCOL_FLAGS_KNOWN) != 0 || (kind != SIFT_CELL_INT && kind != SIFT_CELL_STR && kind != SIFT_CELL_F8) ||
-		((ch.flags & SIFT_CDCOL_KEY_ABSENT) != 0 && (ch.flags & SIFT_CDCOL_IS_NULL) == 0))
+		((ch.flags & SIFT_CDCOL_KEY_ABSENT) != 0 && (ch.flags & SIFT_CDCOL_IS_NULL) == 0) || ch.pad == SIFT_COLTAG_WIDE_BLOB)
 		return NULL;
 	memset(out, 0, sizeof(*out));
 	out->attnum = ch.attnum;

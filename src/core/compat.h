@@ -77,7 +77,7 @@ sift_plan_disabled(const Plan *plan, double *cost)
 	return plan->disabled_nodes;
 }
 #else
-/* The plans below a node besides lefttree and righttree */
+/* The plans below a node besides its left and right trees */
 static inline List *
 sift_plan_kids(const Plan *plan)
 {
@@ -93,13 +93,15 @@ sift_plan_kids(const Plan *plan)
 			return ((const BitmapOr *) plan)->bitmapplans;
 		case T_CustomScan:
 			return ((const CustomScan *) plan)->custom_plans;
+		case T_SubqueryScan:
+			return list_make1(((const SubqueryScan *) plan)->subplan);
 		default:
 			return NIL;
 	}
 }
 
 static inline bool
-sift_node_disabled(const Plan *plan)
+sift_node_disabled(const Plan *plan, const List *kids)
 {
 	switch (nodeTag(plan))
 	{
@@ -110,30 +112,33 @@ sift_node_disabled(const Plan *plan)
 		case T_HashJoin:
 			return !enable_hashjoin;
 		case T_Sort:
-		case T_IncrementalSort:
 			return !enable_sort && plan->startup_cost >= disable_cost;
+		case T_IncrementalSort:
+			return !enable_incremental_sort || (!enable_sort && plan->startup_cost >= disable_cost);
 		case T_BitmapHeapScan:
 			return !enable_bitmapscan;
 		case T_CustomScan:
 			if (strcmp(((const CustomScan *) plan)->methods->CustomName, "Sift Hash Join") == 0)
 				return !enable_hashjoin;
-			return sift_plan_kids(plan) == NIL && plan->startup_cost >= disable_cost;
+			return kids == NIL && plan->startup_cost >= disable_cost;
 		default:
-			return plan->lefttree == NULL && plan->righttree == NULL && sift_plan_kids(plan) == NIL && plan->startup_cost >= disable_cost;
+			return plan->lefttree == NULL && plan->righttree == NULL && kids == NIL && plan->startup_cost >= disable_cost;
 	}
 }
 
 static inline int
 sift_nodes_disabled(const Plan *plan)
 {
-	int			nodes = sift_node_disabled(plan);
+	List	   *kids = sift_plan_kids(plan);
+	int			nodes = sift_node_disabled(plan, kids);
+	ListCell   *lc;
 
 	if (plan->lefttree)
 		nodes += sift_nodes_disabled(plan->lefttree);
 	if (plan->righttree)
 		nodes += sift_nodes_disabled(plan->righttree);
-	foreach_ptr(Plan, kid, sift_plan_kids(plan))
-		nodes += sift_nodes_disabled(kid);
+	foreach(lc, kids)
+		nodes += sift_nodes_disabled((const Plan *) lfirst(lc));
 	return nodes;
 }
 
@@ -183,6 +188,13 @@ sift_jsonb_push(SiftJsonbBuild *st, JsonbIteratorToken seq, JsonbValue *v)
 #else
 typedef JsonbParseState *SiftJsonbBuild;
 #define sift_jsonb_push(st, seq, v)	pushJsonbValue(st, seq, v)
+#endif
+
+/* Whether the domain has constraints (19 also tells whether one of them is volatile, which NULL leaves untold) */
+#if PG_VERSION_NUM >= 190000
+#define sift_domain_has_constraints(typid)	DomainHasConstraints(typid, NULL)
+#else
+#define sift_domain_has_constraints(typid)	DomainHasConstraints(typid)
 #endif
 
 /* The per-node runtime counters of a PlanState (19 split them from Instrumentation into NodeInstrumentation) */

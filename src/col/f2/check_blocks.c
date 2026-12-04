@@ -11,6 +11,7 @@
  */
 #include "core/host.h"
 
+#include "access/xact.h"
 #include "access/xlog.h"
 #include "storage/lmgr.h"
 
@@ -162,8 +163,8 @@ claim_tree(BlockMap *m, BlockNumber blk, uint32 level)
 		SIFT_CORRUPT(m->rel, "The directory of the partitions has more levels than the format.");
 	p = read_page(m, blk, SIFT_PT_PARTDIR, SIFT_PARTDIR_MAGIC, true, "directory page");
 	d = (const SiftPartDirPageData *) SiftPageGetData(p);
-	if (d->level != level || d->nentries == 0)
-		SIFT_CORRUPT(m->rel, "The directory page at block %u is not the level it was named as.", blk);
+	if (d->level != level || d->nentries == 0 || d->nentries > (level > 0 ? SIFT_PARTDIR_INT_CAP : SIFT_PARTDIR_LEAF_CAP))
+		SIFT_CORRUPT(m->rel, "The directory page at block %u is not the level it was named as, or holds %u entries.", blk, d->nentries);
 	claim(m, OWN_DIR, blk, 1);
 	k = (const SiftPartDirKey *) (SiftPageGetData(p) + sizeof(SiftPartDirPageData));
 	for (uint32 i = 0; level > 0 && i < d->nentries; i++)
@@ -490,9 +491,11 @@ sift_f2_check_blocks(Relation rel)
 {
 	bool		held = CheckRelationLockedByMe(rel, ShareLock, true);
 
-	if (RecoveryInProgress() || (!held && !ConditionalLockRelation(rel, ShareLock)))
+	/* the pages of the metadata pool are named by no page until the pool gives them back to the free list, which writes */
+	if (RecoveryInProgress() || XactReadOnly || (!held && !ConditionalLockRelation(rel, ShareLock)))
 	{
-		ereport(DEBUG1, (errmsg("sift index \"%s\": the block ownership is not checked, the relation is being written or is on a standby", RelationGetRelationName(rel))));
+		ereport(DEBUG1, (errmsg("sift index \"%s\": the block ownership is not checked, the relation is being written, the transaction is read-only or on a standby",
+								RelationGetRelationName(rel))));
 		return;
 	}
 	sift_fsm_meta_pool_drain(rel);

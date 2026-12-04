@@ -67,7 +67,6 @@ sift_lock_2pc_prepare_row(const SiftTouched *t)
 	e = sift_rowlock_find(rows, si, &t->key);
 	if (e != NULL)
 	{
-		e->flags |= SIFT_ROWLOCK_PREPARE_HELD;
 		mode = sift_hold_held_mode(e);
 		overflow = e->overflow_mxid;
 	}
@@ -80,6 +79,24 @@ sift_lock_2pc_prepare_row(const SiftTouched *t)
 	}
 	if (mode >= 0 && sift_esc_prepared_ids(&t->key.locator, &dbid, &relid, &first))
 		sift_lock_2pc_hold(dbid, relid, t->key.tid, (LockTupleMode) mode, first);
+}
+
+void
+sift_lock_2pc_mark_prepared(void)
+{
+	SiftRowLockTable *rows = sift_tbl_rowlock_map();
+
+	for (uint32 i = 0; i < sift_touched_count(); i++)
+	{
+		const SiftRowLockKey k = sift_touched_key(i);
+		int			si = sift_rowlock_stripe_of(&k);
+		SiftRowLockEntry *e;
+
+		sift_rowlock_stripe_acquire(rows, si, LW_EXCLUSIVE);
+		if ((e = sift_rowlock_find(rows, si, &k)) != NULL)
+			e->flags |= SIFT_ROWLOCK_PREPARE_HELD;
+		sift_tbl_rowlock_unlock(si);
+	}
 }
 
 bool

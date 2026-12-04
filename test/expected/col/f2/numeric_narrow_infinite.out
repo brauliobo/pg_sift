@@ -1,48 +1,133 @@
--- A value of numeric(p <= 18, s) is one integer leaf, but a function whose result is of a domain over that type returns its value unchecked: +-Infinity, or more digits than the typmod
--- holds, is kept as an exception of the leaf as NaN is (the heap answers for it), and neither the insert nor the build fails where PostgreSQL does not.
+-- A value of numeric(p, s) is one integer leaf (p <= 18) or two (p <= 38), but a function whose result is of a domain over that type returns its value unchecked: +-Infinity, more
+-- digits than the typmod holds or another scale is kept as an exception of the leaf with the number as its payload (a NaN has none), and every read of the index answers as the heap does.
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 CREATE DOMAIN amount_d AS numeric(10, 2);
-CREATE FUNCTION amount_of(numeric) RETURNS amount_d IMMUTABLE STRICT LANGUAGE internal AS 'numeric_abs';
+CREATE DOMAIN wide_d AS numeric(30, 2);
+CREATE FUNCTION amount_of(numeric) RETURNS amount_d IMMUTABLE STRICT LANGUAGE internal AS 'numeric_uplus';
+CREATE FUNCTION wide_of(numeric) RETURNS wide_d IMMUTABLE STRICT LANGUAGE internal AS 'numeric_uplus';
 CREATE TABLE orders (id int, price numeric);
-INSERT INTO orders VALUES (1, 2.5), (2, 'Infinity'), (3, 'NaN'), (4, 1e30), (5, -7.25);
-CREATE INDEX orders_c ON orders USING sift_col (id, (amount_of(price)));
-INSERT INTO orders VALUES (6, '-Infinity'), (7, 3.75), (8, -1e25);
+INSERT INTO orders VALUES (1, 2.5), (2, 'Infinity'), (3, 'NaN'), (4, 1e30), (5, -7.25), (6, 1.234), (7, 12.50);
+CREATE INDEX orders_c ON orders USING sift_col (id, (amount_of(price)), (wide_of(price)));
+INSERT INTO orders VALUES (8, '-Infinity'), (9, 3.75), (10, -1e25), (11, 0.001), (12, 99999999.99), (13, 12345678901234567.89), (14, 1e40);
+-- the index answers each statement, the heap the same statement after it
+CREATE FUNCTION answers(q text, OUT n int, OUT via_index text, OUT same boolean) RETURNS SETOF record LANGUAGE plpgsql AS $$
+DECLARE
+	i text;
+	h text;
+BEGIN
+	SET LOCAL enable_seqscan = off;
+	SET LOCAL enable_bitmapscan = off;
+	SET LOCAL enable_indexscan = on;
+	SET LOCAL enable_indexonlyscan = on;
+	SET LOCAL sift.enable_agg = on;
+	EXECUTE format('SELECT string_agg(x::text, '' '' ORDER BY x::text) FROM (%s) x', q) INTO i;
+	SET LOCAL enable_seqscan = on;
+	SET LOCAL enable_indexscan = off;
+	SET LOCAL enable_indexonlyscan = off;
+	SET LOCAL sift.enable_agg = off;
+	EXECUTE format('SELECT string_agg(x::text, '' '' ORDER BY x::text) FROM (%s) x', q) INTO h;
+	RETURN QUERY SELECT 0, i, i IS NOT DISTINCT FROM h;
+END $$;
 SET enable_seqscan = off;
 SET enable_bitmapscan = off;
-SELECT id, amount_of(price) FROM orders WHERE id BETWEEN 1 AND 8 ORDER BY id;
- id |            amount_of            
-----+---------------------------------
-  1 |                             2.5
-  2 |                        Infinity
-  3 |                             NaN
-  4 | 1000000000000000000000000000000
-  5 |                            7.25
-  6 |                        Infinity
-  7 |                            3.75
-  8 |      10000000000000000000000000
-(8 rows)
-
-SELECT count(*), max(amount_of(price)), min(amount_of(price)) FROM orders;
- count | max | min 
--------+-----+-----
-     8 | NaN | 2.5
-(1 row)
-
-SELECT count(*) FROM orders WHERE amount_of(price) > 3;
- count 
--------
-     7
-(1 row)
+EXPLAIN (COSTS OFF) SELECT id FROM orders WHERE amount_of(price) > 3;
+                         QUERY PLAN                         
+------------------------------------------------------------
+ Index Scan using orders_c on orders
+   Index Cond: ((amount_of(price))::numeric > '3'::numeric)
+(2 rows)
 
 RESET enable_seqscan;
 RESET enable_bitmapscan;
-SELECT count(*), max(amount_of(price)), min(amount_of(price)) FROM orders;
- count | max | min 
--------+-----+-----
-     8 | NaN | 2.5
-(1 row)
+SELECT k.n, a.via_index, a.same FROM (VALUES
+	(1, 'SELECT id, amount_of(price), wide_of(price) FROM orders WHERE id BETWEEN 1 AND 14'),
+	(2, 'SELECT id FROM orders WHERE amount_of(price) > 3'),
+	(3, 'SELECT id FROM orders WHERE amount_of(price) < 0'),
+	(4, 'SELECT id FROM orders WHERE amount_of(price) <= -7.25'),
+	(5, 'SELECT id FROM orders WHERE amount_of(price) = ''-Infinity'''),
+	(6, 'SELECT id FROM orders WHERE amount_of(price) = ''Infinity'''),
+	(7, 'SELECT id FROM orders WHERE amount_of(price) = 1e30'),
+	(8, 'SELECT id FROM orders WHERE amount_of(price) = 1.234'),
+	(9, 'SELECT id FROM orders WHERE amount_of(price) = 2.5'),
+	(10, 'SELECT id FROM orders WHERE amount_of(price) IN (1.234, 3.75, 12345678901234567.89)'),
+	(11, 'SELECT id FROM orders WHERE amount_of(price) >= 1e17'),
+	(12, 'SELECT id FROM orders WHERE amount_of(price) = ''NaN'''),
+	(13, 'SELECT id FROM orders WHERE wide_of(price) > 1e20'),
+	(14, 'SELECT id FROM orders WHERE wide_of(price) = 1.234'),
+	(15, 'SELECT count(*), min(amount_of(price)), max(amount_of(price)) FROM orders WHERE id <> 3'),
+	(16, 'SELECT sum(amount_of(price)) FROM orders WHERE id NOT IN (2, 3, 8)'),
+	(17, 'SELECT amount_of(price), count(*) FROM orders GROUP BY 1'),
+	(18, 'SELECT count(*) FROM orders WHERE amount_of(price) > 3')
+) k(n, q), answers(k.q) a ORDER BY k.n;
+ n  |                                                                                                                                                                                                                         via_index                                                                                                                                                                                                                          | same 
+----+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+------
+  1 | (1,2.5,2.5) (10,-10000000000000000000000000,-10000000000000000000000000) (11,0.001,0.001) (12,99999999.99,99999999.99) (13,12345678901234567.89,12345678901234567.89) (14,10000000000000000000000000000000000000000,10000000000000000000000000000000000000000) (2,Infinity,Infinity) (3,NaN,NaN) (4,1000000000000000000000000000000,1000000000000000000000000000000) (5,-7.25,-7.25) (6,1.234,1.234) (7,12.50,12.50) (8,-Infinity,-Infinity) (9,3.75,3.75) | t
+  2 | (12) (13) (14) (2) (3) (4) (7) (9)                                                                                                                                                                                                                                                                                                                                                                                                                         | t
+  3 | (10) (5) (8)                                                                                                                                                                                                                                                                                                                                                                                                                                               | t
+  4 | (10) (5) (8)                                                                                                                                                                                                                                                                                                                                                                                                                                               | t
+  5 | (8)                                                                                                                                                                                                                                                                                                                                                                                                                                                        | t
+  6 | (2)                                                                                                                                                                                                                                                                                                                                                                                                                                                        | t
+  7 | (4)                                                                                                                                                                                                                                                                                                                                                                                                                                                        | t
+  8 | (6)                                                                                                                                                                                                                                                                                                                                                                                                                                                        | t
+  9 | (1)                                                                                                                                                                                                                                                                                                                                                                                                                                                        | t
+ 10 | (13) (6) (9)                                                                                                                                                                                                                                                                                                                                                                                                                                               | t
+ 11 | (14) (2) (3) (4)                                                                                                                                                                                                                                                                                                                                                                                                                                           | t
+ 12 | (3)                                                                                                                                                                                                                                                                                                                                                                                                                                                        | t
+ 13 | (14) (2) (3) (4)                                                                                                                                                                                                                                                                                                                                                                                                                                           | t
+ 14 | (6)                                                                                                                                                                                                                                                                                                                                                                                                                                                        | t
+ 15 | (13,-Infinity,Infinity)                                                                                                                                                                                                                                                                                                                                                                                                                                    | t
+ 16 | (10000000000999990000000012345679001234580.615)                                                                                                                                                                                                                                                                                                                                                                                                            | t
+ 17 | (-10000000000000000000000000,1) (-7.25,1) (-Infinity,1) (0.001,1) (1.234,1) (1000000000000000000000000000000,1) (10000000000000000000000000000000000000000,1) (12.50,1) (12345678901234567.89,1) (2.5,1) (3.75,1) (99999999.99,1) (Infinity,1) (NaN,1)                                                                                                                                                                                                     | t
+ 18 | (8)                                                                                                                                                                                                                                                                                                                                                                                                                                                        | t
+(18 rows)
 
 DROP TABLE orders;
-DROP FUNCTION amount_of;
-DROP DOMAIN amount_d;
+-- a column of the domain holds such values too: an aggregate reads them as the datums they are, from the parts and from the rows written since
+CREATE TABLE amounts (id int, amt amount_d) WITH (autovacuum_enabled = off);
+INSERT INTO amounts SELECT g, amount_of((ARRAY[2.5, 'Infinity', 'NaN', 1e30, -7.25, 1.234, '-Infinity', NULL]::numeric[])[g % 8 + 1]) FROM generate_series(1, 40) g;
+CREATE INDEX amounts_c ON amounts USING sift_col (id, amt);
+INSERT INTO amounts SELECT g, amount_of((ARRAY[3.75, '-Infinity', 1e30, NULL, 'NaN', 0.001]::numeric[])[g % 6 + 1]) FROM generate_series(41, 52) g;
+SELECT k.n, a.via_index, a.same FROM (VALUES
+	(19, 'SELECT count(amt), min(amt), max(amt), sum(amt) FROM amounts'),
+	(20, 'SELECT count(amt), min(amt), max(amt), sum(amt) FROM amounts WHERE amt IS DISTINCT FROM ''NaN'''),
+	(21, 'SELECT amt, count(*) FROM amounts GROUP BY 1')
+) k(n, q), answers(k.q) a ORDER BY k.n;
+ n  |                                                         via_index                                                          | same 
+----+----------------------------------------------------------------------------------------------------------------------------+------
+ 19 | (45,-Infinity,NaN,NaN)                                                                                                     | t
+ 20 | (38,-Infinity,Infinity,NaN)                                                                                                | t
+ 21 | (,7) (-7.25,5) (-Infinity,7) (0.001,2) (1.234,5) (1000000000000000000000000000000,7) (2.5,5) (3.75,2) (Infinity,5) (NaN,7) | t
+(3 rows)
+
+VACUUM amounts;
+SET enable_seqscan = off;
+SET enable_bitmapscan = off;
+EXPLAIN (COSTS OFF) SELECT count(amt), min(amt), max(amt), sum(amt) FROM amounts;
+                                                       QUERY PLAN                                                        
+-------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (Sift Aggregate)
+   Index: amounts_c
+   Strategy: Plain
+   Aggregates: count(amounts.amt), min((amounts.amt)::numeric), max((amounts.amt)::numeric), sum((amounts.amt)::numeric)
+(4 rows)
+
+RESET enable_seqscan;
+RESET enable_bitmapscan;
+SELECT k.n, a.via_index, a.same FROM (VALUES
+	(22, 'SELECT count(amt), min(amt), max(amt), sum(amt) FROM amounts'),
+	(23, 'SELECT count(amt), min(amt), max(amt), sum(amt) FROM amounts WHERE id % 8 NOT IN (1, 2, 6) AND id <= 40'),
+	(24, 'SELECT amt, count(*) FROM amounts GROUP BY 1'),
+	(25, 'SELECT id, amt FROM amounts WHERE id < 20')
+) k(n, q), answers(k.q) a ORDER BY k.n;
+ n  |                                                                                                                                     via_index                                                                                                                                      | same 
+----+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+------
+ 22 | (45,-Infinity,NaN,NaN)                                                                                                                                                                                                                                                             | t
+ 23 | (20,-7.25,1000000000000000000000000000000,4999999999999999999999999999982.420)                                                                                                                                                                                                     | t
+ 24 | (,7) (-7.25,5) (-Infinity,7) (0.001,2) (1.234,5) (1000000000000000000000000000000,7) (2.5,5) (3.75,2) (Infinity,5) (NaN,7)                                                                                                                                                         | t
+ 25 | (1,Infinity) (10,NaN) (11,1000000000000000000000000000000) (12,-7.25) (13,1.234) (14,-Infinity) (15,) (16,2.5) (17,Infinity) (18,NaN) (19,1000000000000000000000000000000) (2,NaN) (3,1000000000000000000000000000000) (4,-7.25) (5,1.234) (6,-Infinity) (7,) (8,2.5) (9,Infinity) | t
+(4 rows)
+
+DROP TABLE amounts;
+DROP FUNCTION answers, amount_of, wide_of;
+DROP DOMAIN amount_d, wide_d;

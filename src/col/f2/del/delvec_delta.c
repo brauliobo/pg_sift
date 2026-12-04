@@ -654,11 +654,26 @@ sift_dv_write_batch(Relation rel, uint32 part_id, const SiftDv *const *dvs, Sift
 	pfree(streams);
 }
 
+/* The header of the deletion vector at blk (of generation gen, 0: any), share-locked in *buf: another page, magic or version, or a tail outside its stream is damage */
+static const SiftDvHeaderData *
+dv_head(Relation rel, BlockNumber blk, uint64 gen, Buffer *buf)
+{
+	const SiftDvHeaderData *h;
+
+	*buf = sift_blk_read(rel, blk, BUFFER_LOCK_SHARE);
+	sift_page_expect(rel, BufferGetPage(*buf), blk, SIFT_PT_DELVEC, gen, SIFT_PART_ID_ANY);
+	h = DV_HDR(BufferGetPage(*buf));
+	if (h->magic != SIFT_DV_MAGIC || h->version != SIFT_DV_VERSION ||
+		((h->flags & SIFT_DV_FLAG_DELTA_TAIL) != 0 && (h->pad < sizeof(SiftDvHeaderData) || h->pad > h->stream_len || (h->pad & 3) != 0)))
+		SIFT_CORRUPT(rel, "Block %u: the deletion vector has the wrong magic or a tail outside its stream.", blk);
+	return h;
+}
+
 uint32
 sift_dv_stream_len(Relation rel, BlockNumber dv_blk)
 {
-	Buffer		buf = sift_blk_read(rel, dv_blk, BUFFER_LOCK_SHARE);
-	uint32		len = DV_HDR(BufferGetPage(buf))->stream_len;
+	Buffer		buf;
+	uint32		len = dv_head(rel, dv_blk, 0, &buf)->stream_len;
 
 	UnlockReleaseBuffer(buf);
 	return len;
@@ -667,8 +682,8 @@ sift_dv_stream_len(Relation rel, BlockNumber dv_blk)
 SiftChainStamp
 sift_dv_stamp(Relation rel, BlockNumber dv_blk)
 {
-	Buffer		buf = sift_blk_read(rel, dv_blk, BUFFER_LOCK_SHARE);
-	const SiftDvHeaderData *h = DV_HDR(BufferGetPage(buf));
+	Buffer		buf;
+	const SiftDvHeaderData *h = dv_head(rel, dv_blk, 0, &buf);
 	SiftChainStamp c = {.lsn = PageGetLSN(BufferGetPage(buf)),.count = h->ndead_total,.pages = h->stream_len,.max_xid = h->xid_max};
 
 	UnlockReleaseBuffer(buf);
@@ -690,8 +705,7 @@ sift_dv_refresh_desc(Relation rel, SiftPartDesc *d)
 
 	if (d->dv_blk == InvalidBlockNumber)
 		return 0;
-	buf = sift_blk_read(rel, d->dv_blk, BUFFER_LOCK_SHARE);
-	h = DV_HDR(BufferGetPage(buf));
+	h = dv_head(rel, d->dv_blk, d->dv_gen, &buf);
 	len = h->stream_len;
 	d->ndead = h->ndead_total;
 	d->dv_max_xid = h->xid_max;
@@ -706,7 +720,7 @@ count_bits(const uint64 *bits, uint32 ngranules)
 {
 	uint32		n = 0;
 
-	for (uint32 w = 0; w < (ngranules + 63) / 64; w++)
+	for (uint32 w = 0; w < ((uint64) ngranules + 63) / 64; w++)
 		n += sift_pc64(bits[w]);
 	return n;
 }
@@ -715,18 +729,13 @@ uint32
 sift_dv_dirty_granules(Relation rel, const SiftPartDesc *d, const uint16 *granule_rows, uint32 ngranules, uint64 *dirty_bits)
 {
 	Buffer		buf;
-	const char *bytes;
 	const SiftDvHeaderData *h;
-	uint32		ng;
 	uint64	   *bits = dirty_bits;
 	bool		own = false;
 
 	if (d->dv_blk == InvalidBlockNumber)
 		return 0;
-	buf = sift_blk_read(rel, d->dv_blk, BUFFER_LOCK_SHARE);
-	bytes = (const char *) DV_HDR(BufferGetPage(buf));
-	h = (const SiftDvHeaderData *) bytes;
-	ng = ngranules > 0 ? ngranules : h->ngranules;
+	h = dv_head(rel, d->dv_blk, d->dv_gen, &buf);
 	if (dirty_bits == NULL && (h->flags & SIFT_DV_FLAG_DELTA_TAIL) == 0)
 	{
 		uint32		ndirty = h->ndirty_granules;
@@ -747,7 +756,7 @@ sift_dv_dirty_granules(Relation rel, const SiftPartDesc *d, const uint16 *granul
 			return 0;
 		for (int i = 0; i < dv->ndirty; i++)
 		{
-			if (dirty_bits != NULL && dv->gran[i].granule_id < ng)
+			if (dirty_bits != NULL && dv->gran[i].granule_id < ngranules)
 				dirty_bits[dv->gran[i].granule_id >> 6] |= UINT64CONST(1) << (dv->gran[i].granule_id & 63);
 			sift_dv_gran_free(&dv->gran[i]);
 		}
@@ -758,35 +767,36 @@ sift_dv_dirty_granules(Relation rel, const SiftPartDesc *d, const uint16 *granul
 	}
 	if (bits == NULL)
 	{
-		bits = palloc0(((ng + 63) / 64) * sizeof(uint64));
+		bits = palloc0(((uint64) ngranules + 63) / 64 * sizeof(uint64));
 		own = true;
 	}
 	{
-		const SiftDvGranuleEntry *ent = (const SiftDvGranuleEntry *) (bytes + sizeof(SiftDvHeaderData));
-		uint32		end = Min(h->stream_len, (uint32) SIFT_PAGE_PAYLOAD);
-		uint32		base_end = (h->flags & SIFT_DV_FLAG_DELTA_TAIL) ? Min(h->pad, end) : end;
-		uint32		max_ent = (base_end >= sizeof(SiftDvHeaderData)) ? (base_end - sizeof(SiftDvHeaderData)) / sizeof(SiftDvGranuleEntry) : 0;
-		uint32		nent = Min(h->ndirty_granules, max_ent);
+		const SiftDvGranuleEntry *ent = (const SiftDvGranuleEntry *) ((const char *) h + sizeof(SiftDvHeaderData));
+		const uint32 end = h->stream_len;
+		const uint32 base_end = (h->flags & SIFT_DV_FLAG_DELTA_TAIL) ? h->pad : end;
 
-		for (uint32 i = 0; i < nent; i++)
-			if (ent[i].granule_id < ng)
+		if (end > SIFT_PAGE_PAYLOAD || sizeof(SiftDvHeaderData) + (uint64) h->ndirty_granules * sizeof(SiftDvGranuleEntry) > base_end)
+			SIFT_CORRUPT(rel, "Block %u: the deletion vector of part %llu lists more granules than it holds.", d->dv_blk, (unsigned long long) d->part_gen);
+		for (uint32 i = 0; i < h->ndirty_granules; i++)
+			if (ent[i].granule_id < ngranules)
 				bits[ent[i].granule_id >> 6] |= UINT64CONST(1) << (ent[i].granule_id & 63);
-		if ((h->flags & SIFT_DV_FLAG_DELTA_TAIL) != 0 && h->pad >= sizeof(SiftDvHeaderData))
+		if ((h->flags & SIFT_DV_FLAG_DELTA_TAIL) != 0)
 		{
 			uint32		pos = h->pad;
 
-			while (pos + sizeof(uint16) <= end)
+			while (pos < end)
 			{
-				uint16		magic;
+				uint16		magic = 0;
 				uint32		gid = UINT32_MAX,
 							need = 0;
 
-				memcpy(&magic, bytes + pos, sizeof(magic));
+				if (end - pos >= sizeof(magic))
+					memcpy(&magic, (const char *) h + pos, sizeof(magic));
 				if (magic == SIFT_DV_DELTA_MAGIC && pos + sizeof(SiftDvDeltaChunkHdr) <= end)
 				{
 					SiftDvDeltaChunkHdr c;
 
-					memcpy(&c, bytes + pos, sizeof(c));
+					memcpy(&c, (const char *) h + pos, sizeof(c));
 					gid = c.granule_id;
 					need = SIFT_DV_CHUNK_BYTES(c.nmarks);
 				}
@@ -794,15 +804,13 @@ sift_dv_dirty_granules(Relation rel, const SiftPartDesc *d, const uint16 *granul
 				{
 					SiftDvDeltaChunkHdr32 c;
 
-					memcpy(&c, bytes + pos, sizeof(c));
+					memcpy(&c, (const char *) h + pos, sizeof(c));
 					gid = c.granule_id;
 					need = SIFT_DV_CHUNK32_BYTES(c.nmarks);
 				}
-				else
-					break;
-				if (need == 0 || pos + need > end)
-					break;
-				if (gid < ng)
+				if (need == 0 || need > end - pos)
+					SIFT_CORRUPT(rel, "Block %u: a chunk of the delta tail of part %llu is cut off or has no magic.", d->dv_blk, (unsigned long long) d->part_gen);
+				if (gid < ngranules)
 					bits[gid >> 6] |= UINT64CONST(1) << (gid & 63);
 				pos += need;
 			}
@@ -810,7 +818,7 @@ sift_dv_dirty_granules(Relation rel, const SiftPartDesc *d, const uint16 *granul
 	}
 	UnlockReleaseBuffer(buf);
 	{
-		uint32		res = count_bits(bits, ng);
+		uint32		res = count_bits(bits, ngranules);
 
 		if (own)
 			pfree(bits);
@@ -830,8 +838,7 @@ tail_stamp(Relation rel, const SiftPartDesc *d, SiftChainStamp *stamp)
 	if (d->dv_blk == InvalidBlockNumber || (d->flags & SIFT_PART_FLAG_DV_SETTLED) != 0 ||
 		(d->flags & (SIFT_PART_FLAG_DV_TAIL_KNOWN | SIFT_PART_FLAG_HAS_DELTA_TAIL)) == SIFT_PART_FLAG_DV_TAIL_KNOWN)
 		return false;
-	buf = sift_blk_read(rel, d->dv_blk, BUFFER_LOCK_SHARE);
-	h = DV_HDR(BufferGetPage(buf));
+	h = dv_head(rel, d->dv_blk, d->dv_gen, &buf);
 	/* STOR[STOR-F2-06]: consolidate a delvec once its delta tail holds 1024 B or the page is 3/4 full (no page rewrite for a 16 B delta) */
 	tail = (h->flags & SIFT_DV_FLAG_DELTA_TAIL) != 0 && (h->stream_len - h->pad >= SIFT_DV_CONSOLIDATE_TAIL_BYTES || h->stream_len > SIFT_PAYLOAD_BYTES(d->dv_nblocks) / 4 * 3);
 	*stamp = (SiftChainStamp) {.lsn = PageGetLSN(BufferGetPage(buf)),.count = h->ndead_total,.pages = h->stream_len,.max_xid = h->xid_max};

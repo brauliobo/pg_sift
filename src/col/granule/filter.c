@@ -375,21 +375,29 @@ cascade_has_nan(const SiftCc *cc)
 	return sift_cc_min(cc) < sift_col_f8_key(-INFINITY) || sift_cc_max(cc) > sift_col_f8_key(INFINITY);
 }
 
+/* The doubles are decoded a frame of SIFT_FRAME_ROWS at a time: a framed chunk inflates each of its frames once */
 static SiftCfiltResult
 float_dense(const SiftChunk *c, const SiftCTest *test, uint64 *dense)
 {
 	uint32		nn = c->nnonnull;
+	bool		alp_rd = c->enc == SIFT_CENC_ALP_RD;
+	SiftAlpRd	rd;
 
-	for (uint32 base = 0; base < nn; base += 64)
+	StaticAssertStmt(SIFT_FRAME_ROWS % 64 == 0, "a frame of doubles must fill whole words of the dense mask");
+	memset(dense, 0, (nn + 63) / 64 * sizeof(uint64));
+	if (alp_rd)
+		sift_alp_rd_open(c, &rd);
+	for (uint32 base = 0; base < nn; base += SIFT_FRAME_ROWS)
 	{
-		double		f[64];
-		uint32		n = Min(64, nn - base);
-		uint64		bits = 0;
+		double		f[SIFT_FRAME_ROWS];
+		uint32		n = Min(SIFT_FRAME_ROWS, nn - base);
 
-		sift_chunk_f8(c, base, base + n, f);
+		if (alp_rd)
+			sift_alp_rd_f8(&rd, base, base + n, f);
+		else
+			sift_chunk_f8(c, base, base + n, f);
 		for (uint32 i = 0; i < n; i++)
-			bits |= (uint64) sift_ctest_key(test, sift_col_f8_key(f[i])) << i;
-		dense[base / 64] = bits;
+			dense[(base + i) / 64] |= (uint64) sift_ctest_key(test, sift_col_f8_key(f[i])) << ((base + i) % 64);
 	}
 	return dense_result(dense, nn);
 }
@@ -433,6 +441,8 @@ numeric_dense(const SiftCfiltPred *cp, const SiftChunk *c, uint64 *dense)
 			cc = sift_cc_blob_open(c->body + 8, c->body_len - 8, nn, NULL);
 			break;
 		case SIFT_CENC_ALP_RD:
+		case SIFT_CENC_FLOAT_RAW:
+		case SIFT_CENC_FLOAT_BSS:
 			return float_dense(c, &cp->ct, dense);
 		case SIFT_CENC_ALP:
 			if (cp->def->store == SIFT_COLS_INT)

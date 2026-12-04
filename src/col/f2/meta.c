@@ -68,6 +68,7 @@ sift_col_meta_lock(Relation rel, int lockmode)
 	Buffer		buf;
 
 	Assert(!sift_extension_held());
+	sift_standby_recycled_attach();
 	buf = sift_blk_read(rel, SIFT_METAPAGE_BLKNO, lockmode);
 
 	sift_col_meta_validate(rel, BufferGetPage(buf), lockmode == BUFFER_LOCK_EXCLUSIVE);

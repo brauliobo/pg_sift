@@ -18,6 +18,7 @@
 #include "core/f2/manifest/manifest.h"
 #include "core/page_io.h"
 #include "core/part_lock.h"
+#include "core/shm/lease.h"
 #endif
 
 #define SL(pg)	((SiftL0SlabPageData *) SiftPageGetData(pg))
@@ -353,6 +354,76 @@ href_alloc(void *ctx)
 	return fresh.blk;
 }
 
+/*
+ * Under the stripe of a shard (sift_l0_shard_apply): the pages and their generations from the spare ones of this backend, or from what the slot of the file holds, the allocator never asked.
+ * Pages are taken before generations: pages the chunk has no generations for are kept bare for the writer to number outside the stripe, and no generation is spent on pages the pool does not have
+ */
+static bool
+href_alloc_pooled(void *ctx, BlockNumber *blks, int n)
+{
+	SiftHrefIo *h = ctx;
+	uint64		gen;
+
+	Assert(h->nfresh + n <= lengthof(h->fresh));
+	if (h->nspare >= n)
+	{
+		for (int i = 0; i < n; i++)
+			blks[i] = (h->fresh[h->nfresh++] = h->spare[--h->nspare]).blk;
+		return true;
+	}
+	if (h->nbare + n > lengthof(h->bare) || !sift_lease_page_take(&h->rel->rd_locator, blks, n))
+		return false;
+	if (!sift_lease_take_try(SIFT_LEASE_GEN, &h->rel->rd_locator, n, &gen))
+	{
+		memcpy(h->bare + h->nbare, blks, n * sizeof(BlockNumber));
+		h->nbare += n;
+		return false;
+	}
+	for (int i = 0; i < n; i++)
+		h->fresh[h->nfresh++] = (SiftMetaNew) {blks[i], gen + i};
+	return true;
+}
+
+void
+sift_href_io_spare_fill(SiftHrefIo *h)
+{
+	BlockNumber blks[SIFT_L0_FRESH_MAX];
+	uint64		gen;
+
+	CHECK_FOR_INTERRUPTS();
+	gen = h->nbare > 0 ? sift_manifest_new_gen(h->rel, (uint32) h->nbare) : 0;
+	for (int i = 0; i < h->nbare; i++)
+	{
+		SiftMetaNew page = {h->bare[i], gen + i};
+
+		if (h->nspare < lengthof(h->spare))
+			h->spare[h->nspare++] = page;
+		else
+			sift_meta_new_release(h->rel, page);
+	}
+	h->nbare = 0;
+	while (h->nspare < lengthof(h->spare))
+		h->spare[h->nspare++] = sift_meta_new(h->rel);
+	for (int i = 0; i < h->nspare; i++)
+		blks[i] = h->spare[i].blk;
+	sift_blk_cover(h->rel, blks, h->nspare);
+}
+
+void
+sift_href_io_spare_release(SiftHrefIo *h)
+{
+	SiftExtent	ext[2 * SIFT_L0_FRESH_MAX];
+	int			n = 0;
+
+	for (int i = 0; i < h->nspare; i++)
+		ext[n++] = (SiftExtent) {h->spare[i].blk, 1};
+	for (int i = 0; i < h->nbare; i++)
+		ext[n++] = (SiftExtent) {h->bare[i], 1};
+	h->nspare = h->nbare = 0;
+	if (n > 0)
+		sift_fsm_release(h->rel, ext, n, InvalidFullTransactionId);
+}
+
 static uint64
 href_gen_of(SiftHrefIo *h, BlockNumber blk)
 {
@@ -446,7 +517,7 @@ void
 sift_href_io_init(SiftHrefIo *h, Relation rel, uint32 part_id)
 {
 	*h = (SiftHrefIo) {.rel = rel,.part_id = part_id,.rd = InvalidBuffer};
-	h->io = (SiftL0PageIO) {.ctx = h,.alloc = href_alloc,.release = href_release,.record_begin = href_begin,.record_page = href_page,
+	h->io = (SiftL0PageIO) {.ctx = h,.alloc = href_alloc,.alloc_pooled = href_alloc_pooled,.release = href_release,.record_begin = href_begin,.record_page = href_page,
 		.record_done = href_done,.record_abort = href_abort,.read_lock = href_rdlock,.read_unlock = href_rdunlock};
 }
 

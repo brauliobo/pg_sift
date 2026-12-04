@@ -33,10 +33,10 @@
 	}
 
 /*
- * The operations of the vector kernels run in two passes, each a loop the compiler vectorizes (core/fmv.h): the first finds out whether any row overflows, the
- * second writes the rows. The _vec function writes nothing and gives false when a row overflows; then the exact function runs: it finds the rows that overflow
- * and raises for a live valid one, and writes the wrapped result of the others. The registers can be the operand of the same row (dst = a), so the loops carry
- * no dependence between rows (SIFT_IVDEP), which restrict could not say.
+ * The operations of the vector kernels are loops the compiler vectorizes (core/fmv.h). When the result is a register of its own, one pass writes the rows and finds
+ * out whether any overflows; when it is an operand (dst = a), a first pass finds that out and a second writes, so that the operands are kept. The _vec function
+ * gives false when a row overflows; then the exact function runs on the operands: it finds the rows that overflow and raises for a live valid one, and writes the
+ * wrapped result of every row. The loops carry no dependence between rows (SIFT_IVDEP), which restrict could not say.
  */
 #define DEF_INT_EXACT(LINKAGE, NAME, T, BUILTIN, ERR) \
 LINKAGE void \
@@ -50,6 +50,17 @@ DEF_INT_EXACT(static, NAME##_exact, T, BUILTIN, ERR) \
 SIFT_FMV_DEFINE(static, bool, NAME##_vec, (T *d, const T *a, const T *b, T bc, bool bk, uint16 n), (d, a, b, bc, bk, n), \
 { \
 	unsigned	bad = 0; \
+	if (d != a && d != b) \
+	{ \
+		SIFT_IVDEP \
+		for (int i = 0; i < n; i++) \
+		{ \
+			const T x = a[i], y = bk ? bc : b[i], r = RES; \
+			bad |= OVF; \
+			d[i] = r; \
+		} \
+		return !bad; \
+	} \
 	SIFT_IVDEP \
 	for (int i = 0; i < n; i++) \
 	{ \
@@ -161,6 +172,17 @@ DEF_UN(vx_abs_i64, int64, INT64_MIN, E_INT8, a[i] < 0 ? (uint64) 0 - (uint64) a[
 SIFT_FMV_DEFINE(static, bool, NAME##_vec, (double *d, const double *a, const double *b, double bc, bool bk, uint16 n), (d, a, b, bc, bk, n), \
 { \
 	unsigned	bad = 0; \
+	if (d != a && d != b) \
+	{ \
+		SIFT_IVDEP \
+		for (int i = 0; i < n; i++) \
+		{ \
+			const double x = a[i], y = bk ? bc : b[i], r = x OP y; \
+			bad |= BAD; \
+			d[i] = r; \
+		} \
+		return !bad; \
+	} \
 	SIFT_IVDEP \
 	for (int i = 0; i < n; i++) \
 	{ \

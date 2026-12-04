@@ -564,7 +564,7 @@ has_covering_proj(const RelOptInfo *out)
 	return false;
 }
 
-static bool
+static void
 stream_try(StreamPlan *p)
 {
 	SiftAggInput in = p->src->input;
@@ -579,16 +579,16 @@ stream_try(StreamPlan *p)
 	const SiftCardStatsView *view = NULL;
 
 	if (!collect(p))
-		return false;
+		return;
 	priv = list_make5(list_make3_int((int) p->src->reloid, (int) p->rel->relid, p->src->is_table), p->scan_tlist, p->keys, p->aggs, (List *) p->extra->havingQual);
 	priv = lappend(priv, p->quals);
 	if (!sift_agg_stream_spec(priv, &in, &spec) || !sift_agg_stream_filters(CurrentMemoryContext, &spec, NULL, &in, filters) ||
 		!sift_agg_vexpr_quals(CurrentMemoryContext, p->quals, p->rel->relid, NULL, &in, &probe))
-		return false;
+		return;
 	for (int i = 0; i < spec.nkeys; i++)
 		atts[i] = in.col[spec.key_slot[i]].attno;
 	if (!sift_agg_rel_sorted_by(p->src->reloid, p->src->is_table, atts, spec.nkeys))
-		return false;
+		return;
 	if (!p->src->is_table)
 		view = sift_agg_rel_card_view(p->src->reloid, false);
 	groups = sift_agg_card_groups(p->root, p->rel, p->src->ix, view, p->keys, p->rel->rows);
@@ -601,7 +601,6 @@ stream_try(StreamPlan *p)
 	open -= saving;
 	scan += cpu_tuple_cost * groups - saving;
 	sift_agg_add_path(p->out, &sift_agg_stream_path_methods, sift_agg_forced(open + (scan - open) / Max(groups, 1.0)), sift_agg_forced(scan), groups, p->root->group_pathkeys, priv, NIL);
-	return true;
 }
 
 void
@@ -621,8 +620,8 @@ sift_agg_stream_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptIn
 	{
 		StreamPlan	p = {.root = root,.rel = input_rel,.out = output_rel,.src = &src[i],.extra = extra};
 
-		if (sift_agg_source_usable(&src[i]) && sift_agg_rel_ordered(src[i].reloid, src[i].is_table) && stream_try(&p))
-			return;
+		if (sift_agg_source_usable(&src[i]) && sift_agg_rel_ordered(src[i].reloid, src[i].is_table))
+			stream_try(&p);
 	}
 }
 

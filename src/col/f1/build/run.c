@@ -346,7 +346,8 @@ copy_row(const SiftColSchema *sc, const SiftColRow *src, SiftColRow *dst, Memory
 			{
 				char	   *s = palloc(Max(src->val[c].len, 1));
 
-				memcpy(s, src->val[c].v.s, src->val[c].len);
+				if (src->val[c].len > 0)
+					memcpy(s, src->val[c].v.s, src->val[c].len);
 				dst->val[c].v.s = s;
 			}
 		}
@@ -355,14 +356,16 @@ copy_row(const SiftColSchema *sc, const SiftColRow *src, SiftColRow *dst, Memory
 			int64		n = src->val[def->parent].isnull ? 0 : src->val[def->parent].v.i;
 
 			dst->elem[c] = palloc(Max(n, 1) * sizeof(SiftColValue));
-			memcpy(dst->elem[c], src->elem[c], n * sizeof(SiftColValue));
+			if (n > 0)
+				memcpy(dst->elem[c], src->elem[c], n * sizeof(SiftColValue));
 			if (def->store == SIFT_COLS_STR)
 				for (int64 i = 0; i < n; i++)
 					if (!dst->elem[c][i].isnull)
 					{
 						char	   *s = palloc(Max(dst->elem[c][i].len, 1));
 
-						memcpy(s, dst->elem[c][i].v.s, dst->elem[c][i].len);
+						if (dst->elem[c][i].len > 0)
+							memcpy(s, dst->elem[c][i].v.s, dst->elem[c][i].len);
 						dst->elem[c][i].v.s = s;
 					}
 		}

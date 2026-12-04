@@ -1,5 +1,5 @@
 -- Fetches by address of rows whose column deltas the transaction still stages: a TID scan reads a row of a granule, the transaction updates another row of it in place, and a fetch of that
--- row by its address reads its new value, not the patches it read before. An empty TEMP sift_table (new, or truncated) answers a fetch by address with no row.
+-- row by its address reads its new value, not the patches it read before, nor those of a savepoint rolled back. An empty TEMP sift_table (new, or truncated) answers a fetch by address with no row.
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET enable_seqscan = off;
 CREATE TABLE fpd (id int PRIMARY KEY, counter_a int, label text) USING sift_table WITH (autovacuum_enabled = off);
@@ -24,6 +24,16 @@ SELECT id, counter_a FROM fpd WHERE ctid = (SELECT ctid FROM fpd WHERE id = 2);
 ----+-----------
   2 |       200
 (1 row)
+
+SAVEPOINT s;
+UPDATE fpd SET counter_a = 300 WHERE id IN (2, 3);
+ROLLBACK TO s;
+SELECT id, counter_a FROM fpd WHERE ctid IN (SELECT ctid FROM fpd WHERE id IN (2, 3)) ORDER BY id;
+ id | counter_a 
+----+-----------
+  2 |       200
+  3 |         3
+(2 rows)
 
 COMMIT;
 DROP TABLE fpd;

@@ -166,6 +166,9 @@ eval_bound(ExprContext *ec, Oid coltype, ExprState *e, Oid btype, int strat, boo
 	{
 		if (strat == BTGreaterStrategyNumber)
 			return BOUND_EMPTY;
+		/* the times of a date leaf saturate from 294277-01-10 on: +infinity is told apart from those dates only by a bound that takes both */
+		if (coltype == DATEOID && strat != BTLessEqualStrategyNumber)
+			return BOUND_FALLBACK;
 		*out = PG_INT64_MAX;
 		if (upper)
 			*hi_max = (strat == BTLessEqualStrategyNumber);
@@ -202,7 +205,7 @@ eval_bound(ExprContext *ec, Oid coltype, ExprState *e, Oid btype, int strat, boo
 				date_to_tz_ovf(day, &ovf) == t ? (int64) day : (int64) day + 1;
 		}
 		if (pg_mul_s64_overflow(day_bound, USECS_PER_DAY, out))
-			*out = day_bound < 0 ? PG_INT64_MIN + 1 : PG_INT64_MAX;
+			return BOUND_FALLBACK;
 		if (upper)
 			*hi_max = false;
 		return BOUND_OK;
@@ -231,11 +234,22 @@ eval_bound(ExprContext *ec, Oid coltype, ExprState *e, Oid btype, int strat, boo
 	}
 }
 
+static int64
+bucket_start(ScopeTimeGrain grain, int32 bucket)
+{
+	return grain == SCOPE_GRAIN_YEAR ? sift_scope_year_start(bucket) : grain == SCOPE_GRAIN_DAY ? sift_scope_day_start(bucket) : sift_scope_month_start(bucket);
+}
+
+bool
+sift_f2_scope_bucket_ok(Oid time_type, ScopeTimeGrain grain, int32 bucket)
+{
+	return time_type != DATEOID || bucket_start(grain, bucket) < END_TIMESTAMP;
+}
+
 Datum
 sift_f2_scope_bucket_datum(Oid type, ScopeTimeGrain grain, int32 bucket)
 {
-	const int64 start = grain == SCOPE_GRAIN_YEAR ? sift_scope_year_start(bucket) :
-		grain == SCOPE_GRAIN_DAY ? sift_scope_day_start(bucket) : sift_scope_month_start(bucket);
+	const int64 start = bucket_start(grain, bucket);
 
 	if (type != DATEOID)
 		return TimestampTzGetDatum(start);

@@ -203,14 +203,22 @@ sift_l0_hot_refs(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftL0
 		.flush_now_pages = sift_maint_here_available() ? SIFT_L0_SLAB_ADAPT_MAX_PAGES : SIFT_L0_SLAB_WATCHDOG_PAGES};
 	PG_TRY();
 	{
-		result = sift_l0_href_submit(&t->gc, &c, &rel->rd_locator, part_id, my_shard(), dir, refs, n, applied);
+		uint32		part;
+
+		while ((result = sift_l0_href_submit(&t->gc, &c, &rel->rd_locator, part_id, my_shard(), dir, refs + *applied, n - *applied, &part)) == SIFT_L0_GC_NO_PAGES)
+		{
+			*applied += part;
+			sift_href_io_spare_fill(&h);
+		}
+		*applied += part;
+		sift_href_io_spare_release(&h);
 		if (result == SIFT_L0_GC_APPLIED)
 			flush_if_wanted(rel, part_id, key_lo, shm);
 	}
 	PG_CATCH();
 	{
-		sift_fsm_note_orphans(&rel->rd_locator);
 		unhold(shm);
+		sift_fsm_note_orphans(&rel->rd_locator);
 		PG_RE_THROW();
 	}
 	PG_END_TRY();
@@ -237,21 +245,27 @@ sift_l0_hot_batches(Relation rel, uint64 part_id, const uint8 *key_lo, const Sif
 		.flush_now_pages = sift_maint_here_available() ? SIFT_L0_SLAB_ADAPT_MAX_PAGES : SIFT_L0_SLAB_WATCHDOG_PAGES};
 	PG_TRY();
 	{
-		for (; *applied < nrecs; (*applied)++)
+		while (*applied < nrecs)
 		{
 			SiftL0GcReq req = {.locator = rel->rd_locator,.part_id = part_id,.shard_id = (uint16) my_shard(),.expect_slab_blk = dir,
 				.expect_pd_blk = NO_BLOCK,.rec = recs[*applied],.rec_bytes = recs[*applied]->bytes};
 
-			if ((result = sift_l0_gc_submit(&t->gc, &req, sift_l0_shard_apply, &c)) != SIFT_L0_GC_APPLIED)
+			result = sift_l0_gc_submit(&t->gc, &req, sift_l0_shard_apply, &c);
+			if (result == SIFT_L0_GC_NO_PAGES)
+				sift_href_io_spare_fill(&h);
+			else if (result == SIFT_L0_GC_APPLIED)
+				(*applied)++;
+			else
 				break;
 		}
+		sift_href_io_spare_release(&h);
 		if (result == SIFT_L0_GC_APPLIED)
 			flush_if_wanted(rel, part_id, key_lo, shm);
 	}
 	PG_CATCH();
 	{
-		sift_fsm_note_orphans(&rel->rd_locator);
 		unhold(shm);
+		sift_fsm_note_orphans(&rel->rd_locator);
 		PG_RE_THROW();
 	}
 	PG_END_TRY();
@@ -385,8 +399,8 @@ sift_l0_settle(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPart
 	}
 	PG_CATCH();
 	{
-		sift_fsm_note_orphans(&rel->rd_locator);
 		unhold(shm);
+		sift_fsm_note_orphans(&rel->rd_locator);
 		PG_RE_THROW();
 	}
 	PG_END_TRY();
@@ -437,6 +451,7 @@ flush_unshared(HotFlush *hf, const SiftPartSpec *spec, BlockNumber anchor)
 	{
 		hf->has_part = sift_l0_slab_write_part(hf->rel, hf->part_id, spec, rb, &hf->part);
 		flush_publish(hf, NO_BLOCK);
+		sift_l0_dir_release(&h.io, anchor, true);
 	}
 	PG_CATCH();
 	{
@@ -445,7 +460,6 @@ flush_unshared(HotFlush *hf, const SiftPartSpec *spec, BlockNumber anchor)
 	}
 	PG_END_TRY();
 	sift_rowbuf_free(rb);
-	sift_l0_dir_release(&h.io, anchor, true);
 }
 
 /*
@@ -484,8 +498,8 @@ flush_shared(HotFlush *hf, const SiftPartSpec *spec, SiftL0Table *t, SiftL0Shard
 	}
 	PG_CATCH();
 	{
-		sift_fsm_note_orphans(&hf->rel->rd_locator);
 		unhold(shm);
+		sift_fsm_note_orphans(&hf->rel->rd_locator);
 		PG_RE_THROW();
 	}
 	PG_END_TRY();

@@ -15,6 +15,7 @@ int			test_kill(pid_t pid, int sig);
 #define kill test_kill
 #include "agg/gpu/worker.c"
 static bool test_cas_u64(volatile pg_atomic_uint64 *ptr, uint64 *expected, uint64 newval);
+#undef pg_atomic_compare_exchange_u64
 #define pg_atomic_compare_exchange_u64 test_cas_u64
 #include "agg/gpu/slot.c"
 #undef pg_atomic_compare_exchange_u64

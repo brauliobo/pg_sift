@@ -20,21 +20,23 @@ src/col/f1/unit.c	src/col/f1/amscan/amscan.c src/col/f1/amscan/cost.c src/core/m
 src/core/span.c	src/col/f1/amscan/amscan.c src/bm25/amscan.c
 src/table/f1/wbuf.c	src/table/f1/analyze.c src/table/f1/fetch.c src/table/f1/scan.c
 src/table/f1/page_rec.c	src/table/f1/analyze.c src/table/f1/fetch.c src/table/f1/scan.c
-src/col/granule/granule.c	src/col/f2/scan/fetch.c src/col/f2/write.c
-src/col/granule/dec.c	src/col/f2/scan/fetch.c src/col/f2/write.c
-src/col/granule/dec_fsst.c	src/col/f2/scan/fetch.c src/col/f2/write.c
-src/col/granule/promo.c	src/col/f2/scan/fetch.c src/col/f2/write.c
-src/col/granule/promo_prefix.c	src/col/f2/scan/fetch.c src/col/f2/write.c
-src/col/granule/tid.c	src/col/f2/scan/fetch.c src/col/f2/write.c
-src/col/granule/vec.c	src/col/f2/scan/fetch.c src/col/f2/write.c
+src/col/granule/granule.c	src/col/f2/agg/bridge.c src/col/f2/scan/fetch.c src/col/f2/write.c
+src/col/granule/dec.c	src/col/f2/agg/bridge.c src/col/f2/scan/fetch.c src/col/f2/write.c
+src/col/granule/dec_alprd.c	src/col/f2/agg/bridge.c src/col/f2/scan/fetch.c src/col/f2/write.c
+src/col/granule/dec_fsst.c	src/col/f2/agg/bridge.c src/col/f2/scan/fetch.c src/col/f2/write.c
+src/col/granule/promo.c	src/col/f2/agg/bridge.c src/col/f2/scan/fetch.c src/col/f2/write.c
+src/col/granule/promo_prefix.c	src/col/f2/agg/bridge.c src/col/f2/scan/fetch.c src/col/f2/write.c
+src/col/granule/tid.c	src/col/f2/agg/bridge.c src/col/f2/scan/fetch.c src/col/f2/write.c
+src/col/granule/vec.c	src/col/f2/agg/bridge.c src/col/f2/scan/fetch.c src/col/f2/write.c
 src/col/f2/cube/ring_io.c	-
-src/col/f2/l0/batch_codec.c	src/col/f2/scan/fetch.c src/col/f2/write.c
+src/col/f2/l0/batch_codec.c	src/col/f2/agg/bridge.c src/col/f2/scan/fetch.c src/col/f2/write.c
+src/col/f2/l0/shard_dir.c	src/col/f2/agg/bridge.c src/col/f2/scan/fetch.c src/col/f2/write.c
 src/col/granule/filter.c	src/col/f2/scan/fetch.c
 src/col/granule/cfilt/str_simd.c	src/col/f2/scan/fetch.c
 src/table/f2/ddl.c	-
 src/col/f2/point_dir.c	src/col/f2/scan/fetch.c
-src/col/granule/codes.c	src/col/f2/scan/fetch.c src/col/f2/write.c
-src/col/granule/enc_frame.c	src/col/f2/scan/fetch.c src/col/f2/write.c
+src/col/granule/codes.c	src/col/f2/agg/bridge.c src/col/f2/scan/fetch.c src/col/f2/write.c
+src/col/granule/enc_frame.c	src/col/f2/agg/bridge.c src/col/f2/scan/fetch.c src/col/f2/write.c
 src/col/f2/tid/hash.c	-
 src/table/f2/row/pack.c	-
 src/col/f2/locate.c	-
@@ -44,3 +46,7 @@ src/col/f2/del/pend_xlog.c	-
 src/col/f2/l0/xlog.c	-
 src/core/f2/manifest/log.c	-
 src/col/f2/vac_sparse.c	src/col/f2/write.c
+src/col/f2/col_delta/idx.c	src/col/f2/scan/fetch.c src/col/f2/track.c
+src/col/f2/cube/access.h	src/col/f2/agg/scope/run.c src/col/f2/scope/refresh.c src/col/f2/store/ops_scope.c
+src/col/f2/cube/ent_month_read.c	src/col/f2/agg/scope/run.c src/col/f2/scope/refresh.c src/col/f2/store/ops_scope.c
+src/col/f2/cube/object.c	src/col/f2/agg/scope/run.c src/col/f2/scope/refresh.c src/col/f2/store/ops_scope.c

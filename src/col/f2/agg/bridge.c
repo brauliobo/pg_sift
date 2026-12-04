@@ -21,6 +21,7 @@
 #include "col/f2/agg/scan_int.h"
 #include "col/f2/pred/pred.h"
 #include "col/f2/part/format.h"
+#include "core/errctx.h"
 #include "core/f2/par_part.h"
 #include "core/memtrack.h"
 #include "core/popcount.h"
@@ -437,6 +438,7 @@ fill_rows(F2Src *s, const F2AggGran *g, int r0, int n, int k0, bool own_strs)
 			const bool	ok = !v->isnull[r];
 
 			set_bit(s->valid[i], k, ok);
+			SIFT_INVARIANT(ok || ic->typid != NUMERICOID || v->tag == NULL || v->tag[r] != SIFT_COLTAG_NUMBER, "a numeric read as a scaled integer holds no number outside its typmod");
 			if (!ok && ic->typid == NUMERICOID && v->tag != NULL && v->tag[r] == SIFT_COLTAG_UNSURE)
 			{
 				set_bit(s->nan[i], k, true);
@@ -826,10 +828,8 @@ merge_next(F2Src *s)
 }
 
 static bool
-src_next(SiftAggSource *base, SiftAggBatch *out)
+src_batch(F2Src *s, SiftAggBatch *out)
 {
-	F2Src	   *s = (F2Src *) base;
-
 	if (s->par != NULL)
 	{
 		for (;;)
@@ -850,6 +850,19 @@ src_next(SiftAggSource *base, SiftAggBatch *out)
 		if (n > 0 && batch_finish(s, n, out))
 			return true;
 	}
+}
+
+static bool
+src_next(SiftAggSource *base, SiftAggBatch *out)
+{
+	F2Src	   *s = (F2Src *) base;
+	SiftErrCtx	ctx;
+	bool		got;
+
+	sift_errctx_push(&ctx, RelationGetRelid(s->c->index));
+	got = src_batch(s, out);
+	sift_errctx_pop(&ctx);
+	return got;
 }
 
 static bool

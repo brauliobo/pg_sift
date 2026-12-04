@@ -20,12 +20,13 @@
 #include "core/maint/pacer.h"
 #include "core/page_io.h"
 #include "core/ring.h"
+#include "core/span.h"
 
 /* The strings of a dictionary of the part (SIFT_DICT_KIND_STR), decoded from their lists of SIFT_DICTS_CHUNK */
 static void
 read_str_dict(Relation rel, const SiftPart *part, MemoryContext cx, const char *sec, const SiftDictsEntry *e, SiftPartDict *d)
 {
-	uint64		at = 0;
+	SiftSpan	rest = sift_span_make(sec, e->len);
 	uint32		total = 0;
 	uint64		cap = e->len > MaxAllocSize / 4 ? MaxAllocSize : Max(e->len, 1) * 4,
 				used = 0;
@@ -40,19 +41,20 @@ read_str_dict(Relation rel, const SiftPart *part, MemoryContext cx, const char *
 	d->off[0] = 0;
 	for (uint32 ch = 0; ch < SIFT_DICT_ENTRY_NCHUNKS(e->nchunks); ch++)
 	{
-		uint32		hdr[2],
+		uint32		blen,
+					nstr,
 				   *coff;
 		char	   *cbytes;
+		SiftSpan	blob;
 
-		if (at + 8 > e->len)
+		if (!sift_span_try_read_u32le(&rest, &blen) || !sift_span_try_read_u32le(&rest, &nstr))
 			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "A dictionary of the part is cut short.");
-		memcpy(hdr, sec + at, 8);
-		if (at + 8 + hdr[0] > e->len || total + hdr[1] > e->n)
+		if (!sift_span_try_take(&rest, MAXALIGN((uint64) blen), &blob) || nstr > e->n - total)
 			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "A chunk of a dictionary of the part does not fit it.");
-		sift_cc_decode_strs(cx, (const uint8 *) sec + at + 8, hdr[0], hdr[1], hdr[1], 0, &coff, &cbytes);
-		if (used + coff[hdr[1]] > cap)
+		sift_cc_decode_strs(cx, sift_span_ptr(blob), blen, nstr, nstr, 0, &coff, &cbytes);
+		if (used + coff[nstr] > cap)
 		{
-			uint64 need = used + coff[hdr[1]];
+			uint64 need = used + coff[nstr];
 
 			if (need > PG_UINT32_MAX)
 				SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "A dictionary of the part exceeds the maximum allocation size.");
@@ -61,14 +63,13 @@ read_str_dict(Relation rel, const SiftPart *part, MemoryContext cx, const char *
 			/* check-memory: allow one part dictionary, bounded by SEC_DICTS */
 			bytes = repalloc_huge(bytes, (Size) cap);
 		}
-		memcpy(bytes + used, cbytes, coff[hdr[1]]);
-		for (uint32 j = 1; j <= hdr[1]; j++)
+		memcpy(bytes + used, cbytes, coff[nstr]);
+		for (uint32 j = 1; j <= nstr; j++)
 			d->off[total + j] = used + coff[j];
-		used += coff[hdr[1]];
-		total += hdr[1];
+		used += coff[nstr];
+		total += nstr;
 		pfree(coff);
 		pfree(cbytes);
-		at += 8 + MAXALIGN(hdr[0]);
 	}
 	if (total != e->n)
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "A dictionary of the part holds %u strings, its table says %u.", total, e->n);
@@ -271,6 +272,21 @@ sift_part_read_gdesc(Relation rel, const SiftPart *part, uint32 g)
 	return d;
 }
 
+bool
+sift_part_granule_fits(const SiftPart *part, const SiftSecDirEntry *gs, const SiftGranuleDesc *gd)
+{
+	return gs != NULL && sift_range_within(gd->data_off, gd->data_len, gs->len) && sift_part_granule_hdrlen(part) <= gd->data_len && gd->nrows > 0 &&
+		gd->nrows <= SIFT_GRANULE_ROWS;
+}
+
+bool
+sift_part_granule_head_ok(const SiftPart *part, const char *rec, const SiftGranuleDesc *gd)
+{
+	const SiftGranuleHeader *h = (const SiftGranuleHeader *) rec;
+
+	return h->magic == SIFT_GRANULE_MAGIC && h->nchunks == part->hdr.ncols + 1 && h->nrows == gd->nrows;
+}
+
 static uint32
 granule_prefix_len(uint64 base, uint32 hdrlen, uint32 len)
 {
@@ -308,18 +324,36 @@ read_granule_ranges(Relation rel, const SiftPart *part, SiftByteRange *ranges, i
 		sift_part_read_ranges(rel, part, ranges, nr, rec, SIFT_IOS_SELECTIVE);
 }
 
-/* The header of granule g and the chunks wanted (want[c] for leaf c; NULL: every chunk) into rec, the data_len bytes of the record of d */
+/* The chunks of h a read of the leaves wanted takes: the first, those of the leaves, and the lengths of the arrays whose elements a wanted leaf holds */
+static bool *
+granule_chunks_taken(const SiftGranuleHeader *h, const bool *want)
+{
+	bool	   *take = palloc0(h->nchunks * sizeof(bool));
+
+	take[0] = true;
+	for (uint32 c = 1; c < h->nchunks; c++)
+	{
+		const uint32 group = (h->chunks[c].flags >> SIFT_CHUNK_GROUP_SHIFT) + 1;
+
+		take[c] |= want[c - 1];
+		if (want[c - 1] && (h->chunks[c].flags & SIFT_CHUNK_ELEMS) && group < h->nchunks)
+			take[group] = true;
+	}
+	return take;
+}
+
+/* The header of granule g and the chunks wanted (want[c] for leaf c, with the lengths of its arrays; NULL: every chunk) into rec, the data_len bytes of the record of d */
 void
 sift_part_read_granule_into(Relation rel, const SiftPart *part, uint32 g, const bool *want, const SiftGranuleDesc *d, char *rec)
 {
 	const SiftSecDirEntry *gs = sift_part_section(part, SEC_GRANULES);
 	uint32		nchunks = part->hdr.ncols + 1,
-				hdrlen = offsetof(SiftGranuleHeader, chunks) + nchunks * sizeof(SiftChunkRef);
+				hdrlen = sift_part_granule_hdrlen(part);
 	const SiftGranuleHeader *h;
 	uint64		base;
 	uint32		prefix;
 
-	if (gs == NULL || d->data_off + d->data_len > gs->len || hdrlen > d->data_len)
+	if (!sift_part_granule_fits(part, gs, d))
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Granule %u of the part is outside its section.", g);
 	base = gs->off + d->data_off;
 	prefix = want == NULL ? d->data_len : hdrlen;
@@ -330,17 +364,19 @@ sift_part_read_granule_into(Relation rel, const SiftPart *part, uint32 g, const 
 	if (want != NULL)
 	{
 		SiftByteRange *ranges = palloc(nchunks * sizeof(SiftByteRange));
+		bool	   *take;
 		int			nr = 0;
 
-		if (h->magic != SIFT_GRANULE_MAGIC || h->nchunks != nchunks)
+		if (!sift_part_granule_head_ok(part, rec, d))
 			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Granule %u of the part does not start with its header.", g);
+		take = granule_chunks_taken(h, want);
 		for (uint32 c = 0; c < nchunks; c++)
 		{
 			const SiftChunkRef *ref = &h->chunks[c];
 			uint64		end = (uint64) ref->off + ref->len;
 			uint32		from = Max(ref->off, prefix);
 
-			if (c > 0 && !want[c - 1])
+			if (!take[c])
 				continue;
 			if (end > d->data_len || ref->off < hdrlen)
 				SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Chunk %u of granule %u lies outside it.", c, g);
@@ -348,6 +384,7 @@ sift_part_read_granule_into(Relation rel, const SiftPart *part, uint32 g, const 
 				ranges[nr++] = (SiftByteRange) {.off = base + from,.len = end - from,.dst_off = from};
 		}
 		read_granule_ranges(rel, part, ranges, nr, rec);
+		pfree(take);
 		pfree(ranges);
 	}
 }
@@ -356,9 +393,12 @@ char *
 sift_part_read_granule_cols(Relation rel, const SiftPart *part, uint32 g, const bool *want, SiftGranuleDesc *desc)
 {
 	SiftGranuleDesc d = sift_part_read_gdesc(rel, part, g);
-	/* check-memory: allow one granule record, bounded by its rows */
-	char	   *rec = MemoryContextAllocHuge(CurrentMemoryContext, d.data_len);
+	char	   *rec;
 
+	if (!sift_part_granule_fits(part, sift_part_section(part, SEC_GRANULES), &d))
+		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Granule %u of the part is outside its section.", g);
+	/* check-memory: allow one granule record, bounded by its rows */
+	rec = MemoryContextAllocHuge(CurrentMemoryContext, d.data_len);
 	sift_part_read_granule_into(rel, part, g, want, &d, rec);
 	*desc = d;
 	return rec;
@@ -368,9 +408,9 @@ static void
 lazy_granule_init(Relation rel, const SiftPart *part, const SiftSecDirEntry *gs, uint32 g, const SiftGranuleDesc *gd, SiftLazyGranule *lg)
 {
 	uint32		nchunks = part->hdr.ncols + 1,
-				hdrlen = offsetof(SiftGranuleHeader, chunks) + nchunks * sizeof(SiftChunkRef);
+				hdrlen = sift_part_granule_hdrlen(part);
 
-	if (gs == NULL || gd->data_off + gd->data_len > gs->len || hdrlen > gd->data_len)
+	if (!sift_part_granule_fits(part, gs, gd))
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Granule %u of the part is outside its section.", g);
 	lg->part = part;
 	lg->gd = *gd;
@@ -384,9 +424,7 @@ lazy_granule_init(Relation rel, const SiftPart *part, const SiftSecDirEntry *gs,
 static void
 lazy_granule_check(Relation rel, const SiftLazyGranule *lg, uint32 g)
 {
-	const SiftGranuleHeader *h = (const SiftGranuleHeader *) lg->rec;
-
-	if (h->magic != SIFT_GRANULE_MAGIC || h->nchunks != lg->nchunks)
+	if (!sift_part_granule_head_ok(lg->part, lg->rec, &lg->gd))
 		SIFT_SEG_CORRUPT(rel, lg->part->hdr.part_gen, "Granule %u of the part does not start with its header.", g);
 }
 
@@ -511,17 +549,18 @@ uint16
 sift_part_read_nonnull_rows(Relation rel, const SiftPart *part, const SiftGranuleDesc *gdesc, int col, uint16 *out, uint16 cap)
 {
 	const SiftSecDirEntry *gs = sift_part_section(part, SEC_GRANULES);
-	uint32		nchunks = part->hdr.ncols + 1,
-				hdrlen = offsetof(SiftGranuleHeader, chunks) + nchunks * sizeof(SiftChunkRef),
+	uint32		hdrlen = sift_part_granule_hdrlen(part),
 				vlen;
 	char	   *hdr;
 	SiftChunkRef ref;
 	char	   *bytes;
 
-	if (col < 0 || (uint32) col + 1 >= nchunks || gs == NULL || gdesc->data_off + gdesc->data_len > gs->len || hdrlen > gdesc->data_len)
+	if (col < 0 || (uint32) col >= part->hdr.ncols || !sift_part_granule_fits(part, gs, gdesc))
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Column %d of a granule is outside the part.", col);
 	hdr = palloc(hdrlen);
 	sift_part_read_bytes(rel, part, gs->off + gdesc->data_off, hdrlen, hdr);
+	if (!sift_part_granule_head_ok(part, hdr, gdesc))
+		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "A granule of the part does not start with its header.");
 	memcpy(&ref, ((const SiftGranuleHeader *) hdr)->chunks + col + 1, sizeof(ref));
 	vlen = sift_chunk_validity_len(&ref, gdesc->nrows);
 	if ((uint64) ref.off + ref.len > gdesc->data_len || ref.off < hdrlen || (ref.flags & SIFT_CHUNK_ELEMS) || (!(ref.flags & SIFT_CHUNK_COMPRESSED) && ref.len < vlen))
@@ -612,6 +651,8 @@ sift_part_read_vers(Relation rel, const SiftPart *part, const SiftGranuleDesc *d
 	if (vs == NULL)
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Granule %u is not frozen and the part has no version section.", g);
 	before = vers_before(part, dir, g);
+	if (dir[g].nrows > SIFT_GRANULE_ROWS || !sift_range_within(before * sizeof(SiftRowVer), (uint64) dir[g].nrows * sizeof(SiftRowVer), vs->len))
+		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The versions of granule %u lie outside the version section of the part.", g);
 	/* check-memory: allow the rows of one granule, at most SIFT_GRANULE_ROWS */
 	out = palloc(dir[g].nrows * sizeof(SiftRowVer));
 	sift_part_read_bytes(rel, part, vs->off + before * sizeof(SiftRowVer), dir[g].nrows * sizeof(SiftRowVer), out);

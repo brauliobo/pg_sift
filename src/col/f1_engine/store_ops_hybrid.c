@@ -407,7 +407,8 @@ fold_slice(HybFold *vf, const uint64 *tid, const uint64 *live, const uint64 *may
 }
 
 static void
-hybrid_fold_batch_scored(struct SiftAggScan *f, const uint64 *tid, const uint64 *live, const uint64 *maybe, const void *views, const float4 *score, int total)
+hybrid_fold_batch_scored(struct SiftAggScan *f, const uint64 *tid, const uint64 *live, const uint64 *maybe, const void *views, const float4 *score, int total,
+						 bool (*vm_trusted) (void *arg), void *vm_arg)
 {
 	HybFold    *vf = (HybFold *) f;
 

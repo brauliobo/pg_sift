@@ -36,8 +36,8 @@
 #include "agg/safety.h"
 #include "agg/scope/scope.h"
 #include "agg/settings.h"
+#include "agg/source_rel.h"
 #include "col/am.h"
-#include "core/catalog.h"
 #include "core/compat.h"
 #include "core/memtrack.h"
 #include "core/sql/sql.h"
@@ -46,25 +46,6 @@ static planner_hook_type prev_planner_hook;
 
 /* PostgreSQL's fuzz factor of path costs (STD_FUZZ_FACTOR, optimizer/util/pathnode.c): its planner takes plans this close as costing the same */
 #define CTE_COST_FUZZ	1.01
-
-/* does the relation hold the rows of an aggregate scan: a sift_table, or a table with a sift_col index */
-static bool
-scannable_rel(Oid relid)
-{
-	Relation	rel;
-	bool		found = false;
-
-	if (sift_relid_is_sift_table(relid))
-		return true;
-	rel = RelationIdGetRelation(relid);
-	if (!RelationIsValid(rel))
-		return false;
-	if (rel->rd_rel->relhasindex)
-		foreach_oid(ix, RelationGetIndexList(rel))
-			found |= sift_relid_relam(ix) == sift_catalog()->col_am;
-	RelationClose(rel);
-	return found;
-}
 
 typedef struct CteKey
 {
@@ -230,7 +211,7 @@ reads_scannable_walker(Node *n, ScanWalk *w)
 			RelRead    *read = hash_search(w->memo->rels, &rte->relid, HASH_ENTER, &exists);
 
 			if (!exists)
-				read->scannable = scannable_rel(rte->relid);
+				read->scannable = sift_agg_rel_scannable(rte->relid);
 			w->scannable |= read->scannable;
 		}
 		return false;
@@ -281,7 +262,7 @@ scope_cte_refs_walker(Node *n, ScopeCteWalk *w)
 
 		if (sub != NULL)
 			foreach_node(RangeTblEntry, rte, sub->rtable)
-				if (rte->rtekind == RTE_RELATION && scannable_rel(rte->relid))
+				if (rte->rtekind == RTE_RELATION && sift_agg_rel_scannable(rte->relid))
 					own_scan = true;
 		/* A non-scannable IN/EXISTS SubLink (e.g. `IN (SELECT id FROM cte)`) acts as a filter on the enclosing query. */
 		if (sub != NULL && !own_scan && (sl->subLinkType == ANY_SUBLINK || sl->subLinkType == EXISTS_SUBLINK))

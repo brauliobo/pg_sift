@@ -36,6 +36,7 @@
 #include "col/track_hear.h"
 #include "col/f2/l0/stage.h"
 #include "col/f2/vacuum/run.h"
+#include "core/errctx.h"
 #include "core/dispatch.h"
 #include "core/memtrack.h"
 #include "core/quarantine/quarantine.h"
@@ -389,13 +390,17 @@ stage_tombstone(TrackTarget *t, MemoryContext diff_cx, Relation index, TriggerDa
 	sift_stage_delete(t->stage, key, sift_f2_tid(tid), sift_stage_by(GetCurrentTransactionId(), HeapTupleHeaderGetCmax(td->tg_trigtuple->t_data)));
 }
 
+/* ctx_make took RowExclusiveLock on the target for the transaction (a context made in an aborted subtransaction is made again): a row takes no lock of its own */
 static void
 stage_for(TrackTarget *t, MemoryContext diff_cx, TriggerData *td, const ItemPointerData *tid)
 {
-	Relation	index = index_open(t->index, AccessShareLock);
+	Relation	index = index_open(t->index, NoLock);
+	SiftErrCtx	ctx;
 
+	sift_errctx_push(&ctx, t->index);
 	stage_tombstone(t, diff_cx, index, td, tid);
-	index_close(index, AccessShareLock);
+	sift_errctx_pop(&ctx);
+	index_close(index, NoLock);
 }
 
 static void
@@ -738,18 +743,6 @@ sift_f2_track_state(Relation index, bool *triggers, bool *heard)
 	table_close(heap, AccessShareLock);
 }
 
-/* The table of the index, locked without a wait: the statement holds the index, and a statement that holds the table may be waiting for it */
-static Relation
-open_heap_briefly(Relation index, LOCKMODE lockmode)
-{
-	Oid			heapid = index->rd_index->indrelid;
-
-	if (!sift_col_hear_lock_briefly(heapid, lockmode))
-		ereport(ERROR, (errcode(ERRCODE_LOCK_NOT_AVAILABLE), errmsg("could not lock the table of index \"%s\" to change its track_changes triggers", RelationGetRelationName(index)),
-						errdetail("A statement holds it, and this one holds the index, which that statement may be waiting for."), errhint("Run the statement again.")));
-	return table_open(heapid, NoLock);
-}
-
 /*
  * The triggers of an index follow its option after ALTER INDEX: the row triggers that stage the deletes of a table, made when they are missing and dropped when the option is off. They give
  * the index no word that every delete reaches it (sift_f2_track_seal is the build's): the deletes made before them are the heap's to tell, which a read of the index checks for every row.
@@ -767,12 +760,12 @@ sift_f2_track_reconcile(Relation index)
 			sift_col_meta_set_heard(index, false, 0, InvalidTransactionId);
 		if (sift_col_hear_find(index, false) == NIL)
 			return;
-		heap = open_heap_briefly(index, AccessExclusiveLock);
+		heap = sift_col_open_heap_briefly(index, AccessExclusiveLock, "change its track_changes triggers");
 		sift_col_hear_remove(index);
 		table_close(heap, NoLock);
 		return;
 	}
-	heap = open_heap_briefly(index, ShareRowExclusiveLock);
+	heap = sift_col_open_heap_briefly(index, ShareRowExclusiveLock, "change its track_changes triggers");
 	sift_f2_track_install(heap, index, false);
 	m = sift_col_meta_read(index);
 	if (!((m.state_flags & SIFT_META_FLAG_DELETES_HEARD) && trigger_whole(heap, index, &witness) &&

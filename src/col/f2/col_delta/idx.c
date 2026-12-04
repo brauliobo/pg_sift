@@ -4,6 +4,8 @@
 #include "postgres.h"
 
 #include "col/f2/col_delta/idx.h"
+#include "col/f2/pred/pred.h"
+#include "core/damage.h"
 #include "core/hash.h"
 #include "table/f2/col_delta/batch_enc.h"
 
@@ -370,21 +372,7 @@ copy_view(ColView *v, int n, MemoryContext cx)
 		else if (v->kind == SIFT_CELL_F8)
 			v->f = memcpy(palloc(Max(n, 1) * sizeof(double)), v->f, n * sizeof(double));
 		else if (v->dcode != NULL)
-		{
-			const char **s = palloc0(Max(n, 1) * sizeof(char *));
-			uint32	   *slen = palloc0(Max(n, 1) * sizeof(uint32));
-
-			for (int r = 0; r < n; r++)
-				if (!v->isnull[r])
-				{
-					s[r] = v->dict->bytes + v->dict->off[v->dcode[r]];
-					slen[r] = v->dict->off[v->dcode[r] + 1] - v->dict->off[v->dcode[r]];
-				}
-			v->s = s;
-			v->slen = slen;
-			v->dcode = NULL;
-			v->dict = NULL;
-		}
+			v->dcode = memcpy(palloc(Max(n, 1) * sizeof(uint32)), v->dcode, n * sizeof(uint32));
 		else
 		{
 			v->s = memcpy(palloc(Max(n, 1) * sizeof(char *)), v->s, n * sizeof(char *));
@@ -394,8 +382,65 @@ copy_view(ColView *v, int n, MemoryContext cx)
 	MemoryContextSwitchTo(old);
 }
 
+/* The code of the string in the dictionary (its strings are in byte order), or d->n when it holds none such */
+static uint32
+dict_code(const SiftGranuleDict *d, const char *s, uint32 len)
+{
+	uint32		lo = 0,
+				hi = d->n;
+
+	while (lo < hi)
+	{
+		uint32		mid = lo + (hi - lo) / 2;
+
+		if (sift_f2_str_cmp(d->bytes + d->off[mid], d->off[mid + 1] - d->off[mid], s, len) < 0)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	return lo < d->n && sift_f2_str_cmp(d->bytes + d->off[lo], d->off[lo + 1] - d->off[lo], s, len) == 0 ? lo : d->n;
+}
+
+/* The leaf as strings instead of codes: a patch wrote a string its dictionary does not hold */
 static void
-put_cell(ColView *v, const SiftColDeltaPatch *p)
+dict_to_strings(ColView *v, int n, MemoryContext cx)
+{
+	const char **s = MemoryContextAllocZero(cx, Max(n, 1) * sizeof(char *));
+	uint32	   *slen = MemoryContextAllocZero(cx, Max(n, 1) * sizeof(uint32));
+
+	for (int r = 0; r < n; r++)
+		if (!v->isnull[r])
+		{
+			s[r] = v->dict->bytes + v->dict->off[v->dcode[r]];
+			slen[r] = v->dict->off[v->dcode[r] + 1] - v->dict->off[v->dcode[r]];
+		}
+	v->s = s;
+	v->slen = slen;
+	v->dcode = NULL;
+	v->dict = NULL;
+}
+
+/* A string patch of a leaf read as codes keeps the codes when the dictionary holds the string, as it does for most updates of a column of few values */
+static void
+put_str(ColView *v, int r, bool isnull, const SiftColDeltaPatch *p, int n, MemoryContext cx)
+{
+	if (v->dcode != NULL)
+	{
+		uint32		code = isnull ? 0 : dict_code(v->dict, p->val.s, p->vlen);
+
+		if (code < v->dict->n)
+		{
+			((uint32 *) v->dcode)[r] = code;
+			return;
+		}
+		dict_to_strings(v, n, cx);
+	}
+	((const char **) v->s)[r] = isnull ? NULL : p->val.s;
+	((uint32 *) v->slen)[r] = isnull ? 0 : p->vlen;
+}
+
+static void
+put_cell(ColView *v, const SiftColDeltaPatch *p, int n, MemoryContext cx)
 {
 	int			r = p->row_ordinal;
 	bool		isnull = (p->flags & SIFT_CDCOL_IS_NULL) != 0;
@@ -404,18 +449,24 @@ put_cell(ColView *v, const SiftColDeltaPatch *p)
 		((bool *) v->keyp)[r] = (p->flags & SIFT_CDCOL_KEY_ABSENT) == 0;
 	if (v->isnull == NULL)
 		return;
+	if (SIFT_CDCOL_KIND(p->flags) != v->kind)
+		SIFT_DAMAGE_INDEX(NULL, errmsg("corrupt column delta: a patch of leaf %d holds cell kind %d, the leaf holds %d", p->attnum, (int) SIFT_CDCOL_KIND(p->flags), (int) v->kind));
 	((bool *) v->isnull)[r] = isnull;
 	((uint8 *) v->tag)[r] = (p->flags & SIFT_CDCOL_HAS_TAG) != 0 ? p->tag : 0;
-	Assert(SIFT_CDCOL_KIND(p->flags) == v->kind);
 	if (v->kind == SIFT_CELL_INT)
 		((int64 *) v->i)[r] = isnull ? 0 : p->val.i;
 	else if (v->kind == SIFT_CELL_F8)
 		((double *) v->f)[r] = isnull ? 0 : p->val.f;
 	else
-	{
-		((const char **) v->s)[r] = isnull ? NULL : p->val.s;
-		((uint32 *) v->slen)[r] = isnull ? 0 : p->vlen;
-	}
+		put_str(v, r, isnull, p, n, cx);
+}
+
+/* A patch names a row of the granule (n rows) and a column, or the address of the row */
+static void
+patch_check(const SiftColDeltaPatch *p, int n)
+{
+	if (p->row_ordinal >= n || p->attnum < SIFT_CD_ATT_TID_REMAP)
+		SIFT_DAMAGE_INDEX(NULL, errmsg("corrupt column delta: a patch names row %u of a granule of %d rows, column %d", p->row_ordinal, n, p->attnum));
 }
 
 void
@@ -426,7 +477,7 @@ sift_cdi_remap_tids(const SiftColDeltaGranMap *gm, uint64 *tids, int n)
 	sift_col_delta_patches_of(&it, gm, SIFT_CD_ATT_TID_REMAP);
 	for (const SiftColDeltaPatch *p; (p = sift_col_delta_patch_next(&it)) != NULL;)
 	{
-		Assert(p->row_ordinal < n);
+		patch_check(p, n);
 		tids[p->row_ordinal] = (uint64) p->val.i;
 	}
 }
@@ -443,13 +494,13 @@ sift_cdi_patch_granule(const SiftColDeltaGranMap *gm, int ncols, ColView *views,
 	{
 		int			leaf = p->attnum - 1;
 
-		Assert(p->row_ordinal < n);
-		if (p->attnum != SIFT_CD_ATT_TID_REMAP && leaf < ncols && (views[leaf].isnull != NULL || views[leaf].keyp != NULL))
+		patch_check(p, n);
+		if (leaf >= 0 && leaf < ncols && (views[leaf].isnull != NULL || views[leaf].keyp != NULL))
 		{
 			if (!copied[leaf])
 				copy_view(&views[leaf], n, cx);
 			copied[leaf] = true;
-			put_cell(&views[leaf], p);
+			put_cell(&views[leaf], p, n, cx);
 		}
 	}
 }

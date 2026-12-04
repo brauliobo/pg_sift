@@ -5,7 +5,10 @@
  *   - sift_part_read_section uses MemoryContextAllocHuge for > 1 GiB sections
  *   - sift_granule_assemble handles >= 1 GiB single-row granules without StringInfo failure
  *   - sift_part_read_nonnull_rows reads a compressed chunk shorter than its uncompressed validity list
- *   - sift_granule_chunk_put refuses a chunk of more values than a granule holds
+ *   - sift_granule_chunk_put and the wide string chunk refuse a chunk of more values than a granule holds
+ *   - sift_part_read_granule_into reads the lengths of the arrays of a wanted column of elements, past the first page of the granule
+ *   - damaged parts are refused before a byte past them is read or written: a dictionary chunk whose count wraps, a granule whose offset wraps past
+ *     its section, a record without its granule header, versions past their section
  */
 #define SIFT_S49_STANDALONE 1
 
@@ -330,6 +333,151 @@ run_row_elems_past_granule(void *arg)
 	sift_granule_chunk_put(&body, &ref, &in, 2);
 }
 
+/* A chunk of wide strings (the bytes of a whole chunk) of more values than a granule, each an exception: refused before its prefix is laid */
+static void
+run_wide_str_past_granule(void *arg)
+{
+	enum { NE = SIFT_GRANULE_ROWS + 1 };
+	uint32	   *slen = palloc(NE * sizeof(uint32));
+	uint8	   *tag = palloc(NE);
+	SiftColIn	col = {.kind = SIFT_CELL_STR,.slen = slen,.tag = tag};
+	SiftPartBuf body = {0};
+	SiftChunkRef ref = {0};
+
+	(void) arg;
+	for (int i = 0; i < NE; i++)
+		slen[i] = 1 << 17;
+	memset(tag, SIFT_COLTAG_OBJECT, NE);
+	(void) sift_chunk_put_wide_str_buf(&body, &col, NE, &ref, &(SiftChunkOpts) {0});
+}
+
+/* A granule whose chunk of lengths lies two pages past its chunk of elements: a read of the elements alone takes the lengths that count them */
+static void
+run_elems_lengths_read(void *arg)
+{
+	enum { NR = 4, NE = 6, GAP = 2 * BLCKSZ };
+	uint32		eoff[NR + 1] = {0, 2, 5, 5, 6};
+	int64		lens[NR] = {2, 3, 0, 1};
+	int64		elems[NE] = {10, 11, 12, 13, 14, 15};
+	uint64		tids[NR] = {1, 2, 3, 4};
+	SiftColIn	cols[2] = {{.kind = SIFT_CELL_INT,.i = lens,.hint = SIFT_CHINT_LIST,.eoff = eoff},
+						   {.kind = SIFT_CELL_INT,.i = elems,.group1 = 1}};
+	SiftGranuleIn in = {.nrows = NR,.ncols = 2,.tid = tids,.cols = cols};
+	const uint32 hlen = offsetof(SiftGranuleHeader, chunks) + 3 * sizeof(SiftChunkRef);
+	SiftGranuleHeader *hdr = palloc0(hlen);
+	StringInfoData lbody,
+				ebody,
+				rec;
+	SiftPart   *p = make_part(1, BLCKSZ, false);
+	SiftGranuleDesc gd = {.nrows = NR};
+	bool		want[2] = {false, true};
+	uint8		tags[SIFT_GRANULE_ROWS];
+	char	   *got;
+	SiftGranuleView v;
+
+	(void) arg;
+	*hdr = (SiftGranuleHeader) {.magic = SIFT_GRANULE_MAGIC,.nrows = NR,.nchunks = 3};
+	sift_granule_chunk_put(&lbody, &hdr->chunks[1], &in, 1);
+	sift_granule_chunk_put(&ebody, &hdr->chunks[2], &in, 2);
+	initStringInfo(&rec);
+	appendBinaryStringInfo(&rec, (char *) hdr, hlen);
+	hdr->chunks[0].off = rec.len;
+	hdr->chunks[2].off = rec.len;
+	hdr->chunks[2].len = ebody.len;
+	appendBinaryStringInfo(&rec, ebody.data, ebody.len);
+	appendBinaryStringInfo(&rec, palloc0(GAP), GAP);
+	hdr->chunks[1].off = rec.len;
+	hdr->chunks[1].len = lbody.len;
+	appendBinaryStringInfo(&rec, lbody.data, lbody.len);
+	memcpy(rec.data, hdr, hlen);
+	gd.data_len = rec.len;
+	p->hdr.ncols = 2;
+	p->hdr.flags |= SIFT_PART_FLAG_INLINE_STREAM;
+	p->secdir->len = rec.len;
+	p->inline_payload = rec.data;
+	p->inline_len = rec.len;
+	got = memset(palloc(rec.len), 0xA5, rec.len);
+	sift_part_read_granule_into(&fake_rel, p, 0, want, &gd, got);
+	v = sift_granule_open(&fake_rel, got, rec.len, &gd);
+	SIFT_CHECKF(sift_granule_tags(&v, 1, tags) == NE, "the elements are counted by their lengths");
+}
+
+/* A dictionary whose chunks count more strings than its table, by a count that wraps 32 bits when added to the strings before it */
+static void
+run_str_dict_count_wrap(void *arg)
+{
+	uint32		off[2] = {0, 5};
+	SiftCcPolicy pol;
+	StringInfoData blob;
+	StringInfoData sec;
+	SiftPart	p = {0};
+	SiftDictsEntry e = {.col = 0,.nchunks = SIFT_DICT_PACK_NC(SIFT_DICT_KIND_STR, 2),.n = 2};
+	SiftPartDict d = {0};
+
+	(void) arg;
+	sift_cc_policy_default(&pol);
+	initStringInfo(&blob);
+	sift_cc_encode_strs(&blob, off, "hello", 1, &pol, NULL);
+	initStringInfo(&sec);
+	for (int ch = 0; ch < 2; ch++)
+	{
+		uint32		hdr[2] = {(uint32) blob.len, ch == 0 ? 1 : UINT32_MAX};
+
+		appendBinaryStringInfo(&sec, (char *) hdr, 8);
+		appendBinaryStringInfo(&sec, blob.data, blob.len);
+	}
+	e.len = sec.len;
+	read_str_dict(&fake_rel, &p, CurrentMemoryContext, sec.data, &e, &d);
+}
+
+/* A directory entry whose offset and length wrap 64 bits past the section of the granules */
+static void
+run_granule_offset_wrap(void *arg)
+{
+	SiftPart   *p = make_part(1, BLCKSZ, false);
+	SiftGranuleDesc gd = {.data_off = UINT64_MAX - 16,.data_len = 4096,.nrows = 1};
+	char	   *rec = palloc(gd.data_len);
+
+	(void) arg;
+	sift_part_read_granule_into(&fake_rel, p, 0, NULL, &gd, rec);
+}
+
+/* The rows with a value of a column of a granule whose record does not start with a granule header: its chunk table alone is sound */
+static void
+run_nonnull_bad_header(void *arg)
+{
+	SiftPart   *p = make_part(1, BLCKSZ, false);
+	char	   *rec = palloc0(BLCKSZ);
+	SiftGranuleHeader *h = (SiftGranuleHeader *) rec;
+	SiftGranuleDesc gd = {.data_len = BLCKSZ,.nrows = 16};
+	uint16		out[16];
+
+	(void) arg;
+	h->chunks[1] = (SiftChunkRef) {.off = offsetof(SiftGranuleHeader, chunks) + 2 * sizeof(SiftChunkRef),.len = 8,.flags = SIFT_CHUNK_ALL_VALID};
+	p->hdr.flags |= SIFT_PART_FLAG_INLINE_STREAM;
+	p->inline_payload = rec;
+	p->inline_len = BLCKSZ;
+	(void) sift_part_read_nonnull_rows(&fake_rel, p, &gd, 0, out, lengthof(out));
+}
+
+/* The versions of a granule that lie past the version section of its part */
+static void
+run_vers_past_section(void *arg)
+{
+	SiftPart   *p = make_part(2, BLCKSZ, false);
+	SiftSecDirEntry *secs = palloc0(2 * sizeof(SiftSecDirEntry));
+	SiftGranuleDesc dir[2] = {{.nrows = 100}, {.nrows = 100}};
+
+	(void) arg;
+	secs[0] = p->secdir[0];
+	secs[1] = (SiftSecDirEntry) {.tag = SEC_VERS,.off = 0,.len = 150 * sizeof(SiftRowVer)};
+	p->secdir = secs;
+	p->hdr.nsec = 2;
+	p->aux = palloc0(sizeof(PartAux));
+	p->aux->cx = CurrentMemoryContext;
+	(void) sift_part_read_vers(&fake_rel, p, dir, 1);
+}
+
 int
 main(void)
 {
@@ -350,6 +498,23 @@ main(void)
 	pgshim_reset();
 	SIFT_CHECKF(!pgshim_try(run_row_elems_past_granule, NULL) && strstr(pgshim_errmsg, "past the 8192 of a granule") != NULL,
 				"a chunk of more elements than a granule holds is refused: %s", pgshim_errmsg);
+	pgshim_reset();
+	SIFT_CHECKF(!pgshim_try(run_wide_str_past_granule, NULL) && strstr(pgshim_errmsg, "past the 8192 of a granule") != NULL,
+				"a wide string chunk of more values than a granule holds is refused: %s", pgshim_errmsg);
+	pgshim_reset();
+	SIFT_CHECKF(pgshim_try(run_elems_lengths_read, NULL), "a read of elements takes their lengths: %s", pgshim_errmsg);
+	pgshim_reset();
+	SIFT_CHECKF(!pgshim_try(run_str_dict_count_wrap, NULL) && strstr(pgshim_errloc, " read_str_dict") != NULL,
+				"a dictionary chunk whose count wraps is refused: %s at %s", pgshim_errmsg, pgshim_errloc);
+	pgshim_reset();
+	SIFT_CHECKF(!pgshim_try(run_granule_offset_wrap, NULL) && strstr(pgshim_errloc, " sift_part_read_granule_into") != NULL,
+				"a granule whose offset wraps past its section is refused: %s at %s", pgshim_errmsg, pgshim_errloc);
+	pgshim_reset();
+	SIFT_CHECKF(!pgshim_try(run_nonnull_bad_header, NULL) && strstr(pgshim_errloc, " sift_part_read_nonnull_rows") != NULL,
+				"the rows of a granule without its header are refused: %s at %s", pgshim_errmsg, pgshim_errloc);
+	pgshim_reset();
+	SIFT_CHECKF(!pgshim_try(run_vers_past_section, NULL) && strstr(pgshim_errloc, " sift_part_read_vers") != NULL,
+				"versions past their section are refused: %s at %s", pgshim_errmsg, pgshim_errloc);
 	pgshim_reset();
 	return sift_check_summary();
 }

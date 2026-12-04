@@ -5,39 +5,117 @@
 
 #include "access/table.h"
 #include "access/xact.h"
+#include "storage/lmgr.h"
 #include "utils/lsyscache.h"
 
 #include "col/am.h"
 #include "col/am/conn_route.h"
 #include "col/f2/connect.h"
 #include "col/f2/journal.h"
+#include "col/track_hear.h"
+#include "core/cmp.h"
 #include "core/meta_peek.h"
 
-/* Calls fn(parent table, parent index, spec) once for each parent index the option names (a parent two connections share is called once) */
-static void
-each_parent(Relation heap, Relation index, void (*fn) (Relation parent, Relation pindex, const SiftConnSpec *s))
+typedef struct ParentRef
 {
-	SiftConnSpecs *specs = sift_conn_specs(index);
-	List	   *seen = NIL;
+	Oid			table;
+	Oid			index;
+	const SiftConnSpec *spec;
+} ParentRef;
+
+static int
+ref_cmp(const void *a, const void *b)
+{
+	const ParentRef *x = a,
+			   *y = b;
+
+	return x->table != y->table ? SIFT_CMP3(x->table, y->table) : SIFT_CMP3(x->index, y->index);
+}
+
+/* The parent indexes the option names, once each, in the order of their tables and indexes: every statement that connects locks them in that order */
+static int
+parent_refs(Relation heap, Relation index, const SiftConnSpecs *specs, ParentRef *out)
+{
+	int			n = 0;
 
 	for (int c = 0; specs != NULL && c < specs->n; c++)
 	{
 		Relation	parent;
 		Oid			pidx = sift_conn_route_parent(heap, index, specs->c[c], &parent);
+		bool		seen = false;
 
-		if (!list_member_oid(seen, pidx))
+		for (int i = 0; i < n && !seen; i++)
+			seen = out[i].index == pidx;
+		if (!seen)
+			out[n++] = (ParentRef) {RelationGetRelid(parent), pidx, specs->c[c]};
+		table_close(parent, NoLock);
+	}
+	qsort(out, n, sizeof(ParentRef), ref_cmp);
+	return n;
+}
+
+/*
+ * The parent table in ShareLock for the journal of its index, its old writers drained first, and taken with no lock of the index held: the table before the index, as PostgreSQL locks
+ * them. Where this statement holds the index in any mode already (it gave the index its key, or resolved the connection under it) the lock is only tried briefly and nothing is waited for, so
+ * that a statement that holds the table and waits for the index is not deadlocked
+ */
+static void
+lock_for_journal(Relation parent, Oid pidx)
+{
+	Oid			table = RelationGetRelid(parent);
+
+	if (CheckRelationOidLockedByMe(table, ShareLock, false))
+		return;
+	if (!CheckRelationOidLockedByMe(pidx, AccessShareLock, true))
+	{
+		sift_col_drain_writers(table, ShareLock);
+		LockRelationOid(table, ShareLock);
+	}
+	else if (!sift_col_hear_lock_briefly(table, ShareLock))
+		ereport(ERROR, (errcode(ERRCODE_LOCK_NOT_AVAILABLE), errmsg("could not lock table \"%s\" to make the key journal of its index", RelationGetRelationName(parent)),
+						errdetail("This statement gave the index its key and holds it, and a statement that holds the table may be waiting for it."), errhint("Run the statement again.")));
+}
+
+/* A pass over the parent indexes: whether it has something to do to one (asked of the index under AccessShareLock, which is let go) and what (NULL: nothing but the lock); journal: it locks the table for the journal of the index */
+typedef struct ParentPass
+{
+	bool		(*wanted) (Relation parent, Relation pindex);
+	void		(*apply) (Relation parent, Relation pindex, const SiftConnSpec *s);
+	bool		journal;
+} ParentPass;
+
+static void
+each_parent(Relation heap, Relation index, const ParentPass *pass)
+{
+	SiftConnSpecs *specs = sift_conn_specs(index);
+	ParentRef	refs[SIFT_CONN_MAX_CONNECTIONS];
+	int			n = parent_refs(heap, index, specs, refs);
+
+	for (int i = 0; i < n; i++)
+	{
+		Relation	parent = table_open(refs[i].table, NoLock);
+		Relation	pindex = index_open(refs[i].index, AccessShareLock);
+		bool		wanted = pass->wanted(parent, pindex);
+
+		index_close(pindex, AccessShareLock);
+		if (wanted && pass->journal)
+			lock_for_journal(parent, refs[i].index);
+		if (wanted && pass->apply != NULL)
 		{
-			Relation	pindex = index_open(pidx, ShareUpdateExclusiveLock);
-
-			fn(parent, pindex, specs->c[c]);
+			pindex = index_open(refs[i].index, ShareUpdateExclusiveLock);
+			pass->apply(parent, pindex, refs[i].spec);
 			index_close(pindex, NoLock);
-			seen = lappend_oid(seen, pidx);
 		}
 		table_close(parent, NoLock);
 	}
-	list_free(seen);
 	if (specs != NULL)
 		sift_conn_specs_free(specs);
+}
+
+static bool
+key_missing(Relation parent, Relation pindex)
+{
+	return !sift_col_row_key_on(pindex);
 }
 
 /* An index of the parent that has not chosen its key gets the one the child joins by: the key journal records the keys of that column */
@@ -50,19 +128,31 @@ give_key(Relation parent, Relation pindex, const SiftConnSpec *s)
 	CommandCounterIncrement();
 }
 
+static bool
+journal_missing(Relation parent, Relation pindex)
+{
+	return !sift_f2_journal_ready(parent, pindex);
+}
+
 static void
 enable_journal(Relation parent, Relation pindex, const SiftConnSpec *s)
 {
-	(void) sift_f2_journal_enable(parent, pindex);
+	sift_f2_journal_enable(parent, pindex);
 }
 
+static const ParentPass lock_journals = {journal_missing, NULL, true};
+static const ParentPass give_keys = {key_missing, give_key, false};
+static const ParentPass enable_journals = {journal_missing, enable_journal, true};
+
+/* The tables of the parents whose journal is to be made are locked first, while this statement holds none of their indexes: giving a key and resolving the connection keep the index */
 void
 sift_f2_connect_resolve(Relation heap, Relation index)
 {
 	if (strcmp(sift_col_options_connect(index), "auto") == 0)
 		sift_conn_auto(heap, index);
 	sift_conn_route_check_parents(heap, index, SIFT_FORMAT2_MAJOR);
-	each_parent(heap, index, give_key);
+	each_parent(heap, index, &lock_journals);
+	each_parent(heap, index, &give_keys);
 	sift_conn_resolve(heap, index);
 }
 
@@ -76,12 +166,12 @@ sift_f2_connect_build(Relation heap, Relation index)
 		wanted = sift_conn_children(origin) != NIL;
 	if (wanted && sift_col_track_on(index))
 		(void) sift_f2_journal_make(heap, index);
-	each_parent(heap, index, enable_journal);
+	each_parent(heap, index, &enable_journals);
 }
 
 void
 sift_f2_connect_alter(Relation heap, Relation index)
 {
 	sift_f2_connect_resolve(heap, index);
-	each_parent(heap, index, enable_journal);
+	each_parent(heap, index, &enable_journals);
 }

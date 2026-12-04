@@ -605,29 +605,45 @@ key_matches(const SiftStarDim *d, uint32 row0, const Cell *k)
 	return true;
 }
 
+/* The key of fact row r of a hashed table in k, and its first slot; false when the key has a NULL */
+static bool
+key_slot(const SiftStarDim *d, const SiftStarProbe *p, uint32 r, Cell *k, uint32 *slot)
+{
+	uint64		h = 0;
+
+	for (int c = 0; c < d->shape.nkeys; c++)
+	{
+		probe_cell(p->key[c], r, &k[c]);
+		if (k[c].isnull)
+			return false;
+		h = mix64(h * 31 + (d->shape.kcls[c] == SSC_STR ? hash_bytes64(k[c].p, k[c].len) : mix64((uint64) k[c].i)));
+	}
+	*slot = (uint32) h & (d->ht_cap - 1);
+	return true;
+}
+
+static uint32
+slot_first(const SiftStarDim *d, uint32 slot, const Cell *k)
+{
+	for (; d->head[slot] != 0; slot = (slot + 1) & (d->ht_cap - 1))
+		if (key_matches(d, d->head[slot] - 1, k))
+			return d->head[slot];
+	return 0;
+}
+
 /* the first row of the key of fact row r (1-based), 0 when there is none or the key has a NULL */
 static uint32
 hash_first(const SiftStarDim *d, const SiftStarProbe *p, uint32 r)
 {
 	Cell		k[SIFT_STAR_MAX_KEYS];
-	uint64		h = 0;
+	uint32		slot;
 
 	if (d->dense)
 	{
 		probe_cell(p->key[0], r, &k[0]);
 		return k[0].isnull ? 0 : sift_star_dense_row(d, k[0].i);
 	}
-	for (int c = 0; c < d->shape.nkeys; c++)
-	{
-		probe_cell(p->key[c], r, &k[c]);
-		if (k[c].isnull)
-			return 0;
-		h = mix64(h * 31 + (d->shape.kcls[c] == SSC_STR ? hash_bytes64(k[c].p, k[c].len) : mix64((uint64) k[c].i)));
-	}
-	for (uint32 slot = (uint32) h & (d->ht_cap - 1); d->head[slot] != 0; slot = (slot + 1) & (d->ht_cap - 1))
-		if (key_matches(d, d->head[slot] - 1, k))
-			return d->head[slot];
-	return 0;
+	return key_slot(d, p, r, k, &slot) ? slot_first(d, slot, k) : 0;
 }
 
 static uint32
@@ -868,6 +884,36 @@ sift_star_cursor_free(SiftStarCursor *cur)
 		pfree(cur->hit);
 }
 
+#define PROBE_AHEAD	16
+
+/* The rows of a hashed table, PROBE_AHEAD at a time: their slots are hashed and fetched before the first is looked at, so that the misses of a table past the cache overlap */
+static uint32
+probe_hashed(const SiftStarDim *d, const SiftStarProbe *p, uint32 *match)
+{
+	Cell		k[PROBE_AHEAD][SIFT_STAR_MAX_KEYS];
+	uint32		slot[PROBE_AHEAD];
+	bool		keyed[PROBE_AHEAD];
+	uint32		hits = 0;
+
+	for (uint32 r0 = 0; r0 < p->n; r0 += PROBE_AHEAD)
+	{
+		const uint32 m = Min(PROBE_AHEAD, p->n - r0);
+
+		for (uint32 i = 0; i < m; i++)
+		{
+			keyed[i] = bit_at(p->active, r0 + i) && key_slot(d, p, r0 + i, k[i], &slot[i]);
+			if (keyed[i])
+				__builtin_prefetch(&d->head[slot[i]]);
+		}
+		for (uint32 i = 0; i < m; i++)
+		{
+			match[r0 + i] = keyed[i] ? slot_first(d, slot[i], k[i]) : 0;
+			hits += match[r0 + i] != 0;
+		}
+	}
+	return hits;
+}
+
 uint32
 sift_star_probe(const SiftStarDim *d, const SiftStarProbe *p, uint32 *match)
 {
@@ -875,6 +921,8 @@ sift_star_probe(const SiftStarDim *d, const SiftStarProbe *p, uint32 *match)
 	uint32		first;
 	SiftStarCursor cur = {.hit_cap = 1,.hit = &first};
 
+	if (!is_range(&d->shape) && !d->dense)
+		return probe_hashed(d, p, match);
 	for (uint32 r = 0; r < p->n; r++)
 	{
 		match[r] = first_match(d, p, p->active, r, &cur);

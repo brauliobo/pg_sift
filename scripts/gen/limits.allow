@@ -4,9 +4,11 @@
 ARR_MAX_CANDS	array columns whose elements the default of paths samples: a memory bound of the sample (128 MB of sets), the others keep their image
 BLOOM_MAX_PROBES	point probes after which a Bloom filter has little chance of rejecting the whole list; exact indexes and zones still apply
 CHUNK_MAX_N	sanity bound on the row count a decoder reads from a chunk: a corruption check
+DAYBLOCK_LZ4_MAX_RATIO	bound of an on-disk record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 DSHM_MAX_BUCKETS	maximum directory size for the shared dictionary ring, without changing the ring size or the dictionaries it can read
 DYN_STR_DEDUP_SLOTS	slots in the transient per-part dynamic JSONB string deduplication table (bounded stack/scratch hash during part build)
 PROBE_CACHE_SLOTS	slots in the per-backend scope probe member cache (bounded by sift_backend_cache_kb; LRU eviction)
+PROJ_LEAVES_SLOTS	indexes whose projected leaves a backend remembers at once (the indexes of a table an UPDATE stages in turn); LRU, 8 small entries
 ROUTE_CHUNK_SLOTS	LRU chunk slots per cached scope summary reader (fixed window over decompressed 64 KB chunks)
 ROUTE_INDEX_SLOTS	cached chunk directory entries per scope summary reader (fixed 128-entry window)
 ROUTE_META_CACHE_SLOTS	slots in the per-backend scope summary reader cache (bounded by sift_backend_cache_kb; LRU eviction)
@@ -312,7 +314,8 @@ SIFT_SCPOOL_CACHE_SLOTS	LRU cache slots (8) for decompressed 64 KiB blocks in Si
 P1_FAST_SLOTS	direct-mapped L1 fast-lookup cache slots (512) for low-card Phase 1 string hashing (col/f2/build/p1_summary.c): falls back to full dictionary hash table on miss; does not bound cardinality
 SCOPE_TOPK_MAX_KEYS	maximum explicit key list size (64) handled by the scope Top-K fast path (agg/scope/ext.h, col/f2/agg/scope/topn.c): larger key lists fall back to the columnar scan, the rows are the same
 SIFT_SCOPE_DIM_EXT_MAX_KEYS	maximum small-dimension table keys (4096) materialized for extended scope summary dim execution (col/f2/agg/scope/run_ext.c): larger dimension tables fall back to the child join plan, the rows are the same
-SIFT_BRIDGE_SLOTS	shared compaction-bridge table capacity (32 active compactions in col/f2/scope/bridge.c): full table falls back to standard scope open/fallback without refusing statements
+SIFT_BRIDGE_SLOTS	shared compaction-bridge table capacity (8 stripes of 32 active compactions in col/f2/scope/bridge.c): a full stripe falls back to standard scope open/fallback without refusing statements
+SIFT_BRIDGE_STRIPE_SLOTS	active compactions of the relation files of one stripe of the compaction bridge (32 in col/f2/scope/bridge.c): a full stripe falls back to standard scope open/fallback without refusing statements
 SIFT_BRIDGE_MAX_OLD	retired parts recorded per compaction-bridge entry (32 in col/f2/scope/bridge.c): larger batches omit the bridge and fall back safely, the rows are the same
 SIFT_BRIDGE_MAX_NEW	replacement parts recorded per compaction-bridge entry (8 in col/f2/scope/bridge.h): larger batches omit the bridge and fall back safely, the rows are the same
 CACHE_MAX_CONTAINERS	fixed table of tracked cache parent MemoryContexts (SIFT_CACHE_MAX_KINDS + 16 in core/cachebudget.c): sizes internal O(1) accounting slots, never refuses statements

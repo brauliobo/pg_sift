@@ -257,7 +257,7 @@ sift_f2_scan_run_granule(Relation rel, F2Scan *s, const SiftColSchema *schema, c
 	views = sift_f2_scan_decode_views(s, schema, &v, decided, few, n, rows, nrows);
 	for (int k = 0; k < s->npreds && !few; k++)
 		if (!decided[k] && s->preds[k].op == SIFT_COLOP_KEY_EXISTS && views[s->preds[k].col].keyp == NULL)
-			views[s->preds[k].col].keyp = sift_f2_scan_decode_keyp(&v, s->preds[k].col, n);
+			views[s->preds[k].col].keyp = sift_f2_decode_keyp(&v, s->preds[k].col, n);
 	tids = s->tids_unneeded && !pend_hit ? NULL : palloc(n * sizeof(uint64));
 	if (tids != NULL)
 		sift_granule_tids_head(&v, s->rowwin.fwd && s->cd == NULL ? sift_f2_scan_rows_to(active, n) : n, tids);

@@ -2,7 +2,9 @@
  * l0_shard_dir.c - the sharded active L0 slab (l0_shard_dir.h).
  */
 #include "col/f2/l0/shard_dir.h"
+#include "core/damage.h"
 #include "core/limits.h"
+#include "core/span.h"
 #include "core/f2/meta.h"
 #include "core/xid_cache.h"
 
@@ -653,8 +655,11 @@ sift_l0_shard_apply(void *ctx, SiftL0GcSlot *const *items, uint32 n)
 	}
 	nsucc = count_successors(c, items, n, s, ln);
 	Assert(nsucc <= lengthof(succ));
-	for (uint32 i = 0; i < nsucc; i++)
-		succ[i] = c->io->alloc(c->io->ctx);
+	if (nsucc > 0 && !c->io->alloc_pooled(c->io->ctx, succ, (int) nsucc))
+	{
+		set_results(items, n, SIFT_L0_GC_NO_PAGES);
+		return;
+	}
 	for (;;)
 	{
 		place_round(c, items, n, s, &ln);
@@ -679,53 +684,87 @@ scan_unlock(const SiftL0PageIO *io, const SiftL0ScanVisitor *v, BlockNumber blk)
 		v->after_page(v->ctx, blk);
 }
 
+/* A chain is no longer than the uint16 page counts that track it: a longer walk loops. Checked with no buffer lock held, where an interrupt may be taken */
+#define CHAIN_PAGES_MAX		((uint32) PG_UINT16_MAX + 1)
+
 static void
+chain_step(uint32 *walked, BlockNumber blk)
+{
+	if (++*walked > CHAIN_PAGES_MAX)
+		SIFT_DAMAGE_INDEX(NULL, errmsg("sift: the L0 chain through block %u is longer than %u pages", blk, CHAIN_PAGES_MAX),
+						  errdetail("A chain that long loops back on itself: the index is damaged."));
+	CHECK_FOR_INTERRUPTS();
+}
+
+/* The batch records of a slab page, each within the page, a multiple of 8 bytes and longer than its header (the first SIFT_L0_COMPACT_HDR bytes of it for a compact one) */
+static bool
+scan_batches(const char *pg, const SiftL0ScanVisitor *v)
+{
+	SiftSpan	page = sift_span_make(pg, BLCKSZ);
+	size_t		first = SIFT_L0_PAGE_DATA_OFFSET + sizeof(SiftL0SlabPageData);
+	SiftSpan	recs = sift_span_sub(page, first, (size_t) ((const PageHeaderData *) pg)->pd_lower - first);
+
+	while (!sift_span_empty(recs))
+	{
+		const SiftL0BatchHeader *rec = (const SiftL0BatchHeader *) sift_span_ptr(sift_span_sub(recs, 0, SIFT_L0_COMPACT_HDR));
+		size_t		hdr = (rec->flags & SIFT_L0_BATCH_ROW_COMPACT) != 0 ? SIFT_L0_COMPACT_HDR : sizeof(SiftL0BatchHeader);
+
+		if (rec->bytes <= hdr || rec->bytes % 8 != 0)
+			SIFT_DAMAGE_INDEX(NULL, errmsg("sift: an L0 batch record of %u bytes is not one (its header takes %zu, and a record is a multiple of 8 bytes)", rec->bytes, hdr),
+							  errdetail("The slab page is damaged."));
+		(void) sift_span_take(&recs, rec->bytes);
+		if (v->batch)
+			v->batch(v->ctx, rec);
+		if (v->stop && v->stop(v->ctx))
+			return false;
+	}
+	return true;
+}
+
+static bool
 scan_slab_chain(const SiftL0PageIO *io, BlockNumber tail, const SiftL0ScanVisitor *v)
 {
-	for (BlockNumber blk = tail; blk != NO_BLOCK;)
+	uint32		walked = 0;
+
+	for (BlockNumber blk = tail; blk != NO_BLOCK; chain_step(&walked, blk))
 	{
 		const char *pg = io->read_lock(io->ctx, blk, SIFT_PT_L0_SLAB);
 		const SiftL0SlabPageData *sl = SIFT_L0_SL(pg);
 		BlockNumber prev = sl->prev_blk;
-		uint32		end = ((const PageHeaderData *) pg)->pd_lower;
 
 		if (v->page)
 			v->page(v->ctx, blk, pg);
 		if ((sl->flags & SIFT_L0_SLAB_HEAPREF) != 0)
 		{
-			if (v->refs)
-				v->refs(v->ctx, SIFT_L0_HREF_PTR(pg), sl->page_rows);
-			scan_unlock(io, v, blk);
-			blk = prev;
-			continue;
-		}
-		for (uint32 off = SIFT_L0_PAGE_DATA_OFFSET + sizeof(SiftL0SlabPageData); off < end;)
-		{
-			const SiftL0BatchHeader *rec = (const SiftL0BatchHeader *) (pg + off);
+			SiftSpan	refs = sift_span_array(sift_span_make(pg, BLCKSZ), (const char *) SIFT_L0_HREF_PTR(pg) - pg, sl->page_rows, sizeof(SiftL0HeapRef));
 
-			if (v->batch)
-				v->batch(v->ctx, rec);
-			if (v->stop && v->stop(v->ctx))
-			{
-				scan_unlock(io, v, blk);
-				return;
-			}
-			off += rec->bytes;
+			if (v->refs)
+				v->refs(v->ctx, (const SiftL0HeapRef *) sift_span_ptr(refs), sl->page_rows);
+		}
+		else if (!scan_batches(pg, v))
+		{
+			scan_unlock(io, v, blk);
+			return false;
 		}
 		scan_unlock(io, v, blk);
 		blk = prev;
 	}
+	return true;
 }
 
 static void
 scan_pd_chain(const SiftL0PageIO *io, BlockNumber tail, const SiftL0ScanVisitor *v)
 {
-	for (BlockNumber blk = tail; blk != NO_BLOCK;)
+	uint32		walked = 0;
+
+	for (BlockNumber blk = tail; blk != NO_BLOCK; chain_step(&walked, blk))
 	{
 		const char *pg = io->read_lock(io->ctx, blk, SIFT_PT_PEND_DEL);
 		const SiftPendDelPageData *pd = SIFT_L0_PD(pg);
 		BlockNumber prev = pd->prev_blk;
 
+		if (pd->nrecs > SIFT_PEND_DEL_CAP)
+			sift_span_fail("pending delete records", (size_t) pd->nrecs * sizeof(SiftPendDelRec), SIFT_PEND_DEL_CAP * sizeof(SiftPendDelRec));
 		if (v->page)
 			v->page(v->ctx, blk, pg);
 		if (v->dels)
@@ -735,35 +774,41 @@ scan_pd_chain(const SiftL0PageIO *io, BlockNumber tail, const SiftL0ScanVisitor 
 	}
 }
 
+/* The directory at blk, its shards walked; the directory it drains, NO_BLOCK when none is to be followed */
+static BlockNumber
+scan_dir(const SiftL0PageIO *io, BlockNumber blk, const SiftL0ScanVisitor *v, bool follow_draining)
+{
+	const char *pg = io->read_lock(io->ctx, blk, SIFT_PT_L0_SLAB);
+	SiftL0ShardDirData d;
+
+	if (!sift_l0_page_is_dir(pg))
+	{
+		io->read_unlock(io->ctx, blk);
+		(void) scan_slab_chain(io, blk, v);
+		return NO_BLOCK;
+	}
+	d = *SIFT_L0_DIR(pg);
+	if (v->page)
+		v->page(v->ctx, blk, pg);
+	scan_unlock(io, v, blk);
+	if (d.nshards > SIFT_L0_SHARD_ABS_MAX)
+		SIFT_DAMAGE_INDEX(NULL, errmsg("sift: the L0 directory at block %u names %u shards, past the %u a directory holds", blk, d.nshards, SIFT_L0_SHARD_ABS_MAX));
+	for (uint32 s = 0; s < d.nshards; s++)
+	{
+		if (!scan_slab_chain(io, d.slab_tail[s], v) || (v->stop && v->stop(v->ctx)))
+			return NO_BLOCK;
+		scan_pd_chain(io, d.pd_tail[s], v);
+	}
+	return follow_draining && !(v->stop && v->stop(v->ctx)) ? d.draining_slab_blk : NO_BLOCK;
+}
+
 void
 sift_l0_scan(const SiftL0PageIO *io, BlockNumber anchor, const SiftL0ScanVisitor *v, bool follow_draining)
 {
-	const char *pg = io->read_lock(io->ctx, anchor, SIFT_PT_L0_SLAB);
-	bool		is_dir = sift_l0_page_is_dir(pg);
-	SiftL0ShardDirData d;
+	uint32		walked = 0;
 
-	if (is_dir)
-	{
-		d = *SIFT_L0_DIR(pg);
-		if (v->page)
-			v->page(v->ctx, anchor, pg);
-	}
-	if (!is_dir)
-	{
-		io->read_unlock(io->ctx, anchor);
-		scan_slab_chain(io, anchor, v);
-		return;
-	}
-	scan_unlock(io, v, anchor);
-	for (uint32 s = 0; s < d.nshards; s++)
-	{
-		scan_slab_chain(io, d.slab_tail[s], v);
-		if (v->stop && v->stop(v->ctx))
-			return;
-		scan_pd_chain(io, d.pd_tail[s], v);
-	}
-	if (follow_draining && d.draining_slab_blk != NO_BLOCK && !(v->stop && v->stop(v->ctx)))
-		sift_l0_scan(io, d.draining_slab_blk, v, true);
+	for (BlockNumber blk = anchor; blk != NO_BLOCK; chain_step(&walked, blk))
+		blk = scan_dir(io, blk, v, follow_draining);
 }
 
 /* ---- the flush ---- */

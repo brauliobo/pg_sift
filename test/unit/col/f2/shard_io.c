@@ -1,5 +1,5 @@
 /*
- * test/unit/col/f2/shard_io.c - a failed directory load or allocation gives back the hot partition entry held by a flush.
+ * test/unit/col/f2/shard_io.c - a failed directory load or allocation gives back the hot partition entry held by a flush and notes the orphans of its relation.
  */
 #include "postgres.h"
 
@@ -13,6 +13,7 @@ ErrorContextCallback *error_context_stack;
 
 static PGAlignedBlock dir_page;
 static bool fail_read;
+static const RelFileLocator *noted;
 
 void
 pg_re_throw(void)
@@ -42,10 +43,23 @@ alloc_page(void *ctx)
 	return InvalidBlockNumber;
 }
 
+static bool
+alloc_pooled(void *ctx, BlockNumber *blks, int n)
+{
+	pg_re_throw();
+	return false;
+}
+
 void
 sift_href_io_init(SiftHrefIo *h, Relation rel, uint32 part_id)
 {
-	*h = (SiftHrefIo) {.rel = rel,.part_id = part_id,.io = {.alloc = alloc_page,.read_lock = read_dir,.read_unlock = unlock_dir}};
+	*h = (SiftHrefIo) {.rel = rel,.part_id = part_id,.io = {.alloc = alloc_page,.alloc_pooled = alloc_pooled,.read_lock = read_dir,.read_unlock = unlock_dir}};
+}
+
+void
+sift_fsm_note_orphans(const RelFileLocator *loc)
+{
+	noted = loc;
 }
 
 FullTransactionId
@@ -61,16 +75,18 @@ GetOldestNonRemovableTransactionId(Relation rel)
 }
 
 #ifndef __SANITIZE_THREAD__
+static RelationData rel;
 static SiftL0Table t;
 static SiftL0ShardShm entry;
 
 static void
 test_failed_flush(bool read_error)
 {
-	HotFlush	hf = {0};
+	HotFlush	hf = {.rel = &rel};
 	volatile bool failed = false;
 
 	fail_read = read_error;
+	noted = NULL;
 	SIFT_L0_DIR(dir_page.data)->dir_magic = SIFT_L0_SHARD_DIR_MAGIC;
 	SIFT_L0_DIR(dir_page.data)->nshards = 1;
 	pg_atomic_init_u32(&entry.dir_blk, 3);
@@ -85,6 +101,7 @@ test_failed_flush(bool read_error)
 	}
 	PG_END_TRY();
 	SIFT_CHECK(failed);
+	SIFT_CHECKF(noted == &rel.rd_locator, "a failed flush notes the orphans of its relation");
 	SIFT_CHECKF(nheld == 0 && pg_atomic_read_u32(&entry.active) == 0,
 				"a failed flush gives its hot entry back: %d held, %u pins", nheld, pg_atomic_read_u32(&entry.active));
 }

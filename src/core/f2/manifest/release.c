@@ -46,16 +46,19 @@ void
 sift_mf_free_created_quiet(Relation rel, BlkVec *created)
 {
 	MemoryContext cx;
+	uint32		holdoff;
 
 	if (created->n <= 0)
 		return;
 	cx = CurrentMemoryContext;
+	holdoff = InterruptHoldoffCount;
 	PG_TRY();
 	{
 		sift_mf_free_created(rel, created);
 	}
 	PG_CATCH();
 	{
+		InterruptHoldoffCount = holdoff;
 		MemoryContextSwitchTo(cx);
 		FlushErrorState();
 		sift_fsm_note_orphans(&rel->rd_locator);
@@ -67,6 +70,8 @@ sift_mf_free_created_quiet(Relation rel, BlkVec *created)
 void
 sift_mf_free_created_checked(Relation rel, BlkVec *created, MemoryContext old, const uint8 *key, uint64 gen)
 {
+	uint32		holdoff = InterruptHoldoffCount;
+
 	PG_TRY();
 	{
 		if (key != NULL)
@@ -82,6 +87,7 @@ sift_mf_free_created_checked(Relation rel, BlkVec *created, MemoryContext old, c
 	}
 	PG_CATCH();
 	{
+		InterruptHoldoffCount = holdoff;
 		MemoryContextSwitchTo(old);
 		FlushErrorState();
 	}

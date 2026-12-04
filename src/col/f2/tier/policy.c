@@ -23,6 +23,7 @@
 #include "utils/timestamp.h"
 
 #include "col/f2/meta.h"
+#include "col/f2/store/store.h"
 #include "col/f2/tier/host.h"
 #include "core/cachebudget.h"
 #include "core/owner_sql.h"
@@ -31,7 +32,7 @@
 #define POLICY_SELECT \
 	"SELECT policy_id, uri, endpoint, (extract(epoch FROM move_after) * 1000000)::int8, cache_mb, scope_id, db_oid FROM sift.tier_policies WHERE "
 
-static uint32 policies_relid_hash;	/* the hash of sift.tier_policies in the cache of pg_class */
+static Oid	policies_relid;		/* sift.tier_policies, as last read */
 
 /* The SQL of an extension that is not yet updated to 6.0 has no policy tables: no relation of it has a policy, and only the functions of 6.0 write one */
 static void
@@ -44,8 +45,10 @@ owner_execute(const SiftOwnerSql *q)
 		SIFT_INVARIANT(q->read_only, "sift: a policy write without sift.tier_policies");
 		return;
 	}
-	policies_relid_hash = GetSysCacheHashValue1(RELOID, ObjectIdGetDatum(relid));
+	policies_relid = relid;
 	sift_owner_sql(relid, q);
+	if (!q->read_only)
+		sift_f2_rel_invalidate(relid);
 }
 
 static char *
@@ -246,13 +249,14 @@ policies_evict_all(void)
 
 static const SiftCacheKind policies_kind = {"tier_policies", policies_oldest, policies_evict_one, policies_evict_all};
 
-/* A change to sift.tier_policies, or its drop with the extension, may have given the ids a session opened to other locations */
+/*
+ * A change to sift.tier_policies, or its drop with the extension, may have given the ids a session opened to other locations: a write of a policy invalidates the table for every session
+ * (owner_execute), as DDL does
+ */
 static void
-policies_invalidated(Datum arg, int cacheid, uint32 hashvalue)
+policies_invalidated(Datum arg pg_attribute_unused(), int cacheid pg_attribute_unused(), uint32 hashvalue)
 {
-	(void) arg;
-	(void) cacheid;
-	if (hashvalue == 0 || hashvalue == policies_relid_hash)
+	if (hashvalue == 0 || hashvalue == GetSysCacheHashValue1(RELOID, ObjectIdGetDatum(policies_relid)))
 		policies_changes++;
 }
 
@@ -269,14 +273,16 @@ policy_context(void)
 }
 
 static bool
-same_location(const SiftTierPolicy *a, const SiftTierPolicy *b)
+same_policy(const SiftTierPolicy *a, const SiftTierPolicy *b)
 {
-	return a->scope_id == b->scope_id && strcmp(a->uri, b->uri) == 0 && (a->endpoint == NULL ? b->endpoint == NULL : b->endpoint != NULL && strcmp(a->endpoint, b->endpoint) == 0);
+	return a->scope_id == b->scope_id && a->move_after_us == b->move_after_us && a->cache_mb == b->cache_mb && strcmp(a->uri, b->uri) == 0 &&
+		(a->endpoint == NULL ? b->endpoint == NULL : b->endpoint != NULL && strcmp(a->endpoint, b->endpoint) == 0);
 }
 
 /*
- * The catalog says again what each id a session opened names. An id that names another location now (DROP EXTENSION and CREATE EXTENSION start the ids again at 1) is another policy: what was
- * opened for the old one is closed once no statement of the transaction may read through it, and the id is opened afresh. A slot whose policy was never read has nothing to check.
+ * The catalog says again what each id a session opened names. An id whose row changed (a new move_after or cache size, or another location: DROP EXTENSION and CREATE EXTENSION start the ids
+ * again at 1) is another policy: what was opened for the old one is closed once no statement of the transaction may read through it, and the id is opened afresh. A slot whose policy was never
+ * read has nothing to check.
  */
 static void
 revalidate(void)
@@ -287,8 +293,17 @@ revalidate(void)
 	{
 		SiftTierPolicy now;
 
-		if (opened[i].loaded && !(policy_row("policy_id = $1", INT4OID, Int32GetDatum((int32) opened[i].policy_id), &now) && same_location(&now, &opened[i].policy)))
+		if (!opened[i].loaded)
+			continue;
+		if (!policy_row("policy_id = $1", INT4OID, Int32GetDatum((int32) opened[i].policy_id), &now))
+		{
 			opened[i].retired = true;
+			continue;
+		}
+		opened[i].retired |= !same_policy(&now, &opened[i].policy);
+		pfree(now.uri);
+		if (now.endpoint != NULL)
+			pfree(now.endpoint);
 	}
 	policies_checked = seen;
 }
@@ -340,7 +355,7 @@ keep_policy(Opened *o, const SiftTierPolicy *p)
 	o->loaded = true;
 }
 
-/* The policy a ref names, read once per session: what an id names never changes while the table of the policies stands */
+/* The policy a ref names, read once per session and again after a write of sift.tier_policies (revalidate) */
 void
 sift_tier_policy_by_id(Relation rel, uint32 policy_id, SiftTierPolicy *out)
 {

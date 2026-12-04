@@ -50,9 +50,7 @@ sift_manifest_commit_many(Relation rel, const SiftManifestEdit *edits, int n)
 	/* check-memory: allow the extents the edits release, each edit's own parts' */
 	a.release = palloc(Max(total, 1) * sizeof(SiftExtent));
 	for (int i = 0; i < n; i++)
-	{
-		memcpy(a.release + a.nrelease, edits[i].release, edits[i].nrelease * sizeof(SiftExtent));
-		a.nrelease += edits[i].nrelease;
-	}
+		for (int r = 0; r < edits[i].nrelease; r++)
+			a.release[a.nrelease++] = edits[i].release[r];
 	return sift_mf_run_change(rel, NULL, 0, build_commit_many, &a, NULL, false);
 }

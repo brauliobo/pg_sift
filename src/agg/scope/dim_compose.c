@@ -120,7 +120,7 @@ const_int_or_bool(const Const *c, int64 *out)
 	}
 }
 
-/* Match a dim expression: plain INT/BOOL/TEXT Var or shredded JSONB ->> TEXT scalar */
+/* Match a dim expression: plain INT/BOOL/TEXT/VARCHAR Var or shredded JSONB ->> TEXT scalar */
 static int
 match_scalar_dim_expr(const ScopePlan *p, const Node *n, SiftScopeLayoutDimKind *kind_out)
 {
@@ -141,7 +141,7 @@ match_scalar_dim_expr(const ScopePlan *p, const Node *n, SiftScopeLayoutDimKind 
 				*kind_out = SIFT_SLDIM_INT;
 			return d;
 		}
-		if (v->vartype == TEXTOID)
+		if (v->vartype == TEXTOID || v->vartype == VARCHAROID)
 		{
 			const int	d = find_layout_dim(p, col, 0, SIFT_SLDIM_DICT);
 

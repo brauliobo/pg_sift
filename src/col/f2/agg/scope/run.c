@@ -35,10 +35,12 @@
 #include "col/f2/agg/scan.h"
 #include "col/f2/agg/scope/int.h"
 #include "col/f2/agg/scope/topn_ext.h"
+#include "col/f2/cube/span.h"
 #include "core/zoneoff.h"
 #include "col/am.h"
 #include "col/col.h"
 #include "col/f2/scope/scope.h"
+#include "core/errctx.h"
 #include "col/f2/scope/route.h"
 #include "core/page_io.h"
 #include "core/cmp.h"
@@ -73,7 +75,7 @@ typedef struct ScopeState
 	int64		nkeys;			/* the keys the run had (-1: not run) */
 	const char *fallback;		/* why the run took the join (NULL: it read the summary) */
 	SiftAggSpec *scan_spec;				/* the newest rows of a key (spec->topk): the columns of the rows */
-	bool		inexact;		/* a minimum or maximum cannot be kept after the pair edits: the join answers */
+	bool		inexact;		/* a minimum or maximum cannot be kept after the pair edits, or a bucket has no label: the join answers */
 	SiftScopeServeMode mode;	/* how the summary served the read */
 	SiftF2Scope *sc;			/* active summary during read_summary for dim_run */
 	SiftScopeDimExec dx;		/* prepared dim join keys & dict codes */
@@ -299,6 +301,12 @@ add_row(ScopeState *st, const SiftScopeCubeAcc *c, int64 key, int32 month)
 {
 	const Datum datum = st->emit_key ? key_datum(st, key) : (Datum) 0;
 
+	if (st->spec->by_month && !sift_f2_scope_bucket_ok(st->spec->time_type, st->time_grain, month))
+	{
+		st->fallback = "a bucket of the dates from 294277-01-01 on, which date_trunc raises on";
+		st->inexact = true;
+		return;
+	}
 	if (st->spec->has_dim_usage)
 	{
 		if (st->dim_ext.use_ext)
@@ -332,10 +340,10 @@ needs_minmax(const ScopeSpec *sp)
 static bool
 month_whole(const SiftScopeMonthWindow *w, int32 month)
 {
-	const int64 start = sift_scope_month_start(month);
+	const int64 start = sift_scope_month_first(month);
 	const int64 end = sift_scope_month_end(month);
 
-	return w->lo <= start && (w->hi_max || (end < PG_INT64_MAX && end <= w->hi));
+	return w->lo <= start && (w->hi_max || sift_scope_ends_by(end, w->hi));
 }
 
 /* The cube of the key (of the month q names) as the snapshot sees it: with the pairs edited the entity side tells what the summary lacks or counts too many */
@@ -364,7 +372,7 @@ window_month_cube(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, 
 			st->inexact = true;
 			return false;
 		}
-		return sift_f2_scope_window_cube(sc, key, &q, Max(w->lo, sift_scope_month_start(month)), Min(w->hi, end), out);
+		return sift_f2_scope_window_cube(sc, key, &q, Max(w->lo, sift_scope_month_first(month)), Min(w->hi, end), out);
 	}
 	q.month = month;
 	return cube_at(st, sc, root, key, &q, out);
@@ -570,8 +578,8 @@ window_span(const SiftScopeMonthWindow *w)
 		return SIFT_SPAN_ALL;
 	if (w->empty)
 		return (SiftScopeSpan) {0};
-	return (SiftScopeSpan) {.all = !w->has_lo && w->hi_max,
-		.lo = w->has_lo ? sift_scope_month_start(w->first) : PG_INT64_MIN,
+	return (SiftScopeSpan) {.all = !w->has_lo && w->hi_max,.hi_open = w->hi_max,
+		.lo = w->has_lo ? sift_scope_month_first(w->first) : PG_INT64_MIN,
 		.hi = w->hi_max ? PG_INT64_MAX : sift_scope_month_end(w->last)};
 }
 
@@ -801,6 +809,7 @@ read_sources(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 	Relation	first = st->rel;
 	SiftKeyMap *km = st->km;
 	bool		ok = true;
+	SiftErrCtx	ctx;
 
 	if (list_length(st->scopes) > 1)
 		st->merge = sift_scope_merge_begin(st->spec);
@@ -812,7 +821,9 @@ read_sources(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 			st->rel = spec->is_table ? table_open(spec->relid, AccessShareLock) : index_open(spec->relid, AccessShareLock);
 			st->km = km == NULL ? NULL : sift_f2_scope_keymap(st->rel, spec->ord);
 		}
+		sift_errctx_push(&ctx, RelationGetRelid(st->rel));
 		ok = read_source(st, estate, w);
+		sift_errctx_pop(&ctx);
 		if (st->rel != first)
 			relation_close(st->rel, AccessShareLock);
 		if (!ok)

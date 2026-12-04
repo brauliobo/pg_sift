@@ -160,6 +160,19 @@ FROM (VALUES
 LATERAL pg_temp.check_par_hybrid(t.q) AS r
 ORDER BY t.label;
 
+-- 4. A function that runs only in the leader (PARALLEL RESTRICTED) in a condition of the scan or in a FILTER keeps the hybrid aggregate in one process (the constant runs in the workers),
+-- with the heap's answers.
+CREATE FUNCTION leader_int(v int) RETURNS int LANGUAGE plpgsql STABLE PARALLEL RESTRICTED AS $$ BEGIN RETURN v; END $$;
+SELECT t.label, r.*
+FROM (VALUES
+	('col_leader_key',    'SELECT dim_id, count(*), sum(metric) FROM docs WHERE body @@> ''common'' AND metric < leader_int(300) GROUP BY dim_id'),
+	('col_constant_key',  'SELECT dim_id, count(*), sum(metric) FROM docs WHERE body @@> ''common'' AND metric < 300 GROUP BY dim_id'),
+	('col_leader_filter', 'SELECT dim_id, count(*) FILTER (WHERE metric < leader_int(300)), sum(metric) FROM docs WHERE body @@> ''common'' GROUP BY dim_id')
+) AS t(label, q),
+LATERAL pg_temp.check_par_hybrid(t.q) AS r
+ORDER BY t.label;
+
+DROP FUNCTION leader_int(int);
 DROP TABLE docs, docs_tbl;
 RESET jit;
 RESET sift.async_maintenance;

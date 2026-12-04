@@ -36,6 +36,18 @@ env_value(const SiftTierOpen *o, const char *name)
 	return v != NULL && v[0] != '\0' ? v : NULL;
 }
 
+/* fgets filled out without the end of the line: the value goes on past what out holds */
+static bool
+line_cut(FILE *f, const char *out)
+{
+	int			c;
+
+	if (out[strcspn(out, "\r\n")] != '\0')
+		return false;
+	c = fgetc(f);
+	return c != EOF && c != '\n' && c != '\r';
+}
+
 /* NAME, else the first line of the file named by NAME_FILE; false when neither is set, and then err is untouched; an unreadable or oversize value fails err */
 static bool
 credential(const SiftTierOpen *o, const char *name, char *out, size_t cap, SiftTierErr *err)
@@ -60,6 +72,8 @@ credential(const SiftTierOpen *o, const char *name, char *out, size_t cap, SiftT
 	f = fopen(path, "r");
 	if (f == NULL || fgets(out, cap, f) == NULL)
 		sift_tier_fail(err, SIFT_TIER_E_NO_CRED, "the file named by %s cannot be read", file_name);
+	else if (line_cut(f, out))
+		sift_tier_fail(err, SIFT_TIER_E_NO_CRED, "the first line of the file named by %s is longer than %zu bytes", file_name, cap - 1);
 	if (f != NULL)
 		fclose(f);
 	out[strcspn(out, "\r\n")] = '\0';

@@ -49,6 +49,46 @@ always(void)
 	return list_make1(makeBoolConst(true, false));
 }
 
+/* n reads a late column of the element, or the element by a read that is no column of it, whose cast the statement may then make */
+static bool
+reads_late(Node *n, AggPlan *p)
+{
+	SiftAggCol	col;
+
+	if (n == NULL)
+		return false;
+	if (sift_agg_unnest_column(p, (const Expr *) n, &col) && col.src == SAGG_SRC_ELEM)
+		return sift_agg_elem_late(&p->xseed->elem, col.slot);
+	if (IsA(n, Var))
+		return ((Var *) n)->varno == p->elem_rel->relid;
+	return expression_tree_walker(n, reads_late, p);
+}
+
+static bool
+late_col(const SiftAggExt *x, SiftAggSrc src, int slot)
+{
+	return src == SAGG_SRC_ELEM && sift_agg_elem_late(&x->elem, slot);
+}
+
+bool
+sift_agg_late_joined(const SiftAggExt *x)
+{
+	List	   *conds = list_concat(list_copy(x->kexpr), x->resid);
+
+	for (int d = 0; d < x->ndims; d++)
+	{
+		conds = list_concat(conds, x->on[d]);
+		for (int k = 0; k < x->dim[d].nkeys; k++)
+			if (x->dim[d].kx[k] == 0 && late_col(x, x->dim[d].fsrc[k], x->dim[d].fslot[k]))
+				return true;
+	}
+	foreach_node(Var, v, pull_var_clause((Node *) conds, PVC_RECURSE_PLACEHOLDERS))
+		if (late_col(x, x->rcol[v->varattno - 1].src, x->rcol[v->varattno - 1].slot))
+			return true;
+	return false;
+}
+
+/* an item that reads what the pair does not hold raises only when it may read the late column: count(*) FILTER (WHERE d.flag AND e->>'kind' = 'b') reads none */
 static List *
 item_of(const AggPlan *p, Expr *filter, List *args)
 {
@@ -58,9 +98,9 @@ item_of(const AggPlan *p, Expr *filter, List *args)
 
 	if (!t.elem_read)
 		return NIL;
-	if (t.foreign)
-		return always();
-	return list_make2(f, a);
+	if (!t.foreign)
+		return list_make2(f, a);
+	return reads_late((Node *) list_make2(filter, args), unconstify(AggPlan *, p)) ? always() : NIL;
 }
 
 static bool
@@ -78,7 +118,7 @@ sift_agg_late_probe_plan(const AggPlan *p)
 	List	   *items = NIL;
 	List	   *item;
 
-	if (!has_late_column(&p->xseed->elem))
+	if (!has_late_column(&p->xseed->elem) || p->xseed->late_joined)
 		return NIL;
 	if (p->elem_rel == NULL)
 		return list_make1(always());

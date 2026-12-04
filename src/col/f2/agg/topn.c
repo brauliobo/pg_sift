@@ -471,7 +471,7 @@ top_scan(void *src, SiftTournament *t, const SiftTopNSchedTok *tok)
 		nlive = live_rows_collect(st.gran.live, st.gran.n, NULL);
 		if (nlive > 0 && sift_tourn_theta(t, &th, &th_null) && !th_null)
 		{
-			f2agg_granule_cols(s->c, &st, &s->key_leaf[0], 1);
+			f2agg_granule_views(s->c, &st, &s->key_leaf[0], 1);
 			drop_worse_than_theta(s, t, &st.gran, st.gran.live);
 			nlive = live_rows_collect(st.gran.live, st.gran.n, NULL);
 		}

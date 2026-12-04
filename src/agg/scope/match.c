@@ -642,7 +642,8 @@ bool
 sift_agg_scope_pairs_joined(ScopePlan *p)
 {
 	p->semi = p->root->join_info_list != NIL;
-	p->once = p->semi || written_semi((Node *) p->root->parse->jointree, p->pairs->relid);
+	p->written_once = p->semi || written_semi((Node *) p->root->parse->jointree, p->pairs->relid);
+	p->once = p->written_once;
 	p->outer = sift_agg_scope_outer_join(p->root);
 	return p->outer || !p->semi || semi_joins(p->root, p->pairs->relid);
 }
@@ -786,10 +787,11 @@ sift_agg_scope_matches(ScopePlan *p, int ord)
 	const int	nlegs = sift_scope_legs(p->irel, ord, legs);
 	AttrNumber	fk;
 
+	p->once = p->written_once;
 	if (p->pairs_raw != NULL)
 		p->pairs_query = nlegs == 2 ? match_planned(p, legs) : NULL;
 	/* the distinct members of two paths, without the key: a member of several keys is there once */
-	p->once |= p->pairs_query != NULL && p->pairs_raw != NULL && list_length(p->pairs_raw->targetList) == 1;
+	p->once = p->written_once || (p->pairs_query != NULL && p->pairs_raw != NULL && list_length(p->pairs_raw->targetList) == 1);
 	if (nlegs != (p->pairs_raw != NULL ? 2 : 1) || (p->pairs_raw != NULL && p->pairs_query == NULL) || legs[0].rel != pairs_table(p))
 	{
 		refuse_form(p, legs, nlegs);

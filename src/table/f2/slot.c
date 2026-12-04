@@ -7,7 +7,6 @@
 #include "access/htup_details.h"
 #include "access/sysattr.h"
 #include "access/xact.h"
-#include "catalog/pg_type.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
 #include "utils/snapmgr.h"
@@ -72,13 +71,20 @@ align_of(Form_pg_attribute att)
 	return att->attalign == TYPALIGN_DOUBLE ? 8 : att->attalign == TYPALIGN_INT ? 4 : att->attalign == TYPALIGN_SHORT ? 2 : 1;
 }
 
-/* The datum of an integer cell: a scaled integer is a numeric of the scale the part wrote it with */
+/* The datum of an integer cell: one of a varlena attribute is a scaled integer, a numeric (or a domain of one) of the scale the part wrote it with */
 static Datum
 int_datum(Form_pg_attribute att, int64 v, uint8 scale)
 {
-	if (att->atttypid == NUMERICOID)
+	if (att->attlen == -1)
 		return sift_f2_num64_datum(v, scale);
 	return att->attlen == 8 ? Int64GetDatum(v) : att->attlen == 4 ? Int32GetDatum((int32) v) : att->attlen == 2 ? Int16GetDatum((int16) v) : CharGetDatum((char) v);
+}
+
+/* The datum of a double cell: a float4, or a domain of one, is four bytes wide */
+static Datum
+f8_datum(Form_pg_attribute att, double v)
+{
+	return att->attlen == 4 ? Float4GetDatum((float4) v) : Float8GetDatum(v);
 }
 
 /* A string the table keeps as a datum image (any type but those a headerless store keeps bare) is copied: the granule may go before the row does, and the bytes may not be aligned for the type */
@@ -94,7 +100,7 @@ sift_f2_slot_patch_datum(const SiftF2Store *store, Form_pg_attribute att, SiftCe
 	if (kind == SIFT_CELL_INT)
 		return int_datum(att, p->val.i, scale);
 	if (kind == SIFT_CELL_F8)
-		return att->atttypid == FLOAT4OID ? Float4GetDatum((float4) p->val.f) : Float8GetDatum(p->val.f);
+		return f8_datum(att, p->val.f);
 	return store->headerless && sift_f2_attr_bare_bytes(att) ? sift_f2_bare_datum(att, p->val.s, p->vlen, cx) : str_image_datum(p->val.s, p->vlen, cx);
 }
 
@@ -206,10 +212,22 @@ fill_att(Relation rel, SiftF2Store *store, const CellSource *src, const SiftColD
 	else if (kind == SIFT_CELL_INT)
 		slot->tts_values[a - 1] = int_datum(att, cell.i, map != NULL ? map->old_scale[leaf] : store->scales[leaf]);
 	else if (kind == SIFT_CELL_F8)
-		slot->tts_values[a - 1] = att->atttypid == FLOAT4OID ? Float4GetDatum((float4) cell.f) : Float8GetDatum(cell.f);
+		slot->tts_values[a - 1] = f8_datum(att, cell.f);
 	else
 		slot->tts_values[a - 1] = str_datum(rel, store, *src->gb, phys, src->row, &cell, att, *src->gb == NULL || (*src->gb)->lazy == NULL, cx);
 	return decoded;
+}
+
+void
+sift_f2_slot_mark_written(TupleTableSlot *slot, CommandId cid)
+{
+	SiftF2Slot *ss = (SiftF2Slot *) slot;
+
+	if (slot->tts_ops != &f2_slot_ops)
+		return;
+	ss->sysattrs = (SiftRowState) {.found = true,.xmin = GetCurrentTransactionId(),.cmin = cid,.xmax = InvalidTransactionId};
+	ss->sysattr_snap = GetActiveSnapshot();
+	ss->sysattr_cid = GetCurrentCommandId(false);
 }
 
 static void

@@ -396,17 +396,19 @@ sift_f2_scope_fuse_par_leader(SiftF2ScopeFuse *fz, SharedFileSet *sfs, dsa_area 
 		return;
 	PG_TRY();
 	{
-		sift_par_barrier_await(&h->phase3, h->nparticipants, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
-		BarrierArriveAndWait(&h->phase3.barrier, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
+		sift_par_barrier_await(&fz->phase3, h->nparticipants, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
+		sift_par_barrier_lead(&fz->phase3, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
 		SIFT_F2_GATE(SIFT_F2_GATE_SCOPE);
 		par_plan_scopes(fz, sfs, dsa, ranges, range_out, nranges, concurrent);
-		BarrierArriveAndWait(&h->phase3.barrier, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
+		sift_par_barrier_lead(&fz->phase3, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
 		par_run_scopes(h, sfs, dsa);
-		BarrierArriveAndWait(&h->phase3.barrier, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
+		sift_par_barrier_lead(&fz->phase3, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
+		sift_par_barrier_finish(&fz->phase3);
 	}
 	PG_FINALLY();
 	{
-		sift_par_barrier_leave(&h->phase3);
+		ConditionVariableCancelSleep();
+		sift_par_barrier_leave(&fz->phase3);
 	}
 	PG_END_TRY();
 }
@@ -415,20 +417,25 @@ void
 sift_f2_scope_fuse_par_worker(void *fuse_shm, SharedFileSet *sfs, dsa_area *dsa)
 {
 	FuseHdr    *h = (FuseHdr *) fuse_shm;
+	SiftParMember phase3;
 
 	if (h->nparticipants < 2 || h->nscopes <= 0)
 		return;
-	sift_par_barrier_join(&h->phase3);
+	sift_par_barrier_join(&phase3, &h->phase3, NULL);
 	PG_TRY();
 	{
-		BarrierArriveAndWait(&h->phase3.barrier, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
-		BarrierArriveAndWait(&h->phase3.barrier, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
-		par_run_scopes(h, sfs, dsa);
-		BarrierArriveAndWait(&h->phase3.barrier, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
+		if (sift_par_barrier_arrive(&phase3, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN) &&
+			sift_par_barrier_arrive(&phase3, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN))
+		{
+			par_run_scopes(h, sfs, dsa);
+			(void) sift_par_barrier_arrive(&phase3, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
+		}
+		sift_par_barrier_finish(&phase3);
 	}
 	PG_FINALLY();
 	{
-		sift_par_barrier_leave(&h->phase3);
+		ConditionVariableCancelSleep();
+		sift_par_barrier_leave(&phase3);
 	}
 	PG_END_TRY();
 }

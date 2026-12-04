@@ -27,6 +27,7 @@
 #include "col/f2/scope/mem.h"
 #include "col/f2/scope/map_meas.h"
 #include "col/f2/store/jsonb_path.h"
+#include "col/f2/cube/span.h"
 
 static SiftTidIndexEntry *
 slot_tix(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
@@ -366,50 +367,48 @@ sift_f2s_rowset_finish(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a)
 	a->sc = NULL;
 }
 
-/* The runs of the members each key holds, by key, so a key can read its rows directly */
+/* The runs of the members each key holds, by key, so a key can read its rows directly: the keys the runs touch only, so the index grows with the overlay, not with the pairs */
 static void
 rowset_index(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a)
 {
 	SiftScopePairMap *pm;
-	uint32	   *fill;
+	uint64	   *kr;				/* key ordinal << 32 | run */
+	uint64		lo,
+				hi;
+	size_t		n = 0;
 
 	if (a->nruns == 0)
 		return;
 	pm = sift_f2s_pairs(p);
 	if (pm->base != NULL)
 		pm = p->pm_object;
-	fill = palloc0((pm->nkeys + 1) * sizeof(uint32));
-
-	a->nkeys = pm->nkeys;
-	a->key_val = memcpy(palloc(Max(pm->nkeys, 1) * sizeof(int64)), pm->scope_keys, pm->nkeys * sizeof(int64));
-	a->key_off = palloc0((pm->nkeys + 1) * sizeof(uint32));
-	for (int pass = 0; pass < 2; pass++)
-	{
-		for (uint32 j = 0; j < a->nruns; j++)
-		{
-			uint64		lo,
-						hi;
-
-			if (!sift_spm_find(pm, a->member[a->run_first[j]], &lo, &hi))
-				continue;
+	for (uint32 j = 0; j < a->nruns; j++)
+		if (sift_spm_find(pm, a->member[a->run_first[j]], &lo, &hi))
+			n += hi - lo;
+	kr = sift_f2s_pairs_array(n, sizeof(uint64));
+	n = 0;
+	for (uint32 j = 0; j < a->nruns; j++)
+		if (sift_spm_find(pm, a->member[a->run_first[j]], &lo, &hi))
 			for (uint64 q = lo; q < hi; q++)
-			{
-				const uint32 ord = pm->key_ordinals[q];
-
-				if (pass == 0)
-					a->key_off[ord + 1]++;
-				else
-					a->key_run[a->key_off[ord] + fill[ord]++] = j;
-			}
-		}
-		if (pass == 0)
+				kr[n++] = (uint64) pm->key_ordinals[q] << 32 | j;
+	qsort(kr, n, sizeof(uint64), sift_cmp_u64);
+	a->nkeys = 0;
+	for (size_t i = 0; i < n; i++)
+		a->nkeys += i == 0 || kr[i] >> 32 != kr[i - 1] >> 32;
+	a->key_val = palloc(Max(a->nkeys, 1) * sizeof(int64));
+	a->key_off = palloc((a->nkeys + 1) * sizeof(uint32));
+	a->key_run = sift_f2s_pairs_array(n, sizeof(uint32));
+	for (size_t i = 0, k = 0; i < n; i++)
+	{
+		if (i == 0 || kr[i] >> 32 != kr[i - 1] >> 32)
 		{
-			for (uint32 k = 0; k < pm->nkeys; k++)
-				a->key_off[k + 1] += a->key_off[k];
-			a->key_run = palloc(Max(a->key_off[pm->nkeys], 1) * sizeof(uint32));
+			a->key_val[k] = pm->scope_keys[kr[i] >> 32];
+			a->key_off[k++] = (uint32) i;
 		}
+		a->key_run[i] = (uint32) kr[i];
 	}
-	pfree(fill);
+	a->key_off[a->nkeys] = (uint32) n;
+	pfree(kr);
 }
 
 static const int64 *
@@ -579,8 +578,8 @@ entry_meets_span(const SiftF2ScopeParts *p, const SiftF2Rel *f, const SiftPartit
 		{
 			const int64 u = p->sc->time_unit;
 
-			if (e->time_max[i] < e->time_min[i] || sift_scope_scale_time(e->time_max[i], u) < p->added_span.lo ||
-				sift_scope_scale_time(e->time_min[i], u) >= p->added_span.hi)
+			if (e->time_max[i] < e->time_min[i] ||
+				!sift_scope_span_meets(&p->added_span, sift_scope_scale_time(e->time_min[i], u), sift_scope_scale_time(e->time_max[i], u)))
 				return false;
 		}
 	}
@@ -853,7 +852,7 @@ granule_in_added_span(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g)
 	if (p->added_span.all || p->sc->time_leaf < 0)
 		return true;
 	z = sift_f2s_slot_zone(p, s, p->sc->time_leaf, g);
-	return !(z.flags & SIFT_ZONE_NONE) && sift_scope_scale_time(z.max, p->sc->time_unit) >= p->added_span.lo && sift_scope_scale_time(z.min, p->sc->time_unit) < p->added_span.hi;
+	return !(z.flags & SIFT_ZONE_NONE) && sift_scope_span_meets(&p->added_span, sift_scope_scale_time(z.min, p->sc->time_unit), sift_scope_scale_time(z.max, p->sc->time_unit));
 }
 
 static bool
@@ -890,7 +889,7 @@ added_open(SiftF2ScopeParts *p, const SiftManifestRead *mr, MemoryContext cx, ui
 				any_slab = false;
 
 	*ok = true;
-	if (!p->added_span.all && p->added_span.lo >= p->added_span.hi)
+	if (sift_scope_span_empty(p->added_span))
 	{
 		MemoryContextSwitchTo(old);
 		return NULL;

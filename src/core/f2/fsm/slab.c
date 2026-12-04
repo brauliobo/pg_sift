@@ -182,23 +182,26 @@ reclaim_before_claim(FsmCtx *c)
  * A new slab: a free extent of its class when there is one, else the end of the relation; never a split, which would need a page of a list. The extent leaves its list in the record that makes it the
  * slab, so no error or crash finds it in neither; the list page it empties goes back in that record where the record has room for its page of the chain, else in the next (sift_fsm_slab_mark)
  */
-void
-sift_fsm_claim_slab(FsmCtx *c)
+static BlockNumber
+claim_slab_record(FsmCtx *c, SiftXlog *x)
 {
-	SiftXlog	x = sift_xlog_start(c->rel);
-	Page		root = sift_xlog_register(&x, sift_fsm_lock_root(c->rel), 0);
-	uint32		nblocks = SIFT_FSM_SLAB_BLOCKS(SLABS(root)->nslabs);
+	Page		root;
+	uint32		nblocks;
 	SiftFsmExtent e = {.start = InvalidBlockNumber};
 	BlockNumber emptied = InvalidBlockNumber;
 	SiftFsmSlabDir d;
 
-	if (!sift_fsm_pop_class_in(c, &x, root, pg_ceil_log2_32(nblocks), &e, &emptied))
+	*x = sift_xlog_start(c->rel);
+	root = sift_xlog_register(x, sift_fsm_lock_root(c->rel), 0);
+	nblocks = SIFT_FSM_SLAB_BLOCKS(SLABS(root)->nslabs);
+	if (!sift_fsm_pop_class_in(c, x, root, pg_ceil_log2_32(nblocks), &e, &emptied))
 	{
 		e.start = sift_fsm_high_water(c);
-		sift_fsm_set_high_water(c, &x, e.start + nblocks);
+		sift_fsm_high_water_check(c->rel, e.start, nblocks);
+		sift_fsm_set_high_water(c, x, e.start + nblocks);
 	}
 	SIFT_POINT("sift-fsm-claim-slab");
-	d = sift_fsm_dir_read(c->rel, root, &x);
+	d = sift_fsm_dir_read(c->rel, root, x);
 	sift_fsm_dir_add(&d, c, e.start, nblocks);
 	if (emptied != InvalidBlockNumber && sift_fsm_dir_fits(&d, emptied))
 	{
@@ -207,7 +210,28 @@ sift_fsm_claim_slab(FsmCtx *c)
 	}
 	sift_fsm_root_seal(root);
 	sift_fsm_dir_free(&d);
-	sift_fsm_xlog_done(c, &x);
+	sift_fsm_xlog_done(c, x);
+	return emptied;
+}
+
+/* The record lets its pages but block 0 go before an error goes on: the caller's cleanup may lock the root again */
+void
+sift_fsm_claim_slab(FsmCtx *c)
+{
+	SiftXlog	x = {0};
+	uint32		holdoff = InterruptHoldoffCount;
+	BlockNumber emptied = InvalidBlockNumber;
+
+	PG_TRY();
+	{
+		emptied = claim_slab_record(c, &x);
+	}
+	PG_CATCH();
+	{
+		sift_fsm_xlog_catch(c, &x, holdoff);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	if (emptied != InvalidBlockNumber)
 		sift_fsm_slab_mark(c->rel, &emptied, 1, true);
 }
@@ -256,27 +280,49 @@ sift_fsm_grow_meta(FsmCtx *c)
 	}
 }
 
+/* A page of the slabs taken in one record x; InvalidBlockNumber, with nothing locked, when the slabs have none */
+static BlockNumber
+meta_take_record(FsmCtx *c, SiftXlog *x)
+{
+	Page		root;
+	BlockNumber blk;
+
+	*x = sift_xlog_start(c->rel);
+	root = sift_xlog_register(x, sift_fsm_lock_root(c->rel), 0);
+	blk = sift_fsm_slab_take(c->rel, x, root);
+	if (blk == InvalidBlockNumber)
+	{
+		sift_xlog_abort_release(x);
+		return blk;
+	}
+	sift_fsm_root_seal(root);
+	sift_xlog_done(x);
+	return blk;
+}
+
 BlockNumber
 sift_fsm_alloc_meta_locked(FsmCtx *c)
 {
-	for (;;)
-	{
-		SiftXlog	x = sift_xlog_start(c->rel);
-		Buffer		rootbuf = sift_fsm_lock_root(c->rel);
-		Page		root = sift_xlog_register(&x, rootbuf, 0);
-		BlockNumber blk = sift_fsm_slab_take(c->rel, &x, root);
+	SiftXlog	x = {0};
+	uint32		holdoff = InterruptHoldoffCount;
+	BlockNumber blk = InvalidBlockNumber;
 
-		if (blk == InvalidBlockNumber)
+	while (blk == InvalidBlockNumber)
+	{
+		PG_TRY();
 		{
-			sift_xlog_abort(&x);
-			UnlockReleaseBuffer(rootbuf);
-			sift_fsm_grow_meta(c);
-			continue;
+			blk = meta_take_record(c, &x);
 		}
-		sift_fsm_root_seal(root);
-		sift_xlog_done(&x);
-		return blk;
+		PG_CATCH();
+		{
+			sift_xlog_catch_release(&x, holdoff, InvalidBuffer);
+			PG_RE_THROW();
+		}
+		PG_END_TRY();
+		if (blk == InvalidBlockNumber)
+			sift_fsm_grow_meta(c);
 	}
+	return blk;
 }
 
 void
@@ -316,36 +362,56 @@ sift_fsm_slab_take_window(Relation rel, SiftXlog *x, Page root, int n, BlockNumb
  * waits for the sweep to free them before it takes the next window (a relation that the sweep cannot name, and the check of the blocks does not judge, takes it at once). The slabs are left with their reserve and one page to spare: a batch never makes the step that holds block 0 exclusively claim a
  * slab, and 0 is returned where it cannot take any page without that.
  */
-int
-sift_fsm_alloc_meta_batch(Relation rel, BlockNumber *out, bool pool_lost)
+static int
+meta_batch_record(Relation rel, SiftXlog *x, BlockNumber *out, bool pool_lost)
 {
-	Buffer		buf0 = sift_col_meta_lock(rel, BUFFER_LOCK_SHARE);
-	SiftXlog	x = sift_xlog_start(rel);
-	Buffer		rootbuf = sift_fsm_lock_root(rel);
-	Page		root = sift_xlog_register(&x, rootbuf, 0);
-	uint32		spare = FSMM(root)->meta_free_count;
-	uint32		reserve = sift_fsm_meta_reserve(SLABS(root)->nslabs);
+	Page		root;
+	uint32		spare,
+				reserve;
 	BlockNumber lo = 0;
 	uint32		mask;
 	int			got = 0;
+	bool		blocked;
 
-	bool blocked = pool_lost && FSMM(root)->pool_mask != 0 && sift_fsm_names_all_extents(rel);
-
+	*x = sift_xlog_start(rel);
+	root = sift_xlog_register(x, sift_fsm_lock_root(rel), 0);
+	spare = FSMM(root)->meta_free_count;
+	reserve = sift_fsm_meta_reserve(SLABS(root)->nslabs);
+	blocked = pool_lost && FSMM(root)->pool_mask != 0 && sift_fsm_names_all_extents(rel);
 	if (spare <= reserve + 1 || blocked)
 	{
-		sift_xlog_abort(&x);
-		UnlockReleaseBuffer(rootbuf);
-		UnlockReleaseBuffer(buf0);
+		sift_xlog_abort_release(x);
 		return blocked ? -1 : 0;
 	}
-	sift_fsm_slab_take_window(rel, &x, root, (int) Min((uint32) SIFT_FSM_POOL_SPAN, spare - reserve - 1), &lo, &mask);
+	sift_fsm_slab_take_window(rel, x, root, (int) Min((uint32) SIFT_FSM_POOL_SPAN, spare - reserve - 1), &lo, &mask);
 	FSMM(root)->pool_lo = lo;
 	FSMM(root)->pool_mask = mask;
 	for (int i = 0; i < SIFT_FSM_POOL_SPAN; i++)
 		if (mask & (UINT32_C(1) << i))
 			out[got++] = lo + i;
 	sift_fsm_root_seal(root);
-	sift_xlog_done(&x);
+	sift_xlog_done(x);
+	return got;
+}
+
+int
+sift_fsm_alloc_meta_batch(Relation rel, BlockNumber *out, bool pool_lost)
+{
+	uint32		holdoff = InterruptHoldoffCount;
+	Buffer		buf0 = sift_col_meta_lock(rel, BUFFER_LOCK_SHARE);
+	SiftXlog	x = {0};
+	int			got = 0;
+
+	PG_TRY();
+	{
+		got = meta_batch_record(rel, &x, out, pool_lost);
+	}
+	PG_CATCH();
+	{
+		sift_xlog_catch_release(&x, holdoff, buf0);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	UnlockReleaseBuffer(buf0);
 	return got;
 }

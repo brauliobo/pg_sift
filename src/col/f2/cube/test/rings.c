@@ -358,6 +358,23 @@ rings_round(TCheck *t, RingAcc *a, int64 *stats, int64 *budget_equal, int64 *ref
 		tw_open(t, &after, &m2);
 		rings_compact(t, &w2, tw_pm(&w2), &m2, 0, 96, 3, &o2, a);
 	}
+	{
+		TWorldSpec	inf = spec_rings;
+		TWorld		w3;
+		SiftScopeMeta m3;
+		StringInfoData o3;
+
+		inf.inf_pct = 60;
+		inf.granule_rows = 1024;
+		tw_gen(&w3, t, &inf);
+		tw_spec(&w3, &spec, 0);
+		initStringInfo(&o3);
+		tw_build(&w3, &spec, tw_pm(&w3), false, &o3, NULL);
+		tw_open(t, &o3, &m3);
+		rings_check(t, &w3, &m3, tw_pm(&w3), "rings-infinity", true, a);
+		tw_kill_rows(&w3, t, 400);
+		rings_check(t, &w3, &m3, tw_pm(&w3), "rings-infinity-40pct-dead", false, a);
+	}
 }
 
 typedef struct ZipfBytes

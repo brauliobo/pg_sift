@@ -5,6 +5,7 @@
 #include "core/host.h"
 
 #include "col/f2/cube/mask.h"
+#include "col/f2/cube/span.h"
 #include "core/popcount.h"
 
 static void
@@ -25,7 +26,7 @@ mark_months(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeSpa
 
 	sift_scope_monthmap_buckets(m, r, buckets, nmonths);
 	lo = span->lo == PG_INT64_MIN ? buckets[nmonths - 1].month_id : sift_scope_month_of(span->lo);
-	hi = span->hi == PG_INT64_MAX ? buckets[0].month_id : sift_scope_month_of(span->hi - 1);
+	hi = span->hi_open ? buckets[0].month_id : sift_scope_month_of(span->hi - 1);
 	for (uint32 b = 0; b < nmonths && buckets[b].month_id >= lo; b++)
 		if (buckets[b].month_id <= hi)
 		{
@@ -69,7 +70,7 @@ mark_key(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeSpan *
 			pfree(buf);
 		return;
 	}
-	if (span->lo < span->hi)
+	if (!sift_scope_span_empty(*span))
 	{
 		uint32		nrefs = 0;
 		uint32		cap = Max(r->l1_count * 64, 64);
@@ -126,7 +127,7 @@ mark_changed(const SiftScopeMeta *m, const int64 *changed, uint32 nchanged, cons
 			SiftScopeGranHead h = {0};
 
 			src->head(src->arg, g, &h);
-			if (!span.all && (!h.time.has_min_max || h.time.max < span.lo || h.time.min >= span.hi))
+			if (!span.all && (!h.time.has_min_max || !sift_scope_span_meets(&span, h.time.min, h.time.max)))
 				continue;
 			if (!h.member.has_min_max || members_hit(changed, nchanged, h.member.min, h.member.max))
 				set_bit(k->want, g);

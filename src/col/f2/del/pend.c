@@ -10,6 +10,7 @@
 #include "col/granule/granule.h"
 #include "col/f2/del/pend.h"
 #include "core/f2/vm_xlog.h"
+#include "core/f2/walk.h"
 #include "core/page_io.h"
 #include "core/wal_conflict.h"
 
@@ -81,9 +82,9 @@ pd_encode(const SiftPendDelRec *recs, int n, int room, int have, SiftPendDelRec 
 	return done;
 }
 
-/* The records the page holds, runs made pairs again, into out */
+/* The records the page holds, runs made pairs again, into out (room for cap): -1 when they are more than cap, or a run has no second half */
 static int
-pd_decode(Page page, SiftPendDelRec *out)
+pd_decode(Page page, SiftPendDelRec *out, int cap)
 {
 	const SiftPendDelRec *in = PD(page)->recs;
 	int			held = pd_held(page),
@@ -93,9 +94,13 @@ pd_decode(Page page, SiftPendDelRec *out)
 	{
 		if ((in[i].tid & SIFT_PD_TID_RUN) == 0)
 		{
+			if (n == cap)
+				return -1;
 			out[n++] = in[i];
 			continue;
 		}
+		if (i + 1 == held || in[i + 1].xmax > (uint32) (cap - n) / 2)
+			return -1;
 		for (uint32 k = 0; k < in[i + 1].xmax; k++)
 		{
 			out[n++] = (SiftPendDelRec) {.tid = (in[i].tid & ~SIFT_PD_TID_RUN) + k,.xmax = in[i].xmax,.cmax = in[i].cmax};
@@ -165,7 +170,7 @@ lock_pd(Relation rel, BlockNumber blk, uint32 part_id, int lockmode)
 	Page		page = BufferGetPage(buf);
 
 	sift_page_expect(rel, page, blk, SIFT_PT_PEND_DEL, 0, part_id);
-	if (PD(page)->magic != SIFT_PEND_DEL_MAGIC || !sift_page_sum_ok(page) || pd_held(page) > (int) SIFT_PEND_DEL_CAP || pd_held(page) > PD(page)->nrecs)
+	if (PD(page)->magic != SIFT_PEND_DEL_MAGIC || !sift_page_sum_ok(page) || SiftPageGetUsed(page) < offsetof(SiftPendDelPageData, recs) || pd_held(page) > (int) SIFT_PEND_DEL_CAP || pd_held(page) > PD(page)->nrecs)
 		SIFT_CORRUPT(rel, "Block %u: the pending deletes of partition %u are damaged.", blk, part_id);
 	return buf;
 }
@@ -281,6 +286,7 @@ read_chain(Relation rel, uint64 part_id, BlockNumber head, BlockNumber *settled,
 	int		   *nrecs = palloc(cap * sizeof(int));
 	SiftPendDelRec *out;
 	bool		rev = false;
+	SiftWalk	w = SIFT_WALK_INIT(rel, "the pending deletes");
 
 #ifdef SIFT_TESTING
 	sift_pend_del_reads++;
@@ -288,12 +294,11 @@ read_chain(Relation rel, uint64 part_id, BlockNumber head, BlockNumber *settled,
 
 	if (settled != NULL)
 		*settled = InvalidBlockNumber;
-	for (BlockNumber blk = head; blk != InvalidBlockNumber;)
+	for (BlockNumber blk = head; sift_walk_on(&w, blk);)
 	{
 		Buffer		buf;
 		Page		page;
 
-		CHECK_FOR_INTERRUPTS();
 		buf = lock_pd(rel, blk, (uint32) part_id, BUFFER_LOCK_SHARE);
 		page = BufferGetPage(buf);
 		if (settled != NULL && (PD(page)->flags & SIFT_PEND_DEL_SETTLED) != 0)
@@ -313,7 +318,7 @@ read_chain(Relation rel, uint64 part_id, BlockNumber head, BlockNumber *settled,
 		blks[np] = blk;
 		nrecs[np] = PD(page)->nrecs;
 		chunk[np] = palloc(Max(nrecs[np], 1) * sizeof(SiftPendDelRec));
-		if (pd_decode(page, chunk[np]) != nrecs[np])
+		if (pd_decode(page, chunk[np], nrecs[np]) != nrecs[np])
 			SIFT_CORRUPT(rel, "Block %u: the pending deletes of partition %u are damaged.", blk, (uint32) part_id);
 		total += nrecs[np];
 		np++;
@@ -375,8 +380,9 @@ trim_settled(Relation rel, uint32 part_id, BlockNumber head, BlockNumber **relea
 	Size		cap = 8;
 	BlockNumber *blocks = palloc(cap * sizeof(BlockNumber));
 	FullTransactionId removed = InvalidFullTransactionId;
+	SiftWalk	w = SIFT_WALK_INIT(rel, "the pending deletes");
 
-	for (BlockNumber blk = head; blk != InvalidBlockNumber;)
+	for (BlockNumber blk = head; sift_walk_on(&w, blk);)
 	{
 		Buffer		buf = lock_pd(rel, blk, part_id, BUFFER_LOCK_SHARE);
 		const SiftPendDelPageData *pd = PD(BufferGetPage(buf));
@@ -391,7 +397,6 @@ trim_settled(Relation rel, uint32 part_id, BlockNumber head, BlockNumber **relea
 			removed = pd->max_xid;
 		blk = pd->prev_blk;
 		UnlockReleaseBuffer(buf);
-		CHECK_FOR_INTERRUPTS();
 		if (n == cap)
 			blocks = repalloc_extended(blocks, (cap *= 2) * sizeof(BlockNumber), MCXT_ALLOC_HUGE);
 	}
@@ -430,13 +435,13 @@ SiftChainStamp
 sift_pend_del_stamp(Relation rel, uint64 part_id, BlockNumber head, SiftPendDelScope scope)
 {
 	SiftChainStamp st = {0};
+	SiftWalk	w = SIFT_WALK_INIT(rel, "the pending deletes");
 
-	for (BlockNumber blk = head; blk != InvalidBlockNumber;)
+	for (BlockNumber blk = head; sift_walk_on(&w, blk);)
 	{
 		Buffer		buf;
 		const SiftPendDelPageData *pd;
 
-		CHECK_FOR_INTERRUPTS();
 		buf = lock_pd(rel, blk, (uint32) part_id, BUFFER_LOCK_SHARE);
 		pd = PD(BufferGetPage(buf));
 		if (scope == SIFT_PD_CHAIN_UNSETTLED && (pd->flags & SIFT_PEND_DEL_SETTLED) != 0)
@@ -591,13 +596,17 @@ static BlockNumber
 tail_of(Relation rel, uint32 part_id, BlockNumber head, int *pages)
 {
 	BlockNumber blk = head;
+	SiftWalk	w = SIFT_WALK_INIT(rel, "the pending deletes");
 
 	*pages = 0;
 	for (;;)
 	{
-		Buffer		buf = lock_pd(rel, blk, part_id, BUFFER_LOCK_SHARE);
-		BlockNumber next = PD(BufferGetPage(buf))->next_blk;
+		Buffer		buf;
+		BlockNumber next;
 
+		sift_walk_step(&w, blk);
+		buf = lock_pd(rel, blk, part_id, BUFFER_LOCK_SHARE);
+		next = PD(BufferGetPage(buf))->next_blk;
 		UnlockReleaseBuffer(buf);
 		(*pages)++;
 		if (next == InvalidBlockNumber)
@@ -743,7 +752,9 @@ sift_pend_del_chain(Relation rel, uint64 part_id, BlockNumber below, const SiftP
 static bool
 chain_foldable(Relation rel, uint32 part_id, BlockNumber head)
 {
-	for (BlockNumber blk = head; blk != InvalidBlockNumber;)
+	SiftWalk	w = SIFT_WALK_INIT(rel, "the pending deletes");
+
+	for (BlockNumber blk = head; sift_walk_on(&w, blk);)
 	{
 		Buffer		buf = lock_pd(rel, blk, part_id, BUFFER_LOCK_SHARE);
 		const SiftPendDelPageData *pd = PD(BufferGetPage(buf));

@@ -357,18 +357,39 @@ sift_l0_encode_batches(const SiftRowBuf *rb, StringInfo *recs, int *nrecs)
 	}
 }
 
+/* The batch is longer than its header, and a batch of a granule holds the rows its header says */
+static bool
+batch_compact(Relation rel, const SiftL0BatchHeader *b)
+{
+	bool		compact = (b->flags & SIFT_L0_BATCH_ROW_COMPACT) != 0;
+
+	if (b->bytes <= (compact ? SIFT_L0_COMPACT_HDR : sizeof(SiftL0BatchHeader)))
+		SIFT_DAMAGE_DATA(rel, errmsg("sift: a slab batch of %u bytes is shorter than its header", b->bytes));
+	return compact;
+}
+
+static SiftGranuleView
+batch_granule(Relation rel, const SiftL0BatchHeader *b)
+{
+	SiftGranuleView v = sift_granule_open(rel, (const char *) b + sizeof(SiftL0BatchHeader), b->bytes - sizeof(SiftL0BatchHeader), NULL);
+
+	if (v.hdr->nrows != b->nrows)
+		SIFT_DAMAGE_DATA(rel, errmsg("sift: a slab batch of %u rows holds a granule of %u", b->nrows, (uint32) v.hdr->nrows));
+	return v;
+}
+
 void
 sift_l0_decode_batch(Relation rel, SiftRowBuf *rb, const SiftPartSpec *spec, const SiftL0BatchHeader *b, uint64 tid)
 {
 	SiftGranuleView v;
 	SiftRowVer *vers;
 
-	if ((b->flags & SIFT_L0_BATCH_ROW_COMPACT) != 0)
+	if (batch_compact(rel, b))
 	{
 		read_compact(rb, spec, b, tid);
 		return;
 	}
-	v = sift_granule_open(rel, (const char *) b + sizeof(SiftL0BatchHeader), b->bytes - sizeof(SiftL0BatchHeader), NULL);
+	v = batch_granule(rel, b);
 	if (tid != 0)
 	{
 		uint64		tids[SIFT_GRANULE_ROWS];
@@ -395,7 +416,7 @@ sift_l0_decode_batch(Relation rel, SiftRowBuf *rb, const SiftPartSpec *spec, con
 void
 sift_l0_batch_tid_bounds(Relation rel, const SiftL0BatchHeader *b, const SiftPartSpec *spec, SiftRowBuf **scratch, uint64 *tid_min, uint64 *tid_max)
 {
-	if ((b->flags & SIFT_L0_BATCH_ROW_COMPACT) != 0)
+	if (batch_compact(rel, b))
 	{
 		const char *p = (const char *) b + SIFT_L0_COMPACT_HDR;
 		const char *end = (const char *) b + b->bytes;
@@ -419,7 +440,7 @@ sift_l0_batch_tid_bounds(Relation rel, const SiftL0BatchHeader *b, const SiftPar
 		return;
 	}
 	{
-		SiftGranuleView v = sift_granule_open(rel, (const char *) b + sizeof(SiftL0BatchHeader), b->bytes - sizeof(SiftL0BatchHeader), NULL);
+		SiftGranuleView v = batch_granule(rel, b);
 		uint64		tids[SIFT_GRANULE_ROWS];
 
 		sift_granule_tids(&v, tids);

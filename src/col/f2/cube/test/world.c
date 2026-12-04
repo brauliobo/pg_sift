@@ -309,7 +309,7 @@ tw_gen(TWorld *w, TCheck *t, const TWorldSpec *spec)
 			soft_per_mille = c == 0 ? 0 : c == 1 ? 30 : 1000;
 		}
 		for (uint32 i = 0; i < n; i++)
-			times[i] = t0 + (int64) TRAND(t, spec->months * 30) * DAY_USEC + (int64) TRAND(t, 86400000) * 1000;
+			times[i] = spec->inf_pct > 0 && TRAND(t, 100) < spec->inf_pct ? PG_INT64_MAX : t0 + (int64) TRAND(t, spec->months * 30) * DAY_USEC + (int64) TRAND(t, 86400000) * 1000;
 		qsort(times, n, sizeof(int64), sift_cmp_i64);
 		for (uint32 i = 0; i < n; i++)
 		{
@@ -334,7 +334,7 @@ tw_gen(TWorld *w, TCheck *t, const TWorldSpec *spec)
 			{
 				f.xnull[0][at] = TRAND(t, 25) == 0;
 				f.x[0][at] = TRAND(t, 30) == 0 ? t0 + (int64) (spec->months * 30 + TRAND(t, 20)) * DAY_USEC + (int64) TRAND(t, 86400000) * 1000
-											 : times[i] + (int64) TRAND(t, 86400000) * 1000;
+											 : Min(times[i], t0 + (int64) spec->months * 30 * DAY_USEC) + (int64) TRAND(t, 86400000) * 1000;
 				f.xnull[1][at] = TRAND(t, 50) == 0;
 				f.x[1][at] = (nullmember ? 0 : member * 4) + TRAND(t, 4);
 				f.xnull[2][at] = TRAND(t, 3) == 0;

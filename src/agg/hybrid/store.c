@@ -9,7 +9,6 @@
 
 #include "access/relation.h"
 #include "access/tableam.h"
-#include "access/visibilitymap.h"
 #include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
@@ -80,15 +79,13 @@ sift_hybrid_heap_check(void *arg, SiftKey key, bool quals)
 	return ExecQual(st->residual_state, econtext) && (st->hints_exact || ExecQual(st->exists_state, econtext));
 }
 
-bool
-sift_hybrid_visible_only(void *arg, SiftKey key, bool quals)
+/* The heap's answer for the row at key, whatever the visibility map says */
+static bool
+heap_visible(HybridState *st, SiftKey key)
 {
-	HybridState *st = arg;
 	ItemPointerData tid = sift_hybrid_tid_of(key);
 	bool		all_dead;
 
-	if (VM_ALL_VISIBLE(st->heap, ItemPointerGetBlockNumber(&tid), &st->vmbuf))
-		return true;
 	return table_index_fetch_tuple_check(st->heap, &tid, st->css.ss.ps.state->es_snapshot, &all_dead);
 }
 
@@ -447,11 +444,13 @@ sift_hybrid_has_store_quals(const HybridState *st)
 	return st->is_table ? st->ops->hybrid->table_has_preds(st->table_quals) : st->nscan > 0 || st->n_ext_preds > 0;
 }
 
-/* The rows of tid[0..n) left in live that the heap shows: the rows of an all-visible page are no heap check, the others are one each */
+/* The rows of b left in live that the heap shows: the rows of an all-visible page are no heap check while the store trusts the map for b, the others are one each */
 void
-sift_hybrid_visible_batch(void *arg, const uint64 *tid, uint64 *live, int n)
+sift_hybrid_visible_batch(void *arg, const SiftHybridBatch *b, uint64 *live)
 {
 	HybridState *st = arg;
+	const uint64 *tid = b->tid;
+	const int	n = b->n;
 	int			m = 0;
 	BlockNumber *blocks = palloc(Max(n, 1) * sizeof(BlockNumber));
 	int		   *row = palloc(Max(n, 1) * sizeof(int));
@@ -465,8 +464,10 @@ sift_hybrid_visible_batch(void *arg, const uint64 *tid, uint64 *live, int n)
 		}
 	allvis = palloc(((m + 63) / 64 + 1) * sizeof(uint64));
 	sift_vis_blocks_allvisible(&st->vis, blocks, m, allvis);
+	if (b->vm_trusted != NULL && !b->vm_trusted(b->vm_arg))
+		memset(allvis, 0, ((m + 63) / 64 + 1) * sizeof(uint64));
 	for (int j = 0; j < m; j++)
-		if (!(allvis[j / 64] >> (j % 64) & 1) && !sift_hybrid_visible_only(st, tid[row[j]], false))
+		if (!(allvis[j / 64] >> (j % 64) & 1) && !heap_visible(st, tid[row[j]]))
 			live[row[j] / 64] &= ~(UINT64CONST(1) << (row[j] % 64));
 	pfree(blocks);
 	pfree(row);

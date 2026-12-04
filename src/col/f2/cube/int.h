@@ -406,7 +406,7 @@ typedef struct SiftRefreshJob
 	uint32		npass;
 	const uint64 *retired_gens;
 	uint32		nretired_gens;
-	const int64 *changed;		/* ascending: the members whose pairs the refresh changes */
+	int64	   *changed;		/* ascending: the members whose pairs the refresh changes */
 	uint32		nchanged;
 } SiftRefreshJob;
 
@@ -481,7 +481,7 @@ extern uint32 sift_mheap_top(const SiftMaxHeap *h);
 /* a split-block Bloom filter: blocks of 32 bytes, 10 bits a member */
 extern uint32 sift_bloom_blocks(uint32 members);
 extern void sift_bloom_add(char *bits, uint32 nblocks, int64 member);
-extern bool sift_bloom_has(const char *bits, uint32 len, int64 member);
+extern bool sift_bloom_block_has(const char *block, int64 member);
 
 /* Writes a level-2 block into blk (the cubes of the key, then the month directory) and sets the offsets of root; the block is its own run of bytes, offsets from its start */
 extern uint32 sift_scope_topk_write(SiftScopeWrite *out, SiftKeyRec *recs, uint32 nrecs, uint32 nrings, bool wide);

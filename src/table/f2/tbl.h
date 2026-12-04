@@ -122,7 +122,9 @@ extern void sift_tbl_f2_define_leaves(Relation rel, SiftF2Store *store);
 /* ---- the declared paths of the jsonb columns (f2_paths.c) ---- */
 
 /* The paths declared in sift.table_paths for table paths_relid that rel has jsonb columns of the name of, as one specification of the grammar of sift_col's paths option; NULL when it has none */
-extern char *sift_tbl_f2_declared_paths(Relation rel, Oid paths_relid, MemoryContext cx);
+extern char *sift_tbl_f2_declared_paths(Relation rel, Oid paths_relid, AttrNumber attno, const char *spec, MemoryContext cx);
+extern void sift_tbl_f2_check_ncols(Relation rel, int ncols);
+extern void sift_tbl_f2_paths_check(Relation rel, AttrNumber attno, const char *spec);
 
 /* The leaves the paths make: the shredder of the specification is made and kept in store->paths; the number of leaves it adds to those of the columns (0, and no shredder, for NULL) */
 extern int	sift_tbl_f2_path_leaf_count(Relation rel, SiftF2Store *store, const char *paths);
@@ -184,9 +186,6 @@ extern void sift_tbl_f2_defaults_attach(Relation rel, SiftF2Store *store);
 
 /* SEC_SCHEMA_DEFAULTS of a part decoded (ERROR, data corrupted, when it is damaged); NULL when the part has none */
 extern SiftSchemaDefaults *sift_tbl_f2_part_defaults(Relation rel, const SiftPart *part);
-
-/* The chunk to synthesize for leaf `leaf` of a part that does not have it: the constant of its fast default, or all null; no byte of the part is read */
-extern void sift_tbl_f2_col_synth(const SiftF2Store *store, int leaf, SiftSynth *out);
 
 /* The identities of the columns a part is written with, for its SEC_SCHEMA (SiftPartSpec.col_ids, written by col/granule/part/write.c when the host is a table); made in the context of the store */
 extern SiftPartColIdentity *sift_tbl_f2_column_identities(Relation rel, const SiftF2Store *store, int *n);
@@ -304,6 +303,10 @@ extern void sift_tbl_f2_vis_begin(SiftTblVis *v, Relation rel, Snapshot snap);
 
 /* The rows of the granule the snapshot sees, as a bitmap of the granule's rows in sel; returns how many. pdel: the pending deletes of the partition the snapshot sees (or NULL) */
 extern uint16 sift_tbl_f2_vis_granule(SiftTblVis *v, SiftF2GranuleBuf *gb, const SiftPendDelIndex *pdel, uint64 *sel);
+
+/* The two steps of it: the rows whose insert the snapshot sees (sel set from scratch), then those of sel whose delete it does not see */
+extern uint16 sift_tbl_f2_vis_inserts(SiftTblVis *v, SiftF2GranuleBuf *gb, uint64 *sel);
+extern uint16 sift_tbl_f2_vis_deletes(SiftTblVis *v, SiftF2GranuleBuf *gb, const SiftPendDelIndex *pdel, uint64 *sel);
 extern bool sift_tbl_f2_vis_row(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPendDelIndex *pdel);
 
 /* The same for one row fetched by address: its pending deletes are those of the entry of its partition and of the stage */

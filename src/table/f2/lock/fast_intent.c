@@ -23,6 +23,7 @@
 #include "storage/proc.h"
 #include "storage/procarray.h"
 
+#include "core/locator.h"
 #include "table/f2/lock/esc.h"
 
 #define FAST_PER_PROC	128
@@ -243,16 +244,17 @@ sift_fast_intent_init(SiftRowLockShmLayout *s)
 	}
 }
 
-/* The key and the top transaction of a free slot of this process, between the two raises of its seq: the xid is assigned before, as its assignment may fail */
+/* The key and the top transaction of a free slot of this process, between the two raises of its seq: the xid is assigned before, as its assignment may fail.
+ * Readers copy them while the seq may move, so both sides access them atomically (relaxed) and the seq orders them */
 static void
 slot_own(SiftFastIntent *i, const RelFileLocator *loc, uint64 part_id)
 {
 	TransactionId xid = GetTopTransactionId();
 
 	pg_atomic_fetch_add_u32(&i->seq, 1);
-	i->locator = *loc;
-	i->part_id = part_id;
-	i->xid = xid;
+	sift_locator_store_relaxed(&i->locator, loc);
+	__atomic_store_n(&i->part_id, part_id, __ATOMIC_RELAXED);
+	__atomic_store_n(&i->xid, xid, __ATOMIC_RELAXED);
 	pg_atomic_fetch_add_u32(&i->seq, 1);
 }
 
@@ -266,7 +268,8 @@ slot_read(SiftFastIntent *i)
 	{
 		while ((seq = pg_atomic_read_membarrier_u32(&i->seq)) % 2 != 0)
 			pg_spin_delay();
-		seen = (SiftFastSeen) {i->locator, i->xid, i->part_id, pg_atomic_read_u32(&i->mode)};
+		seen = (SiftFastSeen) {sift_locator_load_relaxed(&i->locator), __atomic_load_n(&i->xid, __ATOMIC_RELAXED),
+		__atomic_load_n(&i->part_id, __ATOMIC_RELAXED), pg_atomic_read_u32(&i->mode)};
 		pg_read_barrier();
 	} while (pg_atomic_read_u32(&i->seq) != seq);
 	return seen;

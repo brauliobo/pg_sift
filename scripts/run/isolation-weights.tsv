@@ -45,10 +45,12 @@ col/conn/lock	0.1
 col/f2/compact_snapshot	1.0	quiet
 col/f2/preagg_table_snapshot	3.5
 col/f2/proj_ddl_locks	0.1
+col/f2/reindex_conc_dml	0.3
 col/f2/ssi_proj_dv	0.3	quiet
 col/f2/ssi_scans	0.8
 col/f2/ssi_table_agg	0.1
 col/f2/stage_rollback_commit	0.0
+col/f2/vacuum_vm_agg_snapshot	0.1
 col/fold_marks	0.3	quiet
 col/key_cut_merge_lock	2.2
 col/merge_keys	0.7	quiet
@@ -82,11 +84,13 @@ table/bm25_invalidate	0.1	quiet
 table/bulk_groups	0.6
 table/concurrency	0.2
 table/f2/autottl_rr	0.1
+table/f2/col_delta_compact_snapshot	0.5
 table/f2/col_delta_dir	1.4
 table/f2/col_delta_epq	0.2
 table/f2/col_delta_foreign_si	0.5
 table/f2/col_delta_long_chain	0.2
 table/f2/col_delta_rollback	0.4
+table/f2/dirty_delete_escalated	0.1
 table/f2/drop_parts_rr	0.1
 table/f2/lock_esc	42.3
 table/f2/lock_esc_col_delta_epq	1.9
@@ -97,6 +101,9 @@ table/f2/lock_many_rels	0.4	quiet
 table/f2/mvcc_snapshot_aba	0.0
 table/f2/onconflict_dirty	0.1
 table/f2/pk_concurrent	0.1
+table/f2/prepare_failed_shared	0.1	quiet
+table/f2/prepared_overflow_reap	2.0	quiet
+table/f2/key_change_col_delta	0.1
 table/f2/key_share_cic	0.1
 table/f2/speculative_ssi	0.0
 table/f2/ssi_col_delta_maps	0.4

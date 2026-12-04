@@ -13,7 +13,7 @@ LIB_agg/vk/bufs  = $(VK_LAYER)
 LIB_agg/vk/limits = $(filter-out agg/vk/dev.c,$(VK_LAYER))
 LIB_agg/vk/abandon = $(filter-out agg/vk/run.c,$(VK_LAYER))
 LIB_agg/vk/sums  = agg/vk/fin.c
-LIB_col/gpu_part = col/f2/gpu/chunk.c
+LIB_col/gpu_part = col/f2/gpu/chunk.c core/par/arena.c
 
 TESTS    += agg/gpu/worker
 AUTOSTUB += agg/gpu/worker

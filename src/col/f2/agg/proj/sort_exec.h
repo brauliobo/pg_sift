@@ -19,11 +19,15 @@
 
 #include "col/f2/agg/proj/host.h"
 #include "col/f2/agg/proj/proj.h"
+#include "core/f2/vis.h"
 
 typedef struct SiftAggSortScan SiftAggSortScan;
 
-/* Whether the row at tid is visible in the relation (a HOT chain followed from its root) and, when quals, satisfies the statement's quals: for a row whose cells cannot judge them */
-typedef bool (*SiftAggSortVetFn) (void *arg, uint64 tid, bool quals);
+/*
+ * Whether the row at tid is visible in the relation (a HOT chain followed from its root) and, when quals, satisfies the statement's quals: for a row whose cells cannot judge them. guard: the
+ * base part of the row, whose visibility map is trusted while the part is current (core/f2/vis.h); NULL for a row of no base part, which the heap decides
+ */
+typedef bool (*SiftAggSortVetFn) (void *arg, SiftVisF2Guard *guard, uint64 tid, bool quals);
 
 /*
  * q is a row query: wants_rows, the columns it reads (nread, read: leaves), its ORDER BY (norder, order) and its limit (limit, -1: none). h->preds are its predicates, tested on the cells of every

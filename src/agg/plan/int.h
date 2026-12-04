@@ -143,7 +143,7 @@ extern void sift_agg_rows_add(AggPlan *p, uint32 k, double offered, Cost scan, L
 /* a partitioned table the plan can read as one scan, and the row Top-N over the partitions left after pruning */
 extern const AttrNumber *sift_agg_table_attnos(PlannerInfo *root, const RelOptInfo *leaf, const RelOptInfo *top);
 extern bool sift_agg_compile_fact_source(AggPlan *p, GroupPathExtraData *extra, Relation rel);
-extern List *sift_agg_live_leaves(PlannerInfo *root, const RelOptInfo *parent, bool *range_pruned);
+extern List *sift_agg_live_leaves(PlannerInfo *root, const RelOptInfo *parent);
 extern AttrNumber sift_agg_leaf_attno_of(PlannerInfo *root, const RelOptInfo *leaf, Index top, AttrNumber attno);
 extern AttrNumber sift_agg_top_attno_of(PlannerInfo *root, const RelOptInfo *leaf, Index top, AttrNumber attno);
 extern IndexOptInfo *sift_agg_index_as_parent(PlannerInfo *root, const RelOptInfo *leaf, Index top, const IndexOptInfo *ix);
@@ -326,6 +326,8 @@ extern void sift_agg_fact_paths(PlannerInfo *root, RelOptInfo *fact, RelOptInfo 
 
 /* The paths for a partitioned table: one Sift Aggregate over the live partitions, whose indexes all lay the statement out alike */
 extern void sift_agg_partition_cost(const AggPlan *p, double groups, Cost *startup, Cost *total);
+/* The price of a scan of every row of the plan's relation, or of all its partitions */
+extern void sift_agg_plan_scan_price(const AggPlan *p, Cost *open, Cost *total);
 extern void sift_agg_partition_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs);
 
 #endif							/* SIFT_AGG_PLAN_INT_H */

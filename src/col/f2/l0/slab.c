@@ -23,6 +23,7 @@
 #include "core/maint/pacer.h"
 #include "core/maint/sched.h"
 #include "core/f2/vm_xlog.h"
+#include "core/f2/walk.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
@@ -96,10 +97,11 @@ static bool
 chain_totals(Relation rel, uint32 part_id, BlockNumber head, BlockNumber *tail, int *pages, uint32 *rows, bool *reverse)
 {
 	bool		sealed = false;
+	SiftWalk	w = SIFT_WALK_INIT(rel, "the L0 slab chain");
 
 	*pages = 0;
 	*rows = 0;
-	for (BlockNumber blk = head; blk != InvalidBlockNumber;)
+	for (BlockNumber blk = head; sift_walk_on(&w, blk);)
 	{
 		Buffer		buf = lock_slab(rel, blk, part_id, BUFFER_LOCK_SHARE);
 		const SiftL0SlabPageData *sl = SL(BufferGetPage(buf));
@@ -142,6 +144,7 @@ SiftChainStamp
 sift_l0_slab_stamp(Relation rel, uint64 part_id, BlockNumber head)
 {
 	SiftChainStamp st = {0};
+	SiftWalk	w = SIFT_WALK_INIT(rel, "the L0 slab chain");
 	Buffer		first = sift_blk_read(rel, head, BUFFER_LOCK_SHARE);
 
 	if (sift_l0_page_is_dir((const char *) BufferGetPage(first)))
@@ -149,7 +152,7 @@ sift_l0_slab_stamp(Relation rel, uint64 part_id, BlockNumber head)
 		UnlockReleaseBuffer(first);
 		return sift_l0_dir_stamp(rel, part_id, head);
 	}
-	for (BlockNumber blk = head; blk != InvalidBlockNumber;)
+	for (BlockNumber blk = head; sift_walk_on(&w, blk);)
 	{
 		Buffer		buf = blk == head ? first : sift_blk_read(rel, blk, BUFFER_LOCK_SHARE);
 		Page		pg = BufferGetPage(buf);
@@ -265,50 +268,33 @@ chain_to_append(Relation rel, uint64 part_id, BlockNumber head)
 	return chain_of(rel, (uint32) part_id, head);
 }
 
-bool
-sift_l0_slab_place(SiftXlog *x, Relation rel, uint64 part_id, BlockNumber head, const SiftRowBuf *rows)
+/* The record as one batch of the tail page of chain c (one with room, chain_has_room), registered in x with its buffer locked; false, with nothing registered, when the tail page has no room */
+static bool
+slab_place(SiftXlog *x, Relation rel, uint64 part_id, const SlabChain *c, const char *rec)
 {
-	/* check-memory: allow the rows of one transaction batch, which work_mem bounds */
-	StringInfo *recs = palloc((rows->n + 1) * sizeof(StringInfo));
-	int			nrecs,
-				pages = 0;
-	uint32		nrows = 0;
-	BlockNumber tail = InvalidBlockNumber;
-	Buffer		buf;
-	bool		reverse;
+	Buffer		buf = lock_slab(rel, c->tail, (uint32) part_id, BUFFER_LOCK_EXCLUSIVE);
 
-	sift_l0_encode_batches(rows, recs, &nrecs);
-	if (nrecs != 1 || chain_totals(rel, (uint32) part_id, head, &tail, &pages, &nrows, &reverse))
-		return false;
-	buf = lock_slab(rel, tail, (uint32) part_id, BUFFER_LOCK_EXCLUSIVE);
-	if (!batch_fits(BufferGetPage(buf), recs[0]->data))
+	if (!batch_fits(BufferGetPage(buf), rec))
 	{
 		UnlockReleaseBuffer(buf);
 		return false;
 	}
-	place_batch(sift_xlog_register(x, buf, 0), recs[0]->data, pages, nrows);
+	place_batch(sift_xlog_register(x, buf, 0), rec, c->pages, c->rows);
 	return true;
 }
 
-bool
-sift_l0_slab_first(SiftXlog *x, Relation rel, SiftMetaNew page, uint64 part_id, const SiftRowBuf *rows, BlockNumber *blk)
+/* A first page of the slab holding the record, registered in x: its block, for the manifest entry of the partition */
+static BlockNumber
+slab_first(SiftXlog *x, Relation rel, SiftMetaNew page, uint64 part_id, const char *rec)
 {
-	/* check-memory: allow the rows of one transaction batch, which work_mem bounds */
-	StringInfo *recs = palloc((rows->n + 1) * sizeof(StringInfo));
-	int			nrecs;
-	Page		pg;
+	Page		pg = sift_xlog_register(x, sift_blk_new(rel, page.blk), GENERIC_XLOG_FULL_IMAGE);
 
-	sift_l0_encode_batches(rows, recs, &nrecs);
-	if (nrecs != 1 || recs[0]->len > SLAB_ROOM)
-		return false;
-	*blk = page.blk;
-	pg = sift_xlog_register(x, sift_blk_new(rel, *blk), GENERIC_XLOG_FULL_IMAGE);
 	slab_init(pg, page.gen, (uint32) part_id, InvalidBlockNumber);
 	SL(pg)->flags = SIFT_L0_SLAB_REV;
 	SL(pg)->chain_pages = 1;
 	slab_seal(pg, sizeof(SiftL0SlabPageData));
-	place_batch(pg, recs[0]->data, 1, 0);
-	return true;
+	place_batch(pg, rec, 1, 0);
+	return page.blk;
 }
 
 /* A new reverse tail links to the former tail. A forward chain keeps its original anchor. */
@@ -507,7 +493,13 @@ sift_l0_slab_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, 
 				pend_used = false;
 	SiftXlog	x;
 	bool		fused;
+	/* check-memory: allow the rows of one transaction batch, which work_mem bounds */
+	StringInfo *recs = palloc((rows->n + 1) * sizeof(StringInfo));
+	int			nrecs;
 
+	sift_l0_encode_batches(rows, recs, &nrecs);
+	if (nrecs != 1 || recs[0]->len > SLAB_ROOM)
+		return SIFT_L0_NO_ROOM;
 	if (!sift_l0_lock_range(rel, part_id, key_lo, key_hi, &e))
 		return SIFT_L0_MOVED;
 	SlabChain	c = chain_to_append(rel, part_id, e.l0_slab_blk);
@@ -532,10 +524,11 @@ sift_l0_slab_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, 
 		if (fused && e.l0_slab_blk == InvalidBlockNumber)
 		{
 			edit.set_l0_slab = true;
-			fused = slab_used = sift_l0_slab_first(&x, rel, slab_page, part_id, rows, &edit.new_l0_slab_blk);
+			edit.new_l0_slab_blk = slab_first(&x, rel, slab_page, part_id, recs[0]->data);
+			slab_used = true;
 		}
 		else if (fused)
-			fused = sift_l0_slab_place(&x, rel, part_id, e.l0_slab_blk, rows);
+			fused = slab_place(&x, rel, part_id, &c, recs[0]->data);
 		if (fused && e.pend_del_blk == InvalidBlockNumber)
 		{
 			edit.set_pend_del = true;
@@ -628,8 +621,8 @@ read_dir_batches(Relation rel, uint64 part_id, BlockNumber anchor, SiftRowBuf *r
 		*npages = d.np;
 }
 
-static const SiftL0BatchHeader *
-page_batch_at(Relation rel, BlockNumber blk, int i, const char *data, uint32 used, uint32 off)
+const SiftL0BatchHeader *
+sift_l0_page_batch_at(Relation rel, BlockNumber blk, int i, const char *data, uint32 used, uint32 off)
 {
 	const SiftL0BatchHeader *b = (const SiftL0BatchHeader *) (data + off);
 	bool		compact;
@@ -637,7 +630,7 @@ page_batch_at(Relation rel, BlockNumber blk, int i, const char *data, uint32 use
 	if (off + SIFT_L0_COMPACT_HDR > used)
 		SIFT_CORRUPT(rel, "Block %u: batch %d of the slab is outside the page.", blk, i);
 	compact = (b->flags & SIFT_L0_BATCH_ROW_COMPACT) != 0;
-	if (b->bytes % 8 != 0 || off + b->bytes > used || b->bytes <= (compact ? SIFT_L0_COMPACT_HDR : sizeof(SiftL0BatchHeader)))
+	if (b->bytes % 8 != 0 || b->bytes > used - off || b->bytes <= (compact ? SIFT_L0_COMPACT_HDR : sizeof(SiftL0BatchHeader)))
 		SIFT_CORRUPT(rel, "Block %u: batch %d of the slab is outside the page.", blk, i);
 	return b;
 }
@@ -649,6 +642,7 @@ read_batches(Relation rel, uint64 part_id, BlockNumber head, SiftRowBuf *rb, con
 				cap = SIFT_L0_SLAB_MAX_PAGES;
 	int			start_n = rb->n;
 	bool		found = false;
+	SiftWalk	w = SIFT_WALK_INIT(rel, "the L0 slab chain");
 
 	if (sift_l0_page_is_dir(BufferGetPage(first)))
 	{
@@ -659,7 +653,7 @@ read_batches(Relation rel, uint64 part_id, BlockNumber head, SiftRowBuf *rb, con
 	check_slab(rel, first, (uint32) part_id);
 	if (pages != NULL)
 		*pages = palloc(cap * sizeof(BlockNumber));
-	for (BlockNumber blk = head; blk != InvalidBlockNumber;)
+	for (BlockNumber blk = head; sift_walk_on(&w, blk);)
 	{
 		Buffer		buf = blk == head ? first : lock_slab(rel, blk, (uint32) part_id, BUFFER_LOCK_SHARE);
 		Page		pg = BufferGetPage(buf);
@@ -668,7 +662,7 @@ read_batches(Relation rel, uint64 part_id, BlockNumber head, SiftRowBuf *rb, con
 
 		for (int i = 0; i < SL(pg)->nbatches; i++)
 		{
-			const SiftL0BatchHeader *b = page_batch_at(rel, blk, i, SiftPageGetData(pg), used, off);
+			const SiftL0BatchHeader *b = sift_l0_page_batch_at(rel, blk, i, SiftPageGetData(pg), used, off);
 
 			sift_l0_decode_batch(rel, rb, spec, b, tid);
 			off += b->bytes;
@@ -747,6 +741,7 @@ sift_l0_slab_tid_bounds(Relation rel, uint64 part_id, BlockNumber head, const Si
 	Buffer		first = sift_blk_read(rel, head, BUFFER_LOCK_SHARE);
 	Page		page = BufferGetPage(first);
 	SlabTidBounds st = {.rel = rel,.spec = spec,.tid_min = UINT64_MAX,.tid_max = 0};
+	SiftWalk	w = SIFT_WALK_INIT(rel, "the L0 slab chain");
 
 	if (sift_l0_page_is_dir(page))
 	{
@@ -759,13 +754,17 @@ sift_l0_slab_tid_bounds(Relation rel, uint64 part_id, BlockNumber head, const Si
 	}
 	else if (sift_l0_href_is(page))
 	{
-		for (BlockNumber blk = head; blk != InvalidBlockNumber;)
+		for (BlockNumber blk = head; sift_walk_on(&w, blk);)
 		{
 			Buffer		buf = blk == head ? first : sift_blk_read(rel, blk, BUFFER_LOCK_SHARE);
 			const char *pg = (const char *) BufferGetPage(buf);
 			const SiftL0SlabPageData *sl = SL(pg);
 
 			sift_page_expect(rel, (Page) pg, blk, SIFT_PT_L0_SLAB, 0, (uint32) part_id);
+			if (sl->magic != SIFT_L0_SLAB_MAGIC || sl->page_rows > SIFT_L0_HEAPREF_CAP)
+				SIFT_CORRUPT(rel, "Block %u: the reference page of partition %u holds %u references.", blk, (uint32) part_id, sl->page_rows);
+			if ((sl->flags & SIFT_L0_SLAB_NOCRC_OPEN) == 0 && !sift_page_sum_ok((Page) pg))
+				SIFT_CORRUPT(rel, "Block %u: the reference page of partition %u fails its checksum.", blk, (uint32) part_id);
 			bounds_page(&st, blk, pg);
 			bounds_refs(&st, SIFT_L0_HREF_PTR(pg), sl->page_rows);
 			blk = sl->next_blk;
@@ -775,7 +774,7 @@ sift_l0_slab_tid_bounds(Relation rel, uint64 part_id, BlockNumber head, const Si
 	else
 	{
 		check_slab(rel, first, (uint32) part_id);
-		for (BlockNumber blk = head; blk != InvalidBlockNumber;)
+		for (BlockNumber blk = head; sift_walk_on(&w, blk);)
 		{
 			Buffer		buf = blk == head ? first : lock_slab(rel, blk, (uint32) part_id, BUFFER_LOCK_SHARE);
 			Page		pg = BufferGetPage(buf);
@@ -785,7 +784,7 @@ sift_l0_slab_tid_bounds(Relation rel, uint64 part_id, BlockNumber head, const Si
 			bounds_page(&st, blk, (const char *) pg);
 			for (int i = 0; i < SL(pg)->nbatches; i++)
 			{
-				const SiftL0BatchHeader *b = page_batch_at(rel, blk, i, SiftPageGetData(pg), used, off);
+				const SiftL0BatchHeader *b = sift_l0_page_batch_at(rel, blk, i, SiftPageGetData(pg), used, off);
 
 				sift_l0_batch_tid_bounds(rel, b, spec, &st.scratch, &st.tid_min, &st.tid_max);
 				off += b->bytes;

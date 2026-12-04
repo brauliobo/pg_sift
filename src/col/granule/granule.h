@@ -234,6 +234,15 @@ sift_granule_tid_end(const char *rec)
 	return tid->off + tid->len;
 }
 
+/* The _tid chunk of a record read back starts 8-aligned after a header of hdrlen bytes and ends at end, with no wrap of off + len */
+static inline bool
+sift_granule_tid_ends_at(const char *rec, uint32 hdrlen, uint32 end)
+{
+	const SiftChunkRef *tid = &((const SiftGranuleHeader *) rec)->chunks[SIFT_COL_TID_IDX];
+
+	return tid->off >= hdrlen && tid->off % 8 == 0 && (uint64) tid->off + tid->len == end;
+}
+
 /* One column of rows in memory; isnull is NULL when no value is */
 typedef struct SiftColIn
 {
@@ -610,6 +619,8 @@ extern const SiftPartDicts *sift_part_codec_dicts(Relation rel, const SiftPart *
 
 /* The number of rows from `from` that make one granule: SIFT_GRANULE_ROWS, or fewer when an array column would hold more elements than that */
 extern int	sift_rows_granule_len(const SiftRows *rows, int from);
+/* ERROR (program limit) for a row whose array holds n elements, more than a granule can: n <= SIFT_GRANULE_ROWS passes */
+extern void sift_row_elems_fit(uint64 n);
 
 /* Writes a part of format major 2 from the rows: granules, directory, TID index, zones and (unless every row is frozen) the version vectors; the descriptor for the manifest */
 extern SiftPartDesc sift_part_write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftCompressTier tier, const SiftRows *rows);

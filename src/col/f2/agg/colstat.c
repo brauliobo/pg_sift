@@ -33,6 +33,16 @@ sift_agg_vis_fence(AggVisMap *m, Relation index, Snapshot snap, uint64 manifest_
 }
 
 void
+sift_agg_vis_open(AggVisMap *m, SiftAggVet *v, Relation index)
+{
+	sift_agg_vis_init(m, CurrentMemoryContext);
+	if (index == NULL || v->heap == NULL)
+		return;
+	sift_agg_vis_fence(m, index, v->snap, sift_vis_f2_manifest_now(index));
+	sift_agg_vet_fence(v, sift_agg_vis_trusted, m);
+}
+
+void
 sift_agg_vis_part(AggVisMap *m, const SiftPartDesc *d)
 {
 	if (m->fenced && (d == NULL || m->guard.part_gen != d->part_gen))
@@ -44,7 +54,7 @@ sift_agg_vis_trusted(void *arg)
 {
 	AggVisMap  *m = arg;
 
-	return !m->fenced || (m->mvcc && sift_vis_f2_current(&m->guard));
+	return m->fenced && m->mvcc && sift_vis_f2_current(&m->guard);
 }
 
 void
@@ -322,13 +332,13 @@ sift_agg_colstat_begin(const SiftAggSpec *spec, SiftAggGroup *g, Relation index,
 }
 
 static void
-fold_totals(const AggColStat *cs, const SiftPartDesc *d, const ColTotals *tot)
+fold_totals(const AggColStat *cs, uint64 nrows, const ColTotals *tot)
 {
 	for (int j = 0; j < cs->spec->naggs; j++)
 	{
 		const SiftAggCall *a = &cs->spec->agg[j];
 		const ColTotals *t = cs->at[j] >= 0 ? &tot[cs->at[j]] : NULL;
-		AggAcc		acc = {.n = t != NULL ? (int64) t->nn : (int64) d->nrows};
+		AggAcc		acc = {.n = t != NULL ? (int64) t->nn : (int64) nrows};
 
 		if ((a->kind == SAGG_SUM || a->kind == SAGG_AVG) && t != NULL)
 			acc_set_i128(&acc, t->sum);
@@ -338,10 +348,14 @@ fold_totals(const AggColStat *cs, const SiftPartDesc *d, const ColTotals *tot)
 	}
 }
 
+/* The part read whole is over: its totals go into the group, and are kept when every row of it was live */
 static void
 keep_part(AggColStat *cs)
 {
-	if (!cs->whole || cs->rows != cs->part.nrows)
+	if (!cs->whole)
+		return;
+	fold_totals(cs, cs->rows, cs->tot);
+	if (cs->rows != cs->part.nrows)
 		return;
 	for (int k = 0; k < cs->nleaf; k++)
 	{
@@ -374,7 +388,7 @@ sift_agg_colstat_offer(AggColStat *cs, const SiftPartDesc *d, bool whole)
 	}
 	if (known)
 	{
-		fold_totals(cs, d, cs->known);
+		fold_totals(cs, d->nrows, cs->known);
 		return true;
 	}
 	cs->part = *d;
@@ -415,16 +429,20 @@ slice_totals(ColTotals *t, const ColView *cv, const uint64 *live, int off, int n
 	t->max = mx;
 }
 
-void
+uint64
 sift_agg_colstat_note(AggColStat *cs, const SiftF2Batch *b)
 {
+	uint64		live = 0;
+
 	if (!cs->whole || b->part == NULL || b->part->part_gen != cs->part.part_gen)
-		return;
+		return UINT64_MAX;
 	for (int w = 0; w < (b->n + 63) / 64; w++)
-		cs->rows += pg_popcount64(b->live[w]);
+		live += pg_popcount64(b->live[w]);
+	cs->rows += live;
 	for (int k = 0; k < cs->nleaf; k++)
 		for (int off = 0; off < b->n; off += SIFT_VEC_LEN)
 			slice_totals(&cs->tot[k], &b->views[cs->leaf[k]], b->live, off, Min(SIFT_VEC_LEN, b->n - off));
+	return live;
 }
 
 void

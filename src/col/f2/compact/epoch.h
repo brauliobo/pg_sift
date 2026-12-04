@@ -71,8 +71,11 @@ extern bool sift_epoch_of_part(const SiftPartDesc *p, const SiftCompactCut *cut,
 /* True if epoch_id is strictly older than cut->at (cold tier). */
 extern bool sift_epoch_is_cold(const SiftCompactCut *cut, int64 epoch_id);
 
-/* True if hot part p has aged past cut->at and should be rewritten/re-tiered to cold. */
-extern bool sift_epoch_part_aged(const SiftPartDesc *p, const SiftCompactCut *cut, bool dirty_time0);
+/* True if hot part p has aged past cut->at and should be rewritten/re-tiered to cold; bounds_hold: no column delta patches the time column of the cut (sift_epoch_bounds_hold) */
+extern bool sift_epoch_part_aged(const SiftPartDesc *p, const SiftCompactCut *cut, bool bounds_hold);
+
+/* The time bounds of the parts hold for the column of the cut: the column deltas of the partition (their SIFT_CDLA_DIRTY_TIME* flags) patch no value of it */
+extern bool sift_epoch_bounds_hold(const SiftCompactCut *cut, uint16 dirty_time);
 
 /* SIFT_PART_FLAG_TIME_HOT / _TIME_COLD / 0 for an output part of epoch_id. */
 extern uint32 sift_epoch_part_flag(const SiftCompactCut *cut, int64 epoch_id);
@@ -111,28 +114,6 @@ extern int	sift_epoch_sink_largest(const SiftEpochSink *es);
 /* Splits sorted/clustered src rows by epoch into es when multiple epochs exist; returns false with *single_ep set if all rows share one epoch. */
 extern bool sift_epoch_split_rb(const SiftCompactCut *cut, const SiftPartSpec *spec, SiftRowBuf *src, SiftEpochSink *es,
 								SiftEpochNewRbFn new_rb, void *rb_ctx, int64 *single_ep);
-
-/* Per-epoch dirty key bounds for hybrid classification (hybrid.c). */
-typedef struct SiftHybDirtyEntry
-{
-	int64		epoch_id;
-	uint8		hi[SIFT_KEY_BYTES_MAX];
-} SiftHybDirtyEntry;
-
-typedef struct SiftHybDirtyMap
-{
-	bool		has_mixed;
-	uint8		mixed_hi[SIFT_KEY_BYTES_MAX];
-	SiftHybDirtyEntry *items;
-	int			nbuckets;
-	int			cap;
-	int		   *ht;
-	int			ht_cap;
-} SiftHybDirtyMap;
-
-extern void sift_hyb_dirty_reset(SiftHybDirtyMap *dm);
-extern void sift_hyb_dirty_add(SiftHybDirtyMap *dm, bool epoch_known, int64 epoch_id, const uint8 *hi, uint8 kb);
-extern bool sift_hyb_dirty_overlaps(const SiftHybDirtyMap *dm, int64 epoch_id, const uint8 *lo, uint8 kb);
 
 /* Distinct output epochs for hybrid compaction (hybrid.c). */
 typedef struct SiftHybEpochInfo

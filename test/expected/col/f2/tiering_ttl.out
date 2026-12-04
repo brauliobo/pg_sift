@@ -137,7 +137,7 @@ SELECT count(*) AS problems FROM sift.check('ev');
 SELECT substr(location, 8) AS objpath FROM sift.tier_status \gset
 \set save 'cat >/dev/null && cp ' :objpath ' ' :tierdir '.bak'
 COPY (SELECT 1) TO PROGRAM :'save';
-\set flip 'cat >/dev/null && printf X | dd of=' :objpath ' bs=1 seek=100 conv=notrunc 2>/dev/null'
+\set flip 'cat >/dev/null && printf X | env -u LD_PRELOAD dd of=' :objpath ' bs=1 seek=100 conv=notrunc 2>/dev/null'
 COPY (SELECT 1) TO PROGRAM :'flip';
 SELECT count(*) AS problems, bool_and(detail LIKE '%object in the store%') AS names_the_object FROM sift.check('ev');
  problems | names_the_object 

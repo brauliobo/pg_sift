@@ -79,18 +79,15 @@ typedef enum SiftL0Append
 /* Appends the rows of the buffer as one batch of the partition; a chain that is full is flushed to an L0 part first (the micro-slab turns over); SIFT_L0_NO_ROOM when they do not fit one page */
 extern SiftL0Append sift_l0_slab_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftRowBuf *rows, const SiftPartSpec *spec);
 
-/* The rows of the buffer as one batch in the tail page of the slab chain at head, registered in x with its buffer locked; false, with nothing registered, when they are not one batch or the tail has no room */
-extern bool sift_l0_slab_place(SiftXlog *x, Relation rel, uint64 part_id, BlockNumber head, const SiftRowBuf *rows);
-
-/* A first page of the slab holding the rows of the buffer as one batch, registered in x: its block, for the manifest entry of the partition; false, with nothing registered, when they are not one batch or not one page */
-extern bool sift_l0_slab_first(SiftXlog *x, Relation rel, SiftMetaNew page, uint64 part_id, const SiftRowBuf *rows, BlockNumber *blk);
-
 /*
  * The rows of an UPDATE that stay in a partition and the deletes of the rows they replace, under one partition lock and in one record: the tail of the slab and the tail of the pending deletes take them.
  * A partition that has no slab or no pending deletes yet gets the first page of each in that record and the one commit of the manifest that names them. Nothing is written when a tail has no
  * room, or the chain of pending deletes is long enough to be folded (SIFT_L0_NO_ROOM): the caller appends and deletes apart.
  */
 extern SiftL0Append sift_l0_slab_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftRowBuf *rows, const SiftPendDelRec *dels, int ndel);
+
+/* Batch i of a slab page (data: its payload, used bytes of it), at byte off of the payload: a batch that is not whole in the page is damage */
+extern const SiftL0BatchHeader *sift_l0_page_batch_at(Relation rel, BlockNumber blk, int i, const char *data, uint32 used, uint32 off);
 
 /* The rows of the chain at head, from the headers of its pages: one page read for each page of the chain, no batch decoded */
 extern uint64 sift_l0_slab_rows(Relation rel, uint64 part_id, BlockNumber head);

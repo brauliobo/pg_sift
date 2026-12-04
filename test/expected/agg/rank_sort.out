@@ -91,8 +91,8 @@ SELECT n, r_plan(q, 3) plan_workers FROM r_q ORDER BY n;
    2 | Sift Sort
    3 | Sift Sort
    4 | Sift Sort
-   5 | none
-   6 | none
+   5 | Sift Sort
+   6 | Sift Sort
    7 | Sift Sort
    8 | Sift Sort
    9 | Sift Sort

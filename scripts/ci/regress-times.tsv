@@ -541,6 +541,7 @@ agg/scope/wide_weight_part	1.00
 agg/scope/window_buffers_key_order	0.59
 agg/scope/window_date_cast_bounds	1.00
 agg/scope/window_parity	3.11
+agg/scope/window_time_casts	0.50
 agg/scope_barrier	0.49
 agg/scope_composition	0.41
 agg/scope_route_compose	1.00

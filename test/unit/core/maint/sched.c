@@ -403,7 +403,7 @@ probe_while_freed(void *arg, int worker)
 	if (worker > 0)
 	{
 		for (int k = 0; k < 2000000; k++)
-			(void) covered(m, &r, 0);
+			(void) covered(m, &r, 0, 0);
 		pg_atomic_fetch_sub_u32(&probing, 1);
 		return;
 	}

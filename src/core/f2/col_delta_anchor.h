@@ -10,6 +10,8 @@
 
 #include "core/host.h"
 
+#include "common/hashfn.h"
+
 #define SIFT_PARTENTRY_HAS_COL_DELTA	(UINT32_C(1) << 5)
 #define SIFT_PARTLIST_FLAG_COL_DELTA	(UINT16_C(1) << 0)
 
@@ -18,6 +20,7 @@
 
 #define SIFT_CDLA_DIRTY_TIME0			(UINT16_C(1) << 0)	/* the chain patches time_cols[0]: the time bounds of the partition's parts do not hold for it */
 #define SIFT_CDLA_DIRTY_TIME1			(UINT16_C(1) << 1)
+#define SIFT_CDLA_DIRTY_TIME(slot)		((slot) == 0 ? SIFT_CDLA_DIRTY_TIME0 : SIFT_CDLA_DIRTY_TIME1)
 #define SIFT_CDLA_TID_ONLY				(UINT16_C(1) << 2)	/* the chain holds address changes only (SIFT_CD_ATT_TID_REMAP): no value of the index is patched, its summaries stay valid */
 #define SIFT_CDLA_DIRTY_SCOPE			(UINT16_C(1) << 3)	/* the chain patches a leaf a scope summary of the index reads */
 #define SIFT_CDLA_INDEXED_DIR			(UINT16_C(1) << 4)	/* delta_head_blkno points to SIFT_PT_COL_DELTA_DIR */
@@ -50,6 +53,13 @@ static inline bool
 sift_col_delta_anchor_has_chain(const SiftColDeltaAnchor *a)
 {
 	return a->delta_head_blkno != InvalidBlockNumber;
+}
+
+/* The stamp of a chain that failed to read (sift_standby_recycled): the anchor of the manifest the reader holds, which moves only with a commit that changes the chain */
+static inline uint64
+sift_col_delta_anchor_stamp(const SiftColDeltaAnchor *a)
+{
+	return hash_bytes_extended((const unsigned char *) a, sizeof(*a), 0);
 }
 
 /* The anchor as a page holds it is what a build of this format wrote: its magic, its version and a chain that is either whole or absent */

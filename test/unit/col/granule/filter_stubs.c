@@ -17,6 +17,12 @@ sift_colw_alts(const SiftColWTest *t, const SiftColPred *alt[2], int npred[2])
 	pgshim_unreached("sift_colw_alts");
 }
 
+Datum
+sift_col_numeric_exception(const char *xp, uint32 xplen)
+{
+	pgshim_unreached("sift_col_numeric_exception");
+}
+
 UNREACHED(cc_open)
 UNREACHED(istr_split)
 UNREACHED(sift_cchunk_decode)

@@ -24,8 +24,14 @@ extern void sift_lock_2pc_hold(Oid dbid, Oid relid, uint64 tid, LockTupleMode mo
 
 struct SiftTouched;
 
-/* The row stays held after the prepare: its entry says so (SIFT_ROWLOCK_PREPARE_HELD), and the lock manager gets the tuple lock that a restart finds again */
+/* The row stays held after the prepare: the lock manager gets the tuple lock that a restart finds again (its entry is marked SIFT_ROWLOCK_PREPARE_HELD once the prepare succeeded) */
 extern void sift_lock_2pc_prepare_row(const struct SiftTouched *t);
+
+/*
+ * The prepare succeeded: the rows the transaction still holds are marked held by a prepared transaction (SIFT_ROWLOCK_PREPARE_HELD), whose end another backend makes, so that a full stripe
+ * reclaims them once it ended. A prepare that fails before this point aborts in its backend, which settles its rows and leaves no mark.
+ */
+extern void sift_lock_2pc_mark_prepared(void);
 
 /* Whether some prepared transaction holds row locks of the relation in the lock manager */
 extern bool sift_lock_2pc_present(Oid dbid, Oid relid);

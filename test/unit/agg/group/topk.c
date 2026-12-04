@@ -1,6 +1,6 @@
 /*
  * test_gtopk - the heap of the best K groups (agg/group/topk.c): the by-reference values it copies stay within work_mem, past which the rows move to a
- * sort, and a row whose values are over 1 GB fails before a copy, never writing past the buffer of its slot.
+ * sort, a row whose values are over 1 GB fails before a copy, never writing past the buffer of its slot, and a heap of no group (k = 0) is refused.
  */
 #include "postgres.h"
 
@@ -79,6 +79,7 @@ typedef struct Fill
 	int			ncols;
 	uint32		put;
 	struct varlena *v;
+	TupleDesc	desc;
 	SiftGTopK  *t;
 } Fill;
 
@@ -89,7 +90,7 @@ fill(void *arg)
 	Datum		values[3] = {0, PointerGetDatum(f->v), PointerGetDatum(f->v)};
 	bool		isnull[3] = {false, false, false};
 
-	f->t = sift_gtopk_new(CurrentMemoryContext, f->k, desc_of(f->ncols), 1, &item, false);
+	f->t = sift_gtopk_new(CurrentMemoryContext, f->k, f->desc, 1, &item, false);
 	for (f->put = 0; f->put < f->rows; f->put++)
 	{
 		values[0] = Int64GetDatum(-(int64) f->put);
@@ -103,7 +104,9 @@ run(Fill *f)
 	bool		ok;
 
 	f->v = text_of(f->bytes);
+	f->desc = desc_of(f->ncols);
 	ok = pgshim_try(fill, f);
+	free(f->desc);
 	free(f->v);
 	return ok;
 }
@@ -147,12 +150,23 @@ test_row_over_1gb_fails_before_the_copy(void)
 	work_mem = 4096;
 }
 
+static void
+test_k_0_keeps_no_group_and_fails(void)
+{
+	Fill		f = {.k = 0,.rows = 1,.bytes = 16,.ncols = 2};
+
+	SIFT_CHECK(!run(&f));
+	SIFT_CHECKF(f.t == NULL && strstr(pgshim_errmsg, "keeps no group") != NULL, "k = 0: %s", pgshim_errmsg);
+	pgshim_reset();
+}
+
 int
 main(void)
 {
 	test_values_within_work_mem_are_held();
 	test_values_past_work_mem_move_to_a_sort();
 	test_row_over_1gb_fails_before_the_copy();
+	test_k_0_keeps_no_group_and_fails();
 	puts("test_gtopk: ok");
 	return 0;
 }

@@ -24,6 +24,8 @@
 
 #define SIFT_L0_GC_APPLIED			0U
 #define SIFT_L0_GC_STALE			1U
+/* The apply needed pages that neither the spare pages of the combining backend nor the pool of the file held: each writer fills its spare pages under no lock and submits again */
+#define SIFT_L0_GC_NO_PAGES			4U
 
 typedef SiftPendDelRec SiftL0GcDel;
 

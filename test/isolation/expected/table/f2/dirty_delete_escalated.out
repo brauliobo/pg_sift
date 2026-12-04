@@ -1,0 +1,81 @@
+Parsed test spec with 4 sessions
+
+starting permutation: s1_delete s2_insert s1_commit s3_read
+step s1_delete: BEGIN; DELETE FROM dde WHERE id <= 10;
+step s2_insert: INSERT INTO dde VALUES (5, 500); <waiting ...>
+step s1_commit: COMMIT;
+step s2_insert: <... completed>
+step s3_read: SELECT id, v FROM dde WHERE id <= 10 ORDER BY id;
+id|  v
+--+---
+ 5|500
+(1 row)
+
+
+starting permutation: s1_delete s2_insert s1_rollback s3_read
+step s1_delete: BEGIN; DELETE FROM dde WHERE id <= 10;
+step s2_insert: INSERT INTO dde VALUES (5, 500); <waiting ...>
+step s1_rollback: ROLLBACK;
+step s2_insert: <... completed>
+ERROR:  duplicate key value violates unique constraint "dde_pkey"
+step s3_read: SELECT id, v FROM dde WHERE id <= 10 ORDER BY id;
+id| v
+--+--
+ 1| 1
+ 2| 2
+ 3| 3
+ 4| 4
+ 5| 5
+ 6| 6
+ 7| 7
+ 8| 8
+ 9| 9
+10|10
+(10 rows)
+
+
+starting permutation: s0_share s1_delete s2_insert s1_commit s3_read
+step s0_share: BEGIN; SELECT id FROM dde WHERE id = 5 FOR SHARE; COMMIT;
+id
+--
+ 5
+(1 row)
+
+step s1_delete: BEGIN; DELETE FROM dde WHERE id <= 10;
+step s2_insert: INSERT INTO dde VALUES (5, 500); <waiting ...>
+step s1_commit: COMMIT;
+step s2_insert: <... completed>
+step s3_read: SELECT id, v FROM dde WHERE id <= 10 ORDER BY id;
+id|  v
+--+---
+ 5|500
+(1 row)
+
+
+starting permutation: s0_share s1_delete s2_insert s1_rollback s3_read
+step s0_share: BEGIN; SELECT id FROM dde WHERE id = 5 FOR SHARE; COMMIT;
+id
+--
+ 5
+(1 row)
+
+step s1_delete: BEGIN; DELETE FROM dde WHERE id <= 10;
+step s2_insert: INSERT INTO dde VALUES (5, 500); <waiting ...>
+step s1_rollback: ROLLBACK;
+step s2_insert: <... completed>
+ERROR:  duplicate key value violates unique constraint "dde_pkey"
+step s3_read: SELECT id, v FROM dde WHERE id <= 10 ORDER BY id;
+id| v
+--+--
+ 1| 1
+ 2| 2
+ 3| 3
+ 4| 4
+ 5| 5
+ 6| 6
+ 7| 7
+ 8| 8
+ 9| 9
+10|10
+(10 rows)
+

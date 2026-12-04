@@ -109,12 +109,13 @@ slice_cube(SiftF2Scope *sc, int64 key, const SiftScopeQueryNeeds *q, int64 lo, i
 	return false;
 }
 
-/* The window is a part of its month and the rest of the month is a small part of it: the month's cube less the rest. Not when what is left may be wrong for the query (*served false) */
+/* The window is a part of its month and the rest of the month is a small part of it: the month's cube less the rest. Not when what is left may be wrong for the query (*served false), nor in
+ * the month of +infinity, whose rest past the window holds +infinity, which no range [lo, hi) names */
 static bool
 month_less_rest(SiftF2Scope *sc, int64 key, SiftScopeQueryNeeds q, int64 lo, int64 hi, SiftScopeCubeAcc *out, bool *served)
 {
 	const int32 month = sift_scope_month_of(lo);
-	const int64 rest[2][2] = {{sift_scope_month_start(month), lo}, {hi, sift_scope_month_end(month)}};
+	const int64 rest[2][2] = {{sift_scope_month_first(month), lo}, {hi, sift_scope_month_end(month)}};
 	bool		exact;
 	bool		has;
 
@@ -147,11 +148,12 @@ bool
 sift_f2_scope_window_cube(SiftF2Scope *sc, int64 key, const SiftScopeQueryNeeds *q, int64 lo, int64 hi, SiftScopeCubeAcc *out)
 {
 	const int32 month = sift_scope_month_of(lo);
-	const int64 rest = sift_scope_month_end(month) - sift_scope_month_start(month) - (hi - lo);
+	const int64 end = sift_scope_month_end(month);
+	const int64 rest = end - sift_scope_month_first(month) - (hi - lo);
 	bool		served = false;
 	bool		has = false;
 
-	if (rest * SIFT_SCOPE_REST_RATIO <= hi - lo)
+	if (end < PG_INT64_MAX && rest * SIFT_SCOPE_REST_RATIO <= hi - lo)
 		has = month_less_rest(sc, key, *q, lo, hi, out, &served);
 	return served ? has : slice_cube(sc, key, q, lo, hi, out);
 }
@@ -205,19 +207,19 @@ range_cube_dims(SiftF2Scope *sc, int64 key, SiftScopeQueryNeeds qq,
 			return false;
 		}
 		if (!has_lo)
-			c_lo = all.time_min >= safe_min ? sift_scope_month_start(sift_scope_month_of(all.time_min)) : all.time_min;
+			c_lo = all.time_min >= safe_min ? sift_scope_month_first(sift_scope_month_of(all.time_min)) : all.time_min;
 		if (hi_max)
 			c_hi = all.time_max <= safe_max ? sift_scope_month_end(sift_scope_month_of(all.time_max)) : PG_INT64_MAX;
 		sift_scube_free(&all);
 	}
-	if (c_lo >= c_hi)
-	{
-		*served = true;
-		return false;
-	}
 	if (c_lo < safe_min || c_hi > safe_max)
 	{
 		*served = false;
+		return false;
+	}
+	if (c_lo >= c_hi)
+	{
+		*served = true;
 		return false;
 	}
 	m_lo = sift_scope_month_of(c_lo);
@@ -234,7 +236,7 @@ range_cube_dims(SiftF2Scope *sc, int64 key, SiftScopeQueryNeeds qq,
 	for (uint32 i = 0; i < nm; i++)
 	{
 		const int32 mo = months != NULL ? months[i] : m_lo + (int32) i;
-		const int64 ms = sift_scope_month_start(mo);
+		const int64 ms = sift_scope_month_first(mo);
 		const int64 me = sift_scope_month_end(mo);
 		SiftScopeCubeAcc c;
 		bool		has;
@@ -349,14 +351,14 @@ sift_f2_scope_range_cube(SiftF2Scope *sc, int64 key, const SiftScopeQueryNeeds *
 			c_hi = all.time_max <= safe_max ? sift_scope_day_end(sift_scope_day_of(all.time_max)) : PG_INT64_MAX;
 		sift_scube_free(&all);
 	}
-	if (c_lo >= c_hi)
-	{
-		*served = true;
-		return false;
-	}
 	if (c_lo < safe_min || c_hi > safe_max)
 	{
 		*served = false;
+		return false;
+	}
+	if (c_lo >= c_hi)
+	{
+		*served = true;
 		return false;
 	}
 

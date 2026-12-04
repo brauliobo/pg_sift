@@ -7,6 +7,7 @@
 #include "access/tableam.h"
 #include "access/visibilitymap.h"
 #include "storage/bufmgr.h"
+#include "utils/snapmgr.h"
 
 #include "agg/vet.h"
 #include "col/am.h"
@@ -119,7 +120,7 @@ sift_agg_vet_mask(SiftAggVet *v, const uint64 *tid, int off, bool visible, int n
 	for (int w = 0; w < words; w++)
 		active += sift_pc64(bs->mask[w]);
 	if (!visible)
-		ndirty = dirty_rows(v, tid, off, words, bs, true, dirty, &vm_used);
+		ndirty = dirty_rows(v, tid, off, words, bs, IsMVCCSnapshot(v->snap), dirty, &vm_used);
 	if (vm_used && v->vm_trusted != NULL && !v->vm_trusted(v->vm_arg))
 		ndirty = dirty_rows(v, tid, off, words, bs, false, dirty, &vm_used);
 	if (ndirty > 1)

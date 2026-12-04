@@ -18,6 +18,7 @@
 #include "col/f2/scope/scope.h"
 #include "col/f2/vacuum/run.h"
 #include "col/scope/scope.h"
+#include "core/errctx.h"
 #include "core/cmp.h"
 #include "core/dispatch.h"
 #include "core/f2/fsm/fsm.h"
@@ -481,6 +482,7 @@ sift_f2_scope_refresh(Relation rel)
 	const int	nscope = sift_f2s_nscopes(store);
 	Relation	heap;
 	int			nnews = 0;
+	SiftErrCtx	ctx;
 
 	if (nscope == 0)
 		return 0;
@@ -490,8 +492,11 @@ sift_f2_scope_refresh(Relation rel)
 	{
 		Oid			heap_oid = sift_scope_fact_oid(rel);
 
-		heap = table_open(heap_oid, CheckRelationOidLockedByMe(heap_oid, AccessShareLock, true) ? NoLock : AccessShareLock);
+		if (!CheckRelationOidLockedByMe(heap_oid, AccessShareLock, true) && !ConditionalLockRelationOid(heap_oid, AccessShareLock))
+			return 0;
+		heap = table_open(heap_oid, NoLock);
 	}
+	sift_errctx_push(&ctx, RelationGetRelid(rel));
 	for (int attempt = 0; attempt < 16; attempt++)
 	{
 		SiftManifestScopeRef *volatile expect_all = NULL;
@@ -502,7 +507,7 @@ sift_f2_scope_refresh(Relation rel)
 		SiftManifestScopeRef *volatile news = NULL;
 		SiftManifestScopeRef *volatile expect = NULL;
 		volatile int nbuilt = 0;
-		bool		applied;
+		volatile bool applied;
 
 		CHECK_FOR_INTERRUPTS();
 		sift_horizon_vacuum_read_begin(rel);
@@ -554,7 +559,16 @@ sift_f2_scope_refresh(Relation rel)
 			break;
 		}
 		nnews = nbuilt;
-		applied = nnews == 0 || sift_f2s_commit_scopes_cas(rel, &mr, news, expect, nnews);
+		PG_TRY();
+		{
+			applied = nnews == 0 || sift_f2s_commit_scopes_cas(rel, news, expect, nnews);
+		}
+		PG_CATCH();
+		{
+			sift_fsm_note_orphans(&rel->rd_locator);
+			PG_RE_THROW();
+		}
+		PG_END_TRY();
 		pfree(news);
 		pfree(expect);
 		pfree(needs_refresh);
@@ -562,6 +576,7 @@ sift_f2_scope_refresh(Relation rel)
 		if (applied)
 			break;
 	}
+	sift_errctx_pop(&ctx);
 	if (heap != rel)
 		table_close(heap, NoLock);
 	return nnews;

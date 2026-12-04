@@ -22,6 +22,7 @@
 #include "col/f2/store/store.h"
 #include "col/f2/scope/mem.h"
 #include "col/f2/store/jsonb_path.h"
+#include "col/f2/cube/span.h"
 
 #define SIFT_DV_PART_CACHE_MAX_ROWS		16384U
 #define SIFT_SLAB_CACHE_MAX_ROWS		16384U
@@ -83,7 +84,7 @@ sift_f2s_slab_keyset(SiftF2ScopeParts *p, const SiftF2Rel *f, SiftF2KeySet *ks, 
 	{
 		const int64 unit = Max(p->sc->time_unit, 1);
 
-		if (p->added_span.lo >= p->added_span.hi)
+		if (sift_scope_span_empty(p->added_span))
 		{
 			*empty = true;
 			return false;
@@ -98,7 +99,7 @@ sift_f2s_slab_keyset(SiftF2ScopeParts *p, const SiftF2Rel *f, SiftF2KeySet *ks, 
 			preds[np] = (SiftColPred) {.col = p->sc->time_leaf,.op = SIFT_COLOP_GE,.nvals = 1,.vals = &vals[np]};
 			np++;
 		}
-		if (p->added_span.hi < PG_INT64_MAX)
+		if (!p->added_span.hi_open)
 		{
 			int64		hi = p->added_span.hi / unit;
 
@@ -375,7 +376,7 @@ append_cached_slab(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, const Sift
 		return true;
 	if (!p->added_span.all && c->has_time)
 	{
-		if (c->time_min <= c->time_max && (c->time_max < p->added_span.lo || c->time_min >= p->added_span.hi))
+		if (c->time_min <= c->time_max && !sift_scope_span_meets(&p->added_span, c->time_min, c->time_max))
 			return true;
 		for (uint32 i = 0; i < c->nrows; i++)
 			if (!c->time_null[i] && sift_scope_span_has(&p->added_span, c->time[i], false))
@@ -686,46 +687,53 @@ build_part_dv_entry(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, SiftScopeNeedMask d
 
 	page = palloc0(sizeof(*page));
 	part->read_page = page;
-	for (int d = 0; d < dv->ndirty; d++)
+	PG_TRY();
 	{
-		const uint32 g = dv->gran[d].granule_id;
-		const uint16 *rows;
-		const uint32 ng = sift_f2s_granule_gone(p, s, g, &rows);
-		SiftScopeRows r = {0};
-		MemoryContext old;
-
-		if (ng == 0)
-			continue;
-		MemoryContextReset(p->gcx);
-		old = MemoryContextSwitchTo(p->gcx);
-		r.want_filter = p->meta_excl_covered;
-		r.has_need = true;
-		r.need = decode_need;
-		sift_f2s_decode_rows(p, s, g, rows, ng, false, &r);
-		MemoryContextSwitchTo(old);
-		for (uint32 i = 0; i < ng; i++)
+		for (int d = 0; d < dv->ndirty; d++)
 		{
-			if ((r.excluded != NULL && r.excluded[i]) || r.member_null[i])
+			const uint32 g = dv->gran[d].granule_id;
+			const uint16 *rows;
+			const uint32 ng = sift_f2s_granule_gone(p, s, g, &rows);
+			SiftScopeRows r = {0};
+			MemoryContext old;
+
+			if (ng == 0)
 				continue;
-			out->member[n] = r.member[i];
-			if (out->has_time)
+			MemoryContextReset(p->gcx);
+			old = MemoryContextSwitchTo(p->gcx);
+			r.want_filter = p->meta_excl_covered;
+			r.has_need = true;
+			r.need = decode_need;
+			sift_f2s_decode_rows(p, s, g, rows, ng, false, &r);
+			MemoryContextSwitchTo(old);
+			for (uint32 i = 0; i < ng; i++)
 			{
-				out->time[n] = r.time[i];
-				out->time_null[n] = r.time_null[i];
-			}
-			for (int k = 0; k < sc->shape.ndims; k++)
-				if (out->dim[k] != NULL && r.dim[k] != NULL)
-					out->dim[k][n] = r.dim[k][i];
-			for (int m = 0; m < sc->shape.nmeas; m++)
-				if (out->meas[m] != NULL && r.meas[m] != NULL)
+				if ((r.excluded != NULL && r.excluded[i]) || r.member_null[i])
+					continue;
+				out->member[n] = r.member[i];
+				if (out->has_time)
 				{
-					out->meas[m][n] = r.meas[m][i];
-					out->meas_null[m][n] = r.meas_null[m][i];
+					out->time[n] = r.time[i];
+					out->time_null[n] = r.time_null[i];
 				}
-			n++;
+				for (int k = 0; k < sc->shape.ndims; k++)
+					if (out->dim[k] != NULL && r.dim[k] != NULL)
+						out->dim[k][n] = r.dim[k][i];
+				for (int m = 0; m < sc->shape.nmeas; m++)
+					if (out->meas[m] != NULL && r.meas[m] != NULL)
+					{
+						out->meas[m][n] = r.meas[m][i];
+						out->meas_null[m][n] = r.meas_null[m][i];
+					}
+				n++;
+			}
 		}
 	}
-	part->read_page = saved_page;
+	PG_FINALLY();
+	{
+		part->read_page = saved_page;
+	}
+	PG_END_TRY();
 	pfree(page);
 	out->nrows = n;
 	return true;
@@ -796,7 +804,7 @@ sift_f2s_dv_delta_cube(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span,
 		if (s->part_gen == 0 || !sift_rmask_want_span(&mask, s->base, s->ng) || !sift_f2s_slot_dirty(p, s))
 			continue;
 		if (!span.all && (s->d.section_flags & SIFT_PART_DESC_DV_META) &&
-			(s->d.dv_nrows == 0 || s->d.dv_time_max < span.lo || s->d.dv_time_min >= span.hi))
+			(s->d.dv_nrows == 0 || !sift_scope_span_meets(&span, s->d.dv_time_min, s->d.dv_time_max)))
 			continue;
 		st = slot_dv_stamp(p, s);
 		key = (SiftDvDeltaKey) {

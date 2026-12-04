@@ -640,8 +640,8 @@ update_row(Relation rel, ItemPointer otid, TupleTableSlot *slot, CommandId cid, 
 		return TM_Deleted;
 	init_gb = sift_f2_gbuf_hold(loc.gb);
 	old = MakeSingleTupleTableSlot(RelationGetDescr(rel), sift_f2_slot_ops());
-	/* A change to an index key always makes a new TID. */
-	sift_f2_slot_store(old, rel, store, loc.gb, loc.row, NULL, NULL, CurrentMemoryContext, NULL);
+	/* A change to an index key always makes a new TID; the key is compared as the row reads now, through a column delta written before its index */
+	sift_tbl_f2_store_locked_row(rel, store, &loc, old);
 	*lockmode = key_intact(rel, store, old, slot) ? LockTupleNoKeyExclusive : LockTupleExclusive;
 	res = sift_tbl_f2_lock_for_modify(rel, old_packed, *lockmode, wait, snapshot, cid, tmfd, &loc, &waited, &loc);
 	sift_f2_gbuf_unhold(init_gb);
@@ -679,6 +679,7 @@ update_row(Relation rel, ItemPointer otid, TupleTableSlot *slot, CommandId cid, 
 		sift_tbl_rowlock_mark_col_delta(rel, old_packed, cid);
 		slot->tts_tid = *otid;
 		slot->tts_tableOid = RelationGetRelid(rel);
+		sift_f2_slot_mark_written(slot, cid);
 		*update_indexes = patch.summarizing ? TU_Summarizing : TU_None;
 	}
 	else

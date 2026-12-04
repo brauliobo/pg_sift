@@ -1,0 +1,41 @@
+Parsed test spec with 2 sessions
+
+starting permutation: hlock connect hcomment hend state
+step hlock: BEGIN; LOCK TABLE iso_cl_parent IN SHARE UPDATE EXCLUSIVE MODE;
+step connect: CREATE INDEX iso_cl_child_col ON iso_cl_child USING sift_col (id, parent_id, v) WITH (connect = 'parent_id -> iso_cl_parent(id)'); <waiting ...>
+step hcomment: COMMENT ON INDEX iso_cl_parent_col IS 'held';
+step hend: COMMIT;
+step connect: <... completed>
+step state: SELECT child::text AS child, parent::text AS parent, lineage IS NOT NULL AS journaled FROM sift.col_connections ORDER BY 1;
+child           |parent           |journaled
+----------------+-----------------+---------
+iso_cl_child_col|iso_cl_parent_col|t        
+(1 row)
+
+
+starting permutation: hlock connect hidx hend state
+step hlock: BEGIN; LOCK TABLE iso_cl_parent IN SHARE UPDATE EXCLUSIVE MODE;
+step connect: CREATE INDEX iso_cl_child_col ON iso_cl_child USING sift_col (id, parent_id, v) WITH (connect = 'parent_id -> iso_cl_parent(id)'); <waiting ...>
+step hidx: ALTER INDEX iso_cl_parent_col SET TABLESPACE pg_default;
+step hend: COMMIT;
+step connect: <... completed>
+step state: SELECT child::text AS child, parent::text AS parent, lineage IS NOT NULL AS journaled FROM sift.col_connections ORDER BY 1;
+child           |parent           |journaled
+----------------+-----------------+---------
+iso_cl_child_col|iso_cl_parent_col|t        
+(1 row)
+
+
+starting permutation: plain hlock alter hidx hend state
+step plain: CREATE INDEX iso_cl_child_col ON iso_cl_child USING sift_col (id, parent_id, v);
+step hlock: BEGIN; LOCK TABLE iso_cl_parent IN SHARE UPDATE EXCLUSIVE MODE;
+step alter: ALTER INDEX iso_cl_child_col SET (connect = 'parent_id -> iso_cl_parent(id)'); <waiting ...>
+step hidx: ALTER INDEX iso_cl_parent_col SET TABLESPACE pg_default;
+step hend: COMMIT;
+step alter: <... completed>
+step state: SELECT child::text AS child, parent::text AS parent, lineage IS NOT NULL AS journaled FROM sift.col_connections ORDER BY 1;
+child           |parent           |journaled
+----------------+-----------------+---------
+iso_cl_child_col|iso_cl_parent_col|t        
+(1 row)
+

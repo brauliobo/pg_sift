@@ -1,6 +1,8 @@
 #ifndef SIFT_COL_SCOPE_ACCESS_H
 #define SIFT_COL_SCOPE_ACCESS_H
 
+#include "core/damage.h"
+
 #define SIFT_SCOPE_KEY_BLOCK		256
 
 /* SEC_SCOPE_TOPK: legacy LZ4 has a uint32 raw length, while the blocks end with a fence per key block and a final end fence. */
@@ -92,10 +94,19 @@ sift_scope_bytes_fit(const SiftScopeSection *s, uint64 off, uint64 len)
 	return off <= s->len && len <= s->len - off;
 }
 
+/* A stored offset or length that points outside its section is damage of the scope object */
+static inline void
+sift_scope_bytes_check(const SiftScopeSection *s, uint64 off, uint64 len)
+{
+	if (unlikely(!sift_scope_bytes_fit(s, off, len)))
+		SIFT_DAMAGE_INDEX(NULL, errmsg("corrupt scope object: %llu bytes at %llu lie outside a section of %llu bytes",
+									   (unsigned long long) len, (unsigned long long) off, (unsigned long long) s->len));
+}
+
 static inline void
 sift_scope_bytes_read(const SiftScopeSection *s, uint64 off, uint64 len, void *dst)
 {
-	SIFT_INVARIANT(sift_scope_bytes_fit(s, off, len), "scope object: byte range outside section");
+	sift_scope_bytes_check(s, off, len);
 	if (s->p != NULL)
 		memcpy(dst, s->p + off, len);
 	else if (len != 0)
@@ -105,7 +116,7 @@ sift_scope_bytes_read(const SiftScopeSection *s, uint64 off, uint64 len, void *d
 static inline const char *
 sift_scope_bytes_view(const SiftScopeSection *s, uint64 off, uint64 len, char **owned)
 {
-	SIFT_INVARIANT(sift_scope_bytes_fit(s, off, len), "scope object: byte range outside section");
+	sift_scope_bytes_check(s, off, len);
 	*owned = NULL;
 	if (s->p != NULL)
 		return s->p + off;
@@ -123,9 +134,18 @@ sift_scope_bytes_append(StringInfo out, const SiftScopeSection *s, uint64 off, u
 	out->data[out->len] = '\0';
 }
 
+/* An entry of a table of the object is named by its index: one past the count the header gives is damage of the object */
+static inline void
+sift_scope_index_check(uint32 i, uint32 count)
+{
+	if (unlikely(i >= count))
+		SIFT_DAMAGE_INDEX(NULL, errmsg("corrupt scope object: entry %u of a table of %u", i, count));
+}
+
 static inline const SiftScopePartMapEntry *
 sift_scope_part_at(const SiftScopeMeta *m, uint32 i, SiftScopePartMapEntry *out)
 {
+	sift_scope_index_check(i, m->hdr.nparts);
 	if (m->parts != NULL)
 		return &m->parts[i];
 	sift_scope_bytes_read(&m->partmap, (uint64) i * sizeof(*out), sizeof(*out), out);
@@ -135,6 +155,7 @@ sift_scope_part_at(const SiftScopeMeta *m, uint32 i, SiftScopePartMapEntry *out)
 static inline const SiftScopeL0SliceEntry *
 sift_scope_slice_at(const SiftScopeMeta *m, uint32 i, SiftScopeL0SliceEntry *out)
 {
+	sift_scope_index_check(i, m->hdr.nl0_slices);
 	if (m->slices != NULL)
 		return &m->slices[i];
 	sift_scope_bytes_read(&m->l0, m->slices_off + (uint64) i * sizeof(*out), sizeof(*out), out);
@@ -144,6 +165,7 @@ sift_scope_slice_at(const SiftScopeMeta *m, uint32 i, SiftScopeL0SliceEntry *out
 static inline const SiftScopeL1Node *
 sift_scope_node_at(const SiftScopeMeta *m, uint32 i, SiftScopeL1Node *out)
 {
+	sift_scope_index_check(i, m->hdr.nl1_nodes);
 	if (m->nodes != NULL)
 		return &m->nodes[i];
 	sift_scope_bytes_read(&m->l1, m->nodes_off + (uint64) i * sizeof(*out), sizeof(*out), out);
@@ -153,6 +175,7 @@ sift_scope_node_at(const SiftScopeMeta *m, uint32 i, SiftScopeL1Node *out)
 static inline const SiftScopeL2Root *
 sift_scope_root_at(const SiftScopeMeta *m, uint32 i, SiftScopeL2Root *out)
 {
+	sift_scope_index_check(i, m->hdr.nkeys);
 	if (m->roots != NULL)
 		return &m->roots[i];
 	sift_scope_bytes_read(&m->l2, m->roots_off + (uint64) i * sizeof(*out), sizeof(*out), out);

@@ -418,7 +418,7 @@ fold_open(Relation rel, const SiftPartitionEntry *entry, const SiftPartDesc *par
 	return f;
 }
 
-static const bool *fold_folded_leaves(void *fold) { return ((Fold *) fold)->folded_leaf; }
+static const bool *fold_folded_leaves(void *fold) { return ((Fold *) fold)->had_chain ? ((Fold *) fold)->folded_leaf : NULL; }
 
 static bool fold_folds_part(void *fold, uint64 part_gen)
 {

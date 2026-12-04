@@ -17,6 +17,7 @@
 #include "storage/bufpage.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
+#include "utils/snapmgr.h"
 
 #include "col/f2/gpu/dead.h"
 #include "agg/gpu/scan.h"
@@ -30,6 +31,7 @@
 #include "col/f2/gpu/chunk.h"
 #include "col/gpu.h"
 #include "core/cmp.h"
+#include "core/f2/vis.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "table/f2/tbl.h"
 
@@ -43,10 +45,13 @@ store_of(const SiftGpuQuery *q)
 	return sift_f2_store_open(q->rel);
 }
 
+/* The map is trusted for an MVCC snapshot only, and for the rows of a part only while the part is current (core/f2/vis.h) */
 typedef struct HeapVm
 {
 	Relation	heap;
 	Buffer		vmbuf;
+	bool		mvcc;
+	SiftVisF2Guard guard;
 } HeapVm;
 
 typedef struct PlanPart
@@ -160,9 +165,12 @@ heap_vm_clean(HeapVm *vm, BlockNumber first, BlockNumber last)
 }
 
 static bool
-part_heap_clean(HeapVm *vm, const SiftPartDesc *d)
+part_heap_clean(HeapVm *vm, const SiftPartitionEntry *e, const SiftPartDesc *d)
 {
-	return d->tid_max != 0 && heap_vm_clean(vm, block_of(d->tid_min), block_of(d->tid_max));
+	if (!vm->mvcc || d->tid_max == 0)
+		return false;
+	sift_vis_f2_part(&vm->guard, e, d);
+	return heap_vm_clean(vm, block_of(d->tid_min), block_of(d->tid_max)) && sift_vis_f2_current(&vm->guard);
 }
 
 static bool
@@ -246,13 +254,13 @@ pending_masks(Relation rel, SiftF2PartPin *pin, const SiftPendDelIndex *px)
 }
 
 /*
- * The column deltas of the partition patch the part in a column the query reads (its chunks do not hold what the snapshot sees), or, in a sift_col index whose pending deletes name heap
- * addresses, move a row to an address the part does not hold (pending_masks would not find it)
+ * The column deltas of the partition patch the part in a column the query reads (its chunks do not hold what the snapshot sees), or, in a sift_col index whose pending deletes or
+ * visibility map are read by heap address, move a row to an address the part does not hold (pending_masks would not find it, the map of the part's addresses says nothing of it)
  */
 static bool
 col_delta_patches(const Admit *a, const SiftF2PartPin *pin)
 {
-	const uint64 bloom = a->att_bloom | (a->pdel != NULL && a->q->heap != NULL ? sift_cd_att_bit(SIFT_CD_ATT_TID_REMAP) : 0);
+	const uint64 bloom = a->att_bloom | ((a->pdel != NULL || a->vm != NULL) && a->q->heap != NULL ? sift_cd_att_bit(SIFT_CD_ATT_TID_REMAP) : 0);
 	SiftTblVis	vis;
 	SiftColDeltaPartMap *map;
 	bool		patched;
@@ -276,7 +284,7 @@ admit(const Admit *a, const SiftPartDesc *d, PlanPart *pp, const char **why)
 
 	if (!sift_gpu_part_eligible(d, a->xmin, &cls, why))
 		return false;
-	if (a->vm != NULL && !part_heap_clean(a->vm, d))
+	if (a->vm != NULL && !part_heap_clean(a->vm, a->e, d))
 		return refuse(why, "the heap blocks of the part are not all visible");
 	pin = sift_f2_pin_hold(sift_f2_pin_open(q->rel, store_of(q), d, (uint32) a->e->part_id));
 	pp->pin = pin;
@@ -587,6 +595,8 @@ plan_parts(SiftGpuPlan *p, const Admit *proto, const SiftPlanSnapshot *view, con
 
 	pv->part = palloc(cap * sizeof(PlanPart));
 	pv->manifest = view->manifest_version;
+	if (proto->vm != NULL)
+		sift_vis_f2_begin(&proto->vm->guard, proto->q->rel, view->manifest_version);
 	for (int i = 0; i < view->npartitions; i++)
 	{
 		SiftPendDelIndex *px = pending_index(proto->q, &view->partitions[i]);
@@ -706,7 +716,7 @@ sift_gpu_f2_plan(const SiftGpuQuery *q, MemoryContext mcxt)
 		else
 		{
 			if (vet)
-				vm = (HeapVm) {.heap = q->heap,.vmbuf = InvalidBuffer};
+				vm = (HeapVm) {.heap = q->heap,.vmbuf = InvalidBuffer,.mvcc = IsMVCCSnapshot(q->snap)};
 			plan_parts(p, &(Admit) {.q = q,.vm = vet ? &vm : NULL,.xmin = sift_vis_snap_xmin(q->snap),.att_bloom = att_bloom(q)}, sift_plan_cache_get(q->rel, mcxt), &kp);
 		}
 	}

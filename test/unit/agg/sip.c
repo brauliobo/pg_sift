@@ -51,6 +51,36 @@ check_semijoin(SiftVecType type, int count)
 	sift_sip_free(filter);
 }
 
+/* a parallel join filter is built again on a rescan in the blocks of its shared segment, whatever work_mem is then: sized within those bytes, it has as many blocks */
+static void
+check_segment_size(void)
+{
+	static const int mems[] = {64, 1024, 65536, 1048576};
+	static const uint64 ndvs[] = {1, 1000, 1000000, 100000000};
+	const int	saved = work_mem;
+
+	for (size_t a = 0; a < lengthof(mems); a++)
+		for (size_t n = 0; n < lengthof(ndvs); n++)
+		{
+			SiftSipFilter *built;
+
+			work_mem = mems[a];
+			built = sift_sip_create(CurrentMemoryContext, SVEC_I64, ndvs[n], sift_sip_budget_bytes());
+			for (size_t b = 0; b < lengthof(mems); b++)
+			{
+				SiftSipFilter *again;
+
+				work_mem = mems[b];
+				again = sift_sip_create(CurrentMemoryContext, SVEC_I64, ndvs[n], (uint64) built->n_blocks * SIFT_SBBF_BLOCK_BYTES);
+				SIFT_CHECKF(again->n_blocks == built->n_blocks, "work_mem %d then %d, %llu keys: %u blocks, then %u", mems[a], mems[b], (unsigned long long) ndvs[n],
+							built->n_blocks, again->n_blocks);
+				sift_sip_free(again);
+			}
+			sift_sip_free(built);
+		}
+	work_mem = saved;
+}
+
 int
 main(void)
 {
@@ -69,5 +99,6 @@ main(void)
 		check_semijoin(SVEC_I32, dims[i]);
 		check_semijoin(SVEC_I64, dims[i]);
 	}
+	check_segment_size();
 	return sift_check_summary();
 }

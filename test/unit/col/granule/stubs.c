@@ -58,10 +58,11 @@ sift_part_dict_load(Relation rel, const SiftPart *part, int col, SiftDictKind ki
 	pgshim_unreached("sift_part_dict_load");
 }
 
+/* pgshim has one context: every chunk is of it */
 MemoryContext
 GetMemoryChunkContext(void *pointer)
 {
-	pgshim_unreached("GetMemoryChunkContext");
+	return CurrentMemoryContext;
 }
 
 FullTransactionId

@@ -68,7 +68,7 @@ with_elem_param(List *quals, Expr **array)
 
 			p->paramkind = PARAM_EXTERN;
 			p->paramid = ELEM_PARAM;
-			p->paramtype = get_element_type(exprType((Node *) arr));
+			p->paramtype = get_element_type(getBaseType(exprType((Node *) arr)));
 			p->paramtypmod = -1;
 			p->paramcollid = exprCollation((Node *) arr);
 			p->location = -1;
@@ -273,7 +273,7 @@ sift_agg_part_prune_exec(SiftAggSpec *spec, PlanState *ps, int eflags)
 	Bitmapset  *keep;
 	ListCell   *rel;
 
-	if (spec->prune == NULL || (eflags & EXEC_FLAG_EXPLAIN_GENERIC))
+	if (spec->prune == NULL || (eflags & EXEC_FLAG_EXPLAIN_GENERIC) || ((eflags & EXEC_FLAG_EXPLAIN_ONLY) && spec->prune_array != NULL && !IsA(spec->prune_array, Const) && !IsA(spec->prune_array, Param)))
 		return;
 	prune_cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift part prune");
 	scratch = AllocSetContextCreate(prune_cxt, "sift part prune step", ALLOCSET_SMALL_SIZES);

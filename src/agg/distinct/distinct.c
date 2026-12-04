@@ -751,6 +751,7 @@ typedef struct SortBlock
 	SortGroup  *group;
 	uint32		n;
 	uint32		cap;
+	MemoryContext cx;			/* the bytes of the groups, reset with each block */
 } SortBlock;
 
 /* the counts of the groups of the block (a set of no groups has one, of no bytes, for the slot) */
@@ -768,6 +769,7 @@ dist_emit_sorted(SiftDistinct *d, SortBlock *b, MemoryContext cx)
 			d->count[b->slot] += b->group[i].count;
 		}
 	MemoryContextSwitchTo(sort_cx);
+	MemoryContextReset(b->cx);
 	b->n = 0;
 }
 
@@ -780,7 +782,7 @@ dist_sort_group(const SiftDistinct *d, SortBlock *b, const uint8 *g, uint32 glen
 			return &b->group[i];
 	if (b->n == b->cap)
 		b->group = repalloc(b->group, (b->cap *= 2) * sizeof(SortGroup));
-	b->group[b->n] = (SortGroup) {.bytes = memcpy(palloc(Max(glen, 1)), g, glen),.len = glen};
+	b->group[b->n] = (SortGroup) {.bytes = memcpy(MemoryContextAlloc(b->cx, Max(glen, 1)), g, glen),.len = glen};
 	return &b->group[b->n++];
 }
 
@@ -792,7 +794,7 @@ dist_sorted_partition(SiftDistinct *d, uint32 p, uint64 budget, uint8 **buf, uin
 	MemoryContext pcx = sift_mem_allocset_create(d->cx, "sift distinct sort");
 	MemoryContext old = MemoryContextSwitchTo(pcx);
 	SiftBlockSort *sort = sift_bsort_begin_raw(pcx, budget, -1, false, true, sift_bsort_bytes_cmp, NULL);
-	SortBlock	b = {.group = palloc(8 * sizeof(SortGroup)),.cap = 8};
+	SortBlock	b = {.group = palloc(8 * sizeof(SortGroup)),.cap = 8,.cx = sift_mem_allocset_create(pcx, "sift distinct sort block")};
 	StringInfoData rec;
 	SiftBytes	value,
 				key;

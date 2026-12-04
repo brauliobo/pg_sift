@@ -18,22 +18,21 @@
 #include "utils/hsearch.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
-#include "utils/snapmgr.h"
 
 #include "col/f2/f2.h"
 #include "col/f2/cache.h"
 #include "col/pg.h"
 #include "table/f2/tbl.h"
 
+/* The paths the table declares for its jsonb columns, with spec in place of the declaration of column attno when attno is valid */
 char *
-sift_tbl_f2_declared_paths(Relation rel, Oid paths_relid, MemoryContext cx)
+sift_tbl_f2_declared_paths(Relation rel, Oid paths_relid, AttrNumber attno, const char *spec_of, MemoryContext cx)
 {
 	Oid			nsp = get_namespace_oid("sift", true);
 	Oid			reloid = OidIsValid(nsp) ? get_relname_relid("table_paths", nsp) : InvalidOid;
 	TupleDesc	desc = RelationGetDescr(rel);
 	StringInfoData spec;
 	Relation	pr;
-	Snapshot	snap;
 	SysScanDesc scan;
 	ScanKeyData key;
 	HeapTuple	tup;
@@ -42,9 +41,8 @@ sift_tbl_f2_declared_paths(Relation rel, Oid paths_relid, MemoryContext cx)
 		return NULL;
 	initStringInfo(&spec);
 	pr = table_open(reloid, AccessShareLock);
-	snap = RegisterSnapshot(GetTransactionSnapshot());
 	ScanKeyInit(&key, 1, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(paths_relid));
-	scan = systable_beginscan(pr, InvalidOid, false, snap, 1, &key);
+	scan = systable_beginscan(pr, InvalidOid, false, NULL, 1, &key);
 	while (HeapTupleIsValid(tup = systable_getnext(scan)))
 	{
 		bool		isnull;
@@ -54,13 +52,14 @@ sift_tbl_f2_declared_paths(Relation rel, Oid paths_relid, MemoryContext cx)
 		{
 			Form_pg_attribute att = TupleDescAttr(desc, a - 1);
 
-			if (sift_f2_attr_has_leaf(att) && att->atttypid == JSONBOID && namestrcmp(name, NameStr(att->attname)) == 0)
+			if (a != attno && sift_f2_attr_has_leaf(att) && att->atttypid == JSONBOID && namestrcmp(name, NameStr(att->attname)) == 0)
 				appendStringInfo(&spec, "%s%s", spec.len ? ", " : "", TextDatumGetCString(heap_getattr(tup, 3, RelationGetDescr(pr), &isnull)));
 		}
 	}
 	systable_endscan(scan);
-	UnregisterSnapshot(snap);
 	table_close(pr, AccessShareLock);
+	if (AttributeNumberIsValid(attno) && spec_of != NULL && spec_of[0] != '\0')
+		appendStringInfo(&spec, "%s%s", spec.len ? ", " : "", spec_of);
 	return spec.len ? MemoryContextStrdup(cx, spec.data) : NULL;
 }
 
@@ -79,6 +78,13 @@ sift_tbl_f2_path_leaf_count(Relation rel, SiftF2Store *store, const char *paths)
 	return n;
 }
 
+void
+sift_tbl_f2_check_ncols(Relation rel, int ncols)
+{
+	if (ncols > SIFT_TBL_F2_MAX_COLS)
+		ereport(ERROR, (errcode(ERRCODE_TOO_MANY_COLUMNS), errmsg("table \"%s\" has %d columns, the most a sift_table keeps is %d", RelationGetRelationName(rel), ncols, SIFT_TBL_F2_MAX_COLS)));
+}
+
 /* What a part keeps to tell this leaf from the others of its column: the hash of the path and of how its values are held, in the 24 bits of the identity that a column leaves free */
 static uint32
 path_hash(const SiftColDef *d)
@@ -87,6 +93,57 @@ path_hash(const SiftColDef *d)
 	uint32		h = hash_bytes((const unsigned char *) below, strlen(below));
 
 	return hash_combine(h, (uint32) d->kind << 24 | (uint32) d->store << 16 | (uint32) d->type << 8 | (d->flags & 0xFF)) & 0x00FFFFFF;
+}
+
+/* ERROR when two of the k leaves of column `name` hash alike, or one hashes as the column itself (0): a part could not tell them apart */
+static void
+paths_distinct(Relation rel, const SiftColDef *d, int k, const char *name)
+{
+	for (int i = 0; i < k; i++)
+	{
+		if (path_hash(&d[i]) == 0)
+			ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("the path \"%s\" of column \"%s\" of table \"%s\" cannot be told apart from the column", d[i].path, name,
+																			 RelationGetRelationName(rel))));
+		for (int j = 0; j < i; j++)
+			if (path_hash(&d[j]) == path_hash(&d[i]))
+				ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("the paths \"%s\" and \"%s\" of column \"%s\" of table \"%s\" cannot be told apart", d[j].path, d[i].path, name,
+																				 RelationGetRelationName(rel))));
+	}
+}
+
+/* The count of the leaves the paths make for attribute a; ERROR when two of them hash alike */
+static int
+attr_paths_distinct(Relation rel, SiftColShredAdapter *shred, AttrNumber a)
+{
+	const int	k = sift_col_shred_nleaves(shred, a);
+	SiftColDef *d = palloc0(Max(k, 1) * sizeof(SiftColDef));
+	const char *name = NameStr(TupleDescAttr(RelationGetDescr(rel), a - 1)->attname);
+
+	for (int i = 0; i < k; i++)
+	{
+		sift_col_shred_leaf(shred, a, i, &d[i]);
+		d[i].name = name;
+	}
+	paths_distinct(rel, d, k, name);
+	return k;
+}
+
+void
+sift_tbl_f2_paths_check(Relation rel, AttrNumber attno, const char *spec)
+{
+	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "sift_table paths check", ALLOCSET_SMALL_SIZES);
+	MemoryContext old = MemoryContextSwitchTo(cx);
+	const char *paths = sift_tbl_f2_declared_paths(rel, RelationGetRelid(rel), attno, spec, cx);
+	TupleDesc	desc = RelationGetDescr(rel);
+	SiftColShredAdapter *shred = paths != NULL ? sift_col_shred_create_for(cx, desc, desc->natts, paths) : NULL;
+	int			n = 0;
+
+	for (int a = 1; a <= desc->natts; a++)
+		if (sift_f2_attr_has_leaf(TupleDescAttr(desc, a - 1)))
+			n += 1 + (shred != NULL ? attr_paths_distinct(rel, shred, a) : 0);
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(cx);
+	sift_tbl_f2_check_ncols(rel, n);
 }
 
 void
@@ -102,7 +159,7 @@ void
 sift_tbl_f2_paths_changed(Relation rel)
 {
 	sift_tbl_f2_flush_all_slabs(rel);
-	sift_f2_store_invalidate(rel);
+	sift_f2_rel_invalidate(RelationGetRelid(rel));
 }
 
 int
@@ -127,11 +184,8 @@ sift_tbl_f2_add_path_leaves(Relation rel, SiftF2Store *store, int a, int n)
 		store->scales[n + i] = d->scale;
 		store->parent[n + i] = d->parent;
 		store->has_groups = store->has_groups || d->kind == SIFT_COLK_GROUP;
-		for (int j = 0; j < i; j++)
-			if (path_hash(&store->path_def[n + j]) == path_hash(d))
-				ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("the paths \"%s\" and \"%s\" of column \"%s\" of table \"%s\" cannot be told apart", store->path_def[n + j].path,
-																				 d->path, name, RelationGetRelationName(rel))));
 	}
+	paths_distinct(rel, &store->path_def[n], k, name);
 	return n + k;
 }
 

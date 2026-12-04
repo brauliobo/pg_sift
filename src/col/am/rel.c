@@ -513,7 +513,7 @@ sift_col_plan_end(bool started)
 	am_leaf_plan = 0;
 	if (plan_memo != NULL)
 	{
-		MemoryContextDelete(plan_memo);
+		sift_cache_delete_context(plan_memo);
 		plan_memo = NULL;
 	}
 }

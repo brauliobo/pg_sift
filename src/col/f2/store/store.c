@@ -23,6 +23,7 @@
 #include "col/f2/store/store.h"
 #include "col/f2/store/schema.h"
 #include "core/cachebudget.h"
+#include "core/f2/meta.h"
 #include "core/memtrack.h"
 
 typedef struct StoreEntry
@@ -269,6 +270,7 @@ sift_f2_store_open(Relation rel)
 	StoreEntry *e;
 	Oid			relid = RelationGetRelid(rel);
 
+	sift_standby_recycled_attach();
 	if (store_cache == NULL)
 		store_cache_init();
 	e = hash_search(store_cache, &relid, HASH_FIND, NULL);
@@ -344,10 +346,10 @@ sift_table_scope_option(Relation rel)
 }
 
 void
-sift_f2_store_invalidate(Relation rel)
+sift_f2_rel_invalidate(Oid relid)
 {
 	Relation	classrel = table_open(RelationRelationId, AccessShareLock);
-	HeapTuple	tup = SearchSysCache1(RELOID, ObjectIdGetDatum(RelationGetRelid(rel)));
+	HeapTuple	tup = SearchSysCache1(RELOID, ObjectIdGetDatum(relid));
 
 	if (HeapTupleIsValid(tup))
 	{

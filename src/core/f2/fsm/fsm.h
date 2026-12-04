@@ -187,10 +187,14 @@ extern void sift_fsm_meta_pool_drain(Relation rel);
 extern void sift_fsm_release(Relation rel, const SiftExtent *ext, int n, FullTransactionId safexid);
 
 /*
- * The same inside the record of a manifest commit (P2): the caller holds block 0 exclusively and has registered it in x; sift_fsm_reserve_release (given that buffer) first makes sure the tail of the
- * queue has room for n <= SIFT_FSM_PAGE_CAP extents (its own record), sift_fsm_release_in adds them to x (the root and the tail page, no other).
+ * The same inside the record of a manifest commit (P2): sift_fsm_prepare_release makes room in the tail of the queue for n <= SIFT_FSM_PAGE_CAP extents (its own record, under block 0 of its own:
+ * it may grow the metadata slabs, extend the relation and reclaim) before the commit takes block 0; under it, sift_fsm_release_room tells whether the room is still there (no other release took it
+ * meanwhile) and sift_fsm_release_in adds the extents to x, where the commit registered block 0 (the root and the tail page, no other).
  */
-extern void sift_fsm_reserve_release(Relation rel, Buffer buf0, int n);
+/* ERROR (54000) when a high-water mark at start moved n blocks on would reach the virtual lock blocks of the relation (SIFT_F2_LOCK_FLOOR) */
+extern void sift_fsm_high_water_check(Relation rel, BlockNumber start, uint32 n);
+extern void sift_fsm_prepare_release(Relation rel, int n);
+extern bool sift_fsm_release_room(Relation rel, int n);
 extern void sift_fsm_release_in(Relation rel, SiftXlog *x, const SiftExtent *ext, int n, FullTransactionId safexid);
 
 /* Moves the extents whose safexid has passed the horizon to the free lists, coalesced and cut into classes again; returns the blocks that became free */

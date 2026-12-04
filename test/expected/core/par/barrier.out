@@ -1,0 +1,32 @@
+-- The barrier of the phases of a parallel build (core/parbuild.h), a leader and two workers over two phases, in each scenario one participant stopping
+-- (src/core/parbuild_test.c): the leader raises the error of a worker that stopped once joined, an error or the exit of its process, and passes no phase without it;
+-- a worker cancelled in its wait at a phase, its arrival counted, lets no other pass that phase without the leader; a leader cancelled in its wait leaves the barrier
+-- with no sleep prepared on the memory it ends. The function gives the phases the workers passed.
+CREATE EXTENSION pg_sift_test;
+SET client_min_messages = notice;
+SET max_parallel_workers = 8;
+\set VERBOSITY terse
+SELECT sift._test_par_barrier('ok') AS passed;
+ passed 
+--------
+      4
+(1 row)
+
+SELECT sift._test_par_barrier('error');
+ERROR:  participant 0 of the test failed
+SELECT sift._test_par_barrier('ghost');
+NOTICE:  phases passed without the leader: 0
+ERROR:  canceling statement due to user request
+SELECT sift._test_par_barrier('fatal');
+ERROR:  participant 0 of the test exited
+SELECT sift._test_par_barrier('cancel');
+ERROR:  canceling statement due to user request
+-- the barrier works after each stop
+SELECT sift._test_par_barrier('ok') AS passed;
+ passed 
+--------
+      4
+(1 row)
+
+\set VERBOSITY default
+DROP EXTENSION pg_sift_test;

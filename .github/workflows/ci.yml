@@ -10,7 +10,9 @@ name: ci
 # PostgreSQL 19 (the PGDG packages, like 17 and 18) runs whatever PostgreSQL 17 and 18 run, in the same shards, and fails the run like them.
 # Linux on AArch64 (`arm: true` entries, a hosted ubuntu-24.04-arm runner) runs the PostgreSQL 18 entries again: the fast tier of a `ci-full` pull request, the quick tier
 # of a push and a dispatch.
-# The memory-debugging and sanitizer lanes (assert, valgrind, the ASan+UBSan fuzzers and leak set) are assert.yml, weekly. The long soaks and the 250,000 row plan gates are scripts of their own (scripts/run/soak.sh,
+# The sanitizers block like any other job (`sanitizers`, ci-san.yml, where `scripts/ci.sh affected` says: a diff of C sources or of the unit harness, and every full run): the unit tests of test/unit under
+# ASan+UBSan and ThreadSanitizer on pull requests, pushes and dispatches, and the ASan+UBSan leak set, fuzz harnesses and one seed of each differential fuzzer on pushes and dispatches, on Format 2.0
+# and on Format 1.0 when the diff reaches it (`gh:f1`). The deep memory-debugging lanes (assertions with clobbered freed memory on 17, 18 and 19, valgrind memcheck) are assert.yml, weekly. The long soaks and the 250,000 row plan gates are scripts of their own (scripts/run/soak.sh,
 # scripts/run/colsoak.sh, scripts/run/plangate.sh --rows 250000), the exhaustive fault matrix a dispatch with only='^tap-shell-(fault/matrix)$'.
 # Two formats, one build: Format 2.0 is what the clusters create (`SIFT_FORMAT=2`, scripts/pgtest.sh), and the shards of Format 1.0 (`format: 1`, `SIFT_FORMAT=1`) install the very archive of the Format 2.0 shards,
 # the testing library creates either with sift.test_create_format1, so Format 1.0 costs no compilation. The Format 1.0 run is the plan of the Format 2.0 run less the jobs that format covers (scripts/ci/format1-skip.txt), the proof of the coverage
@@ -112,6 +114,8 @@ jobs:
       pg_arm_builds: ${{ steps.matrix.outputs.pg_arm_builds }}
       pg_arm_tests: ${{ steps.matrix.outputs.pg_arm_tests }}
       cassert: ${{ steps.matrix.outputs.cassert }}
+      sanitizers: ${{ steps.scope.outputs.sanitizers }}
+      f1: ${{ steps.scope.outputs.f1 }}
     steps:
       # a pull request is checked out as the merge of its head into the base: its first parent is the base the diff is taken from, so two commits are all it needs. A push compares with the
       # last green run of the branch, which can be any ancestor (trees and commits only: nothing in `changes` reads historical blobs)
@@ -630,6 +634,16 @@ jobs:
           SIFT_PREBUILT_HARDENED: ${{ runner.temp }}/bin/root-hardened
         run: scripts/run/hardened.sh --quick
 
+  # the sanitizer jobs (ci-san.yml): the unit tests under ASan+UBSan and ThreadSanitizer, and on a push or a dispatch the ASan+UBSan leak set, fuzz harnesses and differential fuzzers
+  sanitizers:
+    name: Sanitizers
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.sanitizers == 'true' && inputs.only == '' }}
+    uses: ./.github/workflows/ci-san.yml
+    with:
+      asan: ${{ github.event_name != 'pull_request' }}
+      formats: ${{ needs.changes.outputs.f1 == 'true' && '[2, 1]' || '[2]' }}
+
   # one container per node (primary, standby, subscriber): separate filesystems and installs of the extension
   replication:
     name: Replication in containers (PostgreSQL ${{ matrix.pg }})
@@ -919,7 +933,7 @@ jobs:
   # once the builds have saved their ccache generation, the older generations go (scripts/ci/prune-caches.sh): the 10 GB limit then keeps the released libraries
   # that the compat shards restore. A pull request's token cannot delete caches
   caches:
-    needs: [lint, pg17-build, pg18-build, pg19-build, pg-arm-build, cassert-build, hardened, replication, sqlite, mariadb, macos, musl]
+    needs: [lint, pg17-build, pg18-build, pg19-build, pg-arm-build, cassert-build, hardened, sanitizers, replication, sqlite, mariadb, macos, musl]
     if: ${{ always() && github.event_name != 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -935,11 +949,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
   # the one name for a branch ruleset to require: the shard names of the jobs above change with the diff and the event, this one does not.
-  # A job that did not run (skipped) passes; a failed or cancelled one fails the gate
+  # A job that did not run (skipped) passes; a failed or cancelled one fails the gate, and so do the sanitizer jobs when the diff asks for them and they did not pass
   gate:
-    needs: [changes, lint, pg17-build, pg17, pg18-build, pg18, pg18-upgrade, pg19-build, pg19, pg-arm-build, pg-arm, cassert-build, cassert, hardened, replication, sqlite, mariadb, macos, musl]
+    needs: [changes, lint, pg17-build, pg17, pg18-build, pg18, pg18-upgrade, pg19-build, pg19, pg-arm-build, pg-arm, cassert-build, cassert, hardened, sanitizers, replication, sqlite, mariadb, macos, musl]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - run: '! ${{ contains(needs.*.result, ''failure'') || contains(needs.*.result, ''cancelled'') }}'
+
+      - name: The sanitizer jobs passed
+        if: ${{ needs.changes.outputs.sanitizers == 'true' && inputs.only == '' }}
+        run: '[ ${{ needs.sanitizers.result }} = success ]'

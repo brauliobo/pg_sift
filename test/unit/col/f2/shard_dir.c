@@ -17,6 +17,7 @@
 #include <setjmp.h>
 
 #include "test/common/bench.h"
+#include "test/common/pgshim.h"
 
 #include "col/f2/l0/shard_dir.c"
 
@@ -30,8 +31,10 @@ typedef struct MemIo
 	int			nwork;
 	BlockNumber next;
 	int			allocs_left;	/* -1: no failure */
+	int			pool_left;		/* the pages the pool of the file holds, -1: no end */
 } MemIo;
 
+int64_t		sift_limit_eff[SIFT_LIM_COUNT];
 static MemIo mem;
 static sigjmp_buf fail_jmp;
 static bool stripes_held;
@@ -105,6 +108,18 @@ m_alloc(void *ctx)
 	return mem.next++;
 }
 
+static bool
+m_alloc_pooled(void *ctx, BlockNumber *blks, int n)
+{
+	if (mem.pool_left >= 0 && mem.pool_left < n)
+		return false;
+	if (mem.pool_left >= 0)
+		mem.pool_left -= n;
+	for (int i = 0; i < n; i++)
+		blks[i] = mem.next++;
+	return true;
+}
+
 static void
 m_release(void *ctx, const BlockNumber *blocks, int n)
 {
@@ -156,7 +171,7 @@ m_unread(void *ctx, BlockNumber blk)
 {
 }
 
-static const SiftL0PageIO io = {.alloc = m_alloc,.release = m_release,.record_begin = m_begin,.record_page = m_page,.record_done = m_done,.record_abort = m_abort,
+static const SiftL0PageIO io = {.alloc = m_alloc,.alloc_pooled = m_alloc_pooled,.release = m_release,.record_begin = m_begin,.record_page = m_page,.record_done = m_done,.record_abort = m_abort,
 .read_lock = m_read,.read_unlock = m_unread};
 
 static void
@@ -182,6 +197,7 @@ fresh_dir(SiftL0ShardShm *shm)
 
 	memset(&mem, 0, sizeof(mem));
 	mem.allocs_left = -1;
+	mem.pool_left = -1;
 	memset(shm, 0, sizeof(*shm));
 	dir = sift_l0_dir_create(&io, NSHARDS, NO_BLOCK, 1, 0, FullTransactionIdFromEpochAndXid(0, 3));
 	sift_l0_shm_load(&io, shm, dir);
@@ -206,25 +222,82 @@ make_items(BlockNumber dir)
 static SiftL0GcSlot *const batch[NITEMS] = {&items[0], &items[1], &items[2], &items[3], &items[4], &items[5], &items[6], &items[7], &items[8], &items[9], &items[10],
 &items[11], &items[12], &items[13], &items[14], &items[15]};
 
+/* A compact record (the first SIFT_L0_COMPACT_HDR bytes of a header, no key bounds) is shorter than a full header: the last one of a page is read as the others */
 static void
-test_failed_allocation_places_nothing(void)
+test_compact_records_scan(void)
 {
 	SiftL0ShardShm shm;
 	BlockNumber dir = fresh_dir(&shm);
 	SiftL0ShardCtx c = {.io = &io,.shm = &shm};
-	bool		failed = false;
 
 	make_items(dir);
-	mem.allocs_left = 2;
-	if (sigsetjmp(fail_jmp, 0) == 0)
-		sift_l0_shard_apply(&c, batch, NITEMS);
-	else
-		failed = true;
-	SIFT_CHECKF(failed, "the allocator fails in the middle of the batch");
-	SIFT_CHECKF(rows_of(dir) == 0, "a batch whose allocator failed placed no request (%u rows)", rows_of(dir));
-	mem.allocs_left = -1;
+	for (int i = 0; i < NITEMS; i++)
+	{
+		SiftL0BatchHeader *rec = (SiftL0BatchHeader *) items[i].payload;
+
+		items[i].h.slab_bytes = 80;
+		rec->bytes = 80;
+		rec->flags = SIFT_L0_BATCH_ROW_COMPACT;
+	}
 	sift_l0_shard_apply(&c, batch, NITEMS);
-	SIFT_CHECKF(rows_of(dir) == NITEMS, "the retry of every request places each once (%u rows of %d)", rows_of(dir), NITEMS);
+	SIFT_CHECKF(rows_of(dir) == NITEMS, "the compact records of 80 bytes are read back (%u rows of %d)", rows_of(dir), NITEMS);
+}
+
+static void
+throw_damage(void)
+{
+	siglongjmp(fail_jmp, 1);
+}
+
+/* A record whose length is no multiple of 8 bytes, or no longer than its header, is damage of the slab page: the reader stops there and does not take the bytes after it for a record */
+static void
+test_record_length_is_damage(void)
+{
+	static const uint32 bad[] = {REC_BYTES - 4, sizeof(SiftL0BatchHeader)};
+
+	for (int b = 0; b < lengthof(bad); b++)
+	{
+		SiftL0ShardShm shm;
+		BlockNumber dir = fresh_dir(&shm);
+		SiftL0ShardCtx c = {.io = &io,.shm = &shm};
+		SiftL0BatchHeader *rec;
+		volatile bool raised = false;
+
+		make_items(dir);
+		sift_l0_shard_apply(&c, batch, 1);
+		rec = (SiftL0BatchHeader *) (mem.page[pg_atomic_read_u32(&shm.tail[0])].data + SIFT_L0_PAGE_DATA_OFFSET + sizeof(SiftL0SlabPageData));
+		SIFT_CHECKF(rec->bytes == REC_BYTES, "the first record of the tail is the one applied (%u bytes)", rec->bytes);
+		rec->bytes = bad[b];
+		pgshim_error_hook = throw_damage;
+		if (sigsetjmp(fail_jmp, 0) == 0)
+			(void) rows_of(dir);
+		else
+			raised = true;
+		pgshim_error_hook = NULL;
+		SIFT_CHECKF(raised, "a record of %u bytes is reported as damage", bad[b]);
+	}
+}
+
+static void
+test_dry_pool_places_nothing(void)
+{
+	SiftL0ShardShm shm;
+	BlockNumber dir = fresh_dir(&shm);
+	SiftL0ShardCtx c = {.io = &io,.shm = &shm};
+
+	make_items(dir);
+	mem.allocs_left = 0;
+	mem.pool_left = 2;
+	if (sigsetjmp(fail_jmp, 0) != 0)
+		SIFT_CHECKF(false, "the apply asked the allocator for a page under the stripe");
+	sift_l0_shard_apply(&c, batch, NITEMS);
+	SIFT_CHECKF(items[0].h.hdr.result == SIFT_L0_GC_NO_PAGES && items[NITEMS - 1].h.hdr.result == SIFT_L0_GC_NO_PAGES,
+				"a batch the pool has too few pages for asks its writers for pages, not for the anchor again (a writer that reads the same anchor would submit forever)");
+	SIFT_CHECKF(rows_of(dir) == 0 && mem.pool_left == 2, "a batch the pool has too few pages for places no request and takes no page (%u rows)", rows_of(dir));
+	mem.pool_left = -1;
+	sift_l0_shard_apply(&c, batch, NITEMS);
+	mem.allocs_left = -1;
+	SIFT_CHECKF(rows_of(dir) == NITEMS, "the retry of every request places each once, its pages from the pool (%u rows of %d)", rows_of(dir), NITEMS);
 }
 
 static void
@@ -346,7 +419,10 @@ test_pinned_entry_stays(void)
 int
 main(void)
 {
-	test_failed_allocation_places_nothing();
+	sift_limit_eff[SIFT_LIM_l0_slab_flush_rows] = SIFT_L0_SLAB_FLUSH_ROWS;
+	test_dry_pool_places_nothing();
+	test_compact_records_scan();
+	test_record_length_is_damage();
 	test_failed_anchor_leaves_tails_open();
 	test_flush_holds_no_stripe_across_io();
 	test_hot_entries_are_reclaimed(true);

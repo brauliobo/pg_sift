@@ -77,6 +77,7 @@ typedef struct SiftCombOps
 	void		(*apply) (void *ctx, SiftCombHdr *const *batch, uint32 n);
 	uint32		max_batch;
 	uint32		gather_spins;	/* where the queue is hot, the leader waits for this many pauses for the writers that find the lock busy to join its batch (0: it does not) */
+	bool		apply_unlocked;	/* apply() is safe beside another of the group (it retries where one moved what it read): the queue lock is let go before it, so a batch's I/O holds no queue */
 } SiftCombOps;
 
 /* A pool of SIFT_COMB_MAX_SLOTS slots (the arena holds that many) */

@@ -172,8 +172,8 @@ granule_batch(SiftStorePart *p, SiftF2Batch *b)
 		any += pg_popcount64(keep[w] = r->live[w] | r->maybe[w]);
 	if (any == 0)
 		return false;
-	sift_store_ensure_want_chunks(p, s->out_want, true);
-	r->tids = sift_f2_gbuf_tids(r->gb);
+	sift_store_ensure_want_chunks(p, s->out_want, !s->o->tids_unneeded);
+	r->tids = s->o->tids_unneeded ? NULL : sift_f2_gbuf_tids(r->gb);
 	nsparse = sift_store_extract_sparse_rows(keep, (uint32) any, n, sparse_rows);
 	sift_store_scan_load_views(p, s->out_want, keep, nsparse > 0 ? sparse_rows : NULL, nsparse);
 	sift_store_scan_refuse_unsure(p);

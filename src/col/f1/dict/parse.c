@@ -97,6 +97,16 @@ cdict_from(MemoryContext mcxt, uint32 n, const uint32 *off, const char *bytes)
 	return d;
 }
 
+/* Each block of the stream starts where the one before ends, after its header, and within the stream (boff[nblk] bytes): the offsets are read before any block is */
+static bool
+block_offsets_ok(const uint32 *boff, uint32 nblk)
+{
+	for (uint32 b = 0; b < nblk; b++)
+		if (boff[b + 1] < boff[b] || boff[b + 1] - boff[b] < DICT_BLOCK_HEAD || boff[b + 1] > boff[nblk])
+			return false;
+	return true;
+}
+
 /* The dictionary of a blocks form in memory, with its order for DICT_LOOKUP (the codes are checked: the order is trusted to find and match, sift.col_verify checks that it is one) */
 static SiftCDict *
 parse_blocks(MemoryContext mcxt, const uint8 *p, Size len, uint32 form, Size *used)
@@ -128,7 +138,7 @@ parse_blocks(MemoryContext mcxt, const uint8 *p, Size len, uint32 form, Size *us
 	nbytes = head[3];
 	if (n == 0 || fixed > SIFT_COL_DICT_MAX_ENTRY || (fixed != 0 && (uint64) n * fixed != nbytes))
 		return NULL;
-	nblk = (n + DICT_BLOCK - 1) / DICT_BLOCK;
+	nblk = (uint32) (((uint64) n + DICT_BLOCK - 1) / DICT_BLOCK);
 	blk0 = DICT_HEAD_LOOKUP + ((uint64) nblk + 1) * sizeof(uint32);
 	if (blk0 > len)
 		return NULL;
@@ -161,7 +171,7 @@ parse_blocks(MemoryContext mcxt, const uint8 *p, Size len, uint32 form, Size *us
 			total = (total + sizeof(uint32) - 1) / sizeof(uint32) * sizeof(uint32);
 		total += (uint64) SIFT_CDICT_HASH_SLOTS(n) * sizeof(uint32);
 	}
-	if (boff[0] != 0 || blk0 + boff[nblk] > len || total > len)
+	if (boff[0] != 0 || blk0 + boff[nblk] > len || total > len || !block_offsets_ok(boff, nblk))
 	{
 		pfree(boff);
 		return NULL;
@@ -180,11 +190,6 @@ parse_blocks(MemoryContext mcxt, const uint8 *p, Size len, uint32 form, Size *us
 		const uint8 *h = p + blk0 + boff[b],
 				   *src;
 
-		if (boff[b + 1] < boff[b] + DICT_BLOCK_HEAD)
-		{
-			ok = false;
-			break;
-		}
 		clen = boff[b + 1] - boff[b] - DICT_BLOCK_HEAD;
 		rawlen = h[2] | (uint32) h[3] << 8;
 		src = h + DICT_BLOCK_HEAD;

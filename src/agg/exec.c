@@ -146,17 +146,10 @@ begin_arm(SiftAggState *st, CustomScanState *node, EState *estate, int eflags)
 	sift_agg_fuse_arm_add(estate, &st->arm);
 }
 
-/* The quals of a parallel scan are constants, parameters or stable expressions of the statement: the participants read the values the leader read when the scan began */
+/* The quals of a parallel scan are constants, parameters or stable expressions of the statement: each participant binds them once they hold their values (bind_params) */
 static void
 begin_par(SiftAggState *st, CustomScanState *node, EState *estate)
 {
-	for (int k = 0; k < st->nsources; k++)
-	{
-		if (st->sources[k].nrt > 0)
-			ExecIndexEvalRuntimeKeys(node->ss.ps.ps_ExprContext, st->sources[k].rtkeys, st->sources[k].nrt);
-		if (st->sources[k].index == NULL)
-			st->sources[k].ops->zone->bind_quals(st->sources[k].heap, st->sources[k].quals, node->ss.ps.ps_ExprContext);
-	}
 	st->par = sift_agg_par_node_begin(st->spec, node->ss.ss_ScanTupleSlot->tts_tupleDescriptor, st->sources, st->nsources, st->star, estate->es_snapshot, estate->es_query_cxt,
 									 node->ss.ps.ps_ExprContext->ecxt_per_tuple_memory);
 }
@@ -513,20 +506,32 @@ bind_group_bound(SiftAggState *st)
 	}
 }
 
+/*
+ * The values of the parameters of the scan, read when they hold the ones of the run: the InitPlans of a Gather run after its nodes began and before its workers start, and a worker
+ * receives them after its nodes began
+ */
+static void
+bind_params(SiftAggState *st)
+{
+	ExprContext *ecx = st->css.ss.ps.ps_ExprContext;
+
+	bind_group_bound(st);
+	for (int k = 0; k < st->nsources; k++)
+	{
+		if (st->sources[k].nrt > 0)
+			ExecIndexEvalRuntimeKeys(ecx, st->sources[k].rtkeys, st->sources[k].nrt);
+		if (st->sources[k].index == NULL && st->sources[k].ops->zone != NULL)
+			st->sources[k].ops->zone->bind_quals(st->sources[k].heap, st->sources[k].quals, ecx);
+	}
+}
+
 static void
 agg_run_scan(SiftAggState *st, EState *estate)
 {
 	MemoryContext old = MemoryContextSwitchTo(estate->es_query_cxt);
 	SiftAggFuseCohort *c;
 
-	bind_group_bound(st);
-	for (int k = 0; k < st->nsources; k++)
-	{
-		if (st->sources[k].nrt > 0)
-			ExecIndexEvalRuntimeKeys(st->css.ss.ps.ps_ExprContext, st->sources[k].rtkeys, st->sources[k].nrt);
-		if (st->sources[k].index == NULL && st->sources[k].ops->zone != NULL)
-			st->sources[k].ops->zone->bind_quals(st->sources[k].heap, st->sources[k].quals, st->css.ss.ps.ps_ExprContext);
-	}
+	bind_params(st);
 	st->ran = true;
 	if (st->path_avgs && !exec_agg_path_avg_safe(&st->sources[0], estate->es_snapshot, st->path_avgs))
 	{
@@ -900,7 +905,7 @@ agg_par_estimate(CustomScanState *node, ParallelContext *pcxt)
 {
 	SiftAggState *st = (SiftAggState *) node;
 
-	bind_group_bound(st);
+	bind_params(st);
 	return sift_agg_par_node_estimate(st->par, pcxt);
 }
 
@@ -919,6 +924,7 @@ agg_par_reinitialize(CustomScanState *node, ParallelContext *pcxt, void *coordin
 {
 	SiftAggState *st = (SiftAggState *) node;
 
+	bind_params(st);
 	sift_agg_par_node_reinitialize(st->par, pcxt, coordinate);
 	if (agg_parallel(st))
 		sift_agg_fuse_detach(&st->arm);
@@ -929,7 +935,7 @@ agg_par_worker(CustomScanState *node, shm_toc *toc, void *coordinate)
 {
 	SiftAggState *st = (SiftAggState *) node;
 
-	bind_group_bound(st);
+	bind_params(st);
 	sift_agg_par_node_worker(st->par, coordinate);
 	if (agg_parallel(st))
 		sift_agg_fuse_detach(&st->arm);

@@ -125,6 +125,8 @@ typedef struct SiftTxnStage
 
 extern void sift_stage_define_gucs(void);
 
+/* A new gen for a spec just built: sift_stage_get takes a stage of the same gen as made for it without comparing the specs */
+extern void sift_part_spec_stamp(SiftPartSpec *spec);
 /* The stage of the relation in this transaction (made when there is none); the spec is copied */
 extern SiftTxnStage *sift_stage_get(Relation rel, const SiftPartSpec *spec);
 
@@ -142,6 +144,9 @@ extern uint64 sift_stage_bulk_budget(void);
  * are written to keep it: the host may not have marked yet what it just staged in st (the row lock of an UPDATE), and st bounds its own records before it adds one.
  */
 extern void sift_stage_host_staged(SiftTxnStage *st, uint64 bytes);
+
+/* The host holds bytes now after a subtransaction rolled back what it staged: no stage is written for it (the stages of the transaction are walked, and the write that failed may be what is rolled back) */
+extern void sift_stage_host_dropped(SiftTxnStage *st, uint64 bytes);
 
 /* Stages a row: routed to its partition by key (the 40 bytes of core/range.h); flushes the stage when it is over work_mem (a bulk stage: see above) */
 extern void sift_stage_add(Relation rel, SiftTxnStage *st, const uint8 *key, uint64 tid, SiftStageBy by, const SiftCell *cells, const SiftCell *const *elem);
@@ -168,6 +173,9 @@ extern void sift_stage_delete_update(SiftTxnStage *st, const uint8 *key, uint64 
 
 /* The delete of the address the transaction still holds in memory (not one it has written): true with who deleted it, when, and the version that replaced it */
 extern bool sift_stage_find_delete(Relation rel, uint64 tid, TransactionId *xmax, CommandId *cmax, bool *has_succ, uint64 *succ);
+
+/* The open subtransaction whose staged delete deletes tid, InvalidSubTransactionId where none is staged */
+extern SubTransactionId sift_stage_delete_sub(const SiftTxnStage *st, uint64 tid);
 
 /* The row the transaction staged at the address and did not write yet: true with its inserter and command */
 extern bool sift_stage_find_insert(Relation rel, uint64 tid, TransactionId *xmin, CommandId *cmin);

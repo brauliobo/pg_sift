@@ -19,7 +19,8 @@ sift_granule_open(Relation rel, const char *rec, uint32 len, const SiftGranuleDe
 	SiftGranuleView v = {.rec = rec,.len = len,.hdr = h};
 	uint32		hdrlen;
 
-	if (len < sizeof(SiftGranuleHeader) || h->magic != SIFT_GRANULE_MAGIC || h->nrows == 0 || h->nrows > SIFT_GRANULE_ROWS || (desc != NULL && h->nrows != desc->nrows))
+	if (len < sizeof(SiftGranuleHeader) || h->magic != SIFT_GRANULE_MAGIC || h->nrows == 0 || h->nrows > SIFT_GRANULE_ROWS || h->nchunks == 0 ||
+		(desc != NULL && h->nrows != desc->nrows))
 		SIFT_CORRUPT(rel, "A granule does not start with its header.");
 	hdrlen = offsetof(SiftGranuleHeader, chunks) + h->nchunks * sizeof(SiftChunkRef);
 	if (hdrlen > len || (desc != NULL && sift_crc32c(rec, hdrlen) != desc->crc32c))
@@ -264,8 +265,7 @@ sift_granule_tags(const SiftGranuleView *v, int col, uint8 *tag)
 		const SiftVariantExcEntry *e = sift_exc_entries(c.exc);
 
 		for (int i = 0; i < c.exc->n_entries; i++)
-			if (e[i].row_idx < c.nrows)
-				tag[e[i].row_idx] = e[i].reserved;
+			tag[e[i].row_idx] = e[i].reserved;
 	}
 	sift_chunk_close(&c);
 	return n;
@@ -375,18 +375,21 @@ exc_payload_stored(const SiftGranuleView *v, int idx, const SiftChunkRef *ref, i
 {
 	uint32		vlen = sift_chunk_validity_len(ref, v->hdr->nrows);
 	const SiftExcHeader *h = (const SiftExcHeader *) (sift_granule_chunk_ptr(v, idx) + vlen);
-	const SiftVariantExcEntry *e = sift_exc_entries(h);
+	const SiftVariantExcEntry *e;
 	uint32		lo = 0,
 				hi;
 
 	if ((uint64) vlen + sizeof(SiftExcHeader) > ref->len || h->n_entries > SIFT_GRANULE_ROWS || (uint64) vlen + SIFT_EXC_BLOCK_LEN(h) > ref->len)
 		SIFT_FAIL_CORRUPT("sift: the exceptions of a chunk do not fit it");
+	e = sift_exc_entries(h);
 	hi = h->n_entries;
 	if ((h->flags & SIFT_EXC_KINDS_PACKED) || !exc_row_maybe(exc_mask_of(h), row))
 		return NULL;
 	SIFT_BISECT(uint32, m, lo, hi, e[m].row_idx < (uint32) row);
 	if (lo >= h->n_entries || e[lo].row_idx != row)
 		return NULL;
+	if (e[lo + 1].payload_off < e[lo].payload_off || e[lo + 1].payload_off > h->payload_bytes)
+		SIFT_FAIL_CORRUPT("sift: the payloads of the exceptions of a chunk do not fit their %u bytes", h->payload_bytes);
 	*len = e[lo + 1].payload_off - e[lo].payload_off;
 	return *len == 0 ? NULL : (const char *) (e + h->n_entries + 1) + e[lo].payload_off;
 }

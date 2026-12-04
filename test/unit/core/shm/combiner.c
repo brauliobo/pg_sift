@@ -187,6 +187,16 @@ t0_exit_main(void *arg)
 	return NULL;
 }
 
+/* Whether nobody holds the queue lock: taken and given back, so that the next reset() initializes a lock nobody holds */
+static bool
+queue_lock_free(void)
+{
+	if (!sift_shm_lock_try(&queue.lock))
+		return false;
+	sift_shm_unlock(&queue.lock);
+	return true;
+}
+
 static void
 reset(int which)
 {
@@ -235,7 +245,7 @@ test_failed_parked_leader(void)
 	SIFT_CHECK(join_f());
 	SIFT_CHECKF(f_threw, "the error of the batch of a parked leader reaches its writer");
 	SIFT_CHECKF(pg_atomic_read_u32(&slots[manual[0]].hdr.state) == SIFT_COMB_RETRY, "the request the failed apply() held is given RETRY");
-	SIFT_CHECKF(slot_free(f_idx) && sift_shm_lock_try(&queue.lock), "the slot of the failed leader is free at the end and the queue lock is not held");
+	SIFT_CHECKF(slot_free(f_idx) && queue_lock_free(), "the slot of the failed leader is free at the end and the queue lock is not held");
 }
 
 /*
@@ -276,7 +286,7 @@ test_detached_parked_leader(void)
 	pg_atomic_write_u32(&slots[f_idx].hdr.state, SIFT_COMB_DONE);
 	sem_post(&sift_shm_sems[F]);
 	SIFT_CHECK(pthread_join(f_thread, NULL) == 0);
-	SIFT_CHECKF(!f_threw && !slot_free(f_idx) && sift_shm_lock_try(&queue.lock), "F has no error, its slot stays its own, and the queue lock is not held");
+	SIFT_CHECKF(!f_threw && !slot_free(f_idx) && queue_lock_free(), "F has no error, its slot stays its own, and the queue lock is not held");
 }
 
 /* Scenario 9: T0 applies its own request; a request lands on the stack meanwhile, whose apply() fails. T0 never applies it: its own batch was applied, and it returns with no error */
@@ -288,7 +298,7 @@ test_leader_keeps_applied_batch(void)
 	SIFT_CHECKF(t0_round == 1, "the leader applies its own batch only: %d applies", t0_round);
 	SIFT_CHECKF(pg_atomic_read_u32(&slots[manual[0]].hdr.state) == SIFT_COMB_WAITING && pg_atomic_read_u32(&queue.wait_head) == (uint32) manual[0],
 				"the request that arrived meanwhile is left on the stack for its writer to lead");
-	SIFT_CHECKF(sift_shm_lock_try(&queue.lock), "the queue lock is not held");
+	SIFT_CHECKF(queue_lock_free(), "the queue lock is not held");
 }
 
 static void
@@ -396,7 +406,19 @@ apply_stress(void *ctx, SiftCombHdr *const *batch, uint32 n)
 		pg_spin_delay();
 }
 
+static bool queue_free_in_apply;
+
+static void
+apply_probe_queue(void *ctx, SiftCombHdr *const *batch, uint32 n)
+{
+	queue_free_in_apply = sift_shm_lock_try(&queue.lock);
+	if (queue_free_in_apply)
+		sift_shm_unlock(&queue.lock);
+}
+
 static const SiftCombOps ops_stress = {.same_group = same_grp,.apply = apply_stress,.max_batch = 3};
+static const SiftCombOps ops_stress_unlocked = {.same_group = same_grp,.apply = apply_stress,.max_batch = 3,.apply_unlocked = true};
+static const SiftCombOps *stress_ops;
 
 static void *
 stress_main(void *arg)
@@ -408,16 +430,18 @@ stress_main(void *arg)
 	{
 		TestSlot	req = {.who = (uint32) who,.grp = (uint32) (who % 2)};
 
-		sift_comb_submit(&arena, &queue, &ops_stress, NULL, &req.hdr, sizeof(req));
+		sift_comb_submit(&arena, &queue, stress_ops, NULL, &req.hdr, sizeof(req));
 	}
 	return NULL;
 }
 
-/* Scenario 4: writers of two groups on one queue: each request is applied once, and none waits for ever */
+/* Scenario 4: writers of two groups on one queue: each request is applied once, and none waits for ever; with apply_unlocked as well, where batches overlap */
 static void
-test_two_groups_stress(void)
+two_groups_stress(const SiftCombOps *ops)
 {
 	pthread_t	th[STRESS_THREADS];
+
+	stress_ops = ops;
 
 	reset(4);
 	pg_atomic_init_u32(&stress_batches, 0);
@@ -429,10 +453,35 @@ test_two_groups_stress(void)
 		SIFT_CHECK(pthread_join(th[i], NULL) == 0);
 	for (int i = 1; i <= STRESS_THREADS; i++)
 		SIFT_CHECKF(pg_atomic_read_u32(&stress_applied[i]) == STRESS_ITERS, "writer %d had %u of %d requests applied", i, pg_atomic_read_u32(&stress_applied[i]), STRESS_ITERS);
-	SIFT_CHECKF(pg_atomic_read_u32(&queue.wait_head) == SIFT_COMB_NONE && sift_shm_lock_try(&queue.lock), "the queue is empty and free at the end");
+	SIFT_CHECKF(pg_atomic_read_u32(&queue.wait_head) == SIFT_COMB_NONE && queue_lock_free(), "the queue is empty and free at the end");
 	for (int i = 0; i < SIFT_COMB_MAX_SLOTS; i++)
 		SIFT_CHECKF(slot_free(i), "slot %d of the pool is free at the end", i);
-	printf("two groups: %u batches for %d requests\n", pg_atomic_read_u32(&stress_batches), STRESS_THREADS * STRESS_ITERS);
+	printf("two groups%s: %u batches for %d requests\n", ops->apply_unlocked ? " (unlocked)" : "", pg_atomic_read_u32(&stress_batches), STRESS_THREADS * STRESS_ITERS);
+}
+
+static void
+test_two_groups_stress(void)
+{
+	two_groups_stress(&ops_stress);
+	two_groups_stress(&ops_stress_unlocked);
+}
+
+/* A leader applies its batch under the queue lock, or with apply_unlocked after it let the lock go */
+static void
+test_apply_unlocked_frees_queue(void)
+{
+	const SiftCombOps locked = {.same_group = same_grp,.apply = apply_probe_queue,.max_batch = 3},
+				unlocked = {.same_group = same_grp,.apply = apply_probe_queue,.max_batch = 3,.apply_unlocked = true};
+	TestSlot	req = {.who = 1};
+
+	reset(5);
+	sift_shm_procno = 1;
+	sift_comb_submit(&arena, &queue, &locked, NULL, &req.hdr, sizeof(req));
+	SIFT_CHECKF(!queue_free_in_apply, "a leader applies its batch under the queue lock");
+	sift_comb_submit(&arena, &queue, &unlocked, NULL, &req.hdr, sizeof(req));
+	SIFT_CHECKF(queue_free_in_apply, "with apply_unlocked the queue is free while the batch is applied");
+	SIFT_CHECKF(sift_shm_lock_try(&queue.lock), "the queue is free at the end");
+	sift_shm_unlock(&queue.lock);
 }
 
 /* Each shard of the free mask of the pool is a cache line of its own */
@@ -554,6 +603,7 @@ main(void)
 	test_leader_exits();
 	test_leftover_groups();
 	test_two_groups_stress();
+	test_apply_unlocked_frees_queue();
 	test_pool_lines();
 	test_manifest_queue_routing();
 	test_parked_leader_exits();

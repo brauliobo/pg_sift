@@ -62,13 +62,17 @@ GRANT SELECT ON rs_f, rs_dp TO rs_role;
 ANALYZE rs_f, rs_d, rs_dci, rs_dp;
 SELECT name, keyed(q), same(q) FROM (VALUES
 	('key push', $$SELECT a.k, a.c FROM (SELECT k, count(*) c FROM rs_f GROUP BY k) a JOIN rs_d d ON d.id = a.k WHERE d.name = 'x'$$),
-	('key push ci column', $$SELECT a.k, a.c FROM (SELECT k, count(*) c FROM rs_f GROUP BY k) a JOIN rs_dci d ON d.id = a.k WHERE d.name = 'x'$$)
+	('key push ci column', $$SELECT a.k, a.c FROM (SELECT k, count(*) c FROM rs_f GROUP BY k) a JOIN rs_dci d ON d.id = a.k WHERE d.name = 'x'$$),
+	('key push ci group', $$SELECT a.k, a.c FROM (SELECT k COLLATE rs_ci AS k, count(*) c FROM rs_f GROUP BY 1) a JOIN rs_dci d ON d.id = a.k WHERE d.name = 'x'$$),
+	('key push ci group as C', $$SELECT a.k, a.c FROM (SELECT k COLLATE rs_ci AS k, count(*) c FROM rs_f GROUP BY 1) a JOIN rs_d d ON d.id = a.k COLLATE "C" WHERE d.name = 'x'$$)
 ) v(name, q) ORDER BY 1;
-        name        | keyed | same 
---------------------+-------+------
- key push           | t     | same
- key push ci column | f     | same
-(2 rows)
+          name          | keyed | same 
+------------------------+-------+------
+ key push               | t     | same
+ key push ci column     | f     | same
+ key push ci group      | f     | same
+ key push ci group as C | f     | same
+(4 rows)
 
 SET ROLE rs_role;
 SELECT name, keyed(q), same(q) FROM (VALUES
@@ -96,6 +100,23 @@ SELECT name, runs_in_scan(q) AS scan, same(q) FROM (VALUES
  window ci by expr | t    | same
  window ci over C  | t    | same
 (3 rows)
+
+-- the ORDER BY an expression of the key is a Sort above the window, never one the scan's groups stand for below it
+CREATE FUNCTION sorted_above_window(q text) RETURNS bool LANGUAGE plpgsql AS $$
+DECLARE l text; sorted bool := false;
+BEGIN
+	PERFORM set_config(s, 'off', true) FROM unnest(ARRAY['enable_seqscan', 'enable_indexscan', 'enable_bitmapscan', 'enable_indexonlyscan']) s;
+	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
+		IF l ~ 'WindowAgg' THEN RETURN sorted; END IF;
+		sorted := sorted OR l ~ 'Sort Key: .*COALESCE';
+	END LOOP;
+	RETURN false;
+END $$;
+SELECT sorted_above_window($$SELECT * FROM (SELECT k, sum(v), count(*) OVER (PARTITION BY k COLLATE rs_ci) FROM rs_w GROUP BY k) w ORDER BY coalesce(k, 'a') COLLATE rs_ci$$) AS window_ci_by_expr;
+ window_ci_by_expr 
+-------------------
+ t
+(1 row)
 
 -- GROUP BY the partition key in a collation whose equal values span partitions: each group is made over every partition
 CREATE TABLE rs_p (k text COLLATE rs_ci, v int) PARTITION BY LIST (k COLLATE "C");
@@ -193,5 +214,5 @@ ERROR:  numeric field overflow
 DETAIL:  A field with precision 10, scale 2 cannot hold an infinite value.
 DROP TABLE rs_n, rs_fv, rs_f, rs_d, rs_dci, rs_dp, rs_w, rs_p, rs_g, rs_pp, rs_o, rs_h, rs_hk, rs_j;
 DROP COLLATION rs_ci;
-DROP FUNCTION same(text), runq(text, bool), pushed(text), outcome(text, bool), runs_in_scan(text), keyed(text);
+DROP FUNCTION same(text), runq(text, bool), pushed(text), outcome(text, bool), runs_in_scan(text), keyed(text), sorted_above_window(text);
 DROP ROLE rs_role;

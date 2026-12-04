@@ -192,7 +192,6 @@ static void
 cursor_ints(SiftGranVecCursor *cur, int k0, int k1, int64 *out)
 {
 	const SiftChunk *c = &cur->chunk;
-	uint32		idx[SIFT_VEC_LEN];
 
 	if (!cur->prepared)
 	{
@@ -204,18 +203,13 @@ cursor_ints(SiftGranVecCursor *cur, int k0, int k1, int64 *out)
 	else if (k1 - k0 == c->nnonnull)
 		sift_cc_decode(cur->cc, out);
 	else
-	{
-		for (int i = 0; i < k1 - k0; i++)
-			idx[i] = k0 + i;
-		sift_cc_decode_sel(cur->cc, idx, k1 - k0, out);
-	}
+		sift_cc_decode_range(cur->cc, k0, k1 - k0, out);
 }
 
 static void
 cursor_dict_codes(SiftGranVecCursor *cur, int k0, int k1, int64 *out)
 {
 	const SiftChunk *c = &cur->chunk;
-	uint32		idx[SIFT_VEC_LEN];
 
 	if (!cur->prepared)
 	{
@@ -228,10 +222,7 @@ cursor_dict_codes(SiftGranVecCursor *cur, int k0, int k1, int64 *out)
 		cur->cc = sift_cc_blob_open(codes, codes_len, c->nnonnull, NULL);
 		cur->prepared = true;
 	}
-	for (int i = 0; i < k1 - k0; i++)
-		idx[i] = k0 + i;
-	if (k1 > k0)
-		sift_cc_decode_sel(cur->cc, idx, k1 - k0, out);
+	sift_cc_decode_range(cur->cc, k0, k1 - k0, out);
 }
 
 /* Doubles [k0, k1): an ALP chunk is decoded whole once, the others by the range */
@@ -487,11 +478,13 @@ sift_granule_array_layout(const SiftGranuleView *v, int col, SiftArrayLayout *ou
 		sift_chunk_close(&c);
 		return false;
 	}
+	if ((c.ref->flags & SIFT_CHUNK_ELEMS) || c.nrows != n)
+		SIFT_FAIL_CORRUPT("sift: the lengths of the arrays of column %d count %d rows of a granule of %d", col, c.nrows, n);
 	vals = palloc(Max(c.nnonnull, 1) * sizeof(int64));
 	lengths = palloc(n * sizeof(uint32));
 	offsets = palloc((n + 1) * sizeof(uint32));
-	blocks = memcpy(palloc(nb * sizeof(uint32)), c.body + 8, nb * sizeof(uint32));
 	sift_chunk_ints(&c, 0, c.nnonnull, vals);
+	blocks = memcpy(palloc(nb * sizeof(uint32)), c.body + 8, nb * sizeof(uint32));
 	offsets[0] = 0;
 	for (int i = 0; i < n; i++)
 	{

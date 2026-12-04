@@ -588,7 +588,7 @@ refs_extents(Relation rel, const SiftManifestScopeRef *refs, int nrefs, int *nre
 
 /* Publish the new summaries in scope order and release the blocks of the summaries (active or prebuilt) they replace in the same commit; returns true if any old extents were released */
 bool
-sift_f2s_commit_scopes(Relation rel, const SiftManifestRead *mr, SiftManifestScopeRef *refs, int nrefs)
+sift_f2s_commit_scopes(Relation rel, SiftManifestScopeRef *refs, int nrefs)
 {
 	int			nrel;
 	SiftExtent *release;
@@ -597,8 +597,7 @@ sift_f2s_commit_scopes(Relation rel, const SiftManifestRead *mr, SiftManifestSco
 		return false;
 	release = replaced_extents(rel, refs, nrefs, &nrel);
 	SIFT_F2_GATE(SIFT_F2_GATE_SCOPE);
-	sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = mr->entries[0].part_id,.key_lo = mr->entries[0].key_lo,.update_scopes = refs,.nupdate_scopes = nrefs,
-	.release = release,.nrelease = nrel});
+	(void) sift_manifest_commit_directory(rel, &(SiftManifestEdit) {.update_scopes = refs,.nupdate_scopes = nrefs,.release = release,.nrelease = nrel});
 	sift_f2s_unnamed_named(rel);
 	return nrel > 0;
 }
@@ -631,10 +630,22 @@ scopes_match_expect(Relation rel, const SiftManifestScopeRef *expect, int nrefs)
 	return ok;
 }
 
+/* The blocks of summaries that no commit named go back to the free space map */
+static void
+release_made(Relation rel, const SiftManifestScopeRef *refs, int nrefs)
+{
+	int			nmade = 0;
+	SiftExtent *made = refs_extents(rel, refs, nrefs, &nmade);
+
+	if (nmade > 0)
+		sift_fsm_release(rel, made, nmade, InvalidFullTransactionId);
+	if (made != NULL)
+		pfree(made);
+}
+
 /* Compare-and-swap variant for concurrent scope refreshes: rejects stale summaries if another refresh committed first */
 bool
-sift_f2s_commit_scopes_cas(Relation rel, const SiftManifestRead *mr, SiftManifestScopeRef *refs,
-						   const SiftManifestScopeRef *expect, int nrefs)
+sift_f2s_commit_scopes_cas(Relation rel, SiftManifestScopeRef *refs, const SiftManifestScopeRef *expect, int nrefs)
 {
 	int			nrel = 0;
 	SiftExtent *volatile release = NULL;
@@ -655,25 +666,24 @@ sift_f2s_commit_scopes_cas(Relation rel, const SiftManifestRead *mr, SiftManifes
 		sift_horizon_vacuum_read_end(rel);
 	}
 	PG_END_TRY();
-	if (matched)
+	PG_TRY();
 	{
-		applied = true;
-		SIFT_F2_GATE(SIFT_F2_GATE_SCOPE);
-		sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = mr->entries[0].part_id,.key_lo = mr->entries[0].key_lo,
-			.update_scopes = refs,.nupdate_scopes = nrefs,
-			.expect_scopes = expect,.scope_applied = &applied,
-			.release = release,.nrelease = nrel});
+		if (matched)
+		{
+			applied = true;
+			SIFT_F2_GATE(SIFT_F2_GATE_SCOPE);
+			(void) sift_manifest_commit_directory(rel, &(SiftManifestEdit) {.update_scopes = refs,.nupdate_scopes = nrefs,.expect_scopes = expect,.scope_applied = &applied,
+				.release = release,.nrelease = nrel});
+		}
+		if (!applied)
+			release_made(rel, refs, nrefs);
 	}
-	if (!applied)
+	PG_CATCH();
 	{
-		int			nmade = 0;
-		SiftExtent *made = refs_extents(rel, refs, nrefs, &nmade);
-
-		if (nmade > 0)
-			sift_fsm_release(rel, made, nmade, InvalidFullTransactionId);
-		if (made != NULL)
-			pfree(made);
+		sift_fsm_note_orphans(&rel->rd_locator);
+		PG_RE_THROW();
 	}
+	PG_END_TRY();
 	if (release != NULL)
 		pfree(release);
 	sift_f2s_unnamed_named(rel);
@@ -692,18 +702,27 @@ build_all(Relation heap, Relation rel, ScopeBuilder one, uint8 flags, const Sift
 	int			nrefs = 0;
 	bool		replaced;
 
-	for (int s = 0; s < nscope; s++)
+	PG_TRY();
 	{
-		SiftF2ScopeCfg sc;
+		for (int s = 0; s < nscope; s++)
+		{
+			SiftF2ScopeCfg sc;
 
-		if (!sift_f2s_supported(rel, store, s))
-			continue;
-		sift_f2s_cfg(rel, store, s, &sc);
-		sc.run = run;
-		refs[nrefs] = sift_f2s_build_scratch(one, heap, rel, store, &sc, &mr, snap);
-		refs[nrefs++].flags = flags;
+			if (!sift_f2s_supported(rel, store, s))
+				continue;
+			sift_f2s_cfg(rel, store, s, &sc);
+			sc.run = run;
+			refs[nrefs] = sift_f2s_build_scratch(one, heap, rel, store, &sc, &mr, snap);
+			refs[nrefs++].flags = flags;
+		}
+		replaced = sift_f2s_commit_scopes(rel, refs, nrefs);
 	}
-	replaced = sift_f2s_commit_scopes(rel, &mr, refs, nrefs);
+	PG_CATCH();
+	{
+		sift_fsm_note_orphans(&rel->rd_locator);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	UnregisterSnapshot(snap);
 	return replaced;
 }
@@ -815,11 +834,7 @@ sift_f2_scope_move(Relation rel, int ord)
 	}
 	PG_END_TRY();
 	if (moved)
-	{
-		SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
-
-		(void) sift_f2s_commit_scopes_cas(rel, &mr, &ref, &expect, 1);
-	}
+		(void) sift_f2s_commit_scopes_cas(rel, &ref, &expect, 1);
 }
 
 bool
@@ -828,8 +843,6 @@ sift_f2_scope_move_tail(Relation rel, int ord, uint64 gen, BlockNumber header, B
 	SiftManifestScopeRef cur = {0};
 	SiftPartMove mv = {0};
 	SiftManifestScopeRef upd;
-	SiftPartitionEntry ent;
-	uint8		first_key[SIFT_BOUND_BYTES] = {0};
 	volatile bool moved = false;
 	bool		applied = false;
 
@@ -862,13 +875,8 @@ sift_f2_scope_move_tail(Relation rel, int ord, uint64 gen, BlockNumber header, B
 	}
 	upd = cur;
 	upd.header_blk = mv.header_blk;
-	sift_manifest_find_key(rel, first_key, &ent);
-	sift_manifest_commit(rel, &(SiftManifestEdit) {
-		.part_id = ent.part_id,.key_lo = ent.key_lo,
-		.update_scopes = &upd,.nupdate_scopes = 1,
-		.expect_scopes = &cur,.scope_applied = &applied,
-		.release = mv.freed,.nrelease = mv.nfreed
-	});
+	(void) sift_manifest_commit_directory(rel, &(SiftManifestEdit) {.update_scopes = &upd,.nupdate_scopes = 1,.expect_scopes = &cur,.scope_applied = &applied,
+		.release = mv.freed,.nrelease = mv.nfreed});
 	if (!applied)
 		sift_fsm_release(rel, mv.made, mv.nmade, InvalidFullTransactionId);
 	sift_f2s_unnamed_named(rel);

@@ -18,6 +18,7 @@
 #include "utils/date.h"
 #include "utils/memutils.h"
 #include "utils/ruleutils.h"
+#include "utils/snapmgr.h"
 #include "utils/uuid.h"
 #include "port/pg_bitutils.h"
 
@@ -254,12 +255,16 @@ fill_chunk(HybridState *st)
 		qsort(st->rows, st->nrows, sizeof(HybridRow), row_cmp);
 }
 
-/* The types the store of a sift_table hands back, and those a sift_col does */
+/* The types the store of a sift_table hands back, and those a sift_col does from a leaf that keeps the value (an array image the index left out is NULL in the leaf) */
 static bool
-usable_output(const HybridState *st, Oid typid)
+usable_output(const HybridState *st, const HybridCol *c)
 {
+	const Oid	typid = c->typid;
+
 	if (st->is_table)
 		return typid == BOOLOID || typid == INT2OID || typid == INT4OID || typid == INT8OID || typid == DATEOID || typid == TIMESTAMPOID || typid == TIMESTAMPTZOID;
+	if (sift_col_rel(st->store_index)->schema->cols[c->leaf].flags & (SIFT_COLD_NOIMAGE | SIFT_COLD_LOSSY))
+		return false;
 	return sift_hybrid_type_usable(typid) || typid == TEXTARRAYOID || typid == INT4ARRAYOID || typid == INT8ARRAYOID;
 }
 
@@ -304,7 +309,7 @@ setup_columns(HybridState *st, CustomScan *cs)
 						continue;
 					}
 				}
-				if (c->leaf >= 0 && usable_output(st, c->typid))
+				if (c->leaf >= 0 && usable_output(st, c))
 					st->leaves[st->nleaves++] = c->leaf;
 				else
 					st->covered = false;
@@ -345,7 +350,7 @@ static void store_row(HybridState *st, TupleTableSlot *slot, const HybridRow *ro
 static bool
 or_columnar_row(HybridState *st, const SiftHybridBatch *b, int r, TupleTableSlot *slot, ItemPointer tid)
 {
-	if (!b->cols || !st->covered || !st->exact_quals || (b->maybe && (b->maybe[r / 64] >> (r % 64) & 1)))
+	if (b->maybe && (b->maybe[r / 64] >> (r % 64) & 1))
 		return false;
 	st->out_tid = *tid;
 	for (int c = 0; c < st->ncols; c++)
@@ -364,23 +369,51 @@ or_columnar_row(HybridState *st, const SiftHybridBatch *b, int r, TupleTableSlot
 	return true;
 }
 
+static bool
+row_live(const SiftHybridBatch *b, int r)
+{
+	return b->live == NULL || (b->live[r / 64] >> (r % 64) & 1);
+}
+
+/* The live rows whose page the map has all-visible; the store is asked once, after the map was read for every row, whether what it said holds for the batch */
+static uint64 *
+vm_rows(HybridState *st, const SiftHybridBatch *b)
+{
+	const int	words = Max((b->n + 63) / 64, 1);
+	uint64	   *vis = palloc0(words * sizeof(uint64));
+
+	if (!IsMVCCSnapshot(st->css.ss.ps.state->es_snapshot))
+		return vis;
+	for (int r = 0; r < b->n; r++)
+	{
+		ItemPointerData tid = sift_hybrid_tid_of(b->tid[r]);
+
+		if (row_live(b, r) && VM_ALL_VISIBLE(st->heap, ItemPointerGetBlockNumber(&tid), &st->vmbuf))
+			vis[r / 64] |= UINT64_C(1) << (r % 64);
+	}
+	if (b->vm_trusted != NULL && !b->vm_trusted(b->vm_arg))
+		memset(vis, 0, words * sizeof(uint64));
+	return vis;
+}
+
 static void
 or_sink(void *arg, const SiftHybridBatch *b)
 {
 	HybridState *st = arg;
 	TupleTableSlot *slot = st->css.ss.ss_ScanTupleSlot;
 	MemoryContext old = MemoryContextSwitchTo(st->chunk_cxt);
+	const bool	columnar = b->cols != NULL && st->covered && st->exact_quals;
+	const uint64 *vis = columnar && !b->exact_vis ? vm_rows(st, b) : NULL;
 
 	for (int r = 0; r < b->n; r++)
 	{
 		ItemPointerData tid;
 
-		if (b->live && !(b->live[r / 64] >> (r % 64) & 1))
+		if (!row_live(b, r))
 			continue;
 		tid = sift_hybrid_tid_of(b->tid[r]);
 		ExecClearTuple(slot);
-		if ((!b->exact_vis && !VM_ALL_VISIBLE(st->heap, ItemPointerGetBlockNumber(&tid), &st->vmbuf)) ||
-			!or_columnar_row(st, b, r, slot, &tid))
+		if (!columnar || (vis != NULL && !(vis[r / 64] >> (r % 64) & 1)) || !or_columnar_row(st, b, r, slot, &tid))
 		{
 			if (!sift_hybrid_heap_check(st, b->tid[r], true))
 				continue;
@@ -439,7 +472,7 @@ start_directed(HybridState *st)
 		st->point = false;
 		st->fetch_heap = !st->covered || !st->exact_quals;
 		st->store.exact_quals = st->exact_quals;
-		st->run = sift_hybrid_begin(st->cxt, SIFT_HYB_BM25_TO_COL, &st->store, (Size) work_mem * 1024 / 2, sift_hybrid_visible_only, st);
+		st->run = sift_hybrid_begin(st->cxt, SIFT_HYB_BM25_TO_COL, &st->store, (Size) work_mem * 1024 / 2, sift_hybrid_heap_check, st);
 		sift_hybrid_open_visibility(st);
 		sift_hybrid_set_batch_check(st->run, sift_hybrid_visible_batch);
 		st->matches.it = sift_iter_begin(st->plan);
@@ -461,7 +494,7 @@ start_directed(HybridState *st)
 	st->store.exact_quals = st->exact_quals;
 	if (!a && !st->point && !st->ranked && !st->scored)
 		sift_hybrid_unscored_plan(st);
-	st->run = sift_hybrid_begin(st->cxt, st->dir, &st->store, (Size) work_mem * 1024 / 2, a ? sift_hybrid_heap_check : sift_hybrid_visible_only, st);
+	st->run = sift_hybrid_begin(st->cxt, st->dir, &st->store, (Size) work_mem * 1024 / 2, sift_hybrid_heap_check, st);
 	if (a)
 	{
 		st->bridge = sift_hybrid_a_bridge(st->run, false, false);

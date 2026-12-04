@@ -13,11 +13,12 @@
 #include "catalog/pg_type_d.h"
 
 #include "col/am.h"
+#include "col/f2/view.h"
 #include "col/f2/scan/int.h"
 #include "col/f2/scan/stream.h"
 #include "core/quarantine/quarantine.h"
 
-/* The value of row r of a leaf the index returns (sift_col_amcanreturn); false when it is NULL. The NaN of a numeric is stored as a NULL with a tag, the only value such a leaf cannot hold */
+/* The value of row r of a leaf the index returns (sift_col_amcanreturn); false when it is NULL. A numeric its leaf does not hold (NaN, or a number of its payload) is a NULL with a tag */
 bool
 sift_f2_view_datum(const SiftColDef *d, const ColView *cv, int r, Datum *value, const FormData_pg_attribute *att)
 {
@@ -26,7 +27,7 @@ sift_f2_view_datum(const SiftColDef *d, const ColView *cv, int r, Datum *value, 
 		if (cv->tag == NULL || cv->tag[r] == 0)
 			return false;
 		SIFT_INVARIANT(d->type == SIFT_COLT_NUMERIC, "sift_col: a value of leaf %d overflowed the index and cannot be returned from it", d->id);
-		*value = sift_col_nan_numeric();
+		*value = sift_f2_view_numeric_exception(cv, r);
 		return true;
 	}
 	switch (d->type)

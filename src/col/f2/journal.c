@@ -97,15 +97,13 @@ read_slot(Relation index, const SiftKeyJrnlHeader *h, int slot)
 {
 	Buffer		buf = lock_page(index, h->slot_blk[slot], BUFFER_LOCK_SHARE);
 	const SiftKeyJrnlPage *jp = JP(BufferGetPage(buf));
+	Size		len = offsetof(SiftKeyJrnlPage, rec) + Min(jp->nrec, SIFT_KJ_CAP) * sizeof(SiftKeyJrnlRec);
 	SiftKeyJrnlPage *copy = NULL;
 
 	if (jp->nrec > SIFT_KJ_CAP)
 		SIFT_CORRUPT(index, "Block %u: the key journal page holds %u records.", h->slot_blk[slot], jp->nrec);
 	if (jp->lineage == h->lineage)
-	{
-		copy = palloc(offsetof(SiftKeyJrnlPage, rec) + jp->nrec * sizeof(SiftKeyJrnlRec));
-		memcpy(copy, jp, offsetof(SiftKeyJrnlPage, rec) + jp->nrec * sizeof(SiftKeyJrnlRec));
-	}
+		copy = memcpy(palloc(len), jp, len);
 	UnlockReleaseBuffer(buf);
 	return copy;
 }
@@ -118,7 +116,7 @@ age_horizon(void)
 	return TransactionIdIsNormal(h) ? h : MaxTransactionId;
 }
 
-static TransactionId
+static inline TransactionId
 later(TransactionId a, TransactionId b)
 {
 	return !TransactionIdIsNormal(a) || (TransactionIdIsNormal(b) && TransactionIdFollows(b, a)) ? b : a;
@@ -233,9 +231,7 @@ held_cmp(const void *a, const void *b)
 	const Held *x = a,
 			   *y = b;
 
-	if (x->index != y->index)
-		return x->index < y->index ? -1 : 1;
-	return (x->slot > y->slot) - (x->slot < y->slot);
+	return x->index != y->index ? SIFT_CMP3(x->index, y->index) : SIFT_CMP3(x->slot, y->slot);
 }
 
 typedef struct XidMemo
@@ -642,17 +638,22 @@ sift_f2_journal_make(Relation heap, Relation index)
 	return h.lineage;
 }
 
-uint64
-sift_f2_journal_enable(Relation heap, Relation index)
+bool
+sift_f2_journal_ready(Relation heap, Relation index)
 {
 	SiftKeyJrnlHeader h;
 
+	return sift_col_track_on(index) && read_header(index, &h) && triggers_match(heap, index, &h);
+}
+
+void
+sift_f2_journal_enable(Relation heap, Relation index)
+{
 	check_key(heap, index);
-	if (read_header(index, &h) && triggers_match(heap, index, &h))
-		return h.lineage;
-	sift_col_drain_writers(RelationGetRelid(heap), ShareLock);
-	LockRelationOid(RelationGetRelid(heap), ShareLock);
-	return sift_f2_journal_make(heap, index);
+	if (sift_f2_journal_ready(heap, index))
+		return;
+	Assert(CheckRelationLockedByMe(heap, ShareLock, true));
+	(void) sift_f2_journal_make(heap, index);
 }
 
 /* ---- reading: the verdicts of col/f1/conn/conn.h ---- */

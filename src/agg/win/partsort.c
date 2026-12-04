@@ -5,6 +5,7 @@
 #include "core/host.h"
 
 #include <math.h>
+#include <stdalign.h>
 
 #include "agg/batch.h"
 #include "agg/win/partsort.h"
@@ -187,7 +188,7 @@ resize(PartSort *ps, uint32 cap)
 	{
 		PsCol	   *pc = &ps->col[c];
 
-		pc->data = ps->cap == 0 ? MemoryContextAlloc(ps->cx, (Size) pc->esz * cap) : repalloc(pc->data, (Size) pc->esz * cap);
+		pc->data = ps->cap == 0 ? MemoryContextAllocAligned(ps->cx, (Size) pc->esz * cap, alignof(SiftStrView), 0) : repalloc(pc->data, (Size) pc->esz * cap);
 		pc->valid = ps->cap == 0 ? MemoryContextAlloc(ps->cx, cap) : repalloc(pc->valid, cap);
 	}
 	ps->tag = ps->cap == 0 ? MemoryContextAlloc(ps->cx, sizeof(uint64) * cap) : repalloc(ps->tag, sizeof(uint64) * cap);

@@ -101,22 +101,27 @@ cc_delta_byte_get(const CcNode *nd, uint32 i)
 	return run[i % CC_DBYTE_BLOCK];
 }
 
+/* Rows [s, s + len): the bytes of the rows from each plane */
 void
-cc_bss_decode(const CcNode *nd, int64 *dst)
+cc_bss_range(const CcNode *nd, uint32 s, uint32 len, int64 *dst)
 {
-	uint32		n = nd->n;
-
-	for (uint32 i = 0; i < n; i++)
+	for (uint32 i = 0; i < len; i++)
 		dst[i] = 0;
 	for (uint32 b = 0; b < nd->B; b++)
 	{
-		const uint8 *plane = nd->words + (size_t) b * n;
+		const uint8 *plane = nd->words + (size_t) b * nd->n + s;
 
-		for (uint32 i = 0; i < n; i++)
+		for (uint32 i = 0; i < len; i++)
 			dst[i] |= (int64) ((uint64) plane[i] << (8 * b));
 	}
-	for (uint32 i = 0; i < n; i++)
+	for (uint32 i = 0; i < len; i++)
 		dst[i] = (int64) ((uint64) nd->base + (uint64) dst[i]);
+}
+
+void
+cc_bss_decode(const CcNode *nd, int64 *dst)
+{
+	cc_bss_range(nd, 0, nd->n, dst);
 }
 
 int64

@@ -21,6 +21,7 @@ typedef struct SiftCheck
 	TupleDesc	desc;
 	int			max_problems;
 	int			nproblems;
+	MemoryContext cx;			/* outlives the scratch of the check: an error it raises again is copied there */
 } SiftCheck;
 
 typedef void (*SiftCheckStep) (void *arg);

@@ -8,6 +8,7 @@
 #include "col/f2/preagg/v2.h"
 #include "core/limits.h"
 #include "core/page_io.h"
+#include "core/span.h"
 
 #define PREAGG_SPAN_BYTES (2 * BLCKSZ)
 #define CORRUPT(rel, part, what) SIFT_SEG_CORRUPT(rel, (part)->hdr.part_gen, "The pre-aggregate section of a part is damaged: %s.", what)
@@ -60,6 +61,13 @@ sift_preagg_part_open(Relation rel, const SiftPart *part)
 	return pp;
 }
 
+/* [base + off, + len) lies within a section of slen bytes, by comparisons that cannot wrap */
+static bool
+sec_within(uint64 base, uint64 off, uint64 len, uint64 slen)
+{
+	return base <= slen && sift_range_within(off, len, slen - base);
+}
+
 void
 sift_preagg_gran_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGran *out)
 {
@@ -79,11 +87,13 @@ sift_preagg_gran_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g
 		r->dir = MemoryContextAlloc(GetMemoryChunkContext(pp->read), bytes);
 		sift_part_read_section_bytes(rel, pp->part, sec, cd->gran_dir_off, bytes, r->dir);
 	}
+	if (r->dir[g] > r->dir[g + 1] || !sec_within(cd->cells_off, 0, (uint64) r->dir[g + 1] * size, pp->sec_len))
+		CORRUPT(rel, pp->part, "the cells of a granule");
 	from = cd->cells_off + (uint64) r->dir[g] * size;
 	to = cd->cells_off + (uint64) r->dir[g + 1] * size;
-	if (from > to || to > pp->sec_len)
-		CORRUPT(rel, pp->part, "the cells of a granule");
 	len = to - from;
+	if (!AllocSizeIsValid(len))
+		CORRUPT(rel, pp->part, "the cells of a granule");
 	out->ncells = r->dir[g + 1] - r->dir[g];
 	out->cells = palloc(Max(len, 1));
 	if (len == 0)
@@ -121,7 +131,7 @@ sift_preagg_dist_read(Relation rel, const SiftPreaggPart *pp, const SiftPreaggDi
 
 	if (ref->len == 0)
 		return NULL;
-	if (pp->hdr.dist_off == 0 || pp->hdr.dist_off + ref->off + ref->len > pp->sec_len)
+	if (pp->hdr.dist_off == 0 || !sec_within(pp->hdr.dist_off, ref->off, ref->len, pp->sec_len) || !AllocSizeIsValid(ref->len))
 		CORRUPT(rel, pp->part, "a set of distinct values");
 	out = palloc(ref->len);
 	sift_part_read_section_bytes(rel, pp->part, sift_part_section(pp->part, SEC_PREAGG), pp->hdr.dist_off + ref->off, ref->len, out);
@@ -206,6 +216,8 @@ copy_cells(Relation rel, const SiftPart *part, const char *sec, uint64 slen, con
 	const uint32 nd = sift_pag_cell_ndist(cd);
 	const uint64 before = cells->len + dist->len;
 
+	if (pf[g] > pf[g + 1] || !sec_within(cd->cells_off, 0, (uint64) pf[g + 1] * size, slen))
+		CORRUPT(rel, part, "the cells of a granule");
 	for (uint32 i = pf[g]; i < pf[g + 1]; i++)
 	{
 		SiftPreaggDistRef *ref;
@@ -216,10 +228,11 @@ copy_cells(Relation rel, const SiftPart *part, const char *sec, uint64 slen, con
 		{
 			const uint32 off = ref[d].off;
 
-			if (ref[d].len > 0 && (hdr->dist_off == 0 || hdr->dist_off + off + ref[d].len > slen))
+			if (ref[d].len > 0 && (hdr->dist_off == 0 || !sec_within(hdr->dist_off, off, ref[d].len, slen)))
 				CORRUPT(rel, part, "a set of distinct values");
 			ref[d].off = (uint32) dist->len;
-			sift_part_buf_append(dist, sec + hdr->dist_off + off, ref[d].len);
+			if (ref[d].len > 0)
+				sift_part_buf_append(dist, sec + hdr->dist_off + off, ref[d].len);
 		}
 	}
 	return cells->len + dist->len - before;

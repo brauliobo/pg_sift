@@ -24,13 +24,13 @@ VACUUM (FREEZE, ANALYZE) ev;
 
 -- the plan of a statement, EXPLAIN without the numbers
 CREATE FUNCTION plan_kind(q text) RETURNS text LANGUAGE plpgsql AS $$
-DECLARE l text; r text := 'normal';
+DECLARE l text; r text := 'normal'; w text := '';
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
 		IF l ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)' THEN r := 'SiftAgg'; END IF;
-		IF l LIKE '%Workers Planned: 2%' THEN r := r || ' with workers'; END IF;
+		IF l LIKE '%Workers Planned: 2%' THEN w := ' with workers'; END IF;
 	END LOOP;
-	RETURN r;
+	RETURN r || w;
 END $$;
 
 SET plan_cache_mode = force_generic_plan;
@@ -103,6 +103,9 @@ END $$;
 CREATE FUNCTION set_of(n int, step int) RETURNS int4[] LANGUAGE sql AS 'SELECT array_agg(x) FROM generate_series(1, n, step) x';
 SELECT * FROM compare_modes('SELECT small_id, count(*) AS n, sum(amount) AS s FROM ev WHERE small_id = ANY ($1) GROUP BY small_id', '''{1,5,9,NULL}''::int2[]');
 SELECT * FROM compare_modes('SELECT kind, count(*) AS n, sum(amount) AS s FROM ev WHERE big_id = ANY ($1) GROUP BY kind', '''{5000000001,5000000007,5000000011}''::int8[]');
+-- the B-tree on (dim_a_id, day) wins the generic plan of the dim_a_id lists below: without it the statements compare the scan of SiftAgg with the normal plan
+SET enable_indexscan = off;
+SET enable_bitmapscan = off;
 SELECT * FROM compare_modes('SELECT kind, count(*) AS n FROM ev WHERE dim_a_id = ANY ($1) AND small_id = ANY ($2) GROUP BY kind',
                             '''{1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40}''::int4[]', '''{1,2,3,4,5}''::int2[]');
 SELECT * FROM compare_modes('SELECT kind, count(*) AS n FROM ev WHERE dim_a_id <> ALL ($1) GROUP BY kind', '''{1,2,3}''::int4[]');
@@ -149,6 +152,8 @@ SELECT * FROM compare_modes('SELECT kind, count(*) AS n, sum(amount) AS s FROM e
 SELECT * FROM compare_modes('SELECT kind, count(*) AS n, sum(amount) AS s FROM ev WHERE big_id = ANY ($1) GROUP BY kind', '''{5000000001,5000000007,5004000000,5000000011}''::int8[]');
 DROP FUNCTION wide_set(int, int);
 DROP FUNCTION wide_set8(int8, int);
+RESET enable_indexscan;
+RESET enable_bitmapscan;
 
 -- custom plans see the array and are as before; a statement in auto mode turns generic after five executions with the same answers
 SET plan_cache_mode = force_custom_plan;
@@ -189,6 +194,8 @@ INSERT INTO evk VALUES (12001, 1, 9223372036854775807, 'max', '2024-01-01', 'inf
 CREATE INDEX evk_col ON evk USING sift_col (k2, k8, kt, kd, kts, ktz, g, amount);
 VACUUM (FREEZE, ANALYZE) evk;
 
+SET enable_indexscan = off;
+SET enable_bitmapscan = off;
 SELECT * FROM compare_modes('SELECT g, count(*) AS n, sum(amount) AS s FROM evk WHERE k2 = ANY ($1) GROUP BY g', '''{-1500,-3,0,7,1499,NULL}''::int2[]');
 SELECT * FROM compare_modes('SELECT g, count(*) AS n, sum(amount) AS s FROM evk WHERE k8 = ANY ($1) GROUP BY g', '''{5000000001,5000000007,5000002999,4999999999,NULL}''::int8[]');
 -- int8 and timestamp lists: a dense range, one too wide for a table (hashed), the extremes of the type, a NULL
@@ -215,6 +222,8 @@ SELECT * FROM compare_modes('SELECT g, count(*) AS n FROM evk WHERE k8 = ANY ($1
                             '''{5000000001,5000000007,5000000011,5000000013}''::int8[]', '''{key-1,key-7,key-11,key-13}''::text[]');
 SELECT * FROM compare_modes('SELECT g, count(*) AS n FROM evk WHERE kt = ANY ($1) GROUP BY g',
                             'key_set(0, 2999, 3)');
+RESET enable_indexscan;
+RESET enable_bitmapscan;
 DROP TABLE evk;
 DROP FUNCTION key_set(int, int, int);
 DROP FUNCTION int8_set(int8, int8, int8);
@@ -227,8 +236,12 @@ SET parallel_tuple_cost = 0;
 SET min_parallel_table_scan_size = 0;
 SET min_parallel_index_scan_size = 0;
 SET seq_page_cost = 10000;
+SET enable_indexscan = off;
+SET enable_bitmapscan = off;
 SELECT * FROM compare_modes('SELECT kind, count(*) AS n, sum(amount) AS s FROM ev WHERE day >= ''2024-01-01'' AND dim_a_id = ANY ($1) GROUP BY kind',
                             'set_of(40000, 3)');
+RESET enable_indexscan;
+RESET enable_bitmapscan;
 
 DEALLOCATE ALL;
 DROP FUNCTION compare_modes(text, text[]);

@@ -151,11 +151,11 @@ vec_for(SiftSrcFold *f, SiftAggCol c, bool takes_nan)
 }
 
 static int
-slot_of(SiftSrcFold *f, const SiftAggCol *c)
+slot_of(SiftSrcFold *f, const SiftAggCol *c, bool takes_nan)
 {
 	if (c->derive > 0)
 		return f->in.ncols + c->derive - 1;
-	return c->src == SAGG_SRC_DIM ? sift_agg_pipe_dim_slot(f->pipe, c->dim, c->slot) : col_for(f, *c, false, 0)->slot;
+	return c->src == SAGG_SRC_DIM ? sift_agg_pipe_dim_slot(f->pipe, c->dim, c->slot) : col_for(f, *c, takes_nan, 0)->slot;
 }
 
 static void
@@ -189,18 +189,18 @@ setup_pipe(SiftSrcFold *f)
 			{
 				const SiftAggCol key = sift_agg_xdim_key_col(&x->dim[d], k);
 
-				f->pipe->fslot[d][k] = slot_of(f, &key);
+				f->pipe->fslot[d][k] = slot_of(f, &key, false);
 			}
 	for (int d = 0; d < x->ndims; d++)
-		f->pipe->found_slot[d] = sift_agg_star_found_col(f->a.star, d, &flag) ? slot_of(f, &flag) : -1;
+		f->pipe->found_slot[d] = sift_agg_star_found_col(f->a.star, d, &flag) ? slot_of(f, &flag, false) : -1;
 	for (int i = 0; i < x->nrcol; i++)
-		f->pipe->rslot[i] = slot_of(f, &x->rcol[i]);
+		f->pipe->rslot[i] = slot_of(f, &x->rcol[i], false);
 	for (int i = 0; i < spec->nkeys; i++)
-		f->pipe->key_slot[i] = slot_of(f, &spec->key[i]);
+		f->pipe->key_slot[i] = slot_of(f, &spec->key[i], sift_agg_key_takes_nan(spec, i));
 	for (int b = 0; b < f->nbins; b++)
 		f->pipe->key_slot[f->bins[b].key] = nbin + b;
 	for (int v = 0; v < sift_agg_spec_nvec(spec); v++)
-		f->pipe->arg_slot[v] = sift_agg_vec_col(spec, v) == NULL ? -1 : slot_of(f, sift_agg_vec_col(spec, v));
+		f->pipe->arg_slot[v] = sift_agg_vec_col(spec, v) == NULL ? -1 : slot_of(f, sift_agg_vec_col(spec, v), sift_agg_vec_takes_nan(spec, v));
 	f->fact = palloc(Max(nfact, 1) * sizeof(SiftVec *));
 	for (int i = 0; i < f->in.ncols; i++)
 		f->fact[i] = &f->vec[i];
@@ -420,7 +420,7 @@ sift_srcfold_new(const SiftSrcFoldArgs *a, MemoryContext cx)
 	{
 		for (int i = 0; i < spec->nkeys; i++)
 			if (spec->key[i].src != SAGG_SRC_DIM && !sourceless(f, &spec->key[i]))
-				f->keyvec[i] = vec_for(f, spec->key[i], false);
+				f->keyvec[i] = vec_for(f, spec->key[i], sift_agg_key_takes_nan(spec, i));
 		for (int v = 0; v < nvec; v++)
 		{
 			const SiftAggCol *c = sift_agg_vec_col(spec, v);

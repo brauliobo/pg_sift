@@ -60,7 +60,7 @@ sift_check_step(SiftCheck *ck, uint64 segment, SiftCheckStep step, void *arg)
 	{
 		ErrorData  *e;
 
-		MemoryContextSwitchTo(old);
+		MemoryContextSwitchTo(ck->cx);
 		e = CopyErrorData();
 		FlushErrorState();
 		RollbackAndReleaseCurrentSubTransaction();
@@ -89,6 +89,7 @@ sift_check_begin(FunctionCallInfo fcinfo, Oid relid, int max_problems)
 	ck->rows = rsi->setResult;
 	ck->desc = rsi->setDesc;
 	ck->max_problems = max_problems;
+	ck->cx = CurrentMemoryContext;
 	return ck;
 }
 

@@ -1,7 +1,7 @@
+# (check-portable.sh links the SQLite build without undefined symbols).
+# A line is a file, or a folder (ends with /) with every file below it. A portable file that calls into a file of this list gets the callee in the portable core or a function in sqlite/host
 # The files of src/ that only the PostgreSQL extension compiles: they include server headers or call server APIs that the SQLite and MariaDB hosts do not provide. Every other file of
 # src/ is in portable.list or portable-col.list (core/host.h only; scripts/check/portable.sh); scripts/check/classified.sh fails on a file that is in none of the three or in two.
-# A line is a file, or a folder (ends with /) with every file below it. A portable file that calls into a file of this list gets the callee in the portable core or a function in sqlite/host
-# (check-portable.sh links the SQLite build without undefined symbols).
 agg/adaptive_test.c
 agg/adaptive_cases.h
 agg/agg.h
@@ -35,8 +35,6 @@ agg/hybrid/par_plan.c
 agg/hybrid/exec_fold.c
 agg/hybrid/exec.c
 agg/hybrid/int.h
-agg/hybrid/par.c
-agg/hybrid/par.h
 agg/hybrid/plan.c
 agg/hybrid/quals.c
 agg/hybrid/quals.h
@@ -1199,7 +1197,6 @@ agg/unique_key.h
 agg/jsonpath.c
 agg/jsonpath.h
 col/f2/check_blocks.c
-col/f2/decoders_test.c
 col/f2/del/delvec_write.c
 col/f2/gpu/dead.c
 col/f2/gpu/dead.h
@@ -1278,3 +1275,15 @@ core/f2/manifest/log.c
 core/maint/pool.h
 core/par/budget.h
 core/scan_types.h
+col/f2/compact/hybrid_class.c
+col/f2/cube/span.h
+col/f2/del/pend_test.c
+col/f2/del/route.c
+col/granule/dec_alprd.c
+core/f2/manifest/split.c
+core/f2/walk.c
+core/f2/walk.h
+core/locator.h
+core/parbuild_test.c
+core/shm/lease_int.h
+core/shm/manifest_pins.c

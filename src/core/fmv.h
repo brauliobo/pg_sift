@@ -113,11 +113,12 @@
 
 /*
  * SIFT_FMV_DEFINE(LINKAGE, RET, NAME, PARAMS, ARGS, BODY) defines NAME(PARAMS) from one BODY (a compound statement; its commas are
- * part of the variadic argument). PARAMS and ARGS are parenthesized lists. NAME_scalar is the baseline body, always there.
+ * part of the variadic argument). PARAMS and ARGS are parenthesized lists. NAME_scalar is the baseline body, always there, of the LINKAGE of NAME and declared with it.
  */
 #if SIFT_HAVE_IFUNC_FMV
 
 #define SIFT_FMV_DEFINE(LINKAGE, RET, NAME, PARAMS, ARGS, ...)							\
+	LINKAGE RET NAME##_scalar PARAMS;												\
 	LINKAGE SIFT_FMV_NOINLINE RET NAME##_scalar PARAMS __VA_ARGS__						\
 	static SIFT_FMV_CLONES RET NAME##_fmv PARAMS __VA_ARGS__							\
 	LINKAGE RET NAME PARAMS																\
@@ -128,6 +129,7 @@
 	}
 
 #define SIFT_FMV_DEFINE_VOID(LINKAGE, NAME, PARAMS, ARGS, ...)							\
+	LINKAGE void NAME##_scalar PARAMS;												\
 	LINKAGE SIFT_FMV_NOINLINE void NAME##_scalar PARAMS __VA_ARGS__						\
 	static SIFT_FMV_CLONES void NAME##_fmv PARAMS __VA_ARGS__							\
 	LINKAGE void NAME PARAMS															\
@@ -141,6 +143,7 @@
 #elif SIFT_HAVE_TARGET_X86
 
 #define SIFT_FMV_DEFINE(LINKAGE, RET, NAME, PARAMS, ARGS, ...)							\
+	LINKAGE RET NAME##_scalar PARAMS;												\
 	LINKAGE SIFT_FMV_NOINLINE RET NAME##_scalar PARAMS __VA_ARGS__						\
 	static SIFT_FMV_NOINLINE SIFT_TARGET_X86_V3 RET NAME##_x86_v3 PARAMS __VA_ARGS__	\
 	static SIFT_FMV_NOINLINE SIFT_TARGET_X86_V4 RET NAME##_x86_v4 PARAMS __VA_ARGS__	\
@@ -154,6 +157,7 @@
 	}
 
 #define SIFT_FMV_DEFINE_VOID(LINKAGE, NAME, PARAMS, ARGS, ...)							\
+	LINKAGE void NAME##_scalar PARAMS;												\
 	LINKAGE SIFT_FMV_NOINLINE void NAME##_scalar PARAMS __VA_ARGS__						\
 	static SIFT_FMV_NOINLINE SIFT_TARGET_X86_V3 void NAME##_x86_v3 PARAMS __VA_ARGS__	\
 	static SIFT_FMV_NOINLINE SIFT_TARGET_X86_V4 void NAME##_x86_v4 PARAMS __VA_ARGS__	\
@@ -170,6 +174,7 @@
 #elif SIFT_HAVE_TARGET_ARM64_EXT
 
 #define SIFT_FMV_DEFINE(LINKAGE, RET, NAME, PARAMS, ARGS, ...)							\
+	LINKAGE RET NAME##_scalar PARAMS;												\
 	LINKAGE SIFT_FMV_NOINLINE RET NAME##_scalar PARAMS __VA_ARGS__						\
 	static SIFT_FMV_NOINLINE SIFT_TARGET_ARM64_SVE RET NAME##_arm_sve PARAMS __VA_ARGS__ \
 	static SIFT_FMV_NOINLINE SIFT_TARGET_ARM64_SVE2 RET NAME##_arm_sve2 PARAMS __VA_ARGS__ \
@@ -183,6 +188,7 @@
 	}
 
 #define SIFT_FMV_DEFINE_VOID(LINKAGE, NAME, PARAMS, ARGS, ...)							\
+	LINKAGE void NAME##_scalar PARAMS;												\
 	LINKAGE SIFT_FMV_NOINLINE void NAME##_scalar PARAMS __VA_ARGS__						\
 	static SIFT_FMV_NOINLINE SIFT_TARGET_ARM64_SVE void NAME##_arm_sve PARAMS __VA_ARGS__ \
 	static SIFT_FMV_NOINLINE SIFT_TARGET_ARM64_SVE2 void NAME##_arm_sve2 PARAMS __VA_ARGS__ \
@@ -199,10 +205,12 @@
 #else							/* SIMD=none, SIFT_FMV=off, a sanitizer, Apple silicon (NEON in the baseline) */
 
 #define SIFT_FMV_DEFINE(LINKAGE, RET, NAME, PARAMS, ARGS, ...)							\
+	LINKAGE RET NAME##_scalar PARAMS;												\
 	LINKAGE SIFT_FMV_NOINLINE RET NAME##_scalar PARAMS __VA_ARGS__						\
 	LINKAGE RET NAME PARAMS { return NAME##_scalar ARGS; }
 
 #define SIFT_FMV_DEFINE_VOID(LINKAGE, NAME, PARAMS, ARGS, ...)							\
+	LINKAGE void NAME##_scalar PARAMS;												\
 	LINKAGE SIFT_FMV_NOINLINE void NAME##_scalar PARAMS __VA_ARGS__						\
 	LINKAGE void NAME PARAMS { NAME##_scalar ARGS; }
 

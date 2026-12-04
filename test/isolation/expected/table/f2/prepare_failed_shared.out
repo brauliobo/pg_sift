@@ -1,0 +1,36 @@
+Parsed test spec with 3 sessions
+
+starting permutation: s3_prepare s1_share s2_prepare s3_marked s1_commit s3_marked s3_rollback_prepared
+step s3_prepare: BEGIN; SELECT id FROM pfs WHERE id = 4 FOR UPDATE; PREPARE TRANSACTION 'pfs_gid';
+id
+--
+ 4
+(1 row)
+
+step s1_share: BEGIN; SELECT id FROM pfs WHERE id = 1 FOR SHARE;
+id
+--
+ 1
+(1 row)
+
+step s2_prepare: BEGIN; SELECT id FROM pfs WHERE id = 1 FOR SHARE; PREPARE TRANSACTION 'pfs_gid';
+id
+--
+ 1
+(1 row)
+
+ERROR:  transaction identifier "pfs_gid" is already in use
+step s3_marked: SELECT sift._test_rowlock_prepared() - marked AS marked FROM pfs_base;
+marked
+------
+     1
+(1 row)
+
+step s1_commit: COMMIT;
+step s3_marked: SELECT sift._test_rowlock_prepared() - marked AS marked FROM pfs_base;
+marked
+------
+     1
+(1 row)
+
+step s3_rollback_prepared: ROLLBACK PREPARED 'pfs_gid';

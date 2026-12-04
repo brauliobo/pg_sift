@@ -40,6 +40,9 @@ sift_agg_rte_stored(const RangeTblEntry *rte)
 /* The base relation is a sift_table a store format scans, or has an index of one: an operator has something to scan */
 extern bool sift_agg_rel_has_source(PlannerInfo *root, RelOptInfo *rel);
 
+/* The relation holds the rows of an aggregate scan: a sift_table or a table with a sift_col index, or a partitioned table with such a partition */
+extern bool sift_agg_rel_scannable(Oid relid);
+
 /* The plan of an operator over the sources of a relation: the relation is a plain table read as a base relation, and has one */
 extern bool sift_agg_base_rel_ok(PlannerInfo *root, RelOptInfo *rel);
 

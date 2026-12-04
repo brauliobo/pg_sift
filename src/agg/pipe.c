@@ -168,6 +168,12 @@ sift_agg_vec_col(const SiftAggSpec *spec, int v)
 	return NULL;
 }
 
+bool
+sift_agg_key_takes_nan(const SiftAggSpec *spec, int i)
+{
+	return spec->rows || getBaseType(spec->key[i].typid) == NUMERICOID;
+}
+
 int
 sift_agg_vec_fclause(const SiftAggSpec *spec, int v)
 {

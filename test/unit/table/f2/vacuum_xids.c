@@ -87,9 +87,25 @@ sift_f2_pin_open_uncached(Relation rel, SiftF2Store *store, const SiftPartDesc *
 	return the_pin;
 }
 
+static int	pins_held;
+
 void
 sift_f2_pin_release(SiftF2PartPin *pin)
 {
+}
+
+SiftF2PartPin *
+sift_f2_pin_hold(SiftF2PartPin *pin)
+{
+	pins_held++;
+	return pin;
+}
+
+void
+sift_f2_pin_unhold(SiftF2PartPin *pin)
+{
+	pins_held--;
+	sift_f2_pin_release(pin);
 }
 
 const SiftDvGran *
@@ -164,6 +180,7 @@ main(void)
 		collect_part(&vc, &store, &e, &d, 900);
 		SIFT_CHECKF(dead_found == SIFT_GRANULE_ROWS / WRITERS + i, "%u rows dead with %d deletion marks", dead_found, i);
 		SIFT_CHECKF(in_progress_calls <= WRITERS, "a granule of %d interleaved writers asked the process array %d times", WRITERS, in_progress_calls);
+		SIFT_CHECKF(pins_held == 0, "VACUUM gives back the pin it holds: %d held", pins_held);
 	}
 	return sift_check_summary();
 }

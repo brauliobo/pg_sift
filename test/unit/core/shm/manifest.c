@@ -37,6 +37,7 @@ sub_fetch_then(volatile pg_atomic_uint32 *ptr, int32 sub)
 	return left;
 }
 
+#undef pg_atomic_sub_fetch_u32
 #define pg_atomic_sub_fetch_u32(ptr, sub) sub_fetch_then((ptr), (sub))
 
 #include "core/shm/manifest.c"
@@ -427,6 +428,57 @@ test_peek_miss_preserves_out(void)
 	SIFT_CHECKF(out.scope_dir_blk == InvalidBlockNumber && out.manifest_version == 5, "an empty-slot peek miss leaves the caller's meta untouched");
 }
 
+
+/*
+ * Two commits of version 12 hold the slot of version 11 at once: the one that fails lets only its own hold go, so no reader of version 11 publishes it over the hold of the other until that
+ * one publishes; a commit that finds Block 0 moved never undoes the hold, and the last failed hold of the version puts the slot out of service for the version on disk
+ */
+static void
+test_concurrent_holds_survive_unhold(void)
+{
+	SiftShmIndexMeta m = meta_of(23, 21000, 11),
+				winner = meta_of(23, 21000, 12);
+	SiftShmIndexMeta out;
+
+	SIFT_CHECK(sift_shm_manifest_publish(&m, NULL));
+	SIFT_CHECKF(sift_shm_manifest_hold(&m.locator, 12) && sift_shm_manifest_hold(&m.locator, 12), "both commits of version 12 hold the slot");
+	SIFT_CHECKF(!sift_shm_manifest_hold(&m.locator, 11), "a commit of an older version does not hold a slot held at a newer one");
+	sift_shm_manifest_unhold(&m.locator, 12);
+	SIFT_CHECKF(!sift_shm_manifest_publish(&m, NULL) && !sift_shm_manifest_peek(&m.locator, &out), "a failed commit undid the hold of the commit of version 12 still in flight");
+	sift_shm_manifest_hold_end(&m.locator, 12);
+	SIFT_CHECKF(!sift_shm_manifest_publish(&m, NULL), "a commit that found Block 0 moved undid the hold of version 12");
+	SIFT_CHECK(sift_shm_manifest_publish(&winner, NULL));
+	SIFT_CHECKF(sift_shm_manifest_peek(&m.locator, &out) && out.manifest_version == 12, "the commit of version 12 publishes over its hold");
+	SIFT_CHECKF(sift_shm_manifest_hold(&m.locator, 13), "a commit of version 13 holds the slot");
+	sift_shm_manifest_unhold(&m.locator, 13);
+	winner.manifest_version = 12;
+	SIFT_CHECKF(sift_shm_manifest_publish(&winner, NULL) && sift_shm_manifest_peek(&m.locator, &out) && out.manifest_version == 12,
+				"the last failed hold lets a reader publish the version on disk");
+	sift_shm_manifest_invalidate(&m.locator, false);
+}
+
+/*
+ * A commit of version 11 holds the slot and publishes; a commit of version 12 holds it and fails: its unhold is the last hold of version 12 and puts the slot out of service, and the late hold_end
+ * of version 11 counts no hold of a slot that left that version
+ */
+static void
+test_hold_counts_one_version(void)
+{
+	SiftShmIndexMeta m = meta_of(24, 21100, 11);
+	SiftShmIndexSlot *s;
+
+	SIFT_CHECK(sift_shm_manifest_hold(&m.locator, 11));
+	SIFT_CHECK(sift_shm_manifest_publish(&m, NULL));
+	s = slot_find(sift_shm_registry(), &m.locator);
+	SIFT_CHECKF(s != NULL && s->holds == 0, "a publication lets go the holds of the version it publishes");
+	SIFT_CHECK(sift_shm_manifest_hold(&m.locator, 12));
+	SIFT_CHECKF(s->holds == 1, "a hold of a newer version counts from one");
+	sift_shm_manifest_unhold(&m.locator, 12);
+	SIFT_CHECKF((s->meta.state_flags & SIFT_SHM_SLOT_DEAD) && s->holds == 0, "the last failed hold of version 12 puts the slot out of service");
+	sift_shm_manifest_hold_end(&m.locator, 11);
+	SIFT_CHECKF((s->meta.state_flags & SIFT_SHM_SLOT_DEAD) && s->holds == 0, "the hold_end of version 11 counts no hold of a slot that left it");
+	sift_shm_manifest_invalidate(&m.locator, false);
+}
 
 /* The writer of version 3, which holds only the build_lock of the slot, commits while the writer of version 2 has chosen the slot under claim_lock and not written it yet */
 static SiftShmIndexMeta newer;
@@ -959,6 +1011,8 @@ main(void)
 	test_last_decref_reads_no_freed_snap();
 	test_invalidate_db();
 	test_peek_miss_preserves_out();
+	test_concurrent_holds_survive_unhold();
+	test_hold_counts_one_version();
 	test_claimed_writer_rechecks();
 	test_meta_keeps_snapshot();
 	test_oom_build_released();

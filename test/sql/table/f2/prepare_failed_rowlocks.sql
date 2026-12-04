@@ -1,5 +1,5 @@
--- A PREPARE TRANSACTION that fails after the row locks of its rows were marked held by a prepared transaction (here: a transaction identifier in use) aborts, and the marks go with its
--- holders: only the rows of the transaction that did prepare stay marked.
+-- A PREPARE TRANSACTION that fails (here: a transaction identifier in use) aborts and leaves no mark of a prepared transaction on the row locks of its rows, which are marked only once
+-- a prepare succeeded: only the rows of the transaction that did prepare stay marked.
 CREATE EXTENSION IF NOT EXISTS pg_sift_test CASCADE;
 SET sift.test_create_format1 = off;
 CREATE TABLE pfr (id int) USING sift_table WITH (autovacuum_enabled = off);

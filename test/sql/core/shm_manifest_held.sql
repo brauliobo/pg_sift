@@ -27,7 +27,8 @@ SELECT count(*) AS check_issues FROM sift.check('hd_i');
 
 -- Pre-WAL manifest_reserve failure inside an explicit SAVEPOINT in a single transaction:
 -- buf0 and partition locks must be released cleanly so subsequent writes and reads in the
--- same transaction succeed without self-deadlock and leave zero orphan blocks.
+-- same transaction succeed without self-deadlock and leave zero orphan blocks. The commit marked the slot held before it locked Block 0, and the failure lets the hold go: the
+-- slot is not served until the next commit publishes it again.
 INSERT INTO hd SELECT g, g FROM generate_series(201, 300) g;
 BEGIN;
 SAVEPOINT sp_mf_reserve;

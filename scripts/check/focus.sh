@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The focus tables name functions that exist (needs no PostgreSQL and no build): every FILE:FUNCTION of scripts/focus/*.tsv and every FILE of
-# scripts/ci/focus-pins.tsv must be a file of src/ (or the old name of a split file) that defines the function, or a file that scripts/ci/moved-sources.tsv says was split into a folder that does.
+# scripts/ci/focus-pins.tsv must be a file of src/ (or the old name of a split file) that defines the function, or a file that scripts/ci/moved-sources.tsv says was split into a folder that does,
+# and the row of a test that builds an index or table of the extension (USING sift...) names at least one function (an empty row never selects its test).
 # A function that moved to another file makes `scripts/ci.sh affected --focus` run no test for a change of its new place; the fix is
 # `scripts/ci/focus-gen.sh NAME...` for the rows named (no names: the whole table). A function that no file defines is not told: a macro may make its name
 # (gcov names the generated functions), so a renamed or removed one is found only when the table is made again. A header is not asked where its functions are
@@ -60,6 +61,12 @@ def canonical(base, text):
     return row == ("=hot" if base == "_hot.tsv" else base[:-4]) and text == row + "\t" + " ".join(sorted(set(tokens.split()))) + "\n"
 
 
+def builds_sift(row):
+    """does the test create an object of the extension's access methods: its row cannot be empty"""
+    path = "test/sql/%s.sql" % row
+    return os.path.isfile(path) and re.search(r"\bUSING\s+sift", open(path, encoding="utf-8").read(), re.I) is not None
+
+
 def check(root, tables, pins, moved):
     os.chdir(root)
     cache.clear()
@@ -90,6 +97,8 @@ def check(root, tables, pins, moved):
         if not canonical(name, text):
             bad.setdefault((name, "row", "is not one LF-ended line NAME<TAB>tokens, sorted and unique, as scripts/ci/focus-merge.py writes it"), set()).add(text.partition("\t")[0])
         row, _, tokens = text.rstrip("\n").partition("\t")
+        if not tokens.split() and builds_sift(row):
+            bad.setdefault((name, "empty", "names no function: `affected --focus` never runs the test"), set()).add(row)
         for token in tokens.split():
             path, _, fn = token.partition(":")
             got = parse(path)
@@ -145,14 +154,21 @@ if mode == "--selftest":
         open(d + "/scripts/focus/t4.tsv", "w").write("t4\tsrc/a/one.c:a")
         open(d + "/scripts/focus/a/b/t5.tsv", "w").write("a/b/t5\tsrc/a/one.c:kept\n")
         open(d + "/scripts/focus/a/t6.tsv", "w").write("t6\tsrc/a/one.c:kept\n")
+        open(d + "/scripts/focus/t7.tsv", "w").write("t7\t\n")
+        open(d + "/scripts/focus/t8.tsv", "w").write("t8\t\n")
+        os.makedirs(d + "/test/sql")
+        open(d + "/test/sql/t7.sql", "w").write("CREATE INDEX i ON t USING sift_col (a);\n")
+        open(d + "/test/sql/t8.sql", "w").write("SELECT 1;\n")
         found = run(d)
         got = {(t, w) for (_, t, w) in found}
         assert {f for (f, t, _) in found if t == "row"} == {"t3.tsv", "t4.tsv", "a/t6.tsv"}, "the rows to write differently are t3 (unsorted), t4 (no LF) and t6 (not named after its folder)"
-        want = {("src/a/one.c:moved_here", "is defined in src/a/two.c"), ("src/a/missing.c:kept", "is not a file of src/"), ("src/a/gone.c", "is not a file of src/"), ("row", "is not one LF-ended line NAME<TAB>tokens, sorted and unique, as scripts/ci/focus-merge.py writes it")}
+        assert {f for (f, t, _) in found if t == "empty"} == {"t7.tsv"}, "the empty row told is t7's (it builds a sift index), not t8's"
+        want = {("src/a/one.c:moved_here", "is defined in src/a/two.c"), ("src/a/missing.c:kept", "is not a file of src/"), ("src/a/gone.c", "is not a file of src/"),
+                ("empty", "names no function: `affected --focus` never runs the test"), ("row", "is not one LF-ended line NAME<TAB>tokens, sorted and unique, as scripts/ci/focus-merge.py writes it")}
         if got != want:
             print("check-focus: selftest: got %s, want %s" % (sorted(got), sorted(want)), file=sys.stderr)
             sys.exit(1)
-    print("check-focus: selftest ok: a moved function, a missing file and a row that scripts/ci/focus-merge.py would write differently are told; split files, macro names, declarations and PG_FUNCTION_INFO_V1 are not")
+    print("check-focus: selftest ok: a moved function, a missing file, an empty row of a test that builds a sift index and a row that scripts/ci/focus-merge.py would write differently are told; split files, macro names, declarations and PG_FUNCTION_INFO_V1 are not")
     sys.exit(0)
 
 bad = run(repo)

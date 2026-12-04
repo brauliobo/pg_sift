@@ -9,6 +9,7 @@
 
 #include "col/f2/compact/epoch.h"
 #include "col/granule/granule.h"
+#include "core/f2/col_delta_anchor.h"
 
 #define SIFT_EPOCH_USECS_PER_DAY	INT64CONST(86400000000)
 #define SIFT_EPOCH_DAYS_1970_2000	10957
@@ -240,7 +241,7 @@ sift_epoch_of_granule(const SiftCompactCut *cut, const SiftZone *z, uint16 nrows
 bool
 sift_epoch_of_part(const SiftPartDesc *p, const SiftCompactCut *cut, bool bounds_hold, int64 *epoch_out)
 {
-	uint32		has = cut->slot == 0 ? SIFT_PART_FLAG_HAS_TIME0 : SIFT_PART_FLAG_HAS_TIME1;
+	uint32		has = SIFT_PART_FLAG_HAS_TIME(cut->slot);
 	int64		lo,
 				hi;
 
@@ -298,9 +299,9 @@ sift_epoch_is_cold(const SiftCompactCut *cut, int64 epoch_id)
 }
 
 bool
-sift_epoch_part_aged(const SiftPartDesc *p, const SiftCompactCut *cut, bool dirty_time0)
+sift_epoch_part_aged(const SiftPartDesc *p, const SiftCompactCut *cut, bool bounds_hold)
 {
-	if (cut == NULL || !cut->tier || cut->at == PG_INT64_MIN || dirty_time0 ||
+	if (cut == NULL || !cut->tier || cut->at == PG_INT64_MIN || !bounds_hold ||
 		!(p->flags & SIFT_PART_FLAG_TIME_HOT) || !(p->flags & SIFT_PART_FLAG_HAS_TIME(cut->slot)))
 		return false;
 	if (!sift_part_has_time(p, cut->slot))
@@ -308,6 +309,12 @@ sift_epoch_part_aged(const SiftPartDesc *p, const SiftCompactCut *cut, bool dirt
 	if (cut->epoch_kind == SIFT_EPOCH_NONE)
 		return p->time_max[cut->slot] < cut->at;
 	return sift_epoch_of(cut, p->time_max[cut->slot]) < sift_epoch_of(cut, cut->at);
+}
+
+bool
+sift_epoch_bounds_hold(const SiftCompactCut *cut, uint16 dirty_time)
+{
+	return cut == NULL || (dirty_time & SIFT_CDLA_DIRTY_TIME(cut->slot)) == 0;
 }
 
 uint32
@@ -493,77 +500,6 @@ sift_epoch_split_rb(const SiftCompactCut *cut, const SiftPartSpec *spec, SiftRow
 		sift_rowbuf_copy_row(es->items[b].rb, src, r, src->xmin[r], src->cmin[r], 0);
 	}
 	return true;
-}
-
-/* ---- SiftHybDirtyMap ---- */
-
-void
-sift_hyb_dirty_reset(SiftHybDirtyMap *dm)
-{
-	dm->has_mixed = false;
-	dm->nbuckets = 0;
-	if (dm->ht != NULL)
-		for (int i = 0; i < dm->ht_cap; i++)
-			dm->ht[i] = -1;
-}
-
-void
-sift_hyb_dirty_add(SiftHybDirtyMap *dm, bool epoch_known, int64 epoch_id, const uint8 *hi, uint8 kb)
-{
-	int			idx;
-
-	if (!epoch_known)
-	{
-		if (!dm->has_mixed || memcmp(hi, dm->mixed_hi, kb) > 0)
-			memcpy(dm->mixed_hi, hi, kb);
-		dm->has_mixed = true;
-		return;
-	}
-	idx = ht_lookup(dm->ht, dm->ht_cap, (const char *) dm->items, sizeof(SiftHybDirtyEntry),
-					offsetof(SiftHybDirtyEntry, epoch_id), dm->nbuckets, epoch_id);
-	if (idx >= 0)
-	{
-		if (memcmp(hi, dm->items[idx].hi, kb) > 0)
-			memcpy(dm->items[idx].hi, hi, kb);
-		return;
-	}
-	if (dm->nbuckets == dm->cap)
-	{
-		dm->cap = Min(Max(8, dm->cap * 2), (int) (MaxAllocSize / sizeof(SiftHybDirtyEntry)));
-		dm->items = dm->items != NULL ?
-			repalloc(dm->items, (Size) dm->cap * sizeof(SiftHybDirtyEntry)) :
-			palloc((Size) dm->cap * sizeof(SiftHybDirtyEntry));
-	}
-	idx = dm->nbuckets++;
-	dm->items[idx].epoch_id = epoch_id;
-	memcpy(dm->items[idx].hi, hi, kb);
-	if (dm->ht != NULL || dm->nbuckets > 16)
-	{
-		if (dm->ht == NULL || dm->nbuckets * 2 >= dm->ht_cap)
-			ht_rebuild(&dm->ht, &dm->ht_cap, (const char *) dm->items, sizeof(SiftHybDirtyEntry),
-					   offsetof(SiftHybDirtyEntry, epoch_id), dm->nbuckets, NULL);
-		else
-		{
-			uint32		mask = (uint32) (dm->ht_cap - 1);
-			uint32		pos = hash_i64(epoch_id) & mask;
-
-			while (dm->ht[pos] >= 0)
-				pos = (pos + 1) & mask;
-			dm->ht[pos] = idx;
-		}
-	}
-}
-
-bool
-sift_hyb_dirty_overlaps(const SiftHybDirtyMap *dm, int64 epoch_id, const uint8 *lo, uint8 kb)
-{
-	int			idx;
-
-	if (dm->has_mixed && memcmp(lo, dm->mixed_hi, kb) <= 0)
-		return true;
-	idx = ht_lookup(dm->ht, dm->ht_cap, (const char *) dm->items, sizeof(SiftHybDirtyEntry),
-					offsetof(SiftHybDirtyEntry, epoch_id), dm->nbuckets, epoch_id);
-	return idx >= 0 && memcmp(lo, dm->items[idx].hi, kb) <= 0;
 }
 
 /* ---- SiftHybEpochs ---- */

@@ -180,58 +180,86 @@ inline_fence(SiftQSet *q)
 	SpinLockRelease(&q->lock);
 }
 
+/*
+ * The lock of the area, initialized by the first backend to need it. The tranche is the one shared tranche of the name, had (and registered here) before the state leaves 0, so that nothing
+ * between the claim and the publication of the lock can fail and leave the others waiting for a state that never comes
+ */
 static void
 qset_ensure_dsa_lock(SiftQSet *q)
 {
+	int			tranche;
+
+	if (qset_tranche_registered)
+		return;
+	tranche = sift_tranche_shared(QSET_TRANCHE);
 	while (pg_atomic_read_u32(&q->dsa_state) != 2)
 	{
 		uint32		expected = 0;
 
 		if (pg_atomic_compare_exchange_u32(&q->dsa_state, &expected, 1))
 		{
-			q->tranche = sift_tranche_new(QSET_TRANCHE);
-			LWLockInitialize(&q->dsa_lock, q->tranche);
+			q->tranche = tranche;
+			LWLockInitialize(&q->dsa_lock, tranche);
 			pg_write_barrier();
 			pg_atomic_write_u32(&q->dsa_state, 2);
 			break;
 		}
 		pg_spin_delay();
+		CHECK_FOR_INTERRUPTS();
 	}
 	pg_read_barrier();
-	if (!qset_tranche_registered)
-	{
-		sift_tranche_register(q->tranche, QSET_TRANCHE);
-		qset_tranche_registered = true;
-	}
+	qset_tranche_registered = true;
 }
 
-/* Caller holds q->dsa_lock (LW_EXCLUSIVE if create is true, at least LW_SHARED otherwise). */
-static dsa_area *
-qset_attach_dsa(SiftQSet *q, bool create)
+/*
+ * The area mapped by this backend, made where create asks and there is none, with no lock held: the segment of a new area is made, and an area is mapped, outside dsa_lock, and the
+ * area of the backend that published its handle first is the one every backend maps
+ */
+static void
+qset_map(SiftQSet *q, bool create)
 {
 	MemoryContext old;
-	dsa_area   *a;
+	dsa_handle	h;
+	dsa_area   *mine = NULL;
 
 	if (qset_dsa != NULL)
-		return qset_dsa;
-	if (q->area_handle == DSA_HANDLE_INVALID && !create)
-		return NULL;
+		return;
+	LWLockAcquire(&q->dsa_lock, LW_SHARED);
+	h = q->area_handle;
+	LWLockRelease(&q->dsa_lock);
+	if (h == DSA_HANDLE_INVALID && !create)
+		return;
 	old = MemoryContextSwitchTo(qset_mirror_ctx());
-	if (q->area_handle == DSA_HANDLE_INVALID)
+	if (h == DSA_HANDLE_INVALID)
 	{
-		a = dsa_create(q->tranche);
-		dsa_pin(a);
-		dsa_pin_mapping(a);
-		q->area_handle = dsa_get_handle(a);
+		mine = dsa_create(q->tranche);
+		LWLockAcquire(&q->dsa_lock, LW_EXCLUSIVE);
+		if ((h = q->area_handle) == DSA_HANDLE_INVALID)
+		{
+			dsa_pin(mine);
+			q->area_handle = dsa_get_handle(mine);
+		}
+		LWLockRelease(&q->dsa_lock);
+		if (h != DSA_HANDLE_INVALID)
+			dsa_detach(mine);
 	}
-	else
-	{
-		a = dsa_attach(q->area_handle);
-		dsa_pin_mapping(a);
-	}
+	qset_dsa = h == DSA_HANDLE_INVALID ? mine : dsa_attach(h);
+	dsa_pin_mapping(qset_dsa);
 	MemoryContextSwitchTo(old);
-	qset_dsa = a;
-	return a;
+}
+
+/* dsa_lock in mode, with the area mapped where there is one (create: made where there is none); NULL where there is none */
+static dsa_area *
+qset_lock(SiftQSet *q, LWLockMode mode, bool create)
+{
+	for (;;)
+	{
+		qset_map(q, create);
+		LWLockAcquire(&q->dsa_lock, mode);
+		if (qset_dsa != NULL || q->area_handle == DSA_HANDLE_INVALID)
+			return qset_dsa;
+		LWLockRelease(&q->dsa_lock);
+	}
 }
 
 /* Caller holds q->dsa_lock LW_EXCLUSIVE. */
@@ -343,8 +371,7 @@ sift_qset_add(const RelFileLocator *loc)
 	}
 
 	qset_ensure_dsa_lock(q);
-	LWLockAcquire(&q->dsa_lock, LW_EXCLUSIVE);
-	a = qset_attach_dsa(q, true);
+	a = qset_lock(q, LW_EXCLUSIVE, true);
 	if (!DsaPointerIsValid(q->rel_dp) || q->n >= q->cap)
 		qset_dsa_grow(q, a, q->n + 1);
 	rel = (RelFileLocator *) dsa_get_address(a, q->rel_dp);
@@ -385,7 +412,7 @@ sift_qset_remove(const RelFileLocator *loc)
 	}
 
 	qset_ensure_dsa_lock(q);
-	LWLockAcquire(&q->dsa_lock, LW_EXCLUSIVE);
+	a = qset_lock(q, LW_EXCLUSIVE, false);
 	if (!DsaPointerIsValid(q->rel_dp))
 	{
 		int			at;
@@ -398,7 +425,7 @@ sift_qset_remove(const RelFileLocator *loc)
 			pg_atomic_fetch_add_u64(&q->gen, 1);
 		}
 	}
-	else if ((a = qset_attach_dsa(q, false)) != NULL)
+	else if (a != NULL)
 	{
 		RelFileLocator *rel = (RelFileLocator *) dsa_get_address(a, q->rel_dp);
 		uint32	   *at = (uint32 *) dsa_get_address(a, q->at_dp);
@@ -429,7 +456,7 @@ static void
 refresh(SiftQSet *q)
 {
 	uint64		gen;
-	uint32		n;
+	uint32		n = 0;
 
 	if (pg_atomic_read_u32(&q->dsa_state) == 0)
 	{
@@ -464,8 +491,8 @@ refresh(SiftQSet *q)
 	for (;;)
 	{
 		uint32		need;
+		dsa_area   *a = qset_lock(q, LW_SHARED, false);
 
-		LWLockAcquire(&q->dsa_lock, LW_SHARED);
 		if (!DsaPointerIsValid(q->rel_dp))
 			inline_fence(q);
 		gen = pg_atomic_read_u64(&q->gen);
@@ -482,11 +509,7 @@ refresh(SiftQSet *q)
 			if (!DsaPointerIsValid(q->rel_dp))
 				memcpy(mine.rel, q->inline_rel, (Size) n * sizeof(RelFileLocator));
 			else
-			{
-				dsa_area   *a = qset_attach_dsa(q, false);
-
 				memcpy(mine.rel, dsa_get_address(a, q->rel_dp), (Size) n * sizeof(RelFileLocator));
-			}
 			LWLockRelease(&q->dsa_lock);
 			mine.gen = gen;
 			mine.n = n;

@@ -27,7 +27,7 @@ node_start sb || bail "standby start failed"
 
 FAMILIES=(bm25_promote bm25_merge col_promote col_merge scope_build scope_refill vacuum tbl_seal scope_cic reindex_col reindex_scope_c tbl_copy alter_refresh)
 GATE_FAMILIES=(tbl_tomb:tombwrite tbl_tomb:tombmerge tbl_seal:tombrewrite tbl_copy:load f2_vacuum:f2manifest f2_compact:f2compact f2_tier:f2tier f2_scope_build:f2scope
-	f2_col_delta:f2coldelta)
+	f2_col_delta:f2coldelta f2_col_cic:f2manifest f2_reindex_c:f2manifest f2_scope_cic:f2manifest)
 declare -A SETUP OP
 SLICE=${SIFT_FAULT_SLICE:-1/1} picked=0
 mine() { (( picked++ % ${SLICE#*/} == ${SLICE%/*} - 1 )); } # the family is of this slice (the turns of the quick tier count every family, so that the slices run the rows of the whole)
@@ -44,6 +44,12 @@ on_standby() { # the checks of a healthy node on the standby: indexes verify, st
 		[[ $(sql sb "$QT tbl") == "$(sql cm "$QT tbl_h")" ]] || { diag "the sift_table of the standby differs from the heap twin of the primary"; return 1; }
 }
 catch_up() { catchup cm sb; }
+drop_invalid() { # an INVALID index (a build that was stopped) is dropped as an operator does, the one another depends on after it
+	local ix
+	for _ in 1 2 3; do
+		for ix in $(sql cm "SELECT i.indexrelid::regclass FROM pg_index i WHERE NOT i.indisvalid"); do sql cm "DROP INDEX CONCURRENTLY $ix" >/dev/null 2>&1; done
+	done
+}
 
 # the quick tier runs one diagonal of the (update, fault) square of a family: error in the middle and kill at the end, or kill in the middle and error at the end, by turns, so that
 # every update and every fault is run in each family and all four combinations in the matrix as a whole, and one of the two faults of each gate (cancel and an immediate stop by turns); the full tier runs them all
@@ -66,9 +72,7 @@ for name in "${FAMILIES[@]}"; do
 				wait_for "! kill -0 \"\$(head -1 \"$D/data/postmaster.pid\" 2>/dev/null)\" 2>/dev/null" 10
 				node_start cm || { not_ok "$name, update $n, kind $kind: the primary did not restart"; diag "$(tail -20 "$D/postgres.log")"; continue; }
 			fi
-			for _ in 1 2 3; do # an INVALID index (a build that was stopped) is dropped as an operator does, the one another depends on after it
-				for ix in $(sql cm "SELECT i.indexrelid::regclass FROM pg_index i WHERE NOT i.indisvalid"); do sql cm "DROP INDEX CONCURRENTLY $ix" >/dev/null 2>&1; done
-			done
+			drop_invalid
 			catch_up
 			if on_standby; then
 				op_stmts "$name"; sql cm "${OPS[@]}" >/dev/null && catch_up && on_standby && ok "$name, update $n, $([[ $kind == 1 ]] && echo error || echo kill): the standby verifies, answers equal, and follows the operation run again" ||
@@ -109,6 +113,7 @@ for row in "${GATE_FAMILIES[@]}"; do
 			node_start cm || { not_ok "$name, gate $gname: the primary did not restart"; continue; }
 		fi
 		wait 2>/dev/null
+		drop_invalid
 		catch_up
 		if on_standby; then
 			sql cm "${OPS[@]}" >/dev/null && catch_up && on_standby && ok "$name, gate $gname, $fault: the standby verifies, answers equal, and follows the operation run again" ||

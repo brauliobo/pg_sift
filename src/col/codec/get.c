@@ -242,14 +242,22 @@ cc_node_range(const CcNode *nd, uint32 s, uint32 len, int64 *dst)
 			}
 		case SIFT_CCN_ALP:
 			{
+				/* the digits of the rows as offsets from the smallest, made keys by the kernel of a whole decode, then the exceptions of the rows */
 				uint32		lo = 0,
 							hi = nd->nexc;
+				uint32	   *u = sift_alloc(sizeof(uint32) * CC_CAP32(len));
 
 				cc_node_range(nd->a, s, len, dst);
-				SIFT_BISECT(uint32, m, lo, hi, nd->pos[m] < s);
 				for (uint32 i = 0; i < len; i++)
-					dst[i] = lo < nd->nexc && nd->pos[lo] == s + i ?
-						get64(nd->ekeys + 8 * (Size) lo++) : cc_alp_key(nd, dst[i]);
+					u[i] = (uint32) ((uint64) dst[i] - (uint64) nd->dmin);
+				if (nd->kind == SIFT_CC_F8)
+					sift_cck->alp_keys_f8(dst, u, len, nd->dmin, sift_cc_p10[nd->e]);
+				else
+					sift_cck->alp_keys_f4(dst, u, len, nd->dmin, sift_cc_p10f[nd->e]);
+				sift_free(u);
+				SIFT_BISECT(uint32, m, lo, hi, nd->pos[m] < s);
+				for (; lo < nd->nexc && nd->pos[lo] < s + len; lo++)
+					dst[nd->pos[lo] - s] = get64(nd->ekeys + 8 * (Size) lo);
 			}
 			return;
 		case SIFT_CCN_SCALE:
@@ -260,9 +268,22 @@ cc_node_range(const CcNode *nd, uint32 s, uint32 len, int64 *dst)
 		case SIFT_CCN_WRAP:
 			cc_node_range(nd->a, s, len, dst);
 			return;
-		default:
+		case SIFT_CCN_CONST:
 			for (uint32 i = 0; i < len; i++)
-				dst[i] = nd_get(nd, s + i);
+				dst[i] = nd->base;
+			return;
+		case SIFT_CCN_FORBYTE:
+			for (uint32 i = 0; i < len; i++)
+			{
+				uint64		x = 0;
+
+				memcpy(&x, nd->words + (size_t) (s + i) * nd->B, nd->B);
+				dst[i] = (int64) ((uint64) nd->base + x);
+			}
+			return;
+		case SIFT_CCN_BSS:
+			cc_bss_range(nd, s, len, dst);
+			return;
 	}
 }
 
@@ -294,27 +315,6 @@ static bool
 nd_has_delta(const CcNode *nd)
 {
 	return nd != NULL && (nd->tag == SIFT_CCN_DELTA || nd->tag == SIFT_CCN_DELTA_BYTE || nd_has_delta(nd->a) || nd_has_delta(nd->b));
-}
-
-/* Does nd_range cost by the rows it asks for: the nodes it decodes in blocks or runs, not row by row from the start of the chunk */
-static bool
-nd_range_cheap(const CcNode *nd)
-{
-	switch (nd->tag)
-	{
-		case SIFT_CCN_FORBIT:
-		case SIFT_CCN_DELTA:
-		case SIFT_CCN_DELTA_BYTE:
-			return true;
-		case SIFT_CCN_WRAP:
-		case SIFT_CCN_SCALE:
-		case SIFT_CCN_RLE:
-			return nd_range_cheap(nd->a);
-		case SIFT_CCN_DICT:
-			return nd_range_cheap(nd->b);
-		default:
-			return false;
-	}
 }
 
 #define GATHER_RUN	16
@@ -412,7 +412,7 @@ sift_cc_decode_sel(const SiftCc *c, const uint32 *idx, uint32 m, int64 *dst)
 	if (m == 0)
 		return;
 	/* one run of consecutive rows costs by the rows it asks for, however many: no decode of the whole chunk is cheaper */
-	if (m > 1 && idx[m - 1] - idx[0] == m - 1 && nd_range_cheap(c->root))
+	if (m > 1 && idx[m - 1] - idx[0] == m - 1)
 	{
 		uint32		k = 1;
 

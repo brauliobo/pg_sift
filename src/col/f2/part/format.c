@@ -263,13 +263,42 @@ part_abandon(Relation rel, const SiftPartIn *in, const SiftExtent *ext, int n, B
 	sift_fsm_release(rel, back, n + npages + 1, InvalidFullTransactionId);
 }
 
+/* The extents of a stream of npages pages: those of the preferred run first (*taken of them), then from the allocator, a bulk run of the tail when it may (*pre_extended); how many */
+static int
+part_alloc(Relation rel, const SiftPartIn *in, uint64 npages, uint64 chunk, SiftExtent *ext, int *taken, bool *pre_extended)
+{
+	uint64		remaining = npages;
+	int			next = 0;
+
+	while (remaining > 0 && sift_part_preferred_of(rel))
+	{
+		uint64		want = remaining;
+
+		next += sift_part_take_preferred(rel, &want, chunk, ext + next);
+		remaining = want;
+	}
+	*taken = next;
+	*pre_extended = remaining > 0 && next == 0 && in->bulk_tail && sift_bulk_run_eligible(rel);
+	while (remaining > 0)
+	{
+		uint64		want = Min(remaining, chunk);
+
+		if (*pre_extended)
+			sift_fsm_alloc_bulk_extent(rel, (uint32) want, &ext[next++], NULL);
+		else
+			next += sift_fsm_alloc_stream(rel, want, ext + next, (int) (npages + 1) - next);
+		remaining -= want;
+	}
+	return next;
+}
+
 SiftPartDesc
 sift_part_write(Relation rel, const SiftPartIn *in)
 {
 	int			nsec = in->nsections;
 	SiftSecInput *secs = palloc((Max(nsec, 1) + 2) * sizeof(SiftSecInput));
 	SiftSecDirEntry *dir = palloc0((Max(nsec, 1) + 2) * sizeof(SiftSecDirEntry));
-	uint64		stream_bytes = 0, npages, remaining;
+	uint64		stream_bytes = 0, npages = 0;
 	uint32		inline_bytes = 0, ninline = 0, fixed;
 	bool		inline_stream, pre_extended = false, wide_mode = false;
 	SiftWideMeta wmeta;
@@ -323,43 +352,32 @@ sift_part_write(Relation rel, const SiftPartIn *in)
 	{
 		wide_mode = true;
 		fmt21_flags |= SIFT_PART_F21_WIDE;
-		npages = 0;
 	}
 	else
 	{
 		npages = SIFT_PAYLOAD_PAGES(stream_bytes);
-		remaining = npages;
 		ext = palloc((npages + 1) * sizeof(SiftExtent));
-		while (remaining > 0 && sift_part_preferred_of(rel))
-		{
-			uint64		want = remaining;
-
-			next += sift_part_take_preferred(rel, &want, chunk, ext + next);
-			remaining = want;
-		}
-		taken = next;
-		pre_extended = remaining > 0 && taken == 0 && in->bulk_tail && sift_bulk_run_eligible(rel);
-		while (remaining > 0)
-		{
-			uint64		want = Min(remaining, chunk);
-
-			if (pre_extended)
-				sift_fsm_alloc_bulk_extent(rel, (uint32) want, &ext[next++], NULL);
-			else
-				next += sift_fsm_alloc_stream(rel, want, ext + next, (int) (npages + 1) - next);
-			remaining -= want;
-		}
-		ninline = (SIFT_PAGE_PAYLOAD - fixed - inline_bytes) / sizeof(SiftExtent);
-		ninline = Min(ninline, (uint32) next);
-		if (in->inline_extent_cap >= 0)
-			ninline = Min(ninline, (uint32) in->inline_extent_cap);
-		if ((int) ninline < next)
-			extlist = sift_extlist_write(rel, in->part_gen, in->part_id, ext + ninline, next - ninline);
+		ninline = Min((SIFT_PAGE_PAYLOAD - fixed - inline_bytes) / sizeof(SiftExtent), in->inline_extent_cap >= 0 ? (uint32) in->inline_extent_cap : UINT32_MAX);
 	}
-
-	hdr_blk = sift_fsm_alloc_meta_page(rel);
+	/* until the header names them, the extents taken are named by nothing: an error leaves them to the sweep of the next VACUUM */
+	PG_TRY();
+	{
+		if (!wide_mode)
+		{
+			next = part_alloc(rel, in, npages, chunk, ext, &taken, &pre_extended);
+			ninline = Min(ninline, (uint32) next);
+			if ((int) ninline < next)
+				extlist = sift_extlist_write(rel, in->part_gen, in->part_id, ext + ninline, next - ninline);
+		}
+		hdr_blk = sift_fsm_alloc_meta_page(rel);
+	}
+	PG_CATCH();
+	{
+		sift_fsm_note_orphans(&rel->rd_locator);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	cx = CurrentMemoryContext;
-
 	PG_TRY();
 	{
 		if (wide_mode)

@@ -65,6 +65,7 @@ typedef struct SiftStoreScanOpts
 	uint64		tid_lo;
 	uint64		tid_hi;
 	const struct SiftPlanSnapshot *plan;	/* the manifest the caller made its own plan from: read as it is; NULL: the current one */
+	bool		tids_unneeded;	/* the sink reads no address of a row: the batches carry none (SiftF2Batch.tid NULL) and the chunk of the addresses is read only for a delete or a bridge */
 	bool		emit_maybe;		/* the sink takes the rows no predicate could decide on the stored values (SiftF2Batch.maybe) */
 	bool		ext_recheck;	/* SiftAgg keeps vqual in bq: V_MAYBE on SIFT_COLOP_IIN passes to bq instead of erroring */
 	struct SiftPinWin *pinwin;	/* a sift_table scan: the granules settled for the snapshot go to the window instead of the sink (col/f2/pin_win.h) */

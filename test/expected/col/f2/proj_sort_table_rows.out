@@ -1,0 +1,144 @@
+-- A sort projection of a sift_table answers ORDER BY .. LIMIT through Sift Projection Scan by the row addresses of the table, which no heap visibility map covers: the scan is never an
+-- index-only one there and reads each row from the table, while the same projection of a sift_col index over a heap reads the index alone where the map lets it.
+SET client_min_messages = warning;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
+CREATE TABLE st (k int, v int) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO st SELECT g, g * 10 FROM generate_series(1, 5000) g;
+SELECT sift.create_projection('st', 'st_by_k', 'ORDER BY k');
+ create_projection 
+-------------------
+ t
+(1 row)
+
+ANALYZE st;
+CREATE TABLE sh (k int, v int) WITH (autovacuum_enabled = false);
+INSERT INTO sh SELECT g, g * 10 FROM generate_series(1, 5000) g;
+CREATE INDEX sh_col ON sh USING sift_col (k, v);
+SELECT sift.create_projection('sh_col', 'sh_by_k', 'ORDER BY k');
+ create_projection 
+-------------------
+ t
+(1 row)
+
+VACUUM ANALYZE sh;
+RESET client_min_messages;
+EXPLAIN (VERBOSE, COSTS OFF) SELECT k, v FROM st ORDER BY k LIMIT 5;
+                      QUERY PLAN                       
+-------------------------------------------------------
+ Limit
+   Output: k, v
+   ->  Custom Scan (Sift Projection Scan) on public.st
+         Output: k, v
+         Projection: st_by_k
+(5 rows)
+
+SELECT k, v FROM st ORDER BY k LIMIT 5;
+ k | v  
+---+----
+ 1 | 10
+ 2 | 20
+ 3 | 30
+ 4 | 40
+ 5 | 50
+(5 rows)
+
+DELETE FROM st WHERE k IN (2, 4);
+SELECT k, v FROM st ORDER BY k LIMIT 5;
+ k | v  
+---+----
+ 1 | 10
+ 3 | 30
+ 5 | 50
+ 6 | 60
+ 7 | 70
+(5 rows)
+
+EXPLAIN (VERBOSE, COSTS OFF) SELECT k, v FROM sh ORDER BY k LIMIT 5;
+                      QUERY PLAN                       
+-------------------------------------------------------
+ Limit
+   Output: k, v
+   ->  Custom Scan (Sift Projection Scan) on public.sh
+         Output: k, v
+         Projection: sh_by_k
+         Index Only: true
+(6 rows)
+
+SELECT k, v FROM sh ORDER BY k LIMIT 5;
+ k | v  
+---+----
+ 1 | 10
+ 2 | 20
+ 3 | 30
+ 4 | 40
+ 5 | 50
+(5 rows)
+
+DROP TABLE st, sh;
+-- A partial sort projection (ORDER BY .. WHERE) that holds every row of its WHERE is priced by the rows the scan reads from the table besides it, none here, not by the rows of
+-- the table it leaves out by its WHERE: it costs far less than a pass over the table and serves the statement.
+SET client_min_messages = warning;
+CREATE TABLE sp (k int, g int, v int) USING sift_table WITH (autovacuum_enabled = false);
+-- 100,000 rows of which the projection holds 1,000: a pass over the table must cost far more than the projection scan
+INSERT INTO sp SELECT i, i % 100, i * 10 FROM generate_series(1, 100000) i;
+VACUUM sp;
+SELECT sift.create_projection('sp', 'sp_g0', 'ORDER BY k WHERE g = 0');
+ create_projection 
+-------------------
+ t
+(1 row)
+
+VACUUM ANALYZE sp;
+RESET client_min_messages;
+CREATE FUNCTION sp_plan(q text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE l text; proj text := 'none'; cost float8;
+BEGIN
+	FOR l IN EXECUTE 'EXPLAIN ' || q LOOP
+		IF l ~ 'Sift Projection Scan' THEN
+			cost := substring(l from '\.\.([0-9.]+) rows=')::float8;
+		ELSIF l ~ 'Projection: ' THEN
+			proj := substring(l from 'Projection: ([^[:space:]]+)');
+		END IF;
+	END LOOP;
+	RETURN proj || CASE WHEN cost < 0.5 * (SELECT reltuples FROM pg_class WHERE relname = 'sp') * current_setting('cpu_tuple_cost')::float8 THEN ', below a pass over the table'
+		ELSE ', cost ' || cost END;
+END $$;
+SELECT sp_plan('SELECT k, v FROM sp WHERE g = 0 ORDER BY k LIMIT 5');
+              sp_plan               
+------------------------------------
+ sp_g0, below a pass over the table
+(1 row)
+
+SELECT k, v FROM sp WHERE g = 0 ORDER BY k LIMIT 5;
+  k  |  v   
+-----+------
+ 100 | 1000
+ 200 | 2000
+ 300 | 3000
+ 400 | 4000
+ 500 | 5000
+(5 rows)
+
+-- A prepared statement plans the partial projection under the snapshot of the transaction when none is active: a generic plan reads the same rows.
+SET plan_cache_mode = force_generic_plan;
+PREPARE sp_q(int) AS SELECT k, v FROM sp WHERE g = 0 AND k > $1 ORDER BY k LIMIT 3;
+EXECUTE sp_q(0);
+  k  |  v   
+-----+------
+ 100 | 1000
+ 200 | 2000
+ 300 | 3000
+(3 rows)
+
+EXECUTE sp_q(500);
+  k  |  v   
+-----+------
+ 600 | 6000
+ 700 | 7000
+ 800 | 8000
+(3 rows)
+
+DEALLOCATE sp_q;
+RESET plan_cache_mode;
+DROP FUNCTION sp_plan(text);
+DROP TABLE sp;

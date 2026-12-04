@@ -75,7 +75,7 @@ sift_f2_agg_scan_table_morsels(AggScan *s, Relation rel, const SiftStoreQuals *q
 	sift_f2_agg_scan_setup(s, store->schema->cols, store->att_first, star);
 	s->leaves = sift_f2_agg_scan_leaves(s);
 	*o = (SiftStoreScanOpts) {.rel = rel,.store = store,.snap = snap,.preds = quals->preds,.npreds = quals->npreds,.leaves = s->leaves,.nleaves = s->ncols,
-		.nan_leaves = sift_f2_agg_scan_nan_leaves(s, store->ncols),.grans = &s->grans};
+		.nan_leaves = sift_f2_agg_scan_nan_leaves(s, store->ncols),.grans = &s->grans,.tids_unneeded = s->rows == NULL && !s->members && !s->spec->tid_range};
 	table_merge_ext(s->spec, store, o);
 	o->zones = sift_f2_agg_zone_tests(s->spec, rel, star, &o->nzones, s->stats);
 	o->dyn_preds = sift_f2_agg_dyn_preds(s->spec, rel, &o->ndyn_preds);
@@ -189,6 +189,7 @@ sift_f2_agg_scan_table_run(AggScan *s, Relation rel, const SiftStoreQuals *quals
 	o.nleaves = s->ncols;
 	o.nan_leaves = sift_f2_agg_scan_nan_leaves(s, store->ncols);
 	o.dict_leaves = s->rows != NULL ? table_dict_leaves(s, store->ncols) : NULL;
+	o.tids_unneeded = s->rows == NULL && !s->members && !s->spec->tid_range;
 	s->preagg = s->scope_member == NULL && use_quals->possible && !s->spec->tid_range && s->rows == NULL && s->group != NULL ? sift_agg_preagg_begin(s->spec, s->group, store->att_first, NULL, NULL, s->stats) : NULL;
 	if (s->rows != NULL && s->group == NULL && sift_agg_rows_bound(s->rows) != NULL && sift_f2_agg_rows_bound_leaf(s) >= 0)
 	{
@@ -283,8 +284,10 @@ sift_agg_fold_cols(const SiftAggFold *s, int *n)
 }
 
 void
-sift_agg_fold_batch_scored(SiftAggFold *s, const uint64 *tid, const uint64 *live, const uint64 *maybe, const void *views, const float4 *score, int total)
+sift_agg_fold_batch_scored(SiftAggFold *s, const uint64 *tid, const uint64 *live, const uint64 *maybe, const void *views, const float4 *score, int total,
+						   bool (*vm_trusted) (void *arg), void *vm_arg)
 {
+	sift_agg_vet_fence(&s->vet, vm_trusted, vm_arg);
 	for (int off = 0; off < total; off += SIFT_VEC_LEN)
 	{
 		const int	n = Min(SIFT_VEC_LEN, total - off);
@@ -296,12 +299,6 @@ sift_agg_fold_batch_scored(SiftAggFold *s, const uint64 *tid, const uint64 *live
 		if (s->bs.n_active > 0)
 			sift_f2_agg_fold_slice(s, views, score, tid, 0, off, n);
 	}
-}
-
-void
-sift_agg_fold_batch(SiftAggFold *s, const uint64 *tid, const uint64 *live, const uint64 *maybe, const void *views, int total)
-{
-	sift_agg_fold_batch_scored(s, tid, live, maybe, views, NULL, total);
 }
 
 void

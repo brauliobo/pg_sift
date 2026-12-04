@@ -212,7 +212,7 @@ struct SiftF2ScopeRowSet
 	SiftScopeRows rows;
 	uint32		nruns;
 	uint32	   *run_first;		/* the rows are ordered by member: run j is rows run_first[j] .. run_first[j + 1] - 1, those of one member */
-	uint32		nkeys;			/* the keys of the pairs of the object, ascending (key_val), each with the runs of the members that hold it: key_run[key_off[k] .. key_off[k + 1] - 1] */
+	uint32		nkeys;			/* the keys of the pairs of the object that the runs hold, ascending (key_val), each with the runs of the members that hold it: key_run[key_off[k] .. key_off[k + 1] - 1] */
 	int64	   *key_val;
 	uint32	   *key_off;
 	uint32	   *key_run;
@@ -266,6 +266,8 @@ extern bool sift_f2s_kept(const SiftF2Store *store, const SiftScopeSpec *sp, int
 extern void sift_f2s_cfg(Relation rel, const SiftF2Store *store, int ord, SiftF2ScopeCfg *sc);
 extern void sift_f2s_cfg_rings_of(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftScopeMeta *m);
 extern bool sift_f2s_int_type(Oid type);
+/* An array of n of width bytes that follows the scope pairs (a pair map, an index of the pairs of an overlay): huge, so it may pass 1 GiB */
+extern void *sift_f2s_pairs_array(uint64 n, Size width);
 /* km: the map of the codes of the scope key (NULL: an integer key), the statement's own for a read; intern: km is a writer's (the build, the refresh), which gives the keys the store lacks a code */
 /* The pairs for a build: the keys of the scope, a member's keys asked of the btree (f2_scope_probe.c), or the load of all the pairs where that cannot be (a scope of two paths, a text member) */
 extern SiftScopePairMap *sift_f2s_build_pairs(Relation heap, Relation rel, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km);

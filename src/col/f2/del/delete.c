@@ -15,6 +15,7 @@
 #include "col/f2/vacuum/run.h"
 #include "core/compat.h"
 #include "core/hash.h"
+#include "core/horizon.h"
 #include "core/maint/sched.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
@@ -523,9 +524,16 @@ release_staged_dvs(Relation rel, const LockfreePartWork *work, int nparts)
 			sift_dv_release(rel, &work[p].out);
 }
 
+/* What an attempt holds while it runs: the guard of its reads without the part lock, then the part lock */
+typedef struct LockfreeHold
+{
+	bool		reading;
+	bool		part_locked;
+} LockfreeHold;
+
 static bool
-lockfree_attempt(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec *recs_in, int n_in,
-				 bool fold, const SiftPartSpec *spec, SiftMemTracker *mem, int *resolved_out)
+lockfree_run(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec *recs_in, int n_in,
+			 bool fold, const SiftPartSpec *spec, SiftMemTracker *mem, int *resolved_out, volatile LockfreeHold *hold)
 {
 	SiftPartitionEntry entry, now_entry;
 	SiftPartDesc *parts, *updated;
@@ -622,8 +630,11 @@ lockfree_attempt(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPe
 	sift_cd_remap_free(rm);
 	nwaiting = unresolved_waiting(rel, recs, n, done, false, &waiting);
 
-	/* Microsecond validation + atomic DV-tail/manifest swap under SIFT_PART_LOCK_BLKNO */
+	/* Microsecond validation + atomic DV-tail/manifest swap under SIFT_PART_LOCK_BLKNO: what was read without it is validated under it, so the reclaim is let back in first */
+	sift_horizon_vacuum_read_end(rel);
+	hold->reading = false;
 	sift_manifest_lock_pair(rel, part_id, part_id, true);
+	hold->part_locked = true;
 	if (!sift_manifest_find_entry(rel, part_id, key_lo, &now_entry) ||
 		now_entry.manifest_blk != entry.manifest_blk || now_entry.manifest_gen != entry.manifest_gen ||
 		now_entry.l0_slab_blk != InvalidBlockNumber || (fold && now_entry.pend_del_blk != InvalidBlockNumber) ||
@@ -636,6 +647,7 @@ lockfree_attempt(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPe
 	if (raced)
 	{
 		sift_manifest_lock_pair(rel, part_id, part_id, false);
+		hold->part_locked = false;
 		release_staged_dvs(rel, work, nparts);
 		return false;
 	}
@@ -704,6 +716,7 @@ lockfree_attempt(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPe
 		(void) sift_pend_del_append(rel, part_id, key_lo, waiting, nwaiting);
 	(void) sift_mem_used(mem);
 	sift_manifest_lock_pair(rel, part_id, part_id, false);
+	hold->part_locked = false;
 	*resolved_out = resolved;
 	return true;
 }
@@ -869,6 +882,36 @@ del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPen
 	return resolved;
 }
 
+/*
+ * An attempt reads the parts and their vectors with no part lock held: under the guard that keeps the reclaim from reusing their blocks, which it lets go before it takes the part lock
+ * to validate and swap. On an error the vectors it staged are noted for the sweep, and the guard or the part lock it still holds is let go
+ */
+static bool
+lockfree_attempt(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec *recs_in, int n_in, bool fold, const SiftPartSpec *spec, SiftMemTracker *mem, int *resolved)
+{
+	volatile LockfreeHold hold = {.reading = true};
+	bool		ok;
+
+	sift_horizon_vacuum_read_begin(rel);
+	PG_TRY();
+	{
+		ok = lockfree_run(rel, part_id, key_lo, recs_in, n_in, fold, spec, mem, resolved, &hold);
+	}
+	PG_CATCH();
+	{
+		if (hold.reading)
+			sift_horizon_vacuum_read_end(rel);
+		if (hold.part_locked)
+			sift_manifest_lock_pair(rel, part_id, part_id, false);
+		sift_fsm_note_orphans(&rel->rd_locator);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	if (hold.reading)
+		sift_horizon_vacuum_read_end(rel);
+	return ok;
+}
+
 #define SIFT_DEL_LOCKFREE_RETRIES 4
 
 static int
@@ -877,7 +920,9 @@ del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec
 	LOCKTAG		tag;
 	bool		nested;
 
-	if (n_in > 0 && spec != NULL)
+	SET_LOCKTAG_PAGE(tag, rel->rd_lockInfo.lockRelId.dbId, rel->rd_lockInfo.lockRelId.relId, SIFT_PART_LOCK_BLKNO(part_id));
+	nested = LockHeldByMe(&tag, ExclusiveLock, false);
+	if (!nested && n_in > 0 && spec != NULL)
 	{
 		for (int attempt = 0; attempt < SIFT_DEL_LOCKFREE_RETRIES; attempt++)
 		{
@@ -898,8 +943,6 @@ del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec
 				return resolved;
 		}
 	}
-	SET_LOCKTAG_PAGE(tag, rel->rd_lockInfo.lockRelId.dbId, rel->rd_lockInfo.lockRelId.relId, SIFT_PART_LOCK_BLKNO(part_id));
-	nested = LockHeldByMe(&tag, ExclusiveLock, false);
 	for (int tries = 0;; tries++)
 	{
 		MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift del bulk locked");
@@ -936,50 +979,4 @@ sift_del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendD
 	MemoryContextSwitchTo(old);
 	sift_mem_end(&mem);
 	return resolved;
-}
-
-/* The deletes of a partition may have left the rows of a part dead enough to rewrite: the maintenance is asked for it (a long chain or a slab of its own are asked for where they grow) */
-static void
-note_dead(Relation rel, uint64 part_id, const uint8 *key_lo)
-{
-	SiftPartitionEntry e;
-
-	if (sift_manifest_find_entry(rel, part_id, key_lo, &e))
-		sift_f2_maint_note_parts(rel, &e, 1, NULL, NULL);
-}
-
-/* The records do not fit the pages of the chain, and a page for them is the one that makes it SIFT_PEND_DEL_FOLD_PAGES long */
-static bool
-fills_last_page(Relation rel, uint64 part_id, const uint8 *key_lo, int n)
-{
-	SiftPartitionEntry e;
-	SiftChainStamp st;
-
-	if (!sift_manifest_find_entry(rel, part_id, key_lo, &e) || e.pend_del_blk == InvalidBlockNumber)
-		return false;
-	st = sift_pend_del_stamp(rel, part_id, e.pend_del_blk, SIFT_PD_CHAIN_UNSETTLED);
-	return st.pages + 1 >= SIFT_PEND_DEL_FOLD_PAGES && st.count + n > (uint64) st.pages * SIFT_PEND_DEL_CAP;
-}
-
-/*
- * A buffer of pending deletes that has SIFT_PEND_DEL_FOLD_PAGES pages is folded by the maintenance when it is there, not by the statement that filled it; a statement folds it itself when the queue
- * is not there or the buffer has grown to four times that. A statement that folds the buffer anyway does not write the page that makes it long enough first: the records go into the fold.
- */
-void
-sift_del_route(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec *recs, int n, const SiftPartSpec *spec)
-{
-	if (n >= SIFT_BULK_DEL_MIN || (!sift_maint_here_available() && fills_last_page(rel, part_id, key_lo, n) && sift_pend_del_foldable(rel, part_id, key_lo)))
-		(void) sift_del_bulk(rel, part_id, key_lo, recs, n, true, spec);
-	else
-	{
-		int			pages = sift_pend_del_append(rel, part_id, key_lo, recs, n);
-		bool		forced = pages >= 4 * SIFT_PEND_DEL_FOLD_PAGES;
-		bool		watchdog = pages >= 2 * SIFT_PEND_DEL_FOLD_PAGES;
-
-		if ((forced || (pages >= SIFT_PEND_DEL_FOLD_PAGES && sift_pend_del_foldable(rel, part_id, key_lo))) &&
-			(forced || !(watchdog ? sift_f2_maint_wake(rel, SIFT_MK_PEND_DEL_FOLD, part_id) :
-						 sift_f2_maint_request(rel, SIFT_MK_PEND_DEL_FOLD, part_id))))
-			(void) sift_del_bulk(rel, part_id, key_lo, NULL, 0, true, spec);
-	}
-	note_dead(rel, part_id, key_lo);
 }

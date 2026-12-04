@@ -268,7 +268,7 @@ sift_tstride_read(const char *p, uint64 len, uint32 gidx, SiftTimeStride *out, u
 		return false;
 	memcpy(&ng, p, 4);
 	memcpy(&data_len, p + 4, 4);
-	data_off = MAXALIGN(8 + (uint64) (ng + 1) * 4);
+	data_off = MAXALIGN(8 + ((uint64) ng + 1) * 4);
 	if (gidx >= ng || len != data_off + MAXALIGN((uint64) data_len))
 		return false;
 	memcpy(&a, p + 8 + (uint64) gidx * 4, 4);

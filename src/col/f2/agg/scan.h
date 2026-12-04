@@ -10,8 +10,8 @@
 
 extern SiftAggFold *sift_agg_fold_begin(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, Snapshot snap, SiftAggScanStats *stats, SiftAggRecheck recheck, void *recheck_arg);
 extern const SiftAggFoldCol *sift_agg_fold_cols(const SiftAggFold *f, int *n);
-extern void sift_agg_fold_batch(SiftAggFold *f, const uint64 *tid, const uint64 *live, const uint64 *maybe, const void *views, int n);
-extern void sift_agg_fold_batch_scored(SiftAggFold *f, const uint64 *tid, const uint64 *live, const uint64 *maybe, const void *views, const float4 *score, int n);
+extern void sift_agg_fold_batch_scored(SiftAggFold *f, const uint64 *tid, const uint64 *live, const uint64 *maybe, const void *views, const float4 *score, int n,
+									   bool (*vm_trusted) (void *arg), void *vm_arg);
 extern void sift_agg_fold_end(SiftAggFold *f);
 extern SiftAggScan *sift_agg_scan_begin(const SiftAggSpec *spec, Relation heap, Relation index, ScanKey keys, int nkeys, const struct SiftStoreQuals *quals, Snapshot snap,
 									  SiftAggScanStats *stats, struct SiftAggStarRun *star, struct SiftAggRows *rows, SiftAggBatchFn emit, void *emit_arg);

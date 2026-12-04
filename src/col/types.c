@@ -16,6 +16,7 @@
 #include "utils/numeric.h"
 #include "utils/timestamp.h"
 #include "utils/date.h"
+#include "utils/fmgrprotos.h"
 #include "utils/uuid.h"
 
 #include "col/am.h"
@@ -399,12 +400,38 @@ sift_col_numeric_key_exact(int scale, Datum value, int64 *key)
 bool
 sift_col_numeric_leaf_key(int scale, Datum value, int64 *key)
 {
+	const int64 lim = INT64CONST(1000000000000000000);
+	Numeric		n = DatumGetNumeric(value);
+
+	if (numeric_is_nan(n) || numeric_is_inf(n) || DatumGetInt32(DirectFunctionCall1(numeric_scale, NumericGetDatum(n))) != scale)
+		return false;
 	if (sift_col_numeric_key_exact(scale, value, key))
-		return true;
+		return *key > -lim && *key < lim;
 	if (!sift_col_numeric_key_fits(scale, value))
 		return false;
-	*key = DatumGetInt64(DirectFunctionCall1(numeric_int8, numeric_scaled(scale, value, SIFT_COL_ROUND_NEAREST)));
+	*key = sift_col_numeric_key(scale, value, SIFT_COL_ROUND_NEAREST);
 	return true;
+}
+
+/* A number a leaf does not hold as its typmod has it is an exception of its slot with its datum as the payload; a NaN keeps none */
+static void
+numeric_exception(Datum d, SiftColValue *v, int lanes)
+{
+	Numeric		n = DatumGetNumeric(d);
+
+	for (int k = 0; k < lanes; k++)
+		v[k].isnull = v[k].overflow = true;
+	if (numeric_is_nan(n))
+		return;
+	v->tag = SIFT_COLTAG_NUMBER;
+	v->xp = (const char *) n;
+	v->xplen = VARSIZE(n);
+}
+
+Datum
+sift_col_numeric_exception(const char *xp, uint32 xplen)
+{
+	return xplen == 0 ? sift_col_nan_numeric() : PointerGetDatum(memcpy(palloc(xplen), xp, xplen));
 }
 
 int64
@@ -605,16 +632,14 @@ sift_col_datum_values_att(const SiftColDef *def, int16 attlen, bool attbyval, Da
 				v[1].v.i = dscale;
 			}
 			else if (lanes == 1 ? !sift_col_numeric_leaf_key(def->scale, d, &v->v.i) : numeric_is_nan(DatumGetNumeric(d)))
-				for (int k = 0; k < lanes; k++)
-					v[k].isnull = v[k].overflow = true;
+				numeric_exception(d, v, lanes);
 			else if (lanes > 1)
 			{
 				char	   *txt = DatumGetCString(DirectFunctionCall1(numeric_out, d));
 				sift_w128	w = 0;
 
-				if (sift_col_decimal_to_w128(txt, def->scale, &w) != SIFT_W128_OK)
-					for (int k = 0; k < lanes; k++)
-						v[k].isnull = v[k].overflow = true;
+				if (sift_col_decimal_to_w128(txt, def->scale, &w) != SIFT_W128_OK || DatumGetInt32(DirectFunctionCall1(numeric_scale, d)) != def->scale)
+					numeric_exception(d, v, lanes);
 				else
 				{
 					v[0].v.i = sift_col_wide_hi(w);
@@ -711,7 +736,7 @@ sift_col_values_datum(const SiftColDef *def, Oid typid, int16 typlen, bool typby
 			d = ObjectIdGetDatum((Oid) v->v.i);
 			break;
 		case SIFT_COLT_NUMERIC:
-			d = v->isnull ? sift_col_nan_numeric()
+			d = v->isnull ? sift_col_numeric_exception(v->xp, v->xplen)
 				: def->store == SIFT_COLS_STR ? sift_col_image_numeric((const uint8 *) v->v.s, v->len, (int32) v[1].v.i)
 				: def->lanes == 2 ? sift_col_w128_numeric(sift_col_wide_join(v[0].v.i, v[1].v.i), def->scale)
 				: sift_col_key_numeric(def->scale, v->v.i);

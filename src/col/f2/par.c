@@ -18,6 +18,7 @@
 #include "col/f2/part/vis.h"
 #include "col/f2/scope/route.h"
 #include "core/errctx.h"
+#include "core/f2/meta.h"
 #include "core/memtrack.h"
 
 typedef struct PlanBuild
@@ -26,6 +27,7 @@ typedef struct PlanBuild
 	SiftParPlan *out;
 	uint32		cap;
 	FullTransactionId heard_xmin;	/* valid: the index heard every delete the snapshot sees (sift_f2_deletes_heard), and the xmin of the snapshot */
+	uint64		manifest_ver;	/* of the plan the units are read from */
 } PlanBuild;
 
 static void
@@ -69,7 +71,7 @@ plan_unit(F2Scan *s, Relation rel, const F2Unit *u, void *arg)
 {
 	PlanBuild  *b = arg;
 	SiftParPartRef ref = {.part_id = u->e->part_id,.l0_slab_blk = InvalidBlockNumber,.pend_del_blk = u->e->pend_del_blk,.entry_flags = u->e->flags,.manifest_gen = u->e->manifest_gen,
-	.manifest_blk = u->e->manifest_blk};
+	.manifest_ver = b->manifest_ver,.manifest_blk = u->e->manifest_blk};
 	SiftF2Spans spans;
 	int			nspans;
 	SiftPart   *part;
@@ -102,6 +104,7 @@ sift_f2_par_plan_build(IndexScanDesc scan, SiftParPlan *out)
 	Snapshot	snap = scan->xs_snapshot != NULL ? scan->xs_snapshot : GetActiveSnapshot();
 	PlanBuild	b = {.f = sift_f2_rel(rel),.out = out,.cap = 16,
 	.heard_xmin = sift_f2_deletes_heard(rel, scan->heapRelation, snap) ? sift_vis_snap_xmin(snap) : InvalidFullTransactionId};
+	const SiftPlanSnapshot *plan;
 	int			nstaged;
 	uint64	   *staged;
 
@@ -115,7 +118,9 @@ sift_f2_par_plan_build(IndexScanDesc scan, SiftParPlan *out)
 	staged = sift_stage_dead(rel, snap, &nstaged);
 	if (!s->compiled)
 		compile_preds(s, sift_col_rel(rel)->schema);
-	walk_units(rel, s, sift_plan_cache_get(rel, s->cx), snap, staged, nstaged, false, plan_unit, &b);
+	plan = sift_plan_cache_get(rel, s->cx);
+	b.manifest_ver = plan->manifest_version;
+	walk_units(rel, s, plan, snap, staged, nstaged, false, plan_unit, &b);
 	out->staged_dead = staged;
 	out->nstaged = (uint32) nstaged;
 }
@@ -158,6 +163,7 @@ sift_f2_scan_morsel_begin(IndexScanDesc scan, SiftF2Sink sink, void *arg, const 
 	MemoryContext old = MemoryContextSwitchTo(s->cx);
 	MorselCx   *m = palloc0(sizeof(MorselCx));
 
+	sift_standby_recycled_attach();
 	s->sink = sink;
 	s->sink_arg = arg;
 	s->sink_leaves = leaves;

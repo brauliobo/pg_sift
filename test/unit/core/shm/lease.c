@@ -49,6 +49,8 @@ hooked_read_u64(volatile pg_atomic_uint64 *p)
 	return pg_atomic_read_u64(p);
 }
 
+#undef pg_atomic_compare_exchange_u32
+#undef pg_atomic_read_u64
 #define pg_atomic_compare_exchange_u32 hooked_cas_u32
 #define pg_atomic_read_u64 hooked_read_u64
 

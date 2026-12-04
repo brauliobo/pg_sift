@@ -103,6 +103,7 @@ const SiftTableFormatOps sift_tbl_v2_ops = {
 	.ddl_before = sift_tbl_f2_ddl_before,
 	.ddl_after = sift_tbl_f2_ddl_after,
 	.paths_changed = sift_tbl_f2_paths_changed,
+	.paths_check = sift_tbl_f2_paths_check,
 	.filter_page = sift_tbl_f2_fetch_filter_page,
 	.slot_getattr_single = sift_f2_slot_getattr_single,
 	.fetch_order = sift_tbl_f2_fetch_order,

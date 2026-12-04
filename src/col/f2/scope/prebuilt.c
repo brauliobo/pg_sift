@@ -257,153 +257,142 @@ flip_fault(void)
 #endif
 }
 
+/* The working copy of blk in x: the buffer is locked and registered the first time a patch asks for it */
+static Page
+flip_page(SiftXlog *x, Relation rel, BlockNumber blk, Page *orig)
+{
+	for (int i = 0; i < x->n; i++)
+		if (BufferGetBlockNumber(x->buf[i]) == blk)
+		{
+			*orig = BufferGetPage(x->buf[i]);
+			return x->page[i];
+		}
+	{
+		Page		work = sift_xlog_register(x, sift_blk_read(rel, blk, BUFFER_LOCK_EXCLUSIVE), 0);
+
+		*orig = BufferGetPage(x->buf[x->n - 1]);
+		flip_fault();
+		return work;
+	}
+}
+
+/* The payload pages [stream_off, stream_off + n) spans */
+static uint64
+stream_pages(uint64 stream_off, uint64 n, uint64 *first)
+{
+	*first = SIFT_PAYLOAD_PAGE(stream_off);
+	return n == 0 ? 0 : SIFT_PAYLOAD_PAGE(stream_off + n - 1) - *first + 1;
+}
+
 /*
- * WAL-log an in-place overwrite of [stream_off, stream_off + len + zero_tail) on a PREBUILT
- * data-stream part (unreferenced by any active reader), computing the exact CRC32C delta.
+ * The in-place overwrite of [stream_off, stream_off + len + zero_tail) on a PREBUILT data-stream part (unreferenced by any active reader), into the record x: the exact CRC32C
+ * delta of the range
  */
-static void
-patch_stream_range(Relation rel, const SiftPart *part, uint64 stream_off,
-				   const char *data, uint64 len, uint64 zero_tail, uint32 *delta_crc)
+static uint32
+patch_stream_range(SiftXlog *x, Relation rel, const SiftPart *part, uint64 stream_off, const char *data, uint64 len, uint64 zero_tail)
 {
 	uint64		total = len + zero_tail;
 	uint64		off = stream_off;
 	uint64		done = 0;
 	pg_crc32c	old_crc,
 				new_crc;
-	SiftXlog   *x = palloc0(sizeof(SiftXlog));
-	BlockNumber prev_blk = InvalidBlockNumber;
-	uint32		holdoff = InterruptHoldoffCount;
 
+	if (total == 0)
+		return 0;
 	INIT_CRC32C(old_crc);
 	INIT_CRC32C(new_crc);
-	if (total == 0)
+	while (done < total)
 	{
-		*delta_crc = 0;
-		return;
-	}
-	PG_TRY();
-	{
-		while (done < total)
+		uint64		in_page = SIFT_PAYLOAD_OFF(off);
+		uint64		take = Min(total - done, SIFT_PAGE_PAYLOAD - in_page);
+		BlockNumber blk = sift_part_page_block(part, SIFT_PAYLOAD_PAGE(off));
+		Page		orig,
+					work = flip_page(x, rel, blk, &orig);
+		char	   *dst;
+
+		sift_page_expect(rel, orig, blk, SIFT_PT_DATA, part->hdr.part_gen, part->hdr.part_id);
+		if (in_page + take > SiftPageGetUsed(orig))
+			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Block %u: in-place scope patch [%llu, %llu) exceeds used %u.",
+							 blk, (unsigned long long) in_page, (unsigned long long) (in_page + take), SiftPageGetUsed(orig));
+		dst = SiftPageGetData(work) + in_page;
+		COMP_CRC32C(old_crc, SiftPageGetData(orig) + in_page, (Size) take);
+		if (done < len)
 		{
-			uint64		pno = SIFT_PAYLOAD_PAGE(off);
-			uint64		in_page = SIFT_PAYLOAD_OFF(off);
-			uint64		take = Min(total - done, SIFT_PAGE_PAYLOAD - in_page);
-			BlockNumber blk = sift_part_page_block(part, pno);
-			Buffer		buf;
-			Page		orig,
-						work;
-			char	   *dst;
+			uint64		copy = Min(take, len - done);
 
-			if (x->n == MAX_GENERIC_XLOG_PAGES || (x->n > 0 && blk <= prev_blk))
-				sift_xlog_done(x);
-			if (x->n == 0)
-				*x = sift_xlog_start(rel);
-			buf = sift_blk_read(rel, blk, BUFFER_LOCK_EXCLUSIVE);
-			work = sift_xlog_register(x, buf, 0);
-			flip_fault();
-			prev_blk = blk;
-			orig = BufferGetPage(buf);
-			sift_page_expect(rel, orig, blk, SIFT_PT_DATA, part->hdr.part_gen, part->hdr.part_id);
-			if (in_page + take > SiftPageGetUsed(orig))
-				SIFT_SEG_CORRUPT(rel, part->hdr.part_gen,
-								 "Block %u: in-place scope patch [%llu, %llu) exceeds used %u.",
-								 blk, (unsigned long long) in_page, (unsigned long long) (in_page + take),
-								 SiftPageGetUsed(orig));
-			dst = SiftPageGetData(work) + in_page;
-			COMP_CRC32C(old_crc, SiftPageGetData(orig) + in_page, (Size) take);
-			if (done < len)
-			{
-				uint64		copy = Min(take, len - done);
-
-				memcpy(dst, data + done, (Size) copy);
-				if (copy < take)
-					memset(dst + copy, 0, (Size) (take - copy));
-			}
-			else
-				memset(dst, 0, (Size) take);
-			COMP_CRC32C(new_crc, dst, (Size) take);
-			off += take;
-			done += take;
+			memcpy(dst, data + done, (Size) copy);
+			if (copy < take)
+				memset(dst + copy, 0, (Size) (take - copy));
 		}
-		sift_xlog_done(x);
+		else
+			memset(dst, 0, (Size) take);
+		COMP_CRC32C(new_crc, dst, (Size) take);
+		off += take;
+		done += take;
 	}
-	PG_CATCH();
-	{
-		sift_xlog_catch_release(x, holdoff, InvalidBuffer);
-		PG_RE_THROW();
-	}
-	PG_END_TRY();
-	pfree(x);
 	FIN_CRC32C(old_crc);
 	FIN_CRC32C(new_crc);
-	*delta_crc = old_crc ^ new_crc;
+	return old_crc ^ new_crc;
 }
 
+/* The part header in the record x: the cth and hot header written where the stream is inline, else the CRC of the section changed by crc_delta */
 static void
-patch_header_page(Relation rel, const SiftPart *part, const ScopeChunkTreeHdr *cth,
+patch_header_page(SiftXlog *x, Relation rel, const SiftPart *part, const ScopeChunkTreeHdr *cth,
 				  const char *hdr_data, uint32 hdr_len, uint32 hot_hdr_off, uint64 hdr_span,
 				  uint32 crc_delta, bool inline_stream)
 {
-	SiftXlog   *x = palloc0(sizeof(SiftXlog));
-	uint32		holdoff = InterruptHoldoffCount;
+	Page		orig,
+				hpage = flip_page(x, rel, part->header_blk, &orig);
+	SiftPartHeaderData *ph;
+	SiftSecDirEntry *sdir;
+	int			sec_idx = -1;
 
-	PG_TRY();
-	{
-		Buffer		hbuf;
-		Page		orig,
-					hpage;
-		SiftPartHeaderData *ph;
-		SiftSecDirEntry *sdir;
-		int			sec_idx = -1;
-
-		*x = sift_xlog_start(rel);
-		hbuf = sift_blk_read(rel, part->header_blk, BUFFER_LOCK_EXCLUSIVE);
-		hpage = sift_xlog_register(x, hbuf, 0);
-		flip_fault();
-		orig = BufferGetPage(hbuf);
-		sift_page_expect(rel, orig, part->header_blk, SIFT_PT_PARTHDR, part->hdr.part_gen, part->hdr.part_id);
-		if (!sift_page_sum_ok(orig))
-			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Block %u: part header checksum mismatch.", part->header_blk);
-		ph = (SiftPartHeaderData *) SiftPageGetData(hpage);
-		sdir = (SiftSecDirEntry *) (SiftPageGetData(hpage) + ph->secdir_off);
-		for (uint16 i = 0; i < ph->nsec; i++)
-			if (sdir[i].tag == SEC_SCOPE_HDR)
-			{
-				sec_idx = (int) i;
-				break;
-			}
-		if (sec_idx < 0)
-			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Block %u: missing scope section directory entry.", part->header_blk);
-		if (inline_stream)
+	sift_page_expect(rel, orig, part->header_blk, SIFT_PT_PARTHDR, part->hdr.part_gen, part->hdr.part_id);
+	if (!sift_page_sum_ok(orig))
+		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Block %u: part header checksum mismatch.", part->header_blk);
+	ph = (SiftPartHeaderData *) SiftPageGetData(hpage);
+	sdir = (SiftSecDirEntry *) (SiftPageGetData(hpage) + ph->secdir_off);
+	for (uint16 i = 0; i < ph->nsec; i++)
+		if (sdir[i].tag == SEC_SCOPE_HDR)
 		{
-			char	   *sec_base = SiftPageGetData(hpage) + sdir[sec_idx].off;
-
-			memcpy(sec_base, cth, sizeof(*cth));
-			memcpy(sec_base + hot_hdr_off, hdr_data, hdr_len);
-			if (hdr_span > hdr_len)
-				memset(sec_base + hot_hdr_off + hdr_len, 0, (Size) (hdr_span - hdr_len));
-			if (!(sdir[sec_idx].flags & SIFT_SEC_FLAG_NO_CRC))
-				sdir[sec_idx].crc32c = sift_crc32c(sec_base, sdir[sec_idx].len);
+			sec_idx = (int) i;
+			break;
 		}
-		else if (!(sdir[sec_idx].flags & SIFT_SEC_FLAG_NO_CRC))
-			sdir[sec_idx].crc32c ^= crc_delta;
-		sift_page_seal(hpage);
-		sift_xlog_done(x);
-	}
-	PG_CATCH();
+	if (sec_idx < 0)
+		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Block %u: missing scope section directory entry.", part->header_blk);
+	if (inline_stream)
 	{
-		sift_xlog_catch_release(x, holdoff, InvalidBuffer);
-		PG_RE_THROW();
+		char	   *sec_base = SiftPageGetData(hpage) + sdir[sec_idx].off;
+
+		memcpy(sec_base, cth, sizeof(*cth));
+		memcpy(sec_base + hot_hdr_off, hdr_data, hdr_len);
+		if (hdr_span > hdr_len)
+			memset(sec_base + hot_hdr_off + hdr_len, 0, (Size) (hdr_span - hdr_len));
+		if (!(sdir[sec_idx].flags & SIFT_SEC_FLAG_NO_CRC))
+			sdir[sec_idx].crc32c = sift_crc32c(sec_base, sdir[sec_idx].len);
 	}
-	PG_END_TRY();
-	pfree(x);
+	else if (!(sdir[sec_idx].flags & SIFT_SEC_FLAG_NO_CRC))
+		sdir[sec_idx].crc32c ^= crc_delta;
+	sift_page_seal(hpage);
+}
+
+/* The pages of the stream the flip patches (cth and hot header) and the header page fit one record, which a crash or an error leaves whole or not written at all */
+static bool
+flip_fits_one_record(uint64 sec_off, uint32 hot_hdr_off, uint64 hdr_span)
+{
+	uint64		a0,
+				b0,
+				na = stream_pages(sec_off, sizeof(ScopeChunkTreeHdr), &a0),
+				nb = stream_pages(sec_off + hot_hdr_off, hdr_span, &b0);
+	int64		shared = (int64) Min(a0 + na, b0 + nb) - (int64) Max(a0, b0);
+
+	return na + nb - Max(shared, 0) + 1 <= MAX_GENERIC_XLOG_PAGES;
 }
 
 /*
- * Zero-copy in-place PREBUILT -> ACTIVE flip: patches ONLY cth + hot_hdr + part header CRC32C
- * on the existing PREBUILT part's blocks when the re-packed hot_hdr fits its reserved slot.
- * Returns the exact same header_blk and meta_gen (part->hdr.part_gen) so no blocks are copied
- * or freed into fsm_free. Safe because PREBUILT summaries are invisible to readers (!indisvalid).
+ * Zero-copy in-place PREBUILT -> ACTIVE flip: patches ONLY cth + hot_hdr + part header CRC32C on the existing PREBUILT part's blocks, in one record, when the re-packed hot_hdr fits its
+ * reserved slot and the pages fit a record. Returns the exact same header_blk and meta_gen (part->hdr.part_gen) so no blocks are copied or freed into fsm_free. Safe because PREBUILT
+ * summaries are invisible to readers (!indisvalid).
  */
 static bool
 fast_flip_inplace(Relation rel, int ord, const ScopeChunkReader *r, const ScopeChunkTreeHdr *cth,
@@ -415,6 +404,8 @@ fast_flip_inplace(Relation rel, int ord, const ScopeChunkReader *r, const ScopeC
 				slot_cap,
 				hdr_span;
 	bool		inline_stream;
+	SiftXlog   *x;
+	uint32		holdoff = InterruptHoldoffCount;
 
 	if (part == NULL || sec == NULL || part->is_packed || part->remote != NULL ||
 		part->header_blk == InvalidBlockNumber || part->hdr.nrows != nkeys || sec->tag != SEC_SCOPE_HDR)
@@ -429,28 +420,34 @@ fast_flip_inplace(Relation rel, int ord, const ScopeChunkReader *r, const ScopeC
 	if (hdr_span > slot_cap)
 		return false;
 	inline_stream = (part->hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) != 0;
-	if (inline_stream)
+	if (inline_stream ? !(sec->flags & SIFT_SEC_FLAG_INLINE) || sec->len < sizeof(*cth)
+		: (sec->flags & SIFT_SEC_FLAG_INLINE) || part->hdr.total_extents == 0 || sec->off + sec->len > part->hdr.stream_bytes ||
+		!flip_fits_one_record(sec->off, r->hdr.hot_hdr_off, hdr_span))
+		return false;
+	x = palloc0(sizeof(SiftXlog));
+	PG_TRY();
 	{
-		if (!(sec->flags & SIFT_SEC_FLAG_INLINE) || sec->len < sizeof(*cth))
-			return false;
-		patch_header_page(rel, part, cth, new_hdr_data, new_hdr_len, r->hdr.hot_hdr_off, hdr_span, 0, true);
-	}
-	else
-	{
-		uint32		delta_cth = 0,
-					delta_hdr = 0,
-					crc_delta;
+		*x = sift_xlog_start(rel);
+		if (inline_stream)
+			patch_header_page(x, rel, part, cth, new_hdr_data, new_hdr_len, r->hdr.hot_hdr_off, hdr_span, 0, true);
+		else
+		{
+			uint32		delta_cth = patch_stream_range(x, rel, part, sec->off, (const char *) cth, sizeof(*cth), 0),
+						delta_hdr = patch_stream_range(x, rel, part, sec->off + r->hdr.hot_hdr_off, new_hdr_data, new_hdr_len, hdr_span - new_hdr_len);
+			uint32		crc_delta = crc32c_shift_zeros(delta_cth, sec->len - sizeof(*cth)) ^
+				crc32c_shift_zeros(delta_hdr, sec->len - (r->hdr.hot_hdr_off + hdr_span));
 
-		if ((sec->flags & SIFT_SEC_FLAG_INLINE) || part->hdr.total_extents == 0 ||
-			sec->off + sec->len > part->hdr.stream_bytes)
-			return false;
-		patch_stream_range(rel, part, sec->off, (const char *) cth, sizeof(*cth), 0, &delta_cth);
-		patch_stream_range(rel, part, sec->off + r->hdr.hot_hdr_off, new_hdr_data, new_hdr_len,
-						   hdr_span - new_hdr_len, &delta_hdr);
-		crc_delta = crc32c_shift_zeros(delta_cth, sec->len - sizeof(*cth)) ^
-			crc32c_shift_zeros(delta_hdr, sec->len - (r->hdr.hot_hdr_off + hdr_span));
-		patch_header_page(rel, part, NULL, NULL, 0, 0, 0, crc_delta, false);
+			patch_header_page(x, rel, part, NULL, NULL, 0, 0, 0, crc_delta, false);
+		}
+		sift_xlog_done(x);
 	}
+	PG_CATCH();
+	{
+		sift_xlog_catch_release(x, holdoff, InvalidBuffer);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	pfree(x);
 	sift_scope_hot_cache_forget(&rel->rd_locator);
 #ifdef SIFT_TESTING
 	if (!(sec->flags & SIFT_SEC_FLAG_NO_CRC) && sec->len <= (UINT64CONST(64) << 20))

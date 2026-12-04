@@ -190,13 +190,33 @@ sift_fsm_set_chain_flag(FsmCtx *c, SiftXlog *x, bool on)
 }
 
 /* Logs the record and lets go of every page it holds but block 0, which the call keeps */
+/* The pages of x but block 0, which stays the ctx's */
+static void
+xlog_release_own(FsmCtx *c, SiftXlog *x)
+{
+	for (int i = 0; i < x->n; i++)
+		if (x->buf[i] != c->buf0)
+			UnlockReleaseBuffer(x->buf[i]);
+	x->n = 0;
+}
+
 void
 sift_fsm_xlog_done(FsmCtx *c, SiftXlog *x)
 {
 	sift_xlog_finish(x);
+	xlog_release_own(c, x);
+}
+
+void
+sift_fsm_xlog_catch(FsmCtx *c, SiftXlog *x, uint32 holdoff)
+{
+	uint32		nown = 0;
+
 	for (int i = 0; i < x->n; i++)
-		if (x->buf[i] != c->buf0)
-			UnlockReleaseBuffer(x->buf[i]);
+		nown += x->buf[i] != c->buf0;
+	InterruptHoldoffCount = Max(InterruptHoldoffCount, holdoff + nown);
+	sift_xlog_abort(x);
+	xlog_release_own(c, x);
 }
 
 BlockNumber
@@ -206,6 +226,14 @@ sift_fsm_high_water(FsmCtx *c)
 }
 
 /* Moves high_water over n blocks, in a record of its own (P3): the first block of them */
+void
+sift_fsm_high_water_check(Relation rel, BlockNumber start, uint32 n)
+{
+	if ((uint64) start + n >= SIFT_F2_LOCK_FLOOR)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift index \"%s\" cannot grow past %u blocks", RelationGetRelationName(rel), SIFT_F2_LOCK_FLOOR),
+						errhint("Split the table, or partition it, so that each index is smaller.")));
+}
+
 static BlockNumber
 extend_high_water(FsmCtx *c, uint32 n)
 {
@@ -216,9 +244,7 @@ extend_high_water(FsmCtx *c, uint32 n)
 	x = sift_xlog_start(c->rel);
 	start = sift_fsm_high_water(c);
 
-	if ((uint64) start + n >= SIFT_F2_LOCK_FLOOR)
-		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift index \"%s\" cannot grow past %u blocks", RelationGetRelationName(c->rel), SIFT_F2_LOCK_FLOOR),
-						errhint("Split the table, or partition it, so that each index is smaller.")));
+	sift_fsm_high_water_check(c->rel, start, n);
 	sift_fsm_set_high_water(c, &x, start + n);
 	sift_xlog_finish(&x);
 	return start;
@@ -403,11 +429,21 @@ alloc_locked(FsmCtx *c, uint32 nblocks)
 	return e;
 }
 
+static void
+ctx_lock(FsmCtx *c)
+{
+	sift_fsm_ctx_horizon(c);
+	SIFT_NOTE_BLOCK0_X(SIFT_B0_FSM);
+	c->buf0 = sift_col_meta_lock(c->rel, BUFFER_LOCK_EXCLUSIVE);
+}
+
 FsmCtx
 sift_fsm_ctx_open(Relation rel)
 {
-	SIFT_NOTE_BLOCK0_X(SIFT_B0_FSM);
-	return (FsmCtx) {.rel = rel,.buf0 = sift_col_meta_lock(rel, BUFFER_LOCK_EXCLUSIVE)};
+	FsmCtx		c = {.rel = rel};
+
+	ctx_lock(&c);
+	return c;
 }
 
 /*
@@ -427,8 +463,18 @@ sift_fsm_ctx_exclusive(FsmCtx *c)
 	if (!c->shared)
 		return;
 	UnlockReleaseBuffer(c->buf0);
+	c->buf0 = InvalidBuffer;
 	c->shared = false;
-	c->buf0 = sift_fsm_ctx_open(c->rel).buf0;
+	ctx_lock(c);
+}
+
+/* The PG_CATCH of a step under the ctx: block 0 is let go before the error goes on, so that a cleanup of the caller that locks it again (sift_mf_free_created_quiet) does not wait for itself */
+static void
+ctx_catch_close(FsmCtx *c, uint32 holdoff)
+{
+	SiftXlog	none = {0};
+
+	sift_xlog_catch_release(&none, holdoff, c->buf0);
 }
 
 void
@@ -598,8 +644,8 @@ meta_pool_refill(Relation rel)
 	BlockNumber pages[SIFT_LEASE_PAGES];
 	MetaPoolMisses *miss = meta_pool_entry(rel);
 	bool		pool_lost;
-	int			n = 0,
-				kept;
+	int volatile n = 0;
+	int			kept;
 
 	StaticAssertStmt(SIFT_LEASE_PAGES == SIFT_FSM_POOL_SPAN, "a pool is one window of the root");
 	if (miss->dry && ++miss->misses % META_POOL_RETRY_EVERY != 0)
@@ -622,10 +668,13 @@ meta_pool_refill(Relation rel)
 			(void) sift_f2_maint_request(rel, SIFT_MK_TAIL_SHRINK, 0);
 			n = 0;
 		}
+		sift_blk_cover(rel, pages, n);
 	}
 	PG_CATCH();
 	{
 		(void) sift_lease_page_fill(NULL, 0);
+		if (n > 0)
+			sift_fsm_note_orphans(&rel->rd_locator);
 		PG_RE_THROW();
 	}
 	PG_END_TRY();
@@ -653,14 +702,25 @@ sift_fsm_alloc_meta_page(Relation rel)
 	BlockNumber blk;
 	FsmCtx		c;
 	bool		grew;
+	uint32		holdoff;
 
 	if (sift_lease_page_pop(&rel->rd_locator, &blk) || (meta_pool_refill(rel) && sift_lease_page_pop(&rel->rd_locator, &blk)))
 		return blk;
+	holdoff = InterruptHoldoffCount;
 	c = sift_fsm_ctx_open(rel);
-	blk = sift_fsm_alloc_meta_locked(&c);
-	grew = !sift_fsm_meta_move_active(rel) && sift_fsm_below_reserve(&c);
-	if (grew)
-		sift_fsm_grow_meta(&c);
+	PG_TRY();
+	{
+		blk = sift_fsm_alloc_meta_locked(&c);
+		grew = !sift_fsm_meta_move_active(rel) && sift_fsm_below_reserve(&c);
+		if (grew)
+			sift_fsm_grow_meta(&c);
+	}
+	PG_CATCH();
+	{
+		ctx_catch_close(&c, holdoff);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	sift_fsm_ctx_close(&c);
 	if (grew)
 	{
@@ -670,99 +730,34 @@ sift_fsm_alloc_meta_page(Relation rel)
 	return blk;
 }
 
-/* Is there room for n entries in the tail of the queue; the tail page locked and checked when it is (or InvalidBuffer) */
-static Buffer
-queue_tail_with_room(Relation rel, Page root, int n)
-{
-	BlockNumber tail = FSMM(root)->quarantine_tail;
-	Buffer		buf;
-
-	if (tail == InvalidBlockNumber)
-		return InvalidBuffer;
-	buf = sift_fsm_lock_list_page(rel, tail, SIFT_FSM_CLASS_QUEUE);
-	if (SIFT_FSM_PAGE_CAP - FSMP(BufferGetPage(buf))->nentries >= (uint32) n)
-		return buf;
-	UnlockReleaseBuffer(buf);
-	return InvalidBuffer;
-}
-
 static void
-queue_new_tail(FsmCtx *c)
+reserve_release(FsmCtx *c, int n)
 {
-	for (;;)
-	{
-		SiftXlog	x = sift_xlog_start(c->rel);
-		Buffer		rootbuf = sift_fsm_lock_root(c->rel);
-		Page		root = sift_xlog_register(&x, rootbuf, 0);
-		SiftFsmMetaPageData *m = FSMM(root);
-		BlockNumber blk = sift_fsm_slab_take(c->rel, &x, root);
-		Page		page;
-
-		if (blk == InvalidBlockNumber)
-		{
-			sift_xlog_abort(&x);
-			UnlockReleaseBuffer(rootbuf);
-			sift_fsm_grow_meta(c);
-			continue;
-		}
-		if (m->quarantine_tail != InvalidBlockNumber)
-		{
-			Buffer		obuf = sift_fsm_lock_list_page(c->rel, m->quarantine_tail, SIFT_FSM_CLASS_QUEUE);
-			Page		old = sift_xlog_register(&x, obuf, 0);
-
-			FSMP(old)->next_blk = blk;
-			sift_fsm_list_seal(old);
-		}
-		else
-			m->quarantine_head = blk;
-		m->quarantine_tail = blk;
-		page = sift_xlog_register(&x, sift_blk_new(c->rel, blk), GENERIC_XLOG_FULL_IMAGE);
-		sift_fsm_init_list_page(page, SIFT_FSM_CLASS_QUEUE, SIFT_FSM_PAGE_DEFERRED, InvalidBlockNumber);
-		sift_fsm_list_seal(page);
-		sift_fsm_root_seal(root);
-		sift_xlog_done(&x);
-		return;
-	}
+	if (!sift_fsm_release_room(c->rel, n))
+		sift_fsm_queue_new_tail(c);
 }
 
+/* Room in the queue for n, made under block 0 shared (a new tail is one record under block 1, which a release under block 0 exclusive waits for): block 0 is exclusive only to grow the slabs */
 void
-sift_fsm_reserve_release(Relation rel, Buffer buf0, int n)
+sift_fsm_prepare_release(Relation rel, int n)
 {
-	FsmCtx		c = {.rel = rel,.buf0 = buf0};
-	Buffer		rootbuf = sift_fsm_lock_root(rel);
-	Buffer		tail = queue_tail_with_room(rel, BufferGetPage(rootbuf), n);
+	FsmCtx		c;
+	uint32		holdoff = InterruptHoldoffCount;
 
-	UnlockReleaseBuffer(rootbuf);
-	if (tail != InvalidBuffer)
-	{
-		UnlockReleaseBuffer(tail);
+	if (sift_fsm_release_room(rel, n))
 		return;
-	}
-	queue_new_tail(&c);
-}
-
-void
-sift_fsm_release_in(Relation rel, SiftXlog *x, const SiftExtent *ext, int n, FullTransactionId safexid)
-{
-	Buffer		rootbuf = sift_fsm_lock_root(rel);
-	Page		root = sift_xlog_register(x, rootbuf, 0);
-	SiftFsmMetaPageData *m = FSMM(root);
-	Buffer		tail;
-	Page		page;
-
-	sift_fsm_release_guard(rel, root, ext, n);
-	tail = queue_tail_with_room(rel, root, n);
-	if (tail == InvalidBuffer)
-		SIFT_CORRUPT(rel, "The queue of released extents has no room for %d: sift_fsm_reserve_release was not called.", n);
-	page = sift_xlog_register(x, tail, 0);
-	for (int i = 0; i < n; i++)
+	c = ctx_open_shared(rel);
+	PG_TRY();
 	{
-		FSMP(page)->ext[FSMP(page)->nentries++] = (SiftFsmExtent) {.start = ext[i].start,.nblocks = ext[i].nblocks,.safexid = safexid};
-		m->quarantine_blocks += ext[i].nblocks;
+		sift_fsm_queue_new_tail(&c);
 	}
-	m->quarantine_extents += n;
-	sift_fsm_list_seal(page);
-	sift_fsm_root_seal(root);
+	PG_CATCH();
+	{
+		ctx_catch_close(&c, holdoff);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	sift_fsm_ctx_close(&c);
 }
 
 void
@@ -775,7 +770,7 @@ sift_fsm_release(Relation rel, const SiftExtent *ext, int n, FullTransactionId s
 		int			take = Min(n, (int) SIFT_FSM_PAGE_CAP);
 		SiftXlog	x;
 
-		sift_fsm_reserve_release(rel, c.buf0, take);
+		reserve_release(&c, take);
 		x = sift_xlog_start(rel);
 		sift_fsm_release_in(rel, &x, ext, take, safexid);
 		sift_xlog_done(&x);
@@ -942,6 +937,7 @@ sift_fsm_tail_shrink(Relation rel, bool relocated)
 	SiftTailShrinkResult res = {0};
 	BlockNumber new_hw,
 				nblocks;
+	FullTransactionId standby;
 	FsmCtx		c;
 
 	/* The locks of the sweep and of the cut are WAL-logged for a standby, which takes a transaction id */
@@ -963,10 +959,11 @@ sift_fsm_tail_shrink(Relation rel, bool relocated)
 		return res;
 	}
 	sift_fsm_meta_pool_drain(rel);
+	standby = sift_maint_standby_streams() ? sift_standby_safe_horizon(rel, false) : InvalidFullTransactionId;
 	c = sift_fsm_ctx_open(rel);
 	c.exclusive = true;
 	c.trim_inner_slabs = relocated && rel->rd_rel->relkind == RELKIND_INDEX;
-	c.standby_horizon = sift_maint_standby_streams() ? sift_standby_safe_horizon(rel, false) : InvalidFullTransactionId;
+	c.standby_horizon = standby;
 	(void) sift_fsm_reclaim_locked(&c, &new_hw);
 	sift_fsm_ctx_close(&c);
 	nblocks = RelationGetNumberOfBlocks(rel);

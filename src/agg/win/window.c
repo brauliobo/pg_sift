@@ -590,7 +590,7 @@ window_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel)
 			continue;
 		for (WinPartMode mode = WIN_EXACT; mode <= WIN_REGROUP; mode++)
 			if (window_try(root, input_rel, output_rel, &src[i], q->windowClause, mode))
-				return;
+				break;
 	}
 }
 
@@ -646,7 +646,7 @@ distinct_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel)
 			continue;
 		for (WinPartMode mode = WIN_EXACT; mode <= WIN_REGROUP; mode++)
 			if (distinct_try(&p, keys, rest, mode))
-				return;
+				break;
 	}
 }
 

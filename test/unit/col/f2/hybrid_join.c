@@ -7,8 +7,8 @@
  *   - H6b: emit_subpart() builds SEC_VERS in SiftPartBuf (no StringInfoData 1 GB cap).
  *   - T3-9: pass-through dict-code remap runs lazily one granule at a time in hyb_fill_cb()
  *          instead of materializing every remapped granule in og->rec.
- *   - T3-10: emit_subpart() uses sorted cursors for excs/rz and classify_granules() runs a
- *          backward sweep so trailing dirty chains settle in O(1) passes.
+ *   - T3-10: emit_subpart() uses sorted cursors for excs/rz and classify_granules() rewrites a
+ *          boundary-sharing chain whole from its last dirty granule, and an underfilled chain.
  */
 #include "postgres.h"
 
@@ -30,19 +30,8 @@
 
 int64_t		sift_limit_eff[SIFT_LIM_COUNT];
 
-/* ---- Counter wrapper around sift_hyb_dirty_reset for T3-10 ---- */
-static uint32 g_dirty_resets = 0;
-
-static void
-counted_hyb_dirty_reset(SiftHybDirtyMap *dm)
-{
-	g_dirty_resets++;
-	sift_hyb_dirty_reset(dm);
-}
-
-#define sift_hyb_dirty_reset counted_hyb_dirty_reset
 #include "col/f2/compact/hybrid.c"
-#undef sift_hyb_dirty_reset
+#include "col/f2/compact/hybrid_class.c"
 
 #include "col/f2/compact/hybrid_write.c"
 
@@ -640,7 +629,7 @@ test_t3_9_h6b_t3_10_lazy_remap_vers_cursors(void)
 	SiftHybridCtx hx = {.spec = &spec,.in = &hin,.ngens = 1};
 	SiftHybridOutGran *grans;
 	uint32		ng_out = 0;
-	ClassItem	items[NG];
+	SiftHybClassItem items[NG];
 	SiftCompactResult res = {0};
 	SiftPartDesc out_d;
 	uint32		code_map[2] = {1, 3};
@@ -697,7 +686,7 @@ test_t3_9_h6b_t3_10_lazy_remap_vers_cursors(void)
 		m0.tids[g] = memcpy(palloc(NROWS * sizeof(uint64)), tids, sizeof(tids));
 		m0.tid_end[g] = sift_granule_tid_end(m0.recs[g]);
 
-		items[g] = (ClassItem) {.p = 0,.g = g,.rewrite = false,.epoch_ok = true,.epoch_id = 0};
+		items[g] = (SiftHybClassItem) {.p = 0,.g = g,.rewrite = false,.epoch_ok = true,.epoch_id = 0};
 		if (g % 2 == 0)
 		{
 			src_excs[n_src_excs++] = (SiftVariantExcSummary) {.granule = g,.col = 1,.n_entries = (uint16) (g + 1)};
@@ -802,9 +791,9 @@ test_t3_9_h6b_t3_10_lazy_remap_vers_cursors(void)
 	reset_captures();
 }
 
-/* ---- T3-10: classify_granules backward sweep settles chains in O(1) passes ---- */
+/* ---- T3-10: classify_granules spreads a dirty granule over the chain its keys overlap ---- */
 static void
-test_t3_10_classify_backward_sweep(void)
+test_t3_10_classify_chains(void)
 {
 	enum
 	{
@@ -819,7 +808,7 @@ test_t3_10_classify_backward_sweep(void)
 	SiftHybridCtx hx = {.spec = &spec,.in = &hin,.ngens = 1,.km_spec = ks};
 	SiftKeyMarksBuilder *kb;
 	uint64		km_len = 0;
-	ClassItem  *items = NULL;
+	SiftHybClassItem *items = NULL;
 	uint32		total = 0,
 				n_pass;
 
@@ -855,12 +844,8 @@ test_t3_10_classify_backward_sweep(void)
 	hin.km_ok = sift_key_marks_open(hin.km_blob, km_len, &ks, N, &hin.km) == NULL && hin.km.has_hi;
 	SIFT_CHECK(hin.km_ok);
 
-	g_dirty_resets = 0;
 	n_pass = classify_granules(&hx, &items, &total);
 	SIFT_CHECK(total == N && n_pass == 0);
-	SIFT_CHECKF(g_dirty_resets <= 8,
-				"T3-10 boundary-sharing chain took %u dirty_reset passes (O(N^2) without backward sweep)",
-				g_dirty_resets);
 	pfree(items);
 	pfree(hin.km_blob);
 
@@ -880,12 +865,8 @@ test_t3_10_classify_backward_sweep(void)
 	hin.km_ok = sift_key_marks_open(hin.km_blob, km_len, &ks, N, &hin.km) == NULL && hin.km.has_hi;
 	SIFT_CHECK(hin.km_ok);
 
-	g_dirty_resets = 0;
 	n_pass = classify_granules(&hx, &items, &total);
 	SIFT_CHECK(total == N && n_pass == 1);
-	SIFT_CHECKF(g_dirty_resets <= 8,
-				"T3-10 underfilled chain took %u dirty_reset passes (O(N^2) without backward sweep)",
-				g_dirty_resets);
 	pfree(items);
 	pfree(hin.km_blob);
 }
@@ -896,6 +877,6 @@ main(void)
 	test_c2_dict_plan_owns_strings();
 	test_c14_join_preserves_tid_hash_ext_flag();
 	test_t3_9_h6b_t3_10_lazy_remap_vers_cursors();
-	test_t3_10_classify_backward_sweep();
+	test_t3_10_classify_chains();
 	return sift_check_summary();
 }

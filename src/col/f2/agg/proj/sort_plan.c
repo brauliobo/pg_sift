@@ -51,6 +51,7 @@
 #include "core/memtrack.h"
 #include "core/opclass.h"
 #include "table/dispatch.h"
+#include "table/f2/cost_hook.h"
 #include "table/f2/slot.h"
 
 #define SORT_LIMIT_GUESS		100		/* the rows a LIMIT whose value the plan does not know is costed for */
@@ -264,6 +265,7 @@ typedef struct SortPlan
 	SortSpec	spec;
 	List	   *keys;
 	double		read_rows;		/* the rows of the projection a statement with residual quals reads to fill its limit */
+	double		base_rows;		/* the rows of the relation the chosen projection does not hold yet: the scan reads them from the base parts */
 } SortPlan;
 
 static const Var *
@@ -460,7 +462,7 @@ compile_ios(SortPlan *p)
 	SortSpec   *s = &p->spec;
 	Oid			relid = planner_rt_fetch(p->rel->relid, p->root)->relid;
 
-	if (s->residual)
+	if (s->residual || p->ix == NULL)
 		return false;
 	pull_varattnos((Node *) p->rel->reltarget->exprs, p->rel->relid, &need);
 	foreach_node(RestrictInfo, ri, p->rel->baserestrictinfo)
@@ -488,6 +490,18 @@ unknown_param_values(SiftAggProjQuery *q, const List *keys)
 	for (int k = 0; k < list_length(keys); k++)
 		if (!IsA(lsecond(list_nth_node(List, keys, k)), Const))
 			q->pred[k].cell = NULL;
+}
+
+/* The rows of the relation the chosen projection does not stand for under the snapshot: the scan reads them from the relation */
+static double
+rest_rows(const SortPlan *p)
+{
+	Relation	heap = p->ix != NULL ? table_open(planner_rt_fetch(p->rel->relid, p->root)->relid, NoLock) : NULL;
+	double		rows = sift_agg_proj_plan_rest_rows((SiftAggProjHost) {.rel = p->owner,.store = p->store,.heap = heap}, p->spec.proj, p->rel->tuples);
+
+	if (heap != NULL)
+		table_close(heap, NoLock);
+	return rows;
 }
 
 /* The ready sort projection of the relation that serves the statement by its order; its name, "" when there is none */
@@ -518,9 +532,11 @@ pick_projection(SortPlan *p, const SiftProjPred *preds)
 		}
 	}
 	best = sift_agg_proj_pick_sort(spec, n, &p->cols, &q);
-	if (best >= 0)
-		strlcpy(p->spec.proj, def[best]->name, sizeof(p->spec.proj));
-	return best >= 0;
+	if (best < 0)
+		return false;
+	strlcpy(p->spec.proj, def[best]->name, sizeof(p->spec.proj));
+	p->base_rows = rest_rows(p);
+	return true;
 }
 
 /* No ORDER BY and no LIMIT: the rows the statement's predicates on the leading sort columns select, in any order */
@@ -580,6 +596,13 @@ compile_on(SortPlan *p)
 	return pick_projection(p, preds);
 }
 
+/* A row the scan reads from its relation: a random page of the heap (none for an index-only one where the map has the page all-visible), or a row of a sift_table */
+static double
+row_fetch_cost(const SortPlan *p)
+{
+	return p->ix == NULL ? SIFT_TBL_F2_FETCH_ROW_US / SIFT_TBL_COST_UNIT_US : random_page_cost * (p->spec.ios ? 1.0 - p->rel->allvisfrac : 1.0);
+}
+
 static void
 add_sort_path(SortPlan *p)
 {
@@ -593,7 +616,7 @@ add_sort_path(SortPlan *p)
 	cp->path.pathkeys = p->root->query_pathkeys;
 	cp->path.rows = rows;
 	cp->path.startup_cost = 100 * cpu_operator_cost;
-	cp->path.total_cost = cp->path.startup_cost + read * (cpu_tuple_cost + (is_lookup(p->root) ? cpu_index_tuple_cost : random_page_cost * (p->spec.ios ? 1.0 - p->rel->allvisfrac : 1.0)));
+	cp->path.total_cost = cp->path.startup_cost + read * (cpu_tuple_cost + row_fetch_cost(p)) + p->base_rows * cpu_tuple_cost;
 	cp->methods = &sort_path_methods;
 	cp->custom_private = sort_pack(&p->spec, p->keys);
 	add_path(p->rel, &cp->path);
@@ -738,13 +761,13 @@ fetch_row(ProjSortState *st, uint64 tid, TupleTableSlot *slot)
 
 /* Whether the row at tid is visible and, when quals, the statement's quals hold on it: the row of a cell the projection could not judge */
 static bool
-vet_row(void *arg, uint64 tid, bool quals)
+vet_row(void *arg, SiftVisF2Guard *guard, uint64 tid, bool quals)
 {
 	ProjSortState  *st = arg;
 	ExprContext *econtext = st->css.ss.ps.ps_ExprContext;
 	bool		ok;
 
-	if (!quals && sift_agg_sort_ios_visible(st->css.ss.ss_currentRelation, tid, &st->vmbuf))
+	if (!quals && st->index != NULL && sift_agg_sort_ios_trusted(guard, st->css.ss.ps.state->es_snapshot) && sift_agg_sort_ios_visible(st->css.ss.ss_currentRelation, tid, &st->vmbuf) && sift_vis_f2_current(guard))
 		return true;
 	if (!fetch_visible(st, tid, st->vet_slot))
 		return false;

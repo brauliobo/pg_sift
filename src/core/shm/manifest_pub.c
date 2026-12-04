@@ -147,6 +147,7 @@ slot_adopt(SiftShmIndexSlot *s, const RelFileLocator *locator)
 	pg_atomic_write_u64(&s->snap_hits, 0);
 	pg_atomic_write_u64(&s->snap_misses, 0);
 	pg_atomic_write_u64(&s->building, 0);
+	s->holds = 0;
 }
 
 /* A meta with no snapshot of the version the slot has the snapshot of (the counters of a VACUUM, the flags of a TTL): the snapshot is of the version, and stays */
@@ -167,6 +168,13 @@ sift_shm_slot_swap_snap(SiftShmIndexSlot *s, dsa_pointer dp)
 	old = sift_shm_slot_set_snap(s, dp);
 	LWLockRelease(&s->build_lock);
 	return old;
+}
+
+/* Whether the slot is held at version `version`: its holds count the commits of that version alone */
+static bool
+held_at(const SiftShmIndexSlot *s, uint64 version)
+{
+	return (s->meta.state_flags & SIFT_SHM_SLOT_HELD) && s->meta.manifest_version == version;
 }
 
 #define TICK_EVERY		64
@@ -202,23 +210,31 @@ slot_put(Table *t, SiftShmIndexSlot *s, const SiftShmIndexMeta *meta, SnapWrite 
 		m.state_flags |= SIFT_SHM_SLOT_REUSABLE;
 	else if (write != SNAP_HOLD || !RelFileLocatorEquals(s->meta.locator, m.locator))
 		*old = sift_shm_slot_set_snap(s, dp);
+	s->holds = write != SNAP_HOLD ? 0 : held_at(s, m.manifest_version) ? s->holds + 1 : 1;
 	sift_shm_meta_write(s, &m);
 	pg_atomic_write_u64(&s->last_used_tick, sift_shm_tick(t));
 	return STEADY_WRITTEN;
 }
 
-/* The slot is dead or quarantined (flags) for the index of the locator, its meta read and written in one hold of its build_lock */
+/* The slot is dead or quarantined (flags) for the index of the locator (build_lock held) */
+static void
+slot_mark_locked(Table *t, SiftShmIndexSlot *s, const RelFileLocator *locator, uint32 flags)
+{
+	SiftShmIndexMeta m = RelFileLocatorEquals(s->meta.locator, *locator) ? s->meta : (SiftShmIndexMeta) {.locator = *locator};
+
+	m.state_flags = flags;
+	slot_adopt(s, locator);
+	s->holds = 0;
+	sift_shm_meta_write(s, &m);
+	pg_atomic_write_u64(&s->last_used_tick, sift_shm_tick(t));
+}
+
+/* The same, its meta read and written in one hold of its build_lock */
 static void
 slot_mark(Table *t, SiftShmIndexSlot *s, const RelFileLocator *locator, uint32 flags)
 {
-	SiftShmIndexMeta m;
-
 	LWLockAcquire(&s->build_lock, LW_EXCLUSIVE);
-	m = RelFileLocatorEquals(s->meta.locator, *locator) ? s->meta : (SiftShmIndexMeta) {.locator = *locator};
-	m.state_flags = flags;
-	slot_adopt(s, locator);
-	sift_shm_meta_write(s, &m);
-	pg_atomic_write_u64(&s->last_used_tick, sift_shm_tick(t));
+	slot_mark_locked(t, s, locator, flags);
 	LWLockRelease(&s->build_lock);
 }
 
@@ -335,16 +351,27 @@ publish_claimed(Table *t, dsa_area *a, const SiftShmIndexMeta *m, SnapWrite writ
 }
 
 void
+sift_shm_manifest_attach(void)
+{
+	Table	   *t;
+
+	if (sift_shm_manifest_enabled() && (t = sift_shm_registry()) != NULL)
+		(void) sift_shm_area_attach(t, SIFT_SHM_AREA_ATTACH);
+}
+
+bool
 sift_shm_manifest_hold(const RelFileLocator *locator, uint64 version)
 {
 	Table	   *t;
 	SiftShmIndexMeta m = {.locator = *locator,.manifest_version = version,.state_flags = SIFT_SHM_SLOT_HELD};
+	Steady		steady;
 
 	if (!sift_shm_manifest_enabled() || (t = sift_shm_registry()) == NULL)
-		return;
+		return false;
 	sift_xact_track_file(locator);
-	if (write_steady(t, NULL, &m, SNAP_HOLD, InvalidDsaPointer) == STEADY_NO)
-		(void) publish_claimed(t, NULL, &m, SNAP_HOLD, InvalidDsaPointer);
+	if ((steady = write_steady(t, NULL, &m, SNAP_HOLD, InvalidDsaPointer)) == STEADY_NO)
+		steady = publish_claimed(t, NULL, &m, SNAP_HOLD, InvalidDsaPointer);
+	return steady == STEADY_WRITTEN;
 }
 
 /* The reader that is to make the snapshot of the version: the first one to claim it since the slot lost its snapshot. An index with no slot yet has none to claim: claim_lock gives it one */
@@ -571,8 +598,9 @@ sift_shm_manifest_forget(const RelFileLocator *locator)
 	invalidate(locator, false, SIFT_SHM_AREA_HELD);
 }
 
-void
-sift_shm_manifest_unhold(const RelFileLocator *locator)
+/* One hold of the slot of the locator still held at `version` let go; a failed commit puts the slot out of service when it let go the last one */
+static void
+hold_release(const RelFileLocator *locator, uint64 version, bool failed)
 {
 	Table	   *t;
 	SiftShmIndexSlot *s;
@@ -582,9 +610,26 @@ sift_shm_manifest_unhold(const RelFileLocator *locator)
 		return;
 	claim_lock = &t->claim[sift_shm_claim_shard(locator)].lock;
 	LWLockAcquire(claim_lock, LW_EXCLUSIVE);
-	if ((s = slot_find(t, locator)) != NULL && (s->meta.state_flags & SIFT_SHM_SLOT_HELD))
-		slot_mark(t, s, locator, SIFT_SHM_SLOT_DEAD);
+	if ((s = slot_find(t, locator)) != NULL)
+	{
+		LWLockAcquire(&s->build_lock, LW_EXCLUSIVE);
+		if (RelFileLocatorEquals(s->meta.locator, *locator) && held_at(s, version) && s->holds > 0 && --s->holds == 0 && failed)
+			slot_mark_locked(t, s, locator, SIFT_SHM_SLOT_DEAD);
+		LWLockRelease(&s->build_lock);
+	}
 	LWLockRelease(claim_lock);
+}
+
+void
+sift_shm_manifest_hold_end(const RelFileLocator *locator, uint64 version)
+{
+	hold_release(locator, version, false);
+}
+
+void
+sift_shm_manifest_unhold(const RelFileLocator *locator, uint64 version)
+{
+	hold_release(locator, version, true);
 }
 
 #define DROP_BATCH	64
@@ -670,13 +715,38 @@ sift_shm_manifest_stats(SiftShmManifestStats *stats)
 
 #define EVICT_STEP_CAP	64
 
-static bool
-evict_is_skipped(const uint32 *skipped, int nskipped, uint32 idx)
+typedef struct EvictCand
 {
-	for (int i = 0; i < nskipped; i++)
-		if (skipped[i] == idx)
-			return true;
-	return false;
+	uint32		idx;
+	uint64		tick;
+} EvictCand;
+
+/* The EVICT_STEP_CAP coldest slots with a snapshot, coldest first, in one pass over the slots from the hand (an equal tick keeps the one nearer the hand): how many */
+static int
+evict_candidates(Table *t, const RelFileLocator *keep, EvictCand *c)
+{
+	uint32		hand = pg_atomic_read_u32(&t->evict_hand) & (SIFT_SHM_MANIFEST_SLOTS - 1);
+	int			n = 0;
+
+	for (uint32 k = 0; k < SIFT_SHM_MANIFEST_SLOTS; k++)
+	{
+		uint32		idx = (hand + k) & (SIFT_SHM_MANIFEST_SLOTS - 1);
+		SiftShmIndexSlot *s = &t->slot[idx];
+		uint64		tick;
+		int			at;
+
+		if (pg_atomic_read_u64(&s->current_snap_dp) == InvalidDsaPointer || (keep != NULL && RelFileLocatorEquals(s->meta.locator, *keep)))
+			continue;
+		tick = pg_atomic_read_u64(&s->last_used_tick);
+		if (n == EVICT_STEP_CAP && tick >= c[n - 1].tick)
+			continue;
+		at = Min(n, EVICT_STEP_CAP - 1);
+		for (; at > 0 && c[at - 1].tick > tick; at--)
+			c[at] = c[at - 1];
+		c[at] = (EvictCand) {idx, tick};
+		n = Min(n + 1, EVICT_STEP_CAP);
+	}
+	return n;
 }
 
 /*
@@ -688,8 +758,8 @@ evict_is_skipped(const uint32 *skipped, int nskipped, uint32 idx)
 bool
 sift_shm_snap_evict(Table *t, dsa_area *a, const RelFileLocator *keep, Size need)
 {
-	uint32		skipped[EVICT_STEP_CAP];
-	int			nskipped = 0;
+	EvictCand	cand[EVICT_STEP_CAP];
+	int			ncand;
 
 	if (t == NULL || a == NULL)
 		return false;
@@ -702,66 +772,33 @@ sift_shm_snap_evict(Table *t, dsa_area *a, const RelFileLocator *keep, Size need
 		return false;
 
 	pg_atomic_fetch_add_u64(&t->clock, 1);
-
-	for (int step = 0; step < EVICT_STEP_CAP; step++)
+	ncand = evict_candidates(t, keep, cand);
+	for (int i = 0; i < ncand; i++)
 	{
-		uint32		hand = pg_atomic_read_u32(&t->evict_hand) & (SIFT_SHM_MANIFEST_SLOTS - 1);
-		int			victim = -1;
-		uint64		victim_tick = UINT64_MAX;
-		SiftShmIndexSlot *s;
+		uint32		victim = cand[i].idx;
+		SiftShmIndexSlot *s = &t->slot[victim];
 		dsa_pointer dp;
 
-		for (uint32 k = 0; k < SIFT_SHM_MANIFEST_SLOTS; k++)
-		{
-			uint32		idx = (hand + k) & (SIFT_SHM_MANIFEST_SLOTS - 1);
-			uint64		tick;
-
-			s = &t->slot[idx];
-			if (pg_atomic_read_u64(&s->current_snap_dp) == InvalidDsaPointer)
-				continue;
-			tick = pg_atomic_read_u64(&s->last_used_tick);
-			if (victim >= 0 && tick >= victim_tick)
-				continue;
-			if (keep != NULL && RelFileLocatorEquals(s->meta.locator, *keep))
-				continue;
-			if (evict_is_skipped(skipped, nskipped, idx))
-				continue;
-			victim = (int) idx;
-			victim_tick = tick;
-		}
-		if (victim < 0)
-			break;
-		s = &t->slot[victim];
 		if (!LWLockConditionalAcquire(&s->build_lock, LW_EXCLUSIVE))
+			continue;
+		dp = pg_atomic_read_u64(&s->current_snap_dp);
+		if (dp != InvalidDsaPointer && (keep == NULL || !RelFileLocatorEquals(s->meta.locator, *keep)) &&
+			pg_atomic_read_u32(&((SiftShmManifestSnap *) dsa_get_address(a, dp))->refcount) == 1)
 		{
-			if (nskipped < EVICT_STEP_CAP)
-				skipped[nskipped++] = (uint32) victim;
+			SiftShmIndexMeta meta = s->meta;
+			dsa_pointer old = sift_shm_slot_set_snap(s, InvalidDsaPointer);
+
+			meta.state_flags &= ~(SIFT_SHM_SLOT_HAS_SNAP | SIFT_SHM_SLOT_REUSABLE);
+			sift_shm_meta_write(s, &meta);
+			LWLockRelease(&s->build_lock);
+			sift_shm_snap_retire(t, a, old);
+			sift_shm_note_eviction(SIFT_SHM_MANIFEST, 1);
+			pg_atomic_write_u32(&t->evict_hand, (victim + 1) & (SIFT_SHM_MANIFEST_SLOTS - 1));
+			if (sift_shm_reserve_shared(SIFT_SHM_MANIFEST, need))
+				return true;
 			continue;
 		}
-		dp = pg_atomic_read_u64(&s->current_snap_dp);
-		if (dp != InvalidDsaPointer && (keep == NULL || !RelFileLocatorEquals(s->meta.locator, *keep)))
-		{
-			SiftShmManifestSnap *snap = dsa_get_address(a, dp);
-
-			if (pg_atomic_read_u32(&snap->refcount) == 1)
-			{
-				SiftShmIndexMeta meta = s->meta;
-				dsa_pointer old = sift_shm_slot_set_snap(s, InvalidDsaPointer);
-
-				meta.state_flags &= ~(SIFT_SHM_SLOT_HAS_SNAP | SIFT_SHM_SLOT_REUSABLE);
-				sift_shm_meta_write(s, &meta);
-				LWLockRelease(&s->build_lock);
-				sift_shm_snap_retire(t, a, old);
-				sift_shm_note_eviction(SIFT_SHM_MANIFEST, 1);
-				pg_atomic_write_u32(&t->evict_hand, ((uint32) victim + 1) & (SIFT_SHM_MANIFEST_SLOTS - 1));
-				if (sift_shm_reserve_shared(SIFT_SHM_MANIFEST, need))
-					return true;
-				continue;
-			}
-		}
 		LWLockRelease(&s->build_lock);
-		if (nskipped < EVICT_STEP_CAP)
-			skipped[nskipped++] = (uint32) victim;
 	}
 	sift_shm_reclaim_now(t, a, false);
 	return sift_shm_reserve_shared(SIFT_SHM_MANIFEST, need);
@@ -926,75 +963,4 @@ sift_shm_snap_build(Table *t, dsa_area *a, const RelFileLocator *locator, const 
 	pg_atomic_fetch_add_u32(&t->snaps_live, 1);
 	pg_atomic_fetch_add_u64(&t->snap_bytes, total);
 	return self;
-}
-
-/* Backend-local tracker for active cache-lifetime snapshot pins so area_leave never leaks refcounts on FATAL */
-#define CACHE_PIN_MAX 64
-static struct
-{
-	const SiftShmManifestSnap *snap;
-	dsa_pointer dp;
-	uint32		refs;
-} cache_pins[CACHE_PIN_MAX];
-static int ncache_pins;
-
-const SiftShmManifestSnap *
-sift_shm_snap_pin_cache(const RelFileLocator *locator, uint64 version)
-{
-	const SiftShmManifestSnap *snap;
-	dsa_pointer dp;
-
-	snap = sift_shm_snap_pin_raw(locator, version);
-	if (snap == NULL)
-		return NULL;
-	dp = snap->self_dp;
-	for (int i = 0; i < ncache_pins; i++)
-		if (cache_pins[i].dp == dp)
-		{
-			cache_pins[i].refs++;
-			return snap;
-		}
-	if (ncache_pins < CACHE_PIN_MAX)
-	{
-		cache_pins[ncache_pins].snap = snap;
-		cache_pins[ncache_pins].dp = dp;
-		cache_pins[ncache_pins].refs = 1;
-		ncache_pins++;
-		return snap;
-	}
-	/* Over backend active-pin limit: fall back to private copy cleanly */
-	sift_shm_snap_decref_raw(dp);
-	return NULL;
-}
-
-void
-sift_shm_snap_unpin_cache(const SiftShmManifestSnap *snap)
-{
-	/* Never dereference snap after area_leave() has detached DSA and drained cache_pins during backend exit. */
-	if (snap == NULL || ncache_pins == 0 || !sift_shm_area_attached())
-		return;
-	for (int i = 0; i < ncache_pins; i++)
-		if (cache_pins[i].snap == snap)
-		{
-			dsa_pointer dp = cache_pins[i].dp;
-
-			if (--cache_pins[i].refs == 0)
-				cache_pins[i] = cache_pins[--ncache_pins];
-			sift_shm_snap_decref_raw(dp);
-			return;
-		}
-}
-
-void
-sift_shm_cache_pins_release_all(void)
-{
-	while (ncache_pins > 0)
-	{
-		dsa_pointer dp = cache_pins[ncache_pins - 1].dp;
-		uint32		refs = cache_pins[ncache_pins - 1].refs;
-
-		ncache_pins--;
-		while (refs-- > 0)
-			sift_shm_snap_decref_raw(dp);
-	}
 }

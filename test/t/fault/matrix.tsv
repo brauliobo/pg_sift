@@ -524,3 +524,12 @@ f2_scope_refill.gate-f2scope.immediate	f2_scope_refill	gate:f2scope	immediate	fu
 f2_col_delta.gate-f2coldelta.terminate	f2_col_delta	gate:f2coldelta	terminate	quick
 f2_col_delta.gate-f2coldelta.cancel	f2_col_delta	gate:f2coldelta	cancel	full
 f2_col_delta.gate-f2coldelta.immediate	f2_col_delta	gate:f2coldelta	immediate	full
+f2_col_cic.gate-f2manifest.terminate	f2_col_cic	gate:f2manifest	terminate	quick
+f2_col_cic.gate-f2manifest.cancel	f2_col_cic	gate:f2manifest	cancel	full
+f2_col_cic.gate-f2manifest.immediate	f2_col_cic	gate:f2manifest	immediate	full
+f2_reindex_c.gate-f2manifest.terminate	f2_reindex_c	gate:f2manifest	terminate	quick
+f2_reindex_c.gate-f2manifest.cancel	f2_reindex_c	gate:f2manifest	cancel	full
+f2_reindex_c.gate-f2manifest.immediate	f2_reindex_c	gate:f2manifest	immediate	full
+f2_scope_cic.gate-f2manifest.terminate	f2_scope_cic	gate:f2manifest	terminate	quick
+f2_scope_cic.gate-f2manifest.cancel	f2_scope_cic	gate:f2manifest	cancel	full
+f2_scope_cic.gate-f2manifest.immediate	f2_scope_cic	gate:f2manifest	immediate	full

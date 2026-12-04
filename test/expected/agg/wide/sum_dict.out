@@ -307,7 +307,7 @@ SELECT n, scan_workers(q) FROM ushapes ORDER BY n;
 ---+--------------------------------------------------------------------------------------------------------------------------------
  1 | workers
  2 | workers
- 3 | Parallel Restriction: a group key of a type the scan does not group by its bytes is held by codes of the process that read it
+ 3 | workers
  4 | workers
  5 | workers
  6 | workers

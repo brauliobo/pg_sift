@@ -151,6 +151,10 @@ if [[ $MODE == affected ]]; then
 	flag() { [[ gh:$1 =~ $RE ]] && echo true || echo false; }
 	cassert=false
 	for f in ${FILES[@]+"${FILES[@]}"}; do [[ $f == src/*.c && -f $REPO/$f ]] && grep -qE "$ASSERT_MARK" "$REPO/$f" && cassert=true; done
+	# the sanitizer jobs of ci.yml (`sanitizers`, ci-san.yml): every C source of the engine and the unit harness, and a run of every job
+	sanitizers=false
+	[[ $RE == . ]] && sanitizers=true
+	for f in ${FILES[@]+"${FILES[@]}"}; do [[ $f =~ ^(src/.*\.[ch]|test/(unit|common)/) ]] && sanitizers=true; done
 	# the fast tier of a pull request (SIFT_CI_JOBS): the regression tests, the cheap checks, and the tests the diff itself touches; the rest runs on main
 	FAST='^(installcheck-|isolation-emulated$|coverage$|tools-build$|format-isolation$|perf-gate-|f2-perf-gate$|tap-shell-(agg/viability_gate|col/f2/(build_efficiency_gate|perf_cic_concurrent|perf_f2_mem_gate|perf_maint_async_storm)|core/storage_bpr)$)'
 	for f in ${FILES[@]+"${FILES[@]}"}; do
@@ -177,6 +181,7 @@ if [[ $MODE == affected ]]; then
 			echo "fastpg=$fastpg"
 			echo "cassert=$cassert"
 			echo "cassertjobs=$ASSERT_JOBS"
+			echo "sanitizers=$sanitizers"
 			echo "compat=$COMPAT_JOBS"
 			echo "compat17=$COMPAT_JOBS_17"
 			echo "compatarm=$COMPAT_JOBS_ARM"

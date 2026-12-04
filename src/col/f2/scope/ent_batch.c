@@ -11,6 +11,7 @@
 #include "col/f2/scope/mem.h"
 #include "col/granule/filter.h"
 #include "col/skip/skip.h"
+#include "col/f2/cube/span.h"
 #include "core/cmp.h"
 
 #define BATCH_MAX 256
@@ -35,7 +36,7 @@ zone_meets_span(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const SiftSco
 	if (span->all)
 		return true;
 	z = sift_f2s_slot_zone(p, s, p->sc->time_leaf, g);
-	return !(z.flags & SIFT_ZONE_NONE) && sift_scope_scale_time(z.max, p->sc->time_unit) >= span->lo && sift_scope_scale_time(z.min, p->sc->time_unit) < span->hi;
+	return !(z.flags & SIFT_ZONE_NONE) && sift_scope_span_meets(span, sift_scope_scale_time(z.min, p->sc->time_unit), sift_scope_scale_time(z.max, p->sc->time_unit));
 }
 
 static void
@@ -323,8 +324,8 @@ sift_f2s_members_cubes(void *arg, const int64 *members, uint32 n, SiftScopeSpan 
 		if (!span.all)
 		{
 			mo_lo = sift_scope_month_of(span.lo);
-			mo_hi = sift_scope_month_of(span.hi - 1);
-			span_ok = (span.lo <= sift_scope_month_start(mo_lo)) && (span.hi >= sift_scope_month_end(mo_hi));
+			mo_hi = sift_scope_span_last_month(&span);
+			span_ok = sift_scope_span_holds_months(&span, mo_lo, mo_hi);
 		}
 		if (span_ok)
 		{
@@ -357,7 +358,7 @@ sift_f2s_members_cubes(void *arg, const int64 *members, uint32 n, SiftScopeSpan 
 			{
 				time.use[i] = true;
 				time.lo[i] = span.lo == PG_INT64_MIN ? PG_INT64_MIN : span.lo / p->sc->time_unit;
-				time.hi[i] = span.hi == PG_INT64_MAX ? PG_INT64_MAX : span.hi / p->sc->time_unit;
+				time.hi[i] = span.hi_open ? PG_INT64_MAX : span.hi / p->sc->time_unit;
 			}
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope member part");
 	if (sift_f2_key_set(p->rel, &f, &pred, 1, &keys))

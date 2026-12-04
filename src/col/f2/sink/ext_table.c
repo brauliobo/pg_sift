@@ -24,28 +24,20 @@ struct PullTable
 	SiftF2Batch b;				/* the granule being sliced, valid until the next granule of its part */
 };
 
-static void
-put_value(SiftVec *v, void *data, const ColView *cv, uint32 at, uint32 j, bool bools)
+/* Row at of the view as a cell, an integer also as the double a vector of floats reads */
+static SiftCell
+view_cell(const ColView *cv, uint32 at)
 {
-	switch (v->type)
+	switch (cv->kind)
 	{
-		case SVEC_F64:
-			((double *) data)[j] = cv->kind == SIFT_CELL_F8 ? cv->f[at] : (double) cv->i[at];
-			break;
-		case SVEC_STRVIEW:
-		case SVEC_DICT32:
-			((SiftStrView *) data)[j] = bools ? sift_f2_pull_bool_text(cv->i[at]) : sift_vstr_make(cv->s[at], cv->slen[at]);
-			break;
-		case SVEC_I32:
-			((int32 *) data)[j] = (int32) cv->i[at];
-			break;
-		case SVEC_BOOL:
-			((uint8 *) data)[j] = cv->i[at] != 0;
-			break;
-		default:
-			((int64 *) data)[j] = cv->i[at];
+		case SIFT_CELL_INT:
+			return (SiftCell) {.i = cv->i[at],.f = (double) cv->i[at]};
+		case SIFT_CELL_F8:
+			return (SiftCell) {.f = cv->f[at]};
+		case SIFT_CELL_STR:
 			break;
 	}
+	return (SiftCell) {.s = cv->s[at],.slen = cv->slen[at]};
 }
 
 /* the rows [off, off + cnt) of column i from the view of its leaf */
@@ -64,7 +56,11 @@ fill_col(SiftF2Pull *p, int i, uint16 off, uint16 cnt)
 		p->valid[i][j >> 6] |= (uint64) ok << (j & 63);
 		nulls |= !ok;
 		if (ok)
-			put_value(v, v->data, cv, off + j, j, p->bools[i] != NULL);
+		{
+			const SiftCell cell = view_cell(cv, off + j);
+
+			sift_f2_pull_put_cell(p, v->type, v->data, j, &cell, p->bools[i] != NULL);
+		}
 	}
 	v->valid = nulls ? p->valid[i] : NULL;
 	v->all_valid = !nulls;
@@ -153,14 +149,18 @@ table_child(SiftF2Pull *p, int g, int c)
 	gr->child_type[c] = v.type;
 	gr->child_dict[c] = NULL;
 	gr->child_valid[c] = palloc0(((n + 63) / 64 + 1) * sizeof(uint64));
-	gr->child_data[c] = palloc_aligned(Max((Size) n * sizeof(SiftStrView), 1) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
+	gr->child_data[c] = palloc_aligned(Max((Size) n * sift_vec_cell_size(v.type), 1) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
 	for (uint32 r = 0; r < p->n; r++)
 		for (uint32 e = gr->lay.offsets[r]; e < gr->lay.offsets[r + 1]; e++)
 		{
 			if (pc->kind)
 				((int64 *) gr->child_data[c])[e] = elem_kind(cv, e);
 			else if (!cv->isnull[e])
-				put_value(&v, gr->child_data[c], cv, e, e, false);
+			{
+				const SiftCell cell = view_cell(cv, e);
+
+				sift_f2_pull_put_cell(p, v.type, gr->child_data[c], e, &cell, false);
+			}
 			p->poison[r >> 6] |= (uint64) (!pc->kind && elem_unheld(cv, e)) << (r & 63);
 			gr->child_valid[c][e >> 6] |= (uint64) (pc->kind || !cv->isnull[e]) << (e & 63);
 		}

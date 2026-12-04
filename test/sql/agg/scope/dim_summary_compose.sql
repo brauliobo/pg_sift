@@ -183,4 +183,16 @@ SELECT pg_temp.same(:'q_high_card') AS high_card_fallback_parity;
 \set q_unsliced 'SELECT count(*) FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 3 AND g.deleted_at IS NULL AND f.analysis->>''other'' = ''x'''
 SELECT pg_temp.same(:'q_unsliced') AS unsliced_fallback_parity;
 
+
+-- 6. The scan of the scope (not its stored summary) composes the small dimension: a window of days (not of months) and the label of the dimension in the output, so each group of the
+-- scan takes the keys of the joined dimension and its label; the answers are the heap's
+CREATE FUNCTION pg_temp.scope_summary(q text) RETURNS boolean LANGUAGE plpgsql AS $$
+BEGIN
+	RETURN jsonb_path_exists(pg_temp.plan_of(q), '$.**."Custom Plan Provider" ? (@ == "Sift Scope Summary")') AND pg_temp.same(q);
+END $$;
+\set q_scan_label 'SELECT d.label, count(*), sum(f.amount) FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id JOIN dims d ON d.id = f.dim1_id WHERE g.group_id = 3 AND g.deleted_at IS NULL AND d.enabled AND f.event_date >= ''2025-01-15'' AND f.event_date < ''2025-02-10'' GROUP BY d.label ORDER BY d.label'
+SELECT pg_temp.scope_summary(:'q_scan_label') AS scan_dim_label;
+\set q_scan_days 'SELECT count(*), sum(f.amount) FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id JOIN dims d ON d.id = f.dim1_id WHERE g.group_id = 3 AND g.deleted_at IS NULL AND d.enabled AND f.event_date >= ''2025-01-15'' AND f.event_date < ''2025-02-10'''
+SELECT pg_temp.scope_summary(:'q_scan_days') AS scan_dim_days;
+
 DROP TABLE facts, dims, entity_groups;

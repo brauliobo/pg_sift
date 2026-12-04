@@ -14,7 +14,7 @@ CC             ?= gcc
 CCACHE         ?= $(shell command -v ccache)
 PGINC          := $(shell $(PG_CONFIG) --includedir-server)
 PGCPPFLAGS     := $(shell $(PG_CONFIG) --cppflags)
-PGLIB          := -L$(shell $(PG_CONFIG) --libdir)
+PGLIB          := -L$(shell $(PG_CONFIG) --pkglibdir) -L$(shell $(PG_CONFIG) --libdir)
 PGLIBS         := $(PGLIB) -lpgport -lpgcommon $(SIFT_PGLIBS)
 FLOCK           = $(if $(shell command -v flock),flock /tmp/sift-perf.lock)
 SIFT_TEST_INC  := -I$(ROOT)
@@ -22,7 +22,7 @@ SIFT_TEST_INC  := -I$(ROOT)
 SAN_ASAN       := -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer
 OPT_plain       = -O2
 OPT_asan        = -O1 $(SAN_ASAN)
-OPT_tsan        = -O1 -fsanitize=thread
+OPT_tsan        = -O1 -fsanitize=thread -I$(COMMON)/tsan -include $(COMMON)/tsan_atomics.h
 ENV_plain       =
 ENV_asan        = ASAN_OPTIONS=detect_leaks=1:strict_string_checks=1 UBSAN_OPTIONS=print_stacktrace=1
 ENV_tsan        = TSAN_OPTIONS=halt_on_error=1:exitcode=66

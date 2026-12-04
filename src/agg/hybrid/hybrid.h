@@ -129,6 +129,8 @@ typedef struct SiftHybridBatch
 	uint16		part_slot;				/* where the row is in the store: the row locator of a TID */
 	uint32		local_g;
 	bool		exact_vis;				/* the store decided visibility of every row of the batch */
+	bool		(*vm_trusted) (void *arg);	/* not exact_vis: asked once after the visibility map was read for the rows of the batch, whether what it said holds (NULL: always) */
+	void	   *vm_arg;
 	const void *cols;					/* the store's own decoded columns of the batch, handed to the sink as they are */
 } SiftHybridBatch;
 
@@ -149,8 +151,8 @@ typedef struct SiftHybridStore
 
 /* The tuple of a TID the heap decides: visible, and with quals the structured quals too */
 typedef bool (*SiftHybridHeapCheck) (void *arg, SiftKey key, bool quals);
-/* B: clears the bits of the live rows of tid[0..n) the heap does not show, a page of all-visible rows at a time */
-typedef void (*SiftHybridBatchCheck) (void *arg, const uint64 *tid, uint64 *live, int n);
+/* B: clears the bits of live of the rows of b the heap does not show, a page of all-visible rows at a time while the store trusts the map for b (vm_trusted) */
+typedef void (*SiftHybridBatchCheck) (void *arg, const SiftHybridBatch *b, uint64 *live);
 /* B: the next hit of the text scan */
 typedef bool (*SiftHybridHitFn) (void *arg, SiftKey *key, float4 *score);
 /* B: the next whole page of unscored hits from the text scan (SIFT_OFFMASK_WORDS words) */
