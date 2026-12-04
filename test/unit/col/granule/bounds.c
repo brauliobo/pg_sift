@@ -1,8 +1,8 @@
 /*
  * col/granule/bounds.c - the decoders of col/granule on real granules (col/granule/fixture.h): the doubles of an ALP_RD chunk read by ranges and by selections
  * (ascending, repeated, descending) equal its whole decode; a stored block of exceptions whose rows, payloads, length or header are damaged, rows of a key
- * listed out of order, a _tid chunk whose end wraps, and a list of strings of a dictionary whose padding runs past its chunk, are corrupt data, raised before
- * any byte past them is read or written.
+ * listed out of order, a _tid chunk whose end wraps, a list of strings of a dictionary whose padding runs past its chunk, a mask of exceptions that names a row
+ * past its chunk and lengths of arrays that are negative or count more than 2^32 elements, are corrupt data, raised before any byte past them is read or written.
  */
 #include "postgres.h"
 
@@ -194,6 +194,73 @@ test_exceptions(const GranuleFixture *fx)
 	printf("exceptions: damaged rows and payloads of column %s are corrupt data\n", fx->cols[d.col].name);
 }
 
+static bool
+masked_exceptions(const SiftChunk *c)
+{
+	return stored_exceptions(c) && (c->exc->flags & SIFT_EXC_MASKED) && c->nrows < SIFT_GRANULE_ROWS;
+}
+
+/* A mask of the rows of exceptions with a bit set past the rows of its chunk, in the word of the last row and in a word after it */
+static void
+test_exc_mask_tail(const GranuleFixture *fx)
+{
+	Damaged		d;
+	SiftChunk	c;
+	uint64	   *mask;
+	int			nrows;
+
+	SIFT_CHECK(damaged_find(fx, masked_exceptions, &d));
+	sift_chunk_open(&d.gr->view, d.col + 1, &c);
+	mask = (uint64 *) (d.rec + ((const char *) (c.exc + 1) - d.gr->rec));
+	nrows = c.nrows;
+	sift_chunk_close(&c);
+	mask[nrows / 64] |= UINT64CONST(1) << (nrows & 63);
+	expect_corrupt(open_damaged, &d, "an exception bit past the last row", "names a row past them");
+	mask[nrows / 64] &= ~(UINT64CONST(1) << (nrows & 63));
+	mask[SIFT_EXC_MASK_WORDS - 1] |= UINT64CONST(1) << 63;
+	expect_corrupt(open_damaged, &d, "an exception bit in the last word of the mask", "names a row past them");
+	mask[SIFT_EXC_MASK_WORDS - 1] &= ~(UINT64CONST(1) << 63);
+	SIFT_CHECKF(pgshim_try(open_damaged, &d), "the mask as written: %s", pgshim_errmsg);
+	printf("exceptions: a mask bit past the %d rows of column %s is corrupt data\n", nrows, fx->cols[d.col].name);
+}
+
+typedef struct Lengths
+{
+	int64		len[4];
+	bool		isnull[4];
+	SiftArrayLayout lay;
+} Lengths;
+
+static void
+layout_of(void *arg)
+{
+	Lengths    *l = arg;
+
+	sift_array_layout_from_lengths(l->len, l->isnull, 4, &l->lay);
+}
+
+/* Lengths of arrays read as a layout: a NULL array is empty, a negative length or a sum past 32 bits is corrupt data */
+static void
+test_array_lengths(void)
+{
+	static const int64 bad[][4] = {{1, -1, 2, 3}, {INT64_MIN, 0, 0, 0}, {PG_UINT32_MAX, 1, 0, 0}, {1, 2, PG_UINT32_MAX - 2, 0}, {INT64_MAX, 0, 0, 0}};
+	Lengths		l = {.len = {2, 7, -5, 3},.isnull = {false, false, true, false}};
+
+	SIFT_CHECKF(pgshim_try(layout_of, &l), "lengths 2, 7, NULL, 3: %s", pgshim_errmsg);
+	SIFT_CHECK(l.lay.n_parents == 4 && l.lay.n_elems == 12 && l.lay.lengths[2] == 0 && l.lay.offsets[3] == 9 && l.lay.offsets[4] == 12);
+	SIFT_CHECK(l.lay.block_elem_off[0] == 0 && l.lay.block_elem_off[1] == 12);
+	for (size_t i = 0; i < lengthof(bad); i++)
+	{
+		bool		ok;
+
+		memcpy(l.len, bad[i], sizeof(l.len));
+		memset(l.isnull, 0, sizeof(l.isnull));
+		ok = pgshim_try(layout_of, &l);
+		SIFT_CHECKF(!ok && pgshim_sqlstate == ERRCODE_DATA_CORRUPTED && strstr(pgshim_errmsg, "elements after") != NULL, "lengths %zu: %s", i, ok ? "read" : pgshim_errmsg);
+	}
+	printf("arrays: negative lengths and lengths past 2^32 elements are corrupt data\n");
+}
+
 /* A block of exceptions whose payload says 4 GiB less its fixed part: its length is a multiple of 4 GiB, 0 when kept in 32 bits */
 static void
 test_exc_len_wrap(const GranuleFixture *fx)
@@ -378,6 +445,8 @@ main(void)
 	test_exceptions(fx);
 	test_exc_len_wrap(fx);
 	test_exc_header_cut(fx);
+	test_exc_mask_tail(fx);
+	test_array_lengths();
 	test_key_rows();
 	test_tid_end();
 	test_dict_cut();

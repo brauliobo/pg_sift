@@ -86,6 +86,17 @@ constant_view(SiftStorePart *p, int leaf, const SiftF2ColMap *map, const uint16 
 }
 
 /* A text leaf the sink takes as the codes of the granule's dictionary: false when the chunk has none or holds a wide value, which is read from its blob */
+/* the payload of the exception of row r of a leaf, in the context of the granule its views live in */
+static const char *
+exc_payload(SiftStorePart *p, int phys, int r, uint32 *len)
+{
+	MemoryContext old = MemoryContextSwitchTo(p->r->gcx);
+	const char *pay = sift_granule_exc_payload(&p->r->gb->view, phys, r, len);
+
+	MemoryContextSwitchTo(old);
+	return pay;
+}
+
 static bool
 codes_view(SiftStorePart *p, int phys, ColView *out, const uint64 *mask)
 {
@@ -134,7 +145,7 @@ sparse_decoded_view(SiftStorePart *p, int leaf, int phys, SiftCellKind kind, con
 			if (v.tag[r] == SIFT_COLTAG_WIDE_BLOB)
 			{
 				uint32		len;
-				const char *ref = sift_granule_exc_payload(&gb->view, phys, r, &len);
+				const char *ref = exc_payload(p, phys, r, &len);
 				struct varlena *val = (struct varlena *) DatumGetPointer(s->store->host->read_wide_blob(s->o->rel, ref, len, att->atttypid, att->attlen, p->r->gcx));
 
 				((const char **) v.s)[r] = (const char *) val;
@@ -183,7 +194,7 @@ decoded_view(SiftStorePart *p, int leaf, int phys, SiftCellKind kind, const uint
 				(mask == NULL || ((mask[r >> 6] >> (r & 63)) & 1)))
 			{
 				uint32		len;
-				const char *ref = sift_granule_exc_payload(&gb->view, phys, r, &len);
+				const char *ref = exc_payload(p, phys, r, &len);
 				struct varlena *val = (struct varlena *) DatumGetPointer(s->store->host->read_wide_blob(s->o->rel, ref, len, att->atttypid, att->attlen, p->r->gcx));
 
 				ss[r] = (const char *) val;
@@ -229,7 +240,7 @@ widened_view(SiftStorePart *p, int leaf, int phys, uint8 scale, const uint64 *ma
 		lens[r] = 0;
 		if (exc)
 		{
-			const char *payload = sift_granule_exc_payload(&gb->view, phys, r, &lens[r]);
+			const char *payload = exc_payload(p, phys, r, &lens[r]);
 
 			ss[r] = DatumGetPointer(sift_f2_num64_exception_datum(payload, lens[r], p->r->gcx));
 		}

@@ -189,7 +189,7 @@ map_member(UnRun *u, int i, const SiftF2ExtBatch *b, uint32 r)
 	const SiftF2ElemStream *es = &b->elem[u->nst + u->cols[i].map - 1];
 	uint32		at;
 
-	if (es->layout.n_parents < (uint32) b->n || ((es->poison[r >> 6] >> (r & 63)) & 1) || !find(&u->cols[i], es, es->layout.offsets[r], es->layout.offsets[r + 1], &at))
+	if (((es->poison[r >> 6] >> (r & 63)) & 1) || !find(&u->cols[i], es, es->layout.offsets[r], es->layout.offsets[r + 1], &at))
 		heap_member(u, i, b->tid[r], r);
 	else if (at != SIFT_GATHER_NONE && ((es->child_valid[1][at >> 6] >> (at & 63)) & 1))
 		number_member(u, i, b->tid[r], r, ((const double *) es->child_data[1])[at]);

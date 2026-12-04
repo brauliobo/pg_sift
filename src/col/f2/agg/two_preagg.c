@@ -57,35 +57,9 @@ typedef struct TwoPreaggCtx
 	TwoPartBind pb;
 } TwoPreaggCtx;
 
-static bool
-elem_fn_map(SiftAggElemFn fn)
-{
-	return fn >= SAGG_E_EACH;
-}
 
-static bool
-fn_ok(SiftAggElemFn fn)
-{
-	return elem_fn_map(fn) || fn == SAGG_E_RECORDSET || fn == SAGG_E_ELEMS_TEXT || fn == SAGG_E_MEMBERS;
-}
 
-static int
-find_meas(const SiftPreaggCubeDesc *cd, int leaf)
-{
-	for (int i = 0; i < cd->nmeasures; i++)
-		if (cd->meas_leaf[i] == leaf)
-			return i;
-	return -1;
-}
 
-static int
-find_dist(const SiftPreaggCubeDesc *cd, int leaf)
-{
-	for (int i = 0; i < cd->ndistinct; i++)
-		if (cd->dist_leaf[i] == leaf)
-			return i;
-	return -1;
-}
 
 static int
 col_dim(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, int c)
@@ -152,7 +126,7 @@ compile_bin_mask(const SiftPreaggCubeDesc *cd, const SiftTwoBinPred *bp, uint8 *
 static bool
 bind_dims(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, TwoPartBind *pb)
 {
-	const bool	is_map = elem_fn_map(ctx->inner_spec->ext->elem.fn);
+	const bool	is_map = sift_agg_preagg_fn_map(ctx->inner_spec->ext->elem.fn);
 	const uint8 want_kind = is_map ? SIFT_PCUBE_ELEMENTS : SIFT_PCUBE_KIND;
 	const uint64 req_dims = ctx->plan->inner_elem_dims;
 	const int	nreq = pg_popcount64(req_dims);
@@ -208,11 +182,11 @@ bind_aggs(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCub
 				break;
 			case STWO_AGG_FACT_NONNULL:
 			case STWO_AGG_ELEM_CNT_COL:
-				if ((pb->meas[j] = find_meas(cd, sift_f2_offer_leaf(o, e->col_leaf[am->ecol]))) < 0)
+				if ((pb->meas[j] = sift_agg_preagg_find_meas(cd, sift_f2_offer_leaf(o, e->col_leaf[am->ecol]))) < 0)
 					return false;
 				break;
 			case STWO_AGG_FACT_AVG:
-				if ((pb->meas[j] = find_meas(cd, sift_f2_offer_leaf(o, e->col_leaf[am->ecol]))) < 0)
+				if ((pb->meas[j] = sift_agg_preagg_find_meas(cd, sift_f2_offer_leaf(o, e->col_leaf[am->ecol]))) < 0)
 					return false;
 				if (!pb->is_list && cd->meas_kind[pb->meas[j]] < SIFT_PMEAS_F4)
 					return false;
@@ -220,7 +194,7 @@ bind_aggs(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCub
 			case STWO_AGG_ELEM_SUM:
 			case STWO_AGG_ELEM_SUM_AVG:
 			case STWO_AGG_ELEM_MINMAX:
-				if ((pb->meas[j] = find_meas(cd, sift_f2_offer_leaf(o, e->col_leaf[am->ecol]))) < 0)
+				if ((pb->meas[j] = sift_agg_preagg_find_meas(cd, sift_f2_offer_leaf(o, e->col_leaf[am->ecol]))) < 0)
 					return false;
 				if ((cd->meas_kind[pb->meas[j]] >= SIFT_PMEAS_F4) != (sift_agg_class(oa->arg.typid) == SAGG_C_F64))
 					return false;
@@ -237,7 +211,6 @@ bind_aggs(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCub
 					const bool	is_str = sift_agg_class(oa->arg.typid) == SAGG_C_TEXT;
 					int			leaf,
 								d;
-					const SiftPartDict *pd;
 
 					if (slot < 0 || slot >= ctx->u->ncols)
 						return false;
@@ -246,13 +219,8 @@ bind_aggs(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCub
 										!compile_bin_mask(cd, &am->bin, &pb->bin_mask[j])))
 						return false;
 					leaf = sift_f2_offer_leaf(o, ctx->u->cols[slot].leaf);
-					if ((d = find_dist(cd, leaf)) < 0)
+					if ((d = sift_agg_preagg_find_dist(cd, leaf)) < 0 || !sift_agg_preagg_dist_dict(o, leaf, is_str, &pb->ddict[d]))
 						return false;
-					pd = sift_part_dict_load(o->rel, o->part, leaf, SIFT_DICT_KIND_STR);
-					if (is_str != (pd != NULL))
-						return false;
-					if (is_str)
-						pb->ddict[d] = (SiftKeyDict) {.d = {.n = pd->n,.off = pd->off,.bytes = pd->bytes,.part = true},.gen = sift_agg_dict_gen(o->rel, o->desc->part_gen)};
 					pb->dist[j] = d;
 					pb->dist_str[j] = is_str;
 					pb->has_dist = true;
@@ -265,20 +233,6 @@ bind_aggs(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCub
 	return true;
 }
 
-static bool
-bind_dicts(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, TwoPartBind *pb)
-{
-	for (int d = 0; d < cd->ndims; d++)
-	{
-		const SiftPartDict *pd = cd->dim_kind[d] == SIFT_PDIM_DICT32 ? sift_part_dict_load(o->rel, o->part, cd->dim_leaf[d], SIFT_DICT_KIND_STR) : NULL;
-
-		if (cd->dim_kind[d] == SIFT_PDIM_DICT32 && pd == NULL)
-			return false;
-		if (pd != NULL)
-			pb->dict[d] = (SiftKeyDict) {.d = {.n = pd->n,.off = pd->off,.bytes = pd->bytes,.part = true},.gen = sift_agg_dict_gen(o->rel, o->desc->part_gen)};
-	}
-	return true;
-}
 
 static void
 bind_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
@@ -295,7 +249,7 @@ bind_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 		const SiftPreaggCubeDesc *cd = &pb->pp->cube[k];
 		TwoPartBind try = {0};
 
-		if (bind_dims(ctx, o, cd, &try) && bind_aggs(ctx, o, cd, &try) && bind_dicts(o, cd, &try))
+		if (bind_dims(ctx, o, cd, &try) && bind_aggs(ctx, o, cd, &try) && sift_agg_preagg_dim_dicts(o, cd, try.dict))
 		{
 			try.gen = pb->gen;
 			try.bound = true;
@@ -669,7 +623,7 @@ sift_agg_unnest_two_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_gro
 	const SiftF2ExtBatch *b;
 
 	*used_fallback = false;
-	if (!fn_ok(inner_spec->ext->elem.fn) || !sift_agg_group_takes_cells(outer_group))
+	if (!sift_agg_preagg_fn_ok(inner_spec->ext->elem.fn) || !sift_agg_group_takes_cells(outer_group))
 		return false;
 	sift_f2_unnest_open(u, inner_spec, inner_group, heap, index, keys, nkeys, snap, stats, NULL);
 	if (inner_spec->ext->where != NIL && !u->where_preds)

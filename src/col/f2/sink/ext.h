@@ -101,6 +101,7 @@ typedef struct SiftF2ElemStream
 	const SiftGranuleDict *child_dict[SIFT_F2_PULL_MAX_CHILD];
 	const uint64 *poison;
 	const uint64 *doc_valid;
+	uint64		gcx_gen;		/* the granule the slice is of: a dictionary of it has this SiftGranuleDict.gcx_gen */
 } SiftF2ElemStream;
 
 typedef struct SiftF2ExtBatch

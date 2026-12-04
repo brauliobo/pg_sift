@@ -96,8 +96,7 @@ typedef struct UnXConj
 	uint32		str_len;
 	int64		i64_val;
 	/* per-granule dictionary match cache */
-	int64		dict_gran;
-	const SiftGranuleDict *last_dict;
+	uint64		dict_gen;
 	uint32		nmatch;
 	uint32		match_code;
 	uint8	   *lut;
@@ -263,7 +262,7 @@ parse_conjunct(const Node *q, const UnStream *st, MemoryContext cx, UnXConj *cj)
 {
 	if (IsA(q, List))
 		return false;
-	*cj = (UnXConj) {.kcol = -1,.dict_gran = -1};
+	*cj = (UnXConj) {.kcol = -1};
 	if (parse_elem_cmp(q, st, cx, true, cj))
 		return true;
 	if (IsA(q, BoolExpr))
@@ -397,30 +396,6 @@ sift_f2_unnest_xtest_close(UnRun *u)
 	}
 }
 
-static void
-materialize_dict_col(const SiftF2ElemStream *es, int c, SiftVec *v, MemoryContext cx)
-{
-	const SiftGranuleDict *dict = es->child_dict[c];
-	const uint32 *codes = (const uint32 *) es->child_data[c];
-	const uint64 *valid = es->child_valid[c];
-	const uint32 n = es->n_elems;
-	SiftStrView *dict_sv;
-	SiftStrView *out;
-
-	if (v->type != SVEC_DICT32 || dict == NULL)
-		return;
-	dict_sv = MemoryContextAllocAligned(cx, Max(dict->n, 1) * sizeof(SiftStrView) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
-	for (uint32 d = 0; d < dict->n; d++)
-		dict_sv[d] = sift_vstr_make(dict->bytes + dict->off[d], dict->off[d + 1] - dict->off[d]);
-	out = MemoryContextAllocAligned(cx, Max((Size) n * sizeof(SiftStrView), 1) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
-	for (uint32 e = 0; e < n; e++)
-		if ((valid[e >> 6] >> (e & 63)) & 1)
-			out[e] = dict_sv[codes[e]];
-	v->type = SVEC_STRVIEW;
-	v->data = out;
-	v->dict = NULL;
-}
-
 void
 sift_f2_unnest_xtest_materialize_rem(const UnRun *u, const SiftF2ExtBatch *b, SiftVec ev[][SIFT_AGG_XELEM_COLS], uint32 rem)
 {
@@ -433,7 +408,7 @@ sift_f2_unnest_xtest_materialize_rem(const UnRun *u, const SiftF2ExtBatch *b, Si
 				need = true;
 		for (int c = 0; need && c < u->st[s].nchild; c++)
 			if (ev[s][c].type == SVEC_DICT32)
-				materialize_dict_col(&b->elem[s], c, &ev[s][c], u->bcx);
+				sift_granule_dict_materialize(&ev[s][c], b->elem[s].n_elems, u->bcx);
 	}
 }
 
@@ -449,12 +424,12 @@ xtest_reserve(UnXTest *xt, uint32 n)
 }
 
 static void
-xtest_prepare_dict(UnXTest *xt, UnXConj *cj, const SiftGranuleDict *dict, int64 gran)
+xtest_prepare_dict(UnXTest *xt, UnXConj *cj, const SiftGranuleDict *dict)
 {
 	uint32		nmatch = 0;
 	uint32		match_code = 0;
 
-	if (gran >= 0 && gran == cj->dict_gran && dict == cj->last_dict)
+	if (sift_dict_cache_valid(dict, cj->dict_gen))
 		return;
 	for (uint32 c = 0; c < dict->n; c++)
 	{
@@ -484,8 +459,7 @@ xtest_prepare_dict(UnXTest *xt, UnXConj *cj, const SiftGranuleDict *dict, int64 
 		}
 		memset(cj->lut + dict->n, 0, SIFT_AK_LUT_PAD);
 	}
-	cj->dict_gran = gran;
-	cj->last_dict = dict;
+	cj->dict_gen = dict->gcx_gen;
 	cj->nmatch = nmatch;
 	cj->match_code = match_code;
 }
@@ -545,7 +519,7 @@ eval_conj_chunk(const UnXConj *cj, const SiftAggStreamIn *st, uint32 abs_at, uin
 }
 
 static bool
-prepare_part_dicts(UnXTest *xt, UnXPart *pt, const SiftAggStreamIn *st, int64 gran)
+prepare_part_dicts(UnXTest *xt, UnXPart *pt, const SiftAggStreamIn *st)
 {
 	for (int j = 0; j < pt->nconj; j++)
 	{
@@ -555,7 +529,7 @@ prepare_part_dicts(UnXTest *xt, UnXPart *pt, const SiftAggStreamIn *st, int64 gr
 
 		if (!cj->is_text || vvec->type != SVEC_DICT32 || dict == NULL)
 			continue;
-		xtest_prepare_dict(xt, cj, dict, gran);
+		xtest_prepare_dict(xt, cj, dict);
 		if (cj->op == SCMP_EQ && cj->nmatch == 0)
 			return false;
 	}
@@ -563,7 +537,7 @@ prepare_part_dicts(UnXTest *xt, UnXPart *pt, const SiftAggStreamIn *st, int64 gr
 }
 
 static void
-eval_item(UnRun *u, UnXTest *xt, int k, const SiftF2ExtBatch *b, const SiftAggStreamIn *st, int64 gran)
+eval_item(UnRun *u, UnXTest *xt, int k, const SiftF2ExtBatch *b, const SiftAggStreamIn *st)
 {
 	UnXTestItem *it = &xt->item[k];
 	const uint32 base = st->lay->offsets[0] & ~(uint32) 63;
@@ -585,7 +559,7 @@ eval_item(UnRun *u, UnXTest *xt, int k, const SiftF2ExtBatch *b, const SiftAggSt
 	{
 		UnXPart    *pt = &it->part[p];
 
-		if (!prepare_part_dicts(xt, pt, st, gran))
+		if (!prepare_part_dicts(xt, pt, st))
 		{
 			memset(u->yes[k], 0, sizeof(u->yes[k]));
 			if (p == 0)
@@ -627,13 +601,11 @@ sift_f2_unnest_xtest_eval(UnRun *u, const SiftF2ExtBatch *b, const SiftAggStream
 {
 	UnXTest	   *xt = u->xtest;
 	const SiftF2PullStats *ps;
-	int64		gran;
 	uint32		handled = 0;
 
 	if (xt == NULL)
 		return 0;
 	ps = u->pull != NULL ? sift_f2_pull_stats(u->pull) : NULL;
-	gran = ps != NULL ? ps->granules_read : -1;
 	if (ps != NULL)
 	{
 		xt->dict_grans = ps->child_dict_granules;
@@ -642,7 +614,7 @@ sift_f2_unnest_xtest_eval(UnRun *u, const SiftF2ExtBatch *b, const SiftAggStream
 	for (int k = 0; k < xt->ntests; k++)
 		if (xt->item[k].active)
 		{
-			eval_item(u, xt, k, b, &in[xt->item[k].stream], gran);
+			eval_item(u, xt, k, b, &in[xt->item[k].stream]);
 			handled |= UINT32_C(1) << k;
 		}
 	return handled;

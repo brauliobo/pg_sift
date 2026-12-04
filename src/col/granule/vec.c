@@ -3,6 +3,7 @@
  */
 #include "core/host.h"
 
+#include "agg/vexpr/str.h"
 #include "col/granule/int.h"
 #include "core/cmp.h"
 #include "core/damage.h"
@@ -88,18 +89,6 @@ is_str_enc(int enc)
 		enc == SIFT_CENC_NUM128 || enc == SIFT_CENC_INTERVAL16 || enc == SIFT_CENC_FIXED16 || enc == SIFT_CENC_STR_PROMO || enc == SIFT_CENC_ALL_NULL;
 }
 
-static void
-fill_view(SiftStrView *w, const char *p, uint32 len)
-{
-	memset(w, 0, sizeof(*w));
-	w->len = len;
-	memcpy(w->prefix, p, Min(len, 4));
-	if (len <= 12)
-		memcpy(w->u.tail, p + Min(len, 4), len - Min(len, 4));
-	else
-		w->u.ptr = p;
-}
-
 static uint64
 load_be64(const char *p)
 {
@@ -126,7 +115,7 @@ cursor_bad_rows(const SiftGranVecCursor *cur, int col_row_off, int nrows)
 void
 sift_vec_cursor_open(const SiftGranuleView *v, int col, SiftVecType vtype, SiftGranVecCursor *cur)
 {
-	*cur = (SiftGranVecCursor) {.vtype = vtype};
+	*cur = (SiftGranVecCursor) {.vtype = vtype,.cx = CurrentMemoryContext};
 	if (col < 0 || col + 1 >= v->hdr->nchunks)
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("sift: column %d is not in the granule", col)));
 	sift_chunk_open(v, col + 1, &cur->chunk);
@@ -318,7 +307,7 @@ cursor_fill_strs(SiftGranVecCursor *cur, int k0, int k1, int nrows, SiftVec *dst
 		{
 			if (dst->all_valid || word_bit(valid, r))
 			{
-				fill_view(&o[r], p[k], len[k]);
+				o[r] = sift_vstr_make(p[k], len[k]);
 				k++;
 			}
 			else
@@ -346,8 +335,8 @@ cursor_fill_strs(SiftGranVecCursor *cur, int k0, int k1, int nrows, SiftVec *dst
 	}
 }
 
-void
-sift_vec_cursor_decode(SiftGranVecCursor *cur, uint32 row_off, uint16 nrows, SiftVec *dst, const SiftVariantExcStream **exc_out)
+static void
+cursor_decode(SiftGranVecCursor *cur, uint32 row_off, uint16 nrows, SiftVec *dst, const SiftVariantExcStream **exc_out)
 {
 	const SiftChunk *c = &cur->chunk;
 	int			k0,
@@ -412,6 +401,39 @@ sift_vec_cursor_decode(SiftGranVecCursor *cur, uint32 row_off, uint16 nrows, Sif
 	memset((char *) dst->data + (size_t) nrows * sift_vec_cell_size(dst->type), 0, SIFT_VEC_PAD);
 }
 
+void
+sift_granule_dict_materialize(SiftVec *v, uint32 n, MemoryContext cx)
+{
+	const SiftGranuleDict *dict = v->dict;
+	const uint32 *codes = v->data;
+	const uint64 *valid = v->all_valid ? NULL : v->valid;
+	SiftStrView *dict_sv;
+	SiftStrView *out;
+
+	if (v->type != SVEC_DICT32 || dict == NULL)
+		return;
+	dict_sv = MemoryContextAllocAligned(cx, Max(dict->n, 1) * sizeof(SiftStrView) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
+	for (uint32 d = 0; d < dict->n; d++)
+		dict_sv[d] = sift_vstr_make(dict->bytes + dict->off[d], dict->off[d + 1] - dict->off[d]);
+	out = MemoryContextAllocAligned(cx, Max((Size) n * sizeof(SiftStrView), 1) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
+	for (uint32 e = 0; e < n; e++)
+		if (valid == NULL || ((valid[e >> 6] >> (e & 63)) & 1))
+			out[e] = dict_sv[codes[e]];
+	pfree(dict_sv);
+	v->type = SVEC_STRVIEW;
+	v->data = out;
+	v->dict = NULL;
+}
+
+void
+sift_vec_cursor_decode(SiftGranVecCursor *cur, uint32 row_off, uint16 nrows, SiftVec *dst, const SiftVariantExcStream **exc_out)
+{
+	MemoryContext old = MemoryContextSwitchTo(cur->cx);
+
+	cursor_decode(cur, row_off, nrows, dst, exc_out);
+	MemoryContextSwitchTo(old);
+}
+
 /*
  * One batch of a column on its own: the cursor that decoded it is let go but for what dst points to (the dictionary is copied out of it; the chunk, the strings and the exceptions stay
  * while a view or a stream of the batch names them, and are freed when nothing of the batch points into them)
@@ -465,10 +487,8 @@ sift_granule_array_layout(const SiftGranuleView *v, int col, SiftArrayLayout *ou
 	int			n = v->hdr->nrows,
 				nb = (n + 63) / 64 + 1;
 	int64	   *vals;
-	uint32	   *lengths,
-			   *offsets,
-			   *blocks;
-	int			k = 0;
+	bool	   *isnull;
+	int			k;
 
 	if (col < 0 || col + 1 >= v->hdr->nchunks)
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("sift: column %d is not in the granule", col)));
@@ -488,21 +508,42 @@ sift_granule_array_layout(const SiftGranuleView *v, int col, SiftArrayLayout *ou
 		*out = (SiftArrayLayout) {.n_parents = n,.n_elems = 0,.block_elem_off = zeros,.lengths = zeros,.offsets = zeros};
 		return true;
 	}
-	vals = palloc(Max(c.nnonnull, 1) * sizeof(int64));
-	lengths = palloc(n * sizeof(uint32));
-	offsets = palloc((n + 1) * sizeof(uint32));
+	vals = palloc(Max(n, 1) * sizeof(int64));
+	isnull = palloc(Max(n, 1));
 	sift_chunk_ints(&c, 0, c.nnonnull, vals);
-	blocks = memcpy(palloc(nb * sizeof(uint32)), c.body + 8, nb * sizeof(uint32));
-	offsets[0] = 0;
-	for (int i = 0; i < n; i++)
+	k = c.nnonnull;
+	for (int i = n - 1; i >= 0; i--)
 	{
-		lengths[i] = sift_chunk_row_valid(&c, i) ? (uint32) vals[k++] : 0;
-		offsets[i + 1] = offsets[i] + lengths[i];
+		isnull[i] = !sift_chunk_row_valid(&c, i);
+		vals[i] = isnull[i] ? 0 : vals[--k];
 	}
 	sift_chunk_close(&c);
-	*out = (SiftArrayLayout) {.n_parents = n,.n_elems = offsets[n],.block_elem_off = blocks,.lengths = lengths,.offsets = offsets};
+	sift_array_layout_from_lengths(vals, isnull, n, out);
 	pfree(vals);
+	pfree(isnull);
 	return true;
+}
+
+void
+sift_array_layout_from_lengths(const int64 *len, const bool *isnull, uint32 n, SiftArrayLayout *out)
+{
+	uint32	   *lengths = palloc(Max(n, 1) * sizeof(uint32));
+	uint32	   *offsets = palloc((n + 1) * sizeof(uint32));
+	uint32	   *blocks = palloc(((n + 63) / 64 + 1) * sizeof(uint32));
+
+	offsets[0] = 0;
+	for (uint32 i = 0; i < n; i++)
+	{
+		const int64 l = isnull[i] ? 0 : len[i];
+
+		if (l < 0 || l > (int64) (PG_UINT32_MAX - offsets[i]))
+			SIFT_FAIL_CORRUPT("sift: array %u of a granule has " INT64_FORMAT " elements after %u", i, l, offsets[i]);
+		lengths[i] = (uint32) l;
+		offsets[i + 1] = offsets[i] + lengths[i];
+	}
+	for (uint32 k = 0; k <= (n + 63) / 64; k++)
+		blocks[k] = offsets[Min(k * 64, n)];
+	*out = (SiftArrayLayout) {.n_parents = n,.n_elems = offsets[n],.block_elem_off = blocks,.lengths = lengths,.offsets = offsets};
 }
 
 
@@ -511,7 +552,7 @@ sift_vec_cursor_open_key_present(const SiftGranuleView *v, int col, SiftGranVecC
 {
 	const SiftChunkRef *ref;
 
-	*cur = (SiftGranVecCursor) {0};
+	*cur = (SiftGranVecCursor) {.cx = CurrentMemoryContext};
 	if (col < 0 || col + 1 >= v->hdr->nchunks)
 		SIFT_DAMAGE_DATA(NULL, errmsg("sift: column %d is not in the granule", col));
 	ref = &v->hdr->chunks[col + 1];

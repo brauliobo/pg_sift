@@ -13,6 +13,7 @@
 
 #include "agg/agg.h"
 #include "agg/stats.h"
+#include "agg/vexpr/str.h"
 #include "col/f2/agg/colstat.h"
 #include "col/f2/agg/preagg_internal.h"
 #include "agg/group/int.h"
@@ -223,14 +224,6 @@ find_meas(const SiftPreaggCubeDesc *cd, int leaf, bool is_float, bool scaled)
 	return -1;
 }
 
-static int
-find_dist(const SiftPreaggCubeDesc *cd, int leaf)
-{
-	for (int k = 0; k < cd->ndistinct; k++)
-		if (cd->dist_leaf[k] == leaf)
-			return k;
-	return -1;
-}
 
 static bool
 path_measure(const SiftAggCol *arg, const SiftColDef *d)
@@ -265,7 +258,7 @@ bind_agg(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCube
 		return false;
 	else if (a->kind == SAGG_COUNT_DISTINCT)
 	{
-		const int	k = find_dist(cd, leaf),
+		const int	k = sift_agg_preagg_find_dist(cd, leaf),
 					dim = find_dim(cd, leaf, cls == SAGG_C_TEXT ? SIFT_PDIM_DICT32 : SIFT_PDIM_INT64);
 
 		if ((cls == SAGG_C_TEXT) != (d->store == SIFT_COLS_STR) || (k < 0 && dim < 0))
@@ -354,6 +347,7 @@ bind_part(SiftAggPreagg *pa, const SiftF2GranOffer *o)
 	old = MemoryContextSwitchTo(pa->pcx);
 	*pb = (PartBind) {.gen = o->desc->part_gen,.bound = true};
 	pb->agg = palloc(pa->spec->naggs * sizeof(AggBind));
+	pb->dist_dict = palloc0(pa->spec->naggs * sizeof(SiftKeyDict));
 	pb->pred_dim = palloc(Max(o->npreds, 1) * sizeof(int));
 	pb->quals = pa->quals;
 	pb->nquals = pa->nquals;
@@ -382,15 +376,10 @@ bind_part(SiftAggPreagg *pa, const SiftF2GranOffer *o)
 		pb->usable = true;
 		pb->exc = sift_part_read_section(o->rel, o->part, SEC_VARIANT_EXC, &len);
 		pb->nexc = pb->exc != NULL ? len / sizeof(*pb->exc) : 0;
-		for (int d = 0; d < cd->ndims; d++)
-		{
-			const SiftPartDict *pd = cd->dim_kind[d] == SIFT_PDIM_DICT32 ? sift_part_dict_load(pb->rel, pb->part, cd->dim_leaf[d], SIFT_DICT_KIND_STR) : NULL;
-
-			if (cd->dim_kind[d] == SIFT_PDIM_DICT32 && pd == NULL)
-				pb->usable = false;
-			else if (pd != NULL)
-				pb->dict[d] = (SiftKeyDict) {.d = {.n = pd->n,.off = pd->off,.bytes = pd->bytes,.part = true},.gen = sift_agg_dict_gen(o->rel, o->desc->part_gen)};
-		}
+		pb->usable = sift_agg_preagg_dim_dicts(o, cd, pb->dict);
+		for (int j = 0; pb->usable && j < pa->spec->naggs; j++)
+			if (pb->agg[j].src == ASRC_DIST)
+				pb->usable = sift_agg_preagg_dist_dict(o, pb->agg[j].leaf, sift_agg_class(pa->spec->agg[j].arg.typid) == SAGG_C_TEXT, &pb->dist_dict[j]);
 	}
 	MemoryContextSwitchTo(old);
 	return pb->usable;
@@ -569,21 +558,6 @@ kb_finish(SiftAggPreagg *pa)
 	return kb->vp;
 }
 
-static SiftStrView
-strview_of(const char *p, uint32 len)
-{
-	SiftStrView v = {.len = len};
-
-	if (len == 0)
-		return v;
-	memcpy(v.prefix, p, Min(len, 4));
-	if (len <= 12)
-		memcpy(v.u.tail, p + 4, len > 4 ? len - 4 : 0);
-	else
-		v.u.ptr = p;
-	return v;
-}
-
 /* ---- the sets of distinct values ---- */
 
 typedef struct DistSet
@@ -640,7 +614,7 @@ static void
 merge_dist(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran, const int *cells, int ncells, int j, const DistSet *sets)
 {
 	const bool	text = sift_agg_class(pa->spec->agg[j].arg.typid) == SAGG_C_TEXT;
-	const SiftPartDict *pd = text ? sift_part_dict_load(pb->rel, pb->part, pb->agg[j].leaf, SIFT_DICT_KIND_STR) : NULL;
+	const SiftGranuleDict *pd = &pb->dist_dict[j].d;
 
 	pa->dvec = (SiftVec) {.data = pa->ddata,.dense = true,.type = text ? SVEC_STRVIEW : SVEC_I64};
 	kb_reset(pa, pb);
@@ -650,7 +624,7 @@ merge_dist(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggCubeDesc *cd, 
 			const int	r = pa->kb->n;
 
 			if (text)
-				((SiftStrView *) pa->ddata)[r] = strview_of(pd->bytes + pd->off[sets[i].v[k]], pd->off[sets[i].v[k] + 1] - pd->off[sets[i].v[k]]);
+				((SiftStrView *) pa->ddata)[r] = sift_vstr_make(pd->bytes + pd->off[sets[i].v[k]], pd->off[sets[i].v[k] + 1] - pd->off[sets[i].v[k]]);
 			else
 				((int64 *) pa->ddata)[r] = sets[i].v[k];
 			kb_put(pa, pb, sift_pag_group(cd, gran->cells, cells[i]));

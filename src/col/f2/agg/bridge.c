@@ -13,6 +13,7 @@
 #include "utils/memutils.h"
 
 #include "agg/sip.h"
+#include "agg/vexpr/str.h"
 #include "col/am.h"
 #include "col/f2/f2.h"
 #include "col/f2/marks.h"
@@ -96,8 +97,7 @@ struct F2Src
 	uint64		tag[SIFT_VEC_LEN];
 	SiftVetWhy	batch_why;		/* why the rows of the batch are checked against the heap (f2agg_part_why): none when of one part whose rows are as the heap shows them */
 	const SiftSourceParState *par;
-	uint32		par_ref;
-	uint64		par_base;
+	F2MorselCursor par_cur;
 	F2Run		par_run;
 	SiftPartitionEntry par_e;
 	SiftPartDesc par_d;
@@ -395,21 +395,6 @@ partition_open(F2Src *s)
 
 /* ---- the batch ---- */
 
-static SiftStrView
-strview_of(const char *p, uint32 len)
-{
-	SiftStrView v = {.len = len};
-
-	if (len == 0)
-		return v;
-	memcpy(v.prefix, p, Min(len, 4));
-	if (len <= 12)
-		memcpy(v.u.tail, p + 4, len > 4 ? len - 4 : 0);
-	else
-		v.u.ptr = p;
-	return v;
-}
-
 static inline void
 set_bit(uint64 *w, int k, bool v)
 {
@@ -462,7 +447,7 @@ fill_rows(F2Src *s, const F2AggGran *g, int r0, int n, int k0, bool own_strs)
 
 						if (ok && own_strs && v->slen[r] > 12)
 							p = memcpy(MemoryContextAlloc(s->batch_cx, v->slen[r]), p, v->slen[r]);
-						((SiftStrView *) s->data[i])[k] = strview_of(p, ok ? v->slen[r] : 0);
+						((SiftStrView *) s->data[i])[k] = ok ? sift_vstr_make(p, v->slen[r]) : (SiftStrView) {0};
 					}
 					break;
 				default:
@@ -611,22 +596,10 @@ par_next_granule(F2Src *s)
 		s->gran_cx = sift_mem_allocset_create(s->cx, "sift f2 agg par gran");
 	for (;;)
 	{
-		const uint64 u = __atomic_fetch_add(s->par->next_unit, 1, __ATOMIC_RELAXED);
-		const SiftParPartRef *ref = NULL;
+		uint32		unit;
+		const SiftParPartRef *ref = sift_f2_agg_morsel_next(&s->par_cur, s->par, &unit);
 		SiftPartitionEntry e;
 
-		while (s->par_ref < s->par->nrefs)
-		{
-			const SiftParPartRef *cand = (const SiftParPartRef *) ((const char *) s->par->refs + (Size) s->par_ref * s->par->ref_bytes);
-
-			if (u < s->par_base + cand->hdr.ngranules)
-			{
-				ref = cand;
-				break;
-			}
-			s->par_base += cand->hdr.ngranules;
-			s->par_ref++;
-		}
 		if (ref == NULL)
 		{
 			run_close(s, r);
@@ -636,7 +609,13 @@ par_next_granule(F2Src *s)
 			.manifest_gen = ref->manifest_gen,.manifest_blk = ref->manifest_blk};
 		if (!s->par_have_px || s->par_px_part != ref->part_id)
 		{
+			MemoryContext old;
+
+			run_close(s, r);
+			MemoryContextReset(s->part_cx);
+			old = MemoryContextSwitchTo(s->part_cx);
 			s->par_px = f2agg_pending(s->c, &e);
+			MemoryContextSwitchTo(old);
 			s->par_px_part = ref->part_id;
 			s->par_have_px = true;
 		}
@@ -675,7 +654,7 @@ par_next_granule(F2Src *s)
 			MemoryContextSwitchTo(old);
 		}
 		{
-			const uint32 g = ref->g_base + (uint32) (u - s->par_base);
+			const uint32 g = ref->g_base + unit;
 			MemoryContext old;
 
 			if (sift_f2_agg_ruled_out(s, r->zones, g, r->part->dir[g].nrows) ||

@@ -33,7 +33,14 @@ typedef struct ArmMap
 static bool
 same_col(const SiftF2PullCol *a, const SiftF2PullCol *b)
 {
-	return a->leaf == b->leaf && a->type == b->type && a->scale == b->scale && a->kind == b->kind;
+	return a->leaf == b->leaf && a->type == b->type && a->scale == b->scale && a->kind == b->kind && a->int_bits == b->int_bits && a->null_raises == b->null_raises;
+}
+
+/* one array the pull reads the same way for both: its leaf, as an image or a leaf of lengths, absent arrays empty or not */
+static bool
+same_group(const SiftF2PullGroup *a, const SiftF2PullGroup *b)
+{
+	return a->leaf == b->leaf && a->image == b->image && a->absent_empty == b->absent_empty;
 }
 
 static int
@@ -95,7 +102,7 @@ groups_fit(const SiftF2PullSpec *ps, const SiftF2PullSpec *arm)
 		const SiftF2PullGroup *ag = &arm->group[g];
 		int			k;
 
-		for (k = 0; k < ps->ngroups && ps->group[k].leaf != ag->leaf; k++)
+		for (k = 0; k < ps->ngroups && !same_group(&ps->group[k], ag); k++)
 			;
 		if (k < ps->ngroups)
 		{
@@ -115,7 +122,7 @@ union_group(SharedSpec *sh, const SiftF2PullGroup *g, int *at, int *child)
 	SiftF2PullSpec *ps = &sh->ps;
 	int			k;
 
-	for (k = 0; k < ps->ngroups && ps->group[k].leaf != g->leaf; k++)
+	for (k = 0; k < ps->ngroups && !same_group(&ps->group[k], g); k++)
 		;
 	if (k == ps->ngroups)
 	{
@@ -126,7 +133,7 @@ union_group(SharedSpec *sh, const SiftF2PullGroup *g, int *at, int *child)
 			ps->group = ps->group == NULL ? palloc0(cap * sizeof(SiftF2PullGroup)) : repalloc0(ps->group, sh->grp_cap * sizeof(SiftF2PullGroup), cap * sizeof(SiftF2PullGroup));
 			sh->grp_cap = cap;
 		}
-		ps->group[k] = (SiftF2PullGroup) {.leaf = g->leaf};
+		ps->group[k] = (SiftF2PullGroup) {.leaf = g->leaf,.image = g->image,.absent_empty = g->absent_empty};
 		ps->ngroups = k + 1;
 	}
 	*at = k;

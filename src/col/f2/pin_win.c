@@ -456,7 +456,7 @@ replay_granule(SiftPinWin *w, uint32 jobno, const SiftPinReplayGranule *preloade
 	PG_TRY();
 	{
 		if (s->part_sink != NULL)
-			s->part_sink(s->sink_arg, s->part, false, &s->tids_unneeded);
+			sift_f2_call_part_sink(s, s->part, false, &s->tids_unneeded);
 		scan_span(w->rel, s, pt->schema, pt->pin, &pt->pp, job->granule, job->granule + 1, NULL, w->snap);
 	}
 	PG_FINALLY();
@@ -505,12 +505,10 @@ next_batch(const SiftPinWin *w, uint32 from, uint32 *granules)
 	return n;
 }
 
-void
-sift_pin_win_drain(SiftPinWin *w, uint64 *granules, uint64 *parts, uint64 *batches)
+/* every job of the window, a batch of granules of a part at a time, each read into cx */
+static void
+drain_jobs(SiftPinWin *w, MemoryContext cx, uint64 *batches)
 {
-	MemoryContext cx = sift_mem_allocset_create(w->cx, "sift pin window batch");
-	MemoryContext old = MemoryContextSwitchTo(cx);
-
 	for (uint32 i = 0; i < w->njobs;)
 	{
 		const SiftPinPart *pt = &w->parts[w->jobs[i].part];
@@ -530,7 +528,28 @@ sift_pin_win_drain(SiftPinWin *w, uint64 *granules, uint64 *parts, uint64 *batch
 		}
 		MemoryContextReset(cx);
 	}
-	MemoryContextSwitchTo(old);
+}
+
+void
+sift_pin_win_drain(SiftPinWin *w, uint64 *granules, uint64 *parts, uint64 *batches)
+{
+	MemoryContext cx = sift_mem_allocset_create(w->cx, "sift pin window batch");
+	MemoryContext old = MemoryContextSwitchTo(cx);
+	MemoryContext caller_cx = w->scan != NULL ? w->scan->caller_cx : NULL;
+
+	if (w->scan != NULL)
+		w->scan->caller_cx = old;
+	PG_TRY();
+	{
+		drain_jobs(w, cx, batches);
+	}
+	PG_FINALLY();
+	{
+		if (w->scan != NULL)
+			w->scan->caller_cx = caller_cx;
+		MemoryContextSwitchTo(old);
+	}
+	PG_END_TRY();
 	*granules += w->njobs;
 	*parts += w->nparts;
 	sift_pin_win_end(w);
