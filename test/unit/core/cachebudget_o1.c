@@ -182,10 +182,16 @@ fake_mem_allocated(MemoryContext cx, bool recurse)
 	return sum;
 }
 
+static bool fail_alloc;
+
 static void *
 fake_mcxt_alloc_zero(MemoryContext cx, Size n)
 {
-	void	   *p = calloc(1, n);
+	void	   *p;
+
+	if (fail_alloc)
+		pg_re_throw();
+	p = calloc(1, n);
 
 	SIFT_CHECK(p != NULL);
 	return p;
@@ -361,6 +367,38 @@ test_adopt_in_and_resync(void)
 	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
 				"after delete: tracked=%zu actual=%zu",
 				sift_cache_total_bytes(), ground_truth_bytes(watched_root));
+}
+
+/* an adoption that fails to allocate the entry that tracks the context leaves it where it was: a caller that catches the error frees it there */
+static void
+test_failed_adopt_leaves_context(void)
+{
+	MemoryContext cx = fake_create_ctx(TopMemoryContext, "unadopted", 0, 4096, 65536);
+	volatile bool failed = false;
+	TrackedEntry *spare = free_entries;
+
+	free_entries = NULL;
+	fail_alloc = true;
+	PG_TRY();
+	{
+		sift_cache_adopt_in(cx, dummy_container);
+	}
+	PG_CATCH();
+	{
+		failed = true;
+	}
+	PG_END_TRY();
+	fail_alloc = false;
+	for (TrackedEntry *next; spare != NULL; spare = next)
+	{
+		next = spare->next_free;
+		recycle_entry(spare);
+	}
+	SIFT_CHECKF(failed && cx->parent == TopMemoryContext, "a failed adoption moved the context into the budget");
+	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
+				"after a failed adopt_in: tracked=%zu actual=%zu", sift_cache_total_bytes(), ground_truth_bytes(watched_root));
+	sift_cache_adopt_in(cx, dummy_container);
+	sift_cache_delete_context(cx);
 }
 
 static void
@@ -604,6 +642,7 @@ main(void)
 	test_reset_and_post_track_pfree_drift();
 	test_reparenting_accounting();
 	test_container_overflow_past_cap();
+	test_failed_adopt_leaves_context();
 	test_auto_cap_and_explicit_override();
 	return sift_check_summary();
 }

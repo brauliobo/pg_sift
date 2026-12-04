@@ -263,6 +263,12 @@ extern void sq_error_rethrow(void) pg_attribute_noreturn();
 		} \
 	} while (0)
 
+/* the PostgreSQL spelling of the same, for the portable sources */
+#define PG_TRY()		SQ_TRY()
+#define PG_CATCH()		SQ_CATCH()
+#define PG_END_TRY()	SQ_END()
+#define PG_RE_THROW()	sq_error_rethrow()
+
 /* ---------- StringInfo ---------- */
 
 typedef struct StringInfoData
