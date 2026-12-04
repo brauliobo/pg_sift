@@ -32,6 +32,7 @@ static void test_delete_context(MemoryContext cx);
 #define CACHE_CX	((MemoryContext) 2)
 
 int			sift_backend_cache_kb = 1024;
+int			XactIsoLevel = XACT_READ_COMMITTED;
 sigjmp_buf *PG_exception_stack;
 ErrorContextCallback *error_context_stack;
 
@@ -228,7 +229,7 @@ check_recovery(void)
 	SIFT_CHECKF(answers(13, &primary, &b), "outside recovery the subxids of an overflowed snapshot do not part two gets");
 }
 
-/* Only an MVCC snapshot keys an entry: SnapshotAny and SnapshotSelf have no bounds, which a zeroed MVCC snapshot would match */
+/* Only an MVCC snapshot keys an entry: SnapshotAny and SnapshotSelf have no bounds, which a zeroed MVCC snapshot would match, so a put under one keeps the entry there */
 static void
 check_kinds(void)
 {
@@ -241,6 +242,10 @@ check_kinds(void)
 	SIFT_CHECKF(!answers(22, &any, &mvcc), "a get under an MVCC snapshot answers the put of SnapshotAny");
 	SIFT_CHECKF(!answers(23, &any, &any), "a get under SnapshotAny answers the put of SnapshotAny");
 	SIFT_CHECKF(!answers(24, &self, &self), "a get under SnapshotSelf answers the put of SnapshotSelf");
+	SIFT_CHECKF(answers(25, &mvcc, &mvcc) && answers(25, &any, &mvcc), "a put under SnapshotAny evicts the entry of an MVCC snapshot");
+	XactIsoLevel = XACT_SERIALIZABLE;
+	SIFT_CHECKF(!answers(26, &mvcc, &mvcc), "a get of a serializable transaction answers from the cache, taking no predicate lock");
+	XactIsoLevel = XACT_READ_COMMITTED;
 }
 
 /* Whether the put failed */

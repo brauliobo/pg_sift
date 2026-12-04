@@ -279,7 +279,6 @@ extern bool sift_f2s_parts_exact(SiftF2ScopeParts *p);
 extern uint16 sift_f2s_stored_measures(const SiftF2ScopeCfg *sc, const SiftScopeMeta *meta);
 extern SiftScopeGranSource sift_f2s_source(SiftF2ScopeParts *p);
 extern SiftScopeEntity sift_f2s_entity(SiftF2ScopeParts *p);
-extern SiftPart *sift_f2s_slot_part(SiftF2ScopeParts *p, SiftF2ScopeSlot *s);
 extern const SiftGranuleDesc *sift_f2s_slot_gdir(SiftF2ScopeParts *p, SiftF2ScopeSlot *s);
 extern uint64 sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const SiftScopeMeta *m);
 extern void sift_f2s_read_mask(SiftF2ScopeParts *p, const SiftScopeMeta *m, const int64 *keys, uint32 nkeys, const int64 *changed, uint32 nchanged, const SiftScopeSpan *span, SiftScopeReadMask *mask);
@@ -376,5 +375,19 @@ extern void sift_f2s_cached_slab_cells(SiftF2ScopeParts *p, const SiftF2CachedSl
 extern bool sift_f2s_dv_delta_cube(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span, SiftScopeCubeAcc *out, bool *have);
 extern bool sift_f2s_live_cube_lookup(SiftF2ScopeParts *p, int64 scope_key, int32 month, bool unfiltered_excl, SiftScopeCubeAcc *out, bool *have);
 extern void sift_f2s_live_cube_store(SiftF2ScopeParts *p, int64 scope_key, int32 month, bool unfiltered_excl, const SiftScopeCubeAcc *cube);
+
+/* The part of a slot, opened in the context of the parts when first asked: it outlives every context of a read */
+static inline SiftPart *
+sift_f2s_slot_part(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
+{
+	if (s->part == NULL)
+	{
+		MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(p));
+
+		s->part = sift_part_open_desc(p->rel, &s->d, (uint32) s->part_id);
+		MemoryContextSwitchTo(old);
+	}
+	return s->part;
+}
 
 #endif							/* SIFT_F2_SCOPE_INT_H */

@@ -11,6 +11,8 @@
 #include "access/parallel.h"
 #include "executor/instrument.h"
 #include "nodes/execnodes.h"
+#include "storage/barrier.h"
+#include "storage/condition_variable.h"
 #include "utils/rel.h"
 
 typedef struct SiftParCommon
@@ -75,5 +77,21 @@ typedef struct SiftParWorker
 
 extern void sift_par_worker_begin(SiftParWorker *w, shm_toc *toc);
 extern void sift_par_worker_end(SiftParWorker *w);
+
+/*
+ * The barrier of the phases of a build, in shared memory: a participant joins it before its first phase and leaves it when done or on an error, so one that
+ * stops early never holds the others; the first arrival waits for every participant to join (sift_par_barrier_await), so no phase ends without one.
+ */
+typedef struct SiftParBarrier
+{
+	Barrier		barrier;
+	pg_atomic_uint32 joined;
+	ConditionVariable joined_cv;
+} SiftParBarrier;
+
+extern void sift_par_barrier_init(SiftParBarrier *b);
+extern void sift_par_barrier_join(SiftParBarrier *b);
+extern void sift_par_barrier_await(SiftParBarrier *b, int nparticipants, uint32 wait_event);
+extern void sift_par_barrier_leave(SiftParBarrier *b);
 
 #endif							/* SIFT_PARBUILD_H */

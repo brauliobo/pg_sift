@@ -48,12 +48,16 @@ sift_f2s_write_summary(Relation rel, int ord, const SiftSecInput *sec, uint64 ge
 	{
 		d = sift_part_write(rel, &in);
 	}
-	PG_FINALLY();
+	PG_CATCH();
 	{
 		sift_maint_ring = prev_ring;
 		FreeAccessStrategy(ring);
+		sift_fsm_note_orphans(&rel->rd_locator);
+		PG_RE_THROW();
 	}
 	PG_END_TRY();
+	sift_maint_ring = prev_ring;
+	FreeAccessStrategy(ring);
 	return (SiftManifestScopeRef) {.scope_ord = ord,.flags = SIFT_SCOPEREF_ACTIVE,.header_blk = d.header_blk,.meta_gen = gen};
 }
 

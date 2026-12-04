@@ -7,7 +7,6 @@
 #define SIFT_F2_SCOPE_BUILD_FUSED_INT_H
 
 #include "port/atomics.h"
-#include "storage/barrier.h"
 #include "storage/buffile.h"
 #include "storage/sharedfileset.h"
 #include "utils/dsa.h"
@@ -18,6 +17,7 @@
 #include "col/f2/scope/lz4file.h"
 #include "col/f2/scope/map_meas.h"
 #include "col/f2/scope/mem.h"
+#include "core/parbuild.h"
 
 #define FUSE_DICT_CAP	SIFT_F2S_DIM_CELL_BUDGET
 #define FUSE_DICT_BYTES (SIFT_F2S_DIM_CELL_BUDGET * SIFT_F2S_DIM_STR_MAX)
@@ -58,7 +58,7 @@ typedef struct FuseHdr
 	int			nparticipants;
 	uint64		mem_budget;		/* of the builder of one participant */
 	Size		lens_off;		/* uint64 [scope * max_participants + who]: bytes of the participant's object (0: none) */
-	Barrier		phase3_barrier;	/* static-party barrier for Phase 3 parallel scope merge */
+	SiftParBarrier phase3;		/* the phases of the parallel scope merge (Phase 3) */
 	bool		phase3_ready;	/* leader planned Phase 3 against RANGE_OUT_OF(sh) */
 	uint32		merge_nparts;	/* planned part count stored at merge_parts_dp */
 	dsa_pointer merge_parts_dp;	/* SiftScopePartMapEntry[merge_nparts] in build DSA */

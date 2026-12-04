@@ -20,6 +20,7 @@
 #include "col/scope/scope.h"
 #include "core/cmp.h"
 #include "core/dispatch.h"
+#include "core/f2/fsm/fsm.h"
 #include "core/horizon.h"
 #include "core/limits.h"
 #include "core/maint/pace.h"
@@ -465,6 +466,14 @@ refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCf
 	return ref;
 }
 
+static void
+refresh_read_end(Relation rel, Snapshot snap)
+{
+	if (snap != NULL)
+		UnregisterSnapshot(snap);
+	sift_horizon_vacuum_read_end(rel);
+}
+
 int
 sift_f2_scope_refresh(Relation rel)
 {
@@ -530,13 +539,14 @@ sift_f2_scope_refresh(Relation rel)
 				}
 			}
 		}
-		PG_FINALLY();
+		PG_CATCH();
 		{
-			if (snap != NULL)
-				UnregisterSnapshot(snap);
-			sift_horizon_vacuum_read_end(rel);
+			refresh_read_end(rel, snap);
+			sift_fsm_note_orphans(&rel->rd_locator);
+			PG_RE_THROW();
 		}
 		PG_END_TRY();
+		refresh_read_end(rel, snap);
 		if (stale == 0)
 		{
 			pfree(needs_refresh);
