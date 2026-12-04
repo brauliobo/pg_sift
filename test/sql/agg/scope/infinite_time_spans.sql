@@ -60,7 +60,7 @@ INSERT INTO ts_q VALUES
 	(14, 'SELECT date_trunc(''day'', f.at) d, count(*), sum(f.amount) FROM ts_facts f JOIN ts_pairs p ON p.member_id = f.member_id WHERE p.key_id = 1 AND f.at >= ''infinity'' GROUP BY 1'),
 	(15, 'SELECT date_trunc(''month'', f.at) m, count(*), sum(f.amount) FROM ts_facts f JOIN ts_pairs p ON p.member_id = f.member_id WHERE p.key_id = 1 AND f.at >= ''infinity'' GROUP BY 1'),
 	(16, 'SELECT date_trunc(''day'', f.at) d, count(*), sum(f.amount) FROM ts_facts f JOIN ts_pairs p ON p.member_id = f.member_id WHERE p.key_id = 1 AND f.at >= ''294276-12-31 23:59:59.999999'' GROUP BY 1'),
-	(17, 'SELECT date_trunc(''day'', f.at) d, count(*), sum(f.amount) FROM ts_facts f JOIN ts_pairs p ON p.member_id = f.member_id WHERE p.key_id = 1 AND f.at <= ''-infinity'' GROUP BY 1'),
+	(17, 'SELECT date_trunc(''day'', f.at) d, count(*), sum(f.amount) FROM ts_facts f JOIN ts_pairs p ON p.member_id = f.member_id WHERE p.key_id = 2 AND f.at <= ''-infinity'' GROUP BY 1'),
 	(18, 'SELECT date_trunc(''day'', f.at) d, count(*), sum(f.amount) FROM tz_facts f JOIN ts_pairs p ON p.member_id = f.member_id WHERE p.key_id = 1 AND f.at >= ''infinity'' GROUP BY 1'),
 	(19, 'SELECT date_trunc(''month'', f.at) m, count(*), sum(f.amount) FROM tz_facts f JOIN ts_pairs p ON p.member_id = f.member_id WHERE p.key_id = 1 AND f.at >= ''294276-12-01'' GROUP BY 1'),
 	(20, 'SELECT count(*), sum(f.amount) FROM tz_facts f JOIN ts_pairs p ON p.member_id = f.member_id WHERE p.key_id = 1 AND f.at < ''infinity'''),

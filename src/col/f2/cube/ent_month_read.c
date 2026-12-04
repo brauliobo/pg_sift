@@ -156,7 +156,7 @@ static void
 em_merge_cube(SiftScopeCubeAcc *acc, SiftScopeCubeAcc *c)
 {
 	if (!sift_scope_shape_equal(&acc->shape, &c->shape))
-		SIFT_DAMAGE_OTHER_INDEX(errmsg("corrupt scope object: the cubes of an entity and month differ in shape"));
+		SIFT_DAMAGE_INDEX(NULL, errmsg("corrupt scope object: the cubes of an entity and month differ in shape"));
 	sift_scube_merge(acc, c, NULL);
 	sift_scube_free(c);
 }

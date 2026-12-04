@@ -457,7 +457,7 @@ sift_scope_node_refs(const SiftScopeMeta *m, const SiftScopeL1Node *n, SiftScope
 	if (owned != NULL)
 		pfree(owned);
 	if (c.bad)
-		SIFT_DAMAGE_OTHER_INDEX(errmsg("corrupt scope object: a damaged list of the granules of a node"));
+		SIFT_DAMAGE_INDEX(NULL, errmsg("corrupt scope object: a damaged list of the granules of a node"));
 	return n->nrefs;
 }
 

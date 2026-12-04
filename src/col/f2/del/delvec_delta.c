@@ -720,7 +720,7 @@ count_bits(const uint64 *bits, uint32 ngranules)
 {
 	uint32		n = 0;
 
-	for (uint32 w = 0; w < (ngranules + 63) / 64; w++)
+	for (uint32 w = 0; w < ((uint64) ngranules + 63) / 64; w++)
 		n += sift_pc64(bits[w]);
 	return n;
 }

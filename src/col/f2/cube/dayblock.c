@@ -363,6 +363,18 @@ sday_merge_leaves(SiftScopeDayTable *t, SiftScopeDayEntry *de, uint64 src_rows, 
 	de->row_count += src_rows;
 }
 
+/* A stored day cube merges into a table of its own shape only: another shape is damage of the object */
+static bool
+sday_read_cube(const SiftScopeDayTable *t, const char *p, uint64 len, SiftScopeCubeAcc *cube)
+{
+	if (!sift_scube_read(p, (uint32) len, cube))
+		return false;
+	if (t->cap == 0 || sift_scope_shape_equal(&t->shape, &cube->shape))
+		return true;
+	sift_scube_free(cube);
+	return false;
+}
+
 void
 sift_sday_merge_cube(SiftScopeDayTable *t, SiftScopeShape shape, int32 day_id, const SiftScopeCubeAcc *src, const SiftScopeDictMap *map)
 {
@@ -586,6 +598,12 @@ sift_dayblock_unpack_mask(const char *bytes, const SiftScopeDayBlockEntry *entry
 				c.bad = true;
 				break;
 			}
+			if (*any && !sift_scope_shape_equal(&out->shape, &day_cube.shape))
+			{
+				sift_scube_free(&day_cube);
+				c.bad = true;
+				break;
+			}
 			if (*any)
 			{
 				sift_scube_merge(out, &day_cube, NULL);
@@ -720,7 +738,7 @@ sift_l1_days_read(const char *bytes, uint32 len, SiftScopeDayTable *dst)
 		uint64		clen = wire_get_var(&c);
 		SiftScopeCubeAcc cube;
 
-		if (c.bad || clen > (uint64) (c.end - c.p) || !sift_scube_read(c.p, (uint32) clen, &cube))
+		if (c.bad || clen > (uint64) (c.end - c.p) || !sday_read_cube(dst, c.p, clen, &cube))
 		{
 			c.bad = true;
 			break;
@@ -785,8 +803,7 @@ sift_l1_excl_read(const char *bytes, uint32 len, SiftScopeCubeAcc *all, SiftScop
 	uint64		alen,
 				nm,
 				nd;
-	SiftScopeShape mshape = {0},
-				dshape = {0};
+	SiftScopeShape mshape = {0};
 
 	if (!lz4_wrap_read(bytes, len, &raw, &rlen, &owned))
 		return false;
@@ -809,9 +826,14 @@ sift_l1_excl_read(const char *bytes, uint32 len, SiftScopeCubeAcc *all, SiftScop
 		uint64		clen = wire_get_var(&c);
 		SiftScopeCubeAcc mc;
 
-		if (c.bad || clen > (uint64) (c.end - c.p) || !sift_scube_read(c.p, (uint32) clen, &mc) ||
-			(i > 0 && !sift_scope_shape_equal(&mc.shape, &mshape)))
+		if (c.bad || clen > (uint64) (c.end - c.p) || !sift_scube_read(c.p, (uint32) clen, &mc))
 		{
+			c.bad = true;
+			break;
+		}
+		if (i > 0 && !sift_scope_shape_equal(&mc.shape, &mshape))
+		{
+			sift_scube_free(&mc);
 			c.bad = true;
 			break;
 		}
@@ -827,13 +849,11 @@ sift_l1_excl_read(const char *bytes, uint32 len, SiftScopeCubeAcc *all, SiftScop
 		uint64		clen = wire_get_var(&c);
 		SiftScopeCubeAcc dc;
 
-		if (c.bad || clen > (uint64) (c.end - c.p) || !sift_scube_read(c.p, (uint32) clen, &dc) ||
-			(i > 0 && !sift_scope_shape_equal(&dc.shape, &dshape)))
+		if (c.bad || clen > (uint64) (c.end - c.p) || !sday_read_cube(days, c.p, clen, &dc))
 		{
 			c.bad = true;
 			break;
 		}
-		dshape = dc.shape;
 		sift_sday_merge_cube(days, dc.shape, did, &dc, NULL);
 		sift_scube_free(&dc);
 		c.p += clen;
@@ -869,7 +889,7 @@ sift_dayblock_unpack_to_table(const char *bytes, const SiftScopeDayBlockEntry *e
 		if (!((entry->day_mask >> d) & 1))
 			continue;
 		clen = wire_get_var(&c);
-		if (c.bad || clen > (uint64) (c.end - c.p) || !sift_scube_read(c.p, (uint32) clen, &day_cube))
+		if (c.bad || clen > (uint64) (c.end - c.p) || !sday_read_cube(dst, c.p, clen, &day_cube))
 		{
 			c.bad = true;
 			break;
