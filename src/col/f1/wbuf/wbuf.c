@@ -66,7 +66,8 @@ put_room(StringInfo buf, Size n)
 static inline void
 put_bytes(StringInfo buf, const void *src, Size n)
 {
-	memcpy(put_room(buf, n), src, n);
+	if (n > 0)
+		memcpy(put_room(buf, n), src, n);
 	buf->len += n;
 }
 

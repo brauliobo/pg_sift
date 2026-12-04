@@ -97,7 +97,8 @@ sift_str_arena_copy(SiftStrArena *a, const char *s, uint32 len)
 		a->at += need;
 		a->left -= need;
 	}
-	memcpy(p, s, len);
+	if (len > 0)
+		memcpy(p, s, len);
 	p[len] = '\0';
 	a->bytes += need;
 	return p;

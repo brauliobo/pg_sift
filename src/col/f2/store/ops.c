@@ -133,6 +133,21 @@ dup_of(const void *src, Size len)
 	return memcpy(palloc(len), src, len);
 }
 
+/* the kind and hint of every leaf: the store keeps those of its stored leaves, the virtual scope leaves after them take theirs from their definition */
+static void
+leaf_kinds(const SiftF2Store *st, SiftCellKind **kinds, uint8 **hints)
+{
+	const int	ncols = st->schema->ncols;
+
+	*kinds = palloc(Max(ncols, 1) * sizeof(SiftCellKind));
+	*hints = palloc(Max(ncols, 1));
+	for (int c = 0; c < ncols; c++)
+	{
+		(*kinds)[c] = c < st->ncols ? st->kinds[c] : sift_f2_def_kind(&st->schema->cols[c]);
+		(*hints)[c] = c < st->ncols ? st->hints[c] : sift_f2_def_hint(&st->schema->cols[c]);
+	}
+}
+
 /* The schema is the caller's, in its memory context: the store it is read from is dropped when the relation is invalidated, which a lock taken later in the statement may cause */
 static bool
 f2_schema(Oid relid, bool is_table, SiftStoreSchema *out)
@@ -141,13 +156,16 @@ f2_schema(Oid relid, bool is_table, SiftStoreSchema *out)
 	const bool	paths = !is_table || paths_shown(relid, st);
 	const int	ncols = st->schema->ncols;
 	int		   *nleaves = palloc0((st->natts + 1) * sizeof(int));
+	SiftCellKind *kinds;
+	uint8	   *hints;
 
 	for (int a = 1; a <= st->natts; a++)
 		nleaves[a] = !paths && st->path_first[a] >= 0 ? 1 : sift_f2_store_attr_leaves(st, a);
+	leaf_kinds(st, &kinds, &hints);
 	*out = (SiftStoreSchema) {.natts = st->natts,.is_table = is_table,.has_jsonb = st->has_jsonb,.leaves = sift_cschema_create(CurrentMemoryContext, st->schema->cols, ncols),
 		.att_first = dup_of(st->att_first, (st->natts + 1) * sizeof(int)),.att_nleaves = nleaves,
 		.att_opfamily = st->opfamily != NULL ? dup_of(st->opfamily, (st->natts + 1) * sizeof(Oid)) : NULL,
-		.leaf_kinds = dup_of(st->kinds, ncols * sizeof(SiftCellKind)),.leaf_hints = dup_of(st->hints, ncols)};
+		.leaf_kinds = kinds,.leaf_hints = hints};
 	return true;
 }
 
