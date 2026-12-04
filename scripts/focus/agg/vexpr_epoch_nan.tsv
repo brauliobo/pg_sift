@@ -1,0 +1,1 @@
+agg/vexpr_epoch_nan	src/agg/filter/eval.c:sift_in_set_add_numeric src/agg/vexpr/cal.c:vcal_extract src/agg/vexpr/compile.c:orders_infinity src/agg/vexpr/vexpr.c:op_arith src/agg/vexpr/vexpr.c:op_calendar src/agg/vexpr/vexpr.c:op_cast

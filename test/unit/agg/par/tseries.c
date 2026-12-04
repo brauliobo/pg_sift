@@ -6,6 +6,7 @@
 #include "postgres.h"
 
 #include "agg/par/tseries.h"
+#include "agg/tseries_fast.h"
 #include "core/hash.h"
 #include "core/par/pool.h"
 #include "core/popcount.h"
@@ -248,12 +249,13 @@ reference(const Data *d, const SiftTsShape *sh, bool *serial)
 		}
 		if (!d->ts_null[i])
 		{
-			if (sh->key[0].month)
+			if (sh->key[0].bin.stride_us == SIFT_DATEBIN_MONTH)
 			{
 				SiftBatchSel bs = {.n_raw = 1,.n_active = 1,.all_active = true};
 				SiftVec		in = {.data = &d->ts[i],.all_valid = true,.len = 1,.type = SVEC_I64};
+				uint32		err_row;
 
-				sift_datemonth_batch(&bs, &in, &b);
+				SIFT_CHECK(sift_datebin_batch(&sh->key[0].bin, &bs, &in, &b, &err_row) == SDB_OK);
 			}
 			else
 				SIFT_CHECK(sift_datebin_one(&sh->key[0].bin, d->ts[i], &b) == SDB_OK);
@@ -323,11 +325,7 @@ run(const Data *d, const SiftTsShape *sh, uint32 workers)
 static SiftTsKey
 bin_of(int64 stride, int64 origin)
 {
-	SiftTsKey	k = {.binned = true,.bin = {.stride_us = stride,.origin = origin,.stride_status = SDB_OK}};
-
-	if (stride == SIFT_DATEBIN_MONTH)
-		k.month = true;
-	return k;
+	return (SiftTsKey) {.binned = true,.bin = {.stride_us = stride,.origin = origin,.stride_status = SDB_OK}};
 }
 
 static void
@@ -447,6 +445,12 @@ main(void)
 		check_serial(&g, &k, poke_infinite, true);
 		check_serial(&g, &k, poke_overflow, true);
 		check_serial(&g, &k, poke_null_sum, true);
+	}
+	g = (Gen) {.t0 = SIFT_TS_MIN_VALID + 86400 * SEC,.step = 5 * SEC,.ndev = 8};
+	{
+		SiftTsKey	k = bin_of(SIFT_DATEBIN_MONTH, 0);
+
+		check_serial(&g, &k, NULL, true);
 	}
 	printf("par_tseries: ok (%d checks)\n", nchecks);
 	return 0;

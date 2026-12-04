@@ -278,9 +278,9 @@ ti_of(const SiftVexprNode *n, int depth, TI *t)
 			if (!ti_of(n->args[0], depth + 1, &x) || (x.type != SVEC_I64 && x.type != SVEC_I32) || n->aux < SVF_YEAR || n->aux > SVF_EPOCH ||
 					(x.type == SVEC_I32 && (n->aux == SVF_HOUR || n->aux == SVF_MINUTE)))
 				return false;
-			t->type = SVEC_NUM64;
+			t->type = vcal_extract_wide((SiftVxField) n->aux, x.type == SVEC_I32) ? SVEC_NUM128 : SVEC_NUM64;
 			t->scale = vcal_extract_scale((SiftVxField) n->aux, x.type == SVEC_I32);
-			t->bound = 1e18;
+			t->bound = t->type == SVEC_NUM128 ? 1e19 : 1e18;
 			t->inf = n->aux == SVF_YEAR || n->aux == SVF_EPOCH;
 			return true;
 		case SVX_STR_UNARY:
@@ -749,7 +749,7 @@ comp_val(Comp *c, const SiftVexprNode *n, int act)
 static bool
 orders_infinity(const TI *t, const TI *tc)
 {
-	return !t->inf || (t->type == SVEC_NUM64 && tc->type == SVEC_NUM64 && t->scale == tc->scale);
+	return !t->inf || (t->type == tc->type && t->scale == tc->scale);
 }
 
 static int

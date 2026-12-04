@@ -55,9 +55,7 @@ bin_column(const SiftTsKey *k, const SiftParCol *c, const uint64 *active, int n,
 			continue;
 		for (int i = 0; i < cnt; i++)
 			valid[i >> 6] |= (uint64) !c->isnull[at + i] << (i & 63);
-		if (k->month)
-			sift_datemonth_batch(bs, &in, bins + at);
-		else if (sift_datebin_batch(&k->bin, bs, &in, bins + at, &err_row) != SDB_OK)
+		if (sift_datebin_batch(&k->bin, bs, &in, bins + at, &err_row) != SDB_OK)
 		{
 			serial(err, "a bin that raises is the scan's");
 			return NULL;

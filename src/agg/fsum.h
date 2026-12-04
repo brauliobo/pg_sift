@@ -7,7 +7,8 @@
  * one number is that number. The columns have 37 bits of room above a digit: a group may hold 2^37 numbers.
  *
  * The state is a AggAcc whose columns are v0, v1 and aux (the anchor bin, then the two below). n holds the count of rows in its low 48 bits, the anchor bin + 1 above them (0: no number but zeros yet) and
- * the flags of the numbers that are not finite. A NaN, or an infinity of each sign, is a flag: the sum is NaN when a NaN or both infinities were met, else that infinity.
+ * the flags of the numbers that are not finite. A NaN, or an infinity of each sign, is a flag: the sum is NaN when a NaN or both infinities were met, else that infinity. A +0.0 is a flag too: the sum of
+ * numbers that are all zeros is -0.0 without it, as PostgreSQL's float8pl from the first row gives.
  */
 #ifndef SIFT_AGG_FSUM_H
 #define SIFT_AGG_FSUM_H
@@ -27,6 +28,8 @@
 #define SIFT_AGG_FSUM_NAN			1
 #define SIFT_AGG_FSUM_PINF			2
 #define SIFT_AGG_FSUM_NINF			4
+#define SIFT_AGG_FSUM_POS_ZERO		8
+#define SIFT_AGG_FSUM_FLAG_MASK		(UINT64CONST(15) << SIFT_AGG_FSUM_FLAG_SHIFT)
 #define SIFT_AGG_FSUM_MAX_ROWS		137438953472	/* 2^37 */
 
 static inline int64
@@ -142,6 +145,8 @@ fsum_add(AggAcc *a, double x)
 		a->n |= (int64) (x > 0 ? SIFT_AGG_FSUM_PINF : SIFT_AGG_FSUM_NINF) << SIFT_AGG_FSUM_FLAG_SHIFT;
 	else if (x != 0)
 		fsum_deposit(a, x);
+	else if (!signbit(x))
+		a->n |= (int64) SIFT_AGG_FSUM_POS_ZERO << SIFT_AGG_FSUM_FLAG_SHIFT;
 }
 
 /* a state of the same group folded into d: the sum of the columns under the higher anchor */
@@ -166,16 +171,17 @@ fsum_combine(AggAcc *d, const AggAcc *s)
 			dc[k] += sc[k];
 		fsum_set_cols(d, dc);
 	}
-	d->n = (int64) (((uint64) d->n & ~(SIFT_AGG_FSUM_COUNT_MASK | (UINT64CONST(7) << SIFT_AGG_FSUM_FLAG_SHIFT))) | (uint64) n | flags);
+	d->n = (int64) (((uint64) d->n & ~(SIFT_AGG_FSUM_COUNT_MASK | SIFT_AGG_FSUM_FLAG_MASK)) | (uint64) n | flags);
 }
 
-/* a plain double sum of count numbers (a device's partial result) as a state */
+/* a plain double sum of count numbers (a device's partial result) as a state: the sum of no number is no +0.0 */
 static inline AggAcc
 fsum_of_double(double sum, int64 count)
 {
 	AggAcc		a = {.n = count};
 
-	fsum_add(&a, sum);
+	if (count > 0)
+		fsum_add(&a, sum);
 	return a;
 }
 
@@ -190,10 +196,10 @@ fsum_value(const AggAcc *a)
 
 	if ((flags & SIFT_AGG_FSUM_NAN) || (flags & (SIFT_AGG_FSUM_PINF | SIFT_AGG_FSUM_NINF)) == (SIFT_AGG_FSUM_PINF | SIFT_AGG_FSUM_NINF))
 		return NAN;
-	if (flags != 0)
+	if (flags & (SIFT_AGG_FSUM_PINF | SIFT_AGG_FSUM_NINF))
 		return (flags & SIFT_AGG_FSUM_PINF) ? INFINITY : -INFINITY;
 	if (fsum_top(a) < 0)
-		return 0.0;
+		return (flags & SIFT_AGG_FSUM_POS_ZERO) ? 0.0 : -0.0;
 	fsum_cols(a, c);
 	t = ((__int128) c[0] << (2 * SIFT_AGG_FSUM_BITS)) + ((__int128) c[1] << SIFT_AGG_FSUM_BITS) + c[2];
 	sum = ldexp((double) t, SIFT_AGG_FSUM_BITS * (fsum_top(a) - 2) - 1074);

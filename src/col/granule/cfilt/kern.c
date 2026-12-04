@@ -802,10 +802,10 @@ sift_cf_delta_vert(const SiftCfDeltaVert *c, const SiftCfTest *t, uint64 *out)
 	uint32		nblks = (c->n + VBLOCK - 1) / VBLOCK,
 				tmp[VBLOCK];
 	int64	   *first;
-	__int128	min_step = (__int128) c->step,
-				max_step = min_step + (__int128) ((UINT64CONST(1) << c->bits) - 1);
-	bool		asc = min_step >= 0,
-				desc = max_step <= 0,
+	__int128	min_step,
+				max_step;
+	bool		asc,
+				desc,
 				directed;
 	uint64		span = (uint64) t->hi - (uint64) t->lo,
 				lim = 0,
@@ -816,6 +816,10 @@ sift_cf_delta_vert(const SiftCfDeltaVert *c, const SiftCfTest *t, uint64 *out)
 		return SIFT_CF_UNSUPPORTED;
 	if (c->n == 0)
 		return SIFT_CF_FALSE;
+	min_step = (__int128) c->step;
+	max_step = min_step + (__int128) ((UINT64CONST(1) << c->bits) - 1);
+	asc = min_step >= 0;
+	desc = max_step <= 0;
 	res = bounds_verdict(t, &c->range);
 	if (res != SIFT_CF_BITS)
 		return res;

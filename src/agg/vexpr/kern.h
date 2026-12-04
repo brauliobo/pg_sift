@@ -21,7 +21,6 @@ typedef enum ErrKind
 	E_TSRANGE,
 	E_DATERANGE,
 	E_SUBSTR,
-	E_EPOCH,
 	E_HOST
 } ErrKind;
 

@@ -74,6 +74,25 @@ wide_batch(AggAcc *acc, const SiftVec *v, const uint64 *mk, uint16 n_raw)
 			wide_row(acc, v, (uint16) r);
 }
 
+/* the rows of mk of a float sum, counted by the caller after them: under sift.agg_exact_float in their order from the running sum, else into the bins */
+static void
+sum_f64_batch(AggAcc *acc, const double *x, const uint64 *mk, uint16 n_raw)
+{
+	uint32		r;
+
+	if (sift_agg_exact_float)
+	{
+		double		sum = acc_f64_row(acc);
+
+		AGG_FOR_EACH_ROW(mk, n_raw, r)
+			sum = float8_pl(sum, x[r]);
+		acc_set_f64(acc, sum);
+	}
+	else if (!group_sum_f64_batch(acc, x, mk, n_raw))
+		AGG_FOR_EACH_ROW(mk, n_raw, r)
+			fsum_add(acc, x[r]);
+}
+
 /* sift.arg_max, sift.arg_min: n the rows with a cmp, v0 the order key of the best cmp, v1 its val, aux 1 when that val is NULL (agg/argext/argext.h) */
 void
 fold_row(SiftAggGroup *g, const SiftAggCall *a, AggAcc *acc, const SiftVec *v, const SiftVec *v2, uint16 r)
@@ -234,13 +253,7 @@ plain_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *const
 			case SAGG_SUM:
 			case SAGG_AVG:
 				if (v->type == SVEC_F64)
-				{
-					uint32		r;
-
-					if (sift_agg_exact_float || !group_sum_f64_batch(acc, v->data, mk, bs->n_raw))
-						AGG_FOR_EACH_ROW(mk, bs->n_raw, r)
-							group_sum_f64(acc, ((const double *) v->data)[r]);
-				}
+					sum_f64_batch(acc, v->data, mk, bs->n_raw);
 				else if (group_sum_wide(a))
 					wide_batch(acc, v, mk, bs->n_raw);
 				else if (v->type == SVEC_I32)

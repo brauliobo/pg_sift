@@ -71,7 +71,7 @@ typedef struct SiftInSet
 
 /*
  * A numeric constant into a set of the integers (SPK_INT) or the 128-bit integers (SPK_WIDE) of a numeric of that scale: a NaN sets has_nan; an infinity is the sentinel an infinite
- * EXTRACT(YEAR or EPOCH) computes (INT64_MIN or INT64_MAX, agg/vexpr/cal.c), so a finite constant at a sentinel, past the width or of a finer scale matches no value and is left out
+ * EXTRACT(YEAR or EPOCH) computes (the least or greatest integer of the width, agg/vexpr/cal.c), so a finite constant at a sentinel, past the width or of a finer scale matches no value and is left out
  */
 extern void sift_in_set_add_numeric(SiftInSet *set, Datum num, int scale);
 extern void sift_in_set_build(SiftInSet *set, MemoryContext cx);

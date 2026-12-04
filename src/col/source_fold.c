@@ -52,7 +52,6 @@ typedef struct FoldCol
 typedef struct FoldBin
 {
 	int			key;
-	bool		month;
 	SiftDateBin bin;
 	const SiftVec *src;
 	int64	   *out;
@@ -263,7 +262,6 @@ setup_bins(SiftSrcFold *f)
 		FoldBin    *bn = &f->bins[f->nbins++];
 
 		bn->key = spec->bin[b].key;
-		bn->month = spec->bin[b].stride_us == SIFT_DATEBIN_MONTH;
 		bn->bin = (SiftDateBin) {.stride_us = spec->bin[b].stride_us,.origin = spec->bin[b].origin,.stride_status = spec->bin[b].status};
 		bn->src = f->keyvec[bn->key];
 		bn->out = MemoryContextAllocAligned(f->cx, SIFT_VEC_LEN * sizeof(int64) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
@@ -643,14 +641,8 @@ bin_keys(SiftSrcFold *f)
 	{
 		FoldBin    *b = &f->bins[i];
 		uint32		err_row;
-		SiftDateBinStatus st = SDB_OK;
 
-		if (b->month)
-			sift_datemonth_batch(&f->bs, b->src, b->out);
-		else
-			st = sift_datebin_batch(&b->bin, &f->bs, b->src, b->out, &err_row);
-		if (st != SDB_OK)
-			sift_datebin_raise(st);
+		sift_datebin_raise(sift_datebin_batch(&b->bin, &f->bs, b->src, b->out, &err_row));
 		b->vec = *b->src;
 		b->vec.data = b->out;
 	}

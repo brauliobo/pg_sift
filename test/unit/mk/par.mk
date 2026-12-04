@@ -56,8 +56,8 @@ TESTS    += agg/sweep
 AUTOSTUB += agg/sweep
 XFLAGS_agg/sweep = -Wno-unused-function
 
-TESTS    += agg/distinct/u64 agg/distinct/set agg/distinct/tiered_fused agg/distinct/key agg/group/ext agg/datum
-AUTOSTUB += agg/distinct/u64 agg/distinct/set agg/distinct/tiered_fused agg/distinct/key agg/datum
+TESTS    += agg/distinct/u64 agg/distinct/set agg/distinct/tiered_fused agg/distinct/key agg/group/ext agg/datum agg/fsum
+AUTOSTUB += agg/distinct/u64 agg/distinct/set agg/distinct/tiered_fused agg/distinct/key agg/datum agg/fsum
 XFLAGS_agg/distinct/u64          = -Wno-unused-function
 XFLAGS_agg/distinct/set          = -Wno-unused-function
 XFLAGS_agg/distinct/tiered_fused = -Wno-unused-function
