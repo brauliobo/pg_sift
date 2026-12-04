@@ -9,16 +9,16 @@
 #include "col/f2/cube/span.h"
 
 SiftF2sSink
-sift_f2s_sink_one(SiftScopeCubeAcc *out, SiftScopeShape shape)
+sift_f2s_sink_one(SiftScopeCubeAcc *out, const SiftF2ScopeCfg *sc)
 {
-	sift_scube_init(out, shape);
-	return (SiftF2sSink) {.shape = shape,.one = out};
+	sift_scube_init(out, sc->shape);
+	return (SiftF2sSink) {.shape = sc->shape,.bin_cut = sc->bin_cut,.one = out};
 }
 
 SiftF2sSink
-sift_f2s_sink_days(SiftScopeShape shape, int32 d_lo, uint32 nd)
+sift_f2s_sink_days(const SiftF2ScopeCfg *sc, int32 d_lo, uint32 nd)
 {
-	return (SiftF2sSink) {.shape = shape,.day = palloc0(nd * sizeof(SiftScopeCubeAcc *)),.d_lo = d_lo,.nd = nd};
+	return (SiftF2sSink) {.shape = sc->shape,.bin_cut = sc->bin_cut,.day = palloc0(nd * sizeof(SiftScopeCubeAcc *)),.d_lo = d_lo,.nd = nd};
 }
 
 /* Row i of r, of time t (in the span the sink was made for) */
@@ -36,7 +36,7 @@ sift_f2s_sink_add(SiftF2sSink *k, const SiftScopeRows *r, uint32 i, int64 t)
 			sift_scube_init(k->day[at] = palloc(sizeof(SiftScopeCubeAcc)), k->shape);
 		c = k->day[at];
 	}
-	sift_scube_add_row(c, r, i, NULL);
+	sift_scube_add_row(c, r, i, NULL, k->bin_cut);
 }
 
 /* The cube of day d of a day sink, the caller's now (NULL when it has no row) */

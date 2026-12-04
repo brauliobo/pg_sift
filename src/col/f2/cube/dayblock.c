@@ -189,9 +189,9 @@ sday_slot(SiftScopeDayTable *t, int32 day_id, SiftScopeShape shape)
 				slot;
 
 	if (t->shape.nmeas == 0 && shape.nmeas > 0)
-		t->shape = (SiftScopeShape) {.nmeas = shape.nmeas, .float_meas = shape.float_meas, .bin_meas = shape.bin_meas, .bin_cut = shape.bin_cut, .minmax = shape.minmax};
+		t->shape = (SiftScopeShape) {.nmeas = shape.nmeas, .float_meas = shape.float_meas, .bin_meas = shape.bin_meas, .minmax = shape.minmax};
 	else if (t->n == 0 && t->cap == 0)
-		t->shape = (SiftScopeShape) {.nmeas = shape.nmeas, .float_meas = shape.float_meas, .bin_meas = shape.bin_meas, .bin_cut = shape.bin_cut, .minmax = shape.minmax};
+		t->shape = (SiftScopeShape) {.nmeas = shape.nmeas, .float_meas = shape.float_meas, .bin_meas = shape.bin_meas, .minmax = shape.minmax};
 	if (t->last < t->n && t->e[t->last].day_id == day_id)
 		return &t->e[t->last];
 	if (t->unsorted)
@@ -252,7 +252,7 @@ sday_slot(SiftScopeDayTable *t, int32 day_id, SiftScopeShape shape)
 }
 
 static void
-sday_add_leaf_row(SiftScopeDayTable *t, SiftScopeDayEntry *de, const SiftScopeRows *r, uint32 row)
+sday_add_leaf_row(SiftScopeDayTable *t, SiftScopeDayEntry *de, const SiftScopeRows *r, uint32 row, const double (*bin_cut)[2])
 {
 	SiftScopeLeafAgg *leaf = t->shape.nmeas > 0 ? t->meas + (Size) de->slot * t->shape.nmeas : NULL;
 
@@ -288,7 +288,7 @@ sday_add_leaf_row(SiftScopeDayTable *t, SiftScopeDayEntry *de, const SiftScopeRo
 				l->min = v;
 			if (first || day_meas_less(t->shape, m, l->max, v))
 				l->max = v;
-			sift_scube_shape_bin_add(&t->shape, l, m, v);
+			sift_scube_shape_bin_add(&t->shape, bin_cut, l, m, v);
 		}
 	}
 	{
@@ -304,7 +304,7 @@ sday_add_leaf_row(SiftScopeDayTable *t, SiftScopeDayEntry *de, const SiftScopeRo
 }
 
 void
-sift_sday_add_rows(SiftScopeDayTable *t, SiftScopeShape shape, const SiftScopeRows *r, const uint32 *sel, uint32 nsel, const SiftScopeDictMap *map)
+sift_sday_add_rows(SiftScopeDayTable *t, SiftScopeShape shape, const SiftScopeRows *r, const uint32 *sel, uint32 nsel, const SiftScopeDictMap *map, const double (*bin_cut)[2])
 {
 	(void) map;
 	if (r->time == NULL)
@@ -317,7 +317,7 @@ sift_sday_add_rows(SiftScopeDayTable *t, SiftScopeShape shape, const SiftScopeRo
 		if ((r->time_null != NULL && r->time_null[row]) || !day_time_in_range(r->time[row]))
 			continue;
 		de = sday_slot(t, sift_scope_day_of(r->time[row]), shape);
-		sday_add_leaf_row(t, de, r, row);
+		sday_add_leaf_row(t, de, r, row, bin_cut);
 	}
 }
 

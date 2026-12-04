@@ -143,10 +143,10 @@ scan_node(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeL1Nod
 
 			if (!row_wanted(&rows, i, dead, month) || !e->owns(e->arg, rows.member[i], r->scope_key))
 				continue;
-			sift_scube_add_row(sum, &rows, i, map);
+			sift_scube_add_row(sum, &rows, i, map, m->map_meas.slot_cut);
 			at = find_member(ed->own, ed->nown, rows.member[i]);
 			if (at != NULL)
-				sift_scube_add_row(&own_rows[at - ed->own], &rows, i, map);
+				sift_scube_add_row(&own_rows[at - ed->own], &rows, i, map, m->map_meas.slot_cut);
 		}
 	}
 }
@@ -364,7 +364,7 @@ key_granules_slice(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftS
 		for (uint32 i = 0; i < rows.n; i++)
 			if (row_wanted(&rows, i, dead, SIFT_SCOPE_NO_MONTH) && rows.time != NULL && sift_scope_span_has(span, rows.time[i], rows.time_null != NULL && rows.time_null[i]) &&
 				find_member(skip, nskip, rows.member[i]) == NULL && e->owns(e->arg, rows.member[i], r->scope_key))
-				sift_scube_add_row(acc, &rows, i, map);
+				sift_scube_add_row(acc, &rows, i, map, m->map_meas.slot_cut);
 	}
 	pfree(refs);
 	pfree(want);

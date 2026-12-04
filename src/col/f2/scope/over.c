@@ -476,7 +476,7 @@ sift_f2s_key_runs(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a, int64 key, u
 bool
 sift_f2s_rowset_cube(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a, int64 scope_key, SiftScopeSpan span, SiftScopeCubeAcc *out)
 {
-	SiftF2sSink k = sift_f2s_sink_one(out, a->shape);
+	SiftF2sSink k = sift_f2s_sink_one(out, p->sc);
 
 	sift_f2s_rowset_sink(p, a, scope_key, span, &k);
 	if (out->row_count > 0)

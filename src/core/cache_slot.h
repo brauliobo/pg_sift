@@ -1,0 +1,66 @@
+/*
+ * core/cache_slot.h - the entries of a backend cache (core/cachebudget.h) that a reader holds while it runs.
+ *
+ * An entry begins with a SiftCacheSlot. A reader that keeps a pointer into an entry past a call that may make room in the budget pins it (sift_pin_cache_pin) to a context of
+ * its own: no eviction picks it, a drop only marks it stale (no lookup finds it again), and the last unpin drops it, at sift_pin_cache_unpin or when that context is reset or
+ * deleted, an error included. A cache whose readers copy what they find out at once takes no pins and uses the same calls. A SiftPinCache is the fixed array of entries
+ * of one cache, with what the budget asks of it: its oldest entry nobody pins, the eviction of that entry, the drop of all of them and their bytes.
+ */
+#ifndef SIFT_CORE_CACHE_SLOT_H
+#define SIFT_CORE_CACHE_SLOT_H
+
+#include "core/host.h"
+
+typedef struct SiftCacheSlot
+{
+	MemoryContext cx;			/* the bytes of the entry, adopted by the budget; NULL for an entry that keeps none */
+	uint64		used;			/* sift_cache_tick() of its last use */
+	uint32		pins;
+	bool		in_use;
+	bool		stale;			/* dropped while pinned: no lookup finds it, the last unpin drops it */
+} SiftCacheSlot;
+
+typedef struct SiftPinCache
+{
+	void	   *slots;			/* n entries of stride bytes, each beginning with its SiftCacheSlot; NULL for a cache that indexes its entries itself */
+	Size		stride;
+	int			n;
+	void		(*release) (SiftCacheSlot *s);	/* frees what an entry nobody pins owns beyond its context and forgets it; NULL: the context goes, the entry is zeroed */
+} SiftPinCache;
+
+#define SIFT_PIN_CACHE(arr, release) {(arr), sizeof((arr)[0]), lengthof(arr), (release)}
+
+typedef struct SiftCachePin SiftCachePin;
+
+static inline bool
+sift_cache_slot_live(const SiftCacheSlot *s)
+{
+	return s->in_use && !s->stale;
+}
+
+extern SiftCacheSlot *sift_pin_cache_at(const SiftPinCache *c, int i);
+
+/* frees the entry, or when it is pinned marks it stale for its last unpin */
+extern void sift_pin_cache_drop(const SiftPinCache *c, SiftCacheSlot *s);
+
+/* the least recently used entry nobody pins, NULL when there is none */
+extern SiftCacheSlot *sift_pin_cache_victim(const SiftPinCache *c);
+extern uint64 sift_pin_cache_oldest(const SiftPinCache *c);
+extern bool sift_pin_cache_evict_one(const SiftPinCache *c);
+extern void sift_pin_cache_drop_all(const SiftPinCache *c);
+extern void sift_pin_cache_drop_if(const SiftPinCache *c, bool (*hit) (const SiftCacheSlot *s, const void *arg), const void *arg);
+extern Size sift_pin_cache_bytes(const SiftPinCache *c);
+
+/* a vacant entry, the oldest one nobody pins dropped when every entry is in use; NULL when all are pinned */
+extern SiftCacheSlot *sift_pin_cache_claim(const SiftPinCache *c);
+
+/* sift_pin_cache_claim for an entry that replaces the entries same finds for key */
+extern SiftCacheSlot *sift_pin_cache_replace(const SiftPinCache *c, bool (*same) (const SiftCacheSlot *s, const void *key), const void *key);
+
+/* stamps a filled entry in use, after its context was adopted by the budget */
+extern void sift_pin_cache_fill(SiftCacheSlot *s, MemoryContext cx);
+
+extern SiftCachePin *sift_pin_cache_pin(const SiftPinCache *c, SiftCacheSlot *s, MemoryContext reader);
+extern void sift_pin_cache_unpin(SiftCachePin *pin);
+
+#endif

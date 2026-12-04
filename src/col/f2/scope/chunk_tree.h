@@ -215,6 +215,8 @@ extern uint64 sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uin
 											int level, SiftScopeWrite *out, ScopeChunkReader *old_ctree,
 											uint64 old_blob_off, uint64 old_blob_len, uint64 old_raw_len,
 											ScopeSubIndexPatch *patch);
+/* Whether spans read from a summary transpose within its rawlen raw bytes: each record at least a byte wide, all of its records inside */
+extern bool sift_scope_spans_valid(const ScopePlaneSpan *spans, uint32 nspans, uint64 rawlen);
 extern bool sift_scope_chunk_planes(char *to, const char *from, uint64 off, uint32 len,
 									const ScopePlaneSpan *spans, uint32 nspans, bool put);
 extern bool sift_scope_l1_exact_delta(char *to, const char *from, uint64 off, uint32 len, uint64 cold_end,

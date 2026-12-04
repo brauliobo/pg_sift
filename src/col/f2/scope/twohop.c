@@ -25,6 +25,7 @@
 #include "col/f2/scope/mem.h"
 #include "col/f2/scope/spool.h"
 #include "col/scope/scope.h"
+#include "core/cache_slot.h"
 #include "core/cmp.h"
 #include "core/memtrack.h"
 #include "core/store/ops.h"
@@ -479,13 +480,17 @@ probe_keys(Relation rel, Relation ix, Form_pg_attribute a, Form_pg_attribute b, 
 					nc = 0;
 		bool		cache_this = cacheable && cache_cap > 0;
 		const int64 *hit = NULL;
+		SiftCachePin *pin;
 
-		if (cacheable && sift_f2s_probe_cache_get(rel, ix, a->attnum, b->attnum, keys[k], snap, &hit, &nhit))
+		if (cacheable && sift_f2s_probe_cache_get(rel, ix, a->attnum, b->attnum, keys[k], snap, &hit, &nhit, &pin))
 		{
-			if (probe_budget_hit(budget, snap, keys, nkeys, nhit))
-				break;
-			for (uint32 i = 0; i < nhit; i++)
+			const bool	over = probe_budget_hit(budget, snap, keys, nkeys, nhit);
+
+			for (uint32 i = 0; !over && i < nhit; i++)
 				probe_emit(keys[k], hit[i], pairs, filter, nfilter, reverse);
+			sift_pin_cache_unpin(pin);
+			if (over)
+				break;
 			continue;
 		}
 		if (scan == NULL)

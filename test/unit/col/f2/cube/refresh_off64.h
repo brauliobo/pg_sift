@@ -113,13 +113,13 @@ test_off64_roundtrip(void)
 	int64		mem1 = 999;
 
 	sift_scube_init(&c_all, sh);
-	sift_scube_add_row(&c_all, &sr, 0, NULL);
+	sift_scube_add_row(&c_all, &sr, 0, NULL, NULL);
 	sift_scube_init(&c_mo, sh);
-	sift_scube_add_row(&c_mo, &sr, 0, NULL);
+	sift_scube_add_row(&c_mo, &sr, 0, NULL, NULL);
 	sift_scube_init(&c_l0, sh);
-	sift_scube_add_row(&c_l0, &sr, 0, NULL);
+	sift_scube_add_row(&c_l0, &sr, 0, NULL, NULL);
 	sift_scube_init(&c_excl, sh);
-	sift_scube_add_row(&c_excl, &er, 0, NULL);
+	sift_scube_add_row(&c_excl, &er, 0, NULL, NULL);
 	sift_smonth_init(&mt);
 	sift_smonth_merge_cube(&mt, sh, 2025 * 12 + 5, &c_mo, NULL);
 	sift_smonth_init(&mt_excl);

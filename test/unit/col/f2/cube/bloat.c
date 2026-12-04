@@ -204,8 +204,8 @@ test_sparse_measure_wire_growth(void)
 
 	sift_scube_init(&c2, sh2);
 	sift_scube_init(&c16, sh16);
-	sift_scube_add_rows(&c2, &r2, NULL, nrows, NULL);
-	sift_scube_add_rows(&c16, &r16, NULL, nrows, NULL);
+	sift_scube_add_rows(&c2, &r2, NULL, nrows, NULL, NULL);
+	sift_scube_add_rows(&c16, &r16, NULL, nrows, NULL, NULL);
 
 	initStringInfo(&w2);
 	initStringInfo(&w16);
@@ -239,7 +239,7 @@ test_sparse_measure_wire_growth(void)
 		rmix.meas_null[m] = meas_null[m];
 	}
 	sift_scube_init(&cmix, sh_mix);
-	sift_scube_add_rows(&cmix, &rmix, NULL, nrows, NULL);
+	sift_scube_add_rows(&cmix, &rmix, NULL, nrows, NULL, NULL);
 	initStringInfo(&wmix);
 	sift_scube_write(&wmix, &cmix);
 	SIFT_CHECKF(sift_scube_read(wmix.data, (uint32) wmix.len, &got) && sift_scube_equal(&got, &cmix),
@@ -518,8 +518,8 @@ test_multidim_build_growth_and_spill(void)
 			{
 				const uint32 kord = (uint32) (b_grans[g].member[i] % B_NKEYS);
 
-				sift_scube_add_row(&truth_all[kord], &r, i, NULL);
-				sift_smonth_add_rows(&truth_mo[kord], spec_b.shape, &r, &i, 1, NULL);
+				sift_scube_add_row(&truth_all[kord], &r, i, NULL, NULL);
+				sift_smonth_add_rows(&truth_mo[kord], spec_b.shape, &r, &i, 1, NULL, NULL);
 			}
 		}
 		for (uint32 k = 0; k < B_NKEYS; k++)
@@ -658,7 +658,7 @@ test_em_sparse_early_drop(void)
 		r.meas_null[m] = &mnul[m];
 	}
 	sift_scube_init(&one, shape);
-	sift_scube_add_row(&one, &r, 0, NULL);
+	sift_scube_add_row(&one, &r, 0, NULL, NULL);
 	initStringInfo(&sample);
 	sift_scube_write(&sample, &one);
 	sift_scube_free(&one);
@@ -666,7 +666,7 @@ test_em_sparse_early_drop(void)
 	pfree(sample.data);
 
 	pgshim_buffile_reset_stats();
-	em = sift_em_begin(CurrentMemoryContext, shape, budget, nrows);
+	em = sift_em_begin(CurrentMemoryContext, shape, NULL, budget, nrows);
 	for (uint64 i = 0; i < nrows; i++)
 	{
 		const int64 ent = 1 + (int64) (i % nentities);
@@ -740,7 +740,7 @@ test_em_repeated_keys_no_false_drop(void)
 		sift_scube_init(&truth[i], shape);
 
 	pgshim_buffile_reset_stats();
-	em = sift_em_begin(CurrentMemoryContext, shape, budget, nrows);
+	em = sift_em_begin(CurrentMemoryContext, shape, NULL, budget, nrows);
 	for (uint32 pass = 0; pass < npasses; pass++)
 	{
 		for (uint32 e = 0; e < nentities; e++)
@@ -762,7 +762,7 @@ test_em_repeated_keys_no_false_drop(void)
 									 : (int64) ((idx + pass * 17 + m) % 97) - 40) : 0;
 				}
 				sift_em_add_row(em, 1 + (int64) e, &r, 0, 0);
-				sift_scube_add_row(&truth[idx], &r, 0, NULL);
+				sift_scube_add_row(&truth[idx], &r, 0, NULL, NULL);
 			}
 		}
 	}
@@ -851,7 +851,7 @@ test_em_dense_lz4_spill_compression(void)
 		sift_scube_init(&truth[i], shape);
 
 	pgshim_buffile_reset_stats();
-	em = sift_em_begin(CurrentMemoryContext, shape, budget, 0);
+	em = sift_em_begin(CurrentMemoryContext, shape, NULL, budget, 0);
 	for (uint32 pass = 0; pass < npasses; pass++)
 	{
 		for (uint32 e = 0; e < nentities; e++)
@@ -872,7 +872,7 @@ test_em_dense_lz4_spill_compression(void)
 					mval[m] = set ? f8_bits((double) ((idx + m * 7) % 41 + 1) * 0.5) : 0;
 				}
 				sift_em_add_row(em, 1 + (int64) e, &r, 0, 0);
-				sift_scube_add_row(&truth[idx], &r, 0, NULL);
+				sift_scube_add_row(&truth[idx], &r, 0, NULL, NULL);
 			}
 		}
 	}

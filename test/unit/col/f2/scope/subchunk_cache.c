@@ -72,6 +72,7 @@ static void fake_cache_delete_context(MemoryContext cx);
 #define MemoryContextAlloc		maybe_oom_alloc
 #define MemoryContextAllocZero	maybe_oom_alloc0
 #define sift_cache_delete_context fake_cache_delete_context
+#include "core/cache_slot.c"
 #include "col/f2/scope/hot_cache.c"
 #undef sift_cache_delete_context
 #undef MemoryContextAlloc
@@ -438,8 +439,8 @@ build_large_summary(uint32 nkeys, uint32 nentities, StringInfo raw_out)
 					.meas_null = {&z, &z}
 				};
 
-				sift_scube_add_row(mc, &r, 0, NULL);
-				sift_scube_add_row(&all, &r, 0, NULL);
+				sift_scube_add_row(mc, &r, 0, NULL, NULL);
+				sift_scube_add_row(&all, &r, 0, NULL, NULL);
 				if (m >= 14)
 					sift_topk_offer(&ring, ts, k * 2 + (g & 1), g);
 			}
@@ -485,7 +486,7 @@ build_large_summary(uint32 nkeys, uint32 nentities, StringInfo raw_out)
 	}
 
 	/* 4. Entity-month section (~2 MB) */
-	ema = sift_em_begin(CurrentMemoryContext, shape, (Size) 32 << 20, 0);
+	ema = sift_em_begin(CurrentMemoryContext, shape, NULL, (Size) 32 << 20, 0);
 	for (uint32 e = 0; e < 2500; e++)
 	{
 		for (int32 m = 0; m < 6; m++)

@@ -295,7 +295,7 @@ float_cube(SiftScopeCubeAcc *c, const int64 *dim, const double *val, uint32 n)
 	r.dim[0] = dim;
 	r.meas[0] = v;
 	sift_scube_init(c, s);
-	sift_scube_add_rows(c, &r, NULL, n, NULL);
+	sift_scube_add_rows(c, &r, NULL, n, NULL, NULL);
 	pfree(v);
 }
 

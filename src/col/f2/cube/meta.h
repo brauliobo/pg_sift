@@ -155,8 +155,7 @@ typedef struct SiftScopeShape
 	uint16		nmeas;
 	uint16		ndims;
 	uint32		float_meas;		/* bit per measure: its value is the bit pattern of a float8 */
-	uint32		bin_meas;		/* bit per measure: leaf[m].bin_n[5] holds counts for the 5 disjoint bins around bin_cut[m][0..1] */
-	const double (*bin_cut)[2];	/* transient build-time cut array [SIFT_SCOPE_MEAS_CAP][2] (NULL when read from disk) */
+	uint32		bin_meas;		/* bit per measure: leaf[m].bin_n[5] holds counts for the 5 disjoint bins around the cuts its rows were added with */
 	uint8		nrollups;		/* declared rollups: rollup[0..nrollups) */
 	uint8		ndsets;			/* declared distinct-id sets: COUNT(DISTINCT) of the rows of the cube without a scan */
 	bool		minmax;			/* the groups of the dims and rollups also keep the minimum and maximum of each measure */
@@ -372,8 +371,8 @@ extern void sift_scube_free(SiftScopeCubeAcc *a);
 extern void sift_scube_flatten_leaves(SiftScopeCubeAcc *a);
 extern void sift_scube_copy(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src);
 extern Size sift_scube_bytes(const SiftScopeCubeAcc *a);
-extern void sift_scube_add_rows(SiftScopeCubeAcc *a, const SiftScopeRows *r, const uint32 *sel, uint32 nsel, const SiftScopeDictMap *map);
-extern void sift_scube_add_row(SiftScopeCubeAcc *a, const SiftScopeRows *r, uint32 row, const SiftScopeDictMap *map);
+extern void sift_scube_add_rows(SiftScopeCubeAcc *a, const SiftScopeRows *r, const uint32 *sel, uint32 nsel, const SiftScopeDictMap *map, const double (*bin_cut)[2]);
+extern void sift_scube_add_row(SiftScopeCubeAcc *a, const SiftScopeRows *r, uint32 row, const SiftScopeDictMap *map, const double (*bin_cut)[2]);
 extern void sift_scube_merge(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, const SiftScopeDictMap *map);
 /* Subtracts src (a cube of rows dst holds); returns the SIFT_SUB_* bits of what dst can no longer say exactly (0: all of it) */
 extern uint32 sift_scube_sub(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src);
@@ -400,7 +399,7 @@ extern SiftScopeCubeAcc *sift_smonth_get(SiftScopeMonthTable *t, int32 month_id,
 extern const SiftScopeCubeAcc *sift_smonth_find(const SiftScopeMonthTable *t, int32 month_id);
 extern void sift_smonth_sort(const SiftScopeMonthTable *t);
 extern void sift_smonth_merge_cube(SiftScopeMonthTable *t, SiftScopeShape shape, int32 month_id, const SiftScopeCubeAcc *src, const SiftScopeDictMap *map);
-extern void sift_smonth_add_rows(SiftScopeMonthTable *t, SiftScopeShape shape, const SiftScopeRows *r, const uint32 *sel, uint32 nsel, const SiftScopeDictMap *map);
+extern void sift_smonth_add_rows(SiftScopeMonthTable *t, SiftScopeShape shape, const SiftScopeRows *r, const uint32 *sel, uint32 nsel, const SiftScopeDictMap *map, const double (*bin_cut)[2]);
 extern void sift_smonth_merge(SiftScopeMonthTable *dst, SiftScopeShape shape, const SiftScopeMonthTable *src, const SiftScopeDictMap *map);
 extern Size sift_smonth_bytes(const SiftScopeMonthTable *t);
 extern Size sift_smonth_bytes_sum(const SiftScopeMonthTable *t);
@@ -410,7 +409,7 @@ extern void sift_sday_free(SiftScopeDayTable *t);
 extern void sift_sday_clear(SiftScopeDayTable *t);
 extern void sift_sday_sort(const SiftScopeDayTable *t);
 extern void sift_sday_merge_cube(SiftScopeDayTable *t, SiftScopeShape shape, int32 day_id, const SiftScopeCubeAcc *src, const SiftScopeDictMap *map);
-extern void sift_sday_add_rows(SiftScopeDayTable *t, SiftScopeShape shape, const SiftScopeRows *r, const uint32 *sel, uint32 nsel, const SiftScopeDictMap *map);
+extern void sift_sday_add_rows(SiftScopeDayTable *t, SiftScopeShape shape, const SiftScopeRows *r, const uint32 *sel, uint32 nsel, const SiftScopeDictMap *map, const double (*bin_cut)[2]);
 extern void sift_sday_merge(SiftScopeDayTable *dst, SiftScopeShape shape, const SiftScopeDayTable *src, const SiftScopeDictMap *map);
 extern Size sift_sday_bytes(const SiftScopeDayTable *t);
 extern Size sift_sday_bytes_sum(const SiftScopeDayTable *t);
@@ -565,6 +564,7 @@ typedef struct SiftScopeBuildStats
 typedef struct SiftScopeBuildSpec
 {
 	SiftScopeShape shape;
+	double		bin_cut[SIFT_SCOPE_MEAS_CAP][2];	/* the cuts of the measures of shape.bin_meas, which the rows are binned around */
 	const SiftScopeMapMeasures *map_meas;
 	uint8		scope_ord;
 	uint32		flags;

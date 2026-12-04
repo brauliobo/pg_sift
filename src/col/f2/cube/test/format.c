@@ -605,7 +605,7 @@ scope_scenario_cubewire(TCheck *t)
 		r.dset[0] = w.g[0].dset0;
 		r.dset_null[0] = w.g[0].dset0null;
 		sift_scube_init(&one, rich ? w.shape : plain);
-		sift_scube_add_row(&one, &r, 0, &m1);
+		sift_scube_add_row(&one, &r, 0, &m1, NULL);
 		sift_scube_write(to, &one);
 		TCHK(t, sift_scube_read(to->data, to->len, &back) && sift_scube_equal(&back, &one), "a one-row cube reads back as it was");
 		sift_scube_free(&back);

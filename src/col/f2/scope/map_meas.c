@@ -80,7 +80,6 @@ bind_maps(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftScopeMapMeasu
 			cfg->shape.bin_meas |= 1U << m->slot;
 			cfg->bin_cut[m->slot][0] = m->bin_cut[0];
 			cfg->bin_cut[m->slot][1] = m->bin_cut[1];
-			cfg->shape.bin_cut = cfg->bin_cut;
 		}
 		cfg->shape.nmeas++;
 	}

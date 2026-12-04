@@ -232,10 +232,10 @@ dv_src_cube(void *arg, uint32 gidx, SiftScopeGranCube *gc)
 	r.member = dvw.member[gidx];
 	r.time = dvw.time[gidx];
 	r.meas[0] = dvw.meas[gidx];
-	sift_scube_add_rows(&all, &r, NULL, DV_GROWS, NULL);
-	sift_smonth_add_rows(&months, (SiftScopeShape) {.nmeas = 1, .minmax = true}, &r, NULL, DV_GROWS, NULL);
+	sift_scube_add_rows(&all, &r, NULL, DV_GROWS, NULL, NULL);
+	sift_smonth_add_rows(&months, (SiftScopeShape) {.nmeas = 1, .minmax = true}, &r, NULL, DV_GROWS, NULL, NULL);
 	sift_smonth_sort(&months);
-	sift_sday_add_rows(&days, (SiftScopeShape) {.nmeas = 1, .minmax = true}, &r, NULL, DV_GROWS, NULL);
+	sift_sday_add_rows(&days, (SiftScopeShape) {.nmeas = 1, .minmax = true}, &r, NULL, DV_GROWS, NULL, NULL);
 	sift_sday_sort(&days);
 	gc->all = &all;
 	gc->months = &months;
@@ -302,7 +302,7 @@ dv_ent_granule_cube(void *arg, uint32 gidx, int32 month, SiftScopeCubeAcc *out, 
 		{
 			SiftScopeRows r = {.n = 1, .member = &dvw.member[gidx][i], .time = &dvw.time[gidx][i], .meas = {&dvw.meas[gidx][i]}};
 
-			sift_scube_add_row(out, &r, 0, NULL);
+			sift_scube_add_row(out, &r, 0, NULL, NULL);
 		}
 	if (out->row_count > 0)
 		return true;
@@ -401,7 +401,7 @@ test_clean_granule_dv_decode(bool sliced_mode)
 			{
 				SiftScopeRows row = {.n = 1, .member = &dvw.member[g][i], .time = &dvw.time[g][i], .meas = {&dvw.meas[g][i]}};
 
-				sift_scube_add_row(&expect, &row, 0, NULL);
+				sift_scube_add_row(&expect, &row, 0, NULL, NULL);
 			}
 
 	SIFT_CHECKF(sift_scope_object_cube_live(&m, r, &q, &ent, &got, &st), "object_cube_live returned rows");

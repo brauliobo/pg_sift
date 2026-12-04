@@ -1,0 +1,167 @@
+/*
+ * core/cache_slot.c - pinned and stale entries of the backend caches (core/cache_slot.h).
+ */
+#include "postgres.h"
+
+#include "utils/memutils.h"
+
+#include "core/cache_slot.h"
+#include "core/cachebudget.h"
+
+struct SiftCachePin
+{
+	MemoryContextCallback cb;
+	const SiftPinCache *cache;
+	SiftCacheSlot *slot;		/* NULL once released */
+};
+
+SiftCacheSlot *
+sift_pin_cache_at(const SiftPinCache *c, int i)
+{
+	return (SiftCacheSlot *) ((char *) c->slots + (Size) i * c->stride);
+}
+
+void
+sift_pin_cache_drop(const SiftPinCache *c, SiftCacheSlot *s)
+{
+	if (!s->in_use)
+		return;
+	if (s->pins > 0)
+	{
+		s->stale = true;
+		return;
+	}
+	if (c->release != NULL)
+	{
+		c->release(s);
+		return;
+	}
+	if (s->cx != NULL)
+		sift_cache_delete_context(s->cx);
+	memset(s, 0, c->stride);
+}
+
+SiftCacheSlot *
+sift_pin_cache_victim(const SiftPinCache *c)
+{
+	SiftCacheSlot *oldest = NULL;
+
+	for (int i = 0; i < c->n; i++)
+	{
+		SiftCacheSlot *s = sift_pin_cache_at(c, i);
+
+		if (s->in_use && s->pins == 0 && (oldest == NULL || s->used < oldest->used))
+			oldest = s;
+	}
+	return oldest;
+}
+
+uint64
+sift_pin_cache_oldest(const SiftPinCache *c)
+{
+	const SiftCacheSlot *s = sift_pin_cache_victim(c);
+
+	return s != NULL ? s->used : UINT64_MAX;
+}
+
+bool
+sift_pin_cache_evict_one(const SiftPinCache *c)
+{
+	SiftCacheSlot *s = sift_pin_cache_victim(c);
+
+	if (s != NULL)
+		sift_pin_cache_drop(c, s);
+	return s != NULL;
+}
+
+void
+sift_pin_cache_drop_all(const SiftPinCache *c)
+{
+	for (int i = 0; i < c->n; i++)
+		sift_pin_cache_drop(c, sift_pin_cache_at(c, i));
+}
+
+void
+sift_pin_cache_drop_if(const SiftPinCache *c, bool (*hit) (const SiftCacheSlot *s, const void *arg), const void *arg)
+{
+	for (int i = 0; i < c->n; i++)
+	{
+		SiftCacheSlot *s = sift_pin_cache_at(c, i);
+
+		if (s->in_use && hit(s, arg))
+			sift_pin_cache_drop(c, s);
+	}
+}
+
+Size
+sift_pin_cache_bytes(const SiftPinCache *c)
+{
+	Size		bytes = 0;
+
+	for (int i = 0; i < c->n; i++)
+		bytes += sift_cache_cx_bytes(sift_pin_cache_at(c, i)->cx);
+	return bytes;
+}
+
+SiftCacheSlot *
+sift_pin_cache_claim(const SiftPinCache *c)
+{
+	SiftCacheSlot *s;
+
+	for (int i = 0; i < c->n; i++)
+		if (!(s = sift_pin_cache_at(c, i))->in_use)
+			return s;
+	if ((s = sift_pin_cache_victim(c)) != NULL)
+		sift_pin_cache_drop(c, s);
+	return s;
+}
+
+SiftCacheSlot *
+sift_pin_cache_replace(const SiftPinCache *c, bool (*same) (const SiftCacheSlot *s, const void *key), const void *key)
+{
+	sift_pin_cache_drop_if(c, same, key);
+	return sift_pin_cache_claim(c);
+}
+
+void
+sift_pin_cache_fill(SiftCacheSlot *s, MemoryContext cx)
+{
+	*s = (SiftCacheSlot) {.cx = cx,.used = sift_cache_tick(),.in_use = true};
+}
+
+static void
+unpin(SiftCachePin *pin)
+{
+	SiftCacheSlot *s = pin->slot;
+
+	if (s == NULL)
+		return;
+	pin->slot = NULL;
+	SIFT_INVARIANT(s->pins > 0, "sift: a cache entry unpinned more often than pinned");
+	if (--s->pins == 0 && s->stale)
+		sift_pin_cache_drop(pin->cache, s);
+}
+
+static void
+pin_gone(void *arg)
+{
+	unpin(arg);
+}
+
+SiftCachePin *
+sift_pin_cache_pin(const SiftPinCache *c, SiftCacheSlot *s, MemoryContext reader)
+{
+	SiftCachePin *pin = MemoryContextAlloc(reader, sizeof(*pin));
+
+	*pin = (SiftCachePin) {.cb = {.func = pin_gone,.arg = pin},.cache = c,.slot = s};
+	MemoryContextRegisterResetCallback(reader, &pin->cb);
+	s->pins++;
+	s->used = sift_cache_tick();
+	return pin;
+}
+
+void
+sift_pin_cache_unpin(SiftCachePin *pin)
+{
+	unpin(pin);
+}

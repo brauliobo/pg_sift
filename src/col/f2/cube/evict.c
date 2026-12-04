@@ -442,12 +442,12 @@ sift_sbld_l1_materialize(SiftScopeBuild *b, KeyAcc *k)
 		}
 		SIFT_INVARIANT(!c.bad, "scope build: truncated L1 row buffer");
 		sr.n = 1;
-		sift_scube_add_row(&k->l1_all, &sr, 0, NULL);
+		sift_scube_add_row(&k->l1_all, &sr, 0, NULL, b->spec.bin_cut);
 		if (ht && has_t)
 		{
 			if (!rdm || !sift_day_time_ok(ts))
-				sift_smonth_add_rows(&k->l1_months, sh, &sr, NULL, 1, NULL);
-			sift_sday_add_rows(&k->l1_days, sh, &sr, NULL, 1, NULL);
+				sift_smonth_add_rows(&k->l1_months, sh, &sr, NULL, 1, NULL, b->spec.bin_cut);
+			sift_sday_add_rows(&k->l1_days, sh, &sr, NULL, 1, NULL, b->spec.bin_cut);
 		}
 	}
 	if (k->l1_rows.maxlen > SIFT_L1_ROWBUF_KEEP)

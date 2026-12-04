@@ -42,7 +42,7 @@ tw_truth_cube(const TWorld *w, SiftScopePairMap *pm, const int64 *key, int32 mon
 						mult += pm->scope_keys[pm->key_ordinals[q]] == *key;
 			}
 			for (uint32 k = 0; k < mult; k++)
-				sift_scube_add_row(out, &r, i, &map);
+				sift_scube_add_row(out, &r, i, &map, w->bin_cut);
 		}
 	}
 	if (out->row_count > 0)

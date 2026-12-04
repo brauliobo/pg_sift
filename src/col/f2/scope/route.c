@@ -7,6 +7,7 @@
 #include "miscadmin.h"
 #include "utils/memutils.h"
 
+#include "core/cache_slot.h"
 #include "core/cachebudget.h"
 #include "core/cmp.h"
 #include "core/memtrack.h"
@@ -17,6 +18,7 @@
 #include "col/f2/f2.h"
 #include "col/f2/part/format.h"
 #include "col/f2/part/tags.h"
+#include "col/f2/scope/chunk_tree.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/mem.h"
@@ -31,6 +33,7 @@
 #define ROUTE_CHUNK_SLOTS		16
 #define ROUTE_INDEX_SLOTS		128
 #define ROUTE_META_CACHE_SLOTS	8
+#define ROUTE_CHUNK_NONE		UINT32_MAX
 
 typedef struct RoutePackHdr
 {
@@ -39,13 +42,6 @@ typedef struct RoutePackHdr
 	uint8		pad[2];
 	uint32		rawlen;
 } RoutePackHdr;
-
-typedef struct RoutePlaneSpan
-{
-	uint32		off;
-	uint32		nrec;
-	uint32		width;
-} RoutePlaneSpan;
 
 typedef struct RouteChunk
 {
@@ -63,7 +59,7 @@ typedef struct RouteChunk64
 
 typedef struct RouteChunkSlot
 {
-	uint32		number;
+	uint32		number;			/* ROUTE_CHUNK_NONE while its bytes are not those of a chunk whose checksum held */
 	uint64		used;
 	char	   *bytes;
 } RouteChunkSlot;
@@ -78,7 +74,7 @@ typedef struct RouteScopeReader
 	uint32		nchunks;
 	bool		wide;
 	uint32		nspans;
-	RoutePlaneSpan spans[SIFT_SCOPE_SECTIONS_CAP];
+	ScopePlaneSpan spans[SIFT_SCOPE_SECTIONS_CAP];
 	uint32		index_first;
 	uint32		index_count;
 	uint64		tick;
@@ -89,70 +85,26 @@ typedef struct RouteScopeReader
 
 typedef struct RouteMetaSlot
 {
-	Oid			relid;
+	SiftCacheSlot slot;
 	RelFileLocator locator;
 	uint32		relhash;
 	uint16		scope_ord;
 	uint64		meta_gen;
 	BlockNumber header_blk;
-	MemoryContext cx;
 	SiftScopeMeta meta;
 	RouteScopeReader *reader;
-	uint64		used;
-	int			pins;
-	bool		stale;
-	bool		cached;
 } RouteMetaSlot;
 
+static void route_slot_release(SiftCacheSlot *s);
+
 static RouteMetaSlot route_meta_cache[ROUTE_META_CACHE_SLOTS];
+static const SiftPinCache route_pool = SIFT_PIN_CACHE(route_meta_cache, route_slot_release);
 static bool route_meta_registered;
 
 static uint64
 route_index_offset(const RouteScopeReader *r)
 {
-	return r->wide ? sizeof(RoutePackHdr) + sizeof(uint64) : sizeof(RoutePackHdr) + r->nspans * sizeof(RoutePlaneSpan);
-}
-
-static void
-route_planes_move(char *to, const char *from, const RoutePlaneSpan *s, bool put)
-{
-	for (uint64 r = 0; r < s->nrec; r++)
-		for (uint32 b = 0; b < s->width; b++)
-		{
-			const uint64 rec = r * s->width + b,
-						plane = b * s->nrec + r;
-
-			to[put ? plane : rec] = from[put ? rec : plane];
-		}
-}
-
-static bool
-route_chunk_planes(char *to, const char *from, uint32 off, uint32 len, const RoutePlaneSpan *spans, uint32 nspans)
-{
-	bool		moved = false;
-
-	for (uint32 i = 0; i < nspans; i++)
-	{
-		const RoutePlaneSpan *s = &spans[i];
-		uint32		first,
-					end;
-
-		if (off + len <= s->off || off >= s->off + (uint64) s->nrec * s->width)
-			continue;
-		first = off <= s->off ? 0 : (off - s->off + s->width - 1) / s->width;
-		end = Min(s->nrec, (off + len - s->off) / s->width);
-		if (end <= first + 1)
-			continue;
-		if (!moved)
-			memcpy(to, from, len);
-		moved = true;
-		{
-			uint32		at = s->off + first * s->width - off;
-
-			route_planes_move(to + at, from + at, &(RoutePlaneSpan) {.nrec = end - first,.width = s->width}, false);
-		}
-	}
-	return moved;
+	return r->wide ? sizeof(RoutePackHdr) + sizeof(uint64) : sizeof(RoutePackHdr) + r->nspans * sizeof(ScopePlaneSpan);
 }
 
 static RouteChunk64
@@ -209,6 +161,7 @@ route_chunk_get(RouteScopeReader *r, uint32 number)
 		SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid scope chunk directory entry.");
 	if (s->bytes == NULL)
 		s->bytes = MemoryContextAlloc(r->cx, ROUTE_CHUNK_BYTES);
+	s->number = ROUTE_CHUNK_NONE;
 	if (c.len == len)
 		sift_part_read_section_bytes(r->rel, r->part, r->sec, c.off, c.len, s->bytes);
 	else
@@ -221,7 +174,7 @@ route_chunk_get(RouteScopeReader *r, uint32 number)
 		if (transposed)
 		{
 			memcpy(r->packed, s->bytes, len);
-			if (!route_chunk_planes(s->bytes, r->packed, number * ROUTE_CHUNK_BYTES, len, r->spans, r->nspans))
+			if (!sift_scope_chunk_planes(s->bytes, r->packed, (uint64) number * ROUTE_CHUNK_BYTES, len, r->spans, r->nspans, false))
 				SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid scope chunk plane layout.");
 		}
 	}
@@ -283,14 +236,9 @@ route_open_chunked(Relation rel, const SiftPart *part, SiftScopeMeta *m, RouteSc
 	if (sec->len < route_index_offset(reader) + (uint64) n * (wide ? sizeof(RouteChunk64) : sizeof(RouteChunk)))
 		return false;
 	if (reader->nspans > 0)
-		sift_part_read_section_bytes(rel, part, sec, sizeof(h), reader->nspans * sizeof(RoutePlaneSpan), reader->spans);
-	for (uint32 i = 0; i < reader->nspans; i++)
-	{
-		const RoutePlaneSpan *s = &reader->spans[i];
-
-		if (s->width == 0 || s->width > ROUTE_CHUNK_BYTES || s->off + (uint64) s->nrec * s->width > h.rawlen)
-			return false;
-	}
+		sift_part_read_section_bytes(rel, part, sec, sizeof(h), reader->nspans * sizeof(ScopePlaneSpan), reader->spans);
+	if (!sift_scope_spans_valid(reader->spans, reader->nspans, rawlen))
+		return false;
 	obj = (SiftScopeSection) {.len = rawlen,.read = route_scope_read,.arg = reader};
 	if (!sift_scope_meta_open_range(m, &obj, SIFT_SMETA_OPEN_LAZY_TOPK))
 		return false;
@@ -299,85 +247,68 @@ route_open_chunked(Relation rel, const SiftPart *part, SiftScopeMeta *m, RouteSc
 }
 
 static void
-route_slot_drop(RouteMetaSlot *slot)
+route_slot_release(SiftCacheSlot *s)
 {
+	RouteMetaSlot *slot = (RouteMetaSlot *) s;
+
 	sift_scope_meta_close(&slot->meta);
-	if (slot->cx != NULL)
-		sift_cache_delete_context(slot->cx);
+	if (s->cx != NULL)
+		sift_cache_delete_context(s->cx);
 	*slot = (RouteMetaSlot) {0};
-}
-
-static RouteMetaSlot *
-route_meta_oldest_slot(bool vacant)
-{
-	RouteMetaSlot *oldest = NULL;
-
-	for (int i = 0; i < lengthof(route_meta_cache); i++)
-	{
-		RouteMetaSlot *slot = &route_meta_cache[i];
-
-		if (slot->cx == NULL)
-		{
-			if (vacant)
-				return slot;
-			continue;
-		}
-		if (slot->pins == 0 && (oldest == NULL || slot->used < oldest->used))
-			oldest = slot;
-	}
-	return oldest;
 }
 
 static uint64
 route_meta_oldest(void)
 {
-	const RouteMetaSlot *slot = route_meta_oldest_slot(false);
-
-	return slot != NULL ? slot->used : UINT64_MAX;
+	return sift_pin_cache_oldest(&route_pool);
 }
 
 static bool
 route_meta_evict_one(void)
 {
-	RouteMetaSlot *slot = route_meta_oldest_slot(false);
-
-	if (slot == NULL)
-		return false;
-	route_slot_drop(slot);
-	return true;
+	return sift_pin_cache_evict_one(&route_pool);
 }
 
 static void
 route_meta_evict_all(void)
 {
-	for (int i = 0; i < lengthof(route_meta_cache); i++)
-		if (route_meta_cache[i].cx != NULL && route_meta_cache[i].pins == 0)
-			route_slot_drop(&route_meta_cache[i]);
+	sift_pin_cache_drop_all(&route_pool);
+}
+
+static bool
+route_meta_hit(const SiftCacheSlot *s, const void *hashvalue)
+{
+	return sift_f2_inval_hits(((const RouteMetaSlot *) s)->relhash, *(const uint32 *) hashvalue);
 }
 
 static void
 route_meta_invalidate(uint32 hashvalue)
 {
-	for (int i = 0; i < lengthof(route_meta_cache); i++)
-	{
-		RouteMetaSlot *slot = &route_meta_cache[i];
-
-		if (slot->cx != NULL && sift_f2_inval_hits(slot->relhash, hashvalue))
-		{
-			if (slot->pins == 0)
-				route_slot_drop(slot);
-			else
-				slot->stale = true;
-		}
-	}
+	sift_pin_cache_drop_if(&route_pool, route_meta_hit, &hashvalue);
 }
 
-static const SiftCacheKind route_meta_kind = {"scope_reader", route_meta_oldest, route_meta_evict_one, route_meta_evict_all};
-
-static RouteMetaSlot *
-route_meta_acquire(Relation rel, const SiftManifestScopeRef *ref, RouteMetaSlot *local)
+static Size
+route_meta_bytes(void)
 {
-	Oid			relid = RelationGetRelid(rel);
+	return sift_pin_cache_bytes(&route_pool);
+}
+
+static const SiftCacheKind route_meta_kind = {"scope_reader", route_meta_oldest, route_meta_evict_one, route_meta_evict_all, NULL, route_meta_bytes};
+
+/* The relation the readers of slot read through: rel while a statement holds it, NULL after */
+static void
+route_bind(RouteMetaSlot *slot, Relation rel)
+{
+	if (slot->reader != NULL)
+		slot->reader->rel = rel;
+	if (slot->meta.chunk_rebind != NULL && slot->meta.chunk_reader != NULL)
+		slot->meta.chunk_rebind(slot->meta.chunk_reader, rel);
+}
+
+/* The summary of ref, pinned in the cache (*pin) or, when the cache keeps none, in local, which the caller owns (*pin NULL) */
+static RouteMetaSlot *
+route_meta_acquire(Relation rel, const SiftManifestScopeRef *ref, RouteMetaSlot *local, SiftCachePin **pin)
+{
 	MemoryContext cx,
 				old;
 	SiftPart   *part;
@@ -392,18 +323,15 @@ route_meta_acquire(Relation rel, const SiftManifestScopeRef *ref, RouteMetaSlot 
 		sift_f2_invalidator_register(route_meta_invalidate);
 		route_meta_registered = true;
 	}
+	*pin = NULL;
 	for (int i = 0; i < lengthof(route_meta_cache); i++)
 	{
 		slot = &route_meta_cache[i];
-		if (slot->cx != NULL && !slot->stale && RelFileLocatorEquals(slot->locator, rel->rd_locator) &&
+		if (sift_cache_slot_live(&slot->slot) && RelFileLocatorEquals(slot->locator, rel->rd_locator) &&
 			slot->scope_ord == ref->scope_ord && slot->meta_gen == ref->meta_gen && slot->header_blk == ref->header_blk)
 		{
-			slot->pins++;
-			slot->used = sift_cache_tick();
-			if (slot->reader != NULL)
-				slot->reader->rel = rel;
-			if (slot->meta.chunk_rebind != NULL && slot->meta.chunk_reader != NULL)
-				slot->meta.chunk_rebind(slot->meta.chunk_reader, rel);
+			*pin = sift_pin_cache_pin(&route_pool, &slot->slot, CurrentMemoryContext);
+			route_bind(slot, rel);
 			return slot;
 		}
 	}
@@ -419,55 +347,30 @@ route_meta_acquire(Relation rel, const SiftManifestScopeRef *ref, RouteMetaSlot 
 		MemoryContextDelete(cx);
 		SIFT_CORRUPT(rel, "The summary of scope %d is damaged.", ref->scope_ord);
 	}
-	if (sift_backend_cache_kb > 0 && sift_cache_room(MemoryContextMemAllocated(cx, true)) &&
-		(slot = route_meta_oldest_slot(true)) != NULL)
-	{
-		route_slot_drop(slot);
-		*slot = (RouteMetaSlot) {
-			.relid = relid,
-			.locator = rel->rd_locator,
-			.relhash = sift_f2_rel_hash(rel),
-			.scope_ord = ref->scope_ord,
-			.meta_gen = ref->meta_gen,
-			.header_blk = ref->header_blk,
-			.cx = cx,
-			.meta = meta,
-			.reader = reader,
-			.used = sift_cache_tick(),
-			.pins = 1,
-			.cached = true
-		};
-		sift_cache_adopt(cx);
-		if (!sift_cache_commit())
-		{
-			slot->cached = false;
-			*local = *slot;
-			*slot = (RouteMetaSlot) {0};
-			MemoryContextSetParent(cx, CurrentMemoryContext);
-			return local;
-		}
-		return slot;
-	}
-	*local = (RouteMetaSlot) {.cx = cx,.meta = meta,.reader = reader,.pins = 1,.cached = false};
-	return local;
+	*local = (RouteMetaSlot) {.slot = {.cx = cx,.in_use = true},.meta = meta,.reader = reader};
+	if (sift_backend_cache_kb == 0 || !sift_cache_room(MemoryContextMemAllocated(cx, true)) || (slot = (RouteMetaSlot *) sift_pin_cache_claim(&route_pool)) == NULL)
+		return local;
+	sift_cache_adopt(cx);
+	sift_pin_cache_fill(&slot->slot, cx);
+	*slot = (RouteMetaSlot) {.slot = slot->slot,.locator = rel->rd_locator,.relhash = sift_f2_rel_hash(rel),.scope_ord = ref->scope_ord,
+		.meta_gen = ref->meta_gen,.header_blk = ref->header_blk,.meta = meta,.reader = reader};
+	*pin = sift_pin_cache_pin(&route_pool, &slot->slot, CurrentMemoryContext);
+	if (!sift_cache_commit())
+		sift_pin_cache_drop(&route_pool, &slot->slot);
+	return slot;
 }
 
 static void
-route_meta_release(RouteMetaSlot *slot)
+route_meta_release(RouteMetaSlot *slot, SiftCachePin *pin)
 {
 	if (slot == NULL)
 		return;
-	if (slot->pins > 0)
-		slot->pins--;
-	if (slot->pins == 0)
-	{
-		if (slot->reader != NULL)
-			slot->reader->rel = NULL;
-		if (slot->meta.chunk_rebind != NULL && slot->meta.chunk_reader != NULL)
-			slot->meta.chunk_rebind(slot->meta.chunk_reader, NULL);
-		if (!slot->cached || slot->stale)
-			route_slot_drop(slot);
-	}
+	if (slot->slot.pins <= 1)
+		route_bind(slot, NULL);
+	if (pin != NULL)
+		sift_pin_cache_unpin(pin);
+	else
+		route_slot_release(&slot->slot);
 }
 
 /* A router earns its cost when the keys take at most this share of the granules; above it the scan reads nearly all of them anyway */
@@ -647,7 +550,8 @@ build_router(Relation rel, int ord, Snapshot snap, RouteMaskFn fn, const void *a
 	SiftScopeReadMask mask;
 	SiftScopeRouter *r = NULL;
 	RouteMetaSlot local_slot = {0};
-	RouteMetaSlot *slot = NULL;
+	RouteMetaSlot *volatile slot = NULL;
+	SiftCachePin *volatile pin = NULL;
 
 	if (snap->snapshot_type != SNAPSHOT_MVCC || sift_f2s_unreadable(rel, store, snap) || !sift_f2s_supported(rel, store, ord))
 		return NULL;
@@ -658,7 +562,12 @@ build_router(Relation rel, int ord, Snapshot snap, RouteMaskFn fn, const void *a
 		plan = sift_plan_cache_get(rel, scratch);
 		ref = sift_f2_scope_ref(plan, ord);
 		if (ref != NULL)
-			slot = route_meta_acquire(rel, ref, &local_slot);
+		{
+			SiftCachePin *held;
+
+			slot = route_meta_acquire(rel, ref, &local_slot, &held);
+			pin = held;
+		}
 		if (slot != NULL && sift_f2s_schema_matches(store, &slot->meta) && fn(rel, store, plan, &slot->meta, ord, snap, ask, &mask))
 		{
 			const Size bytes = Max((mask.n + UINT64CONST(63)) / 64, 1) * sizeof(uint64);
@@ -670,7 +579,7 @@ build_router(Relation rel, int ord, Snapshot snap, RouteMaskFn fn, const void *a
 	}
 	PG_FINALLY();
 	{
-		route_meta_release(slot);
+		route_meta_release(slot, pin);
 		MemoryContextSwitchTo(old);
 		MemoryContextDelete(scratch);
 	}

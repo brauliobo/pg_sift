@@ -333,7 +333,7 @@ gone_one(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span, SiftScopeGone
 
 	if (cacheable && sift_f2s_gone_cache_get(p, scope_key, span, out, &what))
 		return what;
-	k = sift_f2s_sink_one(out, p->sc->shape);
+	k = sift_f2s_sink_one(out, p->sc);
 	if (sift_f2s_gone_sink(p, scope_key, span, &k) == SIFT_GONE_ABORT)
 	{
 		sift_scube_free(out);

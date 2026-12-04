@@ -262,8 +262,8 @@ sim_cube(void *arg, uint32 gidx, SiftScopeGranCube *c)
 	for (uint32 i = 0; i < r.n; i++)
 		if (!r.excluded[i])
 		{
-			sift_scube_add_row(all, &r, i, NULL);
-			sift_smonth_add_rows(months, w->shape, &r, &i, 1, NULL);
+			sift_scube_add_row(all, &r, i, NULL, NULL);
+			sift_smonth_add_rows(months, w->shape, &r, &i, 1, NULL, NULL);
 		}
 	c->all = all;
 	c->months = months;

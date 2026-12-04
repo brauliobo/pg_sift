@@ -3,11 +3,13 @@
 #include "utils/hsearch.h"
 
 #include "col/f2/scope/int.h"
+#include "core/cache_slot.h"
 #include "core/cachebudget.h"
 #include "core/visibility/snapkey.h"
 
 typedef struct GoneCache
 {
+	SiftCacheSlot slot;
 	RelFileLocator locator;
 	uint64		version;
 	uint64		gen;
@@ -16,8 +18,6 @@ typedef struct GoneCache
 	int			leaf;
 	uint32		path_meas;
 	SiftScopeNeedMask need;
-	uint64		used;
-	MemoryContext cx;
 	HTAB	   *cubes;
 } GoneCache;
 
@@ -33,74 +33,36 @@ typedef struct GoneKey
 typedef struct GoneEntry
 {
 	GoneKey		k;
+	MemoryContext cx;			/* of cube, a child of its cache's; NULL with no cube */
 	SiftScopeCubeAcc *cube;
 } GoneEntry;
 
 static GoneCache gone_cache[4];
+static const SiftPinCache gone_pool = SIFT_PIN_CACHE(gone_cache, NULL);
 static SiftCacheCounts gone_counts;
-
-static void
-gone_cache_drop(GoneCache *c)
-{
-	if (c->cx != NULL)
-		sift_cache_delete_context(c->cx);
-	*c = (GoneCache) {0};
-}
-
-static GoneCache *
-gone_cache_oldest_slot(bool vacant)
-{
-	GoneCache  *oldest = NULL;
-
-	for (int i = 0; i < lengthof(gone_cache); i++)
-	{
-		GoneCache  *c = &gone_cache[i];
-
-		if (c->used == 0)
-		{
-			if (vacant)
-				return c;
-		}
-		else if (oldest == NULL || c->used < oldest->used)
-			oldest = c;
-	}
-	return oldest;
-}
 
 static uint64
 gone_cache_oldest(void)
 {
-	const GoneCache *c = gone_cache_oldest_slot(false);
-
-	return c != NULL ? c->used : UINT64_MAX;
+	return sift_pin_cache_oldest(&gone_pool);
 }
 
 static bool
 gone_cache_evict(void)
 {
-	GoneCache  *c = gone_cache_oldest_slot(false);
-
-	if (c == NULL)
-		return false;
-	gone_cache_drop(c);
-	return true;
+	return sift_pin_cache_evict_one(&gone_pool);
 }
 
 static void
 gone_cache_clear(void)
 {
-	for (int i = 0; i < lengthof(gone_cache); i++)
-		gone_cache_drop(&gone_cache[i]);
+	sift_pin_cache_drop_all(&gone_pool);
 }
 
 static Size
 gone_cache_bytes(void)
 {
-	Size		bytes = 0;
-
-	for (int i = 0; i < lengthof(gone_cache); i++)
-		bytes += sift_cache_cx_bytes(gone_cache[i].cx);
-	return bytes;
+	return sift_pin_cache_bytes(&gone_pool);
 }
 
 static GoneKey
@@ -137,7 +99,7 @@ need_equal(SiftScopeNeedMask a, SiftScopeNeedMask b)
 static bool
 gone_cache_matches(const GoneCache *c, const SiftF2ScopeParts *p, bool exact_need)
 {
-	if (c->used == 0 || !RelFileLocatorEquals(c->locator, p->rel->rd_locator) ||
+	if (!sift_cache_slot_live(&c->slot) || !RelFileLocatorEquals(c->locator, p->rel->rd_locator) ||
 		c->version != p->mr.version || c->gen != p->pair_gen ||
 		c->ord != p->sc->ord || c->leaf != p->excl_leaf || c->path_meas != p->path_meas)
 		return false;
@@ -177,6 +139,36 @@ gone_cache_find_entry(const SiftF2ScopeParts *p, const GoneKey *gk, const GoneEn
 	return NULL;
 }
 
+/* A cache of the exclusions of the scan of p, built whole before it takes a slot; NULL when every slot is pinned */
+static GoneCache *
+gone_cache_new(const SiftF2ScopeParts *p)
+{
+	MemoryContext cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache scope exclusions");
+	const Size	xidbytes = sift_snap_vis_bytes(p->snap);
+	const SiftSnapVisKey vis = sift_snap_vis_copy(p->snap, xidbytes > 0 ? MemoryContextAlloc(cx, xidbytes) : NULL);
+	HASHCTL		ctl = {.keysize = sizeof(GoneKey),.entrysize = sizeof(GoneEntry),.hcxt = cx};
+	HTAB	   *cubes = hash_create("sift scope exclusions", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+	GoneCache  *c = (GoneCache *) sift_pin_cache_claim(&gone_pool);
+
+	if (c == NULL)
+	{
+		sift_cache_delete_context(cx);
+		return NULL;
+	}
+	sift_cache_adopt(cx);
+	sift_pin_cache_fill(&c->slot, cx);
+	c->locator = p->rel->rd_locator;
+	c->version = p->mr.version;
+	c->gen = p->pair_gen;
+	c->vis = vis;
+	c->ord = p->sc->ord;
+	c->leaf = p->excl_leaf;
+	c->path_meas = p->path_meas;
+	c->need = p->need;
+	c->cubes = cubes;
+	return c;
+}
+
 void
 sift_f2s_gone_cache_put(const SiftF2ScopeParts *p, int64 key, SiftScopeSpan span, const SiftScopeCubeAcc *cube)
 {
@@ -185,50 +177,37 @@ sift_f2s_gone_cache_put(const SiftF2ScopeParts *p, int64 key, SiftScopeSpan span
 	GoneCache  *c;
 	GoneEntry  *e;
 	GoneKey		gk = gone_key(key, span);
-	MemoryContext cx,
+	MemoryContext cx = NULL,
 				old;
 	SiftScopeCubeAcc *copy = NULL;
+	bool		found;
 
 	if (!registered)
 	{
 		sift_cache_register(&kind);
 		registered = true;
 	}
-	if (!sift_cache_room(cube != NULL ? sift_scube_bytes(cube) : sizeof(GoneEntry)))
+	if (!sift_cache_room(cube != NULL ? sift_scube_bytes(cube) : sizeof(GoneEntry)) ||
+		((c = gone_cache_find_put(p)) == NULL && (c = gone_cache_new(p)) == NULL))
 		return;
-	c = gone_cache_find_put(p);
-	if (c == NULL)
-	{
-		HASHCTL		ctl;
-		const Size	xidbytes = sift_snap_vis_bytes(p->snap);
-
-		c = gone_cache_oldest_slot(true);
-		gone_cache_drop(c);
-		cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache scope exclusions");
-		ctl = (HASHCTL) {.keysize = sizeof(GoneKey),.entrysize = sizeof(GoneEntry),.hcxt = cx};
-		*c = (GoneCache) {.locator = p->rel->rd_locator,.version = p->mr.version,.gen = p->pair_gen,
-			.vis = sift_snap_vis_copy(p->snap, xidbytes > 0 ? MemoryContextAlloc(cx, xidbytes) : NULL),
-			.ord = p->sc->ord,.leaf = p->excl_leaf,.path_meas = p->path_meas,.need = p->need,.cx = cx,
-			.cubes = hash_create("sift scope exclusions", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT)};
-		c->used = sift_cache_tick();
-		sift_cache_adopt(cx);
-	}
 	if (cube != NULL)
 	{
 		cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache scope cube");
 		old = MemoryContextSwitchTo(cx);
 		copy = palloc(sizeof(*copy));
 		sift_scube_copy(copy, cube);
-		copy->shape.bin_cut = NULL;
 		MemoryContextSwitchTo(old);
 	}
-	e = hash_search(c->cubes, &gk, HASH_ENTER, NULL);
+	e = hash_search(c->cubes, &gk, HASH_ENTER, &found);
+	if (found && e->cx != NULL)
+		sift_cache_delete_context(e->cx);
+	e->cx = cx;
 	e->cube = copy;
-	if (copy != NULL)
-		MemoryContextSetParent(cx, c->cx);
-	c->used = sift_cache_tick();
+	if (cx != NULL)
+		MemoryContextSetParent(cx, c->slot.cx);
+	c->slot.used = sift_cache_tick();
 	if (!sift_cache_commit())
-		gone_cache_drop(c);
+		sift_pin_cache_drop(&gone_pool, &c->slot);
 }
 
 bool
@@ -240,7 +219,7 @@ sift_f2s_gone_cache_has(const SiftF2ScopeParts *p, int64 key, SiftScopeSpan span
 
 	if (c == NULL)
 		return false;
-	c->used = sift_cache_tick();
+	c->slot.used = sift_cache_tick();
 	return true;
 }
 
@@ -254,7 +233,7 @@ sift_f2s_gone_cache_get(const SiftF2ScopeParts *p, int64 key, SiftScopeSpan span
 	SIFT_XS_CACHE(gone, c != NULL);
 	if (c == NULL)
 		return false;
-	c->used = sift_cache_tick();
+	c->slot.used = sift_cache_tick();
 	*result = e->cube != NULL ? SIFT_GONE_ROWS : SIFT_GONE_NONE;
 	if (e->cube != NULL)
 		sift_scube_copy(out, e->cube);

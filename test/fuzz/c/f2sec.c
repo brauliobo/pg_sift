@@ -325,7 +325,7 @@ gen_dayblocks(const char *dir, int mode)
 static void
 gen_ent_month(const char *dir, int mode)
 {
-	SiftEntityMonthAcc *em = sift_em_begin(CurrentMemoryContext, (SiftScopeShape) {0}, 1 << 20, 0);
+	SiftEntityMonthAcc *em = sift_em_begin(CurrentMemoryContext, (SiftScopeShape) {0}, NULL, 1 << 20, 0);
 	SiftScopeCubeAcc *c = seed_cube(3, 0);
 	StringInfoData out;
 	SiftScopeWrite w = {.append = append_str,.arg = &out};

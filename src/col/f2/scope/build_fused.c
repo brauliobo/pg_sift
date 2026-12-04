@@ -166,7 +166,6 @@ sift_f2_scope_fuse_begin(Relation heap, Relation index, int nranges, int max_par
 		*fs = (FuseScope) {.ord = ord[i],.excl_leaf = -1,.gen = spec[i].meta_epoch,.spec = spec[i],.pm_nkeys = pm[i]->nkeys,.pm_nmembers = pm[i]->nmembers,.pm_npairs = pm[i]->npairs,
 			.pm_from_btree = pm[i]->from_btree};
 		fs->spec.map_meas = NULL;
-		fs->spec.shape.bin_cut = NULL;
 		fs->spec.output = fs->spec.scratch = NULL;
 		fs->keys_off = size;
 		memcpy(FUSE_AT(h, size), pm[i]->scope_keys, sizeof(int64) * pm[i]->nkeys);
@@ -316,7 +315,6 @@ sift_f2_scope_fuse_decide(SiftF2ScopeFuse *fz, const SiftBuildSharedCodecs *code
 			break;
 		}
 		fs->spec.map_meas = NULL;
-		fs->spec.shape.bin_cut = NULL;
 		fs->spec.output = fs->spec.scratch = NULL;
 		fs->spec.em_dropped = NULL;
 		fs->em_dropped = 0;
@@ -452,7 +450,6 @@ worker_builders_init(SiftF2ScopeFuse *fz, SiftF2Store *store)
 		sift_f2s_fuse_cfg(fz->index, store, fs, &wb->maps, &wb->cfg);
 		unpack_dim_plan(fs, &wb->dim_plan, wb->dstr, wb->dlen);
 		spec.map_meas = &wb->maps;
-		spec.shape.bin_cut = wb->cfg.shape.bin_cut;
 		spec.output = &wb->out;
 		spec.em_dropped = &fs->em_dropped;
 		spec.mem_budget = fz->h->mem_budget;

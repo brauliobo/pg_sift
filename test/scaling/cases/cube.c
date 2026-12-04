@@ -29,7 +29,7 @@ run_cube(uint32_t g)
 	rows.meas[0] = val;
 	sift_scube_init(cube, shape);
 	OP_BEGIN();
-	sift_scube_add_rows(cube, &rows, NULL, g, NULL);
+	sift_scube_add_rows(cube, &rows, NULL, g, NULL, NULL);
 	OP_END();
 	if (sift_scube_group(cube, 0, g - 1) == NULL)
 		abort();

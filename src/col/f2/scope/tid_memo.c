@@ -9,6 +9,7 @@
 #include "col/f2/scope/int.h"
 #include "col/f2/store/store.h"
 #include "col/f2/tid/hash.h"
+#include "core/cache_slot.h"
 #include "core/cachebudget.h"
 #include "core/cmp.h"
 #include "lib/qunique.h"
@@ -25,63 +26,34 @@ typedef struct MemoPair
 
 typedef struct MemoSlot
 {
-	bool		in_use;
+	SiftCacheSlot slot;
 	RelFileLocator locator;
 	uint64		part_gen;
 	uint32		n;
 	MemoPair   *pair;			/* ascending by tid */
-	MemoryContext cx;
-	uint64		used;
 } MemoSlot;
 
 static MemoSlot memo[MEMO_SLOTS];
+static const SiftPinCache memo_cache = SIFT_PIN_CACHE(memo, NULL);
 static bool memo_registered;
 static SiftCacheCounts memo_counts;
-
-static void
-memo_drop(MemoSlot *e)
-{
-	if (e->cx != NULL)
-		sift_cache_delete_context(e->cx);
-	memset(e, 0, sizeof(*e));
-}
-
-static MemoSlot *
-memo_oldest_slot(void)
-{
-	MemoSlot   *old = NULL;
-
-	for (int i = 0; i < MEMO_SLOTS; i++)
-		if (memo[i].in_use && (old == NULL || memo[i].used < old->used))
-			old = &memo[i];
-	return old;
-}
 
 static uint64
 memo_oldest(void)
 {
-	const MemoSlot *e = memo_oldest_slot();
-
-	return e != NULL ? e->used : UINT64_MAX;
+	return sift_pin_cache_oldest(&memo_cache);
 }
 
 static bool
 memo_evict_one(void)
 {
-	MemoSlot   *e = memo_oldest_slot();
-
-	if (e == NULL)
-		return false;
-	memo_drop(e);
-	return true;
+	return sift_pin_cache_evict_one(&memo_cache);
 }
 
 static void
 memo_evict_all(void)
 {
-	for (int i = 0; i < MEMO_SLOTS; i++)
-		if (memo[i].in_use)
-			memo_drop(&memo[i]);
+	sift_pin_cache_drop_all(&memo_cache);
 }
 
 static void
@@ -94,11 +66,7 @@ memo_invalidate(uint32 hashvalue)
 static Size
 memo_bytes(void)
 {
-	Size		bytes = 0;
-
-	for (int i = 0; i < MEMO_SLOTS; i++)
-		bytes += sift_cache_cx_bytes(memo[i].cx);
-	return bytes;
+	return sift_pin_cache_bytes(&memo_cache);
 }
 
 static void
@@ -113,15 +81,23 @@ memo_register(void)
 	memo_registered = true;
 }
 
+static bool
+memo_same(const SiftCacheSlot *s, const void *key)
+{
+	const MemoSlot *e = (const MemoSlot *) s;
+	const MemoSlot *k = key;
+
+	return e->part_gen == k->part_gen && RelFileLocatorEquals(e->locator, k->locator);
+}
+
 static MemoSlot *
 memo_find(const RelFileLocator *locator, uint64 part_gen)
 {
+	const MemoSlot k = {.locator = *locator,.part_gen = part_gen};
+
 	for (int i = 0; i < MEMO_SLOTS; i++)
-		if (memo[i].in_use && memo[i].part_gen == part_gen && RelFileLocatorEquals(memo[i].locator, *locator))
-		{
-			memo[i].used = sift_cache_tick();
+		if (sift_cache_slot_live(&memo[i].slot) && memo_same(&memo[i].slot, &k))
 			return &memo[i];
-		}
 	return NULL;
 }
 
@@ -217,22 +193,7 @@ resolve(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const uint64 *miss, uint32 nmis
 	return n;
 }
 
-static MemoSlot *
-memo_claim(const RelFileLocator *locator, uint64 part_gen)
-{
-	MemoSlot   *e = memo_find(locator, part_gen);
-
-	for (int i = 0; e == NULL && i < MEMO_SLOTS; i++)
-		if (!memo[i].in_use)
-			e = &memo[i];
-	if (e == NULL)
-		e = memo_oldest_slot();
-	if (e->in_use)
-		memo_drop(e);
-	return e;
-}
-
-/* The memo of the part: the pairs it had (ascending) merged with add[0..nadd) (ascending, of addresses it had none of) in one pass, before making room can evict them */
+/* The memo of the part: the pairs it had (ascending, pinned by the caller) merged with add[0..nadd) (ascending, of addresses it had none of) in one pass */
 static void
 memo_put(const RelFileLocator *locator, uint64 part_gen, const MemoSlot *had, const MemoPair *add, uint32 nadd)
 {
@@ -250,17 +211,21 @@ memo_put(const RelFileLocator *locator, uint64 part_gen, const MemoSlot *had, co
 	kept = MemoryContextAlloc(cx, n * sizeof(MemoPair));
 	for (uint32 k = 0; k < n; k++)
 		kept[k] = j == nadd || (i < nhad && pair_cmp(&had->pair[i], &add[j]) <= 0) ? had->pair[i++] : add[j++];
-	if (!sift_cache_room(n * sizeof(MemoPair)))
+	memo_register();
+	if (!sift_cache_room(n * sizeof(MemoPair)) ||
+		(e = (MemoSlot *) sift_pin_cache_replace(&memo_cache, memo_same, &(MemoSlot) {.locator = *locator,.part_gen = part_gen})) == NULL)
 	{
 		sift_cache_delete_context(cx);
 		return;
 	}
-	memo_register();
 	sift_cache_adopt(cx);
-	e = memo_claim(locator, part_gen);
-	*e = (MemoSlot) {.in_use = true,.locator = *locator,.part_gen = part_gen,.n = (uint32) n,.pair = kept,.cx = cx,.used = sift_cache_tick()};
+	sift_pin_cache_fill(&e->slot, cx);
+	e->locator = *locator;
+	e->part_gen = part_gen;
+	e->n = (uint32) n;
+	e->pair = kept;
 	if (!sift_cache_commit())
-		memo_drop(e);
+		sift_pin_cache_drop(&memo_cache, &e->slot);
 }
 
 /* The first pair of tid or past it */
@@ -296,7 +261,8 @@ uint32
 sift_f2s_tid_granules(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint64 *tids, uint32 n, uint32 **gran)
 {
 	const RelFileLocator *locator = &p->rel->rd_locator;
-	const MemoSlot *e = memo_find(locator, s->part_gen);
+	MemoSlot   *e = memo_find(locator, s->part_gen);
+	SiftCachePin *pin = e != NULL ? sift_pin_cache_pin(&memo_cache, &e->slot, CurrentMemoryContext) : NULL;
 	uint64	   *miss = palloc(Max(n, 1) * sizeof(uint64));
 	uint32		nmiss = 0,
 				ngran = 0,
@@ -326,6 +292,8 @@ sift_f2s_tid_granules(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint64 *tids, uin
 		memo_put(locator, s->part_gen, e, add, nadd);
 		pfree(add);
 	}
+	if (pin != NULL)
+		sift_pin_cache_unpin(pin);
 	pfree(miss);
 	sift_sort_u32(*gran, ngran);
 	return (uint32) qunique(*gran, ngran, sizeof(uint32), sift_cmp_u32);

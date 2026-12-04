@@ -299,11 +299,11 @@ src_cube(void *arg, uint32 gidx, SiftScopeGranCube *c)
 			p->last_gidx = gidx;
 			p->has_last_gidx = true;
 		}
-		sift_scube_add_rows(&p->all, &p->last_rows, NULL, p->last_rows.n, NULL);
+		sift_scube_add_rows(&p->all, &p->last_rows, NULL, p->last_rows.n, NULL, p->sc->bin_cut);
 		if (p->sc->time_leaf >= 0)
 		{
-			sift_smonth_add_rows(&p->months, p->sc->shape, &p->last_rows, NULL, p->last_rows.n, NULL);
-			sift_sday_add_rows(&p->days, p->sc->shape, &p->last_rows, NULL, p->last_rows.n, NULL);
+			sift_smonth_add_rows(&p->months, p->sc->shape, &p->last_rows, NULL, p->last_rows.n, NULL, p->sc->bin_cut);
+			sift_sday_add_rows(&p->days, p->sc->shape, &p->last_rows, NULL, p->last_rows.n, NULL, p->sc->bin_cut);
 		}
 	}
 	*c = (SiftScopeGranCube) {.all = &p->all,.months = &p->months,.days = &p->days};
@@ -805,11 +805,11 @@ ent_granule_cube(void *arg, uint32 gidx, int32 month, SiftScopeCubeAcc *out, con
 	MemoryContextSwitchTo(old);
 	sift_scube_init(out, p->sc->shape);
 	if (month == SIFT_SCOPE_NO_MONTH)
-		sift_scube_add_rows(out, &r, NULL, r.n, NULL);
+		sift_scube_add_rows(out, &r, NULL, r.n, NULL, p->sc->bin_cut);
 	else
 		for (uint32 i = 0; i < r.n; i++)
 			if (!r.time_null[i] && sift_scope_month_of(r.time[i]) == month)
-				sift_scube_add_row(out, &r, i, NULL);
+				sift_scube_add_row(out, &r, i, NULL, p->sc->bin_cut);
 	if (out->row_count > 0)
 		return true;
 	sift_scube_free(out);
