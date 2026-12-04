@@ -114,6 +114,8 @@ extern void sift_f2_gbuf_forget(Relation rel);
 extern SiftF2PartPin *sift_f2_pin_open(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32 part_id);
 extern bool sift_f2_pin_is_cached(Relation rel, const SiftF2Store *store, const SiftPartDesc *d);
 
+/* The descriptor a holder opens the pin with: a pin other holders share keeps the newer deletion vector, as its entries are judged by each snapshot */
+extern void sift_f2_pin_take_desc(SiftF2PartPin *pin, const SiftPartDesc *d);
 extern const SiftDv *sift_f2_pin_dv(Relation rel, SiftF2PartPin *pin);
 extern const SiftDvGran *sift_f2_pin_dv_granule(Relation rel, SiftF2PartPin *pin, uint32 g);
 extern const SiftTidIndexEntry *sift_f2_pin_tidx(Relation rel, SiftF2PartPin *pin);

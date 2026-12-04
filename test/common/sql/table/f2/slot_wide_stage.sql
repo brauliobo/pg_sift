@@ -33,16 +33,34 @@ DROP TABLE sw_copy;
 DROP PUBLICATION sw_pub_p;
 DROP TABLE sw_pub;
 
--- a column added with a default by reference: the rows written before it read the default, locked, updated and in a conflict of an insert
-CREATE TABLE sw_miss (id int UNIQUE, n int) USING sift_table WITH (autovacuum_enabled = off);
-INSERT INTO sw_miss SELECT g, g FROM generate_series(1, 200) g;
+-- a column added with a default by reference over rows written to a part with a row pack: they read the default by index, locked, updated, in a conflict of an insert, and into the slot of
+-- another kind a cascaded delete of a repeatable read transaction checks them in
+CREATE TABLE sw_parent (id int PRIMARY KEY);
+INSERT INTO sw_parent VALUES (1), (2);
+CREATE TABLE sw_miss (id int UNIQUE, n int, p int REFERENCES sw_parent ON DELETE CASCADE) USING sift_table WITH (autovacuum_enabled = off);
+CREATE FUNCTION sw_pack_policy(int) RETURNS int LANGUAGE C AS 'pg_sift', 'sift_test_f2_row_pack_policy';
+SELECT sw_pack_policy(100000) = 40 AS pack_forced;
+INSERT INTO sw_miss SELECT g, g, 1 + (g > 4800)::int FROM generate_series(1, 5000) g;
+SELECT sw_pack_policy(40) = 100000 AS pack_restored;
+DROP FUNCTION sw_pack_policy(int);
+SELECT sift.table_maintain('sw_miss') IS NOT NULL AS maintained;
 ALTER TABLE sw_miss ADD COLUMN v text DEFAULT repeat('a', 64);
+SET enable_seqscan = off;
+SET enable_bitmapscan = off;
+SELECT id, length(v) AS len FROM sw_miss WHERE id IN (7, 4096);
+RESET enable_bitmapscan;
+RESET enable_seqscan;
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+DELETE FROM sw_parent WHERE id = 2;
+SELECT count(*) AS cascaded FROM sw_miss WHERE p = 2;
+COMMIT;
 SELECT count(*) AS locked, sum(length(v)) AS len FROM (SELECT id, v FROM sw_miss WHERE id <= 50 FOR UPDATE) l;
 WITH u AS (UPDATE sw_miss SET n = n + 1 WHERE id % 4 = 0 RETURNING v) SELECT count(*) AS updated, bool_and(v = repeat('a', 64)) AS same FROM u;
-WITH i AS (INSERT INTO sw_miss AS m SELECT g, 0, 'new' FROM generate_series(190, 210) g ON CONFLICT (id) DO UPDATE SET n = m.n + length(m.v) RETURNING m.id, m.n, m.v)
+WITH i AS (INSERT INTO sw_miss AS m SELECT g, 0, 1, 'new' FROM generate_series(4790, 4810) g ON CONFLICT (id) DO UPDATE SET n = m.n + length(m.v) RETURNING m.id, m.n, m.v)
 SELECT count(*) AS upserted, sum(n) AS n, count(*) FILTER (WHERE v = 'new') AS inserted FROM i;
 SELECT count(*) AS rows, count(*) FILTER (WHERE v = repeat('a', 64)) AS defaults FROM sw_miss;
 DROP TABLE sw_miss;
+DROP TABLE sw_parent;
 
 -- a wide value kept in its reference (it compresses) and one in pages of its own, written to a part, then replaced by a small value and reclaimed
 CREATE TABLE sw_wide (id int, v text) USING sift_table WITH (autovacuum_enabled = off);

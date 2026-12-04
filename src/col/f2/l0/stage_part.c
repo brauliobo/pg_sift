@@ -80,7 +80,7 @@ sift_stage_part_get(SiftTxnStage *st, const SiftPartitionEntry *e)
 void
 sift_stage_part_trim_tail(SiftTxnStage *st, SiftStagePart *p)
 {
-	while (p->ndropped > 0 && bms_is_member(p->rb->n - 1, p->dropped))
+	while (p->rb->n > 0 && p->ndropped > 0 && bms_is_member(p->rb->n - 1, p->dropped))
 	{
 		p->dropped = bms_del_member(p->dropped, p->rb->n - 1);
 		p->ndropped--;

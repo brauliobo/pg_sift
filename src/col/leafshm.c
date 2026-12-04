@@ -10,10 +10,11 @@
  *
  * The table is a ring of bytes (sift.shared_cache_kb, the DSM registry: nothing is allocated at postmaster start) and a directory of LSHM_DIR entries. A
  * writer takes its place in the ring and clears the entries it covers under the write lock, copies outside of it and enters the directory when done; a place another
- * writer still copies into is not taken (that record is not kept), so no two copies overlap. A record carries a checksum, so a reader that copied bytes a writer was
- * overwriting (a ring that wrapped) finds out and plans as if there were no record.
- * Readers take no lock and write nothing shared but their own counters: they copy the bucket of the index between two reads of the sequence number of its stripe,
- * which a writer makes odd while it changes an entry of the stripe, and read again when it moved (a reader that finds it odd waits for the write lock).
+ * writer still copies into is not taken (that record is not kept), so no two copies overlap. A record carries a checksum: a reader that copies one that is not whole plans
+ * as if there were no record.
+ * A reader copies a record under the shared write lock and writes nothing shared but its own counters and the tick of the entry. A peek takes no lock: it copies the bucket of
+ * the index between two reads of the sequence number of its stripe, which a writer makes odd while it changes an entry of the stripe, and reads again when it moved (a peek
+ * that finds it odd waits for the write lock).
  */
 #include "postgres.h"
 
@@ -257,19 +258,12 @@ lshm_hit_fits(const Lshm *s, const LshmHit *hit)
 	return hit->len >= sizeof(LshmHdr) && hit->off <= s->size && hit->len <= s->size - hit->off;
 }
 
-/* the entry still names the record that was copied: no writer took its place in the ring while it was copied */
-static bool
-lshm_hit_held(Lshm *s, RelFileNumber rel, bool scope, LshmKind kind, const LshmHit *hit)
-{
-	LshmHit		now;
-
-	pg_read_barrier();
-	return lshm_find(s, rel, scope, kind, &hit->stamp, &now) && now.slot == hit->slot && now.off == hit->off && now.len == hit->len;
-}
-
-/* a copy of the record the ring holds for the index under the stamp, NULL: none */
+/*
+ * a copy of the record the ring holds for the index under the stamp, into buf when it fits cap, NULL: none. The copy runs under the shared write lock: a writer takes the
+ * place of a record in the directory under the exclusive lock and copies only into places no entry names, so no writer copies over the record meanwhile
+ */
 static char *
-lshm_copy(RelFileNumber rel, bool scope, LshmKind kind, uint64 stamp, Size *len)
+lshm_copy(RelFileNumber rel, bool scope, LshmKind kind, uint64 stamp, char *buf, Size cap, Size *len)
 {
 	Lshm	   *s = lshm_get();
 	LshmHit		hit;
@@ -278,16 +272,13 @@ lshm_copy(RelFileNumber rel, bool scope, LshmKind kind, uint64 stamp, Size *len)
 	if (s == NULL)
 		return NULL;
 	*len = 0;
+	LWLockAcquire(&s->write_lock.lock, LW_SHARED);
 	if (lshm_find(s, rel, scope, kind, &stamp, &hit) && lshm_hit_fits(s, &hit))
 	{
-		rec = palloc(hit.len);
+		rec = hit.len <= cap ? buf : palloc(hit.len);
 		memcpy(rec, s->data + hit.off, hit.len);
-		if (!lshm_hit_held(s, rel, scope, kind, &hit))
-		{
-			pfree(rec);
-			rec = NULL;
-		}
 	}
+	LWLockRelease(&s->write_lock.lock);
 	if (rec == NULL)
 	{
 		pg_atomic_fetch_add_u64(&lshm_count(s)->misses, 1);
@@ -311,7 +302,7 @@ bool
 sift_col_leafshm_read(RelFileNumber rel, bool scope, uint64 stamp, int ncols, SiftColLeafStats *st, SiftColZones *zs)
 {
 	Size		len;
-	char	   *rec = lshm_copy(rel, scope, LSHM_LEAF, stamp, &len);
+	char	   *rec = lshm_copy(rel, scope, LSHM_LEAF, stamp, NULL, 0, &len);
 	const char *p;
 	LshmHdr		h;
 	int			nsamples = 0;
@@ -356,7 +347,8 @@ bool
 sift_col_leafshm_pre_read(RelFileNumber rel, bool scope, uint64 stamp, SiftColPreStats *pre)
 {
 	Size		len;
-	char	   *rec = lshm_copy(rel, scope, LSHM_PRE, stamp, &len);
+	char		buf[sizeof(LshmHdr) + sizeof(SiftColPreStats)];
+	char	   *rec = lshm_copy(rel, scope, LSHM_PRE, stamp, buf, sizeof(buf), &len);
 	LshmHdr		h;
 	bool		whole;
 
@@ -366,7 +358,8 @@ sift_col_leafshm_pre_read(RelFileNumber rel, bool scope, uint64 stamp, SiftColPr
 	whole = record_whole(rec, len, LSHM_PRE, &h);
 	if (whole)
 		memcpy(pre, rec + sizeof(LshmHdr), sizeof(*pre));
-	pfree(rec);
+	if (rec != buf)
+		pfree(rec);
 	return whole;
 }
 

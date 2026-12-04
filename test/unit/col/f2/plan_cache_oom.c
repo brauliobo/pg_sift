@@ -1,7 +1,7 @@
 /*
  * test/unit/col/f2/plan_cache_oom.c - a reload of the plan snapshot of col/f2/cache.c that runs out of memory at any of its allocations leaves the snapshot whole: the part lists, the
- * partitions, the table of their places and the scope maps it held are all still there to read (AddressSanitizer finds a read of one that was freed). A card view that another
- * statement pins is kept when a new one replaces it, and goes with the last pin.
+ * partitions, the table of their places, the scope maps and the card view it held are all still there to read (AddressSanitizer finds a read of one that was freed). The card
+ * views that another statement pins are kept when new ones replace them, and go with the last pin.
  */
 #define SIFT_S49_STANDALONE 1
 
@@ -24,6 +24,11 @@
 
 #define palloc(n)	oom_alloc(CurrentMemoryContext, n)
 #define palloc0(n)	oom_alloc_zero(CurrentMemoryContext, n)
+#define sift_cache_delete_context(cx)		test_delete(cx)
+#define sift_cache_adopt_in(cx, parent)	test_adopt(cx, parent)
+
+static void test_delete(MemoryContext cx);
+static void test_adopt(MemoryContext cx, MemoryContext parent);
 
 #include "col/f2/cache.c"
 
@@ -32,6 +37,8 @@
 #undef MemoryContextAlloc
 #undef MemoryContextAllocZero
 #undef repalloc
+#undef sift_cache_delete_context
+#undef sift_cache_adopt_in
 
 enum { NPARTS = 3 };
 
@@ -117,9 +124,40 @@ sift_cache_commit(void)
 	return true;
 }
 
-void
-sift_cache_adopt_in(MemoryContext cx, MemoryContext parent)
+/* The card contexts of the test, by the context they were adopted under: a delete frees the ones under it too */
+enum { NCARDS = 8 };
+
+static MemoryContext card_parent[NCARDS];
+static bool card_deleted[NCARDS];
+
+static int
+card_of(MemoryContext cx)
 {
+	return (uintptr_t) cx >= 0x10 && (uintptr_t) cx < 0x10 * (NCARDS + 1) ? (int) ((uintptr_t) cx / 0x10) - 1 : -1;
+}
+
+static MemoryContext
+card(int i)
+{
+	return (MemoryContext) (uintptr_t) (0x10 * (i + 1));
+}
+
+static void
+test_adopt(MemoryContext cx, MemoryContext parent)
+{
+	if (card_of(cx) >= 0)
+		card_parent[card_of(cx)] = parent;
+}
+
+static void
+test_delete(MemoryContext cx)
+{
+	if (card_of(cx) < 0)
+		return;
+	card_deleted[card_of(cx)] = true;
+	for (int i = 0; i < NCARDS; i++)
+		if (card_parent[i] == cx)
+			test_delete(card(i));
 }
 
 static SiftShmIndexMeta meta = {.manifest_version = 1,.nscopes = 2,.total_rows = 1000};
@@ -169,11 +207,15 @@ test_reload_oom(void)
 	n = oom_allocs;
 	for (int k = 0; k < n; k++)
 	{
+		snap.card_cx = card(0);
+		snap.card_built = true;
+		card_deleted[0] = false;
 		dir_gen = 3 + k;
 		oom_after = k;
 		SIFT_CHECKF(!pgshim_try(reload, NULL), "allocation %d of %d failed", k, n);
 		oom_after = -1;
 		snapshot_whole(2 + k);
+		SIFT_CHECKF(snap.card_cx == card(0) && snap.card_built && !card_deleted[0], "a reload that failed at allocation %d dropped the card view", k);
 		dir_gen = 3 + k;
 		SIFT_CHECK(pgshim_try(reload, NULL));
 		snapshot_whole(3 + k);
@@ -188,25 +230,27 @@ unpin_one(void)
 	unpin(&u);
 }
 
-/* A card view another statement pins is kept until its last pin goes; one nobody else pins is freed when it is replaced */
+/* A card view another statement pins is kept until its last pin goes, with every view put while it was pinned; one nobody else pins is freed when it is replaced */
 static void
 test_card_put_pinned(void)
 {
-	MemoryContext first = (MemoryContext) 0x10,
-				second = (MemoryContext) 0x20,
-				third = (MemoryContext) 0x30;
-
+	memset(card_deleted, 0, sizeof(card_deleted));
+	snap.card_cx = NULL;
 	snap.pins = 1;
-	sift_plan_card_put(&snap, NULL, first, 1, NULL, 0);
-	sift_plan_card_put(&snap, NULL, second, 1, NULL, 0);
-	SIFT_CHECKF(snap.card_cx == second && snap.card_old == NULL, "the view only its own statement read is freed, not kept");
+	sift_plan_card_put(&snap, NULL, card(1), 1, NULL, 0);
+	sift_plan_card_put(&snap, NULL, card(2), 1, NULL, 0);
+	SIFT_CHECKF(snap.card_cx == card(2) && snap.card_old == NULL && card_deleted[1], "the view only its own statement read is freed, not kept");
 	snap.pins = 2;
-	sift_plan_card_put(&snap, NULL, third, 1, NULL, 0);
-	SIFT_CHECKF(snap.card_cx == third && snap.card_old == second, "the view another statement pins is kept");
+	sift_plan_card_put(&snap, NULL, card(3), 1, NULL, 0);
+	SIFT_CHECKF(snap.card_cx == card(3) && snap.card_old == card(2) && !card_deleted[2], "the view another statement pins is kept");
+	snap.pins = 3;
+	sift_plan_card_put(&snap, NULL, card(4), 1, NULL, 0);
+	SIFT_CHECKF(snap.card_cx == card(4) && snap.card_old == card(2) && !card_deleted[3], "a second view put while pinned is kept with the first");
 	unpin_one();
-	SIFT_CHECKF(snap.card_old == second, "the view stays while a pin is left");
 	unpin_one();
-	SIFT_CHECKF(snap.card_old == NULL, "the last unpin frees the replaced view");
+	SIFT_CHECKF(snap.card_old == card(2) && !card_deleted[2] && !card_deleted[3], "the views stay while a pin is left");
+	unpin_one();
+	SIFT_CHECKF(snap.card_old == NULL && card_deleted[2] && card_deleted[3] && !card_deleted[4], "the last unpin frees every replaced view and keeps the current one");
 }
 
 int

@@ -91,19 +91,32 @@ sift_cdict_cache_bytes(void)
 }
 #endif
 
+/* unlinks e and frees it; the list of its index stays, so a walk of that list ends on a live head */
+static void
+dict_unlink(DictEnt *e)
+{
+	cache_bytes -= e->size;
+	dlist_delete(&e->node);
+	dlist_delete(&e->rnode);
+	sift_cache_delete_context(e->cx);
+	hash_search(cache, &e->key, HASH_REMOVE, NULL);
+}
+
 /* the entries of an index go with its last one */
+static void
+rel_ents_release(RelEnts *r)
+{
+	if (dlist_is_empty(&r->ents))
+		hash_search(by_rel, &r->rel, HASH_REMOVE, NULL);
+}
+
 static void
 dict_drop(DictEnt *e)
 {
 	RelEnts    *r = hash_search(by_rel, &e->key.rel, HASH_FIND, NULL);
 
-	cache_bytes -= e->size;
-	dlist_delete(&e->node);
-	dlist_delete(&e->rnode);
-	if (dlist_is_empty(&r->ents))
-		hash_search(by_rel, &r->rel, HASH_REMOVE, NULL);
-	sift_cache_delete_context(e->cx);
-	hash_search(cache, &e->key, HASH_REMOVE, NULL);
+	dict_unlink(e);
+	rel_ents_release(r);
 }
 
 static void
@@ -191,6 +204,21 @@ gens_has(const GenSet *g, uint64 gen)
 	return false;
 }
 
+static void
+rel_ents_drop_unpinned(RelEnts *r, const GenSet *keep)
+{
+	dlist_mutable_iter it;
+
+	dlist_foreach_modify(it, &r->ents)
+	{
+		DictEnt    *e = dlist_container(DictEnt, rnode, it.cur);
+
+		if (e->pins == 0 && (keep == NULL || !gens_has(keep, e->key.gen)))
+			dict_unlink(e);
+	}
+	rel_ents_release(r);
+}
+
 /*
  * The entries of an index that was dropped or got a new file (REINDEX, a rewrite) belong to no relation any more: looked for once after the relation cache changed. The indexes are
  * listed before any is looked up, as a lookup takes invalidations that drop entries of by_rel under a walk of it
@@ -208,20 +236,9 @@ dict_drop_gone_relations(void)
 	while ((r = hash_seq_search(&seq)) != NULL)
 		rels[nrels++] = r->rel;
 	for (int i = 0; i < nrels; i++)
-	{
-		dlist_mutable_iter it;
-
-		if (OidIsValid(RelidByRelfilenumber(rels[i].spcOid == MyDatabaseTableSpace ? InvalidOid : rels[i].spcOid, rels[i].relNumber)) ||
-			(r = hash_search(by_rel, &rels[i], HASH_FIND, NULL)) == NULL)
-			continue;
-		dlist_foreach_modify(it, &r->ents)
-		{
-			DictEnt    *e = dlist_container(DictEnt, rnode, it.cur);
-
-			if (e->pins == 0)
-				dict_drop(e);
-		}
-	}
+		if (!OidIsValid(RelidByRelfilenumber(rels[i].spcOid == MyDatabaseTableSpace ? InvalidOid : rels[i].spcOid, rels[i].relNumber)) &&
+			(r = hash_search(by_rel, &rels[i], HASH_FIND, NULL)) != NULL)
+			rel_ents_drop_unpinned(r, NULL);
 	pfree(rels);
 }
 
@@ -232,7 +249,6 @@ dict_drop_gone_relations(void)
 void
 sift_cdict_retire(Relation index, const SiftDirSnapshot *snap)
 {
-	dlist_mutable_iter it;
 	RelEnts    *r;
 	RetireMemo *m = NULL;
 	GenSet		gens;
@@ -255,13 +271,7 @@ sift_cdict_retire(Relation index, const SiftDirSnapshot *snap)
 	if ((r = hash_search(by_rel, &index->rd_locator, HASH_FIND, NULL)) == NULL)
 		return;
 	gens_open(&gens, snap);
-	dlist_foreach_modify(it, &r->ents)
-	{
-		DictEnt    *e = dlist_container(DictEnt, rnode, it.cur);
-
-		if (e->pins == 0 && !gens_has(&gens, e->key.gen))
-			dict_drop(e);
-	}
+	rel_ents_drop_unpinned(r, &gens);
 	gens_close(&gens);
 }
 
@@ -363,8 +373,8 @@ static DictEnt *
 dict_insert(const DictKey *k, MemoryContext cx, void *obj, Size size, MemoryContext mcxt)
 {
 	bool		found;
-	RelEnts    *r = hash_search(by_rel, &k->rel, HASH_ENTER, &found);
 	Unpin	   *u = mcxt != NULL ? MemoryContextAlloc(mcxt, sizeof(Unpin)) : NULL;
+	RelEnts    *r = hash_search(by_rel, &k->rel, HASH_ENTER, &found);
 	DictEnt    *e;
 
 	if (!found)

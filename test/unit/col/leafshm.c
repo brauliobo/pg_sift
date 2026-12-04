@@ -3,7 +3,7 @@
  * directory keeps one entry for an index and kind, the one of the newest stamp, and the entry of another index that took the place the first writer chose is not thrown out for it. A writer
  * that wraps the ring onto the place another writer still copies its record into does not take it: no entry of the directory points to bytes another record is copied over. A writer whose
  * note of the evictions fails (ERROR) has given its place back first: the ring keeps no place held for a copy that is not happening. A reader copies no byte past the ring for an entry
- * that names a place out of it, and keeps no copy of a place a writer took while it was copying.
+ * that names a place out of it, and no writer copies over a record a reader copies.
  */
 #define SIFT_S49_STANDALONE 1
 
@@ -246,20 +246,52 @@ test_entry_past_ring_misses(void)
 	lshm = NULL;
 }
 
-/* A writer that wraps the ring onto the place a reader copies from clears the entry first: the reader, which looks at it again after its copy, keeps nothing */
-static void
-test_copy_overtaken_misses(void)
+enum
 {
-	LshmHit		hit;
-	uint64		stamp = 1;
+	STORM_WRITERS = 2,
+	STORM_READERS = 4,
+	STORM_ROUNDS = 4000,
+};
 
-	pool_bytes = record_size(LSHM_PRE, 0, 0, 0) * 3 / 2;
+static pg_atomic_uint64 storm_hits;
+
+/* A record of the counts of rel, written by lshm_put itself: the copy of sift_col_leafshm_pre_write allocates, which a worker may not */
+static void
+storm_write(RelFileNumber rel)
+{
+	char		rec[sizeof(LshmHdr) + sizeof(SiftColPreStats)];
+
+	memset(rec + sizeof(LshmHdr), (int) (rel & 0x7F), sizeof(SiftColPreStats));
+	lshm_put(rel, false, 1, rec, sizeof(rec), (LshmHdr) {.kind = LSHM_PRE});
+}
+
+static void
+storm(void *arg, int worker)
+{
+	for (int i = 0; i < STORM_ROUNDS; i++)
+	{
+		RelFileNumber rel = REL + 500 + (worker + i) % 3;
+		SiftColPreStats pre;
+
+		if (worker < STORM_WRITERS)
+			storm_write(rel);
+		else if (sift_col_leafshm_pre_read(rel, false, 1, &pre))
+		{
+			SIFT_CHECKF(((const char *) &pre)[0] == (char) (rel & 0x7F), "a reader of index %u copied the record of another index", rel);
+			pg_atomic_fetch_add_u64(&storm_hits, 1);
+		}
+	}
+}
+
+/* Writers wrap a ring of two records and a half over the records that readers copy: a read misses or copies the whole record of its index, and no writer copies over a read (ThreadSanitizer) */
+static void
+test_readers_race_wrapping_writers(void)
+{
+	pool_bytes = record_size(LSHM_PRE, 0, 0, 0) * 5 / 2;
 	SIFT_CHECK(lshm_get() != NULL);
-	marked_write(REL + 400);
-	SIFT_CHECK(lshm_find(lshm, REL + 400, false, LSHM_PRE, &stamp, &hit));
-	SIFT_CHECK(lshm_hit_held(lshm, REL + 400, false, LSHM_PRE, &hit));
-	marked_write(REL + 401);
-	SIFT_CHECKF(!lshm_hit_held(lshm, REL + 400, false, LSHM_PRE, &hit), "a copy of a place another writer took is kept");
+	pg_atomic_init_u64(&storm_hits, 0);
+	unit_run_workers(STORM_WRITERS + STORM_READERS, storm, NULL);
+	SIFT_CHECKF(pg_atomic_read_u64(&storm_hits) > 0, "no reader found a record");
 	free(lshm);
 	lshm = NULL;
 }
@@ -270,7 +302,7 @@ main(void)
 	test_overtaken_writer();
 	test_wrap_onto_copy();
 	test_entry_past_ring_misses();
-	test_copy_overtaken_misses();
+	test_readers_race_wrapping_writers();
 #ifndef __SANITIZE_THREAD__
 	/* one thread; ThreadSanitizer does not find the jmp_buf the ERROR goes to */
 	test_failed_note_frees_flight();
