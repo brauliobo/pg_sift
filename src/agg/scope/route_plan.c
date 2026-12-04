@@ -17,6 +17,7 @@
 #include "agg/ext.h"
 #include "agg/plan/int.h"
 #include "agg/scope/route.h"
+#include "agg/scope/scope.h"
 #include "agg/vexpr.h"
 #include "col/scope/scope.h"
 #include "core/compat.h"
@@ -160,13 +161,13 @@ sift_agg_scope_plan_route_share(const AggPlan *p, double join_share)
 	return r->share;
 }
 
-/* the column of base relation r that every row of the join holds equal to column att of the fact (an equivalence no outer join nulls); 0 for none */
+/* the column of base relation r that every row of the join holds equal to column att of the fact, as the scope compares its members (an equivalence no outer join nulls); 0 for none */
 static AttrNumber
 equal_att(PlannerInfo *root, Index fact, AttrNumber att, int r)
 {
 	foreach_node(EquivalenceClass, ec, root->eq_classes)
 	{
-		AttrNumber	found = InvalidAttrNumber;
+		const Var  *found = NULL;
 		bool		has_fact = false;
 
 		if (ec->ec_has_const || ec->ec_has_volatile)
@@ -178,10 +179,10 @@ equal_att(PlannerInfo *root, Index fact, AttrNumber att, int r)
 			if (v == NULL || !bms_is_empty(v->varnullingrels))
 				continue;
 			has_fact |= v->varno == fact && v->varattno == att;
-			found = (int) v->varno == r ? v->varattno : found;
+			found = (int) v->varno == r ? v : found;
 		}
-		if (has_fact && found != InvalidAttrNumber)
-			return found;
+		if (has_fact && found != NULL && sift_agg_scope_member_equality(ec, found->vartype))
+			return found->varattno;
 	}
 	return InvalidAttrNumber;
 }

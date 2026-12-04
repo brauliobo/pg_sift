@@ -32,15 +32,18 @@ sift_agg_strip_relabel(Node *n)
 AttrNumber
 sift_agg_scope_pairs_attno(const ScopePlan *p, const Var *v)
 {
-	if (v->varno != p->pairs->relid || v->varlevelsup != 0)
-		return InvalidAttrNumber;
-	if (p->pairs_query != NULL)
-	{
-		const TargetEntry *te = v->varattno >= 1 && v->varattno <= list_length(p->pairs_query->targetList) ? list_nth(p->pairs_query->targetList, v->varattno - 1) : NULL;
+	return v->varno == p->pairs->relid && v->varlevelsup == 0 ? sift_agg_scope_pairs_col(p, v->varattno) : InvalidAttrNumber;
+}
 
-		return te != NULL && IsA(te->expr, Var) ? ((Var *) te->expr)->varattno : InvalidAttrNumber;
-	}
-	return v->varattno;
+AttrNumber
+sift_agg_scope_pairs_col(const ScopePlan *p, AttrNumber att)
+{
+	const TargetEntry *te;
+
+	if (p->pairs_query == NULL)
+		return att;
+	te = att >= 1 && att <= list_length(p->pairs_query->targetList) ? list_nth(p->pairs_query->targetList, att - 1) : NULL;
+	return te != NULL && IsA(te->expr, Var) ? ((Var *) te->expr)->varattno : InvalidAttrNumber;
 }
 
 bool

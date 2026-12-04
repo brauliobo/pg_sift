@@ -182,6 +182,10 @@ extern bool sift_agg_scope_try_key_rels(const SiftScopeOps *scope, PlannerInfo *
 
 /* keys.c: the key the statement binds the pairs to, and the attribute of the pairs relation a Var of the pairs side is */
 extern AttrNumber sift_agg_scope_pairs_attno(const ScopePlan *p, const Var *v);
+/* the attribute of the pairs relation column att of the pairs side is: its own, or the one the sub-select or CTE takes its output att from */
+extern AttrNumber sift_agg_scope_pairs_col(const ScopePlan *p, AttrNumber att);
+/* the equality of ec compares a member of type type as the scope keys it */
+extern bool sift_agg_scope_member_equality(const EquivalenceClass *ec, Oid type);
 extern bool sift_agg_scope_key_var(const ScopePlan *p, const Node *n);
 extern bool sift_agg_scope_key_filter(ScopePlan *p);
 extern bool sift_agg_scope_key_bound(ScopePlan *p);

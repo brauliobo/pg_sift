@@ -30,6 +30,7 @@ typedef struct SiftAggLateralDim
 	const Node *probe[SIFT_STAR_MAX_KEYS];	/* the expression of the relations before the sub-select that each key is probed with, in the terms of the planner of the node */
 	const Var  *key[SIFT_STAR_MAX_KEYS];	/* the column of rel that holds the key */
 	Oid			coll[SIFT_STAR_MAX_KEYS];	/* the collation the equality compares the key by */
+	Oid			op[SIFT_STAR_MAX_KEYS];	/* and the equality operator */
 	List	   *gates;			/* the conditions of the sub-select over the relations before it alone (NOT jsonb_exists(f.doc, 'k')), in the terms of the planner of the node */
 } SiftAggLateralDim;
 

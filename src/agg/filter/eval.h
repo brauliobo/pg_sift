@@ -9,6 +9,7 @@
 #ifndef SIFT_AGG_FILTER_EVAL_H
 #define SIFT_AGG_FILTER_EVAL_H
 
+#include "core/cmp.h"
 #include "core/host.h"
 #include "core/wide_datum.h"
 
@@ -103,8 +104,5 @@ extern bool sift_clause_reads(const SiftClause *c, int vec);
 
 /* The rows of 0 .. n_raw - 1 for which every pred is true, into out (SIFT_VEC_WORDS words); the bits past n_raw are zero */
 extern void sift_clause_eval(const SiftClause *c, SiftVec *const *vecs, uint32 n_raw, const uint64 *active, uint64 *out);
-
-/* The comparison of PostgreSQL's float8: NaN above every number and equal to NaN */
-extern int sift_f8_cmp(double a, double b);
 
 #endif							/* SIFT_AGG_FILTER_EVAL_H */

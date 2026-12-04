@@ -204,6 +204,9 @@ plan_free(SiftAggParNode *pn)
 	pfree(pn->plan.refs);
 	pfree(pn->plan.staged_dead);
 	pfree(pn->staged_start);
+	pn->plan.refs = NULL;
+	pn->plan.staged_dead = NULL;
+	pn->staged_start = NULL;
 }
 
 /* The units of every source, one after the other, each tagged with its source, and the deletes of the transaction of every source with where each starts: they replace the last listing */

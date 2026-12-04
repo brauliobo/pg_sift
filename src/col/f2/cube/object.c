@@ -821,10 +821,11 @@ sift_scope_key_days_cubes(const SiftScopeMeta *m, uint32 key_ord, int32 lo_day, 
 	uint64		pool,
 				off;
 
-	if (lo_day > hi_day || m->dayblocks.len == 0 ||
-		!footer_read(&m->dayblocks, &cnt, &pool, sizeof(SiftScopeDayBlockEntry), &off, NULL) || cnt == 0)
+	if (lo_day > hi_day || m->dayblocks.len == 0)
 		return true;
-	return dayblocks_range_read(&m->dayblocks, off, cnt, key_ord, lo_day, hi_day, day, has, true);
+	if (!footer_read(&m->dayblocks, &cnt, &pool, sizeof(SiftScopeDayBlockEntry), &off, NULL))
+		return false;
+	return cnt == 0 || dayblocks_range_read(&m->dayblocks, off, cnt, key_ord, lo_day, hi_day, day, has, true);
 }
 
 static bool
@@ -930,8 +931,10 @@ sift_scope_excl_days_cubes(const SiftScopeMeta *m, uint32 key_ord, int32 lo_day,
 {
 	SiftScopeExclFooter ft;
 
-	if (lo_day > hi_day || m->excl.len < sizeof(ft))
+	if (lo_day > hi_day || m->excl.len == 0)
 		return true;
+	if (m->excl.len < sizeof(ft))
+		return false;
 	sift_scope_bytes_read(&m->excl, m->excl.len - sizeof(ft), sizeof(ft), &ft);
 	if (ft.ndayblocks == 0)
 		return true;

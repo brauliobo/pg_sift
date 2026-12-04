@@ -94,7 +94,8 @@ key_cmp(const void *a, const void *b, void *arg)
 void
 sift_star_keep_exact(SiftStarDim *d)
 {
-	const uint64 room = d->shape.budget / 2 > d->bytes ? d->shape.budget / 2 - d->bytes : 0;
+	const uint64 half = d->shape.budget / 2,
+				room = d->shape.budget == 0 ? (uint64) SIFT_STAR_EXACT_MAX * SIFT_STAR_EXACT_KEY_BYTES : half > d->bytes ? half - d->bytes : 0;
 	uint32		n = 0,
 				m = 0;
 
@@ -116,8 +117,9 @@ sift_star_keep_exact(SiftStarDim *d)
 	for (uint32 i = 0; i < n; i++)
 		if (m == 0 || d->exact[i] != d->exact[m - 1])
 			d->exact[m++] = d->exact[i];
+	d->exact = repalloc(d->exact, Max(m, 1) * sizeof(int64));
 	d->nexact = m;
-	d->bytes += (uint64) m * sizeof(int64);
+	d->bytes += (uint64) Max(m, 1) * sizeof(int64);
 }
 
 static SiftStarPush

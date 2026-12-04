@@ -799,9 +799,9 @@ read_sources(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 	SiftKeyMap *km = st->km;
 	bool		ok = true;
 	SiftErrCtx	ctx;
+	SiftScopeMerge *merge = list_length(st->scopes) > 1 ? sift_scope_merge_begin(st->spec) : NULL;
 
-	if (list_length(st->scopes) > 1)
-		st->merge = sift_scope_merge_begin(st->spec);
+	st->merge = merge;
 	PG_TRY();
 	{
 		foreach_ptr(ScopeSpec, spec, st->scopes)
@@ -830,15 +830,15 @@ read_sources(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 		st->rel = first;
 		st->km = km;
 		st->sc = NULL;
+		st->merge = NULL;
 	}
 	PG_END_TRY();
-	if (ok && st->merge != NULL)
+	if (ok && merge != NULL)
 	{
-		sift_scope_merge_emit(st->merge, emit_row, st);
+		sift_scope_merge_emit(merge, emit_row, st);
 		if (st->nrows == 0 && !st->spec->by_key && !st->spec->by_month && !st->spec->grouped_const)
 			emit_row(st, 0, 0, &(SiftScopeCubeAcc) {0});
 	}
-	st->merge = NULL;
 	return ok;
 }
 

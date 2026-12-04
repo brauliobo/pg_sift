@@ -452,6 +452,25 @@ verify_days_at_once(const SiftScopeMeta *m, uint32 k, int32 lo_day, int32 hi_day
 	pfree(has);
 }
 
+/* A day block or excluded section too short for its footer, or whose footer counts records past it, is damaged (false: the caller reads the rows), where an empty one has no days */
+static void
+verify_damaged_days(void)
+{
+	static const char zeros[32];
+	static const uint32 past[4] = {UINT32_MAX, 0, 0, 0};
+	SiftScopeMeta m = {0};
+	SiftScopeCubeAcc day[1];
+	bool		has[1] = {false};
+
+	SIFT_CHECKF(sift_scope_key_days_cubes(&m, 0, 10, 10, day, has) && sift_scope_excl_days_cubes(&m, 0, 10, 10, day, has) && !has[0], "empty sections have no days");
+	m.dayblocks = (SiftScopeSection) {.p = zeros,.len = 8};
+	SIFT_CHECKF(!sift_scope_key_days_cubes(&m, 0, 10, 10, day, has), "a day block section shorter than its footer is damaged");
+	m.dayblocks = (SiftScopeSection) {.p = (const char *) past,.len = sizeof(past)};
+	SIFT_CHECKF(!sift_scope_key_days_cubes(&m, 0, 10, 10, day, has), "a day block footer that counts past its section is damaged");
+	m.excl = (SiftScopeSection) {.p = zeros,.len = 4};
+	SIFT_CHECKF(!sift_scope_excl_days_cubes(&m, 0, 10, 10, day, has), "an excluded section shorter than its footer is damaged");
+}
+
 static void
 verify_full_parity(const RawBuf *serial_buf, const RawBuf *merged_buf, int32 base_mo, const char *label)
 {
@@ -769,6 +788,7 @@ main(void)
 	double		merge_ratio,
 				build_ratio;
 
+	verify_damaged_days();
 	m32 = run_scale(32, true);
 	m128 = run_scale(128, false);
 

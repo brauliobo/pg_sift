@@ -30,6 +30,7 @@ typedef struct SiftAggJoinDim
 	const Var  *key[SIFT_STAR_MAX_KEYS];
 	int			kpos[SIFT_STAR_MAX_KEYS];	/* the position of a computed key in the tuples of path */
 	Oid			kcoll[SIFT_STAR_MAX_KEYS];	/* the collation the equality of each key compares by */
+	Oid			kopno[SIFT_STAR_MAX_KEYS];	/* and the equality operator */
 	const Node *kexpr[SIFT_STAR_MAX_KEYS];	/* the expression of the columns of the dimension that its key is, which its plan computes (NULL: the column key names); key is then a Var of its type only */
 	bool		lateral;		/* a lateral sub-select cut to one row: its keys are the equalities it ties itself to the relations before it with (agg/lateral_plan.h) */
 	bool		probed;			/* ... read by probes of the sub-select for the keys of the fact rows, not as the first row of each key of its table */
@@ -58,9 +59,9 @@ typedef struct SiftAggJoinShape
 extern int	sift_agg_join_role(const SiftAggJoinShape *sh, const Var *v);
 /* the part of the latest relation the columns of e are of; ROLE_NONE when it reads a column the join does not know, or none */
 extern int	sift_agg_join_expr_role(const SiftAggJoinShape *sh, const Node *e);
-extern bool sift_agg_join_add_key(SiftAggJoinDim *d, const Node *probe, const Var *key, Oid inputcollid);
+extern bool sift_agg_join_add_key(SiftAggJoinDim *d, const Node *probe, const Var *key, Oid opno, Oid inputcollid);
 /* the same with a key that an expression of the dimension computes */
-extern bool sift_agg_join_add_expr_key(SiftAggJoinDim *d, const Node *probe, const Var *key, const Node *kexpr, Oid inputcollid);
+extern bool sift_agg_join_add_expr_key(SiftAggJoinDim *d, const Node *probe, const Var *key, const Node *kexpr, Oid opno, Oid inputcollid);
 extern bool sift_agg_join_add_dim(SiftAggJoinShape *sh, Relids rels, SiftAggJoinMode mode);
 /* the dimensions in the order the pipe probes them: a join of inner relations, then the others in the order the statement joins them, each probing columns of the relations before it */
 extern bool sift_agg_join_make_dims(PlannerInfo *root, Relids base, SiftAggJoinShape *sh);

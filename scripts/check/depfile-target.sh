@@ -33,8 +33,8 @@ check() {
 	exit 1
 }
 
-make -s USE_PGXS=1 SIFT_NO_LZ4=1 SIFT_NO_ZSTD=1 SIFT_BUILD_DIR="$d/lib" "$d/lib/src/core/span.o"
+make -s USE_PGXS=1 PG_CONFIG="$d/bin/pg_config" SIFT_NO_LZ4=1 SIFT_NO_ZSTD=1 SIFT_BUILD_DIR="$d/lib" "$d/lib/src/core/span.o"
 check "$d/lib/src/core/span.o"
-make -s -C test/unit OUT="$d/unit" "$d/unit/plain/lib/core/span.o"
+make -s -C test/unit PG_CONFIG="$d/bin/pg_config" OUT="$d/unit" "$d/unit/plain/lib/core/span.o"
 check "$d/unit/plain/lib/core/span.o"
 echo "depfile-target: ok"

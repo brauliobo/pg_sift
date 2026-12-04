@@ -36,18 +36,30 @@ sift_f2_exc_has(const SiftVariantExcSummary *ex, int nex, uint32 g, int col)
 	return lo < nex && ex[lo].granule == g && ex[lo].col == col;
 }
 
+/* what a read in the current context gave, kept in the context of the pin: a read that fails leaves nothing there */
+static void *
+pin_keep(SiftF2PartPin *pin, void *read, uint64 len)
+{
+	void	   *kept;
+
+	if (read == NULL)
+		return NULL;
+	kept = memcpy(MemoryContextAlloc(pin->cx, Max(len, 1)), read, len);
+	pfree(read);
+	return kept;
+}
+
 const SiftVariantExcSummary *
 sift_f2_pin_exc(Relation rel, SiftF2PartPin *pin, int *nexc)
 {
 	if (!pin->exc_read)
 	{
-		MemoryContext old = MemoryContextSwitchTo(pin->cx);
-		uint64		len;
+		uint64		len = 0;
+		void	   *read = sift_part_read_section(rel, pin->part, SEC_VARIANT_EXC, &len);
 
-		pin->exc = sift_part_read_section(rel, pin->part, SEC_VARIANT_EXC, &len);
+		pin->exc = pin_keep(pin, read, len);
 		pin->nexc = pin->exc != NULL ? len / sizeof(SiftVariantExcSummary) : 0;
 		pin->exc_read = true;
-		MemoryContextSwitchTo(old);
 	}
 	*nexc = pin->nexc;
 	return pin->exc;
@@ -58,14 +70,16 @@ sift_f2_pin_zones(Relation rel, SiftF2PartPin *pin, int leaf)
 {
 	const SiftSecDirEntry *zs = sift_part_section(pin->part, SEC_ZONES);
 	const uint32 ng = pin->part->hdr.ngranules;
+	SiftZone   *z;
 
 	if (zs == NULL || leaf < 0 || leaf >= pin->part->hdr.ncols || zs->len != (uint64) pin->part->hdr.ncols * ng * sizeof(SiftZone))
 		return NULL;
+	if (pin->zones != NULL && pin->zones[leaf] != NULL)
+		return pin->zones[leaf];
+	z = sift_part_read_section_kept(rel, pin->part, zs, (uint64) leaf * ng * sizeof(SiftZone), (uint64) ng * sizeof(SiftZone), pin->cx);
 	if (pin->zones == NULL)
 		pin->zones = MemoryContextAllocZero(pin->cx, (uint64) pin->part->hdr.ncols * sizeof(SiftZone *));
-	if (pin->zones[leaf] == NULL)
-		pin->zones[leaf] = sift_part_read_section_kept(rel, pin->part, zs, (uint64) leaf * ng * sizeof(SiftZone), (uint64) ng * sizeof(SiftZone), pin->cx);
-	return pin->zones[leaf];
+	return pin->zones[leaf] = z;
 }
 
 const SiftPointDir *
@@ -88,11 +102,12 @@ sift_f2_pin_range_zone(Relation rel, SiftF2PartPin *pin, uint32 g, int col, Oid 
 
 	if (!pin->range_zones_read)
 	{
-		MemoryContext old = MemoryContextSwitchTo(pin->cx);
+		int			n = 0;
+		void	   *read = (void *) sift_range_zone_read(rel, pin->part, &n);
 
-		pin->range_zones = sift_range_zone_read(rel, pin->part, &pin->nrange_zones);
+		pin->range_zones = pin_keep(pin, read, (uint64) n * sizeof(SiftRangeZone));
+		pin->nrange_zones = n;
 		pin->range_zones_read = true;
-		MemoryContextSwitchTo(old);
 	}
 	zones = pin->range_zones;
 	hi = pin->nrange_zones;

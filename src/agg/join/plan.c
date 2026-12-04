@@ -96,7 +96,7 @@ same_probe(const Node *a, const Node *b)
 }
 
 bool
-sift_agg_join_add_expr_key(SiftAggJoinDim *d, const Node *probe, const Var *key, const Node *kexpr, Oid inputcollid)
+sift_agg_join_add_expr_key(SiftAggJoinDim *d, const Node *probe, const Var *key, const Node *kexpr, Oid opno, Oid inputcollid)
 {
 	for (int k = 0; k < d->nkeys; k++)
 		if (same_probe(d->probe[k], probe) && equal(d->kexpr[k], kexpr) && (kexpr != NULL || (d->key[k]->varno == key->varno && d->key[k]->varattno == key->varattno)))
@@ -106,14 +106,15 @@ sift_agg_join_add_expr_key(SiftAggJoinDim *d, const Node *probe, const Var *key,
 	d->probe[d->nkeys] = probe;
 	d->kexpr[d->nkeys] = kexpr;
 	d->kcoll[d->nkeys] = inputcollid;
+	d->kopno[d->nkeys] = opno;
 	d->key[d->nkeys++] = key;
 	return true;
 }
 
 bool
-sift_agg_join_add_key(SiftAggJoinDim *d, const Node *probe, const Var *key, Oid inputcollid)
+sift_agg_join_add_key(SiftAggJoinDim *d, const Node *probe, const Var *key, Oid opno, Oid inputcollid)
 {
-	return sift_agg_join_add_expr_key(d, probe, key, NULL, inputcollid);
+	return sift_agg_join_add_expr_key(d, probe, key, NULL, opno, inputcollid);
 }
 
 /* the dimension e is a key of, and the key: a column of it, or an expression of its columns that the plan of the dimension computes (key is then a Var of the type of the expression, and kexpr the expression) */
@@ -251,6 +252,13 @@ class_keyed(PlannerInfo *root, Relids base, const SiftAggJoinShape *sh, const Eq
 	return bms_is_subset(rest, keyed);
 }
 
+/* the equality of the class between the probe and a key of a dimension (the column key, or the expression kexpr of its columns) */
+static Oid
+class_equality(const EquivalenceClass *ec, const Node *probe, const Var *key, const Node *kexpr)
+{
+	return get_opfamily_member(linitial_oid(ec->ec_opfamilies), exprType(probe), kexpr != NULL ? exprType(kexpr) : key->vartype, BTEqualStrategyNumber);
+}
+
 /* every member of the class that is a key of a dimension has a type the hash of the probe takes */
 static bool
 class_key_types_ok(const SiftAggJoinShape *sh, const EquivalenceClass *ec, const Node *probe, int probe_role)
@@ -318,7 +326,7 @@ equivalence_keys(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 
 			if (d < 0 || d == probe_role)
 				continue;
-			if ((sh->dim[d].mode != SAGG_J_INNER_EQUI && sh->dim[d].mode != SAGG_J_SEMI_EQUI) || !sift_agg_join_add_expr_key(&sh->dim[d], probe, key, kexpr, ec->ec_collation))
+			if ((sh->dim[d].mode != SAGG_J_INNER_EQUI && sh->dim[d].mode != SAGG_J_SEMI_EQUI) || !sift_agg_join_add_expr_key(&sh->dim[d], probe, key, kexpr, class_equality(ec, probe, key, kexpr), ec->ec_collation))
 				return false;
 		}
 	}
@@ -368,7 +376,7 @@ place_period(SiftAggJoinShape *sh, const RestrictInfo *ri)
 
 /* the equality of a column of a dimension (other) and a column or an expression of the relations before it (arg), as a key of the dimension */
 static bool
-place_key(SiftAggJoinShape *sh, const RestrictInfo *ri, Node *arg, Node *other, Oid inputcollid)
+place_key(SiftAggJoinShape *sh, const RestrictInfo *ri, Node *arg, Node *other, Oid opno, Oid inputcollid)
 {
 	const Var  *key;
 	const Node *kexpr;
@@ -378,13 +386,13 @@ place_key(SiftAggJoinShape *sh, const RestrictInfo *ri, Node *arg, Node *other, 
 
 	if (d < 0 || sift_agg_join_expr_role(sh, probe) == ROLE_NONE || sift_agg_join_expr_role(sh, probe) >= d)
 		return false;
-	return (column != NULL || sift_agg_pgexpr_plan_ok(NULL, (const Expr *) probe)) && clause_level_ok(ri, sh->dim[d].mode) && sift_agg_join_add_expr_key(&sh->dim[d], probe, key, kexpr, inputcollid);
+	return (column != NULL || sift_agg_pgexpr_plan_ok(NULL, (const Expr *) probe)) && clause_level_ok(ri, sh->dim[d].mode) && sift_agg_join_add_expr_key(&sh->dim[d], probe, key, kexpr, opno, inputcollid);
 }
 
 static bool
-place_key_either(SiftAggJoinShape *sh, const RestrictInfo *ri, Node *a, Node *b, Oid inputcollid)
+place_key_either(SiftAggJoinShape *sh, const RestrictInfo *ri, Node *a, Node *b, Oid opno, Oid inputcollid)
 {
-	return place_key(sh, ri, a, b, inputcollid) || place_key(sh, ri, b, a, inputcollid);
+	return place_key(sh, ri, a, b, opno, inputcollid) || place_key(sh, ri, b, a, opno, inputcollid);
 }
 
 /* jsonb_build_array(a1, .. an): its arguments, or NIL when it is not one (or takes a VARIADIC array) */
@@ -427,7 +435,7 @@ place_jsonb_array_key(SiftAggJoinShape *sh, const RestrictInfo *ri)
 	for (int i = 0; i < list_length(a); i++)
 		if (!sift_agg_key_types_agree(exprType(list_nth(a, i)), exprType(list_nth(b, i)), C_COLLATION_OID))
 			return false;
-	return place_key_either(sh, ri, jsonb_text(linitial(op->args)), jsonb_text(lsecond(op->args)), C_COLLATION_OID);
+	return place_key_either(sh, ri, jsonb_text(linitial(op->args)), jsonb_text(lsecond(op->args)), TextEqualOperator, C_COLLATION_OID);
 }
 
 /* a semi or anti join matches a row once, by its first dimension row: a condition on the pairs would decide on that one only */
@@ -495,7 +503,7 @@ place_clause(SiftAggJoinShape *sh, RestrictInfo *ri)
 	if (place_period(sh, ri))
 		return true;
 	if (IsA(ri->clause, OpExpr) && list_length(op->args) == 2 && op_hashjoinable(op->opno, exprType(linitial(op->args))) &&
-		(place_jsonb_array_key(sh, ri) || place_key_either(sh, ri, linitial(op->args), lsecond(op->args), op->inputcollid)))
+		(place_jsonb_array_key(sh, ri) || place_key_either(sh, ri, linitial(op->args), lsecond(op->args), op->opno, op->inputcollid)))
 		return true;
 	if (!ri->is_pushed_down)
 		return place_on(sh, ri);
@@ -656,7 +664,7 @@ unique_on_keys(PlannerInfo *root, const SiftAggJoinDim *d)
 	{
 		const Node *key = d->kexpr[k] != NULL ? d->kexpr[k] : (const Node *) d->key[k];
 
-		keys[k] = bms_is_subset(pull_varnos(root, (Node *) key), bms_make_singleton(d->key_relid)) ? sift_agg_key_default(key, d->kcoll[k]) : (SiftAggKey) {0};
+		keys[k] = bms_is_subset(pull_varnos(root, (Node *) key), bms_make_singleton(d->key_relid)) ? (SiftAggKey) {.expr = key,.opno = d->kopno[k],.collid = d->kcoll[k]} : (SiftAggKey) {0};
 	}
 	return sift_agg_rel_unique_on(find_base_rel(root, d->key_relid), d->nkeys, keys);
 }

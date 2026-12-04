@@ -17,6 +17,7 @@
 #include "col/f2/agg/preagg.h"
 #include "col/f2/agg/unnest/int.h"
 #include "col/f2/preagg/delta.h"
+#include "core/cmp.h"
 
 #define MAP_ROWS_ONLY	(-1)
 #define MAP_DIST_ONLY	(-100)	/* COUNT(DISTINCT): folded separately via SiftPreaggDistRef */
@@ -99,7 +100,24 @@ fn_ok(SiftAggElemFn fn)
 	return elem_fn_map(fn) || fn == SAGG_E_RECORDSET || fn == SAGG_E_ELEMS_TEXT || fn == SAGG_E_MEMBERS;
 }
 
-/* The pull has the exact keys of dimension d as an IN list on its fact column: a granule its zones say passes the predicates of the rows (rows_pass) holds only rows of those keys */
+/* every value of the IN predicate is a key of the dimension: a row it passes joins it */
+static bool
+in_dim_keys(const SiftColPred *in, const SiftStarDim *dim)
+{
+	const SiftStarPush push = sift_star_push(dim, 0);
+
+	if (push.kind != SSP_EXACT)
+		return false;
+	for (int i = 0; i < in->nvals; i++)
+		if (!sift_set_meets_i64(push.keys, push.nkeys, in->vals[i].v.i, in->vals[i].v.i))
+			return false;
+	return true;
+}
+
+/*
+ * The pull has an IN list on the fact column of the one key of dimension d whose values are all keys of d: a granule its zones say passes the predicates of the rows (rows_pass) holds only rows that
+ * join d. An IN list of the statement, or of another dimension, proves it as well as the keys of d itself
+ */
 static bool
 dim_keys_pulled(const UnRun *u, int d)
 {
@@ -107,11 +125,11 @@ dim_keys_pulled(const UnRun *u, int d)
 	const SiftStarDim *dim = p->dim[d];
 	const int	slot = p->fslot[d][0];
 
-	if (dim == NULL || p->found[d] != NULL || p->nparts[d] > 1 || dim->shape.kcls[0] != SSC_INT || slot < 0 || slot >= u->ncols || u->cols[slot].mask > 0 ||
+	if (dim == NULL || p->found[d] != NULL || p->nparts[d] > 1 || dim->shape.nkeys != 1 || dim->shape.kcls[0] != SSC_INT || slot < 0 || slot >= u->ncols || u->cols[slot].mask > 0 ||
 		u->cols[slot].member || u->cols[slot].json || u->cols[slot].month || !(dim->unique_keys || dim->shape.mode == SAGG_J_SEMI_EQUI))
 		return false;
 	for (int k = 0; k < u->ps.npred; k++)
-		if (u->ps.pred[k].col == u->cols[slot].leaf && u->ps.pred[k].op == SIFT_COLOP_IN)
+		if (u->ps.pred[k].col == u->cols[slot].leaf && u->ps.pred[k].op == SIFT_COLOP_IN && in_dim_keys(&u->ps.pred[k], dim))
 			return true;
 	return false;
 }

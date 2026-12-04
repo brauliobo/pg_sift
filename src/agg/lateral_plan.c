@@ -680,6 +680,7 @@ dimension_rel(PlannerInfo *root, const RelOptInfo *lateral, Index relid, Planner
 		out->key[k] = col;
 		out->probe[k] = list_nth(t->probes, k);
 		out->coll[k] = list_nth_oid(t->colls, k);
+		out->op[k] = list_nth_oid(t->ops, k);
 		k++;
 	}
 	set_pathtarget_cost_width(root, target);
@@ -917,7 +918,7 @@ sift_agg_lateral_join_dim(PlannerInfo *root, PlannerInfo *home, const Index *map
 	{
 		const int	role = sift_agg_join_expr_role(sh, ld.probe[k]);
 
-		if (role == ROLE_NONE || role >= at || (!IsA(ld.probe[k], Var) && !sift_agg_pgexpr_plan_ok(NULL, (const Expr *) ld.probe[k])) || !sift_agg_join_add_key(d, ld.probe[k], ld.key[k], ld.coll[k]))
+		if (role == ROLE_NONE || role >= at || (!IsA(ld.probe[k], Var) && !sift_agg_pgexpr_plan_ok(NULL, (const Expr *) ld.probe[k])) || !sift_agg_join_add_key(d, ld.probe[k], ld.key[k], ld.op[k], ld.coll[k]))
 			return false;
 	}
 	return true;

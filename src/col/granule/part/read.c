@@ -688,13 +688,15 @@ tstride_aux(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec)
 	data = MAXALIGN(sizeof(h) + off_len);
 	if (h.ngranules != part->hdr.ngranules || sec->len != data + (uint64) h.total_strides * sizeof(SiftTimeStride))
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The time stride index of the part does not hold its granules.");
-	off = sift_part_read_section_kept(rel, part, sec, sizeof(h), off_len, a->cx);
+	off = palloc(off_len);
+	sift_part_read_section_bytes(rel, part, sec, sizeof(h), off_len, off);
 	for (uint32 i = 0; i < h.ngranules; i++)
 		if (off[i + 1] < off[i] || off[i + 1] > h.total_strides)
 			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The time stride index of the part does not hold granule %u.", i);
 	a->tstride_data = data;
 	a->tstride_ng = h.ngranules;
-	a->tstride_off = off;
+	a->tstride_off = memcpy(MemoryContextAlloc(a->cx, off_len), off, off_len);
+	pfree(off);
 	return a;
 }
 
