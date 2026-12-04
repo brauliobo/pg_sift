@@ -24,6 +24,7 @@ regress-results-dirs: ; @mkdir -p $(sort $(addprefix test/results/,$(dir $(REGRE
 # Portable baseline: SIMD kernels opt in per function with target attributes.
 # -ffp-contract=off keeps scalar and SIMD scores bit-identical.
 # -MMD -MP records header dependencies (a .d beside each object) so a header edit rebuilds its users and a removed header does not stop the build.
+# An object of SIFT_BUILD_DIR names itself in its .d with -MQ $@: ccache, on a miss, writes the path its CCACHE_BASEDIR makes relative, which is not the target make reads.
 # SIFT_FAST_DEBUG=1 builds with -g1 (line tables, enough for backtraces) instead of -g: smaller objects, a faster link; the optimization is the same.
 # SIFT_CCACHE=auto (default): compile through ccache when it is installed; SIFT_CCACHE=0 runs the compiler itself. The checkout and the build directory are always mapped
 # to fixed prefixes, so that the debug info and __FILE__ do not tell the checkouts apart or hold the path of the machine that built the library.
@@ -128,7 +129,7 @@ endif
 ifneq ($(SIFT_OUT),)
 $(OBJS): $(SIFT_OUT)/%.o: %.c
 	@mkdir -p $(@D)
-	$(COMPILE.c) $(OUTPUT_OPTION) $<
+	$(COMPILE.c) -MQ $@ $(OUTPUT_OPTION) $<
 # pg_sift$(DLSUFFIX) stays beside the sources, where PGXS links and installs it: it is relinked (from the objects of SIFT_BUILD_DIR, nothing is compiled) whenever another build directory linked it last
 .build-dir: FORCE
 	@[ "$$(cat $@ 2>/dev/null)" = '$(SIFT_OUT)' ] || echo '$(SIFT_OUT)' >$@
