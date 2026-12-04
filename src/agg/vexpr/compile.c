@@ -894,7 +894,8 @@ comp_bool_node(Comp *c, const SiftVexprNode *n, int act)
 			emit(c, o);
 			return ms;
 		case SVX_IN:
-			c->fail |= !ti_of(n->args[0], 0, &t) || !orders_infinity(&t, &t);
+			if (!ti_of(n->args[0], 0, &t) || !orders_infinity(&t, &t))
+				return comp_fail(c, mask_alloc(c));
 			o = op_of(VOP_IN, t.type, act);
 			o.a = (uint8) comp_val(c, n->args[0], act);
 			c->nregs = o.a;
