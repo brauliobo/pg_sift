@@ -30,6 +30,25 @@ SELECT c1, extra FROM aso ORDER BY c1;
   3 |     7
 (3 rows)
 
+-- A fast default past the 16 MiB a part keeps of one default never reaches sift: PostgreSQL refuses the pg_attribute row that would hold it, and the table stays as it was.
+\set VERBOSITY sqlstate
+ALTER TABLE aso ADD COLUMN huge text DEFAULT repeat('x', 17 * 1024 * 1024);
+ERROR:  54000
+\set VERBOSITY default
+SELECT count(*) AS huge_columns FROM pg_attribute WHERE attrelid = 'aso'::regclass AND attname = 'huge';
+ huge_columns 
+--------------
+            0
+(1 row)
+
+SELECT c1, extra FROM aso ORDER BY c1;
+ c1 | extra 
+----+-------
+  1 |     7
+  2 |     7
+  3 |     7
+(3 rows)
+
 -- sift.table_set_paths refuses a declaration that takes the table past those 1,600 leaves as well, and the table keeps the one it had.
 SELECT sift.table_set_paths('aso', 'doc', 'doc->a int, doc->b int, doc->c int, doc->d int, doc->e int');
 ERROR:  table "aso" has 1601 columns, the most a sift_table keeps is 1600

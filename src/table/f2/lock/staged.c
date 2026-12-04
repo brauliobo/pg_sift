@@ -127,9 +127,7 @@ sift_tbl_rowlock_dirty_probe(Relation rel, uint64 tid, const SiftPartitionEntry 
 	TransactionId updater = InvalidTransactionId;
 
 	snap->speculativeToken = 0;
-	if (e == NULL)
-		updater = sift_esc_find_conflicting_xid(&rel->rd_locator, entry != NULL ? entry->part_id : SIFT_ESC_PART_ALL, LockTupleKeyShare);
-	else
+	if (e != NULL)
 	{
 		if ((e->flags & SIFT_ROWLOCK_SPECULATIVE) != 0)
 			snap->speculativeToken = e->spec_token;
@@ -137,6 +135,8 @@ sift_tbl_rowlock_dirty_probe(Relation rel, uint64 tid, const SiftPartitionEntry 
 			updater = XidFromFullTransactionId(e->updater_fxid);
 		sift_tbl_rowlock_unlock(si);
 	}
+	if (!TransactionIdIsValid(updater))
+		updater = sift_esc_find_conflicting_xid(&rel->rd_locator, entry != NULL ? entry->part_id : SIFT_ESC_PART_ALL, LockTupleKeyShare);
 	if (!TransactionIdIsValid(snap->xmax) && TransactionIdIsNormal(updater) && !TransactionIdIsCurrentTransactionId(updater) &&
 		sift_xid_dirty_status(updater) == SIFT_XSTAT_RUNNING)
 		snap->xmax = updater;

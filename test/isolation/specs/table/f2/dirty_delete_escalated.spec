@@ -1,5 +1,6 @@
 # A unique check meets a row that another transaction deleted after its row locks escalated (rowlock_escalate_at=4): the row has no entry of tier 1 that names the deleter, so the dirty
 # snapshot learns it from the coarse lock of the partition, waits for it, and the INSERT of the deleted key goes on once the delete commits instead of raising a spurious 23505.
+# A tier-1 entry left on the row by an earlier FOR SHARE that names no deleter does not hide that coarse lock.
 
 setup
 {
@@ -12,6 +13,9 @@ teardown
 {
 	DROP TABLE dde;
 }
+
+session s0
+step s0_share { BEGIN; SELECT id FROM dde WHERE id = 5 FOR SHARE; COMMIT; }
 
 session s1
 setup { SET sift.test_limits = 'rowlock_escalate_at=4'; SET max_parallel_workers_per_gather = 0; }
@@ -27,3 +31,5 @@ step s3_read { SELECT id, v FROM dde WHERE id <= 10 ORDER BY id; }
 
 permutation s1_delete s2_insert s1_commit s3_read
 permutation s1_delete s2_insert s1_rollback s3_read
+permutation s0_share s1_delete s2_insert s1_commit s3_read
+permutation s0_share s1_delete s2_insert s1_rollback s3_read
