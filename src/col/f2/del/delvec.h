@@ -215,6 +215,9 @@ extern SiftExtent sift_dv_write(Relation rel, const SiftDv *dv, uint32 part_id, 
 
 extern SiftDv *sift_dv_read(Relation rel, const SiftPartDesc *desc, uint32 part_id, const uint16 *granule_rows);
 
+/* The vector without the rows whose deleter aborted, which are alive again: what a VACUUM asks the heap about, since a later delete may have ended them */
+extern SiftDv *sift_dv_read_unaborted(Relation rel, const SiftPartDesc *desc, uint32 part_id, const uint16 *granule_rows);
+
 /* The same, with the length of the stream it read: the one a later sift_dv_stream_len is compared with */
 extern SiftDv *sift_dv_read_stream(Relation rel, const SiftPartDesc *desc, uint32 part_id, const uint16 *granule_rows, uint32 *stream_len);
 

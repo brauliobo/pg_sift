@@ -462,7 +462,7 @@ offer_part(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *d,
 	if (dead->probe == NULL)
 		part->io_mode = SIFT_IOS_MAINT_SEQ;
 	dir = sift_part_granule_dir(rel, part);
-	offer.dv = d->dv_blk != InvalidBlockNumber ? sift_dv_read(rel, d, (uint32) e->part_id, granule_rows(dir, part->hdr.ngranules)) : NULL;
+	offer.dv = d->dv_blk != InvalidBlockNumber ? sift_dv_read_unaborted(rel, d, (uint32) e->part_id, granule_rows(dir, part->hdr.ngranules)) : NULL;
 	if (dead->use_sparse && part->remote == NULL && d->tid_max != 0 && sift_part_section(part, SEC_TID_HASH) != NULL)
 	{
 #ifdef SIFT_TESTING

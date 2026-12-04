@@ -118,7 +118,7 @@ arms_sink(void *arg, const SiftF2Batch *b)
 		a->b = b;
 		a->off = off;
 		a->n = n;
-		a->n_live = sift_f2_agg_vet_slice(lead, b->live, b->tid, sift_f2_agg_batch_visible(lead, b), off, n);
+		a->n_live = sift_f2_agg_vet_slice(lead, b->part, b->live, b->tid, sift_f2_agg_batch_visible(lead, b), off, n);
 		memcpy(a->live, lead->bs.mask, sizeof(a->live));
 		sift_agg_fuse_dispatch(a->cohort, &ops, a, a->live, a->n_live);
 	}
@@ -145,6 +145,9 @@ sift_agg_scan_run_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, Re
 		for (int c = 0; c < a.s[i].ncols; c++)
 			leaves[nleaves++] = a.s[i].cols[c].leaf;
 	sift_agg_vet_begin(&a.s[0].vet, heap, snap, a.s[0].stats);
+	sift_agg_vis_init(&a.s[0].vis, CurrentMemoryContext);
+	sift_agg_vis_fence(&a.s[0].vis, index, snap, sift_vis_f2_manifest_now(index));
+	sift_agg_vet_fence(&a.s[0].vet, sift_agg_vis_trusted, &a.s[0].vis);
 	scan = sift_index_beginscan(heap, index, snap, nkeys);
 	index_rescan(scan, keys, nkeys, NULL, 0);
 	if (!cohort->same_keys && cohort->union_keys.n > 0)
@@ -153,6 +156,7 @@ sift_agg_scan_run_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, Re
 	sift_f2_scan_sink(scan, arms_sink, &a, leaves, nleaves);
 	sift_f2_agg_flush_grans(&a.s[0]);
 	index_endscan(scan);
+	sift_agg_vis_free(&a.s[0].vis);
 	sift_agg_vet_end(&a.s[0].vet);
 	for (int i = 0; i < cohort->narms; i++)
 		if (a.s[i].pipe != NULL)

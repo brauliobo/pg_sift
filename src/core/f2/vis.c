@@ -27,6 +27,29 @@ sift_vis_f2_part(SiftVisF2Guard *g, const SiftPartitionEntry *e, const SiftPartD
 	g->dv_blk = d->dv_blk;
 	g->dv_len = sift_dvd_part_takes(d) ? sift_dv_stream_len(g->index, d->dv_blk) : 0;
 	g->moved = false;
+	g->remapped = false;
+}
+
+uint64
+sift_vis_f2_manifest_now(Relation index)
+{
+	return sift_col_meta_read(index).manifest_version;
+}
+
+void
+sift_vis_f2_desc(SiftVisF2Guard *g, const SiftPartDesc *d)
+{
+	SiftPartitionEntry e;
+
+	if (d == NULL)
+	{
+		g->part_gen = 0;
+		g->moved = true;
+		return;
+	}
+	sift_manifest_find_key(g->index, d->key_lo, &e);
+	sift_vis_f2_part(g, &e, d);
+	g->remapped = (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
 }
 
 /* The part is still in the manifest with the deletion vector the scan read */
@@ -47,9 +70,9 @@ part_unchanged(const SiftVisF2Guard *g)
 	return same;
 }
 
-/* Called after the map was read: a change of the manifest that leaves the part as it was (an insert, the compaction of another part) does not void the map */
-static bool
-part_current(SiftVisF2Guard *g)
+/* A change of the manifest that leaves the part as it was (an insert, the compaction of another part) does not void the map */
+bool
+sift_vis_f2_current(SiftVisF2Guard *g)
 {
 	uint64		now;
 
@@ -154,7 +177,7 @@ filter_rows(SiftVis *v, SiftVisF2Guard *g, const uint64 *tids, uint16 nrows, uin
 		blks[i] = cand[i].blk;
 	bits = palloc(((n + 63) / 64 + 1) * sizeof(uint64));
 	sift_vis_blocks_allvisible(v, blks, n, bits);
-	if (!part_current(g))
+	if (!sift_vis_f2_current(g))
 		memset(bits, 0, ((n + 63) / 64) * sizeof(uint64));
 	for (int i = 0; i < n; i++)
 		if (!((bits[i / 64] >> (i % 64)) & 1) && (i == 0 || cand[i].blk != cand[i - 1].blk))
@@ -177,7 +200,7 @@ filter_rows(SiftVis *v, SiftVisF2Guard *g, const uint64 *tids, uint16 nrows, uin
 uint16
 sift_vis_f2_granule_filter(SiftVis *v, SiftVisF2Guard *g, uint64 tid_min, uint64 tid_max, const uint64 *tids, uint16 nrows, uint64 *sel)
 {
-	if (!(sift_vis_range_allvisible(v, (BlockNumber) (tid_min >> 16), (BlockNumber) (tid_max >> 16)) && part_current(g)))
+	if (!(sift_vis_range_allvisible(v, (BlockNumber) (tid_min >> 16), (BlockNumber) (tid_max >> 16)) && sift_vis_f2_current(g)))
 		filter_rows(v, g, tids, nrows, sel);
 	return rows_left(sel, nrows);
 }

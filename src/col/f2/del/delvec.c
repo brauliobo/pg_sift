@@ -627,6 +627,18 @@ gran_unabort(SiftDvGran *g, SiftXidHorizonCache *hc)
 	return true;
 }
 
+SiftDv *
+sift_dv_read_unaborted(Relation rel, const SiftPartDesc *desc, uint32 part_id, const uint16 *granule_rows)
+{
+	SiftDv	   *dv = sift_dv_read(rel, desc, part_id, granule_rows);
+	SiftXidHorizonCache hc;
+
+	sift_xid_horizon_init(&hc, InvalidFullTransactionId);
+	for (int i = 0; i < dv->ndirty; i++)
+		(void) gran_unabort(&dv->gran[i], &hc);
+	return dv;
+}
+
 void
 sift_dv_gran_free(SiftDvGran *g)
 {

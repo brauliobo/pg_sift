@@ -426,7 +426,7 @@ sift_agg_preagg_rows_known(const SiftAggVet *vet, AggVisMap *vis, const SiftF2Gr
 	if (o->vis != SIFT_GVIS_HEAP)
 		return o->vis == SIFT_GVIS_SETTLED;
 	return sift_agg_vis_part_settled(vet, o->desc) ||
-		sift_agg_vis_range_all_visible(vis, vet->heap, o->gd->tid_min, o->gd->tid_max);
+		sift_agg_vis_range_all_visible(vis, vet->heap, o->desc, o->gd->tid_min, o->gd->tid_max);
 }
 
 /* ---- cells to states ---- */
