@@ -86,15 +86,35 @@ del_index_remove(SiftTxnStage *st, int row)
 	st->del_htab[at] = 0;
 }
 
+/* The deletes of a subtransaction that ended: its parent's (a commit) or gone (an abort). In the order they were staged, those of the subtransaction are the last ones */
 void
 sift_stage_del_end_sub(SiftTxnStage *st, SubTransactionId sub, SubTransactionId parent)
 {
-	for (int i = st->ndels - 1; i >= 0 && st->dels[i].subxid == sub; i--)
-		if (parent != InvalidSubTransactionId)
-			st->dels[i].subxid = parent;
-		else
+	int			kept = 0;
+
+	if (!st->dels_disordered)
+	{
+		for (int i = st->ndels - 1; i >= 0 && st->dels[i].subxid == sub; i--)
+			if (parent != InvalidSubTransactionId)
+				st->dels[i].subxid = parent;
+			else
+			{
+				del_index_remove(st, i);
+				st->ndels--;
+			}
+		return;
+	}
+	for (int i = 0; i < st->ndels; i++)
+		if (st->dels[i].subxid != sub || parent != InvalidSubTransactionId)
 		{
-			del_index_remove(st, i);
-			st->ndels--;
+			st->dels[kept] = st->dels[i];
+			if (st->dels[kept].subxid == sub)
+				st->dels[kept].subxid = parent;
+			kept++;
 		}
+	if (kept < st->ndels)
+	{
+		st->ndels = kept;
+		sift_stage_del_index_reset(st);
+	}
 }

@@ -110,6 +110,7 @@ typedef struct SiftTxnStage
 	int			capdels;
 	uint32	   *del_htab;		/* the address of a delete to its place in dels, plus one (open addressing); NULL before the first delete */
 	uint32		del_htab_cap;
+	bool		dels_disordered;	/* a delete of dels follows one of a later subtransaction (a column delta replayed partition by partition): the end of a subtransaction reads them all */
 	struct SiftCdRemapCache *cd_cache;	/* a sift_col index: the address changes of the column delta chain of each partition the transaction updated rows of, kept for its next updates (col/f2/col_delta/srv.c) */
 	void	   *host_stage;		/* what the host of the relation stages besides rows and deletes (a table: its column delta records), NULL for none */
 	SiftStageHostEvent host_event;	/* the host's answer to the events above, set with host_stage */

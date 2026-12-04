@@ -247,17 +247,40 @@ sift_col_meta_init_fork(Relation rel, SiftAmKind am, uint64 compat_flags, uint32
 	smgr_bulk_finish(bulk);
 }
 
+static void
+set_schema_hash(Page p0, uint32 schema_hash)
+{
+	SiftColMetaPageData *m = SIFT_COL_META(p0);
+
+	m->schema_hash = schema_hash;
+	sift_meta_seal(p0, m->common.struct_size);
+}
+
+/* The init fork of an unlogged index names the columns as Block 0 does: a crash resets the index from it. Its pages are logged whatever the persistence of the index */
+static void
+init_fork_set_schema_hash(Relation rel, uint32 schema_hash)
+{
+	Buffer		buf = ReadBufferExtended(rel, INIT_FORKNUM, SIFT_METAPAGE_BLKNO, RBM_NORMAL, NULL);
+
+	LockBuffer(buf, BUFFER_LOCK_EXCLUSIVE);
+	START_CRIT_SECTION();
+	set_schema_hash(BufferGetPage(buf), schema_hash);
+	MarkBufferDirty(buf);
+	log_newpage_buffer(buf, true);
+	END_CRIT_SECTION();
+	UnlockReleaseBuffer(buf);
+}
+
 void
 sift_col_meta_set_schema_hash(Relation rel, uint32 schema_hash)
 {
 	Buffer		buf = sift_col_meta_lock(rel, BUFFER_LOCK_EXCLUSIVE);
 	SiftXlog	x = sift_xlog_start(rel);
-	Page		p0 = sift_xlog_register(&x, buf, 0);
-	SiftColMetaPageData *m = SIFT_COL_META(p0);
 
-	m->schema_hash = schema_hash;
-	sift_meta_seal(p0, m->common.struct_size);
+	set_schema_hash(sift_xlog_register(&x, buf, 0), schema_hash);
 	sift_xlog_done(&x);
+	if (rel->rd_rel->relpersistence == RELPERSISTENCE_UNLOGGED)
+		init_fork_set_schema_hash(rel, schema_hash);
 }
 
 const SiftColMetaPageData *
@@ -266,3 +289,26 @@ sift_col_open_meta(Relation rel, SiftColMetaPageData *out)
 	*out = sift_col_meta_read(rel);
 	return out;
 }
+
+#ifdef SIFT_TESTING
+#include "fmgr.h"
+
+#include "core/catname.h"
+
+PG_FUNCTION_INFO_V1(sift_test_f2_init_fork_hash_agrees);
+
+/* (index): whether the metapage of the init fork of an unlogged index names the schema Block 0 names */
+Datum
+sift_test_f2_init_fork_hash_agrees(PG_FUNCTION_ARGS)
+{
+	Relation	rel = index_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
+	Buffer		buf = ReadBufferExtended(rel, INIT_FORKNUM, SIFT_METAPAGE_BLKNO, RBM_NORMAL, NULL);
+	bool		agrees;
+
+	LockBuffer(buf, BUFFER_LOCK_SHARE);
+	agrees = SIFT_COL_META(BufferGetPage(buf))->schema_hash == sift_col_meta_read(rel).schema_hash;
+	UnlockReleaseBuffer(buf);
+	index_close(rel, AccessShareLock);
+	PG_RETURN_BOOL(agrees);
+}
+#endif

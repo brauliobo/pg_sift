@@ -325,7 +325,7 @@ ask_due(const QuarKey *key)
 static void
 quarantine_xact(XactEvent event, void *arg)
 {
-	if (event != XACT_EVENT_COMMIT && event != XACT_EVENT_ABORT)
+	if (!sift_xact_is_end(event))
 		return;
 	sift_quar_publish(sift_quar_table());
 	for (int i = 0; i < nasks; i++)

@@ -106,4 +106,21 @@ sift_xlog_abort(SiftXlog *x)
 	}
 }
 
+/* Unlocks and releases every buffer of the record, which is logged or dropped */
+static inline void
+sift_xlog_release(SiftXlog *x)
+{
+	for (int i = 0; i < x->n; i++)
+		UnlockReleaseBuffer(x->buf[i]);
+	x->n = 0;
+}
+
+/* Drops the record and gives back the buffers it holds */
+static inline void
+sift_xlog_abort_release(SiftXlog *x)
+{
+	sift_xlog_abort(x);
+	sift_xlog_release(x);
+}
+
 #endif							/* SIFT_XLOG_H */

@@ -8,6 +8,7 @@
 #include "postgres.h"
 
 #include "access/xlog.h"
+#include "miscadmin.h"
 #include "storage/ipc.h"
 
 #include "col/dsmreg.h"
@@ -265,6 +266,7 @@ publish_claimed(Table *t, dsa_area *a, const SiftShmIndexMeta *m, SnapWrite writ
 	dsa_area   *drop_area;
 	Steady		steady;
 	bool		may_drop;
+	uint32		holdoff;
 
 	LWLockAcquire(&t->claim_lock, LW_EXCLUSIVE);
 	s = slot_claim(t, &m->locator);
@@ -275,6 +277,7 @@ publish_claimed(Table *t, dsa_area *a, const SiftShmIndexMeta *m, SnapWrite writ
 	}
 	/* SNAP_HOLD on the index's own slot keeps its snapshot in place, so only a write that may replace or evict a snapshot needs the area attached before build_lock */
 	may_drop = write != SNAP_HOLD || !RelFileLocatorEquals(s->meta.locator, m->locator);
+	holdoff = InterruptHoldoffCount;
 	/* the build_lock is taken with the area attached wherever the slot has a snapshot to drop: a writer that holds only a build_lock may publish one after area_for_drop looked */
 	PG_TRY();
 	{
@@ -290,6 +293,7 @@ publish_claimed(Table *t, dsa_area *a, const SiftShmIndexMeta *m, SnapWrite writ
 	}
 	PG_CATCH();
 	{
+		InterruptHoldoffCount = holdoff;
 		LWLockRelease(&t->claim_lock);
 		if (dp != InvalidDsaPointer)
 			sift_shm_snap_free(a, dsa_get_address(a, dp));

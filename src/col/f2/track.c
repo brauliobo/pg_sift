@@ -11,6 +11,7 @@
 
 #include "access/heapam.h"
 #include "access/table.h"
+#include "access/transam.h"
 #include "access/htup_details.h"
 #include "access/xact.h"
 #include "catalog/index.h"
@@ -595,6 +596,8 @@ sift_f2_track_seal_step(Relation index, bool allow_rearm, TimestampTz enqueued_a
 	m = sift_col_meta_read(index);
 	if ((m.state_flags & SIFT_META_FLAG_DELETES_HEARD) && m.track_witness == witness)
 	{
+		if (TransactionIdIsNormal(m.track_xid) && TransactionIdPrecedes(m.track_xid, GetOldestNonRemovableTransactionId(heap)))
+			sift_col_meta_set_heard(index, true, witness, FrozenTransactionId);
 		table_close(heap, NoLock);
 		return SIFT_MSTEP_DONE;
 	}
@@ -669,6 +672,13 @@ track_seal_ask(Relation index, Relation heap)
 									 .kind = SIFT_MK_TRACK_SEAL,.tier = SIFT_MAINT_TIER_DEFAULT});
 }
 
+/* The build that vouched for the deletes ended before the snapshot: its transaction precedes the snapshot's xmin, or VACUUM froze it once no snapshot could still see it running */
+static bool
+track_xid_ended_before(TransactionId track_xid, Snapshot snap)
+{
+	return track_xid == FrozenTransactionId || (TransactionIdIsNormal(track_xid) && TransactionIdPrecedes(track_xid, snap->xmin));
+}
+
 /*
  * A read of a snapshot may leave the heap out when the index was told of every delete: the build vouched for it and ended before the snapshot, the trigger is still the one it left, no statement
  * of this transaction has ended versions of the table that the trigger has not heard (AfterTriggerPendingOnRel), and the snapshot is an MVCC one that no predicate lock follows.
@@ -687,7 +697,7 @@ sift_f2_deletes_heard(Relation index, Relation heap, Snapshot snap)
 		track_seal_ask(index, heap);
 		return false;
 	}
-	if (!TransactionIdIsNormal(m.track_xid) || !TransactionIdPrecedes(m.track_xid, snap->xmin) || AfterTriggerPendingOnRel(RelationGetRelid(heap)) ||
+	if (!track_xid_ended_before(m.track_xid, snap) || AfterTriggerPendingOnRel(RelationGetRelid(heap)) ||
 		sift_quarantine_skips(index, SIFT_SKIP_WRITE) || !trigger_state(heap, index, &witness))
 		return false;
 	if (witness != m.track_witness)
@@ -756,7 +766,9 @@ sift_f2_track_reconcile(Relation index)
 }
 
 #ifdef SIFT_TESTING
+#include "funcapi.h"
 #include "utils/builtins.h"
+#include "utils/snapmgr.h"
 #include "core/catname.h"
 
 static const char *
@@ -806,5 +818,26 @@ sift_test_f2_track_seal_step_at(PG_FUNCTION_ARGS)
 	if (heap != NULL)
 		table_close(heap, AccessShareLock);
 	PG_RETURN_TEXT_P(cstring_to_text(track_seal_step_name(step)));
+}
+
+PG_FUNCTION_INFO_V1(sift_test_f2_track_xid);
+
+/* (index): the transaction the metapage says vouched for the deletes, and whether a read of the active snapshot may leave the heap out by it (sift_f2_deletes_heard) */
+Datum
+sift_test_f2_track_xid(PG_FUNCTION_ARGS)
+{
+	Relation	index = index_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
+	Relation	heap = table_open(index->rd_index->indrelid, AccessShareLock);
+	TupleDesc	desc;
+	Datum		values[2];
+	bool		nulls[2] = {false, false};
+
+	if (get_call_result_type(fcinfo, NULL, &desc) != TYPEFUNC_COMPOSITE)
+		elog(ERROR, "sift._test_f2_track_xid: the result is not a record");	/* check-errors: allow */
+	values[0] = TransactionIdGetDatum(sift_col_meta_read(index).track_xid);
+	values[1] = BoolGetDatum(sift_f2_deletes_heard(index, heap, GetActiveSnapshot()));
+	table_close(heap, AccessShareLock);
+	index_close(index, AccessShareLock);
+	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(BlessTupleDesc(desc), values, nulls)));
 }
 #endif

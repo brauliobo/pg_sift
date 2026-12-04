@@ -231,7 +231,7 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw)
 			if (!matured(c, q->safexid, horizon, lag, vacuum_reading))
 				sift_fsm_extvec_add(&pending, q->start, q->nblocks, q->safexid);
 			else if (meta_only && !meta)
-				sift_fsm_extvec_add(&pending, q->start, q->nblocks, InvalidFullTransactionId);
+				sift_fsm_extvec_add(&pending, q->start, q->nblocks, q->safexid);
 			else
 			{
 				if (FullTransactionIdIsValid(q->safexid) && (!FullTransactionIdIsValid(max_matured) || FullTransactionIdFollows(q->safexid, max_matured)))

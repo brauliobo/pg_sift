@@ -32,7 +32,7 @@ sift_part_preferred_of(Relation rel)
 static void
 preferred_xact_end(XactEvent event, void *arg)
 {
-	if (event == XACT_EVENT_COMMIT || event == XACT_EVENT_ABORT)
+	if (sift_xact_is_end(event))
 		preferred_clear();
 }
 

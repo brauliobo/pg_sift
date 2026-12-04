@@ -446,7 +446,7 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *vers
 	FullTransactionId safexid;
 	uint64 volatile safexid_u64;
 	Buffer volatile buf0 = InvalidBuffer;
-	SiftXlog	x = {0};
+	SiftXlog   *x = palloc0(sizeof(SiftXlog));
 	SiftColMetaPageData committed = {0};
 	SiftShmIndexMeta shm_meta;
 	int			first_batch;
@@ -542,8 +542,8 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *vers
 			if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "manifest_held") != NULL)
 				ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: the commit fails after its hold (manifest_held)")));	/* check-errors: allow */
 #endif
-			x = sift_xlog_start(rel);
-			p0 = sift_xlog_register(&x, buf0, 0);
+			*x = sift_xlog_start(rel);
+			p0 = sift_xlog_register(x, buf0, 0);
 			buf0 = InvalidBuffer;
 			m = SIFT_COL_META(p0);
 			m->manifest_version = new_version;
@@ -578,28 +578,21 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *vers
 			sift_mf_stamp_key(m, ch);
 			sift_meta_seal(p0, m->common.struct_size);
 			committed = *m;
-			sift_fsm_release_in(rel, &x, rel_ext, first_batch, sx);
-			sift_xlog_done(&x);
+			sift_fsm_release_in(rel, x, rel_ext, first_batch, sx);
+			sift_xlog_done(x);
 			held = false;
-			x.n = 0;
 			created->n = 0;
 		}
 	}
 	PG_CATCH();
 	{
-		/* errfinish() zeroed InterruptHoldoffCount: give back the holdoff of every content lock still held */
-		InterruptHoldoffCount = Max(InterruptHoldoffCount, holdoff + x.n + (buf0 != InvalidBuffer));
 		if (held)
 			sift_shm_manifest_unhold(&rel->rd_locator);
-		sift_xlog_abort(&x);
-		for (int i = 0; i < x.n; i++)
-			UnlockReleaseBuffer(x.buf[i]);
-		x.n = 0;
-		if (buf0 != InvalidBuffer)
-			UnlockReleaseBuffer(buf0);
+		sift_xlog_catch_release(x, holdoff, buf0);
 		PG_RE_THROW();
 	}
 	PG_END_TRY();
+	pfree(x);
 	if (!matched)
 		return false;
 	shm_meta = sift_col_meta_shm(rel, &committed);

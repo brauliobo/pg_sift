@@ -37,7 +37,14 @@ del_cmp(const void *a, const void *b)
 	return c != 0 ? c : (x->tid > y->tid) - (x->tid < y->tid);
 }
 
-/* The deletes of a partition (the entry of the manifest read it was cut by): dels[from, to) of the sorted deletes of the transaction */
+/* Deletes of the transaction in the order of their keys: a copy for a flush while the transaction runs (one that fails leaves the stage, its order and its index as they were), the stage's own at its end */
+typedef struct DelSet
+{
+	SiftStageDel *v;
+	int			n;
+} DelSet;
+
+/* The deletes of a partition (the entry of the manifest read it was cut by): v[from, to) of the sorted deletes of the transaction */
 typedef struct DelRun
 {
 	int			entry;
@@ -49,7 +56,7 @@ typedef struct DelRun
 
 /* The records of a run: one for a delete, the adjacent pair of the old address and its successor for an update (nrecs of them); the top xid ends them at the commit, each its own while the transaction runs */
 static SiftPendDelRec *
-run_recs(const SiftTxnStage *st, const DelRun *r, int *nrecs, bool at_end)
+run_recs(const SiftStageDel *dels, const DelRun *r, int *nrecs, bool at_end)
 {
 	SiftPendDelRec *recs = palloc((r->to - r->from + r->nupdates) * sizeof(SiftPendDelRec));
 	TransactionId top = at_end ? GetTopTransactionId() : InvalidTransactionId;
@@ -57,7 +64,7 @@ run_recs(const SiftTxnStage *st, const DelRun *r, int *nrecs, bool at_end)
 
 	for (int i = r->from; i < r->to; i++)
 	{
-		const SiftStageDel *d = &st->dels[i];
+		const SiftStageDel *d = &dels[i];
 
 		recs[n++] = (SiftPendDelRec) {.tid = d->tid | (d->is_update ? SIFT_PD_TID_UPDATED : 0),.xmax = at_end ? top : d->xmax,.cmax = d->cmax};
 		if (d->is_update)
@@ -69,25 +76,20 @@ run_recs(const SiftTxnStage *st, const DelRun *r, int *nrecs, bool at_end)
 
 /* The deletes of the transaction sorted by key, cut into the runs of the partitions they belong to: the entries ascend as the deletes do, so one cursor over the entries serves them all */
 static DelRun *
-del_runs(SiftTxnStage *st, const SiftManifestRead *mr, int *nruns)
+del_runs(const DelSet *ds, const SiftManifestRead *mr, int *nruns)
 {
-	DelRun	   *runs = palloc(Max(Min(st->ndels, mr->n), 1) * sizeof(DelRun));
+	DelRun	   *runs = palloc(Max(Min(ds->n, mr->n), 1) * sizeof(DelRun));
 	int			m = 0;
-	int			ordered;
 
 	*nruns = 0;
-	for (ordered = 1; ordered < st->ndels && del_cmp(&st->dels[ordered - 1], &st->dels[ordered]) < 0; ordered++)
-		;
-	if (ordered < st->ndels)
-		qsort(st->dels, st->ndels, sizeof(SiftStageDel), del_cmp);
-	for (int i = 0, j; i < st->ndels; i = j)
+	for (int i = 0, j; i < ds->n; i = j)
 	{
-		int			nupdates = st->dels[i].is_update;
+		int			nupdates = ds->v[i].is_update;
 
-		while (m + 1 < mr->n && memcmp(mr->entries[m + 1].key_lo, st->dels[i].key, SIFT_BOUND_BYTES) <= 0)
+		while (m + 1 < mr->n && memcmp(mr->entries[m + 1].key_lo, ds->v[i].key, SIFT_BOUND_BYTES) <= 0)
 			m++;
-		for (j = i + 1; j < st->ndels && (m + 1 >= mr->n || memcmp(st->dels[j].key, mr->entries[m + 1].key_lo, SIFT_BOUND_BYTES) < 0); j++)
-			nupdates += st->dels[j].is_update;
+		for (j = i + 1; j < ds->n && (m + 1 >= mr->n || memcmp(ds->v[j].key, mr->entries[m + 1].key_lo, SIFT_BOUND_BYTES) < 0); j++)
+			nupdates += ds->v[j].is_update;
 		runs[(*nruns)++] = (DelRun) {.entry = m,.from = i,.to = j,.nupdates = nupdates};
 	}
 	return runs;
@@ -118,28 +120,51 @@ lock_partition(Relation rel, const SiftManifestRead *mr, int at)
 
 /* The deletes of the runs from run on are the ones that are left: the earlier ones were written */
 static void
-keep_deletes_from(SiftTxnStage *st, const DelRun *run)
+keep_deletes_from(DelSet *ds, const DelRun *run)
 {
-	st->ndels -= run->from;
-	memmove(st->dels, st->dels + run->from, st->ndels * sizeof(SiftStageDel));
+	ds->v += run->from;
+	ds->n -= run->from;
+}
+
+static void
+sort_deletes(DelSet ds)
+{
+	int			ordered;
+
+	for (ordered = 1; ordered < ds.n && del_cmp(&ds.v[ordered - 1], &ds.v[ordered]) < 0; ordered++)
+		;
+	if (ordered < ds.n)
+		qsort(ds.v, ds.n, sizeof(SiftStageDel), del_cmp);
+}
+
+static DelSet
+sorted_deletes(const SiftTxnStage *st)
+{
+	DelSet		ds = {.v = palloc(st->ndels * sizeof(SiftStageDel)),.n = st->ndels};
+
+	memcpy(ds.v, st->dels, st->ndels * sizeof(SiftStageDel));
+	sort_deletes(ds);
+	return ds;
 }
 
 /* The deletes of the transaction for the partitions they belong to, after its rows; at the end the transaction's top xid ends them, the command stays. A partition that a split or a merge took since the manifest was read is read again with the deletes that are left */
 static void
-write_deletes(Relation rel, SiftTxnStage *st, bool at_end)
+write_deletes(Relation rel, const SiftTxnStage *st, bool at_end)
 {
-	for (int tries = 0; st->ndels > 0; tries++)
+	DelSet		ds = sorted_deletes(st);
+
+	for (int tries = 0; ds.n > 0; tries++)
 	{
 		SiftManifestRead mr = tries == 0 ? st->routing : sift_plan_cache_directory(rel);
 		int			nruns;
-		DelRun	   *runs = del_runs(st, &mr, &nruns);
+		DelRun	   *runs = del_runs(&ds, &mr, &nruns);
 		int			i = 0;
 
 		for (; i < nruns && lock_partition(rel, &mr, runs[i].entry); i++)
 		{
 			const SiftPartitionEntry *e = &mr.entries[runs[i].entry];
 			int			nrecs;
-			SiftPendDelRec *recs = run_recs(st, &runs[i], &nrecs, at_end);
+			SiftPendDelRec *recs = run_recs(ds.v, &runs[i], &nrecs, at_end);
 
 			sift_del_route(rel, e->part_id, e->key_lo, recs, nrecs, &st->spec);
 			sift_part_page_unlock(rel, e->part_id, ExclusiveLock);
@@ -149,9 +174,8 @@ write_deletes(Relation rel, SiftTxnStage *st, bool at_end)
 			break;
 		if (tries + 1 == SIFT_STAGE_ROUTE_TRIES)
 			retries_exhausted(rel);
-		keep_deletes_from(st, &runs[i]);
+		keep_deletes_from(&ds, &runs[i]);
 	}
-	st->ndels = 0;
 }
 
 void
@@ -163,6 +187,9 @@ sift_stage_flush_deletes(Relation rel, SiftTxnStage *st, bool at_end)
 	write_deletes(rel, st, at_end);
 	MemoryContextSwitchTo(caller);
 	MemoryContextDelete(scratch);
+	st->ndels = 0;
+	st->dels_disordered = false;
+	sift_stage_del_index_reset(st);
 }
 
 static int
@@ -248,7 +275,7 @@ append_refs(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const
 	if (fused_run(rel, p, run))
 	{
 		int			nrecs;
-		SiftPendDelRec *recs = run_recs(st, run, &nrecs, true);
+		SiftPendDelRec *recs = run_recs(st->dels, run, &nrecs, true);
 
 		done = sift_l0_href_append_deleting(rel, p->part_id, p->key_lo, key_hi, refs, n, recs, nrecs);
 		run->done = done == SIFT_L0_APPENDED;
@@ -270,7 +297,7 @@ append_slab(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const
 	if (fused_run(rel, p, run))
 	{
 		int			nrecs;
-		SiftPendDelRec *recs = run_recs(st, run, &nrecs, true);
+		SiftPendDelRec *recs = run_recs(st->dels, run, &nrecs, true);
 
 		done = sift_l0_slab_append_deleting(rel, p->part_id, p->key_lo, key_hi, p->rb, recs, nrecs);
 		run->done = done == SIFT_L0_APPENDED;
@@ -581,6 +608,8 @@ write_stage(Relation rel, SiftTxnStage *st, bool at_end)
 		cancel_staged(st);
 		for (int i = 0; i < st->nparts; i++)
 			top_xid_rows(st->parts[i].rb);
+		sort_deletes((DelSet) {.v = st->dels,.n = st->ndels});
+		st->dels_disordered = true;
 	}
 	for (int tries = 0;; tries++)
 	{
@@ -588,7 +617,7 @@ write_stage(Relation rel, SiftTxnStage *st, bool at_end)
 		if (now.version != st->routing.version && !sift_manifest_same_topology(&now, &st->routing))
 			reroute(st, &now);
 		nruns = 0;
-		runs = at_end ? del_runs(st, &now, &nruns) : NULL;
+		runs = at_end ? del_runs(&(DelSet) {.v = st->dels,.n = st->ndels}, &now, &nruns) : NULL;
 		if (flush_parts(rel, st, &now, runs, nruns, &flushed, &nflushed, &cap))
 			break;
 		if (tries + 1 == SIFT_STAGE_ROUTE_TRIES)

@@ -57,6 +57,7 @@ CHECKS+=(
 	'messages	scripts/gen/messages.sh --check && scripts/gen/messages.sh --selftest'
 	'errors		scripts/check/errors.sh'
 	'paging		scripts/check/paging.sh --selftest && scripts/check/paging.sh'
+	'pg-catch	scripts/check/pg-catch.sh --selftest && scripts/check/pg-catch.sh'
 	'null-results	scripts/check/null.sh --selftest && scripts/check/null.sh'
 	'locks		scripts/check/locks.sh --selftest && scripts/check/locks.sh'
 	'dir-snapshot	scripts/check/dir-snapshot.sh'
