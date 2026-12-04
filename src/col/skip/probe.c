@@ -392,10 +392,24 @@ bitset_hold(const SiftSkipQuery *q, int64 base)
 	}
 }
 
+/* Whether h is among the nd ascending hashes at sorted, which a payload holds at any alignment */
 static bool
-hash_in(const uint64 *sorted, uint32 nd, uint64 h)
+hash_in(const uint8 *sorted, uint32 nd, uint64 h)
 {
-	return bsearch(&h, sorted, nd, sizeof(uint64), sift_cmp_u64) != NULL;
+	for (uint32 lo = 0, hi = nd; lo < hi;)
+	{
+		uint32		mid = lo + (hi - lo) / 2;
+		uint64		v;
+
+		memcpy(&v, sorted + (uint64) mid * 8, 8);
+		if (v == h)
+			return true;
+		if (v < h)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	return false;
 }
 
 static SiftSkipVerdict
@@ -452,13 +466,13 @@ judge(const SiftSkipQuery *q, const SiftSkipColDesc *d, const uint8 *pay, uint32
 						uint64 gh;
 
 						memcpy(&gh, pay + 8 + (uint64) i * 8, 8);
-						if (hash_in(q->hashes, q->nhashes, gh))
+						if (hash_in((const uint8 *) q->hashes, q->nhashes, gh))
 							return SIFT_SKIP_MAY_MATCH;
 					}
 					return SIFT_SKIP_PRUNE;
 				}
 				for (uint32 j = 0; j < q->nhashes; j++)
-					if (hash_in((const uint64 *) (pay + 8), nd, q->hashes[j]))
+					if (hash_in(pay + 8, nd, q->hashes[j]))
 						return SIFT_SKIP_MAY_MATCH;
 				return SIFT_SKIP_PRUNE;
 			}
@@ -508,7 +522,7 @@ read_payload(Relation rel, const SiftPart *part, SiftSkipReader *r, int e, uint3
 				len = to - from;
 	SkipSpan   *s = &r->span[e % SKIP_SPAN_SLOTS];
 
-	if (to <= from || to > r->sec.len)
+	if (to <= from || to > r->sec.len || !AllocSizeIsValid(len))
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "A payload of the skipping indexes of the part lies outside it.");
 	if (len > SKIP_SPAN_BYTES)
 	{

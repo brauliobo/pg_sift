@@ -239,6 +239,34 @@ join_fill(void *arg, uint64 off, uint64 n, char *out)
 	}
 }
 
+/* A section of a part a join copies: at least need bytes, the entries its granules index */
+static void *
+join_section(Relation rel, const SiftPart *p, uint16 tag, uint64 need)
+{
+	uint64		len;
+	void	   *sec = sift_part_read_section(rel, p, tag, &len);
+
+	if (sec == NULL || len < need)
+		SIFT_SEG_CORRUPT(rel, p->hdr.part_gen, "Section 0x%04x of the part lacks the %llu bytes a join of parts copies.", tag, (unsigned long long) need);
+	return sec;
+}
+
+/* The time stride index of a part a join copies: its header, a granule offset per granule and the strides they count */
+static const char *
+join_tstride(Relation rel, const SiftPart *p)
+{
+	uint64		len;
+	const char *pts = sift_part_read_section(rel, p, SEC_GRANULE_TSTRIDE, &len);
+	SiftTStrideHeader h;
+
+	if (pts == NULL || len < sizeof(h))
+		SIFT_SEG_CORRUPT(rel, p->hdr.part_gen, "The part lacks the time stride index a join of parts copies.");
+	memcpy(&h, pts, sizeof(h));
+	if (h.ngranules != p->hdr.ngranules || len != MAXALIGN(sizeof(h) + ((uint64) h.ngranules + 1) * sizeof(uint32)) + (uint64) h.total_strides * sizeof(SiftTimeStride))
+		SIFT_SEG_CORRUPT(rel, p->hdr.part_gen, "The time stride index of the part does not hold its granules.");
+	return pts;
+}
+
 SiftPartDesc
 sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftPart *const *src, const SiftPartDesc *sdesc, int n, bool freeze, const struct SiftPreaggDecl *preagg_decl, SiftF2KllBuild *kll, uint64 *granules,
 					   uint64 *writer_bytes)
@@ -254,7 +282,8 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 				nc = src[0]->hdr.ncols,
 				goff = 0,
 				tstride_total = 0;
-	uint64		nrows = 0;
+	uint64		nrows = 0,
+				ng64 = 0;
 	SiftGranuleDesc *dir;
 	SiftTidIndexEntry *tix;
 	uint32	   *tid_end;
@@ -268,7 +297,7 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 	int			nsec = 0;
 	SiftPartIn in = {0};
 	SiftPartDesc d;
-	uint64		len,
+	uint64		len = 0,
 				dict_len = 0,
 				deflen;
 	uint8		ext_flags = 0;
@@ -280,7 +309,10 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 				tmax[SIFT_MANIFEST_TIME_COLS] = {0};
 
 	for (int i = 0; i < n; i++)
-		ng += src[i]->hdr.ngranules;
+		ng64 += src[i]->hdr.ngranules;
+	if (ng64 > PG_UINT32_MAX)
+		SIFT_SEG_CORRUPT(rel, src[0]->hdr.part_gen, "A join of parts would hold %llu granules.", (unsigned long long) ng64);
+	ng = (uint32) ng64;
 	/* check-memory: allow one entry per granule of the joined part */
 	dir = MemoryContextAllocHuge(CurrentMemoryContext, (Size) Max(ng, 1) * sizeof(SiftGranuleDesc));
 	/* check-memory: allow one entry per granule of the joined part */
@@ -296,15 +328,12 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 	{
 		const SiftPart *p = src[i];
 		uint32		pg = p->hdr.ngranules;
-		SiftTidIndexEntry *ptix = sift_part_read_section(rel, p, SEC_TID_INDEX, &len);
-		uint32	   *ptid_end = sift_part_read_section(rel, p, SEC_TID_OFFSETS, &len);
-		SiftZone   *pz = sift_part_read_section(rel, p, SEC_ZONES, &len);
+		SiftTidIndexEntry *ptix = join_section(rel, p, SEC_TID_INDEX, (uint64) pg * sizeof(SiftTidIndexEntry));
+		uint32	   *ptid_end = join_section(rel, p, SEC_TID_OFFSETS, (uint64) pg * sizeof(uint32));
+		SiftZone   *pz = join_section(rel, p, SEC_ZONES, (uint64) nc * pg * sizeof(SiftZone));
 		SiftVariantExcSummary *pe = sift_part_read_section(rel, p, SEC_VARIANT_EXC, &len);
 		uint64		nexc = pe ? len / sizeof(*pe) : 0;
-		char	   *pts = has_tstride ? sift_part_read_section(rel, p, SEC_GRANULE_TSTRIDE, &len) : NULL;
-
-		if (ptix == NULL || ptid_end == NULL || pz == NULL || (has_tstride && pts == NULL))
-			SIFT_SEG_CORRUPT(rel, p->hdr.part_gen, "The part lacks a section a join of parts copies.");
+		const char *pts = has_tstride ? join_tstride(rel, p) : NULL;
 		const SiftGranuleDesc *pdir = sift_part_granule_dir(rel, src[i]);
 
 		sift_range_zone_join(&range_zones, rel, p, goff);
@@ -342,6 +371,8 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 			const uint32 *off = (const uint32 *) (pts + sizeof(*h));
 			uint64		first = MAXALIGN(sizeof(*h) + ((uint64) h->ngranules + 1) * sizeof(uint32));
 
+			if ((uint64) tstride_total + h->total_strides > PG_UINT32_MAX)
+				SIFT_SEG_CORRUPT(rel, p->hdr.part_gen, "A join of parts would hold more than %u time strides.", PG_UINT32_MAX);
 			for (uint32 g = 0; g < pg; g++)
 				tstride_off[goff + g] = tstride_total + off[g];
 			sift_part_buf_append(&tstrides, pts + first, (uint64) h->total_strides * sizeof(SiftTimeStride));

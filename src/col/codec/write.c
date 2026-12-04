@@ -25,15 +25,6 @@ cc_put64(StringInfo s, int64 x)
 	sift_sb_append(s, (const char *) &x, 8);
 }
 
-void
-pad8(StringInfo s)
-{
-	static const char zeros[8] = {0};
-
-	if (s->len & 7)
-		sift_sb_append(s, zeros, 8 - (s->len & 7));
-}
-
 /* The 8-byte node header: tag, one parameter byte, two pad bytes, one u32 */
 void
 cc_put_head(StringInfo s, uint8 tag, uint8 aux, uint32 f1)
@@ -153,7 +144,7 @@ emit_words(StringInfo out, uint32 *tmp, uint32 n, uint32 W)
 
 	pack_vertical(tmp, n, W, packed);
 	sift_sb_append(out, (const char *) packed, (int) (words * 4));
-	pad8(out);
+	sift_sb_pad8(out);
 	sift_free(packed);
 }
 
@@ -181,7 +172,7 @@ cc_emit_forbyte(StringInfo out, const int64 *v, uint32 n, int64 base, uint32 B)
 
 		sift_sb_append(out, (const char *) &x, (int) B);
 	}
-	pad8(out);
+	sift_sb_pad8(out);
 }
 
 static void
@@ -459,7 +450,7 @@ cc_emit_wrap(StringInfo out, const CcZTry *z, uint32 rawlen)
 	put32(out, (uint32) z->len);
 	put32(out, 0);
 	sift_sb_append(out, z->buf, (int) z->len);
-	pad8(out);
+	sift_sb_pad8(out);
 }
 
 /* Replaces the leaf node at out->data[start..] by a wrapper when the policy accepts one */

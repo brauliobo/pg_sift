@@ -49,9 +49,21 @@ typedef struct DshmEnt
 	pg_atomic_uint32 asks;		/* times it was read, by all backends: a dictionary asked often is worth its hash table and sorted order (dict.c) */
 	pg_atomic_uint32 pins;		/* backends reading the record in place: its bytes are not overwritten while there are any */
 	uint32		hdr_flags;		/* the flags of the header of its record, as the writer that looks for a record with the arrays it has to make reads them */
-	uint8		state;
+	pg_atomic_uint32 state;		/* EntState: read without the lock of its bucket by the readers that unpin and the writers that look for room */
 }			DshmEnt;
 StaticAssertDecl(sizeof(DshmEnt) == 88, "DshmEnt is 88 bytes");
+
+static inline EntState
+ent_state(DshmEnt *e)
+{
+	return (EntState) pg_atomic_read_u32(&e->state);
+}
+
+static inline void
+ent_mark(DshmEnt *e, EntState st)
+{
+	pg_atomic_write_u32(&e->state, st);
+}
 
 typedef struct DshmFlight
 {

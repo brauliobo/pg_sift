@@ -253,6 +253,8 @@ fsst_live(SiftStrMemo *m, StrOp *o, const SiftChunk *c, const SiftFsstChunk *f, 
 	for (uint32 w = 0; w < words; w++)
 		for (uint64 bits = live[w]; bits != 0; bits &= bits - 1)
 			cap += 8 * (uint64) f->clen[(w << 6) + (uint32) __builtin_ctzll(bits)];
+	if (cap > MaxAllocSize)
+		SIFT_FAIL_CORRUPT("sift: the live strings of a chunk decode past %zu bytes", (size_t) MaxAllocSize);
 	out = sift_alloc(cap);
 	memset(dense, 0, words * sizeof(uint64));
 	for (uint32 w = 0; w < words; w++)
@@ -289,9 +291,13 @@ fsst_bits(SiftStrMemo *m, StrOp *o, const SiftChunk *c, const uint64 *dense_live
 	else
 	{
 		uint64		cap = Min((uint64) f.raw_bytes, (uint64) 8 * f.coded_bytes) + SIFT_FSST_SLACK;
-		uint8	   *out = sift_alloc(cap);
+		uint8	   *out;
 		uint32	   *outoff = sift_alloc(((size_t) nn + 1) * sizeof(uint32));
-		StrSrc		src = {.offs = outoff,.bytes = out};
+		StrSrc		src = {.offs = outoff};
+
+		if (cap > MaxAllocSize)
+			SIFT_FAIL_CORRUPT("sift: the strings of a chunk decode past %zu bytes", (size_t) MaxAllocSize);
+		src.bytes = out = sift_alloc(cap);
 
 		if (!sift_fsst_decode_strs(f.t, f.coded, f.off, nn, out, cap, outoff))
 			SIFT_FAIL_CORRUPT("sift: a coded string does not decode");

@@ -460,8 +460,9 @@ sift_cc_decode_sel(const SiftCc *c, const uint32 *idx, uint32 m, int64 *dst)
 	{
 		uint32		e = k + 1;
 
-		while (e < m && idx[e] == idx[e - 1] + 1)
+		while (e < m && idx[e - 1] < UINT32_MAX && idx[e] == idx[e - 1] + 1)
 			e++;
+		check_row(c, idx[k]);
 		check_row(c, idx[e - 1]);
 		if (e - k > 1)
 			cc_node_range(c->root, idx[k], e - k, dst + k);

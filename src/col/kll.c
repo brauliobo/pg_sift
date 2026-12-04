@@ -3,6 +3,7 @@
  * second item of a full level, the merge of two sketches in one pass over their levels, and the stored form. The portable core: core/host.h and the C library only, no global state.
  */
 #include "col/kll.h"
+#include "core/span.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -545,16 +546,10 @@ crc_with_hole(const uint8 *p, uint32 len, uint32 hdr, uint32 crc_off)
 	return ~crc_update(crc, p + hdr, len - hdr);
 }
 
-static uint32
-pad8(uint32 n)
-{
-	return (n + 7) & ~UINT32_C(7);
-}
-
 uint32
 sift_kll_wire_size(const SiftKll *s)
 {
-	return SIFT_KLL_WIRE_HDR + pad8(2 * s->nlevels) + 8 * sift_kll_size(s);
+	return SIFT_KLL_WIRE_HDR + sift_align8(2 * s->nlevels) + 8 * sift_kll_size(s);
 }
 
 uint32
@@ -563,7 +558,7 @@ sift_kll_encode(const SiftKll *s, uint8 *out, uint32 cap)
 	uint32		len = sift_kll_wire_size(s),
 				nitems = sift_kll_size(s);
 	uint8	   *cnt = out + SIFT_KLL_WIRE_HDR,
-			   *items = cnt + pad8(2 * s->nlevels);
+			   *items = cnt + sift_align8(2 * s->nlevels);
 
 	if (cap < len)
 		return 0;
@@ -636,7 +631,7 @@ wire_parse(const uint8 *p, uint32 len, WireHdr *h)
 	h->nitems = (uint32) get_le(p + 48, 4);
 	if (h->k < SIFT_KLL_K_MIN || h->k > SIFT_KLL_K_MAX || h->nlevels < 1 || h->nlevels > SIFT_KLL_MAX_LEVELS)
 		return false;
-	pre = SIFT_KLL_WIRE_HDR + pad8(2 * h->nlevels);
+	pre = SIFT_KLL_WIRE_HDR + sift_align8(2 * h->nlevels);
 	if (h->nitems >= total_cap(h->k, h->nlevels) || len != pre + 8 * h->nitems)
 		return false;
 	if (get_le(p + 52, 4) != crc_with_hole(p, len, SIFT_KLL_WIRE_HDR, 52))
@@ -648,7 +643,7 @@ wire_parse(const uint8 *p, uint32 len, WireHdr *h)
 		sum += (uint32) get_le(h->cnt + 2 * l, 2);
 		weight += get_le(h->cnt + 2 * l, 2) << l;
 	}
-	for (uint32 i = 2 * h->nlevels; i < pad8(2 * h->nlevels); i++)
+	for (uint32 i = 2 * h->nlevels; i < sift_align8(2 * h->nlevels); i++)
 		if (h->cnt[i] != 0)
 			return false;
 	if (sum != h->nitems || weight != h->n || (h->n == 0) != (h->nitems == 0) || (h->n == 0 && h->nlevels != 1))
@@ -738,7 +733,7 @@ sift_kll_sec_build(const SiftKllSecIn *in, uint32 n, MemoryContext cxt, uint32 *
 	if (n == 0 || n > SIFT_KLL_SEC_MAX_ENTRIES)
 		return NULL;
 	for (uint32 i = 0; i < n; i++)
-		total += pad8(sift_kll_wire_size(in[i].sketch));
+		total += sift_align8(sift_kll_wire_size(in[i].sketch));
 	sec = MemoryContextAlloc(cxt, total);
 	memset(sec, 0, total);
 	put_le(sec, SIFT_KLL_SEC_MAGIC, 4);
@@ -755,7 +750,7 @@ sift_kll_sec_build(const SiftKllSecIn *in, uint32 n, MemoryContext cxt, uint32 *
 		put_le(ent + 8, pos, 4);
 		put_le(ent + 12, bl, 4);
 		put_le(ent + 16, in[i].sketch->n, 8);
-		pos += pad8(bl);
+		pos += sift_align8(bl);
 	}
 	put_le(sec + 12, crc_with_hole(sec, SIFT_KLL_SEC_HDR + n * SIFT_KLL_SEC_ENTRY, SIFT_KLL_SEC_HDR, 12), 4);
 	*len = total;
@@ -789,10 +784,10 @@ sift_kll_sec_check(const uint8 *sec, uint32 len)
 		if ((prev != NULL && (get_le(prev, 2) << 32 | get_le(prev + 4, 4)) >= key) || get_le(e + 2, 2) != 0 || off != expect || off > len || bl > len - off ||
 			!sift_kll_check(sec + off, bl) || get_le(sec + off + 8, 8) != get_le(e + 16, 8))
 			return false;
-		for (uint32 j = off + bl; j < off + pad8(bl) && j < len; j++)
+		for (uint32 j = off + bl; j < off + sift_align8(bl) && j < len; j++)
 			if (sec[j] != 0)
 				return false;
-		expect = off + pad8(bl);
+		expect = off + sift_align8(bl);
 	}
 	return expect == len;
 }

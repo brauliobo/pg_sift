@@ -195,7 +195,7 @@ sift_cgord_pos_chunk(StringInfo body, SiftCGOrdDir *d, const int64 *pv, uint32 m
 
 	seek_keys(body, pv, m);
 	d->klen = body->len - start;
-	sift_cgord_pad8(body);
+	sift_sb_pad8(body);
 	appendBinaryStringInfo(body, (const char *) first, sizeof(first));
 	d->alen = sizeof(first);
 	d->pad = SIFT_CGORD_POS | 1u << 8;
@@ -212,12 +212,12 @@ sift_cgord_seek_chunk(StringInfo body, SiftCGOrdDir *d, const int64 *kv, const i
 
 	seek_keys(body, kv, m);
 	d->klen = body->len - start;
-	sift_cgord_pad8(body);
+	sift_sb_pad8(body);
 	start = body->len;
 	ok = seek_addrs(body, kv, dv, m);
 	d->alen = body->len - start;
 	d->pad = SIFT_CGORD_SEEK | ob << 8;
-	sift_cgord_pad8(body);
+	sift_sb_pad8(body);
 	pfree(dv);
 	return ok;
 }

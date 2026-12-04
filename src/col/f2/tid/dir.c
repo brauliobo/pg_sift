@@ -43,17 +43,20 @@ dir_build(Relation rel, SiftF2PartPin *pin)
 {
 	const uint32 ng = pin->part->hdr.ngranules;
 	const uint64 rows = part_rows(pin);
-	MemoryContext scratch;
+	MemoryContext scratch,
+				dcx;
 	SiftTidDir *d;
 	uint64	   *tids;
 
 	if (ng > GRANULE_MASK + 1 || pin->uncached || !sift_cache_room(rows * sizeof(uint64)))
 		return NULL;
-	d = MemoryContextAlloc(pin->cx, sizeof(SiftTidDir));
+	/* the statement's until the directory is whole: a granule that fails to read leaves nothing in the pin */
+	dcx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 tid directory");
+	d = MemoryContextAlloc(dcx, sizeof(SiftTidDir));
 	/* check-memory: allow the bytes admitted by sift_cache_room above */
-	d->entry = MemoryContextAllocHuge(pin->cx, Max(rows, 1) * sizeof(uint64));
+	d->entry = MemoryContextAllocHuge(dcx, Max(rows, 1) * sizeof(uint64));
 	d->n = 0;
-	scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 tid directory");
+	scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 tid directory scratch");
 	tids = palloc(SIFT_GRANULE_ROWS * sizeof(uint64));
 	for (uint32 g = 0; g < ng; g++)
 	{
@@ -68,6 +71,7 @@ dir_build(Relation rel, SiftF2PartPin *pin)
 	MemoryContextDelete(scratch);
 	pfree(tids);
 	sort_entries(d->entry, d->n);
+	MemoryContextSetParent(dcx, pin->cx);
 	sift_cache_commit();
 	return d;
 }

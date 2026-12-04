@@ -40,7 +40,7 @@ sift_dictshm_pinned(int64 *records, int64 *pins)
 	{
 		LWLockAcquire(&dshm_buckets(s)[b].lock.lock, LW_SHARED);
 		for (int i = b * DSHM_WAYS; i < (b + 1) * DSHM_WAYS; i++)
-			if (s->dir[i].state != E_FREE && pg_atomic_read_u32(&s->dir[i].pins) > 0)
+			if (ent_state(&s->dir[i]) != E_FREE && pg_atomic_read_u32(&s->dir[i].pins) > 0)
 			{
 				(*records)++;
 				*pins += pg_atomic_read_u32(&s->dir[i].pins);
@@ -80,9 +80,9 @@ ring_problem(Dshm *s)
 	}
 	for (int i = 0; i < dshm_entries(s); i++)
 	{
-		if (s->dir[i].state != E_FREE && !held[i])
+		if (ent_state(&s->dir[i]) != E_FREE && !held[i])
 			return "an entry that holds a place is not in the index of places";
-		live += s->dir[i].state == E_LIVE ? s->dir[i].len : 0;
+		live += ent_state(&s->dir[i]) == E_LIVE ? s->dir[i].len : 0;
 	}
 	return live > s->size ? "the live records are more than the ring" : NULL;
 }
@@ -145,7 +145,7 @@ sift_test_col_dict_shared_stale(PG_FUNCTION_ARGS)
 		;
 	LWLockAcquire(&s->ring_lock.lock, LW_EXCLUSIVE);
 	for (int i = 0; i < dshm_entries(s); i++)
-		s->dir[i].state = E_FREE;
+		ent_mark(&s->dir[i], E_FREE);
 	s->head = TYPEALIGN(DSHM_ALIGN, len * 3);
 	LWLockRelease(&s->ring_lock.lock);
 	wrote = sift_dictshm_write(&kb, dc) == SIFT_DICTSHM_KEPT;
@@ -155,7 +155,7 @@ sift_test_col_dict_shared_stale(PG_FUNCTION_ARGS)
 	s->size = len * 5 / 2;
 	s->head = 0;
 	for (int i = 0; i < dshm_entries(s); i++)
-		s->dir[i].state = E_FREE;
+		ent_mark(&s->dir[i], E_FREE);
 	ring_take(s, len, &off[0], &flight[0], &evicted);
 	ring_take(s, len, &off[1], &flight[1], &evicted);
 	third = ring_take(s, len, &off[2], &flight[2], &evicted);
@@ -168,7 +168,7 @@ sift_test_col_dict_shared_stale(PG_FUNCTION_ARGS)
 	SIFT_INVARIANT(wrote, "the record of the test was not written");
 	LWLockAcquire(&s->ring_lock.lock, LW_EXCLUSIVE);
 	for (int i = 0; i < dshm_entries(s); i++)
-		if (s->dir[i].state == E_LIVE)
+		if (ent_state(&s->dir[i]) == E_LIVE)
 		{
 			DshmEnt    *b = bucket(s, &ka);
 			Size		forged_off = s->dir[i].off,
@@ -193,7 +193,7 @@ sift_test_col_dict_shared_stale(PG_FUNCTION_ARGS)
 	s->size = size;
 	s->head = 0;
 	for (int i = 0; i < dshm_entries(s); i++)
-		s->dir[i].state = E_FREE;
+		ent_mark(&s->dir[i], E_FREE);
 	problem = ring_problem(s);
 	LWLockRelease(&s->ring_lock.lock);
 	SIFT_INVARIANT(problem == NULL, "the test left the ring of the shared dictionaries wrong: %s", problem);

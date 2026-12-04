@@ -87,29 +87,31 @@ static bool
 append_entry(Relation rel, const PartSkip *ps, const SiftSkipColDesc *d, SiftPartBuf *data, uint64 *total, uint32 *ends, uint8 *flags, uint64 limit)
 {
 	uint32		ng = ps->part->hdr.ngranules;
-	const uint32 *goff = NULL;
-	const uint8 *gflags = NULL;
+	const uint8 *goff = NULL,
+			   *gflags = NULL;
 
 	if (d != NULL)
 	{
-		if ((uint64) d->meta_off + MAXALIGN((uint64) (ng + 1) * 4 + ng) > ps->len || d->data_off > ps->len)
+		if ((uint64) d->meta_off + MAXALIGN(((uint64) ng + 1) * 4 + ng) > ps->len || d->data_off > ps->len)
 			SIFT_SEG_CORRUPT(rel, ps->part->hdr.part_gen, "An entry of the skipping indexes lies outside its section.");
-		goff = (const uint32 *) (ps->sec + d->meta_off);
-		gflags = (const uint8 *) (goff + ng + 1);
+		goff = (const uint8 *) ps->sec + d->meta_off;
+		gflags = goff + ((uint64) ng + 1) * 4;
 	}
 	for (uint32 g = 0; g < ng; g++)
 	{
 		flags[g] = d != NULL ? gflags[g] : SIFT_SKIP_GRAN_NONE;
 		if (flags[g] == SIFT_SKIP_GRAN_PRESENT)
 		{
-			uint32		glen;
+			uint32		at[2],
+						glen;
 
-			if (goff[g + 1] < goff[g] || (uint64) d->data_off + goff[g + 1] > ps->len)
+			memcpy(at, goff + (uint64) g * 4, sizeof(at));
+			if (at[1] < at[0] || (uint64) d->data_off + at[1] > ps->len)
 				SIFT_SEG_CORRUPT(rel, ps->part->hdr.part_gen, "A payload of the skipping indexes lies outside its section.");
-			glen = goff[g + 1] - goff[g];
+			glen = at[1] - at[0];
 			if (*total + glen > limit)
 				return false;
-			sift_part_buf_append(data, ps->sec + d->data_off + goff[g], glen);
+			sift_part_buf_append(data, ps->sec + d->data_off + at[0], glen);
 			*total += glen;
 		}
 		ends[g] = (uint32) *total;

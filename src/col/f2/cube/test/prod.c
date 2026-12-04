@@ -9,6 +9,7 @@
 #ifdef SIFT_TESTING
 
 #include "core/cmp.h"
+#include "core/span.h"
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/test/world.h"
 
@@ -466,12 +467,6 @@ synth_make(TCheck *t, Synth *s, uint32 nent, uint32 nkeys)
 	}
 }
 
-static uint64
-pad8(uint64 n)
-{
-	return (n + 7) & ~UINT64CONST(7);
-}
-
 static void
 synth_check(TCheck *t, const Synth *s, const SiftScopeSection *sec, const char *label, int64 *spill_entities)
 {
@@ -521,7 +516,7 @@ route_roundtrip(TCheck *t, int64 *spill_entities, int64 *bytes_per_entity_x10)
 	memcpy(&hd, a.data, sizeof(hd));
 	TCHK(t, hd.magic == SIFT_ENT_ROUTE_MAGIC && hd.version == SIFT_ENT_ROUTE_VER && hd.nentities == s.nent && hd.nfences == (s.nent + 255) / 256 && hd.max_part_gen == 77,
 		 "the header: %u entities, %u fences, part %llu", hd.nentities, hd.nfences, (unsigned long long) hd.max_part_gen);
-	want = sizeof(hd) + 8 * ((uint64) hd.nhome_keys + hd.nfences + hd.nentities) + pad8(4 * (uint64) hd.nentities) + pad8(4 * (uint64) hd.noverflow);
+	want = sizeof(hd) + 8 * ((uint64) hd.nhome_keys + hd.nfences + hd.nentities) + sift_align8(4 * (uint64) hd.nentities) + sift_align8(4 * (uint64) hd.noverflow);
 	TCHK(t, (uint64) a.len == want && a.len % 8 == 0, "the section is %u bytes, its header says %llu", a.len, (unsigned long long) want);
 	synth_check(t, &s, &(SiftScopeSection) {a.data, a.len}, "route-synth", spill_entities);
 	*bytes_per_entity_x10 = (int64) a.len * 10 / s.nent;

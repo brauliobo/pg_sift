@@ -173,7 +173,6 @@ unwrap(const CcNode *nd)
 
 /* The writer (codec_write.c) the blobs use */
 extern void put32(StringInfo s, uint32 x);
-extern void pad8(StringInfo s);
 extern void check_policy(const SiftCcPolicy *pol);
 extern bool wrap_choose(const CcW *w, const uint8 *raw, uint32 rawlen, CcRole role, CcZTry *best);
 extern bool wrap_choose_scan(const CcW *w, const uint8 *raw, uint32 rawlen, CcZTry *z, SiftCcScan *scan);

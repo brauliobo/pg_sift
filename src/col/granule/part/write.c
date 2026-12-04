@@ -612,23 +612,23 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 		{
 			uint16		cnt = npromo;
 
-			pad8(&schema);
+			sift_sb_pad8(&schema);
 			appendBinaryStringInfo(&schema, (char *) &cnt, 2);
-			pad8(&schema);
+			sift_sb_pad8(&schema);
 			for (int c = 0; c < nc; c++)
 				if (promos[c].kind != SIFT_PROMO_NONE)
 					appendBinaryStringInfo(&schema, (char *) &promos[c], sizeof(SiftColPromo));
 		}
 		if (rows->ncol_ids > 0)
 		{
-			pad8(&schema);
+			sift_sb_pad8(&schema);
 			appendBinaryStringInfo(&schema, (const char *) rows->col_ids, rows->ncol_ids * sizeof(SiftPartColIdentity));
 		}
 		if (has_defaults)
 		{
 			uint64		stamp = rows->defaults_stamp;
 
-			pad8(&schema);
+			sift_sb_pad8(&schema);
 			appendBinaryStringInfo(&schema, (const char *) &stamp, sizeof(stamp));
 		}
 	}

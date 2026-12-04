@@ -256,9 +256,9 @@ sift_prefix_put_head(StringInfo s, const SiftPromoPrefix *cx)
 {
 	char		h[8] = {(char) cx->plen, (char) cx->min_digits};
 
-	appendBinaryStringInfo(s, h, 8);
-	appendBinaryStringInfo(s, cx->prefix, cx->plen);
-	pad8(s);
+	sift_sb_append(s, h, 8);
+	sift_sb_append(s, cx->prefix, cx->plen);
+	sift_sb_pad8(s);
 }
 
 /* Reads the head at b; returns the bytes it takes */

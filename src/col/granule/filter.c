@@ -415,10 +415,14 @@ numeric_dense(const SiftCfiltPred *cp, const SiftChunk *c, uint64 *dense)
 			{
 				int64		key;
 
+				if (c->body_len < 8)
+					SIFT_FAIL_CORRUPT("sift: a constant chunk is shorter than its value");
 				memcpy(&key, c->body, 8);
 				return sift_ctest_key(&cp->ct, key) ? SIFT_CFILT_ALL_TRUE : SIFT_CFILT_ALL_FALSE;
 			}
 		case SIFT_CENC_BOOL_BITS:
+			if (c->body_len < ((uint64) nn + 7) / 8)
+				SIFT_FAIL_CORRUPT("sift: a boolean chunk is shorter than its %u values", nn);
 			switch (sift_cf_bool((const uint8 *) c->body, nn, sift_ctest_key(&cp->ct, 0), sift_ctest_key(&cp->ct, 1), dense))
 			{
 				case SIFT_CF_FALSE:
@@ -618,9 +622,9 @@ dense_and(uint64 *probe, const uint64 *live, uint32 nn)
 			probe[w] &= live[w];
 }
 
-/* The strings among those of probe whose coded bytes begin with enc (elen of them) and, for a prefix, whose rest begins with the tail: the length filter that made probe is exact */
+/* The strings among those of probe of coded length [elen, hi] whose coded bytes begin with enc and, for a prefix, whose rest begins with the tail */
 static bool
-fsst_rows(const SiftFsstChunk *f, const uint8 *enc, uint32 elen, uint32 nn, const uint64 *probe, uint64 *dense, const uint8 *tail, uint32 tail_len)
+fsst_rows(const SiftFsstChunk *f, const uint8 *enc, uint32 elen, int64 hi, uint32 nn, const uint64 *probe, uint64 *dense, const uint8 *tail, uint32 tail_len)
 {
 	bool		any = false;
 
@@ -630,7 +634,7 @@ fsst_rows(const SiftFsstChunk *f, const uint8 *enc, uint32 elen, uint32 nn, cons
 			uint32		k = (w << 6) + (uint32) __builtin_ctzll(bits);
 			const uint8 *s = f->coded + f->off[k];
 
-			if (memcmp(s, enc, elen) != 0)
+			if (f->clen[k] < elen || f->clen[k] > hi || memcmp(s, enc, elen) != 0)
 				continue;
 			if (tail_len > 0)
 			{
@@ -668,12 +672,14 @@ fsst_each_dense(const SiftCfiltPred *cp, SiftFsstChunk *f, uint32 nn, const uint
 			nd = &fc->needles[j];
 		else
 			fsst_needle(f->t, p, j, &own);
-		sift_cc_filter(f->lens, nd->elen, p->op == SIFT_COLOP_PREFIX ? PG_INT64_MAX : nd->elen, probe);
+		int64		hi = p->op == SIFT_COLOP_PREFIX ? PG_INT64_MAX : nd->elen;
+
+		sift_cc_filter(f->lens, nd->elen, hi, probe);
 		dense_and(probe, dense_live, nn);
 		if (dense_result(probe, nn) != SIFT_CFILT_ALL_FALSE)
 		{
 			sift_fsst_chunk_offsets(f, nn);
-			any |= fsst_rows(f, nd->enc, nd->elen, nn, probe, dense, (const uint8 *) p->vals[j].v.s + nd->raw, p->vals[j].len - nd->raw);
+			any |= fsst_rows(f, nd->enc, nd->elen, hi, nn, probe, dense, (const uint8 *) p->vals[j].v.s + nd->raw, p->vals[j].len - nd->raw);
 		}
 		if (fc == NULL)
 			sift_free(own.enc);

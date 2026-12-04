@@ -3,9 +3,10 @@
 #include "col/fsst.h"
 #include "col/granule/filter.h"
 #include "col/granule/int.h"
+#include "core/span.h"
 
-bool
-sift_fsst_chunk_open(const SiftChunk *c, SiftFsstChunk *f)
+static bool
+chunk_open(const SiftChunk *c, SiftFsstChunk *f)
 {
 	const uint8 *body = (const uint8 *) c->body;
 	uint32		avail = c->body_len,
@@ -48,9 +49,10 @@ sift_fsst_chunk_open(const SiftChunk *c, SiftFsstChunk *f)
 
 		if (count > 1 && cat + MAXALIGN((uint64) count * 4) == avail)
 		{
-			const uint32 *index = (const uint32 *) (body + cat);
+			const uint32 *index = NULL;
 
-			if (index[0] != SIFT_FSST_CHECKPOINT_MAGIC)
+			if (!sift_span_try_aligned_array(sift_span_make(body, avail), cat, count, sizeof(uint32), sizeof(uint32), (const void **) &index) ||
+				index[0] != SIFT_FSST_CHECKPOINT_MAGIC)
 				SIFT_FAIL_CORRUPT("sift: the string checkpoints of a chunk are damaged");
 			for (uint32 k = 1, prev = 0; k < count; k++)
 			{
@@ -62,6 +64,17 @@ sift_fsst_chunk_open(const SiftChunk *c, SiftFsstChunk *f)
 		}
 	}
 	return true;
+}
+
+bool
+sift_fsst_chunk_open(const SiftChunk *c, SiftFsstChunk *f)
+{
+	if (chunk_open(c, f))
+		return true;
+	if (f->own != NULL)
+		sift_free(f->own);
+	f->own = NULL;
+	return false;
 }
 
 /* The coded length of each string and where it starts: decoded once for the chunk */
@@ -115,6 +128,9 @@ checkpoint_offsets(const SiftFsstChunk *f, uint32 base, uint32 n, uint32 *off)
 static void
 selected_offsets(SiftFsstChunk *f, uint32 nn, const uint32 *idx, int n, uint32 *start, uint32 *len)
 {
+	for (int i = 0; i < n; i++)
+		if (idx[i] >= nn)
+			SIFT_FAIL_CORRUPT("sift: string %u is read of a chunk that holds %u", idx[i], nn);
 	if (f->checkpoint == NULL)
 	{
 		sift_fsst_chunk_offsets(f, nn);
@@ -127,13 +143,14 @@ selected_offsets(SiftFsstChunk *f, uint32 nn, const uint32 *idx, int n, uint32 *
 	}
 	for (int i = 0; i < n;)
 	{
-		uint32		base = idx[i] / SIFT_FSST_CHECKPOINT_ROWS * SIFT_FSST_CHECKPOINT_ROWS;
+		uint32		base = idx[i] / SIFT_FSST_CHECKPOINT_ROWS * SIFT_FSST_CHECKPOINT_ROWS,
+					top = idx[i];
 		uint32		off[SIFT_FSST_CHECKPOINT_ROWS + 1];
 		int			end = i + 1;
 
-		while (end < n && idx[end] < base + SIFT_FSST_CHECKPOINT_ROWS)
-			end++;
-		checkpoint_offsets(f, base, idx[end - 1] - base + 1, off);
+		for (; end < n && idx[end] >= base && idx[end] < base + SIFT_FSST_CHECKPOINT_ROWS; end++)
+			top = Max(top, idx[end]);
+		checkpoint_offsets(f, base, top - base + 1, off);
 		for (; i < end; i++)
 		{
 			start[i] = off[idx[i] - base];

@@ -17,13 +17,6 @@ bits_for(uint64 v)
 	return v == 0 ? 0 : 64 - __builtin_clzll(v);
 }
 
-static inline void
-pad8(StringInfo s)
-{
-	while (s->len % 8 != 0)
-		sift_sb_char(s, '\0');
-}
-
 /* The most bytes a chunk has raw when it is wrapped: what one palloc holds with the 8 bytes its reader adds, the most a writer can make one of in a StringInfo */
 #define SIFT_CHUNK_RAW_MAX	((uint64) MaxAllocSize - 8)
 #define SIFT_DICT_GRANULE_MAX	65536

@@ -11,16 +11,11 @@
 #include "core/host.h"
 
 #include "core/cmp.h"
+#include "core/span.h"
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/wire.h"
 
 typedef SiftRouteView RouteView;
-
-static inline uint64
-pad8(uint64 n)
-{
-	return (n + 7) & ~UINT64CONST(7);
-}
 
 static int
 home_cmp(const void *a, const void *b)
@@ -293,8 +288,8 @@ sift_ent_route_write(StringInfo out, SiftEntHome *h, uint64 n, uint64 max_part_g
 uint64
 sift_ent_route_base_len(const SiftEntRouteHeader *h)
 {
-	return sizeof(*h) + 8 * ((uint64) h->nhome_keys + h->nfences + h->nentities) + pad8((uint64) 4 * h->nentities) +
-		pad8((uint64) 4 * h->noverflow);
+	return sizeof(*h) + 8 * ((uint64) h->nhome_keys + h->nfences + h->nentities) + sift_align8((uint64) 4 * h->nentities) +
+		sift_align8((uint64) 4 * h->noverflow);
 }
 
 bool
@@ -319,7 +314,7 @@ sift_ent_route_view_open(const SiftScopeSection *s, SiftRouteView *v)
 			return false;
 		sift_scope_bytes_read(s, len, sizeof(ph), &ph);
 		tail = sizeof(ph) + (uint64) ph.nparts * sizeof(uint64) + (uint64) ph.nentries * sizeof(SiftEntRoutePartTriple);
-		if (ph.magic != SIFT_ENT_ROUTE_PARTS_MAGIC || len + pad8(tail) != s->len)
+		if (ph.magic != SIFT_ENT_ROUTE_PARTS_MAGIC || len + sift_align8(tail) != s->len)
 			return false;
 	}
 	else if (len != s->len)
@@ -329,7 +324,7 @@ sift_ent_route_view_open(const SiftScopeSection *s, SiftRouteView *v)
 	v->fences = v->keys + (uint64) 8 * v->h.nhome_keys;
 	v->ids = v->fences + (uint64) 8 * v->h.nfences;
 	v->refs = v->ids + (uint64) 8 * v->h.nentities;
-	v->over = v->refs + pad8((uint64) 4 * v->h.nentities);
+	v->over = v->refs + sift_align8((uint64) 4 * v->h.nentities);
 	return true;
 }
 

@@ -29,15 +29,16 @@ read_str_dict(Relation rel, const SiftPart *part, MemoryContext cx, const char *
 	SiftSpan	rest = sift_span_make(sec, e->len);
 	uint32		total = 0;
 	uint64		cap = e->len > MaxAllocSize / 4 ? MaxAllocSize : Max(e->len, 1) * 4,
-				used = 0;
+				used = 0,
+				offcap = Min(e->n, SIFT_DICTS_CHUNK) + 1;
 	/* check-memory: allow one part dictionary, bounded by SEC_DICTS */
 	char	   *bytes = MemoryContextAllocHuge(CurrentMemoryContext, (Size) cap);
 
 	if (e->n == 0)
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "A dictionary of the part lies outside its section.");
 	d->n = e->n;
-	/* check-memory: allow one entry per string in the part dictionary */
-	d->off = MemoryContextAllocHuge(CurrentMemoryContext, ((Size) e->n + 1) * sizeof(uint32));
+	/* check-memory: allow one entry per string decoded of the part dictionary, grown as its chunks decode */
+	d->off = MemoryContextAllocHuge(CurrentMemoryContext, (Size) offcap * sizeof(uint32));
 	d->off[0] = 0;
 	for (uint32 ch = 0; ch < SIFT_DICT_ENTRY_NCHUNKS(e->nchunks); ch++)
 	{
@@ -52,6 +53,12 @@ read_str_dict(Relation rel, const SiftPart *part, MemoryContext cx, const char *
 		if (!sift_span_try_take(&rest, MAXALIGN((uint64) blen), &blob) || nstr > e->n - total)
 			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "A chunk of a dictionary of the part does not fit it.");
 		sift_cc_decode_strs(cx, sift_span_ptr(blob), blen, nstr, nstr, 0, &coff, &cbytes);
+		if ((uint64) total + nstr + 1 > offcap)
+		{
+			offcap = Min((uint64) e->n + 1, Max(offcap * 2, (uint64) total + nstr + 1));
+			/* check-memory: allow one entry per string decoded of the part dictionary */
+			d->off = repalloc_huge(d->off, (Size) offcap * sizeof(uint32));
+		}
 		if (used + coff[nstr] > cap)
 		{
 			uint64 need = used + coff[nstr];

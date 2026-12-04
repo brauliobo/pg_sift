@@ -6,6 +6,8 @@
 
 #include "core/host.h"
 
+#include "core/par/sbuf.h"
+
 typedef unsigned __int128 SiftU128;
 
 /* A reader over a byte range; a read past the end sets bad and returns zeros, the caller checks bad once */
@@ -138,13 +140,6 @@ wire_get_bytes(WireCur *c, void *dst, Size n)
 	}
 	memcpy(dst, c->p, n);
 	c->p += n;
-}
-
-static inline void
-wire_pad8(StringInfo out)
-{
-	while (out->len % 8 != 0)
-		appendStringInfoChar(out, '\0');
 }
 
 #endif							/* SIFT_COL_SCOPE_WIRE_H */
