@@ -263,19 +263,24 @@ to_fact_key(Node *node, const SipJoin *j)
 }
 
 /* the share of the rows of the fact table the keys of the dimension keep: a condition of the dimension on its key alone is one on the key of the fact table, which the statistics of that column
- * price as they are spread (a few keys may hold most rows); the others keep a key unless they drop each of its rows */
+ * price as they are spread (a few keys may hold most rows); the others keep a key unless they drop each of its rows, and nothing tells which keys: they may keep the ones most rows of the
+ * fact table name, so they keep as well what the most common keys of the fact table hold, as many as they keep, above the mean share of as many keys */
 static double
 kept_share(PlannerInfo *root, RelOptInfo *rel, const SipJoin *j)
 {
 	const bool	same_type = j->fact_key->vartype == j->dim_key->vartype && j->fact_key->varcollid == j->dim_key->varcollid;
 	VariableStatData vd;
 	bool		isdefault;
-	List	   *others = NIL;
-	double		per_key,
-				kept = 1.0;
+	List	   *on_key = NIL,
+			   *others = NIL;
+	double		keys,
+				per_key,
+				kept,
+				share;
 
 	examine_variable(root, (Node *) j->dim_key, 0, &vd);
-	per_key = Max(j->dim->tuples / Max(get_variable_numdistinct(&vd, &isdefault), 1.0), 1.0);
+	keys = Max(get_variable_numdistinct(&vd, &isdefault), 1.0);
+	per_key = Max(j->dim->tuples / keys, 1.0);
 	ReleaseVariableStats(vd);
 	foreach_node(RestrictInfo, ri, j->dim->baserestrictinfo)
 	{
@@ -283,11 +288,13 @@ kept_share(PlannerInfo *root, RelOptInfo *rel, const SipJoin *j)
 
 		pull_varattnos((Node *) ri->clause, j->dim->relid, &attrs);
 		if (bms_membership(attrs) == BMS_SINGLETON && bms_is_member(j->dim_key->varattno - FirstLowInvalidHeapAttributeNumber, attrs))
-			kept *= same_type ? clause_selectivity(root, to_fact_key((Node *) ri->clause, j), rel->relid, JOIN_INNER, NULL) : clause_selectivity(root, (Node *) ri, 0, JOIN_INNER, NULL);
+			on_key = lappend(on_key, same_type ? to_fact_key((Node *) ri->clause, j) : (Node *) ri);
 		else
 			others = lappend(others, ri);
 	}
-	return kept * -expm1(per_key * log1p(-clauselist_selectivity(root, others, j->dim->relid, JOIN_INNER, NULL)));
+	kept = clauselist_selectivity(root, on_key, same_type ? rel->relid : 0, JOIN_INNER, NULL);
+	share = -expm1(per_key * log1p(-clauselist_selectivity(root, others, j->dim->relid, JOIN_INNER, NULL)));
+	return kept * Min(share + sift_agg_key_top_excess(root, rel, j->fact_key->varattno, keys * share), 1.0);
 }
 
 static bool
