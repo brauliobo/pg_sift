@@ -137,6 +137,7 @@ extern void MemoryContextRegisterResetCallback(MemoryContext cx, MemoryContextCa
 
 extern MemoryContext AllocSetContextCreate(MemoryContext parent, const char *name, size_t min, size_t init, size_t max);
 extern void MemoryContextDelete(MemoryContext cx);
+extern void MemoryContextSetParent(MemoryContext cx, MemoryContext new_parent);
 extern void MemoryContextReset(MemoryContext cx);
 extern void MemoryContextResetChildren(MemoryContext cx);
 extern size_t MemoryContextMemAllocated(MemoryContext cx, bool recurse);

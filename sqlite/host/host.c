@@ -107,6 +107,50 @@ sq_strlcpy(char *dst, const char *src, size_t size)
 	return n;
 }
 
+/* cx joins the children of parent (none: a root); the children of the top context are shared by every thread */
+static void
+cx_link(MemoryContext cx, MemoryContext parent)
+{
+	cx->parent = parent;
+	cx->prevsib = NULL;
+	if (parent == NULL)
+		return;
+	if (parent == TopMemoryContext)
+		pthread_mutex_lock(&top_lock);
+	cx->nextsib = parent->child;
+	if (parent->child)
+		parent->child->prevsib = cx;
+	parent->child = cx;
+	if (parent == TopMemoryContext)
+		pthread_mutex_unlock(&top_lock);
+}
+
+static void
+cx_unlink(MemoryContext cx)
+{
+	if (cx->parent == NULL)
+		return;
+	if (cx->parent == TopMemoryContext)
+		pthread_mutex_lock(&top_lock);
+	if (cx->prevsib)
+		cx->prevsib->nextsib = cx->nextsib;
+	else
+		cx->parent->child = cx->nextsib;
+	if (cx->nextsib)
+		cx->nextsib->prevsib = cx->prevsib;
+	if (cx->parent == TopMemoryContext)
+		pthread_mutex_unlock(&top_lock);
+	cx->nextsib = NULL;
+}
+
+/* the tree of cx counted (delta > 0) or no longer counted in every context above it */
+static void
+cx_account_above(MemoryContext cx, ssize_t delta)
+{
+	for (MemoryContext p = cx->parent; p != NULL; p = p->parent)
+		__atomic_fetch_add(&p->tree_allocated, (size_t) delta, __ATOMIC_RELAXED);
+}
+
 MemoryContext
 AllocSetContextCreate(MemoryContext parent, const char *name, size_t min, size_t init, size_t max)
 {
@@ -114,18 +158,7 @@ AllocSetContextCreate(MemoryContext parent, const char *name, size_t min, size_t
 
 	cx->large.next = cx->large.prev = &cx->large;
 	cx->block = SQ_BLOCK_MIN;
-	cx->parent = parent;
-	if (parent)
-	{
-		if (parent == TopMemoryContext)
-			pthread_mutex_lock(&top_lock);
-		cx->nextsib = parent->child;
-		if (parent->child)
-			parent->child->prevsib = cx;
-		parent->child = cx;
-		if (parent == TopMemoryContext)
-			pthread_mutex_unlock(&top_lock);
-	}
+	cx_link(cx, parent);
 	return cx;
 }
 
@@ -134,8 +167,8 @@ static inline void
 cx_account(MemoryContext cx, ssize_t delta)
 {
 	__atomic_fetch_add(&cx->self_allocated, (size_t) delta, __ATOMIC_RELAXED);
-	for (MemoryContext p = cx; p != NULL; p = p->parent)
-		__atomic_fetch_add(&p->tree_allocated, (size_t) delta, __ATOMIC_RELAXED);
+	__atomic_fetch_add(&cx->tree_allocated, (size_t) delta, __ATOMIC_RELAXED);
+	cx_account_above(cx, delta);
 }
 
 static void
@@ -202,22 +235,24 @@ MemoryContextDelete(MemoryContext cx)
 	MemoryContextResetChildren(cx);
 	cx_run_callbacks(cx);
 	cx_free_chunks(cx);
-	if (cx->parent)
-	{
-		if (cx->parent == TopMemoryContext)
-			pthread_mutex_lock(&top_lock);
-		if (cx->prevsib)
-			cx->prevsib->nextsib = cx->nextsib;
-		else
-			cx->parent->child = cx->nextsib;
-		if (cx->nextsib)
-			cx->nextsib->prevsib = cx->prevsib;
-		if (cx->parent == TopMemoryContext)
-			pthread_mutex_unlock(&top_lock);
-	}
+	cx_unlink(cx);
 	if (CurrentMemoryContext == cx)
 		CurrentMemoryContext = cx->parent;
 	free(cx);
+}
+
+/* cx and its tree move under new_parent, their memory counted there and no longer above the old parent */
+void
+MemoryContextSetParent(MemoryContext cx, MemoryContext new_parent)
+{
+	ssize_t		tree = (ssize_t) __atomic_load_n(&cx->tree_allocated, __ATOMIC_RELAXED);
+
+	if (cx->parent == new_parent)
+		return;
+	cx_account_above(cx, -tree);
+	cx_unlink(cx);
+	cx_link(cx, new_parent);
+	cx_account_above(cx, tree);
 }
 
 size_t
@@ -631,6 +666,12 @@ sift_cache_create_context(const char *name)
 {
 	pthread_once(&cache_once, cache_root_create);
 	return AllocSetContextCreate(cache_root, name, ALLOCSET_DEFAULT_SIZES);
+}
+
+MemoryContext
+sift_cache_create_context_in(MemoryContext parent, const char *name)
+{
+	return AllocSetContextCreate(parent, name, ALLOCSET_DEFAULT_SIZES);
 }
 
 uint64

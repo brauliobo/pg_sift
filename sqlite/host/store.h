@@ -27,14 +27,16 @@ typedef struct RelationData
 typedef RelationData *Relation;
 #define RelationGetRelationName(r)	((r)->relname)
 
+typedef uint16 LocationIndex;
+
 typedef struct PageHeaderData
 {
 	uint64		pd_lsn;
 	uint16		pd_checksum;
 	uint16		pd_flags;
-	uint16		pd_lower;
-	uint16		pd_upper;
-	uint16		pd_special;
+	LocationIndex pd_lower;
+	LocationIndex pd_upper;
+	LocationIndex pd_special;
 	uint16		pd_pagesize_version;
 	uint32		pd_prune_xid;
 } PageHeaderData;
