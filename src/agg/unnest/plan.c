@@ -184,34 +184,22 @@ is_untyped(const AggPlan *p, const SiftAggCol *col)
 	return is_type_tag(p, &c) || (c.attno >= SIFT_AGG_JLEAF_VATT && c.jleaf == 0) || cls == SAGG_C_DATUM || cls == SAGG_C_NONE;
 }
 
-/* a numeric of the table the scan reads as datums: the batches of an unnest hold a numeric as its scaled integer (sift_agg_unnest_class) */
+/*
+ * a column of the table no vector of the batches of an unnest holds: a datum (a numeric read as datums, a whole array or document, a uuid, a bytea, ..); the batches hold the native classes
+ * (sift_agg_unnest_class), the leaves of the paths of a document, its members and whether a row has a key
+ */
 static bool
-is_datum_numeric(const AggPlan *p, const SiftAggCol *c)
+is_non_native(const AggPlan *p, const SiftAggCol *c)
 {
-	return c->src == SAGG_SRC_ATTR && c->typid == NUMERICOID && c->scale == SIFT_AGG_SCALE_DATUM;
-}
-
-/* a whole array of the table: the batches of an unnest hold its elements, no vector of the array */
-static bool
-is_whole_array(const AggPlan *p, const SiftAggCol *c)
-{
-	return c->src == SAGG_SRC_ATTR && c->derive == 0 && !sift_agg_col_is_flag(c) && !sift_agg_vatt_is_json(c->attno) && type_is_array(c->typid);
-}
-
-/* a whole document the store shreds into the leaves of its paths: the batches of an unnest hold those leaves (or whether a row has the document), no datum of the document */
-static bool
-is_shredded_doc(const AggPlan *p, const SiftAggCol *c)
-{
-	return c->src == SAGG_SRC_ATTR && c->typid == JSONBOID && c->jleaf == 0 && !c->jtype && c->attno > 0 && c->attno <= p->sch.natts && p->leaves.schema != NULL &&
-		p->leaves.nleaves[c->attno] > 1;
+	return c->src == SAGG_SRC_ATTR && c->jmember == 0 && !sift_agg_vatt_is_json(c->attno) && !sift_agg_col_is_flag(c) &&
+		(c->scale == SIFT_AGG_SCALE_DATUM || sift_agg_unnest_class(c->typid) == SAGG_C_NONE);
 }
 
 /* the store scans the elements of an array (SiftJsonbOps) and reads the columns of the table the statement names beside them */
 static bool
 store_reads_cols(const AggPlan *p)
 {
-	return p->ops->jsonb != NULL && !any_col(p, is_datum_numeric) && !any_col(p, is_whole_array) && !any_col(p, is_shredded_doc) &&
-		(p->ops->jsonb->exact_values || !any_col(p, is_untyped));
+	return p->ops->jsonb != NULL && !any_col(p, is_non_native) && (p->ops->jsonb->exact_values || !any_col(p, is_untyped));
 }
 
 /* every row of a table the scan reads again by its address: its arrays are read as the rows the leaves cannot hold */

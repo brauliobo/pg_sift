@@ -525,6 +525,8 @@ sift_f2_scope_refresh(Relation rel)
 				mr = sift_f2_settled_manifest(rel, &store->spec);
 				snap = sift_f2s_fresh_snapshot();
 				expect_all = sift_f2s_expect_refs(rel, nscope);
+				if (heap != rel)
+					sift_scope_keystores(heap, rel);
 				for (int s = 0; s < nscope; s++)
 				{
 					SiftF2ScopeCfg sc;

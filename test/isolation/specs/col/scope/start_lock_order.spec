@@ -1,7 +1,7 @@
 # Two builds whose scopes name the same relations of pairs in other orders, the journal indexes of both made already: sift_scope_start locks each journal index ShareUpdateExclusive and holds
 # the writers of its relation out to the end of the build. It takes them in the order of the OIDs of the relations, not of the declarations: the second build waits for the first, and neither
 # is left to a deadlock the server breaks. A transaction that writes each relation holds the first build between the two journals until it commits.
-# requires: col
+# requires: col format_pin
 
 setup
 {

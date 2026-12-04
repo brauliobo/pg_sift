@@ -727,9 +727,7 @@ sift_scope_resolve(Relation heap, Relation index, bool sticky, SiftJournalMake m
 				check_predicate(s, rel[h], btree[h]);
 			keep = list_append_unique_oid(keep, btree[h]);
 		}
-		/* the codes of a text or uuid scope key are those of the scope key store of its column: the index depends on it */
-		if (sift_keymap_type(get_atttype(RelationGetRelid(rel[0]), att[0][1])))
-			keys = sift_keystore_need(keys, rel[0], att[0][1]);
+		keys = sift_scope_keystore_needs(keys, rel[0], att[0][0], att[0][1]);
 		/* a scope needs its journal, a scope of two paths the three of its relations */
 		for (int h = 0; h < npath; h++)
 		{

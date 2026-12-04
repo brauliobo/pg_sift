@@ -13,7 +13,7 @@ typedef struct SiftF2Mem SiftF2Mem;
 /* Is the leaf a text, varchar or uuid column a member can be */
 extern bool sift_f2s_mem_leaf(const SiftColDef *d);
 
-/* The codes of the member column of the pairs relation of the scope, NULL for an integer member (which reads nothing of the pairs relation). write: the store is made when the index has none, and the pairs of the scope intern their members in it */
+/* The codes of the member column of the pairs relation of the scope, NULL for an integer member (which reads nothing of the pairs relation). write: the pairs of the scope intern their members in the store (sift_scope_keystores made it) */
 extern SiftF2Mem *sift_f2s_mem_open(Relation heap, Relation index, const SiftF2Store *store, const SiftF2ScopeCfg *sc, bool write);
 
 /* The store open for a loop that asks for the codes of many rows (every hold is released): sift_f2s_mem_code and sift_f2s_mem_slab need it */
