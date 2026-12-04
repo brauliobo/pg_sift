@@ -543,7 +543,7 @@ static void
 spill_prepare_cb(const SiftTouched *recs, uint32 n, void *arg pg_attribute_unused())
 {
 	for (uint32 i = 0; i < n; i++)
-		prepare_row(&recs[i]);
+		sift_lock_2pc_prepare_row(&recs[i]);
 }
 
 void

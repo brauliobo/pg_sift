@@ -8,6 +8,7 @@
 #include "storage/buffile.h"
 
 #include "col/f2/cube/int.h"
+#include "col/f2/cube/l1_meas.h"
 #include "col/f2/cube/wire.h"
 
 /* Where a spill of the month cubes of level 2 of a key begins in the spill file of the build; file -1: none */

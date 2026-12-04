@@ -740,6 +740,7 @@ col/f2/cube/evict.c
 col/f2/cube/heap.c
 col/f2/cube/inspect.c
 col/f2/cube/int.h
+col/f2/cube/l1_meas.h
 col/f2/cube/mask.c
 col/f2/cube/mask.h
 col/f2/cube/meta.h

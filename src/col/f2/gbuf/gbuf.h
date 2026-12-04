@@ -145,6 +145,8 @@ extern SiftF2GranuleBuf *sift_f2_gbuf_load_cols(Relation rel, SiftF2Store *store
 extern SiftF2GranuleBuf *sift_f2_gbuf_open_sliced(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g);
 /* Load any missing chunks into per-column slices in gb->cx; returns bytes read from storage. */
 extern uint64 sift_f2_gbuf_ensure_chunks(Relation rel, SiftF2GranuleBuf *gb, const int *chunks, int nchunks);
+/* Every chunk of a sliced gb read as maintenance I/O (an ANALYZE sample): gb */
+extern SiftF2GranuleBuf *sift_f2_gbuf_load_maint(Relation rel, SiftF2GranuleBuf *gb);
 struct SiftRowBuf;
 extern SiftF2GranuleBuf *sift_f2_gbuf_single_row(Relation rel, const SiftPartitionEntry *e, const struct SiftRowBuf *rb, int r);
 extern SiftF2GranuleBuf *sift_f2_gbuf_ref(SiftF2GranuleBuf *gb);

@@ -1,7 +1,6 @@
 /*
  * core/shm/manifest_pub.c - the writers of the slots of the registry of the manifests (core/shm/manifest.h): hold, publish and invalidate. A slot has one writer at a time, by its build_lock; the writer of an index
  * the registry already holds takes that lock alone, and the one that gives an index a slot (or takes one from another index) takes claim_lock to choose it.
- *
  * A commit that frees blocks holds the slot of its index before Block 0 changes (sift_shm_manifest_hold): from then on the registry serves no snapshot of the index, and a meta of an older version is
  * not published over the slot, so a reader that comes after the commit reads Block 0 and never the blocks the commit freed, whether the publication that follows is late or fails.
  */

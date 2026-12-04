@@ -17,6 +17,7 @@
 #include "core/host.h"
 
 #include "col/f2/cube/int.h"
+#include "col/f2/cube/l1_meas.h"
 
 typedef enum RowMode
 {

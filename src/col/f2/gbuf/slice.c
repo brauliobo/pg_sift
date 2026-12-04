@@ -194,6 +194,19 @@ sift_f2_gbuf_ensure_chunks(Relation rel, SiftF2GranuleBuf *gb, const int *chunks
 	return bytes_read;
 }
 
+SiftF2GranuleBuf *
+sift_f2_gbuf_load_maint(Relation rel, SiftF2GranuleBuf *gb)
+{
+	int		   *chunks = palloc(sizeof(int) * gb->nchunks);
+
+	gb->maint_io = true;
+	for (uint32 c = 0; c < gb->nchunks; c++)
+		chunks[c] = (int) c;
+	(void) sift_f2_gbuf_ensure_chunks(rel, gb, chunks, (int) gb->nchunks);
+	pfree(chunks);
+	return gb;
+}
+
 void
 sift_f2_gbuf_init_sliced(Relation rel, SiftF2GranuleBuf *gb, const bool *want, bool load_chunks)
 {

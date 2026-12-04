@@ -283,20 +283,6 @@ typedef struct ShmPartList
 	SiftPartDesc parts[FLEXIBLE_ARRAY_MEMBER];
 } ShmPartList;
 
-/* The part list of one partition in dst, exactly sized; the page copies of the read are the caller's scratch in src and go with it */
-static SiftPartDesc *
-read_parts_exact(MemoryContext dst, MemoryContext src, Relation rel, const SiftPartitionEntry *entry, int *nparts)
-{
-	MemoryContext cur = MemoryContextSwitchTo(src);
-	SiftPartDesc *read = sift_manifest_read_parts(rel, entry, nparts);
-	SiftPartDesc *kept = MemoryContextAlloc(dst, Max(*nparts, 1) * sizeof(SiftPartDesc));
-
-	MemoryContextSwitchTo(cur);
-	memcpy(kept, read, *nparts * sizeof(SiftPartDesc));
-	pfree(read);
-	return kept;
-}
-
 typedef struct ShmDirectory
 {
 	SiftManifestRead mr;

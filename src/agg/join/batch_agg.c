@@ -34,6 +34,7 @@
 #include "agg/join/join.h"
 #include "agg/plan/int.h"
 #include "agg/plan_id.h"
+#include "agg/rescan.h"
 #include "agg/safety.h"
 #include "agg/settings.h"
 #include "core/memtrack.h"
@@ -961,10 +962,7 @@ bagg_rescan(CustomScanState *node)
 {
 	BaggState  *st = (BaggState *) node;
 
-	if (node->ss.ps.chgParam != NULL)
-		UpdateChangedParamSet(st->child, node->ss.ps.chgParam);
-	if (st->child->chgParam == NULL)
-		ExecReScan(st->child);
+	sift_agg_rescan_child(&node->ss.ps, st->child);
 	bagg_batch_reset(st);
 }
 

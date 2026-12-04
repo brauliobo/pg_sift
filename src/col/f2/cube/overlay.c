@@ -10,6 +10,7 @@
 
 #include "core/cmp.h"
 #include "col/f2/cube/overlay.h"
+#include "col/f2/cube/l1_meas.h"
 
 typedef enum OldMember
 {

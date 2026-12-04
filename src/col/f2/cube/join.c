@@ -12,6 +12,7 @@
 #include "core/cmp.h"
 #include "col/f2/cube/emit_stream.h"
 #include "col/f2/cube/int.h"
+#include "col/f2/cube/l1_meas.h"
 #include "col/f2/cube/wire.h"
 
 #define NO_ORD	UINT32_MAX

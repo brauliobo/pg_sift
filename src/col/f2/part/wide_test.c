@@ -142,7 +142,7 @@ sift_test_part_dyn_inspect(PG_FUNCTION_ARGS)
 
 		for (int j = 0; j < np; j++)
 		{
-			SiftF2PartPin *pin = sift_f2_scan_pin(rel, &parts[j], (uint32) mr.entries[i].part_id);
+			SiftF2PartPin *pin = sift_f2_pin_hold(sift_f2_scan_pin(rel, &parts[j], (uint32) mr.entries[i].part_id));
 			const SiftDynPart *dp = sift_f2_pin_dyn(rel, pin);
 
 			if (dp != NULL)
@@ -177,7 +177,7 @@ sift_test_part_dyn_inspect(PG_FUNCTION_ARGS)
 				if (st.nrows > 0 && sift_dyn_reconstruct_jsonb(dp, 0) == NULL)
 					recon_ok = false;
 			}
-			sift_f2_pin_release(pin);
+			sift_f2_pin_unhold(pin);
 		}
 	}
 	relation_close(rel, AccessShareLock);

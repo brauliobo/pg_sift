@@ -565,17 +565,7 @@ load_granule(SiftTblF2Scan *s, int64 G)
 		return false;
 	s->unit = i;
 	if ((s->base.rs_flags & SO_TYPE_ANALYZE) != 0)
-	{
-		int		   *chunks;
-
-		s->gb = sift_f2_gbuf_hold(sift_f2_gbuf_open_sliced(s->base.rs_rd, s->store, pin, g));
-		s->gb->maint_io = true;
-		chunks = palloc(sizeof(int) * s->gb->nchunks);
-		for (uint32 c = 0; c < s->gb->nchunks; c++)
-			chunks[c] = (int) c;
-		(void) sift_f2_gbuf_ensure_chunks(s->base.rs_rd, s->gb, chunks, (int) s->gb->nchunks);
-		pfree(chunks);
-	}
+		s->gb = sift_f2_gbuf_load_maint(s->base.rs_rd, sift_f2_gbuf_hold(sift_f2_gbuf_open_sliced(s->base.rs_rd, s->store, pin, g)));
 	else
 		s->gb = sift_f2_gbuf_hold(sift_f2_gbuf_load(s->base.rs_rd, s->store, pin, g));
 	sift_col_delta_scan_attach(s->delta, &p->entry, s->gb);
