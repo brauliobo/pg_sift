@@ -20,11 +20,11 @@ typedef struct BoundWalk
 static bool
 collect_bound(Node *expr, BoundWalk *walk)
 {
-	const OpExpr *op = expr != NULL && IsA(expr, OpExpr) ? (const OpExpr *) expr : NULL;
+	const OpExpr *op = expr != NULL && IsA(expr, OpExpr) && list_length(((const OpExpr *) expr)->args) == 2 ? (const OpExpr *) expr : NULL;
 	const Var  *v = op != NULL ? linitial(op->args) : NULL;
 	const Const *c = op != NULL ? lsecond(op->args) : NULL;
 
-	if (op != NULL && IsA(v, Var) && v->vartype == FLOAT8OID && IsA(c, Const))
+	if (op != NULL && IsA(v, Var) && v->vartype == FLOAT8OID && IsA(c, Const) && !c->constisnull)
 	{
 		PathBound  *bound = palloc(sizeof(PathBound));
 

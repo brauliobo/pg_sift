@@ -94,30 +94,21 @@ table_layout(SiftF2Pull *p, int g)
 	PullGroup  *gr = &p->grp[g];
 	const int	gl = p->spec.group[g].leaf;
 	const ColView *cv = gl >= 0 ? &p->tbl->b.views[gl] : NULL;
-	uint32	   *lengths = palloc(Max(p->n, 1) * sizeof(uint32));
-	uint32	   *offsets = palloc((p->n + 1) * sizeof(uint32));
-	uint32	   *blocks = palloc(((p->n + 63) / 64 + 1) * sizeof(uint32));
 
-	gr->doc_valid = palloc0(((p->n + 63) / 64 + 1) * sizeof(uint64));
-	gr->has_layout = cv != NULL;
-	gr->n_elems = 0;
 	if (cv == NULL)
 	{
-		sift_f2_pull_poison_granule(p);
+		sift_f2_pull_no_layout(p, g);
 		return;
 	}
-	offsets[0] = 0;
+	gr->doc_valid = palloc0(((p->n + 63) / 64 + 1) * sizeof(uint64));
+	gr->has_layout = true;
 	for (uint32 r = 0; r < p->n; r++)
 	{
-		lengths[r] = cv->isnull[r] ? 0 : (uint32) cv->i[r];
-		offsets[r + 1] = offsets[r] + lengths[r];
 		p->poison[r >> 6] |= (uint64) (cv->tag != NULL && sift_f2_pull_array_unheld(cv->tag[r], p->spec.group[g].absent_empty)) << (r & 63);
 		gr->doc_valid[r >> 6] |= (uint64) !cv->isnull[r] << (r & 63);
 	}
-	for (uint32 k = 0; k <= (p->n + 63) / 64; k++)
-		blocks[k] = offsets[Min(k * 64, p->n)];
-	gr->lay = (SiftArrayLayout) {.n_parents = p->n,.n_elems = offsets[p->n],.block_elem_off = blocks,.lengths = lengths,.offsets = offsets};
-	gr->n_elems = offsets[p->n];
+	sift_array_layout_from_lengths(cv->i, cv->isnull, p->n, &gr->lay);
+	gr->n_elems = gr->lay.n_elems;
 }
 
 /* the cell of element e of a kind column: a value of the leaf, a JSON null or a missing member */

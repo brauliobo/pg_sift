@@ -55,6 +55,7 @@ INSERT INTO cases VALUES
 	('null_tail_test', $q$SELECT split_part(e.key, '_', 1) AS k, count(*) AS n FROM items t CROSS JOIN LATERAL jsonb_each(t.doc) e WHERE (e.value)::float8 > 1 GROUP BY 1$q$),
 	('row_test_null_tail', $q$SELECT grp, count(*) AS n, count(*) FILTER (WHERE jsonb_path_exists(items, '$[*] ? (@.kind == "a")')) AS a FROM arrs GROUP BY grp$q$),
 	('slice_slab', $q$SELECT split_part(e.key, '_', 1) AS k, count(DISTINCT t.id) AS n FROM slices t CROSS JOIN LATERAL jsonb_each(t.doc) e GROUP BY 1$q$),
+	('slice_slab_filtered', $q$SELECT split_part(e.key, '_', 1) AS k, count(DISTINCT t.id) AS n FROM slices t CROSS JOIN LATERAL jsonb_each(t.doc) e WHERE (t.id % 20000) = 1 OR t.ts >= '2025-02-01' GROUP BY 1$q$),
 	('table_null_tail', $q$SELECT split_part(e.key, '_', 1) AS k, count(DISTINCT t.id) AS n FROM tbl t CROSS JOIN LATERAL jsonb_each(t.doc) e GROUP BY 1$q$);
 
 SET seq_page_cost = 10000;

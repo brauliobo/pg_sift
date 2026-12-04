@@ -156,6 +156,8 @@ sift_f2_pull_begin_units(Relation index, Snapshot snap, const SiftF2PullSpec *sp
 	return pull_vectors(p);
 }
 
+static void close_cursors(SiftF2Pull *p);
+
 const SiftF2PullStats *
 sift_f2_pull_stats(const SiftF2Pull *p)
 {
@@ -165,6 +167,7 @@ sift_f2_pull_stats(const SiftF2Pull *p)
 void
 sift_f2_pull_end(SiftF2Pull *p)
 {
+	close_cursors(p);
 	if (p->host->end != NULL)
 		p->host->end(p);
 	MemoryContextDelete(p->cx);
@@ -329,8 +332,38 @@ sift_f2_pull_poison_granule(SiftF2Pull *p)
 void
 sift_f2_pull_reset_granule(SiftF2Pull *p)
 {
+	static uint64 last_gcx_gen = 0;
+
+	close_cursors(p);
 	MemoryContextReset(p->gcx);
+	p->gcx_gen = ++last_gcx_gen;
 	memset(p->grp, 0, Max(p->spec.ngroups, 1) * sizeof(PullGroup));
+	memset(p->es, 0, Max(p->spec.ngroups, 1) * sizeof(SiftF2ElemStream));
+	memset(p->xtag, 0, Max(p->spec.ncols, 1) * sizeof(*p->xtag));
+	for (int i = 0; i < p->spec.ncols; i++)
+		p->vec[i].dict = NULL;
+}
+
+/* a layout of the n rows of the granule with no element */
+static SiftArrayLayout
+zero_layout(SiftF2Pull *p)
+{
+	const uint32 *zeros = MemoryContextAllocZero(p->gcx, (p->n + 2) * sizeof(uint32));
+
+	return (SiftArrayLayout) {.n_parents = p->n,.n_elems = 0,.block_elem_off = zeros,.lengths = zeros,.offsets = zeros};
+}
+
+void
+sift_f2_pull_no_layout(SiftF2Pull *p, int g)
+{
+	PullGroup  *gr = &p->grp[g];
+
+	gr->has_layout = false;
+	gr->lay = zero_layout(p);
+	gr->n_elems = 0;
+	gr->doc_valid = MemoryContextAllocZero(p->gcx, ((p->n + 63) / 64 + 1) * sizeof(uint64));
+	sift_f2_pull_empty_children(p, g);
+	sift_f2_pull_poison_granule(p);
 }
 
 /* a value a vector of a column cannot hold: the rows of the granule are the consumer's when it reads arrays, else the scan has no answer */
@@ -480,10 +513,9 @@ begin_group(SiftF2Pull *p, int g)
 
 	gr->doc_valid = palloc0(((p->n + 63) / 64 + 1) * sizeof(uint64));
 	gr->has_layout = gl >= 0 && sift_granule_array_layout(&p->gv, gl, &gr->lay);
-	gr->n_elems = 0;
 	if (!gr->has_layout)
 	{
-		sift_f2_pull_poison_granule(p);
+		sift_f2_pull_no_layout(p, g);
 		return;
 	}
 	sift_granule_ints(&p->gv, gl, lens, isnull);
@@ -545,11 +577,11 @@ elems_ruled_out(const SiftF2Pull *p)
 static void
 empty_layout(SiftF2Pull *p)
 {
-	const uint32 *zeros = palloc0((p->n + 2) * sizeof(uint32));
+	const SiftArrayLayout zero = zero_layout(p);
 
 	for (int g = 0; g < p->spec.ngroups; g++)
 	{
-		p->grp[g].lay = (SiftArrayLayout) {.n_parents = p->n,.n_elems = 0,.block_elem_off = zeros,.lengths = zeros,.offsets = zeros};
+		p->grp[g].lay = zero;
 		p->grp[g].n_elems = 0;
 	}
 }
@@ -565,10 +597,7 @@ begin_granule(SiftF2Pull *p)
 	MemoryContext old;
 	uint64	   *tids;
 
-	close_cursors(p);
 	sift_f2_pull_reset_granule(p);
-	if (p->spec.ncols > 0)
-		memset(p->xtag, 0, p->spec.ncols * sizeof(*p->xtag));
 	old = MemoryContextSwitchTo(p->gcx);
 	p->is_slab = false;
 	sift_lazy_granule_open(p->index, p->part, p->g, &p->lg);
@@ -626,7 +655,6 @@ begin_slab(SiftF2Pull *p)
 	int			npages;
 	MemoryContext old;
 
-	close_cursors(p);
 	sift_f2_pull_reset_granule(p);
 	old = MemoryContextSwitchTo(p->gcx);
 	p->slab_pending = false;
@@ -642,7 +670,7 @@ begin_slab(SiftF2Pull *p)
 	p->poison = palloc((((p->n + 63) / 64) + 1) * sizeof(uint64));
 	memset(p->poison, 0xff, (((p->n + 63) / 64) + 1) * sizeof(uint64));
 	for (int g = 0; g < p->spec.ngroups; g++)
-		p->grp[g] = (PullGroup) {.doc_valid = p->poison};
+		sift_f2_pull_no_layout(p, g);
 	MemoryContextSwitchTo(old);
 }
 
@@ -787,6 +815,7 @@ decode_col(SiftF2Pull *p, int i, uint16 off, uint16 cnt, const SiftVariantExcStr
 	if (p->bools[i] == NULL)
 	{
 		sift_vec_cursor_decode(&p->cur[i], off, cnt, v, exc);
+		p->cur[i].dict.gcx_gen = p->gcx_gen;
 		return;
 	}
 	b.type = SVEC_I64;
@@ -842,21 +871,20 @@ index_fill_slice(SiftF2Pull *p, uint16 off, uint16 cnt)
 static void
 fill_elems(SiftF2Pull *p, int g, uint16 off, uint16 cnt)
 {
-	static const uint32 zero_offsets[2] = {0, 0};
 	const PullGroup *gr = &p->grp[g];
 	SiftF2ElemStream *es = &p->es[g];
 
-	if (gr->has_layout)
-		es->layout = (SiftArrayLayout) {.n_parents = cnt,.n_elems = gr->lay.n_elems,.block_elem_off = gr->lay.block_elem_off + off / 64,.lengths = gr->lay.lengths + off,.offsets = gr->lay.offsets + off};
-	else
-		es->layout = (SiftArrayLayout) {.n_parents = 0,.n_elems = 0,.block_elem_off = zero_offsets,.lengths = zero_offsets,.offsets = zero_offsets};
+	es->layout = (SiftArrayLayout) {.n_parents = cnt,.n_elems = gr->lay.n_elems,.block_elem_off = gr->lay.block_elem_off + off / 64,.lengths = gr->lay.lengths + off,.offsets = gr->lay.offsets + off};
 	es->n_elems = gr->n_elems;
+	es->gcx_gen = p->gcx_gen;
 	for (int c = 0; c < p->spec.group[g].nchild; c++)
 	{
 		es->child_data[c] = gr->child_data[c];
 		es->child_valid[c] = gr->child_valid[c];
 		es->child_type[c] = gr->child_type[c];
 		es->child_dict[c] = gr->child_dict[c];
+		SIFT_INVARIANT(es->child_dict[c] == NULL || es->child_dict[c]->gcx_gen == es->gcx_gen || es->child_dict[c]->part,
+					   "an element dictionary of the granule is of the granule, or of its part");
 	}
 	es->poison = p->poison + off / 64;
 	es->doc_valid = gr->doc_valid + off / 64;
@@ -872,6 +900,8 @@ static const char *
 index_payload(SiftF2Pull *p, int i, uint32 at, uint32 *len)
 {
 	const int	c = p->spec.col[i].leaf;
+	MemoryContext old;
+	const char *pay;
 
 	if (p->is_slab)
 	{
@@ -880,15 +910,15 @@ index_payload(SiftF2Pull *p, int i, uint32 at, uint32 *len)
 		*len = p->rb->xplen[c][at];
 		return p->rb->xpay[c][at];
 	}
+	old = MemoryContextSwitchTo(p->gcx);
 	if (p->xtag[i] == NULL)
 	{
-		MemoryContext old = MemoryContextSwitchTo(p->gcx);
-
 		p->xtag[i] = palloc(p->n);
 		sift_granule_tags(&p->gv, c, p->xtag[i]);
-		MemoryContextSwitchTo(old);
 	}
-	return sift_f2_pull_holds_payload(p->xtag[i][at]) ? sift_granule_exc_payload(&p->gv, c, (int) at, len) : NULL;
+	pay = sift_f2_pull_holds_payload(p->xtag[i][at]) ? sift_granule_exc_payload(&p->gv, c, (int) at, len) : NULL;
+	MemoryContextSwitchTo(old);
+	return pay;
 }
 
 static const SiftF2PullHost index_host = {.advance = advance,.fill_slice = index_fill_slice,.payload = index_payload};

@@ -48,6 +48,17 @@ leaf_value(const ColView *cv, int r)
 	return v;
 }
 
+/* the numeric of a cell no leaf could hold, in cx */
+static Datum
+numeric_exception(const ColView *cv, int r, MemoryContext cx)
+{
+	MemoryContext old = MemoryContextSwitchTo(cx);
+	Datum		d = sift_f2_view_numeric_exception(cv, r);
+
+	MemoryContextSwitchTo(old);
+	return d;
+}
+
 bool
 sift_f2_index_datum(const SiftColDef *def, Oid typid, int16 typlen, bool typbyval, const ColView *head, int r, MemoryContext cx, Datum *d)
 {
@@ -60,7 +71,7 @@ sift_f2_index_datum(const SiftColDef *def, Oid typid, int16 typlen, bool typbyva
 	{
 		if (def->type != SIFT_COLT_NUMERIC || !nan_cell(head, r))
 			return false;
-		*d = sift_f2_view_numeric_exception(head, r);
+		*d = numeric_exception(head, r, cx);
 		return true;
 	}
 	*d = sift_col_values_datum(def, typid, typlen, typbyval, v, cx);
@@ -68,10 +79,16 @@ sift_f2_index_datum(const SiftColDef *def, Oid typid, int16 typlen, bool typbyva
 }
 
 static Datum
-int_datum(const AggCol *c, int64 i)
+int_datum(const AggCol *c, int64 i, MemoryContext cx)
 {
 	if (c->def->type == SIFT_COLT_NUMERIC)
-		return sift_col_key_numeric(c->def->scale, i);
+	{
+		MemoryContext old = MemoryContextSwitchTo(cx);
+		Datum		d = sift_col_key_numeric(c->def->scale, i);
+
+		MemoryContextSwitchTo(old);
+		return d;
+	}
 	switch (c->typlen)
 	{
 		case 1:
@@ -92,13 +109,13 @@ table_datum(const AggCol *c, const ColView *cv, int r, MemoryContext cx, Datum *
 	{
 		if (c->def->type != SIFT_COLT_NUMERIC || !nan_cell(cv, r))
 			return false;
-		*d = sift_f2_view_numeric_exception(cv, r);
+		*d = numeric_exception(cv, r, cx);
 		return true;
 	}
 	switch (cv->kind)
 	{
 		case SIFT_CELL_INT:
-			*d = int_datum(c, cv->i[r]);
+			*d = int_datum(c, cv->i[r], cx);
 			break;
 		case SIFT_CELL_F8:
 			*d = c->typid == FLOAT4OID ? Float4GetDatum((float4) cv->f[r]) : Float8GetDatum(cv->f[r]);

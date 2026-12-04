@@ -21,6 +21,7 @@
 #include "agg/vet.h"
 #include "col/f2/scope/route.h"
 #include "col/f2/store/scan.h"
+#include "core/f2/par_part.h"
 
 /* the member a column reads by a path (SiftAggCol.jmember): of a map, its group leaf and the leaf of its keys (the column's own leaf holds the values), and the member's key; of a path the index declares, group -1 */
 typedef struct AggMember
@@ -177,6 +178,16 @@ typedef struct AggRaises
 extern void sift_f2_agg_scan_setup(AggScan *s, const SiftColDef *defs, const int *first, struct SiftAggStarRun *star);
 /* the end of a scan: the rows it read again for their members, and what its setup allocated */
 extern void sift_f2_agg_scan_end(AggScan *s);
+
+/* Where a participant of a parallel scan is in the refs of its plan: the ref of the unit it took last, and the units of the refs before it */
+typedef struct F2MorselCursor
+{
+	uint32		ref;
+	uint64		base;
+} F2MorselCursor;
+
+/* source.c: the next unit the participant takes, its ref and in *g its granule in the ref; NULL when every unit is taken */
+extern const SiftParPartRef *sift_f2_agg_morsel_next(F2MorselCursor *c, const SiftSourceParState *par, uint32 *g);
 extern int *sift_f2_agg_scan_leaves(const AggScan *s);
 extern bool *sift_f2_agg_scan_nan_leaves(const AggScan *s, int nleaves);
 /* The place among the scan's columns of the first sort column of a row Top-N, -1 when the sort key is computed from a column (a date bin) and no column of the scan holds its values */

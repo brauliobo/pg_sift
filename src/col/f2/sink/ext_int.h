@@ -59,6 +59,7 @@ struct SiftF2Pull
 	MemoryContext ecx;			/* the partition entry: its pending deletes and its slab */
 	MemoryContext pcx;			/* the part: its header, directory and deletion vector */
 	MemoryContext gcx;			/* the granule or the slab: its record, ids and decoded elements */
+	uint64		gcx_gen;		/* the reset of gcx that began the granule: no two granules of any pull of the process share one */
 	const SiftPendDelIndex *staged_px;
 
 	int			ent;			/* the next partition entry */
@@ -117,8 +118,10 @@ extern SiftStrView sift_f2_pull_bool_text(int64 b);
 extern void sift_f2_pull_unholdable(SiftF2Pull *p);
 extern void sift_f2_pull_put_cell(SiftF2Pull *p, SiftVecType type, void *data, uint32 j, const SiftCell *c, bool bools);
 extern void sift_f2_pull_poison_granule(SiftF2Pull *p);
-/* ext.c: frees what the last granule or slab read, and the element columns its groups pointed into */
+/* ext.c: the only reset of gcx: closes the cursors, frees what the last granule or slab read and forgets every pointer into it, under a new gcx_gen */
 extern void sift_f2_pull_reset_granule(SiftF2Pull *p);
+/* ext.c: group g of a granule that keeps no layout of it: every row poison, with no element */
+extern void sift_f2_pull_no_layout(SiftF2Pull *p, int g);
 /*
  * The tag of a row's slot of the lengths leaf of an array says the leaves cannot hold the row: a value of another JSON type or a JSON null there, on which PostgreSQL raises. To a consumer that
  * takes the array through -> (absent_empty) a path that leads to no value (SIFT_COLTAG_NONE, SIFT_COLTAG_ROOTKEY: a document that is no object) is a document without the array, as a missing
@@ -133,6 +136,7 @@ extern bool sift_f2_pull_holds_payload(uint8 tag);
 
 /* ext_child.c: the element columns of array group g of the granule, decoded into p->grp[g]; element column c read as the integers of its jsonb cast, its NULLs poison when they raise */
 extern void sift_f2_pull_decode_children(SiftF2Pull *p, int g);
+extern void sift_f2_pull_empty_children(SiftF2Pull *p, int g);
 extern void sift_f2_pull_child_ints(SiftF2Pull *p, int g, int c);
 
 /* ext_image.c: the layout and the elements of image group g of the granule (SiftF2PullGroup.image), from its head chunk loaded or from the images of the head and their tags */

@@ -450,8 +450,6 @@ decide_tests(UnRun *u, const SiftF2ExtBatch *b)
 	memset(u->failed, 0, sizeof(u->failed));
 	for (int s = 0; s < u->nst; s++)
 	{
-		if (b->elem[s].layout.n_parents < (uint32) b->n)
-			return;
 		elem_vecs(u, s, &b->elem[s], ev[s]);
 		in[s] = (SiftAggStreamIn) {.lay = &b->elem[s].layout,.doc_valid = b->elem[s].doc_valid,.ev = ev[s]};
 	}
@@ -564,8 +562,6 @@ sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b)
 	sift_f2_unnest_dict_begin_batch(u, b, ev);
 	if (u->x->row_tests)
 		emit_tested(u, b, fallback);
-	else if (es->layout.n_parents < (uint32) n)
-		memcpy(fallback, bs->mask, words * sizeof(uint64));
 	else
 	{
 		const uint64 *keep = NULL;
@@ -582,7 +578,7 @@ sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b)
 
 				memcpy(ev_eval, ev, sizeof(ev_eval));
 				if (ev_eval[0].type == SVEC_DICT32)
-					sift_f2_unnest_dict_materialize_str(es, &ev_eval[0], u->bcx);
+					sift_granule_dict_materialize(&ev_eval[0], es->n_elems, u->bcx);
 				sift_agg_elem_eval(u->eev, ev_eval, 0, es->n_elems, &in, wkeep);
 				keep = wkeep;
 			}
@@ -653,7 +649,7 @@ par_fold_heap_rows(UnRun *u, const SiftF2ExtBatch *b, uint64 *mask)
 	MemoryContextReset(u->bcx);
 	for (int w = 0; w < words; w++)
 	{
-		const uint64 heap = es->layout.n_parents < (uint32) b->n ? mask[w] : mask[w] & es->poison[w];
+		const uint64 heap = mask[w] & es->poison[w];
 
 		mask[w] &= ~heap;
 		for (uint64 bits = heap; u->pulled > u->seen && bits != 0; bits &= bits - 1)
@@ -711,7 +707,7 @@ par_elem_keep(void *arg, const SiftF2ExtBatch *b)
 		dk = sift_f2_unnest_dict_elem_keep(u, b, ev);
 		if (dk != NULL)
 			return dk;
-		sift_f2_unnest_dict_materialize_str(b->elem, &ev[0], u->bcx);
+		sift_granule_dict_materialize(&ev[0], b->elem->n_elems, u->bcx);
 	}
 	return batch_keep(u, b, ev);
 }
@@ -742,6 +738,7 @@ par_redo(void *arg)
 	UnRun	   *u = arg;
 
 	sift_f2_pull_end(u->pull);
+	sift_f2_unnest_dict_reset(u);
 	u->pull = sift_f2_pull_begin(u->host, u->snap, &u->ps);
 	u->seen = u->pulled;
 	u->pulled = 0;

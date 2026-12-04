@@ -264,8 +264,9 @@ extern void sift_f2_unnest_pull_end(UnRun *u);
 /* dict_map.c: dictionary-level derivation and LEFT JOIN mapping cache for SAGG_E_EACH / SAGG_E_EACH_TEXT */
 extern void sift_f2_unnest_dict_open(UnRun *u);
 extern void sift_f2_unnest_dict_close(UnRun *u);
+/* forgets what the dictionary map made of the dictionaries of a pull that ended */
+extern void sift_f2_unnest_dict_reset(UnRun *u);
 extern void sift_f2_unnest_dict_begin_batch(UnRun *u, const SiftF2ExtBatch *b, SiftVec *ev);
-extern void sift_f2_unnest_dict_materialize_str(const SiftF2ElemStream *es, SiftVec *ev, MemoryContext cx);
 extern const uint64 *sift_f2_unnest_dict_elem_keep(UnRun *u, const SiftF2ExtBatch *b, const SiftVec *ev);
 extern bool sift_f2_unnest_dict_emit_pairs(UnRun *u, const SiftVec *fact, const SiftVec *elems, uint32 m);
 extern bool sift_f2_unnest_dict_fill_slot(UnRun *u, const SiftF2ExtBatch *b, UnParSlot *sl, uint32 first, uint32 nelems);

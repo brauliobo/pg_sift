@@ -40,40 +40,7 @@ sift_f2_unnest_dict_begin_batch(UnRun *u, const SiftF2ExtBatch *b, SiftVec *ev)
 	dm->dict = es->child_dict[0];
 	dm->codes = (const uint32 *) es->child_data[0];
 	dm->valid0 = es->child_valid[0];
-	{
-		const int64 gran = sift_f2_pull_stats(u->pull)->granules_read;
-
-		if (gran != dm->last_gran || dm->dict != dm->last_dict)
-		{
-			udm_prepare_granule(u, dm, dm->dict);
-			dm->last_gran = gran;
-			dm->last_dict = dm->dict;
-		}
-	}
-}
-
-void
-sift_f2_unnest_dict_materialize_str(const SiftF2ElemStream *es, SiftVec *ev, MemoryContext cx)
-{
-	const SiftGranuleDict *dict = es->child_dict[0];
-	const uint32 *codes = (const uint32 *) es->child_data[0];
-	const uint64 *valid0 = es->child_valid[0];
-	const uint32 n = es->n_elems;
-	SiftStrView *dict_sv;
-	SiftStrView *out;
-
-	if (ev->type != SVEC_DICT32 || dict == NULL)
-		return;
-	dict_sv = MemoryContextAllocAligned(cx, Max(dict->n, 1) * sizeof(SiftStrView) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
-	for (uint32 c = 0; c < dict->n; c++)
-		dict_sv[c] = sift_vstr_make(dict->bytes + dict->off[c], dict->off[c + 1] - dict->off[c]);
-	out = MemoryContextAllocAligned(cx, Max((Size) n * sizeof(SiftStrView), 1) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
-	for (uint32 e = 0; e < n; e++)
-		if (udm_bit_at(valid0, e))
-			out[e] = dict_sv[codes[e]];
-	ev->type = SVEC_STRVIEW;
-	ev->data = out;
-	ev->dict = NULL;
+	udm_use_dict(u, dm, dm->dict);
 }
 
 const uint64 *
@@ -84,7 +51,6 @@ sift_f2_unnest_dict_elem_keep(UnRun *u, const SiftF2ExtBatch *b, const SiftVec *
 	const SiftGranuleDict *dict;
 	const uint32 *codes;
 	const uint64 *valid0;
-	const int64 gran = sift_f2_pull_stats(u->pull)->granules_read;
 	const uint32 words = (es->n_elems + 63) / 64 + 1;
 
 	if (dm == NULL || u->eev == NULL || es->child_type[0] != SVEC_DICT32 || es->child_dict[0] == NULL ||
@@ -93,7 +59,7 @@ sift_f2_unnest_dict_elem_keep(UnRun *u, const SiftF2ExtBatch *b, const SiftVec *
 	dict = es->child_dict[0];
 	codes = (const uint32 *) es->child_data[0];
 	valid0 = es->child_valid[0];
-	if (gran != dm->keep_gran || dict != dm->last_dict || dm->dict_keep == NULL)
+	if (!sift_dict_cache_valid(dict, dm->keep_gen) || dm->dict_keep == NULL)
 	{
 		const uint32 nent = dict->n + 1;
 		SiftStrView *sv = MemoryContextAllocAligned(u->bcx, Max((Size) nent * sizeof(SiftStrView), 1) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
@@ -101,12 +67,7 @@ sift_f2_unnest_dict_elem_keep(UnRun *u, const SiftF2ExtBatch *b, const SiftVec *
 		SiftVec		dv = {.type = SVEC_STRVIEW,.data = sv,.valid = sv_valid,.len = (uint16) Min(nent, UINT16_MAX),.all_valid = false,.dense = true};
 		MemoryContext old = MemoryContextSwitchTo(dm->gcx);
 
-		if (gran != dm->last_gran || dict != dm->last_dict)
-		{
-			udm_prepare_granule(u, dm, dict);
-			dm->last_gran = gran;
-			dm->last_dict = dict;
-		}
+		udm_use_dict(u, dm, dict);
 		dm->dict_keep = MemoryContextAllocZero(dm->gcx, ((nent + 63) / 64 + 1) * sizeof(uint64));
 		MemoryContextSwitchTo(old);
 		for (uint32 c = 0; c < dict->n; c++)
@@ -115,7 +76,7 @@ sift_f2_unnest_dict_elem_keep(UnRun *u, const SiftF2ExtBatch *b, const SiftVec *
 			sv_valid[c >> 6] |= UINT64CONST(1) << (c & 63);
 		}
 		sift_agg_elem_eval(u->eev, &dv, 0, nent, NULL, dm->dict_keep);
-		dm->keep_gran = gran;
+		dm->keep_gen = dict->gcx_gen;
 	}
 	if (words > dm->batch_keep_cap)
 	{

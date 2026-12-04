@@ -14,24 +14,10 @@
 #include "agg/win/datebin_pg.h"
 #include "agg/expr/str.h"
 #include "agg/qual/bqual.h"
+#include "agg/vexpr/str.h"
 #include "col/f2/agg/scan_int.h"
 #include "col/shred/pg.h"
 #include "table/f2/blob.h"
-
-static SiftStrView
-strview_of(const char *p, uint32 len)
-{
-	SiftStrView v = {.len = len};
-
-	if (len == 0)
-		return v;
-	memcpy(v.prefix, p, Min(len, 4));
-	if (len <= 12)
-		memcpy(v.u.tail, p + 4, len > 4 ? len - 4 : 0);
-	else
-		v.u.ptr = p;
-	return v;
-}
 
 static bool
 any_null(const bool *isnull, int n)
@@ -58,12 +44,12 @@ sift_f2_agg_text_view(const ColView *cv, int row, bool table)
 	const uint32 code = cv->dcode != NULL ? cv->dcode[row] : 0;
 
 	if (cv->isnull[row])
-		return strview_of(NULL, 0);
+		return (SiftStrView) {0};
 	if (cv->dcode != NULL)
-		return strview_of(cv->dict->bytes + cv->dict->off[code], cv->dict->off[code + 1] - cv->dict->off[code]);
+		return sift_vstr_make(cv->dict->bytes + cv->dict->off[code], cv->dict->off[code + 1] - cv->dict->off[code]);
 	if (table && cv->tag != NULL && cv->tag[row] == SIFT_COLTAG_WIDE_BLOB)
-		return strview_of(VARDATA_ANY(cv->s[row]), VARSIZE_ANY_EXHDR(cv->s[row]));
-	return strview_of(cv->s[row], cv->slen[row]);
+		return sift_vstr_make(VARDATA_ANY(cv->s[row]), VARSIZE_ANY_EXHDR(cv->s[row]));
+	return sift_vstr_make(cv->s[row], cv->slen[row]);
 }
 
 static void
@@ -77,7 +63,7 @@ static void
 bool_texts(SiftStrView *out, const ColView *cv, int off, int n)
 {
 	for (int i = 0; i < n; i++)
-		out[i] = cv->i[off + i] ? strview_of("true", 4) : strview_of("false", 5);
+		out[i] = cv->i[off + i] ? sift_vstr_make("true", 4) : sift_vstr_make("false", 5);
 }
 
 /* The views of the strings of the rows of mask (all n rows when it is NULL): a batch that keeps few rows makes the views of those */
@@ -119,6 +105,7 @@ sift_f2_agg_fill_col(AggCol *c, const ColView *cv, int off, int n, uint64 part_g
 			nans |= nan;
 		}
 	}
+	v->dict = NULL;
 	switch (c->cls)
 	{
 		case SAGG_C_F64:
@@ -239,7 +226,7 @@ sift_f2_agg_fill_exceptions(AggScan *s, AggCol *c, const ColView *cv, int off, i
 		if (res != SAGG_JX_VALUE)
 			continue;
 		if (c->cls == SAGG_C_TEXT)
-			((SiftStrView *) v->data)[i] = strview_of(val.text, val.tlen);
+			((SiftStrView *) v->data)[i] = sift_vstr_make(val.text, val.tlen);
 		else if (c->cls == SAGG_C_F64)
 			((double *) v->data)[i] = sift_agg_json_float(c->typid, val.value);
 		else
@@ -514,7 +501,7 @@ sift_f2_agg_fill_type(AggCol *c, const ColView *cv, int off, int n)
 		const uint8 type = cv->isnull[off + i] ? tag : tag == SIFT_COLTAG_NUMBER || tag == SIFT_COLTAG_BOOLEAN ? tag : c->jbase;
 		const char *name = type < lengthof(names) ? names[type] : NULL;
 
-		out[i] = strview_of(name, name != NULL ? strlen(name) : 0);
+		out[i] = name != NULL ? sift_vstr_make(name, strlen(name)) : (SiftStrView) {0};
 		c->valid[i >> 6] |= (uint64) (name != NULL) << (i & 63);
 		all &= name != NULL;
 	}

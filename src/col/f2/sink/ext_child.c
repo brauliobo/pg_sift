@@ -42,6 +42,7 @@ decode_child_codes(SiftF2Pull *p, int g, int c)
 	dict = palloc(sizeof(SiftGranuleDict));
 	if (!sift_granule_str_codes(&p->gv, leaf, codes, isnull, dict))
 		return false;
+	dict->gcx_gen = p->gcx_gen;
 	gr->child_valid[c] = palloc0(((n + 63) / 64 + 1) * sizeof(uint64));
 	for (uint32 e = 0; e < n; e++)
 		gr->child_valid[c][e >> 6] |= (uint64) !isnull[e] << (e & 63);
@@ -62,7 +63,7 @@ poison_parents(SiftF2Pull *p, const PullGroup *gr, const SiftVariantExcStream *e
 		{
 			const uint32 e = w * 64 + (uint32) __builtin_ctzll(bits);
 
-			while (gr->lay.offsets[r + 1] <= e)
+			while (r + 1 < gr->lay.n_parents && gr->lay.offsets[r + 1] <= e)
 				r++;
 			p->poison[r >> 6] |= UINT64CONST(1) << (r & 63);
 		}
@@ -79,7 +80,7 @@ decode_child_vec(SiftF2Pull *p, int g, int c, SiftVecType type)
 
 	tmp.data = palloc_aligned(SIFT_VEC_LEN * es + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
 	tmp.valid = tv;
-	gr->child_data[c] = palloc_aligned(Max((Size) gr->n_elems * es, 1) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, gr->every_elem ? 0 : MCXT_ALLOC_ZERO);
+	gr->child_data[c] = palloc_aligned(Max((Size) gr->n_elems * es, 1) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
 	gr->child_valid[c] = palloc0(((gr->n_elems + 63) / 64 + 1) * sizeof(uint64));
 	gr->child_type[c] = type;
 	if (gr->nruns > 0)
@@ -121,7 +122,7 @@ decode_child_kinds(SiftF2Pull *p, int g, int c)
 	const SiftF2PullGroup *sg = &p->spec.group[g];
 	const uint32 n = gr->n_elems;
 	const int	leaf = sg->child[c].leaf;
-	int64	   *kind = palloc_aligned(Max((Size) n * sizeof(int64), 1) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
+	int64	   *kind = palloc_aligned(Max((Size) n * sizeof(int64), 1) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
 	uint8	   *tag = palloc(Max(n, 1));
 	const uint64 *value = NULL;
 
@@ -138,6 +139,26 @@ decode_child_kinds(SiftF2Pull *p, int g, int c)
 	gr->child_type[c] = SVEC_I64;
 }
 
+/* element column c with no element, of the type it has when the granule holds some */
+static void
+empty_child(SiftF2Pull *p, int g, int c)
+{
+	const SiftF2PullCol *pc = &p->spec.group[g].child[c];
+	PullGroup  *gr = &p->grp[g];
+
+	gr->child_dict[c] = NULL;
+	gr->child_type[c] = pc->kind || pc->int_bits > 0 ? SVEC_I64 : pc->type == SVEC_DICT32 ? SVEC_STRVIEW : pc->type;
+	gr->child_data[c] = MemoryContextAllocAligned(p->gcx, SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
+	gr->child_valid[c] = MemoryContextAllocZero(p->gcx, sizeof(uint64));
+}
+
+void
+sift_f2_pull_empty_children(SiftF2Pull *p, int g)
+{
+	for (int c = 0; c < p->spec.group[g].nchild; c++)
+		empty_child(p, g, c);
+}
+
 void
 sift_f2_pull_decode_children(SiftF2Pull *p, int g)
 {
@@ -150,11 +171,7 @@ sift_f2_pull_decode_children(SiftF2Pull *p, int g)
 
 		gr->child_dict[c] = NULL;
 		if (gr->n_elems == 0)
-		{
-			gr->child_type[c] = dict ? SVEC_STRVIEW : sg->child[c].type;
-			gr->child_data[c] = palloc_aligned(SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
-			gr->child_valid[c] = palloc0(sizeof(uint64));
-		}
+			empty_child(p, g, c);
 		else if (sg->child[c].kind)
 			decode_child_kinds(p, g, c);
 		else if (dict && decode_child_codes(p, g, c))

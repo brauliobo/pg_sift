@@ -87,18 +87,7 @@ note_miss(SiftAggMapPreagg *m, Relation rel, const char *slug, bool fixable)
 	}
 }
 
-/* The function takes apart a map (the cube of its members) or an array of objects or strings (a cube of SIFT_PCUBE_LIST) */
-static bool
-elem_fn_map(SiftAggElemFn fn)
-{
-	return fn >= SAGG_E_EACH;
-}
 
-static bool
-fn_ok(SiftAggElemFn fn)
-{
-	return elem_fn_map(fn) || fn == SAGG_E_RECORDSET || fn == SAGG_E_ELEMS_TEXT || fn == SAGG_E_MEMBERS;
-}
 
 /* every value of the IN predicate is a key of the dimension: a row it passes joins it */
 static bool
@@ -153,7 +142,7 @@ sift_agg_map_preagg_begin(UnRun *u)
 	SiftAggMapPreagg *m;
 	uint64		dims;
 
-	if (u->x->elem.image != 0 || !sift_agg_elem_cells_ok(spec, u->eev, &dims) || !fn_ok(u->x->elem.fn) || (u->x->where != NIL && !u->where_preds) || !joins_once(u))
+	if (u->x->elem.image != 0 || !sift_agg_elem_cells_ok(spec, u->eev, &dims) || !sift_agg_preagg_fn_ok(u->x->elem.fn) || (u->x->where != NIL && !u->where_preds) || !joins_once(u))
 		return NULL;
 	m = palloc0(sizeof(SiftAggMapPreagg));
 	*m = (SiftAggMapPreagg) {.u = u,.spec = spec,.dims = dims,.fonly = sift_agg_elem_filter_only(spec, u->eev)};
@@ -186,14 +175,6 @@ sift_agg_map_preagg_end(SiftAggMapPreagg *m)
 
 /* ---- the cube of a part ---- */
 
-static int
-find_meas(const SiftPreaggCubeDesc *cd, int leaf)
-{
-	for (int i = 0; i < cd->nmeasures; i++)
-		if (cd->meas_leaf[i] == leaf)
-			return i;
-	return -1;
-}
 
 /* The dimension of the cube that element column c is (in a part of a sift_table, the column the store maps its leaf to), -1: none */
 static int
@@ -207,14 +188,6 @@ col_dim(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCub
 	return -1;
 }
 
-static int
-find_dist(const SiftPreaggCubeDesc *cd, int leaf)
-{
-	for (int i = 0; i < cd->ndistinct; i++)
-		if (cd->dist_leaf[i] == leaf)
-			return i;
-	return -1;
-}
 
 /* Where each aggregate is in the cube; false when one reads what the cube does not keep */
 static bool
@@ -237,7 +210,6 @@ bind_aggs(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 		{
 			const bool	is_str = sift_agg_class(a->arg.typid) == SAGG_C_TEXT;
 			int			leaf;
-			const SiftPartDict *pd;
 
 			if (a->arg.src == SAGG_SRC_ELEM)
 				leaf = sift_f2_offer_leaf(o, e->col_leaf[a->arg.slot]);
@@ -249,13 +221,8 @@ bind_aggs(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 					return false;
 				leaf = sift_f2_offer_leaf(o, m->u->cols[slot].leaf);
 			}
-			if ((i = find_dist(cd, leaf)) < 0)
+			if ((i = sift_agg_preagg_find_dist(cd, leaf)) < 0 || !sift_agg_preagg_dist_dict(o, leaf, is_str, &pb->ddict[i]))
 				return false;
-			pd = sift_part_dict_load(o->rel, o->part, leaf, SIFT_DICT_KIND_STR);
-			if (is_str != (pd != NULL))
-				return false;
-			if (is_str)
-				pb->ddict[i] = (SiftKeyDict) {.d = {.n = pd->n,.off = pd->off,.bytes = pd->bytes,.part = true},.gen = sift_agg_dict_gen(o->rel, o->desc->part_gen)};
 			pb->meas[j] = MAP_DIST_ONLY;
 			pb->dist[j] = i;
 			pb->dist_str[j] = is_str;
@@ -263,7 +230,7 @@ bind_aggs(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 		}
 		else if (d >= 0)
 			pb->meas[j] = MAP_DIM_COUNT(d);
-		else if ((i = find_meas(cd, sift_f2_offer_leaf(o, e->col_leaf[a->arg.slot]))) < 0 ||
+		else if ((i = sift_agg_preagg_find_meas(cd, sift_f2_offer_leaf(o, e->col_leaf[a->arg.slot]))) < 0 ||
 				 (a->kind != SAGG_COUNT && (cd->meas_kind[i] >= SIFT_PMEAS_F4) != (sift_agg_class(a->arg.typid) == SAGG_C_F64)))
 			return false;
 		else
@@ -276,7 +243,7 @@ bind_aggs(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 static bool
 bind_dims(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, MapBind *pb)
 {
-	const uint8 kind = elem_fn_map(m->spec->ext->elem.fn) ? SIFT_PCUBE_ELEMENTS : SIFT_PCUBE_KIND;
+	const uint8 kind = sift_agg_preagg_fn_map(m->spec->ext->elem.fn) ? SIFT_PCUBE_ELEMENTS : SIFT_PCUBE_KIND;
 
 	if ((cd->flags & SIFT_PCUBE_KIND) != kind || (kind == SIFT_PCUBE_ELEMENTS && cd->ndims != 1))
 		return false;
@@ -377,21 +344,6 @@ bind_bins(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 	return pb->bcol < 0 || (cuts_apart(cd) && bin_filters(m, cd, pb->bcol, &read) && bin_aggs(m, cd, read, pb->meas));
 }
 
-/* The dictionaries of the dimensions of strings of the cube; false when the part keeps none of one */
-static bool
-bind_dicts(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, MapBind *pb)
-{
-	for (int d = 0; d < cd->ndims; d++)
-	{
-		const SiftPartDict *pd = cd->dim_kind[d] == SIFT_PDIM_DICT32 ? sift_part_dict_load(o->rel, o->part, cd->dim_leaf[d], SIFT_DICT_KIND_STR) : NULL;
-
-		if (cd->dim_kind[d] == SIFT_PDIM_DICT32 && pd == NULL)
-			return false;
-		if (pd != NULL)
-			pb->dict[d] = (SiftKeyDict) {.d = {.n = pd->n,.off = pd->off,.bytes = pd->bytes,.part = true},.gen = sift_agg_dict_gen(o->rel, o->desc->part_gen)};
-	}
-	return true;
-}
 
 /* The cube of the part that holds the statement with the fewest dimensions */
 static void
@@ -416,7 +368,7 @@ bind_part(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
 	{
 		const SiftPreaggCubeDesc *cd = &pb->pp->cube[k];
 
-		if (cd->ndims < best && bind_dims(m, o, cd, &try) && bind_aggs(m, o, cd, &try) && bind_bins(m, o, cd, &try) && bind_dicts(o, cd, &try))
+		if (cd->ndims < best && bind_dims(m, o, cd, &try) && bind_aggs(m, o, cd, &try) && bind_bins(m, o, cd, &try) && sift_agg_preagg_dim_dicts(o, cd, try.dict))
 		{
 			best = cd->ndims;
 			pb->bcol = try.bcol;

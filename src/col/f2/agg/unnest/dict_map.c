@@ -261,8 +261,6 @@ sift_f2_unnest_dict_open(UnRun *u)
 	dm = MemoryContextAllocZero(cx, sizeof(UnDictMap));
 	dm->cx = cx;
 	dm->gcx = sift_mem_allocset_create(cx, "sift f2 unnest dict granule");
-	dm->last_gran = -1;
-	dm->keep_gran = -1;
 	for (int k = 0; k < u->spec->nderive; k++)
 	{
 		const SiftAggDerive *d = &u->spec->derive[k];
@@ -321,7 +319,8 @@ udm_prepare_granule(UnRun *u, UnDictMap *dm, const SiftGranuleDict *dict)
 	MemoryContext old = MemoryContextSwitchTo(dm->gcx);
 
 	MemoryContextReset(dm->gcx);
-	dm->keep_gran = -1;
+	dm->dict_gen = dict->gcx_gen;
+	dm->keep_gen = 0;
 	dm->dict_keep = NULL;
 	dm->dict_sv = MemoryContextAllocAligned(dm->gcx, Max(dict->n, 1) * sizeof(SiftStrView) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
 	for (uint32 c = 0; c < dict->n; c++)
@@ -352,6 +351,31 @@ udm_prepare_granule(UnRun *u, UnDictMap *dm, const SiftGranuleDict *dict)
 		}
 	}
 	MemoryContextSwitchTo(old);
+}
+
+void
+udm_use_dict(UnRun *u, UnDictMap *dm, const SiftGranuleDict *dict)
+{
+	if (!sift_dict_cache_valid(dict, dm->dict_gen))
+		udm_prepare_granule(u, dm, dict);
+}
+
+void
+sift_f2_unnest_dict_reset(UnRun *u)
+{
+	UnDictMap  *dm = u->dict_map;
+
+	if (dm == NULL)
+		return;
+	MemoryContextReset(dm->gcx);
+	dm->dict_gen = dm->keep_gen = 0;
+	dm->batch_active = false;
+	dm->dict = NULL;
+	dm->codes = NULL;
+	dm->valid0 = NULL;
+	dm->dict_sv = NULL;
+	dm->seen = NULL;
+	dm->dict_keep = NULL;
 }
 
 void
@@ -522,16 +546,7 @@ sift_f2_unnest_dict_fill_slot(UnRun *u, const SiftF2ExtBatch *b, UnParSlot *sl, 
 	dict = es->child_dict[0];
 	codes = (const uint32 *) es->child_data[0];
 	valid0 = es->child_valid[0];
-	{
-		const int64 gran = sift_f2_pull_stats(u->pull)->granules_read;
-
-		if (gran != dm->last_gran || dict != dm->last_dict)
-		{
-			udm_prepare_granule(u, dm, dict);
-			dm->last_gran = gran;
-			dm->last_dict = dict;
-		}
-	}
+	udm_use_dict(u, dm, dict);
 	dm->dict = dict;
 	dm->codes = codes;
 	dm->valid0 = valid0;
@@ -544,8 +559,9 @@ sift_f2_unnest_dict_fill_slot(UnRun *u, const SiftF2ExtBatch *b, UnParSlot *sl, 
 		sl->dict_codes[e] = udm_bit_at(valid0, first + e) ? codes[first + e] : dict->n;
 	if (cap > sl->dict_cap)
 	{
-		const uint32 nwords = (cap + 63) / 64 + 1;
 		const uint32 new_cap = Max(cap, sl->dict_cap * 2);
+		const uint32 nwords = (new_cap + 63) / 64 + 1;
+		const uint32 old_nwords = (sl->dict_cap + 63) / 64 + 1;
 		MemoryContext old = MemoryContextSwitchTo(dm->cx);
 
 		sl->dim_row = sl->dim_row == NULL ? palloc0(new_cap * sizeof(uint32)) : repalloc0(sl->dim_row, sl->dict_cap * sizeof(uint32), new_cap * sizeof(uint32));
@@ -555,7 +571,7 @@ sift_f2_unnest_dict_fill_slot(UnRun *u, const SiftF2ExtBatch *b, UnParSlot *sl, 
 			const size_t kw = dm->dim_kwidth;
 
 			sl->kexpr_data = udm_alloc_vec_buf(dm->cx, sl->kexpr_data, (Size) sl->dict_cap * kw, (Size) new_cap * kw);
-			sl->kexpr_valid = sl->kexpr_valid == NULL ? palloc0(nwords * sizeof(uint64)) : repalloc0(sl->kexpr_valid, ((sl->dict_cap + 63) / 64 + 1) * sizeof(uint64), nwords * sizeof(uint64));
+			sl->kexpr_valid = sl->kexpr_valid == NULL ? palloc0(nwords * sizeof(uint64)) : repalloc0(sl->kexpr_valid, old_nwords * sizeof(uint64), nwords * sizeof(uint64));
 		}
 		for (int k = 0; k < u->spec->nderive; k++)
 			if (dm->drv[k].active)
@@ -563,7 +579,7 @@ sift_f2_unnest_dict_fill_slot(UnRun *u, const SiftF2ExtBatch *b, UnParSlot *sl, 
 				const size_t w = dm->drv[k].width;
 
 				sl->drv_data[k] = udm_alloc_vec_buf(dm->cx, sl->drv_data[k], (Size) sl->dict_cap * w, (Size) new_cap * w);
-				sl->drv_valid[k] = sl->drv_valid[k] == NULL ? palloc0(nwords * sizeof(uint64)) : repalloc0(sl->drv_valid[k], ((sl->dict_cap + 63) / 64 + 1) * sizeof(uint64), nwords * sizeof(uint64));
+				sl->drv_valid[k] = sl->drv_valid[k] == NULL ? palloc0(nwords * sizeof(uint64)) : repalloc0(sl->drv_valid[k], old_nwords * sizeof(uint64), nwords * sizeof(uint64));
 			}
 		sl->dict_cap = new_cap;
 		MemoryContextSwitchTo(old);

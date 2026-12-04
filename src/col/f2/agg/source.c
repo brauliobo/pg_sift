@@ -91,8 +91,7 @@ typedef struct JoinSrc
 	MemoryContext strings;		/* the bytes of the long strings of the batch: the store's own go with the cursor that moves on */
 	/* parallel morsel state (used when in.par != NULL) */
 	const SiftSourceParState *par;
-	uint32		par_ref;
-	uint64		par_base;
+	F2MorselCursor par_cur;
 	MemoryContext par_gran_cx;
 	uint64	   *par_tag;
 	void	   *par_data[SIFT_AGG_MAX_COLS];
@@ -507,29 +506,36 @@ par_refill(JoinSrc *s)
 {
 	while (s->par_pos >= s->par_nrows)
 	{
-		const uint64 u = __atomic_fetch_add(s->par->next_unit, 1, __ATOMIC_RELAXED);
-		const SiftParPartRef *ref = NULL;
+		uint32		g;
+		const SiftParPartRef *ref = sift_f2_agg_morsel_next(&s->par_cur, s->par, &g);
 
-		while (s->par_ref < s->par->nrefs)
-		{
-			const SiftParPartRef *cand = (const SiftParPartRef *) ((const char *) s->par->refs + (Size) s->par_ref * s->par->ref_bytes);
-
-			if (u < s->par_base + cand->hdr.ngranules)
-			{
-				ref = cand;
-				break;
-			}
-			s->par_base += cand->hdr.ngranules;
-			s->par_ref++;
-		}
 		if (ref == NULL)
 			return false;
 		s->par_nrows = 0;
 		s->par_pos = 0;
 		MemoryContextReset(s->par_gran_cx);
-		sift_f2_store_scan_morsel(s->scan, ref, (uint32) (u - s->par_base), 1, par_gran_sink, s);
+		sift_f2_store_scan_morsel(s->scan, ref, g, 1, par_gran_sink, s);
 	}
 	return true;
+}
+
+const SiftParPartRef *
+sift_f2_agg_morsel_next(F2MorselCursor *c, const SiftSourceParState *par, uint32 *g)
+{
+	const uint64 u = __atomic_fetch_add(par->next_unit, 1, __ATOMIC_RELAXED);
+
+	for (; c->ref < par->nrefs; c->ref++)
+	{
+		const SiftParPartRef *ref = (const SiftParPartRef *) ((const char *) par->refs + (Size) c->ref * par->ref_bytes);
+
+		if (u < c->base + ref->hdr.ngranules)
+		{
+			*g = (uint32) (u - c->base);
+			return ref;
+		}
+		c->base += ref->hdr.ngranules;
+	}
+	return NULL;
 }
 
 static int

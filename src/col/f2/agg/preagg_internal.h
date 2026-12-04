@@ -50,6 +50,7 @@ typedef struct PartBind
 	const SiftPreaggQual *quals;
 	int			nquals;
 	SiftKeyDict dict[SIFT_PREAGG_MAX_DIMS];
+	SiftKeyDict *dist_dict;		/* [naggs]: of a distinct count of strings, the dictionary of the part that names its set */
 	Relation	rel;
 	const SiftPart *part;
 	SiftPreaggReads reads;		/* what the aggregates read of the measures */

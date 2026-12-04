@@ -206,6 +206,9 @@ exc_check(const SiftExcHeader *h, int nrows)
 			SIFT_FAIL_CORRUPT("sift: exception %u of a chunk of %d rows is out of order or past its rows", i, nrows);
 	if (e[h->n_entries].payload_off > h->payload_bytes)
 		SIFT_FAIL_CORRUPT("sift: the payloads of the exceptions of a chunk do not fit their %u bytes", h->payload_bytes);
+	for (int w = nrows / 64; (h->flags & SIFT_EXC_MASKED) && w < SIFT_EXC_MASK_WORDS; w++)
+		if (((const uint64 *) (h + 1))[w] & (w == nrows / 64 ? ~((UINT64CONST(1) << (nrows & 63)) - 1) : ~UINT64CONST(0)))
+			SIFT_FAIL_CORRUPT("sift: the mask of the exceptions of a chunk of %d rows names a row past them", nrows);
 }
 
 /* The rows of a key listed as 16-bit indexes: ascending inside the chunk, as the slices of vec.c bisect them */

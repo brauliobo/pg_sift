@@ -47,9 +47,8 @@ typedef struct UnDictJoinExpr
 typedef struct UnDictMap
 {
 	MemoryContext cx;
-	MemoryContext gcx;
-	int64		last_gran;
-	const SiftGranuleDict *last_dict;
+	MemoryContext gcx;			/* what was made of the dictionary of dict_gen (sift_dict_cache_valid) */
+	uint64		dict_gen;
 	bool		batch_active;
 	const SiftGranuleDict *dict;
 	const uint32 *codes;
@@ -87,7 +86,7 @@ typedef struct UnDictMap
 	SiftVec   **slot_vec;
 	SiftVec   **keyvec;
 	SiftVec   **argvec;
-	int64		keep_gran;
+	uint64		keep_gen;
 	uint64	   *dict_keep;
 	uint64	   *batch_keep;
 	uint32		batch_keep_cap;
@@ -102,6 +101,7 @@ udm_bit_at(const uint64 *m, uint32 i)
 extern void udm_copy_vec_cell(MemoryContext cx, SiftVecType t, int16 typlen, bool typbyval,
 							  void *dst_arr, uint32 dst_idx, const void *src_arr, uint32 src_idx);
 extern void udm_prepare_granule(UnRun *u, UnDictMap *dm, const SiftGranuleDict *dict);
+extern void udm_use_dict(UnRun *u, UnDictMap *dm, const SiftGranuleDict *dict);
 extern void udm_eval_expr_on_todo(MemoryContext dst_cx, SiftAggPgExpr *pg, SiftVecType vtype, int16 typlen, bool typbyval,
 								  const SiftStrView *dict_sv, uint32 dict_n, const uint32 *todo, uint32 ntodo,
 								  void *dst_data, uint64 *dst_valid, SiftVxOut *out);
