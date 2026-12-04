@@ -557,10 +557,10 @@ sift_agg_first_value_distinct(Query *q, bool apply)
 			te->expr = exprTypmod((Node *) value) == mod && exprCollation((Node *) value) == coll ? value :
 				(Expr *) makeRelabelType(value, exprType((Node *) te->expr), mod, coll, COERCE_IMPLICIT_CAST);
 		}
-		q->distinctClause = w->partitionClause;
 		foreach_node(SortGroupClause, key, w->partitionClause)
 			if (get_sortgroupref_clause_noerr(key->tleSortGroupRef, q->sortClause) == NULL)
 				q->sortClause = lappend(q->sortClause, key);
+		q->distinctClause = list_copy_head(q->sortClause, list_length(w->partitionClause));
 		foreach_node(SortGroupClause, key, w->orderClause)
 			if (get_sortgroupref_clause_noerr(key->tleSortGroupRef, q->sortClause) == NULL)
 				q->sortClause = lappend(q->sortClause, key);

@@ -613,6 +613,26 @@ key_index(RelOptInfo *rel, Node *doc)
 	return InvalidOid;
 }
 
+/* The clauses in the order of their security levels (PostgreSQL's order_qual_clauses keeps it too, but is not exported): a clause of a view or a policy before those of its user */
+static List *
+by_security_level(List *clauses)
+{
+	List	   *out = NIL;
+	Index		top = 0;
+
+	foreach_node(RestrictInfo, rinfo, clauses)
+		top = Max(top, rinfo->security_level);
+	for (Index level = 0; level <= top; level++)
+		foreach_node(RestrictInfo, rinfo, clauses)
+			if (rinfo->security_level == level)
+				out = lappend(out, rinfo);
+	return out;
+}
+
+/*
+ * The clauses of the scan: secure (below the level of the statement) and plain run on every row of the first pass, the cuts (of the score) on the rows of the second, after them. A
+ * clause of a level above that of a cut is a cut too: no row a policy or a view cuts by its score may reach a clause of its user
+ */
 static Plan *
 fallback_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans)
 {
@@ -624,8 +644,9 @@ fallback_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist,
 			   *queries = NIL,
 			   *any = NIL,
 			   *indexes = NIL;
+	Index		cut_level = UINT_MAX;
 
-	foreach_node(RestrictInfo, rinfo, clauses)
+	foreach_node(RestrictInfo, rinfo, by_security_level(clauses))
 	{
 		Node	   *clause = (Node *) rinfo->clause,
 				   *doc,
@@ -637,10 +658,13 @@ fallback_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist,
 			continue;
 		if (reads_score_of(clause, rel->relid))
 		{
+			cut_level = Min(cut_level, rinfo->security_level);
 			cuts = lappend(cuts, clause);
 			continue;
 		}
-		if (rinfo->security_level < root->qual_security_level)
+		if (rinfo->security_level > cut_level)
+			cuts = lappend(cuts, clause);
+		else if (rinfo->security_level < root->qual_security_level)
 			secure = lappend(secure, clause);
 		else
 			plain = lappend(plain, clause);

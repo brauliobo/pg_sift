@@ -106,6 +106,7 @@ CHECKS+=(
 	'ci-ready	scripts/test/ci-ready.sh'
 	'scaling-lock	scripts/test/scaling-gate.sh'
 	'relcache-slots	scripts/check/relcache-slots.sh --selftest && scripts/check/relcache-slots.sh'
+	'rescan		scripts/check/rescan.sh --selftest && scripts/check/rescan.sh'
 	'polling	scripts/check/polling.sh --selftest && scripts/check/polling.sh'
 	'threads	scripts/check/threads.sh --selftest && scripts/check/threads.sh'
 	'pipefail-grep	scripts/check/pipefail-grep.sh --selftest && scripts/check/pipefail-grep.sh'

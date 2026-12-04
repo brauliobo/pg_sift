@@ -4,6 +4,7 @@
  */
 #include "postgres.h"
 
+#include "access/nbtree.h"
 #include "access/xact.h"
 #include "catalog/pg_class.h"
 #include "catalog/pg_type_d.h"
@@ -90,6 +91,28 @@ agg_rel_security_ok(PlannerInfo *root, RelOptInfo *rel)
 		if (ri->security_level > 0)
 			return false;
 	return true;
+}
+
+bool
+agg_type_equal_image(Oid typid, Oid coll)
+{
+	TypeCacheEntry *tc = lookup_type_cache(typid, TYPECACHE_BTREE_OPFAMILY);
+	Oid			proc = OidIsValid(tc->btree_opf) ? get_opfamily_proc(tc->btree_opf, tc->btree_opintype, tc->btree_opintype, BTEQUALIMAGE_PROC) : InvalidOid;
+
+	return OidIsValid(proc) && DatumGetBool(OidFunctionCall1Coll(proc, coll, ObjectIdGetDatum(tc->btree_opintype)));
+}
+
+int
+agg_op_strategy(Oid opno, Oid type)
+{
+	const Oid	opf = lookup_type_cache(type, TYPECACHE_BTREE_OPFAMILY)->btree_opf;
+	const Oid	neg = get_negator(opno);
+
+	if (!OidIsValid(opf))
+		return 0;
+	if (op_in_opfamily(opno, opf))
+		return get_op_opfamily_strategy(opno, opf);
+	return OidIsValid(neg) && get_op_opfamily_strategy(neg, opf) == BTEqualStrategyNumber ? AGG_OP_NE : 0;
 }
 
 bool

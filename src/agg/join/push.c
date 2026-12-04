@@ -534,8 +534,7 @@ push_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist
 											   makeBoolean(scope != NIL)));
 	cs->custom_private = lappend(cs->custom_private, lthird(join));
 	cs->custom_exprs = scope == NIL ? NIL : list_make1(lsecond(scope));
-	sift_agg_collect_params((Node *) spec->indexqual, &cs->custom_exprs);
-	sift_agg_collect_params((Node *) spec->vqual, &cs->custom_exprs);
+	sift_agg_spec_collect_params(spec, &cs->custom_exprs);
 	cs->methods = &sift_agg_push_plan_methods;
 	cs->scan.plan.qual = lthird(best->custom_private);
 	root->glob->relationOids = lappend_oid(root->glob->relationOids, spec->relid);

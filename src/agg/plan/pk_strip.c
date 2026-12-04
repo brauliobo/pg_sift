@@ -29,6 +29,7 @@
 
 #include "agg/agg.h"
 #include "agg/plan/pk_strip.h"
+#include "agg/safety.h"
 #include "agg/unique_key.h"
 #include "core/compat.h"
 
@@ -272,7 +273,7 @@ pk_constraint_valid(Oid e_relid, AttrNumber e_att, Oid *pk_opfamily, Oid *pk_col
 	return found;
 }
 
-/* Verifies that A(a_att) has a validated, non-deferrable single-column FK to E(e_att) matching eq_opno/collation/opclass. */
+/* Verifies that A(a_att) has a validated, non-deferrable single-column FK to E(e_att) matching eq_opno/collation/opclass, whose equal keys are alike (agg_type_equal_image). */
 static bool
 fk_constraint_valid(Oid a_relid, AttrNumber a_att, Oid e_relid, AttrNumber e_att, Oid eq_opno, Oid eq_coll, Oid pk_opfamily, Oid pk_coll)
 {
@@ -283,7 +284,7 @@ fk_constraint_valid(Oid a_relid, AttrNumber a_att, Oid e_relid, AttrNumber e_att
 	bool		found = false;
 	Oid			a_type = get_atttype(a_relid, a_att);
 
-	if (get_op_opfamily_strategy(eq_opno, pk_opfamily) != BTEqualStrategyNumber)
+	if (get_op_opfamily_strategy(eq_opno, pk_opfamily) != BTEqualStrategyNumber || !agg_type_equal_image(a_type, pk_coll))
 		return false;
 	if (type_is_collatable(a_type))
 	{

@@ -27,6 +27,7 @@
 #include "utils/tuplesort.h"
 
 #include "agg/order/order.h"
+#include "agg/rescan.h"
 #include "core/cmp.h"
 #include "core/host.h"
 #include "core/memtrack.h"
@@ -565,10 +566,8 @@ rank_rescan(CustomScanState *node)
 	RankExec   *ex = (RankExec *) node;
 	PlanState  *child = linitial(node->custom_ps);
 
-	if (node->ss.ps.chgParam != NULL)
-		UpdateChangedParamSet(child, node->ss.ps.chgParam);
 	/* the same rows, again: only a sort that can go back to the start can, and only when the child's rows are the same */
-	if (ex->done && child->chgParam == NULL && ex->random)
+	if (ex->done && ex->random && child->chgParam == NULL && !bms_overlap(node->ss.ps.chgParam, child->plan->allParam))
 	{
 		if (ex->ts)
 			tuplesort_rescan(ex->ts);
@@ -583,8 +582,7 @@ rank_rescan(CustomScanState *node)
 	ex->done = false;
 	ex->why = NULL;
 	ex->mem = 0;
-	if (child->chgParam == NULL)
-		ExecReScan(child);
+	sift_agg_rescan_propagate(node);
 }
 
 static void

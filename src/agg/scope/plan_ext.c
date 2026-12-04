@@ -203,8 +203,9 @@ sift_agg_scope_check_dim_output_usage(PlannerInfo *root, Index relid, RelOptInfo
 		Node	   *g = get_sortgroupclause_expr(sgc, root->parse->targetList);
 		const Node *bare = sift_agg_strip_relabel(g);
 
-		if (IsA(bare, Var) && ((const Var *) bare)->varno == relid)
-			in_group = true;
+		if (IsA(bare, Var) && ((const Var *) bare)->varno == relid && !agg_coll_det(exprCollation(g)))
+			return false;
+		in_group |= IsA(bare, Var) && ((const Var *) bare)->varno == relid;
 		dim_out_walk(g, &ctx);
 	}
 	if (ctx.bad)

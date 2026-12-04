@@ -625,6 +625,8 @@ extern PGDLLIMPORT const CustomScanMethods sift_agg_ordered_plan_methods;
 extern void sift_agg_exec_begin(SiftAggSpec *spec, struct PlanState *ps);
 
 extern void sift_agg_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
+/* The executor parameters of every expression of the spec the node evaluates (sift_agg_collect_params), appended to *out: its custom_exprs */
+extern void sift_agg_spec_collect_params(const SiftAggSpec *spec, List **out);
 extern Plan *sift_agg_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
 /*
  * The aggregate of the statement over the columns of index ix (open as irel) of rel, or of the store of a sift_table, without its WHERE quals, for a scan that brings its own rows (agg/hybrid/plan.c): the keys and aggregates in

@@ -42,7 +42,15 @@ uses_elem_param(Node *n, void *context)
 	return n != NULL && (is_elem_param(n) || expression_tree_walker(n, uses_elem_param, context));
 }
 
-/* the quals with the first `key = ANY (array)` whose array the execution gives as `key = ` the template parameter; *array is that array */
+/* a value of the node's own execution: a parameter a sub-plan or an outer row sets, or a sub-plan, which a rescan may change after the scan has begun */
+static bool
+exec_value(Node *n, void *context)
+{
+	return n != NULL && ((IsA(n, Param) && ((const Param *) n)->paramkind == PARAM_EXEC) || IsA(n, SubPlan) || expression_tree_walker(n, exec_value, context));
+}
+
+/* the quals with the first `key = ANY (array)` whose array the start of the execution gives (as PostgreSQL's initial pruning steps: no executor parameter) as `key = ` the template
+ * parameter; *array is that array */
 static List *
 with_elem_param(List *quals, Expr **array)
 {
@@ -54,7 +62,7 @@ with_elem_param(List *quals, Expr **array)
 		Expr	   *arr = sa != NULL ? lsecond(sa->args) : NULL;
 
 		if (*array == NULL && arr != NULL && sa->useOr && !IsA(arr, Const) && !IsA(arr, ArrayExpr) && !contain_var_clause((Node *) arr) &&
-			!contain_volatile_functions((Node *) arr))
+			!contain_volatile_functions((Node *) arr) && !exec_value((Node *) arr, NULL))
 		{
 			Param	   *p = makeNode(Param);
 

@@ -54,7 +54,7 @@ SELECT label, runs_in_scan(q) AS scan, outcome(q, true) = outcome(q, false) AS s
  numeric(38,0) max and min        | f    | t    | [{"id": 1, "max": 8999999999999999999999
 (5 rows)
 
--- parts sorted by the text of a collation that is not C are not in its order: those statements stay with PostgreSQL, the same over a text of C run in the scan
+-- parts sorted by the text of a collation that is not C are not in its order: a node that runs over them sorts by the collation itself, and every answer is PostgreSQL's
 SELECT label, t AS "table", runs_in_scan(format(q, t)) AS scan, ordered(format(q, t), true) = ordered(format(q, t), false) AS same FROM (VALUES
 	('DISTINCT ON a text of a collation', $q$SELECT DISTINCT ON (label) label, id FROM %I ORDER BY label, id$q$),
 	('the first text of a partition', $q$SELECT DISTINCT ON (set_id) set_id, label FROM %I ORDER BY set_id, label$q$),
@@ -64,13 +64,13 @@ SELECT label, t AS "table", runs_in_scan(format(q, t)) AS scan, ordered(format(q
                label               |   table    | scan | same 
 -----------------------------------+------------+------+------
  DISTINCT ON a text of a collation | sorted_c   | t    | t
- DISTINCT ON a text of a collation | sorted_icu | f    | t
- a window partitioned by the text  | sorted_c   | f    | t
+ DISTINCT ON a text of a collation | sorted_icu | t    | t
+ a window partitioned by the text  | sorted_c   | t    | t
  a window partitioned by the text  | sorted_icu | f    | t
- the first rows by the text        | sorted_c   | f    | t
- the first rows by the text        | sorted_icu | f    | t
- the first text of a partition     | sorted_c   | f    | t
- the first text of a partition     | sorted_icu | f    | t
+ the first rows by the text        | sorted_c   | t    | t
+ the first rows by the text        | sorted_icu | t    | t
+ the first text of a partition     | sorted_c   | t    | t
+ the first text of a partition     | sorted_icu | t    | t
 (8 rows)
 
 -- the columns of a row the cut keeps come from that row, whatever ties the order has: the rows of ord 0 tie, so which of them row_number keeps is not fixed

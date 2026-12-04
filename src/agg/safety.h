@@ -9,8 +9,10 @@
 
 #include "postgres.h"
 
+#include "access/stratnum.h"
 #include "nodes/pathnodes.h"
 #include "nodes/primnodes.h"
+#include "utils/lsyscache.h"
 
 /* A policy, a security barrier or FORCE ROW LEVEL SECURITY applies to the relation or the sub-select the entry reads, for the invoking role or for the owner of the view it is read through */
 extern bool agg_rte_has_rls(PlannerInfo *root, const RangeTblEntry *rte);
@@ -25,6 +27,21 @@ extern bool agg_query_rte_has_rls(const Query *q, const RangeTblEntry *rte);
 extern bool agg_query_has_rls(PlannerInfo *root);
 /* Does the query read a relation with row-level security, or a security barrier view, at any level */
 extern bool agg_query_reads_rls(const Query *q);
+
+/* Values equal under the collation are the same bytes: a deterministic collation, or none (a type that is not collatable) */
+static inline bool
+agg_coll_det(Oid coll)
+{
+	return !OidIsValid(coll) || get_collation_isdeterministic(coll);
+}
+
+/* Values equal by the default equality of the type in the collation are alike in every function of them (BTEQUALIMAGE_PROC): an int, a text of a deterministic collation; not a
+ * numeric (1.0 = 1.00), a float (0 = -0) */
+extern bool agg_type_equal_image(Oid typid, Oid coll);
+
+/* The btree strategy (BTLessStrategyNumber .. BTGreaterStrategyNumber) of opno in the default operator family of type, AGG_OP_NE for the negator of its equality, 0 for neither */
+#define AGG_OP_NE	(BTMaxStrategyNumber + 1)
+extern int	agg_op_strategy(Oid opno, Oid type);
 
 /* A PARAM_EXTERN is in the tree: a generic plan keeps it, so no plan-time value, zone proof or constant may stand for it */
 extern bool agg_node_has_extern_param(const Node *node);

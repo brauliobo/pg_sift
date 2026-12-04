@@ -159,7 +159,7 @@ output_of(const Query *q)
 	return NULL;
 }
 
-/* x = ANY (ARRAY(sub-select)) as x IN (sub-select): the operator compares x to the output of the sub-select */
+/* x = ANY (ARRAY(sub-select)) as x IN (sub-select): the operator compares x to the output of the sub-select, an element of the array (not an array of a sub-select of arrays) */
 static Node *
 array_as_in(ScalarArrayOpExpr *sa, ScopeRels *s)
 {
@@ -171,6 +171,8 @@ array_as_in(ScalarArrayOpExpr *sa, ScopeRels *s)
 	if (!sa->useOr || arr == NULL || arr->subLinkType != ARRAY_SUBLINK || !plain_subselect((Query *) arr->subselect) || !reads_walker(arr->subselect, s))
 		return NULL;
 	te = output_of((Query *) arr->subselect);
+	if (exprType((Node *) te->expr) != get_element_type(exprType((Node *) arr)))
+		return NULL;
 	p = makeNode(Param);
 	*p = (Param) {.xpr.type = T_Param,.paramkind = PARAM_SUBLINK,.paramid = te->resno,.paramtype = exprType((Node *) te->expr),.paramtypmod = exprTypmod((Node *) te->expr),
 	.paramcollid = exprCollation((Node *) te->expr),.location = -1};
