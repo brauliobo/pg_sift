@@ -388,6 +388,14 @@ sift_dir_read(Relation rel)
 }
 
 void
+sift_dir_free(SiftDirSnapshot *snap)
+{
+	if (snap->chain != NULL)
+		pfree(snap->chain);
+	pfree(snap);
+}
+
+void
 sift_dir_update(Relation rel, const SiftDirChange *chg)
 {
 	SiftMetaPageData meta = {0};

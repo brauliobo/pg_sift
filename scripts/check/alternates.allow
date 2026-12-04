@@ -126,6 +126,7 @@ test/expected/agg/jsonb_map_keyread_1.out	a1d884e7164f7a95109acf72bc8a21bb08d521
 test/expected/agg/jsonb_map_keyread_1.out	dca4d93920e74ec2c453e930608bf5a86a9d5382	17	
 test/expected/agg/jsonb_map_keyread_1.out	f584e0bcf3fdc3c1a992f77226cbdd80a0ba34b0	17	QUERY PLAN
 test/expected/agg/lateral_flatten_f2_1.out	6f540c46750276a381d5c0b16ae5a727f774094b	17	cast of an excluded row | t    | t    | [{"n": 1, "day": "2026-02-01", "total":
+test/expected/agg/lateral_flatten_f2_1.out	7cad05d159a3133c605df37fe73d368993d77923	17	chained | t    | t    | [{"n": 0, "k2": null, "day": "2026-01-04", "category":
 test/expected/agg/lateral_flatten_f2_1.out	c898e7851734dc226ee26ee83ef2e75072874d9d	17	cast out of range | t    | t    | 22003 integer out of range
 test/expected/agg/lateral_table_params_1.out	dca3cde8c6c22a3c3bdec2ec717d22ab8d31e66d	17	5 | f1  | Sift Distinct On  |           4 |       0
 test/expected/agg/left_each_1.out	3390be55689957109a853f0e1bc134c2e93e046b	17	label   | scan | same |          outcome
@@ -346,6 +347,12 @@ test/expected/table/bitmap_lazy_1.out	3bebe8a72273692aa52a1e20b6f6f0e932216dbb	1
 test/expected/table/bitmap_lazy_1.out	79155da5cec25c38bf367a2700c1cd860818cba4	17	QUERY PLAN
 test/expected/table/bitmap_lazy_1.out	b1bd82d5dcf96eecdfa91ca28d26c2358089f3ee	17	f
 test/expected/table/bitmap_recheck_1.out	1ef3977a33c9e623a3603d638efa7d8da541b7bf	17	brc_f2 | t
+test/expected/table/f2/bitmap_lossy_col_delta_1.out	761e2b585e3e895ad05424ed714835aef4e7cd37	17	name      | lossy | as_heap | as_seqscan
+test/expected/table/f2/bitmap_lossy_col_delta_1.out	940d0cf869ae90044cca702f8fbfb56eace59d50	17	problems
+test/expected/table/f2/bitmap_lossy_col_delta_1.out	a5a83a57c5c88bf996236e14c571c4b34059efdc	17	moved
+test/expected/table/f2/bitmap_lossy_col_delta_1.out	e41a82a94f35cf645941dfebb95ec9279ed5faf1	17	update_reads_lossy
+test/expected/table/f2/bitmap_lossy_col_delta_1.out	e4ae0f63d65141c4afd9d6af25b2d5b26b830955	17	name     | lossy | as_heap | as_seqscan
+test/expected/table/f2/bitmap_lossy_col_delta_1.out	e87879013d757f999b224ed819cf0fdb55f9d4da	17	busy
 test/expected/table/f2/fetch_1.out	8b73b2cbd394efecc960a1f90aa319b7d66cf1c3	17	sift_lines
 test/expected/table/f2/parallel_index_staged_dml_1.out	d180d4c3f978ecfb02e590b5eb5dbcf08f455fd7	17	bitmap
 test/expected/table/f2/parity_1.out	03b666735fa26a3b749a14c9538e29a62d55f585	17	assert_eq
