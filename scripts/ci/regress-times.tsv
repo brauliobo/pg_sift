@@ -1106,6 +1106,7 @@ col/f2/scope_delta_leaf	0.35
 col/f2/scope_fused_maps_dims	2.00
 col/f2/scope_live	3.90
 col/f2/scope_live_new_key	1.00
+col/f2/scope_maps_buckets_keys	2.00
 col/f2/scope_member_anykey	1.00
 col/f2/scope_merge_scale	2.50
 col/f2/scope_minidelta_warm	1.00

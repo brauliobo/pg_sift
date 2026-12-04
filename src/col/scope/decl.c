@@ -792,6 +792,17 @@ sift_scope_coded(Relation index)
 	return false;
 }
 
+/* Is the key of scope ord of the index a date, timestamp or timestamptz column */
+bool
+sift_scope_stamp_key_of(Relation index, int ord)
+{
+	const SiftScopeSpec *s = sift_scope_specs(index)->s[ord];
+	Oid			rel = sift_conn_relation_oid(index->rd_index->indrelid, s->rel.schema, s->rel.name, NoLock, true);
+	Oid			type = OidIsValid(rel) ? get_atttype(rel, get_attnum(rel, s->rel.b)) : InvalidOid;
+
+	return sift_scope_word_type(type) && !sift_conn_integer_type(type);
+}
+
 /* Does the index declare a scope whose key is a date, timestamp or timestamptz column: format major 2 summarizes it, format major 1 does not */
 bool
 sift_scope_stamp_key(Relation index)
@@ -799,14 +810,8 @@ sift_scope_stamp_key(Relation index)
 	SiftScopeSpecs *specs = sift_scope_specs(index);
 
 	for (int c = 0; specs != NULL && c < specs->n; c++)
-	{
-		const SiftScopeSpec *s = specs->s[c];
-		Oid			rel = sift_conn_relation_oid(index->rd_index->indrelid, s->rel.schema, s->rel.name, NoLock, true);
-		Oid			type = OidIsValid(rel) ? get_atttype(rel, get_attnum(rel, s->rel.b)) : InvalidOid;
-
-		if (sift_scope_word_type(type) && !sift_conn_integer_type(type))
+		if (sift_scope_stamp_key_of(index, c))
 			return true;
-	}
 	return false;
 }
 

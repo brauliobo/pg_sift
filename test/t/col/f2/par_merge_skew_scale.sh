@@ -175,7 +175,8 @@ run_build() {
 	local workers=$3
 	local create_stmt
 	if [[ $mode == concurrent ]]; then
-		create_stmt="CREATE INDEX CONCURRENTLY ${idx} ON facts ${INDEX_SPEC};"
+		create_stmt="CREATE INDEX CONCURRENTLY ${idx} ON facts ${INDEX_SPEC};
+		SELECT sift._test_f2_track_seal_step('${idx}', true, NULL) \\g /dev/null"
 	else
 		create_stmt="CREATE INDEX ${idx} ON facts ${INDEX_SPEC};"
 	fi

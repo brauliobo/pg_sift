@@ -102,6 +102,11 @@ wait_for() {
 	done
 	eval "$1"
 }
+# track_seal NODE INDEX: a concurrent build (CREATE INDEX or REINDEX CONCURRENTLY) leaves its word that every delete reaches the index to the maintenance step TRACK_SEAL, and the
+# scope summary is not read until it runs (sift_f2_deletes_heard); the nodes run no maintenance worker, so the step is run here, after the statement ended
+track_seal() {
+	[[ $(sql "$1" "SELECT sift._test_f2_track_seal_step('$2', true, NULL)") == done ]] || bail "TRACK_SEAL did not seal $2"
+}
 # wait_stable NODE SQL SECONDS: the background work has stopped changing what the query SQL returns: no sift worker and the same value for 3 polls
 # in a row (progress stops; the target is checked by the test). SECONDS is a safety cap that a loaded host does not reach
 wait_stable() {

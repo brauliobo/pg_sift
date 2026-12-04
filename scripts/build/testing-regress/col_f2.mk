@@ -118,6 +118,7 @@ TESTING_REGRESS += col/f2/scope_fused_maps_dims
 TESTING_REGRESS += col/f2/scope_layerb_query_matrix
 TESTING_REGRESS += col/f2/scope_live
 TESTING_REGRESS += col/f2/scope_live_zero_blackout
+TESTING_REGRESS += col/f2/scope_maps_buckets_keys
 TESTING_REGRESS += col/f2/scope_merge_scale
 TESTING_REGRESS += col/f2/scope_par_fused
 TESTING_REGRESS += col/f2/scope_prebuilt

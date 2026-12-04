@@ -52,6 +52,7 @@ wait "$BUILDER"; built=$?
 check "the build ends beside the writers" test "$built" == 0
 check "the log holds the records of the writers and none of the $PAIRS pairs the pass added" test "$(records)" == 10
 check "the index is valid and the journal is valid" test "$(sql jv "SELECT count(*) FROM pg_index WHERE NOT indisvalid")" == 0
+track_seal jv events_col
 check "the read is from the summary ($(verdict))" test "$(verdict)" == "Stored summary"
 check "... and is the join's, with the pairs the writers changed" same
 check "the summary is of the parts of the first pass: the members the writers changed are patched in from the log ($(cube))" test "$(cube)" == "Corrected with changes"
@@ -60,6 +61,7 @@ check "the index verifies" test -z "$(sql jv "SELECT sift.col_verify('events_col
 # nothing written during the pass: the journal is empty when the statement ends, and records the next pair
 sql jv "DROP INDEX events_col" "VACUUM tenant_scope" >/dev/null
 check "a build with no writers leaves the journal with no record" test "$(sql jv "CREATE INDEX CONCURRENTLY events_col ON events USING sift_col (id, dim_a_id, created_at, v) WITH ($SCOPE)" >/dev/null; records)" == 0
+track_seal jv events_col
 sql jv "INSERT INTO tenant_scope SELECT min(m), 12 FROM generate_series(1, 400) m WHERE NOT EXISTS (SELECT 1 FROM tenant_scope t WHERE t.dim_a_id = m AND t.tenant_id = 12)" >/dev/null
 check "... and the first pair written after it is its first record and a changed member the read patches in" test "$(records)|$(cube)" == "1|Corrected with changes"
 check "... and the read patches it and is the join's" same

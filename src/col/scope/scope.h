@@ -165,6 +165,7 @@ extern bool sift_scope_coded(Relation index);
 extern bool sift_scope_member_text(Relation index, int scope);
 /* Does the index declare a scope keyed by a date, timestamp or timestamptz column: only format major 2 holds it */
 extern bool sift_scope_stamp_key(Relation index);
+extern bool sift_scope_stamp_key_of(Relation index, int ord);
 /*
  * The journals of the scopes of the index, made with the writers of the scope relations held out to the end of the statement. read_after: the build reads the relations under snapshots it takes
  * after this call, so that it stamps the segments with the journal it makes here (else the first scope index of a relation says "unfilled" until a REINDEX)
