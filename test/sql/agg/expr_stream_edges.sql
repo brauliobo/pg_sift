@@ -2,7 +2,7 @@
 -- the FILTER programs of a Sift Streaming Aggregate outlive the call that compiled them; count, min and max of float8 values whose sum overflows do not raise, sum and avg do;
 -- date_trunc in a zone named by a fixed-offset abbreviation (CET is +01:00 all year); a LIKE whose pattern is a NULL parameter still evaluates its text; a date cast to timestamptz
 -- out of range in the session zone; date_bin strides whose microseconds overflow, or whose origin past them would; integer and boolean casts of declared JSONB paths read beside an unnest;
--- constants of a two-level FILTER a double cannot hold, or holds only as an infinity; the ->> text of the members of a float8 map whose values are of every JSON type.
+-- constants of a two-level FILTER a double cannot hold, or holds only as an infinity; the ->> text of the members of a float8 map whose values are of every JSON type; members of an element whose cast raises.
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET sift.agg_force = on;
@@ -161,5 +161,35 @@ CREATE INDEX jt_col ON jt USING sift_col (id, m) WITH (paths = 'm.* float8');
 VACUUM ANALYZE jt;
 SELECT k, (check_q(format($$SELECT m->>%L, count(*) FROM jt GROUP BY 1$$, k))).* FROM unnest(ARRAY['i', 'b', 'x', 's', 'z', 'o', 'q', 'nope']) k;
 
-DROP TABLE st, tzc, ju, fl, jt;
+-- a member of an element whose cast raises ("x" as an integer): the statement raises only where PostgreSQL evaluates the cast, an aggregate that reads no member of the element
+-- does not raise it, a lookup join of groups that share entities (each pair weighted by its groups) keeps the elements apart, and the error the statement raises reaches the client
+CREATE TABLE eg (entity_id int NOT NULL, group_id int NOT NULL, deleted_at timestamptz) WITH (autovacuum_enabled = false);
+CREATE UNIQUE INDEX eg_live ON eg (entity_id, group_id) WHERE deleted_at IS NULL;
+INSERT INTO eg SELECT e, 1, NULL FROM generate_series(1, 20) e;
+INSERT INTO eg SELECT e, 2, NULL FROM generate_series(11, 32) e;
+INSERT INTO eg SELECT e, 4 + (e - 41) / 20, NULL FROM generate_series(33, 180) e;
+CREATE TABLE fx (id int PRIMARY KEY, entity_id int NOT NULL, items jsonb) WITH (autovacuum_enabled = false);
+INSERT INTO fx SELECT i, 1 + i % 180, jsonb_build_array(jsonb_build_object('kind', 'a', 'q', i % 7),
+	jsonb_build_object('kind', 'b', 'q', CASE WHEN i % 50 = 0 THEN to_jsonb('x'::text) ELSE to_jsonb(i % 5) END)) FROM generate_series(1, 12000) i;
+CREATE INDEX fx_col ON fx USING sift_col (id, entity_id, items) WITH (paths = 'items[]{kind text, q int4}');
+VACUUM ANALYZE fx;
+ANALYZE eg;
+SET seq_page_cost = 1000;
+SET random_page_cost = 1000;
+SELECT q, (check_q(q)).* FROM (VALUES
+	($$SELECT count(*), count(*) FILTER (WHERE e->>'kind' = 'b'), sum((e->>'q')::int) FILTER (WHERE e->>'kind' = 'a') FROM fx f CROSS JOIN LATERAL jsonb_array_elements(f.items) e$$),
+	($$SELECT count(*), sum((e->>'q')::int) FILTER (WHERE e->>'kind' = 'a') FROM fx f JOIN eg g ON g.entity_id = f.entity_id CROSS JOIN LATERAL jsonb_array_elements(f.items) e
+		WHERE g.group_id IN (1, 2) AND g.deleted_at IS NULL$$),
+	($$SELECT count(*), sum((e->>'q')::int) FILTER (WHERE e->>'kind' = 'b') FROM fx f JOIN eg g ON g.entity_id = f.entity_id CROSS JOIN LATERAL jsonb_array_elements(f.items) e
+		WHERE g.group_id IN (1, 2) AND g.deleted_at IS NULL$$)
+) v(q);
+\set VERBOSITY terse
+SELECT count(*), sum((e->>'q')::int) FILTER (WHERE e->>'kind' = 'b') FROM fx f JOIN eg g ON g.entity_id = f.entity_id CROSS JOIN LATERAL jsonb_array_elements(f.items) e
+	WHERE g.group_id IN (1, 2) AND g.deleted_at IS NULL;
+SELECT count(*) FILTER (WHERE e->>'kind' = 'b'), sum((e->>'q')::int) FROM fx f CROSS JOIN LATERAL jsonb_array_elements(f.items) e;
+\set VERBOSITY default
+RESET seq_page_cost;
+RESET random_page_cost;
+
+DROP TABLE st, tzc, ju, fl, jt, fx, eg;
 DROP FUNCTION answer(text), node_of(text), check_q(text), deep(int), group_key(text);
