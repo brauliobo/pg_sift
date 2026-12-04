@@ -320,7 +320,7 @@ filter_machine(SiftAggBq *bq, SiftBatchSel *bs)
 		bq->col[i] = *bq->src[i];
 		bq->col[i].type = c->type;
 		bq->col[i].scale = c->scale;
-		if (c->type == SVEC_I32)
+		if (c->type == SVEC_I32 && bq->src[i]->type != SVEC_I32)
 		{
 			const int64 *wide = bq->src[i]->data;
 

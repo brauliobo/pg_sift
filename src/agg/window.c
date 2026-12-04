@@ -65,7 +65,7 @@ struct SiftWindowExec
 	Size		row_size;
 	uint32		cap;
 	FuncState	fs[SIFT_WIN_MAX_FUNCS];
-	uint64		cand_tag;			/* SWIN_MODE_DISTINCT_LAST: the last row of the partition so far */
+	SiftWinRow *distinct_row;	/* the row DISTINCT ON emits; SWIN_MODE_DISTINCT_LAST: the last row of the partition so far */
 	bool		has_cand;
 	uint64		yield_at;
 	uint64		seen;			/* rows that reached the offset and limit gate */
@@ -185,6 +185,8 @@ sift_window_create(MemoryContext cxt, const SiftWindowSpec *spec, uint64 max_byt
 	w->row_size = offsetof(SiftWinRow, res) + spec->n_funcs * sizeof(SiftWinVal);
 	w->max_bytes = Max(max_bytes, w->fixed_bytes + (uint64) w->cap * w->row_size);
 	w->ring = alloc_i128(cxt, (Size) w->cap * w->row_size);
+	if (spec->mode != SWIN_MODE_WINDOW)
+		w->distinct_row = alloc_i128(cxt, w->row_size);
 	return w;
 }
 
@@ -202,6 +204,8 @@ sift_window_free(SiftWindowExec *w)
 		BufFileClose(w->spill);
 	if (w->replay)
 		pfree(w->replay);
+	if (w->distinct_row)
+		pfree(w->distinct_row);
 	pfree(w->ring);
 	pfree(w->col);
 	pfree(w->colv);
@@ -490,10 +494,8 @@ close_partition(SiftWindowExec *w)
 		return;
 	if (w->spec.mode == SWIN_MODE_DISTINCT_LAST && w->has_cand)
 	{
-		SiftWinRow row = {.tag = w->cand_tag,.part_idx = w->n_recv - 1};
-
 		w->has_cand = false;
-		emit_row(w, &row);
+		emit_row(w, w->distinct_row);
 	}
 	if (w->spec.mode == SWIN_MODE_WINDOW)
 	{
@@ -743,17 +745,15 @@ row_step(SiftWindowExec *w, uint16 i, bool pstart, bool ostart)
 	w->st.rows_looked++;
 	if (w->spec.mode != SWIN_MODE_WINDOW)
 	{
-		SiftWinRow	row;
-
-		fill_row(w, i, &row);
+		fill_row(w, i, w->distinct_row);
+		w->distinct_row->res_nulls = (uint16) ((1u << w->spec.n_funcs) - 1);
 		if (w->spec.mode == SWIN_MODE_DISTINCT_FIRST)
 		{
-			emit_row(w, &row);
+			emit_row(w, w->distinct_row);
 			skip_partition(w);
 		}
 		else
 		{
-			w->cand_tag = row.tag;
 			w->has_cand = true;
 			w->n_recv++;
 		}
