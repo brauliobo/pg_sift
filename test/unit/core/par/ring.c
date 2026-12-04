@@ -23,7 +23,7 @@ typedef struct RingCtx
 	struct RingCtx *inner;		/* a run the leader makes from feed_slot, of the item inner_at */
 	uint32		inner_at;
 	uint32		cancel_in_may_feed_at;	/* the fed item at which may_feed is interrupted */
-	atomic_int	hang;			/* the first item a helper takes does not end until hang_release */
+	atomic_int	hang;			/* the first item a helper takes does not end until hang_release, and the leader's items until a helper took it */
 	atomic_int	hang_taken;
 	atomic_int	hang_release;
 	pthread_t	leader;
@@ -125,6 +125,8 @@ ring_phase1(void *vc, int t, uint32 lo, uint32 hi, SiftArena *scratch, uint32 *d
 	if (t != 0 && atomic_load(&c->hang) && atomic_exchange(&c->hang_taken, 1) == 0)
 		while (!atomic_load(&c->hang_release))
 			usleep(1000);
+	while (t == 0 && atomic_load(&c->hang) && !atomic_load(&c->hang_taken))
+		usleep(1000);
 	*done = 0;
 	SIFT_CHECK(sift_arena_alloc(scratch, 64, 8) != NULL);
 	if (lo == c->fail_at)
