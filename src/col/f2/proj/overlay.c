@@ -169,6 +169,7 @@ sift_proj_overlay_mask(const SiftProjOverlayIn *in, uint64 *mask)
 {
 	int			n = 0;
 
+	SIFT_INVARIANT(in->nrows <= SIFT_DV_MASK_WORDS * 64, "a granule of %u rows within the mask", in->nrows);
 	memset(mask, 0, SIFT_DV_MASK_WORDS * sizeof(uint64));
 	for (uint32 r = 0; r < in->nrows; r++)
 	{

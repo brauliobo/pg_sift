@@ -10,6 +10,7 @@
 
 #include "col/f2/agg/proj/pred.h"
 #include "col/f2/proj/proj.h"
+#include "core/int128.h"
 #include "core/memtrack.h"
 
 /* Where the stored columns of a measure are in the layout of the part a row is absorbed from: found once for the layout, not for each row */
@@ -156,20 +157,22 @@ sift_proj_cube_new(const SiftProjSpec *s, const SiftProjColumns *cols)
 static void
 rehash(SiftProjCube *c, uint64 tabcap)
 {
-	if (c->tab != NULL)
-		pfree(c->tab);
-	c->tabcap = tabcap;
 	/* check-memory: allow bounded by caller work_mem or maintenance_work_mem budget */
-	c->tab = MemoryContextAllocHuge(c->cx, (Size) tabcap * sizeof(*c->tab));
-	memset(c->tab, 0, (Size) tabcap * sizeof(*c->tab));
+	uint64	   *tab = MemoryContextAllocHuge(c->cx, (Size) tabcap * sizeof(*tab));
+
+	memset(tab, 0, (Size) tabcap * sizeof(*tab));
 	for (uint64 i = 0; i < c->ngroups; i++)
 	{
 		uint64		at = c->hash[i] & (tabcap - 1);
 
-		while (c->tab[at] != 0)
+		while (tab[at] != 0)
 			at = (at + 1) & (tabcap - 1);
-		c->tab[at] = i + 1;
+		tab[at] = i + 1;
 	}
+	if (c->tab != NULL)
+		pfree(c->tab);
+	c->tab = tab;
+	c->tabcap = tabcap;
 }
 
 static SiftProjGroup *
@@ -187,11 +190,13 @@ group_for(SiftProjCube *c, const SiftCell *key)
 			return c->g[c->tab[at] - 1];
 	if (c->ngroups == c->cap)
 	{
-		c->cap = c->cap == 0 ? 64 : c->cap * 2;
+		const uint64 cap = c->cap == 0 ? 64 : c->cap * 2;
+
 		/* check-memory: allow bounded by caller work_mem or maintenance_work_mem budget */
-		c->g = c->g == NULL ? MemoryContextAllocHuge(c->cx, (Size) c->cap * sizeof(SiftProjGroup *)) : repalloc_huge(c->g, (Size) c->cap * sizeof(SiftProjGroup *));
+		c->g = c->g == NULL ? MemoryContextAllocHuge(c->cx, (Size) cap * sizeof(SiftProjGroup *)) : repalloc_huge(c->g, (Size) cap * sizeof(SiftProjGroup *));
 		/* check-memory: allow bounded by caller work_mem or maintenance_work_mem budget */
-		c->hash = c->hash == NULL ? MemoryContextAllocHuge(c->cx, (Size) c->cap * sizeof(uint64)) : repalloc_huge(c->hash, (Size) c->cap * sizeof(uint64));
+		c->hash = c->hash == NULL ? MemoryContextAllocHuge(c->cx, (Size) cap * sizeof(uint64)) : repalloc_huge(c->hash, (Size) cap * sizeof(uint64));
+		c->cap = cap;
 	}
 	g = c->g[c->ngroups] = MemoryContextAllocZero(c->groups, c->group_bytes);
 	g->key = (SiftCell *) (g + 1);
@@ -316,6 +321,7 @@ find_col(const SiftProjLayoutCol *layout, int n, int measure, SiftProjRole role)
 	for (int i = 0; i < n; i++)
 		if (layout[i].measure == measure && layout[i].role == role)
 			return i;
+	SIFT_INVARIANT(false, "the layout of a stored projection has role %d of measure %d", (int) role, measure);
 	return -1;
 }
 
@@ -362,7 +368,7 @@ state_of_stored(const SiftProjSpec *src, const int *at, int m, const SiftCell *s
 			break;
 		case SPM_SUM:
 		case SPM_AVG:
-			st.sum = (int128) (((uint128) (uint64) stored[at[0]].i << 64) | (uint64) stored[at[1]].i);
+			st.sum = sift_i128_from_parts(stored[at[0]].i, (uint64) stored[at[1]].i);
 			st.cnt = stored[at[2]].i;
 			break;
 		default:
@@ -418,6 +424,7 @@ sift_proj_cube_absorb(SiftProjCube *c, const SiftProjSpec *src, const SiftProjLa
 
 	for (int i = 0; i < c->spec.nkeys; i++)
 	{
+		SIFT_INVARIANT(map->src_key[i] >= 0 && map->src_key[i] < nlayout, "a stored key column within the layout");
 		key[i] = stored[map->src_key[i]];
 		if (map->unit[i] != SPU_NONE && !key[i].isnull)
 			key[i].i = sift_proj_trunc_cell((SiftProjTime) c->cols->col[c->spec.key[i].leaf].time, key[i].i, (SiftProjUnit) map->unit[i]);

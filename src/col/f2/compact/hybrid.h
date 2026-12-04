@@ -151,6 +151,7 @@ extern void sift_hybrid_emit_side(SiftHybridCtx *hx, SiftHybridOutGran *grans, u
 
 extern bool sift_hybrid_build_dict_plan(SiftHybridCtx *hx, const SiftHybEpochs *he, bool dom_has_pass,
 										const bool *part_has_pass);
+extern uint32 sift_hybrid_union_code(const SiftHybridCtx *hx, int p, int c, uint64 code);
 extern bool sift_hybrid_granule_codec_bad(Relation rel, const SiftPart *part, const SiftGranuleDesc *gd,
 										  const uint8 *codec_diff, int ncols);
 extern bool sift_hybrid_remap_pass_granule(const SiftHybridCtx *hx, int p, uint32 g,

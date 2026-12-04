@@ -12,6 +12,7 @@
 #include "col/f2/del/pend.h"
 #include "col/f2/preagg/delta.h"
 #include "core/hash.h"
+#include "core/int128.h"
 
 uint16
 sift_excl_union_u16(const uint16 *a, uint16 na, const uint16 *b, uint16 nb, uint16 *out, uint16 cap)
@@ -143,11 +144,25 @@ typedef struct RowVals
 	bool	   *distnull[SIFT_PREAGG_MAX_DIST];
 } RowVals;
 
-static void
+/* The element rows r[0..n) of column col are values of its chunk */
+static bool
+rows_within(const SiftGranuleView *v, int col, const uint32 *r, uint32 n)
+{
+	const uint32 clen = n > 0 ? (uint32) sift_granule_chunk_len(v, col) : 0;
+
+	for (uint32 i = 0; i < n; i++)
+		if (r[i] >= clen)
+			return false;
+	return true;
+}
+
+static bool
 read_elem_ints(const SiftGranuleView *v, int col, const uint32 *r, uint32 n, int64 *out, bool *isnull)
 {
+	if (!rows_within(v, col, r, n))
+		return false;
 	if (n == 0)
-		return;
+		return true;
 	if (n <= UINT16_MAX && r[n - 1] <= UINT16_MAX)
 	{
 		uint16	   *r16 = palloc((Size) n * sizeof(uint16));	/* check-memory: allow bounded to one granule */
@@ -156,7 +171,7 @@ read_elem_ints(const SiftGranuleView *v, int col, const uint32 *r, uint32 n, int
 			r16[i] = (uint16) r[i];
 		sift_granule_point_ints(v, col, r16, (uint16) n, out, isnull);
 		pfree(r16);
-		return;
+		return true;
 	}
 	{
 		const int	clen = sift_granule_chunk_len(v, col);
@@ -172,13 +187,16 @@ read_elem_ints(const SiftGranuleView *v, int col, const uint32 *r, uint32 n, int
 		pfree(all);
 		pfree(anull);
 	}
+	return true;
 }
 
-static void
+static bool
 read_elem_f8(const SiftGranuleView *v, int col, const uint32 *r, uint32 n, double *out, bool *isnull)
 {
+	if (!rows_within(v, col, r, n))
+		return false;
 	if (n == 0)
-		return;
+		return true;
 	if (n <= UINT16_MAX && r[n - 1] <= UINT16_MAX)
 	{
 		uint16	   *r16 = palloc((Size) n * sizeof(uint16));	/* check-memory: allow bounded to one granule */
@@ -187,7 +205,7 @@ read_elem_f8(const SiftGranuleView *v, int col, const uint32 *r, uint32 n, doubl
 			r16[i] = (uint16) r[i];
 		sift_granule_point_f8(v, col, r16, (uint16) n, out, isnull);
 		pfree(r16);
-		return;
+		return true;
 	}
 	{
 		const int	clen = sift_granule_chunk_len(v, col);
@@ -203,13 +221,16 @@ read_elem_f8(const SiftGranuleView *v, int col, const uint32 *r, uint32 n, doubl
 		pfree(all);
 		pfree(anull);
 	}
+	return true;
 }
 
-static void
+static bool
 read_elem_strs(const SiftGranuleView *v, int col, const uint32 *r, uint32 n, SiftStrCell *out)
 {
+	if (!rows_within(v, col, r, n))
+		return false;
 	if (n == 0)
-		return;
+		return true;
 	if (n <= UINT16_MAX && r[n - 1] <= UINT16_MAX)
 	{
 		uint16	   *r16 = palloc((Size) n * sizeof(uint16));	/* check-memory: allow bounded to one granule */
@@ -218,7 +239,7 @@ read_elem_strs(const SiftGranuleView *v, int col, const uint32 *r, uint32 n, Sif
 			r16[i] = (uint16) r[i];
 		sift_granule_point_strs(v, col, r16, (uint16) n, out);
 		pfree(r16);
-		return;
+		return true;
 	}
 	{
 		const int	clen = sift_granule_chunk_len(v, col);
@@ -229,6 +250,7 @@ read_elem_strs(const SiftGranuleView *v, int col, const uint32 *r, uint32 n, Sif
 			out[i] = all[r[i]];
 		pfree(all);
 	}
+	return true;
 }
 
 static bool
@@ -247,10 +269,10 @@ read_rows(const SiftPreaggCubeDesc *cd, const SiftGranuleView *v, const uint16 *
 			rv->dnull[d] = palloc(cap);
 			if (n > 0)
 			{
-				if (edim[d])
-					read_elem_ints(v, cd->dim_leaf[d], erows, nerows, rv->dim[d], rv->dnull[d]);
-				else
+				if (!edim[d])
 					sift_granule_point_ints(v, cd->dim_leaf[d], rows, nrows, rv->dim[d], rv->dnull[d]);
+				else if (!read_elem_ints(v, cd->dim_leaf[d], erows, nerows, rv->dim[d], rv->dnull[d]))
+					return false;
 			}
 			for (uint32 i = 0; cd->dim_kind[d] == SIFT_PDIM_NULLFLAG && i < n; i++)
 			{
@@ -261,13 +283,15 @@ read_rows(const SiftPreaggCubeDesc *cd, const SiftGranuleView *v, const uint16 *
 		else
 		{
 			rv->dict[d] = sift_granule_part_dict(v, cd->dim_leaf[d], SIFT_DICT_KIND_STR);
+			if (rv->dict[d] == NULL)
+				return false;
 			rv->dstr[d] = palloc(cap * sizeof(SiftStrCell));
 			if (n > 0)
 			{
-				if (edim[d])
-					read_elem_strs(v, cd->dim_leaf[d], erows, nerows, rv->dstr[d]);
-				else
+				if (!edim[d])
 					sift_granule_point_strs(v, cd->dim_leaf[d], rows, nrows, rv->dstr[d]);
+				else if (!read_elem_strs(v, cd->dim_leaf[d], erows, nerows, rv->dstr[d]))
+					return false;
 			}
 		}
 	}
@@ -284,10 +308,10 @@ read_rows(const SiftPreaggCubeDesc *cd, const SiftGranuleView *v, const uint16 *
 			rv->fval[m] = palloc(cap * sizeof(double));
 			if (n > 0)
 			{
-				if (emeas[m])
-					read_elem_f8(v, cd->meas_leaf[m], erows, nerows, rv->fval[m], rv->mnull[m]);
-				else
+				if (!emeas[m])
 					sift_granule_point_f8(v, cd->meas_leaf[m], rows, nrows, rv->fval[m], rv->mnull[m]);
+				else if (!read_elem_f8(v, cd->meas_leaf[m], erows, nerows, rv->fval[m], rv->mnull[m]))
+					return false;
 			}
 		}
 		else
@@ -295,10 +319,10 @@ read_rows(const SiftPreaggCubeDesc *cd, const SiftGranuleView *v, const uint16 *
 			rv->ival[m] = palloc(cap * sizeof(int64));
 			if (n > 0)
 			{
-				if (emeas[m])
-					read_elem_ints(v, cd->meas_leaf[m], erows, nerows, rv->ival[m], rv->mnull[m]);
-				else
+				if (!emeas[m])
 					sift_granule_point_ints(v, cd->meas_leaf[m], rows, nrows, rv->ival[m], rv->mnull[m]);
+				else if (!read_elem_ints(v, cd->meas_leaf[m], erows, nerows, rv->ival[m], rv->mnull[m]))
+					return false;
 			}
 		}
 	}
@@ -315,10 +339,10 @@ read_rows(const SiftPreaggCubeDesc *cd, const SiftGranuleView *v, const uint16 *
 		rv->distnull[d] = palloc(cap);
 		if (n > 0)
 		{
-			if (edist[d])
-				read_elem_ints(v, cd->dist_leaf[d], erows, nerows, rv->dist[d], rv->distnull[d]);
-			else
+			if (!edist[d])
 				sift_granule_point_ints(v, cd->dist_leaf[d], rows, nrows, rv->dist[d], rv->distnull[d]);
+			else if (!read_elem_ints(v, cd->dist_leaf[d], erows, nerows, rv->dist[d], rv->distnull[d]))
+				return false;
 		}
 	}
 	return true;
@@ -394,9 +418,27 @@ row_hash(const SiftPreaggCubeDesc *cd, const RowVals *rv, const int di[SIFT_PREA
 	return h;
 }
 
-static void
+/* Every string key of the cells is a code of the dictionary of the granule */
+static bool
+cell_codes_ok(const SiftPreaggCubeDesc *cd, const void *cells, uint32 ncells, const RowVals *rv)
+{
+	for (uint32 c = 0; c < ncells; c++)
+	{
+		const SiftPreaggGroupHdr *grp = sift_pag_group(cd, cells, c);
+
+		for (int d = 0; d < cd->ndims; d++)
+			if (cd->dim_kind[d] == SIFT_PDIM_DICT32 && !((grp->dim_null_mask >> d) & 1) && (uint64) grp->keys[d] >= rv->dict[d]->n)
+				return false;
+	}
+	return true;
+}
+
+/* False when a cell names a string the dictionary of the granule does not have: the granule is scanned */
+static bool
 index_cells(const SiftPreaggCubeDesc *cd, const void *cells, uint32 ncells, const RowVals *rv, CellIndex *ix)
 {
+	if (!cell_codes_ok(cd, cells, ncells, rv))
+		return false;
 	ix->mask = 7;
 	while (ix->mask < 2 * ncells)
 		ix->mask = ix->mask * 2 + 1;
@@ -410,6 +452,7 @@ index_cells(const SiftPreaggCubeDesc *cd, const void *cells, uint32 ncells, cons
 			h = (h + 1) & ix->mask;
 		ix->slot[h] = (int32) c;
 	}
+	return true;
 }
 
 static SiftPreaggGroupHdr *
@@ -443,7 +486,7 @@ indexed_group(const SiftPreaggCubeDesc *cd, void *cells, const CellIndex *ix, co
 static bool
 take_int(SiftPreaggMeasure *pm, int64 x, bool minmax)
 {
-	__int128	sum = ((__int128) pm->u.i.sum_hi << 64) | (uint64) pm->u.i.sum_lo;
+	__int128	sum = sift_i128_from_parts(pm->u.i.sum_hi, (uint64) pm->u.i.sum_lo);
 
 	if (minmax && pm->count_nonnull > 1 && pm->u.i.min_i != pm->u.i.max_i && (x == pm->u.i.min_i || x == pm->u.i.max_i))
 		return false;
@@ -603,7 +646,7 @@ subtract_row_facts(const SiftPreaggCubeDesc *cd, void *work, const SiftPreaggRea
 				favg = sift_pag_fact_mean_f8(sfa[k].fsum[m], sfa[k].fcomp[m], sfa[k].flags[m], sfa[k].cnt[m]);
 			else
 			{
-				const __int128 isum = ((__int128) sfa[k].isum_hi[m] << 64) | sfa[k].isum_lo[m];
+				const __int128 isum = sift_i128_from_parts(sfa[k].isum_hi[m], sfa[k].isum_lo[m]);
 
 				favg = (double) isum / (double) sfa[k].cnt[m];
 			}
@@ -721,6 +764,21 @@ sift_preagg_v2_subtract_cols(const SiftPreaggCubeDesc *cd, const SiftPreaggReads
 		want[cd->dist_leaf[d]] |= (reads->dist >> d) & 1;
 }
 
+/* Every leaf of the cube is a column of the granule */
+static bool
+leaves_in_granule(const SiftPreaggCubeDesc *cd, const SiftGranuleView *v)
+{
+	bool		ok = true;
+
+	for (int d = 0; d < cd->ndims; d++)
+		ok &= cd->dim_leaf[d] + 1 < v->hdr->nchunks;
+	for (int m = 0; m < cd->nmeasures; m++)
+		ok &= cd->meas_leaf[m] + 1 < v->hdr->nchunks;
+	for (int d = 0; d < cd->ndistinct; d++)
+		ok &= cd->dist_leaf[d] + 1 < v->hdr->nchunks;
+	return ok;
+}
+
 bool
 sift_preagg_v2_subtract(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, const SiftGranuleView *v, const uint16 *rows, uint16 nrows, const SiftPreaggReads *reads)
 {
@@ -745,6 +803,8 @@ sift_preagg_v2_subtract(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, cons
 	SubFactSlot *sf_map = per_fact ? palloc0(Max(gran->ncells, 1) * sizeof(SubFactSlot)) : NULL;
 	int			sfa_cap = 0;
 
+	if (elements && cd->ndims > 0 && !leaves_in_granule(cd, v))
+		return false;
 	if (elements && cd->ndims > 0)
 	{
 		const uint16 len_col = (uint16) (v->hdr->chunks[cd->dim_leaf[cd->ndims - 1] + 1].flags >> SIFT_CHUNK_GROUP_SHIFT);
@@ -775,7 +835,8 @@ sift_preagg_v2_subtract(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, cons
 	if (!read_rows(cd, v, rows, nrows, erows, nerows, edim, emeas, edist, reads, &rv))
 		return false;
 	memcpy(work, gran->cells, (uint64) gran->ncells * size);
-	index_cells(cd, work, gran->ncells, &rv, &ix);
+	if (!index_cells(cd, work, gran->ncells, &rv, &ix))
+		return false;
 	for (int i = 0, e_i = 0; i < nrows; i++)
 	{
 		if (!elements)
@@ -831,7 +892,7 @@ sift_preagg_v2_subtract(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, cons
 static void
 add_int(SiftPreaggMeasure *pm, int64 x, int sign)
 {
-	__int128	sum = ((__int128) pm->u.i.sum_hi << 64) | (uint64) pm->u.i.sum_lo;
+	__int128	sum = sift_i128_from_parts(pm->u.i.sum_hi, (uint64) pm->u.i.sum_lo);
 
 	sum += sign * (__int128) x;
 	pm->u.i.sum_lo = (int64) (uint64) sum;
@@ -849,10 +910,12 @@ sift_preagg_v2_repatch(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, const
 
 	if (cd->meas_kind[m] != SIFT_PMEAS_INT64 || (cd->flags & SIFT_PCUBE_PER_FACT) != 0)
 		return false;
-	read_rows(cd, v, rows, nrows, NULL, 0, (bool[SIFT_PREAGG_MAX_DIMS]) {0}, (bool[SIFT_PREAGG_MAX_MEAS]) {0},
-			  (bool[SIFT_PREAGG_MAX_DIST]) {0}, &(SiftPreaggReads) {.meas = UINT32_C(1) << m}, &rv);
+	if (!read_rows(cd, v, rows, nrows, NULL, 0, (bool[SIFT_PREAGG_MAX_DIMS]) {0}, (bool[SIFT_PREAGG_MAX_MEAS]) {0},
+				   (bool[SIFT_PREAGG_MAX_DIST]) {0}, &(SiftPreaggReads) {.meas = UINT32_C(1) << m}, &rv))
+		return false;
 	memcpy(work, gran->cells, (uint64) gran->ncells * size);
-	index_cells(cd, work, gran->ncells, &rv, &ix);
+	if (!index_cells(cd, work, gran->ncells, &rv, &ix))
+		return false;
 	for (int i = 0; i < nrows; i++)
 	{
 		SiftPreaggGroupHdr *grp = indexed_group(cd, work, &ix, &rv, i);

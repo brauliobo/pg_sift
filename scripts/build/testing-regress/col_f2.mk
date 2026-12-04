@@ -103,6 +103,7 @@ TESTING_REGRESS += col/f2/prune
 TESTING_REGRESS += col/f2/pull_prune
 TESTING_REGRESS += col/f2/quarantine
 TESTING_REGRESS += col/f2/query_regress
+TESTING_REGRESS += col/f2/r10_3_boundary
 TESTING_REGRESS += col/f2/relcache_scan_delta
 TESTING_REGRESS += col/f2/relcache_uaf_closure
 TESTING_REGRESS += col/f2/reloptions_deprecated

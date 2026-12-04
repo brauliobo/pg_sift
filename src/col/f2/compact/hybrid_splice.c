@@ -182,18 +182,6 @@ sort_u32_codes(uint32 *vals, uint32 cnt)
 		qsort(vals, cnt, sizeof(uint32), u32_cmp_asc);
 }
 
-/* The code of the union dictionary of code of part p's dictionary of column lc */
-static uint32
-union_code(const SiftHybridCtx *hx, int p, int lc, uint32 code)
-{
-	const SiftHybridDictPlan *dp = &hx->dp;
-	int			k = p * hx->spec->ncols + lc;
-
-	if (code >= dp->map_n[k])
-		SIFT_SEG_CORRUPT(hx->rel, hx->in[p].part->hdr.part_gen, "a dictionary code of a cube");
-	return dp->code_map[k][code];
-}
-
 static void
 splice_pass_preagg_gran(const SiftHybridCtx *hx, const SiftHybridOutGran *og, int cube_idx, SiftPartBuf *cells, SiftPartBuf *dist)
 {
@@ -207,6 +195,8 @@ splice_pass_preagg_gran(const SiftHybridCtx *hx, const SiftHybridOutGran *og, in
 	const SiftHybridDictPlan *dp = &hx->dp;
 	int			nc = hx->spec->ncols;
 
+	if (!sift_pag_gran_cells_ok(cd, pf, og->src_g, slen))
+		SIFT_SEG_CORRUPT(hx->rel, in->part->hdr.part_gen, "the cells of a granule");
 	for (uint32 i = pf[og->src_g]; i < pf[og->src_g + 1]; i++)
 	{
 		SiftPreaggGroupHdr *grp;
@@ -221,7 +211,7 @@ splice_pass_preagg_gran(const SiftHybridCtx *hx, const SiftHybridOutGran *og, in
 				const uint32 *map = dp->code_map[og->src_part * nc + lc];
 
 				if (map != NULL && !dp->map_identity[og->src_part * nc + lc])
-					grp->keys[d] = union_code(hx, og->src_part, lc, (uint32) grp->keys[d]);
+					grp->keys[d] = sift_hybrid_union_code(hx, og->src_part, lc, (uint64) grp->keys[d]);
 			}
 		{
 			uint32		nd = sift_pag_cell_ndist(cd);
@@ -237,7 +227,8 @@ splice_pass_preagg_gran(const SiftHybridCtx *hx, const SiftHybridOutGran *og, in
 
 				if (ref[d].len == 0)
 					continue;
-				if (hdr->dist_off == 0 || hdr->dist_off + off + ref[d].len > slen)
+				if (hdr->dist_off == 0 || hdr->dist_off > slen || !sift_range_within(off, ref[d].len, slen - hdr->dist_off) ||
+					((ref[d].mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_U32_LIST && ref[d].len % sizeof(uint32) != 0))
 					SIFT_SEG_CORRUPT(hx->rel, in->part->hdr.part_gen, "a set of distinct values");
 				if (!remap || (ref[d].mode != SIFT_PDIST_U32_LIST && ref[d].mode != SIFT_PDIST_DICT_BM))
 				{
@@ -251,7 +242,7 @@ splice_pass_preagg_gran(const SiftHybridCtx *hx, const SiftHybridOutGran *og, in
 
 					memcpy(vals, sec + hdr->dist_off + off, ref[d].len);
 					for (uint32 v = 0; v < cnt; v++)
-						vals[v] = union_code(hx, og->src_part, lc, vals[v]);
+						vals[v] = sift_hybrid_union_code(hx, og->src_part, lc, vals[v]);
 					sort_u32_codes(vals, cnt);
 					ref[d].off = (uint32) dist->len;
 					sift_part_buf_append(dist, vals, ref[d].len);
@@ -267,7 +258,7 @@ splice_pass_preagg_gran(const SiftHybridCtx *hx, const SiftHybridOutGran *og, in
 					for (uint32 b = 0; b < ref[d].len; b++)
 						for (uint32 bits = bm[b]; bits != 0; bits &= bits - 1)
 						{
-							uint32		nc_val = union_code(hx, og->src_part, lc, b * 8 + __builtin_ctz(bits));
+							uint32		nc_val = sift_hybrid_union_code(hx, og->src_part, lc, b * 8 + __builtin_ctz(bits));
 
 							codes[cnt++] = nc_val;
 							max_code = Max(max_code, nc_val);

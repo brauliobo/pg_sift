@@ -634,6 +634,7 @@ test_t3_9_h6b_t3_10_lazy_remap_vers_cursors(void)
 	SiftPartDesc out_d;
 	uint32		code_map[2] = {1, 3};
 	uint32	   *code_maps[2] = {NULL, code_map};
+	uint32		map_n[2] = {0, lengthof(code_map)};
 	bool		map_id[2] = {true, false};
 	bool		col_remap[2] = {false, true};
 	SiftDictEnc new_enc = {.n = 4,.p = new_strs,.len = (uint32[]) {5, 5, 5, 5}};
@@ -708,6 +709,7 @@ test_t3_9_h6b_t3_10_lazy_remap_vers_cursors(void)
 	hin.nrz = n_src_rz;
 	hx.dp.dicts = new_dicts;
 	hx.dp.code_map = code_maps;
+	hx.dp.map_n = map_n;
 	hx.dp.map_identity = map_id;
 	hx.dp.col_remap_needed = col_remap;
 	hx.dp.fsst_raw = fsst_raw;
