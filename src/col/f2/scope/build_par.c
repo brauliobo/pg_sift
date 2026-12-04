@@ -620,7 +620,6 @@ launch(SiftF2ScopePar *par, const ParShared *hdr, const SiftScopeDimPlan *dim_pl
 	}
 	PG_FINALLY();
 	{
-		ConditionVariableCancelSleep();
 		sift_par_end(ldr);
 	}
 	PG_END_TRY();

@@ -54,7 +54,8 @@ extern void sift_par_terminate(SiftParLeader *ldr);
 /* Stops the workers and waits until their processes are gone, the interrupts of the leader held: what they write to is the leader's alone after it */
 extern void sift_par_stop(SiftParLeader *ldr);
 
-/* Destroys the context and leaves parallel mode */
+/* Destroys the context and leaves parallel mode. An error out of a sleep on a condition variable of the segment (a cancel) leaves the sleep prepared: it is cancelled
+ * before the segment goes, or the abort that follows reads the condition variable from unmapped memory */
 extern void sift_par_end(SiftParLeader *ldr);
 
 /* A worker: the shared state and parts of the build, its relations and snapshot, opened and closed as the leader locked them */
