@@ -543,8 +543,42 @@ number_cast_read(Oid funcid)
 	return funcid == F_INT2_JSONB ? SAGG_V_INT2 : funcid == F_INT4_JSONB ? SAGG_V_INT4 : funcid == F_INT8_JSONB ? SAGG_V_INT8 : funcid == F_FLOAT8_JSONB ? SAGG_V_CAST : SAGG_V_NONE;
 }
 
+/* jsonb_typeof(value) = 'number', either way round; of CASE jsonb_typeof(value) WHEN 'number' the test of the CaseTestExpr when arg is that call */
+static bool
+is_typeof_number(const AggPlan *p, const Expr *arg, const Node *test)
+{
+	const OpExpr *op = (const OpExpr *) test;
+	const Node *l,
+			   *r;
+
+	if (!IsA(test, OpExpr) || get_opcode(op->opno) != F_TEXTEQ || list_length(op->args) != 2)
+		return false;
+	l = IsA(linitial(op->args), Const) ? lsecond(op->args) : linitial(op->args);
+	r = IsA(linitial(op->args), Const) ? linitial(op->args) : lsecond(op->args);
+	if (arg != NULL)
+		l = IsA(l, CaseTestExpr) ? (const Node *) arg : NULL;
+	return l != NULL && IsA(l, FuncExpr) && ((const FuncExpr *) l)->funcid == F_JSONB_TYPEOF && is_value_var(p, linitial(((const FuncExpr *) l)->args), JSONBOID) &&
+		IsA(r, Const) && !((const Const *) r)->constisnull && strcmp(TextDatumGetCString(((const Const *) r)->constvalue), "number") == 0;
+}
+
+/* CASE WHEN jsonb_typeof(value) = 'number' THEN value::float8 [ELSE NULL] END: the float8 of a number, NULL for any other JSON value */
+static bool
+is_number_guard(const AggPlan *p, const Expr *e)
+{
+	const CaseExpr *c = (const CaseExpr *) e;
+	const CaseWhen *w;
+	const FuncExpr *cast;
+
+	if (!IsA(e, CaseExpr) || list_length(c->args) != 1 || (c->defresult != NULL && !(IsA(c->defresult, Const) && ((const Const *) c->defresult)->constisnull)))
+		return false;
+	w = linitial(c->args);
+	cast = (const FuncExpr *) w->result;
+	return IsA(cast, FuncExpr) && cast->funcid == F_FLOAT8_JSONB && is_value_var(p, linitial(cast->args), JSONBOID) && is_typeof_number(p, c->arg, (const Node *) w->expr);
+}
+
 /*
- * how e reads the value of the member: the text cast to the leaf type, the jsonb cast to the leaf type, or an integer cast from a float8 leaf of an index (SAGG_V_INT*)
+ * how e reads the value of the member: the text cast to the leaf type, the jsonb cast to the leaf type, the float8 of a number under its type test, or an integer cast from a float8 leaf of an
+ * index (SAGG_V_INT*)
  */
 static SiftAggValueRead
 value_read(const AggPlan *p, const Expr *e)
@@ -552,6 +586,8 @@ value_read(const AggPlan *p, const Expr *e)
 	const SiftAggXElem *el = &p->xseed->elem;
 	const SiftAggValueRead cast = IsA(e, FuncExpr) ? number_cast_read(((const FuncExpr *) e)->funcid) : SAGG_V_NONE;
 
+	if (el->fn == SAGG_E_EACH && is_number_guard(p, e))
+		return SAGG_V_NUMBER;
 	if (el->fn == SAGG_E_EACH && cast != SAGG_V_NONE && is_value_var(p, linitial(((const FuncExpr *) e)->args), JSONBOID))
 		return cast == SAGG_V_CAST || (!p->is_table && (el->vread == cast || el->col_type[1] == FLOAT8OID)) ? cast : SAGG_V_CAST;
 	if (IsA(e, CoerceViaIO) && (el->fn == SAGG_E_EACH ? is_value_text(p, (const Node *) ((const CoerceViaIO *) e)->arg) :
@@ -587,6 +623,34 @@ present_column(AggPlan *p, SiftAggCol *out)
 	}
 	*out = (SiftAggCol) {.attno = el->attno,.typid = INT8OID,.src = SAGG_SRC_ELEM,.slot = at};
 	return true;
+}
+
+bool
+sift_agg_each_value(const AggPlan *p, const Node *n)
+{
+	return p->elem_stream == 0 && p->xseed->elem.fn == SAGG_E_EACH && is_value_var(p, n, JSONBOID);
+}
+
+int
+sift_agg_each_kind_slot(AggPlan *p, const Node *n)
+{
+	SiftAggXElem *el = &p->xseed->elem;
+	int			at = 2;
+
+	if (!sift_agg_each_value(p, n) || el->group_leaf < 0)
+		return -1;
+	while (at < el->ncols && !el->col_kind[at])
+		at++;
+	if (at == el->ncols)
+	{
+		if (el->ncols == SIFT_AGG_XELEM_COLS)
+			return -1;
+		el->col_leaf[at] = el->col_leaf[1];
+		el->col_type[at] = INT8OID;
+		el->col_kind[at] = true;
+		el->ncols++;
+	}
+	return at;
 }
 
 /*

@@ -58,7 +58,7 @@ sift_agg_recfn_new(MemoryContext cx, const SiftAggXElem *e, const List *names)
 	f->ncols = e->ncols;
 	f->fn = e->fn;
 	f->vread = e->vread;
-	f->desc = CreateTemplateTupleDesc(f->fn == SAGG_E_MEMBERS ? 1 : f->ncols);
+	f->desc = CreateTemplateTupleDesc(f->fn == SAGG_E_MEMBERS ? 1 : f->fn >= SAGG_E_EACH ? 2 : f->ncols);
 	if (e->fn >= SAGG_E_EACH)
 		each_columns(f->desc, e);
 	if (e->fn == SAGG_E_MEMBERS)
@@ -223,6 +223,8 @@ sift_agg_recfn_next(SiftAggRecFn *f, MemoryContext cx, SiftVec *ev, uint32 max)
 			f->key[k] = datumCopy(f->slot->tts_values[0], false, -1);
 			f->val_null[k] = f->slot->tts_isnull[1];
 			f->val[k] = f->val_null[k] ? (Datum) 0 : datumCopy(f->slot->tts_values[1], false, -1);
+			if (f->ncols > 2)
+				put_cell(cx, &ev[2], INT8OID, k, Int64GetDatum(sift_agg_json_type(f->val[k]) == jbvNull ? SIFT_ELEM_KIND_JNULL : SIFT_ELEM_KIND_VALUE), false);
 			continue;
 		}
 		for (int c = 0; c < f->ncols; c++)
@@ -307,12 +309,23 @@ member_casts(SiftAggRecFn *f, uint32 k, MemoryContext cx, SiftVec *ev, ErrorData
 		}
 }
 
+enum jbvType
+sift_agg_json_type(Datum d)
+{
+	Jsonb	   *j = DatumGetJsonbP(d);
+	JsonbValue	v;
+
+	if (JsonbExtractScalar(&j->root, &v))
+		return v.type;
+	return JB_ROOT_IS_ARRAY(j) ? jbvArray : jbvObject;
+}
+
 static void
 each_value(SiftAggRecFn *f, uint32 k, MemoryContext cx, SiftVec *ev, ErrorData **error)
 {
 	Datum		d = f->val[k];
 
-	if (f->val_null[k])
+	if (f->val_null[k] || (f->vread == SAGG_V_NUMBER && sift_agg_json_type(d) != jbvNumeric))
 		return;
 	if (f->vread == SAGG_V_RAW)
 		put_cell(cx, &ev[1], f->type[1], k, d, false);

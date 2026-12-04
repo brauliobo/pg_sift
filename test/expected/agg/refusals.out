@@ -113,7 +113,7 @@ WHERE s.name NOT IN ('spine', 'spine rows', 'spine grouping sets') ORDER BY s.ct
  table kind          | single    | f    | other
  partitions          | single    | f    | other
  from shape          | single    | t    | 
- outer join          | single    | f    | other
+ outer join          | single    | f    | where
  unnest leaf         | single    | f    | other
  where               | single    | f    | where
  volatile            | single    | f    | where
