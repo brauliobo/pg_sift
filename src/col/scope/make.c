@@ -34,6 +34,7 @@
 #include "utils/snapmgr.h"
 
 #include "core/dispatch.h"
+#include "core/errctx.h"
 #include "core/meta_peek.h"
 #include "col/am.h"
 #include "col/scope/scope.h"
@@ -289,11 +290,29 @@ journal_fill(Oid heap, Oid journal, Snapshot snap)
 	journal_progress_restore(&progress);
 }
 
+/* The step of the validation of the journals an error interrupts (a lock_timeout of a wait names which one) */
+typedef struct JournalPhase
+{
+	const char *what;
+	Oid			journal;		/* InvalidOid: every journal */
+} JournalPhase;
+
+static void
+journal_phase_context(void *arg)
+{
+	const JournalPhase *p = arg;
+
+	if (OidIsValid(p->journal))
+		errcontext("scope journal \"%s\": %s", sift_errctx_name(p->journal), p->what);
+	else
+		errcontext("scope journals: %s", p->what);
+}
+
 /*
  * The validation pass of a concurrent build, for the journals it made empty (CREATE INDEX CONCURRENTLY and REINDEX CONCURRENTLY of a scope index over a relation of pairs without one): the
  * phases that PostgreSQL gives a concurrent index. The journal was ready for writes when the transaction of the build committed, so the writers that began after it keep it (aminsert); the writers
  * that began before it are waited for, and then the heap is read under a snapshot that sees all they did, adding the pairs the journal does not have (validate_index). The transactions whose
- * snapshots are older than that one are waited for before the journal is valid, as for any index. No lock stronger than ShareUpdateExclusiveLock is held.
+ * snapshots are older than the latest of those are waited for once, before the journals are valid, as for any index. No lock stronger than ShareUpdateExclusiveLock is held.
  *
  * The pairs that pass adds were written by transactions that finished before the lock that began the journal (the writers since record their own), so the pass writes the pairs into the index
  * and no journal record (sift_col_journal_validating). A stamp is not what keeps a read from needing a record of them: the wait for older snapshots does not wait for a prepared transaction
@@ -303,22 +322,40 @@ journal_fill(Oid heap, Oid journal, Snapshot snap)
 void
 sift_scope_journals_validate(void)
 {
+	JournalPhase phase = {0};
+	ErrorContextCallback cb = {.previous = error_context_stack,.callback = journal_phase_context,.arg = &phase};
+	TransactionId limit = InvalidTransactionId;
+
+	if (pending == NIL)
+		return;
+	error_context_stack = &cb;
 	foreach_oid(journal, pending)
 	{
 		Oid			heap = IndexGetRelation(journal, false);
 		Snapshot	snap;
 
+		phase.journal = journal;
+		phase.what = "waiting for the writers of the table";
 		LockRelationOid(heap, ShareUpdateExclusiveLock);
 		sift_col_drain_writers(heap, ShareLock);
 #ifdef SIFT_TESTING
 		sift_test_phase_wait(SIFT_COL_GATE_JOURNAL);
 #endif
+		phase.what = "filling";
 		snap = RegisterSnapshot(GetLatestSnapshot());
 		PushActiveSnapshot(snap);
 		journal_fill(heap, journal, snap);
 		PopActiveSnapshot();
-		WaitForOlderSnapshots(snap->xmin, false);
+		if (!TransactionIdIsValid(limit) || TransactionIdFollows(snap->xmin, limit))
+			limit = snap->xmin;
 		UnregisterSnapshot(snap);
+	}
+	phase.journal = InvalidOid;
+	phase.what = "waiting for the transactions with older snapshots";
+	WaitForOlderSnapshots(limit, false);
+	error_context_stack = cb.previous;
+	foreach_oid(journal, pending)
+	{
 		sift_index_set_state(journal, INDEX_CREATE_SET_VALID);
 		CommandCounterIncrement();
 	}

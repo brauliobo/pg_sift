@@ -12,6 +12,7 @@
 #include "access/transam.h"
 #include "access/xact.h"
 #include "commands/vacuum.h"
+#include "executor/instrument.h"
 #include "miscadmin.h"
 #include "postmaster/autovacuum.h"
 #include "storage/bufmgr.h"
@@ -814,6 +815,7 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 	volatile bool vac_read = false;
 	BufferAccessStrategy prev_ring;
 	TimestampTz start = GetCurrentTimestamp();
+	uint64		wal_base = pgWalUsage.wal_bytes;
 
 	if (stats == NULL)
 		stats = palloc0(sizeof(IndexBulkDeleteResult));
@@ -879,7 +881,7 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 			shrink = sift_fsm_tail_shrink(rel, false);
 		}
 		MemoryContextDelete(cx);
-		if (rel->rd_index->indisvalid)
+		if (rel->rd_index->indisvalid && pgWalUsage.wal_bytes != wal_base)
 			sift_col_meta_note_ok(rel, SIFT_JOB_VACUUM, start, false);
 		(void) sift_col_open_meta(rel, &meta);
 		stats->num_pages = RelationGetNumberOfBlocks(rel);
