@@ -188,7 +188,7 @@ extern void sift_f2_agg_sink(void *arg, const SiftF2Batch *b);
 /* zones.c: the OR quals of the spec, and its equalities of a periodic calendar step, as zone tests of the granules of the index (*n of them; the second kind counted in stats) */
 extern bool sift_f2_agg_range_test(const SiftAggInput *in, const SiftColSchema *schema, const int *first, const Node *q, SiftColPrune *out);
 extern const SiftColPrune *sift_f2_agg_zone_tests(const SiftAggSpec *spec, Relation host, const struct SiftAggStarRun *star, int *n, SiftAggScanStats *stats);
-extern void sift_f2_agg_ext_preds(const SiftAggSpec *spec, const SiftColSchema *schema, const int *first, SiftColPred **out, int *nout);
+extern void sift_f2_agg_ext_preds(const SiftAggSpec *spec, Relation rel, const SiftColSchema *schema, const int *first, SiftColPred **out, int *nout);
 extern void sift_f2_agg_scan_set_ext(IndexScanDesc scan, const SiftAggSpec *spec, Relation index);
 /* The granules the scan counted since the last call, added to its stats */
 extern void sift_f2_agg_flush_grans(AggScan *s);

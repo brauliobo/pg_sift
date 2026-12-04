@@ -21,7 +21,7 @@ sift_f2_row_verdict(const SiftColSchema *schema, const F2Scan *s, const ColView 
 
 		if (v == V_NO)
 			return V_NO;
-		if (v == V_MAYBE && !(s->ext_recheck && s->preds[k].op == SIFT_COLOP_IIN))
+		if (v == V_MAYBE && !(s->ext_recheck && (s->preds[k].op == SIFT_COLOP_IIN || s->preds[k].exc_pass)))
 			all = V_MAYBE;
 	}
 	return all;

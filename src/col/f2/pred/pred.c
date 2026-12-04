@@ -509,6 +509,19 @@ shape_row(const SiftColPred *p, const ColView *cv, int r)
 	return nalt > 0 || t->verdict == SIFT_COLW_NONE ? V_NO : V_MAYBE;
 }
 
+/* A test of the string of a row: the cell of a wide value of a sift_table (SIFT_COLTAG_WIDE_BLOB) is its datum, whose bytes follow its header */
+static Verdict
+str_row(const SiftColPred *p, SiftPredSet *ps, const ColView *cv, int r)
+{
+	const bool	wide = cv->tag != NULL && cv->tag[r] == SIFT_COLTAG_WIDE_BLOB;
+	const char *s = wide ? VARDATA_ANY(cv->s[r]) : cv->s[r];
+	const uint32 len = wide ? VARSIZE_ANY_EXHDR(cv->s[r]) : cv->slen[r];
+
+	if (p->op == SIFT_COLOP_IN || p->op == SIFT_COLOP_NOTIN)
+		return sift_f2_str_pred_in(ps, p, s, len) ? V_YES : V_NO;
+	return (Verdict) sift_f2_str_verdict_in(ps, p, s, len);
+}
+
 Verdict
 sift_f2_pred_row(const SiftColDef *d, const SiftColPred *p, SiftPredSet *ps, const ColView *cv, int r)
 {
@@ -538,7 +551,7 @@ sift_f2_pred_row(const SiftColDef *d, const SiftColPred *p, SiftPredSet *ps, con
 	if (sift_f2_undecided(d, p))
 		return V_MAYBE;
 	if (cv->kind == SIFT_CELL_STR)
-		return (Verdict) (p->op == SIFT_COLOP_IN || p->op == SIFT_COLOP_NOTIN ? (sift_f2_str_pred_in(ps, p, cv->s[r], cv->slen[r]) ? SIFT_LIKE_YES : SIFT_LIKE_NO) : sift_f2_str_verdict_in(ps, p, cv->s[r], cv->slen[r]));
+		return str_row(p, ps, cv, r);
 	if (p->op == SIFT_COLOP_IN || p->op == SIFT_COLOP_NOTIN)
 		return (cv->kind == SIFT_CELL_INT ? sift_f2_in_i64(ps, p, cv->i[r]) : sift_f2_in_f8(ps, p, cv->f[r])) == (p->op == SIFT_COLOP_IN) ? V_YES : V_NO;
 	return sift_f2_cmp_op(p->op, cv->kind == SIFT_CELL_INT ? (cv->i[r] < p->vals[0].v.i ? -1 : cv->i[r] > p->vals[0].v.i) : sift_f2_f8_cmp(cv->f[r], p->vals[0].v.f)) ? V_YES : V_NO;
