@@ -59,7 +59,7 @@ old_lib_report() {
 jobs=${SIFT_MAKE_JOBS:-4}
 ((jobs <= 4)) || jobs=4
 workers=$(( CORES < jobs ? CORES : jobs ))
-labels=() pids=()
+labels=() pids=() started=0
 # old_lib LABEL RELEASE MODE [VAR=VALUE...]: the check MODE of scripts/compat/old-lib.sh against RELEASE, on a worker of its own, when RELEASE is one of this slice
 old_lib() {
 	local label=$1 release=$2 mode=$3
@@ -67,8 +67,9 @@ old_lib() {
 	[[ " ${RELEASES[*]} " == *" $release "* ]] || bail "$label: $release is not in RELEASES"
 	[[ " ${mine[*]} " == *" $release "* ]] || return 0
 	release_env "$release"
-	# Each postmaster listens only in its own Unix socket directory.
-	env "SIFT_TMP=$TAPDIR/old-lib-$label" "SIFT_MAKE_JOBS=$((jobs / workers))" "${REL_ENV[@]}" \
+	# Each postmaster listens only in its own Unix socket directory, named by the order of the check: a label would lengthen the socket path past the 107 bytes PostgreSQL takes.
+	local tmp=$TAPDIR/ol$((started++))
+	env "SIFT_TMP=$tmp" "SIFT_MAKE_JOBS=$((jobs / workers))" "${REL_ENV[@]}" \
 		"$@" "$REPO/scripts/compat/old-lib.sh" "$mode" >"$TAPDIR/old-lib-$label.out" 2>&1 &
 	labels+=("$label")
 	pids+=("$!")

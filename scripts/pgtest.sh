@@ -202,6 +202,8 @@ reset_auto_conf() {
 }
 
 start() {
+	local sock=$SOCK/.s.PGSQL.$PORT
+	(( ${#sock} <= 107 )) || { echo "pgtest: the socket $sock is ${#sock} bytes, past the 107 PostgreSQL takes: give a shorter SIFT_TMP" >&2; return 1; }
 	mkdir -p "$SOCK"
 	if [[ ! -f $DATA/PG_VERSION ]]; then
 		new_data "$DATA"
