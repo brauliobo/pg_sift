@@ -408,7 +408,7 @@ refresh_refs(SlabFilter *f, SlabTail *s, Relation index, Relation heap, BlockNum
 		BlockNumber prev = sl->prev_blk;
 
 		sift_page_expect(index, pg, blk, SIFT_PT_L0_SLAB, 0, (uint32) f->part_id);
-		if (sl->magic != SIFT_L0_SLAB_MAGIC || (sl->flags & SIFT_L0_SLAB_HEAPREF) == 0 || prows > SIFT_L0_HEAPREF_CAP || ((sl->flags & SIFT_L0_SLAB_NOCRC_OPEN) == 0 && !sift_page_sum_ok(pg)))
+		if (sl->magic != SIFT_L0_SLAB_MAGIC || (sl->flags & SIFT_L0_SLAB_HEAPREF) == 0 || prows > SIFT_L0_HEAPREF_CAP || !sift_l0_slab_sum_ok(pg))
 			SIFT_CORRUPT(index, "Block %u: the slab of partition %u is damaged.", blk, (uint32) f->part_id);
 		if (blk == tail)
 		{
@@ -506,7 +506,7 @@ refresh_batches(SlabFilter *f, SlabTail *s, Relation index, Relation heap, Block
 			BlockNumber prev = sl->prev_blk;
 
 			sift_page_expect(index, pg, blk, SIFT_PT_L0_SLAB, 0, (uint32) f->part_id);
-			if (sl->magic != SIFT_L0_SLAB_MAGIC || used < sizeof(SiftL0SlabPageData) || ((sl->flags & SIFT_L0_SLAB_NOCRC_OPEN) == 0 && !sift_page_sum_ok(pg)))
+			if (sl->magic != SIFT_L0_SLAB_MAGIC || used < sizeof(SiftL0SlabPageData) || !sift_l0_slab_sum_ok(pg))
 				SIFT_CORRUPT(index, "Block %u: the slab of partition %u is damaged.", blk, (uint32) f->part_id);
 			if (blk == tail)
 			{
@@ -603,7 +603,7 @@ chain_stamp(Relation index, uint64 part_id, BlockNumber tail, bool *href, bool *
 	SiftChainStamp stamp = {.lsn = PageGetLSN(page),.count = sl->chain_rows,.pages = sl->chain_pages};
 
 	sift_page_expect(index, page, tail, SIFT_PT_L0_SLAB, 0, (uint32) part_id);
-	if (sl->magic != SIFT_L0_SLAB_MAGIC || ((sl->flags & SIFT_L0_SLAB_NOCRC_OPEN) == 0 && !sift_page_sum_ok(page)))
+	if (sl->magic != SIFT_L0_SLAB_MAGIC || !sift_l0_slab_sum_ok(page))
 		SIFT_CORRUPT(index, "Block %u: the slab of partition %u is damaged.", tail, (uint32) part_id);
 	*href = (sl->flags & SIFT_L0_SLAB_HEAPREF) != 0;
 	if (rev != NULL)
