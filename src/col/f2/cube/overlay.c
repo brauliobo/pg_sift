@@ -289,36 +289,6 @@ sift_scope_overlay_key_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, Si
 	return have;
 }
 
-uint32
-sift_scope_overlay_fold(SiftScopeCubeAcc *acc, const SiftScopeRows *r, const uint8 *skip, const SiftScopeEntity *e, const SiftScopeFold *f)
-{
-	const bool	windowed = f->lo != PG_INT64_MIN || f->hi != PG_INT64_MAX || f->month != SIFT_SCOPE_NO_MONTH;
-	uint32		taken = 0;
-
-	for (uint32 i = 0; i < r->n; i++)
-	{
-		uint32		owners = 0;
-
-		if ((skip != NULL && skip[i]) || (r->member_null != NULL && r->member_null[i]))
-			continue;
-		if (windowed)
-		{
-			if (r->time == NULL || (r->time_null != NULL && r->time_null[i]) || r->time[i] < f->lo || (f->hi != PG_INT64_MAX && r->time[i] >= f->hi) ||
-				(f->month != SIFT_SCOPE_NO_MONTH && sift_scope_month_of(r->time[i]) != f->month))
-				continue;
-		}
-		if (e->owns_count != NULL)
-			owners = e->owns_count(e->arg, r->member[i], f->keys, f->nkeys, f->semi);
-		else
-			for (uint32 k = 0; k < f->nkeys; k++)
-				owners += e->owns(e->arg, r->member[i], f->keys[k]);
-		for (uint32 k = 0; k < (f->semi ? Min(owners, 1) : owners); k++)
-			sift_scube_add_row(acc, r, i, NULL);
-		taken += owners > 0;
-	}
-	return taken;
-}
-
 static bool
 strides_overlap(const SiftScopeEntity *e, uint32 gidx, const SiftScopeSpan *span)
 {

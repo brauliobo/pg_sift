@@ -48,6 +48,7 @@ TESTING_REGRESS += agg/join/asof_filter
 TESTING_REGRESS += agg/join/dim_parity
 TESTING_REGRESS += agg/join/flip_probe_consolidated
 TESTING_REGRESS += agg/join/grace_spill
+TESTING_REGRESS += agg/join/table_parity
 TESTING_REGRESS += agg/join/true
 TESTING_REGRESS += agg/join_lookup
 TESTING_REGRESS += agg/joined_args_types

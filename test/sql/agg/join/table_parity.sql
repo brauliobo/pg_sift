@@ -57,4 +57,20 @@ SELECT pg_temp.check_shapes();
 VACUUM jt_ev;
 SELECT pg_temp.check_shapes();
 SELECT shape, sum(tried) AS tried, sum(pushed) AS pushed, sum(bad) AS mismatches FROM jt_result GROUP BY shape ORDER BY shape;
+
+-- the best rows of the fact joined to two dimensions, one by a text key the star join leaves to the join: the rows of the node and of PostgreSQL
+CREATE TABLE jt_kd (kind text PRIMARY KEY, label text NOT NULL);
+INSERT INTO jt_kd SELECT 'k' || i, 'kind ' || i FROM generate_series(0, 5) i;
+CREATE TABLE jt_qd (qty int PRIMARY KEY, label text NOT NULL);
+INSERT INTO jt_qd SELECT i, 'qty ' || i FROM generate_series(0, 6) i;
+ANALYZE jt_kd, jt_qd;
+\set q_rows 'SELECT e.id, e.amount, k.label AS kind_label, q.label AS qty_label FROM jt_ev e JOIN jt_kd k ON k.kind = e.kind JOIN jt_qd q ON q.qty = e.qty ORDER BY e.amount DESC, e.id LIMIT 7'
+SET sift.agg_force = on;
+EXPLAIN (COSTS OFF) :q_rows;
+CREATE TEMP TABLE jt_rows AS :q_rows;
+RESET sift.agg_force;
+SET sift.enable_agg = off;
+SELECT count(*) AS mismatches FROM (((TABLE jt_rows) EXCEPT ALL (:q_rows)) UNION ALL ((:q_rows) EXCEPT ALL (TABLE jt_rows))) d;
+RESET sift.enable_agg;
+DROP TABLE jt_rows, jt_kd, jt_qd;
 DROP TABLE jt_ev, jt_pr CASCADE;

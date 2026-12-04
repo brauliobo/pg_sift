@@ -145,7 +145,8 @@ typedef struct ScopePlan
 	bool		semi;			/* the pairs are the right side of a semi join: IN or EXISTS over them */
 	bool		outer;			/* the pairs are joined by an outer or an anti join */
 	const char *why;			/* why the pairs side the statement names is not the scope: the first reason a check found (sift.explain_why, arm scope) */
-	bool		once;			/* the statement wrote IN or EXISTS over the pairs (a semi join, or the inner join PostgreSQL made of it): a fact counts once */
+	bool		written_once;	/* the statement wrote IN or EXISTS over the pairs (a semi join, or the inner join PostgreSQL made of it) */
+	bool		once;			/* a fact counts once: written_once, or the scope ord matched pairs of distinct members */
 	Expr	   *dim_group_expr;
 	int			ndim_rels;
 	RelOptInfo *dim_rels[SCOPE_DIM_JOINS_MAX];

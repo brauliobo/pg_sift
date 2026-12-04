@@ -170,6 +170,8 @@ BEGIN
 END $$;
 VACUUM (FREEZE, ANALYZE) part_facts;
 
+-- eight partitions of 300 rows are priced above the normal plan by their opens: the node is forced, the section is about what it answers
+SET sift.agg_force = on;
 -- 3a. Identical JSONB + scoped partitions hit Sift Aggregate cleanly
 \set q_part_jsonb 'SELECT doc->>''tag'' AS tag, count(*), sum((doc->>''k'')::int) FROM part_facts GROUP BY 1 ORDER BY 1'
 SELECT jsonb_path_exists(pg_temp.plan_of(:'q_part_jsonb'), '$.**."Custom Plan Provider" ? (@ == "Sift Aggregate")') AS part_jsonb_plan,
@@ -203,6 +205,7 @@ DROP INDEX part_facts_p7_col;
 CREATE INDEX part_facts_p7_col ON part_facts_p7 USING sift_col (id, entity_id, d, grp, val, doc)
 	WITH (paths = 'doc.k int4, doc.tag text') WHERE val > 10;
 SELECT pg_temp.same(:'q_part_pred') AS part_pred_diff_parity;
+RESET sift.agg_force;
 
 -- =========================================================================
 -- 4. T4-15: Scope Scan uses estimate_num_groups() instead of hardcoded 1000
