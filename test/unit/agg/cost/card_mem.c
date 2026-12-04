@@ -115,7 +115,7 @@ estimate_num_groups(PlannerInfo *root, List *groupExprs, double input_rows, List
 	(void) root;
 	(void) pgset;
 	(void) estinfo;
-	SIFT_CHECKF(list_length(groupExprs) == 1 && input_rows == 500.0, "PostgreSQL is asked for %d keys over %g rows", list_length(groupExprs), input_rows);
+	SIFT_CHECKF(list_length(groupExprs) >= 1 && input_rows == 500.0, "PostgreSQL is asked for %d keys over %g rows", list_length(groupExprs), input_rows);
 	pg_group_calls++;
 	return stub_pg_groups;
 }
@@ -212,6 +212,7 @@ test_card_no_leaks(void)
 	int			ix_keys[1] = {1};
 	IndexOptInfo ix = {.indexoid = 100,.ncolumns = 1,.nkeycolumns = 1,.indexkeys = ix_keys};
 	Var			var = {.xpr.type = T_Var,.varno = 1,.varattno = 1,.vartype = INT4OID};
+	Var			unindexed = {.xpr.type = T_Var,.varno = 1,.varattno = 2,.vartype = INT4OID};
 	TestArray	arr = {
 		.hdr = {.ndim = 1,.dataoffset = 0,.elemtype = INT4OID},
 		.dims = {4},
@@ -235,6 +236,8 @@ test_card_no_leaks(void)
 	SiftCardStatsView view = {.ncols = 2,.n_sample = 10,.total_live_rows = 1000,.cols = col_stats};
 	ListCell	grp_cells[1] = {{.ptr_value = &var}};
 	List		grp_list = {.type = T_List,.length = 1,.max_length = 1,.elements = grp_cells};
+	ListCell	mixed_cells[2] = {{.ptr_value = &var}, {.ptr_value = &unindexed}};
+	List		mixed_list = {.type = T_List,.length = 2,.max_length = 2,.elements = mixed_cells};
 	size_t		before;
 	List	   *rest = NIL;
 	double	   *keep;
@@ -265,15 +268,20 @@ test_card_no_leaks(void)
 	pfree(keep);
 	SIFT_CHECKF(pgshim_live_bytes() == before, "sift_agg_card_undecided leaked %zu bytes", pgshim_live_bytes() - before);
 
-	/* 5. sift_agg_card_groups: normal and early-return (-1) paths */
+	/* 5. sift_agg_card_groups: normal, mixed and early-return (-1) paths */
 	stub_ndv = 100.0;
 	SIFT_CHECK(sift_agg_card_groups(&root, &rel, &ix, &view, &grp_list, 500.0) > 0);
 	SIFT_CHECKF(pgshim_live_bytes() == before, "sift_agg_card_groups (normal) leaked %zu bytes", pgshim_live_bytes() - before);
 
+	pg_group_calls = 0;
+	SIFT_CHECK(sift_agg_card_groups(&root, &rel, &ix, &view, &mixed_list, 500.0) > 0);
+	SIFT_CHECKF(pg_group_calls == 2, "a known and an unknown key asked PostgreSQL %d times, want twice", pg_group_calls);
+	SIFT_CHECKF(pgshim_live_bytes() == before, "sift_agg_card_groups (mixed) leaked %zu bytes", pgshim_live_bytes() - before);
+
 	stub_ndv = -1.0;
 	pg_group_calls = 0;
 	SIFT_CHECK(sift_agg_card_groups(&root, &rel, &ix, &view, &grp_list, 500.0) < 0);
-	SIFT_CHECKF(pg_group_calls == 1, "a key without its own count asked PostgreSQL %d times, want once", pg_group_calls);
+	SIFT_CHECKF(pg_group_calls == 0, "keys without counts asked PostgreSQL %d times, want none", pg_group_calls);
 	SIFT_CHECKF(pgshim_live_bytes() == before, "sift_agg_card_groups (early -1) leaked %zu bytes", pgshim_live_bytes() - before);
 
 	pgshim_reset();

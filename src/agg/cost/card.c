@@ -592,6 +592,8 @@ key_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const Sif
 static double
 mixed_groups(PlannerInfo *root, const List *group_exprs, double *d, double rows)
 {
+	double		all;
+
 	for (int i = 0; i < list_length(group_exprs); i++)
 		if (d[i] < 0)
 		{
@@ -600,7 +602,8 @@ mixed_groups(PlannerInfo *root, const List *group_exprs, double *d, double rows)
 			d[i] = estimate_num_groups(root, one, rows, NULL, NULL);
 			list_free(one);
 		}
-	return Min(sift_card_ndv_multi(d, list_length(group_exprs), rows, 0), estimate_num_groups(root, (List *) group_exprs, rows, NULL, NULL));
+	all = estimate_num_groups(root, (List *) group_exprs, rows, NULL, NULL);
+	return Min(sift_card_ndv_multi(d, list_length(group_exprs), rows, 0), all);
 }
 
 double
