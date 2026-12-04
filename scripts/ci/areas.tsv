@@ -60,9 +60,10 @@
 ^test/matrix/	^coverage-pct$|{ci}
 ^test/plan/	{plan_gate}|{ci}
 ^test/diff/	^difftest|{ci}
-^test/fuzz/[^dtbcs]|^(test/fuzz/c/.*|test/fuzz/schema\.sql)$	^(fuzz|hardened|tools-build)$|{ci}
+^test/fuzz/[^dtbcsp]|^(test/fuzz/c/.*|test/fuzz/schema\.sql)$	^(fuzz|hardened|tools-build)$|{ci}
 ^(test/fuzz/diff/.*)$	^difftest-fuzz(-tbl|-having)?(-[12])?$|{ci}
 ^(test/fuzz/tbl_twin\.py)$	^tap-shell-(table/twin_fuzz)$|{ci}
+^(test/fuzz/(pgdiff|buckets|proj_mvcc|scope_twohop|tbl_part_delta)\.py)$	^tap-shell-(col/f2/targeted_fuzz)$|{ci}
 ^(test/fuzz/col_twin\.py)$	^tap-shell-(col/twin_fuzz)$|{ci}
 ^(test/fuzz/txn/.*)$	^difftest-(txn(-shapes)?|scope(-[12])?)$|{ci}
 ^(test/common/sql/col/scope/base\.sql|test/fuzz/col_scope\.py)$	^tap-shell-(col/scope/fuzz)$|{ci}

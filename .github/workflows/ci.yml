@@ -655,7 +655,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pg: [17, 18]
+        pg: [17, 18, 19]
     steps:
       - uses: actions/checkout@v6
       - name: Cache the container compiler

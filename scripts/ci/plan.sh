@@ -116,10 +116,11 @@ job plan-gate-table plan-gate-table 1 "$S/run/plangate.sh" --table --lane stock,
 job f2-perf-gate f2-perf-gate 1 env SIFT_POOLED_CLUSTER=1 "$S/run/f2-perf-gate.sh"
 perf_gate_jobs
 fast_gate_jobs
-# two seeds of each fuzzer (and the seeds of its fixed findings: 18 of txn_fuzz, 9, 10 and 34 of its shapes); the ASan run (SANITIZE=1, asan-ubsan of ci-san.yml) runs one seed of each
+# two seeds of each fuzzer (and the seeds of its fixed findings: 18 of txn_fuzz, 9, 10 and 34 of its shapes); the ASan run (SANITIZE=1, asan-ubsan of ci-san.yml) runs one seed of each.
+# The sift_col seeds run leaderless (parallel_leader_participation = off in the parallel variants: the workers alone read the parts), the table and HAVING seeds with the leader in
 fz_seeds=1-2 fz_queries=100 txn_seeds=1-2,18
 [[ -z ${SANITIZE:-} ]] || fz_seeds=1 fz_queries=40 txn_seeds=1
-once_on_18 && job difftest-fuzz difftest-fuzz 1 python3 "$REPO/test/fuzz/diff/cli.py" --check-variants --seeds $fz_seeds --queries $fz_queries --rows 3000 --leader-on
+once_on_18 && job difftest-fuzz difftest-fuzz 1 python3 "$REPO/test/fuzz/diff/cli.py" --check-variants --seeds $fz_seeds --queries $fz_queries --rows 3000
 once_on_18 && job difftest-fuzz-tbl difftest-fuzz 1 python3 "$REPO/test/fuzz/diff/cli.py" --table --check-variants --seeds $fz_seeds --queries $fz_queries --rows 3000 --leader-on
 once_on_18 && job difftest-fuzz-having difftest-fuzz 1 python3 "$REPO/test/fuzz/diff/cli.py" --families having --seeds 1-2 --queries 40 --rows 3000 --leader-on
 job difftest-txn difftest-txn 1 python3 "$REPO/test/fuzz/txn/cli.py" --seeds $txn_seeds --stop-after 2

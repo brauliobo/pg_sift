@@ -7,7 +7,7 @@
 #   scripts/run/hardened.sh [--quick|TEST...]   (SIFT_HARDEN=pkg|init|1, default 1; SIFT_TMP and SIFT_PORT as scripts/pgtest.sh); --quick: the six tests of the quick tier
 #
 # The default tests are the decoders and the readers of stored bytes: codec, column unit, kernels at every SIMD level, shredder, term
-# blobs, corruption tests, positions, the table AM. scripts/ci.sh runs this as the job `hardened`. SIFT_PREBUILT_HARDENED (scripts/ci/build.sh): the staged root of
+# blobs, corruption tests, positions, the table AM, and the Format 2.0 readers of the bucket cubes, the projections and the column deltas. scripts/ci.sh runs this as the job `hardened`. SIFT_PREBUILT_HARDENED (scripts/ci/build.sh): the staged root of
 # the hardened flavor, so that nothing is copied or compiled here. Without it the private copy is compiled with the debug info of scripts/ci/build.sh (line tables, SIFT_FAST_DEBUG) through a
 # compiler cache keyed by content (CCACHE_BASEDIR): the copy is at a path of this run, and a cache keyed by it missed every object.
 set -euo pipefail
@@ -16,10 +16,10 @@ REPO=$(cd "$(dirname "$0")/../.." && pwd)
 source "$REPO/scripts/build/source-snapshot.sh"
 TMP=${SIFT_TMP:-/tmp/sift-hardened-$$}
 WORK=$TMP/hardened
-QUICK_TESTS=(col/shred/values bm25/verify/corrupt bm25/query/errors)
+QUICK_TESTS=(col/shred/values bm25/verify/corrupt bm25/query/errors col/f2/preagg_buckets col/f2/proj_ddl_acid agg/unnest_col_delta)
 if [[ ${1:-} == --quick ]]; then TESTS=("${QUICK_TESTS[@]}"); else TESTS=("$@"); fi
 (( ${#TESTS[@]} )) || TESTS=(bm25/kernels/filter col/shred/values col/shred/kernels col/shred/diff
-	bm25/verify/corrupt bm25/store/corrupt bm25/query/errors bm25/phrase_positions bm25/position_blocks bm25/index/build_postings table/basic table/agg/basic)
+	bm25/verify/corrupt bm25/store/corrupt bm25/query/errors bm25/phrase_positions bm25/position_blocks bm25/index/build_postings table/basic table/agg/basic col/f2/preagg_buckets col/f2/proj_ddl_acid agg/unnest_col_delta)
 export SIFT_HARDEN=${SIFT_HARDEN:-1}
 # the trap flavor, not the ASan flavor scripts/ci.sh full exports
 unset SANITIZE
