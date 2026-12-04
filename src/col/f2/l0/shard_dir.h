@@ -67,6 +67,7 @@ typedef struct SiftL0PageIO
 {
 	void	   *ctx;
 	BlockNumber (*alloc) (void *ctx);	/* a block from the local metadata batch (no Block-0 lock); its page is not formatted */
+	bool		(*alloc_pooled) (void *ctx, BlockNumber *blks, int n);	/* n blocks from the pool of the file, all or none (false): no allocator, Block 0 or extension, for a writer under a shared lock */
 	void		(*release) (void *ctx, const BlockNumber *blocks, int n);	/* to the FSM quarantine: readers of an older manifest may still hold it */
 	void		(*record_begin) (void *ctx);
 	char	   *(*record_page) (void *ctx, BlockNumber blk, SiftPageType type, bool full_image);	/* exclusively locked working copy (a full image is a page of type); at most SIFT_L0_REC_PAGES per record */

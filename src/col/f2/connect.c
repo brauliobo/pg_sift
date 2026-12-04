@@ -56,7 +56,7 @@ parent_refs(Relation heap, Relation index, const SiftConnSpecs *specs, ParentRef
 
 /*
  * The parent table in ShareLock for the journal of its index, its old writers drained first, and taken with no lock of the index held: the table before the index, as PostgreSQL locks
- * them. Where this statement holds the index already (it gave the index its key, or resolved the connection under it) the lock is only tried briefly and nothing is waited for, so
+ * them. Where this statement holds the index in any mode already (it gave the index its key, or resolved the connection under it) the lock is only tried briefly and nothing is waited for, so
  * that a statement that holds the table and waits for the index is not deadlocked
  */
 static void
@@ -64,7 +64,9 @@ lock_for_journal(Relation parent, Oid pidx)
 {
 	Oid			table = RelationGetRelid(parent);
 
-	if (!CheckRelationOidLockedByMe(pidx, ShareUpdateExclusiveLock, true))
+	if (CheckRelationOidLockedByMe(table, ShareLock, false))
+		return;
+	if (!CheckRelationOidLockedByMe(pidx, AccessShareLock, true))
 	{
 		sift_col_drain_writers(table, ShareLock);
 		LockRelationOid(table, ShareLock);
@@ -74,7 +76,7 @@ lock_for_journal(Relation parent, Oid pidx)
 						errdetail("This statement gave the index its key and holds it, and a statement that holds the table may be waiting for it."), errhint("Run the statement again.")));
 }
 
-/* A pass over the parent indexes: whether it has something to do to one (asked of the index under AccessShareLock, which is let go) and what; journal: it makes the journal of the index */
+/* A pass over the parent indexes: whether it has something to do to one (asked of the index under AccessShareLock, which is let go) and what (NULL: nothing but the lock); journal: it locks the table for the journal of the index */
 typedef struct ParentPass
 {
 	bool		(*wanted) (Relation parent, Relation pindex);
@@ -96,10 +98,10 @@ each_parent(Relation heap, Relation index, const ParentPass *pass)
 		bool		wanted = pass->wanted(parent, pindex);
 
 		index_close(pindex, AccessShareLock);
-		if (wanted)
+		if (wanted && pass->journal)
+			lock_for_journal(parent, refs[i].index);
+		if (wanted && pass->apply != NULL)
 		{
-			if (pass->journal)
-				lock_for_journal(parent, refs[i].index);
 			pindex = index_open(refs[i].index, ShareUpdateExclusiveLock);
 			pass->apply(parent, pindex, refs[i].spec);
 			index_close(pindex, NoLock);
@@ -138,15 +140,18 @@ enable_journal(Relation parent, Relation pindex, const SiftConnSpec *s)
 	sift_f2_journal_enable(parent, pindex);
 }
 
+static const ParentPass lock_journals = {journal_missing, NULL, true};
 static const ParentPass give_keys = {key_missing, give_key, false};
 static const ParentPass enable_journals = {journal_missing, enable_journal, true};
 
+/* The tables of the parents whose journal is to be made are locked first, while this statement holds none of their indexes: giving a key and resolving the connection keep the index */
 void
 sift_f2_connect_resolve(Relation heap, Relation index)
 {
 	if (strcmp(sift_col_options_connect(index), "auto") == 0)
 		sift_conn_auto(heap, index);
 	sift_conn_route_check_parents(heap, index, SIFT_FORMAT2_MAJOR);
+	each_parent(heap, index, &lock_journals);
 	each_parent(heap, index, &give_keys);
 	sift_conn_resolve(heap, index);
 }

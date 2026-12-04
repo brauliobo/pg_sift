@@ -10,6 +10,8 @@
 
 #include "core/host.h"
 
+#include "common/hashfn.h"
+
 #define SIFT_PARTENTRY_HAS_COL_DELTA	(UINT32_C(1) << 5)
 #define SIFT_PARTLIST_FLAG_COL_DELTA	(UINT16_C(1) << 0)
 
@@ -51,6 +53,13 @@ static inline bool
 sift_col_delta_anchor_has_chain(const SiftColDeltaAnchor *a)
 {
 	return a->delta_head_blkno != InvalidBlockNumber;
+}
+
+/* The stamp of a chain that failed to read (sift_standby_recycled): the anchor of the manifest the reader holds, which moves only with a commit that changes the chain */
+static inline uint64
+sift_col_delta_anchor_stamp(const SiftColDeltaAnchor *a)
+{
+	return hash_bytes_extended((const unsigned char *) a, sizeof(*a), 0);
 }
 
 /* The anchor as a page holds it is what a build of this format wrote: its magic, its version and a chain that is either whole or absent */

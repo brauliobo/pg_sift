@@ -37,16 +37,27 @@ SELECT sift.create_projection('pl_c', 'by_c', 'GROUP BY c MEASURES count(*), sum
  t
 (1 row)
 
--- eight more indexes than the three that have projections: each UPDATE stages eleven, past what a backend remembers at once
-DO $$ BEGIN FOR i IN 1..8 LOOP EXECUTE format('CREATE INDEX pl_x%s ON pl USING sift_col (id, pad) WITH (key_order = ''id'')', i); END LOOP; END $$;
+-- eight more indexes, each with a projection of pad: each UPDATE stages eleven indexes with projections, past the eight a backend remembers at once, so they evict one another
+DO $$ BEGIN FOR i IN 1..8 LOOP
+	EXECUTE format('CREATE INDEX pl_x%s ON pl USING sift_col (id, pad) WITH (key_order = ''id'')', i);
+	PERFORM sift.create_projection(format('pl_x%s', i), format('by_x%s', i), 'GROUP BY pad MEASURES count(*), sum(id)');
+END LOOP; END $$;
 VACUUM pl;
 SELECT name, rows > 0 AS has_rows FROM sift.secondary_projections WHERE name LIKE 'by_%' ORDER BY name;
- name | has_rows 
-------+----------
- by_a | t
- by_b | t
- by_c | t
-(3 rows)
+ name  | has_rows 
+-------+----------
+ by_a  | t
+ by_b  | t
+ by_c  | t
+ by_x1 | t
+ by_x2 | t
+ by_x3 | t
+ by_x4 | t
+ by_x5 | t
+ by_x6 | t
+ by_x7 | t
+ by_x8 | t
+(11 rows)
 
 -- each UPDATE changes a leaf of one projection only, then of another; the others are patched where they may be
 UPDATE pl SET a = a + 10 WHERE id % 3 = 0;
@@ -82,6 +93,12 @@ SELECT pl_same('SELECT c, count(*), sum(id) FROM pl GROUP BY c') AS by_c;
  same
 (1 row)
 
+SELECT pl_same('SELECT pad, count(*), sum(id) FROM pl GROUP BY pad') AS by_pad;
+ by_pad 
+--------
+ same
+(1 row)
+
 UPDATE pl SET a = a - 10, b = b - 10, c = c - 10 WHERE id % 7 = 0;
 VACUUM pl;
 SELECT pl_same('SELECT a, count(*), sum(id) FROM pl GROUP BY a') AS by_a;
@@ -99,6 +116,12 @@ SELECT pl_same('SELECT b, count(*), sum(id) FROM pl GROUP BY b') AS by_b;
 SELECT pl_same('SELECT c, count(*), sum(id) FROM pl GROUP BY c') AS by_c;
  by_c 
 ------
+ same
+(1 row)
+
+SELECT pl_same('SELECT pad, count(*), sum(id) FROM pl GROUP BY pad') AS by_pad;
+ by_pad 
+--------
  same
 (1 row)
 

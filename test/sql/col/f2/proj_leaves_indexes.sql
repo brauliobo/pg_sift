@@ -23,8 +23,11 @@ CREATE INDEX pl_c ON pl USING sift_col (id, c) WITH (key_order = 'id');
 SELECT sift.create_projection('pl_a', 'by_a', 'GROUP BY a MEASURES count(*), sum(id)');
 SELECT sift.create_projection('pl_b', 'by_b', 'GROUP BY b MEASURES count(*), sum(id)');
 SELECT sift.create_projection('pl_c', 'by_c', 'GROUP BY c MEASURES count(*), sum(id)');
--- eight more indexes than the three that have projections: each UPDATE stages eleven, past what a backend remembers at once
-DO $$ BEGIN FOR i IN 1..8 LOOP EXECUTE format('CREATE INDEX pl_x%s ON pl USING sift_col (id, pad) WITH (key_order = ''id'')', i); END LOOP; END $$;
+-- eight more indexes, each with a projection of pad: each UPDATE stages eleven indexes with projections, past the eight a backend remembers at once, so they evict one another
+DO $$ BEGIN FOR i IN 1..8 LOOP
+	EXECUTE format('CREATE INDEX pl_x%s ON pl USING sift_col (id, pad) WITH (key_order = ''id'')', i);
+	PERFORM sift.create_projection(format('pl_x%s', i), format('by_x%s', i), 'GROUP BY pad MEASURES count(*), sum(id)');
+END LOOP; END $$;
 VACUUM pl;
 SELECT name, rows > 0 AS has_rows FROM sift.secondary_projections WHERE name LIKE 'by_%' ORDER BY name;
 
@@ -37,11 +40,13 @@ UPDATE pl SET c = c + 10, pad = 'y' WHERE id % 5 = 0;
 SELECT pl_same('SELECT a, count(*), sum(id) FROM pl GROUP BY a') AS by_a;
 SELECT pl_same('SELECT b, count(*), sum(id) FROM pl GROUP BY b') AS by_b;
 SELECT pl_same('SELECT c, count(*), sum(id) FROM pl GROUP BY c') AS by_c;
+SELECT pl_same('SELECT pad, count(*), sum(id) FROM pl GROUP BY pad') AS by_pad;
 UPDATE pl SET a = a - 10, b = b - 10, c = c - 10 WHERE id % 7 = 0;
 VACUUM pl;
 SELECT pl_same('SELECT a, count(*), sum(id) FROM pl GROUP BY a') AS by_a;
 SELECT pl_same('SELECT b, count(*), sum(id) FROM pl GROUP BY b') AS by_b;
 SELECT pl_same('SELECT c, count(*), sum(id) FROM pl GROUP BY c') AS by_c;
+SELECT pl_same('SELECT pad, count(*), sum(id) FROM pl GROUP BY pad') AS by_pad;
 
 DROP TABLE pl;
 DROP FUNCTION pl_same(text);

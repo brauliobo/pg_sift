@@ -142,7 +142,7 @@ load_chain_pruned(Relation rel, const SiftPartitionEntry *entry, uint64 snap_man
 	why = sift_col_delta_chain_read_pruned(&anchor, &reader, prune, chain);
 	if (why != NULL)
 	{
-		retry_if_recycled(rel, anchor.delta_head_blkno, sift_col_meta_read(rel).manifest_version, snap_manifest_ver);
+		retry_if_recycled(rel, anchor.delta_head_blkno, sift_col_delta_anchor_stamp(&anchor), snap_manifest_ver);
 		SIFT_CORRUPT(rel, "%s (partition %llu).", why, (unsigned long long) entry->part_id);
 	}
 	return sift_col_delta_anchor_has_chain(&anchor);

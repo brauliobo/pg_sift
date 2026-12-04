@@ -524,9 +524,16 @@ release_staged_dvs(Relation rel, const LockfreePartWork *work, int nparts)
 			sift_dv_release(rel, &work[p].out);
 }
 
+/* What an attempt holds while it runs: the guard of its reads without the part lock, then the part lock */
+typedef struct LockfreeHold
+{
+	bool		reading;
+	bool		part_locked;
+} LockfreeHold;
+
 static bool
 lockfree_run(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec *recs_in, int n_in,
-			 bool fold, const SiftPartSpec *spec, SiftMemTracker *mem, int *resolved_out)
+			 bool fold, const SiftPartSpec *spec, SiftMemTracker *mem, int *resolved_out, volatile LockfreeHold *hold)
 {
 	SiftPartitionEntry entry, now_entry;
 	SiftPartDesc *parts, *updated;
@@ -623,8 +630,11 @@ lockfree_run(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDe
 	sift_cd_remap_free(rm);
 	nwaiting = unresolved_waiting(rel, recs, n, done, false, &waiting);
 
-	/* Microsecond validation + atomic DV-tail/manifest swap under SIFT_PART_LOCK_BLKNO */
+	/* Microsecond validation + atomic DV-tail/manifest swap under SIFT_PART_LOCK_BLKNO: what was read without it is validated under it, so the reclaim is let back in first */
+	sift_horizon_vacuum_read_end(rel);
+	hold->reading = false;
 	sift_manifest_lock_pair(rel, part_id, part_id, true);
+	hold->part_locked = true;
 	if (!sift_manifest_find_entry(rel, part_id, key_lo, &now_entry) ||
 		now_entry.manifest_blk != entry.manifest_blk || now_entry.manifest_gen != entry.manifest_gen ||
 		now_entry.l0_slab_blk != InvalidBlockNumber || (fold && now_entry.pend_del_blk != InvalidBlockNumber) ||
@@ -637,6 +647,7 @@ lockfree_run(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDe
 	if (raced)
 	{
 		sift_manifest_lock_pair(rel, part_id, part_id, false);
+		hold->part_locked = false;
 		release_staged_dvs(rel, work, nparts);
 		return false;
 	}
@@ -705,6 +716,7 @@ lockfree_run(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDe
 		(void) sift_pend_del_append(rel, part_id, key_lo, waiting, nwaiting);
 	(void) sift_mem_used(mem);
 	sift_manifest_lock_pair(rel, part_id, part_id, false);
+	hold->part_locked = false;
 	*resolved_out = resolved;
 	return true;
 }
@@ -870,25 +882,33 @@ del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPen
 	return resolved;
 }
 
-/* An attempt reads the parts and their vectors with no part lock held: under the guard that keeps the reclaim from reusing their blocks, the vectors it staged noted for the sweep on an error */
+/*
+ * An attempt reads the parts and their vectors with no part lock held: under the guard that keeps the reclaim from reusing their blocks, which it lets go before it takes the part lock
+ * to validate and swap. On an error the vectors it staged are noted for the sweep, and the guard or the part lock it still holds is let go
+ */
 static bool
 lockfree_attempt(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec *recs_in, int n_in, bool fold, const SiftPartSpec *spec, SiftMemTracker *mem, int *resolved)
 {
+	volatile LockfreeHold hold = {.reading = true};
 	bool		ok;
 
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
 	{
-		ok = lockfree_run(rel, part_id, key_lo, recs_in, n_in, fold, spec, mem, resolved);
+		ok = lockfree_run(rel, part_id, key_lo, recs_in, n_in, fold, spec, mem, resolved, &hold);
 	}
 	PG_CATCH();
 	{
-		sift_horizon_vacuum_read_end(rel);
+		if (hold.reading)
+			sift_horizon_vacuum_read_end(rel);
+		if (hold.part_locked)
+			sift_manifest_lock_pair(rel, part_id, part_id, false);
 		sift_fsm_note_orphans(&rel->rd_locator);
 		PG_RE_THROW();
 	}
 	PG_END_TRY();
-	sift_horizon_vacuum_read_end(rel);
+	if (hold.reading)
+		sift_horizon_vacuum_read_end(rel);
 	return ok;
 }
 

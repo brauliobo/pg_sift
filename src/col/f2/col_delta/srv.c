@@ -123,7 +123,7 @@ part_chain_of(Relation rel, const SiftPartitionEntry *e, uint64 part_gen, SiftCo
 	why = sift_col_delta_chain_read_pruned(&anchor, &reader, &prune, chain);
 	if (why != NULL)
 	{
-		if (sift_standby_recycled(rel, anchor.delta_head_blkno, sift_col_meta_read(rel).manifest_version, 0))
+		if (sift_standby_recycled(rel, anchor.delta_head_blkno, sift_col_delta_anchor_stamp(&anchor), 0))
 			ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE), errmsg("sift index \"%s\": a column delta page was recycled during the scan, retry", RelationGetRelationName(rel)),
 							errhint("Set hot_standby_feedback = on, or keep sift.standby_conflicts on at the primary.")));
 		SIFT_CORRUPT(rel, "%s (partition %llu).", why, (unsigned long long) e->part_id);

@@ -22,6 +22,23 @@ quarantine_lag(Relation rel, uint64 held)
 	return sift_standby_safe_horizon(rel, false);
 }
 
+/*
+ * The horizon and whether a VACUUM reads lock-free, looked at before block 0 is locked (they read the catalog and the lock table): an extent released after the look has a safexid
+ * no older than the next xid then, which the horizon does not pass, so it is not matured by a look that came before it. A queue that is empty asks for neither
+ */
+void
+sift_fsm_ctx_horizon(FsmCtx *c)
+{
+	Buffer		rootbuf = sift_blk_read(c->rel, SIFT_FSM_BLKNO, BUFFER_LOCK_SHARE);
+	bool		queued;
+
+	sift_fsm_check_root(c->rel, rootbuf);
+	queued = FSMM(BufferGetPage(rootbuf))->quarantine_head != InvalidBlockNumber;
+	UnlockReleaseBuffer(rootbuf);
+	c->horizon = queued ? sift_horizon(c->rel) : InvalidFullTransactionId;
+	c->vacuum_reading = queued && sift_horizon_vacuum_reading(c->rel);
+}
+
 static bool
 matured(const FsmCtx *c, FullTransactionId safexid, FullTransactionId horizon, FullTransactionId lag, bool vacuum_reading)
 {
@@ -221,8 +238,8 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw)
 
 		sift_fsm_walk_list(rel, m->quarantine_head, SIFT_FSM_CLASS_QUEUE, &queue, &pages);
 		lag = quarantine_lag(rel, m->quarantine_blocks);
-		horizon = queue.n == 0 || FullTransactionIdIsValid(c->horizon) ? c->horizon : sift_horizon(rel);
-		vacuum_reading = !c->exclusive && queue.n > 0 && sift_horizon_vacuum_reading(rel);
+		horizon = c->horizon;
+		vacuum_reading = !c->exclusive && c->vacuum_reading;
 		for (Size i = 0; i < queue.n; i++)
 		{
 			const SiftFsmExtent *q = &queue.v[i];
@@ -600,8 +617,8 @@ sift_fsm_reclaim_batch(FsmCtx *c)
 		c->in_reclaim = false;
 		return;
 	}
-	horizon = FullTransactionIdIsValid(c->horizon) ? c->horizon : sift_horizon(rel);
-	vacuum_reading = !c->exclusive && sift_horizon_vacuum_reading(rel);
+	horizon = c->horizon;
+	vacuum_reading = !c->exclusive && c->vacuum_reading;
 	buf = sift_fsm_lock_list_page(rel, head, SIFT_FSM_CLASS_QUEUE);
 	q = FSMP(BufferGetPage(buf));
 	for (int i = 0; i < q->nentries; i++)
@@ -675,3 +692,96 @@ sift_fsm_reclaim_locked(FsmCtx *c, BlockNumber *new_hw)
 	return freed;
 }
 
+/* ---- the queue of released extents ---- */
+
+/* Is there room for n entries in the tail of the queue; the tail page locked and checked when it is (or InvalidBuffer) */
+static Buffer
+queue_tail_with_room(Relation rel, Page root, int n)
+{
+	BlockNumber tail = FSMM(root)->quarantine_tail;
+	Buffer		buf;
+
+	if (tail == InvalidBlockNumber)
+		return InvalidBuffer;
+	buf = sift_fsm_lock_list_page(rel, tail, SIFT_FSM_CLASS_QUEUE);
+	if (SIFT_FSM_PAGE_CAP - FSMP(BufferGetPage(buf))->nentries >= (uint32) n)
+		return buf;
+	UnlockReleaseBuffer(buf);
+	return InvalidBuffer;
+}
+
+void
+sift_fsm_queue_new_tail(FsmCtx *c)
+{
+	for (;;)
+	{
+		SiftXlog	x = sift_xlog_start(c->rel);
+		Buffer		rootbuf = sift_fsm_lock_root(c->rel);
+		Page		root = sift_xlog_register(&x, rootbuf, 0);
+		SiftFsmMetaPageData *m = FSMM(root);
+		BlockNumber blk = sift_fsm_slab_take(c->rel, &x, root);
+		Page		page;
+
+		if (blk == InvalidBlockNumber)
+		{
+			sift_xlog_abort(&x);
+			UnlockReleaseBuffer(rootbuf);
+			sift_fsm_grow_meta(c);
+			continue;
+		}
+		if (m->quarantine_tail != InvalidBlockNumber)
+		{
+			Buffer		obuf = sift_fsm_lock_list_page(c->rel, m->quarantine_tail, SIFT_FSM_CLASS_QUEUE);
+			Page		old = sift_xlog_register(&x, obuf, 0);
+
+			FSMP(old)->next_blk = blk;
+			sift_fsm_list_seal(old);
+		}
+		else
+			m->quarantine_head = blk;
+		m->quarantine_tail = blk;
+		page = sift_xlog_register(&x, sift_blk_new(c->rel, blk), GENERIC_XLOG_FULL_IMAGE);
+		sift_fsm_init_list_page(page, SIFT_FSM_CLASS_QUEUE, SIFT_FSM_PAGE_DEFERRED, InvalidBlockNumber);
+		sift_fsm_list_seal(page);
+		sift_fsm_root_seal(root);
+		sift_xlog_done(&x);
+		return;
+	}
+}
+
+bool
+sift_fsm_release_room(Relation rel, int n)
+{
+	Buffer		rootbuf = sift_fsm_lock_root(rel);
+	Buffer		tail = queue_tail_with_room(rel, BufferGetPage(rootbuf), n);
+
+	UnlockReleaseBuffer(rootbuf);
+	if (tail == InvalidBuffer)
+		return false;
+	UnlockReleaseBuffer(tail);
+	return true;
+}
+
+void
+sift_fsm_release_in(Relation rel, SiftXlog *x, const SiftExtent *ext, int n, FullTransactionId safexid)
+{
+	Buffer		rootbuf = sift_fsm_lock_root(rel);
+	Page		root = sift_xlog_register(x, rootbuf, 0);
+	SiftFsmMetaPageData *m = FSMM(root);
+	Buffer		tail;
+	Page		page;
+
+	sift_fsm_release_guard(rel, root, ext, n);
+	tail = queue_tail_with_room(rel, root, n);
+	if (tail == InvalidBuffer)
+		SIFT_CORRUPT(rel, "The queue of released extents has no room for %d: no room was made for them.", n);
+	page = sift_xlog_register(x, tail, 0);
+	for (int i = 0; i < n; i++)
+	{
+		FSMP(page)->ext[FSMP(page)->nentries++] = (SiftFsmExtent) {.start = ext[i].start,.nblocks = ext[i].nblocks,.safexid = safexid};
+		m->quarantine_blocks += ext[i].nblocks;
+	}
+	m->quarantine_extents += n;
+	sift_fsm_list_seal(page);
+	sift_fsm_root_seal(root);
+}

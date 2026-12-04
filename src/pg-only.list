@@ -1199,6 +1199,7 @@ core/shm/combiner.c
 core/shm/combiner.h
 core/shm/lease.c
 core/shm/lease.h
+core/shm/lease_int.h
 core/shm/lease_retired.c
 core/shm/lease_retired.h
 core/shm/lease_test.c

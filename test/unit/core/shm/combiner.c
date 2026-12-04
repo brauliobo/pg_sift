@@ -396,7 +396,19 @@ apply_stress(void *ctx, SiftCombHdr *const *batch, uint32 n)
 		pg_spin_delay();
 }
 
+static bool queue_free_in_apply;
+
+static void
+apply_probe_queue(void *ctx, SiftCombHdr *const *batch, uint32 n)
+{
+	queue_free_in_apply = sift_shm_lock_try(&queue.lock);
+	if (queue_free_in_apply)
+		sift_shm_unlock(&queue.lock);
+}
+
 static const SiftCombOps ops_stress = {.same_group = same_grp,.apply = apply_stress,.max_batch = 3};
+static const SiftCombOps ops_stress_unlocked = {.same_group = same_grp,.apply = apply_stress,.max_batch = 3,.apply_unlocked = true};
+static const SiftCombOps *stress_ops;
 
 static void *
 stress_main(void *arg)
@@ -408,16 +420,18 @@ stress_main(void *arg)
 	{
 		TestSlot	req = {.who = (uint32) who,.grp = (uint32) (who % 2)};
 
-		sift_comb_submit(&arena, &queue, &ops_stress, NULL, &req.hdr, sizeof(req));
+		sift_comb_submit(&arena, &queue, stress_ops, NULL, &req.hdr, sizeof(req));
 	}
 	return NULL;
 }
 
-/* Scenario 4: writers of two groups on one queue: each request is applied once, and none waits for ever */
+/* Scenario 4: writers of two groups on one queue: each request is applied once, and none waits for ever; with apply_unlocked as well, where batches overlap */
 static void
-test_two_groups_stress(void)
+two_groups_stress(const SiftCombOps *ops)
 {
 	pthread_t	th[STRESS_THREADS];
+
+	stress_ops = ops;
 
 	reset(4);
 	pg_atomic_init_u32(&stress_batches, 0);
@@ -432,7 +446,32 @@ test_two_groups_stress(void)
 	SIFT_CHECKF(pg_atomic_read_u32(&queue.wait_head) == SIFT_COMB_NONE && sift_shm_lock_try(&queue.lock), "the queue is empty and free at the end");
 	for (int i = 0; i < SIFT_COMB_MAX_SLOTS; i++)
 		SIFT_CHECKF(slot_free(i), "slot %d of the pool is free at the end", i);
-	printf("two groups: %u batches for %d requests\n", pg_atomic_read_u32(&stress_batches), STRESS_THREADS * STRESS_ITERS);
+	printf("two groups%s: %u batches for %d requests\n", ops->apply_unlocked ? " (unlocked)" : "", pg_atomic_read_u32(&stress_batches), STRESS_THREADS * STRESS_ITERS);
+}
+
+static void
+test_two_groups_stress(void)
+{
+	two_groups_stress(&ops_stress);
+	two_groups_stress(&ops_stress_unlocked);
+}
+
+/* A leader applies its batch under the queue lock, or with apply_unlocked after it let the lock go */
+static void
+test_apply_unlocked_frees_queue(void)
+{
+	const SiftCombOps locked = {.same_group = same_grp,.apply = apply_probe_queue,.max_batch = 3},
+				unlocked = {.same_group = same_grp,.apply = apply_probe_queue,.max_batch = 3,.apply_unlocked = true};
+	TestSlot	req = {.who = 1};
+
+	reset(5);
+	sift_shm_procno = 1;
+	sift_comb_submit(&arena, &queue, &locked, NULL, &req.hdr, sizeof(req));
+	SIFT_CHECKF(!queue_free_in_apply, "a leader applies its batch under the queue lock");
+	sift_comb_submit(&arena, &queue, &unlocked, NULL, &req.hdr, sizeof(req));
+	SIFT_CHECKF(queue_free_in_apply, "with apply_unlocked the queue is free while the batch is applied");
+	SIFT_CHECKF(sift_shm_lock_try(&queue.lock), "the queue is free at the end");
+	sift_shm_unlock(&queue.lock);
 }
 
 /* Each shard of the free mask of the pool is a cache line of its own */
@@ -554,6 +593,7 @@ main(void)
 	test_leader_exits();
 	test_leftover_groups();
 	test_two_groups_stress();
+	test_apply_unlocked_frees_queue();
 	test_pool_lines();
 	test_manifest_queue_routing();
 	test_parked_leader_exits();

@@ -48,7 +48,7 @@ publish_batch(void *ctx, SiftCombHdr *const *batch, uint32 n)
 	}
 }
 
-static const SiftCombOps mc_ops = {.same_group = same_relation,.apply = publish_batch,.max_batch = SIFT_MC_MAX_BATCH,.gather_spins = SIFT_MC_GATHER_SPINS};
+static const SiftCombOps mc_ops = {.same_group = same_relation,.apply = publish_batch,.max_batch = SIFT_MC_MAX_BATCH,.gather_spins = SIFT_MC_GATHER_SPINS,.apply_unlocked = true};
 
 uint64
 sift_mc_commit(SiftManifestCommitCombiner *mc, const RelFileLocator *rel, const SiftManifestEntryDelta *delta,
