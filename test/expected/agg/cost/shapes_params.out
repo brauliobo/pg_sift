@@ -28,24 +28,24 @@ INSERT INTO sp_queries VALUES
 	('anti-correlated overlap', 'SELECT kind, count(*) FROM sp_facts WHERE a < 60 AND b < 60 GROUP BY kind'),
 	('join', 'SELECT d.name, count(*), sum(f.amount) AS amount FROM sp_facts f JOIN sp_dims d USING (kind) GROUP BY d.name'),
 	('join having', 'SELECT d.name, count(*) FROM sp_facts f JOIN sp_dims d USING (kind) GROUP BY d.name HAVING count(*) > 5714');
--- S-01. Every shape gives the rows of the normal plan
-SELECT name, sift_helpers.agg_check(q) AS differences FROM sp_queries ORDER BY name;
-          name           | differences 
--------------------------+-------------
- anti-correlated         |           0
- anti-correlated overlap |           0
- coalesce nullif         |           0
- count distinct filter   |           0
- cube                    |           0
- date_trunc utc          |           0
- date_trunc week         |           0
- distinct on             |           0
- extract dow             |           0
- grouping sets           |           0
- is distinct from        |           0
- join                    |           0
- join having             |           0
- rollup                  |           0
+-- S-01. Every shape gives the rows of the normal plan, through the plan the pushdown makes of it
+SELECT name, sift_helpers.plan_label(q) AS plan, sift_helpers.agg_check(q) AS differences FROM sp_queries ORDER BY name;
+          name           |  plan   | differences 
+-------------------------+---------+-------------
+ anti-correlated         | SiftAgg |           0
+ anti-correlated overlap | SiftAgg |           0
+ coalesce nullif         | SiftAgg |           0
+ count distinct filter   | SiftAgg |           0
+ cube                    | SiftAgg |           0
+ date_trunc utc          | SiftAgg |           0
+ date_trunc week         | SiftAgg |           0
+ distinct on             | SiftAgg |           0
+ extract dow             | SiftAgg |           0
+ grouping sets           | SiftAgg |           0
+ is distinct from        | SiftAgg |           0
+ join                    | SiftAgg |           0
+ join having             | SiftAgg |           0
+ rollup                  | SiftAgg |           0
 (14 rows)
 
 -- S-02. The same under a small hash memory, and with more of it

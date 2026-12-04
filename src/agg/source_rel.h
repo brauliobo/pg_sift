@@ -57,6 +57,8 @@ extern void sift_agg_source_filter_price(PlannerInfo *root, RelOptInfo *rel, con
 
 /* The attribute of the sift_table relid that sorts its rows first (0: none) */
 extern AttrNumber sift_agg_table_lead(Oid relid);
+/* Per row decoded, what the quals vqual of a scan of the sift_table relid cost where PostgreSQL's executor evaluates them */
+extern Cost sift_agg_table_qual_cost(PlannerInfo *root, Oid relid, const List *vqual);
 /* The price of the compiled statement over the sift_table relid as its aggregate scan runs it: the columns of spec decoded over the granules the quals of rel leave, into groups */
 extern void sift_agg_table_spec_cost(PlannerInfo *root, RelOptInfo *rel, Oid relid, const SiftAggSpec *spec, double groups, Cost *startup, Cost *total);
 

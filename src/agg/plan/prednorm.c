@@ -66,7 +66,7 @@ never_null(PlannerInfo *root, const Var *v)
 {
 	const RelOptInfo *rel;
 
-	if (v->varlevelsup != 0 || v->varno >= root->simple_rel_array_size || (rel = root->simple_rel_array[v->varno]) == NULL)
+	if (v->varlevelsup != 0 || v->varattno <= 0 || v->varno >= root->simple_rel_array_size || (rel = root->simple_rel_array[v->varno]) == NULL)
 		return false;
 	return bms_is_empty(v->varnullingrels) && bms_is_member(v->varattno, rel->notnullattnums);
 }

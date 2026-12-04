@@ -144,13 +144,16 @@ sift_agg_table_lead(Oid relid)
 }
 
 /* per row decoded, what the quals of the scan of the sift_table relid that PostgreSQL's executor evaluates cost it (a cast of a JSON member, an array an InitPlan gives ...) */
-static Cost
-table_pg_qual_cost(PlannerInfo *root, Oid relid, const List *vqual)
+Cost
+sift_agg_table_qual_cost(PlannerInfo *root, Oid relid, const List *vqual)
 {
-	Relation	heap = table_open(relid, NoLock);
+	Relation	heap;
 	SiftAggInput in;
 	Cost		per_row = 0;
 
+	if (vqual == NIL)
+		return 0;
+	heap = table_open(relid, NoLock);
 	sift_agg_input_init_table(&in, heap);
 	table_close(heap, NoLock);
 	foreach_ptr(Expr, clause, (List *) vqual)
@@ -171,7 +174,7 @@ sift_agg_table_spec_cost(PlannerInfo *root, RelOptInfo *rel, Oid relid, const Si
 	.row_frac = sift_agg_rel_row_frac(relid),.ncols_read = sift_agg_spec_ncols_read(spec)};
 
 	in.open = sift_agg_open_cost(root, rel, spec, relid, true);
-	in.qual_row = table_pg_qual_cost(root, relid, spec->vqual);
+	in.qual_row = sift_agg_table_qual_cost(root, relid, spec->vqual);
 	if (spec->ext != NULL && spec->ext->ndims > 0)
 	{
 		const double granules = Max(1.0, ceil(Max(in.tuples, 1.0) / sift_f2_granule_rows()));
