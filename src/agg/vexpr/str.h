@@ -33,13 +33,13 @@ sift_vstr_make(const char *p, uint32 len)
 
 	memset(&v, 0, sizeof(v));
 	v.len = len;
-	if (len <= 12)
-		memcpy((char *) &v + 4, p, len);
-	else
+	if (len > 12)
 	{
 		memcpy(v.prefix, p, 4);
 		v.u.ptr = p;
 	}
+	else if (len > 0)
+		memcpy((char *) &v + 4, p, len);
 	return v;
 }
 
