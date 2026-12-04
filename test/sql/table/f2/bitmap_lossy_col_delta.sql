@@ -1,6 +1,9 @@
 -- A lossy bitmap heap scan (work_mem of 64kB) of a Format 2 sift_table whose sealed parts carry column deltas: the UPDATEs of a non-key column keep the addresses of the rows, and the
 -- scan that rechecks every row of a lossy page reads the values of the deltas. The answers are the heap's and those of a sequential scan of the same table, alone and as the inner side
 -- of a nested loop that scans it again for each outer row; an UPDATE through the lossy bitmap writes deltas too.
+-- Before 18 a sift_table offers no bitmap scan (src/table/am.c), so there is nothing lossy to test
+SELECT current_setting('server_version_num')::int >= 180000 AS pg18 \gset
+\if :pg18
 SET client_min_messages = warning;
 SET sift.test_create_format1 = off;
 SET max_parallel_workers_per_gather = 0;
@@ -89,3 +92,4 @@ SELECT count(*) AS problems FROM sift.check('blc_t'::regclass);
 
 DROP TABLE blc_h, blc_t, blc_addr;
 DROP FUNCTION blc_same(text), blc_answer(text, bool), blc_lossy(text);
+\endif

@@ -141,6 +141,14 @@ any_col(const AggPlan *p, ColTest test)
 	for (int i = 0; s->ext != NULL && i < s->ext->nrcol; i++)
 		if (read_passes(p, &s->ext->rcol[i], test))
 			return true;
+	for (int d = 0; s->ext != NULL && d < s->ext->ndims; d++)
+		for (int k = 0; k < s->ext->dim[d].nkeys; k++)
+		{
+			const SiftAggCol key = sift_agg_xdim_key_col(&s->ext->dim[d], k);
+
+			if (sift_agg_xdim_key_is_col(&s->ext->dim[d], k) && test(p, &key))
+				return true;
+		}
 	for (int k = 0; k < s->nderive; k++)
 	{
 		SiftAggPgItem it;
@@ -186,13 +194,15 @@ is_untyped(const AggPlan *p, const SiftAggCol *col)
 
 /*
  * a column of the table no vector of the batches of an unnest holds: a datum (a numeric read as datums, a whole array or document, a uuid, a bytea, ..); the batches hold the native classes
- * (sift_agg_unnest_class), the leaves of the paths of a document, its members and whether a row has a key
+ * (sift_agg_unnest_class: a blank-padded text is a text there), a numeric as its scaled integer, the leaves of the paths of a document, its members and whether a row has a key
  */
 static bool
 is_non_native(const AggPlan *p, const SiftAggCol *c)
 {
+	const SiftAggClass cls = sift_agg_unnest_class(c->typid);
+
 	return c->src == SAGG_SRC_ATTR && c->jmember == 0 && !sift_agg_vatt_is_json(c->attno) && !sift_agg_col_is_flag(c) &&
-		(c->scale == SIFT_AGG_SCALE_DATUM || sift_agg_unnest_class(c->typid) == SAGG_C_NONE);
+		(cls == SAGG_C_NONE || cls == SAGG_C_DATUM || (c->typid == NUMERICOID && c->scale == SIFT_AGG_SCALE_DATUM));
 }
 
 /* the store scans the elements of an array (SiftJsonbOps) and reads the columns of the table the statement names beside them */
@@ -232,7 +242,10 @@ sift_agg_unnest_where(AggPlan *p)
 	return true;
 }
 
-/* the batch quals of the table read their columns as the vectors of the batches of the unnest, which hold the native classes only (a whole array or document is no such vector) */
+/*
+ * the batch quals of the table read their columns as the vectors of the batches of the unnest, which hold the native classes only (a whole array or document is no such vector); the quals read
+ * a numeric as datums (agg/qual/pg.c), and a blank-padded text too where the format keeps no exact values
+ */
 static bool
 vquals_native(const AggPlan *p)
 {
@@ -240,7 +253,9 @@ vquals_native(const AggPlan *p)
 	{
 		const SiftAggClass cls = sift_agg_unnest_class(v->vartype);
 
-		if (!sift_agg_vatt_is_json(v->varattno) && (cls == SAGG_C_DATUM || cls == SAGG_C_NONE))
+		if (sift_agg_vatt_is_json(v->varattno))
+			continue;
+		if (cls == SAGG_C_DATUM || cls == SAGG_C_NONE || v->vartype == NUMERICOID || (v->vartype == BPCHAROID && !p->ops->jsonb->exact_values))
 			return false;
 	}
 	return true;

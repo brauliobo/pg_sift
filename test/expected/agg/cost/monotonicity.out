@@ -8,8 +8,12 @@ SET jit = off;
 CREATE TABLE mo_facts (id int NOT NULL, kind int NOT NULL, a int NOT NULL, b int NOT NULL, amount numeric(10,2) NOT NULL, label text NOT NULL) WITH (autovacuum_enabled = false);
 INSERT INTO mo_facts SELECT i, i % 7, i % 100, 99 - i % 100, (i % 1000) / 10.0, 'label_' || (i % 5000) || repeat('x', 40) FROM generate_series(1, 50000) i;
 CREATE INDEX mo_facts_col ON mo_facts USING sift_col (id, kind, a, b, amount, label);
+-- a Format 2 sift_table: the scan of a Format 1 one leaves no qual of a JSON member to PostgreSQL, it refuses the statement
+BEGIN;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', true); END IF; END $$;
 CREATE TABLE mo_tbl (id int NOT NULL, kind int NOT NULL, label text NOT NULL, doc jsonb NOT NULL) USING sift_table;
 INSERT INTO mo_tbl SELECT i, i % 7, 'label_' || (i % 5000) || repeat('x', 40), jsonb_build_object('n', i % 10) FROM generate_series(1, 50000) i;
+COMMIT;
 VACUUM (FREEZE, ANALYZE) mo_facts, mo_tbl;
 -- the price of the aggregate scan of q under the settings of the transaction, as sift.explain_why reports it
 CREATE FUNCTION scan_cost(q text) RETURNS float8 LANGUAGE sql AS $$ SELECT scan_cost FROM sift.explain_why(q) WHERE arm = 'single' $$;

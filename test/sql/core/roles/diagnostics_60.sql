@@ -2,6 +2,7 @@
 -- sift_internal.shrink_detail, sift.activity and sift.health on an index of format major 2 with rows and without, a partitioned index, an index
 -- of Format 1, a BM25 index, a sift_table and a heap table. Shared pools are listed to members of pg_read_all_stats only.
 CREATE EXTENSION pg_sift;
+SET sift.test_create_format1 = off;
 \set VERBOSITY terse
 \set ECHO none
 \ir test/common/sql/core/roles.sql
@@ -32,7 +33,7 @@ INSERT INTO rd.old SELECT i, i % 4 FROM generate_series(1, 300) i;
 SET client_min_messages = warning;
 CREATE INDEX old_col ON rd.old USING sift_col (id, g);
 RESET client_min_messages;
-RESET sift.test_create_format1;
+SET sift.test_create_format1 = off;
 CREATE TABLE rd.facts (id int, g int) USING sift_table;
 INSERT INTO rd.facts SELECT i, i % 3 FROM generate_series(1, 300) i;
 GRANT SELECT ON rd.docs, rd.empty, rd.parted, rd.old, rd.facts TO rd_rd;

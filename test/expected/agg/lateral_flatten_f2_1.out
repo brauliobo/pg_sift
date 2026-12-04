@@ -109,7 +109,7 @@ SELECT * FROM check_query('chained', $q$
 $q$);
   label  | scan | same |                                               outcome                                                
 ---------+------+------+------------------------------------------------------------------------------------------------------
- chained | t    | t    | [{"n": 0, "k2": null, "day": "2026-01-04", "category": null}, {"n": 0, "k2": null, "day": "2026-01-0
+ chained | f    | t    | [{"n": 0, "k2": null, "day": "2026-01-04", "category": null}, {"n": 0, "k2": null, "day": "2026-01-0
 (1 row)
 
 -- A sub-select with a LIMIT is not pulled up: it stays a correlated child, with the same results.
