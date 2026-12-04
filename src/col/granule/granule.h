@@ -512,7 +512,7 @@ extern void sift_vec_cursor_open_key_present(const SiftGranuleView *v, int col, 
 extern SiftMaskState sift_vec_cursor_key_present(SiftGranVecCursor *cur, uint16 row_off, uint16 nrows, uint64 *out_mask);
 extern void sift_vec_cursor_close(SiftGranVecCursor *cur);
 
-/* The lengths of an array column as the layout the array kernels read (one block of 64 parent rows after the other); false when the chunk is not a LIST_LEN one */
+/* The lengths of an array column as the layout the array kernels read (one block of 64 parent rows after the other), an empty one when no row holds an array; false when the chunk holds no lengths */
 extern bool sift_granule_array_layout(const SiftGranuleView *v, int col, SiftArrayLayout *out);
 
 typedef struct SiftStrCell

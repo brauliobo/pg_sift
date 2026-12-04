@@ -27,7 +27,7 @@ installcheck-agg/parity_par_limits_dual installcheck-agg/parity_sweep_mem_bound
 installcheck-agg/par/rows_dsm_radix_regress
 
 # the regression tests of Format 2.0 itself, and the ones of Format 1 that set the format by themselves (they run the same on both runs)
-installcheck-agg/lateral_flatten_f2 installcheck-agg/unnest/wide_and_xtest_per_granule
+installcheck-agg/lateral_flatten_f2 installcheck-agg/unnest/array_reread_hygiene installcheck-agg/unnest/wide_and_xtest_per_granule
 installcheck-compat/format_f1_f2
 installcheck-compat/f1/scan_cache installcheck-compat/f1/scan_dict_memory installcheck-compat/f1/table_rewrite
 installcheck-compat/f1/tomb_work_mem installcheck-compat/f1/track_reindex installcheck-compat/f1/vacuum_cap

@@ -226,6 +226,8 @@ extern void sift_f2_unnest_count_grans(const UnRun *u, const SiftF2PullStats *si
 extern void sift_f2_unnest_emit_pairs(UnRun *u, const SiftVec *fact, const SiftVec *elems, uint32 m);
 /* rows.c: the rows of the batch in the TID range whose heap row the snapshot sees; then those the batch quals keep (u->bq), on the columns as the statement reads them (u->fv) */
 extern uint16 sift_f2_unnest_vet_rows(UnRun *u, const SiftF2ExtBatch *b);
+/* the rows of the batch no inner or semi join on columns of the table matches leave it, so that no heap row of theirs is read: false when none is left */
+extern bool sift_f2_unnest_star_filter(UnRun *u, const SiftF2ExtBatch *b);
 extern uint16 sift_f2_unnest_restrict_quals(UnRun *u, const SiftF2ExtBatch *b);
 /* the rows the tests failed (UnRun.failed) leave the batch, but those whose cast raises, which the heap decides: false when none is left */
 extern bool sift_f2_unnest_drop_failed(UnRun *u, int n);

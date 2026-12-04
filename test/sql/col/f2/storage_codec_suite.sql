@@ -112,7 +112,7 @@ FROM (VALUES ('int', 'const', false), ('int', 'seq', false), ('int', 'sorted', f
 
 -- Native fixed-width types and the encodings a column is held to: numeric(p <= 18) as a scaled int64, booleans as bits, the lengths of arrays in blocks of 64 rows
 SELECT kind, pattern, sift._test_f2_enc(kind, pattern, 5000, nulls) AS result
-FROM (VALUES ('money', 'money', false), ('money', 'money', true), ('bool', 'bool', false), ('bool', 'bool', true), ('list', 'list', false), ('list', 'list', true)) AS c(kind, pattern, nulls);
+FROM (VALUES ('money', 'money', false), ('money', 'money', true), ('bool', 'bool', false), ('bool', 'bool', true), ('list', 'list', false), ('list', 'list', true), ('list', 'allnull', true)) AS c(kind, pattern, nulls);
 
 -- Doubles: decimals are scaled integers (with the others patched in); the others whose top bits take few values are split into a table code and their other bits (all bit patterns
 -- exact: -0, NaN payloads, infinities, subnormals), the rest stay as they are

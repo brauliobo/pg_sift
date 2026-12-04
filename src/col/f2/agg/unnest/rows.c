@@ -5,6 +5,7 @@
 #include "postgres.h"
 
 #include "core/popcount.h"
+#include "agg/star/star.h"
 #include "agg/unnest/array_len.h"
 #include "col/f2/agg/unnest/int.h"
 
@@ -18,6 +19,49 @@ sift_f2_unnest_vet_rows(UnRun *u, const SiftF2ExtBatch *b)
 	if (s->tid_range && sift_agg_tid_mask(&u->vet, s->tid_lo, s->tid_hi, b->tid, 0, b->n, &u->bs) == 0)
 		return 0;
 	return sift_agg_vet_mask(&u->vet, b->tid, 0, b->visible, b->n, &u->bs);
+}
+
+/* the keys of dimension d as the plain columns of the batch the pipe probes it with, when the table of its pass keeps only the fact rows they match (an inner or semi join it holds in full) */
+static bool
+fact_keys(const UnRun *u, int d, const SiftF2ExtBatch *b, SiftStarProbe *pr)
+{
+	const SiftAggPipe *p = u->pipe;
+	const SiftAggXDim *xd = &u->x->dim[d];
+	const SiftAggJoinMode mode = p->dim[d] != NULL ? p->dim[d]->shape.mode : 0;
+
+	if ((mode != SAGG_J_INNER_EQUI && mode != SAGG_J_SEMI_EQUI) || p->found[d] != NULL || p->nparts[d] > 1 || xd->first_row || xd->probed || xd->nkeys == 0)
+		return false;
+	for (int k = 0; k < xd->nkeys; k++)
+	{
+		const int	i = p->fslot[d][k];
+
+		if (!sift_agg_xdim_key_is_col(xd, k) || xd->fsrc[k] != SAGG_SRC_ATTR || i < 0 || i >= u->ncols ||
+			u->cols[i].mask > 0 || u->cols[i].member || u->cols[i].json || u->cols[i].month)
+			return false;
+		pr->key[k] = &b->col[i];
+	}
+	return true;
+}
+
+/* the rows of the batch an inner or semi join on columns of the table drops leave it before their arrays or heap rows are read; false when none is left */
+bool
+sift_f2_unnest_star_filter(UnRun *u, const SiftF2ExtBatch *b)
+{
+	SiftAggPipe *p = u->pipe;
+	uint64		any = 0;
+
+	for (int d = 0; d < p->ndims; d++)
+	{
+		SiftStarProbe pr = {.n = (uint16) b->n,.active = u->bs.mask};
+
+		if (!fact_keys(u, d, b, &pr))
+			continue;
+		sift_star_probe(p->dim[d], &pr, p->match);
+		sift_star_apply(p->dim[d], p->match, NULL, (uint16) b->n, u->bs.mask);
+	}
+	for (int w = 0; w < (b->n + 63) / 64; w++)
+		any |= u->bs.mask[w];
+	return any != 0;
 }
 
 static uint16
