@@ -218,14 +218,14 @@ sift_part_dict_load(Relation rel, const SiftPart *part, int col, SiftDictKind ki
 				(shared = sift_dictshm_read_cached(&k, GetMemoryChunkContext((void *) part))) != NULL &&
 				shared->n == e->n)
 			{
-				MemoryContextDelete(cx);
+				sift_cache_delete_context(cx);
 				d->off = shared->off;
 				d->bytes = shared->bytes;
 				d->n = shared->n;
 				return d;
 			}
 		}
-		MemoryContextSetParent(cx, GetMemoryChunkContext((void *) part));
+		sift_cache_adopt_in(cx, GetMemoryChunkContext((void *) part));
 		d->off = decoded.off;
 		d->bytes = decoded.bytes;
 		d->fsst = decoded.fsst;

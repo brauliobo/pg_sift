@@ -251,34 +251,27 @@ granule_dead(Relation rel, SiftF2PartPin *pin, uint32 g, TransactionId oldest, S
 static void
 collect_part(VacCtx *vc, SiftF2Store *store, const SiftPartitionEntry *e, const SiftPartDesc *d, TransactionId oldest)
 {
-	SiftF2PartPin *pin = sift_f2_pin_open_uncached(vc->rel, store, d, (uint32) e->part_id);
+	SiftF2PartPin *pin = sift_f2_pin_hold(sift_f2_pin_open_uncached(vc->rel, store, d, (uint32) e->part_id));
 	MemoryContext gcx = sift_mem_allocset_create(CurrentMemoryContext, "sift table vacuum granule");
 	uint64	   *tids = palloc(sizeof(uint64) * SIFT_GRANULE_ROWS);
 	uint16	   *rows = palloc(sizeof(uint16) * SIFT_GRANULE_ROWS);
 	SiftXidHorizonCache hc;
 
 	sift_xid_horizon_init(&hc, sift_xid_fxid_at(ReadNextFullTransactionId(), oldest));
-	PG_TRY();
+	for (uint32 g = 0; g < pin->part->hdr.ngranules; g++)
 	{
-		for (uint32 g = 0; g < pin->part->hdr.ngranules; g++)
-		{
-			MemoryContext old = MemoryContextSwitchTo(gcx);
-			uint32		n = granule_dead(vc->rel, pin, g, oldest, &hc, rows, tids);
+		MemoryContext old = MemoryContextSwitchTo(gcx);
+		uint32		n = granule_dead(vc->rel, pin, g, oldest, &hc, rows, tids);
 
-			MemoryContextSwitchTo(old);
-			MemoryContextReset(gcx);
-			if (n > 0)
-				store->host->on_vacuum_dead_tids(vc, tids, n);
-			sift_f2_vacuum_progress_scanned(Min(vc->parts_done * VAC_PROGRESS_STEPS + (int) ((uint64) VAC_PROGRESS_STEPS * (g + 1) / pin->part->hdr.ngranules),
-												vc->parts_total * VAC_PROGRESS_STEPS), vc->parts_total * VAC_PROGRESS_STEPS);
-			sift_vacuum_delay_point();
-		}
+		MemoryContextSwitchTo(old);
+		MemoryContextReset(gcx);
+		if (n > 0)
+			store->host->on_vacuum_dead_tids(vc, tids, n);
+		sift_f2_vacuum_progress_scanned(Min(vc->parts_done * VAC_PROGRESS_STEPS + (int) ((uint64) VAC_PROGRESS_STEPS * (g + 1) / pin->part->hdr.ngranules),
+											vc->parts_total * VAC_PROGRESS_STEPS), vc->parts_total * VAC_PROGRESS_STEPS);
+		sift_vacuum_delay_point();
 	}
-	PG_FINALLY();
-	{
-		sift_f2_pin_release(pin);
-	}
-	PG_END_TRY();
+	sift_f2_pin_unhold(pin);
 	MemoryContextDelete(gcx);
 	pfree(tids);
 	pfree(rows);

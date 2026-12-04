@@ -546,8 +546,7 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 	pfree(reused);
 	if (!keep_card)
 	{
-		if (s->card_cx != NULL)
-			MemoryContextDelete(s->card_cx);
+		sift_cache_delete_context(s->card_cx);
 		s->card_cx = NULL;
 		s->card_view = NULL;
 		s->card_built = false;
@@ -701,8 +700,8 @@ sift_plan_card_put(const SiftPlanSnapshot *snap, struct SiftCardStatsView *view,
 {
 	SiftPlanSnapshot *s = (SiftPlanSnapshot *) snap;
 
-	if (s->card_cx != NULL && s->card_cx != card_cx)
-		MemoryContextDelete(s->card_cx);
+	if (s->card_cx != card_cx)
+		sift_cache_delete_context(s->card_cx);
 	s->card_view = view;
 	s->card_cx = card_cx;
 	s->card_built = true;

@@ -141,12 +141,14 @@ src/core/quarantine/quarantine.c	ask_due	LWLockAcquire	LW_EXCLUSIVE	1	quarantine
 src/core/quarantine/quarantine.c	mark_persisted	LWLockAcquire	LW_EXCLUSIVE	1	quarantine registry	call	one key probe or bounded capacity replacement	none	publishes the persisted state
 src/core/quarantine/quarantine.c	mark_unflaggable	LWLockAcquire	LW_EXCLUSIVE	1	quarantine registry	call	one key probe and flag store	none	publishes the unflaggable state
 src/core/quarantine/quarantine.c	sift_quar_publish	LWLockAcquire	LW_EXCLUSIVE	1	quarantine registry	call	up to QUAR_LOCAL probes or bounded capacity replacements	none	publishes backend observations
+src/core/quarantine/quarantine.c	sift_quar_reap	LWLockAcquire	LW_EXCLUSIVE	1	quarantine registry	call	one key probe and unindex for each file no index has any more	none	drops the entries of reindexed or dropped indexes
 src/core/quarantine/quarantine.c	shared_persisted	LWLockAcquire	LW_SHARED	1	quarantine registry	call	one key probe	none	reads the persisted flag
 src/core/quarantine/quarantine.c	shared_unflaggable	LWLockAcquire	LW_SHARED	1	quarantine registry	call	one key probe	none	reads the unflaggable flag
 src/core/quarantine/quarantine.c	cache_refresh	LWLockAcquire	LW_SHARED	1	quarantine registry	call	copy at most QUAR_ENTRIES active keys	none	copies a generation of the registry
 src/core/quarantine/quarantine.c	sift_quarantine_planned	LWLockAcquire	LW_SHARED	1	quarantine registry	call	one key probe	none	reads the request flags
 src/core/quarantine/quarantine.c	sift_quarantine_reason	LWLockAcquire	LW_SHARED	1	quarantine registry	call	one key probe and reason copy	none	reads the reason
 src/core/quarantine/sql.c	sift_quarantine_rows	LWLockAcquire	LW_SHARED	1	quarantine registry	call	copy up to QUAR_ENTRIES entries	none	takes a coherent SQL snapshot
+src/core/quarantine/sql.c	sift_test_quarantine_active	LWLockAcquire	LW_SHARED	1	quarantine registry	call	one pass over at most QUAR_ENTRIES entries	none	same: testing build only, a coherent count
 src/core/shm/manifest_pub.c	slot_reclaim_tail	LWLockAcquire	LW_EXCLUSIVE	1	build_lock of a slot of the manifest registry	call	one state check and metapage copy	none	serializes reuse of the dead slot
 src/core/shm/manifest_pub.c	slot_mark	LWLockAcquire	LW_EXCLUSIVE	1	build_lock of a slot of the manifest registry	call	O(ns): the copy and the stores of the meta	none	exclusive on the slot only: the meta of a dead or quarantined slot is read and written in one hold, so a writer of the index that holds that lock alone is not undone; readers take no lock (a seqlock)
 src/core/shm/manifest_pub.c	write_steady	LWLockAcquire	LW_EXCLUSIVE	1	build_lock of a slot of the manifest registry	call	O(ns): the stores of the meta and the exchange of the snapshot	none	exclusive on the slot only: the writers of different indexes do not wait for each other; the snapshot it replaces is retired after the lock is let go

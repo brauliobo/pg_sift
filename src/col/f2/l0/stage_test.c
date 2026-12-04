@@ -1,6 +1,6 @@
 /*
  * col/f2/l0/stage_test.c - the test-only SQL functions of the stage: the deletes it holds (sift_test_f2_stage_spec_abort), the partitions its writers made hot (sift_test_f2_l0_hot_dirs) and
- * the entries of the hot partitions a backend that exits holds (sift_test_f2_l0_hot_hold_fatal, sift_test_f2_l0_hot_holders), the stages the end of a subtransaction read (sift_test_f2_stage_sub_scans)
+ * the entries of the hot partitions a backend that exits holds (sift_test_f2_l0_hot_hold_fatal, sift_test_f2_l0_hot_holders), a partition made hot (sift_test_f2_l0_hot_promote), the stages the end of a subtransaction read (sift_test_f2_stage_sub_scans)
  */
 #include "postgres.h"
 
@@ -15,6 +15,7 @@ PG_FUNCTION_INFO_V1(sift_test_f2_stage_spec_abort);
 PG_FUNCTION_INFO_V1(sift_test_f2_l0_hot_dirs);
 PG_FUNCTION_INFO_V1(sift_test_f2_l0_hot_hold_fatal);
 PG_FUNCTION_INFO_V1(sift_test_f2_l0_hot_holders);
+PG_FUNCTION_INFO_V1(sift_test_f2_l0_hot_promote);
 PG_FUNCTION_INFO_V1(sift_test_f2_stage_sub_scans);
 
 /*
@@ -86,6 +87,17 @@ sift_test_f2_l0_hot_holders(PG_FUNCTION_ARGS)
 
 	relation_close(rel, AccessShareLock);
 	PG_RETURN_INT32((int32) n);
+}
+
+/* (relation, href): the only partition of a sift_col index or a sift_table is promoted to a directory of shards, as its contending writers would; false when it is not */
+Datum
+sift_test_f2_l0_hot_promote(PG_FUNCTION_ARGS)
+{
+	Relation	rel = relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), RowExclusiveLock);
+	bool		hot = sift_l0_hot_test_promote(rel, PG_GETARG_BOOL(1));
+
+	relation_close(rel, RowExclusiveLock);
+	PG_RETURN_BOOL(hot);
 }
 
 /* (): the stages whose rows and deletes the end of a subtransaction read, since the backend started */

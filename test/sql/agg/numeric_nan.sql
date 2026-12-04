@@ -68,6 +68,10 @@ SELECT parity(many_filters()) AS many_numeric_filters, plan_ok(many_filters()) A
 SELECT parity(q) AS distinct_pair, plan_ok(q) AS distinct_pair_plan
 FROM (VALUES ('SELECT count(DISTINCT (amount, qty)), count(DISTINCT (qty, amount)) FROM @T'), ('SELECT grp, count(DISTINCT (amount, qty)) FROM @T GROUP BY grp')) AS v(q);
 
+-- a NaN of a GROUP BY key is a group of its own, apart from the NULL one
+SELECT parity(q) AS nan_key, plan_ok(q) AS nan_key_plan
+FROM (VALUES ('SELECT amount, count(*), count(amount), sum(amount) FROM @T GROUP BY amount'), ('SELECT amount, grp, max(qty) FROM @T GROUP BY amount, grp')) AS v(q);
+
 -- rows deleted and updated: the NaN of a deleted row leaves the answer
 DELETE FROM nh WHERE id % 17 = 0 AND grp < 7;
 DELETE FROM nc WHERE id % 17 = 0 AND grp < 7;

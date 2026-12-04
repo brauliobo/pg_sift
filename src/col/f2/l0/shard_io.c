@@ -205,11 +205,14 @@ sift_l0_hot_refs(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftL0
 		if (result == SIFT_L0_GC_APPLIED)
 			flush_if_wanted(rel, part_id, key_lo, shm);
 	}
-	PG_FINALLY();
+	PG_CATCH();
 	{
+		sift_fsm_note_orphans(&rel->rd_locator);
 		unhold(shm);
+		PG_RE_THROW();
 	}
 	PG_END_TRY();
+	unhold(shm);
 	return result;
 }
 
@@ -242,11 +245,14 @@ sift_l0_hot_batches(Relation rel, uint64 part_id, const uint8 *key_lo, const Sif
 		if (result == SIFT_L0_GC_APPLIED)
 			flush_if_wanted(rel, part_id, key_lo, shm);
 	}
-	PG_FINALLY();
+	PG_CATCH();
 	{
+		sift_fsm_note_orphans(&rel->rd_locator);
 		unhold(shm);
+		PG_RE_THROW();
 	}
 	PG_END_TRY();
+	unhold(shm);
 	return result;
 }
 
@@ -374,11 +380,14 @@ sift_l0_settle(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPart
 		else if (pg_atomic_read_u32(&shm->dir_blk) != e->l0_slab_blk)
 			sift_l0_shm_load(&h.io, shm, e->l0_slab_blk);
 	}
-	PG_FINALLY();
+	PG_CATCH();
 	{
+		sift_fsm_note_orphans(&rel->rd_locator);
 		unhold(shm);
+		PG_RE_THROW();
 	}
 	PG_END_TRY();
+	unhold(shm);
 	return SIFT_L0_HOT;
 }
 
@@ -421,8 +430,17 @@ flush_unshared(HotFlush *hf, const SiftPartSpec *spec, BlockNumber anchor)
 
 	sift_href_io_init(&h, hf->rel, (uint32) hf->part_id);
 	sift_l0_slab_read(hf->rel, hf->part_id, anchor, rb, spec, NULL, NULL, NULL);
-	hf->has_part = sift_l0_slab_write_part(hf->rel, hf->part_id, spec, rb, &hf->part);
-	flush_publish(hf, NO_BLOCK);
+	PG_TRY();
+	{
+		hf->has_part = sift_l0_slab_write_part(hf->rel, hf->part_id, spec, rb, &hf->part);
+		flush_publish(hf, NO_BLOCK);
+	}
+	PG_CATCH();
+	{
+		sift_fsm_note_orphans(&hf->rel->rd_locator);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	sift_rowbuf_free(rb);
 	sift_l0_dir_release(&h.io, anchor, true);
 }
@@ -583,6 +601,22 @@ sift_l0_hot_test_hold_fatal(Relation rel, uint64 part_id)
 		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("sift: no entry of the hot partitions for partition %llu", (unsigned long long) part_id),
 						errhint("Load pg_sift in shared_preload_libraries and call it while the table of hot partitions has a free entry.")));
 	ereport(FATAL, (errcode(ERRCODE_ADMIN_SHUTDOWN), errmsg("sift: the backend exits holding the entry of partition %llu (test)", (unsigned long long) part_id)));
+}
+
+/* The only partition of the relation is hot as though its writers fought for its lock: its micro-slab is a directory of shards (of references when href) from here on */
+bool
+sift_l0_hot_test_promote(Relation rel, bool href)
+{
+	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
+	SiftPartitionEntry e;
+	SiftL0Route route = SIFT_L0_COLD;
+
+	if (mr.n != 1 || !sift_l0_lock_range(rel, mr.entries[0].part_id, mr.entries[0].key_lo, NULL, &e))
+		return false;
+	for (int i = 0; i < SIFT_COMB_HOT_STREAK && route != SIFT_L0_HOT; i++)
+		route = sift_l0_settle(rel, e.part_id, e.key_lo, &e, href, true);
+	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(e.part_id), ExclusiveLock);
+	return route == SIFT_L0_HOT;
 }
 
 /* The backends that hold the entry of the partition, this one not counted; 0 when it has none */

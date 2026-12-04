@@ -574,13 +574,14 @@ later_of(SiftMaintStep a, SiftMaintStep b)
 	return a == SIFT_MSTEP_MORE || b == SIFT_MSTEP_MORE ? SIFT_MSTEP_MORE : a == SIFT_MSTEP_DEFERRED ? a : b;
 }
 
-/* The claimed partitions, compacted at the claim's tier; a claim of the whole relation (part_id 0) ends its step after the first partition that wrote, so that one snapshot never holds the xmin horizon over all of them */
+/* The claimed partitions, compacted at the claim's tier; a claim of the whole relation (part_id 0) ends its step after the first partition that wrote or dropped parts, and seals only that one, so that one snapshot never holds the xmin horizon over all of them */
 static SiftMaintStep
 compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim, const SiftManifestRead *mr, FullTransactionId horizon, SiftCompactCut cut, MemoryContext cx, uint64 *written, bool *progress)
 {
 	const bool	scoped = sift_f2_scoped(rel);
 	bool		refreshed = false;
 	SiftMaintStep r = SIFT_MSTEP_DONE;
+	uint64		sealed = claim->part_id;
 
 	if (scoped)
 		sift_horizon_vacuum_read_begin(rel);
@@ -590,14 +591,20 @@ compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *
 			if (claimed(claim, &mr->entries[i]))
 			{
 				uint64		before = *written;
+				bool		here = false;
 
-				r = later_of(r, compact_partition(rel, spec, &mr->entries[i], horizon, cut, cx, UINT64_MAX, written, claim, false, progress));
-				if (claim->part_id == 0 && *written > before && i + 1 < mr->n)
-					r = SIFT_MSTEP_MORE;
+				r = later_of(r, compact_partition(rel, spec, &mr->entries[i], horizon, cut, cx, UINT64_MAX, written, claim, false, &here));
+				*progress |= here;
+				if (claim->part_id == 0 && (*written > before || here))
+				{
+					sealed = mr->entries[i].part_id;
+					if (i + 1 < mr->n)
+						r = SIFT_MSTEP_MORE;
+				}
 			}
 		if (*written > 0 || *progress)
 		{
-			seal_parts(rel, horizon, claim->part_id);
+			seal_parts(rel, horizon, sealed);
 			if (scoped)
 			{
 				(void) sift_f2_scope_refresh(rel);

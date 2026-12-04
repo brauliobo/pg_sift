@@ -185,11 +185,11 @@ load_run(SiftKeyStore *ks, const SiftSegEntry *e)
 			ks_corrupt(ks->rel, "a run does not parse");
 		if (sift_dictshm_write(&key, run) == SIFT_DICTSHM_KEPT && (shared = sift_dictshm_read_cached(&key, v->cx)) != NULL)
 		{
-			MemoryContextDelete(cx);
+			sift_cache_delete_context(cx);
 			run = shared;
 		}
 		else
-			MemoryContextSetParent(cx, v->cx);
+			sift_cache_adopt_in(cx, v->cx);
 		pfree(scratch);
 	}
 	kview_add(v, v->total, head.base, run);
@@ -774,7 +774,7 @@ append_missing(SiftKeyStore *ks, SiftCDict *batch, const SiftCcPolicy *pol, uint
 							   (uint64) sift_limit(key_store_codes, SIFT_KEYSTORE_MAX_CODES)),
 						errdetail("It has %u and the batch needs %u more.", lo, fresh->n)));
 	write_run(ks, fresh, 0, lo, fresh->n, pol, NULL, 0);
-	MemoryContextSetParent(batch_cx, ks->view->cx);
+	sift_cache_adopt_in(batch_cx, ks->view->cx);
 	kview_add(ks->view, lo, lo, fresh);
 	return fresh->n;
 }
