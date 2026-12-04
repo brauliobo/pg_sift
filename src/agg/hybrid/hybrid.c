@@ -413,7 +413,7 @@ emit_sink(void *arg, const SiftHybridBatch *b)
 	if (kept > 0)
 	{
 		if (!b->exact_vis && r->batch_check)
-			r->batch_check(r->check_arg, b->tid, live, b->n);
+			r->batch_check(r->check_arg, b, live);
 		else if (!b->exact_vis)
 			for (int i = 0; i < b->n; i++)
 				if ((live[i / 64] >> (i % 64) & 1) && !r->heap_check(r->check_arg, b->tid[i], false))

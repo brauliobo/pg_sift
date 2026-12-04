@@ -143,6 +143,8 @@ extern void sift_dv_write_batch(Relation rel, uint32 part_id, const SiftDv *cons
 
 /* The bytes of the vector at dv_blk, its delta tail included: what a cache of the decoded vector compares, as a delta changes them and not the generation */
 extern uint32 sift_dv_stream_len(Relation rel, BlockNumber dv_blk);
+/* *len: the bytes of the vector; false when a delta tail follows its base */
+extern bool sift_dv_stream_untailed(Relation rel, BlockNumber dv_blk, uint32 *len);
 
 /* The words of the page of the vector that a delta changes (its length, the dead rows, the greatest deleter, the LSN of the page): what a cache of what the vector means compares */
 extern SiftChainStamp sift_dv_stamp(Relation rel, BlockNumber dv_blk);

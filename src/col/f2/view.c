@@ -162,7 +162,18 @@ decode_view(const SiftStrMemo *memo, const SiftColDef *d, const SiftGranuleView 
 	sift_granule_tags(v, c, tg);
 	cv.isnull = nl;
 	cv.tag = tg;
+	if (d->type == SIFT_COLT_NUMERIC)
+		sift_f2_decode_payloads(v, c, &cv);
 	return cv;
+}
+
+Datum
+sift_f2_view_numeric_exception(const ColView *cv, int r)
+{
+	const uint32 len = cv->xpay != NULL ? cv->xplen[r] : 0;
+
+	SIFT_INVARIANT(len > 0 || cv->tag[r] != SIFT_COLTAG_NUMBER, "a number a numeric leaf does not hold has its value as the payload of its exception");
+	return sift_col_numeric_exception(len > 0 ? cv->xpay[r] : NULL, len);
 }
 
 ColView

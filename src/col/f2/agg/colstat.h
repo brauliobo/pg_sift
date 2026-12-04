@@ -40,9 +40,11 @@ extern void sift_agg_vis_init(AggVisMap *m, MemoryContext cx);
  * index before it marks their pages all-visible. manifest_ver: the version of the manifest the scan reads (sift_vis_f2_manifest_now before it reads it).
  */
 extern void sift_agg_vis_fence(AggVisMap *m, Relation index, Snapshot snap, uint64 manifest_ver);
+/* A map begun for the vet of the rows of index (sift_agg_vet_begin first): fenced and asked by the vet; never trusted without an index or a heap (a sift_table) */
+extern void sift_agg_vis_open(AggVisMap *m, SiftAggVet *v, Relation index);
 /* The part the next rows are of (NULL: the slab of a partition) */
 extern void sift_agg_vis_part(AggVisMap *m, const SiftPartDesc *d);
-/* Called after the map was read for the rows of the part: whether what it said holds */
+/* Called after the map was read for the rows of the part: whether what it said holds (never for a map that sift_agg_vis_fence did not fence) */
 extern bool sift_agg_vis_trusted(void *m);
 extern void sift_agg_vis_set_sparse(AggVisMap *m, bool sparse);
 /* Whether every heap block of the addresses [tid_min, tid_max] of rows of part d is all-visible; never for a part whose rows a column delta moved off its addresses */

@@ -33,6 +33,16 @@ sift_agg_vis_fence(AggVisMap *m, Relation index, Snapshot snap, uint64 manifest_
 }
 
 void
+sift_agg_vis_open(AggVisMap *m, SiftAggVet *v, Relation index)
+{
+	sift_agg_vis_init(m, CurrentMemoryContext);
+	if (index == NULL || v->heap == NULL)
+		return;
+	sift_agg_vis_fence(m, index, v->snap, sift_vis_f2_manifest_now(index));
+	sift_agg_vet_fence(v, sift_agg_vis_trusted, m);
+}
+
+void
 sift_agg_vis_part(AggVisMap *m, const SiftPartDesc *d)
 {
 	if (m->fenced && (d == NULL || m->guard.part_gen != d->part_gen))
@@ -44,7 +54,7 @@ sift_agg_vis_trusted(void *arg)
 {
 	AggVisMap  *m = arg;
 
-	return !m->fenced || (m->mvcc && sift_vis_f2_current(&m->guard));
+	return m->fenced && m->mvcc && sift_vis_f2_current(&m->guard);
 }
 
 void

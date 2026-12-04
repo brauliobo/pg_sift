@@ -150,8 +150,8 @@ typedef struct SiftHybridStore
 
 /* The tuple of a TID the heap decides: visible, and with quals the structured quals too */
 typedef bool (*SiftHybridHeapCheck) (void *arg, SiftKey key, bool quals);
-/* B: clears the bits of the live rows of tid[0..n) the heap does not show, a page of all-visible rows at a time */
-typedef void (*SiftHybridBatchCheck) (void *arg, const uint64 *tid, uint64 *live, int n);
+/* B: clears the bits of live of the rows of b the heap does not show, a page of all-visible rows at a time while the store trusts the map for b (vm_trusted) */
+typedef void (*SiftHybridBatchCheck) (void *arg, const SiftHybridBatch *b, uint64 *live);
 /* B: the next hit of the text scan */
 typedef bool (*SiftHybridHitFn) (void *arg, SiftKey *key, float4 *score);
 

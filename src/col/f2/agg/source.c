@@ -19,6 +19,7 @@
 #include "storage/bufmgr.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
+#include "utils/snapmgr.h"
 
 #include "agg/vexpr.h"
 #include "col/f2/f2.h"
@@ -27,6 +28,7 @@
 #include "col/f2/agg/format.h"
 #include "col/f2/agg/scan_int.h"
 #include "core/compat.h"
+#include "core/f2/vis.h"
 #include "core/memtrack.h"
 
 /* The heap rows of an index: the visibility map says a page is all visible, else the tuple is fetched */
@@ -37,16 +39,18 @@ typedef struct HeapVet
 	IndexFetchTableData *fetch;
 	TupleTableSlot *slot;
 	Buffer		vmbuf;
-	BlockNumber vm_blk;
-	bool		vm_visible;
+	uint64		manifest_ver;	/* read before the scan read the manifest */
 } HeapVet;
 
-/* A part of the run and the row of its granule the merge is at */
+/* A part of the run and the row of its granule the merge is at; the map is trusted for its rows while the part is current (core/f2/vis.h) */
 typedef struct Cursor
 {
 	SiftStorePart *part;
 	SiftF2Batch b;
 	int			row;
+	SiftVisF2Guard guard;
+	BlockNumber vm_blk;
+	bool		vm_visible;
 } Cursor;
 
 typedef struct JoinSrc
@@ -104,13 +108,13 @@ typedef struct JoinSrc
 /* ---- the heap rows of an index ---- */
 
 static HeapVet *
-vet_new(MemoryContext cx, Relation heap, Snapshot snap)
+vet_new(MemoryContext cx, Relation index, Relation heap, Snapshot snap)
 {
 	HeapVet    *v = MemoryContextAllocZero(cx, sizeof(HeapVet));
 
 	v->heap = heap;
 	v->snap = snap;
-	v->vm_blk = InvalidBlockNumber;
+	v->manifest_ver = sift_vis_f2_manifest_now(index);
 	v->fetch = sift_table_index_fetch_begin(heap);
 	v->slot = table_slot_create(heap, NULL);
 	return v;
@@ -126,19 +130,21 @@ vet_end(HeapVet *v)
 }
 
 static bool
-vet_row(HeapVet *v, uint64 addr)
+vet_row(HeapVet *v, Cursor *c)
 {
 	ItemPointerData tid;
 	bool		again = false,
 				dead = false;
 
-	sift_f2_tid_set(&tid, addr);
-	if (ItemPointerGetBlockNumber(&tid) != v->vm_blk)
+	sift_f2_tid_set(&tid, c->b.tid[c->row]);
+	if (ItemPointerGetBlockNumber(&tid) != c->vm_blk)
 	{
-		v->vm_blk = ItemPointerGetBlockNumber(&tid);
-		v->vm_visible = VM_ALL_VISIBLE(v->heap, v->vm_blk, &v->vmbuf);
+		c->vm_blk = ItemPointerGetBlockNumber(&tid);
+		if (c->b.part == NULL || c->guard.part_gen != c->b.part->part_gen)
+			sift_vis_f2_desc(&c->guard, c->b.part);
+		c->vm_visible = IsMVCCSnapshot(v->snap) && VM_ALL_VISIBLE(v->heap, c->vm_blk, &v->vmbuf) && !c->guard.remapped && sift_vis_f2_current(&c->guard);
 	}
-	return v->vm_visible || table_index_fetch_tuple(v->fetch, &tid, v->snap, v->slot, &again, &dead);
+	return c->vm_visible || table_index_fetch_tuple(v->fetch, &tid, v->snap, v->slot, &again, &dead);
 }
 
 /* ---- the merge of the parts of a run ---- */
@@ -235,6 +241,9 @@ cursor_start(JoinSrc *s, SiftStorePart *part)
 
 	c->part = part;
 	c->row = -1;
+	c->vm_blk = InvalidBlockNumber;
+	if (s->vet != NULL)
+		sift_vis_f2_begin(&c->guard, s->rel, s->vet->manifest_ver);
 	if (cursor_advance(c))
 		heap_add(s, c);
 }
@@ -378,7 +387,7 @@ batch_fill(JoinSrc *s)
 	batch_start(s);
 	while (n < SIFT_VEC_LEN && (c = merge_top(s)) != NULL)
 	{
-		if (s->vet == NULL || vet_row(s->vet, c->b.tid[c->row]))
+		if (s->vet == NULL || vet_row(s->vet, c))
 			put_row(s, &c->b, c->row, n++);
 		merge_pop(s);
 	}
@@ -709,7 +718,7 @@ sift_f2_agg_source_open(EState *estate, const SiftAggInput *in, const SiftAggVex
 		s->opts.zones = &s->sip_zone;
 		s->opts.nzones = 1;
 	}
-	s->vet = in->is_table ? NULL : vet_new(cx, s->heap, s->snap);
+	s->vet = in->is_table ? NULL : vet_new(cx, s->rel, s->heap, s->snap);
 	s->fslot = table_slot_create(s->heap, NULL);
 	s->has_quals = quals != NULL;
 	if (quals != NULL)

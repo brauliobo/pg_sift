@@ -462,10 +462,10 @@ sift_mops_after_seal(const SiftMaintOps *ops, Relation index)
  * Opens an index with its table locked first, in the order of a statement: DROP TABLE and the commands like it lock the table and then its indexes, so a backend that holds an
  * index and then asks for the table waits for a command that waits for the index. The locks are held to the end of the transaction; NULL when the index is gone (missing_ok).
  * An index that its creating transaction had not committed when the table was looked up is opened after that commit, with no table lock: it is closed, and the table it
- * belongs to is locked on the next turn.
+ * belongs to is locked on the next turn. table_lock: the mode of the table, index_lock: that of the index.
  */
 static Relation
-open_index_table_first(Oid indexoid, LOCKMODE lock, bool missing_ok)
+open_index_table_first(Oid indexoid, LOCKMODE table_lock, LOCKMODE index_lock, bool missing_ok)
 {
 	for (;;)
 	{
@@ -474,14 +474,14 @@ open_index_table_first(Oid indexoid, LOCKMODE lock, bool missing_ok)
 
 		SIFT_POINT("sift-maint-before-table-lock");
 		if (OidIsValid(heapoid))
-			LockRelationOid(heapoid, lock);
+			LockRelationOid(heapoid, table_lock);
 		SIFT_POINT("sift-maint-after-table-lock");
-		index = try_index_open(indexoid, lock);
+		index = try_index_open(indexoid, index_lock);
 		if (index == NULL && !missing_ok)
 			sift_rel_missing(indexoid);
 		if (index == NULL || index->rd_index->indrelid == heapoid)
 			return index;
-		index_close(index, lock);
+		index_close(index, index_lock);
 	}
 }
 
@@ -489,13 +489,19 @@ open_index_table_first(Oid indexoid, LOCKMODE lock, bool missing_ok)
 Relation
 sift_try_open_index(Oid indexoid, LOCKMODE lock)
 {
-	return open_index_table_first(indexoid, lock, true);
+	return open_index_table_first(indexoid, lock, lock, true);
+}
+
+Relation
+sift_try_open_index_under(Oid indexoid, LOCKMODE table_lock, LOCKMODE index_lock)
+{
+	return open_index_table_first(indexoid, table_lock, index_lock, true);
 }
 
 Relation
 sift_mops_open(const SiftMaintOps *ops, Oid indexoid, LOCKMODE lock)
 {
-	Relation	index = open_index_table_first(indexoid, lock, false);
+	Relation	index = open_index_table_first(indexoid, lock, lock, false);
 
 	if (!ops->is_index(index))
 		ereport(ERROR,

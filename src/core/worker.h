@@ -67,6 +67,8 @@ extern bool sift_worker_register(SiftWorkerKind kind, const char *subject, Datum
 
 extern Oid	sift_maint_worker_connect(Datum main_arg, ErrorContextCallback *errctx);
 extern Relation sift_try_open_index(Oid indexoid, LOCKMODE lock);
+/* The same with the table in table_lock and the index in index_lock (a VACUUM's ShareUpdateExclusiveLock on the table, a reader's lock on the index) */
+extern Relation sift_try_open_index_under(Oid indexoid, LOCKMODE table_lock, LOCKMODE index_lock);
 extern bool sift_maint_register_worker_oid(Oid indexoid, SiftWorkerKind kind, const char *subject);
 
 /* The workers of the kinds above that run or are about to: with those of the queue (core/maint/sched.h) they are the workers sift.max_maint_workers allows */

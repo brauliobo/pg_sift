@@ -917,6 +917,7 @@ sift_f2_unnest_close(UnRun *u)
 	sift_f2_unnest_dict_close(u);
 	sift_agg_pipe_finish(u->pipe);
 	sift_agg_vet_end(&u->vet);
+	sift_agg_vis_free(&u->vis);
 	if (u->estate != NULL)
 	{
 		ExecDropSingleTupleTableSlot(u->hrow);
@@ -958,6 +959,7 @@ sift_f2_unnest_open(UnRun *u, const SiftAggSpec *spec, SiftAggGroup *g, Relation
 	sift_f2_unnest_dict_open(u);
 	unrun_buffers(u);
 	sift_agg_vet_begin(&u->vet, heap, snap, stats);
+	sift_agg_vis_open(&u->vis, &u->vet, index);
 	u->ps = pull_spec(u);
 	for (int i = 0; i < u->ncols; i++)
 		u->pcol[i] = i;

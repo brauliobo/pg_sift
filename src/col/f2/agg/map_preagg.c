@@ -55,7 +55,6 @@ struct SiftAggMapPreagg
 	AggAcc	   *acc;
 	MemoryContext pcx;			/* what the part in hand is bound to */
 	MemoryContext gcx;			/* what a granule reads */
-	AggVisMap	vis;
 	MapBind		pb;
 	Oid			relid;
 	struct
@@ -119,7 +118,6 @@ sift_agg_map_preagg_begin(UnRun *u)
 	m->acc = palloc(SIFT_VEC_LEN * spec->naggs * sizeof(AggAcc));
 	m->pcx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg map preagg part");
 	m->gcx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg map preagg granule");
-	sift_agg_vis_init(&m->vis, CurrentMemoryContext);
 	return m;
 }
 
@@ -135,7 +133,6 @@ sift_agg_map_preagg_end(SiftAggMapPreagg *m)
 	}
 	if (total_miss > 0)
 		sift_stat_add(SIFT_STAT_UNITS_NO_ROLLUP, total_miss);
-	sift_agg_vis_free(&m->vis);
 	MemoryContextDelete(m->pcx);
 	MemoryContextDelete(m->gcx);
 }
@@ -698,7 +695,7 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		note_miss(m, o->rel, "no_matching_cube", true);
 		return false;
 	}
-	if (!sift_agg_preagg_rows_known(&m->u->vet, &m->vis, o))
+	if (!sift_agg_preagg_rows_known(&m->u->vet, &m->u->vis, o))
 	{
 		note_miss(m, o->rel, "unsettled_visibility", true);
 		return false;

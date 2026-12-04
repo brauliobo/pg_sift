@@ -5,6 +5,7 @@
 setup
 {
 	CREATE EXTENSION IF NOT EXISTS pg_sift;
+	SET sift.test_create_format1 = off;
 	CREATE TABLE iso_ml (id int, v int) WITH (autovacuum_enabled = off);
 	INSERT INTO iso_ml SELECT i, i % 10 FROM generate_series(1, 2000) i;
 	CREATE INDEX iso_ml_col ON iso_ml USING sift_col (id, v);
@@ -16,6 +17,7 @@ teardown
 }
 
 session holder
+setup		{ SET sift.test_create_format1 = off; }
 step hlock	{ BEGIN; LOCK TABLE iso_ml IN SHARE UPDATE EXCLUSIVE MODE; }
 step hreindex	{ REINDEX INDEX iso_ml_col; }
 step hend	{ COMMIT; }

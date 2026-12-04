@@ -14,6 +14,7 @@ sift_f2_unnest_vet_rows(UnRun *u, const SiftF2ExtBatch *b)
 {
 	const SiftAggSpec *s = u->spec;
 
+	sift_agg_vis_part(&u->vis, b->part);
 	if (s->tid_range && sift_agg_tid_mask(&u->vet, s->tid_lo, s->tid_hi, b->tid, 0, b->n, &u->bs) == 0)
 		return 0;
 	return sift_agg_vet_mask(&u->vet, b->tid, 0, b->visible, b->n, &u->bs);

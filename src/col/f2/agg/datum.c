@@ -13,11 +13,12 @@
 #include "utils/numeric.h"
 
 #include "col/am.h"
+#include "col/f2/view.h"
 #include "col/f2/store/schema.h"
 #include "col/f2/agg/scan_int.h"
 #include "table/f2/blob.h"
 
-/* the NULL of a numeric that carries a tag is its NaN, the one value a scaled integer or an image cannot hold */
+/* the NULL of a numeric that carries a tag is a value its leaf does not hold: NaN, or the number of its payload */
 static bool
 nan_cell(const ColView *cv, int r)
 {
@@ -58,7 +59,7 @@ sift_f2_index_datum(const SiftColDef *def, Oid typid, int16 typlen, bool typbyva
 	{
 		if (def->type != SIFT_COLT_NUMERIC || !nan_cell(head, r))
 			return false;
-		*d = sift_col_nan_numeric();
+		*d = sift_f2_view_numeric_exception(head, r);
 		return true;
 	}
 	*d = sift_col_values_datum(def, typid, typlen, typbyval, v, cx);
@@ -90,7 +91,7 @@ table_datum(const AggCol *c, const ColView *cv, int r, MemoryContext cx, Datum *
 	{
 		if (c->typid != NUMERICOID || !nan_cell(cv, r))
 			return false;
-		*d = sift_col_nan_numeric();
+		*d = sift_f2_view_numeric_exception(cv, r);
 		return true;
 	}
 	switch (cv->kind)

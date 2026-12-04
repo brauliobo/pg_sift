@@ -49,3 +49,25 @@ step again: SET sift.test_agg_wait = off; SELECT count(*) AS rows, sum(v) AS tot
 10000|100000000
 (1 row)
 
+
+starting permutation: hold total2 vac2 release
+step hold: SELECT pg_advisory_lock(20983, 1);
+pg_advisory_lock
+----------------
+                
+(1 row)
+
+step total2: SELECT count(*) AS rows, sum(v) AS total FROM iso_avf2; <waiting ...>
+step vac2: VACUUM iso_avf2;
+step release: SELECT pg_advisory_unlock(20983, 1);
+pg_advisory_unlock
+------------------
+t                 
+(1 row)
+
+step total2: <... completed>
+ rows|    total
+-----+---------
+30000|500010000
+(1 row)
+

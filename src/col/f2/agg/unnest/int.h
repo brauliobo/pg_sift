@@ -33,6 +33,7 @@
 #include "core/memtrack.h"
 #include "col/f2/agg/unnest/run.h"
 #include "agg/vet.h"
+#include "col/f2/agg/colstat.h"
 #include "agg/vexpr/str.h"
 #include "col/am.h"
 #include "col/f2/sink/ext.h"
@@ -114,6 +115,7 @@ typedef struct UnRun
 	bool		table;
 	SiftAggScanStats *stats;
 	SiftAggVet	vet;
+	AggVisMap	vis;			/* fenced for an index: the map is trusted for the rows of the part of the batch while it is current */
 	SiftAggPipe *pipe;
 	SiftBatchSel bs;
 	SiftBatchSel obs;			/* the pairs of a call of emit_pairs */
