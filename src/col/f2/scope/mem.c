@@ -37,8 +37,6 @@ sift_f2s_mem_open(Relation heap, Relation index, const SiftF2Store *store, const
 	if (store->schema->cols[sc->member_leaf].store != SIFT_COLS_STR)
 		return NULL;
 	sift_scope_relation(heap, index, sc->spec, &rel, &member, &key);
-	if (write)
-		(void) sift_keystore_ensure(rel, index, member);
 	mem = palloc(sizeof(SiftF2Mem));
 	mem->map = sift_keymap_open(rel, member, write);
 	mem->store_oid = sift_keystore_find(rel, member);

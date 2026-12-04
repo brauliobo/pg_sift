@@ -357,7 +357,7 @@ sift_keystore_ensure_all(List *needs, Relation index)
 	list_sort(needs, need_cmp);
 	foreach_ptr(KeystoreNeed, n, needs)
 	{
-		if (prev != NULL && prev->heap == n->heap && prev->attno == n->attno)
+		if (prev != NULL && RelationGetRelid(prev->heap) == RelationGetRelid(n->heap) && prev->attno == n->attno)
 			continue;
 		(void) sift_keystore_ensure(n->heap, index, n->attno);
 #ifdef SIFT_TESTING

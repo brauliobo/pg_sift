@@ -463,3 +463,38 @@ sift_keymap_batch_codes(SiftKeyMap *m, const SiftCDict *dict, const int64 *key, 
 	}
 	pfree(memo);
 }
+
+List *
+sift_scope_keystore_needs(List *keys, Relation rel, AttrNumber member, AttrNumber key)
+{
+	const AttrNumber cols[2] = {member, key};
+
+	for (int i = 0; i < 2; i++)
+		if (sift_keymap_type(TupleDescAttr(RelationGetDescr(rel), cols[i] - 1)->atttypid))
+			keys = sift_keystore_need(keys, rel, cols[i]);
+	return keys;
+}
+
+void
+sift_scope_keystores(Relation heap, Relation index)
+{
+	SiftScopeSpecs *specs = sift_scope_specs(index);
+	List	   *keys = NIL,
+			   *opened = NIL;
+
+	for (int i = 0; specs != NULL && i < specs->n; i++)
+	{
+		Relation	rel;
+		AttrNumber	member,
+					key;
+
+		sift_scope_relation(heap, index, specs->s[i], &rel, &member, &key);
+		keys = sift_scope_keystore_needs(keys, rel, member, key);
+		opened = lappend(opened, rel);
+	}
+	sift_keystore_ensure_all(keys, index);
+	foreach_ptr(RelationData, r, opened)
+		table_close(r, NoLock);
+	list_free_deep(keys);
+	list_free(opened);
+}

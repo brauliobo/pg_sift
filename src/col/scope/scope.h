@@ -89,6 +89,10 @@ typedef enum SiftJournalMake
  * A relation of pairs without a journal index gets one
  */
 extern void sift_scope_resolve(Relation heap, Relation index, bool sticky, SiftJournalMake make);
+/* The scope key stores of the member and the scope key of a scope that are text or uuid columns (the codes of their values) added to the needs of sift_keystore_ensure_all: the index depends on them */
+extern List *sift_scope_keystore_needs(List *keys, Relation rel, AttrNumber member, AttrNumber key);
+/* Ensures the scope key stores of the text and uuid members and scope keys of the scopes of the index, in the order of sift_keystore_ensure_all */
+extern void sift_scope_keystores(Relation heap, Relation index);
 /* After ALTER INDEX of any option of a sift_col index: resolves again, so that scope = 'off' or RESET (scope) of an index with no segment removes the dependency */
 extern void sift_scope_alter(Relation heap, Relation index);
 /* col/scope/guard.c: what the declaration needs of its relations and journals, said when the index is made or altered */
