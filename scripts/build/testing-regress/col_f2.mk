@@ -38,6 +38,7 @@ TESTING_REGRESS += col/f2/diag_o1_stats
 TESTING_REGRESS += col/f2/dv_aborted_deleter_fold
 TESTING_REGRESS += col/f2/expr_time_numeric_parity
 TESTING_REGRESS += col/f2/ext_safety
+TESTING_REGRESS += col/f2/f2src_vis_fence
 TESTING_REGRESS += col/f2/float_zones
 TESTING_REGRESS += col/f2/flush_slab_turnover
 TESTING_REGRESS += col/f2/framed_chunks

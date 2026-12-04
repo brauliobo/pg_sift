@@ -36,7 +36,7 @@ typedef struct SiftVisF2Guard
 /* The scan reads the parts of the manifest of version manifest_ver (what it read the manifest at, before it read any part) */
 extern void sift_vis_f2_begin(SiftVisF2Guard *g, Relation index, uint64 manifest_ver);
 
-/* The version of the manifest now: what a scan that reads the manifest later is begun with */
+/* The version of the manifest now (from shared memory, Block 0 when the registry does not hold the index): what a scan that reads the manifest later is begun with */
 extern uint64 sift_vis_f2_manifest_now(Relation index);
 
 /*
