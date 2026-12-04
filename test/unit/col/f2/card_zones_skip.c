@@ -16,6 +16,7 @@
 #include "agg/sip.h"
 #include "col/f2/aux_budget.h"
 #include "col/f2/compact/hybrid.h"
+#include "col/f2/part/pin_scan.h"
 #include "col/f2/scan/int.h"
 #include "col/f2/store/scan.h"
 #include "col/skip/skip.h"
@@ -141,6 +142,13 @@ sift_f2_pin_zones(Relation rel, SiftF2PartPin *pin, int leaf)
 
 bool
 sift_f2_exc_has(const SiftVariantExcSummary *exc, int nexc, uint32 g, int leaf)
+{
+	return false;
+}
+
+bool
+sift_f2_exc_blocks_pred(Relation rel, SiftF2PartPin *pin, const SiftPart *part, const SiftColDef *def, const SiftColPred *pred, const SiftVariantExcSummary *ex, int nex,
+						uint32 g, int col)
 {
 	return false;
 }

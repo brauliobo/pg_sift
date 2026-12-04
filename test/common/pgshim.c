@@ -14,6 +14,7 @@
 #include "mb/pg_wchar.h"
 #include "miscadmin.h"
 #include "storage/buffile.h"
+#include "storage/ipc.h"
 
 #include "bm25/analyze/analyze.h"
 #include "core/cachebudget.h"
@@ -41,6 +42,21 @@ void
 sift_cache_delete_context(MemoryContext cx)
 {
 	MemoryContextDelete(cx);
+}
+
+/* No backend exits under a test: what would run at the exit is not registered (a test of one defines it) */
+__attribute__((weak)) void
+sift_shm_register_before_exit(pg_on_exit_callback fn, Datum arg)
+{
+}
+
+/* The workspaces of the codec contexts (col/compress.c) live as long as the backend's caches: a reset of the test keeps them */
+static char codec_context;
+
+MemoryContext
+sift_host_codec_context(void)
+{
+	return (MemoryContext) &codec_context;
 }
 
 void
@@ -144,7 +160,16 @@ pgshim_reset(void)
 void *
 MemoryContextAllocExtended(MemoryContext c, Size n, int flags)
 {
-	return chunk_alloc(n, 16, flags);
+	Chunk	   *k;
+	void	   *p = chunk_alloc(n, 16, flags);
+
+	if (p == NULL || c != (MemoryContext) &codec_context)
+		return p;
+	k = (Chunk *) p - 1;
+	k->prev->next = k->next;
+	k->next->prev = k->prev;
+	k->next = k->prev = k;
+	return p;
 }
 
 void *

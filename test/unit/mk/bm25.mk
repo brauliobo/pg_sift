@@ -17,6 +17,7 @@ LIB_bm25/field_names    = bm25/analyze/config.c
 LIB_bm25/eval_safety    = bm25/bitmap/bitmap.c bm25/blob.c bm25/bitmap/scalar.c bm25/bitmap/avx2.c bm25/bitmap/avx512.c bm25/bitmap/neon.c core/cpu.c
 LIB_bm25/f21_64bit_roundtrip = bm25/dict/dict.c bm25/dict/write.c bm25/dict/fst.c bm25/dict/fst_nfa.c bm25/posting/posting.c bm25/bitmap/bitmap.c bm25/blob.c bm25/bitmap/scalar.c bm25/bitmap/avx2.c bm25/bitmap/avx512.c bm25/bitmap/neon.c core/cpu.c core/tidbridge.c
 LIB_bm25/par_collect    = core/par/topk.c
+LIB_bm25/rank_budget    = bm25/rank/rank.c
 LIB_bm25/par_units_spill = core/par/topk.c
 LIB_bm25/posblk_postw   = bm25/blob.c bm25/bitmap/bitmap.c bm25/bitmap/scalar.c bm25/bitmap/avx2.c bm25/bitmap/avx512.c bm25/bitmap/neon.c core/cpu.c
 LIB_bm25/post_bounds_huge = $(BITMAP_KERNELS)

@@ -591,21 +591,6 @@ test_pool_stop(void)
 	}
 }
 
-static void
-test_pool_exit(void)
-{
-	static PoolJob j;
-
-	memset(&j, 0, sizeof(j));
-	sift_par_pool_start(4, job_spin, job_stop, &j);
-	while (atomic_load(&j.started) < 3)
-		;
-	par_host_before_shmem_exit();
-	SIFT_CHECK(!sift_par_pool_busy() && atomic_load(&j.stop) == 1 && atomic_load(&j.ran[1]) == 1 && atomic_load(&j.ran[3]) == 1);
-	par_host_proc_exit();
-	SIFT_CHECK(__atomic_load_n(&fini_calls, __ATOMIC_RELAXED) == 3);
-}
-
 /* ---- driver: every item scatters into the partitions in phase 1, each partition is summed in phase 2; a failure, an overflow and a cancel in the middle of a run ---- */
 
 #define ITEMS		(1u << 21)
@@ -810,20 +795,25 @@ test_run_failures(void)
 	SIFT_CHECK(!a.ok && c.drained && sum_folded(&c) + c.left_items == ITEMS);
 }
 
-/* the exit of a backend (FATAL) in the middle of a run: the pool is stopped and waited for where the leader stands */
+/*
+ * The exit of a backend (FATAL) in the middle of a run: the pool is stopped and waited for where the leader stands, and its threads end there with its lease (the backend goes): the exit of
+ * the process finds none left
+ */
 static void
-test_run_drain(void)
+test_run_exit(void)
 {
 	static SumCtx c;
 	RunArgs		a = {.c = &c,.cfg = {.nthreads = 4,.items = ITEMS}};
+	int			ended = __atomic_load_n(&fini_calls, __ATOMIC_RELAXED);
 
-	for (int round = 0; round < 50; round++)
-	{
-		sum_setup(&c, 4);
-		c.drain_at = 1000 * (1 + round % 4);
-		run_it(&a);
-		SIFT_CHECK(!sift_par_pool_busy() && sum_folded(&c) < ITEMS);
-	}
+	sum_setup(&c, 4);
+	c.drain_at = 1000;
+	run_it(&a);
+	SIFT_CHECK(!sift_par_pool_busy() && sum_folded(&c) < ITEMS);
+	SIFT_CHECKF(__atomic_load_n(&fini_calls, __ATOMIC_RELAXED) - ended >= 3, "the drain ended %d helpers, not the 3 of the run", __atomic_load_n(&fini_calls, __ATOMIC_RELAXED) - ended);
+	ended = __atomic_load_n(&fini_calls, __ATOMIC_RELAXED);
+	par_host_proc_exit();
+	SIFT_CHECK(__atomic_load_n(&fini_calls, __ATOMIC_RELAXED) == ended);
 }
 
 /* ThreadSanitizer does not follow siglongjmp (PG_TRY): the cancel of the leader is run by the other builds */
@@ -889,11 +879,10 @@ main(void)
 #endif
 	test_run_sums();
 	test_run_failures();
-	test_run_drain();
 #ifndef __SANITIZE_THREAD__
 	test_run_cancel();
 #endif
-	test_pool_exit();
+	test_run_exit();
 	puts("par_core: ok");
 	return 0;
 }

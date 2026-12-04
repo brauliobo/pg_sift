@@ -108,6 +108,8 @@ extern bool sift_shm_fixed_sub_locked(SiftShmPoolId pool, Size bytes);
  * is still attached ahead of dsm_backend_shutdown), then ledger credit return.
  */
 #ifdef SIFT_TEST_CHECK_H
+#include "utils/dsa.h"
+
 static inline void
 sift_shm_register_before_exit(pg_on_exit_callback fn, Datum arg)
 {
@@ -124,6 +126,12 @@ static inline bool
 sift_shm_is_exiting(void)
 {
 	return false;
+}
+
+static inline void
+sift_shm_resowner_dsa_release(void (*fn) (dsa_area *, dsa_pointer), dsa_area *a, dsa_pointer dp)
+{
+	fn(a, dp);
 }
 
 static inline MemoryContext

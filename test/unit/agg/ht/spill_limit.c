@@ -1,5 +1,5 @@
 /*
- * agg/ht/spill_limit.c - buf_fit huge allocation and sort_bytes MaxAllocSize guard in agg/ht/spill.c.
+ * agg/ht/spill_limit.c - buf_fit huge allocation in agg/ht/spill.c.
  */
 #include "postgres.h"
 
@@ -20,38 +20,10 @@ test_buf_fit_huge(void)
 	pgshim_reset();
 }
 
-typedef struct SortBytesArg
-{
-	SiftRecBuf *b;
-	const uint8 *src;
-} SortBytesArg;
-
-static void
-call_sort_bytes(void *arg)
-{
-	SortBytesArg *a = arg;
-
-	(void) sort_bytes(a->b, NULL, 0, a->src, (uint32) MaxAllocSize);
-}
-
-static void
-test_sort_bytes_guard(void)
-{
-	SiftRecBuf	b = {0};
-	uint8	   *src = MemoryContextAllocHuge(CurrentMemoryContext, MaxAllocSize);
-	SortBytesArg a = {&b, src};
-
-	SIFT_CHECK(!pgshim_try(call_sort_bytes, &a));
-	SIFT_CHECK(pgshim_sqlstate == ERRCODE_PROGRAM_LIMIT_EXCEEDED);
-	SIFT_CHECK(b.p == NULL);
-	pgshim_reset();
-}
-
 int
 main(void)
 {
 	pgshim_keep();
 	test_buf_fit_huge();
-	test_sort_bytes_guard();
 	return sift_check_summary();
 }

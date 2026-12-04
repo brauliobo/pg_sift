@@ -165,6 +165,7 @@ mock_pool_worker(void *p)
 	MockPoolArg *a = p;
 
 	sift_test_in_worker = true;
+	sift_colz_thread_init();
 	a->fn(a->worker, a->ctx);
 	sift_colz_thread_fini();
 	return NULL;

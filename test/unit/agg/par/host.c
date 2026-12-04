@@ -57,6 +57,13 @@ before_shmem_exit(pg_on_exit_callback function, Datum arg)
 	before_exit[nbefore++] = (ExitCb) {function, arg};
 }
 
+/* The pool registers its drain through the multiplexed exit of core/shm/budget.c: here it is one more callback of the backend */
+void
+sift_shm_register_before_exit(pg_on_exit_callback fn, Datum arg)
+{
+	before_shmem_exit(fn, arg);
+}
+
 void
 on_proc_exit(pg_on_exit_callback function, Datum arg)
 {

@@ -874,7 +874,7 @@ build_strings(SiftRng *r, Corpus *c)
 		sizes_[i] = off[i + 1] - off[i];
 	dictlen = sift_colz_zstd_train_dict(dict, SIFT_ZSTD_DICT_MAX_BYTES, bytes, sizes_, 300);
 	SIFT_CHECK(dictlen > 0);
-	cdict = sift_colz_zstd_create_cdict(dict, dictlen, 3);
+	cdict = sift_colz_zstd_create_cdict(dict, dictlen);
 	ddict = sift_colz_zstd_create_ddict(CurrentMemoryContext, dict, dictlen);
 	c->strs[c->nstrs++] = add_strs(r, 0, 2000, "zstd", cdict, ddict);
 	c->strs[c->nstrs++] = add_strs(r, 0, 64, "zstd", cdict, ddict);

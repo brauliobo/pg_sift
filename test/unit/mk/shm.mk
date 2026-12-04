@@ -5,6 +5,7 @@ TESTS    += $(SHM_TESTS)
 AUTOSTUB += $(SHM_TESTS)
 $(foreach t,$(SHM_TESTS),$(eval XFLAGS_$(t) = -D_GNU_SOURCE -DSIFT_TESTING -Wno-unused-function))
 LIB_core/shm_evict_budget = core/shm/budget.c
+LIB_core/tid_lease_shard = core/shm/tid_dyn.c
 LIB_core/shm/budget_lock_storm = core/shm/budget.c
 # col/dsmreg.c names its library by the code id the build writes
 XFLAGS_col/dsmreg += -I$(B)/gen

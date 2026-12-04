@@ -371,7 +371,7 @@ test_decode_threads(void)
 	}
 	dictlen = sift_colz_zstd_train_dict(dict, 2048, samples, sizes, 300);
 	SIFT_CHECK(dictlen > 0);
-	cdict = sift_colz_zstd_create_cdict(dict, dictlen, 3);
+	cdict = sift_colz_zstd_create_cdict(dict, dictlen);
 	c.ddict = sift_colz_zstd_create_ddict(CurrentMemoryContext, dict, dictlen);
 	c.draw = palloc(c.drawlen);
 	words(c.draw, c.drawlen, 1005);
