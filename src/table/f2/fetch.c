@@ -66,6 +66,7 @@ typedef struct SiftTblF2Fetch
 	MemoryContext rowcx;
 	SiftF2GranuleBuf *gb;
 	bool		held;			/* gb is held across the calls of an index scan (sift_f2_gbuf_hold); the fetch of a transaction gives it back at its end itself */
+	bool		reset;			/* reset since its last row: an index scan that ends resets it too, so its next row, not the reset, writes the column deltas staged since */
 	SiftPartitionEntry entry;
 	SnapKey		vis_key;
 	SiftTblVis	vis;
@@ -171,7 +172,7 @@ sift_tbl_f2_index_fetch_reset(struct IndexFetchTableData *data)
 
 	fetch_drop_granule(f);
 	fetch_drop_pdel(f);
-	sift_stage_flush_host_pending(data->rel);
+	f->reset = true;
 }
 
 void
@@ -316,6 +317,9 @@ fetch_one(SiftTblF2Fetch *f, uint64 tid, Snapshot snapshot, TupleTableSlot *slot
 	const SiftColDeltaGranMap *gm;
 	int			row;
 
+	if (f->reset)
+		sift_stage_flush_host_pending(rel);
+	f->reset = false;
 	fetch_snapshot(f, snapshot);
 	/* Acquire the page predicate lock before reading the manifest/slabs so a concurrent writer's conflict-in check cannot slip past before we lock. */
 	sift_tbl_f2_predicate_point(rel, tid, snapshot);
