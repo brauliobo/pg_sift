@@ -68,7 +68,7 @@ sift_agg_sort_ios_fill(TupleTableSlot *slot, const SortIosCols *cols, const Sift
 bool
 sift_agg_sort_ios_answers(SiftVisF2Guard *guard, Snapshot snap, Relation rel, uint64 addr, Buffer *vmbuf)
 {
-	if (guard == NULL || guard->remapped || !IsMVCCSnapshot(snap))
+	if (guard == NULL || guard->remapped || guard->moved || !IsMVCCSnapshot(snap))
 		return false;
 	if ((visibilitymap_get_status(rel, (BlockNumber) (addr >> 16), vmbuf) & VISIBILITYMAP_ALL_VISIBLE) == 0)
 		return false;

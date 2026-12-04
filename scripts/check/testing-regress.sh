@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A regress test that calls a sift._test_ function, creates the test-only extension (pg_sift_test) or sets a test-only setting (sift.test_*, and the settings of src/ defined only
+# A regress test that calls a sift._test_ function, binds a sift_test_ C function of pg_sift, creates the test-only extension (pg_sift_test) or sets a test-only setting (sift.test_*, and the settings of src/ defined only
 # under SIFT_TESTING in a test release-library-regress picks) needs the test-only build: its name matches
 # TESTING_REGRESS (scripts/build/testing-regress/*.mk), or release-library-regress (the stock build) runs it and fails on a missing function or setting (needs no PostgreSQL and no build). The settings the stock
 # library has (scripts/check/test-settings-shipped.allow) and a test that probes a setting with current_setting(name, true) are exempt.
@@ -29,7 +29,7 @@ mapfile -t needing < <(SHIPPED=$shipped TESTING=$testing perl -0777 -ne '
 	sub slurp { my ($f) = @_; open my $h, "<", $f or die "$ARGV: \\ir $f: $!\n"; local $/; my $t = <$h>; (my $d = $f) =~ s{[^/]*$}{}; inline($t, $d) }
 	sub inline { my ($t, $d) = @_; $t =~ s/^\\ir[ \t]+(\S+)[ \t]*$/slurp("$d$1")/gme; $t }
 	$_ = inline($_, "");
-	if (/sift\._test_|^create extension (?:if not exists )?pg_sift_test/mi) { print "$ARGV\n"; next }
+	if (/sift\._test_|\x27pg_sift\x27\s*,\s*\x27sift_test_|^create extension (?:if not exists )?pg_sift_test/mi) { print "$ARGV\n"; next }
 	my %probed = map { $_ => 1 } /current_setting\(\s*\x27(sift\.\w+)\x27\s*,\s*true\s*\)/g;
 	if (/sift\.test_|max_parallel_maintenance_workers (?:=|TO) [1-9]/ && grep { !$probed{$_} } /(?:^[ \t]*(?:set|reset)[ \t]+(?:(?:local|session)[ \t]+)?|set_config\(\s*\x27)($testing)/gmi) { print "$ARGV\n"; next }
 	if (!/^[ \t]*\\if\b/m && grep { !/$shipped/ } /^[ \t]*(?:set|reset)[ \t]+(?:(?:local|session)[ \t]+)?(sift\.test_\w+)/gmi) { print "$ARGV\n"; next }
@@ -38,7 +38,7 @@ mapfile -t needing < <(SHIPPED=$shipped TESTING=$testing perl -0777 -ne '
 for f in "${needing[@]}"; do
 	t=${f#test/sql/}; t=${t%.sql}
 	for p in "${pats[@]}"; do [[ $t == ${p//%/*} ]] && continue 2; done
-	echo "$t calls a sift._test_ function, sets a test-only setting or creates pg_sift_test: add it to TESTING_REGRESS in the scripts/build/testing-regress/*.mk of its area"; bad=1
+	echo "$t calls a sift._test_ function, binds a sift_test_ C function, sets a test-only setting or creates pg_sift_test: add it to TESTING_REGRESS in the scripts/build/testing-regress/*.mk of its area"; bad=1
 done
 ((! bad)) || exit 1
 echo "check-testing-regress: ok, the tests that call sift._test_ functions, set test-only settings or create pg_sift_test are in TESTING_REGRESS"
