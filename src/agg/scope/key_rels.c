@@ -75,8 +75,12 @@ add_edge(PlannerInfo *root, KeySide *k, const EquivalenceClass *ec, Index pairs)
 	if (list_length(members) != 2 || k->nedges == KEY_EDGES_MAX)
 		return false;
 	foreach_node(EquivalenceMember, em, members)
+	{
+		if (n >= lengthof(v))
+			return false;
 		if ((v[n++] = sift_agg_plain_var((const Node *) em->em_expr)) == NULL || !bms_is_empty(v[n - 1]->varnullingrels))
 			return false;
+	}
 	if (v[1]->varno == pairs)
 		k->edge[k->nedges++] = (KeyEdge) {.a = v[0]};
 	else if (v[0]->varno == pairs)
@@ -101,7 +105,8 @@ side_is_tree(PlannerInfo *root, KeySide *k)
 	bool		used[KEY_EDGES_MAX] = {0};
 	bool		grew = true;
 
-	if (k->root == NULL || !sift_agg_scope_unique_col(root->simple_rel_array[k->root->varno], k->root->varattno))
+	if (k->root == NULL || root->simple_rel_array[k->root->varno] == NULL
+		|| !sift_agg_scope_unique_col(root->simple_rel_array[k->root->varno], k->root->varattno))
 		return false;
 	reached = bms_make_singleton(k->root->varno);
 	for (int e = 0; e < k->nedges; e++)
@@ -121,7 +126,8 @@ side_is_tree(PlannerInfo *root, KeySide *k)
 					return false;
 				continue;
 			}
-			if (!sift_agg_scope_unique_col(root->simple_rel_array[child->varno], child->varattno))
+			if (root->simple_rel_array[child->varno] == NULL
+				|| !sift_agg_scope_unique_col(root->simple_rel_array[child->varno], child->varattno))
 				return false;
 			reached = bms_add_member(reached, child->varno);
 			used[e] = grew = true;
@@ -153,7 +159,7 @@ side_of(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, Relids rels, Rel
 
 	*k = (KeySide) {.rels = bms_del_member(bms_del_member(bms_copy(rels), fact->relid), pairs->relid)};
 	while ((r = bms_next_member(k->rels, r)) >= 0)
-		if (!side_rel_ok(root, root->simple_rel_array[r]))
+		if (root->simple_rel_array[r] == NULL || !side_rel_ok(root, root->simple_rel_array[r]))
 			return false;
 	foreach_node(EquivalenceClass, ec, root->eq_classes)
 		if (!add_edge(root, k, ec, pairs->relid))
@@ -165,9 +171,11 @@ side_of(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, Relids rels, Rel
 static Path *
 key_path(PlannerInfo *root, const KeySide *k)
 {
-	RelOptInfo *rel = bms_membership(k->rels) == BMS_SINGLETON ? root->simple_rel_array[k->root->varno] : find_join_rel(root, k->rels);
+	RelOptInfo *rel = root->simple_rel_array[k->root->varno];
 	PathTarget *pt = create_empty_pathtarget();
 
+	if (bms_membership(k->rels) != BMS_SINGLETON)
+		rel = find_join_rel(root, k->rels);
 	if (rel == NULL || rel->cheapest_total_path == NULL)
 		return NULL;
 	add_column_to_pathtarget(pt, (Expr *) makeVar(k->root->varno, k->root->varattno, k->root->vartype, k->root->vartypmod, k->root->varcollid, 0), 0);

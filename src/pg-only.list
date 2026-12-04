@@ -124,6 +124,7 @@ agg/safety.h
 agg/scan_src.h
 agg/scope/dim_compose.c
 agg/scope/ext.h
+agg/scope/key_rels.c
 agg/scope/keys.c
 agg/scope/marker.c
 agg/scope/marker.h
@@ -465,6 +466,7 @@ col/f2/agg/scan_int.h
 col/f2/agg/scan_table.c
 col/f2/agg/scope/dim_run.c
 col/f2/agg/scope/int.h
+col/f2/agg/scope/keys.c
 col/f2/agg/scope/merge.c
 col/f2/agg/scope/run.c
 col/f2/agg/scope/run_ext.c
