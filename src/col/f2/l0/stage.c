@@ -355,6 +355,14 @@ same_bytes(const void *a, const void *b, size_t n)
 	return a != NULL && b != NULL && memcmp(a, b, n) == 0;
 }
 
+void
+sift_part_spec_stamp(SiftPartSpec *spec)
+{
+	static uint64 last_gen = 0;
+
+	spec->gen = ++last_gen;
+}
+
 static bool
 same_spec(const SiftPartSpec *a, const SiftPartSpec *b)
 {
@@ -380,8 +388,13 @@ sift_stage_get(Relation rel, const SiftPartSpec *spec)
 				cx;
 	SiftTxnStage *st = stage_of(rel);
 
-	if (st != NULL && same_spec(&st->spec, spec))
+	if (st != NULL && spec->gen != 0 && st->spec.gen == spec->gen)
 		return st;
+	if (st != NULL && same_spec(&st->spec, spec))
+	{
+		st->spec.gen = spec->gen;
+		return st;
+	}
 	if (st != NULL)
 	{
 		flush_rows_and_deletes(rel, st, false);

@@ -13,6 +13,7 @@ const SiftTableFormatOps sift_tbl_f1_ops = {
 	.option_names = sift_tbl_f1_option_names,
 	.option_default = sift_tbl_f1_option_default,
 	.filter_page = sift_tbl_filter_page,
+	.paths_check = sift_tbl_f1_paths_check,
 	.nvblocks = sift_tbl_nvblocks,
 	.check = sift_tbl_f1_check,
 };

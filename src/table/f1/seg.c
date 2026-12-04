@@ -262,6 +262,15 @@ sift_tbl_layout_ready(Relation rel, SiftTblRel *st)
 	(void) layout_of(rel, st);
 }
 
+void
+sift_tbl_f1_paths_check(Relation rel, AttrNumber attno, const char *spec)
+{
+	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "sift_table paths layout", ALLOCSET_SMALL_SIZES);
+
+	(void) layout_build_for(rel, cx, declared_paths(rel, attno, spec));
+	MemoryContextDelete(cx);
+}
+
 static bool
 is_format1(Relation rel)
 {
@@ -647,8 +656,7 @@ sift_table_paths_check(PG_FUNCTION_ARGS)
 		for (int i = 1; i <= RelationGetDescr(rel)->natts; i++)
 			if ((sift_col_shred_nleaves(a, i) > 0) != (i == attno))
 				ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("the paths of \"%s\" must all start with that column's name", col)));
-		if (is_format1(rel))
-			(void) layout_build_for(rel, cx, declared_paths(rel, attno, spec));
+		sift_tbl_ops(rel)->paths_check(rel, attno, spec);
 	}
 	MemoryContextDelete(cx);
 	CacheInvalidateRelcache(rel);

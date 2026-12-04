@@ -30,4 +30,23 @@ SELECT c1, extra FROM aso ORDER BY c1;
   3 |     7
 (3 rows)
 
+-- sift.table_set_paths refuses a declaration that takes the table past those 1,600 leaves as well, and the table keeps the one it had.
+SELECT sift.table_set_paths('aso', 'doc', 'doc->a int, doc->b int, doc->c int, doc->d int, doc->e int');
+ERROR:  table "aso" has 1601 columns, the most a sift_table keeps is 1600
+CONTEXT:  SQL statement "SELECT sift.table_paths_check(tbl, col, spec)"
+PL/pgSQL function sift.table_set_paths(regclass,name,text) line 3 at PERFORM
+SELECT c1, doc->>'a' AS a, extra FROM aso ORDER BY c1;
+ c1 | a | extra 
+----+---+-------
+  1 | 1 |     7
+  2 | 2 |     7
+  3 | 3 |     7
+(3 rows)
+
+SELECT spec FROM sift.table_paths WHERE relid = 'aso'::regclass;
+                      spec                      
+------------------------------------------------
+ doc->a int, doc->b int, doc->c int, doc->d int
+(1 row)
+
 DROP TABLE aso;

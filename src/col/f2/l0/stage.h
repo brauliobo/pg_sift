@@ -125,6 +125,8 @@ typedef struct SiftTxnStage
 
 extern void sift_stage_define_gucs(void);
 
+/* A new gen for a spec just built: sift_stage_get takes a stage of the same gen as made for it without comparing the specs */
+extern void sift_part_spec_stamp(SiftPartSpec *spec);
 /* The stage of the relation in this transaction (made when there is none); the spec is copied */
 extern SiftTxnStage *sift_stage_get(Relation rel, const SiftPartSpec *spec);
 

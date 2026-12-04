@@ -70,6 +70,9 @@ INSERT INTO nk_preds SELECT replace(p, 'c', c) FROM unnest(ARRAY['x', 'f8', 'f4'
 INSERT INTO nk_preds SELECT replace(p, 'c', c) FROM unnest(ARRAY['f8', 'f4']) c, unnest(ARRAY[
 	'c = ''Infinity''', 'c = ''-Infinity''', 'c > ''Infinity''', 'c >= ''Infinity''', 'c < ''-Infinity''', 'c <= ''-Infinity''', 'c > ''-Infinity''',
 	'c < ''Infinity''', 'c BETWEEN ''-Infinity'' AND ''Infinity''', 'c IN (''Infinity'', ''NaN'')', 'c > 1e30', 'c < -1e30']) p;
+INSERT INTO nk_preds SELECT replace(p, 'c', c) FROM unnest(ARRAY['x', 'f8', 'w']) c, unnest(ARRAY[
+	'(k, c) > (1, 1200)', '(k, c) >= (1, 1200)', '(k, c) < (2, 1200)', '(k, c) <= (2, 1200)', '(k, c) > (1, ''NaN'')', '(k, c) >= (1, ''NaN'')',
+	'(k, c) < (1, ''NaN'')', '(k, c) <= (1, ''NaN'')', '(k, c) > (1, 92233720368547758.07)', '(k, c) < (2, -1)']) p;
 
 -- the rows of the predicate through the plan the mode leaves to the planner and through the heap twin, compared as multisets: the rows one has and the other has not
 CREATE FUNCTION nk_diff(tbl text, p text, mode text) RETURNS bigint LANGUAGE plpgsql AS $$

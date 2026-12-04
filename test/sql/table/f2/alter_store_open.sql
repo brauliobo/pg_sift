@@ -10,4 +10,8 @@ ALTER TABLE aso DROP COLUMN c1595;
 ALTER TABLE aso ADD COLUMN extra int DEFAULT 7;
 VACUUM FULL aso;
 SELECT c1, extra FROM aso ORDER BY c1;
+-- sift.table_set_paths refuses a declaration that takes the table past those 1,600 leaves as well, and the table keeps the one it had.
+SELECT sift.table_set_paths('aso', 'doc', 'doc->a int, doc->b int, doc->c int, doc->d int, doc->e int');
+SELECT c1, doc->>'a' AS a, extra FROM aso ORDER BY c1;
+SELECT spec FROM sift.table_paths WHERE relid = 'aso'::regclass;
 DROP TABLE aso;
