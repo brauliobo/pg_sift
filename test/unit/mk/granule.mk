@@ -23,5 +23,5 @@ FX_col/granule/dict_guard  = $(GRANULE_FX)
 
 TESTS    += col/granule/sparse_guard
 AUTOSTUB += col/granule/sparse_guard
-LIB_col/granule/sparse_guard = $(GRANULE_LIB)
+LIB_col/granule/sparse_guard = $(GRANULE_LIB) col/granule/vec.c
 FX_col/granule/sparse_guard  = $(CPU)

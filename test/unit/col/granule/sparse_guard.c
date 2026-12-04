@@ -1,7 +1,8 @@
 /*
  * test/unit/col/granule/sparse_guard.c - col/granule/dec.c and promo.c refuse the lists and headers of a damaged chunk before they size a write or a read by them: a sparse list of nulls
  * that repeats a row, a chunk that lists both its nulls and its values or has more values than rows, a promoted chunk whose type parameter is past what its texts hold or whose texts are out
- * of order, and a dictionary code past 2^32 (it is checked before it is narrowed). A zone whose promotion flags are damaged matches no literal.
+ * of order, and a dictionary code past 2^32 (it is checked before it is narrowed). A zone whose promotion flags are damaged matches no literal. The array layout (vec.c) of a chunk of
+ * lengths cut before its block offsets reads none of them.
  */
 #include "postgres.h"
 
@@ -91,6 +92,23 @@ code_past_uint32(void *arg)
 	(void) sift_granule_dict_code(INT64CONST(1) << 32, &d);
 }
 
+/* A granule of SIFT_GRANULE_ROWS rows whose chunk of lengths ends the record 8 bytes in, before its block offsets */
+static void
+lengths_cut(void *arg)
+{
+	const uint32 hlen = offsetof(SiftGranuleHeader, chunks) + 2 * sizeof(SiftChunkRef);
+	char	   *rec = palloc0(hlen + 8);
+	SiftGranuleHeader *h = (SiftGranuleHeader *) rec;
+	SiftGranuleView v;
+	SiftArrayLayout lay;
+
+	*h = (SiftGranuleHeader) {.magic = SIFT_GRANULE_MAGIC,.nrows = SIFT_GRANULE_ROWS,.nchunks = 2};
+	h->chunks[0].off = hlen;
+	h->chunks[1] = (SiftChunkRef) {.off = hlen,.len = 8,.enc = SIFT_CENC_LIST_LEN,.flags = SIFT_CHUNK_ALL_VALID,.nnonnull = SIFT_GRANULE_ROWS};
+	v = sift_granule_open(NULL, rec, hlen + 8, NULL);
+	(void) sift_granule_array_layout(&v, 0, &lay);
+}
+
 static uint32
 zone_promo(SiftPromoKind kind, uint32 param)
 {
@@ -125,6 +143,7 @@ main(void)
 		{promo_timestamptz_digits, "promoted chunk has type"},
 		{promo_texts_out_of_order, "texts of a promoted chunk are out of order"},
 		{code_past_uint32, "past its dictionary"},
+		{lengths_cut, "need"},
 	};
 
 	for (size_t i = 0; i < lengthof(cases); i++)

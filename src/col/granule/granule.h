@@ -610,6 +610,8 @@ extern const SiftPartDicts *sift_part_codec_dicts(Relation rel, const SiftPart *
 
 /* The number of rows from `from` that make one granule: SIFT_GRANULE_ROWS, or fewer when an array column would hold more elements than that */
 extern int	sift_rows_granule_len(const SiftRows *rows, int from);
+/* ERROR (program limit) for a row whose array holds n elements, more than a granule can: n <= SIFT_GRANULE_ROWS passes */
+extern void sift_row_elems_fit(uint64 n);
 
 /* Writes a part of format major 2 from the rows: granules, directory, TID index, zones and (unless every row is frozen) the version vectors; the descriptor for the manifest */
 extern SiftPartDesc sift_part_write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftCompressTier tier, const SiftRows *rows);

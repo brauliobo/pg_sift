@@ -18,6 +18,14 @@ chunk_skip(const char *raw, uint32 len, const char *p, uint64 n, const char *wha
 	return p + n;
 }
 
+/* The decode of the values reads n bytes of the body of a chunk */
+static void
+body_holds(const SiftChunk *c, uint64 n)
+{
+	if (n > c->body_len)
+		SIFT_FAIL_CORRUPT("sift: the %u values of a chunk of encoding %u need %llu bytes of its %u", c->nnonnull, c->enc, (unsigned long long) n, c->body_len);
+}
+
 /* The elements of the arrays of column col of the granule: the total its chunk of lengths records (0 for a column that is all NULL) */
 static int
 group_total(const SiftGranuleView *v, int col)
@@ -27,22 +35,18 @@ group_total(const SiftGranuleView *v, int col)
 
 	if (col < 0 || col + 1 >= v->hdr->nchunks)
 		SIFT_FAIL_CORRUPT("sift: a chunk of elements names column %d, which is not in the granule", col);
-
 	if (v->hdr->chunks[col + 1].flags & SIFT_CHUNK_ELEMS)
 		SIFT_FAIL_CORRUPT("sift: the chunk of lengths of column %d holds elements itself", col);
 	sift_chunk_open(v, col + 1, &g);
 	if (g.enc == SIFT_CENC_LIST_LEN)
-		total = (int) ((const uint32 *) g.body)[1];
+	{
+		body_holds(&g, 8);
+		total = (int) Min(((const uint32 *) g.body)[1], SIFT_GRANULE_ROWS + 1);
+	}
 	sift_chunk_close(&g);
+	if (total > SIFT_GRANULE_ROWS)
+		SIFT_FAIL_CORRUPT("sift: the arrays of column %d hold more elements than a granule", col);
 	return total;
-}
-
-/* The decode of the values reads n bytes of the body of a chunk */
-static void
-body_holds(const SiftChunk *c, uint64 n)
-{
-	if (n > c->body_len)
-		SIFT_FAIL_CORRUPT("sift: the %u values of a chunk of encoding %u need %llu bytes of its %u", c->nnonnull, c->enc, (unsigned long long) n, c->body_len);
 }
 
 /* The decode of values up to k1 reads those the chunk holds */

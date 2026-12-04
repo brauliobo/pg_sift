@@ -192,7 +192,7 @@ sift_pag_fact_add_f8(double *sum, double *comp, uint32 *flags, uint32 n, double 
 	{
 		const double mean = *sum / (n - 1) + *comp / (n - 1);
 
-		*sum = mean + v / n - mean / n;
+		*sum = mean + (v / n - mean / n);
 		*comp = 0;
 		*flags |= SIFT_PM_SUM_OVERFLOW;
 	}
@@ -206,7 +206,7 @@ sift_pag_fact_mean_f8(double sum, double comp, uint32 flags, uint32 n)
 		return NAN;
 	if (flags & (SIFT_PM_HAS_PINF | SIFT_PM_HAS_NINF))
 		return flags & SIFT_PM_HAS_PINF ? INFINITY : -INFINITY;
-	return flags & SIFT_PM_SUM_OVERFLOW ? sum : (sum + comp) / n;
+	return flags & SIFT_PM_SUM_OVERFLOW ? sum : sum / n + comp / n;
 }
 
 #define SIFT_PAG_DIST_LIST_MAX	64

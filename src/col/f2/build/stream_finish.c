@@ -294,11 +294,9 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 	{
 		if (!w->km_broken && w->ngranules >= 2)
 		{
-			SiftKeyMarks km;
-
 			marks = sift_key_marks_finish(w->km_builder, &marks_len);
-			if (sift_key_marks_open(marks, marks_len, &w->km_spec, w->ngranules, &km) != NULL ||
-				sift_key_marks_check(&km) != NULL || !sift_aux_marks(&aux, marks_len))
+			marks = sift_key_marks_sound(marks, marks_len, &w->km_spec, w->ngranules);
+			if (marks != NULL && !sift_aux_marks(&aux, marks_len))
 			{
 				pfree(marks);
 				marks = NULL;

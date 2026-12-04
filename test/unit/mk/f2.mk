@@ -45,6 +45,16 @@ AUTOSTUB += col/f2/delvec_preagg_keystore
 XFLAGS_col/f2/delvec_preagg_keystore = $(XFLAGS_BASE)
 LIB_col/f2/delvec_preagg_keystore = col/f2/preagg/plan.c col/f2/preagg/v2.c col/f2/preagg/v2_read.c col/f2/preagg/elem.c col/f2/preagg/decl.c col/f2/preagg/delta.c col/f2/del/delvec_delta.c col/f2/del/delvec_write.c col/f2/del/delvec.c col/f2/del/delvec_append.c col/keystore/run.c col/f1/dict/dict.c
 
+TESTS += col/f2/build/stream_row_elems
+AUTOSTUB += col/f2/build/stream_row_elems
+XFLAGS_col/f2/build/stream_row_elems = $(XFLAGS_BASE)
+LIB_col/f2/build/stream_row_elems = core/par/arena.c col/f2/build/stream_write.c col/granule/part/write.c
+
+TESTS += col/f2/preagg/delta_fact
+AUTOSTUB += col/f2/preagg/delta_fact
+XFLAGS_col/f2/preagg/delta_fact = $(XFLAGS_BASE)
+LIB_col/f2/preagg/delta_fact = col/f2/preagg/v2.c col/f2/preagg/delta.c
+
 TESTS += col/f2/build_regress
 AUTOSTUB += col/f2/build_regress
 XFLAGS_col/f2/build_regress = $(XFLAGS_BASE)
@@ -93,7 +103,7 @@ LIB_col/f2/build_stage_perf = col/f2/build/p1_summary.c col/f2/build/p1_codecs.c
 
 TESTS += col/granule/part/limits
 AUTOSTUB += col/granule/part/limits
-LIB_col/granule/part/limits = core/par/arena.c $(CODEC_SRC) col/granule/enc.c col/granule/enc_frame.c col/granule/enc_str.c col/granule/promo.c col/granule/promo_prefix.c col/granule/tid.c col/granule/dec.c
+LIB_col/granule/part/limits = core/par/arena.c $(CODEC_SRC) col/granule/enc.c col/granule/enc_frame.c col/granule/enc_str.c col/granule/promo.c col/granule/promo_prefix.c col/granule/tid.c col/granule/dec.c col/granule/granule.c
 FX_col/granule/part/limits = $(CPU)
 
 TESTS += col/f2/sip_cost

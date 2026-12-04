@@ -9,6 +9,7 @@
 
 #include "col/f2/compact/epoch.h"
 #include "col/granule/granule.h"
+#include "core/f2/col_delta_anchor.h"
 
 #define SIFT_EPOCH_USECS_PER_DAY	INT64CONST(86400000000)
 #define SIFT_EPOCH_DAYS_1970_2000	10957
@@ -240,7 +241,7 @@ sift_epoch_of_granule(const SiftCompactCut *cut, const SiftZone *z, uint16 nrows
 bool
 sift_epoch_of_part(const SiftPartDesc *p, const SiftCompactCut *cut, bool bounds_hold, int64 *epoch_out)
 {
-	uint32		has = cut->slot == 0 ? SIFT_PART_FLAG_HAS_TIME0 : SIFT_PART_FLAG_HAS_TIME1;
+	uint32		has = SIFT_PART_FLAG_HAS_TIME(cut->slot);
 	int64		lo,
 				hi;
 
@@ -298,9 +299,9 @@ sift_epoch_is_cold(const SiftCompactCut *cut, int64 epoch_id)
 }
 
 bool
-sift_epoch_part_aged(const SiftPartDesc *p, const SiftCompactCut *cut, bool dirty_time0)
+sift_epoch_part_aged(const SiftPartDesc *p, const SiftCompactCut *cut, bool bounds_hold)
 {
-	if (cut == NULL || !cut->tier || cut->at == PG_INT64_MIN || dirty_time0 ||
+	if (cut == NULL || !cut->tier || cut->at == PG_INT64_MIN || !bounds_hold ||
 		!(p->flags & SIFT_PART_FLAG_TIME_HOT) || !(p->flags & SIFT_PART_FLAG_HAS_TIME(cut->slot)))
 		return false;
 	if (!sift_part_has_time(p, cut->slot))
@@ -308,6 +309,12 @@ sift_epoch_part_aged(const SiftPartDesc *p, const SiftCompactCut *cut, bool dirt
 	if (cut->epoch_kind == SIFT_EPOCH_NONE)
 		return p->time_max[cut->slot] < cut->at;
 	return sift_epoch_of(cut, p->time_max[cut->slot]) < sift_epoch_of(cut, cut->at);
+}
+
+bool
+sift_epoch_bounds_hold(const SiftCompactCut *cut, uint16 dirty_time)
+{
+	return cut == NULL || (dirty_time & SIFT_CDLA_DIRTY_TIME(cut->slot)) == 0;
 }
 
 uint32

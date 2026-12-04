@@ -306,7 +306,25 @@ read_granule_ranges(Relation rel, const SiftPart *part, SiftByteRange *ranges, i
 		sift_part_read_ranges(rel, part, ranges, nr, rec, SIFT_IOS_SELECTIVE);
 }
 
-/* The header of granule g and the chunks wanted (want[c] for leaf c; NULL: every chunk) into rec, the data_len bytes of the record of d */
+/* The chunks of h a read of the leaves wanted takes: the first, those of the leaves, and the lengths of the arrays whose elements a wanted leaf holds */
+static bool *
+granule_chunks_taken(const SiftGranuleHeader *h, const bool *want)
+{
+	bool	   *take = palloc0(h->nchunks * sizeof(bool));
+
+	take[0] = true;
+	for (uint32 c = 1; c < h->nchunks; c++)
+	{
+		const uint32 group = (h->chunks[c].flags >> SIFT_CHUNK_GROUP_SHIFT) + 1;
+
+		take[c] |= want[c - 1];
+		if (want[c - 1] && (h->chunks[c].flags & SIFT_CHUNK_ELEMS) && group < h->nchunks)
+			take[group] = true;
+	}
+	return take;
+}
+
+/* The header of granule g and the chunks wanted (want[c] for leaf c, with the lengths of its arrays; NULL: every chunk) into rec, the data_len bytes of the record of d */
 void
 sift_part_read_granule_into(Relation rel, const SiftPart *part, uint32 g, const bool *want, const SiftGranuleDesc *d, char *rec)
 {
@@ -328,17 +346,19 @@ sift_part_read_granule_into(Relation rel, const SiftPart *part, uint32 g, const 
 	if (want != NULL)
 	{
 		SiftByteRange *ranges = palloc(nchunks * sizeof(SiftByteRange));
+		bool	   *take;
 		int			nr = 0;
 
 		if (h->magic != SIFT_GRANULE_MAGIC || h->nchunks != nchunks)
 			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Granule %u of the part does not start with its header.", g);
+		take = granule_chunks_taken(h, want);
 		for (uint32 c = 0; c < nchunks; c++)
 		{
 			const SiftChunkRef *ref = &h->chunks[c];
 			uint64		end = (uint64) ref->off + ref->len;
 			uint32		from = Max(ref->off, prefix);
 
-			if (c > 0 && !want[c - 1])
+			if (!take[c])
 				continue;
 			if (end > d->data_len || ref->off < hdrlen)
 				SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Chunk %u of granule %u lies outside it.", c, g);
@@ -346,6 +366,7 @@ sift_part_read_granule_into(Relation rel, const SiftPart *part, uint32 g, const 
 				ranges[nr++] = (SiftByteRange) {.off = base + from,.len = end - from,.dst_off = from};
 		}
 		read_granule_ranges(rel, part, ranges, nr, rec);
+		pfree(take);
 		pfree(ranges);
 	}
 }

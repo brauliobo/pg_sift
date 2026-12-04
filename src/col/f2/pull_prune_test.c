@@ -147,7 +147,7 @@ add_col(Test *t, const SiftColRel *r, int att)
 	for (int i = 0; i < t->spec.ncols; i++)
 		if (t->spec.col[i].leaf == leaf)
 			return i;
-	t->spec.col[t->spec.ncols] = (SiftF2PullCol) {.leaf = leaf,.type = SVEC_I64};
+	t->spec.col[t->spec.ncols] = (SiftF2PullCol) {.leaf = leaf,.type = r->schema->cols[leaf].type == SIFT_COLT_BOOL ? SVEC_BOOL : SVEC_I64};
 	return t->spec.ncols++;
 }
 
@@ -240,6 +240,13 @@ setup(Test *t, const SiftColRel *r, ArrayType *preds, int group_att, ArrayType *
 	}
 }
 
+/* Row i of a column of the spec (SVEC_I64, or SVEC_BOOL for a boolean) */
+static int64
+spec_value(const SiftVec *v, uint32 i)
+{
+	return v->type == SVEC_BOOL ? ((const uint8 *) v->data)[i] : ((const int64 *) v->data)[i];
+}
+
 /* the live rows of the batch that pass the predicates of the rows */
 static void
 parent_mask(const Test *t, const SiftF2ExtBatch *b, uint64 *mask)
@@ -253,7 +260,7 @@ parent_mask(const Test *t, const SiftF2ExtBatch *b, uint64 *mask)
 		{
 			const SiftVec *v = &b->col[t->rt[k].slot];
 
-			ok = (v->all_valid || bit_at(v->valid, i)) && holds(t->rt[k].op, ((const int64 *) v->data)[i], t->rt[k].val);
+			ok = (v->all_valid || bit_at(v->valid, i)) && holds(t->rt[k].op, spec_value(v, i), t->rt[k].val);
 		}
 		mask[i >> 6] |= (uint64) ok << (i & 63);
 	}
@@ -264,7 +271,7 @@ first_col(const Test *t, const SiftF2ExtBatch *b, uint32 i)
 {
 	const SiftVec *v = t->nrt > 0 ? &b->col[t->rt[0].slot] : NULL;
 
-	return v != NULL && (v->all_valid || bit_at(v->valid, i)) ? ((const int64 *) v->data)[i] : 0;
+	return v != NULL && (v->all_valid || bit_at(v->valid, i)) ? spec_value(v, i) : 0;
 }
 
 static int64

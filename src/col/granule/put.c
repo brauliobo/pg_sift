@@ -79,7 +79,6 @@ sift_granule_chunk_put(StringInfo body, SiftChunkRef *ref, const SiftGranuleIn *
 		opt.dict = in->dicts != NULL ? in->dicts[c - 1] : NULL;
 		opt.fsst = in->part_fsst != NULL ? in->part_fsst[c - 1] : NULL;
 		opt.cdict = in->part_cdict != NULL ? in->part_cdict[c - 1] : NULL;
-		SIFT_INVARIANT(n <= SIFT_GRANULE_ROWS, "sift: a chunk of column %d holds %d values, past the %d of a granule", c - 1, n, SIFT_GRANULE_ROWS);
 		sift_chunk_put(body, col, n, ref, &opt);
 		if (col->group1 > 0)
 			ref->flags |= SIFT_CHUNK_ELEMS | ((col->group1 - 1) << SIFT_CHUNK_GROUP_SHIFT);

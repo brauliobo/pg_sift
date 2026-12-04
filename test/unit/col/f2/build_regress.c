@@ -329,10 +329,10 @@ static void
 test_per_fact_float_sum_overflow(void)
 {
 	SiftPreaggPlan plan = {.ncubes = 1,.ncols = 3,.exempt = 1};
-	int64		len_v[1] = {2};
-	uint32		eoff[2] = {0, 2};
-	int64		dim_v[2] = {7, 7};
-	double		elem_v[2] = {1e308, 1e308};
+	int64		len_v[1] = {3};
+	uint32		eoff[2] = {0, 3};
+	int64		dim_v[3] = {7, 7, 7};
+	double		elem_v[3] = {1.5e308, 1.5e308, 1.5e308};
 	SiftColIn	cols[3] = {{.kind = SIFT_CELL_INT,.i = len_v,.hint = SIFT_CHINT_LIST,.eoff = eoff},
 						   {.kind = SIFT_CELL_INT,.i = dim_v,.group1 = 1},
 						   {.kind = SIFT_CELL_F8,.f = elem_v,.group1 = 1}};
@@ -355,8 +355,8 @@ test_per_fact_float_sum_overflow(void)
 	hdr = (const SiftPreaggSecHdr *) sec;
 	cd = (const SiftPreaggCubeDesc *) ((const char *) sec + hdr->cubes_off);
 	fm = sift_pag_fact_meas(cd, sift_pag_group(cd, (const char *) sec + cd->cells_off, 0), 0);
-	SIFT_CHECKF(!(fm->flags & SIFT_PM_HAS_NAN) && fm->u.f.sum_hi + fm->u.f.sum_lo == 1e308,
-				"the mean of [1e308, 1e308] is 1e308: flags %x sum %g + %g", fm->flags, fm->u.f.sum_hi, fm->u.f.sum_lo);
+	SIFT_CHECKF(!(fm->flags & SIFT_PM_HAS_NAN) && fm->u.f.sum_hi + fm->u.f.sum_lo == 1.5e308,
+				"the mean of [1.5e308 x3] is 1.5e308: flags %x sum %g + %g", fm->flags, fm->u.f.sum_hi, fm->u.f.sum_lo);
 	pfree(sec);
 }
 

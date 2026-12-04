@@ -116,7 +116,7 @@ pull_vectors(SiftF2Pull *p)
 	for (int i = 0; i < spec->ncols; i++)
 	{
 		p->vec[i] = (SiftVec) {.type = spec->col[i].type,.scale = spec->col[i].scale};
-		p->vec[i].data = MemoryContextAllocAligned(p->cx, SIFT_VEC_LEN * sizeof(SiftStrView) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
+		p->vec[i].data = MemoryContextAllocAligned(p->cx, SIFT_VEC_LEN * sift_vec_cell_size(spec->col[i].type) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
 		p->valid[i] = MemoryContextAllocZero(p->cx, SIFT_VEC_WORDS * sizeof(uint64));
 		p->vec[i].valid = p->valid[i];
 		if (spec->col[i].type == SVEC_STRVIEW && p->kinds[spec->col[i].leaf] == SIFT_CELL_INT)
@@ -335,34 +335,39 @@ sift_f2_pull_bool_text(int64 b)
 	return b != 0 ? sift_vstr_make("true", 4) : sift_vstr_make("false", 5);
 }
 
-/* Element j of the vector of column col holds the cell, the value of a null cell left zero; a vector of a type no cell of a row buffer is held in makes the granule unholdable */
-static void
-put_cell(SiftF2Pull *p, int col, uint16 j, const SiftCell *c)
+/* Element j of the data of a vector of the type holds the cell (as the `->>` text of a boolean with bools), the value of a null cell left zero; a type no cell is held in makes the granule unholdable */
+void
+sift_f2_pull_put_cell(SiftF2Pull *p, SiftVecType type, void *data, uint32 j, const SiftCell *c, bool bools)
 {
-	SiftVec    *v = &p->vec[col];
 	const int64 i = c->isnull ? 0 : c->i;
 
-	switch (v->type)
+	switch (type)
 	{
 		case SVEC_BOOL:
-			((uint8 *) v->data)[j] = i != 0;
+			((uint8 *) data)[j] = i != 0;
 			break;
 		case SVEC_I32:
-			((int32 *) v->data)[j] = (int32) i;
+			((int32 *) data)[j] = (int32) i;
 			break;
 		case SVEC_I64:
 		case SVEC_NUM64:
-			((int64 *) v->data)[j] = i;
+			((int64 *) data)[j] = i;
 			break;
 		case SVEC_F64:
-			((double *) v->data)[j] = c->isnull ? 0 : c->f;
+			((double *) data)[j] = c->isnull ? 0 : c->f;
 			break;
 		case SVEC_STRVIEW:
-			((SiftStrView *) v->data)[j] = c->isnull ? (SiftStrView) {0} : p->bools[col] != NULL ? sift_f2_pull_bool_text(i) : sift_vstr_make(c->s, c->slen);
+			((SiftStrView *) data)[j] = c->isnull ? (SiftStrView) {0} : bools ? sift_f2_pull_bool_text(i) : sift_vstr_make(c->s, c->slen);
 			break;
 		default:
 			sift_f2_pull_unholdable(p);
 	}
+}
+
+static void
+put_cell(SiftF2Pull *p, int col, uint16 j, const SiftCell *c)
+{
+	sift_f2_pull_put_cell(p, p->vec[col].type, p->vec[col].data, j, c, p->bools[col] != NULL);
 }
 
 static void

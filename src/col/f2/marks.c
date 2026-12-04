@@ -195,7 +195,6 @@ sift_f2_key_marks_build(const SiftRows *rows, int ng, const int *gstart, uint64 
 	SiftKeyVal	first[SIFT_KEY_COLS_MAX],
 				last[SIFT_KEY_COLS_MAX];
 	void	   *blob;
-	SiftKeyMarks km;
 
 	for (int k = 0; k < rows->nsort && k < SIFT_KEY_COLS_MAX; k++)
 	{
@@ -220,12 +219,7 @@ sift_f2_key_marks_build(const SiftRows *rows, int ng, const int *gstart, uint64 
 		sift_key_marks_add(b, first, last);
 	}
 	blob = sift_key_marks_finish(b, len);
-	if (sift_key_marks_open(blob, *len, &spec, ng, &km) != NULL || sift_key_marks_check(&km) != NULL)
-	{
-		pfree(blob);
-		return NULL;
-	}
-	return blob;
+	return sift_key_marks_sound(blob, *len, &spec, ng);
 }
 
 /* ---- the reader ---- */

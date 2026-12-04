@@ -71,8 +71,11 @@ extern bool sift_epoch_of_part(const SiftPartDesc *p, const SiftCompactCut *cut,
 /* True if epoch_id is strictly older than cut->at (cold tier). */
 extern bool sift_epoch_is_cold(const SiftCompactCut *cut, int64 epoch_id);
 
-/* True if hot part p has aged past cut->at and should be rewritten/re-tiered to cold. */
-extern bool sift_epoch_part_aged(const SiftPartDesc *p, const SiftCompactCut *cut, bool dirty_time0);
+/* True if hot part p has aged past cut->at and should be rewritten/re-tiered to cold; bounds_hold: no column delta patches the time column of the cut (sift_epoch_bounds_hold) */
+extern bool sift_epoch_part_aged(const SiftPartDesc *p, const SiftCompactCut *cut, bool bounds_hold);
+
+/* The time bounds of the parts hold for the column of the cut: the column deltas of the partition (their SIFT_CDLA_DIRTY_TIME* flags) patch no value of it */
+extern bool sift_epoch_bounds_hold(const SiftCompactCut *cut, uint16 dirty_time);
 
 /* SIFT_PART_FLAG_TIME_HOT / _TIME_COLD / 0 for an output part of epoch_id. */
 extern uint32 sift_epoch_part_flag(const SiftCompactCut *cut, int64 epoch_id);

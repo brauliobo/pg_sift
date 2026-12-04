@@ -959,7 +959,10 @@ wrap_alg(const SiftChunkOpts *opt)
 int
 sift_chunk_put_prefix(StringInfo s, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt)
 {
-	int			nn = put_validity(s, col->isnull, n, ref);
+	int			nn;
+
+	SIFT_INVARIANT(n >= 0 && n <= SIFT_GRANULE_ROWS, "sift: a chunk holds %d values, past the %d of a granule", n, SIFT_GRANULE_ROWS);
+	nn = put_validity(s, col->isnull, n, ref);
 
 	if (has_tags(col, n))
 		put_exceptions(s, col, n, ref, opt);
