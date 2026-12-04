@@ -293,9 +293,11 @@ observe_str_sample(SiftP1WorkerSummary *sum, SiftP1ColSummary *cs, const char *s
 
 		if ((int64) cs->str_samp_bytes + delta <= SIFT_P1_STR_SAMPLE_BYTES)
 		{
+			void	   *copy = clen > 0 ? memcpy(palloc(clen), s, clen) : NULL;
+
 			if (cs->str_samp[pos] != NULL)
 				pfree(cs->str_samp[pos]);
-			cs->str_samp[pos] = clen > 0 ? memcpy(palloc(clen), s, clen) : NULL;
+			cs->str_samp[pos] = copy;
 			cs->str_samp_len[pos] = clen;
 			cs->str_samp_tag[pos] = tag;
 			cs->str_samp_bytes = (uint64) ((int64) cs->str_samp_bytes + delta);

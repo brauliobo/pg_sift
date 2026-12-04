@@ -1,6 +1,6 @@
 /*
  * test/unit/col/f2/tier_policy.c - the policies a session opened, checked again against the catalog after it changed (col/f2/tier/policy.c): a check an error cuts short leaves them to be
- * checked again, so that an id that names another location is never read through as the old one.
+ * checked again, so that an id that names another location is never read through as the old one; the cutoff of a span never wraps.
  */
 #define SIFT_S49_STANDALONE 1
 
@@ -74,10 +74,20 @@ test_a_failed_recheck_is_made_again(void)
 	nopened = capopened = 0;
 }
 
+/* The cutoff of a span reaching past the earliest time a timestamp holds is that earliest time, not a wrap to the latest */
+static void
+test_cutoff_before_the_epoch_does_not_wrap(void)
+{
+	SiftF2Store store = {.time_unit = {1}};
+
+	SIFT_CHECKF(sift_tier_cutoff(&store, 0, PG_INT64_MIN + 10, 100) == PG_INT64_MIN, "a span past the earliest time is the earliest time");
+}
+
 int
 main(void)
 {
 	pgshim_reset();
 	test_a_failed_recheck_is_made_again();
+	test_cutoff_before_the_epoch_does_not_wrap();
 	return sift_check_summary();
 }

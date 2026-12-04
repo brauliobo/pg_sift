@@ -46,6 +46,36 @@ sift_tier_write_all(int fd, const char *p, size_t n)
 	return true;
 }
 
+/* The n bytes at off of fd read into p, a read an interrupt or a short read cut resumed: the bytes read, fewer than n at the end of the file, or -1 with errno set */
+static inline ssize_t
+sift_tier_pread_all(int fd, void *p, size_t n, off_t off)
+{
+	size_t		got = 0;
+
+	while (got < n)
+	{
+		ssize_t		r = pread(fd, (char *) p + got, n - got, off + (off_t) got);
+
+		if (r < 0 && errno == EINTR)
+			continue;
+		if (r < 0)
+			return -1;
+		if (r == 0)
+			break;
+		got += r;
+	}
+	return (ssize_t) got;
+}
+
+/* dir "/" name into out; false when it does not fit in cap bytes */
+static inline bool
+sift_tier_join_path(char *out, size_t cap, const char *dir, const char *name)
+{
+	int			n = snprintf(out, cap, "%s/%s", dir, name);
+
+	return n >= 0 && (size_t) n < cap;
+}
+
 static inline struct timespec
 sift_stat_mtime(const struct stat *st)
 {

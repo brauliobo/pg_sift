@@ -142,6 +142,9 @@ sift_f2_build_record_parts(SiftF2Build *bs, int range, const SiftPartDesc *descs
 {
 	if (nparts <= 0)
 		return;
+	if (bs->fuse != NULL)
+		for (int i = 0; i < nparts; i++)
+			sift_f2_scope_fuse_part(bs->fuse, range, bs->splits[range].id, &descs[i]);
 	if (bs->range_out != NULL)
 	{
 		SiftF2BuildRangeOut *out = &bs->range_out[range];
@@ -197,19 +200,16 @@ sift_f2_build_record_parts(SiftF2Build *bs, int range, const SiftPartDesc *descs
 			bs->ranged_multi[range] = palloc((Size) nparts * sizeof(SiftPartDesc));
 			memcpy(bs->ranged_multi[range], descs, (Size) nparts * sizeof(SiftPartDesc));
 		}
-		bs->ranged_has_part[range] = true;
 		if (nended > 0)
 		{
 			bs->ranged_dels[range] = palloc((Size) nended * sizeof(SiftPendDelRec));
 			memcpy(bs->ranged_dels[range], ended, (Size) nended * sizeof(SiftPendDelRec));
 			bs->ranged_ndels[range] = nended;
 		}
+		bs->ranged_has_part[range] = true;
 		MemoryContextSwitchTo(old);
 	}
 	bs->parts_written += nparts;
-	if (bs->fuse != NULL)
-		for (int i = 0; i < nparts; i++)
-			sift_f2_scope_fuse_part(bs->fuse, range, bs->splits[range].id, &descs[i]);
 }
 
 void

@@ -362,6 +362,22 @@ zstd_cdict_free_cb(void *arg)
 	sift_colz_zstd_free_cdict(arg);
 }
 
+/* A dictionary of zstd freed with cx: its callback is allocated before the dictionary, so no error between the two leaks the library's memory; *cb disowns it (arg NULL) */
+static void *
+cdict_in(MemoryContext cx, const void *raw, size_t len, MemoryContextCallback **cb)
+{
+	void	   *cdict;
+
+	*cb = MemoryContextAllocZero(cx, sizeof(MemoryContextCallback));
+	cdict = sift_colz_zstd_create_cdict(raw, len, SIFT_ZSTD_L2_LEVEL);
+	if (cdict == NULL)
+		return NULL;
+	(*cb)->func = zstd_cdict_free_cb;
+	(*cb)->arg = cdict;
+	MemoryContextRegisterResetCallback(cx, *cb);
+	return cdict;
+}
+
 static void
 build_str_codec(SiftBuildSharedCodecs *sc, const MergeColState *m, int c, SiftCompressTier tier, int compress_alg)
 {
@@ -425,11 +441,11 @@ build_str_codec(SiftBuildSharedCodecs *sc, const MergeColState *m, int c, SiftCo
 		pfree(sizes);
 		if (zlen >= SIFT_ZSTD_DICT_MIN_BYTES)
 		{
-			void	   *cdict = sift_colz_zstd_create_cdict(dict, zlen, SIFT_ZSTD_L2_LEVEL);
+			MemoryContextCallback *cb;
+			void	   *cdict = cdict_in(sc->cx, dict, zlen, &cb);
 
 			if (cdict != NULL)
 			{
-				MemoryContextCallback *cb = MemoryContextAlloc(sc->cx, sizeof(MemoryContextCallback));
 				Size		bcap = sift_colz_bound(SIFT_CC_ALG_ZSTD, sample_bytes);
 				char	   *bout = palloc(bcap);
 				StringInfoData raw;
@@ -447,9 +463,6 @@ build_str_codec(SiftBuildSharedCodecs *sc, const MergeColState *m, int c, SiftCo
 				if (with_d > 0 && plain > 0 && with_d * 100 <= plain * 92 &&
 					(fsst_est == UINT64_MAX || (zlen + m->total_str_bytes * with_d / Max((Size) raw.len, 1)) * 100 < fsst_est * 90))
 				{
-					cb->func = zstd_cdict_free_cb;
-					cb->arg = cdict;
-					MemoryContextRegisterResetCallback(sc->cx, cb);
 					pc->fsst[c] = NULL;
 					pc->cdict[c] = cdict;
 					pc->raw[c] = dict;
@@ -457,6 +470,7 @@ build_str_codec(SiftBuildSharedCodecs *sc, const MergeColState *m, int c, SiftCo
 					pc->nentries += pc->raw[c] != NULL;
 					return;
 				}
+				cb->arg = NULL;
 				sift_colz_zstd_free_cdict(cdict);
 			}
 		}
@@ -829,17 +843,13 @@ sift_shared_codecs_deserialize(const SiftF2Rel *f, const void *blob, Size len)
 		{
 			uint32		rl = sift_p1_rd_u32(&p, end);
 			uint8	   *raw = palloc(rl);
+			MemoryContextCallback *cb;
 			void	   *cdict;
 
 			sift_p1_rd_bytes(&p, end, raw, rl);
-			cdict = sift_colz_zstd_create_cdict(raw, rl, SIFT_ZSTD_L2_LEVEL);
+			cdict = cdict_in(cx, raw, rl, &cb);
 			if (cdict != NULL)
 			{
-				MemoryContextCallback *cb = MemoryContextAlloc(cx, sizeof(MemoryContextCallback));
-
-				cb->func = zstd_cdict_free_cb;
-				cb->arg = cdict;
-				MemoryContextRegisterResetCallback(cx, cb);
 				sc->codecs->cdict[c] = cdict;
 				sc->codecs->raw[c] = raw;
 				sc->codecs->rawlen[c] = rl;

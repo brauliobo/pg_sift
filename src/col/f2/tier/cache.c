@@ -17,6 +17,7 @@
 #define CHUNK_MAGIC		0x4B434653U		/* "SFCK" */
 #define MIN_BUCKETS		64
 #define MAX_FIRST_BUCKETS	(UINT32_C(1) << 20)
+#define MAX_BUCKETS		(UINT32_C(1) << 28)
 #define CACHE_FDS 8
 
 typedef struct Chunk
@@ -191,11 +192,12 @@ grow_buckets(SiftTierCache *c)
 static Chunk *
 add(SiftTierCache *c, uint64 hi, uint64 lo, uint32 idx, uint32 bytes)
 {
-	Chunk	   *e = MemoryContextAllocZero(c->cx, sizeof(Chunk));
+	Chunk	   *e;
 	uint32		b;
 
-	if (c->st.resident_chunks * 4 > (uint64) c->nbuckets * 3)
+	if (c->nbuckets < MAX_BUCKETS && c->st.resident_chunks * 4 > (uint64) c->nbuckets * 3)
 		grow_buckets(c);
+	e = MemoryContextAllocZero(c->cx, sizeof(Chunk));
 	b = bucket_of(c, hi, lo, idx);
 	e->hash_hi = hi;
 	e->hash_lo = lo;
@@ -287,7 +289,8 @@ adopt_shard(SiftTierCache *c, uint8 shard, Found **f, int *nf, int *cap)
 		int			len = 0;
 
 		CHECK_FOR_INTERRUPTS();
-		snprintf(path, sizeof(path), "%s/%s", dir, de->d_name);
+		if (!sift_tier_join_path(path, sizeof(path), dir, de->d_name))
+			continue;
 		if (strstr(de->d_name, ".tmp.") != NULL)
 		{
 			if (tmp_file_is_dead(de->d_name))
@@ -511,8 +514,8 @@ chunk_fd(SiftTierCache *c, Chunk *e, char **scratch)
 				ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY), errmsg("out of memory")));
 			}
 		}
-		if (pread(fd, *scratch, e->bytes, 0) != (ssize_t) e->bytes ||
-			pread(fd, &t, sizeof(t), e->bytes) != sizeof(t) || t.magic != CHUNK_MAGIC ||
+		if (sift_tier_pread_all(fd, *scratch, e->bytes, 0) != (ssize_t) e->bytes ||
+			sift_tier_pread_all(fd, &t, sizeof(t), e->bytes) != sizeof(t) || t.magic != CHUNK_MAGIC ||
 			t.crc32c != sift_tier_crc32c_extend(0, *scratch, e->bytes))
 		{
 			close(fd);
@@ -532,7 +535,7 @@ serve_hit(SiftTierCache *c, Chunk *e, uint32 from, uint32 n, char *dst, char **s
 	ChunkFd    *slot = chunk_fd(c, e, scratch);
 	time_t		now;
 
-	if (slot == NULL || pread(slot->fd, dst, n, from) != n)
+	if (slot == NULL || sift_tier_pread_all(slot->fd, dst, n, from) != n)
 		return false;
 	slot->used = ++c->fd_clock;
 	lru_unlink(c, e);

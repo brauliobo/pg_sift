@@ -346,6 +346,45 @@ typedef struct CurlBatchItem
 	bool		added;
 } CurlBatchItem;
 
+/* Appends hdr to *list; false, with *list left whole for the caller to free, when curl has no memory for the entry */
+static bool
+sift_curl_slist_push(SiftCurl *c, struct curl_slist **list, const char *hdr)
+{
+	struct curl_slist *next = c->slist_append(*list, hdr);
+
+	if (next == NULL)
+		return false;
+	*list = next;
+	return true;
+}
+
+static bool
+push_headers(SiftCurl *c, struct curl_slist **list, const SiftCurlReq *r)
+{
+	for (int i = 0; i < r->nheaders; i++)
+		if (!sift_curl_slist_push(c, list, r->headers[i]))
+			return false;
+	return r->upload == NULL || sift_curl_slist_push(c, list, "Expect:");
+}
+
+/* The first host error a callback of the batch held back, the others freed */
+static ErrorData *
+batch_held(CurlBatchItem *items, int n)
+{
+	ErrorData  *first = NULL;
+
+	for (int i = 0; i < n; i++)
+	{
+		if (items[i].x.held == NULL)
+			continue;
+		if (first == NULL)
+			first = items[i].x.held;
+		else
+			FreeErrorData(items[i].x.held);
+	}
+	return first;
+}
+
 SiftTierStatus
 sift_curl_perform_batch(SiftCurl *c, SiftCurlReq *requests, int n, SiftTierErr *err)
 {
@@ -353,6 +392,7 @@ sift_curl_perform_batch(SiftCurl *c, SiftCurlReq *requests, int n, SiftTierErr *
 	void	   *multi = c->multi_init();
 	int			running = 0;
 	int			rc = multi == NULL;
+	ErrorData  *held;
 
 	for (int i = 0; rc == 0 && i < n; i++)
 	{
@@ -367,8 +407,11 @@ sift_curl_perform_batch(SiftCurl *c, SiftCurlReq *requests, int n, SiftTierErr *
 		}
 		item->x.r = r;
 		r->content_length = UINT64_MAX;
-		for (int j = 0; j < r->nheaders; j++)
-			item->headers = c->slist_append(item->headers, r->headers[j]);
+		if (!push_headers(c, &item->headers, r))
+		{
+			rc = 1;
+			break;
+		}
 		CURL *saved = c->easy;
 		c->easy = item->easy;
 		rc = set_options(c, r, &item->x, item->headers);
@@ -415,7 +458,10 @@ sift_curl_perform_batch(SiftCurl *c, SiftCurlReq *requests, int n, SiftTierErr *
 	}
 	if (multi != NULL)
 		c->multi_cleanup(multi);
+	held = batch_held(items, n);
 	pfree(items);
+	if (held != NULL)
+		ReThrowError(held);
 	CHECK_FOR_INTERRUPTS();
 	if (rc != 0)
 		return sift_tier_fail(err, SIFT_TIER_E_IO, "a batched range transfer failed");
@@ -439,10 +485,13 @@ perform_once(SiftCurl *c, SiftCurlReq *r, SiftTierErr *err, bool *again, long *r
 	r->content_length = UINT64_MAX;
 	r->etag[0] = '\0';
 	c->easy_reset(c->easy);
-	for (int i = 0; i < r->nheaders; i++)
-		hdrs = c->slist_append(hdrs, r->headers[i]);
-	if (r->upload != NULL)
-		hdrs = c->slist_append(hdrs, "Expect:");
+	*again = false;
+	*retry_after_s = 0;
+	if (!push_headers(c, &hdrs, r))
+	{
+		c->slist_free_all(hdrs);
+		return sift_tier_fail(err, SIFT_TIER_E_IO, "no memory for the headers of the request");
+	}
 	rc = set_options(c, r, &x, hdrs);
 	if (rc == SC_OK)
 		rc = c->easy_perform(c->easy);

@@ -38,14 +38,14 @@ sift_stream_emit_page(SiftPartStreamWriter *w, const char *payload, uint32 used,
 
 			want = (uint32) Min((uint64) SIFT_STREAM_EXTENT_BLKS, Max(rem_est, UINT64CONST(64)));
 		}
-		sift_fsm_alloc_bulk_extent(w->rel, want, &w->cur_ext, &w->bulk_run);
-		w->cur_ext_blk = 0;
 		if (w->nextents == w->ext_cap)
 		{
 			w->ext_cap = Max(16, w->ext_cap * 2);
 			w->extents = w->extents ? repalloc(w->extents, (Size) w->ext_cap * sizeof(SiftExtent))
 				: palloc((Size) w->ext_cap * sizeof(SiftExtent));
 		}
+		sift_fsm_alloc_bulk_extent(w->rel, want, &w->cur_ext, &w->bulk_run);
+		w->cur_ext_blk = 0;
 		w->extents[w->nextents++] = w->cur_ext;
 		if (w->bulk_run == NULL)
 		{

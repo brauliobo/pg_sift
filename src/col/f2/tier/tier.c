@@ -63,6 +63,8 @@ digest_stored(SiftTierBackend *be, const char *key, uint64 len, uint32 *crc, uin
 
 		CHECK_FOR_INTERRUPTS();
 		st = be->ops->get(be, key, off, n, buf, err);
+		if (st != SIFT_TIER_OK)
+			break;
 		sift_sha256_update(&c, buf, n);
 		*crc = sift_tier_crc32c_extend(*crc, buf, n);
 		off += n;

@@ -295,6 +295,15 @@ s3_get_batch(SiftTierBackend *be, const SiftTierRangeGet *gets, int n, SiftTierE
 	SiftTierStatus st = SIFT_TIER_OK;
 	int			prepared = 0;
 
+	if (n < 0 || n > SIFT_TIER_FETCH_BATCH)
+		return sift_tier_fail(err, SIFT_TIER_E_ARG, "%d ranges in one batch, at most %d", n, SIFT_TIER_FETCH_BATCH);
+	for (int i = 0; i < n; i++)
+	{
+		if (!sift_tier_key_ok(gets[i].key))
+			return sift_tier_fail(err, SIFT_TIER_E_ARG, "%s is not an object name", gets[i].key);
+		if (gets[i].len == 0)
+			return sift_tier_fail(err, SIFT_TIER_E_ARG, "an empty range of %s", gets[i].key);
+	}
 	for (; st == SIFT_TIER_OK && prepared < n; prepared++)
 	{
 		const SiftTierRangeGet *g = &gets[prepared];
