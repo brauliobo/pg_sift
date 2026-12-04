@@ -210,6 +210,11 @@ extern bool sift_compact_should_reorder(const SiftPartDesc *const *at, int n);
 /* Some key both parts may hold */
 extern bool sift_compact_parts_overlap(const SiftPartDesc *a, const SiftPartDesc *b);
 
+/* The size-ratio tiered selectors of L2 parts (tiered.c) */
+extern void sift_compact_select_l2_overlaps(const SiftPartDesc *const *cands, const int *cand_idx, int ncands, uint64 grp_bytes, uint64 budget, bool *taken,
+											const SiftPartDesc **at, int *n);
+extern int	sift_compact_pick_tiered(const SiftPartDesc *const *cands, const int *cand_idx, int ncands, uint64 budget, bool *taken, const SiftPartDesc **out_at);
+
 /*
  * What a host folds into the parts a compaction rewrites besides their rows: a table, the column deltas of the partition (table/f2/col_delta/col_delta.h). The host installs it once; with none,
  * a compaction is what it was. A record may reach the partition while the outputs are written, so open serves every compaction, prepare reads the host's records again and commit, under the lock, the ones that came after.

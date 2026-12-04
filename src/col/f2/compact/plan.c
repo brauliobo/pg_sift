@@ -415,12 +415,6 @@ l2_overlap_epoch_ok(const EpochFilter *ef, const SiftPartDesc *parts, const Sift
 	return cand->time_max[0] >= tmin && cand->time_min[0] <= tmax;
 }
 
-extern void sift_compact_select_l2_overlaps(const SiftPartDesc *const *cands, const int *cand_idx, int ncands,
-											uint64 grp_bytes, uint64 budget, bool *taken,
-											const SiftPartDesc **at, int *n);
-extern int	sift_compact_pick_tiered(const SiftPartDesc *const *cands, const int *cand_idx, int ncands,
-									 uint64 budget, bool *taken, const SiftPartDesc **out_at);
-
 static void
 attach_l2_overlaps(const SiftPartDesc *parts, int nparts, bool cold, bool *taken,
 				   const SiftPartDesc **at, int *n, uint64 budget, const EpochFilter *ef)
