@@ -43,6 +43,7 @@ col/conn/inserted	0.0	quiet
 col/conn/journal_cache	0.1	quiet
 col/conn/lock	0.1
 col/f2/compact_snapshot	1.0	quiet
+col/f2/cursor_hold_compact_vacuum	1.8
 col/f2/preagg_table_snapshot	3.5
 col/f2/proj_ddl_locks	0.1
 col/f2/reindex_conc_dml	0.3
@@ -67,6 +68,7 @@ col/ssi_scan_shapes	0.2
 col/topn_parallel	0.2
 col/track/alter_deadlock	0.2
 col/track/convert_drop	0.1
+col/track/deferred_constraint_savepoint	0.2
 col/track/drop_lock	0.1
 col/track/own_baseline	0.4
 col/track/rowkey_alter_deadlock	0.2
@@ -116,6 +118,7 @@ table/f2/ssi_col_delta_maps	0.4
 table/f2/ssi_delvec	0.1
 table/f2/ssi_pk_skew	0.2
 table/f2/ssi_scan_caches	0.6	quiet
+table/f2/subxact_overflow_col_delta_2pc	0.1
 table/fetch_past_dir	2.4
 table/maintain	2.0	quiet
 table/par_scan	0.6
