@@ -11,13 +11,14 @@
 #include "access/xact.h"
 #include "catalog/index.h"
 #include "datatype/timestamp.h"
-#include "executor/tuptable.h"
+#include "storage/bufmgr.h"
 #include "storage/fd.h"
 #include "utils/timestamp.h"
 #include "miscadmin.h"
 #include "utils/snapmgr.h"
 
 #include "col/f2/f2.h"
+#include "col/f2/heap_probe.h"
 #include "col/pg.h"
 #include "col/f2/agg/colstat.h"
 #include "col/f2/build/int.h"
@@ -187,23 +188,30 @@ write_run(BuildState *bs)
 /*
  * The heap hands the build a row that is not alive (tupleIsAlive false: deleted, but by a transaction a snapshot of the build's may not see, or by this one) so that an older snapshot
  * that uses the index finds it. It is no frozen row: the row keeps the transaction that inserted it, and the transaction that deleted it is written as a delete of the part, which
- * every snapshot that sees that transaction commit takes the row out by.
+ * every snapshot that sees that transaction commit takes the row out by. The address is the root of the row's HOT chain: the first version holds the inserter of the row, the last
+ * one (the version the build was given) its deleter.
  */
 static SiftPendDelRec
 read_ended(BuildState *bs, ItemPointer tid, TransactionId *xmin, CommandId *cmin)
 {
-	bool		shouldfree;
-	bool		fetched;
-	HeapTupleHeader hdr;
+	Buffer		buf = ReadBuffer(bs->heap, ItemPointerGetBlockNumber(tid));
+	SiftHotWalk w;
+	HeapTupleHeader first,
+				last,
+				next;
 	SiftPendDelRec del;
 
-	fetched = table_tuple_fetch_row_version(bs->heap, tid, SnapshotAny, bs->slot);
-	SIFT_INVARIANT(fetched, "sift_col: the heap scan gave a row that the heap does not hold");
-	hdr = ExecFetchSlotHeapTuple(bs->slot, false, &shouldfree)->t_data;
-	*xmin = HeapTupleHeaderGetXmin(hdr);
-	*cmin = TransactionIdIsCurrentTransactionId(*xmin) ? HeapTupleHeaderGetCmin(hdr) : 0;
-	del = (SiftPendDelRec) {.tid = sift_f2_tid(tid),.xmax = HeapTupleHeaderGetUpdateXid(hdr)};
-	del.cmax = TransactionIdIsCurrentTransactionId(del.xmax) ? HeapTupleHeaderGetCmax(hdr) : 0;
+	LockBuffer(buf, BUFFER_LOCK_SHARE);
+	sift_hot_walk_begin(&w, BufferGetPage(buf), ItemPointerGetOffsetNumber(tid));
+	first = sift_hot_walk_next(&w);
+	SIFT_INVARIANT(first != NULL, "sift_col: the heap scan gave a row that the heap does not hold");
+	for (last = first; (next = sift_hot_walk_next(&w)) != NULL;)
+		last = next;
+	*xmin = HeapTupleHeaderGetXmin(first);
+	*cmin = TransactionIdIsCurrentTransactionId(*xmin) ? HeapTupleHeaderGetCmin(first) : 0;
+	del = (SiftPendDelRec) {.tid = sift_f2_tid(tid),.xmax = HeapTupleHeaderGetUpdateXid(last)};
+	del.cmax = TransactionIdIsCurrentTransactionId(del.xmax) ? HeapTupleHeaderGetCmax(last) : 0;
+	UnlockReleaseBuffer(buf);
 	return del;
 }
 
@@ -580,7 +588,6 @@ sift_f2_build_begin(Relation heap, Relation index, int nparticipants)
 	bs->cells = palloc0(bs->f->ncols * sizeof(SiftCell));
 	bs->elem = palloc0(bs->f->ncols * sizeof(SiftCell *));
 	bs->rb = sift_rowbuf_new(&bs->f->spec);
-	bs->slot = table_slot_create(heap, NULL);
 	bs->runcx = sift_mem_allocset_create(bs->cx, "sift f2 build run");
 	bs->budget = sift_f2_build_budget(nparticipants, index->rd_index->indisunique ? 2 : 1);
 	bs->nparticipants = nparticipants;
@@ -675,7 +682,6 @@ sift_f2_build_end(SiftF2Build *bs)
 	Size		freed = bs->budget;
 
 	sift_f2_build_stage_end(bs);
-	ExecDropSingleTupleTableSlot(bs->slot);
 	if (bs->rb != NULL)
 	{
 		freed += MemoryContextMemAllocated(bs->rb->cx, true);

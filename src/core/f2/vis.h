@@ -29,13 +29,23 @@ typedef struct SiftVisF2Guard
 	BlockNumber dv_blk;
 	uint32		dv_len;			/* the bytes of a vector that takes delta tails when the part was begun: a delta changes them and not the manifest */
 	bool		moved;			/* the part is no longer current: the map is not trusted for the rest of it */
+	bool		remapped;		/* a column delta moved rows of the part off its range of addresses (sift_vis_f2_desc): the map of that range says nothing of them */
 } SiftVisF2Guard;
 
 /* The scan reads the parts of the manifest of version manifest_ver (what it read the manifest at, before it read any part) */
 extern void sift_vis_f2_begin(SiftVisF2Guard *g, Relation index, uint64 manifest_ver);
 
+/* The version of the manifest now: what a scan that reads the manifest later is begun with */
+extern uint64 sift_vis_f2_manifest_now(Relation index);
+
 /* The part of partition e that the next granules are of (as the manifest listed it) */
 extern void sift_vis_f2_part(SiftVisF2Guard *g, const SiftPartitionEntry *e, const SiftPartDesc *d);
+
+/* The same with the descriptor alone (an aggregate, a sketch): its partition is found by the part's least key; the slab of a partition (NULL) is never trusted */
+extern void sift_vis_f2_desc(SiftVisF2Guard *g, const SiftPartDesc *d);
+
+/* Called after the map was read: the part is still in the manifest with the deletion vector the scan read, so a page the map has all-visible holds no row the index lost since */
+extern bool sift_vis_f2_current(SiftVisF2Guard *g);
 
 /*
  * Keeps in sel (128 words, a bit for each row of the granule) the rows whose heap tuple the snapshot of v sees; tids: the address of each of the nrows rows; tid_min, tid_max: those

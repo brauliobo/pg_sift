@@ -18,6 +18,7 @@
 #include "agg/vet.h"
 #include "col/f2/sink/sink.h"
 #include "col/f2/vacuum/vm.h"
+#include "core/f2/vis.h"
 #include "storage/buf.h"
 
 /* The all-visible heap blocks of a relation, read once for a scan (or lazily per block on sparse routed scans) */
@@ -28,11 +29,24 @@ typedef struct AggVisMap
 	Buffer		vmbuf;
 	bool		built;
 	bool		sparse;
+	bool		fenced;			/* sift_agg_vis_fence: a page the map has all-visible is trusted for the rows of the part of the guard while the part is current */
+	bool		mvcc;
+	SiftVisF2Guard guard;
 } AggVisMap;
 
 extern void sift_agg_vis_init(AggVisMap *m, MemoryContext cx);
+/*
+ * The map is trusted for an MVCC snapshot only, and for the rows of a part only while the manifest the scan reads holds the part as it did (core/f2/vis.h): a VACUUM removes rows from the
+ * index before it marks their pages all-visible. manifest_ver: the version of the manifest the scan reads (sift_vis_f2_manifest_now before it reads it).
+ */
+extern void sift_agg_vis_fence(AggVisMap *m, Relation index, Snapshot snap, uint64 manifest_ver);
+/* The part the next rows are of (NULL: the slab of a partition) */
+extern void sift_agg_vis_part(AggVisMap *m, const SiftPartDesc *d);
+/* Called after the map was read for the rows of the part: whether what it said holds */
+extern bool sift_agg_vis_trusted(void *m);
 extern void sift_agg_vis_set_sparse(AggVisMap *m, bool sparse);
-extern bool sift_agg_vis_range_all_visible(AggVisMap *m, Relation heap, uint64 tid_min, uint64 tid_max);
+/* Whether every heap block of the addresses [tid_min, tid_max] of rows of part d is all-visible; never for a part whose rows a column delta moved off its addresses */
+extern bool sift_agg_vis_range_all_visible(AggVisMap *m, Relation heap, const SiftPartDesc *d, uint64 tid_min, uint64 tid_max);
 /* Whether every heap block of the addresses of the part is all-visible: then no row of it needs the heap */
 extern bool sift_agg_vis_part_all_visible(AggVisMap *m, Relation heap, const SiftPartDesc *d);
 extern void sift_agg_vis_free(AggVisMap *m);

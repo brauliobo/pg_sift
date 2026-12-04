@@ -1,0 +1,51 @@
+Parsed test spec with 3 sessions
+
+starting permutation: hold count vac release
+step hold: SELECT pg_advisory_lock(20983, 1);
+pg_advisory_lock
+----------------
+                
+(1 row)
+
+step count: SELECT count(*) AS rows FROM iso_avf; <waiting ...>
+step vac: VACUUM iso_avf;
+step release: SELECT pg_advisory_unlock(20983, 1);
+pg_advisory_unlock
+------------------
+t                 
+(1 row)
+
+step count: <... completed>
+ rows
+-----
+10000
+(1 row)
+
+
+starting permutation: hold total vac release again
+step hold: SELECT pg_advisory_lock(20983, 1);
+pg_advisory_lock
+----------------
+                
+(1 row)
+
+step total: SELECT count(*) AS rows, sum(v) AS total FROM iso_avf; <waiting ...>
+step vac: VACUUM iso_avf;
+step release: SELECT pg_advisory_unlock(20983, 1);
+pg_advisory_unlock
+------------------
+t                 
+(1 row)
+
+step total: <... completed>
+ rows|    total
+-----+---------
+10000|100000000
+(1 row)
+
+step again: SET sift.test_agg_wait = off; SELECT count(*) AS rows, sum(v) AS total FROM iso_avf;
+ rows|    total
+-----+---------
+10000|100000000
+(1 row)
+

@@ -207,7 +207,7 @@ extern void sift_f2_stage_row(Relation index, const Datum *values, const bool *i
 extern bool sift_f2_aminsert(Relation index, Datum *values, bool *isnull, ItemPointer heap_tid, Relation heap, IndexUniqueCheck checkUnique, bool indexUnchanged, IndexInfo *indexInfo);
 extern IndexBulkDeleteResult *sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexBulkDeleteCallback callback, void *callback_state);
 extern IndexBulkDeleteResult *sift_f2_amvacuumcleanup(IndexVacuumInfo *info, IndexBulkDeleteResult *stats);
-/* The steps of a VACUUM on the index, without the heap's: the slab, the compaction, the summaries, the end of the file */
+/* The steps of a VACUUM on the index, without the heap's: the slab, the compaction, the summaries, the end of the file; the table held in ShareUpdateExclusiveLock */
 extern void sift_f2_maintain(Relation index);
 extern void sift_f2_amcostestimate(struct PlannerInfo *root, struct IndexPath *path, double loop_count, Cost *indexStartupCost, Cost *indexTotalCost, Selectivity *indexSelectivity,
 								   double *indexCorrelation, double *indexPages);

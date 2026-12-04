@@ -191,45 +191,59 @@ sift_heap_probe_end(SiftHeapProbe *pr)
 	sift_mem_release_os(freed);
 }
 
-/* The line pointer at off, following the root redirect when present. */
-static ItemId
-chain_item(Page page, OffsetNumber *off)
+void
+sift_hot_walk_begin(SiftHotWalk *w, Page page, OffsetNumber root)
 {
-	ItemId		lp;
+	*w = (SiftHotWalk) {.page = page,.next = root,.prior = InvalidTransactionId};
+}
 
-	for (;;)
+HeapTupleHeader
+sift_hot_walk_next(SiftHotWalk *w)
+{
+	ItemId		lp = NULL;
+	HeapTupleHeader tuple;
+
+	for (OffsetNumber off = w->next; off != InvalidOffsetNumber && off <= PageGetMaxOffsetNumber(w->page); off = ItemIdGetRedirect(lp))
 	{
-		if (*off > PageGetMaxOffsetNumber(page))
-			return NULL;
-		lp = PageGetItemId(page, *off);
+		lp = PageGetItemId(w->page, off);
+		w->off = off;
 		if (!ItemIdIsRedirected(lp))
 			break;
-		*off = ItemIdGetRedirect(lp);
 	}
-	return ItemIdIsNormal(lp) ? lp : NULL;
+	w->next = InvalidOffsetNumber;
+	if (lp == NULL || !ItemIdIsNormal(lp))
+		return NULL;
+	tuple = (HeapTupleHeader) PageGetItem(w->page, lp);
+	if (TransactionIdIsValid(w->prior) && !TransactionIdEquals(HeapTupleHeaderGetXmin(tuple), w->prior))
+		return NULL;
+	if (HeapTupleHeaderIsHotUpdated(tuple))
+	{
+		w->next = ItemPointerGetOffsetNumber(&tuple->t_ctid);
+		w->prior = HeapTupleHeaderGetUpdateXid(tuple);
+	}
+	return tuple;
 }
 
 static bool
 probe_gone(SiftHeapProbe *pr, Buffer buf, uint64 tid, SiftPendDelRec *rec)
 {
 	const BlockNumber blk = (BlockNumber) (tid >> 16);
-	OffsetNumber off = (OffsetNumber) (tid & 0xFFFF);
-	Page		page = BufferGetPage(buf);
-	ItemId		lp;
+	SiftHotWalk w;
+	HeapTupleHeader tuple;
 	TransactionId xmax = InvalidTransactionId;
 	bool		gone = true;
 
-	while (gone && (lp = chain_item(page, &off)) != NULL)
+	sift_hot_walk_begin(&w, BufferGetPage(buf), (OffsetNumber) (tid & 0xFFFF));
+	while (gone && (tuple = sift_hot_walk_next(&w)) != NULL)
 	{
-		HeapTupleHeader tuple = (HeapTupleHeader) PageGetItem(page, lp);
-		HeapTupleData ht = {.t_data = tuple,.t_len = ItemIdGetLength(lp),.t_tableOid = RelationGetRelid(pr->heap)};
+		HeapTupleData ht = {.t_data = tuple,.t_len = ItemIdGetLength(PageGetItemId(w.page, w.off)),.t_tableOid = RelationGetRelid(pr->heap)};
 
 		if (HeapTupleHeaderXminCommitted(tuple) && (tuple->t_infomask & HEAP_XMAX_INVALID))
 		{
 			gone = false;
 			break;
 		}
-		ItemPointerSet(&ht.t_self, blk, off);
+		ItemPointerSet(&ht.t_self, blk, w.off);
 		switch (HeapTupleSatisfiesVacuum(&ht, pr->oldest, buf))
 		{
 			case HEAPTUPLE_DEAD:
@@ -240,11 +254,8 @@ probe_gone(SiftHeapProbe *pr, Buffer buf, uint64 tid, SiftPendDelRec *rec)
 				break;
 			default:
 				gone = false;
-				continue;
+				break;
 		}
-		if (!HeapTupleHeaderIsHotUpdated(ht.t_data))
-			break;
-		off = ItemPointerGetOffsetNumber(&ht.t_data->t_ctid);
 	}
 	if (gone)
 		*rec = (SiftPendDelRec) {.tid = tid,.xmax = xmax,.cmax = 0};

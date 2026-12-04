@@ -21,6 +21,13 @@ sift_agg_vet_begin(SiftAggVet *v, Relation heap, Snapshot snap, SiftAggScanStats
 }
 
 void
+sift_agg_vet_fence(SiftAggVet *v, bool (*trusted) (void *arg), void *arg)
+{
+	v->vm_trusted = trusted;
+	v->vm_arg = arg;
+}
+
+void
 sift_agg_vet_end(SiftAggVet *v)
 {
 	if (BufferIsValid(v->vmbuf))
@@ -76,6 +83,29 @@ row_visible(SiftAggVet *v, uint64 addr)
 	return v->vm_visible;
 }
 
+/* The rows of bs to fetch into dirty: every one, or (vm) those on pages the map does not have all-visible; *vm_used: the map kept one out */
+static uint16
+dirty_rows(SiftAggVet *v, const uint64 *tid, int off, int words, const SiftBatchSel *bs, bool vm, VetRow *dirty, bool *vm_used)
+{
+	uint16		ndirty = 0;
+
+	for (int w = 0; w < words; w++)
+		for (uint64 bits = bs->mask[w]; bits != 0; bits &= bits - 1)
+		{
+			const int	r = w * 64 + __builtin_ctzll(bits);
+			const uint64 addr = tid[off + r];
+
+			if (vm && row_visible(v, addr))
+				*vm_used = true;
+			else
+			{
+				Assert(ndirty < SIFT_VEC_LEN);
+				dirty[ndirty++] = (VetRow) {(BlockNumber) (addr >> 16), (OffsetNumber) addr, r};
+			}
+		}
+	return ndirty;
+}
+
 uint16
 sift_agg_vet_mask(SiftAggVet *v, const uint64 *tid, int off, bool visible, int n, SiftBatchSel *bs)
 {
@@ -84,22 +114,14 @@ sift_agg_vet_mask(SiftAggVet *v, const uint64 *tid, int off, bool visible, int n
 	uint16		ndirty = 0,
 				dead = 0,
 				active = 0;
+	bool		vm_used = false;
 
 	for (int w = 0; w < words; w++)
-	{
 		active += sift_pc64(bs->mask[w]);
-		for (uint64 bits = visible ? 0 : bs->mask[w]; bits != 0; bits &= bits - 1)
-		{
-			const int	r = w * 64 + __builtin_ctzll(bits);
-			const uint64 addr = tid[off + r];
-
-			if (!row_visible(v, addr))
-			{
-				Assert(ndirty < lengthof(dirty));
-				dirty[ndirty++] = (VetRow) {(BlockNumber) (addr >> 16), (OffsetNumber) addr, r};
-			}
-		}
-	}
+	if (!visible)
+		ndirty = dirty_rows(v, tid, off, words, bs, true, dirty, &vm_used);
+	if (vm_used && v->vm_trusted != NULL && !v->vm_trusted(v->vm_arg))
+		ndirty = dirty_rows(v, tid, off, words, bs, false, dirty, &vm_used);
 	if (ndirty > 1)
 		qsort(dirty, ndirty, sizeof(VetRow), by_block);
 	for (uint16 i = 0; i < ndirty; i++)

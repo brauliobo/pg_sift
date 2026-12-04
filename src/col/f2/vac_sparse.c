@@ -166,7 +166,7 @@ sift_vac_sparse_remaps(Relation rel, const SiftPartitionEntry *e, const SiftPart
 
 				for (uint32 g = 0; g < part->hdr.ngranules; g++)
 					grows[g] = dir[g].nrows;
-				dv = sift_dv_read(rel, d, (uint32) e->part_id, grows);
+				dv = sift_dv_read_unaborted(rel, d, (uint32) e->part_id, grows);
 			}
 			dv_loaded = true;
 		}

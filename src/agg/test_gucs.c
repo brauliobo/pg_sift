@@ -46,7 +46,7 @@ sift_agg_define_test_gucs(void)
 							"Testing: rows below which an aggregate scan takes no workers (0 = the workers the settings allow, whatever they save).",
 							NULL, &sift_agg_par_min_rows, 80000, 0, INT_MAX, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
 	DefineCustomBoolVariable("sift.test_agg_wait",
-							 "Testing: a top-N scan waits, once its source is open and before it reads a unit, for the advisory lock (20983, 1) to be free.",
+							 "Testing: a top-N scan waits, once its source is open and before it reads a unit, and an aggregate scan before it offers a part, for the advisory lock (20983, 1) to be free.",
 							 NULL, &test_agg_wait, false, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
 	DefineCustomIntVariable("sift.test_search_chunk_sbs",
 							"Testing: superblocks of a chunk of a search scan.",

@@ -396,6 +396,17 @@ sift_col_numeric_key_exact(int scale, Datum value, int64 *key)
 	return true;
 }
 
+bool
+sift_col_numeric_leaf_key(int scale, Datum value, int64 *key)
+{
+	if (sift_col_numeric_key_exact(scale, value, key))
+		return true;
+	if (!sift_col_numeric_key_fits(scale, value))
+		return false;
+	*key = DatumGetInt64(DirectFunctionCall1(numeric_int8, numeric_scaled(scale, value, SIFT_COL_ROUND_NEAREST)));
+	return true;
+}
+
 int64
 sift_col_numeric_key(int scale, Datum value, SiftColRound round)
 {
@@ -593,12 +604,10 @@ sift_col_datum_values_att(const SiftColDef *def, int16 attlen, bool attbyval, Da
 				v[0].v.s = (const char *) sift_col_numeric_image(d, &v[0].len, &dscale);
 				v[1].v.i = dscale;
 			}
-			else if (numeric_is_nan(DatumGetNumeric(d)))
+			else if (lanes == 1 ? !sift_col_numeric_leaf_key(def->scale, d, &v->v.i) : numeric_is_nan(DatumGetNumeric(d)))
 				for (int k = 0; k < lanes; k++)
 					v[k].isnull = v[k].overflow = true;
-			else if (lanes == 1)
-				v->v.i = sift_col_numeric_key(def->scale, d, SIFT_COL_ROUND_NEAREST);
-			else
+			else if (lanes > 1)
 			{
 				char	   *txt = DatumGetCString(DirectFunctionCall1(numeric_out, d));
 				sift_w128	w = 0;

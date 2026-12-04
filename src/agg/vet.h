@@ -24,9 +24,13 @@ typedef struct SiftAggVet
 	bool		vm_visible;
 	FullTransactionId heard_xmin;	/* valid: the index was told of every delete the snapshot sees, and the xmin of the snapshot */
 	SiftAggScanStats *stats;
+	bool		(*vm_trusted) (void *arg);	/* asked after the map was read: whether what it said of the rows holds (NULL: always) */
+	void	   *vm_arg;
 } SiftAggVet;
 
 extern void sift_agg_vet_begin(SiftAggVet *v, Relation heap, Snapshot snap, SiftAggScanStats *stats);
+/* The map is trusted for the rows of a batch only when trusted(arg) says so after it was read: else every row is fetched */
+extern void sift_agg_vet_fence(SiftAggVet *v, bool (*trusted) (void *arg), void *arg);
 extern void sift_agg_vet_end(SiftAggVet *v);
 /* bs->mask holds the n rows to keep if the heap shows them, at tid[off + r] (none is looked at when visible: the page of every row is all-visible): the others are cleared; sets the counts of bs. Returns the rows left */
 extern uint16 sift_agg_vet_mask(SiftAggVet *v, const uint64 *tid, int off, bool visible, int n, SiftBatchSel *bs);
