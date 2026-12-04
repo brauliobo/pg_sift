@@ -97,6 +97,7 @@ struct SiftSrcFold
 	const uint64 *tag;			/* the heap addresses of the rows of the batch being folded */
 	SiftVec		tidvec;			/* the tags as the last slot of the pipe, which the pairs of a join carry to the best rows (a.rows) */
 	SiftAggSource *src;			/* the source of the run: it raises the errors of the rows of its raises */
+	SiftAggGranCounts seen;		/* what src counted by the end of its previous run */
 	bool		raising;		/* a row raises: raise_tag names the first in the order of the heap, raise_col the column whose cast PostgreSQL meets first in it */
 	uint64		raise_tag;
 	int			raise_col;
@@ -726,35 +727,62 @@ sift_srcfold_set_into(SiftSrcFold *f, SiftAggGroup *into)
 	f->into = into;
 }
 
-void
-sift_srcfold_run(SiftSrcFold *f, SiftSrcOpen open, void *open_arg)
+SiftAggSource *
+sift_srcfold_open(SiftSrcFold *f, SiftSrcOpen open, void *open_arg)
 {
-	SiftAggSource *src;
+	f->seen = (SiftAggGranCounts) {0};
+	return f->src = open(open_arg, &f->in, f->quals, f->bq);
+}
+
+/* The granules a source counts are of every run it served: the statistics take what this run added */
+static void
+count_grans(SiftSrcFold *f, SiftAggSource *src)
+{
+	SiftAggGranCounts g = {0};
+	const SiftAggGranCounts *was = &f->seen;
+
+	if (src->granules == NULL)
+		return;
+	src->granules(src, &g);
+	f->a.stats->grans += g.read - was->read;
+	f->a.stats->grans_pruned_zone += g.pruned_zone - was->pruned_zone;
+	f->a.stats->grans_pruned_skip += g.pruned_skip - was->pruned_skip;
+	f->a.stats->grans_pruned_search += g.pruned_search - was->pruned_search;
+	f->a.stats->bridge_rows += g.bridge_rows - was->bridge_rows;
+	f->a.stats->rows += g.rows - was->rows;
+	f->a.stats->heap_vet_rows += g.vetted - was->vetted;
+	f->a.stats->log_vet_rows += g.log_vetted - was->log_vetted;
+	f->a.stats->heap_reread_rows += g.reread - was->reread;
+	f->a.stats->point_rows += g.point_rows - was->point_rows;
+	f->seen = g;
+}
+
+void
+sift_srcfold_drain(SiftSrcFold *f, SiftAggSource *src)
+{
 	SiftAggBatch b;
 	SiftErrCtx	ctx;
-	SiftAggGranCounts grans = {0};
 
 	if (f->pipe != NULL && sift_agg_star_joins_none(f->a.star))
 		return;
-	src = f->src = open(open_arg, &f->in, f->quals, f->bq);
 	sift_errctx_push(&ctx, RelationGetRelid(f->a.host));
 	while (src->next(src, &b))
 		sift_srcfold_batch(f, &b);
 	if (f->raising)
 		src->raise(src, f->raise_col, f->raise_tag);
 	sift_errctx_pop(&ctx);
-	if (src->granules != NULL)
-		src->granules(src, &grans);
-	f->a.stats->grans += grans.read;
-	f->a.stats->grans_pruned_zone += grans.pruned_zone;
-	f->a.stats->grans_pruned_skip += grans.pruned_skip;
-	f->a.stats->grans_pruned_search += grans.pruned_search;
-	f->a.stats->bridge_rows += grans.bridge_rows;
-	f->a.stats->rows += grans.rows;
-	f->a.stats->heap_vet_rows += grans.vetted;
-	f->a.stats->log_vet_rows += grans.log_vetted;
-	f->a.stats->heap_reread_rows += grans.reread;
-	f->a.stats->point_rows += grans.point_rows;
+	count_grans(f, src);
+}
+
+void
+sift_srcfold_run(SiftSrcFold *f, SiftSrcOpen open, void *open_arg)
+{
+	SiftAggSource *src;
+
+	if (f->pipe != NULL && sift_agg_star_joins_none(f->a.star))
+		return;
+	src = sift_srcfold_open(f, open, open_arg);
+	sift_srcfold_drain(f, src);
 	src->close(src);
 }
 

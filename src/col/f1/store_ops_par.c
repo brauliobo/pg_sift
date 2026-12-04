@@ -1,7 +1,7 @@
 /*
  * col/f1/store_ops_par.c - SiftStoreParOps of Format 1: the superblocks of a sift_col index, or of a sift_table, are the granules of a parallel scan. The leader lists them once as one unit (plan) and gives the directory
  * view its own source read in the words after the units (SiftParPlan.staged_dead, which the engine carries to every participant without looking at it), so that every participant numbers the
- * superblocks as the leader does however the index is maintained meanwhile; a participant reads the runs of superblocks the morsels give it through the source of col/f1/store_ops.c, which
+ * superblocks as the leader does however the index is maintained meanwhile; a participant reads the runs of superblocks the morsels give it through one source of col/f1/store_ops.c, opened by its first morsel, which
  * vets each row against the tombstones and its snapshot and reads the write buffers as units, and hands the batches to the emit of the engine.
  */
 #include "postgres.h"
@@ -34,6 +34,7 @@ typedef struct F1ParScan
 	MemoryContext cx;
 	const void *view;
 	SiftSrcFold *fold;
+	SiftAggSource *src;			/* opened by the first morsel, begun again over the range of each next one */
 	SiftF1Scan	key_scan;		/* the JSON type and key tests of the scan keys, which every morsel applies as the serial scan does */
 	SiftF1UnitSink *cube;		/* answers the units of the morsels from their pre-aggregates into the participant's group (NULL: every unit is read) */
 } F1ParScan;
@@ -129,7 +130,11 @@ par_morsel(struct SiftAggScan *scan, struct SiftAggGroup *into, const SiftParPar
 	if (m.cube != NULL)
 		sift_f1_cube_set_group(s->cube, into);
 	sift_srcfold_set_into(s->fold, into);
-	sift_srcfold_run(s->fold, open_morsel, &m);
+	if (s->src == NULL)
+		s->src = sift_srcfold_open(s->fold, open_morsel, &m);
+	else
+		sift_f1_source_range(s->src, &m.range, m.cube);
+	sift_srcfold_drain(s->fold, s->src);
 }
 
 /* The units of one superblock as one zone: its stored units and the rows of its write buffer */
@@ -184,7 +189,11 @@ par_unmatched(struct SiftAggScan *scan)
 static void
 par_end(struct SiftAggScan *scan)
 {
-	MemoryContextDelete(((F1ParScan *) scan)->cx);
+	F1ParScan  *s = (F1ParScan *) scan;
+
+	if (s->src != NULL)
+		s->src->close(s->src);
+	MemoryContextDelete(s->cx);
 }
 
 const SiftStoreParOps sift_f1_par_ops = {

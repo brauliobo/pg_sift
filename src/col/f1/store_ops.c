@@ -928,6 +928,7 @@ sift_f1_source_open(MemoryContext parent, Snapshot snap, const SiftAggInput *in,
 	if (quals != NULL)
 		s->quals = sift_agg_vexpr_dup(cx, quals);
 	s->src = open_reader(s, range);
+	s->view = range ? range->view : NULL;
 	if (s->cube != NULL && s->rd->super != NULL)
 		s->rd->super(s->src, true);
 	s->fslot = table_slot_create(s->rels.heap, NULL);
