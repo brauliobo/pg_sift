@@ -214,7 +214,7 @@ group_gid_fold_slice(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *arg
 			  ((a->kind == SAGG_MIN || a->kind == SAGG_MAX) &&
 			   (v->type == SVEC_I64 || v->type == SVEC_NUM64 || v->type == SVEC_F64)))));
 
-		if (group_dist_tiers(g) && g->dslot[j] >= 0 && sift_agg_distinct_fusable(a))
+		if (group_dist_folds_nan(g, a))
 			continue;
 		if (use_gid)
 		{

@@ -64,16 +64,9 @@ $$ SELECT 'SELECT grp, ' || string_agg(format('count(*) FILTER (WHERE amount %s 
         unnest(ARRAY['10.25', '10.255', '0.005', '-0.001', '7', '0.10', '1e30', '-1e30', '''NaN''', '''Infinity''', '''-Infinity''', '9999999999.995']) c $$;
 SELECT parity(many_filters()) AS many_numeric_filters, plan_ok(many_filters()) AS many_numeric_filters_plan;
 
--- a statement a NaN meets that Sift Aggregate cannot fold is refused never answered without the NaN (the heap decides with sift.enable_agg = off)
-CREATE FUNCTION refused(q text) RETURNS boolean LANGUAGE plpgsql AS $$
-DECLARE x text;
-BEGIN
-	EXECUTE q INTO x;
-	RETURN false;
-EXCEPTION WHEN feature_not_supported THEN RETURN true;
-END $$;
-SELECT refused('SELECT count(DISTINCT (amount, qty))::text FROM nc') AS index_distinct_pair_refused;
-SELECT refused('SELECT count(DISTINCT (amount, qty))::text FROM nt') AS table_distinct_pair_refused;
+-- a NaN of a column of COUNT(DISTINCT (a, b)) is a value of the key
+SELECT parity(q) AS distinct_pair, plan_ok(q) AS distinct_pair_plan
+FROM (VALUES ('SELECT count(DISTINCT (amount, qty)), count(DISTINCT (qty, amount)) FROM @T'), ('SELECT grp, count(DISTINCT (amount, qty)) FROM @T GROUP BY grp')) AS v(q);
 
 -- rows deleted and updated: the NaN of a deleted row leaves the answer
 DELETE FROM nh WHERE id % 17 = 0 AND grp < 7;
@@ -86,5 +79,5 @@ SELECT parity('SELECT count(amount), sum(amount), min(amount), max(amount), coun
 SELECT parity('SELECT grp, count(amount), sum(amount), min(amount), max(amount) FROM @T GROUP BY grp') AS after_dml_grouped;
 SELECT parity('SELECT grp, count(*) FILTER (WHERE amount >= 10), count(*) FILTER (WHERE amount <> 10) FROM @T GROUP BY grp') AS after_dml_filters;
 DROP TABLE nh, nc, nt;
-DROP FUNCTION refused(text), plan_ok(text), parity(text), many_filters();
+DROP FUNCTION plan_ok(text), parity(text), many_filters();
 DROP EXTENSION pg_sift_helpers;

@@ -902,11 +902,8 @@ group_dist_free_set(AggSet *set)
 		if (set->flat[k] != NULL)
 			sift_du64_free(set->flat[k]);
 	set->flat = NULL;
-	for (int k = 0; set->gflat != NULL && k < set->owner->ndist; k++)
-		if (set->gflat[k] != NULL)
-			sift_du64g_free(set->gflat[k]);
-	set->gflat = NULL;
 	group_dist_tiered_free_set(set);
+	group_dist_gflat_free(set);
 }
 
 typedef struct EmitGroup

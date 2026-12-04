@@ -56,5 +56,20 @@ SELECT k1,
            AND (doc #>> '{0,Plan,Temp Written Blocks}')::int BETWEEN 1 AND 1999 AS bounded
 FROM plans ORDER BY k1;
 
+-- an error of an aggregate while the cells of the arms meet the spilled spine: each statement gives back its spill and slots, so the twentieth fails as the first did
+RESET statement_timeout;
+CREATE FUNCTION pg_temp.errors_of(q text) RETURNS int LANGUAGE plpgsql AS $$
+DECLARE n int := 0;
+BEGIN
+	FOR i IN 1..20 LOOP
+		BEGIN
+			EXECUTE q;
+		EXCEPTION WHEN division_by_zero THEN n := n + 1;
+		END;
+	END LOOP;
+	RETURN n;
+END $$;
+SELECT k1, pg_temp.errors_of(replace(k2, 'sum(m.v)', 'sum(m.v / (sp.k2 - 49))')) AS errors FROM items ORDER BY k1;
+
 DROP TABLE items, facts, events;
 DROP EXTENSION pg_sift_helpers, pg_sift;
