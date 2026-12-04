@@ -12,7 +12,7 @@ from .fam.groups import dml_groupsplit
 from .fam.scope import dml_scope
 from .fam.cte import dml_ctecopies, dml_dictcount, dml_exceptions, dml_flatkeys, dml_gorder, dml_keylist, dml_keytable
 from .registry import FAMILIES, prepared_variants, variants
-from .dml import dml, dml_arrlen, dml_dead, dml_floor, dml_kcut, dml_nullzone, dml_window
+from .dml import dml, dml_arrlen, dml_dead, dml_edge, dml_floor, dml_kcut, dml_nullzone, dml_window
 
 # ---------- a run ----------
 def sqlq(s):
@@ -72,6 +72,7 @@ def episodes(seed, nq, ctx, only, dmls=4):
     rl = random.Random(seed * 198491317 + 41)
     rs = random.Random(seed * 236887691 + 47)
     rp = random.Random(seed * 256203221 + 53)
+    ry = random.Random(seed * 275604541 + 59)
     done, eps = 0, []
     while done < nq:
         st = [dml(r, ctx) for _ in range(r.randrange(dmls + 1))]
@@ -105,10 +106,12 @@ def episodes(seed, nq, ctx, only, dmls=4):
             st += [dml_groupsplit(rs, ctx) for _ in range(rs.randrange(dmls + 1))]
         if not tablemode.TABLE and (not only or 'scope' in only):
             st += [dml_scope(rp, ctx) for _ in range(rp.randrange(dmls + 1))]
-        if not only or 'floor' in only:
+        if not tablemode.TABLE and (not only or 'floor' in only):
             st += [q for _ in range(ru.randrange(dmls + 1)) for q in dml_floor(ru, ctx)]
-        if not only or 'dead' in only:
+        if not tablemode.TABLE and (not only or 'dead' in only):
             st += [q for _ in range(rd.randrange(dmls + 1)) for q in dml_dead(rd, ctx)]
+        if not only or 'edge_types' in only:
+            st += [q for _ in range(ry.randrange(dmls + 1)) for q in dml_edge(ry, ctx)]
         qs = []
         for _ in range(min(nq - done, r.randrange(4, 11))):
             fam, parts, vs, nl = gen_query(seed, done, ctx, only)

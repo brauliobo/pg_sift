@@ -71,6 +71,7 @@ SELECT count(*) FROM sift.index_size_breakdown('rd.parted_col')
 SELECT count(*) FROM sift.index_size_breakdown('rd.old_col')
 SELECT count(*) FROM sift.index_size_breakdown('rd.docs_bm')
 SELECT count(*) FROM sift.index_size_breakdown('rd.facts')
+SELECT count(*) FROM sift.index_size_breakdown('rd.docs')
 SELECT block_cause FROM sift_internal.shrink_detail('rd.empty_col')
 SELECT block_cause FROM sift_internal.shrink_detail('rd.parted_col')
 SELECT block_cause FROM sift_internal.shrink_detail('rd.old_col')
@@ -91,6 +92,7 @@ $$);
  SELECT count(*) FROM sift.index_size_breakdown('rd.old_col')                                                          | ERROR: index "old_col" is not a sift index of format major 2    | rd_own
  SELECT count(*) FROM sift.index_size_breakdown('rd.docs_bm')                                                          | ERROR: index "docs_bm" is not a sift index of format major 2    | rd_own
  SELECT count(*) FROM sift.index_size_breakdown('rd.facts')                                                            | ok: (27)                                                        | rd_own
+ SELECT count(*) FROM sift.index_size_breakdown('rd.docs')                                                             | ERROR: "docs" is not a sift index                               | rd_own
  SELECT block_cause FROM sift_internal.shrink_detail('rd.empty_col')                                                   | ok: (none)                                                      | rd_own
  SELECT block_cause FROM sift_internal.shrink_detail('rd.parted_col')                                                  | ERROR: "parted_col" is a partitioned index, which holds no data | rd_own
  SELECT block_cause FROM sift_internal.shrink_detail('rd.old_col')                                                     | ERROR: index "old_col" is not a sift index of format major 2    | rd_own
@@ -103,7 +105,7 @@ $$);
  SELECT count(*) FROM sift.health('rd.docs_bm')                                                                        | ok: (0)                                                         | rd_own
  SELECT count(*) FROM sift.health('rd.facts')                                                                          | ok: (0)                                                         | rd_own
  SELECT count(*) FROM sift.health('rd.docs')                                                                           | ok: (0)                                                         | rd_own
-(17 rows)
+(18 rows)
 
 DROP SCHEMA rd CASCADE;
 NOTICE:  drop cascades to 5 other objects

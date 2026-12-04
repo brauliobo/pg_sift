@@ -1,7 +1,7 @@
 # A transaction with its constraints deferred writes a tracked sift_col index: a bulk INSERT that the index stages and flushes inside the transaction, then a savepoint that updates and
 # deletes rows and is rolled back, then a second one that is kept. The deferred foreign key and unique constraint are checked at COMMIT: when they hold, every plan (the heap, the scan
-# forced, the index scan) answers the same rows; when the check fails, the COMMIT is an error and the index answers the rows of before, as the heap does. A reader in another session
-# sees nothing of the open transaction, and the check of the index finds nothing.
+# forced, the index scan) answers the same rows; when the check of either fails (the foreign key, then the unique constraint, each alone), the COMMIT is an error and the index answers
+# the rows of before, as the heap does. A reader in another session sees nothing of the open transaction, and the check of the index finds nothing.
 # requires: col
 
 setup
@@ -77,7 +77,8 @@ step wsp	{
 	DELETE FROM iso_dcs WHERE id BETWEEN 8000 AND 8099;
 	RELEASE b;
 }
-step wbad	{ UPDATE iso_dcs SET dim_a_id = 99 WHERE id = 7; UPDATE iso_dcs SET label = 'l100' WHERE id = 8; }
+step wbadfk	{ UPDATE iso_dcs SET dim_a_id = 99 WHERE id = 7; }
+step wbaduq	{ UPDATE iso_dcs SET label = 'l100' WHERE id = 8; }
 step wfix	{ UPDATE iso_dcs SET dim_a_id = 1 WHERE id = 7; UPDATE iso_dcs SET label = 'l8' WHERE id = 8; }
 step wsame	{ SELECT * FROM iso_dcs_same(); }
 step wcommit	{ COMMIT; }
@@ -87,6 +88,8 @@ step rsame	{ SELECT * FROM iso_dcs_same(); }
 step rcheck	{ SELECT count(*) AS problems FROM sift.check('iso_dcs_c', true); }
 
 # the deferred constraints hold at COMMIT
-permutation wbegin wsp wbad wfix wsame rsame wcommit rsame rcheck
-# the deferred constraints fail at COMMIT: the transaction is rolled back with its flushed rows
-permutation wbegin wsp wbad wsame rsame wcommit rsame rcheck
+permutation wbegin wsp wbadfk wbaduq wfix wsame rsame wcommit rsame rcheck
+# the deferred foreign key fails at COMMIT: the transaction is rolled back with its flushed rows
+permutation wbegin wsp wbadfk wsame rsame wcommit rsame rcheck
+# the deferred unique constraint fails at COMMIT, the same way
+permutation wbegin wsp wbaduq wsame wcommit rsame rcheck

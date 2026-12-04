@@ -297,7 +297,7 @@ build_plan() {
 	[[ -z ${DEM[bm25_fuzz]-} ]] || add_step bm25_fuzz 4 test/fuzz/bm25.py - --seeds "$seeds" --queries 20 --stop-after 1
 	if [[ -n ${DEM[diff_fuzz]-} ]]; then
 		add_step diff_fuzz 4 test/fuzz/diff/cli.py - --check-variants --seeds "$seeds" --queries 40 --rows 3000 --leader-on --stop-after 1
-		add_step diff_fuzz-table 4 test/fuzz/diff/cli.py - --seeds "$seeds" --queries 40 --rows 3000 --leader-on --stop-after 1 --table
+		add_step diff_fuzz-table 4 test/fuzz/diff/cli.py - --check-variants --seeds "$seeds" --queries 40 --rows 3000 --leader-on --stop-after 1 --table
 	fi
 	if (( ${#SQL_TESTS[@]} )); then
 		add_step regress 5 scripts/pgtest.sh - regress "${SQL_TESTS[@]}"

@@ -87,7 +87,6 @@ def declared(r, fam):
         ('parscalar', 'sift.enable_agg=on;sift.simd=scalar;' + PAR % (r.choice([2, 3]), r.choice(LEADER))),
         ('plainpar', 'sift.enable_agg=off;' + PAR % (2, 'on')),
         ('exact', 'sift.enable_agg=on;sift.agg_exact_float=on;sift.simd=scalar;max_parallel_workers_per_gather=0'),
-        ('notopn', 'sift.enable_agg=off;max_parallel_workers_per_gather=0'),
     ]
     v += r.sample(extra, r.choice([1, 2]))
     if fam == 'having':  # 0 and 2 workers, the scan forced

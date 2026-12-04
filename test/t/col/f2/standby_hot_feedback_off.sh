@@ -59,12 +59,14 @@ check "the scope read of the standby is a Sift scope node" grep -q 'Custom Scan 
 
 # a repeatable read transaction of the standby holds its snapshot across the writes: its next read answers what it saw, or the transaction is cancelled for the conflict
 sess_open "$s" rr
-sess_say rr "BEGIN ISOLATION LEVEL REPEATABLE READ; ${S[scope]}; ${Q[scope]};"
+sess_say rr "BEGIN ISOLATION LEVEL REPEATABLE READ; ${S[scope]}; ${Q[scope]}; \\echo held"
+wait_for "grep -q '^held$' '$(dir "$s")/rr.out'" 30 || bail "the standby snapshot was not taken"
 D=$(dir "$p")
 writer() { # amounts move between rows of one key; rows are deleted and inserted again; the maintenance removes what the standby still reads
 	local r a
 	for r in $(seq 1 100000); do
 		[[ -f $D/stop ]] && return
+		echo "$((r - 1))" >"$D/writer.rounds"
 		a=$((r % 97 + 1))
 		sql "$p" "$F2" "BEGIN" \
 			"UPDATE f SET n = n + 1 WHERE id = $((a * 100 + r % 100))" "UPDATE f SET n = n - 1 WHERE id = $((a * 100 + 100 + r % 100))" \
@@ -92,13 +94,14 @@ done
 touch "$D/stop"
 wait "$WPID"
 wrc=$?
+wrounds=$(cat "$D/writer.rounds")
 sess_say rr "${Q[scope]};"
 sess_close rr
 out=$(cat "$(dir "$s")/rr.out")
 diag "held snapshot: $(tr "\n" " " <<<"$out" | cut -c1-200)"
-check "the held snapshot of the standby answers what it saw or is cancelled" test "$(head -1 <<<"$out")" == "${WANT[scope]}" -a \( "$(sed -n 2p <<<"$out")" == "${WANT[scope]}" -o -n "$(grep 'conflict with recovery' <<<"$out")" \)
+check "the held snapshot of the standby answers what it saw or is cancelled" test "$(sed -n 1,2p <<<"$out" | paste -sd' ' -)" == "${WANT[scope]} held" -a \( "$(sed -n 3p <<<"$out")" == "${WANT[scope]}" -o -n "$(grep 'conflict with recovery' <<<"$out")" \)
 diag "$(for k in "${!Q[@]}"; do echo "$k: ${GOT[$k]:-0} answers, ${CANCELLED[$k]:-0} cancelled"; done)"
-check "the primary wrote and ran its maintenance all along" test "$wrc" -eq 0
+check "the primary wrote and ran its maintenance all along ($wrounds rounds)" test "$wrc" -eq 0 -a "$wrounds" -ge 1
 out=$bad
 check "every read of the standby gave the answer or was cancelled for a conflict" test -z "$bad"
 check "the standby catches up" catchup "$p" "$s"

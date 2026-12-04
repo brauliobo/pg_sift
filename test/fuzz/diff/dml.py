@@ -170,6 +170,30 @@ def dml_dead(r, ctx):
     return ['ANALYZE udd']
 
 
+EDGE_FLOATS = ["'-0'", '0', "'NaN'", "'Infinity'", "'-Infinity'", 'NULL', '1e-50', '-250.125']
+EDGE_TEXTS = ["'abc'", "'ABC'", "'é'", "'E'", "'x y'", 'NULL']
+
+
+def dml_edge(r, ctx):
+    """Statements on edg (family edge_types): updates to the edge values of the floats, the collated text and the JSON leaves, deletes, copies of rows under new ids and VACUUM,
+    so that the reads meet those values in the write buffer, the column deltas and the dead rows as well as in the units."""
+    m = r.choice([13, 40, 97, 211])
+    ids = f'id % {m} = {r.randrange(m)}'
+    e = r.randrange(10)
+    if e < 3:
+        return [f'UPDATE edg SET f = {r.choice(EDGE_FLOATS)}, fx = {r.choice(EDGE_FLOATS)} WHERE {ids}']
+    if e == 3:
+        return [f"UPDATE edg SET ci = {r.choice(EDGE_TEXTS)}, dt = 'd{r.randrange(9)}' WHERE {ids}"]
+    if e == 4:
+        return [f"UPDATE edg SET doc = jsonb_set(doc, '{{v}}', to_jsonb({r.choice(EDGE_FLOATS)}::float8)) WHERE {ids}"]
+    if e in (5, 6):
+        return [f'DELETE FROM edg WHERE {ids}']
+    if e == 7:
+        return [f'INSERT INTO edg SELECT id + {r.randrange(1, 9) * 10_000_000}, g, ci, dt, da, doc, ts, -f, fx FROM edg WHERE {ids} ON CONFLICT (id) DO NOTHING']
+    if e == 8:
+        return ['VACUUM edg']
+    return [f"UPDATE edg SET ts = ts + interval '{r.randrange(1, 400)} days' WHERE {ids}"]
+
 def dml_window(r, ctx):
     """Statements on kcut_w, whose units keep a sorted run of the range leaves: updates that move rows in and out of a range, deletes, inserts and every way the units are written again."""
     m = r.choice([13, 40, 97, 211])
