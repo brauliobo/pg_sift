@@ -190,6 +190,8 @@ sift_fsst_chunk_range(const SiftChunk *c, int k0, int k1, const char **out, uint
 
 	if (n <= 0)
 		return;
+	if (k0 < 0 || k1 > c->nnonnull)
+		SIFT_FAIL_CORRUPT("sift: strings [%d, %d) are read of a chunk that holds %d", k0, k1, c->nnonnull);
 	if (!sift_fsst_chunk_open(c, &f))
 		SIFT_FAIL_CORRUPT("sift: the symbol table of a string chunk is damaged");
 	idx = sift_alloc(n * sizeof(uint32));
@@ -199,9 +201,15 @@ sift_fsst_chunk_range(const SiftChunk *c, int k0, int k1, const char **out, uint
 	for (int k = 0; k < n; k++)
 		idx[k] = k0 + k;
 	selected_offsets(&f, c->nnonnull, idx, n, start, len);
+	off[0] = 0;
 	for (int k = 0; k < n; k++)
-		off[k] = start[k] - start[0];
-	off[n] = off[n - 1] + len[n - 1];
+	{
+		if ((uint64) start[0] + off[k] != start[k])
+			SIFT_FAIL_CORRUPT("sift: the string checkpoints of a chunk do not follow its coded lengths");
+		off[k + 1] = off[k] + len[k];
+	}
+	if ((uint64) start[0] + off[n] > f.coded_bytes)
+		SIFT_FAIL_CORRUPT("sift: a coded string is past the end of its chunk");
 	cap = Min((uint64) off[n] * 8, f.raw_bytes) + SIFT_FSST_SLACK;
 	bytes = sift_alloc(cap);
 	if (!sift_fsst_decode_strs(f.t, f.coded + start[0], off, n, bytes, cap, outoff))

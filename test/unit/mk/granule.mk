@@ -7,7 +7,8 @@ GRANULE_READ  = col/granule/granule.c col/granule/dec.c col/granule/dec_alprd.c 
 GRANULE_LIB   = core/par/arena.c $(CODEC_SRC) $(GRANULE_WRITE) $(GRANULE_READ)
 GRANULE_FX    = $(B)/col/granule/fixture.o $(B)/col/granule/stubs.o $(CPU)
 
-TESTS += col/granule/decode
+TESTS    += col/granule/decode
+AUTOSTUB += col/granule/decode
 LIB_col/granule/decode = $(GRANULE_LIB)
 FX_col/granule/decode  = $(GRANULE_FX)
 
@@ -26,7 +27,12 @@ AUTOSTUB += col/granule/dict_guard
 LIB_col/granule/dict_guard = $(GRANULE_LIB) col/granule/vec.c
 FX_col/granule/dict_guard  = $(GRANULE_FX)
 
+TESTS    += col/granule/fsst_range
+AUTOSTUB += col/granule/fsst_range
+LIB_col/granule/fsst_range = $(GRANULE_LIB)
+FX_col/granule/fsst_range  = $(GRANULE_FX)
+
 TESTS    += col/granule/sparse_guard
 AUTOSTUB += col/granule/sparse_guard
-LIB_col/granule/sparse_guard = $(GRANULE_LIB) col/granule/vec.c
+LIB_col/granule/sparse_guard = $(GRANULE_LIB)
 FX_col/granule/sparse_guard  = $(CPU)

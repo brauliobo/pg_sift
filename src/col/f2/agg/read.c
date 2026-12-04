@@ -239,14 +239,12 @@ f2agg_granule_begin(F2AggCtx *c, const F2AggPart *p, uint32 g, F2AggGranState *s
 	live_rows(st->gran.live, st->gran.n, any_dead ? dead : NULL, p->px, st->gran.tid, pend_hit);
 }
 
-void
-f2agg_granule_cols_rows(F2AggCtx *c, F2AggGranState *st, const int *leaves, int nleaves, const uint16 *rows, int nrows)
+static void
+granule_views(F2AggCtx *c, F2AggGranState *st, const int *leaves, int nleaves, const uint16 *rows, int nrows)
 {
 	int		   *chunks;
 	int			nc = 0;
 
-	if (st->gran.tid == NULL)
-		granule_tids(c, st);
 	if (nleaves == 0)
 		return;
 	chunks = palloc(nleaves * sizeof(int));
@@ -276,6 +274,20 @@ f2agg_granule_cols_rows(F2AggCtx *c, F2AggGranState *st, const int *leaves, int 
 	}
 	if (st->gm != NULL)
 		sift_cdi_patch_granule(st->gm, c->schema->ncols, st->gran.views, st->gran.tid, st->gran.n, CurrentMemoryContext);
+}
+
+void
+f2agg_granule_cols_rows(F2AggCtx *c, F2AggGranState *st, const int *leaves, int nleaves, const uint16 *rows, int nrows)
+{
+	if (st->gran.tid == NULL)
+		granule_tids(c, st);
+	granule_views(c, st, leaves, nleaves, rows, nrows);
+}
+
+void
+f2agg_granule_views(F2AggCtx *c, F2AggGranState *st, const int *leaves, int nleaves)
+{
+	granule_views(c, st, leaves, nleaves, NULL, 0);
 }
 
 void
