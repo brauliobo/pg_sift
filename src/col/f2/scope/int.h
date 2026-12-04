@@ -11,6 +11,7 @@
 #include "col/f2/cube/mask.h"
 #include "col/f2/del/delvec.h"
 #include "col/f2/scope/scope.h"
+#include "col/f2/scope/xstats.h"
 #include "col/f2/store/store.h"
 #include "col/f2/part/vis.h"
 #include "col/scope/scope.h"

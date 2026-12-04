@@ -105,6 +105,7 @@ agg/exists_dirty_lists	0.44
 agg/exists_dirty_lists_f1	0.56
 agg/exists_elements	2.92
 agg/explain_sift	0.50
+agg/explain_sift_telemetry	0.40
 agg/explain_why_arms	0.44
 agg/explain_why_limit	0.55
 agg/explain_why_reasons	0.35

@@ -70,8 +70,11 @@ extern void sift_f2_index_stats(Relation index, SiftIndexStats *st);
 extern void sift_explain_init(void);
 #if PG_VERSION_NUM >= 180000
 extern void sift_explain_index(ExplainState *es, Oid indexoid);
+/* The statement is explained with EXPLAIN (SIFT): the lines of what the scans did that only it prints */
+extern bool sift_explain_wanted(ExplainState *es);
 #else
 #define sift_explain_index(es, indexoid) ((void) 0)
+#define sift_explain_wanted(es) false
 #endif
 
 #endif

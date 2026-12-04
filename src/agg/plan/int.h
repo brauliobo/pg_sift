@@ -85,6 +85,7 @@ typedef struct AggPlan
 	bool		rows_from_store;	/* the columns a row Top-N gives are those its scan decodes, which it carries beside the sort columns: no heap row is fetched (sift_agg_rows_store_path) */
 	List	   *cuts;			/* the aggregates the statement reads only as slices, carrying their cut (agg/order/cut.h) */
 	double		lift_rows;		/* the rows a join of lookups PostgreSQL only guesses passes (sift_agg_lookups_guess), whose groups the path reports to the plan above; 0: its own count */
+	const char *route_why;		/* EXPLAIN (SIFT): why the scope route the join names was not taken (NULL: none refused) */
 } AggPlan;
 
 /* An index of format major 2 with no expression; usable also has no predicate (a partial index serves a statement that implies it, which only plan.c judges) */
@@ -335,6 +336,8 @@ extern void sift_agg_plan_scan_price(const AggPlan *p, Cost *open, Cost *total);
 extern double sift_agg_plan_read_share(const AggPlan *p, double join_rows);
 /* the scan of the best K rows of a join of join_rows rows over the granules its keys and its scope route leave */
 extern Cost sift_agg_plan_rows_scan_price(const AggPlan *p, double join_rows);
+/* arm_note.c: EXPLAIN (SIFT) and sift.explain_why: what the path of the arm of cost scan over a join of join_rows rows was priced from (sift_agg_arm_cost_note) */
+extern void sift_agg_arm_plan_note(const char *arm, const AggPlan *p, double scan, double groups, double join_rows);
 extern void sift_agg_partition_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs);
 
 #endif							/* SIFT_AGG_PLAN_INT_H */

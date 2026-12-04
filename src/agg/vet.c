@@ -132,23 +132,25 @@ dirty_rows(SiftAggVet *v, const uint64 *tid, int off, int words, const SiftBatch
 }
 
 uint16
-sift_agg_vet_mask(SiftAggVet *v, const uint64 *tid, int off, bool visible, int n, SiftBatchSel *bs)
+sift_agg_vet_mask(SiftAggVet *v, const uint64 *tid, int off, SiftVetWhy why, int n, SiftBatchSel *bs)
 {
 	const int	words = (n + 63) / 64;
 	VetRow		dirty[SIFT_VEC_LEN];
 	uint16		ndirty = 0,
 				dead = 0,
-				active = 0;
-	bool		vm_used = false;
+				active = 0,
+				blocks = 0;
+	bool		vm_used = false,
+				fenced = false;
 	int			dist = 0;
 	uint16		pf = 0;
 
 	for (int w = 0; w < words; w++)
 		active += sift_pc64(bs->mask[w]);
 	v->vm_blk = InvalidBlockNumber;
-	if (!visible)
+	if (why != SIFT_VET_NONE)
 		ndirty = dirty_rows(v, tid, off, words, bs, IsMVCCSnapshot(v->snap), dirty, &vm_used);
-	if (vm_used && v->vm_trusted != NULL && !v->vm_trusted(v->vm_arg))
+	if ((fenced = vm_used && v->vm_trusted != NULL && !v->vm_trusted(v->vm_arg)))
 		ndirty = dirty_rows(v, tid, off, words, bs, false, dirty, &vm_used);
 	if (ndirty > 1)
 	{
@@ -161,6 +163,7 @@ sift_agg_vet_mask(SiftAggVet *v, const uint64 *tid, int off, bool visible, int n
 		const VetRow *r = &dirty[i];
 		ItemPointerData ptr;
 
+		blocks += i == 0 || r->blk != dirty[i - 1].blk;
 		if (dist > 0 && i > 0 && r->blk != dirty[i - 1].blk)
 			pf = prefetch_to(v, dirty, ndirty, pf, 1);
 		ItemPointerSet(&ptr, r->blk, r->off);
@@ -173,6 +176,8 @@ sift_agg_vet_mask(SiftAggVet *v, const uint64 *tid, int off, bool visible, int n
 	if (ndirty > 0)
 	{
 		v->stats->heap_vet_rows += ndirty;
+		v->stats->heap_vet_blocks += blocks;
+		v->stats->heap_vet_why[fenced ? SIFT_VET_FENCE : why] += ndirty;
 		v->stats->heap_rows_dead += dead;
 	}
 	active -= dead;

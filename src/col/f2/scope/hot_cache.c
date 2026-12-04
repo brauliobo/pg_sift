@@ -7,6 +7,7 @@
 
 #include "col/f2/scope/chunk_tree.h"
 #include "col/f2/scope/hot_cache.h"
+#include "col/f2/scope/xstats.h"
 #include "col/f2/store/store.h"
 #include "core/cachebudget.h"
 #include "core/visibility/snapkey.h"
@@ -429,6 +430,7 @@ sift_scope_hot_sub_get(const ScopeHotSubKey *key, uint32 *len)
 {
 	int16		idx = sub_find(key);
 
+	SIFT_XS_CACHE(hot_sub, idx != HOT_SUB_NONE);
 	if (!sift_cache_counted(&hot_counts, idx != HOT_SUB_NONE))
 		return NULL;
 	sub_slots[idx].used = sift_cache_tick();
@@ -634,10 +636,12 @@ sift_scope_dv_delta_get(const SiftDvDeltaKey *key, Snapshot snap, FullTransactio
 		{
 			sift_cache_counted(&hot_counts, true);
 			e->used = sift_cache_tick();
+			SIFT_XS_CACHE(dv_delta, true);
 			return e->val;
 		}
 	}
 	sift_cache_counted(&hot_counts, false);
+	SIFT_XS_CACHE(dv_delta, false);
 	return NULL;
 }
 
@@ -750,10 +754,12 @@ sift_scope_slab_cache_get(const SiftSlabCacheKey *key, Snapshot snap, FullTransa
 		{
 			sift_cache_counted(&hot_counts, true);
 			e->used = sift_cache_tick();
+			SIFT_XS_CACHE(slab, true);
 			return e->val;
 		}
 	}
 	sift_cache_counted(&hot_counts, false);
+	SIFT_XS_CACHE(slab, false);
 	return NULL;
 }
 
@@ -865,10 +871,12 @@ sift_scope_live_cube_get(const SiftLiveCubeKey *key, Snapshot snap, FullTransact
 				*is_empty = false;
 				sift_scube_copy(out, e->cube);
 			}
+			SIFT_XS_CACHE(live_cube, true);
 			return true;
 		}
 	}
 	sift_cache_counted(&hot_counts, false);
+	SIFT_XS_CACHE(live_cube, false);
 	return false;
 }
 

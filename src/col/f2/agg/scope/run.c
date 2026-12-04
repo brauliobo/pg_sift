@@ -40,7 +40,9 @@
 #include "col/col.h"
 #include "col/f2/scope/scope.h"
 #include "core/errctx.h"
+#include "core/explain.h"
 #include "col/f2/scope/route.h"
+#include "col/f2/scope/xstats.h"
 #include "core/page_io.h"
 #include "core/cmp.h"
 #include "core/memtrack.h"
@@ -81,6 +83,7 @@ typedef struct ScopeState
 	SiftScopeDimExec dx;		/* prepared dim join keys & dict codes */
 	SiftScopeDimExt dim_ext;	/* extended dim filters, output dim join map, F8<->numeric */
 	ScopeTimeGrain time_grain;	/* month / year / day when spec->by_month is set */
+	SiftScopeExecStats xs;		/* EXPLAIN (ANALYZE): what the reads of the summary did */
 } ScopeState;
 
 static void
@@ -892,6 +895,17 @@ join_next(ScanState *ss)
 	return TupIsNull(row) ? NULL : ExecCopySlot(ss->ss_ScanTupleSlot, row);
 }
 
+/* EXPLAIN (ANALYZE) counts what the read of the summary does (col/f2/scope/xstats.h) */
+static void
+scope_run_counted(ScopeState *st, EState *estate)
+{
+	if (st->css.ss.ps.instrument != NULL)
+		sift_scope_xs_begin();
+	scope_run(st, estate);
+	if (st->css.ss.ps.instrument != NULL)
+		sift_scope_xs_end(&st->xs);
+}
+
 static TupleTableSlot *
 scope_exec(CustomScanState *node)
 {
@@ -900,7 +914,7 @@ scope_exec(CustomScanState *node)
 	TupleTableSlot *slot;
 
 	if (!st->started)
-		scope_run(st, node->ss.ps.state);
+		scope_run_counted(st, node->ss.ps.state);
 	slot = ExecScan(&node->ss, st->from_summary ? scope_next : join_next, scope_recheck);
 	MemoryContextSwitchTo(old);
 	return slot;
@@ -956,6 +970,8 @@ scope_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 		ExplainPropertyText("Summary Coverage", st->mode == SIFT_SERVE_DELTA_CUBE ? "Corrected with changes" : "Current", es);
 		ExplainPropertyUInteger("Stored Summaries Read", NULL, st->keys_read, es);
 	}
+	if (es->analyze && st->started && sift_explain_wanted(es))
+		sift_scope_xs_explain(&st->xs, es);
 }
 
 static const CustomExecMethods scope_exec_methods = {

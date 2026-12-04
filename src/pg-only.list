@@ -846,6 +846,8 @@ col/f2/scope/test.c
 col/f2/scope/tid_memo.c
 col/f2/scope/twohop.c
 col/f2/scope/unnamed.c
+col/f2/scope/xstats.c
+col/f2/scope/xstats.h
 col/f2/sink/ext.c
 col/f2/sink/ext.h
 col/f2/sink/ext_child.c

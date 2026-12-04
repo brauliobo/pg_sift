@@ -30,6 +30,7 @@
 #include "agg/agg.h"
 #include "agg/cost/card_est.h"
 #include "agg/datum.h"
+#include "agg/explain.h"
 #include "agg/group/int.h"
 #include "agg/group/nan.h"
 #include "agg/qual/qual.h"
@@ -38,6 +39,7 @@
 #include "agg/settings.h"
 #include "agg/source_rel.h"
 #include "agg/vexpr.h"
+#include "core/explain.h"
 #include "core/hash.h"
 #include "core/limits.h"
 #include "core/memtrack.h"
@@ -962,6 +964,15 @@ scan_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	if (st->workers > 0)
 		ExplainPropertyInteger("Workers Launched", NULL, st->workers, es);
 	ExplainPropertyUInteger("Rows Checked Against Heap", NULL, st->stats.heap_vet_rows, es);
+	if (st->stats.heap_vet_rows > 0 && sift_explain_wanted(es))
+	{
+		StringInfoData b;
+
+		initStringInfo(&b);
+		sift_agg_explain_vet(es, &b, st->stats.heap_vet_blocks, st->stats.heap_rows_dead, st->stats.heap_vet_why);
+		if (es->format == EXPLAIN_FORMAT_TEXT)
+			ExplainPropertyText("Heap Checks", b.data, es);
+	}
 	if ((src->scan_spec->ext != NULL && src->scan_spec->ext->unnest) || st->stats.heap_reread_rows > 0)
 		ExplainPropertyUInteger("Rows Reread From Heap", NULL, st->stats.heap_reread_rows, es);
 }

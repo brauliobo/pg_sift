@@ -250,6 +250,7 @@ sift_f2s_gone_cache_get(const SiftF2ScopeParts *p, int64 key, SiftScopeSpan span
 	const GoneEntry *e = NULL;
 	GoneCache  *c = gone_cache_find_entry(p, &gk, &e);
 
+	SIFT_XS_CACHE(gone, c != NULL);
 	if (c == NULL)
 		return false;
 	c->used = sift_cache_tick();

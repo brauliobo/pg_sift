@@ -44,10 +44,20 @@ mix64(uint64 h, uint64 v)
 	return h;
 }
 
+static const char *
+snap_uncacheable(const SiftF2ScopeParts *p)
+{
+	return p->snap == NULL || p->snap->snapshot_type != SNAPSHOT_MVCC ? "not_mvcc" : TransactionIdIsValid(GetTopTransactionIdIfAny()) ? "in_xact_xid" :
+		sift_f2s_mem_transient(p->sc->mem) ? "transient_codes" : NULL;
+}
+
 bool
 sift_f2s_snap_cacheable(const SiftF2ScopeParts *p)
 {
-	return p->snap != NULL && p->snap->snapshot_type == SNAPSHOT_MVCC && !TransactionIdIsValid(GetTopTransactionIdIfAny()) && !sift_f2s_mem_transient(p->sc->mem);
+	const char *why = snap_uncacheable(p);
+
+	SIFT_XS_WHY(bypass, why);
+	return why == NULL;
 }
 
 static SiftChainStamp
@@ -803,6 +813,7 @@ sift_f2s_dv_delta_sink(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span,
 			continue;
 		if (s->unseen || s->d.dv_blk == InvalidBlockNumber)
 		{
+			SIFT_XS_WHY(bypass, s->unseen ? "unsettled_xid" : "no_dv");
 			if (mask.want != NULL)
 				pfree(mask.want);
 			return false;
@@ -877,6 +888,8 @@ ensure_live_sig(SiftF2ScopeParts *p)
 	bool		all_settled = FullTransactionIdIsValid(snap_xmin);
 	FullTransactionId settled_after = InvalidFullTransactionId;
 
+	if (p->nchanged != 0 || p->need_summary_excl)
+		SIFT_XS_WHY(bypass, p->nchanged != 0 ? "changed_pairs" : "null_filter");
 	if (!p->any_dirty || p->pair_gen == 0 || p->nchanged != 0 || p->need_summary_excl || !sift_f2s_snap_cacheable(p))
 		return false;
 	if (p->live_sig_ready)
@@ -890,6 +903,7 @@ ensure_live_sig(SiftF2ScopeParts *p)
 			continue;
 		if (s->unseen || s->d.dv_blk == InvalidBlockNumber)
 		{
+			SIFT_XS_WHY(bypass, s->unseen ? "unsettled_xid" : "no_dv");
 			p->live_sig_ready = true;
 			p->live_dv_sig = 0;
 			return false;

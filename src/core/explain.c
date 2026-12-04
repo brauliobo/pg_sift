@@ -105,8 +105,8 @@ option_sift(ExplainState *es, DefElem *opt, ParseState *pstate)
 	agg_explain_begin();
 }
 
-static bool
-wanted(ExplainState *es)
+bool
+sift_explain_wanted(ExplainState *es)
 {
 	return GetExplainExtensionState(es, explain_ext_id) != NULL;
 }
@@ -140,7 +140,7 @@ per_plan(PlannedStmt *pstmt, IntoClause *into, ExplainState *es, const char *que
 {
 	if (prev_per_plan)
 		prev_per_plan(pstmt, into, es, query, params, env);
-	if (wanted(es))
+	if (sift_explain_wanted(es))
 		print_refusals(es);
 }
 
@@ -152,7 +152,7 @@ per_node(PlanState *ps, List *ancestors, const char *relationship, const char *p
 
 	if (prev_per_node)
 		prev_per_node(ps, ancestors, relationship, plan_name, es);
-	if (!wanted(es))
+	if (!sift_explain_wanted(es))
 		return;
 	switch (nodeTag(plan))
 	{
@@ -177,7 +177,7 @@ sift_explain_index(ExplainState *es, Oid indexoid)
 	SiftIndexStats st = {0};
 	SiftExplainLine ln;
 
-	if (!wanted(es))
+	if (!sift_explain_wanted(es))
 		return;
 	index = index_open(indexoid, AccessShareLock);
 	if (index->rd_rel->relam == sift_catalog()->am)

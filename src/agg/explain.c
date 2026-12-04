@@ -654,6 +654,39 @@ sift_agg_explain_parallel_strategy(int strategy)
 }
 
 void
+sift_agg_explain_vet(ExplainState *es, StringInfo text, uint64 blocks, uint64 dead, const uint64 *why)
+{
+	static const char *const names[SIFT_VET_NWHY] = {NULL, "not_all_visible_vm", "unsettled_inserts", "vm_fence_failed", "l0_slab", "col_delta"};
+	const char *sep = "; ";
+
+	if (es->format != EXPLAIN_FORMAT_TEXT)
+	{
+		ExplainPropertyUInteger("Heap Blocks Checked", NULL, blocks, es);
+		ExplainPropertyUInteger("Heap Rows Dead", NULL, dead, es);
+		for (int i = 1; i < SIFT_VET_NWHY; i++)
+			ExplainPropertyUInteger(psprintf("Heap Rows Checked For %s", names[i]), NULL, why[i], es);
+		return;
+	}
+	appendStringInfo(text, UINT64_FORMAT " heap blocks, " UINT64_FORMAT " dead", blocks, dead);
+	for (int i = 1; i < SIFT_VET_NWHY; i++)
+		if (why[i] > 0)
+		{
+			appendStringInfo(text, "%s%s=" UINT64_FORMAT, sep, names[i], why[i]);
+			sep = ", ";
+		}
+}
+
+static void
+vet_detail(XLine *l, const SiftAggExplainStats *st)
+{
+	if (l->es->format == EXPLAIN_FORMAT_TEXT)
+		appendStringInfoString(&l->buf, " (");
+	sift_agg_explain_vet(l->es, &l->buf, st->heap_vet_blocks, st->heap_rows_dead, st->heap_vet_why);
+	if (l->es->format == EXPLAIN_FORMAT_TEXT)
+		appendStringInfoChar(&l->buf, ')');
+}
+
+void
 sift_agg_explain(ExplainState *es, const SiftAggExplainStats *st, const char *simd, int workers_launched, int workers_planned)
 {
 	XLine		l;
@@ -733,6 +766,8 @@ sift_agg_explain(ExplainState *es, const SiftAggExplainStats *st, const char *si
 		if (st->log_vet_rows > 0)
 			xl_int(&l, "Rows Checked Against Log", "rows checked against log", st->log_vet_rows, false);
 		xl_int(&l, "Rows Checked Against Heap", "rows checked against heap", st->heap_vet_rows, true);
+		if (st->heap_vet_rows > 0 && sift_explain_wanted(es))
+			vet_detail(&l, st);
 		xl_end(&l);
 	}
 	xl_begin(&l, es, "Execution");
@@ -921,6 +956,9 @@ void
 sift_agg_explain_scan_stats(const SiftAggScanStats *s, SiftAggExplainStats *ex)
 {
 	ex->heap_vet_rows = s->heap_vet_rows;
+	ex->heap_vet_blocks = s->heap_vet_blocks;
+	ex->heap_rows_dead = s->heap_rows_dead;
+	memcpy(ex->heap_vet_why, s->heap_vet_why, sizeof(ex->heap_vet_why));
 	ex->log_vet_rows = s->log_vet_rows;
 	ex->aio_batches = s->aio_batches;
 	ex->aio_blocks = s->aio_blocks;

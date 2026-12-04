@@ -107,12 +107,12 @@ extern void f2agg_slab(F2AggCtx *c, const SiftPartitionEntry *e, const SiftPendD
 extern SiftZone *f2agg_zones(F2AggCtx *c, const F2AggPart *p, int leaf);
 
 /*
- * Clears the rows of mask (n rows at the addresses tid) the heap does not show to the snapshot; settled: they are of a part whose rows are as the heap shows them (sift_agg_vis_part_settled).
+ * Clears the rows of mask (n rows at the addresses tid) the heap does not show to the snapshot; why: why they are checked (SIFT_VET_NONE: of a part whose rows are as the heap shows them).
  * Returns the rows left
  */
-extern uint16 f2agg_vet(F2AggCtx *c, const uint64 *tid, int n, bool settled, uint64 *mask);
-/* Whether the rows of the part are as the heap shows them to the snapshot, but for the deletes the index holds (NULL: a slab, never) */
-extern bool f2agg_part_settled(F2AggCtx *c, const F2AggPart *p);
+extern uint16 f2agg_vet(F2AggCtx *c, const uint64 *tid, int n, SiftVetWhy why, uint64 *mask);
+/* Why the rows of the part are checked against the heap: SIFT_VET_NONE when they are as the heap shows them to the snapshot, but for the deletes the index holds (NULL: a slab) */
+extern SiftVetWhy f2agg_part_why(F2AggCtx *c, const F2AggPart *p);
 
 /* The columns attnos[0 .. n-1] of the heap row at address addr; false when it is not visible to the snapshot */
 extern bool f2agg_fetch(F2AggCtx *c, uint64 addr, const AttrNumber *attnos, int n, Datum *values, bool *isnull);

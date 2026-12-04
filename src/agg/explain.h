@@ -67,6 +67,7 @@ typedef struct SiftAggExplainStats
 	uint64		bm25_hits, hybrid_col_grans;
 	uint64		peak_mem_bytes, budget_mem_bytes, spill_count, spill_bytes;
 	uint64		scope_l2_hits, scope_topk_ring_rows, scope_topk_spill_rows, heap_vet_rows, log_vet_rows;
+	uint64		heap_vet_blocks, heap_rows_dead, heap_vet_why[SIFT_VET_NWHY];	/* EXPLAIN (SIFT): what the rows checked against the heap read and why */
 	const char *group_mode;		/* Grouping method measured during execution */
 	const char *par_strategy;	/* a parallel node: the strategy the planner chose; the counters are those of the participants once the node has shut down (par_ran) */
 	uint64		par_morsels_stolen, par_radix_parts, par_partial_recs, par_partial_bytes;
@@ -79,5 +80,7 @@ extern const char *sift_agg_explain_parallel_strategy(int strategy);
 extern void sift_agg_explain(ExplainState *es, const SiftAggExplainStats *st, const char *simd, int workers_launched, int workers_planned);
 /* the counters of a scan (the granules it read, pruned and answered, the rows a point directory named and those it vetted with the heap) as EXPLAIN (ANALYZE) prints them */
 extern void sift_agg_explain_scan_stats(const SiftAggScanStats *s, SiftAggExplainStats *ex);
+/* EXPLAIN (SIFT): the heap blocks, dead rows and reasons of the rows a scan checked against the heap; text: appended to it, else properties */
+extern void sift_agg_explain_vet(ExplainState *es, StringInfo text, uint64 blocks, uint64 dead, const uint64 *why);
 
 #endif							/* SIFT_AGG_EXPLAIN_H */
