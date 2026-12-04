@@ -154,7 +154,16 @@ compile_agg(ScopePlan *p, Aggref *a)
 		add_col(p, (Expr *) a, SCOPE_COL_KEYS);
 		return true;
 	}
-	if (a->aggfilter != NULL)
+	if (sift_agg_agg_kind(a, &g.kind) && (arg = (const Expr *) sift_agg_scope_case_count(a, g.kind)) != NULL)
+	{
+		int			bmask;
+
+		if (!sift_agg_scope_bin_filter(p, (const Node *) arg, &m, &bmask))
+			return false;
+		g.arg = (SiftAggCol) {.attno = m,.typid = INT8OID};
+		g.fclause = bmask + 1;
+	}
+	else if (a->aggfilter != NULL)
 	{
 		Aggref		plain = *a;
 		int			bmask;

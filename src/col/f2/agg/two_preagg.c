@@ -458,7 +458,8 @@ cell_acc(const TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const SiftPreagg
 				}
 				if (mask & 32)
 					sum += fcnt - tot;
-				out->n = sum;
+				out->n = oa->kind == SAGG_SUM ? fcnt : sum;
+				out->v0 = oa->kind == SAGG_SUM ? (int64) sum : 0;
 			}
 			break;
 		case STWO_AGG_DIST_ATTR:

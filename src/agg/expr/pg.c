@@ -51,6 +51,33 @@ sift_agg_jsonb_number_cast(Oid funcid)
 }
 
 static bool
+int_const_is(const Node *n, int32 v)
+{
+	const Const *c = (const Const *) n;
+
+	return n != NULL && IsA(n, Const) && !c->constisnull &&
+		(c->consttype == INT4OID ? DatumGetInt32(c->constvalue) == v : c->consttype == INT2OID && DatumGetInt16(c->constvalue) == v);
+}
+
+const Node *
+sift_agg_case_count_pred(const Node *e, bool sum, const Node **res)
+{
+	const CaseExpr *ce;
+	const CaseWhen *cw;
+
+	while (e != NULL && IsA(e, RelabelType))
+		e = (const Node *) ((const RelabelType *) e)->arg;
+	if (e == NULL || !IsA(e, CaseExpr) || (ce = (const CaseExpr *) e)->arg != NULL || list_length(ce->args) != 1)
+		return NULL;
+	cw = linitial_node(CaseWhen, ce->args);
+	if (sum ? !int_const_is((const Node *) cw->result, 1) || !int_const_is((const Node *) ce->defresult, 0) :
+		ce->defresult != NULL && (!IsA(ce->defresult, Const) || !((const Const *) ce->defresult)->constisnull))
+		return NULL;
+	*res = (const Node *) cw->result;
+	return (const Node *) cw->expr;
+}
+
+static bool
 plan_ok_walker(Node *n, PlanOkCtx *c)
 {
 	if (n == NULL)

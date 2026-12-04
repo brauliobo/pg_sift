@@ -19,6 +19,9 @@ dbits(double d)
 	return v;
 }
 
+static const double tw_bin_cut[SIFT_SCOPE_MEAS_CAP][2] = {[1] = {100.0, 250.0}};
+static const SiftScopeMapMeasures tw_bin_maps = {.n = 1, .entry = {{.slot = 1, .val_leaf = 3, .key_leaf = 2, .key = "m", .has_bins = 1, .bin_cut = {100.0, 250.0}}}};
+
 int
 tw_newest_desc_cmp(const void *a, const void *b)
 {
@@ -256,7 +259,7 @@ tw_gen(TWorld *w, TCheck *t, const TWorldSpec *spec)
 
 	memset(w, 0, sizeof(*w));
 	w->spec = *spec;
-	w->shape = (SiftScopeShape) {.nmeas = 2, .ndims = 2, .float_meas = 2};
+	w->shape = (SiftScopeShape) {.nmeas = 2, .ndims = 2, .float_meas = 2, .bin_meas = spec->bins ? 2 : 0, .bin_cut = spec->bins ? tw_bin_cut : NULL};
 	if (spec->rich)
 	{
 		w->shape.nrollups = 2;
@@ -907,6 +910,7 @@ tw_spec(const TWorld *w, SiftScopeBuildSpec *spec, uint32 flags)
 		spec->extra_leaf[r] = (int16) (2 + r);
 	spec->schema_hash = 0x5eed;
 	spec->meta_epoch = 1;
+	spec->map_meas = w->spec.bins ? &tw_bin_maps : NULL;
 	if (w->spec.null_filtered)
 	{
 		spec->flags |= SIFT_SMETA_NULL_FILTERED;

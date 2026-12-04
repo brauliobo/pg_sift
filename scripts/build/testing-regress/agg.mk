@@ -253,6 +253,7 @@ TESTING_REGRESS += agg/two_level_rows_consolidated
 TESTING_REGRESS += agg/two_level_rows_consolidated_2
 TESTING_REGRESS += agg/unnest/array_reread_hygiene
 TESTING_REGRESS += agg/unnest/each_null_and_number_guards
+TESTING_REGRESS += agg/unnest/map_member_casts
 TESTING_REGRESS += agg/unnest/wide_and_xtest_per_granule
 TESTING_REGRESS += agg/unnest_heap_row_mem
 TESTING_REGRESS += agg/unnest_int_cast_scale_f1

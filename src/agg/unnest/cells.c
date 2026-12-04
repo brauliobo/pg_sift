@@ -442,26 +442,6 @@ two_bin_pred(const Node *pred, const List *sub_tlist, const List *inner_tlist, c
 }
 
 static bool
-two_unwrap_case(const Node *e, const Node **pred_out, const Node **res_out)
-{
-	const CaseExpr *ce;
-	const CaseWhen *cw;
-
-	e = strip_relabel(e);
-	if (e == NULL || !IsA(e, CaseExpr))
-		return false;
-	ce = (const CaseExpr *) e;
-	if (ce->arg != NULL || list_length(ce->args) != 1)
-		return false;
-	if (ce->defresult != NULL && (!IsA(ce->defresult, Const) || !((const Const *) ce->defresult)->constisnull))
-		return false;
-	cw = linitial_node(CaseWhen, ce->args);
-	*pred_out = (const Node *) cw->expr;
-	*res_out = (const Node *) cw->result;
-	return true;
-}
-
-static bool
 two_inner_ok(const SiftAggSpec *inner, uint64 *elem_dims)
 {
 	const SiftAggExt *x = inner->ext;
@@ -512,34 +492,34 @@ two_map_agg(const SiftAggSpec *outer, int j, const Node *expr, const List *sub_t
 	}
 	if (expr == NULL)
 		return false;
-	if (oa->kind == SAGG_COUNT)
+	if ((oa->kind == SAGG_COUNT || (oa->kind == SAGG_SUM && oa->restype == INT8OID)) && (pred = sift_agg_case_count_pred(expr, oa->kind == SAGG_SUM, &res)) != NULL)
 	{
-		if (two_unwrap_case(expr, &pred, &res))
-		{
-			int			ia_idx = -1;
-			bool		want_nn = false;
+		int			ia_idx = -1;
+		bool		want_nn = false;
 
-			if (!two_bin_pred(pred, sub_tlist, inner_tlist, inner, &ia_idx, &am->map_only_bin, &am->bin))
-				return false;
-			res = strip_relabel(res);
-			if (IsA(res, Const) && !((const Const *) res)->constisnull)
+		if (!two_bin_pred(pred, sub_tlist, inner_tlist, inner, &ia_idx, &am->map_only_bin, &am->bin))
+			return false;
+		res = strip_relabel(res);
+		if (IsA(res, Const) && !((const Const *) res)->constisnull)
+			want_nn = false;
+		else if (resolve_sub_var(res, sub_tlist, inner_tlist, inner, &is_key, &idx, &attno))
+		{
+			if (id_attno > 0 && attno == id_attno)
 				want_nn = false;
-			else if (resolve_sub_var(res, sub_tlist, inner_tlist, inner, &is_key, &idx, &attno))
-			{
-				if (id_attno > 0 && attno == id_attno)
-					want_nn = false;
-				else if (!is_key && idx == ia_idx)
-					want_nn = true;
-				else
-					return false;
-			}
+			else if (!is_key && idx == ia_idx)
+				want_nn = true;
 			else
 				return false;
-			am->src = STWO_AGG_BIN_COUNT;
-			am->has_bin = true;
-			am->bin.want_nonnull = want_nn;
-			return true;
 		}
+		else
+			return false;
+		am->src = STWO_AGG_BIN_COUNT;
+		am->has_bin = true;
+		am->bin.want_nonnull = want_nn;
+		return true;
+	}
+	if (oa->kind == SAGG_COUNT)
+	{
 		expr = strip_relabel(expr);
 		if (IsA(expr, Const) && !((const Const *) expr)->constisnull)
 		{
@@ -586,7 +566,7 @@ two_map_agg(const SiftAggSpec *outer, int j, const Node *expr, const List *sub_t
 		const SiftAggClass cls = sift_agg_class(oa->arg.typid);
 		const Node *target = expr;
 
-		if (two_unwrap_case(expr, &pred, &res))
+		if ((pred = sift_agg_case_count_pred(expr, false, &res)) != NULL)
 			target = res;
 		if (!resolve_sub_var(target, sub_tlist, inner_tlist, inner, &is_key, &idx, &attno))
 			return false;
