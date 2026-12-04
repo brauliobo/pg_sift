@@ -668,9 +668,7 @@ sift_part_tid_ends(Relation rel, const SiftPart *part)
 	sec = sift_part_section(part, SEC_TID_OFFSETS);
 	if (sec == NULL || sec->len != (uint64) part->hdr.ngranules * sizeof(uint32))
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The part has no _tid offset for each of its granules.");
-	/* check-memory: allow one entry for each granule of one part */
-	a->tid_end = MemoryContextAlloc(a->cx, Max(sec->len, 1));
-	sift_part_read_section_bytes(rel, part, sec, 0, sec->len, a->tid_end);
+	a->tid_end = sift_part_read_section_kept(rel, part, sec, 0, sec->len, a->cx);
 	return a->tid_end;
 }
 
@@ -679,22 +677,24 @@ tstride_aux(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec)
 {
 	PartAux    *a = part_aux(part);
 	SiftTStrideHeader h;
-	Size		off_len;
+	Size		off_len,
+				data;
+	uint32	   *off;
 
 	if (a->tstride_off != NULL)
 		return a;
 	sift_part_read_section_bytes(rel, part, sec, 0, sizeof(h), &h);
 	off_len = ((Size) h.ngranules + 1) * sizeof(uint32);
-	a->tstride_data = MAXALIGN(sizeof(h) + off_len);
-	if (h.ngranules != part->hdr.ngranules || sec->len != a->tstride_data + (uint64) h.total_strides * sizeof(SiftTimeStride))
+	data = MAXALIGN(sizeof(h) + off_len);
+	if (h.ngranules != part->hdr.ngranules || sec->len != data + (uint64) h.total_strides * sizeof(SiftTimeStride))
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The time stride index of the part does not hold its granules.");
-	/* check-memory: allow one entry for each granule of one part */
-	a->tstride_off = MemoryContextAlloc(a->cx, off_len);
-	sift_part_read_section_bytes(rel, part, sec, sizeof(h), off_len, a->tstride_off);
-	a->tstride_ng = h.ngranules;
+	off = sift_part_read_section_kept(rel, part, sec, sizeof(h), off_len, a->cx);
 	for (uint32 i = 0; i < h.ngranules; i++)
-		if (a->tstride_off[i + 1] < a->tstride_off[i] || a->tstride_off[i + 1] > h.total_strides)
+		if (off[i + 1] < off[i] || off[i + 1] > h.total_strides)
 			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The time stride index of the part does not hold granule %u.", i);
+	a->tstride_data = data;
+	a->tstride_ng = h.ngranules;
+	a->tstride_off = off;
 	return a;
 }
 

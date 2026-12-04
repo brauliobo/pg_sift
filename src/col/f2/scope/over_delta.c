@@ -44,12 +44,10 @@ mix64(uint64 h, uint64 v)
 	return h;
 }
 
-static bool
-ctx_cacheable(const SiftF2ScopeParts *p)
+bool
+sift_f2s_snap_cacheable(const SiftF2ScopeParts *p)
 {
-	return p->snap != NULL && p->snap->snapshot_type == SNAPSHOT_MVCC &&
-		!p->snap->takenDuringRecovery && !TransactionIdIsValid(GetTopTransactionIdIfAny()) &&
-		!sift_f2s_mem_transient(p->sc->mem);
+	return p->snap != NULL && p->snap->snapshot_type == SNAPSHOT_MVCC && !TransactionIdIsValid(GetTopTransactionIdIfAny()) && !sift_f2s_mem_transient(p->sc->mem);
 }
 
 static SiftChainStamp
@@ -446,7 +444,7 @@ bool
 sift_f2s_added_slab_cached(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, const SiftPartitionEntry *e,
 						   const SiftPendDelIndex *px, MemoryContext cx, uint64 *rows, uint64 max_rows)
 {
-	const bool	can_cache = ctx_cacheable(p) && p->map_meas == 0;
+	const bool	can_cache = sift_f2s_snap_cacheable(p) && p->map_meas == 0;
 	const FullTransactionId snap_xmin = can_cache ? sift_vis_snap_xmin(p->snap) : InvalidFullTransactionId;
 	SiftSlabCacheKey key = {0};
 	bool		settled = false;
@@ -776,7 +774,7 @@ sift_f2s_dv_delta_cube(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span,
 		.map_mask = p->need.map_mask
 	};
 
-	if (p->need_summary_excl || !ctx_cacheable(p))
+	if (p->need_summary_excl || !sift_f2s_snap_cacheable(p))
 		return false;
 	if (p->meta != NULL)
 		sift_f2s_read_mask(p, p->meta, &scope_key, 1, p->changed, p->nchanged, &span, &mask);
@@ -867,7 +865,7 @@ ensure_live_sig(SiftF2ScopeParts *p)
 	bool		all_settled = FullTransactionIdIsValid(snap_xmin);
 	FullTransactionId settled_after = InvalidFullTransactionId;
 
-	if (!p->any_dirty || p->pair_gen == 0 || p->nchanged != 0 || p->need_summary_excl || !ctx_cacheable(p))
+	if (!p->any_dirty || p->pair_gen == 0 || p->nchanged != 0 || p->need_summary_excl || !sift_f2s_snap_cacheable(p))
 		return false;
 	if (p->live_sig_ready)
 		return p->live_dv_sig != 0;

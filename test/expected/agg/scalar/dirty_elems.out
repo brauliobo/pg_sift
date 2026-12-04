@@ -64,7 +64,7 @@ SELECT n, plan_of(q) AS plan, reread(q) AS reread, outcome(q) FROM e_q ORDER BY 
  having        | scan   |     65 | same rows
  no groups     | scan   |     65 | same rows
  sum, count    | scan   |     65 | same rows
- with a where  | scan   |     65 | same rows
+ with a where  | scan   |     51 | same rows
 (9 rows)
 
 -- a value SQL cannot convert: the element raises where it reaches the aggregate, unless a condition of the WHERE drops its row

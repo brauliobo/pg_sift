@@ -98,6 +98,9 @@ typedef struct SiftClause
 	SiftPred	pred[SIFT_CLAUSE_MAX_PREDS];
 } SiftClause;
 
+/* A pred of c reads the vector vec */
+extern bool sift_clause_reads(const SiftClause *c, int vec);
+
 /* The rows of 0 .. n_raw - 1 for which every pred is true, into out (SIFT_VEC_WORDS words); the bits past n_raw are zero */
 extern void sift_clause_eval(const SiftClause *c, SiftVec *const *vecs, uint32 n_raw, const uint64 *active, uint64 *out);
 

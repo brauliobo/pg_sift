@@ -295,6 +295,8 @@ extern void sift_part_read_bytes(Relation rel, const SiftPart *part, uint64 off,
 
 /* len bytes of a section from byte off of it, without the checksum of the rest (a reader that takes a slice of a large section) */
 extern void sift_part_read_section_bytes(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, uint64 off, uint64 len, void *dst);
+/* The same bytes copied into cx once read: a read cut by an error or a cancel leaves nothing in cx a cache would keep */
+extern void *sift_part_read_section_kept(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, uint64 off, uint64 len, MemoryContext cx);
 
 /* Bytes of the stream and where they go in the buffer the caller gives */
 typedef struct SiftByteRange

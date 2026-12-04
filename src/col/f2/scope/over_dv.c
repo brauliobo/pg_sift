@@ -4,8 +4,6 @@
 /* check-memory: allow-allocs the rows kept are the overlay of one snapshot, which gone_open bounds */
 #include "postgres.h"
 
-#include "access/xact.h"
-
 #include "col/f2/cube/mask.h"
 #include "col/f2/scope/hot_cache.h"
 #include "col/f2/scope/int.h"
@@ -61,21 +59,20 @@ gone_granules(SiftF2ScopeParts *p, struct GoneGranule **out, uint32 *ngran, uint
 {
 	uint32		cap = 0;
 	struct GoneGranule *gran = NULL;
-	SiftScopeReadMask mask = {0};
+	const SiftScopeReadMask none = {0};
+	const SiftScopeReadMask *mask = p->meta != NULL && (p->nfkeys > 0 || !p->gone_span.all) ? sift_f2s_keys_mask(p, &p->gone_span) : &none;
 	bool		ok = true;
 
 	*total = 0;
 	*ngran = 0;
-	if (p->meta != NULL && (p->nfkeys > 0 || !p->gone_span.all))
-		sift_f2s_read_mask(p, p->meta, p->fkeys, p->nfkeys, p->changed, p->nchanged, &p->gone_span, &mask);
 	for (int i = 0; ok && i < p->n; i++)
 	{
 		SiftF2ScopeSlot *s = &p->s[i];
 
 		if (i % SIFT_TIER_FETCH_BATCH == 0)
-			sift_f2s_prime_slots(p, i, Min(p->n, i + SIFT_TIER_FETCH_BATCH), &mask, true);
+			sift_f2s_prime_slots(p, i, Min(p->n, i + SIFT_TIER_FETCH_BATCH), mask, true);
 
-		if (s->part_gen == 0 || !sift_rmask_want_span(&mask, s->base, s->ng) || !sift_f2s_slot_dirty(p, s))
+		if (s->part_gen == 0 || !sift_rmask_want_span(mask, s->base, s->ng) || !sift_f2s_slot_dirty(p, s))
 			continue;
 		if (!s->unseen && !p->need_summary_excl)
 		{
@@ -92,7 +89,7 @@ gone_granules(SiftF2ScopeParts *p, struct GoneGranule **out, uint32 *ngran, uint
 			{
 				const uint32 g = dv->gran[d].granule_id;
 
-				if (!sift_rmask_want(&mask, s->base + g))
+				if (!sift_rmask_want(mask, s->base + g))
 					continue;
 				ok = collect_granule(p, s, g, &gran, ngran, &cap, max, total);
 			}
@@ -111,7 +108,7 @@ gone_granules(SiftF2ScopeParts *p, struct GoneGranule **out, uint32 *ngran, uint
 			{
 				bool		has_dv;
 
-				if (!sift_rmask_want(&mask, s->base + g))
+				if (!sift_rmask_want(mask, s->base + g))
 					continue;
 				while (dv != NULL && d < dv->ndirty && dv->gran[d].granule_id < g)
 					d++;
@@ -124,13 +121,11 @@ gone_granules(SiftF2ScopeParts *p, struct GoneGranule **out, uint32 *ngran, uint
 		}
 		for (uint32 g = 0; ok && g < s->ng; g++)
 		{
-			if (!sift_rmask_want(&mask, s->base + g))
+			if (!sift_rmask_want(mask, s->base + g))
 				continue;
 			ok = collect_granule(p, s, g, &gran, ngran, &cap, max, total);
 		}
 	}
-	if (mask.want != NULL)
-		pfree(mask.want);
 	*out = gran;
 	return ok;
 }
@@ -223,8 +218,7 @@ gone_cover(SiftF2ScopeParts *p, SiftScopeSpan span)
 static bool
 gone_cacheable(const SiftF2ScopeParts *p)
 {
-	return p->pair_gen != 0 && p->nchanged == 0 && !sift_f2s_mem_transient(p->sc->mem) && p->snap->snapshot_type == SNAPSHOT_MVCC &&
-		!p->snap->takenDuringRecovery && !TransactionIdIsValid(GetTopTransactionIdIfAny());
+	return p->pair_gen != 0 && p->nchanged == 0 && sift_f2s_snap_cacheable(p);
 }
 
 static bool

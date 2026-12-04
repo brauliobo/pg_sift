@@ -131,14 +131,15 @@ push(MemoPair **pr, uint32 *n, uint32 *cap, uint64 tid, uint32 gran)
 	(*pr)[(*n)++] = (MemoPair) {tid, gran};
 }
 
-/* Sorts pr[0..n) and adds a MEMO_NONE pair for each address of miss[0..nmiss) (ascending, distinct) that none of them holds */
+/* Sorts pr[0..n), drops its repeated pairs and adds a MEMO_NONE pair for each address of miss[0..nmiss) (ascending, distinct) that none of them holds */
 static void
 push_unmatched(MemoPair **pr, uint32 *n, uint32 *cap, const uint64 *miss, uint32 nmiss)
 {
-	const uint32 had = *n;
-	uint32		j = 0;
+	uint32		had,
+				j = 0;
 
-	qsort(*pr, had, sizeof(MemoPair), pair_cmp);
+	qsort(*pr, *n, sizeof(MemoPair), pair_cmp);
+	had = *n = (uint32) qunique(*pr, *n, sizeof(MemoPair), pair_cmp);
 	for (uint32 i = 0; i < nmiss; i++)
 	{
 		while (j < had && (*pr)[j].tid < miss[i])
@@ -157,8 +158,7 @@ resolve(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const uint64 *miss, uint32 nmis
 	const SiftGranuleDesc *dir = sift_f2s_slot_gdir(p, s);
 	uint32		n = 0,
 				cap = nmiss + 16;
-	MemoPair   *pr = palloc(cap * sizeof(MemoPair));
-	SiftPendDelIndex *set = sift_pdel_idx_build(miss, (int) nmiss);
+	MemoPair   *pr = palloc(((Size) nmiss + 16) * sizeof(MemoPair));
 
 	if (sift_part_section(part, SEC_TID_HASH) != NULL && (uint64) nmiss * 2 < s->ng)
 	{
@@ -175,6 +175,9 @@ resolve(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const uint64 *miss, uint32 nmis
 		}
 	}
 	else
+	{
+		SiftPendDelIndex *set = sift_pdel_idx_build(miss, (int) nmiss);
+
 		for (uint32 g = 0; g < s->ng; g++)
 		{
 			uint64	   *tids;
@@ -187,8 +190,9 @@ resolve(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const uint64 *miss, uint32 nmis
 					push(&pr, &n, &cap, tids[r], g);
 			pfree(tids);
 		}
+		sift_pdel_idx_free(set);
+	}
 	push_unmatched(&pr, &n, &cap, miss, nmiss);
-	sift_pdel_idx_free(set);
 	*out = pr;
 	return n;
 }
@@ -262,13 +266,14 @@ static MemoPair *
 merged(const MemoSlot *e, const MemoPair *add, uint32 nadd, uint32 *n)
 {
 	const uint32 had = e != NULL ? e->n : 0;
-	MemoPair   *all = palloc((had + nadd) * sizeof(MemoPair));
+	const Size	nall = (Size) had + nadd;
+	MemoPair   *all = palloc(nall * sizeof(MemoPair));
 
 	if (had > 0)
 		memcpy(all, e->pair, had * sizeof(MemoPair));
 	memcpy(all + had, add, nadd * sizeof(MemoPair));
-	qsort(all, had + nadd, sizeof(MemoPair), pair_cmp);
-	*n = had + nadd;
+	qsort(all, nall, sizeof(MemoPair), pair_cmp);
+	*n = (uint32) nall;
 	return all;
 }
 

@@ -2,7 +2,8 @@
 # Production-readiness TAP regression test covering:
 #   1. Streaming hot-standby replay of Format 2.0 scoped summaries (with DUAL_EXCL on excl_col IS NULL),
 #      pair-journal edits, L0 slab live overlay, and compaction: Sift Scope Summary fires on standby with
-#      bit-exact parity vs primary (SeqScan + Sift Scope Summary) and zero WAL-entry errors.
+#      bit-exact parity vs primary (SeqScan + Sift Scope Summary) and zero WAL-entry errors. Repeated reads of a standby with pending
+#      deletes and dirty delete vectors answer from the exclusion and delete-vector caches of their session, as on the primary.
 #   2. Space reclamation under active REPEATABLE READ readers on primary: both a sift_table and a scoped
 #      sift_col index preserve exact REPEATABLE READ snapshots across 70% deletes + VACUUM + maintain/merge,
 #      then reclaim retired extents (shrinking pg_relation_size) once the reader commits, with 0 sift.check problems.
@@ -11,7 +12,7 @@
 
 if [[ ${SIFT_FORMAT:-2} == 1 ]]; then echo '1..0 # SKIP Format 2 only'; exit 0; fi
 
-plan 17
+plan 23
 p=ssr_primary
 s=ssr_standby
 
@@ -101,6 +102,42 @@ sql "$p" \
 	"SELECT sift.merge('facts_col', force => true)" >/dev/null || bail "primary compaction failed"
 check "standby catches up after primary compaction" catchup "$p" "$s"
 check_standby_stage "post-compaction"
+
+Q_ALL_3="SELECT count(*) AS n, coalesce(sum(f.metrics), 0) AS s FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 3"
+Q_LIVE_3="$Q_ALL_3 AND f.excl_col IS NULL"
+
+# The blocks of two reads of q in one session of node: the second one answers from the caches of the first
+twice_blocks() {
+	local node=$1 q=$2
+	sql "$node" "SET max_parallel_workers_per_gather = 0; SET jit = off; SET sift.enable_agg = on;" \
+		"DO \$\$ DECLARE j jsonb; b bigint[]; BEGIN FOR i IN 1..2 LOOP EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING OFF, SUMMARY OFF, FORMAT JSON) ' || \$q\$${q}\$q\$ INTO j; b := b || ((j->0->'Plan'->>'Shared Hit Blocks')::bigint + (j->0->'Plan'->>'Shared Read Blocks')::bigint); END LOOP; RAISE WARNING 'blocks % %', b[1], b[2]; END \$\$;" 2>&1 |
+		sed -n 's/.*blocks \([0-9]*\) \([0-9]*\).*/\1 \2/p'
+}
+
+check_standby_cache() {
+	local stage=$1 q sb pb parity_ok=1 cache_ok=1
+	for q in "$Q_ALL_3" "$Q_LIVE_3"; do
+		if [[ $(run_scope_rows "$s" "$q" 2>&1) != "$(run_seq_rows "$p" "$q" 2>&1)" ]]; then
+			parity_ok=0
+			diag "$stage mismatch for [$q]"
+		fi
+		read -r -a sb <<<"$(twice_blocks "$s" "$q")"
+		read -r -a pb <<<"$(twice_blocks "$p" "$q")"
+		diag "$stage blocks of two reads: standby ${sb[*]}, primary ${pb[*]}"
+		if ((${#sb[@]} != 2 || ${#pb[@]} != 2)) || ((sb[0] - sb[1] < pb[0] - pb[1])); then
+			cache_ok=0
+		fi
+	done
+	check "$stage: hot standby matches the primary SeqScan" test "$parity_ok" -eq 1
+	check "$stage: a second standby read saves as many blocks from the caches of the first as on the primary" test "$cache_ok" -eq 1
+}
+
+sql "$p" "DELETE FROM facts WHERE id % 53 = 0 AND id > 150" >/dev/null || bail "pending deletes failed"
+check "standby catches up after pending deletes" catchup "$p" "$s"
+check_standby_cache "pending deletes"
+sql "$p" "VACUUM facts" >/dev/null || bail "VACUUM into delete vectors failed"
+check "standby catches up after the deletes move into delete vectors" catchup "$p" "$s"
+check_standby_cache "dirty delete vectors"
 
 wal_errs=$(grep -c 'cannot make new WAL entries' "$(dir "$s")/postgres.log" || true)
 check "zero WAL-entry errors in standby log after scoped summary replay (got $wal_errs)" test "$wal_errs" -eq 0

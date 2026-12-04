@@ -109,6 +109,12 @@ typedef struct SiftF2ScopeExcl
 #define SIFT_F2S_EXCL_SLOTS 16
 
 
+typedef struct SiftF2ScopeSpanMask
+{
+	SiftScopeSpan span;
+	SiftScopeReadMask mask;		/* want NULL: not read */
+} SiftF2ScopeSpanMask;
+
 typedef struct SiftF2ScopeParts
 {
 	Relation	rel;
@@ -167,7 +173,8 @@ typedef struct SiftF2ScopeParts
 	uint32		map_meas;
 	SiftScopeNeedMask need;
 	SiftScopeSpan added_span;
-	SiftScopeReadMask open_mask;	/* the read mask the partitions were loaded under, until part_paths_exact takes it */
+	SiftF2ScopeSpanMask keys_mask[2];	/* the read masks of the keys and the changed members, by span (sift_f2s_keys_mask) */
+	uint32		keys_mask_next;
 	int			excl_leaf;		/* a query for the rows whose leaf is NULL: the leaf whose non-NULL rows leave the cubes; -1 for none */
 	SiftF2ScopeExcl xcache[SIFT_F2S_EXCL_SLOTS];
 	uint16	   *xscratch;		/* the dead and the non-NULL rows of a granule while the rows that leave are made: 3 * SIFT_GRANULE_ROWS */
@@ -305,8 +312,8 @@ extern void sift_f2s_decode_cols(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32
 extern bool sift_f2s_has_row(const uint16 *rows, uint32 n, uint32 row);
 /* over_px.c: the partitions have pending deletes or the parts unsettled inserts, which only the granules a read mask keeps are asked for */
 extern bool sift_f2s_pend_need_mask(const SiftF2ScopeParts *p, const SiftManifestRead *mr);
-/* The read mask of every time for the keys of the query: the one the partitions were loaded under when it is that one */
-extern void sift_f2s_paths_mask(SiftF2ScopeParts *p, const SiftScopeMeta *m, SiftScopeReadMask *mask);
+/* The read mask of the keys and the changed members of the query within span, kept with p: the summary's L1 nodes are read once per span */
+extern const SiftScopeReadMask *sift_f2s_keys_mask(SiftF2ScopeParts *p, const SiftScopeSpan *span);
 /* tid_memo.c: the granules of the part of s that hold one of tids[0..n) (sorted in place), ascending and distinct; *gran is palloc'd */
 extern uint32 sift_f2s_tid_granules(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint64 *tids, uint32 n, uint32 **gran);
 /* over_px.c: granule g (its SEC_TID_INDEX entry tix) may hold an address of s->px */
@@ -383,6 +390,8 @@ extern bool sift_f2s_slot_excl(SiftF2ScopeParts *p, SiftF2ScopeSlot *s);
 extern uint32 sift_f2s_added_months(void *arg, int64 scope_key, const int32 **months);
 
 /* over_delta.c: MVCC-safe per-L0-slab, per-dirty-part DV, and rebuilt live-cube mini-delta caching */
+/* An entry of the snapshot of p can be kept for later reads: they match it by its SiftSnapVisKey, which keeps the subxids a standby snapshot lists, or by xids before its xmin */
+extern bool sift_f2s_snap_cacheable(const SiftF2ScopeParts *p);
 extern void sift_f2s_added_slab_rows(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, const struct SiftRowBuf *rb, const SiftPendDelIndex *px, uint32 buf);
 extern bool sift_f2s_slab_keyset(SiftF2ScopeParts *p, const SiftF2Rel *f, SiftF2KeySet *ks, bool *empty);
 extern bool sift_f2s_added_slab_cached(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, const SiftPartitionEntry *e, const SiftPendDelIndex *px, MemoryContext cx, uint64 *rows, uint64 max_rows);
