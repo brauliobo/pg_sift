@@ -36,6 +36,10 @@ fuzz:col_scope_textkey.py	900	1500	run through tap:col_scope_textkey_fuzz
 fuzz:col_twin.py	900	1500	run through tap:col_twin_fuzz
 fuzz:tbl_twin.py	900	1500	run through tap:tbl_twin_fuzz
 fuzz:scope_oracle.py	1200	2500	run through tap:col_scope_oracle
+fuzz:buckets.py	300	300	run through tap:col/f2/targeted_fuzz (quick: 2 seeds x 2 rounds = 3 s; 16 seeds x 6-8 rounds = 28 s (12 seeds))
+fuzz:proj_mvcc.py	300	300	run through tap:col/f2/targeted_fuzz (quick: 2 seeds x 2 rounds = 3 s; 16 seeds x 6-8 rounds = 66 s)
+fuzz:scope_twohop.py	300	300	run through tap:col/f2/targeted_fuzz (quick: 2 seeds x 2 rounds = 2 s; 16 seeds x 6-8 rounds = 33 s (12 seeds))
+fuzz:tbl_part_delta.py	300	300	run through tap:col/f2/targeted_fuzz (quick: 2 seeds x 2 rounds = 1 s; 16 seeds x 6-8 rounds = 85 s)
 gate:stability	2700	3072	scripts/run/stability.sh, 4 lanes; the steps of scripts/run/stability.tsv sum to about 4,400 s of one lane
 gate:release	2700	3072	preflight of the release: 33 steps on one box = 44 min 40 s (4 jobs at a time)
 script:fast-gate.sh	300	600	four lanes with a cluster each: 68 s wall and 172 MB on the Format 1 run, 40 s and 218 MB on the Format 2.0 run (32 cores); the release run is 8 s
