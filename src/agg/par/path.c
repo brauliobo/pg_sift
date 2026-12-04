@@ -352,15 +352,25 @@ unsafe_for_workers(PlannerInfo *root, const SiftAggSpec *spec, RelOptInfo *outpu
 		!is_parallel_safe(root, (Node *) output_rel->reltarget->exprs) || !is_parallel_safe(root, (Node *) having);
 }
 
-/* The shapes whose distinct counts cannot be disjoint by group: a count(DISTINCT) beside a set of no keys that also has keys, or more of them than the block has slots */
-static bool
-distinct_not_partitionable(const SiftAggSpec *spec, uint32 ndist)
+const char *
+sift_agg_par_distinct_why(const SiftAggSpec *spec)
 {
-	bool		plain_set = spec->nkeys == 0 && spec->nsets == 0;
+	uint32		ndist = 0;
+	bool		has_tail = false,
+				plain_set = spec->nkeys == 0 && spec->nsets == 0;
 
+	for (int j = 0; j < spec->naggs; j++)
+	{
+		ndist += sift_agg_kind_distinct(spec->agg[j].kind);
+		has_tail |= sift_agg_has_record_tail(&spec->agg[j]);
+	}
 	for (int i = 0; i < spec->nsets; i++)
 		plain_set |= spec->set_mask[i] == 0;
-	return ndist > SIFT_PAR_MAX_DIST || (ndist > 0 && plain_set && (spec->nkeys > 0 || spec->nsets > 0));
+	if (has_tail && ndist > 0 && spec->nkeys == 0)
+		return "an aggregate that keeps its values beside a count(DISTINCT) of no keys runs in one process";
+	if (ndist > SIFT_PAR_MAX_DIST || (ndist > 0 && plain_set && (spec->nkeys > 0 || spec->nsets > 0)))
+		return "its counts of DISTINCT values cannot be split by group among the workers";
+	return NULL;
 }
 
 static SiftAggParInput
@@ -370,27 +380,18 @@ par_input(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel, const Sift
 		.exact_float = sift_agg_exact_float,.force = sift_agg_par_min_rows == 0,.nkeys = spec->nkeys,.nsets = spec->nsets,.naggs = spec->naggs,.est_rows = rel->rows,
 		.granule_workers = granule_worker_budget(root, rel, spec, groups),
 		.est_groups = groups,.hash_limit = (double) get_hash_memory_limit(),.cost_workers = pick_workers,.cost_arg = pick};
-	uint32		ndist = 0;
-	bool		has_tail = false;
-
 	for (int j = 0; j < spec->naggs; j++)
 	{
 		const SiftAggCall *a = &spec->agg[j];
 
-		ndist += sift_agg_kind_distinct(a->kind);
-		has_tail |= sift_agg_has_record_tail(a);
+		in.has_distinct |= sift_agg_kind_distinct(a->kind);
 		in.float_sum_avg |= (a->kind == SAGG_SUM || a->kind == SAGG_AVG) && sift_agg_class(a->arg.typid) == SAGG_C_F64;
 	}
-	in.has_distinct = ndist > 0;
 	in.has_rls = agg_query_has_rls(root);
-	if (has_tail && ndist > 0 && spec->nkeys == 0)
-		in.hazard = "an aggregate that keeps its values beside a count(DISTINCT) of no keys runs in one process";
-	else if (OidIsValid(spec->text_indexoid))
+	if ((in.hazard = sift_agg_par_distinct_why(spec)) == NULL && OidIsValid(spec->text_indexoid))
 		in.hazard = "the text search of its index runs in one process";
-	else if (unsafe_for_workers(root, spec, output_rel, having))
+	else if (in.hazard == NULL && unsafe_for_workers(root, spec, output_rel, having))
 		in.hazard = "a condition, an output or the HAVING of it is not parallel safe";
-	else if (distinct_not_partitionable(spec, ndist))
-		in.hazard = "its counts of DISTINCT values cannot be split by group among the workers";
 	in.state_bytes = sizeof(SiftAggSlot64) + (double) spec->naggs * sizeof(AggAcc) + 16.0;
 	return in;
 }

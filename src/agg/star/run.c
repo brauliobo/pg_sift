@@ -364,12 +364,6 @@ next_taken(SiftAggStarRun *r, int d, const StarRead *rd, uint32 nparts, uint32 p
 	return false;
 }
 
-static bool
-part_row(SiftAggStarRun *r, int d, const StarRead *rd, uint32 nparts, uint32 part, SiftStarRow *row)
-{
-	return next_taken(r, d, rd, nparts, part, false, row);
-}
-
 static void
 row_too_big(void)
 {
@@ -435,7 +429,7 @@ read_dim(SiftAggStarRun *r, int d, uint32 nparts, uint32 part, uint64 budget, bo
 		if (r->has_pending[d] && !(r->has_pending[d] = false, sift_star_dim_add(dim, &r->pend_row[d])))
 			row_too_big();
 		r->chunk_more[d] = false;
-		while (part_row(r, d, &sh, nparts, part, &row))
+		while (next_taken(r, d, &sh, nparts, part, false, &row))
 		{
 			r->nulls_seen[d] += r->nulls;
 			r->nulls = 0;
@@ -454,7 +448,7 @@ read_dim(SiftAggStarRun *r, int d, uint32 nparts, uint32 part, uint64 budget, bo
 		dim->nnull = r->nulls_seen[d];
 		return true;
 	}
-	while (fits && part_row(r, d, &sh, nparts, part, &row))
+	while (fits && next_taken(r, d, &sh, nparts, part, false, &row))
 		fits = r->in_keys[d] ? sift_star_dim_add_key(dim, &row) : sift_star_dim_add(dim, &row);
 	if (fits)
 		sift_star_dim_finish(dim);
@@ -647,41 +641,45 @@ streams_nulls(const SiftAggStarRun *r, int d)
 	return sift_star_preserves_dim(r->x->dim[d].mode) && r->found[d] == NULL && r->part[d] == 0 && !r->chunk_more[d] && !r->in_keys[d] && r->dim[d].nnull > 0;
 }
 
+/* dimension d starts at the first chunk of the part: read again when reread */
+static void
+reset_dim(SiftAggStarRun *r, int d, uint32 part, bool reread)
+{
+	r->dirty[d] |= reread;
+	r->part[d] = part;
+	r->chunk[d] = 0;
+	r->chunk_more[d] = r->keyed[d] = r->in_keys[d] = r->has_pending[d] = false;
+	r->nulls_seen[d] = 0;
+}
+
 /* The odometer of the passes: streamed chunks of a part, its distinct-keys pass, its parts, then the next dimension's */
 static bool
 next_pass(SiftAggStarRun *r)
 {
 	for (int d = 0; d < r->x->ndims; d++)
 	{
-		if (r->chunk_more[d])
+		if (r->chunk_more[d] || (r->keyed[d] && !r->in_keys[d]))
 		{
+			r->in_keys[d] |= !r->chunk_more[d];
 			r->chunk[d]++;
-			r->dirty[d] = true;
-			return true;
-		}
-		if (r->keyed[d] && !r->in_keys[d])
-		{
-			r->chunk[d]++;
-			r->in_keys[d] = true;
 			r->dirty[d] = true;
 			return true;
 		}
 		if (r->part[d] + 1 < r->nparts[d])
 		{
-			r->part[d]++;
-			r->chunk[d] = 0;
-			r->chunk_more[d] = r->keyed[d] = r->in_keys[d] = r->has_pending[d] = false;
-			r->nulls_seen[d] = 0;
-			r->dirty[d] = true;
+			reset_dim(r, d, r->part[d] + 1, true);
 			return true;
 		}
-		if (r->part[d] != 0 || r->chunk[d] != 0 || r->in_keys[d])
-			r->dirty[d] = true;
-		r->part[d] = r->chunk[d] = 0;
-		r->chunk_more[d] = r->keyed[d] = r->in_keys[d] = r->has_pending[d] = false;
-		r->nulls_seen[d] = 0;
+		reset_dim(r, d, 0, r->part[d] != 0 || r->chunk[d] != 0 || r->in_keys[d]);
 	}
 	return false;
+}
+
+/* the passes read dimension d again, in parts, chunks or a pass of its keys: the rows of the table of a pass no fact row matched are known at its end, those of a dimension read once at the last pass */
+static bool
+dim_split(const SiftAggStarRun *r, int d)
+{
+	return r->nparts[d] > 1 || r->chunk[d] > 0 || r->chunk_more[d] || (r->keyed[d] && !r->in_keys[d]);
 }
 
 void
@@ -725,12 +723,7 @@ sift_agg_star_open(SiftAggStarRun *r, uint32 pass, uint32 scans)
 
 	if (pass == 0)
 		for (int d = 0; d < r->x->ndims; d++)
-		{
-			r->part[d] = r->chunk[d] = 0;
-			r->chunk_more[d] = r->keyed[d] = r->in_keys[d] = r->has_pending[d] = false;
-			r->nulls_seen[d] = 0;
-			r->dirty[d] = true;
-		}
+			reset_dim(r, d, 0, true);
 	else if (!next_pass(r))
 		return SSO_DONE;
 	r->passes = pass + 1;
@@ -745,7 +738,7 @@ sift_agg_star_open(SiftAggStarRun *r, uint32 pass, uint32 scans)
 	for (int d = 0; d < r->x->ndims; d++)
 	{
 		live += r->have[d] ? r->dim[d].bytes : 0;
-		split += r->nparts[d] > 1 || r->chunk[d] > 0 || r->chunk_more[d] || (r->keyed[d] && !r->in_keys[d]);
+		split += dim_split(r, d);
 		preserves |= sift_star_preserves_dim(r->x->dim[d].mode);
 	}
 	r->bytes = Max(r->bytes, live);
@@ -793,10 +786,17 @@ stream_nulls(SiftAggStarRun *r, int d, SiftAggPipe *p)
 void
 sift_agg_star_scan_end(SiftAggStarRun *r, SiftAggPipe *p)
 {
+	bool		last = true;
+
 	if (--r->scans_left > 0)
 		return;
 	for (int d = 0; d < r->x->ndims; d++)
-		if (streams_nulls(r, d))
+		last &= !r->chunk_more[d] && (!r->keyed[d] || r->in_keys[d]) && r->part[d] + 1 >= r->nparts[d];
+	p->held = 0;
+	for (int d = 0; d < r->x->ndims; d++)
+		if (!last && !dim_split(r, d))
+			p->held |= UINT32_C(1) << d;
+		else if (streams_nulls(r, d))
 			stream_nulls(r, d, p);
 	sift_agg_pipe_finish(p);
 }
@@ -992,8 +992,7 @@ sift_agg_star_close(SiftAggStarRun *r)
 		r->dc[d] = NULL;
 		r->found[d] = NULL;
 		r->pend_cx[d] = NULL;
-		r->chunk_more[d] = r->keyed[d] = r->in_keys[d] = r->has_pending[d] = false;
-		r->nulls_seen[d] = 0;
+		reset_dim(r, d, 0, true);
 	}
 	MemoryContextReset(r->cx);
 	sift_mem_release_os(r->bytes);

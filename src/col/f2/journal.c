@@ -531,10 +531,10 @@ sift_f2_journal_ended(Oid index, AttrNumber att, Relation heap, HeapTuple old)
 	TupleDesc	desc = RelationGetDescr(heap);
 	bool		isnull;
 	Datum		key = heap_getattr(old, att, desc, &isnull);
-	int64		k;
+	int64		k = 1;
 
-	if (!isnull && key_word(TupleDescAttr(desc, att - 1)->atttypid, key, &k))
-		hold(index, SIFT_KJ_CHG, k);
+	if (isnull || key_word(TupleDescAttr(desc, att - 1)->atttypid, key, &k))
+		hold(index, isnull ? SIFT_KJ_ADD : SIFT_KJ_CHG, k);
 }
 
 void

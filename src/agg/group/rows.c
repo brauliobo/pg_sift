@@ -25,7 +25,7 @@
 #define ROW_PARTS		32
 #define ROW_STAGE		(32 * 1024)
 #define ROW_MAX_LEVEL	6
-#define VEC_BYTES		(SIFT_VEC_LEN * 16 + SIFT_VEC_PAD + SIFT_VEC_ALIGN)
+#define VEC_BYTES		(SIFT_VEC_LEN * sizeof(SiftI256) + SIFT_VEC_PAD + SIFT_VEC_ALIGN)
 #define ROW_VALID		1
 #define ROW_NAN			2
 #define ROW_FLAGS		(ROW_VALID | ROW_NAN)
@@ -102,24 +102,6 @@ struct AggRows
 	SiftVec   **argvec;
 	SiftHugeBytes in;
 };
-
-static inline int
-type_width(SiftVecType t)
-{
-	switch (t)
-	{
-		case SVEC_BOOL:
-			return 1;
-		case SVEC_I32:
-			return 4;
-		case SVEC_I64:
-		case SVEC_F64:
-		case SVEC_NUM64:
-			return 8;
-		default:
-			return 16;
-	}
-}
 
 static inline bool
 type_is_string(SiftVecType t)
@@ -229,7 +211,7 @@ put_slot(SiftHugeBytes *b, const SiftVec *v, uint16 r)
 		put_bytes(b, v->typbyval ? (const void *) &d : DatumGetPointer(d), len);
 	}
 	else
-		put_bytes(b, (const uint8 *) v->data + (Size) r * type_width(v->type), (uint32) type_width(v->type));
+		put_bytes(b, (const uint8 *) v->data + (Size) r * sift_vec_cell_size(v->type), (uint32) sift_vec_cell_size(v->type));
 }
 
 static inline uint32
@@ -435,7 +417,7 @@ row_input(const uint8 *p, RowInput *in)
 		if (type == SVEC_STRVIEW || type == SVEC_DATUM)
 			p = get_bytes(p, &in->len, sizeof(in->len));
 		else
-			in->len = type_width(type);
+			in->len = (uint32) sift_vec_cell_size(type);
 	}
 	in->payload = p;
 	return p + in->len;
@@ -469,7 +451,7 @@ slot_add(RowSlot *sl, uint16 r, const RowInput *in)
 	const uint8 *p = in->payload;
 	const uint32 len = in->len;
 	const SiftVecType t = (SiftVecType) (sl->tag - 1);
-	const Size	width = t == SVEC_STRVIEW ? sizeof(SiftStrView) : t == SVEC_DATUM ? sizeof(Datum) : (Size) type_width(t);
+	const Size	width = sift_vec_cell_size(t);
 
 	if (flags & ROW_VALID)
 	{

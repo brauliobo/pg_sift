@@ -505,7 +505,7 @@ bind_group_bound(SiftAggState *st)
 	{
 		const uint32 k = sift_agg_rows_given_k(st->spec->topk_count, st->css.ss.ps.ps_ExprContext);
 
-		st->spec->topk = st->spec->par_strategy != 0 && k > SIFT_TOPK_MAX_K ? 0 : Max(k, 1);
+		st->spec->topk = st->spec->par_strategy != 0 && k > SIFT_TOPK_MAX_K ? 0 : k;
 	}
 }
 

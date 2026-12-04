@@ -669,7 +669,7 @@ void
 sift_agg_pipe_finish(SiftAggPipe *p)
 {
 	for (int d = 0; d < p->ndims; d++)
-		if (p->dim[d]->matched != NULL)
+		if (p->dim[d]->matched != NULL && !((p->held >> d) & 1))
 			sift_agg_pipe_unmatched(p, d, p->dim[d]);
 	sift_agg_resid_free(p->resid);
 	p->resid = NULL;

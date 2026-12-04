@@ -349,18 +349,24 @@ sift_agg_pin_fold_words(SiftAggGroup *g, const SiftAggSpec *spec, const SiftParW
 	sift_agg_pin_fold_row(g, spec, row, key, str, nulls, sh);
 }
 
+/* the threads read the columns of a slot filtered by its scan keys alone: not the members of a document, nor a condition the scan tests on a batch */
+static bool
+pin_reads(const SiftAggSpec *spec)
+{
+	return spec->jmembers == NIL && spec->vqual == NIL;
+}
+
 bool
 sift_agg_pin_wanted(const SiftAggSpec *spec)
 {
-	return spec->jmembers == NIL && sift_agg_tseries_wanted(spec) &&
-		pin_fit_threads(TSERIES_SCRATCH_BYTES, sift_par_pool_threads()) >= 2;
+	return pin_reads(spec) && sift_agg_tseries_wanted(spec) && pin_fit_threads(TSERIES_SCRATCH_BYTES, sift_par_pool_threads()) >= 2;
 }
 
 SiftAggPinRun *
 sift_agg_pin_begin(const SiftAggSpec *spec, SiftAggGroup *g, SiftAggScanStats *stats, const int *first, Relation index, Snapshot snap, SiftPinPartOk part_ok, void *part_arg,
 				  const SiftAggPipe *pipe, const SiftAggPinCol *cols, int ncols)
 {
-	if (sift_par_pool_threads() < 2 || spec->jmembers != NIL)
+	if (sift_par_pool_threads() < 2 || !pin_reads(spec))
 		return NULL;
 	if (spec->ext != NULL)
 		return sift_agg_star_pin_begin(spec, g, stats, index, snap, part_ok, part_arg, pipe, cols, ncols);

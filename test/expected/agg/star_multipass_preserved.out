@@ -1,0 +1,57 @@
+-- A star join read in passes over the parts of a dimension too big for work_mem, beside a RIGHT join dimension read once: the rows of the RIGHT dimension no fact row matched are
+-- known only after the last pass, and come out once (sift.enable_agg = off gives the answer).
+SET max_parallel_workers_per_gather = 0;
+SET jit = off;
+SET client_min_messages = warning;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
+CREATE TABLE dim_a (id int PRIMARY KEY, label text);
+INSERT INTO dim_a SELECT i, repeat('x', 40) || i FROM generate_series(1, 20000) i;
+CREATE TABLE dim_b (id int PRIMARY KEY, kind text);
+INSERT INTO dim_b SELECT i, 'k' || i % 5 FROM generate_series(1, 300) i;
+CREATE TABLE facts (id int, dim_a_id int, dim_b_id int);
+-- the dim_b rows 101..200 are matched only by fact rows of the dim_a rows above 18000, which a later part of dim_a holds
+INSERT INTO facts SELECT i, a, CASE WHEN a > 18000 THEN 101 ELSE 1 END + i % 100 FROM (SELECT i, 1 + (i * 7) % 20000 AS a FROM generate_series(1, 40000) i) s;
+CREATE INDEX facts_col ON facts USING sift_col (id, dim_a_id, dim_b_id);
+VACUUM (FREEZE, ANALYZE) facts, dim_a, dim_b;
+CREATE FUNCTION answer(sql text, scan bool) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE r text; BEGIN
+	PERFORM set_config('sift.enable_agg', scan::text, true);
+	EXECUTE 'CREATE TEMP TABLE got ON COMMIT DROP AS ' || sql;
+	SELECT string_agg(t::text, ';' ORDER BY t::text) INTO r FROM got t;
+	DROP TABLE got;
+	RETURN r;
+END $$;
+CREATE FUNCTION passes(sql text) RETURNS int LANGUAGE plpgsql AS $$
+DECLARE l text; BEGIN
+	PERFORM set_config('sift.enable_agg', 'true', true);
+	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || sql LOOP
+		IF l ~ 'Lookup Passes:' THEN RETURN substring(l FROM 'Lookup Passes: (\d+)')::int; END IF;
+	END LOOP;
+	RETURN 1;
+END $$;
+SET work_mem = '256kB';
+SET sift.agg_force = on;
+SET enable_seqscan = off;
+SET enable_indexscan = off;
+SET enable_bitmapscan = off;
+SELECT passes(q) > 1 AS passes, answer(q, true) = answer(q, false) AS same
+FROM (SELECT 'SELECT b.id, count(f.id) AS matched, count(*) AS n, max(a.label) AS label FROM (facts f JOIN dim_a a ON f.dim_a_id = a.id) RIGHT JOIN dim_b b ON f.dim_b_id = b.id GROUP BY 1' AS q) x;
+ passes | same 
+--------+------
+ t      | t
+(1 row)
+
+SELECT passes(q) > 1 AS passes, answer(q, true) = answer(q, false) AS same
+FROM (SELECT 'SELECT b.kind, count(f.id) AS matched, count(*) AS n, max(a.label) AS label FROM (facts f JOIN dim_a a ON f.dim_a_id = a.id) FULL JOIN dim_b b ON f.dim_b_id = b.id GROUP BY 1' AS q) x;
+ passes | same 
+--------+------
+ t      | t
+(1 row)
+
+RESET work_mem;
+RESET sift.agg_force;
+RESET enable_seqscan;
+RESET enable_indexscan;
+RESET enable_bitmapscan;
+DROP FUNCTION answer(text, bool), passes(text);
+DROP TABLE facts, dim_a, dim_b;

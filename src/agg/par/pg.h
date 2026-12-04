@@ -58,6 +58,8 @@ extern SiftAggGroup *sift_agg_par_local_group(void *local);
 extern void sift_agg_par_merge_group(SiftAggParRun *r, SiftAggGroup *group);
 extern void sift_agg_par_engine_end(SiftAggParEngine *eng);
 
+/* The count(DISTINCT) of the statement keeps it in one process: beside an aggregate that keeps its values with no keys, or not split by group among the workers; NULL: it does not */
+extern const char *sift_agg_par_distinct_why(const SiftAggSpec *spec);
 /*
  * Adds the Gather of a parallel node next to the serial path of add_group_path, when sift_agg_par_choose_strategy picks a parallel strategy; the spec of the path carries it. Returns the rule that
  * keeps the scan in one process when none is added (NULL: one is, or the session allows no workers); child_paths: the plans of the lookup tables of its joins, read in passes passes of the
