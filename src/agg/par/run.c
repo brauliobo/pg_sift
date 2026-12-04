@@ -112,7 +112,7 @@ shape_of(const SiftAggSpec *spec, const int *first, ParShape *sh)
 static bool
 arenas_size(const ParShape *sh, uint32 groups_est, uint64 rows, int nthreads, ParSizes *sz, size_t *state)
 {
-	const uint64 each = (uint64) work_mem * 1024 * 3 / 4 / nthreads;
+	const uint64 each = sift_par_thread_hash_bytes(nthreads);
 
 	sh->kind->sizes(sh, groups_est, rows, nthreads, sz);
 	if (each < (uint64) sz->scratch + sz->work + sz->state_min)
@@ -121,7 +121,7 @@ arenas_size(const ParShape *sh, uint32 groups_est, uint64 rows, int nthreads, Pa
 	return true;
 }
 
-/* Largest thread count in [2, max_threads] whose arenas fit work_mem, or 0 when even 2 do not. */
+/* Largest thread count in [2, max_threads] whose arenas fit the memory of a hash aggregate, or 0 when even 2 do not. */
 static int
 fit_threads(const ParShape *sh, uint32 groups_est, uint64 rows, int max_threads, ParSizes *sz, size_t *state)
 {

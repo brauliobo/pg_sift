@@ -220,7 +220,7 @@ group_sizes(const ParShape *sh, uint32 groups_est, uint64 rows, int nthreads, Pa
 	const uint32 texts = sift_pc64(sh->gs.strs);
 	const uint64 rec = texts > 0 ? 8 * words + 56 * texts : 8 * (words <= 1 ? 1 : pg_nextpower2_32(words));
 
-	const uint64 each = (uint64) work_mem * 1024 * 3 / 4 / nthreads;
+	const uint64 each = sift_par_thread_hash_bytes(nthreads);
 	const uint64 slot = 8 * cmp_slot_words(words + 1);
 	const uint64 batch_state = groups_est <= SIFT_PAR_GROUP_LOW ? 6 * Max(rec, slot) * (SIFT_GRANULE_ROWS + SIFT_PAR_GROUP_LOW) : 0;
 

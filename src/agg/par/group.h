@@ -21,6 +21,8 @@
 
 #include "postgres.h"
 
+#include "miscadmin.h"
+
 #include "core/par/morsel.h"
 
 #define SIFT_PAR_GROUP_MAX_KEYS	5
@@ -49,6 +51,13 @@ typedef struct SiftParGroupSpec
 	uint8		order;			/* 0: by count, 1 + i: by sum i (as int64), SIFT_PAR_GROUP_BY_KEY: by the keys alone */
 	bool		desc;
 } SiftParGroupSpec;
+
+/* The bytes the tables of each of nthreads compute threads may take: 3/4 of the memory of a hash aggregate (work_mem * hash_mem_multiplier), the rest is the decode's */
+static inline uint64
+sift_par_thread_hash_bytes(int nthreads)
+{
+	return (uint64) get_hash_memory_limit() * 3 / 4 / nthreads;
+}
 
 static inline uint16
 sift_par_group_minmax_mask(const SiftParGroupSpec *sp)

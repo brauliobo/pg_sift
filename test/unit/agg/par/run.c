@@ -11,6 +11,13 @@
 #include "test/common/pgshim.h"
 
 int			work_mem = 65536;
+double		hash_mem_multiplier = 1.0;
+
+size_t
+get_hash_memory_limit(void)
+{
+	return (size_t) ((double) work_mem * hash_mem_multiplier * 1024.0);
+}
 bool		sift_agg_exact_float = false;
 SiftCpu		sift_cpu = {0};
 
@@ -35,6 +42,27 @@ test_arenas_size_clamps_32gb(void)
 	SIFT_CHECK(ok);
 	SIFT_CHECKF(state <= UINT32_MAX - 8, "state=%zu exceeds UINT32_MAX - 8 (%zu)", state, (size_t) (UINT32_MAX - 8));
 	SIFT_CHECKF(TYPEALIGN(SIFT_ARENA_ALIGN, state) <= UINT32_MAX - 8, "aligned state=%zu exceeds UINT32_MAX - 8", (size_t) TYPEALIGN(SIFT_ARENA_ALIGN, state));
+}
+
+/* the arenas of the threads take work_mem * hash_mem_multiplier, as PostgreSQL's hash aggregate does: 1 MB holds no 2 threads, 8 times 1 MB does */
+static void
+test_arenas_follow_hash_mem_multiplier(void)
+{
+	const ParShape sh = {.kind = &par_kind_group,.nk = 1,.nsum = 1,.gs = {.nk = 1,.nsum = 1}};
+	ParSizes	sz = {0};
+	size_t		state = 0;
+	const int	saved_work_mem = work_mem;
+	bool		alone,
+				multiplied;
+
+	work_mem = 1024;
+	alone = arenas_size(&sh, 100, 100000, 2, &sz, &state);
+	hash_mem_multiplier = 8.0;
+	multiplied = arenas_size(&sh, 100, 100000, 2, &sz, &state);
+	hash_mem_multiplier = 1.0;
+	work_mem = saved_work_mem;
+	SIFT_CHECKF(!alone, "the arenas of 2 threads must not fit 1 MB");
+	SIFT_CHECKF(multiplied, "the arenas of 2 threads must fit 1 MB * hash_mem_multiplier 8");
 }
 
 static void
@@ -104,6 +132,7 @@ main(void)
 {
 	pgshim_keep();
 	test_arenas_size_clamps_32gb();
+	test_arenas_follow_hash_mem_multiplier();
 	test_wide_sums_past_int32_max();
 	test_two_float8_sums_parallel();
 	test_rows_sizes_scales_with_work_mem();
