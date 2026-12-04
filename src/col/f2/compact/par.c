@@ -11,6 +11,8 @@
 #include "access/parallel.h"
 #include "miscadmin.h"
 #include "port/atomics.h"
+#include "storage/buffile.h"
+#include "storage/sharedfileset.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
 
@@ -47,6 +49,7 @@ typedef struct CompactParShared
 	pg_atomic_uint32 next;		/* the first share nobody has taken */
 	pg_atomic_uint32 stopped;	/* result bits of shares that could not finish */
 	pg_atomic_uint32 abort;		/* the leader failed: the participants take no more shares */
+	SharedFileSet fileset;		/* the extents of the wide values each share dropped, a file per share */
 	/* the nin descriptors of the inputs and the nin counts of their granules follow */
 } CompactParShared;
 
@@ -54,6 +57,7 @@ typedef struct CompactParShared
 typedef struct CompactSlot
 {
 	SiftCompactResult res;
+	uint32		nwide;			/* the extents in the file of the share */
 	uint32		nout;
 	SiftPartDesc out[FLEXIBLE_ARRAY_MEMBER];
 } CompactSlot;
@@ -125,6 +129,40 @@ share_of(const uint32 *granules, int nin, uint32 s, uint32 n, int *idx, uint32 *
 }
 
 static void
+wide_file_name(char *name, uint32 s)
+{
+	snprintf(name, MAXPGPATH, "sift_compact_wide.%u", s);
+}
+
+/* The wide values a share dropped: the leader releases exactly these, as the rows the share kept still refer to theirs */
+static void
+write_wide(CompactParShared *sh, uint32 s, const SiftExtVec *wide)
+{
+	char		name[MAXPGPATH];
+	BufFile    *f;
+
+	wide_file_name(name, s);
+	f = BufFileCreateFileSet(&sh->fileset.fs, name);
+	BufFileWrite(f, wide->ext, (Size) wide->n * sizeof(SiftExtent));
+	BufFileClose(f);
+}
+
+static void
+read_wide(CompactParShared *sh, uint32 s, uint32 n, SiftExtent **rel_ext, int *nrel)
+{
+	char		name[MAXPGPATH];
+	SiftExtVec	v = {.ext = palloc(n * sizeof(SiftExtent)),.n = (int) n,.cap = (int) n};
+	BufFile    *f;
+
+	wide_file_name(name, s);
+	f = BufFileOpenFileSet(&sh->fileset.fs, name, O_RDONLY, false);
+	BufFileReadExact(f, v.ext, n * sizeof(SiftExtent));
+	BufFileClose(f);
+	sift_ext_vec_drain(&v, rel_ext, nrel);
+	pfree(v.ext);
+}
+
+static void
 run_share(Relation rel, CompactParShared *sh, void *slots, uint32 s)
 {
 	CompactSlot *slot = slot_at(slots, sh->slot_cap, s);
@@ -134,13 +172,20 @@ run_share(Relation rel, CompactParShared *sh, void *slots, uint32 s)
 	SiftPartDesc *sub = palloc(sh->nin * sizeof(SiftPartDesc));
 	int			k = share_of(granules_of(sh), sh->nin, s, sh->nshares, idx, lo, hi);
 	int			nout = 0;
+	SiftExtVec	wide = {0};
 	SiftCompactParResult result;
 
 	for (int j = 0; j < k; j++)
 		sub[j] = inputs_of(sh)[idx[j]];
-	result = sift_compact_write_slice(rel, sh->part_id, spec_of(rel), sub, k, lo, hi, &sh->cut, sh->bounds_hold, FullTransactionIdFromU64(sh->horizon), (int) sh->nparticipants, &slot->res, slot->out, (int) sh->slot_cap, &nout);
+	result = sift_compact_write_slice(rel, sh->part_id, spec_of(rel), sub, k, lo, hi, &sh->cut, sh->bounds_hold, FullTransactionIdFromU64(sh->horizon), (int) sh->nparticipants, &slot->res, &wide, slot->out, (int) sh->slot_cap, &nout);
 	if (result != SIFT_COMPACT_PAR_DONE)
 		pg_atomic_fetch_or_u32(&sh->stopped, 1U << result);
+	if (wide.n > 0)
+	{
+		write_wide(sh, s, &wide);
+		pfree(wide.ext);
+	}
+	slot->nwide = (uint32) wide.n;
 	slot->nout = nout;
 	pfree(idx);
 	pfree(lo);
@@ -169,6 +214,7 @@ sift_compact_par_worker(dsm_segment *seg, shm_toc *toc)
 	SiftParWorker w;
 
 	sift_par_worker_begin(&w, toc);
+	SharedFileSetAttach(&((CompactParShared *) w.shared)->fileset, seg);
 	run_shares(w.index != NULL ? w.index : w.heap, w.shared, w.parts);
 	sift_par_worker_end(&w);
 }
@@ -339,7 +385,8 @@ join_share_outputs(Relation rel, uint64 part_id, SiftPartDesc *out, int *nout, c
 }
 
 SiftCompactParResult
-sift_compact_par_write(Relation rel, uint64 part_id, const SiftPartDesc *in, const uint32 *granules, int nin, const SiftCompactCut *cut, bool bounds_hold, FullTransactionId horizon, SiftCompactResult *res, SiftPartDesc **out, int *nout)
+sift_compact_par_write(Relation rel, uint64 part_id, const SiftPartDesc *in, const uint32 *granules, int nin, const SiftCompactCut *cut, bool bounds_hold, FullTransactionId horizon, SiftCompactResult *res, SiftExtent **rel_ext, int *nrel,
+					   SiftPartDesc **out, int *nout)
 {
 	uint64		total = 0;
 	uint32		n,
@@ -369,6 +416,7 @@ sift_compact_par_write(Relation rel, uint64 part_id, const SiftPartDesc *in, con
 	pg_atomic_init_u32(&sh->next, 0);
 	pg_atomic_init_u32(&sh->stopped, 0);
 	pg_atomic_init_u32(&sh->abort, 0);
+	SharedFileSetInit(&sh->fileset, ldr->pcxt->seg);
 	memcpy(inputs_of(sh), in, nin * sizeof(SiftPartDesc));
 	memcpy(granules_of(sh), granules, nin * sizeof(uint32));
 	memset(ldr->parts, 0, mul_size(slot_size(cap), nshares));
@@ -405,7 +453,13 @@ sift_compact_par_write(Relation rel, uint64 part_id, const SiftPartDesc *in, con
 		return SIFT_COMPACT_PAR_OFF;
 	}
 	for (uint32 s = 0; s < nshares; s++)
-		res_add(res, &slot_at(ldr->parts, cap, s)->res);
+	{
+		const CompactSlot *slot = slot_at(ldr->parts, cap, s);
+
+		res_add(res, &slot->res);
+		if (stopped == 0 && slot->nwide > 0)
+			read_wide(sh, s, slot->nwide, rel_ext, nrel);
+	}
 	sift_par_end(ldr);
 	PG_TRY();
 	{

@@ -15,12 +15,15 @@ typedef enum SiftCompactParResult
 	SIFT_COMPACT_PAR_UNSETTLED	/* a deletion of an input is not settled: the outputs are to be given back */
 } SiftCompactParResult;
 
-/* The parts in[0 .. nin) of the partition, granules[i] the granules of in[i]; the outputs and what the participants read and wrote are in *out (nout of them, in the memory of the caller) and res */
+/*
+ * The parts in[0 .. nin) of the partition, granules[i] the granules of in[i]; the outputs and what the participants read and wrote are in *out (nout of them, in the memory of the caller) and res,
+ * and the extents of the wide values of the rows they dropped are added to *rel_ext when done
+ */
 extern SiftCompactParResult sift_compact_par_write(Relation rel, uint64 part_id, const SiftPartDesc *in, const uint32 *granules, int nin, const SiftCompactCut *cut, bool bounds_hold,
-												   FullTransactionId horizon, SiftCompactResult *res, SiftPartDesc **out, int *nout);
+												   FullTransactionId horizon, SiftCompactResult *res, SiftExtent **rel_ext, int *nrel, SiftPartDesc **out, int *nout);
 
-/* compact.c: write the granules [lo[i], hi[i]) of in[i]; an output that exceeds out_cap is given back. */
+/* compact.c: write the granules [lo[i], hi[i]) of in[i]; an output that exceeds out_cap is given back. When done, the extents of the wide values of the rows dropped are added to wide */
 extern SiftCompactParResult sift_compact_write_slice(Relation rel, uint64 part_id, const SiftPartSpec *spec, const SiftPartDesc *in, int nin, const uint32 *lo, const uint32 *hi, const SiftCompactCut *cut, bool bounds_hold,
-									 FullTransactionId horizon, int nparticipants, SiftCompactResult *res, SiftPartDesc *out, int out_cap, int *nout);
+									 FullTransactionId horizon, int nparticipants, SiftCompactResult *res, SiftExtVec *wide, SiftPartDesc *out, int out_cap, int *nout);
 
 #endif							/* SIFT_COMPACT_PAR_H */

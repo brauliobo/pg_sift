@@ -96,6 +96,8 @@ sift_store_table_operand_exact(Oid coltype, int scale, const Node *operand, bool
 {
 	const Oid	typid = exprType(operand);
 
+	if (IsA(operand, Const) && ((const Const *) operand)->constisnull)
+		return true;
 	if (IsA(operand, Const))
 		return table_value_exact(coltype, scale, typid, ((const Const *) operand)->constvalue, eq);
 	switch (typid)
