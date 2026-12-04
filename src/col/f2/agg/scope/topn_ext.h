@@ -48,6 +48,9 @@ extern uint32 sift_f2_scope_key_months(SiftF2Scope *sc, const SiftScopeL2Root *r
 									   const SiftScopeQueryNeeds *q, const SiftScopeMonthWindow *w,
 									   int32 **months_out, bool *inexact);
 
+/* Every row of the key has a time, as its summary node records it with no pair edited since and no added row of a NULL time (nor an excluded one when excl) */
+extern bool sift_f2_scope_known_timed(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key, bool excl);
+
 /* Read year-bucketed and day-bucketed cubes for GROUP BY date_trunc('year'|'day', event_date) */
 typedef void (*SiftScopeEmitBucket) (void *arg, const SiftScopeCubeAcc *cube, int64 key, int32 bucket);
 

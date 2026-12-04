@@ -518,6 +518,9 @@ extern void sift_smonth_from_days(SiftScopeMonthTable *months, SiftScopeShape sh
 extern bool sift_day_time_ok(int64 ts);
 extern bool sift_dayblock_unpack_mask(const char *bytes, const SiftScopeDayBlockEntry *entry, uint32 want_mask,
 									  SiftScopeCubeAcc *out, bool *any);
+/* Each day d of want_mask the block holds into day[shift + d] (merged into it when has[shift + d]), the block decompressed once */
+extern bool sift_dayblock_unpack_days(const char *bytes, const SiftScopeDayBlockEntry *entry, uint32 want_mask, int32 shift,
+									  SiftScopeCubeAcc *day, bool *has);
 extern bool sift_dayblock_unpack_to_table(const char *bytes, const SiftScopeDayBlockEntry *entry, SiftScopeDayTable *dst);
 extern void sift_l1_days_write(const SiftScopeDayTable *days, StringInfo out);
 extern bool sift_l1_days_read(const char *bytes, uint32 len, SiftScopeDayTable *dst);

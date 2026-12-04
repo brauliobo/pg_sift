@@ -424,6 +424,34 @@ run_merge_measured(MemWorld *w, SiftScopePairMap *pm, const RawBuf *p0, const Ra
 }
 
 /* Verifies full decoded parity across every section: L1, L2, Year, DayBlock, Excl, MonthMap, TopK, Dict, EntityMonth */
+/* The days of [lo_day, hi_day] read at once (each block of a month decompressed once) are the days read one at a time, the excluded rows' too */
+static void
+verify_days_at_once(const SiftScopeMeta *m, uint32 k, int32 lo_day, int32 hi_day, bool excl, const char *label)
+{
+	const uint32 nd = (uint32) (hi_day - lo_day + 1);
+	SiftScopeCubeAcc *day = palloc(nd * sizeof(SiftScopeCubeAcc));
+	bool	   *has = palloc0(nd * sizeof(bool));
+	uint32		ndays = 0;
+
+	SIFT_CHECKF(excl ? sift_scope_excl_days_cubes(m, k, lo_day, hi_day, day, has) : sift_scope_key_days_cubes(m, k, lo_day, hi_day, day, has),
+				"%s: key %u days read at once", label, k);
+	for (int32 d = lo_day; d <= hi_day; d++)
+	{
+		SiftScopeCubeAcc one;
+		const bool	got = excl ? sift_scope_excl_dayrange_cube(m, k, d, d, &one) : sift_scope_key_dayrange_cube(m, k, d, d, &one);
+
+		SIFT_CHECKF(got == has[d - lo_day] && (!got || sift_scube_equal(&one, &day[d - lo_day])), "%s: key %u day %d read at once differs", label, k, d);
+		ndays += got;
+		if (got)
+			sift_scube_free(&one);
+		if (has[d - lo_day])
+			sift_scube_free(&day[d - lo_day]);
+	}
+	SIFT_CHECKF(ndays > 0, "%s: key %u has days in the range", label, k);
+	pfree(day);
+	pfree(has);
+}
+
 static void
 verify_full_parity(const RawBuf *serial_buf, const RawBuf *merged_buf, int32 base_mo, const char *label)
 {
@@ -505,6 +533,7 @@ verify_full_parity(const RawBuf *serial_buf, const RawBuf *merged_buf, int32 bas
 						"%s: key %u dayrange cube mismatch", label, k);
 			sift_scube_free(&c1);
 			sift_scube_free(&c2);
+			verify_days_at_once(&b, k, lo_day, lo_day + 45, false, label);
 		}
 		/* DUAL_EXCL: all-time, year, month, dayrange, ring_excl_mask */
 		SIFT_CHECKF(sift_scope_excl_cube(&a, k, SIFT_SCOPE_NO_MONTH, &c1) &&
@@ -535,6 +564,7 @@ verify_full_parity(const RawBuf *serial_buf, const RawBuf *merged_buf, int32 bas
 						"%s: key %u excl dayrange mismatch", label, k);
 			sift_scube_free(&c1);
 			sift_scube_free(&c2);
+			verify_days_at_once(&b, k, lo_day, lo_day + 45, true, label);
 		}
 		/* TopK rings 0 & 1 + ring_excl_mask */
 		for (uint32 ring = 0; ring < a.ntopk_rings; ring++)

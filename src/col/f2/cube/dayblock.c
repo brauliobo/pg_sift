@@ -565,9 +565,31 @@ day_raw(const char *bytes, const SiftScopeDayBlockEntry *entry, char **raw_buf)
 	return false;
 }
 
-bool
-sift_dayblock_unpack_mask(const char *bytes, const SiftScopeDayBlockEntry *entry, uint32 want_mask,
-						  SiftScopeCubeAcc *out, bool *any)
+/* The day cube c into out: the first one taken, the next merged (false when its shape differs) */
+static bool
+day_put(SiftScopeCubeAcc *out, bool *any, SiftScopeCubeAcc *c)
+{
+	if (*any && !sift_scope_shape_equal(&out->shape, &c->shape))
+	{
+		sift_scube_free(c);
+		return false;
+	}
+	if (*any)
+	{
+		sift_scube_merge(out, c, NULL);
+		sift_scube_free(c);
+	}
+	else
+	{
+		*out = *c;
+		*any = true;
+	}
+	return true;
+}
+
+/* The days of want_mask the block holds, decompressed once: into out[0] when per_day is false, else day d into out[shift + d] */
+static bool
+day_walk(const char *bytes, const SiftScopeDayBlockEntry *entry, uint32 want_mask, SiftScopeCubeAcc *out, bool *any, bool per_day, int32 shift)
 {
 	char	   *raw_buf = NULL;
 	WireCur		c;
@@ -579,7 +601,9 @@ sift_dayblock_unpack_mask(const char *bytes, const SiftScopeDayBlockEntry *entry
 	wire_cur(&c, raw_buf != NULL ? raw_buf : bytes, entry->raw_len);
 	for (uint32 d = 0; d < 31; d++)
 	{
+		const int32 at = per_day ? shift + (int32) d : 0;
 		uint64		clen;
+		SiftScopeCubeAcc day_cube;
 
 		if (!((entry->day_mask >> d) & 1))
 			continue;
@@ -589,37 +613,30 @@ sift_dayblock_unpack_mask(const char *bytes, const SiftScopeDayBlockEntry *entry
 			c.bad = true;
 			break;
 		}
-		if ((want_mask >> d) & 1)
+		if ((want_mask >> d) & 1 && (!sift_scube_read(c.p, (uint32) clen, &day_cube) || !day_put(&out[at], &any[at], &day_cube)))
 		{
-			SiftScopeCubeAcc day_cube;
-
-			if (!sift_scube_read(c.p, (uint32) clen, &day_cube))
-			{
-				c.bad = true;
-				break;
-			}
-			if (*any && !sift_scope_shape_equal(&out->shape, &day_cube.shape))
-			{
-				sift_scube_free(&day_cube);
-				c.bad = true;
-				break;
-			}
-			if (*any)
-			{
-				sift_scube_merge(out, &day_cube, NULL);
-				sift_scube_free(&day_cube);
-			}
-			else
-			{
-				*out = day_cube;
-				*any = true;
-			}
+			c.bad = true;
+			break;
 		}
 		c.p += clen;
 	}
 	if (raw_buf != NULL)
 		pfree(raw_buf);
 	return !c.bad && c.p == c.end;
+}
+
+bool
+sift_dayblock_unpack_mask(const char *bytes, const SiftScopeDayBlockEntry *entry, uint32 want_mask,
+						  SiftScopeCubeAcc *out, bool *any)
+{
+	return day_walk(bytes, entry, want_mask, out, any, false, 0);
+}
+
+bool
+sift_dayblock_unpack_days(const char *bytes, const SiftScopeDayBlockEntry *entry, uint32 want_mask, int32 shift,
+						  SiftScopeCubeAcc *day, bool *has)
+{
+	return day_walk(bytes, entry, want_mask, day, has, true, shift);
 }
 
 /* ---------------------------------------------------------------------------

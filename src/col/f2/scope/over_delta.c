@@ -609,7 +609,7 @@ sift_f2s_cached_slab_cells(SiftF2ScopeParts *p, const SiftF2CachedSlabRef *ref, 
 /* ---- 3. MVCC-safe per-dirty-part DV mini-delta cache ---- */
 
 static void
-fold_dv_entry(SiftF2ScopeParts *p, const SiftDvDeltaEntry *e, int64 scope_key, SiftScopeSpan span, SiftScopeCubeAcc *out)
+fold_dv_entry(SiftF2ScopeParts *p, const SiftDvDeltaEntry *e, int64 scope_key, SiftScopeSpan span, SiftF2sSink *k)
 {
 	SiftScopeRows rows = {0};
 
@@ -632,7 +632,7 @@ fold_dv_entry(SiftF2ScopeParts *p, const SiftDvDeltaEntry *e, int64 scope_key, S
 			continue;
 		if (!span.all && (e->time == NULL || !sift_scope_span_has(&span, e->time[i], e->time_null[i])))
 			continue;
-		sift_scube_add_row(out, &rows, i, NULL);
+		sift_f2s_sink_add(k, &rows, i, e->time != NULL ? e->time[i] : 0);
 	}
 }
 
@@ -761,6 +761,23 @@ free_dv_entry(SiftDvDeltaEntry *e)
 bool
 sift_f2s_dv_delta_cube(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span, SiftScopeCubeAcc *out, bool *have)
 {
+	SiftF2sSink k = sift_f2s_sink_one(out, p->sc->shape);
+
+	if (!sift_f2s_dv_delta_sink(p, scope_key, span, &k))
+	{
+		sift_scube_free(out);
+		return false;
+	}
+	*have = out->row_count > 0;
+	if (!*have)
+		sift_scube_free(out);
+	return true;
+}
+
+/* The rows of the dirty parts' delete deltas the key owns in span, into k; false when a part keeps none (the caller reads the gone rows instead) */
+bool
+sift_f2s_dv_delta_sink(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span, SiftF2sSink *k)
+{
 	const FullTransactionId snap_xmin = sift_vis_snap_xmin(p->snap);
 	SiftScopeReadMask mask = {0};
 	const int	excl_key = p->meta_excl_covered ? p->excl_leaf : -1;
@@ -791,7 +808,6 @@ sift_f2s_dv_delta_cube(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span,
 			return false;
 		}
 	}
-	sift_scube_init(out, p->sc->shape);
 	for (int i = 0; i < p->n; i++)
 	{
 		SiftF2ScopeSlot *s = &p->s[i];
@@ -822,7 +838,7 @@ sift_f2s_dv_delta_cube(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span,
 		cached = sift_scope_dv_delta_get(&key, p->snap, snap_xmin);
 		if (cached != NULL)
 		{
-			fold_dv_entry(p, cached, scope_key, span, out);
+			fold_dv_entry(p, cached, scope_key, span, k);
 			continue;
 		}
 		{
@@ -836,22 +852,18 @@ sift_f2s_dv_delta_cube(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span,
 			if (!build_part_dv_entry(p, s, decode_need, &built))
 			{
 				free_dv_entry(&built);
-				sift_scube_free(out);
 				if (mask.want != NULL)
 					pfree(mask.want);
 				return false;
 			}
 			key.need = decode_need;
 			sift_scope_dv_delta_put(&key, p->snap, settled, settled_after, &built);
-			fold_dv_entry(p, &built, scope_key, span, out);
+			fold_dv_entry(p, &built, scope_key, span, k);
 			free_dv_entry(&built);
 		}
 	}
 	if (mask.want != NULL)
 		pfree(mask.want);
-	*have = out->row_count > 0;
-	if (!*have)
-		sift_scube_free(out);
 	return true;
 }
 

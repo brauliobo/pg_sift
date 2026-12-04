@@ -745,9 +745,10 @@ sift_scope_key_year_cube(const SiftScopeMeta *m, uint32 key_ord, int32 year, Sif
 	return false;
 }
 
+/* The days [lo_day, hi_day] of key_ord, each block decompressed once: merged into out[0], or day d into out[d - lo_day] when per_day; false for a damaged block */
 static bool
 dayblocks_range_read(const SiftScopeSection *sec, uint64 entries_off, uint32 cnt, uint32 key_ord,
-					 int32 lo_day, int32 hi_day, SiftScopeCubeAcc *out, bool *any)
+					 int32 lo_day, int32 hi_day, SiftScopeCubeAcc *out, bool *any, bool per_day)
 {
 	const int32 lo_mo = sift_scope_month_of(sift_scope_day_start(lo_day));
 	const int32 hi_mo = sift_scope_month_of(sift_scope_day_start(hi_day));
@@ -774,6 +775,7 @@ dayblocks_range_read(const SiftScopeSection *sec, uint64 entries_off, uint32 cnt
 		uint32		want_mask = 0;
 		char	   *owned;
 		const char *bytes;
+		bool		ok;
 
 		sift_scope_bytes_read(sec, entries_off + (uint64) i * sizeof(e), sizeof(e), &e);
 		if (e.key_ord != key_ord || e.month_id > hi_mo)
@@ -788,16 +790,14 @@ dayblocks_range_read(const SiftScopeSection *sec, uint64 entries_off, uint32 cnt
 		if (!sift_scope_bytes_fit(sec, e.off, e.len))
 			return false;
 		bytes = sift_scope_bytes_view(sec, e.off, e.len, &owned);
-		if (!sift_dayblock_unpack_mask(bytes, &e, want_mask, out, any))
-		{
-			if (owned != NULL)
-				pfree(owned);
-			return false;
-		}
+		ok = per_day ? sift_dayblock_unpack_days(bytes, &e, want_mask, mstart_day - lo_day, out, any) :
+			sift_dayblock_unpack_mask(bytes, &e, want_mask, out, any);
 		if (owned != NULL)
 			pfree(owned);
+		if (!ok)
+			return false;
 	}
-	return *any;
+	return true;
 }
 
 bool
@@ -811,7 +811,20 @@ sift_scope_key_dayrange_cube(const SiftScopeMeta *m, uint32 key_ord, int32 lo_da
 	if (lo_day > hi_day || m->dayblocks.len == 0 ||
 		!footer_read(&m->dayblocks, &cnt, &pool, sizeof(SiftScopeDayBlockEntry), &off, NULL) || cnt == 0)
 		return false;
-	return dayblocks_range_read(&m->dayblocks, off, cnt, key_ord, lo_day, hi_day, out, &any);
+	return dayblocks_range_read(&m->dayblocks, off, cnt, key_ord, lo_day, hi_day, out, &any, false) && any;
+}
+
+bool
+sift_scope_key_days_cubes(const SiftScopeMeta *m, uint32 key_ord, int32 lo_day, int32 hi_day, SiftScopeCubeAcc *day, bool *has)
+{
+	uint32		cnt;
+	uint64		pool,
+				off;
+
+	if (lo_day > hi_day || m->dayblocks.len == 0 ||
+		!footer_read(&m->dayblocks, &cnt, &pool, sizeof(SiftScopeDayBlockEntry), &off, NULL) || cnt == 0)
+		return true;
+	return dayblocks_range_read(&m->dayblocks, off, cnt, key_ord, lo_day, hi_day, day, has, true);
 }
 
 static bool
@@ -909,7 +922,21 @@ sift_scope_excl_dayrange_cube(const SiftScopeMeta *m, uint32 key_ord, int32 lo_d
 	sift_scope_bytes_read(&m->excl, m->excl.len - sizeof(ft), sizeof(ft), &ft);
 	if (ft.ndayblocks == 0 || ft.dayblocks_off > m->excl.len)
 		return false;
-	return dayblocks_range_read(&m->excl, ft.dayblocks_off, ft.ndayblocks, key_ord, lo_day, hi_day, out, &any);
+	return dayblocks_range_read(&m->excl, ft.dayblocks_off, ft.ndayblocks, key_ord, lo_day, hi_day, out, &any, false) && any;
+}
+
+bool
+sift_scope_excl_days_cubes(const SiftScopeMeta *m, uint32 key_ord, int32 lo_day, int32 hi_day, SiftScopeCubeAcc *day, bool *has)
+{
+	SiftScopeExclFooter ft;
+
+	if (lo_day > hi_day || m->excl.len < sizeof(ft))
+		return true;
+	sift_scope_bytes_read(&m->excl, m->excl.len - sizeof(ft), sizeof(ft), &ft);
+	if (ft.ndayblocks == 0)
+		return true;
+	return ft.dayblocks_off <= m->excl.len &&
+		dayblocks_range_read(&m->excl, ft.dayblocks_off, ft.ndayblocks, key_ord, lo_day, hi_day, day, has, true);
 }
 
 uint32

@@ -13,8 +13,6 @@
 #include "col/f2/scope/scope.h"
 #include "core/cmp.h"
 
-#define TOP_MEMBERS_BATCH 256
-
 typedef struct TopRow
 {
 	int64		time;
@@ -73,11 +71,11 @@ gained_rank(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key, int64 cut)
 	sift_scope_overlay_classify(&sc->meta, root, key, &sc->entity, sc->changed, NULL, sc->nchanged, &ed);
 	gained = ed.exact ? ed.added : ed.own;
 	n = ed.exact ? ed.nadded : ed.nown;
-	cubes = palloc(TOP_MEMBERS_BATCH * sizeof(SiftScopeCubeAcc));
-	has = palloc0(TOP_MEMBERS_BATCH * sizeof(bool));
-	for (uint32 from = 0; from < n && !rank; from += TOP_MEMBERS_BATCH)
+	cubes = palloc(SIFT_SCOPE_MEMBERS_BATCH * sizeof(SiftScopeCubeAcc));
+	has = palloc0(SIFT_SCOPE_MEMBERS_BATCH * sizeof(bool));
+	for (uint32 from = 0; from < n && !rank; from += SIFT_SCOPE_MEMBERS_BATCH)
 	{
-		const uint32 nb = Min(TOP_MEMBERS_BATCH, n - from);
+		const uint32 nb = Min(SIFT_SCOPE_MEMBERS_BATCH, n - from);
 
 		sc->entity.members_cubes(sc->entity.arg, gained + from, nb, SIFT_SPAN_ALL, cubes, has);
 		for (uint32 i = 0; i < nb; i++)
@@ -160,6 +158,19 @@ excl_time_never_null(SiftF2Scope *sc, const SiftScopeL2Root *root)
 	return false;
 }
 
+static bool
+excl_timed(SiftF2Scope *sc, const SiftScopeL2Root *root, bool excl)
+{
+	return !excl || sc->meta.excl.len == 0 || excl_time_never_null(sc, root);
+}
+
+bool
+sift_f2_scope_known_timed(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key, bool excl)
+{
+	return root != NULL && sc->nchanged == 0 && (root->flags & SIFT_L2_NULL_TIME_KNOWN) && !(root->flags & SIFT_L2_HAS_NULL_TIME) &&
+		!sift_f2_scope_added_null_time(sc, key) && excl_timed(sc, root, excl);
+}
+
 /* Every row of the key the snapshot sees has a time, the order leaf of ring 0, which no ring keeps a NULL of: the months of the key hold all its rows */
 static bool
 time_never_null(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key, bool stored)
@@ -184,9 +195,7 @@ time_never_null(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key, bool st
 	{
 		if ((root->flags & SIFT_L2_HAS_NULL_TIME) || sift_f2_scope_added_null_time(sc, key))
 			return false;
-		if (!dual_unfiltered || sc->meta.excl.len == 0)
-			return true;
-		if (excl_time_never_null(sc, root))
+		if (excl_timed(sc, root, dual_unfiltered))
 			return true;
 	}
 	if (stored && sc->entity.added_cube != NULL)

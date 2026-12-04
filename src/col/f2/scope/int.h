@@ -376,6 +376,26 @@ extern void sift_f2s_rowset_room(struct SiftF2ScopeRowSet *a, uint32 extra);
 extern void sift_f2s_rowset_append(struct SiftF2ScopeRowSet *a, const SiftScopeRows *r, uint32 i, uint32 row);
 extern void sift_f2s_rowset_finish(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a);
 extern bool sift_f2s_rowset_cube(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a, int64 scope_key, SiftScopeSpan span, SiftScopeCubeAcc *out);
+
+/* over_days.c: where the rows of the overlay go: all into *one, or (one NULL) each into day[day of its time - d_lo], made at its first row */
+typedef struct SiftF2sSink
+{
+	SiftScopeShape shape;
+	SiftScopeCubeAcc *one;
+	SiftScopeCubeAcc **day;
+	int32		d_lo;
+	uint32		nd;
+} SiftF2sSink;
+
+extern SiftF2sSink sift_f2s_sink_one(SiftScopeCubeAcc *out, SiftScopeShape shape);
+extern SiftF2sSink sift_f2s_sink_days(SiftScopeShape shape, int32 d_lo, uint32 nd);
+extern void sift_f2s_sink_add(SiftF2sSink *k, const SiftScopeRows *r, uint32 i, int64 t);
+extern SiftScopeCubeAcc *sift_f2s_sink_take(SiftF2sSink *k, int32 d);
+extern void sift_f2s_sink_reset(SiftF2sSink *k);
+extern void sift_f2s_sink_free(SiftF2sSink *k);
+extern void sift_f2s_rowset_sink(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a, int64 scope_key, SiftScopeSpan span, SiftF2sSink *k);
+/* The rows the snapshot does not see that the key owns in span, into k: SIFT_GONE_ABORT when they are too many to read */
+extern SiftScopeGone sift_f2s_gone_sink(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span, SiftF2sSink *k);
 extern uint64 sift_f2s_overlay_rows(uint64 object_rows);
 extern uint64 sift_f2s_overlay_cap(const SiftF2ScopeParts *p);
 extern void sift_f2s_prime_slots(SiftF2ScopeParts *p, int first, int end, const SiftScopeReadMask *mask, bool gone);
@@ -398,6 +418,7 @@ extern bool sift_f2s_added_slab_cached(struct SiftF2ScopeRowSet **a, SiftF2Scope
 extern void sift_f2s_cached_slab_cells(SiftF2ScopeParts *p, const SiftF2CachedSlabRef *ref, const SiftF2ScopeAdded *const *order, int count, const SiftF2ScopeAdded *base,
 									   const int *leaves, int nleaves, SiftF2ScopeCell *cells, MemoryContext out);
 extern bool sift_f2s_dv_delta_cube(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span, SiftScopeCubeAcc *out, bool *have);
+extern bool sift_f2s_dv_delta_sink(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span, SiftF2sSink *k);
 extern bool sift_f2s_live_cube_lookup(SiftF2ScopeParts *p, int64 scope_key, int32 month, bool unfiltered_excl, SiftScopeCubeAcc *out, bool *have);
 extern void sift_f2s_live_cube_store(SiftF2ScopeParts *p, int64 scope_key, int32 month, bool unfiltered_excl, const SiftScopeCubeAcc *cube);
 
