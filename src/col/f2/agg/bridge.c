@@ -94,6 +94,7 @@ struct F2Src
 	uint64		live_mask[SIFT_VEC_WORDS];
 	uint64		mask[SIFT_VEC_WORDS];
 	uint64		tag[SIFT_VEC_LEN];
+	bool		batch_settled;	/* the rows of the batch are of one part whose rows are as the heap shows them (f2agg_part_settled) */
 	const SiftSourceParState *par;
 	uint32		par_ref;
 	uint64		par_base;
@@ -489,6 +490,7 @@ static void
 batch_reset(F2Src *s)
 {
 	MemoryContextReset(s->batch_cx);
+	s->batch_settled = false;
 	for (int i = 0; i < s->in.ncols; i++)
 	{
 		memset(s->valid[i], 0, SIFT_VEC_WORDS * sizeof(uint64));
@@ -537,17 +539,8 @@ batch_finish(F2Src *s, int n, SiftAggBatch *out)
 	*out = (SiftAggBatch) {.n = (uint16) n,.col = s->vec,.masks = s->masks,.mask = s->live_mask,.tag = s->tag};
 	cover_zone(s, n);
 	left = sift_agg_vexpr_filter(s->vctx, s->has_quals ? &s->quals : NULL, out, s->mask);
-	for (int w = 0; left > 0 && w < (n + 63) / 64; w++)
-		for (uint64 bits = s->mask[w]; bits != 0; bits &= bits - 1)
-		{
-			const int	k = w * 64 + __builtin_ctzll(bits);
-
-			if (!f2agg_row_visible(s->c, s->tag[k]))
-			{
-				s->mask[w] &= ~(UINT64CONST(1) << (k & 63));
-				left--;
-			}
-		}
+	if (left > 0)
+		left = f2agg_vet(s->c, s->tag, n, s->batch_settled, s->mask);
 	out->mask = s->mask;
 	return left > 0;
 }
@@ -560,6 +553,7 @@ slice_granule(F2Src *s, F2Run *r)
 	const int	n = Min(SIFT_VEC_LEN, r->cur.n - r->pos);
 
 	batch_reset(s);
+	s->batch_settled = f2agg_part_settled(s->c, r->part);
 	fill_rows(s, &r->cur, r->pos, n, 0, false);
 	memset(s->live_mask, 0, sizeof(s->live_mask));
 	memcpy(s->live_mask, r->cur.live + r->pos / 64, (n + 63) / 64 * sizeof(uint64));
@@ -619,6 +613,7 @@ par_next_granule(F2Src *s)
 	{
 		const uint64 u = __atomic_fetch_add(s->par->next_unit, 1, __ATOMIC_RELAXED);
 		const SiftParPartRef *ref = NULL;
+		SiftPartitionEntry e;
 
 		while (s->par_ref < s->par->nrefs)
 		{
@@ -637,11 +632,11 @@ par_next_granule(F2Src *s)
 			run_close(s, r);
 			return false;
 		}
+		e = (SiftPartitionEntry) {.part_id = ref->part_id,.l0_slab_blk = ref->l0_slab_blk,.pend_del_blk = ref->pend_del_blk,.flags = ref->entry_flags,
+			.manifest_gen = ref->manifest_gen,.manifest_blk = ref->manifest_blk};
 		if (!s->par_have_px || s->par_px_part != ref->part_id)
 		{
-			s->par_e = (SiftPartitionEntry) {.part_id = ref->part_id,.l0_slab_blk = ref->l0_slab_blk,.pend_del_blk = ref->pend_del_blk,
-				.flags = ref->entry_flags,.manifest_gen = ref->manifest_gen,.manifest_blk = ref->manifest_blk};
-			s->par_px = f2agg_pending(s->c, &s->par_e);
+			s->par_px = f2agg_pending(s->c, &e);
 			s->par_px_part = ref->part_id;
 			s->par_have_px = true;
 		}
@@ -652,7 +647,7 @@ par_next_granule(F2Src *s)
 			run_close(s, r);
 			MemoryContextReset(s->gran_cx);
 			old = MemoryContextSwitchTo(s->gran_cx);
-			s->par_e.l0_slab_blk = ref->l0_slab_blk;
+			s->par_e = e;
 			f2agg_slab(s->c, &s->par_e, s->par_px, false, s->leaves, s->nleaves, &r->cur);
 			MemoryContextSwitchTo(old);
 			r->pos = 0;
@@ -667,8 +662,7 @@ par_next_granule(F2Src *s)
 
 			run_close(s, r);
 			MemoryContextReset(s->run_cx);
-			s->par_e = (SiftPartitionEntry) {.part_id = ref->part_id,.l0_slab_blk = ref->l0_slab_blk,.pend_del_blk = ref->pend_del_blk,
-				.flags = ref->entry_flags,.manifest_gen = ref->manifest_gen,.manifest_blk = ref->manifest_blk};
+			s->par_e = e;
 			s->par_d = ref->desc;
 			old = MemoryContextSwitchTo(s->run_cx);
 			r->part = f2agg_part_open(s->c, &s->par_e, &s->par_d, s->par_px);

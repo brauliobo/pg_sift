@@ -6,6 +6,7 @@
 #include "access/heapam.h"
 #include "access/tableam.h"
 #include "access/visibilitymap.h"
+#include "catalog/pg_am_d.h"
 #include "storage/bufmgr.h"
 #include "utils/snapmgr.h"
 
@@ -71,6 +72,29 @@ by_block(const void *a, const void *b)
 	return (x->blk > y->blk) - (x->blk < y->blk);
 }
 
+/* Distinct heap pages read ahead of the fetches, at most: a fetch of a cold page waits on its read */
+#define VET_PREFETCH_DIST	16
+
+/* Reads ahead the pages of the next nblocks distinct blocks of dirty (sorted by block) from row pf; returns the first row whose page is not read ahead */
+static uint16
+prefetch_to(SiftAggVet *v, const VetRow *dirty, uint16 ndirty, uint16 pf, int nblocks)
+{
+	for (; pf < ndirty && nblocks > 0; pf++)
+		if (pf == 0 || dirty[pf].blk != dirty[pf - 1].blk)
+		{
+			PrefetchBuffer(v->heap, MAIN_FORKNUM, dirty[pf].blk);
+			nblocks--;
+		}
+	return pf;
+}
+
+/* How far ahead the fetches of rows sorted from block first to last read: none for one page, or a table that is not a heap */
+static int
+prefetch_dist(const SiftAggVet *v, BlockNumber first, BlockNumber last)
+{
+	return first == last || v->heap->rd_rel->relam != HEAP_TABLE_AM_OID ? 0 : Min(VET_PREFETCH_DIST, effective_io_concurrency);
+}
+
 static bool
 row_visible(SiftAggVet *v, uint64 addr)
 {
@@ -116,20 +140,29 @@ sift_agg_vet_mask(SiftAggVet *v, const uint64 *tid, int off, bool visible, int n
 				dead = 0,
 				active = 0;
 	bool		vm_used = false;
+	int			dist = 0;
+	uint16		pf = 0;
 
 	for (int w = 0; w < words; w++)
 		active += sift_pc64(bs->mask[w]);
+	v->vm_blk = InvalidBlockNumber;
 	if (!visible)
 		ndirty = dirty_rows(v, tid, off, words, bs, IsMVCCSnapshot(v->snap), dirty, &vm_used);
 	if (vm_used && v->vm_trusted != NULL && !v->vm_trusted(v->vm_arg))
 		ndirty = dirty_rows(v, tid, off, words, bs, false, dirty, &vm_used);
 	if (ndirty > 1)
+	{
 		qsort(dirty, ndirty, sizeof(VetRow), by_block);
+		dist = prefetch_dist(v, dirty[0].blk, dirty[ndirty - 1].blk);
+		pf = prefetch_to(v, dirty, ndirty, 0, dist);
+	}
 	for (uint16 i = 0; i < ndirty; i++)
 	{
 		const VetRow *r = &dirty[i];
 		ItemPointerData ptr;
 
+		if (dist > 0 && i > 0 && r->blk != dirty[i - 1].blk)
+			pf = prefetch_to(v, dirty, ndirty, pf, 1);
 		ItemPointerSet(&ptr, r->blk, r->off);
 		if (!fetch_tid(v, &ptr))
 		{

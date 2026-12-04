@@ -18,6 +18,7 @@
 #include "col/f2/meta.h"
 #include "core/f2/col_delta_anchor.h"
 #include "col/f2/agg/bridge.h"
+#include "col/f2/agg/colstat.h"
 #include "col/f2/agg/read.h"
 #include "col/f2/l0/stage.h"
 #include "col/f2/l0/slab.h"
@@ -25,6 +26,20 @@
 #include "col/f2/view.h"
 #include "col/granule/granule.h"
 #include "core/memtrack.h"
+
+/*
+ * Asked by the vet once a batch, after it read the map: a VACUUM removes rows from the index (a new manifest) before it marks their pages all-visible (core/f2/vis.h), and the rows of a bridge
+ * come from parts merged together, so the manifest of the plan is what the map is held to. The version only grows: once moved on, the map is not trusted for the rest of the scan
+ */
+static bool
+vm_trusted(void *arg)
+{
+	F2AggCtx   *c = arg;
+
+	pg_read_barrier();
+	c->vm_untrusted |= !IsMVCCSnapshot(c->snap) || sift_vis_f2_manifest_now(c->index) != c->plan->manifest_version;
+	return !c->vm_untrusted;
+}
 
 F2AggCtx *
 f2agg_begin(MemoryContext cx, Snapshot snap, Oid indexoid)
@@ -47,10 +62,10 @@ f2agg_begin(MemoryContext cx, Snapshot snap, Oid indexoid)
 		c->staged_px = sift_f2_staged_index(staged, nstaged);
 	}
 	c->plan = sift_plan_cache_get(c->index, cx);
-	c->vm_blk = InvalidBlockNumber;
 	sift_xid_cache_init(&c->xc, snap);
-	c->fetch = sift_table_index_fetch_begin(c->heap);
-	c->slot = table_slot_create(c->heap, NULL);
+	sift_agg_vet_begin(&c->vet, c->heap, snap, &c->stats);
+	sift_agg_vis_ask_index(&c->vet, c->index);
+	sift_agg_vet_fence(&c->vet, vm_trusted, c);
 	MemoryContextSwitchTo(old);
 	return c;
 }
@@ -60,10 +75,7 @@ f2agg_end(F2AggCtx *c)
 {
 	if (c->dirty_rows > 0)
 		sift_stat_add(SIFT_STAT_ROWS_DIRTY, (int64) c->dirty_rows);
-	if (BufferIsValid(c->vmbuf))
-		ReleaseBuffer(c->vmbuf);
-	ExecDropSingleTupleTableSlot(c->slot);
-	table_index_fetch_end(c->fetch);
+	sift_agg_vet_end(&c->vet);
 	table_close(c->heap, AccessShareLock);
 	index_close(c->index, AccessShareLock);
 }
@@ -109,7 +121,6 @@ f2agg_part_open(F2AggCtx *c, const SiftPartitionEntry *e, const SiftPartDesc *d,
 	p->dir = sift_part_granule_dir(c->index, p->part);
 	p->cd = sift_cdi_part_map(c->index, e, p->part, &c->xc);
 	c->vm_untrusted |= sift_dvd_part_takes(d);
-	c->vm_blk = InvalidBlockNumber;
 	if (d->dv_blk != InvalidBlockNumber)
 	{
 		uint16	   *rows = palloc(Max(p->ngranules, 1) * sizeof(uint16));
@@ -365,45 +376,33 @@ f2agg_zones(F2AggCtx *c, const F2AggPart *p, int leaf)
 	return z;
 }
 
-/*
- * Called after the map was read: a VACUUM removes rows from the index (a new manifest) before it marks their pages all-visible (core/f2/vis.h), and the rows of a bridge come from parts merged
- * together, so the manifest of the plan is what the map is held to
- */
-static bool
-vm_trusted(F2AggCtx *c)
+uint16
+f2agg_vet(F2AggCtx *c, const uint64 *tid, int n, bool settled, uint64 *mask)
 {
-	pg_read_barrier();
-	return IsMVCCSnapshot(c->snap) && !c->vm_untrusted && sift_col_meta_read(c->index).manifest_version == c->plan->manifest_version;
+	SiftBatchSel bs;
+	const int	words = (n + 63) / 64;
+	uint16		left;
+
+	memset(bs.mask, 0, sizeof(bs.mask));
+	memcpy(bs.mask, mask, words * sizeof(uint64));
+	left = sift_agg_vet_mask(&c->vet, tid, 0, settled, n, &bs);
+	memcpy(mask, bs.mask, words * sizeof(uint64));
+	return left;
 }
 
 bool
-f2agg_row_visible(F2AggCtx *c, uint64 addr)
+f2agg_part_settled(F2AggCtx *c, const F2AggPart *p)
 {
-	ItemPointerData tid;
-	bool		again = false,
-				dead = false;
-
-	sift_f2_tid_set(&tid, addr);
-	if (ItemPointerGetBlockNumber(&tid) != c->vm_blk)
-	{
-		c->vm_blk = ItemPointerGetBlockNumber(&tid);
-		c->vm_visible = VM_ALL_VISIBLE(c->heap, c->vm_blk, &c->vmbuf) && vm_trusted(c);
-	}
-	return c->vm_visible || table_index_fetch_tuple(c->fetch, &tid, c->snap, c->slot, &again, &dead);
+	return p != NULL && sift_agg_vis_part_settled(&c->vet, p->d);
 }
 
 bool
 f2agg_fetch(F2AggCtx *c, uint64 addr, const AttrNumber *attnos, int n, Datum *values, bool *isnull)
 {
-	ItemPointerData tid;
-	bool		again = false,
-				dead = false;
-
-	sift_f2_tid_set(&tid, addr);
-	if (!table_index_fetch_tuple(c->fetch, &tid, c->snap, c->slot, &again, &dead))
+	if (!sift_agg_vet_fetch(&c->vet, addr))
 		return false;
 	for (int i = 0; i < n; i++)
-		values[i] = slot_getattr(c->slot, attnos[i], &isnull[i]);
+		values[i] = slot_getattr(c->vet.slot, attnos[i], &isnull[i]);
 	return true;
 }
 

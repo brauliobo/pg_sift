@@ -21,7 +21,7 @@
 #include "col/f2/part/vis.h"
 #include "core/damage.h"
 #include "core/dispatch.h"
-#include "core/shm/manifest.h"
+#include "core/f2/vis.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "table/f2/gcache.h"
 #include "table/f2/row/state.h"
@@ -136,15 +136,6 @@ fetch_new(Relation rel, MemoryContext parent, bool held)
 	f->rowcx = AllocSetContextCreate(parent, "sift f2 fetch row", ALLOCSET_SMALL_SIZES);
 	f->frames = MemoryContextAllocZero(parent, Max(RelationGetDescr(rel)->natts, 1) * sizeof(SiftF2Frame *));
 	return f;
-}
-
-/* The manifest version of the relation, from shared memory when it is there */
-static uint64
-manifest_version(Relation rel)
-{
-	SiftShmIndexMeta peek;
-
-	return sift_shm_manifest_peek(&rel->rd_locator, &peek) ? peek.manifest_version : sift_col_meta_read(rel).manifest_version;
 }
 
 bool
@@ -346,7 +337,7 @@ fetch_one(SiftTblF2Fetch *f, uint64 tid, Snapshot snapshot, TupleTableSlot *slot
 	fetch_snapshot(f, snapshot);
 	/* Acquire the page predicate lock before reading the manifest/slabs so a concurrent writer's conflict-in check cannot slip past before we lock. */
 	sift_tbl_f2_predicate_point(rel, tid, snapshot);
-	row = f->gb != NULL && !f->vis.serializable && !sift_stage_holds_in(rel, tid, tid) && f->gb_version == manifest_version(rel) ? row_in_granule(f->gb, tid) : -1;
+	row = f->gb != NULL && !f->vis.serializable && !sift_stage_holds_in(rel, tid, tid) && f->gb_version == sift_vis_f2_manifest_now(rel) ? row_in_granule(f->gb, tid) : -1;
 	ExecClearTuple(slot);
 	MemoryContextReset(f->rowcx);
 	if (row < 0)
@@ -358,7 +349,7 @@ fetch_one(SiftTblF2Fetch *f, uint64 tid, Snapshot snapshot, TupleTableSlot *slot
 			return true;
 		fetch_drop_granule(f);
 		f->store = sift_f2_store_open(rel);
-		f->gb_version = manifest_version(rel);
+		f->gb_version = sift_vis_f2_manifest_now(rel);
 		if (!sift_tbl_f2_locate_or_wait(rel, f->store, tid, snapshot, &loc, &waiting))
 		{
 			if (waiting)
@@ -419,7 +410,7 @@ tx_fetch_for(Relation rel)
 {
 	SiftTblF2Fetch *f = tx_fetch;
 	SiftF2Store *store = sift_f2_store_open(rel);
-	uint64		version = manifest_version(rel);
+	uint64		version = sift_vis_f2_manifest_now(rel);
 
 	if (f == NULL || f->base.rel != rel || tx_relid != RelationGetRelid(rel) || tx_manifest_version != version || f->store != store)
 	{

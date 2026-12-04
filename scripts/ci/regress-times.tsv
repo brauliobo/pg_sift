@@ -1023,6 +1023,7 @@ col/f2/dv_aborted_deleter_fold	1.32
 col/f2/dv_delta_chunks	0.36
 col/f2/exotic_values	0.29
 col/f2/ext_safety	0.76
+col/f2/f2src_vis_fence	0.47
 col/f2/float_zones	4.29
 col/f2/flush_slab_turnover	0.50
 col/f2/framed_chunks	0.91

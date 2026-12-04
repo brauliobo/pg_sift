@@ -8,7 +8,7 @@
 # commits, rolls back to a savepoint, rolls back, prepares, and when its backend exits.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 20
+plan 21
 node_init lo 50 "autovacuum = off
 sift.async_maintenance = off
 sift.test_create_format1 = off
@@ -22,7 +22,19 @@ sql lo "CREATE EXTENSION pg_sift_test CASCADE" \
 	"CREATE TABLE c (k int PRIMARY KEY, v int) USING sift_table" \
 	"INSERT INTO a SELECT g, 0 FROM generate_series(1, 12000) g" \
 	"INSERT INTO b SELECT g, 0 FROM generate_series(1, 12000) g" \
-	"INSERT INTO c SELECT g, 0 FROM generate_series(1, 12000) g" >/dev/null || bail "setup failed"
+	"INSERT INTO c SELECT g, 0 FROM generate_series(1, 12000) g" \
+	"CREATE FUNCTION lwlock_waits(samples int) RETURNS numeric LANGUAGE plpgsql AS \$\$
+DECLARE waiting int := 0; seen int := 0; w int; n int;
+BEGIN
+	FOR i IN 1 .. samples LOOP
+		PERFORM pg_stat_clear_snapshot();
+		SELECT count(*) FILTER (WHERE wait_event_type = 'LWLock'), count(*) INTO w, n FROM pg_stat_activity WHERE application_name = 'pgbench';
+		waiting := waiting + w;
+		seen := seen + n;
+		PERFORM pg_sleep(0.05);
+	END LOOP;
+	RETURN round(100.0 * waiting / greatest(seen, 1), 1);
+END \$\$" >/dev/null || bail "setup failed"
 
 stats() { sql lo "SELECT $1 FROM sift._test_rowlock_stats()"; }
 sums() { sql lo "SELECT (SELECT sum(v) FROM a) || ' ' || (SELECT sum(v) FROM b) || ' ' || (SELECT sum(v) FROM c)"; }
@@ -96,20 +108,41 @@ out=$(sums)
 check "the prepared transaction changes its rows" test "$out" == "14600 14600 5600"
 
 # A writer holds 18,000 rows, the stripes overflow into chunks: a backend that locks rows of those stripes maps the area once, not once a transaction, and 32 writers of disjoint rows keep the rate
-# they have while a writer of 100 rows holds them. The rates are the medians of three windows of each, taken in turns on the same rows (a rollback to the savepoint gives the chunks back)
-printf '\\set k 6001 + :client_id * 187 + random(0, 186)\nUPDATE c SET v = v + 1 WHERE k = :k;\n' >"$D/disjoint.pgb"
+# they have while a writer of 100 rows holds them. The writers lock their rows (FOR UPDATE): an update would leave entries of committed updates in the stripes for the snapshot of the holder, more
+# with each window, and overflow them in the windows of 100 rows too. A shared host changes the transactions a second several times over within one window, not what one costs: a window counts the
+# CPU time the writers' backends take a transaction (what the postmaster reaped of them, over the transactions pgbench counted), which a longer probe of a stripe or a lock they spin on raises,
+# and the share of the writers that wait on a lock (pg_stat_activity, sampled), which a lock they queue on raises. The medians of three windows of each, taken in turns on the same rows (a
+# rollback to the savepoint gives the chunks back)
+printf '\\set k 6001 + :client_id * 187 + random(0, 186)\nSELECT 1 FROM c WHERE k = :k FOR UPDATE;\n' >"$D/disjoint.pgb"
 BENCH_SECS=$(knob SIFT_LOCK_OVERFLOW_BENCH_SECS 3 2)
-rate() { pgbench -n -c 32 -j 4 -T "$BENCH_SECS" -f "$D/disjoint.pgb" -h "$(node_sock lo)" -p "$(port lo)" -U postgres -d "$(node_db lo)" 2>&1 | sed -n 's/^tps = \([0-9.]*\) .*/\1/p'; }
+real_node lo "a count of the CPU time of its backends"
+pm=$(head -n 1 "$D/data/postmaster.pid")
+reaped() { awk '{ print $16 + $17 }' "/proc/$pm/stat"; }
+children() { pgrep -P "$pm" | wc -l; }
+writers() { sql lo "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'pgbench'"; }
+# a window: the microseconds of CPU a transaction, and the percent of the samples of the writers that wait on an LWLock
+window() {
+	local kids t0 bench waits tx
+	kids=$(children) t0=$(reaped)
+	pgbench -n -c 32 -j 4 -T "$BENCH_SECS" -f "$D/disjoint.pgb" -h "$(node_sock lo)" -p "$(port lo)" -U postgres -d "$(node_db lo)" >"$D/bench.out" 2>&1 &
+	bench=$!
+	wait_for "[[ \$(writers) -ge 32 ]]" 60 || bail "the writers did not connect"
+	waits=$(sql lo "SELECT lwlock_waits(30)")
+	wait "$bench" || bail "pgbench failed: $(tail -n 3 "$D/bench.out")"
+	tx=$(sed -n 's/^number of transactions actually processed: \([0-9]*\).*/\1/p' "$D/bench.out")
+	wait_for "[[ \$(children) -le $kids ]]" 60 || bail "the backends of the writers did not exit"
+	awk -v t="$(($(reaped) - t0))" -v n="$tx" -v hz="$(getconf CLK_TCK)" -v w="$waits" 'BEGIN { printf "%.1f %s\n", t * 1e6 / hz / n, w }'
+}
 median() { printf '%s\n' "$@" | sort -g | sed -n 2p; }
 sess_open lo ho
 sess_say ho "BEGIN; $(bump a 1 100); \\echo small"
 wait_for "grep -q '^small\$' $D/ho.out" 60 || bail "the holder of 100 rows did not take them"
 base=() ovf=()
 for i in 1 2 3; do
-	base+=("$(rate)")
+	base+=("$(window)")
 	sess_say ho "SAVEPOINT big; $(bump a 101 12000); $(bump b 1 6000); \\echo held$i"
 	wait_for "grep -q '^held$i\$' $D/ho.out" 60 || bail "the holder of 18,000 rows did not take them"
-	ovf+=("$(rate)")
+	ovf+=("$(window)")
 	sess_say ho "ROLLBACK TO SAVEPOINT big; \\echo small$i"
 	wait_for "grep -q '^small$i\$' $D/ho.out" 60 || bail "the holder did not give back the 17,900 rows"
 done
@@ -125,10 +158,14 @@ sess_say wr "COMMIT; \\echo out"
 wait_for "grep -q '^out\$' $D/wr.out" 60 || bail "the second writer did not commit"
 out="$mapped_in segments mapped in the transaction, $(maps) after it"
 check "a backend keeps the area of the chunks mapped from one transaction to the next" test "$(maps)" -ge "$mapped_in"
-base_tps=$(median "${base[@]}") ovf_tps=$(median "${ovf[@]}")
-out="32 writers: $base_tps tps (of ${base[*]}) while a writer holds 100 rows, $ovf_tps tps (of ${ovf[*]}) while it holds 18,000 in chunks"
+cpu() { median $(printf '%s\n' "$@" | cut -d' ' -f1); }
+waits() { median $(printf '%s\n' "$@" | cut -d' ' -f2); }
+base_us=$(cpu "${base[@]}") ovf_us=$(cpu "${ovf[@]}") base_w=$(waits "${base[@]}") ovf_w=$(waits "${ovf[@]}")
+out="32 writers: $base_us us of CPU a transaction and $base_w% of them waiting on a lock while a writer holds 100 rows, $ovf_us us and $ovf_w% while it holds 18,000 in chunks"
+out+=" (windows of 100 rows: ${base[*]}; of 18,000: ${ovf[*]})"
 diag "$out"
-check "32 writers of disjoint rows keep 60% of their rate while the stripes have chunks" awk -v a="$base_tps" -v b="$ovf_tps" 'BEGIN { exit !(b >= 0.6 * a) }'
+check "32 writers of disjoint rows keep 60% of their rate while the stripes have chunks" awk -v a="$base_us" -v b="$ovf_us" 'BEGIN { exit !(0.6 * b <= a) }'
+check "32 writers of disjoint rows do not queue on a lock while the stripes have chunks" awk -v a="$base_w" -v b="$ovf_w" 'BEGIN { exit !(b <= a + 20) }'
 sess_say ho "ROLLBACK;"
 sess_close ho; sess_close wr
 check "no backend died" test "$(node_log lo | grep -ac 'terminated by signal')" -eq 0

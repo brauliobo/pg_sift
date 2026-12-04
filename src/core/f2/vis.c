@@ -8,6 +8,7 @@
 #include "col/f2/del/delvec_delta.h"
 #include "core/popcount.h"
 #include "core/f2/vis.h"
+#include "core/shm/manifest.h"
 
 void
 sift_vis_f2_begin(SiftVisF2Guard *g, Relation index, uint64 manifest_ver)
@@ -34,7 +35,9 @@ sift_vis_f2_part(SiftVisF2Guard *g, const SiftPartitionEntry *e, const SiftPartD
 uint64
 sift_vis_f2_manifest_now(Relation index)
 {
-	return sift_col_meta_read(index).manifest_version;
+	SiftShmIndexMeta peek;
+
+	return sift_shm_manifest_peek(&index->rd_locator, &peek) ? peek.manifest_version : sift_col_meta_read(index).manifest_version;
 }
 
 void
@@ -81,7 +84,7 @@ sift_vis_f2_current(SiftVisF2Guard *g)
 		return false;
 	g->moved = g->dv_len != 0 && sift_dv_stream_len(g->index, g->dv_blk) != g->dv_len;
 	pg_read_barrier();
-	now = sift_col_meta_read(g->index).manifest_version;
+	now = sift_vis_f2_manifest_now(g->index);
 	if (!g->moved && now != g->checked_ver)
 	{
 		g->moved = !part_unchanged(g);

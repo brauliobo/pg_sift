@@ -15,6 +15,7 @@
 #include "executor/tuptable.h"
 #include "nodes/execnodes.h"
 
+#include "agg/vet.h"
 #include "agg/vexpr.h"
 #include "col/f2/f2.h"
 #include "col/f2/cache.h"
@@ -35,12 +36,9 @@ typedef struct F2AggCtx
 	const SiftPlanSnapshot *plan;
 	Snapshot	snap;
 	const SiftPendDelIndex *staged_px;	/* the rows its transaction deleted, as a set the pending deletes of each partition add to */
-	IndexFetchTableData *fetch;
-	TupleTableSlot *slot;
-	Buffer		vmbuf;
-	BlockNumber vm_blk;			/* the heap block vm_visible is of, in the part last opened: a part opened asks the map and the manifest again */
-	bool		vm_visible;
-	bool		vm_untrusted;	/* a part was opened whose deletion vector can take delta tails, which change it without a new manifest: the map is not trusted */
+	SiftAggVet	vet;			/* the rows of a batch against the heap: the map is trusted while vm_trusted holds, asked once a batch */
+	SiftAggScanStats stats;
+	bool		vm_untrusted;	/* a part was opened whose deletion vector can take delta tails (they change it without a new manifest), or the manifest moved on from the plan's */
 	uint64		dirty_rows;
 	SiftXidCache xc;			/* the snapshot, for the column deltas of the partitions */
 } F2AggCtx;
@@ -108,8 +106,13 @@ extern void f2agg_slab(F2AggCtx *c, const SiftPartitionEntry *e, const SiftPendD
 /* The zones of a leaf over every granule of the part; NULL when the part keeps none for it */
 extern SiftZone *f2agg_zones(F2AggCtx *c, const F2AggPart *p, int leaf);
 
-/* Whether the heap shows the row at address addr to the snapshot (a page the visibility map has all visible needs no look) */
-extern bool f2agg_row_visible(F2AggCtx *c, uint64 addr);
+/*
+ * Clears the rows of mask (n rows at the addresses tid) the heap does not show to the snapshot; settled: they are of a part whose rows are as the heap shows them (sift_agg_vis_part_settled).
+ * Returns the rows left
+ */
+extern uint16 f2agg_vet(F2AggCtx *c, const uint64 *tid, int n, bool settled, uint64 *mask);
+/* Whether the rows of the part are as the heap shows them to the snapshot, but for the deletes the index holds (NULL: a slab, never) */
+extern bool f2agg_part_settled(F2AggCtx *c, const F2AggPart *p);
 
 /* The columns attnos[0 .. n-1] of the heap row at address addr; false when it is not visible to the snapshot */
 extern bool f2agg_fetch(F2AggCtx *c, uint64 addr, const AttrNumber *attnos, int n, Datum *values, bool *isnull);
