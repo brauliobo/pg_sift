@@ -33,6 +33,7 @@
 #include "storage/spin.h"
 #include "utils/rel.h"
 
+#include "core/damage.h"
 #include "table/dispatch.h"
 #include "table/rmgr_id.h"
 #include "table/wal.h"
@@ -359,8 +360,8 @@ tbl_decode(LogicalDecodingContext *ctx, XLogRecordBuffer *buf)
 	ReorderBufferChange *change;
 
 	if (hdr == NULL)
-		ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED), errmsg("the sift_table change at %X/%X holds %u bytes, fewer than the rows it names", LSN_FORMAT_ARGS(buf->origptr),
-															   XLogRecGetDataLen(r))));
+		SIFT_DAMAGE_OTHER_DATA(errmsg("the sift_table change at %X/%X holds %u bytes, fewer than the rows it names", LSN_FORMAT_ARGS(buf->origptr),
+									  XLogRecGetDataLen(r)));
 	rows = (const char *) (hdr + 1);
 	ReorderBufferProcessXid(ctx->reorder, xid, buf->origptr);
 	if (SnapBuildCurrentState(ctx->snapshot_builder) < SNAPBUILD_FULL_SNAPSHOT ||

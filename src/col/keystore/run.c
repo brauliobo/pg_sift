@@ -710,6 +710,8 @@ sift_keystore_word_codes(SiftKeyStore *ks, const int64 *words, uint32 nwords, in
 	*all_matched = nwords == 0;
 	if (nwords == 0)
 		return true;
+	if (!v->loaded)
+		pfree(view_refresh(ks));
 	word_index(ks);
 	if (v->word_slots == NULL)
 		return true;

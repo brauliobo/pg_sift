@@ -49,6 +49,7 @@
 #include "col/scope/scope.h"
 #include "col/keystore/keystore.h"
 #include "core/dispatch.h"
+#include "core/inspect.h"
 #include "core/maint/maint.h"
 #include "core/meta_peek.h"
 #include "core/restrict.h"
@@ -453,6 +454,7 @@ sift_col_value_store_drop_unused(PG_FUNCTION_ARGS)
 	HeapTuple	tup;
 	List	   *heaps = NIL;
 
+	sift_require_writable("sift._col_value_store_drop_unused()");
 	sift_scope_journal_drop_unused();
 	if (!OidIsValid(am))
 		PG_RETURN_VOID();

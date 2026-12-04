@@ -36,7 +36,7 @@ defaultsizes	col/f1/test/cube_damage.c	1
 defaultsizes	col/f1/test/set_damage.c	1
 defaultsizes	col/f1/test/unit_damage.c	1
 defaultsizes	col/f1/track/dv.c	2
-defaultsizes	col/f1/verify.c	5
+defaultsizes	col/f1/verify.c	3
 defaultsizes	col/f1/wbuf/batches.c	4
 defaultsizes	col/f1/wbuf/lookup.c	1
 defaultsizes	col/f1/wbuf/ref.c	2

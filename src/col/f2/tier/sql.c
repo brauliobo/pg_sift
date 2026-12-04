@@ -96,15 +96,20 @@ require_arg(FunctionCallInfo fcinfo, int i, const char *name)
 		ereport(ERROR, (errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED), errmsg("%s must not be null", name)));
 }
 
+#define USECS_PER_YEAR	(USECS_PER_DAY * 1461 / 4)	/* DAYS_PER_YEAR (365.25) days, as extract(epoch) counts a year */
+
+/* The microseconds of extract(epoch FROM iv) * 1000000, as the policy readers (col/f2/tier/policy.c) convert the stored interval */
 static int64
 interval_us(const Interval *iv)
 {
 	int64		day,
 				month,
+				year,
 				us;
 
-	if (pg_mul_s64_overflow(iv->day, USECS_PER_DAY, &day) || pg_mul_s64_overflow(iv->month, 30 * USECS_PER_DAY, &month) ||
-		pg_add_s64_overflow(iv->time, day, &us) || pg_add_s64_overflow(us, month, &us))
+	if (pg_mul_s64_overflow(iv->day, USECS_PER_DAY, &day) || pg_mul_s64_overflow(iv->month % MONTHS_PER_YEAR, DAYS_PER_MONTH * USECS_PER_DAY, &month) ||
+		pg_mul_s64_overflow(iv->month / MONTHS_PER_YEAR, USECS_PER_YEAR, &year) ||
+		pg_add_s64_overflow(iv->time, day, &us) || pg_add_s64_overflow(us, month, &us) || pg_add_s64_overflow(us, year, &us))
 		ereport(ERROR, (errcode(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), errmsg("interval out of range")));
 	return us;
 }

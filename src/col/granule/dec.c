@@ -120,12 +120,13 @@ group_total(const SiftGranuleView *v, int col)
 	return total;
 }
 
-/* The decode of values [k0, k1) reads those the chunk holds */
-static void
+/* The decode of values [k0, k1) reads those the chunk holds: their count */
+static int
 values_hold(const SiftChunk *c, int64 k0, int64 k1)
 {
 	if (k0 < 0 || k1 < k0 || k1 > c->nnonnull)
 		SIFT_FAIL_CORRUPT("sift: values [%lld, %lld) are read of a chunk that holds %d", (long long) k0, (long long) k1, c->nnonnull);
+	return (int) (k1 - k0);
 }
 
 static void
@@ -564,9 +565,8 @@ void
 sift_chunk_ints(const SiftChunk *c, int k0, int k1, int64 *out)
 {
 	const char *body = c->body;
-	int			n = k1 - k0;
+	int			n = values_hold(c, k0, k1);
 
-	values_hold(c, k0, k1);
 	switch (c->enc)
 	{
 		case SIFT_CENC_ALL_NULL:
@@ -646,7 +646,10 @@ sift_chunk_ints_sel(const SiftChunk *c, const uint32 *idx, int m, int64 *out)
 	if (cc == NULL)
 	{
 		for (int i = 0; i < m; i++)
-			sift_chunk_ints(c, idx[i], idx[i] + 1, &out[i]);
+		{
+			values_hold(c, idx[i], (int64) idx[i] + 1);
+			sift_chunk_ints(c, (int) idx[i], (int) idx[i] + 1, &out[i]);
+		}
 		return;
 	}
 	sift_cc_decode_sel(cc, idx, m, out);
@@ -657,9 +660,8 @@ void
 sift_chunk_f8(const SiftChunk *c, int k0, int k1, double *out)
 {
 	const char *body = c->body;
-	int			n = k1 - k0;
+	int			n = values_hold(c, k0, k1);
 
-	values_hold(c, k0, k1);
 	switch (c->enc)
 	{
 		case SIFT_CENC_ALL_NULL:

@@ -34,6 +34,7 @@
 #include "utils/timestamp.h"
 
 #include "col/f1/am.h"
+#include "core/inspect.h"
 #include "core/dispatch.h"
 #include "core/restrict.h"
 #include "core/visibility/visibility.h"
@@ -388,6 +389,7 @@ sift_col_track_convert(PG_FUNCTION_ARGS)
 {
 	int			n = 0;
 
+	sift_require_writable("sift.col_track_convert()");
 	if (!superuser())
 		ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_PRIVILEGE), errmsg("must be superuser to convert the triggers of track_changes")));
 	foreach_ptr(TrackTrigger, t, our_triggers(sift_col_track_function(false)))

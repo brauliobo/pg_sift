@@ -37,6 +37,15 @@ check_cubes(Relation rel, const SiftPart *part, const SiftPreaggSecHdr *hdr, con
 			(cd->bin_meas != 0 && (!isfinite(cd->bin_cut[0]) || !isfinite(cd->bin_cut[1]) || !(cd->bin_cut[0] < cd->bin_cut[1]))) ||
 			cd->gran_dir_off % sizeof(uint32) != 0 || (uint64) cd->gran_dir_off + ((uint64) hdr->ngranules + 1) * sizeof(uint32) > len || cd->cells_off > len)
 			CORRUPT(rel, part, "a cube");
+		for (int d = 0; d < cd->ndims; d++)
+			if (cd->dim_leaf[d] >= part->hdr.ncols)
+				CORRUPT(rel, part, "a dimension of a cube");
+		for (int m = 0; m < cd->nmeasures; m++)
+			if (cd->meas_leaf[m] >= part->hdr.ncols)
+				CORRUPT(rel, part, "a measure of a cube");
+		for (int d = 0; d < cd->ndistinct; d++)
+			if (cd->dist_leaf[d] >= part->hdr.ncols)
+				CORRUPT(rel, part, "a distinct column of a cube");
 	}
 }
 

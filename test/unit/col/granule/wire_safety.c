@@ -157,7 +157,7 @@ test_cc_decode_sel_u32_wrap(void)
 {
 	enum
 	{
-		NROWS = 4096,
+		NROWS = 4000,
 		M = 2 + GATHER_RUN
 	};
 	int64	   *keys = palloc(NROWS * sizeof(int64));
@@ -204,6 +204,15 @@ f8_sel(void *arg)
 }
 
 static void
+ints_sel(void *arg)
+{
+	ChunkSel   *s = arg;
+	int64		out[1];
+
+	sift_chunk_ints_sel(&s->c, s->idx, 1, out);
+}
+
+static void
 ints_range(void *arg)
 {
 	ChunkSel   *s = arg;
@@ -229,6 +238,8 @@ test_chunk_sel_oob_and_u32max(void)
 	s.k0 = 3;
 	s.k1 = 1;
 	SIFT_CHECKF(corrupt(ints_range, &s), "values [3, 1): %s", pgshim_errmsg);
+	s.idx[0] = INT32_MAX;
+	SIFT_CHECKF(corrupt(ints_sel, &s), "value %d of 4 selected: %s", INT32_MAX, pgshim_errmsg);
 	free(body);
 }
 

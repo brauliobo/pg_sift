@@ -57,14 +57,16 @@ sift_sdict_intern(SiftScopeDict *d, const char *s, uint32 len)
 		d->len = d->len == NULL ? MemoryContextAlloc(d->mcxt, cap * sizeof(uint32)) : repalloc(d->len, cap * sizeof(uint32));
 		d->cap = cap;
 	}
+	if ((d->n + 1) * 2 > d->nslot)
+	{
+		sdict_rehash(d, d->nslot * 2);
+		for (h = hash_bytes((const unsigned char *) s, len) & (d->nslot - 1); d->slot[h] != 0; h = (h + 1) & (d->nslot - 1))
+			;
+	}
 	d->str[d->n] = MemoryContextAlloc(d->mcxt, len + 1);
 	memcpy(d->str[d->n], s, len);
 	d->len[d->n] = len;
-	d->n++;
-	if (d->n * 2 > d->nslot)
-		sdict_rehash(d, d->nslot * 2);
-	else
-		d->slot[h] = d->n;
+	d->slot[h] = ++d->n;
 	return d->n - 1;
 }
 

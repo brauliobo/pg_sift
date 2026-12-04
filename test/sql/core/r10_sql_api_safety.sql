@@ -66,8 +66,15 @@ SELECT sift.drop_projection('r10_ro', 'p');
 SELECT sift.upgrade_table('r10_ro');
 SELECT sift.table_set_option('r10_ro', 'key_order', 'id');
 SELECT sift.table_reset_option('r10_ro', 'key_order');
+SELECT sift.set_tier_policy('r10_ro', 'file:///nonexistent', '30 days');
+SELECT sift.promote('r10_dim_col');
+SELECT sift.merge('r10_dim_col');
+SELECT * FROM sift.col_refresh('r10_dim_col');
+SELECT sift.col_track_convert();
+SELECT sift._col_value_store_drop_unused();
 RESET default_transaction_read_only;
 SELECT sift.set_ttl('r10_ro', 'at', '-400000 years');
+SELECT sift.set_ttl('r10_ro', 'at', '295000 years');
 SELECT sift.set_ttl('r10_ro', 'at', '-1 day');
 SELECT count(*) AS rows_kept FROM r10_ro;
 

@@ -144,3 +144,6 @@ LIB_core/f2/fsm_corrupt_pages = core/f2/meta.c core/page_io.c
 LIB_core/f2/manifest = core/f2/chain_io.c
 LIB_core/tierdir_fsm = core/f2/chain_io.c
 LIB_core/f2/fsm = core/f2/fsm/lists.c
+
+TESTS += col/scope/journal_pending
+AUTOSTUB += col/scope/journal_pending

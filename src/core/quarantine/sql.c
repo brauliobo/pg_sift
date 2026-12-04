@@ -116,16 +116,14 @@ sift_meta_quarantined(PG_FUNCTION_ARGS)
 {
 	Oid			indexoid = PG_GETARG_OID(0);
 	Relation	rel;
-	bool		flagged = false;
+	bool		busy,
+				flagged = false;
 
-	if (!sift_may_inspect_rel(indexoid) || !ConditionalLockRelationOid(indexoid, AccessShareLock))
+	if (!sift_may_inspect_rel(indexoid) || (rel = sift_try_open_listed(indexoid, AccessShareLock, &busy)) == NULL)
 		PG_RETURN_BOOL(false);
-	rel = try_relation_open(indexoid, NoLock);
-	if (rel != NULL && sift_quar_is_sift_index(rel))
+	if (sift_quar_is_sift_index(rel))
 		flagged = (sift_meta_peek_format(rel).flags & SIFT_META_QUARANTINED) != 0;
-	if (rel != NULL)
-		relation_close(rel, NoLock);
-	UnlockRelationOid(indexoid, AccessShareLock);
+	relation_close(rel, AccessShareLock);
 	PG_RETURN_BOOL(flagged);
 }
 

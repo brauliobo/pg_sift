@@ -171,7 +171,7 @@ time_literal(const char *p, SiftProjTime kind, int64 *out)
 	int64		y, mo, d, hh = 0, mi = 0, ss = 0, us = 0;
 
 	if (!read_digits(&p, 4, &y) || *p++ != '-' || !read_digits(&p, 2, &mo) || *p++ != '-' || !read_digits(&p, 2, &d) || mo < 1 || mo > 12 || d < 1 ||
-		d > sift_proj_days_from_civil(mo == 12 ? y + 1 : y, mo % 12 + 1, 1) - sift_proj_days_from_civil(y, (int) mo, 1))
+		d > sift_days_from_civil(mo == 12 ? y + 1 : y, mo % 12 + 1, 1) - sift_days_from_civil(y, (int) mo, 1))
 		return false;
 	*out = sift_days_from_civil(y, (int) mo, (int) d) - DAYS_1970_TO_2000;
 	if (kind == SPT_DATE)
