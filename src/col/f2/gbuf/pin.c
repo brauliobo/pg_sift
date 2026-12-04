@@ -29,9 +29,15 @@ sift_f2_pin_hold(SiftF2PartPin *pin)
 }
 
 void
-sift_f2_pin_unhold(SiftF2PartPin *pin)
+sift_f2_pin_disown(SiftF2PartPin *pin)
 {
 	ResourceOwnerForget(CurrentResourceOwner, PointerGetDatum(pin), &pin_hold_desc);
+}
+
+void
+sift_f2_pin_unhold(SiftF2PartPin *pin)
+{
+	sift_f2_pin_disown(pin);
 	sift_f2_pin_release(pin);
 }
 

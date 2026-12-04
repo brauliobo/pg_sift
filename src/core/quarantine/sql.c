@@ -3,11 +3,14 @@
  */
 #include "postgres.h"
 
+#include "access/htup_details.h"
 #include "access/relation.h"
+#include "catalog/pg_class.h"
 #include "funcapi.h"
 #include "miscadmin.h"
 #include "storage/lmgr.h"
 #include "utils/rel.h"
+#include "utils/syscache.h"
 #include "utils/tuplestore.h"
 
 #include "core/inspect.h"
@@ -20,7 +23,43 @@
 PG_FUNCTION_INFO_V1(sift_quarantine_rows);
 PG_FUNCTION_INFO_V1(sift_meta_quarantined);
 
-/* sift._quarantine(): the files of this database the registry knows, one row each (the view sift.quarantine joins them to their indexes) */
+/* Whether the index of the entry still has the file the entry names: a REINDEX gives it another, a DROP takes it */
+static bool
+file_current(const QuarEntry *e)
+{
+	HeapTuple	tup = SearchSysCache1(RELOID, ObjectIdGetDatum(e->indexoid));
+	bool		current = false;
+
+	if (HeapTupleIsValid(tup))
+	{
+		Form_pg_class c = (Form_pg_class) GETSTRUCT(tup);
+
+		current = c->relfilenode == e->file.rel && (OidIsValid(c->reltablespace) ? c->reltablespace : MyDatabaseTableSpace) == e->file.spc;
+		ReleaseSysCache(tup);
+	}
+	return current;
+}
+
+/* The entries of copy whose index still has their file, first, and how many; those of the files gone leave the registry */
+static int
+reap_gone(QuarShm *q, QuarEntry *copy, int n)
+{
+	QuarEntry  *gone = palloc(sizeof(QuarEntry) * Max(n, 1));
+	int			live = 0,
+				ngone = 0;
+
+	for (int i = 0; i < n; i++)
+		if (file_current(&copy[i]))
+			copy[live++] = copy[i];
+		else
+			gone[ngone++] = copy[i];
+	if (ngone > 0)
+		sift_quar_reap(q, gone, ngone);
+	pfree(gone);
+	return live;
+}
+
+/* sift._quarantine(): the files of this database the registry knows that are still their index's, one row each (the view sift.quarantine joins them to their indexes); the others leave it */
 Datum
 sift_quarantine_rows(PG_FUNCTION_ARGS)
 {
@@ -43,6 +82,7 @@ sift_quarantine_rows(PG_FUNCTION_ARGS)
 		for (int i = 0; i < QUAR_LOCAL; i++)
 			if (sift_quar_local[i].used && sift_quar_local[i].file.db == MyDatabaseId)
 				copy[n++] = sift_quar_local[i];
+	n = reap_gone(q, copy, n);
 	for (int i = 0; i < n; i++)
 	{
 		Datum		v[11];
@@ -85,3 +125,37 @@ sift_meta_quarantined(PG_FUNCTION_ARGS)
 	PG_RETURN_BOOL(flagged);
 }
 
+
+#ifdef SIFT_TESTING
+PG_FUNCTION_INFO_V1(sift_test_quarantine_active);
+
+/* sift._test_quarantine_active(): the entries in force for the indexes of this database, and whether the count of the registry is the number of all those in force */
+Datum
+sift_test_quarantine_active(PG_FUNCTION_ARGS)
+{
+	QuarShm    *q = sift_quar_table();
+	TupleDesc	desc;
+	Datum		v[2];
+	bool		nulls[2] = {false};
+	int			here = 0,
+				all = 0;
+
+	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &desc) == TYPEFUNC_COMPOSITE, "return type must be a row type");
+	if (q != NULL)
+	{
+		LWLockAcquire(&q->lock, LW_SHARED);
+		for (int i = 0; i < Min(q->nused, sift_quar_entries()); i++)
+			if (q->entry[i].used && q->entry[i].confirmed)
+			{
+				all++;
+				here += q->entry[i].file.db == MyDatabaseId;
+			}
+		v[1] = BoolGetDatum(pg_atomic_read_u32(&q->active_count) == (uint32) all);
+		LWLockRelease(&q->lock);
+	}
+	else
+		v[1] = BoolGetDatum(true);
+	v[0] = Int32GetDatum(here);
+	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(BlessTupleDesc(desc), v, nulls)));
+}
+#endif

@@ -67,13 +67,13 @@ sift_tbl_f2_prune_spans(const SiftTblF2Prune *p, Relation rel, SiftF2Store *stor
 
 	if (prune || ngranules == 0)
 	{
-		SiftF2PartPin *pin = sift_f2_pin_open(rel, store, d, (uint32) e->part_id);
+		SiftF2PartPin *pin = sift_f2_pin_hold(sift_f2_pin_open(rel, store, d, (uint32) e->part_id));
 		int			nspans = -1;
 
 		if (prune && pin->col_map == NULL)
 			nspans = sift_f2_granule_spans(rel, pin->part, &p->f, &p->keys, &p->plan, spans, CurrentMemoryContext);
 		ngranules = pin->part->hdr.ngranules;
-		sift_f2_pin_release(pin);
+		sift_f2_pin_unhold(pin);
 		if (nspans >= 0)
 			return nspans;
 	}

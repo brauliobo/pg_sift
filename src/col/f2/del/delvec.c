@@ -457,7 +457,7 @@ dv_drop(SiftPartDesc *d)
 void
 sift_dv_settle_part(Relation rel, uint32 part_id, SiftPartDesc *d, FullTransactionId horizon, SiftExtent **release, int *nrelease, int *rel_cap)
 {
-	SiftF2PartPin *pin = sift_f2_pin_open_uncached(rel, sift_f2_store_open(rel), d, part_id);
+	SiftF2PartPin *pin = sift_f2_pin_hold(sift_f2_pin_open_uncached(rel, sift_f2_store_open(rel), d, part_id));
 	MemoryContext old = CurrentMemoryContext;
 	MemoryContext scx = AllocSetContextCreate(old, "sift dv settle", ALLOCSET_SMALL_SIZES);
 	FullTransactionId stripped = InvalidFullTransactionId;
@@ -484,9 +484,9 @@ sift_dv_settle_part(Relation rel, uint32 part_id, SiftPartDesc *d, FullTransacti
 	{
 		MemoryContextSwitchTo(old);
 		MemoryContextDelete(scx);
-		sift_f2_pin_release(pin);
 	}
 	PG_END_TRY();
+	sift_f2_pin_unhold(pin);
 }
 
 static char *

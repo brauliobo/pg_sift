@@ -105,15 +105,32 @@ fold_spilled_pair(void *arg, TupleTableSlot *cell, TupleTableSlot *sp)
 	fold_pair(se->st, se->fold, cell, sp);
 }
 
-/* every cell of the arms, and with a spine every pair of a cell and a spine row it matches, then the spine rows of a LEFT JOIN no cell matched */
+/* the spine rows of a LEFT JOIN no cell matched, each with a cell of nulls */
 static void
-fold_arms(TwoState *st, TwoFold *fold, EState *estate)
+fold_unmatched(TwoState *st, TwoFold *fold, TwoHash *hash)
 {
-	TwoHash    *hash = st->spine == NIL ? NULL : sift_two_hash_new(st->spine, linitial(st->css.custom_ps), CreateExprContext(estate), st->gcx);
-	TupleTableSlot *none;
+	TupleTableSlot *none = ExecStoreAllNullTuple(MakeSingleTupleTableSlot(ExecGetResultType(linitial(st->arms)), &TTSOpsVirtual));
 	TupleTableSlot *sp;
 
-	if (hash != NULL && sift_two_hash_spilled(hash))
+	PG_TRY();
+	{
+		while ((sp = sift_two_hash_unmatched(hash)) != NULL)
+			fold_pair(st, fold, none, sp);
+	}
+	PG_FINALLY();
+	{
+		ExecDropSingleTupleTableSlot(none);
+	}
+	PG_END_TRY();
+}
+
+/* every pair of a cell of the arms and a spine row it matches, then the spine rows of a LEFT JOIN no cell matched */
+static void
+fold_hashed(TwoState *st, TwoFold *fold, TwoHash *hash)
+{
+	TupleTableSlot *sp;
+
+	if (sift_two_hash_spilled(hash))
 	{
 		TwoSpillEmit se = {st, fold};
 		TupleDesc	cell_desc = st->arms != NIL ? ExecGetResultType(linitial(st->arms)) : NULL;
@@ -122,31 +139,42 @@ fold_arms(TwoState *st, TwoFold *fold, EState *estate)
 			for (TupleTableSlot *cell = ExecProcNode(arm); !TupIsNull(cell); cell = ExecProcNode(arm))
 				sift_two_hash_put_cell(hash, cell);
 		sift_two_hash_join_spilled(hash, cell_desc, fold_spilled_pair, &se);
-		sift_two_hash_close(hash);
 		return;
 	}
 	foreach_ptr(PlanState, arm, st->arms)
 		for (TupleTableSlot *cell = ExecProcNode(arm); !TupIsNull(cell); cell = ExecProcNode(arm))
 		{
-			if (hash == NULL)
-			{
-				fold_pair(st, fold, cell, NULL);
-				continue;
-			}
 			sift_two_hash_probe(hash, cell);
 			while ((sp = sift_two_hash_next(hash)) != NULL)
 				fold_pair(st, fold, cell, sp);
 		}
-	if (hash == NULL)
-		return;
 	if (sift_two_hash_left(hash))
+		fold_unmatched(st, fold, hash);
+}
+
+/* every cell of the arms, and with a spine every pair of a cell and a spine row it matches; the hash of the spine and its spill files go whichever way the fold ends */
+static void
+fold_arms(TwoState *st, TwoFold *fold, EState *estate)
+{
+	TwoHash    *hash;
+
+	if (st->spine == NIL)
 	{
-		none = ExecStoreAllNullTuple(MakeSingleTupleTableSlot(ExecGetResultType(linitial(st->arms)), &TTSOpsVirtual));
-		while ((sp = sift_two_hash_unmatched(hash)) != NULL)
-			fold_pair(st, fold, none, sp);
-		ExecDropSingleTupleTableSlot(none);
+		foreach_ptr(PlanState, arm, st->arms)
+			for (TupleTableSlot *cell = ExecProcNode(arm); !TupIsNull(cell); cell = ExecProcNode(arm))
+				fold_pair(st, fold, cell, NULL);
+		return;
 	}
-	sift_two_hash_close(hash);
+	hash = sift_two_hash_new(st->spine, linitial(st->css.custom_ps), CreateExprContext(estate), st->gcx);
+	PG_TRY();
+	{
+		fold_hashed(st, fold, hash);
+	}
+	PG_FINALLY();
+	{
+		sift_two_hash_close(hash);
+	}
+	PG_END_TRY();
 }
 
 /* every group into a sort by the keys of the GROUP BY, read back in order */

@@ -13,6 +13,7 @@ TESTING_REGRESS += quarantine/partitions
 TESTING_REGRESS += quarantine/persist
 TESTING_REGRESS += quarantine/prepared
 TESTING_REGRESS += quarantine/random
+TESTING_REGRESS += quarantine/reap
 TESTING_REGRESS += quarantine/silent
 TESTING_REGRESS += quarantine/track
 TESTING_REGRESS += quarantine/txstate

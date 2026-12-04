@@ -231,10 +231,10 @@ sift_f2_gcache_get(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 
 	gcache_evict_to(limit, entry_bytes);
 	if (sift_backend_cache_kb == 0 || pin->uncached || gcache_cached_bytes + entry_bytes > limit)
 	{
-		MemoryContextSetParent(gb->cx, TopTransactionContext);
+		sift_cache_adopt_in(gb->cx, TopTransactionContext);
 		return gb;
 	}
-	MemoryContextSetParent(gb->cx, gcache_cx);
+	sift_cache_adopt_in(gb->cx, gcache_cx);
 	gb->cached = true;
 	e = hash_search(gcache, &key, HASH_ENTER, NULL);
 	e->gb = sift_f2_gbuf_ref(gb);
