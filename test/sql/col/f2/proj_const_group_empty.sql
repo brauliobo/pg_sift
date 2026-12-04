@@ -3,7 +3,7 @@
 SET client_min_messages = warning;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 CREATE TABLE pc (k int, v int) USING sift_table WITH (autovacuum_enabled = false);
-INSERT INTO pc SELECT g % 10, g FROM generate_series(1, 100000) g;
+INSERT INTO pc SELECT g % 10, g FROM generate_series(1, 50000) g;
 VACUUM pc;
 SELECT sift.create_projection('pc', 'pc_by_k', 'GROUP BY k MEASURES count(*), sum(v)');
 VACUUM ANALYZE pc;

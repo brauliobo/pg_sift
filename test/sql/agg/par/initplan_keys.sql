@@ -55,12 +55,14 @@ FROM want ORDER BY q;
 CREATE FUNCTION leader_int(v int) RETURNS int LANGUAGE plpgsql STABLE PARALLEL RESTRICTED AS $$ BEGIN RETURN v; END $$;
 CREATE FUNCTION leader_ints(v int[]) RETURNS int[] LANGUAGE plpgsql STABLE PARALLEL RESTRICTED AS $$ BEGIN RETURN v; END $$;
 CREATE TABLE docs (id int NOT NULL, doc jsonb NOT NULL) WITH (autovacuum_enabled = false);
+-- 13 granules of 8192 rows, as facts: the parallel scan has units to share
 INSERT INTO docs SELECT i, jsonb_build_object('k', i % 7) FROM generate_series(1, 106496) i;
 CREATE INDEX docs_col ON docs USING sift_col (id, doc) WITH (paths = 'doc.k int4');
 CREATE TABLE parts (p int NOT NULL, id int NOT NULL, counter_a int NOT NULL) PARTITION BY LIST (p);
 CREATE TABLE parts_1 PARTITION OF parts FOR VALUES IN (1) WITH (autovacuum_enabled = false);
 CREATE TABLE parts_2 PARTITION OF parts FOR VALUES IN (2) WITH (autovacuum_enabled = false);
 CREATE TABLE parts_3 PARTITION OF parts FOR VALUES IN (3) WITH (autovacuum_enabled = false);
+-- 13 granules of 8192 rows over three partitions: the parallel scan has units to share in each
 INSERT INTO parts SELECT 1 + i % 3, i, i % 1000 FROM generate_series(1, 106496) i;
 CREATE INDEX parts_col ON parts USING sift_col (p, id, counter_a);
 VACUUM (FREEZE, ANALYZE) docs, parts;

@@ -160,8 +160,9 @@ extern SiftCompactCut sift_f2_store_cut(const SiftF2Store *s);
 /* The store of the relation if this backend has it built, else NULL: no relation is opened, no lock is taken, nothing is built */
 extern SiftF2Store *sift_f2_store_cached(Oid relid);
 
-/* Every backend drops the store of the relation when its transaction commits (the one that asks, at its next command): what a store is built from has changed in a catalog that no invalidation of PostgreSQL's covers */
-extern void sift_f2_store_invalidate(Relation rel);
+/* Every backend drops what it caches of the relation (its store, by a RELOID syscache callback) when the transaction commits (the one that asks, at its next command): what
+ * it is built from has changed in a catalog that no invalidation of PostgreSQL's covers */
+extern void sift_f2_rel_invalidate(Oid relid);
 
 /* A leaf of a declared path of a jsonb column of a table, which a part written before the declaration does not have */
 extern bool sift_f2_leaf_is_path(const SiftF2Store *s, int leaf);

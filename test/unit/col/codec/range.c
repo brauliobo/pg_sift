@@ -19,8 +19,13 @@ typedef SiftRng CcgRng;
 extern void kt_cpu_init(void);
 
 #define SLICE		2048
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+#define TIMED_ROWS	4096
+#define TIMED_REPS	20
+#else
 #define TIMED_ROWS	8192
 #define TIMED_REPS	200
+#endif
 
 static const uint32 sizes[] = {700, 2048, 8192, 60000};
 static const char *const policies[] = {"auto", "lz4", "zstd", "for+delta+rle+dict+alp+scale+zstd:3"};

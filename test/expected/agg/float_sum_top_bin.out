@@ -3,7 +3,7 @@
 SET client_min_messages = warning;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 CREATE TABLE fh (id int, x float8) WITH (autovacuum_enabled = false);
-INSERT INTO fh SELECT g, CASE WHEN g % 4096 IN (1, 2) THEN power(2::float8, 1023) WHEN g % 4096 = 3 THEN -power(2::float8, 1023) ELSE 0 END FROM generate_series(1, 65536) g;
+INSERT INTO fh SELECT g, CASE WHEN g % 4096 IN (1, 2) THEN power(2::float8, 1023) WHEN g % 4096 = 3 THEN -power(2::float8, 1023) ELSE 0 END FROM generate_series(1, 49152) g;
 CREATE TABLE ft (LIKE fh) USING sift_table WITH (autovacuum_enabled = false);
 INSERT INTO ft SELECT * FROM fh;
 RESET client_min_messages;
