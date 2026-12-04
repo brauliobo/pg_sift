@@ -183,7 +183,7 @@ sift_f2_decode_view_a(SiftArena *a, SiftErr *err, const SiftStrMemo *memo, const
 bool *
 sift_f2_decode_keyp(const SiftGranuleView *v, int c, int n)
 {
-	bool	   *kp = palloc0(n);
+	bool	   *kp = sift_alloc0(n);
 	SiftGranVecCursor cur;
 
 	sift_vec_cursor_open_key_present(v, c, &cur);

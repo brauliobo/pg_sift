@@ -75,7 +75,7 @@ sift_f2_agg_scan_table_morsels(AggScan *s, Relation rel, const SiftStoreQuals *q
 	sift_f2_agg_scan_setup(s, store->schema->cols, store->att_first, star);
 	s->leaves = sift_f2_agg_scan_leaves(s);
 	*o = (SiftStoreScanOpts) {.rel = rel,.store = store,.snap = snap,.preds = quals->preds,.npreds = quals->npreds,.leaves = s->leaves,.nleaves = s->ncols,
-		.nan_leaves = sift_f2_agg_scan_nan_leaves(s, store->ncols),.grans = &s->grans};
+		.nan_leaves = sift_f2_agg_scan_nan_leaves(s, store->ncols),.grans = &s->grans,.tids_unneeded = s->rows == NULL && !s->members && !s->spec->tid_range};
 	table_merge_ext(s->spec, store, o);
 	o->zones = sift_f2_agg_zone_tests(s->spec, rel, star, &o->nzones, s->stats);
 	s->preagg = s->emit != NULL && !s->spec->tid_range && !sift_agg_spec_distinct(s->spec) ? sift_agg_preagg_begin(s->spec, NULL, store->att_first, NULL, NULL, s->stats) : NULL;

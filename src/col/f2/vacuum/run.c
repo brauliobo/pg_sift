@@ -64,8 +64,8 @@ typedef struct Sealable
 } Sealable;
 
 /*
- * Whether a part of the list may be sealed or have its DV settled, read without the partition lock (which only the partitions that have one take); the parts are immutable, so their
- * versions are read here, under the read guard of a VACUUM, and the parts whose inserters all committed are noted in sealable
+ * Whether a part of the list may be sealed or have its DV settled, read without the partition lock (which only the partitions that have one take): the parts whose inserters all
+ * committed are noted in sealable, which the caller frees
  */
 static bool
 has_unsealed(Relation rel, const SiftPartitionEntry *e, SiftXidHorizonCache *hc, Sealable **sealable, int *nsealable)
@@ -76,7 +76,6 @@ has_unsealed(Relation rel, const SiftPartitionEntry *e, SiftXidHorizonCache *hc,
 
 	*sealable = palloc(Max(np, 1) * sizeof(Sealable));
 	*nsealable = 0;
-	sift_horizon_vacuum_read_begin(rel);
 	for (int p = 0; p < np; p++)
 	{
 		SiftPartDesc d = parts[p];
@@ -89,7 +88,6 @@ has_unsealed(Relation rel, const SiftPartitionEntry *e, SiftXidHorizonCache *hc,
 			dv_due = sift_dv_settle_due(&d, hc->horizon);
 		}
 	}
-	sift_horizon_vacuum_read_end(rel);
 	pfree(parts);
 	return dv_due || *nsealable > 0;
 }
@@ -103,76 +101,100 @@ noted_sealable(const Sealable *sealable, int n, const SiftPartDesc *d)
 	return false;
 }
 
-/* Seals the parts of partition part_id (0: of every partition) whose inserters or deleters have all settled past horizon */
+/* Under the partition lock, settles the due DVs of the partition and seals the parts noted sealable that are still the same */
+static void
+seal_noted(Relation rel, const SiftPartitionEntry *entry, FullTransactionId horizon, const Sealable *sealable, int nsealable)
+{
+	SiftPartitionEntry e;
+	int			np,
+				nsealed = 0,
+				nrelease = 0,
+				rel_cap = 0;
+	SiftPartDesc *parts,
+			   *sealed,
+			   *expect;
+	SiftExtent *release = NULL;
+
+	LockPage(rel, SIFT_PART_LOCK_BLKNO(entry->part_id), ExclusiveLock);
+	if (sift_manifest_find_entry(rel, entry->part_id, entry->key_lo, &e))
+	{
+		parts = sift_manifest_read_parts(rel, &e, &np);
+		sealed = palloc(Max(np, 1) * sizeof(SiftPartDesc));
+		expect = palloc(Max(np, 1) * sizeof(SiftPartDesc));
+		for (int p = 0; p < np; p++)
+		{
+			SiftPartDesc d = parts[p];
+			bool		changed = false;
+
+			if (d.dv_blk != InvalidBlockNumber && !(d.flags & SIFT_PART_FLAG_DV_SETTLED))
+			{
+				SiftPartDesc cur = d;
+
+				(void) sift_dv_refresh_desc(rel, &cur);
+				if (sift_dv_settle_due(&cur, horizon))
+				{
+					d = cur;
+					sift_dv_settle_part(rel, (uint32) e.part_id, &d, horizon, &release, &nrelease, &rel_cap);
+					changed = true;
+				}
+			}
+			if (sift_part_seal_due(&d, horizon) && noted_sealable(sealable, nsealable, &d))
+			{
+				d.flags |= SIFT_PART_FLAG_ALL_VISIBLE;
+				changed = true;
+			}
+			if (changed)
+			{
+				expect[nsealed] = parts[p];
+				sealed[nsealed++] = d;
+			}
+		}
+		if (nsealed > 0)
+			sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = e.part_id,.key_lo = e.key_lo,.update_parts = sealed,.expect_parts = expect,.nupdate = nsealed,.release = release,.nrelease = nrelease});
+		pfree(parts);
+		pfree(sealed);
+		pfree(expect);
+		if (release != NULL)
+			pfree(release);
+	}
+	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(entry->part_id), ExclusiveLock);
+}
+
+static void
+seal_partition(Relation rel, const SiftPartitionEntry *entry, SiftXidHorizonCache *hc)
+{
+	Sealable   *sealable;
+	int			nsealable;
+
+	sift_vacuum_delay_point();
+	if (has_unsealed(rel, entry, hc, &sealable, &nsealable))
+		seal_noted(rel, entry, hc->horizon, sealable, nsealable);
+	pfree(sealable);
+}
+
+/*
+ * Seals the parts of partition part_id (0: of every partition) whose inserters or deleters have all settled past horizon; the manifest and the parts are read under the read guard of a
+ * VACUUM, so no compaction frees the extents of the parts read
+ */
 static void
 seal_parts(Relation rel, FullTransactionId horizon, uint64 part_id)
 {
-	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
-	SiftXidHorizonCache hc;
-
-	sift_xid_horizon_init(&hc, horizon);
-	for (int i = 0; i < mr.n; i++)
+	sift_horizon_vacuum_read_begin(rel);
+	PG_TRY();
 	{
-		SiftPartitionEntry e;
-		int			np,
-					nsealed = 0,
-					nrelease = 0,
-					rel_cap = 0,
-					nsealable;
-		SiftPartDesc *parts,
-				   *sealed,
-				   *expect;
-		SiftExtent *release = NULL;
-		Sealable   *sealable;
+		SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
+		SiftXidHorizonCache hc;
 
-		sift_vacuum_delay_point();
-		if ((part_id != 0 && mr.entries[i].part_id != part_id) || !has_unsealed(rel, &mr.entries[i], &hc, &sealable, &nsealable))
-			continue;
-		LockPage(rel, SIFT_PART_LOCK_BLKNO(mr.entries[i].part_id), ExclusiveLock);
-		if (sift_manifest_find_entry(rel, mr.entries[i].part_id, mr.entries[i].key_lo, &e))
-		{
-			parts = sift_manifest_read_parts(rel, &e, &np);
-			sealed = palloc(Max(np, 1) * sizeof(SiftPartDesc));
-			expect = palloc(Max(np, 1) * sizeof(SiftPartDesc));
-			for (int p = 0; p < np; p++)
-			{
-				SiftPartDesc d = parts[p];
-				bool		changed = false;
-
-				if (d.dv_blk != InvalidBlockNumber && !(d.flags & SIFT_PART_FLAG_DV_SETTLED))
-				{
-					SiftPartDesc cur = d;
-
-					(void) sift_dv_refresh_desc(rel, &cur);
-					if (sift_dv_settle_due(&cur, horizon))
-					{
-						d = cur;
-						sift_dv_settle_part(rel, (uint32) e.part_id, &d, horizon, &release, &nrelease, &rel_cap);
-						changed = true;
-					}
-				}
-				if (sift_part_seal_due(&d, horizon) && noted_sealable(sealable, nsealable, &d))
-				{
-					d.flags |= SIFT_PART_FLAG_ALL_VISIBLE;
-					changed = true;
-				}
-				if (changed)
-				{
-					expect[nsealed] = parts[p];
-					sealed[nsealed++] = d;
-				}
-			}
-			if (nsealed > 0)
-				sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = e.part_id,.key_lo = e.key_lo,.update_parts = sealed,.expect_parts = expect,.nupdate = nsealed,.release = release,.nrelease = nrelease});
-			pfree(parts);
-			pfree(sealed);
-			pfree(expect);
-			if (release != NULL)
-				pfree(release);
-		}
-		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(mr.entries[i].part_id), ExclusiveLock);
-		pfree(sealable);
+		sift_xid_horizon_init(&hc, horizon);
+		for (int i = 0; i < mr.n; i++)
+			if (part_id == 0 || mr.entries[i].part_id == part_id)
+				seal_partition(rel, &mr.entries[i], &hc);
 	}
+	PG_FINALLY();
+	{
+		sift_horizon_vacuum_read_end(rel);
+	}
+	PG_END_TRY();
 }
 
 /* The slabs that are due (f2_del_slab.h) become parts, the deletion vectors are consolidated; a young slab of references stays for the next row that rewrites one of its rows */
