@@ -1,7 +1,8 @@
 /*
  * test/unit/bm25/segcache_oom.c - an allocation that fails inside sift_segcache_get (bm25/segcache.c) leaves the cache as it was: an entry the failed
  * call made or took from the LRU stays evictable (it was left in the pinned list with no pin, never evicted again), and the bytes of an entry the hash
- * could not take are not left behind in the cache's memory.
+ * could not take are not left behind in the cache's memory. A file dropped while a reader pins its entry (a TRUNCATE in the transaction that made it)
+ * leaves that reader's bytes alone: the next reader of the rebuilt file fills an entry of its own.
  */
 #include "postgres.h"
 
@@ -31,7 +32,7 @@ static void test_pfree(void *p);
 
 int			sift_backend_cache_kb = 64;
 
-static CacheEnt slots[NSLOT];
+static CacheSlot slots[NSLOT];
 static bool slot_used[NSLOT];
 static MemoryContextCallback *last_cb;
 static bool fail_pin, fail_enter, fail_bytes;
@@ -93,6 +94,21 @@ hash_search(HTAB *hashp, const void *keyPtr, HASHACTION action, bool *foundPtr)
 	slot_used[free_slot] = true;
 	memcpy(&slots[free_slot].key, keyPtr, sizeof(CacheKey));
 	return &slots[free_slot];
+}
+
+void
+hash_seq_init(HASH_SEQ_STATUS *status, HTAB *hashp)
+{
+	status->curBucket = 0;
+}
+
+void *
+hash_seq_search(HASH_SEQ_STATUS *status)
+{
+	while (status->curBucket < NSLOT)
+		if (slot_used[status->curBucket++])
+			return &slots[status->curBucket - 1];
+	return NULL;
 }
 
 void
@@ -187,6 +203,42 @@ check_clean(const char *what)
 				cache_live());
 }
 
+/* A read whose entry stays pinned: its bytes are written as the reader fills them */
+static void
+get_pinned(void *arg)
+{
+	void	   *obj,
+			   *handle;
+
+	(void) sift_segcache_get(arg, 0, entry_id, ENTRY_BYTES, CurrentMemoryContext, &obj, &handle);
+	memset(obj, 0xA5, ENTRY_BYTES);
+	sift_segcache_ready(handle);
+}
+
+static void
+check_drop_pinned(SiftStreamReader *sr)
+{
+	MemoryContextCallback *old_cb;
+	CacheEnt   *old;
+	void	   *obj,
+			   *handle;
+	bool		ready;
+
+	SIFT_CHECKF(pgshim_try(get_pinned, sr), "a cached read failed: %s", pgshim_errmsg);
+	old_cb = last_cb;
+	old = ((Unpin *) old_cb->arg)->ent;
+	sift_segcache_drop_file(&sr->index->rd_locator);
+	SIFT_CHECKF(old->stale && entries() == 0, "the pinned entry of a dropped file stayed in the table");
+	ready = sift_segcache_get(sr, 0, entry_id, ENTRY_BYTES, CurrentMemoryContext, &obj, &handle);
+	SIFT_CHECKF(!ready && obj != old->obj && handle != old, "the reader of the rebuilt file was given the bytes an older reader holds");
+	memset(obj, 0x5A, ENTRY_BYTES);
+	SIFT_CHECKF(((uint8 *) old->obj)[ENTRY_BYTES - 1] == 0xA5, "the older reader's bytes were overwritten");
+	release();
+	old_cb->func(old_cb->arg);
+	SIFT_CHECKF(cache_bytes == 0 && dlist_is_empty(&pinned) && cache_live() == 0, "the stale entry was not freed when its reader let it go");
+	check_clean("a pinned entry of a dropped file");
+}
+
 int
 main(void)
 {
@@ -215,6 +267,8 @@ main(void)
 	fail_bytes = false;
 	SIFT_CHECKF(last_cb == NULL, "a read the cache did not keep holds a pin");
 	check_clean("a new entry the cache had no memory for");
+
+	check_drop_pinned(&sr);
 	pgshim_reset();
 	return sift_check_summary();
 }

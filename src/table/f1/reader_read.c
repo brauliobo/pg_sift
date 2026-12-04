@@ -171,51 +171,6 @@ sift_f1_tbl_dict_match(void *impl, const SiftSrcUnit *unit, int leaf, SiftColOp 
 	return p->col[leaf] >= 0 && sift_col_unit_dict_match(&p->unit, p->col[leaf], op, c, lut);
 }
 
-void
-sift_f1_tbl_read_rows(void *impl, const SiftSrcUnit *unit, int leaf, const uint32 *rows, int n, SiftSrcVec *vec)
-{
-	SiftF1Tbl  *t = impl;
-	TblPart    *p = unit->priv;
-	uint32	   *ords;
-	SiftColVec	v;
-
-	if (p->col[leaf] < 0)
-	{
-		read_absent(t, leaf, n, vec);
-		return;
-	}
-	ords = sift_srcsel_ords(&t->sel, rows, n);
-	sift_col_read_idx(&p->unit, p->col[leaf], ords, n, &v);
-	read_vec(t, leaf, p, &v, vec);
-	pfree(ords);
-}
-
-/* Only the rows of bits, at their rows in the leaf's buffer; the unit as stored, a column the segment lacks and a wide leaf are read whole */
-void
-sift_f1_tbl_read_sel(void *impl, const SiftSrcUnit *unit, int leaf, const uint64 *bits, SiftSrcVec *vec)
-{
-	SiftF1Tbl  *t = impl;
-	TblPart    *p = unit->priv;
-	SiftColSel	sel;
-	SiftColVec	v;
-	uint32	   *idx;
-	SiftSrcLeafBuf *b = &t->buf[leaf];
-
-	if (t->sel.compact || p->col[leaf] < 0 || t->lay->leaf[leaf].wide)
-	{
-		sift_f1_tbl_read(impl, unit, leaf, vec);
-		return;
-	}
-	sift_srcsel_bits(p->src, unit->nrow, bits, &sel);
-	idx = palloc((sel.count + SIFT_COL_IDXPAD) * sizeof(uint32));
-	sift_col_sel_idx(&sel, idx);
-	sift_col_read(&p->unit, p->col[leaf], &sel, &v);
-	sift_srcsel_leaf_buf(t->cxt, b, unit->nrow);
-	sift_srcsel_scatter(&t->lay->leaf[leaf], &v, idx, unit->nrow, &(SiftSrcBuf) {b->data, b->isnull, b->ovf}, &t->dict[leaf], vec);
-	pfree(idx);
-}
-
-
 /* ---- a wide leaf: the dictionary of the exact datum images of the rows read, an entry the datum itself (agg/wide.h) ---- */
 
 typedef struct WideBuild

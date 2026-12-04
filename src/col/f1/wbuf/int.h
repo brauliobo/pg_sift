@@ -236,9 +236,9 @@ extern bool	wbuf_arena_full(Relation index, uint64 gen, Size limit);
 
 extern void	wbuf_arena_read(Relation index, uint64 gen, RefRow *rows, int n, StringInfo pay);
 
-extern ArenaRebuild	wbuf_arena_rebuild_enter(Relation index, uint64 gen);
+extern ArenaRebuild	wbuf_arena_rebuild_enter(Relation index, uint64 gen, int *slot);
 
-extern void	wbuf_arena_rebuild_exit(uint64 nrows);
+extern void	wbuf_arena_rebuild_exit(int slot, uint64 nrows);
 
 #ifdef SIFT_TESTING
 extern void	wbuf_arena_test_slots(int n);

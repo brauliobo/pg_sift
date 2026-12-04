@@ -56,19 +56,6 @@ gorder_group_span(SiftColSegment *seg, int col, int gcol, int64 group, int64 lo,
 	return true;
 }
 
-/* How many rows of one group have a key in [lo, hi]; UINT32_MAX when the segment has no second order of the leaf by that group */
-uint32
-sift_cseg_gorder_count_group(SiftColSegment *seg, int col, int gcol, int64 group, int64 lo, int64 hi)
-{
-	SiftCGOrdBuf memo;
-	uint32		a,
-				b;
-	int			slot;
-
-	memo.at = UINT32_MAX;
-	return gorder_group_span(seg, col, gcol, group, lo, hi, &slot, &a, &b, &memo) ? b - a : UINT32_MAX;
-}
-
 /* The heap addresses of the rows of one group whose key lies in [lo, hi], ascending; false when the segment has no such block or the range holds more than limit entries */
 bool
 sift_cseg_gorder_tids_group(SiftColSegment *seg, int col, int gcol, int64 group, int64 lo, int64 hi, uint32 limit, SiftKey **tids, uint32 *ntids)
@@ -202,31 +189,5 @@ sift_cseg_gorder_tids_group_range(SiftColSegment *seg, int gcol, int64 lo, int64
 		sift_sort_u64(t, n);
 	*tids = t;
 	*ntids = n;
-	return true;
-}
-
-/* fn(arg, address) for each row of the group in the order of the keys, a chunk at a time (sift_cseg_gorder_each of a group); false when there is no such block or more than limit entries */
-bool
-sift_cseg_gorder_each_group(SiftColSegment *seg, int col, int gcol, int64 group, int64 lo, int64 hi, uint32 limit, void (*fn) (void *arg, SiftKey tid), void *arg)
-{
-	SiftCGOrdBuf memo;
-	uint32		a,
-				b,
-				crows;
-	int			slot;
-
-	memo.at = UINT32_MAX;
-	if (!gorder_group_span(seg, col, gcol, group, lo, hi, &slot, &a, &b, &memo) || b - a > limit)
-		return false;
-	crows = seg_gord_leaf(seg, slot)->hdr.crows;
-	for (uint32 c = a / crows; a < b && c <= (b - 1) / crows; c++)
-	{
-		uint32		from = Max(a, c * crows),
-					to = Min(b, (c + 1) * crows);
-
-		(void) seg_gord_chunk_memo(seg, slot, c, &memo);
-		for (uint32 i = from; i < to; i++)
-			fn(arg, memo.addr[i - c * crows]);
-	}
 	return true;
 }

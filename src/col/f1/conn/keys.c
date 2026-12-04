@@ -91,12 +91,6 @@ sift_conn_slot_word(TupleTableSlot *slot, AttrNumber att, int64 *w)
 	return key_of(typid, d, w);
 }
 
-bool
-sift_conn_slot_key(TupleTableSlot *slot, AttrNumber att, int64 *k)
-{
-	return sift_conn_slot_code(slot, att, NULL, k);
-}
-
 /*
  * Calls f for every row of rel that holds both columns (key2 InvalidAttrNumber: the first alone, k2 is then 0), under snap. pred_index: a partial btree of rel whose predicate
  * defines the rows (a scope relation's pairs): a row that fails it is not one (InvalidOid: every row)

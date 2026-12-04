@@ -338,6 +338,7 @@ TESTING_REGRESS += col/wbuf/read_priced
 TESTING_REGRESS += col/wbuf/reader_memory
 TESTING_REGRESS += col/wbuf/reads_write_path
 TESTING_REGRESS += col/wbuf/ref_conn
+TESTING_REGRESS += col/wbuf/trunc_lookup
 TESTING_REGRESS += col/wide_values
 TESTING_REGRESS += col/wildcard_keys
 TESTING_REGRESS += col/worker/failure

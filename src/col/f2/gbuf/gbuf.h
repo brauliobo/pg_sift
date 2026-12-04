@@ -127,12 +127,14 @@ extern void sift_f2_pin_release(SiftF2PartPin *pin);
 /*
  * A reference a scan, a fetch or a slot keeps across the calls of its executor node, a resource of the current owner (as the buffer pins of a heap scan
  * are): a (sub)transaction that aborts deletes the memory of its nodes without ending them, and its owner gives the reference back. hold takes over a
- * reference the caller has, unhold releases it, disown gives it back to the caller unreleased.
+ * reference the caller has, hold_ref takes a new one (the owner has room for it before the count moves), unhold releases it, disown gives it back to the caller unreleased.
  */
 extern SiftF2PartPin *sift_f2_pin_hold(SiftF2PartPin *pin);
+extern SiftF2PartPin *sift_f2_pin_hold_ref(SiftF2PartPin *pin);
 extern void sift_f2_pin_unhold(SiftF2PartPin *pin);
 extern void sift_f2_pin_disown(SiftF2PartPin *pin);
 extern SiftF2GranuleBuf *sift_f2_gbuf_hold(SiftF2GranuleBuf *gb);
+extern SiftF2GranuleBuf *sift_f2_gbuf_hold_ref(SiftF2GranuleBuf *gb);
 extern void sift_f2_gbuf_unhold(SiftF2GranuleBuf *gb);
 
 /* The addresses of the rows of granule g of the pin's part, ascending as the granule keeps them, in out (at most SIFT_GRANULE_ROWS of them); reads the address chunk only, in the current memory context */

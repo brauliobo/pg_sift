@@ -512,12 +512,20 @@ store_source(TupleTableSlot *slot, Relation rel, SiftF2Store *store, SiftF2PartP
 		const CellSource src = {&loaded, false, pin, granule_id, row, blk != NULL ? pack_row(blk, blk_row, rowcx) : NULL, frames, frames ? GetMemoryChunkContext(frames) : NULL};
 		MemoryContext old = MemoryContextSwitchTo(rowcx);
 
-		for (int a = 1; a <= slot->tts_tupleDescriptor->natts; a++)
-			(void) fill_att(rel, store, &src, gm, slot, a, rowcx);
+		/* a granule a cell loaded is given back whether the row is made or not */
+		PG_TRY();
+		{
+			for (int a = 1; a <= slot->tts_tupleDescriptor->natts; a++)
+				(void) fill_att(rel, store, &src, gm, slot, a, rowcx);
+		}
+		PG_FINALLY();
+		{
+			if (loaded != gb)
+				sift_f2_gbuf_unref(loaded);
+		}
+		PG_END_TRY();
 		MemoryContextSwitchTo(old);
 		ExecStoreVirtualTuple(slot);
-		if (loaded != gb)
-			sift_f2_gbuf_unref(loaded);
 	}
 	else
 	{
@@ -525,11 +533,9 @@ store_source(TupleTableSlot *slot, Relation rel, SiftF2Store *store, SiftF2PartP
 
 		ss->rel = rel;
 		ss->store = store;
-		ss->gb = gb != NULL ? sift_f2_gbuf_hold(sift_f2_gbuf_ref(gb)) : NULL;
+		ss->gb = gb != NULL ? sift_f2_gbuf_hold_ref(gb) : NULL;
 		ss->rp = blk != NULL ? pack_row(blk, blk_row, ss->rowcx) : NULL;
-		if (blk != NULL)
-			pin->refcnt++;
-		ss->pin = blk != NULL ? sift_f2_pin_hold(pin) : NULL;
+		ss->pin = blk != NULL ? sift_f2_pin_hold_ref(pin) : NULL;
 		ss->granule_id = granule_id;
 		ss->row = row;
 		ss->gm = gm;

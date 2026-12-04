@@ -54,22 +54,6 @@ sift_srcsel_unit(SiftSrcSel *a, const SiftColUnit *cu, uint32 *nrow)
 }
 
 void
-sift_srcsel_narrow(SiftSrcSel *a, SiftColSource *src, const SiftColUnit *cu, const uint64 *bits, uint32 *nrow)
-{
-	SiftColSel	kept;
-
-	Assert(!a->compact);
-	sift_col_sel_alloc(src, a->keep ? a->nrow : cu->nrows, &kept);
-	memcpy(kept.bits, bits, kept.nwords * sizeof(uint64));
-	sift_col_sel_count(&kept);
-	a->nrow = kept.n;
-	a->sel = kept;
-	a->compact = true;
-	compact_idx(a);
-	*nrow = kept.count;
-}
-
-void
 sift_srcsel_read(SiftSrcSel *a, const SiftColUnit *cu, int col, SiftColVec *vec)
 {
 	if (a->compact)

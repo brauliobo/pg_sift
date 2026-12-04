@@ -136,8 +136,11 @@ post_attach(const SiftTermInfo *info, MemoryContext mcxt, const uint8 *blob, Sif
 	c->sr = sr;
 	c->posoff = info->post_off + c->bloblen;
 	c->blob = blob;
+	/* the header and group table of a GROUPED blob are read before verify looks at anything: they lie inside the codec whether verify runs or not */
 	if (info->codec_len > c->bloblen || info->codec_len < 4 ||
 		sift_blob_kind(blob) != ((info->flags & SIFT_TERM_SPARSE) ? SIFT_LIST : SIFT_GROUPED) ||
+		(!(info->flags & SIFT_TERM_SPARSE) &&
+		 (info->codec_len < SIFT_GROUPED_TABLE_BYTES(0) || SIFT_GROUPED_TABLE_BYTES(BLOB_NG(blob)) > info->codec_len)) ||
 		sift_blob_n(blob) != info->df || ((info->flags & SIFT_TERM_SPARSE) && blob[1] > SIFT_LIST_OB_MAX))
 		corrupt_blob(info);
 	/* the codec follows the blob's own lengths, so verify checks them before any cursor does */
@@ -147,6 +150,7 @@ post_attach(const SiftTermInfo *info, MemoryContext mcxt, const uint8 *blob, Sif
 	if (c->bloblen > info->codec_len)
 	{
 		const uint8 *p = blob + ALIGN4(info->codec_len);
+		uint64		blk_bytes = 0;
 
 		if (!(info->flags & SIFT_TERM_SPARSE))
 		{
@@ -155,9 +159,11 @@ post_attach(const SiftTermInfo *info, MemoryContext mcxt, const uint8 *blob, Sif
 				corrupt_blob(info);
 			c->gs = (const SiftGroupScore *) p;
 			c->blkrows = p + c->ng * sizeof(SiftGroupScore);
-			p = c->blkrows;
 			for (uint32 i = 0; i < c->ng; i++)
-				p += (c->gs[i].flags & SIFT_GS_BLKBOUND) ? SIFT_BLKS_PER_SB : 0;
+				blk_bytes += (c->gs[i].flags & SIFT_GS_BLKBOUND) ? SIFT_BLKS_PER_SB : 0;
+			if (blk_bytes > (uint64) (blob + c->bloblen - c->blkrows))
+				corrupt_blob(info);
+			p = c->blkrows + blk_bytes;
 		}
 		c->l1 = p;
 		c->nib = p + L1_BYTES(info);

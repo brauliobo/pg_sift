@@ -234,9 +234,9 @@ sift_f2_gcache_get(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 
 		sift_cache_adopt_in(gb->cx, TopTransactionContext);
 		return gb;
 	}
+	e = hash_search(gcache, &key, HASH_ENTER, NULL);
 	sift_cache_adopt_in(gb->cx, gcache_cx);
 	gb->cached = true;
-	e = hash_search(gcache, &key, HASH_ENTER, NULL);
 	e->gb = sift_f2_gbuf_ref(gb);
 	e->bytes = entry_bytes;
 	e->relhash = sift_f2_rel_hash(rel);

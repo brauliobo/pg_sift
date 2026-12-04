@@ -775,7 +775,8 @@ blob_copy(MemoryContext mcxt, const uint8 *blob, const SiftTermInfo *info, int f
 	if (blob == NULL)
 		return NULL;
 	c = MemoryContextAllocAligned(mcxt, (Size) info->post_len + SIFT_KERN_PAD, SIFT_SIMD_ALIGN, flags);
-	memcpy(c, blob, (Size) info->post_len + SIFT_KERN_PAD);
+	if (c != NULL)
+		memcpy(c, blob, (Size) info->post_len + SIFT_KERN_PAD);
 	return c;
 }
 
@@ -880,8 +881,12 @@ cache_put(const CacheKey *k, const SiftTermInfo *info, const uint8 *blob, uint8 
 	}
 	if (size > (Size) sift_backend_cache_kb * 1024 / 2 || !sift_cache_room(size) || hash_search(cache, k, HASH_FIND, NULL) != NULL)
 		return;
-	copy = blob_copy(cache_cx, blob, info, MCXT_ALLOC_HUGE);
 	e = hash_search(cache, k, HASH_ENTER, NULL);
+	if ((copy = blob_copy(cache_cx, blob, info, MCXT_ALLOC_HUGE | MCXT_ALLOC_NO_OOM)) == NULL && blob != NULL)
+	{
+		hash_search(cache, k, HASH_REMOVE, NULL);
+		return;
+	}
 	e->info = *info;
 	e->blob = copy;
 	e->left_out = left_out;

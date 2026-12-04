@@ -6,6 +6,7 @@
 #include "postgres.h"
 #include "col/f1/point.h"
 #include "col/f1/wbuf/int.h"
+#include "core/alloc_simd.h"
 #include "core/cachebudget.h"
 
 static int
@@ -28,7 +29,7 @@ typedef struct WbufEnt
 
 typedef struct WbufLeaf
 {
-	RelFileNumber rel;
+	RelFileLocator rel;
 	uint64		gen;
 	int			col;
 	uint64		used;			/* for the least recently used */
@@ -108,17 +109,18 @@ leaf_hash(bool str, const SiftColValue *v)
 static void
 leaf_add(WbufLeaf *lf, uint64 h, ItemPointerData tid)
 {
-	uint32		b;
+	uint32		b,
+				grown;
 
 	if (lf->n == lf->cap)
 	{
-		lf->cap = Max(64, lf->cap * 2);
-		SIFT_REGROW_IN(lf->cx, lf->ent, lf->cap * sizeof(WbufEnt));
+		grown = Max(64, lf->cap * 2);
+		sift_regrow_safe(lf->cx, lf->ent, lf->cap, grown, sizeof(WbufEnt));
 	}
 	if (lf->n >= lf->nbuckets)
 	{
-		lf->nbuckets = Max(64, lf->nbuckets * 2);
-		SIFT_REGROW_IN(lf->cx, lf->bucket, lf->nbuckets * sizeof(uint32));
+		grown = Max(64, lf->nbuckets * 2);
+		sift_regrow_safe(lf->cx, lf->bucket, lf->nbuckets, grown, sizeof(uint32));
 		memset(lf->bucket, 0, lf->nbuckets * sizeof(uint32));
 		for (uint32 i = 0; i < lf->n; i++)
 		{
@@ -184,13 +186,13 @@ leaf_get(Relation index, const SiftSegEntry *entry, int col)
 		lf = wbuf_leaves[i];
 		if (lf == NULL)
 			free_slot = i;
-		else if (lf->rel == index->rd_locator.relNumber && lf->gen == entry->gen && lf->col == col)
+		else if (RelFileLocatorEquals(lf->rel, index->rd_locator) && lf->gen == entry->gen && lf->col == col)
 			return lf;
 		else if (!lf->pinned && (lru < 0 || lf->used < wbuf_leaves[lru]->used))
 			lru = i;
 	}
 	for (int i = 0; i < WBUF_CACHE_LEAVES; i++)
-		if (wbuf_leaves[i] && !wbuf_leaves[i]->pinned && wbuf_leaves[i]->rel == index->rd_locator.relNumber && wbuf_leaves[i]->gen < entry->gen)
+		if (wbuf_leaves[i] && !wbuf_leaves[i]->pinned && RelFileLocatorEquals(wbuf_leaves[i]->rel, index->rd_locator) && wbuf_leaves[i]->gen < entry->gen)
 		{
 			leaf_free(wbuf_leaves[i]);
 			free_slot = i;
@@ -203,13 +205,25 @@ leaf_get(Relation index, const SiftSegEntry *entry, int col)
 	}
 	lf = MemoryContextAllocZero(cx = AllocSetContextCreate(wbuf_cxt, "sift cache write buffer leaf", 8 * 1024, 8 * 1024, 64 * 1024), sizeof(WbufLeaf));
 	lf->cx = cx;
-	lf->rel = index->rd_locator.relNumber;
+	lf->rel = index->rd_locator;
 	lf->gen = entry->gen;
 	lf->col = col;
 	for (int i = 0; i < SIFT_LANES; i++)
 		lf->lane[i].blk = InvalidBlockNumber;
 	wbuf_leaves[free_slot] = lf;
 	return lf;
+}
+
+/* The index is built again: in its truncated file the generations of its buffers start again, and a leaf of the old contents would answer for the new */
+void
+sift_cwbuf_lookup_forget(Relation index)
+{
+	for (int i = 0; i < WBUF_CACHE_LEAVES; i++)
+		if (wbuf_leaves[i] && RelFileLocatorEquals(wbuf_leaves[i]->rel, index->rd_locator))
+		{
+			Assert(!wbuf_leaves[i]->pinned);
+			leaf_free(wbuf_leaves[i]);
+		}
 }
 
 /* Reads the records of the buffer that are new to the leaf: opening the buffer asks the cache for room, so the leaf is pinned by the caller */

@@ -169,9 +169,8 @@ extern bool sift_cpagg_meas_ok(const SiftColSchema *s, const SiftColDef *m, cons
  * A sift_table has no index option to ask for it, so its writer adds it to the default; column format minor 8.
  */
 extern void sift_cpagg_spec_calendar(const SiftColSchema *s, SiftCPaggSpec *spec);
-/* The first day (days since 2000-01-01) of the cell of a grain that holds a day, and of the cell after the one that starts at day */
+/* The first day (days since 2000-01-01) of the cell of a grain that holds a day */
 extern int64 sift_cpagg_cal_cell(int grain, int64 day);
-extern int64 sift_cpagg_cal_next(int grain, int64 day);
 /* Can a stored cell key of a leaf of this type (SIFT_COLT_*) be one: the first day of a cell of the grain, a day the type holds */
 extern bool sift_cpagg_cal_key_ok(int type, int grain, int64 key);
 /* Is leaf c a date, timestamp or timestamptz leaf of the top level that has calendar cells? */
@@ -353,8 +352,6 @@ typedef struct SiftCRollupNeed
 
 /* false when the bytes are not a rollup of this schema; the arrays are palloc'd in mcxt; need NULL: every column */
 extern bool sift_cpagg_rollup_decode(const SiftColSchema *s, const uint8 *blob, uint32 len, MemoryContext mcxt, SiftCRollup *r);
-/* the tuples a rollup blob says it holds, read from its header (0: not a rollup) */
-extern uint32 sift_cpagg_rollup_tuples(const uint8 *blob, uint32 len);
 extern bool sift_cpagg_rollup_decode_need(const SiftColSchema *s, const uint8 *blob, uint32 len, MemoryContext mcxt, const SiftCRollupNeed *need, SiftCRollup *r);
 /* The rollup added up by one of its dims: the histogram of that leaf over the elements (false: the rollup lacks the dim) */
 extern bool sift_cpagg_rollup_dim(const SiftColSchema *s, const SiftCRollup *r, int leaf, MemoryContext mcxt, SiftCHistDim *out);

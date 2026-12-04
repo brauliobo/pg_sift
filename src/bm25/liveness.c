@@ -407,7 +407,7 @@ live2_key(SiftSegment *seg, SiftKey key)
 		return true;
 	g = live2_rows(seg, sift_block_sb(blk));
 	row = g ? (const uint64 *) grp_row(g, blk & (SIFT_SB_PAGES - 1)) : NULL;
-	return row && off / 64 < (int) (g->w / 8) && (row[off / 64] >> (off % 64) & 1);
+	return row && off >= 0 && off < SIFT_OFFMASK_WORDS * 64 && off / 64 < (int) (g->w / 8) && (row[off / 64] >> (off % 64) & 1);
 }
 
 /* The header the segment kept when it read its first dfs (live2) is the one they count: its table was complete and no doc has been cleared since */
@@ -531,7 +531,7 @@ sift_seg_live_rank(SiftSegment *seg, SiftKey key)
 				rank = 0;
 	bool		found = false;
 
-	if (sift_seg_docs(seg, sift_block_sb(blk), &dc) && (dc.pagemask[page / 64] >> (page % 64) & 1))
+	if (off >= 0 && off < SIFT_OFFMASK_WORDS * 64 && sift_seg_docs(seg, sift_block_sb(blk), &dc) && (dc.pagemask[page / 64] >> (page % 64) & 1))
 	{
 		sift_seg_page(seg, &dc, page, present, NULL);
 		sift_seg_page_live(seg, &dc, page, live);

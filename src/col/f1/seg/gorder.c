@@ -683,20 +683,6 @@ sift_cseg_gorder_strkeys(SiftColSegment *seg, int col, uint32 collid, const char
 	return true;
 }
 
-/* The slot of a grouped block whose group is the leaf col (for a count of its rows: sift_cseg_gorder_count with that slot and the group as lo and hi); -1 when the segment has none */
-int
-sift_cseg_gorder_group_slot(SiftColSegment *seg, int col)
-{
-	for (int s = 0; s < 2 * seg->schema->ncols; s++)
-	{
-		GOrdLeaf   *g = seg_gord_leaf(seg, s);
-
-		if (g != NULL && g->hdr.gcol == col && g->hdr.vtotal == 0)
-			return s;
-	}
-	return -1;
-}
-
 /* How many rows of the segment have a key in [lo, hi], by the global order of the leaf; UINT32_MAX when it has none */
 uint32
 sift_cseg_gorder_count(SiftColSegment *seg, int col, bool str, bool group, int64 lo, int64 hi)

@@ -384,12 +384,6 @@ sift_conn_gen(Relation index, SiftConnGen *gen)
 	return cover && k.lineage != 0;
 }
 
-bool
-sift_conn_gen_equal(const SiftConnGen *a, const SiftConnGen *b)
-{
-	return a->lineage == b->lineage && a->records == b->records && a->trim == b->trim && a->flags == b->flags;
-}
-
 static SiftConnWhy
 vouch(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, SiftTombLog **log)
 {

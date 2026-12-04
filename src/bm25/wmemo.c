@@ -202,7 +202,6 @@ sift_wide_memo_store(const SiftPlan *p, const EvalLeaf *l, double df_blend, cons
 	Size		size;
 	MemoSlot   *slot;
 	MemoEnt    *e;
-	bool		found;
 
 	if (!memo_eligible(p, l))
 		return;
@@ -223,17 +222,21 @@ sift_wide_memo_store(const SiftPlan *p, const EvalLeaf *l, double df_blend, cons
 	{
 		if ((slot = hash_search(memo_tab, &hash, HASH_FIND, NULL)) != NULL)
 			memo_drop(slot->ent);
-		e = MemoryContextAlloc(memo_cx, size);
-		*e = (MemoEnt) {.hash = hash,.memo = {df_blend, -INFINITY, 0},.namelen = len,.nsegs = p->nsegs};
-		e->all_mb = (uint8 *) (e + 1);
-		e->name = e->all_mb + p->nsegs;
-		memcpy(e->all_mb, all_mb, p->nsegs);
-		memcpy(e->name, name, len);
-		slot = hash_search(memo_tab, &hash, HASH_ENTER, &found);
-		slot->ent = e;
-		memo_link_newest(e);
-		if (!sift_cache_commit())
-			memo_drop(e);
+		slot = hash_search(memo_tab, &hash, HASH_ENTER, NULL);
+		if ((e = MemoryContextAllocExtended(memo_cx, size, MCXT_ALLOC_NO_OOM)) == NULL)
+			hash_search(memo_tab, &hash, HASH_REMOVE, NULL);
+		else
+		{
+			*e = (MemoEnt) {.hash = hash,.memo = {df_blend, -INFINITY, 0},.namelen = len,.nsegs = p->nsegs};
+			e->all_mb = (uint8 *) (e + 1);
+			e->name = e->all_mb + p->nsegs;
+			memcpy(e->all_mb, all_mb, p->nsegs);
+			memcpy(e->name, name, len);
+			slot->ent = e;
+			memo_link_newest(e);
+			if (!sift_cache_commit())
+				memo_drop(e);
+		}
 	}
 	sift_host_cache_unlock();
 	pfree(name);

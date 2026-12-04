@@ -74,20 +74,6 @@ sift_cpagg_cal_cell(int grain, int64 day)
 	return civil_days(y, grain == SIFT_CAL_MONTH ? m : 1) - PAGG_EPOCH_DAYS;
 }
 
-int64
-sift_cpagg_cal_next(int grain, int64 day)
-{
-	int64		y;
-	unsigned	m;
-
-	if (grain == SIFT_CAL_DAY)
-		return day + 1;
-	civil_month(day + PAGG_EPOCH_DAYS, &y, &m);
-	if (grain == SIFT_CAL_MONTH && m < 12)
-		return civil_days(y, m + 1) - PAGG_EPOCH_DAYS;
-	return civil_days(y + 1, 1) - PAGG_EPOCH_DAYS;
-}
-
 bool
 sift_cpagg_cal_key_ok(int type, int grain, int64 key)
 {
