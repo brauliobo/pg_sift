@@ -375,13 +375,15 @@ gather_u32_avx512(const uint32 *a, const uint32 *idx, uint32 n, uint32 *dst)
 	}
 }
 
-/* The sum (wrapping), minimum and maximum of a[idx[i]]: 8 rows a step, the last step masked; VPMINSQ and VPMAXSQ are one instruction where AVX2 compares and blends */
+/* The sum (wrapping), minimum and maximum of a[idx[i]]: 8 rows a step, the last step masked; VPMINSQ and VPMAXSQ are one instruction where AVX2 compares and blends.
+ * The sum folds in lanes and adds the last two unsigned: _mm512_reduce_add_epi64 ends in a signed scalar add, undefined on the overflow a wrapping sum has */
 F5 void
 gather_stats_avx512(const int64 *a, const uint32 *idx, uint32 n, int64 *sum, int64 *mn, int64 *mx)
 {
 	__m512i		vs = _mm512_setzero_si512(),
 				vlo = _mm512_set1_epi64(INT64_MAX),
 				vhi = _mm512_set1_epi64(INT64_MIN);
+	__m256i		h;
 	uint32		i = 0;
 
 	for (; i + 8 <= n; i += 8)
@@ -401,7 +403,9 @@ gather_stats_avx512(const int64 *a, const uint32 *idx, uint32 n, int64 *sum, int
 		vlo = _mm512_mask_min_epi64(vlo, k, vlo, v);
 		vhi = _mm512_mask_max_epi64(vhi, k, vhi, v);
 	}
-	*sum = (int64) _mm512_reduce_add_epi64(vs);
+	h = _mm256_add_epi64(_mm512_castsi512_si256(vs), _mm512_extracti64x4_epi64(vs, 1));
+	h = _mm256_add_epi64(h, _mm256_permute4x64_epi64(h, 0x4E));
+	*sum = (int64) ((uint64) _mm256_extract_epi64(h, 0) + (uint64) _mm256_extract_epi64(h, 1));
 	*mn = _mm512_reduce_min_epi64(vlo);
 	*mx = _mm512_reduce_max_epi64(vhi);
 }
