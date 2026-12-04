@@ -5,6 +5,7 @@
 #include "core/host.h"
 
 #include "col/f2/meta.h"
+#include "core/f2/chain_io.h"
 #include "core/f2/manifest/int.h"
 #include "core/f2/proj.h"
 #include "core/f2/walk.h"
@@ -241,43 +242,40 @@ sift_proj_one_dir_blocks(Relation rel, const SiftManifestProjRef *ref, int *n)
 	return blocks.v;
 }
 
+typedef struct ProjDirArg
+{
+	uint64		gen;
+	uint64		version;
+	uint32		proj_id;
+	const char *entries;
+	size_t		esize;
+} ProjDirArg;
+
+static void
+projdir_fill(char *img, int from, int cnt, BlockNumber next, void *arg)
+{
+	const ProjDirArg *a = arg;
+	SiftProjDirPageData *d;
+
+	sift_page_init_part(img, SIFT_PT_PROJDIR, a->gen, a->proj_id);
+	d = PDIRP(img);
+	d->magic = SIFT_PROJDIR_MAGIC;
+	d->nentries = cnt;
+	d->flags = a->proj_id == 0 ? 0 : SIFT_PROJDIR_FLAG_LINKS;
+	d->next_blk = next;
+	d->manifest_version = a->version;
+	d->proj_dir_gen = a->gen;
+	memcpy(d->entries, a->entries + (size_t) from * a->esize, cnt * a->esize);
+	SiftPageSetUsed(img, offsetof(SiftProjDirPageData, entries) + cnt * a->esize);
+	sift_page_seal(img);
+}
+
 static BlockNumber
 write_chain(Relation rel, uint64 gen, uint64 version, uint32 proj_id, const char *entries, size_t esize, size_t cap, int n, BlkVec *created)
 {
-	int			npages = (n + (int) cap - 1) / (int) cap;
-	BlockNumber *blks;
-	PGAlignedBlock img;
-	BlockNumber head;
-	SiftNewPageLog log = SIFT_NEWLOG_BEGIN(rel);
+	ProjDirArg	a = {gen, version, proj_id, entries, esize};
 
-	if (n == 0)
-		return InvalidBlockNumber;
-	blks = palloc(npages * sizeof(BlockNumber));
-	for (int p = 0; p < npages; p++)
-		blks[p] = sift_mf_new_page_blk(rel, created);
-	for (int p = npages - 1; p >= 0; p--)
-	{
-		int			from = p * (int) cap,
-					cnt = Min(n - from, (int) cap);
-		SiftProjDirPageData *d;
-
-		sift_page_init_part(img.data, SIFT_PT_PROJDIR, gen, proj_id);
-		d = PDIRP(img.data);
-		d->magic = SIFT_PROJDIR_MAGIC;
-		d->nentries = cnt;
-		d->flags = proj_id == 0 ? 0 : SIFT_PROJDIR_FLAG_LINKS;
-		d->next_blk = p + 1 < npages ? blks[p + 1] : InvalidBlockNumber;
-		d->manifest_version = version;
-		d->proj_dir_gen = gen;
-		memcpy(d->entries, entries + (size_t) from * esize, cnt * esize);
-		SiftPageSetUsed(img.data, offsetof(SiftProjDirPageData, entries) + cnt * esize);
-		sift_page_seal(img.data);
-		sift_mf_log_image(&log, blks[p], img.data);
-	}
-	sift_newlog_end(&log);
-	head = blks[0];
-	pfree(blks);
-	return head;
+	return sift_f2_chain_write(rel, &(SiftChainSpec) {n, (int) cap, sift_mf_chain_blk, created, projdir_fill, &a});
 }
 
 static uint64

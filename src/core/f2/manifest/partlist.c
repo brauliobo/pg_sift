@@ -1,6 +1,7 @@
 #include "core/host.h"
 
 #include "col/f2/part/format.h"
+#include "core/f2/chain_io.h"
 #include "core/f2/manifest/int.h"
 #include "core/f2/walk.h"
 #include "core/page_io.h"
@@ -88,47 +89,43 @@ sift_manifest_read_col_delta(Relation rel, const SiftPartitionEntry *entry)
 	return a;
 }
 
+typedef struct PartListArg
+{
+	uint64		part_id;
+	uint64		gen;
+	const SiftPartDesc *parts;
+	const SiftColDeltaAnchor *anchor;
+} PartListArg;
+
+static void
+partlist_fill(char *img, int from, int cnt, BlockNumber next, void *arg)
+{
+	const PartListArg *a = arg;
+	SiftPartListPageData *l;
+
+	sift_page_init_part(img, SIFT_PT_PARTLIST, a->gen, (uint32) a->part_id);
+	l = PLIST(img);
+	l->magic = SIFT_PARTLIST_MAGIC;
+	l->nparts = cnt;
+	l->flags = SIFT_PARTLIST_FLAG_GRANULES;
+	l->next_blk = next;
+	l->part_id = a->part_id;
+	l->manifest_gen = a->gen;
+	memcpy(l->parts, a->parts + from, cnt * sizeof(SiftPartDesc));
+	SiftPageSetUsed(img, offsetof(SiftPartListPageData, parts) + cnt * sizeof(SiftPartDesc));
+	if (from == 0 && a->anchor != NULL && sift_col_delta_anchor_has_chain(a->anchor))
+	{
+		l->flags |= SIFT_PARTLIST_FLAG_COL_DELTA;
+		memcpy((char *) l->parts + cnt * sizeof(SiftPartDesc), a->anchor, sizeof(*a->anchor));
+		SiftPageSetUsed(img, SiftPageGetUsed(img) + sizeof(*a->anchor));
+	}
+	sift_page_seal(img);
+}
+
 BlockNumber
 sift_mf_write_partlist(Relation rel, uint64 part_id, uint64 gen, const SiftPartDesc *parts, int n, BlkVec *created, const SiftColDeltaAnchor *anchor)
 {
-	int			npages = (n + SIFT_PARTLIST_CAP - 1) / SIFT_PARTLIST_CAP;
-	BlockNumber *blks,
-				head;
-	PGAlignedBlock img;
-	SiftNewPageLog log = SIFT_NEWLOG_BEGIN(rel);
+	PartListArg a = {part_id, gen, parts, anchor};
 
-	if (n == 0)
-		return InvalidBlockNumber;
-	blks = palloc(npages * sizeof(BlockNumber));
-	for (int p = 0; p < npages; p++)
-		blks[p] = sift_mf_new_page_blk(rel, created);
-	for (int p = npages - 1; p >= 0; p--)
-	{
-		int			from = p * SIFT_PARTLIST_CAP,
-					cnt = Min(n - from, (int) SIFT_PARTLIST_CAP);
-		SiftPartListPageData *l;
-
-		sift_page_init_part(img.data, SIFT_PT_PARTLIST, gen, (uint32) part_id);
-		l = PLIST(img.data);
-		l->magic = SIFT_PARTLIST_MAGIC;
-		l->nparts = cnt;
-		l->flags = SIFT_PARTLIST_FLAG_GRANULES;
-		l->next_blk = p + 1 < npages ? blks[p + 1] : InvalidBlockNumber;
-		l->part_id = part_id;
-		l->manifest_gen = gen;
-		memcpy(l->parts, parts + from, cnt * sizeof(SiftPartDesc));
-		SiftPageSetUsed(img.data, offsetof(SiftPartListPageData, parts) + cnt * sizeof(SiftPartDesc));
-		if (p == 0 && anchor != NULL && sift_col_delta_anchor_has_chain(anchor))
-		{
-			l->flags |= SIFT_PARTLIST_FLAG_COL_DELTA;
-			memcpy((char *) l->parts + cnt * sizeof(SiftPartDesc), anchor, sizeof(*anchor));
-			SiftPageSetUsed(img.data, SiftPageGetUsed(img.data) + sizeof(*anchor));
-		}
-		sift_page_seal(img.data);
-		sift_mf_log_image(&log, blks[p], img.data);
-	}
-	sift_newlog_end(&log);
-	head = blks[0];
-	pfree(blks);
-	return head;
+	return sift_f2_chain_write(rel, &(SiftChainSpec) {n, SIFT_PARTLIST_CAP, sift_mf_chain_blk, created, partlist_fill, &a});
 }

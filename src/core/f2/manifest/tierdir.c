@@ -12,6 +12,7 @@
 #include "core/host.h"
 
 #include "col/f2/meta.h"
+#include "core/f2/chain_io.h"
 #include "core/f2/manifest/int.h"
 #include "core/f2/manifest/tierdir.h"
 #include "core/page_io.h"
@@ -34,7 +35,14 @@ typedef struct TierEditCtx
 	Tree	   *t;
 	Change	   *ch;
 	BlkVec	   *created;
-	SiftNewPageLog log;
+	SiftNewPageLog *log;
+	const TierOp *ops;
+	int			nops;
+	SiftTierDirKey *top;
+	int			ntop;
+	int			top_level;
+	bool		changed;
+	BlockNumber root_blk;
 	uint64		gen;
 	uint64		version;
 	int			created_start;
@@ -297,7 +305,7 @@ write_leaf_pages(TierEditCtx *ctx, const SiftTierPartRef *refs, int n, SiftTierD
 		BlockNumber blk = sift_mf_new_page_blk(ctx->rel, ctx->created);
 
 		sift_tier_page_fill(img.data, gen, ctx->version, InvalidBlockNumber, refs + from, cnt);
-		sift_mf_log_image(&ctx->log, blk, img.data);
+		sift_mf_log_image(ctx->log, blk, img.data);
 		keys[i] = (SiftTierDirKey) {
 			.min_gen = refs[from].part_gen,
 			.max_gen = refs[from + cnt - 1].part_gen,
@@ -329,7 +337,7 @@ write_int_pages(TierEditCtx *ctx, uint16 level, const SiftTierDirKey *children, 
 		for (int j = 0; j < cnt; j++)
 			sum += children[from + j].nrefs;
 		sift_tier_int_page_fill(img.data, gen, ctx->version, level, children + from, cnt);
-		sift_mf_log_image(&ctx->log, blk, img.data);
+		sift_mf_log_image(ctx->log, blk, img.data);
 		keys[i] = (SiftTierDirKey) {
 			.min_gen = children[from].min_gen,
 			.max_gen = children[from + cnt - 1].max_gen,
@@ -578,7 +586,7 @@ restamp_promoted_root(TierEditCtx *ctx, BlockNumber old_blk, int expected_level,
 
 		sift_tier_int_page_fill(img.data, gen, ctx->version, in->level, in->keys, in->nentries);
 	}
-	sift_mf_log_image(&ctx->log, new_blk, img.data);
+	sift_mf_log_image(ctx->log, new_blk, img.data);
 	sift_mf_blk_add(&ctx->ch->old, old_blk);
 	pfree(p);
 	return new_blk;
@@ -705,104 +713,106 @@ sift_tier_grace_us(void)
 	return max_standby_streaming_delay < 0 ? SIFT_TIER_DELETE_GRACE_US * 24 * 7 : Max(SIFT_TIER_DELETE_GRACE_US * 24, (int64) max_standby_streaming_delay * 1000);
 }
 
+/* The new pages of the edit up to one root: the leaves (or the edited path) and the interior levels above them */
+static void
+tier_write_tree(SiftNewPageLog *log, void *arg)
+{
+	TierEditCtx *ctx = arg;
+
+	ctx->log = log;
+	if (ctx->t->meta.tier_dir_blk == InvalidBlockNumber)
+	{
+		/* check-memory: allow refs of an initial bulk insert bounded by SIFT_TIER_MAX_REFS */
+		SiftTierPartRef *refs = palloc_extended((Size) ctx->nops * sizeof(SiftTierPartRef), MCXT_ALLOC_HUGE);
+
+		for (int i = 0; i < ctx->nops; i++)
+			refs[i] = ctx->ops[i].ref;
+		ctx->ntop = write_leaf_pages(ctx, refs, ctx->nops, &ctx->top);
+		ctx->top_level = 0;
+		ctx->changed = true;
+		pfree(refs);
+	}
+	else
+		edit_node(ctx, ctx->t->meta.tier_dir_blk, -1, ctx->t->meta.tier_dir_gen, true, NULL,
+				  ctx->ops, ctx->nops, &ctx->top, &ctx->ntop, &ctx->top_level, &ctx->changed);
+	while (ctx->changed && ctx->ntop > 1)
+	{
+		SiftTierDirKey *next = NULL;
+
+		if (++ctx->top_level > SIFT_TIERDIR_TREE_HEIGHT)
+			SIFT_CORRUPT(ctx->rel, "The tier directory exceeded max depth %d.", SIFT_TIERDIR_TREE_HEIGHT);
+		ctx->ntop = write_int_pages(ctx, (uint16) ctx->top_level, ctx->top, ctx->ntop, &next);
+		pfree(ctx->top);
+		ctx->top = next;
+	}
+}
+
+static void
+tier_restamp_root(SiftNewPageLog *log, void *arg)
+{
+	TierEditCtx *ctx = arg;
+
+	ctx->log = log;
+	ctx->root_blk = restamp_promoted_root(ctx, ctx->root_blk, ctx->top_level, ctx->t->meta.tier_dir_gen, &ctx->top[0]);
+}
+
+/* A root of one key, left by a shrink, gives way to its child */
+static void
+tier_drop_single_roots(TierEditCtx *ctx)
+{
+	while (ctx->root_shrank && ctx->top_level > 0)
+	{
+		Page		p = read_tier_page(ctx->rel, ctx->root_blk, ctx->top_level, edit_gen(ctx), false, &ctx->top[0], &ctx->t->pages);
+		const SiftTierDirIntPageData *in = TINT(p);
+
+		if (in->nentries != 1)
+		{
+			pfree(p);
+			break;
+		}
+		sift_mf_blk_add(&ctx->ch->old, ctx->root_blk);
+		ctx->top[0] = in->keys[0];
+		ctx->root_blk = ctx->top[0].child_blk;
+		ctx->top_level--;
+		pfree(p);
+	}
+}
+
 static void
 build_tier_edit(Relation rel, Tree *t, Change *ch, const SiftManifestEdit *e, const uint64 *expire_gens, int nexpire, BlkVec *created)
 {
 	TierOp	   *ops = NULL;
 	int			nops = prepare_tier_ops(rel, t, e, expire_gens, nexpire, &ops);
-	TierEditCtx ctx;
-	SiftTierDirKey *top = NULL;
-	int			ntop = 0,
-				top_level = 0;
-	bool		changed = false;
-
-	if (nops == 0)
-	{
-		pfree(ops);
-		return;
-	}
-	ctx = (TierEditCtx) {
+	TierEditCtx ctx = {
 		.rel = rel,
 		.t = t,
 		.ch = ch,
 		.created = created,
-		.log = SIFT_NEWLOG_BEGIN(rel),
-		.gen = 0,
+		.ops = ops,
+		.nops = nops,
 		.version = t->meta.manifest_version + 1,
 		.created_start = created->n
 	};
-	if (t->meta.tier_dir_blk == InvalidBlockNumber)
+
+	if (nops > 0)
+		sift_f2_newlog_run(rel, tier_write_tree, &ctx);
+	if (ctx.changed)
 	{
-		/* check-memory: allow refs of an initial bulk insert bounded by SIFT_TIER_MAX_REFS */
-		SiftTierPartRef *refs = palloc_extended((Size) nops * sizeof(SiftTierPartRef), MCXT_ALLOC_HUGE);
-
-		for (int i = 0; i < nops; i++)
-			refs[i] = ops[i].ref;
-		ntop = write_leaf_pages(&ctx, refs, nops, &top);
-		top_level = 0;
-		changed = true;
-		pfree(refs);
+		ch->set_tier = true;
+		ch->tier_dir_blk = InvalidBlockNumber;
+		if (ctx.ntop > 0)
+		{
+			ctx.root_blk = ctx.top[0].child_blk;
+			tier_drop_single_roots(&ctx);
+			if (!blk_created_in_edit(&ctx, ctx.root_blk))
+				sift_f2_newlog_run(rel, tier_restamp_root, &ctx);
+			ch->tier_dir_blk = ctx.root_blk;
+		}
+		ch->ntier_parts = ctx.ntop > 0 ? ctx.top[0].nrefs : 0;
+		ch->tier_dir_gen = edit_gen(&ctx);
 	}
-	else
-		edit_node(&ctx, t->meta.tier_dir_blk, -1, t->meta.tier_dir_gen, true, NULL,
-				  ops, nops, &top, &ntop, &top_level, &changed);
-
-	if (changed)
-	{
-		while (ntop > 1)
-		{
-			SiftTierDirKey *next = NULL;
-
-			top_level++;
-			if (top_level > SIFT_TIERDIR_TREE_HEIGHT)
-				SIFT_CORRUPT(rel, "The tier directory exceeded max depth %d.", SIFT_TIERDIR_TREE_HEIGHT);
-			ntop = write_int_pages(&ctx, (uint16) top_level, top, ntop, &next);
-			pfree(top);
-			top = next;
-		}
-		if (ntop == 0)
-		{
-			sift_newlog_end(&ctx.log);
-			ch->set_tier = true;
-			ch->ntier_parts = 0;
-			ch->tier_dir_gen = edit_gen(&ctx);
-			ch->tier_dir_blk = InvalidBlockNumber;
-		}
-		else
-		{
-			BlockNumber root_blk = top[0].child_blk;
-
-			sift_newlog_end(&ctx.log);
-			while (ctx.root_shrank && top_level > 0)
-			{
-				Page		p = read_tier_page(rel, root_blk, top_level, edit_gen(&ctx), false, &top[0], &t->pages);
-				const SiftTierDirIntPageData *in = TINT(p);
-
-				if (in->nentries != 1)
-				{
-					pfree(p);
-					break;
-				}
-				sift_mf_blk_add(&ch->old, root_blk);
-				top[0] = in->keys[0];
-				root_blk = top[0].child_blk;
-				top_level--;
-				pfree(p);
-			}
-			if (!blk_created_in_edit(&ctx, root_blk))
-			{
-				ctx.log = SIFT_NEWLOG_BEGIN(rel);
-				root_blk = restamp_promoted_root(&ctx, root_blk, top_level, t->meta.tier_dir_gen, &top[0]);
-				sift_newlog_end(&ctx.log);
-			}
-			ch->set_tier = true;
-			ch->ntier_parts = top[0].nrefs;
-			ch->tier_dir_gen = edit_gen(&ctx);
-			ch->tier_dir_blk = root_blk;
-		}
-	}
-	if (top != NULL)
-		pfree(top);
+	if (ctx.top != NULL)
+		pfree(ctx.top);
 	pfree(ops);
 }
 

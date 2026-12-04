@@ -1007,6 +1007,8 @@ col/track_hear.h
 col/types.c
 core/adapt_pipe.c
 core/adapt_pipe.h
+core/cache_lru.c
+core/cache_lru.h
 core/cache_slot.c
 core/cache_slot.h
 core/cachebudget.c
@@ -1064,6 +1066,8 @@ core/f2/bulk_io.c
 core/f2/bulk_io.h
 core/f2/bulk_run.c
 core/f2/bulk_run.h
+core/f2/chain_io.c
+core/f2/chain_io.h
 core/f2/col_delta_anchor.h
 core/f2/extent.c
 core/f2/extent.h

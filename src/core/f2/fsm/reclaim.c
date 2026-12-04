@@ -108,7 +108,7 @@ coalesce(Relation rel, ExtVec *v)
 		if (v->v[i].nblocks > 0)
 			v->v[n++] = v->v[i];
 	v->n = n;
-	qsort(v->v, v->n, sizeof(SiftFsmExtent), sift_fsm_ext_cmp);
+	sift_fsm_ext_sort(v);
 	n = 0;
 	for (Size i = 0; i < v->n;)
 	{
@@ -139,7 +139,7 @@ same_extents(ExtVec *listed, const ExtVec *written)
 {
 	if (listed->n != written->n)
 		return false;
-	qsort(listed->v, listed->n, sizeof(SiftFsmExtent), sift_fsm_ext_cmp);
+	sift_fsm_ext_sort(listed);
 	for (Size i = 0; i < listed->n; i++)
 		if (listed->v[i].start != written->v[i].start || listed->v[i].nblocks != written->v[i].nblocks)
 			return false;

@@ -160,6 +160,11 @@ sift_newlog_end(SiftNewPageLog *log)
 {
 }
 
+void
+sift_xlog_catch_release(SiftXlog *x, uint32 holdoff, Buffer extra)
+{
+}
+
 uint64
 sift_manifest_new_gen(Relation rel, uint32 n)
 {

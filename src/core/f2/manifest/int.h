@@ -244,6 +244,8 @@ extern void sift_mf_free_created_quiet(Relation rel, BlkVec *created);
 extern bool sift_mf_commit_combined(Relation rel, Change *ch, uint64 part_id, const uint8 *key_lo, uint64 *version);
 
 extern BlockNumber sift_mf_new_page_blk(Relation rel, BlkVec *created);
+/* sift_mf_new_page_blk as the SiftBlkAlloc of a chain (core/f2/chain_io.h), created its BlkVec */
+extern BlockNumber sift_mf_chain_blk(Relation rel, void *created);
 extern void sift_mf_write_image(Relation rel, BlockNumber blk, const char *image);
 extern void sift_mf_log_image(SiftNewPageLog *log, BlockNumber blk, const char *image);
 

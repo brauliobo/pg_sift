@@ -206,9 +206,12 @@ hold_dir_page(Sweep *s, BlockNumber blk, uint32 level, Page *out)
 {
 	Page		p = read_page(s->rel, blk, SIFT_PT_PARTDIR, SIFT_PARTDIR_MAGIC, true);
 	const SiftPartDirPageData *d = p != NULL ? (const SiftPartDirPageData *) SiftPageGetData(p) : NULL;
+	Size		esz = level == 0 ? sizeof(SiftPartitionEntry) : sizeof(SiftPartDirKey);
 
 	if (d == NULL || d->level != level || d->nentries == 0)
 		return give_up(s, "a page of the directory of the partitions is not the level it was named as");
+	if (d->nentries > (level == 0 ? SIFT_PARTDIR_LEAF_CAP : SIFT_PARTDIR_INT_CAP) || SiftPageGetUsed(p) < sizeof(SiftPartDirPageData) + d->nentries * esz)
+		return give_up(s, "a page of the directory of the partitions names more entries than it holds");
 	hold(s, NAMED_DIR, blk, 1);
 	*out = p;
 	return true;
@@ -538,8 +541,7 @@ sort_unique_packed(Sweep *s)
 {
 	Size		n = 0;
 
-	if (s->packed.n > 1)
-		qsort(s->packed.v, s->packed.n, sizeof(SiftFsmExtent), sift_fsm_ext_cmp);
+	sift_fsm_ext_sort(&s->packed);
 	for (Size i = 0; i < s->packed.n; i++)
 		if (n == 0 || s->packed.v[n - 1].start != s->packed.v[i].start)
 			s->packed.v[n++] = s->packed.v[i];
@@ -577,8 +579,7 @@ orphan_runs(Sweep *s, ExtVec *out, uint64 *blocks)
 	uint64		cur = 0;
 
 	sort_unique_packed(s);
-	if (s->held.n > 1)
-		qsort(s->held.v, s->held.n, sizeof(SiftFsmExtent), sift_fsm_ext_cmp);
+	sift_fsm_ext_sort(&s->held);
 	for (Size i = 0; i < s->held.n; i++)
 	{
 		const SiftFsmExtent *e = &s->held.v[i];

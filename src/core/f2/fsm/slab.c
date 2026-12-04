@@ -21,6 +21,17 @@ sift_fsm_slab_init(SiftFsmSlab *s, BlockNumber start, uint32 nblocks)
 		s->free[b / 64] |= UINT64CONST(1) << (b % 64);
 }
 
+bool
+sift_fsm_slabs_ok(const SiftFsmSlabTable *t, uint32 cap)
+{
+	if (t->nslabs > cap)
+		return false;
+	for (uint32 i = 0; i < t->nslabs; i++)
+		if (t->slab[i].nblocks == 0 || t->slab[i].nblocks > SIFT_FSM_META_SLAB || (uint64) t->slab[i].start + t->slab[i].nblocks > MaxBlockNumber)
+			return false;
+	return true;
+}
+
 /* In address order after the first slab, so that the slabs a quiet relation keeps are the lowest ones and the empty slab given back first is the highest */
 void
 sift_fsm_slab_insert(SiftFsmSlabTable *t, BlockNumber start, uint32 nblocks)

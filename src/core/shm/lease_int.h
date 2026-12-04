@@ -36,6 +36,7 @@ typedef struct SiftTidLeaseIdx
 	LWLock		unleased_lock;
 	pg_atomic_uint32 unleased_total;
 	pg_atomic_uint32 unleased_overflow;
+	uint32		unleased_used;	/* entries in unleased[], at most SIFT_UNLEASED_CAP - 1 so a probe always ends on an empty one */
 	SiftUnleasedEntry unleased[SIFT_UNLEASED_CAP];
 } SiftTidLeaseIdx;
 

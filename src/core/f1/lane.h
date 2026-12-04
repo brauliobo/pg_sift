@@ -153,6 +153,8 @@ extern int64 sift_lane_bulkdelete(Relation index, const SiftSegEntry *entry, Siz
 extern BlockNumber *sift_lane_blocks(Relation index, const SiftSegEntry *entry, int *n);
 /* The same plus the header page, as sorted extents, for release after promotion */
 extern SiftExtent *sift_lane_extents(Relation index, const SiftSegEntry *entry, int *n);
+/* The nb blocks of blks (freed) and header as extents of one block each, by block */
+extern SiftExtent *sift_blocks_to_extents(BlockNumber *blks, int nb, BlockNumber header, int *n);
 
 /* Structural walk: the header, every lane's chain (check: called with a copy of each page); ERRCODE_INDEX_CORRUPTED */
 extern void sift_lane_verify(Relation index, const SiftSegEntry *entry, Size hdrsize,

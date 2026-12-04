@@ -220,17 +220,22 @@ sift_shm_area_attach(Table *t, SiftShmAreaMode mode)
 			ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_RESOURCES), errmsg("sift test: the area of the manifests cannot be attached (manifest_area)")));	/* check-errors: allow */
 #endif
 		if (t->area_handle != DSA_HANDLE_INVALID)
+		{
 			a = dsa_attach(t->area_handle);
+			dsa_pin_mapping(a);
+		}
 		else if (mode == SIFT_SHM_AREA_CREATE)
 		{
 			/* MEM[MEM-CORE-10]: DSM-backed dsa_create/dsa_attach for shared manifest snapshots */
 			a = dsa_create(t->tranche);
-			t->area_handle = dsa_get_handle(a);
 			if (RecoveryInProgress())
 			{
 				dsa_pin(a);
 				t->area_pinned = true;
 			}
+			dsa_pin_mapping(a);
+			pg_write_barrier();
+			t->area_handle = dsa_get_handle(a);
 		}
 		else
 			a = NULL;
@@ -253,10 +258,7 @@ sift_shm_area_attach(Table *t, SiftShmAreaMode mode)
 	}
 	PG_END_TRY();
 	if (a != NULL)
-	{
-		dsa_pin_mapping(a);
 		t->area_users++;
-	}
 	LWLockRelease(&t->area_lock);
 	MemoryContextSwitchTo(old);
 	if (a != NULL && !exit_registered)
@@ -927,7 +929,8 @@ list_block(const void *data, Size bytes, Size total)
 
 		list->bytes = total;
 		pg_atomic_init_u32(&list->refs, 1);
-		memcpy(list_payload(lp), data, bytes);
+		if (bytes > 0)
+			memcpy(list_payload(lp), data, bytes);
 	}
 	return lp;
 }

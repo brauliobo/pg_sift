@@ -166,8 +166,7 @@ relocation_plan(Relation rel, const SiftSegEntry *entry, const SiftExtent *old, 
 	read_chain(rel, metabuf, &free, InvalidFullTransactionId);
 	UnlockReleaseBuffer(metabuf);
 	fits = relocation_reserve(&free, entry, old, n, limit, capacity, plan) && relocation_leaves_spare(&free, n, 0);
-	pfree(free.ext);
-	pfree(free.page);
+	free_chain(&free);
 	if (!fits)
 	{
 		pfree(plan->source);
@@ -504,12 +503,10 @@ sift_store_shift(Relation rel, SiftWriteTarget *wt, const SiftSegEntry *entry, u
 	{
 		pfree(piece);
 		pfree(part);
-		pfree(free.ext);
-		pfree(free.page);
+		free_chain(&free);
 		return 0;
 	}
-	pfree(free.ext);
-	pfree(free.page);
+	free_chain(&free);
 	pfree(piece);
 
 	/* the same lowest-fit picks, now taken from the free list: the order is the order of the plan */

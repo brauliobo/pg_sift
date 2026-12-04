@@ -49,7 +49,7 @@ check_unheld(Relation rel, Page root, const SiftExtent *ext, int n)
 	for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
 		sift_fsm_walk_list(rel, m->class_head[k], k, &held, &pages);
 	sift_fsm_walk_list(rel, m->quarantine_head, SIFT_FSM_CLASS_QUEUE, &held, &pages);
-	qsort(held.v, held.n, sizeof(SiftFsmExtent), sift_fsm_ext_cmp);
+	sift_fsm_ext_sort(&held);
 	for (int i = 0; i < n; i++)
 	{
 		Size		lo = 0,
@@ -67,6 +67,10 @@ check_unheld(Relation rel, Page root, const SiftExtent *ext, int n)
 		if (lo < held.n && (uint64) held.v[lo].start < (uint64) ext[i].start + ext[i].nblocks)
 			SIFT_CORRUPT(rel, "A release of block %u frees a block that is free or queued already (duplicate release of block %u).", ext[i].start, held.v[lo].start);
 	}
+	if (held.v != NULL)
+		pfree(held.v);
+	if (pages.v != NULL)
+		pfree(pages.v);
 }
 #endif
 

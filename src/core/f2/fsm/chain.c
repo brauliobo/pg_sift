@@ -38,7 +38,7 @@ check_chain_page(Relation rel, Page page, BlockNumber blk)
 	const SiftFsmSlabTable *t = &CHAINP(page)->slabs;
 
 	sift_page_expect(rel, page, blk, SIFT_PT_FSM_SLABS, 0, 0);
-	if (CHAINP(page)->magic != SIFT_FSM_CHAIN_MAGIC || !sift_page_sum_ok(page) || t->nslabs == 0 || t->nslabs > SIFT_FSM_CHAIN_SLABS ||
+	if (CHAINP(page)->magic != SIFT_FSM_CHAIN_MAGIC || !sift_page_sum_ok(page) || t->nslabs == 0 || !sift_fsm_slabs_ok(t, SIFT_FSM_CHAIN_SLABS) ||
 		t->slab[0].start != blk || (t->slab[0].free[0] & 1) != 0)
 		SIFT_CORRUPT(rel, "The page of metadata slabs at block %u is damaged.", blk);
 }

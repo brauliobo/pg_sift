@@ -5,14 +5,16 @@
 #include "core/host.h"
 
 #include "core/f2/manifest/int.h"
+#include "core/f2/walk.h"
 #include "core/page_io.h"
 
 static BlockNumber
 list_hi(Relation rel, const SiftPartitionEntry *e)
 {
 	BlockNumber hi = 0;
+	SiftWalk	w = SIFT_WALK_INIT(rel, "the list of a partition");
 
-	for (BlockNumber blk = e->manifest_blk; blk != InvalidBlockNumber;)
+	for (BlockNumber blk = e->manifest_blk; sift_walk_on(&w, blk);)
 	{
 		Page		p = sift_mf_read_page(rel, blk, SIFT_PT_PARTLIST, SIFT_PARTLIST_MAGIC, e->manifest_gen, (uint32) e->part_id, NULL);
 

@@ -179,6 +179,8 @@ extern SiftDirSnapshot *sift_dir_read_segs(Relation index);
 extern SiftDirSnapshot *sift_dir_alloc(int n);
 /* A copy of the snapshot in the current memory context, with no chain (the copy outlives the read) */
 extern SiftDirSnapshot *sift_dir_copy(const SiftDirSnapshot *snap);
+/* Frees a snapshot and the chain sift_dir_read listed with it */
+extern void sift_dir_free(SiftDirSnapshot *snap);
 /* Replaces the snapshot a long-lived owner keeps in *slot (NULL at first) by a fresh read, kept in cxt */
 extern void sift_dir_reload(Relation index, SiftDirSnapshot **slot, MemoryContext cxt);
 extern bool sift_store_meta_peek(Relation index, uint32 *hash, uint32 *flags);

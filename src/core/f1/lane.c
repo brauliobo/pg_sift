@@ -179,15 +179,28 @@ create_active(Relation index, uint32 hash, Size hdrsize, uint16 format, uint16 f
 	return room;
 }
 
+/* One more page of a lane: a lane names each page once, so a walk past the blocks of the relation loops */
+static void
+lane_step(Relation index, uint64 gen, uint32 *steps)
+{
+	CHECK_FOR_INTERRUPTS();
+	if (++*steps > 1024 && *steps > RelationGetNumberOfBlocks(index))
+		SIFT_CORRUPT(index, "A lane of write buffer %llu is a cycle.", (unsigned long long) gen);
+}
+
 /* The links followed from blk up to stop (InvalidBlockNumber: the end of the chain), whose page is not read; *last: the block reached */
 static uint32
 links_to(Relation index, uint64 gen, BlockNumber blk, BlockNumber stop, BlockNumber *last)
 {
-	uint32		n = 0;
+	uint32		n = 0,
+				steps = 0;
 
 	for (*last = blk; blk != stop; n++)
 	{
-		Buffer		buf = sift_lane_read_locked(index, blk, BUFFER_LOCK_SHARE);
+		Buffer		buf;
+
+		lane_step(index, gen, &steps);
+		buf = sift_lane_read_locked(index, blk, BUFFER_LOCK_SHARE);
 
 		sift_store_check_page(index, buf, SIFT_PT_WBUFDATA, gen);
 		blk = SiftLaneHead(BufferGetPage(buf))->next;
@@ -240,12 +253,15 @@ flag_chains(Relation index, const SiftSegEntry *entry, bool whole)
 	for (int l = 0; l < SIFT_LANES; l++)
 	{
 		BlockNumber blk = whole ? hdr.lanes[l].head : hdr.lanes[l].tail;
+		uint32		steps = 0;
 
 		while (BlockNumberIsValid(blk))
 		{
-			Buffer		buf = sift_lane_read_locked(index, blk, BUFFER_LOCK_EXCLUSIVE);
+			Buffer		buf;
 			Page		page;
 
+			lane_step(index, entry->gen, &steps);
+			buf = sift_lane_read_locked(index, blk, BUFFER_LOCK_EXCLUSIVE);
 			sift_store_check_page(index, buf, SIFT_PT_WBUFDATA, entry->gen);
 			page = BufferGetPage(buf);
 			blk = SiftLaneHead(page)->next;
@@ -781,14 +797,17 @@ sift_lane_blocks(Relation index, const SiftSegEntry *entry, int *n)
 	SiftWbufHeaderData hdr;
 	int			cap = 64;
 	BlockNumber *blks = palloc(cap * sizeof(BlockNumber));
+	uint32		steps = 0;
 
 	*n = 0;
 	sift_lane_read_header(index, entry, &hdr);
 	for (int l = 0; l < SIFT_LANES; l++)
 		for (BlockNumber blk = hdr.lanes[l].head; BlockNumberIsValid(blk);)
 		{
-			Buffer		buf = sift_lane_read_locked(index, blk, BUFFER_LOCK_SHARE);
+			Buffer		buf;
 
+			lane_step(index, entry->gen, &steps);
+			buf = sift_lane_read_locked(index, blk, BUFFER_LOCK_SHARE);
 			sift_store_check_page(index, buf, SIFT_PT_WBUFDATA, entry->gen);
 			if (*n == cap)
 				blks = repalloc(blks, (cap *= 2) * sizeof(BlockNumber));
@@ -800,20 +819,27 @@ sift_lane_blocks(Relation index, const SiftSegEntry *entry, int *n)
 }
 
 SiftExtent *
-sift_lane_extents(Relation index, const SiftSegEntry *entry, int *n)
+sift_blocks_to_extents(BlockNumber *blks, int nb, BlockNumber header, int *n)
 {
-	int			nb;
-	BlockNumber *blks = sift_lane_blocks(index, entry, &nb);
 	SiftExtent *ext = palloc((nb + 1) * sizeof(SiftExtent));
 
 	blks = repalloc(blks, (nb + 1) * sizeof(BlockNumber));
-	blks[nb++] = entry->header_blk;
+	blks[nb++] = header;
 	sift_sort_u32(blks, nb);
 	*n = 0;
 	for (int i = 0; i < nb; i++)
 		sift_extent_push(ext, n, blks[i], 1);
 	pfree(blks);
 	return ext;
+}
+
+SiftExtent *
+sift_lane_extents(Relation index, const SiftSegEntry *entry, int *n)
+{
+	int			nb;
+	BlockNumber *blks = sift_lane_blocks(index, entry, &nb);
+
+	return sift_blocks_to_extents(blks, nb, entry->header_blk, n);
 }
 
 void

@@ -43,8 +43,11 @@ sift_manifest_commit_many(Relation rel, const SiftManifestEdit *edits, int n)
 {
 	EditsArg	a = {.edits = edits,.n = n};
 	int			total = 0;
+	uint64		version;
 
 	SIFT_F2_GATE(SIFT_F2_GATE_MANIFEST);
+	if (n <= 0)
+		return 0;
 	for (int i = 0; i < n; i++)
 		total += edits[i].nrelease;
 	/* check-memory: allow the extents the edits release, each edit's own parts' */
@@ -52,5 +55,7 @@ sift_manifest_commit_many(Relation rel, const SiftManifestEdit *edits, int n)
 	for (int i = 0; i < n; i++)
 		for (int r = 0; r < edits[i].nrelease; r++)
 			a.release[a.nrelease++] = edits[i].release[r];
-	return sift_mf_run_change(rel, NULL, 0, build_commit_many, &a, NULL, false);
+	version = sift_mf_run_change(rel, NULL, 0, build_commit_many, &a, NULL, false);
+	pfree(a.release);
+	return version;
 }

@@ -56,7 +56,11 @@ sift_maint_orphan_sweep(Relation index)
 		return 0;
 	/* a load of a table whose workers write groups that are in no directory yet: its blocks look like orphans, the next VACUUM sweeps */
 	if (!ConditionalLockPage(index, SIFT_LOAD_LOCK_BLKNO, ExclusiveLock))
+	{
+		sift_dir_free(seen);
+		bms_free(cand);
 		return 0;
+	}
 	LockPage(index, SIFT_ACTIVE_LOCK_BLKNO, ExclusiveLock);
 	snap = sift_dir_read(index);
 	ref = sift_store_segment_blocks_since(index, snap, seen);
@@ -67,7 +71,11 @@ sift_maint_orphan_sweep(Relation index)
 		sift_dir_update(index, &(SiftDirChange) {.release = ext,.nrelease = n,.extra = InvalidBuffer});
 	UnlockPage(index, SIFT_ACTIVE_LOCK_BLKNO, ExclusiveLock);
 	UnlockPage(index, SIFT_LOAD_LOCK_BLKNO, ExclusiveLock);
-	pfree(seen);
+	sift_dir_free(snap);
+	sift_dir_free(seen);
+	bms_free(ref);
+	bms_free(cand);
+	pfree(ext);
 	return freed;
 }
 
@@ -580,6 +588,15 @@ space_shift_round(Relation rel, const SiftDirSnapshot *snap, const SpaceSeg *seg
  * a segment was copied into are reserved by exact extent length, which can reject a coarse candidate. Every completed copy consumes the remaining allowance.
  */
 
+/* The directory read again, the snapshot read before freed */
+static void
+reread(Relation rel, SiftDirSnapshot **snap)
+{
+	if (*snap != NULL)
+		sift_dir_free(*snap);
+	*snap = sift_dir_read(rel);
+}
+
 static void
 space_relocate(Relation rel, uint64 budget, SiftRelocatePage relocate_page)
 {
@@ -592,7 +609,7 @@ space_relocate(Relation rel, uint64 budget, SiftRelocatePage relocate_page)
 		BlockNumber limit = 0;
 		int			n;
 
-		snap = sift_dir_read(rel);
+		reread(rel, &snap);
 		/* Relocation follows the same failure backoff as other automatic writes. Tail truncation remains available. */
 		if (in_backoff(&snap->meta))
 			break;
@@ -611,8 +628,7 @@ space_relocate(Relation rel, uint64 budget, SiftRelocatePage relocate_page)
 			SiftExtent *release;
 			SpaceMove move;
 
-			pfree(snap);
-			snap = sift_dir_read(rel);
+			reread(rel, &snap);
 			if ((e = space_entry(snap, seg[i].gen)) == NULL)
 				continue;
 			release = e->kind == SIFT_SEG_IMMUTABLE ? sift_store_immutable_extents(rel, e, &nrelease) : sift_lane_extents(rel, e, &nrelease);
@@ -637,7 +653,7 @@ done:
 	if (seg)
 		pfree(seg);
 	if (snap)
-		pfree(snap);
+		sift_dir_free(snap);
 }
 
 /*
@@ -710,7 +726,7 @@ sift_maint_shrink_target(Relation rel, int64 *movable)
 
 	*movable = sift_store_shrink_above(l, keep);
 	sift_store_shrink_layout_free(l);
-	pfree(snap);
+	sift_dir_free(snap);
 	return keep;
 }
 
@@ -738,7 +754,7 @@ sift_maint_buffer_above_shrink(Relation rel)
 			above |= lane[x].start + lane[x].nblocks > keep;
 		pfree(lane);
 	}
-	pfree(snap);
+	sift_dir_free(snap);
 	return above;
 }
 
@@ -784,7 +800,7 @@ space_chain(Relation rel)
 	sift_free_profile_free(fp);
 	moved = shrink_chain(rel, snap, lo);
 	pfree(seg);
-	pfree(snap);
+	sift_dir_free(snap);
 	return moved;
 }
 
@@ -805,7 +821,7 @@ sift_maint_shrink(Relation rel, int elevel)
 		int			nseg = 0;
 		uint64		moved = 0;
 
-		snap = sift_dir_read(rel);
+		reread(rel, &snap);
 		if (in_backoff(&snap->meta))
 			break;
 		keep = shrink_keep(rel, snap);
@@ -847,7 +863,7 @@ sift_maint_shrink(Relation rel, int elevel)
 		CHECK_FOR_INTERRUPTS();
 	}
 	if (snap)
-		pfree(snap);
+		sift_dir_free(snap);
 	if (total > 0)
 		sift_cut_say_relocated(rel, elevel, total);
 	return total;

@@ -15,6 +15,7 @@
 #include "col/dsmreg.h"
 #include "col/f2/meta.h"
 #include "col/f2/part/format.h"
+#include "core/f2/chain_io.h"
 #include "core/f2/gate.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/f2/manifest/int.h"
@@ -239,32 +240,48 @@ leaves_for(int n)
 	return (n + SIFT_PARTDIR_LEAF_CAP - 1) / SIFT_PARTDIR_LEAF_CAP;
 }
 
+typedef struct LeavesArg
+{
+	const SiftPartitionEntry *ents;
+	int			n;
+	int			per;
+	uint64		version;
+} LeavesArg;
+
+static void
+leaf_fill(char *img, int p, const BlockNumber *blks, int n, void *arg)
+{
+	const LeavesArg *a = arg;
+	int			from = p * a->per;
+
+	dir_init(img, 0, a->version);
+	PDIR(img)->nentries = Min(a->per, a->n - from);
+	memcpy(LEAF(img), a->ents + from, PDIR(img)->nentries * sizeof(SiftPartitionEntry));
+	dir_seal(img);
+}
+
 /* The entries cut into leaves_for(n) leaves of about the same size, written; the references to them (out holds leaves_for(n)) */
 static int
 write_leaves(Relation rel, const SiftPartitionEntry *ents, int n, uint64 version, BlkVec *created, SiftPartDirKey *out)
 {
 	int			nl = leaves_for(n);
-	int			per = nl > 0 ? (n + nl - 1) / nl : 0;
-	PGAlignedBlock img;
-	SiftNewPageLog log = SIFT_NEWLOG_BEGIN(rel);
+	LeavesArg	a = {ents, n, nl > 0 ? (n + nl - 1) / nl : 0, version};
+	BlockNumber *blks = palloc(Max(nl, 1) * sizeof(BlockNumber));
 
 	for (int i = 0; i < nl; i++)
+		blks[i] = sift_mf_new_page_blk(rel, created);
+	sift_f2_pages_write(rel, blks, nl, leaf_fill, &a);
+	for (int i = 0; i < nl; i++)
 	{
-		int			from = i * per,
-					cnt = Min(per, n - from);
-		BlockNumber blk = sift_mf_new_page_blk(rel, created);
+		int			from = i * a.per,
+					cnt = Min(a.per, n - from);
 
-		dir_init(img.data, 0, version);
-		PDIR(img.data)->nentries = cnt;
-		memcpy(LEAF(img.data), ents + from, cnt * sizeof(SiftPartitionEntry));
-		dir_seal(img.data);
-		sift_mf_log_image(&log, blk, img.data);
-		out[i] = (SiftPartDirKey) {.child_blk = blk,.npartitions = cnt,.time0_min = PG_INT64_MAX,.time0_max = PG_INT64_MIN};
+		out[i] = (SiftPartDirKey) {.child_blk = blks[i],.npartitions = cnt,.time0_min = PG_INT64_MAX,.time0_max = PG_INT64_MIN};
 		memcpy(out[i].key_lo, ents[from].key_lo, SIFT_BOUND_BYTES);
 		for (int j = from; j < from + cnt; j++)
 			key_take_entry(&out[i], &ents[j]);
 	}
-	sift_newlog_end(&log);
+	pfree(blks);
 	return nl;
 }
 

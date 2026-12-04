@@ -297,7 +297,7 @@ sift_store_orphans(Relation index, SiftDirSnapshot **seen)
 	if (seen != NULL)
 		*seen = orphans != NULL ? snap : NULL;
 	if (seen == NULL || orphans == NULL)
-		pfree(snap);
+		sift_dir_free(snap);
 	return orphans;
 }
 

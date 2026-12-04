@@ -8,6 +8,7 @@
 #include "col/f2/del/delvec_delta.h"
 #include "core/popcount.h"
 #include "core/f2/vis.h"
+#include "core/page_io.h"
 #include "core/shm/manifest.h"
 
 void
@@ -145,6 +146,8 @@ filter_run(SiftVis *v, const uint64 *tids, const Cand *cand, int from, int to, u
 	{
 		uint32		off = tids[cand[i].row] & 0xFFFF;
 
+		if (off == 0 || off > SIFT_OFFMASK_WORDS * 64)
+			SIFT_CORRUPT(v->index, "A row of block %u names the heap offset %u.", cand[from].blk, off);
 		offmask[(off - 1) / 64] |= UINT64CONST(1) << ((off - 1) % 64);
 	}
 	(void) sift_vis_filter_page(v, cand[from].blk, offmask);
@@ -199,6 +202,10 @@ filter_rows(SiftVis *v, SiftVisF2Guard *g, const uint64 *tids, uint16 nrows, uin
 	}
 	if (own_stream)
 		sift_vis_stream_end(v);
+	pfree(cand);
+	pfree(blks);
+	pfree(dirty);
+	pfree(bits);
 }
 
 uint16

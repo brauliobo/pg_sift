@@ -4,6 +4,7 @@
 #ifndef SIFT_CORE_TOMB_INT_H
 #define SIFT_CORE_TOMB_INT_H
 
+#include "core/damage.h"
 #include "core/f1/tomb/tomb.h"
 
 extern void tomb_reset(SiftTombLog *t, const SiftSegEntry *e);
@@ -20,5 +21,16 @@ extern void tomb_read_page(Relation rel, uint64 gen, BlockNumber blk, uint32 fro
 extern bool tomb_table_count(Relation rel, const SiftSegEntry *e, const SiftTombLog *t, uint64 *n);
 /* The run of entries for key in the sorted array a: its first element and length */
 extern const SiftTomb *tomb_find_run(const SiftTomb *a, uint32 na, uint64 key, uint32 *n);
+
+/* Sets the bit of the heap offset of key in the page mask; an offset no heap page holds is damage */
+static inline void
+tomb_mask_offset(uint64 *mask, uint64 key)
+{
+	uint32		off = key & 0xFFFF;
+
+	if (off == 0 || off > SIFT_MAX_OFFSET)
+		SIFT_DAMAGE_OTHER_DATA(errmsg("a tombstone log names the heap offset %u of block %u", off, (BlockNumber) (key >> 16)));
+	mask[(off - 1) / 64] |= UINT64CONST(1) << ((off - 1) % 64);
+}
 
 #endif							/* SIFT_CORE_TOMB_INT_H */

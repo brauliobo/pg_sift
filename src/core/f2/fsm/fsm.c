@@ -122,7 +122,7 @@ sift_fsm_check_root(Relation rel, Buffer buf)
 	Page		page = BufferGetPage(buf);
 
 	sift_page_expect(rel, page, BufferGetBlockNumber(buf), SIFT_PT_FSM_META, 0, 0);
-	if (FSMM(page)->magic != SIFT_FSM_MAGIC || !sift_page_sum_ok(page) || SLABS(page)->nslabs > SIFT_FSM_ROOT_SLABS)
+	if (FSMM(page)->magic != SIFT_FSM_MAGIC || !sift_page_sum_ok(page) || !sift_fsm_slabs_ok(SLABS(page), SIFT_FSM_ROOT_SLABS))
 		SIFT_CORRUPT(rel, "The allocator root (block %u) is damaged.", BufferGetBlockNumber(buf));
 }
 
@@ -142,7 +142,7 @@ read_list_page(Relation rel, BlockNumber blk, uint16 size_class, int mode)
 	Page		page = BufferGetPage(buf);
 
 	sift_page_expect(rel, page, blk, SIFT_PT_FSM_PAGE, 0, 0);
-	if (FSMP(page)->magic != SIFT_FSM_MAGIC || FSMP(page)->size_class != size_class || !sift_page_sum_ok(page) || FSMP(page)->nentries > SIFT_FSM_PAGE_CAP)
+	if (!sift_fsm_list_page_ok(page, size_class))
 		SIFT_CORRUPT(rel, "The allocator page at block %u is damaged.", blk);
 	return buf;
 }
