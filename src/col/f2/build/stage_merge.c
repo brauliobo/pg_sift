@@ -11,6 +11,7 @@
 #include "storage/fd.h"
 #include "storage/sharedfileset.h"
 #include "utils/dsa.h"
+#include "utils/hsearch.h"
 #include "utils/memutils.h"
 
 #include "col/f2/build/stage_int.h"
@@ -25,6 +26,7 @@
 #define STAGE_MERGE_FANIN_CAP	512
 #define STAGE_EPOCH_OPEN_MIN	32
 #define STAGE_EPOCH_OPEN_MAX	128
+#define STAGE_EPOCH_OVF_FILES	8
 
 typedef struct BatchSpillHandle
 {
@@ -38,6 +40,23 @@ typedef struct StageEpochSlot
 	int64		epoch_id;
 	SiftPartStreamWriter *sw;
 } StageEpochSlot;
+
+/* The rows of the epochs that found no open writer, in key order: the file of an epoch is the pass that opens its writer (its first row's rank among them by open_max), the last file holding the rest */
+typedef struct StageOvfFile
+{
+	BufFile    *file;
+	SiftRowBuf *rb;
+	SiftF2StageDel *dels;
+	int			ndels;
+	int			dels_cap;
+	SiftF2StageSlice slice;
+} StageOvfFile;
+
+typedef struct StageOvfRank
+{
+	int64		epoch_id;
+	int			file;
+} StageOvfRank;
 
 typedef struct StageEpochSink
 {
@@ -55,13 +74,11 @@ typedef struct StageEpochSink
 	int		   *ht;
 	int			ht_mask;
 
-	BufFile    *ovf_file;
-	SiftRowBuf *ovf_rb;
-	SiftF2StageDel *ovf_dels;
-	int			ovf_ndels;
-	int			ovf_dels_cap;
-	SiftF2StageSlice ovf_slice;
-	BufFile    *drain_file;
+	StageOvfFile ovf[STAGE_EPOCH_OVF_FILES];
+	HTAB	   *ovf_rank;
+	int			novf_epochs;
+	BufFile    *drain[STAGE_EPOCH_OVF_FILES];
+	int			ndrain;
 
 	SiftPartDesc *done;
 	int			ndone;
@@ -303,20 +320,56 @@ epoch_sink_writer(StageEpochSink *es, int64 ep, bool allow_evict)
 }
 
 static void
-epoch_sink_flush_ovf(StageEpochSink *es)
+epoch_sink_flush_ovf(StageEpochSink *es, StageOvfFile *f)
 {
 	Size		freed;
 	Size		chunk_written;
 
-	if (es->ovf_rb == NULL || es->ovf_rb->n == 0)
+	if (f->rb == NULL || f->rb->n == 0)
 		return;
-	freed = es->ovf_rb->mem_bytes;
-	chunk_written = sift_f2_stage_stream_chunk(es->ovf_rb, es->ovf_dels, es->ovf_ndels, es->ovf_file);
+	freed = f->rb->mem_bytes;
+	chunk_written = sift_f2_stage_stream_chunk(f->rb, f->dels, f->ndels, f->file);
 	sift_stage_stats_add_spill(es->st, chunk_written, 0, 0);
-	sift_build_rowbuf_reset(es->ovf_rb);
-	if (freed > es->ovf_rb->mem_bytes)
-		sift_mem_release_os(freed - es->ovf_rb->mem_bytes);
-	es->ovf_ndels = 0;
+	sift_build_rowbuf_reset(f->rb);
+	if (freed > f->rb->mem_bytes)
+		sift_mem_release_os(freed - f->rb->mem_bytes);
+	f->ndels = 0;
+}
+
+/* The overflow file of epoch ep: the epochs get them in the order their first rows come, open_max to a file, so that each file but the last is drained by one pass of open writers */
+static StageOvfFile *
+epoch_sink_ovf_file(StageEpochSink *es, int64 ep)
+{
+	StageOvfRank *r;
+	StageOvfFile *f;
+	bool		found;
+
+	if (es->ovf_rank == NULL)
+	{
+		HASHCTL		hc = {.keysize = sizeof(int64),.entrysize = sizeof(StageOvfRank),.hcxt = es->merge_cx};
+
+		es->ovf_rank = hash_create("sift f2 stage overflow epochs", 256, &hc, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+	}
+	r = hash_search(es->ovf_rank, &ep, HASH_ENTER, &found);
+	if (!found)
+		r->file = Min(es->novf_epochs++ / es->open_max, STAGE_EPOCH_OVF_FILES - 1);
+	f = &es->ovf[r->file];
+	if (f->file == NULL)
+	{
+		MemoryContext old = MemoryContextSwitchTo(es->merge_cx);
+		Size		hdr_written;
+
+		f->file = BufFileCreateTemp(false);
+		sift_stage_stats_add_spill(es->st, 0, 1, 0);
+		f->slice = (SiftF2StageSlice) {.part_idx = (uint32) es->part_idx,.in_spill = true};
+		hdr_written = sift_f2_stage_stream_begin(f->file, &f->slice.fileno, &f->slice.offset);
+		sift_stage_stats_add_spill(es->st, hdr_written, 0, 0);
+		if (f->rb == NULL)
+			/* check-memory: allow bounded by SIFT_STAGE_CHUNK_TARGET_RAW for each of STAGE_EPOCH_OVF_FILES */
+			f->rb = sift_rowbuf_new(&es->st->f->spec);
+		MemoryContextSwitchTo(old);
+	}
+	return f;
 }
 
 static void
@@ -324,6 +377,7 @@ epoch_sink_push_row(StageEpochSink *es, StageSliceCursor *top)
 {
 	int64		ep = cursor_epoch_id(&es->cut, &es->st->f->spec, top);
 	SiftPartStreamWriter *ew = epoch_sink_writer(es, ep, temp_file_limit == 0);
+	StageOvfFile *f;
 	SiftF2StageDel del;
 	bool		has_del = false;
 
@@ -333,74 +387,93 @@ epoch_sink_push_row(StageEpochSink *es, StageSliceCursor *top)
 		return;
 	}
 	/* Spill overflow epochs (> open_max) in key_order to avoid thrashing tiny parts */
-	if (es->ovf_file == NULL)
-	{
-		MemoryContext old = MemoryContextSwitchTo(es->merge_cx);
-		Size		hdr_written;
-
-		es->ovf_file = BufFileCreateTemp(false);
-		sift_stage_stats_add_spill(es->st, 0, 1, 0);
-		es->ovf_slice = (SiftF2StageSlice) {.part_idx = (uint32) es->part_idx,.in_spill = true};
-		hdr_written = sift_f2_stage_stream_begin(es->ovf_file, &es->ovf_slice.fileno, &es->ovf_slice.offset);
-		sift_stage_stats_add_spill(es->st, hdr_written, 0, 0);
-		if (es->ovf_rb == NULL)
-			/* check-memory: allow bounded by SIFT_STAGE_CHUNK_TARGET_RAW */
-			es->ovf_rb = sift_rowbuf_new(&es->st->f->spec);
-		MemoryContextSwitchTo(old);
-	}
-	sift_f2_stage_cursor_emit(top, es->ovf_rb, &del, &has_del);
+	f = epoch_sink_ovf_file(es, ep);
+	sift_f2_stage_cursor_emit(top, f->rb, &del, &has_del);
 	if (has_del)
 	{
-		if (es->ovf_ndels == es->ovf_dels_cap)
+		if (f->ndels == f->dels_cap)
 		{
 			MemoryContext old = MemoryContextSwitchTo(es->merge_cx);
 
-			es->ovf_dels_cap = Max(32, es->ovf_dels_cap * 2);
-			es->ovf_dels = es->ovf_dels ? repalloc(es->ovf_dels, (Size) es->ovf_dels_cap * sizeof(SiftF2StageDel))
-				: palloc((Size) es->ovf_dels_cap * sizeof(SiftF2StageDel));
+			f->dels_cap = Max(32, f->dels_cap * 2);
+			f->dels = f->dels ? repalloc(f->dels, (Size) f->dels_cap * sizeof(SiftF2StageDel))
+				: palloc((Size) f->dels_cap * sizeof(SiftF2StageDel));
 			MemoryContextSwitchTo(old);
 		}
-		es->ovf_dels[es->ovf_ndels++] = del;
+		f->dels[f->ndels++] = del;
 	}
-	if (es->ovf_rb->n >= SIFT_STAGE_CHUNK_ROWS ||
-		sift_stage_rowbuf_used(es->ovf_rb) >= SIFT_STAGE_CHUNK_TARGET_RAW ||
-		sift_rowbuf_at_cap(es->ovf_rb, 0))
-		epoch_sink_flush_ovf(es);
+	if (f->rb->n >= SIFT_STAGE_CHUNK_ROWS ||
+		sift_stage_rowbuf_used(f->rb) >= SIFT_STAGE_CHUNK_TARGET_RAW ||
+		sift_rowbuf_at_cap(f->rb, 0))
+		epoch_sink_flush_ovf(es, f);
+}
+
+static void
+epoch_sink_close_open(StageEpochSink *es)
+{
+	for (int i = 0; i < es->nopen; i++)
+		epoch_sink_finish_slot(es, i);
+	es->nopen = 0;
+	memset(es->ht, 0xFF, (Size) (es->ht_mask + 1) * sizeof(int));
+}
+
+/* The overflow files become the files to drain, in the order of their passes: a file is opened only after the one before it, so they are a prefix of ovf. The next overflow ranks its epochs anew */
+static void
+epoch_sink_take_ovf(StageEpochSink *es, SiftF2StageSlice *drained)
+{
+	int			b;
+
+	for (b = 0; b < STAGE_EPOCH_OVF_FILES && es->ovf[b].file != NULL; b++)
+	{
+		StageOvfFile *f = &es->ovf[b];
+		Size		end_written;
+
+		epoch_sink_flush_ovf(es, f);
+		end_written = sift_f2_stage_stream_end(f->file);
+		sift_stage_stats_add_spill(es->st, end_written, 0, 1);
+		drained[b] = f->slice;
+		es->drain[b] = f->file;
+		f->file = NULL;
+	}
+	es->ndrain = b;
+	if (es->ovf_rank != NULL)
+		hash_destroy(es->ovf_rank);
+	es->ovf_rank = NULL;
+	es->novf_epochs = 0;
+}
+
+static void
+epoch_sink_free_ovf(StageEpochSink *es)
+{
+	for (int b = 0; b < STAGE_EPOCH_OVF_FILES; b++)
+		if (es->ovf[b].rb != NULL)
+		{
+			Size		freed = es->ovf[b].rb->mem_bytes;
+
+			sift_rowbuf_free(es->ovf[b].rb);
+			es->ovf[b].rb = NULL;
+			sift_mem_release_os(freed);
+		}
 }
 
 static void
 epoch_sink_finish_all(StageEpochSink *es, const bool *is_group_parent)
 {
 	StringInfoData shared_comp;
+	SiftF2StageSlice drained[STAGE_EPOCH_OVF_FILES];
 
 	initStringInfo(&shared_comp);
 	for (;;)
 	{
-		BufFile    *drain_file = NULL;
-		SiftF2StageSlice drain_slice = {0};
-
-		if (es->ovf_file != NULL)
-		{
-			Size		end_written;
-
-			epoch_sink_flush_ovf(es);
-			end_written = sift_f2_stage_stream_end(es->ovf_file);
-			sift_stage_stats_add_spill(es->st, end_written, 0, 1);
-			drain_file = es->ovf_file;
-			drain_slice = es->ovf_slice;
-			es->ovf_file = NULL;
-		}
-		for (int i = 0; i < es->nopen; i++)
-			epoch_sink_finish_slot(es, i);
-		es->nopen = 0;
-		memset(es->ht, 0xFF, (Size) (es->ht_mask + 1) * sizeof(int));
-		if (drain_file == NULL)
+		epoch_sink_take_ovf(es, drained);
+		epoch_sink_close_open(es);
+		if (es->ndrain == 0)
 			break;
-		es->drain_file = drain_file;
+		for (int d = 0; d < es->ndrain; d++)
 		{
-			StageSliceCursor *cur = sift_f2_stage_cursor_open(es->merge_cx, &drain_slice, &es->st->f->spec,
+			StageSliceCursor *cur = sift_f2_stage_cursor_open(es->merge_cx, &drained[d], &es->st->f->spec,
 															  is_group_parent, SIFT_STAGE_CURSOR_READAHEAD,
-															  NULL, drain_file, false, &shared_comp);
+															  NULL, es->drain[d], false, &shared_comp);
 
 			while (!cur->done)
 			{
@@ -409,18 +482,13 @@ epoch_sink_finish_all(StageEpochSink *es, const bool *is_group_parent)
 				(void) sift_f2_stage_cursor_advance(cur);
 			}
 			sift_f2_stage_cursor_close(cur);
+			BufFileClose(es->drain[d]);
+			es->drain[d] = NULL;
+			if (d + 1 < es->ndrain)
+				epoch_sink_close_open(es);
 		}
-		BufFileClose(drain_file);
-		es->drain_file = NULL;
 	}
-	if (es->ovf_rb != NULL)
-	{
-		Size		freed = es->ovf_rb->mem_bytes;
-
-		sift_rowbuf_free(es->ovf_rb);
-		es->ovf_rb = NULL;
-		sift_mem_release_os(freed);
-	}
+	epoch_sink_free_ovf(es);
 	if (shared_comp.data != NULL)
 		pfree(shared_comp.data);
 }
@@ -465,21 +533,24 @@ epoch_sink_abort(StageEpochSink *es)
 				es->open[i].sw = NULL;
 			}
 	es->nopen = 0;
-	if (es->ovf_file != NULL)
-	{
-		BufFileClose(es->ovf_file);
-		es->ovf_file = NULL;
-	}
-	if (es->drain_file != NULL)
-	{
-		BufFileClose(es->drain_file);
-		es->drain_file = NULL;
-	}
-	if (es->ovf_rb != NULL)
-	{
-		sift_rowbuf_free(es->ovf_rb);
-		es->ovf_rb = NULL;
-	}
+	for (int b = 0; b < STAGE_EPOCH_OVF_FILES; b++)
+		if (es->ovf[b].file != NULL)
+		{
+			BufFileClose(es->ovf[b].file);
+			es->ovf[b].file = NULL;
+		}
+	for (int d = 0; d < es->ndrain; d++)
+		if (es->drain[d] != NULL)
+		{
+			BufFileClose(es->drain[d]);
+			es->drain[d] = NULL;
+		}
+	for (int b = 0; b < STAGE_EPOCH_OVF_FILES; b++)
+		if (es->ovf[b].rb != NULL)
+		{
+			sift_rowbuf_free(es->ovf[b].rb);
+			es->ovf[b].rb = NULL;
+		}
 	if (es->ndone > 0)
 	{
 		release_finished_parts(sift_f2_build_index(es->bs), sift_f2_build_part_id(es->bs, es->part_idx), es->done, es->ndone);

@@ -106,24 +106,6 @@ sift_f2_bound_excludes(const SiftF2Bound *b, const SiftZone *z, bool exceptions)
 	return b->desc ? z->max <= b->value : z->min >= b->value;
 }
 
-/* The rows of n of the leaf of a key that have it, from the rows the granule keeps of it */
-bool *
-sift_f2_scan_decode_keyp(const SiftGranuleView *v, int c, int n)
-{
-	bool	   *kp = palloc0(n);
-
-	for (int off = 0; off < n; off += SIFT_VEC_LEN)
-	{
-		uint64		mask[SIFT_VEC_WORDS];
-		uint16		cnt = Min(SIFT_VEC_LEN, n - off);
-		SiftMaskState st = sift_granule_decode_key_present(v, c, off, cnt, mask);
-
-		for (int i = 0; i < cnt; i++)
-			kp[off + i] = st == SIFT_MASK_ALL_ONE || (st == SIFT_MASK_BITS && ((mask[i >> 6] >> (i & 63)) & 1));
-	}
-	return kp;
-}
-
 /* A column whose few values are listed in its chunk is not decoded for IS NOT NULL: the rows it lists are the ones to look at (at most 1/16 of the granule); -1: no predicate is of that kind */
 int
 sift_f2_scan_sparse_rows(Relation rel, const F2Scan *s, const SiftColSchema *schema, const SiftPart *part, const SiftGranuleDesc *gd, bool exceptions[], bool *decided, uint16 *rows)

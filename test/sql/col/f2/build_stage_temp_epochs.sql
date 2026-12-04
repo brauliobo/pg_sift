@@ -166,6 +166,30 @@ SELECT (SELECT count(*) FROM sift.parts('facts_ep48_idx')) <= partitions * 48 AS
        sift_helpers.f2_same('SELECT date_trunc(''month'', event_date) AS mo, count(*), round(sum(val1)::numeric, 2) FROM facts_ep GROUP BY 1 ORDER BY 1') AS ep48_month_parity
 FROM sift._test_build_stats();
 
+-- 4. 400-epoch time_slice = 'day' build: the overflow epochs spill to several files by the pass that opens them, the last file spilling again
+DROP INDEX facts_ep48_idx;
+TRUNCATE facts_ep;
+INSERT INTO facts_ep
+SELECT i,
+       1 + ((i * 773) % 101),
+       date '2022-01-01' + (i * 7919) % 400,
+       ((i % 80) + 1) * 0.25,
+       jsonb_build_object('kind', 'k' || (i % 6))
+FROM generate_series(1, 40000) i;
+VACUUM (FREEZE, ANALYZE) facts_ep;
+
+CREATE INDEX facts_ep400_idx ON facts_ep USING sift_col (
+	entity_id, event_date, val1, dims
+) WITH (
+	key_order = 'entity_id, event_date',
+	time_slice = 'day',
+	paths = 'dims.kind text'
+);
+SELECT (SELECT count(*) FROM sift.parts('facts_ep400_idx')) <= partitions * 400 AS ep400_bounded_parts,
+       (SELECT count(*) FROM sift.check('facts_ep400_idx', heapallindexed => true)) = 0 AS ep400_check_clean,
+       sift_helpers.f2_same('SELECT event_date, count(*), round(sum(val1)::numeric, 2) FROM facts_ep GROUP BY 1 ORDER BY 1') AS ep400_day_parity
+FROM sift._test_build_stats();
+
 DROP TABLE facts_ep;
 RESET maintenance_work_mem;
 RESET min_parallel_table_scan_size;

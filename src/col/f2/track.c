@@ -389,13 +389,14 @@ stage_tombstone(TrackTarget *t, MemoryContext diff_cx, Relation index, TriggerDa
 	sift_stage_delete(t->stage, key, sift_f2_tid(tid), sift_stage_by(GetCurrentTransactionId(), HeapTupleHeaderGetCmax(td->tg_trigtuple->t_data)));
 }
 
+/* ctx_make took RowExclusiveLock on the target for the transaction (a context made in an aborted subtransaction is made again): a row takes no lock of its own */
 static void
 stage_for(TrackTarget *t, MemoryContext diff_cx, TriggerData *td, const ItemPointerData *tid)
 {
-	Relation	index = index_open(t->index, AccessShareLock);
+	Relation	index = index_open(t->index, NoLock);
 
 	stage_tombstone(t, diff_cx, index, td, tid);
-	index_close(index, AccessShareLock);
+	index_close(index, NoLock);
 }
 
 static void

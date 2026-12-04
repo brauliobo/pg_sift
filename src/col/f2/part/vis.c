@@ -125,13 +125,19 @@ all_committed(Relation rel, const SiftPartDesc *d, uint32 part_id, SiftXidHorizo
 }
 
 bool
+sift_part_seal_due(const SiftPartDesc *d, FullTransactionId horizon)
+{
+	return (d->flags & SIFT_PART_FLAG_UNFROZEN) && !(d->flags & SIFT_PART_FLAG_ALL_VISIBLE) && older(d->max_xid, horizon);
+}
+
+bool
 sift_part_try_seal(Relation rel, uint32 part_id, SiftPartDesc *d, SiftXidHorizonCache *hc)
 {
 	MemoryContext cx;
 	MemoryContext old;
 	bool		sealed;
 
-	if (!(d->flags & SIFT_PART_FLAG_UNFROZEN) || (d->flags & SIFT_PART_FLAG_ALL_VISIBLE) || !older(d->max_xid, hc->horizon))
+	if (!sift_part_seal_due(d, hc->horizon))
 		return false;
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift part seal");
 	old = MemoryContextSwitchTo(cx);
@@ -223,6 +229,12 @@ sift_part_count_visible(Relation rel, const SiftPartDesc *d, uint32 part_id, con
 			vers = sift_part_read_vers(rel, part, dir, g);
 		if (hit)
 			tids = sift_part_read_tids(rel, part, dir, g);
+		if (vers == NULL && tids == NULL && (dg == NULL || dv_outright))
+		{
+			st->rows_checked += gc == SIFT_VIS_PER_ROW ? n : 0;
+			count += n - (dg != NULL ? dg->ndead : 0);
+			continue;
+		}
 		sift_dv_cursor_init(&dc, dg);
 		for (int r = 0; r < n; r++)
 		{

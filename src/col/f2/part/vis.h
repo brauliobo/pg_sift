@@ -59,6 +59,9 @@ extern bool sift_vis_deleted_cached(SiftXidCache *c, TransactionId xmax, Command
  */
 extern bool sift_part_try_seal(Relation rel, uint32 part_id, SiftPartDesc *d, SiftXidHorizonCache *hc);
 
+/* Whether the part is not sealed and its writers all ended before horizon: the only parts sift_part_try_seal reads */
+extern bool sift_part_seal_due(const SiftPartDesc *d, FullTransactionId horizon);
+
 typedef struct SiftVisStats
 {
 	uint32		parts_clean;

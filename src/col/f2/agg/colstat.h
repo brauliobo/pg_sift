@@ -69,9 +69,9 @@ extern void sift_agg_colstat_forget(const RelFileLocator *rel);
 extern AggColStat *sift_agg_colstat_begin(const SiftAggSpec *spec, SiftAggGroup *g, Relation index, const int *first, MemoryContext cx);
 /* The part is offered to the scan: when its totals are known they are folded into the group and true says the part is answered; else it is read, and whole says that its batches are all of its rows */
 extern bool sift_agg_colstat_offer(AggColStat *cs, const SiftPartDesc *d, bool whole);
-/* A batch of the part last offered */
-extern void sift_agg_colstat_note(AggColStat *cs, const SiftF2Batch *b);
-/* The scan is over: the last part read whole is kept */
+/* A batch of the part last offered: when that part is read whole its live rows (their count is returned) go into its totals, which reach the group when the part is over; UINT64_MAX: the caller folds the batch */
+extern uint64 sift_agg_colstat_note(AggColStat *cs, const SiftF2Batch *b);
+/* The scan is over: the last part read whole is folded and kept */
 extern void sift_agg_colstat_end(AggColStat *cs);
 
 #endif							/* SIFT_COL_F2_AGG_COLSTAT_H */

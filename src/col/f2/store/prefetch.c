@@ -84,7 +84,7 @@ emit_prefetch(const SiftStorePart *p, const uint32 spans[][2], int nspans)
 	else
 	{
 		want = r->all_phys_want ? NULL : r->phys_want;
-		want_tids = true;
+		want_tids = !s->o->tids_unneeded;
 	}
 	pf = sift_f2_prefetch_cols(s->o->rel, part, dir, spans, nspans, want, want_tids);
 	if (pf > 0 && s->o->grans != NULL)

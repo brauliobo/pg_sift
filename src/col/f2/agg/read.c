@@ -109,6 +109,7 @@ f2agg_part_open(F2AggCtx *c, const SiftPartitionEntry *e, const SiftPartDesc *d,
 	p->dir = sift_part_granule_dir(c->index, p->part);
 	p->cd = sift_cdi_part_map(c->index, e, p->part, &c->xc);
 	c->vm_untrusted |= sift_dvd_part_takes(d);
+	c->vm_blk = InvalidBlockNumber;
 	if (d->dv_blk != InvalidBlockNumber)
 	{
 		uint16	   *rows = palloc(Max(p->ngranules, 1) * sizeof(uint16));
@@ -179,23 +180,6 @@ view_of(const SiftColDef *d, const SiftGranuleView *v, int c, int n)
 	return cv;
 }
 
-static bool *
-keyp_of(const SiftGranuleView *v, int c, int n)
-{
-	bool	   *kp = palloc0(n);
-
-	for (int off = 0; off < n; off += SIFT_VEC_LEN)
-	{
-		uint64		mask[SIFT_VEC_WORDS];
-		const uint16 cnt = Min(SIFT_VEC_LEN, n - off);
-		const SiftMaskState st = sift_granule_decode_key_present(v, c, off, cnt, mask);
-
-		for (int i = 0; i < cnt; i++)
-			kp[off + i] = st == SIFT_MASK_ALL_ONE || (st == SIFT_MASK_BITS && ((mask[i >> 6] >> (i & 63)) & 1));
-	}
-	return kp;
-}
-
 static void
 live_rows(uint64 *live, int n, const uint64 *dead, const SiftPendDelIndex *px, const uint64 *tid, bool pend_hit)
 {
@@ -214,35 +198,45 @@ live_rows(uint64 *live, int n, const uint64 *dead, const SiftPendDelIndex *px, c
 				live[r >> 6] &= ~(UINT64CONST(1) << (r & 63));
 }
 
+/* The addresses of the rows of the granule, as its column deltas moved them; the chunk of the addresses is loaded first */
+static void
+granule_tids(F2AggCtx *c, F2AggGranState *st)
+{
+	const int	tid_chunk = SIFT_COL_TID_IDX;
+
+	sift_lazy_granule_load(c->index, &st->lg, &tid_chunk, 1);
+	st->gran.tid = palloc(st->gran.n * sizeof(uint64));
+	sift_granule_tids(&st->v, st->gran.tid);
+	if (st->gm != NULL)
+		sift_cdi_remap_tids(st->gm, st->gran.tid, st->gran.n);
+}
+
+/* The addresses are decoded here only when a pending delete or a column delta needs them for the live rows; the columns of the granule bring them otherwise */
 void
 f2agg_granule_begin(F2AggCtx *c, const F2AggPart *p, uint32 g, F2AggGranState *st)
 {
 	const SiftDvGran *dg = p->dv != NULL ? sift_dv_granule(p->dv, g) : NULL;
 	const SiftColDeltaGranMap *gm = p->cd != NULL ? sift_col_delta_gran_map(p->cd, g) : NULL;
-	const bool	remapped = sift_cdi_gran_remaps(gm);
+	const bool	pend_hit = p->px != NULL && (sift_cdi_gran_remaps(gm) || sift_pdel_idx_may_hit_granule(p->px, &p->tix[g]));
 	uint64		dead[SIFT_DV_MASK_WORDS];
 	bool		any_dead = false;
-	const int	tid_chunk = SIFT_COL_TID_IDX;
 
 	st->p = p;
 	st->g = g;
 	st->gm = gm;
 	sift_lazy_granule_open(c->index, p->part, g, &st->lg);
-	sift_lazy_granule_load(c->index, &st->lg, &tid_chunk, 1);
 	st->v = sift_granule_open_part(c->index, p->part, st->lg.rec, st->lg.gd.data_len, &st->lg.gd);
 	st->gran.n = st->lg.gd.nrows;
 	st->gran.views = palloc0(c->schema->ncols * sizeof(ColView));
-	st->gran.tid = palloc(st->gran.n * sizeof(uint64));
-	sift_granule_tids(&st->v, st->gran.tid);
-	if (gm != NULL)
-		sift_cdi_remap_tids(gm, st->gran.tid, st->gran.n);
+	st->gran.tid = NULL;
+	if (pend_hit || gm != NULL)
+		granule_tids(c, st);
 	if (dg != NULL)
 		any_dead = sift_dv_mask64(dg, c->snap, dead) > 0;
 	if (any_dead)
 		c->dirty_rows += st->gran.n;
 	st->gran.live = palloc((st->gran.n + 63) / 64 * sizeof(uint64));
-	live_rows(st->gran.live, st->gran.n, any_dead ? dead : NULL, p->px, st->gran.tid,
-			  p->px != NULL && (remapped || sift_pdel_idx_may_hit_granule(p->px, &p->tix[g])));
+	live_rows(st->gran.live, st->gran.n, any_dead ? dead : NULL, p->px, st->gran.tid, pend_hit);
 }
 
 void
@@ -251,6 +245,8 @@ f2agg_granule_cols_rows(F2AggCtx *c, F2AggGranState *st, const int *leaves, int 
 	int		   *chunks;
 	int			nc = 0;
 
+	if (st->gran.tid == NULL)
+		granule_tids(c, st);
 	if (nleaves == 0)
 		return;
 	chunks = palloc(nleaves * sizeof(int));
@@ -272,7 +268,7 @@ f2agg_granule_cols_rows(F2AggCtx *c, F2AggGranState *st, const int *leaves, int 
 		if (st->gran.views[leaf].isnull != NULL || st->gran.views[leaf].keyp != NULL)
 			continue;
 		if (c->f->key_leaf[leaf])
-			st->gran.views[leaf].keyp = keyp_of(&st->v, leaf, st->gran.n);
+			st->gran.views[leaf].keyp = sift_f2_decode_keyp(&st->v, leaf, st->gran.n);
 		else if (rows == NULL)
 			st->gran.views[leaf] = view_of(&c->schema->cols[leaf], &st->v, leaf, st->gran.n);
 		else

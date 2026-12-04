@@ -7,6 +7,7 @@
 #include <math.h>
 
 #include "catalog/pg_type_d.h"
+#include "port/pg_bitutils.h"
 
 #include "agg/gen/gen.h"
 #include "agg/group/cmp.h"
@@ -14,22 +15,24 @@
 #include "agg/kern/int.h"
 #include "agg/kern/kern.h"
 
-/* Map touched slots[0..n-1] to dense batch group IDs 0..ng-1 and populate gid_by_row[sel[k]] = bgid */
+/* Map touched slots[0..n-1] to dense batch group IDs 0..ng-1 and populate gid_by_row[sel[k]] = bgid; the table is twice n, so only that much of it is cleared */
 static uint32
 gid_map_ptrs(void *const *ptrs, const uint16 *sel, uint16 n, uint32 *gid_by_row, void **uniq)
 {
-	void	   *ht_ptr[4096];
-	uint16		ht_id[4096];
+	void	   *ht_ptr[2 * SIFT_VEC_LEN];
+	uint16		ht_id[2 * SIFT_VEC_LEN];
+	const int	bits = Max(5, pg_ceil_log2_32(2 * (uint32) n));
+	const uint32 mask = (1U << bits) - 1;
 	uint32		ng = 0;
 
-	memset(ht_ptr, 0, sizeof(ht_ptr));
+	memset(ht_ptr, 0, (mask + 1) * sizeof(void *));
 	for (uint16 k = 0; k < n; k++)
 	{
 		void	   *p = ptrs[k];
-		uint32		h = (uint32) ((((uintptr_t) p >> 4) * UINT64CONST(0x9e3779b97f4a7c15)) >> 52);
+		uint32		h = (uint32) ((((uintptr_t) p >> 4) * UINT64CONST(0x9e3779b97f4a7c15)) >> (64 - bits));
 
 		while (ht_ptr[h] != NULL && ht_ptr[h] != p)
-			h = (h + 1) & 4095;
+			h = (h + 1) & mask;
 		if (ht_ptr[h] == NULL)
 		{
 			ht_ptr[h] = p;
@@ -210,21 +213,21 @@ group_gid_fold_slice(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *arg
 			(a->kind == SAGG_COUNT_STAR || (v != NULL && v->nan == NULL &&
 			 (a->kind == SAGG_COUNT ||
 			  ((a->kind == SAGG_SUM || a->kind == SAGG_AVG) && !group_sum_wide(a) &&
-			   (v->type == SVEC_I32 || v->type == SVEC_I64 || v->type == SVEC_NUM64 || v->type == SVEC_NUM128)) ||
+			   (v->type == SVEC_I32 || v->type == SVEC_I64 || v->type == SVEC_NUM64)) ||
 			  ((a->kind == SAGG_MIN || a->kind == SAGG_MAX) &&
 			   (v->type == SVEC_I64 || v->type == SVEC_NUM64 || v->type == SVEC_F64)))));
 
 		if (group_dist_folds_nan(g, a))
 			continue;
-		if (use_gid)
+		if (use_gid && !mapped)
+		{
+			ng = gid_map_ptrs((void *const *) g->slots, g->sel, n, gid_by_row, uniq);
+			mapped = true;
+		}
+		if (use_gid && (ng * 2 <= n || (v != NULL && v->type == SVEC_F64)))
 		{
 			uint16		nv = 0;
 
-			if (!mapped)
-			{
-				ng = gid_map_ptrs((void *const *) g->slots, g->sel, n, gid_by_row, uniq);
-				mapped = true;
-			}
 			if (a->kind == SAGG_COUNT_STAR && a->fclause == 0)
 			{
 				memset(cnt, 0, ng * sizeof(int64));
@@ -273,10 +276,7 @@ group_gid_fold_slice(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *arg
 					SiftI128	sum128[SIFT_VEC_LEN];
 
 					memset(sum128, 0, ng * sizeof(SiftI128));
-					if (v->type == SVEC_NUM128)
-						sift_aggk->sum_gid_i128(sum128, gid_by_row, v->data, sel_v, nv);
-					else
-						sift_aggk->sum_gid_i64_to_i128(sum128, gid_by_row, v->data, sel_v, nv);
+					sift_aggk->sum_gid_i64_to_i128(sum128, gid_by_row, v->data, sel_v, nv);
 					for (uint32 bg = 0; bg < ng; bg++)
 						if (cnt[bg] > 0)
 						{

@@ -32,6 +32,13 @@ typedef struct GroupWorker
 	SiftParTopK tk;
 } GroupWorker;
 
+/* A flag a line apart from the next: the workers that end neighbouring partitions do not write the same cache line */
+typedef union DoneFlag
+{
+	atomic_bool v;
+	char		pad[PG_CACHE_LINE_SIZE];
+} DoneFlag;
+
 struct SiftParGroup
 {
 	SiftParGroupSpec sp;
@@ -40,7 +47,7 @@ struct SiftParGroup
 	int			nw;
 	SiftCompact proto;			/* the layout of every table of the run */
 	atomic_bool radix;
-	atomic_bool done[SIFT_RADIX_PARTS];
+	DoneFlag	done[SIFT_RADIX_PARTS];
 	SiftArena	merge;			/* the K best of every thread, in order */
 	GroupWorker *w;
 };
@@ -575,7 +582,7 @@ group_phase2(void *vg, int t, uint32 part, SiftArena *work, SiftErr *err)
 	sift_radix_publish();
 	if (!ok)
 		return fail_mem(err, "parallel aggregation: the arena of a partition is full");
-	atomic_store_explicit(&g->done[part], true, memory_order_release);
+	atomic_store_explicit(&g->done[part].v, true, memory_order_release);
 	return true;
 }
 
@@ -674,7 +681,7 @@ group_overflow(void *vg, const SiftParRange *left, uint32 nleft)
 	}
 	for (uint32 p = 0; p < SIFT_RADIX_PARTS; p++)
 	{
-		if (g->sp.topk == 0 && atomic_load_explicit(&g->done[p], memory_order_acquire))
+		if (g->sp.topk == 0 && atomic_load_explicit(&g->done[p].v, memory_order_acquire))
 			continue;
 		for (int v = 0; v < g->nw; v++)
 		{
@@ -734,7 +741,7 @@ sift_par_group_create(SiftParArenas *ar, const SiftParGroupSpec *spec, bool high
 		return sift_err_fill(err, SIFT_ERR_UNSUPPORTED, spec->nk, spec->nsum, "parallel aggregation: a slot of more than 32 words"), NULL;
 	atomic_init(&g->radix, high_card);
 	for (int p = 0; p < SIFT_RADIX_PARTS; p++)
-		atomic_init(&g->done[p], false);
+		atomic_init(&g->done[p].v, false);
 	if (spec->topk > 0)
 	{
 		const size_t bytes = 2 * (size_t) ar->n * spec->topk * sizeof(void *);
