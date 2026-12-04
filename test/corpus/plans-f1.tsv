@@ -108,7 +108,7 @@ acc_prepared_generic	-	n/a(prepared)
 acc_prepared_custom	-	n/a(prepared)
 acc_prepared_auto	-	n/a(prepared)
 acc_prepared_generic_set	-	n/a(prepared)
-acc_partition_prune	Sift Aggregate	single:t
+acc_partition_prune	-	single:f:cost
 acc_partition_entity	-	single:f:cost
 acc_partition_all	Sift Aggregate	single:t
 acc_wide_toast	-	single:f:aggregate

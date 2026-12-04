@@ -75,7 +75,7 @@ FROM (VALUES (1), (2), (3)) t(tenant), classes c ORDER BY t.tenant, c.n;
       2 | sum by kind, a quarter | scan   |              0
       2 | distinct ids by month  | scan   |              0
       2 | top 20 ids by sum      | scan   |              0
-      2 | latest 20              | scan   |              0
+      2 | latest 20              | normal |              0
       3 | sum and count by kind  | normal |              0
       3 | sum by kind, a quarter | normal |              0
       3 | distinct ids by month  | normal |              0
