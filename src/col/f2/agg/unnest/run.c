@@ -175,7 +175,7 @@ attr_cols(const SiftAggSpec *spec, UnColFn fn, void *arg)
 				fn(arg, c == 0 ? &d->src : &d->cond[c - 1], false);
 	}
 	for (int i = 0; x->where != NIL && i < spec->nfcols; i++)
-		if (spec->fcol[i].src == SAGG_SRC_ATTR && !sift_agg_col_is_flag(&spec->fcol[i]))
+		if (spec->fcol[i].src == SAGG_SRC_ATTR && spec->fcol[i].derive == 0 && !sift_agg_col_is_flag(&spec->fcol[i]))
 			fn(arg, &spec->fcol[i], false);
 }
 
@@ -779,7 +779,7 @@ setup_clauses(UnRun *u, const UnLeaves *r)
 		{
 			const bool	flag = sift_agg_col_is_flag(&spec->fcol[i]);
 
-			u->wcol[i] = spec->fcol[i].src == SAGG_SRC_ATTR && !flag ? sift_f2_unnest_col_index(u, r, &spec->fcol[i], false) : -1;
+			u->wcol[i] = spec->fcol[i].src == SAGG_SRC_ATTR && spec->fcol[i].derive == 0 && !flag ? sift_f2_unnest_col_index(u, r, &spec->fcol[i], false) : -1;
 			u->where_flags |= flag && sift_clause_reads(&u->where, i);
 			if (flag)
 			{

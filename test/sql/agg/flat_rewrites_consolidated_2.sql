@@ -535,7 +535,7 @@ SET sift.test_create_format1 = on;
 -- reads a table with a column index runs in the scan; a FILTER is computed by each arm. The answers are the plain plan's, the aggregates that cannot be added up from groups (avg, DISTINCT,
 -- float sums, an ordered aggregate), a UNION that removes duplicates and an arm that limits its rows keep the query as written, and so do arms that return a row
 -- for each group already (the grouping would only repeat the work of the one above).
--- The arms of the second statement do not run in the scan: PostgreSQL counts 7,185 groups of a day and a kind (there are 120), whose states pass the hash memory of the scan.
+-- The arms of the second statement run in the scan: PostgreSQL counts 7,185 groups of a day and a kind (there are 120), the scan's count (the distinct counts of the index, PostgreSQL's for a key without one) fits its hash memory.
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 

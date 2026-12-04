@@ -25,11 +25,11 @@ col_vec_type(const UnCol *c)
 	return c->typid == NUMERICOID ? SVEC_NUM64 : un_vec_type(c->cls);
 }
 
-/* the column of the table the statement names, when it is one the batches hold */
+/* the column of the table the statement names, when it is one the batches hold (not one the pipe computes, whose attno is that of its first input) */
 static bool
 reads_batch(const SiftAggCol *c)
 {
-	return c->src == SAGG_SRC_ATTR && !sift_agg_col_is_flag(c);
+	return c->src == SAGG_SRC_ATTR && c->derive == 0 && !sift_agg_col_is_flag(c);
 }
 
 /* the column of the batches a column of the statement is read from */
@@ -90,10 +90,10 @@ setup_cols(UnRun *u)
 	const SiftAggSpec *spec = u->spec;
 
 	for (int i = 0; i < spec->nkeys; i++)
-		if (reads_batch(&spec->key[i]) && spec->key[i].derive == 0)
+		if (reads_batch(&spec->key[i]))
 			sift_f1_unnest_col_index(u, &spec->key[i], sift_agg_key_bin(spec, i) != NULL);
 	for (int v = 0; v < sift_agg_spec_nvec(spec); v++)
-		if (sift_agg_vec_col(spec, v) != NULL && reads_batch(sift_agg_vec_col(spec, v)) && sift_agg_vec_col(spec, v)->derive == 0)
+		if (sift_agg_vec_col(spec, v) != NULL && reads_batch(sift_agg_vec_col(spec, v)))
 			sift_f1_unnest_col_index(u, sift_agg_vec_col(spec, v), false);
 	for (int d = 0; d < u->x->ndims; d++)
 		for (int k = 0; k < u->x->dim[d].nkeys; k++)
@@ -104,7 +104,7 @@ setup_cols(UnRun *u)
 				sift_f1_unnest_col_index(u, &key, false);
 			}
 	for (int i = 0; i < u->x->nrcol; i++)
-		if (reads_batch(&u->x->rcol[i]) && u->x->rcol[i].derive == 0)
+		if (reads_batch(&u->x->rcol[i]))
 			sift_f1_unnest_col_index(u, &u->x->rcol[i], false);
 	for (int k = 0; k < spec->nderive; k++)
 	{
