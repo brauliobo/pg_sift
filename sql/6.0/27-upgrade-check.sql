@@ -299,7 +299,9 @@ BEGIN
 		ELSE
 			BEGIN
 				SELECT f.major, f.minor INTO maj, mnr FROM sift.index_format(r.relid) f;
-			EXCEPTION WHEN insufficient_privilege THEN
+			EXCEPTION WHEN undefined_table THEN
+				CONTINUE;
+			WHEN insufficient_privilege THEN
 				detected := 'not readable by this role'; status := 'warn'; advice := 'run sift.upgrade_check() as a superuser or the owner to read its format';
 				RETURN NEXT;
 				CONTINUE;
@@ -359,12 +361,14 @@ BEGIN
 	END LOOP;
 	-- the update makes sift.table_paths_maintained again and changes the type of sift.table_paths.relid, for the key of the declared paths: a view, a rule or a BEGIN ATOMIC function over
 	-- either stops the update, as one over the two functions above (the rule of sift.table_paths_maintained itself is the extension's)
-	FOR r IN SELECT DISTINCT CASE d.classid WHEN 'pg_rewrite'::regclass THEN w.ev_class::regclass::text ELSE d.objid::regprocedure::text END AS dep, d.refobjid::regclass::text AS used
+	FOR r IN SELECT DISTINCT CASE d.classid WHEN 'pg_rewrite'::regclass THEN w.ev_class::regclass::text
+											  WHEN 'pg_proc'::regclass THEN d.objid::regprocedure::text
+											  ELSE pg_describe_object(d.classid, d.objid, d.objsubid) END AS dep, d.refobjid::regclass::text AS used
 			 FROM pg_depend d LEFT JOIN pg_rewrite w ON d.classid = 'pg_rewrite'::regclass AND w.oid = d.objid
-			 WHERE d.classid IN ('pg_rewrite'::regclass, 'pg_proc'::regclass) AND d.refclassid = 'pg_class'::regclass AND d.deptype = 'n'
+			 WHERE d.refclassid = 'pg_class'::regclass AND d.deptype = 'n'
 			   AND d.refobjid IN (to_regclass('sift.table_paths_maintained'), to_regclass('sift.table_paths'))
 			   AND w.ev_class IS DISTINCT FROM to_regclass('sift.table_paths_maintained')
-			   AND (SELECT a.atttypid FROM pg_attribute a WHERE a.attrelid = 'sift.table_paths'::regclass AND a.attname = 'relid') = 'pg_catalog.regclass'::regtype
+			   AND (SELECT a.atttypid FROM pg_attribute a WHERE a.attrelid = to_regclass('sift.table_paths') AND a.attname = 'relid') = 'pg_catalog.regclass'::regtype
 			   AND NOT EXISTS (SELECT 1 FROM pg_depend e WHERE e.classid = d.classid AND e.objid = d.objid AND e.deptype = 'e')
 			 ORDER BY 1
 	LOOP

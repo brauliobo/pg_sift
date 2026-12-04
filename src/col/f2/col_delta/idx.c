@@ -450,7 +450,7 @@ put_cell(ColView *v, const SiftColDeltaPatch *p, int n, MemoryContext cx)
 	if (v->isnull == NULL)
 		return;
 	if (SIFT_CDCOL_KIND(p->flags) != v->kind)
-		SIFT_DAMAGE_OTHER_INDEX(errmsg("corrupt column delta: a patch of leaf %d holds cell kind %d, the leaf holds %d", p->attnum, (int) SIFT_CDCOL_KIND(p->flags), (int) v->kind));
+		SIFT_DAMAGE_INDEX(NULL, errmsg("corrupt column delta: a patch of leaf %d holds cell kind %d, the leaf holds %d", p->attnum, (int) SIFT_CDCOL_KIND(p->flags), (int) v->kind));
 	((bool *) v->isnull)[r] = isnull;
 	((uint8 *) v->tag)[r] = (p->flags & SIFT_CDCOL_HAS_TAG) != 0 ? p->tag : 0;
 	if (v->kind == SIFT_CELL_INT)
@@ -466,7 +466,7 @@ static void
 patch_check(const SiftColDeltaPatch *p, int n)
 {
 	if (p->row_ordinal >= n || p->attnum < SIFT_CD_ATT_TID_REMAP)
-		SIFT_DAMAGE_OTHER_INDEX(errmsg("corrupt column delta: a patch names row %u of a granule of %d rows, column %d", p->row_ordinal, n, p->attnum));
+		SIFT_DAMAGE_INDEX(NULL, errmsg("corrupt column delta: a patch names row %u of a granule of %d rows, column %d", p->row_ordinal, n, p->attnum));
 }
 
 void

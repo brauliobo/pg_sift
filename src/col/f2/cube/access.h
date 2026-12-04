@@ -99,7 +99,7 @@ static inline void
 sift_scope_bytes_check(const SiftScopeSection *s, uint64 off, uint64 len)
 {
 	if (unlikely(!sift_scope_bytes_fit(s, off, len)))
-		SIFT_DAMAGE_OTHER_INDEX(errmsg("corrupt scope object: %llu bytes at %llu lie outside a section of %llu bytes",
+		SIFT_DAMAGE_INDEX(NULL, errmsg("corrupt scope object: %llu bytes at %llu lie outside a section of %llu bytes",
 									   (unsigned long long) len, (unsigned long long) off, (unsigned long long) s->len));
 }
 

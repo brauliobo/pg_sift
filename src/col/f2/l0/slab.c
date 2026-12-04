@@ -155,7 +155,7 @@ sift_l0_slab_stamp(Relation rel, uint64 part_id, BlockNumber head)
 		const SiftL0SlabPageData *sl = SL(pg);
 
 		sift_page_expect(rel, pg, blk, SIFT_PT_L0_SLAB, 0, (uint32) part_id);
-		if (sl->magic != SIFT_L0_SLAB_MAGIC)
+		if (sl->magic != SIFT_L0_SLAB_MAGIC || ((sl->flags & SIFT_L0_SLAB_NOCRC_OPEN) == 0 && !sift_page_sum_ok(pg)))
 			SIFT_CORRUPT(rel, "Block %u: the slab of partition %u is damaged.", blk, (uint32) part_id);
 		st.lsn += PageGetLSN(pg);
 		st.count += sl->page_rows;

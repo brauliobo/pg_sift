@@ -493,13 +493,12 @@ sift_bloom_add(char *bits, uint32 nblocks, int64 member)
 }
 
 bool
-sift_bloom_has(const char *bits, uint32 len, int64 member)
+sift_bloom_block_has(const char *block, int64 member)
 {
 	uint64		h = member_hash(member);
-	uint32		nblocks = len / 32;
 	uint32		blk[8];
 
-	memcpy(blk, bits + (uint64) ((h >> 32) % nblocks) * 32, 32);
+	memcpy(blk, block, sizeof(blk));
 	for (int i = 0; i < 8; i++)
 		if (!(blk[i] & (1U << (((uint32) h * bloom_salt[i]) >> 27))))
 			return false;
@@ -540,14 +539,14 @@ sift_scope_node_has_member(const SiftScopeMeta *m, const SiftScopeL1Node *n, int
 		return true;
 	boff = (n->flags & SIFT_L1_REL_OFF) != 0 ? sift_scope_l1_base(m, n) + n->bloom_off : (uint64) n->bloom_off;
 	if ((n->flags & SIFT_L1_HAS_BLOOM) != 0 && (n->bloom_len < 32 || n->bloom_len % 32 != 0))
-		SIFT_DAMAGE_OTHER_INDEX(errmsg("corrupt scope object: a member Bloom filter of %u bytes is not whole 32-byte blocks", (uint32) n->bloom_len));
+		SIFT_DAMAGE_INDEX(NULL, errmsg("corrupt scope object: a member Bloom filter of %u bytes is not whole 32-byte blocks", (uint32) n->bloom_len));
 	if (n->flags & SIFT_L1_HAS_BLOOM)
 	{
 		uint32		block = (member_hash(member) >> 32) % (n->bloom_len / 32);
 		char		bits[32];
 
 		sift_scope_bytes_read(&m->l1, boff + (uint64) block * sizeof(bits), sizeof(bits), bits);
-		return sift_bloom_has(bits, sizeof(bits), member);
+		return sift_bloom_block_has(bits, member);
 	}
 	return sorted_list_has(&m->l1, boff, n->bloom_len / 8, member);
 }

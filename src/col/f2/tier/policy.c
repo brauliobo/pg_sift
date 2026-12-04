@@ -273,14 +273,16 @@ policy_context(void)
 }
 
 static bool
-same_location(const SiftTierPolicy *a, const SiftTierPolicy *b)
+same_policy(const SiftTierPolicy *a, const SiftTierPolicy *b)
 {
-	return a->scope_id == b->scope_id && strcmp(a->uri, b->uri) == 0 && (a->endpoint == NULL ? b->endpoint == NULL : b->endpoint != NULL && strcmp(a->endpoint, b->endpoint) == 0);
+	return a->scope_id == b->scope_id && a->move_after_us == b->move_after_us && a->cache_mb == b->cache_mb && strcmp(a->uri, b->uri) == 0 &&
+		(a->endpoint == NULL ? b->endpoint == NULL : b->endpoint != NULL && strcmp(a->endpoint, b->endpoint) == 0);
 }
 
 /*
- * The catalog says again what each id a session opened names. An id that names another location now (DROP EXTENSION and CREATE EXTENSION start the ids again at 1) is another policy: what was
- * opened for the old one is closed once no statement of the transaction may read through it, and the id is opened afresh. A slot whose policy was never read has nothing to check.
+ * The catalog says again what each id a session opened names. An id whose row changed (a new move_after or cache size, or another location: DROP EXTENSION and CREATE EXTENSION start the ids
+ * again at 1) is another policy: what was opened for the old one is closed once no statement of the transaction may read through it, and the id is opened afresh. A slot whose policy was never
+ * read has nothing to check.
  */
 static void
 revalidate(void)
@@ -291,7 +293,7 @@ revalidate(void)
 	{
 		SiftTierPolicy now;
 
-		if (opened[i].loaded && !(policy_row("policy_id = $1", INT4OID, Int32GetDatum((int32) opened[i].policy_id), &now) && same_location(&now, &opened[i].policy)))
+		if (opened[i].loaded && !(policy_row("policy_id = $1", INT4OID, Int32GetDatum((int32) opened[i].policy_id), &now) && same_policy(&now, &opened[i].policy)))
 			opened[i].retired = true;
 	}
 	policies_checked = seen;
@@ -344,7 +346,7 @@ keep_policy(Opened *o, const SiftTierPolicy *p)
 	o->loaded = true;
 }
 
-/* The policy a ref names, read once per session: what an id names never changes while the table of the policies stands */
+/* The policy a ref names, read once per session and again after a write of sift.tier_policies (revalidate) */
 void
 sift_tier_policy_by_id(Relation rel, uint32 policy_id, SiftTierPolicy *out)
 {

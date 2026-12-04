@@ -73,7 +73,8 @@ sift_sigv4_signing_key(const char *secret_key, const char *date8, const char *re
 	sift_hmac_sha256(k1, sizeof(k1), region, strlen(region), k2);
 	sift_hmac_sha256(k2, sizeof(k2), service, strlen(service), k3);
 	sift_hmac_sha256(k3, sizeof(k3), "aws4_request", 12, out);
-	explicit_bzero(seed, seed_len);
+	for (volatile unsigned char *p = (volatile unsigned char *) seed; p < (volatile unsigned char *) seed + seed_len; p++)
+		*p = 0;
 	pfree(seed);
 }
 

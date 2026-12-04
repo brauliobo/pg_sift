@@ -537,7 +537,7 @@ sift_dayblock_unpack_mask(const char *bytes, const SiftScopeDayBlockEntry *entry
 		return true;
 	if (entry->flags & SIFT_DAYBLOCK_LZ4)
 	{
-		if (!sift_colz_available(SIFT_CC_ALG_LZ4) || entry->raw_len == 0 || entry->raw_len > (uint64) entry->len * DAYBLOCK_LZ4_MAX_RATIO)
+		if (!sift_colz_available(SIFT_CC_ALG_LZ4) || entry->raw_len == 0 || entry->raw_len > (uint64) entry->len * DAYBLOCK_LZ4_MAX_RATIO || !AllocSizeIsValid(entry->raw_len))
 			return false;
 		raw_buf = palloc(entry->raw_len);
 		if (!sift_colz_decompress(SIFT_CC_ALG_LZ4, bytes, entry->len, raw_buf, entry->raw_len))
@@ -838,7 +838,7 @@ sift_dayblock_unpack_to_table(const char *bytes, const SiftScopeDayBlockEntry *e
 
 	if (entry->flags & SIFT_DAYBLOCK_LZ4)
 	{
-		if (!sift_colz_available(SIFT_CC_ALG_LZ4) || entry->raw_len == 0 || entry->raw_len > (uint64) entry->len * DAYBLOCK_LZ4_MAX_RATIO)
+		if (!sift_colz_available(SIFT_CC_ALG_LZ4) || entry->raw_len == 0 || entry->raw_len > (uint64) entry->len * DAYBLOCK_LZ4_MAX_RATIO || !AllocSizeIsValid(entry->raw_len))
 			return false;
 		raw_buf = palloc(entry->raw_len);
 		if (!sift_colz_decompress(SIFT_CC_ALG_LZ4, bytes, entry->len, raw_buf, entry->raw_len))

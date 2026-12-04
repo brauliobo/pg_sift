@@ -834,7 +834,10 @@ tail_stamp(Relation rel, const SiftPartDesc *d, SiftChainStamp *stamp)
 		(d->flags & (SIFT_PART_FLAG_DV_TAIL_KNOWN | SIFT_PART_FLAG_HAS_DELTA_TAIL)) == SIFT_PART_FLAG_DV_TAIL_KNOWN)
 		return false;
 	buf = sift_blk_read(rel, d->dv_blk, BUFFER_LOCK_SHARE);
+	sift_page_expect(rel, BufferGetPage(buf), d->dv_blk, SIFT_PT_DELVEC, d->dv_gen, SIFT_PART_ID_ANY);
 	h = DV_HDR(BufferGetPage(buf));
+	if (h->magic != SIFT_DV_MAGIC || h->version != SIFT_DV_VERSION || ((h->flags & SIFT_DV_FLAG_DELTA_TAIL) != 0 && h->stream_len < h->pad))
+		SIFT_CORRUPT(rel, "Block %u: the deletion vector of part %llu has the wrong magic or a tail before its base.", d->dv_blk, (unsigned long long) d->part_gen);
 	/* STOR[STOR-F2-06]: consolidate a delvec once its delta tail holds 1024 B or the page is 3/4 full (no page rewrite for a 16 B delta) */
 	tail = (h->flags & SIFT_DV_FLAG_DELTA_TAIL) != 0 && (h->stream_len - h->pad >= SIFT_DV_CONSOLIDATE_TAIL_BYTES || h->stream_len > SIFT_PAYLOAD_BYTES(d->dv_nblocks) / 4 * 3);
 	*stamp = (SiftChainStamp) {.lsn = PageGetLSN(BufferGetPage(buf)),.count = h->ndead_total,.pages = h->stream_len,.max_xid = h->xid_max};

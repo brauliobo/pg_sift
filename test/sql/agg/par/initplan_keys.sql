@@ -1,6 +1,7 @@
 -- A parallel Sift Aggregate whose scan key reads an InitPlan of its Gather: the InitPlan runs after the nodes began, so the leader binds the key when the Gather starts its
 -- workers and each worker binds it once it received the value (a key bound at the start reads no value: id < 0 counted no row). The Gather on the inner side of a nested loop
--- is rescanned for each outer row. Every answer is the heap's.
+-- is rescanned for each outer row. A key that reads the outer row widens on each rescan (30000, 60000, 90000): the planner leaves it to PostgreSQL (an InitPlan with an outer
+-- reference is no key the scan starts with, agg/safety.c initplan_ok), and its answers stay the heap's. Every answer is the heap's.
 SET client_min_messages = warning;
 SET jit = off;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
@@ -27,7 +28,8 @@ CREATE TEMP TABLE queries (q text);
 INSERT INTO queries VALUES
 	('SELECT count(*), sum(counter_a) FROM facts WHERE id < (SELECT 50000)'),
 	('SELECT count(*), sum(counter_a) FROM facts WHERE id > (SELECT 50000)'),
-	('SELECT o.g, s.* FROM (VALUES (1), (2), (3)) o(g) LEFT JOIN (SELECT count(*), sum(counter_a) FROM facts WHERE id < (SELECT 50000) OFFSET 0) s ON o.g > 0');
+	('SELECT o.g, s.* FROM (VALUES (1), (2), (3)) o(g) LEFT JOIN (SELECT count(*), sum(counter_a) FROM facts WHERE id < (SELECT 50000) OFFSET 0) s ON o.g > 0'),
+	('SELECT o.g, (SELECT sum(counter_a) FROM facts WHERE id < (SELECT o.g * 30000)) FROM (VALUES (1), (2), (3)) o(g)');
 SET sift.enable_agg = off;
 CREATE TEMP TABLE want AS SELECT q, answer(q) AS a FROM queries;
 RESET sift.enable_agg;

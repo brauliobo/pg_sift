@@ -92,6 +92,8 @@ sift_preagg_gran_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g
 	from = cd->cells_off + (uint64) r->dir[g] * size;
 	to = cd->cells_off + (uint64) r->dir[g + 1] * size;
 	len = to - from;
+	if (!AllocSizeIsValid(len))
+		CORRUPT(rel, pp->part, "the cells of a granule");
 	out->ncells = r->dir[g + 1] - r->dir[g];
 	out->cells = palloc(Max(len, 1));
 	if (len == 0)
@@ -129,7 +131,7 @@ sift_preagg_dist_read(Relation rel, const SiftPreaggPart *pp, const SiftPreaggDi
 
 	if (ref->len == 0)
 		return NULL;
-	if (pp->hdr.dist_off == 0 || !sec_within(pp->hdr.dist_off, ref->off, ref->len, pp->sec_len))
+	if (pp->hdr.dist_off == 0 || !sec_within(pp->hdr.dist_off, ref->off, ref->len, pp->sec_len) || !AllocSizeIsValid(ref->len))
 		CORRUPT(rel, pp->part, "a set of distinct values");
 	out = palloc(ref->len);
 	sift_part_read_section_bytes(rel, pp->part, sift_part_section(pp->part, SEC_PREAGG), pp->hdr.dist_off + ref->off, ref->len, out);
@@ -229,7 +231,8 @@ copy_cells(Relation rel, const SiftPart *part, const char *sec, uint64 slen, con
 			if (ref[d].len > 0 && (hdr->dist_off == 0 || !sec_within(hdr->dist_off, off, ref[d].len, slen)))
 				CORRUPT(rel, part, "a set of distinct values");
 			ref[d].off = (uint32) dist->len;
-			sift_part_buf_append(dist, sec + hdr->dist_off + off, ref[d].len);
+			if (ref[d].len > 0)
+				sift_part_buf_append(dist, sec + hdr->dist_off + off, ref[d].len);
 		}
 	}
 	return cells->len + dist->len - before;

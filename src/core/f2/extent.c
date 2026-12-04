@@ -5,6 +5,7 @@
 
 #include "core/f2/extent.h"
 #include "core/f2/fsm/fsm.h"
+#include "core/f2/walk.h"
 #include "core/page_io.h"
 
 #define EXTL(p)		((SiftExtentListPageData *) SiftPageGetData(p))
@@ -42,13 +43,17 @@ sift_extlist_write(Relation rel, uint64 part_gen, uint32 part_id, const SiftExte
 SiftExtent *
 sift_extlist_read(Relation rel, BlockNumber head, uint64 part_gen, uint32 part_id, int n, BlockNumber **pages, int *npages)
 {
-	SiftExtent *out = palloc(Max(n, 1) * sizeof(SiftExtent));
+	SiftExtent *out;
 	int			got = 0,
 				np = 0;
+	SiftWalk	w = SIFT_WALK_INIT(rel, "the extent list of a part");
 
+	if (n < 0 || !AllocSizeIsValid((Size) Max(n, 1) * sizeof(SiftExtent)))
+		SIFT_CORRUPT(rel, "The part %llu names %d extents, more than one allocation holds.", (unsigned long long) part_gen, n);
+	out = palloc(Max(n, 1) * sizeof(SiftExtent));
 	if (pages != NULL)
 		*pages = palloc(Max(n, 1) * sizeof(BlockNumber));
-	for (BlockNumber blk = head; blk != InvalidBlockNumber;)
+	for (BlockNumber blk = head; sift_walk_on(&w, blk);)
 	{
 		Buffer		buf = sift_blk_read(rel, blk, BUFFER_LOCK_SHARE);
 		Page		page = BufferGetPage(buf);

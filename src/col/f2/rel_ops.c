@@ -28,7 +28,7 @@ sift_f2_init_rel(Relation index, SiftColRel *r, const SiftColDef *defs, char **n
 
 /*
  * The hash of the leaves a DDL statement gave an index is the catalog's (pg_attribute, reloptions), which a rollback takes back, and the metapage's, which it does not. So the
- * metapage takes it at commit (or PREPARE): until then the transaction reads it from here, and an abort of the transaction or of the subtransaction that set it forgets it.
+ * metapage takes it at commit (a PREPARE is refused: ROLLBACK PREPARED could not take it back): until then the transaction reads it from here, and an abort of the transaction or of the subtransaction that set it forgets it.
  */
 typedef struct PendingHash
 {
@@ -70,7 +70,11 @@ pending_hashes_xact(XactEvent event, void *arg)
 {
 	if (pending_hashes == NIL)
 		return;
-	if (event == XACT_EVENT_PRE_COMMIT || event == XACT_EVENT_PRE_PREPARE)
+	if (event == XACT_EVENT_PRE_PREPARE)
+		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+						errmsg("cannot PREPARE a transaction that renamed a column or changed the options of a sift_col index"),
+						errhint("Commit the ALTER in its own transaction, then run the prepared work.")));
+	if (event == XACT_EVENT_PRE_COMMIT)
 		pending_hashes_write();
 	pending_hashes = NIL;
 }
@@ -87,6 +91,14 @@ pending_hashes_subxact(SubXactEvent event, SubTransactionId mySubid, SubTransact
 		else if (event == SUBXACT_EVENT_COMMIT_SUB)
 			p->subid = parentSubid;
 	}
+}
+
+void
+sift_f2_schema_hash_forget(Relation index)
+{
+	foreach_ptr(PendingHash, p, pending_hashes)
+		if (p->index == RelationGetRelid(index))
+			pending_hashes = foreach_delete_current(pending_hashes, p);
 }
 
 static void
