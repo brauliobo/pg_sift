@@ -105,7 +105,7 @@ job_db() {
 	leak_before "isolation-$MODE-$j" "$TMP/postgres.log"
 	"$ISO" --use-existing --dbname="$jdb" --inputdir="$OUT/in" --outputdir="$OUT/$j" --bindir= "$@" >"$OUT/$j.log" 2>&1 || rc=1
 	leak_after "isolation-$MODE-$j" "$TMP/data" "$jdb" >>"$OUT/$j.log" 2>&1 || rc=1
-	psql -X -qAt -d postgres -c "DROP DATABASE $jdb" || rc=1
+	psql -X -qAt -d postgres -c "DROP DATABASE $jdb WITH (FORCE)" || rc=1
 	echo "== job $j"
 	cat "$OUT/$j.log"
 	return $rc

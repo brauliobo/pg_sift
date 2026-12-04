@@ -3,7 +3,7 @@
 CREATE EXTENSION pg_sift_test CASCADE;
 NOTICE:  installing required extension "pg_sift"
 SELECT d, r.* FROM unnest(ARRAY['{"v": 7}', '{"v": 3.5}', '{"v": 2.5}', '{"v": -2.5}', '{"v": 1e2}', '{"v": 3.0}', '{"v": 2147483648}', '{"v": 99999999999999999999}',
-	'{"v": "7"}', '{"v": true}', '{"v": [1]}', '{"v": null}']::jsonb[]) d, sift._test_shred_recheck(d, 'v int4', 'cast') r;
+	'{"v": "7"}', '{"v": true}', '{"v": [1]}']::jsonb[]) d, sift._test_shred_recheck(d, 'v int4', 'cast') r;
               d              | path |  state   | val |                    err                    
 -----------------------------+------+----------+-----+-------------------------------------------
  {"v": 7}                    | v    | value    | 7   | 
@@ -17,8 +17,7 @@ SELECT d, r.* FROM unnest(ARRAY['{"v": 7}', '{"v": 3.5}', '{"v": 2.5}', '{"v": -
  {"v": "7"}                  | v    | overflow |     | cannot cast jsonb string to type integer
  {"v": true}                 | v    | overflow |     | cannot cast jsonb boolean to type integer
  {"v": [1]}                  | v    | overflow |     | cannot cast jsonb array to type integer
- {"v": null}                 | v    | null     |     | 
-(12 rows)
+(11 rows)
 
 SELECT d, r.* FROM unnest(ARRAY['{"v": 9223372036854775807}', '{"v": 9223372036854775808}', '{"v": -0.5}']::jsonb[]) d, sift._test_shred_recheck(d, 'v int8', 'cast') r;
              d              | path |  state   |         val         |         err         
@@ -38,6 +37,19 @@ SELECT d, r.* FROM unnest(ARRAY['{"v": 7}', '{"v": 3.5}', '{"v": "12"}', '{"v": 
  {"v": 2147483648} | v    | overflow |     | value "2147483648" is out of range for type integer
 (5 rows)
 
+-- a value of another type answers as the server's own cast does: a JSON null casts to NULL from PostgreSQL 18 and raises before
+CREATE FUNCTION cast_err(d jsonb) RETURNS text LANGUAGE plpgsql AS $$ BEGIN PERFORM (d->'v')::int4; RETURN NULL; EXCEPTION WHEN OTHERS THEN RETURN SQLERRM; END $$;
+SELECT d, r.err IS NOT DISTINCT FROM cast_err(d) AS same_err, (r.state = 'null') = (cast_err(d) IS NULL) AS null_as_cast
+FROM unnest(ARRAY['{"v": "7"}', '{"v": true}', '{"v": [1]}', '{"v": null}']::jsonb[]) d, sift._test_shred_recheck(d, 'v int4', 'cast') r;
+      d      | same_err | null_as_cast 
+-------------+----------+--------------
+ {"v": "7"}  | t        | t
+ {"v": true} | t        | t
+ {"v": [1]}  | t        | t
+ {"v": null} | t        | t
+(4 rows)
+
+DROP FUNCTION cast_err;
 -- the same casts by SQL
 SELECT d, (d->'v')::int4 FROM unnest(ARRAY['{"v": 7}', '{"v": 3.5}', '{"v": 2.5}', '{"v": -2.5}', '{"v": 1e2}', '{"v": 3.0}']::jsonb[]) d;
       d      | int4 
