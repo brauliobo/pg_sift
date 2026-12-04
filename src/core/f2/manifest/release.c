@@ -98,6 +98,7 @@ void
 sift_mf_release_tail_quiet(Relation rel, const SiftExtent *ext, int n, FullTransactionId safexid)
 {
 	MemoryContext cx = CurrentMemoryContext;
+	uint32		holdoff = InterruptHoldoffCount;
 
 	PG_TRY();
 	{
@@ -105,6 +106,7 @@ sift_mf_release_tail_quiet(Relation rel, const SiftExtent *ext, int n, FullTrans
 	}
 	PG_CATCH();
 	{
+		InterruptHoldoffCount = holdoff;
 		MemoryContextSwitchTo(cx);
 		FlushErrorState();
 		sift_fsm_note_orphans(&rel->rd_locator);

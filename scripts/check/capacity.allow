@@ -95,8 +95,4 @@ array-append	src/core/f2/manifest/combine.c	leaves[distinct++] = leaves[i];	the 
 array-append	src/agg/group/gid_fold.c	uniq[ng++] = p;	uniq holds SIFT_VEC_LEN pointers and the loop visits at most n <= SIFT_VEC_LEN rows
 array-append	src/agg/group/gid_fold.c	sel_v[nv++] = g->sel[k];	sel_v holds SIFT_VEC_LEN indices and k runs over at most n <= SIFT_VEC_LEN rows
 array-append	src/agg/group/gid_fold.c	sel_v[nv++] = r;	sel_v holds SIFT_VEC_LEN indices and k runs over at most n <= SIFT_VEC_LEN rows
-array-append	src/col/f2/cube/assemble.c	extras[nextras++] = sift_scpool_section(&rebuilt_pool);	extras holds two sections and at most two are appended (rebuilt_pool and fresh->entity_month)
-array-append	src/col/f2/cube/assemble.c	extras[nextras++] = fresh->entity_month;	extras holds two sections and at most two are appended (rebuilt_pool and fresh->entity_month)
-array-append	src/col/f2/prefetch/pg.c	reqs[ncold++] = (SiftBlockReq) {.blkno = blkno,.logical_page = (uint32) pages[i]};	reqs holds SIFT_PF_BATCH_PAGES entries and n is at most SIFT_PF_BATCH_PAGES from both callers
-array-append	src/core/maint/sched_pick.h	defer->db[defer->n++] = cand_db;	defer->n >= SIFT_MAINT_DEFER_DBS_MAX returns above before appending
 array-append	src/col/f2/scope/unnamed.c	unnamed[kept++] = u;	in-place compaction: kept <= i < nunnamed
