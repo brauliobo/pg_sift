@@ -316,7 +316,7 @@ sift_agg_spec_serial_why(PlannerInfo *root, const SiftAggSpec *s)
 		distinct |= sift_agg_kind_distinct(s->agg[j].kind);
 	}
 	for (int i = 0; i < s->nkeys; i++)
-		if (sift_agg_key_generic(s, &s->key[i]) && (getBaseType(s->key[i].typid) != NUMERICOID || distinct))
+		if (sift_agg_key_generic(s, &s->key[i]) && distinct)
 			return "a group key of a type the scan does not group by its bytes is held by codes of the process that read it";
 	return sift_agg_spec_expr_serial_why(root, s);
 }

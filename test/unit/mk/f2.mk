@@ -108,7 +108,7 @@ FX_col/granule/part/limits = $(CPU)
 
 TESTS += col/f2/sip_cost
 AUTOSTUB += col/f2/sip_cost
-LIB_col/f2/sip_cost = $(SIMD_CPU) $(AGG_KERNELS) agg/sip.c agg/cost/price.c agg/cost/model.c
+LIB_col/f2/sip_cost = $(SIMD_CPU) $(AGG_KERNELS) agg/sip.c agg/cost/price.c agg/cost/model.c agg/cost/spill.c
 FX_col/f2/sip_cost = $(SIMD_FX) $(B)/agg/sip_host.o
 
 TESTS += col/f2/card_zones_skip
