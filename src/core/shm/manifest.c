@@ -191,6 +191,9 @@ static bool list_give_up(pg_atomic_uint64 *slot, Size reserved);
 static pg_atomic_uint64 *installing;
 static Size installing_bytes;
 
+/* The bytes a list found no room for: in an epoch nothing an eviction retires can be freed, so sift_shm_snap_with_epoch evicts for them once it has left the epoch, and runs again */
+static Size list_room_wanted;
+
 /*
  * The area, attached by this backend (see SiftShmAreaMode); NULL where the system has no memory for it, or where there is none and the mode does not create it.
  * Takes area_lock, so a caller that holds claim_lock may call it.
@@ -271,31 +274,6 @@ sift_shm_slot_set_snap(SiftShmIndexSlot *s, dsa_pointer dp)
 	if (dp == InvalidDsaPointer)
 		pg_atomic_write_u64(&s->building, 0);
 	return pg_atomic_exchange_u64(&s->current_snap_dp, dp);
-}
-
-/* The snapshot of a slot, swapped out under the build_lock of the slot: the dsa_pointer the slot had */
-dsa_pointer
-sift_shm_slot_swap_snap(SiftShmIndexSlot *s, dsa_pointer dp)
-{
-	dsa_pointer old;
-
-	LWLockAcquire(&s->build_lock, LW_EXCLUSIVE);
-	old = sift_shm_slot_set_snap(s, dp);
-	LWLockRelease(&s->build_lock);
-	return old;
-}
-
-#define TICK_EVERY		64
-
-/* The clock moves once in TICK_EVERY publications of a backend, and the slots are marked with it as it reads: LRU does not need more, and no publication writes the line of the clock */
-uint64
-sift_shm_tick(Table *t)
-{
-	static uint32 publications;
-
-	if ((++publications % TICK_EVERY) == 0)
-		pg_atomic_fetch_add_u64(&t->clock, 1);
-	return pg_atomic_read_u64(&t->clock);
 }
 
 /* The oldest epoch a reader is in (UINT64_MAX: none is) */
@@ -820,6 +798,12 @@ run_on_pinned(SiftShmIndexSlot *s, dsa_area *a, const RelFileLocator *locator, u
 	return ran;
 }
 
+static bool
+run_on(Table *t, SiftShmIndexSlot *s, dsa_area *a, const RelFileLocator *locator, uint64 version, SiftShmSnapFn fn, void *arg)
+{
+	return (uint32) MyProcNumber < (uint32) MaxBackends ? run_on_snapshot(t, s, a, locator, version, fn, arg) : run_on_pinned(s, a, locator, version, fn, arg);
+}
+
 bool
 sift_shm_snap_with_epoch(const RelFileLocator *locator, uint64 version, SiftShmSnapFn fn, void *arg)
 {
@@ -839,7 +823,13 @@ sift_shm_snap_with_epoch(const RelFileLocator *locator, uint64 version, SiftShmS
 		(void) pin_missed(s);
 		return false;
 	}
-	ran = (uint32) MyProcNumber < (uint32) MaxBackends ? run_on_snapshot(t, s, a, locator, version, fn, arg) : run_on_pinned(s, a, locator, version, fn, arg);
+	list_room_wanted = 0;
+	ran = run_on(t, s, a, locator, version, fn, arg);
+	if (ran && list_room_wanted > 0 && sift_shm_snap_evict(t, a, locator, list_room_wanted))
+	{
+		sift_shm_release_shared(SIFT_SHM_MANIFEST, list_room_wanted);
+		ran = run_on(t, s, a, locator, version, fn, arg);
+	}
 	if (ran)
 		hits_note(s);
 	else
@@ -966,7 +956,10 @@ sift_shm_snap_part_list_install(const SiftShmManifestSnap *snapshot, uint32 p, c
 	if (pg_atomic_read_u64(slot) != InvalidDsaPointer || !pg_atomic_compare_exchange_u64(slot, &none, SIFT_LIST_INSTALLING))
 		return true;
 	if (!sift_shm_reserve_shared(SIFT_SHM_MANIFEST, total) && !sift_shm_snap_evict(table, area, &snap->locator, total))
+	{
+		list_room_wanted = total;
 		return list_give_up(slot, 0);
+	}
 	installing = slot;
 	installing_bytes = total;
 	PG_TRY();

@@ -87,7 +87,7 @@ main(void)
 	}
 	PG_END_TRY();
 	SIFT_CHECKF(failed, "the cells of %d columns were allocated", wide.ncols);
-	SIFT_CHECKF(ctx->generation == 0 && ctx->cells == NULL, "a failed allocation published an incomplete trigger state");
+	SIFT_CHECKF(ctx->generation == 0 && ctx->own.cells == NULL, "a failed allocation published an incomplete trigger state");
 	entry.generation++;
 	ctx = ctx_get(&entry);
 	SIFT_CHECKF(ctx == entry.state && ctx->generation == 0 && !ctx->live, "the next command reused an incomplete trigger state");

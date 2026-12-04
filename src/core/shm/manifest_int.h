@@ -62,14 +62,10 @@ typedef enum SiftShmAreaMode
 } SiftShmAreaMode;
 
 extern dsa_area *sift_shm_area_attach(Table *t, SiftShmAreaMode mode);
-/* The snapshot of the slot goes to dp under the build_lock of the slot: the one it had */
-extern dsa_pointer sift_shm_slot_swap_snap(SiftShmIndexSlot *s, dsa_pointer dp);
 /* The same with the build_lock held: a slot that loses its snapshot may have one made again by the next reader */
 extern dsa_pointer sift_shm_slot_set_snap(SiftShmIndexSlot *s, dsa_pointer dp);
 /* The meta of a slot, written by the holder of its build_lock (exclusive): the writers of a slot are serialized by that lock */
 extern void sift_shm_meta_write(SiftShmIndexSlot *s, const SiftShmIndexMeta *meta);
-/* The tick a slot was last used at: the clock, which a publication moves only now and then, so that the slots are not written at every use */
-extern uint64 sift_shm_tick(Table *t);
 extern void sift_shm_reclaim_now(Table *t, dsa_area *a, bool everything);
 extern void sift_shm_snap_retire(Table *t, dsa_area *a, dsa_pointer dp);
 extern bool sift_shm_snap_evict(Table *t, dsa_area *a, const RelFileLocator *keep, Size need);

@@ -21,6 +21,7 @@
 #include "col/f2/l0/stage_int.h"
 #include "col/f2/uniq/shm.h"
 #include "col/pg.h"
+#include "core/f2/fsm/fsm.h"
 #include "core/memtrack.h"
 #include "core/part_lock.h"
 
@@ -181,9 +182,13 @@ write_deletes(Relation rel, const SiftTxnStage *st, bool at_end)
 void
 sift_stage_flush_deletes(Relation rel, SiftTxnStage *st, bool at_end)
 {
-	MemoryContext scratch = sift_mem_allocset_create(TopTransactionContext, "sift stage deletes");
-	MemoryContext caller = MemoryContextSwitchTo(scratch);
+	MemoryContext scratch;
+	MemoryContext caller;
 
+	if (st->ndels == 0)
+		return;
+	scratch = sift_mem_allocset_create(TopTransactionContext, "sift stage deletes");
+	caller = MemoryContextSwitchTo(scratch);
 	write_deletes(rel, st, at_end);
 	MemoryContextSwitchTo(caller);
 	MemoryContextDelete(scratch);
@@ -306,31 +311,53 @@ append_slab(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const
 	return done == SIFT_L0_NO_ROOM ? sift_l0_slab_append(rel, p->part_id, p->key_lo, key_hi, p->rb, &st->spec) : done;
 }
 
-/* The rows of a partition as a part: written with no lock, which is taken only to commit it while the partition is still the one they were routed to; a part the manifest no longer has room for goes back */
+/* The part goes to the manifest while the partition is still the one its rows were routed to; false, the part given back, when a split or a merge changed it */
+static bool
+commit_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, const uint8 *key_hi, SiftPartDesc *d)
+{
+	SiftPartitionEntry now;
+
+	if (!sift_l0_lock_range(rel, p->part_id, p->key_lo, key_hi, &now))
+	{
+		sift_compact_release_outputs(rel, p->part_id, d, 1);
+		return false;
+	}
+	sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = p->part_id,.key_lo = p->key_lo,.add_parts = d,.nadd = 1,.key_sig = sift_f2_spec_key_sig(&st->spec)});
+	sift_part_page_unlock(rel, p->part_id, ExclusiveLock);
+	return true;
+}
+
+/*
+ * The rows of a partition as a part: written with no lock, which is taken only to commit it; a part the manifest no longer has room for goes back. The extents of a part that an error
+ * (a cancel, a lock_timeout while the lock is awaited) leaves unnamed are the next sweep's
+ */
 static SiftL0Append
 write_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, const uint8 *key_hi)
 {
 	uint16		level = p->rb->n >= SIFT_L0_TO_L1_DIRECT_ROWS ? 1 : 0;
 	SiftCompressTier tier = level > 0 ? SIFT_TIER_WARM_L1 : SIFT_TIER_HOT_L0;
 	SiftColIn  *cols = palloc(Max(st->spec.ncols, 1) * sizeof(SiftColIn));
-	SiftPartitionEntry now;
 	SiftRows	r;
 	SiftPartDesc d;
+	bool		committed;
 
 	sift_rowbuf_sort(p->rb, &st->spec);
 	sift_rowbuf_cluster(p->rb, &st->spec, tier);
 	r = sift_rowbuf_rows(p->rb, cols, &st->spec);
 	r.bulk_tail = st->bulk_rows > 0 && p->rb->n >= sift_f2_granule_rows();
 	SIFT_L0_NOTE_IF(level > 0, SIFT_L0_EV_DIRECT_L1);
-	d = sift_part_write_rows(rel, (uint32) p->part_id, sift_manifest_new_gen(rel, 1), level, tier, &r);
-	if (!sift_l0_lock_range(rel, p->part_id, p->key_lo, key_hi, &now))
+	PG_TRY();
 	{
-		sift_compact_release_outputs(rel, p->part_id, &d, 1);
-		return SIFT_L0_MOVED;
+		d = sift_part_write_rows(rel, (uint32) p->part_id, sift_manifest_new_gen(rel, 1), level, tier, &r);
+		committed = commit_part(rel, st, p, key_hi, &d);
 	}
-	sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = p->part_id,.key_lo = p->key_lo,.add_parts = &d,.nadd = 1,.key_sig = sift_f2_spec_key_sig(&st->spec)});
-	sift_part_page_unlock(rel, p->part_id, ExclusiveLock);
-	return SIFT_L0_APPENDED;
+	PG_CATCH();
+	{
+		sift_fsm_note_orphans(&rel->rd_locator);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	return committed ? SIFT_L0_APPENDED : SIFT_L0_MOVED;
 }
 
 /* Writes the rows of one partition as references or a slab batch when they are few, else as a part; SIFT_L0_MOVED, with none of them written, when a split or a merge changed the partition */
@@ -640,7 +667,10 @@ write_stage(Relation rel, SiftTxnStage *st, bool at_end)
 	if (flushed != NULL)
 		pfree(flushed);
 	if (at_end)
+	{
 		drop_done_deletes(st, runs, nruns);
+		sift_stage_del_index_reset(st);
+	}
 }
 
 #ifdef SIFT_TESTING

@@ -42,23 +42,14 @@
 #include "core/restrict.h"
 #include "core/sift.h"
 #include "core/visibility/visibility.h"
+#include "core/wal_conflict.h"
 #include "core/ring.h"
 
-typedef struct TrackCtx
+/* An index a version ended is staged for, with what its key is read by: the index the trigger is of, or the copy a REINDEX CONCURRENTLY builds of it, whose options it resolved again */
+typedef struct TrackTarget
 {
 	Oid			index;
-	CommandId	cid;
-	uint64		generation;
-	uint64		epoch;			/* sift_stage_epoch() when the stage was taken */
-	MemoryContext cx;
-	bool		busy;
-	bool		live;
-	bool		journal;		/* the index keeps a key journal: every version a statement ends is told to it, by the column of the table that is its key */
-	AttrNumber	journal_att;
 	SiftTxnStage *stage;
-	Oid			copy;			/* the copy a REINDEX CONCURRENTLY builds of the index, ready and not valid yet: it hears every version the index hears until the swap gives it the trigger */
-	SiftTxnStage *copy_stage;
-	MemoryContext diff_cx;		/* what the diff of one update copies of its tuples: reset after each */
 	SiftCell   *cells;			/* the key leaves of the current row */
 	bool		direct;			/* the key is in the key_order columns of the heap tuple: no predicate, no expression */
 	bool		plain;			/* every column of the index is a column of the heap tuple, and there is no predicate: what an update is compared by */
@@ -68,6 +59,21 @@ typedef struct TrackCtx
 	EState	   *estate;
 	TupleTableSlot *slot;
 	ExprState  *pred;
+} TrackTarget;
+
+typedef struct TrackCtx
+{
+	CommandId	cid;
+	uint64		generation;
+	uint64		epoch;			/* sift_stage_epoch() when the stage was taken */
+	MemoryContext cx;
+	bool		busy;
+	bool		live;
+	bool		journal;		/* the index keeps a key journal: every version a statement ends is told to it, by the column of the table that is its key */
+	AttrNumber	journal_att;
+	TrackTarget own;
+	TrackTarget copy;			/* the copy a REINDEX CONCURRENTLY builds of the index, ready and not valid yet (InvalidOid: none): it hears every version the index hears until the swap */
+	MemoryContext diff_cx;		/* what the diff of one update copies of its tuples: reset after each */
 	Oid			root_rel;		/* the roots of the chains of the page of the last version ended */
 	RelFileNumber root_number;
 	BlockNumber root_blk;
@@ -77,44 +83,56 @@ typedef struct TrackCtx
 } TrackCtx;
 
 static void
+target_release(TrackTarget *t)
+{
+	if (t->slot != NULL)
+		ExecDropSingleTupleTableSlot(t->slot);
+	if (t->estate != NULL)
+		FreeExecutorState(t->estate);
+}
+
+static void
 ctx_release(void *state)
 {
 	TrackCtx   *ctx = state;
 
-	if (ctx->slot != NULL)
-		ExecDropSingleTupleTableSlot(ctx->slot);
-	if (ctx->estate != NULL)
-		FreeExecutorState(ctx->estate);
+	target_release(&ctx->own);
+	target_release(&ctx->copy);
 }
 
 static void
-read_through(TrackCtx *ctx, Relation index, Relation heap)
+read_through(TrackTarget *t, MemoryContext cx, Relation index, Relation heap)
 {
-	MemoryContext old = MemoryContextSwitchTo(ctx->cx);
+	MemoryContext old = MemoryContextSwitchTo(cx);
 
-	ctx->info = BuildIndexInfo(index);
-	ctx->estate = CreateExecutorState();
-	ctx->slot = MakeSingleTupleTableSlot(CreateTupleDescCopy(RelationGetDescr(heap)), &TTSOpsHeapTuple);
-	ctx->pred = ctx->info->ii_Predicate != NIL ? ExecPrepareQual(ctx->info->ii_Predicate, ctx->estate) : NULL;
+	t->info = BuildIndexInfo(index);
+	t->estate = CreateExecutorState();
+	t->slot = MakeSingleTupleTableSlot(CreateTupleDescCopy(RelationGetDescr(heap)), &TTSOpsHeapTuple);
+	t->pred = t->info->ii_Predicate != NIL ? ExecPrepareQual(t->info->ii_Predicate, t->estate) : NULL;
 	MemoryContextSwitchTo(old);
 }
 
+/* The target of an index, by its own options: the copy of a REINDEX CONCURRENTLY may have more columns and another key than the index it copies */
 static void
-ctx_key_columns(TrackCtx *ctx, Relation index, const SiftF2Rel *f, Relation heap)
+ctx_key_columns(TrackTarget *t, MemoryContext cx, Relation index, Relation heap)
 {
+	const SiftF2Rel *f = sift_f2_rel(index);
 	const SiftColRel *r;
 
-	ctx->direct = RelationGetIndexPredicate(index) == NIL;
+	t->index = RelationGetRelid(index);
+	t->stage = sift_stage_get(index, &f->spec);
+	t->cells = MemoryContextAllocZero(cx, f->ncols * sizeof(SiftCell));
+	t->direct = RelationGetIndexPredicate(index) == NIL;
 	r = sift_col_rel(index);
 	for (int k = 0; k < f->nkey; k++)
 	{
-		ctx->index_att[k] = r->schema->cols[f->key_cols[k]].attno;
-		ctx->heap_att[k] = index->rd_index->indkey.values[ctx->index_att[k] - 1];
-		ctx->direct &= ctx->heap_att[k] != InvalidAttrNumber;
+		t->index_att[k] = r->schema->cols[f->key_cols[k]].attno;
+		t->heap_att[k] = index->rd_index->indkey.values[t->index_att[k] - 1];
+		t->direct &= t->heap_att[k] != InvalidAttrNumber;
 	}
-	ctx->plain = ctx->direct && RelationGetIndexExpressions(index) == NIL;
-	if (!ctx->plain)
-		read_through(ctx, index, heap);
+	t->plain = t->direct && RelationGetIndexExpressions(index) == NIL;
+	if (!t->plain)
+		read_through(t, cx, index, heap);
 }
 
 /* The copy of the index that a REINDEX CONCURRENTLY has made ready (it takes the rows the writers insert) and not swapped in yet: InvalidOid when there is none */
@@ -152,31 +170,28 @@ ctx_make(TrackCtx *ctx, const SiftColTrackEntry *entry, TriggerData *td)
 	Relation	index;
 	uint64		generation = entry->generation;
 
-	ctx->index = entry->index;
-	if (!OidIsValid(ctx->index))
+	if (!OidIsValid(entry->index))
 		sift_col_track_orphan_fired();
-	ctx->live = OidIsValid(ctx->index) && sift_col_track_index_live(ctx->index);
+	ctx->live = OidIsValid(entry->index) && sift_col_track_index_live(entry->index);
 	if (ctx->live)
 	{
-		index = index_open(ctx->index, RowExclusiveLock);
+		index = index_open(entry->index, RowExclusiveLock);
 		ctx->live = index->rd_index->indisready && !sift_quarantine_skips(index, SIFT_SKIP_WRITE);
 		if (ctx->live)
 		{
-			const SiftF2Rel *f = sift_f2_rel(index);
+			Oid			copy;
 
 			ctx->diff_cx = sift_mem_allocset_create(ctx->cx, "sift_col track diff");
-			ctx->stage = sift_stage_get(index, &f->spec);
 			ctx->journal = sift_f2_journal_on(index);
 			ctx->journal_att = ctx->journal ? sift_f2_journal_key(index) : InvalidAttrNumber;
-			ctx->cells = MemoryContextAllocZero(ctx->cx, f->ncols * sizeof(SiftCell));
-			ctx_key_columns(ctx, index, f, td->tg_relation);
-			ctx->copy = concurrent_copy(td->tg_relation, ctx->index);
-			if (OidIsValid(ctx->copy))
+			ctx_key_columns(&ctx->own, ctx->cx, index, td->tg_relation);
+			copy = concurrent_copy(td->tg_relation, entry->index);
+			if (OidIsValid(copy))
 			{
-				Relation	copy = index_open(ctx->copy, RowExclusiveLock);
+				Relation	c = index_open(copy, RowExclusiveLock);
 
-				ctx->copy_stage = sift_stage_get(copy, &sift_f2_rel(copy)->spec);
-				index_close(copy, NoLock);
+				ctx_key_columns(&ctx->copy, ctx->cx, c, td->tg_relation);
+				index_close(c, NoLock);
 			}
 		}
 		index_close(index, NoLock);
@@ -234,35 +249,35 @@ chain_root(TrackCtx *ctx, Relation heap, ItemPointer tid)
 
 /* The key of the old tuple from its key_order columns alone: nothing else of it is read, a document or a text is not detoasted */
 static void
-direct_key(TrackCtx *ctx, Relation index, Relation heap, HeapTuple old, const ItemPointerData *tid, uint8 *key)
+direct_key(TrackTarget *t, Relation index, Relation heap, HeapTuple old, const ItemPointerData *tid, uint8 *key)
 {
 	const SiftF2Rel *f = sift_f2_rel(index);
 	Datum		values[INDEX_MAX_KEYS];
 	bool		isnull[INDEX_MAX_KEYS];
 
 	for (int k = 0; k < f->nkey; k++)
-		values[ctx->index_att[k] - 1] = heap_getattr(old, ctx->heap_att[k], RelationGetDescr(heap), &isnull[ctx->index_att[k] - 1]);
-	sift_f2_key_of(sift_col_rel(index), f, ctx->cells, tid, values, isnull, key);
+		values[t->index_att[k] - 1] = heap_getattr(old, t->heap_att[k], RelationGetDescr(heap), &isnull[t->index_att[k] - 1]);
+	sift_f2_key_of(sift_col_rel(index), f, t->cells, tid, values, isnull, key);
 }
 
 /* A partial index holds the rows of its predicate only, and an expression is the index's to compute: the old tuple is read as the index reads a row */
 static bool
-read_key(TrackCtx *ctx, Relation index, HeapTuple old, const ItemPointerData *tid, uint8 *key)
+read_key(TrackTarget *t, Relation index, HeapTuple old, const ItemPointerData *tid, uint8 *key)
 {
 	const SiftF2Rel *f = sift_f2_rel(index);
-	ExprContext *econtext = GetPerTupleExprContext(ctx->estate);
+	ExprContext *econtext = GetPerTupleExprContext(t->estate);
 	Datum		values[INDEX_MAX_KEYS];
 	bool		isnull[INDEX_MAX_KEYS];
 	bool		held;
 
-	econtext->ecxt_scantuple = ExecStoreHeapTuple(old, ctx->slot, false);
-	held = ctx->pred == NULL || ExecQual(ctx->pred, econtext);
+	econtext->ecxt_scantuple = ExecStoreHeapTuple(old, t->slot, false);
+	held = t->pred == NULL || ExecQual(t->pred, econtext);
 	if (held)
 	{
-		FormIndexDatum(ctx->info, ctx->slot, ctx->estate, values, isnull);
-		sift_f2_key_of(sift_col_rel(index), f, ctx->cells, tid, values, isnull, key);
+		FormIndexDatum(t->info, t->slot, t->estate, values, isnull);
+		sift_f2_key_of(sift_col_rel(index), f, t->cells, tid, values, isnull, key);
 	}
-	ExecClearTuple(ctx->slot);
+	ExecClearTuple(t->slot);
 	ResetExprContext(econtext);
 	return held;
 }
@@ -331,15 +346,15 @@ unchanged_take(Oid index, const ItemPointerData *new_tid)
 
 /* An UPDATE whose index entry stays and only changes its address and a few leaves is a record of the column delta chain (col/f2/col_delta/idx.h), not a tombstone and a new entry */
 static bool
-staged_as_delta(TrackCtx *ctx, Relation index, SiftTxnStage *stage, TriggerData *td, const ItemPointerData *tid)
+staged_as_delta(TrackTarget *t, MemoryContext diff_cx, Relation index, TriggerData *td, const ItemPointerData *tid)
 {
-	SiftF2DiffEnv env = {.heap = td->tg_relation,.index = index,.f = sift_f2_rel(index),.direct = ctx->plain,.info = ctx->info,.estate = ctx->estate,.slot = ctx->slot,.pred = ctx->pred,
-		.cx = ctx->diff_cx};
-	bool		staged = sift_cdi_stage_update(&env, stage, td->tg_trigtuple, td->tg_newtuple, sift_f2_tid(tid), unchanged_take(RelationGetRelid(index), &td->tg_newtuple->t_self));
+	SiftF2DiffEnv env = {.heap = td->tg_relation,.index = index,.f = sift_f2_rel(index),.direct = t->plain,.info = t->info,.estate = t->estate,.slot = t->slot,.pred = t->pred,
+		.cx = diff_cx};
+	bool		staged = sift_cdi_stage_update(&env, t->stage, td->tg_trigtuple, td->tg_newtuple, sift_f2_tid(tid), unchanged_take(t->index, &td->tg_newtuple->t_self));
 
-	if (ctx->slot != NULL)
-		ExecClearTuple(ctx->slot);
-	MemoryContextReset(ctx->diff_cx);
+	if (t->slot != NULL)
+		ExecClearTuple(t->slot);
+	MemoryContextReset(diff_cx);
 	return staged;
 }
 
@@ -361,17 +376,26 @@ mute_channel(SiftColTrackEntry *entry)
 #endif
 
 static void
-stage_tombstone(TrackCtx *ctx, Relation index, SiftTxnStage *stage, TriggerData *td, const ItemPointerData *tid)
+stage_tombstone(TrackTarget *t, MemoryContext diff_cx, Relation index, TriggerData *td, const ItemPointerData *tid)
 {
 	uint8		key[SIFT_BOUND_BYTES];
 
-	if (TRIGGER_FIRED_BY_UPDATE(td->tg_event) && staged_as_delta(ctx, index, stage, td, tid))
+	if (TRIGGER_FIRED_BY_UPDATE(td->tg_event) && staged_as_delta(t, diff_cx, index, td, tid))
 		return;
-	if (ctx->direct)
-		direct_key(ctx, index, td->tg_relation, td->tg_trigtuple, tid, key);
-	else if (!read_key(ctx, index, td->tg_trigtuple, tid, key))
+	if (t->direct)
+		direct_key(t, index, td->tg_relation, td->tg_trigtuple, tid, key);
+	else if (!read_key(t, index, td->tg_trigtuple, tid, key))
 		return;
-	sift_stage_delete(stage, key, sift_f2_tid(tid), sift_stage_by(GetCurrentTransactionId(), HeapTupleHeaderGetCmax(td->tg_trigtuple->t_data)));
+	sift_stage_delete(t->stage, key, sift_f2_tid(tid), sift_stage_by(GetCurrentTransactionId(), HeapTupleHeaderGetCmax(td->tg_trigtuple->t_data)));
+}
+
+static void
+stage_for(TrackTarget *t, MemoryContext diff_cx, TriggerData *td, const ItemPointerData *tid)
+{
+	Relation	index = index_open(t->index, AccessShareLock);
+
+	stage_tombstone(t, diff_cx, index, td, tid);
+	index_close(index, AccessShareLock);
 }
 
 static void
@@ -379,10 +403,9 @@ track_row(TrackCtx *ctx, TriggerData *td)
 {
 	HeapTuple	old = td->tg_trigtuple;
 	ItemPointerData tid;
-	Relation	index;
 
 	if (ctx->journal)
-		sift_f2_journal_ended(ctx->index, ctx->journal_att, td->tg_relation, old);
+		sift_f2_journal_ended(ctx->own.index, ctx->journal_att, td->tg_relation, old);
 	if (TRIGGER_FIRED_BY_UPDATE(td->tg_event) && HeapTupleHeaderIsHeapOnly(td->tg_newtuple->t_data))
 		return;
 	tid = old->t_self;
@@ -392,15 +415,9 @@ track_row(TrackCtx *ctx, TriggerData *td)
 #endif
 		)
 		ItemPointerSetOffsetNumber(&tid, chain_root(ctx, td->tg_relation, &tid));
-	index = index_open(ctx->index, AccessShareLock);
-	stage_tombstone(ctx, index, ctx->stage, td, &tid);
-	index_close(index, AccessShareLock);
-	if (ctx->copy_stage != NULL)
-	{
-		index = index_open(ctx->copy, AccessShareLock);
-		stage_tombstone(ctx, index, ctx->copy_stage, td, &tid);
-		index_close(index, AccessShareLock);
-	}
+	stage_for(&ctx->own, ctx->diff_cx, td, &tid);
+	if (OidIsValid(ctx->copy.index))
+		stage_for(&ctx->copy, ctx->diff_cx, td, &tid);
 }
 
 Datum
@@ -597,7 +614,10 @@ sift_f2_track_seal_step(Relation index, bool allow_rearm, TimestampTz enqueued_a
 	if ((m.state_flags & SIFT_META_FLAG_DELETES_HEARD) && m.track_witness == witness)
 	{
 		if (TransactionIdIsNormal(m.track_xid) && TransactionIdPrecedes(m.track_xid, GetOldestNonRemovableTransactionId(heap)))
+		{
+			(void) sift_wal_snapshot_conflict(index, InvalidBlockNumber, FullTransactionIdFromAllowableAt(ReadNextFullTransactionId(), m.track_xid));
 			sift_col_meta_set_heard(index, true, witness, FrozenTransactionId);
+		}
 		table_close(heap, NoLock);
 		return SIFT_MSTEP_DONE;
 	}
