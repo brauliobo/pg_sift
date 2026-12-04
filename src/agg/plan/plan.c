@@ -754,7 +754,7 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	passes_extra = sift_agg_star_pass_cost(p->spec.ext, child_paths, cp->path.total_cost, &passes);
 	if (passes_extra < 0)
 		return;
-	spill = sift_agg_group_spill_cost(&p->spec, groups, agg_rows, &need);
+	spill = sift_agg_group_spill_cost(&p->spec, Min(groups, estimate_num_groups(p->root, group_exprs, input_rows, NULL, NULL) * Max(p->spec.nsets, 1)), agg_rows, &need);
 	cp->path.startup_cost += extra_startup + passes_extra + spill;
 	cp->path.total_cost += extra_total + passes_extra + spill;
 	cp->methods = &sift_agg_group_path_methods;

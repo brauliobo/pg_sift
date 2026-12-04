@@ -327,6 +327,20 @@ scope_route(PlannerInfo *root, const PushJoin *j, IndexOptInfo *ix)
 	return list_make2(makeInteger(ord), copyObject(key));
 }
 
+/* the share of the fact the keys of the small side keep, when the parts of the index are sorted by the join column first (sift_agg_join_key_share) */
+static void
+key_prune(PlannerInfo *root, const PushJoin *j, const IndexOptInfo *ix, SiftAggSpec *spec)
+{
+	Oid			typid,
+				collid;
+	int32		typmod;
+	Var		   *fvar;
+
+	get_atttypetypmodcoll(planner_rt_fetch(j->fact->relid, root)->relid, j->fact_attno, &typid, &typmod, &collid);
+	fvar = makeVar(j->fact->relid, j->fact_attno, typid, typmod, collid, 0);
+	spec->key_share = sift_agg_join_key_share(root, j->fact, ix, fvar, j->dim, j->dim_var, &spec->key_runs);
+}
+
 static void
 add_push_path(PlannerInfo *root, const PushJoin *j, RelOptInfo *out, void *extra, IndexOptInfo *ix)
 {
@@ -343,18 +357,21 @@ add_push_path(PlannerInfo *root, const PushJoin *j, RelOptInfo *out, void *extra
 	if (!compile_fact(root, j, out, extra, ix, &int_col, &spec, &scan_tlist) || OidIsValid(spec.text_indexoid))
 		return;
 	group_exprs = sift_agg_group_exprs_of(root);
-	groups = spec.nkeys == 0 ? 1.0 : estimate_num_groups(root, group_exprs, j->fact->rows, NULL, NULL);
+	groups = spec.nkeys == 0 ? 1.0 : estimate_num_groups(root, group_exprs, j->rows, NULL, NULL);
 	cp = makeNode(CustomPath);
 	cp->path.pathtype = T_CustomScan;
 	cp->path.parent = out;
 	cp->path.pathtarget = out->reltarget;
 	cp->path.rows = clamp_row_est(groups);
 	if (ix != NULL)
+	{
+		key_prune(root, j, ix, &spec);
 		sift_agg_agg_cost(root, j->fact, ix, &spec, groups, &open, &scan);
+	}
 	else
 		sift_agg_table_spec_cost(root, j->fact, planner_rt_fetch(j->fact->relid, root)->relid, &spec, groups, &open, &scan);
 	cp->path.startup_cost = dim_path->total_cost + open;
-	cp->path.total_cost = dim_path->total_cost + scan + cpu_tuple_cost * groups + cpu_operator_cost * (dim_path->rows + 2.0 * j->fact->rows) +
+	cp->path.total_cost = dim_path->total_cost + scan + cpu_operator_cost * (dim_path->rows + 2.0 * j->fact->rows * (spec.key_runs > 0 ? spec.key_share : 1.0)) +
 		sift_agg_aggs_row_cost(root, &spec) * j->rows;
 	cp->methods = &sift_agg_push_path_methods;
 	cp->custom_paths = list_make1((Path *) dim_path);

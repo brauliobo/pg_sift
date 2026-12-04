@@ -139,6 +139,7 @@ TESTING_REGRESS += agg/partitions_many
 TESTING_REGRESS += agg/plan/tables
 TESTING_REGRESS += agg/plan/validate_once
 TESTING_REGRESS += agg/plan_inval
+TESTING_REGRESS += agg/plan_unlocks
 TESTING_REGRESS += agg/point_keys
 TESTING_REGRESS += agg/point_keys_f2
 TESTING_REGRESS += agg/pooler_params

@@ -12,6 +12,7 @@
 #include "access/relation.h"
 #include "catalog/pg_class_d.h"
 #include "catalog/pg_index.h"
+#include "catalog/pg_inherits.h"
 #include "catalog/pg_type_d.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
@@ -103,6 +104,16 @@ add_table(ScopeRels *s, Oid relid)
 	relation_close(heap, AccessShareLock);
 }
 
+static void
+see_table(ScopeRels *s, Oid relid)
+{
+	bool		seen;
+
+	hash_search(s->tables, &relid, HASH_ENTER, &seen);
+	if (!seen)
+		add_table(s, relid);
+}
+
 static bool
 tables_walker(Node *n, ScopeRels *s)
 {
@@ -115,13 +126,11 @@ tables_walker(Node *n, ScopeRels *s)
 	const RangeTblEntry *rte = (RangeTblEntry *) n;
 
 	if (rte->rtekind == RTE_RELATION && rte->relkind == RELKIND_RELATION)
-	{
-		bool		seen;
-
-		hash_search(s->tables, &rte->relid, HASH_ENTER, &seen);
-		if (!seen)
-			add_table(s, rte->relid);
-	}
+		see_table(s, rte->relid);
+	else if (rte->rtekind == RTE_RELATION && rte->relkind == RELKIND_PARTITIONED_TABLE)
+		foreach_oid(leaf, find_all_inheritors(rte->relid, AccessShareLock, NULL))
+			if (get_rel_relkind(leaf) == RELKIND_RELATION)
+				see_table(s, leaf);
 	return false;
 }
 

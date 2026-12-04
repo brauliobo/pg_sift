@@ -7,6 +7,7 @@
 #include "access/table.h"
 #include "access/sysattr.h"
 #include "access/xact.h"
+#include "catalog/pg_inherits.h"
 #include "executor/executor.h"
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
@@ -20,9 +21,31 @@
 #include "agg/source_rel.h"
 #include "agg/vexpr.h"
 #include "col/am.h"
+#include "core/catalog.h"
 #include "core/meta_peek.h"
 #include "core/quarantine/quarantine.h"
 #include "core/store/ops.h"
+
+bool
+sift_agg_rel_scannable(Oid relid)
+{
+	Relation	rel;
+	bool		found = false;
+
+	if (sift_relid_is_sift_table(relid))
+		return true;
+	rel = RelationIdGetRelation(relid);
+	if (!RelationIsValid(rel))
+		return false;
+	if (rel->rd_rel->relhasindex)
+		foreach_oid(ix, RelationGetIndexList(rel))
+			found |= sift_relid_relam(ix) == sift_catalog()->col_am;
+	if (rel->rd_rel->relkind == RELKIND_PARTITIONED_TABLE)
+		foreach_oid(child, find_inheritance_children(relid, NoLock))
+			found = found || sift_agg_rel_scannable(child);
+	RelationClose(rel);
+	return found;
+}
 
 static bool
 rel_is_table(PlannerInfo *root, RelOptInfo *rel)

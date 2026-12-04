@@ -535,7 +535,6 @@ sift_agg_topn_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo
 			p.spec.desc = sift_agg_topn_desc(root, list_length(root->parse->sortClause));
 			p.spec.serial_because = sift_agg_par_rows_serial_why(root, input_rel, false);
 			topn_add_path(&p);
-			return;
 		}
 	}
 }

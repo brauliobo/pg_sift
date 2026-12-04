@@ -3,40 +3,19 @@
  */
 #include "postgres.h"
 
-#include "access/relation.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
-#include "utils/rel.h"
 
 #include "agg/agg.h"
 #include "agg/plan/distinct_scope.h"
-#include "col/am.h"
-#include "core/catalog.h"
-
-static bool
-scannable_rel(Oid relid)
-{
-	Relation	rel;
-	bool		found = false;
-
-	if (sift_relid_is_sift_table(relid))
-		return true;
-	rel = RelationIdGetRelation(relid);
-	if (!RelationIsValid(rel))
-		return false;
-	if (rel->rd_rel->relhasindex)
-		foreach_oid(ix, RelationGetIndexList(rel))
-			found |= sift_relid_relam(ix) == sift_catalog()->col_am;
-	RelationClose(rel);
-	return found;
-}
+#include "agg/source_rel.h"
 
 static bool
 has_scannable_rte(const Query *q)
 {
 	foreach_node(RangeTblEntry, rte, q->rtable)
-		if (rte->rtekind == RTE_RELATION && scannable_rel(rte->relid))
+		if (rte->rtekind == RTE_RELATION && sift_agg_rel_scannable(rte->relid))
 			return true;
 	return false;
 }

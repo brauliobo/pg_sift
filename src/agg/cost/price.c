@@ -882,7 +882,8 @@ sift_agg_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, c
 
 	b.f_prune = Min(b.f_prune, Min(range_share, join_range_share));
 	keep = sift_agg_card_undecided(root, rel, ix, b.view);
-	b.surv = Min(Max(clauselist_selectivity(root, rel->baserestrictinfo, rel->relid, JOIN_INNER, NULL) * b.table_rows, 1.0), b.table_rows);
+	if (spec->nparts > 0)
+		b.surv = Min(Max(clauselist_selectivity(root, rel->baserestrictinfo, rel->relid, JOIN_INNER, NULL) * b.table_rows, 1.0), b.table_rows);
 	if (join_range_share < 1.0)
 		b.surv = Min(b.surv, Max(b.f_prune * b.table_rows, 1.0));
 	if (spec->key_runs > 0)
@@ -951,50 +952,4 @@ sift_agg_scan_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, 
 	in.qual_row = in_lists_cost(b.view, ix, false, rel->baserestrictinfo) + image_ops(root, rel, ix, bms_union(filter, measure), false) * cpu_operator_cost;
 	*open = open_cost(SIFT_OPEN_OPS * cpu_operator_cost, stats_parts(b.view) - 1.0);
 	sift_agg_choose_workers(&in, Min(b.surv / (in.g_eff * sift_f2_granule_rows()), 1.0), false, false, *open, 0, &startup, total);
-}
-
-/* Bound multi-key spill groups by the proven single-key NDV floor against correlated key products: a key computed from a column has no more values than it; an unknown one bounds nothing. */
-static double
-spill_groups_bound(const SiftAggSpec *spec, double groups, double rows)
-{
-	const SiftCardStatsView *view;
-	double		total, bound = 0;
-
-	if (spec->nkeys <= 1 || !OidIsValid(spec->relid))
-		return groups;
-	view = sift_agg_rel_card_view(spec->relid, spec->is_table);
-	total = view != NULL ? Max((double) view->total_live_rows, 1.0) : Max(rows, 1.0);
-	for (int i = 0; i < spec->nkeys; i++)
-	{
-		const SiftAggCol k = spec->key[i];
-		const bool	column = k.src == SAGG_SRC_ATTR && k.attno > 0 && k.attno < SIFT_AGG_ELEM_VATT;
-		const int	leaf = view == NULL ? -1 : k.jleaf > 0 ? k.jleaf - 1 :
-			(column ? (spec->is_table ? k.attno - 1 : sift_agg_rel_card_leaf(spec->relid, k.attno - 1)) : -1);
-		const SiftColCardStats *c = leaf >= 0 ? sift_card_col(view, (uint32) leaf) : NULL;
-
-		const double ndv = c != NULL && (c->flags & SIFT_CSTAT_HAS_NDV) && c->ndv_est > 0 ? sift_card_ndv(c->ndv_est, total, Max(rows, 1.0)) :
-			column && k.jleaf == 0 ? sift_agg_key_pg_ndv(spec->relid, spec->is_table, k.attno, Max(rows, 1.0)) : 0;
-
-		if (ndv <= 0)
-			return groups;
-		bound = Max(bound, ndv);
-	}
-	return Min(groups, bound);
-}
-
-/* Spill cost of groups exceeding hash memory (work_mem * hash_mem_multiplier), priced like PostgreSQL cost_agg. */
-Cost
-sift_agg_group_spill_cost(const SiftAggSpec *spec, double groups, double rows, double *need_bytes)
-{
-	const double eff = spill_groups_bound(spec, groups, rows),
-				per_group = sizeof(SiftAggSlot64) + 1 + Max(spec->nkeys - 1, 0) * sizeof(int64) + Max(spec->naggs, 1) * sizeof(AggAcc),
-				budget = (double) get_hash_memory_limit(),
-				held = budget / (per_group * SIFT_AGG_GROUP_HEADROOM),
-				spilled = eff > held ? rows * (1.0 - held / eff) : 0,
-				pages = spilled * (SIFT_AGG_SPILL_ROW_FIXED + SIFT_AGG_SPILL_VALUE_BYTES * (spec->nkeys + spec->naggs)) / BLCKSZ;
-
-	*need_bytes = eff * per_group;
-	if (*need_bytes <= budget || spec->nkeys == 0 || spec->nsets > 1)
-		return 0;
-	return pages * 2.0 * (random_page_cost + seq_page_cost) + spilled * 2.0 * cpu_tuple_cost;
 }
