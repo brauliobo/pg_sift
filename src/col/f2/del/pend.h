@@ -129,9 +129,11 @@ extern SiftPendDelRec *sift_pend_del_read_unsettled(Relation rel, uint64 part_id
 /* Whether a fold of the chain of the partition would resolve a plain delete or drop a pair: false while every record is a pair whose deleter some snapshot may still wait for */
 extern bool sift_pend_del_foldable(Relation rel, uint64 part_id, const uint8 *key_lo);
 
-/* How many of the pages, oldest first, hold nothing but pairs a fold keeps (nrecs: their records); they are settled in place, by sift_pend_del_settle_pages once the fold is made */
-extern int	sift_pend_del_settleable(Relation rel, uint64 part_id, const BlockNumber *pages, int npages, int *nrecs);
-extern void sift_pend_del_settle_pages(Relation rel, uint64 part_id, const BlockNumber *pages, int n);
+/*
+ * How many of the pages, oldest first, hold nothing but pairs a fold keeps (nrecs: their records, of the nsettle it keeps); they stay as they are below a settled page the fold writes
+ * before its commit, which ends every walk of the unsettled ones there, so they leave at least one kept pair to make that page
+ */
+extern int	sift_pend_del_settleable(Relation rel, uint64 part_id, const BlockNumber *pages, int npages, int nsettle, int *nrecs);
 
 /* The pairs kept by a fold as settled pages above settled; the newest page (settled itself when there are none) */
 extern BlockNumber sift_pend_del_settle(Relation rel, uint64 part_id, BlockNumber settled, const SiftPendDelRec *recs, int n);

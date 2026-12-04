@@ -98,33 +98,42 @@ encode_chunks(StringInfo out, SiftDvHeaderData *h, SiftDvMark *marks, int n, uin
 	return true;
 }
 
+static Page
+tail_page(Relation rel, SiftXlog *x, const SiftPartDesc *d, uint32 p)
+{
+	BlockNumber blk = (BlockNumber) ((uint64) d->dv_blk + p);
+	Buffer		buf = sift_blk_read(rel, blk, BUFFER_LOCK_EXCLUSIVE);
+
+	sift_page_expect(rel, BufferGetPage(buf), blk, SIFT_PT_DELVEC, d->dv_gen, SIFT_PART_ID_ANY);
+	return sift_xlog_register(x, buf, 0);
+}
+
 static void
 append_pages(Relation rel, const SiftPartDesc *d, const SiftDvHeaderData *h, uint32 oldlen, const StringInfoData *tail)
 {
-	SiftXlog x = sift_xlog_start(rel);
-	Buffer root = sift_blk_read(rel, d->dv_blk, BUFFER_LOCK_EXCLUSIVE);
-	Page page = BufferGetPage(root);
+	SiftXlog	x = sift_xlog_start(rel);
+	const uint32 first = SIFT_PAYLOAD_PAGE(oldlen);
+	const uint32 last = SIFT_PAYLOAD_PAGE(h->stream_len - 1);
+	Page		pages[MAX_GENERIC_XLOG_PAGES];
+	Page		head;
+	Buffer		root;
 
-	sift_page_expect(rel, page, d->dv_blk, SIFT_PT_DELVEC, d->dv_gen, SIFT_PART_ID_ANY);
-	Assert(((const SiftDvHeaderData *) SiftPageGetData(page))->stream_len == oldlen);
-	page = sift_xlog_register(&x, root, 0);
-	memcpy(SiftPageGetData(page), h, sizeof(*h));
+	Assert(last - first < MAX_GENERIC_XLOG_PAGES);
+	for (uint32 p = Max(first, 1); p <= last; p++)
+		pages[p - first] = tail_page(rel, &x, d, p);
+	root = sift_blk_read(rel, d->dv_blk, BUFFER_LOCK_EXCLUSIVE);
+	sift_page_expect(rel, BufferGetPage(root), d->dv_blk, SIFT_PT_DELVEC, d->dv_gen, SIFT_PART_ID_ANY);
+	Assert(((const SiftDvHeaderData *) SiftPageGetData(BufferGetPage(root)))->stream_len == oldlen);
+	head = sift_xlog_register(&x, root, 0);
+	memcpy(SiftPageGetData(head), h, sizeof(*h));
+	if (first == 0)
+		pages[0] = head;
 	for (uint32 pos = oldlen; pos < h->stream_len;)
 	{
-		uint32 p = SIFT_PAYLOAD_PAGE(pos);
-		uint32 off = SIFT_PAYLOAD_OFF(pos);
-		uint32 n = Min(h->stream_len - pos, SIFT_PAGE_PAYLOAD - off);
-		Page at = page;
+		uint32		off = SIFT_PAYLOAD_OFF(pos);
+		uint32		n = Min(h->stream_len - pos, SIFT_PAGE_PAYLOAD - off);
+		Page		at = pages[SIFT_PAYLOAD_PAGE(pos) - first];
 
-		if (p > 0)
-		{
-			BlockNumber blk = (BlockNumber) ((uint64) d->dv_blk + p);
-
-			Buffer buf = sift_blk_read(rel, blk, BUFFER_LOCK_EXCLUSIVE);
-
-			sift_page_expect(rel, BufferGetPage(buf), blk, SIFT_PT_DELVEC, d->dv_gen, SIFT_PART_ID_ANY);
-			at = sift_xlog_register(&x, buf, 0);
-		}
 		memcpy(SiftPageGetData(at) + off, tail->data + pos - oldlen, n);
 		SiftPageSetUsed(at, off + n);
 		pos += n;

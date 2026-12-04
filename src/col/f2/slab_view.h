@@ -3,7 +3,8 @@
  *
  * A serial scan writes nothing and takes no lock of a partition (sift_f2_view), on a primary as on a standby: its view lists the slab of a partition as one more part of the partition,
  * made in memory from the rows of the slab as they are when a pin opens it; the descriptor says so (SIFT_PART_EXT_SLAB) and names the head of the slab and its rows. A process that did not
- * list the view reads the slab again, which the writers of a directory of shards reorder: the leader of a parallel scan on a primary writes the slabs out instead (sift_f2_parallel_view).
+ * list the view reads the slab again, which its writers append to meanwhile: the leader of a parallel scan on a primary writes the slabs out instead (sift_f2_parallel_view), and on a standby
+ * every read keeps the rows the snapshot of the statement sees, which replay leaves as they are.
  */
 #ifndef SIFT_F2_SLAB_VIEW_H
 #define SIFT_F2_SLAB_VIEW_H
@@ -32,7 +33,7 @@ extern const SiftPlanSnapshot *sift_f2_slab_view(Relation rel, SiftF2Store *stor
  */
 extern const SiftPlanSnapshot *sift_f2_parallel_view(Relation rel, SiftF2Store *store, MemoryContext mcxt);
 
-/* The part of a slab descriptor, made in CurrentMemoryContext: the rows the slab holds that the snapshot of the statement sees, the first d->nrows of them */
+/* The part of a slab descriptor, made in CurrentMemoryContext: the rows the view read, or the d->nrows a read again finds (an ERROR when it finds others) */
 extern SiftPart *sift_f2_slab_part(Relation rel, const SiftF2Store *store, const SiftPartDesc *d, uint32 part_id);
 
 #endif							/* SIFT_F2_SLAB_VIEW_H */

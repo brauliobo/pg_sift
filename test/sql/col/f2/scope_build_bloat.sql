@@ -140,6 +140,9 @@ SELECT pg_temp.db_temp_bytes() - :t1 AS dim_temp_bytes,
        pg_relation_size('facts_dim_idx') AS dim_idx_bytes,
        (SELECT count(*) FROM sift.parts('facts_dim_idx')) AS dim_nparts \gset
 
+-- a concurrent build reads from the summary once the maintenance step seals its tracking (sift_f2_deletes_heard)
+SELECT sift._test_f2_track_seal_step('facts_dim_idx', true, NULL) AS sealed;
+
 -- Confirm parallel scope build actually ran and parts were multi-part
 SELECT :dim_nparts >= 2 AS multi_part,
        (regexp_match(sift._test_f2_scope_info('facts_dim_idx', 0), 'parallel=([0-9]+)'))[1]::bigint >= 1 AS used_parallel_scope;

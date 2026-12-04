@@ -11,6 +11,7 @@
 #include "utils/snapmgr.h"
 
 #include "col/api/journal.h"
+#include "col/f2/f2.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/l0/stage.h"
 #include "col/f2/part/vis.h"
@@ -334,9 +335,20 @@ sift_f2_scope_current_nowait(Relation rel, int ord, bool *current)
 	return true;
 }
 
+/* The index heard every delete the snapshot sees (sift_f2_deletes_heard), its heap opened under the lock the query holds */
+static bool
+index_heard(Relation rel, Snapshot snap)
+{
+	Relation	heap = table_open(rel->rd_index->indrelid, AccessShareLock);
+	bool		heard = sift_f2_deletes_heard(rel, heap, snap);
+
+	table_close(heap, AccessShareLock);
+	return heard;
+}
+
 /*
  * Can this transaction not count the rows from the summary: it reads under SSI, whose predicate locks the cubes do not take, or it has a change of the relation that is not written (an index
- * must hear of the heap's, track_changes, and has no row of the stage; a table has no row or delete staged).
+ * must have heard of every delete of the heap the snapshot sees and has no row of the stage; a table has no row or delete staged).
  */
 bool
 sift_f2s_unreadable(Relation rel, const SiftF2Store *store, Snapshot snap)
@@ -347,7 +359,7 @@ sift_f2s_unreadable(Relation rel, const SiftF2Store *store, Snapshot snap)
 		return true;
 	if (sift_f2s_is_table(store))
 		return sift_stage_has_pending(rel);
-	if (!sift_col_rel(rel)->track || sift_stage_rows(rel) > 0)
+	if (!sift_col_rel(rel)->track || sift_stage_rows(rel) > 0 || !index_heard(rel, snap))
 		return true;
 	(void) sift_stage_dead(rel, snap, &nstaged);
 	return nstaged != 0;

@@ -698,7 +698,7 @@ pairs_all_kept(const SiftPendDelRec *recs, int n)
 }
 
 int
-sift_pend_del_settleable(Relation rel, uint64 part_id, const BlockNumber *pages, int npages, int *nrecs)
+sift_pend_del_settleable(Relation rel, uint64 part_id, const BlockNumber *pages, int npages, int nsettle, int *nrecs)
 {
 	int			k = 0;
 
@@ -707,7 +707,7 @@ sift_pend_del_settleable(Relation rel, uint64 part_id, const BlockNumber *pages,
 	{
 		Buffer		buf = lock_pd(rel, pages[k], (uint32) part_id, BUFFER_LOCK_SHARE);
 		const SiftPendDelPageData *pd = PD(BufferGetPage(buf));
-		bool		ok = (pd->flags & SIFT_PEND_DEL_REV) != 0 && pairs_all_kept(pd->recs, pd_held(BufferGetPage(buf)));
+		bool		ok = (pd->flags & SIFT_PEND_DEL_REV) != 0 && *nrecs + pd->nrecs < nsettle && pairs_all_kept(pd->recs, pd_held(BufferGetPage(buf)));
 
 		*nrecs += ok ? pd->nrecs : 0;
 		UnlockReleaseBuffer(buf);
@@ -715,24 +715,6 @@ sift_pend_del_settleable(Relation rel, uint64 part_id, const BlockNumber *pages,
 			break;
 	}
 	return k;
-}
-
-void
-sift_pend_del_settle_pages(Relation rel, uint64 part_id, const BlockNumber *pages, int n)
-{
-	for (int i = 0; i < n;)
-	{
-		SiftXlog	x = sift_xlog_start(rel);
-
-		for (int k = 0; k < MAX_GENERIC_XLOG_PAGES && i < n; k++, i++)
-		{
-			Page		pg = sift_xlog_register(&x, lock_pd(rel, pages[i], (uint32) part_id, BUFFER_LOCK_EXCLUSIVE), 0);
-
-			PD(pg)->flags = sift_pd_set_chain_pages(PD(pg)->flags | SIFT_PEND_DEL_SETTLED, 1);
-			pd_seal(pg, pd_held(pg));
-		}
-		sift_xlog_done(&x);
-	}
 }
 
 int

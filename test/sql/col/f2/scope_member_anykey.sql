@@ -171,10 +171,11 @@ SELECT count(*) AS differ FROM all_shapes();
 CREATE INDEX CONCURRENTLY ev_text_c ON ev_text USING sift_col (member, created_at, amount, kind) WITH (scope = 'k: member -> pm_text(member, key)', track_changes = 'ctid');
 SELECT relation::text, format_major, scopes > 0 AS summarized FROM sift.status('ev_text_c');
 DROP INDEX ev_text_i;
-SELECT count(*) AS differ FROM after_dml() WHERE member_type = 'text' AND result <> 'same summary';
+-- a concurrent build has not sealed its tracking (the maintenance worker does, which this test runs without): the statements answer from the join, with the same rows
+SELECT result, count(*) FROM after_dml() WHERE member_type = 'text' GROUP BY 1;
 REINDEX INDEX CONCURRENTLY ev_varchar_i;
 SELECT relation::text, format_major, scopes > 0 AS summarized FROM sift.status('ev_varchar_i');
-SELECT count(*) AS differ FROM after_dml() WHERE member_type = 'varchar' AND result <> 'same summary';
+SELECT result, count(*) FROM after_dml() WHERE member_type = 'varchar' GROUP BY 1;
 
 -- 6. UNIQUE and INCLUDE compose with a text or uuid member in format major 2
 CREATE TABLE accounts (id int NOT NULL, email text NOT NULL, plan int NOT NULL, spent int NOT NULL, tag uuid NOT NULL);
