@@ -2,7 +2,8 @@
 # src/core/par/arena.c), built on the stand-ins of test/common with the palloc/MemoryContext/ereport calls trapped on the threads a test flags as workers
 # (test/common/trapshim.h).
 #   make all                           the tests and benchmarks, optimized
-#   make run-plain|run-asan|run-tsan   build and run every test: plain, ASan+UBSan, ThreadSanitizer (-jN: N at a time, the output of each in one piece)
+#   make run-plain|run-asan|run-tsan   build and run every test: plain, ASan+UBSan, ThreadSanitizer (-jN: N at a time, the output of each in one piece), then
+#                                      the HEAVY ones one after another
 #   make check-PATH                    build and run one test (MODE=asan|tsan: under that sanitizer)
 #   make bench                         the benchmarks, under flock /tmp/sift-perf.lock
 #   make PG_CONFIG=/path/to/pg_config  against another PostgreSQL
@@ -52,7 +53,21 @@ autolink = LC_ALL=C $(link) 2>$@.log || { $(stubs) && $(link) $@.stubs.c $@.stub
 $(B)/%: $(B)/%.o $$(call objs,$$*) $(SHIM) $$(FX_$$*) $(COMMON)/trapped.def
 	$(if $(filter $*,$(AUTOSTUB)),$(autolink),$(link))
 
-test: $(addprefix check-,$(TESTS))
+# 2 GB and more each under TSan (up to 9 GB, core/f2/fsm), measured one at a time on the 16 GB runner of ci-san.yml: four of them at once were killed for
+# memory there. The others stay under 2 GB, so -j4 of them and one of these at a time both fit
+HEAVY    = agg/distinct/set agg/group/fast agg/ht/core agg/ht/dist agg/ht/rec agg/join/grace agg/par/group_fold agg/par/sink_limit agg/spill \
+           agg/star/exec agg/two/hash bm25/analyze_huge bm25/bounds_huge bm25/doctext_window bm25/livestream_huge bm25/phrase_huge \
+           bm25/posblk_huge bm25/pos_records_huge bm25/step_safety bm25/wbind_export_huge bm25/wread_huge bm25/writer_posblk_huge \
+           col/f2/compact/adopt col/f2/del/bulk_big col/f2/del/delvec_big col/f2/del/pend_big col/f2/scope/probe col/granule/part/limits \
+           core/f2/fsm core/f2/manifest
+
+test:
+	@$(MAKE) check-light; rc=$$?; $(MAKE) check-heavy && exit $$rc
+
+check-light: $(addprefix check-,$(filter-out $(HEAVY),$(TESTS)))
+
+check-heavy: $(addprefix $(B)/,$(HEAVY))
+	@rc=0; for t in $(HEAVY); do $(MAKE) -s check-$$t || rc=1; done; exit $$rc
 
 $(addprefix check-,$(TESTS)): check-%: $(B)/%
 	@echo "== $(MODE) $*"; $(ENV_$(MODE)) $< || { echo "FAILED $(MODE) $*"; exit 1; }
@@ -73,4 +88,4 @@ clean:
 
 .DELETE_ON_ERROR:
 .SECONDARY:
-.PHONY: all test $(addprefix check-,$(TESTS)) run-% asan tsan bench clean
+.PHONY: all test check-light check-heavy $(addprefix check-,$(TESTS)) run-% asan tsan bench clean

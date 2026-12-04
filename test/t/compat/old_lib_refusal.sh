@@ -67,18 +67,11 @@ old_lib_drain() {
 	labels=() pids=()
 }
 
-old_lib run run
-old_lib upgrade upgrade
-if [[ -n ${SIFT_OLD_DIR:-} ]]; then export SIFT_OLD_CACHE=${SIFT_OLD_CACHE:-$SIFT_OLD_DIR/refs}; fi
-unset SIFT_OLD_DIR
-old_lib cycles cycles SIFT_OLD_REF=v3.6.0
-old_lib include include SIFT_OLD_REF=v3.7.0
-old_lib track track SIFT_OLD_REF=v4.1.0
-for ref in v3.2.3 v4.0.4 v4.1.4; do old_lib "present-$ref" present "SIFT_OLD_REF=$ref"; done
-old_lib scopes scopes SIFT_OLD_REF=v4.3.0 "SIFT_OLD_PATCH=$REPO/scripts/compat/old-lib-patches/v4.x-metapage-tail.patch"
-old_lib minors minors51 SIFT_OLD_REF=v5.0.0
-old_lib_drain
-old_lib meta meta 'SIFT_META_REFS=v3.2.3 v3.6.0 v4.1.4 v4.3.0 v4.3.5 v4.3.6 v4.3.0+patch'
-old_lib_drain
+# a case that names a release builds it in the cache, not in SIFT_OLD_DIR (the directory of the default release)
+refs_env=()
+[[ -z ${SIFT_OLD_DIR:-} ]] || refs_env=(SIFT_OLD_DIR= "SIFT_OLD_CACHE=${SIFT_OLD_CACHE:-$SIFT_OLD_DIR/refs}")
+while read -r label mode var; do
+	if [[ $label == - ]]; then old_lib_drain; else old_lib "$label" "$mode" ${var:+"${refs_env[@]}" "$var"}; fi
+done < <("$REPO/scripts/compat/old-lib.sh" cases)
 done_testing
 finish
