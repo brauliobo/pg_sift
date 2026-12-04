@@ -526,7 +526,7 @@ row_verdict(const SiftStorePart *p, int row)
 		v = sift_f2_pred_row(&s->store->schema->cols[pr->col], pr, &s->psets[k], &p->r->views[pr->col], row);
 		if (v == V_NO)
 			return V_NO;
-		all = v == V_MAYBE && !(s->o->ext_recheck && pr->op == SIFT_COLOP_IIN) ? V_MAYBE : all;
+		all = v == V_MAYBE && !(s->o->ext_recheck && (pr->op == SIFT_COLOP_IIN || pr->exc_pass)) ? V_MAYBE : all;
 	}
 	return all;
 }

@@ -14,6 +14,7 @@
 #include "optimizer/optimizer.h"
 #include "utils/array.h"
 #include "utils/builtins.h"
+#include "utils/datum.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 
@@ -26,6 +27,7 @@
 #include "col/am.h"
 #include "col/am/preds.h"
 #include "col/f2/agg/scan_int.h"
+#include "col/f2/pred/pred.h"
 #include "col/f2/sink/sink.h"
 #include "col/f2/store/store.h"
 #include "core/compat.h"
@@ -250,14 +252,36 @@ strip_relabel_node(const Node *e)
 	return e;
 }
 
+/* The attribute of the relation (of the table, or the key of the index) a Var of the batches is, 0 for none */
 static int
-lower_col_leaf(const SiftColSchema *schema, const int *first, const SiftAggInput *in, const Node *e, Oid *collid)
+rel_att(const SiftAggInput *in, TupleDesc desc, const Var *v)
+{
+	int			col;
+
+	if (v == NULL || !IsA(v, Var) || v->varno != SIFT_AGG_BQ_RELID || v->varlevelsup != 0 || v->varattno <= 0 || sift_agg_vatt_is_json(v->varattno))
+		return 0;
+	if (in == NULL)
+		return v->varattno <= desc->natts ? v->varattno : 0;
+	col = index_col(in, v->varattno);
+	return col < 0 ? 0 : col + 1;
+}
+
+/* The leaf that holds attribute att as one scalar of its own (no lane, path or wide value), -1: none */
+static int
+scalar_att_leaf(const SiftColSchema *schema, const int *first, int att)
+{
+	const int	leaf = att > 0 ? first[att] : -1;
+	const SiftColDef *d = leaf >= 0 && leaf < schema->ncols ? &schema->cols[leaf] : NULL;
+
+	return d == NULL || d->lane != 0 || d->parent >= 0 || d->path[0] != '\0' || sift_col_def_is_wide(d) ? -1 : leaf;
+}
+
+static int
+lower_col_leaf(const SiftColSchema *schema, const int *first, const SiftAggInput *in, TupleDesc desc, const Node *e, Oid *collid)
 {
 	const FuncExpr *fn;
 	const Var  *v;
-	int			att,
-				leaf;
-	const SiftColDef *d;
+	int			leaf;
 
 	e = strip_relabel_node(e);
 	if (e == NULL || !IsA(e, FuncExpr))
@@ -266,24 +290,10 @@ lower_col_leaf(const SiftColSchema *schema, const int *first, const SiftAggInput
 	if (fn->funcid != F_LOWER_TEXT || list_length(fn->args) != 1)
 		return -1;
 	v = (const Var *) strip_relabel_node(linitial(fn->args));
-	if (v == NULL || !IsA(v, Var) || v->varno != SIFT_AGG_BQ_RELID || v->varlevelsup != 0 ||
-		v->varattno <= 0 || !is_text_type(v->vartype))
+	if (v == NULL || !IsA(v, Var) || !is_text_type(v->vartype))
 		return -1;
-	if (in != NULL)
-	{
-		const int	col = index_col(in, v->varattno);
-
-		if (col < 0 || col >= in->nkeys)
-			return -1;
-		att = col + 1;
-	}
-	else
-		att = v->varattno;
-	leaf = first[att];
-	if (leaf < 0 || leaf >= schema->ncols)
-		return -1;
-	d = &schema->cols[leaf];
-	if (d->store != SIFT_COLS_STR || sift_col_def_is_wide(d) || d->lane != 0 || d->parent >= 0 || d->path[0] != '\0')
+	leaf = scalar_att_leaf(schema, first, rel_att(in, desc, v));
+	if (leaf < 0 || schema->cols[leaf].store != SIFT_COLS_STR)
 		return -1;
 	*collid = fn->inputcollid;
 	return leaf;
@@ -303,8 +313,12 @@ eval_const_or_runtime(const SiftAggSpec *spec, const Node *r, Datum *out, bool *
 	if (ps != NULL && !contain_var_clause((Node *) r) && !contain_volatile_functions((Node *) r))
 	{
 		ExprState  *es = ExecInitExpr((Expr *) r, ps);
+		int16		len;
+		bool		byval;
 
 		*out = ExecEvalExprSwitchContext(es, GetPerTupleExprContext(ps->state), isnull);
+		get_typlenbyval(exprType(r), &len, &byval);
+		*out = *isnull ? (Datum) 0 : datumCopy(*out, byval, len);
 		return true;
 	}
 	return false;
@@ -326,8 +340,48 @@ str_has_upper_or_high(const char *s, uint32 len, bool *has_high)
 	return up;
 }
 
+/* The Var an operand of a clause reads, and the type the clause compares it as (a cast the side function sees through); NULL: the operand is none the predicate tests */
+typedef const Var *(*VarSide) (const Node *n, Oid *type);
+
+/*
+ * The Var a comparison or an OR-ed IN list (= ANY) tests, the type it compares it as, and its other operand: opno is the operator with the Var on its left (the commutator for `c op v`), arr
+ * says the operand is an array of the list; false for any other clause
+ */
 static bool
-extract_iin_pred(const SiftAggSpec *spec, const SiftColSchema *schema, const int *first, const SiftAggInput *in,
+clause_operands(const Node *clause, VarSide side, const Var **v, Oid *type, const Node **r, Oid *opno, Oid *collid, bool *arr)
+{
+	const OpExpr *op = (const OpExpr *) clause;
+
+	*arr = IsA(clause, ScalarArrayOpExpr);
+	if (*arr)
+	{
+		const ScalarArrayOpExpr *sa = (const ScalarArrayOpExpr *) clause;
+
+		*r = strip_relabel_node(lsecond(sa->args));
+		*opno = sa->opno;
+		*collid = sa->inputcollid;
+		return sa->useOr && list_length(sa->args) == 2 && (*v = side(linitial(sa->args), type)) != NULL;
+	}
+	if (!IsA(clause, OpExpr) || list_length(op->args) != 2)
+		return false;
+	*collid = op->inputcollid;
+	*opno = op->opno;
+	*r = strip_relabel_node(lsecond(op->args));
+	if ((*v = side(linitial(op->args), type)) == NULL)
+	{
+		*r = strip_relabel_node(linitial(op->args));
+		*opno = get_commutator(op->opno);
+		*v = side(lsecond(op->args), type);
+	}
+	return *v != NULL && OidIsValid(*opno);
+}
+
+/*
+ * lower(col) = 'constant' or IN a list: ASCII constants in lower case under a deterministic collation whose lower() folds ASCII capitals to ASCII lower case (C, and a UTF-8 one that is not
+ * Turkic, sift_f2_collation_ascii_lower); a row of non-ASCII bytes is left to the batch qual (sift_f2_iin_test)
+ */
+static bool
+extract_iin_pred(const SiftAggSpec *spec, const SiftColSchema *schema, const int *first, const SiftAggInput *in, TupleDesc desc,
 				 const Node *clause, SiftColPred *pred)
 {
 	Oid			collid = InvalidOid,
@@ -348,9 +402,9 @@ extract_iin_pred(const SiftAggSpec *spec, const SiftColSchema *schema, const int
 			return false;
 		a = linitial(op->args);
 		b = lsecond(op->args);
-		if ((leaf = lower_col_leaf(schema, first, in, a, &collid)) >= 0)
+		if ((leaf = lower_col_leaf(schema, first, in, desc, a, &collid)) >= 0)
 			r = b;
-		else if ((leaf = lower_col_leaf(schema, first, in, b, &collid)) >= 0)
+		else if ((leaf = lower_col_leaf(schema, first, in, desc, b, &collid)) >= 0)
 			r = a;
 		else
 			return false;
@@ -364,7 +418,7 @@ extract_iin_pred(const SiftAggSpec *spec, const SiftColSchema *schema, const int
 
 		if (!sa->useOr || sa->opno != TextEqualOperator || list_length(sa->args) != 2)
 			return false;
-		leaf = lower_col_leaf(schema, first, in, linitial(sa->args), &collid);
+		leaf = lower_col_leaf(schema, first, in, desc, linitial(sa->args), &collid);
 		if (leaf < 0)
 			return false;
 		r = lsecond(sa->args);
@@ -376,7 +430,7 @@ extract_iin_pred(const SiftAggSpec *spec, const SiftColSchema *schema, const int
 	else
 		return false;
 
-	if (!OidIsValid(collid) || !sift_ctype_is_c(collid) || !OidIsValid(opcoll) || !get_collation_isdeterministic(opcoll))
+	if (!OidIsValid(collid) || !sift_f2_collation_ascii_lower(collid) || !OidIsValid(opcoll) || !get_collation_isdeterministic(opcoll))
 		return false;
 	if (!eval_const_or_runtime(spec, r, &d, &isnull))
 		return false;
@@ -441,43 +495,162 @@ extract_iin_pred(const SiftAggSpec *spec, const SiftColSchema *schema, const int
 	}
 }
 
+static const Var *
+column_var(const Node *n, Oid *type)
+{
+	const Var  *v = (const Var *) strip_relabel_node(n);
+
+	*type = IsA(v, Var) ? v->vartype : InvalidOid;
+	return IsA(v, Var) && v->varno == SIFT_AGG_BQ_RELID && v->varlevelsup == 0 && v->varattno > 0 && !sift_agg_vatt_is_json(v->varattno) &&
+		(is_text_type(v->vartype) || v->vartype == NUMERICOID) ? v : NULL;
+}
+
 /*
- * Shredded JSONB path comparison in vqual -> SiftColPred with exc_pass = true so clean granules
- * prune via zone maps and skip indexes while dirty granules (SEC_VARIANT_EXC) pass through to vqual.
+ * A comparison or an IN list of a text or numeric column of the relation with a constant, a parameter or a stable expression, which the batch qual decides (agg/plan/qual.c makes no scan key of
+ * it on a table): its predicate on the leaf, as a scan key's (sift_col_key_preds: the scaled integers of a numeric, a NaN or an infinity no constant of the leaf), prunes the granules and parts it
+ * rules out. Equality of a text needs a deterministic collation and an order the C one; a row the leaf cannot judge passes to the batch qual (exc_pass)
+ */
+static bool
+extract_column_pred(const SiftAggSpec *spec, const SiftColSchema *schema, const int *first, const SiftAggInput *in, TupleDesc desc, const Node *clause,
+					SiftColPred *pred)
+{
+	ColKeys		k = {.defs = schema->cols,.ndefs = schema->ncols,.first = first,.idesc = desc};
+	ScanKeyData key;
+	const Var  *v;
+	const Node *r;
+	Oid			type,
+				opno,
+				collid,
+				family,
+				lefttype,
+				righttype;
+	int			strategy,
+				att,
+				leaf;
+	bool		arr,
+				isnull;
+	Datum		d;
+
+	if (!clause_operands(clause, column_var, &v, &type, &r, &opno, &collid, &arr) || (leaf = scalar_att_leaf(schema, first, att = rel_att(in, desc, v))) < 0)
+		return false;
+	family = get_opclass_family(GetDefaultOpClass(is_text_type(type) ? TEXTOID : NUMERICOID, BTREE_AM_OID));
+	if (!op_in_opfamily(opno, family))
+		return false;
+	get_op_opfamily_properties(opno, family, false, &strategy, &lefttype, &righttype);
+	if (lefttype != righttype || strategy < BTLessStrategyNumber || strategy > BTGreaterStrategyNumber || (arr && strategy != BTEqualStrategyNumber))
+		return false;
+	if (is_text_type(type) && !(strategy == BTEqualStrategyNumber ? sift_text_bytes_equal(collid) : OidIsValid(collid) && sift_collate_is_c(collid)))
+		return false;
+	if (!eval_const_or_runtime(spec, r, &d, &isnull) || isnull)
+		return false;
+	key = (ScanKeyData) {.sk_flags = arr ? SK_SEARCHARRAY : 0,.sk_attno = att,.sk_strategy = strategy,.sk_subtype = righttype,.sk_collation = collid,.sk_argument = d};
+	if (!sift_col_key_preds(&key, 1, &k, pred))
+		*pred = (SiftColPred) {.col = leaf,.op = SIFT_COLOP_IN};
+	pred->exc_pass = true;
+	return true;
+}
+
+static bool
+json_leaf_var(const Node *n)
+{
+	const Var  *v = (const Var *) n;
+
+	return IsA(n, Var) && v->varno == SIFT_AGG_BQ_RELID && v->varlevelsup == 0 && sift_agg_vatt_is_json(v->varattno) && !sift_agg_vatt_is_member(v->varattno);
+}
+
+static const Var *
+json_side(const Node *n, Oid *type)
+{
+	const Var  *v = (const Var *) strip_relabel_node(n);
+
+	*type = IsA(v, Var) ? v->vartype : InvalidOid;
+	return json_leaf_var((const Node *) v) ? v : NULL;
+}
+
+/*
+ * The value a constant c of type ctype is in the leaf d of a JSON key whose virtual attribute base the batch reads as vartype (the `->>` text, its float8, bool or integer cast); false for
+ * one the leaf does not decide
+ */
+static bool
+json_leaf_value(const SiftColDef *d, int base, Oid vartype, Oid ctype, int strategy, bool arr, Oid collid, Datum c, SiftColValue *out)
+{
+	if (base == SIFT_AGG_JTEXT_VATT && vartype == TEXTOID && d->store == SIFT_COLS_STR)
+	{
+		text	   *t;
+		char	   *copy;
+
+		if (ctype != TEXTOID || strategy != BTEqualStrategyNumber || !sift_text_bytes_equal(collid))
+			return false;
+		t = DatumGetTextPP(c);
+		copy = text_to_cstring(t);
+		*out = (SiftColValue) {.v.s = copy,.len = VARSIZE_ANY_EXHDR(t)};
+		return sift_agg_json_text_unambiguous(copy);
+	}
+	if (base == SIFT_AGG_JF8_VATT && (vartype == FLOAT8OID || vartype == FLOAT4OID) && (d->store == SIFT_COLS_F8 || d->store == SIFT_COLS_F4) &&
+		(ctype == FLOAT8OID || ctype == FLOAT4OID))
+	{
+		key_value(ctype, -1, c, out);
+		return !arr || !isnan(out->v.f);
+	}
+	if (base == SIFT_AGG_JB_VATT && vartype == BOOLOID && ctype == BOOLOID && d->store == SIFT_COLS_INT && d->type == SIFT_COLT_BOOL)
+	{
+		key_value(ctype, -1, c, out);
+		return true;
+	}
+	if ((base == SIFT_AGG_JINT_VATT || base == SIFT_AGG_JHELD_VATT) && d->store == SIFT_COLS_INT && sift_int_pair(vartype, ctype))
+	{
+		key_value(ctype, -1, c, out);
+		return true;
+	}
+	return false;
+}
+
+/* (doc->>'k')::bool or its NOT, as = true or = false of the bool leaf: a NULL is neither */
+static bool
+json_bool_pred(const SiftColSchema *schema, const Node *clause, SiftColPred *pred)
+{
+	const bool	neg = is_notclause(clause);
+	const Var  *v = (const Var *) strip_relabel_node(neg ? (const Node *) get_notclausearg(clause) : clause);
+	const int	leaf = json_leaf_var((const Node *) v) ? sift_agg_vatt_leaf(v->varattno) : -1;
+	const SiftColDef *d = leaf >= 0 && leaf < schema->ncols ? &schema->cols[leaf] : NULL;
+	SiftColValue *val;
+
+	if (d == NULL || v->vartype != BOOLOID || v->varattno - leaf != SIFT_AGG_JB_VATT || d->store != SIFT_COLS_INT || d->type != SIFT_COLT_BOOL || d->parent >= 0 || d->lane != 0)
+		return false;
+	val = palloc0_object(SiftColValue);
+	val->v.i = !neg;
+	*pred = (SiftColPred) {.col = leaf,.op = SIFT_COLOP_EQ,.nvals = 1,.vals = val,.exc_pass = true};
+	return true;
+}
+
+/*
+ * Shredded JSONB path comparison or IN list (= ANY) in vqual -> SiftColPred with exc_pass = true so clean granules prune via zone maps and skip indexes while dirty granules (SEC_VARIANT_EXC) pass
+ * through to vqual. A cast the batches evaluate over the document (to numeric, date or a timestamp, which read the text by DateStyle and TimeZone) has no leaf of its own to prune by
  */
 static bool
 extract_json_leaf_pred(const SiftAggSpec *spec, const SiftColSchema *schema, const Node *clause, SiftColPred *pred)
 {
 	static const SiftColOp ops[] = {0, SIFT_COLOP_LT, SIFT_COLOP_LE, SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_NE};
-	const OpExpr *op;
 	const Var  *v;
 	const Node *r;
-	Oid			opno;
-	Oid			rtype;
+	Oid			type,
+				opno,
+				collid,
+				family;
 	Datum		val;
-	bool		isnull = false;
+	bool		arr,
+				isnull = false;
 	int			leaf,
-				base;
+				base,
+				strategy,
+				m = 0;
 	const SiftColDef *d;
+	SiftColValue *vals;
 
-	if (!IsA(clause, OpExpr))
+	if (json_bool_pred(schema, clause, pred))
+		return true;
+	if (!clause_operands(clause, json_side, &v, &type, &r, &opno, &collid, &arr))
 		return false;
-	op = (const OpExpr *) clause;
-	if (list_length(op->args) != 2)
-		return false;
-	opno = op->opno;
-	v = (const Var *) strip_relabel_node(linitial(op->args));
-	r = strip_relabel_node(lsecond(op->args));
-	if (v == NULL || !IsA(v, Var) || v->varno != SIFT_AGG_BQ_RELID || v->varlevelsup != 0 ||
-		!sift_agg_vatt_is_json(v->varattno) || sift_agg_vatt_is_member(v->varattno))
-	{
-		v = (const Var *) r;
-		r = strip_relabel_node(linitial(op->args));
-		opno = get_commutator(opno);
-		if (v == NULL || !IsA(v, Var) || v->varno != SIFT_AGG_BQ_RELID || v->varlevelsup != 0 ||
-			!sift_agg_vatt_is_json(v->varattno) || sift_agg_vatt_is_member(v->varattno) || !OidIsValid(opno))
-			return false;
-	}
 	leaf = sift_agg_vatt_leaf(v->varattno);
 	if (leaf < 0 || leaf >= schema->ncols)
 		return false;
@@ -485,73 +658,48 @@ extract_json_leaf_pred(const SiftAggSpec *spec, const SiftColSchema *schema, con
 	if (d->parent >= 0 || d->lane != 0 || sift_col_def_is_wide(d))
 		return false;
 	base = v->varattno - leaf;
+	family = get_opclass_family(GetDefaultOpClass(type, BTREE_AM_OID));
+	strategy = get_op_opfamily_strategy(opno, family);
+	if (strategy == 0 && !arr)
+		strategy = sift_agg_qual_private_strategy(opno, family);
+	if (strategy <= 0 || strategy >= lengthof(ops) || (arr && strategy != BTEqualStrategyNumber))
+		return false;
 	if (!eval_const_or_runtime(spec, r, &val, &isnull) || isnull)
 		return false;
-	rtype = exprType(r);
-	if (base == SIFT_AGG_JTEXT_VATT && v->vartype == TEXTOID && d->store == SIFT_COLS_STR)
+	if (!arr)
 	{
-		text	   *t;
-		uint32		len;
-		const char *s;
-		char	   *copy;
-		SiftColValue *cv;
-
-		if (opno != TextEqualOperator || rtype != TEXTOID || !sift_text_bytes_equal(op->inputcollid))
+		vals = palloc0_object(SiftColValue);
+		if (!json_leaf_value(d, base, type, exprType(r), strategy, false, collid, val, vals))
 			return false;
-		t = DatumGetTextPP(val);
-		len = VARSIZE_ANY_EXHDR(t);
-		s = VARDATA_ANY(t);
-		copy = palloc(len + 1);
-		memcpy(copy, s, len);
-		copy[len] = '\0';
-		if (!sift_agg_json_text_unambiguous(copy))
+		*pred = (SiftColPred) {.col = leaf,.op = ops[strategy],.nvals = 1,.vals = vals,.collid = collid,.exc_pass = true};
+		return true;
+	}
+	{
+		ArrayType  *a = DatumGetArrayTypeP(val);
+		Datum	   *el;
+		bool	   *nulls;
+		int16		len;
+		bool		byval;
+		char		align;
+		int			n;
+
+		get_typlenbyvalalign(ARR_ELEMTYPE(a), &len, &byval, &align);
+		deconstruct_array(a, ARR_ELEMTYPE(a), len, byval, align, &el, &nulls, &n);
+		vals = palloc0(Max(n, 1) * sizeof(SiftColValue));
+		for (int i = 0; i < n; i++)
 		{
-			pfree(copy);
-			return false;
+			if (nulls[i])
+				continue;
+			if (!json_leaf_value(d, base, type, ARR_ELEMTYPE(a), strategy, true, collid, el[i], &vals[m++]))
+				return false;
 		}
-		cv = palloc0_object(SiftColValue);
-		cv->v.s = copy;
-		cv->len = len;
-		*pred = (SiftColPred) {.col = leaf,.op = SIFT_COLOP_EQ,.nvals = 1,.vals = cv,.collid = op->inputcollid,.exc_pass = true};
-		return true;
 	}
-	if (base == SIFT_AGG_JF8_VATT && (v->vartype == FLOAT8OID || v->vartype == FLOAT4OID) &&
-		(d->store == SIFT_COLS_F8 || d->store == SIFT_COLS_F4) && (rtype == FLOAT8OID || rtype == FLOAT4OID))
-	{
-		Oid			family = get_opclass_family(GetDefaultOpClass(v->vartype, BTREE_AM_OID));
-		int			strategy = get_op_opfamily_strategy(opno, family);
-		SiftColValue *cv;
-
-		if (strategy == 0)
-			strategy = sift_agg_qual_private_strategy(opno, family);
-		if (strategy <= 0 || strategy >= lengthof(ops))
-			return false;
-		cv = palloc0_object(SiftColValue);
-		cv->v.f = rtype == FLOAT4OID ? (double) DatumGetFloat4(val) : DatumGetFloat8(val);
-		*pred = (SiftColPred) {.col = leaf,.op = ops[strategy],.nvals = 1,.vals = cv,.exc_pass = true};
-		return true;
-	}
-	if ((base == SIFT_AGG_JINT_VATT || base == SIFT_AGG_JHELD_VATT) && d->store == SIFT_COLS_INT &&
-		sift_int_pair(v->vartype, rtype))
-	{
-		Oid			family = get_opclass_family(GetDefaultOpClass(v->vartype, BTREE_AM_OID));
-		int			strategy = get_op_opfamily_strategy(opno, family);
-		SiftColValue *cv;
-
-		if (strategy == 0)
-			strategy = sift_agg_qual_private_strategy(opno, family);
-		if (strategy <= 0 || strategy >= lengthof(ops))
-			return false;
-		cv = palloc0_object(SiftColValue);
-		cv->v.i = rtype == INT2OID ? DatumGetInt16(val) : rtype == INT4OID ? DatumGetInt32(val) : DatumGetInt64(val);
-		*pred = (SiftColPred) {.col = leaf,.op = ops[strategy],.nvals = 1,.vals = cv,.exc_pass = true};
-		return true;
-	}
-	return false;
+	*pred = (SiftColPred) {.col = leaf,.op = SIFT_COLOP_IN,.nvals = m,.vals = vals,.collid = collid,.exc_pass = true};
+	return true;
 }
 
 static void
-agg_ext_preds(const SiftAggSpec *spec, const SiftColSchema *schema, const int *first, const SiftAggInput *in, SiftColPred **out, int *nout)
+agg_ext_preds(const SiftAggSpec *spec, const SiftColSchema *schema, const int *first, const SiftAggInput *in, TupleDesc desc, SiftColPred **out, int *nout)
 {
 	SiftColPred *preds;
 	int			n = 0;
@@ -562,7 +710,8 @@ agg_ext_preds(const SiftAggSpec *spec, const SiftColSchema *schema, const int *f
 		return;
 	preds = palloc(list_length(spec->vqual) * sizeof(SiftColPred));
 	foreach_ptr(Node, clause, spec->vqual)
-		if (extract_iin_pred(spec, schema, first, in, clause, &preds[n]) ||
+		if (extract_iin_pred(spec, schema, first, in, desc, clause, &preds[n]) ||
+			extract_column_pred(spec, schema, first, in, desc, clause, &preds[n]) ||
 			extract_json_leaf_pred(spec, schema, clause, &preds[n]))
 			n++;
 	*out = preds;
@@ -570,9 +719,9 @@ agg_ext_preds(const SiftAggSpec *spec, const SiftColSchema *schema, const int *f
 }
 
 void
-sift_f2_agg_ext_preds(const SiftAggSpec *spec, const SiftColSchema *schema, const int *first, SiftColPred **out, int *nout)
+sift_f2_agg_ext_preds(const SiftAggSpec *spec, Relation rel, const SiftColSchema *schema, const int *first, SiftColPred **out, int *nout)
 {
-	agg_ext_preds(spec, schema, first, NULL, out, nout);
+	agg_ext_preds(spec, schema, first, NULL, RelationGetDescr(rel), out, nout);
 }
 
 void
@@ -583,7 +732,7 @@ sift_f2_agg_scan_set_ext(IndexScanDesc scan, const SiftAggSpec *spec, Relation i
 	int			next;
 
 	sift_agg_input_init_rel(&in, index);
-	agg_ext_preds(spec, sift_col_rel(index)->schema, sift_col_rel(index)->first, &in, &ext, &next);
+	agg_ext_preds(spec, sift_col_rel(index)->schema, sift_col_rel(index)->first, &in, RelationGetDescr(index), &ext, &next);
 	if (next > 0)
 	{
 		sift_f2_scan_set_ext_preds(scan, ext, next, NULL);
