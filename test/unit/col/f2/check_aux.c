@@ -436,7 +436,8 @@ test_schema(void)
 	}			cases[] = {
 		{"a sort column past its columns", 2, 2, false, 0, "does not have"},
 		{"a sort column far past its columns", 2, 0xFFFF, true, 0, "does not have"},
-		{"a sort column of its own past the columns of the part", 3, 2, false, 0, "does not have"},
+		{"of more columns than the part has", 3, 2, false, 0, "number of columns"},
+		{"of fewer columns than the part has", 1, 0, false, 0, "number of columns"},
 		{"cut in its sort flags", 2, 1, false, 1, "sort columns"},
 		{"cut in its header", 2, 1, false, 6, "header"},
 		{"cut in its identities", 2, 1, true, 1, "identities"},
@@ -452,6 +453,22 @@ test_schema(void)
 	{
 		err = schema_err(cases[i].ncols, cases[i].sort_col, cases[i].ids, cases[i].shrink, &s);
 		SIFT_CHECKF(err != NULL && strstr(err, cases[i].want) != NULL, "a schema %s is not refused for %s: %s", cases[i].what, cases[i].want, err);
+	}
+	{
+		uint8		b[SCHEMA_MAX];
+		uint64		len = schema_of(b, 2, 1, false);
+		uint16		flags = 1 | SIFT_SCHEMA_EXT_PROMO,
+					npromo = 100;
+		uint8	   *buf;
+
+		memcpy(b + sizeof(uint16), &flags, sizeof(flags));
+		len = (len + 7) & ~(uint64) 7;
+		memcpy(b + len, &npromo, sizeof(npromo));
+		len += sizeof(npromo);
+		buf = memcpy(malloc(len), b, len);
+		err = sift_aux_schema(&part, buf, len, &s);
+		free(buf);
+		SIFT_CHECKF(err != NULL && strstr(err, "promotions") != NULL, "a schema whose promotions run past it is not refused: %s", err);
 	}
 }
 

@@ -297,7 +297,7 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 	uint64		gen = sift_manifest_new_gen(hx->rel, 1);
 	int64		tmin[SIFT_MANIFEST_TIME_COLS] = {0},
 				tmax[SIFT_MANIFEST_TIME_COLS] = {0};
-	uint32		time_flags = 0;
+	uint32		time_flags;
 	int		   *exc_cur = palloc0(Max(hx->ngens, 1) * sizeof(int));
 	int		   *rz_cur = palloc0(Max(hx->ngens, 1) * sizeof(int));
 
@@ -472,26 +472,7 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 	}
 	if (sift_hybrid_rebuild_point_dir(hx, grans, ng, nrows, gtotal, &pointsec))
 		sift_part_add_section(secs, &nsec, SEC_POINT, 0, pointsec.data, pointsec.len, false);
-	for (int s = 0; s < SIFT_MANIFEST_TIME_COLS; s++)
-	{
-		int			tc = hx->spec->time_cols[s] - 1;
-
-		if (tc < 0)
-			continue;
-		tmin[s] = PG_INT64_MAX;
-		tmax[s] = PG_INT64_MIN;
-		for (uint32 g = 0; g < ng; g++)
-		{
-			const SiftZone *z = &zones[(Size) tc * ng + g];
-
-			if (!(z->flags & SIFT_ZONE_NONE))
-			{
-				tmin[s] = Min(tmin[s], z->min);
-				tmax[s] = Max(tmax[s], z->max);
-			}
-		}
-		time_flags |= s == 0 ? SIFT_PART_FLAG_HAS_TIME0 : SIFT_PART_FLAG_HAS_TIME1;
-	}
+	time_flags = sift_part_zones_time_bounds(zones, ng, ng, 1, hx->spec->time_cols, tmin, tmax);
 	in.part_id = (uint32) hx->part_id;
 	in.part_gen = gen;
 	in.level = SIFT_MAX_PART_LEVEL;

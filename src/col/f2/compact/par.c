@@ -233,8 +233,8 @@ take_error(MemoryContext cx)
 }
 
 /*
- * Waits for the processes of the workers to stop, though more of them fail (their errors reach the wait): true when one failed out of space. A worker that failed to start stops too, where
- * WaitForParallelWorkersToFinish would raise that again on every call.
+ * Waits for the processes of the workers the leader stopped, though more of them fail (their errors reach the wait): true when one failed out of space. A worker that failed to start stops too,
+ * where WaitForParallelWorkersToFinish would raise that again on every call; an interrupt of the leader only ends a wait for workers that are already ending.
  */
 static bool
 finish_workers(ParallelContext *pcxt, MemoryContext cx)
@@ -272,6 +272,7 @@ abort_shares(Relation rel, uint64 part_id, SiftParLeader *ldr, uint32 cap, uint3
 	int			nout;
 
 	pg_atomic_write_u32(&sh->abort, 1);
+	sift_par_terminate(ldr);
 	space = finish_workers(ldr->pcxt, cx) || out_of_space(e);
 	out = slot_outputs(ldr->parts, cap, nshares, &nout);
 	sift_par_end(ldr);

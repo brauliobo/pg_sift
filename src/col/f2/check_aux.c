@@ -302,6 +302,8 @@ sift_aux_schema(const SiftAuxPart *p, const uint8 *sec, uint64 len, SiftAuxSchem
 	if (len < sizeof(hdr))
 		return "the schema is shorter than its header";
 	memcpy(hdr, sec, sizeof(hdr));
+	if (hdr[0] != p->ncols)
+		return "the schema names another number of columns than the part has";
 	s->ncols = hdr[0];
 	s->nsort = hdr[1] & 0x00FF;
 	off = (4 + (uint64) hdr[0] + 1) & ~(uint64) 1;
@@ -311,7 +313,7 @@ sift_aux_schema(const SiftAuxPart *p, const uint8 *sec, uint64 len, SiftAuxSchem
 	memcpy(s->sort_flags, sec + off + s->nsort * sizeof(uint16), s->nsort);
 	off += (uint64) s->nsort * (sizeof(uint16) + 1);
 	for (int k = 0; k < s->nsort; k++)
-		if (s->sort_cols[k] >= hdr[0] || s->sort_cols[k] >= p->ncols)
+		if (s->sort_cols[k] >= hdr[0])
 			return "the schema sorts by a column the part does not have";
 	if ((hdr[1] & SIFT_SCHEMA_EXT_PROMO) != 0)
 	{
@@ -320,6 +322,8 @@ sift_aux_schema(const SiftAuxPart *p, const uint8 *sec, uint64 len, SiftAuxSchem
 			return "the schema does not hold its promotions";
 		memcpy(&npromo, sec + off, sizeof(npromo));
 		off = align8(off + sizeof(npromo)) + (uint64) npromo * sizeof(SiftColPromo);
+		if (off > len)
+			return "the schema does not hold its promotions";
 	}
 	s->ids = NULL;
 	if ((hdr[1] & SIFT_SCHEMA_EXT_ATTNUM) == 0)

@@ -490,10 +490,8 @@ sift_hybrid_splice_col_stats(const SiftHybridCtx *hx, const SiftHybridOutGran *g
 	for (int c = 0; c < nc; c++)
 	{
 		SiftPartColStat st = {.total_bytes = bytes[c],.dominant_enc = enc[c]};
-		bool		exact = hx->dp.dicts[c] != NULL;
 
-		st.est_ndv = exact ? hx->dp.dicts[c]->n : Max(ndv[c], 1);
-		st.flags = exact ? SIFT_COLSTAT_NDV_EXACT : 0;
+		st.est_ndv = hx->dp.dicts[c] != NULL ? hx->dp.dicts[c]->n : Max(ndv[c], 1);
 		memcpy(out + sizeof(SiftColStatsHdr) + (Size) c * sizeof(st), &st, sizeof(st));
 		memcpy(out + sizeof(SiftColStatsHdr) + (Size) nc * sizeof(st) + (Size) c * sizeof(uint64), &nulls[c], sizeof(uint64));
 	}

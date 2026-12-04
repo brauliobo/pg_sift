@@ -313,35 +313,6 @@ part_promos(const SiftRows *rows, SiftDictEnc **dicts, int *npromo)
 	return pm;
 }
 
-/* The bounds of each time column of the rows, from the zones of its granules; the flags of the slots that have one */
-static uint32
-part_time_bounds(const SiftRows *rows, const SiftZone *zones, int ng, int64 *tmin, int64 *tmax)
-{
-	uint32		flags = 0;
-
-	for (int s = 0; s < SIFT_MANIFEST_TIME_COLS; s++)
-	{
-		int			c = rows->time_cols[s] - 1;
-
-		if (c < 0)
-			continue;
-		tmin[s] = PG_INT64_MAX;
-		tmax[s] = PG_INT64_MIN;
-		for (int g = 0; g < ng; g++)
-		{
-			const SiftZone *z = &zones[(uint64) c * ng + g];
-
-			if (!(z->flags & SIFT_ZONE_NONE))
-			{
-				tmin[s] = Min(tmin[s], z->min);
-				tmax[s] = Max(tmax[s], z->max);
-			}
-		}
-		flags |= s == 0 ? SIFT_PART_FLAG_HAS_TIME0 : SIFT_PART_FLAG_HAS_TIME1;
-	}
-	return flags;
-}
-
 /* Every row of the cnt from `from` was inserted by one transaction at one command (and none is frozen): a bulk load */
 static bool
 single_xact(const SiftRows *rows, int from, int cnt)
@@ -746,7 +717,7 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	in.level = level;
 	in.ncols = nc;
 	in.flags = (level == 0 ? SIFT_PART_FLAG_L0_MICRO : 0) | (unfrozen ? SIFT_PART_FLAG_UNFROZEN : SIFT_PART_FLAG_ALL_VISIBLE) | (rows->nsort == 0 ? SIFT_PART_FLAG_UNKEYED : 0) | rows->part_flags |
-		part_time_bounds(rows, zones, ng, tmin, tmax);
+		sift_part_zones_time_bounds(zones, ng, ng, 1, rows->time_cols, tmin, tmax);
 	in.nrows = n;
 	in.ngranules = ng;
 	in.granule_rows = sift_f2_granule_rows();

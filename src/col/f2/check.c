@@ -91,6 +91,8 @@ part_spec(Relation rel, const SiftPartSpec *spec, const SiftPart *part, uint16 *
 		SIFT_CORRUPT(rel, "Part %llu: %s.", (unsigned long long) part->hdr.part_gen, err);
 	if (s.ids != NULL)
 		own_columns(&own, &s);
+	if (own.ncols != part->hdr.ncols)
+		SIFT_CORRUPT(rel, "Part %llu: it has %u columns, and is read with %d.", (unsigned long long) part->hdr.part_gen, (unsigned) part->hdr.ncols, own.ncols);
 	for (int k = 0; k < s.nsort; k++)
 		if (s.sort_cols[k] >= own.ncols)
 			SIFT_CORRUPT(rel, "Part %llu: it sorts by column %u, and the index has %d.", (unsigned long long) part->hdr.part_gen, (unsigned) s.sort_cols[k], own.ncols);
@@ -164,7 +166,7 @@ check_part(Relation rel, const SiftPartSpec *current, const SiftPartitionEntry *
 	for (uint32 g = 0; g < part->hdr.ngranules; g++)
 	{
 		MemoryContext old = MemoryContextSwitchTo(granule_cx);
-		bool	   *want = palloc0(Max(spec->ncols, 1));
+		bool	   *want = palloc0(Max(part->hdr.ncols, 1));
 		SiftGranuleDesc gd;
 		char	   *rec;
 		SiftGranuleView v;

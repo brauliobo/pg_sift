@@ -48,6 +48,12 @@ extern bool sift_par_launch(SiftParLeader *ldr, const char *what, Relation index
 /* Waits for the workers and adds their WAL and buffer usage to the leader's */
 extern void sift_par_wait(SiftParLeader *ldr);
 
+/* Asks every worker to stop where it is */
+extern void sift_par_terminate(SiftParLeader *ldr);
+
+/* Stops the workers and waits until their processes are gone, the interrupts of the leader held: what they write to is the leader's alone after it */
+extern void sift_par_stop(SiftParLeader *ldr);
+
 /* Destroys the context and leaves parallel mode */
 extern void sift_par_end(SiftParLeader *ldr);
 

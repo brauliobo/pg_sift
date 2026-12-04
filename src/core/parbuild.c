@@ -9,6 +9,7 @@
 #include "access/xact.h"
 #include "catalog/index.h"
 #include "pgstat.h"
+#include "postmaster/bgworker.h"
 #include "tcop/tcopprot.h"
 #include "utils/snapmgr.h"
 
@@ -113,6 +114,23 @@ sift_par_wait(SiftParLeader *ldr)
 	WaitForParallelWorkersToFinish(ldr->pcxt);
 	for (int w = 0; w < ldr->pcxt->nworkers_launched; w++)
 		InstrAccumParallelQuery(&ldr->bufferusage[w], &ldr->walusage[w]);
+}
+
+void
+sift_par_terminate(SiftParLeader *ldr)
+{
+	for (int w = 0; w < ldr->pcxt->nworkers_launched; w++)
+		TerminateBackgroundWorker(ldr->pcxt->worker[w].bgwhandle);
+}
+
+void
+sift_par_stop(SiftParLeader *ldr)
+{
+	HOLD_INTERRUPTS();
+	sift_par_terminate(ldr);
+	for (int w = 0; w < ldr->pcxt->nworkers_launched; w++)
+		(void) WaitForBackgroundWorkerShutdown(ldr->pcxt->worker[w].bgwhandle);
+	RESUME_INTERRUPTS();
 }
 
 void

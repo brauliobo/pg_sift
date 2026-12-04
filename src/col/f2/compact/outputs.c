@@ -3,12 +3,15 @@
  */
 #include "core/host.h"
 
+#include "storage/lmgr.h"
+
 #include "col/f2/compact/compact.h"
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/part/idx.h"
 #include "col/f2/preagg/v2.h"
 #include "core/cmp.h"
 #include "core/memtrack.h"
+#include "core/part_lock.h"
 
 /* The blocks of a part, added to those a commit releases: its deletion vector is not among them, the commit releases the one the manifest holds when it is made */
 void
@@ -62,6 +65,18 @@ sift_compact_release_outputs(Relation rel, uint64 part_id, const SiftPartDesc *o
 	}
 }
 
+bool
+sift_compact_abandon(Relation rel, uint64 part_id, const SiftPartDesc *out, int nout, bool packed, void *fold)
+{
+	if (fold != NULL)
+		sift_compact_fold->forget(fold);
+	sift_compact_release_outputs(rel, part_id, out, nout);
+	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+	if (packed)
+		UnlockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock);
+	UnlockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock);
+	return false;
+}
 
 void
 sift_compact_join_outputs(Relation rel, uint64 part_id, SiftPartDesc *out, const int *slots, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold,

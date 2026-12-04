@@ -755,32 +755,3 @@ sift_stream_point_finish(SiftPartStreamWriter *w, uint64 part_bytes, StringInfo 
 	memcpy(out->data + sizeof(hdr), cols, (Size) nkeep * sizeof(SiftPointCol));
 	return true;
 }
-
-uint32
-sift_stream_part_time_bounds(SiftPartStreamWriter *w)
-{
-	uint32		flags = 0;
-	int			nc = w->f->ncols;
-
-	for (int s = 0; s < SIFT_MANIFEST_TIME_COLS; s++)
-	{
-		int			c = w->f->spec.time_cols[s] - 1;
-
-		if (c < 0)
-			continue;
-		w->tmin[s] = PG_INT64_MAX;
-		w->tmax[s] = PG_INT64_MIN;
-		for (uint32 g = 0; g < w->ngranules; g++)
-		{
-			const SiftZone *z = &w->zones[(Size) g * nc + c];
-
-			if (!(z->flags & SIFT_ZONE_NONE))
-			{
-				w->tmin[s] = Min(w->tmin[s], z->min);
-				w->tmax[s] = Max(w->tmax[s], z->max);
-			}
-		}
-		flags |= s == 0 ? SIFT_PART_FLAG_HAS_TIME0 : SIFT_PART_FLAG_HAS_TIME1;
-	}
-	return flags;
-}

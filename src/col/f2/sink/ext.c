@@ -335,15 +335,13 @@ sift_f2_pull_bool_text(int64 b)
 	return b != 0 ? sift_vstr_make("true", 4) : sift_vstr_make("false", 5);
 }
 
+/* Element j of the vector of column col holds the cell, the value of a null cell left zero; a vector of a type no cell of a row buffer is held in makes the granule unholdable */
 static void
-put_patch(SiftF2Pull *p, int col, uint16 j, const SiftColDeltaPatch *pt)
+put_cell(SiftF2Pull *p, int col, uint16 j, const SiftCell *c)
 {
 	SiftVec    *v = &p->vec[col];
-	const bool	isnull = (pt->flags & SIFT_CDCOL_IS_NULL) != 0;
-	const int64 i = isnull ? 0 : pt->val.i;
+	const int64 i = c->isnull ? 0 : c->i;
 
-	if ((pt->flags & SIFT_CDCOL_HAS_TAG) != 0 && pt->tag != 0 && pt->tag != SIFT_COLTAG_JNULL)
-		sift_f2_pull_unholdable(p);
 	switch (v->type)
 	{
 		case SVEC_BOOL:
@@ -357,14 +355,25 @@ put_patch(SiftF2Pull *p, int col, uint16 j, const SiftColDeltaPatch *pt)
 			((int64 *) v->data)[j] = i;
 			break;
 		case SVEC_F64:
-			((double *) v->data)[j] = isnull ? 0 : pt->val.f;
+			((double *) v->data)[j] = c->isnull ? 0 : c->f;
 			break;
 		case SVEC_STRVIEW:
-			((SiftStrView *) v->data)[j] = isnull ? (SiftStrView) {0} : p->bools[col] != NULL ? sift_f2_pull_bool_text(i) : sift_vstr_make(pt->val.s, pt->vlen);
+			((SiftStrView *) v->data)[j] = c->isnull ? (SiftStrView) {0} : p->bools[col] != NULL ? sift_f2_pull_bool_text(i) : sift_vstr_make(c->s, c->slen);
 			break;
 		default:
 			sift_f2_pull_unholdable(p);
 	}
+}
+
+static void
+put_patch(SiftF2Pull *p, int col, uint16 j, const SiftColDeltaPatch *pt)
+{
+	SiftVec    *v = &p->vec[col];
+	const bool	isnull = (pt->flags & SIFT_CDCOL_IS_NULL) != 0;
+
+	if ((pt->flags & SIFT_CDCOL_HAS_TAG) != 0 && pt->tag != 0 && pt->tag != SIFT_COLTAG_JNULL)
+		sift_f2_pull_unholdable(p);
+	put_cell(p, col, j, &(SiftCell) {.isnull = isnull,.i = pt->val.i,.f = pt->val.f,.s = pt->val.s,.slen = pt->vlen});
 	if (isnull)
 		v->valid[j >> 6] &= ~(UINT64CONST(1) << (j & 63));
 	else
@@ -683,25 +692,11 @@ fill_slab_col(SiftF2Pull *p, int i, uint16 off, uint16 cnt)
 	memset(p->valid[i], 0, SIFT_VEC_WORDS * sizeof(uint64));
 	for (uint16 j = 0; j < cnt; j++)
 	{
-		const bool	ok = !p->rb->isnull[c][off + j];
+		const SiftCell cell = sift_rowbuf_cell(p->rb, c, off + j);
 
-		p->valid[i][j >> 6] |= (uint64) ok << (j & 63);
-		nulls |= !ok;
-		switch (v->type)
-		{
-			case SVEC_I32:
-				((int32 *) v->data)[j] = (int32) p->rb->i[c][off + j];
-				break;
-			case SVEC_F64:
-				((double *) v->data)[j] = p->rb->f[c][off + j];
-				break;
-			case SVEC_STRVIEW:
-				((SiftStrView *) v->data)[j] = !ok ? (SiftStrView) {0} : p->bools[i] != NULL ? sift_f2_pull_bool_text(p->rb->i[c][off + j]) : sift_vstr_make(p->rb->s[c][off + j], p->rb->slen[c][off + j]);
-				break;
-			default:
-				((int64 *) v->data)[j] = p->rb->i[c][off + j];
-				break;
-		}
+		p->valid[i][j >> 6] |= (uint64) !cell.isnull << (j & 63);
+		nulls |= cell.isnull;
+		put_cell(p, i, j, &cell);
 	}
 	v->valid = nulls ? p->valid[i] : NULL;
 	v->all_valid = !nulls;

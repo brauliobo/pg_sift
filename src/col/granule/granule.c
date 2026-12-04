@@ -243,18 +243,21 @@ sift_granule_dict_codes(const SiftGranuleView *v, int col, const uint32 *map, ui
 	sift_chunk_close(&c);
 }
 
-void
+int
 sift_granule_tags(const SiftGranuleView *v, int col, uint8 *tag)
 {
 	SiftChunk	c;
+	int			n;
 
 	sift_granule_check_col(v, col);
 	if (!(v->hdr->chunks[col + 1].flags & (SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_HAS_KINDS)))
 	{
-		memset(tag, 0, sift_granule_chunk_len(v, col));
-		return;
+		n = sift_granule_chunk_len(v, col);
+		memset(tag, 0, n);
+		return n;
 	}
 	sift_chunk_open_col(v, col, &c);
+	n = c.nrows;
 	memset(tag, 0, c.nrows);
 	if (c.exc != NULL)
 	{
@@ -265,6 +268,7 @@ sift_granule_tags(const SiftGranuleView *v, int col, uint8 *tag)
 				tag[e[i].row_idx] = e[i].reserved;
 	}
 	sift_chunk_close(&c);
+	return n;
 }
 
 int

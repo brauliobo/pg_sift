@@ -324,6 +324,42 @@ test_p0_1_shrink_preagg_overflow(void)
 	pfree(sec);
 }
 
+/* ---- A5-P0-6: the per-fact mean of floats whose sum leaves the range of a double stays their mean ---- */
+static void
+test_per_fact_float_sum_overflow(void)
+{
+	SiftPreaggPlan plan = {.ncubes = 1,.ncols = 3,.exempt = 1};
+	int64		len_v[1] = {2};
+	uint32		eoff[2] = {0, 2};
+	int64		dim_v[2] = {7, 7};
+	double		elem_v[2] = {1e308, 1e308};
+	SiftColIn	cols[3] = {{.kind = SIFT_CELL_INT,.i = len_v,.hint = SIFT_CHINT_LIST,.eoff = eoff},
+						   {.kind = SIFT_CELL_INT,.i = dim_v,.group1 = 1},
+						   {.kind = SIFT_CELL_F8,.f = elem_v,.group1 = 1}};
+	SiftPreaggBuild *pa;
+	void	   *sec;
+	uint64		sec_len = 0;
+	const SiftPreaggSecHdr *hdr;
+	const SiftPreaggCubeDesc *cd;
+	const SiftPreaggMeasure *fm;
+
+	plan.cube[0] = (SiftPreaggCubeDesc) {.ndims = 1,.nmeasures = 1,.flags = SIFT_PCUBE_ELEMENTS | SIFT_PCUBE_LIST | SIFT_PCUBE_PER_FACT,.max_groups_per_gran = 64};
+	plan.cube[0].dim_leaf[0] = 1;
+	plan.cube[0].dim_kind[0] = SIFT_PDIM_INT64;
+	plan.cube[0].meas_leaf[0] = 2;
+	plan.cube[0].meas_kind[0] = SIFT_PMEAS_F8;
+	pa = sift_preagg_v2_begin(&plan, 1, NULL);
+	SIFT_CHECK(sift_preagg_v2_add_granule(pa, 0, cols, 1, NULL, 4096));
+	sec = sift_preagg_v2_finish_ng(pa, 1, &sec_len);
+	SIFT_CHECK(sec != NULL);
+	hdr = (const SiftPreaggSecHdr *) sec;
+	cd = (const SiftPreaggCubeDesc *) ((const char *) sec + hdr->cubes_off);
+	fm = sift_pag_fact_meas(cd, sift_pag_group(cd, (const char *) sec + cd->cells_off, 0), 0);
+	SIFT_CHECKF(!(fm->flags & SIFT_PM_HAS_NAN) && fm->u.f.sum_hi + fm->u.f.sum_lo == 1e308,
+				"the mean of [1e308, 1e308] is 1e308: flags %x sum %g + %g", fm->flags, fm->u.f.sum_hi, fm->u.f.sum_lo);
+	pfree(sec);
+}
+
 /* ---- T-P0-4: bulk_run lock hierarchy & InvalidBuffer guard ---- */
 static void
 test_p0_4_bulk_run_locks_and_invalid_buf(void)
@@ -469,6 +505,7 @@ main(void)
 	pgshim_keep();
 
 	test_p0_1_shrink_preagg_overflow();
+	test_per_fact_float_sum_overflow();
 	test_p0_4_bulk_run_locks_and_invalid_buf();
 	test_p0_5_float8_nan_order();
 	test_p1_4_bulk_run_abort_safe();
