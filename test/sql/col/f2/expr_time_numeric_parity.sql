@@ -1,8 +1,9 @@
 -- The vectorized expressions, the calendar steps, the streaming aggregate and the compute threads answer as PostgreSQL does. Each case prints whether the rows (or the error) with
 -- sift.enable_agg on and off agree, and the Sift node that ran it. IN over a computed numeric is typed by its result (scale, width); a NaN of a numeric counts in count(x) and makes the sum,
 -- the average and the max NaN; date_trunc or date_bin of a GROUP BY that is not the last key is no stream; a nested calendar call of a timestamptz on two clocks keeps the inner step; the epoch
--- of a timestamp past 294246 AD, which no 64-bit numeric holds, is refused. PostgreSQL refuses an infinity in numeric(p, s); a row comparison of two temporal types is the heap's. IN over
--- EXTRACT(YEAR or EPOCH) of an infinite timestamp or date matches an infinite constant and no finite one, a NULL, NaN or an empty list as PostgreSQL does.
+-- of a timestamp past 294246 AD, which no 64-bit numeric holds, has 4 decimals as PostgreSQL's numeric division gives. PostgreSQL refuses an infinity in numeric(p, s); a row comparison
+-- of two temporal types is the heap's. IN over EXTRACT(YEAR or EPOCH) of an infinite timestamp or date matches an infinite constant and no finite one, a NULL, NaN or an empty list as
+-- PostgreSQL does.
 -- requires: build col
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -49,7 +50,7 @@ INSERT INTO cases (label, q) VALUES
  ('nested calendar on one clock', 'SELECT g, count(*) FROM ex WHERE date_trunc(''day'', date_trunc(''hour'', tz)) = timestamptz ''2024-03-05 00:00-03'' GROUP BY g'),
  ('epoch of a timestamp', 'SELECT date_trunc(''day'', ts) d, count(*) FILTER (WHERE extract(epoch FROM ts) > 0) FROM ex WHERE ts < ''3000-01-01'' GROUP BY 1 ORDER BY 1');
 SELECT n, label, same(q), sift_node(q) FROM cases ORDER BY n;
-SELECT left(runq(q, true), 9) AS outcome, sift_node(q) FROM (VALUES ('SELECT date_trunc(''day'', ts) d, count(*) FILTER (WHERE extract(epoch FROM ts) > 0) FROM ex GROUP BY 1 ORDER BY 1')) v(q);
+SELECT same(q), sift_node(q) FROM (VALUES ('SELECT date_trunc(''day'', ts) d, count(*) FILTER (WHERE extract(epoch FROM ts) > 0) FROM ex GROUP BY 1 ORDER BY 1')) v(q);
 
 -- numeric(p, s): PostgreSQL refuses an infinity whatever the path, and a NaN answers alike on a narrow and a wide leaf
 CREATE TABLE nh (id int, g int, n numeric(10,2), w numeric(30,2)) WITH (autovacuum_enabled = false);
@@ -147,5 +148,28 @@ SELECT k, same(q), sift_node(q) FROM (VALUES
  (2, 'SELECT g, sum((doc->>''v'')::float4) FILTER (WHERE jsonb_typeof(doc->''v'') = ''number'') FROM jx GROUP BY g'),
  (3, 'SELECT g, max((doc->>''v'')::float4) FROM jx GROUP BY g')) v(k, q) ORDER BY k;
 
-DROP TABLE ex, cases, xi, nh, nt, rx, px, jx;
+-- the epoch of a timestamp and a timestamptz around the int64 of microseconds since 1970 (294247-01-10 04:00:54.775807), at the ends of the range and infinite
+CREATE TABLE el (id int, ts timestamp, tz timestamptz) WITH (autovacuum_enabled = false);
+INSERT INTO el SELECT i, timestamp '2024-03-01' + make_interval(mins => i * 37), NULL FROM generate_series(1, 3000) i;
+INSERT INTO el (id, ts) SELECT 3000 + row_number() OVER (), t::timestamp FROM unnest(ARRAY['294246-12-31 23:59:59', '294247-01-10 04:00:54.775806', '294247-01-10 04:00:54.775807',
+	'294247-01-10 04:00:54.775849', '294247-01-10 04:00:54.77585', '294276-12-31 23:59:59.999949', '294276-12-31 23:59:59.999999', '4714-11-24 00:00:00 BC', '1969-12-31 23:59:59.999999',
+	'infinity', '-infinity', NULL]) t;
+UPDATE el SET tz = ts AT TIME ZONE 'UTC' WHERE ts < '294276-12-31' OR ts IN ('infinity', '-infinity');
+CREATE INDEX el_col ON el USING sift_col (id, ts, tz) WITH (key_order = 'ts');
+VACUUM (FREEZE, ANALYZE) el;
+DELETE FROM cases;
+INSERT INTO cases (label, q) SELECT replace(f, '@', e), format('SELECT date_trunc(''day'', ts) d, count(*) FILTER (WHERE %s) FROM el GROUP BY 1 ORDER BY 1', replace(f, '@', e)) FROM (VALUES
+ ('extract(epoch FROM ts)'), ('extract(epoch FROM tz)')) x(e), (VALUES
+ ('@ > 0'),
+ ('@ >= 9224318016000'),
+ ('@ = 9223372036854.775807'),
+ ('@ IN (9223372036854.7758, 9223372036854.775806, 9223372036854.7759, 9224318015999.9999)'),
+ ('@ < -210000000000'),
+ ('@ = ''Infinity'''),
+ ('@ = ''-Infinity'''),
+ ('@ IS NULL')) v(f);
+INSERT INTO cases (label, q) VALUES ('sum, min and max of the epoch', 'SELECT id % 5, sum(extract(epoch FROM ts)) FILTER (WHERE ts > ''-infinity'' AND ts < ''infinity''), min(extract(epoch FROM ts)), max(extract(epoch FROM tz)) FROM el GROUP BY 1 ORDER BY 1');
+SELECT n, label, same(q), sift_node(q) FROM cases ORDER BY n;
+
+DROP TABLE ex, el, cases, xi, nh, nt, rx, px, jx;
 DROP FUNCTION sift_node(text), threaded(text), refusal(text), colq(text, bool), same(text), runq(text, bool), outcome(text, bool), runs_in_scan(text), pushed(text);

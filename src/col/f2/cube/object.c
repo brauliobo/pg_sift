@@ -921,7 +921,7 @@ sift_scope_excl_dayrange_cube(const SiftScopeMeta *m, uint32 key_ord, int32 lo_d
 	if (lo_day > hi_day || m->excl.len < sizeof(ft))
 		return false;
 	sift_scope_bytes_read(&m->excl, m->excl.len - sizeof(ft), sizeof(ft), &ft);
-	if (ft.ndayblocks == 0 || ft.dayblocks_off > m->excl.len)
+	if (ft.ndayblocks == 0 || !sift_scope_bytes_fit(&m->excl, ft.dayblocks_off, (uint64) ft.ndayblocks * sizeof(SiftScopeDayBlockEntry)))
 		return false;
 	return dayblocks_range_read(&m->excl, ft.dayblocks_off, ft.ndayblocks, key_ord, lo_day, hi_day, out, &any, false) && any;
 }

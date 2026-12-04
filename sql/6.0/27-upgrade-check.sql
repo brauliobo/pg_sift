@@ -242,7 +242,7 @@ BEGIN
 		FOR o IN SELECT split_part(x, '=', 1) AS name, substr(x, strpos(x, '=') + 1) AS value FROM unnest(r.opts) x
 		LOOP
 			ord := 3; phase := 'post_cleanup'; object := r.rel; kind := 'option'; status := 'info'; action_sql := NULL; size_bytes := r.bytes;
-			IF r.am = 'sift_col' AND col_removed ? o.name THEN
+			IF r.am = 'sift_col' AND col_removed ? o.name AND o.value !~ '^auto(:|$)' THEN
 				detected := o.name;
 				advice := format('deprecated, still read as before (Format 2.0: %s); optional cleanup', col_removed->>o.name);
 				action_sql := format('ALTER INDEX %s RESET (%s);', r.rel, o.name);

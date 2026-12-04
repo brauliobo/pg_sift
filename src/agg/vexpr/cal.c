@@ -298,6 +298,18 @@ vcal_extract_scale(SiftVxField field, bool is_date)
 	return field == SVF_EPOCH && !is_date ? 6 : 0;
 }
 
+/*
+ * The epoch of a timestamp in microseconds since 1970: past the int64 of PostgreSQL's fast path, timestamp_part_common divides two numerics, whose
+ * quotient select_div_scale cuts to 4 decimals (half away from zero) there
+ */
+static inline __int128
+epoch_us(int64 ts)
+{
+	const __int128 us = (__int128) ts + PG_EPOCH_UNIX_US;
+
+	return ts < PG_INT64_MAX - PG_EPOCH_UNIX_US ? us : (us + 50) / 100 * 100;
+}
+
 static inline bool
 is_infinity_extract(SiftVxField field)
 {
@@ -414,7 +426,7 @@ vcal_extract(void *out, const void *a, bool is_date, uint16 n, SiftVxField field
 				if (is_date)
 					d[i] = (int64) dt[i] * 86400 + PG_EPOCH_UNIX_S;
 				else
-					wd[i] = (__int128) ts[i] + PG_EPOCH_UNIX_US;
+					wd[i] = epoch_us(ts[i]);
 	}
 	for (int i = 0; any_special && is_infinity_extract(field) && i < n; i++)
 		if ((sp[i >> 6] >> (i & 63)) & 1)

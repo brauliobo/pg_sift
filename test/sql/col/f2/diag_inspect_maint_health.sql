@@ -96,6 +96,7 @@ SELECT severity, detail, action_sql FROM sift.health('dm_old') WHERE check_name 
 SELECT count(*) AS offered_for_the_plain_index FROM sift.health('dm_idx') WHERE check_name = 'deprecated_reloptions';
 CREATE INDEX dm_built ON dm USING sift_col (id, v) WITH (point_tid_columns = 'auto: id');
 SELECT count(*) AS offered_for_a_built_choice FROM sift.health('dm_built') WHERE check_name = 'deprecated_reloptions';
+SELECT object, detected FROM sift.upgrade_check() WHERE kind = 'option' AND object ~ '\mdm_(old|built)$' ORDER BY 1;
 
 DROP TABLE dg, dg_scope, dgt, dm, dq;
 DROP FUNCTION breakdown_parity(regclass);
