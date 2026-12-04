@@ -61,7 +61,9 @@ SELECT 'deleted' AS step, answer(q, true) = answer(q, false) AS same FROM (SELEC
 UPDATE dim_b SET counter_a = 1 WHERE link_id = 8;
 SELECT 'updated' AS step, answer(q, true) = answer(q, false) AS same FROM (SELECT 'SELECT count(*), sum(d.counter_a) FROM facts_b f JOIN dim_b d ON f.link_id = d.link_id' AS q) x;
 
--- a dimension read by an index-only scan, twice: its columns are the table's, and the second statement finds the table the first kept
+-- a dimension read by an index-only scan, twice: its columns are the table's, and the second statement finds the table the first kept (enable_indexscan also prices the
+-- index-only scans of PostgreSQL 17, which then reads the dimension by a Sift Join Filter)
+RESET enable_indexscan;
 CREATE INDEX dim_b_link ON dim_b (link_id);
 VACUUM (ANALYZE) dim_b;
 SELECT n, kept(q) AS cache, answer(q, true) = answer(q, false) AS same
@@ -71,6 +73,5 @@ SELECT plan('SELECT count(*) FROM facts_b f JOIN dim_b d ON f.ref_id = d.link_id
 
 RESET enable_seqscan;
 RESET enable_bitmapscan;
-RESET enable_indexscan;
 DROP FUNCTION answer(text, bool), kept(text), plan(text);
 DROP TABLE facts_b, dim_b, facts, dim_a;

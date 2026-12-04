@@ -1,5 +1,6 @@
 -- The compute threads of the backend fold the granules of a time bucket or of a star join from the columns of a slot that only its scan keys filtered: a statement with a condition
--- the scan tests on its batches (an arithmetic, a <> of an expression, a CASE) is not theirs. The answers on a frozen table, all granules visible, are the heap's.
+-- the scan tests on its batches (an arithmetic, a <> of an expression, a CASE) is not theirs. The answers on a frozen table, all granules visible, are the heap's; each statement is a
+-- Sift Aggregate of one process (no Gather: the threads are the backend's) that tests the condition on its batches.
 SET client_min_messages = warning;
 SET jit = off;
 SET max_parallel_workers_per_gather = 2;
@@ -19,16 +20,28 @@ DECLARE a text; b text; BEGIN
 	EXECUTE 'SELECT string_agg(r::text, '';'' ORDER BY r::text) FROM (' || q || ') r' INTO b;
 	RETURN a = b;
 END $$;
-SELECT cond, same(format('SELECT date_bin(''1 hour'', created_at, timestamp ''2030-01-01''), count(*), sum(counter_a) FROM events WHERE %s GROUP BY 1', cond)) AS bucket,
+CREATE FUNCTION batch_filtered(q text) RETURNS boolean LANGUAGE plpgsql AS $$
+DECLARE l text; r text := ''; BEGIN
+	PERFORM set_config('sift.enable_agg', 'on', true);
+	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
+		r := r || l || E'\n';
+	END LOOP;
+	RETURN r ~ 'Custom Scan \(Sift Aggregate\)' AND r ~ 'Pushed Filter: ' AND r !~ 'Gather';
+END $$;
+SET parallel_setup_cost = 10000000;
+SET parallel_tuple_cost = 10000000;
+SELECT cond, batch_filtered(format('SELECT date_bin(''1 hour'', created_at, timestamp ''2030-01-01''), count(*), sum(counter_a) FROM events WHERE %s GROUP BY 1', cond)) AS bucket_plan,
+	batch_filtered(format('SELECT d.kind, count(*), sum(e.counter_a) FROM events e JOIN dim_a d ON e.dim_a_id = d.id WHERE %s GROUP BY 1', cond)) AS star_plan,
+	same(format('SELECT date_bin(''1 hour'', created_at, timestamp ''2030-01-01''), count(*), sum(counter_a) FROM events WHERE %s GROUP BY 1', cond)) AS bucket,
 	same(format('SELECT d.kind, count(*), sum(e.counter_a) FROM events e JOIN dim_a d ON e.dim_a_id = d.id WHERE %s GROUP BY 1', cond)) AS star
 FROM (VALUES ('counter_a + counter_b > 50'), ('counter_a % 3 <> 1'), ('CASE WHEN status = 2 THEN counter_b > 3 ELSE true END')) v(cond)
 ORDER BY cond;
-                         cond                          | bucket | star 
--------------------------------------------------------+--------+------
- CASE WHEN status = 2 THEN counter_b > 3 ELSE true END | t      | t
- counter_a % 3 <> 1                                    | t      | t
- counter_a + counter_b > 50                            | t      | t
+                         cond                          | bucket_plan | star_plan | bucket | star 
+-------------------------------------------------------+-------------+-----------+--------+------
+ CASE WHEN status = 2 THEN counter_b > 3 ELSE true END | t           | t         | t      | t
+ counter_a % 3 <> 1                                    | t           | t         | t      | t
+ counter_a + counter_b > 50                            | t           | t         | t      | t
 (3 rows)
 
-DROP FUNCTION same(text);
+DROP FUNCTION same(text), batch_filtered(text);
 DROP TABLE events, dim_a;

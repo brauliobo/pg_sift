@@ -435,7 +435,7 @@ obj_keep(const DictKey *k, MemoryContext cx, void *obj, MemoryContext mcxt)
 		cache_init();
 	if (!dict_vacate(k) || size > CDICT_CACHE_BYTES / 2 || !sift_cache_room(size))
 		return;
-	MemoryContextSetParent(cx, cache_cx);
+	sift_cache_adopt_in(cx, cache_cx);
 	e = hash_search(cache, k, HASH_ENTER, NULL);
 	e->cx = cx;
 	e->obj = obj;
@@ -664,7 +664,7 @@ dict_keep(SiftColSegment *seg, int col, const DictKey *k, MemoryContext cx, Sift
 		ask_ent(seg, col)->nokeep = true;
 		return d;
 	}
-	MemoryContextSetParent(cx, cache_cx);
+	sift_cache_adopt_in(cx, cache_cx);
 	e = hash_search(cache, k, HASH_ENTER, NULL);
 	e->cx = cx;
 	e->obj = d;

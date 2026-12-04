@@ -106,7 +106,7 @@ shape_of(const SiftAggSpec *sp, const int *first, TsRun *t)
 {
 	*t = (TsRun) {.spec = sp};
 	if (sp->is_table || sp->nparts != 0 || sp->ext != NULL || sp->rows || sp->nsets != 0 || sp->nbins < 1 || sp->nderive != 0 || sp->nfcols != 0 || sp->nfilters != 0 || sp->lock_k != 0 ||
-		sp->affine || sp->jsonqual != NIL || OidIsValid(sp->text_indexoid) || sp->naggs < 1 || sp->naggs > SIFT_PAR_WORD_AGGS || sp->topk != 0)
+		sp->affine || sp->jsonqual != NIL || sp->vqual != NIL || OidIsValid(sp->text_indexoid) || sp->naggs < 1 || sp->naggs > SIFT_PAR_WORD_AGGS || sp->topk != 0)
 		return false;
 	if (!keys_of(sp, first, t) || !aggs_of(sp, first, t))
 		return false;

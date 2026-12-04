@@ -439,7 +439,7 @@ area_leave(int code, Datum arg)
 	}
 	dsa_detach(area);
 	area = NULL;
-	MemoryContextDelete(area_cx);
+	sift_cache_delete_context(area_cx);
 	area_cx = NULL;
 	LWLockRelease(&t->area_lock);
 	LWLockRelease(&t->claim_lock);

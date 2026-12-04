@@ -37,9 +37,9 @@
 #include "core/compat.h"
 
 SiftSipFilter *
-sift_agg_sip_start(MemoryContext cxt, SiftVecType key_type, double est_ndv)
+sift_agg_sip_start(MemoryContext cxt, SiftVecType key_type, double est_ndv, uint64 max_bytes)
 {
-	return sift_sip_create(cxt, key_type, (uint64) Max(est_ndv, 1.0), sift_sip_budget_bytes());
+	return sift_sip_create(cxt, key_type, (uint64) Max(est_ndv, 1.0), max_bytes);
 }
 
 void
@@ -492,16 +492,16 @@ sip_begin(CustomScanState *node, EState *estate, int eflags)
 	st->fnull = palloc(Max(st->nattrs, 1) * sizeof(bool));
 }
 
-/* the keys of the rows of the dimension that pass its conditions */
+/* the keys of the rows of the dimension that pass its conditions, in a filter of max_bytes at most */
 static SiftSipFilter *
-sip_build(SipState *st, EState *estate, MemoryContext cxt, SiftVecType key_type)
+sip_build(SipState *st, EState *estate, MemoryContext cxt, SiftVecType key_type, uint64 max_bytes)
 {
 	const List *ints = linitial(st->priv);
 	Relation	dim = table_open((Oid) list_nth_int(ints, 2), AccessShareLock);
 	ExprContext *ec = st->css.ss.ps.ps_ExprContext;
 	TableScanDesc scan = sift_table_beginscan(dim, estate->es_snapshot, 0, NULL);
 	TupleTableSlot *slot = table_slot_create(dim, NULL);
-	SiftSipFilter *sip = sift_agg_sip_start(cxt, key_type, (double) list_nth_int(ints, 6));
+	SiftSipFilter *sip = sift_agg_sip_start(cxt, key_type, (double) list_nth_int(ints, 6), max_bytes);
 	const AttrNumber key = (AttrNumber) list_nth_int(ints, 5);
 	const Oid	typid = TupleDescAttr(RelationGetDescr(dim), key - 1)->atttypid;
 
@@ -579,7 +579,7 @@ sip_run(SipState *st, EState *estate)
 	compiled = (slot = sift_agg_input_add_var(&in, key)) >= 0 && sift_agg_vexpr_quals(st->cx, pushed, (Index) list_nth_int(ints, 1), estate->es_param_list_info, &in, &quals);
 	SIFT_INVARIANT(compiled, "the filtered scan of relation %u is not compiled", (Oid) list_nth_int(ints, 0));
 	if (st->dsm == NULL)
-		st->sip = sip_build(st, estate, st->cx, in.col[slot].type);
+		st->sip = sip_build(st, estate, st->cx, in.col[slot].type, sift_sip_budget_bytes());
 	st->stats = (SiftSipStats) {0};
 	st->stats_flushed = false;
 	st->ran = true;
@@ -714,7 +714,7 @@ sip_par_estimate(CustomScanState *node, ParallelContext *pcxt)
 	sift_agg_source_close(source, is_table, NoLock);
 	slot = sift_agg_input_add_var(&in, key);
 	SIFT_INVARIANT(slot >= 0, "parallel join filter key column missing");
-	st->par_sip = sip_build(st, estate, st->par_cx, in.col[slot].type);
+	st->par_sip = sip_build(st, estate, st->par_cx, in.col[slot].type, sift_sip_budget_bytes());
 	st->par_plan = (SiftParPlan) {0};
 	sift_agg_rel_par_plan(estate, &in, &st->par_plan);
 	MemoryContextSwitchTo(old);
@@ -756,7 +756,8 @@ sip_par_initialize(CustomScanState *node, ParallelContext *pcxt, void *coordinat
 	}
 }
 
-/* A rescan of the Gather (a parameter of the dimension's conditions changed): the filter of the keys is read again into its place in the segment, the size its estimate fixed */
+/* A rescan of the Gather (a parameter of the dimension's conditions changed): the filter of the keys is read again into its place in the segment, the size its estimate fixed (not the
+ * work_mem of now), and the totals of the last run are gone */
 static void
 sip_par_reinitialize(CustomScanState *node, ParallelContext *pcxt, void *coordinate)
 {
@@ -769,7 +770,7 @@ sip_par_reinitialize(CustomScanState *node, ParallelContext *pcxt, void *coordin
 	if (!((const CustomScan *) node->ss.ps.plan)->scan.plan.parallel_aware)
 		return;
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg sip rescan");
-	sip = sip_build(st, node->ss.ps.state, cx, shared->key_type);
+	sip = sip_build(st, node->ss.ps.state, cx, shared->key_type, (uint64) shared->n_blocks * SIFT_SBBF_BLOCK_BYTES);
 	SIFT_INVARIANT(sip->n_blocks == shared->n_blocks, "the join filter of a rescan has %u blocks, its segment %u", sip->n_blocks, shared->n_blocks);
 	memcpy(shared, sip, SIFT_SIP_HDR_BYTES + (Size) sip->n_blocks * SIFT_SBBF_BLOCK_BYTES);
 	MemoryContextDelete(cx);
@@ -779,6 +780,7 @@ sip_par_reinitialize(CustomScanState *node, ParallelContext *pcxt, void *coordin
 	dsm->granules_pruned = 0;
 	dsm->rows_in = 0;
 	dsm->rows_out = 0;
+	st->has_par_totals = false;
 }
 
 static void
