@@ -4,6 +4,7 @@
 -- [cost] refusal was priced from (its cost and the normal plan's, the index, the granules and rows it reads, the shares of the join and of its scope route). Plain EXPLAIN (ANALYZE)
 -- prints none of it. PostgreSQL 17 has no extension options for EXPLAIN: explain_sift_telemetry_1.out is the same test where each EXPLAIN (SIFT) says so.
 SET client_min_messages = warning;
+SET sift.test_create_format1 = off;
 SELECT sift.version() IS NOT NULL AS loaded;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -77,6 +78,13 @@ SELECT * FROM sift_lines('SELECT v, count(*) FROM facts GROUP BY v', 'ANALYZE, '
 SELECT jsonb_path_query_first(p, '$.**."Heap Blocks Checked"') AS heap_blocks, jsonb_path_query_first(p, '$.**."Heap Rows Checked For l0_slab"') AS l0_slab_rows,
 	jsonb_path_query_first(p, '$.**."Heap Rows Checked For unsettled_inserts"') AS unsettled_rows
 FROM sift_json('SELECT v, count(*) FROM facts GROUP BY v') p;
+-- the same scan in parallel: the workers' heap blocks, dead rows and reasons add up to the serial ones
+SET max_parallel_workers_per_gather = 2;
+SET parallel_setup_cost = 0;
+SET parallel_tuple_cost = 0;
+SET min_parallel_table_scan_size = 0;
+SELECT * FROM sift_lines('SELECT v, count(*) FROM facts GROUP BY v', 'ANALYZE, SIFT, ');
+SET max_parallel_workers_per_gather = 0;
 RESET sift.agg_force;
 
 -- the aggregate the scope summary was chosen over: its cost and the normal plan's, the index, the granules and rows it reads, the share of the facts the lead key keeps and of the
@@ -85,6 +93,10 @@ SELECT * FROM sift_lines(window_q('2025-01-01', '2026-03-15'));
 SELECT * FROM sift_lines('SELECT m.group_id, count(*), sum(v) FROM facts f JOIN membership m ON m.dim_a_id = f.dim_a_id WHERE m.group_id IN (1, 2) GROUP BY m.group_id');
 -- sift.explain_why keeps its reason; the costs are its columns
 SELECT arm, used, slug, scan_cost > 0 AS scan_cost, normal_cost > 0 AS normal_cost FROM sift.explain_why(window_q('2025-01-01', '2026-03-15')) WHERE arm = 'single';
+
+-- a read of a summary whose window bound is an InitPlan that reads another summary: each node counts its own read, the outer one's not cleared by the inner one
+SELECT * FROM sift_lines(window_q('2025-01-01', '2026-03-15') || format('::timestamptz + (SELECT count(*) FROM (%s) s) * interval ''0''', window_q('2025-02-01', '2025-06-15', 'max(v)')),
+	'ANALYZE, SIFT, ');
 
 DROP FUNCTION sift_lines(text, text), sift_json(text), window_q(text, text, text);
 DROP TABLE facts, membership, other;

@@ -263,6 +263,9 @@ launch(SiftAggParNode *pn, ParallelContext *pcxt, SiftAggGroup *group, const Arr
 
 		stats->heap_vet_rows += s->heap_vet_rows;
 		stats->heap_rows_dead += s->heap_rows_dead;
+		stats->heap_vet_blocks += s->heap_vet_blocks;
+		for (int w = 0; w < SIFT_VET_NWHY; w++)
+			stats->heap_vet_why[w] += s->heap_vet_why[w];
 		if (i > 0)
 			InstrAccumParallelQuery(&usage[i - 1].buffer, &usage[i - 1].wal);
 	}

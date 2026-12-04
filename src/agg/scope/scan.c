@@ -966,14 +966,7 @@ scan_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 		ExplainPropertyInteger("Workers Launched", NULL, st->workers, es);
 	ExplainPropertyUInteger("Rows Checked Against Heap", NULL, st->stats.heap_vet_rows, es);
 	if (st->stats.heap_vet_rows > 0 && sift_explain_wanted(es))
-	{
-		StringInfoData b;
-
-		initStringInfo(&b);
-		sift_agg_explain_vet(es, &b, st->stats.heap_vet_blocks, st->stats.heap_rows_dead, st->stats.heap_vet_why);
-		if (es->format == EXPLAIN_FORMAT_TEXT)
-			ExplainPropertyText("Heap Checks", b.data, es);
-	}
+		sift_agg_explain_heap_checks(es, st->stats.heap_vet_blocks, st->stats.heap_rows_dead, st->stats.heap_vet_why);
 	if ((src->scan_spec->ext != NULL && src->scan_spec->ext->unnest) || st->stats.heap_reread_rows > 0)
 		ExplainPropertyUInteger("Rows Reread From Heap", NULL, st->stats.heap_reread_rows, es);
 }

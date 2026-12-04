@@ -36,9 +36,8 @@ extern SiftScopeExecStats sift_scope_xs;
 #define SIFT_XS_MASK(kept)		do { if (sift_scope_xs_on) { sift_scope_xs.l1_mask_scans++; sift_scope_xs.l1_mask_granules += (kept); } } while (0)
 #define SIFT_XS_WHY(field, why)	do { if (sift_scope_xs_on && sift_scope_xs.field == NULL) sift_scope_xs.field = (why); } while (0)
 
-/* Counting starts for one read; end adds what it counted into *into (the rescans of a node add up) and stops */
-extern void sift_scope_xs_begin(void);
-extern void sift_scope_xs_end(SiftScopeExecStats *into);
+/* read(arg) counted into *into (the rescans of a node add up; NULL: not counted). A read nested in another counts apart, and the counters of the outer read come back however the inner one ends */
+extern void sift_scope_xs_count(SiftScopeExecStats *into, void (*read) (void *), void *arg);
 /* The two lines of EXPLAIN (ANALYZE, SIFT): Scope Summary Work and Scope Caches */
 extern void sift_scope_xs_explain(const SiftScopeExecStats *xs, struct ExplainState *es);
 

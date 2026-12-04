@@ -325,6 +325,6 @@ sift_agg_scope_add_path(List *parts, RelOptInfo *input_rel, RelOptInfo *out, Gro
 		cp->custom_private = lappend(lappend(cp->custom_private, scans), prices);
 	cp->custom_private = lappend(cp->custom_private, scope_prune(parts));
 	sift_agg_force_price(&cp->path);
-	sift_agg_arm_priced("scope", cp->path.total_cost, -1);
+	sift_agg_arm_priced("scope", cp->path.total_cost, sift_agg_normal_cost(out, -1));
 	add_path(out, &cp->path);
 }

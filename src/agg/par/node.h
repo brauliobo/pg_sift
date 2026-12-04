@@ -39,6 +39,9 @@ typedef struct SiftAggParSummary
 	uint64		point_rows;
 	uint64		heap_vet_rows;
 	uint64		log_vet_rows;
+	uint64		heap_rows_dead;
+	uint64		heap_vet_blocks;
+	uint64		heap_vet_why[SIFT_VET_NWHY];
 	uint64		aio_batches;
 	uint64		aio_blocks;
 	uint64		topk_dropped;

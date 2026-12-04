@@ -11,13 +11,6 @@
 bool		sift_scope_xs_on;
 SiftScopeExecStats sift_scope_xs;
 
-void
-sift_scope_xs_begin(void)
-{
-	memset(&sift_scope_xs, 0, sizeof(sift_scope_xs));
-	sift_scope_xs_on = true;
-}
-
 static void
 cache_add(SiftXsCache *into, const SiftXsCache *c)
 {
@@ -25,12 +18,9 @@ cache_add(SiftXsCache *into, const SiftXsCache *c)
 	into->miss += c->miss;
 }
 
-void
-sift_scope_xs_end(SiftScopeExecStats *into)
+static void
+xs_add(SiftScopeExecStats *into, const SiftScopeExecStats *x)
 {
-	const SiftScopeExecStats *x = &sift_scope_xs;
-
-	sift_scope_xs_on = false;
 	into->years += x->years;
 	into->months += x->months;
 	into->dayblocks += x->dayblocks;
@@ -52,6 +42,28 @@ sift_scope_xs_end(SiftScopeExecStats *into)
 	cache_add(&into->hot_sub, &x->hot_sub);
 	cache_add(&into->live_cube, &x->live_cube);
 	into->bypass = into->bypass != NULL ? into->bypass : x->bypass;
+}
+
+void
+sift_scope_xs_count(SiftScopeExecStats *into, void (*read) (void *), void *arg)
+{
+	const bool	was_on = sift_scope_xs_on;
+	const SiftScopeExecStats was = sift_scope_xs;
+
+	memset(&sift_scope_xs, 0, sizeof(sift_scope_xs));
+	sift_scope_xs_on = into != NULL;
+	PG_TRY();
+	{
+		read(arg);
+		if (into != NULL)
+			xs_add(into, &sift_scope_xs);
+	}
+	PG_FINALLY();
+	{
+		sift_scope_xs_on = was_on;
+		sift_scope_xs = was;
+	}
+	PG_END_TRY();
 }
 
 static void

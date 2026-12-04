@@ -137,8 +137,9 @@ sift_agg_par_node_summary(const SiftAggParNode *pn, SiftAggParSummary *out)
 		.rows_scanned = pn->total.rows_scanned,.grans_scanned = pn->total.grans_scanned,.grans_pruned_zone = pn->total.grans_pruned_zone,.grans_pruned_skip = pn->total.grans_pruned_skip,.grans_pruned_dict = pn->total.grans_pruned_dict,.grans_preagg = pn->total.grans_preagg,.grans_preagg_delta = pn->total.grans_preagg_delta,
 		.grans_preagg_super = pn->total.grans_preagg_super,.grans_preagg_net = pn->total.grans_preagg_net,.grans_except_read = pn->total.grans_except_read,
 		.point_rows = pn->total.point_rows,.heap_vet_rows = pn->total.heap_vet_rows,.log_vet_rows = pn->total.log_vet_rows,
-		.aio_batches = pn->total.aio_batches,.aio_blocks = pn->total.aio_blocks,
+		.heap_rows_dead = pn->total.heap_rows_dead,.heap_vet_blocks = pn->total.heap_vet_blocks,.aio_batches = pn->total.aio_batches,.aio_blocks = pn->total.aio_blocks,
 		.topk_dropped = pn->total.topk_dropped,.workers = pn->total.workers,.dirty_rows = pn->total.dirty_rows};
+	memcpy(out->heap_vet_why, pn->total.heap_vet_why, sizeof(out->heap_vet_why));
 }
 
 uint64
@@ -464,6 +465,9 @@ sift_agg_par_node_rows(SiftAggParNode *pn, SiftAggRows *rows, SiftAggScanStats *
 		work->grans_pruned_dict = stats->grans_pruned_dict;
 		work->heap_vet_rows = stats->heap_vet_rows;
 		work->log_vet_rows = stats->log_vet_rows;
+		work->heap_rows_dead = stats->heap_rows_dead;
+		work->heap_vet_blocks = stats->heap_vet_blocks;
+		memcpy(work->heap_vet_why, stats->heap_vet_why, sizeof(work->heap_vet_why));
 		work->aio_batches = stats->aio_batches;
 		work->aio_blocks = stats->aio_blocks;
 		work->dirty_rows = stats->dirty_rows;
@@ -539,6 +543,10 @@ sift_agg_par_node_explain(const SiftAggParNode *par, SiftAggExplainStats *ex)
 	ex->point_rows += ps.point_rows;
 	ex->heap_vet_rows += ps.heap_vet_rows;
 	ex->log_vet_rows += ps.log_vet_rows;
+	ex->heap_rows_dead += ps.heap_rows_dead;
+	ex->heap_vet_blocks += ps.heap_vet_blocks;
+	for (int w = 0; w < SIFT_VET_NWHY; w++)
+		ex->heap_vet_why[w] += ps.heap_vet_why[w];
 	ex->aio_batches += ps.aio_batches;
 	ex->aio_blocks += ps.aio_blocks;
 	ex->par_morsels_stolen = ps.morsels_stolen;

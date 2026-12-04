@@ -897,15 +897,12 @@ join_next(ScanState *ss)
 	return TupIsNull(row) ? NULL : ExecCopySlot(ss->ss_ScanTupleSlot, row);
 }
 
-/* EXPLAIN (ANALYZE) counts what the read of the summary does (col/f2/scope/xstats.h) */
 static void
-scope_run_counted(ScopeState *st, EState *estate)
+scope_read(void *arg)
 {
-	if (st->css.ss.ps.instrument != NULL)
-		sift_scope_xs_begin();
-	scope_run(st, estate);
-	if (st->css.ss.ps.instrument != NULL)
-		sift_scope_xs_end(&st->xs);
+	ScopeState *st = arg;
+
+	scope_run(st, st->css.ss.ps.state);
 }
 
 static TupleTableSlot *
@@ -916,7 +913,7 @@ scope_exec(CustomScanState *node)
 	TupleTableSlot *slot;
 
 	if (!st->started)
-		scope_run_counted(st, node->ss.ps.state);
+		sift_scope_xs_count(st->css.ss.ps.instrument != NULL ? &st->xs : NULL, scope_read, st);	/* EXPLAIN (ANALYZE) counts the read */
 	slot = ExecScan(&node->ss, st->from_summary ? scope_next : join_next, scope_recheck);
 	MemoryContextSwitchTo(old);
 	return slot;
