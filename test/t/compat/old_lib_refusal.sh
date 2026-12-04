@@ -8,7 +8,8 @@
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 REPO=${SIFT_REPO:?}
-mapfile -t cases < <("$REPO/scripts/compat/old-lib.sh" cases "${SIFT_OLD_LIB_SLICE:-1/1}")
+cases=()
+while IFS= read -r case; do cases+=("$case"); done < <("$REPO/scripts/compat/old-lib.sh" cases "${SIFT_OLD_LIB_SLICE:-1/1}")
 ((${#cases[@]} > 0)) || bail "slice ${SIFT_OLD_LIB_SLICE:-1/1} holds no case"
 if [[ -n ${SIFT_OLD_DIR:-} ]]; then export SIFT_OLD_CACHE=${SIFT_OLD_CACHE:-$SIFT_OLD_DIR/refs}; fi
 unset SIFT_OLD_DIR
