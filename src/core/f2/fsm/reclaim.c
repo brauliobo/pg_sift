@@ -40,6 +40,36 @@ sift_fsm_ctx_horizon(FsmCtx *c)
 	c->standby_lag = queued && sift_maint_standby_streams() ? sift_standby_safe_horizon(c->rel, false) : InvalidFullTransactionId;
 }
 
+SiftFsmQuarantinePeek
+sift_fsm_quarantine_peek(Relation rel)
+{
+	SiftFsmQuarantinePeek p = {0};
+	Buffer		rootbuf = sift_blk_read(rel, SIFT_FSM_BLKNO, BUFFER_LOCK_SHARE);
+	BlockNumber head;
+
+	sift_fsm_check_root(rel, rootbuf);
+	head = FSMM(BufferGetPage(rootbuf))->quarantine_head;
+	p.blocks = FSMM(BufferGetPage(rootbuf))->quarantine_blocks;
+	if (head != InvalidBlockNumber)
+	{
+		Buffer		buf = sift_fsm_share_list_page(rel, head, SIFT_FSM_CLASS_QUEUE);
+		const SiftFsmPageData *q = FSMP(BufferGetPage(buf));
+
+		for (int i = 0; i < q->nentries; i++)
+			if (FullTransactionIdIsValid(q->ext[i].safexid) &&
+				(!FullTransactionIdIsValid(p.min_safexid) || FullTransactionIdPrecedes(q->ext[i].safexid, p.min_safexid)))
+				p.min_safexid = q->ext[i].safexid;
+		UnlockReleaseBuffer(buf);
+	}
+	UnlockReleaseBuffer(rootbuf);
+	if (head == InvalidBlockNumber)
+		return p;
+	p.horizon = sift_horizon(rel);
+	p.vacuum_reading = sift_horizon_vacuum_reading(rel);
+	p.standby_horizon = sift_maint_standby_streams() ? sift_standby_safe_horizon(rel, false) : InvalidFullTransactionId;
+	return p;
+}
+
 static bool
 matured(const FsmCtx *c, FullTransactionId safexid, FullTransactionId horizon, FullTransactionId lag, bool vacuum_reading)
 {

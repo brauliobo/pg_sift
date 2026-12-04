@@ -4,8 +4,10 @@
 #include "core/host.h"
 
 #include "access/xloginsert.h"
+#include "mb/pg_wchar.h"
 #include "miscadmin.h"
 #include "storage/bulk_write.h"
+#include "utils/timestamp.h"
 
 #include "col/f2/meta.h"
 #include "core/extlock.h"
@@ -123,6 +125,69 @@ sift_col_meta_set_probed(Relation rel, uint32 witness)
 		sift_meta_seal(page, m->common.struct_size);
 		sift_xlog_done(&x);
 	}
+}
+
+/* The metapage as a step of the maintenance leaves it: fn changes the copy under the exclusive lock of block 0, one generic WAL record */
+static void
+meta_note(Relation rel, void (*fn) (SiftColMetaPageData *m, const void *arg), const void *arg)
+{
+	Buffer		buf = sift_col_meta_lock(rel, BUFFER_LOCK_EXCLUSIVE);
+	SiftXlog	x = sift_xlog_start(rel);
+	Page		page = sift_xlog_register(&x, buf, 0);
+	SiftColMetaPageData *m = SIFT_COL_META(page);
+
+	fn(m, arg);
+	sift_meta_seal(page, m->common.struct_size);
+	sift_xlog_done(&x);
+}
+
+typedef struct OkNote
+{
+	SiftJob		job;
+	TimestampTz at;
+	uint32		ms;
+} OkNote;
+
+static void
+note_ok(SiftColMetaPageData *m, const void *arg)
+{
+	const OkNote *n = arg;
+
+	m->maint_ok_at = n->at;
+	m->maint_ok_job = (uint16) n->job;
+	m->maint_ok_ms = n->ms;
+	m->failures_consec = 0;
+}
+
+void
+sift_col_meta_note_ok(Relation rel, SiftJob job, TimestampTz start, bool burst)
+{
+	TimestampTz now = GetCurrentTimestamp();
+	SiftColMetaPageData cur = sift_col_meta_read(rel);
+	OkNote		n = {job, now, (uint32) Min((now - start) / 1000, PG_UINT32_MAX)};
+
+	if (burst && cur.failures_consec == 0 && cur.maint_ok_at != 0 && now - cur.maint_ok_at < SIFT_META_OK_BURST_US)
+		return;
+	meta_note(rel, note_ok, &n);
+}
+
+static void
+note_failure(SiftColMetaPageData *m, const void *arg)
+{
+	const ErrorData *err = arg;
+
+	m->failures_consec = Min(m->failures_consec + 1, PG_UINT32_MAX - 1);
+	m->failures_total = Min(m->failures_total + 1, PG_UINT32_MAX - 1);
+	m->maint_failed_at = GetCurrentTimestamp();
+	m->maint_errcode = (uint32) err->sqlerrcode;
+	memset(m->maint_errmsg, 0, sizeof(m->maint_errmsg));
+	memcpy(m->maint_errmsg, err->message, pg_mbcliplen(err->message, strlen(err->message), sizeof(m->maint_errmsg) - 1));
+}
+
+void
+sift_col_meta_note_failure(Relation rel, const ErrorData *err)
+{
+	meta_note(rel, note_failure, err);
 }
 
 SiftColMetaPageData

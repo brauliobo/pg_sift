@@ -26,6 +26,7 @@
 #include "core/compat.h"
 #include "core/maint/pace.h"
 #include "core/maint/pacer.h"
+#include "core/quarantine/quarantine.h"
 #include "core/waits.h"
 #include "core/worker.h"
 
@@ -340,13 +341,40 @@ reload_config(void)
 	ProcessConfigFile(PGC_SIGHUP);
 }
 
-/* The pages a step reads and writes are paced at the tier of its claim (core/maint/pace.c) */
+/* The claim whose step runs now (stepping), and the reason it gave for its end (sift_maint_skip) */
+static SiftMaintClaim step_claim;
+static bool stepping;
+static SiftMaintSkip step_skip;
+
+void
+sift_maint_skip(SiftMaintSkip why)
+{
+	step_skip = why;
+}
+
+static SiftMaintSkip
+skip_of(SiftMaintStep r)
+{
+	if (step_skip != SIFT_SKIP_NONE)
+		return step_skip;
+	return r == SIFT_MSTEP_BUSY ? SIFT_SKIP_LOCK_BUSY : r == SIFT_MSTEP_DEFERRED ? SIFT_SKIP_PACER_OLTP : r == SIFT_MSTEP_FAILED ? SIFT_SKIP_ERROR : SIFT_SKIP_NONE;
+}
+
+/* The pages a step reads and writes are paced at the tier of its claim (core/maint/pace.c); the slot keeps why the step ended as it did */
 static SiftMaintStep
 paced_step(const SiftMaintClaim *claim, void *arg)
 {
+	SiftMaintStep r;
+
 	sift_worker_queue_tier(claim->tier);
 	sift_pacer_queue_relation(claim->rel);
-	return stepper(claim, arg);
+	step_claim = *claim;
+	step_skip = SIFT_SKIP_NONE;
+	stepping = true;
+	r = stepper(claim, arg);
+	stepping = false;
+	sift_maint_note_skip(table, claim, MyProcPid, skip_of(r), 0);
+	return r;
 }
 
 /*
@@ -380,9 +408,19 @@ run_guarded(SiftMaintShmem *m, Oid db, bool *yielded)
 	}
 	PG_CATCH();
 	{
+		ErrorData  *err;
+
+		MemoryContextSwitchTo(cx);
+		err = CopyErrorData();
 		recover_from_error(cx);
 		sift_f2_pace_reset();
+		if (stepping)
+			sift_maint_note_skip(m, &step_claim, MyProcPid, SIFT_SKIP_ERROR, (uint32) err->sqlerrcode);
 		sift_maint_release_pid(m, &sift_maint_server_host, MyProcPid, true);
+		if (stepping && ERRCODE_TO_CATEGORY(err->sqlerrcode) != ERRCODE_OPERATOR_INTERVENTION && !sift_damage_caught(err))
+			sift_maint_step_failed(&step_claim, err);
+		stepping = false;
+		FreeErrorData(err);
 	}
 	PG_END_TRY();
 	sift_pacer_queue_relation(InvalidOid);

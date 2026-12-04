@@ -116,13 +116,49 @@ RETURNS TABLE (relation regclass, severity text, check_name text, detail text, a
 $fn$;
 COMMENT ON FUNCTION sift.health(regclass) IS 'What to do about the sift indexes and tables of the database (or about one), a row each, errors first: severity (error, warn, info), a stable check_name, the numbers behind it and action_sql, a statement to run. No row when all is well. A relation of Format 1 is listed as info (format_upgrade_available), never as an error.';
 
+-- What holds the free space of a relation of Format 2.0 in the quarantine of its allocator, in O(1): its blocks, the oldest transaction that released an extent of its head page, the horizons a
+-- reclaim compares it with, whether a VACUUM reads the index, and the cause (vacuum_read, standby, snapshot, lock or none).
+CREATE OR REPLACE FUNCTION sift_internal.shrink_detail(rel regclass, OUT quarantine_blocks int8, OUT quarantine_min_safexid xid8, OUT horizon_xid xid8, OUT standby_horizon_xid xid8,
+													   OUT vacuum_reading bool, OUT block_cause text)
+	RETURNS record AS 'MODULE_PATHNAME', 'sift_shrink_detail' LANGUAGE C STRICT VOLATILE;
+COMMENT ON FUNCTION sift_internal.shrink_detail(regclass) IS 'Internal: the quarantine of the allocator of a relation of Format 2.0 and what holds it (vacuum_read, standby, snapshot, lock or none), for sift.health';
+
+-- Who holds a quarantine back, named: the oldest backend, replication slot or prepared transaction whose horizon is no newer than the quarantine (snapshot), the standby, a VACUUM or the lock of
+-- the cut; action is the statement that releases a named holder, NULL for the others. No row when nothing holds it.
+CREATE OR REPLACE FUNCTION sift_internal.shrink_blocker(rel regclass) RETURNS TABLE (what text, action text)
+	LANGUAGE sql STABLE STRICT SECURITY INVOKER SET search_path = pg_catalog, sift, pg_temp AS $fn$
+	SELECT CASE d.block_cause
+				WHEN 'snapshot' THEN coalesce(h.what, format('a snapshot older than transaction %s', d.quarantine_min_safexid))
+				WHEN 'standby' THEN format('the queries of a standby (horizon %s, quarantine from %s; hot_standby_feedback keeps it)', d.standby_horizon_xid, d.quarantine_min_safexid)
+				WHEN 'vacuum_read' THEN 'a VACUUM that reads the relation (released when it ends)'
+				ELSE 'the lock that cuts the file (sessions use the relation)' END,
+		   h.action
+	FROM sift_internal.shrink_detail(rel) d
+	LEFT JOIN LATERAL (
+		SELECT x.what, x.action FROM (
+			SELECT format('backend pid %s (xmin age %s, %s since %s)', a.pid, age(a.backend_xmin), coalesce(a.state, 'unknown'), coalesce(a.xact_start, a.backend_start)) AS what,
+				   format('SELECT pg_terminate_backend(%s);', a.pid) AS action, age(a.backend_xmin) AS age
+			FROM pg_stat_activity a WHERE a.backend_xmin IS NOT NULL AND a.pid <> pg_backend_pid()
+			UNION ALL
+			SELECT format('replication slot %s (xmin age %s)', r.slot_name, greatest(age(r.xmin), age(r.catalog_xmin))), format('SELECT pg_drop_replication_slot(%L);', r.slot_name),
+				   greatest(age(r.xmin), age(r.catalog_xmin))
+			FROM pg_replication_slots r WHERE r.xmin IS NOT NULL OR r.catalog_xmin IS NOT NULL
+			UNION ALL
+			SELECT format('prepared transaction %s (age %s, since %s)', p.gid, age(p.transaction), p.prepared), format('ROLLBACK PREPARED %L;', p.gid), age(p.transaction)
+			FROM pg_prepared_xacts p
+		) x WHERE x.age >= age(xid(d.quarantine_min_safexid)) ORDER BY x.age DESC LIMIT 1
+	) h ON d.block_cause = 'snapshot'
+	WHERE d.block_cause <> 'none'
+$fn$;
+COMMENT ON FUNCTION sift_internal.shrink_blocker(regclass) IS 'Internal: who holds the quarantine of a relation of Format 2.0 back (a backend, a replication slot, a prepared transaction, a standby, a VACUUM or the lock of the cut) and the statement that releases a named holder, for sift.health';
+
 -- sift.activity: what the background maintenance and the foreground jobs do now. kind: worker (a job that runs), queued (a job that waits) or summary (one row: the workers, the pace the
 -- maintenance keeps so as not to slow the statements of the database, and the shared memory). The columns of the summary are repeated on the other rows.
 CREATE OR REPLACE FUNCTION sift.activity()
 RETURNS TABLE (kind text, pid int4, relation regclass, part_id int8, job text, phase text, priority int4, done int8, total int8, progress_pct numeric,
 			   bytes_written int8, elapsed_ms int8, throughput_mb_s numeric, eta_s numeric, started_at timestamptz, wait_event text,
 			   workers_active int4, workers_max int4, pacer_mode text, pacer_delay_ms int4, oltp_active_backends int4,
-			   shm_used_bytes int8, shm_limit_bytes int8, shm_util_pct numeric, shm_refusals int8)
+			   shm_used_bytes int8, shm_limit_bytes int8, shm_util_pct numeric, shm_refusals int8, last_skip text, last_sqlstate text)
 	LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path = pg_catalog, sift, pg_temp AS $fn$
 	WITH pc AS (
 		SELECT * FROM sift_internal.maint_pacer()
@@ -144,15 +180,15 @@ RETURNS TABLE (kind text, pid int4, relation regclass, part_id int8, job text, p
 		   CASE WHEN NOT q.queued AND q.done > 0 THEN round((q.elapsed_s * greatest(q.total - q.done, 0) / q.done)::numeric, 1) END,
 		   q.started_at, q.wait_event,
 		   pc.workers_active, pc.workers_max, pc.pacer_mode, pc.pacer_delay_ms, pc.oltp_active_backends,
-		   shm.used, shm.lim, round(100.0 * shm.used / NULLIF(shm.lim, 0), 2), shm.refusals
+		   shm.used, shm.lim, round(100.0 * shm.used / NULLIF(shm.lim, 0), 2), shm.refusals, q.last_skip, q.last_sqlstate
 	FROM q CROSS JOIN pc CROSS JOIN shm
 	UNION ALL
 	SELECT 'summary', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
 		   pc.workers_active, pc.workers_max, pc.pacer_mode, pc.pacer_delay_ms, pc.oltp_active_backends,
-		   shm.used, shm.lim, round(100.0 * shm.used / NULLIF(shm.lim, 0), 2), shm.refusals
+		   shm.used, shm.lim, round(100.0 * shm.used / NULLIF(shm.lim, 0), 2), shm.refusals, NULL, NULL
 	FROM pc CROSS JOIN shm
 $fn$;
-COMMENT ON FUNCTION sift.activity() IS 'The maintenance jobs that run and wait now (kind worker and queued: relation, job, phase, priority, progress, bytes written, elapsed time, throughput, the time left, the wait event) and one summary row (the workers, the pace of the maintenance, the shared memory). The summary columns are on every row. Times are in ms and s, sizes in bytes.';
+COMMENT ON FUNCTION sift.activity() IS 'The maintenance jobs that run and wait now (kind worker and queued: relation, job, phase, priority, progress, bytes written, elapsed time, throughput, the time left, the wait event, why its last step did not end well and its SQLSTATE) and one summary row (the workers, the pace of the maintenance, the shared memory). The summary columns are on every row. Times are in ms and s, sizes in bytes.';
 
 -- sift.indexes: the columns of 5.1 first (kind, table and bytes keep their names), then the 6.0 columns. size is for the eye, size_bytes for a program; a ratio is NULL when its denominator is 0.
 CREATE OR REPLACE VIEW sift.indexes AS

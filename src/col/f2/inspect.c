@@ -1,7 +1,8 @@
 /*
- * col/f2/inspect.c - sift_index_size_breakdown(regclass) and sift.col_sections of format major 2: where the bytes of a sift_col index or a sift_table are, by category. Every block of the index is counted once, so the categories add up to
- * pg_relation_size: a page that is not part of a stream (metapage, manifest, allocator, delete vectors, slab) by its type, the streams of the live parts by section and, in the granule
- * section, by chunk, and what is free, quarantined or left over in a page as fsm_free and page_slack. sift.col_sections splits the chunks of an index by leaf.
+ * col/f2/inspect.c - sift_index_size_breakdown(regclass, exact) and sift.col_sections of format major 2: where the bytes of a sift_col index or a sift_table are, by category. Every block of the
+ * index is counted once, so the categories add up to pg_relation_size. By default the count reads the metadata alone (the manifest, the section directories and column statistics of the
+ * parts, the allocator root): the streams by section and column, the free blocks, the column deltas, and every other page as manifest_meta. exact reads every granule and every block: a
+ * page that is not part of a stream (metapage, manifest, allocator, delete vectors, slab) by its type and the exceptions of the chunks apart. sift.col_sections splits the chunks by leaf.
  */
 #include "postgres.h"
 
@@ -9,20 +10,29 @@
 #include "funcapi.h"
 #include "utils/builtins.h"
 #include "utils/rel.h"
+#include "utils/xid8.h"
 
 #include "col/am.h"
 #include "col/f2/meta.h"
 #include "col/f2/choices.h"
 #include "col/f2/f2.h"
 #include "col/f2/cache.h"
+#include "col/f2/cube/meta.h"
+#include "col/f2/marks.h"
+#include "col/f2/scope/scope.h"
+#include "col/f2/stats.h"
 #include "col/granule/int.h"
 #include "core/catname.h"
 #include "core/explain.h"
+#include "core/f2/fsm/fsm.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/f2/meta.h"
+#include "core/memtrack.h"
 #include "core/sql/api.h"
+#include "core/sql/sql.h"
 
 PG_FUNCTION_INFO_V1(sift_index_size_breakdown);
+PG_FUNCTION_INFO_V1(sift_shrink_detail);
 
 typedef enum SizeCat
 {
@@ -45,13 +55,32 @@ typedef enum SizeCat
 	CAT_MANIFEST_META,
 	CAT_FSM_FREE,
 	CAT_PAGE_SLACK,
+	CAT_GRANULE_TSTRIDE,
+	CAT_SKIP_INDEX,
+	CAT_SCOPE_L0_SLICE,
+	CAT_SCOPE_L1,
+	CAT_SCOPE_L2,
+	CAT_SCOPE_DAYBLOCKS,
+	CAT_SCOPE_TOPK,
+	CAT_SCOPE_MONTHMAP,
 	CAT_COUNT
 } SizeCat;
 
 static const char *const cat_names[CAT_COUNT] = {
 	"granule_tid", "granule_int", "granule_float", "granule_num", "granule_str", "granule_uuid", "granule_exc", "dicts", "zones_tstride", "preagg", "scope_meta", "tid_index",
-	"delvec_penddel", "l0_slab", "col_delta", "directories", "manifest_meta", "fsm_free", "page_slack"
+	"delvec_penddel", "l0_slab", "col_delta", "directories", "manifest_meta", "fsm_free", "page_slack", "tstride", "skip_index", "scope_l0_slice", "scope_l1", "scope_l2",
+	"scope_dayblocks", "scope_topk", "scope_monthmap"
 };
+
+/* What a census adds to: the categories in bytes, and the chunks of the first nleaf columns of each granule (chunk 0 is the _tid) in leaf (NULL, 0: by category) */
+typedef struct Census
+{
+	uint64		bytes[CAT_COUNT];
+	uint64		cols;			/* the column chunks counted so far (granule_bytes_fast) */
+	uint64	   *leaf;
+	int			nleaf;
+	bool		exact;
+} Census;
 
 static SizeCat
 chunk_cat(uint16 enc)
@@ -102,8 +131,11 @@ section_cat(uint16 tag)
 		case SEC_ZONES:
 		case SEC_KEY_MARKS:
 		case SEC_COL_STATS:
-		case SEC_GRANULE_TSTRIDE:
 			return CAT_ZONES_TSTRIDE;
+		case SEC_GRANULE_TSTRIDE:
+			return CAT_GRANULE_TSTRIDE;
+		case SEC_SKIP_INDEX:
+			return CAT_SKIP_INDEX;
 		case SEC_DELVEC:
 			return CAT_DELVEC_PENDDEL;
 		case SEC_PREAGG:
@@ -115,9 +147,22 @@ section_cat(uint16 tag)
 		case SEC_KTAB:
 		case SEC_RUNS:
 		case SEC_POINT:
-		case SEC_SKIP_INDEX:
 		case SEC_KLL:
 			return CAT_PREAGG;
+		case SEC_SCOPE_L0_SLICE:
+			return CAT_SCOPE_L0_SLICE;
+		case SEC_SCOPE_L1:
+			return CAT_SCOPE_L1;
+		case SEC_SCOPE_L2:
+		case SEC_SCOPE_L2_YEAR:
+			return CAT_SCOPE_L2;
+		case SEC_SCOPE_DAYBLOCKS:
+			return CAT_SCOPE_DAYBLOCKS;
+		case SEC_SCOPE_TOPK:
+			return CAT_SCOPE_TOPK;
+		case SEC_SCOPE_MONTHMAP:
+		case SEC_SCOPE_ENTITY_MONTH:
+			return CAT_SCOPE_MONTHMAP;
 		default:
 			return CAT_SCOPE_META;
 	}
@@ -147,9 +192,9 @@ page_cat(uint16 type)
 	}
 }
 
-/* The pages that are no stream of a live part, by type; the stream pages (SIFT_PT_DATA) are counted, and the free ones */
+/* exact: every block of the relation by its page type; the stream pages (SIFT_PT_DATA) are counted, and the free ones */
 static uint64
-census(Relation rel, uint64 *bytes)
+census_pages(Relation rel, uint64 *bytes)
 {
 	BlockNumber nblocks = RelationGetNumberOfBlocks(rel);
 	uint64		data_pages = 0;
@@ -178,9 +223,9 @@ census(Relation rel, uint64 *bytes)
 	return data_pages;
 }
 
-/* The chunks of the granules of a part: by encoding, the exception blocks apart; the framing of the granules and what lies between them goes with the _tid */
+/* exact: the chunks of every granule of a part by encoding, the exception blocks apart; the framing of the granules and what lies between them goes with the _tid */
 static uint64
-granule_bytes(Relation rel, const SiftPart *part, uint64 *bytes, uint64 *leaf, int nleaf)
+granule_bytes(Relation rel, const SiftPart *part, Census *c)
 {
 	uint64		covered = 0;
 
@@ -196,29 +241,95 @@ granule_bytes(Relation rel, const SiftPart *part, uint64 *bytes, uint64 *leaf, i
 		v = sift_granule_open_part(rel, part, rec, gd.data_len, &gd);
 		for (int i = 0; i < v.hdr->nchunks; i++)
 		{
-			SiftChunk	c;
+			SiftChunk	ch;
 			uint64		exc;
 
-			sift_chunk_open(&v, i, &c);
-			exc = c.exc_len;
-			chunks += c.ref->len;
-			if (i >= 1 && i <= nleaf)
+			sift_chunk_open(&v, i, &ch);
+			exc = ch.exc_len;
+			chunks += ch.ref->len;
+			if (i >= 1 && i <= c->nleaf)
 			{
-				leaf[i - 1] += c.ref->len;
+				c->leaf[i - 1] += ch.ref->len;
 				continue;
 			}
-			bytes[CAT_GRANULE_EXC] += exc;
-			bytes[chunk_cat(c.ref->enc)] += c.ref->len - Min(exc, c.ref->len);
+			c->bytes[CAT_GRANULE_EXC] += exc;
+			c->bytes[chunk_cat(ch.ref->enc)] += ch.ref->len - Min(exc, ch.ref->len);
 		}
-		bytes[CAT_GRANULE_TID] += gd.data_len - chunks;
+		c->bytes[CAT_GRANULE_TID] += gd.data_len - chunks;
 		covered += gd.data_len;
 	}
 	return covered;
 }
 
-/* The stream of a part: its sections by category, the rest of its pages as slack */
+static void
+add_column(Census *c, int col, uint16 enc, uint64 len)
+{
+	c->cols += len;
+	if (col < c->nleaf)
+		c->leaf[col] += len;
+	else
+		c->bytes[chunk_cat(enc)] += len;
+}
+
+static void
+add_chunk_ref(int col, const SiftChunkRef *ref, void *arg)
+{
+	add_column(arg, col, ref->enc, ref->len);
+}
+
+/* From the metadata: the bytes of each column and its dominant encoding from SEC_COL_STATS, else from the granule headers (exceptions stay with their column); the rest of the section is the _tid */
 static uint64
-stream_bytes(Relation rel, const SiftPart *part, uint64 *bytes, uint64 *leaf, int nleaf)
+granule_bytes_fast(Relation rel, const SiftPart *part, uint64 sec_len, Census *c)
+{
+	SiftColStats cs;
+	uint64		before = c->cols;
+
+	if (sift_part_col_stats(rel, part, &cs))
+		for (int col = 0; col < part->hdr.ncols; col++)
+		{
+			SiftPartColStat st = sift_col_stats_get(&cs, col);
+
+			add_column(c, col, st.dominant_enc, st.total_bytes);
+		}
+	else
+		sift_f2_part_chunk_refs(rel, part, add_chunk_ref, c);
+	c->bytes[CAT_GRANULE_TID] += sec_len - (c->cols - before);
+	return sec_len;
+}
+
+/* The packed summary of a scope (one SEC_SCOPE_HDR section): its stored bytes split in the shares its sections take of the raw object, what no level takes as scope_meta */
+static void
+scope_bytes(Relation rel, const SiftManifestScopeRef *ref, uint64 stored, Census *c)
+{
+	SiftScopeMeta m;
+	uint64		split = 0;
+
+	sift_f2_scope_open_ref(rel, ref, &m, SIFT_SMETA_OPEN_LAZY_TOPK);
+	{
+		const struct
+		{
+			SizeCat		cat;
+			uint64		len;
+		}			levels[] = {
+			{CAT_SCOPE_L0_SLICE, m.l0.len}, {CAT_SCOPE_L1, m.l1.len}, {CAT_SCOPE_L2, m.l2.len + m.l2_year.len}, {CAT_SCOPE_DAYBLOCKS, m.dayblocks.len},
+			{CAT_SCOPE_TOPK, m.topk_packed ? m.topk_stored : m.topk.len}, {CAT_SCOPE_MONTHMAP, m.monthmap.len + m.entity_month.len}
+		};
+
+		for (int i = 0; i < lengthof(levels) && m.len > 0; i++)
+		{
+			uint64		share = (uint64) ((double) stored * levels[i].len / m.len);
+
+			c->bytes[levels[i].cat] += share;
+			split += share;
+		}
+	}
+	c->bytes[CAT_SCOPE_META] += stored - split;
+	sift_scope_meta_close(&m);
+}
+
+/* The stream of a part (of a scope: ref): its sections by category, the rest of its pages as slack */
+static uint64
+stream_bytes(Relation rel, const SiftPart *part, const SiftManifestScopeRef *ref, Census *c)
 {
 	uint64		pages = SIFT_PAYLOAD_PAGES(part->hdr.stream_bytes);
 	uint64		counted = 0;
@@ -229,40 +340,89 @@ stream_bytes(Relation rel, const SiftPart *part, uint64 *bytes, uint64 *leaf, in
 		uint64		got = s->len;
 
 		if (s->tag == SEC_GRANULES)
-			got = granule_bytes(rel, part, bytes, leaf, nleaf);
+			got = c->exact ? granule_bytes(rel, part, c) : granule_bytes_fast(rel, part, s->len, c);
+		else if (s->tag == SEC_SCOPE_HDR && ref != NULL)
+			scope_bytes(rel, ref, s->len, c);
 		else
-			bytes[section_cat(s->tag)] += s->len;
+			c->bytes[section_cat(s->tag)] += s->len;
 		counted += got;
 	}
-	bytes[CAT_PAGE_SLACK] += pages * BLCKSZ - counted;
+	c->bytes[CAT_PAGE_SLACK] += pages * BLCKSZ - counted;
 	return pages;
 }
 
-/* Every block of the relation once: the categories in bytes, and the chunks of the first nleaf columns of each granule (chunk 0 is the _tid) in leaf (NULL, 0: by category) */
+/* The live parts and the held scopes, each opened in a context of its own: the pages of their streams */
 static uint64
-size_census(Relation rel, const SiftColMetaPageData *meta, uint64 *bytes, uint64 *leaf, int nleaf)
+census_streams(Relation rel, const SiftColMetaPageData *meta, const SiftManifestRead *all, Census *c)
 {
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift size census part");
+	MemoryContext old = MemoryContextSwitchTo(cx);
 	uint64		live_pages = 0;
-	SiftManifestRead all = sift_manifest_read_range(rel, NULL, NULL);
-	SiftManifestScopeRef *scopes;
 	int			nscopes;
-	uint64		data_pages;
+	SiftManifestScopeRef *scopes;
 
-	for (int i = 0; i < all.n; i++)
+	for (int i = 0; i < all->n; i++)
 	{
 		int			n;
-		SiftPartDesc *parts = sift_manifest_read_parts(rel, &all.entries[i], &n);
+		SiftPartDesc *parts = sift_manifest_read_parts(rel, &all->entries[i], &n);
 
 		for (int j = 0; j < n; j++)
+		{
+			CHECK_FOR_INTERRUPTS();
 			if (!(parts[j].ext_flags & SIFT_PART_EXT_REMOTE))
-				live_pages += stream_bytes(rel, sift_part_open_desc(rel, &parts[j], (uint32) all.entries[i].part_id), bytes, leaf, nleaf);
+				live_pages += stream_bytes(rel, sift_part_open_desc(rel, &parts[j], (uint32) all->entries[i].part_id), NULL, c);
+		}
+		MemoryContextReset(cx);
 	}
 	scopes = sift_manifest_read_scopes(rel, meta, &nscopes);
 	for (int i = 0; i < nscopes; i++)
 		if ((scopes[i].flags & SIFT_SCOPEREF_HELD) && scopes[i].header_blk != InvalidBlockNumber)
-			live_pages += stream_bytes(rel, sift_part_open(rel, scopes[i].header_blk, scopes[i].meta_gen, 0), bytes, leaf, nleaf);
-	data_pages = census(rel, bytes);
-	bytes[CAT_FSM_FREE] += (data_pages - Min(data_pages, live_pages)) * BLCKSZ;
+			live_pages += stream_bytes(rel, sift_part_open(rel, scopes[i].header_blk, scopes[i].meta_gen, 0), &scopes[i], c);
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(cx);
+	return live_pages;
+}
+
+/*
+ * From the metadata: the free blocks the allocator root counts that are in the file (the span between the end of the file and the high-water mark is never written, so it is free) and those
+ * past the high-water mark, the pages of the column delta chains; every other page is manifest_meta
+ */
+static void
+census_pages_fast(Relation rel, const SiftColMetaPageData *meta, const SiftManifestRead *all, uint64 live_pages, Census *c)
+{
+	BlockNumber nblocks = RelationGetNumberOfBlocks(rel);
+	SiftFsmStats st = sift_fsm_stats_fast(rel);
+	int64		free_blocks = (int64) (st.quarantine_blocks + st.meta_free) + (int64) nblocks - (int64) meta->high_water;
+	uint64		delta_pages = 0;
+	uint64		used;
+
+	for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
+		free_blocks += (int64) st.class_blocks[k];
+	free_blocks = Max(free_blocks, 0);
+	for (int i = 0; i < all->n; i++)
+		if (all->entries[i].flags & SIFT_PARTENTRY_HAS_COL_DELTA)
+			delta_pages += sift_manifest_read_col_delta(rel, &all->entries[i]).npages;
+	used = live_pages + (uint64) free_blocks + delta_pages;
+	c->bytes[CAT_FSM_FREE] += (uint64) free_blocks * BLCKSZ;
+	c->bytes[CAT_COL_DELTA] += delta_pages * BLCKSZ;
+	c->bytes[CAT_MANIFEST_META] += nblocks > used ? (nblocks - used) * BLCKSZ : 0;
+}
+
+/* Every block of the relation once: O(parts + scopes) from the metadata, or (exact) every granule and every block read */
+static uint64
+size_census(Relation rel, const SiftColMetaPageData *meta, Census *c)
+{
+	SiftManifestRead all = sift_manifest_read_range(rel, NULL, NULL);
+	uint64		live_pages = census_streams(rel, meta, &all, c);
+
+	if (c->exact)
+	{
+		uint64		data_pages = census_pages(rel, c->bytes);
+
+		c->bytes[CAT_FSM_FREE] += (data_pages - Min(data_pages, live_pages)) * BLCKSZ;
+	}
+	else
+		census_pages_fast(rel, meta, &all, live_pages, c);
 	return (uint64) RelationGetNumberOfBlocks(rel) * BLCKSZ;
 }
 
@@ -281,19 +441,19 @@ sift_index_size_breakdown(PG_FUNCTION_ARGS)
 	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
 	SiftApiRel	r;
 	Relation	rel = open_inspected(PG_GETARG_OID(0), &r);
-	uint64		bytes[CAT_COUNT] = {0};
+	Census		c = {.exact = PG_GETARG_BOOL(1)};
 	SiftColMetaPageData meta = sift_col_meta_read(rel);
-	uint64		total = size_census(rel, &meta, bytes, NULL, 0);
+	uint64		total = size_census(rel, &meta, &c);
 	Datum		values[4];
 	bool		nulls[4] = {false};
 
 	InitMaterializedSRF(fcinfo, 0);
-	for (int c = 0; c < CAT_COUNT; c++)
+	for (int k = 0; k < CAT_COUNT; k++)
 	{
-		values[0] = CStringGetTextDatum(cat_names[c]);
-		values[1] = Int64GetDatum((int64) bytes[c]);
-		values[2] = DirectFunctionCall1(float8_numeric, Float8GetDatum(total ? rint(bytes[c] * 10000.0 / total) / 100 : 0));
-		values[3] = DirectFunctionCall1(float8_numeric, Float8GetDatum(meta.total_rows ? rint((double) bytes[c] * 100 / meta.total_rows) / 100 : 0));
+		values[0] = CStringGetTextDatum(cat_names[k]);
+		values[1] = Int64GetDatum((int64) c.bytes[k]);
+		values[2] = DirectFunctionCall1(float8_numeric, Float8GetDatum(total ? rint(c.bytes[k] * 10000.0 / total) / 100 : 0));
+		values[3] = DirectFunctionCall1(float8_numeric, Float8GetDatum(meta.total_rows ? rint((double) c.bytes[k] * 100 / meta.total_rows) / 100 : 0));
 		tuplestore_putvalues(rsi->setResult, rsi->setDesc, values, nulls);
 	}
 	sift_api_close(&r, AccessShareLock);
@@ -309,7 +469,10 @@ put_section(ReturnSetInfo *rsi, const char *section, const char *leaf, uint64 by
 	tuplestore_putvalues(rsi->setResult, rsi->setDesc, v, nulls);
 }
 
-/* sift.col_sections(rel): the categories of the breakdown as sections, the chunks of a sift_col index by leaf; the rows add up to the size of the relation. The parts of a sift_table hold the columns of the schema they were written under, so its chunks stay by category */
+/*
+ * sift.col_sections(rel[, exact]): the categories of the breakdown as sections, the chunks of a sift_col index by leaf; the rows add up to the size of the relation. The parts of a sift_table hold
+ * the columns of the schema they were written under, so its chunks stay by category
+ */
 Datum
 sift_f2_sections(PG_FUNCTION_ARGS)
 {
@@ -317,19 +480,49 @@ sift_f2_sections(PG_FUNCTION_ARGS)
 	SiftApiRel	r;
 	Relation	rel = open_inspected(PG_GETARG_OID(0), &r);
 	const SiftColSchema *schema = r.am == SIFT_API_COL ? sift_col_rel(rel)->schema : NULL;
-	int			nleaf = schema != NULL ? schema->ncols : 0;
-	uint64		bytes[CAT_COUNT] = {0};
-	uint64	   *leaf = palloc0(Max(nleaf, 1) * sizeof(uint64));
+	Census		c = {.nleaf = schema != NULL ? schema->ncols : 0, .exact = PG_NARGS() > 1 && PG_GETARG_BOOL(1)};
 	SiftColMetaPageData meta = sift_col_meta_read(rel);
 
-	size_census(rel, &meta, bytes, leaf, nleaf);
+	c.leaf = palloc0(Max(c.nleaf, 1) * sizeof(uint64));
+	size_census(rel, &meta, &c);
 	InitMaterializedSRF(fcinfo, 0);
-	for (int c = 0; c < nleaf; c++)
-		put_section(rsi, "chunks", schema->cols[c].path != NULL && schema->cols[c].path[0] != '\0' ? schema->cols[c].path : NameStr(TupleDescAttr(rel->rd_att, schema->cols[c].attno - 1)->attname), leaf[c]);
-	for (int c = 0; c < CAT_COUNT; c++)
-		put_section(rsi, cat_names[c], NULL, bytes[c]);
+	for (int i = 0; i < c.nleaf; i++)
+		put_section(rsi, "chunks", schema->cols[i].path != NULL && schema->cols[i].path[0] != '\0' ? schema->cols[i].path : NameStr(TupleDescAttr(rel->rd_att, schema->cols[i].attno - 1)->attname), c.leaf[i]);
+	for (int k = 0; k < CAT_COUNT; k++)
+		put_section(rsi, cat_names[k], NULL, c.bytes[k]);
 	sift_api_close(&r, AccessShareLock);
 	return (Datum) 0;
+}
+
+/* What keeps the quarantine of the allocator from being reused or cut: a VACUUM that reads, a standby, a snapshot older than its oldest extent, else the lock a cut did not get */
+static const char *
+block_cause(const SiftColMetaPageData *meta, const SiftFsmQuarantinePeek *p)
+{
+	bool		held = FullTransactionIdIsValid(p->min_safexid);
+
+	if (p->blocks > 0 && p->vacuum_reading)
+		return "vacuum_read";
+	if (held && FullTransactionIdIsValid(p->standby_horizon) && !FullTransactionIdPrecedes(p->min_safexid, p->standby_horizon))
+		return "standby";
+	if (held && !FullTransactionIdPrecedes(p->min_safexid, p->horizon))
+		return "snapshot";
+	return meta->shrink_blocked > 0 ? "lock" : "none";
+}
+
+/* sift_internal.shrink_detail(rel): the quarantine of a relation of format major 2 and what holds it, from Block 1 and the head page of the queue */
+Datum
+sift_shrink_detail(PG_FUNCTION_ARGS)
+{
+	SiftApiRel	r;
+	Relation	rel = open_inspected(PG_GETARG_OID(0), &r);
+	SiftColMetaPageData meta = sift_col_meta_read(rel);
+	SiftFsmQuarantinePeek p = sift_fsm_quarantine_peek(rel);
+	Datum		v[6] = {Int64GetDatum((int64) p.blocks), FullTransactionIdGetDatum(p.min_safexid), FullTransactionIdGetDatum(p.horizon),
+	FullTransactionIdGetDatum(p.standby_horizon), BoolGetDatum(p.vacuum_reading), CStringGetTextDatum(block_cause(&meta, &p))};
+	bool		nulls[6] = {false, !FullTransactionIdIsValid(p.min_safexid), !FullTransactionIdIsValid(p.horizon), !FullTransactionIdIsValid(p.standby_horizon)};
+
+	sift_api_close(&r, AccessShareLock);
+	return sift_result_row(fcinfo, v, nulls);
 }
 
 /* The counts of an index of Format 2.0 as EXPLAIN (SIFT) reports them: its parts and the rows and dead rows its manifest holds */

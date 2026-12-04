@@ -34,11 +34,13 @@ enum QueueCol
 	MQ_BYTES_WRITTEN,
 	MQ_STARTED_AT,
 	MQ_QUEUED,
+	MQ_LAST_SKIP,
+	MQ_LAST_SQLSTATE,
 	MQ_NCOLS
 };
 
 static const Oid queue_types[MQ_NCOLS] = {
-	INT4OID, OIDOID, INT8OID, TEXTOID, TEXTOID, INT4OID, INT8OID, INT8OID, INT8OID, TIMESTAMPTZOID, BOOLOID
+	INT4OID, OIDOID, INT8OID, TEXTOID, TEXTOID, INT4OID, INT8OID, INT8OID, INT8OID, TIMESTAMPTZOID, BOOLOID, TEXTOID, TEXTOID
 };
 
 /* columns of sift_internal.maint_pacer, in the order of sql/6.0/15-unified-api.sql */
@@ -102,6 +104,10 @@ sift_maint_queue(PG_FUNCTION_ARGS)
 		v[MQ_BYTES_WRITTEN] = Int64GetDatum((int64) q->bytes_written);
 		v[MQ_STARTED_AT] = TimestampTzGetDatum(q->started_at);
 		v[MQ_QUEUED] = BoolGetDatum(q->queued);
+		nulls[MQ_LAST_SKIP] = q->last_skip == SIFT_SKIP_NONE;
+		v[MQ_LAST_SKIP] = CStringGetTextDatum(sift_maint_skip_name(q->last_skip));
+		nulls[MQ_LAST_SQLSTATE] = q->last_sqlstate == 0;
+		v[MQ_LAST_SQLSTATE] = CStringGetTextDatum(unpack_sql_state((int) q->last_sqlstate));
 		tuplestore_putvalues(rsi->setResult, rsi->setDesc, v, nulls);
 	}
 	return (Datum) 0;

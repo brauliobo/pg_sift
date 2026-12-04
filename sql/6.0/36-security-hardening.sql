@@ -378,9 +378,10 @@ RETURNS TABLE (relation regclass, severity text, check_name text, detail text, a
 		FROM st s WHERE s.am = 'sift_table' AND s.format_major >= 2 AND NOT s.quarantined AND sift_internal.table_options_unapplied(s.relation)
 		UNION ALL
 		SELECT s.relation, 'warn', 'tail_shrink_blocked',
-			   format('%s (%s%%) free space blocked by %s', pg_size_pretty(s.free_bytes), round(100.0 * s.free_bytes / s.size_bytes, 1), s.shrink_blocked_by),
-			   format('SELECT * FROM sift.maintain(%L);', s.relation::text)
-		FROM st s WHERE s.free_bytes >= 4194304 AND s.free_bytes * 100 >= s.size_bytes * 15 AND s.shrink_blocked_by IS NOT NULL
+			   format('%s (%s%%) free space blocked by %s', pg_size_pretty(s.free_bytes), round(100.0 * s.free_bytes / s.size_bytes, 1), coalesce(b.what, s.shrink_blocked_by)),
+			   coalesce(b.action, format('SELECT * FROM sift.maintain(%L);', s.relation::text))
+		FROM st s LEFT JOIN LATERAL sift_internal.shrink_blocker(CASE WHEN s.format_major >= 2 AND NOT s.quarantined THEN s.relation END) b ON true
+		WHERE s.free_bytes >= 4194304 AND s.free_bytes * 100 >= s.size_bytes * 15 AND s.shrink_blocked_by IS NOT NULL
 		UNION ALL
 		SELECT s.relation, 'warn', 'high_dead_rows', format('%s%% dead rows (%s rows)', s.dead_pct, s.dead_rows),
 			   CASE WHEN c.async_off THEN 'ALTER SYSTEM SET sift.async_maintenance = on; SELECT pg_reload_conf();'
@@ -401,12 +402,37 @@ RETURNS TABLE (relation regclass, severity text, check_name text, detail text, a
 			   format('VACUUM %s;', s.table_name)
 		FROM st s WHERE s.am = 'sift_col' AND s.relpages >= 64 AND s.relallvisible::numeric / s.relpages < 0.5
 		UNION ALL
-		SELECT NULL::regclass, 'info', 'shared_cache_pressure',
-			   format('Shared cache (%s) at %s%% utilization (%s refusals)', pg_size_pretty(sum(p.limit_bytes)),
-					  round(100.0 * sum(p.used_bytes) / sum(p.limit_bytes)), sum(p.refusals)),
+		SELECT s.relation, 'info', 'parallel_gather_disabled',
+			   format('max_parallel_workers_per_gather = 0: every scan of these %s runs in one process', pg_size_pretty(s.size_bytes)),
+			   'ALTER SYSTEM SET max_parallel_workers_per_gather = 2; SELECT pg_reload_conf();'
+		FROM st s WHERE s.format_major >= 2 AND s.size_bytes > 104857600 AND current_setting('max_parallel_workers_per_gather')::int = 0
+		UNION ALL
+		SELECT s.relation, 'info', 'deprecated_reloptions',
+			   format('Options of Format 1 that Format 2.0 no longer documents: %s', string_agg(format('%s (%s)', o.name, o.successor), ', ' ORDER BY o.name)),
+			   format('ALTER INDEX %s RESET (%s);', s.relation, string_agg(o.name, ', ' ORDER BY o.name))
+		FROM st s JOIN pg_class c ON c.oid = s.relation
+		CROSS JOIN LATERAL (SELECT split_part(x, '=', 1) AS name, sift_internal.removed_col_options() ->> split_part(x, '=', 1) AS successor FROM unnest(c.reloptions) x) o
+		WHERE s.am = 'sift_col' AND s.format_major >= 2 AND o.successor IS NOT NULL
+		GROUP BY s.relation
+		UNION ALL
+		SELECT NULL::regclass, 'warn', 'shared_cache_pressure',
+			   format('Shared cache pool %s (%s) at %s%% utilization (%s evictions, %s refusals%s)', p.pool, pg_size_pretty(p.limit_bytes), p.util_pct, p.evictions, p.refusals,
+					  CASE WHEN NOT p.shared THEN ', not shared: ' || coalesce(p.reason, 'no shared memory') ELSE '' END),
 			   format('ALTER SYSTEM SET sift.shared_cache_kb = %L; SELECT pg_reload_conf();', (SELECT shared_kb * 2 FROM cfg) || 'kB')
 		FROM sift_internal.shared_memory_pools_visible() p
-		WHERE rel IS NULL HAVING sum(p.limit_bytes) > 0 AND (sum(p.refusals) > 0 OR bool_or(NOT p.shared) OR 100.0 * sum(p.used_bytes) / sum(p.limit_bytes) >= 90)
+		WHERE rel IS NULL AND p.limit_bytes > 0 AND (p.util_pct >= 90 OR p.refusals > 0 OR p.evictions > 1000 OR NOT p.shared)
+		UNION ALL
+		SELECT NULL::regclass, 'warn', 'maint_workers_starved',
+			   format('sift.async_maintenance is on but no maintenance worker can start (sift.max_maint_workers = %s, max_worker_processes = %s)',
+					  current_setting('sift.max_maint_workers'), current_setting('max_worker_processes')),
+			   'ALTER SYSTEM SET sift.max_maint_workers = 2; SELECT pg_reload_conf();'
+		FROM sift_internal.maint_pacer() p CROSS JOIN cfg c
+		WHERE rel IS NULL AND NOT c.async_off AND p.workers_max = 0
+		UNION ALL
+		SELECT NULL::regclass, 'warn', 'shared_preload_missing',
+			   'pg_sift is not in shared_preload_libraries: the maintenance launcher that starts with the server and the heartbeat of the standby horizon are off (sessions start the workers they need); restart the server after the change',
+			   format('ALTER SYSTEM SET shared_preload_libraries = %L;', concat_ws(', ', nullif(current_setting('shared_preload_libraries'), ''), 'pg_sift'))
+		WHERE rel IS NULL AND NOT sift_internal.preloads('shared_preload_libraries')
 		UNION ALL
 		SELECT NULL::regclass, 'info', 'extension_not_preloaded', 'pg_sift is not preloaded; the first statement of each session is planned twice', sift_internal.preload_hint()
 		WHERE rel IS NULL AND sift_internal.preload_hint() IS NOT NULL
@@ -419,7 +445,7 @@ CREATE OR REPLACE FUNCTION sift.activity()
 RETURNS TABLE (kind text, pid int4, relation regclass, part_id int8, job text, phase text, priority int4, done int8, total int8, progress_pct numeric,
 			   bytes_written int8, elapsed_ms int8, throughput_mb_s numeric, eta_s numeric, started_at timestamptz, wait_event text,
 			   workers_active int4, workers_max int4, pacer_mode text, pacer_delay_ms int4, oltp_active_backends int4,
-			   shm_used_bytes int8, shm_limit_bytes int8, shm_util_pct numeric, shm_refusals int8)
+			   shm_used_bytes int8, shm_limit_bytes int8, shm_util_pct numeric, shm_refusals int8, last_skip text, last_sqlstate text)
 	LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path = pg_catalog, sift, pg_temp AS $fn$
 	WITH pc AS (
 		SELECT * FROM sift_internal.maint_pacer()
@@ -441,12 +467,12 @@ RETURNS TABLE (kind text, pid int4, relation regclass, part_id int8, job text, p
 		   CASE WHEN NOT q.queued AND q.done > 0 THEN round((q.elapsed_s * greatest(q.total - q.done, 0) / q.done)::numeric, 1) END,
 		   q.started_at, q.wait_event,
 		   pc.workers_active, pc.workers_max, pc.pacer_mode, pc.pacer_delay_ms, pc.oltp_active_backends,
-		   shm.used, shm.lim, round(100.0 * shm.used / NULLIF(shm.lim, 0), 2), shm.refusals
+		   shm.used, shm.lim, round(100.0 * shm.used / NULLIF(shm.lim, 0), 2), shm.refusals, q.last_skip, q.last_sqlstate
 	FROM q CROSS JOIN pc CROSS JOIN shm
 	UNION ALL
 	SELECT 'summary', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
 		   pc.workers_active, pc.workers_max, pc.pacer_mode, pc.pacer_delay_ms, pc.oltp_active_backends,
-		   shm.used, shm.lim, round(100.0 * shm.used / NULLIF(shm.lim, 0), 2), shm.refusals
+		   shm.used, shm.lim, round(100.0 * shm.used / NULLIF(shm.lim, 0), 2), shm.refusals, NULL, NULL
 	FROM pc CROSS JOIN shm
 $fn$;
 

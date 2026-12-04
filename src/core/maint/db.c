@@ -1,7 +1,7 @@
 /*
  * core/maint/db.c - what the queue of maint_sched.h knows of each database: the backoff after a refused connection and the hold while a statement waits for the workers of the database to leave.
  */
-#include "core/maint/sched.h"
+#include "core/maint/sched_pick.h"
 
 #include "datatype/timestamp.h"
 
@@ -109,6 +109,21 @@ sift_maint_db_held(const SiftMaintShmem *m, Oid db, TimestampTz now)
 	return idx >= 0 && sift_maint_db_state_blocks(&m->dbstate[idx], now);
 }
 
+/* The queued requests of db say why they wait: their workers cannot connect */
+static void
+note_backoff(SiftMaintShmem *m, Oid db)
+{
+	int			d = m->db_dir_overflow == 0 ? sift_maint_db_dir_find(m, db) : -1;
+
+	if (m->db_dir_overflow == 0)
+		for (int i = d >= 0 ? m->db_dir[d].head : -1; i >= 0; i = m->slot[i].db_next)
+			m->slot[i].last_skip = SIFT_SKIP_DB_CONNECT_BACKOFF;
+	else
+		for (uint32 at = 0; at < m->nqueued; at++)
+			if (m->slot[m->queued[at]].db == db)
+				m->slot[m->queued[at]].last_skip = SIFT_SKIP_DB_CONNECT_BACKOFF;
+}
+
 uint32
 sift_maint_db_connect_failed(SiftMaintShmem *m, TimestampTz now, Oid db)
 {
@@ -120,6 +135,7 @@ sift_maint_db_connect_failed(SiftMaintShmem *m, TimestampTz now, Oid db)
 	{
 		failures = ++e->failures;
 		e->until = now + Min((TimestampTz) SIFT_MAINT_CONNECT_BACKOFF_US << Min(failures - 1, 5), SIFT_MAINT_CONNECT_BACKOFF_MAX_US);
+		note_backoff(m, db);
 	}
 	sift_shm_unlock(&m->lock);
 	return failures;

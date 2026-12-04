@@ -153,6 +153,12 @@ sift_fsm_lock_list_page(Relation rel, BlockNumber blk, uint16 size_class)
 	return read_list_page(rel, blk, size_class, BUFFER_LOCK_EXCLUSIVE);
 }
 
+Buffer
+sift_fsm_share_list_page(Relation rel, BlockNumber blk, uint16 size_class)
+{
+	return read_list_page(rel, blk, size_class, BUFFER_LOCK_SHARE);
+}
+
 void
 sift_fsm_init_list_page(Page page, uint16 size_class, uint16 flags, BlockNumber next)
 {

@@ -11,6 +11,7 @@
 #include "core/f2/meta.h"
 #include "core/f2/meta_prefix.h"
 #include "core/shm/manifest.h"
+#include "core/worker.h"
 
 #define SIFT_COL_MAINT_ERR_LEN	160
 
@@ -132,6 +133,15 @@ extern void sift_col_meta_set_heard(Relation rel, bool heard, uint32 witness, Tr
 extern void sift_col_meta_set_probed(Relation rel, uint32 witness);
 /* Current whole track_changes trigger witness on heap for index; false when trigger is missing or disabled */
 extern bool sift_f2_track_trigger_witness(Relation heap, Relation index, uint32 *witness);
+
+/*
+ * The note of a step of the maintenance or a VACUUM that ended well (when, the job, its time; the failures in a row cleared), and of one that failed (the failures, when, the SQLSTATE and the
+ * message): what sift.status, sift.worker_state and sift.worker_history read. A burst step (a slab flush) notes at most every SIFT_META_OK_BURST_US while nothing failed, so a stream of them
+ * writes no record of block 0 each
+ */
+#define SIFT_META_OK_BURST_US	(5 * USECS_PER_SEC)
+extern void sift_col_meta_note_ok(Relation rel, SiftJob job, TimestampTz start, bool burst);
+extern void sift_col_meta_note_failure(Relation rel, const ErrorData *err);
 
 /* The metapage and the partition entries its inline summary keeps, in one read of block 0; *inline_entries is NULL, *n 0, when it keeps none */
 extern SiftColMetaPageData sift_col_meta_read_inline(Relation rel, SiftPartitionEntry **inline_entries, int *n);

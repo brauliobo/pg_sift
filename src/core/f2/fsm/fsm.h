@@ -236,6 +236,18 @@ typedef struct SiftFsmStats
 
 /* Walks every list and checks it (counts, magics, checksums, no block twice); ERROR when the allocator is damaged */
 extern SiftFsmStats sift_fsm_check(Relation rel);
+/* What holds the quarantine of released extents back, in O(1): its blocks, the oldest safexid on its head page, the horizons a reclaim compares it with and whether a VACUUM reads */
+typedef struct SiftFsmQuarantinePeek
+{
+	uint64		blocks;
+	FullTransactionId min_safexid;	/* invalid: the queue is empty or its head page is reusable at once */
+	FullTransactionId horizon;
+	FullTransactionId standby_horizon;	/* invalid: no standby streams */
+	bool		vacuum_reading;
+} SiftFsmQuarantinePeek;
+
+extern SiftFsmQuarantinePeek sift_fsm_quarantine_peek(Relation rel);
+
 /* O(1) counts from Block 1 (SIFT_FSM_BLKNO) without walking or sorting the free lists */
 extern SiftFsmStats sift_fsm_stats_fast(Relation rel);
 extern uint64 sift_fsm_reusable_blocks(Relation rel);

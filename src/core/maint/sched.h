@@ -131,6 +131,19 @@ typedef enum SiftMaintStep
 	SIFT_MSTEP_GONE
 } SiftMaintStep;
 
+/* Why a request waits: the last step of its slot found the lock busy, yielded to the statements, met an unsettled deletion, failed, its database refused the workers or the index is out of service */
+typedef enum SiftMaintSkip
+{
+	SIFT_SKIP_NONE,
+	SIFT_SKIP_LOCK_BUSY,
+	SIFT_SKIP_PACER_OLTP,
+	SIFT_SKIP_UNSETTLED_DV,
+	SIFT_SKIP_ERROR,
+	SIFT_SKIP_DB_CONNECT_BACKOFF,
+	SIFT_SKIP_QUARANTINED,
+	SIFT_SKIP_N
+} SiftMaintSkip;
+
 typedef enum SiftMaintMode
 {
 	SIFT_MAINT_MODE_OFF,
@@ -192,7 +205,7 @@ typedef struct SiftMaintSlot
 	uint32		crashes;
 	uint8		phase;
 	uint16		active_pos;
-	uint8		pad0[4];
+	uint32		last_sqlstate;	/* the SQLSTATE (MAKE_SQLSTATE) of the last step that failed with an ERROR, 0: none */
 	uint64		done;
 	uint64		total;
 	uint64		bytes_written;
@@ -206,7 +219,8 @@ typedef struct SiftMaintSlot
 	uint16		age_pos;		/* position in ready_age[bucket] */
 	uint16		db_dir_idx;		/* index in db_dir[] (SIFT_MAINT_NO_POS = none) */
 	uint8		heap_flags;		/* SIFT_HEAP_* membership flags */
-	uint8		pad1[3];
+	uint8		last_skip;		/* SiftMaintSkip: why the last step of the slot did not end well */
+	uint8		pad1[2];
 } SiftMaintSlot;
 
 typedef struct SiftMaintWorkerSlot
@@ -370,7 +384,18 @@ typedef struct SiftMaintRow
 	uint64		bytes_written;
 	TimestampTz started_at;
 	bool		queued;
+	SiftMaintSkip last_skip;
+	uint32		last_sqlstate;
 } SiftMaintRow;
+
+/* What the queue holds of one relation: whether a step of it runs, the earliest retry of a request that waits, and the last reason a step of it did not end well */
+typedef struct SiftMaintRelState
+{
+	bool		running;
+	TimestampTz next_retry;		/* 0: no request waits */
+	SiftMaintSkip last_skip;
+	uint32		last_sqlstate;
+} SiftMaintRelState;
 
 /* What sift.maint_pacer() reads: the workers are the queue's, the mode and the delay are the pacer's (the host fills them) */
 typedef struct SiftMaintStatus
@@ -510,6 +535,11 @@ extern void sift_maint_fg_note(SiftMaintShmem *m, bool write);
 /* A coherent copy of the table without the lock of the writers (a seqlock, the lock after SIFT_MAINT_SNAP_TRIES misses): the rows sorted by priority, the running ones first */
 #define SIFT_MAINT_SNAP_TRIES	8
 extern int	sift_maint_snapshot(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintRow *rows, SiftMaintStatus *status);
+/* The slots of (db, rel), read under the lock of the queue through its (db, rel) bucket */
+extern SiftMaintRelState sift_maint_rel_state(SiftMaintShmem *m, Oid db, Oid rel);
+extern const char *sift_maint_skip_name(SiftMaintSkip why);
+/* The reason (and the SQLSTATE of an ERROR, 0 keeps the one noted) the step of a claim ended as it did; nothing when the claim is no longer the caller's */
+extern void sift_maint_note_skip(SiftMaintShmem *m, const SiftMaintClaim *claim, int pid, SiftMaintSkip why, uint32 sqlstate);
 
 #ifndef SIFT_SHM_STANDALONE
 #include "storage/lockdefs.h"
@@ -547,6 +577,12 @@ extern void sift_maint_assign_naptime(int newval, void *extra);
 /* The step of every claim the workers of the queue run (core/maint/step.c) */
 extern SiftMaintStep sift_maint_step(const SiftMaintClaim *claim, void *arg);
 extern SiftMaintStep sift_maint_storage_step(Relation rel, const SiftMaintClaim *claim);
+/* The failure of a step of a relation of format major 2, noted on its metapage */
+extern void sift_maint_storage_failed(Relation rel, const ErrorData *err);
+/* A step that failed: its failure noted on the relation (core/maint/step.c) */
+extern void sift_maint_step_failed(const SiftMaintClaim *claim, const ErrorData *err);
+/* Why the step that runs now ends as it does, when the result alone does not say it (a quarantined index, an unsettled deletion): the worker notes it in the slot of the claim */
+extern void sift_maint_skip(SiftMaintSkip why);
 extern void sift_maint_rescan_db(void);
 extern int	sift_pacer_wal_rate_kbps(uint64 window_wal_bytes, int64 elapsed_ms);
 extern Size sift_maint_worker_budget_bytes(int nparticipants, int noperators);
