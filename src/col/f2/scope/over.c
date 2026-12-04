@@ -373,35 +373,31 @@ rowset_index(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a)
 {
 	SiftScopePairMap *pm;
 	uint64	   *kr;				/* key ordinal << 32 | run */
-	size_t		n = 0,
-				cap;
+	uint64		lo,
+				hi;
+	size_t		n = 0;
 
 	if (a->nruns == 0)
 		return;
 	pm = sift_f2s_pairs(p);
 	if (pm->base != NULL)
 		pm = p->pm_object;
-	kr = MemoryContextAllocHuge(CurrentMemoryContext, (cap = a->nruns) * sizeof(uint64));
 	for (uint32 j = 0; j < a->nruns; j++)
-	{
-		uint64		lo,
-					hi;
-
+		if (sift_spm_find(pm, a->member[a->run_first[j]], &lo, &hi))
+			n += hi - lo;
+	kr = sift_f2s_pairs_array(n, sizeof(uint64));
+	n = 0;
+	for (uint32 j = 0; j < a->nruns; j++)
 		if (sift_spm_find(pm, a->member[a->run_first[j]], &lo, &hi))
 			for (uint64 q = lo; q < hi; q++)
-			{
-				if (n == cap)
-					kr = repalloc_huge(kr, (cap *= 2) * sizeof(uint64));
 				kr[n++] = (uint64) pm->key_ordinals[q] << 32 | j;
-			}
-	}
 	qsort(kr, n, sizeof(uint64), sift_cmp_u64);
 	a->nkeys = 0;
 	for (size_t i = 0; i < n; i++)
 		a->nkeys += i == 0 || kr[i] >> 32 != kr[i - 1] >> 32;
 	a->key_val = palloc(Max(a->nkeys, 1) * sizeof(int64));
 	a->key_off = palloc((a->nkeys + 1) * sizeof(uint32));
-	a->key_run = MemoryContextAllocHuge(CurrentMemoryContext, Max(n, 1) * sizeof(uint32));
+	a->key_run = sift_f2s_pairs_array(n, sizeof(uint32));
 	for (size_t i = 0, k = 0; i < n; i++)
 	{
 		if (i == 0 || kr[i] >> 32 != kr[i - 1] >> 32)

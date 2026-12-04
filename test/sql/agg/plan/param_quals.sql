@@ -91,6 +91,7 @@ CREATE TABLE pqc (id bigint, k int, v int) PARTITION BY LIST (k);
 CREATE TABLE pqc0 PARTITION OF pqc FOR VALUES IN (0);
 CREATE TABLE pqc1 PARTITION OF pqc FOR VALUES IN (1);
 CREATE TABLE pqc2 PARTITION OF pqc FOR VALUES IN (2);
+-- two partitions of 200,000 rows beside one of 30: pricing by the first partition alone would be off by four orders of magnitude
 INSERT INTO pqc SELECT i, CASE WHEN i <= 30 THEN 0 ELSE 1 + i % 2 END, i % 10 FROM generate_series(1, 400000) i;
 CREATE TABLE pqf AS TABLE pqc;
 CREATE INDEX pqc_col ON pqc USING sift_col (id, k, v);

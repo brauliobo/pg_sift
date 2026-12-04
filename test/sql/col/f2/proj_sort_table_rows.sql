@@ -23,6 +23,7 @@ DROP TABLE st, sh;
 -- the table it leaves out by its WHERE: it costs far less than a pass over the table and serves the statement.
 SET client_min_messages = warning;
 CREATE TABLE sp (k int, g int, v int) USING sift_table WITH (autovacuum_enabled = false);
+-- 100,000 rows of which the projection holds 1,000: a pass over the table must cost far more than the projection scan
 INSERT INTO sp SELECT i, i % 100, i * 10 FROM generate_series(1, 100000) i;
 VACUUM sp;
 SELECT sift.create_projection('sp', 'sp_g0', 'ORDER BY k WHERE g = 0');

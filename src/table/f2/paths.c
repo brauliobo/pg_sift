@@ -159,7 +159,7 @@ void
 sift_tbl_f2_paths_changed(Relation rel)
 {
 	sift_tbl_f2_flush_all_slabs(rel);
-	sift_f2_store_invalidate(rel);
+	sift_f2_rel_invalidate(RelationGetRelid(rel));
 }
 
 int

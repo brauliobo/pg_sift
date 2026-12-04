@@ -23,6 +23,7 @@
 #include "utils/timestamp.h"
 
 #include "col/f2/meta.h"
+#include "col/f2/store/store.h"
 #include "col/f2/tier/host.h"
 #include "core/cachebudget.h"
 #include "core/owner_sql.h"
@@ -47,7 +48,7 @@ owner_execute(const SiftOwnerSql *q)
 	policies_relid = relid;
 	sift_owner_sql(relid, q);
 	if (!q->read_only)
-		CacheInvalidateRelcacheByRelid(relid);
+		sift_f2_rel_invalidate(relid);
 }
 
 static char *
@@ -253,10 +254,9 @@ static const SiftCacheKind policies_kind = {"tier_policies", policies_oldest, po
  * (owner_execute), as DDL does
  */
 static void
-policies_invalidated(Datum arg, Oid relid)
+policies_invalidated(Datum arg pg_attribute_unused(), int cacheid pg_attribute_unused(), uint32 hashvalue)
 {
-	(void) arg;
-	if (!OidIsValid(relid) || relid == policies_relid)
+	if (hashvalue == 0 || hashvalue == GetSysCacheHashValue1(RELOID, ObjectIdGetDatum(policies_relid)))
 		policies_changes++;
 }
 
@@ -267,7 +267,7 @@ policy_context(void)
 	{
 		policy_cx = sift_cache_create_context("sift cache tier policies");
 		sift_cache_register(&policies_kind);
-		CacheRegisterRelcacheCallback(policies_invalidated, (Datum) 0);
+		CacheRegisterSyscacheCallback(RELOID, policies_invalidated, (Datum) 0);
 	}
 	return policy_cx;
 }

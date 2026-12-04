@@ -344,10 +344,10 @@ sift_table_scope_option(Relation rel)
 }
 
 void
-sift_f2_store_invalidate(Relation rel)
+sift_f2_rel_invalidate(Oid relid)
 {
 	Relation	classrel = table_open(RelationRelationId, AccessShareLock);
-	HeapTuple	tup = SearchSysCache1(RELOID, ObjectIdGetDatum(RelationGetRelid(rel)));
+	HeapTuple	tup = SearchSysCache1(RELOID, ObjectIdGetDatum(relid));
 
 	if (HeapTupleIsValid(tup))
 	{

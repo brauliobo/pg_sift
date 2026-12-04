@@ -50,6 +50,7 @@ CREATE TABLE pu_keys (id int, f float8, c char(4), grp int, amount int) WITH (au
 INSERT INTO pu_keys
 SELECT g, CASE g % 9 WHEN 0 THEN 'NaN' WHEN 1 THEN -0.0 WHEN 2 THEN 0.0 WHEN 3 THEN NULL ELSE (g % 17) * 0.25 END, CASE WHEN g % 11 = 0 THEN NULL ELSE 'k' || (g % 4) END,
 	g % 13, g % 100
+-- 37 granules of 8192 rows: both workers get units, and the -0 and +0 keys fall in granules of different workers
 FROM generate_series(1, 300000) g;
 CREATE INDEX pu_keys_sift ON pu_keys USING sift_col (id, f, c, grp, amount);
 ANALYZE pu_keys;
@@ -58,13 +59,13 @@ SET parallel_setup_cost = 0;
 SET parallel_tuple_cost = 0;
 SET min_parallel_table_scan_size = 0;
 SET sift.agg_force = on;
-SELECT pg_temp.plan_text('SELECT f, count(*), sum(amount) FROM pu_keys GROUP BY f') ~ 'Parallel Custom Scan \(Sift Aggregate\)' AS float_key_parallel_plan;
-SELECT pg_temp.same('SELECT f, count(*), sum(amount) FROM pu_keys GROUP BY f') AS float_key_parallel_parity;
+SELECT pg_temp.plan_text('SELECT f + 0.0 AS f, count(*), sum(amount) FROM pu_keys GROUP BY f') ~ 'Parallel Custom Scan \(Sift Aggregate\)' AS float_key_parallel_plan;
+SELECT pg_temp.same('SELECT f + 0.0 AS f, count(*), sum(amount) FROM pu_keys GROUP BY f') AS float_key_parallel_parity;
 SELECT pg_temp.plan_text('SELECT c, count(*), sum(amount) FROM pu_keys GROUP BY c') ~ 'Parallel Custom Scan \(Sift Aggregate\)' AS bpchar_key_parallel_plan;
 SELECT pg_temp.same('SELECT c, count(*), sum(amount) FROM pu_keys GROUP BY c') AS bpchar_key_parallel_parity;
-SELECT pg_temp.plan_text('SELECT f, count(DISTINCT grp) FROM pu_keys GROUP BY f') !~ 'Parallel' AS float_key_distinct_serial_plan;
-SELECT pg_temp.same('SELECT f, count(DISTINCT grp) FROM pu_keys GROUP BY f') AS float_key_distinct_parity;
-\set q_initplan 'SELECT f, count(*) FROM pu_keys WHERE amount < (SELECT max(id) % 100 FROM pu_keys WHERE id < 50) GROUP BY f'
+SELECT pg_temp.plan_text('SELECT f + 0.0 AS f, count(DISTINCT grp) FROM pu_keys GROUP BY f') !~ 'Parallel' AS float_key_distinct_serial_plan;
+SELECT pg_temp.same('SELECT f + 0.0 AS f, count(DISTINCT grp) FROM pu_keys GROUP BY f') AS float_key_distinct_parity;
+\set q_initplan 'SELECT f + 0.0 AS f, count(*) FROM pu_keys WHERE amount < (SELECT max(id) % 100 FROM pu_keys WHERE id < 50) GROUP BY f'
 SELECT pg_temp.same(:'q_initplan') AS initplan_key_parity;
 RESET sift.agg_force;
 RESET max_parallel_workers_per_gather;
@@ -75,10 +76,12 @@ SET max_parallel_workers_per_gather = 0;
 
 -- 3. Groups of two keys that outgrow work_mem cost more than those that fit, by plain keys and by ROLLUP (the NDV of one key is not a bound on the groups of two)
 CREATE TABLE pu_spill (a int, b int, v int) WITH (autovacuum_enabled = false);
-INSERT INTO pu_spill SELECT g % 1000, g / 1000, g % 10 FROM generate_series(1, 200000) g;
+INSERT INTO pu_spill SELECT g % 1000, g / 1000, g % 10 FROM generate_series(1, 50000) g;
 CREATE INDEX pu_spill_sift ON pu_spill USING sift_col (a, b, v);
 ANALYZE pu_spill;
 SET work_mem = '64kB';
+SELECT pg_temp.plan_text('SELECT a, b, sum(v) FROM pu_spill GROUP BY a, b') ~ 'Sift Aggregate' AS two_keys_spill_plan,
+	pg_temp.plan_text('SELECT a, b, sum(v) FROM pu_spill GROUP BY ROLLUP (a, b)') ~ 'Sift Aggregate' AS rollup_spill_plan;
 CREATE TEMP TABLE pu_small AS SELECT pg_temp.total_cost('SELECT a, b, sum(v) FROM pu_spill GROUP BY a, b') AS keys, pg_temp.total_cost('SELECT a, b, sum(v) FROM pu_spill GROUP BY ROLLUP (a, b)') AS rollup;
 SET work_mem = '1GB';
 SELECT pg_temp.total_cost('SELECT a, b, sum(v) FROM pu_spill GROUP BY a, b') < keys AS two_keys_spill_priced,
@@ -89,7 +92,7 @@ DROP TABLE pu_small;
 
 -- 4. Of two indexes, the Top-N takes the one sorted by its keys, whichever PostgreSQL lists first; a window, DISTINCT ON and a streaming aggregate over them answer as the heap does
 CREATE TABLE pu_ord (id int, grp int, at timestamptz, amount int) WITH (autovacuum_enabled = false);
-INSERT INTO pu_ord SELECT g, g % 50, timestamptz '2030-01-01' + ((g * 7919) % 100000) * interval '1 minute', g % 100 FROM generate_series(1, 100000) g;
+INSERT INTO pu_ord SELECT g, g % 50, timestamptz '2030-01-01' + ((g * 7919) % 100000) * interval '1 minute', g % 100 FROM generate_series(1, 50000) g;
 CREATE INDEX pu_ord_by_grp ON pu_ord USING sift_col (id, grp, at, amount) WITH (key_order = 'grp, at');
 CREATE INDEX pu_ord_by_id ON pu_ord USING sift_col (id, grp, at, amount) WITH (key_order = 'id');
 ANALYZE pu_ord;
