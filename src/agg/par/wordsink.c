@@ -33,7 +33,7 @@ bool
 sift_par_word_shape(const SiftAggSpec *sp, SiftAggSrc via, bool attr_text, SiftParWordShape *sh)
 {
 	if (sp->is_table || sp->nparts != 0 || sp->rows || sp->nsets != 0 || sp->nbins != 0 || sp->nderive != 0 || sp->nfilters != 0 || sp->lock_k != 0 || sp->affine || sp->jsonqual != NIL ||
-		OidIsValid(sp->text_indexoid) || sp->naggs < 1 || sp->naggs > SIFT_PAR_WORD_AGGS || sp->topk != 0 || sp->nkeys > SIFT_PAR_GROUP_MAX_KEYS)
+		sp->vqual != NIL || OidIsValid(sp->text_indexoid) || sp->naggs < 1 || sp->naggs > SIFT_PAR_WORD_AGGS || sp->topk != 0 || sp->nkeys > SIFT_PAR_GROUP_MAX_KEYS)
 		return false;
 	*sh = (SiftParWordShape) {.nk = sp->nkeys};
 	for (int i = 0; i < sp->nkeys; i++)

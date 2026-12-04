@@ -33,8 +33,9 @@ extern Plan *sift_agg_sip_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPa
  */
 extern SiftAggSource *sift_agg_sip_wrap(MemoryContext cxt, SiftAggSource *inner, const SiftSipFilter *sip, int key_slot, SiftSipStats *stats);
 
-/* The filter of the keys of the dimension: sift_agg_sip_add_key for each row that passes, sift_agg_sip_finish once; est_ndv sizes it within the budget of sip.h */
-extern SiftSipFilter *sift_agg_sip_start(MemoryContext cxt, SiftVecType key_type, double est_ndv);
+/* The filter of the keys of the dimension: sift_agg_sip_add_key for each row that passes, sift_agg_sip_finish once; est_ndv sizes it within max_bytes (sift_sip_budget_bytes, or the
+ * filter of a shared segment: a filter of n blocks sized within n blocks has n) */
+extern SiftSipFilter *sift_agg_sip_start(MemoryContext cxt, SiftVecType key_type, double est_ndv, uint64 max_bytes);
 extern void sift_agg_sip_add_key(SiftSipFilter *sip, int64 key);
 extern void sift_agg_sip_finish(SiftSipFilter *sip);
 

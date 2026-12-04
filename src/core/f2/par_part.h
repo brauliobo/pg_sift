@@ -19,8 +19,9 @@ typedef struct SiftParPartRef
 	uint32		g_base;			/* the first granule of the unit, in its part */
 	uint32		entry_flags;	/* SIFT_PARTENTRY_* of its partition: a participant reads the column delta chain the partition has, as the serial scan does */
 	uint64		manifest_gen;	/* where the chain's anchor is read: the partition's list (core/f2/manifest/manifest.h) */
+	uint64		manifest_ver;	/* the version of the manifest the leader read the parts at: a participant's visibility fence starts from it */
 	BlockNumber manifest_blk;
-	uint32		pad2[7];
+	uint32		pad2[5];
 } SiftParPartRef;
 
 StaticAssertDecl(offsetof(SiftParPartRef, hdr) == 0, "the scheduler reads the header at the start of a ref");

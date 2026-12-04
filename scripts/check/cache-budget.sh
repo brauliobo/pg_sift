@@ -4,8 +4,9 @@
 #     (sift_f2_pin_hold ... sift_f2_pin_unhold), or the PG_TRY that releases it in its PG_FINALLY or PG_CATCH is the very next statement: an error in between leaves the pin's count up for
 #     the life of the backend, and its memory can never be evicted;
 #   - a context a function hands to the budget (sift_cache_adopt_in, sift_cache_adopt, sift_cache_delete_context, sift_cache_resync_context) or makes there (sift_cache_create_context,
-#     sift_cache_create_context_in), and any context a field holds in a file that uses the budget (sift_cache_*), is reparented and deleted through it too (sift_cache_adopt_in,
-#     sift_cache_delete_context), never by MemoryContextSetParent or MemoryContextDelete, which the budget does not see.
+#     sift_cache_create_context_in), and any context a field or a file-scope static that the file hands to the budget holds in a file that uses the budget (sift_cache_*), is
+#     reparented and deleted through it too (sift_cache_adopt_in, sift_cache_delete_context), never by MemoryContextSetParent or MemoryContextDelete, which the budget does not see.
+#   The PG_TRY that guards a pin is the one right after the open, and the release is in its own PG_FINALLY or PG_CATCH (not in that of a PG_TRY inside it or after it).
 # A site that cannot follow yet is FILE:FUNCTION in scripts/check/cache-budget.allow; fix the site, then drop its line.
 #
 #   scripts/check/cache-budget.sh            the tracked sources of src/
@@ -26,6 +27,7 @@ CREATED = re.compile(r'([\w.>-]+)\s*=\s*sift_cache_create_context(?:_in)?\(')
 RAW = re.compile(r'\bMemoryContext(Delete|SetParent)\(\s*([^,)]+?)\s*(?:,\s*([^)]+?)\s*)?\)')
 FUNC = re.compile(r'^(\w+)\(')
 FIELD = re.compile(r'->|\.')
+STATIC = re.compile(r'^static MemoryContext\s+([^;]+);')
 bad = []
 
 def function_of(lines, i):
@@ -36,8 +38,10 @@ def function_of(lines, i):
     return ''
 
 def pin_unguarded(code, i, var):
-    """whether the pin opened into var on line i is released in its function, but not by a PG_TRY right after the open that releases it in PG_FINALLY or PG_CATCH"""
-    guarded, handler, released, in_handler = None, False, False, False
+    """whether the pin opened into var on line i is released in its function, but not in the PG_FINALLY or PG_CATCH of the PG_TRY right after the open (depth counts the PG_TRY
+    blocks from it: 1 is its own, -1 once it ended)"""
+    guarded, handler, released, own, depth = None, False, False, False, 0
+    release = re.compile(r'\bsift_f2_pin_release\(\s*%s\s*\)' % re.escape(var))
     for j in range(i + 1, len(code)):
         if code[j].startswith('}'):
             break
@@ -45,19 +49,24 @@ def pin_unguarded(code, i, var):
             guarded = True
         elif guarded is None and CALL.search(code[j]):
             guarded = False
-        if 'PG_FINALLY()' in code[j] or 'PG_CATCH()' in code[j]:
-            in_handler = True
-        elif 'PG_END_TRY()' in code[j]:
-            in_handler = False
-        if re.search(r'\bsift_f2_pin_release\(\s*%s\s*\)' % re.escape(var), code[j]):
+        if guarded and depth >= 0:
+            depth += 'PG_TRY()' in code[j]
+            own = own or (depth == 1 and ('PG_FINALLY()' in code[j] or 'PG_CATCH()' in code[j]))
+            if 'PG_END_TRY()' in code[j]:
+                depth -= 1
+                own, depth = (False, -1) if depth == 0 else (own, depth)
+        if release.search(code[j]):
             released = True
-            handler = handler or in_handler
+            handler = handler or own
     return released and not (guarded and handler)
 
 for path in sys.argv[2:]:
     lines = open(path, encoding='utf-8', errors='replace').read().split('\n')
     code = [re.sub(r'/\*.*?\*/|//.*', '', l) for l in lines]
     cache_file = any('sift_cache_' in l for l in code)
+    statics = {n.split('=')[0].strip() for m in (STATIC.match(l) for l in code) if m for n in m.group(1).split(',')}
+    handed = set(TRACKED.findall('\n'.join(code))) | set(CREATED.findall('\n'.join(code)))
+    file_tracked = statics & handed
     tracked, func = set(), None
     for i, l in enumerate(code):
         where = '%s:%s' % (path, function_of(lines, i))
@@ -67,7 +76,7 @@ for path in sys.argv[2:]:
                 body.append(code[j])
                 if code[j].startswith('}'):
                     break
-            tracked = set(TRACKED.findall('\n'.join(body))) | set(CREATED.findall('\n'.join(body)))
+            tracked = set(TRACKED.findall('\n'.join(body))) | set(CREATED.findall('\n'.join(body))) | file_tracked
         m = OPEN.search(l)
         if m and 'sift_f2_pin_hold(' not in l and where not in allow and pin_unguarded(code, i, m.group(1)):
             bad.append('%s:%d: a part pin opened and released here is not held: sift_f2_pin_hold() it (sift_f2_pin_unhold() gives it back), so that an error or a cancel '
@@ -103,12 +112,20 @@ if [[ ${1:-} == --selftest ]]; then
 	printf '%s\n' 'void' 'f(void)' '{' '	SiftF2PartPin *pin = sift_f2_scan_pin(rel, d, 1);' '' '	PG_TRY();' '	{' '		use(pin);' '		sift_f2_pin_release(pin);' '	}' '	PG_CATCH();' '	{' \
 		'		PG_RE_THROW();' '	}' '	PG_END_TRY();' '}' >"$d/h.c"
 	printf '%s\n' 'void' 'f(Snap *s)' '{' '	sift_cache_resync_context(s->cx);' '}' 'void' 'g(Snap *s)' '{' '	MemoryContextDelete(s->card_cx);' '}' >"$d/i.c"
+	printf '%s\n' 'void' 'f(void)' '{' '	SiftF2PartPin *pin = sift_f2_scan_pin(rel, d, 1);' '' '	PG_TRY();' '	{' '		use(pin);' '	}' '	PG_FINALLY();' '	{' '		note();' '	}' '	PG_END_TRY();' \
+		'	PG_TRY();' '	{' '		more(pin);' '	}' '	PG_CATCH();' '	{' '		sift_f2_pin_release(pin);' '		PG_RE_THROW();' '	}' '	PG_END_TRY();' '}' >"$d/j.c"
+	printf '%s\n' 'void' 'f(void)' '{' '	SiftF2PartPin *pin = sift_f2_scan_pin(rel, d, 1);' '' '	PG_TRY();' '	{' '		PG_TRY();' '		{' '			use(pin);' '		}' '		PG_CATCH();' '		{' \
+		'			sift_f2_pin_release(pin);' '			PG_RE_THROW();' '		}' '		PG_END_TRY();' '	}' '	PG_FINALLY();' '	{' '		note();' '	}' '	PG_END_TRY();' '}' >"$d/k.c"
+	printf '%s\n' 'static MemoryContext memo_cx;' 'void' 'f(void)' '{' '	memo_cx = sift_cache_create_context("x");' '}' 'void' 'g(void)' '{' '	MemoryContextDelete(memo_cx);' '}' >"$d/l.c"
+	printf '%s\n' 'static MemoryContext scratch_cx = NULL;' 'void' 'f(void)' '{' '	sift_cache_adopt_in(slot->cx, NULL);' '	MemoryContextDelete(scratch_cx);' '}' 'void' 'g(void)' '{' \
+		'	SiftF2PartPin *pin = sift_f2_scan_pin(rel, d, 1);' '' '	PG_TRY();' '	{' '		PG_TRY();' '		{' '			use(pin);' '		}' '		PG_CATCH();' '		{' '			PG_RE_THROW();' '		}' \
+		'		PG_END_TRY();' '	}' '	PG_FINALLY();' '	{' '		sift_f2_pin_release(pin);' '	}' '	PG_END_TRY();' '}' >"$d/statics.c"
 	printf 'void\nf(void)\n{\n\tSiftF2PartPin *pin = sift_f2_pin_open(rel, store, d, 1);\n\n\tuse(pin);\n\tsift_f2_pin_release(pin);\n}\n' >"$d/allowed.c"
 	echo "$d/allowed.c:f" >"$d/one.allow"
-	for f in a b c d e f g h i; do
+	for f in a b c d e f g h i j k l; do
 		[[ -n $(check "$d/none.allow" "$d/$f.c") ]] || { echo "check-cache-budget: selftest: $f.c passed"; exit 1; }
 	done
-	for f in ok plain; do
+	for f in ok plain statics; do
 		[[ -z $(check "$d/none.allow" "$d/$f.c") ]] || { echo "check-cache-budget: selftest: a clean file was reported:"; check "$d/none.allow" "$d/$f.c"; exit 1; }
 	done
 	[[ -z $(check "$d/one.allow" "$d/allowed.c") ]] || { echo "check-cache-budget: selftest: an allowed site was reported"; exit 1; }

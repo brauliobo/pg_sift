@@ -146,6 +146,7 @@ struct SiftAggScan
 	const SiftClause *gate;		/* an arm of a pass over the union of the keys of its arms: the rows it takes */
 	const SiftScopeRouter *router;	/* a scan for the facts of one scope key: the granules the summary of the scope does not name for it are not read (f2_scope_route.h) */
 	bool		all_visible;	/* the run of granules being read is of a frozen part with no deletion: its rows need no look at the heap */
+	bool		plan_fenced;	/* the visibility fence starts from the manifest the leader planned the units at (SiftParPartRef.manifest_ver) */
 	IndexScanDesc scan;			/* a scan that is begun apart from its run (sift_agg_scan_begin) */
 	SiftStoreScan *store_scan;	/* the same for a sift_table, which has no index to scan */
 	bool		unsatisfiable;	/* a sift_table whose quals no row satisfies */
