@@ -5,6 +5,7 @@
 setup
 {
 	CREATE EXTENSION IF NOT EXISTS pg_sift;
+	SET sift.test_create_format1 = off;
 	CREATE TABLE iso_hot (id int, v int, pad text) WITH (autovacuum_enabled = off, fillfactor = 10);
 	INSERT INTO iso_hot VALUES (1, 10, 'a'), (2, 20, 'a');
 	UPDATE iso_hot SET pad = 'b' WHERE id = 1;
@@ -23,11 +24,15 @@ step rend	{ COMMIT; }
 session writer
 step prune	{ VACUUM iso_hot; }
 step del	{ DELETE FROM iso_hot WHERE id = 1; }
+step upd	{ UPDATE iso_hot SET v = 30 WHERE id = 1; }
 
 session builder
+setup		{ SET sift.test_create_format1 = off; }
 step build	{ CREATE INDEX iso_hot_col ON iso_hot USING sift_col (id, v); }
 
 # the root of the chain is a redirect: the build follows it
 permutation prune rsnap del build rread rend
 # the root is the version the HOT update ended: the deleter of the row is the DELETE
 permutation rsnap del build rread rend
+# the snapshot is older than a HOT update whose new version is alive: the build indexes that version once, and the snapshot still reads the version it sees
+permutation rsnap upd build rread rend

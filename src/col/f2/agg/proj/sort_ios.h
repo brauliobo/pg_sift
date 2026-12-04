@@ -12,8 +12,10 @@
 #include "executor/tuptable.h"
 #include "storage/buf.h"
 #include "utils/relcache.h"
+#include "utils/snapshot.h"
 
 #include "col/f2/agg/proj/proj.h"
+#include "core/f2/vis.h"
 
 #define SORT_IOS_MAX	8
 
@@ -33,5 +35,8 @@ extern bool sift_agg_sort_ios_fill(TupleTableSlot *slot, const SortIosCols *cols
 
 /* Whether the page of the address is all visible in rel; vmbuf is the page of the map in hand between calls (InvalidBuffer at first) */
 extern bool sift_agg_sort_ios_visible(Relation rel, uint64 addr, Buffer *vmbuf);
+
+/* Whether the map may answer for a row of the base part of guard (NULL: a row of no base part) under snap: an MVCC snapshot, and no column delta moved the rows of the part */
+extern bool sift_agg_sort_ios_trusted(const SiftVisF2Guard *guard, Snapshot snap);
 
 #endif							/* SIFT_COL_F2_AGG_PROJ_SORT_IOS_H */

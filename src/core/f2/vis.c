@@ -14,7 +14,7 @@ sift_vis_f2_begin(SiftVisF2Guard *g, Relation index, uint64 manifest_ver)
 {
 	memset(g, 0, sizeof(*g));
 	g->index = index;
-	g->manifest_ver = manifest_ver;
+	g->scan_ver = manifest_ver;
 }
 
 void
@@ -25,8 +25,9 @@ sift_vis_f2_part(SiftVisF2Guard *g, const SiftPartitionEntry *e, const SiftPartD
 	g->part_gen = d->part_gen;
 	g->dv_gen = d->dv_gen;
 	g->dv_blk = d->dv_blk;
-	g->dv_len = sift_dvd_part_takes(d) ? sift_dv_stream_len(g->index, d->dv_blk) : 0;
-	g->moved = false;
+	g->dv_len = 0;
+	g->moved = sift_dvd_part_takes(d) && !sift_dv_stream_untailed(g->index, d->dv_blk, &g->dv_len);
+	g->checked_ver = g->scan_ver;
 	g->remapped = false;
 }
 
@@ -81,10 +82,10 @@ sift_vis_f2_current(SiftVisF2Guard *g)
 	g->moved = g->dv_len != 0 && sift_dv_stream_len(g->index, g->dv_blk) != g->dv_len;
 	pg_read_barrier();
 	now = sift_col_meta_read(g->index).manifest_version;
-	if (!g->moved && now != g->manifest_ver)
+	if (!g->moved && now != g->checked_ver)
 	{
 		g->moved = !part_unchanged(g);
-		g->manifest_ver = now;
+		g->checked_ver = now;
 	}
 	return !g->moved;
 }

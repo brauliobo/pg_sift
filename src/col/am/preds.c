@@ -455,12 +455,14 @@ key_is_float(Oid t)
 /*
  * A numeric(p <= 18, s) leaf holds the number times 10^s: the constants are scaled as sift_col_numeric_key says, so that the keys that satisfy
  * the predicate are exactly those of the key range. false: no value can satisfy the key. A constant the leaf cannot hold (NaN, or too large to scale) and an
- * array with an operator other than = fall back to IS NOT NULL.
+ * array with an operator other than = fall back to IS NOT NULL, and so does = a constant of more digits than s on a leaf whose scale is a domain's: a function of
+ * the domain's type returns its numbers unchecked, which the leaf keeps as exceptions (sift_col_numeric_leaf_key), and one may equal it.
  */
 static bool
 numeric_preds(const SiftColDef *def, const ScanKeyData *key, SiftColPred *p, ColKeys *k)
 {
 	StrategyNumber st = key->sk_strategy;
+	const bool	typmod_held = TupleDescAttr(k->idesc, key->sk_attno - 1)->atttypmod >= 0;
 
 	if (key->sk_flags & SK_SEARCHARRAY)
 	{
@@ -495,7 +497,12 @@ numeric_preds(const SiftColDef *def, const ScanKeyData *key, SiftColPred *p, Col
 			}
 			lo = sift_col_numeric_key(def->scale, el[j], SIFT_COL_ROUND_DOWN);
 			if (lo != sift_col_numeric_key(def->scale, el[j], SIFT_COL_ROUND_UP))
-				continue;
+			{
+				if (typmod_held)
+					continue;
+				key_any(p, k);
+				return true;
+			}
 			vals[m] = (SiftColValue) {.tag = SIFT_COLTAG_UNKNOWN};
 			vals[m++].v.i = lo;
 		}
@@ -519,7 +526,12 @@ numeric_preds(const SiftColDef *def, const ScanKeyData *key, SiftColPred *p, Col
 		*v = (SiftColValue) {.tag = SIFT_COLTAG_UNKNOWN};
 		/* x > c is key > floor(c), x >= c is key >= ceil(c), x < c is key < ceil(c), x <= c is key <= floor(c); x = c needs a constant of at most s digits */
 		if (st == BTEqualStrategyNumber && down != up)
-			return false;
+		{
+			if (typmod_held)
+				return false;
+			key_any(p, k);
+			return true;
+		}
 		v->v.i = (st == BTGreaterStrategyNumber || st == BTLessEqualStrategyNumber || st == BTEqualStrategyNumber) ? down : up;
 		p->op = strategy_op(st);
 		p->nvals = 1;

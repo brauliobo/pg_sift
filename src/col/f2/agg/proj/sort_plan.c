@@ -761,13 +761,13 @@ fetch_row(ProjSortState *st, uint64 tid, TupleTableSlot *slot)
 
 /* Whether the row at tid is visible and, when quals, the statement's quals hold on it: the row of a cell the projection could not judge */
 static bool
-vet_row(void *arg, uint64 tid, bool quals)
+vet_row(void *arg, SiftVisF2Guard *guard, uint64 tid, bool quals)
 {
 	ProjSortState  *st = arg;
 	ExprContext *econtext = st->css.ss.ps.ps_ExprContext;
 	bool		ok;
 
-	if (!quals && st->index != NULL && sift_agg_sort_ios_visible(st->css.ss.ss_currentRelation, tid, &st->vmbuf))
+	if (!quals && st->index != NULL && sift_agg_sort_ios_trusted(guard, st->css.ss.ps.state->es_snapshot) && sift_agg_sort_ios_visible(st->css.ss.ss_currentRelation, tid, &st->vmbuf) && sift_vis_f2_current(guard))
 		return true;
 	if (!fetch_visible(st, tid, st->vet_slot))
 		return false;

@@ -197,24 +197,27 @@ sift_hot_walk_begin(SiftHotWalk *w, Page page, OffsetNumber root)
 	*w = (SiftHotWalk) {.page = page,.next = root,.prior = InvalidTransactionId};
 }
 
+static ItemId
+walk_item(const SiftHotWalk *w, OffsetNumber off)
+{
+	return off != InvalidOffsetNumber && off <= PageGetMaxOffsetNumber(w->page) ? PageGetItemId(w->page, off) : NULL;
+}
+
+/* As heap_hot_search_buffer walks: one redirect at the root, a version whose inserter is the updater of the one before, at most a page of versions */
 HeapTupleHeader
 sift_hot_walk_next(SiftHotWalk *w)
 {
-	ItemId		lp = NULL;
+	ItemId		lp = walk_item(w, w->next);
 	HeapTupleHeader tuple;
 
-	for (OffsetNumber off = w->next; off != InvalidOffsetNumber && off <= PageGetMaxOffsetNumber(w->page); off = ItemIdGetRedirect(lp))
-	{
-		lp = PageGetItemId(w->page, off);
-		w->off = off;
-		if (!ItemIdIsRedirected(lp))
-			break;
-	}
+	if (lp != NULL && w->hops == 0 && ItemIdIsRedirected(lp))
+		lp = walk_item(w, w->next = ItemIdGetRedirect(lp));
+	w->off = w->next;
 	w->next = InvalidOffsetNumber;
-	if (lp == NULL || !ItemIdIsNormal(lp))
+	if (lp == NULL || !ItemIdIsNormal(lp) || w->hops++ >= MaxHeapTuplesPerPage)
 		return NULL;
 	tuple = (HeapTupleHeader) PageGetItem(w->page, lp);
-	if (TransactionIdIsValid(w->prior) && !TransactionIdEquals(HeapTupleHeaderGetXmin(tuple), w->prior))
+	if (TransactionIdIsValid(w->prior) && !TransactionIdEquals(HeapTupleHeaderGetRawXmin(tuple), w->prior))
 		return NULL;
 	if (HeapTupleHeaderIsHotUpdated(tuple))
 	{

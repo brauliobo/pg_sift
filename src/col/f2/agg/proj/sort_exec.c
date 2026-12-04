@@ -18,12 +18,13 @@ typedef struct PartDead
 {
 	SiftPendDelIndex *dv_dead;
 	const SiftPendDelIndex *pend;
+	SiftVisF2Guard guard;
 } PartDead;
 
 /* A projection part read in its own order, the rows the predicates accept, as the cells of the columns of the relation */
 typedef struct PartStream
 {
-	const PartDead *dead;
+	PartDead   *dead;
 	bool		vet_all;
 	SiftProjCursor *cur;
 	const SiftProjPartSpec *pps;
@@ -52,7 +53,7 @@ row_kept(const PartStream *p, uint64 tid)
 {
 	bool		quals = needs_vet(p->vet_all, p->preds, p->npreds, p->row);
 
-	return !(quals || p->heap_vis) || p->vet(p->vet_arg, tid, quals);
+	return !(quals || p->heap_vis) || p->vet(p->vet_arg, &p->dead->guard, tid, quals);
 }
 
 static void
@@ -125,7 +126,7 @@ rest_row(void *arg, uint64 tid, const SiftCell *row)
 	SiftAggSortScan *s = arg;
 	bool		quals = needs_vet(s->vet_all, s->preds, s->npreds, row);
 
-	if ((quals || s->ctx.h->heap != NULL) && !s->vet(s->vet_arg, tid, quals))
+	if ((quals || s->ctx.h->heap != NULL) && !s->vet(s->vet_arg, NULL, tid, quals))
 		return;
 	s->rest_over |= !sift_proj_topk_add(s->rest, tid, row);
 	s->nrest_rows++;
@@ -179,6 +180,8 @@ part_dead(const SiftAggSortScan *s, int i, const SiftProjLink *link)
 	const SiftPendDelIndex *px = b->seg_pdel[b->part_seg[i]];
 	PartDead   *d = palloc0(sizeof(PartDead));
 
+	sift_vis_f2_begin(&d->guard, s->ctx.h->rel, s->ctx.plan->manifest_version);
+	sift_vis_f2_desc(&d->guard, s->ctx.h->heap != NULL ? &b->part[i] : NULL);
 	if (s->src->serve[i].serve != SPS_OVERLAY)
 		return d;
 	d->pend = sift_proj_part_meets_pend(&b->part[i], px) ? px : NULL;
@@ -232,7 +235,7 @@ first_key_bounds(const SiftProjPartSpec *pps, const SiftProjSpec *spec, const Si
 
 /* The stream of part i of the projection for the predicates given: sought by its marks when they bound the sort columns */
 static void
-open_stream(SiftAggSortScan *s, SiftProjRead *read, const PartDead *dead, const SiftProjPred *preds)
+open_stream(SiftAggSortScan *s, SiftProjRead *read, PartDead *dead, const SiftProjPred *preds)
 {
 	const SiftAggProjHost *h = s->ctx.h;
 	const SiftProjSpec *spec = &s->src->def->spec;

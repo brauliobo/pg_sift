@@ -158,8 +158,8 @@ extern void sift_hybrid_explain_strategy(const HybridState *st, List *ancestors,
 /* The structured quals of the scan leave a store scan to do: an A scan with none has nothing to start from */
 extern bool sift_hybrid_has_store_quals(const HybridState *st);
 
-/* B: clears the bits of the live rows of tid[0..n) the heap does not show, a page of all-visible rows at a time (a SiftHybridBatchCheck) */
-extern void sift_hybrid_visible_batch(void *arg, const uint64 *tid, uint64 *live, int n);
+/* B: clears the bits of the live rows of b the heap does not show, a page of all-visible rows at a time while the store trusts the map for b (a SiftHybridBatchCheck) */
+extern void sift_hybrid_visible_batch(void *arg, const SiftHybridBatch *b, uint64 *live);
 
 /* The rows the store hands over are exactly those that pass every qual of the scan: no qual is left to the heap */
 extern bool sift_hybrid_rows_exact(const HybridState *st);

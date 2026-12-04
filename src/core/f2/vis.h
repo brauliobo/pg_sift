@@ -21,14 +21,15 @@
 typedef struct SiftVisF2Guard
 {
 	Relation	index;
-	uint64		manifest_ver;	/* the version of the manifest the parts were read from, or the last one the part was found current in */
+	uint64		scan_ver;		/* the version of the manifest the parts were read from (or one before it) */
+	uint64		checked_ver;	/* the last version the part was found current in: scan_ver when the part is begun */
 	uint64		part_id;
 	uint8		key_lo[SIFT_BOUND_BYTES];
 	uint64		part_gen;
 	uint64		dv_gen;
 	BlockNumber dv_blk;
-	uint32		dv_len;			/* the bytes of a vector that takes delta tails when the part was begun: a delta changes them and not the manifest */
-	bool		moved;			/* the part is no longer current: the map is not trusted for the rest of it */
+	uint32		dv_len;			/* the bytes of a vector that takes delta tails and had none when the part was begun: a delta changes them and not the manifest */
+	bool		moved;			/* the part is no longer current (or a delta tail it had may be newer than the vector the scan read): the map is not trusted for the rest of it */
 	bool		remapped;		/* a column delta moved rows of the part off its range of addresses (sift_vis_f2_desc): the map of that range says nothing of them */
 } SiftVisF2Guard;
 
@@ -38,7 +39,10 @@ extern void sift_vis_f2_begin(SiftVisF2Guard *g, Relation index, uint64 manifest
 /* The version of the manifest now: what a scan that reads the manifest later is begun with */
 extern uint64 sift_vis_f2_manifest_now(Relation index);
 
-/* The part of partition e that the next granules are of (as the manifest listed it) */
+/*
+ * The part of partition e that the next granules are of (as the manifest listed it). A vector with a delta tail is not trusted: the tail does not change the manifest, and the scan may have
+ * read the vector before it; a vector without one is trusted while its length stays.
+ */
 extern void sift_vis_f2_part(SiftVisF2Guard *g, const SiftPartitionEntry *e, const SiftPartDesc *d);
 
 /* The same with the descriptor alone (an aggregate, a sketch): its partition is found by the part's least key; the slab of a partition (NULL) is never trusted */

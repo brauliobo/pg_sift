@@ -54,7 +54,6 @@ typedef struct TwoPreaggCtx
 	AggAcc	   *acc;
 	MemoryContext pcx;
 	MemoryContext gcx;
-	AggVisMap	vis;
 	TwoPartBind pb;
 } TwoPreaggCtx;
 
@@ -631,7 +630,7 @@ two_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		bind_part(ctx, o);
 	if (!pb->usable)
 		return false;
-	if (!sift_agg_preagg_rows_known(&ctx->u->vet, &ctx->vis, o))
+	if (!sift_agg_preagg_rows_known(&ctx->u->vet, &ctx->u->vis, o))
 		return false;
 	if (sift_preagg_dead_rows(o, dead) != 0)
 		return false;
@@ -716,7 +715,6 @@ sift_agg_unnest_two_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_gro
 	ctx.acc = palloc(SIFT_VEC_LEN * outer_spec->naggs * sizeof(AggAcc));
 	ctx.pcx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg two preagg part");
 	ctx.gcx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg two preagg granule");
-	sift_agg_vis_init(&ctx.vis, CurrentMemoryContext);
 	u->ps.router = router;
 	u->ps.gran_sink = two_preagg_try_granule;
 	u->ps.gran_arg = &ctx;
@@ -727,7 +725,6 @@ sift_agg_unnest_two_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_gro
 		sift_f2_unnest_batch(u, b);
 	}
 	sift_f2_unnest_pull_end(u);
-	sift_agg_vis_free(&ctx.vis);
 	MemoryContextDelete(ctx.pcx);
 	MemoryContextDelete(ctx.gcx);
 	sift_f2_unnest_close(u);

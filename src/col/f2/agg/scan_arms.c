@@ -145,9 +145,7 @@ sift_agg_scan_run_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, Re
 		for (int c = 0; c < a.s[i].ncols; c++)
 			leaves[nleaves++] = a.s[i].cols[c].leaf;
 	sift_agg_vet_begin(&a.s[0].vet, heap, snap, a.s[0].stats);
-	sift_agg_vis_init(&a.s[0].vis, CurrentMemoryContext);
-	sift_agg_vis_fence(&a.s[0].vis, index, snap, sift_vis_f2_manifest_now(index));
-	sift_agg_vet_fence(&a.s[0].vet, sift_agg_vis_trusted, &a.s[0].vis);
+	sift_agg_vis_open(&a.s[0].vis, &a.s[0].vet, index);
 	scan = sift_index_beginscan(heap, index, snap, nkeys);
 	index_rescan(scan, keys, nkeys, NULL, 0);
 	if (!cohort->same_keys && cohort->union_keys.n > 0)

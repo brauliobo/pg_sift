@@ -913,7 +913,7 @@ sift_f2_pull_next(SiftF2Pull *p)
 	p->off += cnt;
 	p->slice_off = off;
 	p->host->fill_slice(p, off, cnt);
-	p->out = (SiftF2ExtBatch) {.n = cnt,.col = p->vec,.masks = p->masks,.tid = p->tids + off,.live = p->live + off / 64,.visible = p->host->visible};
+	p->out = (SiftF2ExtBatch) {.n = cnt,.col = p->vec,.masks = p->masks,.tid = p->tids + off,.live = p->live + off / 64,.visible = p->host->visible,.part = p->part != NULL ? p->pd : NULL};
 	if (p->spec.ngroups > 0)
 	{
 		for (int g = 0; g < p->spec.ngroups; g++)

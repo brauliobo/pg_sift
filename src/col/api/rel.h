@@ -332,10 +332,15 @@ extern bool sift_col_numeric_key_exact(int scale, Datum value, int64 *key);
 extern int64 sift_col_numeric_key(int scale, Datum value, SiftColRound round);
 /* A finite constant whose scaled value is below 10^18, which every numeric(p <= 18, s) leaf stays under (so sift_col_numeric_key cannot overflow) */
 extern bool sift_col_numeric_key_fits(int scale, Datum value);
-/* The key of the leaf of numeric(p <= 18, s) for value; false for a value the typmod does not hold (NaN, +-Infinity, more digits: a function of a domain's type returns one unchecked) */
+/*
+ * The key of the leaf of numeric(p <= 18, s) for value; false for a value the typmod does not hold (NaN, +-Infinity, more digits, another scale: a function of a domain's type returns one
+ * unchecked), which the leaf keeps as an exception whose payload is the datum (a NaN has none)
+ */
 extern bool sift_col_numeric_leaf_key(int scale, Datum value, int64 *key);
 extern Datum sift_col_key_numeric(int scale, int64 key);
 extern Datum sift_col_nan_numeric(void);
+/* The value of a numeric leaf's exception: its payload (xplen bytes at xp), NaN when it has none */
+extern Datum sift_col_numeric_exception(const char *xp, uint32 xplen);
 
 /*
  * The other forms of numeric and the wide types. The constant of a predicate on a numeric of two lanes is scaled and

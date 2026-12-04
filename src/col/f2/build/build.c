@@ -205,6 +205,8 @@ read_ended(BuildState *bs, ItemPointer tid, TransactionId *xmin, CommandId *cmin
 	LockBuffer(buf, BUFFER_LOCK_SHARE);
 	sift_hot_walk_begin(&w, BufferGetPage(buf), ItemPointerGetOffsetNumber(tid));
 	first = sift_hot_walk_next(&w);
+	if (first == NULL)
+		UnlockReleaseBuffer(buf);
 	SIFT_INVARIANT(first != NULL, "sift_col: the heap scan gave a row that the heap does not hold");
 	for (last = first; (next = sift_hot_walk_next(&w)) != NULL;)
 		last = next;

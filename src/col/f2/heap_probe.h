@@ -61,6 +61,7 @@ typedef struct SiftHotWalk
 	OffsetNumber off;
 	OffsetNumber next;
 	TransactionId prior;
+	int			hops;
 } SiftHotWalk;
 
 extern void sift_hot_walk_begin(SiftHotWalk *w, Page page, OffsetNumber root);

@@ -42,7 +42,7 @@ part_vis(const SiftAggProjHost *h, const SiftPartDesc *d, SiftProjKind kind, Ful
 	if (in.inserts_settled && in.heap_host && !in.sort_kind && in.has_envelope)
 	{
 		in.dirty_vm = !sift_agg_vis_part_all_visible(vis, h->heap, d);
-		in.has_envelope = !vis->dirty.all_dirty && (BlockNumber) (d->tid_max >> 16) < vis->dirty.nheap_blocks;
+		in.has_envelope = !vis->dirty.all_dirty && (BlockNumber) (d->tid_max >> 16) < vis->dirty.nheap_blocks && !vis->guard.remapped && sift_agg_vis_trusted(vis);
 	}
 	return sift_proj_vis_class(&in);
 }

@@ -5,6 +5,7 @@
 
 #include "access/visibilitymap.h"
 #include "catalog/pg_type_d.h"
+#include "utils/snapmgr.h"
 
 #include "col/f2/agg/proj/sort_ios.h"
 
@@ -68,4 +69,10 @@ bool
 sift_agg_sort_ios_visible(Relation rel, uint64 addr, Buffer *vmbuf)
 {
 	return (visibilitymap_get_status(rel, (BlockNumber) (addr >> 16), vmbuf) & VISIBILITYMAP_ALL_VISIBLE) != 0;
+}
+
+bool
+sift_agg_sort_ios_trusted(const SiftVisF2Guard *guard, Snapshot snap)
+{
+	return guard != NULL && !guard->remapped && IsMVCCSnapshot(snap);
 }

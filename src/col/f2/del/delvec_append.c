@@ -179,3 +179,15 @@ sift_dv_append_delta(Relation rel, const SiftPartDesc *d, const SiftDvImage *img
 	pfree(tail.data);
 	return true;
 }
+
+bool
+sift_dv_stream_untailed(Relation rel, BlockNumber dv_blk, uint32 *len)
+{
+	Buffer		buf = sift_blk_read(rel, dv_blk, BUFFER_LOCK_SHARE);
+	const SiftDvHeaderData *h = (const SiftDvHeaderData *) SiftPageGetData(BufferGetPage(buf));
+	const bool	untailed = (h->flags & SIFT_DV_FLAG_DELTA_TAIL) == 0;
+
+	*len = h->stream_len;
+	UnlockReleaseBuffer(buf);
+	return untailed;
+}

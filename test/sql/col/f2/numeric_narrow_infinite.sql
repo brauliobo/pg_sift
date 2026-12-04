@@ -1,21 +1,59 @@
--- A value of numeric(p <= 18, s) is one integer leaf, but a function whose result is of a domain over that type returns its value unchecked: +-Infinity, or more digits than the typmod
--- holds, is kept as an exception of the leaf as NaN is (the heap answers for it), and neither the insert nor the build fails where PostgreSQL does not.
+-- A value of numeric(p, s) is one integer leaf (p <= 18) or two (p <= 38), but a function whose result is of a domain over that type returns its value unchecked: +-Infinity, more
+-- digits than the typmod holds or another scale is kept as an exception of the leaf with the number as its payload (a NaN has none), and every read of the index answers as the heap does.
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 CREATE DOMAIN amount_d AS numeric(10, 2);
-CREATE FUNCTION amount_of(numeric) RETURNS amount_d IMMUTABLE STRICT LANGUAGE internal AS 'numeric_abs';
+CREATE DOMAIN wide_d AS numeric(30, 2);
+CREATE FUNCTION amount_of(numeric) RETURNS amount_d IMMUTABLE STRICT LANGUAGE internal AS 'numeric_uplus';
+CREATE FUNCTION wide_of(numeric) RETURNS wide_d IMMUTABLE STRICT LANGUAGE internal AS 'numeric_uplus';
 CREATE TABLE orders (id int, price numeric);
-INSERT INTO orders VALUES (1, 2.5), (2, 'Infinity'), (3, 'NaN'), (4, 1e30), (5, -7.25);
-CREATE INDEX orders_c ON orders USING sift_col (id, (amount_of(price)));
-INSERT INTO orders VALUES (6, '-Infinity'), (7, 3.75), (8, -1e25);
+INSERT INTO orders VALUES (1, 2.5), (2, 'Infinity'), (3, 'NaN'), (4, 1e30), (5, -7.25), (6, 1.234), (7, 12.50);
+CREATE INDEX orders_c ON orders USING sift_col (id, (amount_of(price)), (wide_of(price)));
+INSERT INTO orders VALUES (8, '-Infinity'), (9, 3.75), (10, -1e25), (11, 0.001), (12, 99999999.99), (13, 12345678901234567.89), (14, 1e40);
+-- the index answers each statement, the heap the same statement after it
+CREATE FUNCTION answers(q text, OUT n int, OUT via_index text, OUT same boolean) RETURNS SETOF record LANGUAGE plpgsql AS $$
+DECLARE
+	i text;
+	h text;
+BEGIN
+	SET LOCAL enable_seqscan = off;
+	SET LOCAL enable_bitmapscan = off;
+	SET LOCAL enable_indexscan = on;
+	SET LOCAL enable_indexonlyscan = on;
+	SET LOCAL sift.enable_agg = on;
+	EXECUTE format('SELECT string_agg(x::text, '' '' ORDER BY x::text) FROM (%s) x', q) INTO i;
+	SET LOCAL enable_seqscan = on;
+	SET LOCAL enable_indexscan = off;
+	SET LOCAL enable_indexonlyscan = off;
+	SET LOCAL sift.enable_agg = off;
+	EXECUTE format('SELECT string_agg(x::text, '' '' ORDER BY x::text) FROM (%s) x', q) INTO h;
+	RETURN QUERY SELECT 0, i, i IS NOT DISTINCT FROM h;
+END $$;
 SET enable_seqscan = off;
 SET enable_bitmapscan = off;
-SELECT id, amount_of(price) FROM orders WHERE id BETWEEN 1 AND 8 ORDER BY id;
-SELECT count(*), max(amount_of(price)), min(amount_of(price)) FROM orders;
-SELECT count(*) FROM orders WHERE amount_of(price) > 3;
+EXPLAIN (COSTS OFF) SELECT id FROM orders WHERE amount_of(price) > 3;
 RESET enable_seqscan;
 RESET enable_bitmapscan;
-SELECT count(*), max(amount_of(price)), min(amount_of(price)) FROM orders;
+SELECT k.n, a.via_index, a.same FROM (VALUES
+	(1, 'SELECT id, amount_of(price), wide_of(price) FROM orders WHERE id BETWEEN 1 AND 14'),
+	(2, 'SELECT id FROM orders WHERE amount_of(price) > 3'),
+	(3, 'SELECT id FROM orders WHERE amount_of(price) < 0'),
+	(4, 'SELECT id FROM orders WHERE amount_of(price) <= -7.25'),
+	(5, 'SELECT id FROM orders WHERE amount_of(price) = ''-Infinity'''),
+	(6, 'SELECT id FROM orders WHERE amount_of(price) = ''Infinity'''),
+	(7, 'SELECT id FROM orders WHERE amount_of(price) = 1e30'),
+	(8, 'SELECT id FROM orders WHERE amount_of(price) = 1.234'),
+	(9, 'SELECT id FROM orders WHERE amount_of(price) = 2.5'),
+	(10, 'SELECT id FROM orders WHERE amount_of(price) IN (1.234, 3.75, 12345678901234567.89)'),
+	(11, 'SELECT id FROM orders WHERE amount_of(price) >= 1e17'),
+	(12, 'SELECT id FROM orders WHERE amount_of(price) = ''NaN'''),
+	(13, 'SELECT id FROM orders WHERE wide_of(price) > 1e20'),
+	(14, 'SELECT id FROM orders WHERE wide_of(price) = 1.234'),
+	(15, 'SELECT count(*), min(amount_of(price)), max(amount_of(price)) FROM orders WHERE id <> 3'),
+	(16, 'SELECT sum(amount_of(price)) FROM orders WHERE id NOT IN (2, 3, 8)'),
+	(17, 'SELECT amount_of(price), count(*) FROM orders GROUP BY 1'),
+	(18, 'SELECT count(*) FROM orders WHERE amount_of(price) > 3')
+) k(n, q), answers(k.q) a ORDER BY k.n;
 DROP TABLE orders;
-DROP FUNCTION amount_of;
-DROP DOMAIN amount_d;
+DROP FUNCTION answers, amount_of, wide_of;
+DROP DOMAIN amount_d, wide_d;
