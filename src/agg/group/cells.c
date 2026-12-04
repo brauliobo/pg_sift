@@ -8,6 +8,7 @@
 #include "agg/group/int.h"
 #include "agg/datum.h"
 #include "agg/group/compact.h"
+#include "agg/group/nan.h"
 
 static void
 all_rows(SiftBatchSel *bs, uint16 n)
@@ -22,6 +23,28 @@ static SiftVec *const *
 cell_keys(SiftAggGroup *g, SiftVec *const *keyvec, const SiftBatchSel *bs)
 {
 	return g->gkeys == NULL ? keyvec : sift_agg_genkeys_apply(g->gkeys, bs, keyvec);
+}
+
+/* The NaN rows of the argument of a distinct aggregate (agg/group/nan.h): the rows of a batch fold them before their distinct values, and so do the cells; a set of keys folds the n
+ * rows of g->sel into the groups of g->slots, a set of none the rows of take into its plain accumulator */
+static void
+dist_nan(SiftAggGroup *g, AggSet *set, int agg, const SiftVec *v, const uint64 *take, uint16 n_raw, uint16 n)
+{
+	const SiftAggCall *a = &g->spec->agg[agg];
+	uint32		r;
+
+	if (v->nan == NULL)
+		return;
+	if (take != NULL)
+	{
+		AGG_FOR_EACH_ROW(take, n_raw, r)
+			if (acc_nan_row(v, (uint16) r))
+				fold_row(g, a, &set->plain[agg], v, NULL, (uint16) r);
+		return;
+	}
+	for (uint16 k = 0; k < n; k++)
+		if (acc_nan_row(v, g->sel[k]) && group_row_takes(g, a, g->sel[k]))
+			fold_row(g, a, (AggAcc *) (sift_ht_ext(&set->ht, g->slots[k]) + g->off[agg]), v, NULL, g->sel[k]);
 }
 
 /* From here the groups of the set are in its group table alone: what the compact table holds moves there, and neither it nor the lock of the first groups is used again */
@@ -132,6 +155,7 @@ sift_agg_group_merge_dist(SiftAggGroup *g, int agg, SiftVec *const *keyvec, Sift
 		group_table_only(g, set);
 		group_grouped_slots(g, set, sift_aggk->mask_to_sel16(g->sel, bs.mask, n), cell_keys(g, keyvec, &bs));
 	}
+	dist_nan(g, set, agg, arg, set->nk == 0 ? bs.mask : NULL, n, n);
 	if (set->nk == 0)
 		group_dist_plain(g, set, agg, n, bs.mask, argvec);
 	else
@@ -171,6 +195,7 @@ sift_agg_group_update_dist_cells(SiftAggGroup *g, int agg, const SiftBatchSel *b
 			set->plain_row |= g->spec->constant_groups;
 			if (taken == 0)
 				continue;
+			dist_nan(g, set, agg, argvec[agg], take, bs->n_raw, 0);
 			if (group_dist_tiers(g) && g->dfused[g->dslot[agg]] >= 0)
 				group_dist_fused_plain_single(g, set, agg, bs->n_raw, take, argvec);
 			else
@@ -182,6 +207,7 @@ sift_agg_group_update_dist_cells(SiftAggGroup *g, int agg, const SiftBatchSel *b
 
 			group_table_only(g, set);
 			group_grouped_slots(g, set, n, keyvec);
+			dist_nan(g, set, agg, argvec[agg], NULL, 0, n);
 			group_dist_group_rows(g, set, agg, argvec, n);
 		}
 	}

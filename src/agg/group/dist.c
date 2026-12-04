@@ -635,7 +635,7 @@ gflat_move(SiftAggGroup *g, AggSet *set, uint32 slot)
 	group_dist_note_peak(g);
 	sift_du64g_free(set->gflat[slot]);
 	set->gflat[slot] = NULL;
-	set->gflat_moved[slot] = true;
+	set->dist_tier[slot] = DIST_TIER_MOVED;
 }
 
 typedef struct CompactPairs
@@ -671,7 +671,7 @@ compact_move(SiftAggGroup *g, AggSet *set, uint32 slot, const AggDistBatch *b, u
 	group_dist_note_peak(g);
 	sift_du64g_free(set->gflat[slot]);
 	set->gflat[slot] = NULL;
-	set->gflat_moved[slot] = true;
+	set->dist_tier[slot] = DIST_TIER_MOVED;
 	group_compact_defer_flush(set);
 }
 
@@ -690,9 +690,9 @@ gflat_of(SiftAggGroup *g, AggSet *set, uint32 slot)
 	if (set->gflat == NULL)
 	{
 		set->gflat = MemoryContextAllocZero(g->cx, g->ndist * sizeof(SiftDu64G *));
-		set->gflat_moved = MemoryContextAllocZero(g->cx, g->ndist * sizeof(bool));
+		set->dist_tier = MemoryContextAllocZero(g->cx, g->ndist * sizeof(AggDistTier));
 	}
-	if (set->gflat_moved[slot] || (g->dist_done && set->dist != NULL))
+	if (set->dist_tier[slot] == DIST_TIER_MOVED || (g->dist_done && set->dist != NULL))
 		return NULL;
 	if (set->gflat[slot] == NULL)
 		set->gflat[slot] = sift_du64g_create(g->cx, g->dist_budget / ((uint64) g->nsets * g->ndist));

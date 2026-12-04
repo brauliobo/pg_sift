@@ -55,7 +55,7 @@ extern void sift_agg_result_put(Oid typid, void *data, uint16 r, Datum d);
 extern SiftVecType sift_agg_result_vec_type(Oid typid);
 
 /*
- * The vector v of a column of typid as the codes of the interner k, for the active rows of bs: codes[r] of a valid row (the NULL ones have no code and are not valid in *valid). scratch holds the datums
+ * The vector v of a column of typid as the codes of the interner k, for the active rows of bs: codes[r] of a valid row or a NaN one (the NULL ones have no code and are not valid in *valid). scratch holds the datums
  * made on the way (numeric, string); it is reset by the caller once the batch is folded. The vector is native (of typid) or a SVEC_DATUM.
  */
 extern void sift_agg_key_codes(SiftGenKey *k, const SiftVec *v, Oid typid, int scale, const SiftBatchSel *bs, MemoryContext scratch, int64 *codes, uint64 *valid);

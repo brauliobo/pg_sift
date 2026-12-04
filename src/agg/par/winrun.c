@@ -592,7 +592,7 @@ sift_agg_par_win_threads(const ParWin *w)
 void
 sift_agg_par_win_close(ParWin *w)
 {
-	for (uint32 i = 0; i < w->ready; i++)
+	for (uint32 i = 0; i < w->nslots; i++)
 		if (w->slot[i].spill)
 			sift_par_win_spill_close(w->slot[i].spill);
 	MemoryContextDelete(w->cx);
