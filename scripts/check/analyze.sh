@@ -66,7 +66,7 @@ one() {
 	{
 		printf '%s\n' "$out"
 		if ((rc >= 128)) || { ((rc)) && ! grep -qE ': (fatal error|error): ' <<<"$out"; }; then echo "$2: error: $1 exited with status $rc"; fi
-	} >"$(mktemp -p "$3")"
+	} >"$(mktemp "$3/XXXXXX")"
 }
 export INC CLANG_FLAGS GCC_FLAGS TIDY_CHECKS
 export -f clang_file gcc_file clang_tidy_file one
