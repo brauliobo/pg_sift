@@ -42,8 +42,9 @@ rel_lists_create(const char *name, MemoryContext cx)
 	return hash_create(name, 64, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 }
 
-static inline void
-rel_list_link(HTAB *lists, Oid relid, uint32 relhash, dlist_node *node)
+/* The list of the relation, made empty when it has none: what may fail of a link, done before the entry it lists is entered anywhere */
+static inline RelList *
+rel_list_of(HTAB *lists, Oid relid, uint32 relhash)
 {
 	bool		found;
 	RelList    *l = hash_search(lists, &relid, HASH_ENTER, &found);
@@ -53,7 +54,13 @@ rel_list_link(HTAB *lists, Oid relid, uint32 relhash, dlist_node *node)
 		l->relhash = relhash;
 		dlist_init(&l->head);
 	}
-	dlist_push_tail(&l->head, node);
+	return l;
+}
+
+static inline void
+rel_list_link(HTAB *lists, Oid relid, uint32 relhash, dlist_node *node)
+{
+	dlist_push_tail(&rel_list_of(lists, relid, relhash)->head, node);
 }
 
 static inline void

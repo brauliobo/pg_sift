@@ -250,27 +250,52 @@ sift_col_leafshm_peek(RelFileNumber rel, bool scope, LshmKind kind, uint64 *stam
 	return true;
 }
 
+/* the entry names a record within the ring */
+static bool
+lshm_hit_fits(const Lshm *s, const LshmHit *hit)
+{
+	return hit->len >= sizeof(LshmHdr) && hit->off <= s->size && hit->len <= s->size - hit->off;
+}
+
+/* the entry still names the record that was copied: no writer took its place in the ring while it was copied */
+static bool
+lshm_hit_held(Lshm *s, RelFileNumber rel, bool scope, LshmKind kind, const LshmHit *hit)
+{
+	LshmHit		now;
+
+	pg_read_barrier();
+	return lshm_find(s, rel, scope, kind, &hit->stamp, &now) && now.slot == hit->slot && now.off == hit->off && now.len == hit->len;
+}
+
 /* a copy of the record the ring holds for the index under the stamp, NULL: none */
 static char *
 lshm_copy(RelFileNumber rel, bool scope, LshmKind kind, uint64 stamp, Size *len)
 {
 	Lshm	   *s = lshm_get();
 	LshmHit		hit;
-	char	   *rec;
+	char	   *rec = NULL;
 
 	if (s == NULL)
 		return NULL;
-	if (!lshm_find(s, rel, scope, kind, &stamp, &hit) || hit.len < sizeof(LshmHdr))
+	*len = 0;
+	if (lshm_find(s, rel, scope, kind, &stamp, &hit) && lshm_hit_fits(s, &hit))
+	{
+		rec = palloc(hit.len);
+		memcpy(rec, s->data + hit.off, hit.len);
+		if (!lshm_hit_held(s, rel, scope, kind, &hit))
+		{
+			pfree(rec);
+			rec = NULL;
+		}
+	}
+	if (rec == NULL)
 	{
 		pg_atomic_fetch_add_u64(&lshm_count(s)->misses, 1);
-		*len = 0;
 		return NULL;
 	}
 	pg_atomic_fetch_add_u64(&lshm_count(s)->hits, 1);
 	lshm_touch(s, hit.slot);
 	*len = hit.len;
-	rec = palloc(hit.len);
-	memcpy(rec, s->data + hit.off, hit.len);
 	return rec;
 }
 

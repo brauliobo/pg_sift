@@ -1,0 +1,80 @@
+/*
+ * col/f2/gbuf/dv.c - the deletion vector of a part pin (col/f2/gbuf/gbuf.h), decoded when a holder first asks for it after its pin was opened with a descriptor that moved it.
+ * Every holder of the pin shares one vector: a reload keeps the one it replaces until the last holder lets go of the pin (sift_f2_pin_release), as a holder may still read
+ * its granules.
+ */
+#include "postgres.h"
+
+#include "utils/memutils.h"
+
+#include "col/f2/del/delvec_delta.h"
+#include "col/f2/gbuf/gbuf.h"
+#include "core/cachebudget.h"
+
+/* A holder may still read the granules of the vector a reload replaces: it is kept under dv_old, which the last release frees */
+static void
+pin_retire_dv(SiftF2PartPin *pin)
+{
+	if (pin->dv_old == NULL)
+		pin->dv_old = pin->dv_cx;
+	else if (pin->dv_cx != NULL)
+		sift_cache_adopt_in(pin->dv_cx, pin->dv_old);
+}
+
+static void
+pin_load_dv(Relation rel, SiftF2PartPin *pin, const SiftPartDesc *d)
+{
+	MemoryContext cx = NULL;
+	SiftDv	   *dv = NULL;
+	uint32		len = 0;
+
+	if (d->dv_blk != InvalidBlockNumber)
+	{
+		/* MEM[MEM-IDLE-06]: cachebudget f2 part pin lazy dv_cx (0 B if no delvec; 1 KB min on first load) */
+		MemoryContext old;
+		uint16	   *rows;
+
+		cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache f2 part pin dv");
+		old = MemoryContextSwitchTo(cx);
+		rows = palloc(sizeof(uint16) * pin->part->hdr.ngranules);
+		for (uint32 g = 0; g < pin->part->hdr.ngranules; g++)
+			rows[g] = pin->gdir[g].nrows;
+		dv = sift_dv_read_stream(rel, d, pin->part_id, rows, &len);
+		pfree(rows);
+		MemoryContextSwitchTo(old);
+		sift_cache_adopt_in(cx, pin->cx);
+	}
+	pin_retire_dv(pin);
+	pin->dv_cx = cx;
+	pin->dv = dv;
+	pin->dv_gen = d->dv_gen;
+	pin->dv_blk = d->dv_blk;
+	pin->dv_len = len;
+}
+
+const SiftDv *
+sift_f2_pin_dv(Relation rel, SiftF2PartPin *pin)
+{
+	const SiftPartDesc *d = &pin->desc;
+
+	if (!pin->dv_current)
+	{
+		if (d->dv_gen != pin->dv_gen || d->dv_blk != pin->dv_blk ||
+			(sift_dvd_part_takes(d) && sift_dv_stream_len(rel, d->dv_blk) != pin->dv_len))
+		{
+			pin_load_dv(rel, pin, d);
+			if (!pin->uncached)
+				sift_cache_resync_context(pin->cx), sift_cache_commit();
+		}
+		pin->dv_current = true;
+	}
+	return pin->dv;
+}
+
+const SiftDvGran *
+sift_f2_pin_dv_granule(Relation rel, SiftF2PartPin *pin, uint32 g)
+{
+	const SiftDv *dv = sift_f2_pin_dv(rel, pin);
+
+	return dv != NULL ? sift_dv_granule(dv, g) : NULL;
+}
