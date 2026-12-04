@@ -20,4 +20,19 @@ extern void sift_xact_callback(XactCallback fn, void *arg);
 extern void sift_xact_keep_for_statement(XactCallback fn);
 extern void sift_subxact_callback(SubXactCallback fn, void *arg);
 
+/* The transaction ended: committed, aborted or prepared, the part of a parallel worker included */
+static inline bool
+sift_xact_is_end(XactEvent event)
+{
+	return event == XACT_EVENT_COMMIT || event == XACT_EVENT_ABORT || event == XACT_EVENT_PREPARE ||
+		event == XACT_EVENT_PARALLEL_COMMIT || event == XACT_EVENT_PARALLEL_ABORT;
+}
+
+/* The transaction is about to commit or prepare, and may still write */
+static inline bool
+sift_xact_is_pre_end(XactEvent event)
+{
+	return event == XACT_EVENT_PRE_COMMIT || event == XACT_EVENT_PRE_PREPARE;
+}
+
 #endif							/* SIFT_CORE_DISPATCH_H */

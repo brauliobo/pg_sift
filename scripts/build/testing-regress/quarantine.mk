@@ -11,6 +11,7 @@ TESTING_REGRESS += quarantine/join
 TESTING_REGRESS += quarantine/parallel
 TESTING_REGRESS += quarantine/partitions
 TESTING_REGRESS += quarantine/persist
+TESTING_REGRESS += quarantine/prepared
 TESTING_REGRESS += quarantine/random
 TESTING_REGRESS += quarantine/silent
 TESTING_REGRESS += quarantine/track

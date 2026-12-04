@@ -33,7 +33,7 @@ local_exit(pg_attribute_unused() int code, pg_attribute_unused() Datum arg)
 static void
 local_xact(XactEvent event, pg_attribute_unused() void *arg)
 {
-	if (local.seat.vk != NULL && (event == XACT_EVENT_COMMIT || event == XACT_EVENT_ABORT))
+	if (local.seat.vk != NULL && sift_xact_is_end(event))
 		sift_vk_release(local.seat.vk, false);
 }
 

@@ -329,12 +329,12 @@ entry_finish(QueryDesc *qd)
 		standard_ExecutorFinish(qd);
 }
 
-/* The callbacks in the order PostgreSQL calls its own: the last registered first. A transaction can end in a failed state, so the catalog is not read: only its cache is asked */
+/* The callbacks of the sites the transaction touched, in the order PostgreSQL calls its own: the last registered first. Each runs whatever the catalog says now: a DROP EXTENSION the
+ * transaction rolls back still leaves the memory and the shared locks of the sites to give back */
 static void
 xact_entry(XactEvent event, void *arg)
 {
 	uint64 pending = dirty_xact_mask & xact_mask;
-	bool ending;
 
 	if (statement_xact_mask != 0)
 	{
@@ -345,18 +345,13 @@ xact_entry(XactEvent event, void *arg)
 	}
 	if (pending == 0)
 		return;
-	ending = event == XACT_EVENT_COMMIT || event == XACT_EVENT_ABORT || event == XACT_EVENT_PREPARE ||
-		event == XACT_EVENT_PARALLEL_COMMIT || event == XACT_EVENT_PARALLEL_ABORT;
-	if (!sift_catalog_absent())
-	{
 #ifdef SIFT_TESTING
-		dispatches++;
+	dispatches++;
 #endif
-		for (int i = nlisteners - 1; i >= 0; i--)
-			if ((pending & (UINT64CONST(1) << i)) != 0)
-				listeners[i].xact(event, listeners[i].arg);
-	}
-	if (ending)
+	for (int i = nlisteners - 1; i >= 0; i--)
+		if ((pending & (UINT64CONST(1) << i)) != 0)
+			listeners[i].xact(event, listeners[i].arg);
+	if (sift_xact_is_end(event))
 		dirty_xact_mask = 0;
 }
 
@@ -365,7 +360,7 @@ subxact_entry(SubXactEvent event, SubTransactionId sub, SubTransactionId parent,
 {
 	uint64 pending = dirty_xact_mask & subxact_mask;
 
-	if (pending == 0 || sift_catalog_absent())
+	if (pending == 0)
 		return;
 	for (int i = nlisteners - 1; i >= 0; i--)
 		if ((pending & (UINT64CONST(1) << i)) != 0)

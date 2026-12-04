@@ -401,13 +401,13 @@ trim_settled(Relation rel, uint32 part_id, BlockNumber head, BlockNumber **relea
 	}
 	*released = blocks + keep;
 	*nreleased = n - keep;
+	(void) sift_wal_snapshot_conflict(rel, InvalidBlockNumber, removed);
 	if (keep == 0)
 		return InvalidBlockNumber;
 
 	SiftXlog	x = sift_xlog_start(rel);
 	Page		pg = sift_xlog_register(&x, lock_pd(rel, blocks[keep - 1], part_id, BUFFER_LOCK_EXCLUSIVE), 0);
 
-	(void) sift_wal_snapshot_conflict(rel, InvalidBlockNumber, removed);
 	PD(pg)->prev_blk = InvalidBlockNumber;
 	pd_seal(pg, pd_held(pg));
 	sift_xlog_done(&x);

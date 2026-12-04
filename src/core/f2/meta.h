@@ -112,6 +112,12 @@ extern const SiftMetaCommon *sift_store_open_meta(Relation rel, Page page, SiftA
 /* Logs the record of x and unlocks and releases every buffer it registered */
 extern void sift_xlog_done(SiftXlog *x);
 
+/*
+ * The PG_CATCH of a record: errfinish() zeroed InterruptHoldoffCount, and the content lock of each buffer of x and of extra (InvalidBuffer: none) gives back one when it is released;
+ * holdoff is the count before the first of them was taken. x lives where a longjmp keeps it (not a local of the function of the PG_TRY that changes it after the setjmp).
+ */
+extern void sift_xlog_catch_release(SiftXlog *x, uint32 holdoff, Buffer extra);
+
 /* The new pages of one write (a chain of list pages), each a full image, logged up to MAX_GENERIC_XLOG_PAGES to a record: nothing names them before the change that publishes them */
 typedef struct SiftNewPageLog
 {
