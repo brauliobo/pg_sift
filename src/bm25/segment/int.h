@@ -9,7 +9,6 @@
 #include "core/f1/live/live.h"
 #include "bm25/segment/segment.h"
 
-#define ALIGN4(x)		(((x) + 3) & ~(uint64) 3)
 #define ULL(x)			((unsigned long long) (x))
 #define MAXOFF			SIFT_MAX_OFFSET
 

@@ -657,7 +657,7 @@ sift_cache_adopt_in(MemoryContext cx, MemoryContext parent)
 		self_te->owner->last_head = cx->nextchild;
 	else if (self_c != NULL && containers[0].cx != NULL && containers[0].last_head == cx)
 		containers[0].last_head = cx->nextchild;
-	if (free_entries == NULL)	/* the entry that tracks cx is allocated before cx moves: past the move nothing fails */
+	if (self_c == NULL && self_te == NULL && new_owner != NULL && free_entries == NULL)	/* the entry that tracks cx is allocated before cx moves: past the move nothing fails */
 		recycle_entry(MemoryContextAllocZero(ensure_track_cx(), sizeof(TrackedEntry)));
 	MemoryContextSetParent(cx, parent);
 	if (self_c != NULL && !in_budget(parent))

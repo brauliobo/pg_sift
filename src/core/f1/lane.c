@@ -375,11 +375,11 @@ sift_lane_refresh(Relation index, uint32 hash, const char *what, Size hdrsize, u
 			sift_lane_layout_error(index, what);
 		if ((act = find_kind(snap, SIFT_SEG_WBUF_OPEN)) != NULL)
 			break;
+		sift_dir_free(snap);
 		if (!create_active(index, hash, hdrsize, format, flags) && !make_room(index))
 		{
 			const char *why;
 
-			sift_dir_free(snap);
 			snap = sift_dir_read(index);
 			why = last_failure(snap);
 			ereport(ERROR,

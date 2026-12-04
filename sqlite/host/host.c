@@ -525,20 +525,31 @@ errhint(const char *fmt,...)
 }
 
 static pthread_mutex_t cache_mutex = PTHREAD_MUTEX_INITIALIZER;
-static _Thread_local bool cache_held;
+_Thread_local bool sq_cache_held;
 
 void
 sift_host_cache_lock(void)
 {
 	pthread_mutex_lock(&cache_mutex);
-	cache_held = true;
+	sq_cache_held = true;
 }
 
 void
 sift_host_cache_unlock(void)
 {
-	cache_held = false;
+	sq_cache_held = false;
 	pthread_mutex_unlock(&cache_mutex);
+}
+
+/* the innermost handler, with the cache lock released when it was taken inside that handler's section */
+static void unwind_to_top(void) pg_attribute_noreturn();
+
+static void
+unwind_to_top(void)
+{
+	if (sq_cache_held && !sq_error_top->cache_held)
+		sift_host_cache_unlock();
+	siglongjmp(sq_error_top->jmp, 1);
 }
 
 void
@@ -551,9 +562,7 @@ errfinish(const char *filename, int lineno, const char *funcname)
 		fprintf(stderr, "sift: %s (%s:%d)\n", err_msg, filename, lineno);
 		abort();
 	}
-	if (cache_held)
-		sift_host_cache_unlock();
-	siglongjmp(sq_error_top->jmp, 1);
+	unwind_to_top();
 }
 
 /* After a cleanup in SQ_CATCH: the same error goes on to the next handler */
@@ -562,7 +571,7 @@ sq_error_rethrow(void)
 {
 	if (sq_error_top == NULL)
 		abort();
-	siglongjmp(sq_error_top->jmp, 1);
+	unwind_to_top();
 }
 
 const char *

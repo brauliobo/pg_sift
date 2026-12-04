@@ -58,13 +58,15 @@ esac
 
 clang_file() { clang -fsyntax-only $CLANG_FLAGS $INC "$1"; }
 gcc_file() { gcc -c -o /dev/null $GCC_FLAGS $INC "$1"; }
-clang_tidy_file() { clang-tidy --quiet --header-filter='^src/' --checks="$TIDY_CHECKS" --warnings-as-errors='*' "$1" -- $INC; }
-# one FUNCTION FILE: the output of FUNCTION FILE, and an error when it was killed or failed without reporting an error
+clang_tidy_file() { clang-tidy --quiet --header-filter="(^|$PWD/)src/" --checks="$TIDY_CHECKS" --warnings-as-errors='*' "$1" -- $INC; }
+# one FUNCTION FILE DIR: the output of FUNCTION FILE, and an error when it was killed or failed without reporting an error, in a file of its own under DIR
 one() {
 	local out rc=0
 	out=$("$1" "$2" 2>&1) || rc=$?
-	printf '%s\n' "$out"
-	if ((rc >= 128)) || { ((rc)) && ! grep -qE ': (fatal error|error): ' <<<"$out"; }; then echo "$2: error: $1 exited with status $rc"; fi
+	{
+		printf '%s\n' "$out"
+		if ((rc >= 128)) || { ((rc)) && ! grep -qE ': (fatal error|error): ' <<<"$out"; }; then echo "$2: error: $1 exited with status $rc"; fi
+	} >"$(mktemp -p "$3")"
 }
 export INC CLANG_FLAGS GCC_FLAGS TIDY_CHECKS
 export -f clang_file gcc_file clang_tidy_file one
@@ -72,8 +74,10 @@ export -f clang_file gcc_file clang_tidy_file one
 # pass NAME FUNCTION: FUNCTION FILE on every file side by side; its findings, then the errors and the seconds it took
 pass() {
 	local name=$1 start=$SECONDS errors
-	printf '%s\n' "${files[@]}" | xargs -P "${ANALYZE_JOBS:-4}" -I{} bash -c 'one "$@"' _ "$2" {} >"$tmp/$name.out" ||
-		echo "$name: error: xargs exited with status $?" >>"$tmp/$name.out"
+	mkdir "$tmp/$name.d"
+	printf '%s\n' "${files[@]}" | xargs -P "${ANALYZE_JOBS:-4}" -I{} bash -c 'one "$@"' _ "$2" {} "$tmp/$name.d" ||
+		echo "$name: error: xargs exited with status $?" >"$tmp/$name.d/xargs"
+	cat "$tmp/$name.d"/* >"$tmp/$name.out"
 	sed "s#^$PWD/##" "$tmp/$name.out" | grep -E ': (fatal error|internal compiler error|error|warning): ' | sort -u >"$tmp/$name" || true
 	sed 's/^/  /' "$tmp/$name"
 	errors=$(awk -F: -v gate="$diff_mode" -v changed="$tmp/changed" 'BEGIN { while (gate && (getline l <changed) > 0) on[l] = 1 }

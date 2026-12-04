@@ -447,7 +447,7 @@ still_there(Relation index, uint64 gen, SiftSegKind kind)
 
 	snap = sift_dir_read(index);
 	found = has_segment(snap, gen, kind);
-	pfree(snap);
+	sift_dir_free(snap);
 	return found;
 }
 
@@ -476,7 +476,7 @@ promote_next(Relation index, bool propagate, uint64 *busy)
 			unclaim(index, s.gen);
 		}
 	}
-	pfree(snap);
+	sift_dir_free(snap);
 	return r;
 }
 
@@ -769,7 +769,7 @@ all_there(Relation index, const MergeSel *sel)
 	snap = sift_dir_read(index);
 	for (int i = 0; i < sel->n; i++)
 		all &= has_segment(snap, sel->seg[i].gen, SIFT_SEG_IMMUTABLE);
-	pfree(snap);
+	sift_dir_free(snap);
 	return all;
 }
 
@@ -784,7 +784,7 @@ merge_once(Relation index, bool force, SiftMergeGoal goal, bool propagate, uint6
 	for (int tries = 0; tries < CLAIM_TRIES && r == SIFT_STEP_IDLE; tries++)
 	{
 		if (snap != NULL)
-			pfree(snap);
+			sift_dir_free(snap);
 		snap = sift_dir_read(index);
 		merge_sel_room(sel, snap->nsegs);
 		if ((sel->n = pick_merge(index, snap, force, goal, sel)) == 0)
@@ -811,7 +811,7 @@ merge_once(Relation index, bool force, SiftMergeGoal goal, bool propagate, uint6
 	if (sel->busy)
 		pfree(sel->busy);
 	pfree(sel);
-	pfree(snap);
+	sift_dir_free(snap);
 	return r;
 }
 

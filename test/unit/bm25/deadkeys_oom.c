@@ -13,26 +13,12 @@
 #include "test/common/pgshim.h"
 
 #include "bm25/deadkeys.c"
+#include "test/common/pgtry.h"
 
 #define NENT		8
 
 sigjmp_buf *PG_exception_stack;
 ErrorContextCallback *error_context_stack;
-
-/* an error inside the PG_TRY of deadkeys.c unwinds to its PG_CATCH; outside one, and when its PG_RE_THROW leaves it, to pgshim_try */
-static void
-unwind_to_catch(void)
-{
-	if (PG_exception_stack != NULL)
-		siglongjmp(*PG_exception_stack, 1);
-}
-
-void
-pg_re_throw(void)
-{
-	ereport(ERROR, (errcode(pgshim_sqlstate), errmsg("%s", pgshim_errmsg)));
-	pg_unreachable();
-}
 
 typedef struct FakeTab
 {
@@ -203,7 +189,7 @@ main(void)
 				past = ((SiftKey) 5 << 16) | (SIFT_OFFMASK_WORDS * 64 + 1),
 				live = ((SiftKey) 5 << 16) | 3;
 
-	pgshim_error_hook = unwind_to_catch;
+	pgshim_error_hook = pgtry_throw;
 	SIFT_CHECKF(pgshim_try(note, &zero) && segments == NULL, "a key of offset 0 was noted");
 	SIFT_CHECKF(pgshim_try(note, &past) && segments == NULL, "a key past the offset words of a page was noted");
 

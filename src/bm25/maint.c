@@ -71,7 +71,7 @@ dirty_segment(Relation index, uint64 gen)
 
 	for (int i = 0; i < snap->nsegs; i++)
 		dirty |= snap->segs[i].gen == gen && snap->segs[i].kind == SIFT_SEG_IMMUTABLE && (snap->segs[i].flags & SIFT_SEG_DIRTY);
-	pfree(snap);
+	sift_dir_free(snap);
 	return dirty;
 }
 
@@ -100,7 +100,7 @@ refresh_dead_tables(Relation index)
 			}
 			unclaim(index, gen);
 		}
-	pfree(snap);
+	sift_dir_free(snap);
 }
 
 static const SiftMaintOps bm25_ops = {
@@ -181,7 +181,7 @@ open_buffer_due(Relation index, bool reads_paid)
 		sift_wbuf_summary(index, &snap->segs[i], &ndocs, &sum_dl, &npages);
 		due = ndocs >= WBUF_READ_MIN_DOCS && (!reads_paid || paid >= WBUF_PROMOTE_HALF * WBUF_PROMOTE_PRICE * (double) ndocs);
 	}
-	pfree(snap);
+	sift_dir_free(snap);
 	return due;
 }
 
