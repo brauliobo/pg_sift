@@ -763,7 +763,7 @@ doc_nulls_mutator(Node *n, const AggPlan *p)
 	return expression_tree_mutator(n, doc_nulls_mutator, (void *) p);
 }
 
-/* n with each read of the value of a member of jsonb_each that a column of the element holds (its cast) as the virtual Var of that column, which the evaluator reads as an input */
+/* n with each read of the value of a member of jsonb_each that a column of the element holds (its cast, or its type test and cast) as the virtual Var of that column, which the evaluator reads as an input */
 static Node *
 member_value_vars(Node *n, AggPlan *p)
 {
@@ -771,7 +771,7 @@ member_value_vars(Node *n, AggPlan *p)
 
 	if (n == NULL)
 		return NULL;
-	if ((IsA(n, FuncExpr) || IsA(n, CoerceViaIO)) && sift_agg_unnest_column(p, (const Expr *) n, &c) && c.src == SAGG_SRC_ELEM)
+	if ((IsA(n, FuncExpr) || IsA(n, CoerceViaIO) || IsA(n, CaseExpr)) && sift_agg_unnest_column(p, (const Expr *) n, &c) && c.src == SAGG_SRC_ELEM)
 		return (Node *) makeVar(p->elem_rel->relid, (AttrNumber) (SIFT_AGG_ELEM_VATT + c.slot), c.typid, -1, exprCollation(n), 0);
 	return expression_tree_mutator(n, member_value_vars, p);
 }

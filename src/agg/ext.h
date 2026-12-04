@@ -97,6 +97,7 @@ sift_agg_elem_fn_tests_only(SiftAggElemFn fn)
  * How the statement reads the value of a member of jsonb_each / jsonb_each_text: through its text, (value #>> '{}')::T or value::T of the text, or as jsonb_each's jsonb cast to T: a string or a
  * boolean raises for the cast and not for the text; or the text of jsonb_each_text as it is, which raises for no value. SAGG_V_INT*: the jsonb cast to an integer type from the float8 leaf of an index, the type of column 1 then: the store reads the leaf as the
  * integers the cast gives (sift_unnest_int_cells), and a row with a member the leaf cannot hold, or whose cast only its document decides, from the heap with the cast, whose errors are the statement's.
+ * SAGG_V_NUMBER: CASE WHEN jsonb_typeof(value) = 'number' THEN value::float8 END, the cast of a number and NULL for any other JSON value (a JSON null too), which raises for no value but a number.
  */
 typedef enum SiftAggValueRead
 {
@@ -104,6 +105,7 @@ typedef enum SiftAggValueRead
 	SAGG_V_TEXT,
 	SAGG_V_RAW,
 	SAGG_V_CAST,
+	SAGG_V_NUMBER,
 	SAGG_V_INT2,
 	SAGG_V_INT4,
 	SAGG_V_INT8

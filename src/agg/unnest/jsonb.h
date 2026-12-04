@@ -12,6 +12,7 @@
 #include "fmgr.h"
 #include "nodes/execnodes.h"
 #include "nodes/pathnodes.h"
+#include "utils/jsonb.h"
 
 #include "agg/plan/int.h"
 #include "agg/ext.h"
@@ -55,6 +56,12 @@ extern bool sift_agg_unnest_elem_seed(AggPlan *p, const SiftAggElemRte *rte, boo
 extern bool sift_agg_unnest_elem_quals(AggPlan *p);
 /* A comparison, an IN list or a null test of a column of the element with constants, over the virtual attribute of the column; NULL when the clause is not one */
 extern Expr *sift_agg_unnest_elem_qual(const AggPlan *p, Node *clause);
+/* n is the jsonb value of the members of jsonb_each, which is never NULL (a JSON null is the jsonb 'null') */
+extern bool sift_agg_each_value(const AggPlan *p, const Node *n);
+/* the column of the element that is the kind of that value (SIFT_ELEM_KIND_VALUE or _JNULL) the leaf of the map gives, added at its first read; -1 when n is not the value or there is no room */
+extern int	sift_agg_each_kind_slot(AggPlan *p, const Node *n);
+/* the type of the JSON value of a jsonb: of its scalar, else jbvArray or jbvObject */
+extern enum jbvType sift_agg_json_type(Datum d);
 /* The column of the statement a virtual attribute of the element is: the vector the pairs of the unnest bring of it */
 extern SiftAggCol sift_agg_elem_vatt_col(int attno, Oid typid);
 /* e with each read of the element that is no column of the lateral relation (the cast of the value of jsonb_each) as a Var of that relation at the virtual attribute of its slot */

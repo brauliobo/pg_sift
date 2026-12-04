@@ -7,6 +7,7 @@
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
+#include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 
 #include "agg/agg.h"
@@ -15,9 +16,11 @@
 #include "agg/ht/ht.h"
 #include "agg/filter/pg.h"
 #include "agg/plan/int.h"
+#include "agg/refuse.h"
 #include "agg/star/star.h"
 #include "agg/unnest/jsonb.h"
 #include "agg/unnest/late.h"
+#include "agg/unnest/path.h"
 
 static bool
 col_late(const AggPlan *p, int slot)
@@ -60,13 +63,51 @@ text_compares_bytes(const Node *n, Oid collation)
 	return sift_agg_class(exprType(n)) != SAGG_C_TEXT || sift_text_bytes_equal(collation);
 }
 
-/* a comparison of a column of the element with a constant, an IN list of constants, a null test or IS DISTINCT FROM a constant, over the virtual attribute of the column; or an AND, OR or NOT of such tests */
+/* the kind column of the value of jsonb_each that n is (-1: none), as the virtual attribute of its slot */
+static Expr *
+each_kind_var(const AggPlan *p, const Node *n)
+{
+	const int	k = sift_agg_each_kind_slot((AggPlan *) p, n);
+
+	return k < 0 ? NULL : (Expr *) makeVar(INDEX_VAR, SIFT_AGG_ELEM_VATT + k, INT8OID, -1, InvalidOid, 0);
+}
+
+/*
+ * value = 'null'::jsonb, value <> 'null'::jsonb or value IS DISTINCT FROM 'null'::jsonb of jsonb_each (the value is never NULL), either way round, as the test of the kind of the value: no cast,
+ * so no element raises
+ */
+static Expr *
+each_jnull_qual(const AggPlan *p, const OpExpr *op)
+{
+	const Oid	fn = get_opcode(op->opno);
+	const bool	distinct = IsA(op, DistinctExpr);
+	const Node *l,
+			   *r;
+	const Const *c;
+	int			k;
+
+	if ((fn != F_JSONB_EQ && (distinct || fn != F_JSONB_NE)) || list_length(op->args) != 2)
+		return NULL;
+	l = linitial(op->args);
+	r = lsecond(op->args);
+	c = (const Const *) (IsA(l, Const) ? l : r);
+	if (!IsA(c, Const) || c->constisnull || sift_agg_json_type(c->constvalue) != jbvNull || (k = sift_agg_each_kind_slot((AggPlan *) p, IsA(l, Const) ? r : l)) < 0)
+		return NULL;
+	return sift_agg_unnest_cmp_pred(k, INT8OID, fn == F_JSONB_EQ && !distinct ? SCMP_EQ : SCMP_NE, Int64GetDatum(SIFT_ELEM_KIND_JNULL));
+}
+
+/*
+ * a comparison of a column of the element with a constant, an IN list of constants, a null test or IS DISTINCT FROM a constant, over the virtual attribute of the column; the tests of the value of
+ * jsonb_each for a JSON null; or an AND, OR or NOT of such tests
+ */
 static Expr *
 elem_qual(const AggPlan *p, Node *clause)
 {
-	Expr	   *tests = IsA(clause, DistinctExpr) ? sift_agg_distinct_tests((const DistinctExpr *) clause) : NULL;
+	Expr	   *tests = (IsA(clause, OpExpr) || IsA(clause, DistinctExpr)) ? each_jnull_qual(p, (const OpExpr *) clause) : NULL;
 
 	if (tests != NULL)
+		return tests;
+	if (IsA(clause, DistinctExpr) && (tests = sift_agg_distinct_tests((const DistinctExpr *) clause)) != NULL)
 		return elem_qual(p, (Node *) tests);
 	if (IsA(clause, BoolExpr))
 	{
@@ -118,7 +159,7 @@ elem_qual(const AggPlan *p, Node *clause)
 	if (IsA(clause, NullTest) && !((NullTest *) clause)->argisrow)
 	{
 		NullTest   *q = copyObject((NullTest *) clause);
-		Expr	   *var = elem_var(p, (Node *) q->arg, true);
+		Expr	   *var = sift_agg_each_value(p, (Node *) q->arg) ? each_kind_var(p, (Node *) q->arg) : elem_var(p, (Node *) q->arg, true);
 
 		if (var == NULL)
 			return NULL;
@@ -196,6 +237,23 @@ input_of_joins(const SiftAggExt *x)
 	return true;
 }
 
+static bool
+agg_refused_elem(const char *detail)
+{
+	if (sift_agg_arms_noted())
+		sift_agg_arm_refused_by("single", AGG_REFUSE_WHERE, detail);
+	return false;
+}
+
+/* value IS NOT NULL of jsonb_each: true of every member */
+static bool
+each_value_not_null(const AggPlan *p, const Node *clause)
+{
+	const NullTest *t = (const NullTest *) clause;
+
+	return IsA(clause, NullTest) && t->nulltesttype == IS_NOT_NULL && !t->argisrow && sift_agg_each_value(p, (const Node *) t->arg);
+}
+
 bool
 sift_agg_unnest_elem_quals(AggPlan *p)
 {
@@ -207,16 +265,20 @@ sift_agg_unnest_elem_quals(AggPlan *p)
 		return true;
 	foreach_node(RestrictInfo, ri, sift_agg_quals_in_order(p->root, p->elem_rel->baserestrictinfo))
 	{
-		Node	   *q = ri->pseudoconstant ? NULL : elem_native_step(p, (Node *) ri->clause, &late);
+		Node	   *q;
 
+		if (each_value_not_null(p, (Node *) ri->clause))
+			continue;
+		q = ri->pseudoconstant ? NULL : elem_native_step(p, (Node *) ri->clause, &late);
 		if (q == NULL && (ri->pseudoconstant || (q = elem_pg_step(p, ri->clause)) == NULL))
-			return false;
+			return agg_refused_elem("a condition of the elements of the lateral function is not one the scan tests: a comparison of their columns with constants, "
+								"or of the value of jsonb_each with 'null'::jsonb");
 		pg |= IsA(q, List);
 		steps = lappend(steps, q);
 	}
 	/* a member whose cast raises is tested by PostgreSQL's evaluator (sift_agg_late_keep): no step of it may raise first, and no join may drop its row first */
 	if (late && (pg || !input_of_joins(p->xseed)))
-		return false;
+		return agg_refused_elem("a condition of the elements reads a cast of their value that can raise, beside a condition PostgreSQL evaluates or a join that drops elements first");
 	p->xseed->elem_where = steps;
 	p->xseed->late_where = late ? sift_agg_late_where_plan(p) : NIL;
 	return true;
