@@ -102,11 +102,7 @@ rank_node(Sort *srt)
 	cs->scan.plan.extParam = srt->plan.extParam;
 	cs->scan.plan.allParam = srt->plan.allParam;
 	cs->flags = CUSTOMPATH_SUPPORT_BACKWARD_SCAN | CUSTOMPATH_SUPPORT_MARK_RESTORE;
-	cs->custom_plans = list_make1(child);
-	/*
-	 * The columns of the child, as a Sort has them (OUTER_VAR): the child is also the node's lefttree, which only EXPLAIN reads (the deparse of the columns of the plans above goes
-	 * through the node to the child), and the executor starts the custom plan alone
-	 */
+	/* The columns of the child, as a Sort has them (OUTER_VAR): the child is the node's lefttree, as a Sort's is, where EXPLAIN deparses them and the executor starts it */
 	foreach_node(TargetEntry, ctle, child->targetlist)
 	{
 		const Node *e = (Node *) ctle->expr;
@@ -119,7 +115,7 @@ rank_node(Sort *srt)
 										makeTargetEntry((Expr *) makeVar(OUTER_VAR, resno, exprType(e), exprTypmod(e), exprCollation(e), 0), resno, tle->resname, tle->resjunk));
 		resno++;
 	}
-	cs->scan.plan.lefttree = child;
+	outerPlan(&cs->scan.plan) = child;
 	cs->custom_private = list_make4(att, op, coll, nf);
 	cs->methods = &sift_agg_rank_plan_methods;
 	return &cs->scan.plan;

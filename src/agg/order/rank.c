@@ -449,7 +449,7 @@ rank_sort(RankExec *ex)
 static void
 rank_fill(RankExec *ex)
 {
-	PlanState  *child = linitial(ex->css.custom_ps);
+	PlanState  *child = outerPlanState(ex);
 	const Size row_width = Max(Max(sizeof(PackedRow), sizeof(IdVal)), (Size) ex->nkeys * sizeof(uint32));
 	const uint64 max_rows = Min(RANK_MAX_ROWS, MaxAllocSize / row_width - 1);
 	uint64		sample = RANK_SAMPLE;
@@ -548,8 +548,7 @@ rank_begin(CustomScanState *node, EState *estate, int eflags)
 	ex->key = palloc0(ex->nkeys * sizeof(RankKey));
 	ex->random = (eflags & (EXEC_FLAG_REWIND | EXEC_FLAG_BACKWARD | EXEC_FLAG_MARK)) != 0;
 	/* the child is read once, forward, whatever the parent asks of the node */
-	foreach_ptr(Plan, plan, cs->custom_plans)
-		node->custom_ps = lappend(node->custom_ps, ExecInitNode(plan, estate, eflags & ~(EXEC_FLAG_REWIND | EXEC_FLAG_BACKWARD | EXEC_FLAG_MARK)));
+	outerPlanState(node) = ExecInitNode(outerPlan(cs), estate, eflags & ~(EXEC_FLAG_REWIND | EXEC_FLAG_BACKWARD | EXEC_FLAG_MARK));
 	for (int i = 0; i < ex->nkeys; i++)
 		rank_key_init(ex, &ex->key[i], desc, (AttrNumber) list_nth_int(att, i), list_nth_oid(op, i), list_nth_oid(coll, i), list_nth_int(nf, i) != 0);
 }
@@ -561,8 +560,7 @@ rank_end(CustomScanState *node)
 
 	if (ex->ts)
 		tuplesort_end(ex->ts);
-	foreach_ptr(PlanState, child, node->custom_ps)
-		ExecEndNode(child);
+	ExecEndNode(outerPlanState(node));
 	MemoryContextDelete(ex->cxt);
 	MemoryContextDelete(ex->rowcxt);
 }
@@ -571,7 +569,7 @@ static void
 rank_rescan(CustomScanState *node)
 {
 	RankExec   *ex = (RankExec *) node;
-	PlanState  *child = linitial(node->custom_ps);
+	PlanState  *child = outerPlanState(node);
 
 	/* the slot may hold a row of the sort, which ends below */
 	ExecClearTuple(node->ss.ss_ScanTupleSlot);
@@ -591,7 +589,7 @@ rank_rescan(CustomScanState *node)
 	ex->done = false;
 	ex->why = NULL;
 	ex->mem = 0;
-	sift_agg_rescan_propagate(node);
+	sift_agg_rescan_child(&node->ss.ps, child);
 }
 
 static void
@@ -621,7 +619,7 @@ rank_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 {
 	RankExec   *ex = (RankExec *) node;
 	CustomScan *cs = (CustomScan *) node->ss.ps.plan;
-	Plan	   *child = linitial(cs->custom_plans);
+	Plan	   *child = outerPlan(cs);
 	List	   *att = linitial(cs->custom_private),
 			   *coll = lthird(cs->custom_private),
 			   *nf = lfourth(cs->custom_private);

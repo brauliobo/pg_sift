@@ -71,6 +71,8 @@ sift_scope_journal_pending(Oid index)
 {
 	dlist_iter	it;
 
+	if (!OidIsValid(index))
+		return false;
 	dlist_foreach(it, &pending)
 		if (dlist_container(PendingJournal, node, it.cur)->index == index)
 			return true;

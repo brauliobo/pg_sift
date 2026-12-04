@@ -158,8 +158,11 @@ emit_op(SiftGpuEmit *b, const SiftGpuQuery *q, const SiftVecOp *o, const Rename 
 	if (o->op == VOP_LOAD_COL || o->op == VOP_MASK_IN)
 	{
 		if (o->aux < 0 || o->aux >= (o->op == VOP_LOAD_COL ? q->ncols : SIFT_VEXPR_MAX_MASKS))
+		{
 			fail(b, "an input of the program is not a column of the plan");
-		f[1] = o->op == VOP_LOAD_COL ? (uint32) o->aux : (uint32) q->mask_col[Min(o->aux, SIFT_VEXPR_MAX_MASKS - 1)];
+			return;
+		}
+		f[1] = o->op == VOP_LOAD_COL ? (uint32) o->aux : (uint32) q->mask_col[o->aux];
 	}
 	if (o->op == VOP_MASK_CONST)
 		fl = (o->aux ? 1 : 0) | 2;

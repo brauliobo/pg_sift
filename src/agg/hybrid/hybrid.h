@@ -202,4 +202,7 @@ extern const char *sift_hybrid_dir_name(SiftHybridDir dir);
 
 extern PlannedStmt *sift_hybrid_plan_base(SIFT_PLANNER_PARAMS);
 
+/* The (col = ANY (set)) IS NOT UNKNOWN that semi_plan.c puts next to an EXISTS implying col = ANY (set), while it plans that query: the same test a query, view or rule says is a qual like any other */
+extern bool sift_hybrid_key_set(Expr *clause);
+
 #endif							/* SIFT_HYBRID_H */

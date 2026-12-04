@@ -120,13 +120,6 @@ shape_ok(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte)
 		root->parse->commandType == CMD_SELECT && root->rowMarks == NIL && bms_membership(root->all_baserels) == BMS_SINGLETON && !rel_secured(root, rel) && scores_only(root, rel);
 }
 
-/* (col = ANY (set)) IS NOT UNKNOWN that hybrid_semi_plan.c puts next to an EXISTS implying col = ANY (set), with no location: the same test a query says is a qual like any other */
-static bool
-is_key_set(Expr *clause)
-{
-	return IsA(clause, BooleanTest) && ((BooleanTest *) clause)->booltesttype == IS_NOT_UNKNOWN && ((BooleanTest *) clause)->location < 0 && IsA(((BooleanTest *) clause)->arg, ScalarArrayOpExpr);
-}
-
 /* The index holds attribute v in a form the scan can decode and return without fetching the heap */
 static bool
 index_holds(IndexOptInfo *ix, Relation colrel, Var *v)
@@ -152,7 +145,7 @@ index_clause_push(IndexOptInfo *ix, Relation colrel, Expr *clause, bool allow_or
 	SiftHybQual q;
 	Expr	   *norm;
 
-	if (is_key_set(clause))
+	if (sift_hybrid_key_set(clause))
 	{
 		if (sift_hybrid_qual_pushable(ix, colrel, ((BooleanTest *) clause)->arg, &q, &norm) && q.kind == SHQ_STD)
 		{
@@ -236,7 +229,7 @@ col_index(HybridPlan *h, bool agg, List *extra_exprs)
 		List	   *exprs = list_copy(h->rel->reltarget->exprs);
 
 		foreach_node(RestrictInfo, ri, h->rel->baserestrictinfo)
-			if (ri != h->match && !is_key_set(ri->clause))
+			if (ri != h->match && !sift_hybrid_key_set(ri->clause))
 				exprs = lappend(exprs, ri->clause);
 		if (extra_exprs != NIL)
 			exprs = list_concat(exprs, list_copy(extra_exprs));
@@ -435,7 +428,7 @@ classify_quals(HybridPlan *h)
 			continue;
 		if (ri->pseudoconstant || contain_volatile_functions((Node *) ri->clause) || !no_score(h, ri->clause))
 			return false;
-		if (is_key_set(ri->clause))
+		if (sift_hybrid_key_set(ri->clause))
 		{
 			h->keyset = ri->clause;
 			if (sift_hybrid_qual_pushable(h->store.index, h->colrel, ((BooleanTest *) ri->clause)->arg, &q, &norm) && q.kind == SHQ_STD)

@@ -23,6 +23,7 @@ typedef struct SiftAggState
 {
 	CustomScanState css;
 	SiftAggSpec *spec;
+	ExprState  *skip;			/* the OFFSET of a row Top-N (spec->skip), evaluated at each run */
 	PlanState *fallback;
 	int			eflags;
 	int			path_avgs;

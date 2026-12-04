@@ -62,21 +62,30 @@ scan_signature(const SiftAggSpec *spec)
 }
 
 static void
-begin_index(SiftAggState *st, CustomScanState *node, SiftAggScanSrc *src, Oid indexoid)
+open_index(SiftAggScanSrc *src, Oid indexoid)
 {
 	src->ops = sift_store_ops_for_oid(indexoid, false);
 	src->index = index_open(indexoid, AccessShareLock);
 	src->heap = table_open(src->index->rd_index->indrelid, AccessShareLock);
-	sift_agg_qual_scankeys(&node->ss.ps, st->spec->jsonqual, src->index, st->spec->indexqual, 0, &src->keys, &src->nkeys, &src->rtkeys, &src->nrt);
-	src->router = sift_agg_scope_router(src->spec);
 }
 
 static void
-begin_table(EState *estate, SiftAggScanSrc *src, Oid tableoid)
+open_table(SiftAggScanSrc *src, Oid tableoid)
 {
 	src->heap = table_open(tableoid, AccessShareLock);
 	src->ops = sift_store_ops_require(tableoid, true);
-	if (src->ops->zone != NULL)
+}
+
+/* The keys of an index source, or the compiled quals of a table: past require_formats, every source has its format */
+static void
+begin_source(SiftAggState *st, CustomScanState *node, EState *estate, SiftAggScanSrc *src)
+{
+	if (src->index != NULL)
+	{
+		sift_agg_qual_scankeys(&node->ss.ps, st->spec->jsonqual, src->index, st->spec->indexqual, 0, &src->keys, &src->nkeys, &src->rtkeys, &src->nrt);
+		src->router = sift_agg_scope_router(src->spec);
+	}
+	else if (src->ops->zone != NULL)
 		src->quals = src->ops->zone->compile_quals(src->heap, src->spec->indexqual, src->spec->jsonqual, estate->es_query_cxt);
 }
 
@@ -174,27 +183,31 @@ agg_begin(CustomScanState *node, EState *estate, int eflags)
 	st->eflags = eflags;
 	SIFT_TEST_GATE(sift_test_par_gate && IsParallelWorker(), 10);
 	st->spec = sift_agg_spec_unpack(plan->custom_private, estate->es_param_list_info);
+	st->skip = ExecInitExpr((Expr *) st->spec->skip, &node->ss.ps);
 	sift_agg_exec_begin(st->spec, &node->ss.ps);
-	sift_agg_marker_begin(st->spec, estate, eflags);
-	sift_agg_scope_route_begin(st->spec, &node->ss.ps, eflags);
 	sift_agg_part_prune_exec(st->spec, &node->ss.ps, eflags);
 	st->dict_shared0[0] = sift_stat_v[SIFT_STAT_DICT_SHARED_HITS];
 	st->dict_shared0[1] = sift_stat_v[SIFT_STAT_DICT_SHARED_MISSES];
 	st->nsources = Max(st->spec->nparts, 1);
 	st->sources = palloc0(sizeof(SiftAggScanSrc) * st->nsources);
 	for (int k = 0; k < st->nsources; k++)
-		st->sources[k].spec = sift_agg_spec_of_source(st->spec, k);
-	for (int k = 0; k < st->nsources; k++)
 		if (sift_agg_spec_part_is_table(st->spec, k))
-			begin_table(estate, &st->sources[k], sift_agg_spec_part_oid(st->spec, k));
+			open_table(&st->sources[k], sift_agg_spec_part_oid(st->spec, k));
 		else
-			begin_index(st, node, &st->sources[k], sift_agg_spec_part_oid(st->spec, k));
+			open_index(&st->sources[k], sift_agg_spec_part_oid(st->spec, k));
 	if (sift_agg_ext_piped(st->spec->ext))
 		begin_star(st, node, estate, eflags);
 	if (!(eflags & EXEC_FLAG_EXPLAIN_ONLY))
 		for (int k = 0; k < st->nsources; k++)
-			sift_agg_source_enter(st->sources[k].index != NULL ? st->sources[k].index : st->sources[k].heap, st->sources[k].index == NULL, estate->es_snapshot);
+			sift_agg_source_enter(source_host(&st->sources[k]), st->sources[k].index == NULL, estate->es_snapshot);
 	require_formats(st);
+	sift_agg_marker_begin(st->spec, estate, eflags);
+	sift_agg_scope_route_begin(st->spec, &node->ss.ps, eflags);
+	for (int k = 0; k < st->nsources; k++)
+	{
+		st->sources[k].spec = sift_agg_spec_of_source(st->spec, k);
+		begin_source(st, node, estate, &st->sources[k]);
+	}
 	paths = st->spec->ext == NULL && plan->custom_plans != NIL ? sift_agg_numeric_paths(st->spec) : NULL;
 	if (paths != NULL)
 	{
@@ -424,7 +437,7 @@ static bool agg_parallel(const SiftAggState *st);
 static void
 agg_run_rows(SiftAggState *st, EState *estate)
 {
-	const int64 skip = sift_agg_offset_value(st->spec->skip, &st->css.ss.ps);
+	const int64 skip = sift_agg_offset_value(st->skip, st->css.ss.ps.ps_ExprContext);
 
 	st->spec->skip_rows = st->spec->nparts == 0 ? (uint64) skip : 0;
 	if (st->spec->topk_count != NIL)

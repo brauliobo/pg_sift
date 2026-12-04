@@ -87,7 +87,7 @@ sift_agg_scope_route_begin(SiftAggSpec *spec, PlanState *ps, int eflags)
 
 	if (r == NULL || (eflags & EXEC_FLAG_EXPLAIN_ONLY))
 		return;
-	ops = sift_store_ops_for_oid(spec->relid, false);
+	ops = sift_store_ops_require(spec->relid, false);
 	index = index_open(spec->relid, AccessShareLock);
 	r->router = sift_agg_scope_route_build(ops, index, r->ord, ExecInitExpr(r->keys, ps), ps->ps_ExprContext, ps->state->es_snapshot, ps->state->es_query_cxt);
 	if (r->router != NULL)

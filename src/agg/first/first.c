@@ -393,7 +393,8 @@ sort_next(SiftAggFirst *f, FirstPass *p, TupleTableSlot *slot)
 	old = MemoryContextSwitchTo(p->cx);
 	if (p->last != NULL)
 		pfree(p->last);
-	p->last = ExecCopySlotMinimalTuple(f->sget);
+	slot_getallattrs(f->sget);
+	p->last = sift_form_minimal_tuple(f->desc, f->sget->tts_values, f->sget->tts_isnull);
 	MemoryContextSwitchTo(old);
 	ExecStoreMinimalTuple(p->last, slot, false);
 	return true;

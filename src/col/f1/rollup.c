@@ -385,9 +385,6 @@ sift_col_rollup_refresh(PG_FUNCTION_ARGS)
 	sift_require_writable("sift.col_rollup_refresh()");
 	index = sift_col_open_index(PG_GETARG_OID(0), RowExclusiveLock);
 	sift_check_maintain(index);
-	if (RecoveryInProgress())
-		ereport(ERROR, (errcode(ERRCODE_READ_ONLY_SQL_TRANSACTION), errmsg("recovery is in progress"),
-						errhint("The rollups are refreshed on the primary.")));
 	while (pop(MyDatabaseId, RelationGetRelid(index), &r))
 	{
 		uint64		gen = options_hash(index) == r.hash ? refresh_segment(index, r.gen) : 0;
@@ -665,9 +662,6 @@ sift_col_f1_refresh(PG_FUNCTION_ARGS)
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("max_segments must not be negative")));
 	index = sift_col_open_index(PG_GETARG_OID(0), RowExclusiveLock);
 	sift_check_maintain(index);
-	if (RecoveryInProgress())
-		ereport(ERROR, (errcode(ERRCODE_READ_ONLY_SQL_TRANSACTION), errmsg("recovery is in progress"),
-						errhint("The pre-aggregates are refreshed on the primary.")));
 	hash = options_hash(index);
 	n = stale_segments(index, &gens);
 	for (; visited < n && done < limit; visited++)

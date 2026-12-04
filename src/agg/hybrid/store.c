@@ -15,7 +15,6 @@
 #include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
 #include "parser/parse_relation.h"
-#include "rewrite/rewriteManip.h"
 #include "storage/predicate.h"
 #include "utils/array.h"
 #include "utils/builtins.h"
@@ -69,7 +68,7 @@ sift_hybrid_heap_check(void *arg, SiftKey key, bool quals)
 	if (!quals)
 		return true;
 	ResetExprContext(econtext);
-	econtext->ecxt_scantuple = st->heapslot;
+	econtext->ecxt_outertuple = st->heapslot;
 	if (!ExecQual(st->heap_quals, econtext))
 		return false;
 	if (st->residual_state == NULL && (st->exists_state == NULL || st->hints_exact))
@@ -150,7 +149,7 @@ sift_hybrid_rest_row(HybridState *st, ItemPointer tid)
 	if (!st->or_overflow)
 		return true;
 	ResetExprContext(econtext);
-	econtext->ecxt_scantuple = st->heapslot;
+	econtext->ecxt_outertuple = st->heapslot;
 	return !ExecQual(st->heap_quals, econtext);
 }
 
@@ -252,8 +251,9 @@ sift_hybrid_next_hit(void *arg, SiftKey *key, float4 *score)
 typedef struct VarMap
 {
 	List	   *tlist;
-	Relation	index;			/* NULL: the heap's Var */
+	Relation	index;			/* NULL: the heap's column, of range table entry varno */
 	bool		table;			/* the Var of a sift_table's attribute: its store is numbered by the attributes */
+	int			varno;			/* OUTER_VAR: the heap's row is the outer tuple of the quals (its slot is not the node's scan slot); 1: the relation estimate_bound plans */
 } VarMap;
 
 static Node *
@@ -268,7 +268,7 @@ map_var(Node *node, VarMap *m)
 		if (m->table)
 			return (Node *) makeVar(INDEX_VAR, v->varattno, v->vartype, v->vartypmod, v->varcollid, 0);
 		if (m->index == NULL)
-			return (Node *) copyObject(v);
+			return (Node *) makeVar(m->varno, v->varattno, v->vartype, v->vartypmod, v->varcollid, 0);
 		for (int i = 0; i < m->index->rd_index->indnatts; i++)
 			if (m->index->rd_index->indkey.values[i] == v->varattno)
 				return (Node *) makeVar(INDEX_VAR, i + 1, v->vartype, v->vartypmod, v->varcollid, 0);
@@ -291,9 +291,10 @@ init_quals(HybridState *st, CustomScan *cs)
 			   *heap_forms = NIL,
 			   *residual_forms = NIL,
 			   *exists_forms = NIL,
-			   *set_forms = NIL;
-	VarMap		to_heap = {cs->custom_scan_tlist, NULL, false},
-				to_index = {cs->custom_scan_tlist, st->store_index, st->is_table};
+			   *rel_forms = NIL;
+	VarMap		to_heap = {cs->custom_scan_tlist, NULL, false, OUTER_VAR},
+				to_rel = {cs->custom_scan_tlist, NULL, false, 1},
+				to_index = {cs->custom_scan_tlist, st->store_index, st->is_table, 0};
 	int			i = 0;
 
 	foreach_ptr(Expr, q, quals)
@@ -305,7 +306,7 @@ init_quals(HybridState *st, CustomScan *cs)
 			case SHQ_KEYSET:
 				st->hint_caps = lappend_int(st->hint_caps, list_nth_int(qinfo, 3 * i + 2));
 				st->hint_quals = lappend(st->hint_quals, map_var((Node *) q, &to_index));
-				set_forms = lappend(set_forms, map_var((Node *) q, &to_heap));
+				rel_forms = lappend(rel_forms, map_var((Node *) q, &to_rel));
 				break;
 			case SHQ_RESIDUAL:
 				residual_forms = lappend(residual_forms, q);
@@ -316,19 +317,21 @@ init_quals(HybridState *st, CustomScan *cs)
 			case SHQ_STD:
 				st->pushed_quals = lappend(st->pushed_quals, q);
 				heap_forms = lappend(heap_forms, map_var((Node *) q, &to_heap));
+				rel_forms = lappend(rel_forms, map_var((Node *) q, &to_rel));
 				st->std_quals = lappend(st->std_quals, map_var((Node *) q, &to_index));
 				break;
 			default:
 				st->pushed_quals = lappend(st->pushed_quals, q);
 				heap_forms = lappend(heap_forms, map_var((Node *) q, &to_heap));
+				rel_forms = lappend(rel_forms, map_var((Node *) q, &to_rel));
 				SIFT_INVARIANT(!st->is_table, "sift: a sift_table takes only standard quals in a hybrid scan");
 				st->ext = lappend(st->ext, sift_hybrid_ext_init(&st->css.ss.ps, &hq, q, sift_col_rel(st->store_index)->first[hq.col + 1]));
 		}
 		i++;
 	}
-	st->heap_quals = ExecInitQual(heap_forms, NULL);
+	st->heap_quals = ExecInitQual(heap_forms, &st->css.ss.ps);
 	if (has_extern_param((Node *) heap_forms, NULL))
-		st->priced_quals = list_concat(set_forms, heap_forms);
+		st->priced_quals = rel_forms;
 	st->residual_state = ExecInitQual(residual_forms, &st->css.ss.ps);
 	st->exists_state = ExecInitQual(exists_forms, &st->css.ss.ps);
 	st->nexists = list_length(exists_forms);
@@ -500,7 +503,6 @@ estimate_bound(HybridState *st)
 	addRTEPermissionInfo(&query->rteperminfos, rte);
 	setup_simple_rel_arrays(root);
 	build_simple_rel(root, 1, NULL);
-	ChangeVarNodes(quals, linitial_node(Var, pull_var_clause(quals, 0))->varno, 1, 0);
 	return clauselist_selectivity(root, (List *) estimate_expression_value(root, quals), 1, JOIN_INNER, NULL);
 }
 

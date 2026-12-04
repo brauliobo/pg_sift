@@ -270,14 +270,14 @@ sift_agg_rows_given_k(const List *count, ExprContext *ec)
 }
 
 int64
-sift_agg_offset_value(const Node *offset, PlanState *ps)
+sift_agg_offset_value(ExprState *offset, ExprContext *ec)
 {
 	bool		isnull;
 	int64		n;
 
 	if (offset == NULL)
 		return 0;
-	n = DatumGetInt64(ExecEvalExprSwitchContext(ExecInitExpr((Expr *) offset, ps), ps->ps_ExprContext, &isnull));
+	n = DatumGetInt64(ExecEvalExprSwitchContext(offset, ec, &isnull));
 	if (!isnull && n < 0)
 		ereport(ERROR, (errcode(ERRCODE_INVALID_ROW_COUNT_IN_RESULT_OFFSET_CLAUSE), errmsg("OFFSET must not be negative")));
 	return isnull ? 0 : n;

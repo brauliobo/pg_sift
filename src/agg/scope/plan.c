@@ -866,7 +866,7 @@ scope_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlis
 	cs->custom_scan_tlist = lsecond(best->custom_private);
 	cs->scan.plan.qual = (List *) (spec->scan ? sift_vn_rewrite_aggs((Node *) lthird(best->custom_private)) : lthird(best->custom_private));
 	cs->custom_exprs = lfourth(best->custom_private);
-	cs->methods = spec->scan ? &sift_agg_scope_scan_methods : sift_store_ops_for_oid(spec->relid, spec->is_table)->scope->exec;
+	cs->methods = spec->scan ? &sift_agg_scope_scan_methods : sift_store_ops_require(spec->relid, spec->is_table)->scope->exec;
 	foreach_ptr(List, scope, scopes)
 		root->glob->relationOids = lappend_oid(root->glob->relationOids, (Oid) linitial_int(scope));
 	return &cs->scan.plan;
