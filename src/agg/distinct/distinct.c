@@ -819,6 +819,7 @@ dist_sorted_partition(SiftDistinct *d, uint32 p, uint64 budget, uint8 **buf, uin
 		const uint32 vlen = n - (uint32) sizeof(uint32) - glen;
 		const uint64 gh = d->group_hash != NULL ? d->group_hash(g) : hash_bytes_extended(g, (int) glen, 0);
 
+		CHECK_FOR_INTERRUPTS();
 		rec.len = VARHDRSZ;
 		appendBinaryStringInfo(&rec, (const char *) k, sizeof(uint32));
 		appendBinaryStringInfo(&rec, (const char *) &gh, sizeof(gh));

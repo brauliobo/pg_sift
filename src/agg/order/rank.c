@@ -142,8 +142,11 @@ rank_perm(const uint32 *tup, uint32 n, int nord)
 	int			bits = 0;
 
 	for (uint32 i = 0; i < n; i++)
+	{
+		CHECK_FOR_INTERRUPTS();
 		for (int o = 0; o < nord; o++)
 			top[o] = Max(top[o], tup[(Size) i * nord + o]);
+	}
 	for (int o = 0; o < nord; o++)
 		bits += pg_leftmost_one_pos32(top[o] | 1) + 1;
 	if (bits <= 64)
@@ -154,6 +157,7 @@ rank_perm(const uint32 *tup, uint32 n, int nord)
 		{
 			uint64		k = 0;
 
+			CHECK_FOR_INTERRUPTS();
 			for (int o = 0; o < nord; o++)
 				k = (k << (pg_leftmost_one_pos32(top[o] | 1) + 1)) | tup[(Size) i * nord + o];
 			pk[i] = (PackedRow) {k, i};
@@ -425,7 +429,10 @@ rank_sort(RankExec *ex)
 		uint32	   *rank = rank_of(&ex->key[i]);
 
 		for (uint64 r = 0; r < ex->nrows; r++)
+		{
+			CHECK_FOR_INTERRUPTS();
 			tup[r * ex->nkeys + i] = rank[ex->ids[r * ex->nkeys + i]];
+		}
 		pfree(rank);
 	}
 	ex->perm = rank_perm(tup, (uint32) ex->nrows, ex->nkeys);

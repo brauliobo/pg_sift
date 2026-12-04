@@ -208,11 +208,13 @@ record_room(ParLocal *l, Size len)
 static void
 put_dist_record(ParLocal *l, uint32 set_idx, uint32 slot, const void *bytes, uint32 len, uint64 hash, SiftAggRecPut put, void *arg)
 {
-	const uint32 rlen = (uint32) MAXALIGN(sizeof(SiftAggRecHdr) + len);
-	SiftAggRecHdr h = {.len = rlen,.set_idx = (uint16) set_idx,.flags = AGGREC_DIST,.hash64 = hash};
+	const Size	size = MAXALIGN(sizeof(SiftAggRecHdr) + (Size) len);
+	uint32		rlen;
+	SiftAggRecHdr h = {.set_idx = (uint16) set_idx,.flags = AGGREC_DIST,.hash64 = hash};
 	uint8	   *rec;
 
-	sift_agg_par_check_record_size(rlen);
+	sift_agg_par_check_record_size(size);
+	h.len = rlen = (uint32) size;
 	rec = record_room(l, rlen);
 	h.key.i64[0] = slot;
 	h.key.i64[1] = len;

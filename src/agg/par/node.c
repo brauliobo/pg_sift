@@ -198,7 +198,15 @@ chunk_budget(const SiftAggParNode *pn, int nparticipants, uint32 radix_nparts)
 	return Min(Min((double) get_hash_memory_limit(), (double) SIFT_RADIX_DSM_POOL_MAX_BYTES), bytes);
 }
 
-/* The units of every source, one after the other, each tagged with its source, and the deletes of the transaction of every source with where each starts */
+static void
+plan_free(SiftAggParNode *pn)
+{
+	pfree(pn->plan.refs);
+	pfree(pn->plan.staged_dead);
+	pfree(pn->staged_start);
+}
+
+/* The units of every source, one after the other, each tagged with its source, and the deletes of the transaction of every source with where each starts: they replace the last listing */
 static uint64
 list_units(SiftAggParNode *pn)
 {
@@ -210,6 +218,8 @@ list_units(SiftAggParNode *pn)
 	uint32		nrefs = 0,
 				nstaged = 0;
 
+	if (pn->staged_start != NULL)
+		plan_free(pn);
 	for (int k = 0; k < pn->nsources; k++)
 	{
 		const SiftAggScanSrc *src = &pn->sources[k];
@@ -331,14 +341,8 @@ sift_agg_par_node_initialize(SiftAggParNode *pn, ParallelContext *pcxt, void *ch
 	if (pn->star != NULL)
 		lookup_share(pn, pcxt, h, h->lookup_bytes);
 	pn->hdr = h;
-}
-
-static void
-plan_free(SiftAggParNode *pn)
-{
-	pfree(pn->plan.refs);
-	pfree(pn->plan.staged_dead);
-	pfree(pn->staged_start);
+	pn->have_total = false;
+	pn->total = (SiftAggParWorkerStats) {0};
 }
 
 /*
@@ -358,7 +362,6 @@ sift_agg_par_node_reinitialize(SiftAggParNode *pn, ParallelContext *pcxt, void *
 	pn->hdr = sift_agg_par_dsm_block(chunk);
 	old = MemoryContextSwitchTo(pn->mcx);
 	lookup_bytes = pn->star != NULL ? lookup_read(pn) : 0;
-	plan_free(pn);
 	list_units(pn);
 	MemoryContextSwitchTo(old);
 	if (!units_share(pn, pn->hdr))
@@ -498,10 +501,8 @@ sift_agg_par_node_shutdown(SiftAggParNode *pn)
 	SiftAggParDsmHdr *h = pn->hdr;
 
 	sift_agg_par_node_end(pn);
-	if (h == NULL || pn->have_total)
-		return;
 	pn->hdr = NULL;
-	if (h->alone)
+	if (h == NULL || pn->have_total || h->alone)
 		return;
 	for (uint32 pid = 0; pid < pg_atomic_read_u32(&h->next_pid); pid++)
 		add_stats(&pn->total, sift_agg_par_stats(h, (int) pid));

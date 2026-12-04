@@ -127,11 +127,12 @@ slot_member(UnRun *u, int i, uint32 r, bool raise)
 	MemoryContext old = MemoryContextSwitchTo(u->bcx);
 	bool		isnull;
 	const Datum doc = slot_getattr(u->vet.slot, c->heap_att, &isnull);
+	const Jsonb *jb = isnull ? NULL : DatumGetJsonbP(doc);
 	const char *pay;
 	uint32		len;
 	bool		ok = true;
 
-	if (!isnull && sift_agg_json_payload_member((const char *) DatumGetJsonbP(doc), VARSIZE(DatumGetJsonbP(doc)), c->path, u->bcx, &pay, &len))
+	if (!isnull && sift_agg_json_payload_member((const char *) jb, VARSIZE(jb), c->path, u->bcx, &pay, &len))
 		ok = c->length ? put_length(u, i, r, pay, len) : put(u, i, r, false, 0, pay, len);
 	if (!ok && raise && c->length)
 		sift_agg_json_array_length_raise(pay, len, u->bcx);
