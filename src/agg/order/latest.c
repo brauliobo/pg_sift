@@ -32,6 +32,7 @@
 #include "agg/order/order.h"
 #include "agg/ht/ht.h"
 #include "agg/plan/flat_rewrite.h"
+#include "agg/safety.h"
 #include "agg/unique_key.h"
 
 /* the rows `rn = 1`, `rn <= n` or `rn < n + 1` (or the same with the operands swapped) keep of column attno of the range table entry rti: n, or 0 for another condition */
@@ -280,14 +281,23 @@ cut_add_column(Cut *c, Expr *expr)
 	return true;
 }
 
-/* the keys and the columns with an array; false when a column cannot be an array element or nothing but the partition and the row number is read */
+/*
+ * the keys and the columns with an array; false when a column cannot be an array element or nothing but the partition and the row number is read, or when equal keys may differ
+ * (1.0 and 1.00, 'a' and 'A' of a nondeterministic collation): the group gives each row the key of one of them
+ */
 static bool
 cut_columns(Cut *c)
 {
 	bool		junk = false;
 
 	foreach_node(SortGroupClause, k, c->w->partitionClause)
-		c->keys = lappend(c->keys, get_sortgroupclause_expr(k, c->sub->targetList));
+	{
+		Node	   *key = get_sortgroupclause_expr(k, c->sub->targetList);
+
+		if (!agg_type_equal_image(exprType(key), exprCollation(key)))
+			return false;
+		c->keys = lappend(c->keys, key);
+	}
 	foreach_node(TargetEntry, te, c->sub->targetList)
 	{
 		if (te->resjunk)
@@ -521,7 +531,7 @@ sift_agg_first_value_distinct(Query *q, bool apply)
 	List	   *outputs = NIL;
 
 	if (q->commandType != CMD_SELECT || q->hasTargetSRFs || !q->hasWindowFuncs || q->hasDistinctOn || q->distinctClause == NIL ||
-		list_length(q->windowClause) != 1)
+		q->limitOption == LIMIT_OPTION_WITH_TIES || list_length(q->windowClause) != 1)
 		return false;
 	w = linitial_node(WindowClause, q->windowClause);
 	if (w->partitionClause == NIL || w->orderClause == NIL || w->frameOptions != FRAMEOPTION_DEFAULTS ||

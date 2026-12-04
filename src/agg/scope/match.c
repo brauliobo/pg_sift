@@ -535,6 +535,14 @@ semi_joins(const PlannerInfo *root, Index pairs_relid)
 	return sj != NULL && sj->jointype == JOIN_SEMI && bms_equal(sj->min_righthand, bms_make_singleton(pairs_relid));
 }
 
+/* the equality of ec is the one the scope keys its members by: of the default btree family of the member's type, and of a deterministic collation ('a' and 'A' differ) */
+static bool
+member_equality(const EquivalenceClass *ec, Oid type)
+{
+	return !ec->ec_broken && (!OidIsValid(ec->ec_collation) || get_collation_isdeterministic(ec->ec_collation)) &&
+		list_member_oid(ec->ec_opfamilies, lookup_type_cache(type, TYPECACHE_BTREE_OPFAMILY)->btree_opf);
+}
+
 /* s.member = f.fk and nothing else joins the two: the equivalence class of the two columns has no other member */
 static bool
 joined_by_member(const ScopePlan *p, AttrNumber fk)
@@ -542,8 +550,8 @@ joined_by_member(const ScopePlan *p, AttrNumber fk)
 	foreach_node(EquivalenceClass, ec, p->root->eq_classes)
 	{
 		List	   *members = sift_ec_parent_members(ec);
-		bool		has_fact = false,
-					has_pairs = false;
+		bool		has_fact = false;
+		Oid			pairs = InvalidOid;
 
 		if (ec->ec_has_const || ec->ec_has_volatile || list_length(members) != 2)
 			continue;
@@ -554,10 +562,11 @@ joined_by_member(const ScopePlan *p, AttrNumber fk)
 			if (!IsA(v, Var))
 				break;
 			has_fact |= v->varno == p->fact->relid && v->varattno == fk;
-			has_pairs |= sift_agg_scope_pairs_attno(p, v) == p->leg.member;
+			if (sift_agg_scope_pairs_attno(p, v) == p->leg.member)
+				pairs = v->vartype;
 		}
-		if (has_fact && has_pairs)
-			return true;
+		if (has_fact && OidIsValid(pairs))
+			return member_equality(ec, pairs);
 	}
 	return false;
 }

@@ -124,7 +124,7 @@ distinct_from_earlier(const List *cols, int k, const SetOperationStmt *top)
 
 		foreach_node(SortGroupClause, g, top->groupClauses)
 		{
-			DistinctExpr *d = (DistinctExpr *) make_opclause(g->eqop, BOOLOID, false, list_nth(list_nth(cols, k), c), list_nth(list_nth(cols, j), c), InvalidOid,
+			DistinctExpr *d = (DistinctExpr *) make_opclause(g->eqop, BOOLOID, false, copyObject(list_nth(list_nth(cols, k), c)), copyObject(list_nth(list_nth(cols, j), c)), InvalidOid,
 															 lfirst_oid(coll));
 
 			NodeSetTag(d, T_DistinctExpr);
@@ -161,7 +161,7 @@ numbered(const List *cols, const List *types, const List *colls, const List *nam
 		List	   *v = NIL;
 
 		foreach_ptr(List, arm, cols)
-			v = lappend(v, list_nth(arm, c));
+			v = lappend(v, copyObject(list_nth(arm, c)));
 		q->targetList = lappend(q->targetList, makeTargetEntry(by_arm(v, list_nth_oid(types, c), list_nth_oid(colls, c)), c + 1, list_nth(names, c), false));
 	}
 	ref->rtindex = 1;
