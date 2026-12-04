@@ -65,9 +65,11 @@ reserve_for_journal(Relation parent, Oid pidx)
 }
 
 /*
- * The parent table in ShareLock for the journal of its index, its old writers drained first. A statement that holds the table reserved can wait: no other session holds the table in a
- * mode that conflicts with ShareLock but writers, and writers never wait for the parent index. One that holds the index without the reservation (the journal went missing after the
- * statement resolved the connection) only tries the table briefly and waits for nothing, so that a statement that holds the table and waits for the index is not deadlocked
+ * The parent table in ShareLock for the journal of its index, its old writers drained first. A statement that holds the table reserved waits: no other session holds the table in a
+ * mode that conflicts with ShareLock but writers, and writers never wait for the parent index. Parent writers so run while the child reads its table, at a price: a CREATE INDEX holds the
+ * child table in ShareLock while it waits here, and a transaction that wrote the parent and then writes the child closes a cycle that the deadlock detector of PostgreSQL breaks.
+ * One that holds the index without the reservation (the journal went missing after the statement resolved the connection) only tries the table briefly and waits for nothing, so that a
+ * statement that holds the table and waits for the index is not deadlocked
  */
 static void
 lock_for_journal(Relation parent, Oid pidx)

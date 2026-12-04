@@ -96,7 +96,11 @@ CREATE INDEX io_i ON io USING sift_col (id, v);
 INSERT INTO io SELECT i, i % 7 FROM generate_series(1, 1000) i;
 VACUUM ANALYZE io;
 SET sift.enable_agg = off;
-EXPLAIN (COSTS OFF) SELECT CASE WHEN random() < 0 THEN (SELECT id FROM io ORDER BY id LIMIT 1) END;
+CREATE FUNCTION io_plan(q text) RETURNS TABLE ("QUERY PLAN" text) LANGUAGE plpgsql AS $$
+BEGIN
+	RETURN QUERY EXECUTE 'EXPLAIN (COSTS OFF) ' || q;
+END $$;
+SELECT regexp_replace("QUERY PLAN", 'InitPlan (expr_)?(\d+)', 'InitPlan \2') AS "QUERY PLAN" FROM io_plan('SELECT CASE WHEN random() < 0 THEN (SELECT id FROM io ORDER BY id LIMIT 1) END');
 BEGIN;
 SELECT CASE WHEN random() < 0 THEN (SELECT id FROM io ORDER BY id LIMIT 1) END AS never;
 SELECT CASE WHEN random() < 0 THEN (SELECT id FROM io ORDER BY id LIMIT 1) END AS never;
@@ -143,5 +147,6 @@ RESET sift.test_dsm_fail;
 DISCARD ALL;
 SELECT cache_total - :kept_clean AS kept_after_errors FROM sift._test_col_dict_cache();
 DROP TABLE st, hr, sh, pc, lp, io, cs, cy, tw;
+DROP FUNCTION io_plan(text);
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

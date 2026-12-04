@@ -122,7 +122,7 @@ slab_batch_chain_wanted(Relation rel, const F2Scan *s, const SiftPartitionEntry 
 		uint32		off = sizeof(SiftL0SlabPageData);
 
 		sift_page_expect(rel, pg, blk, SIFT_PT_L0_SLAB, 0, (uint32) e->part_id);
-		if (sl->magic != SIFT_L0_SLAB_MAGIC || !sift_l0_slab_sum_ok(pg))
+		if (sl->magic != SIFT_L0_SLAB_MAGIC || !sift_l0_slab_sum_ok(pg, false))
 		{
 			UnlockReleaseBuffer(buf);
 			return true;

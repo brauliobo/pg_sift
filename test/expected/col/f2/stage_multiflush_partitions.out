@@ -25,7 +25,7 @@ SELECT count(*) = 0 AS initial_flush FROM events WHERE k = 50;
  t
 (1 row)
 
-SELECT pg_stat_get_xact_blocks_hit('events_idx'::regclass) AS hits_before \gset
+SELECT pg_stat_get_xact_blocks_fetched('events_idx'::regclass) AS fetched_before \gset
 DO $$
 DECLARE
 	c bigint;
@@ -38,9 +38,9 @@ BEGIN
 		END IF;
 	END LOOP;
 END $$;
-SELECT pg_stat_get_xact_blocks_hit('events_idx'::regclass) - :hits_before < 5000 AS linear_idx_blks_hit;
- linear_idx_blks_hit 
----------------------
+SELECT pg_stat_get_xact_blocks_fetched('events_idx'::regclass) - :fetched_before BETWEEN 1 AND 5000 AS linear_idx_blks_fetched;
+ linear_idx_blks_fetched 
+-------------------------
  t
 (1 row)
 

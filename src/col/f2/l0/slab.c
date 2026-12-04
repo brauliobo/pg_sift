@@ -44,9 +44,12 @@ slab_init(Page page, uint64 gen, uint32 part_id, BlockNumber next)
 }
 
 bool
-sift_l0_slab_sum_ok(Page page)
+sift_l0_slab_sum_ok(Page page, bool allow_dir)
 {
-	return (SL(page)->flags & (SIFT_L0_SLAB_NOCRC_OPEN | SIFT_L0_SLAB_SHARD_DIR)) != 0 || sift_page_sum_ok(page);
+	uint16		flags = SL(page)->flags;
+	bool		unsummed = (flags & SIFT_L0_SLAB_SEALED) == 0 && (flags & (SIFT_L0_SLAB_NOCRC_OPEN | SIFT_L0_SLAB_SHARD_DIR)) != 0 && SL(page)->crc32c == 0;
+
+	return (allow_dir || (flags & SIFT_L0_SLAB_SHARD_DIR) == 0) && (unsummed || sift_page_sum_ok(page));
 }
 
 static void
@@ -161,7 +164,7 @@ sift_l0_slab_stamp(Relation rel, uint64 part_id, BlockNumber head)
 		const SiftL0SlabPageData *sl = SL(pg);
 
 		sift_page_expect(rel, pg, blk, SIFT_PT_L0_SLAB, 0, (uint32) part_id);
-		if (sl->magic != SIFT_L0_SLAB_MAGIC || !sift_l0_slab_sum_ok(pg))
+		if (sl->magic != SIFT_L0_SLAB_MAGIC || !sift_l0_slab_sum_ok(pg, false))
 			SIFT_CORRUPT(rel, "Block %u: the slab of partition %u is damaged.", blk, (uint32) part_id);
 		st.lsn += PageGetLSN(pg);
 		st.count += sl->page_rows;
@@ -682,7 +685,7 @@ sift_l0_slab_tid_bounds(Relation rel, uint64 part_id, BlockNumber head, const Si
 			sift_page_expect(rel, (Page) pg, blk, SIFT_PT_L0_SLAB, 0, (uint32) part_id);
 			if (sl->magic != SIFT_L0_SLAB_MAGIC || sl->page_rows > SIFT_L0_HEAPREF_CAP)
 				SIFT_CORRUPT(rel, "Block %u: the reference page of partition %u holds %u references.", blk, (uint32) part_id, sl->page_rows);
-			if (!sift_l0_slab_sum_ok((Page) pg))
+			if (!sift_l0_slab_sum_ok((Page) pg, false))
 				SIFT_CORRUPT(rel, "Block %u: the reference page of partition %u fails its checksum.", blk, (uint32) part_id);
 			bounds_page(&st, blk, pg);
 			bounds_refs(&st, SIFT_L0_HREF_PTR(pg), sl->page_rows);
