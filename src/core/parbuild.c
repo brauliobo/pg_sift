@@ -10,6 +10,7 @@
 #include "catalog/index.h"
 #include "pgstat.h"
 #include "postmaster/bgworker.h"
+#include "storage/condition_variable.h"
 #include "tcop/tcopprot.h"
 #include "utils/snapmgr.h"
 
@@ -136,6 +137,7 @@ sift_par_stop(SiftParLeader *ldr)
 void
 sift_par_end(SiftParLeader *ldr)
 {
+	ConditionVariableCancelSleep();
 	DestroyParallelContext(ldr->pcxt);
 	ExitParallelMode();
 	if (IsMVCCSnapshot(ldr->snapshot))
