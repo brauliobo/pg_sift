@@ -207,8 +207,8 @@ sift_l0_hot_refs(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftL0
 	}
 	PG_CATCH();
 	{
-		sift_fsm_note_orphans(&rel->rd_locator);
 		unhold(shm);
+		sift_fsm_note_orphans(&rel->rd_locator);
 		PG_RE_THROW();
 	}
 	PG_END_TRY();
@@ -247,8 +247,8 @@ sift_l0_hot_batches(Relation rel, uint64 part_id, const uint8 *key_lo, const Sif
 	}
 	PG_CATCH();
 	{
-		sift_fsm_note_orphans(&rel->rd_locator);
 		unhold(shm);
+		sift_fsm_note_orphans(&rel->rd_locator);
 		PG_RE_THROW();
 	}
 	PG_END_TRY();
@@ -382,8 +382,8 @@ sift_l0_settle(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPart
 	}
 	PG_CATCH();
 	{
-		sift_fsm_note_orphans(&rel->rd_locator);
 		unhold(shm);
+		sift_fsm_note_orphans(&rel->rd_locator);
 		PG_RE_THROW();
 	}
 	PG_END_TRY();
@@ -434,6 +434,7 @@ flush_unshared(HotFlush *hf, const SiftPartSpec *spec, BlockNumber anchor)
 	{
 		hf->has_part = sift_l0_slab_write_part(hf->rel, hf->part_id, spec, rb, &hf->part);
 		flush_publish(hf, NO_BLOCK);
+		sift_l0_dir_release(&h.io, anchor, true);
 	}
 	PG_CATCH();
 	{
@@ -442,7 +443,6 @@ flush_unshared(HotFlush *hf, const SiftPartSpec *spec, BlockNumber anchor)
 	}
 	PG_END_TRY();
 	sift_rowbuf_free(rb);
-	sift_l0_dir_release(&h.io, anchor, true);
 }
 
 /*
@@ -481,8 +481,8 @@ flush_shared(HotFlush *hf, const SiftPartSpec *spec, SiftL0Table *t, SiftL0Shard
 	}
 	PG_CATCH();
 	{
-		sift_fsm_note_orphans(&hf->rel->rd_locator);
 		unhold(shm);
+		sift_fsm_note_orphans(&hf->rel->rd_locator);
 		PG_RE_THROW();
 	}
 	PG_END_TRY();
@@ -607,11 +607,11 @@ sift_l0_hot_test_hold_fatal(Relation rel, uint64 part_id)
 bool
 sift_l0_hot_test_promote(Relation rel, bool href)
 {
-	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
 	SiftPartitionEntry e;
 	SiftL0Route route = SIFT_L0_COLD;
 
-	if (mr.n != 1 || !sift_l0_lock_range(rel, mr.entries[0].part_id, mr.entries[0].key_lo, NULL, &e))
+	sift_manifest_find_key(rel, NULL, &e);
+	if (!sift_l0_lock_range(rel, e.part_id, e.key_lo, NULL, &e))
 		return false;
 	for (int i = 0; i < SIFT_COMB_HOT_STREAK && route != SIFT_L0_HOT; i++)
 		route = sift_l0_settle(rel, e.part_id, e.key_lo, &e, href, true);

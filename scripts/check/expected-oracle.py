@@ -16,6 +16,7 @@ FALSE = {'f', 'false'}
 SEP = re.compile(r'^-+(\+-+)+$|^-+$')
 ROW_END = re.compile(r'^\(\d+ rows?\)$')
 RECORD = re.compile(r'^-\[ RECORD \d+ \]-+')
+WRAPPED = re.compile(r'\+\||\+$')
 
 
 def oracle_name(name):
@@ -48,13 +49,13 @@ def scan_text(text):
         if i + 1 < len(lines) and SEP.match(lines[i + 1]) and '|' in l and not l.startswith(('--', '+')) and '+' in lines[i + 1]:
             names = cells(l)
             i += 2
-            more = False        # a value of several lines: the line before ends with `+` and the next one holds the rest of its cells, empty for the others
+            more = False        # a value of several lines: a cell of the line before ends with `+` (`+|` mid-line, `+` last) and the next one holds the rest
             while i < len(lines) and lines[i].strip() and not ROW_END.match(lines[i]):
                 row = cells(lines[i])
                 if len(row) == len(names) and not more:
                     for n, v in zip(names, row):
                         yield from verdict(i + 1, n, v)
-                more = lines[i].rstrip().endswith('+')
+                more = WRAPPED.search(lines[i].rstrip()) is not None
                 i += 1
             continue
         i += 1
@@ -99,6 +100,8 @@ def selftest():
         ('-[ RECORD 1 ]--\nsame | \nn    | 1\n', 1),
         (' pushed | same |  result  \n--------+------+----------\n t      | t    | (0,2000)+\n        |      | (1,2000)\n(1 row)\n', 0),   # the rest of a value of several lines is no NULL
         (' pushed | same |  result  \n--------+------+----------\n t      |      | (0,2000)+\n        |      | (1,2000)\n(1 row)\n', 1),
+        (' q   | same | got\n-----+------+-----\n a  +| t    | 1\n b   |      | \n(1 row)\n', 0),                       # a wrapped cell of a column not the last
+        (' q   | same | got\n-----+------+-----\n a  +| f    | 1\n b   |      | \n(1 row)\n', 1),
     ]
     bad = 0
     for n, (text, want) in enumerate(cases):
