@@ -15,6 +15,9 @@ extern SiftStagePart *sift_stage_part_get(SiftTxnStage *st, const SiftPartitionE
 
 /* The memory and the rows of the buffer of a part are counted again after anything changed them, and the address of a row that was added is noted (the first row of an address is the first to be found) */
 extern void sift_stage_part_changed(SiftTxnStage *st, SiftStagePart *p);
+/* The row of the buffer is marked gone; the marked rows at its end go from a buffer that moves its last row into a gap (its last row is never a marked one) */
+extern void sift_stage_part_mark_dropped(SiftTxnStage *st, SiftStagePart *p, uint32 row_idx);
+extern void sift_stage_part_trim_tail(SiftTxnStage *st, SiftStagePart *p);
 extern void sift_stage_row_added(SiftTxnStage *st, SiftStagePart *p, uint64 tid);
 
 /* The buffers of all parts go; the stage holds no row */

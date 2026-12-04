@@ -294,7 +294,6 @@ typedef struct Fold
 	SiftColDeltaChainOut *out;
 	SiftColDeltaAnchor new_anchor;
 	FullTransactionId stripped;
-	Size		caprelease;
 } Fold;
 
 /* The leaf a patch is of: a sift_col index names it (its attribute is the leaf plus one), a table by the number of its column; -1 for the address of the row */
@@ -435,15 +434,9 @@ release_wide(Fold *f, const char *ref, uint32 len, SiftExtent **release, int *nr
 	SiftExtVec	v = {0};
 
 	sift_tbl_blob_release_ref(f->rel, ref, len, &v);
-	if ((Size) *nrelease + v.n > f->caprelease)
-	{
-		f->caprelease = pg_nextpower2_size_t(Max((Size) 16, (Size) *nrelease + v.n + 1));
-		/* check-memory: allow released blob extents of a partition fold */
-		*release = *release != NULL ? repalloc_huge(*release, sizeof(SiftExtent) * f->caprelease) : MemoryContextAllocHuge(CurrentMemoryContext, sizeof(SiftExtent) * f->caprelease);
-	}
-	memcpy(*release + *nrelease, v.ext, sizeof(SiftExtent) * v.n);
-	*nrelease += v.n;
-	pfree(v.ext);
+	sift_ext_vec_drain(&v, release, nrelease);
+	if (v.ext != NULL)
+		pfree(v.ext);
 }
 
 /* The scale of the scaled integers the part keeps the leaf as: a part written before a numeric ALTER TABLE .. TYPE widened the column */

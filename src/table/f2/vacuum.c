@@ -295,8 +295,7 @@ settle_or_seal_parts(Relation rel, const SiftPartitionEntry *cand, const uint64 
 	SiftExtent *release = NULL;
 	int			np,
 				nupdate = 0,
-				nrelease = 0,
-				rel_cap = 0;
+				nrelease = 0;
 
 	if (!all && ngens == 0)
 		return;
@@ -323,7 +322,7 @@ settle_or_seal_parts(Relation rel, const SiftPartitionEntry *cand, const uint64 
 			if (!all && sift_dv_settle_due(&current, oldest_fx))
 			{
 				update[nupdate] = current;
-				sift_dv_settle_part(rel, (uint32) e.part_id, &update[nupdate], oldest_fx, &release, &nrelease, &rel_cap);
+				sift_dv_settle_part(rel, (uint32) e.part_id, &update[nupdate], oldest_fx, &release, &nrelease);
 			}
 			else
 			{

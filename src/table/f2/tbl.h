@@ -295,6 +295,8 @@ extern uint16 sift_tbl_f2_vis_granule(SiftTblVis *v, SiftF2GranuleBuf *gb, const
 
 /* The two steps of it: the rows whose insert the snapshot sees (sel set from scratch), then those of sel whose delete it does not see */
 extern uint16 sift_tbl_f2_vis_inserts(SiftTblVis *v, SiftF2GranuleBuf *gb, uint64 *sel);
+/* Of the rows sift_tbl_f2_vis_inserts left out of sel, those whose insert ended without a commit: the dead rows an ANALYZE counts of a rolled back COPY */
+extern uint16 sift_tbl_f2_vis_failed_inserts(const SiftF2GranuleBuf *gb, const uint64 *sel);
 extern uint16 sift_tbl_f2_vis_deletes(SiftTblVis *v, SiftF2GranuleBuf *gb, const SiftPendDelIndex *pdel, uint64 *sel);
 extern bool sift_tbl_f2_vis_row(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPendDelIndex *pdel);
 

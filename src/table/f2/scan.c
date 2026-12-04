@@ -577,8 +577,9 @@ load_granule(SiftTblF2Scan *s, int64 G)
 	sift_col_delta_scan_attach(s->delta, &p->entry, s->gb);
 	select_pending(s, &p->entry);
 	inserted = sift_tbl_f2_vis_inserts(&s->vis, s->gb, s->sel);
+	s->deleted = (s->base.rs_flags & SO_TYPE_ANALYZE) != 0 && inserted < s->gb->nrows ? sift_tbl_f2_vis_failed_inserts(s->gb, s->sel) : 0;
 	n = inserted == 0 ? 0 : sift_tbl_f2_vis_deletes(&s->vis, s->gb, s->pdel, s->sel);
-	s->deleted = inserted - n;
+	s->deleted += inserted - n;
 	if (s->alive_snap != NULL)
 		(void) sift_tbl_f2_vis_granule(&s->alive_vis, s->gb, s->alive_pdel, s->alive);
 	if (n > 0 && s->has_range)
@@ -783,20 +784,26 @@ sift_tbl_f2_scan_analyze_next(TableScanDesc scan, TupleTableSlot *slot, double *
 	}
 }
 
-/* MEM[MEM-TBL-05]: struct SiftTblF2Page (5856 B lazy on bitmap/sample scan + scan and patches contexts) */
+typedef struct SiftTblF2PageRow
+{
+	OffsetNumber off;
+	uint16		row;
+	SiftF2GranuleBuf *gb;
+	SiftColDeltaPartMap *pm;
+	const SiftColDeltaGranMap *gm;
+} SiftTblF2PageRow;
+
+/* MEM[MEM-TBL-05]: struct SiftTblF2Page (lazy on bitmap/sample scan, its rows grown in owner + scan and patches contexts) */
 struct SiftTblF2Page
 {
-	uint16		n;
-	uint16		pos;
+	uint32		n;
+	uint32		pos;
+	uint32		cap;
 	MemoryContext owner;
 	SiftF2TidScan *scan;
 	MemoryContext cx;			/* holds a reference of each part map the rows of the page read their patches of column deltas from, as the snapshot sees them */
 	SiftTblF2Sample *sample;	/* the blocks of TABLESAMPLE, of the view of scan: they go with it */
-	OffsetNumber off[SIFT_TBL_ROWS_PER_VBLOCK];
-	SiftF2GranuleBuf *gb[SIFT_TBL_ROWS_PER_VBLOCK];
-	uint16		row[SIFT_TBL_ROWS_PER_VBLOCK];
-	SiftColDeltaPartMap *pm[SIFT_TBL_ROWS_PER_VBLOCK];
-	const SiftColDeltaGranMap *gm[SIFT_TBL_ROWS_PER_VBLOCK];
+	SiftTblF2PageRow *rows;		/* the versions the snapshot sees at the block, by offset, in the order met (more than one at an offset where versions of a row overlap) */
 };
 
 typedef struct PageLoad
@@ -810,8 +817,8 @@ typedef struct PageLoad
 static void
 page_drop(SiftTblF2Page *pg, bool end)
 {
-	for (uint16 i = 0; i < pg->n; i++)
-		sift_f2_gbuf_unhold(pg->gb[i]);
+	for (uint32 i = 0; i < pg->n; i++)
+		sift_f2_gbuf_unhold(pg->rows[i].gb);
 	pg->n = pg->pos = 0;
 	if (end)
 		MemoryContextDelete(pg->owner);
@@ -847,7 +854,6 @@ page_cb(SiftF2GranuleBuf *gb, const SiftPartitionEntry *entry, void *arg)
 	SiftTblF2Page *pg = pl->s->page;
 	const uint64 *tids = sift_f2_gbuf_tids(gb);
 	const SiftColDeltaGranMap *gm = sift_col_delta_scan_map(pl->s->delta, entry, gb);
-
 	SiftColDeltaPartMap *pm = sift_col_delta_scan_part_map(pl->s->delta);
 
 	select_pending(pl->s, entry);
@@ -865,11 +871,13 @@ page_cb(SiftF2GranuleBuf *gb, const SiftPartitionEntry *entry, void *arg)
 		}
 		if (!sift_tbl_f2_vis_row(&pl->s->vis, gb, r, pl->s->pdel))
 			continue;
-		pg->off[pg->n] = off;
-		pg->gb[pg->n] = sift_f2_gbuf_hold(sift_f2_gbuf_ref(gb));
-		pg->pm[pg->n] = pm;
-		pg->gm[pg->n] = gm;
-		pg->row[pg->n++] = r;
+		if (pg->n == pg->cap)
+		{
+			pg->cap = Max(64, pg->cap * 2);
+			/* check-memory: allow the versions the snapshot sees at one virtual block, a few for each of its offsets */
+			pg->rows = pg->rows != NULL ? repalloc(pg->rows, pg->cap * sizeof(SiftTblF2PageRow)) : MemoryContextAlloc(pg->owner, pg->cap * sizeof(SiftTblF2PageRow));
+		}
+		pg->rows[pg->n++] = (SiftTblF2PageRow) {.off = off,.row = r,.gb = sift_f2_gbuf_hold(sift_f2_gbuf_ref(gb)),.pm = pm,.gm = gm};
 	}
 	return false;
 }
@@ -877,28 +885,14 @@ page_cb(SiftF2GranuleBuf *gb, const SiftPartitionEntry *entry, void *arg)
 static void
 page_sort(SiftTblF2Page *pg)
 {
-	for (int i = 1; i < pg->n; i++)
+	for (uint32 i = 1; i < pg->n; i++)
 	{
-		OffsetNumber off = pg->off[i];
-		SiftF2GranuleBuf *gb = pg->gb[i];
-		uint16		row = pg->row[i];
-		SiftColDeltaPartMap *pm = pg->pm[i];
-		const SiftColDeltaGranMap *gm = pg->gm[i];
-		int			j = i - 1;
+		SiftTblF2PageRow r = pg->rows[i];
+		uint32		j = i;
 
-		for (; j >= 0 && pg->off[j] > off; j--)
-		{
-			pg->off[j + 1] = pg->off[j];
-			pg->gb[j + 1] = pg->gb[j];
-			pg->row[j + 1] = pg->row[j];
-			pg->pm[j + 1] = pg->pm[j];
-			pg->gm[j + 1] = pg->gm[j];
-		}
-		pg->off[j + 1] = off;
-		pg->gb[j + 1] = gb;
-		pg->row[j + 1] = row;
-		pg->pm[j + 1] = pm;
-		pg->gm[j + 1] = gm;
+		for (; j > 0 && pg->rows[j - 1].off > r.off; j--)
+			pg->rows[j] = pg->rows[j - 1];
+		pg->rows[j] = r;
 	}
 }
 
@@ -925,7 +919,8 @@ page_load(SiftTblF2Scan *s, BlockNumber vblock, const OffsetNumber *offsets, int
 	page_ensure(s);
 	page_drop(s->page, false);
 	for (int i = 0; i < noffsets; i++)
-		pl.want[offsets[i]] = true;
+		if (offsets[i] > 0 && offsets[i] <= SIFT_TBL_ROWS_PER_VBLOCK)
+			pl.want[offsets[i]] = true;
 	sift_tbl_f2_predicate_point(s->base.rs_rd, (uint64) vblock << 16, s->base.rs_snapshot);
 	sift_f2_tid_scan_visit(s->page->scan, (uint64) vblock << 16, ((uint64) vblock << 16) | 0xFFFF, sift_f2_gcache_get, page_cb, &pl);
 	page_sort(s->page);
@@ -940,7 +935,7 @@ page_emit(SiftTblF2Scan *s, TupleTableSlot *slot)
 	if (pg == NULL || pg->pos >= pg->n)
 		return false;
 	MemoryContextReset(s->rowcx);
-	sift_f2_slot_store(slot, s->base.rs_rd, s->store, pg->gb[pg->pos], pg->row[pg->pos], pg->pm[pg->pos], pg->gm[pg->pos], s->rowcx, NULL);
+	sift_f2_slot_store(slot, s->base.rs_rd, s->store, pg->rows[pg->pos].gb, pg->rows[pg->pos].row, pg->rows[pg->pos].pm, pg->rows[pg->pos].gm, s->rowcx, NULL);
 	pg->pos++;
 	return true;
 }
@@ -970,14 +965,22 @@ sift_tbl_f2_scan_page_emit(TableScanDesc scan, TupleTableSlot *slot)
 	return page_emit((SiftTblF2Scan *) scan, slot);
 }
 
-void
-sift_tbl_f2_scan_page_offsets(TableScanDesc scan, const OffsetNumber **off, uint16 *n, uint16 **pos)
+OffsetNumber
+sift_tbl_f2_scan_page_max_off(TableScanDesc scan)
 {
 	SiftTblF2Page *pg = ((SiftTblF2Scan *) scan)->page;
 
-	*off = pg->off;
-	*n = pg->n;
-	*pos = &pg->pos;
+	return pg->n > 0 ? pg->rows[pg->n - 1].off : InvalidOffsetNumber;
+}
+
+bool
+sift_tbl_f2_scan_page_seek(TableScanDesc scan, OffsetNumber off)
+{
+	SiftTblF2Page *pg = ((SiftTblF2Scan *) scan)->page;
+
+	while (pg->pos < pg->n && pg->rows[pg->pos].off < off)
+		pg->pos++;
+	return pg->pos < pg->n && pg->rows[pg->pos].off == off;
 }
 
 SiftTblF2Sample **

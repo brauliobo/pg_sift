@@ -130,18 +130,6 @@ sift_tier_unlock_part(Relation rel, uint64 part_id)
 	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
 }
 
-static SiftExtent *
-extents_add(SiftExtent *v, int *n, int *cap, SiftExtent e)
-{
-	if (*n == *cap)
-	{
-		*cap = *cap == 0 ? 16 : *cap * 2;
-		v = v == NULL ? palloc(*cap * sizeof(SiftExtent)) : repalloc(v, *cap * sizeof(SiftExtent));
-	}
-	v[(*n)++] = e;
-	return v;
-}
-
 static int
 ref_by_gen(const void *a, const void *b)
 {
@@ -161,8 +149,8 @@ blk_cmp(const void *a, const void *b)
 }
 
 /* The packed pages the dropped parts are slots of that no part which stays is a slot of: each once, the manifest read once for all */
-static SiftExtent *
-packed_pages_add(Relation rel, uint64 part_id, const SiftPartGenIndex *by_gen, const uint64 *gens, int ngens, SiftExtent *v, int *n, int *cap)
+static void
+packed_pages_add(Relation rel, uint64 part_id, const SiftPartGenIndex *by_gen, const uint64 *gens, int ngens, SiftExtent **v, int *n)
 {
 	SiftPartRef *leaving = palloc(Max(ngens, 1) * sizeof(SiftPartRef));
 	BlockNumber *pages = palloc(Max(ngens, 1) * sizeof(BlockNumber));
@@ -186,20 +174,18 @@ packed_pages_add(Relation rel, uint64 part_id, const SiftPartGenIndex *by_gen, c
 		sift_live_packed_set_build(rel, &live);
 		for (int i = 0; i < nleaving; i++)
 			if ((i == 0 || pages[i] != pages[i - 1]) && sift_packed_unreferenced_in(rel, pages[i], leaving, nleaving, &live))
-				v = extents_add(v, n, cap, (SiftExtent) {pages[i], 1});
+				sift_ext_append(v, n, &(SiftExtent) {pages[i], 1}, 1);
 		sift_live_packed_set_free(&live);
 	}
 	pfree(pages);
 	pfree(leaving);
-	return v;
 }
 
 int
 sift_tier_release_extents(Relation rel, uint64 part_id, const SiftPartDesc *parts, int nparts, const uint64 *gens, int ngens, bool dropped, SiftExtent **out)
 {
 	SiftExtent *v = NULL;
-	int			n = 0,
-				cap = 0;
+	int			n = 0;
 	SiftPartGenIndex by_gen;
 
 	sift_part_gen_idx_init(&by_gen, parts, nparts);
@@ -214,14 +200,13 @@ sift_tier_release_extents(Relation rel, uint64 part_id, const SiftPartDesc *part
 			int			nb;
 			SiftExtent *blocks = sift_part_blocks(sift_part_open_desc(rel, d, (uint32) part_id), &nb);
 
-			for (int k = 0; k < nb; k++)
-				v = extents_add(v, &n, &cap, blocks[k]);
+			sift_ext_append(&v, &n, blocks, nb);
 		}
 		if (dropped)
-			sift_dv_extents_push(rel, d, &v, &n, &cap);
+			sift_dv_extents_push(rel, d, &v, &n);
 	}
 	if (dropped)
-		v = packed_pages_add(rel, part_id, &by_gen, gens, ngens, v, &n, &cap);
+		packed_pages_add(rel, part_id, &by_gen, gens, ngens, &v, &n);
 	sift_part_gen_idx_free(&by_gen);
 	*out = v;
 	return n;

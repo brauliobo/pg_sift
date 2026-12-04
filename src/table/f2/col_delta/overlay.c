@@ -734,8 +734,10 @@ apply_cell(SiftColDeltaCells *cells, const SiftColDeltaPatch *p, int16 attnum)
 
 	SIFT_INVARIANT(SIFT_CDCOL_KIND(p->flags) == cells->kind, "a column delta of attribute %d is of another kind than its column", attnum);
 	cells->isnull[r] = isnull;
-	if (cells->tag != NULL)
-		cells->tag[r] = p->tag;
+	if (p->tag != 0 && *cells->tagp == NULL)
+		*cells->tagp = MemoryContextAllocZero(cells->cx, cells->nrows);
+	if (*cells->tagp != NULL)
+		(*cells->tagp)[r] = p->tag;
 	if (cells->kind == SIFT_CELL_INT)
 		cells->i[r] = isnull ? 0 : p->val.i;
 	else if (cells->kind == SIFT_CELL_F8)

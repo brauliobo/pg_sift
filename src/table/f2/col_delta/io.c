@@ -355,7 +355,7 @@ patch_decoded(SiftF2GranuleBuf *gb, int phys)
 	if (leaf < 0 || (map != NULL && map->phys_kind[leaf] != store->kinds[leaf]))
 		return;
 	cells = (SiftColDeltaCells) {.kind = store->kinds[leaf],.i = gb->col_i[phys],.f = gb->col_f[phys],.s = gb->col_s[phys],.isnull = gb->col_isnull[phys],
-								 .tag = gb->col_tag[phys],.cx = gb->cx};
+								 .tagp = &gb->col_tag[phys],.nrows = gb->nrows,.cx = gb->cx};
 	sift_col_delta_apply_cells(&cells, gb->patch_arg, store->leaf_attno[leaf]);
 }
 
@@ -373,9 +373,13 @@ map_key_now(const SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const S
 	if (k->recovery)
 	{
 		const SiftColDeltaAnchor *a = &k->anchor;
-		Buffer		buf = sift_blk_read(ds->rel, a->delta_head_blkno, BUFFER_LOCK_SHARE);
-		Page		page = BufferGetPage(buf);
+		Buffer		buf;
+		Page		page;
 
+		if (!sift_col_delta_anchor_has_chain(a))
+			return false;
+		buf = sift_blk_read(ds->rel, a->delta_head_blkno, BUFFER_LOCK_SHARE);
+		page = BufferGetPage(buf);
 		sift_page_expect_snap(ds->rel, page, a->delta_head_blkno, (a->flags & SIFT_CDLA_INDEXED_DIR) != 0 ? SIFT_PT_COL_DELTA_DIR : SIFT_PT_COL_DELTA, 0, (uint32) entry->part_id, 0);
 		k->head_gen = SiftPageGetOpaque(page)->gen;
 		k->head_lsn = PageGetLSN(page);

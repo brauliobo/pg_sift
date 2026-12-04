@@ -670,10 +670,12 @@ sift_compact_plan(const SiftPartDesc *parts, int nparts, uint64 budget, int64 ho
 SiftCompactGroup *
 sift_compact_plan_chained_cut(const SiftPartDesc *parts, int nparts, uint64 budget, const SiftCompactCut *cut, const SiftCompactChain *chain, int *ngroups)
 {
-	uint64	   *gens = memcpy(palloc(Max(chain->nfold, 1) * sizeof(uint64)), chain->fold_gens, chain->nfold * sizeof(uint64));
+	uint64	   *gens = palloc(Max(chain->nfold, 1) * sizeof(uint64));
 	SiftCompactChain sorted = {.fold_gens = gens,.nfold = chain->nfold,.dirty_time = chain->dirty_time};
 	SiftCompactGroup *out;
 
+	if (chain->nfold > 0)
+		memcpy(gens, chain->fold_gens, chain->nfold * sizeof(uint64));
 	qsort(gens, sorted.nfold, sizeof(uint64), sift_cmp_u64);
 	out = plan_groups(parts, nparts, budget, cut, &sorted, NULL, ngroups);
 	pfree(gens);

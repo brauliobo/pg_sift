@@ -1,5 +1,7 @@
 /*
- * test/unit/table/f2/scan.c - ScanUnit size, deduplicated part descriptors, and dynamic parallel unit granularity (table/f2/scan.c).
+ * test/unit/table/f2/scan.c - ScanUnit size, deduplicated part descriptors, and dynamic parallel unit granularity (table/f2/scan.c). A page of a bitmap or a sample scan
+ * holds every version the snapshot sees at its virtual block, more than the offsets of a block where versions of a row overlap, and ignores the offsets of a bitmap that no
+ * block holds (0 and past SIFT_TBL_ROWS_PER_VBLOCK).
  */
 #define SIFT_S49_STANDALONE 1
 
@@ -130,6 +132,111 @@ sift_morsel_init(SiftMorselQueue *q, uint32 n_parts, const uint32 *granules, uin
 	q->n_parts = n_parts;
 }
 
+/* the granule the page visit finds: its rows at offsets 1..PAGE_OFFS of virtual block PAGE_VBLOCK, each PAGE_VERSIONS times */
+#define PAGE_VBLOCK		7
+#define PAGE_OFFS		SIFT_TBL_ROWS_PER_VBLOCK
+#define PAGE_VERSIONS	2
+static uint64 page_tids[PAGE_OFFS * PAGE_VERSIONS];
+static SiftF2GranuleBuf page_gb = {.nrows = PAGE_OFFS * PAGE_VERSIONS};
+static int	page_held;
+
+void
+sift_tbl_f2_predicate_point(Relation rel, uint64 tid, Snapshot snap)
+{
+}
+
+SiftPendDelIndex *
+sift_tbl_f2_pending_index(Relation rel, const SiftPartitionEntry *entry, Snapshot snap)
+{
+	return NULL;
+}
+
+void
+sift_pdel_idx_free(SiftPendDelIndex *px)
+{
+}
+
+const SiftColDeltaGranMap *
+sift_col_delta_scan_map(SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const SiftF2GranuleBuf *gb)
+{
+	return NULL;
+}
+
+SiftColDeltaPartMap *
+sift_col_delta_scan_part_map(const SiftColDeltaScan *ds)
+{
+	return NULL;
+}
+
+bool
+sift_tbl_f2_vis_row(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPendDelIndex *pdel)
+{
+	return true;
+}
+
+const uint64 *
+sift_f2_gbuf_tids(SiftF2GranuleBuf *gb)
+{
+	return page_tids;
+}
+
+SiftF2GranuleBuf *
+sift_f2_gbuf_ref(SiftF2GranuleBuf *gb)
+{
+	return gb;
+}
+
+SiftF2GranuleBuf *
+sift_f2_gbuf_hold(SiftF2GranuleBuf *gb)
+{
+	page_held++;
+	return gb;
+}
+
+void
+sift_f2_gbuf_unhold(SiftF2GranuleBuf *gb)
+{
+	page_held--;
+}
+
+void
+sift_f2_tid_scan_visit(const SiftF2TidScan *scan, uint64 tid_lo, uint64 tid_hi, SiftF2GranuleLoader load, SiftF2GranuleVisit cb, void *arg)
+{
+	SiftPartitionEntry entry = {.part_id = 1};
+
+	(void) cb(&page_gb, &entry, arg);
+}
+
+/* Every version of every offset, in order of offset; then the offsets of a bitmap, those out of a block left out */
+static void
+check_page_versions(void)
+{
+	SiftTblF2Scan s = {0};
+	SiftTblF2Page pg = {.owner = CurrentMemoryContext,.cx = AllocSetContextCreate(CurrentMemoryContext, "page", ALLOCSET_SMALL_SIZES)};
+	static const OffsetNumber offs[] = {0, 1, 5, PAGE_OFFS, PAGE_OFFS + 1, PG_UINT16_MAX};
+	OffsetNumber prev = 0;
+
+	pg.rows = palloc(sizeof(SiftTblF2PageRow));
+	s.page = &pg;
+	for (int v = 0; v < PAGE_VERSIONS; v++)
+		for (int o = 1; o <= PAGE_OFFS; o++)
+			page_tids[v * PAGE_OFFS + o - 1] = ((uint64) PAGE_VBLOCK << 16) | (uint64) o;
+	page_load(&s, PAGE_VBLOCK, NULL, -1);
+	SIFT_CHECKF(pg.n == PAGE_OFFS * PAGE_VERSIONS, "a page of %d versions holds %u", PAGE_OFFS * PAGE_VERSIONS, pg.n);
+	SIFT_CHECKF(page_held == (int) pg.n, "%d granule references held for %u rows", page_held, pg.n);
+	for (uint32 i = 0; i < pg.n; i++)
+	{
+		SIFT_CHECKF(pg.rows[i].off >= prev && pg.rows[i].off >= 1 && pg.rows[i].off <= PAGE_OFFS, "row %u at offset %u after %u", i, pg.rows[i].off, prev);
+		prev = pg.rows[i].off;
+	}
+	SIFT_CHECK(sift_tbl_f2_scan_page_max_off(&s.base) == PAGE_OFFS);
+	page_load(&s, PAGE_VBLOCK, offs, lengthof(offs));
+	SIFT_CHECKF(pg.n == 3 * PAGE_VERSIONS, "the 3 offsets of a block of the bitmap read %u rows", pg.n);
+	SIFT_CHECK(!sift_tbl_f2_scan_page_seek(&s.base, 2) && sift_tbl_f2_scan_page_seek(&s.base, 5) && pg.rows[pg.pos].off == 5);
+	page_drop(&pg, false);
+	SIFT_CHECKF(page_held == 0, "%d granule references left after the page went", page_held);
+}
+
 int
 main(void)
 {
@@ -170,5 +277,6 @@ main(void)
 	SIFT_CHECKF(last_morsel_total == (uint64) NPARTS * GRANULES_PER_PART, "total granules preserved (%llu)", (unsigned long long) last_morsel_total);
 	pfree(pscan);
 	pfree(descs);
+	check_page_versions();
 	return sift_check_summary();
 }

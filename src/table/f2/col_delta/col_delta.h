@@ -517,7 +517,8 @@ typedef struct SiftColDeltaCells
 	double	   *f;
 	SiftStrCell *s;
 	bool	   *isnull;
-	uint8	   *tag;			/* NULL for a column that keeps none */
+	uint8	  **tagp;			/* the tags of the column (NULL for none yet: made of nrows in cx when a patch has one) */
+	uint32		nrows;
 	MemoryContext cx;
 } SiftColDeltaCells;
 

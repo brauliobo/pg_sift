@@ -828,7 +828,8 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	int			nparts,
 				nrel = 0,
 				nout = 0;
-	SiftExtent *rel_ext = palloc(sizeof(SiftExtent));
+	SiftExtent *rel_ext = palloc(sizeof(SiftExtent)),
+			   *packed_rel;
 	SiftManifestEdit e = {.part_id = part_id,.key_lo = key_lo,.drop_gens = gens,.ndrop = ngens,.key_sig = sift_f2_spec_key_sig(spec)};
 	SiftPartDesc *out = NULL;
 	SiftCompactDeletes delta = {0};
@@ -900,16 +901,15 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	sift_part_gen_idx_free(&by_gen);
 	if (parts == NULL || (delta.n > 0 && !sift_compact_adopt_deletes(rel, part_id, &delta, out, nout)))
 		return sift_compact_abandon(rel, part_id, out, nout, packed, fold);
-	int			rel_cap = nrel + 2 * ngens + 1;
-
-	rel_ext = repalloc(rel_ext, (Size) rel_cap * sizeof(SiftExtent));
 	res->promoted = nout > 0;
-	nrel += sift_compact_release_packed_pages(rel, part_id, (const char *) &in[0].d, sizeof(in[0]), ngens, rel_ext + nrel);
+	packed_rel = palloc(Max(ngens, 1) * sizeof(SiftExtent));
+	sift_ext_append(&rel_ext, &nrel, packed_rel, sift_compact_release_packed_pages(rel, part_id, (const char *) &in[0].d, sizeof(in[0]), ngens, packed_rel));
+	pfree(packed_rel);
 	for (int i = 0; i < ngens; i++)
 	{
 		res->promoted = res->promoted && out[0].level > in[i].d.level;
 		res->locked_in_dv_sig ^= sift_compact_part_dv_sig(&in[i].d, in[i].d.dv_blk != InvalidBlockNumber ? sift_dv_stream_len(rel, in[i].d.dv_blk) : 0);
-		sift_dv_extents_push(rel, &in[i].d, &rel_ext, &nrel, &rel_cap);
+		sift_dv_extents_push(rel, &in[i].d, &rel_ext, &nrel);
 	}
 	if (fold != NULL && !sift_compact_fold->commit(fold, &entry, parts, nparts, out, nout, &e, &rel_ext, &nrel, &res->stripped))
 		return sift_compact_abandon(rel, part_id, out, nout, packed, fold);

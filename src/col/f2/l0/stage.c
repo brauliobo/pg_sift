@@ -751,31 +751,26 @@ sift_stage_delete_spec_abort(SiftTxnStage *st, const uint8 *key, uint64 tid)
 
 /* The row at the place goes (the table is valid): the table follows the rows the buffer moves; a buffer that keeps its order marks the row, and loses it at stage_compact */
 static void
-drop_row(SiftTxnStage *st, uint32 part_idx, uint32 row_idx)
+stage_part_drop_row(SiftTxnStage *st, uint32 part_idx, uint32 row_idx)
 {
 	SiftStagePart *p = &st->parts[part_idx];
 	SiftRowBuf *rb = p->rb;
-	SiftStageTidSlot *gone = tid_htab_find(st, rb->tid[row_idx], part_idx, row_idx);
 	uint32		last = rb->n - 1;
 	uint64		moved = rb->tid[last];
 
-	gone->part_idx = SIFT_STG_TID_TOMB;
+	Assert(!sift_rowbuf_drops_move_last(rb) || p->ndropped == 0 || !bms_is_member((int) last, p->dropped));
+	tid_htab_find(st, rb->tid[row_idx], part_idx, row_idx)->part_idx = SIFT_STG_TID_TOMB;
 	st->tid_htab_live--;
 	if (!sift_rowbuf_drops_move_last(rb) || (!p->sub_disordered && rb->subxid[row_idx] != rb->subxid[last]))
-	{
-		MemoryContext old = MemoryContextSwitchTo(st->cx);
-
-		p->dropped = bms_add_member(p->dropped, (int) row_idx);
-		MemoryContextSwitchTo(old);
-		p->ndropped++;
-		st->ndropped++;
-	}
+		sift_stage_part_mark_dropped(st, p, row_idx);
 	else
 	{
 		sift_rowbuf_drop_at(rb, row_idx);
 		if (row_idx != last)
 			tid_htab_find(st, moved, part_idx, last)->row_idx = row_idx;
 	}
+	if (sift_rowbuf_drops_move_last(rb))
+		sift_stage_part_trim_tail(st, p);
 	sift_stage_part_changed(st, p);
 }
 
@@ -814,7 +809,7 @@ sift_stage_cancel_tid(SiftTxnStage *st, uint64 tid)
 	if (!tid_last_row(st, tid, &first, &row_idx))
 		return false;
 	do
-		drop_row(st, first, row_idx);
+		stage_part_drop_row(st, first, row_idx);
 	while (tid_last_row(st, tid, &part_idx, &row_idx) && part_idx == first);
 	return true;
 }

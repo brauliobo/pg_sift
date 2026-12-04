@@ -109,8 +109,7 @@ seal_noted(Relation rel, const SiftPartitionEntry *entry, FullTransactionId hori
 	SiftPartitionEntry e;
 	int			np,
 				nsealed = 0,
-				nrelease = 0,
-				rel_cap = 0;
+				nrelease = 0;
 	SiftPartDesc *parts,
 			   *sealed,
 			   *expect;
@@ -135,7 +134,7 @@ seal_noted(Relation rel, const SiftPartitionEntry *entry, FullTransactionId hori
 				if (sift_dv_settle_due(&cur, horizon))
 				{
 					d = cur;
-					sift_dv_settle_part(rel, (uint32) e.part_id, &d, horizon, &release, &nrelease, &rel_cap);
+					sift_dv_settle_part(rel, (uint32) e.part_id, &d, horizon, &release, &nrelease);
 					changed = true;
 				}
 			}

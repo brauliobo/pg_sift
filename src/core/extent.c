@@ -15,12 +15,21 @@ sift_ext_vec_add(SiftExtVec *v, const SiftExtent *e)
 }
 
 void
+sift_ext_append(SiftExtent **ext, int *n, const SiftExtent *src, int nsrc)
+{
+	Size		bytes = sizeof(SiftExtent) * (Size) pg_nextpower2_32(Max(16, *n + nsrc + 1));
+
+	if (nsrc == 0)
+		return;
+	/* check-memory: allow the extents a manifest edit releases, as many as the blocks of a partition */
+	*ext = *ext != NULL ? repalloc_huge(*ext, bytes) : MemoryContextAllocHuge(CurrentMemoryContext, bytes);
+	memcpy(*ext + *n, src, sizeof(SiftExtent) * nsrc);
+	*n += nsrc;
+}
+
+void
 sift_ext_vec_drain(SiftExtVec *v, SiftExtent **ext, int *n)
 {
-	if (v->n == 0)
-		return;
-	*ext = repalloc(*ext, sizeof(SiftExtent) * pg_nextpower2_32(Max(16, *n + v->n + 1)));
-	memcpy(*ext + *n, v->ext, sizeof(SiftExtent) * v->n);
-	*n += v->n;
+	sift_ext_append(ext, n, v->ext, v->n);
 	v->n = 0;
 }

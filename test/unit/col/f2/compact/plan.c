@@ -223,9 +223,26 @@ test_stream_write_amp(void)
 	SIFT_CHECK(most_l1 <= SIFT_COMPACT_L1_MAX);
 }
 
+/* A chain that folds no part plans as a plan with no chain: its list of generations is empty, and NULL */
+static void
+test_chain_of_no_fold(void)
+{
+	Parts		ps;
+	SiftCompactCut cut = SIFT_COMPACT_HOT_CUT(0);
+	SiftCompactChain chain = {.fold_gens = NULL,.nfold = 0};
+	int			ng,
+				ng_plain;
+
+	fixture(&ps, 4 * MB);
+	(void) sift_compact_plan_chained_cut(ps.d, ps.n, BUDGET, &cut, &chain, &ng);
+	(void) sift_compact_plan(ps.d, ps.n, BUDGET, 0, &ng_plain);
+	SIFT_CHECKF(ng == ng_plain, "a chain of no fold plans %d groups, none %d", ng, ng_plain);
+}
+
 int
 main(void)
 {
+	test_chain_of_no_fold();
 	test_group_waits_or_takes();
 	test_stream_write_amp();
 	return sift_check_summary();
