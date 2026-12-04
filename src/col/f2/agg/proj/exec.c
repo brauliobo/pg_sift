@@ -229,7 +229,7 @@ fill_result(const SiftF2Store *store, const SiftAggSpec *spec, SiftProjCube *cub
 {
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	const uint64 ngroups = sift_proj_cube_ngroups(cube);
-	const uint64 n = Max(ngroups, (uint64) (spec->nkeys == 0));
+	const uint64 n = Max(ngroups, (uint64) (spec->nkeys == 0 && !spec->constant_groups));
 	SiftProjGroup empty = {.st = palloc0(Max(spec->naggs, 1) * sizeof(SiftProjMState))};
 	Size		cells;
 

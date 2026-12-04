@@ -36,6 +36,8 @@ add_missing(const SiftF2Store *store, SiftSchemaDefaults *d, TupleDesc desc, int
 		SiftCell	cell = {0};
 
 		sift_f2_cell_of_datum(store, att, value, tmp, false, &cell);
+		if (cell.tag != 0)
+			return sift_defaults_add(d, &(SiftDefaultVal) {.attnum = attnum,.kind = SIFT_DEFAULT_STR,.s = (const uint8 *) cell.xp,.slen = cell.xplen});
 		dv.i = cell.i;
 		dv.f = cell.f;
 		dv.s = (const uint8 *) cell.s;
@@ -110,7 +112,8 @@ sift_tbl_f2_part_defaults(Relation rel, const SiftPart *part)
 	return d;
 }
 
-/* A part written before its numeric(p,s) column was widened in place keeps the default as the scaled integer of the old scale: it is the numeric the catalog has now */
+/* A part written before its numeric(p,s) column was widened in place keeps the default as the scaled integer of the old scale, or as the numeric its exception keeps (NaN, an infinity):
+ * it is the numeric the catalog has now */
 static void
 widen_defaults(Relation rel, const SiftF2Store *store, const SiftF2ColMap *m, SiftSchemaDefaults *pd)
 {
@@ -120,9 +123,12 @@ widen_defaults(Relation rel, const SiftF2Store *store, const SiftF2ColMap *m, Si
 		int			leaf = store->att_first[e->attnum];
 		SiftCell	cell = {0};
 
-		if (e->isnull || e->kind != SIFT_DEFAULT_INT || leaf < 0 || m->phys_col[leaf] < 0 || store->kinds[leaf] != SIFT_CELL_STR)
+		Datum		num;
+
+		if (e->isnull || leaf < 0 || m->phys_col[leaf] < 0 || m->phys_kind[leaf] != SIFT_CELL_INT || store->kinds[leaf] != SIFT_CELL_STR)
 			continue;
-		sift_f2_cell_of_datum(store, TupleDescAttr(RelationGetDescr(rel), e->attnum - 1), sift_f2_num64_datum(e->i, m->old_scale[leaf]), CurrentMemoryContext, false, &cell);
+		num = e->kind == SIFT_DEFAULT_INT ? sift_f2_num64_datum(e->i, m->old_scale[leaf]) : sift_f2_num64_exception_datum((const char *) e->s, e->slen, CurrentMemoryContext);
+		sift_f2_cell_of_datum(store, TupleDescAttr(RelationGetDescr(rel), e->attnum - 1), num, CurrentMemoryContext, false, &cell);
 		*e = (SiftDefaultVal) {.attnum = e->attnum,.kind = SIFT_DEFAULT_STR,.s = memcpy(palloc(Max(cell.slen, 1)), cell.s, cell.slen),.slen = cell.slen};
 	}
 }

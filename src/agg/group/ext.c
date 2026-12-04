@@ -130,6 +130,8 @@ group_sum_f64_batch(AggAcc *acc, const double *v, const uint64 *mask, uint16 n)
 		const double sum = sift_aggk->sum_f64_fast(v, mask, n, 0);
 		int64		cols[3];
 
+		if (!isfinite(sum))
+			return false;
 		if (bin > fsum_top(acc))
 			fsum_raise(acc, bin);
 		if (fsum_top(acc) - bin < 3)
