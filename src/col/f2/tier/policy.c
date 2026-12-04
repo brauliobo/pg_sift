@@ -31,7 +31,7 @@
 #define POLICY_SELECT \
 	"SELECT policy_id, uri, endpoint, (extract(epoch FROM move_after) * 1000000)::int8, cache_mb, scope_id, db_oid FROM sift.tier_policies WHERE "
 
-static uint32 policies_relid_hash;	/* the hash of sift.tier_policies in the cache of pg_class */
+static Oid	policies_relid;		/* sift.tier_policies, as last read */
 
 /* The SQL of an extension that is not yet updated to 6.0 has no policy tables: no relation of it has a policy, and only the functions of 6.0 write one */
 static void
@@ -44,8 +44,10 @@ owner_execute(const SiftOwnerSql *q)
 		SIFT_INVARIANT(q->read_only, "sift: a policy write without sift.tier_policies");
 		return;
 	}
-	policies_relid_hash = GetSysCacheHashValue1(RELOID, ObjectIdGetDatum(relid));
+	policies_relid = relid;
 	sift_owner_sql(relid, q);
+	if (!q->read_only)
+		CacheInvalidateRelcacheByRelid(relid);
 }
 
 static char *
@@ -246,13 +248,15 @@ policies_evict_all(void)
 
 static const SiftCacheKind policies_kind = {"tier_policies", policies_oldest, policies_evict_one, policies_evict_all};
 
-/* A change to sift.tier_policies, or its drop with the extension, may have given the ids a session opened to other locations */
+/*
+ * A change to sift.tier_policies, or its drop with the extension, may have given the ids a session opened to other locations: a write of a policy invalidates the table for every session
+ * (owner_execute), as DDL does
+ */
 static void
-policies_invalidated(Datum arg, int cacheid, uint32 hashvalue)
+policies_invalidated(Datum arg, Oid relid)
 {
 	(void) arg;
-	(void) cacheid;
-	if (hashvalue == 0 || hashvalue == policies_relid_hash)
+	if (!OidIsValid(relid) || relid == policies_relid)
 		policies_changes++;
 }
 
@@ -263,7 +267,7 @@ policy_context(void)
 	{
 		policy_cx = sift_cache_create_context("sift cache tier policies");
 		sift_cache_register(&policies_kind);
-		CacheRegisterSyscacheCallback(RELOID, policies_invalidated, (Datum) 0);
+		CacheRegisterRelcacheCallback(policies_invalidated, (Datum) 0);
 	}
 	return policy_cx;
 }

@@ -26,6 +26,7 @@
 #include "core/compat.h"
 #include "core/damage.h"
 #include "core/f2/manifest/manifest.h"
+#include "core/f2/walk.h"
 #include "core/hash.h"
 #include "core/page_io.h"
 
@@ -393,8 +394,9 @@ refresh_refs(SlabFilter *f, SlabTail *s, Relation index, Relation heap, BlockNum
 	uint64		tail_gen = 0;
 	SiftL0HeapRef tail_last = {0};
 	bool		matched = false;
+	SiftWalk	w = SIFT_WALK_INIT(index, "the reference chain of an L0 slab");
 
-	for (BlockNumber blk = tail; blk != InvalidBlockNumber;)
+	for (BlockNumber blk = tail; sift_walk_on(&w, blk);)
 	{
 		Buffer		buf = sift_blk_read(index, blk, BUFFER_LOCK_SHARE);
 		Page		pg = BufferGetPage(buf);
@@ -429,6 +431,8 @@ refresh_refs(SlabFilter *f, SlabTail *s, Relation index, Relation heap, BlockNum
 			{
 				uint32		max_cap = (uint32) (MaxAllocSize / sizeof(ItemPointerData));
 
+				if ((uint64) n + add > max_cap)
+					SIFT_CORRUPT(index, "Block %u: the reference chain of partition %u holds more than %u references.", blk, (uint32) f->part_id, max_cap);
 				cap = Min(Max(cap ? cap * 2 : 256, n + add), max_cap);
 				tids = tids ? repalloc(tids, (Size) cap * sizeof(ItemPointerData))
 					: palloc((Size) cap * sizeof(ItemPointerData));
@@ -487,8 +491,9 @@ refresh_batches(SlabFilter *f, SlabTail *s, Relation index, Relation heap, Block
 		uint32		tail_batches = 0,
 					tail_used = 0;
 		bool		matched = false;
+		SiftWalk	w = SIFT_WALK_INIT(index, "the L0 slab chain");
 
-		for (BlockNumber blk = tail; blk != InvalidBlockNumber;)
+		for (BlockNumber blk = tail; sift_walk_on(&w, blk);)
 		{
 			Buffer		buf = sift_blk_read(index, blk, BUFFER_LOCK_SHARE);
 			Page		pg = BufferGetPage(buf);
@@ -517,14 +522,8 @@ refresh_batches(SlabFilter *f, SlabTail *s, Relation index, Relation heap, Block
 			}
 			for (uint16 i = start_b; i < nb; i++)
 			{
-				const SiftL0BatchHeader *b = (const SiftL0BatchHeader *) (SiftPageGetData(pg) + off);
-				bool		compact;
+				const SiftL0BatchHeader *b = sift_l0_page_batch_at(index, blk, i, SiftPageGetData(pg), used, off);
 
-				if (off + SIFT_L0_COMPACT_HDR > used)
-					SIFT_CORRUPT(index, "Block %u: batch %d of the slab is outside the page.", blk, i);
-				compact = (b->flags & SIFT_L0_BATCH_ROW_COMPACT) != 0;
-				if (b->bytes % 8 != 0 || off + b->bytes > used || b->bytes <= (compact ? SIFT_L0_COMPACT_HDR : sizeof(SiftL0BatchHeader)))
-					SIFT_CORRUPT(index, "Block %u: batch %d of the slab is outside the page.", blk, i);
 				sift_l0_decode_batch(index, rb, spec, b, 0);
 				off += b->bytes;
 			}
@@ -610,6 +609,8 @@ chain_stamp(Relation index, uint64 part_id, BlockNumber tail, bool *href, bool *
 	if (dir != NULL && sift_l0_page_is_dir(page))
 	{
 		*dir = *SIFT_L0_DIR(page);
+		if (dir->dir_magic != SIFT_L0_SHARD_DIR_MAGIC || dir->nshards > SIFT_L0_SHARD_ABS_MAX)
+			SIFT_CORRUPT(index, "Block %u: the shard directory of partition %u names %u shards.", tail, (uint32) part_id, dir->nshards);
 		if (dir_sealed != NULL)
 			*dir_sealed = (sl->flags & SIFT_L0_SLAB_SEALED) != 0;
 	}

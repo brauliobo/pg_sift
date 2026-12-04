@@ -63,17 +63,18 @@ sift_sigv4_uri_encode(const char *in, bool keep_slash, char *out, size_t cap)
 void
 sift_sigv4_signing_key(const char *secret_key, const char *date8, const char *region, const char *service, uint8 out[SIFT_SHA256_LEN])
 {
-	char		seed[256];
+	char	   *seed = psprintf("AWS4%s", secret_key);
+	size_t		seed_len = strlen(seed);
 	uint8		k1[SIFT_SHA256_LEN],
 				k2[SIFT_SHA256_LEN],
 				k3[SIFT_SHA256_LEN];
 
-	snprintf(seed, sizeof(seed), "AWS4%s", secret_key);
-	sift_hmac_sha256(seed, strlen(seed), date8, 8, k1);
+	sift_hmac_sha256(seed, seed_len, date8, 8, k1);
 	sift_hmac_sha256(k1, sizeof(k1), region, strlen(region), k2);
 	sift_hmac_sha256(k2, sizeof(k2), service, strlen(service), k3);
 	sift_hmac_sha256(k3, sizeof(k3), "aws4_request", 12, out);
-	memset(seed, 0, sizeof(seed));
+	explicit_bzero(seed, seed_len);
+	pfree(seed);
 }
 
 /* The value as a signature sees it: leading and trailing blanks off, every run of blanks one space */

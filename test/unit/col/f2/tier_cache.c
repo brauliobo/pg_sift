@@ -409,7 +409,7 @@ test_fd_hygiene_on_error_and_context_reset(void)
 
 	/* OOM while allocating verification scratch must close fd and release external FD before ereport(ERROR). */
 	close_chunk(c, e);
-	e->verified = false;
+	e->fresh = false;
 	fail_next_mcxt_alloc = true;
 	{
 		OomCall		call = {c, e, &scratch};
@@ -422,7 +422,7 @@ test_fd_hygiene_on_error_and_context_reset(void)
 	for (int i = 0; i < CACHE_FDS; i++)
 		SIFT_CHECKF(c->fds[i].chunk == NULL, "OOM in chunk_fd() must not leave slot populated");
 
-	/* Corrupt the cached chunk file on disk and clear verified so chunk_fd() fails CRC. */
+	/* Damage the cached chunk file on disk, which was read whole before: chunk_fd() checks it again each time it opens it and fails the CRC. */
 	close_chunk(c, e);
 	SIFT_CHECKF(external_fds_live == 0, "closing chunk releases external fd (live=%d)", external_fds_live);
 	chunk_path(c, e, path, sizeof(path));
@@ -431,9 +431,8 @@ test_fd_hygiene_on_error_and_context_reset(void)
 	buf[0] ^= 0xff;
 	SIFT_CHECK(pwrite(fd, buf, 1, 0) == 1);
 	close(fd);
-	e->verified = false;
 
-	SIFT_CHECKF(chunk_fd(c, e, &scratch) == NULL, "corrupt chunk fails verification");
+	SIFT_CHECKF(chunk_fd(c, e, &scratch) == NULL, "a chunk damaged in place after its first read fails verification");
 	SIFT_CHECKF(external_fds_live == 0,
 				"failed chunk_fd() CRC must not leak external FD (live=%d)", external_fds_live);
 	for (int i = 0; i < CACHE_FDS; i++)
@@ -483,8 +482,9 @@ test_chunk_files_are_written_whole(void)
 	snprintf(tmp, sizeof(tmp), "%s/c.tmp", dir);
 	snprintf(path, sizeof(path), "%s/c", dir);
 	flaky_writes = 40;
-	SIFT_CHECKF(write_chunk_file(tmp, path, payload, sizeof(payload), &t, &st), "a chunk file is written although writes are cut short and interrupted");
+	SIFT_CHECKF(write_chunk_file(tmp, path, payload, sizeof(payload), &t), "a chunk file is written although writes are cut short and interrupted");
 	flaky_writes = 0;
+	SIFT_CHECK(stat(path, &st) == 0);
 	SIFT_CHECKF(st.st_size == (off_t) (sizeof(payload) + sizeof(t)), "the file holds the payload and its trailer (%lld bytes)", (long long) st.st_size);
 	SIFT_CHECKF((last_open_flags & O_CLOEXEC) != 0, "a chunk file is never inherited by a child process");
 	fd = open(path, O_RDONLY);

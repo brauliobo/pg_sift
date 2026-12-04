@@ -539,6 +539,8 @@ sift_scope_node_has_member(const SiftScopeMeta *m, const SiftScopeL1Node *n, int
 	if (n->bloom_len == 0)
 		return true;
 	boff = (n->flags & SIFT_L1_REL_OFF) != 0 ? sift_scope_l1_base(m, n) + n->bloom_off : (uint64) n->bloom_off;
+	if ((n->flags & SIFT_L1_HAS_BLOOM) != 0 && (n->bloom_len < 32 || n->bloom_len % 32 != 0))
+		SIFT_DAMAGE_OTHER_INDEX(errmsg("corrupt scope object: a member Bloom filter of %u bytes is not whole 32-byte blocks", (uint32) n->bloom_len));
 	if (n->flags & SIFT_L1_HAS_BLOOM)
 	{
 		uint32		block = (member_hash(member) >> 32) % (n->bloom_len / 32);

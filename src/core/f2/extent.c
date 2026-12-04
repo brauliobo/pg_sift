@@ -47,7 +47,7 @@ sift_extlist_read(Relation rel, BlockNumber head, uint64 part_gen, uint32 part_i
 				np = 0;
 
 	if (pages != NULL)
-		*pages = palloc(((n + SIFT_EXTLIST_CAP - 1) / SIFT_EXTLIST_CAP + 1) * sizeof(BlockNumber));
+		*pages = palloc(Max(n, 1) * sizeof(BlockNumber));
 	for (BlockNumber blk = head; blk != InvalidBlockNumber;)
 	{
 		Buffer		buf = sift_blk_read(rel, blk, BUFFER_LOCK_SHARE);

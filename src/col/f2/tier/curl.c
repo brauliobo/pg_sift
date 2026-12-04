@@ -211,7 +211,7 @@ header_cb(char *ptr, size_t size, size_t nmemb, void *ud)
 	else if (pg_strncasecmp(line, "content-length:", 15) == 0)
 		r->content_length = strtoull(line + 15, NULL, 10);
 	else if (pg_strncasecmp(line, "retry-after:", 12) == 0)
-		x->retry_after_s = strtol(line + 12, NULL, 10);
+		x->retry_after_s = Max(Min(strtol(line + 12, NULL, 10), BACKOFF_MAX_MS / 1000), 0);
 	else if (pg_strncasecmp(line, "etag:", 5) == 0)
 	{
 		const char *v = line + 5;

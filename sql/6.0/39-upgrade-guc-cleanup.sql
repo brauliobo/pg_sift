@@ -5,6 +5,7 @@
 --  2. Emit actionable WARNINGs for removed settings still present in configuration files (pg_file_settings), since
 --     ALTER SYSTEM RESET cannot run inside an extension update transaction and a PostgreSQL restart is required after
 --     removing/resetting file-level settings to clear the postmaster GUC placeholder.
+--  The value -1 (unlimited) of sift.backend_cache_kb, which 6.0 no longer accepts, is reset and warned about the same way.
 -- Completely silent when no stale removed sift.* settings exist.
 CREATE OR REPLACE FUNCTION sift_internal.upgrade_guc_cleanup() RETURNS void
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS $fn$
@@ -17,6 +18,7 @@ DECLARE
 	stmt text;
 	reason text;
 	detail_txt text;
+	backend_cache_reason CONSTANT text := 'its value -1 (unlimited); 6.0 takes a cap in kB, 32768 by default';
 BEGIN
 	-- Ensure the 6.0 library is loaded so pg_settings holds every active setting of this build (and no placeholder).
 	PERFORM sift.version();
@@ -34,10 +36,11 @@ BEGIN
 		WHERE c LIKE 'sift.%'
 		  AND (d.setdatabase = 0 OR db.datname IS NOT NULL)
 		  AND (d.setrole = 0 OR ro.rolname IS NOT NULL)
-		  AND (removed ? split_part(c, '=', 1)
-			   OR split_part(c, '=', 1) = ANY (test_only)
-			   OR split_part(c, '=', 1) LIKE 'sift.test\_%')
-		  AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_settings p WHERE p.name = split_part(c, '=', 1))
+		  AND (((removed ? split_part(c, '=', 1)
+				 OR split_part(c, '=', 1) = ANY (test_only)
+				 OR split_part(c, '=', 1) LIKE 'sift.test\_%')
+				AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_settings p WHERE p.name = split_part(c, '=', 1)))
+			   OR (split_part(c, '=', 1) = 'sift.backend_cache_kb' AND substr(c, strpos(c, '=') + 1) ~ '^\s*-'))
 		ORDER BY d.setdatabase, d.setrole, split_part(c, '=', 1)
 	LOOP
 		guc_ident := format('%I.%I', split_part(r.guc, '.', 1), substr(r.guc, strpos(r.guc, '.') + 1));
@@ -50,7 +53,7 @@ BEGIN
 		ELSE
 			stmt := format('ALTER ROLE ALL RESET %s', guc_ident);
 		END IF;
-		reason := coalesce(removed->>r.guc, 'a test-build setting only');
+		reason := coalesce(removed->>r.guc, CASE WHEN r.guc = 'sift.backend_cache_kb' THEN backend_cache_reason ELSE 'a test-build setting only' END);
 		BEGIN
 			EXECUTE stmt;
 			detail_txt := stmt || ';';
@@ -75,14 +78,15 @@ BEGIN
 		FOR r IN
 			SELECT f.name AS guc, coalesce(f.sourcefile, 'configuration file') AS sourcefile, f.sourceline
 			FROM sift_internal.file_settings() f
-			WHERE (removed ? f.name
-				   OR f.name = ANY (test_only)
-				   OR f.name LIKE 'sift.test\_%')
-			  AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_settings p WHERE p.name = f.name)
+			WHERE ((removed ? f.name
+					OR f.name = ANY (test_only)
+					OR f.name LIKE 'sift.test\_%')
+				   AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_settings p WHERE p.name = f.name))
+			   OR (f.name = 'sift.backend_cache_kb' AND f.setting ~ '^\s*-')
 			ORDER BY f.name, f.sourcefile, f.sourceline
 		LOOP
 			guc_ident := format('%I.%I', split_part(r.guc, '.', 1), substr(r.guc, strpos(r.guc, '.') + 1));
-			reason := coalesce(removed->>r.guc, 'a test-build setting only');
+			reason := coalesce(removed->>r.guc, CASE WHEN r.guc = 'sift.backend_cache_kb' THEN backend_cache_reason ELSE 'a test-build setting only' END);
 			IF r.sourcefile LIKE '%postgresql.auto.conf' THEN
 				detail_txt := format('Removed in 6.0 (%s). Run "ALTER SYSTEM RESET %s; SELECT pg_reload_conf();" after the upgrade, then restart PostgreSQL to clear the postmaster placeholder.',
 					reason, guc_ident);
