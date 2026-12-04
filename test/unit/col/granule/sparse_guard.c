@@ -2,7 +2,7 @@
  * test/unit/col/granule/sparse_guard.c - col/granule/dec.c and promo.c refuse the lists and headers of a damaged chunk before they size a write or a read by them: a sparse list of nulls
  * that repeats a row, a chunk that lists both its nulls and its values or has more values than rows, a promoted chunk whose type parameter is past what its texts hold or whose texts are out
  * of order, and a dictionary code past 2^32 (it is checked before it is narrowed). A zone whose promotion flags are damaged matches no literal. The array layout (vec.c) of a chunk of
- * lengths cut before its block offsets reads none of them.
+ * lengths cut before its block offsets reads none of them, and that of a chunk of no array is empty.
  */
 #include "postgres.h"
 
@@ -109,6 +109,30 @@ lengths_cut(void *arg)
 	(void) sift_granule_array_layout(&v, 0, &lay);
 }
 
+/* A granule of SIFT_GRANULE_ROWS rows whose array column holds no array: every row has no element, every block starts at element 0 */
+static void
+test_all_null_layout(void)
+{
+	const uint32 hlen = offsetof(SiftGranuleHeader, chunks) + 2 * sizeof(SiftChunkRef);
+	char	   *rec = palloc0(hlen);
+	SiftGranuleHeader *h = (SiftGranuleHeader *) rec;
+	SiftGranuleView v;
+	SiftArrayLayout lay;
+	bool		zero = true;
+
+	*h = (SiftGranuleHeader) {.magic = SIFT_GRANULE_MAGIC,.nrows = SIFT_GRANULE_ROWS,.nchunks = 2};
+	h->chunks[0].off = hlen;
+	h->chunks[1] = (SiftChunkRef) {.off = hlen,.enc = SIFT_CENC_ALL_NULL,.flags = SIFT_CHUNK_ALL_NULL};
+	v = sift_granule_open(NULL, rec, hlen, NULL);
+	SIFT_CHECK(sift_granule_array_layout(&v, 0, &lay));
+	SIFT_CHECK(lay.n_parents == SIFT_GRANULE_ROWS && lay.n_elems == 0);
+	for (uint32 r = 0; r < SIFT_GRANULE_ROWS; r++)
+		zero &= lay.lengths[r] == 0 && lay.offsets[r + 1] == 0;
+	for (uint32 b = 0; b <= (SIFT_GRANULE_ROWS + 63) / 64; b++)
+		zero &= lay.block_elem_off[b] == 0;
+	SIFT_CHECK(zero && lay.offsets[0] == 0);
+}
+
 static uint32
 zone_promo(SiftPromoKind kind, uint32 param)
 {
@@ -153,5 +177,6 @@ main(void)
 		pgshim_reset();
 	}
 	test_promo_literal();
+	test_all_null_layout();
 	return sift_check_summary();
 }

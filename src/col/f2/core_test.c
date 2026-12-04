@@ -876,8 +876,6 @@ check_layout(Relation rel, const SiftGranuleView *v, int col, int child, uint32 
 	SiftArrayLayout lay;
 	uint32		nb;
 
-	if ((v->hdr->chunks[col + 1].enc & SIFT_ENC_MASK) == SIFT_CENC_ALL_NULL && sift_granule_chunk_len(v, child) == 0)
-		return;
 	if (!sift_granule_array_layout(v, col, &lay) || lay.n_parents != v->hdr->nrows || lay.n_elems != (uint32) sift_granule_chunk_len(v, child))
 		SIFT_CORRUPT(rel, "Granule %u: the lengths of column %d do not give the elements of column %d.", g, col, child);
 	nb = (lay.n_parents + 63) / 64;

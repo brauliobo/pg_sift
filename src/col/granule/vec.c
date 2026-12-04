@@ -473,13 +473,21 @@ sift_granule_array_layout(const SiftGranuleView *v, int col, SiftArrayLayout *ou
 	if (col < 0 || col + 1 >= v->hdr->nchunks)
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("sift: column %d is not in the granule", col)));
 	sift_chunk_open(v, col + 1, &c);
-	if (c.enc != SIFT_CENC_LIST_LEN)
+	if (c.enc != SIFT_CENC_LIST_LEN && c.enc != SIFT_CENC_ALL_NULL)
 	{
 		sift_chunk_close(&c);
 		return false;
 	}
 	if ((c.ref->flags & SIFT_CHUNK_ELEMS) || c.nrows != n)
 		SIFT_FAIL_CORRUPT("sift: the lengths of the arrays of column %d count %d rows of a granule of %d", col, c.nrows, n);
+	if (c.enc == SIFT_CENC_ALL_NULL)
+	{
+		const uint32 *zeros = palloc0(Max(n + 1, nb) * sizeof(uint32));
+
+		sift_chunk_close(&c);
+		*out = (SiftArrayLayout) {.n_parents = n,.n_elems = 0,.block_elem_off = zeros,.lengths = zeros,.offsets = zeros};
+		return true;
+	}
 	vals = palloc(Max(c.nnonnull, 1) * sizeof(int64));
 	lengths = palloc(n * sizeof(uint32));
 	offsets = palloc((n + 1) * sizeof(uint32));

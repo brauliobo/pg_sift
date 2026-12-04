@@ -543,7 +543,7 @@ sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b)
 	memcpy(bs->mask, b->live, words * sizeof(uint64));
 	if (n & 63)
 		bs->mask[words - 1] &= (UINT64CONST(1) << (n & 63)) - 1;
-	if (u->scope_col >= 0 && !sift_f2_unnest_scope_filter(u, b))
+	if ((u->scope_col >= 0 && !sift_f2_unnest_scope_filter(u, b)) || !sift_f2_unnest_star_filter(u, b))
 		return;
 	if (u->ntests > 0)
 	{
@@ -638,7 +638,7 @@ par_select_rows(UnRun *u, const SiftF2ExtBatch *b, uint64 *mask)
 		bs->mask[words - 1] &= (UINT64CONST(1) << (b->n & 63)) - 1;
 	if (u->has_where)
 		restrict_where(u, b);
-	if (sift_f2_unnest_vet_rows(u, b) == 0)
+	if (!sift_f2_unnest_star_filter(u, b) || sift_f2_unnest_vet_rows(u, b) == 0)
 		return false;
 	memcpy(mask, bs->mask, words * sizeof(uint64));
 	return true;
