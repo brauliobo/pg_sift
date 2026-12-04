@@ -47,6 +47,9 @@ SELECT last_maint_at IS NULL AS none_after_build FROM sift.status('dm_idx');
 VACUUM dm;
 SELECT s.last_maint_at IS NOT NULL AS noted_by_vacuum, h.last_job, h.failures_total FROM sift.status('dm_idx') s, sift.worker_history('dm_idx') h;
 SELECT last_ok AS vacuum_ok FROM sift.worker_history('dm_idx') \gset
+-- a VACUUM with nothing to do writes no WAL, not even the note
+VACUUM dm;
+SELECT last_ok = :'vacuum_ok' AS idle_vacuum_notes_nothing FROM sift.worker_history('dm_idx');
 CREATE FUNCTION noted_after(idx regclass, after timestamptz, seconds int) RETURNS bool LANGUAGE plpgsql AS $$
 DECLARE
 	stop timestamptz := clock_timestamp() + make_interval(secs => seconds);

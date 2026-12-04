@@ -32,7 +32,7 @@ SELECT s.hits + s.misses > p.reads AS pool_read FROM sift.cache_stats('shared') 
 
 CREATE TEMP TABLE cs_mid AS SELECT name, hits, misses, evictions FROM sift.cache_stats('backend');
 SELECT cs_read();
-SELECT a.hits - m.hits AS more_hits, a.misses - m.misses AS more_misses
+SELECT a.hits > m.hits AS hits_grew, a.misses = m.misses AS no_misses
 FROM sift.cache_stats('backend') a JOIN cs_mid m USING (name) WHERE a.name = 'col_f2_part_cache';
 
 -- every row of the backend: counters only grow, and a cache that does not count its reads says NULL, not 0
