@@ -56,7 +56,8 @@ class Sess:
         end, fd = f'\n{END}\n'.encode(), self.p.stdout.fileno()
         deadline = time.monotonic() + 2 * STATEMENT_TIMEOUT
         while end not in b'\n' + self.buf:
-            if not select.select([fd], [], [], max(0, deadline - time.monotonic()))[0]:
+            rem = deadline - time.monotonic()
+            if rem <= 0 or not select.select([fd], [], [], rem)[0]:
                 raise Fail(f'no answer in {2 * STATEMENT_TIMEOUT} s: {sql[:300]}')
             chunk = os.read(fd, 1 << 16)
             if not chunk:

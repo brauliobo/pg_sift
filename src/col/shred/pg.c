@@ -184,6 +184,7 @@ held_scalar_fits(const char *body, uint32 avail, JEntry je)
 {
 	const uint32 elen = JBE_OFFLENFLD(je);
 	varattrib_4b w = {0};
+	uint32		nsz;
 
 	if (JBE_ISNULL(je) || JBE_ISBOOL(je))
 		return true;
@@ -191,10 +192,13 @@ held_scalar_fits(const char *body, uint32 avail, JEntry je)
 		return false;
 	if (JBE_ISSTRING(je))
 		return true;
-	memcpy(&w, body, Min(elen, VARHDRSZ));
-	if (elen < 1 || VARATT_IS_1B_E(&w) || (!VARATT_IS_1B(&w) && elen < VARHDRSZ))
+	if (elen < 1)
 		return false;
-	return (VARATT_IS_1B(&w) ? VARSIZE_1B(&w) : VARSIZE_4B(&w)) <= elen;
+	memcpy(&w, body, Min(elen, VARHDRSZ));
+	if (VARATT_IS_1B_E(&w) || (!VARATT_IS_1B(&w) && elen < VARHDRSZ))
+		return false;
+	nsz = VARATT_IS_1B(&w) ? VARSIZE_1B(&w) : VARSIZE_4B(&w);
+	return nsz >= (VARATT_IS_1B(&w) ? VARHDRSZ_SHORT : VARHDRSZ) && nsz <= elen;
 }
 
 /*
@@ -215,9 +219,9 @@ held_payload_ok(const char *payload, uint32 len)
 	if (!VARATT_IS_4B_U(&hdr) || VARSIZE_4B(&hdr) != len)
 		return false;
 	memcpy(&root, payload + VARHDRSZ, sizeof(root));
-	if ((root & (JB_FSCALAR | JB_FARRAY)) != (JB_FSCALAR | JB_FARRAY))
+	if (!(root & JB_FSCALAR))
 		return true;
-	if ((root & JB_FOBJECT) || (root & JB_CMASK) != 1 || len < head)
+	if ((root & (JB_FARRAY | JB_FOBJECT)) != JB_FARRAY || (root & JB_CMASK) != 1 || len < head)
 		return false;
 	memcpy(&je, payload + VARHDRSZ + sizeof(uint32), sizeof(je));
 	return held_scalar_fits(payload + head, len - head, je);
