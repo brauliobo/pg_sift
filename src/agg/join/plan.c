@@ -830,7 +830,7 @@ join_add(AggPlan *p, const void *arg)
 		sift_agg_plan_scan_price(p, &open, &scan);
 		foreach_ptr(Path, child, children)
 			xt += child->total_cost - sift_agg_dim_cost(child);
-		sift_agg_rows_add(p, js->topk, js->input_rel->rows, scan, children, xs, xt);
+		sift_agg_rows_add(p, js->topk, js->input_rel->rows, js->input_rel->rows, scan, children, xs, xt);
 		return;
 	}
 	sift_agg_add_join_path(p, js->group_exprs, sift_agg_having(js->extra), children, xs, xt, js->input_rel->rows);
