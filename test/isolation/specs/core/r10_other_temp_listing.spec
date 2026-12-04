@@ -4,6 +4,7 @@
 
 setup
 {
+	SET sift.test_create_format1 = off;
 	CREATE TABLE r10_listed (id int, at timestamptz NOT NULL) USING sift_table;
 	INSERT INTO r10_listed VALUES (1, '2030-01-01');
 }
@@ -14,6 +15,7 @@ teardown
 }
 
 session owner
+setup		{ SET sift.test_create_format1 = off; }
 step otemp
 {
 	CREATE TEMP TABLE r10_tmp (id int, at timestamptz NOT NULL) USING sift_table;
