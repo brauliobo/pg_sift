@@ -122,7 +122,7 @@ count_parts(SiftAggParRun *r)
 	{
 		sift_agg_par_merge_part(r, l, part);
 		for (uint32 s = 0; s < r->hdr->n_dist; s++)
-			pg_atomic_fetch_add_u64(&sift_agg_par_dist_total(r->hdr)[s], (int64) r->eng->local_dist_count(l, s));
+			pg_atomic_fetch_add_u64(sift_agg_par_dist_total(r->hdr, s), (int64) r->eng->local_dist_count(l, s));
 		r->eng->local_take_sums(r->plocal, l);
 		l = recycled(r, l);
 	}
@@ -142,7 +142,7 @@ final_state(SiftAggParRun *r)
 			r->eng->local_merge(r->local, slot);
 	}
 	for (uint32 s = 0; s < r->hdr->n_dist; s++)
-		r->eng->local_set_dist(r->local, s, pg_atomic_read_u64(&sift_agg_par_dist_total(r->hdr)[s]));
+		r->eng->local_set_dist(r->local, s, pg_atomic_read_u64(sift_agg_par_dist_total(r->hdr, s)));
 	r->eng->local_finish(r->local);
 }
 

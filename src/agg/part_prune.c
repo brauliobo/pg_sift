@@ -8,6 +8,7 @@
  */
 #include "postgres.h"
 
+#include "access/stratnum.h"
 #include "access/table.h"
 #include "executor/executor.h"
 #include "miscadmin.h"
@@ -50,9 +51,9 @@ exec_value(Node *n, void *context)
 	return n != NULL && ((IsA(n, Param) && ((const Param *) n)->paramkind == PARAM_EXEC) || IsA(n, SubPlan) || expression_tree_walker(n, exec_value, context));
 }
 
-/* e is a column of the partition key of parent or of a partitioned table under it */
+/* e is a column of the partition key of parent or of a partitioned table under it, and opno the equality of that key */
 static bool
-part_key_expr(PlannerInfo *root, RelOptInfo *parent, Node *e)
+part_key_eq(PlannerInfo *root, RelOptInfo *parent, Node *e, Oid opno)
 {
 	for (int r = 1; r < root->simple_rel_array_size; r++)
 	{
@@ -64,7 +65,8 @@ part_key_expr(PlannerInfo *root, RelOptInfo *parent, Node *e)
 		x = rel == parent ? e : adjust_appendrel_attrs_multilevel(root, e, rel, parent);
 		x = IsA(x, RelabelType) ? (Node *) ((RelabelType *) x)->arg : x;
 		for (int i = 0; i < rel->part_scheme->partnatts; i++)
-			if (list_member(rel->partexprs[i], x))
+			if (list_member(rel->partexprs[i], x) &&
+				get_op_opfamily_strategy(opno, rel->part_scheme->partopfamily[i]) == (rel->part_scheme->strategy == PARTITION_STRATEGY_HASH ? HTEqualStrategyNumber : BTEqualStrategyNumber))
 				return true;
 	}
 	return false;
@@ -83,7 +85,7 @@ with_elem_param(PlannerInfo *root, RelOptInfo *parent, List *quals, Expr **array
 		Expr	   *arr = sa != NULL ? lsecond(sa->args) : NULL;
 
 		if (*array == NULL && arr != NULL && sa->useOr && !IsA(arr, Const) && !IsA(arr, ArrayExpr) && !contain_var_clause((Node *) arr) &&
-			!contain_volatile_functions((Node *) arr) && !exec_value((Node *) arr, NULL) && part_key_expr(root, parent, linitial(sa->args)))
+			!contain_volatile_functions((Node *) arr) && !exec_value((Node *) arr, NULL) && part_key_eq(root, parent, linitial(sa->args), sa->opno))
 		{
 			Param	   *p = makeNode(Param);
 

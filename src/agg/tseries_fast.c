@@ -48,12 +48,6 @@ bin_slow(int64 ts, int64 origin, int64 stride, u128 recip, int64 *out)
 	return SDB_OK;
 }
 
-SiftDateBinStatus
-sift_datebin_row(int64 ts, int64 origin, int64 stride, int64 *out)
-{
-	return bin_slow(ts, origin, stride, 0, out);
-}
-
 static inline int64
 sat_add(int64 a, int64 b)
 {
@@ -129,7 +123,26 @@ month_first_day(int64 day)
 	return day - (dom - 1);
 }
 
-/* date_trunc('month') of the batch: a month that starts before the first timestamp raises like timestamp_trunc */
+/* date_trunc('month') of a finite source, and the day its month starts on: a month that starts before the first timestamp raises like timestamp_trunc */
+static SiftDateBinStatus
+month_row(int64 ts, int64 *first, int64 *out)
+{
+	*first = month_first_day(ts >= 0 ? ts / MONTH_US_PER_DAY : -((-ts + MONTH_US_PER_DAY - 1) / MONTH_US_PER_DAY));
+	*out = *first * MONTH_US_PER_DAY;
+	return *out < SIFT_TS_MIN_VALID ? SDB_TS_RANGE : SDB_OK;
+}
+
+SiftDateBinStatus
+sift_datebin_row(int64 ts, int64 origin, int64 stride, int64 *out)
+{
+	int64		first;
+
+	if (stride != SIFT_DATEBIN_MONTH || !sift_ts_finite(ts))
+		return bin_slow(ts, origin, stride, 0, out);
+	return month_row(ts, &first, out);
+}
+
+/* date_trunc('month') of the batch */
 static SiftDateBinStatus
 month_run(const SiftBatchSel *bs, const SiftVec *in, int64 *out, uint32 *err_row)
 {
@@ -156,9 +169,7 @@ month_run(const SiftBatchSel *bs, const SiftVec *in, int64 *out, uint32 *err_row
 			out[r] = ts;
 			continue;
 		}
-		first = month_first_day(ts >= 0 ? ts / MONTH_US_PER_DAY : -((-ts + MONTH_US_PER_DAY - 1) / MONTH_US_PER_DAY));
-		lo = first * MONTH_US_PER_DAY;
-		if (lo < SIFT_TS_MIN_VALID)
+		if (month_row(ts, &first, &lo) != SDB_OK)
 		{
 			*err_row = r;
 			return SDB_TS_RANGE;

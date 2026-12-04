@@ -550,17 +550,22 @@ compact_tier_for(const SiftPartitionEntry *e)
 	return e->l0_count >= SIFT_COMPACT_L0_FANOUT ? SIFT_TIER_P1 : SIFT_TIER_P2;
 }
 
+/* The compaction of the partition at the tier of its level-0 parts: a breach (P0) wakes a slot that backed off */
+static bool
+request_compact(Relation rel, const SiftPartitionEntry *e)
+{
+	const int	tier = compact_tier_for(e);
+	const bool	p0 = tier == SIFT_TIER_P0;
+
+	return maint_request_opts(rel, SIFT_MK_COMPACT_PART, tier, p0 ? (uint32) e->l0_count : 0, e->part_id, p0);
+}
+
 void
 sift_f2_maint_note_parts(Relation rel, const SiftPartitionEntry *entries, int n, bool (*wanted) (const SiftPartitionEntry *e, void *arg), void *arg)
 {
 	for (int i = 0; i < n; i++)
 		if (compaction_due(rel, &entries[i]) && (wanted == NULL || wanted(&entries[i], arg)))
-		{
-			int			tier = compact_tier_for(&entries[i]);
-			bool		p0 = tier == SIFT_TIER_P0;
-
-			(void) maint_request_opts(rel, SIFT_MK_COMPACT_PART, tier, p0 ? (uint32) entries[i].l0_count : 0, entries[i].part_id, p0);
-		}
+			(void) request_compact(rel, &entries[i]);
 }
 
 void
@@ -597,7 +602,7 @@ hand_off(Relation rel, const SiftF2Rel *f, const SiftManifestRead *mr, FullTrans
 		(void) plan_partition(rel, e, parts, np, horizon, cut, false, false, &ngroups);
 		if (e->l0_slab_blk != InvalidBlockNumber && !sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, e->part_id))
 			return false;
-		if (ngroups > 0 && !sift_f2_maint_request_tier(rel, SIFT_MK_COMPACT_PART, compact_tier_for(e), e->part_id))
+		if (ngroups > 0 && !request_compact(rel, e))
 			return false;
 	}
 	return sift_f2_maint_request(rel, SIFT_MK_MERGE_PART, 0) && (!sift_f2_scoped(rel) || sift_f2_scope_request_refresh(rel)) &&

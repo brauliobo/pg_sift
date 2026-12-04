@@ -30,7 +30,7 @@ typedef struct GroupWorker
 	SiftRadixOut pa;			/* partial aggregates: the groups a table gave up */
 	SiftRadixOut fin;			/* no K: the groups it delivered, as partial aggregates, for the leader to hand to the consumer */
 	SiftParTopK tk;
-} GroupWorker;
+} pg_attribute_aligned(PG_CACHE_LINE_SIZE) GroupWorker;
 
 /* A flag a line apart from the next: the workers that end neighbouring partitions do not write the same cache line */
 typedef union DoneFlag
@@ -728,9 +728,9 @@ sift_par_group_create(SiftParArenas *ar, const SiftParGroupSpec *spec, bool high
 
 	if (!sift_par_group_spec_holds(spec))
 		return sift_err_fill(err, SIFT_ERR_INVALID_PARAM, spec->nk, spec->nsum, "parallel aggregation: the keys, the sums, K or a slot of more than 32 words"), NULL;
-	g = sift_arena_alloc0(boot, sizeof(SiftParGroup), SIFT_ARENA_ALIGN);
+	g = sift_arena_alloc0(boot, sizeof(SiftParGroup), PG_CACHE_LINE_SIZE);
 	if (g != NULL)
-		g->w = sift_arena_alloc0(boot, sizeof(GroupWorker) * ar->n, SIFT_ARENA_ALIGN);
+		g->w = sift_arena_alloc0(boot, sizeof(GroupWorker) * ar->n, PG_CACHE_LINE_SIZE);
 	if (g == NULL || g->w == NULL)
 		return fail_mem(err, "parallel aggregation: no room for the state"), NULL;
 	g->sp = *spec;

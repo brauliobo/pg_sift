@@ -87,15 +87,19 @@ extern uint32 sift_morsel_run(uint32 left, uint32 n_participants);
 /* ---- the driver of the threads of a backend ---- */
 
 /* The memory of each thread, made by the leader before the run and freed with its context */
+typedef struct SiftParThreadArenas
+{
+	SiftArena	scratch;		/* one morsel's decode: rewound before each */
+	SiftArena	state;			/* what phase 1 leaves for phase 2: the partition streams, the table of a thread, its K best */
+	SiftArena	work;			/* phase 2: rewound after each partition */
+} pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftParThreadArenas;
+
+StaticAssertDecl(sizeof(SiftParThreadArenas) % PG_CACHE_LINE_SIZE == 0, "each thread's arenas own whole cache lines");
+
 typedef struct SiftParArenas
 {
 	uint32		n;
-	struct
-	{
-		SiftArena	scratch;	/* one morsel's decode: rewound before each */
-		SiftArena	state;		/* what phase 1 leaves for phase 2: the partition streams, the table of a thread, its K best */
-		SiftArena	work;		/* phase 2: rewound after each partition */
-	}			w[SIFT_PAR_MAX_THREADS];
+	SiftParThreadArenas w[SIFT_PAR_MAX_THREADS];
 } SiftParArenas;
 
 extern SiftParArenas *sift_par_arenas_create(MemoryContext cx, uint32 nthreads, size_t scratch_bytes, size_t state_bytes, size_t work_bytes);
