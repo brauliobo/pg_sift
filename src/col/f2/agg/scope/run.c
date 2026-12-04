@@ -683,6 +683,13 @@ cell_datum(const SiftColDef *d, Oid typid, const SiftF2ScopeCell *c)
 	}
 }
 
+static bool
+topk_refuse(ScopeState *st, const char *why)
+{
+	st->fallback = why;
+	return false;
+}
+
 /* The cells of the newest rows as the tuples of the scan; false when a leaf holds no value of a row the heap has (the cell of an exception) */
 static bool
 topk_tuples(ScopeState *st, const SiftF2ScopeCell *cells, const int64 *row_keys, int n, const int *leaves, int nleaves)
@@ -709,7 +716,7 @@ topk_tuples(ScopeState *st, const SiftF2ScopeCell *cells, const int64 *row_keys,
 				const SiftF2ScopeCell *c = &cells[k * nleaves + lf];
 
 				if (c->isnull && c->tag != 0)
-					return false;
+					return topk_refuse(st, "a column of a row holds a value its leaf keeps aside");
 				st->nulls[k][j] = c->isnull;
 				st->vals[k][j] = c->isnull ? (Datum) 0 : cell_datum(&sift_col_rel(st->rel)->schema->cols[leaves[lf]], st->scan_spec->key[j].typid, c);
 				lf++;
@@ -736,14 +743,14 @@ topk_read(ScopeState *st, SiftF2Scope *sc, const int64 *keys, uint32 nkeys)
 	int64	   *row_keys = NULL;
 
 	if (st->spec->excl_col == 0 && (sc->meta.hdr.flags & SIFT_SMETA_NULL_FILTERED))
-		return false;
+		return topk_refuse(st, "the summary leaves out the rows of a column the statement does not exclude");
 	if (st->limit != NULL)
 	{
 		bool		isnull;
 		const int64 limit = DatumGetInt64(ExecEvalExprSwitchContext(st->limit, st->css.ss.ps.ps_ExprContext, &isnull));
 
 		if (isnull || limit < 1 || limit > SCOPE_TOPK_MAX)
-			return false;
+			return topk_refuse(st, "the LIMIT is NULL or out of the range a ring keeps");
 		sp.limit = (int) limit;
 	}
 	for (int j = 0; j < nk; j++)
@@ -751,7 +758,7 @@ topk_read(ScopeState *st, SiftF2Scope *sc, const int64 *keys, uint32 nkeys)
 			leaves[nleaves++] = sift_col_rel(st->rel)->first[st->scan_spec->key[j].attno];
 	return sift_agg_scope_topn_multi(sc, &sp, keys, nkeys,
 									 sp.tie_col > 0 ? sift_col_rel(st->rel)->first[sp.tie_col] : 0,
-									 leaves, nleaves, &cells, &row_keys, &n) &&
+									 leaves, nleaves, &cells, &row_keys, &n, &st->fallback) &&
 		topk_tuples(st, cells, row_keys, n, leaves, nleaves);
 }
 

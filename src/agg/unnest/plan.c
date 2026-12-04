@@ -22,7 +22,6 @@
 #include "agg/distinct/fused.h"
 #include "agg/filter/pg.h"
 #include "agg/plan/int.h"
-#include "agg/scope/route.h"
 #include "agg/cost/card.h"
 #include "agg/cost/card_est.h"
 #include "agg/vexpr.h"
@@ -449,19 +448,7 @@ sift_agg_unnest_pairs_cost(const AggPlan *p, const RelOptInfo *input_rel)
 	int			heavy = 0;
 	int			fused_cols = 0;
 
-	if (p->spec.key_runs > 0)
-	{
-		const SiftCardStatsView *v = p->index != NULL ? sift_agg_rel_card_view(p->relid, p->is_table) : NULL;
-		const double granules = v != NULL ? (double) Max(v->total_granules, 1) : Max(1.0, ceil(Max(p->rel->tuples, 1.0) / sift_f2_granule_rows()));
-
-		read = Min(read, Min(p->spec.key_share + p->spec.key_runs / granules, 1.0));
-	}
-	if (p->spec.route != NULL && (p->spec.key_runs == 0 || p->spec.route->share >= 0.0))
-	{
-		const double denom = Max(p->rel->rows * (p->elem_rel != NULL ? Max(p->elem_rel->tuples, 1.0) : 1.0), 1.0);
-
-		read = Min(read, sift_agg_scope_plan_route_share(p, Min(input_rel->rows / denom, 1.0)));
-	}
+	read = Min(read, sift_agg_plan_read_share(p, input_rel->rows));
 	for (int j = 0; p->spec.nkeys > 0 && j < p->spec.naggs; j++)
 	{
 		const SiftAggCall *a = &p->spec.agg[j];

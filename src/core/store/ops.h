@@ -101,7 +101,7 @@ typedef struct SiftStoreStats
 /*
  * 1. Key order: the sort order the parts keep, and the scan that keeps the best rows of it. lead_att: the attribute of the first key column of the index or table (0: none, or not a column);
  * scan_rows: the rows of an ORDER BY .. LIMIT of one table go to rows instead of the groups, and to totals as well when the statement carries the aggregates of the whole set; star: the dimensions
- * a join of the fact table reads (index NULL: heap is a sift_table, which quals say what it decides).
+ * a join of the fact table reads (index NULL: heap is a sift_table, which quals say what it decides); router: the granules the scope route of the plan keeps (NULL: every one).
  */
 #define SIFT_ROWS_TOTALS	0x01	/* folds the aggregates of the whole set into totals */
 #define SIFT_ROWS_DERIVED	0x02	/* sorts by keys the scan computes from columns */
@@ -122,7 +122,8 @@ typedef struct SiftOrderOps
 	bool		(*sorted_by) (Oid relid, bool is_table, const int *atts, int n);
 	int			(*lead_att) (Oid relid, bool is_table);
 	void		(*scan_rows) (const struct SiftAggSpec *spec, struct SiftAggRows *rows, struct SiftAggGroup *totals, struct SiftAggStarRun *star, Relation heap, Relation index, ScanKey keys, int nkeys, const struct SiftStoreQuals *quals,
-							  Snapshot snap, struct SiftAggScanStats *stats, bool (*next_chunk) (void *arg, const struct SiftTidBridge **bridge), void *chunk_arg, SiftRowsKeep *keep);
+							  Snapshot snap, const struct SiftScopeRouter *router, struct SiftAggScanStats *stats, bool (*next_chunk) (void *arg, const struct SiftTidBridge **bridge), void *chunk_arg,
+							  SiftRowsKeep *keep);
 	void		(*rows_end) (SiftRowsKeep *keep);	/* NULL: scan_rows keeps nothing */
 	uint8		rows_serves;	/* what scan_rows takes beyond the best rows of one relation: SIFT_ROWS_* */
 	/* planning: the rows scan_rows reads for the best rows of spec when it walks an order the parts keep, its clauses passing a share sel of the rows (NULL, or -1: it reads every row) */

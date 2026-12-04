@@ -974,9 +974,9 @@ sift_agg_scan_run(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relat
 
 void
 sift_agg_scan_rows(const SiftAggSpec *spec, SiftAggRows *rows, SiftAggGroup *totals, SiftAggStarRun *star, Relation heap, Relation index, ScanKey keys, int nkeys,
-				  const SiftStoreQuals *quals, Snapshot snap, SiftAggScanStats *stats, SiftAggChunkFn next_chunk, void *chunk_arg, SiftRowsKeep *keep)
+				  const SiftStoreQuals *quals, Snapshot snap, const SiftScopeRouter *router, SiftAggScanStats *stats, SiftAggChunkFn next_chunk, void *chunk_arg, SiftRowsKeep *keep)
 {
-	AggScan		s = {.spec = spec,.rows = rows,.group = totals,.stats = stats};
+	AggScan		s = {.spec = spec,.rows = rows,.group = totals,.stats = stats,.router = router};
 
 	if (index == NULL)
 		sift_f2_agg_scan_table_run(&s, heap, quals, snap, NULL, 0, star, next_chunk, chunk_arg);

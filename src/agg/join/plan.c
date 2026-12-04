@@ -649,11 +649,11 @@ pairs_ok(const SiftAggJoinShape *sh)
 static bool
 unique_on_keys(PlannerInfo *root, const SiftAggJoinDim *d)
 {
-	int			atts[SIFT_STAR_MAX_KEYS];
+	AttrNumber	atts[SIFT_STAR_MAX_KEYS];
 
 	for (int k = 0; k < d->nkeys; k++)
 		atts[k] = d->kexpr[k] == NULL && d->key[k]->varno == d->key_relid ? d->key[k]->varattno : InvalidAttrNumber;
-	return sift_agg_unique_key(planner_rt_fetch(d->key_relid, root)->relid, d->nkeys, 0, atts, NULL);
+	return sift_agg_rel_unique_on(find_base_rel(root, d->key_relid), d->nkeys, atts);
 }
 
 /* a dimension of the best K rows keeps or drops a fact row and never repeats it */
@@ -802,19 +802,16 @@ join_add(AggPlan *p, const void *arg)
 	List	   *children = NIL;
 
 	key_prune(p, js->sh);
-	if (js->topk == 0)
+	sift_agg_scope_route_attach(p);
+	if (js->topk == 0 && p->spec.route != NULL && p->spec.key_runs == 0)
 	{
-		sift_agg_scope_route_attach(p);
-		if (p->spec.route != NULL && p->spec.key_runs == 0)
-		{
-			const double denom = Max(p->rel->rows * (p->elem_rel != NULL ? Max(p->elem_rel->tuples, 1.0) : 1.0), 1.0);
-			const double rshare = sift_agg_scope_plan_route_share(p, Min(js->input_rel->rows / denom, 1.0));
+		const double denom = Max(p->rel->rows * (p->elem_rel != NULL ? Max(p->elem_rel->tuples, 1.0) : 1.0), 1.0);
+		const double rshare = sift_agg_scope_plan_route_share(p, Min(js->input_rel->rows / denom, 1.0));
 
-			if (rshare < p->spec.key_share)
-			{
-				p->spec.key_share = rshare;
-				p->spec.key_runs = 1.0;
-			}
+		if (rshare < p->spec.key_share)
+		{
+			p->spec.key_share = rshare;
+			p->spec.key_runs = 1.0;
 		}
 	}
 	if (js->sh->elem != NULL)
@@ -824,13 +821,9 @@ join_add(AggPlan *p, const void *arg)
 	p->lift_rows = js->lift_rows;
 	if (js->topk > 0)
 	{
-		Cost		open,
-					scan;
-
-		sift_agg_plan_scan_price(p, &open, &scan);
 		foreach_ptr(Path, child, children)
 			xt += child->total_cost - sift_agg_dim_cost(child);
-		sift_agg_rows_add(p, js->topk, js->input_rel->rows, js->input_rel->rows, scan, children, xs, xt);
+		sift_agg_rows_add(p, js->topk, js->input_rel->rows, js->input_rel->rows, sift_agg_plan_rows_scan_price(p, js->input_rel->rows), children, xs, xt);
 		return;
 	}
 	sift_agg_add_join_path(p, js->group_exprs, sift_agg_having(js->extra), children, xs, xt, js->input_rel->rows);

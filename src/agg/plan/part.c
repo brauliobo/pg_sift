@@ -8,6 +8,8 @@
  */
 #include "postgres.h"
 
+#include <math.h>
+
 #include "access/genam.h"
 #include "common/hashfn.h"
 #include "lib/stringinfo.h"
@@ -27,7 +29,9 @@
 #include "agg/cost/card.h"
 #include "agg/cost/cost.h"
 #include "agg/cost/model.h"
+#include "agg/scope/route.h"
 #include "agg/source_rel.h"
+#include "agg/vexpr.h"
 #include "col/api/rel.h"
 #include "core/memtrack.h"
 
@@ -776,6 +780,37 @@ sift_agg_plan_scan_price(const AggPlan *p, Cost *open, Cost *total)
 		sum_leaves(p, leaf_scan_price, 0, open, total);
 	else
 		sift_agg_source_scan_price(p->root, p->rel, &s, 0, open, total);
+}
+
+double
+sift_agg_plan_read_share(const AggPlan *p, double join_rows)
+{
+	double		read = 1.0;
+
+	if (p->spec.key_runs > 0)
+	{
+		const SiftCardStatsView *v = p->index != NULL ? sift_agg_rel_card_view(p->relid, p->is_table) : NULL;
+		const double granules = v != NULL ? (double) Max(v->total_granules, 1) : Max(1.0, ceil(Max(p->rel->tuples, 1.0) / sift_f2_granule_rows()));
+
+		read = Min(p->spec.key_share + p->spec.key_runs / granules, 1.0);
+	}
+	if (p->spec.route != NULL && (p->spec.key_runs == 0 || p->spec.route->share >= 0.0))
+	{
+		const double denom = Max(p->rel->rows * (p->elem_rel != NULL ? Max(p->elem_rel->tuples, 1.0) : 1.0), 1.0);
+
+		read = Min(read, sift_agg_scope_plan_route_share(p, Min(join_rows / denom, 1.0)));
+	}
+	return read;
+}
+
+Cost
+sift_agg_plan_rows_scan_price(const AggPlan *p, double join_rows)
+{
+	Cost		open,
+				scan;
+
+	sift_agg_plan_scan_price(p, &open, &scan);
+	return open + (scan - open) * sift_agg_plan_read_share(p, join_rows);
 }
 
 void

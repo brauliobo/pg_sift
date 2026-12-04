@@ -178,7 +178,7 @@ time_never_null(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key, bool st
 	bool		exact;
 	bool		dual_unfiltered = !stored && (sc->meta.hdr.flags & SIFT_SMETA_DUAL_EXCL) && !(sc->meta.hdr.flags & SIFT_SMETA_NULL_FILTERED);
 
-	if (root == NULL || (stored && (sc->nchanged > 0 || sc->entity.added_cube != NULL)))
+	if (root == NULL || (stored && sc->nchanged > 0))
 		return false;
 	if (sc->nchanged == 0 && (root->flags & SIFT_L2_NULL_TIME_KNOWN))
 	{
@@ -189,6 +189,8 @@ time_never_null(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key, bool st
 		if (excl_time_never_null(sc, root))
 			return true;
 	}
+	if (stored && sc->entity.added_cube != NULL)
+		return false;
 	if (stored)
 		all = root->row_count;
 	else
@@ -258,10 +260,17 @@ topn_cells(SiftF2Scope *sc, const TopRow *c, int have, const int *leaves, int nl
 }
 
 static bool
-topn_collect_key(SiftF2Scope *sc, const ScopeSpec *sp, int ring, int64 key, bool no_key, int tie_leaf,
-				 TopRow **rows_out, int *have_out)
+topn_refuse(const char **why, const char *reason)
 {
-	const SiftScopeL2Root *root = no_key ? NULL : sift_scope_l2_find(&sc->meta, key, &(SiftScopeL2Root) {0});
+	*why = reason;
+	return false;
+}
+
+/* The newest rows of one key, or false with *why the reason the join answers instead */
+static bool
+topn_collect_key(SiftF2Scope *sc, const ScopeSpec *sp, int ring, int64 key, int tie_leaf, TopRow **rows_out, int *have_out, const char **why)
+{
+	const SiftScopeL2Root *root = sift_scope_l2_find(&sc->meta, key, &(SiftScopeL2Root) {0});
 	const bool	edited = sc->nchanged > 0;
 	const bool	excluded = sp->excl_col > 0;
 	const int	want = edited ? sp->limit * 2 : sp->limit;
@@ -283,20 +292,20 @@ topn_collect_key(SiftF2Scope *sc, const ScopeSpec *sp, int ring, int64 key, bool
 
 	not_null = sp->leaf_not_null || (ring == 0 && sp->nulls_first && time_never_null(sc, root, key, excluded));
 	if (!sift_scope_ring_serves(&sc->meta, ring, sp->nulls_first, not_null))
-		return false;
+		return topn_refuse(why, "a row of the key may have a NULL order value, which sorts first");
 	if (ring != 0 && edited && sift_f2_scope_added_rank(sc, key, ring, sp->limit, NULL))
-		return false;
+		return topn_refuse(why, "rows the summary lacks rank among the newest of a ring the pair edits leave unchecked");
 	if (root != NULL)
 		n = (int) sift_scope_latest_ring(&sc->meta, root, ring, want, false, &sc->entity, rows, &from_ring, sp->tie_col > 0 ? &tie_at_cut : NULL);
 	total = n;
 	if (sp->tie_col > 0 && n > 0 && tie_at_cut && (flat = ring_with_ties(sc, root, ring, rows, n, &total)) == NULL)
-		return false;
+		return topn_refuse(why, "the ring keeps fewer of the rows tied at its cut than the limit needs");
 	if (edited && total > 0)
 		total = owned_rows(sc, key, flat, total);
 	if (edited && n == want && total < sp->limit)
-		return false;
+		return topn_refuse(why, "the members the key lost since the summary leave its ring short of the limit");
 	if ((nadded = sift_f2_scope_added_top_ring(sc, key, ring, sp->limit, &added)) == UINT32_MAX)
-		return false;
+		return topn_refuse(why, "the rows the summary lacks at the cut of the key exceed the overlay limit");
 	c = palloc(Max(total + nadded, 1) * sizeof(TopRow));
 	if (sp->tie_col > 0)
 	{
@@ -308,40 +317,26 @@ topn_collect_key(SiftF2Scope *sc, const ScopeSpec *sp, int ring, int64 key, bool
 	for (int i = 0; i < total; i++)
 	{
 		if (tr != NULL && tr[i].isnull)
-			return false;
+			return topn_refuse(why, "a row of the key has a NULL tie value");
 		c[nr] = (TopRow) {.time = flat[i].time,.tie = tr != NULL ? tr[i].i : 0,.key = key,.seq = nr,.ring = flat[i]};
 		nr++;
 	}
 	for (uint32 i = 0; i < nadded; i++)
 	{
 		if (ta != NULL && ta[i].isnull)
-			return false;
+			return topn_refuse(why, "a row of the key has a NULL tie value");
 		c[nr] = (TopRow) {.time = added[i].time,.tie = ta != NULL ? ta[i].i : 0,.key = key,.seq = nr,.added = true,.add = added[i]};
 		nr++;
 	}
 	qsort_arg(c, nr, sizeof(TopRow), top_cmp, &order);
 	have = Min(nr, sp->limit);
 	if (root != NULL && have != sp->limit && !not_null)
-		return false;
+		return topn_refuse(why, "the key has fewer rows than the limit, and rows with a NULL order value may follow");
 	if (edited && gained_rank(sc, root, key, have == sp->limit ? c[have - 1].time : PG_INT64_MIN))
-		return false;
+		return topn_refuse(why, "a member the key gained since the summary has rows among the newest");
 	*rows_out = c;
 	*have_out = have;
 	return true;
-}
-
-bool
-sift_agg_scope_topn(SiftF2Scope *sc, const ScopeSpec *sp, int64 key, bool no_key, int tie_leaf, const int *leaves, int nleaves, SiftF2ScopeCell **out, int *nout)
-{
-	const int	ring = sift_f2_scope_ring_of(sc, sp->ring_col);
-	TopRow	   *c = NULL;
-	int			have = 0;
-
-	if (!sift_f2_scope_rings(sc))
-		SIFT_CORRUPT(sc->rel, "The summary of scope %d is damaged.", sp->ord);
-	if (ring < 0 || !topn_collect_key(sc, sp, ring, key, no_key, tie_leaf, &c, &have))
-		return false;
-	return topn_cells(sc, c, have, leaves, nleaves, out, nout);
 }
 
 typedef struct TopStream
@@ -385,7 +380,7 @@ heap_sift_down(TopStream *h, int n, int i, const TopOrder *order)
 bool
 sift_agg_scope_topn_multi(SiftF2Scope *sc, const ScopeSpec *sp, const int64 *keys, uint32 nkeys,
 						  int tie_leaf, const int *leaves, int nleaves,
-						  SiftF2ScopeCell **out, int64 **keys_out, int *nout)
+						  SiftF2ScopeCell **out, int64 **keys_out, int *nout, const char **why)
 {
 	const int	ring = sift_f2_scope_ring_of(sc, sp->ring_col);
 	TopOrder	order = {sp->tie_desc};
@@ -397,7 +392,7 @@ sift_agg_scope_topn_multi(SiftF2Scope *sc, const ScopeSpec *sp, const int64 *key
 	if (!sift_f2_scope_rings(sc))
 		SIFT_CORRUPT(sc->rel, "The summary of scope %d is damaged.", sp->ord);
 	if (ring < 0 || nkeys > SCOPE_TOPK_MAX_KEYS)
-		return false;
+		return topn_refuse(why, ring < 0 ? "the summary keeps no ring of the order column" : "more keys than one top-N merges");
 	if (nkeys == 0)
 	{
 		*out = NULL;
@@ -411,7 +406,7 @@ sift_agg_scope_topn_multi(SiftF2Scope *sc, const ScopeSpec *sp, const int64 *key
 		TopRow	   *kr = NULL;
 		int			kn = 0;
 
-		if (!topn_collect_key(sc, sp, ring, keys[k], false, tie_leaf, &kr, &kn))
+		if (!topn_collect_key(sc, sp, ring, keys[k], tie_leaf, &kr, &kn, why))
 			return false;
 		if (kn > 0)
 			heap[nh++] = (TopStream) {.rows = kr,.n = kn,.at = 0};

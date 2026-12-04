@@ -218,6 +218,8 @@ extern List *sift_agg_scope_exprs(const ScopePlan *p);
 extern double sift_agg_scope_summary_groups(const ScopePlan *p);
 extern void sift_agg_scope_read_price(const ScopePlan *p, Path *path);
 extern void sift_agg_scope_out_price(const ScopePlan *p, double rows, Path *path);
+/* The cheapest sorted plan of the ordered relation out that is no scope read, for the first limit rows (-1: all), out of its list: the child the read runs when the summary cannot answer */
+extern Path *sift_agg_scope_take_child(RelOptInfo *out, double limit);
 extern bool sift_agg_scope_alike(const ScopePlan *a, const ScopePlan *b);
 extern bool sift_agg_scope_compile_scan_fact(ScopePlan *p, GroupPathExtraData *extra, RelOptInfo *out);
 extern void sift_agg_scope_scan_price(ScopePlan *p, double kept, RelOptInfo *input_rel, double groups, bool first, Path *path, const Path *fallback, List **prices);

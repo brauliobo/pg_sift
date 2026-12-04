@@ -47,6 +47,7 @@
 #include "agg/scope/route.h"
 #include "agg/scope/scope.h"
 #include "agg/source_rel.h"
+#include "agg/unique_key.h"
 #include "agg/vexpr.h"
 #include "col/am.h"
 #include "col/col.h"
@@ -171,75 +172,11 @@ find_join(PlannerInfo *root, PushJoin *j)
 	return class_vars(joining, j);
 }
 
-typedef struct Pinned
-{
-	AttrNumber	attno;
-	Oid			opno;
-} Pinned;
-
-/* The columns of the dim that the statement pins to a constant, with the operator that pins them: one pass over its restrictions */
-static List *
-collect_pinned(const RelOptInfo *dim)
-{
-	List	   *pinned = NIL;
-
-	foreach_node(RestrictInfo, ri, dim->baserestrictinfo)
-	{
-		const OpExpr *op = (const OpExpr *) ri->clause;
-		const Var  *v;
-		Node	   *value;
-		Oid			opno;
-
-		if (!IsA(op, OpExpr) || list_length(op->args) != 2)
-			continue;
-		v = sift_agg_plain_var(linitial(op->args));
-		value = lsecond(op->args);
-		opno = op->opno;
-		if (v == NULL)
-		{
-			v = sift_agg_plain_var(value);
-			value = linitial(op->args);
-			opno = get_commutator(opno);
-		}
-		if (v != NULL && (Index) v->varno == dim->relid && v->varattno > 0 && OidIsValid(opno) &&
-			((IsA(value, Const) && !((Const *) value)->constisnull) || (IsA(value, Param) && ((Param *) value)->paramkind == PARAM_EXTERN)))
-		{
-			Pinned	   *pin = palloc(sizeof(*pin));
-
-			*pin = (Pinned) {.attno = v->varattno,.opno = opno};
-			pinned = lappend(pinned, pin);
-		}
-	}
-	return pinned;
-}
-
-static bool
-pinned_to_const(const List *pinned, AttrNumber attno, Oid opfamily)
-{
-	foreach_ptr(Pinned, pin, pinned)
-		if (pin->attno == attno && get_op_opfamily_strategy(pin->opno, opfamily) == BTEqualStrategyNumber)
-			return true;
-	return false;
-}
-
-/* Does the small side hold each value of the join column once: a unique index whose columns are the join column and columns the statement pins to a constant */
+/* Does the small side hold each value of the join column once (agg/unique_key.h) */
 static bool
 dim_unique(const PushJoin *j)
 {
-	List	   *pinned = collect_pinned(j->dim);
-	List	   *clauses = extract_actual_clauses(j->dim->baserestrictinfo, false);
-
-	foreach_ptr(IndexOptInfo, ix, j->dim->indexlist)
-	{
-		bool		all = ix->unique && ix->immediate && ix->indexprs == NIL && !ix->hypothetical && ix->nkeycolumns > 0 &&
-			(ix->indpred == NIL || predicate_implied_by(ix->indpred, clauses, false));
-
-		for (int k = 0; all && k < ix->nkeycolumns; k++)
-			all = ix->indexkeys[k] == j->dim_var->varattno || pinned_to_const(pinned, ix->indexkeys[k], ix->opfamily[k]);
-		if (all)
-			return true;
-	}
-	return false;
+	return sift_agg_rel_unique_on(j->dim, 1, &j->dim_var->varattno);
 }
 
 /* The small side of a semi join is the relation under the EXISTS or IN: the aggregates read the rows of the other one */

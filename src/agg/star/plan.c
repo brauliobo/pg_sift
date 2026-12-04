@@ -38,6 +38,7 @@
 #include "agg/join/pairs.h"
 #include "agg/join/push.h"
 #include "agg/join/series_plan.h"
+#include "agg/scope/route.h"
 #include "agg/source_rel.h"
 #include "agg/star/run.h"
 
@@ -505,11 +506,8 @@ star_add(AggPlan *p, const StarGoal *goal, double input_rows, List *children, Co
 {
 	if (goal->topk > 0)
 	{
-		Cost		open,
-					scan;
-
-		sift_agg_plan_scan_price(p, &open, &scan);
-		sift_agg_rows_add(p, goal->topk, input_rows, input_rows, scan, children, startup, total);
+		sift_agg_scope_route_attach(p);
+		sift_agg_rows_add(p, goal->topk, input_rows, input_rows, sift_agg_plan_rows_scan_price(p, input_rows), children, startup, total);
 	}
 	else
 		sift_agg_add_join_path(p, goal->group_exprs, sift_agg_having(goal->extra), children, startup, total, input_rows);

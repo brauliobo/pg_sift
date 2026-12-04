@@ -377,7 +377,7 @@ scan_rows_with_text(SiftAggState *st, SiftAggScanSrc *src, Snapshot snap, SiftAg
 {
 	SiftAggText *text = exec_text_begin(st);
 
-	src->ops->order->scan_rows(src->spec, st->rows, st->group, star, src->heap, src->index, src->keys, src->nkeys, src->quals, snap, &st->stats,
+	src->ops->order->scan_rows(src->spec, st->rows, st->group, star, src->heap, src->index, src->keys, src->nkeys, src->quals, snap, src->router, &st->stats,
 							   text ? sift_agg_text_chunk : NULL, text, &src->keep);
 	exec_text_end(text);
 }

@@ -636,20 +636,6 @@ compile_topk(ScopePlan *p, const PathTarget *target)
 	return ok;
 }
 
-/* The cheapest sorted plan of the statement that is no plan of ours, out of the list of the ordered relation: add_path frees a path it rejects or drops from the list, and a path out of the list is no one's to free */
-static Path *
-take_sorted_join(RelOptInfo *out)
-{
-	Path	   *best = NULL;
-
-	foreach_ptr(Path, p, out->pathlist)
-		if (!IsA(p, CustomPath) && (best == NULL || p->total_cost < best->total_cost))
-			best = p;
-	if (best != NULL)
-		out->pathlist = list_delete_ptr(out->pathlist, best);
-	return best;
-}
-
 /*
  * The newest rows of a scope key (ORDER BY ring leaf DESC LIMIT n over the facts joined to the pairs of the key) are the ring of the key in the summary (col/f2/cube/topk.c); the join, sorted, is the
  * child of the node, for a snapshot the summary does not count exactly. The child is a sorted path of the ordered relation, which create_ordered_paths filled from the paths of the join: the input
@@ -679,7 +665,7 @@ sift_agg_scope_topk_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptIn
 			Path	   *join;
 
 			p.index = ix;
-			if (!index_usable(&p, ix) || !compile_topk(&p, target) || (join = take_sorted_join(out)) == NULL)
+			if (!index_usable(&p, ix) || !compile_topk(&p, target) || (join = sift_agg_scope_take_child(out, root->limit_tuples)) == NULL)
 				continue;
 			cp = makeNode(CustomPath);
 			cp->path.pathtype = T_CustomScan;
