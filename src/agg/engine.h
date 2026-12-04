@@ -625,6 +625,8 @@ extern PGDLLIMPORT const CustomScanMethods sift_agg_ordered_plan_methods;
 extern void sift_agg_exec_begin(SiftAggSpec *spec, struct PlanState *ps);
 
 extern void sift_agg_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
+/* The executor parameters of every expression of the spec the node evaluates (sift_agg_collect_params), appended to *out: its custom_exprs */
+extern void sift_agg_spec_collect_params(const SiftAggSpec *spec, List **out);
 extern Plan *sift_agg_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
 /*
  * The aggregate of the statement over the columns of index ix (open as irel) of rel, or of the store of a sift_table, without its WHERE quals, for a scan that brings its own rows (agg/hybrid/plan.c): the keys and aggregates in
@@ -637,7 +639,8 @@ extern bool sift_agg_plan_shape(PlannerInfo *root, RelOptInfo *input_rel, RelOpt
 /* is vector v of a batch (the argvec of sift_agg_group_update) one the generic or ordered-set aggregates of the spec read (agg/gen/gen.c) */
 extern bool sift_agg_vec_of_gen(const SiftAggSpec *spec, int v);
 
-/* is vector v of a batch one that folds a NaN: the argument of an aggregate that takes it, or a numeric column of the FILTER clauses (agg/filter/eval.c puts a NaN above every number) */
+/* is vector v of a batch one that folds a NaN: the argument of an aggregate that takes it, a column of a COUNT(DISTINCT (a, b, ..)) (its NaN is a value of the key, agg/distinct/key.c),
+ * or a numeric column of the FILTER clauses (agg/filter/eval.c puts a NaN above every number) */
 static inline bool
 sift_agg_vec_takes_nan(const SiftAggSpec *spec, int v)
 {
@@ -645,7 +648,10 @@ sift_agg_vec_takes_nan(const SiftAggSpec *spec, int v)
 
 	if (f >= 0 && f < spec->nfcols)
 		return spec->fcol[f].typid == NUMERICOID && spec->fcol[f].derive == 0;
-	return (v < spec->naggs && sift_agg_kind_reads_column(spec->agg[v].kind) && sift_agg_agg_takes_nan(&spec->agg[v])) || sift_agg_vec_of_gen(spec, v);
+	if (v >= 2 * spec->naggs)
+		return true;
+	return (v < spec->naggs && sift_agg_kind_reads_column(spec->agg[v].kind) && (sift_agg_agg_takes_nan(&spec->agg[v]) || spec->agg[v].nxcols > 0)) ||
+		sift_agg_vec_of_gen(spec, v);
 }
 extern bool sift_agg_agg_kind(const Aggref *a, SiftAggKind *kind);
 extern bool sift_agg_kind_takes(SiftAggKind kind, Oid typid);

@@ -622,7 +622,7 @@ scan_part(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *sche
 {
 	if (sift_f2_sparse_part_scan(rel, s, f, schema, e, d, px, snap))
 		return;
-	SiftF2PartPin *pin = sift_f2_scan_pin(rel, d, (uint32) e->part_id);
+	SiftF2PartPin *pin = sift_f2_pin_hold(sift_f2_scan_pin(rel, d, (uint32) e->part_id));
 	MemoryContext old = CurrentMemoryContext;
 
 	/* pin_win keeps PartPreds pointers across parts until drain/replay */
@@ -641,9 +641,9 @@ scan_part(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *sche
 		MemoryContextSwitchTo(old);
 		if (s->pinwin == NULL)
 			MemoryContextReset(s->part_cx);
-		sift_f2_pin_release(pin);
 	}
 	PG_END_TRY();
+	sift_f2_pin_unhold(pin);
 }
 
 static bool

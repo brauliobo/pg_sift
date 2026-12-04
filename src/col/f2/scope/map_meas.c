@@ -641,7 +641,7 @@ map_slab_exact(const SiftF2ScopeParts *p, const SiftRowBuf *rb, const SiftScopeM
 		return false;
 	for (int r = 0; r < rb->n; r++)
 	{
-		if (!span->all && tl >= 0 && (rb->isnull[tl][r] || !sift_scope_span_has(span, rb->i[tl][r] * p->sc->time_unit, false)))
+		if (!span->all && tl >= 0 && (rb->isnull[tl][r] || !sift_scope_span_has(span, sift_scope_scale_time(rb->i[tl][r], p->sc->time_unit), false)))
 			continue;
 		if (!slab_tag_exact(rb->tag[parent][r]))
 			return false;

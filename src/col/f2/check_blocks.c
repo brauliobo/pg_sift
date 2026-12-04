@@ -197,9 +197,9 @@ claim_wide(BlockMap *m, const SiftPartDesc *d, uint32 part_id)
 
 	if (m->rel->rd_rel->relkind == RELKIND_INDEX || !sift_tbl_extra(store)->has_wide)
 		return;
-	pin = sift_f2_pin_open(m->rel, store, d, part_id);
+	pin = sift_f2_pin_hold(sift_f2_pin_open(m->rel, store, d, part_id));
 	sift_part_wide_extents(m->rel, store, pin, &wide);
-	sift_f2_pin_release(pin);
+	sift_f2_pin_unhold(pin);
 	claim_extents(m, OWN_WIDE, wide.ext, wide.n);
 }
 

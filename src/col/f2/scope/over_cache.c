@@ -4,13 +4,14 @@
 
 #include "col/f2/scope/int.h"
 #include "core/cachebudget.h"
+#include "core/visibility/snapkey.h"
 
 typedef struct GoneCache
 {
 	RelFileLocator locator;
 	uint64		version;
 	uint64		gen;
-	SnapshotData snap;
+	SiftSnapVisKey vis;
 	int			ord;
 	int			leaf;
 	uint32		path_meas;
@@ -90,19 +91,6 @@ gone_cache_clear(void)
 		gone_cache_drop(&gone_cache[i]);
 }
 
-static bool
-same_xids(const TransactionId *a, const TransactionId *b, uint32 n)
-{
-	return n == 0 || memcmp(a, b, n * sizeof(TransactionId)) == 0;
-}
-
-static bool
-same_visibility(const SnapshotData *a, Snapshot b)
-{
-	return a->xmin == b->xmin && a->xmax == b->xmax && a->xcnt == b->xcnt && a->suboverflowed == b->suboverflowed &&
-		same_xids(a->xip, b->xip, b->xcnt) && (a->suboverflowed || (a->subxcnt == b->subxcnt && same_xids(a->subxip, b->subxip, b->subxcnt)));
-}
-
 static GoneKey
 gone_key(int64 key, SiftScopeSpan span)
 {
@@ -142,7 +130,7 @@ gone_cache_matches(const GoneCache *c, const SiftF2ScopeParts *p, bool exact_nee
 		return false;
 	if (exact_need ? !need_equal(c->need, p->need) : !need_covers(c->need, p->need))
 		return false;
-	return same_visibility(&c->snap, p->snap);
+	return sift_snap_vis_equal(&c->vis, p->snap);
 }
 
 static GoneCache *
@@ -197,18 +185,14 @@ sift_f2s_gone_cache_put(const SiftF2ScopeParts *p, int64 key, SiftScopeSpan span
 	if (c == NULL)
 	{
 		HASHCTL		ctl;
-		Snapshot	snap = p->snap;
-		const Size	topbytes = snap->xcnt * sizeof(TransactionId);
-		const Size	subbytes = snap->suboverflowed ? 0 : snap->subxcnt * sizeof(TransactionId);
-		SnapshotData saved = {.xmin = snap->xmin,.xmax = snap->xmax,.xcnt = snap->xcnt,.subxcnt = snap->subxcnt,.suboverflowed = snap->suboverflowed};
+		const Size	xidbytes = sift_snap_vis_bytes(p->snap);
 
 		c = gone_cache_oldest_slot(true);
 		gone_cache_drop(c);
 		cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache scope exclusions");
-		saved.xip = topbytes > 0 ? memcpy(MemoryContextAlloc(cx, topbytes), snap->xip, topbytes) : NULL;
-		saved.subxip = subbytes > 0 ? memcpy(MemoryContextAlloc(cx, subbytes), snap->subxip, subbytes) : NULL;
 		ctl = (HASHCTL) {.keysize = sizeof(GoneKey),.entrysize = sizeof(GoneEntry),.hcxt = cx};
-		*c = (GoneCache) {.locator = p->rel->rd_locator,.version = p->mr.version,.gen = p->pair_gen,.snap = saved,
+		*c = (GoneCache) {.locator = p->rel->rd_locator,.version = p->mr.version,.gen = p->pair_gen,
+			.vis = sift_snap_vis_copy(p->snap, xidbytes > 0 ? MemoryContextAlloc(cx, xidbytes) : NULL),
 			.ord = p->sc->ord,.leaf = p->excl_leaf,.path_meas = p->path_meas,.need = p->need,.cx = cx,
 			.cubes = hash_create("sift scope exclusions", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT)};
 		c->used = sift_cache_tick();

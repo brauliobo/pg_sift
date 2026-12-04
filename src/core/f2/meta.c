@@ -6,6 +6,7 @@
 #include "port/pg_crc32c.h"
 
 #include "access/xlog.h"
+#include "miscadmin.h"
 
 #include "col/f2/meta.h"
 #include "core/extlock.h"
@@ -214,8 +215,16 @@ void
 sift_xlog_done(SiftXlog *x)
 {
 	sift_xlog_finish(x);
-	for (int i = 0; i < x->n; i++)
-		UnlockReleaseBuffer(x->buf[i]);
+	sift_xlog_release(x);
+}
+
+void
+sift_xlog_catch_release(SiftXlog *x, uint32 holdoff, Buffer extra)
+{
+	InterruptHoldoffCount = Max(InterruptHoldoffCount, holdoff + (uint32) x->n + (extra != InvalidBuffer));
+	sift_xlog_abort_release(x);
+	if (extra != InvalidBuffer)
+		UnlockReleaseBuffer(extra);
 }
 
 void

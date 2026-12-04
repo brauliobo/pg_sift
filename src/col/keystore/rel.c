@@ -438,7 +438,7 @@ sift_col_value_store_drop_unused(PG_FUNCTION_ARGS)
 	PG_RETURN_VOID();
 }
 
-/* The tables an index that was dropped in this transaction was on, to look at their stores before the commit (gone_xact); a prepared transaction leaves its stores to the maintenance */
+/* The tables an index that was dropped in this transaction was on, to look at their stores before the commit or the prepare (gone_xact) */
 static Oid *gone;
 static int	ngone,
 			gone_cap;
@@ -474,9 +474,9 @@ gone_xact(XactEvent event, void *arg)
 {
 	List	   *heaps = NIL;
 
-	if (event == XACT_EVENT_ABORT || event == XACT_EVENT_PREPARE)
+	if (sift_xact_is_end(event))
 		ngone = 0;
-	if (event != XACT_EVENT_PRE_COMMIT || ngone == 0 || RecoveryInProgress())
+	if (!sift_xact_is_pre_end(event) || ngone == 0 || RecoveryInProgress())
 		return;
 	for (int i = 0; i < ngone; i++)
 		if (SearchSysCacheExists1(RELOID, ObjectIdGetDatum(gone[i])))

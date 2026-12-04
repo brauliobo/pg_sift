@@ -20,6 +20,14 @@ struct GoneGranule
 	uint16	   *rows;
 };
 
+bool
+sift_f2s_slot_dirty(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
+{
+	return s->dirty ||
+		(((!p->gone_read || p->gone_span.all || s->excl_zones != NULL) &&
+		  ((int) (s - p->s) >= p->n || p->need_summary_excl)) && sift_f2s_slot_excl(p, s));
+}
+
 static void
 append_gone_granule(struct GoneGranule **gran, uint32 *ngran, uint32 *cap, uint32 *total, SiftF2ScopeSlot *s, uint32 g, const uint16 *rows, uint32 n)
 {
@@ -161,9 +169,13 @@ gone_open(SiftF2ScopeParts *p)
 	uint32		ngran,
 				total;
 
+	p->gone_read = false;
+	p->gone = NULL;
+	p->gone_many = false;
+	MemoryContextReset(p->gone_cx);
 	if (gone_granules(p, &gran, &ngran, sift_f2s_overlay_cap(p), &total))
 	{
-		MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(p));
+		MemoryContext old = MemoryContextSwitchTo(p->gone_cx);
 
 		if (ngran > 0)
 			p->gone = gone_rows(p, gran, ngran, total);
@@ -175,7 +187,24 @@ gone_open(SiftF2ScopeParts *p)
 		pfree(gran[i].rows);
 	if (gran != NULL)
 		pfree(gran);
+	p->gone_loaded = p->gone_span;
 	p->gone_read = true;
+}
+
+static bool
+span_covers(SiftScopeSpan outer, SiftScopeSpan inner)
+{
+	return outer.all || sift_scope_span_empty(inner) || (!inner.all && outer.lo <= inner.lo && inner.hi <= outer.hi);
+}
+
+/* gone read for a span that holds span: the rows read for another span do not tell those of this one */
+static void
+gone_cover(SiftF2ScopeParts *p, SiftScopeSpan span)
+{
+	if (p->gone_read && span_covers(p->gone_loaded, span))
+		return;
+	p->gone_span = sift_scope_span_union(p->gone_span, span);
+	gone_open(p);
 }
 
 static bool
@@ -259,6 +288,7 @@ sift_f2_scope_prepare_exclusions(SiftF2Scope *sc, SiftScopeSpan span)
 	p->gone_span = span;
 	if (!p->any_dirty)
 	{
+		p->gone_loaded = SIFT_SPAN_ALL;
 		p->gone_read = true;
 		return true;
 	}
@@ -266,7 +296,7 @@ sift_f2_scope_prepare_exclusions(SiftF2Scope *sc, SiftScopeSpan span)
 		return true;
 	if (cache_covers_exclusions(p, span))
 		return true;
-	gone_open(p);
+	gone_cover(p, span);
 	return !p->gone_many;
 }
 
@@ -287,16 +317,7 @@ sift_f2s_gone_span_cube(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span
 			sift_f2s_gone_cache_put(p, scope_key, span, have ? out : NULL);
 		return have ? SIFT_GONE_ROWS : SIFT_GONE_NONE;
 	}
-	if (!p->gone_read)
-	{
-		if (p->gone_span.all || (!span.all && p->gone_span.lo <= span.lo && span.hi <= p->gone_span.hi))
-			gone_open(p);
-		else
-		{
-			p->gone_span = span;
-			gone_open(p);
-		}
-	}
+	gone_cover(p, span);
 	if (p->gone_many)
 		return SIFT_GONE_ABORT;
 	have = p->gone != NULL && sift_f2s_rowset_cube(p, p->gone, scope_key, span, out);
@@ -310,8 +331,7 @@ sift_f2s_gone_cube(void *arg, int64 scope_key, int32 month, SiftScopeCubeAcc *ou
 {
 	SiftF2ScopeParts *p = arg;
 	const SiftScopeSpan req_span = sift_scope_span_month(month);
-	const bool	span_ok = p->gone_span.all || (!req_span.all && p->gone_span.lo <= req_span.lo && req_span.hi <= p->gone_span.hi);
-	const bool	cacheable = span_ok && gone_cacheable(p);
+	const bool	cacheable = gone_cacheable(p);
 	SiftScopeGone cached;
 	bool		have;
 
@@ -323,8 +343,7 @@ sift_f2s_gone_cube(void *arg, int64 scope_key, int32 month, SiftScopeCubeAcc *ou
 			sift_f2s_gone_cache_put(p, scope_key, req_span, have ? out : NULL);
 		return have ? SIFT_GONE_ROWS : SIFT_GONE_NONE;
 	}
-	if (!p->gone_read)
-		gone_open(p);
+	gone_cover(p, req_span);
 	if (p->gone_many)
 		return p->need_summary_excl ? SIFT_GONE_ABORT : SIFT_GONE_MANY;
 	have = p->gone != NULL && sift_f2s_rowset_cube(p, p->gone, scope_key, req_span, out);

@@ -89,6 +89,7 @@ raise_fail(const Fail *f)
 		case E_TSRANGE: ereport(ERROR, (errcode(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), errmsg("timestamp out of range"))); break;
 		case E_DATERANGE: ereport(ERROR, (errcode(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), errmsg("date out of range for timestamp"))); break;
 		case E_SUBSTR: ereport(ERROR, (errcode(ERRCODE_SUBSTRING_ERROR), errmsg("negative substring length not allowed"))); break;
+		case E_HOST: ReThrowError(f->host); break;
 		case E_EPOCH: ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("the epoch of a timestamp past 294246 AD cannot be computed by the vectorized expressions"),
 									  errhint("Run the statement with sift.enable_agg = off."))); break;
 	}
@@ -128,7 +129,7 @@ static void
 refuse_nan(const Run *r, const SiftVec *v, int act)
 {
 	for (int w = 0; w < r->nw; w++)
-		if (nword(r, v, w) & r->c->m[act].v[w])
+		if (nword(r, v, w) & r->c->m[act].v[w] & fail_live(&r->fail, w))
 			ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("a numeric NaN cannot be computed by the vectorized expressions"),
 							errhint("Run the statement with sift.enable_agg = off.")));
 }
@@ -295,7 +296,7 @@ op_arith(Run *r, const SiftVecOp *op)
 			arith128(d->data, a.data, b.data, (i128) op->imm_i64, bk, op->op, r->n);
 			break;
 		case SVEC_DATUM:
-			vx_ext_num_arith(batch_cxt(r->c), d, &a, &b, (SiftVecOpCode) op->op, chk, r->n, f);
+			vx_ext_num_arith(batch_cxt(r->c), d, r->c->valid[op->dst], &a, &b, (SiftVecOpCode) op->op, chk, r->n, f);
 			break;
 		default:
 			{

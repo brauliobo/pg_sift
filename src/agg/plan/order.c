@@ -19,6 +19,7 @@
 #include "agg/agg.h"
 #include "agg/join/push.h"
 #include "agg/plan/int.h"
+#include "agg/safety.h"
 #include "agg/settings.h"
 #include "core/compat.h"
 
@@ -352,13 +353,26 @@ sub_wants(const RelOptInfo *rel, List *wants, List **out)
 	return true;
 }
 
-/* e reads no column but the window's partition keys part, and no window function */
+/*
+ * e, sorted in collation coll, reads no column but the window's partition keys part, each in a collation (colls) whose equal values coll keeps in one run, and no window function. Under a
+ * nondeterministic coll, values unequal in their own collation may sort equal: only a bare key keeps its partitions apart
+ */
 static bool
-of_partition(Expr *e, List *part)
+of_partition(Expr *e, Oid coll, List *part, List *colls)
 {
+	if (!agg_coll_det(coll) && !list_member(part, bare(e)))
+		return false;
 	foreach_ptr(Node, x, pull_var_clause((Node *) e, PVC_INCLUDE_AGGREGATES | PVC_INCLUDE_WINDOWFUNCS | PVC_INCLUDE_PLACEHOLDERS))
-		if (!list_member(part, bare((Expr *) x)))
+	{
+		bool		found = false;
+		ListCell   *p,
+				   *c;
+
+		forboth(p, part, c, colls)
+			found |= equal(lfirst(p), bare((Expr *) x)) && (coll == lfirst_oid(c) || (agg_coll_det(coll) && agg_coll_det(lfirst_oid(c))));
+		if (!found)
 			return false;
+	}
 	return true;
 }
 
@@ -369,11 +383,17 @@ of_partition(Expr *e, List *part)
 static bool
 window_wants(PlannerInfo *subroot, const WindowAggPath *wp, List *wants, List **out, Path **in)
 {
-	List	   *part = NIL;
+	List	   *part = NIL,
+			   *colls = NIL;
 
 	*in = IsA(wp->subpath, SortPath) || IsA(wp->subpath, IncrementalSortPath) ? ((SortPath *) wp->subpath)->subpath : wp->subpath;
 	foreach_node(SortGroupClause, sgc, wp->winclause->partitionClause)
-		part = lappend(part, bare((Expr *) get_sortgroupclause_expr(sgc, subroot->processed_tlist)));
+	{
+		Expr	   *key = (Expr *) get_sortgroupclause_expr(sgc, subroot->processed_tlist);
+
+		part = lappend(part, bare(key));
+		colls = lappend_oid(colls, exprCollation((Node *) key));
+	}
 	*out = NIL;
 	foreach_ptr(Want, w, wants)
 	{
@@ -383,7 +403,7 @@ window_wants(PlannerInfo *subroot, const WindowAggPath *wp, List *wants, List **
 
 		pw->pk = w->pk;
 		forboth(e, w->exprs, t, w->types)
-			if (of_partition(lfirst(e), part))
+			if (of_partition(lfirst(e), w->pk->pk_eclass->ec_collation, part, colls))
 			{
 				pw->exprs = lappend(pw->exprs, lfirst(e));
 				pw->types = lappend_oid(pw->types, lfirst_oid(t));

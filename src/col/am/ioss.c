@@ -2,12 +2,10 @@
  * col/am/ioss.c - the columns an index-only scan of a sift_col index reads, told to its scan of either format
  */
 #include "postgres.h"
-#include "access/xact.h"
 #include "executor/executor.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
 #include "col/am.h"
-#include "core/dispatch.h"
 
 /*
  * An index-only scan of a sift_col index forms its index tuples from the columns the plan node reads, the others NULL (a column it never reads is not decoded,
@@ -24,36 +22,30 @@ typedef struct IossWant
 	bool		ordered;		/* the plan asked the order of the scan: the name of the first entry of its indextlist is COL_ORDERED_MARK (ordpath.c) */
 	bool		ordpair;		/* ... of the first two columns: COL_ORDERED_PAIR_MARK */
 	bool		taken;
+	MemoryContextCallback gone; /* the entry is in the memory of the node's query and leaves the list with it (ExecutorEnd or an abort) */
 } IossWant;
 
-static List *ioss_pending;		/* IossWant of the nodes that have not run yet, in TopMemoryContext; emptied at the end of the transaction */
+static List *ioss_pending;		/* IossWant of the nodes of the running queries that have not run yet; the cells in TopMemoryContext */
 
 static IossWant *ioss_cur;		/* the entry of the node whose first call is running */
 
 static ExecProcNodeMtd ioss_real;	/* ExecIndexOnlyScan, the same for every node */
 
-static bool ioss_xact_registered;
-
 static void
-ioss_free_pending(void)
+ioss_query_done(void *arg)
 {
-	foreach_ptr(IossWant, w, ioss_pending)
-	{
-		bms_free(w->want);
-		pfree(w);
-	}
-	list_free(ioss_pending);
-	ioss_pending = NIL;
+	ioss_pending = list_delete_ptr(ioss_pending, arg);
 }
 
 static void
-ioss_xact_callback(XactEvent event, void *arg)
+ioss_pend(IossWant *w, MemoryContext query)
 {
-	if (event == XACT_EVENT_COMMIT || event == XACT_EVENT_ABORT || event == XACT_EVENT_PARALLEL_COMMIT || event == XACT_EVENT_PARALLEL_ABORT)
-	{
-		ioss_cur = NULL;
-		ioss_free_pending();
-	}
+	MemoryContext old = MemoryContextSwitchTo(TopMemoryContext);
+
+	ioss_pending = lappend(ioss_pending, w);
+	MemoryContextSwitchTo(old);
+	w->gone = (MemoryContextCallback) {ioss_query_done, w, NULL};
+	MemoryContextRegisterResetCallback(query, &w->gone);
 }
 
 static TupleTableSlot *
@@ -80,8 +72,6 @@ ioss_first(PlanState *ps)
 	PG_FINALLY();
 	{
 		ioss_cur = outer;
-		bms_free(mine->want);
-		pfree(mine);
 	}
 	PG_END_TRY();
 	return slot;
@@ -98,17 +88,10 @@ ioss_walk(PlanState *ps, void *context)
 		if (is->ioss_ScanDesc == NULL && is->ioss_RelationDesc->rd_rel->relam == sift_col_am_oid() && (ioss_real == NULL || ioss_real == ps->ExecProcNodeReal))
 		{
 			Bitmapset  *attrs = NULL;
-			IossWant   *w;
-			MemoryContext old = MemoryContextSwitchTo(TopMemoryContext);
+			MemoryContext old = MemoryContextSwitchTo(ps->state->es_query_cxt);
+			IossWant   *w = palloc0(sizeof(IossWant));
 			int			x = -1;
 
-			sift_xact_touch();
-			if (!ioss_xact_registered)
-			{
-				sift_xact_callback(ioss_xact_callback, NULL);
-				ioss_xact_registered = true;
-			}
-			w = palloc0(sizeof(IossWant));
 			w->ps = ps;
 			w->project = true;
 			w->ordpair = plan->indextlist != NIL && ((TargetEntry *) linitial(plan->indextlist))->resname != NULL &&
@@ -138,7 +121,7 @@ ioss_walk(PlanState *ps, void *context)
 					w->want = bms_add_member(w->want, 2);
 				w->project = true;
 			}
-			ioss_pending = lappend(ioss_pending, w);
+			ioss_pend(w, ps->state->es_query_cxt);
 			MemoryContextSwitchTo(old);
 			bms_free(attrs);
 			ioss_real = ps->ExecProcNodeReal;
@@ -167,3 +150,14 @@ sift_col_ioss_take(Relation index, bool *ordered, bool *ordpair, Bitmapset **wan
 	*want = bms_copy(ioss_cur->want);
 	return ioss_cur->project;
 }
+
+#ifdef SIFT_TESTING
+PG_FUNCTION_INFO_V1(sift_test_col_ioss_pending);
+
+/* The index-only scan nodes of the running queries that have not run yet */
+Datum
+sift_test_col_ioss_pending(PG_FUNCTION_ARGS)
+{
+	PG_RETURN_INT32(list_length(ioss_pending));
+}
+#endif

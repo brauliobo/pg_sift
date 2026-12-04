@@ -135,13 +135,7 @@ group_equality(Query *q, const OpExpr *op, const Var *v)
 static bool
 image_key(Query *q, const Var *v)
 {
-	TypeCacheEntry *tc = lookup_type_cache(v->vartype, TYPECACHE_BTREE_OPFAMILY);
-	Oid			proc;
-
-	if (key_clause(q, v) == NULL || !OidIsValid(tc->btree_opf))
-		return false;
-	proc = get_opfamily_proc(tc->btree_opf, tc->btree_opintype, tc->btree_opintype, BTEQUALIMAGE_PROC);
-	return OidIsValid(proc) && DatumGetBool(OidFunctionCall1Coll(proc, v->varcollid, ObjectIdGetDatum(tc->btree_opintype)));
+	return key_clause(q, v) != NULL && agg_type_equal_image(v->vartype, v->varcollid);
 }
 
 typedef struct KeyReads
@@ -238,14 +232,15 @@ group_condition(Query *q, Node *c)
 	return !IsA(test, SubLink) && checkExprHasSubLink(c) && contain_vars_of_level(c, 0) && !contain_volatile_functions(c) && !reads_beyond_keys(c, &k);
 }
 
-/* the conditions of the groups of the WHERE moved to HAVING (apply), or whether there is one */
+/* the conditions of the groups of the WHERE moved to HAVING (apply), or whether there is one: the aggregates then read the rows of the groups the conditions drop, so none may raise */
 static bool
 where_to_having(Query *q, bool apply)
 {
 	List	   *keep = NIL,
 			   *groups = NIL;
 
-	if (q->commandType != CMD_SELECT || q->jointree->quals == NULL || !q->hasSubLinks || q->groupClause == NIL || q->groupingSets != NIL)
+	if (q->commandType != CMD_SELECT || q->jointree->quals == NULL || !q->hasSubLinks || q->groupClause == NIL || q->groupingSets != NIL ||
+		agg_node_may_raise((Node *) list_make2(q->targetList, q->havingQual)))
 		return false;
 	foreach_ptr(Node, c, make_ands_implicit((Expr *) q->jointree->quals))
 	{
@@ -424,7 +419,7 @@ null_on_empty(const Aggref *a)
 	return false;
 }
 
-/* A tie between the inner and outer columns, using the inner type's grouping equality or its integer cross-type equivalent. */
+/* A tie between the inner and outer columns, using the inner type's grouping equality or its integer cross-type equivalent, in the collation the inner column groups by. */
 bool
 sift_agg_key_equality(Node *c, Var **in, Var **out)
 {
@@ -447,7 +442,7 @@ sift_agg_key_equality(Node *c, Var **in, Var **out)
 	rv = (Var *) strip_relabel(r);
 	*in = lv->varlevelsup == 0 ? lv : rv;
 	*out = lv->varlevelsup == 0 ? rv : lv;
-	if ((*in)->varlevelsup != 0 || (*in)->varno != 1 || (*in)->varattno <= 0 || (*out)->varlevelsup != 1 || (*out)->varattno <= 0)
+	if ((*in)->varlevelsup != 0 || (*in)->varno != 1 || (*in)->varattno <= 0 || (*out)->varlevelsup != 1 || (*out)->varattno <= 0 || op->inputcollid != (*in)->varcollid)
 		return false;
 	lt = exprType(l);
 	rt = exprType(r);
@@ -530,6 +525,8 @@ unique_lookup(const Query *s, List *eqs)
 				   *out;
 
 		sift_agg_key_equality((Node *) eq, &in, &out);
+		if (!agg_coll_det(eq->inputcollid))
+			return false;
 		atts[foreach_current_index(eq)] = in->varattno;
 	}
 	return sift_agg_unique_key(relid, list_length(eqs), 0, atts, NULL);

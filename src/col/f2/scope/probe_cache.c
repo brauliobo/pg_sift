@@ -13,6 +13,7 @@
 
 #include "col/f2/scope/int.h"
 #include "core/cachebudget.h"
+#include "core/visibility/snapkey.h"
 
 #define PROBE_CACHE_SLOTS	1024
 
@@ -32,7 +33,7 @@ typedef struct ProbeEnt
 	RelFileLocator ix_loc;
 	uint32		rel_hash;
 	uint32		ix_hash;
-	SnapshotData snap;
+	SiftSnapVisKey vis;
 	CommandId	curcid;
 	CommandId	cmd_id;
 	int			nest_level;
@@ -161,24 +162,10 @@ probe_cache_init(void)
 }
 
 static bool
-probe_same_xids(const TransactionId *a, const TransactionId *b, uint32 n)
-{
-	return n == 0 || memcmp(a, b, n * sizeof(TransactionId)) == 0;
-}
-
-static bool
-probe_same_vis(const SnapshotData *a, Snapshot b)
-{
-	return a->xmin == b->xmin && a->xmax == b->xmax && a->xcnt == b->xcnt && a->suboverflowed == b->suboverflowed &&
-		probe_same_xids(a->xip, b->xip, b->xcnt) &&
-		(a->suboverflowed || (a->subxcnt == b->subxcnt && probe_same_xids(a->subxip, b->subxip, b->subxcnt)));
-}
-
-static bool
 probe_ent_valid(ProbeEnt *e, Relation rel, Relation ix, Snapshot snap)
 {
 	return !e->stale && RelFileLocatorEquals(e->rel_loc, rel->rd_locator) && RelFileLocatorEquals(e->ix_loc, ix->rd_locator) &&
-		probe_same_vis(&e->snap, snap) && e->curcid == snap->curcid && e->cmd_id == GetCurrentCommandId(false) &&
+		sift_snap_vis_equal(&e->vis, snap) && e->curcid == snap->curcid && e->cmd_id == GetCurrentCommandId(false) &&
 		e->nest_level == GetCurrentTransactionNestLevel() && e->sub_xid == GetCurrentSubTransactionId() &&
 		e->top_xid == GetTopTransactionIdIfAny();
 }
@@ -234,9 +221,8 @@ sift_f2s_probe_cache_put(Relation rel, Relation ix, AttrNumber a_att, AttrNumber
 	bool		found;
 	char	   *block;
 	const Size	membytes = Max((Size) n, (Size) 1) * sizeof(int64);
-	const Size	topbytes = snap->xcnt * sizeof(TransactionId);
-	const Size	subbytes = snap->suboverflowed ? 0 : snap->subxcnt * sizeof(TransactionId);
-	const Size	bytes = sizeof(ProbeEnt) + membytes + topbytes + subbytes;
+	const Size	xidbytes = sift_snap_vis_bytes(snap);
+	const Size	bytes = sizeof(ProbeEnt) + membytes + xidbytes;
 
 	if (sift_backend_cache_kb == 0 || bytes > (Size) sift_backend_cache_kb * 1024 / 8 || !sift_cache_room(bytes))
 		return;
@@ -255,17 +241,14 @@ sift_f2s_probe_cache_put(Relation rel, Relation ix, AttrNumber a_att, AttrNumber
 	memcpy(&e->k, &pk, sizeof(pk));
 	dlist_push_tail(&probe_lru, &e->lru_node);
 	/* check-memory: allow bounded by sift_backend_cache_kb / 8 above; the entry is stale until its one block is filled */
-	block = MemoryContextAlloc(probe_cx, membytes + topbytes + subbytes);
+	block = MemoryContextAlloc(probe_cx, membytes + xidbytes);
 	probe_copy(block, vals, (Size) n * sizeof(int64));
-	probe_copy(block + membytes, snap->xip, topbytes);
-	probe_copy(block + membytes + topbytes, snap->subxip, subbytes);
 	e->members = (int64 *) block;
 	e->rel_loc = rel->rd_locator;
 	e->ix_loc = ix->rd_locator;
 	e->rel_hash = sift_f2_rel_hash(rel);
 	e->ix_hash = sift_f2_rel_hash(ix);
-	e->snap = (SnapshotData) {.xmin = snap->xmin,.xmax = snap->xmax,.xcnt = snap->xcnt,.subxcnt = snap->subxcnt,.suboverflowed = snap->suboverflowed,
-		.xip = (TransactionId *) (block + membytes),.subxip = (TransactionId *) (block + membytes + topbytes)};
+	e->vis = sift_snap_vis_copy(snap, (TransactionId *) (block + membytes));
 	e->curcid = snap->curcid;
 	e->cmd_id = GetCurrentCommandId(false);
 	e->nest_level = GetCurrentTransactionNestLevel();

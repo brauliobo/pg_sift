@@ -54,7 +54,7 @@ sift_tbl_f2_declared_paths(Relation rel, Oid paths_relid, MemoryContext cx)
 		{
 			Form_pg_attribute att = TupleDescAttr(desc, a - 1);
 
-			if (!att->attisdropped && att->atttypid == JSONBOID && namestrcmp(name, NameStr(att->attname)) == 0)
+			if (sift_f2_attr_has_leaf(att) && att->atttypid == JSONBOID && namestrcmp(name, NameStr(att->attname)) == 0)
 				appendStringInfo(&spec, "%s%s", spec.len ? ", " : "", TextDatumGetCString(heap_getattr(tup, 3, RelationGetDescr(pr), &isnull)));
 		}
 	}

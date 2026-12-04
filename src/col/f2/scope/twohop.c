@@ -10,6 +10,7 @@
 #include "access/table.h"
 #include "access/tableam.h"
 #include "access/visibilitymap.h"
+#include "access/xact.h"
 #include "catalog/pg_am_d.h"
 #include "executor/tuptable.h"
 #include "miscadmin.h"
@@ -454,7 +455,7 @@ static void
 probe_keys(Relation rel, Relation ix, Form_pg_attribute a, Form_pg_attribute b, SiftKeyMap *mm, SiftKeyMap *km, Snapshot snap,
 		   const int64 *keys, uint32 nkeys, SiftScopeSpool *pairs, const int64 *filter, uint32 nfilter, bool reverse, ProbeBudget *budget)
 {
-	const bool	cacheable = mm == NULL && km == NULL && snap != NULL && snap->snapshot_type == SNAPSHOT_MVCC;
+	const bool	cacheable = mm == NULL && km == NULL && snap != NULL && snap->snapshot_type == SNAPSHOT_MVCC && !IsolationIsSerializable();
 	const uint32 cache_cap = PROBE_CACHE_COLLECT_MAX;
 	const int	pos_a = index_att_pos(ix, a->attnum),
 				pos_b = index_att_pos(ix, b->attnum);

@@ -13,6 +13,7 @@
 
 #include "agg/datum.h"
 #include "agg/join/lookup.h"
+#include "agg/scan_src.h"
 #include "core/compat.h"
 #include "core/explain.h"
 #include "core/memtrack.h"
@@ -212,15 +213,12 @@ renumber(Node *n, Renumber *c)
 static bool
 scan_conditions(const PlanState *ps, Renumber *rn, List **qual)
 {
-	List	   *conds = ps->plan->qual;
+	List	   *conds;
+	List	   *pred;
 
-	if (IsA(ps->plan, IndexScan))
-		conds = list_concat_copy(((const IndexScan *) ps->plan)->indexqualorig, conds);
-	else if (!IsA(ps->plan, SeqScan))
+	if (IsA(ps->plan, IndexOnlyScan) || !sift_agg_plan_scan_quals(ps, &conds, &pred))
 		return false;
-	*qual = (List *) renumber((Node *) conds, rn);
-	if (IsA(ps, IndexScanState))
-		*qual = list_concat(*qual, RelationGetIndexPredicate(((const IndexScanState *) ps)->iss_RelationDesc));
+	*qual = list_concat_copy((List *) renumber((Node *) conds, rn), pred);
 	return true;
 }
 

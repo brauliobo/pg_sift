@@ -12,6 +12,7 @@
 #ifndef PGSHIM_H
 #include "core/shm/block_cache.h"
 #endif
+#include "core/visibility/snapkey.h"
 
 typedef enum HotSlotKind
 {
@@ -54,7 +55,7 @@ typedef struct DvSlot
 	SiftDvDeltaKey key;
 	bool		settled;
 	FullTransactionId settled_after;
-	SnapshotData snap;
+	SiftSnapVisKey vis;
 	SiftDvDeltaEntry *val;
 } DvSlot;
 
@@ -66,7 +67,7 @@ typedef struct SlabSlot
 	SiftSlabCacheKey key;
 	bool		settled;
 	FullTransactionId settled_after;
-	SnapshotData snap;
+	SiftSnapVisKey vis;
 	SiftSlabCacheEntry *val;
 } SlabSlot;
 
@@ -78,7 +79,7 @@ typedef struct LiveCubeSlot
 	SiftLiveCubeKey key;
 	bool		settled;
 	FullTransactionId settled_after;
-	SnapshotData snap;
+	SiftSnapVisKey vis;
 	SiftScopeCubeAcc *cube;
 } LiveCubeSlot;
 
@@ -342,48 +343,21 @@ ensure_registered(void)
 }
 
 static bool
-same_xids(const TransactionId *a, const TransactionId *b, uint32 n)
-{
-	return n == 0 || memcmp(a, b, n * sizeof(TransactionId)) == 0;
-}
-
-static bool
-same_visibility(const SnapshotData *a, Snapshot b)
-{
-	return b != NULL && a->xmin == b->xmin && a->xmax == b->xmax && a->xcnt == b->xcnt &&
-		a->suboverflowed == b->suboverflowed &&
-		same_xids(a->xip, b->xip, b->xcnt) &&
-		(a->suboverflowed || (a->subxcnt == b->subxcnt && same_xids(a->subxip, b->subxip, b->subxcnt)));
-}
-
-static bool
-mvcc_matches(bool settled, FullTransactionId settled_after, const SnapshotData *saved,
+mvcc_matches(bool settled, FullTransactionId settled_after, const SiftSnapVisKey *saved,
 			 Snapshot snap, FullTransactionId snap_xmin)
 {
 	if (settled && FullTransactionIdIsValid(snap_xmin) &&
 		(!FullTransactionIdIsValid(settled_after) || FullTransactionIdPrecedes(settled_after, snap_xmin)))
 		return true;
-	return same_visibility(saved, snap);
+	return sift_snap_vis_equal(saved, snap);
 }
 
-static SnapshotData
+static SiftSnapVisKey
 copy_snap_in(MemoryContext cx, Snapshot snap)
 {
-	const Size	topbytes = snap->xcnt * sizeof(TransactionId);
-	const Size	subbytes = snap->suboverflowed ? 0 : snap->subxcnt * sizeof(TransactionId);
-	SnapshotData saved = {
-		.xmin = snap->xmin,
-		.xmax = snap->xmax,
-		.xcnt = snap->xcnt,
-		.subxcnt = snap->subxcnt,
-		.suboverflowed = snap->suboverflowed
-	};
+	const Size	bytes = sift_snap_vis_bytes(snap);
 
-	if (topbytes > 0)
-		saved.xip = memcpy(MemoryContextAlloc(cx, topbytes), snap->xip, topbytes);
-	if (subbytes > 0)
-		saved.subxip = memcpy(MemoryContextAlloc(cx, subbytes), snap->subxip, subbytes);
-	return saved;
+	return sift_snap_vis_copy(snap, bytes > 0 ? MemoryContextAlloc(cx, bytes) : NULL);
 }
 
 static bool
@@ -648,7 +622,7 @@ sift_scope_dv_delta_get(const SiftDvDeltaKey *key, Snapshot snap, FullTransactio
 
 		if (e->in_use && dv_key_base_eq(&e->key, key) &&
 			need_covers(e->key.need, key->need) &&
-			mvcc_matches(e->settled, e->settled_after, &e->snap, snap, snap_xmin))
+			mvcc_matches(e->settled, e->settled_after, &e->vis, snap, snap_xmin))
 		{
 			e->used = sift_cache_tick();
 			return e->val;
@@ -666,7 +640,7 @@ sift_scope_dv_delta_put(const SiftDvDeltaKey *key, Snapshot snap, bool settled, 
 	MemoryContext cx,
 				old;
 	SiftDvDeltaEntry *v;
-	SnapshotData snap_copy;
+	SiftSnapVisKey snap_copy;
 	DvSlot	   *e;
 
 #ifndef PGSHIM_H
@@ -708,7 +682,7 @@ sift_scope_dv_delta_put(const SiftDvDeltaKey *key, Snapshot snap, bool settled, 
 	MemoryContextSwitchTo(old);
 	sift_cache_adopt(cx);
 	CLAIM_CACHE_SLOT(dv_slots, HOT_DV_SLOTS, dv_key_base_eq, dv_drop, key, e);
-	*e = (DvSlot) {.in_use = true,.key = *key,.settled = settled,.settled_after = settled_after,.snap = snap_copy,.val = v,.cx = cx,.used = sift_cache_tick()};
+	*e = (DvSlot) {.in_use = true,.key = *key,.settled = settled,.settled_after = settled_after,.vis = snap_copy,.val = v,.cx = cx,.used = sift_cache_tick()};
 	if (!sift_cache_commit())
 		dv_drop(e);
 }
@@ -756,7 +730,7 @@ sift_scope_slab_cache_get(const SiftSlabCacheKey *key, Snapshot snap, FullTransa
 		SlabSlot   *e = &slab_slots[i];
 
 		if (e->in_use && slab_key_eq(&e->key, key) &&
-			mvcc_matches(e->settled, e->settled_after, &e->snap, snap, snap_xmin))
+			mvcc_matches(e->settled, e->settled_after, &e->vis, snap, snap_xmin))
 		{
 			e->used = sift_cache_tick();
 			return e->val;
@@ -774,7 +748,7 @@ sift_scope_slab_cache_put(const SiftSlabCacheKey *key, Snapshot snap, bool settl
 	MemoryContext cx,
 				old;
 	SiftSlabCacheEntry *v;
-	SnapshotData snap_copy;
+	SiftSnapVisKey snap_copy;
 	SlabSlot   *e;
 
 #ifndef PGSHIM_H
@@ -826,7 +800,7 @@ sift_scope_slab_cache_put(const SiftSlabCacheKey *key, Snapshot snap, bool settl
 	MemoryContextSwitchTo(old);
 	sift_cache_adopt(cx);
 	CLAIM_CACHE_SLOT(slab_slots, HOT_SLAB_SLOTS, slab_key_eq, slab_drop, key, e);
-	*e = (SlabSlot) {.in_use = true,.key = *key,.settled = settled,.settled_after = settled_after,.snap = snap_copy,.val = v,.cx = cx,.used = sift_cache_tick()};
+	*e = (SlabSlot) {.in_use = true,.key = *key,.settled = settled,.settled_after = settled_after,.vis = snap_copy,.val = v,.cx = cx,.used = sift_cache_tick()};
 	if (!sift_cache_commit())
 		slab_drop(e);
 }
@@ -852,7 +826,7 @@ sift_scope_live_cube_get(const SiftLiveCubeKey *key, Snapshot snap, FullTransact
 
 		if (e->in_use && live_key_base_eq(&e->key, key) &&
 			need_covers(e->key.need, key->need) &&
-			mvcc_matches(e->settled, e->settled_after, &e->snap, snap, snap_xmin))
+			mvcc_matches(e->settled, e->settled_after, &e->vis, snap, snap_xmin))
 		{
 			e->used = sift_cache_tick();
 			if (e->cube == NULL)
@@ -874,7 +848,7 @@ sift_scope_live_cube_put(const SiftLiveCubeKey *key, Snapshot snap, bool settled
 	MemoryContext cx,
 				old;
 	SiftScopeCubeAcc *c = NULL;
-	SnapshotData snap_copy;
+	SiftSnapVisKey snap_copy;
 	LiveCubeSlot *e;
 
 	if (!sift_cache_room(cube != NULL ? sift_scube_bytes(cube) : sizeof(LiveCubeSlot)))
@@ -891,7 +865,7 @@ sift_scope_live_cube_put(const SiftLiveCubeKey *key, Snapshot snap, bool settled
 	}
 	sift_cache_adopt(cx);
 	CLAIM_CACHE_SLOT(live_slots, HOT_LIVE_SLOTS, live_key_base_eq, live_drop, key, e);
-	*e = (LiveCubeSlot) {.in_use = true,.key = *key,.settled = settled,.settled_after = settled_after,.snap = snap_copy,.cube = c,.cx = cx,.used = sift_cache_tick()};
+	*e = (LiveCubeSlot) {.in_use = true,.key = *key,.settled = settled,.settled_after = settled_after,.vis = snap_copy,.cube = c,.cx = cx,.used = sift_cache_tick()};
 	if (!sift_cache_commit())
 		live_drop(e);
 }

@@ -970,11 +970,7 @@ sift_agg_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *t
 		cs->scan.plan.targetlist = (List *) sift_agg_rows_window_aggs((Node *) cs->scan.plan.targetlist);
 	cs->scan.scanrelid = 0;
 	cs->flags = best->flags;
-	sift_agg_collect_params((Node *) spec->indexqual, &cs->custom_exprs);
-	sift_agg_collect_params((Node *) spec->vqual, &cs->custom_exprs);
-	sift_agg_collect_params(spec->route != NULL ? (Node *) spec->route->keys : NULL, &cs->custom_exprs);
-	foreach_ptr(List, item, spec->pgexpr)
-		sift_agg_collect_params(linitial(item), &cs->custom_exprs);
+	sift_agg_spec_collect_params(spec, &cs->custom_exprs);
 	cs->custom_scan_tlist = lsecond(best->custom_private);
 	cs->custom_private = linitial(best->custom_private);
 	cs->custom_plans = custom_plans;

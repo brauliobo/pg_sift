@@ -1,0 +1,24 @@
+Parsed test spec with 2 sessions
+
+starting permutation: s1_begin s2_update s2_index s2_checkxmin s1_read s1_commit
+step s1_begin: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM iso_ibd_other;
+count
+-----
+    0
+(1 row)
+
+step s2_update: UPDATE iso_ibd SET counter_a = 99 WHERE id = 1;
+step s2_index: CREATE INDEX iso_ibd_counter_a ON iso_ibd (counter_a);
+step s2_checkxmin: SELECT indcheckxmin FROM pg_index WHERE indexrelid = 'iso_ibd_counter_a'::regclass;
+indcheckxmin
+------------
+t           
+(1 row)
+
+step s1_read: SELECT id, counter_a FROM iso_ibd WHERE counter_a = 10;
+id|counter_a
+--+---------
+ 1|       10
+(1 row)
+
+step s1_commit: COMMIT;

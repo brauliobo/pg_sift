@@ -239,6 +239,8 @@ CREATE FUNCTION sift._test_rowlock_stats(OUT in_table int8, OUT in_chunks int8, 
 	AS 'MODULE_PATHNAME', 'sift_test_rowlock_stats' LANGUAGE C STRICT;
 -- the entries of those row locks that still announce a staged insert (SIFT_ROWLOCK_STAGED_INSERT): none once every inserter has ended
 CREATE FUNCTION sift._test_rowlock_staged() RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_rowlock_staged' LANGUAGE C STRICT;
+-- the entries of those row locks that a prepared transaction holds (SIFT_ROWLOCK_PREPARE_HELD): a PREPARE TRANSACTION that fails leaves none
+CREATE FUNCTION sift._test_rowlock_prepared() RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_rowlock_prepared' LANGUAGE C STRICT;
 
 -- The pages of column delta chains the cache of a sift_table's chains has read since the backend started (src/table/f2/chain_cache.c): a chain that grew is read from its newest page on, not whole
 CREATE FUNCTION sift._test_chain_cache_pages() RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_chain_cache_pages' LANGUAGE C STRICT;
@@ -313,3 +315,9 @@ CREATE FUNCTION sift._test_f2_track_seal_step(index regclass, allow_rearm bool, 
 -- the payloads of the OVERFLOW slots of a document as the value of an attribute of a row (col/shred/test.c): key is a column, -(1 + group) for a list
 CREATE FUNCTION sift._test_shred_payloads(doc jsonb, spec text, attname text, OUT key int4, OUT slot int8, OUT payload jsonb) RETURNS SETOF record
 	AS 'MODULE_PATHNAME', 'sift_test_shred_payloads' LANGUAGE C STRICT;
+
+-- The memory a backend keeps between statements gives way to errors and to the budget: the indexes of the manifests by address it keeps (src/col/f2/locate.c), the index-only scan
+-- nodes of the running queries that have not run yet (src/col/am/ioss.c), and one step of a worker's compaction at the tier of its request (src/col/f2/vacuum/run.c)
+CREATE FUNCTION sift._test_f2_tid_indexes() RETURNS int4 AS 'MODULE_PATHNAME', 'sift_test_f2_tid_indexes' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_col_ioss_pending() RETURNS int4 AS 'MODULE_PATHNAME', 'sift_test_col_ioss_pending' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_compact_step(index regclass, part_id int8, tier int4) RETURNS text AS 'MODULE_PATHNAME', 'sift_test_f2_compact_step' LANGUAGE C STRICT;

@@ -154,7 +154,6 @@ flush_rows_and_deletes(Relation rel, SiftTxnStage *st, bool at_end)
 	flush_stage_rows(rel, st, at_end);
 	sift_stage_flush_deletes(rel, st, at_end);
 	sift_stage_conflict_in(rel, pages, npages);
-	sift_stage_del_index_reset(st);
 }
 
 static void
@@ -175,6 +174,7 @@ free_stage(SiftTxnStage *st)
 	sift_cdi_cache_free(st);
 	sift_stage_reset_parts(st);
 	st->ndels = 0;
+	st->dels_disordered = false;
 }
 
 static void
@@ -627,11 +627,15 @@ bound_stages(const SiftTxnStage *keep)
 	}
 }
 
+/* Only a stage that grew is bounded: one that shrank (a subtransaction rolled back, while the stages of the transaction are walked) writes and drops none */
 void
 sift_stage_host_staged(SiftTxnStage *st, uint64 bytes)
 {
+	bool		grew = bytes > st->host_mem;
+
 	host_mem_set(st, bytes);
-	bound_stages(st);
+	if (grew)
+		bound_stages(st);
 }
 
 /* A transaction of an index over a heap whose rows alone fill work_mem loads rows, it does not trickle them in: its stage writes them as parts, as the stage of a bulk insert does */
@@ -701,6 +705,7 @@ add_delete(SiftTxnStage *st, const uint8 *key, uint64 tid, uint64 succ_tid, Sift
 		st->dels = st->dels ? repalloc(st->dels, st->capdels * sizeof(SiftStageDel)) : palloc(st->capdels * sizeof(SiftStageDel));
 	}
 	MemoryContextSwitchTo(old);
+	st->dels_disordered |= st->ndels > 0 && by.sub < st->dels[st->ndels - 1].subxid;
 	st->dels[st->ndels] = (SiftStageDel) {.tid = tid,.succ_tid = succ_tid,.xmax = by.xid,.cmax = by.cid,.subxid = by.sub,.is_update = is_update};
 	st->sub_max = Max(st->sub_max, st->dels[st->ndels].subxid);
 	memcpy(st->dels[st->ndels++].key, key, SIFT_BOUND_BYTES);

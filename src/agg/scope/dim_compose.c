@@ -423,18 +423,12 @@ sift_agg_scope_compile_dim_filter(ScopePlan *p, const Node *filter, int *fclause
 	if (IsA(clause, OpExpr) && list_length(((const OpExpr *) clause)->args) == 2)
 	{
 		const OpExpr *op = (const OpExpr *) clause;
-		const char *opname = get_opname(op->opno);
 		const Node *l = sift_agg_strip_relabel(linitial(op->args));
 		const Node *r = sift_agg_strip_relabel(lsecond(op->args));
-		uint8		neg;
+		const int	st = agg_op_strategy(op->opno, exprType(IsA(l, Const) ? r : l));
+		const uint8 neg = st == AGG_OP_NE;
 
-		if (opname == NULL)
-			return false;
-		if (strcmp(opname, "=") == 0)
-			neg = 0;
-		else if (strcmp(opname, "<>") == 0)
-			neg = 1;
-		else
+		if (st != BTEqualStrategyNumber && st != AGG_OP_NE)
 			return false;
 		if (IsA(l, Const) && !IsA(r, Const))
 		{
@@ -508,7 +502,7 @@ sift_agg_scope_compile_dim_group(ScopePlan *p, Node *g)
 	SiftScopeLayoutDimKind kind;
 	int			d;
 
-	if (p->spec.group_dim >= 0)
+	if (p->spec.group_dim >= 0 || !agg_coll_det(exprCollation(g)))
 		return false;
 	d = match_scalar_dim_expr(p, g, &kind);
 	if (d < 0)
@@ -621,9 +615,7 @@ sift_agg_scope_compile_dim_qual(ScopePlan *p, Expr *clause)
 		const OpExpr *op = (const OpExpr *) clause;
 		const Node *l, *r;
 		SiftScopeLayoutDimKind kind;
-		int			d, bit;
-		const char *opname;
-		uint8		neg = 0;
+		int			d, bit, st;
 
 		if (compile_key_exists_expr(p, (const Node *) clause, 0))
 			return true;
@@ -631,17 +623,11 @@ sift_agg_scope_compile_dim_qual(ScopePlan *p, Expr *clause)
 			return add_dim_filter(p, (ScopeDimFilter) {.dim = d,.op = SDFLT_ARR_FLAG_HAS,.ival = INT64_C(1) << bit});
 		if (list_length(op->args) != 2)
 			return false;
-		opname = get_opname(op->opno);
-		if (opname == NULL)
-			return false;
-		if (strcmp(opname, "=") == 0)
-			neg = 0;
-		else if (strcmp(opname, "<>") == 0)
-			neg = 1;
-		else
-			return false;
 		l = sift_agg_strip_relabel(linitial(op->args));
 		r = sift_agg_strip_relabel(lsecond(op->args));
+		st = agg_op_strategy(op->opno, exprType(IsA(l, Const) ? r : l));
+		if (st != BTEqualStrategyNumber && st != AGG_OP_NE)
+			return false;
 		if (IsA(l, Const) && !IsA(r, Const))
 		{
 			const Node *t = l;
@@ -660,7 +646,7 @@ sift_agg_scope_compile_dim_qual(ScopePlan *p, Expr *clause)
 
 			if (!const_int_or_bool((const Const *) r, &iv))
 				return false;
-			return add_dim_filter(p, (ScopeDimFilter) {.dim = d,.op = SDFLT_EQ_INT,.neg = neg,.ival = iv});
+			return add_dim_filter(p, (ScopeDimFilter) {.dim = d,.op = SDFLT_EQ_INT,.neg = st == AGG_OP_NE,.ival = iv});
 		}
 		if (kind == SIFT_SLDIM_DICT)
 		{
@@ -670,7 +656,7 @@ sift_agg_scope_compile_dim_qual(ScopePlan *p, Expr *clause)
 			if (c->consttype != TEXTOID || (OidIsValid(op->inputcollid) && !get_collation_isdeterministic(op->inputcollid)))
 				return false;
 			str = TextDatumGetCString(c->constvalue);
-			return add_dim_filter(p, (ScopeDimFilter) {.dim = d,.op = SDFLT_EQ_STR,.neg = neg,.str_idx = add_dim_str(p, str)});
+			return add_dim_filter(p, (ScopeDimFilter) {.dim = d,.op = SDFLT_EQ_STR,.neg = st == AGG_OP_NE,.str_idx = add_dim_str(p, str)});
 		}
 	}
 	return false;
@@ -772,7 +758,7 @@ static bool
 dim_has_unique_pk(const RelOptInfo *drel, AttrNumber pk_att)
 {
 	foreach_node(IndexOptInfo, ix, drel->indexlist)
-		if (ix->unique && ix->indpred == NIL && ix->nkeycolumns == 1 && ix->indexkeys[0] == pk_att)
+		if (ix->unique && ix->immediate && !ix->hypothetical && ix->indpred == NIL && ix->nkeycolumns == 1 && ix->indexkeys[0] == pk_att)
 			return true;
 	return false;
 }

@@ -26,14 +26,14 @@ cell_keys(SiftAggGroup *g, SiftVec *const *keyvec, const SiftBatchSel *bs)
 }
 
 /* The NaN rows of the argument of a distinct aggregate (agg/group/nan.h): the rows of a batch fold them before their distinct values, and so do the cells; a set of keys folds the n
- * rows of g->sel into the groups of g->slots, a set of none the rows of take into its plain accumulator */
+ * rows of g->sel into the groups of g->slots unless its distinct path folds them (group_dist_folds_nan), a set of none the rows of take into its plain accumulator */
 static void
 dist_nan(SiftAggGroup *g, AggSet *set, int agg, const SiftVec *v, const uint64 *take, uint16 n_raw, uint16 n)
 {
 	const SiftAggCall *a = &g->spec->agg[agg];
 	uint32		r;
 
-	if (v->nan == NULL)
+	if (v->nan == NULL || (take == NULL && group_dist_folds_nan(g, a)))
 		return;
 	if (take != NULL)
 	{
@@ -150,6 +150,7 @@ sift_agg_group_merge_dist(SiftAggGroup *g, int agg, SiftVec *const *keyvec, Sift
 	SIFT_INVARIANT(!g->frozen, "distinct values of cells reached a table that sends the rows of its other groups away");
 	all_rows(&bs, n);
 	argvec[agg] = arg;
+	g->frows = NULL;
 	if (set->nk > 0)
 	{
 		group_table_only(g, set);

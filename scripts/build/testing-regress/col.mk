@@ -154,6 +154,7 @@ TESTING_REGRESS += col/pre_census_lazy
 TESTING_REGRESS += col/preagg/%
 TESTING_REGRESS += col/proj/analytics_parity
 TESTING_REGRESS += col/proj/live_churn
+TESTING_REGRESS += col/proj/shared_leaf
 TESTING_REGRESS += col/proj/tail_reclaim
 TESTING_REGRESS += col/proj/work_mem
 TESTING_REGRESS += col/range_count

@@ -231,6 +231,17 @@ eval_bound(ExprContext *ec, Oid coltype, ExprState *e, Oid btype, int strat, boo
 	}
 }
 
+Datum
+sift_f2_scope_bucket_datum(Oid type, ScopeTimeGrain grain, int32 bucket)
+{
+	const int64 start = grain == SCOPE_GRAIN_YEAR ? sift_scope_year_start(bucket) :
+		grain == SCOPE_GRAIN_DAY ? sift_scope_day_start(bucket) : sift_scope_month_start(bucket);
+
+	if (type != DATEOID)
+		return TimestampTzGetDatum(start);
+	return DateADTGetDatum(start == DT_NOBEGIN ? DATEVAL_NOBEGIN : start == DT_NOEND ? DATEVAL_NOEND : (DateADT) (start / USECS_PER_DAY));
+}
+
 bool
 sift_f2_scope_month_window(ExprContext *ec, const ScopeSpec *spec, ExprState *const *lo, const Oid *lo_type,
 						   ExprState *const *hi, const Oid *hi_type, SiftScopeMonthWindow *w)

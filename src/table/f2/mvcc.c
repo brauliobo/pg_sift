@@ -140,10 +140,12 @@ row_inserted(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row)
 	return change_visible(v, gb->vers[row].xmin, gb->vers[row].cmin, true);
 }
 
+/* A dirty snapshot keeps the xmin and xmax of the writers that run (sift_xid_nonmvcc_sees), so every change of the row is judged after they are cleared; entry: the pending deletes are looked up by address */
 static bool
-row_visible(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPendDelIndex *pdel, bool pending_dead)
+row_visible(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPendDelIndex *pdel, const SiftPartitionEntry *entry)
 {
 	const SiftDvGran *dvg = gb->pin != NULL ? sift_f2_pin_dv_granule(v->rel, gb->pin, gb->granule_id) : NULL;
+	uint64		tid = sift_f2_gbuf_tids(gb)[row];
 
 	if (v->snap->snapshot_type == SNAPSHOT_DIRTY)
 		v->snap->xmin = v->snap->xmax = InvalidTransactionId;
@@ -151,23 +153,23 @@ row_visible(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPendDelIn
 		return false;
 	if (dvg != NULL && row_dead_in_dv(v, dvg, row))
 		return false;
-	if (pending_dead || (pdel != NULL && sift_pdel_idx_has(pdel, sift_f2_gbuf_tids(gb)[row])))
+	if (entry != NULL ? sift_tbl_f2_pending_dead(v, entry, tid) : pdel != NULL && sift_pdel_idx_has(pdel, tid))
 		return false;
 	if (v->snap->snapshot_type == SNAPSHOT_DIRTY)
-		v->snap->speculativeToken = sift_tbl_rowlock_speculative_token(v->rel, sift_f2_gbuf_tids(gb)[row]);
+		sift_tbl_rowlock_dirty_probe(v->rel, tid, v->snap);
 	return true;
 }
 
 bool
 sift_tbl_f2_vis_row(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPendDelIndex *pdel)
 {
-	return row_visible(v, gb, row, pdel, false);
+	return row_visible(v, gb, row, pdel, NULL);
 }
 
 bool
-sift_tbl_f2_vis_point(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, bool pending_dead)
+sift_tbl_f2_vis_point(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPartitionEntry *entry)
 {
-	return row_visible(v, gb, row, NULL, pending_dead);
+	return row_visible(v, gb, row, NULL, entry);
 }
 
 static void
@@ -440,7 +442,7 @@ sift_tbl_f2_tuple_satisfies_snapshot(Relation rel, TupleTableSlot *slot, Snapsho
 	if (!sift_tbl_f2_locate_or_wait(rel, store, tid, snapshot, &loc, &waiting))
 		return waiting;
 	sift_tbl_f2_vis_begin(&v, rel, snapshot);
-	ok = sift_tbl_f2_vis_point(&v, loc.gb, loc.row, sift_tbl_f2_pending_dead(&v, &loc.entry, tid));
+	ok = sift_tbl_f2_vis_point(&v, loc.gb, loc.row, &loc.entry);
 	sift_f2_gbuf_unref(loc.gb);
 	return ok;
 }

@@ -17,6 +17,7 @@
 #include "col/f2/l0/shard_dir.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/maint/maint.h"
+#include "core/f2/fsm/fsm.h"
 #include "core/page_io.h"
 #include "core/part_lock.h"
 
@@ -455,15 +456,22 @@ flush_shared(HotFlush *hf, const SiftPartSpec *spec, SiftL0Table *t, SiftL0Shard
 		rb = sift_rowbuf_new(spec);
 		sift_l0_slab_read(hf->rel, hf->part_id, f.old_dir, rb, spec, NULL, NULL, NULL);
 		hf->has_part = sift_l0_slab_write_part(hf->rel, hf->part_id, spec, rb, &hf->part);
+#ifdef SIFT_TESTING
+		if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "l0_hot_flush") != NULL)
+			ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: the part of a hot flush was written and its publication failed (l0_hot_flush)")));	/* check-errors: allow */
+#endif
 		LockPage(hf->rel, lock, ExclusiveLock);
 		sift_l0_flush_publish(&f, flush_publish, hf);
 		sift_rowbuf_free(rb);
 	}
-	PG_FINALLY();
+	PG_CATCH();
 	{
+		sift_fsm_note_orphans(&hf->rel->rd_locator);
 		unhold(shm);
+		PG_RE_THROW();
 	}
 	PG_END_TRY();
+	unhold(shm);
 }
 
 bool

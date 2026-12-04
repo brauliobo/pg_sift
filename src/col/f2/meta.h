@@ -147,6 +147,8 @@ extern void sift_col_meta_init(Relation rel, SiftAmKind am, uint64 compat_flags,
 
 /* The init fork of an unlogged index, with the same pages */
 extern void sift_col_meta_init_fork(Relation rel, SiftAmKind am, uint64 compat_flags, uint32 schema_hash, uint32 state_flags);
+/* The same pages written to a fork of a file the bulk writer reaches without a relation: a temporary table, which has no buffers of its own yet when its file is made */
+extern void sift_col_meta_init_smgr(SMgrRelation srel, ForkNumber fork, bool use_wal, SiftAmKind am, uint64 compat_flags, uint32 schema_hash, uint32 state_flags);
 
 /* The hash of the leaves the parts were written for, as the leaves are named now (a renamed column): the parts are the same */
 extern void sift_col_meta_set_schema_hash(Relation rel, uint32 schema_hash);

@@ -356,6 +356,14 @@ typedef struct SiftScopeRows
 	SiftScopeNeedMask need;
 } SiftScopeRows;
 
+/* A value of a time leaf in microseconds: unit is a day for a date, whose infinities (and days no timestamp reaches) become DT_NOBEGIN and DT_NOEND */
+static inline int64
+sift_scope_scale_time(int64 v, int64 unit)
+{
+	return v < PG_INT64_MIN / unit ? PG_INT64_MIN : v > PG_INT64_MAX / unit ? PG_INT64_MAX : v * unit;
+}
+
+/* A bucket that holds PG_INT64_MIN or PG_INT64_MAX holds no finite timestamp: its start is DT_NOBEGIN or DT_NOEND, the value of its rows */
 extern int32 sift_scope_month_of(int64 pg_timestamp);
 extern int64 sift_scope_month_start(int32 month_id);
 extern int64 sift_scope_month_end(int32 month_id);		/* the first microsecond of the next month */
@@ -746,6 +754,25 @@ static inline SiftScopeSpan
 sift_scope_span_month(int32 month)
 {
 	return month == SIFT_SCOPE_NO_MONTH ? SIFT_SPAN_ALL : (SiftScopeSpan) {.lo = sift_scope_month_start(month),.hi = sift_scope_month_end(month)};
+}
+
+static inline bool
+sift_scope_span_empty(SiftScopeSpan s)
+{
+	return !s.all && s.lo >= s.hi;
+}
+
+/* The smallest span that holds a and b */
+static inline SiftScopeSpan
+sift_scope_span_union(SiftScopeSpan a, SiftScopeSpan b)
+{
+	if (a.all || b.all)
+		return SIFT_SPAN_ALL;
+	if (sift_scope_span_empty(a))
+		return b;
+	if (sift_scope_span_empty(b))
+		return a;
+	return (SiftScopeSpan) {.lo = Min(a.lo, b.lo),.hi = Max(a.hi, b.hi)};
 }
 
 static inline bool

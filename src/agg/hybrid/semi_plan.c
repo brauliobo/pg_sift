@@ -32,6 +32,7 @@
 #include "utils/rel.h"
 
 #include "agg/hybrid/int.h"
+#include "agg/safety.h"
 #include "agg/unique_key.h"
 #include "bm25/planner/planner.h"
 #include "bm25/planner/int.h"
@@ -135,7 +136,7 @@ col_key_indexed(Oid relid, AttrNumber attno)
 	return found;
 }
 
-/* The key set of the sub-select, outer = ANY (ARRAY (... LIMIT n)), or NULL when the EXISTS is not of the shape */
+/* The key set of the sub-select, outer = ANY (ARRAY (... LIMIT n)), or NULL when the EXISTS is not of the shape or its other conditions may raise (the array reads rows the EXISTS never tests) */
 static Node *
 exists_key_set(Query *parse, SubLink *sl, int nquals)
 {
@@ -169,7 +170,7 @@ exists_key_set(Query *parse, SubLink *sl, int nquals)
 		if (q != (Node *) join)
 			rest = lappend(rest, q);
 	count_outer_refs((Node *) rest, &outer_refs);
-	if (outer_refs > 0 || contain_volatile_functions((Node *) rest) || outer->varlevelsup != 1)
+	if (outer_refs > 0 || contain_volatile_functions((Node *) rest) || agg_node_may_raise((Node *) rest) || outer->varlevelsup != 1)
 		return NULL;
 	orte = rt_fetch(outer->varno, parse->rtable);
 	if (orte->rtekind != RTE_RELATION || orte->securityQuals != NIL || !col_key_indexed(orte->relid, outer->varattno))

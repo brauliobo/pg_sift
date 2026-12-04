@@ -17,6 +17,7 @@
 #include "utils/syscache.h"
 
 #include "agg/dim_cache.h"
+#include "agg/scan_src.h"
 #include "col/am.h"
 #include "col/am/conn_route.h"
 #include "core/cachebudget.h"
@@ -27,7 +28,7 @@ typedef struct DimScan
 	Relation	heap;
 	PlanState  *scan;
 	Oid			indexid;
-	List	   *filters[2];		/* the quals of the plan; the index conditions and the predicate of a partial index */
+	List	   *filters;		/* the quals and index conditions of the plan, and the predicate of a partial index */
 } DimScan;
 
 typedef struct DimEnt
@@ -191,27 +192,16 @@ static bool
 plain_scan(PlanState *ps, DimScan *s)
 {
 	const Plan *p = ps->plan;
+	List	   *pred;
 
 	if (ps->initPlan != NIL || ps->subPlan != NIL)
 		return false;
-	switch (nodeTag(p))
-	{
-		case T_Gather:
-			return p->qual == NIL && plain_scan(outerPlanState(ps), s);
-		case T_SeqScan:
-			break;
-		case T_IndexScan:
-			s->indexid = ((const IndexScan *) p)->indexid;
-			s->filters[1] = list_concat_copy(((const IndexScan *) p)->indexqualorig, RelationGetIndexPredicate(((IndexScanState *) ps)->iss_RelationDesc));
-			break;
-		case T_IndexOnlyScan:
-			s->indexid = ((const IndexOnlyScan *) p)->indexid;
-			s->filters[1] = list_concat_copy(((const IndexOnlyScan *) p)->recheckqual, RelationGetIndexPredicate(((IndexOnlyScanState *) ps)->ioss_RelationDesc));
-			break;
-		default:
-			return false;
-	}
-	s->filters[0] = p->qual;
+	if (IsA(p, Gather))
+		return p->qual == NIL && plain_scan(outerPlanState(ps), s);
+	if (!sift_agg_plan_scan_quals(ps, &s->filters, &pred))
+		return false;
+	s->filters = list_concat_copy(s->filters, pred);
+	s->indexid = IsA(p, IndexScan) ? ((const IndexScan *) p)->indexid : IsA(p, IndexOnlyScan) ? ((const IndexOnlyScan *) p)->indexid : InvalidOid;
 	s->heap = ((ScanState *) ps)->ss_currentRelation;
 	s->scan = ps;
 	return true;
@@ -276,7 +266,7 @@ identity(const PlanState *ps, const DimScan *s, const SiftAggXDim *xd, const Sif
 		appendStringInfo(&id, "|%d:%s", sh->kcls[k], nodeToString(scan_expr(ps, xd->kcol[k])));
 	for (int c = 0; c < sh->npay; c++)
 		appendStringInfo(&id, "|%d:%s", sh->pcls[c], nodeToString(scan_expr(ps, xd->pcol[c])));
-	appendStringInfo(&id, "|%s|%s", nodeToString(s->filters[0]), nodeToString(s->filters[1]));
+	appendStringInfo(&id, "|%s", nodeToString(s->filters));
 	return id.data;
 }
 
@@ -300,7 +290,7 @@ sift_dimcache_whole_table(PlanState *ps, int col, AttrNumber *att)
 	DimScan		s = {0};
 	const Node *e;
 
-	if (!plain_scan(ps, &s) || s.filters[0] != NIL || s.filters[1] != NIL)
+	if (!plain_scan(ps, &s) || s.filters != NIL)
 		return NULL;
 	e = scan_expr(ps, col);
 	*att = IsA(e, Var) && ((const Var *) e)->varlevelsup == 0 ? ((const Var *) e)->varattno : 0;
@@ -316,7 +306,7 @@ sift_dimcache_try(PlanState *ps, const SiftAggXDim *xd, const SiftStarShape *sh,
 	Oid			ioid;
 	bool		stamped;
 
-	if (!plain_scan(ps, &s) || unstable(s.filters[0]) || unstable(s.filters[1]) || unstable(ps->plan->targetlist) || unstable(s.scan->plan->targetlist) ||
+	if (!plain_scan(ps, &s) || unstable(s.filters) || unstable(ps->plan->targetlist) || unstable(s.scan->plan->targetlist) ||
 		check_enable_rls(RelationGetRelid(s.heap), InvalidOid, true) != RLS_NONE)
 		return NULL;
 	if (!OidIsValid(ioid = journal_index(s.heap)))

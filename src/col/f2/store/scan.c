@@ -876,10 +876,10 @@ add_part_units(SiftStoreScan *s, UnitList *u, const SiftPartitionEntry *e, const
 	SiftParPartRef ref = {.desc = *d,.part_id = e->part_id,.l0_slab_blk = InvalidBlockNumber,.pend_del_blk = e->pend_del_blk,.entry_flags = e->flags,.manifest_gen = e->manifest_gen,
 	.manifest_blk = e->manifest_blk};
 	SiftF2Spans spans;
-	SiftF2PartPin *pin = sift_f2_pin_open(s->o->rel, s->store, d, (uint32) e->part_id);
+	SiftF2PartPin *pin = sift_f2_pin_hold(sift_f2_pin_open(s->o->rel, s->store, d, (uint32) e->part_id));
 	int			nspans = sift_f2_granule_spans(s->o->rel, pin->part, &s->f, &s->ks, &s->plan, &spans, CurrentMemoryContext);
 
-	sift_f2_pin_release(pin);
+	sift_f2_pin_unhold(pin);
 	if (u->out->nrefs + nspans > u->cap)
 		u->out->refs = repalloc(u->out->refs, (u->cap = Max(2 * u->cap, u->out->nrefs + nspans)) * sizeof(SiftParPartRef));
 	for (int i = 0; i < nspans; i++)

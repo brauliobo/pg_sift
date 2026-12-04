@@ -10,14 +10,12 @@
 #include "port/pg_crc32c.h"
 
 #include "access/relation.h"
-#include "access/xact.h"
 #include "utils/snapmgr.h"
 
 #include "col/f2/scope/scope.h"
 #include "col/f2/part/vis.h"
 #include "col/scope/scope.h"
 #include "core/compat.h"
-#include "core/dispatch.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/gate.h"
 #include "core/horizon.h"
@@ -34,47 +32,6 @@
 #include "col/f2/scope/mem.h"
 #include "col/f2/scope/map_meas.h"
 
-/* The relation this backend wrote summaries of that no commit names yet: an abort leaves them to the orphan sweep, which it asks for */
-static RelFileLocator unnamed;
-
-static void
-unnamed_abort(void)
-{
-	if (RelFileNumberIsValid(unnamed.relNumber))
-		sift_fsm_note_orphans(&unnamed);
-	unnamed.relNumber = InvalidRelFileNumber;
-}
-
-static void
-unnamed_xact_end(XactEvent event, void *arg)
-{
-	if (event == XACT_EVENT_ABORT || event == XACT_EVENT_PARALLEL_ABORT)
-		unnamed_abort();
-	unnamed.relNumber = InvalidRelFileNumber;
-}
-
-static void
-unnamed_subxact_end(SubXactEvent event, SubTransactionId mySubid, SubTransactionId parentSubid, void *arg)
-{
-	if (event == SUBXACT_EVENT_ABORT_SUB)
-		unnamed_abort();
-}
-
-static void
-unnamed_written(Relation rel)
-{
-	static bool registered;
-
-	if (!registered)
-	{
-		sift_xact_callback(unnamed_xact_end, NULL);
-		sift_subxact_callback(unnamed_subxact_end, NULL);
-		registered = true;
-	}
-	sift_xact_touch();
-	unnamed = rel->rd_locator;
-}
-
 /* The part a summary is kept in: one section, the object (written through BAS_BULKWRITE ring to avoid shared_buffers pollution) */
 SiftManifestScopeRef
 sift_f2s_write_summary(Relation rel, int ord, const SiftSecInput *sec, uint64 gen, uint32 nkeys)
@@ -85,7 +42,7 @@ sift_f2s_write_summary(Relation rel, int ord, const SiftSecInput *sec, uint64 ge
 	BufferAccessStrategy prev_ring = sift_maint_ring;
 	SiftPartDesc d = {0};
 
-	unnamed_written(rel);
+	sift_f2s_unnamed_written(rel);
 	sift_maint_ring = ring;
 	PG_TRY();
 	{
@@ -638,7 +595,7 @@ sift_f2s_commit_scopes(Relation rel, const SiftManifestRead *mr, SiftManifestSco
 	SIFT_F2_GATE(SIFT_F2_GATE_SCOPE);
 	sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = mr->entries[0].part_id,.key_lo = mr->entries[0].key_lo,.update_scopes = refs,.nupdate_scopes = nrefs,
 	.release = release,.nrelease = nrel});
-	unnamed.relNumber = InvalidRelFileNumber;
+	sift_f2s_unnamed_named(rel);
 	return nrel > 0;
 }
 
@@ -715,7 +672,7 @@ sift_f2s_commit_scopes_cas(Relation rel, const SiftManifestRead *mr, SiftManifes
 	}
 	if (release != NULL)
 		pfree(release);
-	unnamed.relNumber = InvalidRelFileNumber;
+	sift_f2s_unnamed_named(rel);
 	return applied;
 }
 
@@ -882,7 +839,7 @@ sift_f2_scope_move_tail(Relation rel, int ord, uint64 gen, BlockNumber header, B
 
 			if (!part->is_packed && part->remote == NULL)
 			{
-				unnamed_written(rel);
+				sift_f2s_unnamed_written(rel);
 				mv = sift_part_move_tail(rel, part, cut, to, nto);
 				moved = true;
 			}
@@ -908,11 +865,8 @@ sift_f2_scope_move_tail(Relation rel, int ord, uint64 gen, BlockNumber header, B
 		.expect_scopes = &cur,.scope_applied = &applied,
 		.release = mv.freed,.nrelease = mv.nfreed
 	});
-	unnamed.relNumber = InvalidRelFileNumber;
 	if (!applied)
-	{
 		sift_fsm_release(rel, mv.made, mv.nmade, InvalidFullTransactionId);
-		return false;
-	}
-	return true;
+	sift_f2s_unnamed_named(rel);
+	return applied;
 }

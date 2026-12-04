@@ -110,24 +110,20 @@ static bool
 bucket_pred(const SiftProjSpec *p, const SiftProjColumns *cols, const SiftAggProjPred *qp, SiftProjRollup *map, int i)
 {
 	const SiftProjPred *c = qp->cell;
+	SiftProjOp	op;
+	int64		val;
+	int			k;
 
 	if (c == NULL || qp->fn != SPF_COLUMN || c->bytes || c->nvals != 1 || cols == NULL || c->op > SPO_GT)
 		return false;
-	for (int k = 0; k < p->nkeys; k++)
-	{
-		SiftProjOp	op;
-		int64		val;
-
-		if (p->key[k].leaf == qp->leaf && p->key[k].fn == SPF_TRUNC &&
-			sift_proj_const_aligned((SiftProjTime) cols->col[qp->leaf].time, (SiftProjOp) c->op, c->vals[0].i, (SiftProjUnit) p->key[k].unit, &op, &val))
-		{
-			map->pred_use[i] = SPPU_MAPPED;
-			map->pred_op[i] = op;
-			map->pred_val[i] = val;
-			return true;
-		}
-	}
-	return false;
+	k = sift_proj_leaf_key(p, qp->leaf);
+	if (k < 0 || p->key[k].fn != SPF_TRUNC ||
+		!sift_proj_const_aligned((SiftProjTime) cols->col[qp->leaf].time, (SiftProjOp) c->op, c->vals[0].i, (SiftProjUnit) p->key[k].unit, &op, &val))
+		return false;
+	map->pred_use[i] = SPPU_MAPPED;
+	map->pred_op[i] = op;
+	map->pred_val[i] = val;
+	return true;
 }
 
 bool

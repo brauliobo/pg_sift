@@ -4,12 +4,9 @@
 #include "postgres.h"
 
 #include "access/relation.h"
-#include "access/xact.h"
 #include "funcapi.h"
-#include "lib/stringinfo.h"
 #include "miscadmin.h"
 #include "storage/lmgr.h"
-#include "utils/lsyscache.h"
 #include "utils/rel.h"
 #include "utils/tuplestore.h"
 
@@ -22,34 +19,6 @@
 
 PG_FUNCTION_INFO_V1(sift_quarantine_rows);
 PG_FUNCTION_INFO_V1(sift_meta_quarantined);
-
-/* The indexes of this database that the registry holds out of service, as a list of names for a hint; NULL when there is none */
-const char *
-sift_quarantine_names(void)
-{
-	QuarShm    *q = sift_quar_table();
-	Oid			ids[QUAR_ENTRIES];
-	int			n = 0;
-	StringInfoData names;
-
-	if (q == NULL || pg_atomic_read_u32(&q->active_count) == 0 || !IsTransactionState())
-		return NULL;
-	LWLockAcquire(&q->lock, LW_SHARED);
-	for (int i = 0; i < Min(q->nused, sift_quar_entries()); i++)
-		if (q->entry[i].used && q->entry[i].confirmed && q->entry[i].file.db == MyDatabaseId)
-			ids[n++] = q->entry[i].indexoid;
-	LWLockRelease(&q->lock);
-	initStringInfo(&names);
-	for (int i = 0; i < n; i++)
-	{
-		char	   *name = get_rel_name(ids[i]);
-
-		if (name != NULL)
-			appendStringInfo(&names, "%s\"%s\"", names.len ? ", " : "", name);
-	}
-	return names.len ? names.data : NULL;
-}
-
 
 /* sift._quarantine(): the files of this database the registry knows, one row each (the view sift.quarantine joins them to their indexes) */
 Datum

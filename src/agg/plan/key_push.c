@@ -3,7 +3,9 @@
  * `FROM (SELECT k, count(*) FROM f GROUP BY k) a JOIN d ON d.id = a.k WHERE d.name = 'x'` makes every group of f and keeps the ones d has a row for. Every row of a group has its key, so
  * the sub-select can ask for those groups alone: `WHERE k IN (SELECT id FROM d WHERE d.name = 'x')` is a semi join the planner answers with a few probes of an index of f, where the groups
  * of the whole table cost a scan. The join above stays as written. Only an inner join drops the groups d has no row for, and only a sub-select that cuts no groups itself (LIMIT, a window,
- * DISTINCT, grouping sets) has groups that can be chosen first; a security barrier view is never given a condition of the statement. d is a table of keys picked by a filter.
+ * DISTINCT, grouping sets) has groups that can be chosen first; a security barrier view is never given a condition of the statement. d is a table of keys picked by a filter, under no
+ * policy, whose equality keeps or drops every row of a group alike (the collation of the group, or one whose equal values are the same bytes); an equality of two columns whose
+ * collations conflict has none, and raises when it compares.
  */
 #include "postgres.h"
 
@@ -20,6 +22,7 @@
 #include "agg/jsonpath.h"
 #include "agg/plan/flat_rewrite.h"
 #include "agg/plan/key_push.h"
+#include "agg/safety.h"
 
 /* the entries of the inner joins of the FROM list (their ON conditions and the WHERE test the same rows) and their conditions */
 static void
@@ -195,13 +198,15 @@ keys_of(Query *q, List *quals, Index a, Index d)
 			   *av;
 	List	   *dconds;
 
-	if (d == a || drte->rtekind != RTE_RELATION || (drte->relkind != RELKIND_RELATION && drte->relkind != RELKIND_PARTITIONED_TABLE) || drte->tablesample != NULL)
+	if (d == a || drte->rtekind != RTE_RELATION || (drte->relkind != RELKIND_RELATION && drte->relkind != RELKIND_PARTITIONED_TABLE) || drte->tablesample != NULL ||
+		drte->securityQuals != NIL)
 		return NULL;
 	foreach_ptr(Node, c, quals)
 	{
 		Node	   *key;
 
-		if (!join_equality(c, d, a, &dv, &av) || (key = group_key_of(sub, av->varattno)) == NULL)
+		if (!join_equality(c, d, a, &dv, &av) || (key = group_key_of(sub, av->varattno)) == NULL ||
+			(((OpExpr *) c)->inputcollid != exprCollation(key) && (!agg_coll_det(exprCollation(key)) || !OidIsValid(((OpExpr *) c)->inputcollid))))
 			continue;
 		dconds = alone_conds(quals, d, c);
 		if (dconds == NIL)

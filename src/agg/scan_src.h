@@ -13,6 +13,7 @@
 #include "nodes/execnodes.h"
 #include "utils/rel.h"
 
+#include "agg/rescan.h"
 #include "core/store/ops.h"
 
 struct SiftAggSpec;
@@ -40,8 +41,10 @@ typedef struct SiftAggScanSrc
  */
 extern void sift_agg_source_enter(Relation source, bool is_table, Snapshot snap);
 
-/* A rescan of node handed to its child: the child takes the changed parameters of node and rescans now, or on its next ExecProcNode when they change it */
-extern void sift_agg_rescan_child(PlanState *node, PlanState *child);
-extern void sift_agg_rescan_propagate(CustomScanState *node);
+/*
+ * The conditions that choose the rows of a scan node: conds the plan's (its quals, the index conditions of an index scan, on the index columns with their rechecks and order of an
+ * index-only scan), pred the predicate of a partial index (on the relation's attributes, varno 1). False for a node other than a sequential, index or index-only scan
+ */
+extern bool sift_agg_plan_scan_quals(const PlanState *ps, List **conds, List **pred);
 
 #endif							/* SIFT_AGG_SCAN_SRC_H */

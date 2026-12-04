@@ -395,10 +395,10 @@ granule_of(Relation rel, const SiftRescanScan *sc, SiftF2PartPin *pin, uint32 g,
 		return gr;
 	}
 	if (slot->cx != NULL)
-		MemoryContextDelete(slot->cx);
+		sift_cache_delete_context(slot->cx);
 	*slot = *gr;
 	slot->tick = sift_cache_tick();
-	MemoryContextSetParent(slot->cx, rp->cx);
+	sift_cache_adopt_in(slot->cx, rp->cx);
 	return slot;
 }
 

@@ -305,22 +305,29 @@ is_decoded_ahead(const SiftF2Slot *ss, int a)
 	return (ss->decoded_ahead[(a - 1) / 64] & (UINT64CONST(1) << ((a - 1) % 64))) != 0;
 }
 
+/* Attributes from..to of the row, decoded in the row context; a column the granule decoded whole is charged to the cache */
 static void
-f2_slot_getsomeattrs(TupleTableSlot *slot, int natts)
+fill_atts(SiftF2Slot *ss, int from, int to)
 {
-	SiftF2Slot *ss = (SiftF2Slot *) slot;
+	TupleTableSlot *slot = &ss->base.base;
 	const CellSource src = slot_source(ss);
 	MemoryContext old = MemoryContextSwitchTo(ss->rowcx);
 	bool		decoded = false;
 
-	natts = Min(natts, slot->tts_tupleDescriptor->natts);
-	for (int a = slot->tts_nvalid + 1; a <= natts; a++)
+	for (int a = from; a <= to; a++)
 		if (!is_decoded_ahead(ss, a))
 			decoded |= fill_att(ss->rel, ss->store, &src, ss->gm, slot, a, ss->rowcx);
 	MemoryContextSwitchTo(old);
-	slot->tts_nvalid = natts;
 	if (decoded && ss->gb != NULL && ss->gb->cached)
 		(void) sift_cache_commit();
+}
+
+static void
+f2_slot_getsomeattrs(TupleTableSlot *slot, int natts)
+{
+	natts = Min(natts, slot->tts_tupleDescriptor->natts);
+	fill_atts((SiftF2Slot *) slot, slot->tts_nvalid + 1, natts);
+	slot->tts_nvalid = natts;
 }
 
 Datum
@@ -332,9 +339,7 @@ sift_f2_slot_getattr_single(TupleTableSlot *slot, int attnum, bool *isnull)
 		return slot_getattr(slot, attnum, isnull);
 	if (attnum > slot->tts_nvalid && !is_decoded_ahead(ss, attnum))
 	{
-		const CellSource src = slot_source(ss);
-
-		(void) fill_att(ss->rel, ss->store, &src, ss->gm, slot, attnum, ss->rowcx);
+		fill_atts(ss, attnum, attnum);
 		ss->decoded_ahead[(attnum - 1) / 64] |= UINT64CONST(1) << ((attnum - 1) % 64);
 		ss->decoded_any = true;
 	}

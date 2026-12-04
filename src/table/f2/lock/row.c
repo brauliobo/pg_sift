@@ -204,6 +204,7 @@ sift_tbl_f2_tuple_lock(Relation rel, ItemPointer tid, Snapshot snapshot, TupleTa
 		bool		waited;
 		TM_Result	res = lock_row(rel, sift_tbl_tid_pack(&cur), mode, wait_policy, snapshot, cid, tmfd, !at_latest, NULL, &waited, NULL);
 
+		tmfd->traversed = traversed;
 		if (res == TM_BeingModified && wait_policy == LockWaitSkip)
 			return TM_WouldBlock;
 		if (res == TM_BeingModified)
@@ -229,7 +230,6 @@ sift_tbl_f2_tuple_lock(Relation rel, ItemPointer tid, Snapshot snapshot, TupleTa
 			if (at_latest && (flags & TUPLE_LOCK_FLAG_LOCK_UPDATE_IN_PROGRESS) == 0)
 				sift_row_delta_ack(rel, sift_tbl_tid_pack(&cur), cid);
 			slot->tts_tid = cur;
-			tmfd->traversed = traversed;
 			ItemPointerCopy(&cur, &tmfd->ctid);
 			ItemPointerCopy(&cur, tid);
 		}

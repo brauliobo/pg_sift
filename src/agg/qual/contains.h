@@ -16,8 +16,9 @@
 extern List *sift_agg_contains_quals(const SiftAggRel *rel, const Expr *clause);
 
 /*
- * IS [NOT] NULL of a column of the relation with a NOT NULL constraint is a constant, and IS [NOT] TRUE or FALSE or NOT of a test that is never NULL (IS [NOT] NULL) is the test or its
- * negation: PostgreSQL folds the first in a WHERE but not in a FILTER or a CASE, and the second nowhere (19 makes IS FALSE of it a NOT). NULL: neither
+ * IS [NOT] NULL of a column of the relation with a NOT NULL constraint is a constant, IS [NOT] TRUE or FALSE or NOT of a test of one value that is never NULL (IS [NOT] NULL, not of
+ * a row) is the test or its negation, and IS [NOT] UNKNOWN of it a constant: PostgreSQL folds the first in a WHERE but not in a FILTER or a CASE, and the others nowhere (19 makes IS FALSE
+ * of it a NOT). NULL: none of them
  */
 extern Node *sift_agg_null_test_folded(const SiftAggRel *rel, const Node *n);
 

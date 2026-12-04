@@ -1,7 +1,8 @@
 /*
  * test/unit/col/f2/scope/probe_cache_oom.c - an allocation that fails inside the member cache of probe_keys() (col/f2/scope/probe_cache.c) leaves nothing
  * behind: a table the hash could not make takes its context with it, and a put that fails at any allocation (its bytes or the hash slot) leaves no
- * bytes that no entry owns, and no entry a get answers from.
+ * bytes that no entry owns, and no entry a get answers from. A snapshot of a hot standby lists every xid in progress in subxip, overflowed or not: a
+ * get under one that differs from the put's only there, or only in being taken in recovery, misses.
  */
 #define SIFT_S49_STANDALONE 1
 
@@ -198,6 +199,50 @@ static TransactionId xip[2] = {100, 101},
 static SnapshotData snap = {.xmin = 100,.xmax = 103,.xip = xip,.xcnt = 2,.subxip = subxip,.subxcnt = 1};
 static const int64 vals[3] = {1, 2, 3};
 
+/* Does a get under b answer the put of key under a */
+static bool
+answers(int64 key, Snapshot a, Snapshot b)
+{
+	const int64 *got;
+	uint32		n;
+
+	sift_f2s_probe_cache_put(&rel, &ix, 1, 2, key, a, vals, lengthof(vals));
+	return sift_f2s_probe_cache_get(&rel, &ix, 1, 2, key, b, &got, &n);
+}
+
+static void
+check_recovery(void)
+{
+	static TransactionId sub_a[1] = {102},
+				sub_b[1] = {104};
+	SnapshotData a = {.xmin = 100,.xmax = 105,.subxip = sub_a,.subxcnt = 1,.suboverflowed = true,.takenDuringRecovery = true};
+	SnapshotData b = a;
+	SnapshotData primary = a;
+
+	b.subxip = sub_b;
+	primary.takenDuringRecovery = false;
+	SIFT_CHECKF(answers(10, &a, &a), "a get under the snapshot of the put answers it");
+	SIFT_CHECKF(!answers(11, &a, &b), "a get under a standby snapshot whose overflowed subxip differs answers the put");
+	SIFT_CHECKF(!answers(12, &a, &primary), "a get under a snapshot taken outside recovery answers the put of one taken in it");
+	b.takenDuringRecovery = false;
+	SIFT_CHECKF(answers(13, &primary, &b), "outside recovery the subxids of an overflowed snapshot do not part two gets");
+}
+
+/* Only an MVCC snapshot keys an entry: SnapshotAny and SnapshotSelf have no bounds, which a zeroed MVCC snapshot would match */
+static void
+check_kinds(void)
+{
+	SnapshotData mvcc = {.snapshot_type = SNAPSHOT_MVCC},
+				any = {.snapshot_type = SNAPSHOT_ANY},
+				self = {.snapshot_type = SNAPSHOT_SELF};
+
+	SIFT_CHECKF(answers(20, &mvcc, &mvcc), "a get under the MVCC snapshot of the put answers it");
+	SIFT_CHECKF(!answers(21, &mvcc, &any), "a get under SnapshotAny answers the put of an MVCC snapshot");
+	SIFT_CHECKF(!answers(22, &any, &mvcc), "a get under an MVCC snapshot answers the put of SnapshotAny");
+	SIFT_CHECKF(!answers(23, &any, &any), "a get under SnapshotAny answers the put of SnapshotAny");
+	SIFT_CHECKF(!answers(24, &self, &self), "a get under SnapshotSelf answers the put of SnapshotSelf");
+}
+
 /* Whether the put failed */
 static bool
 try_put(int64 key)
@@ -282,6 +327,8 @@ main(void)
 	put(3, false, "a put the hash could not take");
 	check_put(3, true, false, "a new entry the hash could not take");
 	SIFT_CHECKF(sift_f2s_probe_cache_get(&rel, &ix, 1, 2, 1, &snap, &got, &n) && n == 3, "the other entry stays");
+	check_recovery();
+	check_kinds();
 	probe_cache_evict_all();
 	SIFT_CHECKF(contexts == 0, "evicting all leaves %d contexts", contexts);
 	return sift_check_summary();

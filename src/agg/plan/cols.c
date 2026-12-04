@@ -8,6 +8,7 @@
 
 #include "access/amapi.h"
 #include "access/genam.h"
+#include "access/attmap.h"
 #include "access/table.h"
 #include "catalog/pg_aggregate.h"
 #include "catalog/pg_namespace_d.h"
@@ -436,23 +437,60 @@ typedef struct GeneratedColumn
 	Var		   *var;
 } GeneratedColumn;
 
+/* the attribute of the relation of the plan each attribute of the host is (AggPlan.tab_att inverted), 0: none */
+static AttrMap *
+host_as_plan(const AggPlan *p, int natts)
+{
+	AttrMap    *map = make_attrmap(natts);
+
+	for (int a = 1; a <= natts; a++)
+		map->attnums[a - 1] = (AttrNumber) a;
+	if (p->tab_att != NULL)
+	{
+		memset(map->attnums, 0, natts * sizeof(AttrNumber));
+		for (int a = 1; a <= p->rel->max_attr; a++)
+			if (p->tab_att[a - 1] > 0)
+				map->attnums[p->tab_att[a - 1] - 1] = (AttrNumber) a;
+	}
+	return map;
+}
+
+/* the relation of the plan has every column the expression of the host reads */
+static bool
+plan_has_atts(const AttrMap *map, Node *expr)
+{
+	Bitmapset  *atts = NULL;
+
+	pull_varattnos(expr, 1, &atts);
+	for (int k = -1; (k = bms_next_member(atts, k)) >= 0;)
+		if (k + FirstLowInvalidHeapAttributeNumber <= 0 || map->attnums[k + FirstLowInvalidHeapAttributeNumber - 1] == 0)
+			return false;
+	return true;
+}
+
 static void
 load_generated(AggPlan *p)
 {
 	Relation rel = table_open(p->relid, NoLock);
 	TupleDesc desc = RelationGetDescr(rel);
+	AttrMap    *map = host_as_plan(p, desc->natts);
 
 	for (int a = 1; a <= desc->natts; a++)
 	{
 		const Form_pg_attribute att = TupleDescAttr(desc, a - 1);
 		GeneratedColumn *g;
+		Node	   *expr;
+		bool		whole_row;
 
-		if (att->attgenerated != ATTRIBUTE_GENERATED_STORED || att->attisdropped)
+		if (att->attgenerated != ATTRIBUTE_GENERATED_STORED || att->attisdropped || map->attnums[a - 1] == 0)
+			continue;
+		expr = (Node *) expression_planner((Expr *) build_column_default(rel, a));
+		if (!plan_has_atts(map, expr))
 			continue;
 		g = palloc(sizeof(*g));
-		g->expr = (Node *) expression_planner((Expr *) build_column_default(rel, a));
+		g->expr = map_variable_attnos(expr, 1, 0, map, InvalidOid, &whole_row);
 		ChangeVarNodes(g->expr, 1, p->rel->relid, 0);
-		g->var = makeVar(p->rel->relid, a, att->atttypid, att->atttypmod, att->attcollation, 0);
+		g->var = makeVar(p->rel->relid, map->attnums[a - 1], att->atttypid, att->atttypmod, att->attcollation, 0);
 		p->generated = lappend(p->generated, g);
 	}
 	p->generated_loaded = true;

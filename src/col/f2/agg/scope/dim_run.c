@@ -227,14 +227,6 @@ dim_group_datum(const ScopeSpec *sp, const SiftF2Scope *sc, int64 gkey, bool *is
 	}
 }
 
-static Datum
-dim_month_datum(const ScopeSpec *sp, int32 month)
-{
-	const int64 start = sift_scope_month_start(month);
-
-	return sp->month_type == DATEOID ? DateADTGetDatum((DateADT) (start / USECS_PER_DAY)) : TimestampTzGetDatum(start);
-}
-
 static void
 emit_bucket(const ScopeSpec *sp, const SiftF2Scope *sc, Datum key, int32 month,
 			const DimGroupBucket *b, SiftScopeEmitRow emit, void *arg)
@@ -249,7 +241,7 @@ emit_bucket(const ScopeSpec *sp, const SiftF2Scope *sc, Datum key, int32 month,
 		if (c == SCOPE_COL_KEY)
 			v[i] = key;
 		else if (c == SCOPE_COL_MONTH)
-			v[i] = dim_month_datum(sp, month);
+			v[i] = sift_f2_scope_bucket_datum(sp->month_type, SCOPE_GRAIN_MONTH, month);
 		else if (c == SCOPE_COL_DIM)
 			v[i] = dim_group_datum(sp, sc, b->gkey, &n[i]);
 		else

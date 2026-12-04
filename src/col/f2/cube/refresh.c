@@ -885,6 +885,7 @@ sift_scope_refresh_combined(const SiftScopeMeta *old, const SiftScopeBuildSpec *
 	free_hits(hits, ndirty);
 	pfree(touched);
 	pfree(retired);
+	sift_refresh_job_changed(&job, dirty, ndirty);
 	finish_part_swap_job(&job, old, spec, pm, swap, keys, nkeys, src, out, stats);
 	pfree(keys);
 }

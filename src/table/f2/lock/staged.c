@@ -8,6 +8,7 @@
 #include "storage/procarray.h"
 
 #include "col/f2/l0/stage.h"
+#include "core/xid_cache.h"
 #include "table/f2/lock/esc.h"
 #include "table/f2/lock/int.h"
 #include "table/f2/spec.h"
@@ -118,18 +119,24 @@ sift_tbl_rowlock_staged_written(Relation rel)
 	pfree(tids);
 }
 
-uint32
-sift_tbl_rowlock_speculative_token(Relation rel, uint64 tid)
+void
+sift_tbl_rowlock_dirty_probe(Relation rel, uint64 tid, Snapshot snap)
 {
 	int			si;
 	SiftRowLockEntry *e = sift_tbl_rowlock_find_locked(rel, tid, LW_SHARED, &si, NULL);
-	uint32		token;
+	TransactionId updater = InvalidTransactionId;
 
+	snap->speculativeToken = 0;
 	if (e == NULL)
-		return 0;
-	token = (e->flags & SIFT_ROWLOCK_SPECULATIVE) != 0 ? e->spec_token : 0;
+		return;
+	if ((e->flags & SIFT_ROWLOCK_SPECULATIVE) != 0)
+		snap->speculativeToken = e->spec_token;
+	if ((e->flags & (SIFT_ROWLOCK_DELETED | SIFT_ROWLOCK_UPDATE_CHAIN)) != 0 && (e->flags & SIFT_ROWLOCK_COMMITTED_UPD) == 0)
+		updater = XidFromFullTransactionId(e->updater_fxid);
 	sift_tbl_rowlock_unlock(si);
-	return token;
+	if (!TransactionIdIsValid(snap->xmax) && TransactionIdIsNormal(updater) && !TransactionIdIsCurrentTransactionId(updater) &&
+		sift_xid_dirty_status(updater) == SIFT_XSTAT_RUNNING)
+		snap->xmax = updater;
 }
 
 SiftRowLockPeek
@@ -143,8 +150,8 @@ sift_tbl_rowlock_peek(Relation rel, uint64 tid)
 		return p;
 	if ((e->flags & SIFT_ROWLOCK_COL_DELTA) != 0 && (e->flags & SIFT_ROWLOCK_COMMITTED_UPD) == 0)
 		p = (SiftRowLockPeek) {.delta_xid = XidFromFullTransactionId(e->updater_fxid),.delta_cid = e->updater_cid};
-	else if ((e->flags & SIFT_ROWLOCK_COL_DELTA) == 0 && e->nholders > 0)
-		p.locker = e->holders[0].xid;
+	else if ((e->flags & SIFT_ROWLOCK_COL_DELTA) == 0 && !sift_rowlock_unheld(e))
+		p.locker = sift_rowlock_first_locker(e);
 	else if ((e->flags & SIFT_ROWLOCK_LAST_LOCKER) != 0)
 		p.locker = XidFromFullTransactionId(e->updater_fxid);
 	sift_tbl_rowlock_unlock(si);

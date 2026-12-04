@@ -42,6 +42,7 @@ TESTING_REGRESS += table/f2/owner_sql_search_path
 TESTING_REGRESS += table/f2/parity
 TESTING_REGRESS += table/f2/partition_point
 TESTING_REGRESS += table/f2/plans
+TESTING_REGRESS += table/f2/prepare_failed_rowlocks
 TESTING_REGRESS += table/f2/promote_open_cursor
 TESTING_REGRESS += table/f2/row_pack
 TESTING_REGRESS += table/f2/sample_rescan

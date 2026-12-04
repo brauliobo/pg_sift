@@ -123,7 +123,7 @@ src/col/f2/tier/sql.c	check_ttl_column	fixed	the attribute number is tested agai
 src/col/f2/l0/href_fetch.c	cursor_open	guarded	the table is the heap of the index the caller holds open: DROP TABLE and DROP INDEX wait for the lock of the index, and the index cannot be dropped before its table is locked
 src/col/f2/l0/stage.c	flush_deletes_chunk	guarded	st->relid is the relation of the transaction stage, which holds a lock on it since the first row it staged: DROP TABLE waits for the transaction
 src/col/f2/track.c	ctx_make	guarded	checks that the index is live before opening it under the firing statement’s table lock; index_open raises if it is missing
-src/col/f2/track.c	track_row	guarded	the cache resolved the index under the firing statement’s table lock and checked that it is live; index_open raises if the relation is missing
+src/col/f2/track.c	stage_for	guarded	ctx_make resolved the index (or the REINDEX CONCURRENTLY copy) under the firing statement’s table lock and checked that it is live; index_open raises if the relation is missing
 src/col/scope/decl.c	table_pairs_btree	guarded	roid comes from sift_conn_relation_oid with missing_ok and is tested with OidIsValid before the open; the lookup took the lock
 src/col/scope/decl.c	btree_unique	guarded	btree is the OID recorded_btree found among the indexes of the relation the caller opened and locked
 src/col/scope/decl.c	sift_scope_pairs_multiset	guarded	relid comes from sift_conn_relation_oid, which raises for a relation that does not exist and locks it

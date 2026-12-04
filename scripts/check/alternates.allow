@@ -248,6 +248,7 @@ test/expected/bm25/conflict_1.out	e94b13ff94665ed6dffedd51b4341e3aecc155c6	17	id
 test/expected/bm25/conflict_1.out	eba6c43bb42d7c6c93d3d271a0587c6592d50ba5	17	k | a | b |       v
 test/expected/col/alter_layout_1.out	5eb4fb419f4f1fda6ca65b316641c6ae755b1c22	17	expect
 test/expected/col/array/count_1.out	1e804a3b374645c6956eb74547d60d3f23605beb	18	-- the shapes of col/array/count after every kind of write, on the index of the
+test/expected/col/f2/jsonb_int_recheck_1.out	acfaff0c7f142fea047c4e98aaa0bac4d864bddf	17	plan
 test/expected/col/f2/limits_ios_1.out	1e907d3890cd64d040f6cb4c12b9ac4986c17dc8	17	suggest_stored_doc
 test/expected/col/f2/limits_ios_1.out	249561578dcfd0c9b91abb490c1d15337fe25019	17	ERROR:  column "vdoc" is a virtual generated column: no row stores its documents
 test/expected/col/f2/limits_ios_1.out	8481a0645a2c954df0f872340fa448023a6bfd4c	17	stored_column

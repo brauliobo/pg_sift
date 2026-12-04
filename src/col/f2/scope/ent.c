@@ -48,6 +48,7 @@ sift_f2s_parts_new(Relation rel, SiftF2Store *store, Relation heap, const SiftF2
 	p->scx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope strides");
 	p->xcx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope exclusion");
 	p->dcx2 = sift_mem_allocset_create(CurrentMemoryContext, "sift scope stride granule");
+	p->gone_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope gone rows");
 	p->dec_slot = -1;
 	p->batch_slot = -1;
 	for (int i = 0; i < SIFT_F2S_EXCL_SLOTS; i++)
@@ -119,7 +120,7 @@ scaled_ints(const SiftGranuleView *v, int leaf, RowSel sel, int64 unit, const ui
 	int64	   *t = (int64 *) col_ints(v, leaf, sel, nulls);
 
 	for (uint32 i = 0; unit != 1 && i < sel.n; i++)
-		t[i] *= unit;
+		t[i] = sift_scope_scale_time(t[i], unit);
 	return t;
 }
 
@@ -225,7 +226,7 @@ sift_f2s_decode_cols(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const ui
 static SiftScopeZone
 zone_of(const SiftZone *z, int64 unit)
 {
-	return (SiftScopeZone) {.min = z->min * unit,.max = z->max * unit,.nnull = z->nnull,.has_min_max = !(z->flags & SIFT_ZONE_NONE)};
+	return (SiftScopeZone) {.min = sift_scope_scale_time(z->min, unit),.max = sift_scope_scale_time(z->max, unit),.nnull = z->nnull,.has_min_max = !(z->flags & SIFT_ZONE_NONE)};
 }
 
 /* The source of a build: the zones of the part directories, and the rows decoded for the granules that need them */
@@ -561,8 +562,8 @@ ent_strides(void *arg, uint32 gidx, const SiftTimeStride **out)
 	if (p->sc->time_unit != 1)
 		for (int i = 0; i < n; i++)
 		{
-			st[i].time_min *= p->sc->time_unit;
-			st[i].time_max *= p->sc->time_unit;
+			st[i].time_min = sift_scope_scale_time(st[i].time_min, p->sc->time_unit);
+			st[i].time_max = sift_scope_scale_time(st[i].time_max, p->sc->time_unit);
 		}
 	*out = st;
 	return n;
@@ -662,14 +663,6 @@ ent_scan_stride(void *arg, uint32 gidx, uint32 stride, bool impure, int64 key, S
 		if (!(r->time_null[i] || sift_f2s_has_row(dead, nd, i) || (impure && (r->member_null[i] || !owns_member(p, r->member[i], key)))))
 			out[n++] = (SiftScopeNewest) {r->time[i], gidx, i};
 	return n;
-}
-
-bool
-sift_f2s_slot_dirty(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
-{
-	return s->dirty ||
-		(((!p->gone_read || p->gone_span.all || s->excl_zones != NULL) &&
-		  ((int) (s - p->s) >= p->n || p->need_summary_excl)) && sift_f2s_slot_excl(p, s));
 }
 
 static bool
@@ -822,8 +815,8 @@ ent_ring_zone(void *arg, uint32 gidx, uint32 ring, int64 *min, int64 *max)
 
 	if (z.flags & SIFT_ZONE_NONE)
 		return false;
-	*min = z.min * p->sc->ring_unit[ring - 1];
-	*max = z.max * p->sc->ring_unit[ring - 1];
+	*min = sift_scope_scale_time(z.min, p->sc->ring_unit[ring - 1]);
+	*max = sift_scope_scale_time(z.max, p->sc->ring_unit[ring - 1]);
 	return true;
 }
 

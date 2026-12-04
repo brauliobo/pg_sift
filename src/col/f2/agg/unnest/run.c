@@ -223,7 +223,7 @@ pull_spec(const UnRun *u)
 	ps.group = (u->nst + u->nmaps) > 0 ? palloc0((u->nst + u->nmaps) * sizeof(SiftF2PullGroup)) : NULL;
 	for (int i = 0; i < u->ncols; i++)
 	{
-		ps.col[i] = (SiftF2PullCol) {.leaf = u->cols[i].leaf,.type = !u->cols[i].member ? vec_type(u->cols[i].cls) : u->cols[i].map > 0 || u->cols[i].length ? SVEC_I64 : SVEC_F64};
+		ps.col[i] = (SiftF2PullCol) {.leaf = u->cols[i].leaf,.type = !u->cols[i].member ? vec_type(u->cols[i].cls) : u->cols[i].map > 0 || u->cols[i].length || u->cols[i].ileaf ? SVEC_I64 : SVEC_F64};
 		if (u->cols[i].mask > 0)
 			ps.mask[u->cols[i].mask - 1].leaf = u->cols[i].leaf;
 	}

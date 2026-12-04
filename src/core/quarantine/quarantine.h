@@ -45,8 +45,6 @@ extern bool sift_quarantine_cost(Relation index, double index_pages, Cost *start
 extern char *sift_quarantine_reason(Relation index);
 /* A function that has no result without the index (sift.facets): refused with a hint while the index is out of service */
 extern void sift_quarantine_require(Relation index, const char *what);
-/* The indexes of this database that are out of service, quoted and joined by commas, for the hint of a function that exists only inside a sift scan; NULL when none is known */
-extern const char *sift_quarantine_names(void);
 /* The same for a caller that read the metapage already (meta_flags) */
 extern bool sift_index_out(Relation index, uint32 meta_flags);
 

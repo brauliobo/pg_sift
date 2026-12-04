@@ -406,7 +406,11 @@ typedef struct SiftRefreshJob
 	uint32		npass;
 	const uint64 *retired_gens;
 	uint32		nretired_gens;
+	const int64 *changed;		/* ascending: the members whose pairs the refresh changes */
+	uint32		nchanged;
 } SiftRefreshJob;
+
+extern void sift_refresh_job_changed(SiftRefreshJob *job, const SiftScopeDirty *dirty, uint32 ndirty);
 
 /* join.c: one key of a new object from the nodes of the key in several objects */
 typedef struct SiftJoinSrc
@@ -536,7 +540,12 @@ extern SiftEntityMonthAcc *sift_em_begin(MemoryContext mcxt, SiftScopeShape shap
 extern void sift_em_set_abort(SiftEntityMonthAcc *a, volatile uint32 *flag);
 extern void sift_em_add_cube(SiftEntityMonthAcc *a, int64 entity_id, int32 month_id, uint8 is_excl, const SiftScopeCubeAcc *src);
 extern void sift_em_add_row(SiftEntityMonthAcc *a, int64 entity_id, const SiftScopeRows *r, uint32 row, uint8 is_excl);
-extern void sift_em_add_granule(SiftEntityMonthAcc *a, int64 entity_id, const SiftScopeGranCube *gc, const SiftScopeRows *rows, bool by_month, uint8 is_excl);
+/*
+ * A granule all of one entity (h->member.min): by month from its cube (gc, or read from src when NULL), or row by row when its cube cannot hold apart the
+ * rows of NULL time or holds no month of rows that all have one. True when it read the rows. The one fold of a build and of a refresh, so that both summarize such a granule alike
+ */
+extern bool sift_em_fold_granule(SiftEntityMonthAcc *a, const SiftScopeGranSource *src, uint32 gidx, const SiftScopeGranHead *h, const SiftScopeGranCube *gc,
+								 bool by_month, uint8 is_excl);
 extern void sift_em_drop(SiftEntityMonthAcc *a);
 /* Streams the summary into out; false and nothing when it has more entries than the rows of its build are worth */
 extern bool sift_em_finish(SiftEntityMonthAcc *a, SiftScopeWrite *out);

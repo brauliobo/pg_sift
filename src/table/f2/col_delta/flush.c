@@ -315,8 +315,7 @@ table_fallback(Relation rel, SiftF2Store *store, const SiftColDeltaStage *cd, co
 		sift_stage_add(rel, st, new_key, new_tid, by, cells, (const SiftCell *const *) elem);
 		sift_stage_delete_update(st, old_key, cur_tid, new_tid, by);
 		sift_tbl_f2_record_update(rel, cur_tid, new_tid, by.xid, by.cid);
-		if (sift_tbl_extra(store)->has_unique && !sift_tbl_rowlock_set_staged_range(rel, new_tid, new_tid, by.xid, by.sub))
-			sift_stage_flush(rel);
+		sift_tbl_f2_publish_staged(rel, store, new_tid, by, 0);
 		vslot->tts_tid = new_ip;
 		vslot->tts_tableOid = RelationGetRelid(rel);
 		if (rri->ri_NumIndices > 0)

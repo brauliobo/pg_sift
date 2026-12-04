@@ -52,7 +52,7 @@ sift_agg_base_rel_ok(PlannerInfo *root, RelOptInfo *rel)
 {
 	RangeTblEntry *rte;
 
-	if (rel->reloptkind != RELOPT_BASEREL || IS_DUMMY_REL(rel) || rel->lateral_relids != NULL || agg_query_has_rls(root))
+	if (rel->reloptkind != RELOPT_BASEREL || IS_DUMMY_REL(rel) || rel->lateral_relids != NULL || agg_query_has_rls(root) || !agg_rel_security_ok(root, rel))
 		return false;
 	rte = planner_rt_fetch(rel->relid, root);
 	return sift_agg_rte_stored(rte) && !rte->inh && rte->tablesample == NULL && sift_agg_rel_has_source(root, rel);
@@ -229,6 +229,31 @@ sift_agg_source_enter(Relation source, bool is_table, Snapshot snap)
 	PredicateLockRelation(heap, snap);
 	if (!is_table)
 		table_close(heap, NoLock);
+}
+
+bool
+sift_agg_plan_scan_quals(const PlanState *ps, List **conds, List **pred)
+{
+	const Plan *p = ps->plan;
+
+	switch (nodeTag(p))
+	{
+		case T_SeqScan:
+			*conds = p->qual;
+			*pred = NIL;
+			return true;
+		case T_IndexScan:
+			*conds = list_concat_copy(((const IndexScan *) p)->indexqualorig, p->qual);
+			*pred = RelationGetIndexPredicate(((const IndexScanState *) ps)->iss_RelationDesc);
+			return true;
+		case T_IndexOnlyScan:
+			*conds = list_concat(list_concat_copy(((const IndexOnlyScan *) p)->indexqual, ((const IndexOnlyScan *) p)->recheckqual),
+								 list_concat_copy(((const IndexOnlyScan *) p)->indexorderby, p->qual));
+			*pred = RelationGetIndexPredicate(((const IndexOnlyScanState *) ps)->ioss_RelationDesc);
+			return true;
+		default:
+			return false;
+	}
 }
 
 void

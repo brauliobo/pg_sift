@@ -11,6 +11,13 @@
 
 #define FUSED_TILE_LEN		256
 
+/* a NaN row of the argument of aggregate j for the group of row k of g->sel: one more distinct value (agg/group/nan.h) */
+static void
+nan_row(SiftAggGroup *g, AggSet *set, uint16 k, int j)
+{
+	((AggAcc *) (sift_ht_ext(&set->ht, g->slots[k]) + g->off[j]))->aux += 1;
+}
+
 void
 group_dist_fused_init(SiftAggGroup *g)
 {
@@ -218,7 +225,7 @@ fallback_rows_to_dist(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argve
 		if (!is_valid(v, r))
 		{
 			if (v->nan != NULL && acc_nan_row(v, r))
-				((AggAcc *) (sift_ht_ext(&set->ht, g->slots[k]) + g->off[j]))->aux += 1;
+				nan_row(g, set, k, j);
 			continue;
 		}
 		group_dist_row_to_dist(g, set, j, argvec, r, g->slots[k]);
@@ -420,18 +427,8 @@ group_dist_fused_group(SiftAggGroup *g, AggSet *set, int f, SiftVec *const *argv
 		if (!is_valid(v, r))
 		{
 			if (v->nan != NULL && acc_nan_row(v, r))
-			{
-				uint8	   *state = sift_ht_ext(&set->ht, g->slots[k]);
-				uint64		am = mask;
-
-				while (am != 0)
-				{
-					const int	arm = __builtin_ctzll(am);
-
-					((AggAcc *) (state + g->off[fg->aggs[arm]]))->aux += 1;
-					am &= am - 1;
-				}
-			}
+				for (uint64 am = mask; am != 0; am &= am - 1)
+					nan_row(g, set, k, fg->aggs[__builtin_ctzll(am)]);
 			continue;
 		}
 		if (set->fused_moved[f])
@@ -549,8 +546,14 @@ group_dist_fused_single(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *arg
 	{
 		const uint16 r = g->sel[k];
 
-		if (!group_row_takes(g, a, r) || !is_valid(v, r))
+		if (!group_row_takes(g, a, r))
 			continue;
+		if (!is_valid(v, r))
+		{
+			if (v->nan != NULL && acc_nan_row(v, r))
+				nan_row(g, set, k, j);
+			continue;
+		}
 		if (set->fused_moved[f])
 		{
 			group_dist_row_to_dist(g, set, j, argvec, r, g->slots[k]);
@@ -718,6 +721,8 @@ group_dist_tiered_free_set(AggSet *set)
 		pfree(set->tiered_in_dist);
 	set->tiered = NULL;
 	set->tiered_in_dist = NULL;
+	for (int k = 0; set->dist_tier != NULL && k < set->owner->ndist; k++)
+		set->dist_tier[k] = DIST_TIER_IDLE;
 	for (int f = 0; set->fused != NULL && f < set->owner->nfused; f++)
 		if (set->fused[f] != NULL)
 			sift_fused_free(set->fused[f]);
@@ -730,6 +735,21 @@ group_dist_tiered_free_set(AggSet *set)
 	set->fused = NULL;
 	set->fused_moved = NULL;
 	set->fused_in_dist = NULL;
+}
+
+void
+group_dist_gflat_free(AggSet *set)
+{
+	for (int k = 0; set->gflat != NULL && k < set->owner->ndist; k++)
+		if (set->gflat[k] != NULL)
+			sift_du64g_free(set->gflat[k]);
+	if (set->gflat != NULL)
+	{
+		pfree(set->gflat);
+		pfree(set->dist_tier);
+	}
+	set->gflat = NULL;
+	set->dist_tier = NULL;
 }
 
 uint64

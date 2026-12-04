@@ -21,15 +21,26 @@ typedef enum ErrKind
 	E_TSRANGE,
 	E_DATERANGE,
 	E_SUBSTR,
-	E_EPOCH
+	E_EPOCH,
+	E_HOST
 } ErrKind;
 
-/* the first row of the batch that has an error, and its kind; an operation that finds one in a lower row than the noted takes its place */
+/* the first row of the batch that has an error, and its kind; an operation that finds one in a lower row than the noted takes its place. An operation that calls a function of the host
+ * keeps the row it is at in at: an error the function raises for that row is the host error host (E_HOST) */
 typedef struct Fail
 {
 	int32		row;
 	uint8		kind;
+	int32		at;
+	void	   *host;
 } Fail;
+
+/* the rows of word w below the first row that failed: the rows the operations after it still compute */
+static inline uint64
+fail_live(const Fail *f, int w)
+{
+	return f->row >= 64 * (w + 1) ? ~UINT64CONST(0) : f->row <= 64 * w ? 0 : (UINT64CONST(1) << (f->row - 64 * w)) - 1;
+}
 
 static inline void
 note(Fail *f, int row, ErrKind kind)

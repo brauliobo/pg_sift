@@ -15,6 +15,8 @@
 #include "lib/stringinfo.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/clauses.h"
+#include "optimizer/optimizer.h"
 #include "utils/builtins.h"
 #include "utils/fmgroids.h"
 #include "utils/jsonb.h"
@@ -24,6 +26,7 @@
 
 #include "agg/jsonpath.h"
 #include "agg/qual/contains.h"
+#include "agg/safety.h"
 #include "col/col.h"
 #include "col/am.h"
 #include "core/compat.h"
@@ -546,6 +549,13 @@ sift_agg_contains_quals(const SiftAggRel *rel, const Expr *clause)
 	return lower_clause(&l, clause) ? l.tests : NIL;
 }
 
+/* An expression a fold may drop unevaluated: PostgreSQL evaluates it for each row, and it raises nothing, calls nothing volatile and starts no sub-plan */
+static bool
+discardable(Node *n)
+{
+	return !agg_node_may_raise(n) && !contain_volatile_functions(n) && !contain_subplans(n);
+}
+
 Node *
 sift_agg_null_test_folded(const SiftAggRel *rel, const Node *n)
 {
@@ -557,10 +567,12 @@ sift_agg_null_test_folded(const SiftAggRel *rel, const Node *n)
 	if (nt != NULL && !nt->argisrow && IsA(nt->arg, Var) && ((const Var *) nt->arg)->varno == rel->relid && ((const Var *) nt->arg)->varlevelsup == 0 &&
 		bms_is_empty(((const Var *) nt->arg)->varnullingrels) && bms_is_member(((const Var *) nt->arg)->varattno, rel->notnull))
 		return (Node *) makeBoolConst(nt->nulltesttype == IS_NOT_NULL, false);
-	if (arg == NULL || !IsA(arg, NullTest))
+	if (arg == NULL || !IsA(arg, NullTest) || ((const NullTest *) arg)->argisrow)
 		return NULL;
 	if (bt != NULL && (bt->booltesttype == IS_TRUE || bt->booltesttype == IS_NOT_FALSE))
 		return copyObject((Node *) arg);
+	if (bt != NULL && (bt->booltesttype == IS_UNKNOWN || bt->booltesttype == IS_NOT_UNKNOWN))
+		return discardable((Node *) ((const NullTest *) arg)->arg) ? (Node *) makeBoolConst(bt->booltesttype == IS_NOT_UNKNOWN, false) : NULL;
 	flip = copyObject((NullTest *) arg);
 	flip->nulltesttype = flip->nulltesttype == IS_NULL ? IS_NOT_NULL : IS_NULL;
 	return (Node *) flip;

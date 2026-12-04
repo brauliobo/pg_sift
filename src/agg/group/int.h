@@ -432,6 +432,13 @@ group_dist_tiers(const SiftAggGroup *g)
 	return g->dist_put == NULL && !g->dist_done;
 }
 
+/* the distinct path of a set of keys folds the NaN rows of the aggregate itself (agg/group/dist_tiered.c: a tiered state keeps them in its tag, a fused one in aux), so no other fold may */
+static inline bool
+group_dist_folds_nan(const SiftAggGroup *g, const SiftAggCall *a)
+{
+	return group_dist_tiers(g) && sift_agg_distinct_fusable(a);
+}
+
 extern void group_dist_init(SiftAggGroup *g);
 /* The rows of take (a bitmap of n_raw rows) of the batch for the COUNT(DISTINCT) aggregate j of a set of no keys */
 extern void group_dist_plain(SiftAggGroup *g, AggSet *set, int j, uint16 n_raw, const uint64 *take, SiftVec *const *argvec);
@@ -486,6 +493,8 @@ extern void group_dist_flush_set(SiftAggGroup *g, AggSet *set);
 extern void group_dist_tiered_finish(SiftAggGroup *g, AggSet *set);
 extern bool group_dist_fused_counted(const SiftAggGroup *g, const AggSet *set, int k);
 extern void group_dist_tiered_free_set(AggSet *set);
+/* the grouped flat sets of a set of keys and the tier of each distinct slot, allocated together (gflat_of, ensure_tiered_arrays) */
+extern void group_dist_gflat_free(AggSet *set);
 extern uint64 group_dist_tiered_live_bytes(const SiftAggGroup *g, const AggSet *set);
 
 /* group_rec.c: the bulk records of sift_agg_group_bulk_begin. settle: when the group table holds groups too (or K best are asked), the records go to the table; else they are the groups */

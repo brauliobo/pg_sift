@@ -75,12 +75,6 @@ init_pages(Relation rel)
 }
 
 void
-sift_tbl_f2_init_layout(Relation rel)
-{
-	init_pages(rel);
-}
-
-void
 sift_tbl_f2_relation_set_new_filelocator(Relation rel, const RelFileLocator *newrlocator, char persistence, TransactionId *freezeXid, MultiXactId *minmulti)
 {
 	SMgrRelation srel;
@@ -98,6 +92,8 @@ sift_tbl_f2_relation_set_new_filelocator(Relation rel, const RelFileLocator *new
 		smgrcreate(srel, INIT_FORKNUM, false);
 		log_smgrcreate(newrlocator, INIT_FORKNUM);
 	}
+	if (persistence == RELPERSISTENCE_TEMP)
+		sift_col_meta_init_smgr(srel, MAIN_FORKNUM, false, SIFT_AM_TABLE, NEW_TABLE_COMPAT(), 0, 0);
 	smgrclose(srel);
 	sift_stage_flush_with_deletes(rel);
 	sift_stage_discard(rel);
@@ -584,6 +580,9 @@ sift_tbl_f2_index_build_range_scan(Relation table_rel, Relation index_rel, struc
 	}
 	if (progress)
 		pgstat_progress_update_param(PROGRESS_CREATEIDX_TUPLES_DONE, (int64) reltuples);
+	/* a column delta changed a row in place, as a HOT update of a heap: the index misses the old value a snapshot older than the delta reads (a broken HOT chain) */
+	if (!index_info->ii_Concurrent && sift_tbl_f2_scan_saw_col_delta(scan))
+		index_info->ii_BrokenHotChain = true;
 	table_endscan(scan);
 	if (own_scan && index_info->ii_Concurrent)
 		UnregisterSnapshot(snapshot);

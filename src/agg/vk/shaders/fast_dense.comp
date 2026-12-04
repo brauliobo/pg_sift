@@ -157,7 +157,7 @@ void main()
 				uint g = row_group(i);
 
 				if (g == NO_GROUP)
-					report_error(r + i, 8u, 0u);
+					report_error(r + i, VE_RANGE, 0u);
 				else
 					row_add(g, i, all_rows);
 			}

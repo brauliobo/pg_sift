@@ -157,22 +157,7 @@ sift_agg_scope_exprs(const ScopePlan *p)
 	if (p->spec.topk && p->spec.limit == 0)
 		l = lappend(l, p->root->parse->limitCount);
 	if (p->spec.scan)
-	{
-		sift_agg_collect_params((Node *) p->scan_spec.vqual, &l);
-		if (p->scan_spec.ext != NULL)
-		{
-			sift_agg_collect_params((Node *) p->scan_spec.ext->where, &l);
-			sift_agg_collect_params((Node *) p->scan_spec.ext->heap_where, &l);
-			foreach_ptr(List, tq, p->scan_spec.ext->test_quals)
-			{
-				sift_agg_collect_params((Node *) linitial(tq), &l);
-				sift_agg_collect_params((Node *) lsecond(tq), &l);
-				sift_agg_collect_params((Node *) lthird(tq), &l);
-			}
-		}
-		foreach_ptr(List, item, p->scan_spec.pgexpr)
-			sift_agg_collect_params((Node *) linitial(item), &l);
-	}
+		sift_agg_spec_collect_params(&p->scan_spec, &l);
 	return l;
 }
 

@@ -32,7 +32,7 @@ sift_scope_day_start(int32 day_id)
 {
 	if (day_id <= sift_scope_day_of(PG_INT64_MIN))
 		return PG_INT64_MIN;
-	if (day_id > sift_scope_day_of(PG_INT64_MAX))
+	if (day_id >= sift_scope_day_of(PG_INT64_MAX))
 		return PG_INT64_MAX;
 	return (int64) day_id * SIFT_AGG_USECS_PER_DAY;
 }

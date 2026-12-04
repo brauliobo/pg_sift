@@ -42,6 +42,9 @@ extern bool sift_agg_step_open(MemoryContext cx, const Node *e, Index relid, Sif
  */
 extern void sift_agg_step_runs(const SiftAggStep *st, const SiftVec *v, const SiftBatchSel *bs, SiftBatchSel *heads, uint16 *head_of);
 
+/* The zone PostgreSQL reads the name as (DecodeTimezoneName): a fixed-offset abbreviation (CET is +01:00 all year), the zone of a dynamic one, else the zone of that name; NULL: none */
+extern pg_tz *sift_agg_resolve_tz(const char *name);
+
 /* e is a constant zone name that PostgreSQL reads now as a zone of offset 0 at every instant: an abbreviation (from PostgreSQL 18 the session zone's first) of offset 0, else a zone of UTC */
 extern bool sift_agg_utc_zone(const Node *e);
 

@@ -362,6 +362,26 @@ BEGIN
 		advice := format('6.0 drops sift.table_paths_maintained and creates it again with the declared paths keyed by sift.tblref, which a dependent view stops: drop %s before ALTER EXTENSION pg_sift UPDATE and create it again after', r.dep);
 		RETURN NEXT;
 	END LOOP;
+	-- a 6.0 release candidate whose sift.status has no stale_scopes: the update drops sift.status(regclass) and sift.indexes and makes them again (15-unified-api.sql), which an object that
+	-- depends on either stops (the rule of sift.indexes itself is the extension's)
+	IF NOT 'stale_scopes' = ANY (coalesce((SELECT proargnames FROM pg_proc WHERE oid = to_regprocedure('sift.status(regclass)')), ARRAY['stale_scopes'])) THEN
+		FOR r IN SELECT DISTINCT CASE d.classid WHEN 'pg_rewrite'::regclass THEN (SELECT w.ev_class::regclass::text FROM pg_rewrite w WHERE w.oid = d.objid)
+												  WHEN 'pg_proc'::regclass THEN d.objid::regprocedure::text
+												  ELSE pg_describe_object(d.classid, d.objid, d.objsubid) END AS dep,
+						CASE d.refclassid WHEN 'pg_proc'::regclass THEN 'sift.status(regclass)' ELSE 'sift.indexes' END AS used
+				 FROM pg_depend d
+				 WHERE ((d.refclassid = 'pg_proc'::regclass AND d.refobjid = to_regprocedure('sift.status(regclass)'))
+						OR (d.refclassid = 'pg_class'::regclass AND d.refobjid = to_regclass('sift.indexes')))
+				   AND d.deptype = 'n'
+				   AND (d.classid <> 'pg_rewrite'::regclass OR (SELECT w.ev_class FROM pg_rewrite w WHERE w.oid = d.objid) IS DISTINCT FROM to_regclass('sift.indexes'))
+				   AND NOT EXISTS (SELECT 1 FROM pg_depend e WHERE e.classid = d.classid AND e.objid = d.objid AND e.deptype = 'e')
+				 ORDER BY 1, 2
+		LOOP
+			ord := 5; phase := 'pre_dep'; object := r.dep; kind := 'dependency'; detected := 'depends on ' || r.used; status := 'blocker'; action_sql := NULL; size_bytes := NULL;
+			advice := format('the update drops %s and creates it again with the stale_scopes column, which a dependent object stops: drop %s before ALTER EXTENSION pg_sift UPDATE and create it again after', r.used, r.dep);
+			RETURN NEXT;
+		END LOOP;
+	END IF;
 	FOR r IN SELECT p.oid::regprocedure::text AS fn
 			 FROM pg_proc p
 			 WHERE p.pronamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace, 'sift'::regnamespace, 'sift_internal'::regnamespace)

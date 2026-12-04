@@ -97,8 +97,8 @@ typedef struct SiftTblF2Extra
 	SiftTblTidPool pool;
 	bool		initialized;
 	bool		has_wide;		/* some attribute may hold a value over SIFT_TBL_WIDE_THRESHOLD */
-	bool		has_unique;		/* a unique index: its check of a conflict must find a staged row of a running insert (publish_staged in f2_dml.c) */
-	bool		has_exclusion;	/* an exclusion constraint: its check of a conflict reads the values of the row, so a speculative insert writes the stage at once */
+	bool		has_unique;		/* a unique index: its check of a conflict must find a staged row of a running insert (sift_tbl_f2_publish_staged) */
+	bool		has_exclusion;	/* an exclusion constraint: its check of a conflict reads the values of the row, so every staged row is written at once (sift_tbl_f2_publish_staged) */
 	Bitmapset  *key_attrs;		/* the attributes of the unique and primary key indexes, for the lock mode of an UPDATE */
 	Bitmapset  *hot_blocking_attrs;	/* the attributes of every index but the summarising ones: an UPDATE that changes one is no column delta */
 	Bitmapset  *summarized_attrs;	/* the attributes of the summarising indexes (BRIN) */
@@ -306,8 +306,8 @@ extern void sift_tbl_f2_vis_begin(SiftTblVis *v, Relation rel, Snapshot snap);
 extern uint16 sift_tbl_f2_vis_granule(SiftTblVis *v, SiftF2GranuleBuf *gb, const SiftPendDelIndex *pdel, uint64 *sel);
 extern bool sift_tbl_f2_vis_row(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPendDelIndex *pdel);
 
-/* The same for one row fetched by address, whose pending delete sift_tbl_f2_pending_dead answered */
-extern bool sift_tbl_f2_vis_point(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, bool pending_dead);
+/* The same for one row fetched by address: its pending deletes are those of the entry of its partition and of the stage */
+extern bool sift_tbl_f2_vis_point(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPartitionEntry *entry);
 extern bool sift_tbl_f2_pending_dead(SiftTblVis *v, const SiftPartitionEntry *entry, uint64 tid);
 
 /* The pending deletes of the partition the snapshot sees, as an index (NULL: none) */
@@ -397,6 +397,12 @@ extern bool sift_tbl_f2_scan_bitmap_next_tuple(TableScanDesc scan, TupleTableSlo
 extern bool sift_tbl_f2_scan_sample_next_block(TableScanDesc scan, struct SampleScanState *scanstate);
 extern bool sift_tbl_f2_scan_sample_next_tuple(TableScanDesc scan, struct SampleScanState *scanstate, TupleTableSlot *slot);
 
+/* Writes the column deltas the stage holds for the host; true when it did, and the patches a reader read before are old */
+extern bool sift_tbl_f2_flush_host_pending(Relation rel);
+/* The scan read a part of a partition that has column deltas */
+extern bool sift_tbl_f2_scan_saw_col_delta(TableScanDesc scan);
+/* A row the (sub)transaction of by staged at tid is made findable by the checks of the unique indexes and exclusion constraints of other transactions (token: of a speculative insert) */
+extern void sift_tbl_f2_publish_staged(Relation rel, SiftF2Store *store, uint64 tid, SiftStageBy by, uint32 token);
 extern void sift_tbl_f2_tuple_insert(Relation rel, TupleTableSlot *slot, CommandId cid, SiftTamOptions options, struct BulkInsertStateData *bistate);
 extern void sift_tbl_f2_tuple_insert_speculative(Relation rel, TupleTableSlot *slot, CommandId cid, SiftTamOptions options, struct BulkInsertStateData *bistate, uint32 specToken);
 extern void sift_tbl_f2_tuple_complete_speculative(Relation rel, TupleTableSlot *slot, uint32 specToken, bool succeeded);
@@ -419,8 +425,6 @@ extern void sift_tbl_f2_vacuum_dead_tids(void *vac_ctx, const uint64 *tids, uint
 /* The versions of OldTable (any format) that a snapshot may still read, written into the empty NewTable under an exclusive lock (sift.upgrade_table); returns their number */
 extern double sift_tbl_f2_rewrite_rows(Relation OldTable, Relation NewTable, TransactionId OldestXmin);
 
-/* The first writer of a relation that has no blocks yet: the layout of Format 2.0 in block 0 (a table made with its layout is not asked) */
-extern void sift_tbl_f2_init_layout(Relation rel);
 
 /* ---- sift.upgrade_table (f2_upgrade.c) ---- */
 

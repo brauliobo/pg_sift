@@ -547,7 +547,10 @@ repin_shm_snapshot(SiftPlanSnapshot *s)
 	return true;
 }
 
-/* Reads the directory and the part lists that moved since s was loaded into s->cx; reads zero-copy from SiftShmManifestSnap when available */
+/*
+ * Reads the directory and the part lists that moved since s was loaded, zero-copy from SiftShmManifestSnap when available and otherwise in scratch memory that an
+ * error or a cancel frees with the statement; only a read that completed is copied into s->cx, so s is left as it was when a read fails
+ */
 static void
 load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 {
@@ -621,75 +624,53 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 		}
 
 		{
-			/* MEM[MEM-IDLE-07]: cachebudget plan snapshot ctx (L1 handle table; partition/part arrays zero-copy in SHM when available) */
-			MemoryContext prev = MemoryContextSwitchTo(s->cx);
-			SiftPlanPartList *lists = palloc0(Max(mr.n, 1) * sizeof(SiftPlanPartList));
+			SiftPlanPartList *read = palloc0(Max(mr.n, 1) * sizeof(SiftPlanPartList));
 			bool	   *reused = palloc0(Max(s->npartitions, 1));
+			bool	   *fresh = palloc0(Max(mr.n, 1));
+			SiftPlanPartList *lists;
 			SiftPartitionEntry *entries = NULL;
 			SiftManifestScopeRef *kept = NULL;
 			bool		keep_card;
 
-			reuse_lists(s, &mr, lists, reused, new_shm == NULL);
+			reuse_lists(s, &mr, read, reused, new_shm == NULL);
 			for (int i = 0; i < mr.n; i++)
 			{
-				if (lists[i].parts != NULL)
-					continue;
-				lists[i].part_id = mr.entries[i].part_id;
-				lists[i].manifest_gen = mr.entries[i].manifest_gen;
-				if (mr.entries[i].nparts == 0)
-				{
-					lists[i].nparts = 0;
-					lists[i].parts = NULL;
-					lists[i].shm_borrowed = new_shm != NULL;
-					continue;
-				}
-				if (new_shm != NULL)
-				{
-					const ShmPartList *l;
+				const ShmPartList *l;
 
-					l = sift_shm_snap_part_list(new_shm, (uint32) i);
-					if (l != NULL && l->manifest_gen == mr.entries[i].manifest_gen)
+				if (read[i].parts != NULL)
+					continue;
+				read[i].part_id = mr.entries[i].part_id;
+				read[i].manifest_gen = mr.entries[i].manifest_gen;
+				read[i].shm_borrowed = new_shm != NULL;
+				if (mr.entries[i].nparts == 0)
+					continue;
+				l = new_shm != NULL ? sift_shm_snap_part_list(new_shm, (uint32) i) : NULL;
+				if (l == NULL || l->manifest_gen != mr.entries[i].manifest_gen)
+				{
+					SiftPartDesc *parts = sift_manifest_read_parts(rel, &mr.entries[i], &read[i].nparts);
+
+					PLAN_STAT(partlists_read, 1);
+					l = new_shm != NULL && read[i].nparts > 0 ? shm_list_install_pinned(new_shm, i, read[i].manifest_gen, parts, read[i].nparts) : NULL;
+					if (l == NULL || l->manifest_gen != mr.entries[i].manifest_gen)
 					{
-						lists[i].nparts = (int) l->nparts;
-						lists[i].parts = (SiftPartDesc *) l->parts;
-						lists[i].shm_borrowed = true;
+						read[i].parts = read[i].nparts > 0 ? parts : NULL;
+						read[i].shm_borrowed = read[i].nparts == 0 && new_shm != NULL;
+						fresh[i] = read[i].nparts > 0;
 						continue;
 					}
-					{
-						MemoryContext cur = MemoryContextSwitchTo(prev);
-						SiftPartDesc *tmp = sift_manifest_read_parts(rel, &mr.entries[i], &lists[i].nparts);
+				}
+				read[i].nparts = (int) l->nparts;
+				read[i].parts = (SiftPartDesc *) l->parts;
+			}
 
-						PLAN_STAT(partlists_read, 1);
-						if (lists[i].nparts > 0)
-							l = shm_list_install_pinned(new_shm, i, lists[i].manifest_gen, tmp, lists[i].nparts);
-						else
-							l = NULL;
-						MemoryContextSwitchTo(cur);
-						if (l != NULL && l->manifest_gen == mr.entries[i].manifest_gen)
-						{
-							lists[i].parts = (SiftPartDesc *) l->parts;
-							lists[i].shm_borrowed = true;
-						}
-						else if (lists[i].nparts > 0)
-						{
-							lists[i].parts = MemoryContextAlloc(s->cx, (Size) lists[i].nparts * sizeof(SiftPartDesc));
-							memcpy(lists[i].parts, tmp, (Size) lists[i].nparts * sizeof(SiftPartDesc));
-							lists[i].shm_borrowed = false;
-						}
-						else
-						{
-							lists[i].parts = NULL;
-							lists[i].shm_borrowed = true;
-						}
-						pfree(tmp);
-					}
-				}
-				else
-				{
-					lists[i].parts = read_parts_exact(s->cx, prev, rel, &mr.entries[i], &lists[i].nparts);
-					lists[i].shm_borrowed = false;
-					PLAN_STAT(partlists_read, 1);
-				}
+			/* MEM[MEM-IDLE-07]: cachebudget plan snapshot ctx (L1 handle table; partition/part arrays zero-copy in SHM when available) */
+			MemoryContextSwitchTo(s->cx);
+			lists = palloc(Max(mr.n, 1) * sizeof(SiftPlanPartList));
+			for (int i = 0; i < mr.n; i++)
+			{
+				lists[i] = read[i];
+				if (fresh[i])
+					lists[i].parts = memcpy(palloc(read[i].nparts * sizeof(SiftPartDesc)), read[i].parts, read[i].nparts * sizeof(SiftPartDesc));
 			}
 
 			if (new_shm != NULL)
@@ -863,7 +844,12 @@ sift_plan_cache_get(Relation rel, MemoryContext mcxt)
 	{
 		load(s, rel, &meta);
 		PLAN_STAT(refreshes, 1);
-		return pin(s, mcxt);
+		pin(s, mcxt);
+		if (s->size > sift_cache_limit_bytes())
+			retire(s);
+		else
+			(void) sift_cache_commit();
+		return s;
 	}
 	if (s != NULL)
 		retire(s);

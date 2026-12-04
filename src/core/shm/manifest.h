@@ -222,7 +222,8 @@ extern const void *sift_shm_snap_scopes(const SiftShmManifestSnap *snap);
 extern const void *sift_shm_snap_part_list(const SiftShmManifestSnap *snap, uint32 p);
 /*
  * The snapshot of the index when it is of manifest version `version`, read inside an epoch: fn runs on it with no count taken in its refcount (no write to a line that readers share), and the snapshot is
- * not freed until fn returns. fn must be short, take no lock of the registry and not call back into it. False where the registry has no snapshot of that version.
+ * not freed until fn returns. fn must be short, take no lock of the registry and not call back into it, save to install a list: one the pool had no room for has the coldest snapshots
+ * evicted once the epoch is left, and fn runs once more. False where the registry has no snapshot of that version.
  */
 typedef void (*SiftShmSnapFn) (const SiftShmManifestSnap *snap, void *arg);
 extern bool sift_shm_snap_with_epoch(const RelFileLocator *locator, uint64 version, SiftShmSnapFn fn, void *arg);

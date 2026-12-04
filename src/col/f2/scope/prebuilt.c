@@ -10,6 +10,7 @@
 #include "storage/bufmgr.h"
 
 #include "col/compress.h"
+#include "col/dsmreg.h"
 #include "col/f2/scope/scope.h"
 #include "col/scope/scope.h"
 #include "core/f2/meta.h"
@@ -246,6 +247,16 @@ hot_hdr_slot_end(const ScopeChunkReader *r)
 	return end;
 }
 
+/* sift.test_dsm_fail names scope_flip: the flip fails with a page of its record locked */
+static void
+flip_fault(void)
+{
+#ifdef SIFT_TESTING
+	if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "scope_flip") != NULL)
+		ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: the in-place flip of a prebuilt summary fails with a page locked (scope_flip)")));	/* check-errors: allow */
+#endif
+}
+
 /*
  * WAL-log an in-place overwrite of [stream_off, stream_off + len + zero_tail) on a PREBUILT
  * data-stream part (unreferenced by any active reader), computing the exact CRC32C delta.
@@ -259,10 +270,9 @@ patch_stream_range(Relation rel, const SiftPart *part, uint64 stream_off,
 	uint64		done = 0;
 	pg_crc32c	old_crc,
 				new_crc;
-	SiftXlog	x = {0};
+	SiftXlog   *x = palloc0(sizeof(SiftXlog));
 	BlockNumber prev_blk = InvalidBlockNumber;
-	Buffer		bufs[MAX_GENERIC_XLOG_PAGES];
-	volatile int nbufs = 0;
+	uint32		holdoff = InterruptHoldoffCount;
 
 	INIT_CRC32C(old_crc);
 	INIT_CRC32C(new_crc);
@@ -284,18 +294,13 @@ patch_stream_range(Relation rel, const SiftPart *part, uint64 stream_off,
 						work;
 			char	   *dst;
 
-			if (nbufs == MAX_GENERIC_XLOG_PAGES || (nbufs > 0 && blk <= prev_blk))
-			{
-				sift_xlog_finish(&x);
-				for (int i = 0; i < nbufs; i++)
-					UnlockReleaseBuffer(bufs[i]);
-				nbufs = 0;
-				prev_blk = InvalidBlockNumber;
-			}
-			if (nbufs == 0)
-				x = sift_xlog_start(rel);
+			if (x->n == MAX_GENERIC_XLOG_PAGES || (x->n > 0 && blk <= prev_blk))
+				sift_xlog_done(x);
+			if (x->n == 0)
+				*x = sift_xlog_start(rel);
 			buf = sift_blk_read(rel, blk, BUFFER_LOCK_EXCLUSIVE);
-			bufs[nbufs++] = buf;
+			work = sift_xlog_register(x, buf, 0);
+			flip_fault();
 			prev_blk = blk;
 			orig = BufferGetPage(buf);
 			sift_page_expect(rel, orig, blk, SIFT_PT_DATA, part->hdr.part_gen, part->hdr.part_id);
@@ -304,7 +309,6 @@ patch_stream_range(Relation rel, const SiftPart *part, uint64 stream_off,
 								 "Block %u: in-place scope patch [%llu, %llu) exceeds used %u.",
 								 blk, (unsigned long long) in_page, (unsigned long long) (in_page + take),
 								 SiftPageGetUsed(orig));
-			work = sift_xlog_register(&x, buf, 0);
 			dst = SiftPageGetData(work) + in_page;
 			COMP_CRC32C(old_crc, SiftPageGetData(orig) + in_page, (Size) take);
 			if (done < len)
@@ -321,22 +325,15 @@ patch_stream_range(Relation rel, const SiftPart *part, uint64 stream_off,
 			off += take;
 			done += take;
 		}
-		if (nbufs > 0)
-		{
-			sift_xlog_finish(&x);
-			for (int i = 0; i < nbufs; i++)
-				UnlockReleaseBuffer(bufs[i]);
-			nbufs = 0;
-		}
+		sift_xlog_done(x);
 	}
 	PG_CATCH();
 	{
-		sift_xlog_abort(&x);
-		for (int i = 0; i < nbufs; i++)
-			UnlockReleaseBuffer(bufs[i]);
+		sift_xlog_catch_release(x, holdoff, InvalidBuffer);
 		PG_RE_THROW();
 	}
 	PG_END_TRY();
+	pfree(x);
 	FIN_CRC32C(old_crc);
 	FIN_CRC32C(new_crc);
 	*delta_crc = old_crc ^ new_crc;
@@ -347,24 +344,26 @@ patch_header_page(Relation rel, const SiftPart *part, const ScopeChunkTreeHdr *c
 				  const char *hdr_data, uint32 hdr_len, uint32 hot_hdr_off, uint64 hdr_span,
 				  uint32 crc_delta, bool inline_stream)
 {
-	SiftXlog	x = {0};
-	volatile Buffer hbuf = InvalidBuffer;
+	SiftXlog   *x = palloc0(sizeof(SiftXlog));
+	uint32		holdoff = InterruptHoldoffCount;
 
 	PG_TRY();
 	{
+		Buffer		hbuf;
 		Page		orig,
 					hpage;
 		SiftPartHeaderData *ph;
 		SiftSecDirEntry *sdir;
 		int			sec_idx = -1;
 
-		x = sift_xlog_start(rel);
+		*x = sift_xlog_start(rel);
 		hbuf = sift_blk_read(rel, part->header_blk, BUFFER_LOCK_EXCLUSIVE);
+		hpage = sift_xlog_register(x, hbuf, 0);
+		flip_fault();
 		orig = BufferGetPage(hbuf);
 		sift_page_expect(rel, orig, part->header_blk, SIFT_PT_PARTHDR, part->hdr.part_gen, part->hdr.part_id);
 		if (!sift_page_sum_ok(orig))
 			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Block %u: part header checksum mismatch.", part->header_blk);
-		hpage = sift_xlog_register(&x, hbuf, 0);
 		ph = (SiftPartHeaderData *) SiftPageGetData(hpage);
 		sdir = (SiftSecDirEntry *) (SiftPageGetData(hpage) + ph->secdir_off);
 		for (uint16 i = 0; i < ph->nsec; i++)
@@ -389,18 +388,15 @@ patch_header_page(Relation rel, const SiftPart *part, const ScopeChunkTreeHdr *c
 		else if (!(sdir[sec_idx].flags & SIFT_SEC_FLAG_NO_CRC))
 			sdir[sec_idx].crc32c ^= crc_delta;
 		sift_page_seal(hpage);
-		sift_xlog_finish(&x);
-		UnlockReleaseBuffer(hbuf);
-		hbuf = InvalidBuffer;
+		sift_xlog_done(x);
 	}
 	PG_CATCH();
 	{
-		sift_xlog_abort(&x);
-		if (BufferIsValid(hbuf))
-			UnlockReleaseBuffer(hbuf);
+		sift_xlog_catch_release(x, holdoff, InvalidBuffer);
 		PG_RE_THROW();
 	}
 	PG_END_TRY();
+	pfree(x);
 }
 
 /*

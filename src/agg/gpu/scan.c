@@ -7,10 +7,8 @@
  */
 #include "postgres.h"
 
-#include "access/stratnum.h"
 #include "miscadmin.h"
 #include "utils/guc.h"
-#include "utils/lsyscache.h"
 #include "utils/memutils.h"
 
 #include "agg/gpu/cost.h"
@@ -460,7 +458,8 @@ raise_program_error(const SiftVkResult *res)
 		{SIFT_VK_PE_DIV0, ERRCODE_DIVISION_BY_ZERO, "division by zero"},
 		{SIFT_VK_PE_FLOAT_OVF, ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE, "value out of range: overflow"},
 		{SIFT_VK_PE_FLOAT_UNF, ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE, "value out of range: underflow"},
-		{SIFT_VK_PE_TIME, ERRCODE_DATETIME_VALUE_OUT_OF_RANGE, "timestamp out of range"}
+		{SIFT_VK_PE_TIME, ERRCODE_DATETIME_VALUE_OUT_OF_RANGE, "timestamp out of range"},
+		{SIFT_VK_PE_DATE, ERRCODE_DATETIME_VALUE_OUT_OF_RANGE, "date out of range for timestamp"}
 	};
 
 	for (size_t i = 0; i < lengthof(errors); i++)

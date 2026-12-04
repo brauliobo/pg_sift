@@ -15,6 +15,7 @@
 #include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
 #include "optimizer/paths.h"
+#include "optimizer/tlist.h"
 #include "parser/parsetree.h"
 #include "utils/hsearch.h"
 #include "utils/memutils.h"
@@ -675,10 +676,26 @@ sift_agg_compile_partitions(PlannerInfo *root, RelOptInfo *parent, RelOptInfo *o
 	return true;
 }
 
+/* Column i of the partition key (key) is a key of the group that sets rows apart no finer than the partitions: its equality is one of the key's operator family, and values equal under the
+ * collation of the group are equal under the key's */
+static bool
+groups_by_part_key(PlannerInfo *root, const RelOptInfo *parent, int i, const Node *key)
+{
+	foreach_node(SortGroupClause, sgc, root->processed_groupClause)
+	{
+		const Node *g = (const Node *) get_sortgroupclause_expr(sgc, root->processed_tlist);
+
+		if (equal(g, key) && op_in_opfamily(sgc->eqop, parent->part_scheme->partopfamily[i]) &&
+			(exprCollation(g) == parent->part_scheme->partcollation[i] || agg_coll_det(exprCollation(g))))
+			return true;
+	}
+	return false;
+}
+
 /* The groups of a partition end with its rows: one level of partitions and each column of the partition key a key of the group. Only the sets of a DISTINCT aggregate make the
  * table of every partition large enough for it to matter */
 static bool
-groups_end_with_partition(PlannerInfo *root, const RelOptInfo *parent, const SiftAggSpec *s, List *group_exprs)
+groups_end_with_partition(PlannerInfo *root, const RelOptInfo *parent, const SiftAggSpec *s)
 {
 	bool		distinct = false;
 
@@ -690,7 +707,7 @@ groups_end_with_partition(PlannerInfo *root, const RelOptInfo *parent, const Sif
 		if (app->parent_relid == parent->relid && planner_rt_fetch(app->child_relid, root)->relkind == RELKIND_PARTITIONED_TABLE)
 			return false;
 	for (int i = 0; i < parent->part_scheme->partnatts; i++)
-		if (list_length(parent->partexprs[i]) != 1 || !IsA(linitial(parent->partexprs[i]), Var) || !list_member(group_exprs, linitial(parent->partexprs[i])))
+		if (list_length(parent->partexprs[i]) != 1 || !IsA(linitial(parent->partexprs[i]), Var) || !groups_by_part_key(root, parent, i, linitial(parent->partexprs[i])))
 			return false;
 	return true;
 }
@@ -741,7 +758,7 @@ sift_agg_partition_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *o
 	if (!sift_agg_compile_partitions(root, input_rel, output_rel, part_compile, &stmt, leaves, &first, NULL))
 		return;
 	first.part_leaves = pruned && !first.is_table ? leaves : NIL;
-	first.spec.part_finish = groups_end_with_partition(root, input_rel, &first.spec, group_exprs);
+	first.spec.part_finish = groups_end_with_partition(root, input_rel, &first.spec);
 	sift_agg_add_group_path(&first, output_rel, group_exprs, sift_agg_having(extra));
 }
 
@@ -751,7 +768,7 @@ sift_agg_partitioned_rel_ok(PlannerInfo *root, RelOptInfo *rel)
 	const RangeTblEntry *rte = planner_rt_fetch(rel->relid, root);
 
 	return rel->reloptkind == RELOPT_BASEREL && rel->part_scheme != NULL && rte->inh && rte->relkind == RELKIND_PARTITIONED_TABLE && rte->tablesample == NULL &&
-		rel->lateral_relids == NULL && !agg_query_has_rls(root);
+		rel->lateral_relids == NULL && !agg_query_has_rls(root) && agg_rel_security_ok(root, rel);
 }
 
 bool

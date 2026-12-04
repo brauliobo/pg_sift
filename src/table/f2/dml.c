@@ -26,6 +26,7 @@
 #include "core/shm/manifest.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "table/f2/gcache.h"
+#include "table/f2/row/state.h"
 #include "table/f2/slot.h"
 #include "table/f2/tbl.h"
 #include "table/f2/vm/vm.h"
@@ -315,18 +316,26 @@ stage_row(Relation rel, SiftF2Store *store, TupleTableSlot *slot, CommandId cid,
 
 /*
  * The check of a unique index of another transaction reads a row before the commit only where it can find it: in a part, or announced in the row lock table (f2_spec.h) so that it waits for
- * the inserter. A server without that table (pg_sift not preloaded) or with no room in it has the stage written instead.
+ * the inserter. A server without that table (pg_sift not preloaded) or with no room in it has the stage written instead, and so has an exclusion constraint, whose check reads the values.
  */
+void
+sift_tbl_f2_publish_staged(Relation rel, SiftF2Store *store, uint64 tid, SiftStageBy by, uint32 token)
+{
+	const SiftTblF2Extra *x = sift_tbl_extra(store);
+	bool		ok = true;
+
+	if (token != 0)
+		ok = sift_tbl_rowlock_set_staged(rel, tid, token);
+	else if (x->has_unique)
+		ok = sift_tbl_rowlock_set_staged_range(rel, tid, tid, by.xid, by.sub);
+	if (!ok || x->has_exclusion)
+		sift_stage_flush(rel);
+}
+
 static void
 publish_staged(Relation rel, SiftF2Store *store, uint64 tid, uint32 token)
 {
-	bool		ok;
-
-	if (token == 0 && !sift_tbl_extra(store)->has_unique)
-		return;
-	ok = token == 0 ? sift_tbl_rowlock_set_staged_range(rel, tid, tid, GetCurrentTransactionId(), GetCurrentSubTransactionId()) : sift_tbl_rowlock_set_staged(rel, tid, token);
-	if (!ok)
-		sift_stage_flush(rel);
+	sift_tbl_f2_publish_staged(rel, store, tid, sift_stage_by(GetCurrentTransactionId(), 0), token);
 }
 
 static void
@@ -406,6 +415,8 @@ sift_tbl_f2_multi_insert(Relation rel, TupleTableSlot **slots, int nslots, Comma
 	if (sift_batch_route(nslots, published, has_row_triggers(rel)) == SIFT_BATCH_DIRECT)
 	{
 		sift_tbl_f2_bulk_insert(rel, store, slots, nslots, cid, frozen);
+		if (sift_tbl_extra(store)->has_exclusion)
+			sift_stage_flush(rel);
 		if (sift_tbl_extra(store)->has_unique)
 			publish_batch(rel, slots, nslots);
 	}
@@ -446,8 +457,6 @@ sift_tbl_f2_tuple_insert_speculative(Relation rel, TupleTableSlot *slot, Command
 	CheckForSerializableConflictIn(rel, NULL, InvalidBlockNumber);
 	tid = stage_row(rel, store, slot, cid, false);
 	publish_staged(rel, store, tid, specToken);
-	if (sift_tbl_extra(store)->has_exclusion)
-		sift_stage_flush(rel);
 	pgstat_count_heap_insert(rel, 1);
 }
 
@@ -555,7 +564,10 @@ delete_row(Relation rel, ItemPointer tid, CommandId cid, Snapshot snapshot, Snap
 		sift_row_key(&store->spec, NULL, packed, key);
 	sift_f2_gbuf_unhold(loc.gb);
 	sift_tbl_vm_clear(rel, ItemPointerGetBlockNumber(tid));
-	sift_stage_delete(sift_stage_get(rel, &store->spec), key, packed, sift_stage_by(GetCurrentTransactionId(), cid));
+	if (changingPart)
+		sift_stage_delete_update(sift_stage_get(rel, &store->spec), key, packed, SIFT_MOVED_PARTITIONS_TID, sift_stage_by(GetCurrentTransactionId(), cid));
+	else
+		sift_stage_delete(sift_stage_get(rel, &store->spec), key, packed, sift_stage_by(GetCurrentTransactionId(), cid));
 	sift_tbl_f2_record_delete(rel, packed, cid, changingPart);
 	if (published)
 		log_published(rel, SIFT_TBL_OP_DELETE, NULL, old);

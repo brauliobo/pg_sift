@@ -91,10 +91,12 @@ col_opfamily(const AggPlan *p, const SiftAggCol *col)
  * compares the scaled integers of its rows with any constant (agg/filter/pg.c), for a column whose type modifier says the scale its leaf holds
  */
 static bool
-numeric_exact(const AggPlan *p, int strat, const SiftAggCol *col, const Var *v, const Node *operand)
+numeric_exact(const AggPlan *p, int strat, const SiftAggCol *col, const Node *column, const Node *operand)
 {
+	const int32 typmod = exprTypmod(column);
+
 	if (p->in_filter)
-		return v->vartypmod >= VARHDRSZ && sift_agg_numeric_typmod_scale(v->vartypmod) == col->scale;
+		return typmod >= VARHDRSZ && sift_agg_numeric_typmod_scale(typmod) == col->scale;
 	return !p->is_table && strat >= BTLessStrategyNumber && strat <= BTGreaterStrategyNumber && IsA(operand, Const) &&
 		sift_col_numeric_key_fits(col->scale, ((const Const *) operand)->constvalue);
 }
@@ -112,7 +114,7 @@ compare_strategy(const AggPlan *p, const OpExpr *q, const SiftAggCol *col, const
 		strat = sift_agg_qual_private_strategy(q->opno, family);
 	if (text && (p->is_table || !sift_text_bytes_equal(q->inputcollid)))
 		return 0;
-	if (col->typid == NUMERICOID && !numeric_exact(p, strat, col, (const Var *) domain_column(linitial(q->args)), operand))
+	if (col->typid == NUMERICOID && !numeric_exact(p, strat, col, domain_column(linitial(q->args)), operand))
 		return 0;
 	if (p->in_filter && strat > BTMaxStrategyNumber && strat != COL_STRAT_NE)
 		return 0;
@@ -197,7 +199,7 @@ qual_in_list(AggPlan *p, ScalarArrayOpExpr *sa)
 
 	if ((!sa->useOr && !p->in_filter) || (p->index != NULL && !p->index->amsearcharray) || list_length(sa->args) != 2 || !in_array_usable(p, lsecond(sa->args)) ||
 		!key_column(p, (Expr *) domain_column(linitial(sa->args)), p->in_filter, &col) || sift_agg_class(col.typid) == SAGG_C_F64 ||
-		(col.typid == NUMERICOID && !numeric_exact(p, BTEqualStrategyNumber, &col, (const Var *) domain_column(linitial(sa->args)), lsecond(sa->args))) ||
+		(col.typid == NUMERICOID && !numeric_exact(p, BTEqualStrategyNumber, &col, domain_column(linitial(sa->args)), lsecond(sa->args))) ||
 		get_op_opfamily_strategy(sa->useOr ? sa->opno : get_negator(sa->opno), col_opfamily(p, &col)) != BTEqualStrategyNumber ||
 		(sift_agg_class(col.typid) == SAGG_C_TEXT && (p->is_table || !sift_text_bytes_equal(sa->inputcollid))))
 		return NULL;
@@ -444,17 +446,33 @@ sift_agg_index_complete(const AggPlan *p)
 	return predicate_implied_by(p->index->indpred, clauses, false);
 }
 
+/* the parameter is a value of a row of an outer query a sub-select reads (PlannerParamItem): evaluating it runs nothing */
+static bool
+outer_value(PlannerInfo *root, int paramid)
+{
+	for (PlannerInfo *r = root->parent_root; r != NULL; r = r->parent_root)
+		foreach_node(PlannerParamItem, it, r->plan_params)
+			if (it->paramId == paramid)
+				return true;
+	return false;
+}
+
+/* an executor parameter that is the output of an InitPlan of the query or of a query above it that may not run at the start of the scan, or of nothing the planner knows (the
+ * parameters of the test of a sub-plan are its own outputs) */
 static bool
 unsafe_initplan_walker(Node *n, PlannerInfo *root)
 {
 	if (n == NULL)
 		return false;
+	if (IsA(n, SubPlan))
+		return unsafe_initplan_walker((Node *) ((SubPlan *) n)->args, root);
 	if (IsA(n, Param) && ((Param *) n)->paramkind == PARAM_EXEC)
 	{
-		foreach_ptr(SubPlan, sp, root->init_plans)
-			if (list_member_int(sp->setParam, ((Param *) n)->paramid))
-				return !initplan_ok(root, (Param *) n);
-		return false;
+		for (PlannerInfo *r = root; r != NULL; r = r->parent_root)
+			foreach_ptr(SubPlan, sp, r->init_plans)
+				if (list_member_int(sp->setParam, ((Param *) n)->paramid))
+					return !initplan_ok(r, (Param *) n);
+		return !outer_value(root, ((Param *) n)->paramid);
 	}
 	return expression_tree_walker(n, unsafe_initplan_walker, root);
 }

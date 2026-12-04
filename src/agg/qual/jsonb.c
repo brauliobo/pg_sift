@@ -22,6 +22,7 @@
 #include "agg/engine.h"
 #include "agg/qual/contains.h"
 #include "agg/qual/qual.h"
+#include "agg/safety.h"
 #include "agg/unnest/jsonb.h"
 #include "col/am.h"
 #include "core/errctx.h"
@@ -306,7 +307,8 @@ typeof_test(const Expr *clause, const Expr **call, uint32 *mask)
 		*mask = type_bit("string") | type_bit("number") | type_bit("boolean") | type_bit("object") | type_bit("array") | type_bit("null");
 		return true;
 	}
-	if (IsA(clause, OpExpr) && get_opcode(((const OpExpr *) clause)->opno) == F_TEXTEQ && list_length(((const OpExpr *) clause)->args) == 2)
+	if (IsA(clause, OpExpr) && get_opcode(((const OpExpr *) clause)->opno) == F_TEXTEQ && list_length(((const OpExpr *) clause)->args) == 2 &&
+		agg_coll_det(((const OpExpr *) clause)->inputcollid))
 	{
 		const OpExpr *op = (const OpExpr *) clause;
 		const char *name = text_const(lsecond(op->args));
@@ -319,7 +321,8 @@ typeof_test(const Expr *clause, const Expr **call, uint32 *mask)
 		*mask = type_bit(name);
 		return true;
 	}
-	if (IsA(clause, ScalarArrayOpExpr) && ((const ScalarArrayOpExpr *) clause)->useOr && get_opcode(((const ScalarArrayOpExpr *) clause)->opno) == F_TEXTEQ)
+	if (IsA(clause, ScalarArrayOpExpr) && ((const ScalarArrayOpExpr *) clause)->useOr && get_opcode(((const ScalarArrayOpExpr *) clause)->opno) == F_TEXTEQ &&
+		agg_coll_det(((const ScalarArrayOpExpr *) clause)->inputcollid))
 	{
 		const ScalarArrayOpExpr *sa = (const ScalarArrayOpExpr *) clause;
 		const Const *arr = (const Const *) strip(lsecond(sa->args));

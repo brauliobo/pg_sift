@@ -242,6 +242,7 @@ typedef struct SiftTblF2Scan
 
 	SiftF2GranuleBuf *gb;
 	uint64		pin_part_id;
+	bool		saw_col_delta;	/* a part of a partition with column deltas was read */
 	SiftF2PartPin *pin;			/* the part of gb, kept from one of its granules to the next: opening it again asks the delete vector of the part for its length */
 	uint64		sel[SIFT_DV_MASK_WORDS];
 	SiftTblVis	vis;
@@ -407,6 +408,12 @@ sift_tbl_f2_scan_row_alive(TableScanDesc scan)
 	return (s->alive[s->r / 64] >> (s->r % 64)) & 1;
 }
 
+bool
+sift_tbl_f2_scan_saw_col_delta(TableScanDesc scan)
+{
+	return ((SiftTblF2Scan *) scan)->saw_col_delta;
+}
+
 void
 sift_tbl_f2_scan_set_prune(TableScanDesc scan, const SiftTblF2Prune *prune)
 {
@@ -429,6 +436,7 @@ part_pin(SiftTblF2Scan *s, const ScanUnit *u)
 	if (s->pin == NULL || s->pin_part_id != p->entry.part_id || s->pin->desc.part_gen != p->desc.part_gen || s->pin->desc.header_blk != p->desc.header_blk)
 	{
 		drop_pin(s);
+		s->saw_col_delta |= (p->entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
 		s->pin_part_id = p->entry.part_id;
 		s->pin = sift_f2_pin_hold(sift_f2_pin_open(s->base.rs_rd, s->store, &p->desc, (uint32) p->entry.part_id));
 	}
@@ -472,6 +480,18 @@ sift_tbl_f2_scan_end(TableScanDesc scan)
 	MemoryContextDelete(s->cx);
 }
 
+/* The stage wrote column deltas, which may have moved rows to new addresses (a chain at its cap): the patches, the pending deletes and the parts of an ordinal scan are read again */
+static void
+rescan_after_flush(SiftTblF2Scan *s)
+{
+	sift_col_delta_scan_reset(s->delta);
+	s->pdel_valid = false;
+	if (s->par != NULL || s->cursor.view == NULL)
+		return;
+	s->cursor.view = sift_f2_view(s->base.rs_rd, s->store, s->cx);
+	scan_units_restart(s);
+}
+
 void
 sift_tbl_f2_scan_rescan(TableScanDesc scan, struct ScanKeyData *key pg_attribute_unused(), bool set_params pg_attribute_unused(), bool allow_strat pg_attribute_unused(),
 						bool allow_sync pg_attribute_unused(), bool allow_pagemode pg_attribute_unused())
@@ -479,7 +499,8 @@ sift_tbl_f2_scan_rescan(TableScanDesc scan, struct ScanKeyData *key pg_attribute
 	SiftTblF2Scan *s = (SiftTblF2Scan *) scan;
 
 	scan_release(s);
-	sift_stage_flush_host_pending(scan->rs_rd);
+	if (sift_tbl_f2_flush_host_pending(scan->rs_rd))
+		rescan_after_flush(s);
 	s->started = false;
 	s->span_lo = 0;
 	s->span_hi = s->total;
@@ -925,9 +946,6 @@ page_emit(SiftTblF2Scan *s, TupleTableSlot *slot)
 	pg->pos++;
 	return true;
 }
-
-#if PG_VERSION_NUM >= 180000
-#endif
 
 uint64
 sift_tbl_f2_nvblocks(Relation rel)

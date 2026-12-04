@@ -51,6 +51,7 @@ agg/plan_id.c
 agg/plan_id.h
 agg/refuse.c
 agg/refuse.h
+agg/rescan.h
 agg/sip.c
 agg/sip.h
 agg/sip_test.c
@@ -471,6 +472,7 @@ col/f2/scope/route.c
 col/f2/scope/route.h
 col/f2/scope/slot.c
 col/f2/scope/twohop.c
+col/f2/scope/unnamed.c
 col/f2/sink/sink.h
 col/f2/sink/ext.c
 col/f2/sink/ext.h
@@ -1162,6 +1164,8 @@ core/verify.c
 core/visibility/visibility.c
 core/visibility/popcnt.c
 core/visibility/run.h
+core/visibility/snapkey.c
+core/visibility/snapkey.h
 core/waits.c
 core/waits.h
 core/wal_conflict.c
