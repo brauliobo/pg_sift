@@ -8,7 +8,7 @@
 # Keep the 90% delete in both modes and retain multiple granules before compaction.
 ROWS=$(knob SIFT_STANDBY_SHRINK_ROWS 400000 100000)
 GRANULE_ROWS=$(knob SIFT_STANDBY_SHRINK_GRANULE_ROWS 8192 2048)
-plan 4
+plan 5
 node_init primary 2 "wal_level = replica
 max_wal_senders = 4
 wal_keep_size = 256MB
@@ -49,8 +49,10 @@ for _ in 1 2 3; do conflicts "VACUUM g" >/dev/null || bail "vacuum under standby
 t0=$SECONDS
 wait_for "((SECONDS - t0 >= 16))" 20
 conflicts "VACUUM g" >/dev/null || bail "vacuum that samples the horizon"
-wait_for "((SECONDS - t0 >= 80))" 90
+t1=$SECONDS
+wait_for "((SECONDS - t1 >= 62))" 75
 conflicts "VACUUM g" >/dev/null || bail "vacuum at the lagged horizon"
+check "the quarantine still holds blocks before the idle VACUUMs" test "$(sql primary "SELECT pending_blocks > 0 FROM sift.space('g_col')")" == t
 l0=$(sql primary "SELECT pg_current_wal_insert_lsn()") || bail "lsn"
 for _ in 1 2 3; do conflicts "VACUUM g" >/dev/null || bail "idle vacuum under standby conflicts"; done
 l1=$(sql primary "SELECT pg_current_wal_insert_lsn()") || bail "lsn"

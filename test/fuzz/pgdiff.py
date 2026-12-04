@@ -54,8 +54,9 @@ class Sess:
     def read_script(self, sql):
         """the output up to the end marker; a psql that answers nothing for twice the statement timeout ends the seed"""
         end, fd = f'\n{END}\n'.encode(), self.p.stdout.fileno()
+        deadline = time.monotonic() + 2 * STATEMENT_TIMEOUT
         while end not in b'\n' + self.buf:
-            if not select.select([fd], [], [], 2 * STATEMENT_TIMEOUT)[0]:
+            if not select.select([fd], [], [], max(0, deadline - time.monotonic()))[0]:
                 raise Fail(f'no answer in {2 * STATEMENT_TIMEOUT} s: {sql[:300]}')
             chunk = os.read(fd, 1 << 16)
             if not chunk:
@@ -88,7 +89,11 @@ class Sess:
 
     def close(self):
         self.p.stdin.close()
-        self.p.wait(timeout=60)
+        try:
+            self.p.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            self.p.kill()
+            self.p.wait()
 
 
 def psql(db, sql):

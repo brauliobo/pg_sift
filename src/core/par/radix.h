@@ -54,8 +54,11 @@ extern void sift_radix_init(SiftRadixOut *o, SiftArena *a);
 static inline bool
 sift_radix_fits(const SiftRadixOut *o, uint64 bytes)
 {
-	const uint64 blocks = 2 * bytes / SIFT_RADIX_BLOCK_FIRST + SIFT_RADIX_PARTS;
+	uint64		blocks;
 
+	if (bytes > (o->arena->cap - o->arena->used) / 2)
+		return false;
+	blocks = 2 * bytes / SIFT_RADIX_BLOCK_FIRST + SIFT_RADIX_PARTS;
 	return o->arena->cap - o->arena->used >= 2 * bytes + blocks * (sizeof(SiftRadixBlock) + SIFT_ARENA_ALIGN) + SIFT_RADIX_PARTS * (uint64) o->block_max;
 }
 

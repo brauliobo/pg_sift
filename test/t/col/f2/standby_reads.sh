@@ -49,7 +49,7 @@ answers() {
 	shift
 	local -a stmts=("$@")
 	for q in "${QS[@]}"; do stmts+=("SELECT md5(coalesce(string_agg(r::text, '|' ORDER BY r::text), '')) FROM ($q) r"); done
-	out=$(sql "$n" "${stmts[@]}") && [[ $(grep -cE '^[0-9a-f]{32}$' <<<"$out")/$(wc -l <<<"$out") == "${#QS[@]}/${#QS[@]}" ]] && echo "$out"
+	out=$(sql "$n" "${stmts[@]}") && [[ $(grep -cE '^[0-9a-f]{32}$' <<<"$out")/$(wc -l <<<"$out" | tr -d ' ') == "${#QS[@]}/${#QS[@]}" ]] && echo "$out"
 }
 HEAP=("SET sift.enable_agg = off" "SET enable_indexscan = off" "SET enable_bitmapscan = off" "SET enable_indexonlyscan = off")
 SIFT=("SET sift.agg_force = on")

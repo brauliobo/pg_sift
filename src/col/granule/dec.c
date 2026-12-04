@@ -1,5 +1,5 @@
 /*
- * col/granule_dec.c - the decoders of the chunks of a granule (col/granule.h): a chunk is opened (decompressed when it is wrapped, its list of nulls made a bit per row), and its body is
+ * col/granule/dec.c - the decoders of the chunks of a granule (col/granule.h): a chunk is opened (decompressed when it is wrapped, its list of nulls made a bit per row), and its body is
  * read back as integers, doubles or strings for a range of the values it holds. The bodies that are blobs of the column codec (col/codec/codec.h) are read with its kernels.
  */
 #include "core/host.h"
@@ -360,13 +360,9 @@ strs_borrow_raw(const SiftChunk *c)
 void
 sift_chunk_release_strs(SiftChunk *c)
 {
-	if (c->owned & SIFT_CHUNK_OWN_EXC)
-		sift_free((void *) c->exc);
-	if (c->owned & SIFT_CHUNK_OWN_VALID)
-		sift_free((void *) c->validity);
-	if ((c->owned & SIFT_CHUNK_OWN_RAW) && !strs_borrow_raw(c))
-		sift_free((void *) c->raw);
-	c->owned = 0;
+	if (strs_borrow_raw(c))
+		c->owned &= ~SIFT_CHUNK_OWN_RAW;
+	sift_chunk_close(c);
 }
 
 int
@@ -751,12 +747,10 @@ sift_chunk_f8_sel(const SiftChunk *c, const uint32 *idx, int m, double *out)
 		sift_chunk_f8(c, 0, c->nnonnull, all);
 	}
 	for (int i = 0; i < m; i++)
-	{
 		if (all != NULL)
 			out[i] = all[idx[i]];
 		else
 			sift_chunk_f8(c, idx[i], idx[i] + 1, &out[i]);
-	}
 	if (all != NULL)
 		sift_free(all);
 }

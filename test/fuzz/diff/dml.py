@@ -189,7 +189,7 @@ def dml_edge(r, ctx):
     if e in (5, 6):
         return [f'DELETE FROM edg WHERE {ids}']
     if e == 7:
-        return [f'INSERT INTO edg SELECT id + {r.randrange(1, 9) * 10_000_000}, g, ci, dt, da, doc, ts, -f, fx FROM edg WHERE {ids} ON CONFLICT (id) DO NOTHING']
+        return [f'INSERT INTO edg SELECT id + {r.randrange(1, 9) * 10_000_000}, g, ci, dt, da, doc, ts, -f, fx FROM edg WHERE id <= {ctx['rows']} AND {ids} ON CONFLICT (id) DO NOTHING']
     if e == 8:
         return ['VACUUM edg']
     return [f"UPDATE edg SET ts = ts + interval '{r.randrange(1, 400)} days' WHERE {ids}"]
