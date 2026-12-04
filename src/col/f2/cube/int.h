@@ -532,7 +532,7 @@ extern void sift_em_add_cube(SiftEntityMonthAcc *a, int64 entity_id, int32 month
 extern void sift_em_add_row(SiftEntityMonthAcc *a, int64 entity_id, const SiftScopeRows *r, uint32 row, uint8 is_excl);
 /*
  * A granule all of one entity (h->member.min): by month from its cube (gc, or read from src when NULL), or row by row when its cube cannot hold apart the
- * rows of NULL time. True when it read the rows. The one fold of a build and of a refresh, so that both summarize such a granule alike
+ * rows of NULL time or holds no month of rows that all have one. True when it read the rows. The one fold of a build and of a refresh, so that both summarize such a granule alike
  */
 extern bool sift_em_fold_granule(SiftEntityMonthAcc *a, const SiftScopeGranSource *src, uint32 gidx, const SiftScopeGranHead *h, const SiftScopeGranCube *gc,
 								 bool by_month, uint8 is_excl);

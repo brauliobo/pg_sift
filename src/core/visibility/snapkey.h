@@ -10,6 +10,7 @@
 
 typedef struct SiftSnapVisKey
 {
+	bool		mvcc;			/* a key of another kind of snapshot answers no snapshot */
 	TransactionId xmin;
 	TransactionId xmax;
 	uint32		xcnt;
@@ -23,7 +24,7 @@ typedef struct SiftSnapVisKey
 extern Size sift_snap_vis_bytes(Snapshot snap);
 /* The key of snap, its xids copied into xids (sift_snap_vis_bytes of room; NULL when that is 0) */
 extern SiftSnapVisKey sift_snap_vis_copy(Snapshot snap, TransactionId *xids);
-/* Does snap see what the snapshot of k saw */
+/* Does snap see what the snapshot of k saw: both MVCC snapshots with the same bounds and xids */
 extern bool sift_snap_vis_equal(const SiftSnapVisKey *k, Snapshot snap);
 
 #endif							/* SIFT_SNAPKEY_H */

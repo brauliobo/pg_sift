@@ -170,6 +170,7 @@ typedef struct SiftF2ScopeParts
 	SiftXidCache xc;
 	struct SiftF2ScopeRowSet *added;	/* the rows of the parts and slabs the summary does not hold, as the snapshot sees them (f2_scope_over.c) */
 	struct SiftF2ScopeRowSet *gone;		/* the rows of the parts it holds that the snapshot does not see, read when the first key asks for them */
+	MemoryContext gone_cx;				/* holds gone: a wider span reads it again */
 	SiftScopeSpan gone_span;			/* the span the next read of gone is for */
 	SiftScopeSpan gone_loaded;			/* the span gone was read for, once gone_read */
 	bool		gone_many;				/* they are more than a read is worth */

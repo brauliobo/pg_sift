@@ -131,6 +131,13 @@ sift_lz4w_finish(SiftLz4Writer *w)
 	return total;
 }
 
+/* The bytes of the directory of nblks blocks: the offsets of their starts and of the end, and a flag each */
+static uint64
+lz4_dir_bytes(uint32 nblks)
+{
+	return nblks == 0 ? 0 : sizeof(uint64) * ((uint64) nblks + 1) + nblks;
+}
+
 void
 sift_lz4r_open(SiftLz4Reader *r, BufFile *f, uint64 disk_len)
 {
@@ -144,6 +151,9 @@ sift_lz4r_open(SiftLz4Reader *r, BufFile *f, uint64 disk_len)
 	sift_f2_scope_file_seek(f, disk_len - sizeof(ft));
 	BufFileReadExact(f, &ft, sizeof(ft));
 	SIFT_INVARIANT(ft.magic == SIFT_LZ4F_MAGIC, "lz4file: bad footer magic");
+	SIFT_INVARIANT(ft.dir_off <= disk_len - sizeof(ft) && disk_len - sizeof(ft) - ft.dir_off == lz4_dir_bytes(ft.nblks) &&
+				   lz4_dir_bytes(ft.nblks) <= MaxAllocSize, "lz4file: a directory of %u blocks at %llu does not end a file of %llu bytes", ft.nblks,
+				   (unsigned long long) ft.dir_off, (unsigned long long) disk_len);
 	r->nblks = ft.nblks;
 	r->raw_len = ft.raw_len;
 	if (r->nblks > 0)

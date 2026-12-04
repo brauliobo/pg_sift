@@ -20,6 +20,14 @@ struct GoneGranule
 	uint16	   *rows;
 };
 
+bool
+sift_f2s_slot_dirty(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
+{
+	return s->dirty ||
+		(((!p->gone_read || p->gone_span.all || s->excl_zones != NULL) &&
+		  ((int) (s - p->s) >= p->n || p->need_summary_excl)) && sift_f2s_slot_excl(p, s));
+}
+
 static void
 append_gone_granule(struct GoneGranule **gran, uint32 *ngran, uint32 *cap, uint32 *total, SiftF2ScopeSlot *s, uint32 g, const uint16 *rows, uint32 n)
 {
@@ -161,11 +169,13 @@ gone_open(SiftF2ScopeParts *p)
 	uint32		ngran,
 				total;
 
+	p->gone_read = false;
 	p->gone = NULL;
 	p->gone_many = false;
+	MemoryContextReset(p->gone_cx);
 	if (gone_granules(p, &gran, &ngran, sift_f2s_overlay_cap(p), &total))
 	{
-		MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(p));
+		MemoryContext old = MemoryContextSwitchTo(p->gone_cx);
 
 		if (ngran > 0)
 			p->gone = gone_rows(p, gran, ngran, total);
@@ -184,7 +194,7 @@ gone_open(SiftF2ScopeParts *p)
 static bool
 span_covers(SiftScopeSpan outer, SiftScopeSpan inner)
 {
-	return outer.all || (!inner.all && outer.lo <= inner.lo && inner.hi <= outer.hi);
+	return outer.all || sift_scope_span_empty(inner) || (!inner.all && outer.lo <= inner.lo && inner.hi <= outer.hi);
 }
 
 /* gone read for a span that holds span: the rows read for another span do not tell those of this one */
@@ -193,9 +203,7 @@ gone_cover(SiftF2ScopeParts *p, SiftScopeSpan span)
 {
 	if (p->gone_read && span_covers(p->gone_loaded, span))
 		return;
-	if (!span_covers(p->gone_span, span))
-		p->gone_span = span.all || p->gone_span.all ? SIFT_SPAN_ALL :
-			(SiftScopeSpan) {.lo = Min(p->gone_span.lo, span.lo),.hi = Max(p->gone_span.hi, span.hi)};
+	p->gone_span = sift_scope_span_union(p->gone_span, span);
 	gone_open(p);
 }
 

@@ -55,6 +55,10 @@ extern void sift_f2s_obj_close(ScopeObjectOutput *obj);
 extern void sift_f2s_obj_append(void *arg, const void *bytes, uint64 len);
 extern void sift_f2s_obj_read(void *arg, uint64 off, uint64 len, void *dst);
 extern uint64 sift_f2s_obj_limit(void);
+/* rel holds summaries no commit names yet: an abort before sift_f2s_unnamed_named leaves them to the orphan sweep, which it asks for */
+extern void sift_f2s_unnamed_written(Relation rel);
+/* A commit named the summaries of rel, or their blocks went back to the allocator */
+extern void sift_f2s_unnamed_named(Relation rel);
 /* Writes one scope summary part through the BAS_BULKWRITE ring and registers it for orphan reclaim on abort */
 extern SiftManifestScopeRef sift_f2s_write_summary(Relation rel, int ord, const SiftSecInput *sec, uint64 gen, uint32 nkeys);
 /* The object packed into the part of a summary; old_ctree: the summary it replaces, whose chunks that did not change are copied as they are */

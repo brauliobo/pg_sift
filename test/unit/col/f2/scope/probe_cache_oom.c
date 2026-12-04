@@ -224,9 +224,23 @@ check_recovery(void)
 	SIFT_CHECKF(answers(10, &a, &a), "a get under the snapshot of the put answers it");
 	SIFT_CHECKF(!answers(11, &a, &b), "a get under a standby snapshot whose overflowed subxip differs answers the put");
 	SIFT_CHECKF(!answers(12, &a, &primary), "a get under a snapshot taken outside recovery answers the put of one taken in it");
-	primary.subxip = sub_b;
 	b.takenDuringRecovery = false;
 	SIFT_CHECKF(answers(13, &primary, &b), "outside recovery the subxids of an overflowed snapshot do not part two gets");
+}
+
+/* Only an MVCC snapshot keys an entry: SnapshotAny and SnapshotSelf have no bounds, which a zeroed MVCC snapshot would match */
+static void
+check_kinds(void)
+{
+	SnapshotData mvcc = {.snapshot_type = SNAPSHOT_MVCC},
+				any = {.snapshot_type = SNAPSHOT_ANY},
+				self = {.snapshot_type = SNAPSHOT_SELF};
+
+	SIFT_CHECKF(answers(20, &mvcc, &mvcc), "a get under the MVCC snapshot of the put answers it");
+	SIFT_CHECKF(!answers(21, &mvcc, &any), "a get under SnapshotAny answers the put of an MVCC snapshot");
+	SIFT_CHECKF(!answers(22, &any, &mvcc), "a get under an MVCC snapshot answers the put of SnapshotAny");
+	SIFT_CHECKF(!answers(23, &any, &any), "a get under SnapshotAny answers the put of SnapshotAny");
+	SIFT_CHECKF(!answers(24, &self, &self), "a get under SnapshotSelf answers the put of SnapshotSelf");
 }
 
 /* Whether the put failed */
@@ -314,6 +328,7 @@ main(void)
 	check_put(3, true, false, "a new entry the hash could not take");
 	SIFT_CHECKF(sift_f2s_probe_cache_get(&rel, &ix, 1, 2, 1, &snap, &got, &n) && n == 3, "the other entry stays");
 	check_recovery();
+	check_kinds();
 	probe_cache_evict_all();
 	SIFT_CHECKF(contexts == 0, "evicting all leaves %d contexts", contexts);
 	return sift_check_summary();
