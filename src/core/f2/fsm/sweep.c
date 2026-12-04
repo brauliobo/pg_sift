@@ -286,9 +286,9 @@ hold_part_wide(Sweep *s, SiftF2Store *store, const SiftPartDesc *d, uint32 part_
 	SiftF2PartPin *pin;
 
 	open_part_begin(s);
-	pin = sift_f2_pin_open(s->rel, store, d, part_id);
+	pin = sift_f2_pin_hold(sift_f2_pin_open(s->rel, store, d, part_id));
 	sift_part_wide_extents(s->rel, store, pin, &wide);
-	sift_f2_pin_release(pin);
+	sift_f2_pin_unhold(pin);
 	hold_wide(s, &wide);
 }
 

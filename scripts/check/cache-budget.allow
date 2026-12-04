@@ -1,0 +1,17 @@
+# FILE:FUNCTION of a site that does not follow scripts/check/cache-budget.sh yet: fix the site, then drop its line
+src/agg/dim_cache.c:sift_dimcache_keep
+src/bm25/estimate.c:memo_store
+src/col/f1/tomblog.c:log_ent
+src/col/f2/agg/unit_zones.c:part_zones
+src/col/f2/gbuf/gbuf.c:sift_f2_pin_release
+src/col/f2/gpu/plan.c:admit
+src/col/f2/scope/over_cache.c:sift_f2s_gone_cache_put
+src/col/f2/scope/pairs.c:cache_keep
+src/col/f2/scope/route.c:route_meta_acquire
+src/col/f2/store/store.c:drop_entry
+src/col/f2/store/store.c:sift_f2_store_open
+src/col/f2/uniq/parts.c:read_part
+src/table/f2/col_delta/overlay.c:sift_col_delta_part_map_share
+src/table/f2/scan_prune.c:sift_tbl_f2_prune_spans
+src/table/f2/vm/vm.c:count_part
+src/table/f2/vm/vm.c:mark_live_part

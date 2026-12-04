@@ -16,6 +16,7 @@
 #include "postmaster/autovacuum.h"
 #include "storage/bufmgr.h"
 #include "storage/lmgr.h"
+#include "utils/builtins.h"
 #include "utils/hsearch.h"
 #include "utils/rel.h"
 #include "utils/timestamp.h"
@@ -36,6 +37,7 @@
 #include "col/f2/l0/stage.h"
 #include "col/f2/part/vis.h"
 #include "col/pg.h"
+#include "core/catname.h"
 #include "core/compat.h"
 #include "core/dispatch.h"
 #include "core/errctx.h"
@@ -284,13 +286,13 @@ run_compact_group(Relation rel, const SiftPartSpec *spec, const SiftPartitionEnt
 }
 
 static SiftMaintStep
-compact_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e, FullTransactionId horizon, SiftCompactCut cut, MemoryContext cx, uint64 budget, uint64 *written, bool paced,
+compact_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e, FullTransactionId horizon, SiftCompactCut cut, MemoryContext cx, uint64 budget, uint64 *written, const SiftMaintClaim *paced,
 				  bool all, bool *progress)
 {
 	int			np,
 				ngroups;
 	SiftPartDesc *parts = sift_manifest_read_parts(rel, e, &np);
-	SiftCompactGroup *groups = plan_partition(rel, e, parts, np, horizon, cut, !paced && !AmAutoVacuumWorkerProcess(), all, &ngroups);
+	SiftCompactGroup *groups = plan_partition(rel, e, parts, np, horizon, cut, paced == NULL && !AmAutoVacuumWorkerProcess(), all, &ngroups);
 	SiftMaintStep r = SIFT_MSTEP_DONE;
 	uint64		before = *written;
 	const bool	scoped = sift_f2_scoped(rel);
@@ -301,7 +303,7 @@ compact_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEnt
 		SiftCompactResult res;
 		bool		ok;
 
-		if (*written >= budget || (paced && *written > 0 && sift_pacer_should_yield(sift_maint_kind_tier(SIFT_MK_COMPACT_PART), GetCurrentTimestamp())))
+		if (*written >= budget || (paced != NULL && *written > 0 && sift_pacer_should_yield(paced->tier, GetCurrentTimestamp())))
 		{
 			MemoryContextSwitchTo(old);
 			return SIFT_MSTEP_MORE;
@@ -309,7 +311,7 @@ compact_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEnt
 		sift_vacuum_delay_point();
 		ok = run_compact_group(rel, spec, e, parts, np, groups[k].gens, groups[k].n, groups[k].join, scoped, horizon, cut, &res, progress);
 		/* When one young L0 part holds an unsettled delete, still drain the clean settled L0 subset so burst writes do not starve */
-		if (!ok && paced && !groups[k].join && groups[k].n > SIFT_COMPACT_L0_FANOUT)
+		if (!ok && paced != NULL && !groups[k].join && groups[k].n > SIFT_COMPACT_L0_FANOUT)
 		{
 			SiftPartitionEntry fresh;
 
@@ -332,7 +334,7 @@ compact_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEnt
 		MemoryContextReset(cx);
 		sift_f2_pace_pay();
 	}
-	return r == SIFT_MSTEP_DONE && paced && *written > before && replan_due(rel, e, horizon, cut) ? SIFT_MSTEP_MORE : r;
+	return r == SIFT_MSTEP_DONE && paced != NULL && *written > before && replan_due(rel, e, horizon, cut) ? SIFT_MSTEP_MORE : r;
 }
 
 static SiftMaintStep
@@ -351,7 +353,7 @@ compact_foreground(Relation rel, const SiftPartSpec *spec, const SiftPartitionEn
 
 		progress = false;
 		if (sift_manifest_find_entry(rel, initial->part_id, initial->key_lo, &e))
-			step = compact_partition(rel, spec, &e, horizon, cut, cx, budget, written, false, all, &progress);
+			step = compact_partition(rel, spec, &e, horizon, cut, cx, budget, written, NULL, all, &progress);
 		MemoryContextSwitchTo(old);
 		MemoryContextReset(plan_cx);
 	} while (progress && step == SIFT_MSTEP_DONE);
@@ -572,6 +574,7 @@ later_of(SiftMaintStep a, SiftMaintStep b)
 	return a == SIFT_MSTEP_MORE || b == SIFT_MSTEP_MORE ? SIFT_MSTEP_MORE : a == SIFT_MSTEP_DEFERRED ? a : b;
 }
 
+/* The claimed partitions, compacted at the claim's tier; a claim of the whole relation (part_id 0) ends its step after the first partition that wrote, so that one snapshot never holds the xmin horizon over all of them */
 static SiftMaintStep
 compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim, const SiftManifestRead *mr, FullTransactionId horizon, SiftCompactCut cut, MemoryContext cx, uint64 *written, bool *progress)
 {
@@ -585,7 +588,13 @@ compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *
 	{
 		for (int i = 0; i < mr->n && r != SIFT_MSTEP_MORE; i++)
 			if (claimed(claim, &mr->entries[i]))
-				r = later_of(r, compact_partition(rel, spec, &mr->entries[i], horizon, cut, cx, UINT64_MAX, written, true, false, progress));
+			{
+				uint64		before = *written;
+
+				r = later_of(r, compact_partition(rel, spec, &mr->entries[i], horizon, cut, cx, UINT64_MAX, written, claim, false, progress));
+				if (claim->part_id == 0 && *written > before && i + 1 < mr->n)
+					r = SIFT_MSTEP_MORE;
+			}
 		if (*written > 0 || *progress)
 		{
 			seal_parts(rel, horizon, claim->part_id);
@@ -792,3 +801,21 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 	PG_END_TRY();
 	return stats;
 }
+
+#ifdef SIFT_TESTING
+PG_FUNCTION_INFO_V1(sift_test_f2_compact_step);
+
+/* (index, part_id, tier): one step of a worker's compaction of the partition (0: of every partition) at the tier of its request; done, more or deferred */
+Datum
+sift_test_f2_compact_step(PG_FUNCTION_ARGS)
+{
+	static const char *const names[] = {[SIFT_MSTEP_DONE] = "done", [SIFT_MSTEP_MORE] = "more", [SIFT_MSTEP_BUSY] = "busy", [SIFT_MSTEP_DEFERRED] = "deferred",
+	[SIFT_MSTEP_FAILED] = "failed", [SIFT_MSTEP_GONE] = "gone"};
+	Relation	rel = relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), ShareUpdateExclusiveLock);
+	SiftMaintClaim claim = {.db = MyDatabaseId,.rel = RelationGetRelid(rel),.kind = SIFT_MK_COMPACT_PART,.tier = (SiftPacerTier) PG_GETARG_INT32(2),.part_id = (uint64) PG_GETARG_INT64(1)};
+	SiftMaintStep step = sift_f2_maint_step(rel, &claim);
+
+	relation_close(rel, ShareUpdateExclusiveLock);
+	PG_RETURN_TEXT_P(cstring_to_text(names[step]));
+}
+#endif

@@ -97,7 +97,7 @@ sift_f2_col_clustering(PG_FUNCTION_ARGS)
 
 			for (int p = 0; p < cp.nparts; p++)
 			{
-				SiftF2PartPin *pin = sift_f2_scan_pin(index, &cp.items[p].desc, cp.items[p].part_id);
+				SiftF2PartPin *pin = sift_f2_pin_hold(sift_f2_scan_pin(index, &cp.items[p].desc, cp.items[p].part_id));
 				const SiftZone *zones = sift_f2_pin_zones(index, pin, c);
 				int			nexc;
 				const SiftVariantExcSummary *exc = sift_f2_pin_exc(index, pin, &nexc);
@@ -113,7 +113,7 @@ sift_f2_col_clustering(PG_FUNCTION_ARGS)
 						else if (sift_zone_has_int_range(&zones[g]) && zones[g].nnull < gdir[g].nrows)
 							za[n++] = (SiftClusterZone) {gdir[g].tid_min, (double) zones[g].min, (double) zones[g].max};
 					}
-				sift_f2_pin_release(pin);
+				sift_f2_pin_unhold(pin);
 			}
 			sift_col_leaf_clustering(za, n, nbad, width, &lc);
 		}
