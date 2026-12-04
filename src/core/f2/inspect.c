@@ -193,6 +193,7 @@ typedef enum Due
 	DUE_COL_DELTA_FOLD,
 	DUE_L0_COMPACT,
 	DUE_DEAD_REWRITE,
+	DUE_PEND_DEL_SHORT,
 	DUE_SCOPE_REFRESH,
 	DUE_SPLIT,
 	DUE_MERGE,
@@ -206,6 +207,7 @@ static const char *const due_names[] = {
 	[DUE_COL_DELTA_FOLD] = "col_delta_fold",
 	[DUE_L0_COMPACT] = "l0_compact",
 	[DUE_DEAD_REWRITE] = "dead_rewrite",
+	[DUE_PEND_DEL_SHORT] = "pend_del",
 	[DUE_SCOPE_REFRESH] = "scope_refresh",
 	[DUE_SPLIT] = "split",
 	[DUE_MERGE] = "merge",
@@ -267,6 +269,18 @@ part_sizes(const SiftPart *part, F2Tally *t)
 	t->granules += part->hdr.ngranules;
 }
 
+static int
+pend_del_pages(Relation rel, const SiftPartitionEntry *e)
+{
+	int			n,
+				npages;
+	BlockNumber *pages;
+
+	pfree(sift_pend_del_read(rel, e->part_id, e->pend_del_blk, &n, &pages, &npages));
+	pfree(pages);
+	return npages;
+}
+
 /* Each reason is noted only when it outranks the one noted already (due_note keeps the first of the Due order): the plans that cost a scan of the parts of the partition are made only for a reason that could still win */
 static void
 partition_due(F2Tally *t, Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *pd, int np)
@@ -278,7 +292,7 @@ partition_due(F2Tally *t, Relation rel, const SiftPartitionEntry *e, const SiftP
 	if (e->l0_slab_blk != InvalidBlockNumber)
 		due_note(t, DUE_SLAB_FLUSH);
 	if (e->pend_del_blk != InvalidBlockNumber)
-		due_note(t, DUE_PEND_DEL);
+		due_note(t, pend_del_pages(rel, e) >= SIFT_PEND_DEL_FOLD_PAGES ? DUE_PEND_DEL : DUE_PEND_DEL_SHORT);
 	if ((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) && sift_manifest_read_col_delta(rel, e).npages >= SIFT_COL_DELTA_FOLD_PAGES)
 		due_note(t, DUE_COL_DELTA_FOLD);
 	if (e->flags & SIFT_PARTENTRY_SPLITTING)

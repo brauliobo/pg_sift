@@ -748,9 +748,28 @@ test_defer_wake_and_covered(void)
 				"wake_backoff preserves failure backoff on non-l0-drain slot when failures > 0");
 }
 
+/* A request asked again in one transaction keeps the higher tier: an earlier P2 compaction does not pin a later P0 L0 breach, and a default tier resolves to the tier of its kind */
+static void
+test_req_merge(void)
+{
+	SiftMaintReq prev = {.kind = SIFT_MK_COMPACT_PART,.tier = SIFT_TIER_P2};
+
+	sift_maint_req_merge(&prev, &(SiftMaintReq) {.kind = SIFT_MK_COMPACT_PART,.tier = SIFT_TIER_P0,.urgency = 24,.wake_backoff = true});
+	SIFT_CHECK(prev.tier == SIFT_TIER_P0 && prev.urgency == 24 && prev.wake_backoff);
+	sift_maint_req_merge(&prev, &(SiftMaintReq) {.kind = SIFT_MK_COMPACT_PART,.tier = SIFT_TIER_P2});
+	SIFT_CHECK(prev.tier == SIFT_TIER_P0 && prev.urgency == 24 && prev.wake_backoff);
+	prev = (SiftMaintReq) {.kind = SIFT_MK_COMPACT_PART,.tier = SIFT_TIER_P2};
+	sift_maint_req_merge(&prev, &(SiftMaintReq) {.kind = SIFT_MK_COMPACT_PART,.tier = SIFT_MAINT_TIER_DEFAULT,.urgency = 1000});
+	SIFT_CHECK(prev.tier == SIFT_TIER_P1 && prev.urgency == 1000);
+	prev = (SiftMaintReq) {.kind = SIFT_MK_TAIL_SHRINK,.tier = SIFT_MAINT_TIER_DEFAULT};
+	sift_maint_req_merge(&prev, &(SiftMaintReq) {.kind = SIFT_MK_TAIL_SHRINK,.tier = SIFT_MAINT_TIER_DEFAULT});
+	SIFT_CHECK(prev.tier == SIFT_TIER_P3);
+}
+
 int
 main(void)
 {
+	test_req_merge();
 	test_busy_db();
 	test_large_host();
 	test_multitenant_queue();

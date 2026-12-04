@@ -15,6 +15,14 @@
 #define SIFT_SPARSE_DIRTY_SHARE		16
 #define SIFT_SPARSE_HASH_BATCH		16384
 #define SIFT_SPARSE_SLOT_WINDOW		(16u << 20)
+#define SIFT_SPARSE_DENSITY_WARMUP	32
+
+/* After the warm-up blocks, whether the dead TIDs found so far, projected over every dirty block, overflow max_dead: the sparse path gives up before it probes the rest */
+static bool
+sparse_too_dense(int ndead, int scanned, int ndirty, int max_dead)
+{
+	return scanned >= SIFT_SPARSE_DENSITY_WARMUP && (int64) ndead * ndirty > (int64) max_dead * scanned;
+}
 
 static bool
 sparse_has_tid(const uint64 *tids, int ntids, uint64 tid)
@@ -106,6 +114,11 @@ sift_vac_sparse_collect(const SiftVmDirtySet *vm, IndexBulkDeleteCallback callba
 	for (int b = 0; b < ndirty && ok; b++)
 	{
 		CHECK_FOR_INTERRUPTS();
+		if (sparse_too_dense(ndead, b, ndirty, max_dead))
+		{
+			ok = false;
+			break;
+		}
 		for (OffsetNumber off = FirstOffsetNumber; off <= MaxHeapTuplesPerPage; off++)
 		{
 			ItemPointerData ip;

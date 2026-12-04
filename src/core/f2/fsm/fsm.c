@@ -327,6 +327,7 @@ typedef struct FsmBestClass
 {
 	int			id;
 	bool		queued;
+	uint64		reusable;
 } FsmBestClass;
 
 static FsmBestClass
@@ -339,6 +340,7 @@ lowest_class(FsmCtx *c, int cls)
 
 	sift_fsm_check_root(c->rel, rootbuf);
 	found.queued = m->quarantine_extents > 0;
+	found.reusable = sift_fsm_root_reusable(m);
 	for (int k = cls; k < SIFT_FSM_NCLASSES; k++)
 	{
 		BlockNumber start;
@@ -353,18 +355,23 @@ lowest_class(FsmCtx *c, int cls)
 	return found;
 }
 
-/* The class, from `cls` up, of the free extent that starts lowest, reclaiming the queue once when there is none; SIFT_FSM_NCLASSES when the file must grow. Allocating at the lowest address keeps the end of the file free to be cut */
+/*
+ * The class, from `cls` up, of the free extent that starts lowest, reclaiming the queue once when there is none and coalescing the lists once when their blocks hold the request but no
+ * extent does; SIFT_FSM_NCLASSES when the file must grow. Allocating at the lowest address keeps the end of the file free to be cut
+ */
 static int
 find_class(FsmCtx *c, int cls)
 {
-	for (int round = 0;; round++)
-	{
-		FsmBestClass found = lowest_class(c, cls);
+	FsmBestClass found = lowest_class(c, cls);
 
-		if (found.id < SIFT_FSM_NCLASSES || !found.queued || round == 1)
-			return found.id;
+	if (found.id == SIFT_FSM_NCLASSES && found.queued)
+	{
 		sift_fsm_reclaim_batch(c);
+		found = lowest_class(c, cls);
 	}
+	if (found.id == SIFT_FSM_NCLASSES && found.reusable >= SIFT_FSM_CLASS_BLOCKS(cls) && sift_fsm_coalesce_lists(c))
+		found = lowest_class(c, cls);
+	return found.id;
 }
 
 void
@@ -905,8 +912,9 @@ truncate_main(Relation rel, BlockNumber nblocks)
 	MyProc->delayChkptFlags &= ~(DELAY_CHKPT_START | DELAY_CHKPT_COMPLETE);
 }
 
+/* standby: the horizon a cut under the lock reclaims the quarantine at (invalid: all of it); the upper bound counts all of it */
 static bool
-has_shrink_work(Relation rel, bool upper_bound, bool relocated)
+has_shrink_work(Relation rel, bool upper_bound, bool relocated, FullTransactionId standby)
 {
 	Buffer		buf0 = sift_col_meta_lock(rel, BUFFER_LOCK_SHARE);
 	Buffer		root = sift_blk_read(rel, SIFT_FSM_BLKNO, BUFFER_LOCK_SHARE);
@@ -915,13 +923,14 @@ has_shrink_work(Relation rel, bool upper_bound, bool relocated)
 	BlockNumber hw = SIFT_COL_META(BufferGetPage(buf0))->high_water;
 
 	sift_fsm_check_root(rel, root);
-	free = m->quarantine_blocks + sift_fsm_root_reusable(m);
+	free = sift_fsm_root_reusable(m);
 	if (upper_bound)
-		free += m->meta_free_count + pg_popcount32(m->pool_mask);
+		free += m->quarantine_blocks + m->meta_free_count + pg_popcount32(m->pool_mask);
 	else
 	{
 		ExtVec		idle = {0};
 
+		free += sift_fsm_quarantine_cuttable(rel, m, standby);
 		sift_fsm_slabs_idle(rel, SLABS(BufferGetPage(root)), m->meta_free_count, hw, relocated && rel->rd_rel->relkind == RELKIND_INDEX, &idle);
 		for (Size i = 0; i < idle.n; i++)
 			free += idle.v[i].nblocks;
@@ -950,11 +959,12 @@ sift_fsm_tail_shrink(Relation rel, bool relocated)
 		return res;
 	if (sift_fsm_sweep_due(rel))
 		(void) sift_fsm_sweep_orphans(rel);
-	if (!has_shrink_work(rel, true, relocated))
+	if (!has_shrink_work(rel, true, relocated, InvalidFullTransactionId))
 		return res;
 	sift_fsm_meta_pool_drain(rel);
 	(void) sift_fsm_reclaim(rel);
-	if (!has_shrink_work(rel, false, relocated))
+	standby = sift_maint_standby_streams() ? sift_standby_safe_horizon(rel, false) : InvalidFullTransactionId;
+	if (!has_shrink_work(rel, false, relocated, standby))
 		return res;
 	if ((sift_standby_conflicts && sift_maint_standby_streams()) ||
 		!try_lock_truncate(rel, !AmAutoVacuumWorkerProcess() && MyBgworkerEntry == NULL))
@@ -964,7 +974,6 @@ sift_fsm_tail_shrink(Relation rel, bool relocated)
 		return res;
 	}
 	sift_fsm_meta_pool_drain(rel);
-	standby = sift_maint_standby_streams() ? sift_standby_safe_horizon(rel, false) : InvalidFullTransactionId;
 	c = sift_fsm_ctx_open(rel);
 	c.exclusive = true;
 	c.trim_inner_slabs = relocated && rel->rd_rel->relkind == RELKIND_INDEX;

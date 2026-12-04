@@ -35,6 +35,20 @@ sift_maint_kind_tier(SiftMaintKind kind)
 	return kinds[kind].tier;
 }
 
+static SiftPacerTier
+req_tier(const SiftMaintReq *r)
+{
+	return r->tier == SIFT_MAINT_TIER_DEFAULT ? sift_maint_kind_tier(r->kind) : (SiftPacerTier) r->tier;
+}
+
+void
+sift_maint_req_merge(SiftMaintReq *prev, const SiftMaintReq *req)
+{
+	prev->wake_backoff |= req->wake_backoff;
+	prev->urgency = Max(prev->urgency, req->urgency);
+	prev->tier = (int) Min(req_tier(prev), req_tier(req));
+}
+
 uint32
 sift_maint_kind_urgency(SiftMaintKind kind)
 {
