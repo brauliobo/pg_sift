@@ -308,6 +308,7 @@ struct SiftAggGenKeys
 	int			nkeys;
 	SiftGenKey *gen[SIFT_AGG_MAX_KEYS];
 	SiftRawKeys *raw[SIFT_AGG_MAX_KEYS][SVEC_NUM256 + 1];	/* by the type of the vector: equal bytes of two types are not one value */
+	int			raw_scale[SIFT_AGG_MAX_KEYS][SVEC_NUM256 + 1];	/* the scale the bytes of raw were read at: equal bytes at two scales are not one value */
 	uint32		nan_code[SIFT_AGG_MAX_KEYS];
 	uint32		dict_cap;		/* the dictionary codes dict_seen and dict_code have room for */
 	uint32		epoch;			/* dict_seen[c] == epoch: dict_code[c] is the code of dictionary code c in the key and batch at hand */
@@ -417,15 +418,19 @@ key_native_code(SiftAggGenKeys *g, int k, const SiftVec *v, uint16 r)
 {
 	uint32		len;
 	const void *p = key_raw_bytes(g, k, v, r, &len);
+	const int	scale = g->scale[k] == SIFT_AGG_SCALE_DATUM ? v->scale : g->scale[k];
 	uint32	   *code;
 
 	if (p == NULL)
 		return sift_genkey_intern(g->gen[k], ((const Datum *) v->data)[r]);
 	if (g->raw[k][v->type] == NULL)
 		g->raw[k][v->type] = sift_rawkeys_new(g->cx);
+	else if (g->raw_scale[k][v->type] != scale)
+		sift_rawkeys_reset(g->raw[k][v->type]);
+	g->raw_scale[k][v->type] = scale;
 	code = sift_rawkeys_code(g->raw[k][v->type], p, len);
 	if (*code == 0)
-		*code = sift_genkey_intern(g->gen[k], sift_agg_native_datum(v, r, g->typid[k], g->scale[k] == SIFT_AGG_SCALE_DATUM ? v->scale : g->scale[k]));
+		*code = sift_genkey_intern(g->gen[k], sift_agg_native_datum(v, r, g->typid[k], scale));
 	return *code;
 }
 
@@ -450,7 +455,8 @@ key_dict_epoch(SiftAggGenKeys *g)
 {
 	if (++g->epoch == 0)
 	{
-		memset(g->dict_seen, 0, g->dict_cap * sizeof(uint32));
+		if (g->dict_cap > 0)
+			memset(g->dict_seen, 0, g->dict_cap * sizeof(uint32));
 		g->epoch = 1;
 	}
 }

@@ -543,12 +543,14 @@ sift_shm_manifest_peek(const RelFileLocator *locator, SiftShmIndexMeta *out)
 {
 	Table	   *t;
 
+	if (!sift_shm_manifest_enabled())
+		return false;
 	if (RecoveryInProgress())
 	{
 		sift_shm_note_standby_bypass(SIFT_SHM_MANIFEST);
 		return false;
 	}
-	if (!sift_shm_manifest_enabled() || (t = sift_shm_registry()) == NULL)
+	if ((t = sift_shm_registry()) == NULL)
 		return false;
 	return slot_lookup(t, locator, out) != NULL && !(out->state_flags & SIFT_SHM_SLOT_STANDBY);
 }

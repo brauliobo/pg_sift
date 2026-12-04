@@ -35,6 +35,7 @@
 #include "agg/cost/card.h"
 #include "agg/cost/model.h"
 #include "agg/explain.h"
+#include "agg/expr/num.h"
 #include "agg/refuse.h"
 #include "agg/safety.h"
 #include "agg/scope/ext.h"
@@ -857,13 +858,13 @@ scope_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlis
 	List	   *scopes = linitial(best->custom_private);
 	const ScopeSpec *spec = sift_agg_scope_spec_unpack(linitial(scopes));
 
-	cs->scan.plan.targetlist = tlist;
+	cs->scan.plan.targetlist = spec->scan ? sift_vn_rewrite_tlist(tlist) : tlist;
 	cs->scan.scanrelid = 0;
 	cs->flags = best->flags;
 	cs->custom_plans = custom_plans;
 	cs->custom_private = list_concat(list_make1(linitial(best->custom_private)), list_copy_tail(best->custom_private, 4));
 	cs->custom_scan_tlist = lsecond(best->custom_private);
-	cs->scan.plan.qual = (List *) lthird(best->custom_private);
+	cs->scan.plan.qual = (List *) (spec->scan ? sift_vn_rewrite_aggs((Node *) lthird(best->custom_private)) : lthird(best->custom_private));
 	cs->custom_exprs = lfourth(best->custom_private);
 	cs->methods = spec->scan ? &sift_agg_scope_scan_methods : sift_store_ops_for_oid(spec->relid, spec->is_table)->scope->exec;
 	foreach_ptr(List, scope, scopes)
