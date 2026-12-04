@@ -36,6 +36,7 @@
 #include "col/track_hear.h"
 #include "col/f2/l0/stage.h"
 #include "col/f2/vacuum/run.h"
+#include "core/errctx.h"
 #include "core/dispatch.h"
 #include "core/memtrack.h"
 #include "core/quarantine/quarantine.h"
@@ -394,8 +395,11 @@ static void
 stage_for(TrackTarget *t, MemoryContext diff_cx, TriggerData *td, const ItemPointerData *tid)
 {
 	Relation	index = index_open(t->index, NoLock);
+	SiftErrCtx	ctx;
 
+	sift_errctx_push(&ctx, t->index);
 	stage_tombstone(t, diff_cx, index, td, tid);
+	sift_errctx_pop(&ctx);
 	index_close(index, NoLock);
 }
 

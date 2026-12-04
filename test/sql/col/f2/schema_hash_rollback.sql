@@ -57,6 +57,15 @@ REINDEX INDEX sh_col;
 COMMIT;
 SELECT * FROM sh_serves('doc');
 
+-- a REINDEX in a savepoint that rolls back takes its metapage back with it: the rename before it still writes the hash of the new names at commit
+BEGIN;
+ALTER TABLE sh RENAME COLUMN doc TO body;
+SAVEPOINT s;
+REINDEX INDEX sh_col;
+ROLLBACK TO SAVEPOINT s;
+COMMIT;
+SELECT * FROM sh_serves('body');
+
 -- the paths of an empty index, set and rolled back
 CREATE TABLE she (id int, doc jsonb) WITH (autovacuum_enabled = off);
 CREATE INDEX she_col ON she USING sift_col (id, doc) WITH (paths = 'doc.k int4');

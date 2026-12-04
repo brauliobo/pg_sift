@@ -537,29 +537,34 @@ sift_dayblock_pack_month(uint32 key_ord, int32 month_id, const SiftScopeDayTable
 /* LZ4 expands a byte to at most 255 (a run): a block that claims more holds a damaged length, not a bigger allocation */
 #define DAYBLOCK_LZ4_MAX_RATIO	255
 
+/* The raw bytes of a block: as stored (raw_len is then its length), or decompressed into *raw_buf; false for a damaged entry */
+static bool
+day_raw(const char *bytes, const SiftScopeDayBlockEntry *entry, char **raw_buf)
+{
+	if (!(entry->flags & SIFT_DAYBLOCK_LZ4))
+		return entry->raw_len == entry->len;
+	if (!sift_colz_available(SIFT_CC_ALG_LZ4) || entry->raw_len == 0 || entry->raw_len > (uint64) entry->len * DAYBLOCK_LZ4_MAX_RATIO || !AllocSizeIsValid(entry->raw_len))
+		return false;
+	*raw_buf = palloc(entry->raw_len);
+	if (sift_colz_decompress(SIFT_CC_ALG_LZ4, bytes, entry->len, *raw_buf, entry->raw_len))
+		return true;
+	pfree(*raw_buf);
+	*raw_buf = NULL;
+	return false;
+}
+
 bool
 sift_dayblock_unpack_mask(const char *bytes, const SiftScopeDayBlockEntry *entry, uint32 want_mask,
 						  SiftScopeCubeAcc *out, bool *any)
 {
 	char	   *raw_buf = NULL;
-	const char *p = bytes;
 	WireCur		c;
 
 	if ((entry->day_mask & want_mask) == 0)
 		return true;
-	if (entry->flags & SIFT_DAYBLOCK_LZ4)
-	{
-		if (!sift_colz_available(SIFT_CC_ALG_LZ4) || entry->raw_len == 0 || entry->raw_len > (uint64) entry->len * DAYBLOCK_LZ4_MAX_RATIO || !AllocSizeIsValid(entry->raw_len))
-			return false;
-		raw_buf = palloc(entry->raw_len);
-		if (!sift_colz_decompress(SIFT_CC_ALG_LZ4, bytes, entry->len, raw_buf, entry->raw_len))
-		{
-			pfree(raw_buf);
-			return false;
-		}
-		p = raw_buf;
-	}
-	wire_cur(&c, p, entry->raw_len);
+	if (!day_raw(bytes, entry, &raw_buf))
+		return false;
+	wire_cur(&c, raw_buf != NULL ? raw_buf : bytes, entry->raw_len);
 	for (uint32 d = 0; d < 31; d++)
 	{
 		uint64		clen;
@@ -655,7 +660,7 @@ lz4_wrap_read(const char *bytes, uint32 len, char **raw_out, uint32 *raw_len, bo
 	if (alg != 1 || len < 5 || !sift_colz_available(SIFT_CC_ALG_LZ4))
 		return false;
 	memcpy(&rlen, bytes + 1, sizeof(rlen));
-	if (rlen == 0 || rlen / 255 > len - 5)
+	if (rlen == 0 || rlen / 255 > len - 5 || !AllocSizeIsValid(rlen))
 		return false;
 	raw = palloc(rlen);
 	if (!sift_colz_decompress(SIFT_CC_ALG_LZ4, bytes + 5, len - 5, raw, rlen))
@@ -845,22 +850,11 @@ sift_dayblock_unpack_to_table(const char *bytes, const SiftScopeDayBlockEntry *e
 {
 	const int32 mstart_day = sift_scope_day_of(sift_scope_month_start(entry->month_id));
 	char	   *raw_buf = NULL;
-	const char *p = bytes;
 	WireCur		c;
 
-	if (entry->flags & SIFT_DAYBLOCK_LZ4)
-	{
-		if (!sift_colz_available(SIFT_CC_ALG_LZ4) || entry->raw_len == 0 || entry->raw_len > (uint64) entry->len * DAYBLOCK_LZ4_MAX_RATIO || !AllocSizeIsValid(entry->raw_len))
-			return false;
-		raw_buf = palloc(entry->raw_len);
-		if (!sift_colz_decompress(SIFT_CC_ALG_LZ4, bytes, entry->len, raw_buf, entry->raw_len))
-		{
-			pfree(raw_buf);
-			return false;
-		}
-		p = raw_buf;
-	}
-	wire_cur(&c, p, entry->raw_len);
+	if (!day_raw(bytes, entry, &raw_buf))
+		return false;
+	wire_cur(&c, raw_buf != NULL ? raw_buf : bytes, entry->raw_len);
 	for (uint32 d = 0; d < 31; d++)
 	{
 		uint64		clen;

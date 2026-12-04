@@ -18,6 +18,7 @@
 #include "col/f2/scope/scope.h"
 #include "col/f2/vacuum/run.h"
 #include "col/scope/scope.h"
+#include "core/errctx.h"
 #include "core/cmp.h"
 #include "core/dispatch.h"
 #include "core/f2/fsm/fsm.h"
@@ -481,6 +482,7 @@ sift_f2_scope_refresh(Relation rel)
 	const int	nscope = sift_f2s_nscopes(store);
 	Relation	heap;
 	int			nnews = 0;
+	SiftErrCtx	ctx;
 
 	if (nscope == 0)
 		return 0;
@@ -494,6 +496,7 @@ sift_f2_scope_refresh(Relation rel)
 			return 0;
 		heap = table_open(heap_oid, NoLock);
 	}
+	sift_errctx_push(&ctx, RelationGetRelid(rel));
 	for (int attempt = 0; attempt < 16; attempt++)
 	{
 		SiftManifestScopeRef *volatile expect_all = NULL;
@@ -573,6 +576,7 @@ sift_f2_scope_refresh(Relation rel)
 		if (applied)
 			break;
 	}
+	sift_errctx_pop(&ctx);
 	if (heap != rel)
 		table_close(heap, NoLock);
 	return nnews;

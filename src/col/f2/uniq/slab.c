@@ -603,7 +603,7 @@ chain_stamp(Relation index, uint64 part_id, BlockNumber tail, bool *href, bool *
 	SiftChainStamp stamp = {.lsn = PageGetLSN(page),.count = sl->chain_rows,.pages = sl->chain_pages};
 
 	sift_page_expect(index, page, tail, SIFT_PT_L0_SLAB, 0, (uint32) part_id);
-	if (sl->magic != SIFT_L0_SLAB_MAGIC)
+	if (sl->magic != SIFT_L0_SLAB_MAGIC || ((sl->flags & SIFT_L0_SLAB_NOCRC_OPEN) == 0 && !sift_page_sum_ok(page)))
 		SIFT_CORRUPT(index, "Block %u: the slab of partition %u is damaged.", tail, (uint32) part_id);
 	*href = (sl->flags & SIFT_L0_SLAB_HEAPREF) != 0;
 	if (rev != NULL)
