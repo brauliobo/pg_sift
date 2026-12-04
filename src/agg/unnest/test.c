@@ -439,7 +439,7 @@ sift_agg_row_test_one(SiftAggRowTests *t, int k, const SiftVec *ev, uint32 nel, 
 		{
 			found = (t->keep[e / 64] >> (e % 64)) & 1;
 			if (!found && late != NULL && late[e] != NULL)
-				ReThrowError(late[e]);
+				ThrowErrorData(late[e]);
 		}
 		if (!found)
 			return false;

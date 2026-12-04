@@ -42,11 +42,11 @@ to_exec(Node *n, ToExec *t)
 	return expression_tree_mutator(n, to_exec, t);
 }
 
-/* the item that reads the value for every pair */
+/* the item that raises the error of every pair: its expressions read what the pair does not hold */
 static List *
 always(void)
 {
-	return list_make2(makeBoolConst(true, false), NIL);
+	return list_make1(makeBoolConst(true, false));
 }
 
 static List *
@@ -80,7 +80,7 @@ sift_agg_late_probe_plan(const AggPlan *p)
 
 	if (!has_late_column(&p->xseed->elem))
 		return NIL;
-	if (p->elem_rel == NULL || p->xseed->ndims > 0)
+	if (p->elem_rel == NULL)
 		return list_make1(always());
 	foreach_ptr(Expr, key, sift_agg_group_exprs_of(p->root))
 		if ((item = item_of(p, (Expr *) makeBoolConst(true, false), list_make1(key))) != NIL)
@@ -115,6 +115,7 @@ sift_agg_late_where_plan(const AggPlan *p)
 typedef struct LateItem
 {
 	ExprState  *filter;
+	bool		raises;			/* the pair raises the error once the filter passes (always) */
 	int			nargs;
 	ExprState **args;
 } LateItem;
@@ -143,12 +144,14 @@ sift_agg_late_probe_open(const List *items, const List *where, EState *estate, c
 	foreach_node(List, it, items)
 	{
 		LateItem   *li = &lp->item[i++];
+		List	   *args = list_length(it) == 2 ? lsecond(it) : NIL;
 		int			a = 0;
 
 		li->filter = ExecPrepareQual(list_make1(linitial(it)), estate);
-		li->nargs = list_length(lsecond(it));
+		li->raises = list_length(it) == 1;
+		li->nargs = list_length(args);
 		li->args = palloc0(Max(li->nargs, 1) * sizeof(ExprState *));
-		foreach_ptr(Expr, arg, (List *) lsecond(it))
+		foreach_ptr(Expr, arg, args)
 			li->args[a++] = ExecPrepareExpr(arg, estate);
 	}
 	MemoryContextSwitchTo(old);
@@ -183,8 +186,8 @@ sift_agg_late_probe_check(SiftAggLateProbe *lp, ExprContext *econtext, uint32 k,
 
 		if (!ExecQual(li->filter, econtext))
 			continue;
-		if (li->nargs == 0)
-			ReThrowError(err);
+		if (li->raises)
+			ThrowErrorData(err);
 		for (int a = 0; a < li->nargs; a++)
 			(void) ExecEvalExprSwitchContext(li->args[a], econtext, &isnull);
 	}
