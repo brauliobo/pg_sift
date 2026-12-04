@@ -29,7 +29,7 @@ mapfile -t needing < <(SHIPPED=$shipped TESTING=$testing perl -0777 -ne '
 	sub slurp { my ($f) = @_; open my $h, "<", $f or die "$ARGV: \\ir $f: $!\n"; local $/; my $t = <$h>; (my $d = $f) =~ s{[^/]*$}{}; inline($t, $d) }
 	sub inline { my ($t, $d) = @_; $t =~ s/^\\ir[ \t]+(\S+)[ \t]*$/slurp("$d$1")/gme; $t }
 	$_ = inline($_, "");
-	if (/sift\._test_|\x27pg_sift\x27\s*,\s*\x27sift_test_|^create extension (?:if not exists )?pg_sift_test/mi) { print "$ARGV\n"; next }
+	if (/sift\._test_|\x27(?:\$libdir\/)?pg_sift\x27\s*,\s*\x27sift_test_|^create extension (?:if not exists )?pg_sift_test/mi) { print "$ARGV\n"; next }
 	my %probed = map { $_ => 1 } /current_setting\(\s*\x27(sift\.\w+)\x27\s*,\s*true\s*\)/g;
 	if (/sift\.test_|max_parallel_maintenance_workers (?:=|TO) [1-9]/ && grep { !$probed{$_} } /(?:^[ \t]*(?:set|reset)[ \t]+(?:(?:local|session)[ \t]+)?|set_config\(\s*\x27)($testing)/gmi) { print "$ARGV\n"; next }
 	if (!/^[ \t]*\\if\b/m && grep { !/$shipped/ } /^[ \t]*(?:set|reset)[ \t]+(?:(?:local|session)[ \t]+)?(sift\.test_\w+)/gmi) { print "$ARGV\n"; next }
@@ -41,4 +41,4 @@ for f in "${needing[@]}"; do
 	echo "$t calls a sift._test_ function, binds a sift_test_ C function, sets a test-only setting or creates pg_sift_test: add it to TESTING_REGRESS in the scripts/build/testing-regress/*.mk of its area"; bad=1
 done
 ((! bad)) || exit 1
-echo "check-testing-regress: ok, the tests that call sift._test_ functions, set test-only settings or create pg_sift_test are in TESTING_REGRESS"
+echo "check-testing-regress: ok, the tests that call sift._test_ functions, bind sift_test_ C functions, set test-only settings or create pg_sift_test are in TESTING_REGRESS"
