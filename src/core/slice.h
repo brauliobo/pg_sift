@@ -18,7 +18,8 @@ static inline const char *
 sift_cstr_of(SiftCStrBuf *b, const char *p, Size len)
 {
 	if (len >= MaxAllocSize)
-		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift: a string of %zu bytes is too large", len)));
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift: a string of %zu bytes is too large", len),
+						errhint("Store values shorter than 1 GB.")));
 	b->s = len < sizeof(b->stack) ? b->stack : palloc(len + 1);
 	if (len > 0)
 		memcpy(b->s, p, len);

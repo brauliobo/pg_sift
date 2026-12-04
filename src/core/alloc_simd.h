@@ -15,7 +15,8 @@ static inline Size
 sift_alloc_bytes(Size n, Size width)
 {
 	if (width != 0 && n > SIZE_MAX / width)
-		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift: a buffer of %zu items of %zu bytes is too large", n, width)));
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift: a buffer of %zu items of %zu bytes is too large", n, width),
+						errhint("Process fewer rows or narrower values at once.")));
 	return n * width;
 }
 
@@ -26,7 +27,8 @@ sift_vec_alloc(MemoryContext cx, Size len, Size pad, Size align)
 	char	   *p;
 
 	if (pad > SIZE_MAX - len)
-		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift: a buffer of %zu bytes and %zu of padding is too large", len, pad)));
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift: a buffer of %zu bytes and %zu of padding is too large", len, pad),
+						errhint("Process fewer rows or narrower values at once.")));
 	p = MemoryContextAllocAligned(cx, len + pad, align, MCXT_ALLOC_HUGE);
 
 	memset(p + len, 0, pad);
