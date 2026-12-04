@@ -50,19 +50,6 @@ extern void sift_scope_edit_free(SiftScopeEdit *ed);
  */
 extern bool sift_scope_overlay_key_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, SiftScopeShape shape, const SiftScopeQueryNeeds *q, const SiftScopeEntity *e, const SiftScopeEdit *ed, SiftScopeCubeAcc *out, bool *exact);
 
-/* The rows of r that no cube holds (a slab, a new part, a transaction's stage), the ones the pairs of the keys own and the window [lo, hi) holds, added to acc; skip[i] set: row i is not live */
-typedef struct SiftScopeFold
-{
-	const int64 *keys;			/* the queried keys, ascending, distinct */
-	uint32		nkeys;
-	bool		semi;				/* a row counts once, whatever the number of keys that own its member; else once for each */
-	int64		lo;
-	int64		hi;					/* the half-open window of the time leaf; lo == PG_INT64_MIN and hi == PG_INT64_MAX: none */
-	int32		month;				/* SIFT_SCOPE_NO_MONTH: every month, else only the rows of the month */
-} SiftScopeFold;
-
-extern uint32 sift_scope_overlay_fold(SiftScopeCubeAcc *acc, const SiftScopeRows *r, const uint8 *skip, const SiftScopeEntity *e, const SiftScopeFold *f);
-
 /*
  * The live rows of key (r: its root, NULL when the summary has none) whose time is in the span, a part of a month or more, added to acc (initialized by the caller); the granules read. They are the rows
  * of the granules of the key (those of its month map and strides that overlap) that it owns under the pairs as they are, the rows of the members in changed (ascending: those whose pairs changed

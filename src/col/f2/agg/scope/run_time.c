@@ -444,10 +444,10 @@ sift_f2_scope_read_days(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2R
 			c_hi = all.time_max <= safe_max ? sift_scope_day_end(sift_scope_day_of(all.time_max)) : PG_INT64_MAX;
 		sift_scube_free(&all);
 	}
-	if (c_lo >= c_hi)
-		return true;
 	if (c_lo < safe_min || c_hi > safe_max)
 		return false;
+	if (c_lo >= c_hi)
+		return true;
 	d_lo = sift_scope_day_of(c_lo);
 	d_hi = sift_scope_day_of(c_hi - 1);
 	if ((int64) d_hi - d_lo > SIFT_SCOPE_DAY_GROUP_MAX)

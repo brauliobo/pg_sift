@@ -191,7 +191,7 @@ SELECT tag, (wd_param_check('p_win', lo, hi)).* FROM (VALUES
 ) v(tag, lo, hi) ORDER BY tag;
     tag     | planned | summary | same 
 ------------+---------+---------+------
- inf_bounds | t       | t       | t
+ inf_bounds | t       | f       | t
  normal     | t       | t       | t
  null_hi    | t       | t       | t
  null_lo    | t       | t       | t

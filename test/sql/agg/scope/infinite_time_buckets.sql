@@ -1,6 +1,7 @@
 -- The infinities of a date or timestamptz time column in a scope summary: 'infinity' and '-infinity' are buckets of their own, never the months of 2032 or
 -- 1967 (a date scaled to microseconds without a bound) and never a month whose start is no timestamp. Every statement over the facts with the index equals
--- the normal plan, and the bucket reads come from the stored summary.
+-- the normal plan, and the bucket reads come from the stored summary, but for the month and the year of +infinity of a date: the dates from 294277-01-10 on are
+-- stored as +infinity, so the join answers them.
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;

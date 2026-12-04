@@ -827,7 +827,7 @@ join_add(AggPlan *p, const void *arg)
 		Cost		open,
 					scan;
 
-		sift_agg_scan_price(p->root, p->rel, p->index, 0, &open, &scan);
+		sift_agg_plan_scan_price(p, &open, &scan);
 		foreach_ptr(Path, child, children)
 			xt += child->total_cost - sift_agg_dim_cost(child);
 		sift_agg_rows_add(p, js->topk, js->input_rel->rows, scan, children, xs, xt);

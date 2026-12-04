@@ -74,7 +74,7 @@ typedef struct ScopeState
 	int64		nkeys;			/* the keys the run had (-1: not run) */
 	const char *fallback;		/* why the run took the join (NULL: it read the summary) */
 	SiftAggSpec *scan_spec;				/* the newest rows of a key (spec->topk): the columns of the rows */
-	bool		inexact;		/* a minimum or maximum cannot be kept after the pair edits: the join answers */
+	bool		inexact;		/* a minimum or maximum cannot be kept after the pair edits, or a bucket has no label: the join answers */
 	SiftScopeServeMode mode;	/* how the summary served the read */
 	SiftF2Scope *sc;			/* active summary during read_summary for dim_run */
 	SiftScopeDimExec dx;		/* prepared dim join keys & dict codes */
@@ -300,6 +300,12 @@ add_row(ScopeState *st, const SiftScopeCubeAcc *c, int64 key, int32 month)
 {
 	const Datum datum = st->emit_key ? key_datum(st, key) : (Datum) 0;
 
+	if (st->spec->by_month && !sift_f2_scope_bucket_ok(st->spec->time_type, st->time_grain, month))
+	{
+		st->fallback = "a bucket of the dates from 294277-01-01 on, which date_trunc raises on";
+		st->inexact = true;
+		return;
+	}
 	if (st->spec->has_dim_usage)
 	{
 		if (st->dim_ext.use_ext)

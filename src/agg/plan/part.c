@@ -664,7 +664,7 @@ groups_end_with_partition(PlannerInfo *root, const RelOptInfo *parent, const Sif
 
 typedef void (*LeafPriceFn) (const AggPlan *p, RelOptInfo *leaf, const SiftAggRelSource *s, const SiftAggSpec *spec, double groups, Cost *open, Cost *run);
 
-/* Every partition the scan reads, each opened as a partition rather than as a standalone scan, and the groups the node returns once, which the price of each partition holds; one
+/* Every partition the scan reads, the source opened once and each partition opened as a partition rather than as a standalone scan, and the groups the node returns once, which the price of each partition holds; one
  * partition of the average size when the parameters prune them as it starts */
 static void
 sum_leaves(const AggPlan *p, LeafPriceFn price, double groups, Cost *startup, Cost *total)
@@ -698,6 +698,8 @@ sum_leaves(const AggPlan *p, LeafPriceFn price, double groups, Cost *startup, Co
 	}
 	else
 		*total -= (k - 1) * Max(groups, 1.0) * cpu_tuple_cost;
+	*startup += startup_discount;
+	*total += startup_discount;
 }
 
 static void
