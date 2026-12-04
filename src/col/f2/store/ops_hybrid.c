@@ -13,13 +13,23 @@
 #include "col/f2/store/ops_int.h"
 #include "col/f2/store/scan.h"
 #include "col/f2/agg/scan.h"
+#include "col/f2/agg/colstat.h"
 
 typedef struct HybridSinkArg
 {
 	void		(*sink) (void *arg, const SiftHybridBatch *batch);
 	void	   *arg;
 	bool		table;
+	AggVisMap	vis;			/* an index: the map is trusted for the rows of a part only while the part is current, for an MVCC snapshot, and not after a column delta moved its rows */
 } HybridSinkArg;
+
+static bool
+vm_trusted(void *arg)
+{
+	AggVisMap  *m = arg;
+
+	return sift_agg_vis_trusted(m) && !m->guard.remapped;
+}
 
 static void
 hybrid_sink(void *arg, const SiftF2Batch *b)
@@ -36,7 +46,8 @@ hybrid_sink(void *arg, const SiftF2Batch *b)
 		return;
 	}
 	any = palloc(Max(words, 1) * sizeof(uint64));
-	hb = (SiftHybridBatch) {.tid = b->tid,.live = any,.maybe = b->maybe,.score = b->scores,.n = b->n,.exact_vis = false,.cols = b->views};
+	sift_agg_vis_part(&a->vis, b->part);
+	hb = (SiftHybridBatch) {.tid = b->tid,.live = any,.maybe = b->maybe,.score = b->scores,.n = b->n,.exact_vis = false,.vm_trusted = vm_trusted,.vm_arg = &a->vis,.cols = b->views};
 	for (int w = 0; w < words; w++)
 		any[w] = b->live[w] | b->maybe[w];
 	a->sink(a->arg, &hb);
@@ -86,6 +97,8 @@ hybrid_scan(const SiftHybridScan *s, void (*sink) (void *arg, const SiftHybridBa
 		table_scan(s, &a);
 		return;
 	}
+	sift_agg_vis_init(&a.vis, CurrentMemoryContext);
+	sift_agg_vis_fence(&a.vis, s->index, s->snap, sift_vis_f2_manifest_now(s->index));
 	scan = index_scan(s);
 	if (s->n_ext_preds > 0 || s->bridge)
 		sift_f2_scan_set_ext_preds(scan, s->ext_preds, s->n_ext_preds, s->parts_skipped);
@@ -97,6 +110,7 @@ hybrid_scan(const SiftHybridScan *s, void (*sink) (void *arg, const SiftHybridBa
 	}
 	sift_f2_scan_sink_maybe(scan, hybrid_sink, &a, s->leaves, s->nleaves);
 	index_endscan(scan);
+	sift_agg_vis_free(&a.vis);
 }
 
 static uint64

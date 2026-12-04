@@ -212,7 +212,7 @@ fixed_by_restrict(const RelOptInfo *rel, AttrNumber att, Oid opfamily, Oid coll)
 			continue;
 		if (!m && OidIsValid(opfamily) && get_op_opfamily_strategy(op->opno, opfamily) == BTEqualStrategyNumber && (!OidIsValid(coll) || op->inputcollid == coll))
 			return true;
-		if (m && (op_mergejoinable(op->opno, exprType((const Node *) other)) || op_hashjoinable(op->opno, exprType((const Node *) other))))
+		if (m && (op->inputcollid == coll || agg_coll_det(op->inputcollid)) && (op_mergejoinable(op->opno, exprType((const Node *) other)) || op_hashjoinable(op->opno, exprType((const Node *) other))))
 			return true;
 	}
 	return false;
@@ -251,7 +251,7 @@ col_fixed(const PlannerInfo *root, const RelOptInfo *rel, AttrNumber att, Oid op
 		bool		m;
 
 		if (is_rel_var(e, rel->relid, att, &m) && in_all_sets(root->parse->groupingSets, (int) sgc->tleSortGroupRef) &&
-			(m || (OidIsValid(sgc->eqop) && get_op_opfamily_strategy(sgc->eqop, opfamily) == BTEqualStrategyNumber && (!OidIsValid(coll) || exprCollation((const Node *) e) == coll))))
+			((m && (exprCollation((const Node *) e) == coll || agg_coll_det(exprCollation((const Node *) e)))) || (OidIsValid(sgc->eqop) && get_op_opfamily_strategy(sgc->eqop, opfamily) == BTEqualStrategyNumber && (!OidIsValid(coll) || exprCollation((const Node *) e) == coll))))
 			return true;
 	}
 	return false;

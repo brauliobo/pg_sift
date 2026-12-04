@@ -44,7 +44,8 @@ SET sift.enable_agg = off;
 SELECT count(*), sum(n), sum(s) FROM (SELECT category_id, count(*) n, sum(counter_a) s FROM facts GROUP BY category_id) g;
 RESET sift.enable_agg;
 
-\echo == a lookup has no bound: the 12000 rows of the rest fit 16MB and not 64kB, past it the relation is sorted
+\echo == a lookup has no bound: the 12000 rows of the rest fit 16MB and not 64kB, past it the relation is sorted (a scan of the table is cheaper than the rows it fetches)
+SET enable_seqscan = off;
 SET work_mem = '16MB';
 SELECT fx_read('SELECT id FROM facts WHERE counter_a = 3');
 SELECT fx_rows('SELECT id FROM facts WHERE counter_a = 3');
@@ -52,6 +53,7 @@ SET work_mem = '64kB';
 SELECT fx_read('SELECT id FROM facts WHERE counter_a = 3');
 SELECT fx_rows('SELECT id FROM facts WHERE counter_a = 3');
 RESET work_mem;
+RESET enable_seqscan;
 
 \echo == the deletes of every granule are subtracted granule by granule: the statement holds one record at a time, not the 13 of the parts (5 MB together)
 CREATE TABLE docs (id int PRIMARY KEY, category_id int, body text) USING sift_table WITH (autovacuum_enabled = off);

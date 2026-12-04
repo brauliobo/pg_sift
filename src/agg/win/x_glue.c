@@ -112,17 +112,16 @@ int64_pow10(int e)
 	return p;
 }
 
-/* a numeric constant as the integer of the scale the column has: only when no digit is lost and at most 18 digits are used */
+/* a numeric constant as the integer of the scale the column has: only when it is written at that scale (the value of the column is shown with it) and at most 18 digits are used */
 static bool
 numeric_scaled(Datum d, int scale, int64 *out)
 {
-	const Datum rounded = DirectFunctionCall2(numeric_round, d, Int32GetDatum(scale));
 	const Datum bound = DirectFunctionCall1(int8_numeric, Int64GetDatum(INT64CONST(1000000000000000000)));
 	Datum		scaled;
 
-	if (!DatumGetBool(DirectFunctionCall2(numeric_eq, d, rounded)))
+	if (numeric_is_nan(DatumGetNumeric(d)) || numeric_is_inf(DatumGetNumeric(d)) || DatumGetInt32(DirectFunctionCall1(numeric_scale, d)) != scale)
 		return false;
-	scaled = DirectFunctionCall2(numeric_mul, rounded, DirectFunctionCall1(int8_numeric, Int64GetDatum(int64_pow10(scale))));
+	scaled = DirectFunctionCall2(numeric_mul, d, DirectFunctionCall1(int8_numeric, Int64GetDatum(int64_pow10(scale))));
 	if (!DatumGetBool(DirectFunctionCall2(numeric_lt, DirectFunctionCall1(numeric_abs, scaled), bound)))
 		return false;
 	return (*out = DatumGetInt64(DirectFunctionCall1(numeric_int8, scaled)), true);

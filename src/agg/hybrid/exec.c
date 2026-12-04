@@ -237,12 +237,16 @@ fill_chunk(HybridState *st)
 		qsort(st->rows, st->nrows, sizeof(HybridRow), row_cmp);
 }
 
-/* The types the store of a sift_table hands back, and those a sift_col does */
+/* The types the store of a sift_table hands back, and those a sift_col does from a leaf that keeps the value (an array image the index left out is NULL in the leaf) */
 static bool
-usable_output(const HybridState *st, Oid typid)
+usable_output(const HybridState *st, const HybridCol *c)
 {
+	const Oid	typid = c->typid;
+
 	if (st->is_table)
 		return typid == BOOLOID || typid == INT2OID || typid == INT4OID || typid == INT8OID || typid == DATEOID || typid == TIMESTAMPOID || typid == TIMESTAMPTZOID;
+	if (sift_col_rel(st->store_index)->schema->cols[c->leaf].flags & (SIFT_COLD_NOIMAGE | SIFT_COLD_LOSSY))
+		return false;
 	return sift_hybrid_type_usable(typid) || typid == TEXTARRAYOID || typid == INT4ARRAYOID || typid == INT8ARRAYOID;
 }
 
@@ -287,7 +291,7 @@ setup_columns(HybridState *st, CustomScan *cs)
 						continue;
 					}
 				}
-				if (c->leaf >= 0 && usable_output(st, c->typid))
+				if (c->leaf >= 0 && usable_output(st, c))
 					st->leaves[st->nleaves++] = c->leaf;
 				else
 					st->covered = false;
@@ -347,6 +351,13 @@ or_columnar_row(HybridState *st, const SiftHybridBatch *b, int r, TupleTableSlot
 	return true;
 }
 
+/* The map has the row's page all-visible, and the store says that holds for the rows of the batch (read after the map) */
+static bool
+vm_visible(HybridState *st, const SiftHybridBatch *b, ItemPointer tid)
+{
+	return VM_ALL_VISIBLE(st->heap, ItemPointerGetBlockNumber(tid), &st->vmbuf) && (b->vm_trusted == NULL || b->vm_trusted(b->vm_arg));
+}
+
 static void
 or_sink(void *arg, const SiftHybridBatch *b)
 {
@@ -362,7 +373,7 @@ or_sink(void *arg, const SiftHybridBatch *b)
 			continue;
 		tid = sift_hybrid_tid_of(b->tid[r]);
 		ExecClearTuple(slot);
-		if ((!b->exact_vis && !VM_ALL_VISIBLE(st->heap, ItemPointerGetBlockNumber(&tid), &st->vmbuf)) ||
+		if ((!b->exact_vis && !vm_visible(st, b, &tid)) ||
 			!or_columnar_row(st, b, r, slot, &tid))
 		{
 			if (!sift_hybrid_heap_check(st, b->tid[r], true))
