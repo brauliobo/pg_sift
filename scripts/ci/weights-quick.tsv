@@ -1,6 +1,10 @@
 # job	PostgreSQL 17 lane seconds	18	19	arm64 (18): VM-normalized medians of passing jobs from runs 46969238576 46964766684 (installcheck-batch* computed from regress-times.tsv)
 # hardened runs as its own GHA workflow job; kept for local/selftest shard planning.
 hardened	214	214	214	114
+tap-shell-compat/old_lib_refusal-4	266	266	266	266
+tap-shell-compat/old_lib_refusal-3	235	235	235	235
+tap-shell-compat/old_lib_refusal-2	228	228	228	228
+tap-shell-compat/old_lib_refusal-1	126	126	126	126
 tap-shell-core/load_repl	91	91	91	91
 fast-gate-release	76	76	76	76
 tap-shell-core/load_workloads	62	62	62	62
@@ -21,7 +25,6 @@ tap-shell-mem/slope-2	40	40	40	40
 difftest-col	37	39	25	36
 tap-bm25/crash	22	37	28	34
 tap-shell-col/scope/crash	36	36	36	36
-tap-shell-compat/old_lib_refusal	34	34	34	34
 tap-shell-table/standby_freeze_ios	34	34	34	34
 tap-shell-core/scaling_slope	32	32	32	32
 tap-shell-table/first_writer_crash	31	31	31	31

@@ -104,7 +104,7 @@ jobs:
             echo "previous-testing=yes" >> "$GITHUB_OUTPUT"
           fi
           hist_files=$(grep -rlE --include='*.sh' --include='*.pl' 'build_old|old-lib\.sh|old-lib-check|git -C' test/t | sed -E 's#^test/t/(.*)\.sh$#tap-shell-\1#; s#^test/t/(.*)\.pl$#tap-\1#' | sort -u | paste -sd '|')
-          mapfile -t hist_jobs < <(awk '{print $1}' <<<"$plan" | { grep -E "^($hist_files)$" || true; } | LC_ALL=C sort)
+          mapfile -t hist_jobs < <(awk '{print $1}' <<<"$plan" | { grep -E "^($hist_files)(-[0-9]+)?$" || true; } | LC_ALL=C sort)
           echo "history-jobs=$(printf '%s\n' "${hist_jobs[@]}" | sha256sum | cut -c1-12)" >> "$GITHUB_OUTPUT"
 
       # The compatibility tests build released libraries from their tags

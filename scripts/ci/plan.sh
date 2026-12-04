@@ -21,6 +21,14 @@ fault_smoke() {
 	job tap-shell-fault/matrix_standby-smoke tap-shell 0 env "SIFT_FAULT_ONLY=$FAULT_SMOKE_STANDBY" "$S/pgtest.sh" tap fault/matrix_standby
 }
 slope_shards() { local k; for (( k = 1; k <= SLOPE_SHARDS; k++ )); do job "tap-shell-mem/slope-$k" tap-shell 0 env "MEM_SLOPE_SHARD=$k/$SLOPE_SHARDS" "$S/pgtest.sh" tap mem/slope; done; }
+# the released libraries of old_lib_refusal in OLD_LIB_SLICES jobs, each the checks of its share of them: a cold cache builds a share in the budget of one job, not all of them
+OLD_LIB_SLICES=4
+old_lib_slices() {
+	local k
+	for (( k = 1; k <= OLD_LIB_SLICES; k++ )); do
+		job "tap-shell-compat/old_lib_refusal-$k" tap-shell 0 env "SIFT_OLD_LIB_SLICE=$k/$OLD_LIB_SLICES" "$S/pgtest.sh" tap compat/old_lib_refusal
+	done
+}
 # scripts/fast-gate.sh on each library: the release library the user installs (the staged one, PostgreSQL 18), Format 1 beside the default 2.0 (the compat-f1 lane: SIFT_CI_JOBS=$COMPAT_F1_JOBS
 # also runs the upgrade tests of the v5 formats), and Format 2.0 on a PostgreSQL with assertions (the cassert shards and SIFT_CI_JOBS=assert)
 fast_gate_jobs() {
@@ -142,11 +150,12 @@ tap_perl $(rest t .pl $SLOW_PERL)
 tap_shell col/auto_merge/oltp_isolation
 [[ ! -v 'J_SUITE[tap-shell-col/auto_merge/oltp_isolation]' ]] || J_AFTER['tap-shell-col/auto_merge/oltp_isolation']='5/6 4/5 1/4'
 # the scaling gate (a build of the 8-page flavour of the library and 50 s of timings) is a job of the quick tier only when the run was asked for it by the diff: scripts/ci/areas.tsv names its files
-if [[ -n ${SIFT_CI_AFFECTED:-} && tap-shell-core/scaling_slope =~ $SIFT_CI_AFFECTED ]]; then tap_shell $(rest t .sh $SLOW_SHELL mem/slope mem/slope_legacy fault/matrix fault/matrix_standby); else tap_shell $(rest t .sh $SLOW_SHELL mem/slope mem/slope_legacy fault/matrix fault/matrix_standby core/scaling_slope); fi
+if [[ -n ${SIFT_CI_AFFECTED:-} && tap-shell-core/scaling_slope =~ $SIFT_CI_AFFECTED ]]; then tap_shell $(rest t .sh $SLOW_SHELL mem/slope mem/slope_legacy fault/matrix fault/matrix_standby compat/old_lib_refusal); else tap_shell $(rest t .sh $SLOW_SHELL mem/slope mem/slope_legacy fault/matrix fault/matrix_standby compat/old_lib_refusal core/scaling_slope); fi
 # The scaling gate checks wall-clock slopes across table sizes and needs the runner to itself.
 [[ ! -v 'J_SUITE[tap-shell-core/scaling_slope]' ]] || J_AFTER['tap-shell-core/scaling_slope']='2/6 2/5 2/4 2/3'
 [[ ! -v 'J_SUITE[tap-shell-core/load_gate]' ]] || J_AFTER['tap-shell-core/load_gate']=last
 slope_shards
+old_lib_slices
 fault_smoke
 installcheck_batches $(rest sql .sql $SLOW_REGRESS)
 isolation_slices

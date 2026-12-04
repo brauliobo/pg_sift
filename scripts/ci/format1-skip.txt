@@ -114,7 +114,7 @@ tap-shell-col/meta_lease_manifest tap-shell-col/par_build_vacuum_scan
 tap-shell-col/sharded_slab_cd_penddel tap-shell-maint/bgw_multidb_fairness tap-shell-maint/shm_mem_bgworker_scale
 tap-shell-table/rowlock_uniq_conc
 tap-shell-compat/2x_fixture tap-shell-compat/30_fixture tap-shell-compat/31_column tap-shell-compat/matrix
-tap-shell-compat/old_lib_refusal tap-shell-compat/patch_chain
+tap-shell-compat/old_lib_refusal-* tap-shell-compat/patch_chain
 
 # the shell tests that set the format by themselves (they run the same on both runs)
 tap-shell-maint/bgw_database_lifecycle tap-shell-core/ext_lifecycle
