@@ -216,6 +216,8 @@ SIFT_PACK_MAX_KEYS	keys (12) of a group set a Sift Aggregate scan packs into one
 SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS	members whose pairs the journals may name as changed since the summary of a scope, for the keys of a read (col/f2/cube/overlay.h, col/f2/scope/cur.c): past it the scope is not opened and the statement does not use the summary
 HOT_STREAM_SLOTS	cross-query hot stream/exact-mask LRU cache slots (col/f2/scope/hot_cache.c): evicts least-recently-used entries on capacity; rows stay identical
 HOT_DV_SLOTS	cross-query per-part DV mini-delta LRU cache slots (col/f2/scope/hot_cache.c): evicts least-recently-used entries on capacity; rows stay identical
+MEMO_SLOTS	cross-query per-part address-to-granule memo slots (col/f2/scope/tid_memo.c): evicts the least recently used part on capacity; rows stay identical
+MEMO_PAIRS_MAX	addresses one part memo keeps (col/f2/scope/tid_memo.c): a part with more is looked up again by the next read, rows stay identical
 HOT_SLAB_SLOTS	cross-query per-L0-slab mini-delta LRU cache slots (col/f2/scope/hot_cache.c): evicts least-recently-used entries on capacity; rows stay identical
 HOT_LIVE_SLOTS	cross-query rebuilt object-live cube LRU cache slots (col/f2/scope/hot_cache.c): evicts least-recently-used entries on capacity; rows stay identical
 SIFT_DV_PART_CACHE_MAX_ROWS	rows (16384) of one dirty part's deletion vector cached per backend (col/f2/scope/over_delta.c): dirtier parts fall back to granule scan; rows stay identical

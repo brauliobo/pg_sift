@@ -7,6 +7,7 @@
 #ifdef SIFT_TESTING
 
 #include "core/cmp.h"
+#include "col/f2/cube/span.h"
 #include "col/f2/cube/test/world.h"
 
 static inline int64

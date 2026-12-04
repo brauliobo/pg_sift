@@ -8,6 +8,7 @@
 #include "utils/tuplesort.h"
 
 #include "col/f2/build/p1_summary.h"
+#include "col/f2/cube/span.h"
 #include "col/f2/f2.h"
 #include "col/f2/preagg/v2.h"
 #include "col/f2/scope/map_meas.h"
@@ -425,16 +426,9 @@ bool
 sift_f2s_map_part_exact(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftScopeMapMeasure *m)
 {
 	int			parent, key, val;
-	uint32		n;
-	const SiftVariantExcSummary *exc;
 
-	if (!map_phys(p, s, m, &parent, &key, &val))
-		return false;
-	exc = sift_f2s_slot_exc(p, s, &n);
-	for (uint32 i = 0; i < n; i++)
-		if (exc[i].col == parent || exc[i].col == key || exc[i].col == val)
-			return false;
-	return true;
+	return map_phys(p, s, m, &parent, &key, &val) &&
+		sift_f2s_slot_leaf_exact(p, s, parent) && sift_f2s_slot_leaf_exact(p, s, key) && sift_f2s_slot_leaf_exact(p, s, val);
 }
 
 static int32

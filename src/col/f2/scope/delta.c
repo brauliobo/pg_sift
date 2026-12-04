@@ -144,6 +144,16 @@ month_less_rest(SiftF2Scope *sc, int64 key, SiftScopeQueryNeeds q, int64 lo, int
 	return has;
 }
 
+/* Taking the rest out of the month cannot serve a MIN or MAX the rest may hold, nor a float sum it cancels: the window is sliced at once */
+static bool
+rest_subtracts(const SiftF2Scope *sc, const SiftScopeQueryNeeds *q)
+{
+	const SiftScopeShape *shape = &((const SiftF2ScopeParts *) sc->entity.arg)->sc->shape;
+	const uint32 meas = q->has_need ? q->need.meas_mask : UINT32_MAX;
+
+	return !q->minmax && !q->distinct && (shape->float_meas & meas) == 0;
+}
+
 bool
 sift_f2_scope_window_cube(SiftF2Scope *sc, int64 key, const SiftScopeQueryNeeds *q, int64 lo, int64 hi, SiftScopeCubeAcc *out)
 {
@@ -153,7 +163,9 @@ sift_f2_scope_window_cube(SiftF2Scope *sc, int64 key, const SiftScopeQueryNeeds 
 	bool		served = false;
 	bool		has = false;
 
-	if (end < PG_INT64_MAX && rest * SIFT_SCOPE_REST_RATIO <= hi - lo)
+	if (sift_f2_scope_flat_need(q))
+		has = sift_f2_scope_range_cube(sc, key, q, true, true, false, lo, hi, out, &served);
+	if (!served && end < PG_INT64_MAX && rest * SIFT_SCOPE_REST_RATIO <= hi - lo && rest_subtracts(sc, q))
 		has = month_less_rest(sc, key, *q, lo, hi, out, &served);
 	return served ? has : slice_cube(sc, key, q, lo, hi, out);
 }
