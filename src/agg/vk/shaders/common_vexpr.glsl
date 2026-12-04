@@ -54,6 +54,9 @@ uint vm_err_op;
 const int64_t P10I[19] = int64_t[19](1l, 10l, 100l, 1000l, 10000l, 100000l, 1000000l, 10000000l, 100000000l, 1000000000l, 10000000000l,
 									 100000000000l, 1000000000000l, 10000000000000l, 100000000000000l, 1000000000000000l,
 									 10000000000000000l, 100000000000000000l, 1000000000000000000l);
+const double P10F[23] = double[23](1e0lf, 1e1lf, 1e2lf, 1e3lf, 1e4lf, 1e5lf, 1e6lf, 1e7lf, 1e8lf, 1e9lf, 1e10lf, 1e11lf, 1e12lf, 1e13lf, 1e14lf,
+								   1e15lf, 1e16lf, 1e17lf, 1e18lf, 1e19lf, 1e20lf, 1e21lf, 1e22lf);
+const int64_t DATE_TS_FIRST = -2451545l, DATE_TS_END = 106751983l, MIN_TS_US = -211813488000000000l;
 
 bool rvalid(uint r)
 {
@@ -183,7 +186,7 @@ void vm_op(uint ob, uint i, uint dtrow, uint row)
 		bool ok = rvalid(a);
 
 		if (tt == GT_F64 && ty != GT_F64)
-			rset(dst, bitsd(ty == GT_NUM ? double(v) / double(P10I[min(aux, 18)]) : double(v)), ok);
+			rset(dst, bitsd(ty == GT_NUM ? double(v) / P10F[aux] : double(v)), ok);
 		else if (tt == GT_NUM && ty != GT_NUM && ty != GT_F64)
 		{
 			int64_t m = P10I[scale], r = v * m;
@@ -203,7 +206,7 @@ void vm_op(uint ob, uint i, uint dtrow, uint row)
 		if (ty == GT_F64)
 		{
 			double p = dbl(x), q = dbl(y), z = 0.0lf;
-			if (op == VOP_DIV && q == 0.0lf)
+			if (op == VOP_DIV && q == 0.0lf && !isnan(p))
 			{
 				if (check)
 					verr(VE_DIV0, i);
@@ -343,11 +346,14 @@ void vm_op(uint ob, uint i, uint dtrow, uint row)
 		if (op == VOP_DATE_TRUNC)
 		{
 			uint u = uint(aux);
+			bool far = date && !inf && (x < DATE_TS_FIRST || x >= DATE_TS_END);
 			int64_t r;
+			if (ok && lv && far)
+				verr(VE_DATE, i);
 			if (u <= 3u)
 			{
 				int64_t per = u == 0u ? 1000000l : u == 1u ? 60000000l : u == 2u ? 3600000000l : US_DAY;
-				r = fdiv64(x, per) * per;
+				r = fdiv64(date ? x * US_DAY : x, per) * per;
 			}
 			else if (u == 4u)
 			{
@@ -356,6 +362,8 @@ void vm_op(uint ob, uint i, uint dtrow, uint row)
 			}
 			else
 				r = trunc_days(days, u) * US_DAY;
+			if (ok && lv && !inf && !far && r < MIN_TS_US)
+				verr(VE_TIME, i);
 			rset(dst, inf ? sign_inf : r, ok);
 		}
 		else

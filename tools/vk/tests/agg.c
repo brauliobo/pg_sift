@@ -573,7 +573,7 @@ t5_vm(const TData *d)
 		ld(&c, 0, 0, SIFT_VK_T_I64);
 		p_op(&c.p, SIFT_VK_OP_EXTRACT, SIFT_VK_T_I64, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0);
 		agg3(&c, 1, false);
-		case_check("calendar: infinity is an error", &c, &sp, 1e-9);
+		case_check("calendar: the year of infinity is the greatest", &c, &sp, 1e-9);
 		case_init(&c, &sp, SIFT_VK_UNGROUPED);
 		ld(&c, 0, 0, SIFT_VK_T_I64);
 		P_CMPC(&c.p, SIFT_VK_T_I64, 1, 0, INT64_MAX, SIFT_VK_CMP_NE);
@@ -586,7 +586,7 @@ t5_vm(const TData *d)
 
 	case_init(&c, d, SIFT_VK_UNGROUPED);
 	ld(&c, 0, C_NUM, SIFT_VK_T_NUM);
-	p_op(&c.p, SIFT_VK_OP_CAST, SIFT_VK_T_NUM, SIFT_VK_T_F64, 0, 1, 0, 0, 0, 0, 2, 0, 0);
+	p_op(&c.p, SIFT_VK_OP_CAST, SIFT_VK_T_NUM, SIFT_VK_T_F64, 0, 1, 0, 0, 0, 0, 0, 2, 0);
 	p_op(&c.p, SIFT_VK_OP_RESCALE, SIFT_VK_T_NUM, 0, 0, 2, 0, 0, 0, 0, 0, 3, 0);
 	agg3(&c, 1, true);
 	agg3(&c, 2, false);
