@@ -7,6 +7,7 @@
 setup
 {
 	CREATE EXTENSION IF NOT EXISTS pg_sift;
+	SET sift.test_create_format1 = off;
 	CREATE TABLE iso_avf (id int, v int) WITH (autovacuum_enabled = off);
 	INSERT INTO iso_avf SELECT i, i FROM generate_series(1, 20000) i;
 	CREATE INDEX iso_avf_col ON iso_avf USING sift_col (id, v) WITH (track_changes = 'off');
