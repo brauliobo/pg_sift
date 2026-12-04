@@ -208,10 +208,10 @@ gran_finish(TWorld *w, TGran *g)
 	tw_gran_rows_of(g, &r);
 	sift_scube_init(&g->cube, w->shape);
 	sift_smonth_init(&g->months);
-	sift_scube_add_rows(&g->cube, &r, NULL, g->n, NULL);
-	sift_smonth_add_rows(&g->months, w->shape, &r, NULL, g->n, NULL);
+	sift_scube_add_rows(&g->cube, &r, NULL, g->n, NULL, w->bin_cut);
+	sift_smonth_add_rows(&g->months, w->shape, &r, NULL, g->n, NULL, w->bin_cut);
 	sift_sday_init(&g->days);
-	sift_sday_add_rows(&g->days, w->shape, &r, NULL, g->n, NULL);
+	sift_sday_add_rows(&g->days, w->shape, &r, NULL, g->n, NULL, w->bin_cut);
 	g->str = palloc(sizeof(SiftTimeStride) * ((g->n + SIFT_TSTRIDE_ROWS - 1) / SIFT_TSTRIDE_ROWS + 1));
 	g->nstr = sift_tstride_build(g->time, g->tnull, g->n, g->str);
 }
@@ -259,7 +259,8 @@ tw_gen(TWorld *w, TCheck *t, const TWorldSpec *spec)
 
 	memset(w, 0, sizeof(*w));
 	w->spec = *spec;
-	w->shape = (SiftScopeShape) {.nmeas = 2, .ndims = 2, .float_meas = 2, .bin_meas = spec->bins ? 2 : 0, .bin_cut = spec->bins ? tw_bin_cut : NULL};
+	w->shape = (SiftScopeShape) {.nmeas = 2, .ndims = 2, .float_meas = 2, .bin_meas = spec->bins ? 2 : 0};
+	w->bin_cut = spec->bins ? tw_bin_cut : NULL;
 	if (spec->rich)
 	{
 		w->shape.nrollups = 2;
@@ -709,7 +710,7 @@ e_member_cube(void *arg, int64 member, SiftScopeSpan span, SiftScopeCubeAcc *out
 				continue;
 			if (!span.all && !sift_scope_span_has(&span, g->time[i], g->tnull[i]))
 				continue;
-			sift_scube_add_row(out, &r, i, map);
+			sift_scube_add_row(out, &r, i, map, w->bin_cut);
 		}
 	}
 	if (out->row_count > 0)
@@ -736,7 +737,7 @@ e_added_cube(void *arg, int64 key, SiftScopeSpan span, SiftScopeCubeAcc *out)
 		gran_rows(w, g, &r, false, &map);
 		for (uint32 i = 0; i < g->n; i++)
 			if (!g->mnull[i] && !g->dead[i] && TW_IN_SCOPE(w, g, i) && (span.all || sift_scope_span_has(&span, g->time[i], g->tnull[i])) && e_owns(arg, g->member[i], key))
-				sift_scube_add_row(out, &r, i, map);
+				sift_scube_add_row(out, &r, i, map, w->bin_cut);
 	}
 	if (out->row_count > 0)
 		return true;
@@ -911,6 +912,7 @@ tw_spec(const TWorld *w, SiftScopeBuildSpec *spec, uint32 flags)
 	spec->schema_hash = 0x5eed;
 	spec->meta_epoch = 1;
 	spec->map_meas = w->spec.bins ? &tw_bin_maps : NULL;
+	memcpy(spec->bin_cut, tw_bin_cut, sizeof(spec->bin_cut));
 	if (w->spec.null_filtered)
 	{
 		spec->flags |= SIFT_SMETA_NULL_FILTERED;

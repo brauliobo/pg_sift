@@ -193,7 +193,7 @@ sift_f2s_dims_finalize(SiftDimCand *raw, uint32 nraw, SiftF2ScopeCfg *cfg, SiftS
 			}
 		cfg->shape.nrollups = (uint8) nr;
 	}
-	spec->shape = cfg->shape;
+	sift_f2s_spec_shape(spec, cfg);
 }
 
 static bool
@@ -325,7 +325,7 @@ sift_f2s_dims_from_p1(const SiftF2Store *store, const SiftBuildSharedCodecs *cod
 		return false;
 	if (codecs->total_rows == 0)
 	{
-		spec->shape = cfg->shape;
+		sift_f2s_spec_shape(spec, cfg);
 		return true;
 	}
 	for (int i = 0; i < store->ncols && nraw < SIFT_DIM_RAW_CAP; i++)

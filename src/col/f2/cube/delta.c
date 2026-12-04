@@ -58,7 +58,7 @@ rows_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeGranR
 			continue;
 		if (impure && ((rows.member_null != NULL && rows.member_null[i]) || !e->owns(e->arg, rows.member[i], r->scope_key)))
 			continue;
-		sift_scube_add_row(out, &rows, i, map);
+		sift_scube_add_row(out, &rows, i, map, m->map_meas.slot_cut);
 	}
 }
 
@@ -197,15 +197,6 @@ granule_contribution(const SiftScopeMeta *m, const SiftScopeL2Root *r, const Sif
 	sift_scube_free(&c);
 }
 
-/* A cube read from the object counts bins without their cuts: those of its map measures, for the rows a correction adds to or takes from it */
-static bool
-with_cuts(const SiftScopeMeta *m, SiftScopeCubeAcc *c, bool have)
-{
-	if (have && c->shape.bin_meas != 0)
-		c->shape.bin_cut = m->map_meas.slot_cut;
-	return have;
-}
-
 /* The cube of the node for the query: primary, plus L1 excl block when unfiltered on a DUAL_EXCL summary */
 bool
 sift_scope_node_gross_cube(const SiftScopeMeta *m, const SiftScopeL1Node *n, const SiftScopeQueryNeeds *q, SiftScopeCubeAcc *out)
@@ -246,7 +237,7 @@ sift_scope_node_gross_cube(const SiftScopeMeta *m, const SiftScopeL1Node *n, con
 				pfree(owned);
 		}
 	}
-	return with_cuts(m, out, have);
+	return have;
 }
 
 bool
@@ -273,7 +264,7 @@ sift_scope_key_gross_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, cons
 			}
 		}
 	}
-	return with_cuts(m, out, have);
+	return have;
 }
 
 /* The level-1 node of a key with its dead rows out: from its cube when few, else rebuilt from its granules. false: the node has no row in the month */

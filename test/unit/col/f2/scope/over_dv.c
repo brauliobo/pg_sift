@@ -104,10 +104,10 @@ sift_f2s_dv_delta_sink(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span,
 }
 
 SiftF2sSink
-sift_f2s_sink_one(SiftScopeCubeAcc *out, SiftScopeShape shape)
+sift_f2s_sink_one(SiftScopeCubeAcc *out, const SiftF2ScopeCfg *sc)
 {
-	sift_scube_init(out, shape);
-	return (SiftF2sSink) {.shape = shape,.one = out};
+	sift_scube_init(out, sc->shape);
+	return (SiftF2sSink) {.shape = sc->shape,.bin_cut = sc->bin_cut,.one = out};
 }
 
 void

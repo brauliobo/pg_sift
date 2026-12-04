@@ -11,19 +11,19 @@
 #include "col/f2/cube/meta.h"
 
 static inline void
-sift_scube_shape_bin_add(const SiftScopeShape *sh, SiftScopeLeafAgg *l, uint32 m, int64 v)
+sift_scube_shape_bin_add(const SiftScopeShape *sh, const double (*bin_cut)[2], SiftScopeLeafAgg *l, uint32 m, int64 v)
 {
 	const double *cut;
 	int			b;
 
 	if (!((sh->bin_meas >> m) & 1))
 		return;
-	if (sh->bin_cut == NULL)
+	if (bin_cut == NULL)
 	{
 		l->zflags &= ~SIFT_SLA_BINS;
 		return;
 	}
-	cut = sh->bin_cut[m];
+	cut = bin_cut[m];
 	if ((sh->float_meas >> m) & 1)
 	{
 		double		d;
@@ -40,12 +40,6 @@ sift_scube_shape_bin_add(const SiftScopeShape *sh, SiftScopeLeafAgg *l, uint32 m
 	}
 	l->zflags |= SIFT_SLA_BINS;
 	l->bin_n[b]++;
-}
-
-static inline void
-sift_scube_leaf_bin_add(const SiftScopeCubeAcc *a, SiftScopeLeafAgg *l, uint32 m, int64 v)
-{
-	sift_scube_shape_bin_add(&a->shape, l, m, v);
 }
 
 static inline void
@@ -538,7 +532,7 @@ extern void sift_emit_excl(SiftScopeWrite *out, SiftKeyRec *recs, uint32 nrecs);
 /* ent_month.c */
 typedef struct SiftEntityMonthAcc SiftEntityMonthAcc;
 /* nrows: the rows of a full build, whose summary keeps at most nrows / SIFT_ENT_MONTH_MIN_ROWS entries; 0: a delta, kept whole */
-extern SiftEntityMonthAcc *sift_em_begin(MemoryContext mcxt, SiftScopeShape shape, Size budget, uint64 nrows);
+extern SiftEntityMonthAcc *sift_em_begin(MemoryContext mcxt, SiftScopeShape shape, const double (*bin_cut)[2], Size budget, uint64 nrows);
 extern void sift_em_set_abort(SiftEntityMonthAcc *a, volatile uint32 *flag);
 extern void sift_em_add_cube(SiftEntityMonthAcc *a, int64 entity_id, int32 month_id, uint8 is_excl, const SiftScopeCubeAcc *src);
 extern void sift_em_add_row(SiftEntityMonthAcc *a, int64 entity_id, const SiftScopeRows *r, uint32 row, uint8 is_excl);

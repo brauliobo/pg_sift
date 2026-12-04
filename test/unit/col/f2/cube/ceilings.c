@@ -334,7 +334,7 @@ static void
 test_entity_months_oob(void)
 {
 	SiftScopeShape sh = {.nmeas = 0};
-	SiftEntityMonthAcc *em = sift_em_begin(CurrentMemoryContext, sh, 1 << 20, 0);
+	SiftEntityMonthAcc *em = sift_em_begin(CurrentMemoryContext, sh, NULL, 1 << 20, 0);
 	SiftScopeCubeAcc c = {.shape = sh, .row_count = 1};
 	StringInfoData buf;
 	SiftScopeWrite wr;
@@ -478,7 +478,7 @@ test_t3_11_em_spill_and_kway_merge(void)
 	c.leaf[0].max = 10;
 
 	/* Tiny budget forces >= 4 separate BufFile runs with overlapping keys. */
-	em = sift_em_begin(CurrentMemoryContext, sh, 4096, 0);
+	em = sift_em_begin(CurrentMemoryContext, sh, NULL, 4096, 0);
 	for (int pass = 0; pass < 3; pass++)
 		for (int64 ent = 1; ent <= 40; ent++)
 			for (int32 mo = 202501; mo <= 202503; mo++)
@@ -509,7 +509,7 @@ test_t3_11_em_spill_and_kway_merge(void)
 
 		for (int s = 0; s < 6; s++)
 		{
-			SiftEntityMonthAcc *a = sift_em_begin(CurrentMemoryContext, sh, 1 << 20, 0);
+			SiftEntityMonthAcc *a = sift_em_begin(CurrentMemoryContext, sh, NULL, 1 << 20, 0);
 			SiftScopeWrite swr;
 
 			/* Shared key across all 6 sources */

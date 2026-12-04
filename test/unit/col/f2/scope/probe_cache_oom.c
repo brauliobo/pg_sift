@@ -2,7 +2,8 @@
  * test/unit/col/f2/scope/probe_cache_oom.c - an allocation that fails inside the member cache of probe_keys() (col/f2/scope/probe_cache.c) leaves nothing
  * behind: a table the hash could not make takes its context with it, and a put that fails at any allocation (its bytes or the hash slot) leaves no
  * bytes that no entry owns, and no entry a get answers from. A snapshot of a hot standby lists every xid in progress in subxip, overflowed or not: a
- * get under one that differs from the put's only there, or only in being taken in recovery, misses.
+ * get under one that differs from the put's only there, or only in being taken in recovery, misses. A get pins its members: no eviction, invalidation or put frees
+ * them before the reader unpins, and an entry dropped while pinned goes at the last unpin.
  */
 #define SIFT_S49_STANDALONE 1
 
@@ -167,6 +168,21 @@ hash_search(HTAB *hashp, const void *keyPtr, HASHACTION action, bool *foundPtr)
 	return &slots[free_slot];
 }
 
+void
+hash_seq_init(HASH_SEQ_STATUS *status, HTAB *hashp)
+{
+	status->curBucket = 0;
+}
+
+void *
+hash_seq_search(HASH_SEQ_STATUS *status)
+{
+	while (status->curBucket < NSLOT)
+		if (slot_used[status->curBucket++])
+			return &slots[status->curBucket - 1];
+	return NULL;
+}
+
 static void *
 test_alloc(MemoryContext c, Size n)
 {
@@ -200,15 +216,29 @@ static TransactionId xip[2] = {100, 101},
 static SnapshotData snap = {.xmin = 100,.xmax = 103,.xip = xip,.xcnt = 2,.subxip = subxip,.subxcnt = 1};
 static const int64 vals[3] = {1, 2, 3};
 
+/* Whether a get of key under s answers: its count and last member, read while it is pinned */
+static bool
+get(int64 key, Snapshot s, uint32 *n, int64 *last)
+{
+	const int64 *got;
+	SiftCachePin *pin;
+
+	if (!sift_f2s_probe_cache_get(&rel, &ix, 1, 2, key, s, &got, n, &pin))
+		return false;
+	*last = *n > 0 ? got[*n - 1] : 0;
+	sift_pin_cache_unpin(pin);
+	return true;
+}
+
 /* Does a get under b answer the put of key under a */
 static bool
 answers(int64 key, Snapshot a, Snapshot b)
 {
-	const int64 *got;
 	uint32		n;
+	int64		last;
 
 	sift_f2s_probe_cache_put(&rel, &ix, 1, 2, key, a, vals, lengthof(vals));
-	return sift_f2s_probe_cache_get(&rel, &ix, 1, 2, key, b, &got, &n);
+	return get(key, b, &n, &last);
 }
 
 static void
@@ -298,20 +328,46 @@ orphans(void)
 static void
 check_put(int64 key, bool failed, bool old, const char *what)
 {
-	const int64 *got;
 	uint32		n;
-	const bool	hit = sift_f2s_probe_cache_get(&rel, &ix, 1, 2, key, &snap, &got, &n);
+	int64		last;
+	const bool	hit = get(key, &snap, &n, &last);
 
 	SIFT_CHECKF(orphans() == 0, "%s: %d allocations no entry owns", what, orphans());
 	SIFT_CHECKF(failed ? old || !hit : hit, "%s: a get %s", what, hit ? "answered from the failed entry" : "missed the put");
-	SIFT_CHECKF(!hit || (n == 3 && got[2] == 3), "%s: the entry holds %u members", what, n);
+	SIFT_CHECKF(!hit || (n == 3 && last == 3), "%s: the entry holds %u members", what, n);
+}
+
+/* What a reader holds stays: the members of a pinned entry outlive an eviction, an invalidation, a put of its key and a drop of the cache, then go at the unpin */
+static void
+check_pins(void)
+{
+	const int64 *got;
+	uint32		n;
+	int64		last;
+	SiftCachePin *pin;
+	static const int64 other[2] = {7, 8};
+
+	sift_f2s_probe_cache_put(&rel, &ix, 1, 2, 40, &snap, vals, lengthof(vals));
+	SIFT_CHECKF(sift_f2s_probe_cache_get(&rel, &ix, 1, 2, 40, &snap, &got, &n, &pin), "a get answers the put to pin");
+	while (probe_cache_evict_one())
+		;
+	SIFT_CHECKF(hash_get_num_entries(probe_tab) == 1 && got[2] == 3, "eviction freed a pinned entry");
+	probe_cache_inval((Datum) 0, 0, 0);
+	SIFT_CHECKF(got[2] == 3 && !get(40, &snap, &n, &last), "an invalidated pinned entry still answers, or lost its members");
+	sift_f2s_probe_cache_put(&rel, &ix, 1, 2, 40, &snap, other, lengthof(other));
+	SIFT_CHECKF(got[2] == 3 && n == 3, "a put of the key replaced the members a reader holds");
+	probe_cache_evict_all();
+	SIFT_CHECKF(probe_tab != NULL && hash_get_num_entries(probe_tab) == 1, "dropping the cache freed a pinned entry");
+	sift_pin_cache_unpin(pin);
+	SIFT_CHECKF(hash_get_num_entries(probe_tab) == 0 && orphans() == 0, "the last unpin leaves %ld entries and %d orphans", hash_get_num_entries(probe_tab), orphans());
+	probe_cache_evict_all();
 }
 
 int
 main(void)
 {
-	const int64 *got;
 	uint32		n;
+	int64		last;
 
 	pgshim_error_hook = pg_re_throw;
 	fail_table = true;
@@ -319,7 +375,7 @@ main(void)
 	SIFT_CHECKF(contexts == 0 && probe_cx == NULL && probe_tab == NULL, "a failed table leaves %d contexts", contexts);
 
 	put(1, true, "a put");
-	SIFT_CHECKF(sift_f2s_probe_cache_get(&rel, &ix, 1, 2, 1, &snap, &got, &n) && n == 3 && got[2] == 3, "a get answers the put");
+	SIFT_CHECKF(get(1, &snap, &n, &last) && n == 3 && last == 3, "a get answers the put");
 	for (int at = 1; at <= 3; at++)
 	{
 		fail_alloc_at = at;
@@ -331,9 +387,10 @@ main(void)
 	fail_enter = true;
 	put(3, false, "a put the hash could not take");
 	check_put(3, true, false, "a new entry the hash could not take");
-	SIFT_CHECKF(sift_f2s_probe_cache_get(&rel, &ix, 1, 2, 1, &snap, &got, &n) && n == 3, "the other entry stays");
+	SIFT_CHECKF(get(1, &snap, &n, &last) && n == 3, "the other entry stays");
 	check_recovery();
 	check_kinds();
+	check_pins();
 	probe_cache_evict_all();
 	SIFT_CHECKF(contexts == 0, "evicting all leaves %d contexts", contexts);
 	return sift_check_summary();

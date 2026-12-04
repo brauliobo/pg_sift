@@ -552,8 +552,8 @@ sift_f2_scope_read_days(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2R
 	{
 		const SiftScopeSpan span = {.lo = sift_scope_day_start(d_lo),.hi = sift_scope_day_end(d_hi)};
 		const uint32 nd = (uint32) (d_hi - d_lo + 1);
-		SiftF2sSink gone = sift_f2s_sink_days(p->sc->shape, d_lo, nd),
-					added = sift_f2s_sink_days(p->sc->shape, d_lo, nd);
+		SiftF2sSink gone = sift_f2s_sink_days(p->sc, d_lo, nd),
+					added = sift_f2s_sink_days(p->sc, d_lo, nd);
 		SiftScopeCubeAcc *day = palloc(2 * 31 * sizeof(SiftScopeCubeAcc));
 		bool	   *has = palloc0(2 * 31 * sizeof(bool));
 		bool		ok = !p->any_dirty || sift_f2s_gone_sink(p, key, span, &gone) != SIFT_GONE_ABORT;

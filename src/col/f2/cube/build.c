@@ -94,7 +94,7 @@ sift_scope_build_begin(const SiftScopeBuildSpec *spec, SiftScopePairMap *pm)
 		sift_mheap_init(&b->l2m_heap, pm->nkeys, b->l2m_size);
 		if (spec->flags & SIFT_SMETA_ENTITY_MONTH)
 		{
-			b->em = sift_em_begin(cx, spec->shape, b->budget / 4, spec->nrows);
+			b->em = sift_em_begin(cx, spec->shape, spec->bin_cut, b->budget / 4, spec->nrows);
 			if (spec->em_dropped != NULL)
 				sift_em_set_abort(b->em, spec->em_dropped);
 		}
@@ -698,11 +698,11 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 		if (s->nexcl > 0)
 		{
 			key_ensure_l1_excl(b, k);
-			sift_scube_add_rows(&k->l1_excl->all, &rows, s->excl_rows, s->nexcl, map);
+			sift_scube_add_rows(&k->l1_excl->all, &rows, s->excl_rows, s->nexcl, map, b->spec.bin_cut);
 			if (has_time(b))
 			{
-				sift_smonth_add_rows(&k->l1_excl->months, b->spec.shape, &rows, s->excl_rows, s->nexcl, map);
-				sift_sday_add_rows(&k->l1_excl->days, b->spec.shape, &rows, s->excl_rows, s->nexcl, map);
+				sift_smonth_add_rows(&k->l1_excl->months, b->spec.shape, &rows, s->excl_rows, s->nexcl, map, b->spec.bin_cut);
+				sift_sday_add_rows(&k->l1_excl->days, b->spec.shape, &rows, s->excl_rows, s->nexcl, map, b->spec.bin_cut);
 				if (rows.time != NULL)
 					for (uint32 i = 0; i < s->nexcl; i++)
 					{
@@ -744,7 +744,7 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 		if (s->n != h->nrows && s->n < sift_scope_min_slice_rows(h->nrows))
 			slice = SIFT_SCOPE_INLINE_SCAN;
 		if (b->spec.shape.ndsets > 0 || (s->n != h->nrows && slice != SIFT_SCOPE_INLINE_SCAN))
-			sift_scube_add_rows(&thin, &rows, s->rows, s->n, map);
+			sift_scube_add_rows(&thin, &rows, s->rows, s->n, map, b->spec.bin_cut);
 		if (s->n != h->nrows && slice != SIFT_SCOPE_INLINE_SCAN)
 		{
 			StringInfoData sb;
@@ -773,7 +773,7 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 			if (has_time(b))
 			{
 				if (!roll_day_to_month(b))
-					sift_smonth_add_rows(&tm, b->spec.shape, &rows, s->rows, s->n, map);
+					sift_smonth_add_rows(&tm, b->spec.shape, &rows, s->rows, s->n, map, b->spec.bin_cut);
 				else if (thin.has_time && (!sift_day_time_ok(thin.time_min) || !sift_day_time_ok(thin.time_max)))
 				{
 					for (uint32 ri = 0; ri < s->n; ri++)
@@ -782,12 +782,12 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 
 						if ((rows.time_null == NULL || !rows.time_null[row]) && !sift_day_time_ok(rows.time[row]))
 						{
-							sift_smonth_add_rows(&k->l1_months, b->spec.shape, &rows, &row, 1, map);
+							sift_smonth_add_rows(&k->l1_months, b->spec.shape, &rows, &row, 1, map, b->spec.bin_cut);
 							sift_mmap_add(&k->mmap, sift_scope_month_of(rows.time[row]), k->narrivals);
 						}
 					}
 				}
-				sift_sday_add_rows(&td, b->spec.shape, &rows, s->rows, s->n, map);
+				sift_sday_add_rows(&td, b->spec.shape, &rows, s->rows, s->n, map, b->spec.bin_cut);
 			}
 			sift_scube_merge(&k->l1_all, &thin, NULL);
 			if (!roll_day_to_month(b))

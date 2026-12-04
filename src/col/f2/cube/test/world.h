@@ -93,6 +93,7 @@ typedef struct TWorld
 {
 	TWorldSpec	spec;
 	SiftScopeShape shape;
+	const double (*bin_cut)[2];	/* the cuts of the bins of shape, NULL without bins */
 	uint32		ngran;
 	TGran	   *g;
 	uint32		nparts;

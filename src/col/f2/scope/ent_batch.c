@@ -73,7 +73,7 @@ fold_granule(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const int64 *mem
 	MemoryContextSwitchTo(out_cx);
 	for (uint32 i = 0; i < n; i++)
 		if (span.all || sift_scope_span_has(&span, r.time[i], r.time_null[i]))
-			sift_scube_add_row(&out[owners[i]], &r, i, NULL);
+			sift_scube_add_row(&out[owners[i]], &r, i, NULL, p->sc->bin_cut);
 	MemoryContextSwitchTo(old);
 }
 

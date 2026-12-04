@@ -211,9 +211,9 @@ f8_round(TCheck *t, int round, uint32 mode, int64 *exact)
 	sift_scube_init(&a, shape);
 	sift_scube_init(&b, shape);
 	sift_scube_init(&ab, shape);
-	sift_scube_add_rows(&a, &f.r, NULL, n1, NULL);
-	sift_scube_add_rows(&b, &f.r, sel, n2, NULL);
-	sift_scube_add_rows(&ab, &f.r, NULL, n, NULL);
+	sift_scube_add_rows(&a, &f.r, NULL, n1, NULL, NULL);
+	sift_scube_add_rows(&b, &f.r, sel, n2, NULL, NULL);
+	sift_scube_add_rows(&ab, &f.r, NULL, n, NULL, NULL);
 	f8_check(t, &a, &f, 0, n1, true, true, "built a", round);
 	f8_check(t, &b, &f, n1, n, true, true, "built b", round);
 	f8_check(t, &ab, &f, 0, n, true, true, "built a+b", round);
@@ -283,7 +283,7 @@ f8_known(TCheck *t)
 			f.nul[j] = 0;
 		}
 		sift_scube_init(&c, shape);
-		sift_scube_add_rows(&c, &f.r, NULL, cases[i].n, NULL);
+		sift_scube_add_rows(&c, &f.r, NULL, cases[i].n, NULL, NULL);
 		g = sift_scube_group(&c, 0, 0);
 		TCHK(t, f8_same(bits_f8(c.leaf[0].min), cases[i].min) && f8_same(bits_f8(c.leaf[0].max), cases[i].max) && f8_same(c.leaf[0].sum_f, cases[i].sum),
 			 "known case %zu: the leaf has min %g max %g sum %g", i, bits_f8(c.leaf[0].min), bits_f8(c.leaf[0].max), c.leaf[0].sum_f);
@@ -305,7 +305,7 @@ f8_known(TCheck *t)
 			f.bits[cases[i].n - 1 - j] = bx;
 		}
 		sift_scube_init(&rev, shape);
-		sift_scube_add_rows(&rev, &f.r, NULL, cases[i].n, NULL);
+		sift_scube_add_rows(&rev, &f.r, NULL, cases[i].n, NULL, NULL);
 		TCHK(t, sift_scube_equal(&c, &rev), "known case %zu: the cube depends on the order of the rows", i);
 	}
 }
@@ -457,7 +457,7 @@ monthtz_zone(TCheck *t, const pg_tz *tz, const char *name, int64 *wrong_naive, i
 		r.n = n;
 		r.time = ts;
 		sift_smonth_init(&mt);
-		sift_smonth_add_rows(&mt, shape, &r, NULL, n, NULL);
+		sift_smonth_add_rows(&mt, shape, &r, NULL, n, NULL, NULL);
 		TCHK(t, month_via_cells(t, tz, &mt, ts, n, l) == truth, "zone %s month %d: the cells and the scans do not count the rows of the local month", name, l);
 		naive = sift_smonth_find(&mt, l);
 		naive_wrong += (naive != NULL ? (int64) naive->row_count : 0) != truth;

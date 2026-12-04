@@ -477,6 +477,7 @@ sift_f2s_added_slab_cached(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, co
 			(FullTransactionIdIsValid(pd.max_xid) && FullTransactionIdIsValid(snap_xmin) &&
 			 FullTransactionIdPrecedes(pd.max_xid, snap_xmin));
 		const SiftSlabCacheEntry *cached;
+		SiftCachePin *pin;
 
 		key = (SiftSlabCacheKey) {
 			.locator = p->rel->rd_locator,
@@ -499,9 +500,15 @@ sift_f2s_added_slab_cached(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, co
 		if (settled)
 			settled_after = max_fxid(st.count > 0 ? st.max_xid : InvalidFullTransactionId,
 									 pd.count > 0 ? pd.max_xid : InvalidFullTransactionId);
-		cached = sift_scope_slab_cache_get(&key, p->snap, snap_xmin);
-		if (cached != NULL && slab_exact_covers(cached->exact, query_exact_need(p)))
-			return append_cached_slab(a, p, e, cached, rows, max_rows);
+		if ((cached = sift_scope_slab_cache_get(&key, p->snap, snap_xmin, &pin)) != NULL)
+		{
+			const bool	covers = slab_exact_covers(cached->exact, query_exact_need(p));
+			const bool	ok = !covers || append_cached_slab(a, p, e, cached, rows, max_rows);
+
+			sift_pin_cache_unpin(pin);
+			if (covers)
+				return ok;
+		}
 	}
 	/* check-memory: allow bounded to one micro-slab: SIFT_L0_SLAB_MAX_PAGES pages */
 	rb = sift_rowbuf_new(&p->store->spec);
@@ -771,7 +778,7 @@ free_dv_entry(SiftDvDeltaEntry *e)
 bool
 sift_f2s_dv_delta_cube(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span, SiftScopeCubeAcc *out, bool *have)
 {
-	SiftF2sSink k = sift_f2s_sink_one(out, p->sc->shape);
+	SiftF2sSink k = sift_f2s_sink_one(out, p->sc);
 
 	if (!sift_f2s_dv_delta_sink(p, scope_key, span, &k))
 	{
@@ -825,6 +832,7 @@ sift_f2s_dv_delta_sink(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span,
 		SiftChainStamp st;
 		SiftDvDeltaKey key;
 		const SiftDvDeltaEntry *cached;
+		SiftCachePin *pin;
 
 		if (s->part_gen == 0 || !sift_rmask_want_span(&mask, s->base, s->ng) || !sift_f2s_slot_dirty(p, s))
 			continue;
@@ -846,10 +854,10 @@ sift_f2s_dv_delta_sink(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span,
 			.excl_key = excl_key,
 			.need = p->need
 		};
-		cached = sift_scope_dv_delta_get(&key, p->snap, snap_xmin);
-		if (cached != NULL)
+		if ((cached = sift_scope_dv_delta_get(&key, p->snap, snap_xmin, &pin)) != NULL)
 		{
 			fold_dv_entry(p, cached, scope_key, span, k);
+			sift_pin_cache_unpin(pin);
 			continue;
 		}
 		{

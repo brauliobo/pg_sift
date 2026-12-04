@@ -149,6 +149,15 @@ planes_move_bytes(char *to, const char *from, const ScopePlaneSpan *s, bool put)
 }
 
 bool
+sift_scope_spans_valid(const ScopePlaneSpan *spans, uint32 nspans, uint64 rawlen)
+{
+	for (uint32 i = 0; i < nspans; i++)
+		if (spans[i].width == 0 || !sift_range_within(spans[i].off, (uint64) spans[i].nrec * spans[i].width, rawlen))
+			return false;
+	return true;
+}
+
+bool
 sift_scope_chunk_planes(char *to, const char *from, uint64 off, uint32 len,
 						const ScopePlaneSpan *spans, uint32 nspans, bool put)
 {

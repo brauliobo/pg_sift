@@ -210,8 +210,8 @@ cr_cube(void *arg, uint32 gidx, SiftScopeGranCube *c)
 	sift_smonth_init(months);
 	for (uint32 i = 0; i < r.n; i++)
 	{
-		sift_scube_add_row(all, &r, i, map);
-		sift_smonth_add_rows(months, w->shape, &r, &i, 1, map);
+		sift_scube_add_row(all, &r, i, map, NULL);
+		sift_smonth_add_rows(months, w->shape, &r, &i, 1, map, NULL);
 	}
 	c->all = all;
 	c->months = months;

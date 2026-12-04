@@ -197,7 +197,6 @@ build_claimed(SiftF2ScopeParts *p, ParShared *sh, SiftScopePairMap *pm, const Si
 
 	sift_lz4w_init(&lz4w, f);
 	spec.map_meas = &maps;
-	spec.shape.bin_cut = p->sc->shape.bin_cut;
 	spec.output = &out;
 	spec.em_dropped = &sh->em_dropped;
 	b = sift_scope_build_begin(&spec, pm);
@@ -763,7 +762,6 @@ sift_f2s_par_build(SiftF2ScopePar *par, const SiftF2ScopeCfg *cfg, int excl_leaf
 		hdr.maps = *cfg->map_meas;
 	hdr.spec = *spec;
 	hdr.spec.map_meas = NULL;
-	hdr.spec.shape.bin_cut = NULL;
 	hdr.spec.output = hdr.spec.scratch = NULL;
 	hdr.spec.em_dropped = NULL;
 	hdr.spec.end_peak_bytes = NULL;

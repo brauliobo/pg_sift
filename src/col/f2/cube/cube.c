@@ -402,8 +402,14 @@ group_note(const SiftScopeCubeAcc *a, char *rec, uint32 nk, const SiftScopeRows 
 	}
 }
 
+/* A shape is plain data, copied with its cubes into caches and shared memory: no pointer fits its 4-byte alignment */
+StaticAssertDecl(_Alignof(SiftScopeShape) == sizeof(uint32) &&
+				 sizeof(SiftScopeShape) == TYPEALIGN(sizeof(uint32), offsetof(SiftScopeShape, rollup) + sizeof(SiftScopeRollupDef) * SIFT_SCOPE_ROLLUPS_CAP),
+				 "SiftScopeShape holds no pointer");
+
+/* Row row of r, its measures of a->shape.bin_meas binned around bin_cut[m] (NULL: none of their bins is known) */
 void
-sift_scube_add_row(SiftScopeCubeAcc *a, const SiftScopeRows *r, uint32 row, const SiftScopeDictMap *map)
+sift_scube_add_row(SiftScopeCubeAcc *a, const SiftScopeRows *r, uint32 row, const SiftScopeDictMap *map, const double (*bin_cut)[2])
 {
 	SiftScopeShape s = a->shape;
 	bool		valid[SIFT_SCOPE_MEAS_CAP];
@@ -442,7 +448,7 @@ sift_scube_add_row(SiftScopeCubeAcc *a, const SiftScopeRows *r, uint32 row, cons
 				l->min = v;
 			if (first || meas_less(a, m, l->max, v))
 				l->max = v;
-			sift_scube_leaf_bin_add(a, l, m, v);
+			sift_scube_shape_bin_add(&a->shape, bin_cut, l, m, v);
 		}
 	}
 	if (r->time != NULL && (r->time_null == NULL || !r->time_null[row]))
@@ -474,10 +480,10 @@ sift_scube_add_row(SiftScopeCubeAcc *a, const SiftScopeRows *r, uint32 row, cons
 }
 
 void
-sift_scube_add_rows(SiftScopeCubeAcc *a, const SiftScopeRows *r, const uint32 *sel, uint32 nsel, const SiftScopeDictMap *map)
+sift_scube_add_rows(SiftScopeCubeAcc *a, const SiftScopeRows *r, const uint32 *sel, uint32 nsel, const SiftScopeDictMap *map, const double (*bin_cut)[2])
 {
 	for (uint32 i = 0; i < nsel; i++)
-		sift_scube_add_row(a, r, sel == NULL ? i : sel[i], map);
+		sift_scube_add_row(a, r, sel == NULL ? i : sel[i], map, bin_cut);
 }
 
 /* 4. Merge and subtract */
@@ -941,7 +947,7 @@ sift_smonth_find(const SiftScopeMonthTable *t, int32 month_id)
 }
 
 void
-sift_smonth_add_rows(SiftScopeMonthTable *t, SiftScopeShape shape, const SiftScopeRows *r, const uint32 *sel, uint32 nsel, const SiftScopeDictMap *map)
+sift_smonth_add_rows(SiftScopeMonthTable *t, SiftScopeShape shape, const SiftScopeRows *r, const uint32 *sel, uint32 nsel, const SiftScopeDictMap *map, const double (*bin_cut)[2])
 {
 	if (r->time == NULL)
 		return;
@@ -955,7 +961,7 @@ sift_smonth_add_rows(SiftScopeMonthTable *t, SiftScopeShape shape, const SiftSco
 			continue;
 		c = sift_smonth_get(t, sift_scope_month_of(r->time[row]), shape);
 		before = sift_scube_bytes(c);
-		sift_scube_add_row(c, r, row, map);
+		sift_scube_add_row(c, r, row, map, bin_cut);
 		t->bytes += sift_scube_bytes(c) - before;
 	}
 }

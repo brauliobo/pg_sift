@@ -60,6 +60,8 @@ struct SiftEntityMonthAcc
 {
 	MemoryContext mcxt;
 	SiftScopeShape shape;
+	bool		has_cut;		/* bin_cut holds the cuts of shape.bin_meas: else no bin is known */
+	double		bin_cut[SIFT_SCOPE_MEAS_CAP][2];
 	Size		budget;
 	Size		bytes;
 	Size		slot_size;
@@ -88,7 +90,6 @@ em_shape(SiftScopeShape s)
 		.nmeas = s.nmeas,
 		.float_meas = s.float_meas,
 		.bin_meas = s.bin_meas,
-		.bin_cut = s.bin_cut,
 		.minmax = s.minmax
 	};
 }
@@ -248,11 +249,11 @@ em_slot_add_row(const SiftEntityMonthAcc *a, char *slot, const SiftScopeRows *r,
 				el[m].min = v;
 			if (first || em_meas_less(sh, m, el[m].max, v))
 				el[m].max = v;
-			if (a->bin_slot[m] >= 0 && sh->bin_cut != NULL)
+			if (a->bin_slot[m] >= 0 && a->has_cut)
 			{
 				SiftScopeLeafAgg tmp = {0};
 
-				sift_scube_shape_bin_add(sh, &tmp, m, v);
+				sift_scube_shape_bin_add(sh, a->bin_cut, &tmp, m, v);
 				if (tmp.zflags & SIFT_SLA_BINS)
 				{
 					uint64	   *bn = em_slot_bins(a, slot, a->bin_slot[m]);
@@ -355,12 +356,15 @@ em_rehash(SiftEntityMonthAcc *a, uint32 cap)
 }
 
 SiftEntityMonthAcc *
-sift_em_begin(MemoryContext mcxt, SiftScopeShape shape, Size budget, uint64 nrows)
+sift_em_begin(MemoryContext mcxt, SiftScopeShape shape, const double (*bin_cut)[2], Size budget, uint64 nrows)
 {
 	SiftEntityMonthAcc *a = MemoryContextAllocZero(mcxt, sizeof(*a));
 
 	a->mcxt = mcxt;
 	a->shape = em_shape(shape);
+	a->has_cut = bin_cut != NULL;
+	if (bin_cut != NULL)
+		memcpy(a->bin_cut, bin_cut, sizeof(a->bin_cut));
 	a->budget = Max(budget, (Size) (2 * 1024 * 1024));
 	a->max_entries = nrows == 0 ? UINT32_MAX : (uint32) Min(nrows / SIFT_ENT_MONTH_MIN_ROWS, UINT32_MAX);
 	for (uint32 m = 0; m < SIFT_SCOPE_MEAS_CAP; m++)

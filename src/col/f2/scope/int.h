@@ -15,6 +15,7 @@
 #include "col/f2/store/store.h"
 #include "col/f2/part/vis.h"
 #include "col/scope/scope.h"
+#include "core/cache_slot.h"
 
 /* What the leaves of the relation make of one declared scope: the member, the time, and the cube of the other leaves (measures: the numbers; dimensions: the booleans) */
 typedef struct SiftF2ScopeCfg
@@ -44,6 +45,14 @@ typedef struct SiftF2ScopeRun
 	bool		concurrent;
 	bool		sort_resident;
 } SiftF2ScopeRun;
+
+/* The shape of the cubes of a build and the cuts its rows are binned around */
+static inline void
+sift_f2s_spec_shape(SiftScopeBuildSpec *spec, const SiftF2ScopeCfg *cfg)
+{
+	spec->shape = cfg->shape;
+	memcpy(spec->bin_cut, cfg->bin_cut, sizeof(spec->bin_cut));
+}
 
 static inline int
 sift_f2s_base_measures(const SiftF2ScopeCfg *cfg)
@@ -276,7 +285,8 @@ extern void *sift_f2s_pairs_array(uint64 n, Size width);
 extern SiftScopePairMap *sift_f2s_build_pairs(Relation heap, Relation rel, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km);
 extern SiftScopePairMap *sift_f2s_probe_edited(SiftF2ScopeParts *p);
 extern SiftScopePairMap *sift_f2s_probe_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km, const int64 *keys, uint32 nkeys);
-extern bool sift_f2s_probe_cache_get(Relation rel, Relation ix, AttrNumber a_att, AttrNumber b_att, int64 key, Snapshot snap, const int64 **vals, uint32 *n);
+/* The members are pinned to the current context until sift_pin_cache_unpin(*pin) */
+extern bool sift_f2s_probe_cache_get(Relation rel, Relation ix, AttrNumber a_att, AttrNumber b_att, int64 key, Snapshot snap, const int64 **vals, uint32 *n, SiftCachePin **pin);
 extern void sift_f2s_probe_cache_put(Relation rel, Relation ix, AttrNumber a_att, AttrNumber b_att, int64 key, Snapshot snap, const int64 *vals, uint32 n);
 extern SiftScopePairMap *sift_f2s_load_pairs(Relation heap, Relation rel, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km, bool intern);
 /* The map of the codes of the key of the scope: NULL for an integer key */
@@ -382,14 +392,15 @@ extern bool sift_f2s_rowset_cube(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *
 typedef struct SiftF2sSink
 {
 	SiftScopeShape shape;
+	const double (*bin_cut)[2];
 	SiftScopeCubeAcc *one;
 	SiftScopeCubeAcc **day;
 	int32		d_lo;
 	uint32		nd;
 } SiftF2sSink;
 
-extern SiftF2sSink sift_f2s_sink_one(SiftScopeCubeAcc *out, SiftScopeShape shape);
-extern SiftF2sSink sift_f2s_sink_days(SiftScopeShape shape, int32 d_lo, uint32 nd);
+extern SiftF2sSink sift_f2s_sink_one(SiftScopeCubeAcc *out, const SiftF2ScopeCfg *sc);
+extern SiftF2sSink sift_f2s_sink_days(const SiftF2ScopeCfg *sc, int32 d_lo, uint32 nd);
 extern void sift_f2s_sink_add(SiftF2sSink *k, const SiftScopeRows *r, uint32 i, int64 t);
 extern SiftScopeCubeAcc *sift_f2s_sink_take(SiftF2sSink *k, int32 d);
 extern void sift_f2s_sink_reset(SiftF2sSink *k);

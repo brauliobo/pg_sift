@@ -112,10 +112,10 @@ scenario_cube(TCheck *t)
 		sift_scube_init(&a, shape);
 		sift_scube_init(&b, shape);
 		sift_scube_init(&ab, shape);
-		sift_scube_add_rows(&a, &r1, NULL, n1, NULL);
-		sift_scube_add_rows(&b, &r2, NULL, n2, NULL);
-		sift_scube_add_rows(&ab, &r1, NULL, n1, NULL);
-		sift_scube_add_rows(&ab, &r2, NULL, n2, NULL);
+		sift_scube_add_rows(&a, &r1, NULL, n1, NULL, NULL);
+		sift_scube_add_rows(&b, &r2, NULL, n2, NULL, NULL);
+		sift_scube_add_rows(&ab, &r1, NULL, n1, NULL, NULL);
+		sift_scube_add_rows(&ab, &r2, NULL, n2, NULL, NULL);
 
 		sift_scube_copy(&c, &a);
 		sift_scube_merge(&c, &b, NULL);
@@ -171,8 +171,8 @@ scenario_cube(TCheck *t)
 			((int64 *) r.dim[1])[i] = i;
 		sift_scube_init(&big, shape);
 		sift_scube_init(&small, shape);
-		sift_scube_add_rows(&big, &r, NULL, 5000, NULL);
-		sift_scube_add_rows(&small, &r, NULL, 100, NULL);
+		sift_scube_add_rows(&big, &r, NULL, 5000, NULL, NULL);
+		sift_scube_add_rows(&small, &r, NULL, 100, NULL, NULL);
 		TCHK(t, big.dim[1].overflow && big.dim[1].ngroups == 0 && !big.dim[0].overflow && big.dim[0].ngroups > 0, "a dim past %d groups overflows alone", SIFT_SCOPE_DIM_GROUPS);
 		TCHK(t, !small.dim[1].overflow && small.dim[1].ngroups == 100, "a dim of 100 groups does not overflow");
 		sift_scube_merge(&small, &big, NULL);

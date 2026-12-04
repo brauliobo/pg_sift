@@ -33,7 +33,8 @@ reader_hot_hdr_read(ScopeChunkReader *r, uint64 local, uint64 len, char *dst)
 	uint32		clen = 0;
 	char	   *raw;
 
-	Assert(sift_range_within(local, len, r->hdr.hot_hdr_raw_len));
+	if (!sift_range_within(local, len, r->hdr.hot_hdr_raw_len))
+		SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Scope hot header read out of range.");
 	if (len == 0)
 		return;
 	if (r->hot_hdr_raw != NULL)
@@ -414,6 +415,8 @@ ctree_read(void *arg, uint64 off, uint64 len, void *out)
 	ScopeChunkReader *r = arg;
 	char	   *dst = out;
 
+	if (!sift_range_within(off, len, r->rawlen))
+		SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Scope read out of range.");
 	while (len > 0)
 	{
 		uint64		take;
@@ -527,9 +530,10 @@ sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint
 	if (hdr.magic != SIFT_SCOPE_CTREE_MAGIC || hdr.version != SIFT_SCOPE_CTREE_VER ||
 		hdr.nchunks == 0 || hdr.nchunks > SIFT_SCOPE_CTREE_MAX_CHUNKS)
 		return false;
+	if (hdr.chunks_off < sizeof(hdr) || hdr.chunks_off > hdr.hot_hdr_off || (hdr.chunks_off - sizeof(hdr)) % sizeof(ScopePlaneSpan) != 0)
+		return false;
 	need = hdr.chunks_off + (uint64) hdr.nchunks * sizeof(ScopeKeyRangeChunk) + 4 * sizeof(uint64) + sizeof(int) + 6 * sizeof(uint64);
-	if (hdr.hot_hdr_off < need || hdr.hot_hdr_off > sec->len || hdr.hot_hdr_off > MaxAllocSize ||
-		hdr.chunks_off < sizeof(hdr) || hdr.chunks_off > hdr.hot_hdr_off)
+	if (hdr.hot_hdr_off < need || hdr.hot_hdr_off > sec->len || hdr.hot_hdr_off > MaxAllocSize)
 		return false;
 	nspans_i = (uint32) ((hdr.chunks_off - sizeof(hdr)) / sizeof(ScopePlaneSpan));
 	if (nspans_i > SIFT_SCOPE_SECTIONS_CAP)
@@ -593,7 +597,7 @@ sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint
 			return false;
 	}
 	if (hdr.hot_hdr_len > MaxAllocSize || hdr.hot_hdr_raw_len > MaxAllocSize || !sift_range_within(hdr.hot_hdr_off, hdr.hot_hdr_len, sec->len) ||
-		(r->dict_start - r->hot_hdr_start) + (r->rawlen - r->tail_start) != hdr.hot_hdr_raw_len)
+		(r->dict_start - r->hot_hdr_start) + (r->rawlen - r->tail_start) != hdr.hot_hdr_raw_len || !sift_scope_spans_valid(r->spans, r->nspans, r->rawlen))
 		return false;
 
 	obj = (SiftScopeSection) {.len = r->rawlen, .read = ctree_read, .arg = r};

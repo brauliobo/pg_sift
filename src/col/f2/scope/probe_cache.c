@@ -12,6 +12,7 @@
 #include "utils/syscache.h"
 
 #include "col/f2/scope/int.h"
+#include "core/cache_slot.h"
 #include "core/cachebudget.h"
 #include "core/visibility/snapkey.h"
 
@@ -29,6 +30,7 @@ typedef struct ProbeKey
 typedef struct ProbeEnt
 {
 	ProbeKey	k;
+	SiftCacheSlot slot;			/* stale (unpinned) while a put fills it: an error there leaves an entry the next eviction drops first */
 	RelFileLocator rel_loc;
 	RelFileLocator ix_loc;
 	uint32		rel_hash;
@@ -41,8 +43,6 @@ typedef struct ProbeEnt
 	TransactionId top_xid;
 	uint32		nmembers;
 	int64	   *members;
-	uint64		used;
-	bool		stale;
 	dlist_node	lru_node;
 } ProbeEnt;
 
@@ -69,6 +69,15 @@ probe_ent_drop(ProbeEnt *e)
 	hash_search(probe_tab, &k, HASH_REMOVE, NULL);
 }
 
+static void
+probe_release(SiftCacheSlot *s)
+{
+	probe_ent_drop((ProbeEnt *) ((char *) s - offsetof(ProbeEnt, slot)));
+}
+
+static const SiftPinCache probe_pins = {.release = probe_release};
+
+/* The entry to evict first, nobody pinning it: a stale one, else the least recently used */
 static ProbeEnt *
 probe_oldest_slot(void)
 {
@@ -81,7 +90,9 @@ probe_oldest_slot(void)
 	{
 		ProbeEnt   *e = dlist_container(ProbeEnt, lru_node, it.cur);
 
-		if (e->stale)
+		if (e->slot.pins > 0)
+			continue;
+		if (e->slot.stale)
 			return e;
 		if (oldest == NULL)
 			oldest = e;
@@ -94,7 +105,7 @@ probe_cache_oldest(void)
 {
 	ProbeEnt   *e = probe_oldest_slot();
 
-	return e == NULL ? UINT64_MAX : e->stale ? 0 : e->used;
+	return e == NULL ? UINT64_MAX : e->slot.stale ? 0 : e->slot.used;
 }
 
 static bool
@@ -111,12 +122,17 @@ probe_cache_evict_one(void)
 static void
 probe_cache_evict_all(void)
 {
+	dlist_mutable_iter it;
+
 	if (probe_tab == NULL)
+		return;
+	dlist_foreach_modify(it, &probe_lru)
+		sift_pin_cache_drop(&probe_pins, &dlist_container(ProbeEnt, lru_node, it.cur)->slot);
+	if (!dlist_is_empty(&probe_lru))
 		return;
 	sift_cache_delete_context(probe_cx);
 	probe_cx = NULL;
 	probe_tab = NULL;
-	dlist_init(&probe_lru);
 }
 
 static void
@@ -130,7 +146,7 @@ probe_cache_inval(Datum arg pg_attribute_unused(), int cacheid pg_attribute_unus
 	hash_seq_init(&seq, probe_tab);
 	while ((e = hash_seq_search(&seq)) != NULL)
 		if (hash == 0 || e->rel_hash == hash || e->ix_hash == hash)
-			e->stale = true;
+			sift_pin_cache_drop(&probe_pins, &e->slot);
 }
 
 static const SiftCacheKind probe_cache_kind = {"scope_probe_members", probe_cache_oldest, probe_cache_evict_one, probe_cache_evict_all};
@@ -164,7 +180,7 @@ probe_cache_init(void)
 static bool
 probe_ent_valid(ProbeEnt *e, Relation rel, Relation ix, Snapshot snap)
 {
-	return !e->stale && RelFileLocatorEquals(e->rel_loc, rel->rd_locator) && RelFileLocatorEquals(e->ix_loc, ix->rd_locator) &&
+	return !e->slot.stale && RelFileLocatorEquals(e->rel_loc, rel->rd_locator) && RelFileLocatorEquals(e->ix_loc, ix->rd_locator) &&
 		sift_snap_vis_equal(&e->vis, snap) && e->curcid == snap->curcid && e->cmd_id == GetCurrentCommandId(false) &&
 		e->nest_level == GetCurrentTransactionNestLevel() && e->sub_xid == GetCurrentSubTransactionId() &&
 		e->top_xid == GetTopTransactionIdIfAny();
@@ -183,7 +199,7 @@ probe_key(ProbeKey *pk, Relation rel, Relation ix, AttrNumber a_att, AttrNumber 
 }
 
 bool
-sift_f2s_probe_cache_get(Relation rel, Relation ix, AttrNumber a_att, AttrNumber b_att, int64 key, Snapshot snap, const int64 **vals, uint32 *n)
+sift_f2s_probe_cache_get(Relation rel, Relation ix, AttrNumber a_att, AttrNumber b_att, int64 key, Snapshot snap, const int64 **vals, uint32 *n, SiftCachePin **pin)
 {
 	ProbeKey	pk;
 	ProbeEnt   *e;
@@ -196,11 +212,11 @@ sift_f2s_probe_cache_get(Relation rel, Relation ix, AttrNumber a_att, AttrNumber
 		return false;
 	if (!probe_ent_valid(e, rel, ix, snap))
 	{
-		probe_ent_drop(e);
+		sift_pin_cache_drop(&probe_pins, &e->slot);
 		return false;
 	}
-	e->used = sift_cache_tick();
 	dlist_move_tail(&probe_lru, &e->lru_node);
+	*pin = sift_pin_cache_pin(&probe_pins, &e->slot, CurrentMemoryContext);
 	*vals = e->members;
 	*n = e->nmembers;
 	return true;
@@ -232,12 +248,14 @@ sift_f2s_probe_cache_put(Relation rel, Relation ix, AttrNumber a_att, AttrNumber
 		(void) probe_cache_evict_one();
 	probe_key(&pk, rel, ix, a_att, b_att, key);
 	e = hash_search(probe_tab, &pk, HASH_ENTER, &found);
+	if (found && e->slot.pins > 0)
+		return;
 	if (found)
 	{
 		dlist_delete(&e->lru_node);
 		probe_ent_free_arrays(e);
 	}
-	*e = (ProbeEnt) {.stale = true};
+	*e = (ProbeEnt) {.slot = {.in_use = true,.stale = true}};
 	memcpy(&e->k, &pk, sizeof(pk));
 	dlist_push_tail(&probe_lru, &e->lru_node);
 	/* check-memory: allow bounded by sift_backend_cache_kb / 8 above; the entry is stale until its one block is filled */
@@ -255,7 +273,7 @@ sift_f2s_probe_cache_put(Relation rel, Relation ix, AttrNumber a_att, AttrNumber
 	e->sub_xid = GetCurrentSubTransactionId();
 	e->top_xid = GetTopTransactionIdIfAny();
 	e->nmembers = n;
-	e->used = sift_cache_tick();
-	e->stale = false;
+	e->slot.used = sift_cache_tick();
+	e->slot.stale = false;
 	(void) sift_cache_commit();
 }

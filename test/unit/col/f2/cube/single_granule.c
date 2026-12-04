@@ -117,11 +117,11 @@ w_cube(void *arg, uint32 gidx, SiftScopeGranCube *c)
 	sift_sday_init(days);
 	for (uint32 i = 0; i < r.n; i++)
 	{
-		sift_scube_add_row(all, &r, i, map);
+		sift_scube_add_row(all, &r, i, map, NULL);
 		if (!r.time_null[i])
 		{
-			sift_smonth_add_rows(months, w->shape, &r, &i, 1, map);
-			sift_sday_add_rows(days, w->shape, &r, &i, 1, map);
+			sift_smonth_add_rows(months, w->shape, &r, &i, 1, map, NULL);
+			sift_sday_add_rows(days, w->shape, &r, &i, 1, map, NULL);
 		}
 	}
 	*c = (SiftScopeGranCube) {.all = all,.months = months,.days = days};
@@ -327,7 +327,7 @@ fold_monthless(World *w, SiftScopeGranSource src, uint32 *nentries)
 {
 	SiftScopeGranHead h;
 	SiftScopeGranCube gc;
-	SiftEntityMonthAcc *em = sift_em_begin(CurrentMemoryContext, w->shape, 1 << 20, 0);
+	SiftEntityMonthAcc *em = sift_em_begin(CurrentMemoryContext, w->shape, NULL, 1 << 20, 0);
 	StringInfoData out;
 	bool		by_rows;
 

@@ -15,6 +15,7 @@
 #include "utils/snapshot.h"
 
 #include "col/f2/cube/meta.h"
+#include "core/cache_slot.h"
 
 /* O(1) per-part variant_exact_mask cache */
 extern bool sift_scope_exact_cache_get(const RelFileLocator *locator, uint64 part_gen, uint64 *mask);
@@ -51,7 +52,8 @@ typedef struct SiftDvDeltaEntry
 	uint8	   *meas_null[SIFT_SCOPE_MEAS_CAP];
 } SiftDvDeltaEntry;
 
-extern const SiftDvDeltaEntry *sift_scope_dv_delta_get(const SiftDvDeltaKey *key, Snapshot snap, FullTransactionId snap_xmin);
+/* The entry stays pinned to the current context until sift_pin_cache_unpin(*pin): no eviction or invalidation frees it under the reader */
+extern const SiftDvDeltaEntry *sift_scope_dv_delta_get(const SiftDvDeltaKey *key, Snapshot snap, FullTransactionId snap_xmin, SiftCachePin **pin);
 extern void sift_scope_dv_delta_put(const SiftDvDeltaKey *key, Snapshot snap, bool settled, FullTransactionId settled_after, const SiftDvDeltaEntry *val);
 
 /* MVCC-safe per-L0-slab live-row + extra-ring mini-delta cache */
@@ -105,7 +107,8 @@ typedef struct SiftSlabCacheEntry
 	uint8	   *meas_null[SIFT_SCOPE_MEAS_CAP];
 } SiftSlabCacheEntry;
 
-extern const SiftSlabCacheEntry *sift_scope_slab_cache_get(const SiftSlabCacheKey *key, Snapshot snap, FullTransactionId snap_xmin);
+/* Pinned like sift_scope_dv_delta_get */
+extern const SiftSlabCacheEntry *sift_scope_slab_cache_get(const SiftSlabCacheKey *key, Snapshot snap, FullTransactionId snap_xmin, SiftCachePin **pin);
 extern void sift_scope_slab_cache_put(const SiftSlabCacheKey *key, Snapshot snap, bool settled, FullTransactionId settled_after, const SiftSlabCacheEntry *val);
 
 /* MVCC-safe rebuilt object-live cube cache (for min/max/float/heavy-DV granule rebuilds) */

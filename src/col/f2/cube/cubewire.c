@@ -171,8 +171,8 @@ static void
 get_dim(WireCur *c, SiftScopeCubeAcc *a, uint32 i, bool sparse)
 {
 	SiftScopeDim *d = i < a->shape.ndims ? &a->dim[i] : &a->rollup[i - a->shape.ndims];
-	uint32		ng,
-				nk;
+	uint64		ng;
+	uint32		nk;
 
 	if (i >= a->shape.ndims)
 	{
@@ -190,7 +190,7 @@ get_dim(WireCur *c, SiftScopeCubeAcc *a, uint32 i, bool sparse)
 		d->nk = def->nd;
 	}
 	nk = d->nk;
-	ng = (uint32) wire_get_var(c);
+	ng = wire_get_var(c);
 	d->overflow = wire_get_u8(c);
 	if (c->bad || ng > sift_dim_limit(d))
 	{
@@ -198,7 +198,7 @@ get_dim(WireCur *c, SiftScopeCubeAcc *a, uint32 i, bool sparse)
 		return;
 	}
 	if (ng > 0)
-		sift_dim_size(a, d, ng);
+		sift_dim_size(a, d, (uint32) ng);
 	for (uint32 g = 0; g < ng; g++)
 	{
 		int64	   *k = sift_rec_key(sift_dim_rec(&a->shape, d, g));

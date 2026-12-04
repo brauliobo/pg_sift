@@ -464,7 +464,7 @@ sift_scope_node_refs(const SiftScopeMeta *m, const SiftScopeL1Node *n, SiftScope
 uint32
 sift_scope_key_refs(const SiftScopeMeta *m, const SiftScopeL2Root *r, SiftScopeGranRef *out)
 {
-	uint32		n = 0;
+	uint64		n = 0;
 
 	for (uint32 i = 0; i < r->l1_count; i++)
 	{
@@ -473,8 +473,10 @@ sift_scope_key_refs(const SiftScopeMeta *m, const SiftScopeL2Root *r, SiftScopeG
 		if (out != NULL)
 			sift_scope_node_refs(m, nd, out + n);
 		n += nd->nrefs;
+		if (n > MaxAllocSize / sizeof(SiftScopeGranRef))
+			SIFT_DAMAGE_INDEX(NULL, errmsg("corrupt scope object: the granules of a key pass %zu", MaxAllocSize / sizeof(SiftScopeGranRef)));
 	}
-	return n;
+	return (uint32) n;
 }
 
 static const uint32 bloom_salt[8] = {0x47b6137bU, 0x44974d91U, 0x8824ad5bU, 0xa2b7289dU, 0x705495c7U, 0x2df1424bU, 0x9efc4947U, 0x5c6bfb31U};

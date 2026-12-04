@@ -22,99 +22,50 @@
 
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/mem.h"
+#include "core/cache_slot.h"
 #include "core/cachebudget.h"
 #include "core/cmp.h"
 
 typedef struct PairsCache
 {
+	SiftCacheSlot slot;
 	Oid			index;
 	RelFileNumber relnumber;
 	uint64		gen;
-	uint64		used;
-	MemoryContext cx;
 	SiftScopePairMap *pm;
 	int64	   *keys;
 	uint32		nkeys;
 	int64	   *unknown;
 	uint32		nunknown;
-	int			pins;
 } PairsCache;
 
 static PairsCache cache[16];
+static const SiftPinCache pairs_pool = SIFT_PIN_CACHE(cache, NULL);
 static bool registered;
-
-static void
-cache_drop(PairsCache *slot)
-{
-	if (slot->cx != NULL)
-		sift_cache_delete_context(slot->cx);
-	*slot = (PairsCache) {0};
-}
-
-static PairsCache *
-cache_victim(bool vacant)
-{
-	PairsCache *oldest = NULL;
-
-	for (int i = 0; i < lengthof(cache); i++)
-	{
-		PairsCache *slot = &cache[i];
-
-		if (slot->pm == NULL)
-		{
-			if (vacant)
-				return slot;
-			continue;
-		}
-		if (slot->pins == 0 && (oldest == NULL || slot->used < oldest->used))
-			oldest = slot;
-	}
-	return oldest;
-}
+static SiftCacheCounts cache_counts;
 
 static uint64
 cache_oldest(void)
 {
-	PairsCache *slot = cache_victim(false);
-
-	return slot != NULL ? slot->used : UINT64_MAX;
+	return sift_pin_cache_oldest(&pairs_pool);
 }
 
 static bool
 cache_evict_one(void)
 {
-	PairsCache *oldest = cache_victim(false);
-
-	if (oldest == NULL)
-		return false;
-	cache_drop(oldest);
-	return true;
+	return sift_pin_cache_evict_one(&pairs_pool);
 }
 
 static void
 cache_evict_all(void)
 {
-	for (int i = 0; i < lengthof(cache); i++)
-		if (cache[i].pins == 0)
-			cache_drop(&cache[i]);
+	sift_pin_cache_drop_all(&pairs_pool);
 }
-
-static void
-pin_release(void *arg)
-{
-	((PairsCache *) arg)->pins--;
-}
-
-static SiftCacheCounts cache_counts;
 
 static Size
 pairs_bytes(void)
 {
-	Size		bytes = 0;
-
-	for (int i = 0; i < lengthof(cache); i++)
-		bytes += sift_cache_cx_bytes(cache[i].cx);
-	return bytes;
+	return sift_pin_cache_bytes(&pairs_pool);
 }
 
 static const SiftCacheKind cache_kind = {"scope_pairs", cache_oldest, cache_evict_one, cache_evict_all, &cache_counts, pairs_bytes};
@@ -122,9 +73,12 @@ static const SiftCacheKind cache_kind = {"scope_pairs", cache_oldest, cache_evic
 static SiftScopePairMap *
 copy_map(const SiftScopePairMap *pm, MemoryContext cx)
 {
-	SiftScopePairMap *c = MemoryContextAlloc(cx, sizeof(*c));
+	SiftScopePairMap *c = MemoryContextAllocZero(cx, sizeof(*c));
 
-	*c = *pm;
+	c->nmembers = pm->nmembers;
+	c->npairs = pm->npairs;
+	c->nkeys = pm->nkeys;
+	c->from_btree = pm->from_btree;
 	/* MEM[MEM-SCOPE-01]: cached member_ids nmembers * 8 B (was npairs * 8 B: 20x at 20 keys/member) */
 	/* check-memory: allow bytes admitted by sift_cache_room above; huge allocation supports 134M+ members / 268M+ pairs */
 	c->member_ids = MemoryContextAllocHuge(cx, sizeof(int64) * Max(pm->nmembers, 1));
@@ -138,7 +92,6 @@ copy_map(const SiftScopePairMap *pm, MemoryContext cx)
 	memcpy(c->offsets, pm->offsets, sizeof(uint64) * ((Size) pm->nmembers + 1));
 	memcpy(c->key_ordinals, pm->key_ordinals, sizeof(uint32) * (Size) pm->npairs);
 	memcpy(c->scope_keys, pm->scope_keys, sizeof(int64) * pm->nkeys);
-	c->cursor = 0;
 	return c;
 }
 
@@ -152,12 +105,7 @@ map_bytes(const SiftScopePairMap *pm)
 static SiftScopePairMap *
 cache_pin(PairsCache *slot, MemoryContext reader)
 {
-	MemoryContextCallback *pin = MemoryContextAlloc(reader, sizeof(*pin));
-
-	slot->used = sift_cache_tick();
-	*pin = (MemoryContextCallback) {pin_release, slot, NULL};
-	MemoryContextRegisterResetCallback(reader, pin);
-	slot->pins++;
+	(void) sift_pin_cache_pin(&pairs_pool, &slot->slot, reader);
 	(void) sift_cache_commit();
 	return slot->pm;
 }
@@ -169,7 +117,7 @@ cache_match(const SiftF2ScopeParts *p)
 	{
 		PairsCache *slot = &cache[i];
 
-		if (slot->pm != NULL && slot->index == RelationGetRelid(p->rel) && slot->relnumber == p->rel->rd_locator.relNumber && slot->gen == p->pair_gen &&
+		if (sift_cache_slot_live(&slot->slot) && slot->index == RelationGetRelid(p->rel) && slot->relnumber == p->rel->rd_locator.relNumber && slot->gen == p->pair_gen &&
 			(slot->nkeys == 0 || (slot->nkeys == p->nfkeys && memcmp(slot->keys, p->fkeys, p->nfkeys * sizeof(int64)) == 0)) &&
 			(p->nfkeys > 0 || slot->nunknown == 0))
 			return slot;
@@ -314,16 +262,15 @@ cache_keep(SiftF2ScopeParts *p, const SiftScopePairMap *pm, bool probed, bool ex
 	kept_unknown = nunknown > 0 ? memcpy(MemoryContextAlloc(cx, nunknown * sizeof(int64)), unknown, nunknown * sizeof(int64)) : NULL;
 	if (rebuilt != NULL && rebuilt != pm)
 		sift_spm_free(rebuilt);
-	slot = cache_victim(true);
-	if (slot == NULL)
+	if ((slot = (PairsCache *) sift_pin_cache_claim(&pairs_pool)) == NULL)
 	{
 		MemoryContextDelete(cx);
 		return;
 	}
 	sift_cache_adopt(cx);
-	cache_drop(slot);
-	*slot = (PairsCache) {.index = RelationGetRelid(p->rel),.relnumber = p->rel->rd_locator.relNumber,.gen = p->pair_gen,.used = sift_cache_tick(),
-		.cx = cx,.pm = kept,.keys = keys,.nkeys = nkeys,.unknown = kept_unknown,.nunknown = nunknown};
+	sift_pin_cache_fill(&slot->slot, cx);
+	*slot = (PairsCache) {.slot = slot->slot,.index = RelationGetRelid(p->rel),.relnumber = p->rel->rd_locator.relNumber,.gen = p->pair_gen,
+		.pm = kept,.keys = keys,.nkeys = nkeys,.unknown = kept_unknown,.nunknown = nunknown};
 	(void) sift_cache_commit();
 }
 

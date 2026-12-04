@@ -52,7 +52,7 @@ synth_fill_cube(SiftScopeCubeAcc *c, SiftScopeShape sh, int64 base_val, int64 ts
 	{
 		dv[0] = (int64) g;
 		mv[0] = base_val + (int64) g;
-		sift_scube_add_row(c, &r, 0, NULL);
+		sift_scube_add_row(c, &r, 0, NULL, NULL);
 	}
 }
 
@@ -195,7 +195,7 @@ build_synth_obj(SiftScopeShape sh, int64 key_id, const SynthNodeSpec *specs, uin
 
 	if (em_nents > 0 && em_months > 0)
 	{
-		SiftEntityMonthAcc *ema = sift_em_begin(CurrentMemoryContext, sh, 2 * 1024 * 1024, 0);
+		SiftEntityMonthAcc *ema = sift_em_begin(CurrentMemoryContext, sh, NULL, 2 * 1024 * 1024, 0);
 		SiftScopeWrite em_wr = {.append = sift_scpool_write_cb, .arg = &em_pool};
 		SiftScopeCubeAcc ec;
 
@@ -436,7 +436,7 @@ check_ent_month_budget_guard(TCheck *t, uint64 *out_acc_peak)
 	SiftScopeShape sh = synth_shape(0);
 	MemoryContext em_cx = sift_mem_allocset_create(CurrentMemoryContext, "test em acc guard");
 	const Size	budget = 2 * 1024 * 1024;
-	SiftEntityMonthAcc *acc = sift_em_begin(em_cx, sh, budget, 0);
+	SiftEntityMonthAcc *acc = sift_em_begin(em_cx, sh, NULL, budget, 0);
 	SiftScopeCubeAcc c;
 	SiftScopePool sink;
 	SiftScopeWrite wr = {.append = sift_scpool_write_cb, .arg = &sink};
@@ -677,9 +677,9 @@ tw_apply_prod_shape(TWorld *w, bool sparse_excl)
 		sift_scube_init(&g->cube, w->shape);
 		sift_smonth_init(&g->months);
 		sift_sday_init(&g->days);
-		sift_scube_add_rows(&g->cube, &r, NULL, g->n, NULL);
-		sift_smonth_add_rows(&g->months, w->shape, &r, NULL, g->n, NULL);
-		sift_sday_add_rows(&g->days, w->shape, &r, NULL, g->n, NULL);
+		sift_scube_add_rows(&g->cube, &r, NULL, g->n, NULL, w->bin_cut);
+		sift_smonth_add_rows(&g->months, w->shape, &r, NULL, g->n, NULL, w->bin_cut);
+		sift_sday_add_rows(&g->days, w->shape, &r, NULL, g->n, NULL, w->bin_cut);
 	}
 }
 
@@ -753,10 +753,10 @@ check_dual_excl_meta(TCheck *t, const TWorld *w, const SiftScopeMeta *m, SiftSco
 
 					if (ord < base || ord >= base + cnt)
 						continue;
-					sift_scube_add_row(is_excl ? &e_all[ord - base] : &l_all[ord - base], &r, ri, &map);
+					sift_scube_add_row(is_excl ? &e_all[ord - base] : &l_all[ord - base], &r, ri, &map, w->bin_cut);
 					if (!g->tnull[ri])
 						sift_smonth_add_rows(is_excl ? &e_mo[ord - base] : &l_mo[ord - base],
-											 w->shape, &r, &ri, 1, &map);
+											 w->shape, &r, &ri, 1, &map, w->bin_cut);
 				}
 			}
 		}

@@ -477,7 +477,7 @@ rebuild_affected_em(const SiftRefreshJob *job, const SiftScopeGranSource *src,
 	MemoryContext em_cx = sift_mem_allocset_create(CurrentMemoryContext, "scope refresh em");
 	MemoryContext gcx = sift_mem_allocset_create(em_cx, "scope refresh em gran");
 	Size		budget = spec->mem_budget > 0 ? (Size) spec->mem_budget / 4 : (Size) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 4, 1);
-	SiftEntityMonthAcc *acc = sift_em_begin(em_cx, spec->shape, Max(budget, (Size) (64 * 1024)), 0);
+	SiftEntityMonthAcc *acc = sift_em_begin(em_cx, spec->shape, spec->bin_cut, Max(budget, (Size) (64 * 1024)), 0);
 	SiftScopeWrite wr = {.append = sift_scpool_write_cb, .arg = out_pool, .read = sift_scpool_read};
 	const uint64 nwords = ((uint64) job->all_lo + 63) / 64;
 	bool		ok;

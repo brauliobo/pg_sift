@@ -9,23 +9,33 @@
 #include "col/f2/scope/hot_cache.h"
 #include "col/f2/scope/xstats.h"
 #include "col/f2/store/store.h"
+#include "core/cache_slot.h"
 #include "core/cachebudget.h"
 #include "core/visibility/snapkey.h"
 
-typedef enum HotSlotKind
+/* What every entry of the pools below keeps beside its slot: the relation it reads, for invalidation and forget */
+typedef struct HotHead
 {
-	HOT_EMPTY = 0,
-	HOT_EXACT_MASK
-} HotSlotKind;
-
-typedef struct ScopeHotEntry
-{
-	HotSlotKind kind;
+	SiftCacheSlot slot;
 	RelFileLocator locator;
-	uint64		meta_gen;
-	uint64		used;
+	uint32		relhash;
+	bool		has_relhash;	/* false: any invalidation drops it */
+} HotHead;
+
+/* When an MVCC entry answers a snapshot: always once it settled before its xmin, else under the snapshot it was made in */
+typedef struct HotVis
+{
+	bool		settled;
+	FullTransactionId settled_after;
+	SiftSnapVisKey vis;
+} HotVis;
+
+typedef struct ExactSlot
+{
+	HotHead		h;
+	uint64		part_gen;
 	uint64		exact_mask;
-} ScopeHotEntry;
+} ExactSlot;
 
 #define HOT_SUB_SLOTS		1024
 #define HOT_SUB_BUCKETS		2048
@@ -47,37 +57,25 @@ typedef struct SubChunkSlot
 
 typedef struct DvSlot
 {
-	bool		in_use;
-	uint64		used;
-	MemoryContext cx;
+	HotHead		h;
+	HotVis		mv;
 	SiftDvDeltaKey key;
-	bool		settled;
-	FullTransactionId settled_after;
-	SiftSnapVisKey vis;
 	SiftDvDeltaEntry *val;
 } DvSlot;
 
 typedef struct SlabSlot
 {
-	bool		in_use;
-	uint64		used;
-	MemoryContext cx;
+	HotHead		h;
+	HotVis		mv;
 	SiftSlabCacheKey key;
-	bool		settled;
-	FullTransactionId settled_after;
-	SiftSnapVisKey vis;
 	SiftSlabCacheEntry *val;
 } SlabSlot;
 
 typedef struct LiveCubeSlot
 {
-	bool		in_use;
-	uint64		used;
-	MemoryContext cx;
+	HotHead		h;
+	HotVis		mv;
 	SiftLiveCubeKey key;
-	bool		settled;
-	FullTransactionId settled_after;
-	SiftSnapVisKey vis;
 	SiftScopeCubeAcc *cube;
 } LiveCubeSlot;
 
@@ -86,7 +84,7 @@ typedef struct LiveCubeSlot
 #define HOT_SLAB_SLOTS		64
 #define HOT_LIVE_SLOTS		64
 
-static ScopeHotEntry hot_slots[HOT_STREAM_SLOTS];
+static ExactSlot exact_slots[HOT_STREAM_SLOTS];
 static SubChunkSlot sub_slots[HOT_SUB_SLOTS];
 static int16 sub_buckets[HOT_SUB_BUCKETS];
 static bool sub_init = false;
@@ -98,6 +96,11 @@ static SlabSlot slab_slots[HOT_SLAB_SLOTS];
 static LiveCubeSlot live_slots[HOT_LIVE_SLOTS];
 static bool hot_registered = false;
 static SiftCacheCounts hot_counts;
+static const SiftPinCache exact_cache = SIFT_PIN_CACHE(exact_slots, NULL);
+static const SiftPinCache dv_cache = SIFT_PIN_CACHE(dv_slots, NULL);
+static const SiftPinCache slab_cache = SIFT_PIN_CACHE(slab_slots, NULL);
+static const SiftPinCache live_cache = SIFT_PIN_CACHE(live_slots, NULL);
+static const SiftPinCache *const pools[] = {&exact_cache, &dv_cache, &slab_cache, &live_cache};
 
 static void
 sub_ensure_init(void)
@@ -216,109 +219,49 @@ sub_find(const ScopeHotSubKey *key)
 	return HOT_SUB_NONE;
 }
 
-static void
-hot_drop(ScopeHotEntry *e)
+/* The oldest entry nobody pins in the pools and the sub-chunks: its pool (NULL for the sub-chunk tail) */
+static SiftCacheSlot *
+hot_victim(const SiftPinCache **pool, uint64 *oldest)
 {
-	memset(e, 0, sizeof(*e));
-}
+	SiftCacheSlot *best = NULL;
 
-static void
-dv_drop(DvSlot *e)
-{
-	if (e->cx != NULL)
-		sift_cache_delete_context(e->cx);
-	memset(e, 0, sizeof(*e));
-}
+	*pool = NULL;
+	*oldest = sub_lru_tail != HOT_SUB_NONE ? sub_slots[sub_lru_tail].used : UINT64_MAX;
+	for (int i = 0; i < lengthof(pools); i++)
+	{
+		SiftCacheSlot *s = sift_pin_cache_victim(pools[i]);
 
-static void
-slab_drop(SlabSlot *e)
-{
-	if (e->cx != NULL)
-		sift_cache_delete_context(e->cx);
-	memset(e, 0, sizeof(*e));
-}
-
-static void
-live_drop(LiveCubeSlot *e)
-{
-	if (e->cx != NULL)
-		sift_cache_delete_context(e->cx);
-	memset(e, 0, sizeof(*e));
+		if (s != NULL && s->used < *oldest)
+		{
+			*oldest = s->used;
+			*pool = pools[i];
+			best = s;
+		}
+	}
+	return best;
 }
 
 static uint64
 hot_oldest(void)
 {
-	uint64		oldest = UINT64_MAX;
+	const SiftPinCache *pool;
+	uint64		oldest;
 
-	if (sub_lru_tail != HOT_SUB_NONE && sub_slots[sub_lru_tail].used < oldest)
-		oldest = sub_slots[sub_lru_tail].used;
-	for (int i = 0; i < HOT_STREAM_SLOTS; i++)
-		if (hot_slots[i].kind != HOT_EMPTY && hot_slots[i].used < oldest)
-			oldest = hot_slots[i].used;
-	for (int i = 0; i < HOT_DV_SLOTS; i++)
-		if (dv_slots[i].in_use && dv_slots[i].used < oldest)
-			oldest = dv_slots[i].used;
-	for (int i = 0; i < HOT_SLAB_SLOTS; i++)
-		if (slab_slots[i].in_use && slab_slots[i].used < oldest)
-			oldest = slab_slots[i].used;
-	for (int i = 0; i < HOT_LIVE_SLOTS; i++)
-		if (live_slots[i].in_use && live_slots[i].used < oldest)
-			oldest = live_slots[i].used;
+	(void) hot_victim(&pool, &oldest);
 	return oldest;
 }
 
 static bool
 hot_evict_one(void)
 {
-	int			best_pool = -1;
-	int			best_idx = -1;
-	uint64		oldest = UINT64_MAX;
+	const SiftPinCache *pool;
+	uint64		oldest;
+	SiftCacheSlot *s = hot_victim(&pool, &oldest);
 
-	if (sub_lru_tail != HOT_SUB_NONE && sub_slots[sub_lru_tail].used < oldest)
-	{
-		oldest = sub_slots[sub_lru_tail].used;
-		best_pool = 4;
-		best_idx = sub_lru_tail;
-	}
-	for (int i = 0; i < HOT_STREAM_SLOTS; i++)
-		if (hot_slots[i].kind != HOT_EMPTY && hot_slots[i].used < oldest)
-		{
-			oldest = hot_slots[i].used;
-			best_pool = 0;
-			best_idx = i;
-		}
-	for (int i = 0; i < HOT_DV_SLOTS; i++)
-		if (dv_slots[i].in_use && dv_slots[i].used < oldest)
-		{
-			oldest = dv_slots[i].used;
-			best_pool = 1;
-			best_idx = i;
-		}
-	for (int i = 0; i < HOT_SLAB_SLOTS; i++)
-		if (slab_slots[i].in_use && slab_slots[i].used < oldest)
-		{
-			oldest = slab_slots[i].used;
-			best_pool = 2;
-			best_idx = i;
-		}
-	for (int i = 0; i < HOT_LIVE_SLOTS; i++)
-		if (live_slots[i].in_use && live_slots[i].used < oldest)
-		{
-			oldest = live_slots[i].used;
-			best_pool = 3;
-			best_idx = i;
-		}
-	if (best_pool == 4)
-		sub_drop((int16) best_idx);
-	else if (best_pool == 0)
-		hot_drop(&hot_slots[best_idx]);
-	else if (best_pool == 1)
-		dv_drop(&dv_slots[best_idx]);
-	else if (best_pool == 2)
-		slab_drop(&slab_slots[best_idx]);
-	else if (best_pool == 3)
-		live_drop(&live_slots[best_idx]);
+	if (s != NULL)
+		sift_pin_cache_drop(pool, s);
+	else if (sub_lru_tail != HOT_SUB_NONE)
+		sub_drop(sub_lru_tail);
 	else
 		return false;
 	return true;
@@ -329,18 +272,16 @@ hot_evict_all(void)
 {
 	while (sub_lru_tail != HOT_SUB_NONE)
 		sub_drop(sub_lru_tail);
-	for (int i = 0; i < HOT_STREAM_SLOTS; i++)
-		if (hot_slots[i].kind != HOT_EMPTY)
-			hot_drop(&hot_slots[i]);
-	for (int i = 0; i < HOT_DV_SLOTS; i++)
-		if (dv_slots[i].in_use)
-			dv_drop(&dv_slots[i]);
-	for (int i = 0; i < HOT_SLAB_SLOTS; i++)
-		if (slab_slots[i].in_use)
-			slab_drop(&slab_slots[i]);
-	for (int i = 0; i < HOT_LIVE_SLOTS; i++)
-		if (live_slots[i].in_use)
-			live_drop(&live_slots[i]);
+	for (int i = 0; i < lengthof(pools); i++)
+		sift_pin_cache_drop_all(pools[i]);
+}
+
+static bool
+head_inval_hit(const SiftCacheSlot *s, const void *arg)
+{
+	const HotHead *h = (const HotHead *) s;
+
+	return !h->has_relhash || sift_f2_inval_hits(h->relhash, *(const uint32 *) arg);
 }
 
 static void
@@ -352,22 +293,8 @@ hot_invalidate(uint32 hashvalue)
 			if (sub_slots[i].in_use && sift_f2_inval_hits(sub_slots[i].relhash, hashvalue))
 				sub_drop((int16) i);
 	}
-	for (int i = 0; i < HOT_STREAM_SLOTS; i++)
-	{
-		ScopeHotEntry *e = &hot_slots[i];
-
-		if (e->kind != HOT_EMPTY)
-			hot_drop(e);
-	}
-	for (int i = 0; i < HOT_DV_SLOTS; i++)
-		if (dv_slots[i].in_use && (!dv_slots[i].key.has_relhash || sift_f2_inval_hits(dv_slots[i].key.relhash, hashvalue)))
-			dv_drop(&dv_slots[i]);
-	for (int i = 0; i < HOT_SLAB_SLOTS; i++)
-		if (slab_slots[i].in_use && (!slab_slots[i].key.has_relhash || sift_f2_inval_hits(slab_slots[i].key.relhash, hashvalue)))
-			slab_drop(&slab_slots[i]);
-	for (int i = 0; i < HOT_LIVE_SLOTS; i++)
-		if (live_slots[i].in_use && (!live_slots[i].key.has_relhash || sift_f2_inval_hits(live_slots[i].key.relhash, hashvalue)))
-			live_drop(&live_slots[i]);
+	for (int i = 0; i < lengthof(pools); i++)
+		sift_pin_cache_drop_if(pools[i], head_inval_hit, &hashvalue);
 }
 
 static Size
@@ -377,12 +304,8 @@ hot_bytes(void)
 
 	for (int i = 0; i < HOT_SUB_SLOTS; i++)
 		bytes += sift_cache_cx_bytes(sub_slots[i].cx);
-	for (int i = 0; i < HOT_DV_SLOTS; i++)
-		bytes += sift_cache_cx_bytes(dv_slots[i].cx);
-	for (int i = 0; i < HOT_SLAB_SLOTS; i++)
-		bytes += sift_cache_cx_bytes(slab_slots[i].cx);
-	for (int i = 0; i < HOT_LIVE_SLOTS; i++)
-		bytes += sift_cache_cx_bytes(live_slots[i].cx);
+	for (int i = 0; i < lengthof(pools); i++)
+		bytes += sift_pin_cache_bytes(pools[i]);
 	return bytes;
 }
 
@@ -399,22 +322,64 @@ ensure_registered(void)
 	}
 }
 
-static bool
-mvcc_matches(bool settled, FullTransactionId settled_after, const SiftSnapVisKey *saved,
-			 Snapshot snap, FullTransactionId snap_xmin)
+/* A slot of pool for an entry built in cx, after the entries of the same key went (stale while pinned); NULL, cx gone, when every slot is pinned */
+static HotHead *
+hot_claim(const SiftPinCache *pool, bool (*same) (const SiftCacheSlot *s, const void *key), const void *key, MemoryContext cx)
 {
-	if (settled && FullTransactionIdIsValid(snap_xmin) &&
-		(!FullTransactionIdIsValid(settled_after) || FullTransactionIdPrecedes(settled_after, snap_xmin)))
-		return true;
-	return sift_snap_vis_equal(saved, snap);
+	SiftCacheSlot *s;
+
+	ensure_registered();
+	if ((s = sift_pin_cache_replace(pool, same, key)) == NULL)
+	{
+		if (cx != NULL)
+			sift_cache_delete_context(cx);
+		return NULL;
+	}
+	if (cx != NULL)
+		sift_cache_adopt(cx);
+	sift_pin_cache_fill(s, cx);
+	return (HotHead *) s;
 }
 
-static SiftSnapVisKey
-copy_snap_in(MemoryContext cx, Snapshot snap)
+static void
+hot_commit(const SiftPinCache *pool, HotHead *h, const RelFileLocator *locator, uint32 relhash, bool has_relhash)
+{
+	h->locator = *locator;
+	h->relhash = relhash;
+	h->has_relhash = has_relhash;
+	if (!sift_cache_commit())
+		sift_pin_cache_drop(pool, &h->slot);
+}
+
+static HotVis
+hot_vis(MemoryContext cx, Snapshot snap, bool settled, FullTransactionId settled_after)
 {
 	const Size	bytes = sift_snap_vis_bytes(snap);
 
-	return sift_snap_vis_copy(snap, bytes > 0 ? MemoryContextAlloc(cx, bytes) : NULL);
+	return (HotVis) {.settled = settled,.settled_after = settled_after,.vis = sift_snap_vis_copy(snap, bytes > 0 ? MemoryContextAlloc(cx, bytes) : NULL)};
+}
+
+/* A hit of a lookup: counted, its entry pinned to the reader when pin is asked */
+static bool
+hot_hit(const SiftPinCache *pool, HotHead *h, SiftCachePin **pin)
+{
+	sift_cache_counted(&hot_counts, h != NULL);
+	if (h == NULL)
+		return false;
+	if (pin != NULL)
+		*pin = sift_pin_cache_pin(pool, &h->slot, CurrentMemoryContext);
+	else
+		h->slot.used = sift_cache_tick();
+	return true;
+}
+
+static bool
+mvcc_matches(const HotVis *mv, Snapshot snap, FullTransactionId snap_xmin)
+{
+	if (mv->settled && FullTransactionIdIsValid(snap_xmin) &&
+		(!FullTransactionIdIsValid(mv->settled_after) || FullTransactionIdPrecedes(mv->settled_after, snap_xmin)))
+		return true;
+	return sift_snap_vis_equal(&mv->vis, snap);
 }
 
 static bool
@@ -502,70 +467,48 @@ sift_scope_hot_sub_put(const ScopeHotSubKey *key, uint32 relhash, const char *by
 	return true;
 }
 
-static ScopeHotEntry *
-claim_stream_slot(void)
+static bool
+exact_same(const SiftCacheSlot *s, const void *key)
 {
-	ScopeHotEntry *victim = NULL;
+	const ExactSlot *e = (const ExactSlot *) s;
+	const ExactSlot *k = key;
 
-	ensure_registered();
+	return RelFileLocatorEquals(e->h.locator, k->h.locator) && e->part_gen == k->part_gen;
+}
+
+static ExactSlot *
+exact_find(const RelFileLocator *locator, uint64 part_gen)
+{
+	const ExactSlot k = {.h = {.locator = *locator},.part_gen = part_gen};
+
 	for (int i = 0; i < HOT_STREAM_SLOTS; i++)
-		if (hot_slots[i].kind == HOT_EMPTY)
-		{
-			victim = &hot_slots[i];
-			break;
-		}
-	if (victim == NULL)
-	{
-		for (int i = 0; i < HOT_STREAM_SLOTS; i++)
-			if (victim == NULL || hot_slots[i].used < victim->used)
-				victim = &hot_slots[i];
-		hot_drop(victim);
-	}
-	return victim;
+		if (sift_cache_slot_live(&exact_slots[i].h.slot) && exact_same(&exact_slots[i].h.slot, &k))
+			return &exact_slots[i];
+	return NULL;
 }
 
 bool
 sift_scope_exact_cache_get(const RelFileLocator *locator, uint64 part_gen, uint64 *mask)
 {
-	for (int i = 0; i < HOT_STREAM_SLOTS; i++)
-	{
-		ScopeHotEntry *e = &hot_slots[i];
+	ExactSlot  *e = exact_find(locator, part_gen);
 
-		if (e->kind == HOT_EXACT_MASK && RelFileLocatorEquals(e->locator, *locator) && e->meta_gen == part_gen)
-		{
-			sift_cache_counted(&hot_counts, true);
-			e->used = sift_cache_tick();
-			*mask = e->exact_mask;
-			return true;
-		}
-	}
-	sift_cache_counted(&hot_counts, false);
-	return false;
+	if (!hot_hit(&exact_cache, e != NULL ? &e->h : NULL, NULL))
+		return false;
+	*mask = e->exact_mask;
+	return true;
 }
 
 void
 sift_scope_exact_cache_put(const RelFileLocator *locator, uint64 part_gen, uint64 mask)
 {
-	ScopeHotEntry *e;
+	const ExactSlot k = {.h = {.locator = *locator},.part_gen = part_gen};
+	ExactSlot  *e;
 
-	for (int i = 0; i < HOT_STREAM_SLOTS; i++)
-		if (hot_slots[i].kind == HOT_EXACT_MASK && RelFileLocatorEquals(hot_slots[i].locator, *locator) &&
-			hot_slots[i].meta_gen == part_gen)
-		{
-			hot_slots[i].exact_mask = mask;
-			hot_slots[i].used = sift_cache_tick();
-			return;
-		}
-	if (!sift_cache_room(sizeof(ScopeHotEntry)))
+	if (!sift_cache_room(sizeof(ExactSlot)) || (e = (ExactSlot *) hot_claim(&exact_cache, exact_same, &k, NULL)) == NULL)
 		return;
-	e = claim_stream_slot();
-	e->kind = HOT_EXACT_MASK;
-	e->locator = *locator;
-	e->meta_gen = part_gen;
+	e->part_gen = part_gen;
 	e->exact_mask = mask;
-	e->used = sift_cache_tick();
-	if (!sift_cache_commit())
-		hot_drop(e);
+	hot_commit(&exact_cache, &e->h, locator, 0, false);
 }
 
 static bool
@@ -575,6 +518,12 @@ dv_key_base_eq(const SiftDvDeltaKey *a, const SiftDvDeltaKey *b)
 		a->part_gen == b->part_gen && a->dv_gen == b->dv_gen &&
 		a->dv_lsn == b->dv_lsn && a->dv_count == b->dv_count && a->dv_pages == b->dv_pages &&
 		a->ord == b->ord && a->meta_gen == b->meta_gen && a->excl_key == b->excl_key;
+}
+
+static bool
+dv_same(const SiftCacheSlot *s, const void *key)
+{
+	return dv_key_base_eq(&((const DvSlot *) s)->key, key);
 }
 
 static Size
@@ -598,51 +547,20 @@ dup_rows(const void *src, uint32 n, Size width)
 	return src != NULL ? memcpy(palloc((Size) n * width), src, (Size) n * width) : NULL;
 }
 
-static DvSlot *
-claim_dv_slot(const SiftDvDeltaKey *key)
-{
-	DvSlot	   *victim = NULL;
-
-	for (int i = 0; i < HOT_DV_SLOTS; i++)
-		if (dv_slots[i].in_use && dv_key_base_eq(&dv_slots[i].key, key))
-		{
-			dv_drop(&dv_slots[i]);
-			victim = &dv_slots[i];
-			break;
-		}
-	for (int i = 0; victim == NULL && i < HOT_DV_SLOTS; i++)
-		if (!dv_slots[i].in_use)
-			victim = &dv_slots[i];
-	if (victim == NULL)
-	{
-		for (int i = 0; i < HOT_DV_SLOTS; i++)
-			if (victim == NULL || dv_slots[i].used < victim->used)
-				victim = &dv_slots[i];
-		dv_drop(victim);
-	}
-	return victim;
-}
-
 const SiftDvDeltaEntry *
-sift_scope_dv_delta_get(const SiftDvDeltaKey *key, Snapshot snap, FullTransactionId snap_xmin)
+sift_scope_dv_delta_get(const SiftDvDeltaKey *key, Snapshot snap, FullTransactionId snap_xmin, SiftCachePin **pin)
 {
-	for (int i = 0; i < HOT_DV_SLOTS; i++)
+	DvSlot	   *hit = NULL;
+
+	for (int i = 0; hit == NULL && i < HOT_DV_SLOTS; i++)
 	{
 		DvSlot	   *e = &dv_slots[i];
 
-		if (e->in_use && dv_key_base_eq(&e->key, key) &&
-			need_covers(e->key.need, key->need) &&
-			mvcc_matches(e->settled, e->settled_after, &e->vis, snap, snap_xmin))
-		{
-			sift_cache_counted(&hot_counts, true);
-			e->used = sift_cache_tick();
-			SIFT_XS_CACHE(dv_delta, true);
-			return e->val;
-		}
+		if (sift_cache_slot_live(&e->h.slot) && dv_key_base_eq(&e->key, key) && need_covers(e->key.need, key->need) && mvcc_matches(&e->mv, snap, snap_xmin))
+			hit = e;
 	}
-	sift_cache_counted(&hot_counts, false);
-	SIFT_XS_CACHE(dv_delta, false);
-	return NULL;
+	SIFT_XS_CACHE(dv_delta, hit != NULL);
+	return hot_hit(&dv_cache, hit != NULL ? &hit->h : NULL, pin) ? hit->val : NULL;
 }
 
 void
@@ -652,14 +570,13 @@ sift_scope_dv_delta_put(const SiftDvDeltaKey *key, Snapshot snap, bool settled, 
 	MemoryContext cx,
 				old;
 	SiftDvDeltaEntry *v;
-	SiftSnapVisKey snap_copy;
+	HotVis		mv;
 	DvSlot	   *e;
 
 	if (!sift_cache_room(dv_entry_bytes(val)))
 		return;
-	ensure_registered();
 	cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache scope dv delta");
-	snap_copy = copy_snap_in(cx, snap);
+	mv = hot_vis(cx, snap, settled, settled_after);
 	old = MemoryContextSwitchTo(cx);
 	v = palloc0(sizeof(*v));
 	*v = (SiftDvDeltaEntry) {.nrows = n,.nmeas = val->nmeas,.ndims = val->ndims,.has_time = val->has_time};
@@ -681,11 +598,12 @@ sift_scope_dv_delta_put(const SiftDvDeltaKey *key, Snapshot snap, bool settled, 
 			}
 	}
 	MemoryContextSwitchTo(old);
-	sift_cache_adopt(cx);
-	e = claim_dv_slot(key);
-	*e = (DvSlot) {.in_use = true,.key = *key,.settled = settled,.settled_after = settled_after,.vis = snap_copy,.val = v,.cx = cx,.used = sift_cache_tick()};
-	if (!sift_cache_commit())
-		dv_drop(e);
+	if ((e = (DvSlot *) hot_claim(&dv_cache, dv_same, key, cx)) == NULL)
+		return;
+	e->mv = mv;
+	e->key = *key;
+	e->val = v;
+	hot_commit(&dv_cache, &e->h, &key->locator, key->relhash, key->has_relhash);
 }
 
 static bool
@@ -697,6 +615,12 @@ slab_key_eq(const SiftSlabCacheKey *a, const SiftSlabCacheKey *b)
 		a->pend_del_blk == b->pend_del_blk && a->pd_lsn == b->pd_lsn &&
 		a->pd_count == b->pd_count && a->pd_pages == b->pd_pages &&
 		a->ord == b->ord && a->meta_gen == b->meta_gen && a->excl_leaf == b->excl_leaf;
+}
+
+static bool
+slab_same(const SiftCacheSlot *s, const void *key)
+{
+	return slab_key_eq(&((const SlabSlot *) s)->key, key);
 }
 
 static Size
@@ -717,50 +641,20 @@ slab_entry_bytes(const SiftSlabCacheEntry *v)
 	return sizeof(*v) + (Size) v->nrows * per_row;
 }
 
-static SlabSlot *
-claim_slab_slot(const SiftSlabCacheKey *key)
-{
-	SlabSlot   *victim = NULL;
-
-	for (int i = 0; i < HOT_SLAB_SLOTS; i++)
-		if (slab_slots[i].in_use && slab_key_eq(&slab_slots[i].key, key))
-		{
-			slab_drop(&slab_slots[i]);
-			victim = &slab_slots[i];
-			break;
-		}
-	for (int i = 0; victim == NULL && i < HOT_SLAB_SLOTS; i++)
-		if (!slab_slots[i].in_use)
-			victim = &slab_slots[i];
-	if (victim == NULL)
-	{
-		for (int i = 0; i < HOT_SLAB_SLOTS; i++)
-			if (victim == NULL || slab_slots[i].used < victim->used)
-				victim = &slab_slots[i];
-		slab_drop(victim);
-	}
-	return victim;
-}
-
 const SiftSlabCacheEntry *
-sift_scope_slab_cache_get(const SiftSlabCacheKey *key, Snapshot snap, FullTransactionId snap_xmin)
+sift_scope_slab_cache_get(const SiftSlabCacheKey *key, Snapshot snap, FullTransactionId snap_xmin, SiftCachePin **pin)
 {
-	for (int i = 0; i < HOT_SLAB_SLOTS; i++)
+	SlabSlot   *hit = NULL;
+
+	for (int i = 0; hit == NULL && i < HOT_SLAB_SLOTS; i++)
 	{
 		SlabSlot   *e = &slab_slots[i];
 
-		if (e->in_use && slab_key_eq(&e->key, key) &&
-			mvcc_matches(e->settled, e->settled_after, &e->vis, snap, snap_xmin))
-		{
-			sift_cache_counted(&hot_counts, true);
-			e->used = sift_cache_tick();
-			SIFT_XS_CACHE(slab, true);
-			return e->val;
-		}
+		if (sift_cache_slot_live(&e->h.slot) && slab_key_eq(&e->key, key) && mvcc_matches(&e->mv, snap, snap_xmin))
+			hit = e;
 	}
-	sift_cache_counted(&hot_counts, false);
-	SIFT_XS_CACHE(slab, false);
-	return NULL;
+	SIFT_XS_CACHE(slab, hit != NULL);
+	return hot_hit(&slab_cache, hit != NULL ? &hit->h : NULL, pin) ? hit->val : NULL;
 }
 
 void
@@ -770,14 +664,13 @@ sift_scope_slab_cache_put(const SiftSlabCacheKey *key, Snapshot snap, bool settl
 	MemoryContext cx,
 				old;
 	SiftSlabCacheEntry *v;
-	SiftSnapVisKey snap_copy;
+	HotVis		mv;
 	SlabSlot   *e;
 
 	if (!sift_cache_room(slab_entry_bytes(val)))
 		return;
-	ensure_registered();
 	cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache scope slab delta");
-	snap_copy = copy_snap_in(cx, snap);
+	mv = hot_vis(cx, snap, settled, settled_after);
 	old = MemoryContextSwitchTo(cx);
 	v = palloc0(sizeof(*v));
 	*v = (SiftSlabCacheEntry) {.nrows = n,.nmeas = val->nmeas,.ndims = val->ndims,.nrings = val->nrings,.has_time = val->has_time,
@@ -809,11 +702,12 @@ sift_scope_slab_cache_put(const SiftSlabCacheKey *key, Snapshot snap, bool settl
 			}
 	}
 	MemoryContextSwitchTo(old);
-	sift_cache_adopt(cx);
-	e = claim_slab_slot(key);
-	*e = (SlabSlot) {.in_use = true,.key = *key,.settled = settled,.settled_after = settled_after,.vis = snap_copy,.val = v,.cx = cx,.used = sift_cache_tick()};
-	if (!sift_cache_commit())
-		slab_drop(e);
+	if ((e = (SlabSlot *) hot_claim(&slab_cache, slab_same, key, cx)) == NULL)
+		return;
+	e->mv = mv;
+	e->key = *key;
+	e->val = v;
+	hot_commit(&slab_cache, &e->h, &key->locator, key->relhash, key->has_relhash);
 }
 
 static bool
@@ -826,58 +720,31 @@ live_key_base_eq(const SiftLiveCubeKey *a, const SiftLiveCubeKey *b)
 		a->scope_key == b->scope_key && a->month_id == b->month_id;
 }
 
-static LiveCubeSlot *
-claim_live_slot(const SiftLiveCubeKey *key)
+static bool
+live_same(const SiftCacheSlot *s, const void *key)
 {
-	LiveCubeSlot *victim = NULL;
-
-	for (int i = 0; i < HOT_LIVE_SLOTS; i++)
-		if (live_slots[i].in_use && live_key_base_eq(&live_slots[i].key, key))
-		{
-			live_drop(&live_slots[i]);
-			victim = &live_slots[i];
-			break;
-		}
-	for (int i = 0; victim == NULL && i < HOT_LIVE_SLOTS; i++)
-		if (!live_slots[i].in_use)
-			victim = &live_slots[i];
-	if (victim == NULL)
-	{
-		for (int i = 0; i < HOT_LIVE_SLOTS; i++)
-			if (victim == NULL || live_slots[i].used < victim->used)
-				victim = &live_slots[i];
-		live_drop(victim);
-	}
-	return victim;
+	return live_key_base_eq(&((const LiveCubeSlot *) s)->key, key);
 }
 
 bool
 sift_scope_live_cube_get(const SiftLiveCubeKey *key, Snapshot snap, FullTransactionId snap_xmin, SiftScopeCubeAcc *out, bool *is_empty)
 {
-	for (int i = 0; i < HOT_LIVE_SLOTS; i++)
+	LiveCubeSlot *hit = NULL;
+
+	for (int i = 0; hit == NULL && i < HOT_LIVE_SLOTS; i++)
 	{
 		LiveCubeSlot *e = &live_slots[i];
 
-		if (e->in_use && live_key_base_eq(&e->key, key) &&
-			need_covers(e->key.need, key->need) &&
-			mvcc_matches(e->settled, e->settled_after, &e->vis, snap, snap_xmin))
-		{
-			sift_cache_counted(&hot_counts, true);
-			e->used = sift_cache_tick();
-			if (e->cube == NULL)
-				*is_empty = true;
-			else
-			{
-				*is_empty = false;
-				sift_scube_copy(out, e->cube);
-			}
-			SIFT_XS_CACHE(live_cube, true);
-			return true;
-		}
+		if (sift_cache_slot_live(&e->h.slot) && live_key_base_eq(&e->key, key) && need_covers(e->key.need, key->need) && mvcc_matches(&e->mv, snap, snap_xmin))
+			hit = e;
 	}
-	sift_cache_counted(&hot_counts, false);
-	SIFT_XS_CACHE(live_cube, false);
-	return false;
+	SIFT_XS_CACHE(live_cube, hit != NULL);
+	if (!hot_hit(&live_cache, hit != NULL ? &hit->h : NULL, NULL))
+		return false;
+	*is_empty = hit->cube == NULL;
+	if (hit->cube != NULL)
+		sift_scube_copy(out, hit->cube);
+	return true;
 }
 
 void
@@ -886,27 +753,32 @@ sift_scope_live_cube_put(const SiftLiveCubeKey *key, Snapshot snap, bool settled
 	MemoryContext cx,
 				old;
 	SiftScopeCubeAcc *c = NULL;
-	SiftSnapVisKey snap_copy;
+	HotVis		mv;
 	LiveCubeSlot *e;
 
 	if (!sift_cache_room(cube != NULL ? sift_scube_bytes(cube) : sizeof(LiveCubeSlot)))
 		return;
-	ensure_registered();
 	cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache scope live cube");
-	snap_copy = copy_snap_in(cx, snap);
+	mv = hot_vis(cx, snap, settled, settled_after);
 	if (cube != NULL)
 	{
 		old = MemoryContextSwitchTo(cx);
 		c = palloc(sizeof(*c));
 		sift_scube_copy(c, cube);
-		c->shape.bin_cut = NULL;
 		MemoryContextSwitchTo(old);
 	}
-	sift_cache_adopt(cx);
-	e = claim_live_slot(key);
-	*e = (LiveCubeSlot) {.in_use = true,.key = *key,.settled = settled,.settled_after = settled_after,.vis = snap_copy,.cube = c,.cx = cx,.used = sift_cache_tick()};
-	if (!sift_cache_commit())
-		live_drop(e);
+	if ((e = (LiveCubeSlot *) hot_claim(&live_cache, live_same, key, cx)) == NULL)
+		return;
+	e->mv = mv;
+	e->key = *key;
+	e->cube = c;
+	hot_commit(&live_cache, &e->h, &key->locator, key->relhash, key->has_relhash);
+}
+
+static bool
+head_of_rel(const SiftCacheSlot *s, const void *locator)
+{
+	return RelFileLocatorEquals(((const HotHead *) s)->locator, *(const RelFileLocator *) locator);
 }
 
 void
@@ -918,16 +790,6 @@ sift_scope_hot_cache_forget(const RelFileLocator *locator)
 			if (sub_slots[i].in_use && RelFileLocatorEquals(sub_slots[i].key.locator, *locator))
 				sub_drop((int16) i);
 	}
-	for (int i = 0; i < HOT_STREAM_SLOTS; i++)
-		if (hot_slots[i].kind != HOT_EMPTY && RelFileLocatorEquals(hot_slots[i].locator, *locator))
-			hot_drop(&hot_slots[i]);
-	for (int i = 0; i < HOT_DV_SLOTS; i++)
-		if (dv_slots[i].in_use && RelFileLocatorEquals(dv_slots[i].key.locator, *locator))
-			dv_drop(&dv_slots[i]);
-	for (int i = 0; i < HOT_SLAB_SLOTS; i++)
-		if (slab_slots[i].in_use && RelFileLocatorEquals(slab_slots[i].key.locator, *locator))
-			slab_drop(&slab_slots[i]);
-	for (int i = 0; i < HOT_LIVE_SLOTS; i++)
-		if (live_slots[i].in_use && RelFileLocatorEquals(live_slots[i].key.locator, *locator))
-			live_drop(&live_slots[i]);
+	for (int i = 0; i < lengthof(pools); i++)
+		sift_pin_cache_drop_if(pools[i], head_of_rel, locator);
 }

@@ -337,6 +337,35 @@ check_chunk_planes_and_pack(void)
 	pfree(packed.data);
 }
 
+/* A plane span with no width (a division by zero when a chunk is transposed) or with records past the object is refused, in a header and alone */
+static void
+check_spans_refused(char *data, const ScopeChunkTreeHdr *hdr)
+{
+	const uint32 nspans = (uint32) ((hdr->chunks_off - sizeof(*hdr)) / sizeof(ScopePlaneSpan));
+	ScopePlaneSpan keep;
+	RelationData rel = {0};
+	SiftPart	part = {0};
+
+	SIFT_CHECKF(nspans > 0, "the packed summary has no plane span to damage");
+	if (nspans == 0)
+		return;
+	memcpy(&keep, data + sizeof(*hdr), sizeof(keep));
+	SIFT_CHECK(sift_scope_spans_valid(&keep, 1, hdr->raw_total_len));
+	{
+		const ScopePlaneSpan bad[] = {{keep.off, keep.nrec, 0}, {keep.off, (uint32) (hdr->raw_total_len / keep.width + 1), keep.width}, {UINT32_MAX, UINT32_MAX, UINT32_MAX}};
+
+		for (int i = 0; i < lengthof(bad); i++)
+		{
+			SiftScopeMeta m = {0};
+
+			SIFT_CHECKF(!sift_scope_spans_valid(&bad[i], 1, hdr->raw_total_len), "span %d is valid", i);
+			memcpy(data + sizeof(*hdr), &bad[i], sizeof(bad[i]));
+			SIFT_CHECKF(!sift_scope_ctree_open(&rel, &part, &m, 0), "a summary whose header span %d is damaged is opened", i);
+		}
+	}
+	memcpy(data + sizeof(*hdr), &keep, sizeof(keep));
+}
+
 static void
 check_compact_and_l1_delta(void)
 {
@@ -417,6 +446,7 @@ check_compact_and_l1_delta(void)
 
 	mock_sec = (SiftSecDirEntry) {.tag = SEC_SCOPE_HDR, .len = (uint64) packed.len};
 	mock_sec_data = packed.data;
+	check_spans_refused(packed.data, &hdr);
 	SIFT_CHECK(sift_scope_ctree_open(&dummy_rel, &dummy_part, &m, 0));
 	for (uint32 k = 0; k < nkeys; k++)
 	{

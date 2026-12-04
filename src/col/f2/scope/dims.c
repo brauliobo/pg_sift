@@ -321,7 +321,7 @@ sift_f2s_dims_infer(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftScopeBuildSpec
 	memset(spec->dim_desc, 0, sizeof(spec->dim_desc));
 	if (p->n == 0)
 	{
-		spec->shape = cfg->shape;
+		sift_f2s_spec_shape(spec, cfg);
 		return;
 	}
 	for (int i = 0; i < store->ncols && nraw < SIFT_DIM_RAW_CAP; i++)
