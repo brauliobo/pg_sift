@@ -138,6 +138,15 @@ exc_check(const SiftExcHeader *h, int nrows)
 		SIFT_FAIL_CORRUPT("sift: the payloads of the exceptions of a chunk do not fit their %u bytes", h->payload_bytes);
 }
 
+/* The rows of a key listed as 16-bit indexes: ascending inside the chunk, as the slices of vec.c bisect them */
+static void
+key_rows_check(const uint16 *rows, uint32 count, int nrows)
+{
+	for (uint32 i = 0; i < count; i++)
+		if (rows[i] >= nrows || (i > 0 && rows[i] <= rows[i - 1]))
+			SIFT_FAIL_CORRUPT("sift: row %u of a key of a chunk of %d rows is out of order or past its rows", i, nrows);
+}
+
 void
 sift_chunk_open(const SiftGranuleView *v, int idx, SiftChunk *c)
 {
@@ -207,14 +216,16 @@ sift_chunk_open(const SiftGranuleView *v, int idx, SiftChunk *c)
 	if (ref->flags & (SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_HAS_KINDS))
 	{
 		const SiftExcHeader *stored = (const SiftExcHeader *) p;
+		uint64		exc_len;
 
 		if ((uint64) (p - c->raw) + sizeof(*stored) > len)
 			SIFT_FAIL_CORRUPT("sift: a chunk ends before its exceptions");
 		if (stored->n_entries > SIFT_GRANULE_ROWS || c->nrows > SIFT_GRANULE_ROWS)
 			SIFT_FAIL_CORRUPT("sift: a chunk has %u exceptions", stored->n_entries);
-		c->exc_len = SIFT_EXC_BLOCK_LEN(stored);
-		if ((uint64) (p - c->raw) + c->exc_len > len)
+		exc_len = SIFT_EXC_BLOCK_LEN(stored);
+		if (!sift_range_within((uint64) (p - c->raw), exc_len, len))
 			SIFT_FAIL_CORRUPT("sift: the exceptions of a chunk do not fit it");
+		c->exc_len = (uint32) exc_len;
 		if (stored->flags & SIFT_EXC_KINDS_PACKED)
 		{
 			c->exc = exc_unpack(stored, c->nrows);
@@ -238,6 +249,8 @@ sift_chunk_open(const SiftGranuleView *v, int idx, SiftChunk *c)
 		if ((h->mode != SIFT_KP_ARRAY16 && h->mode != SIFT_KP_NEG_ARRAY16 && h->mode != SIFT_KP_BITMAP) || h->count > c->nrows || h->npresent > c->nrows ||
 			(h->mode == SIFT_KP_BITMAP && h->count != c->nrows) || (uint64) (p - c->raw) + sizeof(*h) + bytes > len)
 			SIFT_FAIL_CORRUPT("sift: the rows of a key (mode %u, %u of them) do not fit the chunk of %d rows", h->mode, h->count, c->nrows);
+		if (h->mode != SIFT_KP_BITMAP)
+			key_rows_check((const uint16 *) (h + 1), h->count, c->nrows);
 		c->keyp = h;
 		p += sizeof(*h) + bytes;
 	}

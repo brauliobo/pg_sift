@@ -374,12 +374,13 @@ exc_payload_stored(const SiftGranuleView *v, int idx, const SiftChunkRef *ref, i
 {
 	uint32		vlen = sift_chunk_validity_len(ref, v->hdr->nrows);
 	const SiftExcHeader *h = (const SiftExcHeader *) (sift_granule_chunk_ptr(v, idx) + vlen);
-	const SiftVariantExcEntry *e = sift_exc_entries(h);
+	const SiftVariantExcEntry *e;
 	uint32		lo = 0,
 				hi;
 
 	if ((uint64) vlen + sizeof(SiftExcHeader) > ref->len || h->n_entries > SIFT_GRANULE_ROWS || (uint64) vlen + SIFT_EXC_BLOCK_LEN(h) > ref->len)
 		SIFT_FAIL_CORRUPT("sift: the exceptions of a chunk do not fit it");
+	e = sift_exc_entries(h);
 	hi = h->n_entries;
 	if ((h->flags & SIFT_EXC_KINDS_PACKED) || !exc_row_maybe(exc_mask_of(h), row))
 		return NULL;

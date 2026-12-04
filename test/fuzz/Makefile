@@ -92,7 +92,7 @@ $(OUT)/shred: $(OUT)/c/shred.o $(OBJ) $(DRIVER)
 # the Format 2 decoders, which include the server's headers: the symbols of the server they do not reach link as stubs that trap (test/unit/Makefile, AUTOSTUB),
 # with the granule fixture and its storage stand-ins of test/unit/col/granule
 F2SRC    = col/fsst col/codec/a col/granule/enc col/granule/enc_frame col/granule/put col/granule/enc_str col/granule/promo col/granule/promo_prefix \
-           col/granule/tid col/granule/granule col/granule/dec col/granule/dec_fsst col/granule/dec_a col/granule/codes col/granule/point_decode col/f2/view \
+           col/granule/tid col/granule/granule col/granule/dec col/granule/dec_alprd col/granule/dec_fsst col/granule/dec_a col/granule/codes col/granule/point_decode col/f2/view \
            col/granule/cfilt/str_simd col/like/simd col/like/x86 col/like/neon col/f2/del/delvec col/f2/del/delvec_delta col/f2/del/delvec_write \
            col/f2/del/delvec_append table/f2/col_delta/col_delta table/f2/col_delta/batch_enc col/f2/cube/cubewire col/f2/cube/cube col/f2/cube/dim col/f2/cube/tstride
 F2OBJ    = $(addprefix $(OUT)/obj/,$(addsuffix .o,$(F2SRC))) $(OUT)/fx/fixture.o $(OUT)/fx/stubs.o

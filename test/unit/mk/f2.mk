@@ -103,7 +103,7 @@ LIB_col/f2/build_stage_perf = col/f2/build/p1_summary.c col/f2/build/p1_codecs.c
 
 TESTS += col/granule/part/limits
 AUTOSTUB += col/granule/part/limits
-LIB_col/granule/part/limits = core/par/arena.c $(CODEC_SRC) col/granule/enc.c col/granule/enc_frame.c col/granule/enc_str.c col/granule/promo.c col/granule/promo_prefix.c col/granule/tid.c col/granule/dec.c col/granule/granule.c
+LIB_col/granule/part/limits = core/par/arena.c $(CODEC_SRC) col/granule/enc.c col/granule/enc_frame.c col/granule/enc_str.c col/granule/promo.c col/granule/promo_prefix.c col/granule/tid.c col/granule/dec.c col/granule/dec_alprd.c col/granule/granule.c
 FX_col/granule/part/limits = $(CPU)
 
 TESTS += col/f2/sip_cost
