@@ -1,5 +1,6 @@
 -- A number of a jsonb document that an int4 leaf cannot hold (3.5, 2.5: not integral) is an overflow slot the scan rechecks as the query reads it: a cast of the member to an
--- integer rounds as numeric_int4 and numeric_int8 do, and 1e2 is 100. The node answers what the heap answers.
+-- integer rounds as numeric_int4 and numeric_int8 do, and 1e2 is 100. The node answers what the heap answers. It reads the cast from PostgreSQL 18 on, where a JSON null
+-- casts to NULL: before, it raises, which the leaf does not tell, and the heap answers (jsonb_int_recheck_1.out).
 SET client_min_messages = warning;
 CREATE EXTENSION pg_sift_helpers;
 SET sift.test_create_format1 = off;

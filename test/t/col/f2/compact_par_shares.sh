@@ -53,8 +53,9 @@ cancelled() {
 	(sql cs "LOAD 'pg_sift'" "SET sift.test_phase_gate = $G" "VACUUM (PARALLEL 2) $tbl" >"$D/$tbl.vac.out" 2>&1) &
 	local vac=$!
 	wait_for '[[ $(waiting "$tbl" true) == 2 ]]' 60 || bail "the participants of $tbl did not reach the gate"
-	[[ $(sql cs "SELECT count(*) FILTER (WHERE pg_cancel_backend(pid)) FROM pg_stat_activity
-		WHERE query = 'VACUUM (PARALLEL 2) $tbl' AND wait_event_type = 'Lock' AND wait_event = 'advisory' AND $targets") == "$count" ]] ||
+	# A cancelled leader stops its workers at once: the workers are cancelled first.
+	[[ $(sql cs "SELECT count(*) FILTER (WHERE pg_cancel_backend(pid)) FROM (SELECT pid FROM pg_stat_activity
+		WHERE query = 'VACUUM (PARALLEL 2) $tbl' AND wait_event_type = 'Lock' AND wait_event = 'advisory' AND $targets ORDER BY backend_type = 'client backend') p") == "$count" ]] ||
 		bail "could not cancel $count participants of $tbl"
 	wait_for '[[ $(waiting "$tbl" "$targets") == 0 ]]' 60 || bail "the cancelled participants of $tbl did not leave the gate"
 	wait_for "! kill -0 $vac 2>/dev/null" 30
