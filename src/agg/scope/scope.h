@@ -111,6 +111,8 @@ typedef struct SiftScopeWeights
 
 extern void sift_agg_scope_fold(const SiftScopeWeights *w, const SiftVec *member, SiftAggGroup *group, const SiftBatchSel *bs,
 							   SiftVec *const *keys, SiftVec *const *args);
+extern void sift_agg_scope_emit(const SiftScopeWeights *w, const SiftVec *member, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *const *args, SiftAggBatchFn emit,
+								void *arg);
 
 /* The statement of the scope planner: the relations it joins, the scope that answers them and the spec the plan carries */
 typedef struct ScopePlan
@@ -185,6 +187,7 @@ struct ArrayType;
 struct SiftAggScanSrc;
 extern void sift_agg_scope_member_key(ScanKey key, AttrNumber col, struct ArrayType *members);
 extern bool sift_agg_par_shareable(const SiftAggSpec *spec);
+/* members NULL: the scan keys hold no member array, the scope weights of the spec pick the rows */
 extern int sift_agg_par_run(const struct SiftAggScanSrc *src, SiftAggGroup *group, struct ArrayType *members, AttrNumber member_col, Snapshot snap, SiftAggScanStats *stats);
 
 /* plan.c */
