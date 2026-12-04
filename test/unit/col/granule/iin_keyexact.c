@@ -261,6 +261,27 @@ test_key_exists_chunk_and_zone(const GranuleFixture *fx)
 		SIFT_CHECK(sift_f2_zone_verdict(&kd, &kp, &z_pres, 100, true, NULL) == Z_MAYBE);
 		SIFT_CHECK(sift_f2_zone_verdict(&kd, &kp, &z_legacy, 100, false, NULL) == Z_MAYBE);
 	}
+
+	/* an IN whose set of constants holds every integer of the zone passes every row of it: a run of the keys of a join, out of order and with a repeat */
+	{
+		SiftColDef	d = {.kind = SIFT_COLK_SCALAR,.store = SIFT_COLS_INT,.type = SIFT_COLT_INT4,.parent = -1};
+		SiftColValue vals[] = {{.v.i = 7}, {.v.i = 4}, {.v.i = 5}, {.v.i = 9}, {.v.i = 5}, {.v.i = 6}};
+		SiftColPred p = {.col = 0,.op = SIFT_COLOP_IN,.nvals = lengthof(vals),.vals = vals};
+		SiftZone	run = {.min = 4,.max = 7},
+					gap = {.min = 4,.max = 9},
+					nulls = {.min = 4,.max = 7,.nnull = 1},
+					point = {.min = 9,.max = 9},
+					miss = {.min = 10,.max = 12};
+		SiftPredSet ps = {.cx = CurrentMemoryContext};
+
+		SIFT_CHECK(sift_f2_zone_verdict(&d, &p, &run, 100, false, &ps) == Z_ALL);
+		SIFT_CHECK(sift_f2_zone_verdict(&d, &p, &gap, 100, false, &ps) == Z_MAYBE);
+		SIFT_CHECK(sift_f2_zone_verdict(&d, &p, &nulls, 100, false, &ps) == Z_MAYBE);
+		SIFT_CHECK(sift_f2_zone_verdict(&d, &p, &point, 100, false, &ps) == Z_ALL);
+		SIFT_CHECK(sift_f2_zone_verdict(&d, &p, &miss, 100, false, &ps) == Z_NONE);
+		SIFT_CHECK(sift_f2_zone_verdict(&d, &p, &run, 100, true, &ps) == Z_MAYBE);
+		SIFT_CHECK(sift_f2_zone_verdict(&d, &p, &run, 100, false, NULL) == Z_MAYBE);
+	}
 }
 
 int

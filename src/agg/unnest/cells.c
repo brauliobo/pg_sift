@@ -99,6 +99,21 @@ filter_cols(const SiftAggSpec *spec)
 	return cols;
 }
 
+/* Each dimension only keeps the fact rows whose one column is one of its keys, and the statement reads nothing of it: the cells of a granule every row of which joins once are the answer */
+static bool
+filter_dims(const SiftAggExt *x)
+{
+	for (int d = 0; d < x->ndims; d++)
+	{
+		const SiftAggXDim *xd = &x->dim[d];
+
+		if ((xd->mode != SAGG_J_INNER_EQUI && xd->mode != SAGG_J_SEMI_EQUI) || xd->first_row || xd->probed || xd->nkeys != 1 || xd->fsrc[0] != SAGG_SRC_ATTR || xd->kx[0] != 0 ||
+			xd->npay != 0 || x->on[d] != NIL)
+			return false;
+	}
+	return true;
+}
+
 static bool
 spec_ok(const SiftAggSpec *spec)
 {
@@ -107,7 +122,8 @@ spec_ok(const SiftAggSpec *spec)
 	if (spec->nbins != 0 || spec->nfuncs != 0 || spec->text_queries != NIL || spec->jsonqual != NIL || spec->vqual != NIL || spec->genref != NIL || spec->constant_groups ||
 		spec->lock_k != 0 || spec->rows || spec->affine || spec->naggs < 1 || spec->tid_range || spec->indexqual != NIL)
 		return false;
-	if (x == NULL || !x->unnest || x->ndims != 0 || x->nrcol != 0 || x->ntests != 0 || x->resid != NIL || x->jexpr != NIL || x->elem.left || x->elem.semi || sift_agg_elem_null_cast_raises(&x->elem, 1))
+	if (x == NULL || !x->unnest || !filter_dims(x) || x->nrcol != 0 || x->ntests != 0 || x->resid != NIL || x->jexpr != NIL || x->elem.left || x->elem.semi ||
+		sift_agg_elem_null_cast_raises(&x->elem, 1))
 		return false;
 	for (int c = 0; c < x->elem.ncols; c++)
 		if (x->elem.col_kind[c] || sift_agg_elem_int_bits(&x->elem, c) > 0)

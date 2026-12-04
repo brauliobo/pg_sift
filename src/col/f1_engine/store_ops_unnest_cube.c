@@ -250,7 +250,7 @@ sift_f1_unnest_cube_begin(UnRun *u, Relation host)
 	UnCube	   *c;
 	uint64		dims;
 
-	if (!u->has_elems || u->espec[0].image != 0 || !fn_ok(u->x->elem.fn) || !sift_agg_elem_cells_ok(u->spec, u->eev, &dims))
+	if (!u->has_elems || u->x->ndims != 0 || u->espec[0].image != 0 || !fn_ok(u->x->elem.fn) || !sift_agg_elem_cells_ok(u->spec, u->eev, &dims))
 		return NULL;
 	c = palloc0(sizeof(UnCube));
 	*c = (UnCube) {.sink = {.offer = offer,.arg = c},.u = u,.list = u->espec[0].group_leaf,.dims = dims};

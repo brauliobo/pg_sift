@@ -6,7 +6,8 @@
  *
  * A key whose dimension rows are all different (unique_keys) is answered by one lookup a row and a gather of the payload columns into the vectors of the batch; any other join is expanded to
  * the pairs of (fact row, dimension row), at most a batch of them at a time, which the cursor resumes. A key with a NULL is never equal to another: the rows of the dimension that have one are
- * not in the index, a fact row that has one finds no match. The dimension also tells what it proves of the fact scan (sift_star_push): the exact keys of a short list, the range of a longer one.
+ * not in the index, a fact row that has one finds no match. The dimension also tells what it proves of the fact scan (sift_star_push): the exact keys of a short list, the range of a longer one;
+ * the distinct integers of a first key stay exact, sorted, as long as they fit the budget the table leaves (sift_star_keep_exact), however many they are.
  *
  * Portable: only core/host.h and agg/vec.h. The reading of a PlanState into a dimension, the planner and the executor node are in agg/star/plan.c and exec.c.
  */
@@ -21,6 +22,7 @@
 #define SIFT_STAR_MAX_KEYS		4
 #define SIFT_STAR_MAX_PAY		16
 #define SIFT_STAR_EXACT_MAX		1024	/* default key-list cap when budget is unset; scaled from budget by sift_star_exact_max() */
+#define SIFT_STAR_EXACT_KEY_BYTES	(2 * sizeof(int64))	/* a key of SiftStarDim.exact: on the table, and in the push of a scan of the fact table (agg/star/keys.h) */
 #define SIFT_STAR_RANGE_LIST_MAX 16		/* default range-list cap when budget is unset; scaled from budget by sift_star_range_list_max() */
 
 static inline uint32
@@ -172,7 +174,7 @@ typedef struct SiftStarDim
 	uint32		nnull;			/* a dimension of a RIGHT or FULL join: the rows of a NULL key its read passed over, which match nothing and are not held (agg/star/run.h) */
 	bool		shared_matches;
 	uint64	   *matched;		/* a dimension of RIGHT or FULL join (sift_star_preserves_dim): bit i = row i (0-based) was matched by a fact row; allocated by sift_star_dim_finish */
-	int64	   *exact;			/* the distinct values of the first key, sorted: while ndistinct <= SIFT_STAR_EXACT_MAX and it is an integer */
+	int64	   *exact;			/* the distinct values of an integer first key of an inner or semi join, sorted: while they fit the budget (sift_star_keep_exact) */
 	uint32		nexact;
 	bool		dense;			/* the dense form (agg/star/dense.h): the payload of the row of key k in slot k - dbase, no key column and no index */
 	int64		dbase;
@@ -285,7 +287,7 @@ typedef struct SiftStarRange
 typedef enum SiftStarPushKind
 {
 	SSP_NONE,					/* nothing (an anti join, a left join, a float key, more distinct strings than SIFT_STAR_EXACT_MAX) */
-	SSP_EXACT,					/* the key is one of nkeys values (none: the join keeps no fact row): an IN list the marks of a part answer exactly */
+	SSP_EXACT,					/* the key is one of nkeys values (none: the join keeps no fact row): an IN list the marks of a part answer exactly, a sorted set the zones of a granule are bisected in */
 	SSP_RANGE,					/* an integer key is in [lo, hi]: the zones and marks of the parts and granules; a filter on the keys (agg/sip_scan.h) on top when there are many */
 	SSP_RANGE_LIST				/* an integer key is in one of nranges disjoint sorted intervals within [lo, hi] (at most SIFT_STAR_RANGE_LIST_MAX) */
 } SiftStarPushKind;
@@ -305,6 +307,8 @@ typedef struct SiftStarPush
 
 /* Coalesce smallest gaps of nr sorted disjoint ranges down to at most max_ranges; returns new count */
 extern int	sift_star_coalesce_ranges(SiftStarRange *ranges, int nr, int max_ranges);
+/* Keep the distinct integers of the first key in SiftStarDim.exact when SIFT_STAR_EXACT_KEY_BYTES each fit half the budget past the table (its bytes count them): a table read in parts stays as small as it was */
+extern void sift_star_keep_exact(SiftStarDim *d);
 /* The push of key column k (palloc'd lists, in the current context) */
 extern SiftStarPush sift_star_push(const SiftStarDim *d, int k);
 

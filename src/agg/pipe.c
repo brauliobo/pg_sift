@@ -620,7 +620,7 @@ sift_agg_pipe_cells(SiftAggPipe *p, SiftVec *const *fact, const SiftBatchSel *bs
 {
 	const SiftAggSpec *spec = p->spec;
 
-	SIFT_INVARIANT(p->ndims == 0 && p->njoined == 0 && p->sink == NULL && p->rows == NULL, "the cells of relation %u reached a pipe whose rows go elsewhere than to its groups", spec->relid);
+	SIFT_INVARIANT(p->njoined == 0 && p->sink == NULL && p->rows == NULL, "the cells of relation %u reached a pipe whose rows go elsewhere than to its groups", spec->relid);
 	for (int i = 0; i < spec->nkeys; i++)
 		p->keyvec[i] = fact[p->key_slot[i]];
 	for (int j = 0; j < sift_agg_spec_nvec(spec); j++)
@@ -633,7 +633,7 @@ sift_agg_pipe_dist_cells(SiftAggPipe *p, int agg, SiftVec *const *fact, const Si
 {
 	const SiftAggSpec *spec = p->spec;
 
-	SIFT_INVARIANT(p->ndims == 0 && p->njoined == 0 && p->sink == NULL && p->rows == NULL, "the distinct cells of relation %u reached a pipe whose rows go elsewhere than to its groups", spec->relid);
+	SIFT_INVARIANT(p->njoined == 0 && p->sink == NULL && p->rows == NULL, "the distinct cells of relation %u reached a pipe whose rows go elsewhere than to its groups", spec->relid);
 	for (int i = 0; i < spec->nkeys; i++)
 		p->keyvec[i] = fact[p->key_slot[i]];
 	for (int j = 0; j < sift_agg_spec_nvec(spec); j++)

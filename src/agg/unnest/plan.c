@@ -430,6 +430,12 @@ reread_cost(const AggPlan *p)
  */
 #define PULL_ROW_OPS	8
 
+double
+sift_agg_unnest_read_share(const AggPlan *p, double join_rows)
+{
+	return Min(Min(sift_agg_granule_rows(p->root, p->rel, &p->spec, 1.0) / Max(p->rel->tuples, 1.0), 1.0), sift_agg_plan_read_share(p, join_rows));
+}
+
 /*
  * the rows of the granules the zones of the quals of the table leave, which a column the rows are not ordered by does not narrow, are read, and the pairs of the rows the scan keys of the key
  * columns keep are decoded; the pairs of the statement stand for no fewer rows of the table than PostgreSQL clamps its estimate to (one row). The rows read take the guess of a generic plan for a
@@ -444,11 +450,10 @@ sift_agg_unnest_pairs_cost(const AggPlan *p, const RelOptInfo *input_rel)
 				keys = Max(clauselist_selectivity(p->root, quals_of(p->key_quals, false), 0, JOIN_INNER, NULL), sel),
 				unnest_rows = sift_agg_unnest_rows(p, input_rel->rows),
 				pairs = unnest_rows / sel;
-	double		read = Min(sift_agg_granule_rows(p->root, p->rel, &p->spec, 1.0) / Max(p->rel->tuples, 1.0), 1.0);
+	const double read = sift_agg_unnest_read_share(p, input_rel->rows);
 	int			heavy = 0;
 	int			fused_cols = 0;
 
-	read = Min(read, sift_agg_plan_read_share(p, input_rel->rows));
 	for (int j = 0; p->spec.nkeys > 0 && j < p->spec.naggs; j++)
 	{
 		const SiftAggCall *a = &p->spec.agg[j];

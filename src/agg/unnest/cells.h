@@ -12,7 +12,10 @@
 #include "agg/engine.h"
 #include "agg/unnest/test.h"
 
-/* ee: the quals of the element (NULL: none). True when the cells of a cube answer the spec; *dims, bit c: the element column c is one the cube must have as a dimension */
+/*
+ * ee: the quals of the element (NULL: none). True when the cells of a cube answer the spec; *dims, bit c: the element column c is one the cube must have as a dimension. The dimensions of a star
+ * join may only keep the fact rows by one column of the table and give the statement nothing: the cells answer a granule whose rows the caller proves all join once
+ */
 extern bool sift_agg_elem_cells_ok(const SiftAggSpec *spec, const SiftAggElemEval *ee, uint64 *dims);
 /*
  * Of the element columns sift_agg_elem_cells_ok found, bit c: column c is read by FILTER clauses as it is and by nothing else of the statement (a key, a derivation, a qual of the element), so

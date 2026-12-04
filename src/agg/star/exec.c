@@ -292,15 +292,6 @@ rows_equal(const SiftStarDim *d, uint32 a, uint32 b)
 	return true;
 }
 
-static int
-i64_cmp(const void *a, const void *b)
-{
-	const int64 x = *(const int64 *) a,
-				y = *(const int64 *) b;
-
-	return x < y ? -1 : x > y;
-}
-
 typedef struct Period
 {
 	int64		lo;
@@ -465,22 +456,7 @@ sift_star_dim_finish(SiftStarDim *d)
 		}
 	}
 	d->unique_keys = d->ndistinct == inserted;
-	if (d->shape.nkeys > 0 && d->shape.kcls[0] == SSC_INT && d->ndistinct <= SIFT_STAR_EXACT_MAX)
-	{
-		d->exact = palloc(Max(d->ndistinct, 1) * sizeof(int64));
-		for (uint32 i = 0; i < d->ht_cap; i++)
-			if (d->head[i] != 0)
-				d->exact[d->nexact++] = (int64) d->col[0][d->head[i] - 1];
-		qsort(d->exact, d->nexact, sizeof(int64), i64_cmp);
-		{
-			uint32		m = 0;
-
-			for (uint32 i = 0; i < d->nexact; i++)
-				if (m == 0 || d->exact[i] != d->exact[m - 1])
-					d->exact[m++] = d->exact[i];
-			d->nexact = m;
-		}
-	}
+	sift_star_keep_exact(d);
 	d->finished = true;
 }
 

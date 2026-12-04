@@ -99,6 +99,35 @@ fn_ok(SiftAggElemFn fn)
 	return elem_fn_map(fn) || fn == SAGG_E_RECORDSET || fn == SAGG_E_ELEMS_TEXT || fn == SAGG_E_MEMBERS;
 }
 
+/* The pull has the exact keys of dimension d as an IN list on its fact column: a granule its zones say passes the predicates of the rows (rows_pass) holds only rows of those keys */
+static bool
+dim_keys_pulled(const UnRun *u, int d)
+{
+	const SiftAggPipe *p = u->pipe;
+	const SiftStarDim *dim = p->dim[d];
+	const int	slot = p->fslot[d][0];
+
+	if (dim == NULL || p->found[d] != NULL || p->nparts[d] > 1 || dim->shape.kcls[0] != SSC_INT || slot < 0 || slot >= u->ncols || u->cols[slot].mask > 0 ||
+		u->cols[slot].member || u->cols[slot].json || u->cols[slot].month || !(dim->unique_keys || dim->shape.mode == SAGG_J_SEMI_EQUI))
+		return false;
+	for (int k = 0; k < u->ps.npred; k++)
+		if (u->ps.pred[k].col == u->cols[slot].leaf && u->ps.pred[k].op == SIFT_COLOP_IN)
+			return true;
+	return false;
+}
+
+/* Every fact row a granule of rows_pass holds joins each dimension once: one row of unique keys, or a semi join */
+static bool
+joins_once(const UnRun *u)
+{
+	if (u->x->ndims > 0 && !u->where_preds)
+		return false;
+	for (int d = 0; d < u->x->ndims; d++)
+		if (!dim_keys_pulled(u, d))
+			return false;
+	return true;
+}
+
 SiftAggMapPreagg *
 sift_agg_map_preagg_begin(UnRun *u)
 {
@@ -106,7 +135,7 @@ sift_agg_map_preagg_begin(UnRun *u)
 	SiftAggMapPreagg *m;
 	uint64		dims;
 
-	if (u->x->elem.image != 0 || !sift_agg_elem_cells_ok(spec, u->eev, &dims) || !fn_ok(u->x->elem.fn) || (u->x->where != NIL && !u->where_preds))
+	if (u->x->elem.image != 0 || !sift_agg_elem_cells_ok(spec, u->eev, &dims) || !fn_ok(u->x->elem.fn) || (u->x->where != NIL && !u->where_preds) || !joins_once(u))
 		return NULL;
 	m = palloc0(sizeof(SiftAggMapPreagg));
 	*m = (SiftAggMapPreagg) {.u = u,.spec = spec,.dims = dims,.fonly = sift_agg_elem_filter_only(spec, u->eev)};
@@ -683,7 +712,7 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		note_miss(m, o->rel, "col_delta_patch", false);
 		return false;
 	}
-	if (m->spec->ext->where != NIL && !o->rows_pass)
+	if (m->u->ps.npred > 0 && !o->rows_pass)
 	{
 		note_miss(m, o->rel, "pred_not_in_cube", true);
 		return false;

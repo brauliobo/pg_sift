@@ -3,6 +3,9 @@
  */
 #include "core/host.h"
 
+#include "core/cmp.h"
+
+#include "agg/star/dense.h"
 #include "agg/star/star.h"
 
 typedef struct PushKey
@@ -88,46 +91,33 @@ key_cmp(const void *a, const void *b, void *arg)
 	return ni != nj ? (ni < nj ? -1 : 1) : ni == 0 ? 0 : memcmp(d->arena + d->col[k][i], d->arena + d->col[k][j], ni);
 }
 
-static int64 *
-exact_int_keys(const SiftStarDim *d, uint32 *n_out)
+void
+sift_star_keep_exact(SiftStarDim *d)
 {
-	/* check-memory: allow bounded by sift_star_exact_max(d->shape.budget) <= 65536 */
-	int64	   *keys = palloc((Size) Max(d->ndistinct, 1) * sizeof(int64));
-	uint32		n = 0;
+	const uint64 room = d->shape.budget / 2 > d->bytes ? d->shape.budget / 2 - d->bytes : 0;
+	uint32		n = 0,
+				m = 0;
 
+	if ((d->shape.mode != SAGG_J_INNER_EQUI && d->shape.mode != SAGG_J_SEMI_EQUI) || d->shape.nkeys == 0 || d->shape.kcls[0] != SSC_INT || d->ndistinct == 0 ||
+		(uint64) d->ndistinct * SIFT_STAR_EXACT_KEY_BYTES > room)
+		return;
+	/* check-memory: allow bounded by the room half of d->shape.budget leaves past the table (SIFT_STAR_EXACT_KEY_BYTES a key) */
+	d->exact = palloc((Size) d->ndistinct * sizeof(int64));
 	if (d->dense)
+		for (uint64 s = sift_star_dense_next(d, 0); s < d->dcap; s = sift_star_dense_next(d, s + 1))
+			d->exact[n++] = d->dbase + (int64) s;
+	else
 	{
-		const uint32 nwords = (d->dcap + 63) / 64;
-
-		for (uint32 w = 0; w < nwords; w++)
-		{
-			uint64		bits = d->dhas[w];
-
-			while (bits != 0)
-			{
-				const uint32 s = (w << 6) + (uint32) pg_rightmost_one_pos64(bits);
-
-				bits &= bits - 1;
-				if (s < d->dcap)
-					keys[n++] = d->dbase + (int64) s;
-			}
-		}
-		*n_out = n;
-		return keys;
+		for (uint32 slot = 0; slot < d->ht_cap; slot++)
+			if (d->head[slot] != 0)
+				d->exact[n++] = (int64) d->col[0][d->head[slot] - 1];
+		sift_sort_i64(d->exact, n);
 	}
-	for (uint32 slot = 0; slot < d->ht_cap; slot++)
-		if (d->head[slot] != 0)
-			keys[n++] = (int64) d->col[0][d->head[slot] - 1];
-	qsort(keys, n, sizeof(int64), i64_cmp);
-	{
-		uint32		m = 0;
-
-		for (uint32 i = 0; i < n; i++)
-			if (m == 0 || keys[i] != keys[m - 1])
-				keys[m++] = keys[i];
-		*n_out = m;
-	}
-	return keys;
+	for (uint32 i = 0; i < n; i++)
+		if (m == 0 || d->exact[i] != d->exact[m - 1])
+			d->exact[m++] = d->exact[i];
+	d->nexact = m;
+	d->bytes += (uint64) m * sizeof(int64);
 }
 
 static SiftStarPush
@@ -239,21 +229,9 @@ sift_star_push(const SiftStarDim *d, int k)
 		push.kind = SSP_EXACT;
 	else if (k == 0 && sh->kcls[0] == SSC_INT)
 	{
-		const uint32 exact_max = sift_star_exact_max(sh->budget);
-
-		if (d->exact != NULL && d->nexact <= exact_max)
-		{
-			push.kind = SSP_EXACT;
-			push.keys = d->exact;
-			push.nkeys = d->nexact;
-		}
-		else if (d->exact == NULL && d->ndistinct <= exact_max)
-		{
-			push.kind = SSP_EXACT;
-			push.keys = exact_int_keys(d, &push.nkeys);
-		}
-		else
-			push.kind = SSP_RANGE;
+		push.kind = d->exact != NULL ? SSP_EXACT : SSP_RANGE;
+		push.keys = d->exact;
+		push.nkeys = d->nexact;
 		push.lo = d->hull_min;
 		push.hi = d->hull_max;
 	}

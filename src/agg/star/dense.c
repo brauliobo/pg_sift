@@ -283,12 +283,7 @@ sift_star_dense_finish(SiftStarDim *d)
 {
 	d->unique_keys = true;
 	d->ndistinct = (uint32) d->nrows;
-	if (d->nrows <= SIFT_STAR_EXACT_MAX)
-	{
-		d->exact = palloc(Max(d->nrows, 1) * sizeof(int64));
-		for (uint64 s = sift_star_dense_next(d, 0); s < d->dcap; s = sift_star_dense_next(d, s + 1))
-			d->exact[d->nexact++] = d->dbase + (int64) s;
-	}
+	sift_star_keep_exact(d);
 	d->finished = true;
 }
 

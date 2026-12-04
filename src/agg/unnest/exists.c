@@ -892,7 +892,7 @@ sift_agg_unnest_exists_cost(const AggPlan *p)
 		ops = Max(ops, test_ops);
 		predicates += list_length(b->parts);
 	}
-	return p->rel->tuples * cpu_operator_cost * (ops + Max(predicates - 1, 0));
+	return sift_agg_unnest_read_share(p, p->rel->rows) * p->rel->tuples * cpu_operator_cost * (ops + Max(predicates - 1, 0));
 }
 
 bool

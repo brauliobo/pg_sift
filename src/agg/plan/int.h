@@ -312,6 +312,8 @@ extern double sift_agg_unnest_rows(const AggPlan *p, double input_rows);
  * estimate of the keys stands (grouping sets, a key no leaf with distinct values gives, more input rows)
  */
 extern double sift_agg_unnest_floor_groups(const AggPlan *p, double input_rows);
+/* The share of the rows of the table the scan of an unnest reads: the granules the zones of the quals leave, the keys its runs or its scope route read of a join of join_rows */
+extern double sift_agg_unnest_read_share(const AggPlan *p, double join_rows);
 extern Cost sift_agg_unnest_pairs_cost(const AggPlan *p, const RelOptInfo *input_rel);
 extern void sift_agg_unnest_upper_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
 
