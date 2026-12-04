@@ -6,6 +6,7 @@
 #include <math.h>
 
 #include "catalog/pg_type_d.h"
+#include "common/int.h"
 #include "datatype/timestamp.h"
 #include "nodes/nodeFuncs.h"
 #include "parser/scansup.h"
@@ -93,9 +94,8 @@ bin_step(const FuncExpr *f)
 	if (!IsA(s, Const) || !IsA(o, Const) || s->constisnull || o->constisnull)
 		return 0;
 	iv = DatumGetIntervalP(s->constvalue);
-	us = (int64) iv->day * USECS_PER_DAY + iv->time;
 	org = DatumGetTimestamp(o->constvalue);
-	if (iv->month != 0 || us <= 0 || us % USECS_PER_SEC != 0 || TIMESTAMP_NOT_FINITE(org))
+	if (pg_mul_s64_overflow(iv->day, USECS_PER_DAY, &us) || pg_add_s64_overflow(us, iv->time, &us) || iv->month != 0 || us <= 0 || us % USECS_PER_SEC != 0 || TIMESTAMP_NOT_FINITE(org))
 		return 0;
 	org = ((org % us) + us) % us;
 	if (org % USECS_PER_SEC != 0)
@@ -110,24 +110,28 @@ bin_step(const FuncExpr *f)
 	return us;
 }
 
+pg_tz *
+sift_agg_resolve_tz(const char *name)
+{
+	int			type,
+				offset;
+	pg_tz	   *tz = NULL;
+	DateTimeErrorExtra extra;
+
+	if (DecodeTimezoneAbbrev(0, downcase_truncate_identifier(name, strlen(name), false), &type, &offset, &tz, &extra) != 0)
+		return NULL;
+	if (type == TZ || type == DTZ)
+		return pg_tzset_offset(-offset);
+	return type == DYNTZ ? tz : pg_tzset(name);
+}
+
 bool
 sift_agg_utc_zone(const Node *e)
 {
 	const Const *k = (const Const *) e;
-	char	   *name;
-	int			type,
-				offset;
-	pg_tz	   *tz;
-	DateTimeErrorExtra extra;
+	const pg_tz *tz;
 
-	if (!IsA(e, Const) || k->constisnull || k->consttype != TEXTOID)
-		return false;
-	name = TextDatumGetCString(k->constvalue);
-	if (DecodeTimezoneAbbrev(0, downcase_truncate_identifier(name, strlen(name), false), &type, &offset, &tz, &extra) != 0)
-		return false;
-	if (type == TZ || type == DTZ)
-		return offset == 0;
-	return type != DYNTZ && (tz = pg_tzset(name)) != NULL && zone_is_utc(tz);
+	return IsA(e, Const) && !k->constisnull && k->consttype == TEXTOID && (tz = sift_agg_resolve_tz(TextDatumGetCString(k->constvalue))) != NULL && zone_is_utc(tz);
 }
 
 /* the step of a calendar call, the argument it reads in *arg, whether it is a date_bin and whether it cuts a timestamptz on its instants (a date_bin, a date_trunc in a zone of UTC); 0 for any other node */

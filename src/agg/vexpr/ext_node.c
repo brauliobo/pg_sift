@@ -136,14 +136,8 @@ match_op_node(SiftVexprAstCtx *ac, const OpExpr *op, bool is_regex, bool icase, 
 	SiftVexprNode *a;
 	SiftVexprNode *n;
 
-	if (!is_text_expr(l) || patc == NULL)
+	if (!is_text_expr(l) || patc == NULL || patc->constisnull)
 		return NULL;
-	if (patc->constisnull)
-	{
-		n = ext_node_new(ac, SVX_BOOL_CONST, SVEC_BOOL);
-		n->aux = 1;				/* NULL */
-		return n;
-	}
 	if ((a = ac->conv_fn(ac->comp, l)) == NULL || a->type != SVEC_STRVIEW)
 		return NULL;
 	if (is_regex && !OidIsValid(op->inputcollid))

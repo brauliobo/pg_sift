@@ -207,6 +207,8 @@ two_const_double(const Node *n, double *out)
 			break;
 		case INT8OID:
 			v = (double) DatumGetInt64(c->constvalue);
+			if (v >= 9223372036854775808.0 || (int64) v != DatumGetInt64(c->constvalue))
+				return false;
 			break;
 		case FLOAT4OID:
 			v = (double) DatumGetFloat4(c->constvalue);
@@ -216,6 +218,8 @@ two_const_double(const Node *n, double *out)
 			break;
 		case NUMERICOID:
 			v = DatumGetFloat8(DirectFunctionCall1(numeric_float8, c->constvalue));
+			if (!DatumGetBool(DirectFunctionCall2(numeric_eq, c->constvalue, DirectFunctionCall1(float8_numeric, Float8GetDatum(v)))))
+				return false;
 			break;
 		default:
 			return false;

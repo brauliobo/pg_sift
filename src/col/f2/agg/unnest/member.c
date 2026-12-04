@@ -70,7 +70,8 @@ sift_f2_unnest_member_col(UnRun *u, const UnLeaves *r, const SiftAggCol *c)
 			return i;
 	sift_f2_unnest_grow_cols(u);
 	u->cols[u->ncols] = (UnCol) {.leaf = leaf,.cls = sift_agg_class(c->typid),.json = true,.typid = c->typid,.read = true,.jsonb_cast = c->jsonb_cast,
-		.heap_att = heap_attno(u, c->attno),.key = key,.keylen = strlen(key),.member = true,.map = map,.path = path,.length = length};
+		.heap_att = heap_attno(u, c->attno),.key = key,.keylen = strlen(key),.member = true,.map = map,.path = path,.length = length,
+		.ileaf = !length && map == 0 && r->schema->cols[leaf].store == SIFT_COLS_INT};
 	return u->ncols++;
 }
 
@@ -206,7 +207,7 @@ sift_f2_unnest_member_column(UnRun *u, int i, const SiftF2ExtBatch *b, const Sif
 
 			if (u->cols[i].map > 0)
 				map_member(u, i, b, r);
-			else if (u->cols[i].length && (leaf->all_valid || ((leaf->valid[r >> 6] >> (r & 63)) & 1)))
+			else if ((u->cols[i].length || u->cols[i].ileaf) && (leaf->all_valid || ((leaf->valid[r >> 6] >> (r & 63)) & 1)))
 			{
 				((int64 *) u->jdata[i])[r] = ((const int64 *) leaf->data)[r];
 				u->jvalid[i][r >> 6] |= UINT64CONST(1) << (r & 63);
