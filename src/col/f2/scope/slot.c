@@ -8,6 +8,7 @@
 
 #include "col/f2/del/delvec.h"
 #include "col/f2/col_delta/idx.h"
+#include "col/f2/cube/int.h"
 #include "col/f2/preagg/v2.h"
 #include "col/f2/scope/hot_cache.h"
 #include "core/memtrack.h"
@@ -15,19 +16,6 @@
 #include "table/f2/tbl.h"
 
 #include "col/f2/scope/int.h"
-
-SiftPart *
-sift_f2s_slot_part(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
-{
-	if (s->part == NULL)
-	{
-		MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(p));
-
-		s->part = sift_part_open_desc(p->rel, &s->d, (uint32) s->part_id);
-		MemoryContextSwitchTo(old);
-	}
-	return s->part;
-}
 
 SiftF2ScopeSlot *
 sift_f2s_slot_of(SiftF2ScopeParts *p, uint32 gidx, uint32 *g)
@@ -358,6 +346,8 @@ sift_f2s_preagg_single_day(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g,
 			return false;
 		tmin = sift_scope_scale_time(tz.min, sc->time_unit);
 		tmax = sift_scope_scale_time(tz.max, sc->time_unit);
+		if (!sift_day_time_ok(tmin))
+			return false;
 		day_id = sift_scope_day_of(tmin);
 		if (day_id != sift_scope_day_of(tmax))
 			return false;

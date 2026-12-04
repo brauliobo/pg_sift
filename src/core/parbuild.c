@@ -203,3 +203,34 @@ sift_par_worker_end(SiftParWorker *w)
 	if (w->heap)
 		table_close(w->heap, w->heaplock);
 }
+
+void
+sift_par_barrier_init(SiftParBarrier *b)
+{
+	BarrierInit(&b->barrier, 0);
+	pg_atomic_init_u32(&b->joined, 0);
+	ConditionVariableInit(&b->joined_cv);
+}
+
+void
+sift_par_barrier_join(SiftParBarrier *b)
+{
+	(void) BarrierAttach(&b->barrier);
+	pg_atomic_fetch_add_u32(&b->joined, 1);
+	ConditionVariableBroadcast(&b->joined_cv);
+}
+
+void
+sift_par_barrier_await(SiftParBarrier *b, int nparticipants, uint32 wait_event)
+{
+	ConditionVariablePrepareToSleep(&b->joined_cv);
+	while (pg_atomic_read_u32(&b->joined) < (uint32) nparticipants)
+		ConditionVariableSleep(&b->joined_cv, wait_event);
+	ConditionVariableCancelSleep();
+}
+
+void
+sift_par_barrier_leave(SiftParBarrier *b)
+{
+	BarrierDetach(&b->barrier);
+}

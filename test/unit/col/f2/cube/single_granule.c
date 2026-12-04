@@ -4,6 +4,8 @@
  *   - a key of one granule whose excluded rows (SIFT_SMETA_DUAL_EXCL) fall in months its live rows do not stores a month map that names those months
  *   - such a key of an object written before it stored that map (col/f2/cube/topk.c) still names those months, and keeps them where a merge joins it
  *     (col/f2/cube/join.c, join_monthmap)
+ *   - the entity months of a pure granule all of whose rows have a time (col/f2/cube/ent_month.c, sift_em_fold_granule) whose cube names no month: a
+ *     source that decodes rows folds them by month, one that does not (a refresh remap of such a source) folds the whole cube, never a read of no rows
  */
 #define SIFT_S49_STANDALONE 1
 
@@ -313,9 +315,49 @@ legacy_single_granule_map_joins_excluded_months(void)
 	sift_spm_free(pm);
 }
 
+static void
+append_out(void *arg, const void *bytes, uint64 n)
+{
+	appendBinaryStringInfo(arg, bytes, (int) n);
+}
+
+/* The entity months src folds granule 0 of w into, whose cube names no month: true when it read rows; *nentries, the entries the months hold */
+static bool
+fold_monthless(World *w, SiftScopeGranSource src, uint32 *nentries)
+{
+	SiftScopeGranHead h;
+	SiftScopeGranCube gc;
+	SiftEntityMonthAcc *em = sift_em_begin(CurrentMemoryContext, w->shape, 1 << 20, 0);
+	StringInfoData out;
+	bool		by_rows;
+
+	w_head(w, 0, &h);
+	w_cube(w, 0, &gc);
+	gc.months = NULL;
+	by_rows = sift_em_fold_granule(em, &src, 0, &h, &gc, true, 0);
+	initStringInfo(&out);
+	SIFT_CHECK(sift_em_finish(em, &(SiftScopeWrite) {.append = append_out,.arg = &out}));
+	*nentries = sift_em_nentries(&(SiftScopeSection) {.p = out.data,.len = (uint64) out.len});
+	pfree(out.data);
+	return by_rows;
+}
+
+static void
+fold_monthless_granule(void)
+{
+	World		w = {.shape = {.nmeas = 1},.ng = 1};
+	uint32		n;
+
+	fill(&w.g[0], 1, 50, 0, UINT32_MAX);
+	SIFT_CHECKF(fold_monthless(&w, (SiftScopeGranSource) {&w, w_head, w_cube, w_tail, w_rows}, &n) && n == 1, "a source of rows folds them: %u months", n);
+	SIFT_CHECKF(!fold_monthless(&w, (SiftScopeGranSource) {&w, w_head, w_cube, w_tail, NULL}, &n) && n == 1,
+				"a source without rows folds the whole cube: %u entries", n);
+}
+
 int
 main(void)
 {
+	fold_monthless_granule();
 	entity_months_keep_null_time();
 	excluded_months_in_single_granule_map();
 	legacy_single_granule_map_joins_excluded_months();

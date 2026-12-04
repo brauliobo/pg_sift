@@ -154,6 +154,9 @@ sift_lz4r_open(SiftLz4Reader *r, BufFile *f, uint64 disk_len)
 	SIFT_INVARIANT(ft.dir_off <= disk_len - sizeof(ft) && disk_len - sizeof(ft) - ft.dir_off == lz4_dir_bytes(ft.nblks) &&
 				   lz4_dir_bytes(ft.nblks) <= MaxAllocSize, "lz4file: a directory of %u blocks at %llu does not end a file of %llu bytes", ft.nblks,
 				   (unsigned long long) ft.dir_off, (unsigned long long) disk_len);
+	SIFT_INVARIANT(ft.nblks == 0 ? ft.raw_len == 0 :
+				   ft.raw_len > (uint64) (ft.nblks - 1) * SIFT_LZ4F_BLK && ft.raw_len <= (uint64) ft.nblks * SIFT_LZ4F_BLK,
+				   "lz4file: raw bytes %llu do not fill a directory of %u blocks", (unsigned long long) ft.raw_len, ft.nblks);
 	r->nblks = ft.nblks;
 	r->raw_len = ft.raw_len;
 	if (r->nblks > 0)

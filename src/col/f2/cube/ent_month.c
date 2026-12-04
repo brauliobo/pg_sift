@@ -620,12 +620,15 @@ sift_em_add_row(SiftEntityMonthAcc *a, int64 entity_id, const SiftScopeRows *r, 
 		em_slot_add_row(a, slot, r, row);
 }
 
+/* The rows of the granule, each in its month: false, folding nothing, when the source decodes no rows */
 static bool
 fold_rows(SiftEntityMonthAcc *a, const SiftScopeGranSource *src, uint32 gidx, int64 entity_id, uint8 is_excl)
 {
 	SiftScopeRows rows = {0};
 	const SiftScopeDictMap *map;
 
+	if (src->rows == NULL)
+		return false;
 	src->rows(src->arg, gidx, &rows, &map);
 	for (uint32 r = 0; r < rows.n; r++)
 		sift_em_add_row(a, entity_id, &rows, r, is_excl);
@@ -639,8 +642,8 @@ sift_em_fold_granule(SiftEntityMonthAcc *a, const SiftScopeGranSource *src, uint
 	const int64 entity_id = h->member.min;
 	SiftScopeGranCube own = {0};
 
-	if (by_month && h->time.nnull > 0 && h->time.nnull < h->nrows)
-		return fold_rows(a, src, gidx, entity_id, is_excl);
+	if (by_month && h->time.nnull > 0 && h->time.nnull < h->nrows && fold_rows(a, src, gidx, entity_id, is_excl))
+		return true;
 	if (gc == NULL)
 	{
 		src->cube(src->arg, gidx, &own);
@@ -649,8 +652,8 @@ sift_em_fold_granule(SiftEntityMonthAcc *a, const SiftScopeGranSource *src, uint
 	if (by_month && gc->months != NULL && gc->months->n > 0)
 		for (uint32 i = 0; i < gc->months->n; i++)
 			sift_em_add_cube(a, entity_id, gc->months->e[i].month_id, is_excl, &gc->months->e[i].cube);
-	else if (by_month && h->time.nnull == 0 && h->nrows > 0)
-		return fold_rows(a, src, gidx, entity_id, is_excl);
+	else if (by_month && h->time.nnull == 0 && h->nrows > 0 && fold_rows(a, src, gidx, entity_id, is_excl))
+		return true;
 	else if (gc->all != NULL && gc->all->row_count > 0)
 		sift_em_add_cube(a, entity_id, SIFT_SCOPE_NO_MONTH, is_excl, gc->all);
 	return false;

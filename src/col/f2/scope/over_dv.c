@@ -145,19 +145,31 @@ gone_rows(SiftF2ScopeParts *p, const struct GoneGranule *gran, uint32 ngran, uin
 	for (uint32 k = 0; k < ngran; k++)
 	{
 		SiftScopeRows r = {0};
+		SiftPart   *part = sift_f2s_slot_part(p, gran[k].s);
+		SiftPartReadPage *saved = part->read_page;
 		MemoryContext old;
 
 		MemoryContextReset(p->gcx);
 		old = MemoryContextSwitchTo(p->gcx);
-		sift_f2s_slot_part(p, gran[k].s)->read_page = page;
+		part->read_page = page;
 		r.want_filter = p->meta_excl_covered;
-		sift_f2s_decode_rows(p, gran[k].s, gran[k].g, gran[k].rows, gran[k].n, false, &r);
+		PG_TRY();
+		{
+			sift_f2s_decode_rows(p, gran[k].s, gran[k].g, gran[k].rows, gran[k].n, false, &r);
+		}
+		PG_FINALLY();
+		{
+			part->read_page = saved;
+		}
+		PG_END_TRY();
 		MemoryContextSwitchTo(old);
 		sift_f2s_rowset_room(a, gran[k].n);
 		for (uint32 i = 0; i < gran[k].n; i++)
 			if (r.excluded == NULL || !r.excluded[i])
 				sift_f2s_rowset_append(a, &r, i, gran[k].rows[i]);
 	}
+	if (page != NULL)
+		pfree(page);
 	sift_f2s_rowset_finish(p, a);
 	return a;
 }
@@ -210,7 +222,7 @@ gone_cover(SiftF2ScopeParts *p, SiftScopeSpan span)
 static bool
 gone_cacheable(const SiftF2ScopeParts *p)
 {
-	return p->pair_gen != 0 && p->nchanged == 0 && !sift_f2s_mem_transient(p->sc->mem) &&
+	return p->pair_gen != 0 && p->nchanged == 0 && !sift_f2s_mem_transient(p->sc->mem) && p->snap->snapshot_type == SNAPSHOT_MVCC &&
 		!p->snap->takenDuringRecovery && !TransactionIdIsValid(GetTopTransactionIdIfAny());
 }
 
