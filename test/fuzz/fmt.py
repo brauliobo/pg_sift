@@ -67,6 +67,11 @@ class Lib:
     def has(self, guc):
         return not guc.startswith('sift.') or self.gucs is None or guc in self.gucs
 
+    def check(self, guc):
+        """exits on a setting the test library lacks: it registers every one, so the name is stale and what sets it never runs"""
+        if self.testing and not self.has(guc):
+            sys.exit(f'fmt: {guc} is not a setting of the test library: replace or drop it where the fuzzer names it')
+
     def sets(self, settings):
         """the 'name=value' settings this library accepts"""
         return [s for s in settings if self.has(s.split('=', 1)[0])]

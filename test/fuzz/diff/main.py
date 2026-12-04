@@ -10,10 +10,10 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import fmt
-from . import tablemode
-from .db import REF, build_base, configure, data_sql, psql
+from . import db, tablemode
+from .db import REF, build_base, configure, data_sql, named_settings, psql, stale, usable
 from .tablemode import TABLE_SKIP
-from .registry import FAMILIES, LEADER, base_of
+from .registry import FAMILIES, LEADER, PUSH_RUNS, SIMD_LEVELS, UNSERVED, base_of, declared
 from .run import CRASH, diverged, episodes, query_script, render_query, run_script
 from .shrink import handle
 
@@ -35,6 +35,7 @@ def main(doc):
     ap.add_argument('--having-weight', type=int, default=0, help='the share of the HAVING family in the default mix (0: only with --families having)')
     ap.add_argument('--show', action='store_true', help='print every query')
     ap.add_argument('--table', action='store_true', help='the fact tables are sift_tables (see above)')
+    ap.add_argument('--check-variants', action='store_true', help='before the seeds: every variant each family declares runs on this library and format, or exit 1 (see check_variants)')
     ap.add_argument('--selftest', action='store_true', help='no server: every family generates and renders queries for seeds 0-19, with and without --table (the lint job)')
     a = ap.parse_args()
     FAMILIES['having'] = FAMILIES['having'][:2] + (a.having_weight,)
@@ -60,6 +61,10 @@ def main(doc):
             for fam in FAMILIES if tablemode.TABLE else ():
                 if fam in TABLE_SKIP:
                     print(f'  skipped on a sift_table: {fam}: {TABLE_SKIP[fam]}')
+        named = named_settings() | {kv.split('=')[0] for fam in FAMILIES for seed in range(20) for _, spec in declared(random.Random(seed), fam) for kv in spec.split(';') if kv}
+        if stale(named):
+            sys.exit(f'diff_fuzz selftest: settings that src/ no longer registers: {", ".join(stale(named))}: a variant that sets one never runs; replace or drop it')
+        print(f'diff_fuzz selftest: the {len(named)} sift settings the fuzz names are all registered in src/')
         return 0
     seeds = []
     for part in a.seeds.split(','):
@@ -70,6 +75,8 @@ def main(doc):
         sys.exit('diff_fuzz: not run on a sift_table: ' + ', '.join(f'{f} ({TABLE_SKIP[f]})' for f in sorted(only & set(TABLE_SKIP))))
     if a.leader_on:
         LEADER[:] = ['on']
+    if a.check_variants and not check_variants(only):
+        return 1
     total = {'CRASH': 0, 'ok': 0, 'DIFF': 0, 'GENERR': 0, 'timeout': 0, 'queries': 0}
     pushed = {f: [0, 0] for f in FAMILIES}
     t0 = time.time()
@@ -86,14 +93,40 @@ def main(doc):
                 print(f'diff_fuzz: {a.stop_after} bad queries by seed {seed}: the remaining seeds are not run')
                 ex.shutdown(cancel_futures=True)
                 break
-    print('families, share of variant runs that used SiftAgg: ' + ', '.join(f'{f} {100 * p[0] // max(p[1], 1)}% of {p[1]}' for f, p in pushed.items() if p[1]))
+    print('families, share of variant runs that sift served: ' + ', '.join(f'{f} {100 * p[0] // max(p[1], 1)}% of {p[1]}' for f, p in pushed.items() if p[1]))
+    unserved = [f for f, (used, runs) in pushed.items() if runs >= PUSH_RUNS and not used and f not in UNSERVED]
+    if unserved:
+        print(f"diff_fuzz: sift served none of the {PUSH_RUNS}+ variant runs of {', '.join(unserved)}: the plans of the family lost their pushdown")
     print(f"diff_fuzz: format={a.format} {total['queries']} queries in {time.time() - t0:.0f}s: {total['ok']} equal, {total['DIFF']} divergent, {total['GENERR']} generator errors, {total['CRASH']} crashes, "
           f"{total['timeout']} timeouts")
-    return 1 if total['DIFF'] or total['GENERR'] or total['CRASH'] else 0
+    return 1 if total['DIFF'] or total['GENERR'] or total['CRASH'] or total['timeout'] or unserved else 0
+
+
+def check_variants(only):
+    """the variants each family declares for seeds 0-199 that this library and format take; one left out for any other reason than the format (a setting of Format 1 only)
+    or the release library (a setting of the test library) is a failure. A setting the test library lacks already exits in db.knob."""
+    runs, dropped = {}, {}
+    for fam in [f for f in FAMILIES if not only or f in only]:
+        for seed in range(200):
+            for name, spec in declared(random.Random(seed), fam):
+                key = (fam, name)
+                runs[key] = runs.get(key, 0) + 1
+                if not usable(spec):
+                    dropped[key] = spec
+    gated = {k: s for k, s in dropped.items() if any(n in db.F1_ONLY and not db.LIB.f1_hooks or not db.LIB.testing for n in (kv.split('=')[0] for kv in s.split(';') if kv))}
+    names = sorted({n for _, n in runs})
+    print(f"diff_fuzz --check-variants: simd levels below the top of this host: {', '.join(SIMD_LEVELS)}; {len(runs) - len(dropped)} of {len(runs)} (family, variant) pairs run")
+    print('  families that run each variant: ' + ', '.join(f"{n} {sum(1 for f, v in runs if v == n and (f, v) not in dropped)}/{sum(1 for f, v in runs if v == n)}" for n in names))
+    for (fam, name), spec in sorted(gated.items()):
+        print(f'  not on --format {db.LIB.name}: {fam}/{name} ({spec})')
+    bad = sorted(set(dropped) - set(gated))
+    for fam, name in bad:
+        print(f'  DROPPED {fam}/{name}: {dropped[(fam, name)]}')
+    return not bad
 
 
 def run_seed(a, seed, only):
-    """the episodes of a seed on a database of its own: (totals, the variant runs that used SiftAgg by family, the lines to print); the base that
+    """the episodes of a seed on a database of its own: (totals, the variant runs that sift served by family, the lines to print); the base that
     shrinking replays from is built again only when a query diverges"""
     total = {'CRASH': 0, 'ok': 0, 'DIFF': 0, 'GENERR': 0, 'timeout': 0, 'queries': 0}
     pushed = {f: [0, 0] for f in FAMILIES}

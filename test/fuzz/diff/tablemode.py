@@ -15,6 +15,8 @@ TABLE_SKIP = {
     'zonekey': 'zkf is read through its sift_col index only',
     'keytable': 'ktf is read through its sift_col index only',
     'dictcount': 'dcf is read through its sift_col index only',
+    'floor': 'ufl is read through its sift_col index only',
+    'dead': 'udd is read through its sift_col index only',
     'flatkeys': 'the key tables are read through a sift_col index',
     'groupsplit': 'the facts are read through a sift_col index',
     'keylist': 'the facts are read through a sift_col index',

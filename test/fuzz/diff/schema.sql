@@ -8,12 +8,11 @@
 CREATE FUNCTION fz.apply(spec text) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE kv text; g text;
 BEGIN
-	FOR g IN SELECT u FROM unnest(ARRAY['plan_cache_mode', 'sift.enable_agg', 'sift.agg_preagg', 'sift.test_agg_two_level', 'sift.agg_lookup_pushdown',
-							 'sift.agg_share_lookups', 'sift.test_agg_dense', 'sift.simd', 'sift.agg_rows', 'sift.agg_semi_lut',
-							 'sift.agg_join_filter', 'max_parallel_workers_per_gather', 'parallel_setup_cost', 'parallel_tuple_cost',
+	FOR g IN SELECT u FROM unnest(ARRAY['plan_cache_mode', 'sift.enable_agg', 'sift.agg_force', 'sift.agg_exact_float', 'sift.simd',
+							 'sift.test_agg_par_min_rows', 'max_parallel_workers_per_gather', 'parallel_setup_cost', 'parallel_tuple_cost',
 							 'min_parallel_table_scan_size', 'min_parallel_index_scan_size', 'parallel_leader_participation', 'seq_page_cost',
 							 'random_page_cost', 'enable_nestloop', 'enable_hashjoin', 'enable_mergejoin', 'enable_seqscan', 'enable_sort', 'sift.enable_col_scan',
-							 'enable_indexscan', 'enable_bitmapscan', 'enable_indexonlyscan', 'sift.agg_scope']) u
+							 'enable_indexscan', 'enable_bitmapscan', 'enable_indexonlyscan', 'sift.agg_scope', 'sift.test_scope_patch', 'TimeZone']) u
 			 WHERE u !~ '^sift\.' OR u IN (SELECT name FROM pg_settings) LOOP
 		EXECUTE 'RESET ' || g;
 	END LOOP;
@@ -36,7 +35,14 @@ BEGIN
 	RETURN format('FZ|%s|ref|%s|%s', qid, CASE WHEN err IS NULL THEN 'ok' WHEN err ~ '^(42|0A)' THEN 'GENERR' ELSE 'ERR ' || left(err, 5) END, n);
 END $$;
 
--- FZ|qid|variant name|status|used|detail: status ok or DIFF; used: the plan of the variant has Custom Scan (SiftAgg...), or an index scan of ev_part (only sift_col indexes: the point family)
+-- a plan sift serves: a Custom Scan of sift, or a scan of an index of a sift access method
+CREATE FUNCTION fz.used(plan text) RETURNS bool LANGUAGE sql STABLE AS $$
+	SELECT plan ~ 'Custom Scan \(Sift [^)]+\)' OR EXISTS (
+		SELECT FROM regexp_matches(plan, '(?:Index (?:Only )?Scan using|Bitmap Index Scan on) (\w+)', 'g') m
+		JOIN pg_class c ON c.relname = m[1] JOIN pg_am a ON a.oid = c.relam WHERE a.amname LIKE 'sift%')
+$$;
+
+-- FZ|qid|variant name|status|used|detail: status ok or DIFF; used: sift serves the plan of the variant (fz.used)
 CREATE FUNCTION fz.var(qid text, q text, keycols int[], vname text, spec text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE err_ref text := current_setting('fz.err', true); err_got text; msg text;
 BEGIN
@@ -49,5 +55,5 @@ BEGIN
 		msg := coldiff.compare('coldiff_ref', 'coldiff_got', keycols, 1e-9, 1e-12);
 	END IF;
 	RETURN format('FZ|%s|%s|%s|%s|%s', qid, vname, CASE WHEN msg IS NULL THEN 'ok' ELSE 'DIFF' END,
-				  CASE WHEN coldiff.explain(q) ~ 'Custom Scan \(Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)\)|Index (Only )?Scan using ev_part|Bitmap Index Scan on ev_part' THEN 1 ELSE 0 END, replace(left(coalesce(msg, ''), 900), E'\n', ' '));
+				  fz.used(coldiff.explain(q))::int, replace(left(coalesce(msg, ''), 900), E'\n', ' '));
 END $$;

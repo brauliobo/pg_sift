@@ -17,11 +17,11 @@ CLIENT_OPTIONS = f"-c client_min_messages=warning {os.environ.get('PGOPTIONS', '
 ENV = dict(os.environ, PGHOST=f'{TMP}/sock', PGPORT=os.environ.get('SIFT_PORT', '56100'), PGUSER='postgres', PGOPTIONS=CLIENT_OPTIONS)
 LIB = None   # the library of the cluster, probed by configure
 
-BASE = 'seq_page_cost=1000;random_page_cost=1000;sift.agg_left_lateral=on'
+# the aggregate scans take workers on the small tables of the fuzz too
+BASE = 'seq_page_cost=1000;random_page_cost=1000;sift.test_agg_par_min_rows=0'
 REF = 'sift.enable_agg=off;max_parallel_workers_per_gather=0'
-# the settings of the test library that act on Format 1 only (the sorted runs, the unit floors, the heap of the top-N, the scope patch): Format 2.0 and the release library do not run them
-F1_ONLY = frozenset(f'sift.{n}' for n in ('test_limits', 'test_agg_dead_delta', 'test_topn_gorder', 'test_scope_patch', 'test_agg_two_level', 'test_agg_dense', 'test_child_warm',
-                                          'test_col_floor_sbs', 'test_col_unit_floor', 'test_col_unit_rows', 'test_col_gorder_ends', 'agg_left_lateral'))
+# the settings of the test library that act on Format 1 only (the sorted runs, the unit floors, the scope patch): Format 2.0 and the release library do not run them
+F1_ONLY = frozenset(f'sift.{n}' for n in ('test_limits', 'test_scope_patch', 'test_col_floor_sbs', 'test_col_unit_floor', 'test_col_unit_rows', 'test_col_gorder_ends'))
 
 
 def configure(name, offline=False):
@@ -32,8 +32,25 @@ def configure(name, offline=False):
 
 
 def knob(name):
-    """the setting exists in the library and applies to its format"""
+    """the setting exists in the library and applies to its format (a name the test library lacks is stale: an exit)"""
+    LIB.check(name)
     return LIB.has(name) and (name not in F1_ONLY or LIB.f1_hooks)
+
+
+def stale(names):
+    """the sift settings of names that no Define*Variable or option of src/ registers (a selftest needs no server)"""
+    src = set()
+    for d, _, files in os.walk(f'{REPO}/src'):
+        for f in files:
+            if f.endswith('.c'):
+                src.update(re.findall(r'"(sift\.[a-z0-9_]+)"', open(f'{d}/{f}', errors='replace').read()))
+    return sorted(n for n in names if n.startswith('sift.') and n not in src)
+
+
+def named_settings():
+    """the sift settings the run sets outside the variants: BASE, REF, the reset list of fz.apply and the SETs of the data"""
+    text = f"{BASE};{REF};{' '.join(F1_ONLY)}" + open(f'{HERE}/schema.sql').read() + ''.join(re.findall(r'^(?:SET|RESET) (sift\.\w+)', open(f'{HERE}/data.sql').read(), re.M))
+    return set(re.findall(r"\bsift\.[a-z0-9_]+(?=[=;' ]|$)", text))
 
 
 def sets(*pairs):

@@ -47,7 +47,7 @@ FACT_TABLE = {f: f'ps_events_{f}' for f in FACTS}
 BM25_FACTS = {'bm25', 'tbl_bm25'}
 # A one-page heap cannot amortize a worker launch on each rescan of a lateral inner path.
 PAR = ['max_parallel_workers_per_gather=2', 'parallel_setup_cost=0', 'parallel_tuple_cost=0', 'min_parallel_table_scan_size=2',
-       'min_parallel_index_scan_size=0']
+       'min_parallel_index_scan_size=0', 'sift.test_agg_par_min_rows=0']
 ENABLES = ['nestloop', 'hashjoin', 'mergejoin', 'indexscan', 'bitmapscan', 'seqscan', 'indexonlyscan', 'sort', 'hashagg', 'material', 'memoize',
            'gathermerge', 'incremental_sort', 'tidscan', 'partitionwise_join', 'partitionwise_aggregate', 'parallel_hash', 'async_append',
            'presorted_aggregate', 'group_by_reordering', 'self_join_elimination']
@@ -277,7 +277,11 @@ def server_enables(sess):
 
 def configs(sess):
     """the named setting lists this library accepts; a list that the library reduces to another one (or to none) is not run twice"""
-    c = {name: LIB.sets(sets) for name, sets in all_configs(sess).items()}
+    every = all_configs(sess)
+    for sets in every.values():
+        for s in sets:
+            LIB.check(s.split('=', 1)[0])
+    c = {name: LIB.sets(sets) for name, sets in every.items()}
     seen, out = set(), {}
     for name, sets in c.items():
         if name == 'default' or (sets and tuple(sets) not in seen):
@@ -293,7 +297,7 @@ def all_configs(sess):
          'generic_force_w2': ['plan_cache_mode=force_generic_plan', 'sift.agg_force=on'] + PAR,
          'noscan': ['sift.enable_scan=off'], 'noagg': ['sift.enable_agg=off'], 'nocolscan': ['sift.enable_col_scan=off', 'sift.agg_force=on'],
          'notopn': ['sift.enable_agg=off', 'sift.agg_force=on'], 'pscan': ['sift.parallel_scan=on'] + PAR,
-         'plan_lo': ['sift.test_plan_scale=1', 'sift.agg_force=on'], 'plan_hi': ['sift.test_plan_scale=1000000'], 'cheap_idx': ['random_page_cost=1.01', 'seq_page_cost=4']}
+         'cheap_idx': ['random_page_cost=1.01', 'seq_page_cost=4']}
     for e in server_enables(sess):
         c[f'no_{e}'] = [f'enable_{e}=off']
         c[f'no_{e}_force'] = [f'enable_{e}=off', 'sift.agg_force=on']
