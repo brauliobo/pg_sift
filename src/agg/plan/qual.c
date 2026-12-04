@@ -91,10 +91,12 @@ col_opfamily(const AggPlan *p, const SiftAggCol *col)
  * compares the scaled integers of its rows with any constant (agg/filter/pg.c), for a column whose type modifier says the scale its leaf holds
  */
 static bool
-numeric_exact(const AggPlan *p, int strat, const SiftAggCol *col, const Var *v, const Node *operand)
+numeric_exact(const AggPlan *p, int strat, const SiftAggCol *col, const Node *column, const Node *operand)
 {
+	const int32 typmod = exprTypmod(column);
+
 	if (p->in_filter)
-		return v->vartypmod >= VARHDRSZ && sift_agg_numeric_typmod_scale(v->vartypmod) == col->scale;
+		return typmod >= VARHDRSZ && sift_agg_numeric_typmod_scale(typmod) == col->scale;
 	return !p->is_table && strat >= BTLessStrategyNumber && strat <= BTGreaterStrategyNumber && IsA(operand, Const) &&
 		sift_col_numeric_key_fits(col->scale, ((const Const *) operand)->constvalue);
 }
@@ -112,7 +114,7 @@ compare_strategy(const AggPlan *p, const OpExpr *q, const SiftAggCol *col, const
 		strat = sift_agg_qual_private_strategy(q->opno, family);
 	if (text && (p->is_table || !sift_text_bytes_equal(q->inputcollid)))
 		return 0;
-	if (col->typid == NUMERICOID && !numeric_exact(p, strat, col, (const Var *) domain_column(linitial(q->args)), operand))
+	if (col->typid == NUMERICOID && !numeric_exact(p, strat, col, domain_column(linitial(q->args)), operand))
 		return 0;
 	if (p->in_filter && strat > BTMaxStrategyNumber && strat != COL_STRAT_NE)
 		return 0;
@@ -197,7 +199,7 @@ qual_in_list(AggPlan *p, ScalarArrayOpExpr *sa)
 
 	if ((!sa->useOr && !p->in_filter) || (p->index != NULL && !p->index->amsearcharray) || list_length(sa->args) != 2 || !in_array_usable(p, lsecond(sa->args)) ||
 		!key_column(p, (Expr *) domain_column(linitial(sa->args)), p->in_filter, &col) || sift_agg_class(col.typid) == SAGG_C_F64 ||
-		(col.typid == NUMERICOID && !numeric_exact(p, BTEqualStrategyNumber, &col, (const Var *) domain_column(linitial(sa->args)), lsecond(sa->args))) ||
+		(col.typid == NUMERICOID && !numeric_exact(p, BTEqualStrategyNumber, &col, domain_column(linitial(sa->args)), lsecond(sa->args))) ||
 		get_op_opfamily_strategy(sa->useOr ? sa->opno : get_negator(sa->opno), col_opfamily(p, &col)) != BTEqualStrategyNumber ||
 		(sift_agg_class(col.typid) == SAGG_C_TEXT && (p->is_table || !sift_text_bytes_equal(sa->inputcollid))))
 		return NULL;

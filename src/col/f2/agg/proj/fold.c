@@ -69,9 +69,9 @@ sift_proj_fold_stored(SiftProjFold *f, const SiftCell *stored)
 	if (!f->ok)
 		return;
 	memset(f->row, 0, f->ncols * sizeof(SiftCell));
-	for (int i = 0; i < f->nlay; i++)
-		if (f->lay[i].role == SPR_KEY)
-			f->row[f->lay[i].leaf] = stored[i];
+	for (int i = 0; i < f->src->nkeys; i++)
+		if (sift_proj_leaf_key(f->src, f->src->key[i].leaf) == i)
+			f->row[f->src->key[i].leaf] = stored[i];
 	for (int i = 0; i < f->query->nkeys; i++)
 		if (stored[f->map->src_key[i]].tag != 0)
 			f->ok = false;

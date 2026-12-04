@@ -168,6 +168,9 @@ extern int64 sift_proj_trunc_date(int64 days, SiftProjUnit unit);
 extern int64 sift_proj_trunc_cell(SiftProjTime time, int64 v, SiftProjUnit unit);
 extern bool sift_proj_unit_refines(SiftProjUnit fine, SiftProjUnit coarse);
 
+/* The group column of the spec a stored row holds the leaf as for its predicates and filters: the column as it is, else its finest date_trunc; -1: no group column reads the leaf */
+extern int	sift_proj_leaf_key(const SiftProjSpec *s, int leaf);
+
 /* ---- the columns of the parts of a projection ---- */
 
 typedef enum SiftProjRole

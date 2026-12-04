@@ -65,7 +65,7 @@ typedef struct SortSpec
 	Oid			indexoid;
 	bool		residual;		/* the statement has quals no cell can judge: every row is vetted against the relation */
 	bool		ios;			/* every attribute the statement reads is in the cells of the projection: a row of a page the relation's visibility map says is all visible needs no fetch */
-	bool		null_arg;		/* a parameter of a qual is NULL: no row satisfies the statement, which the relation answers */
+	bool		null_arg;		/* a parameter of a qual is NULL: its strict operator passes no row, and the scan reads none */
 	int			limit;			/* the rows LIMIT and OFFSET ask for together: at execution -1 when there is no bound; in the plan the rows it is costed for */
 	Node	   *limit_expr;
 	Node	   *offset_expr;
@@ -481,6 +481,15 @@ compile_ios(SortPlan *p)
 	return s->norder + list_length(p->keys) + s->iosc.n <= SIFT_PROJ_MAX_COLS * 2;
 }
 
+/* A parameter has no value while the statement is planned: its predicate names the column and the operator the order serves, and proves no WHERE of a partial projection */
+static void
+unknown_param_values(SiftAggProjQuery *q, const List *keys)
+{
+	for (int k = 0; k < list_length(keys); k++)
+		if (!IsA(lsecond(list_nth_node(List, keys, k)), Const))
+			q->pred[k].cell = NULL;
+}
+
 /* The ready sort projection of the relation that serves the statement by its order; its name, "" when there is none */
 static bool
 pick_projection(SortPlan *p, const SiftProjPred *preds)
@@ -495,6 +504,8 @@ pick_projection(SortPlan *p, const SiftProjPred *preds)
 	const SiftProjDef **def = palloc(Max(ndefs, 1) * sizeof(SiftProjDef *));
 	SiftAggProjQuery q = sort_query(&p->spec, p->store, preds);
 	int			best;
+
+	unknown_param_values(&q, p->keys);
 
 	for (int i = 0; i < ndefs; i++)
 	{
@@ -793,7 +804,7 @@ sort_begin_scan(ProjSortState *st)
 	st->cx = sift_mem_allocset_create(st->css.ss.ps.state->es_query_cxt, "sift proj sort scan");
 	old = MemoryContextSwitchTo(st->cx);
 	sort_keys(s, s->key_list, st->css.ss.ps.ps_ExprContext);
-	s->limit = sift_agg_sort_exec_limit(s->limit_expr, s->offset_expr, st->css.ss.ps.ps_ExprContext);
+	s->limit = s->null_arg ? 0 : sift_agg_sort_exec_limit(s->limit_expr, s->offset_expr, st->css.ss.ps.ps_ExprContext);
 	if (s->limit == 0)
 	{
 		MemoryContextSwitchTo(old);
@@ -803,7 +814,7 @@ sort_begin_scan(ProjSortState *st)
 	st->fetch = sift_table_index_fetch_begin(st->css.ss.ss_currentRelation);
 	st->host = (SiftAggProjHost) {.rel = owner_of(st),.store = st->store,.heap = st->index != NULL ? st->css.ss.ss_currentRelation : NULL,
 		.snap = st->css.ss.ps.state->es_snapshot,.keys = st->index != NULL ? s->key : NULL,.nkeys = st->index != NULL ? s->nkeys : 0,.npreds = s->nkeys};
-	if (!s->null_arg && sift_agg_proj_preds_of_keys(st->store, RelationGetDescr(owner_of(st)), s->key, s->nkeys, &preds, st->cx))
+	if (sift_agg_proj_preds_of_keys(st->store, RelationGetDescr(owner_of(st)), s->key, s->nkeys, &preds, st->cx))
 	{
 		st->host.preds = preds;
 		q = sort_query(s, st->store, preds);
@@ -923,7 +934,7 @@ sort_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	{
 		SiftAggSortStats stats = st->scan != NULL ? sift_agg_proj_sort_stats(st->scan) : (SiftAggSortStats) {0};
 
-		ExplainPropertyText("Source", st->scan != NULL ? "Ordered projection" : "Base relation with bounded sort", es);
+		ExplainPropertyText("Source", st->scan != NULL ? "Ordered projection" : st->spec->limit == 0 ? "None" : "Base relation with bounded sort", es);
 		if (st->spec->ios && st->scan != NULL)
 			ExplainPropertyInteger("Heap Fetches", NULL, st->nfetch, es);
 		ExplainPropertyInteger("Projection Parts Used", NULL, stats.nparts, es);

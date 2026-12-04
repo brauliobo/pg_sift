@@ -1,0 +1,187 @@
+-- A projection that groups by a column and by date_trunc of it holds both on each stored row: a WHERE or a FILTER on the column tests the column, not its bucket. A sort projection
+-- with a WHERE serves a generic plan only when the statement's constants imply it: a parameter proves nothing while the statement is planned, and a NULL one passes no row.
+CREATE EXTENSION pg_sift_test CASCADE;
+NOTICE:  installing required extension "pg_sift"
+SET sift.test_create_format1 = off;
+SET client_min_messages = warning;
+\set VERBOSITY terse
+\i test/common/sql/col/proj/base.sql
+-- Helpers of the projection tests: the answer through the index against the answer of the heap, whether a projection was read, and a check that raises.
+CREATE FUNCTION p_check(label text, ok boolean) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+	IF ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'check failed: %', label; END IF;
+	RETURN 'ok';
+END $$;
+CREATE FUNCTION p_rows(q text, via_index boolean) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE res text;
+BEGIN
+	IF via_index THEN
+		SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off; SET LOCAL enable_indexscan = off; SET LOCAL enable_indexonlyscan = off;
+	ELSE
+		SET LOCAL enable_seqscan = on; SET LOCAL enable_indexscan = off; SET LOCAL enable_bitmapscan = off; SET LOCAL sift.enable_agg = off;
+	END IF;
+	EXECUTE format('SELECT coalesce(string_agg(r::text, '','' ORDER BY r::text), '''') FROM (%s) r', q) INTO res;
+	RETURN res;
+END $$;
+CREATE FUNCTION p_rows_ordered(q text, via_index boolean) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE res text;
+BEGIN
+	IF via_index THEN
+		SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off; SET LOCAL enable_indexscan = off; SET LOCAL enable_indexonlyscan = off;
+	ELSE
+		SET LOCAL enable_seqscan = on; SET LOCAL enable_indexscan = off; SET LOCAL enable_bitmapscan = off; SET LOCAL sift.enable_agg = off;
+	END IF;
+	EXECUTE format('SELECT coalesce(string_agg(r::text, '',''), '''') FROM (%s) r', q) INTO res;
+	RETURN res;
+END $$;
+CREATE FUNCTION p_same(q text) RETURNS text LANGUAGE sql AS
+$$ SELECT CASE WHEN p_rows(q, true) = p_rows(q, false) THEN 'same' ELSE 'DIFFERENT: ' || p_rows(q, true) || ' / ' || p_rows(q, false) END $$;
+CREATE FUNCTION p_same_order(q text, heap_q text) RETURNS text LANGUAGE sql AS
+$$ SELECT CASE WHEN p_rows_ordered(q, true) = p_rows_ordered(heap_q, false) THEN 'same' ELSE 'DIFFERENT: ' || p_rows_ordered(q, true) || ' / ' || p_rows_ordered(heap_q, false) END $$;
+CREATE FUNCTION p_uses(q text, proj text) RETURNS boolean LANGUAGE plpgsql AS $$
+DECLARE line text; found boolean := false;
+BEGIN
+	SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off; SET LOCAL enable_indexscan = off; SET LOCAL enable_indexonlyscan = off;
+	FOR line IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
+		found := found OR line LIKE '%Projection: ' || proj || '%';
+	END LOOP;
+	RETURN found;
+END $$;
+CREATE TABLE ev (id bigint, ts timestamp, v int);
+CREATE INDEX ev_idx ON ev USING sift_col (id, ts, v) WITH (key_order = 'id');
+INSERT INTO ev SELECT i, TIMESTAMP '2025-01-01' + (i % 60) * interval '1 day' + (i % 24) * interval '1 hour', i % 100 FROM generate_series(1, 6000) i;
+SELECT sift.create_projection('ev_idx', 'ev_ts_month', 'GROUP BY ts, date_trunc(''month'', ts) MEASURES count(*), sum(v)');
+ create_projection 
+-------------------
+ t
+(1 row)
+
+VACUUM ev;
+SELECT q, p_same(q) FROM (VALUES
+	('SELECT count(*), sum(v) FROM ev WHERE ts >= ''2025-01-15'''),
+	('SELECT count(*) FILTER (WHERE ts >= ''2025-01-15''), sum(v) FROM ev'),
+	('SELECT ts, count(*) FROM ev WHERE ts < ''2025-01-03'' GROUP BY ts')
+) t(q) ORDER BY 1;
+                                 q                                 | p_same 
+-------------------------------------------------------------------+--------
+ SELECT count(*) FILTER (WHERE ts >= '2025-01-15'), sum(v) FROM ev | same
+ SELECT count(*), sum(v) FROM ev WHERE ts >= '2025-01-15'          | same
+ SELECT ts, count(*) FROM ev WHERE ts < '2025-01-03' GROUP BY ts   | same
+(3 rows)
+
+SELECT p_check('column and bucket served', p_uses('SELECT count(*), sum(v) FROM ev WHERE ts >= ''2025-01-15''', 'ev_ts_month'));
+ p_check 
+---------
+ ok
+(1 row)
+
+CREATE TABLE so (id bigint, g int, v bigint);
+CREATE INDEX so_idx ON so USING sift_col (id, g, v) WITH (key_order = 'id');
+INSERT INTO so SELECT i, i % 20, i % 1000 FROM generate_series(1, 20000) i;
+VACUUM so;
+SELECT sift.create_projection('so_idx', 'so_hot', 'ORDER BY g, v, id WHERE g >= 0');
+ create_projection 
+-------------------
+ t
+(1 row)
+
+SELECT sift.create_projection('so_idx', 'so_all', 'ORDER BY v, id');
+ create_projection 
+-------------------
+ t
+(1 row)
+
+VACUUM so;
+CREATE FUNCTION so_plan(q text) RETURNS SETOF text LANGUAGE plpgsql AS $$
+DECLARE line text;
+BEGIN
+	SET LOCAL enable_seqscan = off;
+	FOR line IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
+		IF line ~ '(Projection|Source|Custom Scan \(Sift Projection)' THEN RETURN NEXT btrim(regexp_replace(line, '\(actual.*', '')); END IF;
+	END LOOP;
+END $$;
+SET plan_cache_mode = force_generic_plan;
+PREPARE hot(int) AS SELECT id FROM so WHERE g > $1 ORDER BY g, v, id LIMIT 3;
+PREPARE all_v(bigint) AS SELECT id FROM so WHERE v = $1 ORDER BY v, id LIMIT 5;
+SELECT so_plan('EXECUTE hot(12)');
+ so_plan 
+---------
+(0 rows)
+
+SELECT so_plan('EXECUTE hot(-5)');
+ so_plan 
+---------
+(0 rows)
+
+SELECT so_plan('EXECUTE all_v(7)');
+                   so_plan                    
+----------------------------------------------
+ ->  Custom Scan (Sift Projection Scan) on so
+ Projection: so_all
+ Source: Ordered projection
+ Projection Parts Used: 1
+ Projection Parts Sought: 1
+ Projection Granules Skipped: 2
+ Projection Granules Read: 1
+(7 rows)
+
+SELECT so_plan('EXECUTE all_v(NULL)');
+                   so_plan                    
+----------------------------------------------
+ ->  Custom Scan (Sift Projection Scan) on so
+ Projection: so_all
+ Source: None
+ Projection Parts Used: 0
+ Projection Parts Sought: 0
+ Projection Granules Skipped: 0
+ Projection Granules Read: 0
+(7 rows)
+
+EXECUTE hot(-5);
+  id  
+------
+ 1000
+ 2000
+ 3000
+(3 rows)
+
+EXECUTE hot(12);
+  id  
+------
+   13
+ 1013
+ 2013
+(3 rows)
+
+EXECUTE all_v(NULL);
+ id 
+----
+(0 rows)
+
+EXECUTE all_v(7);
+  id  
+------
+    7
+ 1007
+ 2007
+ 3007
+ 4007
+(5 rows)
+
+RESET plan_cache_mode;
+SELECT so_plan('SELECT id FROM so WHERE g > 12 ORDER BY g, v, id LIMIT 3');
+                   so_plan                    
+----------------------------------------------
+ ->  Custom Scan (Sift Projection Scan) on so
+ Projection: so_hot
+ Source: Ordered projection
+ Projection Parts Used: 1
+ Projection Parts Sought: 1
+ Projection Granules Skipped: 1
+ Projection Granules Read: 1
+(7 rows)
+
+DROP TABLE ev, so;
+DROP FUNCTION so_plan(text), p_check(text, boolean), p_rows(text, boolean), p_rows_ordered(text, boolean), p_same(text), p_same_order(text, text), p_uses(text, text);
+DROP EXTENSION pg_sift_test;
+DROP EXTENSION pg_sift;
