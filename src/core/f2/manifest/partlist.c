@@ -41,7 +41,7 @@ sift_mf_read_parts_chain(Relation rel, const SiftPartitionEntry *entry, int *npa
 		Page		p = sift_mf_read_page(rel, blk, SIFT_PT_PARTLIST, SIFT_PARTLIST_MAGIC, entry->manifest_gen, (uint32) entry->part_id, pages);
 		SiftPartListPageData *l = PLIST(p);
 
-		if (l->part_id != entry->part_id || l->manifest_gen != entry->manifest_gen || l->nparts == 0 || n + l->nparts > entry->nparts)
+		if (l->part_id != entry->part_id || l->manifest_gen != entry->manifest_gen || l->nparts == 0 || l->nparts > entry->nparts - n)
 			SIFT_CORRUPT(rel, "Block %u: the part list of partition %llu holds %u parts, the directory says %u in all.", blk, (unsigned long long) entry->part_id, l->nparts, entry->nparts);
 		sift_mf_decode_parts(rel, p, out + n);
 		if (n == 0 && anchor != NULL)

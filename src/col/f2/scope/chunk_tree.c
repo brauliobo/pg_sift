@@ -528,7 +528,8 @@ sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint
 		hdr.nchunks == 0 || hdr.nchunks > SIFT_SCOPE_CTREE_MAX_CHUNKS)
 		return false;
 	need = hdr.chunks_off + (uint64) hdr.nchunks * sizeof(ScopeKeyRangeChunk) + 4 * sizeof(uint64) + sizeof(int) + 6 * sizeof(uint64);
-	if (hdr.hot_hdr_off < need || hdr.hot_hdr_off > sec->len || hdr.chunks_off < sizeof(hdr))
+	if (hdr.hot_hdr_off < need || hdr.hot_hdr_off > sec->len || hdr.hot_hdr_off > MaxAllocSize ||
+		hdr.chunks_off < sizeof(hdr) || hdr.chunks_off > hdr.hot_hdr_off)
 		return false;
 	nspans_i = (uint32) ((hdr.chunks_off - sizeof(hdr)) / sizeof(ScopePlaneSpan));
 	if (nspans_i > SIFT_SCOPE_SECTIONS_CAP)

@@ -145,7 +145,8 @@ unspill_frame(SiftScopeBuild *b, KeyAcc *k, const SpillHead *h, uint32 i, uint32
 			   *at;
 
 	BufFileReadExact(b->spills, &f, sizeof(f));
-	raw = palloc(Max(f.raw_bytes, 1));
+	SIFT_INVARIANT(f.raw_bytes > 0, "scope summary: an empty spill frame");
+	raw = palloc(f.raw_bytes);
 	if (f.comp_bytes > 0)
 	{
 		char	   *packed = palloc(f.comp_bytes);
@@ -235,9 +236,9 @@ spill_entry_begin(StringInfo raw, int32 id)
 static void
 spill_entry_end(SiftScopeBuild *b, StringInfo raw, int at)
 {
-	SpillEntry *e = (SpillEntry *) (raw->data + at);
+	uint32		len = (uint32) (raw->len - at - sizeof(SpillEntry));
 
-	e->len = (uint32) (raw->len - at - sizeof(*e));
+	memcpy(raw->data + at + offsetof(SpillEntry, len), &len, sizeof(len));
 	if (raw->len >= SPILL_FRAME_BYTES)
 		spill_frame_flush(b, raw);
 }
