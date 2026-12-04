@@ -245,7 +245,7 @@ requeue_refused(SiftMaintShmem *m)
 static void
 collapse_parallel(SiftMaintShmem *m)
 {
-	for (int at = (int) m->nqueued - 1; at >= 0; at--)
+	for (int at = (int) m->nqueued - 1; at >= 0 && m->npart_queued > 0; at--)
 	{
 		int			i = m->queued[at];
 		SiftMaintSlot *s = &m->slot[i];
@@ -401,9 +401,12 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 	return res;
 }
 
-/* A request that a queued one already covers (its score is as high, its partition the same) changes nothing: it is found by a read of the table that no writer was changing, and counted on a line of its own */
+/*
+ * A request that a queued one already covers (its score is as high, its partition the same, and it is due by now where the request asks to run without its backoff) changes nothing:
+ * it is found by a read of the table that no writer was changing, and counted on a line of its own
+ */
 static bool
-covered(SiftMaintShmem *m, const SiftMaintReq *r, uint32 score)
+covered(SiftMaintShmem *m, const SiftMaintReq *r, uint32 score, TimestampTz now)
 {
 	uint32		seq = pg_atomic_read_u32(&m->seq);
 	bool		hit;
@@ -425,8 +428,7 @@ covered(SiftMaintShmem *m, const SiftMaintReq *r, uint32 score)
 
 		hit = (s->state == SIFT_SLOT_QUEUED || (s->state == SIFT_SLOT_CLAIMED && s->rerun)) &&
 			s->score >= score && (s->part_id == 0 || s->part_id == r->part_id) &&
-			(!r->wake_backoff || s->not_before == 0) &&
-			(!sift_maint_is_l0_drain(r->kind) || s->not_before == 0);
+			((!r->wake_backoff && !sift_maint_is_l0_drain(r->kind)) || s->not_before <= now);
 	}
 	else
 		hit = false;
@@ -449,7 +451,7 @@ sift_maint_enqueue(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMaint
 		return SIFT_ENQ_UNAVAILABLE;
 	sift_maint_heat_decay_due(m, now);
 	score = request_score(m, req, tier);
-	if (covered(m, req, score))
+	if (covered(m, req, score, now))
 		return SIFT_ENQ_COALESCED;
 	sift_maint_begin(m);
 	res = enqueue_locked(m, req, tier, score, now);

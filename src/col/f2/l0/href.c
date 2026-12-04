@@ -18,6 +18,7 @@
 #include "core/f2/manifest/manifest.h"
 #include "core/page_io.h"
 #include "core/part_lock.h"
+#include "core/shm/lease.h"
 #endif
 
 #define SL(pg)	((SiftL0SlabPageData *) SiftPageGetData(pg))
@@ -340,6 +341,21 @@ href_alloc(void *ctx)
 	return fresh.blk;
 }
 
+/* Under the stripe of a shard (sift_l0_shard_apply): the pages and their generations from what the slot of the file holds, the allocator never asked */
+static bool
+href_alloc_pooled(void *ctx, BlockNumber *blks, int n)
+{
+	SiftHrefIo *h = ctx;
+	uint64		gen;
+
+	Assert(h->nfresh + n <= lengthof(h->fresh));
+	if (!sift_lease_take_try(SIFT_LEASE_GEN, &h->rel->rd_locator, n, &gen) || !sift_lease_page_take(&h->rel->rd_locator, blks, n))
+		return false;
+	for (int i = 0; i < n; i++)
+		h->fresh[h->nfresh++] = (SiftMetaNew) {blks[i], gen + i};
+	return true;
+}
+
 static uint64
 href_gen_of(SiftHrefIo *h, BlockNumber blk)
 {
@@ -433,7 +449,7 @@ void
 sift_href_io_init(SiftHrefIo *h, Relation rel, uint32 part_id)
 {
 	*h = (SiftHrefIo) {.rel = rel,.part_id = part_id,.rd = InvalidBuffer};
-	h->io = (SiftL0PageIO) {.ctx = h,.alloc = href_alloc,.release = href_release,.record_begin = href_begin,.record_page = href_page,
+	h->io = (SiftL0PageIO) {.ctx = h,.alloc = href_alloc,.alloc_pooled = href_alloc_pooled,.release = href_release,.record_begin = href_begin,.record_page = href_page,
 		.record_done = href_done,.record_abort = href_abort,.read_lock = href_rdlock,.read_unlock = href_rdunlock};
 }
 

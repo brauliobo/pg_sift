@@ -43,12 +43,20 @@ typedef uint64 (*SiftLeaseGrow) (void *arg, uint64 want, uint64 *got);
  * left of a chunk that holds less than min is given up. grow reserves a chunk in the owner when the slot has none that holds min, or where there is no slot.
  */
 extern uint64 sift_lease_take(SiftLeaseKind kind, const RelFileLocator *loc, uint64 n, uint64 min, SiftLeaseGrow grow, void *arg, uint64 *got);
+/* n numbers of the kind from the chunk the slot of the file holds, all of them or none (false): the owner is never asked for a chunk */
+extern bool sift_lease_take_try(SiftLeaseKind kind, const RelFileLocator *loc, uint64 n, uint64 *first);
 
 /* The next virtual block the slot of the file hands out (every row of the file is below it); UINT64_MAX where the slot has no chunk: the next_vblock of the owner is then the bound */
 extern uint64 sift_lease_vblock_cursor(const RelFileLocator *loc);
 
+/* n pages of the pool of the file, all of them or none (false): one compare-and-swap, no lock */
+extern bool sift_lease_page_take(const RelFileLocator *loc, BlockNumber *blks, int n);
 /* A page of the pool of the file, false when it has none */
-extern bool sift_lease_page_pop(const RelFileLocator *loc, BlockNumber *blk);
+static inline bool
+sift_lease_page_pop(const RelFileLocator *loc, BlockNumber *blk)
+{
+	return sift_lease_page_take(loc, blk, 1);
+}
 /*
  * True when the pool is empty and this backend is to fill it (false: it holds pages, someone else is filling it, or there is no slot); a call that returns true is followed by sift_lease_page_fill. *lost is
  * true when the pool was never filled since its slot was claimed: what an earlier pool of the file held (a restart, a crash or another file's use of the slot took it from the shared memory) is not known to it.

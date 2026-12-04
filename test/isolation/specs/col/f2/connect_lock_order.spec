@@ -1,6 +1,7 @@
 # A connect that makes the journal of its parent index locks the parent table in ShareLock before it locks the parent index: a session that holds the parent table in the mode of a
 # VACUUM and then locks the parent index (COMMENT ON INDEX takes it in ShareUpdateExclusiveLock) waits for nothing of the connect, which waits for the table, and neither is chosen by the
-# deadlock detector. The connect takes no lock of the table of its own index either while it holds that index (ALTER INDEX SET connect).
+# deadlock detector. A connect that holds the parent index already (it resolved the connection under it) only tries the table briefly: a session that holds the parent table and
+# then takes the parent index exclusively (ALTER INDEX SET TABLESPACE, as DROP or REINDEX INDEX CONCURRENTLY do) is never waited for, by CREATE INDEX or by ALTER INDEX SET connect.
 # requires: col
 
 setup
@@ -21,10 +22,15 @@ teardown
 session holder
 step hlock	{ BEGIN; LOCK TABLE iso_cl_parent IN SHARE UPDATE EXCLUSIVE MODE; }
 step hcomment	{ COMMENT ON INDEX iso_cl_parent_col IS 'held'; }
+step hidx	{ ALTER INDEX iso_cl_parent_col SET TABLESPACE pg_default; }
 step hend	{ COMMIT; }
 
 session connector
 step connect	{ CREATE INDEX iso_cl_child_col ON iso_cl_child USING sift_col (id, parent_id, v) WITH (connect = 'parent_id -> iso_cl_parent(id)'); }
+step plain	{ CREATE INDEX iso_cl_child_col ON iso_cl_child USING sift_col (id, parent_id, v); }
+step alter	{ ALTER INDEX iso_cl_child_col SET (connect = 'parent_id -> iso_cl_parent(id)'); }
 step state	{ SELECT child::text AS child, parent::text AS parent, lineage IS NOT NULL AS journaled FROM sift.col_connections ORDER BY 1; }
 
 permutation hlock connect hcomment hend state
+permutation hlock connect hidx hend state
+permutation plain hlock alter hidx hend state

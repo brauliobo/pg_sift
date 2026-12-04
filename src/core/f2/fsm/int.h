@@ -37,7 +37,8 @@ typedef struct FsmCtx
 	bool		trim_inner_slabs;
 	bool		keep_empty;		/* the slabs with no page in use are not given back (sift_fsm_recycle_empty_slabs): the caller made them to fill them */
 	bool		shared;			/* block 0 is held shared: an allocation from the lists, which sift_fsm_ctx_exclusive turns into an exclusive hold where it must */
-	FullTransactionId horizon;	/* valid: the horizon computed anew, what the extents are matured against instead of the cached GlobalVis one */
+	FullTransactionId horizon;	/* what the queue of released extents is matured against, taken before block 0 (sift_fsm_ctx_horizon); invalid: nothing in it is matured */
+	bool		vacuum_reading;	/* a VACUUM read lock-free when horizon was taken */
 } FsmCtx;
 
 typedef struct ExtVec
@@ -59,6 +60,8 @@ extern void sift_fsm_list_seal(Page page);
 extern Buffer sift_fsm_lock_root(Relation rel);
 extern Buffer sift_fsm_lock_list_page(Relation rel, BlockNumber blk, uint16 size_class);
 extern FsmCtx sift_fsm_ctx_open(Relation rel);
+extern void sift_fsm_ctx_horizon(FsmCtx *c);
+extern void sift_fsm_queue_new_tail(FsmCtx *c);
 extern void sift_fsm_ctx_close(FsmCtx *c);
 extern void sift_fsm_ctx_exclusive(FsmCtx *c);
 extern void sift_fsm_root_seal(Page page);

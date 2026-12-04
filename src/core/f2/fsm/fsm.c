@@ -409,11 +409,21 @@ alloc_locked(FsmCtx *c, uint32 nblocks)
 	return e;
 }
 
+static void
+ctx_lock(FsmCtx *c)
+{
+	sift_fsm_ctx_horizon(c);
+	SIFT_NOTE_BLOCK0_X(SIFT_B0_FSM);
+	c->buf0 = sift_col_meta_lock(c->rel, BUFFER_LOCK_EXCLUSIVE);
+}
+
 FsmCtx
 sift_fsm_ctx_open(Relation rel)
 {
-	SIFT_NOTE_BLOCK0_X(SIFT_B0_FSM);
-	return (FsmCtx) {.rel = rel,.buf0 = sift_col_meta_lock(rel, BUFFER_LOCK_EXCLUSIVE)};
+	FsmCtx		c = {.rel = rel};
+
+	ctx_lock(&c);
+	return c;
 }
 
 /*
@@ -434,7 +444,7 @@ sift_fsm_ctx_exclusive(FsmCtx *c)
 		return;
 	UnlockReleaseBuffer(c->buf0);
 	c->shared = false;
-	c->buf0 = sift_fsm_ctx_open(c->rel).buf0;
+	ctx_lock(c);
 }
 
 void
@@ -676,112 +686,24 @@ sift_fsm_alloc_meta_page(Relation rel)
 	return blk;
 }
 
-/* Is there room for n entries in the tail of the queue; the tail page locked and checked when it is (or InvalidBuffer) */
-static Buffer
-queue_tail_with_room(Relation rel, Page root, int n)
-{
-	BlockNumber tail = FSMM(root)->quarantine_tail;
-	Buffer		buf;
-
-	if (tail == InvalidBlockNumber)
-		return InvalidBuffer;
-	buf = sift_fsm_lock_list_page(rel, tail, SIFT_FSM_CLASS_QUEUE);
-	if (SIFT_FSM_PAGE_CAP - FSMP(BufferGetPage(buf))->nentries >= (uint32) n)
-		return buf;
-	UnlockReleaseBuffer(buf);
-	return InvalidBuffer;
-}
-
-static void
-queue_new_tail(FsmCtx *c)
-{
-	for (;;)
-	{
-		SiftXlog	x = sift_xlog_start(c->rel);
-		Buffer		rootbuf = sift_fsm_lock_root(c->rel);
-		Page		root = sift_xlog_register(&x, rootbuf, 0);
-		SiftFsmMetaPageData *m = FSMM(root);
-		BlockNumber blk = sift_fsm_slab_take(c->rel, &x, root);
-		Page		page;
-
-		if (blk == InvalidBlockNumber)
-		{
-			sift_xlog_abort(&x);
-			UnlockReleaseBuffer(rootbuf);
-			sift_fsm_grow_meta(c);
-			continue;
-		}
-		if (m->quarantine_tail != InvalidBlockNumber)
-		{
-			Buffer		obuf = sift_fsm_lock_list_page(c->rel, m->quarantine_tail, SIFT_FSM_CLASS_QUEUE);
-			Page		old = sift_xlog_register(&x, obuf, 0);
-
-			FSMP(old)->next_blk = blk;
-			sift_fsm_list_seal(old);
-		}
-		else
-			m->quarantine_head = blk;
-		m->quarantine_tail = blk;
-		page = sift_xlog_register(&x, sift_blk_new(c->rel, blk), GENERIC_XLOG_FULL_IMAGE);
-		sift_fsm_init_list_page(page, SIFT_FSM_CLASS_QUEUE, SIFT_FSM_PAGE_DEFERRED, InvalidBlockNumber);
-		sift_fsm_list_seal(page);
-		sift_fsm_root_seal(root);
-		sift_xlog_done(&x);
-		return;
-	}
-}
-
-bool
-sift_fsm_release_room(Relation rel, int n)
-{
-	Buffer		rootbuf = sift_fsm_lock_root(rel);
-	Buffer		tail = queue_tail_with_room(rel, BufferGetPage(rootbuf), n);
-
-	UnlockReleaseBuffer(rootbuf);
-	if (tail == InvalidBuffer)
-		return false;
-	UnlockReleaseBuffer(tail);
-	return true;
-}
-
 static void
 reserve_release(FsmCtx *c, int n)
 {
 	if (!sift_fsm_release_room(c->rel, n))
-		queue_new_tail(c);
+		sift_fsm_queue_new_tail(c);
 }
 
+/* Room in the queue for n, made under block 0 shared (a new tail is one record under block 1, which a release under block 0 exclusive waits for): block 0 is exclusive only to grow the slabs */
 void
 sift_fsm_prepare_release(Relation rel, int n)
 {
-	FsmCtx		c = sift_fsm_ctx_open(rel);
+	FsmCtx		c;
 
-	reserve_release(&c, n);
+	if (sift_fsm_release_room(rel, n))
+		return;
+	c = ctx_open_shared(rel);
+	sift_fsm_queue_new_tail(&c);
 	sift_fsm_ctx_close(&c);
-}
-
-void
-sift_fsm_release_in(Relation rel, SiftXlog *x, const SiftExtent *ext, int n, FullTransactionId safexid)
-{
-	Buffer		rootbuf = sift_fsm_lock_root(rel);
-	Page		root = sift_xlog_register(x, rootbuf, 0);
-	SiftFsmMetaPageData *m = FSMM(root);
-	Buffer		tail;
-	Page		page;
-
-	sift_fsm_release_guard(rel, root, ext, n);
-	tail = queue_tail_with_room(rel, root, n);
-	if (tail == InvalidBuffer)
-		SIFT_CORRUPT(rel, "The queue of released extents has no room for %d: no room was made for them.", n);
-	page = sift_xlog_register(x, tail, 0);
-	for (int i = 0; i < n; i++)
-	{
-		FSMP(page)->ext[FSMP(page)->nentries++] = (SiftFsmExtent) {.start = ext[i].start,.nblocks = ext[i].nblocks,.safexid = safexid};
-		m->quarantine_blocks += ext[i].nblocks;
-	}
-	m->quarantine_extents += n;
-	sift_fsm_list_seal(page);
-	sift_fsm_root_seal(root);
 }
 
 void

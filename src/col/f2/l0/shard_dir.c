@@ -2,6 +2,7 @@
  * l0_shard_dir.c - the sharded active L0 slab (l0_shard_dir.h).
  */
 #include "col/f2/l0/shard_dir.h"
+#include "core/damage.h"
 #include "core/limits.h"
 #include "core/span.h"
 #include "core/f2/meta.h"
@@ -652,8 +653,11 @@ sift_l0_shard_apply(void *ctx, SiftL0GcSlot *const *items, uint32 n)
 	}
 	nsucc = count_successors(c, items, n, s, ln);
 	Assert(nsucc <= lengthof(succ));
-	for (uint32 i = 0; i < nsucc; i++)
-		succ[i] = c->io->alloc(c->io->ctx);
+	if (nsucc > 0 && !c->io->alloc_pooled(c->io->ctx, succ, (int) nsucc))
+	{
+		set_results(items, n, SIFT_L0_GC_STALE);
+		return;
+	}
 	for (;;)
 	{
 		place_round(c, items, n, s, &ln);
@@ -685,12 +689,12 @@ static void
 chain_step(uint32 *walked, BlockNumber blk)
 {
 	if (++*walked > CHAIN_PAGES_MAX)
-		ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED), errmsg("sift: the L0 chain through block %u is longer than %u pages", blk, CHAIN_PAGES_MAX),
-						errdetail("A chain that long loops back on itself: the index is damaged.")));
+		SIFT_DAMAGE_INDEX(NULL, errmsg("sift: the L0 chain through block %u is longer than %u pages", blk, CHAIN_PAGES_MAX),
+						  errdetail("A chain that long loops back on itself: the index is damaged."));
 	CHECK_FOR_INTERRUPTS();
 }
 
-/* The batch records of a slab page, each within the page and at least a header long */
+/* The batch records of a slab page, each within the page and at least its header long (the first SIFT_L0_COMPACT_HDR bytes of it for a compact one) */
 static bool
 scan_batches(const char *pg, const SiftL0ScanVisitor *v)
 {
@@ -700,10 +704,11 @@ scan_batches(const char *pg, const SiftL0ScanVisitor *v)
 
 	while (!sift_span_empty(recs))
 	{
-		const SiftL0BatchHeader *rec = (const SiftL0BatchHeader *) sift_span_ptr(sift_span_sub(recs, 0, sizeof(SiftL0BatchHeader)));
+		const SiftL0BatchHeader *rec = (const SiftL0BatchHeader *) sift_span_ptr(sift_span_sub(recs, 0, SIFT_L0_COMPACT_HDR));
+		size_t		hdr = (rec->flags & SIFT_L0_BATCH_ROW_COMPACT) != 0 ? SIFT_L0_COMPACT_HDR : sizeof(SiftL0BatchHeader);
 
-		if (rec->bytes < sizeof(SiftL0BatchHeader))
-			sift_span_fail("L0 batch record", sizeof(SiftL0BatchHeader), rec->bytes);
+		if (rec->bytes < hdr)
+			sift_span_fail("L0 batch record", hdr, rec->bytes);
 		(void) sift_span_take(&recs, rec->bytes);
 		if (v->batch)
 			v->batch(v->ctx, rec);
@@ -784,7 +789,7 @@ scan_dir(const SiftL0PageIO *io, BlockNumber blk, const SiftL0ScanVisitor *v, bo
 		v->page(v->ctx, blk, pg);
 	scan_unlock(io, v, blk);
 	if (d.nshards > SIFT_L0_SHARD_ABS_MAX)
-		ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED), errmsg("sift: the L0 directory at block %u names %u shards, past the %u a directory holds", blk, d.nshards, SIFT_L0_SHARD_ABS_MAX)));
+		SIFT_DAMAGE_INDEX(NULL, errmsg("sift: the L0 directory at block %u names %u shards, past the %u a directory holds", blk, d.nshards, SIFT_L0_SHARD_ABS_MAX));
 	for (uint32 s = 0; s < d.nshards; s++)
 	{
 		if (!scan_slab_chain(io, d.slab_tail[s], v) || (v->stop && v->stop(v->ctx)))

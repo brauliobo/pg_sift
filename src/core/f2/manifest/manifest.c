@@ -525,15 +525,21 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *vers
 	safexid_u64 = U64FromFullTransactionId(safexid);
 	first_batch = Min(nrel, (int) SIFT_FSM_PAGE_CAP);
 	sift_mf_key_cut(rel, &t->meta, ch);
-	if (!sift_manifest_unshared(rel))
-		sift_shm_manifest_attach();
 	holdoff = InterruptHoldoffCount;
-	buf0 = lock_with_release_room(rel, first_batch);
-	SIFT_NOTE_BLOCK0_X(SIFT_B0_PUBLISH);
 	PG_TRY();
 	{
-		SiftColMetaPageData *m = SIFT_COL_META(BufferGetPage(buf0));
+		SiftColMetaPageData *m;
 
+		/* held before Block 0, whose holder takes no lock of the registry: a commit that finds the version moved lets it go */
+		if (!sift_manifest_unshared(rel))
+		{
+			sift_shm_manifest_attach();
+			sift_shm_manifest_hold(&rel->rd_locator, new_version);
+			held = true;
+		}
+		buf0 = lock_with_release_room(rel, first_batch);
+		SIFT_NOTE_BLOCK0_X(SIFT_B0_PUBLISH);
+		m = SIFT_COL_META(BufferGetPage(buf0));
 		if (m->manifest_version != t->meta.manifest_version)
 		{
 			UnlockReleaseBuffer(buf0);
@@ -554,9 +560,6 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *vers
 			if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "manifest_reserve") != NULL)
 				ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: the extents of the commit find no room in the release queue (manifest_reserve)")));	/* check-errors: allow */
 #endif
-			held = !sift_manifest_unshared(rel);
-			if (held)
-				sift_shm_manifest_hold(&rel->rd_locator, new_version);
 #ifdef SIFT_TESTING
 			if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "manifest_held") != NULL)
 				ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: the commit fails after its hold (manifest_held)")));	/* check-errors: allow */
@@ -613,7 +616,11 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *vers
 	PG_END_TRY();
 	pfree(x);
 	if (!matched)
+	{
+		if (held)
+			sift_shm_manifest_unhold(&rel->rd_locator);
 		return false;
+	}
 	shm_meta = sift_col_meta_shm(rel, &committed);
 	(void) sift_shm_manifest_publish(&shm_meta, NULL);
 	if (nrel > first_batch)
@@ -655,16 +662,19 @@ void
 sift_mf_free_created_quiet(Relation rel, BlkVec *created)
 {
 	MemoryContext cx;
+	uint32		holdoff;
 
 	if (created->n == 0)
 		return;
 	cx = CurrentMemoryContext;
+	holdoff = InterruptHoldoffCount;
 	PG_TRY();
 	{
 		sift_mf_free_created(rel, created);
 	}
 	PG_CATCH();
 	{
+		InterruptHoldoffCount = holdoff;
 		MemoryContextSwitchTo(cx);
 		FlushErrorState();
 		sift_fsm_note_orphans(&rel->rd_locator);
@@ -885,8 +895,8 @@ sift_manifest_commit_directory(Relation rel, SiftManifestEdit *edit)
 {
 	static const uint8 first_key[SIFT_BOUND_BYTES] = {0};
 	SiftPartitionEntry ent;
-	uint64		locked,
-				version;
+	uint64		locked;
+	uint64 volatile version = 0;
 
 	for (;;)
 	{
@@ -897,10 +907,18 @@ sift_manifest_commit_directory(Relation rel, SiftManifestEdit *edit)
 		if (ent.part_id == locked)
 			break;
 		sift_manifest_lock_pair(rel, locked, locked, false);
+		CHECK_FOR_INTERRUPTS();
 	}
 	edit->part_id = ent.part_id;
 	edit->key_lo = ent.key_lo;
-	version = sift_manifest_commit(rel, edit);
-	sift_manifest_lock_pair(rel, locked, locked, false);
+	PG_TRY();
+	{
+		version = sift_manifest_commit(rel, edit);
+	}
+	PG_FINALLY();
+	{
+		sift_manifest_lock_pair(rel, locked, locked, false);
+	}
+	PG_END_TRY();
 	return version;
 }

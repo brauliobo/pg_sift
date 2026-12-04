@@ -7,6 +7,7 @@
 
 #include "access/xlog.h"
 #include "miscadmin.h"
+#include "storage/buf_internals.h"
 #include "storage/spin.h"
 
 #include "col/dsmreg.h"
@@ -74,12 +75,23 @@ sift_blk_new(Relation rel, BlockNumber blk)
 	return sift_extend_zeroed_to(rel, blk + 1);
 }
 
+/* Block 0 locked in share mode when that is free now; PostgreSQL 19 tries a share lock of a buffer no longer, and the exclusive one it does try stands in for it */
+static bool
+meta_share_now(Buffer buf)
+{
+#if PG_VERSION_NUM >= 190000
+	return ConditionalLockBuffer(buf);
+#else
+	return LWLockConditionalAcquire(BufferDescriptorGetContentLock(GetBufferDescriptor(buf - 1)), LW_SHARED);
+#endif
+}
+
 /* The manifest version on Block 0 when its content lock is free now (false: replay or a writer holds it). Never waited for: the caller may hold the lock of another page, and replay locks Block 0 first */
 static bool
 meta_version_now(Relation rel, uint64 *version)
 {
 	Buffer		buf = ReadBufferExtended(rel, MAIN_FORKNUM, SIFT_METAPAGE_BLKNO, RBM_NORMAL, NULL);
-	bool		got = ConditionalLockBuffer(buf);
+	bool		got = meta_share_now(buf);
 
 	if (got)
 	{
@@ -91,7 +103,7 @@ meta_version_now(Relation rel, uint64 *version)
 }
 
 /* The blocks that failed on this standby, with their stamp: a client retries on a new session as often as on the same one, so the memory of a failure is the server's */
-#define RECYCLED_SEEN	64
+#define RECYCLED_SEEN	1024
 
 typedef struct RecycledSeen
 {
@@ -116,14 +128,28 @@ recycled_init(SIFT_DSM_INIT_ARGS)
 	SpinLockInit(&r->lock);
 }
 
+static RecycledShm *recycled;
+
+/* On a standby, the table of the blocks that failed, mapped while no page is locked: a reader locks Block 0 before any other page, and a block fails under the lock of its page */
+void
+sift_standby_recycled_attach(void)
+{
+	static bool tried;
+
+	if (tried || !RecoveryInProgress())
+		return;
+	tried = true;
+	recycled = sift_dsm_try("sift_standby_recycled", sizeof(RecycledShm), recycled_init);
+}
+
 /* Whether the block failed with this stamp before (and it is remembered now); false where the server has no room for the table: a retry, as before the table */
 static bool
 failed_before(Relation rel, BlockNumber blk, uint64 stamp)
 {
-	static RecycledShm *r;
+	RecycledShm *r = recycled;
 	bool		seen = false;
 
-	if (r == NULL && (r = sift_dsm_try("sift_standby_recycled", sizeof(RecycledShm), recycled_init)) == NULL)
+	if (r == NULL)
 		return false;
 	SpinLockAcquire(&r->lock);
 	for (int i = 0; i < RECYCLED_SEEN && !seen; i++)
@@ -137,7 +163,7 @@ failed_before(Relation rel, BlockNumber blk, uint64 stamp)
 /*
  * A standby replays the primary's records while a scan reads: a block the scan's manifest names may be recycled (or cut off) by a record replayed since, and then it holds another
  * page, or none. That is a retry, not damage. A reader that knows its manifest version retries when the version on Block 0 moved since, and reports damage when it did not. One that
- * does not know it, or finds Block 0 locked by replay, retries the first time a block fails with a stamp (its page LSN, or the manifest version where no page was read): the same block
+ * does not know it, or finds Block 0 locked by replay, retries the first time a block fails with a stamp (its page LSN, or the anchor of a chain that failed to read): the same block
  * failing again with the same stamp was not rewritten by replay in between, and is damage.
  */
 bool

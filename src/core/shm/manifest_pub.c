@@ -689,13 +689,38 @@ sift_shm_manifest_stats(SiftShmManifestStats *stats)
 
 #define EVICT_STEP_CAP	64
 
-static bool
-evict_is_skipped(const uint32 *skipped, int nskipped, uint32 idx)
+typedef struct EvictCand
 {
-	for (int i = 0; i < nskipped; i++)
-		if (skipped[i] == idx)
-			return true;
-	return false;
+	uint32		idx;
+	uint64		tick;
+} EvictCand;
+
+/* The EVICT_STEP_CAP coldest slots with a snapshot, coldest first, in one pass over the slots from the hand (an equal tick keeps the one nearer the hand): how many */
+static int
+evict_candidates(Table *t, const RelFileLocator *keep, EvictCand *c)
+{
+	uint32		hand = pg_atomic_read_u32(&t->evict_hand) & (SIFT_SHM_MANIFEST_SLOTS - 1);
+	int			n = 0;
+
+	for (uint32 k = 0; k < SIFT_SHM_MANIFEST_SLOTS; k++)
+	{
+		uint32		idx = (hand + k) & (SIFT_SHM_MANIFEST_SLOTS - 1);
+		SiftShmIndexSlot *s = &t->slot[idx];
+		uint64		tick;
+		int			at;
+
+		if (pg_atomic_read_u64(&s->current_snap_dp) == InvalidDsaPointer || (keep != NULL && RelFileLocatorEquals(s->meta.locator, *keep)))
+			continue;
+		tick = pg_atomic_read_u64(&s->last_used_tick);
+		if (n == EVICT_STEP_CAP && tick >= c[n - 1].tick)
+			continue;
+		at = Min(n, EVICT_STEP_CAP - 1);
+		for (; at > 0 && c[at - 1].tick > tick; at--)
+			c[at] = c[at - 1];
+		c[at] = (EvictCand) {idx, tick};
+		n = Min(n + 1, EVICT_STEP_CAP);
+	}
+	return n;
 }
 
 /*
@@ -707,8 +732,8 @@ evict_is_skipped(const uint32 *skipped, int nskipped, uint32 idx)
 bool
 sift_shm_snap_evict(Table *t, dsa_area *a, const RelFileLocator *keep, Size need)
 {
-	uint32		skipped[EVICT_STEP_CAP];
-	int			nskipped = 0;
+	EvictCand	cand[EVICT_STEP_CAP];
+	int			ncand;
 
 	if (t == NULL || a == NULL)
 		return false;
@@ -721,66 +746,33 @@ sift_shm_snap_evict(Table *t, dsa_area *a, const RelFileLocator *keep, Size need
 		return false;
 
 	pg_atomic_fetch_add_u64(&t->clock, 1);
-
-	for (int step = 0; step < EVICT_STEP_CAP; step++)
+	ncand = evict_candidates(t, keep, cand);
+	for (int i = 0; i < ncand; i++)
 	{
-		uint32		hand = pg_atomic_read_u32(&t->evict_hand) & (SIFT_SHM_MANIFEST_SLOTS - 1);
-		int			victim = -1;
-		uint64		victim_tick = UINT64_MAX;
-		SiftShmIndexSlot *s;
+		uint32		victim = cand[i].idx;
+		SiftShmIndexSlot *s = &t->slot[victim];
 		dsa_pointer dp;
 
-		for (uint32 k = 0; k < SIFT_SHM_MANIFEST_SLOTS; k++)
-		{
-			uint32		idx = (hand + k) & (SIFT_SHM_MANIFEST_SLOTS - 1);
-			uint64		tick;
-
-			s = &t->slot[idx];
-			if (pg_atomic_read_u64(&s->current_snap_dp) == InvalidDsaPointer)
-				continue;
-			tick = pg_atomic_read_u64(&s->last_used_tick);
-			if (victim >= 0 && tick >= victim_tick)
-				continue;
-			if (keep != NULL && RelFileLocatorEquals(s->meta.locator, *keep))
-				continue;
-			if (evict_is_skipped(skipped, nskipped, idx))
-				continue;
-			victim = (int) idx;
-			victim_tick = tick;
-		}
-		if (victim < 0)
-			break;
-		s = &t->slot[victim];
 		if (!LWLockConditionalAcquire(&s->build_lock, LW_EXCLUSIVE))
+			continue;
+		dp = pg_atomic_read_u64(&s->current_snap_dp);
+		if (dp != InvalidDsaPointer && (keep == NULL || !RelFileLocatorEquals(s->meta.locator, *keep)) &&
+			pg_atomic_read_u32(&((SiftShmManifestSnap *) dsa_get_address(a, dp))->refcount) == 1)
 		{
-			if (nskipped < EVICT_STEP_CAP)
-				skipped[nskipped++] = (uint32) victim;
+			SiftShmIndexMeta meta = s->meta;
+			dsa_pointer old = sift_shm_slot_set_snap(s, InvalidDsaPointer);
+
+			meta.state_flags &= ~(SIFT_SHM_SLOT_HAS_SNAP | SIFT_SHM_SLOT_REUSABLE);
+			sift_shm_meta_write(s, &meta);
+			LWLockRelease(&s->build_lock);
+			sift_shm_snap_retire(t, a, old);
+			sift_shm_note_eviction(SIFT_SHM_MANIFEST, 1);
+			pg_atomic_write_u32(&t->evict_hand, (victim + 1) & (SIFT_SHM_MANIFEST_SLOTS - 1));
+			if (sift_shm_reserve_shared(SIFT_SHM_MANIFEST, need))
+				return true;
 			continue;
 		}
-		dp = pg_atomic_read_u64(&s->current_snap_dp);
-		if (dp != InvalidDsaPointer && (keep == NULL || !RelFileLocatorEquals(s->meta.locator, *keep)))
-		{
-			SiftShmManifestSnap *snap = dsa_get_address(a, dp);
-
-			if (pg_atomic_read_u32(&snap->refcount) == 1)
-			{
-				SiftShmIndexMeta meta = s->meta;
-				dsa_pointer old = sift_shm_slot_set_snap(s, InvalidDsaPointer);
-
-				meta.state_flags &= ~(SIFT_SHM_SLOT_HAS_SNAP | SIFT_SHM_SLOT_REUSABLE);
-				sift_shm_meta_write(s, &meta);
-				LWLockRelease(&s->build_lock);
-				sift_shm_snap_retire(t, a, old);
-				sift_shm_note_eviction(SIFT_SHM_MANIFEST, 1);
-				pg_atomic_write_u32(&t->evict_hand, ((uint32) victim + 1) & (SIFT_SHM_MANIFEST_SLOTS - 1));
-				if (sift_shm_reserve_shared(SIFT_SHM_MANIFEST, need))
-					return true;
-				continue;
-			}
-		}
 		LWLockRelease(&s->build_lock);
-		if (nskipped < EVICT_STEP_CAP)
-			skipped[nskipped++] = (uint32) victim;
 	}
 	sift_shm_reclaim_now(t, a, false);
 	return sift_shm_reserve_shared(SIFT_SHM_MANIFEST, need);

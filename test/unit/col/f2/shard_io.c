@@ -42,10 +42,17 @@ alloc_page(void *ctx)
 	return InvalidBlockNumber;
 }
 
+static bool
+alloc_pooled(void *ctx, BlockNumber *blks, int n)
+{
+	pg_re_throw();
+	return false;
+}
+
 void
 sift_href_io_init(SiftHrefIo *h, Relation rel, uint32 part_id)
 {
-	*h = (SiftHrefIo) {.rel = rel,.part_id = part_id,.io = {.alloc = alloc_page,.read_lock = read_dir,.read_unlock = unlock_dir}};
+	*h = (SiftHrefIo) {.rel = rel,.part_id = part_id,.io = {.alloc = alloc_page,.alloc_pooled = alloc_pooled,.read_lock = read_dir,.read_unlock = unlock_dir}};
 }
 
 FullTransactionId
