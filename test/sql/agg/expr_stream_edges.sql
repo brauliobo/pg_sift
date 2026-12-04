@@ -1,7 +1,8 @@
 -- Edges of the vectorized expressions, the streaming aggregate and the JSONB members of an unnest, each compared with the normal plan (sift.enable_agg = off), errors included:
 -- the FILTER programs of a Sift Streaming Aggregate outlive the call that compiled them; count, min and max of float8 values whose sum overflows do not raise, sum and avg do;
 -- date_trunc in a zone named by a fixed-offset abbreviation (CET is +01:00 all year); a LIKE whose pattern is a NULL parameter still evaluates its text; a date cast to timestamptz
--- out of range in the session zone; date_bin strides whose microseconds overflow; integer and boolean casts of declared JSONB paths read beside an unnest.
+-- out of range in the session zone; date_bin strides whose microseconds overflow, or whose origin past them would; integer and boolean casts of declared JSONB paths read beside an unnest;
+-- constants of a two-level FILTER a double cannot hold, or holds only as an infinity; the ->> text of the members of a float8 map whose values are of every JSON type.
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET sift.agg_force = on;
@@ -107,8 +108,20 @@ SET TIME ZONE 'UTC';
 -- date_bin strides whose microseconds overflow raise as in PostgreSQL
 SELECT q, (check_q(q)).* FROM (VALUES
 	($$SELECT date_bin('214000000 days', ts, timestamptz '2000-01-01'), count(*) FROM tzc GROUP BY 1$$),
-	($$SELECT date_bin('106751991 days 20 hours', ts, timestamptz '2000-01-01'), count(*) FROM tzc GROUP BY 1$$)
+	($$SELECT date_bin('106751991 days 20 hours', ts, timestamptz '2000-01-01'), count(*) FROM tzc GROUP BY 1$$),
+	($$SELECT date_bin('106751991 days', ts, timestamptz '2000-01-02'), count(*) FROM tzc GROUP BY 1$$),
+	($$SELECT date_bin('106751991 days', ts, timestamptz '1999-12-31'), count(*) FROM tzc GROUP BY 1$$)
 ) v(q);
+-- the step of such a bin, from an origin after the epoch as from one before it: a day
+CREATE FUNCTION group_key(q text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE l text;
+BEGIN
+	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
+		IF l ~ 'Group Key:' THEN RETURN substring(l from '(\(per [a-z]+\))$'); END IF;
+	END LOOP;
+	RETURN NULL;
+END $$;
+SELECT o, group_key(format($$SELECT date_bin('106751991 days', ts, timestamptz %L), count(*) FROM tzc GROUP BY 1$$, o)) AS step FROM unnest(ARRAY['2000-01-02', '1999-12-31']) o;
 
 -- integer and boolean casts of declared paths beside an unnest: their leaves hold integers
 CREATE TABLE ju (id int, doc jsonb, tags text[]) WITH (autovacuum_enabled = false);
@@ -116,11 +129,37 @@ INSERT INTO ju SELECT i, jsonb_build_object('n', i % 9, 'big', (i % 4) * 3000000
 INSERT INTO ju VALUES (1000, '{"n": "x", "flag": null}', ARRAY['t0']), (1001, '{"n": null, "flag": null}', ARRAY['t1']), (1002, NULL, ARRAY['t2']);
 CREATE INDEX ju_col ON ju USING sift_col (id, doc, tags) WITH (paths = 'doc.n int4, doc.big int8, doc.flag bool, doc.b bool');
 VACUUM ANALYZE ju;
-SELECT q, (check_q(q)).* FROM (VALUES
+-- before PostgreSQL 18 the casts stay on the normal plan, and the cast of a JSON null to bool raises: its answer is the one line that differs between majors
+SELECT q, node = CASE WHEN current_setting('server_version_num')::int >= 180000 THEN 'Sift Aggregate' ELSE 'none' END AS planned, same, CASE WHEN q ~ '::bool' THEN '-' ELSE got END AS got
+FROM (VALUES
 	($$SELECT tag, sum((doc->'n')::int4), sum((doc->'big')::int8) FROM ju, LATERAL unnest(ju.tags) AS tag WHERE id < 1000 GROUP BY tag$$),
 	($$SELECT tag, sum((doc->'n')::int4) FROM ju, LATERAL unnest(ju.tags) AS tag GROUP BY tag$$),
 	($$SELECT tag, count(*) FROM ju, LATERAL unnest(ju.tags) AS tag WHERE (doc->'flag')::bool GROUP BY tag$$)
-) v(q);
+) v(q), LATERAL check_q(q);
 
-DROP TABLE st, tzc, ju;
-DROP FUNCTION answer(text), node_of(text), check_q(text), deep(int);
+-- a FILTER of a two-level aggregate over the elements: a numeric constant out of the range of a double, or one it cannot hold exactly, an int8 past 2^53, NaN and the infinities
+CREATE TABLE fl (id int PRIMARY KEY, items jsonb) WITH (autovacuum_enabled = false);
+INSERT INTO fl SELECT i, jsonb_build_array(jsonb_build_object('kind', 'k' || (i % 3), 'n', i % 10), jsonb_build_object('kind', 'k' || ((i + 1) % 3), 'n', CASE WHEN i % 500 = 0 THEN 9007199254740993 ELSE (i + 2) % 10 END))
+	FROM generate_series(1, 3000) i;
+CREATE INDEX fl_col ON fl USING sift_col (id, items) WITH (paths = 'items[]{kind text, n int8}');
+VACUUM ANALYZE fl;
+SET sift.agg_force = off;
+SET seq_page_cost = 10000;
+SET random_page_cost = 10000;
+SELECT c, (check_q(format($$SELECT kind, count(*) FILTER (WHERE fs >= %s), count(*) FILTER (WHERE fm >= %s) FROM (SELECT f.id, it.kind, sum(it.n) AS fs, min(it.n) AS fm
+	FROM fl f, jsonb_to_recordset(f.items) it(kind text, n int8) GROUP BY f.id, it.kind) s GROUP BY kind$$, c, c))).*
+FROM unnest(ARRAY['3.00000000000000000001', '1e400', '1e-400', '-1e400', '9007199254740993', $$'NaN'::numeric$$, $$'Infinity'::numeric$$, $$'-Infinity'::numeric$$]) c;
+RESET seq_page_cost;
+RESET random_page_cost;
+SET sift.agg_force = on;
+
+-- the ->> text of a member of a float8 map: the values the leaf holds and those it does not (an integer, a boolean, a numeric, a string, a JSON null, an object, a key some rows lack)
+CREATE TABLE jt (id int, m jsonb) WITH (autovacuum_enabled = false);
+INSERT INTO jt SELECT i, jsonb_build_object('i', i % 4, 'b', i % 2 = 0, 'x', (i % 3) + 0.25, 's', 's' || (i % 3), 'z', NULL::int, 'o', jsonb_build_object('a', i % 2))
+	|| CASE WHEN i % 5 = 0 THEN '{}'::jsonb ELSE '{"q": 1}' END FROM generate_series(1, 3000) i;
+CREATE INDEX jt_col ON jt USING sift_col (id, m) WITH (paths = 'm.* float8');
+VACUUM ANALYZE jt;
+SELECT k, (check_q(format($$SELECT m->>%L, count(*) FROM jt GROUP BY 1$$, k))).* FROM unnest(ARRAY['i', 'b', 'x', 's', 'z', 'o', 'q', 'nope']) k;
+
+DROP TABLE st, tzc, ju, fl, jt;
+DROP FUNCTION answer(text), node_of(text), check_q(text), deep(int), group_key(text);
