@@ -376,7 +376,7 @@ sift_hybrid_build_dict_plan(SiftHybridCtx *hx, const SiftHybEpochs *he, bool dom
 				}
 				else if (ds->d[i].kind == SIFT_DICT_KIND_ZSTD && ds->d[i].bytes != NULL)
 				{
-					pc->cdict[col] = sift_colz_zstd_create_cdict(ds->d[i].bytes, (Size) e->len, SIFT_ZSTD_L2_LEVEL);
+					pc->cdict[col] = sift_colz_zstd_create_cdict(ds->d[i].bytes, (Size) e->len);
 					if (pc->cdict[col] != NULL)
 					{
 						HybCdictCb *cb = MemoryContextAlloc(pc->cx, sizeof(HybCdictCb));

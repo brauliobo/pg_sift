@@ -425,7 +425,7 @@ build_str_codec(SiftBuildSharedCodecs *sc, const MergeColState *m, int c, SiftCo
 		pfree(sizes);
 		if (zlen >= SIFT_ZSTD_DICT_MIN_BYTES)
 		{
-			void	   *cdict = sift_colz_zstd_create_cdict(dict, zlen, SIFT_ZSTD_L2_LEVEL);
+			void	   *cdict = sift_colz_zstd_create_cdict(dict, zlen);
 
 			if (cdict != NULL)
 			{
@@ -832,7 +832,7 @@ sift_shared_codecs_deserialize(const SiftF2Rel *f, const void *blob, Size len)
 			void	   *cdict;
 
 			sift_p1_rd_bytes(&p, end, raw, rl);
-			cdict = sift_colz_zstd_create_cdict(raw, rl, SIFT_ZSTD_L2_LEVEL);
+			cdict = sift_colz_zstd_create_cdict(raw, rl);
 			if (cdict != NULL)
 			{
 				MemoryContextCallback *cb = MemoryContextAlloc(cx, sizeof(MemoryContextCallback));

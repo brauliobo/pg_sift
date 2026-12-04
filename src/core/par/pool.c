@@ -242,6 +242,7 @@ pool_main(void *p)
 	const int	id = worker->id;
 	uint64		seen = 0;
 
+	sift_colz_thread_init();
 	pthread_mutex_lock(&pool.mu);
 	for (;;)
 	{

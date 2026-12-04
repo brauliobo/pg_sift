@@ -17,6 +17,12 @@ sift_host_pin_heap(void)
 {
 }
 
+MemoryContext
+sift_host_codec_context(void)
+{
+	return TopMemoryContext;
+}
+
 /* ---------- the sort of the hits of an unbounded ranked search (bm25/hitspill.h): the hosts have none, so such a search fails past its memory ---------- */
 
 SiftHitSpill *

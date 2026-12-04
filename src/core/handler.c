@@ -327,6 +327,17 @@ sift_host_pin_heap(void)
 #endif
 }
 
+/* The workspaces of the codec contexts of the backend thread (col/compress.c) count in the cache budget; sift_colz_thread_fini gives them back at the idle trim of the backend */
+MemoryContext
+sift_host_codec_context(void)
+{
+	static MemoryContext codec_cx;
+
+	if (codec_cx == NULL)
+		codec_cx = sift_cache_create_context("sift cache codec");
+	return codec_cx;
+}
+
 /*
  * A session keeps the library it loaded first. A second file of pg_sift (another path, or the same one replaced where the server resolves it again) would define the settings a
  * second time and fail with "attempt to redefine parameter": say what happened instead.
