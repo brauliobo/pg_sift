@@ -3,9 +3,7 @@
  *   - a key of several fixed-width integer columns of at most 12 bytes in all (Q30, Q31, Q32, Q40, Q41) is packed into the 16 bytes of one inline slot key, so that the batch of a set of such keys
  *     takes the 16-ahead prefetching upsert of agg/ht/ht.h and builds no bytes, no arena and no hash of bytes;
  *   - the keys with a text column (Q10..Q18, Q33..Q39) build the bytes of the rows of a batch into one buffer, hash them in one pass, and upsert with the group and slot of a row SIFT_HT_PREFETCH
- *     rows ahead in the cache;
- *   - the minimum and the maximum of a text column (Q21, Q22, Q28) are one accumulator of the state of a group: the first 8 bytes of the string (big endian, so one compare of 64 bits orders two
- *     strings that differ in them) and the string, kept in a slab the groups share.
+ *     rows ahead in the cache.
  */
 #ifndef SIFT_AGG_GROUP_FAST_H
 #define SIFT_AGG_GROUP_FAST_H
@@ -74,52 +72,5 @@ extern void sift_wide_batch_upsert(SiftSaltedHT *ht, const SiftWideBatch *wb, ui
 
 /* slots[k] for the row sel[k] of the string vector kv, the one key of a wide table that has room for n groups (sift_ht_reserve): the bytes of a row are hashed where they are, and copied only when its group is new */
 extern void sift_str_batch_upsert(SiftSaltedHT *ht, const SiftVec *kv, const uint16 *sel, uint16 n, uint64 *hash, SiftAggSlot64 **slots);
-
-/* ---- the minimum and maximum of a text column ---- */
-
-#define SIFT_STRMM_INLINE_MAX	16u
-#define SIFT_STRMM_INLINE_CAP	UINT32_MAX
-
-/*
- * the state of a group: the same 32 bytes as AggAcc (agg/group/int.h). A best string of at most 16 bytes is the state itself (the first 8 bytes in pfx, the rest in u.tail, cap
- * SIFT_STRMM_INLINE_CAP); a longer one is in the slab, in a block that doubles when a longer string comes (cap bytes, which the group may overwrite), or is another state's (cap 0).
- */
-typedef struct SiftStrMM
-{
-	int64		n;				/* the strings offered: 0 for an empty state */
-	uint64		pfx;			/* the first 8 bytes of the best, big endian, zero padded */
-	union
-	{
-		uint8	   *ptr;		/* the best, when cap is not SIFT_STRMM_INLINE_CAP */
-		uint8		tail[8];	/* bytes 8 .. 15 of the best, when it is */
-	}			u;
-	uint32		len;
-	uint32		cap;
-} SiftStrMM;
-
-StaticAssertDecl(sizeof(SiftStrMM) == 32, "a text minimum is 32 bytes");
-
-/* The bytes of the best string: the block of the state, or buf (16 bytes) filled from the state when it holds them */
-static inline const uint8 *
-sift_strmm_bytes(const SiftStrMM *a, uint8 *buf)
-{
-	const uint64 be = __builtin_bswap64(a->pfx);
-
-	if (a->cap != SIFT_STRMM_INLINE_CAP)
-		return a->u.ptr;
-	memcpy(buf, &be, 8);
-	memcpy(buf + 8, a->u.tail, 8);
-	return buf;
-}
-
-typedef struct SiftStrSlab SiftStrSlab;
-
-extern SiftStrSlab *sift_strslab_new(MemoryContext cx);
-extern uint64 sift_strslab_bytes(const SiftStrSlab *sl);
-extern void sift_strslab_free(SiftStrSlab *sl);
-/* One string into the state: the least (is_min) or greatest of the strings under the order of their bytes (the C collation) */
-extern void sift_strmm_offer(SiftStrSlab *sl, SiftStrMM *a, bool is_min, const uint8 *p, uint32 len);
-/* The state s into d (s keeps its string, which d may point to) */
-extern void sift_strmm_merge(SiftStrMM *d, const SiftStrMM *s, bool is_min);
 
 #endif							/* SIFT_AGG_GROUP_FAST_H */

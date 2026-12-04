@@ -219,12 +219,6 @@ group_agg_datum(const SiftAggGroup *g, const SiftAggCall *a, const AggAcc *acc, 
 			*isnull = acc->n == 0;
 			if (acc->n == 0)
 				return (Datum) 0;
-			if (sift_agg_class(a->arg.typid) == SAGG_C_TEXT)
-			{
-				uint8		buf[16];
-
-				return PointerGetDatum(cstring_to_text_with_len((const char *) sift_strmm_bytes((const SiftStrMM *) acc, buf), ((const SiftStrMM *) acc)->len));
-			}
 			if (a->arg.typid == FLOAT4OID)
 				return Float4GetDatum((float4) acc_f64(acc));
 			if (a->arg.typid == FLOAT8OID)

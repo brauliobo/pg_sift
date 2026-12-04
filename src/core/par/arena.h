@@ -50,15 +50,16 @@ sift_arena_init(SiftArena *a, void *slab, size_t cap)
 	a->high_water = 0;
 }
 
-/* NULL when the arena cannot hold n more bytes at the alignment (a power of two) */
+/* NULL when the arena cannot hold n more bytes at the alignment (a power of two); no sum here can wrap, whatever n */
 static inline void *
 sift_arena_alloc(SiftArena *a, size_t n, size_t align)
 {
-	uintptr_t	at = ((uintptr_t) a->base + a->used + (align - 1)) & ~((uintptr_t) align - 1);
-	size_t		off = at - (uintptr_t) a->base;
+	const size_t pad = (size_t) (-((uintptr_t) a->base + a->used)) & (align - 1);
+	size_t		off;
 
-	if (unlikely(n > a->cap || off > a->cap - n))
+	if (unlikely(pad > a->cap - a->used || n > a->cap - a->used - pad))
 		return NULL;
+	off = a->used + pad;
 	a->used = off + n;
 	if (a->used > a->high_water)
 		a->high_water = a->used;

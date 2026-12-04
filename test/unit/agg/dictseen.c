@@ -26,9 +26,33 @@ test_cap_past_1gb_keeps_one_allocation(void)
 	}
 }
 
+static void
+count_emit(void *arg, const void *bytes, uint32 len)
+{
+	(*(int *) arg)++;
+}
+
+/* The empty string as the first of a set: no byte of an arena that does not exist yet is copied or compared (UBSan) */
+static void
+test_empty_string_first(void)
+{
+	SiftDictSeen *d = sift_dictseen_create(NULL, 1 << 20);
+	int			n = 0;
+
+	seen_add(d, "", 0);
+	seen_add(d, "", 0);
+	seen_add(d, "a", 1);
+	seen_add(d, "", 0);
+	SIFT_CHECK(d->ht_used == 2 && d->arena != NULL && d->arena_len == 1);
+	sift_dictseen_drain(d, count_emit, &n);
+	SIFT_CHECK(n == 2);
+	sift_dictseen_free(d);
+}
+
 int
 main(void)
 {
+	test_empty_string_first();
 	test_cap_past_1gb_keeps_one_allocation();
 	return sift_check_summary();
 }

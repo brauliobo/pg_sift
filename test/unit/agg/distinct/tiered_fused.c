@@ -206,9 +206,26 @@ test_fused_distinct_and_buckets(void)
 	sift_fused_free(f);
 }
 
+/* The move of a fused set to buckets counts the array of the buckets and the first room of each it fills */
+static void
+test_fused_buckets_count_their_first_room(void)
+{
+	SiftFusedDistinct *f = sift_fused_create_ex(CurrentMemoryContext, 16 * 1024 * 1024, 64);
+	uint64		v = 0;
+
+	while ((f->count + 1) * 10 <= f->cap * 7)
+		SIFT_CHECK(sift_fused_add(f, 0, v++, 1));
+	f->budget = sift_fused_bytes(f) + (f->count + 1) * 2 * sizeof(SiftFusedEntry);
+	SIFT_CHECK(!sift_fused_add(f, 0, v, 1));
+	SIFT_CHECKF(f->bk == NULL && sift_fused_bytes(f) <= f->budget, "%llu bytes in buckets past a budget of %llu", (unsigned long long) sift_fused_bytes(f),
+				(unsigned long long) f->budget);
+	sift_fused_free(f);
+}
+
 int
 main(void)
 {
+	test_fused_buckets_count_their_first_room();
 	test_tiered_inline_and_transitions();
 	test_tiered_dense_bitset_and_expand();
 	test_tiered_budget_exhaustion_preserves_state();

@@ -705,7 +705,6 @@ extern bool sift_agg_group_absorb(SiftAggGroup *into, SiftAggGroup *from);
 /* A row of a COUNT(DISTINCT) of a participant of a parallel run: the bytes of its key (the group and the value, or the value of a set of no keys) */
 typedef void (*SiftAggDistPut) (void *arg, uint32 set_idx, uint32 slot, const void *bytes, uint32 len);
 extern void sift_agg_group_scan_sink(SiftAggGroup *g, SiftAggDistPut put, void *arg);
-extern void sift_agg_group_recycle(SiftAggGroup *g);
 extern Datum sift_agg_i128_numeric(SiftI128 v);
 /* v * 10^-scale as the numeric PostgreSQL makes of the digits: the scale is its display scale */
 extern Datum sift_agg_scaled_numeric(SiftI128 v, int scale);

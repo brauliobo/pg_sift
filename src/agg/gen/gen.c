@@ -818,26 +818,29 @@ agg_gen_limit(const AggGen *gen)
 	return gen->limit;
 }
 
+/* The bytes of the contexts of the states, each read at once; their child contexts are walked on every 64th call, or when the sum nears the limit */
 uint64
 agg_gen_bytes(AggGen *gen)
 {
-	uint64		bytes = MemoryContextMemAllocated(gen->res, false);
-	const bool	sample = (gen->mem_checks++ & 63) == 0 || bytes + gen->nested_bytes > gen->limit / 2;
-	uint64		nested = sample ? MemoryContextMemAllocated(gen->res, true) - bytes : 0;
+	const uint64 res = MemoryContextMemAllocated(gen->res, false);
+	uint64		bytes = res;
+	uint64		nested;
 
+	for (int j = 0; j < gen->spec->naggs; j++)
+		if (gen->agg[j] != NULL)
+			bytes += gen->agg[j]->cx->ecxt_per_tuple_memory->mem_allocated;
+	if ((gen->mem_checks++ & 63) != 0 && bytes + gen->nested_bytes <= gen->limit / 2)
+		return bytes + gen->nested_bytes;
+	nested = MemoryContextMemAllocated(gen->res, true) - res;
 	for (int j = 0; j < gen->spec->naggs; j++)
 		if (gen->agg[j] != NULL)
 		{
 			MemoryContext cx = gen->agg[j]->cx->ecxt_per_tuple_memory;
-			const Size	local = cx->mem_allocated;
 
-			bytes += local;
-			if (sample)
-				nested += MemoryContextMemAllocated(cx, true) - local;
+			nested += MemoryContextMemAllocated(cx, true) - cx->mem_allocated;
 		}
-	if (sample)
-		gen->nested_bytes = nested;
-	return bytes + gen->nested_bytes;
+	gen->nested_bytes = nested;
+	return bytes + nested;
 }
 
 bool

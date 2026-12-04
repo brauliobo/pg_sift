@@ -504,10 +504,12 @@ static bool
 to_buckets(SiftDu64G *d)
 {
 	DuPair	   *old = d->tab;
+	const uint64 first = Min(d->count, (uint64) DU64G_BUCKETS) * DU64G_BUCKET_FIRST;
 
-	if (sift_du64g_bytes(d) + d->count * 2 * sizeof(DuPair) > d->budget)
+	if (sift_du64g_bytes(d) + DU64G_BUCKETS * sizeof(DuBucket) + (d->count * 2 + first) * sizeof(DuPair) > d->budget)
 		return false;
 	d->bk = MemoryContextAllocZero(d->cx, DU64G_BUCKETS * sizeof(DuBucket));
+	d->bk_bytes = DU64G_BUCKETS * sizeof(DuBucket);
 	for (uint64 i = 0; i < d->cap; i++)
 		if (old[i].gid1 != 0)
 			bucket_push(d, old[i].gid1 - 1, old[i].val, pair_hash(old[i].val, old[i].gid1 - 1));

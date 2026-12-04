@@ -83,12 +83,14 @@ sift_alloc0(size_t n)
 	return likely(sc == NULL) ? palloc0(n) : memset(scoped_alloc(sc, n, SIFT_ARENA_ALIGN), 0, n);
 }
 
+/* A pointer of an arena may be its end: what an allocation of 0 bytes at a full arena returns */
 void
 sift_free(void *p)
 {
 	for (SiftScope *sc = sift_scope; sc != NULL; sc = sc->prev)
-		if ((uint8 *) p >= sc->arena->base && (uint8 *) p < sc->arena->base + sc->arena->cap)
+		if ((uint8 *) p >= sc->arena->base && (uint8 *) p <= sc->arena->base + sc->arena->cap)
 			return;
+	Assert(sift_scope == NULL);
 	pfree(p);
 }
 

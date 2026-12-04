@@ -55,9 +55,12 @@ typedef struct SiftRadixShape
 	uint64		(*held) (const struct SiftRadixShape *sh);
 } SiftRadixShape;
 
+/* A shape whose groups have count(DISTINCT) sets keeps them in a state block of its own, and ships them as records of values that no flush of the caller makes */
 static inline void
 sift_rec_table_init(SiftSaltedHT *ht, uint32 slots, const SiftRadixShape *shape)
 {
+	SIFT_INVARIANT(shape->ext_dist_off == SIFT_HT_NO_EXT || (!shape->inline_ext && shape->flush == NULL),
+				   "a group table keeps its count(DISTINCT) sets in an inline state or flushes them as the caller's records");
 	sift_ht_init_ex(ht, slots, shape->wide_key, shape->ext_stride, shape->ext_dist_off);
 	ht->inline_ext = shape->inline_ext;
 }

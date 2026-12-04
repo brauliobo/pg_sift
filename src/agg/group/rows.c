@@ -245,7 +245,7 @@ row_write(AggRows *rs, uint32 part, const char *rec, uint32 len)
 		rs->stage[part] = palloc(rs->stage_bytes);
 		MemoryContextSwitchTo(old);
 	}
-	if (rs->used[part] + len > rs->stage_bytes)
+	if ((uint64) rs->used[part] + len > rs->stage_bytes)
 		stage_flush(rs, part);
 	if (len > rs->stage_bytes)
 		BufFileWrite(out->file, rec, len);
@@ -731,6 +731,7 @@ out_seal(AggRows *rs)
 
 			stage_flush(rs, p);
 			pfree(rs->stage[p]);
+			rs->stage[p] = NULL;
 			file.level = rs->level + 1;
 			file.sort = file.level >= ROW_MAX_LEVEL || file.rows >= input_rows - input_rows / 4;
 			pending_push(rs, file);
@@ -773,9 +774,7 @@ group_rows_replay(SiftAggGroup *g)
 	if (rs->sort == NULL && rs->npending == 0)
 		return false;
 	old = MemoryContextSwitchTo(g->cx);
-	sift_agg_group_recycle(g);
-	if (g->gen != NULL)
-		agg_gen_restart(g->gen);
+	group_reset_state(g, AGG_RESET_RECYCLE);
 	rows_unlock(g);
 	if (rs->sort == NULL)
 	{

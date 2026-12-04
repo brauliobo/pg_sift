@@ -146,13 +146,6 @@ fold_row(SiftAggGroup *g, const SiftAggCall *a, AggAcc *acc, const SiftVec *v, c
 			{
 				const bool	mn = a->kind == SAGG_MIN;
 
-				if (v->type == SVEC_STRVIEW)
-				{
-					const SiftStrView *sv = &((const SiftStrView *) v->data)[r];
-
-					sift_strmm_offer(g->slab, (SiftStrMM *) acc, mn, sift_strview_bytes(sv), sv->len);
-					break;
-				}
 				if (v->type == SVEC_F64)
 				{
 					double		x = ((const double *) v->data)[r];
@@ -646,11 +639,6 @@ group_merge_acc(SiftAggGroup *g, const SiftAggCall *a, AggAcc *d, const AggAcc *
 		agg_gen_combine(g->gen, (int) (a - g->spec->agg), d, s);
 	else if (group_is_ext(a))
 		group_ext_merge(g, a, d, s);
-	else if (group_is_text_mm(a))
-	{
-		if (s->n != 0)
-			sift_strmm_merge((SiftStrMM *) d, (const SiftStrMM *) s, a->kind == SAGG_MIN);
-	}
 	else
 		sift_agg_acc_combine(group_acc_op(a), d, s);
 }
@@ -739,32 +727,6 @@ sift_agg_group_scan_sink(SiftAggGroup *g, SiftAggDistPut put, void *arg)
 	g->dist_budget = 0;
 }
 
-/* The state of a partition that did not spill, emptied for the records of the next partition: its tables and buffers stay */
-void
-sift_agg_group_recycle(SiftAggGroup *g)
-{
-	SIFT_INVARIANT(!g->spilled, "a state whose tables went to the spill was recycled");
-	SIFT_INVARIANT(!g->fold_owed, "a state was recycled before its grouping sets were summed");
-	for (int s = 0; s < g->nsets; s++)
-	{
-		AggSet	   *set = &g->set[s];
-
-		group_compact_free(set);
-		if (set->nk == 0)
-			memset(set->plain, 0, Max(g->spec->naggs, 1) * sizeof(AggAcc));
-		else
-			sift_ht_clear(&set->ht);
-		set->plain_row = false;
-		set->emitted = false;
-	}
-	g->fold_off = false;
-	group_dist_recycle(g);
-	group_bulk_free(g);
-	if (g->gen != NULL)
-		agg_gen_release(g->gen);
-	sift_tarena_reset(&g->tx);
-}
-
 /* the group tables of the sets that have no compact table to take the groups first */
 static void
 presize(SiftAggGroup *g)
@@ -806,9 +768,6 @@ sift_agg_group_new_within(const SiftAggSpec *spec, MemoryContext cx, TupleDesc d
 	sift_hbytes_init(&g->kbuf, cx);
 	for (int s = 0; s < g->nsets; s++)
 		set_init(g, &g->set[s], spec->nsets == 0 ? all : spec->set_mask[s]);
-	for (int j = 0; j < spec->naggs; j++)
-		if (group_is_text_mm(&spec->agg[j]) && g->slab == NULL)
-			g->slab = sift_strslab_new(cx);
 	if (sift_agg_spec_has_gen(spec))
 		g->gen = agg_gen_new(spec, cx, g->budget);
 	group_spill_own(g);
@@ -961,8 +920,6 @@ sift_agg_group_free(SiftAggGroup *g)
 		agg_gen_free(g->gen);
 	if (g->wb.buf != NULL)
 		sift_wide_batch_free(&g->wb);
-	if (g->slab != NULL)
-		sift_strslab_free(g->slab);
 	for (int s = 0; s < g->nsets; s++)
 		if (g->set[s].spill != NULL)
 		{

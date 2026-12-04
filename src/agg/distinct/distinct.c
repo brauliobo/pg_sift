@@ -290,8 +290,10 @@ dist_scratch(SiftDistinct *d, Size need)
 	{
 		if (d->scratch != NULL)
 			pfree(d->scratch);
+		d->scratch = NULL;
+		d->scratch_cap = 0;
+		d->scratch = MemoryContextAllocHuge(d->cx, Max(need, 256));
 		d->scratch_cap = Max(need, 256);
-		d->scratch = MemoryContextAllocHuge(d->cx, d->scratch_cap);
 	}
 }
 
@@ -353,14 +355,15 @@ dist_nparts(const SiftDistinct *d)
 static void
 dist_put_spill(SiftDistinct *d, uint32 part, uint64 hash, uint32 slot, const void *key, uint32 len)
 {
-	const uint32 n = len + (uint32) sizeof(uint32);
+	uint32		n;
 	uint8	   *rec;
 
 	if (sift_dist_cache_seen(d->cache, hash, slot, key, len))
 		return;
-	if ((uint64) n + DIST_SORT_EXTRA > MaxAllocSize)
+	if ((uint64) len + sizeof(uint32) + DIST_SORT_EXTRA > MaxAllocSize)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("a COUNT(DISTINCT) value is over 1 GB"),
 						errdetail("A spilled value is written as one record."), errhint("Count shorter values.")));
+	n = len + (uint32) sizeof(uint32);
 	dist_scratch(d, n > DIST_PACK_MAX ? n + 1 : 2 * n + n / 8 + 2);
 	rec = d->scratch + 1;
 	memcpy(rec, &slot, sizeof(uint32));

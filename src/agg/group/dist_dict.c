@@ -40,11 +40,11 @@ pairs_of(SiftAggGroup *g, AggSet *set, uint32 slot, const SiftDictSrc *src)
 {
 	AggDictPairs *p;
 
-	if (set->dpairs == NULL)
-		set->dpairs = MemoryContextAllocZero(g->cx, g->ndist * sizeof(AggDictPairs *));
-	p = set->dpairs[slot];
+	if (set->dstate.dpairs == NULL)
+		set->dstate.dpairs = MemoryContextAllocZero(g->cx, g->ndist * sizeof(AggDictPairs *));
+	p = set->dstate.dpairs[slot];
 	if (p == NULL)
-		p = set->dpairs[slot] = MemoryContextAllocZero(g->cx, sizeof(AggDictPairs));
+		p = set->dstate.dpairs[slot] = MemoryContextAllocZero(g->cx, sizeof(AggDictPairs));
 	if (src->gen == 0 || p->cur == 0 || p->gen != src->gen || p->n != src->n || p->bytes != src->off[src->n] || p->ht_gen != set->ht.gen)
 	{
 		pairs_next_epoch(p);
@@ -101,10 +101,10 @@ group_dist_dict_rows(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argvec
 void
 group_dist_dict_pairs_free(SiftAggGroup *g, AggSet *set)
 {
-	for (int k = 0; set->dpairs != NULL && k < g->ndist; k++)
-		if (set->dpairs[k] != NULL)
-			pfree(set->dpairs[k]);
-	if (set->dpairs != NULL)
-		pfree(set->dpairs);
-	set->dpairs = NULL;
+	for (int k = 0; set->dstate.dpairs != NULL && k < g->ndist; k++)
+		if (set->dstate.dpairs[k] != NULL)
+			pfree(set->dstate.dpairs[k]);
+	if (set->dstate.dpairs != NULL)
+		pfree(set->dstate.dpairs);
+	set->dstate.dpairs = NULL;
 }

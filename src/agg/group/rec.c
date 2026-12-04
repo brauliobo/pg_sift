@@ -106,7 +106,7 @@ sift_agg_group_bulk_begin(SiftAggGroup *g, uint64 records)
 	MemoryContext old;
 
 	if (g->bulk != NULL || spec->nsets != 0 || g->set[0].nk != spec->nkeys || spec->nkeys == 0 || spec->topk != 0 || g->gkeys != NULL || g->ndist != 0 || g->nfilters != 0 ||
-		g->gen != NULL || g->slab != NULL || bulk_bytes(spec, records) > Min(g->budget, MaxAllocSize))
+		g->gen != NULL || bulk_bytes(spec, records) > Min(g->budget, MaxAllocSize))
 		return false;
 	for (int k = 0; k < spec->nkeys; k++)
 		if (sift_agg_class(spec->key[k].typid) != SAGG_C_I32 && sift_agg_class(spec->key[k].typid) != SAGG_C_I64)
@@ -291,6 +291,7 @@ sift_agg_group_absorb(SiftAggGroup *into, SiftAggGroup *from)
 				   (from->spec->nkeys == into->spec->nkeys && from->spec->naggs == into->spec->naggs &&
 					from->spec->key == into->spec->key && from->spec->agg == into->spec->agg)),
 				   "a table takes the groups of a table of its own statement and one set of keys");
+	SIFT_INVARIANT(into->gkeys == NULL && from->gkeys == NULL, "a table took the groups of another whose generic keys are codes of its own dictionary");
 	into->dist_done = true;		/* the groups come with the counts of their distinct values, as records do */
 	if (fs->nk == 0)
 	{

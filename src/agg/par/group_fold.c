@@ -423,7 +423,7 @@ par_local_load(const void *local)
 {
 	const ParLocal *l = local;
 	const SiftAggGroup *g = l->g;
-	uint64		bytes = g->tx.cap + (g->slab != NULL ? sift_strslab_bytes(g->slab) : 0) + (g->gen != NULL ? agg_gen_bytes(g->gen) : 0) + l->rec_cap + l->tail.cap + l->keys.cap;
+	uint64		bytes = g->tx.cap + (g->gen != NULL ? agg_gen_bytes(g->gen) : 0) + l->rec_cap + l->tail.cap + l->keys.cap;
 
 	if (g->gkeys != NULL)
 		bytes += sift_agg_genkeys_bytes(g->gkeys);
@@ -460,22 +460,13 @@ release_exported(ParLocal *l)
 	l->rec_cap = 0;
 	if (g->gkeys != NULL)
 	{
-		sift_agg_genkeys_reset(g->gkeys);
 		sift_hbytes_free(&l->keys);
 		sift_hbytes_init(&l->keys, l->cx);
 	}
 	sift_hbytes_free(&l->tail);
 	sift_hbytes_init(&l->tail, l->cx);
 	MemoryContextSwitchTo(old);
-	for (int s = 0; s < g->nsets; s++)
-		if (g->set[s].nk > 0)
-			sift_ht_shrink_to(&g->set[s].ht, SIFT_SPILL_LOCAL_CAP);
-	sift_tarena_reset(&g->tx);
-	if (g->slab != NULL)
-	{
-		sift_strslab_free(g->slab);
-		g->slab = sift_strslab_new(g->cx);
-	}
+	group_reset_state(g, AGG_RESET_EXPORT);
 }
 
 static void
@@ -628,8 +619,6 @@ par_local_export(void *local, const SiftAggRecSink *sink)
 			export_plain(l, s, sink->put, sink->arg);
 		else
 			export_groups(l, s, sink);
-	if (l->g->gen != NULL)
-		agg_gen_release(l->g->gen);
 	release_exported(l);
 }
 
@@ -844,11 +833,7 @@ par_local_reset(void *local)
 		return false;
 	if (l->dist != NULL)
 		sift_agg_par_dist_reset(l->dist);
-	sift_agg_group_recycle(l->g);
-	if (l->g->gkeys != NULL)
-		sift_agg_genkeys_reset(l->g->gkeys);
-	if (l->g->gen != NULL)
-		agg_gen_restart(l->g->gen);
+	group_reset_state(l->g, AGG_RESET_RECYCLE);
 	return true;
 }
 

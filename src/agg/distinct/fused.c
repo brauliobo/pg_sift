@@ -246,10 +246,12 @@ static bool
 to_buckets(SiftFusedDistinct *f)
 {
 	SiftFusedEntry *old = f->tab;
+	const uint64 first = Min(f->count, (uint64) FUSED_BUCKETS) * FUSED_BUCKET_FIRST;
 
-	if (sift_fused_bytes(f) + f->count * 2 * sizeof(SiftFusedEntry) > f->budget)
+	if (sift_fused_bytes(f) + FUSED_BUCKETS * sizeof(FusedBucket) + (f->count * 2 + first) * sizeof(SiftFusedEntry) > f->budget)
 		return false;
 	f->bk = MemoryContextAllocZero(f->cx, FUSED_BUCKETS * sizeof(FusedBucket));
+	f->bk_bytes = FUSED_BUCKETS * sizeof(FusedBucket);
 	for (uint64 i = 0; i < f->cap; i++)
 		if (old[i].gid1 != 0)
 			bucket_push(f, old[i].gid1 - 1, old[i].val, old[i].mask, sift_du64_pair_hash(old[i].val, old[i].gid1 - 1));

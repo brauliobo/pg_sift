@@ -166,7 +166,7 @@ seen_add(SiftDictSeen *d, const char *p, uint32 len)
 	for (at = slot_of(h, d->ht_cap); d->ht[at].hash != 0; at = (at + 1) & (d->ht_cap - 1))
 		if (d->ht[at].hash == h && d->ht[at].len == len && memcmp(d->arena + d->ht[at].off, p, len) == 0)
 			return;
-	if (d->arena_len + len > d->arena_cap)
+	if (d->arena == NULL || d->arena_len + len > d->arena_cap)
 	{
 		d->arena_cap = Max(Max(2 * d->arena_cap, d->arena_len + len), 4096);
 		d->arena = d->arena == NULL ? MemoryContextAlloc(d->cx, d->arena_cap) : repalloc(d->arena, d->arena_cap);

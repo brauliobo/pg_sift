@@ -104,9 +104,9 @@ sift_keytab_init_direct(SiftKeyTab *t, SiftArena *a, SiftKeyShape sh, int64 lo, 
 static bool
 grow(SiftKeyTab *t)
 {
-	if (t->count == t->ecap && !ents_alloc(t, t->ecap * 2))
+	if (t->count == t->ecap && (t->ecap > PG_UINT32_MAX / 2 || !ents_alloc(t, t->ecap * 2)))
 		return false;
-	return (uint64) (t->count + 1) * 2 <= t->scap || slots_alloc(t, t->scap * 2);
+	return (uint64) (t->count + 1) * 2 <= t->scap || (t->scap <= PG_UINT32_MAX / 2 && slots_alloc(t, t->scap * 2));
 }
 
 static uint32

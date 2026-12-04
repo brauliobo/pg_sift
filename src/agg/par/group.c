@@ -72,7 +72,6 @@ typedef struct Walk
 	int			t;
 	SiftCompact *from;			/* the table that is walked */
 	SiftCompact *to;			/* merge: where the groups go */
-	uint64	   *bytes;			/* spill: the bytes of the partial aggregates of the groups */
 } Walk;
 
 typedef bool (*WalkFn) (const Walk *wk, const SiftParGroupRow *r);
@@ -107,11 +106,17 @@ spill_row(const Walk *wk, const SiftParGroupRow *r)
 	return pgk_put(wk->from, &wk->g->sp, &wk->g->w[wk->t].pa, true, r);
 }
 
+/* The rows fn writes to out for the groups of the walk: all of them, or none (false) */
 static bool
-size_row(const Walk *wk, const SiftParGroupRow *r)
+radix_whole(SiftRadixOut *out, const Walk *wk, WalkFn fn)
 {
-	*wk->bytes += pgk_rec_size(&wk->g->sp, true, r);
-	return true;
+	SiftRadixMark m;
+
+	sift_radix_mark(out, &m);
+	if (table_each(wk, fn))
+		return true;
+	sift_radix_rewind(out, &m);
+	return false;
 }
 
 /* The groups of the table of a thread as partial aggregates in the partitions, and the thread goes on in the second regime: all of them or, with no room, none (false, nothing written) */
@@ -119,14 +124,10 @@ static bool
 spill_local(SiftParGroup *g, int t, SiftErr *err)
 {
 	GroupWorker *w = &g->w[t];
-	uint64		bytes = 0;
-	const Walk	wk = {.g = g,.t = t,.from = &w->local,.bytes = &bytes};
+	const Walk	wk = {.g = g,.t = t,.from = &w->local};
 
-	table_each(&wk, size_row);
-	if (!sift_radix_fits(&w->pa, bytes))
+	if (!radix_whole(&w->pa, &wk, spill_row))
 		return fail_mem(err, NO_ROOM);
-	if (!table_each(&wk, spill_row))
-		return fail_bug(err, "parallel aggregation: a spill that fits did not fit");
 	memset(w->local.tab, 0, w->local.cap * w->local.sw * sizeof(uint64));
 	memset(w->local.null_group, 0, sizeof(w->local.null_group));
 	w->local.count = 0;
@@ -311,13 +312,13 @@ ent_store(void *dst, const void *cand, SiftParTopK *tk)
 
 		if (sift_par_group_is_str(sp, j) && len != SIFT_STR_NULL && (e->buf[j] == NULL || len > e->scap[j]))
 		{
-			const uint32 cap = pg_nextpower2_32(Max(64, len));
-			uint8	   *buf = sift_arena_alloc(str, cap, 8);
+			const uint64 cap = pg_nextpower2_64(Max(64, len));
+			uint8	   *buf = cap <= PG_UINT32_MAX ? sift_arena_alloc(str, cap, 8) : NULL;
 
 			if (buf == NULL)
 				return false;
 			e->buf[j] = buf;
-			e->scap[j] = cap;
+			e->scap[j] = (uint32) cap;
 		}
 	}
 	e->row = *r;
@@ -351,16 +352,7 @@ merge_row(const Walk *wk, const SiftParGroupRow *r)
 static bool
 deliver_table(const Walk *wk)
 {
-	uint64		bytes = 0;
-	const Walk	sz = {.g = wk->g,.t = wk->t,.from = wk->from,.bytes = &bytes};
-
-	if (wk->g->sp.topk == 0)
-	{
-		table_each(&sz, size_row);
-		if (!sift_radix_fits(&wk->g->w[wk->t].fin, bytes))
-			return false;
-	}
-	return table_each(wk, deliver_row);
+	return wk->g->sp.topk != 0 ? table_each(wk, deliver_row) : radix_whole(&wk->g->w[wk->t].fin, wk, deliver_row);
 }
 
 /* the table of a partition or a merge, in the work arena of thread t, for about `groups` groups */

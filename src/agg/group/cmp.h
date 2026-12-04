@@ -71,13 +71,6 @@ typedef struct SiftCompact
 	uint64		rows;
 	AggAcc	   *emit_acc;
 	uint64		null_group[CMP_MAX_WORDS];	/* kw 1: the group of the rows whose key is NULL */
-	bool		has_gid;		/* the statement has COUNT(DISTINCT): each group has a number, the word gidw of its slot, in the order the groups came */
-	int			gidw;
-	uint32		ngid;
-	uint64	   *dv;				/* the count of each group of each COUNT(DISTINCT), ngid for each, once the scan has ended */
-	const uint64 **by_gid;		/* the slot of each group, as far as by_n of them: made when the keys of the groups are asked by number */
-	uint32		by_n;
-	bool		flush_after;	/* a COUNT(DISTINCT) of the batch went to the exact set: the table is flushed when the batch is done */
 } SiftCompact;
 
 static inline uint64
@@ -129,7 +122,7 @@ cmp_slot_words(int need)
 }
 
 /*
- * The layout of the slots of the table of c->kw key words (strk: the text key's place, or -1), c->nsum sums and, with has_gid, a group number: c->sw and the words of the parts of a slot. cnt_hi: the
+ * The layout of the slots of the table of c->kw key words (strk: the text key's place, or -1) and c->nsum sums: c->sw and the words of the parts of a slot. cnt_hi: the
  * count takes the upper half of key word 1, when the keys are two words with a text in neither and word 1 has no bit above 31 (a packed key whose null flags are clear, key1_u32). false when the
  * slot would pass CMP_MAX_WORDS.
  */

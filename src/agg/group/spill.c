@@ -21,6 +21,7 @@
 #include "agg/group/int.h"
 #include "agg/datum.h"
 #include "agg/gen/gen.h"
+#include "agg/group/compact.h"
 #include "agg/group/rows.h"
 
 #define OWN_REC		SIFT_REC_OWN
@@ -35,8 +36,6 @@ group_group_bytes(const SiftAggGroup *g)
 
 	if (g->gen != NULL)
 		bytes += agg_gen_bytes(g->gen);
-	if (g->slab != NULL)
-		bytes += sift_strslab_bytes(g->slab);
 	for (int s = 0; s < g->nsets; s++)
 	{
 		const SiftSaltedHT *ht = &g->set[s].ht;
@@ -59,17 +58,17 @@ dist_live_bytes(const SiftAggGroup *g)
 	{
 		const AggSet *set = &g->set[s];
 
-		if (set->dist != NULL)
-			bytes += Max(sift_distinct_bytes(set->dist), sift_distinct_stats(set->dist)->peak_bytes);
-		for (int k = 0; set->flat != NULL && k < g->ndist; k++)
-			if (set->flat[k] != NULL)
-				bytes += sift_du64_bytes(set->flat[k]);
-		for (int k = 0; set->gflat != NULL && k < g->ndist; k++)
-			if (set->gflat[k] != NULL)
-				bytes += sift_du64g_bytes(set->gflat[k]);
-		for (int k = 0; set->dict != NULL && k < g->ndist; k++)
-			if (set->dict[k].seen != NULL)
-				bytes += sift_dictseen_bytes(set->dict[k].seen);
+		if (set->dstate.dist != NULL)
+			bytes += Max(sift_distinct_bytes(set->dstate.dist), sift_distinct_stats(set->dstate.dist)->peak_bytes);
+		for (int k = 0; set->dstate.flat != NULL && k < g->ndist; k++)
+			if (set->dstate.flat[k] != NULL)
+				bytes += sift_du64_bytes(set->dstate.flat[k]);
+		for (int k = 0; set->dstate.gflat != NULL && k < g->ndist; k++)
+			if (set->dstate.gflat[k] != NULL)
+				bytes += sift_du64g_bytes(set->dstate.gflat[k]);
+		for (int k = 0; set->dstate.dict != NULL && k < g->ndist; k++)
+			if (set->dstate.dict[k].seen != NULL)
+				bytes += sift_dictseen_bytes(set->dstate.dict[k].seen);
 		bytes += group_dist_tiered_live_bytes(g, set);
 	}
 	return bytes;
@@ -445,21 +444,58 @@ tx_reset(SiftAggGroup *g)
 	MemoryContextDelete(tmp);
 }
 
-/*
- * The values the groups of the tables point to are given back, when no table of the state holds a code or an offset into them (a compact table holds codes, a locked one does not spill). The values of
- * the generic keys stay while a batch is folded: the codes of its rows still to come stand for them.
- */
+static void
+recycle_sets(SiftAggGroup *g)
+{
+	SIFT_INVARIANT(!g->spilled, "a state whose tables went to the spill was recycled");
+	SIFT_INVARIANT(!g->fold_owed, "a state was recycled before its grouping sets were summed");
+	for (int s = 0; s < g->nsets; s++)
+	{
+		AggSet	   *set = &g->set[s];
+
+		group_compact_free(set);
+		if (set->nk == 0)
+			memset(set->plain, 0, Max(g->spec->naggs, 1) * sizeof(AggAcc));
+		else
+			sift_ht_clear(&set->ht);
+		set->plain_row = false;
+		set->emitted = false;
+	}
+	g->fold_off = false;
+	group_dist_recycle(g);
+	group_bulk_free(g);
+}
+
+void
+group_reset_state(SiftAggGroup *g, AggResetMode mode)
+{
+	SIFT_INVARIANT(mode == AGG_RESET_SPILL || !g->codes_in_flight, "the values of the groups were given back while a batch holds their codes");
+	if (mode == AGG_RESET_RECYCLE)
+		recycle_sets(g);
+	else if (mode == AGG_RESET_EXPORT)
+		for (int s = 0; s < g->nsets; s++)
+			if (g->set[s].nk > 0)
+				sift_ht_shrink_to(&g->set[s].ht, SIFT_SPILL_LOCAL_CAP);
+	if (g->gkeys != NULL && !g->codes_in_flight)
+		sift_agg_genkeys_reset(g->gkeys);
+	if (g->gen != NULL && mode == AGG_RESET_RECYCLE)
+		agg_gen_restart(g->gen);
+	else if (g->gen != NULL)
+		agg_gen_release(g->gen);
+	if (mode == AGG_RESET_SPILL)
+		tx_reset(g);
+	else
+		sift_tarena_reset(&g->tx);
+}
+
+/* The values the groups of the tables point to are given back when no table of the state holds a code or an offset into them (a compact table holds codes, a locked one does not spill) */
 static void
 values_reset(SiftAggGroup *g)
 {
 	for (int s = 0; s < g->nsets; s++)
 		if (g->set[s].cmp != NULL || (g->set[s].nk > 0 && g->set[s].ht.count > 0))
 			return;
-	if (g->gkeys != NULL && !g->codes_in_flight)
-		sift_agg_genkeys_reset(g->gkeys);
-	if (g->gen != NULL)
-		agg_gen_release(g->gen);
-	tx_reset(g);
+	group_reset_state(g, AGG_RESET_SPILL);
 }
 
 static void
@@ -601,20 +637,16 @@ group_spill_set(SiftAggGroup *g, AggSet *set)
 {
 	if (set->nk == 0 || set->ht.count == 0 || set->ht.lock_at != 0)
 		return;
-	group_dist_flush_set(g, set);
-	if (!group_dist_groups_in_pairs(g, set))
+	group_dist_enter_spill(g, set);
+	if (set->spill == NULL)
 	{
-		if (set->spill == NULL)
-		{
-			const uint64 buffers = Max((g->budget - g->dist_budget) / 2, 2 * 1024 * 1024);
-			MemoryContext old = MemoryContextSwitchTo(g->cx);
+		const uint64 buffers = Max((g->budget - g->dist_budget) / 2, 2 * 1024 * 1024);
+		MemoryContext old = MemoryContextSwitchTo(g->cx);
 
-			set->spill = sift_gspill_new(&set->shape, buffers / g->nsets);
-			MemoryContextSwitchTo(old);
-		}
-		sift_gspill_put_ht(set->spill, &set->ht);
+		set->spill = sift_gspill_new(&set->shape, buffers / g->nsets);
+		MemoryContextSwitchTo(old);
 	}
-	group_dist_gflat_flush(g, set);
+	sift_gspill_put_ht(set->spill, &set->ht);
 	release_set_text(g, &set->ht);
 	sift_ht_clear(&set->ht);
 	sift_ht_shrink_to(&set->ht, spill_local_cap(g));
