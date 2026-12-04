@@ -71,6 +71,7 @@ extern uint32 sift_col_hear_witness(List *trigs, int event);
 extern bool sift_col_hear_all_ok(List *trigs, int event, uint32 *witness);
 extern void sift_col_hear_read(Oid heapoid, Relation index, List *trigs, Hear h[2]);
 extern bool sift_col_hear_lock_briefly(Oid relid, LOCKMODE mode);
+extern Relation sift_col_open_heap_briefly(Relation index, LOCKMODE mode, const char *what);
 extern bool sift_col_hear_lock_all(Relation heap, Relation index);
 extern void sift_col_hear_create(Relation heap, Relation index);
 extern void sift_col_hear_drop_all(Relation index);

@@ -206,6 +206,14 @@ sift_fsm_high_water(FsmCtx *c)
 }
 
 /* Moves high_water over n blocks, in a record of its own (P3): the first block of them */
+void
+sift_fsm_high_water_check(Relation rel, BlockNumber start, uint32 n)
+{
+	if ((uint64) start + n >= SIFT_F2_LOCK_FLOOR)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift index \"%s\" cannot grow past %u blocks", RelationGetRelationName(rel), SIFT_F2_LOCK_FLOOR),
+						errhint("Split the table, or partition it, so that each index is smaller.")));
+}
+
 static BlockNumber
 extend_high_water(FsmCtx *c, uint32 n)
 {
@@ -216,9 +224,7 @@ extend_high_water(FsmCtx *c, uint32 n)
 	x = sift_xlog_start(c->rel);
 	start = sift_fsm_high_water(c);
 
-	if ((uint64) start + n >= SIFT_F2_LOCK_FLOOR)
-		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift index \"%s\" cannot grow past %u blocks", RelationGetRelationName(c->rel), SIFT_F2_LOCK_FLOOR),
-						errhint("Split the table, or partition it, so that each index is smaller.")));
+	sift_fsm_high_water_check(c->rel, start, n);
 	sift_fsm_set_high_water(c, &x, start + n);
 	sift_xlog_finish(&x);
 	return start;
@@ -725,20 +731,33 @@ queue_new_tail(FsmCtx *c)
 	}
 }
 
-void
-sift_fsm_reserve_release(Relation rel, Buffer buf0, int n)
+bool
+sift_fsm_release_room(Relation rel, int n)
 {
-	FsmCtx		c = {.rel = rel,.buf0 = buf0};
 	Buffer		rootbuf = sift_fsm_lock_root(rel);
 	Buffer		tail = queue_tail_with_room(rel, BufferGetPage(rootbuf), n);
 
 	UnlockReleaseBuffer(rootbuf);
-	if (tail != InvalidBuffer)
-	{
-		UnlockReleaseBuffer(tail);
-		return;
-	}
-	queue_new_tail(&c);
+	if (tail == InvalidBuffer)
+		return false;
+	UnlockReleaseBuffer(tail);
+	return true;
+}
+
+static void
+reserve_release(FsmCtx *c, int n)
+{
+	if (!sift_fsm_release_room(c->rel, n))
+		queue_new_tail(c);
+}
+
+void
+sift_fsm_prepare_release(Relation rel, int n)
+{
+	FsmCtx		c = sift_fsm_ctx_open(rel);
+
+	reserve_release(&c, n);
+	sift_fsm_ctx_close(&c);
 }
 
 void
@@ -753,7 +772,7 @@ sift_fsm_release_in(Relation rel, SiftXlog *x, const SiftExtent *ext, int n, Ful
 	sift_fsm_release_guard(rel, root, ext, n);
 	tail = queue_tail_with_room(rel, root, n);
 	if (tail == InvalidBuffer)
-		SIFT_CORRUPT(rel, "The queue of released extents has no room for %d: sift_fsm_reserve_release was not called.", n);
+		SIFT_CORRUPT(rel, "The queue of released extents has no room for %d: no room was made for them.", n);
 	page = sift_xlog_register(x, tail, 0);
 	for (int i = 0; i < n; i++)
 	{
@@ -775,7 +794,7 @@ sift_fsm_release(Relation rel, const SiftExtent *ext, int n, FullTransactionId s
 		int			take = Min(n, (int) SIFT_FSM_PAGE_CAP);
 		SiftXlog	x;
 
-		sift_fsm_reserve_release(rel, c.buf0, take);
+		reserve_release(&c, take);
 		x = sift_xlog_start(rel);
 		sift_fsm_release_in(rel, &x, ext, take, safexid);
 		sift_xlog_done(&x);

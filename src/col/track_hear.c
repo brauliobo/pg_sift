@@ -252,6 +252,18 @@ sift_col_hear_lock_briefly(Oid relid, LOCKMODE mode)
 	return true;
 }
 
+/* The table of an index whose statement holds the index and not the table (ALTER INDEX): locked briefly, never waited for, so that the index is never held while its table is (what, for the error) */
+Relation
+sift_col_open_heap_briefly(Relation index, LOCKMODE mode, const char *what)
+{
+	Oid			heapid = index->rd_index->indrelid;
+
+	if (!sift_col_hear_lock_briefly(heapid, mode))
+		ereport(ERROR, (errcode(ERRCODE_LOCK_NOT_AVAILABLE), errmsg("could not lock the table of index \"%s\" to %s", RelationGetRelationName(index), what),
+						errdetail("A statement holds it, and this one holds the index, which that statement may be waiting for."), errhint("Run the statement again.")));
+	return table_open(heapid, NoLock);
+}
+
 /* The locks that dropping the triggers an index has and making those it needs take, on the tables other than that of the index */
 bool
 sift_col_hear_lock_all(Relation heap, Relation index)

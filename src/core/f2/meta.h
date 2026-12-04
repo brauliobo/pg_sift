@@ -88,6 +88,8 @@ extern void sift_page_expect(Relation rel, Page page, BlockNumber blk, SiftPageT
 
 /* The same for a reader that holds the manifest of version snap_manifest_ver: on a standby a mismatch is a serialization failure (retry) once the manifest has moved on, see sift_page_expect */
 extern void sift_page_expect_snap(Relation rel, Page page, BlockNumber blk, SiftPageType type, uint64 gen, uint32 part_id, uint64 snap_manifest_ver);
+/* On a standby, whether a block that failed its checks is one replay recycled under the reader (a retry) rather than damage; stamp: its page LSN, or the manifest version where no page is at hand */
+extern bool sift_standby_recycled(Relation rel, BlockNumber blk, uint64 stamp, uint64 snap_manifest_ver);
 
 /*
  * Every other page of format 2 starts with a 32-bit magic, two 16-bit words and then its CRC32C (at SIFT_PAGE_CRC_OFF): the sum is of the payload bytes from after the field

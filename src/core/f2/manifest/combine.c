@@ -203,7 +203,9 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 		MemoryContextSwitchTo(old);
 		edata = CopyErrorData();
 		FlushErrorState();
+		HOLD_INTERRUPTS();
 		sift_mf_free_created_quiet(rel, &created);
+		RESUME_INTERRUPTS();
 		sift_fsm_note_orphans(&rel->rd_locator);
 		MemoryContextDelete(scratch);
 		ReThrowError(edata);

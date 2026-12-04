@@ -114,6 +114,8 @@ extern void sift_wt_pace_worker(struct SiftWriteTarget *wt);
 
 /* The client backends that run a statement, in the database db or in all of them (InvalidOid) */
 extern int	sift_pacer_running_backends(Oid db);
+/* The pacing of a database that was dropped is forgotten: its slot goes to the next database (a database that finds every slot taken is paced by the counters of the cluster) */
+extern void sift_pacer_forget_db(Oid db);
 
 typedef struct SiftBackendActivity
 {

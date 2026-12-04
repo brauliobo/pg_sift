@@ -357,6 +357,12 @@ extern SiftTierPartRef *sift_manifest_read_tier(Relation rel, const struct SiftC
 /* Applies the edit to its partition atomically; returns the version of the manifest it made */
 extern uint64 sift_manifest_commit(Relation rel, const SiftManifestEdit *edit);
 
+/*
+ * The same for an edit of the directories only (scopes, projections), which names no partition: it is committed as an edit of the first partition, found under that partition's change lock,
+ * so that a merge that dropped the partition first seen meanwhile never makes it fail; edit->part_id and edit->key_lo are set
+ */
+extern uint64 sift_manifest_commit_directory(Relation rel, SiftManifestEdit *edit);
+
 /* Applies the edits of several partitions, whose locks the caller holds, atomically in one commit; returns the version of the manifest it made */
 extern uint64 sift_manifest_commit_many(Relation rel, const SiftManifestEdit *edits, int n);
 

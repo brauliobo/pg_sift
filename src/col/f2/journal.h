@@ -76,8 +76,10 @@ extern bool sift_f2_journal_on(Relation index);
  * writers of the table out (ShareLock on it). The index must track a key column that is an int2, int4 or int8.
  */
 extern uint64 sift_f2_journal_make(Relation heap, Relation index);
-/* ... for a connection: made under the lock that holds the writers out when it is not there yet */
-extern uint64 sift_f2_journal_enable(Relation heap, Relation index);
+/* Whether the index has the journal its table's triggers feed: a connection to it needs no lock of the table */
+extern bool sift_f2_journal_ready(Relation heap, Relation index);
+/* ... made for a connection when it is not ready: the caller locked the table in ShareLock before the index (col/f2/connect.c) */
+extern void sift_f2_journal_enable(Relation heap, Relation index);
 
 /* The writes of the transaction: old is a version of a row of the table that a statement ended, att the column of the table that is the key of the index (sift_f2_journal_key); a row was inserted. Held until sift_f2_journal_flush */
 extern AttrNumber sift_f2_journal_key(Relation index);

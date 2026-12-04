@@ -180,17 +180,26 @@ inline_fence(SiftQSet *q)
 	SpinLockRelease(&q->lock);
 }
 
+/*
+ * The lock of the area, initialized by the first backend to need it. The tranche is the one shared tranche of the name, had (and registered here) before the state leaves 0, so that nothing
+ * between the claim and the publication of the lock can fail and leave the others waiting for a state that never comes
+ */
 static void
 qset_ensure_dsa_lock(SiftQSet *q)
 {
+	int			tranche;
+
+	if (qset_tranche_registered)
+		return;
+	tranche = sift_tranche_shared(QSET_TRANCHE);
 	while (pg_atomic_read_u32(&q->dsa_state) != 2)
 	{
 		uint32		expected = 0;
 
 		if (pg_atomic_compare_exchange_u32(&q->dsa_state, &expected, 1))
 		{
-			q->tranche = sift_tranche_new(QSET_TRANCHE);
-			LWLockInitialize(&q->dsa_lock, q->tranche);
+			q->tranche = tranche;
+			LWLockInitialize(&q->dsa_lock, tranche);
 			pg_write_barrier();
 			pg_atomic_write_u32(&q->dsa_state, 2);
 			break;
@@ -198,11 +207,7 @@ qset_ensure_dsa_lock(SiftQSet *q)
 		pg_spin_delay();
 	}
 	pg_read_barrier();
-	if (!qset_tranche_registered)
-	{
-		sift_tranche_register(q->tranche, QSET_TRANCHE);
-		qset_tranche_registered = true;
-	}
+	qset_tranche_registered = true;
 }
 
 /* Caller holds q->dsa_lock (LW_EXCLUSIVE if create is true, at least LW_SHARED otherwise). */

@@ -180,6 +180,8 @@ extern bool sift_shm_manifest_peek(const RelFileLocator *locator, SiftShmIndexMe
  */
 extern bool sift_shm_manifest_publish(const SiftShmIndexMeta *meta, const SiftShmSnapSpec *snap);
 
+/* The area of the snapshots attached by a commit before it locks Block 0, so that its hold never maps a segment with the buffer locked (nothing where the registry is off) */
+extern void sift_shm_manifest_attach(void);
 /* An index that is committing version `version` of its manifest, with Block 0 locked and before it changes: the registry serves no snapshot of it and takes no older version of it until the commit publishes, even if the publication fails */
 extern void sift_shm_manifest_hold(const RelFileLocator *locator, uint64 version);
 /* The hold of a commit that failed before Block 0 changed is let go: the slot is out of service until a reader publishes the version on disk; nothing is attached or raised (an error is being handled) */

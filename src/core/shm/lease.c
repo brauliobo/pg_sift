@@ -320,21 +320,21 @@ slot_get(SiftMetaLeaseTable *t, const RelFileLocator *loc, uint64 *seq)
 	return s != NULL ? s : slot_claim(t, loc, seq);
 }
 
-/* The slot is of no file (claim_lock held): a claim moves its seq, so whoever noted the one before finds its use void, and what its chunks and its pool held is let go */
+/* The slot is of no file: a claim moves its seq, so whoever noted the one before finds its use void, and what its chunks and its pool held is let go; one claimed again since seq was noted is left */
 static void
-slot_forget(SiftMetaLeaseSlot *s)
+slot_forget(SiftMetaLeaseSlot *s, uint64 seq)
 {
-	uint64		q;
-
 	LWLockAcquire(&s->lock, LW_EXCLUSIVE);
-	q = pg_atomic_read_u64(&s->seq);
-	Assert((q & 1) == 0);
-	pg_atomic_write_u64(&s->seq, q + 1);
-	pg_write_barrier();
-	slot_reset(s, &s->locator, q + 1, 0);
-	s->live = 0;
-	pg_write_barrier();
-	pg_atomic_write_u64(&s->seq, q + 2);
+	if (pg_atomic_read_u64(&s->seq) == seq)
+	{
+		Assert((seq & 1) == 0);
+		pg_atomic_write_u64(&s->seq, seq + 1);
+		pg_write_barrier();
+		slot_reset(s, &s->locator, seq + 1, 0);
+		s->live = 0;
+		pg_write_barrier();
+		pg_atomic_write_u64(&s->seq, seq + 2);
+	}
 	LWLockRelease(&s->lock);
 }
 
@@ -348,10 +348,12 @@ sift_lease_invalidate(const RelFileLocator *loc)
 	if (t == NULL)
 		return;
 	LWLockAcquire(&t->claim_lock, LW_EXCLUSIVE);
-	if ((s = slot_find(t, loc, &seq)) != NULL)
-		slot_forget(s);
+	s = slot_find(t, loc, &seq);
 	sift_retired_pool_forget(&t->retired, loc);
 	LWLockRelease(&t->claim_lock);
+	/* not under claim_lock: a writer may hold the lock of the slot across Block 0 and its WAL (chunk_grow) */
+	if (s != NULL)
+		slot_forget(s, seq);
 }
 
 void
@@ -367,7 +369,7 @@ sift_lease_invalidate_db(Oid db)
 		SiftMetaLeaseSlot *s = lease_slot_at(t, i);
 
 		if (s->live && s->locator.dbOid == db)
-			slot_forget(s);
+			slot_forget(s, pg_atomic_read_u64(&s->seq));
 	}
 	sift_retired_pool_forget_db(&t->retired, db);
 	LWLockRelease(&t->claim_lock);

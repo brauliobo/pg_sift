@@ -84,11 +84,11 @@ sift_col_delta_ops_init(SiftColDeltaOps *ops, SiftTblVis *vis)
 
 /* ---- the pages of a chain ---- */
 
-/* A standby replays the records that recycle a page of the chain while a scan reads it: once the manifest has moved on that is a retry, not damage */
+/* A standby replays the records that recycle a page of the chain while a scan reads it: a retry, not damage, unless the block fails again unchanged (sift_standby_recycled) */
 static void
-retry_if_recycled(Relation rel, uint64 snap_manifest_ver)
+retry_if_recycled(Relation rel, BlockNumber blk, uint64 stamp, uint64 snap_manifest_ver)
 {
-	if (RecoveryInProgress() && (snap_manifest_ver == 0 || sift_col_meta_read(rel).manifest_version != snap_manifest_ver))
+	if (sift_standby_recycled(rel, blk, stamp, snap_manifest_ver))
 		ereport(ERROR,
 				(errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
 				 errmsg("sift table \"%s\": a column delta page was recycled during the scan, retry", RelationGetRelationName(rel)),
@@ -105,7 +105,7 @@ read_typed(SiftColDeltaDiskReader *d, SiftPageType type, BlockNumber blk, char *
 	UnlockReleaseBuffer(buf);
 	sift_page_expect_snap(d->rel, page, blk, type, 0, d->part_id, d->snap_manifest_ver);
 	if (!sift_page_sum_ok(page))
-		retry_if_recycled(d->rel, d->snap_manifest_ver);
+		retry_if_recycled(d->rel, blk, PageGetLSN(page), d->snap_manifest_ver);
 	return NULL;
 }
 
@@ -142,7 +142,7 @@ load_chain_pruned(Relation rel, const SiftPartitionEntry *entry, uint64 snap_man
 	why = sift_col_delta_chain_read_pruned(&anchor, &reader, prune, chain);
 	if (why != NULL)
 	{
-		retry_if_recycled(rel, snap_manifest_ver);
+		retry_if_recycled(rel, anchor.delta_head_blkno, sift_col_meta_read(rel).manifest_version, snap_manifest_ver);
 		SIFT_CORRUPT(rel, "%s (partition %llu).", why, (unsigned long long) entry->part_id);
 	}
 	return sift_col_delta_anchor_has_chain(&anchor);

@@ -324,7 +324,8 @@ sift_conn_parent_index(Relation heap, Relation index, const SiftConnSpec *s, Rel
 	return pidx;
 }
 
-/* The parent index of each connection the option names, once for a parent two connections share: the dependency of the child on it, or its journal when start */
+/* The parent index of each connection the option names, once for a parent two connections share: the dependency of the child on it (AccessShareLock keeps it from being dropped, and
+ * holds out no ALTER or VACUUM of it while the child builds), or its journal when start */
 static void
 connect_each(Relation heap, Relation index, SiftConnSpecs *specs, bool start)
 {
@@ -340,12 +341,18 @@ connect_each(Relation heap, Relation index, SiftConnSpecs *specs, bool start)
 
 		if (!list_member_oid(seen, pidx))
 		{
-			Relation	pindex = index_open(pidx, ShareUpdateExclusiveLock);
+			Relation	pindex;
 
 			if (start)
+			{
+				pindex = index_open(pidx, ShareUpdateExclusiveLock);
 				(void) sift_conn_enable(parent, pindex, false, InvalidAttrNumber);
+			}
 			else
+			{
+				pindex = index_open(pidx, AccessShareLock);
 				sift_conn_depend(index, pindex);
+			}
 			index_close(pindex, NoLock);
 			seen = lappend_oid(seen, pidx);
 		}

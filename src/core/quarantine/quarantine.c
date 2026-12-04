@@ -247,21 +247,19 @@ set_changed(QuarShm *q, int delta)
 	pg_atomic_fetch_add_u64(&q->gen, 1);
 }
 
-/* The n entries of gone leave the registry (q NULL: the backend's own), which holds the files no index has any more (a REINDEX gave the index another, a DROP took it) */
+/* The n entries of gone leave the backend's own registry and the shared one (q, NULL: none), which holds the files no index has any more (a REINDEX gave the index another, a DROP took it) */
 void
 sift_quar_reap(QuarShm *q, const QuarEntry *gone, int n)
 {
 	int			delta = 0;
 	bool		reaped = false;
 
+	for (int i = 0; i < n; i++)
+		for (int j = 0; j < QUAR_LOCAL; j++)
+			if (same_file(&sift_quar_local[j], &gone[i].file) && sift_quar_local[j].indexoid == gone[i].indexoid)
+				sift_quar_local[j] = (QuarEntry) {0};
 	if (q == NULL)
-	{
-		for (int i = 0; i < n; i++)
-			for (int j = 0; j < QUAR_LOCAL; j++)
-				if (same_file(&sift_quar_local[j], &gone[i].file) && sift_quar_local[j].indexoid == gone[i].indexoid)
-					sift_quar_local[j] = (QuarEntry) {0};
 		return;
-	}
 	LWLockAcquire(&q->lock, LW_EXCLUSIVE);
 	for (int i = 0; i < n; i++)
 	{

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # A sift_col index that left service on the primary is out of service on its hot standby (the flag of the metapage arrives with the WAL; the standby plans on the heap); damage that only
 # the standby meets is raised at every read (a replay applies a record of several pages one page at a time, so what it sees may be a passing mix: it never takes an index out of service),
-# and when the standby is promoted the damage is met again as on a primary: it leaves service and the metapage is flagged. Format 1 (a, b) and Format 2 (c, d): a and c are damaged on the
+# as a retry at most the first time and as damage once the same page fails again unchanged, and when the standby is promoted the damage is met again as on a primary: it leaves service and the metapage is flagged. Format 1 (a, b) and Format 2 (c, d): a and c are damaged on the
 # primary after the clone, b and d before it.
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
@@ -15,7 +15,8 @@ sift.on_corruption = quarantine"
 node_init p 70 "$CONF"
 node_start p || bail "start failed"
 declare -A FORMAT1=([a]=on [b]=on [c]=off [d]=off) PAGE=([a]=2 [b]=2 [c]=3 [d]=3)   # the page of the index that a damage goes to: Format 1 keeps its directory in block 2, Format 2 its first part in block 3
-declare -A RAISED=([b]=corrupted [d]='recycled during the scan')   # what a standby says of it: Format 2 takes a page of the wrong type for one that was recycled under the scan
+declare -A FIRST=([b]=corrupted [d]='recycled during the scan\|corrupted')   # what a standby says of it first: Format 2 may take a page of the wrong type for one recycled under the scan
+declare -A RAISED=([b]=corrupted [d]=corrupted)   # and once the page is found the same again: replay did not touch it in between, so it is damage, not a retry
 sql p "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" >/dev/null || bail "setup failed"
 for t in a b c d; do
 	sql p "SET sift.test_create_format1 = ${FORMAT1[$t]}" "CREATE TABLE $t (id int, v int)" "INSERT INTO $t SELECT i, i % 7 FROM generate_series(1, 20000) i" \
@@ -47,12 +48,12 @@ done
 
 for u in b d; do
 	out=$(sql s "SELECT count(*) FROM $u WHERE v = 3" 2>&1) || true
-	check "$u: the standby meets the damage: the first read fails" grep -q "${RAISED[$u]}" <<<"$out"
+	check "$u: the standby meets the damage: the first read fails" grep -q "${FIRST[$u]}" <<<"$out"
 done
 sleep 2
 for u in b d; do
 	out=$(sql s "SELECT count(*) FROM $u WHERE v = 3" 2>&1) || true
-	check "$u: a read a second later fails again: the standby does not take the index out of service" grep -q "${RAISED[$u]}" <<<"$out"
+	check "$u: a read a second later fails as damage, not a retry: the standby does not take the index out of service" grep -q "${RAISED[$u]}" <<<"$out"
 	check "$u: its registry does not hold ${u}_idx out of service" test "$(sql s "SELECT count(*) FROM sift.quarantine WHERE index = '${u}_idx'::regclass")" == 0
 done
 

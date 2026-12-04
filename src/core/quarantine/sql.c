@@ -5,6 +5,7 @@
 
 #include "access/htup_details.h"
 #include "access/relation.h"
+#include "access/xact.h"
 #include "catalog/pg_class.h"
 #include "funcapi.h"
 #include "miscadmin.h"
@@ -40,7 +41,10 @@ file_current(const QuarEntry *e)
 	return current;
 }
 
-/* The entries of copy whose index still has their file, first, and how many; those of the files gone leave the registry */
+/*
+ * The entries of copy whose index still has their file, first, and how many; those of the files gone leave the registry. A transaction with an id may have dropped or rebuilt the index
+ * itself and not committed: the catalog it reads is not the one every other backend reads, so it reaps nothing (a ROLLBACK would leave the damaged index out of the registry)
+ */
 static int
 reap_gone(QuarShm *q, QuarEntry *copy, int n)
 {
@@ -53,7 +57,7 @@ reap_gone(QuarShm *q, QuarEntry *copy, int n)
 			copy[live++] = copy[i];
 		else
 			gone[ngone++] = copy[i];
-	if (ngone > 0)
+	if (ngone > 0 && !TransactionIdIsValid(GetTopTransactionIdIfAny()))
 		sift_quar_reap(q, gone, ngone);
 	pfree(gone);
 	return live;

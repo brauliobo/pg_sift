@@ -123,7 +123,7 @@ part_chain_of(Relation rel, const SiftPartitionEntry *e, uint64 part_gen, SiftCo
 	why = sift_col_delta_chain_read_pruned(&anchor, &reader, &prune, chain);
 	if (why != NULL)
 	{
-		if (RecoveryInProgress())
+		if (sift_standby_recycled(rel, anchor.delta_head_blkno, sift_col_meta_read(rel).manifest_version, 0))
 			ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE), errmsg("sift index \"%s\": a column delta page was recycled during the scan, retry", RelationGetRelationName(rel)),
 							errhint("Set hot_standby_feedback = on, or keep sift.standby_conflicts on at the primary.")));
 		SIFT_CORRUPT(rel, "%s (partition %llu).", why, (unsigned long long) e->part_id);
@@ -501,23 +501,48 @@ unique_key_changed(Relation index, const SiftF2LeafDiff *d)
 
 /*
  * The leaves the projections of an index read, as a bloom of their numbers (a false hit refuses a patch, never admits one): the definitions are a scan of the catalog, so they are read once
- * for each generation of the projection directory that Block 0 names.
+ * for each generation of the projection directory that Block 0 names. A few indexes at once (the indexes of one table that an UPDATE stages in turn), the least recently used one replaced.
  */
+#define PROJ_LEAVES_SLOTS	8
+
 typedef struct ProjLeaves
 {
 	RelFileLocator locator;
+	uint64		used;			/* 0: a free slot */
+	bool		loaded;
 	uint64		manifest_version;
 	uint64		gen;
 	uint64		bloom;
 } ProjLeaves;
 
-static ProjLeaves proj_leaves;
+static ProjLeaves proj_leaves[PROJ_LEAVES_SLOTS];
+static uint64 proj_leaves_tick;
 
 void
 sift_cdi_proj_leaves_forget(const RelFileLocator *locator)
 {
-	if (RelFileLocatorEquals(proj_leaves.locator, *locator))
-		proj_leaves = (ProjLeaves) {0};
+	for (int i = 0; i < PROJ_LEAVES_SLOTS; i++)
+		if (RelFileLocatorEquals(proj_leaves[i].locator, *locator))
+			proj_leaves[i] = (ProjLeaves) {0};
+}
+
+static ProjLeaves *
+proj_leaves_of(Relation index)
+{
+	ProjLeaves *victim = &proj_leaves[0];
+
+	for (int i = 0; i < PROJ_LEAVES_SLOTS; i++)
+	{
+		if (proj_leaves[i].used != 0 && RelFileLocatorEquals(proj_leaves[i].locator, index->rd_locator))
+		{
+			proj_leaves[i].used = ++proj_leaves_tick;
+			return &proj_leaves[i];
+		}
+		if (proj_leaves[i].used < victim->used)
+			victim = &proj_leaves[i];
+	}
+	*victim = (ProjLeaves) {.locator = index->rd_locator,.used = ++proj_leaves_tick};
+	return victim;
 }
 
 static uint64
@@ -557,6 +582,7 @@ static bool
 projected_leaf_changed(Relation index, const SiftF2LeafDiff *d)
 {
 	SiftShmIndexMeta meta;
+	ProjLeaves *pl;
 
 	if (d->nchanged == 0)
 		return false;
@@ -564,16 +590,21 @@ projected_leaf_changed(Relation index, const SiftF2LeafDiff *d)
 
 	if ((meta.ro_compat_flags & SIFT_ROCOMPAT_PROJECTIONS) == 0)
 		return false;
-	if (!RelFileLocatorEquals(proj_leaves.locator, index->rd_locator) || proj_leaves.manifest_version != meta.manifest_version)
+	pl = proj_leaves_of(index);
+	if (!pl->loaded || pl->manifest_version != meta.manifest_version)
 	{
 		SiftColMetaPageData disk = sift_col_meta_read(index);
 
-		if (!RelFileLocatorEquals(proj_leaves.locator, index->rd_locator) || proj_leaves.gen != disk.proj_dir_gen)
-			proj_leaves = (ProjLeaves) {.locator = index->rd_locator,.gen = disk.proj_dir_gen,.bloom = load_proj_leaves(index)};
-		proj_leaves.manifest_version = disk.manifest_version;
+		if (!pl->loaded || pl->gen != disk.proj_dir_gen)
+		{
+			pl->bloom = load_proj_leaves(index);
+			pl->gen = disk.proj_dir_gen;
+			pl->loaded = true;
+		}
+		pl->manifest_version = disk.manifest_version;
 	}
 	for (int i = 0; i < d->nchanged; i++)
-		if (proj_leaves.bloom & leaf_bit(d->leaf[i]))
+		if (pl->bloom & leaf_bit(d->leaf[i]))
 			return true;
 	return false;
 }
