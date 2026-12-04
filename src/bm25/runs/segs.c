@@ -101,7 +101,8 @@ sift_segs_cuts(SiftSegment **segs, int nsegs, uint64 min_bytes, int target, Sift
 			cap = Max(64, Max(2 * cap, nall + ss.n));
 			SIFT_REGROW(all, (Size) cap * sizeof(RunSample));
 		}
-		memcpy(all + first, ss.all, ss.n * sizeof(RunSample));
+		if (ss.n > 0)
+			memcpy(all + first, ss.all, ss.n * sizeof(RunSample));
 		nall += ss.n;
 	}
 	ncuts = runs_choose_cuts(all, nall, min_bytes, target, cuts);

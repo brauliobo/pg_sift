@@ -141,6 +141,9 @@ sift_key_marks_concat(const void *const *blobs, const uint64 *lens, int n, uint6
 	uint8	   *out;
 	bool		exact = true;
 
+	if (n <= 0 || lens[0] < sizeof(first))
+		return NULL;
+	memcpy(&first, blobs[0], sizeof(first));
 	for (int i = 0; i < n; i++)
 	{
 		SiftKeyMarksHdr h;
@@ -148,8 +151,6 @@ sift_key_marks_concat(const void *const *blobs, const uint64 *lens, int n, uint6
 		if (lens[i] < sizeof(h))
 			return NULL;
 		memcpy(&h, blobs[i], sizeof(h));
-		if (i == 0)
-			first = h;
 		if (h.magic != SIFT_KEY_MARKS_MAGIC || h.nkey_cols != first.nkey_cols || h.key_bytes != first.key_bytes || (h.flags & SIFT_KEY_MARKS_HAS_HI) != (first.flags & SIFT_KEY_MARKS_HAS_HI) ||
 			lens[i] != sift_key_marks_size(h.ngranules, h.key_bytes, (h.flags & SIFT_KEY_MARKS_HAS_HI) != 0))
 			return NULL;
@@ -157,8 +158,6 @@ sift_key_marks_concat(const void *const *blobs, const uint64 *lens, int n, uint6
 		ng += h.ngranules;
 		total += lens[i] - sizeof(h);
 	}
-	if (n == 0)
-		return NULL;
 	out = palloc(total);
 	out_hdr = first;
 	out_hdr.ngranules = ng;

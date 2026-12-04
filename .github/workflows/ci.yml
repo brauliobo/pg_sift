@@ -310,6 +310,28 @@ jobs:
       - name: actionlint
         run: bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.7/scripts/download-actionlint.bash) 1.7.7 && ./actionlint
 
+  # the static analysis of the C lines a pull request changes (scripts/check/analyze.sh: clang, gcc -fanalyzer, clang-tidy of the runner); the merge commit's first parent is the base
+  static-analysis:
+    if: ${{ github.event_name == 'pull_request' && github.event.action != 'labeled' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+
+      - uses: ./.github/actions/apt-limits
+
+      - name: PostgreSQL 18 headers
+        timeout-minutes: 8
+        run: |
+          scripts/build/pgdg-repo.sh
+          scripts/build/apt-install.sh postgresql-server-dev-18 liblz4-dev libzstd-dev
+
+      - run: scripts/check/analyze.sh --diff HEAD^1
+        env:
+          PG_CONFIG: /usr/lib/postgresql/18/bin/pg_config
+
   # each PostgreSQL major and architecture builds and tests independently via ci-pg-build.yml and ci-pg-test.yml; pg18-upgrade and pg19 reuse pg17/pg18 testing when present
   pg17-build:
     name: Build pg17-x86_64
@@ -952,7 +974,7 @@ jobs:
   # the one name for a branch ruleset to require: the shard names of the jobs above change with the diff and the event, this one does not.
   # A job that did not run (skipped) passes; a failed or cancelled one fails the gate, and so do the sanitizer jobs when the diff asks for them and they did not pass
   gate:
-    needs: [changes, lint, pg17-build, pg17, pg18-build, pg18, pg18-upgrade, pg19-build, pg19, pg-arm-build, pg-arm, cassert-build, cassert, hardened, sanitizers, replication, sqlite, mariadb, macos, musl]
+    needs: [changes, lint, static-analysis, pg17-build, pg17, pg18-build, pg18, pg18-upgrade, pg19-build, pg19, pg-arm-build, pg-arm, cassert-build, cassert, hardened, sanitizers, replication, sqlite, mariadb, macos, musl]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2

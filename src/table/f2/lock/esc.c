@@ -928,7 +928,7 @@ sift_esc_pre_prepare(SiftTier1ReleaseCb release_cb)
 		SiftLocalLock *l = locks[i];
 		SiftLocalLock *rl = find_lock(&l->loc, SIFT_ESC_PART_ALL);
 
-		if (l->part_id == SIFT_ESC_PART_ALL || l->tier1_rows == 0 || l->esc_mode >= 0 || rl->esc_mode >= 0 || shm == NULL)
+		if (l->part_id == SIFT_ESC_PART_ALL || l->tier1_rows == 0 || l->esc_mode >= 0 || rl == NULL || rl->esc_mode >= 0 || shm == NULL)
 			continue;
 		if (l->tier1_rows <= budget)
 		{

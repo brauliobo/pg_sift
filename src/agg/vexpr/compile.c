@@ -327,6 +327,14 @@ reg_alloc(Comp *c)
 	return c->nregs++;
 }
 
+/* an expression the program cannot run: the compile fails, and REG stands for its value */
+static int
+comp_fail(Comp *c, int reg)
+{
+	c->fail = true;
+	return reg;
+}
+
 static int
 mask_alloc(Comp *c)
 {
@@ -496,17 +504,11 @@ comp_arith(Comp *c, const SiftVexprNode *n, int act)
 		y = t;
 	}
 	if (!ti_of(n, 0, &res) || !ti_of(x, 0, &tx) || (y && !ti_of(y, 0, &ty)))
-	{
-		c->fail = true;
-		return reg_alloc(c);
-	}
+		return comp_fail(c, reg_alloc(c));
 	if (unary)
 		tc = tx;
 	else if (!unify(&tx, &ty, n->kind != SVX_MUL, &tc))
-	{
-		c->fail = true;
-		return reg_alloc(c);
-	}
+		return comp_fail(c, reg_alloc(c));
 	if (is_numeric(tc.type))
 		tc.type = res.type;
 	ox = operand_target(&tc, &tx, n->kind == SVX_MUL);
@@ -642,7 +644,7 @@ comp_calendar(Comp *c, const SiftVexprNode *n, int act)
 	SiftVecOp	o;
 
 	if (!ti_of(n, 0, &res) || !ti_of(n->args[0], 0, &ta))
-		c->fail = true;
+		return comp_fail(c, d);
 	o = op_of(n->kind == SVX_DATE_TRUNC ? VOP_DATE_TRUNC : VOP_EXTRACT, ta.type, act);
 	o.type_to = (uint8) res.type;
 	o.scale = (int16) res.scale;
@@ -686,10 +688,7 @@ comp_val_node(Comp *c, const SiftVexprNode *n, int act)
 	int			d;
 
 	if (!arity_ok(n) || !ti_of(n, 0, &t))
-	{
-		c->fail = true;
-		return reg_alloc(c);
-	}
+		return comp_fail(c, reg_alloc(c));
 	switch (n->kind)
 	{
 		case SVX_COL:
@@ -736,10 +735,7 @@ comp_val(Comp *c, const SiftVexprNode *n, int act)
 	int			d;
 
 	if (c->fail || c->depth >= MAX_DEPTH)
-	{
-		c->fail = true;
-		return reg_alloc(c);
-	}
+		return comp_fail(c, reg_alloc(c));
 	c->depth++;
 	d = comp_val_node(c, n, act);
 	c->depth--;

@@ -3,7 +3,7 @@
 #   make SIFT_HARDEN=pkg     the flags that cost no measurable instructions on the hot loops: stack protector, stack clash protection,
 #                            control-flow protection, _FORTIFY_SOURCE=3, strict flexible arrays, full RELRO and BIND_NOW,
 #                            and the warnings that find overruns and misuse (-Wextra, -Wvla, -Warray-bounds=2, -Wstringop-overflow=4,
-#                            -Wformat=2; no warning at the current head, so a new one is a regression)
+#                            -Wformat=2, -Wdangling-pointer=2, -Wuse-after-free=3, -Wformat-overflow=2, -Walloc-size-larger-than; no warning at the current head, so a new one is a regression)
 #   make SIFT_HARDEN=init    pkg + -ftrivial-auto-var-init=zero (uninitialized locals read as 0, not as a previous frame)
 #   make SIFT_HARDEN=1       init + trap-mode UBSan (bounds, shift, nonnull, returns-nonnull, object-size, vla-bound):
 #                            a violation executes a trap instruction, no sanitizer runtime is linked, so it loads into any server
@@ -25,6 +25,8 @@ sift_cc_opts = $(shell i=0; { for f in $(1); do i=$$((i + 1)); { echo 'int main(
 
 SIFT_HARDEN_CFLAGS := -fstack-protector-strong -fstack-clash-protection -fstrict-flex-arrays=3 -Wvla -Walloca -Warray-bounds=2 -Wstringop-overflow=4 \
 	-Wformat=2 -Werror=format-security -Wundef -Wimplicit-fallthrough -Wextra -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers
+# the memory-safety warnings of GCC 12+ that report no false positive on this tree (a new one is a bug: fix the lifetime, not the warning)
+SIFT_HARDEN_CFLAGS += -Wdangling-pointer=2 -Wuse-after-free=3 -Wformat-overflow=2 -Walloc-size-larger-than=1073741824
 ifeq ($(shell uname -m),x86_64)
 SIFT_HARDEN_CFLAGS += -fcf-protection=full
 else ifeq ($(shell uname -m),aarch64)

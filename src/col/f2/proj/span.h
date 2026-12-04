@@ -23,10 +23,11 @@ static inline void
 sift_proj_spans_set(SiftProjSpans *s, const uint32 (*span)[2], int n, uint32 ngranules)
 {
 	uint32		covered = 0;
+	uint32		(*extra)[2] = n > SIFT_PROJ_SPANS_MAX ? palloc(n * sizeof(s->span[0])) : NULL;
 
 	if (s->extra != NULL)
 		pfree(s->extra);
-	s->extra = n > SIFT_PROJ_SPANS_MAX ? palloc(n * sizeof(s->span[0])) : NULL;
+	s->extra = extra;
 	memcpy(s->extra != NULL ? s->extra : s->span, span, n * sizeof(s->span[0]));
 	s->n = n;
 	s->at = 0;

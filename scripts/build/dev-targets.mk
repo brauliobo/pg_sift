@@ -12,6 +12,11 @@ check-scaling-ops:
 	scripts/check/scaling-ops.sh
 f2-perf-gate:
 	scripts/run/f2-perf-gate.sh
+# the static analysis of the C sources a change touches, from ANALYZE_BASE (scripts/check/analyze.sh), and that analysis with the structural checks and the sanitized unit tests
+analyze:
+	scripts/check/analyze.sh --diff $(ANALYZE_BASE)
+memsafe-gate:
+	scripts/run/memsafe-gate.sh $(ANALYZE_BASE)
 pg-assert:
 	nice scripts/build/pg-assert.sh $(if $(PG_ASSERT_MAJOR),--major $(PG_ASSERT_MAJOR))
 pg-valgrind:
