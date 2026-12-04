@@ -75,6 +75,7 @@ typedef struct AggSet
 	bool	   *flat_moved;
 	SiftDu64G **gflat;			/* a set of keys: the grouped flat set of each integer COUNT(DISTINCT), NULL once its pairs moved to dist */
 	AggDistTier *dist_tier;		/* a set of keys: where the pairs of each distinct slot are */
+	struct AggDictPairs **dpairs;	/* a set of keys: the (group, code) pairs of each distinct slot seen in the part dictionary of its epoch (dist_dict.c) */
 	SiftTieredSet **tiered;		/* a set of keys: Tier 1/2 slab/bitset pool per distinct slot (NULL while Tier 0 suffices) */
 	bool	   *tiered_in_dist; /* per distinct slot: pairs were flushed to dist on spill or budget */
 	SiftFusedDistinct **fused;	/* fused distinct tables per fused group (0..nfused-1) */
@@ -477,6 +478,9 @@ extern bool group_dist_fused_counted(const SiftAggGroup *g, const AggSet *set, i
 extern void group_dist_tiered_free_set(AggSet *set);
 /* the grouped flat sets of a set of keys and the tier of each distinct slot, allocated together (gflat_of, ensure_tiered_arrays) */
 extern void group_dist_gflat_free(AggSet *set);
+/* The rows of a batch of codes of a part dictionary for distinct aggregate j of a set of keys */
+extern void group_dist_dict_rows(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argvec, uint16 n);
+extern void group_dist_dict_pairs_free(SiftAggGroup *g, AggSet *set);
 extern uint64 group_dist_tiered_live_bytes(const SiftAggGroup *g, const AggSet *set);
 
 /* group_rec.c: the bulk records of sift_agg_group_bulk_begin. settle: when the group table holds groups too (or K best are asked), the records go to the table; else they are the groups */
