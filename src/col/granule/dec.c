@@ -8,6 +8,7 @@
 #include "col/fsst.h"
 #include "col/granule/int.h"
 #include "core/popcount.h"
+#include "core/span.h"
 
 /* p moved on by n bytes of the chunk of len bytes that starts at raw: what no part of the chunk reaches past */
 static const char *
@@ -124,6 +125,19 @@ exc_unpack(const SiftExcHeader *stored, int nrows)
 	return h;
 }
 
+/* The entries of a stored block of exceptions: rows ascending inside the chunk, each payload inside the payload of the block and after the one before it */
+static void
+exc_check(const SiftExcHeader *h, int nrows)
+{
+	const SiftVariantExcEntry *e = sift_exc_entries(h);
+
+	for (uint32 i = 0; i < h->n_entries; i++)
+		if (e[i].row_idx >= nrows || (i > 0 && e[i].row_idx <= e[i - 1].row_idx) || e[i + 1].payload_off < e[i].payload_off)
+			SIFT_FAIL_CORRUPT("sift: exception %u of a chunk of %d rows is out of order or past its rows", i, nrows);
+	if (e[h->n_entries].payload_off > h->payload_bytes)
+		SIFT_FAIL_CORRUPT("sift: the payloads of the exceptions of a chunk do not fit their %u bytes", h->payload_bytes);
+}
+
 void
 sift_chunk_open(const SiftGranuleView *v, int idx, SiftChunk *c)
 {
@@ -207,7 +221,10 @@ sift_chunk_open(const SiftGranuleView *v, int idx, SiftChunk *c)
 			c->owned |= SIFT_CHUNK_OWN_EXC;
 		}
 		else
+		{
+			exc_check(stored, c->nrows);
 			c->exc = stored;
+		}
 		p += c->exc_len;
 	}
 	if (ref->enc & SIFT_ENC_KEY_HAS_MASK)
@@ -419,18 +436,22 @@ unsupported(uint16 enc)
 	SIFT_FAIL_UNSUPPORTED("Upgrade pg_sift, or REINDEX the index with this version.", "sift: chunk encoding %u is not supported by this build", enc);
 }
 
+/* A blob a chunk holds as its length, 4 bytes more, then its bytes padded to 8: the length, checked to fit with its padding in the avail bytes at p */
+static uint32
+blob_len(const char *p, uint32 avail, const char *what)
+{
+	uint32		len = 0;
+
+	if (!sift_span_try_u32le_at(sift_span_make(p, avail), 0, &len) || !sift_range_within(8, MAXALIGN((uint64) len), avail))
+		SIFT_FAIL_CORRUPT("sift: %s of %u bytes does not fit its chunk of %u", what, len, avail);
+	return len;
+}
+
 SiftCc *
 sift_cc_blob_open(const char *p, uint32 avail, uint32 nvals, uint32 *whole)
 {
-	uint32		len;
+	uint32		len = blob_len(p, avail, "a codec blob");
 
-	if (avail < 8)
-		SIFT_FAIL_CORRUPT("sift: a codec blob is shorter than its length");
-	memcpy(&len, p, 4);
-	if (len > avail - 8)
-		SIFT_FAIL_CORRUPT("sift: a codec blob of %u bytes does not fit its chunk of %u", len, avail);
-	if (8 + MAXALIGN(len) > avail)
-		SIFT_FAIL_CORRUPT("sift: a codec blob of %u bytes is not padded inside its chunk of %u", len, avail);
 	if (whole != NULL)
 		*whole = 8 + MAXALIGN(len);
 	return sift_cc_open_rows(NULL, (const uint8 *) p + 8, len, false, nvals);
@@ -548,96 +569,6 @@ sift_chunk_ints_sel(const SiftChunk *c, const uint32 *idx, int m, int64 *out)
 	sift_cc_close(cc);
 }
 
-static uint64
-get_bits(const uint8 *p, uint32 len, uint64 at, int w)
-{
-	uint64		byte = at >> 3,
-				acc = 0;
-
-	memcpy(&acc, p + byte, Min(sizeof(acc), len - byte));
-#ifdef WORDS_BIGENDIAN
-	acc = __builtin_bswap64(acc);
-#endif
-	return (acc >> (at & 7)) & ((UINT64CONST(1) << w) - 1);
-}
-
-/* The row of entry k of the list of rows whose left part is not in the table of an ALP_RD chunk */
-static uint32
-alp_rd_exc_pos(const uint8 *exc, uint32 k)
-{
-	uint16		pos;
-
-	memcpy(&pos, exc + 2 * (uint64) k, 2);
-	return pos;
-}
-
-/* Doubles [k0, k1) of an ALP_RD chunk (see put_alp_rd): the left part from its table or the list of exceptions, the right part as stored, the dropped low zero bits put back */
-static void
-alp_rd_f8(const SiftChunk *c, int k0, int k1, double *out)
-{
-	const uint8 *body = (const uint8 *) c->body;
-	uint32		nn = c->nnonnull,
-				n_exc,
-				x = 0,
-				hi;
-	int			lb, nd, tz, flags, rb;
-	uint16		dict[SIFT_ALP_RD_DICT];
-	uint64		clen,
-				rlen,
-				elen;
-	const uint8 *codes = body + 8 + sizeof(dict),
-			   *rights,
-			   *exc;
-
-	body_holds(c, 8 + sizeof(dict));
-	lb = body[0];
-	nd = body[1];
-	tz = body[2];
-	flags = body[3];
-	memcpy(&n_exc, body + 4, 4);
-	if (lb < SIFT_ALP_RD_MIN_LEFT || lb > SIFT_ALP_RD_MAX_LEFT || nd > SIFT_ALP_RD_DICT || tz > SIFT_ALPRD_MAX_TZ || lb + tz >= 64 || (flags & ~SIFT_ALPRD_HAS_EXC) ||
-		((flags & SIFT_ALPRD_HAS_EXC) == 0 && n_exc != 0) || n_exc > nn)
-		SIFT_FAIL_CORRUPT("sift: a split-bits chunk of %u bytes does not hold its %u values of %d left bits", c->body_len, nn, lb);
-	rb = 64 - lb - tz;
-	clen = MAXALIGN(((uint64) nn * 3 + 7) / 8);
-	rlen = MAXALIGN(((uint64) nn * rb + 7) / 8);
-	elen = MAXALIGN((uint64) n_exc * 4);
-	if (c->body_len < 8 + sizeof(dict) + clen + rlen + elen)
-		SIFT_FAIL_CORRUPT("sift: a split-bits chunk of %u bytes does not hold its %u values of %d left bits", c->body_len, nn, lb);
-	memcpy(dict, body + 8, sizeof(dict));
-	rights = codes + clen;
-	exc = rights + rlen;
-	for (hi = n_exc; x < hi;)
-	{
-		uint32		mid = x + (hi - x) / 2;
-
-		if (alp_rd_exc_pos(exc, mid) < (uint32) k0)
-			x = mid + 1;
-		else
-			hi = mid;
-	}
-	for (int i = k0; i < k1; i++)
-	{
-		uint64		code = get_bits(codes, clen, (uint64) i * 3, 3),
-					left,
-					u;
-
-		if (code >= (uint64) nd)
-			SIFT_FAIL_CORRUPT("sift: a split-bits chunk holds the code %llu of a table of %d", (unsigned long long) code, nd);
-		left = dict[code];
-		if (x < n_exc && alp_rd_exc_pos(exc, x) == (uint32) i)
-		{
-			uint16		l;
-
-			memcpy(&l, exc + 2 * (uint64) n_exc + 2 * (uint64) x, 2);
-			left = l;
-			x++;
-		}
-		u = (((left << rb) | get_bits(rights, rlen, (uint64) i * rb, rb)) << tz);
-		memcpy(&out[i - k0], &u, 8);
-	}
-}
-
 void
 sift_chunk_f8(const SiftChunk *c, int k0, int k1, double *out)
 {
@@ -678,7 +609,12 @@ sift_chunk_f8(const SiftChunk *c, int k0, int k1, double *out)
 			}
 			break;
 		case SIFT_CENC_ALP_RD:
-			alp_rd_f8(c, k0, k1, out);
+			{
+				SiftAlpRd	rd;
+
+				sift_alp_rd_open(c, &rd);
+				sift_alp_rd_f8(&rd, k0, k1, out);
+			}
 			break;
 		case SIFT_CENC_FLOAT_BSS:
 			if (sift_chunk_framed(c))
@@ -713,6 +649,14 @@ sift_chunk_f8_sel(const SiftChunk *c, const uint32 *idx, int m, double *out)
 		sift_cc_close(cc);
 		return;
 	}
+	if (c->enc == SIFT_CENC_ALP_RD)
+	{
+		SiftAlpRd	rd;
+
+		sift_alp_rd_open(c, &rd);
+		sift_alp_rd_f8_sel(&rd, idx, m, out);
+		return;
+	}
 	if (c->enc == SIFT_CENC_FLOAT_BSS && sift_chunk_framed(c) && m > (c->nnonnull + SIFT_FRAME_ROWS - 1) / SIFT_FRAME_ROWS)
 	{
 		all = sift_alloc((c->nnonnull + SIFT_COL_PAD / 8 + 8) * sizeof(double));
@@ -744,13 +688,8 @@ part_dict(const SiftChunk *c, SiftDictKind kind)
 static void
 block_strs(const char *p, uint32 avail, uint32 n, uint32 **off, char **bytes, uint32 *whole, const void *ddict)
 {
-	uint32		len;
+	uint32		len = blob_len(p, avail, "a list of strings");
 
-	if (avail < 8)
-		SIFT_FAIL_CORRUPT("sift: a list of strings is shorter than its length");
-	memcpy(&len, p, 4);
-	if (len > avail - 8)
-		SIFT_FAIL_CORRUPT("sift: a list of strings of %u bytes does not fit its chunk of %u", len, avail);
 	sift_cc_decode_strs_dict(NULL, (const uint8 *) p + 8, len, n, n, 0, off, bytes, ddict);
 	if (whole != NULL)
 		*whole = 8 + MAXALIGN(len);

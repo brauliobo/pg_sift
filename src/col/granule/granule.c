@@ -264,8 +264,7 @@ sift_granule_tags(const SiftGranuleView *v, int col, uint8 *tag)
 		const SiftVariantExcEntry *e = sift_exc_entries(c.exc);
 
 		for (int i = 0; i < c.exc->n_entries; i++)
-			if (e[i].row_idx < c.nrows)
-				tag[e[i].row_idx] = e[i].reserved;
+			tag[e[i].row_idx] = e[i].reserved;
 	}
 	sift_chunk_close(&c);
 	return n;
@@ -387,6 +386,8 @@ exc_payload_stored(const SiftGranuleView *v, int idx, const SiftChunkRef *ref, i
 	SIFT_BISECT(uint32, m, lo, hi, e[m].row_idx < (uint32) row);
 	if (lo >= h->n_entries || e[lo].row_idx != row)
 		return NULL;
+	if (e[lo + 1].payload_off < e[lo].payload_off || e[lo + 1].payload_off > h->payload_bytes)
+		SIFT_FAIL_CORRUPT("sift: the payloads of the exceptions of a chunk do not fit their %u bytes", h->payload_bytes);
 	*len = e[lo + 1].payload_off - e[lo].payload_off;
 	return *len == 0 ? NULL : (const char *) (e + h->n_entries + 1) + e[lo].payload_off;
 }

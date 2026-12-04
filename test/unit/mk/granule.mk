@@ -2,7 +2,7 @@
 # A test of this kind adds the sources it needs in LIB_PATH (src paths) and links GRANULE_LIB and GRANULE_FX (FX_PATH). col/granule/stubs.c holds the
 # storage-layer symbols the writer and the reader reach and a test does not.
 GRANULE_WRITE = col/granule/enc.c col/granule/enc_frame.c col/granule/put.c col/granule/enc_str.c col/granule/promo.c col/granule/promo_prefix.c col/granule/tid.c
-GRANULE_READ  = col/granule/granule.c col/granule/dec.c col/granule/dec_fsst.c col/granule/dec_a.c col/granule/codes.c col/granule/point_decode.c \
+GRANULE_READ  = col/granule/granule.c col/granule/dec.c col/granule/dec_alprd.c col/granule/dec_fsst.c col/granule/dec_a.c col/granule/codes.c col/granule/point_decode.c \
                 col/granule/vec.c col/f2/view.c col/granule/cfilt/str_simd.c col/like/simd.c col/like/x86.c col/like/neon.c
 GRANULE_LIB   = core/par/arena.c $(CODEC_SRC) $(GRANULE_WRITE) $(GRANULE_READ)
 GRANULE_FX    = $(B)/col/granule/fixture.o $(B)/col/granule/stubs.o $(CPU)
@@ -11,6 +11,11 @@ TESTS += col/granule/decode
 LIB_col/granule/decode = $(GRANULE_LIB)
 FX_col/granule/decode  = $(GRANULE_FX)
 
+TESTS    += col/granule/bounds
+AUTOSTUB += col/granule/bounds
+LIB_col/granule/bounds = $(GRANULE_LIB)
+FX_col/granule/bounds  = $(GRANULE_FX)
+
 TESTS    += col/granule/part/codecs
 AUTOSTUB += col/granule/part/codecs
 LIB_col/granule/part/codecs = core/par/arena.c $(CODEC_SRC) $(GRANULE_WRITE) col/granule/part/codecs.c
@@ -18,7 +23,7 @@ FX_col/granule/part/codecs  = $(CPU)
 
 TESTS    += col/granule/dict_guard
 AUTOSTUB += col/granule/dict_guard
-LIB_col/granule/dict_guard = $(GRANULE_LIB)
+LIB_col/granule/dict_guard = $(GRANULE_LIB) col/granule/vec.c
 FX_col/granule/dict_guard  = $(GRANULE_FX)
 
 TESTS    += col/granule/sparse_guard

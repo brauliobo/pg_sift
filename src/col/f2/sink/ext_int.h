@@ -103,6 +103,8 @@ struct SiftF2Pull
 	int64	  **bools;			/* [spec.ncols]: a text column of a bool leaf: the booleans of the slice its `->>` texts are made of (NULL: any other column) */
 	SiftVexprMaskIn *masks;		/* [spec.nmasks] */
 	uint64	  **mbits;			/* [spec.nmasks] */
+	SiftGranVecCursor *mcur;	/* [spec.nmasks]: the rows of the key of each mask of the granule, its chunk opened by the first slice */
+	bool	   *mcur_on;
 	SiftF2ElemStream *es;		/* [spec.ngroups] */
 	SiftF2ExtBatch out;
 	uint16		slice_off;		/* the first row of the slice in the granule or the slab */
