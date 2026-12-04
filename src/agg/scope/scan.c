@@ -490,17 +490,8 @@ scale_agg_cell(const SiftAggCall *a, AggAcc *acc, const SiftVec *v, uint16 r, ui
 		scale_wide_add(acc, v, r, extra);
 	else
 	{
-		unsigned __int128 u;
+		const __int128 u = (__int128) int_at(group_sum_narrow(v), r) * extra;
 
-		if (v->type == SVEC_NUM128)
-		{
-			const SiftI128 x = ((const SiftI128 *) v->data)[r];
-
-			u = ((unsigned __int128) (uint64) x.hi << 64) | x.lo;
-		}
-		else
-			u = (unsigned __int128) (__int128) int_at(v, r);
-		u *= (unsigned __int128) extra;
 		acc_set_i128(acc, (SiftI128) {.lo = (uint64) u,.hi = (int64) (u >> 64)});
 		acc->n = extra;
 	}

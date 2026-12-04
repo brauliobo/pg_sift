@@ -6,11 +6,11 @@
 
 #include "col/f2/cube/meta.h"
 
-/* The span of the months first..last: the month of +infinity ends open, since the month before it ends at PG_INT64_MAX too */
+/* The span of the months first..last: the month of +infinity ends open */
 static inline SiftScopeSpan
 sift_scope_span_months(int32 first, int32 last)
 {
-	return (SiftScopeSpan) {.lo = sift_scope_month_start(first),.hi = sift_scope_month_end(last),.hi_open = last >= sift_scope_month_of(PG_INT64_MAX)};
+	return (SiftScopeSpan) {.lo = sift_scope_month_first(first),.hi = sift_scope_month_end(last),.hi_open = last >= sift_scope_month_of(PG_INT64_MAX)};
 }
 
 /* A zone of times [min, max] may hold a row of the span */
@@ -25,6 +25,13 @@ static inline int32
 sift_scope_span_last_month(const SiftScopeSpan *s)
 {
 	return sift_scope_month_of(s->hi_open ? PG_INT64_MAX : s->hi - 1);
+}
+
+/* The span holds every time of the months first..last */
+static inline bool
+sift_scope_span_holds_months(const SiftScopeSpan *s, int32 first, int32 last)
+{
+	return s->all || (s->lo <= sift_scope_month_first(first) && (s->hi_open || sift_scope_ends_by(sift_scope_month_end(last), s->hi)));
 }
 
 #endif							/* SIFT_COL_SCOPE_SPAN_H */

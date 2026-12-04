@@ -367,50 +367,50 @@ sift_f2s_rowset_finish(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a)
 	a->sc = NULL;
 }
 
-/* The runs of the members each key holds, by key, so a key can read its rows directly */
+/* The runs of the members each key holds, by key, so a key can read its rows directly: the keys the runs touch only, so the index grows with the overlay, not with the pairs */
 static void
 rowset_index(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a)
 {
 	SiftScopePairMap *pm;
-	uint32	   *fill;
+	uint64	   *kr;				/* key ordinal << 32 | run */
+	uint32		n = 0,
+				cap;
 
 	if (a->nruns == 0)
 		return;
 	pm = sift_f2s_pairs(p);
 	if (pm->base != NULL)
 		pm = p->pm_object;
-	fill = palloc0((pm->nkeys + 1) * sizeof(uint32));
-
-	a->nkeys = pm->nkeys;
-	a->key_val = memcpy(palloc(Max(pm->nkeys, 1) * sizeof(int64)), pm->scope_keys, pm->nkeys * sizeof(int64));
-	a->key_off = palloc0((pm->nkeys + 1) * sizeof(uint32));
-	for (int pass = 0; pass < 2; pass++)
+	kr = palloc((cap = a->nruns) * sizeof(uint64));
+	for (uint32 j = 0; j < a->nruns; j++)
 	{
-		for (uint32 j = 0; j < a->nruns; j++)
-		{
-			uint64		lo,
-						hi;
+		uint64		lo,
+					hi;
 
-			if (!sift_spm_find(pm, a->member[a->run_first[j]], &lo, &hi))
-				continue;
+		if (sift_spm_find(pm, a->member[a->run_first[j]], &lo, &hi))
 			for (uint64 q = lo; q < hi; q++)
 			{
-				const uint32 ord = pm->key_ordinals[q];
-
-				if (pass == 0)
-					a->key_off[ord + 1]++;
-				else
-					a->key_run[a->key_off[ord] + fill[ord]++] = j;
+				if (n == cap)
+					kr = repalloc_huge(kr, (Size) (cap *= 2) * sizeof(uint64));
+				kr[n++] = (uint64) pm->key_ordinals[q] << 32 | j;
 			}
-		}
-		if (pass == 0)
-		{
-			for (uint32 k = 0; k < pm->nkeys; k++)
-				a->key_off[k + 1] += a->key_off[k];
-			a->key_run = palloc(Max(a->key_off[pm->nkeys], 1) * sizeof(uint32));
-		}
 	}
-	pfree(fill);
+	qsort(kr, n, sizeof(uint64), sift_cmp_u64);
+	a->key_val = palloc(Max(n, 1) * sizeof(int64));
+	a->key_off = palloc((n + 1) * sizeof(uint32));
+	a->key_run = palloc(Max(n, 1) * sizeof(uint32));
+	a->nkeys = 0;
+	for (uint32 i = 0; i < n; i++)
+	{
+		if (i == 0 || kr[i] >> 32 != kr[i - 1] >> 32)
+		{
+			a->key_val[a->nkeys] = pm->scope_keys[kr[i] >> 32];
+			a->key_off[a->nkeys++] = i;
+		}
+		a->key_run[i] = (uint32) kr[i];
+	}
+	a->key_off[a->nkeys] = n;
+	pfree(kr);
 }
 
 static const int64 *

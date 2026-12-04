@@ -1,6 +1,6 @@
 -- Rows at +infinity in the reads of a scope summary that take rows by their time: the newest rows of a key past the 64 of its ring (read month by month from the
 -- month of +infinity, whose strides hold nothing but +infinity), and the rows a slab or a part written since the summary holds, under a window open above, a month
--- of +infinity and a year of it.
+-- of +infinity and a year of it. A window below +infinity and the month before it leave +infinity out, and the finite dates of the month of +infinity are not +infinity.
 -- Each statement is run with the node and with the heap (sift.enable_agg) after every change; the first word says they agree, the second where the node read.
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -15,8 +15,14 @@ CREATE TABLE ts_facts (id int PRIMARY KEY, member_id int NOT NULL, at timestamp 
 INSERT INTO ts_facts SELECT g, 1 + g % 40, TIMESTAMP '2025-01-01' + g % 90 * interval '1 day', g % 7 FROM generate_series(1, 6000) g;
 INSERT INTO ts_facts SELECT 10000 + g, 4 + (g * 4) % 40, 'infinity', 100 + g FROM generate_series(1, 700) g;
 INSERT INTO ts_facts VALUES (20001, 1, '-infinity', 5000);
+INSERT INTO ts_facts SELECT 25000 + g, 4 * (1 + g % 10), TIMESTAMP '294276-12-01' + g * interval '1 hour', 3 FROM generate_series(1, 50) g;
 CREATE INDEX ts_facts_col ON ts_facts USING sift_col (id, member_id, at, amount) WITH (scope = 'key_id: member_id -> ts_pairs(member_id, key_id)', track_changes = 'ctid');
-VACUUM ANALYZE ts_pairs, ts_facts;
+CREATE TABLE td_facts (id int PRIMARY KEY, member_id int NOT NULL, at date NOT NULL, amount int NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO td_facts SELECT g, 1 + g % 40, DATE '2025-01-01' + g % 90, g % 7 FROM generate_series(1, 6000) g;
+INSERT INTO td_facts SELECT 10000 + g, 4 + (g * 4) % 40, 'infinity', 100 + g FROM generate_series(1, 700) g;
+INSERT INTO td_facts SELECT 15000 + g, 4 + (g * 4) % 40, DATE '294277-01-01' + g % 8, 3 FROM generate_series(1, 80) g;
+CREATE INDEX td_facts_col ON td_facts USING sift_col (id, member_id, at, amount) WITH (scope = 'key_id: member_id -> ts_pairs(member_id, key_id)', track_changes = 'ctid');
+VACUUM ANALYZE ts_pairs, ts_facts, td_facts;
 
 CREATE FUNCTION pg_temp.same(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE a text; b text; l text; read text := '-';
@@ -37,7 +43,15 @@ INSERT INTO ts_q VALUES
 	(2, 'SELECT count(*), sum(f.amount) FROM ts_facts f JOIN ts_pairs p ON p.member_id = f.member_id WHERE p.key_id = 1 AND f.at >= ''2025-02-01'''),
 	(3, 'SELECT date_trunc(''month'', f.at) m, count(*), sum(f.amount) FROM ts_facts f JOIN ts_pairs p ON p.member_id = f.member_id WHERE p.key_id = 1 GROUP BY 1'),
 	(4, 'SELECT date_trunc(''year'', f.at) y, count(*), sum(f.amount) FROM ts_facts f JOIN ts_pairs p ON p.member_id = f.member_id WHERE p.key_id = 1 GROUP BY 1'),
-	(5, 'SELECT p.key_id, count(*), sum(f.amount) FROM ts_facts f JOIN ts_pairs p ON p.member_id = f.member_id WHERE p.key_id IN (1, 2) AND f.at >= ''2025-03-01'' GROUP BY 1');
+	(5, 'SELECT p.key_id, count(*), sum(f.amount) FROM ts_facts f JOIN ts_pairs p ON p.member_id = f.member_id WHERE p.key_id IN (1, 2) AND f.at >= ''2025-03-01'' GROUP BY 1'),
+	(6, 'SELECT count(*), sum(f.amount) FROM ts_facts f JOIN ts_pairs p ON p.member_id = f.member_id WHERE p.key_id = 1 AND f.at < ''infinity'''),
+	(7, 'SELECT count(*), sum(f.amount) FROM ts_facts f JOIN ts_pairs p ON p.member_id = f.member_id WHERE p.key_id = 1 AND f.at >= ''294276-12-01'' AND f.at < ''infinity'''),
+	(8, 'SELECT date_trunc(''month'', f.at) m, count(*), sum(f.amount) FROM ts_facts f JOIN ts_pairs p ON p.member_id = f.member_id WHERE p.key_id = 1 AND f.at >= ''294276-12-01'' GROUP BY 1'),
+	(9, 'SELECT date_trunc(''year'', f.at) y, count(*), sum(f.amount) FROM ts_facts f JOIN ts_pairs p ON p.member_id = f.member_id WHERE p.key_id = 1 AND f.at >= ''infinity'' GROUP BY 1'),
+	(10, 'SELECT count(*), sum(f.amount) FROM td_facts f JOIN ts_pairs p ON p.member_id = f.member_id WHERE p.key_id = 1 AND f.at < ''infinity'''),
+	(11, 'SELECT count(*), sum(f.amount) FROM td_facts f JOIN ts_pairs p ON p.member_id = f.member_id WHERE p.key_id = 1 AND f.at >= ''294277-01-01'' AND f.at < ''294277-01-09'''),
+	(12, 'SELECT count(*), sum(f.amount) FROM td_facts f JOIN ts_pairs p ON p.member_id = f.member_id WHERE p.key_id = 1 AND f.at >= ''294277-01-01'''),
+	(13, 'SELECT count(*), sum(f.amount) FROM td_facts f JOIN ts_pairs p ON p.member_id = f.member_id WHERE p.key_id = 1 AND f.at >= ''infinity''');
 \set check 'SELECT n, pg_temp.same(q) FROM ts_q ORDER BY n'
 
 -- clean
@@ -53,4 +67,4 @@ INSERT INTO ts_facts VALUES (30002, 8, 'infinity', 11);
 INSERT INTO ts_facts SELECT 40000 + g, 4 * g, 'infinity', 13 * g FROM generate_series(1, 10) g;
 :check;
 
-DROP TABLE ts_q, ts_facts, ts_pairs;
+DROP TABLE ts_q, td_facts, ts_facts, ts_pairs;

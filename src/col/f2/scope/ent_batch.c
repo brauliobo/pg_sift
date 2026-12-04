@@ -325,7 +325,7 @@ sift_f2s_members_cubes(void *arg, const int64 *members, uint32 n, SiftScopeSpan 
 		{
 			mo_lo = sift_scope_month_of(span.lo);
 			mo_hi = sift_scope_span_last_month(&span);
-			span_ok = (span.lo <= sift_scope_month_start(mo_lo)) && (span.hi_open || span.hi >= sift_scope_month_end(mo_hi));
+			span_ok = sift_scope_span_holds_months(&span, mo_lo, mo_hi);
 		}
 		if (span_ok)
 		{

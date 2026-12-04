@@ -242,7 +242,7 @@ cache_has_key_span(const SiftF2ScopeParts *p, int64 key, SiftScopeSpan span)
 		return sift_f2s_gone_cache_has(p, key, SIFT_SPAN_ALL);
 	lo_m = sift_scope_month_of(span.lo);
 	hi_m = sift_scope_span_last_month(&span);
-	if (span.lo == sift_scope_month_start(lo_m) && (span.hi_open || span.hi == sift_scope_month_end(hi_m)) && (int64) hi_m - lo_m < 64)
+	if (span.lo == sift_scope_month_first(lo_m) && (span.hi_open || (span.hi < PG_INT64_MAX && span.hi == sift_scope_month_end(hi_m))) && (int64) hi_m - lo_m < 64)
 	{
 		for (int32 m = lo_m; m <= hi_m; m++)
 			if (!sift_f2s_gone_cache_has(p, key, sift_scope_span_month(m)))

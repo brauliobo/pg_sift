@@ -4,6 +4,8 @@
 \set ON_ERROR_STOP on
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
+-- the node itself is the subject: a scan of 600 partitions of 200 rows each is priced above the normal plan by the open of every partition
+SET sift.agg_force = on;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 
 CREATE TABLE sp (id int NOT NULL, k int NOT NULL, v int NOT NULL, tag text NOT NULL) PARTITION BY RANGE (k);

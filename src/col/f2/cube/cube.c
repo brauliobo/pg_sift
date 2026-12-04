@@ -68,20 +68,14 @@ sift_scope_month_of(int64 ts)
 }
 
 int64
-sift_scope_month_start(int32 month_id)
+sift_scope_month_first(int32 month_id)
 {
 	int64		y = 2000 + floor_div(month_id, 12);
 	int			m = (int) (month_id - floor_div(month_id, 12) * 12) + 1;
 
-	if (month_id <= sift_scope_month_of(PG_INT64_MIN) || month_id >= sift_scope_month_of(PG_INT64_MAX))
+	if (month_id <= sift_scope_month_of(PG_INT64_MIN) || month_id > sift_scope_month_of(PG_INT64_MAX))
 		return month_id < 0 ? PG_INT64_MIN : PG_INT64_MAX;
 	return (days_from_civil(y, m) - DAYS_1970_TO_2000) * SIFT_AGG_USECS_PER_DAY;
-}
-
-int64
-sift_scope_month_end(int32 month_id)
-{
-	return month_id >= sift_scope_month_of(PG_INT64_MAX) ? PG_INT64_MAX : sift_scope_month_start(month_id + 1);
 }
 
 /*
@@ -95,14 +89,14 @@ sift_scope_monthmap_tz_safe(bool zoned, bool tz_is_utc)
 	return !zoned || tz_is_utc;
 }
 
-/* The cells that lie inside the instants [lo, hi) whatever the zone: months first..last (false: none). The rows of [lo, month_start(first)) and
+/* The cells that lie inside the instants [lo, hi) whatever the zone: months first..last (false: none). The rows of [lo, month_first(first)) and
  * [month_end(last), hi) are the ones a scan reads; the top month is never inside, its end is the clamp and not an instant. */
 bool
 sift_scope_months_inside(int64 lo, int64 hi, int32 *first, int32 *last)
 {
 	int32		f = sift_scope_month_of(lo);
 
-	if (sift_scope_month_start(f) < lo)
+	if (sift_scope_month_first(f) < lo)
 		f++;
 	*first = f;
 	*last = sift_scope_month_of(hi) - 1;

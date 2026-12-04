@@ -409,6 +409,7 @@ reset_spec(ScopePlan *p, int ord)
 	p->key_expr = p->month_expr = p->dim_group_expr = NULL;
 	p->lo_exprs = p->hi_exprs = p->lo_strats = p->hi_strats = NIL;
 	p->scan_tlist = NIL;
+	p->f8_aggs = NULL;
 }
 
 /* What no cube tells (a qual on a leaf of the facts, a key of a document) is the scan of the facts that are the members of the key K of the pairs */
@@ -685,7 +686,8 @@ sift_agg_scope_topk_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptIn
 			cp->path.parent = out;
 			cp->path.pathtarget = target;
 			cp->path.rows = p.spec.limit > 0 ? p.spec.limit : join->rows;
-			sift_agg_scope_summary_price(&p, Min(cp->path.rows, SCOPE_TOPK_MAX), &cp->path);
+			sift_agg_scope_read_price(&p, &cp->path);
+			sift_agg_scope_out_price(&p, Min(cp->path.rows, SCOPE_TOPK_MAX), &cp->path);
 			cp->path.pathkeys = root->sort_pathkeys;
 			cp->methods = &sift_agg_scope_path_methods;
 			p.spec.once = p.once;
@@ -848,20 +850,19 @@ sift_agg_scope_upper_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptI
 	scope_refuse(why, false);
 }
 
-/* The share of the facts the scan of the members of the key reads: the router keeps the granules of the key, which are the share of the facts the join keeps when the parts are sorted by the
- * member, and the router's kept granule share otherwise */
+/* The share of the facts the scan of the members of the key reads: the share of the facts the join keeps when the parts are sorted by the member (a table's scan prunes by its members too),
+ * else the router's kept granule share of an index, and every granule of a table, which has no router */
 static double
 scan_kept(const ScopePlan *p, const RelOptInfo *input_rel)
 {
 	const SiftOrderOps *order = p->ops->order;
-	const Oid	relid = p->index == NULL ? planner_rt_fetch(p->fact->relid, p->root)->relid : p->index->indexoid;
+	const bool	is_table = p->index == NULL;
+	const AttrNumber member = is_table ? p->layout.member_col : sift_agg_scope_fact_attno(p, p->layout.member_col);
 	const double join_share = Min(input_rel->rows / Max(p->fact->rows, 1.0), 1.0);
 
-	if (p->index == NULL)
-		return 1.0;
-	if (order != NULL && order->lead_att(relid, false) == sift_agg_scope_fact_attno(p, p->layout.member_col))
+	if (order != NULL && order->lead_att(p->spec.relid, is_table) == member)
 		return join_share;
-	return sift_agg_scope_route_share(p->ops, relid, p->spec.ord, p->key_expr, p->layout.member_col, join_share);
+	return is_table ? 1.0 : sift_agg_scope_route_share(p->ops, p->spec.relid, p->spec.ord, p->key_expr, p->layout.member_col, join_share);
 }
 
 static Plan *
@@ -914,15 +915,17 @@ sift_agg_scope_add_path(List *parts, RelOptInfo *input_rel, RelOptInfo *out, Gro
 		scopes = lappend(scopes, sift_agg_scope_spec_pack(&part->spec));
 		if (p->spec.scan)
 		{
-			sift_agg_scope_scan_price(part, scan_kept(part, input_rel), input_rel, groups, &price, linitial(cp->custom_paths), &scan_prices);
+			sift_agg_scope_scan_price(part, scan_kept(part, input_rel), input_rel, groups, part == p, &price, linitial(cp->custom_paths), &scan_prices);
 			scans = lappend(scans, sift_agg_spec_pack(&part->scan_spec));
 			prices = lappend(prices, scan_prices);
 		}
 		else
-			sift_agg_scope_summary_price(part, groups, &price);
+			sift_agg_scope_read_price(part, &price);
 		cp->path.startup_cost += price.startup_cost;
 		cp->path.total_cost += price.total_cost;
 	}
+	if (!p->spec.scan)
+		sift_agg_scope_out_price(p, groups, &cp->path);
 	cp->custom_private = list_make4(scopes, p->spec.scan ? p->fact_tlist : p->scan_tlist, extra->havingQual, sift_agg_scope_exprs(p));
 	if (p->spec.scan)
 		cp->custom_private = lappend(lappend(cp->custom_private, scans), prices);

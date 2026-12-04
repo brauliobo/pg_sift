@@ -326,6 +326,8 @@ extern void sift_agg_fact_paths(PlannerInfo *root, RelOptInfo *fact, RelOptInfo 
 
 /* The paths for a partitioned table: one Sift Aggregate over the live partitions, whose indexes all lay the statement out alike */
 extern void sift_agg_partition_cost(const AggPlan *p, double groups, Cost *startup, Cost *total);
+/* The price of a scan of every row of the plan's relation, or of all its partitions */
+extern void sift_agg_plan_scan_price(const AggPlan *p, Cost *open, Cost *total);
 extern void sift_agg_partition_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs);
 
 #endif							/* SIFT_AGG_PLAN_INT_H */

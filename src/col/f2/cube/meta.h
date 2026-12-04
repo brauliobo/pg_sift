@@ -350,8 +350,10 @@ sift_scope_scale_time(int64 v, int64 unit)
 
 /* A bucket that holds PG_INT64_MIN or PG_INT64_MAX holds no finite timestamp: its start is DT_NOBEGIN or DT_NOEND, the value of its rows */
 extern int32 sift_scope_month_of(int64 pg_timestamp);
+/* A month's start is its label (date_trunc's, the base of its days): +infinity for the month of +infinity, whose first instant is finite; its end holds +infinity (sift_scope_ends_by) */
+extern int64 sift_scope_month_first(int32 month_id);
 extern int64 sift_scope_month_start(int32 month_id);
-extern int64 sift_scope_month_end(int32 month_id);		/* the first microsecond of the next month */
+extern int64 sift_scope_month_end(int32 month_id);
 extern int32 sift_scope_day_of(int64 pg_timestamp);
 extern int64 sift_scope_day_start(int32 day_id);
 extern int64 sift_scope_day_end(int32 day_id);
@@ -725,7 +727,7 @@ typedef enum SiftScopeGone
 	SIFT_GONE_ABORT
 } SiftScopeGone;
 
-/* The rows a read takes by their time: every row (those whose time is NULL too), or those whose time is in [lo, hi), or in [lo, +infinity] when hi_open (hi is PG_INT64_MAX at the end of the last finite month too) */
+/* The rows a read takes by their time: every row (those whose time is NULL too), or those whose time is in [lo, hi), or in [lo, +infinity] when hi_open (a hi of PG_INT64_MAX leaves +infinity out) */
 typedef struct SiftScopeSpan
 {
 	bool		all;
@@ -739,8 +741,15 @@ typedef struct SiftScopeSpan
 static inline SiftScopeSpan
 sift_scope_span_month(int32 month)
 {
-	return month == SIFT_SCOPE_NO_MONTH ? SIFT_SPAN_ALL : (SiftScopeSpan) {.lo = sift_scope_month_start(month),.hi = sift_scope_month_end(month),
+	return month == SIFT_SCOPE_NO_MONTH ? SIFT_SPAN_ALL : (SiftScopeSpan) {.lo = sift_scope_month_first(month),.hi = sift_scope_month_end(month),
 		.hi_open = month >= sift_scope_month_of(PG_INT64_MAX)};
+}
+
+/* Every time before end is before hi: an end of PG_INT64_MAX, that of the month or the year of +infinity, holds +infinity too, which no bound below it holds */
+static inline bool
+sift_scope_ends_by(int64 end, int64 hi)
+{
+	return end < PG_INT64_MAX && end <= hi;
 }
 
 static inline bool

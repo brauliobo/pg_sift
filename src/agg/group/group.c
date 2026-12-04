@@ -116,7 +116,7 @@ fold_row(SiftAggGroup *g, const SiftAggCall *a, AggAcc *acc, const SiftVec *v, c
 			{
 				SiftI128	s = acc_i128(acc);
 
-				sift_i128_add(&s, v->type == SVEC_NUM128 ? ((const SiftI128 *) v->data)[r] : sift_i128_of_i64(int_at(v, r)));
+				sift_i128_add(&s, sift_i128_of_i64(int_at(group_sum_narrow(v), r)));
 				acc_set_i128(acc, s);
 			}
 			acc->n++;
@@ -243,8 +243,6 @@ plain_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *const
 				}
 				else if (group_sum_wide(a))
 					wide_batch(acc, v, mk, bs->n_raw);
-				else if (v->type == SVEC_NUM128)
-					acc_set_i128(acc, sift_aggk->sum_i128(v->data, mk, bs->n_raw, acc_i128(acc)));
 				else if (v->type == SVEC_I32)
 				{
 					SiftI128	s = acc_i128(acc);
@@ -253,7 +251,7 @@ plain_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *const
 					acc_set_i128(acc, s);
 				}
 				else
-					acc_set_i128(acc, sift_aggk->sum_i64_to_i128(v->data, mk, bs->n_raw, acc_i128(acc)));
+					acc_set_i128(acc, sift_aggk->sum_i64_to_i128(group_sum_narrow(v)->data, mk, bs->n_raw, acc_i128(acc)));
 				acc->n += cnt;
 				break;
 			case SAGG_MIN:

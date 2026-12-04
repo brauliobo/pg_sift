@@ -509,7 +509,7 @@ star_add(AggPlan *p, const StarGoal *goal, double input_rows, List *children, Co
 					scan,
 					dims = input_rows * cpu_operator_cost * list_length(children);
 
-		sift_agg_scan_price(p->root, p->rel, p->index, 0, &open, &scan);
+		sift_agg_plan_scan_price(p, &open, &scan);
 		foreach_ptr(Path, child, children)
 			dims += Max(child->parent->tuples, child->rows) * (cpu_tuple_cost + cpu_operator_cost * 2.0);
 		sift_agg_rows_add(p, goal->topk, input_rows, scan, children, dims, dims);
