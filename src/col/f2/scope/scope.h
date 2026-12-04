@@ -38,7 +38,7 @@ struct FileSet;
 extern SiftF2ScopeFuse *sift_f2_scope_fuse_begin(Relation heap, Relation index, int nranges, int max_participants);
 extern bool sift_f2_scope_fuse_decide(SiftF2ScopeFuse *fz, const struct SiftBuildSharedCodecs *codecs, int nparticipants);
 extern Size sift_f2_scope_fuse_size(const SiftF2ScopeFuse *fz);
-extern void sift_f2_scope_fuse_share(SiftF2ScopeFuse *fz, void *at, struct FileSet *fs);
+extern void sift_f2_scope_fuse_share(SiftF2ScopeFuse *fz, void *at, struct FileSet *fs, struct ParallelContext *pcxt);
 extern SiftF2ScopeFuse *sift_f2_scope_fuse_attach(Relation heap, Relation index, void *at, struct FileSet *fs, int who);
 extern void sift_f2_scope_fuse_part(SiftF2ScopeFuse *fz, int range, uint64 part_id, const SiftPartDesc *d);
 extern void sift_f2_scope_fuse_flush(SiftF2ScopeFuse *fz);

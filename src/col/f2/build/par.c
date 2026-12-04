@@ -126,7 +126,7 @@ await(F2BuildShared *sh, const int *count, bool scanning)
 }
 
 static SiftF2ScopeFuse *
-leader_publish_codecs(F2BuildShared *sh, SiftF2Build *leader, SiftF2StageWorkerSlot *slots, dsa_area *dsa)
+leader_publish_codecs(F2BuildShared *sh, SiftF2Build *leader, SiftF2StageWorkerSlot *slots, dsa_area *dsa, ParallelContext *pcxt)
 {
 	int			npart = sh->launched + 1;
 	SiftP1WorkerSummary **local_sums = palloc0((Size) npart * sizeof(SiftP1WorkerSummary *));
@@ -169,7 +169,7 @@ leader_publish_codecs(F2BuildShared *sh, SiftF2Build *leader, SiftF2StageWorkerS
 	if (fz != NULL)
 	{
 		sh->fuse_dp = dsa_allocate(dsa, sift_f2_scope_fuse_size(fz));
-		sift_f2_scope_fuse_share(fz, dsa_get_address(dsa, sh->fuse_dp), &sh->fileset.fs);
+		sift_f2_scope_fuse_share(fz, dsa_get_address(dsa, sh->fuse_dp), &sh->fileset.fs, pcxt);
 	}
 
 	SpinLockAcquire(&sh->mutex);
@@ -368,7 +368,7 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 			arrive(sh, &sh->scanned);
 			await(sh, &sh->scanned, true);
 			sift_f2_progress_phase(SIFT_F2_PHASE_WRITE);
-			fz = leader_publish_codecs(sh, leader, ldr->parts, dsa);
+			fz = leader_publish_codecs(sh, leader, ldr->parts, dsa, ldr->pcxt);
 			sift_f2_build_stage_merge(leader, &sh->next_part);
 			if (sift_f2_build_tiny(leader))
 			{
@@ -426,6 +426,7 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 			sift_f2_build_use_range_out(leader, NULL);
 		sift_f2_build_fuse_end(leader, false, false);
 		sift_f2_build_stage_end(leader);
+		ConditionVariableCancelSleep();
 		if (dsa != NULL)
 			dsa_detach(dsa);
 		sift_par_end(ldr);
@@ -511,6 +512,7 @@ sift_f2_build_worker(dsm_segment *seg, shm_toc *toc)
 	{
 		sift_f2_build_fuse_end(bs, false, false);
 		sift_f2_build_stage_end(bs);
+		ConditionVariableCancelSleep();
 		if (dsa != NULL)
 			dsa_detach(dsa);
 		sift_f2_build_end(bs);

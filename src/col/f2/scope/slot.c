@@ -346,7 +346,7 @@ sift_f2s_preagg_single_day(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g,
 			return false;
 		tmin = sift_scope_scale_time(tz.min, sc->time_unit);
 		tmax = sift_scope_scale_time(tz.max, sc->time_unit);
-		if (!sift_day_time_ok(tmin))
+		if (!sift_day_time_ok(tmin) || !sift_day_time_ok(tmax))
 			return false;
 		day_id = sift_scope_day_of(tmin);
 		if (day_id != sift_scope_day_of(tmax))

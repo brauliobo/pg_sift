@@ -288,14 +288,15 @@ put_text_cast(SiftAggRecFn *f, int c, uint32 k, MemoryContext cx, SiftVec *ev, D
 
 	if (InputFunctionCallSafe(&f->vin[c], TextDatumGetCString(value), f->vio[c], -1, (Node *) &es, &out))
 		put_cell(cx, &ev[c], f->type[c], k, out, false);
-	else
+	else if (*error == NULL)
 		*error = es.error_data;
 }
 
+/* every cast column of member k: one that raises leaves its own cell NULL and the others theirs, its error the member's when it is the first */
 static void
 member_casts(SiftAggRecFn *f, uint32 k, MemoryContext cx, SiftVec *ev, ErrorData **error)
 {
-	for (int c = 0; c < f->ncols && *error == NULL; c++)
+	for (int c = 0; c < f->ncols; c++)
 		if (f->type[c] != TEXTOID)
 		{
 			bool		isnull;

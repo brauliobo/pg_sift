@@ -477,7 +477,7 @@ sift_f2_scope_par_worker(dsm_segment *seg, shm_toc *toc)
 	SiftParWorker w;
 	ParShared  *sh;
 	ParWorkerCleanup wc = {0};
-	volatile bool joined = false;
+	SiftParMember phase = {0};
 
 	sift_par_worker_begin(&w, toc);
 	sh = w.shared;
@@ -491,17 +491,11 @@ sift_f2_scope_par_worker(dsm_segment *seg, shm_toc *toc)
 	PG_TRY();
 	{
 		if (sh->mode == MODE_BUILD)
-		{
-			sift_par_barrier_join(&sh->phase);
-			joined = true;
-		}
+			sift_par_barrier_join(&phase, &sh->phase, NULL);
 		participate(w.heap, w.index, w.snapshot, sh, w.parts, ParallelWorkerNumber + 1, &wc);
-		if (sh->mode == MODE_BUILD)
+		if (sh->mode == MODE_BUILD && sift_par_barrier_arrive(&phase, par_barrier_event()) && sift_par_barrier_arrive(&phase, par_barrier_event()))
 		{
-			BarrierArriveAndWait(&sh->phase.barrier, par_barrier_event());
-			BarrierArriveAndWait(&sh->phase.barrier, par_barrier_event());
-			sift_par_barrier_leave(&sh->phase);
-			joined = false;
+			sift_par_barrier_finish(&phase);
 			if (sh->merge_active)
 				merge_worker_phase2(sh, w.parts, &wc);
 		}
@@ -510,8 +504,7 @@ sift_f2_scope_par_worker(dsm_segment *seg, shm_toc *toc)
 	{
 		par_worker_active = NULL;
 		ConditionVariableCancelSleep();
-		if (joined)
-			sift_par_barrier_leave(&sh->phase);
+		sift_par_barrier_leave(&phase);
 	}
 	PG_END_TRY();
 	sift_par_worker_end(&w);
@@ -577,7 +570,7 @@ fill(const SiftF2ScopePar *par, ParShared *sh, const ParShared *hdr, const SiftS
 	}
 }
 
-typedef void (*ParCollect) (void *arg, SiftParLeader *ldr, ParShared *sh, const uint64 *out_len, int nparticipants);
+typedef void (*ParCollect) (void *arg, SiftParLeader *ldr, SiftParMember *phase, ParShared *sh, const uint64 *out_len, int nparticipants);
 
 /* One launch of the workers in mode, the leader taking part; collect reads the files before they go. False when no worker could be launched */
 static bool
@@ -587,6 +580,7 @@ launch(SiftF2ScopePar *par, const ParShared *hdr, const SiftScopeDimPlan *dim_pl
 	ParShared	probe = *hdr;
 	Size		size = layout(par, &probe);
 	ParShared  *sh;
+	SiftParMember phase = {0};
 	int			np;
 
 	ldr->snapshot = RegisterSnapshot(par->snap);
@@ -597,7 +591,7 @@ launch(SiftF2ScopePar *par, const ParShared *hdr, const SiftScopeDimPlan *dim_pl
 	memset(ldr->parts, 0, sizeof(uint64) * (par->nworkers + 1));
 	SharedFileSetInit(&sh->fileset, ldr->pcxt->seg);
 	if (sh->mode == MODE_BUILD)
-		sift_par_barrier_join(&sh->phase);
+		sift_par_barrier_join(&phase, &sh->phase, ldr->pcxt);
 	if (!sift_par_launch(ldr, "sift_col scope", par->rel, par->nworkers))
 		return false;
 	PG_TRY();
@@ -606,19 +600,17 @@ launch(SiftF2ScopePar *par, const ParShared *hdr, const SiftScopeDimPlan *dim_pl
 		if (sh->mode == MODE_BUILD)
 		{
 			sh->nparticipants = np;
-			sift_par_barrier_await(&sh->phase, np, par_barrier_event());
+			sift_par_barrier_await(&phase, np, par_barrier_event());
 		}
 		participate(par->heap, par->rel, par->snap, sh, ldr->parts, 0, NULL);
 		if (sh->mode != MODE_BUILD)
 			sift_par_wait(ldr);
-		collect(arg, ldr, sh, ldr->parts, np);
+		collect(arg, ldr, &phase, sh, ldr->parts, np);
 		sift_f2_scope_refreshes.par_workers = np - 1;
 	}
 	PG_FINALLY();
 	{
-		ConditionVariableCancelSleep();
-		if (sh->mode == MODE_BUILD)
-			sift_par_barrier_leave(&sh->phase);
+		sift_par_barrier_leave(&phase);
 		sift_par_end(ldr);
 	}
 	PG_END_TRY();
@@ -632,11 +624,12 @@ header(const SiftF2ScopePar *par, const SiftF2ScopeCfg *cfg, int mode)
 }
 
 static void
-collect_maps(void *arg, SiftParLeader *ldr, ParShared *sh, const uint64 *out_len, int np)
+collect_maps(void *arg, SiftParLeader *ldr, SiftParMember *phase, ParShared *sh, const uint64 *out_len, int np)
 {
 	Tuplesortstate *sort = arg;
 
 	(void) ldr;
+	(void) phase;
 	(void) out_len;
 	for (int who = 0; who < np; who++)
 	{
@@ -693,7 +686,7 @@ flat_write_cb(void *arg, const void *bytes, uint64 n)
 }
 
 static void
-collect_objects(void *arg, SiftParLeader *ldr, ParShared *sh, const uint64 *out_len, int np)
+collect_objects(void *arg, SiftParLeader *ldr, SiftParMember *phase, ParShared *sh, const uint64 *out_len, int np)
 {
 	BuildOut   *bo = arg;
 	uint32		ev = par_barrier_event();
@@ -705,7 +698,7 @@ collect_objects(void *arg, SiftParLeader *ldr, ParShared *sh, const uint64 *out_
 	SiftScopeMergeJob job;
 	uint64		peak = 0;
 
-	BarrierArriveAndWait(&sh->phase.barrier, ev);
+	sift_par_barrier_lead(phase, ev);
 
 	mcx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope parallel merge");
 	old = MemoryContextSwitchTo(mcx);
@@ -725,7 +718,8 @@ collect_objects(void *arg, SiftParLeader *ldr, ParShared *sh, const uint64 *out_
 		};
 
 		sh->merge_active = sift_scope_par_merge_plan(&job, np, &sh->merge_plan);
-		BarrierArriveAndWait(&sh->phase.barrier, ev);
+		sift_par_barrier_lead(phase, ev);
+		sift_par_barrier_finish(phase);
 
 		if (sh->merge_active)
 		{

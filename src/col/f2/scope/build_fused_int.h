@@ -92,6 +92,7 @@ struct SiftF2ScopeFuse
 	FuseBuilder *wb;			/* [nscopes]: persistent builders of this participant (NULL until first part) */
 	Snapshot	snap;
 	int			who;			/* participant index: 0 leader, 1..nworkers workers */
+	SiftParMember phase3;		/* the leader's place in FuseHdr.phase3 from the share of the header on */
 };
 
 /* Opened per-participant fused source handles for one scope merge pass */
