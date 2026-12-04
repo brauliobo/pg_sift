@@ -95,6 +95,7 @@ pull_new(Relation rel, Snapshot snap, const SiftF2PullSpec *spec)
 	p->child_cur = MemoryContextAllocZero(cx, ng * SIFT_F2_PULL_MAX_CHILD * sizeof(SiftGranVecCursor));
 	p->vec = MemoryContextAllocZero(cx, nc * sizeof(SiftVec));
 	p->valid = MemoryContextAllocZero(cx, nc * sizeof(uint64 *));
+	p->nan = MemoryContextAllocZero(cx, nc * sizeof(uint64 *));
 	p->bools = MemoryContextAllocZero(cx, nc * sizeof(int64 *));
 	p->masks = MemoryContextAllocZero(cx, nm * sizeof(SiftVexprMaskIn));
 	p->mbits = MemoryContextAllocZero(cx, nm * sizeof(uint64 *));
@@ -121,6 +122,8 @@ pull_vectors(SiftF2Pull *p)
 		p->vec[i].data = MemoryContextAllocAligned(p->cx, SIFT_VEC_LEN * sift_vec_cell_size(spec->col[i].type) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
 		p->valid[i] = MemoryContextAllocZero(p->cx, SIFT_VEC_WORDS * sizeof(uint64));
 		p->vec[i].valid = p->valid[i];
+		if (spec->col[i].nan)
+			p->nan[i] = MemoryContextAllocZero(p->cx, SIFT_VEC_WORDS * sizeof(uint64));
 		if (spec->col[i].type == SVEC_STRVIEW && p->kinds[spec->col[i].leaf] == SIFT_CELL_INT)
 			p->bools[i] = MemoryContextAllocAligned(p->cx, SIFT_VEC_LEN * sizeof(int64) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
 	}
@@ -423,8 +426,10 @@ put_patch(SiftF2Pull *p, int col, uint16 j, const SiftColDeltaPatch *pt)
 {
 	SiftVec    *v = &p->vec[col];
 	const bool	isnull = (pt->flags & SIFT_CDCOL_IS_NULL) != 0;
+	const uint8 tag = (pt->flags & SIFT_CDCOL_HAS_TAG) != 0 ? pt->tag : 0;
 
-	if ((pt->flags & SIFT_CDCOL_HAS_TAG) != 0 && pt->tag != 0 && pt->tag != SIFT_COLTAG_JNULL)
+	sift_f2_pull_put_nan(p, col, j, isnull, tag);
+	if (tag != 0 && tag != SIFT_COLTAG_JNULL && !(p->nan[col] != NULL && tag == SIFT_COLTAG_UNSURE))
 		sift_f2_pull_unholdable(p);
 	put_cell(p, col, j, &(SiftCell) {.isnull = isnull,.i = pt->val.i,.f = pt->val.f,.s = pt->val.s,.slen = pt->vlen});
 	if (isnull)
@@ -738,6 +743,7 @@ fill_slab_col(SiftF2Pull *p, int i, uint16 off, uint16 cnt)
 	bool		nulls = false;
 
 	memset(p->valid[i], 0, SIFT_VEC_WORDS * sizeof(uint64));
+	sift_f2_pull_nan_reset(p, i);
 	for (uint16 j = 0; j < cnt; j++)
 	{
 		const SiftCell cell = sift_rowbuf_cell(p->rb, c, off + j);
@@ -745,6 +751,7 @@ fill_slab_col(SiftF2Pull *p, int i, uint16 off, uint16 cnt)
 		p->valid[i][j >> 6] |= (uint64) !cell.isnull << (j & 63);
 		nulls |= cell.isnull;
 		put_cell(p, i, j, &cell);
+		sift_f2_pull_put_nan(p, i, j, cell.isnull, cell.tag);
 	}
 	v->valid = nulls ? p->valid[i] : NULL;
 	v->all_valid = !nulls;
@@ -805,6 +812,32 @@ patch_mask(SiftF2Pull *p, int m, uint16 off, uint16 cnt)
 	}
 }
 
+/* the JSON type or the kind of value each row of the granule holds of the leaf of column i, read once a granule, in its context */
+static const uint8 *
+granule_tags(SiftF2Pull *p, int i)
+{
+	if (p->xtag[i] == NULL)
+	{
+		p->xtag[i] = MemoryContextAlloc(p->gcx, Max(p->n, 1));
+		sift_granule_tags(&p->gv, p->spec.col[i].leaf, p->xtag[i]);
+	}
+	return p->xtag[i];
+}
+
+/* the NaN cells of the rows [off, off + cnt) of numeric column i of the granule: its null cells tagged SIFT_COLTAG_UNSURE */
+static void
+granule_nans(SiftF2Pull *p, int i, uint16 off, uint16 cnt)
+{
+	const SiftVec *v = &p->vec[i];
+
+	sift_f2_pull_nan_reset(p, i);
+	if (p->nan[i] == NULL || v->all_valid)
+		return;
+	for (uint16 j = 0; j < cnt; j++)
+		if (!((v->valid[j >> 6] >> (j & 63)) & 1))
+			sift_f2_pull_put_nan(p, i, j, true, granule_tags(p, i)[off + j]);
+}
+
 /* the rows [off, off + cnt) of column i of the granule: a text column of a bool leaf is decoded as its booleans, which make its texts */
 static void
 decode_col(SiftF2Pull *p, int i, uint16 off, uint16 cnt, const SiftVariantExcStream **exc)
@@ -852,6 +885,7 @@ index_fill_slice(SiftF2Pull *p, uint16 off, uint16 cnt)
 			decode_col(p, i, off, cnt, &exc);
 			if (exc != NULL)
 				sift_f2_pull_unholdable(p);
+			granule_nans(p, i, off, cnt);
 			patch_col(p, i, off, cnt);
 		}
 	}
@@ -911,12 +945,7 @@ index_payload(SiftF2Pull *p, int i, uint32 at, uint32 *len)
 		return p->rb->xpay[c][at];
 	}
 	old = MemoryContextSwitchTo(p->gcx);
-	if (p->xtag[i] == NULL)
-	{
-		p->xtag[i] = palloc(p->n);
-		sift_granule_tags(&p->gv, c, p->xtag[i]);
-	}
-	pay = sift_f2_pull_holds_payload(p->xtag[i][at]) ? sift_granule_exc_payload(&p->gv, c, (int) at, len) : NULL;
+	pay = sift_f2_pull_holds_payload(granule_tags(p, i)[at]) ? sift_granule_exc_payload(&p->gv, c, (int) at, len) : NULL;
 	MemoryContextSwitchTo(old);
 	return pay;
 }

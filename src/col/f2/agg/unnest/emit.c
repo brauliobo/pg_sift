@@ -154,14 +154,24 @@ sift_f2_unnest_emit_dist_cells(UnRun *u, int agg, const SiftVec *ev, const uint6
 		sift_agg_pipe_dist_cells(u->pipe, agg, u->out, bs, dist_arg);
 }
 
+/* the columns of the rows of the m pairs, pidx[i] the row of pair i, with the NaN cells of a numeric column */
+void
+sift_f2_unnest_gather_fact(UnRun *u, const SiftVec *fact, uint32 m)
+{
+	for (int i = 0; i < u->ncols; i++)
+	{
+		sift_vec_gather(u->out[i], u->out_valid[i], u->out_data[i], &fact[i], u->pidx, m);
+		sift_vec_gather_nan(u->out[i], u->out_nan[i], &fact[i], u->pidx, m);
+	}
+}
+
 /* the pairs of (row, element) into the vectors of the pairs, and on to the groups: pidx[i] names the row of fact and eidx[i] the element of elems of pair i (SIFT_GATHER_NONE: a NULL one) */
 void
 sift_f2_unnest_emit_pairs(UnRun *u, const SiftVec *fact, const SiftVec *elems, uint32 m)
 {
 	if (elems != NULL && elems[0].type == SVEC_DICT32 && sift_f2_unnest_dict_emit_pairs(u, fact, elems, m))
 		return;
-	for (int i = 0; i < u->ncols; i++)
-		sift_vec_gather(u->out[i], u->out_valid[i], u->out_data[i], &fact[i], u->pidx, m);
+	sift_f2_unnest_gather_fact(u, fact, m);
 	for (int c = 0; c < u->nel; c++)
 		if (u->eused[c])
 			sift_vec_gather(u->out[u->ncols + c], u->out_valid[u->ncols + c], u->out_data[u->ncols + c], &elems[c], u->eidx, m);

@@ -15,6 +15,7 @@
 #include "utils/array.h"
 #include "utils/lsyscache.h"
 
+#include "agg/datum.h"
 #include "agg/engine.h"
 #include "agg/qual/bqual.h"
 #include "agg/win/datebin_pg.h"
@@ -456,16 +457,11 @@ sift_srcfold_new(const SiftSrcFoldArgs *a, MemoryContext cx)
 	return f;
 }
 
-/* A NaN that no aggregate folds (a count of the distinct values, an argument of sift.arg_max) is not left out as a NULL would be: the statement is refused */
 static void
 refuse_nan(const FoldCol *c, const SiftVec *v, const SiftBatchSel *bs)
 {
-	if (v->nan == NULL || c->nan_ok)
-		return;
-	for (int w = 0; w < (bs->n_raw + 63) / 64; w++)
-		if ((v->nan[w] & bs->mask[w]) != 0)
-			ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("a numeric NaN cannot be used by this aggregate on the stored values"),
-							errhint("Run the statement with sift.enable_agg = off.")));
+	if (!c->nan_ok)
+		sift_agg_refuse_nan(v, bs);
 }
 
 static void

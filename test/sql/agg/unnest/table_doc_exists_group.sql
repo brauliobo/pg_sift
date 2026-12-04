@@ -46,6 +46,34 @@ INSERT INTO dq VALUES
 	(15, $$SELECT g, count(*) FROM %s WHERE nm = 'NaN' AND doc ? 'k' GROUP BY 1$$);
 SELECT q.n, t.rel, runq(format(q.sql, t.rel), true) = runq(format(q.sql, t.rel), false) AS same, left(runq(format(q.sql, t.rel), true), 50) AS rows
 FROM dq q, (VALUES ('dx'), ('dh')) t(rel) ORDER BY 1, 2;
+DROP TABLE dq;
 
-DROP TABLE dq, dx, dh, dxd;
+
+-- A numeric with a typmod is read as its scaled integer, and its NaN (a null cell the store tags) is the value PostgreSQL has: the unnest of the tests of the rows and of a lateral
+-- jsonb_to_recordset keep it in a qual of the table, in count, sum and max, in count(DISTINCT) and as a key, on a sift_table and on a heap table with a sift_col index.
+CREATE TABLE dn (g int, doc jsonb, nm numeric(10, 2), items jsonb) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO dn SELECT i % 7, jsonb_build_object('v', i % 13, 'k', i % 3), CASE WHEN i % 11 = 0 THEN 'NaN' ELSE (i % 9) + 0.5 END,
+	jsonb_build_array(jsonb_build_object('c', 'c' || (i % 3), 'q', i % 4), jsonb_build_object('c', 'c' || (i % 5), 'q', 2))
+	FROM generate_series(1, 3000) i;
+INSERT INTO dn (g, doc, nm) VALUES (1, '{"k": 1}', 'NaN'), (1, '{"k": 1}', 10.00), (1, '{"k": 1}', 1.00);
+SELECT sift.table_set_paths('dn', 'doc', 'doc.* float8');
+VACUUM FULL dn;
+CREATE TABLE dnh (LIKE dn) WITH (autovacuum_enabled = false);
+INSERT INTO dnh SELECT * FROM dn;
+CREATE INDEX dnh_col ON dnh USING sift_col (g, doc, nm, items) WITH (paths = 'doc.* float8, items[].c text, items[].q int4');
+VACUUM ANALYZE dn, dnh;
+CREATE TABLE dq (n int, sql text);
+INSERT INTO dq VALUES
+	(1, $$SELECT g, count(*) FROM %s WHERE nm > 5 AND doc ? 'k' GROUP BY 1$$),
+	(2, $$SELECT count(*) FROM %s WHERE nm > 5 AND doc ? 'k'$$),
+	(3, $$SELECT g, count(nm), sum(nm) FROM %s WHERE g = 1 AND doc ? 'k' GROUP BY 1$$),
+	(4, $$SELECT i.c, count(*) FROM %s o CROSS JOIN LATERAL jsonb_to_recordset(o.items) AS i(c text, q int) WHERE o.nm * 2 >= 10.5 AND i.q > 1 GROUP BY 1$$),
+	(5, $$SELECT i.c, count(*), count(o.nm), sum(i.q * o.nm) FROM %s o CROSS JOIN LATERAL jsonb_to_recordset(o.items) AS i(c text, q int) WHERE i.q > 1 GROUP BY 1$$),
+	(6, $$SELECT i.c, max(o.nm), count(DISTINCT o.nm) FROM %s o CROSS JOIN LATERAL jsonb_to_recordset(o.items) AS i(c text, q int) WHERE i.q > 1 GROUP BY 1$$),
+	(7, $$SELECT o.nm, count(*) FROM %s o CROSS JOIN LATERAL jsonb_to_recordset(o.items) AS i(c text, q int) WHERE i.q > 2 GROUP BY 1$$);
+SELECT q.n, t.rel, runq(format(q.sql, t.rel), true) = runq(format(q.sql, t.rel), false) AS same, left(runq(format(q.sql, t.rel), true), 50) AS rows
+FROM dq q, (VALUES ('dn'), ('dnh')) t(rel) ORDER BY 1, 2;
+SELECT q.n, t.rel, runs_in_scan(format(q.sql, t.rel)) FROM dq q, (VALUES ('dn'), ('dnh')) t(rel) WHERE (q.n, t.rel) IN ((1, 'dn'), (3, 'dn'), (5, 'dn'), (5, 'dnh'), (6, 'dn'), (6, 'dnh')) ORDER BY 1, 2;
+
+DROP TABLE dq, dx, dh, dxd, dn, dnh;
 DROP FUNCTION runq(text, bool), pushed(text), outcome(text, bool), runs_in_scan(text);

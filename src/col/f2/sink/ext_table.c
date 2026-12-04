@@ -49,12 +49,14 @@ fill_col(SiftF2Pull *p, int i, uint16 off, uint16 cnt)
 	bool		nulls = false;
 
 	memset(p->valid[i], 0, SIFT_VEC_WORDS * sizeof(uint64));
+	sift_f2_pull_nan_reset(p, i);
 	for (uint16 j = 0; j < cnt; j++)
 	{
 		const bool	ok = !cv->isnull[off + j];
 
 		p->valid[i][j >> 6] |= (uint64) ok << (j & 63);
 		nulls |= !ok;
+		sift_f2_pull_put_nan(p, i, j, !ok, cv->tag != NULL ? cv->tag[off + j] : 0);
 		if (ok)
 		{
 			const SiftCell cell = view_cell(cv, off + j);
@@ -276,6 +278,17 @@ spec_leaves(const SiftF2PullSpec *spec, int *leaves)
 	return n;
 }
 
+/* the leaves of the numeric columns, whose NaN cells the pull hands to the consumer (SiftF2PullCol.nan) instead of the scan of the store refusing them */
+static const bool *
+spec_nan_leaves(const SiftF2PullSpec *spec, int nleaves)
+{
+	bool	   *nan = palloc0(Max(nleaves, 1) * sizeof(bool));
+
+	for (int i = 0; i < spec->ncols; i++)
+		nan[spec->col[i].leaf] |= spec->col[i].nan;
+	return nan;
+}
+
 void
 sift_f2_pull_table_begin(SiftF2Pull *p)
 {
@@ -285,7 +298,7 @@ sift_f2_pull_table_begin(SiftF2Pull *p)
 
 	SIFT_INVARIANT(p->spec.nmasks == 0, "the pull of a sift_table reads no mask");
 	t->o = (SiftStoreScanOpts) {.rel = p->index,.store = store,.snap = p->snap,.leaves = leaves,.nleaves = spec_leaves(&p->spec, leaves),.gran_sink = p->spec.gran_sink,
-	.gran_arg = p->spec.gran_arg};
+	.gran_arg = p->spec.gran_arg,.nan_leaves = spec_nan_leaves(&p->spec, store->ncols)};
 	t->scan = sift_f2_store_scan_open(&t->o);
 	p->tbl = t;
 	p->host = &table_host;

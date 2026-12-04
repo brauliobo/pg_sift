@@ -84,6 +84,15 @@ slot_of(UnRun *u, const SiftAggCol *c, bool month)
 	return sift_f1_unnest_col_index(u, c, month);
 }
 
+/* the column of the batches of c, whose NaN is refused unless this use folds it (takes_nan) */
+static void
+add_col(UnRun *u, const SiftAggCol *c, bool month, bool takes_nan)
+{
+	const int	i = sift_f1_unnest_col_index(u, c, month);
+
+	u->cols[i].nan_refused |= !takes_nan;
+}
+
 static void
 setup_cols(UnRun *u)
 {
@@ -91,21 +100,21 @@ setup_cols(UnRun *u)
 
 	for (int i = 0; i < spec->nkeys; i++)
 		if (reads_batch(&spec->key[i]))
-			sift_f1_unnest_col_index(u, &spec->key[i], sift_agg_key_bin(spec, i) != NULL);
+			add_col(u, &spec->key[i], sift_agg_key_bin(spec, i) != NULL, sift_agg_key_takes_nan(spec, i));
 	for (int v = 0; v < sift_agg_spec_nvec(spec); v++)
 		if (sift_agg_vec_col(spec, v) != NULL && reads_batch(sift_agg_vec_col(spec, v)))
-			sift_f1_unnest_col_index(u, sift_agg_vec_col(spec, v), false);
+			add_col(u, sift_agg_vec_col(spec, v), false, sift_agg_vec_takes_nan(spec, v));
 	for (int d = 0; d < u->x->ndims; d++)
 		for (int k = 0; k < u->x->dim[d].nkeys; k++)
 			if (sift_agg_xdim_key_is_col(&u->x->dim[d], k) && u->x->dim[d].fsrc[k] == SAGG_SRC_ATTR)
 			{
 				const SiftAggCol key = sift_agg_xdim_key_col(&u->x->dim[d], k);
 
-				sift_f1_unnest_col_index(u, &key, false);
+				add_col(u, &key, false, false);
 			}
 	for (int i = 0; i < u->x->nrcol; i++)
 		if (reads_batch(&u->x->rcol[i]))
-			sift_f1_unnest_col_index(u, &u->x->rcol[i], false);
+			add_col(u, &u->x->rcol[i], false, false);
 	for (int k = 0; k < spec->nderive; k++)
 	{
 		const SiftAggDerive *d = &spec->derive[k];
@@ -117,16 +126,16 @@ setup_cols(UnRun *u)
 			sift_agg_pgexpr_item(spec, d, &it);
 			for (int c = 0; c < it.nin; c++)
 				if (reads_batch(&it.col[c]))
-					sift_f1_unnest_col_index(u, &it.col[c], false);
+					add_col(u, &it.col[c], false, true);
 			continue;
 		}
 		for (int c = 0; c <= d->ncond; c++)
 			if (reads_batch(c == 0 ? &d->src : &d->cond[c - 1]))
-				sift_f1_unnest_col_index(u, c == 0 ? &d->src : &d->cond[c - 1], false);
+				add_col(u, c == 0 ? &d->src : &d->cond[c - 1], false, false);
 	}
 	for (int i = 0; u->x->where != NIL && i < spec->nfcols; i++)
 		if (reads_batch(&spec->fcol[i]))
-			sift_f1_unnest_col_index(u, &spec->fcol[i], false);
+			add_col(u, &spec->fcol[i], false, true);
 	for (int k = 0; k < u->ntests; k++)
 		for (int c = 0; c < u->x->test[k].ncmps; c++)
 		{
@@ -134,6 +143,7 @@ setup_cols(UnRun *u)
 			const SiftAggCol outer = {.attno = cmp->outer,.typid = cmp->outer_type};
 
 			u->outer_slot[k * SIFT_AGG_XCMPS + c] = sift_f1_unnest_col_index(u, &outer, false);
+			u->cols[u->outer_slot[k * SIFT_AGG_XCMPS + c]].nan_refused = true;
 		}
 }
 
@@ -257,6 +267,8 @@ compute_columns(UnRun *u, const SiftAggBatch *b, const SiftBatchSel *bs)
 	{
 		const SiftVec *src = &b->col[i];
 
+		if (u->cols[i].nan_refused)
+			sift_agg_refuse_nan(src, bs);
 		u->fv[i] = *src;
 		if (!u->cols[i].month)
 			continue;
