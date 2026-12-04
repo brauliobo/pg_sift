@@ -1,8 +1,8 @@
 /*
  * agg/order/rank_plan.c - where the finished plan of a statement that runs the aggregate scan sorts many rows, Sift Sort (agg/order/rank.c) sorts them
  *
- * What the Sort does that the node does not do, it leaves to the Sort: a Sort under a Limit stays (the bounded heapsort), so does one under a Gather, one of few rows
- * expected and one of a single key the Sort compares as an integer.
+ * What the Sort does that the node does not do, it leaves to the Sort: a Sort under a Limit stays (the bounded heapsort), so does one under a Gather or in a subplan a worker may run, one of
+ * few rows expected and one of a single key the Sort compares as an integer.
  */
 #include "postgres.h"
 
@@ -181,6 +181,9 @@ rank_walk(Plan *p, bool bound, bool parallel)
 void
 sift_agg_rank_sorts(PlannedStmt *stmt)
 {
+	ListCell   *lc;
+
 	stmt->planTree = rank_walk(stmt->planTree, false, false);
-	rank_walk_list(stmt->subplans, false);
+	foreach(lc, stmt->subplans)
+		lfirst(lc) = rank_walk(lfirst(lc), false, stmt->parallelModeNeeded && lfirst(lc) != NULL && ((Plan *) lfirst(lc))->parallel_safe);
 }

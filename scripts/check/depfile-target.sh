@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # The .d of an object names the object as make names it, else a header edit does not rebuild it and the library mixes two layouts of a struct. An object of
-# SIFT_BUILD_DIR (Makefile) and one of test/unit are compiled on a ccache miss into a directory of the checkout, under CCACHE_BASEDIR: the case where ccache writes
+# SIFT_BUILD_DIR (Makefile) and one of test/unit are compiled on a ccache miss into a temporary directory, under CCACHE_BASEDIR (/): the case where ccache writes
 # the paths it makes relative. Without ccache the compiler alone writes the .d.
 # Both run their own object rule against a stand-in pg_config and PGXS that compile src/core/span.c for the SQLite host, so the check needs no PostgreSQL headers.
 #
 #   scripts/check/depfile-target.sh
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-d=$(mktemp -d "$PWD/.depfile-target.XXXXXX") && trap 'rm -rf "$d"' EXIT
-export CCACHE_DIR=$d/cache CCACHE_BASEDIR=$PWD PATH=$d/bin:$PATH
+d=$(mktemp -d) && trap 'rm -rf "$d"' EXIT
+export CCACHE_DIR=$d/cache CCACHE_BASEDIR=/ PATH=$d/bin:$PATH
 
 mkdir "$d/bin"
 cat >"$d/bin/pg_config" <<STUB

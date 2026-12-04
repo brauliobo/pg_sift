@@ -386,14 +386,69 @@ SELECT 'fresh' AS churn, * FROM pars();
 DELETE FROM pc WHERE id % 400 = 5;
 DELETE FROM pch WHERE id % 400 = 5;
 SELECT 'delete, pages not yet vacuumed' AS churn, * FROM pars();
-             churn              |     label      |      result       
---------------------------------+----------------+-------------------
- delete, pages not yet vacuumed | grouped        | same workers scan
- delete, pages not yet vacuumed | global         | same workers scan
- delete, pages not yet vacuumed | two keys       | same workers scan
+             churn              |     label      |       result        
+--------------------------------+----------------+---------------------
+ delete, pages not yet vacuumed | grouped        | same workers preagg
+ delete, pages not yet vacuumed | global         | same workers preagg
+ delete, pages not yet vacuumed | two keys       | same workers preagg
  delete, pages not yet vacuumed | distinct scans | same workers scan
 (4 rows)
 
+-- the workers subtract the deletes the snapshot sees: not those of a transaction still open, and its own (most rows of one group)
+CREATE EXTENSION IF NOT EXISTS dblink;
+SELECT dblink_connect('other', format('dbname=%s user=%s', current_database(), current_user));
+ dblink_connect 
+----------------
+ OK
+(1 row)
+
+SELECT dblink_exec('other', 'BEGIN');
+ dblink_exec 
+-------------
+ BEGIN
+(1 row)
+
+SELECT dblink_exec('other', 'DELETE FROM pc WHERE g = 2 AND id % 3 <> 0');
+ dblink_exec 
+-------------
+ DELETE 3801
+(1 row)
+
+SELECT 'open delete' AS churn, * FROM pars();
+    churn    |     label      |       result        
+-------------+----------------+---------------------
+ open delete | grouped        | same workers preagg
+ open delete | global         | same workers preagg
+ open delete | two keys       | same workers preagg
+ open delete | distinct scans | same workers scan
+(4 rows)
+
+SELECT dblink_exec('other', 'ROLLBACK');
+ dblink_exec 
+-------------
+ ROLLBACK
+(1 row)
+
+SELECT dblink_disconnect('other');
+ dblink_disconnect 
+-------------------
+ OK
+(1 row)
+
+DROP EXTENSION dblink;
+BEGIN;
+DELETE FROM pc WHERE g = 3 AND id % 4 <> 0;
+DELETE FROM pch WHERE g = 3 AND id % 4 <> 0;
+SELECT 'own delete' AS churn, * FROM pars();
+   churn    |     label      |       result        
+------------+----------------+---------------------
+ own delete | grouped        | same workers scan
+ own delete | global         | same workers preagg
+ own delete | two keys       | same workers preagg
+ own delete | distinct scans | same workers scan
+(4 rows)
+
+ROLLBACK;
 VACUUM pc, pch;
 SELECT 'delete, vacuumed' AS churn, * FROM pars();
       churn       |     label      |       result        
@@ -413,11 +468,11 @@ SELECT counter('SELECT g, count(*), sum(v) FROM pc GROUP BY g', '(\d+) corrected
 INSERT INTO pc SELECT i, i % 7, i % 3, (i * 37) % 10007, (i % 1000) / 100.0, 0, 'x' FROM generate_series(40001, 41500) i;
 INSERT INTO pch SELECT i, i % 7, i % 3, (i * 37) % 10007, (i % 1000) / 100.0, 0, 'x' FROM generate_series(40001, 41500) i;
 SELECT 'insert, in the slab' AS churn, * FROM pars();
-        churn        |     label      |      result       
----------------------+----------------+-------------------
- insert, in the slab | grouped        | same workers scan
- insert, in the slab | global         | same workers scan
- insert, in the slab | two keys       | same workers scan
+        churn        |     label      |       result        
+---------------------+----------------+---------------------
+ insert, in the slab | grouped        | same workers preagg
+ insert, in the slab | global         | same workers preagg
+ insert, in the slab | two keys       | same workers preagg
  insert, in the slab | distinct scans | same workers scan
 (4 rows)
 

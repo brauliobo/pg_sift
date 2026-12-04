@@ -130,8 +130,8 @@ extern Cost sift_agg_probe_run_cost(const Path *inner);
  * statistics and the other rows spread evenly; 1 for a flat column or one without statistics. PostgreSQL prices a probe of a key for the mean, and the keys a lookup passes are ones with rows.
  */
 extern double sift_agg_key_skew(PlannerInfo *root, RelOptInfo *rel, AttrNumber att);
-/* The share of the rows of the relation the keys most common values of the column hold above as many values of the mean share: 0 for a flat column or one without statistics */
-extern double sift_agg_key_top_excess(PlannerInfo *root, RelOptInfo *rel, AttrNumber att, double keys);
+/* The share of the rows of the relation the keys most common values of the column hold above share of its rows: 0 for a flat column of no fewer values than keys/share, or one without statistics */
+extern double sift_agg_key_top_excess(PlannerInfo *root, RelOptInfo *rel, AttrNumber att, double keys, double share);
 
 /*
  * How many times more keys of column att of rel a lookup passes than PostgreSQL counts: 1 when it counts the lookup from statistics; when a filter of the lookup has none (a jsonb path,

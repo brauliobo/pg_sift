@@ -1,5 +1,6 @@
 -- A parallel Sift Join Filter inside a correlated sub-select: the condition of the dimension reads an initplan of the outer row, so each rescan of the Gather reads the keys of the
--- dimension again into the shared filter (an outer row whose dimension rows are none, then one with rows, too). Every count is the heap's.
+-- dimension again into the shared filter (an outer row whose dimension rows are none, then one with rows, too). Every count is the heap's. A LIMIT stops the filter early: the Gather
+-- shuts it down before its end, alone and in each rescan.
 SET client_min_messages = warning;
 SET jit = off;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
@@ -35,6 +36,10 @@ FROM (SELECT $$SELECT o.kind, (SELECT count(*) FROM (SELECT f.id FROM facts f JO
 CREATE TEMP TABLE got AS
 SELECT o.kind, (SELECT count(*) FROM (SELECT f.id FROM facts f JOIN dim_a d ON d.id = f.dim_a_id WHERE d.kind = (SELECT o.kind) OFFSET 0) s) AS n FROM (VALUES ('x'), ('a'), ('b'), ('a')) o(kind);
 SELECT g.kind, g.n, g.n = w.n AS same FROM (SELECT row_number() OVER () rn, * FROM got) g JOIN (SELECT row_number() OVER () rn, * FROM want) w USING (rn) ORDER BY g.rn;
+SELECT plan(q) ~ 'Parallel Custom Scan \(Sift Join Filter\)' AS parallel_filter, (SELECT count(*) FROM (SELECT f.id FROM facts f JOIN dim_a d ON d.id = f.dim_a_id WHERE d.kind = 'a' LIMIT 5) s) AS limited
+FROM (SELECT $$SELECT f.id FROM facts f JOIN dim_a d ON d.id = f.dim_a_id WHERE d.kind = 'a' LIMIT 5$$ AS q) x;
+SELECT o.kind, (SELECT count(*) FROM (SELECT f.id FROM facts f JOIN dim_a d ON d.id = f.dim_a_id WHERE d.kind = (SELECT o.kind) LIMIT 3) s) AS limited
+FROM (VALUES ('x'), ('a'), ('b'), ('a')) o(kind);
 
 DROP FUNCTION plan(text);
 DROP TABLE facts, dim_a;

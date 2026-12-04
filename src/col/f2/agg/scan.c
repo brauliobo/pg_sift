@@ -949,7 +949,7 @@ sift_agg_scan_morsel(SiftAggScan *s, SiftAggGroup *into, const SiftParPartHdr *h
 	if (!s->plan_fenced)
 		sift_agg_vis_fence(&s->vis, s->host, s->rows_snap, ref->manifest_ver);
 	s->plan_fenced = true;
-	s->all_visible = (ref->hdr.flags & SIFT_PAR_PART_ALL_VISIBLE) != 0 || part_visible(s, &ref->desc);
+	s->all_visible = (ref->hdr.flags & SIFT_PAR_PART_ALL_VISIBLE) != 0 || (!(ref->hdr.flags & SIFT_PAR_PART_L0_SLAB) && part_visible(s, &ref->desc));
 	sift_f2_scan_morsel(s->scan, ref, first, n);
 	sift_f2_agg_flush_grans(s);
 	s->all_visible = false;
