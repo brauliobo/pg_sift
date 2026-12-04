@@ -122,18 +122,19 @@ scan_begin(CustomScanState *node, EState *estate, int eflags)
 	List	   *scans = lsecond(cs->custom_private);
 	List	   *prices = lthird(cs->custom_private);
 	List	   *first_price = linitial(prices);
+	const Bitmapset *kept = sift_agg_scope_parts_kept(cs, &node->ss.ps, eflags);
 	ListCell   *scope,
 			   *scan,
 			   *price;
 
-	st->nsources = list_length(scopes);
-	st->sources = palloc0(st->nsources * sizeof(*st->sources));
+	st->sources = palloc0((kept != NULL ? bms_num_members(kept) : list_length(scopes)) * sizeof(*st->sources));
 	st->pairs = floatVal(lfourth(first_price));
 	st->join = floatVal(list_nth(first_price, 4));
-	st->parallel_safe = st->nsources == 1 && intVal(list_nth(first_price, 7));
+	st->parallel_safe = list_length(scopes) == 1 && intVal(list_nth(first_price, 7));
 	st->par_workers = st->parallel_safe && list_length(first_price) > 8 ? intVal(list_nth(first_price, 8)) : 0;
 	forthree(scope, scopes, scan, scans, price, prices)
-		scan_source_begin(&st->sources[foreach_current_index(scope)], &node->ss.ps, lfirst(scope), lfirst(scan), lfirst(price));
+		if (kept == NULL || bms_is_member(foreach_current_index(scope), kept))
+			scan_source_begin(&st->sources[st->nsources++], &node->ss.ps, lfirst(scope), lfirst(scan), lfirst(price));
 	foreach_ptr(Plan, child, cs->custom_plans)
 		node->custom_ps = lappend(node->custom_ps, ExecInitNode(child, estate, eflags));
 	st->key = ExecInitExpr(linitial(cs->custom_exprs), &node->ss.ps);

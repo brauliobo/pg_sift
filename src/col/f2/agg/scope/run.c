@@ -91,9 +91,11 @@ scope_begin(CustomScanState *node, EState *estate, int eflags)
 {
 	ScopeState *st = (ScopeState *) node;
 	CustomScan *cs = (CustomScan *) node->ss.ps.plan;
+	const Bitmapset *kept = sift_agg_scope_parts_kept(cs, &node->ss.ps, eflags);
 
 	foreach_ptr(List, packed, (List *) linitial(cs->custom_private))
-		st->scopes = lappend(st->scopes, sift_agg_scope_spec_unpack(packed));
+		if (kept == NULL || bms_is_member(foreach_current_index(packed), kept))
+			st->scopes = lappend(st->scopes, sift_agg_scope_spec_unpack(packed));
 	st->spec = linitial(st->scopes);
 	for (int i = 0; i < st->spec->ncols; i++)
 	{

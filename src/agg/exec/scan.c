@@ -170,7 +170,8 @@ agg_scan_ext(SiftAggState *st, Snapshot snap)
 
 	if (st->spec->ext->unnest && st->star == NULL)
 	{
-		agg_scan_unnest(st, &st->sources[0], NULL, 0, snap);
+		for (int k = 0; k < st->nsources; k++)
+			agg_scan_source(st, &st->sources[k], snap);
 		return;
 	}
 	while ((open = sift_agg_star_open(st->star, pass++, st->nsources)) != SSO_DONE)

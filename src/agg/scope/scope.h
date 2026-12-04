@@ -143,6 +143,7 @@ typedef struct ScopePlan
 	List	   *scan_tlist;
 	ScopeSpec	spec;
 	SiftAggSpec	scan_spec;				/* a scan of the facts: its spec and the columns of its tuple */
+	SiftAggSpec	scan_top;		/* scan_spec by the attributes of the partitioned table, which the partitions that read alike share */
 	List	   *fact_tlist;
 	int			cap_aggs;
 	int			cap_cols;
@@ -218,6 +219,10 @@ extern bool sift_agg_par_shareable(const SiftAggSpec *spec);
 /* members NULL: the scan keys hold no member array, the scope weights of the spec pick the rows */
 extern int sift_agg_par_run(const struct SiftAggScanSrc *src, SiftAggGroup *group, struct ArrayType *members, AttrNumber member_col, Snapshot snap, SiftAggScanStats *stats);
 
+/* path.c; sift_agg_scope_parts_kept: the partitions of a partitioned scope node the steps that prune them keep as it begins, by their place (NULL: every one) */
+extern void sift_agg_scope_add_path(List *parts, RelOptInfo *input_rel, RelOptInfo *out, GroupPathExtraData *extra);
+extern Bitmapset *sift_agg_scope_parts_kept(const CustomScan *cs, PlanState *ps, int eflags);
+
 /* plan.c */
 extern int	sift_agg_scope_index_col(const ScopePlan *p, const Var *v);
 extern int	sift_agg_scope_measure_of(ScopePlan *p, const Expr *arg);
@@ -225,7 +230,6 @@ extern Oid	sift_agg_scope_opfamily(const ScopePlan *p, int col);
 extern AttrNumber sift_agg_scope_fact_attno(const ScopePlan *p, int col);
 extern bool sift_agg_scope_fact_ok(PlannerInfo *root, RelOptInfo *rel);
 extern bool sift_agg_scope_compile_summary_rel(ScopePlan *p, GroupPathExtraData *extra, RelOptInfo *out);
-extern void sift_agg_scope_add_path(List *parts, RelOptInfo *input_rel, RelOptInfo *out, GroupPathExtraData *extra);
 extern List *sift_agg_scope_spec_pack(const ScopeSpec *s);
 extern ScopeSpec *sift_agg_scope_spec_unpack(const List *ints);
 

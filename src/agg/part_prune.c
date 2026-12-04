@@ -15,6 +15,7 @@
 #include "nodes/nodeFuncs.h"
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
+#include "optimizer/appendinfo.h"
 #include "optimizer/restrictinfo.h"
 #include "parser/parsetree.h"
 #include "partitioning/partdesc.h"
@@ -49,10 +50,30 @@ exec_value(Node *n, void *context)
 	return n != NULL && ((IsA(n, Param) && ((const Param *) n)->paramkind == PARAM_EXEC) || IsA(n, SubPlan) || expression_tree_walker(n, exec_value, context));
 }
 
-/* the quals with the first `key = ANY (array)` whose array the start of the execution gives (as PostgreSQL's initial pruning steps: no executor parameter) as `key = ` the template
- * parameter; *array is that array */
+/* e is a column of the partition key of parent or of a partitioned table under it */
+static bool
+part_key_expr(PlannerInfo *root, RelOptInfo *parent, Node *e)
+{
+	for (int r = 1; r < root->simple_rel_array_size; r++)
+	{
+		RelOptInfo *rel = root->simple_rel_array[r];
+		Node	   *x;
+
+		if (rel == NULL || rel->part_scheme == NULL || (rel != parent && !bms_equal(rel->top_parent_relids, parent->relids)))
+			continue;
+		x = rel == parent ? e : adjust_appendrel_attrs_multilevel(root, e, rel, parent);
+		x = IsA(x, RelabelType) ? (Node *) ((RelabelType *) x)->arg : x;
+		for (int i = 0; i < rel->part_scheme->partnatts; i++)
+			if (list_member(rel->partexprs[i], x))
+				return true;
+	}
+	return false;
+}
+
+/* the quals with the first `key = ANY (array)` of a column of the partition key whose array the start of the execution gives (as PostgreSQL's initial pruning steps: no executor
+ * parameter) as `key = ` the template parameter; *array is that array */
 static List *
-with_elem_param(List *quals, Expr **array)
+with_elem_param(PlannerInfo *root, RelOptInfo *parent, List *quals, Expr **array)
 {
 	List	   *out = NIL;
 
@@ -62,7 +83,7 @@ with_elem_param(List *quals, Expr **array)
 		Expr	   *arr = sa != NULL ? lsecond(sa->args) : NULL;
 
 		if (*array == NULL && arr != NULL && sa->useOr && !IsA(arr, Const) && !IsA(arr, ArrayExpr) && !contain_var_clause((Node *) arr) &&
-			!contain_volatile_functions((Node *) arr) && !exec_value((Node *) arr, NULL))
+			!contain_volatile_functions((Node *) arr) && !exec_value((Node *) arr, NULL) && part_key_expr(root, parent, linitial(sa->args)))
 		{
 			Param	   *p = makeNode(Param);
 
@@ -84,7 +105,7 @@ void
 sift_agg_part_prune_plan(PlannerInfo *root, RelOptInfo *parent, List *leaves, SiftAggSpec *spec)
 {
 	Expr	   *array = NULL;
-	List	   *quals = with_elem_param(extract_actual_clauses(parent->baserestrictinfo, false), &array);
+	List	   *quals = with_elem_param(root, parent, extract_actual_clauses(parent->baserestrictinfo, false), &array);
 	List	   *subpaths = NIL;
 
 	if (!enable_partition_pruning || quals == NIL)
@@ -260,8 +281,9 @@ keep_parts(SiftAggSpec *s, Bitmapset *keep)
 	s->nparts = n;
 }
 
-void
-sift_agg_part_prune_exec(SiftAggSpec *spec, PlanState *ps, int eflags)
+/* the partitions of the scan the steps keep when it begins, by their place in the scan; false without steps to run */
+static bool
+part_prune_keep(const SiftAggSpec *spec, PlanState *ps, int eflags, Bitmapset **kept)
 {
 	MemoryContext prune_cxt,
 				scratch,
@@ -274,7 +296,7 @@ sift_agg_part_prune_exec(SiftAggSpec *spec, PlanState *ps, int eflags)
 	ListCell   *rel;
 
 	if (spec->prune == NULL || (eflags & EXEC_FLAG_EXPLAIN_GENERIC) || ((eflags & EXEC_FLAG_EXPLAIN_ONLY) && spec->prune_array != NULL && !IsA(spec->prune_array, Const) && !IsA(spec->prune_array, Param)))
-		return;
+		return false;
 	prune_cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift part prune");
 	scratch = AllocSetContextCreate(prune_cxt, "sift part prune step", ALLOCSET_SMALL_SIZES);
 	old = MemoryContextSwitchTo(prune_cxt);
@@ -325,9 +347,45 @@ sift_agg_part_prune_exec(SiftAggSpec *spec, PlanState *ps, int eflags)
 			}
 		}
 	}
-	keep_parts(spec, keep);
 	MemoryContextSwitchTo(old);
+	*kept = bms_copy(keep);
 	MemoryContextDelete(prune_cxt);
+	return true;
+}
+
+void
+sift_agg_part_prune_exec(SiftAggSpec *spec, PlanState *ps, int eflags)
+{
+	Bitmapset  *keep;
+
+	if (part_prune_keep(spec, ps, eflags, &keep))
+		keep_parts(spec, keep);
+}
+
+List *
+sift_agg_part_prune_pack(const SiftAggSpec *spec)
+{
+	return spec->prune != NULL ? list_make3(spec->prune, spec->prune_rels, spec->prune_array) : NIL;
+}
+
+void
+sift_agg_part_prune_unpack(List *packed, SiftAggSpec *spec)
+{
+	spec->prune = packed != NIL ? linitial(packed) : NULL;
+	spec->prune_rels = packed != NIL ? lsecond(packed) : NIL;
+	spec->prune_array = packed != NIL ? lthird(packed) : NULL;
+}
+
+Bitmapset *
+sift_agg_part_prune_packed(List *packed, int nparts, PlanState *ps, int eflags)
+{
+	SiftAggSpec spec = {.nparts = nparts};
+	Bitmapset  *keep;
+
+	sift_agg_part_prune_unpack(packed, &spec);
+	if (!part_prune_keep(&spec, ps, eflags, &keep))
+		return NULL;
+	return bms_is_empty(keep) ? bms_make_singleton(0) : keep;
 }
 
 bool

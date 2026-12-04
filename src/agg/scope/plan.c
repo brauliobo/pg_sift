@@ -841,21 +841,6 @@ sift_agg_scope_upper_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptI
 	scope_refuse(why, false);
 }
 
-/* The share of the facts the scan of the members of the key reads: the share of the facts the join keeps when the parts are sorted by the member (a table's scan prunes by its members too),
- * else the router's kept granule share of an index, and every granule of a table, which has no router */
-static double
-scan_kept(const ScopePlan *p, const RelOptInfo *input_rel)
-{
-	const SiftOrderOps *order = p->ops->order;
-	const bool	is_table = p->index == NULL;
-	const AttrNumber member = is_table ? p->layout.member_col : sift_agg_scope_fact_attno(p, p->layout.member_col);
-	const double join_share = Min(input_rel->rows / Max(p->fact->rows, 1.0), 1.0);
-
-	if (order != NULL && order->lead_att(p->spec.relid, is_table) == member)
-		return join_share;
-	return is_table ? 1.0 : sift_agg_scope_route_share(p->ops, p->spec.relid, p->spec.ord, p->key_expr, p->layout.member_col, join_share);
-}
-
 static Plan *
 scope_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans)
 {
@@ -875,56 +860,6 @@ scope_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlis
 	foreach_ptr(List, scope, scopes)
 		root->glob->relationOids = lappend_oid(root->glob->relationOids, (Oid) linitial_int(scope));
 	return &cs->scan.plan;
-}
-
-void
-sift_agg_scope_add_path(List *parts, RelOptInfo *input_rel, RelOptInfo *out, GroupPathExtraData *extra)
-{
-	ScopePlan  *p = linitial(parts);
-	CustomPath *cp = makeNode(CustomPath);
-	List	   *scopes = NIL,
-			   *scans = NIL,
-			   *prices = NIL;
-	List	   *gexprs = p->spec.scan && p->scan_spec.nkeys > 0 ? sift_agg_group_exprs_of(p->root) : NIL;
-	const double groups = p->spec.scan ? (gexprs == NIL ? 1.0 : clamp_row_est(estimate_num_groups(p->root, gexprs, input_rel->rows, NULL, NULL))) :
-		sift_agg_scope_summary_groups(p);
-
-	cp->path.pathtype = T_CustomScan;
-	cp->path.parent = out;
-	cp->path.pathtarget = out->reltarget;
-	cp->path.rows = groups;
-	cp->custom_paths = list_make1(sift_agg_postgres_path(p->root, input_rel, out, make_pathtarget_from_tlist(p->spec.scan ? p->fact_tlist : p->scan_tlist), (List *) extra->havingQual, groups));
-	if (p->ndim_rels > 0)
-		cp->custom_paths = list_concat(cp->custom_paths, sift_agg_scope_dim_join_paths(p));
-	if (p->key_path != NULL)
-		cp->custom_paths = lappend(cp->custom_paths, p->key_path);
-	cp->methods = &sift_agg_scope_path_methods;
-	foreach_ptr(ScopePlan, part, parts)
-	{
-		Path		price = {0};
-		List	   *scan_prices = NIL;
-
-		part->spec.once = part->once;
-		scopes = lappend(scopes, sift_agg_scope_spec_pack(&part->spec));
-		if (p->spec.scan)
-		{
-			sift_agg_scope_scan_price(part, scan_kept(part, input_rel), input_rel, groups, part == p, &price, linitial(cp->custom_paths), &scan_prices);
-			scans = lappend(scans, sift_agg_spec_pack(&part->scan_spec));
-			prices = lappend(prices, scan_prices);
-		}
-		else
-			sift_agg_scope_read_price(part, &price);
-		cp->path.startup_cost += price.startup_cost;
-		cp->path.total_cost += price.total_cost;
-	}
-	if (!p->spec.scan)
-		sift_agg_scope_out_price(p, groups, &cp->path);
-	cp->custom_private = list_make4(scopes, p->spec.scan ? p->fact_tlist : p->scan_tlist, extra->havingQual, sift_agg_scope_exprs(p));
-	if (p->spec.scan)
-		cp->custom_private = lappend(lappend(cp->custom_private, scans), prices);
-	sift_agg_force_price(&cp->path);
-	sift_agg_arm_priced("scope", cp->path.total_cost, -1);
-	add_path(out, &cp->path);
 }
 
 List *
