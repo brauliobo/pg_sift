@@ -48,6 +48,8 @@ extern Datum sift_agg_numeric_from_words(const uint64 *words, int nwords, bool n
 extern Datum sift_agg_numeric_nan(void);
 /* The same (typid a base type) for a row that may be NULL or a NaN (a numeric whose NaN the vector marks and calls invalid): *isnull says NULL, and a NaN is the datum PostgreSQL has for it */
 extern Datum sift_agg_vec_datum(const SiftVec *v, uint16 r, Oid typid, int scale, bool *isnull);
+/* A NaN of v that no use of its column folds (a count of the distinct values, an argument of sift.arg_max) is not left out as a NULL would be: a NaN of a row bs keeps refuses the statement */
+extern void sift_agg_refuse_nan(const SiftVec *v, const SiftBatchSel *bs);
 
 /* The result d of a PostgreSQL expression of the native base type typid, into row r of the data of a native vector: an integer, a double or a string view of the bytes of the datum */
 extern void sift_agg_result_put(Oid typid, void *data, uint16 r, Datum d);

@@ -536,6 +536,7 @@ calendar_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, cons
 	const int	leaf = view != NULL && v != NULL ? leaf_of(ix, rel->relid, (Node *) v) : -1;
 	const SiftColCardStats *cs = leaf >= 0 ? sift_card_col(view, (uint32) leaf) : NULL;
 
+	list_free(vars);
 	if (v == NULL || (v->vartype != DATEOID && v->vartype != TIMESTAMPOID && v->vartype != TIMESTAMPTZOID))
 		return -1;
 	if (cs == NULL || !(cs->flags & SIFT_CSTAT_HAS_RANGE))
@@ -593,6 +594,7 @@ static double
 mixed_groups(PlannerInfo *root, const List *group_exprs, double *d, double rows)
 {
 	double		all;
+	double		multi;
 
 	for (int i = 0; i < list_length(group_exprs); i++)
 		if (d[i] < 0)
@@ -603,7 +605,8 @@ mixed_groups(PlannerInfo *root, const List *group_exprs, double *d, double rows)
 			list_free(one);
 		}
 	all = estimate_num_groups(root, (List *) group_exprs, rows, NULL, NULL);
-	return Min(sift_card_ndv_multi(d, list_length(group_exprs), rows, 0), all);
+	multi = sift_card_ndv_multi(d, list_length(group_exprs), rows, 0);
+	return Min(multi, all);
 }
 
 double

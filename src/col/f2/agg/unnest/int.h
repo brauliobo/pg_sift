@@ -65,6 +65,7 @@ typedef struct UnCol
 	bool		length;			/* member: jsonb_array_length of the list whose group is the leaf (path: the keys to the list) */
 	bool		ileaf;			/* member: a path whose leaf holds integers or booleans, which the pull reads as int64 (a map's values are floats) */
 	int			mask;			/* 1 + the key-presence mask of the pull (SiftF2PullMask) the column is: whether the document has the key of the leaf, 1 or 0; 0: a column of values */
+	bool		nan_refused;	/* a numeric column one of whose uses folds no NaN (sift_agg_vec_takes_nan): a NaN of a row the batch keeps is refused */
 } UnCol;
 
 /* a map of a document whose members are columns of the rows: one more group of the pull, after the arrays of the streams */
@@ -170,6 +171,7 @@ typedef struct UnRun
 	int			nslots;
 	SiftVec	  **out;			/* [nslots] */
 	uint64	  **out_valid;		/* [nslots] */
+	uint64	  **out_nan;		/* [ncols]: the NaN cells of the pairs of a numeric column */
 	void	  **out_data;		/* [nslots] */
 	SiftVec	   *outv;			/* [nslots] */
 	SiftVec	   *fv;				/* [ncols]: the columns of the rows of a batch, those that are months computed or keys of a document with the values of their exceptions */
@@ -225,6 +227,11 @@ extern void sift_f2_unnest_emit_cells(UnRun *u, const SiftVec *ev, const uint64 
 extern void sift_f2_unnest_emit_dist_cells(UnRun *u, int agg, const SiftVec *ev, const uint64 *keep, SiftVec *dist_arg, uint32 m);
 extern void sift_f2_unnest_count_grans(const UnRun *u, const SiftF2PullStats *since);
 extern void sift_f2_unnest_emit_pairs(UnRun *u, const SiftVec *fact, const SiftVec *elems, uint32 m);
+extern void sift_f2_unnest_gather_fact(UnRun *u, const SiftVec *fact, uint32 m);
+/* cols.c: the columns of the table the statement reads, the scope weights and the outer columns of the tests (UnRun.cols); a numeric column of the table read as its scaled integer,
+ * whose NaN cells the pull marks */
+extern void sift_f2_unnest_setup_cols(UnRun *u, const UnLeaves *r);
+extern bool sift_f2_unnest_nan_col(const UnCol *c);
 /* rows.c: the rows of the batch in the TID range whose heap row the snapshot sees; then those the batch quals keep (u->bq), on the columns as the statement reads them (u->fv) */
 extern uint16 sift_f2_unnest_vet_rows(UnRun *u, const SiftF2ExtBatch *b);
 /* the rows of the batch no inner or semi join on columns of the table matches leave it, so that no heap row of theirs is read: false when none is left */

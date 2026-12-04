@@ -144,9 +144,12 @@ any_col(const AggPlan *p, ColTest test)
 	for (int d = 0; s->ext != NULL && d < s->ext->ndims; d++)
 		for (int k = 0; k < s->ext->dim[d].nkeys; k++)
 		{
-			const SiftAggCol key = sift_agg_xdim_key_col(&s->ext->dim[d], k);
+			SiftAggCol	key;
 
-			if (sift_agg_xdim_key_is_col(&s->ext->dim[d], k) && test(p, &key))
+			if (!sift_agg_xdim_key_is_col(&s->ext->dim[d], k))
+				continue;
+			key = sift_agg_xdim_key_col(&s->ext->dim[d], k);
+			if (test(p, &key))
 				return true;
 		}
 	for (int k = 0; k < s->nderive; k++)
@@ -239,12 +242,12 @@ sift_agg_unnest_where(AggPlan *p)
 		return false;
 	p->spec.ext->where = p->spec.indexqual;
 	p->spec.indexqual = NIL;
-	return true;
+	return !any_col(p, is_non_native);
 }
 
 /*
- * the batch quals of the table read their columns as the vectors of the batches of the unnest, which hold the native classes only (a whole array or document is no such vector); the quals read
- * a numeric as datums (agg/qual/pg.c), and a blank-padded text too where the format keeps no exact values
+ * the batch quals of the table read their columns as the vectors of the batches of the unnest, which hold the native classes only (a whole array or document is no such vector, nor a numeric
+ * of no typmod that fits a scaled integer); a blank-padded text is no text there where the format keeps no exact values
  */
 static bool
 vquals_native(const AggPlan *p)
@@ -252,10 +255,13 @@ vquals_native(const AggPlan *p)
 	foreach_node(Var, v, pull_var_clause((Node *) p->spec.vqual, PVC_RECURSE_PLACEHOLDERS))
 	{
 		const SiftAggClass cls = sift_agg_unnest_class(v->vartype);
+		SiftAggInCol col = {.typid = v->vartype};
 
 		if (sift_agg_vatt_is_json(v->varattno))
 			continue;
-		if (cls == SAGG_C_DATUM || cls == SAGG_C_NONE || v->vartype == NUMERICOID || (v->vartype == BPCHAROID && !p->ops->jsonb->exact_values))
+		if (v->vartype == NUMERICOID)
+			sift_agg_vec_type(v->vartype, v->vartypmod, &col);
+		if (cls == SAGG_C_DATUM || cls == SAGG_C_NONE || col.scale == SIFT_AGG_SCALE_DATUM || (v->vartype == BPCHAROID && !p->ops->jsonb->exact_values))
 			return false;
 	}
 	return true;

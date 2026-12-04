@@ -390,8 +390,7 @@ sift_f2_unnest_dict_emit_pairs(UnRun *u, const SiftVec *fact, const SiftVec *ele
 	if (dm == NULL || !dm->batch_active || elems == NULL || elems[0].type != SVEC_DICT32)
 		return false;
 	resolve_todo(u, dm, m);
-	for (int i = 0; i < u->ncols; i++)
-		sift_vec_gather(u->out[i], u->out_valid[i], u->out_data[i], &fact[i], u->pidx, m);
+	sift_f2_unnest_gather_fact(u, fact, m);
 	if (u->eused[0] && dm->need_elem0_sv)
 		gather_elem0_sv(u, dm, m);
 	for (int c = 1; c < u->nel; c++)

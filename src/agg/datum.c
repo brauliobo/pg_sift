@@ -230,6 +230,17 @@ sift_agg_numeric_nan(void)
 	return numeric_wire(NULL, 0, 0, 0xC000, 0);
 }
 
+void
+sift_agg_refuse_nan(const SiftVec *v, const SiftBatchSel *bs)
+{
+	if (v->nan == NULL)
+		return;
+	for (int w = 0; w < (bs->n_raw + 63) / 64; w++)
+		if ((v->nan[w] & bs->mask[w]) != 0)
+			ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("a numeric NaN cannot be used by this aggregate on the stored values"),
+							errhint("Run the statement with sift.enable_agg = off.")));
+}
+
 Datum
 sift_agg_vec_datum(const SiftVec *v, uint16 r, Oid typid, int scale, bool *isnull)
 {

@@ -482,6 +482,7 @@ col/f2/agg/two_preagg.c
 col/f2/agg/two_preagg.h
 col/f2/agg/unit_zones.c
 col/f2/agg/unnest/arms.c
+col/f2/agg/unnest/cols.c
 col/f2/agg/unnest/dict_emit.c
 col/f2/agg/unnest/dict_int.h
 col/f2/agg/unnest/dict_map.c
@@ -857,6 +858,7 @@ col/f2/sink/ext.h
 col/f2/sink/ext_child.c
 col/f2/sink/ext_image.c
 col/f2/sink/ext_int.h
+col/f2/sink/ext_nan.c
 col/f2/sink/ext_table.c
 col/f2/sink/sink.h
 col/f2/slab_view.c

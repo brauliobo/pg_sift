@@ -8,6 +8,7 @@
 #include "port/pg_bitutils.h"
 #include "utils/memutils.h"
 
+#include "agg/datum.h"
 #include "agg/engine.h"
 #include "agg/filter/eval.h"
 #include "agg/filter/pg.h"
@@ -154,16 +155,11 @@ sift_f2_agg_fill_col(AggCol *c, const ColView *cv, int off, int n, uint64 part_g
 	v->sel = NULL;
 }
 
-/* A NaN that no aggregate folds (a count of the distinct values, an argument of sift.arg_max) is not left out as a NULL would be: the statement is refused */
 static void
 refuse_nan(const AggCol *c, const SiftBatchSel *bs)
 {
-	if (c->vec.nan == NULL || c->nan_ok)
-		return;
-	for (int w = 0; w < (bs->n_raw + 63) / 64; w++)
-		if ((c->nan[w] & bs->mask[w]) != 0)
-			ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("a numeric NaN cannot be used by this aggregate on the stored values"),
-							errhint("Run the statement with sift.enable_agg = off.")));
+	if (!c->nan_ok)
+		sift_agg_refuse_nan(&c->vec, bs);
 }
 
 static bool

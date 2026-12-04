@@ -52,6 +52,7 @@ typedef struct UnCol
 	int			scale;
 	SiftAggClass cls;
 	bool		month;			/* the month of the date, which PostgreSQL finds through timestamptz and the zone of the session: a date is asked of it once while it holds its slot */
+	bool		nan_refused;	/* a numeric column one of whose uses folds no NaN (sift_agg_vec_takes_nan): a NaN of a row the batch keeps is refused */
 } UnCol;
 
 /* an arithmetic of the statement (SVD_ARITH): the vector of the pairs each of its columns is, and whether the column is a float8 */
@@ -137,6 +138,7 @@ typedef struct UnRun
 	uint64		known[SIFT_AGG_XTESTS][SIFT_VEC_WORDS];
 	SiftVec    *out[OUT_SLOTS];
 	uint64	   *out_valid[OUT_SLOTS];
+	uint64		out_nan[SIFT_AGG_MAX_COLS][SIFT_VEC_WORDS];	/* the NaN cells of the pairs of a numeric column of the table */
 	void	   *out_data[OUT_SLOTS];
 	SiftVec		outv[OUT_SLOTS];
 	SiftVec		fv[SIFT_AGG_MAX_COLS];	/* the columns of the rows of a batch, those that are months computed */

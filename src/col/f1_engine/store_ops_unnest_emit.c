@@ -140,7 +140,10 @@ void
 sift_f1_unnest_emit_pairs(UnRun *u, const SiftVec *fact, const SiftVec *elems, uint32 m)
 {
 	for (int i = 0; i < u->ncols; i++)
+	{
 		sift_vec_gather(u->out[i], u->out_valid[i], u->out_data[i], &fact[i], u->pidx, m);
+		sift_vec_gather_nan(u->out[i], u->out_nan[i], &fact[i], u->pidx, m);
+	}
 	for (int c = 0; c < u->nel; c++)
 		if (u->eused[c])
 			sift_vec_gather(u->out[u->ncols + c], u->out_valid[u->ncols + c], u->out_data[u->ncols + c], &elems[c], u->eidx, m);
