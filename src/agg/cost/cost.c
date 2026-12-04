@@ -133,10 +133,8 @@ sift_agg_range_prune(Oid indexoid, const List *quals)
 }
 
 static bool
-cheap_native_lookup(const RelOptInfo *rel, bool is_table)
+cheap_native_path(const RelOptInfo *rel, const Path *path, bool is_table)
 {
-	const Path *path = rel->cheapest_total_path;
-
 	while (path != NULL && IsA(path, ProjectionPath))
 		path = ((const ProjectionPath *) path)->subpath;
 	if (path != NULL && IsA(path, BitmapHeapPath))
@@ -156,6 +154,14 @@ cheap_native_lookup(const RelOptInfo *rel, bool is_table)
 			return true;
 	}
 	return false;
+}
+
+/* a native index lookup the planner may take instead: the cheapest path, or under a LIMIT the one that starts first */
+static bool
+cheap_native_lookup(const PlannerInfo *root, const RelOptInfo *rel, bool is_table)
+{
+	return cheap_native_path(rel, rel->cheapest_total_path, is_table) ||
+		(root->parse->limitCount != NULL && rel->cheapest_startup_path != rel->cheapest_total_path && cheap_native_path(rel, rel->cheapest_startup_path, is_table));
 }
 
 static bool
@@ -179,7 +185,7 @@ sift_agg_open_cost(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *
 		bms_membership(root->all_baserels) == BMS_SINGLETON && spec->nparts == 0 &&
 		!root->parse->hasSubLinks && root->init_plans == NIL && spec->marker == NULL && spec->ext == NULL &&
 		!OidIsValid(spec->text_indexoid) && !row_search((Node *) spec->vqual, unconstify(SiftCatalog *, sift_catalog())) &&
-		!agg_node_has_param((const Node *) spec->indexqual) && !agg_node_has_param((const Node *) spec->vqual) && !cheap_native_lookup(rel, is_table);
+		!agg_node_has_param((const Node *) spec->indexqual) && !agg_node_has_param((const Node *) spec->vqual) && !cheap_native_lookup(root, rel, is_table);
 	const SiftStoreOps *ops = direct ? sift_store_ops_for_oid(relid, is_table) : NULL;
 
 	return (ops != NULL && ops->cached_open != NULL && ops->cached_open(relid) ? SIFT_CACHED_OPEN_OPS : SIFT_OPEN_OPS) * cpu_operator_cost;

@@ -41,7 +41,7 @@ extern int sift_agg_card_leaf(const IndexOptInfo *ix, int col);
  * clause) when the statistics are not used */
 extern double sift_agg_card_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, List *clauses, List **rest);
 
-/* The groups of the keys (Vars of the index) over rows rows; -1 when a key has no distinct count or the relation is under row security */
+/* The groups of the keys (Vars of the index) over rows rows, a key without a distinct count of its own taken from PostgreSQL; -1 when no key has one or the relation is under row security */
 /*
  * Of each leaf of the index, the share of the rows of the granules the quals keep whose column the scan still decodes to test them: a granule whose zone decides every
  * predicate on the leaf is tested without it (sampled granules; a leaf a clause the statistics cannot describe reads keeps 1). NULL without statistics: every row.

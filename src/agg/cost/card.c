@@ -589,7 +589,8 @@ double
 sift_agg_card_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, const List *group_exprs, double rows)
 {
 	double		d[SIFT_CARD_MAX_PREDS];
-	int			n = 0;
+	int			n = 0,
+				known = 0;
 	SiftAggCardQuery cq = {0};
 
 	if (may_leak(root, rel) || list_length(group_exprs) > SIFT_CARD_MAX_PREDS)
@@ -600,17 +601,13 @@ sift_agg_card_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix,
 	{
 		const double g = key_groups(root, rel, ix, view, &cq.q, strip_relabel(e), rows);
 
-		if (g < 0)
-		{
-			if (cq.vals != NULL)
-				pfree(cq.vals);
-			list_free(cq.rest);
-			return -1;
-		}
-		d[n++] = g;
+		known += g >= 0;
+		d[n++] = g >= 0 ? g : estimate_num_groups(root, list_make1(e), rows, NULL, NULL);
 	}
 	if (cq.vals != NULL)
 		pfree(cq.vals);
 	list_free(cq.rest);
+	if (n > 0 && known == 0)
+		return -1;
 	return n == 0 ? 1.0 : sift_card_ndv_multi(d, n, rows, 0);
 }

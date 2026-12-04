@@ -714,9 +714,11 @@ sum_leaves(const AggPlan *p, LeafPriceFn price, double groups, Cost *startup, Co
 	}
 	if (sift_agg_part_prune_at_start(&p->spec))
 	{
-		*startup /= k;
-		*total /= k;
-		rows /= k;
+		const double share = sift_agg_part_prune_start_share(p->root, &p->spec, k);
+
+		*startup *= share;
+		*total *= share;
+		rows *= share;
 	}
 	else
 		*total -= Max(emitting - 1, 0) * Max(groups, 1.0) * cpu_tuple_cost;

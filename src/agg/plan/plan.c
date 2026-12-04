@@ -762,7 +762,7 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	p->spec.groups_est = (uint32) Min(groups, (double) INT_MAX);
 	sift_agg_scope_route_attach(p);
 	serial_total = sift_agg_forced(cp->path.total_cost);
-	sift_agg_threads_price(p->root, p->rel, &p->spec, groups, &cp->path);
+	sift_agg_threads_price(p->root, p->rel, &p->spec, groups, sift_agg_open_cost(p->root, p->rel, &p->spec, p->relid, p->is_table) + extra_startup + passes_extra + spill, &cp->path);
 	p->spec.lock_k = child_paths == NIL && p->spec.ext == NULL && p->spec.nparts == 0 ? sift_agg_limit_of(p->root->parse) : 0;
 	p->spec.serial_because = postgres ? NULL : sift_agg_par_add_path(p->root, p->rel, p->out, &p->spec, &sift_agg_group_path_methods, p->scan_tlist, having, groups, serial_total, sift_agg_forced(extra_startup), child_paths, passes,
 											   outputs_as_written(p));

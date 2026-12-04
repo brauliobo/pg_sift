@@ -74,6 +74,6 @@ extern const char *sift_agg_par_add_rows(PlannerInfo *root, RelOptInfo *rel, con
 /* Prices the serial path by the compute threads of the backend that run its scan, when the spec is one they take (agg/par/run.h, agg/par/pinrun.h) */
 /* the rows of the granules the scan of the spec reads: those the zone maps leave to its quals */
 extern double sift_agg_granule_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups);
-extern void sift_agg_threads_price(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups, Path *path);
+extern void sift_agg_threads_price(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups, Cost once, Path *path);
 
 #endif							/* SIFT_AGG_PAR_PG_H */

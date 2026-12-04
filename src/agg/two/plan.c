@@ -8,6 +8,7 @@
 
 #include <math.h>
 
+#include "access/nbtree.h"
 #include "catalog/pg_proc.h"
 #include "catalog/pg_type_d.h"
 #include "nodes/makefuncs.h"
@@ -544,6 +545,23 @@ op_parallel_safe(Oid op)
 	return OidIsValid(fn) && func_parallel(fn) == PROPARALLEL_SAFE;
 }
 
+/* a sort operator of the groups and the btree support its sort calls: the comparison proc, and the sort support proc where the family has one */
+static bool
+sort_op_parallel_safe(Oid op)
+{
+	Oid			opfamily,
+				opcintype,
+				cmp,
+				support;
+	SiftCmpStrategy cmptype;
+
+	if (!op_parallel_safe(op) || !get_ordering_op_properties(op, &opfamily, &opcintype, &cmptype))
+		return false;
+	cmp = get_opfamily_proc(opfamily, opcintype, opcintype, BTORDER_PROC);
+	support = get_opfamily_proc(opfamily, opcintype, opcintype, BTSORTSUPPORT_PROC);
+	return OidIsValid(cmp) && func_parallel(cmp) == PROPARALLEL_SAFE && (!OidIsValid(support) || func_parallel(support) == PROPARALLEL_SAFE);
+}
+
 /* the equalities of the spine join and their hash functions, and the sort operators of the groups, which the node calls by Oid */
 static bool
 ops_parallel_safe(const TwoPlan *t)
@@ -559,7 +577,7 @@ ops_parallel_safe(const TwoPlan *t)
 	}
 	if (t->sorted)
 		foreach_ptr(List, s, t->sort)
-			if (!op_parallel_safe((Oid) lsecond_int(s)))
+			if (!sort_op_parallel_safe((Oid) lsecond_int(s)))
 				return false;
 	return true;
 }

@@ -37,7 +37,7 @@ typedef union DoneFlag
 {
 	atomic_bool v;
 	char		pad[PG_CACHE_LINE_SIZE];
-} DoneFlag;
+} pg_attribute_aligned(PG_CACHE_LINE_SIZE) DoneFlag;
 
 struct SiftParGroup
 {

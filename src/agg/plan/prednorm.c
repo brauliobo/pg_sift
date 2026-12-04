@@ -60,15 +60,27 @@ with_operand(OpExpr *op, int side, Node *n)
 	return (Expr *) q;
 }
 
-/* coalesce(a, k) op c, k and c constants: a op c when k op c is not true, so that a NULL column fails the clause as it fails a op c */
+/* a column of a relation of the statement that no row holds NULL in, nor an outer join makes NULL */
+static bool
+never_null(PlannerInfo *root, const Var *v)
+{
+	const RelOptInfo *rel;
+
+	if (v->varlevelsup != 0 || v->varno >= root->simple_rel_array_size || (rel = root->simple_rel_array[v->varno]) == NULL)
+		return false;
+	return bms_is_empty(v->varnullingrels) && bms_is_member(v->varattno, rel->notnullattnums);
+}
+
+/* coalesce(a, k) op c, k and c constants: a op c when k op c is not true, so that a NULL column fails the clause as it fails a op c, or when a is never NULL */
 static Expr *
 coalesce_column(PlannerInfo *root, OpExpr *op, int side)
 {
 	const CoalesceExpr *ce = list_nth(op->args, side);
 	Node	   *other = list_nth(op->args, 1 - side);
+	const Node *col = list_length(ce->args) == 2 ? strip_relabel(linitial(ce->args)) : NULL;
 
-	if (list_length(ce->args) != 2 || !IsA(strip_relabel(linitial(ce->args)), Var) || !IsA(lsecond(ce->args), Const) || (!IsA(other, Const) && !IsA(other, Param)) ||
-		default_passes(root, op, lsecond(ce->args), other, side == 0))
+	if (col == NULL || !IsA(col, Var) || !IsA(lsecond(ce->args), Const) || (!IsA(other, Const) && !IsA(other, Param)) ||
+		(!never_null(root, (const Var *) col) && default_passes(root, op, lsecond(ce->args), other, side == 0)))
 		return NULL;
 	return with_operand(op, side, linitial(ce->args));
 }

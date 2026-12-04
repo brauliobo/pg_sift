@@ -103,7 +103,7 @@ struct SiftGraceJoin
 {
 	MemoryContext cx;
 	SiftJoinType type;
-	uint64		budget;			/* the build side's: half of work_mem */
+	uint64		budget;			/* the build side's: half of the hash memory */
 	uint64		expect;
 	uint32		level;
 	GjCursor cursor;
@@ -168,13 +168,13 @@ gj_hash(uint32 level, const void *key, uint32 klen)
 }
 
 static SiftGraceJoin *
-gj_new(MemoryContext cx, SiftJoinType type, uint64 work_mem, uint64 expect, uint32 level)
+gj_new(MemoryContext cx, SiftJoinType type, uint64 hash_mem, uint64 expect, uint32 level)
 {
 	SiftGraceJoin *j = MemoryContextAllocZero(cx, sizeof(SiftGraceJoin));
 
 	j->cx = cx;
 	j->type = type;
-	j->budget = Max(work_mem / 2, GJ_MIN_BUDGET);
+	j->budget = Max(hash_mem / 2, GJ_MIN_BUDGET);
 	j->expect = expect;
 	j->level = level;
 	j->resident = GJ_NO_PART;
@@ -184,9 +184,9 @@ gj_new(MemoryContext cx, SiftJoinType type, uint64 work_mem, uint64 expect, uint
 }
 
 SiftGraceJoin *
-sift_gjoin_create(MemoryContext cx, SiftJoinType type, uint64 work_mem_bytes, uint64 est_build_bytes)
+sift_gjoin_create(MemoryContext cx, SiftJoinType type, uint64 hash_mem_bytes, uint64 est_build_bytes)
 {
-	return gj_new(cx, type, work_mem_bytes, est_build_bytes, 0);
+	return gj_new(cx, type, hash_mem_bytes, est_build_bytes, 0);
 }
 
 /* the bytes a row of klen + plen takes in a table, and the growth the table needs to hold it */
@@ -203,7 +203,7 @@ gj_row_cost(const GjTab *t, uint32 klen, uint32 plen)
 static void
 gj_tab_rehash(GjTab *t, MemoryContext cx, uint32 hcap)
 {
-	/* check-memory: allow GjTab buckets are bounded by j->budget (half of work_mem): past it rows spill to files */
+	/* check-memory: allow GjTab buckets are bounded by j->budget (half of the hash memory): past it rows spill to files */
 	uint32	   *h = MemoryContextAllocHuge(cx, sizeof(uint32) * (Size) hcap);
 
 	memset(h, 0, sizeof(uint32) * (Size) hcap);
@@ -233,7 +233,7 @@ gj_tab_insert(GjTab *t, MemoryContext cx, uint64 hash, const void *key, uint32 k
 	{
 		uint32		ncap = Max(t->rcap * 2, 64);
 
-		/* check-memory: allow the rows of the table are bounded by its budget (half of work_mem): past it the rows spill to files */
+		/* check-memory: allow the rows of the table are bounded by its budget (half of the hash memory): past it the rows spill to files */
 		t->rows = t->rows ? repalloc_huge(t->rows, sizeof(GjRow) * (Size) ncap) : MemoryContextAllocHuge(cx, sizeof(GjRow) * (Size) ncap);
 		t->rcap = ncap;
 	}
