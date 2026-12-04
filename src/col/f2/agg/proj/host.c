@@ -341,7 +341,7 @@ rest_sink(void *arg, const SiftF2Batch *b)
 			continue;
 		for (int i = 0; i < s->nleaves; i++)
 			s->row[s->leaves[i]] = cell_of_view(&b->views[s->leaves[i]], r);
-		if (live || sift_proj_preds_pass(s->h->preds, s->h->npreds, s->row) || !sift_proj_preds_decidable(s->h->preds, s->h->npreds, s->row))
+		if (sift_proj_preds_pass(s->h->preds, s->h->npreds, s->row) || !sift_proj_preds_decidable(s->h->preds, s->h->npreds, s->row))
 			s->fn(s->arg, b->tid[r], s->row);
 	}
 }

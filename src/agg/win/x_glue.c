@@ -229,6 +229,19 @@ func_of(SiftAggInput *in, const WindowFunc *wf, SiftAggWinx *w, int f, SiftWinSh
 }
 
 bool
+sift_agg_winx_order_free(const SiftWinxSpec *s)
+{
+	for (int f = 0; f < s->nfuncs; f++)
+	{
+		const SiftWinxKind k = s->func[f].kind;
+
+		if (!(s->range_frame && k >= SWX_COUNT_STAR && k != SWX_LAG && k != SWX_LEAD && k != SWX_FIRST_VALUE) && k != SWX_RANK && k != SWX_DENSE_RANK)
+			return false;
+	}
+	return true;
+}
+
+bool
 sift_agg_winx_spec(const List *funcs, bool range, SiftAggInput *in, SiftAggWinx *out)
 {
 	SiftWinShapeFunc shape[SIFT_WINX_MAX_FUNCS];

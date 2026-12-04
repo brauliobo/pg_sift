@@ -360,7 +360,7 @@ window_finish(WinPlan *p, List *pathkeys, double rows)
 		p->quals = lappend(p->quals, ri->clause);
 	}
 	priv = private_of(p);
-	if (!sift_agg_window_spec(priv, &in, NULL, &spec) || (spec.win.n_ord == 0 && (spec.win.n_part == 0 || !sift_agg_win_order_free(&spec.win))) || !sift_agg_split_quals(CurrentMemoryContext, p->root, p->quals, p->rel->relid, NULL, &in, &probe) ||
+	if (!sift_agg_window_spec(priv, &in, NULL, &spec) || (spec.win.n_ord == 0 && (spec.win.n_part == 0 || !(spec.winx != NULL ? sift_agg_winx_order_free(&spec.winx->spec) : sift_agg_win_order_free(&spec.win)))) || !sift_agg_split_quals(CurrentMemoryContext, p->root, p->quals, p->rel->relid, NULL, &in, &probe) ||
 		(spec.winx != NULL && !sift_agg_winx_filters(CurrentMemoryContext, p->funcs, p->rel->relid, NULL, &in, filters)))
 		return false;
 	whole = p->part_mode == WIN_PARTSORT && spec.win.n_part == 0;
