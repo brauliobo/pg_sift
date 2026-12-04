@@ -44,7 +44,8 @@ typedef struct FbLeaf
 	const SiftQNode *node;
 	const SiftQNode *gate;
 	char	   *term;				/* a word of a phrase: its index term; NULL for a leaf of the query */
-	int			len;
+	int			len,
+				field;				/* the index field it searches (1..), 0: all the text */
 	float4		boost,
 				w;
 	uint64		df;
@@ -63,10 +64,13 @@ typedef struct FbClause
 	int			nleaf,
 				maxleaf;
 	uint64		ndocs,
-				sum_dl;
+				sum_dl,
+				sum_fdl[SIFT_MAX_FIELDS];
+	uint32		fmask;				/* the fields its leaves search */
 	float4		k1,				/* the index's BM25 parameters, the defaults without one */
 				b;
-	SiftBm25	bm;
+	SiftBm25	bm,
+				bmf[SIFT_MAX_FIELDS];
 } FbClause;
 
 typedef struct FbState
@@ -90,6 +94,8 @@ add_leaf(FbClause *c, FbLeaf leaf)
 		c->maxleaf = Max(8, 2 * c->maxleaf);
 		c->leaf = c->leaf ? repalloc(c->leaf, c->maxleaf * sizeof(FbLeaf)) : palloc(c->maxleaf * sizeof(FbLeaf));
 	}
+	if (leaf.field > 0)
+		c->fmask |= 1U << (leaf.field - 1);
 	c->leaf[c->nleaf++] = leaf;
 }
 
@@ -135,11 +141,11 @@ collect_leaves(FbClause *c, const SiftQNode *n)
 				if (j < i)
 					continue;
 				term = palloc(n->termlens[i] + 1);
-				add_leaf(c, (FbLeaf) {.gate = n, .term = term, .len = phrase_term(term, n, i), .boost = n->boost});
+				add_leaf(c, (FbLeaf) {.gate = n, .term = term, .len = phrase_term(term, n, i), .field = n->field, .boost = n->boost});
 			}
 			break;
 		default:
-			add_leaf(c, (FbLeaf) {.node = n, .boost = n->boost});
+			add_leaf(c, (FbLeaf) {.node = n, .field = n->field, .boost = n->boost});
 	}
 }
 
@@ -252,17 +258,29 @@ count_row(FbState *fb, ExprContext *econtext)
 			continue;
 		c->ndocs++;
 		c->sum_dl += Min(sift_doc_ntokens(d), SIFT_MAX_DL);
+		for (int f = 0; f < SIFT_MAX_FIELDS; f++)
+			if (c->fmask >> f & 1)
+				c->sum_fdl[f] += sift_doc_field_dl(d, f + 1);
 		for (int j = 0; j < c->nleaf; j++)
 			c->leaf[j].df += leaf_tf(&c->leaf[j], d) > 0;
 	}
 	MemoryContextSwitchTo(old);
 }
 
+static float4
+avg_dl(uint64 sum, uint64 ndocs)
+{
+	return sum > 0 ? (float4) ((double) sum / ndocs) : 1.0f;
+}
+
+/* The weights of the leaves and the norms of the lengths, of the text and of each field searched (bind_field_params) */
 static void
 weigh_clause(FbClause *c)
 {
-	sift_kern_bm25_init(&c->bm, c->k1, c->b,
-						c->sum_dl > 0 ? (float4) ((double) c->sum_dl / c->ndocs) : 1.0f);
+	sift_kern_bm25_init(&c->bm, c->k1, c->b, avg_dl(c->sum_dl, c->ndocs));
+	for (int f = 0; f < SIFT_MAX_FIELDS; f++)
+		if (c->fmask >> f & 1)
+			sift_kern_bm25_init(&c->bmf[f], c->k1, c->b, avg_dl(c->sum_fdl[f], c->ndocs));
 	for (int i = 0; i < c->nleaf; i++)
 		c->leaf[i].w = sift_kern_term_weight(c->leaf[i].boost, sift_kern_idf(c->ndocs, c->leaf[i].df), c->bm.k1);
 }
@@ -342,7 +360,8 @@ row_score(FbState *fb, ExprContext *econtext)
 				continue;
 			tf = leaf_tf(l, d);
 			if (tf > 0)
-				score += sift_kern_bm25(l->w, Min(tf, SIFT_MAX_TF), kn);
+				score += sift_kern_bm25(l->w, Min(tf, SIFT_MAX_TF),
+										l->field > 0 ? sift_kern_knorm1(&c->bmf[l->field - 1], sift_doc_field_dl(d, l->field)) : kn);
 		}
 	}
 	MemoryContextSwitchTo(old);
@@ -603,14 +622,28 @@ fb_score_outputs(PlannerInfo *root, RelOptInfo *rel, List *tlist)
 	return tlist;
 }
 
-/* The sift index of rel whose key is doc, whose analyzer and BM25 parameters a plain match scores with; InvalidOid: none */
+/*
+ * The sift index of rel whose key is doc, whose analyzer and BM25 parameters a plain match scores with: a full index before a
+ * partial one, then the lowest OID, whatever the order of the index list; InvalidOid: none
+ */
 static Oid
 key_index(RelOptInfo *rel, Node *doc)
 {
+	Oid			best = InvalidOid;
+	bool		best_full = false;
+
 	foreach_node(IndexOptInfo, ii, rel->indexlist)
-		if (!ii->hypothetical && (ii->indpred == NIL || ii->predOK) && sift_index_matches_key(ii, doc))
-			return ii->indexoid;
-	return InvalidOid;
+	{
+		bool		full = ii->indpred == NIL;
+
+		if (ii->hypothetical || !(full || ii->predOK) || !sift_index_matches_key(ii, doc))
+			continue;
+		if (OidIsValid(best) && (best_full > full || (best_full == full && best < ii->indexoid)))
+			continue;
+		best = ii->indexoid;
+		best_full = full;
+	}
+	return best;
 }
 
 /* The clauses in the order of their security levels (PostgreSQL's order_qual_clauses keeps it too, but is not exported): a clause of a view or a policy before those of its user */
@@ -663,8 +696,11 @@ fallback_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist,
 			continue;
 		}
 		if (rinfo->security_level > cut_level)
+		{
 			cuts = lappend(cuts, clause);
-		else if (rinfo->security_level < root->qual_security_level)
+			continue;
+		}
+		if (rinfo->security_level < root->qual_security_level)
 			secure = lappend(secure, clause);
 		else
 			plain = lappend(plain, clause);

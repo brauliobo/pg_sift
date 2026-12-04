@@ -12,6 +12,7 @@
 
 #include "col/f2/compact/compact.h"
 #include "col/f2/compact/dead.h"
+#include "core/extent.h"
 #include "col/f2/key/marks.h"
 #include "col/f2/preagg/v2.h"
 #include "col/f2/tid/hash.h"
@@ -116,6 +117,7 @@ typedef struct SiftHybridCtx
 	bool		has_preagg;
 	bool		has_tstride;
 	bool		any_tid_hash;
+	SiftExtVec	wide;			/* the extents of the wide values of the rows the rewrites drop, released with the inputs */
 } SiftHybridCtx;
 
 /* A granule of an input of a hybrid compaction: rewritten (decoded and encoded again) or passed through as it is (hybrid_class.c) */

@@ -572,6 +572,8 @@ col/f2/compact/plan.c
 col/f2/compact/reorder.c
 col/f2/compact/reorder.h
 col/f2/compact/stats_test.c
+col/f2/compact/wide.c
+col/f2/compact/wide.h
 col/f2/connect.c
 col/f2/connect.h
 col/f2/core_test.c

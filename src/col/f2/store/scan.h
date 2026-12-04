@@ -117,6 +117,7 @@ typedef struct SiftStoreQuals
 	SiftColPred *preds;
 	int			npreds;
 	bool		possible;
+	bool		recheck;		/* a predicate is IS NOT NULL for a key its leaf cannot test exactly (ColKeys.recheck): the heap has to apply the quals */
 	MemoryContext cx;
 	int			nrt;
 	SiftStoreRuntimeKey *rt;

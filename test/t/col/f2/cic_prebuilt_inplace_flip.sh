@@ -61,7 +61,7 @@ except_all_diffs() {
 idx_metrics() {
 	local idx=$1
 	sql cf "SELECT pg_relation_size('$idx')
-		|| '|' || coalesce((SELECT bytes FROM sift.index_size_breakdown('$idx') WHERE category = 'scope_meta'), 0)
+		|| '|' || coalesce((SELECT sum(bytes) FROM sift.index_size_breakdown('$idx') WHERE category LIKE 'scope%'), 0)
 		|| '|' || coalesce((SELECT bytes FROM sift.index_size_breakdown('$idx') WHERE category = 'fsm_free'), 0)
 		|| '|' || coalesce((SELECT flags || '|' || header_blk || '|' || meta_gen FROM sift._test_f2_scope_dir('$idx') WHERE scope_ord = 0), '0|0|0')"
 }

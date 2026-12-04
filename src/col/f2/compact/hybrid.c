@@ -15,6 +15,7 @@
 #include "col/compress.h"
 #include "col/fsst.h"
 #include "col/f2/compact/hybrid.h"
+#include "col/f2/compact/wide.h"
 #include "col/f2/key_sig.h"
 #include "col/f2/marks.h"
 #include "col/granule/int.h"
@@ -332,6 +333,8 @@ typedef struct HybRowFilter
 	uint32		granule;
 	SiftXidHorizonCache *hc;
 	SiftCompactResult *res;
+	Relation	rel;
+	SiftExtVec *wide;
 } HybRowFilter;
 
 static bool
@@ -344,6 +347,7 @@ hyb_row_drops(SiftRowBuf *one, int r, void *arg)
 	if (sift_compact_bits_dead(f->dead, f->granule, (uint16) r))
 	{
 		f->res->dead_dropped++;
+		sift_compact_drop_row_wide(f->rel, one, r, f->wide);
 		return true;
 	}
 	if (!TransactionIdIsNormal(xmin))
@@ -355,6 +359,7 @@ hyb_row_drops(SiftRowBuf *one, int r, void *arg)
 	{
 		case SIFT_H_ABORTED:
 			f->res->aborted_dropped++;
+			sift_compact_drop_row_wide(f->rel, one, r, f->wide);
 			return true;
 		case SIFT_H_COMMITTED_OLD:
 			f->res->stripped = sift_fxid_max(f->res->stripped, sift_xid_fxid_at(f->hc->next, xmin));
@@ -409,7 +414,7 @@ decode_rewrites(SiftHybridCtx *hx, const SiftHybClassItem *items, uint32 total, 
 		one = sift_rowbuf_new(hx->spec);
 		sift_rowbuf_add_granule(one, &v, vers, hx->spec, NULL);
 		MemoryContextSwitchTo(old);
-		rf = (HybRowFilter) {.dead = in->dead.settled,.granule = it->g,.hc = hx->hc,.res = res};
+		rf = (HybRowFilter) {.dead = in->dead.settled,.granule = it->g,.hc = hx->hc,.res = res,.rel = hx->rel,.wide = &hx->wide};
 		(void) sift_rowbuf_drop_if(one, hyb_row_drops, &rf);
 		for (int r = 0; r < one->n; r++)
 		{
@@ -636,6 +641,7 @@ sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPartDesc *cons
 	{
 		MemoryContextSwitchTo(old);
 		sift_compact_release_part(hx.in[i].part, rel_ext, nrel);
+		sift_ext_vec_drain(&hx.wide, rel_ext, nrel);
 		hres.stripped = sift_fxid_max(hres.stripped, deads[i].stripped);
 		MemoryContextSwitchTo(hcx);
 	}
