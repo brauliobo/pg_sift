@@ -140,12 +140,17 @@ row_inserted(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row)
 	return change_visible(v, gb->vers[row].xmin, gb->vers[row].cmin, true);
 }
 
-/* A dirty snapshot keeps the xmin and xmax of the writers that run (sift_xid_nonmvcc_sees), so every change of the row is judged after they are cleared; entry: the pending deletes are looked up by address */
+/*
+ * A dirty snapshot keeps the xmin and xmax of the writers that run (sift_xid_nonmvcc_sees), so every change of the row is judged after they are cleared; entry: the pending deletes are looked up by
+ * address. It asks the row lock entry for a running deleter before it reads the pending deletes, from the entry of the partition as the manifest has it now: a deleter writes its pending delete
+ * before it commits and its entry settles after, so a delete is either running in the entry or written in the log.
+ */
 static bool
 row_visible(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPendDelIndex *pdel, const SiftPartitionEntry *entry)
 {
 	const SiftDvGran *dvg = gb->pin != NULL ? sift_f2_pin_dv_granule(v->rel, gb->pin, gb->granule_id) : NULL;
 	uint64		tid = sift_f2_gbuf_tids(gb)[row];
+	SiftPartitionEntry now;
 
 	if (v->snap->snapshot_type == SNAPSHOT_DIRTY)
 		v->snap->xmin = v->snap->xmax = InvalidTransactionId;
@@ -153,11 +158,12 @@ row_visible(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPendDelIn
 		return false;
 	if (dvg != NULL && row_dead_in_dv(v, dvg, row))
 		return false;
-	if (entry != NULL ? sift_tbl_f2_pending_dead(v, entry, tid) : pdel != NULL && sift_pdel_idx_has(pdel, tid))
-		return false;
 	if (v->snap->snapshot_type == SNAPSHOT_DIRTY)
-		sift_tbl_rowlock_dirty_probe(v->rel, tid, v->snap);
-	return true;
+	{
+		sift_tbl_rowlock_dirty_probe(v->rel, tid, entry, v->snap);
+		entry = entry != NULL && sift_manifest_find_entry(v->rel, entry->part_id, entry->key_lo, &now) ? &now : entry;
+	}
+	return !(entry != NULL ? sift_tbl_f2_pending_dead(v, entry, tid) : pdel != NULL && sift_pdel_idx_has(pdel, tid));
 }
 
 bool
@@ -197,20 +203,25 @@ inserts_all_visible(SiftTblVis *v, SiftF2GranuleBuf *gb)
 }
 
 uint16
-sift_tbl_f2_vis_granule(SiftTblVis *v, SiftF2GranuleBuf *gb, const SiftPendDelIndex *pdel, uint64 *sel)
+sift_tbl_f2_vis_inserts(SiftTblVis *v, SiftF2GranuleBuf *gb, uint64 *sel)
+{
+	select_all(sel, gb->nrows);
+	if (inserts_all_visible(v, gb))
+		return gb->nrows;
+	if (gb->is_single_xact && !change_visible(v, gb->single_xmin, gb->single_cmin, true))
+		return memset(sel, 0, sizeof(uint64) * SIFT_DV_MASK_WORDS), 0;
+	for (uint16 r = 0; !gb->is_single_xact && r < gb->nrows; r++)
+		if (!change_visible(v, gb->vers[r].xmin, gb->vers[r].cmin, true))
+			sel[r / 64] &= ~(UINT64CONST(1) << (r % 64));
+	return count_set(sel);
+}
+
+uint16
+sift_tbl_f2_vis_deletes(SiftTblVis *v, SiftF2GranuleBuf *gb, const SiftPendDelIndex *pdel, uint64 *sel)
 {
 	const SiftDvGran *dvg = gb->pin != NULL ? sift_f2_pin_dv_granule(v->rel, gb->pin, gb->granule_id) : NULL;
 	bool		fast = v->snap->snapshot_type == SNAPSHOT_MVCC && !v->serializable;
 
-	select_all(sel, gb->nrows);
-	if (!inserts_all_visible(v, gb))
-	{
-		if (gb->is_single_xact && !change_visible(v, gb->single_xmin, gb->single_cmin, true))
-			return memset(sel, 0, sizeof(uint64) * SIFT_DV_MASK_WORDS), 0;
-		for (uint16 r = 0; !gb->is_single_xact && r < gb->nrows; r++)
-			if (!change_visible(v, gb->vers[r].xmin, gb->vers[r].cmin, true))
-				sel[r / 64] &= ~(UINT64CONST(1) << (r % 64));
-	}
 	if (dvg != NULL && fast)
 	{
 		uint64		del[SIFT_DV_MASK_WORDS] pg_attribute_aligned(64);
@@ -232,6 +243,12 @@ sift_tbl_f2_vis_granule(SiftTblVis *v, SiftF2GranuleBuf *gb, const SiftPendDelIn
 				sel[r / 64] &= ~(UINT64CONST(1) << (r % 64));
 	}
 	return count_set(sel);
+}
+
+uint16
+sift_tbl_f2_vis_granule(SiftTblVis *v, SiftF2GranuleBuf *gb, const SiftPendDelIndex *pdel, uint64 *sel)
+{
+	return sift_tbl_f2_vis_inserts(v, gb, sel) == 0 ? 0 : sift_tbl_f2_vis_deletes(v, gb, pdel, sel);
 }
 
 /* ---- SERIALIZABLE ---- */

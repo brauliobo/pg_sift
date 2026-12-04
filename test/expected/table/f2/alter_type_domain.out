@@ -1,5 +1,5 @@
--- A change between a domain and its base type that PostgreSQL makes without a rewrite keeps the cells of the parts: one that changes how a part keeps the strings (bare bytes against the
--- datum image) is refused, a USING expression that computes the value rewrites the rows, and one that keeps the form (a number, a domain of a number) is let through.
+-- A change between a domain and its base type that PostgreSQL makes without a rewrite keeps the cells of the parts: one that changes how a part keeps the values (bare bytes against the
+-- datum image, a double against the integer of its bits) is refused, a USING expression that computes the value rewrites the rows, and one that keeps the form (a number, a domain of a number) is let through.
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 \set VERBOSITY default
 CREATE DOMAIN atd_txt AS text;
@@ -10,15 +10,15 @@ INSERT INTO atd SELECT g, 'label' || g, 'body' || g, g + 0.25, g * 10 FROM gener
 -- the domain of a string and its base type: refused both ways
 ALTER TABLE atd ALTER COLUMN label TYPE text;
 ERROR:  cannot change the type of column "label" of sift_table "atd" to text without rewriting it
-DETAIL:  The parts of a sift_table keep the strings of the two types in different forms, and PostgreSQL changes this type without rewriting the rows.
+DETAIL:  The parts of a sift_table keep the values of the two types in different forms, and PostgreSQL changes this type without rewriting the rows.
 HINT:  Give a USING expression that computes each value, such as USING label || ''.
 ALTER TABLE atd ALTER COLUMN body TYPE atd_txt;
 ERROR:  cannot change the type of column "body" of sift_table "atd" to atd_txt without rewriting it
-DETAIL:  The parts of a sift_table keep the strings of the two types in different forms, and PostgreSQL changes this type without rewriting the rows.
+DETAIL:  The parts of a sift_table keep the values of the two types in different forms, and PostgreSQL changes this type without rewriting the rows.
 HINT:  Give a USING expression that computes each value, such as USING body || ''.
 ALTER TABLE atd ALTER COLUMN label TYPE text USING label::text;
 ERROR:  cannot change the type of column "label" of sift_table "atd" to text without rewriting it
-DETAIL:  The parts of a sift_table keep the strings of the two types in different forms, and PostgreSQL changes this type without rewriting the rows.
+DETAIL:  The parts of a sift_table keep the values of the two types in different forms, and PostgreSQL changes this type without rewriting the rows.
 HINT:  Give a USING expression that computes each value, such as USING label || ''.
 -- a USING expression that computes the value rewrites the rows
 ALTER TABLE atd ALTER COLUMN label TYPE text USING label || '';
@@ -41,6 +41,84 @@ SELECT pg_typeof(label) AS label_type, pg_typeof(body) AS body_type FROM atd LIM
 (1 row)
 
 DROP TABLE atd;
+-- (a) a domain with a constraint: PostgreSQL rewrites the rows to check it; (b) a domain of varchar to text, another base type that PostgreSQL relabels: refused; (c) a numeric(10,2) to a domain
+-- of it: its scaled integers read as numerics, the other way is refused; (d) a float to a domain of it, which parts keep as an integer of its bits, and back: refused
+CREATE DOMAIN atd_txt_chk AS text CHECK (length(VALUE) < 100);
+CREATE DOMAIN atd_vc AS varchar;
+CREATE DOMAIN atd_f4 AS float4;
+CREATE DOMAIN atd_f8 AS float8;
+CREATE TABLE atd2 (id int, body text, vc atd_vc, n numeric(10,2), dn atd_num, f4 float4, f8 float8, df4 atd_f4, df8 atd_f8) USING sift_table;
+INSERT INTO atd2 SELECT g, 'body' || g, 'vc' || g, g + 0.25, g + 0.75, g + 0.5, g + 0.125, g + 0.5, g + 0.125 FROM generate_series(1, 3) g;
+ALTER TABLE atd2 ALTER COLUMN body TYPE atd_txt_chk;
+ALTER TABLE atd2 ALTER COLUMN vc TYPE text;
+ERROR:  cannot change the type of column "vc" of sift_table "atd2" to text without rewriting it
+DETAIL:  The parts of a sift_table keep the values of the two types in different forms, and PostgreSQL changes this type without rewriting the rows.
+HINT:  Give a USING expression that computes each value, such as USING vc || ''.
+ALTER TABLE atd2 ALTER COLUMN n TYPE atd_num;
+ALTER TABLE atd2 ALTER COLUMN dn TYPE numeric(10,2);
+ALTER TABLE atd2 ALTER COLUMN f4 TYPE atd_f4;
+ERROR:  cannot change the type of column "f4" of sift_table "atd2" to atd_f4 without rewriting it
+DETAIL:  The parts of a sift_table keep the values of the two types in different forms, and PostgreSQL changes this type without rewriting the rows.
+HINT:  Give a USING expression that computes each value, such as USING f4 + 0.
+ALTER TABLE atd2 ALTER COLUMN f8 TYPE atd_f8;
+ERROR:  cannot change the type of column "f8" of sift_table "atd2" to atd_f8 without rewriting it
+DETAIL:  The parts of a sift_table keep the values of the two types in different forms, and PostgreSQL changes this type without rewriting the rows.
+HINT:  Give a USING expression that computes each value, such as USING f8 + 0.
+ALTER TABLE atd2 ALTER COLUMN df4 TYPE float4;
+ERROR:  cannot change the type of column "df4" of sift_table "atd2" to real without rewriting it
+DETAIL:  The parts of a sift_table keep the values of the two types in different forms, and PostgreSQL changes this type without rewriting the rows.
+HINT:  Give a USING expression that computes each value, such as USING df4 + 0.
+ALTER TABLE atd2 ALTER COLUMN df8 TYPE float8;
+ERROR:  cannot change the type of column "df8" of sift_table "atd2" to double precision without rewriting it
+DETAIL:  The parts of a sift_table keep the values of the two types in different forms, and PostgreSQL changes this type without rewriting the rows.
+HINT:  Give a USING expression that computes each value, such as USING df8 + 0.
+ALTER TABLE atd2 ALTER COLUMN vc TYPE text USING vc || '';
+ALTER TABLE atd2 ALTER COLUMN f4 TYPE atd_f4 USING f4 + 0;
+ALTER TABLE atd2 ALTER COLUMN df8 TYPE float8 USING df8 + 0;
+INSERT INTO atd2 VALUES (4, 'body4', 'vc4', 4.25, 4.75, 4.5, 4.125, 4.5, 4.125);
+UPDATE atd2 SET n = n + 1, f4 = f4 + 1 WHERE id = 1;
+SELECT id, body, vc, n, dn, f4, f8, df4, df8 FROM atd2 ORDER BY id;
+ id | body  | vc  |  n   |  dn  | f4  |  f8   | df4 |  df8  
+----+-------+-----+------+------+-----+-------+-----+-------
+  1 | body1 | vc1 | 2.25 | 1.75 | 2.5 | 1.125 | 1.5 | 1.125
+  2 | body2 | vc2 | 2.25 | 2.75 | 2.5 | 2.125 | 2.5 | 2.125
+  3 | body3 | vc3 | 3.25 | 3.75 | 3.5 | 3.125 | 3.5 | 3.125
+  4 | body4 | vc4 | 4.25 | 4.75 | 4.5 | 4.125 | 4.5 | 4.125
+(4 rows)
+
+SELECT sum(n) AS n_sum, sum(f4) AS f4_sum, sum(df8) AS df8_sum FROM atd2;
+ n_sum | f4_sum | df8_sum 
+-------+--------+---------
+ 12.00 |     13 |    10.5
+(1 row)
+
+VACUUM atd2;
+SELECT id, body, vc, n, f4, df8 FROM atd2 ORDER BY id;
+ id | body  | vc  |  n   | f4  |  df8  
+----+-------+-----+------+-----+-------
+  1 | body1 | vc1 | 2.25 | 2.5 | 1.125
+  2 | body2 | vc2 | 2.25 | 2.5 | 2.125
+  3 | body3 | vc3 | 3.25 | 3.5 | 3.125
+  4 | body4 | vc4 | 4.25 | 4.5 | 4.125
+(4 rows)
+
+SELECT count(*) AS damaged FROM sift.check('atd2'::regclass);
+ damaged 
+---------
+       0
+(1 row)
+
+SELECT pg_typeof(body) AS body_type, pg_typeof(vc) AS vc_type, pg_typeof(n) AS n_type, pg_typeof(f4) AS f4_type FROM atd2 LIMIT 1;
+  body_type  | vc_type | n_type  | f4_type 
+-------------+---------+---------+---------
+ atd_txt_chk | text    | atd_num | atd_f4
+(1 row)
+
+DROP TABLE atd2;
+DROP DOMAIN atd_txt_chk;
+DROP DOMAIN atd_vc;
+DROP DOMAIN atd_f4;
+DROP DOMAIN atd_f8;
 DROP DOMAIN atd_txt;
 DROP DOMAIN atd_num;
 DROP DOMAIN atd_int;

@@ -1,0 +1,36 @@
+Parsed test spec with 3 sessions
+
+starting permutation: s2_keyshare s1_touch s2_commit s3_read
+step s2_keyshare: BEGIN; SELECT id, k FROM kcd WHERE id = 1 FOR KEY SHARE;
+id|k
+--+-
+ 1|2
+(1 row)
+
+step s1_touch: UPDATE kcd SET v = v + 1 WHERE id = 1;
+step s2_commit: COMMIT;
+step s3_read: SELECT id, k, v FROM kcd ORDER BY id;
+id| k|v
+--+--+-
+ 1| 2|1
+ 2|10|0
+(2 rows)
+
+
+starting permutation: s2_keyshare s1_move_key s2_commit s3_read
+step s2_keyshare: BEGIN; SELECT id, k FROM kcd WHERE id = 1 FOR KEY SHARE;
+id|k
+--+-
+ 1|2
+(1 row)
+
+step s1_move_key: UPDATE kcd SET k = 3 WHERE id = 1; <waiting ...>
+step s2_commit: COMMIT;
+step s1_move_key: <... completed>
+step s3_read: SELECT id, k, v FROM kcd ORDER BY id;
+id| k|v
+--+--+-
+ 1| 3|0
+ 2|10|0
+(2 rows)
+

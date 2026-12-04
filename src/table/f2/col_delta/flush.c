@@ -224,7 +224,8 @@ fallback_key(SiftF2Store *store, TupleTableSlot *slot, uint64 tid, uint8 *key)
 /*
  * Replays the staged records of a table as an update by delete and reinsert of each row when the chain reached SIFT_COL_DELTA_MAX_PAGES concurrently, under the (sub)transaction, the command
  * and the subtransaction of the record: a rollback to a savepoint drops what the subtransaction staged and no more. A row is read where it is now, a micro-slab included (an earlier record of
- * the run moved it there), and a row the transaction deleted since keeps its delete.
+ * the run moved it there), and a row the transaction deleted since keeps its delete. That delete is of the subtransaction of the record or of an ancestor, which ends with it: a statement writes the
+ * column deltas of the rows it reads before it reads them (scan and index fetch begin), so a savepoint opened after the record finds it written.
  */
 static void
 table_fallback(Relation rel, SiftF2Store *store, const SiftColDeltaStage *cd, const int *ord, int lo, int hi)
@@ -269,6 +270,7 @@ table_fallback(Relation rel, SiftF2Store *store, const SiftColDeltaStage *cd, co
 			continue;
 		if (TransactionIdIsCurrentTransactionId(sift_row_state_at(rel, cur_tid, &loc).xmax))
 		{
+			SIFT_INVARIANT(sift_stage_delete_sub(st, cur_tid) <= it->subxid, "a staged column delta is older than the delete of its row by a later savepoint");
 			sift_f2_gbuf_unref(loc.gb);
 			continue;
 		}
@@ -589,7 +591,7 @@ sift_col_delta_stage_event(Relation rel, SiftTxnStage *st, SiftStageEvent ev, Su
 			sift_col_delta_stage_drop_sub(cd, sub);
 			if (cd->bytes == 0)
 				st->host_pending = 0;
-			sift_stage_host_staged(st, cd->bytes);
+			sift_stage_host_dropped(st, cd->bytes);
 			break;
 		case SIFT_STAGE_SUB_COMMIT:
 			sift_col_delta_stage_promote_sub(cd, sub, parent);

@@ -181,6 +181,13 @@ typedef JsonbParseState *SiftJsonbBuild;
 #define sift_jsonb_push(st, seq, v)	pushJsonbValue(st, seq, v)
 #endif
 
+/* Whether the domain has constraints (19 also tells whether one of them is volatile, which NULL leaves untold) */
+#if PG_VERSION_NUM >= 190000
+#define sift_domain_has_constraints(typid)	DomainHasConstraints(typid, NULL)
+#else
+#define sift_domain_has_constraints(typid)	DomainHasConstraints(typid)
+#endif
+
 /* The per-node runtime counters of a PlanState (19 split them from Instrumentation into NodeInstrumentation) */
 #if PG_VERSION_NUM >= 190000
 #define SiftNodeInstr	NodeInstrumentation

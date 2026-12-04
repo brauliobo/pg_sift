@@ -112,14 +112,7 @@ sift_row_state_read(Relation rel, uint64 tid)
 	return rs;
 }
 
-/* The version of the row a reader holds: what its snapshot sees (an open cursor not the later commands of its transaction), and the change of the running command (the row an UPDATE returns) */
-static bool
-reader_sees(void *ctx, TransactionId xmin, CommandId cid)
-{
-	return (cid == GetCurrentCommandId(false) && TransactionIdIsCurrentTransactionId(xmin)) || sift_tbl_f2_delta_visible((SiftTblVis *) ctx, xmin, cid);
-}
-
-/* The writers of the column deltas of the row: the one whose entry of the row lock has not committed is the newest, wherever its record is */
+/* The writers of the column deltas of the row, judged by the snapshot (an open cursor or the reader of a wCTE does not see the later or the running command): the one whose entry of the row lock has not committed is the newest, wherever its record is */
 static SiftColDeltaWriters
 delta_writers(Relation rel, uint64 tid, Snapshot snap, const SiftRowLockPeek *held, const SiftF2Loc *loc)
 {
@@ -129,12 +122,12 @@ delta_writers(Relation rel, uint64 tid, Snapshot snap, const SiftRowLockPeek *he
 	SiftColDeltaLast pending = {.found = TransactionIdIsValid(held->delta_xid),.xid = held->delta_xid,.cid = held->delta_cid};
 
 	sift_tbl_f2_vis_begin(&vis, rel, snap);
-	sift_col_delta_ops_make(&ops, &vis, reader_sees);
+	sift_col_delta_ops_init(&ops, &vis);
 	w = sift_col_delta_writers_of(rel, loc, tid, &ops);
 	if (!pending.found)
 		return w;
 	w.newest = pending;
-	if (reader_sees(&vis, pending.xid, pending.cid))
+	if (sift_tbl_f2_delta_visible(&vis, pending.xid, pending.cid))
 		w.seen = pending;
 	return w;
 }

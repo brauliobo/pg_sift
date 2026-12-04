@@ -13,6 +13,12 @@
 #include "common/hashfn.h"
 #include "executor/spi.h"
 #include "miscadmin.h"
+#include "nodes/makefuncs.h"
+#include "nodes/nodeFuncs.h"
+#include "optimizer/optimizer.h"
+#include "parser/parse_coerce.h"
+#include "parser/parse_expr.h"
+#include "parser/parse_relation.h"
 #include "parser/parse_type.h"
 #include "utils/builtins.h"
 #include "utils/datetime.h"
@@ -33,6 +39,7 @@
 #include "col/f2/preagg/v2.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "table/f2/tbl.h"
+#include "core/compat.h"
 #include "core/damage.h"
 #include "core/meta_peek.h"
 #include "core/owner_sql.h"
@@ -438,28 +445,65 @@ check_ttl_column(Relation rel, const char *column, const char *what)
 						errhint("Clear the TTL first with SELECT sift.set_ttl('%s'::regclass, '%s', NULL).", RelationGetRelationName(rel), column)));
 }
 
+/* Whether PostgreSQL rewrites the rows for the type change of attnum: the transform it computes (ATPrepAlterColumnType) is more than relabels and domains without constraints over the column */
+static bool
+type_change_rewrites(Relation rel, AttrNumber attnum, Node *using_expr, Oid typid, int32 typmod)
+{
+	Form_pg_attribute att = TupleDescAttr(RelationGetDescr(rel), attnum - 1);
+	ParseState *pstate = make_parsestate(NULL);
+	Node	   *expr;
+
+	addNSItemToQuery(pstate, addRangeTableEntryForRelation(pstate, rel, AccessShareLock, NULL, false, true), false, true, true);
+	expr = using_expr != NULL ? transformExpr(pstate, copyObject(using_expr), EXPR_KIND_ALTER_COL_TRANSFORM) :
+		(Node *) makeVar(1, attnum, att->atttypid, att->atttypmod, att->attcollation, 0);
+	expr = coerce_to_target_type(pstate, expr, exprType(expr), typid, typmod, COERCION_ASSIGNMENT, COERCE_IMPLICIT_CAST, -1);
+	expr = expr != NULL ? (Node *) expression_planner((Expr *) expr) : NULL;
+	for (;;)
+		if (expr != NULL && IsA(expr, Var) && ((Var *) expr)->varattno == attnum)
+			return false;
+		else if (expr != NULL && IsA(expr, RelabelType))
+			expr = (Node *) ((RelabelType *) expr)->arg;
+		else if (expr != NULL && IsA(expr, CoerceToDomain) && !sift_domain_has_constraints(((CoerceToDomain *) expr)->resulttype))
+			expr = (Node *) ((CoerceToDomain *) expr)->arg;
+		else
+			return true;
+}
+
 /*
- * A change between a domain and its base type that PostgreSQL makes without a rewrite (no USING expression that computes a value, no domain constraint to check) keeps the cells the parts
- * hold: one between a type whose string a headerless store keeps bare and one whose string it keeps as its datum (sift_f2_attr_bare_bytes judges the declared type) would have them read in
- * the other form
+ * Whether the parts read the cells of from as cells of to: the same kind (a string kept the same way: bare bytes or its datum, by the declared type, so a domain of text is not bare), or the scaled
+ * integer of a numeric that a numeric of no scale reads as its datum (SIFT_CMAP_WIDEN_N64)
  */
+static bool
+same_form(const SiftF2Store *store, Form_pg_attribute from, Form_pg_attribute to)
+{
+	SiftCellKind kf = sift_f2_kind_of_attribute(from);
+	SiftCellKind kt = sift_f2_kind_of_attribute(to);
+	uint8		scale;
+
+	if (kf == SIFT_CELL_STR && kt == SIFT_CELL_STR)
+		return !store->headerless || sift_f2_attr_bare_bytes(from) == sift_f2_attr_bare_bytes(to);
+	return kf == kt || (kt == SIFT_CELL_STR && sift_f2_attr_num64(from, &scale));
+}
+
+/* A type change that PostgreSQL makes without a rewrite keeps the cells the parts hold: one to a type whose parts keep its values in another form would have them read in the wrong one */
 static void
 check_type_change(Relation rel, const SiftF2Store *store, const AlterTableCmd *cmd)
 {
 	const ColumnDef *def = castNode(ColumnDef, cmd->def);
 	AttrNumber	attnum = get_attnum(RelationGetRelid(rel), cmd->name);
-	Oid			typid;
+	FormData_pg_attribute to;
 
-	if (!store->headerless || attnum <= 0 || (def->raw_default != NULL && !IsA(def->raw_default, ColumnRef) && !IsA(def->raw_default, TypeCast)))
+	if (attnum <= 0)
 		return;
-	typid = typenameTypeId(NULL, def->typeName);
-	if (getBaseType(typid) != getBaseType(TupleDescAttr(RelationGetDescr(rel), attnum - 1)->atttypid) || DomainHasConstraints(typid) ||
-		sift_f2_type_bare_bytes(typid) == sift_f2_attr_bare_bytes(TupleDescAttr(RelationGetDescr(rel), attnum - 1)))
+	to = *TupleDescAttr(RelationGetDescr(rel), attnum - 1);
+	typenameTypeIdAndMod(NULL, def->typeName, &to.atttypid, &to.atttypmod);
+	get_typlenbyval(to.atttypid, &to.attlen, &to.attbyval);
+	if (same_form(store, TupleDescAttr(RelationGetDescr(rel), attnum - 1), &to) || type_change_rewrites(rel, attnum, def->raw_default, to.atttypid, to.atttypmod))
 		return;
 	ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-					errmsg("cannot change the type of column \"%s\" of sift_table \"%s\" to %s without rewriting it", cmd->name, RelationGetRelationName(rel), format_type_be(typid)),
-					errdetail("The parts of a sift_table keep the strings of the two types in different forms, and PostgreSQL changes this type without rewriting the rows."),
-					errhint("Give a USING expression that computes each value, such as USING %s || ''.", quote_identifier(cmd->name))));
+					errmsg("cannot change the type of column \"%s\" of sift_table \"%s\" to %s without rewriting it", cmd->name, RelationGetRelationName(rel), format_type_be(to.atttypid)),
+					errdetail("The parts of a sift_table keep the values of the two types in different forms, and PostgreSQL changes this type without rewriting the rows."),
+					errhint("Give a USING expression that computes each value, such as USING %s%s.", quote_identifier(cmd->name), sift_f2_kind_of_attribute(&to) == SIFT_CELL_STR ? " || ''" : " + 0")));
 }
 
 /* From PostgreSQL 18 the NOT NULL of a column is a constraint too, which DROP CONSTRAINT drops by its name */
@@ -555,6 +599,7 @@ sift_tbl_f2_guard_publication(Relation rel)
 	(void) sift_tbl_check_publication(rel);
 }
 
+/* An ALTER TABLE leaves a table whose store opens: a fast default its parts cannot keep (sift_tbl_f2_defaults_attach) is refused by the statement that sets it, not by every later one */
 void
 sift_tbl_f2_ddl_after(Relation rel, Node *parsetree)
 {
@@ -562,4 +607,6 @@ sift_tbl_f2_ddl_after(Relation rel, Node *parsetree)
 		forget_catalogs(rel);
 	else if (IsA(parsetree, AlterObjectSchemaStmt) && castNode(AlterObjectSchemaStmt, parsetree)->objectType == OBJECT_TABLE)
 		sift_tbl_f2_guard_publication(rel);
+	else if (IsA(parsetree, AlterTableStmt))
+		(void) sift_f2_store_open(rel);
 }

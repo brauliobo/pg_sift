@@ -26,7 +26,7 @@ MemoryContext TopTransactionContext = (MemoryContext) 1;
 #include "table/f2/col_delta/flush.c"
 
 void
-sift_stage_host_staged(SiftTxnStage *st, uint64 bytes)
+sift_stage_host_dropped(SiftTxnStage *st, uint64 bytes)
 {
 	st->host_mem = bytes;
 }
