@@ -11,6 +11,7 @@
 #include "access/parallel.h"
 #include "executor/instrument.h"
 #include "nodes/execnodes.h"
+#include "port/atomics.h"
 #include "storage/barrier.h"
 #include "storage/condition_variable.h"
 #include "utils/rel.h"

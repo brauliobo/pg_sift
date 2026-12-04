@@ -89,10 +89,8 @@ sift_f2s_unnamed_written(Relation rel)
 void
 sift_f2s_unnamed_named(Relation rel)
 {
-	int			kept = 0;
+	int			i = unnamed_find(&rel->rd_locator, GetCurrentSubTransactionId());
 
-	for (int i = 0; i < nunnamed; i++)
-		if (!RelFileLocatorEquals(unnamed[i].loc, rel->rd_locator))
-			unnamed[kept++] = unnamed[i];
-	nunnamed = kept;
+	if (i >= 0)
+		unnamed[i] = unnamed[--nunnamed];
 }
