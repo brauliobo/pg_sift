@@ -43,7 +43,7 @@ checks then catch in assert-enabled builds. The standalone harnesses below use
 | `bm25` | safety | `test/fuzz/c/bm25.c`, mode 1: `sift_blob_check` then every cursor on every ISA; an accepted blob must stay inside itself |
 | `bm25-raw` | safety | the same target on the query path: bytes nobody verified (`sift_cur_blob`, `sift_post_open`, tf, positions). Clean since 2.0.2; opt-in |
 | `shred` | safety | `test/fuzz/c/shred.c`: a path spec and a JSON text through the shredder's event interface, the produced document checked (ranges, states, parents at every level), spec deparse a fixed point |
-| `f2granule` | safety | `test/fuzz/c/f2granule.c`: Format 2 granule records (backend and worker decoders over the part dictionaries of the granule fixture of `test/unit/col/granule`), deletion vectors (header and checksum made valid, so the granules are read), column delta records and batches, and scope cube and time-stride sections (4 modes in one input). Coverage guided |
+| `f2granule` | safety | `test/fuzz/c/f2granule.c` and `f2sec.c`: Format 2 granule records (backend and worker decoders over the part dictionaries of the granule fixture of `test/unit/col/granule`), deletion vectors (header and checksum made valid, so the granules are read), column delta records and batches (an accepted batch read back row by row), scope cube and time-stride sections, part images (header, sections, `SEC_PREAGG` v2, `SEC_SKIP_INDEX`), scope objects, day blocks, entity-month sections, and the filters, vectors and addresses of a granule at every SIMD level, the levels agreeing (9 modes in one input). Coverage guided |
 | `sql` | tests | `test/fuzz/schema.sql` in the server: hostile SiftQL to `sift.parse_query` (failures other than 42601/54000/2201B; disagreements with the SQL reference parser are reported, not fatal) and hostile text to `sift.tokenize` (invariants) |
 
 `scripts/ci.sh quick` runs one scale-1 pass. Full mode defaults to scale 10.
@@ -61,7 +61,7 @@ the ASan canary. Each SQL input is logged as `sift_fuzz input` before use.
 
 ## Coverage-guided targets (test/fuzz)
 
-`colchunk`, `bm25`, `shred` and `f2granule` link the decoders without a backend (`f2granule` links the symbols of the server its decoders do not reach as stubs that trap, as `test/unit` does): `test/common/pgshim.c` and `fz_shim.c` stand in for the allocator (every `palloc` is its own
+`colchunk`, `bm25`, `shred` and `f2granule` link the decoders without a backend (`f2granule` links the symbols of the server its decoders do not reach as stubs, as `test/unit` does: `test/common/autostub.sh` makes a function that traps and a zeroed variable of the server's size): `test/common/pgshim.c` and `fz_shim.c` stand in for the allocator (every `palloc` is its own
 malloc, so ASan sees an overrun of a palloc'd object; `MaxAllocSize` is enforced), for `ereport(ERROR)` (a `longjmp` to `fz_try`; the
 answer a decoder may give to corrupt bytes is DATA_CORRUPTED, INDEX_CORRUPTED, FEATURE_NOT_SUPPORTED or a limit, any other SQLSTATE is
 reported once as `FINDING-LOW`) and for the stream reader. They build with clang as libFuzzer binaries, with gcc (or `FZ_DRIVER=1`)

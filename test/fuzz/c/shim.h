@@ -20,7 +20,7 @@ extern void fz_init(void);
  * class (an elog(ERROR) is XX000) is a finding and aborts, as does an ereport outside fz_try.
  */
 extern bool fz_try(void (*fn) (void *), void *arg);
-/* SIMD levels this CPU runs (scalar first); make the tables of one the active ones */
+/* SIMD levels this CPU runs (scalar first), apart by their kernel tables or by the dispatch of sift_cpu.active; make one the active level */
 extern int	fz_levels(SiftSimdLevel lv[3]);
 extern void fz_use_level(SiftSimdLevel level);
 /* Aborts with a message and the reproducing property name */

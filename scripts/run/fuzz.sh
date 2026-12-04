@@ -140,8 +140,9 @@ sliced() {
 
 colchunk() { sliced colchunk 7; }
 shred() { libfuzz shred; }
-# the Format 2 granules, deletion vectors, column delta records and scope cube sections (test/fuzz/c/f2granule.c)
-f2granule() { sliced f2granule 4; }
+# the Format 2 granules (and their filters, vectors and addresses at every SIMD level), deletion vectors, column delta records, scope cube sections, part images, scope objects,
+# day blocks and entity-month sections (test/fuzz/c/f2granule.c, f2sec.c)
+f2granule() { sliced f2granule 9; }
 # the checked blobs only: sift_blob_check must keep every cursor inside the blob (the unverified query path is bm25-raw)
 bm25() { FZ_MODE=1 libfuzz bm25; }
 bm25-raw() { FZ_MODE='' libfuzz bm25 bm25-raw; }

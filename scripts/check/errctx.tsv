@@ -44,4 +44,5 @@ src/table/f2/col_delta/xlog.c	-
 src/col/f2/vac_sparse.c	src/col/f2/write.c
 src/col/f2/col_delta/idx.c	src/col/f2/scan/fetch.c src/col/f2/track.c
 src/col/f2/cube/access.h	src/col/f2/agg/scope/run.c src/col/f2/scope/refresh.c src/col/f2/store/ops_scope.c
+src/col/f2/cube/ent_month_read.c	src/col/f2/agg/scope/run.c src/col/f2/scope/refresh.c src/col/f2/store/ops_scope.c
 src/col/f2/cube/object.c	src/col/f2/agg/scope/run.c src/col/f2/scope/refresh.c src/col/f2/store/ops_scope.c

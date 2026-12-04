@@ -44,9 +44,9 @@ $(B)/%.o: %.c
 	@mkdir -p $(@D)
 	$(CCACHE) $(CC) $(CFLAGS) $(XFLAGS_$*) $(DEPFLAGS) -c -o $@ $<
 
-link = $(CC) $(CFLAGS) -o $@ $< $(call objs,$*) $(SHIM) $(FX_$*) $(LDFLAGS) $(LDLIBS)
-stubs = grep -o "undefined reference to \`[A-Za-z0-9_]*'" $@.log | sed "s/.*\`//; s/'//" | sort -u | sed 's/.*/void &(void) { __builtin_trap(); }/' >$@.stubs.c
-autolink = LC_ALL=C $(link) 2>$@.log || { $(stubs) && $(link) $@.stubs.c; }
+link = $(CC) $(CFLAGS) $(XFLAGS_$*) -o $@ $< $(call objs,$*) $(SHIM) $(FX_$*) $(LDFLAGS) $(LDLIBS)
+stubs = $(COMMON)/autostub.sh $@.log $@.stubs.c
+autolink = LC_ALL=C $(link) 2>$@.log || { $(stubs) && $(link) $@.stubs.c $@.stubs.vars.c; }
 
 .SECONDEXPANSION:
 $(B)/%: $(B)/%.o $$(call objs,$$*) $(SHIM) $$(FX_$$*) $(COMMON)/trapped.def

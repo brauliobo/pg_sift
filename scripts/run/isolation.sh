@@ -48,22 +48,6 @@ translate() {
 	fi
 }
 
-# pin_f2 SPEC: the specs of col/f2 and table/f2 are of Format 2 in every lane (the Format 1 lane sets sift.test_create_format1 for the cluster): a setup block of its own,
-# before the first of the spec, turns it off for the connection that runs the setup, and so does a setup block given to every session that has none, so that a rebuild in a
-# step (TRUNCATE, REINDEX) keeps the format too; a session setup of the spec's own runs as written (one statement more would put a VACUUM in it inside a transaction block). A build
-# without the setting ignores it
-F2_PIN="DO \$\$ BEGIN PERFORM set_config('sift.test_create_format1', 'off', false); EXCEPTION WHEN undefined_object THEN NULL; END \$\$;"
-pin_f2() {
-	if [[ $1 == @(col|table)/f2/* ]]; then
-		awk -v pin="$F2_PIN" '
-			!done && /^setup([[:space:]{]|$)/ { print "setup { " pin " }"; done = 1 }
-			session && /[^[:space:]]/ { if ($1 !~ /^setup/) print "setup { " pin " }"; session = 0 }
-			{ print }
-			/^session[[:space:]]/ { session = 1 }'
-	else
-		cat
-	fi
-}
 db() { psql -X -v ON_ERROR_STOP=1 -qAt -d "$DB" "$@"; }
 
 rm -rf "$OUT" && mkdir -p "$OUT/in/specs" "$OUT/in/expected"
@@ -77,6 +61,7 @@ else
 	[[ -n $(db -c "SELECT 1 FROM pg_am WHERE amname = 'sift_table'") ]] && ok[tam]=1
 	[[ -n $(db -c "SELECT 1 FROM pg_am WHERE amname = 'sift_col'") ]] && ok[col]=1
 	db -c "LOAD 'pg_sift'" -c "SHOW sift.test_phase_gate" >/dev/null 2>&1 && ok[gates]=1
+	db -c "LOAD 'pg_sift'" -c "SHOW sift.test_create_format1" >/dev/null 2>&1 && ok[format_pin]=1
 fi
 db -f "$REPO/test/isolation/helpers.sql"
 
@@ -89,7 +74,7 @@ for s in "${SPECS[@]}"; do
 		continue
 	fi
 	mkdir -p "$OUT/in/specs/$(dirname "$s")" "$OUT/in/expected/$(dirname "$s")"
-	translate <"$f" | pin_f2 "$s" >"$OUT/in/specs/$s.spec"
+	translate <"$f" >"$OUT/in/specs/$s.spec"
 	for e in "$REPO/test/isolation/expected/$s.out" "$REPO/test/isolation/expected/${s}"_[0-9].out; do
 		[[ ! -f $e ]] || translate <"$e" >"$OUT/in/expected/${e#"$REPO/test/isolation/expected/"}"
 	done
@@ -99,13 +84,24 @@ done
 source "$REPO/scripts/mem/leakcheck.sh"
 TMP=${SIFT_TMP:-/tmp/sift-arch}
 
-# job NAME SPEC...: the specs in the database $DB_NAME (a copy of $DB), the output in $OUT/NAME, under the leak gate of that database
+# job NAME SPEC...: the specs in the database $DB_NAME (a copy of $DB), the output in $OUT/NAME, under the leak gate of that database. The specs of col/f2 and table/f2 are of
+# Format 2 in every lane (the Format 1 lane sets sift.test_create_format1 for the cluster): they run in a database of their own, $DB_NAME_f2, that turns it off for every connection
+# of the spec (its setups, its sessions and the rebuilds of their steps), and their output is in $OUT/NAME_f2
 job() {
+	local j=$1 s rc=0 f2=() rest=()
+	shift
+	for s; do if [[ $s == @(col|table)/f2/* ]]; then f2+=("$s"); else rest+=("$s"); fi; done
+	(( ! ${#rest[@]} )) || job_db "$j" "${rest[@]}" || rc=1
+	(( ! ${#f2[@]} )) || job_db "${j}_f2" "${f2[@]}" || rc=1
+	return $rc
+}
+job_db() {
 	local j=$1 jdb=${DB}_$1 rc=0
 	shift
 	printf "$OUT/$j/results/%s\n" "${@%/*}" | xargs mkdir -p
 	psql -X -qAt -d postgres -c "DROP DATABASE IF EXISTS $jdb WITH (FORCE)" -c "CREATE DATABASE $jdb TEMPLATE $DB"
 	[[ $MODE == emulate ]] || psql -X -qAt -d postgres -c "ALTER DATABASE $jdb SET iso.mode = 'sift'"
+	[[ $j != *_f2 || -z ${ok[format_pin]:-} ]] || psql -X -qAt -d postgres -c "ALTER DATABASE $jdb SET sift.test_create_format1 = off"
 	leak_before "isolation-$MODE-$j" "$TMP/postgres.log"
 	"$ISO" --use-existing --dbname="$jdb" --inputdir="$OUT/in" --outputdir="$OUT/$j" --bindir= "$@" >"$OUT/$j.log" 2>&1 || rc=1
 	leak_after "isolation-$MODE-$j" "$TMP/data" "$jdb" >>"$OUT/$j.log" 2>&1 || rc=1

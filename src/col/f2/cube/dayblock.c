@@ -785,6 +785,8 @@ sift_l1_excl_read(const char *bytes, uint32 len, SiftScopeCubeAcc *all, SiftScop
 	uint64		alen,
 				nm,
 				nd;
+	SiftScopeShape mshape = {0},
+				dshape = {0};
 
 	if (!lz4_wrap_read(bytes, len, &raw, &rlen, &owned))
 		return false;
@@ -807,11 +809,13 @@ sift_l1_excl_read(const char *bytes, uint32 len, SiftScopeCubeAcc *all, SiftScop
 		uint64		clen = wire_get_var(&c);
 		SiftScopeCubeAcc mc;
 
-		if (c.bad || clen > (uint64) (c.end - c.p) || !sift_scube_read(c.p, (uint32) clen, &mc))
+		if (c.bad || clen > (uint64) (c.end - c.p) || !sift_scube_read(c.p, (uint32) clen, &mc) ||
+			(i > 0 && !sift_scope_shape_equal(&mc.shape, &mshape)))
 		{
 			c.bad = true;
 			break;
 		}
+		mshape = mc.shape;
 		sift_smonth_merge_cube(months, mc.shape, mid, &mc, NULL);
 		sift_scube_free(&mc);
 		c.p += clen;
@@ -823,11 +827,13 @@ sift_l1_excl_read(const char *bytes, uint32 len, SiftScopeCubeAcc *all, SiftScop
 		uint64		clen = wire_get_var(&c);
 		SiftScopeCubeAcc dc;
 
-		if (c.bad || clen > (uint64) (c.end - c.p) || !sift_scube_read(c.p, (uint32) clen, &dc))
+		if (c.bad || clen > (uint64) (c.end - c.p) || !sift_scube_read(c.p, (uint32) clen, &dc) ||
+			(i > 0 && !sift_scope_shape_equal(&dc.shape, &dshape)))
 		{
 			c.bad = true;
 			break;
 		}
+		dshape = dc.shape;
 		sift_sday_merge_cube(days, dc.shape, did, &dc, NULL);
 		sift_scube_free(&dc);
 		c.p += clen;

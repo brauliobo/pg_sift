@@ -134,9 +134,18 @@ sift_scope_bytes_append(StringInfo out, const SiftScopeSection *s, uint64 off, u
 	out->data[out->len] = '\0';
 }
 
+/* An entry of a table of the object is named by its index: one past the count the header gives is damage of the object */
+static inline void
+sift_scope_index_check(uint32 i, uint32 count)
+{
+	if (unlikely(i >= count))
+		SIFT_DAMAGE_OTHER_INDEX(errmsg("corrupt scope object: entry %u of a table of %u", i, count));
+}
+
 static inline const SiftScopePartMapEntry *
 sift_scope_part_at(const SiftScopeMeta *m, uint32 i, SiftScopePartMapEntry *out)
 {
+	sift_scope_index_check(i, m->hdr.nparts);
 	if (m->parts != NULL)
 		return &m->parts[i];
 	sift_scope_bytes_read(&m->partmap, (uint64) i * sizeof(*out), sizeof(*out), out);
@@ -146,6 +155,7 @@ sift_scope_part_at(const SiftScopeMeta *m, uint32 i, SiftScopePartMapEntry *out)
 static inline const SiftScopeL0SliceEntry *
 sift_scope_slice_at(const SiftScopeMeta *m, uint32 i, SiftScopeL0SliceEntry *out)
 {
+	sift_scope_index_check(i, m->hdr.nl0_slices);
 	if (m->slices != NULL)
 		return &m->slices[i];
 	sift_scope_bytes_read(&m->l0, m->slices_off + (uint64) i * sizeof(*out), sizeof(*out), out);
@@ -155,6 +165,7 @@ sift_scope_slice_at(const SiftScopeMeta *m, uint32 i, SiftScopeL0SliceEntry *out
 static inline const SiftScopeL1Node *
 sift_scope_node_at(const SiftScopeMeta *m, uint32 i, SiftScopeL1Node *out)
 {
+	sift_scope_index_check(i, m->hdr.nl1_nodes);
 	if (m->nodes != NULL)
 		return &m->nodes[i];
 	sift_scope_bytes_read(&m->l1, m->nodes_off + (uint64) i * sizeof(*out), sizeof(*out), out);
@@ -164,6 +175,7 @@ sift_scope_node_at(const SiftScopeMeta *m, uint32 i, SiftScopeL1Node *out)
 static inline const SiftScopeL2Root *
 sift_scope_root_at(const SiftScopeMeta *m, uint32 i, SiftScopeL2Root *out)
 {
+	sift_scope_index_check(i, m->hdr.nkeys);
 	if (m->roots != NULL)
 		return &m->roots[i];
 	sift_scope_bytes_read(&m->l2, m->roots_off + (uint64) i * sizeof(*out), sizeof(*out), out);

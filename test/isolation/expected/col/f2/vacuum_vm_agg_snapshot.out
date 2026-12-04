@@ -1,0 +1,43 @@
+Parsed test spec with 2 sessions
+
+starting permutation: rbegin wchange wvacuum rtotal wtotal rend wvacuum rtotal wtotal wcheck
+step rbegin: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) AS rows, sum(v) AS total FROM iso_vva;
+ rows| total
+-----+------
+20000|990000
+(1 row)
+
+step wchange: DELETE FROM iso_vva WHERE id % 4 = 0; INSERT INTO iso_vva SELECT i, 7 FROM generate_series(20001, 21000) i;
+step wvacuum: VACUUM iso_vva;
+step rtotal: SELECT count(*) AS rows, sum(v) AS total FROM iso_vva;
+ rows| total
+-----+------
+20000|990000
+(1 row)
+
+step wtotal: SELECT count(*) AS rows, sum(v) AS total FROM iso_vva;
+ rows| total
+-----+------
+16000|757000
+(1 row)
+
+step rend: COMMIT;
+step wvacuum: VACUUM iso_vva;
+step rtotal: SELECT count(*) AS rows, sum(v) AS total FROM iso_vva;
+ rows| total
+-----+------
+16000|757000
+(1 row)
+
+step wtotal: SELECT count(*) AS rows, sum(v) AS total FROM iso_vva;
+ rows| total
+-----+------
+16000|757000
+(1 row)
+
+step wcheck: SELECT count(*) AS problems FROM sift.check('iso_vva_col');
+problems
+--------
+       0
+(1 row)
+

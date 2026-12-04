@@ -1,0 +1,55 @@
+Parsed test spec with 2 sessions
+
+starting permutation: rbegin wupdate wvacuum rtotal rrow wtotal rend wvacuum rtotal wtotal wcheck
+busy
+----
+f   
+(1 row)
+
+step rbegin: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) AS n, sum(a) AS sa, sum(b) AS sb FROM iso_cdc;
+    n|   sa|sb
+-----+-----+--
+10000|45000| 0
+(1 row)
+
+step wupdate: UPDATE iso_cdc SET b = b + 1 WHERE id % 3 = 0;
+step wvacuum: VACUUM iso_cdc;
+step rtotal: SELECT count(*) AS n, sum(a) AS sa, sum(b) AS sb FROM iso_cdc;
+    n|   sa|sb
+-----+-----+--
+10000|45000| 0
+(1 row)
+
+step rrow: SELECT id, a, b FROM iso_cdc WHERE id IN (3, 4) ORDER BY id;
+id|a|b
+--+-+-
+ 3|3|0
+ 4|4|0
+(2 rows)
+
+step wtotal: SELECT count(*) AS n, sum(a) AS sa, sum(b) AS sb FROM iso_cdc;
+    n|   sa|  sb
+-----+-----+----
+10000|45000|3333
+(1 row)
+
+step rend: COMMIT;
+step wvacuum: VACUUM iso_cdc;
+step rtotal: SELECT count(*) AS n, sum(a) AS sa, sum(b) AS sb FROM iso_cdc;
+    n|   sa|  sb
+-----+-----+----
+10000|45000|3333
+(1 row)
+
+step wtotal: SELECT count(*) AS n, sum(a) AS sa, sum(b) AS sb FROM iso_cdc;
+    n|   sa|  sb
+-----+-----+----
+10000|45000|3333
+(1 row)
+
+step wcheck: SELECT count(*) AS problems FROM sift.check('iso_cdc'::regclass, true);
+problems
+--------
+       0
+(1 row)
+

@@ -1,6 +1,7 @@
 /*
  * test/unit/table/f2/col_delta_batch.c - the records of a run of rows as one batch (table/f2/col_delta/batch_enc.c): the rows of the batches read back are the records that were fed, byte for byte
- * and in order, whatever the mix of columns, the jumps of the rows and the size of the run; every batch passes its check and none is more than a record may be.
+ * and in order, whatever the mix of columns, the jumps of the rows and the size of the run; every batch passes its check and none is more than a record may be. A batch whose
+ * rows step to an address the format does not have (below zero, or past the 48 bits of a block and an offset) fails its check.
  */
 #define SIFT_S49_STANDALONE 1
 
@@ -171,9 +172,63 @@ test_round_trip(void)
 	}
 }
 
+/* A batch of two rows of one integer column whose second row is tid_step past the first */
+static uint32
+batch_of_two(uint8 *buf, int64 tid_step)
+{
+	uint64		tid0 = ((uint64) 17 << 16) | 4;
+	SiftColDeltaEntryHdr *h = (SiftColDeltaEntryHdr *) buf;
+	SiftColDeltaColHdr ch = {.attnum = 2,.flags = SIFT_CDCOL_PACK_FLAGS(false, SIFT_CELL_INT)};
+	uint16		nrows[2] = {2, 0};
+	uint8	   *p = buf + BATCH_FIXED_BYTES;
+	uint32		len;
+
+	(void) make(buf, 3, tid0, 1, 0, false, 10, SHAPE_INTS);
+	h->flags |= SIFT_CDENT_FLAG_BATCH;
+	memcpy(buf + sizeof(*h), nrows, sizeof(nrows));
+	memcpy(p, &ch, sizeof(ch));
+	p += sizeof(ch);
+	p = sift_put_varint(p, 0);
+	p = sift_put_varint(p, 0);
+	p = sift_put_varint(p, sift_zigzag(7));
+	p = sift_put_varint(p, sift_zigzag(1));
+	p = sift_put_varint(p, sift_zigzag(tid_step));
+	p = sift_put_varint(p, sift_zigzag(0));
+	len = MAXALIGN(p - buf);
+	memset(p, 0, buf + len - p);
+	h->rec_bytes = (uint16) len;
+	return len;
+}
+
+static void
+test_address_bounds(void)
+{
+	static const struct
+	{
+		int64		step;
+		bool		ok;
+		const char *what;
+	}			cases[] = {
+		{1, true, "the next offset"},
+		{-(INT64CONST(1) << 48), false, "an address below zero"},
+		{(INT64CONST(1) << 48) - (((int64) 17 << 16) | 4) + 1, false, "an address past 48 bits"},
+		{-(((int64) 17 << 16) | 4) + 1, true, "the first offset of block zero"},
+	};
+
+	for (int i = 0; i < (int) lengthof(cases); i++)
+	{
+		uint8		buf[SIFT_COL_DELTA_MAX_REC_BYTES];
+		uint32		len = batch_of_two(buf, cases[i].step);
+		const char *why = sift_col_delta_batch_check(buf, len, NULL);
+
+		SIFT_CHECKF((why == NULL) == cases[i].ok, "%s: the check %s it (%s)", cases[i].what, why == NULL ? "takes" : "refuses", why != NULL ? why : "");
+	}
+}
+
 int
 main(void)
 {
 	test_round_trip();
+	test_address_bounds();
 	return sift_check_summary();
 }

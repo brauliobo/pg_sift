@@ -1,0 +1,38 @@
+Parsed test spec with 3 sessions
+
+starting permutation: s1change s2reindex s1commit s3valid s3rows s1update s3rows s3check s3verify
+step s1change: BEGIN; INSERT INTO iso_rcx SELECT g, g % 11, 'new' FROM generate_series(20001, 20500) g; DELETE FROM iso_rcx WHERE id % 50 = 0;
+step s2reindex: REINDEX INDEX CONCURRENTLY iso_rcx_idx; <waiting ...>
+step s1commit: COMMIT;
+step s2reindex: <... completed>
+step s3valid: SELECT indisvalid, indisready FROM pg_index WHERE indexrelid = 'iso_rcx_idx'::regclass;
+indisvalid|indisready
+----------+----------
+t         |t         
+(1 row)
+
+step s3rows: SELECT * FROM iso_rcx_rows();
+through     |heap        
+------------+------------
+20090/100444|20090/100444
+(1 row)
+
+step s1update: UPDATE iso_rcx SET v = v + 1 WHERE id % 7 = 0;
+step s3rows: SELECT * FROM iso_rcx_rows();
+through     |heap        
+------------+------------
+20090/103314|20090/103314
+(1 row)
+
+step s3check: SELECT count(*) AS problems FROM sift.check('iso_rcx_idx');
+problems
+--------
+       0
+(1 row)
+
+step s3verify: SELECT sift.col_verify('iso_rcx_idx', true);
+col_verify
+----------
+          
+(1 row)
+

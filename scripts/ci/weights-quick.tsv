@@ -184,6 +184,7 @@ tap-shell-agg/leaf_stats_shared	7	7	7	7
 tap-shell-bm25/oom_interrupts	7	7	7	7
 tap-shell-bm25/vacuum/agg_stress	7	7	7	7
 tap-shell-col/build/open_standby	7	7	7	7
+tap-shell-col/f2/crash_points	7	7	7	7
 tap-shell-col/f2/perf_f2_mem_gate	7	7	7	7
 tap-shell-col/f2/topn_slab_writers	7	7	7	7
 tap-shell-col/key_cut/paced_crash	7	7	7	7
@@ -423,6 +424,7 @@ tap-shell-col/dsm/directory_shortage	1	1	1	1
 tap-shell-col/dsm/registry_stale	1	1	1	1
 tap-shell-col/dsm/shortage	1	1	1	1
 tap-shell-col/f2/build_stage_cic	1	1	1	1
+tap-shell-col/f2/col_delta_chain_cap_index	1	1	1	1
 tap-shell-col/f2/fsm_claim_slab_error	1	1	1	1
 tap-shell-col/f2/fsm_slab_chain	1	1	1	1
 tap-shell-col/f2/perf_cic_concurrent	1	1	1	1

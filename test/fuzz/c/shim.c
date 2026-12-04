@@ -98,10 +98,10 @@ fz_levels(SiftSimdLevel lv[3])
 {
 	int			n = 0;
 
-	for (int l = SIFT_SIMD_SCALAR; l <= SIFT_SIMD_AVX512; l++)
+	for (int l = SIFT_SIMD_SCALAR; l <= (int) sift_cpu.detected; l++)
 		if (!n || sift_cc_kernels_for((SiftSimdLevel) l) != sift_cc_kernels_for(lv[n - 1]) ||
 			sift_col_kernels_for((SiftSimdLevel) l) != sift_col_kernels_for(lv[n - 1]) ||
-			sift_shred_kernels_for((SiftSimdLevel) l) != sift_shred_kernels_for(lv[n - 1]))
+			sift_shred_kernels_for((SiftSimdLevel) l) != sift_shred_kernels_for(lv[n - 1]) || (l >= SIFT_SIMD_AVX2) != (lv[n - 1] >= SIFT_SIMD_AVX2))
 			lv[n++] = (SiftSimdLevel) l;
 	return n;
 }
@@ -109,6 +109,7 @@ fz_levels(SiftSimdLevel lv[3])
 void
 fz_use_level(SiftSimdLevel level)
 {
+	sift_cpu.active = level;
 	sift_cck = sift_cc_kernels_for(level);
 	sift_colk = sift_col_kernels_for(level);
 	sift_shred_kern = sift_shred_kernels_for(level);
