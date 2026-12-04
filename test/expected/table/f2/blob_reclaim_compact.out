@@ -49,5 +49,61 @@ SELECT count(*) AS findings FROM sift.check('brc', false, 100);
 (1 row)
 
 DROP TABLE brc;
+-- a dropped row's cells of a column of elements are not read as cells of rows: the one element of row 1 sizes that column, and the compaction drops row 150
+CREATE TABLE brc_el (id int, items jsonb, v text) USING sift_table;
+SELECT sift.table_set_paths('brc_el', 'items', 'items[]{kind text}') IS NOT NULL AS paths_set;
+ paths_set 
+-----------
+ t
+(1 row)
+
+INSERT INTO brc_el SELECT i, CASE WHEN i = 1 THEN '[{"kind": "a"}]' ELSE '[]' END::jsonb, CASE WHEN i % 50 = 0 THEN brc_val(i) END FROM generate_series(1, 200) i;
+VACUUM brc_el;
+DELETE FROM brc_el WHERE id = 150;
+VACUUM brc_el;
+SELECT count(*) AS rows, count(*) FILTER (WHERE jsonb_array_length(items) = 1) AS with_element, bool_and(v IS NULL OR v = brc_val(id)) AS same FROM brc_el;
+ rows | with_element | same 
+------+--------------+------
+  199 |            1 | t
+(1 row)
+
+SELECT count(*) AS findings FROM sift.check('brc_el', false, 100);
+ findings 
+----------
+        0
+(1 row)
+
+DROP TABLE brc_el;
+-- the participants of a VACUUM (PARALLEL 2) hand the leader the wide values of exactly the rows they dropped (where workers are free; the leader alone otherwise)
+CREATE FUNCTION brc_small(i int) RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT string_agg(md5((i * 10000 + j)::text), '') FROM generate_series(1, 256) j $$;
+CREATE TABLE brc_par (id int, v text) USING sift_table;
+INSERT INTO brc_par SELECT i, CASE WHEN i % 10 = 0 THEN brc_small(i) END FROM generate_series(1, 20000) i;
+INSERT INTO brc_par SELECT i, CASE WHEN i % 10 = 0 THEN brc_small(i) END FROM generate_series(20001, 40000) i;
+VACUUM brc_par;
+SELECT used_blocks AS par_full_blocks FROM sift.space('brc_par') \gset
+DELETE FROM brc_par WHERE id % 20 < 10;
+SET max_parallel_maintenance_workers = 2;
+VACUUM (PARALLEL 2) brc_par;
+RESET max_parallel_maintenance_workers;
+SELECT used_blocks < :par_full_blocks * 0.6 AS parallel_reclaimed FROM sift.space('brc_par');
+ parallel_reclaimed 
+--------------------
+ t
+(1 row)
+
+SELECT count(*) AS rows, bool_and(v IS NULL OR v = brc_small(id)) AS same FROM brc_par;
+ rows  | same 
+-------+------
+ 20000 | t
+(1 row)
+
+SELECT count(*) AS findings FROM sift.check('brc_par', false, 100);
+ findings 
+----------
+        0
+(1 row)
+
+DROP TABLE brc_par;
+DROP FUNCTION brc_small(int);
 DROP FUNCTION brc_val(int);
 RESET client_min_messages;

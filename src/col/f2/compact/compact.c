@@ -397,6 +397,7 @@ typedef struct CompactIn
 	uint16	   *grows;
 	SiftCompactDead dead;
 	const SiftColRemap *remap;
+	bool		share;			/* a share of a parallel compaction: the leader releases the blocks of the part */
 } CompactIn;
 
 static bool
@@ -442,7 +443,7 @@ add_part_rows(Relation rel, CompactIn *in, Sink *sink, const SiftCodeMap *code_m
 		sink_flush_due(sink, least_held, merge, 0, 0);
 	}
 	merge->done[input] = in->g_lo == in->g_hi;
-	if (merge->done[input])
+	if (merge->done[input] && !in->share)
 		sift_compact_release_part(part, rel_ext, nrel);
 	return merge->done[input];
 }
@@ -542,7 +543,7 @@ par_written(Relation rel, uint64 part_id, const CompactIn *in, const int *order,
 		descs[i] = in[order[i]].d;
 		granules[i] = in[order[i]].ngranules;
 	}
-	par = sift_compact_par_write(rel, part_id, descs, granules, ngens, cut, bounds_hold, hc->horizon, res, out, nout);
+	par = sift_compact_par_write(rel, part_id, descs, granules, ngens, cut, bounds_hold, hc->horizon, res, rel_ext, nrel, out, nout);
 	if (par == SIFT_COMPACT_PAR_UNSETTLED)
 	{
 		sift_compact_release_outputs(rel, part_id, *out, *nout);
@@ -555,7 +556,6 @@ par_written(Relation rel, uint64 part_id, const CompactIn *in, const int *order,
 
 		sift_compact_release_part(sift_compact_open_input(rel, &in[i].d, (uint32) part_id, &icx), rel_ext, nrel);
 		MemoryContextDelete(icx);
-		sift_compact_par_drop_wide(rel, (uint32) part_id, &in[i].d, in[i].dead.settled, hc, rel_ext, nrel);
 	}
 	pfree(descs);
 	pfree(granules);
@@ -703,7 +703,7 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 /* A share publishes only when all of its outputs fit in its slot. */
 SiftCompactParResult
 sift_compact_write_slice(Relation rel, uint64 part_id, const SiftPartSpec *spec, const SiftPartDesc *in, int nin, const uint32 *lo, const uint32 *hi, const SiftCompactCut *cut, bool bounds_hold,
-						 FullTransactionId horizon, int nparticipants, SiftCompactResult *res, SiftPartDesc *out, int out_cap, int *nout)
+						 FullTransactionId horizon, int nparticipants, SiftCompactResult *res, SiftExtVec *wide, SiftPartDesc *out, int out_cap, int *nout)
 {
 	SiftMemTracker mem;
 	MemoryContext old;
@@ -728,6 +728,7 @@ sift_compact_write_slice(Relation rel, uint64 part_id, const SiftPartSpec *spec,
 	{
 		ci[i].g_lo = lo[i];
 		ci[i].g_hi = hi[i];
+		ci[i].share = true;
 	}
 	result = write_outputs(rel, part_id, ci, nin, spec, cut, bounds_hold, false, true, &hc, NULL, SIFT_PAG_BUDGET_SLACK, res, &rel_ext, &nrel, &mem, &written, nout) ? SIFT_COMPACT_PAR_DONE : SIFT_COMPACT_PAR_UNSETTLED;
 	if (*nout > out_cap)
@@ -739,6 +740,8 @@ sift_compact_write_slice(Relation rel, uint64 part_id, const SiftPartSpec *spec,
 	if (*nout > 0)
 		memcpy(out, written, *nout * sizeof(SiftPartDesc));
 	MemoryContextSwitchTo(old);
+	for (int i = 0; result == SIFT_COMPACT_PAR_DONE && i < nrel; i++)
+		sift_ext_vec_add(wide, &rel_ext[i]);
 	sift_mem_end(&mem);
 	pfree(gens);
 	return result;

@@ -79,6 +79,7 @@ sift_f2_agg_scan_table_morsels(AggScan *s, Relation rel, const SiftStoreQuals *q
 	SiftF2Store *store = sift_f2_store_open(rel);
 	SiftStoreScanOpts *o = palloc(sizeof(SiftStoreScanOpts));
 
+	SIFT_INVARIANT(!quals->recheck, "sift: an aggregate scan of a table with a qual its store does not decide exactly (core/store/table_qual.c)");
 	s->host = rel;
 	s->is_table = true;
 	s->rows_rel = rel;
@@ -187,6 +188,7 @@ sift_f2_agg_scan_table_run(AggScan *s, Relation rel, const SiftStoreQuals *quals
 	.tid_range = s->spec->tid_range,.tid_lo = s->spec->tid_lo,.tid_hi = s->spec->tid_hi};
 	bool		reads;
 
+	SIFT_INVARIANT(!quals->recheck, "sift: an aggregate scan of a table with a qual its store does not decide exactly (core/store/table_qual.c)");
 	s->host = rel;
 	s->is_table = true;
 	s->rows_rel = rel;

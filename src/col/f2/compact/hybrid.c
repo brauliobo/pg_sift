@@ -641,10 +641,10 @@ sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPartDesc *cons
 	{
 		MemoryContextSwitchTo(old);
 		sift_compact_release_part(hx.in[i].part, rel_ext, nrel);
-		sift_ext_vec_drain(&hx.wide, rel_ext, nrel);
 		hres.stripped = sift_fxid_max(hres.stripped, deads[i].stripped);
 		MemoryContextSwitchTo(hcx);
 	}
+	sift_ext_vec_drain(&hx.wide, rel_ext, nrel);
 	if (hx.dp.codecs != NULL)
 		sift_part_codecs_free(hx.dp.codecs);
 	{

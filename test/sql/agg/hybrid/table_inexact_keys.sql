@@ -49,6 +49,8 @@ INSERT INTO tik_q VALUES
 	('m_digits',		$q$SELECT region, count(*) FROM tik WHERE tenant < 300 AND m = 2.505 AND body @@> 'common' GROUP BY region$q$),
 	('v_nan',		$q$SELECT region, count(*) FROM tik WHERE tenant < 300 AND v = 'NaN'::float8 AND body @@> 'common' GROUP BY region$q$),
 	('v_in_nan',		$q$SELECT region, count(*) FROM tik WHERE tenant < 300 AND v IN (1.0, 'NaN'::float8) AND body @@> 'common' GROUP BY region$q$),
+	('ts_in_tstz',		$q$SELECT region, count(*) FROM tik WHERE tenant < 300 AND ts = ANY(ARRAY['2026-01-01 02:00'::timestamptz, '2026-01-01 03:30'::timestamptz]) GROUP BY region$q$),
+	('ts_in_date',		$q$SELECT region, count(*) FROM tik WHERE tenant < 300 AND ts = ANY(ARRAY['2026-01-01'::date, '2026-01-02'::date]) GROUP BY region$q$),
 	('ts_tstz_count',	$q$SELECT count(*) FROM tik WHERE ts > '2026-02-01'::timestamptz AND body @@> 'common'$q$),
 	('or_tstz',		$q$SELECT count(*) FROM (SELECT id FROM tik WHERE (body @@> 'tok3' OR id = 5) AND ts > '2026-02-01'::timestamptz OFFSET 0) s$q$),
 	('or_v_in_nan',		$q$SELECT count(*) FROM (SELECT id FROM tik WHERE (body @@> 'tok3' OR id = 5) AND v IN (1.0, 'NaN'::float8) OFFSET 0) s$q$);
