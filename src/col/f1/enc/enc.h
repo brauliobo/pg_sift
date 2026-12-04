@@ -105,8 +105,6 @@ sift_tsig_bit(const uint8 *p, uint32 lg)
 /* The signatures of all the blocks of d, 2^lg bits each, into sig (room for them): what the writer stores and sift.col_verify compares with */
 extern void sift_cdict_tsig_fill(const SiftCDict *d, uint32 lg, uint8 *sig);
 extern void sift_cdict_serialize(SiftCDict *d, const SiftCcPolicy *pol, uint32 form, StringInfo out);
-/* The hash of the strings to their codes alone (what DICT_HASHED appends), for the form DICT_REF */
-extern void sift_cdict_put_hash(const SiftCDict *d, StringInfo out);
 /* The bytes the blocks form (DICT_BLOCKS) adds to the compact one, and the bytes of the compact form, estimated from a sample of the blocks and of the start of the dictionary: short strings that repeat their words compress across the dictionary and not within a block, ids, hashes and long strings alike in both */
 extern Size sift_cdict_blocks_extra(SiftCDict *d, const SiftCcPolicy *pol, Size *compact_bytes);
 /* Copy of a serialized dictionary; NULL when malformed. *used = bytes consumed */
@@ -299,8 +297,6 @@ extern void sift_ccodes_below(const uint32 *codes, uint32 n, uint32 limit);
 /* VAR and inline STR chunks (enc STRS, ISTR): the value offsets (n + 1) and the bytes of all values, palloc'd in mcxt; the values are exact, the bytes at NULL slots are none */
 extern void sift_cchunk_strs(const SiftCChunk *c, MemoryContext mcxt, uint32 **off, char **bytes);
 extern void sift_cchunk_decode_sel(const SiftCChunk *c, const uint32 *idx, uint32 m, int64 *dst);
-/* The order of the keys of the chunk in row order (sift_cc_order): 1 never decrease, -1 never increase, 2 unknown but a run of rows is cheap to decode, 0 neither */
-extern int	sift_cchunk_order(const SiftCChunk *c);
 
 /*
  * An inline STR chunk (enc ISTR) as the dictionary-coded chunk the readers and tests work on: *dict is a dictionary of the chunk's own
@@ -335,9 +331,6 @@ extern void sift_ctest_run(const SiftCTest *t, const SiftCChunk *c, uint64 *bits
  */
 extern void sift_cunit_encode(const SiftColBatch *b, uint32 *const *dictmap, const bool *inl, const SiftCcPolicy *pol, bool tags, bool tabfirst, const bool *absent, StringInfo out,
 							  Size *start, SiftCZone *zones);
-
-/* The bytes of the row directory of the sorted keys of a unit: of superblock sb, or of a key-cut unit (keyed); *pages is the number of heap pages the keys fall in */
-extern Size sift_cunit_directory_bytes(const SiftKey *keys, uint32 nrows, bool keyed, uint32 sb, uint32 *pages);
 
 /*
  * Must the STR leaf col of the batch be stored inline in a segment whose dictionary of the leaf is seg: some string is over

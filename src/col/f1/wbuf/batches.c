@@ -8,6 +8,7 @@
 #include "core/limits.h"
 #include "core/f1/tomb/tomb.h"
 #include "col/f1/wbuf/int.h"
+#include "core/alloc_simd.h"
 #include "core/cachebudget.h"
 #include "core/memtrack.h"
 #include "core/ring.h"
@@ -180,10 +181,7 @@ stamp_page(void *arg, BlockNumber blk, Page page, Size used)
 		return;
 	}
 	if (sl->n == sl->cap)
-	{
-		sl->cap = sl->cap ? 2 * sl->cap : 16;
-		SIFT_REGROW_IN(sl->cx, sl->p, sl->cap * sizeof(PageStamp));
-	}
+		sift_regrow_safe(sl->cx, sl->p, sl->cap, sl->cap ? 2 * sl->cap : 16, sizeof(PageStamp));
 	sl->p[sl->n] = (PageStamp) {blk, PageGetLSN(page), used, 0, NULL};
 	stamp_dead(sl, &sl->p[sl->n++], page, 0, used);
 }
@@ -350,8 +348,7 @@ set_fill(BatchSet *s, SiftCWbufReader *r, const Fresh *f)
 			b = sift_cbatch_create(s->cx, s->schema);
 			sift_cbatch_reset(b, sb);
 			if (s->n == s->cap)
-				s->b = s->b ? repalloc(s->b, (s->cap *= 2) * sizeof(SiftColBatch *)) :
-					MemoryContextAlloc(s->cx, (s->cap = 8) * sizeof(SiftColBatch *));
+				sift_regrow_safe(s->cx, s->b, s->cap, s->cap ? 2 * s->cap : 8, sizeof(SiftColBatch *));
 			memmove(&s->b[pos + 1], &s->b[pos], (s->n - pos) * sizeof(SiftColBatch *));
 			s->b[pos] = b;
 			s->n++;
@@ -696,17 +693,50 @@ sift_cwbuf_batches_forget(Relation index)
 			set_drop(sets[i]);
 }
 
+/* The kept set s brought to the end of the buffer with the rows read since; false when it is to be built again (the caller drops it) */
+static bool
+set_refresh(BatchSet *s, SiftCWbufReader *r, Relation index, const SiftSegEntry *entry, const SiftColSchema *schema, uint32 dirver)
+{
+	WbufLane	lane[SIFT_LANES];
+	Fresh		f;
+
+	/* no scan holds the set but one that is over, whose schema may be gone */
+	if (s->schema != schema)
+	{
+		for (int i = 0; i < s->n; i++)
+			s->b[i]->schema = schema;
+		s->schema = schema;
+	}
+	/* the version was read before any page of this read: a flag set after it moves the version, and one set before it is in the pages */
+	if (s->dirver != dirver)
+	{
+		if (!set_settle(s, index))
+			return false;
+		s->dirver = Max(s->dirver, dirver);
+	}
+	memcpy(lane, s->lane, sizeof(lane));
+	fresh_read(r, lane, s->stamp, &f);
+	for (int l = 0; l < SIFT_LANES; l++)
+		if (s->stamp[l].stale)
+			return false;
+	if (f.nheld == 0)
+		return true;
+	if (s->refs > 0 || !set_fill(s, r, &f))
+		return false;
+	memcpy(s->lane, lane, sizeof(lane));
+	s->fills++;
+	sift_cwbuf_decoded_note(index, entry->gen, f.nheld);
+	return true;
+}
+
 /* The batches of the write buffer at its end now. Built with the rows read since the last scan of this backend when nothing else holds them, else built again. */
 static BatchSet *
 set_current(Relation index, const SiftSegEntry *entry, const SiftColSchema *schema, uint32 dirver, MemoryContext tmp)
 {
 	SiftCWbufReader *r = wbuf_open_lazy(index, entry, schema, tmp);
-	BatchSet   *s = NULL;
-	WbufLane	lane[SIFT_LANES];
-
+	BatchSet   *s = set_kept_for(index, entry);
 	Fresh		f;
 
-	s = set_kept_for(index, entry);
 	if (s && (s->schema_hash != schema->hash || (s->refs > 0 && s->schema != schema)))
 	{
 		set_drop(s);
@@ -714,35 +744,21 @@ set_current(Relation index, const SiftSegEntry *entry, const SiftColSchema *sche
 	}
 	if (s)
 	{
-		/* no scan holds the set but one that is over, whose schema may be gone */
-		if (s->schema != schema)
+		volatile bool kept = false;
+
+		/* a read that fails halfway leaves the set half brought up to date: it goes */
+		PG_TRY();
 		{
-			for (int i = 0; i < s->n; i++)
-				s->b[i]->schema = schema;
-			s->schema = schema;
+			kept = set_refresh(s, r, index, entry, schema, dirver);
 		}
-		/* the version was read before any page of this read: a flag set after it moves the version, and one set before it is in the pages */
-		if (s->dirver != dirver)
+		PG_CATCH();
 		{
-			if (!set_settle(s, index))
-				goto rebuild;
-			s->dirver = Max(s->dirver, dirver);
+			set_drop(s);
+			PG_RE_THROW();
 		}
-		memcpy(lane, s->lane, sizeof(lane));
-		fresh_read(r, lane, s->stamp, &f);
-		for (int l = 0; l < SIFT_LANES; l++)
-			if (s->stamp[l].stale)
-				goto rebuild;
-		if (f.nheld == 0)
+		PG_END_TRY();
+		if (kept)
 			return s;
-		if (s->refs == 0 && set_fill(s, r, &f))
-		{
-			memcpy(s->lane, lane, sizeof(lane));
-			s->fills++;
-			sift_cwbuf_decoded_note(index, entry->gen, f.nheld);
-			return s;
-		}
-rebuild:
 		set_drop(s);
 	}
 	s = set_new(index, entry, schema, dirver);
@@ -764,11 +780,11 @@ SiftColBatch **
 sift_cwbuf_batches_shared(Relation index, const SiftSegEntry *entry, const SiftColSchema *schema, uint32 dirver, MemoryContext mcxt, int *n, SiftCWbufToken *tok,
 						  TransactionId *stamp)
 {
+	MemoryContextCallback *cb = MemoryContextAlloc(mcxt, sizeof(MemoryContextCallback));	/* first: nothing fails between the set's coming under the cache and its release callback */
 	MemoryContext tmp = AllocSetContextCreate(CurrentMemoryContext, "sift col write buffer batches", ALLOCSET_DEFAULT_SIZES);
 	MemoryContext old = MemoryContextSwitchTo(tmp);
 	BatchSet   *s = set_current(index, entry, schema, dirver, tmp);
 	SiftColBatch **out;
-	MemoryContextCallback *cb;
 
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(tmp);
@@ -796,6 +812,9 @@ sift_cwbuf_batches_shared(Relation index, const SiftSegEntry *entry, const SiftC
 		}
 		s->refs--;
 	}
+	*cb = (MemoryContextCallback) {set_release, s};
+	MemoryContextRegisterResetCallback(mcxt, cb);
+	s->refs++;
 #ifdef SIFT_TESTING
 	{
 		int64		rows = 0;
@@ -808,10 +827,6 @@ sift_cwbuf_batches_shared(Relation index, const SiftSegEntry *entry, const SiftC
 	s->used = sift_cache_tick();
 	if (stamp)
 		*stamp = set_stamp(s);
-	cb = MemoryContextAlloc(mcxt, sizeof(MemoryContextCallback));
-	*cb = (MemoryContextCallback) {set_release, s};
-	MemoryContextRegisterResetCallback(mcxt, cb);
-	s->refs++;
 	*n = s->n;
 	if (tok)
 		*tok = (SiftCWbufToken) {s->serial, s->fills};

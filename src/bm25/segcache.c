@@ -5,7 +5,8 @@
  * segment names a new generation, and a build in a truncated file drops what the file held: sift_segcache_drop_file): the SB directory of its docmap (bm25/docdir.c) and the
  * blob of a term (bm25/posting/posting.c) are kept under the file, the generation, what they are, where they start and how long they
  * are, up to SEGCACHE_BYTES per backend. The reader pins the entry it uses until its memory context goes (a callback), and
- * eviction takes the least recently used one that nobody pins. What does not fit is made in the reader's memory, as before. The
+ * eviction takes the least recently used one that nobody pins. A dropped file takes its pinned entries out of the table at once
+ * (stale): the next reader of the rebuilt file fills a new entry, never the bytes an older reader still holds. What does not fit is made in the reader's memory, as before. The
  * SQLite and MariaDB hosts keep nothing (host/stubs.c).
  */
 #include "postgres.h"
@@ -32,18 +33,25 @@ typedef struct CacheKey
 
 typedef struct CacheEnt
 {
-	CacheKey	key;			/* first: the hash key */
+	CacheKey	key;
 	void	   *obj;
 	int			pins;
 	bool		ready;			/* filled by its first user */
+	bool		stale;			/* out of the table: its file was dropped while pinned */
 	uint64		used;			/* sift_cache_tick() of the last use */
 	dlist_node	node;			/* in pinned while some context holds it, else in lru, least recently released first */
 } CacheEnt;
 
+typedef struct CacheSlot
+{
+	CacheKey	key;			/* first: the hash key */
+	CacheEnt   *ent;
+} CacheSlot;
+
 typedef struct Unpin
 {
 	MemoryContextCallback cb;
-	CacheKey	key;
+	CacheEnt   *ent;
 } Unpin;
 
 #ifdef SIFT_TESTING
@@ -62,21 +70,22 @@ static dlist_head pinned = DLIST_STATIC_INIT(pinned);
 static void
 ent_drop(CacheEnt *e)
 {
+	if (!e->stale)
+		hash_search(cache, &e->key, HASH_REMOVE, NULL);
 	cache_bytes -= e->key.size;
 	dlist_delete(&e->node);
 	sift_cache_free(e->obj);
-	hash_search(cache, &e->key, HASH_REMOVE, NULL);
+	pfree(e);
 }
 
 static void
 ent_unpin(void *arg)
 {
-	Unpin	   *u = arg;
-	CacheEnt   *e = hash_search(cache, &u->key, HASH_FIND, NULL);
+	CacheEnt   *e = ((Unpin *) arg)->ent;
 
-	if (e && --e->pins == 0)
+	if (--e->pins == 0)
 	{
-		if (!e->ready)
+		if (e->stale || !e->ready)
 			ent_drop(e);
 		else
 		{
@@ -127,19 +136,24 @@ static const SiftCacheKind seg_kind = {"bm25_segcache", ent_oldest, ent_evict_on
 static CacheEnt *
 ent_new(const CacheKey *k)
 {
+	CacheSlot  *s;
 	CacheEnt   *e;
 
 	if (!sift_cache_room(k->size))
 		return NULL;
-	e = hash_search(cache, k, HASH_ENTER, NULL);
-	e->obj = MemoryContextAllocAligned(cache_cx, k->size, SIFT_SIMD_ALIGN, MCXT_ALLOC_HUGE | MCXT_ALLOC_NO_OOM);
-	if (e->obj == NULL)
+	s = hash_search(cache, k, HASH_ENTER, NULL);
+	e = MemoryContextAllocExtended(cache_cx, sizeof(CacheEnt), MCXT_ALLOC_NO_OOM | MCXT_ALLOC_ZERO);
+	if (e)
+		e->obj = MemoryContextAllocAligned(cache_cx, k->size, SIFT_SIMD_ALIGN, MCXT_ALLOC_HUGE | MCXT_ALLOC_NO_OOM);
+	if (e == NULL || e->obj == NULL)
 	{
+		if (e)
+			pfree(e);
 		hash_search(cache, k, HASH_REMOVE, NULL);
 		return NULL;
 	}
-	e->pins = 0;
-	e->ready = false;
+	e->key = *k;
+	s->ent = e;
 	dlist_push_tail(&pinned, &e->node);
 	cache_bytes += k->size;
 	sift_cache_commit();
@@ -157,6 +171,7 @@ bool
 sift_segcache_get(const SiftStreamReader *sr, int kind, uint64 id, Size size, MemoryContext mcxt, void **obj, void **handle)
 {
 	CacheKey	k;
+	CacheSlot  *s;
 	CacheEnt   *e;
 	Unpin	   *u;
 
@@ -165,7 +180,7 @@ sift_segcache_get(const SiftStreamReader *sr, int kind, uint64 id, Size size, Me
 	{
 		if (cache == NULL)
 		{
-			HASHCTL		ctl = {.keysize = sizeof(CacheKey),.entrysize = sizeof(CacheEnt)};
+			HASHCTL		ctl = {.keysize = sizeof(CacheKey),.entrysize = sizeof(CacheSlot)};
 
 			cache_cx = sift_cache_create_context("sift cache segments");
 			ctl.hcxt = cache_cx;
@@ -180,7 +195,8 @@ sift_segcache_get(const SiftStreamReader *sr, int kind, uint64 id, Size size, Me
 		k.kind = kind;
 		/* the pin is made first: once an entry is pinned, nothing fails before its callback unpins it */
 		u = MemoryContextAlloc(mcxt, sizeof(Unpin));
-		e = hash_search(cache, &k, HASH_FIND, NULL);
+		s = hash_search(cache, &k, HASH_FIND, NULL);
+		e = s ? s->ent : NULL;
 		if (e == NULL)
 			e = ent_new(&k);
 		else if (e->pins == 0)
@@ -193,7 +209,7 @@ sift_segcache_get(const SiftStreamReader *sr, int kind, uint64 id, Size size, Me
 			e->used = sift_cache_tick();
 			e->pins++;
 			u->cb = (MemoryContextCallback) {ent_unpin, u, NULL};
-			u->key = k;
+			u->ent = e;
 			MemoryContextRegisterResetCallback(mcxt, &u->cb);
 			*obj = e->obj;
 			*handle = e;
@@ -210,7 +226,7 @@ bool
 sift_segcache_has(const SiftStreamReader *sr, int kind, uint64 id, Size size)
 {
 	CacheKey	k;
-	CacheEnt   *e;
+	CacheSlot  *s;
 
 	if (cache == NULL)
 		return false;
@@ -220,27 +236,30 @@ sift_segcache_has(const SiftStreamReader *sr, int kind, uint64 id, Size size)
 	k.id = id;
 	k.size = size;
 	k.kind = kind;
-	e = hash_search(cache, &k, HASH_FIND, NULL);
-	return e != NULL && e->ready;
+	s = hash_search(cache, &k, HASH_FIND, NULL);
+	return s != NULL && s->ent->ready;
 }
 
-/* The file is built again in place (ON COMMIT DELETE ROWS, a TRUNCATE in the transaction that made the table): its generations start again. An entry a reader of the old contents still pins goes when it is let go */
+/* The file is built again in place (ON COMMIT DELETE ROWS, a TRUNCATE in the transaction that made the table): its generations start again. An entry a reader of the old contents still pins leaves the table now and is freed when it is let go */
 void
 sift_segcache_drop_file(const RelFileLocator *loc)
 {
 	HASH_SEQ_STATUS seq;
-	CacheEnt   *e;
+	CacheSlot  *s;
 
 	if (cache == NULL)
 		return;
 	hash_seq_init(&seq, cache);
-	while ((e = hash_seq_search(&seq)) != NULL)
-		if (RelFileLocatorEquals(e->key.rel, *loc))
+	while ((s = hash_seq_search(&seq)) != NULL)
+		if (RelFileLocatorEquals(s->key.rel, *loc))
 		{
-			if (e->pins == 0)
-				ent_drop(e);
+			if (s->ent->pins == 0)
+				ent_drop(s->ent);
 			else
-				e->ready = false;
+			{
+				s->ent->stale = true;
+				hash_search(cache, &s->key, HASH_REMOVE, NULL);
+			}
 		}
 }
 

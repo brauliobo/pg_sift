@@ -399,21 +399,6 @@ super_lower(SiftColSegment *seg, const SuperHeader *h, uint32 u)
 	return lo;
 }
 
-uint32
-sift_cseg_super_align(SiftColSegment *seg, uint32 u)
-{
-	const SuperHeader *h;
-	SegPriv    *pv = PRIV(seg);
-	uint32		end = u;
-
-	/* no group straddles the first unit or one past the last: the block of the segment is not read for them */
-	if (u == 0 || u >= seg->nsb || (h = super_header(seg)) == NULL || h->magic != SUPER_KMAGIC)
-		return u;
-	for (uint32 k = super_lower(seg, h, u); k-- > 0 && pv->sgfirst[k] + SIFT_SUPER_MAX_FAN > u;)
-		end = Max(end, pv->sgfirst[k] + pv->sgn[k]);
-	return end;
-}
-
 bool
 sift_cseg_super_at(SiftColSegment *seg, uint32 u, uint32 skip, uint32 *k)
 {
@@ -678,26 +663,6 @@ sift_cseg_super_sets(SiftColSegment *seg, uint32 k, uint32 *len)
 	days = TYPEALIGN(sizeof(uint64), days);
 	*len -= sizeof(uint64) + days;
 	return b + sizeof(uint64) + days;
-}
-
-bool
-sift_cseg_super_dset(SiftColSegment *seg, uint32 k, int cal, int col, int64 cell, SiftCPresence *p)
-{
-	SegPriv    *pv = PRIV(seg);
-	uint32		len;
-	const uint8 *b;
-	SiftCDset	d;
-	int			found;
-
-	/* the word of the group says whether it holds the sets of the leaf: nothing is read otherwise (a cell of a group already read has it) */
-	if ((pv->setsblob == NULL || pv->setsk != k) && (col >= 64 || !sift_cseg_super_has_dsets(seg, k, UINT64CONST(1) << col)))
-		return false;
-	if ((b = sift_cseg_super_sets(seg, k, &len)) == NULL)
-		return false;
-	if ((found = sift_cdsets_get(b, len, cal, col, cell, &d)) < 0)
-		corrupt(seg, "The id sets of key group %u are malformed.", k);
-	*p = (SiftCPresence) {d.wbase, d.nwords, d.words, 0, NULL};
-	return found > 0;
 }
 
 bool

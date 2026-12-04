@@ -28,6 +28,14 @@ sift_f2_pin_hold(SiftF2PartPin *pin)
 	return pin;
 }
 
+SiftF2PartPin *
+sift_f2_pin_hold_ref(SiftF2PartPin *pin)
+{
+	ResourceOwnerEnlarge(CurrentResourceOwner);
+	pin->refcnt++;
+	return sift_f2_pin_hold(pin);
+}
+
 void
 sift_f2_pin_disown(SiftF2PartPin *pin)
 {
@@ -60,6 +68,13 @@ sift_f2_gbuf_hold(SiftF2GranuleBuf *gb)
 	ResourceOwnerEnlarge(CurrentResourceOwner);
 	ResourceOwnerRemember(CurrentResourceOwner, PointerGetDatum(gb), &gbuf_hold_desc);
 	return gb;
+}
+
+SiftF2GranuleBuf *
+sift_f2_gbuf_hold_ref(SiftF2GranuleBuf *gb)
+{
+	ResourceOwnerEnlarge(CurrentResourceOwner);
+	return sift_f2_gbuf_hold(sift_f2_gbuf_ref(gb));
 }
 
 void

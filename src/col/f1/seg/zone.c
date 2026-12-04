@@ -519,21 +519,6 @@ sift_cseg_gorder_chunks(SiftColSegment *seg, int col, uint32 flags, bool complet
 	return n;
 }
 
-/* sift_cgord_pay over the zones of the units of an integer leaf; false for a leaf with no integer zones */
-bool
-sift_cseg_gorder_pay(SiftColSegment *seg, int col, SiftCGOrdPay *out)
-{
-	const ZoneArrays *z;
-	SiftCGOrdZones zn;
-
-	if (seg->schema->cols[col].store != SIFT_COLS_INT || seg->nsb == 0)
-		return false;
-	z = zone_arrays(seg, col);
-	zn = (SiftCGOrdZones) {z->min, z->max, z->nvals, seg->nsb, (uint64) seg->entry.ndocs};
-	sift_cgord_pay(&zn, out);
-	return true;
-}
-
 /* The next candidate of the sample: kept when it is the stride's turn, the sample thinned to every other entry (and the stride doubled) when it is full */
 static bool
 sample_offer(SiftColZones *zs)

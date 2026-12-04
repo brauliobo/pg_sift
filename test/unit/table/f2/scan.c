@@ -199,6 +199,12 @@ sift_f2_gbuf_hold(SiftF2GranuleBuf *gb)
 	return gb;
 }
 
+SiftF2GranuleBuf *
+sift_f2_gbuf_hold_ref(SiftF2GranuleBuf *gb)
+{
+	return sift_f2_gbuf_hold(sift_f2_gbuf_ref(gb));
+}
+
 void
 sift_f2_gbuf_unhold(SiftF2GranuleBuf *gb)
 {

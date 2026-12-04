@@ -234,6 +234,7 @@ sift_post_positions(SiftPostingCursor *c, uint32 rank, SiftPosBuf *out)
 struct SiftPosReader
 {
 	SiftPostingCursor *c;
+	MemoryContext mcxt;			/* the reader's, where its window grows: the cursor's may be a shorter one */
 	uint8	   *buf;			/* the window; the records of an inline term themselves */
 	Size		cap;
 	Size		pos;			/* of the next record in the window */
@@ -257,6 +258,7 @@ sift_post_pos_reader(SiftPostingCursor *c, MemoryContext mcxt)
 	SiftPosReader *r = MemoryContextAllocZero(mcxt, sizeof(SiftPosReader));
 
 	r->c = c;
+	r->mcxt = mcxt;
 	if (c->info.flags & SIFT_TERM_INLINE)
 	{
 		r->buf = (uint8 *) c->info.inline_pos;
@@ -332,7 +334,7 @@ sift_post_pos_next(SiftPosReader *r, uint32 *len)
 			const Size	cap = (Size) r->cap * 2;
 
 			/* check-memory: allow bounded by one posting's position record */
-			sift_regrow_safe(r->c->mcxt, r->buf, r->cap, cap, 1);
+			sift_regrow_safe(r->mcxt, r->buf, r->cap, cap, 1);
 		}
 		memmove(r->buf, r->buf + r->pos, keep);
 		have = Min(r->recs - r->next, r->cap - keep);

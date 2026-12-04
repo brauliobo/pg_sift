@@ -31,9 +31,6 @@ extern void sift_srcsel_init(SiftSrcSel *a, MemoryContext mcxt, Oid heapoid);
 /* Restricts the unit the source is at to keep; false when no row of it is kept (the source goes on to the next unit). *nrow: the rows the executor sees */
 extern bool sift_srcsel_unit(SiftSrcSel *a, const SiftColUnit *cu, uint32 *nrow);
 
-/* The unit goes on as the rows of bits (in the numbering the executor sees, which is not compacted yet) alone, renumbered 0..*nrow-1 as a match set's few rows are */
-extern void sift_srcsel_narrow(SiftSrcSel *a, SiftColSource *src, const SiftColUnit *cu, const uint64 *bits, uint32 *nrow);
-
 /* The unit's operations, in the numbering the executor sees (a.keep NULL: the unit as stored) */
 extern void sift_srcsel_read(SiftSrcSel *a, const SiftColUnit *cu, int col, SiftColVec *vec);
 

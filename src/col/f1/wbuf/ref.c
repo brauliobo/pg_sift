@@ -20,6 +20,7 @@
 #include "executor/executor.h"
 #include "utils/snapmgr.h"
 #include "col/am.h"
+#include "core/alloc_simd.h"
 #include "core/compat.h"
 #include "core/visibility/visibility.h"
 #include "col/f1/wbuf/int.h"
@@ -53,8 +54,9 @@ ref_collect(SiftCWbufReader *r, Size from)
 				SIFT_CORRUPT(c.index, "A reference record of segment %llu has flags %x and %u payload bytes.", (unsigned long long) r->entry.gen, h->flags, (unsigned) h->len);
 			if (r->nref == r->refcap)
 			{
-				r->refcap = Max(64, 2 * r->refcap);
-				SIFT_REGROW_IN(r->mcxt, r->ref, r->refcap * sizeof(RefRow));
+				int			grown = Max(64, 2 * r->refcap);
+
+				sift_regrow_safe(r->mcxt, r->ref, r->refcap, grown, sizeof(RefRow));
 			}
 			x = &r->ref[r->nref++];
 			*x = (RefRow) {.pos = c.pos,.tid = h->tid};
@@ -181,7 +183,8 @@ ref_page(SiftCWbufReader *r, Size from)
 	wbuf_arena_read(index, r->entry.gen, r->ref, r->nref, &r->refpay);
 	if ((n = ref_missing(r, ord)) > 0)
 	{
-		ArenaRebuild st = wbuf_arena_rebuild_enter(index, r->entry.gen);
+		int			slot;
+		ArenaRebuild st = wbuf_arena_rebuild_enter(index, r->entry.gen, &slot);
 
 		PG_TRY();
 		{
@@ -197,8 +200,7 @@ ref_page(SiftCWbufReader *r, Size from)
 		}
 		PG_FINALLY();
 		{
-			if (st != ARENA_REBUILD_NO_SLOT)
-				wbuf_arena_rebuild_exit(n);
+			wbuf_arena_rebuild_exit(slot, n);
 		}
 		PG_END_TRY();
 	}

@@ -349,8 +349,6 @@ extern void sift_cseg_unit_pagemasks(SiftColSegment *seg, uint32 first, uint32 n
  */
 extern uint32 sift_cseg_super_count(SiftColSegment *seg);
 extern void sift_cseg_super_range(SiftColSegment *seg, uint32 k, uint32 *first, uint32 *n);
-/* The unit a range of units that starts or ends at u starts or ends at instead, so that no group of a scope segment is cut by it: u, or the end of the group it is inside */
-extern uint32 sift_cseg_super_align(SiftColSegment *seg, uint32 u);
 extern bool sift_cseg_super_at(SiftColSegment *seg, uint32 u, uint32 skip, uint32 *k);
 extern bool sift_cseg_super_of(SiftColSegment *seg, uint32 first, uint32 n, uint32 *k);
 /* Are the groups the key groups of a scope segment */
@@ -465,7 +463,6 @@ extern bool sift_cseg_gorder_has(SiftColSegment *seg, int col);
 extern int	sift_cseg_gorder_slot(SiftColSegment *seg, int col, bool grouped);	/* the slot of the block of a leaf, sorted by group or plain, to pass as col to the others; -1: none */
 extern bool sift_cseg_gorder(SiftColSegment *seg, int col, uint32 *entries, uint32 *values);
 extern bool sift_cseg_gorder_compact(SiftColSegment *seg, int col);
-extern bool sift_cseg_gorder_pay(SiftColSegment *seg, int col, SiftCGOrdPay *out);	/* what sift_cgord_pay says of the units' zones of an integer leaf */
 extern bool sift_cseg_gorder_ends(SiftColSegment *seg, int col, uint32 *entries, uint32 *values, uint32 *head, uint32 *vtotal);	/* a block of the ends only (minor 40), not a complete one */
 extern uint32 sift_cseg_gorder_chunk(SiftColSegment *seg, int col, uint32 c, int64 *key, uint64 *addr);
 extern void sift_cseg_gorder_fill(SiftColSegment *seg, int col, uint32 p, uint32 w, struct SiftCGOrdBuf *buf);	/* _head for the chunk that holds entry p, into buf */
@@ -476,11 +473,8 @@ extern uint32 sift_cseg_gorder_ngroups(SiftColSegment *seg, int col);	/* the gro
 extern void sift_cseg_gorder_group_at(SiftColSegment *seg, int col, uint32 gi, int64 *group, uint32 *vs, uint32 *ve, uint32 *ns, uint32 *ne);	/* the group at place gi and its entries */
 extern bool sift_cseg_gorder_strkeys(SiftColSegment *seg, int col, uint32 collid, const char *lo, uint32 lolen, bool lo_excl, const char *hi, uint32 hilen, bool hi_excl, int64 *klo, int64 *khi);	/* the keys of the entries of a text block between two bounds (a NULL one: none) */
 extern uint32 sift_cseg_gorder_count(SiftColSegment *seg, int col, bool str, bool group, int64 lo, int64 hi);
-extern int sift_cseg_gorder_group_slot(SiftColSegment *seg, int col);
 extern bool sift_cseg_gorder_each(SiftColSegment *seg, int col, bool str, bool group, int64 lo, int64 hi, uint32 limit, void (*fn) (void *arg, SiftKey tid), void *arg);
 extern bool sift_cseg_gorder_tids(SiftColSegment *seg, int col, bool str, int64 lo, int64 hi, uint32 limit, SiftKey **tids, uint32 *ntids);
-extern uint32 sift_cseg_gorder_count_group(SiftColSegment *seg, int col, int gcol, int64 group, int64 lo, int64 hi);
-extern bool sift_cseg_gorder_each_group(SiftColSegment *seg, int col, int gcol, int64 group, int64 lo, int64 hi, uint32 limit, void (*fn) (void *arg, SiftKey tid), void *arg);
 extern bool sift_cseg_gorder_grouped_by(SiftColSegment *seg, int col, int gcol);
 extern bool sift_cseg_gorder_tids_group(SiftColSegment *seg, int col, int gcol, int64 group, int64 lo, int64 hi, uint32 limit, SiftKey **tids, uint32 *ntids);
 extern bool sift_cseg_gorder_tids_groups(SiftColSegment *seg, int gcol, const int64 *set, uint32 nset, uint32 limit, SiftKey **tids, uint32 *ntids);	/* every row of the groups of set, from the second order of any leaf grouped by gcol */
@@ -519,20 +513,6 @@ extern void sift_cseg_run_bytes_read(SiftColSegment *seg, uint64 at, const SiftC
 extern void sift_cseg_run_read(SiftColSegment *seg, uint64 at, const SiftCRun *r, uint32 pos, uint32 cnt, uint32 *out);
 /* The head of the run (r->heads > 0): sift_crun_head_counts entries, the low end first, then the high end from the last of the run */
 extern void sift_cseg_run_heads(SiftColSegment *seg, uint64 at, const SiftCRun *r, SiftCHeadEnt *out);
-/*
- * The page mask and the run head of leaf col in unit u, the two reads of a head bypass (col/f1/scan/unit.c), kept by the backend for the next query (col/dictcache.c:
- * a segment never changes). False when the segment has no page masks; else has: the unit has a head, nlo + nhi entries of ent (sift_cseg_run_heads).
- */
-typedef struct SiftCSbHead
-{
-	bool		has;
-	uint32		nlo;
-	uint32		nhi;
-	uint64		pm[SIFT_PAGEMASK_WORDS];
-	SiftCHeadEnt ent[2 * SIFT_CRUN_HEAD_MAX];
-} SiftCSbHead;
-
-extern bool sift_cseg_sbhead(SiftColSegment *seg, uint32 u, int col, SiftCSbHead *out);
 /* The whole stored run with its head, sift_crun_total(r) bytes (the verifier) */
 extern void sift_cseg_run_blob(SiftColSegment *seg, uint64 at, const SiftCRun *r, uint8 *dst);
 /* The small-set summary of leaf col in unit u for sift_cset_open (NULL: the unit has none), valid until the next call on seg */
@@ -550,8 +530,6 @@ typedef struct SiftCPresence
 	int64	   *keys;
 } SiftCPresence;
 extern bool sift_cseg_presence(SiftColSegment *seg, int col, uint32 u, SiftCPresence *p);
-/* The same of leaf col in the month of day cell of date leaf cal in key group k: the id sets of the group; false when it has none of the leaf */
-extern bool sift_cseg_super_dset(SiftColSegment *seg, uint32 k, int cal, int col, int64 cell, SiftCPresence *p);
 
 /* Liveness: is any row of the SB's unit dead; the live bits of unit u's rows (nrows bits, padded words) */
 extern bool sift_cseg_dirty(SiftColSegment *seg, uint32 u);

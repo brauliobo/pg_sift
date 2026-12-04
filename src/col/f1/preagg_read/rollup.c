@@ -16,19 +16,6 @@ need_dim(const SiftCRollupNeed *need, int leaf)
 	return need == NULL;
 }
 
-uint32
-sift_cpagg_rollup_tuples(const uint8 *blob, uint32 len)
-{
-	Rd			rd = {blob, blob + len, false};
-	uint64		nt;
-
-	if (len < 3)
-		return 0;
-	rd.p += 2;
-	nt = cpread_get_u(&rd);
-	return rd.bad || nt > PAGG_MAX_TUPLES ? 0 : (uint32) nt;
-}
-
 bool
 sift_cpagg_rollup_decode(const SiftColSchema *s, const uint8 *blob, uint32 len, MemoryContext mcxt, SiftCRollup *r)
 {

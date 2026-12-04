@@ -98,11 +98,13 @@ deadkey(const SiftSegment *seg)
 	return (DeadKey) {.rel = seg->index->rd_locator,.gen = seg->entry.gen};
 }
 
+/* The entry of the segment, made complete before it enters the table: a failure on the way leaves no entry without its blocks */
 static DeadSeg *
 deadkeys_segment(const DeadKey *key)
 {
+	HASHCTL		bctl = {.keysize = sizeof(uint32),.entrysize = sizeof(DeadBlock)};
+	HTAB	   *blocks;
 	DeadSeg    *s;
-	bool		found;
 
 	if (segments == NULL)
 	{
@@ -112,15 +114,14 @@ deadkeys_segment(const DeadKey *key)
 		segments = hash_create("sift dead segments", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 		sift_cache_register(&deadkeys_kind);
 	}
-	s = hash_search(segments, key, HASH_ENTER, &found);
-	if (!found)
-	{
-		HASHCTL		ctl = {.keysize = sizeof(uint32),.entrysize = sizeof(DeadBlock)};
-
-		ctl.hcxt = s->cx = sift_cache_create_context("sift cache dead segment");
-		s->blocks = hash_create("sift dead blocks", 4, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
-		deadkeys_touch(s);
-	}
+	if ((s = hash_search(segments, key, HASH_FIND, NULL)) != NULL)
+		return s;
+	bctl.hcxt = sift_cache_create_context("sift cache dead segment");
+	blocks = hash_create("sift dead blocks", 4, &bctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+	s = hash_search(segments, key, HASH_ENTER, NULL);
+	s->cx = bctl.hcxt;
+	s->blocks = blocks;
+	deadkeys_touch(s);
 	return s;
 }
 
@@ -135,7 +136,7 @@ sift_deadkeys_note(const SiftSegment *seg, SiftKey key)
 	DeadBlock  *e;
 	bool		found;
 
-	if (sift_backend_cache_kb <= 0)
+	if (sift_backend_cache_kb <= 0 || off < 0 || off >= SIFT_OFFMASK_WORDS * 64)
 		return;
 	sift_host_cache_lock();
 	s = segments ? hash_search(segments, &k, HASH_FIND, NULL) : NULL;

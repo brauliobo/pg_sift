@@ -268,13 +268,14 @@ sift_ordm_open_from(SiftOrdMerge *prev, SiftColSource *src, int leaf, int rows, 
 		c->skey = -1;
 		if (!sift_col_gorder_info(src, i, leaf, &c->entries, &c->values) || c->entries == 0)
 			continue;
+		/* in the merge as soon as it has a buffer: gord_release gives it back if anything below fails */
 		c->buf = ordm_buf_get();
 		c->buf->desc = desc;
+		c->slot = g->ncur;
+		g->cur[g->ncur++] = c;
 		if (b == NULL && collid == 0 && sift_col_gorder_groups(src, i, leaf, &c->ngrp))
 		{
 			c->gm = g->gm = true;
-			c->slot = g->ncur;
-			g->cur[g->ncur++] = c;
 			continue;
 		}
 		c->ends = sift_col_gorder_cuts(src, i, leaf, &c->cuts);
@@ -296,6 +297,7 @@ sift_ordm_open_from(SiftOrdMerge *prev, SiftColSource *src, int leaf, int rows, 
 		{
 			/* nothing in the part of the ends this scan reads; the segment's own order goes on past it when the part is cut at the side the scan comes to */
 			g->short_ |= !(g->bounded && collid == 0 && b->has_lo && b->has_hi && b->lo > b->hi) && (cur_cut(g, c, false) || (!g->bounded && cur_cut(g, c, true)));
+			g->ncur--;
 			ordm_buf_put(c->buf);
 			continue;
 		}
@@ -315,8 +317,6 @@ sift_ordm_open_from(SiftOrdMerge *prev, SiftColSource *src, int leaf, int rows, 
 				}
 				break;
 			}
-		c->slot = g->ncur;
-		g->cur[g->ncur++] = c;
 	}
 	if (g->in != NULL)
 		gord_in_window(g, 0);

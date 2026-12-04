@@ -108,7 +108,6 @@ static char *segmem[ARENA_SEGS];	/* this backend's mapping of each segment */
 static int	nmapped;				/* the segments this backend has mapped, from the first */
 static int	slot_hint;				/* the slot this backend used last */
 static TimestampTz grow_refused_at;	/* when the system last had no memory for a segment of the pool: this backend asks again after ARENA_GROW_RETRY_MS, not at every row */
-static int	rebuilding = -1;		/* the slot this backend holds the rebuild of */
 
 static void
 arena_init(SIFT_DSM_INIT_ARGS)
@@ -253,6 +252,7 @@ arena_sync(Arena *a)
 	int			n;
 	int			mapped = nmapped;
 	bool		grow;
+	bool		release;
 
 	arena_unmap_surplus(a);
 	mapped = nmapped;
@@ -291,8 +291,10 @@ arena_sync(Arena *a)
 		SpinLockRelease(&a->mutex);
 		return nmapped > mapped;
 	}
+	nmapped = n + 1;
 	SpinLockAcquire(&a->mutex);
-	if (a->nsegs == n)
+	release = a->nsegs != n;
+	if (!release)
 	{
 		for (int p = (n + 1) * ARENA_SEG_PAGES - 1; p >= n * ARENA_SEG_PAGES; p--)
 		{
@@ -302,10 +304,13 @@ arena_sync(Arena *a)
 		a->pages_free += ARENA_SEG_PAGES;
 		a->nsegs++;
 	}
-	else
-		sift_shm_release(SIFT_SHM_MANIFEST, (Size) ARENA_SEG_PAGES * ARENA_PAGE);
 	a->want_grow = false;
 	SpinLockRelease(&a->mutex);
+	if (release)		/* another backend changed the pool first: its segment, not this reservation, counts */
+	{
+		sift_shm_release(SIFT_SHM_MANIFEST, (Size) ARENA_SEG_PAGES * ARENA_PAGE);
+		arena_unmap_surplus(a);
+	}
 	return true;
 }
 
@@ -761,25 +766,24 @@ rebuild_release(int code, Datum arg)
 {
 	Arena	   *a = arena;
 
-	if (rebuilding >= 0 && a != NULL)
-	{
-		SpinLockAcquire(&a->mutex);
-		if (a->slot[rebuilding].rebuilder == MyProcNumber)
-			a->slot[rebuilding].rebuilder = -1;
-		SpinLockRelease(&a->mutex);
-		rebuilding = -1;
-		ConditionVariableBroadcast(&a->rebuilt);
-	}
+	if (a == NULL)
+		return;
+	SpinLockAcquire(&a->mutex);
+	for (int i = 0; i < ARENA_SLOTS; i++)
+		if (a->slot[i].rebuilder == MyProcNumber)
+			a->slot[i].rebuilder = -1;
+	SpinLockRelease(&a->mutex);
+	ConditionVariableBroadcast(&a->rebuilt);
 }
 
 /*
- * A reader that found rows of the buffer without entries builds them from the heap, one reader at a time: ARENA_REBUILD_OWN when this one may (call wbuf_arena_rebuild_exit after,
- * whatever the build does: the slot is this backend's until then),
+ * A reader that found rows of the buffer without entries builds them from the heap, one reader at a time: ARENA_REBUILD_OWN when this one may (call wbuf_arena_rebuild_exit with *slot
+ * after, whatever the build does: the slot is this backend's until then; an index expression that reads the buffer again while its rebuild is held gets ARENA_REBUILD_NO_SLOT),
  * ARENA_REBUILD_WAITED when another one did while this one waited (the same, and the entries may be there now), ARENA_REBUILD_NO_SLOT when the arena has no slot to keep them
  * (they are built for this reader alone). The readers that wait sleep on a condition variable that the owner broadcasts when it gives the slot up
  */
 ArenaRebuild
-wbuf_arena_rebuild_enter(Relation index, uint64 gen)
+wbuf_arena_rebuild_enter(Relation index, uint64 gen, int *slot)
 {
 	Arena	   *a = arena_get();
 	ArenaSlot  *s;
@@ -787,6 +791,7 @@ wbuf_arena_rebuild_enter(Relation index, uint64 gen)
 	bool		waited = false;
 	ArenaRebuild st;
 
+	*slot = -1;
 	if (a == NULL)
 		return ARENA_REBUILD_NO_SLOT;
 	if (!registered)
@@ -802,10 +807,16 @@ wbuf_arena_rebuild_enter(Relation index, uint64 gen)
 			st = ARENA_REBUILD_NO_SLOT;
 			break;
 		}
+		if (s->rebuilder == MyProcNumber)
+		{
+			SpinLockRelease(&a->mutex);
+			st = ARENA_REBUILD_NO_SLOT;
+			break;
+		}
 		if (s->rebuilder < 0)
 		{
 			s->rebuilder = MyProcNumber;
-			rebuilding = s - a->slot;
+			*slot = s - a->slot;
 			SpinLockRelease(&a->mutex);
 			st = waited ? ARENA_REBUILD_WAITED : ARENA_REBUILD_OWN;
 			break;
@@ -819,16 +830,17 @@ wbuf_arena_rebuild_enter(Relation index, uint64 gen)
 }
 
 void
-wbuf_arena_rebuild_exit(uint64 nrows)
+wbuf_arena_rebuild_exit(int slot, uint64 nrows)
 {
 	Arena	   *a = arena;
 
+	if (slot < 0)
+		return;
 	SpinLockAcquire(&a->mutex);
-	if (a->slot[rebuilding].rebuilder == MyProcNumber)
-		a->slot[rebuilding].rebuilder = -1;
+	if (a->slot[slot].rebuilder == MyProcNumber)
+		a->slot[slot].rebuilder = -1;
 	a->rows_rebuilt += nrows;
 	SpinLockRelease(&a->mutex);
-	rebuilding = -1;
 	ConditionVariableBroadcast(&a->rebuilt);
 }
 

@@ -3,6 +3,7 @@
  * (layout in bm25/dict/dict.h).
  */
 #include "bm25/dict/int.h"
+#include "core/alloc_simd.h"
 
 #ifdef SIFT_TESTING
 int			sift_test_dict_max = 0;
@@ -90,8 +91,9 @@ block_begin(SiftDict *d, uint64 off, uint32 slot_base, DictBlock *block, MemoryC
 		corrupt("Block at %llu has length %u.", (unsigned long long) off, len);
 	if (len > block->cap)
 	{
-		block->cap = Max(len, Max(256, 2 * block->cap));
-		block->data = block->data ? repalloc(block->data, block->cap) : MemoryContextAlloc(cx, block->cap);
+		uint32		cap = Max(len, Max(256, 2 * block->cap));
+
+		sift_regrow_safe(cx, block->data, block->cap, cap, 1);
 	}
 	buf = block->data;
 	src = sift_sr_get(d->sr, d->dict_off + off, len, buf);

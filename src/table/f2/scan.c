@@ -877,7 +877,7 @@ page_cb(SiftF2GranuleBuf *gb, const SiftPartitionEntry *entry, void *arg)
 			/* check-memory: allow the versions the snapshot sees at one virtual block, a few for each of its offsets */
 			pg->rows = pg->rows != NULL ? repalloc(pg->rows, pg->cap * sizeof(SiftTblF2PageRow)) : MemoryContextAlloc(pg->owner, pg->cap * sizeof(SiftTblF2PageRow));
 		}
-		pg->rows[pg->n++] = (SiftTblF2PageRow) {.off = off,.row = r,.gb = sift_f2_gbuf_hold(sift_f2_gbuf_ref(gb)),.pm = pm,.gm = gm};
+		pg->rows[pg->n++] = (SiftTblF2PageRow) {.off = off,.row = r,.gb = sift_f2_gbuf_hold_ref(gb),.pm = pm,.gm = gm};
 	}
 	return false;
 }

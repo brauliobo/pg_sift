@@ -11,6 +11,7 @@
 
 #include "bm25/semi_cache.h"
 #include "core/cachebudget.h"
+#include "core/visibility/snapkey.h"
 
 #define SEMI_ENTRIES	16
 
@@ -20,12 +21,8 @@ typedef struct SemiEnt
 	Oid			dim;
 	AttrNumber	attno;
 	char	   *quals;
-	uint64		xmax;
-	TransactionId xmin;
-	uint32		xcnt;
-	int32		subxcnt;
-	TransactionId *xip;
-	TransactionId *subxip;
+	uint64		xmax;			/* the snapshot's, with its epoch */
+	SiftSnapVisKey vis;
 	int			nset;
 	int64	   *set;
 	uint64		used;			/* sift_cache_tick() of the last use */
@@ -106,10 +103,7 @@ static SemiEnt *
 ent_find(Oid dim, AttrNumber attno, const char *quals, uint64 xmax, Snapshot snap)
 {
 	for (int i = 0; i < SEMI_ENTRIES; i++)
-		if (ents[i].cx != NULL && ents[i].dim == dim && ents[i].attno == attno && ents[i].xmax == xmax && ents[i].xmin == snap->xmin &&
-			ents[i].xcnt == snap->xcnt && ents[i].subxcnt == snap->subxcnt &&
-			(!snap->xcnt || memcmp(ents[i].xip, snap->xip, snap->xcnt * sizeof(TransactionId)) == 0) &&
-			(!snap->subxcnt || memcmp(ents[i].subxip, snap->subxip, snap->subxcnt * sizeof(TransactionId)) == 0) &&
+		if (ents[i].cx != NULL && ents[i].dim == dim && ents[i].attno == attno && ents[i].xmax == xmax && sift_snap_vis_equal(&ents[i].vis, snap) &&
 			strcmp(ents[i].quals, quals) == 0)
 			return &ents[i];
 	return NULL;
@@ -141,15 +135,16 @@ void
 sift_semi_cache_put(Oid dim, AttrNumber attno, const char *quals, Snapshot snapshot, const int64 *set, int nset)
 {
 	uint64		xmax;
-	Size		need;
+	Size		need,
+				xbytes;
 	SemiEnt    *e,
 				fresh;
 	MemoryContext cx;
 
 	if (!cache_snapshot(snapshot, &xmax))
 		return;
-	need = strlen(quals) + 1 + (Size) Max(nset, 0) * sizeof(int64) +
-		((Size) snapshot->xcnt + snapshot->subxcnt) * sizeof(TransactionId);
+	xbytes = sift_snap_vis_bytes(snapshot);
+	need = strlen(quals) + 1 + (Size) Max(nset, 0) * sizeof(int64) + xbytes;
 	if (!registered)
 	{
 		sift_cache_register(&semi_kind);
@@ -164,13 +159,7 @@ sift_semi_cache_put(Oid dim, AttrNumber attno, const char *quals, Snapshot snaps
 	}
 	cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache semi set");
 	fresh = (SemiEnt) {.cx = cx,.dim = dim,.attno = attno,.xmax = xmax,.nset = nset,.used = sift_cache_tick()};
-	fresh.xmin = snapshot->xmin;
-	fresh.xcnt = snapshot->xcnt;
-	fresh.subxcnt = snapshot->subxcnt;
-	if (fresh.xcnt)
-		fresh.xip = memcpy(MemoryContextAlloc(cx, fresh.xcnt * sizeof(TransactionId)), snapshot->xip, fresh.xcnt * sizeof(TransactionId));
-	if (fresh.subxcnt)
-		fresh.subxip = memcpy(MemoryContextAlloc(cx, fresh.subxcnt * sizeof(TransactionId)), snapshot->subxip, fresh.subxcnt * sizeof(TransactionId));
+	fresh.vis = sift_snap_vis_copy(snapshot, xbytes ? MemoryContextAlloc(cx, xbytes) : NULL);
 	fresh.quals = MemoryContextStrdup(cx, quals);
 	if (nset > 0)
 	{

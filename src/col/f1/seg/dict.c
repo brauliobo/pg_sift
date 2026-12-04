@@ -174,12 +174,6 @@ look_code_str(DictLook *l, uint32 code, uint32 *len, char *buf)
 	return buf;
 }
 
-const char *
-sift_cseg_look_str(DictLook *l, uint32 code, uint32 *len, char *buf)
-{
-	return look_code_str(l, code, len, buf);
-}
-
 static inline BisectSlot *
 look_slot(const DictLook *l, uint32 pos)
 {

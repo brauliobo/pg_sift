@@ -75,7 +75,6 @@ extern SiftConnWhy sift_conn_take(Relation parent_heap, Relation parent_index, S
 
 /* The generation now (a read of the header page); false when the parent keeps no journal */
 extern bool sift_conn_gen(Relation parent_index, SiftConnGen *gen);
-extern bool sift_conn_gen_equal(const SiftConnGen *a, const SiftConnGen *b);
 
 /*
  * changed(S, X) for the stamp: SIFT_CONN_OK with out filled (n may be 0), or the reason it cannot be told. cap bounds the keys returned (more: SIFT_CONN_OVERFLOW,
@@ -185,7 +184,6 @@ extern SiftConnKeySet *sift_conn_keyset_load(MemoryContext cx, Relation parent, 
 extern bool sift_conn_keyset_has_one(const SiftConnKeySet *set, int64 k);
 
 /* Calls f(arg, k, k2) for every visible row of rel whose integer column key (and column key2, InvalidAttrNumber: none, k2 is 0) is not NULL; the keys of a parent table and the pairs of a scope relation. pred_index: a btree of rel that holds both columns, whose entries are the rows (a partial one: those of its predicate), read as an index only scan; InvalidOid: every row, read from the heap */
-extern bool sift_conn_slot_key(TupleTableSlot *slot, AttrNumber att, int64 *k);
 extern bool sift_conn_slot_code(TupleTableSlot *slot, AttrNumber att, SiftKeyMap *km, int64 *k);
 extern bool sift_conn_slot_word(TupleTableSlot *slot, AttrNumber att, int64 *w);
 typedef void (*SiftConnKeyFn) (void *arg, int64 k, int64 k2);

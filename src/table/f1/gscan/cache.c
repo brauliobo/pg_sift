@@ -195,9 +195,9 @@ fetch_drop(struct SiftTblGroupCache *c, int i)
 	SiftTblGroupScan *g = c->fetch[i];
 	MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(c));
 
-	c->fetch[i] = NULL;
 	if (g->refs > 0)
 		c->dropped = lappend(c->dropped, g);
+	c->fetch[i] = NULL;
 	MemoryContextSwitchTo(old);
 	sift_tbl_gscan_end(g);
 }

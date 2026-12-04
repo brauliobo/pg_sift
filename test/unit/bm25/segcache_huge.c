@@ -17,7 +17,7 @@
 
 int			sift_backend_cache_kb = (int) (8 * (ENTRY_BYTES / 1024));
 
-static CacheEnt ent;
+static CacheSlot ent;
 
 MemoryContext
 sift_cache_create_context(const char *name)
@@ -73,7 +73,7 @@ get_entry(void *arg)
 			   *handle;
 
 	sift_segcache_get(sr, 0, 1, ENTRY_BYTES, CurrentMemoryContext, &obj, &handle);
-	SIFT_CHECKF(handle == &ent && obj != NULL, "the entry of %zu bytes was not cached", (size_t) ENTRY_BYTES);
+	SIFT_CHECKF(handle == ent.ent && obj != NULL, "the entry of %zu bytes was not cached", (size_t) ENTRY_BYTES);
 }
 
 int
