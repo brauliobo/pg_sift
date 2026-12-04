@@ -238,6 +238,12 @@ SELECT count(*) AS offered_for_a_built_choice FROM sift.health('dm_built') WHERE
                           0
 (1 row)
 
+SELECT object, detected FROM sift.upgrade_check() WHERE kind = 'option' AND object ~ '\mdm_(old|built)$' ORDER BY 1;
+    object     |    detected    
+---------------+----------------
+ public.dm_old | cluster_advice
+(1 row)
+
 DROP TABLE dg, dg_scope, dgt, dm, dq;
 DROP FUNCTION breakdown_parity(regclass);
 DROP FUNCTION noted_after(regclass, timestamptz, int);

@@ -195,9 +195,8 @@ page_cat(uint16 type)
 
 /* exact: every block of the relation by its page type; the stream pages (SIFT_PT_DATA) are counted, and the free ones */
 static uint64
-census_pages(Relation rel, uint64 *bytes)
+census_pages(Relation rel, BlockNumber nblocks, uint64 *bytes)
 {
-	BlockNumber nblocks = RelationGetNumberOfBlocks(rel);
 	uint64		data_pages = 0;
 
 	for (BlockNumber b = 0; b < nblocks; b++)
@@ -418,7 +417,7 @@ size_census(Relation rel, const SiftColMetaPageData *meta, Census *c)
 
 	if (c->exact)
 	{
-		uint64		data_pages = census_pages(rel, c->bytes);
+		uint64		data_pages = census_pages(rel, nblocks, c->bytes);
 
 		c->bytes[CAT_FSM_FREE] += (data_pages - Min(data_pages, live_pages)) * BLCKSZ;
 	}
