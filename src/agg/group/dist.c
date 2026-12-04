@@ -714,33 +714,6 @@ group_dist_row_to_dist(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argv
 
 #define row_to_dist(g, set, j, argvec, r, s) group_dist_row_to_dist((g), (set), (j), (argvec), (r), (s))
 
-static void
-group_dist_dict_rows(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argvec, uint16 n)
-{
-	const SiftAggCall *a = &g->spec->agg[j];
-	const SiftVec *v = argvec[j];
-	const uint32 *codes = v->data;
-	const uint32 mask = 2 * SIFT_VEC_LEN - 1;
-	uint64		seen[2 * SIFT_VEC_LEN] = {0};
-
-	for (uint16 k = 0; k < n; k++)
-	{
-		const uint16 r = g->sel[k];
-		uint64		pair;
-		uint32		i;
-
-		if (!group_row_takes(g, a, r) || !is_valid(v, r))
-			continue;
-		pair = ((uint64) g->slots[k]->ext_idx << 32) | ((uint64) codes[r] + 1);
-		for (i = sift_aggk_hash1(pair) & mask; seen[i] != 0 && seen[i] != pair; i = (i + 1) & mask)
-			;
-		if (seen[i] != 0)
-			continue;
-		seen[i] = pair;
-		row_to_dist(g, set, j, argvec, r, g->slots[k]);
-	}
-}
-
 /* The rows of a batch of the groups of a set, for aggregate j (g->slots[k] is the group of row g->sel[k]): the pairs of the flat kinds go to the grouped flat set a batch at a time, the others one row at a time */
 void
 group_dist_group_rows(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argvec, uint16 n)
@@ -904,6 +877,7 @@ group_dist_free_set(AggSet *set)
 	set->flat = NULL;
 	group_dist_tiered_free_set(set);
 	group_dist_gflat_free(set);
+	group_dist_dict_pairs_free(set->owner, set);
 }
 
 typedef struct EmitGroup
