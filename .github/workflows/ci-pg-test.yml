@@ -38,7 +38,7 @@ jobs:
   # target, the 8-page flavour; `scripts/ci.sh --history`: the tests that build an older release from its tag). The shards of Format 1.0 (`format: 1`) install the archive of the Format 2.0 shards
   # of the same major, and have no job that builds an older release. The entries with assertions are the `cassert` job, and the hardened flavor is the `hardened` job (ci.yml).
   postgresql:
-    name: PostgreSQL ${{ matrix.pg }}${{ matrix.arm && ' arm64' || '' }}${{ matrix.format == 1 && ' Format 1' || '' }}${{ matrix.tier == 'fast' && ' (fast)' || '' }}${{ matrix.n > 1 && format(' ({0}/{1})', matrix.shard, matrix.n) || '' }}
+    name: PostgreSQL ${{ matrix.pg }}${{ matrix.arm && ' arm64' || '' }}${{ matrix.format == 1 && ' Format 1' || '' }}${{ matrix.tier == 'fast' && ' (fast)' || '' }}${{ (matrix.disp_n || matrix.n) > 1 && format(' ({0}/{1})', matrix.disp_shard || matrix.shard, matrix.disp_n || matrix.n) || '' }}
     if: ${{ inputs.tests != '[]' }}
     runs-on: ${{ matrix.arm && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: ${{ matrix.long && 90 || 40 }}

@@ -266,8 +266,9 @@ jobs:
             "pg17_builds=" + ($p17.builds | tojson),
             "pg17_tests=" + ($p17.tests | tojson),
             "pg18_builds=" + ($p18.builds | tojson),
-            "pg18_tests=" + (if $u18 then [$p18.tests[] | select(.format != 2 or .shard != 1)] else $p18.tests end | tojson),
-            "pg18_upgrade=" + (if $u18 then [$p18.tests[] | select(.format == 2 and .shard == 1)] else [] end | tojson),
+            "pg18_tests=" + (if $u18 then [$p18.tests[] | select(.format != 2 or .shard != 1)
+              | if .format == 2 then . + {disp_shard: (.shard - 1), disp_n: (.n - 1)} else . end] else $p18.tests end | tojson),
+            "pg18_upgrade=" + (if $u18 then [$p18.tests[] | select(.format == 2 and .shard == 1) | . + {disp_n: 1}] else [] end | tojson),
             "pg19_builds=" + ($p19.builds | tojson),
             "pg19_tests=" + ($p19.tests | tojson),
             "pg19_prev=" + $p19.prev_bin,
