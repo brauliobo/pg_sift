@@ -215,7 +215,7 @@ c2_cal_dow_hour	Sift Aggregate	single:t
 c2_cal_cross_join_days	Sift Aggregate	single:t
 c2_cohort_first_month	Sift Aggregate	single:t,two_level:f:two_arms
 c2_retention_cohort_activity	Sift Aggregate	single:t,two_level:f:two_arms
-c2_returning_two_months	Sift Aggregate,Sift Sort	single:t
+c2_returning_two_months	Sift Aggregate	single:t
 c2_anti_orders_no_items	Sift Aggregate	single:t
 c2_semi_exists_set	Sift Join Key Aggregate	index:t
 c2_semi_in_country	Sift Aggregate	single:t
@@ -332,7 +332,7 @@ c3_frame_ntile	Sift Aggregate,Sift Sort	single:t
 c3_frame_percent_rank	Sift Aggregate	single:t
 c3_frame_partition_rows	Sift Aggregate	single:t
 c3_frame_exclude	Sift Aggregate	single:t
-c3_frame_nth_value	Sift Aggregate,Sift Sort	single:t
+c3_frame_nth_value	Sift Aggregate	single:t
 c3_gs_rollup_tenant_status	Sift Aggregate	single:t
 c3_gs_cube_region_status	Sift Aggregate	single:t
 c3_gs_sets_three	Sift Aggregate	single:t

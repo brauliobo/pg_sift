@@ -1,5 +1,6 @@
 -- A text match ORed with structured quals under an aggregate (SIFT_HYB_OR): one Sift Hybrid Aggregate folds the rows the quals take from the store, then the matches they do not take from the heap,
 -- with no tuple handed to a HashAggregate. Every result is compared with the same query that the hybrid node refuses (a volatile qual is added), and the node is read from EXPLAIN.
+-- The words of a phrase apart in a row (three x three) are not a match: the heap rechecks the phrase on both storages.
 -- The statements run on a sift_col of a heap and on a sift_table, with committed, updated, inserted and deleted rows, and again in the transaction that changed them.
 SET client_min_messages = warning;
 CREATE TABLE da_col (id int PRIMARY KEY, tenant int NOT NULL, category int NOT NULL, region text NOT NULL, price float8 NOT NULL, amt numeric(10, 2) NOT NULL, body text NOT NULL);
@@ -7,6 +8,7 @@ INSERT INTO da_col
 SELECT i, 1 + i % 400, 1 + i % 20, 'r' || (i % 6), (i % 97) * 1.5, (i % 53) * 2.25,
 	concat_ws(' ', CASE WHEN i % 2 = 0 THEN 'common' END, CASE WHEN i % 7 = 0 THEN 'seven' END, CASE WHEN i % 2500 = 0 THEN 'rareterm' END, CASE WHEN i % 3 = 0 THEN 'three three' END, 'tok' || i % 11)
 FROM generate_series(1, 20000) i;
+INSERT INTO da_col VALUES (20001, 1, 1, 'r1', 999, 1, 'three x three'), (20002, 2, 1, 'r1', 998, 1, 'three tok1 three');
 CREATE INDEX da_col_text ON da_col USING sift (body);
 CREATE INDEX da_col_col ON da_col USING sift_col (tenant, id, category, region, price, amt);
 ANALYZE da_col;
