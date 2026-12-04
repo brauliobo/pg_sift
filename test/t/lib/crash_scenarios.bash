@@ -144,12 +144,15 @@ SCENARIOS+=(
 	"col_repair~CREATE INDEX docs_col ON docs USING sift_col (id, g, n)@@DELETE FROM docs WHERE id % 7 = 0@@VACUUM (INDEX_CLEANUP ON) docs@@SELECT sift._test_poke('docs_col', first_block, 32, 8, 1) FROM sift.col_extents('docs_col') WHERE what = 'liveness run'@@SELECT sift._test_poke('docs_col', first_block, 8178, 4, 2) FROM sift.col_extents('docs_col') WHERE what = 'liveness run'@@CHECKPOINT~SELECT count(*) FROM sift.col_repair('docs_col')"
 	"tbl_copy~$TBL@@COPY (SELECT i, i % 9, i % 100 FROM generate_series(1, $scenario_table_rows) i) TO '$D/load.csv' CSV~COPY tbl FROM '$D/load.csv' CSV; COPY tbl_h FROM '$D/load.csv' CSV"
 )
-# Format 2 (the default of a release build; the testing build keeps format 1 unless asked): the manifest commits of a build, a rebuild and a VACUUM
+# Format 2 (the default of a release build; the testing build keeps format 1 unless asked): the manifest commits of a build, a rebuild, a VACUUM and the concurrent builds and rebuilds
 F2="SET sift.test_create_format1 = off"
 SCENARIOS+=(
 	"f2_col_build~~$F2@@$COL"
 	"f2_reindex~$F2@@$COL~$F2@@REINDEX INDEX docs_col"
 	"f2_vacuum~$F2@@$COL@@DELETE FROM docs WHERE id % 3 = 0@@UPDATE docs SET n = n + 1 WHERE id % 7 = 0~$F2@@VACUUM docs"
+	"f2_col_cic~~$F2@@CREATE INDEX CONCURRENTLY docs_col ON docs USING sift_col (id, g, n)"
+	"f2_reindex_c~$F2@@$COL~$F2@@REINDEX INDEX CONCURRENTLY docs_col"
+	"f2_scope_cic~$F2@@$GP~$F2@@CREATE INDEX CONCURRENTLY docs_sc ON docs USING sift_col (id, g, n) WITH (scope = 't: g -> gp(g, t)')"
 )
 # Format 2, the other durable steps (gates of core/f2/gate.h): the compaction of a VACUUM, the move of an old part to the object store, the summaries of a scope (build, refill) and the column deltas of a
 # sift_table (a table of eight columns, of which an UPDATE changes one)

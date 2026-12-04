@@ -47,6 +47,23 @@ translate() {
 		cat
 	fi
 }
+
+# pin_f2 SPEC: the specs of col/f2 and table/f2 are of Format 2 in every lane (the Format 1 lane sets sift.test_create_format1 for the cluster): a setup block of its own,
+# before the first of the spec, turns it off for the connection that runs the setup, and so does a setup block given to every session that has none, so that a rebuild in a
+# step (TRUNCATE, REINDEX) keeps the format too; a session setup of the spec's own runs as written (one statement more would put a VACUUM in it inside a transaction block). A build
+# without the setting ignores it
+F2_PIN="DO \$\$ BEGIN PERFORM set_config('sift.test_create_format1', 'off', false); EXCEPTION WHEN undefined_object THEN NULL; END \$\$;"
+pin_f2() {
+	if [[ $1 == @(col|table)/f2/* ]]; then
+		awk -v pin="$F2_PIN" '
+			!done && /^setup([[:space:]{]|$)/ { print "setup { " pin " }"; done = 1 }
+			session && /[^[:space:]]/ { if ($1 !~ /^setup/) print "setup { " pin " }"; session = 0 }
+			{ print }
+			/^session[[:space:]]/ { session = 1 }'
+	else
+		cat
+	fi
+}
 db() { psql -X -v ON_ERROR_STOP=1 -qAt -d "$DB" "$@"; }
 
 rm -rf "$OUT" && mkdir -p "$OUT/in/specs" "$OUT/in/expected"
@@ -72,7 +89,7 @@ for s in "${SPECS[@]}"; do
 		continue
 	fi
 	mkdir -p "$OUT/in/specs/$(dirname "$s")" "$OUT/in/expected/$(dirname "$s")"
-	translate <"$f" >"$OUT/in/specs/$s.spec"
+	translate <"$f" | pin_f2 "$s" >"$OUT/in/specs/$s.spec"
 	for e in "$REPO/test/isolation/expected/$s.out" "$REPO/test/isolation/expected/${s}"_[0-9].out; do
 		[[ ! -f $e ]] || translate <"$e" >"$OUT/in/expected/${e#"$REPO/test/isolation/expected/"}"
 	done

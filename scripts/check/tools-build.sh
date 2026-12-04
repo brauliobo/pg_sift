@@ -15,6 +15,6 @@ build tools/codec test fuzz || bad=1
 build tools/colwide test || bad=1
 build tools/gquant test || bad=1
 build tools/kernels test || bad=1
-build test/fuzz colchunk shred bm25 || bad=1
+build test/fuzz colchunk shred bm25 f2granule || bad=1
 ((! bad)) || exit 1
 echo "check-tools-build: ok, the harnesses of tools/ and test/fuzz build"
