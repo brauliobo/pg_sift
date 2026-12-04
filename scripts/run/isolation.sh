@@ -21,13 +21,13 @@ export PGOPTIONS='-c client_min_messages=warning'
 ISO=$(dirname "$(pg_config --pgxs)")/../test/isolation/pg_isolation_regress
 MODE=sift
 [[ ${1:-} == --emulate ]] && { MODE=emulate; shift; }
-OUT=${SIFT_TMP:-/tmp/sift-arch}/isolation/$MODE
 DB=sift_iso_$MODE
 SLICE=1/1 JOBS=${SIFT_ISO_JOBS:-4}
 while [[ ${1:-} == --slice || ${1:-} == --jobs ]]; do
 	if [[ $1 == --slice ]]; then SLICE=$2; else JOBS=$2; fi
 	shift 2
 done
+OUT=${SIFT_TMP:-/tmp/sift-arch}/isolation/$MODE-${SLICE%/*}   # a slice per directory: the next slice of a lane keeps the diffs of this one
 SPECS=("$@")
 (( ${#SPECS[@]} )) || mapfile -t SPECS < <(cd "$REPO/test/isolation/specs" && find . -name '*.spec' | sed 's|^\./||; s|\.spec$||' | LC_ALL=C sort)
 
