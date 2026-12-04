@@ -353,10 +353,15 @@ sub_wants(const RelOptInfo *rel, List *wants, List **out)
 	return true;
 }
 
-/* e, sorted in collation coll, reads no column but the window's partition keys part, each in a collation (colls) whose equal values coll keeps in one run, and no window function */
+/*
+ * e, sorted in collation coll, reads no column but the window's partition keys part, each in a collation (colls) whose equal values coll keeps in one run, and no window function. Under a
+ * nondeterministic coll, values unequal in their own collation may sort equal: only a bare key keeps its partitions apart
+ */
 static bool
 of_partition(Expr *e, Oid coll, List *part, List *colls)
 {
+	if (!agg_coll_det(coll) && !list_member(part, bare(e)))
+		return false;
 	foreach_ptr(Node, x, pull_var_clause((Node *) e, PVC_INCLUDE_AGGREGATES | PVC_INCLUDE_WINDOWFUNCS | PVC_INCLUDE_PLACEHOLDERS))
 	{
 		bool		found = false;

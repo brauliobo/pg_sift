@@ -7,19 +7,21 @@ SET max_parallel_workers_per_gather = 0;
 \ir test/common/sql/agg/same.sql
 \set ECHO none
 CREATE COLLATION rs_ci (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
--- IS [NOT] UNKNOWN of a NULL test is a constant, and NOT of the NULL test of a row is not the IS NOT NULL of the row ((1, NULL) is neither)
+-- IS [NOT] UNKNOWN of a NULL test is a constant unless its argument raises, and NOT of the NULL test of a row is not the IS NOT NULL of the row ((1, NULL) is neither)
 CREATE TABLE rs_n (id int, a int, b int) USING sift_table;
 INSERT INTO rs_n SELECT i, CASE WHEN i % 3 = 0 THEN NULL ELSE i END, CASE WHEN i % 5 = 0 THEN NULL ELSE i END FROM generate_series(1, 300) i;
 ANALYZE rs_n;
 SELECT name, runs_in_scan(q) AS scan, same(q) FROM (VALUES
 	('is unknown', $$SELECT count(*) FILTER (WHERE (a IS NULL) IS UNKNOWN) AS u, count(*) FILTER (WHERE (a IS NULL) IS NOT UNKNOWN) AS k FROM rs_n$$),
+	('is unknown raising', $$SELECT count(*) FILTER (WHERE ((1 / (a - 7)) IS NULL) IS UNKNOWN) AS u FROM rs_n$$),
 	('not of a row', $$SELECT count(*) FILTER (WHERE NOT (ROW(a, b) IS NULL)) AS n, sum(id) FILTER (WHERE NOT (ROW(a, b) IS NOT NULL)) AS s FROM rs_n$$)
 ) v(name, q) ORDER BY 1;
-     name     | scan | same 
---------------+------+------
- is unknown   | t    | same
- not of a row | t    | same
-(2 rows)
+        name        | scan | same 
+--------------------+------+------
+ is unknown         | t    | same
+ is unknown raising | t    | same
+ not of a row       | t    | same
+(3 rows)
 
 -- a DISTINCT of first_value over the partitions of a window, ordered otherwise than the window partitions (k DESC): the first row of each partition by o, whatever plan dedups
 CREATE TABLE rs_fv (k int, o int, v int) USING sift_table;
@@ -36,31 +38,63 @@ SELECT name, runs_in_scan(q) AS scan, same(q) FROM (VALUES
  k desc nulls last | t    | same
 (2 rows)
 
--- a group key joined to a filtered table of keys by an equality of another collation than the group's: the groups are not chosen before they are made
-CREATE TABLE rs_f (k text COLLATE rs_ci, v int) USING sift_table;
-INSERT INTO rs_f SELECT CASE WHEN i % 2 = 0 THEN 'a' ELSE 'A' END, i FROM generate_series(1, 200) i;
+-- a group key joined to a filtered table of keys: the groups are chosen before they are made (Lookup Joins) only by an equality of the group's collation, and never through a policy
+CREATE FUNCTION keyed(q text) RETURNS bool LANGUAGE plpgsql AS $$
+DECLARE l text; BEGIN
+	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
+		IF l ~ 'Lookup Joins' THEN RETURN true; END IF;
+	END LOOP;
+	RETURN false;
+END $$;
+CREATE TABLE rs_f (k text COLLATE "C", v int) USING sift_table;
+INSERT INTO rs_f SELECT CASE WHEN i % 2 = 0 THEN 'a' ELSE 'A' END || (i % 50), i FROM generate_series(1, 20000) i;
 CREATE TABLE rs_d (id text COLLATE "C", name text);
-INSERT INTO rs_d VALUES ('A', 'x');
-ANALYZE rs_f, rs_d;
-SELECT name, runs_in_scan(q) AS scan, same(q) FROM (VALUES
-	('key push', $$SELECT a.k, a.c FROM (SELECT k, count(*) c FROM rs_f GROUP BY k) a JOIN rs_d d ON d.id = a.k COLLATE "C" WHERE d.name = 'x'$$)
+INSERT INTO rs_d VALUES ('A1', 'x'), ('a2', 'y');
+CREATE TABLE rs_dci (id text COLLATE rs_ci, name text);
+INSERT INTO rs_dci VALUES ('A1', 'x'), ('a2', 'y');
+CREATE TABLE rs_dp (id text COLLATE "C", name text, tenant text);
+INSERT INTO rs_dp VALUES ('A1', 'x', 'other'), ('A3', 'x', 'rs_role');
+ALTER TABLE rs_dp ENABLE ROW LEVEL SECURITY;
+CREATE POLICY rs_dp_tenant ON rs_dp USING (tenant = current_user);
+CREATE ROLE rs_role;
+GRANT SELECT ON rs_f, rs_dp TO rs_role;
+ANALYZE rs_f, rs_d, rs_dci, rs_dp;
+SELECT name, keyed(q), same(q) FROM (VALUES
+	('key push', $$SELECT a.k, a.c FROM (SELECT k, count(*) c FROM rs_f GROUP BY k) a JOIN rs_d d ON d.id = a.k WHERE d.name = 'x'$$),
+	('key push ci column', $$SELECT a.k, a.c FROM (SELECT k, count(*) c FROM rs_f GROUP BY k) a JOIN rs_dci d ON d.id = a.k WHERE d.name = 'x'$$)
+) v(name, q) ORDER BY 1;
+        name        | keyed | same 
+--------------------+-------+------
+ key push           | t     | same
+ key push ci column | f     | same
+(2 rows)
+
+SET ROLE rs_role;
+SELECT name, keyed(q), same(q) FROM (VALUES
+	('key push policy', $$SELECT a.k, a.c FROM (SELECT k, count(*) c FROM rs_f GROUP BY k) a JOIN rs_dp d ON d.id = a.k WHERE d.name = 'x'$$)
 ) v(name, q);
-   name   | scan | same 
-----------+------+------
- key push | t    | same
+      name       | keyed | same 
+-----------------+-------+------
+ key push policy | f     | same
 (1 row)
 
--- a window partitioned in a nondeterministic collation over groups the scan sorts in another: 'a' and 'A' stay one partition
+RESET ROLE;
+-- a window partitioned in a nondeterministic collation over groups the scan sorts in another, or by an expression of the key: 'a' and 'A' stay one partition
 CREATE TABLE rs_w (k text COLLATE "C", v int) USING sift_table;
-INSERT INTO rs_w SELECT (ARRAY['A', 'B', 'a', 'b'])[1 + i % 4], i FROM generate_series(1, 400) i;
+INSERT INTO rs_w SELECT (ARRAY['A', 'B', 'a', 'b', NULL])[1 + i % 5], i FROM generate_series(1, 400) i;
 ANALYZE rs_w;
 SELECT name, runs_in_scan(q) AS scan, same(q) FROM (VALUES
-	('window ci over C', $$SELECT k, sum(v), count(*) OVER (PARTITION BY k COLLATE rs_ci) FROM rs_w GROUP BY k ORDER BY k COLLATE rs_ci, k$$)
-) v(name, q);
-       name       | scan | same 
-------------------+------+------
- window ci over C | t    | same
-(1 row)
+	('window ci over C', $$SELECT * FROM (SELECT k, sum(v), count(*) OVER (PARTITION BY k COLLATE rs_ci) FROM rs_w GROUP BY k) w ORDER BY k$$),
+	('window ci by expr', $$SELECT * FROM (SELECT k, sum(v), count(*) OVER (PARTITION BY k COLLATE rs_ci) FROM rs_w GROUP BY k) w ORDER BY coalesce(k, 'a') COLLATE rs_ci$$),
+	('window ci by case', $$SELECT * FROM (SELECT k, sum(v), count(*) OVER (PARTITION BY k COLLATE rs_ci) FROM rs_w GROUP BY k) w
+		ORDER BY (CASE WHEN k COLLATE "C" = 'A' THEN 'x' ELSE 'z' END) COLLATE rs_ci$$)
+) v(name, q) ORDER BY 1;
+       name        | scan | same 
+-------------------+------+------
+ window ci by case | t    | same
+ window ci by expr | t    | same
+ window ci over C  | t    | same
+(3 rows)
 
 -- GROUP BY the partition key in a collation whose equal values span partitions: each group is made over every partition
 CREATE TABLE rs_p (k text COLLATE rs_ci, v int) PARTITION BY LIST (k COLLATE "C");
@@ -94,10 +128,11 @@ SELECT name, runs_in_scan(q) AS scan, same(q) FROM (VALUES
 
 -- = ANY of an array an outer row gives: the partitions of each row, not those of the first
 CREATE TABLE rs_pp (k int, v int) PARTITION BY LIST (k);
-CREATE TABLE rs_pp1 PARTITION OF rs_pp FOR VALUES IN (1) USING sift_table;
-CREATE TABLE rs_pp2 PARTITION OF rs_pp FOR VALUES IN (2) USING sift_table;
-CREATE TABLE rs_pp3 PARTITION OF rs_pp FOR VALUES IN (3) USING sift_table;
+CREATE TABLE rs_pp1 PARTITION OF rs_pp FOR VALUES IN (1);
+CREATE TABLE rs_pp2 PARTITION OF rs_pp FOR VALUES IN (2);
+CREATE TABLE rs_pp3 PARTITION OF rs_pp FOR VALUES IN (3);
 INSERT INTO rs_pp SELECT 1 + i % 3, i FROM generate_series(1, 300) i;
+CREATE INDEX rs_pp_col ON rs_pp USING sift_col (k, v);
 CREATE TABLE rs_o (id int, keys int[]);
 INSERT INTO rs_o VALUES (1, '{1}'), (2, '{2,3}'), (3, '{3}'), (4, NULL);
 ANALYZE rs_pp, rs_o;
@@ -107,8 +142,8 @@ SELECT name, runs_in_scan(q) AS scan, same(q) FROM (VALUES
 ) v(name, q) ORDER BY 1;
       name      | scan | same 
 ----------------+------+------
- correlated any | f    | same
- lateral any    | f    | same
+ correlated any | t    | same
+ lateral any    | t    | same
 (2 rows)
 
 -- a WHERE of a group moved to HAVING would make the aggregate read the rows of the groups it drops: none may raise
@@ -154,6 +189,7 @@ SELECT name, runs_in_scan(q) AS scan, same(q) FROM (VALUES
 SELECT 'Infinity'::numeric(10, 2);
 ERROR:  numeric field overflow
 DETAIL:  A field with precision 10, scale 2 cannot hold an infinite value.
-DROP TABLE rs_n, rs_fv, rs_f, rs_d, rs_w, rs_p, rs_g, rs_pp, rs_o, rs_h, rs_hk, rs_j;
+DROP TABLE rs_n, rs_fv, rs_f, rs_d, rs_dci, rs_dp, rs_w, rs_p, rs_g, rs_pp, rs_o, rs_h, rs_hk, rs_j;
 DROP COLLATION rs_ci;
-DROP FUNCTION same(text), runq(text, bool), pushed(text), outcome(text, bool), runs_in_scan(text);
+DROP FUNCTION same(text), runq(text, bool), pushed(text), outcome(text, bool), runs_in_scan(text), keyed(text);
+DROP ROLE rs_role;
