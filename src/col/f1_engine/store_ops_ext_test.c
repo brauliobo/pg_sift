@@ -101,7 +101,7 @@ sift_test_f1_ops(PG_FUNCTION_ARGS)
 	bool		nulls[7] = {false};
 	int			dim = -1,
 				meas = -1;
-	const bool	cube = ops->preagg->keeps_cubes(relid, is_table) && cube_leaves(relid, is_table, &dim, &meas);
+	const bool	cube = ops->preagg != NULL && ops->preagg->keeps_cubes(relid, is_table) && cube_leaves(relid, is_table, &dim, &meas);
 
 	if (get_call_result_type(fcinfo, NULL, &desc) != TYPEFUNC_COMPOSITE)
 		elog(ERROR, "return type must be a row type");

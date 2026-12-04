@@ -59,6 +59,7 @@ CHECKS+=(
 	'errors		scripts/check/errors.sh'
 	'paging		scripts/check/paging.sh --selftest && scripts/check/paging.sh'
 	'pg-catch	scripts/check/pg-catch.sh --selftest && scripts/check/pg-catch.sh'
+	'pg-struct	python3 -I scripts/check/pg-struct.py --selftest && python3 -I scripts/check/pg-struct.py'
 	'cache-budget	scripts/check/cache-budget.sh --selftest && scripts/check/cache-budget.sh'
 	'null-results	scripts/check/null.sh --selftest && scripts/check/null.sh'
 	'locks		scripts/check/locks.sh --selftest && scripts/check/locks.sh'

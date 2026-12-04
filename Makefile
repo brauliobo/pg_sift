@@ -103,7 +103,7 @@ include $(dir $(SIFT_MK))scripts/build/harden.mk
 # make check only runs scripts/ci.sh, which builds and installs on its own; PGXS would
 # claim "check" is unsupported, so it is not included for these goals (SIFT_DEV_GOALS). pg-assert and pg-valgrind build the PostgreSQL of the `assert`
 # and `valgrind` CI lanes once into a cache outside the repo (scripts/build/pg-assert.sh; PG_ASSERT_MAJOR=17 for the 17 branch).
-SIFT_DEV_GOALS := check lint dev-check check-scaling-ops f2-perf-gate pg-assert pg-valgrind
+SIFT_DEV_GOALS := check lint dev-check check-scaling-ops f2-perf-gate pg-assert pg-valgrind analyze memsafe-gate
 ifeq ($(filter $(SIFT_DEV_GOALS),$(MAKECMDGOALS)),)
 include $(PGXS)
 

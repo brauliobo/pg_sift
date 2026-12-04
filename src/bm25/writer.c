@@ -19,7 +19,6 @@ struct SiftSegmentWriter
 	MemoryContext mcxt;
 	SiftStreamWriter *sw;
 	SiftScoreRef ref;
-	SiftSegHeaderData hdr;
 	uint64		ndocs;
 	uint64		sum_dl;
 	SiftKey		last;
@@ -67,6 +66,7 @@ struct SiftSegmentWriter
 	/* a writer of a range of the terms (sift_segw_begin_range): the dictionary entries go to this file instead of dw */
 	BufFile    *ent;
 	uint64		nterms;
+	SiftSegHeaderData hdr;		/* last: it ends in a flexible array */
 };
 
 static void
@@ -186,7 +186,10 @@ sift_segw_fields(SiftSegmentWriter *w, int nfields)
 	SIFT_INVARIANT(w->ndocs == 0 && nfields > 0 && nfields <= SIFT_MAX_FIELDS, "sift: field lengths after the first doc, or %d of them", nfields);
 #ifdef SIFT_TESTING
 	if (sift_test_segfmt > 0 && sift_test_segfmt < SIFT_SEGFMT_FIELDDL)
+	{
+		MemoryContextSwitchTo(old);
 		return;					/* the test writes a format that has none */
+	}
 #endif
 	w->nf = nfields;
 	w->fmt = Max(w->fmt, SIFT_SEGFMT_FIELDLIVE);

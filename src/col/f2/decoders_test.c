@@ -204,7 +204,7 @@ blob_case(Case *c)
 	const uint32 raw_len = c->mode == 1 ? 65536 : (c->mode == 2 ? (uint32) MaxAllocSize + 1 : (c->mode == 3 ? 0 : 16));
 	SiftExtent	ext[4];
 	SiftPartBulkWriter w;
-	char		page_bytes[16] = "0123456789abcdef";
+	char		page_bytes[] = "0123456789abcdef";
 	SiftTblBlobRef *ref;
 	char	   *unaligned;
 	int			next = sift_fsm_alloc_stream(c->rel, 1, ext, 4);

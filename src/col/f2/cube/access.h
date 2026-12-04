@@ -107,9 +107,11 @@ static inline void
 sift_scope_bytes_read(const SiftScopeSection *s, uint64 off, uint64 len, void *dst)
 {
 	sift_scope_bytes_check(s, off, len);
+	if (len == 0)
+		return;
 	if (s->p != NULL)
 		memcpy(dst, s->p + off, len);
-	else if (len != 0)
+	else
 		s->read(s->arg, s->off + off, len, dst);
 }
 

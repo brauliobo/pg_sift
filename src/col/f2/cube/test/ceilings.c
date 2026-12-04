@@ -206,7 +206,7 @@ scope_scenario_ceilings(TCheck *t)
 		SiftScopeMonthBucket bk = {.month_id = 202601, .flags = SIFT_MMAP_LIST16, .count = 2, .data_off = sizeof(mh) + sizeof(bk)};
 		uint16		ords[2] = {1, 3};
 		StringInfoData mm;
-		char		marker[8] = "MMJUMP01";
+		char		marker[8] = {'M', 'M', 'J', 'U', 'M', 'P', '0', '1'};
 		SiftKeyRec	recs[2];
 		SiftEmit	em = {0};
 		JumpSink	js = {0};

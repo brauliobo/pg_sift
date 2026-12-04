@@ -142,7 +142,7 @@ typedef struct HybridState
 	Tuplestorestate *or_rows;
 	TupleTableSlot *or_slot;
 	SiftU64Set	or_taken;
-	uint32		or_taken_max;
+	uint64		or_taken_max;
 	bool		or_overflow;
 	bool		or_col_empty;
 	bool		or_matches;		/* SIFT_HYB_OR: the keys are all read */
