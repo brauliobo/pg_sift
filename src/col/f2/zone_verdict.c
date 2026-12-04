@@ -128,17 +128,20 @@ int_verdict(const SiftColDef *d, const SiftColPred *p, const SiftZone *z, SiftPr
 		case SIFT_COLOP_GE:
 			return z->max < c ? Z_NONE : every && z->min >= c ? Z_ALL : Z_MAYBE;
 		case SIFT_COLOP_IN:
-			if (ps != NULL && p->nvals > SIFT_F2_MAX_RANGES)
+			if (ps != NULL && (p->nvals > SIFT_F2_MAX_RANGES || (every && z->min < z->max)))
 			{
 				uint32		n;
 				const int64 *vals = sift_f2_pred_i64_set(ps, p, &n);
 
 				any = sift_set_meets_i64(vals, n, z->min, z->max);
+				in_all = every && sift_set_covers_i64(vals, n, z->min, z->max);
 			}
 			else
+			{
 				for (int j = 0; j < p->nvals && !any; j++)
 					any = !p->vals[j].isnull && p->vals[j].v.i >= z->min && p->vals[j].v.i <= z->max;
-			in_all = every && z->min == z->max;
+				in_all = every && z->min == z->max;
+			}
 			return !any ? Z_NONE : in_all ? Z_ALL : Z_MAYBE;
 		default:
 			return Z_MAYBE;

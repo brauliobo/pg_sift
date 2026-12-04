@@ -285,7 +285,9 @@ typedef struct SiftColPrune
 	int			range_head;		/* 1 + leaf of a table range, or 0 for ordinary leaf predicates */
 	Oid			range_type;
 	const struct SiftSipFilter *sip;	/* runtime join filter for Layer A granule pruning; NULL: none */
-	int			sip_col;		/* leaf id tested against sip */
+	const int64 *set;			/* the sorted distinct keys of a join (agg/star/star.h SSP_EXACT): a granule whose zone of key_col holds none is not read; NULL: none */
+	uint32		nset;
+	int			key_col;		/* leaf id tested against sip or set */
 	struct SiftSipStats *sip_stats;	/* optional granule probe/prune counters */
 } SiftColPrune;
 

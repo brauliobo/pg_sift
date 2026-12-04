@@ -106,6 +106,18 @@ sift_set_meets_i64(const int64_t *set, uint32_t n, int64_t lo, int64_t hi)
 	return a < n && set[a] <= hi;
 }
 
+/* does the sorted set of distinct integers hold every integer of [lo, hi]? */
+static inline bool
+sift_set_covers_i64(const int64_t *set, uint32_t n, int64_t lo, int64_t hi)
+{
+	const uint64_t span = (uint64_t) hi - (uint64_t) lo;
+	uint32_t	a = 0,
+				b = n;
+
+	SIFT_BISECT(uint32_t, m, a, b, set[m] < lo);
+	return span < (uint64_t) (n - a) && set[a] == lo && set[a + span] == hi;
+}
+
 /*
  * defines the static function NAME(T *a, size_t n) that sorts an array in place with LESS(x, y) (pointers: does *x sort before *y?) compared in line, where qsort
  * calls a function for each comparison. Introsort: quicksort on the median of three, heapsort when it recurses too deep, insertion sort under 16 elements. Not stable;

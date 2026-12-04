@@ -36,7 +36,7 @@ extern bool sift_agg_unnest_tests_seed(AggPlan *p, GroupPathExtraData *extra, co
 /* The flag of the test of the split EXISTS sp with the constant value (the virtual attribute SIFT_AGG_XFLAG_VATT + it); -1: the plan has none */
 extern int	sift_agg_unnest_split_flag(const AggPlan *p, const SubPlan *sp, const Const *value);
 /* The tests of sift_agg_unnest_tests_seed when the statement has some the scan decides; false, with no Ext, otherwise. A plan so seeded compiles with sift_agg_unnest_exists_compile, and
- * its scan costs sift_agg_unnest_exists_cost more: the operators its tests take for each row of the table */
+ * its scan costs sift_agg_unnest_exists_cost more: the operators its tests take for each row of the table the scan reads (sift_agg_unnest_read_share) */
 extern bool sift_agg_unnest_exists_seed(AggPlan *p, GroupPathExtraData *extra);
 extern bool sift_agg_unnest_exists_compile(AggPlan *p, GroupPathExtraData *extra, List *group_exprs);
 extern Cost sift_agg_unnest_exists_cost(const AggPlan *p);

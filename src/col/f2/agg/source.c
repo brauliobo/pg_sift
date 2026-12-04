@@ -714,7 +714,7 @@ sift_f2_agg_source_open(EState *estate, const SiftAggInput *in, const SiftAggVex
 	s->opts.nan_leaves = numeric_leaves(s);
 	if (in->sip != NULL && in->sip_slot >= 0 && in->sip_slot < in->ncols)
 	{
-		s->sip_zone = (SiftColPrune) {.sip = in->sip,.sip_col = s->leaf[in->sip_slot],.sip_stats = in->sip_stats};
+		s->sip_zone = (SiftColPrune) {.sip = in->sip,.key_col = s->leaf[in->sip_slot],.sip_stats = in->sip_stats};
 		s->opts.zones = &s->sip_zone;
 		s->opts.nzones = 1;
 	}

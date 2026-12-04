@@ -291,7 +291,7 @@ test_zones_sip_falls_through_to_preds(void)
 
 	/* z carries BOTH a passing SIP filter on col 0 AND a normal predicate (col 1 = 999) ruled out by zone [1..10]. */
 	z.sip = &fake_sip;
-	z.sip_col = 0;
+	z.key_col = 0;
 	z.sip_stats = &stats;
 	z.preds = &pred;
 	z.npreds = 1;
@@ -300,9 +300,9 @@ test_zones_sip_falls_through_to_preds(void)
 				"passing SIP must fall through to normal preds and prune granule");
 	SIFT_CHECK(stats.granules_probed == 1);
 
-	/* tree_leaves must mark BOTH sip_col (0) and pred col (1). */
+	/* tree_leaves must mark BOTH key_col (0) and pred col (1). */
 	sift_f2_zones_leaves(&f2s, leaves);
-	SIFT_CHECKF(leaves[0] && leaves[1], "sift_f2_zones_leaves must mark both sip_col and pred cols");
+	SIFT_CHECKF(leaves[0] && leaves[1], "sift_f2_zones_leaves must mark both key_col and pred cols");
 
 	/* Also verify range_head is evaluated after SIP passes (mock range_zone has nvalues=0 -> prune). */
 	z.npreds = 0;
@@ -315,6 +315,32 @@ test_zones_sip_falls_through_to_preds(void)
 	z.range_head = 0;
 	SIFT_CHECKF(sift_f2_zone_admits(NULL, &schema, NULL, &z, 0, 100, NULL, 0, NULL),
 				"SIP-only prune node must admit granule when SIP passes");
+}
+
+/* ---- Test 2b: zones.c the sorted keys of a join rule out a granule whose zone holds none of them ---- */
+static void
+test_zones_key_set_bisects(void)
+{
+	SiftColDef	defs[1] = {{.id = 0,.store = SIFT_COLS_INT,.parent = -1,.lane = 0}};
+	SiftColSchema schema = {.ncols = 1,.cols = defs};
+	const int64 outside[] = {-5, 0, 101, 200, 70000},
+				inside[] = {-5, 0, 100, 200},
+				none[] = {1};
+	SiftColPrune z = {.set = outside,.nset = lengthof(outside),.key_col = 0};
+	bool		leaves[1] = {false};
+	F2Scan		f2s = {.zones = &z,.nzones = 1};
+
+	mock_pin_zones[0][0] = (SiftZone) {.min = 1,.max = 100,.nnull = 0,.flags = 0};
+	SIFT_CHECKF(!sift_f2_zone_admits(NULL, &schema, NULL, &z, 0, 100, NULL, 0, NULL), "keys on both sides of the zone and none in it must rule the granule out");
+	z.set = inside;
+	z.nset = lengthof(inside);
+	SIFT_CHECKF(sift_f2_zone_admits(NULL, &schema, NULL, &z, 0, 100, NULL, 0, NULL), "a key at the edge of the zone must admit the granule");
+	z.set = none;
+	z.nset = lengthof(none);
+	mock_pin_zones[0][0] = (SiftZone) {.flags = SIFT_ZONE_NONE};
+	SIFT_CHECKF(sift_f2_zone_admits(NULL, &schema, NULL, &z, 0, 100, NULL, 0, NULL), "a zone with no range must admit the granule");
+	sift_f2_zones_leaves(&f2s, leaves);
+	SIFT_CHECKF(leaves[0], "sift_f2_zones_leaves must mark the key column of a key set");
 }
 
 /* ---- Test 3: hybrid_splice.c preserves SIFT_SKIP_DESC_EXPLICIT under zero auto budget ---- */
@@ -381,6 +407,7 @@ main(void)
 {
 	test_card_ensure_col_manifest_shrink();
 	test_zones_sip_falls_through_to_preds();
+	test_zones_key_set_bisects();
 	test_hybrid_splice_preserves_explicit_skip();
 	return sift_check_summary();
 }

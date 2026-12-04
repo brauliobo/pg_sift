@@ -219,6 +219,7 @@ add_arm(TwoPlan *t, RelOptInfo *rel, List *vars)
 		a->cols = lappend(a->cols, get_tle_by_resno(q->targetList, v->varattno)->expr);
 	a->path = &create_subqueryscan_path(t->root, rel, path, false, NIL, NULL)->path;
 	a->path->pathtarget = cell_target(t->root, vars);
+	a->path->rows = path->rows;
 	t->narms++;
 	return true;
 }
@@ -536,13 +537,15 @@ arm_id_attno(const TwoPlan *t)
 
 /*
  * The arms as they cost, and the fold of their cells into the outer groups: a hash lookup and a fold for each key and aggregate, as PostgreSQL's grouping prices them, without
- * the Append and the grouping node above the arms
+ * the Append and the grouping node above the arms. An arm gives the cells its scan estimates (add_arm), not the rows PostgreSQL guesses of its sub-select (100 a call of a function that
+ * returns a set); the rows of the join to the spine scale with them
  */
 static void
 add_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having)
 {
 	CustomPath *cp = makeNode(CustomPath);
 	double		cells = 0,
+				pg_cells = 0,
 				groups = 1;
 	const double normal = cheapest_total(output_rel, &groups);
 	List	   *arms = NIL;
@@ -552,6 +555,7 @@ add_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having)
 	for (int i = 0; i < t->narms; i++)
 	{
 		cells += t->arm[i].path->rows;
+		pg_cells += t->arm[i].rel->rows;
 		cp->path.startup_cost += t->arm[i].path->total_cost;
 		cp->path.parallel_safe &= t->arm[i].path->parallel_safe;
 		arms = lappend(arms, t->arm[i].path);
@@ -563,7 +567,7 @@ add_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having)
 		cp->path.startup_cost += t->spine.path->total_cost + (t->spine.path->rows + cells) * cpu_operator_cost * npairs;
 		cp->path.parallel_safe &= t->spine.path->parallel_safe;
 		arms = lappend(arms, t->spine.path);
-		cells = t->input->rows;
+		cells = t->input->rows * cells / Max(pg_cells, 1.0);
 	}
 	cp->path.startup_cost += cells * cpu_operator_cost * (t->spec->nkeys + t->spec->naggs);
 	if (sorted && groups > 1)
