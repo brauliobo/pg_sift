@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# A cut of the end of a sift_col file whose free blocks wait in the quarantine for a standby (hot_standby_feedback holds the horizon, sift.standby_conflicts = off) is not tried: the
+# AccessExclusiveLock it would take frees nothing, as the cut under the lock reclaims only what the standby is past. A reader's lock on the index would make every such try count as
+# blocked; none is counted while the standby pins the blocks, and the cut runs once the standby lets them go.
+((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
+. "${SIFT_REPO:?}/test/t/lib/common.bash"
+
+ROWS=$(knob SIFT_SHRINK_PINNED_ROWS 300000 100000)
+GRANULE_ROWS=$(knob SIFT_SHRINK_PINNED_GRANULE_ROWS 8192 2048)
+plan 4
+node_init primary 2 "wal_level = replica
+max_wal_senders = 4
+wal_keep_size = 256MB
+autovacuum = off
+sift.test_create_format1 = off
+sift.standby_conflicts = off
+sift.async_maintenance = off
+sift.test_limits = 'f2_granule_rows=$GRANULE_ROWS'"
+node_start primary || bail "primary start failed"
+sql primary "CREATE EXTENSION pg_sift" "CREATE TABLE sh (id int, v int)" "INSERT INTO sh SELECT g, g FROM generate_series(1, $ROWS) g" \
+	"CREATE INDEX sh_ix ON sh USING sift_col (id, v)" >/dev/null || bail "setup failed"
+node_clone primary standby 3 "hot_standby_feedback = on
+wal_receiver_status_interval = 1s"
+node_start standby || bail "standby start failed"
+catchup primary standby || bail "the standby did not catch up"
+
+S=$(dir standby)
+sess_open standby snap
+sess_say snap "BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM sh; \\echo held"
+wait_for "grep -q '^held$' '$S/snap.out'" 30 || bail "the standby snapshot was not taken"
+feedback_xmin() { sql primary "SELECT coalesce(xmin::text, 'none') FROM pg_replication_slots WHERE slot_name = 'standby'"; }
+pinned() { [[ $(feedback_xmin) != none ]]; }
+wait_for pinned 30 || bail "the standby does not hold the horizon"
+
+sql primary "DELETE FROM sh WHERE id > 1000" >/dev/null || bail "delete"
+for _ in 1 2 3; do sql primary "VACUUM sh" >/dev/null || bail "vacuum"; done
+out=$(sql primary "SELECT free_blocks - reusable_blocks >= 4 AND reusable_blocks < 4 FROM sift.index_info('sh_ix')")
+check "the blocks the compaction freed wait in the quarantine for the standby, none is reusable" test "$out" == t
+
+P=$(dir primary)
+sess_open primary rd
+sess_say rd "BEGIN; SET enable_seqscan = off; SELECT count(*) FROM sh WHERE id < 0; \\echo held"
+wait_for "grep -q '^held$' '$P/rd.out'" 30 || bail "the reader did not take its lock"
+out=$(sql primary "CREATE EXTENSION IF NOT EXISTS pg_sift_test" "SELECT lock_skipped, blocks_truncated FROM sift._test_f2_tail_shrink('sh_ix')")
+check "the cut whose free blocks the standby pins does not try the lock a reader holds" test "$out" == "f|0"
+sess_say rd "COMMIT;"
+sess_close rd
+
+sess_say snap "COMMIT;"
+sess_close snap
+sql standby "ALTER SYSTEM SET hot_standby_feedback = off" "SELECT pg_reload_conf()" >/dev/null
+released() { [[ $(feedback_xmin) == none ]]; }
+wait_for released 30 || bail "the standby still holds the horizon"
+shrunk() { [[ $(sql primary "SELECT last_shrink IS NOT NULL FROM sift.space('sh_ix')") == t ]]; }
+for _ in $(seq 6); do shrunk && break; sql primary "VACUUM sh" >/dev/null || bail "vacuum"; done
+out=$(shrunk && echo t)
+check "once the standby lets the blocks go, the cut runs" test "$out" == t
+catchup primary standby || bail "the standby did not catch up after the cut"
+check "the standby reads the cut index as the primary does" test "$(sql standby "SET enable_seqscan = off" "SELECT count(*), sum(v) FROM sh WHERE id > 0")" == "$(sql primary "SET enable_seqscan = off" "SELECT count(*), sum(v) FROM sh WHERE id > 0")"
+finish

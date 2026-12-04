@@ -33,6 +33,7 @@ typedef struct FsmCtx
 	bool		exclusive;		/* the caller holds AccessExclusiveLock on the relation: no scan, and so no reader of an older manifest, exists, whatever the safexid of a retired extent (core/f1/freelist/freelist.c, space mode) */
 	FullTransactionId standby_horizon;	/* valid with exclusive: a standby streams, whose queries a scan of this primary does not see, and an extent is reclaimed once its safexid precedes this */
 	bool		reclaimed_batch;
+	bool		coalesced;		/* sift_fsm_coalesce_lists ran: one bounded pass per call of the allocator */
 	bool		in_reclaim;		/* reclaim_locked is under way: it needs pages of the slabs itself and must not be asked to reclaim from inside */
 	bool		trim_inner_slabs;
 	bool		keep_empty;		/* the slabs with no page in use are not given back (sift_fsm_recycle_empty_slabs): the caller made them to fill them */
@@ -78,6 +79,8 @@ extern void sift_fsm_xlog_done(FsmCtx *c, SiftXlog *x);
 /* The PG_CATCH of a record x under the ctx (x where a longjmp keeps it): its pages but block 0 go, holdoff the count before the first of them was locked */
 extern void sift_fsm_xlog_catch(FsmCtx *c, SiftXlog *x, uint32 holdoff);
 extern void sift_fsm_reclaim_batch(FsmCtx *c);
+extern bool sift_fsm_coalesce_lists(FsmCtx *c);
+extern uint64 sift_fsm_quarantine_cuttable(Relation rel, const SiftFsmMetaPageData *m, FullTransactionId standby);
 extern uint64 sift_fsm_reclaim_locked(FsmCtx *c, BlockNumber *new_hw);
 
 /* fsm/slab.c: the slabs of the root and the claim of a slab */

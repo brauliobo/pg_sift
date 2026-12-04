@@ -258,7 +258,8 @@ replan_due(Relation rel, const SiftPartitionEntry *e, FullTransactionId horizon,
  * The groups of one partition, compacted in the order of the plan while the bytes written stay under budget (and, in a worker, while the pacer does not ask it to yield); the bytes written are
  * added to *written. A worker asks the pacer once its step has written: a higher tier that waits for a worker (of another database, say) would otherwise send every turn of this one back
  * with nothing done. MORE: the budget or the pacer stopped it with groups left, or (in a worker) the groups it wrote leave parts to be planned again, as the plan makes one group of a tier, as
- * many parts as the budget holds; DEFERRED: a group found a deletion that is not settled, or the partition under another compaction, and is planned again by a later step.
+ * many parts as the budget holds; DEFERRED: a group found a deletion that is not settled, or the partition under another compaction, and is planned again by a later step (BUSY, the
+ * shorter wait, when the partition holds SIFT_COMPACT_L0_FANOUT level-0 parts or more).
  */
 static int
 group_old_descs(const SiftPartDesc *parts, int np, const uint64 *gens, int ngens, SiftPartDesc *out)
@@ -380,7 +381,7 @@ compact_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEnt
 		if (!ok && paced != NULL)
 			sift_maint_skip(SIFT_SKIP_UNSETTLED_DV);
 		if (!ok)
-			r = SIFT_MSTEP_DEFERRED;
+			r = e->l0_count >= SIFT_COMPACT_L0_FANOUT ? SIFT_MSTEP_BUSY : SIFT_MSTEP_DEFERRED;
 		*written += res.bytes_out;
 		sift_f2_trace_step(1, res.bytes_out);
 		MemoryContextSwitchTo(old);
@@ -499,8 +500,7 @@ maint_request_opts(Relation rel, SiftMaintKind kind, int tier, uint32 urgency, u
 		foreach_ptr(SiftMaintReq, prev, asked)
 			if (prev->rel == req.rel && prev->kind == kind && prev->part_id == part_id)
 			{
-				prev->wake_backoff |= wake_backoff;
-				prev->urgency = Max(prev->urgency, urgency);
+				sift_maint_req_merge(prev, &req);
 				break;
 			}
 		return true;
@@ -544,6 +544,8 @@ compaction_due(Relation rel, const SiftPartitionEntry *e)
 static int
 compact_tier_for(const SiftPartitionEntry *e)
 {
+	if (e->l0_count >= SIFT_COMPACT_L0_MAX)
+		return SIFT_TIER_P0;
 	return e->l0_count >= SIFT_COMPACT_L0_FANOUT ? SIFT_TIER_P1 : SIFT_TIER_P2;
 }
 
@@ -552,7 +554,12 @@ sift_f2_maint_note_parts(Relation rel, const SiftPartitionEntry *entries, int n,
 {
 	for (int i = 0; i < n; i++)
 		if (compaction_due(rel, &entries[i]) && (wanted == NULL || wanted(&entries[i], arg)))
-			(void) sift_f2_maint_request_tier(rel, SIFT_MK_COMPACT_PART, compact_tier_for(&entries[i]), entries[i].part_id);
+		{
+			int			tier = compact_tier_for(&entries[i]);
+			bool		p0 = tier == SIFT_TIER_P0;
+
+			(void) maint_request_opts(rel, SIFT_MK_COMPACT_PART, tier, p0 ? (uint32) entries[i].l0_count : 0, entries[i].part_id, p0);
+		}
 }
 
 void
@@ -624,7 +631,11 @@ chain_after_compaction(Relation rel, int npartitions, bool scope_refreshed)
 static SiftMaintStep
 later_of(SiftMaintStep a, SiftMaintStep b)
 {
-	return a == SIFT_MSTEP_MORE || b == SIFT_MSTEP_MORE ? SIFT_MSTEP_MORE : a == SIFT_MSTEP_DEFERRED ? a : b;
+	if (a == SIFT_MSTEP_MORE || b == SIFT_MSTEP_MORE)
+		return SIFT_MSTEP_MORE;
+	if (a == SIFT_MSTEP_BUSY || b == SIFT_MSTEP_BUSY)
+		return SIFT_MSTEP_BUSY;
+	return a == SIFT_MSTEP_DEFERRED ? a : b;
 }
 
 /* The claimed partitions, compacted at the claim's tier; a claim of the whole relation (part_id 0) ends its step after the first partition that wrote or dropped parts, and seals only that one, so that one snapshot never holds the xmin horizon over all of them */

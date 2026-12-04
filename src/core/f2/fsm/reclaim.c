@@ -230,7 +230,7 @@ slab_blocks_add(SlabBlocks *b, const SiftFsmSlabDir *d, BlockNumber blk)
  * gives the full pass that follows the room, and no slab is claimed for lists that the pages just given back would hold.
  */
 static uint64
-repack_lists(FsmCtx *c, BlockNumber *new_hw)
+repack_lists(FsmCtx *c, BlockNumber *new_hw, bool relist)
 {
 	MemoryContext scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift fsm repack");
 	MemoryContext old = MemoryContextSwitchTo(scratch);
@@ -293,7 +293,7 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw)
 				}
 			}
 		}
-		if (new_hw == NULL && (meta_only ? metafree.n == 0 : queue.n == pending.n))
+		if (new_hw == NULL && !relist && (meta_only ? metafree.n == 0 : queue.n == pending.n))
 		{
 			sift_fsm_dir_free(&dir);
 			UnlockReleaseBuffer(rootbuf);
@@ -505,17 +505,68 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw)
 }
 
 #define RECLAIM_BATCH_EXTENTS	32
+#define RECLAIM_COALESCE_EXTENTS (8 * SIFT_FSM_PAGE_CAP)
+
+static uint64
+list_extents(const SiftFsmMetaPageData *m)
+{
+	uint64		n = m->quarantine_extents;
+
+	for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
+		n += m->class_free_extents[k];
+	return n;
+}
 
 /* Repacking coalesces both sides of a release when the complete lists fit in one bounded pass. */
 static bool
 fits_repack(Page root)
 {
 	const SiftFsmMetaPageData *m = FSMM(root);
-	uint64		n = m->quarantine_extents;
 
-	for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
-		n += m->class_free_extents[k];
-	return n <= RECLAIM_BATCH_EXTENTS && m->quarantine_blocks <= RECLAIM_BATCH_EXTENTS * SIFT_FSM_MAX_EXTENT && SLABS(root)->chain == 0;
+	return list_extents(m) <= RECLAIM_BATCH_EXTENTS && m->quarantine_blocks <= RECLAIM_BATCH_EXTENTS * SIFT_FSM_MAX_EXTENT && SLABS(root)->chain == 0;
+}
+
+/* The free lists written anew with their adjacent extents joined, once per call of the allocator and only while lists and queue fit RECLAIM_COALESCE_EXTENTS; false when it did not run */
+bool
+sift_fsm_coalesce_lists(FsmCtx *c)
+{
+	Buffer		rootbuf;
+	bool		fits;
+
+	if (c->in_reclaim || c->coalesced)
+		return false;
+	c->coalesced = true;
+	sift_fsm_ctx_exclusive(c);
+	rootbuf = sift_blk_read(c->rel, SIFT_FSM_BLKNO, BUFFER_LOCK_SHARE);
+	sift_fsm_check_root(c->rel, rootbuf);
+	fits = list_extents(FSMM(BufferGetPage(rootbuf))) <= RECLAIM_COALESCE_EXTENTS && SLABS(BufferGetPage(rootbuf))->chain == 0;
+	UnlockReleaseBuffer(rootbuf);
+	if (!fits)
+		return false;
+	c->in_reclaim = true;
+	(void) repack_lists(c, NULL, true);
+	c->in_reclaim = false;
+	return true;
+}
+
+/* The blocks of the quarantine a cut under AccessExclusiveLock reclaims: those whose safexid precedes the standby horizon (all of them when it is invalid) */
+uint64
+sift_fsm_quarantine_cuttable(Relation rel, const SiftFsmMetaPageData *m, FullTransactionId standby)
+{
+	ExtVec		queue = {0},
+				pages = {0};
+	uint64		n = 0;
+
+	if (!FullTransactionIdIsValid(standby) || m->quarantine_head == InvalidBlockNumber)
+		return m->quarantine_blocks;
+	sift_fsm_walk_list(rel, m->quarantine_head, SIFT_FSM_CLASS_QUEUE, &queue, &pages);
+	for (Size i = 0; i < queue.n; i++)
+		if (!FullTransactionIdIsValid(queue.v[i].safexid) || FullTransactionIdPrecedes(queue.v[i].safexid, standby))
+			n += queue.v[i].nblocks;
+	if (queue.v != NULL)
+		pfree(queue.v);
+	pfree(pages.v);
+	return n;
 }
 
 /* Rotate an unfinished page to the tail so an old snapshot cannot hide mature entries on later pages. */
@@ -633,7 +684,7 @@ sift_fsm_reclaim_batch(FsmCtx *c)
 	if (fits_repack(BufferGetPage(rootbuf)))
 	{
 		UnlockReleaseBuffer(rootbuf);
-		(void) repack_lists(c, NULL);
+		(void) repack_lists(c, NULL, false);
 		if (!c->keep_empty)
 			(void) sift_fsm_recycle_empty_slabs(c, RECLAIM_BATCH_EXTENTS);
 		c->in_reclaim = false;
@@ -716,7 +767,7 @@ sift_fsm_reclaim_locked(FsmCtx *c, BlockNumber *new_hw)
 
 	sift_fsm_ctx_exclusive(c);
 	c->in_reclaim = true;
-	freed = repack_lists(c, new_hw);
+	freed = repack_lists(c, new_hw, false);
 	if (outer && new_hw == NULL && !c->keep_empty)
 		(void) sift_fsm_recycle_empty_slabs(c, PG_UINT32_MAX);
 	c->in_reclaim = !outer;

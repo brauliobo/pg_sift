@@ -1,6 +1,7 @@
 /*
  * test/unit/col/f2/vac_sparse.c - hoisted global sparse VACUUM (col/f2/vac_sparse.c):
  *   - sift_vac_sparse_collect materializes sorted dead TIDs up to SIFT_SPARSE_VACUUM_BLOCKS and falls back above it
+ *   - sift_vac_sparse_collect gives up after its warm-up blocks when every offset is dead (the projection overflows max_dead)
  *   - sift_vac_sparse_probe_hash probes SEC_TID_HASH (V2 and V3) in hash-bucket order, verifies _tid, and skips DV-dead & col_delta-superseded rows
  */
 #define SIFT_S49_STANDALONE 1
@@ -134,6 +135,37 @@ test_collect(void)
 	sift_vm_dirty_free(&vm);
 }
 
+static uint64 dense_probes;
+
+static bool
+dense_vac_cb(ItemPointer tid, void *state)
+{
+	dense_probes++;
+	return true;
+}
+
+static void
+test_collect_dense_bails(void)
+{
+	const BlockNumber nheap = 1U << 19;
+	const int	nwords = (int) (nheap / SIFT_VM_BLOCKS_PER_WORD);
+	uint64	   *words = malloc((size_t) nwords * sizeof(uint64));
+	SiftVmDirtySet vm;
+	uint64	   *out = NULL;
+	int			nout = 0;
+
+	for (int w = 0; w < nwords; w++)
+		words[w] = SIFT_VM_ALL_VISIBLE_BITS & ~UINT64CONST(3) & ~(UINT64CONST(3) << 32);
+	sift_vm_dirty_init(&vm, nheap);
+	sift_vm_dirty_scan_words(&vm, 0, words, nwords);
+	dense_probes = 0;
+	SIFT_CHECK(!sift_vac_sparse_collect(&vm, dense_vac_cb, NULL, &out, &nout));
+	SIFT_CHECK(out == NULL && nout == 0);
+	SIFT_CHECKF(dense_probes <= (uint64) 33 * MaxHeapTuplesPerPage, "dense collect probed %llu offsets", (unsigned long long) dense_probes);
+	sift_vm_dirty_free(&vm);
+	free(words);
+}
+
 static void
 run_probe_hash_case(int ng, bool check_dv_and_remap)
 {
@@ -216,6 +248,7 @@ static void
 run_all(void *arg)
 {
 	test_collect();
+	test_collect_dense_bails();
 	run_probe_hash_case(4096, true);  /* V2 SEC_TID_HASH + DV + col_delta supersede */
 	run_probe_hash_case(70000, false); /* V3 SEC_TID_HASH (> 65,536 granules) */
 }
