@@ -348,7 +348,8 @@ sift_agg_spec_serial_why(PlannerInfo *root, const SiftAggSpec *s)
 	return sift_agg_spec_expr_serial_why(root, s);
 }
 
-/* The keys of the scan (indexqual, jsonqual) are bound by every process from the values the Gather passes it (agg/exec.c bind_params): only what is not parallel safe keeps them in the leader */
+/* The keys of the scan (indexqual) are bound by every process from the values the Gather passes it (agg/exec.c bind_params): only what is not parallel safe keeps them in the leader; jsonqual
+ * holds constants only, as value nodes that are no expression */
 const char *
 sift_agg_spec_expr_serial_why(PlannerInfo *root, const SiftAggSpec *s)
 {
@@ -356,7 +357,7 @@ sift_agg_spec_expr_serial_why(PlannerInfo *root, const SiftAggSpec *s)
 		if (leader_only(root, linitial(item)))
 			return "an expression it computes reads a value the leader sets or runs a function that is not parallel safe";
 	if (leader_only(root, (Node *) s->vqual) || leader_only(root, (Node *) s->filter) || leader_only(root, (Node *) s->prune_array) ||
-		!is_parallel_safe(root, (Node *) list_make2(s->indexqual, s->jsonqual)))
+		!is_parallel_safe(root, (Node *) s->indexqual))
 		return "a condition it tests reads a value the leader sets or runs a function that is not parallel safe";
 	if (leader_only(root, (Node *) s->topk_count) || leader_only(root, s->skip))
 		return "its LIMIT or OFFSET reads a value the leader sets or runs a function that is not parallel safe";

@@ -114,30 +114,32 @@ table_rows_ok(const AggPlan *p)
 	return true;
 }
 
-typedef bool (*ColTest) (const SiftAggCol *c);
+typedef bool (*ColTest) (const AggPlan *p, const SiftAggCol *c);
 
 /* a column the scan reads, not one it computes: a computed one passes by its inputs */
 static bool
-read_passes(const SiftAggCol *c, ColTest test)
+read_passes(const AggPlan *p, const SiftAggCol *c, ColTest test)
 {
-	return c->derive == 0 && test(c);
+	return c->derive == 0 && test(p, c);
 }
 
 /* a column the statement reads from the table, its fact or the elements, passes test: the keys, the arguments, the FILTER columns, the inputs of what the scan computes and of the residual of a join */
 static bool
-any_col(const SiftAggSpec *s, ColTest test)
+any_col(const AggPlan *p, ColTest test)
 {
+	const SiftAggSpec *s = &p->spec;
+
 	for (int i = 0; i < s->nkeys; i++)
-		if (read_passes(&s->key[i], test))
+		if (read_passes(p, &s->key[i], test))
 			return true;
 	for (int v = 0; v < sift_agg_spec_nvec(s); v++)
-		if (sift_agg_vec_col(s, v) != NULL && read_passes(sift_agg_vec_col(s, v), test))
+		if (sift_agg_vec_col(s, v) != NULL && read_passes(p, sift_agg_vec_col(s, v), test))
 			return true;
 	for (int i = 0; i < s->nfcols; i++)
-		if (read_passes(&s->fcol[i], test))
+		if (read_passes(p, &s->fcol[i], test))
 			return true;
 	for (int i = 0; s->ext != NULL && i < s->ext->nrcol; i++)
-		if (read_passes(&s->ext->rcol[i], test))
+		if (read_passes(p, &s->ext->rcol[i], test))
 			return true;
 	for (int k = 0; k < s->nderive; k++)
 	{
@@ -145,16 +147,16 @@ any_col(const SiftAggSpec *s, ColTest test)
 
 		if (s->derive[k].kind != SVD_PG_EXPR)
 		{
-			if (test(&s->derive[k].src))
+			if (test(p, &s->derive[k].src))
 				return true;
 			for (int c = 0; c < s->derive[k].ncond; c++)
-				if (test(&s->derive[k].cond[c]))
+				if (test(p, &s->derive[k].cond[c]))
 					return true;
 			continue;
 		}
 		sift_agg_pgexpr_item(s, &s->derive[k], &it);
 		for (int c = 0; c < it.nin; c++)
-			if (test(&it.col[c]))
+			if (test(p, &it.col[c]))
 				return true;
 	}
 	return false;
@@ -162,7 +164,7 @@ any_col(const SiftAggSpec *s, ColTest test)
 
 /* the scan of an unnest reads the values of the leaves of its columns and whether a document has a key, not the type each row's chunk keeps of a key (jsonb_typeof(doc -> 'key')) */
 static bool
-is_type_tag(const SiftAggCol *c)
+is_type_tag(const AggPlan *p, const SiftAggCol *c)
 {
 	return c->jtype && c->typid != BOOLOID;
 }
@@ -172,35 +174,44 @@ is_type_tag(const SiftAggCol *c)
  * computes from its inputs, which are tested themselves, are no column of the table)
  */
 static bool
-is_untyped(const SiftAggCol *col)
+is_untyped(const AggPlan *p, const SiftAggCol *col)
 {
 	const SiftAggCol c = sift_agg_vatt_is_json(col->attno) ? sift_agg_vatt_col(col->attno, col->attno, col->typid, col->scale) : *col;
 	const SiftAggClass cls = sift_agg_col_class(&c);
 
 	if (col->src != SAGG_SRC_ATTR || col->derive != 0 || sift_agg_col_is_flag(col))
 		return false;
-	return is_type_tag(&c) || (c.attno >= SIFT_AGG_JLEAF_VATT && c.jleaf == 0) || cls == SAGG_C_DATUM || cls == SAGG_C_NONE;
+	return is_type_tag(p, &c) || (c.attno >= SIFT_AGG_JLEAF_VATT && c.jleaf == 0) || cls == SAGG_C_DATUM || cls == SAGG_C_NONE;
 }
 
 /* a numeric of the table the scan reads as datums: the batches of an unnest hold a numeric as its scaled integer (sift_agg_unnest_class) */
 static bool
-is_datum_numeric(const SiftAggCol *c)
+is_datum_numeric(const AggPlan *p, const SiftAggCol *c)
 {
 	return c->src == SAGG_SRC_ATTR && c->typid == NUMERICOID && c->scale == SIFT_AGG_SCALE_DATUM;
 }
 
 /* a whole array of the table: the batches of an unnest hold its elements, no vector of the array */
 static bool
-is_whole_array(const SiftAggCol *c)
+is_whole_array(const AggPlan *p, const SiftAggCol *c)
 {
 	return c->src == SAGG_SRC_ATTR && c->derive == 0 && !sift_agg_col_is_flag(c) && !sift_agg_vatt_is_json(c->attno) && type_is_array(c->typid);
+}
+
+/* a whole document the store shreds into the leaves of its paths: the batches of an unnest hold those leaves (or whether a row has the document), no datum of the document */
+static bool
+is_shredded_doc(const AggPlan *p, const SiftAggCol *c)
+{
+	return c->src == SAGG_SRC_ATTR && c->typid == JSONBOID && c->jleaf == 0 && !c->jtype && c->attno > 0 && c->attno <= p->sch.natts && p->leaves.schema != NULL &&
+		p->leaves.nleaves[c->attno] > 1;
 }
 
 /* the store scans the elements of an array (SiftJsonbOps) and reads the columns of the table the statement names beside them */
 static bool
 store_reads_cols(const AggPlan *p)
 {
-	return p->ops->jsonb != NULL && !any_col(&p->spec, is_datum_numeric) && !any_col(&p->spec, is_whole_array) && (p->ops->jsonb->exact_values || !any_col(&p->spec, is_untyped));
+	return p->ops->jsonb != NULL && !any_col(p, is_datum_numeric) && !any_col(p, is_whole_array) && !any_col(p, is_shredded_doc) &&
+		(p->ops->jsonb->exact_values || !any_col(p, is_untyped));
 }
 
 /* every row of a table the scan reads again by its address: its arrays are read as the rows the leaves cannot hold */
@@ -265,7 +276,7 @@ sift_agg_unnest_compile(AggPlan *p, GroupPathExtraData *extra, List *group_exprs
 bool
 sift_agg_unnest_ready(AggPlan *p)
 {
-	return unnest_computes(p) && !any_col(&p->spec, is_type_tag) && sift_agg_unnest_elem_quals(p) && sift_agg_unnest_where(p);
+	return unnest_computes(p) && !any_col(p, is_type_tag) && sift_agg_unnest_elem_quals(p) && sift_agg_unnest_where(p);
 }
 
 /* the pairs the filter of an aggregate drops are not skipped by an argument PostgreSQL computes for every pair: as the CASE of its filter, the executor leaves them out of the argument; the members of jsonb_each of a map are float8 leaves, a cast of one that raises is the statement's error only where an expression reads it (agg/unnest/late.h), and its filter is a clause of the pairs */

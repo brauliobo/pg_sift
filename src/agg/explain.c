@@ -919,7 +919,7 @@ sift_agg_explain_doc_reads(const SiftAggSpec *spec, TupleDesc desc, ExplainState
 
 	List	   *expansion = NIL;
 
-	if (ext != NULL && ext->unnest)
+	if (ext != NULL && ext->unnest && !ext->row_tests)
 	{
 		static const char *const names[] = {
 			[SAGG_E_UNNEST] = "unnest", [SAGG_E_RECORDSET] = "jsonb_to_recordset",

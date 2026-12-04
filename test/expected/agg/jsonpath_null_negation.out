@@ -24,8 +24,7 @@ EXPLAIN (COSTS OFF) SELECT count(*) FROM jn WHERE doc @? '$[*] ? (!(@.x < 10))';
    Index: jn_col
    Strategy: Plain
    Aggregates: count(*)
-   Expansion: Lateral (null)
-(5 rows)
+(4 rows)
 
 EXPLAIN (COSTS OFF) SELECT count(*) FROM jn WHERE doc @? '$[*] ? (!(@.x != 10))';
           QUERY PLAN          
@@ -34,8 +33,7 @@ EXPLAIN (COSTS OFF) SELECT count(*) FROM jn WHERE doc @? '$[*] ? (!(@.x != 10))'
    Index: jn_col
    Strategy: Plain
    Aggregates: count(*)
-   Expansion: Lateral (null)
-(5 rows)
+(4 rows)
 
 SELECT op, jn_count(op, false) AS heap, jn_count(op, true) AS sift FROM unnest(ARRAY['<', '<=', '>', '>=', '==', '!=']) op;
  op | heap | sift 
