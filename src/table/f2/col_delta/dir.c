@@ -152,53 +152,110 @@ grow_blks(BlockNumber *v, int n)
 	return n >= 4 && (n & (n - 1)) == 0 ? repalloc(v, sizeof(BlockNumber) * 2 * n) : v;
 }
 
+/* The pages of the chain the entries of a directory page count, [*lo, *hi): the newest directory page counts the npages of the anchor and may hold entries newer than them */
+static const char *
+dir_page_span(const char *page, int npages, bool newest, int *lo, int *hi)
+{
+	const char *why = sift_cddir_page_check(page);
+	const SiftColDeltaDirHdr *h;
+
+	if (why != NULL)
+		return why;
+	h = sift_cddir_page_hdr(page);
+	*hi = newest ? npages : (int) h->total_delta_pages;
+	*lo = (int) h->total_delta_pages - (int) h->nentries;
+	if ((int) h->total_delta_pages < *hi || *lo >= *hi || *lo < 0)
+		return "a page of the directory does not hold the pages its anchor counts";
+	return NULL;
+}
+
 const char *
-sift_cddir_chain_entries(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, int start, SiftColDeltaDirEntry **entries, BlockNumber **dir_blks, int *ndir)
+sift_cddir_chain_blocks(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, int start, BlockNumber **dir_blks, int *ndir)
 {
 	char	   *buf = palloc(BLCKSZ);
 	BlockNumber blk = anchor->delta_head_blkno;
 	const char *why = NULL;
 	int			filled = anchor->npages;
-	SiftColDeltaDirEntry *ent = palloc(sizeof(SiftColDeltaDirEntry) * (filled - start));
 
 	*dir_blks = NULL;
 	*ndir = 0;
-	for (bool first = true; filled > start && why == NULL; first = false)
+	while (filled > start && why == NULL)
 	{
-		const SiftColDeltaDirHdr *h;
-		int			take;
-		int			keep;
+		int			lo;
+		int			hi;
 
-		if (blk == InvalidBlockNumber)
-			why = "the directory of a chain is shorter than its anchor says";
+		why = blk == InvalidBlockNumber ? "the directory of a chain is shorter than its anchor says" : reader->read_dir(reader->ctx, blk, buf);
 		if (why == NULL)
-			why = reader->read_dir(reader->ctx, blk, buf);
-		if (why == NULL)
-			why = sift_cddir_page_check(buf);
+			why = dir_page_span(buf, anchor->npages, *ndir == 0, &lo, &hi);
+		if (why == NULL && hi != filled)
+			why = "a page of the directory does not hold the pages its anchor counts";
 		if (why != NULL)
 			break;
-		h = sift_cddir_page_hdr(buf);
-		take = first ? (int) h->nentries - ((int) h->total_delta_pages - filled) : (int) h->nentries;
-		if ((first ? (int) h->total_delta_pages < filled : (int) h->total_delta_pages != filled) || take < 1 || take > filled)
-		{
-			why = "a page of the directory does not hold the pages its anchor counts";
-			break;
-		}
-		keep = Min(take, filled - start);
-		memcpy(ent + (filled - start - keep), sift_cddir_page_entries(buf) + (take - keep), sizeof(*ent) * keep);
 		*dir_blks = grow_blks(*dir_blks, *ndir);
 		(*dir_blks)[(*ndir)++] = blk;
-		filled -= take;
-		blk = h->next_dir_blk;
+		filled = lo;
+		blk = sift_cddir_page_hdr(buf)->next_dir_blk;
 	}
 	pfree(buf);
 	if (why == NULL && start == 0 && blk != InvalidBlockNumber)
 		why = "the directory of a chain is longer than its anchor says";
+	if (why != NULL && *dir_blks != NULL)
+	{
+		pfree(*dir_blks);
+		*dir_blks = NULL;
+		*ndir = 0;
+	}
+	return why;
+}
+
+const char *
+sift_cddir_chain_walk(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, int start, const BlockNumber *dir_blks, int ndir, SiftCddirEntryVisit visit, void *arg)
+{
+	char	   *buf = palloc(BLCKSZ);
+	const char *why = NULL;
+	int			next = start;
+
+	for (int k = ndir - 1; k >= 0 && why == NULL; k--)
+	{
+		int			lo;
+		int			hi;
+
+		why = reader->read_dir(reader->ctx, dir_blks[k], buf);
+		if (why == NULL)
+			why = dir_page_span(buf, anchor->npages, k == 0, &lo, &hi);
+		if (why == NULL && (k == ndir - 1 ? lo > start || hi <= start : lo != next))
+			why = "a page of the directory does not hold the pages its anchor counts";
+		if (why != NULL)
+			break;
+		for (int i = Max(lo, start); i < hi && why == NULL; i++)
+			why = visit(arg, i, &sift_cddir_page_entries(buf)[i - lo]);
+		next = hi;
+	}
+	pfree(buf);
+	return why;
+}
+
+static const char *
+copy_entry(void *arg, int i, const SiftColDeltaDirEntry *e)
+{
+	((SiftColDeltaDirEntry *) arg)[i] = *e;
+	return NULL;
+}
+
+const char *
+sift_cddir_chain_entries(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, SiftColDeltaDirEntry **entries, BlockNumber **dir_blks, int *ndir)
+{
+	SiftColDeltaDirEntry *ent;
+	const char *why = sift_cddir_chain_blocks(anchor, reader, 0, dir_blks, ndir);
+
+	if (why != NULL)
+		return why;
+	ent = palloc(sizeof(SiftColDeltaDirEntry) * anchor->npages);
+	why = sift_cddir_chain_walk(anchor, reader, 0, *dir_blks, *ndir, copy_entry, ent);
 	if (why != NULL)
 	{
 		pfree(ent);
-		if (*dir_blks != NULL)
-			pfree(*dir_blks);
+		pfree(*dir_blks);
 		*dir_blks = NULL;
 		*ndir = 0;
 		return why;
@@ -211,7 +268,7 @@ const char *
 sift_cddir_chain_read(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, const SiftColDeltaPrune *prune, SiftColDeltaChain *out)
 {
 	SiftColDeltaDirEntry *ent;
-	const char *why = sift_cddir_chain_entries(anchor, reader, 0, &ent, &out->dir_blks, &out->ndir);
+	const char *why = sift_cddir_chain_entries(anchor, reader, &ent, &out->dir_blks, &out->ndir);
 	int			n = anchor->npages,
 				keep = 0;
 

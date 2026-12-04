@@ -3,7 +3,7 @@
  *
  * Only the newest page can grow in place. Its block, generation, depth, link and record prefix identify the chain the watch has read. A fold or rewrite allocates pages of other generations.
  *
- * check-memory: allow-allocs each read holds only the directory suffix from the watched page onward and a page buffer
+ * check-memory: allow-allocs each read holds a page buffer, the blocks of the directory pages from the watched page on and the entries of a flat chain (at most SIFT_CDDIR_FLAT_PAGES)
  */
 #include "postgres.h"
 
@@ -66,23 +66,89 @@ left_out(const SiftColDeltaPrune *prune, const SiftColDeltaDirEntry *e)
 	return prune->part_gen == 0 || e->part_gen == 0 || e->part_gen == prune->part_gen;
 }
 
-/* The pages of the chain, oldest first: those its directory lists, or those of a flat chain, found by their links from the newest */
-static bool
-chain_entries(const SiftColDeltaAnchor *a, const SiftColDeltaPageReader *reader, SiftColDeltaWatchRead *r, char *page)
+/* A read of the chain from the newest page the watch has seen on, oldest first: each page the prune does not leave out is read into r->last and visited */
+typedef struct WatchWalk
 {
-	BlockNumber blk = a->delta_head_blkno;
+	const SiftColDeltaPageReader *reader;
+	const SiftColDeltaAnchor *a;
+	const SiftColDeltaWatch *w;
+	const SiftColDeltaPrune *prune;
+	SiftColDeltaPageVisit visit;
+	void	   *arg;
+	SiftColDeltaWatchRead *r;
+	BlockNumber prev;			/* the block of the entry walked before */
+} WatchWalk;
 
-	if ((a->flags & SIFT_CDLA_INDEXED_DIR) != 0)
-		return sift_cddir_chain_entries(a, reader, r->start, &r->ent, &r->dir_blks, &r->ndir) == NULL;
-	r->ent = palloc(sizeof(SiftColDeltaDirEntry) * (a->npages - r->start));
-	for (int i = a->npages - 1; i >= r->start; i--)
+static bool
+visit_page(WatchWalk *ww, BlockNumber blk, uint32 from_used)
+{
+	ww->r->last_blk = blk;
+	return ww->visit(ww->arg, blk, ww->r->last, from_used);
+}
+
+static bool
+watch_read_head(WatchWalk *ww)
+{
+	return read_page(ww->reader, ww->w->blk, ww->r->last) && same_head(&ww->w->head, ww->r->last) && visit_page(ww, ww->w->blk, ww->w->head.used);
+}
+
+static const char *
+walk_entry(void *arg, int i, const SiftColDeltaDirEntry *e)
+{
+	WatchWalk  *ww = arg;
+	BlockNumber prev = ww->prev;
+	bool		ok;
+
+	ww->prev = e->blkno;
+	if (i < ww->w->npages)
+		ok = e->blkno == ww->w->blk && watch_read_head(ww);
+	else if (i < ww->a->npages - 1 && !sift_cddir_entry_wanted(e, ww->prune))
 	{
-		if (!read_page(reader, blk, page))
-			return false;
-		r->ent[i - r->start] = sift_cddir_entry_of_page(blk, page);
-		blk = sift_col_delta_page_hdr(page)->prev_blk;
+		if (left_out(ww->prune, e))
+			ww->r->skipped_bloom |= e->attnum_bloom;
+		return NULL;
 	}
-	return true;
+	else
+		ok = read_page(ww->reader, e->blkno, ww->r->last) && sift_col_delta_check_link(ww->r->last, i + 1, prev) == NULL && visit_page(ww, e->blkno, 0);
+	return ok ? NULL : "the chain is not the one the watch saw";
+}
+
+/* The pages its directory lists, one directory page in memory at a time */
+static bool
+walk_dir(WatchWalk *ww, int start)
+{
+	BlockNumber *dir_blks;
+	int			ndir;
+	const char *why = sift_cddir_chain_blocks(ww->a, ww->reader, start, &dir_blks, &ndir);
+
+	if (why != NULL)
+		return false;
+	why = sift_cddir_chain_walk(ww->a, ww->reader, start, dir_blks, ndir, walk_entry, ww);
+	pfree(dir_blks);
+	return why == NULL;
+}
+
+/* The pages of a flat chain, found by their links from the newest */
+static bool
+walk_flat(WatchWalk *ww, int start)
+{
+	SiftColDeltaDirEntry *ent = palloc(sizeof(SiftColDeltaDirEntry) * (ww->a->npages - start));
+	BlockNumber blk = ww->a->delta_head_blkno;
+	bool		ok = true;
+
+	for (int i = ww->a->npages - 1; i >= start && ok; i--)
+	{
+		ok = read_page(ww->reader, blk, ww->r->last);
+		if (ok)
+		{
+			ent[i - start] = sift_cddir_entry_of_page(blk, ww->r->last);
+			blk = sift_col_delta_page_hdr(ww->r->last)->prev_blk;
+		}
+	}
+	for (int i = start; i < ww->a->npages && ok; i++)
+		ok = walk_entry(ww, i, &ent[i - start]) == NULL;
+	pfree(ent);
+	return ok;
 }
 
 /* A manifest entry names an immutable list of blocks. Only the newest page can grow in place. */
@@ -92,62 +158,33 @@ sift_col_delta_watch_matches(const SiftColDeltaWatch *w, const SiftPartitionEntr
 	return w->npages == (int) a->npages && w->manifest_blk == entry->manifest_blk && w->manifest_gen == entry->manifest_gen;
 }
 
-static bool
-watch_read_head(const SiftColDeltaPageReader *reader, const SiftColDeltaWatch *w, SiftColDeltaPageVisit visit, void *arg, char *page)
-{
-	return read_page(reader, w->blk, page) && same_head(&w->head, page) && visit(arg, page, w->head.used);
-}
-
-static bool
-watch_read_pages(const SiftColDeltaPageReader *reader, const SiftColDeltaAnchor *a, const SiftColDeltaWatch *w, const SiftColDeltaPrune *prune,
-				 SiftColDeltaPageVisit visit, void *arg, SiftColDeltaWatchRead *r)
-{
-	bool		ok = chain_entries(a, reader, r, r->last);
-
-	if (ok && w->npages > 0)
-		ok = r->ent[0].blkno == w->blk && watch_read_head(reader, w, visit, arg, r->last);
-	for (int i = w->npages; i < a->npages && ok; i++)
-	{
-		const SiftColDeltaDirEntry *e = &r->ent[i - r->start];
-
-		if (i < a->npages - 1 && prune != NULL && !sift_cddir_entry_wanted(e, prune))
-		{
-			if (left_out(prune, e))
-				r->skipped_bloom |= e->attnum_bloom;
-			continue;
-		}
-		ok = read_page(reader, e->blkno, r->last) &&
-			sift_col_delta_check_link(r->last, i + 1, i > 0 ? e[-1].blkno : InvalidBlockNumber) == NULL && visit(arg, r->last, 0);
-	}
-	return ok;
-}
-
 bool
 sift_col_delta_watch_read(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *a, const SiftColDeltaWatch *w, const SiftColDeltaPrune *prune, SiftColDeltaPageVisit visit, void *arg,
 						  SiftColDeltaWatchRead *r)
 {
 	SiftColDeltaDiskReader d = {.rel = rel,.part_id = (uint32) entry->part_id};
 	SiftColDeltaPageReader reader = sift_col_delta_disk_reader(&d);
+	WatchWalk	ww = {.reader = &reader,.a = a,.w = w,.prune = prune,.visit = visit,.arg = arg,.r = r,.prev = InvalidBlockNumber};
+	int			start = Max(w->npages - 1, 0);
 	bool		ok;
 
-	*r = (SiftColDeltaWatchRead) {.manifest_blk = entry->manifest_blk,.manifest_gen = entry->manifest_gen,.start = Max(w->npages - 1, 0)};
+	*r = (SiftColDeltaWatchRead) {.manifest_blk = entry->manifest_blk,.manifest_gen = entry->manifest_gen};
 	if (!sift_col_delta_anchor_sane(a) || !sift_col_delta_anchor_has_chain(a) || a->npages < w->npages)
 		return false;
 	r->last = palloc(BLCKSZ);
 	if (sift_col_delta_watch_matches(w, entry, a))
-		ok = watch_read_head(&reader, w, visit, arg, r->last);
+		ok = watch_read_head(&ww);
 	else
-		ok = watch_read_pages(&reader, a, w, prune, visit, arg, r);
+		ok = (a->flags & SIFT_CDLA_INDEXED_DIR) != 0 ? walk_dir(&ww, start) : walk_flat(&ww, start);
 	if (!ok)
 		sift_col_delta_watch_release(r);
 	return ok;
 }
 
 void
-sift_col_delta_watch_cover(SiftColDeltaWatch *w, const SiftColDeltaWatchRead *r, int npages, const char *head, uint32 used)
+sift_col_delta_watch_cover(SiftColDeltaWatch *w, const SiftColDeltaWatchRead *r, int npages, BlockNumber blk, const char *head, uint32 used)
 {
-	if (r->ent != NULL)
-		w->blk = r->ent[npages - 1 - r->start].blkno;
+	w->blk = blk;
 	w->manifest_blk = r->manifest_blk;
 	w->manifest_gen = r->manifest_gen;
 	w->head = head_seen_to(head, used);
@@ -157,16 +194,12 @@ sift_col_delta_watch_cover(SiftColDeltaWatch *w, const SiftColDeltaWatchRead *r,
 void
 sift_col_delta_watch_set(SiftColDeltaWatch *w, const SiftColDeltaAnchor *a, const SiftColDeltaWatchRead *r)
 {
-	sift_col_delta_watch_cover(w, r, a->npages, r->last, SiftPageGetUsed(r->last));
+	sift_col_delta_watch_cover(w, r, a->npages, r->last_blk, r->last, SiftPageGetUsed(r->last));
 }
 
 void
 sift_col_delta_watch_release(SiftColDeltaWatchRead *r)
 {
-	if (r->ent != NULL)
-		pfree(r->ent);
-	if (r->dir_blks != NULL)
-		pfree(r->dir_blks);
 	if (r->last != NULL)
 		pfree(r->last);
 	*r = (SiftColDeltaWatchRead) {0};
