@@ -665,7 +665,7 @@ sort_pathlist(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte)
 
 	if (prev_pathlist_hook != NULL)
 		prev_pathlist_hook(root, rel, rti, rte);
-	if (!sift_query_touches_sift(root) || !shape_ok(root, rel, rte))
+	if (!sift_query_touches_sift(root) || !shape_ok(root, rel, rte) || sift_rel_unique_bound(root, rel))
 		return;
 	if (!sift_relid_is_sift_table(rte->relid) || !sort_table_path(&p, rte->relid))
 		sort_index_paths(&p);

@@ -122,7 +122,7 @@ sift_agg_source_scan_price(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelS
 	if (s->is_table)
 		table_scan_price(root, rel, s->reloid, cols, open, total);
 	else
-		sift_agg_scan_price(root, rel, s->ix, key, open, total);
+		sift_agg_scan_price(root, rel, s->ix, key, NIL, open, total);
 }
 
 void
@@ -131,7 +131,7 @@ sift_agg_source_filter_price(PlannerInfo *root, RelOptInfo *rel, const SiftAggRe
 	if (s->is_table)
 		table_scan_price(root, rel, s->reloid, qual_cols(rel, key), open, total);
 	else
-		sift_agg_scan_price(root, rel, s->ix, key, open, total);
+		sift_agg_scan_price(root, rel, s->ix, key, NIL, open, total);
 }
 
 AttrNumber

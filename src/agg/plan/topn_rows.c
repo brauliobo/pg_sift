@@ -278,13 +278,15 @@ rows_path(AggPlan *p, uint32 k, double offered, Cost scan, double fed, List *dim
 				kept = rows_kept(p, k, offered),
 				page = Min(Max(k - offset_rows(root->parse), 1.0), offered);
 	List	   *order = p->spec.ntopk < list_length(root->parse->sortClause) ? make_pathkeys_for_sortclauses(root, list_copy_head(root->parse->sortClause, p->spec.ntopk), root->parse->targetList) : root->sort_pathkeys;
+	const QualCost target = p->out->reltarget->cost;
 	Path		price;
 	CustomPath *path;
 
 	p->spec.topn_desc = sift_agg_topn_desc(root, p->spec.ntopk);
 	scan += rows_order_cost(p, bound, kept, fed, page) + sort_exprs_cost(root, fed) +
-		sift_agg_fetch_cost(p->is_table) * (kept - bound);
-	price = (Path) {.startup_cost = scan + dims_startup,.total_cost = scan + cpu_tuple_cost * kept + fetch_cost(p, Max(kept - offset_rows(root->parse), 0.0)) + dims_total};
+		sift_agg_fetch_cost(p->is_table) * (kept - bound) + target.startup;
+	price = (Path) {.startup_cost = scan + dims_startup,
+		.total_cost = scan + (cpu_tuple_cost + target.per_tuple) * kept + fetch_cost(p, Max(kept - offset_rows(root->parse), 0.0)) + dims_total};
 	path = (CustomPath *) sift_agg_make_path(p->out, sift_agg_group_methods(), price.startup_cost, price.total_cost, kept, order,
 												 NIL, dims);
 	if (k != SIFT_AGG_ROWS_ALL && (p->ops->order->rows_serves & SIFT_ROWS_MORSELS) && order == root->sort_pathkeys)
@@ -330,7 +332,7 @@ sift_agg_rows_index_price(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ix, 
 	const double walked = order->walk_rows != NULL ? order->walk_rows(spec, Max(rel->rows / Max(rel->tuples, 1.0), 1e-9)) : -1,
 				fed = walked >= 0 ? Min(walked, rel->tuples) : rel->rows;
 
-	sift_agg_scan_price(root, rel, ix, 0, open, scan);
+	sift_agg_scan_price(root, rel, ix, 0, spec->vqual, open, scan);
 	*walks = walked >= 0;
 	if (*walks)
 		*scan = *open + sift_agg_fetch_cost(false) * fed;

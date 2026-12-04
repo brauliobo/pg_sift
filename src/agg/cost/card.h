@@ -93,7 +93,7 @@ extern SiftAggAggPrice sift_agg_agg_price(PlannerInfo *root, RelOptInfo *rel, co
  * those granules, the others on the rows that pass the quals. open is what the scan pays before its first row, total includes it; the work of the operator above is not in it.
  */
 extern double sift_agg_index_parts(const IndexOptInfo *ix);
-extern void sift_agg_scan_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, AttrNumber key, Cost *open, Cost *total);
+extern void sift_agg_scan_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, AttrNumber key, const List *vqual, Cost *open, Cost *total);
 
 /* Per row decoded, the search of the constants of the IN lists among the clauses (over the columns of the table) that a scan of the index ix tests each row against */
 extern Cost sift_agg_in_lists_cost(const IndexOptInfo *ix, const List *clauses);
