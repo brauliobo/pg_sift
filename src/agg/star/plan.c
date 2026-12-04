@@ -509,7 +509,7 @@ star_add(AggPlan *p, const StarGoal *goal, double input_rows, List *children, Co
 					scan;
 
 		sift_agg_plan_scan_price(p, &open, &scan);
-		sift_agg_rows_add(p, goal->topk, input_rows, scan, children, startup, total);
+		sift_agg_rows_add(p, goal->topk, input_rows, input_rows, scan, children, startup, total);
 	}
 	else
 		sift_agg_add_join_path(p, goal->group_exprs, sift_agg_having(goal->extra), children, startup, total, input_rows);

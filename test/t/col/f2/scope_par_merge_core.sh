@@ -33,7 +33,9 @@ psql_fresh() {
 
 sql spm "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
 
-t0=$SECONDS
+# The on-CPU time of each backend of the test (Linux): unlike the wall clock, a loaded runner does not inflate it
+CPU_SQL=
+[[ -r /proc/self/schedstat ]] && CPU_SQL="SELECT 'CPU|' || split_part(pg_read_file('/proc/self/schedstat'), ' ', 1);"
 
 # Build skewed 300-key dataset across multiple parts with DUAL_EXCL, ENTITY_MONTH, multi-ring, and dims.
 setup_out=$(psql_fresh <<-SQL
@@ -101,6 +103,7 @@ setup_out=$(psql_fresh <<-SQL
 	SELECT 'SER_RING|' || md5(string_agg(k || ':' || sift._test_f2_scope_latest('facts_idx', 0, k, 32)::text, ',' ORDER BY k))
 	FROM unnest(ARRAY[1, 2, 17, 128, 255, 256, 257, 300]) k;
 	SELECT 'SER_CHK|' || count(*) FROM sift.check('facts_idx', true);
+	$CPU_SQL
 SQL
 ) || bail "serial setup failed"
 
@@ -193,6 +196,7 @@ par_out=$(psql_fresh <<-SQL
 		 (SELECT count(*) FROM (SELECT * FROM _b_all EXCEPT ALL SELECT * FROM _q_all) d) +
 		 (SELECT count(*) FROM (SELECT * FROM _q_top EXCEPT ALL SELECT * FROM _b_top) e) +
 		 (SELECT count(*) FROM (SELECT * FROM _b_top EXCEPT ALL SELECT * FROM _q_top) f));
+	$CPU_SQL
 SQL
 ) || bail "parallel rebuild failed"
 
@@ -242,6 +246,7 @@ cic_out=$(psql_fresh <<-SQL
 	SELECT 'SER_KEYS|' || md5(string_agg(scope_key || ':' || rows || ':' || sums::text, ',' ORDER BY scope_key))
 	FROM sift._test_f2_scope_keys('facts_idx', 0);
 	DROP INDEX facts_cic_idx;
+	$CPU_SQL
 SQL
 ) || bail "concurrent parallel build failed"
 
@@ -273,6 +278,7 @@ rec_out=$(psql_fresh <<-SQL
 	SELECT 'REC_DIG|' || sift._test_f2_scope_digest('facts_idx', 0);
 	SELECT 'REC_CHK|' || count(*) FROM sift.check('facts_idx', true);
 	SELECT 'REC_TMP|' || count(*) FROM pg_ls_tmpdir();
+	$CPU_SQL
 SQL
 ) || bail "post-cancel recovery failed"
 
@@ -292,10 +298,13 @@ check "post-cancel parallel rebuild succeeded (workers=$rec_w dig=$rec_dig chk=$
 sql spm "DROP TABLE facts, entity_groups" >/dev/null || bail "cleanup failed"
 traps=$(grep -cE 'TRAP:|PANIC:|terminated by signal' <(node_log spm) || true)
 check "server log has 0 TRAP/PANIC/signal crashes ($traps)" test "$traps" -eq 0
-if [[ -z ${SIFT_PRELOAD:-} ]]; then
-	check "total runtime under 60s budget (elapsed=$((SECONDS - t0))s)" test $((SECONDS - t0)) -lt 60
-else
+cpu_ms=$(sed -n 's/^CPU|//p' <<<"$setup_out"$'\n'"$par_out"$'\n'"$cic_out"$'\n'"$rec_out" | awk '{ s += $1 } END { printf "%d", s / 1e6 }')
+if [[ -n ${SIFT_PRELOAD:-} ]]; then
 	skip 1 "the sanitizer's instrumentation, not the merge, sets the runtime (SANITIZE=1)"
+elif [[ -z $CPU_SQL ]]; then
+	skip 1 "the on-CPU time of a backend needs /proc/self/schedstat"
+else
+	check "the backends of the builds, merges and checks spent under 20s on CPU (cpu=${cpu_ms}ms)" test "$cpu_ms" -lt 20000
 fi
 
 finish

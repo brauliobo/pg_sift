@@ -5,6 +5,7 @@
 
 #include "access/transam.h"
 #include "storage/lock.h"
+#include "storage/proc.h"
 #include "storage/procarray.h"
 
 #include "core/catname.h"
@@ -45,6 +46,23 @@ sift_horizon_vacuum_read_end_lockrel(LockRelId lock_rel)
 	SET_LOCKTAG_PAGE(tag, lock_rel.dbId, lock_rel.relId, SIFT_F2_VACUUM_READ_LOCK_BLKNO);
 	if (LockHeldByMe(&tag, ShareLock, false))
 		LockRelease(&tag, ShareLock, false);
+}
+
+bool
+sift_horizon_read_guard(Relation index)
+{
+	bool		guarded = !TransactionIdIsValid(MyProc->xmin) || (MyProc->statusFlags & PROC_XMIN_FLAGS) != 0;
+
+	if (guarded)
+		sift_horizon_vacuum_read_begin(index);
+	return guarded;
+}
+
+void
+sift_horizon_read_unguard(Relation index, bool guarded)
+{
+	if (guarded)
+		sift_horizon_vacuum_read_end(index);
 }
 
 bool

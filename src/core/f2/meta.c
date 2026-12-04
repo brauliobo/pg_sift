@@ -76,15 +76,27 @@ sift_blk_new(Relation rel, BlockNumber blk)
 	return sift_extend_zeroed_to(rel, blk + 1);
 }
 
-void
-sift_blk_cover(Relation rel, const BlockNumber *blks, int n)
+static BlockNumber
+blk_last(const BlockNumber *blks, int n)
 {
 	BlockNumber last = 0;
 
 	for (int i = 0; i < n; i++)
 		last = Max(last, blks[i]);
-	if (n > 0 && last >= sift_main_nblocks(rel))
-		UnlockReleaseBuffer(sift_extend_zeroed_to(rel, last + 1));
+	return last;
+}
+
+bool
+sift_blk_covered(Relation rel, const BlockNumber *blks, int n)
+{
+	return n == 0 || blk_last(blks, n) < sift_main_nblocks(rel);
+}
+
+void
+sift_blk_cover(Relation rel, const BlockNumber *blks, int n)
+{
+	if (!sift_blk_covered(rel, blks, n))
+		UnlockReleaseBuffer(sift_extend_zeroed_to(rel, blk_last(blks, n) + 1));
 }
 
 /* Block 0 locked in share mode when that is free now; the content lock of a buffer is no LWLock in PostgreSQL 19, whose bufmgr.h tries only an exclusive one (ConditionalLockBuffer), which stands in for it */

@@ -316,7 +316,7 @@ sift_lease_invalidate_db(Oid db)
 		bool		ours;
 
 		pg_read_barrier();
-		ours = (seq & 1) == 0 && s->live && s->locator.dbOid == db;
+		ours = (seq & 1) == 0 && __atomic_load_n(&s->live, __ATOMIC_RELAXED) && sift_locator_load_relaxed(&s->locator).dbOid == db;
 		pg_read_barrier();
 		if (ours && pg_atomic_read_u64(&s->seq) == seq)
 			slot_forget(s, seq);
@@ -643,7 +643,7 @@ lease_claim(Table *t, SiftMetaLeaseTable *lt, int at, uint32 expected, const Rel
 	if (lt != NULL && home_tag > 0)
 		pg_atomic_write_u32(&lt->tid_idx.home_shard[at], home_tag);
 	*seq = pg_atomic_add_fetch_u64(&l->seq, 1);
-	l->locator = *locator;
+	sift_locator_store_relaxed(&l->locator, locator);
 	pg_atomic_write_u64(&l->lo, 0);
 	pg_write_barrier();
 	pg_atomic_write_u32(&l->owner, (uint32) MyProcNumber + 1);
@@ -875,7 +875,7 @@ tid_floor_scan_slot(Table *t, SiftMetaLeaseTable *lt, int i, const RelFileLocato
 		if ((owner = pg_atomic_read_u32(&l->owner)) == 0)
 			break;
 		pg_read_barrier();
-		mine = RelFileLocatorEquals(l->locator, *locator);
+		mine = RelFileLocatorEquals(sift_locator_load_relaxed(&l->locator), *locator);
 		lo = pg_atomic_read_u64(&l->lo);
 		pg_read_barrier();
 		if (owner == SIFT_TID_LEASE_CLAIMING || pg_atomic_read_u64(&l->seq) != seq)

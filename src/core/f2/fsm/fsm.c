@@ -668,7 +668,6 @@ meta_pool_refill(Relation rel)
 			(void) sift_f2_maint_request(rel, SIFT_MK_TAIL_SHRINK, 0);
 			n = 0;
 		}
-		sift_blk_cover(rel, pages, n);
 	}
 	PG_CATCH();
 	{

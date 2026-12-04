@@ -356,7 +356,8 @@ href_alloc(void *ctx)
 
 /*
  * Under the stripe of a shard (sift_l0_shard_apply): the pages and their generations from the spare ones of this backend, or from what the slot of the file holds, the allocator never asked.
- * Pages are taken before generations: pages the chunk has no generations for are kept bare for the writer to number outside the stripe, and no generation is spent on pages the pool does not have
+ * Pages are taken before generations: pages the chunk has no generations for, or past the end of the relation, are kept bare for the writer to number and extend to outside the stripe,
+ * and no generation is spent on pages the pool does not have
  */
 static bool
 href_alloc_pooled(void *ctx, BlockNumber *blks, int n)
@@ -373,7 +374,7 @@ href_alloc_pooled(void *ctx, BlockNumber *blks, int n)
 	}
 	if (h->nbare + n > lengthof(h->bare) || !sift_lease_page_take(&h->rel->rd_locator, blks, n))
 		return false;
-	if (!sift_lease_take_try(SIFT_LEASE_GEN, &h->rel->rd_locator, n, &gen))
+	if (!sift_blk_covered(h->rel, blks, n) || !sift_lease_take_try(SIFT_LEASE_GEN, &h->rel->rd_locator, n, &gen))
 	{
 		memcpy(h->bare + h->nbare, blks, n * sizeof(BlockNumber));
 		h->nbare += n;

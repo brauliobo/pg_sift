@@ -4,7 +4,11 @@
 # library has to refuse with a format error and return no row.
 #
 #   scripts/compat/old-lib.sh build                      build the older library (git archive of SIFT_OLD_REF, installed under a root of its
-#                                                       own, cached); prints the root
+#                                                       own, cached); prints the root. REF+patch is REF with scripts/compat/old-lib-patches/v4.x-metapage-tail.patch
+#   scripts/compat/old-lib.sh cases [K/N]                the cases of test/t/compat/old_lib_refusal.sh that read a release of the Kth of N slices of RELEASES (default 1/1), one a line:
+#                                                       LABEL MODE RELEASE [VAR=VALUE]. scripts/ci/plan.sh runs each slice in a CI job of its own
+#   scripts/compat/old-lib.sh warm [K/N...]              build the releases of the slices named (default 1/1) into the cache, one after the other with SIFT_MAKE_JOBS: CI runs it before the
+#                                                       tests on a miss of its cache, so that no test builds a release in a lane that shares the runner with tests that time themselves
 #   scripts/compat/old-lib.sh check DATADIR PORT SOCKDIR the checks against the data directory of a stopped cluster (tables ctl, unf, unf_v,
 #                                                       unf_f of `run`) with a server that loads the older library
 #   scripts/compat/old-lib.sh run                        the whole of it: a cluster of this tree writes the tables, then `check`
@@ -53,6 +57,7 @@ PG="$REPO/scripts/pgtest.sh"
 # the tree under test builds Format 1, the only format the older libraries read
 export SIFT_FORMAT=1
 OLD_REF=${SIFT_OLD_REF:-v3.0.1}
+TAIL_PATCH=$REPO/scripts/compat/old-lib-patches/v4.x-metapage-tail.patch
 ROWS=${ROWS:-40000}
 FORMAT_ERROR='on-disk format 1\.3|column format 1\.4'
 FAILED=0
@@ -64,17 +69,18 @@ fail() { echo "FAIL $*"; FAILED=1; }
 skip() { echo "SKIP $*" >&2; exit 77; }
 
 build() {
-	local rev dir major
+	local rev dir major ref=${OLD_REF%+patch} patch=${SIFT_OLD_PATCH:-}
+	[[ $OLD_REF != *+patch ]] || patch=$TAIL_PATCH
 	major=$(pg_config --version | sed -n 's/^PostgreSQL \([0-9][0-9]*\).*/\1/p')
 	((major == 18)) || skip "PostgreSQL $major: 17 cannot hold two builds (no extension_control_path) and the released libraries do not build on 19"
 	# their CPU probes are x86 only: 3.2.0 is the first release that builds elsewhere
-	[[ $(uname -m) == x86_64 || $(printf '%s\n' "${OLD_REF#v}" 3.2.0 | sort -V | head -1) == 3.2.0 ]] || skip "$OLD_REF builds on x86-64 only (AArch64 since 3.2.0)"
+	[[ $(uname -m) == x86_64 || $(printf '%s\n' "${ref#v}" 3.2.0 | sort -V | head -1) == 3.2.0 ]] || skip "$OLD_REF builds on x86-64 only (AArch64 since 3.2.0)"
 	if [[ -n ${SIFT_OLD_SRC:-} ]]; then
 		rev=$(git -C "$SIFT_OLD_SRC" rev-parse --short HEAD 2>/dev/null || echo src)
 	else
-		rev=$(git -C "$REPO" rev-parse --verify -q --short "$OLD_REF^{commit}") || skip "no $OLD_REF in this repository"
+		rev=$(git -C "$REPO" rev-parse --verify -q --short "$ref^{commit}") || skip "no $ref in this repository"
 	fi
-	[[ -z ${SIFT_OLD_PATCH:-} ]] || rev=$rev-$("$REPO/scripts/build/sha256.sh" "$SIFT_OLD_PATCH" | cut -c1-8)
+	[[ -z $patch ]] || rev=$rev-$("$REPO/scripts/build/sha256.sh" "$patch" | cut -c1-8)
 	[[ $(pg_config --configure) != *--enable-cassert* ]] || rev=$rev-assert
 	dir=${SIFT_OLD_DIR:-${SIFT_OLD_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/sift/old-lib}/$rev}
 	if [[ ! -f $dir/root/.flavor ]]; then
@@ -84,7 +90,7 @@ build() {
 		! command -v flock >/dev/null || flock 9
 		if [[ ! -f $dir/root/.flavor ]]; then
 			if [[ -n ${SIFT_OLD_SRC:-} ]]; then cp -a "$SIFT_OLD_SRC/." "$dir/src/"; else git -C "$REPO" archive "${rev%%-*}" | tar -x -C "$dir/src"; fi
-			[[ -z ${SIFT_OLD_PATCH:-} ]] || patch -s -p1 -d "$dir/src" <"$SIFT_OLD_PATCH" || { echo "FAIL applying $SIFT_OLD_PATCH to $OLD_REF" >&2; exit 1; }
+			[[ -z $patch ]] || patch -s -p1 -d "$dir/src" <"$patch" || { echo "FAIL applying $patch to $ref" >&2; exit 1; }
 			# the release flavor, the library users get (not the ASan one of a sanitized run: the older server does not preload the runtime); its own
 			# scratch and port (the port is only checked, the cluster is not started)
 			# CPATH and LIBRARY_PATH carry the directories of pg_config's flags to a release whose Makefile does not (lz4 and zstd of Homebrew): else it is built
@@ -580,11 +586,11 @@ meta() {
 		used=$(($(od -An -tu2 -j12 -N2 "$file" | tr -d ' ') - 24))	# pd_lower less the page header
 		((used > 400)) && pass "the metapage of $(basename "$file") holds $used bytes, past the 400 that every 4.x release accepts" || fail "the metapage of $(basename "$file") holds $used bytes, past the 400 that every 4.x release accepts"
 	done
-	for item in ${SIFT_META_REFS:-v3.2.3 v3.6.0 v4.3.5 v4.3.6}; do
+	for item in $(meta_refs); do
 		ref=${item%+patch}; patched=
-		[[ $item == *+patch ]] && patched=$REPO/scripts/compat/old-lib-patches/v4.x-metapage-tail.patch
-		OLD_REF=$ref
-		root=$(SIFT_OLD_DIR= SIFT_OLD_PATCH=$patched build) || { echo "SKIP $item: not built" >&2; continue; }
+		[[ $item == *+patch ]] && patched=$TAIL_PATCH
+		OLD_REF=$item
+		root=$(SIFT_OLD_DIR= SIFT_OLD_PATCH= build) || { echo "SKIP $item: not built" >&2; continue; }
 		dcopy=$SIFT_TMP/data-$item
 		rm -rf "$dcopy" && cp -a "$data" "$dcopy"
 		before=$("$REPO/scripts/build/sha256.sh" "${files[@]/#$data/$dcopy}")
@@ -610,6 +616,7 @@ meta() {
 	done
 }
 
+meta_refs() { tr , ' ' <<<"${SIFT_META_REFS:-v3.2.3 v3.6.0 v4.3.5 v4.3.6}"; }
 version_before() { [[ $1 != "$2" && $(printf '%s\n%s\n' "$1" "$2" | sort -V | head -1) == "$1" ]]; }
 
 # what a release says of the metapage of 5.0, for a plain index that has served a read and for an index with a scope: 3.0 to 3.2 check no upper length (the format error for both), 3.3 to 4.3.5 check
@@ -750,8 +757,48 @@ present() {
 	"$PG" stop >/dev/null || fail "the cluster of this tree stops cleanly"
 }
 
+RELEASES=(v3.0.1 v3.2.3 v3.6.0 v3.7.0 v4.0.4 v4.1.0 v4.1.4 v4.3.0 v4.3.0+patch v4.3.5 v4.3.6 v5.0.0)
+
+# slice K/N: the releases of the Kth of N runs of RELEASES, one a line
+slice() {
+	local k n
+	IFS=/ read -r k n <<<"$1"
+	printf '%s\n' "${RELEASES[@]:(k - 1) * ${#RELEASES[@]} / n:k * ${#RELEASES[@]} / n - (k - 1) * ${#RELEASES[@]} / n}"
+}
+
+cases() {
+	local mine release
+	mine=" $(slice "${1:-1/1}" | paste -sd ' ') "
+	{
+		cat <<-'EOF'
+		run run v3.0.1
+		upgrade upgrade v3.0.1
+		cycles cycles v3.6.0
+		include include v3.7.0
+		track track v4.1.0
+		present-v3.2.3 present v3.2.3
+		present-v4.0.4 present v4.0.4
+		present-v4.1.4 present v4.1.4
+		scopes scopes v4.3.0+patch
+		minors minors51 v5.0.0
+		EOF
+		for release in v3.2.3 v3.6.0 v4.1.4 v4.3.0 v4.3.5 v4.3.6 v4.3.0+patch; do echo "meta-$release meta $release SIFT_META_REFS=$release"; done
+	} | while read -r label mode release var; do [[ $mine != *" $release "* ]] || echo "$label $mode $release${var:+ $var}"; done
+}
+
+warm() {
+	local item rc
+	for item in $(for k in "${@:-1/1}"; do slice "$k"; done | sort -u); do
+		rc=0
+		( OLD_REF=$item SIFT_OLD_DIR= SIFT_OLD_PATCH= build >/dev/null ) || rc=$?
+		((rc == 0 || rc == 77)) || { echo "FAIL building $item" >&2; exit 1; }
+	done
+}
+
 case ${1:-} in
 	build) build ;;
+	cases) cases "${2:-}" ;;
+	warm) shift; warm "$@" ;;
 	check) shift; check "$@"; exit $FAILED ;;
 	run) run; exit $FAILED ;;
 	upgrade) upgrade; exit $FAILED ;;
