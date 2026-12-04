@@ -279,7 +279,7 @@ column_of(AggPlan *p, const Expr *e, bool numeric_ok, SiftAggCol *out)
 	if (e == NULL || !IsA(e, Var) || v->varno != p->rel->relid || v->varlevelsup != 0)
 		return false;
 	typid = getBaseType(v->vartype);
-	if (typid == NUMERICOID && !numeric_ok)
+	if (typid == NUMERICOID && (!numeric_ok || v->vartype != NUMERICOID))
 		return false;
 	if (v->varattno > SIFT_AGG_IXPR_VATT && v->varattno <= SIFT_AGG_IXPR_VATT + INDEX_MAX_KEYS)
 		return index_column(p, v->varattno - SIFT_AGG_IXPR_VATT, typid, out);

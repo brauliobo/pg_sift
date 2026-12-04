@@ -89,15 +89,6 @@ heap_visible(HybridState *st, SiftKey key)
 	return table_index_fetch_tuple_check(st->heap, &tid, st->css.ss.ps.state->es_snapshot, &all_dead);
 }
 
-bool
-sift_hybrid_visible_only(void *arg, SiftKey key, bool quals)
-{
-	HybridState *st = arg;
-	ItemPointerData tid = sift_hybrid_tid_of(key);
-
-	return sift_vis_range_allvisible(&st->vis, ItemPointerGetBlockNumber(&tid), ItemPointerGetBlockNumber(&tid)) || heap_visible(st, key);
-}
-
 static text *
 index_text(HybridState *st)
 {

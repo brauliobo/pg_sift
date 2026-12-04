@@ -190,32 +190,34 @@ write_run(BuildState *bs)
  * The heap hands the build a row that is not alive (tupleIsAlive false: deleted, but by a transaction a snapshot of the build's may not see, or by this one) so that an older snapshot
  * that uses the index finds it. It is no frozen row: the row keeps the transaction that inserted it, and the transaction that deleted it is written as a delete of the part, which
  * every snapshot that sees that transaction commit takes the row out by. The address is the root of the row's HOT chain: the first version holds the inserter of the row, the last
- * one (the version the build was given) its deleter.
+ * one (the version the build was given) its deleter. The heap lets go of the page before it hands the row: a prune in between may have taken the chain, which then no snapshot
+ * sees, and its slot may hold a row of its own. Such a row is not written (false).
  */
-static SiftPendDelRec
-read_ended(BuildState *bs, ItemPointer tid, TransactionId *xmin, CommandId *cmin)
+static bool
+read_ended(BuildState *bs, ItemPointer tid, TransactionId *xmin, CommandId *cmin, SiftPendDelRec *del)
 {
 	Buffer		buf = ReadBuffer(bs->heap, ItemPointerGetBlockNumber(tid));
 	SiftHotWalk w;
 	HeapTupleHeader first,
 				last,
 				next;
-	SiftPendDelRec del;
+	bool		held;
 
 	LockBuffer(buf, BUFFER_LOCK_SHARE);
 	sift_hot_walk_begin(&w, BufferGetPage(buf), ItemPointerGetOffsetNumber(tid));
 	first = sift_hot_walk_next(&w);
-	if (first == NULL)
-		UnlockReleaseBuffer(buf);
-	SIFT_INVARIANT(first != NULL, "sift_col: the heap scan gave a row that the heap does not hold");
-	for (last = first; (next = sift_hot_walk_next(&w)) != NULL;)
+	for (last = first; first != NULL && (next = sift_hot_walk_next(&w)) != NULL;)
 		last = next;
-	*xmin = HeapTupleHeaderGetXmin(first);
-	*cmin = TransactionIdIsCurrentTransactionId(*xmin) ? HeapTupleHeaderGetCmin(first) : 0;
-	del = (SiftPendDelRec) {.tid = sift_f2_tid(tid),.xmax = HeapTupleHeaderGetUpdateXid(last)};
-	del.cmax = TransactionIdIsCurrentTransactionId(del.xmax) ? HeapTupleHeaderGetCmax(last) : 0;
+	held = first != NULL && !(last->t_infomask & HEAP_XMAX_INVALID) && !HEAP_XMAX_IS_LOCKED_ONLY(last->t_infomask);
+	if (held)
+	{
+		*xmin = HeapTupleHeaderGetXmin(first);
+		*cmin = TransactionIdIsCurrentTransactionId(*xmin) ? HeapTupleHeaderGetCmin(first) : 0;
+		*del = (SiftPendDelRec) {.tid = sift_f2_tid(tid),.xmax = HeapTupleHeaderGetUpdateXid(last)};
+		del->cmax = TransactionIdIsCurrentTransactionId(del->xmax) ? HeapTupleHeaderGetCmax(last) : 0;
+	}
 	UnlockReleaseBuffer(buf);
-	return del;
+	return held;
 }
 
 static void
@@ -268,8 +270,8 @@ build_cb(Relation index, ItemPointer tid, Datum *values, bool *isnull, bool tupl
 
 	if (bs->unique != NULL && tupleIsAlive)
 		sift_f2_unique_build_add(bs->unique, values, isnull);
-	if (!tupleIsAlive)
-		del = read_ended(bs, tid, &xmin, &cmin);
+	if (!tupleIsAlive && !read_ended(bs, tid, &xmin, &cmin, &del))
+		return;
 	add_row(bs, tid, values, isnull, xmin, cmin, del);
 	MemoryContextReset(bs->rowcxt);
 	bs->rows++;

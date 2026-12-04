@@ -303,7 +303,8 @@ typedef struct SiftHybridOps
 	struct SiftAggScan *(*fold_begin) (const struct SiftAggSpec *spec, struct SiftAggGroup *g, Relation heap, Relation index, Snapshot snap, struct SiftAggScanStats *stats,
 									  bool (*recheck) (void *arg, uint64 key), void *recheck_arg);
 	const struct SiftAggFoldCol *(*fold_cols) (const struct SiftAggScan *f, int *n);
-	void		(*fold_batch_scored) (struct SiftAggScan *f, const uint64 *tid, const uint64 *live, const uint64 *maybe, const void *views, const float4 *score, int n);
+	void		(*fold_batch_scored) (struct SiftAggScan *f, const uint64 *tid, const uint64 *live, const uint64 *maybe, const void *views, const float4 *score, int n,
+									  bool (*vm_trusted) (void *arg), void *vm_arg);
 	void		(*fold_end) (struct SiftAggScan *f);
 	bool		(*can_hybrid) (Oid relid, bool is_table);
 	struct SiftAggSource *(*open_hybrid) (EState *estate, const struct SiftAggInput *in,
