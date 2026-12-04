@@ -58,7 +58,7 @@ sift_cache_create_context(const char *name)
 MemoryContext
 sift_cache_create_context_in(MemoryContext parent, const char *name)
 {
-	return fake_cx(&stmt);
+	return fake_cx(parent == CurrentMemoryContext ? &stmt : (FakeCx *) parent);
 }
 
 void
