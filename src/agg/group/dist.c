@@ -656,13 +656,13 @@ group_dist_enter_spill(SiftAggGroup *g, AggSet *set)
 static SiftDu64G *
 gflat_of(SiftAggGroup *g, AggSet *set, uint32 slot)
 {
+	if (!group_dist_fast(set, slot) || (g->dist_done && set->dstate.dist != NULL))
+		return NULL;
 	if (set->dstate.gflat == NULL)
 	{
 		set->dstate.gflat = MemoryContextAllocZero(g->cx, g->ndist * sizeof(SiftDu64G *));
 		set->dstate.tier = MemoryContextAllocZero(g->cx, g->ndist * sizeof(AggDistTier));
 	}
-	if (!group_dist_fast(set, slot) || (g->dist_done && set->dstate.dist != NULL))
-		return NULL;
 	if (set->dstate.gflat[slot] == NULL)
 		set->dstate.gflat[slot] = sift_du64g_create(g->cx, g->dist_budget / ((uint64) g->nsets * g->ndist));
 	return set->dstate.gflat[slot];
@@ -689,7 +689,7 @@ group_dist_group_rows(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argve
 {
 	const SiftAggCall *a = &g->spec->agg[j];
 	const bool	flat = g->dist_put == NULL && !dist_by_row(a);
-	SiftDu64G  *d = flat ? gflat_of(g, set, (uint32) g->dslot[j]) : NULL;
+	SiftDu64G  *d;
 	AggDistBatch *b = g->dbatch;
 	uint32		m = 0,
 				done;
@@ -709,6 +709,7 @@ group_dist_group_rows(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argve
 			group_dist_tiered_rows(g, set, j, argvec, n);
 		return;
 	}
+	d = flat ? gflat_of(g, set, (uint32) g->dslot[j]) : NULL;
 	if (b == NULL)
 		b = g->dbatch = MemoryContextAllocZero(g->cx, sizeof(AggDistBatch));
 	for (uint16 k = 0; k < n; k++)

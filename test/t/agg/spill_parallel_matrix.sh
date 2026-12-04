@@ -44,7 +44,7 @@ digests() {
 	shift
 	local -a stmts=("$@")
 	for q in "${QUERIES[@]}"; do stmts+=("SELECT md5(coalesce(string_agg(r::text, '|' ORDER BY r::text), '')) FROM (${q//@/$rel}) r"); done
-	out=$(sql spm "${stmts[@]}") && [[ $(grep -cE '^[0-9a-f]{32}$' <<<"$out")/$(wc -l <<<"$out") == "${#QUERIES[@]}/${#QUERIES[@]}" ]] && echo "$out"
+	out=$(sql spm "${stmts[@]}") && [[ $(grep -cE '^[0-9a-f]{32}$' <<<"$out")/$(wc -l <<<"$out" | tr -d ' ') == "${#QUERIES[@]}/${#QUERIES[@]}" ]] && echo "$out"
 }
 # idle REL: the numbers of the queries whose serial plan has no Sift node
 idle() {

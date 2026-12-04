@@ -113,7 +113,9 @@ def check_variants(only):
                 runs[key] = runs.get(key, 0) + 1
                 if not usable(spec):
                     dropped[key] = spec
-    gated = {k: s for k, s in dropped.items() if any(n in db.F1_ONLY and not db.LIB.f1_hooks or not db.LIB.testing for n in (kv.split('=')[0] for kv in s.split(';') if kv))}
+    def excused(n):
+        return n in db.F1_ONLY and not db.LIB.f1_hooks or not db.LIB.testing and n.startswith('sift.test_')
+    gated = {k: s for k, s in dropped.items() if all(excused(n) for n in (kv.split('=')[0] for kv in s.split(';') if kv) if not db.knob(n))}
     names = sorted({n for _, n in runs})
     print(f"diff_fuzz --check-variants: simd levels below the top of this host: {', '.join(SIMD_LEVELS)}; {len(runs) - len(dropped)} of {len(runs)} (family, variant) pairs run")
     print('  families that run each variant: ' + ', '.join(f"{n} {sum(1 for f, v in runs if v == n and (f, v) not in dropped)}/{sum(1 for f, v in runs if v == n)}" for n in names))

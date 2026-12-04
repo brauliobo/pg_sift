@@ -219,7 +219,7 @@ test_topk_int64_max_vs_null_nonfinal_key(void)
 	SIFT_CHECK(pgk_cmp(&sp_first, &r_null, &r_null_hi) < 0);
 }
 
-#define WHOLE_GROUPS	4096
+#define WHOLE_GROUPS	16384
 #define WHOLE_ROOM		(16 << 10)
 
 static uint64 emitted;
@@ -230,38 +230,75 @@ count_emit(void *arg, int worker, const SiftParGroupRow *row)
 	emitted += row->count;
 }
 
-/* A partition whose groups the stream of the leader cannot all take writes none of them: the overflow drain hands each row over once, from its raw record, and none twice */
-static void
-test_deliver_whole_or_nothing(void)
-{
-	const SiftParGroupSpec sp = {.nk = 1};
-	const SiftParGroupHooks hooks = {.fill = noop_fill,.emit = count_emit};
-	SiftParArenas *ar = sift_par_arenas_create(CurrentMemoryContext, 1, 64 << 10, 1 << 20, 8 << 20);
-	SiftErr		err = {0};
-	SiftParGroup *g = sift_par_group_create(ar, &sp, true, 1 << 20, &hooks, &err);
-	SiftArena  *state = &ar->w[0].state;
-	SiftCompact tab;
-	const Walk	wk = {.g = g,.t = 0,.from = &tab};
-	SiftArenaMark at;
-	uint64		left = 0;
+#define WHOLE_SEED		1024
 
-	SIFT_CHECK(g != NULL && tab_open(g, &tab, &ar->w[0].work, WHOLE_GROUPS));
-	for (uint64 k = 0; k < WHOLE_GROUPS; k++)
+/* the groups of keys from..from+n in table tab, each also as a raw record when raw */
+static void
+whole_fill(SiftParGroup *g, SiftCompact *tab, uint64 from, uint64 n, bool raw)
+{
+	const SiftParGroupSpec *sp = &g->sp;
+
+	SIFT_CHECK(tab_open(g, tab, &g->ar->w[0].work, n));
+	for (uint64 k = from; k < from + n; k++)
 	{
 		const SiftParGroupRow r = {.key = {k},.count = 1};
 
-		SIFT_CHECK(pgk_add(&tab, &sp, &r, NULL) && pgk_put(&tab, &sp, &g->w[0].raw, false, &r));
+		SIFT_CHECK(pgk_add(tab, sp, &r, NULL) && (!raw || pgk_put(tab, sp, &g->w[0].raw, false, &r)));
 	}
+}
+
+/*
+ * A partition whose groups the stream of the leader cannot all take writes none of them: the overflow drain hands each row over once, from its raw record, and none twice. With seed groups
+ * delivered first, the streams of many partitions already end in a block, and the failed delivery takes back what it wrote after the end of each
+ */
+static void
+deliver_whole_or_nothing(uint64 seed)
+{
+	const SiftParGroupSpec sp = {.nk = 1};
+	const SiftParGroupHooks hooks = {.fill = noop_fill,.emit = count_emit};
+	SiftParArenas *ar = sift_par_arenas_create(CurrentMemoryContext, 1, 64 << 10, 8 << 20, 8 << 20);
+	SiftErr		err = {0};
+	SiftParGroup *g = sift_par_group_create(ar, &sp, true, 1 << 20, &hooks, &err);
+	SiftArena  *state = &ar->w[0].state;
+	SiftRadixOut *fin;
+	SiftCompact tab;
+	const Walk	wk = {.g = g,.t = 0,.from = &tab};
+	SiftArenaMark at;
+	SiftRadixMark before;
+	uint32		tails = 0,
+				moved = 0;
+
+	SIFT_CHECK(g != NULL);
+	fin = &g->w[0].fin;
+	if (seed > 0)
+	{
+		whole_fill(g, &tab, WHOLE_GROUPS, seed, false);
+		SIFT_CHECK(deliver_table(&wk));
+	}
+	whole_fill(g, &tab, 0, WHOLE_GROUPS, true);
 	SIFT_CHECK(sift_arena_alloc(state, state->cap - state->used - WHOLE_ROOM, 1) != NULL);
 	at = sift_arena_mark(state);
+	sift_radix_mark(fin, &before);
 	SIFT_CHECK(!deliver_table(&wk));
 	for (uint32 p = 0; p < SIFT_RADIX_PARTS; p++)
-		left += sift_radix_nrec(&g->w[0].fin, p) + g->w[0].fin.fill[p];
-	SIFT_CHECKF(left == 0 && state->used == at, "a partial delivery left %llu records and %zu bytes", (unsigned long long) left, state->used - at);
+	{
+		tails += before.tail[p] != NULL;
+		moved += fin->st[p].tail != before.tail[p] || sift_radix_nrec(fin, p) != before.nrec[p] || fin->fill[p] != before.fill[p] ||
+			(before.tail[p] != NULL && before.tail[p]->used != before.used[p]);
+	}
+	SIFT_CHECKF(seed == 0 || tails > 1, "the seed left %u partitions ending in a block", tails);
+	SIFT_CHECKF(moved == 0 && state->used == at, "a partial delivery moved %u partitions and left %zu bytes", moved, state->used - at);
 	emitted = 0;
 	group_overflow(g, NULL, 0);
-	SIFT_CHECKF(emitted == WHOLE_GROUPS, "the drain handed over %llu rows of %d", (unsigned long long) emitted, WHOLE_GROUPS);
+	SIFT_CHECKF(emitted == WHOLE_GROUPS + seed, "the drain handed over %llu rows of %llu", (unsigned long long) emitted, (unsigned long long) (WHOLE_GROUPS + seed));
 	pgshim_reset();
+}
+
+static void
+test_deliver_whole_or_nothing(void)
+{
+	deliver_whole_or_nothing(0);
+	deliver_whole_or_nothing(WHOLE_SEED);
 }
 
 /* The bound of sift_radix_fits holds whatever the records: the streams take what it says they hold */

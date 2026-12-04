@@ -66,7 +66,6 @@ writer() { # amounts move between rows of one key; rows are deleted and inserted
 	local r a
 	for r in $(seq 1 100000); do
 		[[ -f $D/stop ]] && return
-		echo "$((r - 1))" >"$D/writer.rounds"
 		a=$((r % 97 + 1))
 		sql "$p" "$F2" "BEGIN" \
 			"UPDATE f SET n = n + 1 WHERE id = $((a * 100 + r % 100))" "UPDATE f SET n = n - 1 WHERE id = $((a * 100 + 100 + r % 100))" \
@@ -75,9 +74,11 @@ writer() { # amounts move between rows of one key; rows are deleted and inserted
 			"WITH d AS (DELETE FROM t WHERE id % 97 = $((r % 97)) AND id % 11 = 0 RETURNING *) INSERT INTO t SELECT * FROM d" "COMMIT" >/dev/null || return 1
 		((r % 4)) || sql "$p" "$F2" "VACUUM f, t" >/dev/null || return 1
 		((r % 7)) || sql "$p" "$F2" "SELECT busy FROM sift.table_maintain('t')" "SELECT sift.merge('f_col', true)" >/dev/null || return 1
+		echo "$r" >"$D/writer.rounds"
 	done
 }
 rm -f "$D/stop"
+echo 0 >"$D/writer.rounds"
 writer &
 WPID=$!
 declare -A GOT CANCELLED
