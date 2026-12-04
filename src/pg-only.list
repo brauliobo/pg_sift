@@ -1167,6 +1167,7 @@ core/par/pool.h
 core/par/test.c
 core/parbuild.c
 core/parbuild.h
+core/parbuild_test.c
 core/part_lock.c
 core/part_lock.h
 core/progress.c

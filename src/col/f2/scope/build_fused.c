@@ -19,6 +19,7 @@
 
 #include "col/f2/build/p1_summary.h"
 #include "col/f2/scope/scope.h"
+#include "core/f2/fsm/fsm.h"
 #include "core/limits.h"
 #include "core/memtrack.h"
 
@@ -346,7 +347,7 @@ sift_f2_scope_fuse_size(const SiftF2ScopeFuse *fz)
 }
 
 void
-sift_f2_scope_fuse_share(SiftF2ScopeFuse *fz, void *at, FileSet *fs)
+sift_f2_scope_fuse_share(SiftF2ScopeFuse *fz, void *at, FileSet *fs, ParallelContext *pcxt)
 {
 	memcpy(at, fz->h, fz->size);
 	pfree(fz->h);
@@ -354,7 +355,7 @@ sift_f2_scope_fuse_share(SiftF2ScopeFuse *fz, void *at, FileSet *fs)
 	fz->fs = fs;
 	sift_par_barrier_init(&fz->h->phase3);
 	if (fz->h->nparticipants >= 2 && fz->h->nscopes > 0)
-		sift_par_barrier_join(&fz->h->phase3);
+		sift_par_barrier_join(&fz->phase3, &fz->h->phase3, pcxt);
 	fz->h->phase3_ready = false;
 	fz->h->merge_nparts = 0;
 	fz->h->merge_parts_dp = InvalidDsaPointer;
@@ -761,28 +762,36 @@ sift_f2_scope_fuse_finish(SiftF2ScopeFuse *fz, uint8 flags)
 		sift_f2_scope_refreshes.fused_sources = 0;
 		sift_f2_scope_refreshes.merge_peak_bytes = 0;
 	}
-	for (int s = 0; ok && s < n; s++)
+	PG_TRY();
 	{
-		MemoryContext scx = sift_mem_allocset_create(cx, "sift scope fused one");
-		MemoryContext prev = MemoryContextSwitchTo(scx);
-		SiftF2ScopeCfg cfg;
-		SiftScopePairMap pm = sift_f2s_fuse_pm_view(fz->h, &fz->h->scope[s]);
-		SiftF2ScopeParts *p;
+		for (int s = 0; ok && s < n; s++)
+		{
+			MemoryContext scx = sift_mem_allocset_create(cx, "sift scope fused one");
+			MemoryContext prev = MemoryContextSwitchTo(scx);
+			SiftF2ScopeCfg cfg;
+			SiftScopePairMap pm = sift_f2s_fuse_pm_view(fz->h, &fz->h->scope[s]);
+			SiftF2ScopeParts *p;
 
-		sift_f2s_fuse_cfg(fz->index, store, &fz->h->scope[s], &fz->h->scope[s].maps, &cfg);
-		pm.from_btree &= !(flags & SIFT_SCOPEREF_PREBUILT);
-		p = sift_f2s_parts_new(fz->index, store, fz->heap, &cfg, fz->snap, &pm, sift_f2s_parts_in_manifest(&mr));
-		sift_f2s_parts_of_manifest(p, &mr);
-		refs[s] = merge_scope(fz, s, p, &pm, (flags & SIFT_SCOPEREF_PREBUILT) != 0);
-		refs[s].flags = flags;
-		MemoryContextSwitchTo(prev);
-		MemoryContextDelete(scx);
+			sift_f2s_fuse_cfg(fz->index, store, &fz->h->scope[s], &fz->h->scope[s].maps, &cfg);
+			pm.from_btree &= !(flags & SIFT_SCOPEREF_PREBUILT);
+			p = sift_f2s_parts_new(fz->index, store, fz->heap, &cfg, fz->snap, &pm, sift_f2s_parts_in_manifest(&mr));
+			sift_f2s_parts_of_manifest(p, &mr);
+			refs[s] = merge_scope(fz, s, p, &pm, (flags & SIFT_SCOPEREF_PREBUILT) != 0);
+			refs[s].flags = flags;
+			MemoryContextSwitchTo(prev);
+			MemoryContextDelete(scx);
+		}
+		if (ok)
+			sift_f2s_commit_scopes(fz->index, refs, n);
 	}
-	if (ok)
+	PG_CATCH();
 	{
-		sift_f2s_commit_scopes(fz->index, refs, n);
-		sift_f2_scope_refreshes.fused++;
+		sift_fsm_note_orphans(&fz->index->rd_locator);
+		PG_RE_THROW();
 	}
+	PG_END_TRY();
+	if (ok)
+		sift_f2_scope_refreshes.fused++;
 	else
 		sift_f2_scope_refreshes.fused_declined++;
 	MemoryContextSwitchTo(old);
@@ -793,6 +802,7 @@ sift_f2_scope_fuse_finish(SiftF2ScopeFuse *fz, uint8 flags)
 void
 sift_f2_scope_fuse_end(SiftF2ScopeFuse *fz)
 {
+	sift_par_barrier_leave(&fz->phase3);
 	if (fz->bcx != NULL)
 	{
 		MemoryContextDelete(fz->bcx);

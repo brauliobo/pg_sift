@@ -199,11 +199,14 @@ reach_late(void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *c
 	sift_agg_group_update(lp->u->pipe->group, bs, keyvec, argvec);
 }
 
-/* the pair of a member whose cast raised: decided when it reaches the groups, gone with it when a join drops it */
+/* the pair of a member whose cast raised: raised when a condition of the join reads the member, else decided when it reaches the groups, gone with it when a join drops it */
 static void
 emit_late_pair(UnRun *u, const SiftVec *fact, const SiftVec *ev, uint32 row, uint32 k, ErrorData *err)
 {
 	LatePair	lp = {u, k, err};
+
+	if (u->x->late_joined)
+		ThrowErrorData(err);
 
 	u->pidx[0] = row;
 	u->eidx[0] = k;

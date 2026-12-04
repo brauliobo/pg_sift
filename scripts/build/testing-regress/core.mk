@@ -10,6 +10,7 @@ TESTING_REGRESS += core/extlock_errors
 TESTING_REGRESS += core/leak_planted
 TESTING_REGRESS += core/limits_registry
 TESTING_REGRESS += core/maint_covered_fastpath
+TESTING_REGRESS += core/par/barrier
 TESTING_REGRESS += core/par/pool
 TESTING_REGRESS += core/par/pool_limits
 TESTING_REGRESS += core/ring_wrap

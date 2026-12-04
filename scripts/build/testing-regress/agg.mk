@@ -240,6 +240,7 @@ TESTING_REGRESS += agg/two_level_rows_consolidated_2
 TESTING_REGRESS += agg/unnest/wide_and_xtest_per_granule
 TESTING_REGRESS += agg/unnest_heap_row_mem
 TESTING_REGRESS += agg/unnest_int_cast_scale_f1
+TESTING_REGRESS += agg/unnest_late_edges
 TESTING_REGRESS += agg/unnest_numeric_qual_f1
 TESTING_REGRESS += agg/unstorable_values_f1
 TESTING_REGRESS += agg/vexpr_nan_error_order

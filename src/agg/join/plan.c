@@ -761,7 +761,7 @@ join_compile(AggPlan *p, const void *arg)
 	p->sub_qual = js->sh->sub_qual;
 	return sift_agg_join_seed_dims(p, js->sh, js->extra) &&
 		(js->topk > 0 ? sift_agg_rows_compile(p, js->topk) : sift_agg_compile_on(p, js->extra, js->group_exprs)) &&
-		(!p->xseed->unnest || sift_agg_unnest_ready(p)) && sift_agg_join_seed_resid(p, js->sh);
+		sift_agg_join_seed_resid(p, js->sh) && (!p->xseed->unnest || sift_agg_unnest_ready(p));
 }
 
 /* the fewest rows an inner or semi dimension keyed on the lead key of the index keeps of the fact (agg/cost/card.h sift_agg_join_key_share) */

@@ -223,6 +223,7 @@ sift_agg_unnest_where(AggPlan *p)
 	foreach_node(RestrictInfo, ri, sift_agg_quals_in_order(p->root, p->rel->baserestrictinfo))
 		if (!sift_agg_unnest_test_ri(p, ri))
 			p->spec.ext->heap_where = lappend(p->spec.ext->heap_where, copyObject(ri->clause));
+	p->spec.ext->late_joined = sift_agg_late_joined(p->spec.ext);
 	p->spec.ext->late_probe = sift_agg_late_probe_plan(p);
 	if (p->spec.indexqual == NIL)
 		return true;

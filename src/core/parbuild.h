@@ -81,18 +81,42 @@ extern void sift_par_worker_end(SiftParWorker *w);
 
 /*
  * The barrier of the phases of a build, in shared memory: a participant joins it before its first phase and leaves it when done or on an error, so one that
- * stops early never holds the others; the first arrival waits for every participant to join (sift_par_barrier_await), so no phase ends without one.
+ * stops early never holds the others; the leader joins first and waits for every participant to join (sift_par_barrier_await), so no phase ends without one.
+ * A participant that leaves before it finished (an error, a cancel, the exit of its process) aborts the barrier first: an arrival interrupted in its wait
+ * may have ended the phase without the others, who see the abort when their wait returns and stop. A worker that never joins stops on an error PostgreSQL
+ * sends the leader (WaitForParallelWorkersToAttach, the error queue of the worker), which an await or an arrival of the leader raises as it sleeps.
  */
 typedef struct SiftParBarrier
 {
 	Barrier		barrier;
 	pg_atomic_uint32 joined;
+	pg_atomic_uint32 aborted;
 	ConditionVariable joined_cv;
 } SiftParBarrier;
 
+/*
+ * A participant's place in a SiftParBarrier, in its own memory. The exit of a worker's process (a FATAL) leaves the barriers it is still joined to; the leader
+ * leaves in its PG_FINALLY, and the end of its transaction ends its workers.
+ */
+typedef struct SiftParMember
+{
+	SiftParBarrier *b;
+	ParallelContext *pcxt;		/* the leader's: an abort raises the error of the participant that stopped; NULL in a worker */
+	bool		joined;
+	struct SiftParMember *next;
+} SiftParMember;
+
 extern void sift_par_barrier_init(SiftParBarrier *b);
-extern void sift_par_barrier_join(SiftParBarrier *b);
-extern void sift_par_barrier_await(SiftParBarrier *b, int nparticipants, uint32 wait_event);
-extern void sift_par_barrier_leave(SiftParBarrier *b);
+extern void sift_par_barrier_join(SiftParMember *m, SiftParBarrier *b, ParallelContext *pcxt);
+/* The leader: waits until nparticipants joined; raises the error of the build when one aborted */
+extern void sift_par_barrier_await(SiftParMember *m, int nparticipants, uint32 wait_event);
+/* A worker: arrives and waits for the phase to end; false once a participant aborted, when the worker stops */
+extern bool sift_par_barrier_arrive(SiftParMember *m, uint32 wait_event);
+/* The leader: arrives and waits for the phase to end; raises the error of the build when a participant aborted */
+extern void sift_par_barrier_lead(SiftParMember *m, uint32 wait_event);
+/* Leaves the barrier after the last phase */
+extern void sift_par_barrier_finish(SiftParMember *m);
+/* Leaves the barrier on the way out (PG_FINALLY): aborts it when the member had not finished; nothing when it is not joined */
+extern void sift_par_barrier_leave(SiftParMember *m);
 
 #endif							/* SIFT_PARBUILD_H */

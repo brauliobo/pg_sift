@@ -11,6 +11,7 @@
 #include "pgstat.h"
 #include "postmaster/bgworker.h"
 #include "storage/condition_variable.h"
+#include "storage/ipc.h"
 #include "tcop/tcopprot.h"
 #include "utils/snapmgr.h"
 
@@ -204,33 +205,110 @@ sift_par_worker_end(SiftParWorker *w)
 		table_close(w->heap, w->heaplock);
 }
 
+static SiftParMember *members;
+
+static void
+members_exit(int code, Datum arg)
+{
+	while (members != NULL)
+		sift_par_barrier_leave(members);
+}
+
 void
 sift_par_barrier_init(SiftParBarrier *b)
 {
 	BarrierInit(&b->barrier, 0);
 	pg_atomic_init_u32(&b->joined, 0);
+	pg_atomic_init_u32(&b->aborted, 0);
 	ConditionVariableInit(&b->joined_cv);
 }
 
 void
-sift_par_barrier_join(SiftParBarrier *b)
+sift_par_barrier_join(SiftParMember *m, SiftParBarrier *b, ParallelContext *pcxt)
 {
+	static bool hooked;
+
+	*m = (SiftParMember) {.b = b,.pcxt = pcxt,.joined = true};
+	if (pcxt == NULL)
+	{
+		if (!hooked)
+			before_shmem_exit(members_exit, 0);
+		hooked = true;
+		m->next = members;
+		members = m;
+	}
 	(void) BarrierAttach(&b->barrier);
 	pg_atomic_fetch_add_u32(&b->joined, 1);
 	ConditionVariableBroadcast(&b->joined_cv);
 }
 
-void
-sift_par_barrier_await(SiftParBarrier *b, int nparticipants, uint32 wait_event)
+static bool
+aborted(SiftParMember *m)
 {
-	ConditionVariablePrepareToSleep(&b->joined_cv);
-	while (pg_atomic_read_u32(&b->joined) < (uint32) nparticipants)
-		ConditionVariableSleep(&b->joined_cv, wait_event);
-	ConditionVariableCancelSleep();
+	return pg_atomic_read_u32(&m->b->aborted) != 0;
+}
+
+/* The leader's: the participant that aborted sends its error, which the wait for the workers raises */
+static void
+raise_abort(SiftParMember *m)
+{
+	ParallelContext *pcxt = m->pcxt;
+
+	Assert(pcxt != NULL);
+	sift_par_barrier_leave(m);
+	WaitForParallelWorkersToFinish(pcxt);
+	ereport(ERROR, errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("a participant of a parallel build stopped without an error"),
+			errhint("More details may be available in the server log; run the statement again."));
 }
 
 void
-sift_par_barrier_leave(SiftParBarrier *b)
+sift_par_barrier_await(SiftParMember *m, int nparticipants, uint32 wait_event)
 {
-	BarrierDetach(&b->barrier);
+	SiftParBarrier *b = m->b;
+
+	ConditionVariablePrepareToSleep(&b->joined_cv);
+	while (pg_atomic_read_u32(&b->joined) < (uint32) nparticipants && !aborted(m))
+		ConditionVariableSleep(&b->joined_cv, wait_event);
+	ConditionVariableCancelSleep();
+	if (aborted(m))
+		raise_abort(m);
+}
+
+bool
+sift_par_barrier_arrive(SiftParMember *m, uint32 wait_event)
+{
+	if (!aborted(m))
+		(void) BarrierArriveAndWait(&m->b->barrier, wait_event);
+	return !aborted(m);
+}
+
+void
+sift_par_barrier_lead(SiftParMember *m, uint32 wait_event)
+{
+	if (!sift_par_barrier_arrive(m, wait_event))
+		raise_abort(m);
+}
+
+void
+sift_par_barrier_finish(SiftParMember *m)
+{
+	for (SiftParMember **at = &members; *at != NULL; at = &(*at)->next)
+		if (*at == m)
+		{
+			*at = m->next;
+			break;
+		}
+	m->joined = false;
+	BarrierDetach(&m->b->barrier);
+}
+
+void
+sift_par_barrier_leave(SiftParMember *m)
+{
+	if (!m->joined)
+		return;
+	ConditionVariableCancelSleep();
+	(void) pg_atomic_exchange_u32(&m->b->aborted, 1);
+	ConditionVariableBroadcast(&m->b->joined_cv);
+	sift_par_barrier_finish(m);
 }
