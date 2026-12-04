@@ -157,6 +157,7 @@ ord_fill(SiftOrdStream *os)
 {
 	while (os->nheap == 0)
 	{
+		CHECK_FOR_INTERRUPTS();
 		os->part += os->fwd ? 1 : -1;
 		if (os->part < os->plo || os->part > os->phi)
 		{

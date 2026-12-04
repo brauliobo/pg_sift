@@ -207,8 +207,11 @@ slots_release(SiftVk *vk)
 	buf_free(vk, &vk->out);
 	buf_free(vk, &vk->hout);
 	free(vk->rbuf);
+	free(vk->topn_buf);
 	vk->rbuf = NULL;
 	vk->rbuf_cap = 0;
+	vk->topn_buf = NULL;
+	vk->topn_cap = 0;
 	vk->res_words = 0;
 }
 

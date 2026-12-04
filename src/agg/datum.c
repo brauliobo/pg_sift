@@ -3,6 +3,7 @@
  */
 #include "postgres.h"
 
+#include "access/detoast.h"
 #include "catalog/pg_type_d.h"
 #include "libpq/pqformat.h"
 #include "utils/builtins.h"
@@ -533,6 +534,54 @@ sift_agg_genkeys_resolve(const SiftAggGenKeys *g, Datum *values, const bool *isn
 	for (int i = 0; i < g->nkeys; i++)
 		if (g->gen[i] != NULL && ((want >> i) & 1) && !isnull[i])
 			values[i] = sift_genkey_datum(g->gen[i], (uint32) DatumGetInt64(values[i]));
+}
+
+/* the bytes interning row r of the generic keys takes: the native bytes and the datum built from them */
+static uint64
+genkeys_row_bytes(const SiftAggGenKeys *g, SiftVec *const *keyvec, uint16 r)
+{
+	uint64		bytes = 0;
+
+	for (int k = 0; k < g->nkeys; k++)
+	{
+		const SiftVec *v = keyvec[k];
+		uint32		len;
+
+		if (g->gen[k] == NULL || !sift_vec_valid_at(v, r))
+			continue;
+		if (key_raw_bytes(g, k, v, r, &len) == NULL)
+			len = (uint32) toast_raw_datum_size(((const Datum *) v->data)[r]);
+		bytes += 2 * (uint64) len;
+	}
+	return bytes;
+}
+
+bool
+sift_agg_genkeys_slice(const SiftAggGenKeys *g, const SiftBatchSel *bs, SiftVec *const *keyvec, uint64 cap, SiftBatchIter *it, SiftBatchSel *out)
+{
+	uint64		bytes = 0;
+	uint32		r;
+
+	memset(out->mask, 0, sizeof(out->mask));
+	out->n_raw = bs->n_raw;
+	out->n_active = 0;
+	out->all_active = out->has_sel = false;
+	while (out->n_active == 0 || bytes < cap)
+	{
+		SiftBatchIter at = *it;
+
+		if (!sift_batch_iter_next(it, &r))
+			break;
+		bytes += genkeys_row_bytes(g, keyvec, (uint16) r);
+		if (out->n_active > 0 && bytes > cap)
+		{
+			*it = at;
+			break;
+		}
+		out->mask[r >> 6] |= UINT64CONST(1) << (r & 63);
+		out->n_active++;
+	}
+	return out->n_active > 0;
 }
 
 uint64

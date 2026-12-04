@@ -253,13 +253,25 @@ over_budget(const SiftGroupSpillIter *it, const SiftRecMerge *m)
 }
 
 static void
-table_init(SiftGroupSpillIter *it)
+values_release(const SiftRadixShape *sh)
 {
-	const SiftRadixShape *sh = it->sp->shape;
-
 	if (sh->part_begin != NULL)
 		sh->part_begin(sh);
-	sift_rec_table_init(&it->ht, SIFT_HT_MIN_SLOTS, sh);
+}
+
+static void
+table_init(SiftGroupSpillIter *it)
+{
+	values_release(it->sp->shape);
+	sift_rec_table_init(&it->ht, SIFT_HT_MIN_SLOTS, it->sp->shape);
+}
+
+/* The groups of the table left as records: neither the table nor the values its groups pointed to are needed until the next one */
+static void
+table_drop(SiftGroupSpillIter *it)
+{
+	sift_ht_destroy(&it->ht);
+	values_release(it->sp->shape);
 }
 
 /* The table into the next level: its groups leave it, and the records that follow go there */
@@ -273,7 +285,7 @@ split_table(SiftGroupSpillIter *it, uint32 depth, uint64 records, uint64 *bytes)
 	sub->parent_records = records;
 	it->sp->open[depth + 1] = sub;
 	sift_rec_flush_ht(&it->ht, it->sp->shape, &it->rec, put_cb, &a);
-	sift_ht_destroy(&it->ht);
+	table_drop(it);
 	return sub;
 }
 
@@ -351,7 +363,7 @@ sort_begin(SiftGroupSpillIter *it)
 	run->get = MakeSingleTupleTableSlot(run->desc, &TTSOpsMinimalTuple);
 	sp->run = run;
 	sift_rec_flush_ht(&it->ht, sp->shape, &it->rec, sort_put_cb, run);
-	sift_ht_destroy(&it->ht);
+	table_drop(it);
 }
 
 static void

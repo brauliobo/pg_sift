@@ -2,7 +2,7 @@
  * test_vk_bufs - the job buffers of the device layer (agg/vk/run.c) with the allocator of the driver faked: a job whose hash table, result or read back cannot be made leaves no
  * buffer that claims room it does not have, so the next smaller job makes it again and binds the buffers it holds (never a destroyed one), and reads its result from a mapped read back.
  * A job that needs no hash table or result (an ungrouped scan) after one could not be made, or after the end of a job could not make the small ones it keeps, makes them again: no
- * descriptor ever names no buffer.
+ * descriptor ever names no buffer. The buffers of an idle device give back the host memory of the last result and top N.
  */
 #include "postgres.h"
 
@@ -188,6 +188,20 @@ test_ungrouped_after_failed_trim(void)
 	free(vk);
 }
 
+static void
+test_release_frees_host_buffers(void)
+{
+	SiftVk	   *vk = calloc(1, sizeof(*vk));
+
+	vk->rbuf = malloc(1 << 20);
+	vk->rbuf_cap = 1 << 20;
+	vk->topn_buf = malloc(1 << 20);
+	vk->topn_cap = (1 << 20) / 16;
+	slots_release(vk);
+	SIFT_CHECK(vk->rbuf == NULL && vk->rbuf_cap == 0 && vk->topn_buf == NULL && vk->topn_cap == 0);
+	free(vk);
+}
+
 int
 main(void)
 {
@@ -196,6 +210,7 @@ main(void)
 	test_hash_table_that_cannot_be_made();
 	test_ungrouped_after_lost_hash_table();
 	test_ungrouped_after_failed_trim();
+	test_release_frees_host_buffers();
 	puts("test_vk_bufs: ok");
 	return 0;
 }

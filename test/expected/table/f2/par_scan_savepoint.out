@@ -1,0 +1,99 @@
+-- The units a parallel scan of a sift_table takes when its size is estimated stay until the scan is set up: a subtransaction that aborts in between gives back its own, and those of the
+-- statement around it are still there to set up its scan; none is left in the transaction.
+SET sift.test_create_format1 = off;
+CREATE FUNCTION pg_temp.par_scan(regclass, text) RETURNS bigint AS 'pg_sift', 'sift_test_tbl_par_scan' LANGUAGE C STRICT;
+CREATE FUNCTION pg_temp.images() RETURNS bigint LANGUAGE sql AS $$ SELECT count(*) FROM pg_backend_memory_contexts WHERE name = 'sift table parallel scan units' $$;
+CREATE TABLE par_rows (id int, v int) USING sift_table;
+INSERT INTO par_rows SELECT i, i % 7 FROM generate_series(1, 20000) i;
+VACUUM (FREEZE) par_rows;
+BEGIN;
+SELECT pg_temp.par_scan('par_rows', 'estimate') > 0 AS outer_estimated;
+ outer_estimated 
+-----------------
+ t
+(1 row)
+
+DO $$
+BEGIN
+	FOR i IN 1..20 LOOP
+		BEGIN
+			PERFORM pg_temp.par_scan('par_rows', 'estimate');
+			RAISE EXCEPTION 'abort';
+		EXCEPTION WHEN raise_exception THEN
+		END;
+	END LOOP;
+END $$;
+SAVEPOINT s;
+SELECT pg_temp.par_scan('par_rows', 'estimate') > 0 AS sub_estimated;
+ sub_estimated 
+---------------
+ t
+(1 row)
+
+ROLLBACK TO SAVEPOINT s;
+SELECT pg_temp.images() AS images_after_aborts;
+ images_after_aborts 
+---------------------
+                   1
+(1 row)
+
+SELECT pg_temp.par_scan('par_rows', 'initialize') > 0 AS outer_initialized;
+ outer_initialized 
+-------------------
+ t
+(1 row)
+
+SELECT pg_temp.images() AS images_after_setup;
+ images_after_setup 
+--------------------
+                  0
+(1 row)
+
+SAVEPOINT r;
+SELECT pg_temp.par_scan('par_rows', 'estimate') > 0 AS released_estimated;
+ released_estimated 
+--------------------
+ t
+(1 row)
+
+RELEASE SAVEPOINT r;
+SELECT pg_temp.par_scan('par_rows', 'initialize') > 0 AS released_initialized;
+ released_initialized 
+----------------------
+ t
+(1 row)
+
+SELECT pg_temp.images() AS images_left;
+ images_left 
+-------------
+           0
+(1 row)
+
+COMMIT;
+SET parallel_setup_cost = 0;
+SET parallel_tuple_cost = 0;
+SET min_parallel_table_scan_size = 0;
+SET max_parallel_workers_per_gather = 2;
+BEGIN;
+SAVEPOINT q;
+SELECT count(*), sum(v) FROM par_rows;
+ count |  sum  
+-------+-------
+ 20000 | 59998
+(1 row)
+
+ROLLBACK TO SAVEPOINT q;
+SELECT count(*), sum(v) FROM par_rows;
+ count |  sum  
+-------+-------
+ 20000 | 59998
+(1 row)
+
+SELECT pg_temp.images() AS images_after_queries;
+ images_after_queries 
+----------------------
+                    0
+(1 row)
+
+COMMIT;
+DROP TABLE par_rows;

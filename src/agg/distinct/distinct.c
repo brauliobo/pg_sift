@@ -5,7 +5,6 @@
 
 #include "catalog/pg_operator_d.h"
 #include "catalog/pg_type_d.h"
-#include "lib/stringinfo.h"
 #include "miscadmin.h"
 #include "utils/memutils.h"
 #include "utils/tuplesort.h"
@@ -21,6 +20,7 @@
 #define DIST_MAX_CHUNK		(64 * 1024)
 #define DIST_MIN_CHUNK		1024
 #define DIST_MIN_BUDGET		(32 * 1024)
+#define DIST_SORT_EXTRA		(VARHDRSZ + sizeof(uint64) + sizeof(uint32))	/* a record of a sorted partition: its key and slot, the hash of its group and the length of its value */
 
 typedef struct DistEntry
 {
@@ -33,8 +33,8 @@ typedef struct DistEntry
 typedef struct DistChunk
 {
 	struct DistChunk *next;
-	uint32		size;
-	uint32		used;
+	Size		size;
+	Size		used;
 	uint8		data[];
 } DistChunk;
 
@@ -56,7 +56,7 @@ struct SiftDistinct
 	uint32		resident;
 	bool		by_group;		/* the partitions are those of the groups: a grouped set whose table held several groups when it first spilled */
 	uint8	   *scratch;
-	uint32		scratch_cap;
+	Size		scratch_cap;
 	bool		finished;
 	SiftDistinctGroupHash group_hash;
 	SiftDistinctKeyEqual equal;
@@ -167,29 +167,29 @@ dist_free_arena(SiftDistinct *d)
 	d->arena_bytes = 0;
 }
 
-static uint32
-dist_chunk_alloc_size(const SiftDistinct *d, uint32 len)
+/* A chunk of the arena with room for a key of len bytes: a key of up to 1 GB takes a chunk of its own past MaxAllocSize */
+static void
+dist_chunk_new(SiftDistinct *d, uint32 len)
 {
-	return Max(d->chunk_size, (uint32) sizeof(DistChunk) + len);
+	const Size	sz = Max((Size) d->chunk_size, sizeof(DistChunk) + len);
+	DistChunk  *c = MemoryContextAllocHuge(d->cx, sz);
+
+	c->size = sz - sizeof(DistChunk);
+	c->used = 0;
+	c->next = d->chunks;
+	d->chunks = c;
+	d->arena_bytes += sz;
 }
 
 static const uint8 *
 dist_arena_copy(SiftDistinct *d, const void *key, uint32 len)
 {
-	DistChunk  *c = d->chunks;
+	DistChunk  *c;
 	uint8	   *dst;
 
-	if (c == NULL || c->size - c->used < len)
-	{
-		uint32		sz = dist_chunk_alloc_size(d, len);
-
-		c = MemoryContextAlloc(d->cx, sz);
-		c->size = sz - (uint32) sizeof(DistChunk);
-		c->used = 0;
-		c->next = d->chunks;
-		d->chunks = c;
-		d->arena_bytes += sz;
-	}
+	if (d->chunks == NULL || d->chunks->size - d->chunks->used < len)
+		dist_chunk_new(d, len);
+	c = d->chunks;
 	dst = c->data + c->used;
 	if (len > 0)
 		memcpy(dst, key, len);
@@ -284,14 +284,14 @@ dist_unpack(const uint8 *in, uint32 len, uint8 *rec, uint32 *n)
 }
 
 static void
-dist_scratch(SiftDistinct *d, uint32 need)
+dist_scratch(SiftDistinct *d, Size need)
 {
 	if (need > d->scratch_cap)
 	{
 		if (d->scratch != NULL)
 			pfree(d->scratch);
 		d->scratch_cap = Max(need, 256);
-		d->scratch = MemoryContextAlloc(d->cx, d->scratch_cap);
+		d->scratch = MemoryContextAllocHuge(d->cx, d->scratch_cap);
 	}
 }
 
@@ -358,7 +358,7 @@ dist_put_spill(SiftDistinct *d, uint32 part, uint64 hash, uint32 slot, const voi
 
 	if (sift_dist_cache_seen(d->cache, hash, slot, key, len))
 		return;
-	if ((uint64) n + 1 > MaxAllocSize)
+	if ((uint64) n + DIST_SORT_EXTRA > MaxAllocSize)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("a COUNT(DISTINCT) value is over 1 GB"),
 						errdetail("A spilled value is written as one record."), errhint("Count shorter values.")));
 	dist_scratch(d, n > DIST_PACK_MAX ? n + 1 : 2 * n + n / 8 + 2);
@@ -463,7 +463,7 @@ dist_reserve(SiftDistinct *d, uint64 hash, uint32 slot, const void *key, uint32 
 
 		if (!grow && !chunk)
 			return true;
-		extra = (grow ? (uint64) Max(d->cap * 2, DIST_MIN_CAP) * sizeof(DistEntry) : 0) + (chunk ? dist_chunk_alloc_size(d, len) : 0);
+		extra = (grow ? (uint64) Max(d->cap * 2, DIST_MIN_CAP) * sizeof(DistEntry) : 0) + (chunk ? Max((uint64) d->chunk_size, sizeof(DistChunk) + (uint64) len) : 0);
 		if (d->level < SIFT_DISTINCT_MAX_LEVEL && d->nent > 0 && dist_bytes(d) + extra > d->budget)
 		{
 			uint32		part;
@@ -480,16 +480,7 @@ dist_reserve(SiftDistinct *d, uint64 hash, uint32 slot, const void *key, uint32 
 		if (grow)
 			dist_tab_resize(d, Max(d->cap * 2, DIST_MIN_CAP));
 		if (chunk)
-		{
-			uint32		sz = dist_chunk_alloc_size(d, len);
-			DistChunk  *c = MemoryContextAlloc(d->cx, sz);
-
-			c->size = sz - (uint32) sizeof(DistChunk);
-			c->used = 0;
-			c->next = d->chunks;
-			d->chunks = c;
-			d->arena_bytes += sz;
-		}
+			dist_chunk_new(d, len);
 		dist_note_peak(d);
 	}
 }
@@ -797,7 +788,6 @@ dist_sorted_partition(SiftDistinct *d, uint32 p, uint64 budget, uint8 **buf, uin
 	MemoryContext old = MemoryContextSwitchTo(pcx);
 	Tuplesortstate *sort = tuplesort_begin_datum(BYTEAOID, ByteaLessOperator, InvalidOid, false, (int) Max(budget / 1024, 64), NULL, TUPLESORT_NONE);
 	SortBlock	b = {.group = palloc(8 * sizeof(SortGroup)),.cap = 8,.cx = sift_mem_allocset_create(pcx, "sift distinct sort block")};
-	StringInfoData rec;
 	SiftBytes	value,
 				key;
 	uint32		len;
@@ -806,7 +796,6 @@ dist_sorted_partition(SiftDistinct *d, uint32 p, uint64 budget, uint8 **buf, uin
 	Datum		out;
 	bool		isnull;
 
-	initStringInfo(&rec);
 	sift_bytes_init(&value, pcx);
 	sift_bytes_init(&key, pcx);
 	while (sift_spill_get(d->spill, p, &tag, buf, bufcap, &len))
@@ -818,16 +807,18 @@ dist_sorted_partition(SiftDistinct *d, uint32 p, uint64 budget, uint8 **buf, uin
 		const uint32 glen = d->emit != NULL ? dist_group_bytes(g) : 0;
 		const uint32 vlen = n - (uint32) sizeof(uint32) - glen;
 		const uint64 gh = d->group_hash != NULL ? d->group_hash(g) : hash_bytes_extended(g, (int) glen, 0);
+		uint8	   *rec;
 
 		CHECK_FOR_INTERRUPTS();
-		rec.len = VARHDRSZ;
-		appendBinaryStringInfo(&rec, (const char *) k, sizeof(uint32));
-		appendBinaryStringInfo(&rec, (const char *) &gh, sizeof(gh));
-		appendBinaryStringInfo(&rec, (const char *) &vlen, sizeof(vlen));
-		appendBinaryStringInfo(&rec, (const char *) g + glen, vlen);
-		appendBinaryStringInfo(&rec, (const char *) g, glen);
-		SET_VARSIZE(rec.data, rec.len);
-		tuplesort_putdatum(sort, PointerGetDatum(rec.data), false);
+		dist_scratch(d, n + DIST_SORT_EXTRA);
+		rec = d->scratch + VARHDRSZ;
+		memcpy(rec, k, sizeof(uint32));
+		memcpy(rec + sizeof(uint32), &gh, sizeof(gh));
+		memcpy(rec + SORT_HEAD, &vlen, sizeof(vlen));
+		memcpy(rec + SORT_HEAD + sizeof(vlen), g + glen, vlen);
+		memcpy(rec + SORT_HEAD + sizeof(vlen) + vlen, g, glen);
+		SET_VARSIZE(d->scratch, n + DIST_SORT_EXTRA);
+		tuplesort_putdatum(sort, PointerGetDatum(d->scratch), false);
 	}
 	sift_spill_drop(d->spill, p);
 	tuplesort_performsort(sort);

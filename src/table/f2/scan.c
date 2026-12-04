@@ -142,13 +142,20 @@ list_units(Relation rel, SiftF2Store *store, const SiftTblF2Prune *prune)
 	return l;
 }
 
-typedef struct ParImage { Oid relid; UnitList list; MemoryContext cx; } ParImage;
+typedef struct ParImage { Oid relid; SubTransactionId subid; UnitList list; MemoryContext cx; } ParImage;
 
 static List *par_images = NIL;
 static bool par_hooked;
 
 static void par_xact_end(XactEvent ev pg_attribute_unused(), void *a pg_attribute_unused()) { par_images = NIL; }
-static void par_subxact_end(SubXactEvent ev, SubTransactionId s pg_attribute_unused(), SubTransactionId p pg_attribute_unused(), void *a pg_attribute_unused()) { if (ev == SUBXACT_EVENT_ABORT_SUB) par_images = NIL; }
+
+static void
+par_subxact_end(SubXactEvent ev, SubTransactionId sub, SubTransactionId parent, void *a pg_attribute_unused())
+{
+	foreach_ptr(ParImage, im, par_images)
+		if (im->subid == sub && ev == SUBXACT_EVENT_COMMIT_SUB) im->subid = parent;
+		else if (im->subid == sub && ev == SUBXACT_EVENT_ABORT_SUB) { par_images = foreach_delete_current(par_images, im); MemoryContextDelete(im->cx); }
+}
 
 Size
 sift_tbl_f2_parallelscan_estimate(Relation rel)
@@ -160,6 +167,7 @@ sift_tbl_f2_parallelscan_estimate(Relation rel)
 	old = MemoryContextSwitchTo(cx);
 	im = palloc(sizeof(ParImage));
 	im->relid = RelationGetRelid(rel);
+	im->subid = GetCurrentSubTransactionId();
 	im->cx = cx;
 	im->list = list_units(rel, sift_f2_store_open(rel), sift_tbl_f2_prune_take_parallel(RelationGetRelid(rel)));
 	MemoryContextSwitchTo(TopTransactionContext);
@@ -767,6 +775,7 @@ sift_tbl_f2_scan_analyze_next(TableScanDesc scan, TupleTableSlot *slot, double *
 		}
 		if (s->an_next >= s->an_end)
 			return false;
+		CHECK_FOR_INTERRUPTS();
 		s->G = (int64) s->an_next++;
 		(void) load_granule(s, s->G);
 		*deadrows += s->deleted;
@@ -936,17 +945,8 @@ page_emit(SiftTblF2Scan *s, TupleTableSlot *slot)
 	return true;
 }
 
-uint64
-sift_tbl_f2_nvblocks(Relation rel)
-{
-	return sift_col_meta_read(rel).next_vblock;
-}
-
-BlockNumber
-sift_tbl_f2_nvblocks_clamped(Relation rel)
-{
-	return (BlockNumber) Min(sift_tbl_f2_nvblocks(rel), (uint64) MaxBlockNumber);
-}
+uint64 sift_tbl_f2_nvblocks(Relation rel) { return sift_col_meta_read(rel).next_vblock; }
+BlockNumber sift_tbl_f2_nvblocks_clamped(Relation rel) { return (BlockNumber) Min(sift_tbl_f2_nvblocks(rel), (uint64) MaxBlockNumber); }
 
 const struct SiftPlanSnapshot *
 sift_tbl_f2_scan_page_view(TableScanDesc scan, MemoryContext *owner)
