@@ -24,7 +24,8 @@ collect_bound(Node *expr, BoundWalk *walk)
 	const Var  *v = op != NULL ? linitial(op->args) : NULL;
 	const Const *c = op != NULL ? lsecond(op->args) : NULL;
 
-	if (op != NULL && IsA(v, Var) && v->vartype == FLOAT8OID && IsA(c, Const) && !c->constisnull)
+	if (op != NULL && IsA(v, Var) && v->vartype == FLOAT8OID && v->varattno >= SIFT_AGG_ELEM_VATT &&
+		IsA(c, Const) && c->consttype == FLOAT8OID && !c->constisnull)
 	{
 		PathBound  *bound = palloc(sizeof(PathBound));
 

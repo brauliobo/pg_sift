@@ -614,7 +614,7 @@ static void
 merge_dist(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran, const int *cells, int ncells, int j, const DistSet *sets)
 {
 	const bool	text = sift_agg_class(pa->spec->agg[j].arg.typid) == SAGG_C_TEXT;
-	const SiftGranuleDict *pd = &pb->dist_dict[j].d;
+	const SiftGranuleDict *pd = pb->agg[j].src == ASRC_DIM_DIST ? &pb->dict[pb->agg[j].idx].d : &pb->dist_dict[j].d;
 
 	pa->dvec = (SiftVec) {.data = pa->ddata,.dense = true,.type = text ? SVEC_STRVIEW : SVEC_I64};
 	kb_reset(pa, pb);
