@@ -826,7 +826,7 @@ sift_agg_scope_upper_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptI
 			continue;
 		if (partitioned)
 		{
-			List *leaves = sift_agg_live_leaves(root, p.fact, NULL);
+			List *leaves = sift_agg_live_leaves(root, p.fact);
 			List *parts = compile_partitions(&p, leaves, extra, out, SCOPE_SUMMARY);
 
 			if (parts == NIL)
