@@ -5,6 +5,7 @@
 #include "core/host.h"
 
 #include "col/f2/part/format.h"
+#include "core/f2/chain_io.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/manifest/int.h"
 #include "core/page_io.h"
@@ -20,6 +21,12 @@ sift_mf_new_page_blk(Relation rel, BlkVec *created)
 	return blk;
 }
 
+BlockNumber
+sift_mf_chain_blk(Relation rel, void *created)
+{
+	return sift_mf_new_page_blk(rel, created);
+}
+
 /* STOR[STOR-WAL-03]: batch GenericXLog writes (up to 4 pages/record; -15% meta WAL) */
 void
 sift_mf_log_image(SiftNewPageLog *log, BlockNumber blk, const char *image)
@@ -27,11 +34,14 @@ sift_mf_log_image(SiftNewPageLog *log, BlockNumber blk, const char *image)
 	memcpy(sift_newlog_page(log, blk), image, BLCKSZ);
 }
 
+static void
+image_fill(char *img, int p, const BlockNumber *blks, int n, void *arg)
+{
+	memcpy(img, arg, BLCKSZ);
+}
+
 void
 sift_mf_write_image(Relation rel, BlockNumber blk, const char *image)
 {
-	SiftNewPageLog log = SIFT_NEWLOG_BEGIN(rel);
-
-	sift_mf_log_image(&log, blk, image);
-	sift_newlog_end(&log);
+	sift_f2_pages_write(rel, &blk, 1, image_fill, (void *) image);
 }

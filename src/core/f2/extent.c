@@ -3,6 +3,7 @@
  */
 #include "core/host.h"
 
+#include "core/f2/chain_io.h"
 #include "core/f2/extent.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/walk.h"
@@ -10,34 +11,41 @@
 
 #define EXTL(p)		((SiftExtentListPageData *) SiftPageGetData(p))
 
+typedef struct ExtListArg
+{
+	uint64		part_gen;
+	uint32		part_id;
+	const SiftExtent *ext;
+} ExtListArg;
+
+static BlockNumber
+meta_page(Relation rel, void *arg)
+{
+	return sift_fsm_alloc_meta_page(rel);
+}
+
+static void
+extlist_fill(char *img, int from, int cnt, BlockNumber next, void *arg)
+{
+	const ExtListArg *a = arg;
+
+	sift_page_init_part(img, SIFT_PT_EXTLIST, a->part_gen, a->part_id);
+	EXTL(img)->magic = SIFT_EXTLIST_MAGIC;
+	EXTL(img)->nentries = cnt;
+	EXTL(img)->next_blk = next;
+	EXTL(img)->part_gen = a->part_gen;
+	memcpy(EXTL(img)->ext, a->ext + from, cnt * sizeof(SiftExtent));
+	SiftPageSetUsed(img, offsetof(SiftExtentListPageData, ext) + cnt * sizeof(SiftExtent));
+	sift_page_seal(img);
+}
+
+/* STOR[STOR-WAL-03]: batch GenericXLog writes (up to 4 pages/record; -15% meta WAL) */
 BlockNumber
 sift_extlist_write(Relation rel, uint64 part_gen, uint32 part_id, const SiftExtent *ext, int n)
 {
-	int			npages = (n + SIFT_EXTLIST_CAP - 1) / SIFT_EXTLIST_CAP;
-	BlockNumber *blks = palloc(npages * sizeof(BlockNumber));
-	PGAlignedBlock img;
-	/* STOR[STOR-WAL-03]: batch GenericXLog writes (up to 4 pages/record; -15% meta WAL) */
-	SiftNewPageLog log = SIFT_NEWLOG_BEGIN(rel);
+	ExtListArg	a = {part_gen, part_id, ext};
 
-	for (int p = 0; p < npages; p++)
-		blks[p] = sift_fsm_alloc_meta_page(rel);
-	for (int p = npages - 1; p >= 0; p--)
-	{
-		int			from = p * SIFT_EXTLIST_CAP,
-					cnt = Min(n - from, (int) SIFT_EXTLIST_CAP);
-
-		sift_page_init_part(img.data, SIFT_PT_EXTLIST, part_gen, part_id);
-		EXTL(img.data)->magic = SIFT_EXTLIST_MAGIC;
-		EXTL(img.data)->nentries = cnt;
-		EXTL(img.data)->next_blk = p + 1 < npages ? blks[p + 1] : InvalidBlockNumber;
-		EXTL(img.data)->part_gen = part_gen;
-		memcpy(EXTL(img.data)->ext, ext + from, cnt * sizeof(SiftExtent));
-		SiftPageSetUsed(img.data, offsetof(SiftExtentListPageData, ext) + cnt * sizeof(SiftExtent));
-		sift_page_seal(img.data);
-		memcpy(sift_newlog_page(&log, blks[p]), img.data, BLCKSZ);
-	}
-	sift_newlog_end(&log);
-	return blks[0];
+	return sift_f2_chain_write(rel, &(SiftChainSpec) {n, SIFT_EXTLIST_CAP, meta_page, NULL, extlist_fill, &a});
 }
 
 SiftExtent *

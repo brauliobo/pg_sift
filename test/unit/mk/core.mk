@@ -25,6 +25,7 @@ LIB_core/alloc_simd = $(SIMD_CPU) bm25/analyze/analyze.c bm25/analyze/config.c b
 FX_core/alloc_simd  = $(SIMD_FX)
 
 # PG_TRY in the code under test (test/common/pgtry.h): the catches that swallow an error, the error context frozen around an extension, the partitions of a directory mutator
-TESTS += core/pg_catch_holdoff core/errctx_freeze_error core/f1/dirpart_error_cleanup
-AUTOSTUB += core/pg_catch_holdoff core/errctx_freeze_error core/f1/dirpart_error_cleanup
-$(foreach t,core/pg_catch_holdoff core/errctx_freeze_error core/f1/dirpart_error_cleanup,$(eval XFLAGS_$(t) = -D_GNU_SOURCE -DSIFT_TESTING -Wno-unused-function))
+TRY_TESTS = core/pg_catch_holdoff core/errctx_freeze_error core/f1/dirpart_error_cleanup core/f1/tomb_dv_bounds core/f2/vis_offset_bounds
+TESTS += $(TRY_TESTS)
+AUTOSTUB += $(TRY_TESTS)
+$(foreach t,$(TRY_TESTS),$(eval XFLAGS_$(t) = -D_GNU_SOURCE -DSIFT_TESTING -Wno-unused-function))

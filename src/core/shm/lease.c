@@ -744,19 +744,16 @@ unleased_slot(const RelFileLocator *loc)
 static void
 unleased_delete_at(SiftUnleasedEntry *entries, uint32 empty)
 {
-	for (uint32 mask = SIFT_UNLEASED_CAP - 1, cur = (empty + 1) & mask;; cur = (cur + 1) & mask)
-	{
-		if (entries[cur].count == 0)
-		{
-			entries[empty] = (SiftUnleasedEntry) {0};
-			return;
-		}
+	uint32		mask = SIFT_UNLEASED_CAP - 1;
+
+	for (uint32 k = 0, cur = (empty + 1) & mask; k < mask && entries[cur].count != 0; k++, cur = (cur + 1) & mask)
 		if (((cur - unleased_slot(&entries[cur].locator)) & mask) >= ((cur - empty) & mask))
 		{
 			entries[empty] = entries[cur];
+			entries[cur].count = 0;
 			empty = cur;
 		}
-	}
+	entries[empty] = (SiftUnleasedEntry) {0};
 }
 
 static bool
@@ -793,8 +790,9 @@ sift_shm_tid_unleased(const RelFileLocator *locator, int delta)
 	found = unleased_probe(lt->tid_idx.unleased, locator, &p);
 	if (delta > 0)
 	{
-		if (found || p < SIFT_UNLEASED_CAP)
+		if (found || (p < SIFT_UNLEASED_CAP && lt->tid_idx.unleased_used < SIFT_UNLEASED_CAP - 1))
 		{
+			lt->tid_idx.unleased_used += !found;
 			lt->tid_idx.unleased[p].locator = *locator;
 			lt->tid_idx.unleased[p].count += (uint32) delta;
 		}
@@ -810,7 +808,10 @@ sift_shm_tid_unleased(const RelFileLocator *locator, int delta)
 		{
 			lt->tid_idx.unleased[p].count = lt->tid_idx.unleased[p].count > sub ? lt->tid_idx.unleased[p].count - sub : 0;
 			if (lt->tid_idx.unleased[p].count == 0)
+			{
 				unleased_delete_at(lt->tid_idx.unleased, p);
+				lt->tid_idx.unleased_used--;
+			}
 		}
 		else if (pg_atomic_read_u32(&lt->tid_idx.unleased_overflow) >= sub)
 			pg_atomic_fetch_sub_u32(&lt->tid_idx.unleased_overflow, sub);

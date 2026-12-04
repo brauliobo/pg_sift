@@ -52,12 +52,16 @@ typedef struct ExtVec
 
 extern void sift_fsm_extvec_add(ExtVec *e, BlockNumber start, uint32 nblocks, FullTransactionId safexid);
 extern int	sift_fsm_ext_cmp(const void *a, const void *b);
+/* The extents of v by start */
+extern void sift_fsm_ext_sort(ExtVec *v);
 extern void sift_fsm_check_root(Relation rel, Buffer buf);
 extern void sift_fsm_walk_list(Relation rel, BlockNumber head, uint16 size_class, ExtVec *out, ExtVec *pages);
 
 /* fsm.c: what the slab code and the reclaim need of the lists and of block 0 */
 extern int	sift_fsm_class_floor(uint64 nblocks);
 extern void sift_fsm_init_list_page(Page page, uint16 size_class, uint16 flags, BlockNumber next);
+/* A sealed list page of size_class whose entries fit it; a page of free extents that is linked holds at least one */
+extern bool sift_fsm_list_page_ok(Page page, uint16 size_class);
 extern void sift_fsm_list_seal(Page page);
 extern Buffer sift_fsm_lock_root(Relation rel);
 extern Buffer sift_fsm_lock_list_page(Relation rel, BlockNumber blk, uint16 size_class);
@@ -85,6 +89,8 @@ extern uint64 sift_fsm_reclaim_locked(FsmCtx *c, BlockNumber *new_hw);
 
 /* fsm/slab.c: the slabs of the root and the claim of a slab */
 extern void sift_fsm_slab_init(SiftFsmSlab *s, BlockNumber start, uint32 nblocks);
+/* At most cap slabs, each of 1 to SIFT_FSM_META_SLAB blocks inside the relation's block numbers */
+extern bool sift_fsm_slabs_ok(const SiftFsmSlabTable *t, uint32 cap);
 extern void sift_fsm_slab_insert(SiftFsmSlabTable *t, BlockNumber start, uint32 nblocks);
 extern void sift_fsm_slab_add(Page root, BlockNumber start, uint32 nblocks);
 extern const SiftFsmSlab *sift_fsm_slab_ending_at(const SiftFsmSlabTable *t, BlockNumber end);

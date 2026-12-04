@@ -169,7 +169,7 @@ sift_fsm_check(Relation rel)
 	}
 	if (freebits != m->meta_free_count)
 		SIFT_CORRUPT(rel, "The slabs have %llu free blocks, the root counts %u.", (unsigned long long) freebits, m->meta_free_count);
-	qsort(all.v, all.n, sizeof(SiftFsmExtent), sift_fsm_ext_cmp);
+	sift_fsm_ext_sort(&all);
 	for (Size i = 0; i < all.n; i++)
 	{
 		CHECK_FOR_INTERRUPTS();

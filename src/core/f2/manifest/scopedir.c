@@ -4,6 +4,7 @@
 #include "core/host.h"
 
 #include "col/f2/meta.h"
+#include "core/f2/chain_io.h"
 #include "core/f2/manifest/int.h"
 #include "core/page_io.h"
 
@@ -80,40 +81,38 @@ sift_manifest_scopedir_from(Relation rel, BlockNumber lo)
 	return high;
 }
 
+typedef struct ScopeDirArg
+{
+	uint64		gen;
+	uint64		version;
+	const SiftManifestScopeRef *refs;
+} ScopeDirArg;
+
+static void
+scopedir_fill(char *img, int from, int cnt, BlockNumber next, void *arg)
+{
+	const ScopeDirArg *a = arg;
+	SiftScopeDirPageData *d;
+
+	sift_page_init_part(img, SIFT_PT_SCOPEDIR, a->gen, 0);
+	d = SDIR(img);
+	d->magic = SIFT_SCOPEDIR_MAGIC;
+	d->nentries = cnt;
+	d->next_blk = next;
+	d->manifest_version = a->version;
+	d->scope_dir_gen = a->gen;
+	memcpy(d->entries, a->refs + from, cnt * sizeof(SiftManifestScopeRef));
+	SiftPageSetUsed(img, offsetof(SiftScopeDirPageData, entries) + cnt * sizeof(SiftManifestScopeRef));
+	sift_page_seal(img);
+}
+
+/* STOR[STOR-SCOPE-06]: dedicated 8 KB scope dir page vs inline meta ref (8160 B slack per single scope) */
 static BlockNumber
 write_scopedir(Relation rel, uint64 gen, uint64 version, const SiftManifestScopeRef *refs, int n, BlkVec *created)
 {
-	int			npages = (n + SIFT_SCOPEDIR_CAP - 1) / SIFT_SCOPEDIR_CAP;
-	BlockNumber *blks = palloc(npages * sizeof(BlockNumber));
-	PGAlignedBlock img;
-	BlockNumber head;
-	SiftNewPageLog log = SIFT_NEWLOG_BEGIN(rel);
+	ScopeDirArg a = {gen, version, refs};
 
-	/* STOR[STOR-SCOPE-06]: dedicated 8 KB scope dir page vs inline meta ref (8160 B slack per single scope) */
-	for (int p = 0; p < npages; p++)
-		blks[p] = sift_mf_new_page_blk(rel, created);
-	for (int p = npages - 1; p >= 0; p--)
-	{
-		int			from = p * SIFT_SCOPEDIR_CAP,
-					cnt = Min(n - from, (int) SIFT_SCOPEDIR_CAP);
-		SiftScopeDirPageData *d;
-
-		sift_page_init_part(img.data, SIFT_PT_SCOPEDIR, gen, 0);
-		d = SDIR(img.data);
-		d->magic = SIFT_SCOPEDIR_MAGIC;
-		d->nentries = cnt;
-		d->next_blk = p + 1 < npages ? blks[p + 1] : InvalidBlockNumber;
-		d->manifest_version = version;
-		d->scope_dir_gen = gen;
-		memcpy(d->entries, refs + from, cnt * sizeof(SiftManifestScopeRef));
-		SiftPageSetUsed(img.data, offsetof(SiftScopeDirPageData, entries) + cnt * sizeof(SiftManifestScopeRef));
-		sift_page_seal(img.data);
-		sift_mf_log_image(&log, blks[p], img.data);
-	}
-	sift_newlog_end(&log);
-	head = blks[0];
-	pfree(blks);
-	return head;
+	return sift_f2_chain_write(rel, &(SiftChainSpec) {n, SIFT_SCOPEDIR_CAP, sift_mf_chain_blk, created, scopedir_fill, &a});
 }
 
 typedef struct SeqRef
@@ -207,7 +206,7 @@ sift_mf_build_scopes(Relation rel, Tree *t, Change *ch, const SiftManifestEdit *
 	while (ci < n)
 		all[nall++] = cur[ci++];
 	pfree(upd);
-	if (!e->relist_scopes && nall == n && memcmp(cur, all, n * sizeof(SiftManifestScopeRef)) == 0)
+	if (!e->relist_scopes && nall == n && (n == 0 || memcmp(cur, all, n * sizeof(SiftManifestScopeRef)) == 0))
 		ch->old.n = old_start;
 	else if (nall > 0)
 	{

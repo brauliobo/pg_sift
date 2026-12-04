@@ -8,20 +8,20 @@
 
 #include "lib/ilist.h"
 
+#include "core/cache_lru.h"
 #include "core/f1/dirchain/dirchain.h"
 
 typedef struct DirMemo
 {
 	RelFileLocator rel;			/* hash key */
+	SiftCacheLruNode node;
 	BlockNumber root;
 	uint64		version;
-	uint64		used;
 	Size		bytes;
 	SiftDirChain chain;			/* leaf, inner and blocks point into data */
 	int			nsegs;
 	SiftSegEntry *segs;
 	char	   *data;
-	dlist_node	lru;			/* in memo_lru, least recently used first */
 } DirMemo;
 
 extern DirMemo *sift_dirchain_memo_keep(Relation index, uint64 version, const SiftSegEntry *segs, int nsegs, const SiftDirChain *chain);

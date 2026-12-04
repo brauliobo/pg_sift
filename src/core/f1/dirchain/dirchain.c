@@ -174,6 +174,16 @@ zero_bounds(const SiftChainRef *ref, uint32 n)
 	return z;
 }
 
+static uint64
+refs_sum(const SiftChainRef *refs, uint32 n)
+{
+	uint64		sum = 0;
+
+	for (uint32 i = 0; i < n; i++)
+		sum += refs[i].n;
+	return sum;
+}
+
 /*
  * The entries of the chain whose root is root, written under version, into *segs (allocated for the entries and room more), and the chain itself.
  * The caller holds the metapage and the directory, so no update runs; the pages are read once each, under a share lock.
@@ -189,6 +199,7 @@ chain_read(Relation index, BlockNumber root, uint64 version, int room, SiftSegEn
 	SiftChainRef *refs;
 	uint32		ntop;
 	uint32		nrefs = 0;
+	uint32		refs_cap;
 	uint32		nsegs;
 	uint32		level;
 	uint32		pages_from = 0,
@@ -223,13 +234,16 @@ chain_read(Relation index, BlockNumber root, uint64 version, int room, SiftSegEn
 		pages_from += z;
 		pages_to += z;
 	}
-	refs = level == 1 ? top : palloc(Max(Min(nsegs, ntop * root_cap()), 1) * sizeof(SiftChainRef));
+	refs_cap = level == 1 ? ntop : Max(Min(nsegs, ntop * root_cap()), 1);
+	refs = level == 1 ? top : palloc(refs_cap * sizeof(SiftChainRef));
 	nrefs = level == 1 ? ntop : 0;
+	if (level > 1 && refs_sum(top, ntop) != nsegs)
+		corrupt(index, "Directory root %u says %u entries, its interior pages hold " UINT64_FORMAT ".", root, nsegs, refs_sum(top, ntop));
 	for (uint32 t = 0; level > 1 && t < ntop; t++)
 	{
 		const SiftChainRef *inner = &top[t];
 		SiftChainRootData *ir;
-		uint32		below = 0;
+		uint64		below;
 
 		if (t >= z && (t < pages_from || t >= pages_to))
 			continue;
@@ -242,9 +256,12 @@ chain_read(Relation index, BlockNumber root, uint64 version, int room, SiftSegEn
 		if (ir->nsegs != inner->n || memcmp(ir->ref[0].lo, inner->lo, SIFT_BOUND_BYTES) != 0)
 			corrupt(index, "Directory interior page %u holds %u entries from another bound, its root says %u.", inner->blk, ir->nsegs, inner->n);
 		for (uint32 i = 0; i < ir->nrefs; i++)
-			below += ir->ref[i].n;
-		if (below != inner->n)
-			corrupt(index, "Directory interior page %u says %u entries, its leaves hold %u.", inner->blk, inner->n, below);
+			if (ir->ref[i].n == 0)
+				corrupt(index, "Directory interior page %u has an empty reference %u.", inner->blk, i);
+		if ((below = refs_sum(ir->ref, ir->nrefs)) != inner->n)
+			corrupt(index, "Directory interior page %u says %u entries, its leaves hold " UINT64_FORMAT ".", inner->blk, inner->n, below);
+		if (nrefs + ir->nrefs > refs_cap)
+			corrupt(index, "Directory interior page %u adds %u references past the %u its root allows.", inner->blk, ir->nrefs, refs_cap);
 		memcpy(refs + nrefs, ir->ref, ir->nrefs * sizeof(SiftChainRef));
 		chain->inner[chain->ninner++] = (SiftDirInner) {.ref = *inner,.leaf0 = nrefs};
 		nrefs += ir->nrefs;

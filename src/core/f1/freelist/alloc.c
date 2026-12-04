@@ -390,7 +390,8 @@ coalesce(SiftFreeExtent *ext, int n)
 {
 	int			m = 0;
 
-	qsort(ext, n, sizeof(SiftFreeExtent), cmp_free);
+	if (n > 1)
+		qsort(ext, n, sizeof(SiftFreeExtent), cmp_free);
 	for (int i = 0; i < n; i++)
 	{
 		SiftFreeExtent *last = m > 0 ? &ext[m - 1] : NULL;
@@ -442,6 +443,15 @@ read_chain(Relation index, Buffer metabuf, FreeChain *c, FullTransactionId horiz
 {
 	*c = (FreeChain) {.index = index,.horizon = horizon};
 	sift_freelist_walk(index, metabuf, collect_chain, c);
+}
+
+void
+free_chain(FreeChain *c)
+{
+	if (c->ext != NULL)
+		pfree(c->ext);
+	if (c->page != NULL)
+		pfree(c->page);
 }
 
 static void
@@ -581,6 +591,7 @@ sift_recycle(Relation index)
 	else
 		rewrite_chain(index, metabuf, &c, false);
 	UnlockReleaseBuffer(metabuf);
+	free_chain(&c);
 	return c.cleared;
 }
 
@@ -597,6 +608,7 @@ sift_store_held_blocks(Relation index)
 		if (FullTransactionIdIsValid(c.ext[i].safexid))
 			held += c.ext[i].nblocks;
 	UnlockReleaseBuffer(metabuf);
+	free_chain(&c);
 	return held;
 }
 
@@ -616,6 +628,7 @@ sift_store_tail_blocks(Relation index)
 		tail = free_tail(&c, hwm);
 	}
 	UnlockReleaseBuffer(metabuf);
+	free_chain(&c);
 	return RelationGetNumberOfBlocks(index) - tail;
 }
 
@@ -638,6 +651,7 @@ sift_store_truncate(Relation index)
 	if (c.npages > 0)
 		newhwm = rewrite_chain(index, metabuf, &c, true);
 	UnlockReleaseBuffer(metabuf);
+	free_chain(&c);
 	/* a crash between the record and the truncation left a file longer than the mark: it ends there too */
 	if (!BlockNumberIsValid(newhwm))
 		newhwm = hwm;

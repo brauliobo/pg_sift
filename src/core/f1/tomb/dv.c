@@ -5,7 +5,7 @@
 
 #include "core/f1/tomb/dv.h"
 
-#define SLOT_PAYLOAD(e)		((uint8 *) &(e)->xid)
+#define SLOT_PAYLOAD(e)		((uint8 *) (e) + offsetof(SiftTomb, xid))
 
 StaticAssertDecl(offsetof(SiftTomb, kind) - offsetof(SiftTomb, xid) == SIFT_DV_SLOT_BYTES, "a body slot carries 16 bytes between its key and its kind");
 
@@ -140,13 +140,15 @@ uint32
 sift_dv_slots_of(const SiftTomb *e, uint32 avail)
 {
 	SiftDvDesc	desc;
-	uint32		bytes;
+	uint64		bytes;
 
 	if (avail < 2 || e[0].kind != SIFT_TOMB_DVEC || e[1].kind != SIFT_TOMB_DVEC_BODY)
 		return 0;
 	memcpy(&desc, SLOT_PAYLOAD(&e[1]), sizeof(desc));
-	bytes = (e[0].flags & SIFT_DV_BITMAP) ? bitmap_bytes(desc.span) : position_bytes(desc.count);
-	return 2 + data_slots(bytes) <= avail ? 2 + data_slots(bytes) : 0;
+	bytes = (e[0].flags & SIFT_DV_BITMAP) ? ((uint64) desc.span + 7) / 8 : (uint64) desc.count * sizeof(uint16);
+	if (desc.count == 0 || desc.span == 0 || bytes > SIFT_DV_DATA_MAX)
+		return 0;
+	return 2 + data_slots((uint32) bytes) <= avail ? 2 + data_slots((uint32) bytes) : 0;
 }
 
 void

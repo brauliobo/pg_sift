@@ -241,7 +241,6 @@ old_extents(Relation rel, const SiftSegEntry *e, BlockNumber last, int *n)
 {
 	int			nb;
 	BlockNumber *blks = sift_lane_blocks(rel, e, &nb);
-	SiftExtent *ext = palloc((nb + 1) * sizeof(SiftExtent));
 
 	for (int i = 0; i < nb; i++)
 		if (blks[i] == last)
@@ -251,14 +250,7 @@ old_extents(Relation rel, const SiftSegEntry *e, BlockNumber last, int *n)
 		}
 	if (!BlockNumberIsValid(last))
 		nb = 0;
-	blks = repalloc(blks, (nb + 1) * sizeof(BlockNumber));
-	blks[nb++] = e->header_blk;
-	sift_sort_u32(blks, nb);
-	*n = 0;
-	for (int i = 0; i < nb; i++)
-		sift_extent_push(ext, n, blks[i], 1);
-	pfree(blks);
-	return ext;
+	return sift_blocks_to_extents(blks, nb, e->header_blk, n);
 }
 
 /*

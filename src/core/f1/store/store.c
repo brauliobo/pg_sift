@@ -487,6 +487,14 @@ reload_meta_only(Relation index, SiftDirSnapshot *snap)
 }
 
 void
+sift_dir_free(SiftDirSnapshot *snap)
+{
+	if (snap->chain != NULL)
+		pfree(snap->chain);
+	pfree(snap);
+}
+
+void
 sift_dir_reload(Relation index, SiftDirSnapshot **slot, MemoryContext cxt)
 {
 	MemoryContext old;
@@ -503,7 +511,7 @@ sift_dir_reload(Relation index, SiftDirSnapshot **slot, MemoryContext cxt)
 	fresh->chain = NULL;
 	fresh->nchain = 0;
 	if (*slot != NULL)
-		pfree(*slot);
+		sift_dir_free(*slot);
 	*slot = fresh;
 }
 
@@ -521,7 +529,7 @@ sift_store_meta_peek(Relation index, uint32 *hash, uint32 *flags)
 	*hash = snap->meta.analyzer_hash;
 	*flags = snap->meta.flags;
 	written = sift_segs_have_layout(snap->segs, snap->nsegs);
-	pfree(snap);
+	sift_dir_free(snap);
 	return written;
 }
 
@@ -685,7 +693,10 @@ dir_edit_open(Relation index, Page dp, const SiftDirChange *chg, DirEdit *e)
 	e->old = palloc(Max(e->nold, 1) * sizeof(SiftSegEntry));
 	memcpy(e->old, old, e->nold * sizeof(SiftSegEntry));
 	if (e->chained)
+	{
 		sift_dirpart_open(&e->parts, &e->chain, e->old);
+		pfree(old);
+	}
 }
 
 static void
@@ -747,6 +758,8 @@ dir_edit_close(Relation index, SiftXlog *state, Buffer metabuf, Page mp, Page dp
 		prepare_free(index, metabuf, e->release, e->nrelease, safexid, plan);
 	META(mp)->high_water = META(BufferGetPage(metabuf))->high_water;
 	META(mp)->freelist_head = META(BufferGetPage(metabuf))->freelist_head;
+	if (parts != NULL)
+		pfree(parts);
 }
 
 /*

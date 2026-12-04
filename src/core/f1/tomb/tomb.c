@@ -442,6 +442,8 @@ tomb_sync(Relation rel, SiftTombLog *t, const SiftDirSnapshot *dir, bool mainten
 		return;
 	if (t->spill && (uint64) t->nents + t->nrecent > limit)
 		tomb_spill(t);
+	if (n < t->synced)
+		corrupt(rel, "The tombstone log header counts " UINT64_FORMAT " entries, " UINT64_FORMAT " were read before.", n, t->synced);
 	if (n == t->synced)
 		return;
 	/* MEM[MEM-CORE-07]: transient f1 tomb sync batch ctx (ALLOCSET_SMALL_SIZES) */
@@ -617,7 +619,7 @@ hot_offsets(const SiftTomb *a, uint32 na, uint32 *pos, uint64 lo, uint64 hi, uin
 		i = tomb_find_run(a, na, lo, &n) - a;
 	for (; i < na && a[i].key <= hi; i++)
 		if (a[i].kind == SIFT_TOMB_UPDATE && (a[i].flags & SIFT_TOMB_HOT))
-			mask[((a[i].key & 0xFFFF) - 1) / 64] |= UINT64CONST(1) << (((a[i].key & 0xFFFF) - 1) % 64);
+			tomb_mask_offset(mask, a[i].key);
 }
 
 #ifdef SIFT_TESTING
@@ -788,7 +790,7 @@ deleted_offsets(const SiftTomb *f, uint32 n, Snapshot snapshot, uint64 *mask, Si
 		if (v == SIFT_TOMB_UNKNOWN)
 			return false;
 		if (v == SIFT_TOMB_DELETES)
-			mask[((f->key & 0xFFFF) - 1) / 64] |= UINT64CONST(1) << (((f->key & 0xFFFF) - 1) % 64);
+			tomb_mask_offset(mask, f->key);
 	}
 	return true;
 }

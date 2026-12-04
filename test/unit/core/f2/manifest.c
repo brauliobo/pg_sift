@@ -154,6 +154,25 @@ sift_newlog_end(SiftNewPageLog *log)
 {
 }
 
+Page
+sift_newlog_page(SiftNewPageLog *log, BlockNumber blk)
+{
+	static PGAlignedBlock scratch;
+
+	return mock_mode == MOCK_MEM ? pages_mem + (Size) blk * BLCKSZ : scratch.data;
+}
+
+void
+sift_xlog_catch_release(SiftXlog *x, uint32 holdoff, Buffer extra)
+{
+}
+
+BlockNumber
+sift_mf_chain_blk(Relation rel, void *created)
+{
+	return sift_mf_new_page_blk(rel, created);
+}
+
 BlockNumber
 RelationGetNumberOfBlocksInFork(Relation relation, ForkNumber forkNum)
 {
