@@ -4,8 +4,10 @@ SET client_min_messages = warning;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE kg_places (id int PRIMARY KEY, lat float8, lng float8, geom point) WITH (autovacuum_enabled = off);
+-- 200000 places: PostgreSQL estimates a fixed share of the table inside a box, and below that a bitmap scan and a sort beat the GiST KNN scan
 INSERT INTO kg_places SELECT g, (g % 500) / 10.0, (g / 500) / 10.0, point((g % 500) / 10.0, (g / 500) / 10.0) FROM generate_series(1, 200000) g;
 CREATE TABLE kg_tags (place_id int, tag text) WITH (autovacuum_enabled = off);
+-- tags over the 200000 places: the correlated SubPlan of query 1 scans them for each row it returns, the cost Sift Ordered Scan has to price
 INSERT INTO kg_tags SELECT g, 'tag' || g FROM generate_series(1, 200000, 7) g;
 CREATE INDEX kg_places_col ON kg_places USING sift_col (id, lat, lng, geom);
 CREATE INDEX kg_places_gist ON kg_places USING gist (geom);
