@@ -16,8 +16,9 @@ extern const SiftVariantExcSummary *sift_f2_pin_exc(Relation rel, SiftF2PartPin 
 /* Whether the leaf of the granule holds a value the chunk cannot judge (the summaries of SEC_VARIANT_EXC are ordered by granule, then leaf) */
 extern bool sift_f2_exc_has(const SiftVariantExcSummary *ex, int nex, uint32 g, int col);
 
-/* The zones of every granule of a leaf (SEC_ZONES), NULL when the part has none */
 extern const struct SiftRangeZone *sift_f2_pin_range_zone(Relation rel, SiftF2PartPin *pin, uint32 g, int col, Oid type);
+
+/* The zones of every granule of a leaf (SEC_ZONES), NULL when the part has none or does not store the leaf (a scope key past SiftColRel.scope_first) */
 extern const SiftZone *sift_f2_pin_zones(Relation rel, SiftF2PartPin *pin, int leaf);
 
 /* The point directory of the part (SEC_POINT), NULL when it has none */

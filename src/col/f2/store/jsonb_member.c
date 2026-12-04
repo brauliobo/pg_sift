@@ -402,7 +402,7 @@ float8_zones_bounded(Relation rel, const SiftF2Store *store, SiftF2PartPin *pin,
 	{
 		const int	col = phys == NULL ? leaf : phys[leaf];
 		const bool	scalar = store->schema->cols[leaf].parent < 0;
-		const SiftZone *zones = col >= 0 && col < pin->part->hdr.ncols ? sift_f2_pin_zones(rel, pin, col) : NULL;
+		const SiftZone *zones = col >= 0 ? sift_f2_pin_zones(rel, pin, col) : NULL;
 
 		bounded = zones != NULL;
 		for (int i = 0; bounded && i < nexc; i++)
