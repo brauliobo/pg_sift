@@ -653,8 +653,8 @@ sift_agg_explain_parallel_strategy(int strategy)
 	pg_unreachable();
 }
 
-void
-sift_agg_explain_vet(ExplainState *es, StringInfo text, uint64 blocks, uint64 dead, const uint64 *why)
+static void
+explain_vet(ExplainState *es, StringInfo text, uint64 blocks, uint64 dead, const uint64 *why)
 {
 	static const char *const names[SIFT_VET_NWHY] = {NULL, "not_all_visible_vm", "unsettled_inserts", "vm_fence_failed", "l0_slab", "col_delta"};
 	const char *sep = "; ";
@@ -676,12 +676,28 @@ sift_agg_explain_vet(ExplainState *es, StringInfo text, uint64 blocks, uint64 de
 		}
 }
 
+void
+sift_agg_explain_heap_checks(ExplainState *es, uint64 blocks, uint64 dead, const uint64 *why)
+{
+	StringInfoData b;
+
+	if (es->format != EXPLAIN_FORMAT_TEXT)
+	{
+		explain_vet(es, NULL, blocks, dead, why);
+		return;
+	}
+	initStringInfo(&b);
+	explain_vet(es, &b, blocks, dead, why);
+	ExplainPropertyText("Heap Checks", b.data, es);
+	pfree(b.data);
+}
+
 static void
 vet_detail(XLine *l, const SiftAggExplainStats *st)
 {
 	if (l->es->format == EXPLAIN_FORMAT_TEXT)
 		appendStringInfoString(&l->buf, " (");
-	sift_agg_explain_vet(l->es, &l->buf, st->heap_vet_blocks, st->heap_rows_dead, st->heap_vet_why);
+	explain_vet(l->es, &l->buf, st->heap_vet_blocks, st->heap_rows_dead, st->heap_vet_why);
 	if (l->es->format == EXPLAIN_FORMAT_TEXT)
 		appendStringInfoChar(&l->buf, ')');
 }

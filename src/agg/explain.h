@@ -80,7 +80,7 @@ extern const char *sift_agg_explain_parallel_strategy(int strategy);
 extern void sift_agg_explain(ExplainState *es, const SiftAggExplainStats *st, const char *simd, int workers_launched, int workers_planned);
 /* the counters of a scan (the granules it read, pruned and answered, the rows a point directory named and those it vetted with the heap) as EXPLAIN (ANALYZE) prints them */
 extern void sift_agg_explain_scan_stats(const SiftAggScanStats *s, SiftAggExplainStats *ex);
-/* EXPLAIN (SIFT): the heap blocks, dead rows and reasons of the rows a scan checked against the heap; text: appended to it, else properties */
-extern void sift_agg_explain_vet(ExplainState *es, StringInfo text, uint64 blocks, uint64 dead, const uint64 *why);
+/* EXPLAIN (SIFT): the heap blocks, dead rows and reasons of the rows a scan checked against the heap, as the property Heap Checks (text) or one property each */
+extern void sift_agg_explain_heap_checks(ExplainState *es, uint64 blocks, uint64 dead, const uint64 *why);
 
 #endif							/* SIFT_AGG_EXPLAIN_H */

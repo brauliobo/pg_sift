@@ -4,6 +4,7 @@
 -- [cost] refusal was priced from (its cost and the normal plan's, the index, the granules and rows it reads, the shares of the join and of its scope route). Plain EXPLAIN (ANALYZE)
 -- prints none of it. PostgreSQL 17 has no extension options for EXPLAIN: explain_sift_telemetry_1.out is the same test where each EXPLAIN (SIFT) says so.
 SET client_min_messages = warning;
+SET sift.test_create_format1 = off;
 SELECT sift.version() IS NOT NULL AS loaded;
  loaded 
 --------
@@ -147,6 +148,19 @@ FROM sift_json('SELECT v, count(*) FROM facts GROUP BY v') p;
  3           | 400          | 0
 (1 row)
 
+-- the same scan in parallel: the workers' heap blocks, dead rows and reasons add up to the serial ones
+SET max_parallel_workers_per_gather = 2;
+SET parallel_setup_cost = 0;
+SET parallel_tuple_cost = 0;
+SET min_parallel_table_scan_size = 0;
+SELECT * FROM sift_lines('SELECT v, count(*) FROM facts GROUP BY v', 'ANALYZE, SIFT, ');
+                                                                      sift_lines                                                                       
+-------------------------------------------------------------------------------------------------------------------------------------------------------
+ ->  Parallel Custom Scan (Sift Aggregate)
+ Scope Work: 0 stored summary hits, 0 rows from stored Top-N, 0 Top-N rows spilled, 400 rows checked against heap (3 heap blocks, 0 dead; l0_slab=400)
+(2 rows)
+
+SET max_parallel_workers_per_gather = 0;
 RESET sift.agg_force;
 -- the aggregate the scope summary was chosen over: its cost and the normal plan's, the index, the granules and rows it reads, the share of the facts the lead key keeps and of the
 -- granules it reads; a scope route of the join whose keys hold more of the granules than a route is worth keeps every granule, and says why
@@ -172,6 +186,25 @@ SELECT arm, used, slug, scan_cost > 0 AS scan_cost, normal_cost > 0 AS normal_co
 --------+------+------+-----------+-------------
  single | f    | cost | t         | t
 (1 row)
+
+-- a read of a summary whose window bound is an InitPlan that reads another summary: each node counts its own read, the outer one's not cleared by the inner one
+SELECT * FROM sift_lines(window_q('2025-01-01', '2026-03-15') || format('::timestamptz + (SELECT count(*) FROM (%s) s) * interval ''0''', window_q('2025-02-01', '2025-06-15', 'max(v)')),
+	'ANALYZE, SIFT, ');
+                                                                                                 sift_lines                                                                                                 
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Custom Scan (Sift Scope Summary)
+ Scope Source: Stored summary
+ Summary Coverage: Corrected with changes
+ Scope Summary Work: years=1, months=2, dayblocks=1, slice_fallbacks=0, l1_mask_scans=1 (granules=3), pend_del_tids: memo=0 hash=0 scan=0, overlay: added=63 rows (0 parts, 1 slabs), gone=0 rows (0 grans)
+ Scope Caches: dv_delta=1/0, slab=1/0, gone=0/1, hot_sub=N/N, live_cube=0/0
+ ->  Custom Scan (Sift Scope Summary)
+ Scope Source: Stored summary
+ Summary Coverage: Corrected with changes
+ Scope Summary Work: years=0, months=4, dayblocks=1, slice_fallbacks=0, l1_mask_scans=1 (granules=3), pend_del_tids: memo=0 hash=0 scan=0, overlay: added=0 rows (0 parts, 0 slabs), gone=0 rows (0 grans)
+ Scope Caches: dv_delta=1/0, slab=1/0, gone=0/1, hot_sub=N/N, live_cube=0/0
+ ->  Custom Scan (Sift Join Filter) on facts f_1 (never executed)
+ Sift Refusal: Aggregate [cost] — the normal plan is estimated cheaper than the scan (sift_cost=N vs pg_cost=N, idx=facts_col, granules_est=3, rows_in_units=20000, key_share=0.156, kept_share=1.000)
+(12 rows)
 
 DROP FUNCTION sift_lines(text, text), sift_json(text), window_q(text, text, text);
 DROP TABLE facts, membership, other;

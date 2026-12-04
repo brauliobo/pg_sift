@@ -29,6 +29,7 @@
 #include "core/par/morsel.h"
 #include "agg/par/radix.h"
 #include "agg/acc.h"
+#include "agg/engine.h"
 
 #define SIFT_AGG_PAR_DSM_MAGIC		0x53365041U
 #define SIFT_PAR_TWO_STAGE_MAX_GROUPS	65536U		/* SIFT_DIRECT_MAX of agg/cost/model.h */
@@ -151,6 +152,8 @@ typedef struct SiftAggParWorkerStats
 	uint64		heap_vet_rows;
 	uint64		log_vet_rows;
 	uint64		heap_rows_dead;
+	uint64		heap_vet_blocks;
+	uint64		heap_vet_why[SIFT_VET_NWHY];
 	uint64		aio_batches;
 	uint64		aio_blocks;
 	uint64		groups_emitted;
@@ -161,7 +164,7 @@ typedef struct SiftAggParWorkerStats
 	uint64		topk_dropped;	/* the groups the heap of an ORDER BY .. LIMIT of the participant left out */
 	uint64		workers;		/* 1 for a parallel worker, 0 for the leader: summed, the workers that ran */
 	uint64		dirty_rows;
-	uint64		pad[4];
+	uint64		pad[13];
 } SiftAggParWorkerStats;
 
 /* the counters of the participants are an array in the shared block, each a whole number of cache lines; a run is palloc'd, so the type has no alignment of its own */

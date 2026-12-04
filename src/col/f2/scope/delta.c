@@ -163,6 +163,7 @@ sift_f2_scope_window_cube(SiftF2Scope *sc, int64 key, const SiftScopeQueryNeeds 
 	bool		served = false;
 	bool		has = false;
 
+	sift_scope_xs.range_why = NULL;
 	if (sift_f2_scope_flat_need(q))
 		has = sift_f2_scope_range_cube(sc, key, q, true, true, false, lo, hi, out, &served);
 	if (!served && end < PG_INT64_MAX && rest * SIFT_SCOPE_REST_RATIO <= hi - lo && rest_subtracts(sc, q))

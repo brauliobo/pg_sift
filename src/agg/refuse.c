@@ -323,7 +323,7 @@ arm_detail(const ArmPrice *a)
 {
 	const AggRefusal why = arm_why(a);
 
-	if (why == AGG_REFUSE_COST && why != a->why && explaining)
+	if (why == AGG_REFUSE_COST && why != a->why && explaining && a->normal >= 0)
 		return psprintf("sift_cost=%.2f vs pg_cost=%.2f%s%s", a->scan, a->normal, a->cost_note != NULL ? ", " : "", a->cost_note != NULL ? a->cost_note : "");
 	return why == AGG_REFUSE_GROUP_MEMORY ? a->spill_detail : why == a->why ? a->detail : NULL;
 }
