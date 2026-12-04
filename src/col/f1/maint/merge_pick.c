@@ -486,7 +486,7 @@ pick_overlays(Relation index, const SiftMergePolicy *pol, const SiftDirSnapshot 
 		overlays->nsegs = k;
 	}
 	n = sift_merge_pick(index, pol, overlays, false, sel);
-	pfree(overlays);
+	sift_dir_free(overlays);
 	return n > 0 || np == 0 ? n : pick_key_run(pol, entries + nhead, part[np - 1].first + part[np - 1].n - nhead, sel);
 }
 

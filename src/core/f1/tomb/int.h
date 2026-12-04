@@ -24,12 +24,13 @@ extern const SiftTomb *tomb_find_run(const SiftTomb *a, uint32 na, uint64 key, u
 
 /* Sets the bit of the heap offset of key in the page mask; an offset no heap page holds is damage */
 static inline void
-tomb_mask_offset(uint64 *mask, uint64 key)
+tomb_mask_offset(Relation rel, uint64 *mask, uint64 key)
 {
 	uint32		off = key & 0xFFFF;
 
 	if (off == 0 || off > SIFT_MAX_OFFSET)
-		SIFT_DAMAGE_OTHER_DATA(errmsg("a tombstone log names the heap offset %u of block %u", off, (BlockNumber) (key >> 16)));
+		SIFT_DAMAGE_DATA(rel, errmsg("relation \"%s\" has a corrupted tombstone log", RelationGetRelationName(rel)),
+						 errdetail("The log names the heap offset %u of block %u.", off, (BlockNumber) (key >> 16)));
 	mask[(off - 1) / 64] |= UINT64CONST(1) << ((off - 1) % 64);
 }
 

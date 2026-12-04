@@ -342,7 +342,7 @@ progress_total(Relation index, bool promote)
 
 	for (int i = 0; i < snap->nsegs; i++)
 		n += snap->segs[i].kind == kind;
-	pfree(snap);
+	sift_dir_free(snap);
 	return n;
 }
 

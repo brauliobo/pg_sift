@@ -95,7 +95,7 @@ maint_reap_overflow(Relation index, Relation heap)
 	ExecDropSingleTupleTableSlot(h.slot);
 	table_index_fetch_end(h.scan);
 	pfree(order);
-	pfree(snap);
+	sift_dir_free(snap);
 }
 
 bool

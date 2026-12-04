@@ -202,7 +202,7 @@ read_view(Relation index)
 static void
 release_view(Relation index, SiftDirSnapshot *snap)
 {
-	pfree(snap);
+	sift_dir_free(snap);
 	SIFT_TEST_MUTANT(4, return);
 	UnlockPage(index, SIFT_MAINT_LOCK_BLKNO, ShareLock);
 }

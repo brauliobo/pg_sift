@@ -143,5 +143,5 @@ maint_net_refresh(Relation index)
 		MemoryContextReset(scx);
 	}
 	MemoryContextDelete(scx);
-	pfree(snap);
+	sift_dir_free(snap);
 }

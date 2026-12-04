@@ -216,7 +216,7 @@ fold_clear(Relation index, Fold *f, IndexBulkDeleteResult *stats)
 			maint_bulkdelete_tomb(index, &snap->segs[i], fold_dead, f, stats);
 	MemoryContextDelete(scx);
 	pfree(order);
-	pfree(snap);
+	sift_dir_free(snap);
 	return removed;
 }
 
@@ -280,7 +280,7 @@ sift_col_fold_marks(Relation index)
 		for (int i = 0; i < snap->nsegs; i++)
 			if (snap->segs[i].kind == SIFT_SEG_TOMB)
 				maint_bulkdelete_tomb(index, &snap->segs[i], NULL, NULL, &stats);
-		pfree(snap);
+		sift_dir_free(snap);
 	}
 	removed += (uint64) stats.tuples_removed;
 	/* a scan that began before reads the directory again: the heap marks pages all-visible after a pass the same way (sift_mops_bulkdelete) */
@@ -356,7 +356,7 @@ sift_col_fold_due(Relation index)
 		if (snap->segs[i].kind == SIFT_SEG_IMMUTABLE)
 			rows += snap->segs[i].ndocs;
 	paid = sift_col_marks_paid(index, &snap->meta, log->gen);
-	pfree(snap);
+	sift_dir_free(snap);
 	if ((double) paid < MAINT_HALF * fold_price(log, rows))
 		return false;
 	fold_ready(log, GetOldestNonRemovableTransactionId(NULL));

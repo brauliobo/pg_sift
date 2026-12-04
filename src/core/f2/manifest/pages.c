@@ -27,13 +27,6 @@ sift_mf_chain_blk(Relation rel, void *created)
 	return sift_mf_new_page_blk(rel, created);
 }
 
-/* STOR[STOR-WAL-03]: batch GenericXLog writes (up to 4 pages/record; -15% meta WAL) */
-void
-sift_mf_log_image(SiftNewPageLog *log, BlockNumber blk, const char *image)
-{
-	memcpy(sift_newlog_page(log, blk), image, BLCKSZ);
-}
-
 static void
 image_fill(char *img, int p, const BlockNumber *blks, int n, void *arg)
 {

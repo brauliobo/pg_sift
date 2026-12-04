@@ -415,9 +415,9 @@ refill_settle(Relation index, int nscope)
 		SiftDirSnapshot *fam = scope_family(index, all, s);
 
 		maint_segs_settle(index, fam->segs, fam->nsegs);
-		pfree(fam);
+		sift_dir_free(fam);
 	}
-	pfree(all);
+	sift_dir_free(all);
 }
 
 /*
@@ -645,7 +645,7 @@ scope_pick(Relation index, const SiftDirSnapshot *all, int s, bool force, SiftSe
 		n = n > 1 && (maint_merge_settled(index, sel, n) || scope_apart(index, sel, n, s)) ? 0 : n;
 	else if (n > 1 && maint_merge_settled(index, sel, n))
 		n = sift_merge_pick_dead(index, &pol, fam, sel);
-	pfree(fam);
+	sift_dir_free(fam);
 	return n;
 }
 
@@ -681,7 +681,7 @@ maint_scope_merge_step(Relation index, bool force)
 						   maint_part_kb > 0 ? (uint64) maint_part_kb * 1024 : 0, 1, NULL) < n;
 	}
 	pfree(sel);
-	pfree(all);
+	sift_dir_free(all);
 	return progress;
 }
 
@@ -699,6 +699,6 @@ maint_scope_merge_due(Relation index, bool force)
 	for (int s = 0; s < nscope && !due; s++)
 		due = scope_pick(index, all, s, force, sel) > 0;
 	pfree(sel);
-	pfree(all);
+	sift_dir_free(all);
 	return due;
 }

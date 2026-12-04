@@ -60,8 +60,9 @@ static void
 mask_offset(void *arg)
 {
 	uint64		mask[SIFT_OFFMASK_WORDS + 1] = {0};
+	RelationData rel = {.rd_rel = &(FormData_pg_class) {.relname = {"idx"}}};
 
-	tomb_mask_offset(mask, *(uint64 *) arg);
+	tomb_mask_offset(&rel, mask, *(uint64 *) arg);
 	SIFT_CHECK(mask[SIFT_OFFMASK_WORDS] == 0);
 }
 

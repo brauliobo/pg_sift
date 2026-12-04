@@ -388,7 +388,7 @@ lock_busy(Relation index, SiftCWbufHint *hint, uint64 rnd, Buffer *bufs)
 			n++;
 		}
 	}
-	pfree(snap);
+	sift_dir_free(snap);
 	return n;
 }
 

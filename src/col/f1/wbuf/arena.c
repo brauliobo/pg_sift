@@ -868,7 +868,7 @@ slot_buffer_alive(const ArenaSlot *c)
 		snap = sift_dir_read(index);
 		for (int j = 0; j < snap->nsegs; j++)
 			alive |= snap->segs[j].gen == c->gen && (snap->segs[j].kind == SIFT_SEG_WBUF_OPEN || snap->segs[j].kind == SIFT_SEG_WBUF_SEALED);
-		pfree(snap);
+		sift_dir_free(snap);
 	}
 	relation_close(index, AccessShareLock);
 	return alive;

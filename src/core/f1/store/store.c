@@ -201,7 +201,7 @@ dir_has_gen(Relation index, uint64 gen)
 
 	for (int i = 0; i < snap->nsegs && !found; i++)
 		found = snap->segs[i].gen == gen;
-	pfree(snap);
+	sift_dir_free(snap);
 	return found;
 }
 

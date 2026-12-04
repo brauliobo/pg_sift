@@ -233,6 +233,6 @@ maint_promote_next(Relation index, bool propagate, uint64 *busy)
 		promote_one(index, s, in, nin);
 		pfree(in);
 	}
-	pfree(snap);
+	sift_dir_free(snap);
 	return s ? SIFT_STEP_DONE : SIFT_STEP_IDLE;
 }

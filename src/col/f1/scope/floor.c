@@ -103,7 +103,7 @@ sift_scope_floor_lower(Relation index, const SiftScopeStamps *mine)
 
 		change |= lowered(&dir->meta, entities, mine, s, next);
 	}
-	pfree(dir);
+	sift_dir_free(dir);
 	if (change)
 		sift_dir_update(index, &(SiftDirChange) {.fn = lower_fn,.arg = (void *) mine,.extra = InvalidBuffer});
 }

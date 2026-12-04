@@ -35,7 +35,6 @@ typedef struct TierEditCtx
 	Tree	   *t;
 	Change	   *ch;
 	BlkVec	   *created;
-	SiftNewPageLog *log;
 	const TierOp *ops;
 	int			nops;
 	SiftTierDirKey *top;
@@ -288,31 +287,66 @@ tier_tree_find(Relation rel, const SiftColMetaPageData *meta, uint64 part_gen, S
 	}
 }
 
+typedef struct TierFill
+{
+	uint64		gen;
+	uint64		version;
+	uint16		level;			/* 0: leaves of refs, else interior pages of keys */
+	const void *items;
+	int			n;
+	int			per;
+} TierFill;
+
+static void
+tier_fill(char *img, int p, const BlockNumber *blks, int n, void *arg)
+{
+	const TierFill *f = arg;
+	int			from = p * f->per,
+				cnt = Min(f->per, f->n - from);
+
+	if (f->level == 0)
+		sift_tier_page_fill(img, f->gen, f->version, InvalidBlockNumber, (const SiftTierPartRef *) f->items + from, cnt);
+	else
+		sift_tier_int_page_fill(img, f->gen, f->version, f->level, (const SiftTierDirKey *) f->items + from, cnt);
+}
+
+/* The n items cut into pages of at most cap, each on a block taken before any page is locked; the blocks, in order (*np of them) */
+static BlockNumber *
+write_tier_pages(TierEditCtx *ctx, uint16 level, const void *items, int n, int cap, int *np)
+{
+	int			npages = (n + cap - 1) / cap;
+	TierFill	f = {edit_gen(ctx), ctx->version, level, items, n, (n + npages - 1) / npages};
+	BlockNumber *blks = palloc((Size) npages * sizeof(BlockNumber));
+
+	for (int i = 0; i < npages; i++)
+		blks[i] = sift_mf_new_page_blk(ctx->rel, ctx->created);
+	sift_f2_pages_write(ctx->rel, blks, npages, tier_fill, &f);
+	*np = npages;
+	return blks;
+}
+
 static int
 write_leaf_pages(TierEditCtx *ctx, const SiftTierPartRef *refs, int n, SiftTierDirKey **out_keys)
 {
-	int			nl = (n + (int) SIFT_TIERDIR_CAP - 1) / (int) SIFT_TIERDIR_CAP;
+	int			nl;
+	BlockNumber *blks = write_tier_pages(ctx, 0, refs, n, (int) SIFT_TIERDIR_CAP, &nl);
 	int			per = (n + nl - 1) / nl;
 	/* check-memory: allow leaf keys for split/bulk write, bounded by SIFT_TIER_MAX_REFS / 84 */
 	SiftTierDirKey *keys = palloc((Size) nl * sizeof(SiftTierDirKey));
-	PGAlignedBlock img;
-	uint64		gen = edit_gen(ctx);
 
 	for (int i = 0; i < nl; i++)
 	{
 		int			from = i * per;
 		int			cnt = Min(per, n - from);
-		BlockNumber blk = sift_mf_new_page_blk(ctx->rel, ctx->created);
 
-		sift_tier_page_fill(img.data, gen, ctx->version, InvalidBlockNumber, refs + from, cnt);
-		sift_mf_log_image(ctx->log, blk, img.data);
 		keys[i] = (SiftTierDirKey) {
 			.min_gen = refs[from].part_gen,
 			.max_gen = refs[from + cnt - 1].part_gen,
-			.child_blk = blk,
+			.child_blk = blks[i],
 			.nrefs = (uint32) cnt
 		};
 	}
+	pfree(blks);
 	*out_keys = keys;
 	return nl;
 }
@@ -320,31 +354,28 @@ write_leaf_pages(TierEditCtx *ctx, const SiftTierPartRef *refs, int n, SiftTierD
 static int
 write_int_pages(TierEditCtx *ctx, uint16 level, const SiftTierDirKey *children, int n, SiftTierDirKey **out_keys)
 {
-	int			np = (n + (int) SIFT_TIERDIR_INT_CAP - 1) / (int) SIFT_TIERDIR_INT_CAP;
+	int			np;
+	BlockNumber *blks = write_tier_pages(ctx, level, children, n, (int) SIFT_TIERDIR_INT_CAP, &np);
 	int			per = (n + np - 1) / np;
 	/* check-memory: allow interior keys for one tree level, bounded by SIFT_TIER_MAX_REFS / 84 / 337 */
 	SiftTierDirKey *keys = palloc((Size) np * sizeof(SiftTierDirKey));
-	PGAlignedBlock img;
-	uint64		gen = edit_gen(ctx);
 
 	for (int i = 0; i < np; i++)
 	{
 		int			from = i * per;
 		int			cnt = Min(per, n - from);
-		BlockNumber blk = sift_mf_new_page_blk(ctx->rel, ctx->created);
 		uint32		sum = 0;
 
 		for (int j = 0; j < cnt; j++)
 			sum += children[from + j].nrefs;
-		sift_tier_int_page_fill(img.data, gen, ctx->version, level, children + from, cnt);
-		sift_mf_log_image(ctx->log, blk, img.data);
 		keys[i] = (SiftTierDirKey) {
 			.min_gen = children[from].min_gen,
 			.max_gen = children[from + cnt - 1].max_gen,
-			.child_blk = blk,
+			.child_blk = blks[i],
 			.nrefs = sum
 		};
 	}
+	pfree(blks);
 	*out_keys = keys;
 	return np;
 }
@@ -586,7 +617,7 @@ restamp_promoted_root(TierEditCtx *ctx, BlockNumber old_blk, int expected_level,
 
 		sift_tier_int_page_fill(img.data, gen, ctx->version, in->level, in->keys, in->nentries);
 	}
-	sift_mf_log_image(ctx->log, new_blk, img.data);
+	sift_mf_write_image(ctx->rel, new_blk, img.data);
 	sift_mf_blk_add(&ctx->ch->old, old_blk);
 	pfree(p);
 	return new_blk;
@@ -715,11 +746,8 @@ sift_tier_grace_us(void)
 
 /* The new pages of the edit up to one root: the leaves (or the edited path) and the interior levels above them */
 static void
-tier_write_tree(SiftNewPageLog *log, void *arg)
+tier_write_tree(TierEditCtx *ctx)
 {
-	TierEditCtx *ctx = arg;
-
-	ctx->log = log;
 	if (ctx->t->meta.tier_dir_blk == InvalidBlockNumber)
 	{
 		/* check-memory: allow refs of an initial bulk insert bounded by SIFT_TIER_MAX_REFS */
@@ -745,15 +773,6 @@ tier_write_tree(SiftNewPageLog *log, void *arg)
 		pfree(ctx->top);
 		ctx->top = next;
 	}
-}
-
-static void
-tier_restamp_root(SiftNewPageLog *log, void *arg)
-{
-	TierEditCtx *ctx = arg;
-
-	ctx->log = log;
-	ctx->root_blk = restamp_promoted_root(ctx, ctx->root_blk, ctx->top_level, ctx->t->meta.tier_dir_gen, &ctx->top[0]);
 }
 
 /* A root of one key, left by a shrink, gives way to its child */
@@ -795,7 +814,7 @@ build_tier_edit(Relation rel, Tree *t, Change *ch, const SiftManifestEdit *e, co
 	};
 
 	if (nops > 0)
-		sift_f2_newlog_run(rel, tier_write_tree, &ctx);
+		tier_write_tree(&ctx);
 	if (ctx.changed)
 	{
 		ch->set_tier = true;
@@ -805,7 +824,7 @@ build_tier_edit(Relation rel, Tree *t, Change *ch, const SiftManifestEdit *e, co
 			ctx.root_blk = ctx.top[0].child_blk;
 			tier_drop_single_roots(&ctx);
 			if (!blk_created_in_edit(&ctx, ctx.root_blk))
-				sift_f2_newlog_run(rel, tier_restamp_root, &ctx);
+				ctx.root_blk = restamp_promoted_root(&ctx, ctx.root_blk, ctx.top_level, t->meta.tier_dir_gen, &ctx.top[0]);
 			ch->tier_dir_blk = ctx.root_blk;
 		}
 		ch->ntier_parts = ctx.ntop > 0 ? ctx.top[0].nrefs : 0;

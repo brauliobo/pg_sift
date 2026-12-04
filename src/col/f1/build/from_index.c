@@ -201,7 +201,7 @@ old_state(Relation old, const SiftColRel *r, FromOld *f, uint64 *entries)
 		MemoryContextReset(seg_cx);
 	}
 	MemoryContextDelete(cx);
-	pfree(snap);
+	sift_dir_free(snap);
 	return why;
 }
 

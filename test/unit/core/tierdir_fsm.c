@@ -148,8 +148,15 @@ sift_mf_new_page_blk(Relation rel, BlkVec *created)
 	return blk;
 }
 
+Page
+sift_newlog_page(SiftNewPageLog *log, BlockNumber blk)
+{
+	page_writes++;
+	return store_page(blk);
+}
+
 void
-sift_mf_log_image(SiftNewPageLog *log, BlockNumber blk, const char *image)
+sift_mf_write_image(Relation rel, BlockNumber blk, const char *image)
 {
 	memcpy(store_page(blk), image, BLCKSZ);
 	page_writes++;

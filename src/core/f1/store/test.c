@@ -264,10 +264,10 @@ find_segment(Relation index, uint64 gen, TestSeg *seg)
 		seg->extents = palloc(Max(seg->nextents, 1) * sizeof(SiftExtent));
 		memcpy(seg->extents, hdr->extents, seg->nextents * sizeof(SiftExtent));
 		UnlockReleaseBuffer(buf);
-		pfree(snap);
+		sift_dir_free(snap);
 		return true;
 	}
-	pfree(snap);
+	sift_dir_free(snap);
 	return false;
 }
 

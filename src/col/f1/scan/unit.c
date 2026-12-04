@@ -136,7 +136,7 @@ segments_current(SiftColSource *src)
 				found = now->segs[j].gen == src->dir->segs[i].gen;
 			src->dir_current = found;
 		}
-		pfree(now);
+		sift_dir_free(now);
 		src->dir_checked = v;
 	}
 	return src->dir_current;

@@ -592,7 +592,7 @@ sift_col_auto_keys_report(Relation index)
 	if (left.len > 0)
 		set_chosen(index, &kept);
 	MemoryContextDelete(cx);
-	pfree(snap);
+	sift_dir_free(snap);
 }
 
 

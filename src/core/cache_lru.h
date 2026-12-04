@@ -37,6 +37,9 @@ typedef struct SiftCacheLru
 extern void *sift_cache_lru_find(SiftCacheLru *c, const void *key);
 extern void sift_cache_lru_touch(SiftCacheLru *c, void *entry);
 
+/* The context of the cache, made at its first use: what an entry owns is allocated there before the entry is entered */
+extern MemoryContext sift_cache_lru_context(SiftCacheLru *c);
+
 /* The entry of key, the newest: an entry that was there is dropped first and its key kept, a new one has only its key. The caller asked sift_cache_room for it */
 extern void *sift_cache_lru_enter(SiftCacheLru *c, const void *key);
 extern void sift_cache_lru_remove(SiftCacheLru *c, void *entry);

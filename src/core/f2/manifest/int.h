@@ -247,7 +247,6 @@ extern BlockNumber sift_mf_new_page_blk(Relation rel, BlkVec *created);
 /* sift_mf_new_page_blk as the SiftBlkAlloc of a chain (core/f2/chain_io.h), created its BlkVec */
 extern BlockNumber sift_mf_chain_blk(Relation rel, void *created);
 extern void sift_mf_write_image(Relation rel, BlockNumber blk, const char *image);
-extern void sift_mf_log_image(SiftNewPageLog *log, BlockNumber blk, const char *image);
 
 /* The scope directory (core/manifest/scopedir.c) */
 extern void sift_mf_build_scopes(Relation rel, Tree *t, Change *ch, const SiftManifestEdit *e, BlkVec *created);

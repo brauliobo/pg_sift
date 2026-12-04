@@ -411,7 +411,7 @@ seal_limit(Relation index)
 	for (int i = 0; i < snap->nsegs; i++)
 		if (snap->segs[i].kind == SIFT_SEG_WBUF_OPEN && wbuf_arena_full(index, snap->segs[i].gen, (Size) limit * BLCKSZ))
 			limit = 0;
-	pfree(snap);
+	sift_dir_free(snap);
 	return limit;
 }
 

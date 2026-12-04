@@ -98,7 +98,7 @@ bulkdelete_index(void *arg)
 		sift_dir_update(index, &(SiftDirChange) {.extra = InvalidBuffer});
 	sift_errctx_pop(&ctx);
 	sift_maint_unlock(index);
-	pfree(snap);
+	sift_dir_free(snap);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
 	if (out)
@@ -275,7 +275,7 @@ vacuumcleanup_index(void *arg)
 	if (stats->num_index_tuples == 0)
 		for (int i = 0; i < snap->nsegs; i++)
 			stats->num_index_tuples += snap->segs[i].ndocs;
-	pfree(snap);
+	sift_dir_free(snap);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
 }

@@ -273,7 +273,7 @@ new_gen(Relation index, const SiftDirSnapshot *before)
 		if (!old && after->segs[i].kind == SIFT_SEG_IMMUTABLE)
 			gen = after->segs[i].gen;
 	}
-	pfree(after);
+	sift_dir_free(after);
 	return gen;
 }
 
@@ -305,7 +305,7 @@ refresh_segment(Relation index, uint64 rgen)
 			break;
 		}
 	sift_maint_unlock(index);
-	pfree(snap);
+	sift_dir_free(snap);
 	return gen;
 }
 
@@ -438,7 +438,7 @@ stale_segments(Relation index, uint64 **gens)
 			(*gens)[n++] = e->gen;
 	}
 	MemoryContextDelete(cx);
-	pfree(snap);
+	sift_dir_free(snap);
 	return n;
 }
 
@@ -635,7 +635,7 @@ sift_col_caps(Relation index, SiftChoiceFn add, void *ctx)
 		add(ctx, "rollup-not-written", no_rolls.names.data);
 	cube_left_out(index, rel, left.data, nleft, add, ctx);
 	MemoryContextDelete(cx);
-	pfree(snap);
+	sift_dir_free(snap);
 }
 
 /*

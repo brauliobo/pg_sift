@@ -57,7 +57,7 @@ journal_lineage(Relation index)
 	dir = sift_dir_read(index);
 	if (!sift_tomb_peek_keys(index, dir, &k, &n))
 		memset(&k, 0, sizeof(k));
-	pfree(dir);
+	sift_dir_free(dir);
 	sift_col_rel(index)->journal_known = true;
 	sift_col_rel(index)->journal_lineage = k.lineage;
 	sift_col_rel(index)->f1->journal_tagatt = SIFT_TOMB_KEYS_TAGATT(k.flags);
@@ -379,7 +379,7 @@ sift_conn_gen(Relation index, SiftConnGen *gen)
 	sift_col_tombs_flush();
 	dir = sift_dir_read(index);
 	cover = sift_tomb_peek_keys(index, dir, &k, &n);
-	pfree(dir);
+	sift_dir_free(dir);
 	*gen = (SiftConnGen) {.lineage = k.lineage,.records = n,.trim = k.trim,.flags = 0};
 	return cover && k.lineage != 0;
 }
@@ -477,7 +477,7 @@ inserted_since(Relation index, const SiftConnStamp *stamp)
 		else if (sift_seg_is_wbuf(e))
 			since += sift_cwbuf_inserted_since(index, e, schema, stamp->xmin);
 	}
-	pfree(dir);
+	sift_dir_free(dir);
 	return since;
 }
 
@@ -505,7 +505,7 @@ sift_conn_horizon(Relation index)
 			sift_cwbuf_summary(index, &dir->segs[i], &rows, &pages);
 			horizon += (uint32) rows;
 		}
-	pfree(dir);
+	sift_dir_free(dir);
 	return horizon;
 }
 

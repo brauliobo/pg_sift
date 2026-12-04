@@ -733,7 +733,7 @@ keys_in_one_view(ColVerify *cv)
 		if (view->segs[i].kind != SIFT_SEG_TOMB && !sift_seg_is_scope(&view->segs[i]))
 			put_segment_keys(cv, &view->segs[i]);
 	UnlockPage(cv->index, SIFT_MAINT_LOCK_BLKNO, ShareLock);
-	pfree(view);
+	sift_dir_free(view);
 }
 
 static void

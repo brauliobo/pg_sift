@@ -360,7 +360,7 @@ maint_merge_segments(Relation index, const SiftColSchema *schema, const SiftCcPo
 				nimm += !(dir->segs[i].flags & SIFT_SEG_SCOPE);
 			}
 		overlay_rows = maint_overlay_rows(dir->segs, dir->nsegs, in, n);
-		pfree(dir);
+		sift_dir_free(dir);
 	}
 	for (int i = 0; i < n; i++)
 	{
@@ -787,7 +787,7 @@ maint_merge_step(Relation index, bool force, SiftMergeGoal goal, bool *again)
 	{
 		if (sift_col_redecide_busy(index))
 		{
-			pfree(snap);
+			sift_dir_free(snap);
 			pfree(sel);
 			pfree(all);
 			return SIFT_STEP_IDLE;
@@ -795,7 +795,7 @@ maint_merge_step(Relation index, bool force, SiftMergeGoal goal, bool *again)
 		maint_redecided = true;
 		sift_col_auto_redecide(index);
 	}
-	pfree(snap);
+	sift_dir_free(snap);
 	if (n > 0)
 	{
 		/* the cached schema is read after the option is written: the write reloads it. The rewrite that follows a parallel build merges the segments of its participants: the

@@ -32,6 +32,18 @@ sift_cache_lru_touch(SiftCacheLru *c, void *entry)
 	dlist_move_tail(&c->lru, &n->lru);
 }
 
+MemoryContext
+sift_cache_lru_context(SiftCacheLru *c)
+{
+	if (c->cx == NULL)
+	{
+		c->cx = sift_cache_create_context(c->name);
+		dlist_init(&c->lru);
+		sift_cache_register(c->kind);
+	}
+	return c->cx;
+}
+
 void *
 sift_cache_lru_enter(SiftCacheLru *c, const void *key)
 {
@@ -40,15 +52,8 @@ sift_cache_lru_enter(SiftCacheLru *c, const void *key)
 
 	if (c->htab == NULL)
 	{
-		HASHCTL		ctl = {.keysize = c->keysize,.entrysize = c->entrysize};
+		HASHCTL		ctl = {.keysize = c->keysize,.entrysize = c->entrysize,.hcxt = sift_cache_lru_context(c)};
 
-		if (c->cx == NULL)
-		{
-			c->cx = sift_cache_create_context(c->name);
-			dlist_init(&c->lru);
-			sift_cache_register(c->kind);
-		}
-		ctl.hcxt = c->cx;
 		c->htab = hash_create(c->name, 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	}
 	entry = hash_search(c->htab, key, HASH_ENTER, &found);
@@ -71,6 +76,11 @@ sift_cache_lru_remove(SiftCacheLru *c, void *entry)
 		c->drop(entry);
 	dlist_delete(&node_of(c, entry)->lru);
 	hash_search(c->htab, entry, HASH_REMOVE, NULL);
+	if (dlist_is_empty(&c->lru))
+	{
+		sift_cache_destroy_hash(c->htab);
+		c->htab = NULL;
+	}
 }
 
 uint64

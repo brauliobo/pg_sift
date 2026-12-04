@@ -290,7 +290,7 @@ log_ent(Relation index)
 	if (e->dir && e->dir->version == sift_dir_version(index))
 		return e;
 	if (e->dir)
-		pfree(e->dir);
+		sift_dir_free(e->dir);
 	old = MemoryContextSwitchTo(e->cxt);
 	e->dir = sift_dir_read_segs(index);
 	MemoryContextSwitchTo(old);
