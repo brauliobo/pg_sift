@@ -284,7 +284,7 @@ deliver_whole_or_nothing(uint64 seed)
 	{
 		tails += before.tail[p] != NULL;
 		moved += fin->st[p].tail != before.tail[p] || sift_radix_nrec(fin, p) != before.nrec[p] || fin->fill[p] != before.fill[p] ||
-			(before.tail[p] != NULL && before.tail[p]->used != before.used[p]);
+			(before.tail[p] != NULL && (before.tail[p]->used != before.used[p] || before.tail[p]->next != NULL));
 	}
 	SIFT_CHECKF(seed == 0 || tails > 1, "the seed left %u partitions ending in a block", tails);
 	SIFT_CHECKF(moved == 0 && state->used == at, "a partial delivery moved %u partitions and left %zu bytes", moved, state->used - at);

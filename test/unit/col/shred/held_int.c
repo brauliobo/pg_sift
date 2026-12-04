@@ -86,6 +86,8 @@ main(void)
 	check_root("an entry past the payload", 16, JB_FARRAY | JB_FSCALAR | 1, JENTRY_ISSTRING | 5, 0);
 	check_root("a numeric of no bytes", 12, JB_FARRAY | JB_FSCALAR | 1, JENTRY_ISNUMERIC, 0);
 	check_root("a numeric longer than its entry", 16, JB_FARRAY | JB_FSCALAR | 1, JENTRY_ISNUMERIC | 4, 64 << 2);
+	check_root("a scalar root not marked an array", 8, JB_FSCALAR | 1, 0, 0);
+	check_root("a numeric whose header says less than a header", 16, JB_FARRAY | JB_FSCALAR | 1, JENTRY_ISNUMERIC | 4, 0);
 	check_root("a container in a scalar", 16, JB_FARRAY | JB_FSCALAR | 1, JENTRY_ISCONTAINER | 4, 0);
 	return sift_check_summary();
 }
