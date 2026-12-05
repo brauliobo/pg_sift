@@ -81,14 +81,23 @@ DROP TABLE gone;
 SELECT * FROM sift.col_verify(:gone);
 SELECT sift.verify(:gone);
 \set VERBOSITY terse
--- A query planned on it quarantines it; EXPLAIN (sift) of the quarantined index then reads no block of it
-EXPLAIN (SIFT, COSTS OFF) SELECT sum(v) FROM bad WHERE id < 50;
+-- A query planned on it quarantines it; EXPLAIN (sift) of the quarantined index then reads no block of it. PostgreSQL 17 has no EXPLAIN (SIFT): it plans the same statement
+-- with EXPLAIN, and the lines EXPLAIN (SIFT) adds are left out
+CREATE FUNCTION pg_temp.explain_sift(q text) RETURNS SETOF text LANGUAGE plpgsql AS $$
+DECLARE l text;
+BEGIN
+	FOR l IN EXECUTE CASE WHEN current_setting('server_version_num')::int >= 180000 THEN 'EXPLAIN (SIFT, COSTS OFF) ' ELSE 'EXPLAIN (COSTS OFF) ' END || q LOOP
+		CONTINUE WHEN l ~ '^Sift ';
+		RETURN NEXT l;
+	END LOOP;
+END $$;
+SELECT pg_temp.explain_sift('SELECT sum(v) FROM bad WHERE id < 50');
 SELECT count(*) AS quarantined FROM sift.quarantine;
-EXPLAIN (SIFT, COSTS OFF) SELECT sum(v) FROM bad WHERE id < 50;
+SELECT pg_temp.explain_sift('SELECT sum(v) FROM bad WHERE id < 50');
 -- EXPLAIN (sift) of the scan of an index of another access method reads nothing of the index
 CREATE TABLE plain AS SELECT i AS id FROM generate_series(1, 100) i;
 CREATE INDEX plain_idx ON plain (id);
-EXPLAIN (SIFT, COSTS OFF) SELECT id FROM plain WHERE id = 5;
+SELECT pg_temp.explain_sift('SELECT id FROM plain WHERE id = 5');
 
 RESET ALL;
 DROP TABLE fact, bad, plain, docs, pt;

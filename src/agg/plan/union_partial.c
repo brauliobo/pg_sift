@@ -5,7 +5,6 @@
 
 #include "catalog/pg_aggregate_d.h"
 #include "catalog/pg_namespace_d.h"
-#include "catalog/pg_collation_d.h"
 #include "catalog/pg_type_d.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
@@ -17,8 +16,10 @@
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 #include "utils/varlena.h"
+#include "varatt.h"
 
 #include "agg/agg.h"
+#include "agg/ht/ht.h"
 #include "agg/plan/flat_rewrite.h"
 #include "agg/plan/union_partial.h"
 
@@ -169,6 +170,16 @@ columns_alike(const Partial *p)
 	return true;
 }
 
+/* two strings that differ in their bytes */
+static bool
+texts_differ(Datum a, Datum b)
+{
+	struct varlena *x = pg_detoast_datum_packed((struct varlena *) DatumGetPointer(a));
+	struct varlena *y = pg_detoast_datum_packed((struct varlena *) DatumGetPointer(b));
+
+	return VARSIZE_ANY_EXHDR(x) != VARSIZE_ANY_EXHDR(y) || memcmp(VARDATA_ANY(x), VARDATA_ANY(y), VARSIZE_ANY_EXHDR(x)) != 0;
+}
+
 /* two constants of a type whose equality is that of their bytes (a deterministic collation of a string) that are not equal */
 static bool
 consts_differ(const Const *a, const Const *b, Oid collid)
@@ -183,9 +194,7 @@ consts_differ(const Const *a, const Const *b, Oid collid)
 			return a->constvalue != b->constvalue;
 		case TEXTOID:
 		case VARCHAROID:
-			return (collid == C_COLLATION_OID || get_collation_isdeterministic(collid)) &&
-				(VARSIZE_ANY_EXHDR(DatumGetPointer(a->constvalue)) != VARSIZE_ANY_EXHDR(DatumGetPointer(b->constvalue)) ||
-				 memcmp(VARDATA_ANY(DatumGetPointer(a->constvalue)), VARDATA_ANY(DatumGetPointer(b->constvalue)), VARSIZE_ANY_EXHDR(DatumGetPointer(a->constvalue))) != 0);
+			return sift_text_bytes_equal(collid) && texts_differ(a->constvalue, b->constvalue);
 		default:
 			return false;
 	}
