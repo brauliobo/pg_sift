@@ -53,7 +53,7 @@ typedef struct F2BuildShared
 	int			range_count;
 	Size		est_worker_stage_bytes;
 	bool		direct_spill;
-	bool		file_is_new;	/* leader created the index file in this xact (false for CIC) */
+	bool		file_private;	/* only this build reads or writes the index file (sift_bulk_run_file_private) */
 	dsa_pointer shared_codecs_dp;
 	Size		shared_codecs_len;
 	bool		tiny;
@@ -258,7 +258,7 @@ init_shared(SiftParLeader *ldr, const ParLayout *lay, Relation heap, Relation in
 	*sh = (F2BuildShared) {
 		.common = {RelationGetRelid(heap), RelationGetRelid(index), info->ii_Concurrent},
 		.nparticipants = nworkers + 1,
-		.file_is_new = sift_maint_file_is_new(index),
+		.file_private = sift_bulk_run_file_private(index),
 		.range_offset = lay->range_offset,
 		.range_parts_offset = lay->range_parts_offset,
 		.dsa_offset = lay->dsa_offset,
@@ -495,7 +495,7 @@ sift_f2_build_worker(dsm_segment *seg, shm_toc *toc)
 	ranged = sh->range_count > 1;
 	outer_building = sift_col_building;
 	sift_col_building = RelationGetRelid(w.index);
-	outer_bulk = sift_bulk_run_set_building(sh->file_is_new ? RelationGetRelid(w.index) : InvalidOid);
+	outer_bulk = sift_bulk_run_set_building(sh->file_private ? RelationGetRelid(w.index) : InvalidOid);
 	bs = sift_f2_build_begin(w.heap, w.index, sh->nparticipants);
 	PG_TRY();
 	{

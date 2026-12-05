@@ -356,28 +356,49 @@ sift_f2_key_plan(const SiftF2Rel *f, const SiftColDef *cols, const SiftColPred *
 
 /* ---- the statistics ---- */
 
+static bool
+same_val(SiftCellKind kind, const SiftKeyVal *a, const SiftKeyVal *b)
+{
+	if (kind == SIFT_CELL_STR)
+		return a->len == b->len && memcmp(a->p, b->p, a->len) == 0;
+	return kind == SIFT_CELL_INT ? a->i == b->i : memcmp(&a->f, &b->f, sizeof(a->f)) == 0;
+}
+
+/* A value equal to the one before it adds nothing to the sketch: a run of a sorted or clustered column is hashed once */
 void
 sift_f2_col_stats_granule(SiftColStatsBuilder *b, int c, const SiftColIn *col, int nrows, uint32 nnull, const SiftChunkRef *ref, const SiftDictEnc *dict)
 {
 	SiftNdvSketch *ndv = sift_col_stats_ndv(b, c);
+	SiftKeyVal	last = {.isnull = true};
 
 	sift_col_stats_granule(b, c, nrows, nnull, ref->len, ref->enc, (uint8) sift_f2_codec_class(ref));
 	if (dict != NULL)
 		return;
 	for (int r = 0; r < nrows; r++)
 	{
-		SiftKeyVal	v;
+		SiftKeyVal	v = cell_val(col, r);
 		int64		bits;
 
-		if (col->isnull != NULL && col->isnull[r])
+		if (v.isnull || (!last.isnull && same_val(col->kind, &last, &v)))
 			continue;
-		v = cell_val(col, r);
+		last = v;
 		memcpy(&bits, &v.f, sizeof(bits));
 		if (col->kind == SIFT_CELL_STR)
 			sift_ndv_add_bytes(ndv, v.p, v.len);
 		else
 			sift_ndv_add_i64(ndv, col->kind == SIFT_CELL_INT ? v.i : bits);
 	}
+}
+
+/* The values of column c a part holds, as the codes of its dictionary seen set: the same sketch hashing each of them per row would make */
+void
+sift_f2_col_stats_codes(SiftColStatsBuilder *b, int c, const SiftDictEnc *dict, const uint64 *seen)
+{
+	SiftNdvSketch *ndv = sift_col_stats_ndv(b, c);
+
+	for (uint32 i = 0; i < dict->n; i++)
+		if (seen[i >> 6] & (UINT64CONST(1) << (i & 63)))
+			sift_ndv_add_bytes(ndv, dict->p[i], dict->len[i]);
 }
 
 void *

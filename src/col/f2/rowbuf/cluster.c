@@ -23,6 +23,8 @@
 #define SIFT_CLUSTER_MIN_RUN	4.0
 #define SIFT_CLUSTER_HASH_SLOTS	2048
 #define SIFT_CLUSTER_RANKS		65536
+#define SIFT_CLUSTER_PROBES		2
+#define SIFT_CLUSTER_REPROBE	128
 
 typedef enum ClusterKind
 {
@@ -429,20 +431,47 @@ count_groups(const SiftRowBuf *rb, const SiftPartSpec *spec)
 	return groups;
 }
 
+static bool
+gate_trial(const SiftClusterGate *gate)
+{
+	return gate == NULL || gate->probes < SIFT_CLUSTER_PROBES || gate->since >= SIFT_CLUSTER_REPROBE;
+}
+
+static bool
+gate_note(SiftClusterGate *gate, bool trial, bool moved)
+{
+	if (gate != NULL && trial)
+		*gate = (SiftClusterGate) {.probes = gate->probes + 1,.moved = moved};
+	return moved;
+}
+
 bool
 sift_rowbuf_cluster(SiftRowBuf *rb, const SiftPartSpec *spec, SiftCompressTier tier)
 {
+	return sift_rowbuf_cluster_gated(rb, spec, tier, NULL);
+}
+
+bool
+sift_rowbuf_cluster_gated(SiftRowBuf *rb, const SiftPartSpec *spec, SiftCompressTier tier, SiftClusterGate *gate)
+{
 	ClusterPlan p = {.rb = rb,.spec = spec,.kind = CLUSTER_SNAKE};
+	bool		trial = gate_trial(gate);
 	double		e_avg;
 	int			g0 = Min(rb->n, sift_f2_granule_rows());
 	int		   *perm;
-	bool		moved;
+	bool		moved = true;
 
+	if (!trial)
+	{
+		gate->since++;
+		if (!gate->moved)
+			return false;
+	}
 	if (!SIFT_TIER_IS_COLD(tier) || rb->n < SIFT_CLUSTER_MIN_ROWS || spec->ncols <= spec->nsort)
-		return false;
+		return gate_note(gate, trial, false);
 	e_avg = (double) rb->n / count_groups(rb, spec);
 	if (e_avg < SIFT_CLUSTER_MIN_RUN)
-		return false;
+		return gate_note(gate, trial, false);
 	p.ncols = low_cardinality_cols(rb, spec, spec->nsort > 0 ? (int) Min((double) SIFT_CLUSTER_MAX_NDV, e_avg / 2.0) : SIFT_CLUSTER_MAX_NDV, p.cols);
 	if (p.ncols == 0 && spec->nsort == 0 && curve_cols(rb, spec, p.cols))
 	{
@@ -451,23 +480,27 @@ sift_rowbuf_cluster(SiftRowBuf *rb, const SiftPartSpec *spec, SiftCompressTier t
 		p.hilbert = curve_positions(rb, p.cols);
 	}
 	if (p.ncols == 0)
-		return false;
+		return gate_note(gate, trial, false);
 	perm = palloc(rb->n * sizeof(int));	/* check-memory: allow a permutation of the rows of a buffer the caller already holds */
 	for (int r = 0; r < rb->n; r++)
 		perm[r] = r;
-	order_rows(&p, perm, g0);
-	moved = (int64) measure(&p, NULL, g0) - (int64) measure(&p, perm, g0) >= g0 / 2;
-	if (moved)
+	if (trial)
+	{
+		order_rows(&p, perm, g0);
+		moved = (int64) measure(&p, NULL, g0) - (int64) measure(&p, perm, g0) >= g0 / 2;
+	}
+	if (moved && (!trial || g0 < rb->n))
 	{
 		for (int r = 0; r < rb->n; r++)
 			perm[r] = r;
 		order_rows(&p, perm, rb->n);
-		sift_rowbuf_permute(rb, perm);
 	}
+	if (moved)
+		sift_rowbuf_permute(rb, perm);
 	pfree(perm);
 	if (p.hilbert != NULL)
 		pfree((void *) p.hilbert);
-	return moved;
+	return gate_note(gate, trial, moved);
 }
 
 void

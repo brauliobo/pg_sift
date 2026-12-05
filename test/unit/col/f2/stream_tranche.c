@@ -223,7 +223,7 @@ sift_par_end(SiftParLeader *ldr)
 }
 
 bool
-sift_maint_file_is_new(Relation rel)
+sift_bulk_run_file_private(Relation rel)
 {
 	return false;
 }

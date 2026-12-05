@@ -144,7 +144,7 @@ walk_number(SiftShred *sh, Numeric num)
 		return;
 	}
 	type = sh->spec->cols[col].type;
-	scale = DatumGetInt32(DirectFunctionCall1(numeric_scale, value));
+	scale = type >= SIFT_SHRED_INT2 && type <= SIFT_SHRED_FLOAT8 ? DatumGetInt32(DirectFunctionCall1(numeric_scale, value)) : 0;
 	if (type >= SIFT_SHRED_INT2 && type <= SIFT_SHRED_INT8)
 	{
 		if (scale != 0)
