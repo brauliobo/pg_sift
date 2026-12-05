@@ -220,8 +220,8 @@ struct ArrayType;
 struct SiftAggScanSrc;
 extern void sift_agg_scope_member_key(ScanKey key, AttrNumber col, struct ArrayType *members);
 extern bool sift_agg_par_shareable(const SiftAggSpec *spec);
-/* members NULL: the scan keys hold no member array, the scope weights of the spec pick the rows */
-extern int sift_agg_par_run(const struct SiftAggScanSrc *src, SiftAggGroup *group, struct ArrayType *members, AttrNumber member_col, Snapshot snap, SiftAggScanStats *stats);
+/* members NULL: the scan keys hold no member array, the scope weights of the spec pick the rows; *why: the reason it launched no worker (NULL: none to tell) */
+extern int sift_agg_par_run(const struct SiftAggScanSrc *src, SiftAggGroup *group, struct ArrayType *members, AttrNumber member_col, Snapshot snap, SiftAggScanStats *stats, const char **why);
 
 /* path.c; sift_agg_scope_parts_kept: the partitions of a partitioned scope node the steps that prune them keep as it begins, by their place (NULL: every one) */
 extern void sift_agg_scope_add_path(List *parts, RelOptInfo *input_rel, RelOptInfo *out, GroupPathExtraData *extra);
@@ -285,6 +285,8 @@ struct ExplainState;
 /* The keys a constant names: one, or the distinct elements of an array that are not NULL */
 extern int	sift_agg_scope_const_keys(const Const *c);
 extern void sift_agg_scope_show(const ScopeShow *s, PlanState *ps, List *ancestors, struct ExplainState *es);
+/* The lines of a member scan that ran: its workers, the rows it checked against the heap, and with EXPLAIN (SIFT) its granules and why it ran in one process */
+extern void sift_agg_scope_show_scan(const SiftAggScanStats *stats, int workers, const char *serial_because, bool unnest, struct ExplainState *es);
 
 /* unread.c: why the statement, which holds a relation of a scope of an index of a table it scans, reads no scope summary (NULL: it reads one, or holds none) */
 extern const char *sift_agg_scope_unread(const PlannedStmt *ps);

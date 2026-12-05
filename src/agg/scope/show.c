@@ -14,7 +14,9 @@
 #include "utils/rel.h"
 #include "utils/ruleutils.h"
 
+#include "agg/explain.h"
 #include "agg/scope/scope.h"
+#include "core/explain.h"
 
 static const char *
 scope_name(Relation rel, int ord)
@@ -91,4 +93,23 @@ sift_agg_scope_show(const ScopeShow *s, PlanState *ps, List *ancestors, ExplainS
 		ExplainPropertyText("Scope Group Key", scope_name(s->rel, s->spec->ord), es);
 	if (s->fallback != NULL)
 		ExplainPropertyText("Scope Fallback", s->fallback, es);
+}
+
+void
+sift_agg_scope_show_scan(const SiftAggScanStats *stats, int workers, const char *serial_because, bool unnest, ExplainState *es)
+{
+	if (workers > 0)
+		ExplainPropertyInteger("Workers Launched", NULL, workers, es);
+	ExplainPropertyUInteger("Rows Checked Against Heap", NULL, stats->heap_vet_rows, es);
+	if (stats->heap_vet_rows > 0 && sift_explain_wanted(es))
+		sift_agg_explain_heap_checks(es, stats->heap_vet_blocks, stats->heap_rows_dead, stats->heap_vet_why);
+	if (unnest || stats->heap_reread_rows > 0)
+		ExplainPropertyUInteger("Rows Reread From Heap", NULL, stats->heap_reread_rows, es);
+	if (!sift_explain_wanted(es))
+		return;
+	ExplainPropertyUInteger("Granules Scanned", NULL, stats->grans, es);
+	ExplainPropertyUInteger("Granules Pruned By Zone Map", NULL, stats->grans_pruned_zone, es);
+	ExplainPropertyUInteger("Granules Pruned By Skip Index", NULL, stats->grans_pruned_skip, es);
+	if (serial_because != NULL)
+		ExplainPropertyText("Serial Because", serial_because, es);
 }

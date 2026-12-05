@@ -4,6 +4,7 @@
 #include "postgres.h"
 
 #include "access/genam.h"
+#include "access/parallel.h"
 #include "access/table.h"
 #include "common/hashfn.h"
 #include "datatype/timestamp.h"
@@ -89,17 +90,20 @@ begin_source(SiftAggState *st, CustomScanState *node, EState *estate, SiftAggSca
 		src->quals = src->ops->zone->compile_quals(src->heap, src->spec->indexqual, src->spec->jsonqual, estate->es_query_cxt);
 }
 
+/* A worker of a parallel node probes the lookup tables the leader read and published (agg/par/node.c): it starts no plan of them, which the leader alone may run (a CTE, a sub-select) */
 static void
 begin_star(SiftAggState *st, CustomScanState *node, EState *estate, int eflags)
 {
-	PlanState  *children[SIFT_STAR_MAX_DIMS];
+	PlanState  *children[SIFT_STAR_MAX_DIMS] = {0};
+	const bool	leader_reads = !(IsParallelWorker() && node->ss.ps.plan->parallel_aware && st->spec->par_strategy != 0);
 	int			d = 0;
 
 	foreach_ptr(Plan, plan, ((CustomScan *) node->ss.ps.plan)->custom_plans)
 	{
 		SIFT_INVARIANT(d < SIFT_STAR_MAX_DIMS, "a star join has more dimensions than the planner allows");
-		children[d++] = ExecInitNode(plan, estate, eflags);
-		node->custom_ps = lappend(node->custom_ps, children[d - 1]);
+		if (leader_reads)
+			node->custom_ps = lappend(node->custom_ps, children[d] = ExecInitNode(plan, estate, eflags));
+		d++;
 	}
 	st->star = sift_agg_star_begin(st->spec->ext, children, estate->es_query_cxt);
 }

@@ -1,5 +1,5 @@
--- ScopeScan falls back cleanly when serialized text members exceed the array allocation limit
--- (even when work_mem holds them), and accounts for !attbyval member bytes against work_mem.
+-- ScopeScan reads members whose array would exceed the array allocation limit through the hash of their weights
+-- (when work_mem holds them), and accounts for !attbyval member bytes against work_mem.
 SET sift.test_create_format1 = off;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -46,7 +46,7 @@ END $$;
 \set q_big 'SELECT kind, count(*), sum(amount) FROM fact_items f JOIN scope_pairs p USING (member) WHERE p.grp_id = 1 AND f.kind = 1 GROUP BY kind'
 \set q_small 'SELECT kind, count(*), sum(amount) FROM fact_items f JOIN scope_pairs p USING (member) WHERE p.grp_id = 2 AND f.kind = 1 GROUP BY kind'
 
--- 1. Array allocation limit fallback with ample work_mem.
+-- 1. Members past the array allocation limit, with ample work_mem: the member scan reads them through their weights.
 SET work_mem = '64MB';
 SET sift.test_limits = 'scope_member_array_max=262144';
 SELECT pg_temp.plan_info(:'q_big') AS array_limit_plan, pg_temp.same_rows(:'q_big') AS array_limit_parity;

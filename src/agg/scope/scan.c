@@ -30,7 +30,6 @@
 #include "agg/agg.h"
 #include "agg/cost/card_est.h"
 #include "agg/datum.h"
-#include "agg/explain.h"
 #include "agg/group/int.h"
 #include "agg/group/nan.h"
 #include "agg/qual/qual.h"
@@ -39,7 +38,6 @@
 #include "agg/settings.h"
 #include "agg/source_rel.h"
 #include "agg/vexpr.h"
-#include "core/explain.h"
 #include "core/hash.h"
 #include "core/limits.h"
 #include "core/memtrack.h"
@@ -78,6 +76,7 @@ typedef struct ScopeScanState
 	bool		parallel_safe;
 	int			par_workers;
 	int			workers;
+	const char *serial_because;
 	MemoryContext gcx;
 	SiftAggGroup *group;
 	SiftAggScanStats stats;
@@ -653,14 +652,30 @@ member_ndv(const ScopeScanSource *source, AttrNumber hatt)
 	return 0;
 }
 
-#define SCOPE_HASH_MEMBERS_MIN 4096
+/* The bytes of the data of the array of the members */
+static Size
+array_bytes(const ScopeScanSource *source)
+{
+	const SiftScopeMembers *m = &source->members;
+	const Form_pg_attribute att = TupleDescAttr(RelationGetDescr(source->rel), source->spec->member_col - 1);
+	Size		elem = 0;
 
+	if (att->attbyval)
+		return (Size) m->n * att_align_nominal(att->attlen, att->attalign);
+	for (uint32 i = 0; i < m->n; i++)
+		elem = att_align_nominal(att_addlength_datum(elem, att->attlen, m->member[i]), att->attalign);
+	return elem;
+}
+
+/* Members whose array would pass the allocation limit pick the rows through the hash of their weights: the scan then reads every granule, in one process or in workers */
 static bool
 use_hash_filter(const ScopeScanSource *source)
 {
 	const bool	unnest = source->scan_spec->ext != NULL && source->scan_spec->ext->unnest;
 
-	return source->members.n > SCOPE_HASH_MEMBERS_MIN && !source->spec->is_table && !unnest;
+	StaticAssertDecl(ARR_OVERHEAD_NONULLS(1) == 24, "scope_member_array_max matches ARR_OVERHEAD_NONULLS(1)");
+	return !source->spec->is_table && !unnest && source->members.member != NULL &&
+		array_bytes(source) > (Size) sift_limit(scope_member_array_max, MaxAllocSize - ARR_OVERHEAD_NONULLS(1));
 }
 
 static uint64
@@ -678,7 +693,7 @@ source_parallel_body(const ScopeScanState *st, const ScopeScanSource *source, Co
 {
 	double		div;
 
-	if (st->par_workers <= 0 || source->spec->is_table || source->nrt != 0 || !sift_parallel_scan)
+	if (st->par_workers <= 0 || source->spec->is_table || !sift_parallel_scan)
 		return body;
 	div = (double) st->par_workers;
 	if (parallel_leader_participation)
@@ -721,30 +736,14 @@ source_price(const ScopeScanState *st, const ScopeScanSource *source)
 }
 
 static Size
-member_bytes(const ScopeScanSource *source, Size *array_bytes)
+member_bytes(const ScopeScanSource *source)
 {
 	const SiftScopeMembers *m = &source->members;
-	const Form_pg_attribute att = TupleDescAttr(RelationGetDescr(source->rel), source->spec->member_col - 1);
-	const bool	hash_only = source->spec->is_table || use_hash_filter(source);
-	Size		elem = 0;
+	const Size	pairs = (Size) m->n * (sizeof(Datum) + sizeof(uint32));
 
 	if (m->n > 0 && m->member == NULL)
-	{
-		*array_bytes = 0;
-		return (Size) m->n * (sizeof(Datum) + sizeof(uint32));
-	}
-	if (!att->attbyval)
-	{
-		for (uint32 i = 0; i < m->n; i++)
-		{
-			elem = att_addlength_datum(elem, att->attlen, m->member[i]);
-			elem = att_align_nominal(elem, att->attalign);
-		}
-	}
-	else if (!hash_only)
-		elem = (Size) m->n * att_align_nominal(att->attlen, att->attalign);
-	*array_bytes = hash_only ? 0 : elem;
-	return (Size) m->n * (sizeof(Datum) + sizeof(uint32)) + (att->attbyval ? 0 : elem) +
+		return pairs;
+	return pairs + (TupleDescAttr(RelationGetDescr(source->rel), source->spec->member_col - 1)->attbyval ? 0 : array_bytes(source)) +
 		(Size) weight_capacity(source) * sizeof(SiftScopeMemberWeight);
 }
 
@@ -786,10 +785,9 @@ scan_members(ScopeScanState *st, ScopeScanSource *source, EState *estate)
 			source->ops->zone->scan_table(spec, st->group, source->rel, source->table_quals, estate->es_snapshot, NULL, 0, &st->stats, NULL, NULL, NULL);
 		return;
 	}
-	/* Large member sets stream via the hash filter without materializing a huge PG ArrayType */
 	ArrayType  *members = use_hash_filter(source) ? NULL : construct_array(m->member, m->n, att->atttypid, att->attlen, att->attbyval, att->attalign);
-	SiftAggScanSrc src = {.spec = spec,.heap = source->heap,.index = source->rel,.router = source->router,.keys = source->keys,.nkeys = source->nkeys + (members != NULL),.nrt = source->nrt,
-	.ops = source->ops};
+	SiftAggScanSrc src = {.spec = spec,.heap = source->heap,.index = source->rel,.router = source->router,.keys = source->keys,.nkeys = source->nkeys + (members != NULL),.rtkeys = source->rtkeys,
+	.nrt = source->nrt,.ops = source->ops};
 
 	if (members != NULL)
 		sift_agg_scope_member_key(&src.keys[source->nkeys], source->spec->member_col, members);
@@ -798,8 +796,9 @@ scan_members(ScopeScanState *st, ScopeScanSource *source, EState *estate)
 		source->ops->jsonb->unnest_run(spec, st->group, source->heap, source->rel, src.keys, src.nkeys, estate->es_snapshot, source->router, &st->stats, NULL);
 		return;
 	}
+	st->serial_because = st->parallel_safe ? NULL : "PostgreSQL plans no workers for the statement or its table, or an expression it computes is not parallel safe";
 	if (st->parallel_safe)
-		st->workers = sift_agg_par_run(&src, st->group, members, source->spec->member_col, estate->es_snapshot, &st->stats);
+		st->workers = sift_agg_par_run(&src, st->group, members, source->spec->member_col, estate->es_snapshot, &st->stats, &st->serial_because);
 	if (st->workers == 0)
 		source->ops->zone->scan_run(spec, st->group, source->heap, source->rel, src.keys, src.nkeys, estate->es_snapshot, NULL, 0, source->router, &st->stats, NULL, NULL, NULL);
 }
@@ -812,8 +811,7 @@ scan_run(ScopeScanState *st, EState *estate)
 	int			n;
 	Cost		cost = 0;
 	int64		pairs = 0;
-	Size		bytes = 0,
-				array_bytes = 0;
+	Size		bytes = 0;
 
 	st->started = true;
 	st->gcx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg scope groups");
@@ -824,7 +822,6 @@ scan_run(ScopeScanState *st, EState *estate)
 	for (int i = 0; i < st->nsources; i++)
 	{
 		ScopeScanSource *src = &st->sources[i];
-		Size		src_array_bytes = 0;
 
 		sift_agg_source_enter(src->rel, src->spec->is_table, estate->es_snapshot);
 		if (src->spec->is_table)
@@ -832,16 +829,12 @@ scan_run(ScopeScanState *st, EState *estate)
 		else if (src->nrt > 0)
 			ExecIndexEvalRuntimeKeys(st->css.ss.ps.ps_ExprContext, src->rtkeys, src->nrt);
 		key_members(st, src, estate, scope_keys, n);
-		bytes += member_bytes(src, &src_array_bytes);
-		array_bytes = Max(array_bytes, src_array_bytes);
+		bytes += member_bytes(src);
 		cost += source_price(st, src);
 		pairs = Max(pairs, src->pairs);
 	}
-	StaticAssertDecl(ARR_OVERHEAD_NONULLS(1) == 24, "scope_member_array_max matches ARR_OVERHEAD_NONULLS(1)");
 	if (bytes > (Size) work_mem * 1024)
 		st->fallback = "the members of the scope keys exceed work_mem";
-	else if (array_bytes > (Size) sift_limit(scope_member_array_max, MaxAllocSize - ARR_OVERHEAD_NONULLS(1)))
-		st->fallback = "the members of the scope keys exceed the array allocation limit";
 	else if (cost > st->join * Max(pairs / st->pairs, 1.0))
 		st->fallback = psprintf("join is cheaper for %d key%s", n, n == 1 ? "" : "s");
 	else
@@ -908,6 +901,7 @@ scan_reset(ScopeScanState *st)
 	st->stats = (SiftAggScanStats) {0};
 	st->members = st->nscope_keys = 0;
 	st->workers = 0;
+	st->serial_because = NULL;
 	st->started = false;
 	st->fallback = NULL;
 }
@@ -962,13 +956,7 @@ scan_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 		ExplainPropertyInteger("Scope Granules Kept", NULL, kept, es);
 		ExplainPropertyInteger("Scope Granules Total", NULL, total, es);
 	}
-	if (st->workers > 0)
-		ExplainPropertyInteger("Workers Launched", NULL, st->workers, es);
-	ExplainPropertyUInteger("Rows Checked Against Heap", NULL, st->stats.heap_vet_rows, es);
-	if (st->stats.heap_vet_rows > 0 && sift_explain_wanted(es))
-		sift_agg_explain_heap_checks(es, st->stats.heap_vet_blocks, st->stats.heap_rows_dead, st->stats.heap_vet_why);
-	if ((src->scan_spec->ext != NULL && src->scan_spec->ext->unnest) || st->stats.heap_reread_rows > 0)
-		ExplainPropertyUInteger("Rows Reread From Heap", NULL, st->stats.heap_reread_rows, es);
+	sift_agg_scope_show_scan(&st->stats, st->workers, st->serial_because, src->scan_spec->ext != NULL && src->scan_spec->ext->unnest, es);
 }
 
 static const CustomExecMethods scan_exec_methods = {

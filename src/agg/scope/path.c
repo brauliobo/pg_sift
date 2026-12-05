@@ -12,6 +12,7 @@
 #include "agg/cost/card.h"
 #include "agg/cost/cost.h"
 #include "agg/cost/model.h"
+#include "agg/expr/pg.h"
 #include "agg/part_prune.h"
 #include "agg/plan_id.h"
 #include "agg/scope/route.h"
@@ -57,11 +58,11 @@ sift_agg_scope_scan_price(ScopePlan *p, double kept, RelOptInfo *input_rel, doub
 		scan *= kept;
 	path->startup_cost = open + Max(parts * kept, 1.0) * part_cost;
 	path->total_cost = path->startup_cost + (ix == NULL ? scan : kept * scan) + out;
-	const bool	parallel_safe = p->root->glob->parallelModeOK && p->fact->consider_parallel && p->scan_spec.ext == NULL;
+	const bool	parallel_safe = p->root->glob->parallelModeOK && p->fact->consider_parallel && p->scan_spec.ext == NULL &&
+		sift_agg_spec_serial_why(p->root, &p->scan_spec) == NULL;
 	int			par_workers = 0;
 
-	if (parallel_safe && !p->spec.is_table && max_parallel_workers_per_gather > 0 && sift_parallel_scan &&
-		sift_agg_par_shareable(&p->scan_spec))
+	if (parallel_safe && !p->spec.is_table && max_parallel_workers_per_gather > 0 && sift_parallel_scan && sift_agg_par_shareable(&p->scan_spec))
 		par_workers = compute_parallel_worker(rel, Max(rel->pages, (BlockNumber) 1), -1, max_parallel_workers_per_gather);
 	*prices = list_make5(makeFloat(psprintf("%.17g", open)), makeFloat(psprintf("%.17g", scan)), makeFloat(psprintf("%.17g", out)),
 						 makeFloat(psprintf("%.17g", clamp_row_est(p->pairs->rows))), makeFloat(psprintf("%.17g", join)));

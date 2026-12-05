@@ -452,8 +452,19 @@ sift_agg_par_rows_serial_why(PlannerInfo *root, const RelOptInfo *rel, bool join
 }
 
 /*
- * The plans the leader reads the lookup tables with: of each dimension, its plan when it is parallel safe, else the cheapest one of its relation that is, projected to the columns of the plan it
- * replaces (the pipe reads the lookup rows by their position); NIL when a dimension has none
+ * A plan only the leader runs: the leader reads each lookup table once and publishes it before the workers start, and a worker starts no plan of a lookup table (agg/exec.c begin_star). A CTE or
+ * a sub-select that PostgreSQL keeps out of workers (a CTE scan, a LIMIT or OFFSET) is such a plan: what a worker may not run in it, a function that is not parallel safe, keeps the statement
+ * serial (statement_serial_why)
+ */
+static bool
+leader_plan(const Path *p)
+{
+	return p->parallel_safe || (p->parent->reloptkind == RELOPT_BASEREL && (p->parent->rtekind == RTE_CTE || p->parent->rtekind == RTE_SUBQUERY));
+}
+
+/*
+ * The plans the leader reads the lookup tables with: of each dimension, its plan when the leader may run it in a parallel statement, else the cheapest one of its relation that is, projected to
+ * the columns of the plan it replaces (the pipe reads the lookup rows by their position); NIL when a dimension has none
  */
 static List *
 parallel_safe_children(PlannerInfo *root, List *child_paths)
@@ -462,7 +473,7 @@ parallel_safe_children(PlannerInfo *root, List *child_paths)
 
 	foreach_ptr(Path, child, child_paths)
 	{
-		Path	   *best = child->parallel_safe && child->param_info == NULL ? child : NULL;
+		Path	   *best = leader_plan(child) && child->param_info == NULL ? child : NULL;
 
 		if (child->parent->lateral_relids != NULL)
 			return NIL;
@@ -471,7 +482,7 @@ parallel_safe_children(PlannerInfo *root, List *child_paths)
 				best = p;
 		if (best != NULL && best->pathtarget != child->pathtarget)
 			best = (Path *) create_projection_path(root, best->parent, best, child->pathtarget);
-		if (best == NULL || !best->parallel_safe)
+		if (best == NULL || !leader_plan(best))
 			return NIL;
 		safe = lappend(safe, best);
 	}
