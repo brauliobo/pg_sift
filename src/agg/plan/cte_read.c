@@ -257,3 +257,21 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 	walk_level(top, true, NULL, &rw);
 	return rw.ok && rw.readers == cte->cterefcount;
 }
+
+/* contain_dml of PostgreSQL's subselect.c: a query below that writes or locks rows */
+static bool
+writes_or_locks(Node *n, void *cx)
+{
+	if (n == NULL)
+		return false;
+	if (!IsA(n, Query))
+		return expression_tree_walker(n, writes_or_locks, cx);
+	return ((Query *) n)->commandType != CMD_SELECT || ((Query *) n)->rowMarks != NIL || query_tree_walker((Query *) n, writes_or_locks, cx, 0);
+}
+
+bool
+sift_cte_inlined(const CommonTableExpr *cte)
+{
+	return cte->cterefcount == 1 && (cte->ctematerialized == CTEMaterializeNever || cte->ctematerialized == CTEMaterializeDefault) && !cte->cterecursive &&
+		!writes_or_locks(cte->ctequery, NULL) && !contain_volatile_functions(cte->ctequery);
+}

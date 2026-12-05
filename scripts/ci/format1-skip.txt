@@ -196,3 +196,5 @@ installcheck-agg/scope/wide_weight_part
 installcheck-agg/scope/chained_dims_and_values installcheck-agg/scope/route_member_equality installcheck-agg/unnest/map_preagg_dim_keys
 installcheck-col/scope/groupkey installcheck-col/text/tsig
 tap-shell-table/vacuum_unsettled_deleter tap-shell-table/vm
+# The held errors of a read of a row of tests (SiftJsonbOps.tests_raise_in_groups) and the shredded recordset mappings are Format 2 capabilities.
+installcheck-agg/planner_jsonb_cte

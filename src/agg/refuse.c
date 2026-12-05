@@ -73,6 +73,8 @@ typedef struct ArmPrice
 	bool		of_shape;		/* why is about the shape of one form of the statement: the reason a planning of another form names replaces it */
 	bool		placed;			/* why is the plan's (why_scope_placed): whatever the arm priced, it is the reason */
 	const char *cost_note;		/* what the cheapest scan was priced from (sift_agg_arm_cost_note), for EXPLAIN (SIFT) */
+	double		why_rows;		/* the rows of the table whose scan why refused (0: not named) */
+	double		scan_rows;		/* the most rows of a table whose scan the arm priced (0: not named) */
 } ArmPrice;
 
 static List *arms;
@@ -195,20 +197,21 @@ arm_of(const char *name)
 	sift_xact_touch();
 	old = MemoryContextSwitchTo(arms_cx);
 	a = palloc(sizeof(ArmPrice));
-	*a = (ArmPrice) {name, get_float8_infinity(), -1, false, AGG_REFUSE_NONE, NULL, 0, NULL, false, false};
+	*a = (ArmPrice) {name, get_float8_infinity(), -1, false, AGG_REFUSE_NONE, NULL, 0, NULL, false, false, NULL, 0, 0};
 	arms = lappend(arms, a);
 	MemoryContextSwitchTo(old);
 	return a;
 }
 
 void
-sift_agg_arm_priced_spill(const char *arm, double scan, double normal, double spill, const char *detail)
+sift_agg_arm_priced_spill(const char *arm, double rows, double scan, double normal, double spill, const char *detail)
 {
 	ArmPrice   *a;
 
 	if (!noting_arms())
 		return;
 	a = arm_of(arm);
+	a->scan_rows = Max(a->scan_rows, rows);
 	if (scan < a->scan)
 	{
 		a->scan = scan;
@@ -222,7 +225,7 @@ sift_agg_arm_priced_spill(const char *arm, double scan, double normal, double sp
 void
 sift_agg_arm_priced(const char *arm, double scan, double normal)
 {
-	sift_agg_arm_priced_spill(arm, scan, normal, 0, NULL);
+	sift_agg_arm_priced_spill(arm, 0, scan, normal, 0, NULL);
 }
 
 static bool
@@ -267,31 +270,39 @@ sift_agg_arm_used(const char *arm)
 		arm_of(arm)->used = true;
 }
 
+/* the first reason stays, but for one about the shape of another form of the statement, or about the scan of a larger table than the one the first names */
 static void
-arm_refused(const char *arm, AggRefusal why, const char *detail, bool of_shape)
+arm_refused(const char *arm, AggRefusal why, const char *detail, bool of_shape, double rows)
 {
 	ArmPrice   *a;
 
 	if (!noting_arms())
 		return;
 	a = arm_of(arm);
-	if (a->why != AGG_REFUSE_NONE && (of_shape || !a->of_shape))
+	if (a->why != AGG_REFUSE_NONE && (of_shape || !a->of_shape) && (a->why_rows == 0 || rows <= a->why_rows))
 		return;
 	a->why = why;
 	a->detail = detail != NULL ? MemoryContextStrdup(arms_cx, detail) : NULL;
 	a->of_shape = of_shape;
+	a->why_rows = rows;
 }
 
 void
 sift_agg_arm_refused_by(const char *arm, AggRefusal why, const char *detail)
 {
-	arm_refused(arm, why, detail, false);
+	arm_refused(arm, why, detail, false, 0);
+}
+
+void
+sift_agg_arm_refused_rows(const char *arm, AggRefusal why, const char *detail, double rows)
+{
+	arm_refused(arm, why, detail, false, rows);
 }
 
 void
 sift_agg_arm_refused_by_shape(const char *arm, AggRefusal why, const char *detail)
 {
-	arm_refused(arm, why, detail, true);
+	arm_refused(arm, why, detail, true, 0);
 }
 
 void
@@ -312,7 +323,7 @@ arm_why(const ArmPrice *a)
 {
 	if (a->used)
 		return AGG_REFUSE_NONE;
-	if (isinf(a->scan) || a->placed)
+	if (isinf(a->scan) || a->placed || a->why_rows > a->scan_rows)
 		return a->why;
 	return a->spill > 0 && a->normal >= 0 && a->scan - a->spill <= a->normal ? AGG_REFUSE_GROUP_MEMORY : AGG_REFUSE_COST;
 }

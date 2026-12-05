@@ -194,6 +194,7 @@ jsonb_intersect(const SiftJsonbOps *a, const SiftJsonbOps *b, MemoryContext cx)
 	AND(raise_after_filter);
 	AND(raise_in_groups);
 	AND(unnest_raise_rows);
+	AND(tests_raise_in_groups);
 	AND(streams);
 	AND(where_flags);
 	AND(table_elems);
