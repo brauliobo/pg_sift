@@ -400,7 +400,7 @@ join_drops_rows(const SiftAggExt *x)
 	bool		drops = x != NULL && x->resid != NIL;
 
 	for (int d = 0; x != NULL && d < x->ndims; d++)
-		drops |= x->dim[d].mode != SAGG_J_LEFT_EQUI && x->dim[d].mode != SAGG_J_FULL_EQUI;
+		drops |= !sift_star_keeps_fact(x->dim[d].mode);
 	return drops;
 }
 

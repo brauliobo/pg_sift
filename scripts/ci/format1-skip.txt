@@ -198,3 +198,5 @@ installcheck-col/scope/groupkey installcheck-col/text/tsig
 tap-shell-table/vacuum_unsettled_deleter tap-shell-table/vm
 # The held errors of a read of a row of tests (SiftJsonbOps.tests_raise_in_groups) and the shredded recordset mappings are Format 2 capabilities.
 installcheck-agg/planner_jsonb_cte
+# Format 1 prices the equality-and-bounds join above the stock plan; the parity is the same, the scan it asserts is Format 2
+installcheck-agg/plan/track_a_complex_joins

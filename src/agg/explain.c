@@ -150,6 +150,7 @@ join_tag(SiftAggJoinMode mode)
 	switch (mode)
 	{
 		case SAGG_J_LEFT_EQUI:
+		case SAGG_J_RANGE_LEFT:
 			return " (left)";
 		case SAGG_J_SEMI_EQUI:
 		case SAGG_J_RANGE_SEMI:

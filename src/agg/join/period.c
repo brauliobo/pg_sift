@@ -1,0 +1,238 @@
+/*
+ * agg/join/period.c - the dimension of periods a point of the fact row is probed in (agg/join/period.h): a range of the dimension that holds the point (fact.col <@ dim.range,
+ * dim.range @> fact.col), or a lower and an upper bound of the dimension the point lies between (BETWEEN, fact.col >= dim.lo AND fact.col < dim.hi), whose range the plan of the
+ * dimension computes. An inner join multiplies a row by the periods that hold it (SAGG_J_RANGE_SMALL), a LEFT join keeps the row no period holds, a semi or anti join keeps it by
+ * whether one does, a join that preserves the periods adds those no row falls in.
+ */
+#include "postgres.h"
+
+#include "access/nbtree.h"
+#include "catalog/pg_collation_d.h"
+#include "catalog/pg_operator_d.h"
+#include "catalog/pg_type_d.h"
+#include "nodes/makefuncs.h"
+#include "nodes/nodeFuncs.h"
+#include "utils/builtins.h"
+#include "utils/fmgroids.h"
+#include "utils/lsyscache.h"
+#include "utils/typcache.h"
+
+#include "agg/expr/pg.h"
+#include "agg/join/period.h"
+#include "agg/plan/int.h"
+
+/* the range type of the elements whose bounds and probes fit in int64 (InvalidOid: none), and its constructor of two bounds and their flags */
+static Oid
+range_of(Oid elem, Oid *ctor)
+{
+	switch (elem)
+	{
+		case DATEOID:
+			*ctor = F_DATERANGE_DATE_DATE_TEXT;
+			return DATERANGEOID;
+		case INT4OID:
+			*ctor = F_INT4RANGE_INT4_INT4_TEXT;
+			return INT4RANGEOID;
+		case INT8OID:
+			*ctor = F_INT8RANGE_INT8_INT8_TEXT;
+			return INT8RANGEOID;
+		case TIMESTAMPOID:
+			*ctor = F_TSRANGE_TIMESTAMP_TIMESTAMP_TEXT;
+			return TSRANGEOID;
+		case TIMESTAMPTZOID:
+			*ctor = F_TSTZRANGE_TIMESTAMPTZ_TIMESTAMPTZ_TEXT;
+			return TSTZRANGEOID;
+		default:
+			*ctor = InvalidOid;
+			return InvalidOid;
+	}
+}
+
+static SiftAggJoinMode
+period_mode(SiftAggJoinMode mode)
+{
+	switch (mode)
+	{
+		case SAGG_J_INNER_EQUI:
+			return SAGG_J_RANGE_SMALL;
+		case SAGG_J_LEFT_EQUI:
+			return SAGG_J_RANGE_LEFT;
+		case SAGG_J_SEMI_EQUI:
+			return SAGG_J_RANGE_SEMI;
+		case SAGG_J_ANTI_EQUI:
+			return SAGG_J_RANGE_ANTI;
+		case SAGG_J_RIGHT_EQUI:
+			return SAGG_J_RANGE_RIGHT;
+		default:
+			return 0;
+	}
+}
+
+/* the dimension of the column of, probed by the column col of the fact table: a join of a period form with no key yet, of which the clause is a condition */
+static SiftAggJoinDim *
+period_dim(SiftAggJoinShape *sh, const RestrictInfo *ri, const Var *col, const Var *of)
+{
+	SiftAggJoinDim *d;
+
+	if (col == NULL || of == NULL || sift_agg_join_role(sh, col) != ROLE_FACT || sift_agg_join_role(sh, of) < 0)
+		return NULL;
+	d = &sh->dim[sift_agg_join_role(sh, of)];
+	return period_mode(d->mode) != 0 && d->nkeys == 0 && sift_agg_join_clause_level_ok(ri, d->mode) ? d : NULL;
+}
+
+static void
+set_period(SiftAggJoinDim *d, const Var *col, const Var *key, const Node *kexpr)
+{
+	d->mode = period_mode(d->mode);
+	d->probe[0] = (const Node *) col;
+	d->key[0] = key;
+	d->kexpr[0] = kexpr;
+	d->nkeys = 1;
+}
+
+bool
+sift_agg_join_place_period(SiftAggJoinShape *sh, const RestrictInfo *ri)
+{
+	const OpExpr *op = (const OpExpr *) ri->clause;
+	const bool	holds = IsA(op, OpExpr) && op->opno == OID_RANGE_CONTAINS_ELEM_OP;
+	const Var  *col,
+			   *range;
+	SiftAggJoinDim *d;
+	Oid			ctor;
+
+	if (!IsA(op, OpExpr) || (!holds && op->opno != OID_RANGE_ELEM_CONTAINED_OP))
+		return false;
+	col = sift_agg_plain_var(holds ? lsecond(op->args) : linitial(op->args));
+	range = sift_agg_plain_var(holds ? linitial(op->args) : lsecond(op->args));
+	if ((d = period_dim(sh, ri, col, range)) == NULL || range_of(col->vartype, &ctor) != range->vartype)
+		return false;
+	set_period(d, col, range, NULL);
+	return true;
+}
+
+/* A bound of a column of the fact table by a column of the dimension, read as col < of (upper) or col > of, inclusive or not */
+typedef struct Bound
+{
+	const Var  *col;
+	const Var  *of;
+	bool		upper;
+	bool		inc;
+} Bound;
+
+static bool
+bound_of(const SiftAggJoinShape *sh, const RestrictInfo *ri, Bound *b)
+{
+	const OpExpr *op = (const OpExpr *) ri->clause;
+	const Var  *l,
+			   *r;
+	Oid			ctor;
+	int			strategy;
+
+	if (!IsA(op, OpExpr) || list_length(op->args) != 2 || (l = sift_agg_plain_var(linitial(op->args))) == NULL || (r = sift_agg_plain_var(lsecond(op->args))) == NULL ||
+		l->vartype != r->vartype || !OidIsValid(range_of(l->vartype, &ctor)))
+		return false;
+	strategy = get_op_opfamily_strategy(op->opno, lookup_type_cache(l->vartype, TYPECACHE_BTREE_OPFAMILY)->btree_opf);
+	if (sift_agg_join_role(sh, r) == ROLE_FACT)
+	{
+		*b = (Bound) {.col = r,.of = l};
+		strategy = strategy == 0 ? 0 : BTCommuteStrategyNumber(strategy);
+	}
+	else
+		*b = (Bound) {.col = l,.of = r};
+	b->upper = strategy == BTLessStrategyNumber || strategy == BTLessEqualStrategyNumber;
+	b->inc = strategy == BTLessEqualStrategyNumber || strategy == BTGreaterEqualStrategyNumber;
+	return b->upper || strategy == BTGreaterStrategyNumber || strategy == BTGreaterEqualStrategyNumber;
+}
+
+bool
+sift_agg_join_place_bound(SiftAggJoinShape *sh, RestrictInfo *ri)
+{
+	Bound		b;
+	SiftAggJoinDim *d;
+
+	if (!bound_of(sh, ri, &b) || (d = period_dim(sh, ri, b.col, b.of)) == NULL || d->bound[b.upper] != NULL)
+		return false;
+	d->bound[b.upper] = ri;
+	return true;
+}
+
+static Expr *
+compare(Oid type, int strategy, const Var *a, const Node *b)
+{
+	const Oid	opno = get_opfamily_member(lookup_type_cache(type, TYPECACHE_BTREE_OPFAMILY)->btree_opf, type, type, strategy);
+
+	OpExpr	   *e = (OpExpr *) make_opclause(opno, BOOLOID, false, (Expr *) copyObject(a), (Expr *) copyObject(b), InvalidOid, InvalidOid);
+
+	set_opfuncid(e);
+	return (Expr *) e;
+}
+
+/*
+ * the period of the bounds: NULL when one is NULL or the bounds hold no point in the order the range constructor needs (PostgreSQL's comparisons then match no row, where the constructor
+ * would raise); the inclusive upper bound of the largest integer is no bound, as the canonical form of its range is past the type
+ */
+static Node *
+bounds_range(const Bound *lo, const Bound *hi)
+{
+	const Oid	type = lo->col->vartype;
+	Oid			ctor;
+	const Oid	range = range_of(type, &ctor);
+	const char	flags[3] = {lo->inc ? '[' : '(', hi->inc ? ']' : ')', '\0'};
+	Node	   *upper = (Node *) copyObject(hi->of);
+	CaseWhen   *w = makeNode(CaseWhen);
+	CaseExpr   *c = makeNode(CaseExpr);
+
+	if (hi->inc && (type == INT4OID || type == INT8OID))
+	{
+		NullIfExpr *n = (NullIfExpr *) compare(type, BTEqualStrategyNumber, hi->of, (Node *) makeConst(type, -1, InvalidOid, type == INT4OID ? 4 : 8,
+																					type == INT4OID ? Int32GetDatum(PG_INT32_MAX) : Int64GetDatum(PG_INT64_MAX), false, true));
+
+		NodeSetTag(n, T_NullIfExpr);
+		n->opresulttype = type;
+		upper = (Node *) n;
+	}
+	w->expr = compare(type, lo->inc ? BTLessEqualStrategyNumber : BTLessStrategyNumber, lo->of, (Node *) hi->of);
+	w->result = (Expr *) makeFuncExpr(ctor, range, list_make3((Node *) copyObject(lo->of), upper, makeConst(TEXTOID, -1, DEFAULT_COLLATION_OID, -1, CStringGetTextDatum(flags), false, false)),
+									  InvalidOid, DEFAULT_COLLATION_OID, COERCE_EXPLICIT_CALL);
+	w->location = -1;
+	c->casetype = range;
+	c->args = list_make1(w);
+	c->defresult = (Expr *) makeNullConst(range, -1, InvalidOid);
+	c->location = -1;
+	return (Node *) c;
+}
+
+/* the dimension of a lower and an upper bound of one column is the periods between them */
+static bool
+pair(SiftAggJoinDim *d, const SiftAggJoinShape *sh)
+{
+	Bound		lo,
+				hi;
+	Node	   *kexpr;
+
+	if (d->nkeys != 0 || d->bound[0] == NULL || d->bound[1] == NULL || !bound_of(sh, d->bound[0], &lo) || !bound_of(sh, d->bound[1], &hi) || !equal(lo.col, hi.col))
+		return false;
+	kexpr = bounds_range(&lo, &hi);
+	if (!sift_agg_pgexpr_plan_ok(NULL, (const Expr *) kexpr))
+		return false;
+	set_period(d, lo.col, makeVar(bms_next_member(d->rels, -1), InvalidAttrNumber, exprType(kexpr), -1, InvalidOid, 0), kexpr);
+	return true;
+}
+
+bool
+sift_agg_join_pair_bounds(SiftAggJoinShape *sh, bool (*place) (SiftAggJoinShape *sh, RestrictInfo *ri))
+{
+	for (int i = 0; i < sh->nd; i++)
+	{
+		SiftAggJoinDim *d = &sh->dim[i];
+		RestrictInfo *lo = d->bound[0],
+				   *hi = d->bound[1];
+
+		if (pair(d, sh))
+			lo = hi = NULL;
+		d->bound[0] = d->bound[1] = NULL;
+		if ((lo != NULL && !place(sh, lo)) || (hi != NULL && !place(sh, hi)))
+			return false;
+	}
+	return true;
+}

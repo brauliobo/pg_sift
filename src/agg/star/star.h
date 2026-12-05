@@ -49,14 +49,15 @@ typedef enum SiftAggJoinMode
 	SAGG_J_RANGE_SEMI,			/* a semi join of fact.col <@ dim.range: a fact row stays, once, when a period holds it */
 	SAGG_J_RANGE_ANTI,			/* its anti join: a fact row stays when no period holds it */
 	SAGG_J_RANGE_RIGHT,			/* the periods are the preserved side of fact.col <@ dim.range: a period no fact row falls in comes out once, with a NULL fact side */
-	SAGG_J_RIGHT_ANTI				/* the fact rows are the inner side of an anti join of the dimension: they only mark the rows they match, and the rows no fact row matched come out once */
+	SAGG_J_RIGHT_ANTI,				/* the fact rows are the inner side of an anti join of the dimension: they only mark the rows they match, and the rows no fact row matched come out once */
+	SAGG_J_RANGE_LEFT				/* a LEFT join of fact.col <@ dim.range: a fact row no period holds stays, once, with a NULL dimension side */
 } SiftAggJoinMode;
 
 /* The dimension is periods a point of the fact row is probed in (fact.col <@ dim.range) */
 static inline bool
 sift_star_period(SiftAggJoinMode mode)
 {
-	return mode == SAGG_J_RANGE_SMALL || mode == SAGG_J_RANGE_SEMI || mode == SAGG_J_RANGE_ANTI || mode == SAGG_J_RANGE_RIGHT;
+	return mode == SAGG_J_RANGE_SMALL || mode == SAGG_J_RANGE_SEMI || mode == SAGG_J_RANGE_ANTI || mode == SAGG_J_RANGE_RIGHT || mode == SAGG_J_RANGE_LEFT;
 }
 
 /* The dimension only filters the fact rows by whether one of its rows matches: a semi or anti join */
@@ -90,7 +91,7 @@ sift_star_only_marks(SiftAggJoinMode mode)
 static inline bool
 sift_star_keeps_fact(SiftAggJoinMode mode)
 {
-	return mode == SAGG_J_LEFT_EQUI || mode == SAGG_J_FULL_EQUI;
+	return mode == SAGG_J_LEFT_EQUI || mode == SAGG_J_FULL_EQUI || mode == SAGG_J_RANGE_LEFT;
 }
 
 /* A dimension too big for its share of work_mem is read in chunks of its rows (agg/star/run.h): its keys alone tell which fact rows match a row, including inner and right range joins. A range semi or anti join and a key join that keeps or filters fact rows with an ON condition on the pairs need the whole dimension */
@@ -119,7 +120,7 @@ typedef struct SiftStarRow
 	uint32		pay_len[SIFT_STAR_MAX_PAY];
 	bool		pay_null[SIFT_STAR_MAX_PAY];
 	int64		lo,
-				hi;				/* SAGG_J_RANGE_SMALL: the bounds of the period */
+				hi;				/* a period dimension: the bounds of the period */
 	bool		lo_null,
 				hi_null;
 } SiftStarRow;
@@ -132,7 +133,6 @@ typedef struct SiftStarShape
 	int			npay;
 	SiftStarCls pcls[SIFT_STAR_MAX_PAY];
 	uint8		pwidth[SIFT_STAR_MAX_PAY];	/* the bytes of the values of an SSC_INT payload column in a dense table: 1, 2, 4 or 8 (0: 8) */
-	bool		left;			/* SAGG_J_RANGE_SMALL: a left join (a fact row of no period is kept); the equi joins say it by their mode */
 	bool		on;				/* a condition of the join runs on the pairs (agg/join/lookup.h): sift_star_expand gives the pairs of the keys, whether or not a fact row has one, and the caller keeps the fact rows no pair passes */
 	bool		lo_inc;			/* SAGG_J_RANGE_SMALL: the bounds are in the period (BETWEEN) or not (< or >) */
 	bool		hi_inc;

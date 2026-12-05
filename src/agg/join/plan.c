@@ -32,6 +32,7 @@
 #include "agg/ext.h"
 #include "agg/exists_plan.h"
 #include "agg/join/pairs.h"
+#include "agg/join/period.h"
 #include "agg/join/plan.h"
 #include "agg/join/push.h"
 #include "agg/join/series_plan.h"
@@ -334,47 +335,6 @@ equivalence_keys(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 	return true;
 }
 
-/* an inner join's clause is a condition of the WHERE level; that of an outer or anti join is its own ON clause; a semi join's is either, by how PostgreSQL pulled the sub-select up */
-static bool
-clause_level_ok(const RestrictInfo *ri, SiftAggJoinMode mode)
-{
-	return mode == SAGG_J_SEMI_EQUI || ri->is_pushed_down == (mode == SAGG_J_INNER_EQUI);
-}
-
-/* The range and element pairs whose bounds and probes fit in int64. */
-static bool
-period_types(Oid elem, Oid range)
-{
-	return (elem == DATEOID && range == DATERANGEOID) || (elem == INT4OID && range == INT4RANGEOID) || (elem == INT8OID && range == INT8RANGEOID) ||
-		(elem == TIMESTAMPOID && range == TSRANGEOID) || (elem == TIMESTAMPTZOID && range == TSTZRANGEOID);
-}
-
-/* fact.col <@ dim.range: the dimension is the periods, probed by the column; an inner join multiplies a row by the periods that hold it before its elements are taken apart (SAGG_J_RANGE_SMALL),
- * a semi or anti join keeps it by whether one does, a join that preserves the periods adds those no row falls in; a LEFT join of it is the normal plan's */
-static bool
-place_period(SiftAggJoinShape *sh, const RestrictInfo *ri)
-{
-	const OpExpr *op = (const OpExpr *) ri->clause;
-	const Var  *col,
-			   *range;
-	SiftAggJoinDim    *d;
-
-	if (!IsA(ri->clause, OpExpr) || op->opno != OID_RANGE_ELEM_CONTAINED_OP)
-		return false;
-	col = sift_agg_plain_var(linitial(op->args));
-	range = sift_agg_plain_var(lsecond(op->args));
-	if (col == NULL || range == NULL || sift_agg_join_role(sh, col) != ROLE_FACT || sift_agg_join_role(sh, range) < 0 || !period_types(col->vartype, range->vartype))
-		return false;
-	d = &sh->dim[sift_agg_join_role(sh, range)];
-	if ((d->mode != SAGG_J_INNER_EQUI && d->mode != SAGG_J_SEMI_EQUI && d->mode != SAGG_J_ANTI_EQUI && d->mode != SAGG_J_RIGHT_EQUI) || d->nkeys != 0 || !clause_level_ok(ri, d->mode))
-		return false;
-	d->mode = d->mode == SAGG_J_INNER_EQUI ? SAGG_J_RANGE_SMALL : d->mode == SAGG_J_SEMI_EQUI ? SAGG_J_RANGE_SEMI : d->mode == SAGG_J_RIGHT_EQUI ? SAGG_J_RANGE_RIGHT : SAGG_J_RANGE_ANTI;
-	d->probe[0] = (const Node *) col;
-	d->key[0] = range;
-	d->nkeys = 1;
-	return true;
-}
-
 /* the equality of a column of a dimension (other) and a column or an expression of the relations before it (arg), as a key of the dimension */
 static bool
 place_key(SiftAggJoinShape *sh, const RestrictInfo *ri, Node *arg, Node *other, Oid opno, Oid inputcollid)
@@ -387,7 +347,7 @@ place_key(SiftAggJoinShape *sh, const RestrictInfo *ri, Node *arg, Node *other, 
 
 	if (d < 0 || sift_agg_join_expr_role(sh, probe) == ROLE_NONE || sift_agg_join_expr_role(sh, probe) >= d)
 		return false;
-	return (column != NULL || sift_agg_pgexpr_plan_ok(NULL, (const Expr *) probe)) && clause_level_ok(ri, sh->dim[d].mode) && sift_agg_join_add_expr_key(&sh->dim[d], probe, key, kexpr, opno, inputcollid);
+	return (column != NULL || sift_agg_pgexpr_plan_ok(NULL, (const Expr *) probe)) && sift_agg_join_clause_level_ok(ri, sh->dim[d].mode) && sift_agg_join_add_expr_key(&sh->dim[d], probe, key, kexpr, opno, inputcollid);
 }
 
 static bool
@@ -486,23 +446,13 @@ preserved_over(const SiftAggJoinShape *sh, const RestrictInfo *ri)
 	return -1;
 }
 
-/*
- * where a condition of the join goes: a key of the dimension it joins to the relations before it, a condition of the plan of one dimension, or a condition on the pairs. false: the join has no place
- * for it. A clone (is_clone) is the form of the clause for an order of commuting outer joins other than the statement's, the order the pipe joins in: the clause it is a clone of is placed.
- * A condition under a RIGHT join decides which rows a row of the preserved dimension meets, as its ON clause does; the rows a FULL join keeps of the other side would pass no such filter
- */
+/* a condition that is no period nor bound of one: a key, an ON condition, or a condition on the pairs (or of the RIGHT join it is under) */
 static bool
-place_clause(SiftAggJoinShape *sh, RestrictInfo *ri)
+place_other(SiftAggJoinShape *sh, RestrictInfo *ri)
 {
 	const OpExpr *op = (const OpExpr *) ri->clause;
 	int			d;
 
-	if (ri->is_clone)
-		return true;
-	if (within_one_dim(sh, ri->required_relids))
-		return true;
-	if (place_period(sh, ri))
-		return true;
 	if (IsA(ri->clause, OpExpr) && list_length(op->args) == 2 && op_hashjoinable(op->opno, exprType(linitial(op->args))) &&
 		(place_jsonb_array_key(sh, ri) || place_key_either(sh, ri, linitial(op->args), lsecond(op->args), op->opno, op->inputcollid)))
 		return true;
@@ -518,6 +468,17 @@ place_clause(SiftAggJoinShape *sh, RestrictInfo *ri)
 	else
 		return false;
 	return true;
+}
+
+/*
+ * where a condition of the join goes: a key of the dimension it joins to the relations before it, the periods of one, a condition of the plan of one dimension, or a condition on the pairs. false: the join has no place
+ * for it. A clone (is_clone) is the form of the clause for an order of commuting outer joins other than the statement's, the order the pipe joins in: the clause it is a clone of is placed.
+ * A condition under a RIGHT join decides which rows a row of the preserved dimension meets, as its ON clause does; the rows a FULL join keeps of the other side would pass no such filter
+ */
+static bool
+place_clause(SiftAggJoinShape *sh, RestrictInfo *ri)
+{
+	return ri->is_clone || within_one_dim(sh, ri->required_relids) || sift_agg_join_place_period(sh, ri) || sift_agg_join_place_bound(sh, ri) || place_other(sh, ri);
 }
 
 /* the conditions of the join in the shape. An EXISTS of the fact row alone is the semi unnest of the join when each main dimension matches a row once (the unnest counts the row once);
@@ -543,6 +504,8 @@ join_clauses(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 				return false;
 		}
 	}
+	if (!sift_agg_join_pair_bounds(sh, place_other))
+		return false;
 	foreach_node(RestrictInfo, ri, sh->fact->baserestrictinfo)
 	{
 		SiftAggJoinShape trial = *sh;

@@ -35,6 +35,7 @@ typedef struct SiftAggJoinDim
 	bool		lateral;		/* a lateral sub-select cut to one row: its keys are the equalities it ties itself to the relations before it with (agg/lateral_plan.h) */
 	bool		probed;			/* ... read by probes of the sub-select for the keys of the fact rows, not as the first row of each key of its table */
 	Index		key_relid;		/* base relation whose keys can prove uniqueness of the dimension */
+	RestrictInfo *bound[2];		/* a lower and an upper bound of a column of the fact table by columns of the dimension, paired into its periods once every condition is placed (agg/join/period.h) */
 } SiftAggJoinDim;
 
 typedef struct SiftAggJoinShape
@@ -54,6 +55,12 @@ typedef struct SiftAggJoinShape
 	List	   *splits;			/* the EXISTS split by the constants of their CASE (SiftAggExistsSplit, agg/exists_plan.h) */
 } SiftAggJoinShape;
 
+/* an inner join's clause is a condition of the WHERE level; that of an outer or anti join is its own ON clause; a semi join's is either, by how PostgreSQL pulled the sub-select up */
+static inline bool
+sift_agg_join_clause_level_ok(const RestrictInfo *ri, SiftAggJoinMode mode)
+{
+	return mode == SAGG_J_SEMI_EQUI || ri->is_pushed_down == (mode == SAGG_J_INNER_EQUI);
+}
 
 /* the part a relation has in the join: the fact table, the element, the index of its dimension, or none */
 extern int	sift_agg_join_role(const SiftAggJoinShape *sh, const Var *v);

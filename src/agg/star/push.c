@@ -222,7 +222,7 @@ sift_star_push(const SiftStarDim *d, int k)
 	const SiftStarShape *sh = &d->shape;
 	SiftStarPush push = {.kind = SSP_NONE};
 
-	if (sift_star_keeps_fact(sh->mode) || sift_star_anti(sh->mode) || sh->nkeys <= k || (sift_star_period(sh->mode) && (sh->left || k > 0)))
+	if (sift_star_keeps_fact(sh->mode) || sift_star_anti(sh->mode) || sh->nkeys <= k || (sift_star_period(sh->mode) && k > 0))
 		return push;
 	if (sift_star_period(sh->mode))
 		return period_push(d);
