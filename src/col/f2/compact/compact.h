@@ -196,7 +196,8 @@ typedef struct SiftCompactChain
 	bool		l0_crowded;		/* the index holds SIFT_COMPACT_L0_MAX parts of level 0 across its partitions (sift_compact_l0_crowded): two of a partition are merged */
 } SiftCompactChain;
 
-/* Whether the partitions hold SIFT_COMPACT_L0_MAX parts of level 0 together: each under the count that merges its own, they would otherwise wait for ever, a read opening each one */
+/* Whether the partitions hold SIFT_COMPACT_L0_MAX parts of level 0 together and one of them two to merge: each under the count that merges its own, they would otherwise wait
+ * for ever, a read opening each one; one to a partition leaves nothing a compaction could merge */
 extern bool sift_compact_l0_crowded(const SiftPartitionEntry *entries, int n);
 
 extern SiftCompactGroup *sift_compact_plan_chained(const SiftPartDesc *parts, int nparts, uint64 budget, int64 hot_cut, const SiftCompactChain *chain, int *ngroups);

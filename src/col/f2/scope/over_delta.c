@@ -1,9 +1,8 @@
 /*
  * col/f2/scope/over_delta.c - MVCC-safe cross-query mini-delta caches for Format 2.0 Scope v2:
  *   1. Per-L0-slab live-row + extra-ring cache (avoids repeated heapref fetches on warm queries)
- *   2. Member/time partition pruning for L0 slabs
- *   3. Per-dirty-part DV mini-delta cache (MVCC-settled reuse across advancing snapshots & spans)
- *   4. Rebuilt object-live cube cache (for min/max/float/heavy-DV granule rebuilds)
+ *   2. Per-dirty-part DV mini-delta cache (MVCC-settled reuse across advancing snapshots & spans)
+ *   3. Rebuilt object-live cube cache (for min/max/float/heavy-DV granule rebuilds)
  */
 /* check-memory: allow-allocs bounded to one dirty part (<= SIFT_DV_PART_CACHE_MAX_ROWS) or one L0 micro-slab */
 #include "postgres.h"
@@ -76,90 +75,7 @@ slot_dv_stamp(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
 	return s->dv_stamp;
 }
 
-/* ---- 1. Keyset pruning of the L0 slabs and the parts the summary does not name (time_leaf, or the members of the keys) ---- */
-
-/* The read has added parts, L0 slabs, pending deletes or unsettled parts to prune by the members of the keys: a clean read loads no pairs for it */
-static bool
-added_or_pending(const SiftF2ScopeParts *p, const SiftManifestRead *mr)
-{
-	if (p->nadd > 0)
-		return true;
-	for (int k = 0; k < mr->n; k++)
-		if (mr->entries[k].l0_slab_blk != InvalidBlockNumber)
-			return true;
-	return sift_f2s_pend_need_mask(p, mr);
-}
-
-bool
-sift_f2s_added_keyset(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftF2Rel *f, SiftF2KeySet *ks, bool *empty)
-{
-	SiftColPred preds[2];
-	SiftColValue vals[2];
-	int			np = 0;
-
-	*empty = false;
-	if (f->nkey == 0)
-		return false;
-	if (!p->added_span.all && p->sc->time_leaf >= 0 && f->key_cols[0] == p->sc->time_leaf)
-	{
-		const int64 unit = Max(p->sc->time_unit, 1);
-
-		if (sift_scope_span_empty(p->added_span))
-		{
-			*empty = true;
-			return false;
-		}
-		if (p->added_span.lo > PG_INT64_MIN)
-		{
-			int64		lo = p->added_span.lo / unit;
-
-			if (p->added_span.lo % unit != 0 && p->added_span.lo < 0)
-				lo--;
-			vals[np] = (SiftColValue) {.v.i = lo};
-			preds[np] = (SiftColPred) {.col = p->sc->time_leaf,.op = SIFT_COLOP_GE,.nvals = 1,.vals = &vals[np]};
-			np++;
-		}
-		if (!p->added_span.hi_open)
-		{
-			int64		hi = p->added_span.hi / unit;
-
-			if (p->added_span.hi % unit > 0)
-				hi++;
-			vals[np] = (SiftColValue) {.v.i = hi - 1};
-			preds[np] = (SiftColPred) {.col = p->sc->time_leaf,.op = SIFT_COLOP_LE,.nvals = 1,.vals = &vals[np]};
-			np++;
-		}
-		if (np == 0)
-			return false;
-		if (!sift_f2_key_set(p->rel, f, preds, np, ks))
-		{
-			*empty = true;
-			return false;
-		}
-		return true;
-	}
-	if (f->key_cols[0] == p->sc->member_leaf && p->nfkeys > 0 && p->nchanged == 0 && p->sc->mem == NULL)
-	{
-		const SiftScopePairMap *pm = added_or_pending(p, mr) ? sift_f2s_pairs(p) : p->pm;
-		SiftColValue *own;
-		bool		any;
-
-		if (pm == NULL || pm->probe != NULL || pm->base != NULL)
-			return false;
-		own = palloc(pm->nmembers * sizeof(SiftColValue));
-		for (uint32 i = 0; i < pm->nmembers; i++)
-			if (sift_f2s_owns_any(p, pm->member_ids[i], p->fkeys, p->nfkeys))
-				own[np++] = (SiftColValue) {.v.i = pm->member_ids[i]};
-		preds[0] = (SiftColPred) {.col = p->sc->member_leaf,.op = SIFT_COLOP_IN,.nvals = np,.vals = own};
-		any = np > 0 && sift_f2_key_set(p->rel, f, preds, 1, ks);
-		pfree(own);
-		*empty = !any;
-		return any;
-	}
-	return false;
-}
-
-/* ---- 2. MVCC-safe per-L0-slab mini-delta cache ---- */
+/* ---- 1. MVCC-safe per-L0-slab mini-delta cache ---- */
 
 static inline bool
 row_in_span(const SiftF2ScopeParts *p, const SiftScopeSpan *span, const SiftRowBuf *rb, int r)
@@ -606,7 +522,7 @@ sift_f2s_cached_slab_cells(SiftF2ScopeParts *p, const SiftF2CachedSlabRef *ref, 
 	sift_rowbuf_free(rb);
 }
 
-/* ---- 3. MVCC-safe per-dirty-part DV mini-delta cache ---- */
+/* ---- 2. MVCC-safe per-dirty-part DV mini-delta cache ---- */
 
 static void
 fold_dv_entry(SiftF2ScopeParts *p, const SiftDvDeltaEntry *e, int64 scope_key, SiftScopeSpan span, SiftF2sSink *k)
@@ -869,7 +785,7 @@ sift_f2s_dv_delta_sink(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span,
 	return true;
 }
 
-/* ---- 4. MVCC-safe rebuilt object-live cube cache ---- */
+/* ---- 3. MVCC-safe rebuilt object-live cube cache ---- */
 
 static bool
 ensure_live_sig(SiftF2ScopeParts *p)

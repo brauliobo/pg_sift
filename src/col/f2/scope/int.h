@@ -411,7 +411,7 @@ extern void sift_f2s_rowset_sink(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *
 extern SiftScopeGone sift_f2s_gone_sink(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span, SiftF2sSink *k);
 extern uint64 sift_f2s_overlay_rows(uint64 object_rows);
 extern uint64 sift_f2s_overlay_cap(const SiftF2ScopeParts *p);
-extern void sift_f2s_prime_slots(SiftF2ScopeParts *p, int first, int end, const SiftScopeReadMask *mask, bool gone);
+extern void sift_f2s_prime_slots(SiftF2ScopeParts *p, int first, int end, const SiftScopeReadMask *mask, const SiftF2KeySet *ks, bool gone);
 extern bool sift_f2s_added_cube(void *arg, int64 scope_key, SiftScopeSpan span, SiftScopeCubeAcc *out);
 extern SiftScopeGone sift_f2s_gone_cube(void *arg, int64 scope_key, int32 month, SiftScopeCubeAcc *out);
 extern SiftScopeGone sift_f2s_gone_span_cube(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span, SiftScopeCubeAcc *out);

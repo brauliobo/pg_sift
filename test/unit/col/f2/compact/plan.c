@@ -239,9 +239,27 @@ test_chain_of_no_fold(void)
 	SIFT_CHECKF(ng == ng_plain, "a chain of no fold plans %d groups, none %d", ng, ng_plain);
 }
 
+/* Level-0 parts spread one to a partition crowd nothing, as no partition has two to merge; two in any partition with as many across them do */
+static void
+test_l0_crowded_needs_a_pair(void)
+{
+	SiftPartitionEntry e[2 * SIFT_COMPACT_L0_MAX];
+	const int	n = lengthof(e);
+
+	memset(e, 0, sizeof(e));
+	for (int i = 0; i < n; i++)
+		e[i].l0_count = 1;
+	SIFT_CHECKF(!sift_compact_l0_crowded(e, n), "%d partitions of one level-0 part each are crowded", n);
+	e[n - 1].l0_count = 2;
+	SIFT_CHECK(sift_compact_l0_crowded(e, n));
+	SIFT_CHECK(!sift_compact_l0_crowded(e + n - SIFT_COMPACT_L0_MAX / 2, SIFT_COMPACT_L0_MAX / 2));
+	SIFT_CHECK(sift_compact_l0_crowded(e + n - SIFT_COMPACT_L0_MAX + 1, SIFT_COMPACT_L0_MAX - 1));
+}
+
 int
 main(void)
 {
+	test_l0_crowded_needs_a_pair();
 	test_chain_of_no_fold();
 	test_group_waits_or_takes();
 	test_stream_write_amp();

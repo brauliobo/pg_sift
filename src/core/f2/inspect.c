@@ -231,6 +231,7 @@ typedef struct F2Tally
 	int64		scope_bytes;
 	int64		slack_bytes;
 	Due			due;
+	bool		l0_crowded;
 } F2Tally;
 
 /* A reason noted already comes before d in the Due order: noting d would change nothing */
@@ -303,7 +304,7 @@ partition_due(F2Tally *t, Relation rel, const SiftPartitionEntry *e, const SiftP
 		has_l0 |= pd[p].level == 0;
 	if (!due_ranked(t, has_l0 ? DUE_L0_COMPACT : DUE_MERGE))
 	{
-		(void) sift_compact_plan(pd, np, UINT64_MAX, PG_INT64_MIN, &ngroups);
+		(void) sift_compact_plan_chained(pd, np, UINT64_MAX, PG_INT64_MIN, &(SiftCompactChain) {.l0_crowded = t->l0_crowded}, &ngroups);
 		if (ngroups > 0)
 			due_note(t, has_l0 ? DUE_L0_COMPACT : DUE_MERGE);
 	}
@@ -494,7 +495,7 @@ static void
 fill_f2(StatusRow *row, const SiftApiRel *r, const SiftApiSpace *sp)
 {
 	SiftColMetaPageData meta = sift_col_meta_read(r->rel);
-	F2Tally		t = {0};
+	F2Tally		t = {.l0_crowded = sift_f2_l0_crowded(r->rel)};
 	SiftF2Counts count = sift_f2_inspect_partitions(r->rel, true, tally_partition, &t);
 	int64		size = sp->relation_blocks * BLCKSZ;
 	int64		free_bytes = sp->free_blocks * BLCKSZ;

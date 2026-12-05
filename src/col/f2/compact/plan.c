@@ -146,10 +146,14 @@ bool
 sift_compact_l0_crowded(const SiftPartitionEntry *entries, int n)
 {
 	int			l0 = 0;
+	bool		pair = false;
 
 	for (int i = 0; i < n; i++)
+	{
 		l0 += entries[i].l0_count;
-	return l0 >= SIFT_COMPACT_L0_MAX;
+		pair |= entries[i].l0_count >= 2;
+	}
+	return pair && l0 >= SIFT_COMPACT_L0_MAX;
 }
 
 static int

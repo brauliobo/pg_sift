@@ -221,8 +221,8 @@ settle_due(Relation rel, const SiftPartSpec *spec, FullTransactionId horizon)
  * The groups the plan makes for a partition: with the parts its column-delta chain has records for, when the chain is long enough to fold (SIFT_COL_DELTA_FOLD_PAGES) or the VACUUM someone runs leaves
  * none; all: every part (a forced merge)
  */
-static bool
-l0_crowded(Relation rel)
+bool
+sift_f2_l0_crowded(Relation rel)
 {
 	SiftManifestRead mr = sift_plan_cache_directory(rel);
 	const bool	crowded = sift_compact_l0_crowded(mr.entries, mr.n);
@@ -241,7 +241,7 @@ plan_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *pa
 	if (all)
 		return sift_compact_plan_all_cut(parts, np, sift_maint_worker_budget_bytes(4, 1), &cut, ngroups);
 	folds = palloc(Max(np, 1) * sizeof(uint64));
-	chain = (SiftCompactChain) {.fold_gens = folds,.l0_crowded = e->l0_count >= 2 && l0_crowded(rel)};
+	chain = (SiftCompactChain) {.fold_gens = folds,.l0_crowded = e->l0_count >= 2 && sift_f2_l0_crowded(rel)};
 
 	if ((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
 	{
@@ -585,12 +585,17 @@ request_compact(Relation rel, const SiftPartitionEntry *e)
 }
 
 void
-sift_f2_maint_note_flush(Relation rel, const SiftPartitionEntry *e)
+sift_f2_maint_note_flushes(Relation rel, const SiftPartitionEntry *entries, int n)
 {
-	sift_f2_maint_note_parts(rel, e, 1, NULL, NULL);
-	if (e->l0_count > SIFT_COMPACT_L0_FANOUT)
-		(void) sift_f2_maint_wake(rel, SIFT_MK_COMPACT_PART, e->part_id);
-	else if (e->l0_count > 0 && l0_crowded(rel))
+	bool		waits = false;
+
+	sift_f2_maint_note_parts(rel, entries, n, NULL, NULL);
+	for (int i = 0; i < n; i++)
+		if (entries[i].l0_count > SIFT_COMPACT_L0_FANOUT)
+			(void) sift_f2_maint_wake(rel, SIFT_MK_COMPACT_PART, entries[i].part_id);
+		else
+			waits |= entries[i].l0_count > 0;
+	if (waits && sift_f2_l0_crowded(rel))
 		(void) sift_f2_maint_request(rel, SIFT_MK_COMPACT_PART, 0);
 }
 

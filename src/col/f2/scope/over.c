@@ -829,7 +829,7 @@ added_part_granule(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, SiftF2Scope
 }
 
 void
-sift_f2s_prime_slots(SiftF2ScopeParts *p, int first, int end, const SiftScopeReadMask *mask, bool gone)
+sift_f2s_prime_slots(SiftF2ScopeParts *p, int first, int end, const SiftScopeReadMask *mask, const SiftF2KeySet *ks, bool gone)
 {
 	const SiftPartDesc *parts[SIFT_TIER_FETCH_BATCH];
 	int			n = 0;
@@ -839,7 +839,7 @@ sift_f2s_prime_slots(SiftF2ScopeParts *p, int first, int end, const SiftScopeRea
 		SiftF2ScopeSlot *s = &p->s[i];
 
 		if (s->part != NULL || !(s->d.ext_flags & SIFT_PART_EXT_REMOTE) ||
-			(gone && !s->dirty && !p->need_summary_excl) || (mask != NULL && i < p->n && !sift_rmask_want_span(mask, s->base, s->ng)))
+			(gone && !s->dirty && !p->need_summary_excl) || (mask != NULL && i < p->n && !sift_rmask_want_span(mask, s->base, s->ng)) || (ks != NULL && !sift_f2_part_overlaps(&s->d, ks)))
 			continue;
 		Assert(n < lengthof(parts));
 		parts[n++] = &s->d;
@@ -871,7 +871,7 @@ added_parts_rows(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, const SiftF2K
 			continue;
 		SIFT_XS_ADD(added_parts, 1);
 		if ((i - p->n) % SIFT_TIER_FETCH_BATCH == 0)
-			sift_f2s_prime_slots(p, i, Min(p->n + p->nadd, i + SIFT_TIER_FETCH_BATCH), NULL, false);
+			sift_f2s_prime_slots(p, i, Min(p->n + p->nadd, i + SIFT_TIER_FETCH_BATCH), NULL, ks, false);
 		for (uint32 g = 0; g < p->s[i].ng; g++)
 		{
 			if (!granule_in_added_span(p, &p->s[i], g))
@@ -976,7 +976,7 @@ part_paths_exact(SiftF2ScopeParts *p)
 		SiftF2ScopeSlot *s = &p->s[i];
 
 		if (i % SIFT_TIER_FETCH_BATCH == 0)
-			sift_f2s_prime_slots(p, i, Min(p->n, i + SIFT_TIER_FETCH_BATCH), mask, false);
+			sift_f2s_prime_slots(p, i, Min(p->n, i + SIFT_TIER_FETCH_BATCH), mask, NULL, false);
 		if (s->part_gen != 0 && sift_rmask_want_span(mask, s->base, s->ng))
 			exact = slot_paths_exact(p, s);
 	}
