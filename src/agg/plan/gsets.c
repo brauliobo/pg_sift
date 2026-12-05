@@ -63,7 +63,10 @@ plain_level(Node *n, void *cx)
 		Query	   *q = (Query *) n;
 
 		if (q->groupingSets != NIL && one_set_is_group_by(q) && !asks_grouping(q))
+		{
 			q->groupingSets = NIL;
+			q->groupDistinct = false;
+		}
 		return query_tree_walker(q, plain_level, cx, 0);
 	}
 	return expression_tree_walker(n, plain_level, cx);

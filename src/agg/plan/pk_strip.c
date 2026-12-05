@@ -634,6 +634,46 @@ cte_read_walker(Node *n, CteReadWalk *w)
 	return r;
 }
 
+/* contain_dml of PostgreSQL's subselect.c: a query below that writes or locks rows */
+static bool
+dml_walker(Node *n, void *cx)
+{
+	if (n == NULL)
+		return false;
+	if (!IsA(n, Query))
+		return expression_tree_walker(n, dml_walker, cx);
+	return ((Query *) n)->commandType != CMD_SELECT || ((Query *) n)->rowMarks != NIL || query_tree_walker((Query *) n, dml_walker, cx, 0);
+}
+
+/* contain_outer_selfref of PostgreSQL's subselect.c: a recursive self-reference to a CTE above the query the walk starts at */
+static bool
+outer_selfref_walker(Node *n, Index *depth)
+{
+	bool		r;
+
+	if (n == NULL)
+		return false;
+	if (IsA(n, RangeTblEntry))
+		return ((RangeTblEntry *) n)->rtekind == RTE_CTE && ((RangeTblEntry *) n)->self_reference && ((RangeTblEntry *) n)->ctelevelsup >= *depth;
+	if (!IsA(n, Query))
+		return expression_tree_walker(n, outer_selfref_walker, depth);
+	(*depth)++;
+	r = query_tree_walker((Query *) n, outer_selfref_walker, depth, QTW_EXAMINE_RTES_BEFORE);
+	(*depth)--;
+	return r;
+}
+
+/* whether SS_process_ctes inlines the CTE rather than plan it as a CTE Scan, which evaluates every output */
+static bool
+pg_inlines(const CommonTableExpr *cte)
+{
+	Index		depth = 0;
+
+	return (cte->ctematerialized == CTEMaterializeNever || (cte->ctematerialized == CTEMaterializeDefault && cte->cterefcount == 1)) &&
+		!cte->cterecursive && castNode(Query, cte->ctequery)->commandType == CMD_SELECT && !dml_walker(cte->ctequery, NULL) &&
+		(cte->cterefcount <= 1 || !outer_selfref_walker(cte->ctequery, &depth)) && !contain_volatile_functions(cte->ctequery);
+}
+
 /*
  * The outputs of a CTE that PostgreSQL inlines and no reader names are NULL, as remove_unused_subquery_outputs makes them once it is a sub-select: `SELECT parent.*` of its body then
  * names no column of the parent, which may be stripped. An output that groups, sorts, returns a set or calls a volatile function stays
@@ -644,8 +684,7 @@ null_unread_outputs(Query *owner, CommonTableExpr *cte)
 	Query	   *body = castNode(Query, cte->ctequery);
 	CteReadWalk w = {.name = cte->ctename};
 
-	if (cte->cterecursive || body->commandType != CMD_SELECT || body->setOperations != NULL ||
-		!(cte->ctematerialized == CTEMaterializeNever || (cte->ctematerialized == CTEMaterializeDefault && cte->cterefcount == 1)))
+	if (!pg_inlines(cte) || body->setOperations != NULL)
 		return;
 	cte_read_walker((Node *) owner, &w);
 	if (w.all)

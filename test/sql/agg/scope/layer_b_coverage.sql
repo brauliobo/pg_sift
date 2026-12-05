@@ -72,6 +72,7 @@ $$;
 -- 1. GROUP BY GROUPING SETS of one set is that GROUP BY; more sets, the empty set or GROUPING() keep their plan
 SELECT pg_temp.check('SELECT f.dim_id, count(*), sum(f.amount) ' || :'b' || ' GROUP BY GROUPING SETS ((f.dim_id)) ORDER BY 1') AS one_set;
 SELECT pg_temp.check('SELECT f.dim_id, count(*) ' || :'b' || ' GROUP BY GROUPING SETS ((f.dim_id, f.dim_id)) ORDER BY 1') AS one_set_twice;
+SELECT pg_temp.check('SELECT f.dim_id, count(*) ' || :'b' || ' GROUP BY DISTINCT GROUPING SETS ((f.dim_id), (f.dim_id)) ORDER BY 1') AS distinct_sets_alike;
 SELECT pg_temp.same('SELECT f.dim_id, count(*) ' || :'b' || ' GROUP BY GROUPING SETS ((f.dim_id), ()) ORDER BY 1 NULLS FIRST') AS two_sets;
 SELECT pg_temp.same('SELECT count(*), sum(f.amount) ' || :'b' || ' GROUP BY GROUPING SETS (())') AS empty_set;
 SELECT pg_temp.same('SELECT count(*) ' || :'b' || ' AND f.id < 0 GROUP BY GROUPING SETS (())') AS empty_set_no_rows;
@@ -148,6 +149,31 @@ SELECT jsonb_path_exists(pg_temp.plan_of(:'q_cte_read'), '$.**."Relation Name" ?
 \set q_cte_shared 'WITH c AS MATERIALIZED (SELECT ch.*, p.label FROM children ch JOIN parents p ON p.id = ch.parent_id) SELECT a.parent_id, count(*) FROM c a GROUP BY 1 ORDER BY 1'
 SELECT pg_temp.same(:'q_cte_shared') AS cte_materialized_same;
 DROP TABLE children, parents;
+-- a CTE PostgreSQL keeps as a CTE Scan evaluates every output: a volatile function anywhere in it, or a row lock at any level, keeps the unread output that raises, beside a scope the summary answers
+CREATE FUNCTION pg_temp.raises(q text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE r text := ''; s text;
+BEGIN
+	FOREACH s IN ARRAY ARRAY['off', 'on'] LOOP
+		PERFORM set_config('sift.enable_agg', s, true);
+		BEGIN
+			EXECUTE q;
+			r := r || s || ': no error ';
+		EXCEPTION WHEN division_by_zero THEN
+			r := r || s || ': ' || SQLERRM || ' ';
+		END;
+	END LOOP;
+	PERFORM set_config('sift.enable_agg', 'on', true);
+	RETURN r;
+END $$;
+\set cte_raise 'SELECT ff.*, dd.*, 1 / (ff.id * 0) AS boom'
+\set cte_from 'FROM facts ff JOIN dims dd ON dd.id = ff.dim_id'
+\set cte_read ') SELECT f.dim_id, count(*) FROM facts f JOIN links l ON l.member_id = f.member_id WHERE l.group_id = 3 AND l.deleted_at IS NULL AND f.dim_id IN (SELECT dim_id FROM c) GROUP BY 1'
+SELECT pg_temp.raises('WITH c AS (' || :'cte_raise' || ' ' || :'cte_from' || ' WHERE random() >= 0' || :'cte_read') AS volatile_where;
+SELECT pg_temp.raises('WITH c AS NOT MATERIALIZED (' || :'cte_raise' || ' ' || :'cte_from' || ' WHERE random() >= 0' || :'cte_read') AS volatile_where_not_materialized;
+SELECT pg_temp.raises('WITH c AS (' || :'cte_raise' || ', random() AS r ' || :'cte_from' || :'cte_read') AS volatile_sibling;
+SELECT pg_temp.raises('WITH c AS (' || :'cte_raise' || ' ' || :'cte_from' || ' FOR UPDATE' || :'cte_read') AS for_update;
+SELECT pg_temp.raises('WITH c AS NOT MATERIALIZED (' || :'cte_raise' || ' ' || :'cte_from' || ' FOR UPDATE' || :'cte_read') AS for_update_not_materialized;
+SELECT pg_temp.raises('WITH c AS NOT MATERIALIZED (' || :'cte_raise' || ' FROM (SELECT * FROM facts FOR SHARE) ff JOIN dims dd ON dd.id = ff.dim_id' || :'cte_read') AS nested_for_share;
 
 -- 7. the two paths of a LEFT JOIN (a member granted directly, or through its group) with COALESCE(...) IS NOT NULL
 CREATE TABLE groups (id int PRIMARY KEY, tenant_id int NOT NULL, member_id int, group_id int, deleted_at timestamptz, CHECK (member_id IS NULL OR group_id IS NULL)) WITH (autovacuum_enabled = false);
