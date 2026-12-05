@@ -283,12 +283,39 @@ emit_chunk(UnRun *u, const SiftVec *fact, const SiftVec *ev, const uint64 *keep,
 	return sift_unnest_count_bits(keep, 0, nel);
 }
 
+/* the members of row r of the batch from its heap row, and the value of a key whose cast raised in the batch raises */
+static void
+heap_row_reads(UnRun *u, uint32 row)
+{
+	sift_f2_unnest_member_heap_row(u, row);
+	if ((u->raised[row >> 6] >> (row & 63)) & 1)
+		sift_f2_unnest_json_raise(u, row);
+}
+
+/* the same, the data exception of a read held in *err (made in the context of the call) for the row to raise when it reaches the end of the join, as PostgreSQL casts after the join */
+static void
+held_row_reads(UnRun *u, uint32 row, ErrorData **err)
+{
+	SIFT_PG_TRY_QUIET();
+	{
+		heap_row_reads(u, row);
+	}
+	SIFT_PG_CATCH_QUIET();
+	{
+		if (ERRCODE_TO_CATEGORY(geterrcode()) != ERRCODE_DATA_EXCEPTION)
+			PG_RE_THROW();
+		*err = CopyErrorData();
+		FlushErrorState();
+	}
+	SIFT_PG_END_TRY_QUIET();
+}
+
 /*
  * the row of the heap at tid is read, and the quals of the table as the statement has them hold of it: the node prepared them for its virtual scan slot, so they read a virtual copy
- * of the row; then its members (row r of the batch) are read from it, and a value of a key whose cast raised in the batch raises
+ * of the row; then its members (row r of the batch) are read from it (heap_row_reads; err given: held_row_reads)
  */
 static bool
-heap_row_kept(UnRun *u, uint64 tid, uint32 row)
+heap_row_kept(UnRun *u, uint64 tid, uint32 row, ErrorData **err)
 {
 	const bool	found = sift_agg_vet_fetch(&u->vet, tid);
 
@@ -303,9 +330,10 @@ heap_row_kept(UnRun *u, uint64 tid, uint32 row)
 	}
 	if (u->hqual != NULL && !ExecQual(u->hqual, u->econtext))
 		return false;
-	sift_f2_unnest_member_heap_row(u, row);
-	if ((u->raised[row >> 6] >> (row & 63)) & 1)
-		sift_f2_unnest_json_raise(u, row);
+	if (err != NULL)
+		held_row_reads(u, row, err);
+	else
+		heap_row_reads(u, row);
 	return true;
 }
 
@@ -402,7 +430,7 @@ sift_f2_unnest_emit_heap_row(UnRun *u, const SiftVec *fact, uint64 tid, uint32 r
 {
 	MemoryContext old = MemoryContextSwitchTo(u->rmt.root_cx);
 
-	if (heap_row_kept(u, tid, row))
+	if (heap_row_kept(u, tid, row, NULL))
 		heap_pairs(u, fact, row);
 	MemoryContextSwitchTo(old);
 	MemoryContextResetOnly(u->rmt.root_cx);
@@ -493,18 +521,21 @@ need_met(const SiftAggXTest *xt, bool yes, bool known)
 	return xt->need == 0 || (xt->need == 1 ? yes : xt->nullable ? known && !yes : !yes);
 }
 
-/* a row the leaves cannot hold: its tests from the heap row, and when the statement keeps it the pair it is (row_tests) or the pairs of its elements, with its flags */
+/*
+ * a row the leaves cannot hold: its tests from the heap row, and when the statement keeps it the pair it is (row_tests) or the pairs of its elements, with its flags. The error of a read of a
+ * row of tests, or of the function of its EXISTS, is raised by its pair at the end of the join (SiftJsonbOps.tests_raise_in_groups)
+ */
 void
 sift_f2_unnest_emit_test_heap_row(UnRun *u, uint64 tid, uint32 row)
 {
 	MemoryContext old = MemoryContextSwitchTo(u->rmt.root_cx);
 	bool		yes[SIFT_AGG_XTESTS],
 				known[SIFT_AGG_XTESTS];
-	bool		kept = heap_row_kept(u, tid, row);
 	ErrorData  *err = NULL;
+	bool		kept = heap_row_kept(u, tid, row, u->x->row_tests ? &err : NULL);
 	SiftVec		none[SIFT_AGG_XELEM_COLS] = {0};
 
-	if (kept)
+	if (kept && err == NULL)
 		heap_flags(u, yes, known, &err);
 	if (err != NULL)
 	{

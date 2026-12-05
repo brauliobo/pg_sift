@@ -160,7 +160,7 @@ void
 sift_agg_single_refused(AggPlan *p)
 {
 	if (sift_agg_arms_noted())
-		sift_agg_arm_refused_by("single", p->why, refused_text(p));
+		sift_agg_arm_refused_rows("single", p->why, refused_text(p), p->rel->tuples);
 }
 
 /* the relation holds attribute att in one leaf the scan decodes as the class says */

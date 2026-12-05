@@ -21,7 +21,7 @@ sift_f2_unnest_vet_rows(UnRun *u, const SiftF2ExtBatch *b)
 	return sift_agg_vet_mask(&u->vet, b->tid, 0, sift_agg_vet_why(b->visible, b->part != NULL), b->n, &u->bs);
 }
 
-/* the keys of dimension d as the plain columns of the batch the pipe probes it with, when the table of its pass keeps only the fact rows they match (an inner or semi join it holds in full) */
+/* the keys of dimension d as the plain columns of the batch the pipe probes it with, when the table of its pass keeps only the fact rows they match (an inner or semi join it holds in full) and no qual of the fact table may raise (SiftAggExt.quals_first) */
 static bool
 fact_keys(const UnRun *u, int d, const SiftF2ExtBatch *b, SiftStarProbe *pr)
 {
@@ -29,7 +29,7 @@ fact_keys(const UnRun *u, int d, const SiftF2ExtBatch *b, SiftStarProbe *pr)
 	const SiftAggXDim *xd = &u->x->dim[d];
 	const SiftAggJoinMode mode = p->dim[d] != NULL ? p->dim[d]->shape.mode : 0;
 
-	if ((mode != SAGG_J_INNER_EQUI && mode != SAGG_J_SEMI_EQUI) || p->found[d] != NULL || p->nparts[d] > 1 || xd->first_row || xd->probed || xd->nkeys == 0)
+	if ((mode != SAGG_J_INNER_EQUI && mode != SAGG_J_SEMI_EQUI) || u->x->quals_first || p->found[d] != NULL || p->nparts[d] > 1 || xd->first_row || xd->probed || xd->nkeys == 0)
 		return false;
 	for (int k = 0; k < xd->nkeys; k++)
 	{

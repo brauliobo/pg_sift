@@ -9,6 +9,7 @@
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
+#include "optimizer/restrictinfo.h"
 #include "optimizer/paths.h"
 #include "optimizer/tlist.h"
 #include "catalog/pg_collation_d.h"
@@ -34,6 +35,7 @@
 #include "agg/expr/pg.h"
 #include "agg/unnest/exists.h"
 #include "agg/unnest/jsonb.h"
+#include "agg/safety.h"
 #include "agg/unique_key.h"
 
 static bool
@@ -161,4 +163,12 @@ sift_agg_join_seed_dims(AggPlan *p, const SiftAggJoinShape *sh, GroupPathExtraDa
 		x->ndims = d + 1;
 	}
 	return true;
+}
+
+SiftAggExt *
+sift_agg_spec_ext(AggPlan *p)
+{
+	if (p->xseed != NULL)
+		p->xseed->quals_first = agg_node_may_raise((Node *) extract_actual_clauses(p->rel->baserestrictinfo, false));
+	return p->xseed;
 }

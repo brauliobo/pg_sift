@@ -110,6 +110,8 @@ extern void sift_agg_source_group_path(PlannerInfo *root, RelOptInfo *input_rel,
 
 /* Compiles the keys, sets and aggregates of the statement, not its quals, against p->index; the caller's scan brings the rows (plan_hybrid.c) */
 extern bool sift_agg_compile_head(AggPlan *p, GroupPathExtraData *extra, List *group_exprs);
+/* the Ext the spec of p is compiled with (p->xseed), which knows whether a qual of the fact table may raise (SiftAggExt.quals_first) */
+extern SiftAggExt *sift_agg_spec_ext(AggPlan *p);
 
 /* plan_hybrid.c: sift.score(ctid) as the argument of an aggregate when the scan brings scores; the text query (body @@> 'q') among the quals; the statement is of the shape the node answers */
 extern bool sift_agg_score_col(AggPlan *p, const Expr *e, SiftAggCol *out);

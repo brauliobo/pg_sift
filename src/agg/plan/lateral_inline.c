@@ -16,9 +16,11 @@
 #include "utils/fmgroids.h"
 
 #include "agg/agg.h"
+#include "agg/plan/cte_read.h"
 #include "agg/plan/flat_rewrite.h"
 #include "agg/plan/int.h"
 #include "agg/safety.h"
+#include "agg/unnest/jsonb.h"
 
 /* a sub-select of one row without FROM: its select list reads the query a level up, its WHERE (a gate) too */
 static bool
@@ -366,12 +368,13 @@ sift_agg_inline_laterals(Query *q, bool apply)
 	return found;
 }
 
+/* a select of joined rows: grouped (a reader of the mapping) or not (the mapping, a CTE that PostgreSQL pulls up) */
 static bool
-plain_mapping(const Query *q)
+plain_rows(const Query *q, bool grouped)
 {
-	return q->commandType == CMD_SELECT && !q->hasAggs && !q->hasWindowFuncs && !q->hasTargetSRFs && !q->hasSubLinks &&
-		!q->hasRowSecurity && q->rowMarks == NIL && q->setOperations == NULL && q->groupClause == NIL && q->havingQual == NULL &&
-		q->distinctClause == NIL && q->sortClause == NIL && q->limitOffset == NULL && q->limitCount == NULL && q->cteList == NIL;
+	return q->commandType == CMD_SELECT && (grouped || (!q->hasAggs && q->groupClause == NIL && q->havingQual == NULL)) && !q->hasWindowFuncs && !q->hasTargetSRFs &&
+		!q->hasSubLinks && !q->hasRowSecurity && q->rowMarks == NIL && q->setOperations == NULL && q->groupingSets == NIL && q->distinctClause == NIL &&
+		q->sortClause == NIL && q->limitOffset == NULL && q->limitCount == NULL && q->cteList == NIL;
 }
 
 static const RangeTblEntry *
@@ -415,10 +418,36 @@ inner_member(Node **at, Index rti)
 	return member != NULL ? member : inner_member(&j->rarg, rti);
 }
 
-/* Associate the mapping's LEFT JOIN with its fact and members so its ON can read both below a nullable input. */
+/* stack: the query of column v, then the queries around it. v reads a table column itself, or through CTEs PostgreSQL plans inline and pulls up (sift_cte_inlined) */
 static bool
-inline_mapping(Query *q, bool apply)
+reads_table_column(List *stack, const Var *v)
 {
+	const RangeTblEntry *rte = rt_fetch(v->varno, ((const Query *) linitial(stack))->rtable);
+	const Query *owner = rte->rtekind == RTE_CTE && !rte->self_reference && rte->ctelevelsup < (Index) list_length(stack) ? list_nth(stack, rte->ctelevelsup) : NULL;
+	const TargetEntry *te;
+
+	if (rte->rtekind == RTE_RELATION || owner == NULL)
+		return rte->rtekind == RTE_RELATION;
+	foreach_node(CommonTableExpr, cte, owner->cteList)
+		if (strcmp(cte->ctename, rte->ctename) == 0)
+		{
+			const Query *body = castNode(Query, cte->ctequery);
+
+			te = v->varattno > 0 ? get_tle_by_resno(body->targetList, v->varattno) : NULL;
+			return sift_cte_inlined(cte) && plain_rows(body, false) && te != NULL && IsA(te->expr, Var) && ((const Var *) te->expr)->varlevelsup == 0 &&
+				reads_table_column(lcons(unconstify(Query *, body), list_copy_tail(stack, rte->ctelevelsup)), (const Var *) te->expr);
+		}
+	return false;
+}
+
+/*
+ * Associate the mapping LEFT JOIN of an expansion the aggregate scan unnests (sift_agg_unnest_rte_function: jsonb_each, jsonb_to_recordset ...) of one document with its fact and members, so
+ * its ON can read both below a nullable input. stack: q, then the queries around it
+ */
+static bool
+inline_mapping(List *stack, bool apply)
+{
+	Query	   *q = linitial(stack);
 	JoinExpr   *outer;
 	JoinExpr   *map;
 	const RangeTblEntry *rte, *elem, *dim;
@@ -426,15 +455,16 @@ inline_mapping(Query *q, bool apply)
 	const Var  *doc;
 	Query	   *s;
 	Inline		in = {0};
+	SiftAggElemRte expansion;
 
-	if (!plain_mapping(q) || list_length(q->jointree->fromlist) != 1 || !IsA(linitial(q->jointree->fromlist), JoinExpr))
+	if (!plain_rows(q, true) || list_length(q->jointree->fromlist) != 1 || !IsA(linitial(q->jointree->fromlist), JoinExpr))
 		return false;
 	outer = linitial(q->jointree->fromlist);
 	rte = from_rte(q, outer->rarg);
 	if (outer->jointype != JOIN_INNER || !on_true(outer) || rte == NULL || rte->rtekind != RTE_SUBQUERY || !rte->lateral || rte->security_barrier)
 		return false;
 	s = rte->subquery;
-	if (!plain_mapping(s) || list_length(s->rtable) != 3 || s->jointree->quals != NULL ||
+	if (!plain_rows(s, false) || list_length(s->rtable) != 3 || s->jointree->quals != NULL ||
 		list_length(s->jointree->fromlist) != 1 || !IsA(linitial(s->jointree->fromlist), JoinExpr))
 		return false;
 	map = linitial(s->jointree->fromlist);
@@ -444,16 +474,17 @@ inline_mapping(Query *q, bool apply)
 		dim == NULL || dim->rtekind != RTE_RELATION || agg_query_rte_has_rls(s, dim))
 		return false;
 	fn = (const FuncExpr *) linitial_node(RangeTblFunction, elem->functions)->funcexpr;
-	if (!IsA(fn, FuncExpr) || fn->funcid != F_JSONB_EACH)
+	if (!IsA(fn, FuncExpr) || list_length(fn->args) != 1 || pull_vars_of_level(linitial(fn->args), 0) != NIL ||
+		list_length(pull_vars_of_level(linitial(fn->args), 1)) != 1 || !sift_agg_unnest_rte_function(linitial(elem->functions), linitial(fn->args), &expansion))
 		return false;
-	doc = linitial(fn->args);
-	if (!IsA(doc, Var) || doc->varlevelsup != 1 || rt_fetch(doc->varno, q->rtable)->rtekind != RTE_RELATION || inner_member(&outer->larg, doc->varno) == NULL ||
-		contain_mutable_functions((Node *) s) || agg_node_may_raise((Node *) s->targetList))
+	doc = linitial(pull_vars_of_level(linitial(fn->args), 1));
+	if (!reads_table_column(stack, doc) || inner_member(&outer->larg, doc->varno) == NULL ||
+		contain_volatile_functions((Node *) s) || agg_node_may_raise((Node *) s->targetList))
 		return false;
 	in.rti = ((RangeTblRef *) outer->rarg)->rtindex;
 	in.jrti = outer->rtindex;
 	/* A float leaf cannot round an exact JSONB number at integer boundaries. Keep the original plan's reuse of the mapped members. */
-	if (exact_mapping_cast((Node *) q->targetList, &in.rti))
+	if (exact_mapping_cast((Node *) list_make2(q->targetList, q->havingQual), &in.rti))
 		return false;
 	query_tree_walker(q, cols_walker, &in, QTW_IGNORE_JOINALIASES);
 	if (in.whole)
@@ -480,6 +511,7 @@ typedef struct MappingWalk
 {
 	bool apply;
 	bool found;
+	List *stack;	/* the query walked, then the queries around it */
 } MappingWalk;
 
 static bool
@@ -490,9 +522,11 @@ mapping_walker(Node *n, MappingWalk *w)
 	SIFT_SKIP_CONST_LIST(n, false);
 	if (!IsA(n, Query))
 		return expression_tree_walker(n, mapping_walker, w);
+	w->stack = lcons(n, w->stack);
 	if (query_tree_walker((Query *) n, mapping_walker, w, QTW_IGNORE_JOINALIASES))
 		return true;
-	w->found |= inline_mapping((Query *) n, w->apply);
+	w->found |= inline_mapping(w->stack, w->apply);
+	w->stack = list_delete_first(w->stack);
 	return w->found && !w->apply;
 }
 
@@ -502,7 +536,7 @@ sift_agg_inline_mappings(Query *q, bool apply)
 	MappingWalk w = {.apply = apply};
 
 	if (q->commandType == CMD_SELECT && q->rowMarks == NIL)
-		query_tree_walker(q, mapping_walker, &w, QTW_IGNORE_JOINALIASES);
+		mapping_walker((Node *) q, &w);
 	return w.found;
 }
 

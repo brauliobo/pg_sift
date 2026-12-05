@@ -404,6 +404,24 @@ join_drops_rows(const SiftAggExt *x)
 	return drops;
 }
 
+/*
+ * the scan raises the errors of its reads of a row (not of its quals: casts says those) for the rows that reach the groups through the join: a star join of a format that holds them there
+ * (SiftJsonbOps.raise_in_groups), or an unnest of tests alone of one that raises them at the end of a join that preserves no dimension and tests no condition after its keys
+ * (SiftJsonbOps.tests_raise_in_groups), whose rows the quals of the table keep before the join drops them
+ */
+static bool
+raises_in_groups(const AggPlan *p, const List *casts)
+{
+	const SiftAggExt *x = p->xseed;
+	bool		held = x->row_tests && casts == NIL && x->resid == NIL && p->ops->jsonb->tests_raise_in_groups;
+
+	if (!x->unnest)
+		return p->ops->jsonb->raise_in_groups;
+	for (int d = 0; d < x->ndims; d++)
+		held &= !sift_star_preserves_dim(x->dim[d].mode);
+	return held;
+}
+
 static double
 clause_cost(PlannerInfo *root, const RestrictInfo *ri)
 {
@@ -595,7 +613,7 @@ sift_agg_json_cast_order_ok(AggPlan *p)
 		return false;
 	if (guarded && bms_num_members(conversions(s, bms_union(other, cast_leaves))) > 1)
 		return false;
-	if (join_drops_rows(p->xseed) && (casts != NIL || other != NULL) && (p->xseed->unnest || !p->ops->jsonb->raise_in_groups))
+	if (join_drops_rows(p->xseed) && (casts != NIL || other != NULL) && !raises_in_groups(p, casts))
 		return false;
 	if (casts == NIL)
 		return other == NULL || (!filtered && !computed && (s->vqual == NIL || p->ops->jsonb->raise_after_quals));

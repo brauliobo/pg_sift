@@ -55,7 +55,7 @@ SELECT * FROM check_query('plain lateral', $q$
  FROM (SELECT DISTINCT day FROM entries) d LEFT JOIN parsed p ON p.day = d.day
  GROUP BY d.day, p.category
 $q$);
--- without an enclosing outer join PostgreSQL plans the same query itself
+-- without an enclosing outer join the lateral of the grouping query is pulled up too, so the scan reads the unnested document and the mapping table
 SELECT * FROM check_query('no outer join', $q$
  SELECT s.category, count(*) AS n, sum(CAST(s.value AS float)) AS total
  FROM entries e INNER JOIN LATERAL (SELECT coalesce(l.label, split_part(r.key, '_', 1)) AS category, r.value

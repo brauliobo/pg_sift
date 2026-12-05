@@ -395,7 +395,7 @@ $q$);
  plain lateral | t    | t    | [{"n": 142, "day": "2026-01-02", "total": 568, "category": "catgm"}, {"n": 142, "day": "2026-01-03",
 (1 row)
 
--- without an enclosing outer join PostgreSQL keeps the lateral with a join inside a correlated child, not the scan (12 ms; pulled up by hand, the scan 6 ms)
+-- without an enclosing outer join the lateral of the grouping query is pulled up too, so the scan reads the unnested document and the mapping table
 SELECT * FROM check_query('no outer join', $q$
  SELECT s.category, count(*) AS n, sum(CAST(s.value AS float)) AS total
  FROM entries e INNER JOIN LATERAL (SELECT coalesce(l.label, split_part(r.key, '_', 1)) AS category, r.value
@@ -404,7 +404,7 @@ SELECT * FROM check_query('no outer join', $q$
 $q$);
      label     | scan | same |                                               outcome                                                
 ---------------+------+------+------------------------------------------------------------------------------------------------------
- no outer join | f    | t    | [{"n": 2143, "total": 8572, "category": "catgm"}, {"n": 2857, "total": 14285, "category": "catgj"}, 
+ no outer join | t    | t    | [{"n": 2143, "total": 8572, "category": "catgm"}, {"n": 2857, "total": 14285, "category": "catgj"}, 
 (1 row)
 
 -- on the nullable side of a right join the columns of a sub-select are NULL for the rows the join does not match: the scan computes them before the join

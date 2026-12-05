@@ -62,8 +62,11 @@ extern void sift_agg_refuse(const char *arm, AggRefusal why, const char *detail,
  * or not (cost); an arm that added no path says why (sift_agg_arm_refused, the first reason; _by names what it refused, which is worth making only when sift_agg_arms_noted)
  */
 extern void sift_agg_arm_priced(const char *arm, double scan, double normal);
-/* the same for a path whose cost holds spill for the groups it cannot hold in memory (detail: the bytes of the groups and of the memory): the arm left for that spill is refused for group_memory */
-extern void sift_agg_arm_priced_spill(const char *arm, double scan, double normal, double spill, const char *detail);
+/*
+ * the same for a path whose cost holds spill for the groups it cannot hold in memory (detail: the bytes of the groups and of the memory): the arm left for that spill is refused for group_memory;
+ * rows: those of the table it scans (0: not named)
+ */
+extern void sift_agg_arm_priced_spill(const char *arm, double rows, double scan, double normal, double spill, const char *detail);
 extern void sift_agg_arm_used(const char *arm);
 /* EXPLAIN (SIFT): what the arm's path of cost scan was priced from, named beside its cost refusal when that path is the arm's cheapest */
 extern void sift_agg_arm_cost_note(const char *arm, double scan, const char *note);
@@ -71,6 +74,8 @@ extern void sift_agg_arm_cost_note(const char *arm, double scan, const char *not
 extern double sift_agg_normal_cost(const RelOptInfo *rel, double k);
 extern void sift_agg_arm_refused(const char *arm, AggRefusal why);
 extern void sift_agg_arm_refused_by(const char *arm, AggRefusal why, const char *detail);
+/* the same for the scan of a table of rows rows: its reason outranks a later reason about a smaller one, and the cost of the scans of smaller tables the arm priced (rows: those of priced_spill) */
+extern void sift_agg_arm_refused_rows(const char *arm, AggRefusal why, const char *detail, double rows);
 /* the same, for a reason about the shape of the form of the statement being planned: one that a planning of another form of it names (agg/plan/cte.c) replaces */
 extern void sift_agg_arm_refused_by_shape(const char *arm, AggRefusal why, const char *detail);
 extern bool sift_agg_arms_noted(void);

@@ -415,6 +415,7 @@ typedef struct SiftJsonbOps
 	bool		raise_after_filter;	/* the scan raises the error of a column that only aggregates with a FILTER take only for the rows one of those FILTERs keeps, as PostgreSQL casts their arguments */
 	bool		raise_in_groups;	/* the scan of a star join raises the error of a read of a fact row (not of its quals) when the row reaches the groups: a row the join drops raises nothing */
 	bool		unnest_raise_rows;	/* its unnest reads a row whose cast raises again from the heap, where the quals of the table decide it in PostgreSQL's order (SiftAggExt.heap_where) */
+	bool		tests_raise_in_groups;	/* its unnest of tests alone (SiftAggExt.row_tests) raises the error of a read of a row from the heap (not of its quals) when the row reaches the end of the join */
 	bool		streams;		/* its unnest reads the elements of several arrays of a row (SiftAggExt.nstreams) */
 	bool		where_flags;	/* the clauses of the table an unnest of an index decides read the flags of its tests (SIFT_AGG_XFLAG_VATT): a containment of lists in the WHERE is a test */
 	bool		table_elems;	/* its unnest of a sift_table reads the elements of the declared paths of its store; a row they cannot hold, and every row of a statement a qual of which only the row decides, is read again by its address */
