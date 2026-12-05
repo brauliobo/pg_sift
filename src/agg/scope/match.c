@@ -487,7 +487,7 @@ match_left(const Query *q, const SiftScopeLeg legs[2])
 	const JoinExpr *j = q->jointree != NULL && list_length(q->jointree->fromlist) == 1 && IsA(linitial(q->jointree->fromlist), JoinExpr) ? linitial(q->jointree->fromlist) : NULL;
 	const CoalesceExpr *co = list_length(q->targetList) == 1 ? (const CoalesceExpr *) ((TargetEntry *) linitial(q->targetList))->expr : NULL;
 	List	   *on_via = NIL,
-			   *where = member_quals(q, (const Node *) co);
+			   *where;
 	bool		joined = false;
 	int			g,
 				m;
@@ -500,6 +500,7 @@ match_left(const Query *q, const SiftScopeLeg legs[2])
 	if (j == NULL || j->jointype != JOIN_LEFT || !IsA(j->larg, RangeTblRef) || !IsA(j->rarg, RangeTblRef) || co == NULL || !IsA(co, CoalesceExpr) || list_length(co->args) != 2 ||
 		list_length(q->distinctClause) != 1 || !select_only(q) || q->setOperations != NULL || legs[0].rel != legs[1].rel || legs[0].key != legs[1].key)
 		return NULL;
+	where = member_quals(q, (const Node *) co);
 	g = ((RangeTblRef *) j->larg)->rtindex;
 	m = ((RangeTblRef *) j->rarg)->rtindex;
 	if (plain_rte(q, g, legs[0].rel) == NULL || plain_rte(q, m, legs[1].via_rel) == NULL || !is_var(linitial(co->args), g, legs[0].member) || !is_var(lsecond(co->args), m, legs[1].via_member))
