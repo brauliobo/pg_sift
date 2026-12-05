@@ -1,0 +1,427 @@
+/*
+ * col/f2/check_test.c - test-only SQL functions sift_test_check_* (SIFT_TESTING builds): one byte of a relation of format major 2 damaged where no checksum covers it, or a section of its first
+ * part written again with a value its checksum covers but its meaning rules out, for the tests of sift.check() (test/sql/col/f2/check_payloads.sql).
+ */
+#include "postgres.h"
+#include "core/sift.h"
+
+#ifdef SIFT_TESTING
+
+#include "col/codec/codec.h"
+#include "col/f2/key_sig.h"
+#include "col/f2/key/marks.h"
+#include "col/f2/preagg/v2.h"
+#include "col/f2/store/store.h"
+#include "col/f2/test_int.h"
+#include "col/granule/part/int.h"
+#include "core/f2/proj.h"
+#include "table/f2/blob.h"
+
+PG_FUNCTION_INFO_V1(sift_test_check_flip);
+PG_FUNCTION_INFO_V1(sift_test_check_rewrite);
+
+typedef struct First
+{
+	SiftPartitionEntry entry;
+	SiftPartDesc desc;
+	SiftPart   *part;
+} First;
+
+static First
+first_part(Relation rel)
+{
+	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
+
+	for (int i = 0; i < mr.n; i++)
+	{
+		int			np;
+		SiftPartDesc *pd = sift_manifest_read_parts(rel, &mr.entries[i], &np);
+
+		if (np > 0)
+			return (First) {mr.entries[i], pd[0], sift_part_open_desc(rel, &pd[0], (uint32) mr.entries[i].part_id)};
+	}
+	elog(ERROR, "the relation has no part");
+	pg_unreachable();
+}
+
+/* Byte off of the stream of the part xored with 0x55 on its page, which keeps no checksum */
+static void
+flip_stream(Relation rel, const SiftPart *part, uint64 off)
+{
+	Buffer		buf;
+
+	if (part->is_packed || (part->hdr.flags & SIFT_PART_FLAG_INLINE_STREAM))
+		elog(ERROR, "the part keeps its stream in its header page: give the table more rows");
+	buf = sift_blk_read(rel, sift_part_page_block(part, SIFT_PAYLOAD_PAGE(off)), BUFFER_LOCK_EXCLUSIVE);
+	SiftPageGetData(BufferGetPage(buf))[SIFT_PAYLOAD_OFF(off)] ^= 0x55;
+	MarkBufferDirty(buf);
+	UnlockReleaseBuffer(buf);
+}
+
+/* Byte off of the chunk of column col of the first granule of the part: its encoding */
+static char *
+flip_chunk(Relation rel, const SiftPart *part, int col, uint32 off)
+{
+	SiftGranuleDesc gd;
+	char	   *rec = sift_part_read_granule(rel, part, 0, &gd);
+	const SiftChunkRef *ref = &((const SiftGranuleHeader *) rec)->chunks[col + 1];
+
+	if (off >= ref->len)
+		elog(ERROR, "the chunk holds %u bytes", ref->len);
+	flip_stream(rel, part, sift_part_section(part, SEC_GRANULES)->off + gd.data_off + ref->off + off);
+	return psprintf("encoding %u", (unsigned) (ref->enc & SIFT_ENC_MASK));
+}
+
+static const SiftPart *
+first_projection_part(Relation rel)
+{
+	SiftColMetaPageData meta = sift_col_meta_read(rel);
+	int			n;
+	SiftManifestProjRef *refs = sift_manifest_read_projs(rel, &meta, &n);
+	SiftProjParts parts;
+
+	if (n == 0 || (parts = sift_manifest_read_proj_parts(rel, &refs[0])).nparts == 0)
+		elog(ERROR, "the relation has no projection part");
+	return sift_part_open(rel, parts.parts[0].header_blk, parts.parts[0].part_gen, SIFT_PROJ_PART_ID);
+}
+
+static const SiftPart *
+first_scope_part(Relation rel)
+{
+	SiftColMetaPageData meta = sift_col_meta_read(rel);
+	int			n;
+	SiftManifestScopeRef *refs = sift_manifest_read_scopes(rel, &meta, &n);
+
+	for (int i = 0; i < n; i++)
+		if ((refs[i].flags & SIFT_SCOPEREF_HELD) && refs[i].header_blk != InvalidBlockNumber)
+			return sift_part_open(rel, refs[i].header_blk, refs[i].meta_gen, 0);
+	elog(ERROR, "the relation has no scope summary");
+	pg_unreachable();
+}
+
+/* The first block of the first wide value of the first granule of the part */
+static BlockNumber
+first_wide_block(const SiftPart *part, Relation rel)
+{
+	SiftGranuleDesc gd;
+	char	   *rec = sift_part_read_granule(rel, part, 0, &gd);
+	SiftGranuleView v = sift_granule_open_part(rel, part, rec, gd.data_len, &gd);
+	uint8	   *tag = palloc(gd.nrows);
+
+	for (int c = 0; c + 1 < v.hdr->nchunks; c++)
+	{
+		if (v.hdr->chunks[c + 1].flags & SIFT_CHUNK_ELEMS)
+			continue;
+		sift_granule_tags(&v, c, tag);
+		for (int r = 0; r < gd.nrows; r++)
+			if (tag[r] == SIFT_COLTAG_WIDE_BLOB)
+			{
+				uint32		len;
+				const SiftTblBlobRef *ref = (const SiftTblBlobRef *) sift_granule_exc_payload(&v, c, r, &len);
+
+				if (ref->nextents > 0)
+					return ref->ext[0].start;
+			}
+	}
+	elog(ERROR, "the first granule holds no wide value in an extent");
+	pg_unreachable();
+}
+
+/*
+ * One byte xored where no checksum covers it, by target: 0, of the chunk of column col of the first granule of the first part, off bytes in; 1, the same of the first part of the first
+ * projection; 2, byte off of the summary of the first scope (its section keeps a checksum and its sub-chunks theirs); 3, byte off of the payload of the first page of the first wide value
+ */
+Datum
+sift_test_check_flip(PG_FUNCTION_ARGS)
+{
+	Relation	rel = relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), RowExclusiveLock);
+	const int	target = PG_GETARG_INT32(1),
+				col = PG_GETARG_INT32(2),
+				off = PG_GETARG_INT32(3);
+	char	   *what = "ok";
+	Buffer		buf;
+
+	switch (target)
+	{
+		case 0:
+			what = flip_chunk(rel, first_part(rel).part, col, off);
+			break;
+		case 1:
+			what = flip_chunk(rel, first_projection_part(rel), col, off);
+			break;
+		case 2:
+			{
+				const SiftPart *part = first_scope_part(rel);
+
+				flip_stream(rel, part, sift_part_section(part, SEC_SCOPE_HDR)->off + off);
+			}
+			break;
+		case 3:
+			buf = sift_blk_read(rel, first_wide_block(first_part(rel).part, rel), BUFFER_LOCK_EXCLUSIVE);
+			SiftPageGetData(BufferGetPage(buf))[off] ^= 0x55;
+			MarkBufferDirty(buf);
+			UnlockReleaseBuffer(buf);
+			break;
+		default:
+			elog(ERROR, "no such target");
+	}
+	relation_close(rel, NoLock);
+	PG_RETURN_TEXT_P(cstring_to_text(what));
+}
+
+/* ---- a section written again with its checksum ---- */
+
+typedef struct Rewrite
+{
+	Relation	rel;
+	const SiftPart *part;
+	int			col;
+	StringInfoData sec;
+	char	   *what;
+} Rewrite;
+
+static void
+zones_nnull(Rewrite *w)
+{
+	SiftZone   *z = (SiftZone *) w->sec.data + (Size) w->col * w->part->hdr.ngranules;
+
+	z->nnull++;
+	w->what = psprintf("nnull %u", z->nnull);
+}
+
+/* The cells of granule 0 of each cube, call fn on each until it says it is done */
+static void
+preagg_cells(Rewrite *w, bool (*fn) (Rewrite *w, const SiftPreaggSecHdr *h, const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *grp))
+{
+	const SiftPreaggSecHdr *h = (const SiftPreaggSecHdr *) w->sec.data;
+
+	for (int k = 0; k < h->ncubes; k++)
+	{
+		const SiftPreaggCubeDesc *cd = (const SiftPreaggCubeDesc *) (w->sec.data + h->cubes_off) + k;
+		const uint32 *pf = (const uint32 *) (w->sec.data + cd->gran_dir_off);
+
+		for (uint32 i = pf[0]; i < pf[1]; i++)
+			if (fn(w, h, cd, (SiftPreaggGroupHdr *) (w->sec.data + cd->cells_off + (uint64) i * sift_pag_cell_size(cd))))
+				return;
+	}
+	elog(ERROR, "no cell of the pre-aggregates is of the kind the test needs");
+}
+
+static bool
+dict_key_past(Rewrite *w, const SiftPreaggSecHdr *h, const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *grp)
+{
+	for (int d = 0; d < cd->ndims; d++)
+		if (cd->dim_kind[d] == SIFT_PDIM_DICT32 && !(grp->dim_null_mask & (1 << d)))
+		{
+			grp->keys[d] = 1000000;
+			w->what = "code 1000000";
+			return true;
+		}
+	return false;
+}
+
+static bool
+dist_set_broken(Rewrite *w, const SiftPreaggSecHdr *h, const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *grp)
+{
+	for (uint32 d = 0; d < sift_pag_cell_ndist(cd); d++)
+	{
+		SiftPreaggDistRef *ref = (SiftPreaggDistRef *) sift_pag_dist(cd, grp, (int) d);
+		uint8	   *set = (uint8 *) w->sec.data + h->dist_off + ref->off;
+
+		switch (ref->mode)
+		{
+			case SIFT_PDIST_U32_LIST:
+				memset(set, 0xFF, sizeof(uint32));
+				w->what = "a code past the dictionary";
+				return true;
+			case SIFT_PDIST_I64_LIST:
+				ref->count++;
+				w->what = "a count past the values";
+				return true;
+			case SIFT_PDIST_DICT_BM:
+				ref->len--;
+				w->what = "a bitmap a byte short";
+				return true;
+		}
+	}
+	return false;
+}
+
+static void
+preagg_dict_key(Rewrite *w)
+{
+	preagg_cells(w, dict_key_past);
+}
+
+static void
+preagg_dist_set(Rewrite *w)
+{
+	preagg_cells(w, dist_set_broken);
+}
+
+/* The strings of the first dictionary of strings of the part with its first two swapped, as one list of the codec */
+/* The first column of the part that has a dictionary of strings */
+static int
+first_str_dict(const uint8 *sec)
+{
+	const uint32 *hdr = (const uint32 *) sec;
+
+	for (uint32 i = 0; i < hdr[0]; i++)
+	{
+		SiftDictsEntry e;
+
+		memcpy(&e, sec + 8 + (uint64) i * sizeof(e), sizeof(e));
+		if (SIFT_DICT_ENTRY_KIND(e.nchunks) == SIFT_DICT_KIND_STR)
+			return e.col;
+	}
+	elog(ERROR, "the part has no dictionary of strings");
+	pg_unreachable();
+}
+
+static void
+dicts_unsorted(Rewrite *w)
+{
+	const SiftPartDict *d = sift_part_dict_load(w->rel, w->part, w->col = first_str_dict((const uint8 *) w->sec.data), SIFT_DICT_KIND_STR);
+	const uint32 *hdr = (const uint32 *) w->sec.data;
+	SiftDictsEntry *ents = palloc(hdr[0] * sizeof(SiftDictsEntry));
+	StringInfoData out,
+				bytes,
+				blob;
+	uint32	   *off;
+	SiftCcPolicy pol = {0};
+
+	if (d == NULL || d->n < 2)
+		elog(ERROR, "column %d has no dictionary of two strings", w->col);
+	off = palloc((d->n + 1) * sizeof(uint32));
+	initStringInfo(&bytes);
+	initStringInfo(&blob);
+	off[0] = 0;
+	for (uint32 i = 0; i < d->n; i++)
+	{
+		uint32		k = i < 2 ? 1 - i : i;
+
+		appendBinaryStringInfo(&bytes, d->bytes + d->off[k], d->off[k + 1] - d->off[k]);
+		off[i + 1] = bytes.len;
+	}
+	sift_cc_encode_strs(&blob, off, bytes.data, d->n, &pol, NULL);
+	memcpy(ents, w->sec.data + 8, hdr[0] * sizeof(SiftDictsEntry));
+	initStringInfo(&out);
+	appendBinaryStringInfo(&out, w->sec.data, 8 + hdr[0] * sizeof(SiftDictsEntry));
+	for (uint32 i = 0; i < hdr[0]; i++)
+	{
+		uint64		at = out.len;
+
+		if (ents[i].col == w->col && SIFT_DICT_ENTRY_KIND(ents[i].nchunks) == SIFT_DICT_KIND_STR)
+		{
+			uint32		ch[2] = {blob.len, d->n};
+
+			appendBinaryStringInfo(&out, (char *) ch, sizeof(ch));
+			appendBinaryStringInfo(&out, blob.data, blob.len);
+			ents[i].nchunks = SIFT_DICT_PACK_NC(SIFT_DICT_KIND_STR, 1);
+		}
+		else
+			appendBinaryStringInfo(&out, w->sec.data + ents[i].off, ents[i].len);
+		while (out.len % 8 != 0)
+			appendStringInfoChar(&out, '\0');
+		ents[i].off = at;
+		ents[i].len = out.len - at;
+	}
+	memcpy(out.data + 8, ents, hdr[0] * sizeof(SiftDictsEntry));
+	w->sec = out;
+	w->what = "two strings swapped";
+}
+
+static void
+marks_low(Rewrite *w)
+{
+	const SiftKeyMarksHdr *h = (const SiftKeyMarksHdr *) w->sec.data;
+
+	memset(w->sec.data + sizeof(*h), 0, h->key_bytes);
+	w->what = "the first mark zeroed";
+}
+
+static void
+tid_offset_short(Rewrite *w)
+{
+	((uint32 *) w->sec.data)[0] -= 8;
+	w->what = "the end of the addresses 8 bytes early";
+}
+
+static const struct
+{
+	uint16		tag;
+	void		(*fn) (Rewrite *w);
+}			rewrites[] = {
+	{SEC_ZONES, zones_nnull},
+	{SEC_PREAGG, preagg_dict_key},
+	{SEC_PREAGG, preagg_dist_set},
+	{SEC_DICTS, dicts_unsorted},
+	{SEC_KEY_MARKS, marks_low},
+	{SEC_TID_OFFSETS, tid_offset_short},
+};
+
+/* The first part written again, its section changed by the rewrite: the new part takes the place of the old one in the manifest */
+static char *
+rewrite_part(Relation rel, int mode, int col)
+{
+	First		f = first_part(rel);
+	const SiftPart *part = f.part;
+	SiftSecInput *secs = palloc0(Max(part->hdr.nsec, 1) * sizeof(SiftSecInput));
+	Rewrite		w = {.rel = rel,.part = part,.col = col};
+	SiftPartIn	in = {.part_id = (uint32) f.entry.part_id,.part_gen = sift_manifest_new_gen(rel, 1),.level = f.desc.level,.ncols = part->hdr.ncols,
+	.flags = part->hdr.flags & ~SIFT_PART_FLAG_INLINE_STREAM,.nrows = part->hdr.nrows,.ngranules = part->hdr.ngranules,.granule_rows = part->hdr.granule_rows,
+	.min_xid = f.desc.min_xid,.max_xid = f.desc.max_xid,.sections = secs,.nsections = part->hdr.nsec};
+	SiftPartDesc d = f.desc,
+				nd;
+	SiftExtent *old;
+	int			nold;
+	SiftManifestEdit e = {.part_id = f.entry.part_id,.key_lo = f.entry.key_lo,.drop_gens = &f.desc.part_gen,.ndrop = 1,.add_parts = &d,.nadd = 1,
+	.key_sig = rel->rd_rel->relkind == RELKIND_INDEX ? 0 : sift_f2_spec_key_sig(&sift_f2_store_open(rel)->spec)};
+
+	if (part->is_packed)
+		elog(ERROR, "the part is packed: give the table more rows");
+	for (int i = 0; i < part->hdr.nsec; i++)
+	{
+		uint64		len;
+		char	   *data = sift_part_read_section(rel, part, part->secdir[i].tag, &len);
+
+		if (part->secdir[i].tag == rewrites[mode].tag)
+		{
+			w.sec = (StringInfoData) {.data = data,.len = (int) len,.maxlen = (int) len};
+			rewrites[mode].fn(&w);
+			data = w.sec.data;
+			len = w.sec.len;
+		}
+		secs[i] = (SiftSecInput) {.tag = part->secdir[i].tag,.flags = part->secdir[i].flags & (SIFT_SEC_FLAG_REQUIRED | SIFT_SEC_FLAG_NO_CRC),.data = data,.len = len};
+	}
+	if (w.what == NULL)
+		elog(ERROR, "the part has no section 0x%04x", rewrites[mode].tag);
+	old = sift_part_blocks(part, &nold);
+	nd = sift_part_write(rel, &in);
+	d.part_gen = nd.part_gen;
+	d.header_blk = nd.header_blk;
+	d.nbytes = nd.nbytes;
+	d.flags = nd.flags;
+	d.ext_flags = nd.ext_flags;
+	e.release = old;
+	e.nrelease = nold;
+	sift_manifest_commit(rel, &e);
+	return w.what;
+}
+
+/* The first part written again with one section changed (rewrites[mode]), on column col where the change is of one */
+Datum
+sift_test_check_rewrite(PG_FUNCTION_ARGS)
+{
+	Relation	rel = relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), RowExclusiveLock);
+	const int	mode = PG_GETARG_INT32(1);
+	char	   *what;
+
+	if (mode < 0 || mode >= lengthof(rewrites))
+		elog(ERROR, "no such rewrite");
+	what = rewrite_part(rel, mode, PG_GETARG_INT32(2));
+	relation_close(rel, NoLock);
+	PG_RETURN_TEXT_P(cstring_to_text(what));
+}
+
+#endif							/* SIFT_TESTING */

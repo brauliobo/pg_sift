@@ -18,6 +18,7 @@
 #include "core/compat.h"
 #include "core/f2/io_stream.h"
 #include "core/maint/pacer.h"
+#include "core/memtrack.h"
 #include "core/page_io.h"
 #include "core/ring.h"
 #include "core/span.h"
@@ -103,6 +104,8 @@ read_zstd_dict(Relation rel, const SiftPart *part, MemoryContext cx, char *sec, 
 	d->bytes = sec;
 	d->n = e->n;
 	d->zstd_ddict = sift_colz_zstd_create_ddict(cx, d->bytes, e->len);
+	if (d->zstd_ddict == NULL && sift_colz_available(SIFT_CC_ALG_ZSTD))
+		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The zstd dictionary of a column of the part does not load.");
 	if (d->zstd_ddict == NULL)
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("sift part requires zstd dictionary support"),
 						errhint("Install, on every node that reads the index, the pg_sift release that wrote it (built with zstd).")));
@@ -145,6 +148,56 @@ sift_part_dicts(Relation rel, const SiftPart *cpart)
 	}
 	part->dicts = out;
 	return out;
+}
+
+/* The strings of a dictionary of the part are distinct and in byte order, as the codes of its chunks and the pruning of its zones need them */
+static void
+str_dict_ascends(Relation rel, const SiftPart *part, const SiftPartDict *d)
+{
+	for (uint32 i = 1; i < d->n; i++)
+	{
+		const uint32 la = d->off[i] - d->off[i - 1],
+					lb = d->off[i + 1] - d->off[i];
+		const int	cmp = memcmp(d->bytes + d->off[i - 1], d->bytes + d->off[i], Min(la, lb));
+
+		if (cmp > 0 || (cmp == 0 && la >= lb))
+			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The strings of the dictionary of column %u of the part do not ascend at string %u.", (unsigned) d->col, i);
+	}
+}
+
+void
+sift_part_dicts_verify(Relation rel, const SiftPart *part)
+{
+	const SiftPartDicts *ds = sift_part_dicts(rel, part);
+	const SiftSecDirEntry *sec = sift_part_section(part, SEC_DICTS);
+
+	for (int i = 0; ds != NULL && i < ds->n; i++)
+	{
+		const SiftDictsEntry *e = &ds->dir[i];
+		MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 check dictionary");
+		MemoryContext old = MemoryContextSwitchTo(cx);
+		/* check-memory: allow one part dictionary, bounded by SEC_DICTS */
+		char	   *bytes = MemoryContextAllocHuge(cx, Max(e->len, 1));
+		SiftPartDict d = {.col = e->col};
+
+		CHECK_FOR_INTERRUPTS();
+		sift_part_read_section_bytes(rel, part, sec, e->off, e->len, bytes);
+		switch (ds->d[i].kind)
+		{
+			case SIFT_DICT_KIND_STR:
+				read_str_dict(rel, part, cx, bytes, e, &d);
+				str_dict_ascends(rel, part, &d);
+				break;
+			case SIFT_DICT_KIND_FSST:
+				read_fsst_dict(rel, part, bytes, e, &d);
+				break;
+			case SIFT_DICT_KIND_ZSTD:
+				read_zstd_dict(rel, part, cx, bytes, e, &d);
+				break;
+		}
+		MemoryContextSwitchTo(old);
+		MemoryContextDelete(cx);
+	}
 }
 
 const SiftPartDict *

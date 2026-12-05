@@ -115,6 +115,9 @@ extern void sift_scope_lz4_pack(const char *raw, uint64 len, StringInfo out);
 /* Open chunked Hot/Cold SEC_SCOPE_HDR part into SiftScopeMeta (with hot_cache LRU) */
 extern bool sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint32 flags);
 
+/* Every byte of the summary read from its pages: each sub-chunk decompressed and checked against its checksum, the hot header against its own */
+extern void sift_scope_ctree_verify(Relation rel, const SiftPart *part);
+
 extern void sift_ctree_close(void *reader);
 extern void sift_ctree_set_rel(void *reader, void *rel);
 
@@ -177,6 +180,7 @@ struct ScopeChunkReader
 	uint64		rawlen;
 	/* Fallback hot_hdr copy when hot_cache declines, plus bounded per-reader 64 KiB LRU and index windows */
 	char	   *hot_hdr_raw;
+	bool		verify;			/* sift.check: every byte is read from the pages and checked, none from the cache of the server */
 	uint64		lru_clock;
 	uint64		idx_clock;
 	ScopeSubLruSlot lru[SIFT_SCOPE_SUB_LRU_SLOTS];

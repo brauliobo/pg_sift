@@ -625,6 +625,8 @@ extern void sift_granule_prepare_dicts(SiftGranuleView *v, const bool *want);
 
 /* The dictionary directory of a part (SEC_DICTS), cached with the part; NULL when it has none */
 extern const SiftPartDicts *sift_part_dicts(Relation rel, const SiftPart *part);
+/* Every dictionary of the part decoded from its pages and not from a cache: the strings distinct and in byte order, the tables of symbols and the zstd dictionaries loaded */
+extern void sift_part_dicts_verify(Relation rel, const SiftPart *part);
 extern const SiftPartDicts *sift_part_codec_dicts(Relation rel, const SiftPart *part);
 
 /* The number of rows from `from` that make one granule: SIFT_GRANULE_ROWS, or fewer when an array column would hold more elements than that */

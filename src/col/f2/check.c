@@ -1,7 +1,7 @@
 /*
  * col/f2/check.c - the key invariants of the parts of an index of format major 2: the sort cells of the rows of a part do not descend (rows that tie on them may be in any order of
- * their addresses: sift_rowbuf_cluster), the key range of a part in the manifest is exactly that of its rows (the least and the greatest), every granule's rows lie inside it and so does
- * their zone of the lead key column, and the part lies inside its partition.
+ * their addresses: sift_rowbuf_cluster), the key range of a part in the manifest is exactly that of its rows (the least and the greatest), every granule's rows lie inside it
+ * and the part lies inside its partition. Every chunk of a granule is decoded against SEC_ZONES and SEC_VARIANT_EXC (col/f2/check_int.h).
  */
 #include "postgres.h"
 
@@ -17,6 +17,7 @@
 #include "utils/snapmgr.h"
 
 #include "col/f2/check_aux.h"
+#include "col/f2/check_int.h"
 #include "col/f2/del/delvec.h"
 #include "col/f2/f2.h"
 #include "col/f2/marks.h"
@@ -25,6 +26,7 @@
 #include "col/f2/sink/sink.h"
 #include "col/f2/store/store.h"
 #include "col/f2/tid/hash.h"
+#include "col/granule/part/int.h"
 #include "core/memtrack.h"
 #include "col/skip/skip.h"
 #include "core/page_io.h"
@@ -109,14 +111,31 @@ part_spec(Relation rel, const SiftPartSpec *spec, const SiftPart *part, uint16 *
  * The auxiliary sections a reader trusts once their checksum matches, checked whole (col/f2/check_aux.h) and the row versions its granules need, then the skipping indexes, the delete vector and
  * the address sections. The key marks are of the sort order of the part (spec), which its writer kept them in.
  */
+/* The strings of the dictionary of the part of each column (0: none), NULL when the part has no dictionary: what the codes of its pre-aggregates lie below */
+static uint32 *
+part_dict_strings(Relation rel, const SiftPart *part)
+{
+	const SiftPartDicts *ds = sift_part_dicts(rel, part);
+	uint32	   *n;
+
+	if (ds == NULL)
+		return NULL;
+	n = palloc0(Max(part->hdr.ncols, 1) * sizeof(uint32));
+	for (int i = 0; i < ds->n; i++)
+		if (ds->d[i].kind == SIFT_DICT_KIND_STR)
+			n[ds->dir[i].col] = ds->dir[i].n;
+	return n;
+}
+
 static void
 check_sections(Relation rel, const SiftPartSpec *spec, const SiftPartDesc *d, const SiftPart *part, uint32 part_id, const uint16 *granule_rows)
 {
 	SiftKeySpec km;
 	const SiftAuxPart ap = {.ngranules = part->hdr.ngranules,.ncols = part->hdr.ncols,.km_spec = sift_f2_part_key_spec(spec, &km) ? &km : NULL,
-		.dir = part->hdr.ngranules > 0 ? sift_part_granule_dir(rel, part) : NULL};
+		.dir = part->hdr.ngranules > 0 ? sift_part_granule_dir(rel, part) : NULL,.dict_n = part_dict_strings(rel, part)};
 	const char *err;
 
+	sift_part_dicts_verify(rel, part);
 	for (int i = 0; i < part->hdr.nsec; i++)
 	{
 		uint16		tag = part->secdir[i].tag;
@@ -142,22 +161,45 @@ check_sections(Relation rel, const SiftPartSpec *spec, const SiftPartDesc *d, co
 		sift_row_pack_check(rel, part, part->hdr.nrows);
 }
 
-/* The string lists of a granule decoded whole: a list that does not end where its chunk does fails here, not at the first scan of its rows */
-static void
-check_strings(const SiftGranuleView *v, int ncols)
+/* A section of the part read whole when it is size bytes (a section of another size is the damage check_sections names), else NULL */
+static void *
+section_of_size(Relation rel, const SiftPart *part, uint16 tag, uint64 size)
 {
-	for (int c = 0; c < ncols; c++)
-	{
-		uint16		enc = v->hdr->chunks[c + 1].enc & SIFT_ENC_MASK;
+	const SiftSecDirEntry *e = sift_part_section(part, tag);
+	uint64		len;
 
-		if (enc == SIFT_CENC_STR_BLOCK || enc == SIFT_CENC_DICT_CODE)
-			/* check-memory: allow the values of one chunk, at most the elements of a granule */
-			sift_granule_strs(v, c, palloc(Max(sift_granule_chunk_len(v, c), 1) * sizeof(SiftStrCell)));
-	}
+	return e != NULL && e->len == size ? sift_part_read_section(rel, part, tag, &len) : NULL;
 }
 
-static void
-check_part(Relation rel, const SiftPartSpec *current, const SiftPartitionEntry *e, const SiftPartDesc *d, uint64 *granules, uint64 *rows)
+/* What the chunks of the granules of the part are checked against: its kinds, SEC_ZONES, SEC_TID_OFFSETS, SEC_KEY_MARKS, SEC_VARIANT_EXC and the reader of the wide values of a sift_table */
+static SiftChunkCheck
+chunk_check(Relation rel, const SiftPartSpec *spec, const SiftPart *part, MemoryContext col_cx)
+{
+	SiftChunkCheck cc = {.rel = rel,.part_gen = part->hdr.part_gen,.kinds = spec->kinds,.ngranules = part->hdr.ngranules,.col_cx = col_cx,
+	.read_wide = sift_f2_store_open(rel)->host->read_wide_blob};
+	const SiftSecDirEntry *ex = sift_part_section(part, SEC_VARIANT_EXC);
+
+	/* check-memory: allow per-(column, granule) zones of one part, as its writer holds them */
+	cc.zones = section_of_size(rel, part, SEC_ZONES, (uint64) part->hdr.ncols * part->hdr.ngranules * sizeof(SiftZone));
+	cc.tid_ends = section_of_size(rel, part, SEC_TID_OFFSETS, (uint64) part->hdr.ngranules * sizeof(uint32));
+	cc.sort_cols = spec->sort_cols;
+	if (sift_part_section(part, SEC_KEY_MARKS) != NULL && sift_f2_part_key_spec(spec, &cc.km_spec))
+	{
+		uint64		len;
+		void	   *blob = sift_part_read_section(rel, part, SEC_KEY_MARKS, &len);
+
+		cc.has_marks = sift_key_marks_open(blob, len, &cc.km_spec, part->hdr.ngranules, &cc.marks) == NULL;
+	}
+	if (ex != NULL && ex->len % sizeof(SiftVariantExcSummary) == 0)
+	{
+		cc.exc = section_of_size(rel, part, SEC_VARIANT_EXC, ex->len);
+		cc.nexc = (uint32) (ex->len / sizeof(SiftVariantExcSummary));
+	}
+	return cc;
+}
+
+void
+sift_f2_check_part(Relation rel, const SiftPartSpec *current, const SiftPartitionEntry *e, const SiftPartDesc *d, uint64 *granules, uint64 *rows)
 {
 	SiftPart   *part = sift_part_open_desc(rel, d, (uint32) e->part_id);
 	uint16		sort_cols[SIFT_KEY_ORDER_MAX];
@@ -165,6 +207,7 @@ check_part(Relation rel, const SiftPartSpec *current, const SiftPartitionEntry *
 	const SiftPartSpec *spec = &own;
 	SiftCell   *cells = palloc0(Max(spec->ncols, 1) * sizeof(SiftCell));
 	MemoryContext granule_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 check granule");
+	SiftChunkCheck cc = chunk_check(rel, spec, part, sift_mem_allocset_create(CurrentMemoryContext, "sift f2 check column"));
 	int			nint = sift_spec_int_keys(spec);
 	uint8		prev[SIFT_BOUND_BYTES],
 				least[SIFT_BOUND_BYTES],
@@ -176,8 +219,6 @@ check_part(Relation rel, const SiftPartSpec *current, const SiftPartitionEntry *
 	uint16	   *granule_rows = palloc(Max(part->hdr.ngranules, 1) * sizeof(uint16));
 
 	memset(least, 0xFF, sizeof(least));
-	const SiftSecDirEntry *zs = sift_part_section(part, SEC_ZONES);
-
 	for (uint32 g = 0; g < part->hdr.ngranules; g++)
 	{
 		MemoryContext old = MemoryContextSwitchTo(granule_cx);
@@ -188,8 +229,6 @@ check_part(Relation rel, const SiftPartSpec *current, const SiftPartitionEntry *
 		uint64	   *tids;
 		int64	   *ints[SIFT_KEY_ORDER_MAX];
 		bool	   *nulls[SIFT_KEY_ORDER_MAX];
-		int64		zmin = PG_INT64_MAX,
-					zmax = PG_INT64_MIN;
 
 		CHECK_FOR_INTERRUPTS();
 		memset(want, true, Max(part->hdr.ncols, 1));
@@ -198,7 +237,7 @@ check_part(Relation rel, const SiftPartSpec *current, const SiftPartitionEntry *
 		/* check-memory: allow the rows of one granule, at most SIFT_GRANULE_ROWS */
 		tids = palloc(gd.nrows * sizeof(uint64));
 		sift_granule_tids(&v, tids);
-		check_strings(&v, part->hdr.ncols);
+		sift_f2_check_chunks(&cc, &v, g);
 		for (int k = 0; k < nint; k++)
 		{
 			/* check-memory: allow the rows of one granule, at most SIFT_GRANULE_ROWS */
@@ -219,22 +258,9 @@ check_part(Relation rel, const SiftPartSpec *current, const SiftPartitionEntry *
 				memcpy(greatest, key, SIFT_BOUND_BYTES);
 			memcpy(prev, prefix, SIFT_BOUND_BYTES);
 			have_prev = true;
-			if (nint > 0 && !nulls[0][r])
-			{
-				zmin = Min(zmin, ints[0][r]);
-				zmax = Max(zmax, ints[0][r]);
-			}
 			if (memcmp(key, d->key_lo, SIFT_BOUND_BYTES) < 0 || memcmp(key, d->key_hi, SIFT_BOUND_BYTES) > 0 || memcmp(key, e->key_lo, SIFT_BOUND_BYTES) < 0 ||
 				(memcmp(e->key_hi, (uint8[SIFT_BOUND_BYTES]) {0}, SIFT_BOUND_BYTES) != 0 && memcmp(key, e->key_hi, SIFT_BOUND_BYTES) >= 0))
 				SIFT_CORRUPT(rel, "Part %llu: a row of granule %u lies outside the key range of its part or of its partition.", (unsigned long long) d->part_gen, g);
-		}
-		if (nint > 0 && zs != NULL && zs->len == (uint64) part->hdr.ncols * part->hdr.ngranules * sizeof(SiftZone))
-		{
-			SiftZone	z;
-
-			sift_part_read_section_bytes(rel, part, zs, ((uint64) spec->sort_cols[0] * part->hdr.ngranules + g) * sizeof(z), sizeof(z), &z);
-			if (zmin <= zmax ? (z.flags & SIFT_ZONE_NONE) || z.min != zmin || z.max != zmax : !(z.flags & SIFT_ZONE_NONE))
-				SIFT_CORRUPT(rel, "Part %llu: the zone of the lead key column of granule %u is not the range of its rows.", (unsigned long long) d->part_gen, g);
 		}
 		granule_rows[g] = gd.nrows;
 		*rows += gd.nrows;
@@ -243,9 +269,11 @@ check_part(Relation rel, const SiftPartSpec *current, const SiftPartitionEntry *
 		MemoryContextReset(granule_cx);
 	}
 	MemoryContextDelete(granule_cx);
+	MemoryContextDelete(cc.col_cx);
 	if (have_prev && (memcmp(least, d->key_lo, SIFT_BOUND_BYTES) != 0 || memcmp(greatest, d->key_hi, SIFT_BOUND_BYTES) != 0))
 		SIFT_CORRUPT(rel, "Part %llu: its key range in the manifest is not that of its least and greatest row.", (unsigned long long) d->part_gen);
 	check_sketches(rel, spec, part, d);
+	sift_f2_check_section_sums(rel, part);
 	check_sections(rel, spec, d, part, (uint32) e->part_id, granule_rows);
 }
 
@@ -269,14 +297,16 @@ sift_f2_check_keys(Relation rel)
 		{
 			MemoryContext old = MemoryContextSwitchTo(part_cx);
 
-			check_part(rel, spec, &mr.entries[i], &pd[p], &granules, &rows);
+			sift_f2_check_part(rel, spec, &mr.entries[i], &pd[p], &granules, &rows);
 			MemoryContextSwitchTo(old);
 			MemoryContextReset(part_cx);
 		}
 		parts += np;
 		pfree(pd);
+		sift_f2_check_l0(rel, spec, &mr.entries[i]);
 	}
 	MemoryContextDelete(part_cx);
+	sift_f2_check_objects(rel);
 	return psprintf("parts=%llu granules=%llu rows=%llu exact", (unsigned long long) parts, (unsigned long long) granules, (unsigned long long) rows);
 }
 

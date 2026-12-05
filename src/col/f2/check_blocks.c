@@ -5,7 +5,8 @@
  * page; a block with none is a leak, what a failed write left allocated.
  *
  * The owners are one byte for each block of a window that the maintenance budget bounds, and the pass walks the relation once for each window. It needs the relation to itself against writers
- * (ShareLock, taken without waiting: a writer between the allocation of an extent and the commit that names it would be an orphan): busy, or on a standby, it says nothing. The leaks are
+ * (ShareLock, taken without waiting: a writer between the allocation of an extent and the commit that names it would be an orphan): busy, or on a standby, it is left out with a NOTICE that says
+ * so; a read-only transaction checks the owners and counts no leak (the pool of metadata pages is not given back), and says so too. The leaks are
  * reported only when the pass named every extent the relation holds: parts in an object store, column delta chains of a part, shard directories and the wide values of a sift_table (named by
  * their granules only) are not named, so the blocks they hold would be taken for leaks.
  */
@@ -503,9 +504,9 @@ walk(BlockMap *m)
 }
 
 static void
-check_windows(Relation rel)
+check_windows(Relation rel, bool leaks)
 {
-	BlockMap	m = {.rel = rel,.meta = sift_col_meta_read(rel),.complete = sift_fsm_names_all_extents(rel) && !sift_fsm_sweep_due(rel)};
+	BlockMap	m = {.rel = rel,.meta = sift_col_meta_read(rel),.complete = leaks && sift_fsm_names_all_extents(rel) && !sift_fsm_sweep_due(rel)};
 	Size		budget = Min(Max(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2), (Size) (1024 * 1024)), (Size) 256 << 20);
 	MemoryContext walk_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 check blocks window");
 	MemoryContext old;
@@ -529,22 +530,34 @@ check_windows(Relation rel)
 	MemoryContextDelete(walk_cx);
 }
 
+/* The pass, or the part of it, left out: said, so that a check that found nothing is not taken for one that looked everywhere */
+static void
+left_out(Relation rel, const char *what, const char *why)
+{
+	ereport(NOTICE, (errmsg("sift relation \"%s\": %s were not checked, as %s", RelationGetRelationName(rel), what, why),
+					 errhint("Run sift.check on the primary in a read-write transaction to check them.")));
+}
+
 void
 sift_f2_check_blocks(Relation rel)
 {
 	bool		held = CheckRelationLockedByMe(rel, ShareLock, true);
 
-	/* the pages of the metadata pool are named by no page until the pool gives them back to the free list, which writes */
-	if (RecoveryInProgress() || XactReadOnly || (!held && !ConditionalLockRelation(rel, ShareLock)))
+	if (RecoveryInProgress() || (!held && !ConditionalLockRelation(rel, ShareLock)))
 	{
-		ereport(DEBUG1, (errmsg("sift index \"%s\": the block ownership is not checked, the relation is being written, the transaction is read-only or on a standby",
-								RelationGetRelationName(rel))));
+		left_out(rel, "the owners of its blocks", RecoveryInProgress() ? "the server is a standby, whose replay writes the relation" : "another session is writing the relation");
 		return;
 	}
-	sift_fsm_meta_pool_drain(rel);
-	if (!sift_xid_unassignable() && sift_fsm_sweep_due(rel))
-		(void) sift_fsm_sweep_orphans(rel);
-	check_windows(rel);
+	/* the pages of the metadata pool are named by no page until the pool gives them back to the free list, which writes: a read-only transaction counts no block as a leak */
+	if (XactReadOnly)
+		left_out(rel, "the blocks that nothing names", "the transaction is read-only");
+	else
+	{
+		sift_fsm_meta_pool_drain(rel);
+		if (!sift_xid_unassignable() && sift_fsm_sweep_due(rel))
+			(void) sift_fsm_sweep_orphans(rel);
+	}
+	check_windows(rel, !XactReadOnly);
 	if (!held)
 		UnlockRelation(rel, ShareLock);
 }

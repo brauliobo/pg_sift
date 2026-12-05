@@ -1,0 +1,113 @@
+-- sift.check decodes every chunk of a granule, reads every section, scope summary, projection part, micro-slab and wide value against what describes it: one byte damaged where no
+-- checksum covers it, or a section written again with a value its checksum covers and its meaning rules out, is a problem of the check and never a crash.
+SET client_min_messages = warning;
+\set VERBOSITY terse
+SET sift.test_create_format1 = off;
+CREATE FUNCTION check_flip(regclass, int, int, int) RETURNS text AS '$libdir/pg_sift', 'sift_test_check_flip' LANGUAGE C STRICT;
+CREATE FUNCTION check_rewrite(regclass, int, int) RETURNS text AS '$libdir/pg_sift', 'sift_test_check_rewrite' LANGUAGE C STRICT;
+CREATE FUNCTION dec_damage(regclass, int) RETURNS void AS '$libdir/pg_sift', 'sift_test_dec_damage' LANGUAGE C STRICT;
+CREATE FUNCTION problems(regclass, text) RETURNS text LANGUAGE sql AS $$
+	SELECT count(*) || ' ' || coalesce(bool_or(problem || ' ' || coalesce(detail, '') LIKE $2)::text, 'none') FROM sift.check($1) $$;
+-- a table of every kind of column, written as one part: 0 id, 1 a decimal double, 2 a double of many digits, 3 strings of their own, 4 a few strings, 5 a boolean, 6 a numeric, 7 a uuid
+CREATE FUNCTION kinds(name text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+	EXECUTE format('CREATE TABLE %I (id int, f float8, r float8, t text, c text, b bool, n numeric(10, 2), u uuid) USING sift_table WITH (autovacuum_enabled = false)', name);
+	EXECUTE format($q$INSERT INTO %I SELECT i, i * 0.25, sin(i), md5(i::text) || 'x', 'v' || i %% 5, i %% 3 = 0, i / 7.0, md5(i::text)::uuid
+		FROM generate_series(1, 20000) i$q$, name);
+END $$;
+
+-- a byte of the chunk of a column of the first granule, on a fresh table each: the encoding, then what sift.check says. The bytes are those of the headers, lengths and first values of each
+-- encoding (int delta, split-bits doubles, ALP_RD, symbol table strings, dictionary codes, packed booleans, numeric): a byte of a value that stays a value inside the zone of its column (a uuid, a
+-- packed integer between the least and the greatest) no check can tell from the right one without a checksum of the chunk, which format 2.0 does not keep
+CREATE FUNCTION chunk_case(col int, off int) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+	enc text;
+	res text;
+BEGIN
+	PERFORM kinds('kc');
+	enc := check_flip('kc', 0, col, off);
+	res := problems('kc', '%');
+	DROP TABLE kc;
+	RETURN enc || ': ' || res;
+END $$;
+
+SELECT kinds('k0');
+SELECT problems('k0', '%');
+DROP TABLE k0;
+SELECT c, o, chunk_case(c, o) FROM (VALUES (0, 0), (0, 8), (1, 0), (1, 8), (1, 16), (2, 0), (2, 8), (3, 0), (3, 8), (3, 16), (4, 0), (4, 8), (4, 16), (5, 0), (5, 8), (5, 16), (6, 8),
+	(6, 16)) v(c, o) ORDER BY c, o;
+
+-- a section written again with its checksum: 0 a null count of a zone, 1 a code of a cube past the dictionary, 2 a set of distinct values of a cube, 3 two strings of a dictionary out of
+-- order, 4 the first key mark, 5 the end of the addresses of the first granule
+CREATE FUNCTION rewrite_case(mode int, col int, rel text DEFAULT 'kinds') RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+	what text;
+	res text;
+BEGIN
+	IF rel = 'kinds' THEN
+		PERFORM kinds('kr');
+		rel := 'kr';
+	ELSE
+		CREATE TABLE kr (id int, g text, m int, d int) WITH (autovacuum_enabled = false);
+		INSERT INTO kr SELECT i, 'g' || i % 7, i % 100, i % 13 FROM generate_series(1, 20000) i;
+		CREATE INDEX kr_idx ON kr USING sift_col (id, g, m, d) WITH (key_order = 'id');
+		rel := 'kr_idx';
+	END IF;
+	what := check_rewrite(rel::regclass, mode, col);
+	res := problems(rel::regclass, '%');
+	DROP TABLE kr;
+	RETURN what || ': ' || res;
+END $$;
+SELECT rewrite_case(0, 1);
+SELECT rewrite_case(3, -1);
+SELECT rewrite_case(1, 0);
+SELECT rewrite_case(2, 0);
+SELECT rewrite_case(5, 0);
+SELECT rewrite_case(0, 0, 'index');
+SELECT rewrite_case(2, 0, 'index');
+SELECT rewrite_case(4, 0, 'index');
+SELECT rewrite_case(5, 0, 'index');
+
+-- a byte of the summary of a scope, past its header: 60000 rows of 20000 entities make a summary larger than the header page, whose stream is on pages that keep no checksum
+CREATE TABLE eg (entity_id int NOT NULL, group_id int NOT NULL, PRIMARY KEY (entity_id, group_id)) WITH (autovacuum_enabled = false);
+INSERT INTO eg SELECT e, 1 + e % 300 FROM generate_series(1, 20000) e;
+CREATE INDEX eg_col ON eg USING sift_col (entity_id, group_id) WITH (track_changes = 'ctid');
+CREATE TABLE fs (id int PRIMARY KEY, entity_id int NOT NULL, m int NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO fs SELECT i, 1 + i % 20000, i % 100 FROM generate_series(1, 60000) i; -- a summary past the header page
+CREATE INDEX fs_col ON fs USING sift_col (entity_id, id, m) WITH (scope = 'group_id: entity_id -> eg(entity_id, group_id)', track_changes = 'ctid');
+VACUUM fs, eg;
+SELECT problems('fs_col', '%');
+SELECT check_flip('fs_col', 2, 0, 200);
+SELECT problems('fs_col', '%');
+DROP TABLE fs, eg;
+
+-- a byte of a chunk of a part of a projection
+CREATE TABLE pc (id bigint, tenant int, status text, amount bigint);
+CREATE INDEX pc_idx ON pc USING sift_col (id, tenant, status, amount) WITH (key_order = 'id');
+INSERT INTO pc SELECT i, i % 5, (ARRAY['new', 'open', 'closed'])[1 + i % 3], i % 50 FROM generate_series(1, 20000) i;
+SELECT sift.create_projection('pc_idx', 'pc_sort', 'ORDER BY amount, id');
+VACUUM pc;
+SELECT problems('pc_idx', '%');
+SELECT check_flip('pc_idx', 1, 0, 0);
+SELECT problems('pc_idx', '%');
+DROP TABLE pc;
+
+-- a batch of the micro-slab that claims rows it does not hold
+CREATE TABLE sl (id int, n bigint) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO sl SELECT i, i * 7 FROM generate_series(1, 50) i;
+SELECT problems('sl', '%');
+SELECT dec_damage('sl', 2);
+SELECT problems('sl', '%');
+DROP TABLE sl;
+
+-- a byte of the first page of a wide value
+CREATE FUNCTION wide(i int) RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT string_agg(md5((i * 10000 + j)::text), '') FROM generate_series(1, 2048) j $$;
+CREATE TABLE wv (id int, v text) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO wv SELECT i, CASE WHEN i % 1000 = 1 THEN wide(i) END FROM generate_series(1, 20000) i;
+SELECT problems('wv', '%');
+SELECT check_flip('wv', 3, 0, 100);
+SELECT problems('wv', '%wide value%');
+DROP TABLE wv;
+
+DROP FUNCTION chunk_case(int, int), rewrite_case(int, int, text), kinds(text), wide(int), problems(regclass, text), check_flip(regclass, int, int, int), check_rewrite(regclass, int, int),
+	dec_damage(regclass, int);

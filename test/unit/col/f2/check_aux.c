@@ -16,7 +16,8 @@
 
 static SiftGranuleDesc dir[2] = {{.nrows = 3,.data_len = 100}, {.nrows = 2,.data_len = 100,.flags = SIFT_GDESC_ALL_FROZEN}};
 static const SiftKeySpec km_spec = {.ncols = 1,.key_bytes = 16,.cols = {{.kind = SIFT_KK_INT8}}};
-static const SiftAuxPart part = {.ngranules = 2,.ncols = 2,.dir = dir,.km_spec = &km_spec};
+static const uint32 dict_n[2] = {8, 0};
+static const SiftAuxPart part = {.ngranules = 2,.ncols = 2,.dir = dir,.km_spec = &km_spec,.dict_n = dict_n};
 
 /* The section is accepted as it is, and refused once mutate has changed a copy of it (of its len, or len - shrink bytes), for the reason want names when it is not NULL */
 static void
@@ -181,6 +182,76 @@ preagg_dist_tail_past(uint8 *b)
 	preagg_set_ref(b, (SiftPreaggDistRef) {.off = 1,.len = 4,.mode = SIFT_PDIST_U32_LIST});
 }
 
+/* A code of the set past the 8 strings of the dictionary of its column */
+static void
+preagg_code_past(uint8 *b)
+{
+	put32(b, PA_DIST, 8);
+}
+
+/* A list of two codes that do not ascend */
+static void
+preagg_codes_descend(uint8 *b)
+{
+	preagg_set_ref(b, (SiftPreaggDistRef) {.off = 0,.len = 8,.mode = SIFT_PDIST_U32_LIST});
+	put32(b, PA_DIST, 3);
+	put32(b, PA_DIST + 4, 2);
+}
+
+/* A bitmap of the codes one byte long, which 8 strings make, with a bit past them: a byte is the most of 8 strings, so the bitmap is of another dictionary */
+static void
+preagg_bitmap_long(uint8 *b)
+{
+	preagg_set_ref(b, (SiftPreaggDistRef) {.off = 0,.len = 2,.mode = SIFT_PDIST_DICT_BM});
+}
+
+/* A list of 1 integer whose count says 2 */
+static void
+preagg_ints_count(uint8 *b)
+{
+	preagg_set_ref(b, (SiftPreaggDistRef) {.off = 0,.len = 4,.mode = SIFT_PDIST_I64_LIST,.count = 2});
+}
+
+static void
+preagg_dim_set(uint8 *b, uint16 leaf, uint8 kind)
+{
+	SiftPreaggCubeDesc cd;
+
+	memcpy(&cd, b + PA_CUBE, sizeof(cd));
+	cd.dim_leaf[0] = leaf;
+	cd.dim_kind[0] = kind;
+	memcpy(b + PA_CUBE, &cd, sizeof(cd));
+}
+
+static void
+preagg_dim_past(uint8 *b)
+{
+	preagg_dim_set(b, 2, SIFT_PDIM_INT64);
+}
+
+static void
+preagg_dim_kind(uint8 *b)
+{
+	preagg_dim_set(b, 0, 9);
+}
+
+/* A string dimension of the column that has no dictionary */
+static void
+preagg_dim_no_dict(uint8 *b)
+{
+	preagg_dim_set(b, 1, SIFT_PDIM_DICT32);
+}
+
+/* A string dimension whose key is past the dictionary */
+static void
+preagg_key_past(uint8 *b)
+{
+	int64		k = 8;
+
+	preagg_dim_set(b, 0, SIFT_PDIM_DICT32);
+	memcpy(b + PA_CELLS + offsetof(SiftPreaggGroupHdr, keys), &k, sizeof(k));
+}
+
 static void
 preagg_cube_set(uint8 *b, uint8 bin_meas, double c0, double c1)
 {
@@ -216,7 +287,7 @@ test_tables(void)
 {
 	SiftZone	zones[4];
 	SiftTidIndexEntry tix[2] = {{1, 3, 0}, {4, 5, 0}};
-	uint32		ends[2] = {50, 100};
+	uint32		ends[2] = {64, 100};
 	SiftRowVer	vers[3] = {{0}};
 	SiftVariantExcSummary excs[2] = {{.granule = 0,.col = 1}, {.granule = 1,.col = 0}};
 	SiftRangeZone rz[2] = {{.granule = 0,.col = 0}, {.granule = 1,.col = 1}};
@@ -365,9 +436,10 @@ bins_refused(const uint8 *pa, void (*mutate) (uint8 *buf))
 static void
 test_preagg(void)
 {
-	uint8		pa[PA_LEN];
+	uint8		pa[PA_LEN],
+				pa4[PA_LEN + 4] = {0};
 	SiftPreaggSecHdr h = {.magic = SIFT_PREAGG_MAGIC,.version = SIFT_PREAGG_VERSION,.ncubes = 1,.ngranules = 2,.cubes_off = PA_CUBE,.dist_off = PA_DIST};
-	SiftPreaggCubeDesc cd = {.ndims = 1,.ndistinct = 1,.gran_dir_off = PA_DIR,.cells_off = PA_CELLS};
+	SiftPreaggCubeDesc cd = {.ndims = 1,.ndistinct = 1,.gran_dir_off = PA_DIR,.cells_off = PA_CELLS,.dim_kind = {SIFT_PDIM_INT64}};
 	SiftPreaggDistRef ref = {.off = 0,.len = 4,.mode = SIFT_PDIST_U32_LIST};
 
 	memset(pa, 0, sizeof(pa));
@@ -382,6 +454,15 @@ test_preagg(void)
 	expect_err(SEC_PREAGG, "pre-aggregates patched on disk", pa, PA_LEN, preagg_patched_on_disk, 0, "has a mode");
 	expect_err(SEC_PREAGG, "pre-aggregates set tail", pa, PA_LEN, preagg_dist_tail_past, 0, "lies past their end");
 	expect_err(SEC_PREAGG, "pre-aggregates bins of no measure", pa, PA_LEN, preagg_bins_no_measure, 0, "has bins");
+	expect_err(SEC_PREAGG, "pre-aggregates code past the dictionary", pa, PA_LEN, preagg_code_past, 0, "inside the dictionary");
+	expect_err(SEC_PREAGG, "pre-aggregates bitmap of another dictionary", pa, PA_LEN, preagg_bitmap_long, 0, "one bit for each string");
+	expect_err(SEC_PREAGG, "pre-aggregates integers counted past", pa, PA_LEN, preagg_ints_count, 0, "a length its values cannot have");
+	expect_err(SEC_PREAGG, "pre-aggregates dimension past the columns", pa, PA_LEN, preagg_dim_past, 0, "no column of the part");
+	expect_err(SEC_PREAGG, "pre-aggregates dimension kind", pa, PA_LEN, preagg_dim_kind, 0, "no column of the part");
+	expect_err(SEC_PREAGG, "pre-aggregates string dimension with no dictionary", pa, PA_LEN, preagg_dim_no_dict, 0, "no column of the part");
+	expect_err(SEC_PREAGG, "pre-aggregates key past the dictionary", pa, PA_LEN, preagg_key_past, 0, "a key its dimension cannot hold");
+	memcpy(pa4, pa, PA_LEN);
+	expect_err(SEC_PREAGG, "pre-aggregates codes descend", pa4, sizeof(pa4), preagg_codes_descend, 0, "does not ascend");
 	cd.nmeasures = 1;
 	memcpy(pa + PA_CUBE, &cd, sizeof(cd));
 	SIFT_CHECKF(!bins_refused(pa, preagg_bins_no_measure), "finite ascending cuts of a measure pass the check of the bins");
