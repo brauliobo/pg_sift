@@ -208,7 +208,7 @@ merge_keys_serial(const SiftScopeMergeJob *job, const uint32 *slice_base,
 
 /* The per-entity months of every source merged in one k-way heap pass */
 static SiftScopeSection
-merge_entity_months(const SiftScopeMergeJob *job, SiftScopePool *pool, bool *have_pool, uint64 pool_limit)
+merge_entity_months(const SiftScopeMergeJob *job, SiftScopePool *pool, uint64 pool_limit)
 {
 	SiftScopeSection *secs = palloc(sizeof(SiftScopeSection) * job->nsrc);
 	uint32		nsecs = 0;
@@ -224,7 +224,6 @@ merge_entity_months(const SiftScopeMergeJob *job, SiftScopePool *pool, bool *hav
 		SiftScopeWrite em_wr = {.append = sift_scpool_write_cb, .arg = pool};
 
 		sift_scpool_init(pool, CurrentMemoryContext, pool_limit);
-		*have_pool = true;
 		sift_em_merge_sections(secs, nsecs, &em_wr);
 		res = sift_scpool_section(pool);
 	}
@@ -241,9 +240,9 @@ entity_months_kept(const SiftScopeSection *sec, uint64 nrows)
 	return sift_em_nentries(sec) <= nrows / SIFT_ENT_MONTH_MIN_ROWS;
 }
 
-void
-sift_scope_merge_with(const SiftScopeMergeJob *job, StringInfo out,
-					  SiftScopeMergeKeysFn keys_fn, void *arg)
+/* The object of the sources up to the per-key work of keys_fn: the merged slices go out (and their pools close) before it, the per-entity months after it */
+static void
+merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKeysFn keys_fn, void *arg, MergeL0 *l0, SiftScopePool *em_pool)
 {
 	const SiftScopeMeta *m0 = job->src[0].meta;
 	const uint32 total = job->nparts == 0 ? 0 : job->parts[job->nparts - 1].base_granule_idx + job->parts[job->nparts - 1].ngranules;
@@ -251,9 +250,6 @@ sift_scope_merge_with(const SiftScopeMergeJob *job, StringInfo out,
 		sift_scope_inline_pool_cap((uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1));
 	uint32	   *slice_base = palloc(sizeof(uint32) * job->nsrc);
 	SiftScopeSection *routes = palloc(sizeof(SiftScopeSection) * job->nsrc);
-	SiftScopePool em_pool = {0};
-	bool		have_em_pool = false;
-	MergeL0		l0;
 	SiftEmit	em;
 	SiftEmitStream *st;
 	uint32		nroutes = 0;
@@ -273,7 +269,7 @@ sift_scope_merge_with(const SiftScopeMergeJob *job, StringInfo out,
 		if (job->src[s].meta->ent_route.len > 0)
 			routes[nroutes++] = job->src[s].meta->ent_route;
 	}
-	merge_slices(job, pool_limit, slice_base, &l0);
+	merge_slices(job, pool_limit, slice_base, l0);
 
 	memset(&em, 0, sizeof(em));
 	em.hdr = m0->hdr;
@@ -292,10 +288,10 @@ sift_scope_merge_with(const SiftScopeMergeJob *job, StringInfo out,
 	em.nrollups_meta = m0->nrollups_meta;
 	em.parts = job->parts;
 	em.pairs = job->pm;
-	em.l0 = sift_scpool_section(&l0.pool);
+	em.l0 = sift_scpool_section(&l0->pool);
 	em.l0_entries = NULL;
-	em.l0_entries_sec = sift_scpool_section(&l0.entries_pool);
-	em.l0_nentries = l0.n;
+	em.l0_entries_sec = sift_scpool_section(&l0->entries_pool);
+	em.l0_nentries = l0->n;
 	em.dict = m0->dict;
 	em.route_union = routes;
 	em.route_nunion = nroutes;
@@ -304,8 +300,8 @@ sift_scope_merge_with(const SiftScopeMergeJob *job, StringInfo out,
 	sift_emit_stream_set_peak(st, root_cx, job->peak_bytes);
 	merge_sample_peak(job, root_cx);
 	/* SEC_SCOPE_L0_SLICE is already emitted; release L0 pools before per-key work */
-	sift_scpool_close(&l0.pool);
-	sift_scpool_close(&l0.entries_pool);
+	sift_scpool_close(&l0->pool);
+	sift_scpool_close(&l0->entries_pool);
 	em.l0 = (SiftScopeSection) {0};
 	em.l0_entries = NULL;
 	em.l0_entries_sec = (SiftScopeSection) {0};
@@ -313,7 +309,7 @@ sift_scope_merge_with(const SiftScopeMergeJob *job, StringInfo out,
 	keys_fn(job, slice_base, total > SIFT_TOPK_COMPACT_GRANS, st, root_cx, arg);
 
 	if (all_em)
-		em.entity_month = merge_entity_months(job, &em_pool, &have_em_pool, pool_limit);
+		em.entity_month = merge_entity_months(job, em_pool, pool_limit);
 	if (!all_em || !entity_months_kept(&em.entity_month, job->spec->nrows))
 	{
 		em.entity_month = (SiftScopeSection) {0};
@@ -321,10 +317,27 @@ sift_scope_merge_with(const SiftScopeMergeJob *job, StringInfo out,
 	}
 	merge_sample_peak(job, root_cx);
 	sift_emit_stream_finish(st, &em);
-	if (have_em_pool)
-		sift_scpool_close(&em_pool);
 	pfree(slice_base);
 	pfree(routes);
+}
+
+void
+sift_scope_merge_with(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKeysFn keys_fn, void *arg)
+{
+	MergeL0		l0 = {0};
+	SiftScopePool em_pool = {0};
+
+	PG_TRY();
+	{
+		merge_with_pools(job, out, keys_fn, arg, &l0, &em_pool);
+	}
+	PG_FINALLY();
+	{
+		sift_scpool_close(&l0.pool);
+		sift_scpool_close(&l0.entries_pool);
+		sift_scpool_close(&em_pool);
+	}
+	PG_END_TRY();
 }
 
 void

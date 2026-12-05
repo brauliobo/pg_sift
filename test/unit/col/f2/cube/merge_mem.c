@@ -138,6 +138,7 @@ f8_bits(double v)
 #define M_NROLLUPS		2U
 #define M_DICT_CARD		16U
 #define M_DAY_USEC		INT64CONST(86400000000)
+#define M_BUDGET		(2U << 20)
 
 typedef struct MemWorld
 {
@@ -332,7 +333,7 @@ world_spec(const MemWorld *w, SiftScopeWrite *out_wr)
 	spec.extra_leaf[0] = 3;
 	spec.schema_hash = 42;
 	spec.meta_epoch = 1;
-	spec.mem_budget = 2U << 20;
+	spec.mem_budget = M_BUDGET;
 	spec.pool_limit = 256U << 10;
 	spec.nrows = (uint64) M_NGRANS * w->grows;
 	spec.output = out_wr;
@@ -356,9 +357,9 @@ seed_world_dict(SiftScopeBuild *b, MemWorld *w)
 	w->dmap.nmap[0] = M_DICT_CARD;
 }
 
-/* Builds granules [g0, g1) and measures peak RAM specifically during sift_scope_build_end() */
+/* Builds granules [g0, g1) within budget and measures peak RAM specifically during sift_scope_build_end() */
 static size_t
-run_build_measured(MemWorld *w, SiftScopePairMap *pm, uint32 g0, uint32 g1, RawBuf *out)
+run_build_measured(MemWorld *w, SiftScopePairMap *pm, uint32 g0, uint32 g1, uint64 budget, RawBuf *out, SiftScopeBuildStats *stats)
 {
 	SiftScopeWrite wr = {.append = rawbuf_append, .arg = out};
 	SiftScopeBuildSpec spec = world_spec(w, &wr);
@@ -367,6 +368,7 @@ run_build_measured(MemWorld *w, SiftScopePairMap *pm, uint32 g0, uint32 g1, RawB
 	size_t		base_live;
 
 	rawbuf_init(out);
+	spec.mem_budget = budget;
 	b = sift_scope_build_begin(&spec, pm);
 	seed_world_dict(b, w);
 	for (uint32 p = 0; p < M_NPARTS; p++)
@@ -379,7 +381,7 @@ run_build_measured(MemWorld *w, SiftScopePairMap *pm, uint32 g0, uint32 g1, RawB
 	append_ticks = 0;
 	sampling_mem = true;
 	InterruptPending = true;
-	sift_scope_build_end(b, NULL, NULL);
+	sift_scope_build_end(b, NULL, stats);
 	sample_mem_now();
 	InterruptPending = false;
 	sampling_mem = false;
@@ -757,17 +759,26 @@ run_scale(uint32 nkeys, bool run_byte_parity)
 	RawBuf		serial_buf,
 				p0_buf,
 				p1_buf,
-				merged_buf;
+				merged_buf,
+				tight_buf;
+	SiftScopeBuildStats tight = {0};
 	ScaleMetrics m = {0};
 	char		label[64];
 
-	m.build_end_peak = run_build_measured(w, pm, 0, M_NGRANS, &serial_buf);
-	(void) run_build_measured(w, pm, 0, M_NGRANS / 2, &p0_buf);
-	(void) run_build_measured(w, pm, M_NGRANS / 2, M_NGRANS, &p1_buf);
+	m.build_end_peak = run_build_measured(w, pm, 0, M_NGRANS, M_BUDGET, &serial_buf, NULL);
+	(void) run_build_measured(w, pm, 0, M_NGRANS / 2, M_BUDGET, &p0_buf, NULL);
+	(void) run_build_measured(w, pm, M_NGRANS / 2, M_NGRANS, M_BUDGET, &p1_buf, NULL);
 	m.merge_peak = run_merge_measured(w, pm, &p0_buf, &p1_buf, &merged_buf);
 
 	snprintf(label, sizeof(label), "nkeys=%u", nkeys);
 	verify_full_parity(&serial_buf, &merged_buf, w->base_mo, label);
+
+	(void) run_build_measured(w, pm, 0, M_NGRANS, 64U << 10, &tight_buf, &tight);
+	SIFT_CHECKF(tight.l2_spills > 0 && tight.evictions > 0, "%s: a 64 KiB budget drops level-2 months (%llu) and evicts nodes (%llu)",
+				label, (unsigned long long) tight.l2_spills, (unsigned long long) tight.evictions);
+	snprintf(label, sizeof(label), "nkeys=%u l2 from l1", nkeys);
+	verify_full_parity(&serial_buf, &tight_buf, w->base_mo, label);
+	rawbuf_free(&tight_buf);
 	if (run_byte_parity)
 		test_byte_parity_and_abort(&serial_buf);
 

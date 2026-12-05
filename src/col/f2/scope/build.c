@@ -143,6 +143,7 @@ sift_f2s_obj_limit(void)
 	return sift_scope_inline_pool_cap((uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1));
 }
 
+/* The object in obj packed into chunks and written as the summary of scope ord; obj is closed before the packed bytes go to the relation */
 SiftManifestScopeRef
 sift_f2s_write_object(Relation rel, int ord, ScopeObjectOutput *obj, uint64 len, uint64 gen, uint32 nkeys,
 			 ScopeChunkReader *old_ctree, const bool *chunk_dirty, bool prebuilt)
@@ -155,27 +156,35 @@ sift_f2s_write_object(Relation rel, int ord, ScopeObjectOutput *obj, uint64 len,
 
 	(void) len;
 	initStringInfo(&packed.bytes);
-	if (prebuilt)
-		sift_scope_ctree_pack_prebuilt(&raw, &pw);
-	else
-		sift_scope_ctree_pack(&raw, &pw, old_ctree, chunk_dirty);
-	sift_f2s_obj_close(obj);
-	if (packed.file != NULL)
+	PG_TRY();
 	{
-		section.len = pw.len;
-		section.fill = sift_f2_scope_file_read;
-		section.fill_arg = packed.file;
+		if (prebuilt)
+			sift_scope_ctree_pack_prebuilt(&raw, &pw);
+		else
+			sift_scope_ctree_pack(&raw, &pw, old_ctree, chunk_dirty);
+		sift_f2s_obj_close(obj);
+		if (packed.file != NULL)
+		{
+			section.len = pw.len;
+			section.fill = sift_f2_scope_file_read;
+			section.fill_arg = packed.file;
+		}
+		else
+		{
+			section.data = packed.bytes.data;
+			section.len = packed.bytes.len;
+		}
+		ref = sift_f2s_write_summary(rel, ord, &section, gen, nkeys);
 	}
-	else
+	PG_FINALLY();
 	{
-		section.data = packed.bytes.data;
-		section.len = packed.bytes.len;
+		sift_f2s_obj_close(obj);
+		if (packed.file != NULL)
+			BufFileClose(packed.file);
+		else if (packed.bytes.data != NULL)
+			pfree(packed.bytes.data);
 	}
-	ref = sift_f2s_write_summary(rel, ord, &section, gen, nkeys);
-	if (packed.file != NULL)
-		BufFileClose(packed.file);
-	else
-		pfree(packed.bytes.data);
+	PG_END_TRY();
 	return ref;
 }
 

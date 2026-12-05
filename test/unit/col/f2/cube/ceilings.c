@@ -373,7 +373,7 @@ test_inline_pool_cap(void)
 				(unsigned long long) cap, (Size) (MaxAllocSize / 2));
 }
 
-/* 6. H2: lazy excl out of SiftKeyRec + evict.c must not spill when temp_file_limit == 0. */
+/* 6. H2: lazy excl out of SiftKeyRec + evict.c writes no temp file when temp_file_limit == 0. */
 static void
 test_h2_lazy_excl_and_tfl0(void)
 {
@@ -408,7 +408,6 @@ test_h2_lazy_excl_and_tfl0(void)
 
 		k->ord = i;
 		k->scope_key = pm->scope_keys[i];
-		k->spill.file = -1;
 		k->ring = MemoryContextAllocZero(b->mcxt, sizeof(SiftTopKHeap));
 		sift_scube_init(&k->l1_all, sh);
 		sift_scube_init(&k->l2_all, sh);
@@ -422,10 +421,11 @@ test_h2_lazy_excl_and_tfl0(void)
 		b->nactive++;
 		sift_sbld_account(b, k);
 	}
+	pgshim_buffile_reset_stats();
 	sift_sbld_evict_if_over(b);
-	SIFT_CHECKF(b->stats.l2_spills == 0 && b->spills == NULL,
-				"H2: evict.c attempted spill under temp_file_limit=0 (spills=%llu)",
-				(unsigned long long) b->stats.l2_spills);
+	SIFT_CHECKF(pgshim_buffile_creates() == 0 && b->l2m_live <= b->budget,
+				"H2: evict.c wrote a temp file under temp_file_limit=0 or kept %llu level-2 bytes over a %llu budget (drops=%llu)",
+				(unsigned long long) b->l2m_live, (unsigned long long) b->budget, (unsigned long long) b->stats.l2_spills);
 	temp_file_limit = saved_tfl;
 	sift_scube_free(&c);
 	sift_spm_free(pm);

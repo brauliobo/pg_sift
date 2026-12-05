@@ -1,6 +1,6 @@
 /*
  * col/f2/cube/build_end.c - finalization of a scope summary build: sorts L1 nodes,
- * spills/unspills L2 month & day cubes, builds yearly rollups and entity-month summary,
+ * sums again the L2 month & day cubes that left memory, builds yearly rollups and entity-month summary,
  * and emits the v2 scope object. Portable (core/host.h only).
  */
 /* check-memory: allow-allocs arrays follow keys and L1 nodes of one build */
@@ -170,11 +170,14 @@ decode_end_block(const SiftScopeBuild *b, const SiftScopeL1Node *nd, const char 
 {
 	SiftScopeCubeAcc c;
 
-	SIFT_INVARIANT(nd->all_cube_off <= blk_len && nd->all_cube_len <= blk_len - nd->all_cube_off &&
-				   sift_scube_read(blk + nd->all_cube_off, nd->all_cube_len, &c),
-				   "scope build: damaged L1 all cube during coalesce");
-	sift_scube_merge(c_all, &c, NULL);
-	sift_scube_free(&c);
+	if (c_all != NULL)
+	{
+		SIFT_INVARIANT(nd->all_cube_off <= blk_len && nd->all_cube_len <= blk_len - nd->all_cube_off &&
+					   sift_scube_read(blk + nd->all_cube_off, nd->all_cube_len, &c),
+					   "scope build: damaged L1 all cube during coalesce");
+		sift_scube_merge(c_all, &c, NULL);
+		sift_scube_free(&c);
+	}
 
 	if (nd->nmonths > 0)
 	{
@@ -220,13 +223,31 @@ decode_end_block(const SiftScopeBuild *b, const SiftScopeL1Node *nd, const char 
 			sift_smonth_init(&(*c_excl)->months);
 			sift_sday_init(&(*c_excl)->days);
 		}
-		sift_scube_merge(&(*c_excl)->all, &ea, NULL);
+		if (c_all != NULL)
+			sift_scube_merge(&(*c_excl)->all, &ea, NULL);
 		sift_smonth_merge(&(*c_excl)->months, b->spec.shape, &em, NULL);
 		sift_sday_merge(&(*c_excl)->days, b->spec.shape, &ed, NULL);
 		sift_scube_free(&ea);
 		sift_smonth_free(&em);
 		sift_sday_free(&ed);
 	}
+}
+
+/* The month/day cubes of level 2 of a key that left memory (evict.c), summed again from the level-1 nodes it wrote; its all cubes stayed */
+static void
+l2_from_nodes(const SiftScopeBuild *b, KeyAcc *k, const SiftScopeSection *l1_sec, const NodeRec *nodes, uint32 n)
+{
+	EndNodeBuf	nb = {0};
+
+	for (uint32 j = 0; j < n; j++)
+	{
+		CHECK_FOR_INTERRUPTS();
+		load_end_node(&nb, l1_sec, &nodes[j]);
+		decode_end_block(b, &nodes[j].d, nb.blk, nb.blk_len, NULL, &k->l2_months, &k->l2_days, &k->excl);
+	}
+	if (nb.buf != NULL)
+		pfree(nb.buf);
+	k->l2_from_l1 = false;
 }
 
 static uint32
@@ -330,19 +351,18 @@ coalesce_end_run(const SiftScopeBuild *b, const SiftScopeSection *l1_sec,
 	return j;
 }
 
-/* Streams coalesced L1 nodes for one key with O(1) L1 block RAM via a bounded local pool */
+/* Streams coalesced L1 nodes for one key with O(1) L1 block RAM via the bounded pool coal_pool */
 static void
-emit_key_nodes_coalesced_stream(const SiftScopeBuild *b, SiftEmitStream *st, const SiftScopeSection *l1_sec,
-								const NodeRec *ev_nodes, uint32 ev_n,
-								const NodeRec *final_node, const StringInfoData *final_blk,
-								uint64 pool_limit, uint32 *remap,
-								uint32 *out_nnodes, uint32 *out_final, uint64 *out_member_total)
+emit_key_nodes_coalesced_pool(const SiftScopeBuild *b, SiftEmitStream *st, const SiftScopeSection *l1_sec,
+							  const NodeRec *ev_nodes, uint32 ev_n,
+							  const NodeRec *final_node, const StringInfoData *final_blk,
+							  uint64 pool_limit, uint32 *remap, SiftScopePool *coal_pool,
+							  uint32 *out_nnodes, uint32 *out_final, uint64 *out_member_total)
 {
 	const uint32 raw_n = ev_n + (final_node != NULL ? 1 : 0);
 	const uint64 coal_limit = temp_file_limit == 0 ? (uint64) (MaxAllocSize / 2) - 1 :
 		Min(pool_limit, (uint64) SIFT_EMIT_STREAM_POOL_CAP);
 	CoalescedRec *cn = palloc0(sizeof(CoalescedRec) * raw_n);
-	SiftScopePool coal_pool = {0};
 	SiftScopeSection coal_sec = {0};
 	bool		have_coal = false;
 	uint32		nout = 0,
@@ -382,13 +402,13 @@ emit_key_nodes_coalesced_stream(const SiftScopeBuild *b, SiftEmitStream *st, con
 								 j, &cur, &next, &dst->node, &blk);
 			if (!have_coal)
 			{
-				sift_scpool_init(&coal_pool, CurrentMemoryContext, coal_limit);
+				sift_scpool_init(coal_pool, CurrentMemoryContext, coal_limit);
 				have_coal = true;
 			}
-			dst->block_off = coal_pool.len;
+			dst->block_off = coal_pool->len;
 			dst->block_len = (uint32) blk.len;
 			dst->src = COAL_SRC_POOL;
-			sift_scpool_append(&coal_pool, blk.data, (uint64) blk.len);
+			sift_scpool_append(coal_pool, blk.data, (uint64) blk.len);
 			pfree(blk.data);
 		}
 		else
@@ -411,7 +431,7 @@ emit_key_nodes_coalesced_stream(const SiftScopeBuild *b, SiftEmitStream *st, con
 	if (nout > 1)
 		qsort(cn, nout, sizeof(CoalescedRec), coalesced_cmp);
 	if (have_coal)
-		coal_sec = sift_scpool_section(&coal_pool);
+		coal_sec = sift_scpool_section(coal_pool);
 	for (uint32 j = 0; j < nout; j++)
 	{
 		SiftKeyNodeRec nr = {0};
@@ -436,12 +456,31 @@ emit_key_nodes_coalesced_stream(const SiftScopeBuild *b, SiftEmitStream *st, con
 		for (uint32 q = 0; q < cn[j].node.nrefs; q++)
 			remap[cn[j].first_arrival + q] = final++;
 	}
-	if (have_coal)
-		sift_scpool_close(&coal_pool);
 	pfree(cn);
 	*out_nnodes = nout;
 	*out_final = final;
 	*out_member_total = mtotal;
+}
+
+static void
+emit_key_nodes_coalesced_stream(const SiftScopeBuild *b, SiftEmitStream *st, const SiftScopeSection *l1_sec,
+								const NodeRec *ev_nodes, uint32 ev_n,
+								const NodeRec *final_node, const StringInfoData *final_blk,
+								uint64 pool_limit, uint32 *remap,
+								uint32 *out_nnodes, uint32 *out_final, uint64 *out_member_total)
+{
+	SiftScopePool coal_pool = {0};
+
+	PG_TRY();
+	{
+		emit_key_nodes_coalesced_pool(b, st, l1_sec, ev_nodes, ev_n, final_node, final_blk, pool_limit, remap, &coal_pool,
+									  out_nnodes, out_final, out_member_total);
+	}
+	PG_FINALLY();
+	{
+		sift_scpool_close(&coal_pool);
+	}
+	PG_END_TRY();
 }
 
 static void
@@ -606,7 +645,6 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 	MemoryContext old = MemoryContextSwitchTo(b->mcxt);
 	MemoryContext key_cx;
 	SiftScopePool em_pool = {0};
-	bool		have_em_pool = false;
 	uint64		pool_limit = b->spec.pool_limit != 0 ? b->spec.pool_limit :
 		sift_scope_inline_pool_cap((uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1));
 
@@ -676,6 +714,7 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 	}
 	em.l0 = (SiftScopeSection) {0};
 	em.l0_entries = NULL;
+	sift_emit_stream_raise_pools(st, (b->budget - Min(b->live, b->budget)) / SIFT_EMIT_STREAM_NPOOLS);
 
 	key_cx = sift_mem_allocset_create(b->mcxt, "scope build end key");
 	for (uint32 i = 0; i < b->pm->nkeys; i++)
@@ -702,6 +741,11 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 			continue;
 		prev_cx = MemoryContextSwitchTo(key_cx);
 		rehome_key_to_cur_cx(b, k);
+		while (n < b->nnodes && b->nodes[n].pm_ord == i)
+			n++;
+		ev_n = n - first;
+		if (k->l2_from_l1)
+			l2_from_nodes(b, k, &l1_sec, &b->nodes[first], ev_n);
 		if (k->nrefs > 0)
 		{
 			has_final = true;
@@ -710,9 +754,6 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 			release_key_open_l1(k);
 		}
 		remap = palloc(sizeof(uint32) * Max(k->narrivals, 1));
-		while (n < b->nnodes && b->nodes[n].pm_ord == i)
-			n++;
-		ev_n = n - first;
 		raw_n = ev_n + (has_final ? 1 : 0);
 		sift_emit_stream_key_begin(st);
 		if (b->stats.evictions > 0 && raw_n > 1)
@@ -752,7 +793,6 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 		rec.root.key_epoch = b->spec.meta_epoch;
 		if (has_time)
 			rec.root.flags |= SIFT_L2_NULL_TIME_KNOWN | (k->has_null_time ? SIFT_L2_HAS_NULL_TIME : 0);
-		sift_sbld_unspill(b, k);
 		rec.root.row_count = k->l2_all.row_count;
 		rec.root.time_min = k->l2_all.has_time ? k->l2_all.time_min : 0;
 		rec.root.time_max = k->l2_all.has_time ? k->l2_all.time_max : 0;
@@ -831,11 +871,6 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 		MemoryContextReset(key_cx);
 	}
 	MemoryContextDelete(key_cx);
-	if (b->spills != NULL)
-	{
-		BufFileClose(b->spills);
-		b->spills = NULL;
-	}
 	sift_scpool_close(&b->l1pool);
 	if (b->nodes != NULL)
 	{
@@ -861,27 +896,32 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 	em.ndims_meta = b->spec.shape.ndims;
 	em.rollup_def = b->spec.shape.rollup;
 	em.nrollups_meta = b->spec.shape.nrollups;
-	if (b->em != NULL)
-	{
-		SiftScopeWrite em_wr = {.append = sift_scpool_write_cb, .arg = &em_pool};
-
-		sift_scpool_init(&em_pool, b->mcxt, pool_limit);
-		have_em_pool = true;
-		if (sift_em_finish(b->em, &em_wr))
-			em.entity_month = sift_scpool_section(&em_pool);
-		else
-			em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
-		b->em = NULL;
-	}
-	else
-		em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
 	em.parts = b->parts;
 	em.pairs = b->mask == NULL ? b->pm : NULL;
 	em.dict_src = &b->dict;
-	MemoryContextSwitchTo(old);
-	sift_emit_stream_finish(st, &em);
-	if (have_em_pool)
+	PG_TRY();
+	{
+		if (b->em != NULL)
+		{
+			SiftScopeWrite em_wr = {.append = sift_scpool_write_cb, .arg = &em_pool};
+
+			sift_scpool_init(&em_pool, b->mcxt, pool_limit);
+			if (sift_em_finish(b->em, &em_wr))
+				em.entity_month = sift_scpool_section(&em_pool);
+			else
+				em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
+			b->em = NULL;
+		}
+		else
+			em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
+		MemoryContextSwitchTo(old);
+		sift_emit_stream_finish(st, &em);
+	}
+	PG_FINALLY();
+	{
 		sift_scpool_close(&em_pool);
+	}
+	PG_END_TRY();
 	if (stats != NULL)
 		*stats = b->stats;
 	b->closed = true;
@@ -896,11 +936,6 @@ sift_scope_build_reset_cb(void *arg)
 	if (b->closed)
 		return;
 	b->closed = true;
-	if (b->spills != NULL)
-	{
-		BufFileClose(b->spills);
-		b->spills = NULL;
-	}
 	if (b->l0pool.file != NULL)
 	{
 		BufFileClose(b->l0pool.file);

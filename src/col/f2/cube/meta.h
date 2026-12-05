@@ -556,8 +556,8 @@ typedef struct SiftScopeBuildStats
 	uint64		row_decodes;
 	uint64		l1_flushes;
 	uint64		evictions;
-	uint64		l2_spills;		/* keys whose month cubes of level 2 went to the output pool to keep the accumulators in the budget */
-	uint64		l2_spill_bytes;
+	uint64		l2_spills;		/* keys whose month/day cubes of level 2 left memory to keep the accumulators in the budget (the end sums them from the level-1 nodes) */
+	uint64		l2_spill_bytes;	/* the bytes those cubes held: nothing is written for them */
 	uint64		peak_live;		/* the most bytes the accumulators held at the end of a granule, after eviction and spill */
 } SiftScopeBuildStats;
 

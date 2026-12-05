@@ -451,6 +451,7 @@ test_multidim_build_growth_and_spill(void)
 	SiftScopePartMapEntry parts[B_NPARTS];
 	SiftScopeMergeSrc msrc[2];
 	uint64		final_l2_b;
+	size_t		temp_b;
 	double		spill_amp,
 				l1_ratio,
 				obj_ratio,
@@ -458,14 +459,16 @@ test_multidim_build_growth_and_spill(void)
 	const uint64 total_rows = (uint64) B_NGRANS * B_GROWS;
 
 	bloat_run_build(&spec_a, pm, 0, B_NGRANS, &obj_a, &st_a);
+	pgshim_buffile_reset_stats();
 	bloat_run_build(&spec_b, pm, 0, B_NGRANS, &obj_b, &st_b);
+	temp_b = pgshim_buffile_bytes_written();
 	SIFT_CHECK(sift_scope_meta_open(&m_b, obj_b.data, (uint64) obj_b.len));
 	final_l2_b = m_b.l2.len;
 
-	spill_amp = final_l2_b > 0 ? (double) st_b.l2_spill_bytes / (double) final_l2_b : 0.0;
+	spill_amp = obj_b.len > 0 ? (double) temp_b / (double) obj_b.len : 0.0;
 	l1_ratio = st_a.l1_flushes > 0 ? (double) st_b.l1_flushes / (double) st_a.l1_flushes : 0.0;
 	obj_ratio = obj_a.len > 0 ? (double) obj_b.len / (double) obj_a.len : 0.0;
-	spill_per_row = (double) st_b.l2_spill_bytes / (double) total_rows;
+	spill_per_row = (double) temp_b / (double) total_rows;
 
 	printf("test_multidim_build_growth_and_spill:\n"
 		   "  A (nodim): obj=%d l1_flushes=%llu evictions=%llu l2_spills=%llu l2_spill_bytes=%llu peak_live=%llu\n"
@@ -477,12 +480,11 @@ test_multidim_build_growth_and_spill(void)
 		   (unsigned long long) st_b.l2_spills, (unsigned long long) st_b.l2_spill_bytes, (unsigned long long) st_b.peak_live,
 		   spill_amp, spill_per_row, l1_ratio, obj_ratio);
 
-	SIFT_CHECKF(st_b.l2_spills > 0, "expected tight mem_budget to force L2 spilling on multi-dim build");
+	SIFT_CHECKF(st_b.l2_spills > 0, "expected tight mem_budget to drop L2 month cubes on multi-dim build");
 	SIFT_CHECKF(spill_amp <= 3.0,
-				"L2 spill amplification too high: spill_bytes=%llu vs final_l2=%llu (%.2fx > 3.0x)",
-				(unsigned long long) st_b.l2_spill_bytes, (unsigned long long) final_l2_b, spill_amp);
+				"build temp amplification too high: temp_bytes=%zu vs object=%d (%.2fx > 3.0x)", temp_b, obj_b.len, spill_amp);
 	SIFT_CHECKF(spill_per_row <= 800.0,
-				"L2 spill bytes per row too high: %.1f B/row (> 800 B/row)", spill_per_row);
+				"build temp bytes per row too high: %.1f B/row (> 800 B/row)", spill_per_row);
 	SIFT_CHECKF(l1_ratio <= 2.5,
 				"L1 flush fragmentation too high: B=%llu vs A=%llu (%.2fx > 2.5x)",
 				(unsigned long long) st_b.l1_flushes, (unsigned long long) st_a.l1_flushes, l1_ratio);
@@ -681,7 +683,7 @@ test_em_sparse_early_drop(void)
 	wr = (SiftScopeWrite) {.append = bloat_strinfo_append, .arg = &out};
 	ok = sift_em_finish(em, &wr);
 	spilled_runs = pgshim_buffile_creates();
-	spilled_bytes = pgshim_buffile_bytes_written();
+	spilled_bytes = pgshim_buffile_peak_bytes_live();
 
 	printf("test_em_sparse_early_drop: ok=%d runs=%zu (<=4) spilled_bytes=%zu early_drop_bytes=%llu ratio=%.2fx (<=2.50x)\n",
 		   ok ? 1 : 0, spilled_runs, spilled_bytes, (unsigned long long) early_drop_bytes,
@@ -880,7 +882,7 @@ test_em_dense_lz4_spill_compression(void)
 	wr = (SiftScopeWrite) {.append = bloat_strinfo_append, .arg = &out};
 	ok = sift_em_finish(em, &wr);
 	spilled_runs = pgshim_buffile_creates();
-	spilled_bytes = pgshim_buffile_bytes_written();
+	spilled_bytes = pgshim_buffile_peak_bytes_live();
 
 	/* Compute uncompressed raw cube bytes for all pairs across passes */
 	initStringInfo(&raw_cb);
@@ -891,16 +893,16 @@ test_em_dense_lz4_spill_compression(void)
 		raw_cube_bytes += (uint64) raw_cb.len;
 	}
 	pfree(raw_cb.data);
-	/* Each pair is spilled across ~npasses passes (conservatively compare vs 1x merged raw_cube_bytes) */
+	/* The runs on disk at once (merged into one every few spills) against 1x merged raw_cube_bytes */
 	ratio = raw_cube_bytes > 0 ? (double) spilled_bytes / (double) raw_cube_bytes : 0.0;
 
-	printf("test_em_dense_lz4_spill_compression: ok=%d runs=%zu (>=2) spilled_bytes=%zu raw_cube_bytes=%llu ratio=%.2fx (<=0.35x)\n",
+	printf("test_em_dense_lz4_spill_compression: ok=%d runs=%zu (>=2) peak_temp_bytes=%zu raw_cube_bytes=%llu ratio=%.2fx (<=0.35x)\n",
 		   ok ? 1 : 0, spilled_runs, spilled_bytes, (unsigned long long) raw_cube_bytes, ratio);
 
 	SIFT_CHECKF(ok, "dense entity_month finish failed");
 	SIFT_CHECKF(spilled_runs >= 2, "expected dense entity_month to trigger >= 2 spills, got %zu", spilled_runs);
 	SIFT_CHECKF(ratio <= 0.35,
-				"dense entity_month spill compression ratio too high: %zu / %llu = %.2fx (> 0.35x)",
+				"dense entity_month peak temp bytes too high: %zu / %llu = %.2fx (> 0.35x)",
 				spilled_bytes, (unsigned long long) raw_cube_bytes, ratio);
 	SIFT_CHECKF(pgshim_buffile_live() == 0, "leaked BufFiles after dense merge: %zu", pgshim_buffile_live());
 

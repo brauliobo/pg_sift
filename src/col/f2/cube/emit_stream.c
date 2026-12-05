@@ -151,24 +151,23 @@ close_pool_if(SiftScopePool *p, bool *flag)
 	}
 }
 
+#define STREAM_POOLS(X) X(root_pool) X(l1_desc_pool) X(l1_hi_pool) X(topk_pool) X(mm_pool) X(l2_pool) X(year_pool) X(year_desc_pool) X(day_pool) \
+	X(day_desc_pool) X(excl_pool) X(excl_key_pool) X(excl_year_pool) X(excl_month_pool) X(excl_db_pool)
+
 static void
 close_all_pools(SiftEmitStream *st)
 {
-	close_pool_if(&st->root_pool, &st->has_root_pool);
-	close_pool_if(&st->l1_desc_pool, &st->has_l1_desc_pool);
-	close_pool_if(&st->l1_hi_pool, &st->has_l1_hi_pool);
-	close_pool_if(&st->topk_pool, &st->has_topk_pool);
-	close_pool_if(&st->mm_pool, &st->has_mm_pool);
-	close_pool_if(&st->l2_pool, &st->has_l2_pool);
-	close_pool_if(&st->year_pool, &st->has_year_pool);
-	close_pool_if(&st->year_desc_pool, &st->has_year_desc_pool);
-	close_pool_if(&st->day_pool, &st->has_day_pool);
-	close_pool_if(&st->day_desc_pool, &st->has_day_desc_pool);
-	close_pool_if(&st->excl_pool, &st->has_excl_pool);
-	close_pool_if(&st->excl_key_pool, &st->has_excl_key_pool);
-	close_pool_if(&st->excl_year_pool, &st->has_excl_year_pool);
-	close_pool_if(&st->excl_month_pool, &st->has_excl_month_pool);
-	close_pool_if(&st->excl_db_pool, &st->has_excl_db_pool);
+#define CLOSE_POOL(p) close_pool_if(&st->p, &st->has_##p);
+	STREAM_POOLS(CLOSE_POOL)
+#undef CLOSE_POOL
+}
+
+void
+sift_emit_stream_raise_pools(SiftEmitStream *st, uint64 limit)
+{
+#define RAISE_POOL(p) if (st->has_##p && st->p.file == NULL) st->p.limit = Max(st->p.limit, limit);
+	STREAM_POOLS(RAISE_POOL)
+#undef RAISE_POOL
 }
 
 static void

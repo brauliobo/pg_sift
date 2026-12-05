@@ -11,12 +11,16 @@
 
 /* Per-section inline cap before spilling to LZ4-backed BufFile (2 MiB * <=6 buffered sections <= 12 MiB inline) */
 #define SIFT_EMIT_STREAM_POOL_CAP	(2U * 1024U * 1024U)
+#define SIFT_EMIT_STREAM_NPOOLS	15
 
 typedef struct SiftEmitStream SiftEmitStream;
 
 /* Starts a streaming emit: writes SEC_SCOPE_L0_SLICE and opens SEC_SCOPE_L1 directly on flat/stream */
 extern SiftEmitStream *sift_emit_stream_begin(StringInfo flat, SiftScopeWrite *stream,
 											  const SiftEmit *em, uint64 pool_limit);
+
+/* The section pools that have not spilled keep up to limit bytes each in memory (the builder's room once its own pools closed) */
+extern void sift_emit_stream_raise_pools(SiftEmitStream *st, uint64 limit);
 
 /* Optional: track peak allocated bytes of root_cx tree during streaming L1/key emission */
 extern void sift_emit_stream_set_peak(SiftEmitStream *st, MemoryContext root_cx, uint64 *peak_bytes);

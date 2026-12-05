@@ -20,6 +20,7 @@
 #include "col/f2/build/p1_summary.h"
 #include "col/f2/scope/scope.h"
 #include "core/f2/fsm/fsm.h"
+#include "core/f2/gate.h"
 #include "core/limits.h"
 #include "core/memtrack.h"
 
@@ -108,13 +109,11 @@ fuse_header_size(int n, int nranges, int max_participants, SiftScopePairMap *con
 	return true;
 }
 
-SiftF2ScopeFuse *
-sift_f2_scope_fuse_begin(Relation heap, Relation index, int nranges, int max_participants)
+/* The pairs and decisions of every scope summarized with the parts, under snap: NULL when one is built after them */
+static SiftF2ScopeFuse *
+fuse_begin(Relation heap, Relation index, SiftF2Store *store, int nranges, int max_p, Snapshot snap)
 {
-	SiftF2Store *store = sift_f2_store_open(index);
 	const int	nscope = sift_f2s_nscopes(store);
-	const int	max_p = Max(max_participants, 1);
-	Snapshot	snap;
 	SiftF2ScopeCfg cfg;
 	SiftScopeBuildSpec *spec = palloc(sizeof(SiftScopeBuildSpec) * Max(nscope, 1));
 	SiftScopePairMap **pm = palloc0(sizeof(SiftScopePairMap *) * Max(nscope, 1));
@@ -124,9 +123,6 @@ sift_f2_scope_fuse_begin(Relation heap, Relation index, int nranges, int max_par
 	SiftF2ScopeFuse *fz;
 	FuseHdr    *h;
 
-	if (sift_f2s_is_table(store) || nranges < 2 || temp_file_limit == 0)
-		return NULL;
-	snap = RegisterSnapshot(GetLatestSnapshot());
 	for (int s = 0; s < nscope; s++)
 	{
 		if (!sift_f2s_supported(index, store, s))
@@ -135,22 +131,17 @@ sift_f2_scope_fuse_begin(Relation heap, Relation index, int nranges, int max_par
 		{
 			for (int i = 0; i < n; i++)
 				sift_spm_free(pm[i]);
-			UnregisterSnapshot(snap);
 			sift_f2_scope_refreshes.fused_declined++;
 			return NULL;
 		}
 		ord[n++] = s;
 	}
 	if (n == 0)
-	{
-		UnregisterSnapshot(snap);
 		return NULL;
-	}
 	if (!fuse_header_size(n, nranges, max_p, pm, &size))
 	{
 		for (int i = 0; i < n; i++)
 			sift_spm_free(pm[i]);
-		UnregisterSnapshot(snap);
 		sift_f2_scope_refreshes.fused_declined++;
 		return NULL;
 	}
@@ -186,6 +177,31 @@ sift_f2_scope_fuse_begin(Relation heap, Relation index, int nranges, int max_par
 	fz = palloc0(sizeof(*fz));
 	*fz = (SiftF2ScopeFuse) {.heap = heap,.index = index,.h = h,.size = size,.snap = snap,.cx = CurrentMemoryContext,.who = 0};
 	fz->local = palloc0(sizeof(BufFile *) * n * max_p);
+	return fz;
+}
+
+SiftF2ScopeFuse *
+sift_f2_scope_fuse_begin(Relation heap, Relation index, int nranges, int max_participants)
+{
+	SiftF2Store *store = sift_f2_store_open(index);
+	Snapshot	snap;
+	SiftF2ScopeFuse *volatile fz = NULL;
+
+	if (sift_f2s_is_table(store) || nranges < 2 || temp_file_limit == 0)
+		return NULL;
+	snap = RegisterSnapshot(GetLatestSnapshot());
+	PG_TRY();
+	{
+		fz = fuse_begin(heap, index, store, nranges, Max(max_participants, 1), snap);
+	}
+	PG_CATCH();
+	{
+		UnregisterSnapshot(snap);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	if (fz == NULL)
+		UnregisterSnapshot(snap);
 	return fz;
 }
 
@@ -276,6 +292,15 @@ fuse_clustering(const SiftF2Store *store, const SiftF2ScopeCfg *cfg, const SiftS
 	return homes <= (uint64) sampled * Max(2, pm->nkeys / 8) ? want : 0;
 }
 
+/* The builder of one scope of one participant: what the parts each participant writes keep (up to 128 MB a participant, a quarter at most) left to the builders */
+static uint64
+fuse_builder_budget(uint64 total, int nparticipants, int nscopes)
+{
+	const uint64 parts = Min(total / 4, (uint64) nparticipants * (UINT64CONST(128) << 20));
+
+	return Max((total - parts) / Max(nparticipants * nscopes, 1), (uint64) BLCKSZ * 16);
+}
+
 bool
 sift_f2_scope_fuse_decide(SiftF2ScopeFuse *fz, const SiftBuildSharedCodecs *codecs, int nparticipants)
 {
@@ -334,7 +359,7 @@ sift_f2_scope_fuse_decide(SiftF2ScopeFuse *fz, const SiftBuildSharedCodecs *code
 	SIFT_INVARIANT(nparticipants >= 1 && nparticipants <= fz->h->max_participants,
 				   "scope fused build: %d participants exceed %d slots", nparticipants, fz->h->max_participants);
 	fz->h->nparticipants = nparticipants;
-	fz->h->mem_budget = Max(fz->h->scope[0].spec.mem_budget / 2 / Max(nparticipants * fz->h->nscopes, 1), (uint64) BLCKSZ * 16);
+	fz->h->mem_budget = fuse_builder_budget(fz->h->scope[0].spec.mem_budget, nparticipants, fz->h->nscopes);
 	return true;
 }
 
@@ -509,7 +534,7 @@ sift_f2_scope_fuse_flush(SiftF2ScopeFuse *fz)
 		FuseBuilder *wb = &fz->wb[s];
 		MemoryContext fcx;
 		MemoryContext old;
-		BufFile    *f;
+		BufFile    *volatile f = NULL;
 		SiftLz4Writer lz4w;
 		uint64		disk_len;
 
@@ -517,17 +542,27 @@ sift_f2_scope_fuse_flush(SiftF2ScopeFuse *fz)
 			continue;
 		fcx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope fused flush");
 		old = MemoryContextSwitchTo(fcx);
-		f = obj_create(fz, s, fz->who);
-		sift_lz4w_init(&lz4w, f);
-		wb->out = (SiftScopeWrite) {.append = sift_lz4w_write,.arg = &lz4w};
-		sift_scope_build_end(wb->b, NULL, NULL);
-		wb->b = NULL;
-		disk_len = sift_lz4w_finish(&lz4w);
-		obj_close(fz, f);
-		MemoryContextSwitchTo(old);
-		MemoryContextDelete(fcx);
-		pg_write_barrier();
-		sift_f2s_fuse_lens(fz->h)[s * fz->h->max_participants + fz->who] = disk_len;
+		PG_TRY();
+		{
+			f = obj_create(fz, s, fz->who);
+			sift_lz4w_init(&lz4w, f);
+			wb->out = (SiftScopeWrite) {.append = sift_lz4w_write,.arg = &lz4w};
+			sift_scope_build_end(wb->b, NULL, NULL);
+			wb->b = NULL;
+			disk_len = sift_lz4w_finish(&lz4w);
+			obj_close(fz, f);
+			f = NULL;
+			pg_write_barrier();
+			sift_f2s_fuse_lens(fz->h)[s * fz->h->max_participants + fz->who] = disk_len;
+		}
+		PG_FINALLY();
+		{
+			if (f != NULL)
+				obj_close(fz, f);
+			MemoryContextSwitchTo(old);
+			MemoryContextDelete(fcx);
+		}
+		PG_END_TRY();
 	}
 	MemoryContextDelete(fz->bcx);
 	fz->bcx = NULL;
@@ -640,7 +675,59 @@ sift_f2s_fuse_holds(SiftF2ScopeFuse *fz, SiftF2Store *store, int s, SiftF2ScopeP
 	return holds(fz, store, s, p, pm);
 }
 
-/* The summary of scope s: stitched from Phase 3 parallel shards when valid, else joined serially in manifest order */
+/* The objects the participants wrote for scope s, gone once its summary is joined: the next scope's merge runs without them */
+static void
+objs_drop(SiftF2ScopeFuse *fz, int s)
+{
+	for (int who = 0; who < fz->h->nparticipants; who++)
+	{
+		BufFile   **local = &fz->local[s * fz->h->max_participants + who];
+		char		name[MAXPGPATH];
+
+		if (fz->fs != NULL)
+		{
+			sift_f2s_fuse_obj_name(name, fz->h->scope[s].ord, who);
+			BufFileDeleteFileSet(fz->fs, name, true);
+		}
+		else if (*local != NULL)
+		{
+			BufFileClose(*local);
+			*local = NULL;
+		}
+	}
+}
+
+/* The objects of scope s joined into spec->output: stitched from the Phase 3 shards when they cover these parts, else merged serially in manifest order */
+static void
+merge_objects(SiftF2ScopeFuse *fz, int s, const SiftScopePartMapEntry *parts, uint32 nparts, SiftScopePairMap *pm, const FuseParSrcs *srcs,
+			  SiftScopeBuildSpec *spec)
+{
+	FuseScope  *fs = &fz->h->scope[s];
+	MemoryContext mcx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope fused merge");
+	MemoryContext old = MemoryContextSwitchTo(mcx);
+	uint64		peak = 0;
+	SiftScopeMergeJob job = {.spec = spec,.pm = pm,.parts = parts,.nparts = nparts,.src = srcs->src,.nsrc = (uint32) srcs->nsrc,.peak_bytes = &peak};
+
+	if (fz->sfs != NULL && fz->dsa != NULL && fz->h->phase3_ready && fs->merge_active && fz->h->merge_parts_dp != InvalidDsaPointer &&
+		fz->h->merge_nparts == nparts && (uint32) srcs->nsrc == fs->merge_plan.nsrc &&
+		memcmp(parts, dsa_get_address(fz->dsa, fz->h->merge_parts_dp), (Size) nparts * sizeof(SiftScopePartMapEntry)) == 0)
+	{
+		char		prefix[32];
+
+		sift_f2s_fuse_shard_prefix(prefix, sizeof(prefix), fs->ord);
+		sift_scope_par_merge_finish(&job, &fs->merge_plan, fz->sfs, prefix);
+		peak = Max(peak, pg_atomic_read_u64(&fs->merge_peak_bytes));
+	}
+	else
+		sift_scope_merge(&job, NULL);
+	peak = Max(peak, (uint64) MemoryContextMemAllocated(mcx, true));
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(mcx);
+	sift_f2_scope_refreshes.fused_sources = Max(sift_f2_scope_refreshes.fused_sources, srcs->nsrc);
+	sift_f2_scope_refreshes.merge_peak_bytes = Max(sift_f2_scope_refreshes.merge_peak_bytes, (int64) peak);
+}
+
+/* The summary of scope s, written: the objects of the participants are deleted before it is packed into the relation */
 static SiftManifestScopeRef
 merge_scope(SiftF2ScopeFuse *fz, int s, SiftF2ScopeParts *p, SiftScopePairMap *pm, bool prebuilt)
 {
@@ -648,74 +735,33 @@ merge_scope(SiftF2ScopeFuse *fz, int s, SiftF2ScopeParts *p, SiftScopePairMap *p
 	SiftScopePartMapEntry *parts = palloc(sizeof(SiftScopePartMapEntry) * p->n);
 	SiftGenMap	gm;
 	FuseParSrcs srcs = {0};
-	ScopeObjectOutput out;
+	ScopeObjectOutput out = {0};
 	SiftScopeWrite output = {.append = sift_f2s_obj_append,.arg = &out};
 	SiftScopeBuildSpec spec = fs->spec;
 	SiftScopeMapMeasures maps = fs->maps;
 	SiftManifestScopeRef ref;
-	bool		volatile out_open = false;
-	bool		use_par = false;
 
 	for (int i = 0; i < p->n; i++)
 		parts[i] = (SiftScopePartMapEntry) {p->s[i].part_gen, p->s[i].base, p->s[i].ng};
 	sift_f2s_fuse_parts_gen_map(parts, (uint32) p->n, &gm);
-
+	spec.map_meas = &maps;
+	spec.output = &output;
 	PG_TRY();
 	{
 		sift_f2s_fuse_srcs_open(fz->h, s, fz->fs, fz->local, parts, (uint32) p->n, &gm, &srcs);
 		SIFT_INVARIANT(srcs.nsrc > 0, "scope fused build: no participant produced a summary for scope %d", fs->ord);
 		sift_f2s_obj_init(&out, sift_f2s_obj_limit());
-		out_open = true;
-		spec.map_meas = &maps;
-		spec.output = &output;
-		if (fz->sfs != NULL && fz->dsa != NULL && fz->h->phase3_ready && fs->merge_active &&
-			fz->h->merge_parts_dp != InvalidDsaPointer &&
-			fz->h->merge_nparts == (uint32) p->n &&
-			(uint32) srcs.nsrc == fs->merge_plan.nsrc &&
-			memcmp(parts, dsa_get_address(fz->dsa, fz->h->merge_parts_dp),
-				   (Size) p->n * sizeof(SiftScopePartMapEntry)) == 0)
-			use_par = true;
-		{
-			MemoryContext mcx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope fused merge");
-			MemoryContext old = MemoryContextSwitchTo(mcx);
-			uint64		peak = 0;
-			SiftScopeMergeJob job = {
-				.spec = &spec,
-				.pm = pm,
-				.parts = parts,
-				.nparts = (uint32) p->n,
-				.src = srcs.src,
-				.nsrc = (uint32) srcs.nsrc,
-				.peak_bytes = &peak
-			};
-
-			if (use_par)
-			{
-				char		prefix[32];
-
-				sift_f2s_fuse_shard_prefix(prefix, sizeof(prefix), fs->ord);
-				sift_scope_par_merge_finish(&job, &fs->merge_plan, fz->sfs, prefix);
-				peak = Max(peak, pg_atomic_read_u64(&fs->merge_peak_bytes));
-			}
-			else
-				sift_scope_merge(&job, NULL);
-			peak = Max(peak, (uint64) MemoryContextMemAllocated(mcx, true));
-			MemoryContextSwitchTo(old);
-			MemoryContextDelete(mcx);
-			sift_f2_scope_refreshes.fused_sources = Max(sift_f2_scope_refreshes.fused_sources, srcs.nsrc);
-			sift_f2_scope_refreshes.merge_peak_bytes = Max(sift_f2_scope_refreshes.merge_peak_bytes, (int64) peak);
-		}
+		merge_objects(fz, s, parts, (uint32) p->n, pm, &srcs, &spec);
+		sift_f2s_fuse_srcs_close(&srcs);
+		objs_drop(fz, s);
+		ref = sift_f2s_write_object(fz->index, fs->ord, &out, output.len, fs->gen, pm->nkeys, NULL, NULL, prebuilt);
 	}
-	PG_CATCH();
+	PG_FINALLY();
 	{
 		sift_f2s_fuse_srcs_close(&srcs);
-		if (out_open)
-			sift_f2s_obj_close(&out);
-		PG_RE_THROW();
+		sift_f2s_obj_close(&out);
 	}
 	PG_END_TRY();
-	sift_f2s_fuse_srcs_close(&srcs);
-	ref = sift_f2s_write_object(fz->index, fs->ord, &out, output.len, fs->gen, pm->nkeys, NULL, NULL, prebuilt);
 	return ref;
 }
 
@@ -773,6 +819,8 @@ sift_f2_scope_fuse_finish(SiftF2ScopeFuse *fz, uint8 flags)
 			pm.from_btree &= !(flags & SIFT_SCOPEREF_PREBUILT);
 			p = sift_f2s_parts_new(fz->index, store, fz->heap, &cfg, fz->snap, &pm, sift_f2s_parts_in_manifest(&mr));
 			sift_f2s_parts_of_manifest(p, &mr);
+			if (s > 0)
+				SIFT_F2_GATE(SIFT_F2_GATE_SCOPE_NEXT);
 			refs[s] = merge_scope(fz, s, p, &pm, (flags & SIFT_SCOPEREF_PREBUILT) != 0);
 			refs[s].flags = flags;
 			MemoryContextSwitchTo(prev);

@@ -2,7 +2,7 @@
  * col/f2/cube/ent_month.c - shared per-entity monthly summary accumulator
  * (SEC_SCOPE_ENTITY_MONTH): compact flat slots, fixed 2 KiB HyperLogLog early
  * sparse-cardinality drop, optional cross-worker atomic abort, unconditional
- * 64 KiB LZ4-framed spill runs, and early BufFileClose during k-way merge.
+ * 64 KiB LZ4-framed spill runs merged into one every EM_MAX_RUNS spills, and early BufFileClose during k-way merge.
  */
 /* check-memory: allow-allocs entity-month accumulator spills sorted LZ4 runs to BufFile past budget */
 #include "core/host.h"
@@ -20,6 +20,7 @@
 #define EM_HLL_M		(1U << EM_HLL_BITS)
 #define EM_FRAME_BLK	(64 * 1024)
 #define EM_CHECK_STRIDE	256
+#define EM_MAX_RUNS		8
 
 typedef struct EmSlotHdr
 {
@@ -462,13 +463,77 @@ em_flush_frame(BufFile *f, StringInfo fbuf)
 	resetStringInfo(fbuf);
 }
 
+/* A run being written: its records go out a frame at a time */
+typedef struct EmRunWriter
+{
+	EmSpillRun	run;
+	StringInfoData cb;
+	StringInfoData fbuf;
+} EmRunWriter;
+
+static void
+em_run_begin(EmRunWriter *w)
+{
+	w->run = (EmSpillRun) {.f = BufFileCreateTemp(false)};
+	initStringInfo(&w->cb);
+	initStringInfo(&w->fbuf);
+}
+
+static bool
+em_run_put(void *arg, const EmKey *k, const SiftScopeCubeAcc *cube)
+{
+	EmRunWriter *w = arg;
+	uint32		clen,
+				rec_len;
+
+	resetStringInfo(&w->cb);
+	sift_scube_write(&w->cb, cube);
+	clen = (uint32) w->cb.len;
+	rec_len = (uint32) sizeof(EmKey) + (uint32) sizeof(clen) + clen;
+	if (w->fbuf.len > 0 && (uint32) w->fbuf.len + rec_len > EM_FRAME_BLK)
+		em_flush_frame(w->run.f, &w->fbuf);
+	appendBinaryStringInfo(&w->fbuf, (const char *) k, sizeof(EmKey));
+	appendBinaryStringInfo(&w->fbuf, (const char *) &clen, sizeof(clen));
+	appendBinaryStringInfo(&w->fbuf, w->cb.data, clen);
+	w->run.n++;
+	return true;
+}
+
+static void
+em_run_end(SiftEntityMonthAcc *a, EmRunWriter *w)
+{
+	em_flush_frame(w->run.f, &w->fbuf);
+	if (a->nruns == a->cap_runs)
+	{
+		a->cap_runs = a->cap_runs == 0 ? EM_MAX_RUNS : a->cap_runs * 2;
+		a->runs = a->runs == NULL ? palloc(a->cap_runs * sizeof(EmSpillRun)) : repalloc(a->runs, a->cap_runs * sizeof(EmSpillRun));
+	}
+	a->runs[a->nruns++] = w->run;
+	pfree(w->fbuf.data);
+	pfree(w->cb.data);
+}
+
+typedef bool (*EmEmitFn) (void *arg, const EmKey *k, const SiftScopeCubeAcc *cube);
+static bool em_merge(SiftEntityMonthAcc *a, EmEmitFn emit, void *arg);
+
+/* The runs merged into one, equal entries summed, once there are EM_MAX_RUNS of them: the build never holds more temporary files than that */
+static void
+em_compact_runs(SiftEntityMonthAcc *a)
+{
+	EmRunWriter w;
+
+	Assert(a->n == 0);
+	em_run_begin(&w);
+	(void) em_merge(a, em_run_put, &w);
+	em_close_runs(a);
+	em_run_end(a, &w);
+}
+
 static void
 em_spill(SiftEntityMonthAcc *a)
 {
-	EmSpillRun	run = {0};
+	EmRunWriter w;
 	MemoryContext old;
-	StringInfoData cb,
-				fbuf;
 
 	if (a->n == 0)
 		return;
@@ -479,42 +544,24 @@ em_spill(SiftEntityMonthAcc *a)
 	}
 	old = MemoryContextSwitchTo(a->mcxt);
 	qsort(a->slots, a->n, a->slot_size, em_slot_cmp);
-	run.f = BufFileCreateTemp(false);
-	run.n = a->n;
-	initStringInfo(&cb);
-	initStringInfo(&fbuf);
+	em_run_begin(&w);
 	for (uint32 i = 0; i < a->n; i++)
 	{
 		const char *slot = em_slot_at(a, i);
-		const EmSlotHdr *h = (const EmSlotHdr *) slot;
 		SiftScopeCubeAcc cube;
-		uint32		clen,
-					rec_len;
 
+		if ((i & (EM_CHECK_STRIDE - 1)) == 0)
+			CHECK_FOR_INTERRUPTS();
 		em_slot_to_cube(a, slot, &cube);
-		resetStringInfo(&cb);
-		sift_scube_write(&cb, &cube);
-		clen = (uint32) cb.len;
-		rec_len = (uint32) sizeof(EmKey) + (uint32) sizeof(clen) + clen;
-		if (fbuf.len > 0 && (uint32) fbuf.len + rec_len > EM_FRAME_BLK)
-			em_flush_frame(run.f, &fbuf);
-		appendBinaryStringInfo(&fbuf, (const char *) &h->k, sizeof(EmKey));
-		appendBinaryStringInfo(&fbuf, (const char *) &clen, sizeof(clen));
-		appendBinaryStringInfo(&fbuf, cb.data, clen);
+		(void) em_run_put(&w, &((const EmSlotHdr *) slot)->k, &cube);
 	}
-	em_flush_frame(run.f, &fbuf);
-	pfree(fbuf.data);
-	pfree(cb.data);
-	if (a->nruns == a->cap_runs)
-	{
-		a->cap_runs = a->cap_runs == 0 ? 8 : a->cap_runs * 2;
-		a->runs = a->runs == NULL ? palloc(a->cap_runs * sizeof(EmSpillRun)) : repalloc(a->runs, a->cap_runs * sizeof(EmSpillRun));
-	}
-	a->runs[a->nruns++] = run;
+	em_run_end(a, &w);
 	a->n = 0;
 	a->bytes = 0;
 	if (a->ht != NULL)
 		memset(a->ht, 0, sizeof(uint32) * a->ht_cap);
+	if (a->nruns >= EM_MAX_RUNS)
+		em_compact_runs(a);
 	MemoryContextSwitchTo(old);
 }
 
@@ -793,102 +840,112 @@ em_heap_push(uint32 *heap, uint32 *hsize, uint32 id, const EmCursor *cur)
 	heap[pos] = id;
 }
 
+/* The runs and the slots in memory merged in key order, equal entries summed, each sum passed to emit until it says stop; closes every run */
+static bool
+em_merge(SiftEntityMonthAcc *a, EmEmitFn emit, void *arg)
+{
+	uint32		nc = a->nruns + (a->n > 0 ? 1 : 0);
+	EmCursor   *cur = palloc0(Max(nc, 1) * sizeof(EmCursor));
+	uint32	   *heap = palloc(Max(nc, 1) * sizeof(uint32));
+	uint32		hsize = 0;
+	uint32		nout = 0;
+	bool		ok = true;
+
+	if (a->n > 0)
+		qsort(a->slots, a->n, a->slot_size, em_slot_cmp);
+	for (uint32 r = 0; r < a->nruns; r++)
+	{
+		SIFT_INVARIANT(BufFileSeek(a->runs[r].f, 0, 0, SEEK_SET) == 0, "entity_month: rewind failed");
+		cur[r].acc = a;
+		cur[r].run_f = &a->runs[r].f;
+		cur[r].rem = a->runs[r].n;
+		em_cursor_next(&cur[r]);
+		if (cur[r].valid)
+			em_heap_push(heap, &hsize, r, cur);
+	}
+	if (a->n > 0)
+	{
+		uint32		mr = a->nruns;
+
+		cur[mr].acc = a;
+		cur[mr].rem = a->n;
+		em_cursor_next(&cur[mr]);
+		if (cur[mr].valid)
+			em_heap_push(heap, &hsize, mr, cur);
+	}
+	while (ok && hsize > 0)
+	{
+		EmKey		best = cur[heap[0]].k;
+		SiftScopeCubeAcc acc;
+
+		if ((++nout & (EM_CHECK_STRIDE - 1)) == 0)
+			CHECK_FOR_INTERRUPTS();
+		sift_scube_init(&acc, a->shape);
+		while (hsize > 0 && em_key_cmp(&cur[heap[0]].k, &best) == 0)
+		{
+			uint32		r = heap[0];
+
+			sift_scube_merge(&acc, &cur[r].cube, NULL);
+			em_cursor_next(&cur[r]);
+			if (cur[r].valid)
+				em_heap_sift_down(heap, hsize, 0, cur);
+			else if (--hsize > 0)
+			{
+				heap[0] = heap[hsize];
+				em_heap_sift_down(heap, hsize, 0, cur);
+			}
+		}
+		ok = emit(arg, &best, &acc);
+		sift_scube_free(&acc);
+	}
+	for (uint32 r = 0; r < nc; r++)
+	{
+		if (cur[r].valid && cur[r].run_f != NULL)
+			sift_scube_free(&cur[r].cube);
+		em_cursor_close_run(&cur[r]);
+	}
+	pfree(heap);
+	pfree(cur);
+	return ok;
+}
+
+typedef struct EmFinish
+{
+	SiftEntityMonthAcc *a;
+	EmOut		eo;
+} EmFinish;
+
+static bool
+em_out_put(void *arg, const EmKey *k, const SiftScopeCubeAcc *cube)
+{
+	EmFinish   *f = arg;
+
+	if (f->eo.n >= f->a->max_entries)
+	{
+		if (f->a->abort_flag != NULL)
+			__atomic_store_n(f->a->abort_flag, 1, __ATOMIC_RELAXED);
+		return false;
+	}
+	sift_em_out_emit_cube(&f->eo, k, cube);
+	return true;
+}
+
 bool
 sift_em_finish(SiftEntityMonthAcc *a, SiftScopeWrite *out)
 {
-	EmOut		eo;
-	bool		ok = true;
+	EmFinish	f = {.a = a};
+	bool		ok;
 
 	if (a->sparse || em_aborted(a))
 		return false;
 	if (a->n == 0 && a->nruns == 0)
 		return true;
-	sift_em_out_init(&eo, out);
-	if (a->nruns == 0)
-	{
-		qsort(a->slots, a->n, a->slot_size, em_slot_cmp);
-		for (uint32 i = 0; i < a->n; i++)
-		{
-			const char *slot = em_slot_at(a, i);
-			SiftScopeCubeAcc cube;
-
-			em_slot_to_cube(a, slot, &cube);
-			sift_em_out_emit_cube(&eo, &((const EmSlotHdr *) slot)->k, &cube);
-		}
-		a->n = 0;
-	}
-	else
-	{
-		uint32		nc = a->nruns + (a->n > 0 ? 1 : 0);
-		EmCursor   *cur = palloc0(nc * sizeof(EmCursor));
-		uint32	   *heap = palloc(nc * sizeof(uint32));
-		uint32		hsize = 0;
-
-		if (a->n > 0)
-			qsort(a->slots, a->n, a->slot_size, em_slot_cmp);
-		for (uint32 r = 0; r < a->nruns; r++)
-		{
-			SIFT_INVARIANT(BufFileSeek(a->runs[r].f, 0, 0, SEEK_SET) == 0, "entity_month: rewind failed");
-			cur[r].acc = a;
-			cur[r].run_f = &a->runs[r].f;
-			cur[r].rem = a->runs[r].n;
-			em_cursor_next(&cur[r]);
-			if (cur[r].valid)
-				em_heap_push(heap, &hsize, r, cur);
-		}
-		if (a->n > 0)
-		{
-			uint32		mr = a->nruns;
-
-			cur[mr].acc = a;
-			cur[mr].rem = a->n;
-			em_cursor_next(&cur[mr]);
-			if (cur[mr].valid)
-				em_heap_push(heap, &hsize, mr, cur);
-		}
-		while (hsize > 0)
-		{
-			uint32		top = heap[0];
-			EmKey		best = cur[top].k;
-			SiftScopeCubeAcc acc;
-
-			sift_scube_init(&acc, a->shape);
-			while (hsize > 0 && em_key_cmp(&cur[heap[0]].k, &best) == 0)
-			{
-				uint32		r = heap[0];
-
-				sift_scube_merge(&acc, &cur[r].cube, NULL);
-				em_cursor_next(&cur[r]);
-				if (cur[r].valid)
-					em_heap_sift_down(heap, hsize, 0, cur);
-				else if (--hsize > 0)
-				{
-					heap[0] = heap[hsize];
-					em_heap_sift_down(heap, hsize, 0, cur);
-				}
-			}
-			if (eo.n >= a->max_entries)
-			{
-				ok = false;
-				if (a->abort_flag != NULL)
-					__atomic_store_n(a->abort_flag, 1, __ATOMIC_RELAXED);
-				break;
-			}
-			sift_em_out_emit_cube(&eo, &best, &acc);
-		}
-		for (uint32 r = 0; r < nc; r++)
-		{
-			if (cur[r].valid && cur[r].run_f != NULL)
-				sift_scube_free(&cur[r].cube);
-			em_cursor_close_run(&cur[r]);
-		}
-		pfree(heap);
-		pfree(cur);
-		a->n = 0;
-	}
+	sift_em_out_init(&f.eo, out);
+	ok = em_merge(a, em_out_put, &f);
+	a->n = 0;
 	em_close_runs(a);
 	if (ok)
-		sift_em_out_finish(&eo);
-	sift_em_out_free(&eo);
+		sift_em_out_finish(&f.eo);
+	sift_em_out_free(&f.eo);
 	return ok;
 }

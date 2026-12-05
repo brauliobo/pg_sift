@@ -132,8 +132,6 @@ src/col/f2/cube/dim.c	dim_grow	d->cap
 src/col/f2/cube/dim.c	ht_build	d->ht
 src/col/f2/cube/ent_month.c	em_get	a->cap
 src/col/f2/cube/ent_month.c	em_rehash	a->ht
-src/col/f2/cube/ent_month.c	em_spill	cb.data
-src/col/f2/cube/ent_month.c	em_spill	fbuf.data
 src/col/f2/cube/heap.c	sift_topk_offer_excl	h->cap
 src/col/f2/cube/pairmap.c	sub_probe_member_keys	sp->cap
 src/col/f2/cube/refresh.c	hits_add	h->cap
