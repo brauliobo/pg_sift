@@ -359,6 +359,7 @@ static void
 fill_leaf(SiftColCardStats *cs, const LeafFold *lf, const SiftF2ZoneFold *zf, bool all_parts, uint64 total_rows, SiftF2Step *scratch)
 {
 	cs->total_rows = total_rows;
+	cs->flags |= SIFT_CSTAT_KEY_LEAF;
 	if (!all_parts || !lf->zones)
 		cs->flags |= SIFT_CSTAT_SAMPLED;
 	if (lf->zones)

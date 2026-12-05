@@ -253,7 +253,7 @@ row_keys(const ScopeState *st, const SiftScopeCubeAcc *c)
 {
 	const ScopeSpec *sp = st->spec;
 
-	return !sp->by_key && (!sift_agg_scope_keys_bound(sp) || sift_agg_scope_keys_listed(sp)) ? st->merged_keys : c->row_count > 0;
+	return !sp->by_key && sp->group_dim < 0 && (!sift_agg_scope_keys_bound(sp) || sift_agg_scope_keys_listed(sp)) ? st->merged_keys : c->row_count > 0;
 }
 
 /* A tuple: the key, the time bucket and the aggregates of the cube, in the order of the scan tlist */
@@ -931,7 +931,7 @@ scope_reset(ScopeState *st)
 	st->nulls = NULL;
 	st->nrows = st->cap_rows = st->at = 0;
 	st->started = st->from_summary = st->inexact = false;
-	st->keys_read = 0;
+	st->keys_read = st->merged_keys = 0;
 	st->nkeys = -1;
 	st->fallback = NULL;
 	st->mode = 0;

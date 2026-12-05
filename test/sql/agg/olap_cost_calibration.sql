@@ -76,7 +76,13 @@ EXECUTE oc_window('2025-02-01', '2025-03-01');
 -- no partition holds the window: the node opens none and answers no group
 EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) EXECUTE oc_window('2030-01-01', '2030-02-01');
 EXECUTE oc_window('2030-01-01', '2030-02-01');
+-- ungrouped, a window no partition holds is one row of a zero count
+PREPARE oc_total(date, date) AS SELECT count(*), sum(f.amount) FROM oc_parts f JOIN oc_pairs p ON p.member_id = f.member_id WHERE f.at >= $1 AND f.at < $2;
+EXECUTE oc_total('2030-01-01', '2030-02-01');
+EXECUTE oc_total('2025-02-01', '2025-03-01');
+DEALLOCATE oc_total;
 RESET plan_cache_mode;
+SELECT parity('SELECT count(*), sum(f.amount) FROM oc_parts f JOIN oc_pairs p ON p.member_id = f.member_id WHERE f.at >= ''2030-01-01'' AND f.at < ''2030-02-01''') AS empty_total_diffs;
 SELECT parity('SELECT p.key_id, count(*), sum(f.amount) FROM oc_parts f JOIN oc_pairs p ON p.member_id = f.member_id WHERE f.at >= ''2025-02-01'' AND f.at < ''2025-03-01'' GROUP BY 1') AS window_diffs;
 DEALLOCATE oc_window;
 
@@ -114,5 +120,20 @@ SELECT q, node_rows(format('SELECT * FROM oc_wide w JOIN oc_grp g USING (grp) WH
        parity(format('SELECT grp, count(*) FROM oc_wide WHERE %s GROUP BY grp', test)) AS diffs
 FROM (VALUES ('has', 'doc ? ''rare''', 2000), ('member', 'doc ->> ''rare'' IS NOT NULL', 2000), ('lacks', 'NOT (doc ? ''rare'')', 198000)) v(q, test, rows) ORDER BY q;
 
-DROP TABLE oc_grp, oc_wide, oc_parts, oc_facts, oc_pairs;
+-- the leaf of a key counts as NULL the documents without it: granules where no document holds "half" (ids above 8192), and a key "none" no document holds, are rows that lack it,
+-- not none; a timestamp against a timestamptz away from UTC is left to PostgreSQL, whose answer takes the time zone, not read as the same microseconds
+CREATE TABLE oc_keyed (id int NOT NULL, grp int NOT NULL, ts timestamp NOT NULL, doc jsonb NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO oc_keyed SELECT g, g % 8, TIMESTAMP '2025-01-01' + g * INTERVAL '10 ms', CASE WHEN g <= 8192 THEN jsonb_build_object('half', g) ELSE '{}' END
+FROM generate_series(1, 24576) g ORDER BY g * 7919 % 24576;
+CREATE INDEX ON oc_keyed USING sift_col (id, grp, ts, doc) WITH (key_order = 'id', paths = 'doc.half int8, doc.none int8');
+VACUUM ANALYZE oc_keyed;
+BEGIN;
+SET LOCAL TimeZone = 'Asia/Tokyo';
+SELECT q, node_rows(format('SELECT * FROM oc_keyed k JOIN oc_grp g USING (grp) WHERE %s', test), 'Join|Nested Loop') BETWEEN rows * 0.8 AND rows * 1.2 AS join_rows_near,
+       parity(format('SELECT grp, count(*) FROM oc_keyed WHERE %s GROUP BY grp', test)) AS diffs
+FROM (VALUES ('lacks half', 'NOT (doc ? ''half'')', 16384), ('lacks none', 'NOT (doc ? ''none'')', 24576),
+             ('ts vs tz', 'ts < ''2025-01-01 01:00:00+09''::timestamptz', 24576)) v(q, test, rows) ORDER BY q;
+COMMIT;
+
+DROP TABLE oc_keyed, oc_grp, oc_wide, oc_parts, oc_facts, oc_pairs;
 DROP FUNCTION node_cost(text, text), node_rows(text, text), parity(text);

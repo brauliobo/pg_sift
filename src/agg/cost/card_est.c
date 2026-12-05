@@ -333,6 +333,7 @@ single_of(const SiftCardStatsView *s, const SiftCardPred *p, const PredVals *pv)
 {
 	const SiftColCardStats *cs;
 	Single		r = {1.0, 1.0, false};
+	uint64		docs;
 
 	if (p->kind == SCP_SCOPE_IN)
 	{
@@ -365,8 +366,8 @@ single_of(const SiftCardStatsView *s, const SiftCardPred *p, const PredVals *pv)
 		case SCP_KEY_ABSENT:
 			if (!(cs->flags & SIFT_CSTAT_HAS_KEY_PRESENT))
 				return key_held(p, cs);
-			r.sel = p->kind == SCP_KEY_EXISTS ? frac_of(cs->key_present_rows, cs->total_rows) :
-				frac_of(cs->total_rows - cs->null_rows - Min(cs->key_present_rows, cs->total_rows - cs->null_rows), cs->total_rows);
+			docs = (cs->flags & SIFT_CSTAT_KEY_LEAF) ? cs->total_rows : cs->total_rows - cs->null_rows;
+			r.sel = frac_of(p->kind == SCP_KEY_EXISTS ? cs->key_present_rows : docs - Min(cs->key_present_rows, docs), cs->total_rows);
 			r.exact_zero = r.sel == 0 && !(cs->flags & SIFT_CSTAT_SAMPLED);
 			return r;
 		case SCP_EQ:
@@ -476,7 +477,7 @@ zone_sel(const SiftCardPred *p, const SiftColCardStats *cs, const PredVals *pv, 
 		case SCP_KEY_EXISTS:
 			return (z->flags & SIFT_CZONE_KEY_NONE) ? 0 : (z->flags & SIFT_CZONE_KEY_ALL) ? 1 : single;
 		case SCP_KEY_ABSENT:
-			return (z->flags & SIFT_CZONE_KEY_ALL) ? 0 : (z->flags & SIFT_CZONE_KEY_NONE) ? nn_frac : single;
+			return (z->flags & SIFT_CZONE_KEY_ALL) ? 0 : (z->flags & SIFT_CZONE_KEY_NONE) ? ((cs->flags & SIFT_CSTAT_KEY_LEAF) ? 1 : nn_frac) : single;
 		case SCP_EQ:
 		case SCP_IN:
 			if (nonnull == 0)

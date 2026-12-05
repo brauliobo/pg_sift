@@ -34,6 +34,7 @@
 #define SIFT_CSTAT_HAS_MEAN			(UINT16_C(1) << 5)
 #define SIFT_CSTAT_SAMPLED			(UINT16_C(1) << 6)
 #define SIFT_CSTAT_HAS_SKIP			(UINT16_C(1) << 7)
+#define SIFT_CSTAT_KEY_LEAF			(UINT16_C(1) << 8)	/* null_rows and the zones' nnull count the documents without the key (a shredded leaf), not only the NULL ones */
 
 #define SIFT_MCV_IS_HASH			1
 
