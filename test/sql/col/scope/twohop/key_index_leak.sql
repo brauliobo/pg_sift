@@ -53,7 +53,6 @@ SET client_min_messages = notice;
 BEGIN;
 SAVEPOINT s;
 SELECT * FROM check_keys();
-SELECT c.relname, pg_stat_get_xact_numscans(c.oid) > 0 AS probed FROM pg_class c WHERE c.relname LIKE 'links_key%' ORDER BY 1;
 RELEASE SAVEPOINT s;
 COMMIT;
 
@@ -62,6 +61,7 @@ UPDATE members SET g = 3 WHERE m = 7 AND deleted_at IS NULL;
 BEGIN;
 SAVEPOINT s;
 SELECT * FROM check_keys();
+SELECT c.relname, pg_stat_get_xact_numscans(c.oid) > 0 AS probed FROM pg_class c WHERE c.relname LIKE 'links_key%' ORDER BY 1;
 RELEASE SAVEPOINT s;
 COMMIT;
 INSERT INTO links VALUES (12, 4, 9, NULL, NULL);
