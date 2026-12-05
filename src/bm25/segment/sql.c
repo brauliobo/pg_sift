@@ -816,13 +816,17 @@ bm25_verify(SiftCheck *ck, Relation index, bool heapallindexed)
 	MemoryContextDelete(bv->cxt);
 }
 
-/* A verify holds the maintenance lock: a role that only reads must not hold maintenance back, nor lock the index or learn whether it is ready */
+/* A verify holds the maintenance lock: a role that only reads must not hold maintenance back, nor lock the index or learn whether it is ready; the right is checked again once the lock is held, as it may have gone while it waited */
 static Relation
 open_maintained(Oid indexoid)
 {
+	Relation	index;
+
 	sift_inspect_expect(sift_rel_must_exist(indexoid), "sift", NULL);
 	sift_check_maintain(indexoid);
-	return open_sift(indexoid, NULL);
+	index = open_sift(indexoid, NULL);
+	sift_check_maintain(RelationGetRelid(index));
+	return index;
 }
 
 static Datum
