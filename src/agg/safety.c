@@ -388,8 +388,34 @@ raising_name(const char *name, List *args)
 		(strcmp(name, "split_part") == 0 && field_raises(args));
 }
 
+static bool raising_walker(Node *n, void *context);
+
+/* a user's function raises unless PostgreSQL inlines it (a SQL function of one expression) into a body that does not: the body over parameters for its arguments */
+static bool
+user_call_raises(Oid fid, List *args)
+{
+	List	   *params = NIL;
+	Node	   *body;
+	int			i = 0;
+
+	foreach_ptr(Node, a, args)
+	{
+		Param	   *pa = makeNode(Param);
+
+		pa->paramkind = PARAM_EXTERN;
+		pa->paramid = ++i;
+		pa->paramtype = exprType(a);
+		pa->paramtypmod = exprTypmod(a);
+		pa->paramcollid = exprCollation(a);
+		pa->location = -1;
+		params = lappend(params, pa);
+	}
+	body = eval_const_expressions(NULL, (Node *) makeFuncExpr(fid, get_func_rettype(fid), params, InvalidOid, InvalidOid, COERCE_EXPLICIT_CALL));
+	return (IsA(body, FuncExpr) && ((FuncExpr *) body)->funcid == fid) || raising_walker(body, NULL);
+}
+
 /*
- * a call that raises for some values of its input: a user's function, or a builtin whose name or C function is a zero divisor, a negative root, an overflow, a narrowing cast (int4(int8) is
+ * a call that raises for some values of its input: a user's function that PostgreSQL does not inline into a body that cannot raise, or a builtin whose name or C function is a zero divisor, a negative root, an overflow, a narrowing cast (int4(int8) is
  * int84), a text that is no date, number or pattern, a JSON path
  */
 static bool
@@ -400,7 +426,7 @@ raising_call(Oid fid, List *args)
 	bool		r;
 
 	if (fid >= FirstNormalObjectId)
-		return true;
+		return user_call_raises(fid, args);
 	tup = SearchSysCache1(PROCOID, ObjectIdGetDatum(fid));
 	SIFT_INVARIANT(HeapTupleIsValid(tup), "function %u of an expression is in pg_proc", fid);
 	src = TextDatumGetCString(SysCacheGetAttrNotNull(PROCOID, tup, Anum_pg_proc_prosrc));
