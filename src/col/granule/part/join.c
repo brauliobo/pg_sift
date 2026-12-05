@@ -257,13 +257,12 @@ join_tstride(Relation rel, const SiftPart *p)
 {
 	uint64		len;
 	const char *pts = sift_part_read_section(rel, p, SEC_GRANULE_TSTRIDE, &len);
-	SiftTStrideHeader h;
+	const char *wrong;
 
-	if (pts == NULL || len < sizeof(h))
+	if (pts == NULL)
 		SIFT_SEG_CORRUPT(rel, p->hdr.part_gen, "The part lacks the time stride index a join of parts copies.");
-	memcpy(&h, pts, sizeof(h));
-	if (h.ngranules != p->hdr.ngranules || len != MAXALIGN(sizeof(h) + ((uint64) h.ngranules + 1) * sizeof(uint32)) + (uint64) h.total_strides * sizeof(SiftTimeStride))
-		SIFT_SEG_CORRUPT(rel, p->hdr.part_gen, "The time stride index of the part does not hold its granules.");
+	if ((wrong = sift_tstride_check(pts, len, p->hdr.ngranules)) != NULL)
+		SIFT_SEG_CORRUPT(rel, p->hdr.part_gen, "The time stride index of the part does not hold its granules: %s.", wrong);
 	return pts;
 }
 

@@ -144,6 +144,18 @@ part_codec_entry_matches(Relation rel, const SiftPart *a, const SiftPart *b, int
 	return eq;
 }
 
+/* A section of an input part that indexes its granules: at least need bytes when it is there */
+static void *
+input_section(Relation rel, const SiftPart *p, uint16 tag, uint64 need)
+{
+	uint64		len;
+	void	   *sec = sift_part_read_section(rel, p, tag, &len);
+
+	if (sec != NULL && len < need)
+		SIFT_SEG_CORRUPT(rel, p->hdr.part_gen, "Section 0x%04x of the part lacks the %llu bytes its granules index.", tag, (unsigned long long) need);
+	return sec;
+}
+
 static bool
 init_inputs(SiftHybridCtx *hx, const SiftPartDesc *const *at, SiftPart *const *parts_in, const SiftCompactDead *deads)
 {
@@ -168,6 +180,7 @@ init_inputs(SiftHybridCtx *hx, const SiftPartDesc *const *at, SiftPart *const *p
 	{
 		SiftHybridIn *in = &hx->in[i];
 		uint64		len;
+		const char *wrong;
 
 		if (at[i]->ext_flags & SIFT_PART_EXT_REMOTE)
 			return false;
@@ -188,17 +201,21 @@ init_inputs(SiftHybridCtx *hx, const SiftPartDesc *const *at, SiftPart *const *p
 		in->dead = deads[i];
 		in->km_blob = sift_part_read_section(rel, in->part, SEC_KEY_MARKS, &in->km_len);
 		in->km_ok = in->km_blob != NULL && sift_key_marks_open(in->km_blob, in->km_len, &hx->km_spec, in->ngranules, &in->km) == NULL && in->km.has_hi;
-		in->zones = sift_part_read_section(rel, in->part, SEC_ZONES, &len);
-		in->tix = sift_part_read_section(rel, in->part, SEC_TID_INDEX, &len);
-		in->tid_end = sift_part_read_section(rel, in->part, SEC_TID_OFFSETS, &len);
+		in->zones = input_section(rel, in->part, SEC_ZONES, (uint64) nc * in->ngranules * sizeof(SiftZone));
+		in->tix = input_section(rel, in->part, SEC_TID_INDEX, (uint64) in->ngranules * sizeof(SiftTidIndexEntry));
+		in->tid_end = input_section(rel, in->part, SEC_TID_OFFSETS, (uint64) in->ngranules * sizeof(uint32));
 		in->pp = sift_preagg_part_open(rel, in->part);
 		in->pa_blob = in->pp != NULL ? sift_part_read_section(rel, in->part, SEC_PREAGG, &in->pa_len) : NULL;
 		in->cs_blob = sift_part_read_section(rel, in->part, SEC_COL_STATS, &in->cs_len);
 		in->skip_blob = sift_part_read_section(rel, in->part, SEC_SKIP_INDEX, &in->skip_len);
 		in->rz = sift_range_zone_read(rel, in->part, &in->nrz);
 		in->excs = sift_part_read_section(rel, in->part, SEC_VARIANT_EXC, &len);
+		if (in->excs != NULL && len % sizeof(SiftVariantExcSummary) != 0)
+			SIFT_SEG_CORRUPT(rel, in->part->hdr.part_gen, "The variant exceptions of the part are not whole entries.");
 		in->nexcs = in->excs != NULL ? (int) (len / sizeof(SiftVariantExcSummary)) : 0;
 		in->tstride_sec = sift_part_read_section(rel, in->part, SEC_GRANULE_TSTRIDE, &in->tstride_len);
+		if (in->tstride_sec != NULL && (wrong = sift_tstride_check(in->tstride_sec, in->tstride_len, in->ngranules)) != NULL)
+			SIFT_SEG_CORRUPT(rel, in->part->hdr.part_gen, "The time stride index of the part does not hold its granules: %s.", wrong);
 		hx->has_tstride |= in->tstride_sec != NULL;
 		hx->any_tid_hash |= sift_part_section(in->part, SEC_TID_HASH) != NULL;
 		if (at[i]->level >= SIFT_MAX_PART_LEVEL && at[i]->nrows > best_l2)

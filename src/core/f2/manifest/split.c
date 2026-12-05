@@ -14,6 +14,13 @@ typedef struct SplitArg
 	uint64		new_id;
 } SplitArg;
 
+/* A partition still holds rows outside its parts: a slab, pending deletes or a column delta chain. Only partitions made of parts split or merge */
+static bool
+entry_unsettled(const SiftPartitionEntry *e)
+{
+	return e->l0_slab_blk != InvalidBlockNumber || e->pend_del_blk != InvalidBlockNumber || (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
+}
+
 static void
 build_split(Relation rel, Tree *t, Change *ch, BlkVec *created, void *arg)
 {
@@ -27,6 +34,10 @@ build_split(Relation rel, Tree *t, Change *ch, BlkVec *created, void *arg)
 	if (bound_cmp(a->split_key, ent->key_lo) <= 0 || (!bound_inf(ent->key_hi) && bound_cmp(a->split_key, ent->key_hi) >= 0))
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("sift index \"%s\": the split key is not inside partition %llu", RelationGetRelationName(rel),
 																		 (unsigned long long) a->part_id)));
+	if (entry_unsettled(ent))
+		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("sift index \"%s\": partition %llu still holds a slab, pending deletes or a column delta chain", RelationGetRelationName(rel),
+																				  (unsigned long long) a->part_id),
+						errhint("Flush its slab, fold its deletes and its column deltas first: only partitions made of parts split.")));
 	parts = sift_mf_read_parts_chain(rel, ent, &n, NULL, &t->pages, NULL);
 	for (int i = 0; i < n; i++)
 		if (bound_cmp(parts[i].key_hi, a->split_key) >= 0)
@@ -103,8 +114,7 @@ build_merge(Relation rel, Tree *t, Change *ch, BlkVec *created, void *arg)
 	sift_mf_read_leaves(rel, t, Min(lk, ld), lk == ld ? 1 : 2, ch, 0);
 	keep = &ch->ents[sift_mf_find_entry_idx(ch, a->keep_id, a->keep_lo)];
 	drop = &ch->ents[sift_mf_find_entry_idx(ch, a->drop_id, a->drop_lo)];
-	if (keep->l0_slab_blk != InvalidBlockNumber || keep->pend_del_blk != InvalidBlockNumber ||
-		drop->l0_slab_blk != InvalidBlockNumber || drop->pend_del_blk != InvalidBlockNumber || ((keep->flags | drop->flags) & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
+	if (entry_unsettled(keep) || entry_unsettled(drop))
 		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("sift index \"%s\": partitions %llu and %llu still hold a slab, pending deletes or a column delta chain", RelationGetRelationName(rel),
 																				  (unsigned long long) a->keep_id, (unsigned long long) a->drop_id),
 								errhint("Flush their slabs, fold their deletes and their column deltas first: only partitions made of parts merge.")));
