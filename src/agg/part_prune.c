@@ -379,16 +379,13 @@ sift_agg_part_prune_unpack(List *packed, SiftAggSpec *spec)
 	spec->prune_array = packed != NIL ? lthird(packed) : NULL;
 }
 
-Bitmapset *
-sift_agg_part_prune_packed(List *packed, int nparts, PlanState *ps, int eflags)
+bool
+sift_agg_part_prune_packed(List *packed, int nparts, PlanState *ps, int eflags, Bitmapset **kept)
 {
 	SiftAggSpec spec = {.nparts = nparts};
-	Bitmapset  *keep;
 
 	sift_agg_part_prune_unpack(packed, &spec);
-	if (!part_prune_keep(&spec, ps, eflags, &keep))
-		return NULL;
-	return bms_is_empty(keep) ? bms_make_singleton(0) : keep;
+	return part_prune_keep(&spec, ps, eflags, kept);
 }
 
 bool

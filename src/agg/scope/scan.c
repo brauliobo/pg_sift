@@ -87,8 +87,9 @@ typedef struct ScopeScanState
 	const char *fallback;
 } ScopeScanState;
 
+/* What a partition is planned as, which a node whose steps keep no partition still reads its shape from */
 static void
-scan_source_begin(ScopeScanSource *src, PlanState *ps, List *scope, List *scan, List *prices)
+scan_source_unpack(ScopeScanSource *src, PlanState *ps, List *scope, List *scan, List *prices)
 {
 	src->spec = sift_agg_scope_spec_unpack(scope);
 	src->scan_spec = sift_agg_spec_unpack(scan, ps->state->es_param_list_info);
@@ -99,6 +100,12 @@ scan_source_begin(ScopeScanSource *src, PlanState *ps, List *scope, List *scan, 
 	src->parts = floatVal(list_nth(prices, 5));
 	src->part_cost = floatVal(list_nth(prices, 6));
 	src->ops = sift_store_ops_require(src->spec->relid, src->spec->is_table);
+}
+
+static void
+scan_source_begin(ScopeScanSource *src, PlanState *ps, List *scope, List *scan, List *prices)
+{
+	scan_source_unpack(src, ps, scope, scan, prices);
 	src->rel = sift_agg_source_open(src->spec->relid, src->spec->is_table, AccessShareLock, NULL);
 	if (src->spec->is_table)
 	{
@@ -126,15 +133,17 @@ scan_begin(CustomScanState *node, EState *estate, int eflags)
 			   *scan,
 			   *price;
 
-	st->sources = palloc0((kept != NULL ? bms_num_members(kept) : list_length(scopes)) * sizeof(*st->sources));
+	st->sources = palloc0(Max(bms_num_members(kept), 1) * sizeof(*st->sources));
 	st->pairs = floatVal(lfourth(first_price));
 	st->join = floatVal(list_nth(first_price, 4));
 	st->serial_why = list_length(scopes) > 1 ? "a scope scan of more than one partition runs in one process" :
 		!intVal(list_nth(first_price, 7)) ? "PostgreSQL plans no workers for the statement or its table, or an expression it computes is not parallel safe" : NULL;
 	st->par_workers = st->serial_why == NULL && list_length(first_price) > 8 ? intVal(list_nth(first_price, 8)) : 0;
 	forthree(scope, scopes, scan, scans, price, prices)
-		if (kept == NULL || bms_is_member(foreach_current_index(scope), kept))
+		if (bms_is_member(foreach_current_index(scope), kept))
 			scan_source_begin(&st->sources[st->nsources++], &node->ss.ps, lfirst(scope), lfirst(scan), lfirst(price));
+	if (st->nsources == 0)
+		scan_source_unpack(&st->sources[0], &node->ss.ps, linitial(scopes), linitial(scans), first_price);
 	foreach_ptr(Plan, child, cs->custom_plans)
 		node->custom_ps = lappend(node->custom_ps, ExecInitNode(child, estate, eflags));
 	st->key = ExecInitExpr(linitial(cs->custom_exprs), &node->ss.ps);
@@ -940,10 +949,11 @@ scan_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 
 	const ScopeShow show = {src->rel, src->spec, linitial(((CustomScan *) node->ss.ps.plan)->custom_exprs), st->started ? st->nscope_keys : -1, st->fallback};
 
-	ExplainPropertyText(src->spec->is_table ? "Table" : "Index", RelationGetRelationName(src->rel), es);
-	if (st->nsources > 1)
+	ExplainPropertyText(src->spec->is_table ? "Table" : "Index", get_rel_name(src->spec->relid), es);
+	if (st->nsources != 1)
 		ExplainPropertyInteger("Partitions Considered", NULL, st->nsources, es);
-	sift_agg_scope_show(&show, &node->ss.ps, ancestors, es);
+	if (src->rel != NULL)
+		sift_agg_scope_show(&show, &node->ss.ps, ancestors, es);
 	ExplainPropertyText("Scope Source", st->fallback != NULL ? "Join" : "Member scan", es);
 	if (!st->started || st->fallback != NULL)
 		return;

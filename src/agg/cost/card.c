@@ -54,6 +54,36 @@ sift_agg_card_leaf(const IndexOptInfo *ix, int col)
 	return sift_agg_rel_card_leaf(ix->indexoid, col);
 }
 
+/* the units of an integer leaf of the type: 0 the integers, 1 the days of a date, 2 the microseconds of a timestamp */
+static int
+leaf_units(Oid typid)
+{
+	return typid == DATEOID ? 1 : typid == TIMESTAMPOID || typid == TIMESTAMPTZOID ? 2 : 0;
+}
+
+/* e without a cast that keeps the order of the integers it reads: a relabel, an integer widened, or turned into a numeric or a float8 */
+static const Node *
+int_order_kept(const Node *e)
+{
+	const FuncExpr *f = e != NULL && IsA(e, FuncExpr) ? (const FuncExpr *) e : NULL;
+
+	if (f != NULL && list_length(f->args) == 1)
+		switch (f->funcid)
+		{
+			case F_INT8_INT4:
+			case F_INT8_INT2:
+			case F_INT4_INT2:
+			case F_NUMERIC_INT2:
+			case F_NUMERIC_INT4:
+			case F_NUMERIC_INT8:
+			case F_FLOAT8_INT2:
+			case F_FLOAT8_INT4:
+			case F_FLOAT8_INT8:
+				return strip_relabel(linitial(f->args));
+		}
+	return strip_relabel((Node *) e);
+}
+
 static int
 leaf_of(const IndexOptInfo *ix, Index relid, const Node *e)
 {
@@ -130,6 +160,40 @@ compare_pred(SiftAggCardQuery *o, const char *name, int leaf, int64 c, bool flip
 	return true;
 }
 
+/*
+ * an integer leaf compared with a float8, float4 or numeric constant c: the integers on its side of c, an inclusive bound of the leaf (x < 2.5 is x <= 2); an equality to a fraction
+ * is left to PostgreSQL
+ */
+static bool
+real_pred(SiftAggCardQuery *o, const char *name, int leaf, const Const *k, bool flipped)
+{
+	double		c;
+
+	switch (k->consttype)
+	{
+		case FLOAT8OID:
+			c = DatumGetFloat8(k->constvalue);
+			break;
+		case FLOAT4OID:
+			c = DatumGetFloat4(k->constvalue);
+			break;
+		case NUMERICOID:
+			c = DatumGetFloat8(DirectFunctionCall1(numeric_float8_no_overflow, k->constvalue));
+			break;
+		default:
+			return false;
+	}
+	if (isnan(c) || fabs(c) >= (double) PG_INT64_MAX / 2)
+		return false;
+	if (c == floor(c))
+		return compare_pred(o, name, leaf, (int64) c, flipped);
+	if (strcmp(name, "<") == 0 || strcmp(name, "<=") == 0)
+		return compare_pred(o, flipped ? ">=" : "<=", leaf, (int64) (flipped ? ceil(c) : floor(c)), false);
+	if (strcmp(name, ">") == 0 || strcmp(name, ">=") == 0)
+		return compare_pred(o, flipped ? "<=" : ">=", leaf, (int64) (flipped ? floor(c) : ceil(c)), false);
+	return false;
+}
+
 static bool
 op_pred(SiftAggCardQuery *o, const OpExpr *op, Index relid, const IndexOptInfo *ix)
 {
@@ -144,7 +208,7 @@ op_pred(SiftAggCardQuery *o, const OpExpr *op, Index relid, const IndexOptInfo *
 		return false;
 	l = linitial(op->args);
 	r = lsecond(op->args);
-	flipped = IsA(r, Var);
+	flipped = IsA(l, Const);
 	if (flipped)
 	{
 		const Node *t = l;
@@ -152,9 +216,12 @@ op_pred(SiftAggCardQuery *o, const OpExpr *op, Index relid, const IndexOptInfo *
 		l = r;
 		r = t;
 	}
-	if ((leaf = leaf_of(ix, relid, l)) < 0 || !IsA(r, Const) || ((Const *) r)->constisnull || !leaf_value(((Const *) r)->consttype, ((Const *) r)->constvalue, &c))
+	l = int_order_kept(l);
+	if ((leaf = leaf_of(ix, relid, l)) < 0 || !IsA(r, Const) || ((Const *) r)->constisnull)
 		return false;
-	return compare_pred(o, name, leaf, c, flipped);
+	if (leaf_value(((Const *) r)->consttype, ((Const *) r)->constvalue, &c))
+		return leaf_units(((Const *) r)->consttype) == leaf_units(((const Var *) l)->vartype) && compare_pred(o, name, leaf, c, flipped);
+	return real_pred(o, name, leaf, (const Const *) r, flipped);
 }
 
 /* col = ANY($1): the one clause with a parameter the estimator takes, as a list of a length it does not know; every other use of a parameter has no value at plan time */
@@ -220,6 +287,44 @@ null_pred(SiftAggCardQuery *o, const NullTest *nt, Index relid, const IndexOptIn
 	return leaf >= 0 && pred_add(o, nt->nulltesttype == IS_NULL ? SCP_IS_NULL : SCP_IS_NOT_NULL, leaf) != NULL;
 }
 
+/* the leaf that keeps whether the key is on the documents of the jsonb column doc of the index (-1: none) */
+static int
+key_leaf_of(const IndexOptInfo *ix, Index relid, const Node *doc, const char *key)
+{
+	const Var  *v = (const Var *) strip_relabel((Node *) doc);
+	const int	col = ix != NULL && IsA(v, Var) && v->varno == relid && v->varlevelsup == 0 && v->vartype == JSONBOID ? agg_index_col(ix, v->varattno) : -1;
+	const SiftStoreOps *ops = col >= 0 ? sift_store_ops_for_oid(ix->indexoid, false) : NULL;
+
+	return ops != NULL && ops->jsonb != NULL ? ops->jsonb->key_leaf(ix->indexoid, false, col + 1, list_make1(makeString(pstrdup(key)))) : -1;
+}
+
+/* the leaf of the key a test of its presence reads: doc ? 'k', and doc ->> 'k' IS NOT NULL (a key that holds a JSON null counted on); -1: no such test */
+static int
+key_test_leaf(const Node *e, Index relid, const IndexOptInfo *ix)
+{
+	const OpExpr *op = IsA(e, OpExpr) ? (const OpExpr *) e : NULL;
+	const NullTest *nt = IsA(e, NullTest) ? (const NullTest *) e : NULL;
+	const Const *k = op != NULL && list_length(op->args) == 2 && get_opcode(op->opno) == F_JSONB_EXISTS && IsA(lsecond(op->args), Const) ? lsecond(op->args) : NULL;
+	const Var  *doc;
+	const char *key;
+
+	if (k != NULL && !k->constisnull)
+		return key_leaf_of(ix, relid, linitial(op->args), TextDatumGetCString(k->constvalue));
+	if (nt != NULL && !nt->argisrow && nt->nulltesttype == IS_NOT_NULL && sift_agg_json_member(nt->arg, true, &doc, &key))
+		return key_leaf_of(ix, relid, (const Node *) doc, key);
+	return -1;
+}
+
+/* a test of the presence of a key of a document (present), or NOT one of `doc ? 'k'` */
+static bool
+key_pred(SiftAggCardQuery *o, const Node *e, Index relid, const IndexOptInfo *ix)
+{
+	const bool	absent = is_notclause(e) && IsA(get_notclausearg(e), OpExpr);
+	const int	leaf = key_test_leaf(absent ? (Node *) get_notclausearg(e) : e, relid, ix);
+
+	return leaf >= 0 && pred_add(o, absent ? SCP_KEY_ABSENT : SCP_KEY_EXISTS, leaf) != NULL;
+}
+
 uint32
 sift_agg_const_array_len(const Node *e)
 {
@@ -281,6 +386,7 @@ sift_agg_card_query(const List *clauses, Index relid, const IndexOptInfo *ix, Si
 			default:
 				taken = false;
 		}
+		taken = taken || key_pred(out, e, relid, ix);
 		if (!taken)
 			out->rest = lappend(out->rest, ri);
 	}
@@ -380,6 +486,38 @@ sift_agg_card_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, 
 	pfree(cq.vals);
 	*rest = cq.rest;
 	return est.g_total > 0 ? est.g_eff / est.g_total : -1;
+}
+
+/* the statistics of the integer leaf a comparison of rest (an equality or an order) holds against no column of rel, when its sampled zones have a shape; NULL: none */
+static const SiftColCardStats *
+shaped_leaf(const RestrictInfo *ri, const RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view)
+{
+	const OpExpr *op = IsA(ri->clause, OpExpr) ? (const OpExpr *) ri->clause : NULL;
+	const RegProcedure est = op != NULL && list_length(op->args) == 2 ? get_oprrest(op->opno) : InvalidOid;
+	const bool	ordering = est == F_EQSEL || est == F_SCALARLTSEL || est == F_SCALARLESEL || est == F_SCALARGTSEL || est == F_SCALARGESEL;
+	const int	side = ordering && bms_membership(ri->clause_relids) == BMS_SINGLETON ? (IsA(int_order_kept(linitial(op->args)), Var) ? 0 : 1) : -1;
+	const int	leaf = side >= 0 ? leaf_of(ix, rel->relid, int_order_kept(list_nth(op->args, side))) : -1;
+	const SiftColCardStats *cs = leaf >= 0 ? sift_card_col(view, (uint32) leaf) : NULL;
+
+	return cs != NULL && (cs->flags & SIFT_CSTAT_HAS_RANGE) && !contain_var_clause(list_nth(op->args, 1 - side)) ? cs : NULL;
+}
+
+double
+sift_agg_card_shape_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, List *clauses, List **others)
+{
+	double		share = 1.0;
+
+	*others = NIL;
+	foreach_ptr(RestrictInfo, ri, clauses)
+	{
+		const SiftColCardStats *cs = view != NULL && !may_leak(root, rel) ? shaped_leaf(ri, rel, ix, view) : NULL;
+
+		if (cs == NULL)
+			*others = lappend(*others, ri);
+		else
+			share *= Min(clause_selectivity(root, (Node *) ri, 0, JOIN_INNER, NULL) + Max(cs->zone_overlap_ratio, 1.0 / Max((double) view->total_granules, 1.0)), 1.0);
+	}
+	return share;
 }
 
 double *

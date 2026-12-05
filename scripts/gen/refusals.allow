@@ -4,7 +4,7 @@
 # the first reason it gets), so a try never names one.
 
 bounds.c: bound_operand ranges_of range_add range_set_of ranges_of_any sift_agg_param_value agg_range_empty # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
-cost/card.c: compare_pred in_pred leaf_value op_pred sift_agg_card_rel # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
+cost/card.c: compare_pred in_pred leaf_value op_pred real_pred sift_agg_card_rel # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
 cost/card_est.c: mcv_find vals_ordered zone_decides # shape and cost predicates and walkers of the planner: false is not this shape and the caller that gives the arm up names the refusal
 cost/cost.c: cheap_native_path row_search sift_agg_proj_plan_price # predicates for the cached scan open cost and projection plan pricing
 cost/price.c: match_walker zone_answers # a qual walker and a zone capability test for pricing: false gives up no arm of the planner
