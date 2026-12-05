@@ -1,8 +1,8 @@
 -- A statement that reads a value the scan computes from a leaf (the length of an array, the members of an object by key, the type of a path, the bound of a range) tests it over the
 -- batches of the scan (a batch qual). The scope read of a key is the scan of the facts of its members, which takes those quals as the scan of the facts alone does: the scope arm is priced
 -- for them (sift.explain_why: cost, never a refusal of the join), and the node priced cheapest answers. Table-driven: each such expression, over the facts as built, after the pairs of 14
--- members moved and after rows were inserted for members of that and another key; every row is that of the plain join. A condition that may raise (the cast of the text of a member)
--- has no scope read: its members would narrow the facts ahead of the condition, which PostgreSQL tests on every fact row.
+-- members moved and after rows were inserted for members of that and another key; every row is that of the plain join. A condition that may raise (the length of a document that
+-- is no array, the cast of the text of a member) has no scope read: its members would narrow the facts ahead of the condition, which PostgreSQL tests on every fact row.
 CREATE EXTENSION pg_sift_test;
 SET max_parallel_workers_per_gather = 0;
 SET sift.test_create_format1 = off;
