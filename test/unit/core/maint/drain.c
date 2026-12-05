@@ -2,7 +2,8 @@
  * test/unit/core/maint/drain.c - the hold of core/maint/drain.c on a database whose workers must leave: a statement that runs inside another one (an event trigger, a DO block) takes and lets
  * go its own hold (HELD_MAX deep at most), an error lets go every hold, each hold let go kicks the queue unless maintenance is off (the workers of the database
  * that were put back wait for no one else without a launcher), and the jobs of a database that is gone are forgotten before its hold is let go (the launcher starts no worker for them in between).
- * A kick that fails while an error unwinds, or at exit, is dropped: the error goes on as it was, and every hold is let go before the kick (an error out of memory kicks nothing).
+ * A kick that fails while an error unwinds, or at exit, is dropped: the error goes on as it was, and every hold is let go before the kick (an error out of memory, or one of a
+ * statement that held no database, kicks nothing and copies nothing: it goes on as it is).
  */
 #include "postgres.h"
 
@@ -28,19 +29,30 @@ static int	holds,
 			purges,
 			nested,
 			depth,
-			fail_code;
+			fail_code,
+			copies;
+static uint32 kick_holdoff,
+			caught_holdoff;
+static MemoryContext kick_cx,
+			caught_cx;
 static bool purged_while_held,
 			exit_inner,
 			kick_fails,
+			table_full,
 			available = true;
 static void (*exit_cb) (int, Datum);
 static sigjmp_buf exit_jmp;
 static ErrorData copied;
 
+#define ERROR_CONTEXT ((MemoryContext) 2)
+
+/* As errfinish does: the error leaves interrupts held by no one and the context switched to ErrorContext */
 static void
 fail(int code)
 {
 	pgshim_sqlstate = code;
+	InterruptHoldoffCount = 0;
+	CurrentMemoryContext = ERROR_CONTEXT;
 	siglongjmp(*PG_exception_stack, 1);
 }
 
@@ -54,7 +66,7 @@ bool
 sift_maint_db_hold(SiftMaintShmem *m, Oid db)
 {
 	holds++;
-	return true;
+	return !table_full;
 }
 
 void
@@ -76,6 +88,8 @@ sift_maint_kick(SiftMaintShmem *m, const SiftMaintHost *host)
 	SIFT_CHECKF(kicks < releases, "a kick follows the release of a hold: %d kicks, %d releases", kicks, releases);
 	if (kicks++ == 0)
 		released_at_kick = releases;
+	kick_holdoff = InterruptHoldoffCount;
+	kick_cx = CurrentMemoryContext;
 	if (kick_fails)
 		fail(ERRCODE_OUT_OF_MEMORY);
 	return SIFT_KICK_NONE;
@@ -127,8 +141,16 @@ pg_re_throw(void)
 ErrorData *
 CopyErrorData(void)
 {
+	SIFT_CHECKF(CurrentMemoryContext != ERROR_CONTEXT, "the error is copied out of ErrorContext");
+	copies++;
 	copied = (ErrorData) {.elevel = ERROR,.sqlerrcode = pgshim_sqlstate,.message = "copied"};
 	return &copied;
+}
+
+int
+geterrcode(void)
+{
+	return pgshim_sqlstate;
 }
 
 void
@@ -147,7 +169,7 @@ run_drop(void)
 	drain_utility(&pstmt, "DROP EXTENSION pg_sift", false, PROCESS_UTILITY_TOPLEVEL, NULL, NULL, NULL, NULL);
 }
 
-/* The statement runs another one inside it, as an event trigger does, until `nested` deep; the innermost one fails with fail_code, or exits (FATAL) with exit_inner */
+/* The statement runs another one inside it, as an event trigger does, until `nested` deep; the innermost one fails with fail_code, or exits (FATAL, no handler left) with exit_inner */
 static void
 statement(PlannedStmt *p, const char *q, bool ro, ProcessUtilityContext c, ParamListInfo params, QueryEnvironment *env, DestReceiver *dest, QueryCompletion *qc)
 {
@@ -155,7 +177,9 @@ statement(PlannedStmt *p, const char *q, bool ro, ProcessUtilityContext c, Param
 		run_drop();
 	else if (exit_inner)
 	{
+		PG_exception_stack = NULL;
 		exit_cb(1, (Datum) 0);
+		SIFT_CHECKF(PG_exception_stack == NULL, "the exit gives back the empty stack of handlers");
 		siglongjmp(exit_jmp, 1);
 	}
 	else if (fail_code != 0)
@@ -166,17 +190,18 @@ statement(PlannedStmt *p, const char *q, bool ro, ProcessUtilityContext c, Param
 static void
 reset(int n, int code)
 {
-	holds = releases = kicks = released_at_kick = purges = depth = 0;
-	purged_while_held = exit_inner = kick_fails = false;
+	holds = releases = kicks = released_at_kick = purges = depth = copies = 0;
+	purged_while_held = exit_inner = kick_fails = table_full = false;
 	nested = n;
 	fail_code = code;
 }
 
-/* Runs the statement under a PG_TRY: the code of the error that reached it, 0 when none did */
+/* Runs the statement under a PG_TRY: the code of the error that reached it, 0 when none did. The holdoff and context the error reached it with are kept, then given back */
 static int
 run_caught(void)
 {
 	volatile int code = 0;
+	uint32		holdoff = InterruptHoldoffCount;
 
 	PG_TRY();
 	{
@@ -185,6 +210,10 @@ run_caught(void)
 	PG_CATCH();
 	{
 		code = pgshim_sqlstate;
+		caught_holdoff = InterruptHoldoffCount;
+		caught_cx = CurrentMemoryContext;
+		InterruptHoldoffCount = holdoff;
+		MemoryContextSwitchTo((MemoryContext) 1);
 		FlushErrorState();
 	}
 	PG_END_TRY();
@@ -233,10 +262,14 @@ test_kick_fails_on_error(void)
 
 	reset(2, ERRCODE_QUERY_CANCELED);
 	kick_fails = true;
+	InterruptHoldoffCount = 1;
 	code = run_caught();
+	InterruptHoldoffCount = 0;
 	SIFT_CHECKF(code == ERRCODE_QUERY_CANCELED, "the error of the statement goes on: sqlstate %d", code);
 	SIFT_CHECKF(holds == 3 && releases == 3 && kicks == 3 && nheld == 0, "every hold let go: %d holds, %d releases, %d kicks, %d held", holds, releases, kicks, nheld);
-	SIFT_CHECKF(InterruptHoldoffCount == 0 && CurrentMemoryContext == (MemoryContext) 1, "holdoff %u and context given back", InterruptHoldoffCount);
+	SIFT_CHECKF(copies == 3, "each level copies the error: %d copies", copies);
+	SIFT_CHECKF(kick_holdoff == 2 && kick_cx == (MemoryContext) 1, "the kick runs with interrupts held, in the statement's context: holdoff %u", kick_holdoff);
+	SIFT_CHECKF(caught_holdoff == 1 && caught_cx == (MemoryContext) 1, "holdoff %u and context given back", caught_holdoff);
 }
 
 /* An error out of memory lets go the hold and kicks nothing: the kick allocates */
@@ -249,6 +282,20 @@ test_oom_skips_kick(void)
 	code = run_caught();
 	SIFT_CHECKF(code == ERRCODE_OUT_OF_MEMORY, "the error out of memory goes on: sqlstate %d", code);
 	SIFT_CHECKF(holds == 2 && releases == 2 && kicks == 0 && nheld == 0, "holds let go, no kick: %d releases, %d kicks", releases, kicks);
+	SIFT_CHECKF(copies == 0, "the error out of memory is not copied: %d copies", copies);
+}
+
+/* The error of a statement that held no database (the table of holds was full) goes on as it is: no kick, no copy */
+static void
+test_unheld_error_rethrows(void)
+{
+	int			code;
+
+	reset(1, ERRCODE_QUERY_CANCELED);
+	table_full = true;
+	code = run_caught();
+	SIFT_CHECKF(code == ERRCODE_QUERY_CANCELED && nheld == 0, "the error goes on: sqlstate %d, %d held", code, nheld);
+	SIFT_CHECKF(releases == 0 && kicks == 0 && copies == 0, "nothing let go, kicked or copied: %d releases, %d kicks, %d copies", releases, kicks, copies);
 }
 
 /* A FATAL error leaves the holds to the exit: it lets go all of them before one kick, and drops the error of that kick */
@@ -272,7 +319,7 @@ test_exit_releases_all_first(void)
 static void
 test_too_deep(void)
 {
-	volatile bool failed = false;
+	bool		failed;
 
 	reset(HELD_MAX, 0);
 	failed = run_caught() == ERRCODE_PROGRAM_LIMIT_EXCEEDED;
@@ -297,6 +344,7 @@ main(void)
 	test_nested_error();
 	test_kick_fails_on_error();
 	test_oom_skips_kick();
+	test_unheld_error_rethrows();
 	test_exit_releases_all_first();
 	test_too_deep();
 #endif

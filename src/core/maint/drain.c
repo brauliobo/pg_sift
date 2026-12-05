@@ -236,12 +236,13 @@ drain_utility(PlannedStmt *pstmt, const char *queryString, bool readOnlyTree, Pr
 		bool		held_db = release_hold();
 		ErrorData  *err;
 
+		if (!held_db || geterrcode() == ERRCODE_OUT_OF_MEMORY)
+			PG_RE_THROW();
 		InterruptHoldoffCount = holdoff;
 		MemoryContextSwitchTo(cx);
 		err = CopyErrorData();
 		FlushErrorState();
-		if (held_db && err->sqlerrcode != ERRCODE_OUT_OF_MEMORY)
-			kick_quiet();
+		kick_quiet();
 		ReThrowError(err);
 	}
 	PG_END_TRY();
