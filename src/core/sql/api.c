@@ -13,6 +13,7 @@
 #include "col/api/format.h"
 #include "core/catname.h"
 #include "core/damage.h"
+#include "core/errctx.h"
 #include "core/ops.h"
 #include "core/inspect.h"
 #include "core/sql/sql.h"
@@ -75,7 +76,12 @@ sift_api_open(Oid relid, LOCKMODE lock)
 				 errmsg("\"%s\" is in format %u.%u, which this release does not read", RelationGetRelationName(r.rel), r.peek.major, r.peek.minor),
 				 errhint("A newer release of pg_sift wrote it.")));
 	if (r.peek.status == SIFT_FMT_BAD)
+	{
+		SiftErrCtx	ctx;
+
+		sift_errctx_push_diagnostic(&ctx, relid);
 		SIFT_DAMAGE_INDEX(r.rel, errmsg("\"%s\" has no metapage: block 0 is not one of pg_sift", RelationGetRelationName(r.rel)));
+	}
 	r.inspect = sift_meta_inspect_ops(r.peek, r.am == SIFT_API_TABLE);
 	return r;
 }

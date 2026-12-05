@@ -473,12 +473,25 @@ mark_unflaggable(const QuarKey *key)
 	LWLockRelease(&q->lock);
 }
 
+/* The ops of a metapage that holds the flag: a block 0 that is no metapage is damage, and one of a format this build does not read cannot be flagged by it */
+static const SiftInspectOps *
+flag_ops(Relation index, SiftMetaPeek peek)
+{
+	if (peek.status == SIFT_FMT_BAD)
+		SIFT_CORRUPT(index, "Block 0 is not a metapage.");
+	if (peek.status != SIFT_FMT_KNOWN)
+		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+						errmsg("the metapage of sift index \"%s\" cannot hold the quarantine flag", RelationGetRelationName(index)),
+						errhint("REINDEX INDEX %s rebuilds it in a format this release reads.", sift_index_ident(index))));
+	return sift_meta_quarantine_ops(peek);
+}
+
 static void
 flag_index(Relation index)
 {
 	SiftMetaPeek peek = sift_meta_peek_format(index);
 
-	sift_meta_quarantine_ops(peek)->quarantine_mark(index, (peek.flags & SIFT_META_QUARANTINED) != 0);
+	flag_ops(index, peek)->quarantine_mark(index, (peek.flags & SIFT_META_QUARANTINED) != 0);
 	(void) GetCurrentTransactionId();
 	CacheInvalidateRelcacheByRelid(RelationGetRelid(index));
 	mark_persisted(index);
@@ -511,7 +524,7 @@ persist_before_write(Relation index, const QuarKey *key)
 		mark_persisted(index);
 		return true;
 	}
-	if (!sift_meta_quarantine_ops(peek)->quarantine_on_write)
+	if (peek.status != SIFT_FMT_KNOWN || !sift_meta_quarantine_ops(peek)->quarantine_on_write)
 		return false;
 	persisting = true;
 	PG_TRY();
@@ -889,8 +902,8 @@ static bool
 meta_flagged_now(Relation index)
 {
 	SiftMetaPeek peek = sift_meta_peek_format(index);
-	const SiftInspectOps *ops = sift_meta_quarantine_ops(peek);
-	uint32		flags = ops->quarantine_flags != NULL && peek.status != SIFT_FMT_OTHER ? ops->quarantine_flags(index) : peek.flags;
+	const SiftInspectOps *ops = peek.status == SIFT_FMT_KNOWN || peek.status == SIFT_FMT_BAD ? flag_ops(index, peek) : NULL;
+	uint32		flags = ops != NULL && ops->quarantine_flags != NULL ? ops->quarantine_flags(index) : peek.flags;
 
 	return (flags & SIFT_META_QUARANTINED) != 0;
 }
