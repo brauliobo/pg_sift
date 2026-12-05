@@ -93,7 +93,6 @@ typedef struct UnRun
 	SiftAggPgExpr *pg[SIFT_AGG_MAX_DERIVE];	/* an SVD_PG_EXPR derivation: its evaluator, the vector of the pairs each of its inputs is, and its result */
 	int			pgslot[SIFT_AGG_MAX_DERIVE][SIFT_AGG_MAX_COLS];
 	SiftVxOut	pgout[SIFT_AGG_MAX_DERIVE];
-	const bool *derive_on;		/* the derivations a pair whose read raised computes (agg/unnest/pairs.h sift_un_derive_joined, sift_un_derive_unlate), NULL: all */
 	int			nel;			/* the columns of the element */
 	int			row_slot;		/* the slot of the number of the row of each pair, for an EXISTS over the elements (-1: none) */
 	bool		eused[SIFT_AGG_XELEM_COLS];	/* the statement reads the column; the others are read for the values their leaf cannot hold */

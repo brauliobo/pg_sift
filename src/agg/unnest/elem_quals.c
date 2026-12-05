@@ -237,10 +237,10 @@ input_of_joins(const SiftAggExt *x)
 }
 
 static bool
-agg_refused_elem(const char *detail)
+agg_refused_elem(const AggPlan *p, const char *detail)
 {
 	if (sift_agg_arms_noted())
-		sift_agg_arm_refused_by("single", AGG_REFUSE_WHERE, detail);
+		sift_agg_arm_refused_rows("single", AGG_REFUSE_WHERE, detail, p->rel->tuples);
 	return false;
 }
 
@@ -270,14 +270,14 @@ sift_agg_unnest_elem_quals(AggPlan *p)
 			continue;
 		q = ri->pseudoconstant ? NULL : elem_native_step(p, (Node *) ri->clause, &late);
 		if (q == NULL && (ri->pseudoconstant || (q = elem_pg_step(p, ri->clause)) == NULL))
-			return agg_refused_elem("a condition of the elements of the lateral function is not one the scan tests: a comparison of their columns with constants, "
-								"or of the value of jsonb_each with 'null'::jsonb");
+			return agg_refused_elem(p, "a condition of the elements of the lateral function is not one the scan tests: a comparison of their columns with constants, "
+								   "or of the value of jsonb_each with 'null'::jsonb");
 		pg |= IsA(q, List);
 		steps = lappend(steps, q);
 	}
 	/* a member whose cast raises is tested by PostgreSQL's evaluator (sift_agg_late_keep): no step of it may raise first, and no join may drop its row first */
 	if (late && (pg || !input_of_joins(p->xseed)))
-		return agg_refused_elem("a condition of the elements reads a cast of their value that can raise, beside a condition PostgreSQL evaluates or a join that drops elements first");
+		return agg_refused_elem(p, "a condition of the elements reads a cast of their value that can raise, beside a condition PostgreSQL evaluates or a join that drops elements first");
 	p->xseed->elem_where = steps;
 	p->xseed->late_where = late ? sift_agg_late_where_plan(p) : NIL;
 	return true;

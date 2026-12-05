@@ -583,6 +583,79 @@ $q$);
  ON inequality of a raising row no key matches | t    | t    | [{"kind": "k0", "count": 15}, {"kind": "k1", "count": 13}, {"kind": "k2", "count": 9}]
 (1 row)
 
+-- an ON condition that is no key reads the cast of a row no key matches: PostgreSQL never evaluates it, so the row joins nothing and counts
+SELECT * FROM check_query('ON inequality of a raising row of a LEFT JOIN no key matches', $q$
+ SELECT d.kind, count(*) FROM rx f LEFT JOIN rdims d ON d.id = f.dim_id AND d.score < (f.metrics ->> 'main')::float8 WHERE f.id = 90002 OR f.id < 100 GROUP BY 1
+$q$);
+                            label                             | scan | same |                                          outcome                                           
+--------------------------------------------------------------+------+------+--------------------------------------------------------------------------------------------
+ ON inequality of a raising row of a LEFT JOIN no key matches | t    | t    | [{"kind": "k0", "count": 15}, {"kind": "k1", "count": 13}, {"kind": "k2", "count": 9}, {"k
+(1 row)
+
+-- an expression of the joined rows over a member whose cast raised: the cast's error, not one of the expression over its NULL
+SELECT * FROM check_query('joined expression of a raising member', $q$
+ SELECT d.kind, sum(coalesce(d.score, 1) + 100 / num_nonnulls((x ->> 'n')::int)) FROM rx f LEFT JOIN rdims d ON d.id = f.dim_id CROSS JOIN LATERAL jsonb_array_elements(f.items) x
+ GROUP BY 1
+$q$);
+                 label                 | scan | same |                      outcome                       
+---------------------------------------+------+------+----------------------------------------------------
+ joined expression of a raising member | t    | t    | 22P02 invalid input syntax for type integer: "bad"
+(1 row)
+
+-- a row whose read raises, read again from the heap beside a lateral: an ON condition that reads it raises the cast's error, and a later join does not hide it
+SELECT * FROM check_query('ON computed from a raising row beside a lateral', $q$
+ SELECT d.kind, count(*) FROM rx f LEFT JOIN rdims d ON d.id = f.dim_id AND d.score < 100 / num_nonnulls((f.metrics ->> 'main')::float8)
+ CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id = 90003 OR f.id < 100 GROUP BY 1
+$q$);
+                      label                      | scan | same |                           outcome                           
+-------------------------------------------------+------+------+-------------------------------------------------------------
+ ON computed from a raising row beside a lateral | f    | t    | 22P02 invalid input syntax for type double precision: "bad"
+(1 row)
+
+SELECT * FROM check_query('ON of a raising row beside a lateral, then an inner join', $q$
+ SELECT d.kind, count(*) FROM rx f LEFT JOIN rdims d ON d.id = f.dim_id AND d.score < (f.metrics ->> 'main')::float8 JOIN rdims d2 ON d2.id = d.id
+ CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id = 90003 OR f.id < 100 GROUP BY 1
+$q$);
+                          label                           | scan | same |                           outcome                           
+----------------------------------------------------------+------+------+-------------------------------------------------------------
+ ON of a raising row beside a lateral, then an inner join | f    | t    | 22P02 invalid input syntax for type double precision: "bad"
+(1 row)
+
+SELECT * FROM check_query('joined expression of a raising row beside a lateral', $q$
+ SELECT d.kind, sum(coalesce(d.score, 1) + 100 / num_nonnulls((f.metrics ->> 'main')::float8)) FROM rx f LEFT JOIN rdims d ON d.id = f.dim_id
+ CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id NOT IN (90001, 90003) GROUP BY 1
+$q$);
+                        label                        | scan | same |                           outcome                           
+-----------------------------------------------------+------+------+-------------------------------------------------------------
+ joined expression of a raising row beside a lateral | t    | t    | 22P02 invalid input syntax for type double precision: "bad"
+(1 row)
+
+-- vars that are no object raise even in silent mode; float arithmetic, exp, regexp_replace and the like raise for some values
+SELECT * FROM check_query('silent path with vars that are no object', $q$
+ SELECT d.kind, count(*) FROM rx f JOIN rdims d ON d.id = f.dim_id WHERE d.id <= 3 AND jsonb_path_exists(f.items, '$[*] ? (@.kind == $k)', '[1]', true) GROUP BY 1
+$q$);
+                  label                   | scan | same |                outcome                 
+------------------------------------------+------+------+----------------------------------------
+ silent path with vars that are no object | f    | t    | 22023 "vars" argument is not an object
+(1 row)
+
+SELECT * FROM check_query('float overflow in WHERE beside a join', $q$
+ SELECT d.kind, count(*) FROM rx f JOIN rdims d ON d.id = f.dim_id WHERE d.id <= 3 AND f.id::float8 * 1e308 > 0 GROUP BY 1
+$q$);
+                 label                 | scan | same |              outcome               
+---------------------------------------+------+------+------------------------------------
+ float overflow in WHERE beside a join | t    | t    | 22003 value out of range: overflow
+(1 row)
+
+SELECT * FROM check_query('split_part and regexp_replace in WHERE beside a join', $q$
+ SELECT d.kind, count(*) FROM rx f JOIN rdims d ON d.id = f.dim_id
+ WHERE d.id <= 3 AND split_part(f.items ->> 0, ',', f.id - 1) <> 'q' AND regexp_replace(f.items ->> 0, 'k', 'K', 1, 0, 'i') <> '' GROUP BY 1
+$q$);
+                        label                         | scan | same |                outcome                
+------------------------------------------------------+------+------+---------------------------------------
+ split_part and regexp_replace in WHERE beside a join | f    | t    | 22023 field position must not be zero
+(1 row)
+
 -- a raising WHERE of the fact table: no join filter nor key aggregate prunes its rows first
 SELECT * FROM check_query('join filter, raising WHERE', $q$
  SELECT f.id FROM rx f JOIN rdims d ON d.id = f.dim_id WHERE d.id <= 3 AND (f.metrics ->> 'main')::float8 > 5

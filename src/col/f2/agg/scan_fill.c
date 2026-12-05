@@ -414,7 +414,7 @@ typedef struct LateRow
 	int			i;
 } LateRow;
 
-/* the row reached the groups through the join: its error is the statement's */
+/* the row reached the groups, which read its value, or a condition of the join that reads it: its error is the statement's */
 static void
 reach_groups(void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec)
 {
@@ -491,6 +491,20 @@ conds_raising(const AggScan *s, const AggRaises *r, int i)
 	return conds;
 }
 
+/* a key or an aggregate of the groups, an expression of the joined rows or the row of a row Top-N reads in row i a value whose cast raised: PostgreSQL computes it for each pair that reaches them */
+static bool
+groups_read_raising(const AggScan *s, const AggRaises *r, int i)
+{
+	const SiftAggPipe *p = s->pipe;
+	bool		reads = s->rows != NULL || conds_read_raising(s, r, s->spec->ext->jexpr, i);
+
+	for (int k = 0; !reads && k < s->spec->nkeys; k++)
+		reads = slot_raises(s, r, p->key_slot[k], i);
+	for (int j = 0; !reads && j < sift_agg_spec_nvec(s->spec); j++)
+		reads = p->arg_slot[j] >= 0 && slot_raises(s, r, p->arg_slot[j], i);
+	return reads;
+}
+
 static void
 join_derive(const AggScan *s, bool *joined, int slot)
 {
@@ -524,32 +538,40 @@ derive_joined(AggScan *s, const AggRaises *r, int i)
 /*
  * The rows of a star join whose casts raise, in their order: the error of a batch qual's cast at once, as PostgreSQL tests the quals of the fact table before the join, and so the error of a value
  * a key of the join reads; another row whose error is a read of a row the quals keep goes alone through the pipe, and raises when a pair of it reaches a condition of the join that reads the value,
- * or the groups (a row the join drops raises nothing). The rows that did not raise leave the batch
+ * or the groups when they read it (a row the join drops raises nothing). The rows that reached the groups that way leave the batch; a row whose value only conditions of the join read stays,
+ * with the NULL its read left, which those conditions never see
  */
 void
 sift_f2_agg_pipe_raises(AggScan *s, const ColView *views, const uint64 *tid, const AggRaises *r, int off, int n)
 {
 	const SiftBatchSel all = s->bs;
 	LateRow		lr = {s, views, tid, r, off};
+	uint64		gone[SIFT_VEC_WORDS] = {0};
 	uint32		left = 0;
 
 	for (int w = 0; w < (n + 63) / 64; w++)
 		for (uint64 bits = r->rows[w]; bits != 0; bits &= bits - 1)
 		{
+			SiftAggPipeGate g = {.reach = reach_groups,.reach_arg = &lr,.raising = true};
+
 			lr.i = w * 64 + __builtin_ctzll(bits);
 			if (((r->where[w] >> (lr.i & 63)) & 1) || key_reads_raising(s, r, lr.i))
 				sift_f2_agg_raise_at(s, views, tid, r, off, lr.i);
+			g.conds = conds_raising(s, r, lr.i) | (groups_read_raising(s, r, lr.i) ? SIFT_AGG_RAISE_GROUPS : 0);
+			gone[w] |= (uint64) ((g.conds & SIFT_AGG_RAISE_GROUPS) != 0) << (lr.i & 63);
+			if (g.conds == 0)
+				continue;
 			memset(s->bs.mask, 0, sizeof(s->bs.mask));
 			s->bs.mask[w] = UINT64CONST(1) << (lr.i & 63);
 			s->bs.n_active = 1;
 			s->bs.all_active = n == 1;
 			s->bs.has_sel = false;
 			derive_joined(s, r, lr.i);
-			sift_agg_pipe_run_raising(s->pipe, s->fact, &s->bs, conds_raising(s, r, lr.i), reach_groups, &lr);
+			sift_agg_pipe_run_gated(s->pipe, s->fact, &s->bs, &g);
 		}
 	s->bs = all;
 	for (int w = 0; w < (n + 63) / 64; w++)
-		left += (uint32) pg_popcount64(s->bs.mask[w] &= ~r->rows[w]);
+		left += (uint32) pg_popcount64(s->bs.mask[w] &= ~gone[w]);
 	s->bs.n_active = (uint16) left;
 	s->bs.all_active = left == (uint32) n;
 }

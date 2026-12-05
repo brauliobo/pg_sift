@@ -128,7 +128,6 @@ typedef struct UnRun
 	SiftAggPgExpr *pg[SIFT_AGG_MAX_DERIVE];	/* an SVD_PG_EXPR derivation: its evaluator, the vector of the pairs each of its inputs is, and its result */
 	int			pgslot[SIFT_AGG_MAX_DERIVE][SIFT_AGG_MAX_COLS];
 	SiftVxOut	pgout[SIFT_AGG_MAX_DERIVE];
-	const bool *derive_on;		/* the derivations a pair whose read raised computes (agg/unnest/pairs.h sift_un_derive_joined, sift_un_derive_unlate), NULL: all */
 	int			nel;			/* the columns of the element of the pairs (stream 0) */
 	int			row_slot;		/* the slot of the number of the row of each pair, for an EXISTS over the elements (-1: none) */
 	bool		eused[SIFT_AGG_XELEM_COLS];	/* the statement reads the column; the others are read for the values their leaf cannot hold */
@@ -251,12 +250,12 @@ extern void sift_f2_unnest_emit_heap_row(UnRun *u, const SiftVec *fact, uint64 t
 extern int	sift_f2_unnest_member_col(UnRun *u, const UnLeaves *r, const SiftAggCol *c);
 /* the members of the rows of the batch the layout holds; a row whose array it cannot hold is the heap's, which the quals of the table decide before its members are cast */
 extern void sift_f2_unnest_member_column(UnRun *u, int i, const SiftF2ExtBatch *b, const SiftBatchSel *bs);
-/* the members of row r from the heap row the vet holds, once the quals of the table keep it */
-extern void sift_f2_unnest_member_heap_row(UnRun *u, uint32 r);
+/* the member of column i (none: not a member) of row r from the heap row the vet holds, once the quals of the table keep it */
+extern void sift_f2_unnest_member_heap_col(UnRun *u, int i, uint32 r);
 /* json.c: the leaf of a key of a document as column i of the batch, with the value of the rows it could not hold read from the payload of their exception, for the rows the statement keeps */
 extern void sift_f2_unnest_json_column(UnRun *u, int i, const SiftF2ExtBatch *b, const SiftBatchSel *bs);
-/* PostgreSQL's error for the value of a key of a document at row r of the batch that its leaf could not hold, when its cast raises (a row the quals of the statement keep) */
-extern void sift_f2_unnest_json_raise(UnRun *u, uint32 r);
+/* PostgreSQL's error for the value of the key of a document of column i at row r of the batch that its leaf could not hold, when its cast raises (a row the quals of the statement keep) */
+extern void sift_f2_unnest_json_raise_col(UnRun *u, int i, uint32 r);
 extern void sift_f2_unnest_emit_test_heap_row(UnRun *u, uint64 tid, uint32 row);
 /*
  * the quals of the table on columns of an index, and the keys of the dimensions of a star join (star), as predicates of their leaves: the pull reads no granule whose zones they leave out (the

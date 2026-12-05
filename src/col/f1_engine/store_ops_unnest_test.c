@@ -212,8 +212,8 @@ void
 sift_f1_unnest_tests_from_heap(UnRun *u, uint64 tag, uint32 row)
 {
 	MemoryContext old = MemoryContextSwitchTo(u->bcx);
-	bool		yes[SIFT_AGG_XTESTS],
-				known[SIFT_AGG_XTESTS];
+	bool		yes[SIFT_AGG_XTESTS] = {0},
+				known[SIFT_AGG_XTESTS] = {0};
 	bool		kept = sift_f1_unnest_heap_load(u, tag);
 	ErrorData  *err = NULL;
 	SiftVec		none[SIFT_AGG_XELEM_COLS] = {0};

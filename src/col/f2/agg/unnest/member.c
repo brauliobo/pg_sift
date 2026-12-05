@@ -222,9 +222,8 @@ sift_f2_unnest_member_column(UnRun *u, int i, const SiftF2ExtBatch *b, const Sif
 }
 
 void
-sift_f2_unnest_member_heap_row(UnRun *u, uint32 r)
+sift_f2_unnest_member_heap_col(UnRun *u, int i, uint32 r)
 {
-	for (int i = 0; i < u->ncols; i++)
-		if (u->cols[i].member)
-			(void) slot_member(u, i, r, true);
+	if (u->cols[i].member)
+		(void) slot_member(u, i, r, true);
 }
