@@ -272,7 +272,7 @@ sift_scope_journal_make(const SiftScopeSpec *s, Relation rel, int hop, AttrNumbe
 }
 
 /*
- * The journal indexes this library made that no scope index depends on any more are dropped: the last scope index that used one was dropped (DROP INDEX, DROP TABLE, ALTER TABLE .. DROP COLUMN,
+ * The journal indexes this library made that no index depends on any more are dropped: the last scope index that used one was dropped (DROP INDEX, DROP TABLE, ALTER TABLE .. DROP COLUMN,
  * a DROP of the schema) or gave its scope up (ALTER INDEX .. RESET (scope)). A relation that is in use by a statement of another session keeps its journal until the next time: the drop does not
  * wait for it.
  */
@@ -304,7 +304,7 @@ sift_scope_journal_drop_unused(void)
 		Oid			heap = IndexGetRelation(index, true);
 		ObjectAddress obj;
 
-		if (!OidIsValid(heap) || sift_scope_users(index) != NIL || !ConditionalLockRelationOid(heap, AccessExclusiveLock))
+		if (!OidIsValid(heap) || sift_conn_children(index) != NIL || !ConditionalLockRelationOid(heap, AccessExclusiveLock))
 			continue;
 		ObjectAddressSet(obj, RelationRelationId, index);
 		sift_drop_object(&obj);

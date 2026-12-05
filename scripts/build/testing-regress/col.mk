@@ -34,6 +34,7 @@ TESTING_REGRESS += col/census_sample
 TESTING_REGRESS += col/check
 TESTING_REGRESS += col/clustering
 TESTING_REGRESS += col/conn/auto
+TESTING_REGRESS += col/conn/coexist
 TESTING_REGRESS += col/conn/declare
 TESTING_REGRESS += col/conn/fill
 TESTING_REGRESS += col/conn/found

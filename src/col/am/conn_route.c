@@ -63,39 +63,88 @@ sift_jrnl_state(Relation index, uint64 *lineage, uint64 *records)
 
 /* ---- the parent index of a declaration ---- */
 
-/* A sift_col index of the parent that serves the key: one that tracks it, or of format major 2 and not yet decided (track_changes auto) with the key the primary key of the table */
-static bool
-serves(Relation parent, Relation idx, AttrNumber key)
+/* The format major the metapage of a sift_col index tells, 0 when it tells none: a peek, which neither raises nor quarantines for a damaged index */
+static uint16
+peek_major(Relation idx)
 {
-	AttrNumber	pk;
+	SiftMetaPeek peek = sift_meta_peek_format(idx);
 
-	if (!sift_index_ready(idx) || !idx->rd_index->indisvalid || !sift_col_is_index(idx))
-		return false;
-	if (sift_col_row_key_on(idx))
-		return idx->rd_index->indkey.values[sift_col_rel(idx)->rowkey_attno - 1] == key;
-	return JOURNAL_OF(idx)->accepts_auto_key && strcmp(sift_col_options_row_key(idx), "auto") == 0 && sift_col_row_key_why(parent, idx, &pk) == NULL && pk == key;
+	return peek.status == SIFT_FMT_KNOWN ? peek.major : 0;
 }
 
-static Oid
-serving_index(Relation parent, AttrNumber key)
+/* The format major of a sift_col index in service, 0 for one quarantined or whose metapage tells no format */
+static uint16
+in_service_major(Relation idx)
+{
+	SiftMetaPeek peek;
+
+	if (!sift_col_is_index(idx) || sift_index_quarantined(idx))
+		return 0;
+	peek = sift_meta_peek_format(idx);
+	return peek.status == SIFT_FMT_KNOWN && !(peek.flags & SIFT_META_QUARANTINED) ? peek.major : 0;
+}
+
+/*
+ * The format major of a sift_col index of the parent in service that serves the key, 0 when it serves none: one that tracks it, or of format major 2 and not yet decided (track_changes auto)
+ * with the key the primary key of the table
+ */
+static uint16
+serving_major(Relation parent, Relation idx, AttrNumber key)
+{
+	AttrNumber	pk;
+	uint16		major;
+
+	if (!sift_index_ready(idx) || !idx->rd_index->indisvalid || (major = in_service_major(idx)) == 0)
+		return 0;
+	if (sift_col_row_key_on(idx))
+		return idx->rd_index->indkey.values[sift_col_rel(idx)->rowkey_attno - 1] == key ? major : 0;
+	return JOURNAL_OF(idx)->accepts_auto_key && strcmp(sift_col_options_row_key(idx), "auto") == 0 && sift_col_row_key_why(parent, idx, &pk) == NULL && pk == key ? major : 0;
+}
+
+/* Does an index of format major serve better than found: the first of want_major, or with want_major 0 the first of format major 2 and else the first of any */
+static bool
+better(uint16 major, uint16 want_major, Oid found, uint16 found_major)
+{
+	if (want_major != 0)
+		return major == want_major && !OidIsValid(found);
+	return !OidIsValid(found) || (major == SIFT_FORMAT2_MAJOR && found_major != SIFT_FORMAT2_MAJOR);
+}
+
+Oid
+sift_conn_serving_index(Relation parent, AttrNumber key, uint16 want_major)
 {
 	List	   *oids = RelationGetIndexList(parent);
 	Oid			found = InvalidOid;
+	uint16		found_major = 0;
 
 	foreach_oid(ioid, oids)
 	{
 		Relation	idx = index_open(ioid, AccessShareLock);
+		uint16		major = serving_major(parent, idx, key);
 
-		if (!OidIsValid(found) && serves(parent, idx, key))
+		if (major != 0 && better(major, want_major, found, found_major))
+		{
 			found = ioid;
+			found_major = major;
+		}
 		index_close(idx, AccessShareLock);
 	}
 	list_free(oids);
 	return found;
 }
 
-Oid
-sift_conn_route_parent(Relation heap, Relation index, const SiftConnSpec *s, Relation *parent)
+static uint16
+major_of(Oid indexoid)
+{
+	Relation	idx = index_open(indexoid, AccessShareLock);
+	uint16		major = peek_major(idx);
+
+	index_close(idx, AccessShareLock);
+	return major;
+}
+
+static Oid
+route_parent(Relation heap, Relation index, const SiftConnSpec *s, Relation *parent, uint16 want_major)
 {
 	Oid			poid = sift_conn_relation_oid(RelationGetRelid(heap), s->parent_schema, s->parent_table, AccessShareLock, false);
 	AttrNumber	fk = get_attnum(RelationGetRelid(heap), s->fk),
@@ -114,25 +163,25 @@ sift_conn_route_parent(Relation heap, Relation index, const SiftConnSpec *s, Rel
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("connect: \"%s\" is not a heap table", s->parent_table), errhint("The parent is a plain heap table.")));
 	if ((key = get_attnum(poid, s->parent_key)) == InvalidAttrNumber)
 		ereport(ERROR, (errcode(ERRCODE_UNDEFINED_COLUMN), errmsg("connect: table \"%s\" has no column \"%s\"", s->parent_table, s->parent_key)));
-	if (!OidIsValid(pidx = serving_index(*parent, key)))
-		ereport(ERROR, (errcode(ERRCODE_UNDEFINED_OBJECT), errmsg("connect: table \"%s\" has no sift_col index that tracks \"%s\"", s->parent_table, s->parent_key),
-						errhint("CREATE INDEX .. ON %s USING sift_col (%s, ...) with track_changes naming %s (the default for a primary key).", s->parent_table, s->parent_key, s->parent_key)));
-	return pidx;
+	if (OidIsValid(pidx = sift_conn_serving_index(*parent, key, want_major)))
+		return pidx;
+	if (OidIsValid(pidx = sift_conn_serving_index(*parent, key, 0)))
+		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("connect: index \"%s\" is in format major %u, and the index that connects to it is built in format major %u", get_rel_name(pidx), major_of(pidx), want_major),
+						errhint("REINDEX the parent index, then this one: a connection joins two indexes of one format.")));
+	ereport(ERROR, (errcode(ERRCODE_UNDEFINED_OBJECT), errmsg("connect: table \"%s\" has no sift_col index that tracks \"%s\"", s->parent_table, s->parent_key),
+					errhint("CREATE INDEX .. ON %s USING sift_col (%s, ...) with track_changes naming %s (the default for a primary key).", s->parent_table, s->parent_key, s->parent_key)));
+	pg_unreachable();
 }
 
-static uint16
-major_of(Oid indexoid)
+Oid
+sift_conn_route_parent(Relation heap, Relation index, const SiftConnSpec *s, Relation *parent)
 {
-	Relation	idx = index_open(indexoid, AccessShareLock);
-	uint16		major = sift_meta_resolve_major(idx);
-
-	index_close(idx, AccessShareLock);
-	return major;
+	return route_parent(heap, index, s, parent, sift_col_format_major(index));
 }
 
 /* Calls fn(parent index oid) for the parent index of each connection the option of the index names */
 static bool
-any_parent(Relation heap, Relation index, bool (*fn) (Oid pidx, void *arg), void *arg)
+any_parent(Relation heap, Relation index, uint16 want_major, bool (*fn) (Oid pidx))
 {
 	SiftConnSpecs *specs = sift_conn_specs(index);
 	bool		hit = false;
@@ -140,10 +189,10 @@ any_parent(Relation heap, Relation index, bool (*fn) (Oid pidx, void *arg), void
 	for (int c = 0; specs != NULL && !hit && c < specs->n; c++)
 	{
 		Relation	parent;
-		Oid			pidx = sift_conn_route_parent(heap, index, specs->c[c], &parent);
+		Oid			pidx = route_parent(heap, index, specs->c[c], &parent, want_major);
 
 		table_close(parent, NoLock);
-		hit = fn(pidx, arg);
+		hit = fn(pidx);
 	}
 	if (specs != NULL)
 		sift_conn_specs_free(specs);
@@ -151,7 +200,7 @@ any_parent(Relation heap, Relation index, bool (*fn) (Oid pidx, void *arg), void
 }
 
 static bool
-is_format1(Oid pidx, void *arg)
+is_format1(Oid pidx)
 {
 	return major_of(pidx) == SIFT_FORMAT_MAJOR;
 }
@@ -167,25 +216,19 @@ sift_conn_route_format1(Relation heap, Relation index)
 	foreach_oid(child, children)
 		if (major_of(child) == SIFT_FORMAT_MAJOR)
 			return true;
-	return (children != NIL && sift_scope_users(origin) != NIL) || any_parent(heap, index, is_format1, NULL);
+	return (children != NIL && sift_scope_users(origin) != NIL) || any_parent(heap, index, 0, is_format1);
 }
 
 static bool
-other_format(Oid pidx, void *arg)
+resolves(Oid pidx)
 {
-	uint16		major = *(uint16 *) arg,
-				theirs = major_of(pidx);
-
-	if (theirs != major)
-		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("connect: index \"%s\" is in format major %u, and the index that connects to it is built in format major %u", get_rel_name(pidx), theirs, major),
-						errhint("REINDEX the parent index, then this one: a connection joins two indexes of one format.")));
 	return false;
 }
 
 void
 sift_conn_route_check_parents(Relation heap, Relation index, uint16 major)
 {
-	(void) any_parent(heap, index, other_format, &major);
+	(void) any_parent(heap, index, major, resolves);
 }
 
 void
@@ -197,7 +240,7 @@ sift_conn_route_alter(Relation heap, Relation index)
 	ops->journal->alter(heap, index);
 }
 
-/* ---- sift.col_connection_state, sift.col_connection_fill ---- */
+/* ---- sift.col_connection_state, sift.col_connection_fill, sift.col_connection_list ---- */
 
 PG_FUNCTION_INFO_V1(sift_col_conn_state);
 
@@ -235,4 +278,66 @@ sift_col_conn_fill(PG_FUNCTION_ARGS)
 
 	index_close(index, NoLock);
 	return result;
+}
+
+/* The symbols of sift.col_connection_state and sift.col_connection_fill before 6.0, which an extension not updated yet calls */
+PG_FUNCTION_INFO_V1(sift_col_connection_state);
+
+Datum
+sift_col_connection_state(PG_FUNCTION_ARGS)
+{
+	return sift_col_conn_state(fcinfo);
+}
+
+PG_FUNCTION_INFO_V1(sift_col_connection_fill);
+
+Datum
+sift_col_connection_fill(PG_FUNCTION_ARGS)
+{
+	return sift_col_conn_fill(fcinfo);
+}
+
+/* The parent index that serves a connection in the format of the child index, InvalidOid when the names do not resolve now or the child tells no format */
+static Oid
+listed_parent(Relation index, const SiftConnSpec *s)
+{
+	Oid			poid = sift_conn_relation_oid(index->rd_index->indrelid, s->parent_schema, s->parent_table, NoLock, true);
+	Oid			pidx = InvalidOid;
+	Relation	parent;
+	AttrNumber	key;
+
+	if (!OidIsValid(poid) || peek_major(index) == 0)
+		return InvalidOid;
+	parent = table_open(poid, AccessShareLock);
+	if ((key = get_attnum(poid, s->parent_key)) != InvalidAttrNumber)
+		pidx = sift_conn_serving_index(parent, key, peek_major(index));
+	table_close(parent, NoLock);
+	return pidx;
+}
+
+PG_FUNCTION_INFO_V1(sift_col_connection_list);
+
+/*
+ * sift.col_connection_list(child index): one row for each connection of the option: its place in the option, the column that holds the key, the text, the parent index that serves it
+ * (NULL when the names do not resolve now: a listing of every index must not stop at one) and whether it was chosen from the foreign keys. Reads the catalogs, not the segments.
+ */
+Datum
+sift_col_connection_list(PG_FUNCTION_ARGS)
+{
+	Relation	index = sift_col_open_inspect(PG_GETARG_OID(0), NULL);
+	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
+	SiftConnSpecs *specs;
+
+	InitMaterializedSRF(fcinfo, 0);
+	specs = sift_conn_specs(index);
+	for (int c = 0; specs != NULL && c < specs->n; c++)
+	{
+		Oid			pidx = listed_parent(index, specs->c[c]);
+		Datum		v[5] = {Int32GetDatum(c + 1), CStringGetTextDatum(specs->c[c]->fk), CStringGetTextDatum(sift_conn_text(specs->c[c])), ObjectIdGetDatum(pidx), BoolGetDatum(specs->automatic)};
+		bool		nulls[5] = {false, false, false, !OidIsValid(pidx), false};
+
+		tuplestore_putvalues(rsi->setResult, rsi->setDesc, v, nulls);
+	}
+	index_close(index, NoLock);
+	return (Datum) 0;
 }

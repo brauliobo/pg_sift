@@ -24,6 +24,7 @@
 #include "col/am.h"
 #include "col/scope/scope.h"
 #include "core/catname.h"
+#include "core/quarantine/quarantine.h"
 
 /* The predicate of an index as an implicit-AND list over Vars of varno 1 (a copy), NIL for a plain one */
 List *
@@ -47,7 +48,7 @@ journal_rank(Relation idx, AttrNumber scope_key)
 
 /*
  * The journal indexes of the scope relation: ready sift_col indexes of format major 1 (the key log is that format's) with track_changes = 'ctid' whose first column is the member and that hold
- * the scope key; of those that hear of every pair, the lowest oid of the best journal_rank. A journal records the pairs a statement ends and inserts, so a partial one qualifies only when the
+ * the scope key; of those that hear of every pair, the lowest oid of the best journal_rank, one in service over one quarantined. A journal records the pairs a statement ends and inserts, so a partial one qualifies only when the
  * predicate of the btree that defines the pairs implies its predicate (every pair row is in it): else it never hears of a pair inserted outside its predicate and a read would take the member
  * for unchanged.
  * The restore of a binary upgrade makes the dumped journal an empty index of the new default format, whose file the old one replaces when the upgrade ends: its format and its tags say
@@ -73,9 +74,9 @@ journal_scan(Relation rel, AttrNumber member, AttrNumber scope_key, Oid pair_btr
 
 			ok = jpred == NIL || predicate_implied_by(jpred, pair_pred, false);
 		}
-		rank = !ok ? -1 : IsBinaryUpgrade ? (sift_scope_journal_managed(ioid) ? 2 : 0) : journal_rank(idx, scope_key);
+		rank = !ok ? -1 : 2 * (IsBinaryUpgrade ? (sift_scope_journal_managed(ioid) ? 2 : 0) : journal_rank(idx, scope_key)) + !sift_index_quarantined(idx);
 		index_close(idx, AccessShareLock);
-		if (rank == 2)
+		if (rank == 5)
 			return ioid;
 		if (rank > best_rank)
 		{

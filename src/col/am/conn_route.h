@@ -31,9 +31,11 @@ extern SiftConnWhy sift_jrnl_changed(Relation heap, Relation index, const SiftCo
 extern bool sift_jrnl_state(Relation index, uint64 *lineage, uint64 *records);
 
 /*
- * The sift_col index of the parent table that serves a connection (the lowest oid of those that track its key), the parent table left open in *parent, locked AccessShare. An index of a format
- * that keeps a journal and has not chosen its key (track_changes auto) serves the primary key of its table. ERROR with a hint for what is wrong with the connection.
+ * The sift_col index in service of the parent table that serves the key (the lowest oid of those that track it; an index of a format that keeps a journal and has not chosen its key, track_changes
+ * auto, serves the primary key of its table): of format want_major, or with want_major 0 of format major 2 when one serves and else of any. InvalidOid when none does.
  */
+extern Oid	sift_conn_serving_index(Relation parent, AttrNumber key, uint16 want_major);
+/* The parent index that serves a connection in the format of the index, the parent table left open in *parent, locked AccessShare. ERROR with a hint for what is wrong with the connection */
 extern Oid	sift_conn_route_parent(Relation heap, Relation index, const SiftConnSpec *s, Relation *parent);
 
 /* Does a connection keep the index in format major 1: a child index connected to it is of format major 1 (it reads the journal of its parent in format major 1), or a parent it names is */

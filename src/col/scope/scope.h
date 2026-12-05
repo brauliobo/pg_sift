@@ -98,6 +98,8 @@ extern void sift_scope_alter(Relation heap, Relation index);
 /* col/scope/guard.c: what the declaration needs of its relations and journals, said when the index is made or altered */
 /* The sift_col indexes with a scope that depend on the index (they took it for the journal or the btree of a relation of their scopes) */
 extern List *sift_scope_users(Oid index);
+/* Is the sift_col index a journal of a scope (it tracks the addresses of the rows, where the parent index of a connection tracks a key column) */
+extern bool sift_scope_is_journal(Oid index);
 /* col/scope/make.c: the journal index of a relation of pairs that has none, made by CREATE INDEX of the scope index (named by the rule, owned by the table's owner, marked by its comment); dropped with the last scope index that uses it */
 extern Oid	sift_scope_journal_make(const SiftScopeSpec *s, Relation rel, int hop, AttrNumber member, AttrNumber key, Oid btree, SiftJournalMake make);
 /* The build of the journal that a concurrent build makes reads no row: the rows come in the validation pass (sift_scope_journals_validate) */
