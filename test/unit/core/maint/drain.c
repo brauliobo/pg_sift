@@ -30,10 +30,16 @@ static int	holds,
 			nested,
 			depth,
 			fail_code,
-			copies;
+			copies,
+			rethrows,
+			kick_bad,
+			rethrow_bad,
+			level_holdoff = -1;
 static uint32 kick_holdoff,
+			rethrow_holdoff,
 			caught_holdoff;
 static MemoryContext kick_cx,
+			rethrow_cx,
 			caught_cx;
 static bool purged_while_held,
 			exit_inner,
@@ -44,6 +50,7 @@ static void (*exit_cb) (int, Datum);
 static sigjmp_buf exit_jmp;
 static ErrorData copied;
 
+#define STATEMENT_CONTEXT ((MemoryContext) 1)
 #define ERROR_CONTEXT ((MemoryContext) 2)
 
 /* As errfinish does: the error leaves interrupts held by no one and the context switched to ErrorContext */
@@ -90,6 +97,8 @@ sift_maint_kick(SiftMaintShmem *m, const SiftMaintHost *host)
 		released_at_kick = releases;
 	kick_holdoff = InterruptHoldoffCount;
 	kick_cx = CurrentMemoryContext;
+	if (level_holdoff >= 0)
+		kick_bad += kick_holdoff != (uint32) level_holdoff + 1 || kick_cx != STATEMENT_CONTEXT;
 	if (kick_fails)
 		fail(ERRCODE_OUT_OF_MEMORY);
 	return SIFT_KICK_NONE;
@@ -134,6 +143,20 @@ GetCurrentTimestamp(void)
 void
 pg_re_throw(void)
 {
+	siglongjmp(*PG_exception_stack, 1);
+}
+
+/* errfinish of an ERROR (ereport, ReThrowError): kept with the holdoff and context it ran with, it leaves them as fail does. level_holdoff >= 0 checks each one */
+static void
+errfinish_throw(void)
+{
+	rethrows++;
+	rethrow_holdoff = InterruptHoldoffCount;
+	rethrow_cx = CurrentMemoryContext;
+	if (level_holdoff >= 0)
+		rethrow_bad += rethrow_holdoff != (uint32) level_holdoff || rethrow_cx != STATEMENT_CONTEXT;
+	InterruptHoldoffCount = 0;
+	CurrentMemoryContext = ERROR_CONTEXT;
 	siglongjmp(*PG_exception_stack, 1);
 }
 
@@ -190,7 +213,10 @@ statement(PlannedStmt *p, const char *q, bool ro, ProcessUtilityContext c, Param
 static void
 reset(int n, int code)
 {
-	holds = releases = kicks = released_at_kick = purges = depth = copies = 0;
+	holds = releases = kicks = released_at_kick = purges = depth = copies = rethrows = kick_bad = rethrow_bad = 0;
+	kick_holdoff = rethrow_holdoff = caught_holdoff = 0;
+	kick_cx = rethrow_cx = caught_cx = NULL;
+	level_holdoff = -1;
 	purged_while_held = exit_inner = kick_fails = table_full = false;
 	nested = n;
 	fail_code = code;
@@ -213,7 +239,7 @@ run_caught(void)
 		caught_holdoff = InterruptHoldoffCount;
 		caught_cx = CurrentMemoryContext;
 		InterruptHoldoffCount = holdoff;
-		MemoryContextSwitchTo((MemoryContext) 1);
+		MemoryContextSwitchTo(STATEMENT_CONTEXT);
 		FlushErrorState();
 	}
 	PG_END_TRY();
@@ -262,14 +288,18 @@ test_kick_fails_on_error(void)
 
 	reset(2, ERRCODE_QUERY_CANCELED);
 	kick_fails = true;
+	level_holdoff = 1;
 	InterruptHoldoffCount = 1;
 	code = run_caught();
 	InterruptHoldoffCount = 0;
 	SIFT_CHECKF(code == ERRCODE_QUERY_CANCELED, "the error of the statement goes on: sqlstate %d", code);
 	SIFT_CHECKF(holds == 3 && releases == 3 && kicks == 3 && nheld == 0, "every hold let go: %d holds, %d releases, %d kicks, %d held", holds, releases, kicks, nheld);
-	SIFT_CHECKF(copies == 3, "each level copies the error: %d copies", copies);
-	SIFT_CHECKF(kick_holdoff == 2 && kick_cx == (MemoryContext) 1, "the kick runs with interrupts held, in the statement's context: holdoff %u", kick_holdoff);
-	SIFT_CHECKF(caught_holdoff == 1 && caught_cx == (MemoryContext) 1, "holdoff %u and context given back", caught_holdoff);
+	SIFT_CHECKF(copies == 3 && rethrows == 3, "each level copies the error and throws it again: %d copies, %d rethrows", copies, rethrows);
+	SIFT_CHECKF(kick_bad == 0 && kick_holdoff == 2 && kick_cx == STATEMENT_CONTEXT, "each kick runs with interrupts held, in the statement's context: %d off, last holdoff %u", kick_bad,
+				kick_holdoff);
+	SIFT_CHECKF(rethrow_bad == 0 && rethrow_holdoff == 1 && rethrow_cx == STATEMENT_CONTEXT, "each level throws again with its holdoff and context given back: %d off, last holdoff %u",
+				rethrow_bad, rethrow_holdoff);
+	SIFT_CHECKF(caught_holdoff == 0 && caught_cx == ERROR_CONTEXT, "the error reaches the caller as errfinish leaves it: holdoff %u", caught_holdoff);
 }
 
 /* An error out of memory lets go the hold and kicks nothing: the kick allocates */
@@ -279,10 +309,13 @@ test_oom_skips_kick(void)
 	int			code;
 
 	reset(1, ERRCODE_OUT_OF_MEMORY);
+	InterruptHoldoffCount = 1;
 	code = run_caught();
+	InterruptHoldoffCount = 0;
 	SIFT_CHECKF(code == ERRCODE_OUT_OF_MEMORY, "the error out of memory goes on: sqlstate %d", code);
 	SIFT_CHECKF(holds == 2 && releases == 2 && kicks == 0 && nheld == 0, "holds let go, no kick: %d releases, %d kicks", releases, kicks);
-	SIFT_CHECKF(copies == 0, "the error out of memory is not copied: %d copies", copies);
+	SIFT_CHECKF(copies == 0 && rethrows == 0, "the error out of memory is not copied: %d copies, %d rethrows", copies, rethrows);
+	SIFT_CHECKF(caught_holdoff == 0 && caught_cx == ERROR_CONTEXT, "the error goes on with its holdoff and ErrorContext untouched: holdoff %u", caught_holdoff);
 }
 
 /* The error of a statement that held no database (the table of holds was full) goes on as it is: no kick, no copy */
@@ -293,9 +326,13 @@ test_unheld_error_rethrows(void)
 
 	reset(1, ERRCODE_QUERY_CANCELED);
 	table_full = true;
+	InterruptHoldoffCount = 1;
 	code = run_caught();
+	InterruptHoldoffCount = 0;
 	SIFT_CHECKF(code == ERRCODE_QUERY_CANCELED && nheld == 0, "the error goes on: sqlstate %d, %d held", code, nheld);
-	SIFT_CHECKF(releases == 0 && kicks == 0 && copies == 0, "nothing let go, kicked or copied: %d releases, %d kicks, %d copies", releases, kicks, copies);
+	SIFT_CHECKF(releases == 0 && kicks == 0 && copies == 0 && rethrows == 0, "nothing let go, kicked, copied or thrown again: %d releases, %d kicks, %d copies, %d rethrows", releases,
+				kicks, copies, rethrows);
+	SIFT_CHECKF(caught_holdoff == 0 && caught_cx == ERROR_CONTEXT, "the error goes on with its holdoff and ErrorContext untouched: holdoff %u", caught_holdoff);
 }
 
 /* A FATAL error leaves the holds to the exit: it lets go all of them before one kick, and drops the error of that kick */
@@ -311,7 +348,7 @@ test_exit_releases_all_first(void)
 	PG_exception_stack = stack;
 	SIFT_CHECKF(holds == 3 && releases == 3 && nheld == 0, "the exit lets go every hold: %d holds, %d releases", holds, releases);
 	SIFT_CHECKF(kicks == 1 && released_at_kick == 3, "one kick after every hold is let go: %d kicks, %d released before", kicks, released_at_kick);
-	SIFT_CHECKF(CurrentMemoryContext == (MemoryContext) 1, "the context is given back");
+	SIFT_CHECKF(CurrentMemoryContext == STATEMENT_CONTEXT, "the context is given back");
 	SIFT_CHECKF(InterruptHoldoffCount == 0 && pgshim_sqlstate == 0, "holdoff %u, sqlstate %d after the exit", InterruptHoldoffCount, pgshim_sqlstate);
 }
 
@@ -335,7 +372,7 @@ main(void)
 	objects->elements[0].ptr_value = &ext_name;
 	drop_ext.objects = objects;
 	prev_utility = statement;
-	pgshim_error_hook = pg_re_throw;
+	pgshim_error_hook = errfinish_throw;
 	pgshim_keep();
 	test_single();
 	test_nested();
