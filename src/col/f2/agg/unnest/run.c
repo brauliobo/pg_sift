@@ -481,21 +481,20 @@ par_select_rows(UnRun *u, const SiftF2ExtBatch *b, uint64 *mask)
 	return true;
 }
 
-/* The rows whose array the index cannot hold leave mask and are folded from the heap (not again by a rerun) */
+/* The rows whose array the index cannot hold leave mask and are folded from the heap with the columns of the batch (not again by a rerun) */
 static void
-par_fold_heap_rows(UnRun *u, const SiftF2ExtBatch *b, uint64 *mask)
+par_fold_heap_rows(UnRun *u, const SiftF2ExtBatch *b, const SiftVec *cols, uint64 *mask)
 {
 	const SiftF2ElemStream *es = b->elem;
 	const int	words = (b->n + 63) / 64;
 
-	MemoryContextReset(u->bcx);
 	for (int w = 0; w < words; w++)
 	{
 		const uint64 heap = mask[w] & es->poison[w];
 
 		mask[w] &= ~heap;
 		for (uint64 bits = heap; u->pulled > u->seen && bits != 0; bits &= bits - 1)
-			sift_f2_unnest_emit_heap_row(u, b->col, b->tid[w * 64 + __builtin_ctzll(bits)], w * 64 + __builtin_ctzll(bits));
+			sift_f2_unnest_emit_heap_row(u, cols, b->tid[w * 64 + __builtin_ctzll(bits)], w * 64 + __builtin_ctzll(bits));
 	}
 }
 
@@ -530,13 +529,13 @@ par_next_batch(void *arg, const SiftF2ExtBatch **bp, const SiftVec **cols, uint6
 		if (!par_select_rows(u, *bp, mask))
 			continue;
 		u->stats->rows += u->pulled > u->seen ? u->bs.n_active : 0;
-		par_fold_heap_rows(u, *bp, mask);
+		MemoryContextReset(u->bcx);
+		*cols = par_columns(u, *bp, mask);
+		par_fold_heap_rows(u, *bp, *cols, mask);
 		for (int w = 0; w < SIFT_VEC_WORDS; w++)
 			any |= mask[w];
-		if (any == 0)
-			continue;
-		*cols = par_columns(u, *bp, mask);
-		return true;
+		if (any != 0)
+			return true;
 	}
 	return false;
 }

@@ -129,5 +129,27 @@ $q$), ('partial_not_implied', $q$
 $q$)) q(l, q);
 RESET max_parallel_workers_per_gather;
 
+-- 5. rows the index cannot hold (a string in a float8 map, a map of 300 keys) folded from the heap beside the compute threads: their month keys and key presences are the computed ones
+CREATE TABLE pfacts (id int PRIMARY KEY, day date NOT NULL, metrics jsonb, doc jsonb NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO pfacts SELECT i, date '2024-01-01' + (i % 400),
+	CASE WHEN i % 997 = 0 THEN (SELECT jsonb_object_agg(CASE k WHEN 1 THEN 'alpha' WHEN 2 THEN 'beta' ELSE 'w' || k END, CASE WHEN k = 1 THEN to_jsonb('x' || i) ELSE to_jsonb(k + 0.5) END)
+		FROM generate_series(1, 300) k)
+		ELSE jsonb_build_object('alpha', (i % 13) + 0.5, 'beta', (i % 7) * 1.25) END,
+	CASE WHEN i % 3 = 0 THEN '{"other": 1}'::jsonb ELSE jsonb_build_object('tag', 'tag-' || i % 11) END
+FROM generate_series(1, 48000) i;
+CREATE INDEX pfacts_col ON pfacts USING sift_col (id, day, metrics, doc) WITH (paths = 'metrics.* float8, doc.tag text');
+VACUUM (FREEZE, ANALYZE) pfacts;
+SET work_mem = '64MB';
+SET parallel_setup_cost = 1e9;
+SET timezone = 'America/Sao_Paulo';
+SELECT v.* FROM (VALUES ('heap_month', $q$
+	SELECT date_trunc('month', f.day)::date, kv.key, count(*), sum(f.id) FROM pfacts f CROSS JOIN LATERAL jsonb_each_text(f.metrics) kv GROUP BY 1, 2
+$q$), ('heap_presence', $q$
+	SELECT f.doc ? 'tag', kv.key, count(*), sum(f.id) FROM pfacts f CROSS JOIN LATERAL jsonb_each_text(f.metrics) kv GROUP BY 1, 2
+$q$)) q(l, q), LATERAL (SELECT * FROM verify(l || '_serial', q, 0) UNION ALL SELECT * FROM verify(l || '_threads', q, 2)) v;
+RESET timezone;
+RESET parallel_setup_cost;
+RESET work_mem;
+
 DROP FUNCTION verify(text, text, int), from_cubes(text), outcome(text, bool), runs_in_scan(text), runq(text, bool), pushed(text);
-DROP TABLE facts, entities, periods, mappings, dims, bfacts, skus;
+DROP TABLE facts, entities, periods, mappings, dims, bfacts, skus, pfacts;

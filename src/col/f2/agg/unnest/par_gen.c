@@ -98,13 +98,16 @@ sift_f2_unnest_par_build_plan(const UnRun *u, SiftParWordShape *sh, UnParPlan *p
 	for (int d = 0; d < x->ndims; d++)
 	{
 		const SiftAggXDim *xd = &x->dim[d];
+		SiftAggJoinMode mode;
 
-		if ((xd->mode != SAGG_J_LEFT_EQUI && xd->mode != SAGG_J_INNER_EQUI) || x->on[d] != NIL ||
-			p->found[d] != NULL || p->nparts[d] != 1 || p->dim[d] == NULL ||
-			sift_star_period(xd->mode) || xd->first_row || xd->probed)
+		if (p->dim[d] == NULL)
+			return false;
+		mode = p->dim[d]->shape.mode;
+		if ((mode != SAGG_J_LEFT_EQUI && mode != SAGG_J_INNER_EQUI) || x->on[d] != NIL ||
+			p->found[d] != NULL || p->nparts[d] != 1 || xd->first_row || xd->probed)
 			return false;
 		plan->dim[d] = p->dim[d];
-		plan->dmode[d] = xd->mode;
+		plan->dmode[d] = mode;
 		plan->dnkeys[d] = xd->nkeys;
 		if (d == sift_f2_unnest_dict_dim(u) && sift_f2_unnest_dict_dim_1key(u))
 		{
