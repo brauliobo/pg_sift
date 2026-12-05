@@ -3,7 +3,8 @@
  *
  * The table is trained on a sample, five generations: each codes the sample with the table of the one before, counts every symbol (a byte no symbol covers counts as a symbol of its
  * own) and every pair of symbols that follow one another and are at most 8 bytes together, and keeps the 255 candidates that would save the most bytes (count times length).
- * The coding is greedy: the longest symbol that starts at the byte, else the escape and the byte.
+ * The coding is greedy: the longest symbol that starts at the byte, else the escape and the byte. The symbols of 2 bytes or more are found by the hash of their first 2 bytes, those of
+ * one byte by the byte.
  */
 #include "core/host.h"
 
@@ -14,56 +15,97 @@
 #define GENERATIONS		5
 #define LITERAL			256		/* the id of the byte b that no symbol covers is LITERAL + b */
 #define IDS				(LITERAL + 256)
+#define BUCKET_BITS		9
+
+StaticAssertDecl(SIFT_FSST_BUCKETS == 1 << BUCKET_BITS && SIFT_FSST_BUCKETS > 2 * SIFT_FSST_MAX_SYMBOLS, "a bucket of the hash is always free");
 
 typedef struct Cand
 {
 	uint64		key;			/* the bytes, the first the lowest */
 	uint64		gain;
-	uint8		len;
+	uint8		len;			/* 0: a free slot of the hash */
 } Cand;
 
-static uint64
-pack_bytes(const uint8 *b, uint32 len)
+/* The 8 bytes at p as a little-endian word */
+static inline uint64
+load_le(const uint8 *p)
 {
-	uint64		k = 0;
+	uint64		w;
 
-	for (uint32 i = 0; i < len; i++)
-		k |= (uint64) b[i] << (8 * i);
-	return k;
+	memcpy(&w, p, 8);
+#ifdef WORDS_BIGENDIAN
+	w = __builtin_bswap64(w);
+#endif
+	return w;
 }
 
 static void
 set_symbol(SiftFsst *t, uint32 code, const uint8 *bytes, uint32 len)
 {
-	uint8		mask[8] = {0};
-
 	memset(t->sym[code], 0, SIFT_FSST_SYMBOL_BYTES);
 	memcpy(t->sym[code], bytes, len);
-	memset(mask, 0xFF, len);
 	t->len[code] = (uint8) len;
-	memcpy(&t->word[code], t->sym[code], 8);
-	memcpy(&t->mask[code], mask, 8);
+	t->mask[code] = len == 8 ? UINT64_MAX : (UINT64CONST(1) << (8 * len)) - 1;
 }
 
-/* The symbols by first byte, the longest first, and the escape in place */
+static inline uint32
+bucket_hash(uint32 prefix)
+{
+	return (prefix * 0x9E3779B1u) >> (32 - BUCKET_BITS);
+}
+
+static inline uint32
+sym_prefix(const SiftFsst *t, uint32 code)
+{
+	return t->sym[code][0] | (uint32) t->sym[code][1] << 8;
+}
+
+/* The bucket of prefix: its own, else the free one it takes */
+static SiftFsstBucket *
+bucket_of(SiftFsst *t, uint32 prefix)
+{
+	uint32		h = bucket_hash(prefix);
+
+	while (t->bucket[h].n != 0 && t->bucket[h].prefix != prefix)
+		h = (h + 1) & (SIFT_FSST_BUCKETS - 1);
+	t->bucket[h].prefix = (uint16) prefix;
+	return &t->bucket[h];
+}
+
+/* The symbols of one byte by their byte, the others by their 2-byte prefix the longest first (the lowest code first of the same length), and the escape in place */
 static void
 index_table(SiftFsst *t)
 {
-	uint16		at[256];
+	uint8		fill[SIFT_FSST_BUCKETS] = {0};
+	uint32		at = 0;
 
 	set_symbol(t, SIFT_FSST_ESCAPE, (const uint8 *) "", 0);
 	t->len[SIFT_FSST_ESCAPE] = 1;
-	memset(t->first, 0, sizeof(t->first));
-	for (uint32 c = 0; c < t->nsym; c++)
-		t->first[t->sym[c][0] + 1]++;
-	for (int b = 0; b < 256; b++)
-		t->first[b + 1] += t->first[b];
-	memcpy(at, t->first, sizeof(at));
+	memset(t->single, SIFT_FSST_ESCAPE, sizeof(t->single));
+	memset(t->maxlen, 1, sizeof(t->maxlen));
+	memset(t->bucket, 0, sizeof(t->bucket));
 	for (uint32 c = 0; c < t->nsym; c++)
 	{
-		uint32		i = at[t->sym[c][0]]++;
+		uint8		b = t->sym[c][0];
 
-		while (i > t->first[t->sym[c][0]] && t->len[t->order[i - 1]] < t->len[c])
+		t->maxlen[b] = Max(t->maxlen[b], t->len[c]);
+		if (t->len[c] > 1)
+			bucket_of(t, sym_prefix(t, c))->n++;
+		else if (t->single[b] == SIFT_FSST_ESCAPE)
+			t->single[b] = (uint8) c;
+	}
+	for (uint32 h = 0; h < SIFT_FSST_BUCKETS; at += t->bucket[h++].n)
+		t->bucket[h].at = (uint8) at;
+	for (uint32 c = 0; c < t->nsym; c++)
+	{
+		SiftFsstBucket *bk;
+		uint32		i;
+
+		if (t->len[c] == 1)
+			continue;
+		bk = bucket_of(t, sym_prefix(t, c));
+		i = bk->at + fill[bk - t->bucket]++;
+		while (i > bk->at && t->len[t->order[i - 1]] < t->len[c])
 		{
 			t->order[i] = t->order[i - 1];
 			i--;
@@ -72,92 +114,88 @@ index_table(SiftFsst *t)
 	}
 }
 
-/* The code of the longest symbol the n bytes at s start with, or -1 */
-static inline int
-longest(const SiftFsst *t, const uint8 *s, uint32 n)
+/* The code of the longest symbol that the n bytes w (zero past n) start with, else the escape */
+static inline uint32
+longest(const SiftFsst *t, uint64 w, uint32 n)
 {
-	uint64		w = 0;
-	uint32		b = s[0];
+	uint32		prefix = (uint32) (w & 0xFFFF);
 
-	if (n >= 8)
-		memcpy(&w, s, 8);
-	for (uint32 i = t->first[b]; i < t->first[b + 1]; i++)
+	if (n < 2)
+		return t->single[w & 0xFF];
+	for (uint32 h = bucket_hash(prefix); t->bucket[h].n != 0; h = (h + 1) & (SIFT_FSST_BUCKETS - 1))
 	{
-		uint32		code = t->order[i],
-					l = t->len[code];
+		const SiftFsstBucket *bk = &t->bucket[h];
 
-		if (l > n)
+		if (bk->prefix != prefix)
 			continue;
-		if (n >= 8 ? ((w ^ t->word[code]) & t->mask[code]) == 0 : memcmp(t->sym[code], s, l) == 0)
-			return (int) code;
+		for (uint32 k = bk->at; k < (uint32) bk->at + bk->n; k++)
+		{
+			uint32		code = t->order[k];
+
+			if (t->len[code] <= n && ((w ^ load_le(t->sym[code])) & t->mask[code]) == 0)
+				return code;
+		}
+		break;
 	}
-	return -1;
+	return t->single[w & 0xFF];
+}
+
+/* s, or a copy of it with 8 bytes before when it is shorter than a word: what word_at reads */
+static inline const uint8 *
+readable(const char *s, uint32 len, uint8 *pad)
+{
+	if (len >= 8)
+		return (const uint8 *) s;
+	memset(pad, 0, 8);
+	memcpy(pad + 8, s, len);
+	return pad + 8;
+}
+
+/* The bytes of s from i on as a word, zero past len */
+static inline uint64
+word_at(const uint8 *s, uint32 len, uint32 i)
+{
+	uint32		n = len - i;
+
+	return n >= 8 ? load_le(s + i) : load_le(s + len - 8) >> (8 * (8 - n));
+}
+
+/* The code at s[i] written to out[o] (the escape with the byte); returns the bytes it took, *o advanced */
+static inline uint32
+put_code(const SiftFsst *t, const uint8 *s, uint32 len, uint32 i, uint8 *out, uint32 *o)
+{
+	uint32		code = longest(t, word_at(s, len, i), len - i);
+
+	out[*o] = (uint8) code;
+	out[*o + 1] = s[i];
+	*o += 1 + (code == SIFT_FSST_ESCAPE);
+	return t->len[code];
 }
 
 uint32
 sift_fsst_encode(const SiftFsst *t, const char *str, uint32 len, uint8 *out)
 {
-	const uint8 *s = (const uint8 *) str;
+	uint8		pad[16];
+	const uint8 *s = readable(str, len, pad);
 	uint32		o = 0;
 
 	for (uint32 i = 0; i < len;)
-	{
-		int			code = longest(t, s + i, len - i);
-
-		if (code >= 0)
-		{
-			out[o++] = (uint8) code;
-			i += t->len[code];
-		}
-		else
-		{
-			out[o++] = SIFT_FSST_ESCAPE;
-			out[o++] = s[i++];
-		}
-	}
+		i += put_code(t, s, len, i, out, &o);
 	return o;
 }
 
 uint32
 sift_fsst_encode_safe_prefix(const SiftFsst *t, const char *prefix, uint32 plen, uint8 *out, uint32 *raw_len)
 {
-	const uint8 *s = (const uint8 *) prefix;
+	uint8		pad[16];
+	const uint8 *s = readable(prefix, plen, pad);
 	uint32		i = 0,
 				o = 0;
 
-	while (i < plen)
-	{
-		uint32		b = s[i],
-					longest_sym = t->first[b] < t->first[b + 1] ? t->len[t->order[t->first[b]]] : 1;
-		int			code;
-
-		if (i + longest_sym > plen)
-			break;
-		code = longest(t, s + i, plen - i);
-		if (code >= 0)
-		{
-			out[o++] = (uint8) code;
-			i += t->len[code];
-		}
-		else
-		{
-			out[o++] = SIFT_FSST_ESCAPE;
-			out[o++] = s[i++];
-		}
-	}
+	while (i < plen && i + t->maxlen[s[i]] <= plen)
+		i += put_code(t, s, plen, i, out, &o);
 	*raw_len = i;
 	return o;
-}
-
-static int
-cand_by_bytes(const void *a, const void *b)
-{
-	const Cand *x = a,
-			   *y = b;
-
-	if (x->len != y->len)
-		return x->len < y->len ? -1 : 1;
-	return x->key < y->key ? -1 : x->key > y->key;
 }
 
 static int
@@ -168,56 +206,9 @@ cand_by_gain(const void *a, const void *b)
 
 	if (x->gain != y->gain)
 		return x->gain > y->gain ? -1 : 1;
-	return cand_by_bytes(b, a);
-}
-
-typedef struct PairCount
-{
-	uint32		key;
-	uint32		count;
-} PairCount;
-
-typedef struct PairCounts
-{
-	PairCount  *slots;
-	uint32		cap;
-	uint32		used;
-} PairCounts;
-
-static PairCount *
-pair_slot(const PairCounts *p, uint32 key)
-{
-	uint32		mask = p->cap - 1;
-	uint32		i = (uint32) (sift_fib64(key) >> 32) & mask;
-
-	while (p->slots[i].count != 0 && p->slots[i].key != key)
-		i = (i + 1) & mask;
-	return &p->slots[i];
-}
-
-static void
-pair_add(PairCounts *p, uint32 key)
-{
-	PairCount  *slot = pair_slot(p, key);
-
-	if (slot->count == 0)
-	{
-		if (p->used == p->cap / 2)
-		{
-			PairCounts	old = *p;
-
-			p->cap *= 2;
-			p->slots = sift_alloc0(p->cap * sizeof(PairCount));
-			for (uint32 i = 0; i < old.cap; i++)
-				if (old.slots[i].count != 0)
-					*pair_slot(p, old.slots[i].key) = old.slots[i];
-			sift_free(old.slots);
-			slot = pair_slot(p, key);
-		}
-		slot->key = key;
-		p->used++;
-	}
-	slot->count++;
+	if (x->len != y->len)
+		return x->len > y->len ? -1 : 1;
+	return x->key > y->key ? -1 : x->key < y->key;
 }
 
 typedef struct Sample
@@ -248,121 +239,205 @@ take_sample(const char *const *p, const uint32 *len, uint32 n)
 	return s;
 }
 
-static inline uint32
-id_len(const SiftFsst *t, uint32 id)
+/* What a generation counts: the symbols (ids) the sample used, and the gain of every candidate by its bytes, kept across the generations */
+typedef struct Counts
 {
-	return id < LITERAL ? t->len[id] : 1;
+	uint32		single[IDS];
+	uint64		word[IDS];		/* the bytes of each id, and their length */
+	uint8		len[IDS];
+	Cand	   *slots;			/* the hash of the candidates, 1 << bits of them */
+	uint32	   *live;			/* the slots that hold one, used of them */
+	uint32		bits;
+	uint32		used;
+	Cand		top[SIFT_FSST_MAX_SYMBOLS];	/* a heap of the best candidates, the worst at the root */
+} Counts;
+
+static Cand *
+cand_slot(const Counts *cn, uint64 key, uint32 len)
+{
+	uint32		mask = (1u << cn->bits) - 1,
+				i = (uint32) (sift_fib64(key ^ len) >> (64 - cn->bits));
+
+	while (cn->slots[i].len != 0 && (cn->slots[i].key != key || cn->slots[i].len != len))
+		i = (i + 1) & mask;
+	return &cn->slots[i];
 }
 
-static inline void
-id_bytes(const SiftFsst *t, uint32 id, uint8 *out)
+/* Twice the slots, the candidates moved to them */
+static void
+grow_counts(Counts *cn)
 {
-	if (id < LITERAL)
-		memcpy(out, t->sym[id], t->len[id]);
-	else
-		out[0] = (uint8) (id - LITERAL);
+	Cand	   *old = cn->slots;
+
+	cn->slots = sift_alloc0(sizeof(Cand) << ++cn->bits);
+	sift_free(cn->live);
+	cn->live = sift_alloc(sizeof(uint32) << (cn->bits - 1));
+	for (uint32 i = 0, at = 0; at < 1u << (cn->bits - 1); at++)
+		if (old[at].len != 0)
+		{
+			Cand	   *slot = cand_slot(cn, old[at].key, old[at].len);
+
+			*slot = old[at];
+			cn->live[i++] = (uint32) (slot - cn->slots);
+		}
+	sift_free(old);
 }
 
-/* The coded size of the sample, and optionally the counts of the symbols and pairs it used */
+static void
+add_cand(Counts *cn, uint64 key, uint32 len, uint64 gain)
+{
+	Cand	   *slot = cand_slot(cn, key, len);
+
+	if (slot->len == 0)
+	{
+		if (2 * (cn->used + 1) > (1u << cn->bits))
+		{
+			grow_counts(cn);
+			slot = cand_slot(cn, key, len);
+		}
+		*slot = (Cand) {key, 0, (uint8) len};
+		cn->live[cn->used++] = (uint32) (slot - cn->slots);
+	}
+	slot->gain += gain;
+}
+
+/* The ids of the table t, no symbol counted yet */
+static void
+reset_counts(Counts *cn, const SiftFsst *t)
+{
+	memset(cn->single, 0, sizeof(cn->single));
+	for (uint32 i = 0; i < cn->used; i++)
+		cn->slots[cn->live[i]].len = 0;
+	cn->used = 0;
+	for (uint32 id = 0; id < IDS; id++)
+	{
+		cn->word[id] = id < LITERAL ? load_le(t->sym[id]) : id - LITERAL;
+		cn->len[id] = id < LITERAL ? t->len[id] : 1;
+	}
+}
+
+/* The coded size of the sample, and with cn the symbols and pairs it used */
 static uint64
-code_sample(const SiftFsst *t, const Sample *sm, uint32 *single, PairCounts *pairs)
+code_sample(const SiftFsst *t, const Sample *sm, Counts *cn)
 {
 	uint64		coded = 0;
 
 	for (uint32 k = 0; k < sm->n; k++)
 	{
-		const uint8 *s = (const uint8 *) sm->p[k];
-		uint32		prev = IDS;
+		uint8		pad[16];
+		uint32		n = sm->len[k],
+					prev = IDS;
+		const uint8 *s = readable(sm->p[k], n, pad);
 
-		for (uint32 i = 0; i < sm->len[k];)
+		for (uint32 i = 0; i < n;)
 		{
-			int			code = longest(t, s + i, sm->len[k] - i);
-			uint32		id = code >= 0 ? (uint32) code : LITERAL + s[i];
-			uint32		l = id_len(t, id);
+			uint32		code = longest(t, word_at(s, n, i), n - i),
+						id = code == SIFT_FSST_ESCAPE ? LITERAL + s[i] : code;
 
-			coded += code >= 0 ? 1 : 2;
-			if (single != NULL)
-			{
-				single[id]++;
-				if (prev != IDS && id_len(t, prev) + l <= SIFT_FSST_SYMBOL_BYTES)
-					pair_add(pairs, prev * IDS + id);
-			}
+			coded += 1 + (code == SIFT_FSST_ESCAPE);
+			i += t->len[code];
+			if (cn == NULL)
+				continue;
+			cn->single[id]++;
+			if (prev != IDS && cn->len[prev] + cn->len[id] <= SIFT_FSST_SYMBOL_BYTES)
+				add_cand(cn, cn->word[prev] | cn->word[id] << (8 * cn->len[prev]), cn->len[prev] + cn->len[id], cn->len[prev] + cn->len[id]);
 			prev = id;
-			i += l;
 		}
 	}
 	return coded;
 }
 
-static uint32
-add_cand(Cand *c, uint32 n, const uint8 *bytes, uint32 len, uint64 gain)
+static void
+heap_down(Cand *h, uint32 m, uint32 i)
 {
-	c[n] = (Cand) {pack_bytes(bytes, len), gain, (uint8) len};
-	return n + 1;
+	for (uint32 w = 2 * i + 1; w < m; i = w, w = 2 * i + 1)
+	{
+		Cand		tmp = h[i];
+
+		if (w + 1 < m && cand_by_gain(&h[w + 1], &h[w]) > 0)
+			w++;
+		if (cand_by_gain(&h[w], &h[i]) <= 0)
+			break;
+		h[i] = h[w];
+		h[w] = tmp;
+	}
+}
+
+/* c among the best m candidates of the heap h, when better than its worst; returns the size of the heap */
+static uint32
+keep_best(Cand *h, uint32 m, const Cand *c)
+{
+	uint32		i = m;
+
+	if (m == SIFT_FSST_MAX_SYMBOLS)
+	{
+		if (cand_by_gain(c, &h[0]) < 0)
+		{
+			h[0] = *c;
+			heap_down(h, m, 0);
+		}
+		return m;
+	}
+	for (h[i] = *c; i > 0 && cand_by_gain(&h[i], &h[(i - 1) / 2]) > 0; i = (i - 1) / 2)
+	{
+		Cand		tmp = h[i];
+
+		h[i] = h[(i - 1) / 2];
+		h[(i - 1) / 2] = tmp;
+	}
+	return m + 1;
 }
 
 /* The next table: the candidates of the symbols and pairs the sample used, the same bytes merged, the 255 of most gain kept */
 static void
-next_table(SiftFsst *t, const Sample *sm)
+next_table(SiftFsst *t, const Sample *sm, Counts *cn)
 {
-	uint32		single[IDS] = {0};
-	PairCounts	pairs = {.cap = IDS};
-	uint32		nc = 0,
-				m = 0;
-	Cand	   *c;
+	uint32		m = 0;
 	uint8		b[SIFT_FSST_SYMBOL_BYTES];
 
-	pairs.slots = sift_alloc0(pairs.cap * sizeof(PairCount));
-	(void) code_sample(t, sm, single, &pairs);
-	c = sift_alloc((IDS + pairs.used) * sizeof(Cand));
+	reset_counts(cn, t);
+	(void) code_sample(t, sm, cn);
 	for (uint32 id = 0; id < IDS; id++)
-		if (single[id] > 0)
-		{
-			id_bytes(t, id, b);
-			nc = add_cand(c, nc, b, id_len(t, id), (uint64) single[id] * id_len(t, id));
-		}
-	for (uint32 i = 0; i < pairs.cap; i++)
-		if (pairs.slots[i].count != 0)
-		{
-			uint32		a = pairs.slots[i].key / IDS,
-						z = pairs.slots[i].key % IDS;
-			uint32		la = id_len(t, a),
-						lz = id_len(t, z);
-
-			id_bytes(t, a, b);
-			id_bytes(t, z, b + la);
-			nc = add_cand(c, nc, b, la + lz, (uint64) pairs.slots[i].count * (la + lz));
-		}
-	qsort(c, nc, sizeof(Cand), cand_by_bytes);
-	for (uint32 i = 0; i < nc; i++)
-		if (m > 0 && c[m - 1].len == c[i].len && c[m - 1].key == c[i].key)
-			c[m - 1].gain += c[i].gain;
-		else
-			c[m++] = c[i];
-	qsort(c, m, sizeof(Cand), cand_by_gain);
-	t->nsym = Min(m, SIFT_FSST_MAX_SYMBOLS);
-	for (uint32 i = 0; i < t->nsym; i++)
+		if (cn->single[id] > 0)
+			add_cand(cn, cn->word[id], cn->len[id], (uint64) cn->single[id] * cn->len[id]);
+	for (uint32 i = 0; i < cn->used; i++)
+		m = keep_best(cn->top, m, &cn->slots[cn->live[i]]);
+	t->nsym = m;
+	for (uint32 end = m; end > 1; heap_down(cn->top, end, 0))
 	{
-		for (uint32 k = 0; k < c[i].len; k++)
-			b[k] = (uint8) (c[i].key >> (8 * k));
-		set_symbol(t, i, b, c[i].len);
+		Cand		worst = cn->top[0];
+
+		cn->top[0] = cn->top[--end];
+		cn->top[end] = worst;
+	}
+	for (uint32 i = 0; i < m; i++)
+	{
+		for (uint32 k = 0; k < cn->top[i].len; k++)
+			b[k] = (uint8) (cn->top[i].key >> (8 * k));
+		set_symbol(t, i, b, cn->top[i].len);
 	}
 	index_table(t);
-	sift_free(pairs.slots);
-	sift_free(c);
 }
 
 void
 sift_fsst_train(SiftFsst *t, const char *const *p, const uint32 *len, uint32 n, uint32 *permille)
 {
 	Sample		sm = take_sample(p, len, n);
+	Counts	   *cn = sift_alloc(sizeof(Counts));
 
+	cn->bits = 10;
+	cn->used = 0;
+	cn->slots = sift_alloc0(sizeof(Cand) << cn->bits);
+	cn->live = sift_alloc(sizeof(uint32) << (cn->bits - 1));
 	memset(t, 0, sizeof(*t));
 	index_table(t);
 	for (int g = 0; g < GENERATIONS && sm.bytes > 0; g++)
-		next_table(t, &sm);
+		next_table(t, &sm, cn);
 	if (permille != NULL)
-		*permille = sm.bytes > 0 ? (uint32) (code_sample(t, &sm, NULL, NULL) * 1000 / sm.bytes) : 1000;
+		*permille = sm.bytes > 0 ? (uint32) (code_sample(t, &sm, NULL) * 1000 / sm.bytes) : 1000;
+	sift_free(cn->slots);
+	sift_free(cn->live);
+	sift_free(cn);
 	sift_free(sm.p);
 	sift_free(sm.len);
 }

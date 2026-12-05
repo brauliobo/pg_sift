@@ -10,6 +10,8 @@ TESTS += col/codec/chunk col/codec/decoders
 LIB_col/codec/chunk    = core/par/arena.c $(CODEC_SRC)
 FX_col/codec/chunk     = $(CPU)
 LIB_col/codec/decoders = core/par/arena.c col/fsst.c col/compress.c
+TESTS += col/fsst
+LIB_col/fsst = core/par/arena.c col/fsst.c
 
 TESTS += col/codec/basic
 LIB_col/codec/basic = $(CODEC_SRC) core/par/arena.c

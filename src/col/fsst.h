@@ -13,14 +13,24 @@
 #define SIFT_FSST_SLACK			8		/* what a decode may write past the last byte it returns */
 #define SIFT_FSST_SAMPLE_BYTES	16384
 
+#define SIFT_FSST_BUCKETS		512		/* the hash of the 2-byte prefixes of the symbols of 2 bytes or more */
+
+typedef struct SiftFsstBucket
+{
+	uint16		prefix;
+	uint8		at;						/* its symbols are order[at .. at + n), the longest first; n = 0: a free bucket */
+	uint8		n;
+} SiftFsstBucket;
+
 typedef struct SiftFsst
 {
 	uint32		nsym;
 	uint8		len[256];				/* of each symbol; the escape copies one byte */
 	uint8		sym[256][SIFT_FSST_SYMBOL_BYTES];	/* zero padded; the escape's is all zero */
-	uint64		word[256];				/* sym[c] as a word, and its mask: what the encoder compares */
-	uint64		mask[256];
-	uint16		first[257];				/* the symbols that start with byte b are order[first[b] .. first[b + 1]), the longest first */
+	uint64		mask[256];				/* the bytes of sym[c] in a word: what the encoder compares */
+	uint8		single[256];			/* the code of the symbol of the one byte b, else the escape */
+	uint8		maxlen[256];			/* the longest symbol that starts with byte b, 1 when none */
+	SiftFsstBucket bucket[SIFT_FSST_BUCKETS];
 	uint8		order[SIFT_FSST_MAX_SYMBOLS];
 } SiftFsst;
 
