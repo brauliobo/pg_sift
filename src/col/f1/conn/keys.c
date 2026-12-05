@@ -11,6 +11,7 @@
 #include "access/table.h"
 #include "access/tableam.h"
 #include "access/visibilitymap.h"
+#include "catalog/pg_am_d.h"
 #include "catalog/pg_type_d.h"
 #include "access/genam.h"
 #include "catalog/index.h"
@@ -165,6 +166,7 @@ scan_btree_keys(Relation rel, Oid btree, AttrNumber key, SiftKeyMap *km1, AttrNu
 	Buffer		vmbuf = InvalidBuffer;
 	int			pos = btree_pos(idx, key),
 				pos2 = key2 == InvalidAttrNumber ? 0 : btree_pos(idx, key2);
+	bool		ios = rel->rd_rel->relam == HEAP_TABLE_AM_OID && snap->snapshot_type == SNAPSHOT_MVCC;
 
 	scan->xs_want_itup = true;
 	index_rescan(scan, NULL, 0, NULL, 0);
@@ -174,15 +176,18 @@ scan_btree_keys(Relation rel, Oid btree, AttrNumber key, SiftKeyMap *km1, AttrNu
 		int64		k,
 					k2 = 0;
 
-		if (!VM_ALL_VISIBLE(rel, blk, &vmbuf))
+		if (ios && VM_ALL_VISIBLE(rel, blk, &vmbuf))
 		{
-			if (!index_fetch_heap(scan, slot))
-				continue;
+			PredicateLockPage(rel, blk, snap);
+			if (itup_key(scan, pos, km1, &k) && (pos2 == 0 || itup_key(scan, pos2, km2, &k2)))
+				f(arg, k, k2);
 		}
 		else
-			PredicateLockPage(rel, blk, snap);
-		if (itup_key(scan, pos, km1, &k) && (pos2 == 0 || itup_key(scan, pos2, km2, &k2)))
-			f(arg, k, k2);
+			do
+			{
+				if (index_fetch_heap(scan, slot) && sift_conn_slot_code(slot, key, km1, &k) && (key2 == InvalidAttrNumber || sift_conn_slot_code(slot, key2, km2, &k2)))
+					f(arg, k, k2);
+			} while (scan->xs_heap_continue);
 		CHECK_FOR_INTERRUPTS();
 	}
 	if (vmbuf != InvalidBuffer)

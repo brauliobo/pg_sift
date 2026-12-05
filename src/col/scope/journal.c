@@ -301,6 +301,7 @@ typedef struct MemberSet
 	uint32		cap;
 	bool		over;
 	SiftU64Set	seen;
+	SiftU64Set	grouped;		/* the members of changed groups: their pairs may have changed whatever their own records say */
 } MemberSet;
 
 static void
@@ -330,7 +331,10 @@ member_of_group(void *arg, TupleTableSlot *slot)
 	int64		member;
 
 	if (sift_conn_slot_word(slot, J->member, &member))
+	{
+		sift_u64set_add(&ms->grouped, (uint64) member);
 		members_add(ms, member);
+	}
 	return !ms->over;
 }
 
@@ -531,11 +535,12 @@ journals_changed(const ScopeJournals *J, const SiftConnStamp *stamp, Snapshot sn
 	}
 	if (why == SIFT_CONN_OK)
 	{
-		bool		via_added = via_tags != NULL && via_tags->fill == NULL && !via_tags->all;
+		bool		via_added = via_tags != NULL && via_tags->fill == NULL && !via_tags->all && !via_tags->saw_untagged;
 
 		ms.space = Min(64, Max(cap, 1));
 		ms.m = palloc(ms.space * sizeof(int64));
 		sift_u64set_init(&ms.seen, ms.space);
+		sift_u64set_init(&ms.grouped, ms.space);
 		for (int j = 0; j < J->n; j += 2)
 			for (uint32 i = 0; i < k[j].n; i++)
 				members_add(&ms, k[j].keys[i]);
@@ -549,13 +554,20 @@ journals_changed(const ScopeJournals *J, const SiftConnStamp *stamp, Snapshot sn
 			*out = (SiftConnKeys) {.keys = ms.m,.kept = palloc0(Max(ms.n, 1) * sizeof(bool)),.added = palloc0(Max(ms.n, 1) * sizeof(bool)),.n = ms.n,.cap = ms.n};
 			for (uint32 i = 0, a = 0, b = 0; i < ms.n; i++)
 			{
+				bool		from_0,
+							from_2;
+
 				for (; a < k[0].n && k[0].keys[a] < ms.m[i]; a++)
 					;
 				for (; b < k[2].n && k[2].keys[b] < ms.m[i]; b++)
 					;
-				out->added[i] = (a < k[0].n && k[0].keys[a] == ms.m[i] && k[0].added[a]) || (via_added && b < k[2].n && k[2].keys[b] == ms.m[i] && k[2].added[b]);
+				from_0 = a < k[0].n && k[0].keys[a] == ms.m[i];
+				from_2 = b < k[2].n && k[2].keys[b] == ms.m[i];
+				out->added[i] = (from_0 && k[0].added[a]) || (via_added && from_2 && k[2].added[b]);
+				out->kept[i] = !sift_u64set_has(&ms.grouped, (uint64) ms.m[i]) && (!from_0 || k[0].kept[a]) && (!from_2 || k[2].kept[b]);
 			}
 		}
+		sift_u64set_free(&ms.grouped);
 	}
 	for (int j = 0; j < J->n; j++)
 		sift_conn_keys_free(&k[j]);
@@ -575,6 +587,27 @@ sift_scope_changed(Relation index, int scope, const SiftConnStamp *stamp, Snapsh
 		why = journals_changed(&J, stamp, snap, cap, keys, nkeys, km, out);
 	journals_close(&J);
 	return why;
+}
+
+AttrNumber
+sift_scope_journal_tagatt(Oid owner, Oid journal)
+{
+	Relation	rel = index_open(owner, AccessShareLock);
+	SiftScopeSpecs *specs = sift_col_is_index(rel) ? sift_scope_specs(rel) : NULL;
+	AttrNumber	att = InvalidAttrNumber;
+
+	for (int i = 0; specs != NULL && i < specs->n && att == InvalidAttrNumber; i++)
+	{
+		ScopeJournals J;
+
+		if (journals_open(rel, i, AccessShareLock, &J))
+			for (int j = 0; j < J.n && att == InvalidAttrNumber; j++)
+				if (RelationGetRelid(J.jidx[j]) == journal)
+					att = J.skey[j];
+		journals_close(&J);
+	}
+	index_close(rel, AccessShareLock);
+	return att;
 }
 
 typedef struct StartJournal

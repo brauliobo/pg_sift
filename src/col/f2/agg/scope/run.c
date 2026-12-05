@@ -821,7 +821,7 @@ read_sources(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 			ok = read_source(st, estate, w);
 			sift_errctx_pop(&ctx);
 			if (st->rel != first)
-				relation_close(st->rel, AccessShareLock);
+				relation_close(st->rel, NoLock);
 			st->rel = first;
 			if (!ok)
 				break;
@@ -830,7 +830,7 @@ read_sources(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 	PG_FINALLY();
 	{
 		if (st->rel != first)
-			relation_close(st->rel, AccessShareLock);
+			relation_close(st->rel, NoLock);
 		st->spec = linitial(st->scopes);
 		st->rel = first;
 		st->km = km;
@@ -943,7 +943,7 @@ scope_end(CustomScanState *node)
 	foreach_ptr(PlanState, child, node->custom_ps)
 		ExecEndNode(child);
 	MemoryContextDelete(st->rcx);
-	relation_close(st->rel, AccessShareLock);
+	relation_close(st->rel, NoLock);
 }
 
 static void

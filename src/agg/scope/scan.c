@@ -925,8 +925,8 @@ scan_end(CustomScanState *node)
 		ScopeScanSource *src = &st->sources[i];
 
 		if (!src->spec->is_table)
-			table_close(src->heap, AccessShareLock);
-		sift_agg_source_close(src->rel, src->spec->is_table, AccessShareLock);
+			table_close(src->heap, NoLock);
+		sift_agg_source_close(src->rel, src->spec->is_table, NoLock);
 	}
 }
 
