@@ -57,7 +57,7 @@ served_end(XactEvent event, void *arg)
 
 /*
  * The table of the format of the index the trigger serves (format major 1 for none, or one out of service by DROP INDEX CONCURRENTLY); NULL for an index out of service, whose block 0 may
- * not say its format: its writes are skipped, and the first one flags its block 0 under the lock a write holds until the transaction ends
+ * not say its format (track_out_of_service)
  */
 static const SiftColFormatOps *
 served_ops(Oid indexoid)
@@ -67,17 +67,8 @@ served_ops(Oid indexoid)
 
 	if (index == NULL)
 		return ops;
-	if (index->rd_rel->relam == sift_col_am_oid() && sift_index_quarantined(index))
-	{
-		Relation	written = index_open(indexoid, RowExclusiveLock);
-
-		ops = sift_quarantine_skips(written, SIFT_SKIP_WRITE) ? NULL : sift_col_ops(written);
-		index_close(written, NoLock);
-		index_close(index, AccessShareLock);
-		return ops;
-	}
 	if (index->rd_rel->relam == sift_col_am_oid())
-		ops = sift_col_ops(index);
+		ops = sift_index_quarantined(index) ? NULL : sift_col_ops(index);
 	index_close(index, AccessShareLock);
 	return ops;
 }
@@ -129,6 +120,17 @@ sift_col_track_entry(Oid trigger)
 }
 
 /*
+ * The trigger of an index out of service, whose format is not read: a row trigger is that of format major 2, which skips the index under the lock its writes hold until the transaction
+ * ends and still tells the versions it ends to the ready copies of a REINDEX CONCURRENTLY that rely on it; a statement trigger (only format major 1 makes one) is that of format major 1,
+ * which skips the index as well
+ */
+static const SiftColFormatOps *
+track_out_of_service(const TriggerData *td)
+{
+	return sift_col_ops_of_major(TRIGGER_FIRED_FOR_ROW(td->tg_event) ? SIFT_FORMAT2_MAJOR : SIFT_FORMAT_MAJOR);
+}
+
+/*
  * The format of the trigger is the format of the index it serves, not the shape it was made in: an index that REINDEX CONCURRENTLY moved from format major 1 to 2 keeps the triggers
  * of format major 1, whose rows the format 2 reads as it does its own. Its statement triggers have no rows to read: a delete they would have staged is the heap's to tell.
  */
@@ -138,7 +140,7 @@ sift_col_track_old_rows(PG_FUNCTION_ARGS)
 	TriggerData *td = (TriggerData *) fcinfo->context;
 	const SiftColFormatOps *ops = CALLED_AS_TRIGGER(fcinfo) ? sift_col_track_entry(td->tg_trigger->tgoid)->ops : &sift_col_f1_ops;
 
-	return ops == NULL ? PointerGetDatum(NULL) : ops->track_trigger(fcinfo);
+	return (ops != NULL ? ops : track_out_of_service(td))->track_trigger(fcinfo);
 }
 
 void

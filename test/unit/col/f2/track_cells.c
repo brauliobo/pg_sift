@@ -44,6 +44,14 @@ sift_quarantine_skips(Relation index, SiftQuarSkip kind)
 	return false;
 }
 
+const SiftColFormatOps *
+sift_col_ops(Relation index)
+{
+	static const SiftColFormatOps f2 = {.tracks_addresses = true};
+
+	return &f2;
+}
+
 SiftF2Rel *
 sift_f2_rel(Relation index)
 {

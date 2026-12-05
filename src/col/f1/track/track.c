@@ -53,6 +53,7 @@
 
 #include "agg/stats.h"
 #include "core/maint/maint.h"
+#include "core/meta_peek.h"
 #include "core/quarantine/quarantine.h"
 #include "col/f1/am.h"
 #include "col/track_hear.h"
@@ -337,19 +338,40 @@ cut_origin(Relation heap, Relation index, const char *cut, int suffix_len)
 	return n == 1 ? found : InvalidOid;
 }
 
-/* The two triggers of orig are on every table that must be heard (it is not out of service: its block 0 says its format) */
+/* The index is out of service, or its block 0 does not say its format: one that no write has found damaged yet is not read either */
+static bool
+out_of_service(Relation index)
+{
+	return sift_index_quarantined(index) || sift_meta_peek_format(index).status != SIFT_FMT_KNOWN;
+}
+
+/* The two triggers of orig are on every table that must be heard (it is in service: its block 0 says its format) */
 static bool
 heard_whole(Relation heap, Relation orig)
 {
 	List	   *trigs;
 	Hear		h[2];
 
-	if (sift_index_quarantined(orig))
+	if (out_of_service(orig))
 		return false;
 	trigs = sift_col_hear_find(orig, sift_col_track_ctid(orig));
 	sift_col_hear_read(RelationGetRelid(heap), orig, trigs, h);
 	list_free_deep(trigs);
 	return h[0].whole && h[1].whole;
+}
+
+/* The index is a copy of origin (triggered: and origin has its two triggers) */
+static bool
+copied_from(Relation heap, Relation index, Oid origin, bool triggered)
+{
+	Relation	orig;
+	bool		ok;
+
+	if (!OidIsValid(origin) || origin == RelationGetRelid(index) || (orig = try_relation_open(origin, AccessShareLock)) == NULL)
+		return false;
+	ok = copies(heap, index, orig) && (!triggered || heard_whole(heap, orig));
+	relation_close(orig, AccessShareLock);
+	return ok;
 }
 
 /*
@@ -363,14 +385,13 @@ sift_col_swap_origin(Relation heap, Relation index, bool triggered)
 	const char *name = RelationGetRelationName(index);
 	const char *p = ccnew_suffix(name);
 	Oid			origin;
-	Relation	orig;
 
 	if (p != NULL && !index->rd_index->indisvalid)
 	{
 		char	   *cut = pnstrdup(name, p - name);
 
 		origin = get_relname_relid(cut, RelationGetNamespace(index));
-		if (!OidIsValid(origin))
+		if (!copied_from(heap, index, origin, false))
 			origin = cut_origin(heap, index, cut, strlen(p));
 		pfree(cut);
 	}
@@ -383,12 +404,7 @@ sift_col_swap_origin(Relation heap, Relation index, bool triggered)
 	}
 	else
 		return InvalidOid;
-	if (!OidIsValid(origin) || origin == RelationGetRelid(index) || (orig = try_relation_open(origin, AccessShareLock)) == NULL)
-		return InvalidOid;
-	if (!copies(heap, index, orig) || (triggered && !heard_whole(heap, orig)))
-		origin = InvalidOid;
-	relation_close(orig, AccessShareLock);
-	return origin;
+	return copied_from(heap, index, origin, triggered) ? origin : InvalidOid;
 }
 
 /* The identities of the triggers the copy of a concurrent build takes at the swap: those of its origin, when they are as the option made them */
@@ -403,7 +419,7 @@ sift_col_swap_witness(Relation heap, Relation index, uint32 witness[2])
 
 	if (orig == NULL)
 		return false;
-	if (!sift_index_quarantined(orig))
+	if (!out_of_service(orig))
 	{
 		trigs = sift_col_hear_find(orig, true);
 		sift_col_hear_read(RelationGetRelid(heap), orig, trigs, h);

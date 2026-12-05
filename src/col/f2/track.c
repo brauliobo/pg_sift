@@ -141,7 +141,7 @@ ctx_key_columns(TrackTarget *t, MemoryContext cx, Relation index, Relation heap)
 
 /*
  * The copies of the index that a REINDEX CONCURRENTLY has made ready (they take the rows the writers insert) and not swapped in yet, and that are in service: one out of service is not
- * read for its format, and its writes are skipped
+ * read for its format, and its writes are skipped. Only a copy of the index is locked for the transaction, and only it is looked at for service: those of other indexes are not its writes.
  */
 static void
 ctx_copies(TrackCtx *ctx, Relation heap, Oid index)
@@ -151,17 +151,18 @@ ctx_copies(TrackCtx *ctx, Relation heap, Oid index)
 	ctx->copies = MemoryContextAllocZero(ctx->cx, list_length(list) * sizeof(TrackTarget));
 	foreach_oid(cand, list)
 	{
-		char	   *name = get_rel_name(cand);
-		Relation	c = name != NULL && cand != index && strstr(name, "_ccnew") != NULL ? try_relation_open(cand, RowExclusiveLock) : NULL;
+		char	   *name = cand != index ? get_rel_name(cand) : NULL;
+		Relation	c = name != NULL && strstr(name, "_ccnew") != NULL && sift_col_track_index_live(cand) ? try_relation_open(cand, RowExclusiveLock) : NULL;
+		bool		copy;
 
 		if (name != NULL)
 			pfree(name);
 		if (c == NULL)
 			continue;
-		if (c->rd_index->indisready && !c->rd_index->indisvalid && sift_col_is_index(c) && !sift_quarantine_skips(c, SIFT_SKIP_WRITE) &&
-			sift_col_ops(c)->tracks_addresses && sift_col_swap_origin(heap, c, false) == index)
+		copy = c->rd_index->indislive && c->rd_index->indisready && !c->rd_index->indisvalid && sift_col_is_index(c) && sift_col_swap_origin(heap, c, false) == index;
+		if (copy && !sift_quarantine_skips(c, SIFT_SKIP_WRITE) && sift_col_ops(c)->tracks_addresses)
 			ctx_key_columns(&ctx->copies[ctx->ncopies++], ctx->cx, c, heap);
-		relation_close(c, NoLock);
+		relation_close(c, copy ? NoLock : RowExclusiveLock);
 	}
 	list_free(list);
 }
@@ -187,13 +188,12 @@ ctx_make(TrackCtx *ctx, const SiftColTrackEntry *entry, TriggerData *td)
 	if (ctx->live)
 	{
 		index = index_open(entry->index, RowExclusiveLock);
-		ctx->live = index->rd_index->indisready && !sift_quarantine_skips(index, SIFT_SKIP_WRITE);
-		if (ctx->live)
-		{
-			ctx->diff_cx = sift_mem_allocset_create(ctx->cx, "sift_col track diff");
+		if (index->rd_index->indisready && !sift_quarantine_skips(index, SIFT_SKIP_WRITE) && sift_col_ops(index)->tracks_addresses)
 			ctx_key_columns(&ctx->own, ctx->cx, index, td->tg_relation);
-			ctx_copies(ctx, td->tg_relation, entry->index);
-		}
+		ctx_copies(ctx, td->tg_relation, entry->index);
+		ctx->live = OidIsValid(ctx->own.index) || ctx->ncopies > 0;
+		if (ctx->live)
+			ctx->diff_cx = sift_mem_allocset_create(ctx->cx, "sift_col track diff");
 		index_close(index, NoLock);
 	}
 	ctx->cid = GetCurrentCommandId(false);
@@ -452,7 +452,8 @@ track_row(TrackCtx *ctx, TriggerData *td)
 	HeapTuple	old = td->tg_trigtuple;
 	ItemPointerData tid;
 
-	journal_ended(&ctx->own, td->tg_relation, old);
+	if (OidIsValid(ctx->own.index))
+		journal_ended(&ctx->own, td->tg_relation, old);
 	for (int i = 0; i < ctx->ncopies; i++)
 		journal_ended(&ctx->copies[i], td->tg_relation, old);
 	if (TRIGGER_FIRED_BY_UPDATE(td->tg_event) && HeapTupleHeaderIsHeapOnly(td->tg_newtuple->t_data))
@@ -464,7 +465,8 @@ track_row(TrackCtx *ctx, TriggerData *td)
 #endif
 		)
 		ItemPointerSetOffsetNumber(&tid, chain_root(ctx, td->tg_relation, &tid));
-	stage_for(&ctx->own, ctx->diff_cx, td, &tid);
+	if (OidIsValid(ctx->own.index))
+		stage_for(&ctx->own, ctx->diff_cx, td, &tid);
 	for (int i = 0; i < ctx->ncopies; i++)
 		stage_for(&ctx->copies[i], ctx->diff_cx, td, &tid);
 }
