@@ -339,12 +339,11 @@ keys_unmoved(SiftF2Scope *sc, SiftF2ScopeParts *p)
 	return unmoved;
 }
 
-/* EXPLAIN (ANALYZE, SIFT): the rows the read adds of the parts the summary does not name and of the slabs they were read from */
+/* EXPLAIN (ANALYZE, SIFT): the rows the read adds of the parts the summary does not name and of the slabs they were read from (the parts read are counted as they are read) */
 static void
 count_added(const SiftF2ScopeParts *p)
 {
 	SIFT_XS_ADD(added_rows, p->added->n);
-	SIFT_XS_ADD(added_parts, p->nadd);
 	SIFT_XS_ADD(added_slabs, p->added->nbufs + p->added->ncslabs);
 }
 

@@ -1,7 +1,7 @@
 /*
  * col/f2/scope/tid_memo.c - the granules of a part that hold an address, kept across statements. A part does not change while its generation lives, so the granule of an
  * address (or that no granule holds it) is a fact of the part: the pending deletes of a partition are looked up once, through the address hash (SEC_TID_HASH) when the few
- * addresses cost less than the addresses of every granule, and later reads of the part name their granules from memory, on a standby too.
+ * addresses cost less than the granules, and later reads of the part name their granules from memory, on a standby too.
  */
 #include "postgres.h"
 
@@ -143,54 +143,37 @@ push_unmatched(MemoPair **pr, uint32 *n, uint32 *cap, const uint64 *miss, uint32
 	*pr = out;
 }
 
-/* The granules of miss[0..nmiss) (ascending, distinct), by the hash when its two reads an address cost less than the addresses of the granules whose SEC_TID_INDEX entry
- * (s->tix, which the caller read) may hold one of them */
-static uint32
-resolve(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const uint64 *miss, uint32 nmiss, MemoPair **out)
+/*
+ * The granules of miss[0..nmiss) (ascending, distinct) by the address hash, at two reads an address; false when the part has no hash or that costs more than the granules: a part in the
+ * order of the key has rows of most heap blocks in each granule, so a scan of its granules for the addresses reads the addresses of the whole part, and the read asks each granule it
+ * visits for its own addresses instead
+ */
+static bool
+resolve(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const uint64 *miss, uint32 nmiss, MemoPair **out, uint32 *nout)
 {
 	SiftPart   *part = sift_f2s_slot_part(p, s);
-	const SiftGranuleDesc *dir = sift_f2s_slot_gdir(p, s);
 	uint32		n = 0,
 				cap = nmiss + 16;
-	MemoPair   *pr = palloc(((Size) nmiss + 16) * sizeof(MemoPair));
+	MemoPair   *pr;
+	SiftTidHashHdr hdr = {0};
 
-	if (sift_part_section(part, SEC_TID_HASH) != NULL && (uint64) nmiss * 2 < s->ng)
+	if (sift_part_section(part, SEC_TID_HASH) == NULL || (uint64) nmiss * 2 >= s->ng)
+		return false;
+	pr = palloc(((Size) nmiss + 16) * sizeof(MemoPair));
+	SIFT_XS_ADD(pd_hash, nmiss);
+	for (uint32 i = 0; i < nmiss; i++)
 	{
-		SiftTidHashHdr hdr = {0};
+		SiftTidHashHit *hits;
+		const int	nh = sift_tid_hash_find(p->rel, part, s->d.nrows, miss[i], &hdr, &hits);
 
-		SIFT_XS_ADD(pd_hash, nmiss);
-		for (uint32 i = 0; i < nmiss; i++)
-		{
-			SiftTidHashHit *hits;
-			const int	nh = sift_tid_hash_find(p->rel, part, s->d.nrows, miss[i], &hdr, &hits);
-
-			for (int h = 0; h < nh; h++)
-				push(&pr, &n, &cap, miss[i], hits[h].granule_id);
-			pfree(hits);
-		}
-	}
-	else
-	{
-		SiftPendDelIndex *set = sift_pdel_idx_build(miss, (int) nmiss);
-
-		SIFT_XS_ADD(pd_scan, nmiss);
-		for (uint32 g = 0; g < s->ng; g++)
-		{
-			uint64	   *tids;
-
-			if (!sift_pdel_idx_may_hit_granule(set, &s->tix[g]))
-				continue;
-			tids = sift_part_read_tids(p->rel, part, dir, g);
-			for (uint32 r = 0; r < dir[g].nrows; r++)
-				if (sift_pdel_idx_has(set, tids[r]))
-					push(&pr, &n, &cap, tids[r], g);
-			pfree(tids);
-		}
-		sift_pdel_idx_free(set);
+		for (int h = 0; h < nh; h++)
+			push(&pr, &n, &cap, miss[i], hits[h].granule_id);
+		pfree(hits);
 	}
 	push_unmatched(&pr, &n, &cap, miss, nmiss);
 	*out = pr;
-	return n;
+	*nout = n;
+	return true;
 }
 
 /* The memo of the part: the pairs it had (ascending, pinned by the caller) merged with add[0..nadd) (ascending, of addresses it had none of) in one pass */
@@ -257,19 +240,22 @@ push_gran(uint32 **gran, uint32 *n, uint32 *cap, uint32 g)
 	(*gran)[(*n)++] = g;
 }
 
-uint32
-sift_f2s_tid_granules(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint64 *tids, uint32 n, uint32 **gran)
+bool
+sift_f2s_tid_granules(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint64 *tids, uint32 n, uint32 **gran, uint32 *ngran)
 {
 	const RelFileLocator *locator = &p->rel->rd_locator;
 	MemoSlot   *e = memo_find(locator, s->part_gen);
 	SiftCachePin *pin = e != NULL ? sift_pin_cache_pin(&memo_cache, &e->slot, CurrentMemoryContext) : NULL;
 	uint64	   *miss = palloc(Max(n, 1) * sizeof(uint64));
 	uint32		nmiss = 0,
-				ngran = 0,
 				cap = Max(n, 1) * 2;
+	MemoPair   *add = NULL;
+	uint32		nadd = 0;
+	bool		named = true;
 
 	sift_cache_counted(&memo_counts, e != NULL);
 	*gran = palloc(cap * sizeof(uint32));
+	*ngran = 0;
 	sift_sort_u64(tids, n);
 	n = (uint32) qunique(tids, n, sizeof(uint64), sift_cmp_u64);
 	for (uint32 i = 0; i < n; i++)
@@ -279,22 +265,28 @@ sift_f2s_tid_granules(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint64 *tids, uin
 		if (e == NULL || at == e->n || e->pair[at].tid != tids[i])
 			miss[nmiss++] = tids[i];
 		for (; e != NULL && at < e->n && e->pair[at].tid == tids[i]; at++)
-			push_gran(gran, &ngran, &cap, e->pair[at].gran);
+			push_gran(gran, ngran, &cap, e->pair[at].gran);
 	}
 	SIFT_XS_ADD(pd_memo, n - nmiss);
-	if (nmiss > 0)
+	if (nmiss > 0 && (named = resolve(p, s, miss, nmiss, &add, &nadd)))
 	{
-		MemoPair   *add;
-		const uint32 nadd = resolve(p, s, miss, nmiss, &add);
-
 		for (uint32 i = 0; i < nadd; i++)
-			push_gran(gran, &ngran, &cap, add[i].gran);
+			push_gran(gran, ngran, &cap, add[i].gran);
 		memo_put(locator, s->part_gen, e, add, nadd);
 		pfree(add);
 	}
+	else if (nmiss > 0)
+		SIFT_XS_ADD(pd_granule, nmiss);
 	if (pin != NULL)
 		sift_pin_cache_unpin(pin);
 	pfree(miss);
-	sift_sort_u32(*gran, ngran);
-	return (uint32) qunique(*gran, ngran, sizeof(uint32), sift_cmp_u32);
+	if (!named)
+	{
+		pfree(*gran);
+		*gran = NULL;
+		return false;
+	}
+	sift_sort_u32(*gran, *ngran);
+	*ngran = (uint32) qunique(*gran, *ngran, sizeof(uint32), sift_cmp_u32);
+	return true;
 }

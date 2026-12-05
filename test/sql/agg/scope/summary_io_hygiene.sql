@@ -1,7 +1,7 @@
 -- The blocks a Sift Scope Summary read of a sift_table in key order reads, and its answers against the heap (sift.enable_agg off). A month or year the window cuts is
 -- read from the day blocks of the summary, not from the granules of the month; once pairs are edited such a month is sliced from the granules of the key, the time
 -- first and the measures only at the rows the window holds, never a wide column no aggregate names; and the granules of the pending deletes of a few statements are
--- named from a memo of the part when the overlay of the summary is read again.
+-- named from a memo of the part when the overlay of the summary is read again, or asked for their own addresses when naming them costs more.
 CREATE EXTENSION pg_sift_test CASCADE;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -94,7 +94,7 @@ SELECT 'slice, float and extremes' AS q, same
 FROM pg_temp.probe('SELECT date_trunc(''month'', event_date) AS m, min(amount), max(amount), sum((metrics->>''m1'')::float8)' || :'from' || ' AND event_date >= DATE ''2023-03-10'' AND event_date < DATE ''2023-06-20'' GROUP BY 1');
 SELECT 'edited, all time' AS q, same, summary, blocks < 700 AS memo FROM pg_temp.probe('SELECT ' || :'aggs' || :'from');
 SELECT 'edited, all time again' AS q, same, summary, blocks < 600 AS memo FROM pg_temp.probe('SELECT ' || :'aggs' || :'from');
-SELECT 'edited, other group' AS q, same, summary, blocks < 680 AS memo FROM pg_temp.probe('SELECT ' || :'aggs' || ' FROM events e JOIN entity_groups g USING (entity_id) WHERE g.group_id = 3');
+SELECT 'edited, other group' AS q, same, summary, blocks < 760 AS bounded FROM pg_temp.probe('SELECT ' || :'aggs' || ' FROM events e JOIN entity_groups g USING (entity_id) WHERE g.group_id = 3');
 
 DROP TABLE events, entity_groups, groups_source;
 DROP EXTENSION pg_sift_test;

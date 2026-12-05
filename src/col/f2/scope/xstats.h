@@ -21,7 +21,7 @@ typedef struct SiftScopeExecStats
 	const char *slice_why;		/* the first reason a window was sliced from the rows instead of the stored cubes */
 	const char *range_why;		/* the first reason the cubes of years, months and day blocks could not serve a range */
 	uint64		l1_mask_scans, l1_mask_granules;
-	uint64		pd_memo, pd_hash, pd_scan;	/* pending delete addresses placed in a granule: by the memo of the part, the address hash, a scan of the granules' addresses */
+	uint64		pd_memo, pd_hash, pd_granule;	/* pending delete addresses placed in a granule: by the memo of the part, the address hash, the addresses of each granule a read visits */
 	uint64		added_rows, added_parts, added_slabs;
 	uint64		gone_rows, gone_grans;
 	SiftXsCache dv_delta, slab, gone, hot_sub, live_cube;

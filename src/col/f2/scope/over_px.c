@@ -1,7 +1,8 @@
 /*
  * col/f2/scope/over_px.c - the granules of a part that may hold a pending delete, and the read masks of the keys of a summary read, one read of the summary per span. The bloom of a granule's
  * SEC_TID_INDEX entry tells nothing when the part is in the order of the key and not of the addresses: each granule then has rows in most heap blocks. The granules of the
- * addresses of px are named by the memo of the part (col/f2/scope/tid_memo.c) instead, so a read of the part reads the addresses of those granules only.
+ * addresses of px are named by the memo of the part (col/f2/scope/tid_memo.c) instead, so a read of the part reads the addresses of those granules only; when naming them costs
+ * more than the granules, each granule the read visits is asked for its own addresses.
  */
 #include "postgres.h"
 
@@ -39,7 +40,7 @@ build_granules(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
 		return;
 	tids = px_tids(s->px, &n);
 	old = MemoryContextSwitchTo(GetMemoryChunkContext(p));
-	s->px_ngran = sift_f2s_tid_granules(p, s, tids, n, &s->px_gran);
+	(void) sift_f2s_tid_granules(p, s, tids, n, &s->px_gran, &s->px_ngran);
 	MemoryContextSwitchTo(old);
 	pfree(tids);
 }

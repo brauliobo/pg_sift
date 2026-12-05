@@ -76,12 +76,14 @@ slot_dv_stamp(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
 	return s->dv_stamp;
 }
 
-/* ---- 1. Partition keyset pruning for L0 slabs (time_leaf or member_leaf) ---- */
+/* ---- 1. Keyset pruning of the L0 slabs and the parts the summary does not name (time_leaf, or the members of the keys) ---- */
 
-/* The read has L0 slabs, pending deletes or unsettled parts to prune by the members of the keys: a clean read loads no pairs for it */
+/* The read has added parts, L0 slabs, pending deletes or unsettled parts to prune by the members of the keys: a clean read loads no pairs for it */
 static bool
-slab_or_pending(const SiftF2ScopeParts *p, const SiftManifestRead *mr)
+added_or_pending(const SiftF2ScopeParts *p, const SiftManifestRead *mr)
 {
+	if (p->nadd > 0)
+		return true;
 	for (int k = 0; k < mr->n; k++)
 		if (mr->entries[k].l0_slab_blk != InvalidBlockNumber)
 			return true;
@@ -89,7 +91,7 @@ slab_or_pending(const SiftF2ScopeParts *p, const SiftManifestRead *mr)
 }
 
 bool
-sift_f2s_slab_keyset(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftF2Rel *f, SiftF2KeySet *ks, bool *empty)
+sift_f2s_added_keyset(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftF2Rel *f, SiftF2KeySet *ks, bool *empty)
 {
 	SiftColPred preds[2];
 	SiftColValue vals[2];
@@ -138,50 +140,21 @@ sift_f2s_slab_keyset(SiftF2ScopeParts *p, const SiftManifestRead *mr, const Sift
 	}
 	if (f->key_cols[0] == p->sc->member_leaf && p->nfkeys > 0 && p->nchanged == 0 && p->sc->mem == NULL)
 	{
-		const SiftScopePairMap *pm = p->pm != NULL || slab_or_pending(p, mr) ? sift_f2s_pairs(p) : NULL;
-		int64		min_m = PG_INT64_MAX;
-		int64		max_m = PG_INT64_MIN;
-		bool		found = false;
+		const SiftScopePairMap *pm = added_or_pending(p, mr) ? sift_f2s_pairs(p) : p->pm;
+		SiftColValue *own;
+		bool		any;
 
-		if (pm == NULL || pm->probe != NULL || pm->base != NULL || pm->nmembers == 0)
+		if (pm == NULL || pm->probe != NULL || pm->base != NULL)
 			return false;
+		own = palloc(pm->nmembers * sizeof(SiftColValue));
 		for (uint32 i = 0; i < pm->nmembers; i++)
-		{
-			const int64 m = pm->member_ids[i];
-
-			if (!sift_f2s_owns_any(p, m, p->fkeys, p->nfkeys))
-				continue;
-			if (!found || m < min_m)
-				min_m = m;
-			if (!found || m > max_m)
-				max_m = m;
-			found = true;
-		}
-		if (!found)
-		{
-			*empty = true;
-			return false;
-		}
-		if (min_m == max_m)
-		{
-			vals[0] = (SiftColValue) {.v.i = min_m};
-			preds[0] = (SiftColPred) {.col = p->sc->member_leaf,.op = SIFT_COLOP_EQ,.nvals = 1,.vals = &vals[0]};
-			np = 1;
-		}
-		else
-		{
-			vals[0] = (SiftColValue) {.v.i = min_m};
-			preds[0] = (SiftColPred) {.col = p->sc->member_leaf,.op = SIFT_COLOP_GE,.nvals = 1,.vals = &vals[0]};
-			vals[1] = (SiftColValue) {.v.i = max_m};
-			preds[1] = (SiftColPred) {.col = p->sc->member_leaf,.op = SIFT_COLOP_LE,.nvals = 1,.vals = &vals[1]};
-			np = 2;
-		}
-		if (!sift_f2_key_set(p->rel, f, preds, np, ks))
-		{
-			*empty = true;
-			return false;
-		}
-		return true;
+			if (sift_f2s_owns_any(p, pm->member_ids[i], p->fkeys, p->nfkeys))
+				own[np++] = (SiftColValue) {.v.i = pm->member_ids[i]};
+		preds[0] = (SiftColPred) {.col = p->sc->member_leaf,.op = SIFT_COLOP_IN,.nvals = np,.vals = own};
+		any = np > 0 && sift_f2_key_set(p->rel, f, preds, 1, ks);
+		pfree(own);
+		*empty = !any;
+		return any;
 	}
 	return false;
 }

@@ -136,9 +136,20 @@ settled_bytes(const SiftPartDesc *parts, int nparts, bool cold)
 }
 
 static bool
-l0_due(int count, uint64 bytes, uint64 settled)
+l0_due(int count, uint64 bytes, uint64 settled, bool crowded)
 {
-	return count >= SIFT_COMPACT_L0_MAX || bytes >= SIFT_COMPACT_L0_BYTES || (count >= SIFT_COMPACT_L0_FANOUT && bytes * SIFT_COMPACT_L0_SHARE >= settled);
+	return count >= SIFT_COMPACT_L0_MAX || bytes >= SIFT_COMPACT_L0_BYTES || (count >= SIFT_COMPACT_L0_FANOUT && bytes * SIFT_COMPACT_L0_SHARE >= settled) ||
+		(crowded && count >= 2);
+}
+
+bool
+sift_compact_l0_crowded(const SiftPartitionEntry *entries, int n)
+{
+	int			l0 = 0;
+
+	for (int i = 0; i < n; i++)
+		l0 += entries[i].l0_count;
+	return l0 >= SIFT_COMPACT_L0_MAX;
 }
 
 static int
@@ -542,7 +553,7 @@ plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *
 			chained += part_has_long_delta_chain(&parts[i], chain);
 			straddle += (ef != NULL && ef->has_pe && !ef->want_pure && ef->pe[i].straddles);
 		}
-	all = level == 0 ? l0_due(count, level_bytes, settled_bytes(parts, nparts, cold)) : level < SIFT_MAX_PART_LEVEL && count >= SIFT_COMPACT_FANOUT;
+	all = level == 0 ? l0_due(count, level_bytes, settled_bytes(parts, nparts, cold), chain != NULL && chain->l0_crowded) : level < SIFT_MAX_PART_LEVEL && count >= SIFT_COMPACT_FANOUT;
 	if (level == 0)
 		small = 0;
 	if (rewrites)
@@ -671,7 +682,7 @@ SiftCompactGroup *
 sift_compact_plan_chained_cut(const SiftPartDesc *parts, int nparts, uint64 budget, const SiftCompactCut *cut, const SiftCompactChain *chain, int *ngroups)
 {
 	uint64	   *gens = palloc(Max(chain->nfold, 1) * sizeof(uint64));
-	SiftCompactChain sorted = {.fold_gens = gens,.nfold = chain->nfold,.dirty_time = chain->dirty_time};
+	SiftCompactChain sorted = {.fold_gens = gens,.nfold = chain->nfold,.dirty_time = chain->dirty_time,.l0_crowded = chain->l0_crowded};
 	SiftCompactGroup *out;
 
 	if (chain->nfold > 0)

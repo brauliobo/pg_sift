@@ -30,7 +30,7 @@ xs_add(SiftScopeExecStats *into, const SiftScopeExecStats *x)
 	into->l1_mask_granules += x->l1_mask_granules;
 	into->pd_memo += x->pd_memo;
 	into->pd_hash += x->pd_hash;
-	into->pd_scan += x->pd_scan;
+	into->pd_granule += x->pd_granule;
 	into->added_rows += x->added_rows;
 	into->added_parts += x->added_parts;
 	into->added_slabs += x->added_slabs;
@@ -85,7 +85,7 @@ work_structured(const SiftScopeExecStats *x, ExplainState *es)
 	prop(es, "L1 Mask Granules", x->l1_mask_granules);
 	prop(es, "Pending Delete TIDs From Memo", x->pd_memo);
 	prop(es, "Pending Delete TIDs From Hash", x->pd_hash);
-	prop(es, "Pending Delete TIDs From Scan", x->pd_scan);
+	prop(es, "Pending Delete TIDs From Granules", x->pd_granule);
 	prop(es, "Overlay Added Rows", x->added_rows);
 	prop(es, "Overlay Added Parts", x->added_parts);
 	prop(es, "Overlay Added Slabs", x->added_slabs);
@@ -134,8 +134,8 @@ sift_scope_xs_explain(const SiftScopeExecStats *x, ExplainState *es)
 					 x->years, x->months, x->dayblocks, x->slice_fallbacks);
 	if (x->slice_why != NULL)
 		appendStringInfo(&b, " (%s)", x->slice_why);
-	appendStringInfo(&b, ", l1_mask_scans=" UINT64_FORMAT " (granules=" UINT64_FORMAT "), pend_del_tids: memo=" UINT64_FORMAT " hash=" UINT64_FORMAT " scan=" UINT64_FORMAT,
-					 x->l1_mask_scans, x->l1_mask_granules, x->pd_memo, x->pd_hash, x->pd_scan);
+	appendStringInfo(&b, ", l1_mask_scans=" UINT64_FORMAT " (granules=" UINT64_FORMAT "), pend_del_tids: memo=" UINT64_FORMAT " hash=" UINT64_FORMAT " granule=" UINT64_FORMAT,
+					 x->l1_mask_scans, x->l1_mask_granules, x->pd_memo, x->pd_hash, x->pd_granule);
 	appendStringInfo(&b, ", overlay: added=" UINT64_FORMAT " rows (" UINT64_FORMAT " parts, " UINT64_FORMAT " slabs), gone=" UINT64_FORMAT " rows (" UINT64_FORMAT " grans)",
 					 x->added_rows, x->added_parts, x->added_slabs, x->gone_rows, x->gone_grans);
 	ExplainPropertyText("Scope Summary Work", b.data, es);

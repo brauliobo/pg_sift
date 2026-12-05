@@ -325,8 +325,9 @@ extern bool sift_f2s_has_row(const uint16 *rows, uint32 n, uint32 row);
 extern bool sift_f2s_pend_need_mask(const SiftF2ScopeParts *p, const SiftManifestRead *mr);
 /* The read mask of the keys and the changed members of the query within span, kept with p: the summary's L1 nodes are read once per span */
 extern const SiftScopeReadMask *sift_f2s_keys_mask(SiftF2ScopeParts *p, const SiftScopeSpan *span);
-/* tid_memo.c: the granules of the part of s that hold one of tids[0..n) (sorted in place), ascending and distinct; *gran is palloc'd */
-extern uint32 sift_f2s_tid_granules(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint64 *tids, uint32 n, uint32 **gran);
+/* tid_memo.c: the granules of the part of s that hold one of tids[0..n) (sorted in place), ascending and distinct (*gran palloc'd); false, *gran NULL: not named, as that costs more
+ * than the granules a read visits */
+extern bool sift_f2s_tid_granules(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint64 *tids, uint32 n, uint32 **gran, uint32 *ngran);
 /* over_px.c: granule g (its SEC_TID_INDEX entry tix) may hold an address of s->px */
 extern bool sift_f2s_px_may_hit(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const SiftTidIndexEntry *tix);
 /* The rows of granule g whose time is in r->span: the time leaf first, the other leaves only at those rows; *dead flags those of gone */
@@ -425,7 +426,9 @@ extern uint32 sift_f2s_added_months(void *arg, int64 scope_key, const int32 **mo
 /* An entry of the snapshot of p can be kept for later reads: they match it by its SiftSnapVisKey, which keeps the subxids a standby snapshot lists, or by xids before its xmin */
 extern bool sift_f2s_snap_cacheable(const SiftF2ScopeParts *p);
 extern void sift_f2s_added_slab_rows(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, const struct SiftRowBuf *rb, const SiftPendDelIndex *px, uint32 buf);
-extern bool sift_f2s_slab_keyset(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftF2Rel *f, SiftF2KeySet *ks, bool *empty);
+/* The lead keys the rows the read adds may have (the time span, or the members of its keys, the pairs loaded first when it has parts, slabs or pending deletes to prune):
+ * false with no set to prune by; *empty: none can be */
+extern bool sift_f2s_added_keyset(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftF2Rel *f, SiftF2KeySet *ks, bool *empty);
 extern bool sift_f2s_added_slab_cached(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, const SiftPartitionEntry *e, const SiftPendDelIndex *px, MemoryContext cx, uint64 *rows, uint64 max_rows);
 extern void sift_f2s_cached_slab_cells(SiftF2ScopeParts *p, const SiftF2CachedSlabRef *ref, const SiftF2ScopeAdded *const *order, int count, const SiftF2ScopeAdded *base,
 									   const int *leaves, int nleaves, SiftF2ScopeCell *cells, MemoryContext out);
