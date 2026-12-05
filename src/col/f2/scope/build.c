@@ -24,6 +24,7 @@
 #include "core/maint/pacer.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
+#include "core/tempfile.h"
 
 #include "col/f2/scope/build_int.h"
 #include "col/f2/scope/dims.h"
@@ -143,6 +144,16 @@ sift_f2s_obj_limit(void)
 	return sift_scope_inline_pool_cap((uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1));
 }
 
+static void
+packed_close(PackedObjectOutput *packed, void (*close_file) (BufFile *volatile *))
+{
+	if (packed->file != NULL)
+		close_file(&packed->file);
+	else if (packed->bytes.data != NULL)
+		pfree(packed->bytes.data);
+	packed->bytes = (StringInfoData) {0};
+}
+
 /* The object in obj packed into chunks and written as the summary of scope ord; obj is closed before the packed bytes go to the relation */
 SiftManifestScopeRef
 sift_f2s_write_object(Relation rel, int ord, ScopeObjectOutput *obj, uint64 len, uint64 gen, uint32 nkeys,
@@ -153,6 +164,7 @@ sift_f2s_write_object(Relation rel, int ord, ScopeObjectOutput *obj, uint64 len,
 	SiftScopeSection raw = sift_scpool_section(&obj->pool);
 	SiftScopeWrite pw = {.append = packed_append, .arg = &packed, .read = packed_read, .write_at = packed_write_at};
 	SiftManifestScopeRef ref;
+	MemoryContext cx = CurrentMemoryContext;
 
 	(void) len;
 	initStringInfo(&packed.bytes);
@@ -175,14 +187,15 @@ sift_f2s_write_object(Relation rel, int ord, ScopeObjectOutput *obj, uint64 len,
 			section.len = packed.bytes.len;
 		}
 		ref = sift_f2s_write_summary(rel, ord, &section, gen, nkeys);
+		packed_close(&packed, sift_buffile_close);
 	}
-	PG_FINALLY();
+	PG_CATCH();
 	{
-		sift_f2s_obj_close(obj);
-		if (packed.file != NULL)
-			BufFileClose(packed.file);
-		else if (packed.bytes.data != NULL)
-			pfree(packed.bytes.data);
+		ErrorData  *e = sift_error_take(cx);
+
+		sift_scpool_close_unwind(&obj->pool);
+		packed_close(&packed, sift_buffile_close_unwind);
+		ReThrowError(e);
 	}
 	PG_END_TRY();
 	return ref;

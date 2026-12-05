@@ -280,6 +280,8 @@ extern void sift_scpool_append_section(SiftScopePool *p, const SiftScopeSection 
 extern void sift_scpool_read(void *arg, uint64 off, uint64 len, void *dst);
 extern SiftScopeSection sift_scpool_section(const SiftScopePool *p);
 extern void sift_scpool_close(SiftScopePool *p);
+/* sift_scpool_close in a PG_CATCH after sift_error_take (core/tempfile.h) */
+extern void sift_scpool_close_unwind(SiftScopePool *p);
 /* The two sections hold the same bytes */
 extern bool sift_scope_sections_equal(const SiftScopeSection *a, const SiftScopeSection *b);
 

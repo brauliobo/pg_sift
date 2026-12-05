@@ -1251,6 +1251,7 @@ core/store/ops.h
 core/store/ops_test.c
 core/store/table_qual.c
 core/store/table_qual.h
+core/tempfile.h
 core/u64set.h
 core/verify.c
 core/visibility/popcnt.c

@@ -11,6 +11,7 @@
 #include "core/memtrack.h"
 #include "col/f2/cube/build_int.h"
 #include "col/f2/cube/emit_stream.h"
+#include "core/tempfile.h"
 
 static int
 node_cmp(const void *a, const void *b)
@@ -469,16 +470,21 @@ emit_key_nodes_coalesced_stream(const SiftScopeBuild *b, SiftEmitStream *st, con
 								uint64 pool_limit, uint32 *remap,
 								uint32 *out_nnodes, uint32 *out_final, uint64 *out_member_total)
 {
+	MemoryContext cx = CurrentMemoryContext;
 	SiftScopePool coal_pool = {0};
 
 	PG_TRY();
 	{
 		emit_key_nodes_coalesced_pool(b, st, l1_sec, ev_nodes, ev_n, final_node, final_blk, pool_limit, remap, &coal_pool,
 									  out_nnodes, out_final, out_member_total);
-	}
-	PG_FINALLY();
-	{
 		sift_scpool_close(&coal_pool);
+	}
+	PG_CATCH();
+	{
+		ErrorData  *e = sift_error_take(cx);
+
+		sift_scpool_close_unwind(&coal_pool);
+		ReThrowError(e);
 	}
 	PG_END_TRY();
 }
@@ -916,10 +922,14 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 			em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
 		MemoryContextSwitchTo(old);
 		sift_emit_stream_finish(st, &em);
-	}
-	PG_FINALLY();
-	{
 		sift_scpool_close(&em_pool);
+	}
+	PG_CATCH();
+	{
+		ErrorData  *e = sift_error_take(old);
+
+		sift_scpool_close_unwind(&em_pool);
+		ReThrowError(e);
 	}
 	PG_END_TRY();
 	if (stats != NULL)
@@ -936,16 +946,8 @@ sift_scope_build_reset_cb(void *arg)
 	if (b->closed)
 		return;
 	b->closed = true;
-	if (b->l0pool.file != NULL)
-	{
-		BufFileClose(b->l0pool.file);
-		b->l0pool.file = NULL;
-	}
-	if (b->l1pool.file != NULL)
-	{
-		BufFileClose(b->l1pool.file);
-		b->l1pool.file = NULL;
-	}
+	sift_buffile_close(&b->l0pool.file);
+	sift_buffile_close(&b->l1pool.file);
 	if (b->em != NULL)
 	{
 		sift_em_drop(b->em);

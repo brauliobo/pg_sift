@@ -23,6 +23,7 @@
 #include "col/f2/cube/merge_par.h"
 #include "col/f2/scope/lz4file.h"
 #include "core/memtrack.h"
+#include "core/tempfile.h"
 
 #define SHARD_IO_BUF		(64 * 1024)
 #define SHARD_DESC_BATCH	256
@@ -89,7 +90,7 @@ key_weight(const SiftScopeMergeJob *job, uint32 o, uint32 *cursor, SiftScopeL2Ro
 
 		if (r != NULL && r->scope_key == key)
 		{
-			w += Max(r->l1_count, 1) + r->nmonths;
+			w += (uint64) Max(r->l1_count, 1) + r->nmonths;
 			nhave++;
 			cursor[s]++;
 		}
@@ -167,7 +168,7 @@ sift_scope_par_merge_plan(const SiftScopeMergeJob *job, int np, SiftScopeParMerg
 
 		if (w > heavy_thresh)
 		{
-			if (o > cur_lo && nitems + 2 <= max_items)
+			if (o > cur_lo && (nitems + 2 < max_items || (nitems + 2 == max_items && o + 1 == job->pm->nkeys)))
 			{
 				plan->items[nitems++] = (SiftScopeParMergeItem) {cur_lo, o, cur_w};
 				plan->items[nitems++] = (SiftScopeParMergeItem) {o, o + 1, w};
@@ -200,6 +201,7 @@ sift_scope_par_merge_plan(const SiftScopeMergeJob *job, int np, SiftScopeParMerg
 			}
 		}
 	}
+	Assert(cur_lo == job->pm->nkeys || nitems < max_items);
 	if (cur_lo < job->pm->nkeys)
 		plan->items[nitems++] = (SiftScopeParMergeItem) {cur_lo, job->pm->nkeys, cur_w};
 
@@ -271,15 +273,15 @@ sift_scope_par_merge_worker(const SiftScopeMergeJob *job, SiftScopeParMergePlan 
 			sift_emit_stream_shard_finish(st, &wr, &ft);
 			st = NULL;
 			plan->shard_len[idx] = sift_lz4w_finish(&lz4w);
-			BufFileClose(f);
-			f = NULL;
+			sift_buffile_close(&f);
 		}
-		PG_FINALLY();
+		PG_CATCH();
 		{
-			if (st != NULL)
-				sift_emit_stream_abort(st);
-			if (f != NULL)
-				BufFileClose(f);
+			ErrorData  *e = sift_error_take(old);
+
+			sift_emit_stream_abort(st);
+			sift_buffile_close_unwind(&f);
+			ReThrowError(e);
 		}
 		PG_END_TRY();
 		MemoryContextSwitchTo(old);
@@ -656,16 +658,14 @@ stitch_shards_cb(const SiftScopeMergeJob *job, const uint32 *slice_base,
 			}
 			sift_lz4r_close(&lr);
 			lr_open = false;
-			BufFileClose(f);
-			f = NULL;
+			sift_buffile_close(&f);
 			BufFileDeleteFileSet(&ctx->fs->fs, name, true);
 		}
 		PG_FINALLY();
 		{
 			if (lr_open)
 				sift_lz4r_close(&lr);
-			if (f != NULL)
-				BufFileClose(f);
+			sift_buffile_close(&f);
 		}
 		PG_END_TRY();
 		if (job->peak_bytes != NULL && (idx % 8 == 0 || idx + 1 == plan->nitems))

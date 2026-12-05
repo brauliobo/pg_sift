@@ -30,6 +30,7 @@
 #include "col/f2/scope/dims.h"
 #include "col/f2/scope/lz4file.h"
 #include "col/f2/scope/map_meas.h"
+#include "core/tempfile.h"
 
 #define MODE_MAPS	1
 #define MODE_BUILD	2
@@ -250,13 +251,7 @@ par_worker_exit_cb(int code, Datum arg)
 		wc->mr = NULL;
 		close_merge_readers(mr);
 	}
-	if (wc->f != NULL)
-	{
-		BufFile    *f = wc->f;
-
-		wc->f = NULL;
-		BufFileClose(f);
-	}
+	sift_buffile_close(&wc->f);
 	if (wc->cx != NULL)
 	{
 		MemoryContext cx = wc->cx;
@@ -266,6 +261,17 @@ par_worker_exit_cb(int code, Datum arg)
 			MemoryContextSwitchTo(wc->parent);
 		MemoryContextDelete(cx);
 	}
+}
+
+static void
+participant_end(ParWorkerCleanup *wc, BufFile *volatile *f, void (*close_file) (BufFile *volatile *))
+{
+	if (wc != NULL)
+	{
+		wc->f = NULL;
+		wc->cx = NULL;
+	}
+	close_file(f);
 }
 
 /* One participant (who: 0 the leader, the workers after it): its claims counted or summarized into its file of the set */
@@ -339,19 +345,19 @@ participate(Relation heap, Relation rel, Snapshot snap, ParShared *sh, uint64 *o
 			count_maps(p, sh, f);
 		else
 			out_len[who] = build_claimed(p, sh, &pm, &dim_plan, f);
+		participant_end(wc, &f, sift_buffile_close);
 	}
-	PG_FINALLY();
+	PG_CATCH();
 	{
-		if (wc != NULL)
-			wc->f = NULL;
-		if (f != NULL)
-			BufFileClose(f);
-		if (wc != NULL)
-			wc->cx = NULL;
-		MemoryContextSwitchTo(old);
+		ErrorData  *e = sift_error_take(old);
+
+		participant_end(wc, &f, sift_buffile_close_unwind);
 		MemoryContextDelete(cx);
+		ReThrowError(e);
 	}
 	PG_END_TRY();
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(cx);
 }
 
 static uint32
@@ -417,11 +423,7 @@ close_merge_readers(ParMergeReaders *mr)
 			sift_scope_meta_close(&mr->metas[who]);
 		if (mr->readers != NULL)
 			sift_lz4r_close(&mr->readers[who]);
-		if (mr->files[who] != NULL)
-		{
-			BufFileClose(mr->files[who]);
-			mr->files[who] = NULL;
-		}
+		sift_buffile_close(&mr->files[who]);
 	}
 	if (mr->parts != NULL)
 		pfree(mr->parts);
@@ -649,8 +651,7 @@ collect_maps(void *arg, SiftParLeader *ldr, SiftParMember *phase, ParShared *sh,
 		}
 		PG_FINALLY();
 		{
-			if (f != NULL)
-				BufFileClose(f);
+			sift_buffile_close(&f);
 		}
 		PG_END_TRY();
 	}

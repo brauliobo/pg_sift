@@ -9,6 +9,7 @@
 #include <stdio.h>
 
 #include "access/transam.h"
+#include "access/xact.h"
 #include "common/int.h"
 #include "lib/stringinfo.h"
 #include "mb/pg_wchar.h"
@@ -30,6 +31,13 @@ __attribute__((weak)) volatile sig_atomic_t InterruptPending = false;
 __attribute__((weak)) void
 ProcessInterrupts(void)
 {
+}
+
+/* A test runs in a transaction that never aborts: the files it closes are its own */
+__attribute__((weak)) bool
+IsTransactionState(void)
+{
+	return true;
 }
 
 void

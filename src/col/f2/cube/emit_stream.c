@@ -155,16 +155,18 @@ close_pool_if(SiftScopePool *p, bool *flag)
 	X(day_desc_pool) X(excl_pool) X(excl_key_pool) X(excl_year_pool) X(excl_month_pool) X(excl_db_pool)
 
 static void
-close_all_pools(SiftEmitStream *st)
+close_all_pools(SiftEmitStream *st, void (*close_pool) (SiftScopePool *))
 {
-#define CLOSE_POOL(p) close_pool_if(&st->p, &st->has_##p);
+#define CLOSE_POOL(p) if (st->has_##p) { st->has_##p = false; close_pool(&st->p); }
 	STREAM_POOLS(CLOSE_POOL)
 #undef CLOSE_POOL
 }
 
+/* An inline pool is a StringInfo: it stays under MaxAllocSize / 2 so its doubling never asks past MaxAllocSize, however large the budget */
 void
 sift_emit_stream_raise_pools(SiftEmitStream *st, uint64 limit)
 {
+	limit = Min(limit, (uint64) (MaxAllocSize / 2) - 1);
 #define RAISE_POOL(p) if (st->has_##p && st->p.file == NULL) st->p.limit = Max(st->p.limit, limit);
 	STREAM_POOLS(RAISE_POOL)
 #undef RAISE_POOL
@@ -212,7 +214,18 @@ emit_stream_reset_cb(void *arg)
 	if (st->closed)
 		return;
 	st->closed = true;
-	close_all_pools(st);
+	close_all_pools(st, sift_scpool_close);
+}
+
+static void
+stream_close(SiftEmitStream *st, void (*close_pool) (SiftScopePool *))
+{
+	if (st == NULL || st->closed)
+		return;
+	st->closed = true;
+	free_all_arrays(st);
+	close_all_pools(st, close_pool);
+	MemoryContextDelete(st->mcxt);
 }
 
 static void
@@ -829,18 +842,13 @@ sift_emit_stream_finish(SiftEmitStream *st, SiftEmit *em)
 
 	/* 9..16 + Trailer */
 	sift_emit_tail_sections(out, st->dir, &st->nsec, em, &hdr, st->nkeys, st->nnodes, st->keydir, st->nkeydir);
-	sift_emit_stream_abort(st);
+	stream_close(st, sift_scpool_close);
 }
 
 void
 sift_emit_stream_abort(SiftEmitStream *st)
 {
-	if (st == NULL || st->closed)
-		return;
-	st->closed = true;
-	free_all_arrays(st);
-	close_all_pools(st);
-	MemoryContextDelete(st->mcxt);
+	stream_close(st, sift_scpool_close_unwind);
 }
 
 static void
@@ -889,7 +897,7 @@ sift_emit_stream_shard_finish(SiftEmitStream *st, SiftScopeWrite *out, SiftParSh
 		dump_shard_pool(out, &st->excl_db_pool, &st->has_excl_db_pool, &ft->excl_db_off, &ft->excl_db_len);
 	}
 	sift_scope_write(out, ft, sizeof(*ft));
-	sift_emit_stream_abort(st);
+	stream_close(st, sift_scpool_close);
 }
 
 void

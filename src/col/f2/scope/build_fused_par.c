@@ -18,6 +18,7 @@
 #include "col/f2/scope/build_fused_int.h"
 #include "core/f2/gate.h"
 #include "core/memtrack.h"
+#include "core/tempfile.h"
 
 static void
 atomic_max_u64(pg_atomic_uint64 *dst, uint64 val)
@@ -152,11 +153,8 @@ sift_f2s_fuse_srcs_close(FuseParSrcs *srcs)
 			sift_lz4r_close(&srcs->readers[i]);
 			srcs->reader_open[i] = false;
 		}
-		if (srcs->owns_files && srcs->files != NULL && srcs->files[i] != NULL)
-		{
-			BufFileClose(srcs->files[i]);
-			srcs->files[i] = NULL;
-		}
+		if (srcs->owns_files && srcs->files != NULL)
+			sift_buffile_close(&srcs->files[i]);
 	}
 	srcs->nsrc = 0;
 }

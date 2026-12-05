@@ -15,6 +15,7 @@
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/emit_stream.h"
 #include "col/f2/cube/wire.h"
+#include "core/tempfile.h"
 
 /* What the writer of an object decides from its size, not from the spec */
 #define LAYOUT_FLAGS	(SIFT_SMETA_TOPK_WIDE | SIFT_SMETA_OFF64 | SIFT_SMETA_L0_OFF64 | SIFT_SMETA_L1_OFF64 | SIFT_SMETA_DICT64 | SIFT_SMETA_ENTITY_MONTH)
@@ -324,18 +325,25 @@ merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKey
 void
 sift_scope_merge_with(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKeysFn keys_fn, void *arg)
 {
+	MemoryContext cx = CurrentMemoryContext;
 	MergeL0		l0 = {0};
 	SiftScopePool em_pool = {0};
 
 	PG_TRY();
 	{
 		merge_with_pools(job, out, keys_fn, arg, &l0, &em_pool);
-	}
-	PG_FINALLY();
-	{
 		sift_scpool_close(&l0.pool);
 		sift_scpool_close(&l0.entries_pool);
 		sift_scpool_close(&em_pool);
+	}
+	PG_CATCH();
+	{
+		ErrorData  *e = sift_error_take(cx);
+
+		sift_scpool_close_unwind(&l0.pool);
+		sift_scpool_close_unwind(&l0.entries_pool);
+		sift_scpool_close_unwind(&em_pool);
+		ReThrowError(e);
 	}
 	PG_END_TRY();
 }

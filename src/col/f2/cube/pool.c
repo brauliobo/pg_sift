@@ -6,6 +6,7 @@
 
 #include "col/compress.h"
 #include "col/f2/cube/int.h"
+#include "core/tempfile.h"
 
 static void
 pool_seek(BufFile *f, uint64 off)
@@ -257,14 +258,9 @@ sift_scpool_section(const SiftScopePool *p)
 	return (SiftScopeSection) {.p = p->bytes.data, .len = p->len};
 }
 
-void
-sift_scpool_close(SiftScopePool *p)
+static void
+pool_free(SiftScopePool *p)
 {
-	if (p->file != NULL)
-	{
-		BufFileClose(p->file);
-		p->file = NULL;
-	}
 	if (p->bytes.data != NULL)
 	{
 		pfree(p->bytes.data);
@@ -301,6 +297,20 @@ sift_scpool_close(SiftScopePool *p)
 	p->len = p->disk_len = 0;
 	p->blks_decompressed = p->bytes_decompressed = 0;
 	p->need_seek = false;
+}
+
+void
+sift_scpool_close(SiftScopePool *p)
+{
+	sift_buffile_close(&p->file);
+	pool_free(p);
+}
+
+void
+sift_scpool_close_unwind(SiftScopePool *p)
+{
+	sift_buffile_close_unwind(&p->file);
+	pool_free(p);
 }
 
 bool

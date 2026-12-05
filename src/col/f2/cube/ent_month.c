@@ -15,6 +15,7 @@
 #include "col/f2/cube/ent_month_int.h"
 #include "core/cmp.h"
 #include "core/hash.h"
+#include "core/tempfile.h"
 
 #define EM_HLL_BITS		11
 #define EM_HLL_M		(1U << EM_HLL_BITS)
@@ -385,11 +386,7 @@ static void
 em_close_runs(SiftEntityMonthAcc *a)
 {
 	for (uint32 r = 0; r < a->nruns; r++)
-		if (a->runs[r].f != NULL)
-		{
-			BufFileClose(a->runs[r].f);
-			a->runs[r].f = NULL;
-		}
+		sift_buffile_close(&a->runs[r].f);
 	a->nruns = 0;
 }
 
@@ -509,6 +506,7 @@ em_run_end(SiftEntityMonthAcc *a, EmRunWriter *w)
 		a->runs = a->runs == NULL ? palloc(a->cap_runs * sizeof(EmSpillRun)) : repalloc(a->runs, a->cap_runs * sizeof(EmSpillRun));
 	}
 	a->runs[a->nruns++] = w->run;
+	w->run.f = NULL;
 	pfree(w->fbuf.data);
 	pfree(w->cb.data);
 }
@@ -520,19 +518,31 @@ static bool em_merge(SiftEntityMonthAcc *a, EmEmitFn emit, void *arg);
 static void
 em_compact_runs(SiftEntityMonthAcc *a)
 {
-	EmRunWriter w;
+	MemoryContext cx = CurrentMemoryContext;
+	EmRunWriter w = {0};
 
 	Assert(a->n == 0);
-	em_run_begin(&w);
-	(void) em_merge(a, em_run_put, &w);
-	em_close_runs(a);
-	em_run_end(a, &w);
+	PG_TRY();
+	{
+		em_run_begin(&w);
+		(void) em_merge(a, em_run_put, &w);
+		em_close_runs(a);
+		em_run_end(a, &w);
+	}
+	PG_CATCH();
+	{
+		ErrorData  *e = sift_error_take(cx);
+
+		sift_buffile_close_unwind(&w.run.f);
+		ReThrowError(e);
+	}
+	PG_END_TRY();
 }
 
 static void
 em_spill(SiftEntityMonthAcc *a)
 {
-	EmRunWriter w;
+	EmRunWriter w = {0};
 	MemoryContext old;
 
 	if (a->n == 0)
@@ -544,18 +554,29 @@ em_spill(SiftEntityMonthAcc *a)
 	}
 	old = MemoryContextSwitchTo(a->mcxt);
 	qsort(a->slots, a->n, a->slot_size, em_slot_cmp);
-	em_run_begin(&w);
-	for (uint32 i = 0; i < a->n; i++)
+	PG_TRY();
 	{
-		const char *slot = em_slot_at(a, i);
-		SiftScopeCubeAcc cube;
+		em_run_begin(&w);
+		for (uint32 i = 0; i < a->n; i++)
+		{
+			const char *slot = em_slot_at(a, i);
+			SiftScopeCubeAcc cube;
 
-		if ((i & (EM_CHECK_STRIDE - 1)) == 0)
-			CHECK_FOR_INTERRUPTS();
-		em_slot_to_cube(a, slot, &cube);
-		(void) em_run_put(&w, &((const EmSlotHdr *) slot)->k, &cube);
+			if ((i & (EM_CHECK_STRIDE - 1)) == 0)
+				CHECK_FOR_INTERRUPTS();
+			em_slot_to_cube(a, slot, &cube);
+			(void) em_run_put(&w, &((const EmSlotHdr *) slot)->k, &cube);
+		}
+		em_run_end(a, &w);
 	}
-	em_run_end(a, &w);
+	PG_CATCH();
+	{
+		ErrorData  *e = sift_error_take(old);
+
+		sift_buffile_close_unwind(&w.run.f);
+		ReThrowError(e);
+	}
+	PG_END_TRY();
 	a->n = 0;
 	a->bytes = 0;
 	if (a->ht != NULL)
@@ -729,11 +750,8 @@ typedef struct EmCursor
 static void
 em_cursor_close_run(EmCursor *c)
 {
-	if (c->run_f != NULL && *c->run_f != NULL)
-	{
-		BufFileClose(*c->run_f);
-		*c->run_f = NULL;
-	}
+	if (c->run_f != NULL)
+		sift_buffile_close(c->run_f);
 	if (c->fbuf != NULL)
 	{
 		pfree(c->fbuf);
