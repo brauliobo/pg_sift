@@ -491,8 +491,10 @@ extern void sift_maint_rel_purge(SiftMaintShmem *m, Oid db, Oid rel);
 extern void sift_maint_db_mark_rescan(SiftMaintShmem *m, Oid db);
 extern void sift_maint_db_clear_rescan(SiftMaintShmem *m, Oid db);
 extern bool sift_maint_take_rescan(SiftMaintShmem *m, Oid db);
-extern Oid	sift_maint_db_rescan_next(const SiftMaintShmem *m, TimestampTz now);
+extern Oid	sift_maint_db_rescan_next(const SiftMaintShmem *m, TimestampTz now, Oid skip);
 extern SiftMaintKick sift_maint_kick(SiftMaintShmem *m, const SiftMaintHost *host);
+/* The kick of a worker of skip that was terminated (pg_terminate_backend, a drain): the slot it freed goes to another database, and the requests of skip wait for their next kick */
+extern SiftMaintKick sift_maint_kick_but(SiftMaintShmem *m, const SiftMaintHost *host, Oid skip);
 
 /* What sched.c and sched_reap.c share: the writers' bracket on the table, a claim back in the queue, a worker slot freed, the backoff of a failed step */
 extern void sift_maint_begin(SiftMaintShmem *m);

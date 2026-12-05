@@ -556,7 +556,7 @@ pick_eligible(const PickCtx *ctx, int i)
 		return false;
 	if (s->tier > SIFT_TIER_P1 && sift_maint_defer_has(ctx->defer, s->db))
 		return false;
-	if (ctx->spawn && (ctx->dbs[db_index(ctx->dbs, s->db)] != InvalidOid || (ctx->mode == PICK_STARVED && s->db == ctx->db)))
+	if (ctx->spawn && (ctx->dbs[db_index(ctx->dbs, s->db)] != InvalidOid || (ctx->mode == PICK_STARVED && s->db == ctx->db) || s->db == ctx->defer->skip))
 		return false;
 	return true;
 }

@@ -19,6 +19,7 @@ typedef struct SiftMaintDeferDbs
 {
 	Oid			db[SIFT_MAINT_DEFER_DBS_MAX];
 	int			n;
+	Oid			skip;			/* a database that gets no new worker, whatever its tier */
 } SiftMaintDeferDbs;
 
 static inline bool

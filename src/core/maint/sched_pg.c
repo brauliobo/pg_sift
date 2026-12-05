@@ -307,7 +307,7 @@ worker_exit_cb(int code, Datum arg pg_attribute_unused())
 		{
 			sift_maint_release_pid(table, &sift_maint_server_host, MyProcPid, code != 0 && !worker_terminated);
 			sift_maint_worker_exit(table, worker_ticket.worker, MyProcPid);
-			(void) sift_maint_kick(table, &sift_maint_server_host);
+			(void) sift_maint_kick_but(table, &sift_maint_server_host, worker_terminated ? worker_db : InvalidOid);
 		}
 	}
 	SIFT_PG_CATCH_QUIET();
