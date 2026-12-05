@@ -16,7 +16,7 @@ for s in $syms; do
 	size=$(awk -v s="$s" '$1 == s { print $2 }' <<<"$data")
 	decl=$(grep -rHE --include='*.h' "^extern [^(]*\\b$s\\b *(\\[[^]]*\\])* *;" "$src" | head -1 || true)
 	header=${decl%%:*}
-	tls=$(grep -oE '\b(_Thread_local|__thread)\b' <<<"${decl#*:}" || true)
+	tls=$(grep -oE '\b(_Thread_local|__thread)\b' <<<"${decl#*:}" | head -1 || true)
 	if [[ -n $size ]]; then
 		echo "unsigned char $s[0x$size] __attribute__((aligned(16)));" >>"$out"
 	elif [[ -n $header ]]; then
