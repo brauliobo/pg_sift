@@ -10,6 +10,9 @@
 /* in place, at every level of a SELECT: the LEFT JOIN LATERAL (.. LIMIT 1) that nothing reads is its left side */
 extern void sift_agg_drop_unused_laterals(Query *q);
 
+/* in place, at every level: GROUP BY GROUPING SETS of one non-empty set that no GROUPING() reads is that GROUP BY (agg/plan/gsets.c) */
+extern void sift_agg_plain_grouping_sets(Query *q);
+
 /*
  * The rewrites the caller plans against the statement as written; whether the statement has one, apply: they are made. The HAVING conditions of the rows moved to WHERE and the
  * WHERE conditions of the groups to HAVING, the plan

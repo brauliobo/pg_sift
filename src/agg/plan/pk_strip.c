@@ -590,6 +590,72 @@ strip_one_in_query(Query *q, bool apply)
 	return false;
 }
 
+typedef struct CteReadWalk
+{
+	const char *name;
+	List	   *qstack;			/* the queries from the one at hand up to the owner of the WITH */
+	Bitmapset  *read;			/* the output columns of the CTE some reader names */
+	bool		all;			/* a reader names its whole row */
+} CteReadWalk;
+
+static bool
+cte_read_walker(Node *n, CteReadWalk *w)
+{
+	bool		r;
+
+	if (n == NULL || w->all)
+		return false;
+	if (IsA(n, Var))
+	{
+		const Var  *v = (const Var *) n;
+		const int	level = list_length(w->qstack) - 1 - (int) v->varlevelsup;
+		const Query *vq = (int) v->varlevelsup < list_length(w->qstack) ? list_nth(w->qstack, v->varlevelsup) : NULL;
+		const RangeTblEntry *rte = vq != NULL && v->varno >= 1 && v->varno <= list_length(vq->rtable) ? rt_fetch(v->varno, vq->rtable) : NULL;
+
+		if (rte == NULL)
+			return false;
+		if (rte->rtekind == RTE_JOIN)
+		{
+			w->all |= v->varattno <= 0 || v->varlevelsup > 0;
+			return !w->all && cte_read_walker(list_nth(rte->joinaliasvars, v->varattno - 1), w);
+		}
+		if (rte->rtekind == RTE_CTE && (int) rte->ctelevelsup == level && strcmp(rte->ctename, w->name) == 0)
+		{
+			w->all |= v->varattno <= 0;
+			w->read = bms_add_member(w->read, Max(v->varattno, 0));
+		}
+		return false;
+	}
+	if (!IsA(n, Query))
+		return expression_tree_walker(n, cte_read_walker, w);
+	w->qstack = lcons(n, w->qstack);
+	r = query_tree_walker((Query *) n, cte_read_walker, w, QTW_IGNORE_JOINALIASES);
+	w->qstack = list_delete_first(w->qstack);
+	return r;
+}
+
+/*
+ * The outputs of a CTE that PostgreSQL inlines and no reader names are NULL, as remove_unused_subquery_outputs makes them once it is a sub-select: `SELECT parent.*` of its body then
+ * names no column of the parent, which may be stripped. An output that groups, sorts, returns a set or calls a volatile function stays
+ */
+static void
+null_unread_outputs(Query *owner, CommonTableExpr *cte)
+{
+	Query	   *body = castNode(Query, cte->ctequery);
+	CteReadWalk w = {.name = cte->ctename};
+
+	if (cte->cterecursive || body->commandType != CMD_SELECT || body->setOperations != NULL ||
+		!(cte->ctematerialized == CTEMaterializeNever || (cte->ctematerialized == CTEMaterializeDefault && cte->cterefcount == 1)))
+		return;
+	cte_read_walker((Node *) owner, &w);
+	if (w.all)
+		return;
+	foreach_node(TargetEntry, te, body->targetList)
+		if (!te->resjunk && te->ressortgroupref == 0 && !bms_is_member(te->resno, w.read) && !IsA(te->expr, Const) &&
+			!contain_volatile_functions((Node *) te->expr) && !expression_returns_set((Node *) te->expr))
+			te->expr = (Expr *) makeNullConst(exprType((Node *) te->expr), exprTypmod((Node *) te->expr), exprCollation((Node *) te->expr));
+}
+
 typedef struct StripWalk
 {
 	bool		apply;
@@ -619,8 +685,12 @@ strip_walker(Node *n, StripWalk *w)
 		}
 	}
 	foreach_node(CommonTableExpr, cte, q->cteList)
+	{
+		if (w->apply)
+			null_unread_outputs(q, cte);
 		if (strip_walker(cte->ctequery, w) && !w->apply)
 			return true;
+	}
 	foreach_node(RangeTblEntry, rte, q->rtable)
 		if (rte->rtekind == RTE_SUBQUERY && !rte->security_barrier && strip_walker((Node *) rte->subquery, w) && !w->apply)
 			return true;

@@ -601,7 +601,10 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	const bool	has_cte = memo.ctes != NULL;
 
 	if (parse->commandType == CMD_SELECT)
+	{
 		sift_agg_drop_unused_laterals(parse);
+		sift_agg_plain_grouping_sets(parse);
+	}
 	if (parse->commandType == CMD_SELECT && sift_json_build_object_calls(parse))
 		sift_json_build_object_swap(parse);
 	clear_cte_memo(&memo);

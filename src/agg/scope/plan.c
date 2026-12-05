@@ -31,6 +31,7 @@
 
 #include "agg/plan_id.h"
 #include "agg/plan/int.h"
+#include "agg/plan/rewrite.h"
 #include "agg/agg.h"
 #include "agg/cost/card.h"
 #include "agg/cost/model.h"
@@ -143,16 +144,37 @@ compile_agg_arg(ScopePlan *p, const Aggref *a, SiftAggCall *g)
 	return is_int(g->arg.typid) || g->arg.typid == NUMERICOID;
 }
 
-static bool
-compile_agg(ScopePlan *p, Aggref *a)
+/* count(col) of a column of the facts that is never NULL, and count(DISTINCT pk) of a unique one when each output tuple reads one key, count the rows count(*) does */
+static Aggref *
+rows_counted(const ScopePlan *p, Aggref *a, Aggref *star)
 {
-	SiftAggCall g = {.restype = a->aggtype};
+	const Var  *v = list_length(a->args) == 1 ? (const Var *) ((TargetEntry *) linitial(a->args))->expr : NULL;
+	Aggref		plain = *a;
+	SiftAggKind kind;
+
+	plain.aggfilter = NULL;
+	if (v == NULL || !IsA(v, Var) || v->varno != p->fact->relid || v->varlevelsup != 0 || v->varattno <= 0 || !bms_is_member(v->varattno, p->fact->notnullattnums) ||
+		!sift_agg_agg_kind(&plain, &kind) || (kind != SAGG_COUNT && kind != SAGG_COUNT_DISTINCT) ||
+		(kind == SAGG_COUNT_DISTINCT && (!(p->spec.by_key || (p->spec.key_given && !p->spec.key_array)) || !sift_agg_distinct_key_of_row(a, p->fact))))
+		return a;
+	*star = *a;
+	star->aggstar = true;
+	star->args = star->aggdistinct = NIL;
+	return star;
+}
+
+static bool
+compile_agg(ScopePlan *p, Aggref *written)
+{
+	SiftAggCall g = {.restype = written->aggtype};
+	Aggref		star;
+	Aggref	   *a = rows_counted(p, written, &star);
 	const Expr *arg;
 	int			m;
 
 	if (sift_agg_scope_key_count(p, a))
 	{
-		add_col(p, (Expr *) a, SCOPE_COL_KEYS);
+		add_col(p, (Expr *) written, SCOPE_COL_KEYS);
 		return true;
 	}
 	if (sift_agg_agg_kind(a, &g.kind) && (arg = (const Expr *) sift_agg_scope_case_count(a, g.kind)) != NULL)
@@ -204,7 +226,7 @@ compile_agg(ScopePlan *p, Aggref *a)
 		p->spec.agg = p->spec.agg ? repalloc(p->spec.agg, (Size) p->cap_aggs * sizeof(SiftAggCall)) : palloc((Size) p->cap_aggs * sizeof(SiftAggCall));
 	}
 	p->spec.agg[p->spec.naggs] = g;
-	add_col(p, (Expr *) a, p->spec.naggs++);
+	add_col(p, (Expr *) written, p->spec.naggs++);
 	return true;
 }
 
@@ -214,6 +236,8 @@ compile_walk(Node *n, ScopePlan *p)
 {
 	if (n == NULL)
 		return false;
+	if (IsA(n, GroupingFunc))
+		return true;
 	if (IsA(n, Aggref))
 		return !compile_agg(p, (Aggref *) n);
 	if (sift_agg_scope_key_var(p, n) && (p->spec.by_key || p->spec.key_given))
@@ -297,11 +321,12 @@ compile_fact_quals(ScopePlan *p)
 	return true;
 }
 
-/* The key and the month, once each; the columns PostgreSQL left out of the grouping because the key is a constant have none */
+/* The key and the month, once each; a value of the run (a constant, a parameter) and the columns PostgreSQL left out of the grouping because the key is a constant have none */
 static bool
 compile_groups(ScopePlan *p)
 {
 	List	   *tlist = p->root->parse->targetList;
+	bool		grouped = false;
 
 	foreach_node(SortGroupClause, sgc, p->root->processed_groupClause)
 	{
@@ -316,10 +341,13 @@ compile_groups(ScopePlan *p)
 			add_col(p, (Expr *) g, SCOPE_COL_MONTH);
 		else if (sift_agg_scope_compile_dim_group(p, g) || sift_agg_scope_compile_dim_out_group(p, g))
 			add_col(p, (Expr *) g, SCOPE_COL_DIM);
+		else if (sift_agg_scope_runtime_stable_expr(g))
+			continue;
 		else
 			return false;
+		grouped = true;
 	}
-	p->spec.grouped_const = p->root->processed_groupClause == NIL && p->root->parse->groupClause != NIL;
+	p->spec.grouped_const = !grouped && p->root->parse->groupClause != NIL;
 	return true;
 }
 
@@ -422,7 +450,7 @@ reset_spec(ScopePlan *p, int ord)
 	p->spec = (ScopeSpec) {.relid = RelationGetRelid(p->irel),.is_table = p->index == NULL,.ord = ord,.key_type = p->spec.key_type,.group_dim = -1,.use_rollup = -1};
 	p->cap_aggs = p->cap_cols = 0;
 	p->key_expr = p->month_expr = p->dim_group_expr = NULL;
-	p->lo_exprs = p->hi_exprs = p->lo_strats = p->hi_strats = NIL;
+	p->lo_exprs = p->hi_exprs = p->lo_strats = p->hi_strats = p->dim_set_exprs = NIL;
 	p->scan_tlist = NIL;
 	p->f8_aggs = NULL;
 }

@@ -57,6 +57,16 @@ extern bool sift_f2_scope_key_list(const SiftScopeKeyArgs *a, int64 **keys, uint
 #define SIFT_SCOPE_DIM_JOIN_MAX_KEYS 256
 #define SIFT_SCOPE_KEY_REL_MAX_KEYS 65536
 
+/* The values of an SDFLT_IN_SET array (dim_set.c): sorted, each once; missing: a text the dictionary does not hold; empty: the array has no element */
+typedef struct SiftScopeDimSet
+{
+	int64	   *vals;
+	int			n;
+	bool		has_null;
+	bool		missing;
+	bool		empty;
+} SiftScopeDimSet;
+
 typedef struct SiftScopeDimExec
 {
 	bool		prepared;
@@ -65,7 +75,11 @@ typedef struct SiftScopeDimExec
 	int64	   *join_keys[SCOPE_DIM_JOINS_MAX];
 	int64		str_code[SCOPE_DIM_FILTERS_MAX];
 	bool		str_missing[SCOPE_DIM_FILTERS_MAX];
+	SiftScopeDimSet sets[SCOPE_DIM_FILTERS_MAX];
 } SiftScopeDimExec;
+
+extern void sift_f2_scope_dim_sets_prepare(CustomScanState *css, const ScopeSpec *sp, const SiftF2Scope *sc, SiftScopeDimExec *dx);
+extern bool sift_f2_scope_dim_set_match(const SiftScopeDimSet *set, bool neg, SiftScopeDimKind kind, int64 v, bool *inexact);
 
 typedef void (*SiftScopeEmitRow) (void *arg, Datum *vals, bool *nulls);
 

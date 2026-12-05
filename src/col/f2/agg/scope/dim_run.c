@@ -143,6 +143,7 @@ sift_f2_scope_dim_prepare(CustomScanState *css, const ScopeSpec *sp, SiftF2Scope
 			}
 		}
 	}
+	sift_f2_scope_dim_sets_prepare(css, sp, sc, dx);
 	dx->prepared = true;
 	dx->ok = true;
 	return true;
@@ -299,6 +300,9 @@ cell_matches_filters(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScope
 				break;
 			case SDFLT_IS_NOT_NULL:
 				match = (kind == SIFT_SDIM_DICT ? v != SIFT_SCOPE_DIM_DICT_NULL : v != SIFT_SCOPE_DIM_NULL);
+				break;
+			case SDFLT_IN_SET:
+				match = sift_f2_scope_dim_set_match(&dx->sets[f], flt->neg != 0, kind, v, inexact);
 				break;
 		}
 		if (!match)

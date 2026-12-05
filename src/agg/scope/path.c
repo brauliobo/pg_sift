@@ -164,6 +164,7 @@ sift_agg_scope_exprs(const ScopePlan *p)
 		l = lappend(l, p->key_expr);
 	l = list_concat(l, p->lo_exprs);
 	l = list_concat(l, p->hi_exprs);
+	l = list_concat(l, p->dim_set_exprs);
 	if (p->spec.topk && p->spec.limit == 0)
 		l = lappend(l, p->root->parse->limitCount);
 	if (p->spec.scan)

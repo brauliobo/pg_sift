@@ -306,6 +306,7 @@ sift_f2_scope_dim_ext_prepare(CustomScanState *css, const ScopeSpec *sp, SiftF2S
 			dx->str_missing[f] = code < 0;
 		}
 	}
+	sift_f2_scope_dim_sets_prepare(css, sp, sc, dx);
 	ext->fclause_code = palloc0(Max(sp->naggs, 1) * sizeof(int64));
 	ext->fclause_missing = palloc0(Max(sp->naggs, 1) * sizeof(bool));
 	for (int j = 0; j < sp->naggs; j++)
@@ -516,6 +517,9 @@ ext_cell_matches_filters(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftS
 				break;
 			case SDFLT_IS_NOT_NULL:
 				match = (kind == SIFT_SDIM_DICT ? v != SIFT_SCOPE_DIM_DICT_NULL : v != SIFT_SCOPE_DIM_NULL);
+				break;
+			case SDFLT_IN_SET:
+				match = sift_f2_scope_dim_set_match(&dx->sets[f], flt->neg != 0, kind, v, inexact);
 				break;
 		}
 		if (!match)
