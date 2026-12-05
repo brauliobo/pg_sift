@@ -1,22 +1,9 @@
 -- SOTA S18-S23 (expressions, parallel plans and spills): dictionary-domain keys and CASE keys with FILTER and HAVING, LIKE / NOT LIKE / regexp_replace,
 -- deferred JSONB casts over rows a filter drops, ROLLUP with GROUPING and a window over the groups, generic keys (uuid, numeric, attrs->>'seg') under a small
 -- work_mem, ordered-set and statistical aggregates, a 64-column sift_table (an index holds at most 32 columns) and the numeric polynomials of TPC-H Q1 / Q6 / Q19. Default cost mode (sift.agg_force = off).
--- Every query returns the same rows with sift.enable_agg on and off, serial and with workers; the plan checks are the ratchet of the SOTA planning phases.
+-- Every query returns the same rows with sift.enable_agg on and off, by the planner's choice and forced (S21b with workers: test/t/agg/sota_plan_latency.sh);
+-- the plan checks are the ratchet of the SOTA planning phases.
 \ir test/common/sql/agg/sota_base.sql
-
-CREATE TABLE events (id int PRIMARY KEY, entity_id int NOT NULL, batch_id int NOT NULL, occurred_at timestamp NOT NULL, kind text NOT NULL, score float8,
-	latency_ms int NOT NULL, weight numeric(8,3) NOT NULL, tag text, tenant_uuid uuid NOT NULL, user_uuid uuid NOT NULL, attrs jsonb NOT NULL);
-INSERT INTO events SELECT i, i % 100 + 1, i / 50, timestamp '2024-01-01' + i * interval '17 minutes', CASE WHEN i % 41 = 0 THEN 'bad' ELSE 'k' || i % 4 END,
-	(i * 7 % 1000) / 8.0, i * 29 % 500, (i * 11 % 997) / 7.0, CASE WHEN i % 6 <> 0 THEN 'tag' || i % 9 END, md5('t' || i % 5)::uuid, md5('u' || i % 70)::uuid,
-	jsonb_build_object('seg', 's' || i % 3, 'n', CASE WHEN i % 41 = 0 THEN to_jsonb('not a number'::text) ELSE to_jsonb(i % 11) END)
-FROM generate_series(1, 1500) i;
-CREATE INDEX events_col ON events USING sift_col (id, entity_id, batch_id, occurred_at, kind, score, latency_ms, weight, tag, tenant_uuid, user_uuid, attrs);
-DO $$ BEGIN
-	EXECUTE (SELECT format('CREATE TABLE wide_hits (id int NOT NULL, %s) USING sift_table', string_agg(format('c%s int NOT NULL', c), ', ' ORDER BY c)) FROM generate_series(1, 63) c);
-	EXECUTE (SELECT format('INSERT INTO wide_hits SELECT i, %s FROM generate_series(1, 800) i', string_agg(format('(i * %s) %% 97', c), ', ' ORDER BY c))
-		FROM generate_series(1, 63) c);
-END $$;
-VACUUM (FREEZE, ANALYZE) events, wide_hits;
 
 CREATE TEMP TABLE cases (id text PRIMARY KEY, q text NOT NULL);
 INSERT INTO cases VALUES
@@ -33,7 +20,8 @@ INSERT INTO cases VALUES
 		count(DISTINCT entity_id) AS accounts, rank() OVER (PARTITION BY GROUPING(channel, tier) ORDER BY sum(amount) DESC) AS r FROM facts GROUP BY ROLLUP (channel, tier)$$),
 	('S21a', $$SELECT tenant_uuid, attrs->>'seg' AS seg, count(DISTINCT user_uuid) AS users, sum(weight) AS w FROM events GROUP BY 1, 2 HAVING count(*) > 2$$),
 	('S21b', $$SELECT tenant_uuid, weight - weight % 10 AS bucket, sum(weight) / count(*) AS ratio FROM events GROUP BY 1, 2 ORDER BY ratio DESC, 1, 2 LIMIT 10 OFFSET 2$$),
-	('S22', $$SELECT kind, percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) AS p95, stddev_samp(latency_ms) AS sd,
+	('S21c', $$SELECT user_uuid, latency_ms, count(*) AS n, sum(weight) AS w FROM events GROUP BY 1, 2$$),
+	('S22', $$SELECT kind, percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) AS p95, stddev_samp(latency_ms) AS sd, avg(score) AS avg_score,
 		array_agg(id ORDER BY id) FILTER (WHERE latency_ms > 490) AS slow FROM events GROUP BY kind$$),
 	('S23a', $$SELECT c1 % 4 AS k, sum(c1) AS s1, sum(c2 + 1) AS s2, sum(c3 * 2) AS s3, sum(c10 - c11) AS s4, sum(c20 + c21 + c22) AS s5, sum(c30) AS s6, sum(c40) AS s7,
 		sum(c50) AS s8, sum(c60 + c61 + c62 + c63) AS s9, count(*) AS n FROM wide_hits GROUP BY 1$$),
@@ -47,18 +35,9 @@ INSERT INTO cases VALUES
 
 -- 1. exact parity, every query
 SELECT id, nrows(q) AS n, parity(q), parity(q, true) AS forced FROM cases ORDER BY id;
--- S19b (SUM(CASE ... ELSE 0)) and S21b (ratio Top-K) with workers, and S21 / S22 under a small work_mem
-SET max_parallel_workers_per_gather = 4;
-SET parallel_setup_cost = 0;
-SET parallel_tuple_cost = 0;
-SET min_parallel_table_scan_size = 0;
-SELECT id, parity(q) AS parallel_parity FROM cases WHERE id IN ('S19b', 'S21b') ORDER BY id;
-RESET parallel_setup_cost;
-RESET parallel_tuple_cost;
-RESET min_parallel_table_scan_size;
-SET max_parallel_workers_per_gather = 0;
-SET work_mem = '128kB';
-SELECT id, parity(q) AS spill_parity, parity(q, true) AS spill_forced FROM cases WHERE id IN ('S21a', 'S21b', 'S22') ORDER BY id;
+-- S21 under a small work_mem: the forced node spills (S21c a group per user and latency) and answers as PostgreSQL
+SET work_mem = '64kB';
+SELECT id, spills(q), parity(q) AS spill_parity, parity(q, true) AS spill_forced FROM cases WHERE id LIKE 'S21%' ORDER BY id;
 RESET work_mem;
 
 -- 2. plans

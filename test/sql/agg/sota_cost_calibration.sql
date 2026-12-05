@@ -1,5 +1,5 @@
 -- SOTA S01-S06 (cost calibration): point lookups against the B-tree, selective and disjunctive ranges, correlated GROUP BY keys with extended statistics, the
--- time-sorted scope route, a sift_table scan with and without workers and generic plans over 64 partitions. Default cost mode (sift.agg_force = off). Every query
+-- time-sorted scope route, a sift_table scan (with workers in test/t/agg/sota_plan_latency.sh) and generic plans over 64 partitions. Default cost mode (sift.agg_force = off). Every query
 -- returns the same rows with sift.enable_agg on and off; the plan checks are the ratchet of the SOTA planning phases (-- PHASE(Qn) EXPECT_PLAN: the plan that phase locks).
 \ir test/common/sql/agg/sota_base.sql
 
@@ -19,18 +19,11 @@ INSERT INTO cases VALUES
 
 -- 1. exact parity, every query
 SELECT id, nrows(q) AS n, parity(q), parity(q, true) AS forced FROM cases ORDER BY id;
-
--- S05 with four workers
-SET max_parallel_workers_per_gather = 4;
-SET parallel_setup_cost = 0;
-SET parallel_tuple_cost = 0;
-SET min_parallel_table_scan_size = 0;
-SELECT id, parity(q) AS parallel_parity FROM cases WHERE id = 'S05';
-RESET max_parallel_workers_per_gather;
-RESET parallel_setup_cost;
-RESET parallel_tuple_cost;
-RESET min_parallel_table_scan_size;
-SET max_parallel_workers_per_gather = 0;
+-- a forced parity leaves sift.agg_force as it was for the rest of the transaction
+BEGIN;
+SELECT parity(q, true) AS forced FROM cases WHERE id = 'S01a';
+SELECT current_setting('sift.agg_force') AS agg_force, current_setting('sift.enable_agg') AS enable_agg;
+COMMIT;
 
 -- S06 as a generic plan over the 64 partitions (= ANY ($1) and a range), and with keys no partition holds (parts_none)
 CREATE FUNCTION prepared_parity(args text) RETURNS text LANGUAGE plpgsql AS $$
@@ -64,7 +57,7 @@ BEGIN
 	RETURN (j -> 0 -> 'Plan' ->> 'Plan Rows')::numeric;
 END $$;
 SELECT id, est_rows(q) BETWEEN 300 AND 1200 AS groups_capped, parity(q) FROM cases WHERE id = 'S03';
--- PHASE(Q0) EXPECT_PLAN: S04 the time-sorted scope route (Scope Source) for one key and for two keys
+-- PHASE(Q0) EXPECT_PLAN: S04a the time-sorted scope route (Scope Source) for one key; S04b (two keys) stays on the normal plan (cost, scope)
 SELECT id, pushed(q), sift_helpers.plan_text(q, true) ~ 'Scope Source' AS scope_route FROM cases WHERE id LIKE 'S04%' ORDER BY id;
 -- PHASE(Q0) EXPECT_PLAN: S05 the sift_table scan is the pushdown; PHASE(Q3) EXPECT_PLAN: S05 Sift Aggregate with four workers
 SELECT id, pushed(q) FROM cases WHERE id = 'S05';

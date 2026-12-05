@@ -4,21 +4,18 @@
 # over three column indexes (S17), the 64-column sift_table (S23), GROUPING SETS over a month key (S24) and the twelve-CTE report over 64 partitions (S30).
 # Each statement is planned six times in one backend with EXPLAIN (FORMAT JSON, BUFFERS, SUMMARY): the fastest planning stays under a ceiling far above
 # the targets of the SOTA phases (1 ms, 3 ms for S17, 5 ms for S30), so that a busy runner never fails it while a planner that loops or rereads its
-# metadata does; and once warm, planning reads no shared block.
+# metadata does; and once warm, planning reads no shared block. With four workers (sift.test_agg_par_min_rows = 0: the fixture holds one granule), the forced
+# sift_table scan of S05 and the ratio Top-K of S21b launch workers under the node and answer as PostgreSQL.
+if [[ ${SIFT_FORMAT:-2} == 1 ]]; then echo '1..0 # SKIP Format 2 only'; exit 0; fi
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 REPO=${SIFT_REPO:?}
-plan 10
+plan 14
 node_init spl 73 "autovacuum = off"
 node_start spl || bail "start failed"
 sql spl "CREATE EXTENSION pg_sift" >/dev/null || bail "extension failed"
 sql spl <"$REPO/test/common/sql/agg/sota_base.sql" >/dev/null || bail "fixture failed"
 sql spl "SET search_path = sota, public" \
-	"DO \$\$ BEGIN
-		EXECUTE (SELECT format('CREATE TABLE wide_hits (id int NOT NULL, %s) USING sift_table', string_agg(format('c%s int NOT NULL', c), ', ' ORDER BY c)) FROM generate_series(1, 63) c);
-		EXECUTE (SELECT format('INSERT INTO wide_hits SELECT i, %s FROM generate_series(1, 800) i', string_agg(format('(i * %s) %% 97', c), ', ' ORDER BY c)) FROM generate_series(1, 63) c);
-	END \$\$" \
-	"VACUUM (FREEZE, ANALYZE) wide_hits" \
 	"CREATE FUNCTION warm_plan(q text, OUT ms numeric, OUT shared_read bigint) LANGUAGE plpgsql AS \$\$
 	DECLARE j json;
 	BEGIN
@@ -71,3 +68,21 @@ latency S17 "$S17" 60
 latency S23 "$S23" 25
 latency S24 "$S24" 25
 latency S30 "$S30" 100
+
+S05="SELECT channel, tier, count(*) AS n, sum(amount) AS s, avg(latency_ms) AS a, count(DISTINCT entity_id) AS accounts FROM facts_tbl GROUP BY 1, 2"
+S21b="SELECT tenant_uuid, weight - weight % 10 AS bucket, sum(weight) / count(*) AS ratio FROM events GROUP BY 1, 2 ORDER BY ratio DESC, 1, 2 LIMIT 10 OFFSET 2"
+PAR=("SET search_path = sota, public" "SET sift.test_agg_par_min_rows = 0" "SET max_parallel_workers_per_gather = 4" "SET parallel_setup_cost = 0"
+	"SET parallel_tuple_cost = 0" "SET min_parallel_table_scan_size = 0" "SET min_parallel_index_scan_size = 0" "SET sift.agg_force = on")
+
+parallel_node() { grep -q 'Parallel Custom Scan (Sift' <<<"$1" && grep -qE 'Workers Launched: [1-9]' <<<"$1"; }
+# workers NAME QUERY: the forced plan launches workers under the Sift node, and answers as with sift.enable_agg off
+workers() {
+	local out
+	out=$(sql spl "${PAR[@]}" "SELECT sift_helpers.plan_text(\$q\$$2\$q\$, true)")
+	check "$1 launches workers under the Sift node" parallel_node "$out"
+	check "$1 answers with workers as PostgreSQL" test "$(sql spl "${PAR[@]}" "SELECT parity(\$q\$$2\$q\$, true)")" == same
+}
+
+workers S05 "$S05"
+workers S21b "$S21b"
+finish

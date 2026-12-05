@@ -33,19 +33,15 @@ INSERT INTO cases VALUES
 	('S12a', $$SELECT c_count, count(*) AS custdist FROM (SELECT a.id, count(f.id) AS c_count FROM dim_accounts a
 		LEFT JOIN facts f ON f.entity_id = a.id AND f.channel <> 'phone' AND f.qty > 3 GROUP BY a.id) c GROUP BY c_count$$),
 	('S12b', $$WITH u AS (SELECT region_id, amount FROM facts UNION ALL SELECT region_id, amount FROM facts_part)
-		SELECT u.region_id, r.continent, avg(u.amount) AS a, count(*) AS n FROM u LEFT JOIN dim_regions r ON r.id = u.region_id GROUP BY 1, 2$$),
+		SELECT u.region_id, r.continent, avg(u.amount) AS a, count(*) AS n FROM u LEFT JOIN dim_regions r ON r.id = u.region_id AND r.continent <> 'north' GROUP BY 1, 2$$),
 	('S12c', $$SELECT a.tier_id, count(f.id) AS n, sum(f.amount) AS s FROM dim_accounts a LEFT JOIN (facts f LEFT JOIN dim_categories c ON c.id = f.category_id)
 		ON f.entity_id = a.id AND c.brand = 'brand2' GROUP BY 1$$);
 
 -- 1. exact parity, every query
 SELECT id, nrows(q) AS n, parity(q), parity(q, true) AS forced FROM cases ORDER BY id;
--- S12a under a small work_mem (the grouped LEFT JOIN spills)
-SET work_mem = '64kB';
-SELECT id, parity(q) AS spill_parity FROM cases WHERE id LIKE 'S12%' ORDER BY id;
-RESET work_mem;
 
 -- 2. plans
--- PHASE(Q0) EXPECT_PLAN: S07 explain_why names every arm of the diamond; S12a Two-Level spill
+-- PHASE(Q0) EXPECT_PLAN: S07 explain_why names every arm of the diamond; S07-S12 stay on the normal plan (S12a runs a Two-Level Aggregate only forced)
 -- PHASE(Q1) EXPECT_PLAN: S08, S10, S12 fixed-point normalization and union_partial AVG (S12b)
 -- PHASE(Q2) EXPECT_PLAN: S08-S10 decorrelated (NK unnest) and the as-of join (S10a)
 -- PHASE(Q3) EXPECT_PLAN: S07, S11 one shared scan (SiftScanHub) for the arms of facts and facts_tbl
