@@ -304,7 +304,8 @@ def full_check(ctx, ck, ws, label):
         a, b = lines[i].split('|')[1:], lines[i + 1].split('|')[1:]
         if a != b:
             raise Fail(f'{label} index probes: T={a} H={b}')
-    ck.send(f"SELECT index, segment, problem, detail FROM sift.check('{T}');")
+    # the owners of its blocks are checked only with the writers out: autovacuum or a worker of sift may still be at it
+    ck.send(f"\\set QUIET on\nBEGIN;\nLOCK TABLE {T} IN SHARE MODE;\nSELECT index, segment, problem, detail FROM sift.check('{T}');\nCOMMIT;\n\\set QUIET off")
     out = ck.wait_one(120).strip()
     if out:
         raise Fail(f'{label}: sift.check reports on {T}: {out[:1500]}')

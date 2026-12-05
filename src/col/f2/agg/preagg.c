@@ -434,6 +434,14 @@ sift_agg_preagg_rows_known(const SiftAggVet *vet, AggVisMap *vis, const SiftF2Gr
 
 /* ---- cells to states ---- */
 
+/* A float sum of finite numbers that left the range of a float8 in the cell: the cell no longer holds it */
+static bool
+float_sum_lost(const SiftAggCall *a, const SiftPreaggMeasure *pm)
+{
+	return (a->kind == SAGG_SUM || a->kind == SAGG_AVG) && sift_agg_class(a->arg.typid) == SAGG_C_F64 && pm->count_nonnull > 0 &&
+		!(pm->flags & (SIFT_PM_HAS_NAN | SIFT_PM_HAS_PINF | SIFT_PM_HAS_NINF)) && !(isfinite(pm->u.f.sum_hi) && isfinite(pm->u.f.sum_lo));
+}
+
 static AggAcc
 float_sum_acc(const SiftPreaggMeasure *pm)
 {
@@ -487,7 +495,7 @@ line_acc(const AggBind *b, const SiftPreaggMeasure *pm, AggAcc *out)
 	return true;
 }
 
-/* The states of the aggregates of a cell; false when one of them is not the cell's (a line that may leave its type) */
+/* The states of the aggregates of a cell; false when one of them is not the cell's (a line that may leave its type, a float sum that left its range: the rows of a FILTER may not reach it) */
 static bool
 cell_acc(const PartBind *pb, const SiftAggSpec *spec, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, AggAcc *out)
 {
@@ -506,6 +514,8 @@ cell_acc(const PartBind *pb, const SiftAggSpec *spec, const SiftPreaggCubeDesc *
 				break;
 			case ASRC_MEAS:
 				if (b->linear && !line_acc(b, sift_pag_measure(cd, grp, b->idx), &out[j]))
+					return false;
+				if (!b->linear && float_sum_lost(&spec->agg[j], sift_pag_measure(cd, grp, b->idx)))
 					return false;
 				if (!b->linear)
 					sift_agg_preagg_meas_acc(&spec->agg[j], sift_pag_measure(cd, grp, b->idx), &out[j]);
@@ -689,7 +699,7 @@ sift_agg_preagg_merge_cells(SiftAggPreagg *pa, const PartBind *pb, const SiftPre
 	}
 }
 
-/* The cells that pass the tests of the granule folded into the groups; false, with nothing folded, when a set of distinct values it needs is one the cube left out or a line may leave its type */
+/* The cells that pass the tests of the granule folded into the groups; false, with nothing folded, when a set of distinct values it needs is one the cube left out or a cell has no state of an aggregate */
 static bool
 fold_cells(SiftAggPreagg *pa, const PartBind *pb, const SiftF2GranOffer *o, const SiftPreaggGran *gran)
 {
