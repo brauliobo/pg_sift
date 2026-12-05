@@ -916,7 +916,8 @@ sift_agg_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, c
 	const double *keep;
 	double		answered,
 				range_share,
-				join_range_share;
+				join_range_share,
+				sel;
 
 	scan_bytes(root, rel, ix, sift_agg_lead_heap_att(ix), &b);
 	base = sift_agg_open_cost(root, rel, spec, ix->indexoid, false);
@@ -931,8 +932,8 @@ sift_agg_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, c
 		b.surv = Min(b.surv, Max(b.f_prune * b.table_rows, 1.0));
 	if (spec->key_runs > 0)
 	{
-		b.f_prune = Min(b.f_prune, Min(spec->key_share + spec->key_runs / b.granules, 1.0));
-		b.surv = Min(b.surv, Max(spec->key_share * b.table_rows, 1.0));
+		b.f_prune = Min(b.f_prune, Min(spec->key_share * sift_agg_off_key_prune(root, rel, ix, join_range_share, &sel) + spec->key_runs / b.granules, 1.0));
+		b.surv = Min(b.surv, Max(spec->key_share * sel * b.table_rows, 1.0));
 	}
 	price.rows_in_units = Max(b.f_prune * b.table_rows, b.surv);
 	if ((answered = sift_agg_preagg_answered(root, rel, ix, spec)) > 0)
@@ -942,6 +943,7 @@ sift_agg_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, c
 	}
 	b.filter_row = filter_bytes(b.view, filter, read, ix, true, rel, keys, false, SIFT_WORD_BYTES, keep) + leaves_bytes(b.view, filter_leaves, false, SIFT_WORD_BYTES);
 	measure = bms_difference(read, filter);
+	measure_leaves = bms_del_members(measure_leaves, filter_leaves);
 	b.measure_row = cols_bytes(b.view, measure, ix, true, rel, keys, false, SIFT_WORD_BYTES) + leaves_bytes(b.view, measure_leaves, false, SIFT_WORD_BYTES);
 	b.filter_io_row = filter_bytes(b.view, filter, read, ix, true, NULL, NULL, true, b.io_col_row, keep) + leaves_bytes(b.view, filter_leaves, true, b.io_col_row);
 	b.measure_io_row = cols_bytes(b.view, measure, ix, true, NULL, NULL, true, b.io_col_row) + leaves_bytes(b.view, measure_leaves, true, b.io_col_row);

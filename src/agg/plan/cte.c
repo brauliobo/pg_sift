@@ -622,6 +622,7 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	priced |= sift_agg_place_dimension_unnests(alt, true);
 	priced |= sift_agg_flat_decorrelate(alt, true);
 	priced |= sift_agg_invert_parents(alt, true);
+	priced |= sift_agg_left_join_partials(alt, true);
 	priced |= sift_agg_factor_constants(alt, true);
 	priced |= sift_agg_lateral_union(alt, true);
 	priced |= sift_agg_union_partials(alt, true);
