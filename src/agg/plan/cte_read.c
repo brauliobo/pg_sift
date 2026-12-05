@@ -11,6 +11,7 @@
 #include "postgres.h"
 
 #include "nodes/makefuncs.h"
+#include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
@@ -184,17 +185,12 @@ typedef struct ReadWalk
 	const Bitmapset *raising;
 	SiftCteReaders how;
 	List	   *stack;			/* the query levels from the one walked up to the top */
+	List	   *seen;			/* the references of the CTE counted: an inlined CTE read twice walks its body twice */
 	int			readers;
 	bool		ok;
 } ReadWalk;
 
 static void walk_level(Query *q, bool all, const Bitmapset *used, bool whole, ReadWalk *rw);
-
-static bool
-inlined(const CommonTableExpr *cte)
-{
-	return cte->ctematerialized == CTEMaterializeNever || sift_cte_inlined(cte);
-}
 
 /* the body of the CTE an inlined reference of the level reads, other than the one walked */
 static Query *
@@ -204,7 +200,7 @@ inlined_body(const RangeTblEntry *rte, const ReadWalk *rw)
 		return NULL;
 	foreach_node(CommonTableExpr, cte, list_nth_node(Query, rw->stack, rte->ctelevelsup)->cteList)
 		if (strcmp(cte->ctename, rte->ctename) == 0)
-			return inlined(cte) ? castNode(Query, cte->ctequery) : NULL;
+			return sift_cte_inlined(cte) ? castNode(Query, cte->ctequery) : NULL;
 	return NULL;
 }
 
@@ -227,6 +223,9 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, ReadWalk *rw)
 {
 	Index		rti = 0;
 
+	check_stack_depth();
+	if (!rw->ok)
+		return;
 	rw->stack = lcons(q, rw->stack);
 	foreach_node(RangeTblEntry, rte, q->rtable)
 	{
@@ -239,7 +238,11 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, ReadWalk *rw)
 		if (rte->rtekind == RTE_CTE && strcmp(rte->ctename, rw->name) == 0 && rte->ctelevelsup < (Index) list_length(rw->stack) &&
 			list_nth(rw->stack, rte->ctelevelsup) == rw->owner)
 		{
-			rw->readers++;
+			if (!list_member_ptr(rw->seen, rte))
+			{
+				rw->readers++;
+				rw->seen = lappend(rw->seen, rte);
+			}
 			rw->ok = rw->ok && (rw->how == SIFT_CTE_READERS_TAKE ? reader_takes(q, rti, all, used, rw->raising) : reader_covers(q, rti, all, used, whole, rw->raising));
 		}
 		else if (rte->rtekind == RTE_SUBQUERY && q->setOperations != NULL)
@@ -258,9 +261,9 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, ReadWalk *rw)
 		}
 	}
 	foreach_node(CommonTableExpr, cte, q->cteList)
-		if (cte->cterefcount > 0 && !inlined(cte))
+		if (cte->cterefcount > 0 && !sift_cte_inlined(cte))
 			walk_level(castNode(Query, cte->ctequery), true, NULL, true, rw);
-	query_tree_walker(q, sublink_walker, rw, QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES);
+	query_tree_walker(q, sublink_walker, rw, QTW_IGNORE_RT_SUBQUERIES | QTW_IGNORE_JOINALIASES | QTW_IGNORE_CTE_SUBQUERIES);
 	rw->stack = list_delete_first(rw->stack);
 }
 
@@ -298,9 +301,29 @@ writes_or_locks(Node *n, void *cx)
 	return ((Query *) n)->commandType != CMD_SELECT || ((Query *) n)->rowMarks != NIL || query_tree_walker((Query *) n, writes_or_locks, cx, 0);
 }
 
+/* contain_outer_selfref of PostgreSQL's subselect.c: a self-reference to a recursive CTE outside the query */
+static bool
+outer_selfref(Node *n, Index *depth)
+{
+	bool		r;
+
+	if (n == NULL)
+		return false;
+	if (IsA(n, RangeTblEntry))
+		return ((RangeTblEntry *) n)->rtekind == RTE_CTE && ((RangeTblEntry *) n)->self_reference && ((RangeTblEntry *) n)->ctelevelsup >= *depth;
+	if (!IsA(n, Query))
+		return expression_tree_walker(n, outer_selfref, depth);
+	(*depth)++;
+	r = query_tree_walker((Query *) n, outer_selfref, depth, QTW_EXAMINE_RTES_BEFORE);
+	(*depth)--;
+	return r;
+}
+
 bool
 sift_cte_inlined(const CommonTableExpr *cte)
 {
-	return cte->cterefcount == 1 && (cte->ctematerialized == CTEMaterializeNever || cte->ctematerialized == CTEMaterializeDefault) && !cte->cterecursive &&
-		!writes_or_locks(cte->ctequery, NULL) && !contain_volatile_functions(cte->ctequery);
+	Index		depth = 0;
+
+	return (cte->ctematerialized == CTEMaterializeNever || (cte->ctematerialized == CTEMaterializeDefault && cte->cterefcount == 1)) && !cte->cterecursive &&
+		!writes_or_locks(cte->ctequery, NULL) && (cte->cterefcount <= 1 || !outer_selfref(cte->ctequery, &depth)) && !contain_volatile_functions(cte->ctequery);
 }

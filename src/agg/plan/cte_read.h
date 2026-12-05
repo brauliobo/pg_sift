@@ -21,8 +21,8 @@ typedef enum SiftCteReaders
 extern bool sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableExpr *cte, SiftCteReaders how);
 
 /*
- * PostgreSQL plans the CTE inline as a sub-select (SS_process_ctes): read once and not MATERIALIZED, not recursive, a SELECT that neither writes nor locks rows anywhere below and calls
- * no volatile function (a CTE read once has no outer self-reference to test)
+ * PostgreSQL plans the CTE inline as a sub-select (SS_process_ctes): NOT MATERIALIZED, or read once and not MATERIALIZED; not recursive, a SELECT that neither writes nor locks rows
+ * anywhere below, read once or without an outer self-reference, and calls no volatile function
  */
 extern bool sift_cte_inlined(const CommonTableExpr *cte);
 

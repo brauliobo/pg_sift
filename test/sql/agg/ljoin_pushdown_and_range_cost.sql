@@ -165,6 +165,10 @@ SELECT label, plan_of(q) AS plan, error_of(q, 'on') AS on_answer, error_of(q, 'o
 FROM (VALUES ('NOT MATERIALIZED, JSON query', 'count(filtered.jv), count(*)'), ('NOT MATERIALIZED, NOT NULL domain', 'count(filtered.pos_nn), count(*)')) AS v(label, sel),
 	replace(replace(ljoin_sql($$('p3', true)$$, sel), 'filtered AS (', 'filtered AS NOT MATERIALIZED ('), 'LEFT JOIN filtered ON',
 		'LEFT JOIN (SELECT a.* FROM filtered a JOIN filtered b ON b.id = a.id AND b.period = a.period) filtered ON') q;
+-- a CTE AS NOT MATERIALIZED with a volatile condition
+SELECT label, plan_of(q) AS plan, error_of(q, 'on') AS on_answer, error_of(q, 'on') = error_of(q, 'off') AS same_answer
+FROM (VALUES ('volatile NOT MATERIALIZED, JSON query', 'count(filtered.jv), count(*)'), ('volatile NOT MATERIALIZED, NOT NULL domain', 'count(filtered.pos_nn), count(*)')) AS v(label, sel),
+	replace(replace(ljoin_sql($$('p3', true)$$, sel), 'filtered AS (', 'filtered AS NOT MATERIALIZED ('), 'grp_id = 3))', 'grp_id = 3) AND random() < 2)') q;
 DROP VIEW ljoin_vo, ljoin_v;
 
 -- a placeholder over a placeholder of a constant: outer_sub.two is NULL for a key without rows, not the 2 of its stripped expression
