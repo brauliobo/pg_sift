@@ -154,6 +154,7 @@ extern void sift_f2s_fuse_build_part_map(const SiftScopeMeta *m, const SiftScope
 extern void sift_f2s_fuse_srcs_open(const FuseHdr *h, int s, FileSet *fs, BufFile *const *local,
 									const SiftScopePartMapEntry *parts, uint32 nparts,
 									const SiftGenMap *gm, FuseParSrcs *out);
-extern void sift_f2s_fuse_srcs_close(FuseParSrcs *srcs);
+/* close_file: sift_buffile_close, or sift_buffile_close_unwind in a PG_CATCH after sift_error_take (core/tempfile.h) */
+extern void sift_f2s_fuse_srcs_close(FuseParSrcs *srcs, void (*close_file) (BufFile *volatile *));
 
 #endif							/* SIFT_F2_SCOPE_BUILD_FUSED_INT_H */

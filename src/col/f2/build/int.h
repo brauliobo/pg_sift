@@ -60,7 +60,7 @@ struct SiftF2Build
 	bool		keys_cover_order;
 	bool		tiny;			/* a part of the build is small enough for sift_compact_pack_tails */
 	struct SiftF2ScopeFuse *fuse;	/* the summaries written with the parts (NULL: built after them) */
-	bool		scopes_fused;	/* the leader published them */
+	uint32		scopes_fused;	/* the scopes the leader published, a bit each by ordinal */
 	int			parts_written;
 #ifdef SIFT_TESTING
 	SiftF2StageStats stage_stats;

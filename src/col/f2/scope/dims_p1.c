@@ -387,11 +387,8 @@ sift_f2s_dims_from_p1(const SiftF2Store *store, const SiftBuildSharedCodecs *cod
 			!sift_f2_def_map_key(d) && !codecs->scope_cols[d->parent].has_exc && !sc->has_exc)
 		{
 			SiftDimStrItem top[3];
-			uint32		ntop;
+			uint32		ntop = arr_flags_top3_p1(sc, top);
 
-			if (sc->dict_overflow)
-				return false;
-			ntop = arr_flags_top3_p1(sc, top);
 			if (ntop > 0)
 				add_p1_cand(raw, &nraw, sift_f2s_dim_build_arr_flags(i, top, ntop));
 		}

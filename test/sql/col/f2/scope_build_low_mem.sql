@@ -37,6 +37,10 @@ CREATE INDEX events_idx ON events USING sift_col (item_id, event_date, m1, m2) W
 SELECT (SELECT count(*) FROM sift.parts('events_idx')) >= 36 AS multi_epoch,
        peak_stage_bytes <= 2 * 1024 * 1024 AS stage_bounded
 FROM sift._test_build_stats();
+-- the build summarizes the parts as it writes them; the summary built again after them reads the parts under the same budget
+SELECT (regexp_match(sift._test_f2_scope_info('events_idx', 0), 'fused=([0-9]+)'))[1]::int AS fused;
+SELECT FROM sift._test_f2_scope_build_stats(true);
+SELECT sift._test_f2_scope_rebuild('events_idx') IS NOT NULL AS rebuilt;
 SELECT l2_spills > 0 AS l2_spilled,
        l2_spill_bytes > 0 AS spill_bytes,
        peak_live <= 2 * 1024 * 1024 AS scope_bounded

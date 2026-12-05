@@ -7,6 +7,7 @@
 
 #include "col/codec/codec.h"
 #include "core/par/arena.h"
+#include "core/par/sbuf.h"
 
 extern const SiftCcKernels sift_cc_kernels_scalar;
 extern const SiftCcKernels sift_cc_kernels_avx2;
@@ -117,6 +118,37 @@ typedef struct CcW
 	SiftCcKind	kind;			/* of the root node; children are plain integers */
 } CcW;
 
+/* What the choice of a node reads of the values it codes */
+typedef struct CcStats
+{
+	int64		min,
+				max;
+	uint64		range;			/* max - min */
+	int64		dmin,
+				dmax;			/* of v[i] - v[i - 1] */
+	uint64		drange;
+	uint32		nruns;
+	bool		same;
+} CcStats;
+
+/* The low B bytes of v[i] - base for each value, one after the other: each value is stored whole, the next one over its high bytes */
+static inline void
+cc_put_widths(StringInfo s, const int64 *v, uint32 n, int64 base, uint32 B)
+{
+	char	   *p;
+
+	sift_sb_need(s, (int) ((Size) n * B + 8));
+	p = s->data + s->len;
+	for (uint32 i = 0; i < n; i++)
+	{
+		uint64		x = (uint64) v[i] - (uint64) base;
+
+		memcpy(p + (Size) i * B, &x, 8);
+	}
+	s->len += (int) ((Size) n * B);
+	s->data[s->len] = '\0';
+}
+
 typedef struct CcZTry
 {
 	int			alg;
@@ -184,7 +216,7 @@ extern void cc_emit_wrap(StringInfo out, const CcZTry *z, uint32 rawlen);
 
 /* The nodes DELTA_BYTE and BSS and the cold-tier choice of a leaf (codec_cold.c) */
 extern bool cc_cold_active(const CcW *w, CcRole role);
-extern int	cc_cold_leaf(const CcW *w, StringInfo out, int start, const int64 *v, uint32 n, int64 min, uint64 range, int tag, uint32 W, CcRole role);
+extern int	cc_cold_leaf(const CcW *w, StringInfo out, int start, const int64 *v, uint32 n, const CcStats *st, int tag, uint32 W, CcRole role);
 extern size_t cc_parse_delta_byte(const uint8 *p, size_t avail, uint32 n, CcNode *nd);
 extern size_t cc_parse_bss(const uint8 *p, size_t avail, uint32 n, CcNode *nd);
 extern void cc_delta_byte_decode(const CcNode *nd, int64 *dst);

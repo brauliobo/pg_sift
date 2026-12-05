@@ -67,7 +67,7 @@ SELECT pg_temp.info('facts_maps', 0, 'parts') >= 2 AS multi_part, pg_temp.info('
 	pg_temp.info('facts_maps', 0, 'reread_granules') AS reread_1, pg_temp.info('facts_maps', 1, 'reread_granules') AS reread_2;
  multi_part | fused | declined | reread_1 | reread_2 
 ------------+-------+----------+----------+----------
- t          |     1 |        0 |        0 |        0
+ t          |     2 |        0 |        0 |        0
 (1 row)
 
 SELECT pg_temp.read(:'q1') AS read_1, pg_temp.same_rows(:'q1') AS same_1, pg_temp.read(:'q2') AS read_2, pg_temp.same_rows(:'q2') AS same_2;
@@ -112,7 +112,7 @@ SELECT sift._test_f2_track_seal_step('facts_maps', true, NULL) AS sealed;
 SELECT pg_temp.info('facts_maps', 0, 'fused') AS cic_fused, pg_temp.info('facts_maps', 0, 'declined') AS cic_declined, pg_temp.keys_md5('facts_maps') = :'fused_keys' AS cic_matches_fused;
  cic_fused | cic_declined | cic_matches_fused 
 -----------+--------------+-------------------
-         2 |            0 | t
+         4 |            0 | t
 (1 row)
 
 SELECT pg_temp.read(:'q1') AS cic_read_1, pg_temp.same_rows(:'q1') AS cic_same_1, pg_temp.read(:'q2') AS cic_read_2, pg_temp.same_rows(:'q2') AS cic_same_2;

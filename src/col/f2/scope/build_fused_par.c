@@ -1,8 +1,8 @@
 /*
  * col/f2/scope/build_fused_par.c - Phase 3 parallel scope merge barrier for fused
  * ranged index builds: after Layer A parts are staged and per-participant fscope.*
- * summaries are flushed, the leader validates holds() and plans key-range shards
- * from RANGE_OUT_OF(sh) in DSA, all participants merge shards concurrently into
+ * summaries are flushed, the leader validates holds() of each scope and plans key-range shards
+ * for those that hold from RANGE_OUT_OF(sh) in DSA, all participants merge shards concurrently into
  * SharedFileSet fmshard.<ord>.*, and the leader stitches them in fuse_finish().
  */
 #include "postgres.h"
@@ -134,7 +134,7 @@ sift_f2s_fuse_srcs_open(const FuseHdr *h, int s, FileSet *fs, BufFile *const *lo
 }
 
 void
-sift_f2s_fuse_srcs_close(FuseParSrcs *srcs)
+sift_f2s_fuse_srcs_close(FuseParSrcs *srcs, void (*close_file) (BufFile *volatile *))
 {
 	for (int i = 0; i < srcs->nsrc; i++)
 	{
@@ -154,7 +154,7 @@ sift_f2s_fuse_srcs_close(FuseParSrcs *srcs)
 			srcs->reader_open[i] = false;
 		}
 		if (srcs->owns_files && srcs->files != NULL)
-			sift_buffile_close(&srcs->files[i]);
+			close_file(&srcs->files[i]);
 	}
 	srcs->nsrc = 0;
 }
@@ -224,9 +224,9 @@ par_plan_scopes(SiftF2ScopeFuse *fz, SharedFileSet *sfs, dsa_area *dsa,
 	SiftF2Store *store = sift_f2_store_open(fz->index);
 	SiftScopePartMapEntry *planned = NULL;
 	uint32		nplanned = 0;
-	bool		all_hold = true;
+	uint32		held = 0;
 
-	for (int s = 0; all_hold && s < h->nscopes; s++)
+	for (int s = 0; s < h->nscopes; s++)
 	{
 		MemoryContext scx = sift_mem_allocset_create(plcx, "sift scope fused par check");
 		MemoryContext prev = MemoryContextSwitchTo(scx);
@@ -237,8 +237,9 @@ par_plan_scopes(SiftF2ScopeFuse *fz, SharedFileSet *sfs, dsa_area *dsa,
 		sift_f2s_fuse_cfg(fz->index, store, &h->scope[s], &h->scope[s].maps, &cfg);
 		pm.from_btree &= !concurrent;
 		p = parts_from_ranges(fz, store, &cfg, &pm, dsa, ranges, range_out, nranges);
-		all_hold = sift_f2s_fuse_holds(fz, store, s, p, &pm);
-		if (all_hold && s == 0 && p->n > 0)
+		if (sift_f2s_fuse_holds(fz, store, s, p, &pm))
+			held |= 1u << s;
+		if (held != 0 && planned == NULL && p->n > 0)
 		{
 			MemoryContextSwitchTo(plcx);
 			nplanned = (uint32) p->n;
@@ -250,7 +251,7 @@ par_plan_scopes(SiftF2ScopeFuse *fz, SharedFileSet *sfs, dsa_area *dsa,
 		MemoryContextDelete(scx);
 	}
 
-	if (all_hold && nplanned > 0)
+	if (nplanned > 0)
 	{
 		SiftGenMap	gm;
 
@@ -269,7 +270,7 @@ par_plan_scopes(SiftF2ScopeFuse *fz, SharedFileSet *sfs, dsa_area *dsa,
 			FuseParSrcs srcs = {0};
 
 			fs->merge_active = false;
-			if (nsrc_est == 0 || nsrc_est > SIFT_SCOPE_PAR_MERGE_MAX_SRC)
+			if ((held & (1u << s)) == 0 || nsrc_est == 0 || nsrc_est > SIFT_SCOPE_PAR_MERGE_MAX_SRC)
 				continue;
 			scx = sift_mem_allocset_create(plcx, "sift scope fused par plan one");
 			prev = MemoryContextSwitchTo(scx);
@@ -298,13 +299,17 @@ par_plan_scopes(SiftF2ScopeFuse *fz, SharedFileSet *sfs, dsa_area *dsa,
 							(errmsg("sift scope fused parallel merge: scope %d, participants=%d, sources=%d, items=%u",
 									fs->ord, h->nparticipants, srcs.nsrc, fs->merge_plan.nitems)));
 			}
-			PG_FINALLY();
+			PG_CATCH();
 			{
-				sift_f2s_fuse_srcs_close(&srcs);
-				MemoryContextSwitchTo(prev);
-				MemoryContextDelete(scx);
+				ErrorData  *e = sift_error_take(prev);
+
+				sift_f2s_fuse_srcs_close(&srcs, sift_buffile_close_unwind);
+				ReThrowError(e);
 			}
 			PG_END_TRY();
+			sift_f2s_fuse_srcs_close(&srcs, sift_buffile_close);
+			MemoryContextSwitchTo(prev);
+			MemoryContextDelete(scx);
 		}
 		h->phase3_ready = true;
 	}
@@ -368,13 +373,17 @@ par_run_scopes(FuseHdr *h, SharedFileSet *sfs, dsa_area *dsa)
 			peak = Max(peak, (uint64) MemoryContextMemAllocated(scx, true));
 			atomic_max_u64(&fs->merge_peak_bytes, peak);
 		}
-		PG_FINALLY();
+		PG_CATCH();
 		{
-			sift_f2s_fuse_srcs_close(&srcs);
-			MemoryContextSwitchTo(prev);
-			MemoryContextDelete(scx);
+			ErrorData  *e = sift_error_take(prev);
+
+			sift_f2s_fuse_srcs_close(&srcs, sift_buffile_close_unwind);
+			ReThrowError(e);
 		}
 		PG_END_TRY();
+		sift_f2s_fuse_srcs_close(&srcs, sift_buffile_close);
+		MemoryContextSwitchTo(prev);
+		MemoryContextDelete(scx);
 	}
 
 	MemoryContextSwitchTo(old);
