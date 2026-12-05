@@ -21,24 +21,32 @@ CREATE INDEX facts_col ON facts USING sift_col (id, entity_id, event_date, delet
 WITH (key_order = 'entity_id, event_date', paths = 'metrics.* float8', scope = 'grp_id: entity_id -> grp(entity_id, grp_id)', track_changes = 'ctid');
 VACUUM (FREEZE, ANALYZE) facts, grp;
 
+CREATE DOMAIN pos_int AS int CHECK (VALUE > 0);
+CREATE DOMAIN pos_int_nn AS int NOT NULL CHECK (VALUE > 0);
+CREATE SEQUENCE ljoin_seq;
+
 -- the statement of a list of periods (keys) LEFT JOINed to the facts of a scope group in the ranges of the periods; the floats of period p4, which no list holds, overflow a sum
 CREATE FUNCTION ljoin_sql(keys text, sel text, tail text DEFAULT '', cond text DEFAULT '') RETURNS text LANGUAGE sql AS $$
 SELECT format($q$WITH all_dates(period, flag) AS (VALUES %s),
 periods(period, rng) AS (VALUES ('p1', daterange('2026-09-01', '2026-10-01')), ('p2', daterange('2026-10-01', '2026-11-01')), ('p4', daterange('2026-11-01', '2026-12-01'))),
 filtered AS (
   SELECT p.period, f.id, f.entity_id, f.amount, f.qty, CASE WHEN p.period = 'p4' THEN 1e308 ELSE f.amount::float8 END AS big8,
-         CASE WHEN p.period = 'p4' THEN 1e38::float4 ELSE f.amount::float4 END AS big4, f.amount::float4 AS amt4, upper(p.period) AS up, 1 AS one
+         CASE WHEN p.period = 'p4' THEN 1e38::float4 ELSE f.amount::float4 END AS big4, f.amount::float4 AS amt4, upper(p.period) AS up, 1 AS one,
+         (mod(f.id, 5) + 1)::int::pos_int AS pos, (mod(f.id, 5) + 1)::int::pos_int_nn AS pos_nn, JSON_VALUE('{"a": 1}'::jsonb, '$.a' PASSING f.qty AS x) AS jv
   FROM facts f INNER JOIN periods p ON f.event_date <@ p.rng
   WHERE f.deleted_at IS NULL AND f.entity_id IN (SELECT entity_id FROM grp WHERE grp_id = 3))
 SELECT d.period, %s FROM all_dates d LEFT JOIN filtered ON d.period = filtered.period %s GROUP BY d.period %s$q$, keys, sel, cond, tail) $$;
 
+-- the rows of the statement run as it is (not as a sub-select, which the rewrite of a LEFT JOINed sub-select leaves alone)
 CREATE FUNCTION rows_of(sql text, enable_agg text) RETURNS text LANGUAGE plpgsql AS $$
-DECLARE r text;
+DECLARE r record; rows text[] := '{}';
 BEGIN
 	PERFORM set_config('sift.enable_agg', enable_agg, false);
-	EXECUTE 'SELECT string_agg(t::text, '' | '' ORDER BY t::text) FROM (' || sql || ') t' INTO r;
+	FOR r IN EXECUTE sql LOOP
+		rows := rows || r::text;
+	END LOOP;
 	PERFORM set_config('sift.enable_agg', 'on', false);
-	RETURN r;
+	RETURN (SELECT string_agg(t, ' | ' ORDER BY t) FROM unnest(rows) t);
 END $$;
 
 -- where the plan aggregates the facts: by the aggregate scan below the join, by the scan above the join, or by the normal plan
@@ -77,8 +85,50 @@ FROM (VALUES
 	('float sums of a key no list holds', $$('p1', true), ('p3', true)$$, 'sum(filtered.big8), sum(filtered.big4), avg(filtered.big8), count(*)', '', ''),
 	('float sums of a key ON drops', $$('p1', true), ('p4', false)$$, 'sum(filtered.big8), sum(filtered.big4), avg(filtered.big8), count(*)', '', 'AND d.flag'),
 	('float sums of duplicate keys', $$('p1', true), ('p1', true), ('p2', true)$$, 'sum(filtered.big8), avg(filtered.big8), sum(filtered.big4)', '', ''),
-	('computed columns of the facts', $$('p1', true), ('p3', true)$$, 'sum(filtered.amt4), count(filtered.up), count(filtered.one), string_agg(filtered.up, '','')', '', '')
+	('computed columns of the facts', $$('p1', true), ('p3', true)$$, 'sum(filtered.amt4), count(filtered.up), count(filtered.one), string_agg(filtered.up, '','')', '', ''),
+	('a constant column of the facts', $$('p1', true), ('p3', true)$$, 'array_agg(DISTINCT filtered.one), count(*)', '', ''),
+	('a JSON query passing a column', $$('p1', true), ('p3', true)$$,
+	 $$array_agg(DISTINCT filtered.jv), count(JSON_VALUE('{"a": 1}'::jsonb, '$.a' PASSING filtered.qty AS x)), count(*)$$, '', ''),
+	('a JSON query passing a nullable expression', $$('p1', true), ('p3', true)$$,
+	 $$array_agg(DISTINCT JSON_VALUE('{"a": 1}'::jsonb, '$.a' PASSING ((filtered.id IS NOT NULL)::int + filtered.qty) AS x))$$, '', ''),
+	('a domain coercion of a column', $$('p1', true), ('p3', true)$$, 'array_agg(DISTINCT filtered.pos), count(filtered.pos), count(*)', '', ''),
+	('a volatile WHERE', $$('p1', true), ('p3', true)$$, 'count(*), sum(filtered.amount)', '', $$WHERE nextval('ljoin_seq') > 0$$)
 ) AS v(label, keys, sel, tail, cond);
+
+-- a NOT NULL domain coercion of a column: PostgreSQL takes it for strict and coerces the NULL of a key without rows, which raises in both plans
+CREATE FUNCTION error_of(sql text, enable_agg text) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+	RETURN rows_of(sql, enable_agg);
+EXCEPTION WHEN not_null_violation THEN
+	RETURN SQLERRM;
+END $$;
+SELECT error_of(q, 'on') AS on_answer, error_of(q, 'on') = error_of(q, 'off') AS same_answer
+FROM ljoin_sql($$('p1', true), ('p3', true)$$, 'array_agg(DISTINCT filtered.pos_nn), count(filtered.pos_nn), count(*)') q;
+
+-- a volatile WHERE runs once for every joined row, the rows of the facts of a key not collapsed into one
+CREATE FUNCTION seq_calls(sql text, enable_agg text) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+	PERFORM setval('ljoin_seq', 1, false);
+	RETURN rows_of(sql, enable_agg) || ' calls ' || currval('ljoin_seq');
+END $$;
+SELECT seq_calls(q, 'on') = seq_calls(q, 'off') AS same_calls, seq_calls(q2, 'on') = seq_calls(q2, 'off') AS same_first_rows
+FROM ljoin_sql($$('p1', true), ('p3', true)$$, 'count(*), sum(filtered.amount)', '', $$WHERE nextval('ljoin_seq') > 0$$) q,
+     ljoin_sql($$('p1', true)$$, 'count(*)', '', $$WHERE nextval('ljoin_seq') <= 2$$) q2;
+
+-- a placeholder over a placeholder of a constant: outer_sub.two is NULL for a key without rows, not the 2 of its stripped expression
+CREATE FUNCTION nested_sql(sel text) RETURNS text LANGUAGE sql AS $$
+SELECT format($q$WITH all_dates(period) AS (VALUES ('p1'), ('p3')),
+periods(period, rng) AS (VALUES ('p1', daterange('2026-09-01', '2026-10-01')), ('p2', daterange('2026-10-01', '2026-11-01'))),
+inner_sub AS (SELECT v.period, 1 AS one FROM (VALUES ('p1'), ('p2')) v(period)),
+facts_of AS (SELECT p.period, f.id, f.qty FROM facts f INNER JOIN periods p ON f.event_date <@ p.rng
+  WHERE f.deleted_at IS NULL AND f.entity_id IN (SELECT entity_id FROM grp WHERE grp_id = 3)),
+outer_sub AS (SELECT facts_of.period, facts_of.qty, inner_sub.one + 1 AS two FROM facts_of LEFT JOIN inner_sub ON inner_sub.period = facts_of.period)
+SELECT d.period, %s FROM all_dates d LEFT JOIN outer_sub ON d.period = outer_sub.period GROUP BY d.period$q$, sel) $$;
+SELECT label, rows_of(nested_sql(sel), 'on') AS rows, rows_of(nested_sql(sel), 'on') = rows_of(nested_sql(sel), 'off') AS same_rows
+FROM (VALUES
+	('nested placeholder', 'array_agg(DISTINCT outer_sub.two)'),
+	('nested placeholder with a column', 'array_agg(DISTINCT outer_sub.two), sum(outer_sub.qty), count(*)')
+) AS v(label, sel);
 
 -- a FILTER and an ON condition that keep about half the rows at random: the statement runs (no division by zero of mismatched partials)
 SELECT rows_of(ljoin_sql($$('p1', true), ('p2', true)$$, 'avg(filtered.qty) FILTER (WHERE random() < 0.5), sum(filtered.amount) FILTER (WHERE random() < 0.5)'), 'on')
@@ -104,5 +154,7 @@ SELECT grp < 8 * entity AS group_near_its_three_entities, grp < 2 * grp_values A
 FROM c;
 
 RESET sift.test_limits;
-DROP FUNCTION ljoin_sql(text, text, text, text), rows_of(text, text), plan_of(text), single_cost(text), range_sql(text, text);
+DROP FUNCTION ljoin_sql(text, text, text, text), rows_of(text, text), seq_calls(text, text), error_of(text, text), nested_sql(text), plan_of(text), single_cost(text), range_sql(text, text);
 DROP TABLE facts, grp;
+DROP SEQUENCE ljoin_seq;
+DROP DOMAIN pos_int, pos_int_nn;

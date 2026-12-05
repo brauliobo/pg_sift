@@ -107,13 +107,23 @@ sub_of(Partials *p, const RangeTblEntry *rte)
 	return NULL;
 }
 
+/* a volatile function the statement runs for every joined row: in WHERE, ON or a group key, which the rewrite would run once for the rows of r of a key */
+static bool
+volatile_per_row(const Query *q)
+{
+	foreach_node(SortGroupClause, g, q->groupClause)
+		if (contain_volatile_functions((Node *) get_sortgroupclause_expr(g, q->targetList)))
+			return true;
+	return contain_volatile_functions((Node *) q->jointree);
+}
+
 /* a grouped statement of one LEFT JOIN of a sub-select, which no sub-select, window or set-returning function reads */
 static bool
 shape(Partials *p)
 {
 	Query	   *q = p->q;
 
-	if (q->commandType != CMD_SELECT || !q->hasAggs || q->groupClause == NIL || q->groupingSets != NIL || q->hasWindowFuncs || q->hasTargetSRFs || q->hasSubLinks ||
+	if (q->commandType != CMD_SELECT || volatile_per_row(q) || !q->hasAggs || q->groupClause == NIL || q->groupingSets != NIL || q->hasWindowFuncs || q->hasTargetSRFs || q->hasSubLinks ||
 		q->setOperations != NULL || q->rowMarks != NIL || list_length(q->jointree->fromlist) != 1 || !IsA(linitial(q->jointree->fromlist), JoinExpr))
 		return false;
 	p->join = linitial_node(JoinExpr, q->jointree->fromlist);
@@ -206,7 +216,7 @@ aggs_walker(Node *n, Partials *p)
 static bool
 null_with_r(const Partials *p, Node *n)
 {
-	return n == NULL || (!contain_nonstrict_functions(n) && bms_is_member(p->rti, pull_varnos(NULL, n)));
+	return n == NULL || (!agg_node_nonstrict(n) && bms_is_member(p->rti, pull_varnos(NULL, n)));
 }
 
 static bool

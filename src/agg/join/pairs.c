@@ -13,6 +13,7 @@
 #include "agg/exists_plan.h"
 #include "agg/expr/pg.h"
 #include "agg/join/pairs.h"
+#include "agg/safety.h"
 #include "agg/unnest/exists.h"
 #include "agg/unnest/jsonb.h"
 
@@ -136,7 +137,7 @@ null_on_null(Node *e)
 {
 	if (IsA(e, NullIfExpr))
 		return null_on_null(linitial(((NullIfExpr *) e)->args));
-	return contain_var_clause(e) && !contain_nonstrict_functions(e);
+	return agg_node_null_on_null(e);
 }
 
 bool

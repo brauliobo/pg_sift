@@ -316,6 +316,32 @@ agg_node_may_raise(Node *n)
 	return raising_walker(n, NULL);
 }
 
+/* the nodes contain_nonstrict_functions passes that give a value for a NULL input (a JSON query of a constant document passing it) or raise on one (a domain that is NOT NULL) */
+static bool
+nonstrict_walker(Node *n, void *context)
+{
+	return n != NULL && (IsA(n, JsonExpr) || IsA(n, CoerceToDomain) || expression_tree_walker(n, nonstrict_walker, context));
+}
+
+bool
+agg_node_nonstrict(Node *n)
+{
+	return contain_nonstrict_functions(n) || nonstrict_walker(n, NULL);
+}
+
+/* a column of the query, read directly or by a placeholder: contain_var_clause takes every placeholder for one, whatever it computes */
+static bool
+column_walker(Node *n, void *context)
+{
+	return n != NULL && (IsA(n, Var) ? ((Var *) n)->varlevelsup == 0 : expression_tree_walker(n, column_walker, context));
+}
+
+bool
+agg_node_null_on_null(Node *n)
+{
+	return column_walker(n, NULL) && !agg_node_nonstrict(n);
+}
+
 static bool
 subplan_runs_at_start(PlannerInfo *root, SubPlan *sp)
 {
