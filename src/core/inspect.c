@@ -152,14 +152,13 @@ sift_may_inspect_rel(Oid rel)
 void
 sift_check_inspect(Oid relid)
 {
-	bool		is_index = get_rel_relkind(relid) == RELKIND_INDEX;
-	Oid			heap = is_index ? IndexGetRelation(relid, false) : relid;
+	Oid			heap = sift_heap_of_rel(relid);
 
 	if (!sift_may_inspect(heap))
 		ereport(ERROR,
 				(errcode(ERRCODE_INSUFFICIENT_PRIVILEGE),
-				 errmsg("permission denied for %s \"%s\"", is_index ? "index" : "table", get_rel_name(relid)),
-				 errdetail("Only a role that can read table \"%s\", maintain it, or is a member of pg_monitor can do this.", get_rel_name(heap))));
+				 errmsg("permission denied for %s \"%s\"", heap == relid ? "table" : "index", sift_rel_name(relid)),
+				 errdetail("Only a role that can read table \"%s\", maintain it, or is a member of pg_monitor can do this.", sift_rel_name(heap))));
 }
 
 /* A partitioned index has no storage: what reads a metapage or a segment is given the index of one of its partitions */

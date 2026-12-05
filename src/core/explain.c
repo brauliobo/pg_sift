@@ -187,7 +187,7 @@ sift_explain_index(ExplainState *es, Oid indexoid)
 	index = index_open(indexoid, AccessShareLock);
 	bm25 = index->rd_rel->relam == sift_catalog()->am;
 	col = sift_col_is_index(index);
-	peek = bm25 || col ? sift_meta_peek_format(index) : (SiftMetaPeek) {.status = SIFT_FMT_EMPTY};
+	peek = (bm25 || col) && !sift_index_known_out(index) ? sift_meta_peek_format(index) : (SiftMetaPeek) {.status = SIFT_FMT_EMPTY};
 	if (peek.status != SIFT_FMT_KNOWN || sift_index_quarantined(index))
 	{
 		index_close(index, NoLock);

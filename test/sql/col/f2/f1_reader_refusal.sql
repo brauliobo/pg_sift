@@ -28,6 +28,8 @@ SELECT * FROM sift.col_verify('bad_idx');
 SELECT * FROM sift.col_space('bad_idx');
 SELECT * FROM sift.col_index_info('bad_idx');
 SELECT count(*) FROM sift.check('bad_idx');
+SELECT count(*) FROM sift.worker_history('bad_idx');
+SELECT count(*) FROM sift.index_choices('bad_idx');
 RESET ROLE;
 -- A role that reads the table but does not maintain it is refused what changes or verifies the index, before block 0 is read
 GRANT SELECT ON bad TO f1_reader_refusal_role;
@@ -42,9 +44,43 @@ SELECT * FROM sift.col_space('bad_idx');
 SELECT * FROM sift.col_segments('bad_idx');
 SELECT count(*) > 0 AS problems FROM sift.check('bad_idx');
 SELECT count(*) AS quarantined FROM sift.quarantine;
--- The history of the workers reads block 0 to describe the index: it fails and takes no index out of service
+-- The history of the workers and the choices read block 0 to describe the index: they fail and take no index out of service
 SELECT count(*) AS history FROM sift.worker_history('bad_idx');
+SELECT count(*) AS choices FROM sift.index_choices('bad_idx');
 SELECT count(*) AS quarantined FROM sift.quarantine;
+-- A role that reads the table of a BM25 index is refused its verification before the index is locked
+CREATE TABLE docs (body text);
+INSERT INTO docs SELECT 'word ' || i FROM generate_series(1, 50) i;
+CREATE INDEX docs_idx ON docs USING sift (body);
+GRANT SELECT ON docs TO f1_reader_refusal_role;
+SET ROLE f1_reader_refusal_role;
+SELECT count(*) FROM sift.check('docs_idx');
+SELECT sift.verify('docs_idx');
+RESET ROLE;
+-- The rights on a partitioned index are those of its partitioned table: refused without them, told it holds no data with them
+CREATE TABLE pt (id int, v int) PARTITION BY RANGE (id);
+CREATE TABLE pt1 PARTITION OF pt FOR VALUES FROM (0) TO (100);
+CREATE INDEX pt_idx ON pt USING sift_col (id, v);
+SET ROLE f1_reader_refusal_role;
+SELECT * FROM sift.col_space('pt_idx');
+SELECT count(*) FROM sift.worker_history('pt_idx');
+RESET ROLE;
+GRANT SELECT ON pt TO f1_reader_refusal_role;
+SET ROLE f1_reader_refusal_role;
+SELECT * FROM sift.col_space('pt_idx');
+RESET ROLE;
+-- A relation that does not exist, or was dropped, is a missing relation
+SELECT * FROM sift.col_verify(0::regclass);
+SELECT sift.verify(0::regclass);
+SELECT sift_internal.check_raise(0::regclass, false);
+CREATE TABLE gone (id int, v int);
+CREATE INDEX gone_idx ON gone USING sift_col (id, v);
+SELECT 'gone_idx'::regclass::oid AS gone \gset
+DROP TABLE gone;
+\set VERBOSITY sqlstate
+SELECT * FROM sift.col_verify(:gone);
+SELECT sift.verify(:gone);
+\set VERBOSITY terse
 -- A query planned on it quarantines it; EXPLAIN (sift) of the quarantined index then reads no block of it
 EXPLAIN (SIFT, COSTS OFF) SELECT sum(v) FROM bad WHERE id < 50;
 SELECT count(*) AS quarantined FROM sift.quarantine;
@@ -55,8 +91,8 @@ CREATE INDEX plain_idx ON plain (id);
 EXPLAIN (SIFT, COSTS OFF) SELECT id FROM plain WHERE id = 5;
 
 RESET ALL;
+DROP TABLE fact, bad, plain, docs, pt;
 REVOKE USAGE ON SCHEMA sift FROM f1_reader_refusal_role;
 DROP ROLE f1_reader_refusal_role;
-DROP TABLE fact, bad, plain;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

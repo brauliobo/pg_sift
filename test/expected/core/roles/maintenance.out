@@ -77,8 +77,7 @@ $$);
  SELECT sift.merge('rm.docs_idx', true)                        | ERROR: permission denied for index "docs_idx" | rm_wr, rm_rd, rm_nos
  SELECT sift.merge('rm.docs_idx', true)                        | ERROR: permission denied for index docs_idx   | rm_non
  SELECT sift.verify('rm.docs_idx', true)                       | ok                                            | rm_own, rm_mem, rm_mt
- SELECT sift.verify('rm.docs_idx', true)                       | ERROR: permission denied for index "docs_idx" | rm_wr, rm_rd, rm_nos
- SELECT sift.verify('rm.docs_idx', true)                       | ERROR: permission denied for index docs_idx   | rm_non
+ SELECT sift.verify('rm.docs_idx', true)                       | ERROR: permission denied for index "docs_idx" | rm_wr, rm_rd, rm_non, rm_nos
  SELECT * FROM sift.segments('rm.docs_idx')                    | ok                                            | rm_own, rm_mem, rm_mt, rm_wr, rm_rd, rm_nos
  SELECT * FROM sift.segments('rm.docs_idx')                    | ERROR: permission denied for index docs_idx   | rm_non
  SELECT * FROM sift.segment_postings('rm.docs_idx')            | ok                                            | rm_own, rm_mem, rm_mt, rm_wr, rm_rd, rm_nos
@@ -103,7 +102,7 @@ $$);
  SELECT sift.table_maintain('rm.facts')                        | ERROR: permission denied for table facts      | rm_wr, rm_rd, rm_non, rm_nos
  SELECT sift.table_set_paths('rm.facts', 'doc', 'doc->a int4') | ok                                            | rm_own, rm_mem
  SELECT sift.table_set_paths('rm.facts', 'doc', 'doc->a int4') | ERROR: must be owner of table facts           | rm_mt, rm_wr, rm_rd, rm_non, rm_nos
-(36 rows)
+(35 rows)
 
 -- the diagnostics: counters of the session, the indexes the role can read, why a query was not pushed down; what an update leaves to do and the
 -- declared paths are listed for the tables the role owns or may maintain, and for no other
