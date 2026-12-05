@@ -28,15 +28,19 @@ INSERT INTO cases VALUES
 
 -- 1. exact parity, every query
 SELECT id, nrows(q) AS n, parity(q), parity(q, true) AS forced FROM cases ORDER BY id;
+-- S28 the BM25 and hybrid nodes (sift.enable_scan on) against the search operator on the heap rows
+SELECT id, search_parity(q) FROM cases WHERE id IN ('S28c', 'S28d') ORDER BY id;
 -- S27 and the scope reads again over rows changed after the index was built (the overlay of dirty rows)
 UPDATE facts SET amount = amount + 1, score = coalesce(score, 0) - 1 WHERE id % 97 = 0;
 DELETE FROM facts WHERE id % 89 = 0;
 INSERT INTO facts SELECT id + 5000, entity_id, prod_id, category_id, region_id, occurred_at + interval '3 hours', settled_at, amount, discount, tax, qty, score,
 	latency_ms, is_valid, is_refund, channel, status, tier, country, city, code, body, attrs FROM facts WHERE id % 53 = 0;
-SELECT id, parity(q) AS dirty_parity, parity(q, true) AS dirty_forced FROM cases WHERE id LIKE 'S26%' OR id IN ('S27', 'S28d') ORDER BY id;
+SELECT id, parity(q) AS dirty_parity, parity(q, true) AS dirty_forced, search_parity(q) AS dirty_search FROM cases WHERE id LIKE 'S26%' OR id IN ('S27', 'S28d')
+	ORDER BY id;
 
 -- 2. plans
--- PHASE(Q1) EXPECT_PLAN: S24 Layer A pre-aggregates answer FILTER on rollup dims and date_trunc with GROUPING SETS; S25 union_partial AVG
+-- PHASE(Q0) EXPECT_PLAN: S24 GROUPING SETS with FILTER and S28 (JSONB, BM25 facets, the hybrid Top-K) pushed
+-- PHASE(Q1) EXPECT_PLAN: S24 Layer A pre-aggregates answer FILTER on rollup dims and date_trunc with GROUPING SETS; S25 union_partial AVG under ROLLUP
 -- PHASE(Q3) EXPECT_PLAN: S25 a parallel Two-Level Aggregate over both arms
 -- PHASE(Q4) EXPECT_PLAN: S24-S28 one SiftAggAlgebra: Layer B windows (S26), the three-tier stitch (S27), JSONB and BM25 sketches (S28)
 SELECT id, pushed(q) FROM cases ORDER BY id;

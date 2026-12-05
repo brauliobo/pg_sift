@@ -1,10 +1,14 @@
 \set ECHO none
 -- Shared by the agg/sota_* tests (\ir test/common/sql/agg/sota_base.sql): the compact synthetic schema of the S01-S30 end-to-end suite and its checks.
--- facts (2000 rows, a sift_col index with a scope and a BM25 index), facts_part (64 range partitions of 20 rows with a sift_col index each), the dimensions
--- and bridge_links (sift_col), all in the schema sota (a test ends with DROP SCHEMA sota CASCADE). Default cost mode (sift.agg_force = off): every check runs the planner's own choice.
--- parity(q, force): 'same' when the rows of q with sift.enable_agg on (force: and sift.agg_force on, which runs the Sift paths the cost model leaves out at this
--- size) and off agree as multisets (EXCEPT ALL both ways), else the count of rows that differ.
--- nrows(q): the number of rows of q (a parity of no rows proves nothing). pushed(q): the plan of q with sift.enable_agg on has a Sift node. why(q): the sorted distinct refusal slugs of sift.explain_why.
+-- facts (2000 rows, a sift_col index with a scope and a BM25 index), facts_part (64 range partitions of 20 rows with a sift_col index each), the dimensions,
+-- bridge_links and events (sift_col) and wide_hits (a 64-column sift_table), all in the schema sota (a test ends with DROP SCHEMA sota CASCADE). Default cost mode
+-- (sift.agg_force = off): every check runs the planner's own choice.
+-- parity(q, force): 'same' when the rows of q with sift.enable_agg on (sift.agg_force on with force, off without: the Sift paths the cost model leaves out at this
+-- size run only forced) and off agree as multisets (EXCEPT ALL both ways), else the count of rows that differ. Both settings return to the caller's after the call.
+-- search_parity(q): the same with sift.enable_scan and sift.enable_agg both on (the BM25 and hybrid nodes) and both off (the search operator on the heap rows).
+-- spills(q): the forced Sift node of q spills under the session's work_mem (EXPLAIN ANALYZE).
+-- nrows(q): the number of rows of q (a parity of no rows proves nothing). pushed(q): the plan of q with sift.enable_agg on has a Sift aggregate, hybrid or BM25 node.
+-- why(q): the sorted distinct refusal slugs of sift.explain_why.
 CREATE EXTENSION pg_sift_helpers;
 CREATE SCHEMA sota;
 SET search_path = sota, public;
@@ -22,7 +26,7 @@ INSERT INTO dim_tiers SELECT i, (ARRAY['lo', 'ok', 'hi', 'ok'])[i], 1 + i / 4.0 
 CREATE TABLE dim_categories (id int PRIMARY KEY, name text NOT NULL, brand text NOT NULL);
 INSERT INTO dim_categories SELECT i, 'cat' || i, 'brand' || i % 5 FROM generate_series(1, 20) i;
 CREATE TABLE dim_accounts (id int PRIMARY KEY, tier_id int NOT NULL, region_id int NOT NULL, status text NOT NULL);
-INSERT INTO dim_accounts SELECT i, i % 4 + 1, i % 8 + 1, CASE WHEN i % 7 = 0 THEN 'closed' ELSE 'open' END FROM generate_series(1, 100) i;
+INSERT INTO dim_accounts SELECT i, i % 4 + 1, i % 8 + 1, CASE WHEN i % 7 = 0 THEN 'closed' ELSE 'open' END FROM generate_series(1, 104) i;
 CREATE INDEX dim_accounts_col ON dim_accounts USING sift_col (id, tier_id, region_id, status);
 CREATE TABLE scope_pairs (scope_key int NOT NULL, member_id int NOT NULL, PRIMARY KEY (member_id, scope_key));
 INSERT INTO scope_pairs SELECT i % 10, i FROM generate_series(1, 100) i;
@@ -35,9 +39,9 @@ CREATE TABLE facts (id int PRIMARY KEY, entity_id int NOT NULL, prod_id int NOT 
 INSERT INTO facts SELECT i, i % 100 + 1, i % 40 + 1, i % 20 + 1, i % 8 + 1,
 	timestamp '2024-01-01' + (i * 7919 % 2000) * interval '293 minutes', CASE WHEN i % 9 <> 0 THEN timestamp '2024-01-02' + i * interval '293 minutes' END,
 	(i * 37 % 1000) / 4.0, (i % 10) / 100.0, (i * 13 % 500) / 10.0, i % 9 + 1, CASE WHEN i % 23 <> 0 THEN (i * 31 % 997) / 10.0 END, i * 17 % 400,
-	i % 13 <> 0, i % 17 = 0, (ARRAY['web', 'store', 'phone'])[i % 3 + 1], (i % 5)::smallint, (ARRAY['lo', 'ok', 'hi'])[i % 3 + 1],
+	i % 13 <> 0, i % 17 = 0, (ARRAY['web', 'store', 'phone'])[i % 3 + 1], (i % 5)::smallint, (ARRAY['lo', 'ok', 'hi'])[(i / 3) % 3 + 1],
 	'C' || (i % 8 + 1), CASE WHEN i % 11 <> 0 THEN 'city' || i % 30 END, 'pre' || lpad((i % 50)::text, 3, '0'),
-	concat_ws(' ', CASE WHEN i % 3 = 0 THEN 'alpha' END, CASE WHEN i % 7 = 0 THEN 'beta' END, 'word' || i % 19),
+	concat_ws(' ', CASE WHEN i % 4 = 0 THEN 'alpha' END, CASE WHEN i % 7 = 0 THEN 'beta' END, 'word' || i % 19),
 	jsonb_build_object('seg', 's' || i % 6, 'n', i % 50, 'flag', i % 4 = 0)
 		|| CASE WHEN i % 10 = 0 THEN jsonb_build_object('items', jsonb_build_array(jsonb_build_object('type', 't' || i % 3, 'v', i % 7))) ELSE '{}' END
 FROM generate_series(1, 2000) i;
@@ -66,13 +70,41 @@ CREATE TABLE quotes (prod_id int NOT NULL, occurred_at timestamp NOT NULL, unit_
 INSERT INTO quotes SELECT i % 40 + 1, timestamp '2023-12-20' + i * interval '1 day 3 hours', 1 + i % 13 / 4.0, i % 5 <> 0 FROM generate_series(0, 399) i;
 CREATE TABLE tag_mappings (dim_id int NOT NULL, code text, norm_label text NOT NULL);
 INSERT INTO tag_mappings SELECT i % 8 + 1, CASE WHEN i % 9 = 0 THEN NULL WHEN i % 2 = 0 THEN 'city' || i % 30 ELSE 't' || i % 3 END, 'label' || i % 4 FROM generate_series(0, 59) i;
+CREATE TABLE events (id int PRIMARY KEY, entity_id int NOT NULL, batch_id int NOT NULL, occurred_at timestamp NOT NULL, kind text NOT NULL, score float8,
+	latency_ms int NOT NULL, weight numeric(8,3) NOT NULL, tag text, tenant_uuid uuid NOT NULL, user_uuid uuid NOT NULL, attrs jsonb NOT NULL);
+INSERT INTO events SELECT i, i % 100 + 1, i / 50, timestamp '2024-01-01' + i * interval '17 minutes', CASE WHEN i % 41 = 0 THEN 'bad' ELSE 'k' || i % 4 END,
+	CASE WHEN i % 13 <> 0 THEN (i * 7 % 1000) / 8.0 END, i * 29 % 500, (i * 11 % 997) / 7.0, CASE WHEN i % 6 <> 0 THEN 'tag' || i % 9 END, md5('t' || i % 5)::uuid, md5('u' || i % 70)::uuid,
+	jsonb_build_object('seg', 's' || i % 3, 'n', CASE WHEN i % 41 = 0 THEN to_jsonb('not a number'::text) ELSE to_jsonb(i % 11) END)
+FROM generate_series(1, 1500) i;
+CREATE INDEX events_col ON events USING sift_col (id, entity_id, batch_id, occurred_at, kind, score, latency_ms, weight, tag, tenant_uuid, user_uuid, attrs);
+DO $$ BEGIN
+	EXECUTE (SELECT format('CREATE TABLE wide_hits (id int NOT NULL, %s) USING sift_table', string_agg(format('c%s int NOT NULL', c), ', ' ORDER BY c)) FROM generate_series(1, 63) c);
+	EXECUTE (SELECT format('INSERT INTO wide_hits SELECT i, %s FROM generate_series(1, 800) i', string_agg(format('(i * %s) %% 97', c), ', ' ORDER BY c))
+		FROM generate_series(1, 63) c);
+END $$;
 VACUUM (FREEZE, ANALYZE) dim_regions, dim_tiers, dim_categories, dim_accounts, scope_pairs, facts, facts_part, bridge_links, facts_tbl, dim_periods, quotes,
-	tag_mappings;
+	tag_mappings, events, wide_hits;
 
-CREATE FUNCTION parity(q text, force bool DEFAULT false) RETURNS text LANGUAGE plpgsql AS $$
-DECLARE d bigint := sift_helpers.agg_check(q, force);
+CREATE FUNCTION verdict(d bigint) RETURNS text LANGUAGE sql AS $$ SELECT CASE WHEN d = 0 THEN 'same' ELSE 'DIFF ' || d END $$;
+CREATE FUNCTION parity(q text, force bool DEFAULT false) RETURNS text LANGUAGE plpgsql SET sift.agg_force FROM CURRENT SET sift.enable_agg FROM CURRENT AS $$
 BEGIN
-	RETURN CASE WHEN d = 0 THEN 'same' ELSE 'DIFF ' || d END;
+	PERFORM set_config('sift.agg_force', CASE WHEN force THEN 'on' ELSE 'off' END, true);
+	RETURN verdict(sift_helpers.agg_check(q, force));
+END $$;
+CREATE FUNCTION search_parity(q text) RETURNS text LANGUAGE plpgsql SET sift.enable_scan FROM CURRENT SET sift.enable_agg FROM CURRENT AS $$
+DECLARE d bigint;
+BEGIN
+	PERFORM set_config('sift.enable_scan', 'off', true), set_config('sift.enable_agg', 'off', true);
+	EXECUTE format('CREATE TEMP TABLE r_off ON COMMIT DROP AS %s', q);
+	PERFORM set_config('sift.enable_scan', 'on', true), set_config('sift.enable_agg', 'on', true);
+	EXECUTE format('CREATE TEMP TABLE r_on ON COMMIT DROP AS %s', q);
+	d := sift_helpers.table_diff('r_on', 'r_off');
+	DROP TABLE r_on, r_off;
+	RETURN verdict(d);
+END $$;
+CREATE FUNCTION spills(q text) RETURNS bool LANGUAGE plpgsql SET sift.agg_force = on AS $$
+BEGIN
+	RETURN sift_helpers.plan_text(q, true) ~ '[1-9][0-9]* spills? \(';
 END $$;
 CREATE FUNCTION nrows(q text) RETURNS bigint LANGUAGE plpgsql AS $$
 DECLARE n bigint;
@@ -80,7 +112,8 @@ BEGIN
 	EXECUTE format('SELECT count(*) FROM (%s) x', q) INTO n;
 	RETURN n;
 END $$;
-CREATE FUNCTION pushed(q text) RETURNS bool LANGUAGE sql AS $$ SELECT sift_helpers.plan_has_agg(q) $$;
+CREATE FUNCTION pushed(q text) RETURNS bool LANGUAGE sql AS $$
+	SELECT sift_helpers.plan_has_agg(q) OR sift_helpers.plan_text(q) ~ 'Custom Scan \(Sift (Hybrid (Scan|Aggregate)|BM25 (Search|Count))\)' $$;
 CREATE FUNCTION why(q text) RETURNS text LANGUAGE sql AS $$
 	SELECT coalesce(string_agg(DISTINCT slug, ',' ORDER BY slug), '-') FROM sift.explain_why(q) WHERE NOT used AND slug IS NOT NULL $$;
 \set ECHO all
