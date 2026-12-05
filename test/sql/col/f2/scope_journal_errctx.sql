@@ -61,7 +61,35 @@ SELECT count(*) FILTER (WHERE index = 'notes_b'::regclass) AS bm25_index_listed 
 SELECT index, problem FROM sift.check('notes', true);
 SELECT count(*) FILTER (WHERE index IN ('notes'::regclass, 'notes_b'::regclass)) AS listed_after_check FROM sift.quarantine;
 
-DROP TABLE events, tenant_scope, answer, notes;
+-- a scope of two paths reads the via relation's journal with the tags of the groups of the keys, filled at its first tagged record from the joined relation (col/scope/journal.c groups_fill):
+-- damage the fill finds there (a b-tree page, by checksum or by structure) is not the journal's, so the context names the scope index alone and nothing leaves service
+CREATE EXTENSION pg_buffercache;
+CREATE TABLE grants (id serial PRIMARY KEY, tenant_id int NOT NULL, dim_a_id int, group_id int) WITH (autovacuum_enabled = false);
+CREATE UNIQUE INDEX grants_direct ON grants (dim_a_id, tenant_id);
+CREATE UNIQUE INDEX grants_group ON grants (group_id, tenant_id);
+CREATE TABLE memberships (id serial PRIMARY KEY, group_id int NOT NULL, dim_a_id int NOT NULL) WITH (autovacuum_enabled = false);
+CREATE UNIQUE INDEX memberships_by_group ON memberships (group_id, dim_a_id);
+CREATE TABLE hop_facts (id int PRIMARY KEY, dim_a_id int, amount int) WITH (autovacuum_enabled = false);
+INSERT INTO memberships (group_id, dim_a_id) SELECT 1 + (m - 1) / 10, m FROM generate_series(1, 60) m;
+INSERT INTO grants (tenant_id, group_id) SELECT g, g FROM generate_series(1, 6) g;
+INSERT INTO hop_facts SELECT i, 1 + (i * 7) % 60, i % 10 FROM generate_series(1, 3000) i;
+CREATE INDEX hop_facts_s ON hop_facts USING sift_col (id, dim_a_id, amount)
+	WITH (scope = 'tenant_id: dim_a_id -> grants(dim_a_id, tenant_id) | grants(group_id, tenant_id) via memberships(group_id, dim_a_id)');
+VACUUM hop_facts;
+SELECT sift._test_f2_scope_current('hop_facts_s', 0) AS summary_current;
+INSERT INTO memberships (group_id, dim_a_id) VALUES (2, 45);
+CHECKPOINT;
+SELECT count(pg_buffercache_evict(bufferid)) > 0 AS evicted FROM pg_buffercache
+WHERE relfilenode = pg_relation_filenode('grants_group') AND reldatabase = (SELECT oid FROM pg_database WHERE datname = current_database());
+SELECT lo_from_bytea(0, set_byte(set_byte(f, 8192 + 16, 0), 8192 + 17, 0)) AS lo FROM pg_read_binary_file(pg_relation_filepath('grants_group')) f \gset
+SELECT lo_export(:lo, current_setting('data_directory') || '/' || pg_relation_filepath('grants_group')) AS leaf_damaged, lo_unlink(:lo) AS unlinked;
+SELECT o ~ '^XX00[12]: ' AS damage, split_part(o, ': ', 2) AS reading_the_damaged_joined_relation
+FROM outcome($$ SELECT count(*), sum(amount) FROM hop_facts f JOIN (SELECT dim_a_id AS member FROM grants WHERE tenant_id = 2 AND dim_a_id IS NOT NULL
+	UNION SELECT m.dim_a_id FROM grants g JOIN memberships m ON m.group_id = g.group_id WHERE g.tenant_id = 2) o ON o.member = f.dim_a_id $$) o;
+SELECT count(*) AS listed FROM sift.quarantine WHERE index::text ~ '^(hop_facts|memberships|grants)';
+
+DROP TABLE events, tenant_scope, answer, notes, hop_facts, grants, memberships;
 DROP FUNCTION outcome(text);
+DROP EXTENSION pg_buffercache;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;
