@@ -176,7 +176,8 @@ extern void sift_compact_drop_dead_outputs(SiftPartDesc *out, int *nout, int fro
 extern uint64 *sift_compact_candidates(const SiftPartDesc *parts, int nparts, int *n);
 
 /*
- * What to compact, by level: every part of level 0 once SIFT_COMPACT_L0_FANOUT of them are there and are enough beside the parts above them (SIFT_COMPACT_L0_SHARE); the parts of a level above once SIFT_COMPACT_FANOUT of them are there; the parts of a level that are under
+ * What to compact, by level: every part of level 0 once SIFT_COMPACT_L0_FANOUT of them are there and are enough beside the parts above them (SIFT_COMPACT_L0_SHARE), or two once the
+ * index is crowded with them (SiftCompactChain.l0_crowded); the parts of a level above once SIFT_COMPACT_FANOUT of them are there; the parts of a level that are under
  * SIFT_COMPACT_FLOOR_BYTES, when two are; the parts with sift.dead_rewrite_pct of dead rows; and the hot parts that aged past hot_cut (PG_INT64_MIN: none). The cold parts of a level are
  * planned apart from the others. A group holds at most budget bytes of parts (the smallest first).
  */
@@ -192,7 +193,11 @@ typedef struct SiftCompactChain
 	const uint64 *fold_gens;
 	int			nfold;
 	uint16		dirty_time;
+	bool		l0_crowded;		/* the index holds SIFT_COMPACT_L0_MAX parts of level 0 across its partitions (sift_compact_l0_crowded): two of a partition are merged */
 } SiftCompactChain;
+
+/* Whether the partitions hold SIFT_COMPACT_L0_MAX parts of level 0 together: each under the count that merges its own, they would otherwise wait for ever, a read opening each one */
+extern bool sift_compact_l0_crowded(const SiftPartitionEntry *entries, int n);
 
 extern SiftCompactGroup *sift_compact_plan_chained(const SiftPartDesc *parts, int nparts, uint64 budget, int64 hot_cut, const SiftCompactChain *chain, int *ngroups);
 extern SiftCompactGroup *sift_compact_plan_chained_cut(const SiftPartDesc *parts, int nparts, uint64 budget, const SiftCompactCut *cut, const SiftCompactChain *chain, int *ngroups);

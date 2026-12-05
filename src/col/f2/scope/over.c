@@ -624,7 +624,7 @@ load_partitions(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftScope
 	SiftF2KeySet ks;
 	bool		ks_empty = false,
 				ok = true;
-	const bool	use_ks = sift_f2s_slab_keyset(p, mr, &f, &ks, &ks_empty);
+	const bool	use_ks = sift_f2s_added_keyset(p, mr, &f, &ks, &ks_empty);
 	const SiftScopeReadMask *mask = NULL;
 	const bool	have_mask = p->nfkeys > 0 && p->nchanged == 0 && m != NULL && sift_f2s_pend_need_mask(p, mr);
 	bool	   *wanted = palloc0(Max(mr->n, 1));
@@ -859,13 +859,17 @@ granule_in_added_span(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g)
 	return !(z.flags & SIFT_ZONE_NONE) && sift_scope_span_meets(&p->added_span, sift_scope_scale_time(z.min, p->sc->time_unit), sift_scope_scale_time(z.max, p->sc->time_unit));
 }
 
+/* The rows of the parts the summary does not name, those whose keys miss ks (NULL: none) never opened */
 static bool
-added_parts_rows(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p)
+added_parts_rows(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, const SiftF2KeySet *ks)
 {
 	for (int i = p->n; i < p->n + p->nadd; i++)
 	{
 		bool		checked = false;
 
+		if (ks != NULL && !sift_f2_part_overlaps(&p->s[i].d, ks))
+			continue;
+		SIFT_XS_ADD(added_parts, 1);
 		if ((i - p->n) % SIFT_TIER_FETCH_BATCH == 0)
 			sift_f2s_prime_slots(p, i, Min(p->n + p->nadd, i + SIFT_TIER_FETCH_BATCH), NULL, false);
 		for (uint32 g = 0; g < p->s[i].ng; g++)
@@ -897,12 +901,12 @@ added_open(SiftF2ScopeParts *p, const SiftManifestRead *mr, MemoryContext cx, ui
 		MemoryContextSwitchTo(old);
 		return NULL;
 	}
-	if (p->nadd > 0)
+	use_ks = sift_f2s_added_keyset(p, mr, &f, &ks, &ks_empty);
+	if (p->nadd > 0 && !ks_empty)
 	{
 		a = sift_f2s_rowset_new(p, true);
-		*ok = added_parts_rows(a, p);
+		*ok = added_parts_rows(a, p, use_ks ? &ks : NULL);
 	}
-	use_ks = sift_f2s_slab_keyset(p, mr, &f, &ks, &ks_empty);
 	for (int k = 0; *ok && !ks_empty && k < mr->n; k++)
 	{
 		if (mr->entries[k].l0_slab_blk == InvalidBlockNumber)

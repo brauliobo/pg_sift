@@ -617,6 +617,7 @@ f2_maintenance_due(FunctionCallInfo fcinfo)
 	Relation	index = open_f2(PG_GETARG_OID(0));
 	SiftF2Rel  *f = sift_f2_rel(index);
 	SiftManifestRead mr = sift_manifest_read_range(index, NULL, NULL);
+	const SiftCompactChain chain = {.l0_crowded = sift_compact_l0_crowded(mr.entries, mr.n)};
 	int			groups = 0;
 
 	for (int i = 0; i < mr.n; i++)
@@ -626,7 +627,7 @@ f2_maintenance_due(FunctionCallInfo fcinfo)
 		SiftPartDesc *pd = sift_manifest_read_parts(index, &mr.entries[i], &np);
 		SiftCompactCut cut = sift_f2_rel_cut(f);
 
-		(void) sift_compact_plan_cut(pd, np, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 4, 1), &cut, &n);
+		(void) sift_compact_plan_chained_cut(pd, np, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 4, 1), &cut, &chain, &n);
 		groups += n;
 	}
 	index_close(index, AccessShareLock);
