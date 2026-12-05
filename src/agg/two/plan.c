@@ -267,7 +267,7 @@ sift_two_phvs(Node *n, TwoPlan *t)
 	if (n == NULL)
 		return NULL;
 	if (IsA(n, PlaceHolderVar) && (!bms_overlap(phv->phnullingrels, t->root->outer_join_rels) ||
-								   (!contain_nonstrict_functions((Node *) phv->phexpr) && contain_var_clause((Node *) phv->phexpr) && sift_two_side(t, (Node *) phv->phexpr) == 0)))
+								   (agg_node_null_on_null((Node *) phv->phexpr) && sift_two_side(t, (Node *) phv->phexpr) == 0)))
 		return sift_two_phvs((Node *) phv->phexpr, t);
 	return expression_tree_mutator(n, sift_two_phvs, t);
 }

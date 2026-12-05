@@ -15,6 +15,7 @@
 #include "agg/join/push.h"
 #include "agg/join/shape.h"
 #include "agg/plan/int.h"
+#include "agg/safety.h"
 
 bool
 sift_agg_join_add_dim(SiftAggJoinShape *sh, Relids rels, SiftAggJoinMode mode)
@@ -371,7 +372,7 @@ null_without_elem(const SiftAggJoinShape *sh, const Node *probe)
 
 	if (IsA(probe, CaseExpr) && list_length(c->args) == 1 && c->arg == NULL && IsA(c->defresult, Const) && ((const Const *) c->defresult)->constisnull)
 		probe = (const Node *) linitial_node(CaseWhen, c->args)->result;
-	return !contain_nonstrict_functions((Node *) probe) && bms_is_member(sh->elem->relid, pull_varnos(NULL, (Node *) probe));
+	return !agg_node_nonstrict((Node *) probe) && bms_is_member(sh->elem->relid, pull_varnos(NULL, (Node *) probe));
 }
 
 /*

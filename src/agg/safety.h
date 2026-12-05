@@ -55,6 +55,11 @@ extern bool agg_node_has_param(const Node *node);
 /* The expression calls a function that raises for some values of its input (a zero divisor, a negative root, a text that is no number): a plan that evaluates it for rows PostgreSQL's plan never reaches may raise where it does not */
 extern bool agg_node_may_raise(Node *n);
 
+/* The expression may be non-NULL, or raise, where its columns are NULL: contain_nonstrict_functions, and the JSON queries and domain coercions it takes for strict */
+extern bool agg_node_nonstrict(Node *n);
+/* The expression reads a column of the query (not a placeholder of constants alone) and is NULL whenever its columns are: an outer join that nulls them nulls it */
+extern bool agg_node_null_on_null(Node *n);
+
 /* An ANY sub-plan PostgreSQL hashes, uncorrelated, that may be started when the scan first needs it: not volatile, it cannot raise, locks no row, reads nothing of an outer query */
 extern bool lut_subplan_ok(PlannerInfo *root, SubPlan *sp);
 

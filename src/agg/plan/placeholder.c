@@ -17,6 +17,7 @@
 #include "agg/ext.h"
 #include "agg/join/pairs.h"
 #include "agg/plan/int.h"
+#include "agg/safety.h"
 #include "agg/star/star.h"
 #include "agg/unnest/jsonb.h"
 
@@ -169,7 +170,7 @@ static bool
 nonstrict_below_join(Node *n, void *cx)
 {
 	if (sift_agg_placeholder_below_join(n))
-		return !contain_var_clause((Node *) ((PlaceHolderVar *) n)->phexpr) || contain_nonstrict_functions((Node *) ((PlaceHolderVar *) n)->phexpr);
+		return !agg_node_null_on_null((Node *) ((PlaceHolderVar *) n)->phexpr);
 	return expression_tree_walker(n, nonstrict_below_join, cx);
 }
 
@@ -348,7 +349,7 @@ sift_agg_placeholder_key(AggPlan *p, Node *n, Node **out, bool *unmatched)
 
 	*out = contents_mutator(n, &c);
 	*unmatched = c.unmatched;
-	return c.ok && (!c.unmatched || !contain_nonstrict_functions(sift_agg_placeholder_above_join(contents_mutator(n, &o))));
+	return c.ok && (!c.unmatched || !agg_node_nonstrict(sift_agg_placeholder_above_join(contents_mutator(n, &o))));
 }
 
 Node *

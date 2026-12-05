@@ -61,6 +61,7 @@
 #include "agg/datum.h"
 #include "agg/expr/pg.h"
 #include "agg/qual/qual.h"
+#include "agg/safety.h"
 #include "col/am.h"
 #include "col/am/preds.h"
 #include "col/col.h"
@@ -673,7 +674,7 @@ join_derive_ok(const AggPlan *p, const Expr *e)
 		return true;
 	for (int d = 0; d < x->ndims; d++)
 		preserved |= sift_star_preserves_dim(x->dim[d].mode);
-	if (preserved && !p->unmatched_null && contain_nonstrict_functions(sift_agg_placeholder_above_join((Node *) e)))
+	if (preserved && !p->unmatched_null && agg_node_nonstrict(sift_agg_placeholder_above_join((Node *) e)))
 		return false;
 	foreach_ptr(Var, v, pull_var_clause((Node *) e, PVC_RECURSE_PLACEHOLDERS))
 		if (v->varno != p->rel->relid && (p->elem_rel == NULL || v->varno != p->elem_rel->relid))
