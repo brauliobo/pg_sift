@@ -36,6 +36,7 @@ typedef struct SiftAggJoinDim
 	bool		probed;			/* ... read by probes of the sub-select for the keys of the fact rows, not as the first row of each key of its table */
 	Index		key_relid;		/* base relation whose keys can prove uniqueness of the dimension */
 	RestrictInfo *bound[2];		/* a lower and an upper bound of a column of the fact table by columns of the dimension, paired into its periods once every condition is placed (agg/join/period.h) */
+	RestrictInfo *range;		/* the range of it that holds a column of the fact table, which made it periods: a condition on its pairs once one of its ON clause is (agg/join/period.h) */
 } SiftAggJoinDim;
 
 typedef struct SiftAggJoinShape

@@ -185,12 +185,15 @@ sift_agg_scope_exprs(const ScopePlan *p)
 	return l;
 }
 
-/* A read of the summary reads two pages of the relation: a random read of the share a scan of it finds cold, the work of a page in the buffers for the rest (agg/cost/model.h) */
+/*
+ * A read of the summary reads two pages of the relation: a random read of the share a scan of it finds cold, the work of a page in the buffers for the rest (agg/cost/model.h), and the
+ * exclusion overlay of each part when the soft-delete leaf is excluded; a ring of the newest rows takes its excluded rows from the summary alone
+ */
 void
 sift_agg_scope_read_price(const ScopePlan *p, Path *path)
 {
 	const double cold = sift_agg_cold_share(p->index != NULL ? p->index->pages : p->leaf != NULL ? p->leaf->pages : p->fact->pages);
-	const double parts = p->spec.excl_col != 0 && p->index != NULL ? sift_agg_index_parts(p->index) : 0;
+	const double parts = p->spec.excl_col != 0 && !p->spec.topk && p->index != NULL ? sift_agg_index_parts(p->index) : 0;
 	const Cost	page = random_page_cost * cold + SIFT_SCOPE_PAGE_OPS * cpu_operator_cost * (1.0 - cold);
 
 	path->startup_cost = parts * (cpu_tuple_cost + page);
@@ -223,25 +226,31 @@ array_keys(const ScopePlan *p)
 	return n > 0 ? n : 10.0;
 }
 
-/* The groups of the summary: the keys of the pairs, or of the statement, times the groups of the time buckets and the dimensions over the facts the quals keep */
+/*
+ * The groups of the summary: the keys of the pairs, or of the statement, times the groups of the time buckets over the facts the quals keep and the values of the dimension, which
+ * the summary keeps no more of than SIFT_SCOPE_DIM_VALUES (an estimate of an expression of a document counts the documents)
+ */
 double
 sift_agg_scope_summary_groups(const ScopePlan *p)
 {
-	double		keys = p->spec.by_key && p->spec.key_array ? array_keys(p) : 1.0;
+	double		keys = p->spec.by_key && p->spec.key_array ? array_keys(p) : 1.0,
+				dim = 1.0;
 	List	   *others = NIL;
 
 	foreach_node(SortGroupClause, group, p->root->processed_groupClause)
 	{
 		Node	   *expr = get_sortgroupclause_expr(group, p->root->parse->targetList);
 
-		if (!sift_agg_scope_key_var(p, expr))
+		if (sift_agg_scope_key_var(p, expr))
+			keys = p->spec.by_key && !p->spec.key_given ? estimate_num_groups(p->root, list_make1(expr), p->pairs->rows, NULL, NULL) : keys;
+		else if (p->spec.group_dim >= 0 && equal(expr, p->dim_group_expr))
+			dim = Min(sift_agg_card_group_estimate(p->root, p->fact, p->index, list_make1(expr), p->fact->rows), SIFT_SCOPE_DIM_VALUES);
+		else
 			others = lappend(others, expr);
-		else if (p->spec.by_key && !p->spec.key_given)
-			keys = estimate_num_groups(p->root, list_make1(expr), p->pairs->rows, NULL, NULL);
 	}
 	if (others != NIL && (p->spec.by_month || p->spec.group_dim >= 0))
 		keys *= sift_agg_card_group_estimate(p->root, p->fact, p->index, others, p->fact->rows);
-	return clamp_row_est(keys);
+	return clamp_row_est(keys * dim);
 }
 
 /* What the first limit rows of p cost (-1: all of them) */

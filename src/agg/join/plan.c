@@ -418,7 +418,7 @@ on_dim(const SiftAggJoinShape *sh, Relids rels)
 	for (int i = 0; i < sh->nd; i++)
 		if (bms_overlap(sh->dim[i].rels, rels))
 			last = i;
-	if (last < 0 || (sh->dim[last].mode != SAGG_J_LEFT_EQUI && !sift_star_preserves_dim(sh->dim[last].mode)))
+	if (last < 0 || (!sift_star_keeps_fact(sh->dim[last].mode) && !sift_star_preserves_dim(sh->dim[last].mode)))
 		return -1;
 	return last;
 }
@@ -504,7 +504,7 @@ join_clauses(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 				return false;
 		}
 	}
-	if (!sift_agg_join_pair_bounds(sh, place_other))
+	if (!sift_agg_join_make_periods(sh, place_other))
 		return false;
 	foreach_node(RestrictInfo, ri, sh->fact->baserestrictinfo)
 	{

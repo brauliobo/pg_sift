@@ -7,8 +7,9 @@
 #define SIFT_F2_SCOPE_DIMS_H
 
 #include "col/f2/scope/int.h"
+#include "core/store/ops.h"
 
-#define SIFT_F2S_DIM_MAX_CARD		32
+#define SIFT_F2S_DIM_MAX_CARD		SIFT_SCOPE_DIM_VALUES
 #define SIFT_F2S_ROLLUP_MAX_PROD	128
 #define SIFT_F2S_DIM_CELL_BUDGET	128
 #define SIFT_F2S_CUBE_CELL_BUDGET	320
