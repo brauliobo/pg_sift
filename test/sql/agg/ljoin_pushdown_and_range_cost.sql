@@ -32,7 +32,8 @@ periods(period, rng) AS (VALUES ('p1', daterange('2026-09-01', '2026-10-01')), (
 filtered AS (
   SELECT p.period, f.id, f.entity_id, f.amount, f.qty, CASE WHEN p.period = 'p4' THEN 1e308 ELSE f.amount::float8 END AS big8,
          CASE WHEN p.period = 'p4' THEN 1e38::float4 ELSE f.amount::float4 END AS big4, f.amount::float4 AS amt4, upper(p.period) AS up, 1 AS one,
-         (mod(f.id, 5) + 1)::int::pos_int AS pos, (mod(f.id, 5) + 1)::int::pos_int_nn AS pos_nn, JSON_VALUE('{"a": 1}'::jsonb, '$.a' PASSING f.qty AS x) AS jv
+         (mod(f.id, 5) + 1)::int::pos_int AS pos, (mod(f.id, 5) + 1)::int::pos_int_nn AS pos_nn, JSON_VALUE('{"a": 1}'::jsonb, '$.a' PASSING f.qty AS x) AS jv,
+         NULLIF(f.qty, (mod(f.id, 5) + 1)::int::pos_int_nn) AS nullif_dom, NULLIF(f.qty, 1 / COALESCE(f.id, 0)) AS nullif_div
   FROM facts f INNER JOIN periods p ON f.event_date <@ p.rng
   WHERE f.deleted_at IS NULL AND f.entity_id IN (SELECT entity_id FROM grp WHERE grp_id = 3))
 SELECT d.period, %s FROM all_dates d LEFT JOIN filtered ON d.period = filtered.period %s GROUP BY d.period %s$q$, keys, sel, cond, tail) $$;
@@ -114,6 +115,21 @@ END $$;
 SELECT seq_calls(q, 'on') = seq_calls(q, 'off') AS same_calls, seq_calls(q2, 'on') = seq_calls(q2, 'off') AS same_first_rows
 FROM ljoin_sql($$('p1', true), ('p3', true)$$, 'count(*), sum(filtered.amount)', '', $$WHERE nextval('ljoin_seq') > 0$$) q,
      ljoin_sql($$('p1', true)$$, 'count(*)', '', $$WHERE nextval('ljoin_seq') <= 2$$) q2;
+
+-- a volatile group key runs once for every joined row too: the same rows and calls
+SELECT seq_calls(q, 'on') = seq_calls(q, 'off') AS same_calls_and_rows
+FROM ljoin_sql($$('p1', true), ('p3', true)$$, 'count(*), sum(filtered.amount)', $$, nextval('ljoin_seq')$$) q;
+
+-- a JSON query of a constant document gives 1 for a key without rows; a NOT NULL domain raises for it in both plans
+SELECT rows_of(q, 'on') AS rows, rows_of(q, 'on') = rows_of(q, 'off') AS same_rows
+FROM ljoin_sql($$('p3', true)$$, 'count(filtered.jv), count(*)') q;
+SELECT error_of(q, 'on') AS on_answer, error_of(q, 'on') = error_of(q, 'off') AS same_answer
+FROM ljoin_sql($$('p1', true), ('p3', true)$$, 'count(filtered.pos_nn), count(*)') q;
+
+-- NULLIF runs its second argument too: a NOT NULL domain or a division by zero of it, NULL for a key without rows
+SELECT label, plan_of(q) AS plan, rows_of(q, 'on') AS rows, rows_of(q, 'on') = rows_of(q, 'off') AS same_rows
+FROM (VALUES ('NULLIF of a domain', 'nullif_dom'), ('NULLIF of a division', 'nullif_div')) AS v(label, col),
+     ljoin_sql($$('p1', true), ('p3', true)$$, format('array_agg(DISTINCT filtered.%1$s), count(filtered.%1$s), count(*)', col)) q;
 
 -- a placeholder over a placeholder of a constant: outer_sub.two is NULL for a key without rows, not the 2 of its stripped expression
 CREATE FUNCTION nested_sql(sel text) RETURNS text LANGUAGE sql AS $$

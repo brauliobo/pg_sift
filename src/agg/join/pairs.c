@@ -131,12 +131,16 @@ pair_var(Node *n, PairCtx *c)
 	return n;
 }
 
-/* the expression is NULL when its columns are: strict all through, or NULLIF of such an expression (NULLIF(NULL, b) is NULL whatever b is) */
+/* the expression is NULL when its columns are: strict all through, or NULLIF of such an expression and of b that gives a value and does not raise (PG runs both) */
 static bool
 null_on_null(Node *e)
 {
 	if (IsA(e, NullIfExpr))
-		return null_on_null(linitial(((NullIfExpr *) e)->args));
+	{
+		Node	   *rhs = lsecond(((NullIfExpr *) e)->args);
+
+		return null_on_null(linitial(((NullIfExpr *) e)->args)) && !agg_node_nonstrict(rhs) && !agg_node_may_raise(rhs);
+	}
 	return agg_node_null_on_null(e);
 }
 
