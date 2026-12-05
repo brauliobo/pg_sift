@@ -6,7 +6,9 @@
 
 #include <setjmp.h>
 #include <stdarg.h>
+#include <fcntl.h>
 #include <stdio.h>
+#include <unistd.h>
 
 #include "access/transam.h"
 #include "access/xact.h"
@@ -601,18 +603,79 @@ pgshim_buffile_peak_bytes_live(void)
 	return pgshim_bf_peak_bytes_live;
 }
 
-BufFile *
-BufFileCreateTemp(bool interXact)
+static BufFile *
+buffile_of(FILE *fp, const char *what)
 {
 	BufFile    *f = malloc(sizeof(BufFile));
 
-	(void) interXact;
-	if (!f || !(f->fp = tmpfile()))
-		pgshim_unreached("BufFileCreateTemp");
+	if (!f || !fp)
+		pgshim_unreached(what);
+	f->fp = fp;
 	f->bytes_written = 0;
-	pgshim_bf_creates++;
 	pgshim_bf_live++;
 	return f;
+}
+
+BufFile *
+BufFileCreateTemp(bool interXact)
+{
+	(void) interXact;
+	pgshim_bf_creates++;
+	return buffile_of(tmpfile(), "BufFileCreateTemp");
+}
+
+/* The files of every FileSet live in one directory of the process, removed at exit */
+static char pgshim_fs_dir[] = "/tmp/pgshim-fs-XXXXXX";
+
+static void
+fileset_rmdir(void)
+{
+	rmdir(pgshim_fs_dir);
+}
+
+static void
+fileset_path(char *path, size_t len, const char *name)
+{
+	static bool made;
+
+	if (!made && (made = mkdtemp(pgshim_fs_dir) != NULL))
+		atexit(fileset_rmdir);
+	if (!made)
+		pgshim_unreached("mkdtemp");
+	snprintf(path, len, "%s/%s", pgshim_fs_dir, name);
+}
+
+BufFile *
+BufFileCreateFileSet(FileSet *fileset, const char *name)
+{
+	char		path[MAXPGPATH];
+
+	fileset_path(path, sizeof(path), name);
+	pgshim_bf_creates++;
+	return buffile_of(fopen(path, "w+b"), "BufFileCreateFileSet");
+}
+
+BufFile *
+BufFileOpenFileSet(FileSet *fileset, const char *name, int mode, bool missing_ok)
+{
+	char		path[MAXPGPATH];
+	FILE	   *fp;
+
+	fileset_path(path, sizeof(path), name);
+	fp = fopen(path, mode == O_RDONLY ? "rb" : "r+b");
+	if (fp == NULL && missing_ok)
+		return NULL;
+	return buffile_of(fp, "BufFileOpenFileSet");
+}
+
+void
+BufFileDeleteFileSet(FileSet *fileset, const char *name, bool missing_ok)
+{
+	char		path[MAXPGPATH];
+
+	fileset_path(path, sizeof(path), name);
+	if (unlink(path) != 0 && !missing_ok)
+		pgshim_unreached("BufFileDeleteFileSet");
 }
 
 void
@@ -647,6 +710,12 @@ BufFileReadExact(BufFile *file, void *ptr, size_t size)
 {
 	if (size > 0 && fread(ptr, 1, size, file->fp) != size)
 		pgshim_unreached("BufFileReadExact");
+}
+
+size_t
+BufFileRead(BufFile *file, void *ptr, size_t size)
+{
+	return size > 0 ? fread(ptr, 1, size, file->fp) : 0;
 }
 
 size_t

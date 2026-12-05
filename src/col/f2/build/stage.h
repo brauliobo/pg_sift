@@ -102,8 +102,8 @@ extern bool sift_f2_stage_direct_spill(double est_comp_bytes, Size pool_cap);
 /* Measure compressed bytes of a sorted SiftRowBuf using the exact Phase 1 slice codec. */
 extern Size sift_f2_stage_measure_slice(const SiftRowBuf *rb, const SiftPartSpec *spec);
 
-/* Encode rows [lo, hi) of a SiftRowBuf (or indirectly via perm[lo..hi)) plus sorted dels into out. */
-extern void sift_f2_stage_encode_slice_perm(const SiftRowBuf *rb, const int *perm, int lo, int hi,
+/* Encode rows [lo, hi) of a SiftRowBuf (or indirectly via perm[lo..hi)) plus sorted dels into out; returns the bytes its chunks decode to */
+extern Size sift_f2_stage_encode_slice_perm(const SiftRowBuf *rb, const int *perm, int lo, int hi,
 											const SiftPartSpec *spec, const SiftF2StageDel *dels, int ndels, StringInfo out);
 extern void sift_f2_stage_encode_slice(const SiftRowBuf *rb, int lo, int hi, const SiftPartSpec *spec,
 									   const SiftF2StageDel *dels, int ndels, StringInfo out);

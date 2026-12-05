@@ -150,6 +150,7 @@ extern int	sift_f2_stage_cursor_cmp_tail(const StageSliceCursor *a, const StageS
 extern void sift_f2_stage_cursor_emit(StageSliceCursor *cur, SiftRowBuf *dst_rb, SiftF2StageDel *del_out, bool *has_del_out);
 extern bool sift_f2_stage_cursor_advance(StageSliceCursor *cur);
 extern const SiftF2StageSlice *sift_f2_stage_cursor_slice(const StageSliceCursor *cur);
+extern Size sift_f2_stage_chunk_scratch(const SiftPartSpec *spec, uint32 nrows, uint32 ndels, uint32 raw_len);
 
 extern Size sift_f2_stage_stream_begin(BufFile *out, int *fileno, int64 *offset);
 extern Size sift_f2_stage_stream_chunk(const SiftRowBuf *rb, const SiftF2StageDel *dels, int ndels, BufFile *out);
@@ -158,6 +159,14 @@ extern Size sift_f2_stage_stream_end(BufFile *out);
 extern SiftLoserTree *sift_loser_tree_create(MemoryContext cx, StageSliceCursor **cursors, int k, bool keys_cover_order);
 extern StageSliceCursor *sift_loser_tree_winner(const SiftLoserTree *lt);
 extern void sift_loser_tree_advance(SiftLoserTree *lt, int *exhausted_idx);
+
+/* The two temp files the merges of a participant wider than their fan-in reduce into, pass after pass, and where each pass of a partition ends */
+typedef struct StageReduce
+{
+	BufFile    *files[2];
+	int			end_fileno[2];
+	int64		end_offset[2];
+} StageReduce;
 
 typedef struct StageLocalSlice
 {
@@ -203,6 +212,8 @@ struct SiftF2Stage
 	int		   *part_head;
 	Size	   *in_ram_bytes;
 
+	StageReduce reduce;
+
 	SiftP1WorkerSummary *p1;
 	SiftBuildSharedCodecs *shared_codecs;
 #ifdef SIFT_TESTING
@@ -224,6 +235,8 @@ extern void sift_stage_drop_bucket(SiftF2Stage *st, int bucket_id);
 extern void sift_f2_stage_claim_order(const SiftF2Stage *st, uint32 *order, uint32 *rem);
 extern int	sift_f2_stage_merge_fanin(const SiftF2Stage *st, const SiftF2StageSlice *slices, int k, bool any_spilled);
 extern int	sift_f2_stage_own_fds(Size budget, int k);
+extern int	sift_f2_stage_reduce(SiftF2Stage *st, MemoryContext merge_cx, SiftF2StageSlice *slices, int k, int fanin, const bool *is_group_parent,
+								 StageReduce *rd);
 extern void sift_stage_pool_used_add(SiftF2Stage *st, int64 delta);
 extern void sift_stage_stats_add_spill(SiftF2Stage *st, uint64 bytes, uint64 files, uint64 slices);
 

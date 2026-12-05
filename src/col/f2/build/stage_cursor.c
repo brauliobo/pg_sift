@@ -375,6 +375,18 @@ cursor_ensure_comp(StageSliceCursor *cur, uint32 need)
 	return cur->comp_buf;
 }
 
+Size
+sift_f2_stage_chunk_scratch(const SiftPartSpec *spec, uint32 nrows, uint32 ndels, uint32 raw_len)
+{
+	return MAXALIGN((Size) spec->ncols * sizeof(StageColView)) +
+		MAXALIGN((Size) nrows * SIFT_BOUND_BYTES) +
+		MAXALIGN((Size) nrows * sizeof(uint64)) +
+		MAXALIGN((Size) nrows * sizeof(uint32)) * 2 +
+		MAXALIGN((Size) ndels * sizeof(SiftF2StageDel)) +
+		(Size) spec->ncols * (MAXALIGN((Size) (nrows + 1) * sizeof(uint32)) + MAXALIGN((Size) nrows * 24) + 64) +
+		(spec->parent != NULL ? (Size) raw_len * 2 : 0) + 512;
+}
+
 static bool
 load_chunk(StageSliceCursor *cur)
 {
@@ -457,15 +469,7 @@ load_chunk(StageSliceCursor *cur)
 		Size		prev_demand = cur->scratch_used + cur->scratch_ovf_bytes;
 
 		cursor_free_ovf(cur);
-		need_scratch = MAXALIGN((Size) cur->spec->ncols * sizeof(StageColView)) +
-			MAXALIGN((Size) nrows * SIFT_BOUND_BYTES) +
-			MAXALIGN((Size) nrows * sizeof(uint64)) +
-			MAXALIGN((Size) nrows * sizeof(uint32)) * 2 +
-			MAXALIGN((Size) hdr.ndels * sizeof(SiftF2StageDel)) +
-			(Size) cur->spec->ncols * (MAXALIGN((Size) (nrows + 1) * sizeof(uint32)) +
-									   MAXALIGN((Size) nrows * 24) + 64) +
-			(cur->spec->parent != NULL ? (Size) hdr.raw_len * 2 : 0) + 512;
-		need_scratch = Max(need_scratch, prev_demand);
+		need_scratch = Max(sift_f2_stage_chunk_scratch(cur->spec, nrows, hdr.ndels, hdr.raw_len), prev_demand);
 	}
 	if (need_scratch > cur->scratch_cap)
 	{

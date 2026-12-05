@@ -2,9 +2,12 @@
  * test/unit/col/f2/build/stage_claims.c - col/f2/build/stage.c and stage_merge.c: partitions merge bucket by bucket, the heaviest bucket and in it
  * the heaviest partition first, so the spill files of the scan leave sooner than when the heaviest partitions go first wherever they are; a merge
  * opens every slice at once (no reduce pass) when their cursors fit the budget, past the 512 a pass once took, and its own spill handles stay under
- * PostgreSQL's descriptors.
+ * PostgreSQL's descriptors. A slice keeps the bytes its chunks decode to, so the cursors a pass opens over compressible slices fit the budget, and
+ * the cursors of a reduce pass beyond its own handles read their shared spill file interleaved.
  */
 #include "postgres.h"
+
+#include <fcntl.h>
 
 #include "storage/fd.h"
 
@@ -14,6 +17,36 @@
 
 #define NPARTS	12
 #define NBUCK	4
+#define NCOLS	8
+#define NSLICES 96
+
+static const SiftCellKind kinds[NCOLS] = {SIFT_CELL_INT, SIFT_CELL_INT, SIFT_CELL_INT, SIFT_CELL_INT, SIFT_CELL_INT, SIFT_CELL_INT, SIFT_CELL_INT, SIFT_CELL_INT};
+static const uint16 sort_cols[1] = {0};
+static const bool no_groups[NCOLS] = {0};
+MemoryContext
+sift_mem_allocset_create(MemoryContext parent, const char *name)
+{
+	return AllocSetContextCreateInternal(parent, name, 0, 8192, 8192);
+}
+
+void
+sift_mem_release_os(Size bytes)
+{
+}
+
+MemoryContext
+GetMemoryChunkContext(void *pointer)
+{
+	return CurrentMemoryContext;
+}
+
+Size
+MemoryContextMemAllocated(MemoryContext context, bool recurse)
+{
+	return 0;
+}
+
+static SiftF2Rel rel = {.ncols = NCOLS,.kinds = (SiftCellKind *) kinds,.spec = {.ncols = NCOLS,.kinds = kinds,.nsort = 1,.sort_cols = sort_cols}};
 
 /* A serial stage of NPARTS partitions over NBUCK buckets, one staged slice of weight[p] compressed bytes in each */
 static SiftF2Stage *
@@ -91,25 +124,191 @@ test_claim_order(void)
 static void
 test_merge_fanin(void)
 {
-	SiftF2Stage st = {.budget = (Size) 64 << 20};
+	SiftF2Stage st = {.f = &rel,.budget = (Size) 1 << 20};
 	SiftF2StageSlice *s = palloc0(5000 * sizeof(SiftF2StageSlice));
 
 	for (int i = 0; i < 5000; i++)
-		s[i] = (SiftF2StageSlice) {.raw_len = 8192,.in_spill = true};
-	SIFT_CHECKF(sift_f2_stage_merge_fanin(&st, s, 2000, true) == 2000, "2000 slices of 8 kB merge in one pass at 64 MB");
-	SIFT_CHECKF(sift_f2_stage_merge_fanin(&st, s, 5000, true) == 2730, "5000 slices merge 2730 at a time at 64 MB");
-	st.budget = (Size) 1 << 20;
+		s[i] = (SiftF2StageSlice) {.raw_len = 1000,.nrows = 10,.in_spill = true};
 	SIFT_CHECKF(sift_f2_stage_merge_fanin(&st, s, 5000, true) == 42, "1 MB merges 42 cursors of 24 kB");
 	for (int i = 0; i < 5000; i++)
-		s[i].raw_len = 1 << 20;
+		s[i] = (SiftF2StageSlice) {.raw_len = 8192,.nrows = 100,.in_spill = true};
+	st.budget = (Size) 64 << 20;
+	SIFT_CHECKF(sift_f2_stage_merge_fanin(&st, s, 1000, true) == 1000, "1000 slices of 100 rows merge in one pass at 64 MB");
+	SIFT_CHECKF(sift_f2_stage_merge_fanin(&st, s, 5000, true) == 1455, "5000 slices of 100 rows merge 1455 at a time at 64 MB");
+	for (int i = 0; i < 5000; i++)
+		s[i] = (SiftF2StageSlice) {.raw_len = 1 << 20,.nrows = SIFT_STAGE_CHUNK_ROWS,.in_spill = true};
 	st.budget = (Size) 512 << 20;
-	SIFT_CHECKF(sift_f2_stage_merge_fanin(&st, s, 5000, true) == 1985, "512 MB merges 1985 cursors of a 256 kB chunk");
+	SIFT_CHECKF(sift_f2_stage_merge_fanin(&st, s, 5000, true) == 209, "512 MB merges 209 cursors of 8192-row 256 kB chunks of 8 columns");
 	st.budget = 128 * 1024;
 	for (int i = 0; i < 5000; i++)
 		s[i].raw_len = 132000;
 	SIFT_CHECK(sift_f2_stage_merge_fanin(&st, s, 4368, true) == 16);
 	SIFT_CHECK(sift_f2_stage_merge_fanin(&st, s, 4368, false) == SIFT_STAGE_FANIN_CAP);
 	SIFT_CHECK(sift_f2_stage_merge_fanin(&st, s, 9, true) == 9);
+	pgshim_reset();
+}
+
+/* A parallel direct-spill stage of one partition whose slices go to the spill file of worker 0 */
+static SiftF2Stage *
+spill_stage(Size budget)
+{
+	SiftF2Stage *st = palloc0(sizeof(SiftF2Stage));
+
+	*st = (SiftF2Stage) {
+		.f = &rel,.nparts = 1,.budget = budget,.parallel = true,.direct_spill = true,.keys_cover_order = true,.nparticipants = 1,
+		.fileset = palloc0(sizeof(SharedFileSet)),.cx = CurrentMemoryContext,.nbuckets = 1,.caplocal = NSLICES
+	};
+	st->spill_buckets = palloc0(sizeof(BufFile *));
+	st->local = palloc(NSLICES * sizeof(StageLocalSlice));
+	st->part_head = palloc0(sizeof(int));
+	st->part_head[0] = -1;
+	st->in_ram_bytes = palloc0(sizeof(Size));
+	initStringInfo(&st->slice_buf);
+	return st;
+}
+
+/* Slice j holds the rows j, j + NSLICES, ...: past the key, wide values of four repeating ones, so its chunks compress well over 4 to 1 */
+static void
+flush_slices(SiftF2Stage *st)
+{
+	for (int j = 0; j < NSLICES; j++)
+	{
+		SiftRowBuf *rb = sift_rowbuf_new(&rel.spec);
+
+		for (int r = 0; r < SIFT_STAGE_CHUNK_ROWS; r++)
+		{
+			int64		v = (int64) r * NSLICES + j;
+			uint64		be = pg_hton64((uint64) v);
+			uint8		key[SIFT_BOUND_BYTES] = {0};
+			SiftCell	cells[NCOLS] = {{.i = v}};
+
+			for (int c = 1; c < NCOLS; c++)
+				cells[c].i = (int64) ((r + c) % 4) << 52;
+			memcpy(key, &be, sizeof(be));
+			sift_rowbuf_add(rb, (uint64) v + 1, FrozenTransactionId, 0, InvalidSubTransactionId, key, cells, NULL);
+		}
+		sift_f2_stage_flush_work(st, rb, NULL, 0);
+		sift_rowbuf_free(rb);
+	}
+	BufFileClose(st->spill_buckets[0]);
+	st->spill_buckets[0] = NULL;
+}
+
+static BufFile *
+open_spill(SiftF2Stage *st)
+{
+	char		name[32];
+
+	sift_stage_spill_bucket_name(name, sizeof(name), 0, 0);
+	return BufFileOpenFileSet(&st->fileset->fs, name, O_RDONLY, false);
+}
+
+static StageSliceCursor *
+open_cursor(SiftF2Stage *st, const SiftF2StageSlice *s, const StageReduce *rd, StringInfo comp)
+{
+	bool		own = s->worker_id != UINT32_MAX;
+
+	return sift_f2_stage_cursor_open(CurrentMemoryContext, s, &rel.spec, no_groups, SIFT_STAGE_CURSOR_READAHEAD, NULL,
+									 own ? open_spill(st) : rd->files[s->bucket_id], own, comp);
+}
+
+static void
+test_compressible_fanin_fits_budget(void)
+{
+	SiftF2Stage *st = spill_stage((Size) 40 << 20);
+	SiftF2StageSlice slices[NSLICES];
+	StageSliceCursor *cur[NSLICES];
+	StringInfoData comp;
+	int			fanin;
+	size_t		base;
+	size_t		at_fanin = 0;
+
+	flush_slices(st);
+	SIFT_CHECKF(st->nlocal == NSLICES, "%d slices staged", st->nlocal);
+	for (int i = 0; i < NSLICES; i++)
+	{
+		const SiftF2StageSlice *s = &st->local[i].s;
+		StageSliceHdr shdr;
+		uint64		raw = 0;
+		BufFile    *f = open_spill(st);
+
+		BufFileSeek(f, s->fileno, s->offset, SEEK_SET);
+		BufFileReadExact(f, &shdr, sizeof(shdr));
+		for (uint32 c = 0; c < shdr.nchunks; c++)
+		{
+			StageChunkHdr chdr;
+
+			BufFileReadExact(f, &chdr, sizeof(chdr));
+			raw += chdr.raw_len;
+		}
+		BufFileClose(f);
+		SIFT_CHECKF(s->raw_len == raw && raw > (uint64) s->comp_len * 4, "slice %d keeps %u raw bytes of %u compressed (chunks decode to %" PRIu64 ")",
+					i, s->raw_len, s->comp_len, raw);
+		slices[i] = *s;
+	}
+	fanin = sift_f2_stage_merge_fanin(st, slices, NSLICES, true);
+	SIFT_CHECKF(fanin >= 16 && fanin < NSLICES, "40 MB merges %d of %d compressible slices", fanin, NSLICES);
+	initStringInfo(&comp);
+	base = pgshim_live_bytes();
+	for (int i = 0; i < NSLICES; i++)
+	{
+		cur[i] = open_cursor(st, &slices[i], NULL, &comp);
+		if (i + 1 == fanin)
+			at_fanin = pgshim_live_bytes() - base;
+	}
+	SIFT_CHECKF(at_fanin <= st->budget, "%d cursors hold %zu bytes, over the budget %zu", fanin, at_fanin, st->budget);
+	SIFT_CHECKF(pgshim_live_bytes() - base > st->budget, "all %d cursors hold %zu bytes: the budget would not need a reduce pass", NSLICES,
+				pgshim_live_bytes() - base);
+	for (int i = 0; i < NSLICES; i++)
+		sift_f2_stage_cursor_close(cur[i]);
+	pgshim_reset();
+}
+
+/* Past own_fds the cursors of a batch read one shared handle of the spill file in turn: every row comes back once, in key order */
+static void
+test_reduce_shares_spill_handles(void)
+{
+	SiftF2Stage *st = spill_stage((Size) 40 << 20);
+	SiftF2StageSlice slices[NSLICES];
+	StageReduce rd = {0};
+	StringInfoData comp;
+	uint64		rows = 0;
+	uint64		sum = 0;
+	int			k;
+
+	max_safe_fds = 20;
+	flush_slices(st);
+	for (int i = 0; i < NSLICES; i++)
+		slices[i] = st->local[i].s;
+	SIFT_CHECK(sift_f2_stage_own_fds(st->budget, 60) == 10);
+	k = sift_f2_stage_reduce(st, CurrentMemoryContext, slices, NSLICES, 60, no_groups, &rd);
+	SIFT_CHECKF(k <= sift_f2_stage_merge_fanin(st, slices, k, true) && k < 16, "the reduce passes leave %d slices: the fan-in narrows to the cursors of the merged slices", k);
+	initStringInfo(&comp);
+	for (int i = 0; i < k; i++)
+	{
+		StageSliceCursor *cur = open_cursor(st, &slices[i], &rd, &comp);
+		int64		prev = -1;
+		uint64		n = 0;
+
+		for (; !cur->done; (void) sift_f2_stage_cursor_advance(cur))
+		{
+			int64		v = cur->cols[0].i[cur->row];
+
+			SIFT_CHECKF(v > prev, "slice %d row %" PRIu64 " holds %" PRId64 " after %" PRId64, i, n, v, prev);
+			prev = v;
+			sum += (uint64) v;
+			n++;
+		}
+		SIFT_CHECKF(slices[i].nrows == n, "slice %d keeps %u rows, reads %" PRIu64, i, slices[i].nrows, n);
+		rows += n;
+		sift_f2_stage_cursor_close(cur);
+	}
+	SIFT_CHECKF(rows == (uint64) NSLICES * SIFT_STAGE_CHUNK_ROWS, "%" PRIu64 " rows come back", rows);
+	SIFT_CHECK(sum == rows * (rows - 1) / 2);
+	for (int r = 0; r < 2; r++)
+		BufFileClose(rd.files[r]);
+	BufFileDeleteFileSet(&st->fileset->fs, "f2_b00_w00", false);
+	max_safe_fds = 1000;
 	pgshim_reset();
 }
 
@@ -121,7 +320,9 @@ test_own_fds(void)
 	SIFT_CHECK(sift_f2_stage_own_fds((Size) 1 << 30, 4000) == 500);
 	SIFT_CHECK(sift_f2_stage_own_fds(128 * 1024, 4000) == 16);
 	max_safe_fds = 20;
-	SIFT_CHECK(sift_f2_stage_own_fds((Size) 1 << 30, 4000) == 16);
+	SIFT_CHECK(sift_f2_stage_own_fds((Size) 1 << 30, 4000) == 10);
+	max_safe_fds = 1;
+	SIFT_CHECK(sift_f2_stage_own_fds((Size) 1 << 30, 4000) == 1);
 }
 
 int
@@ -131,6 +332,8 @@ main(void)
 	test_claim_order();
 	test_merge_fanin();
 	test_own_fds();
-	printf("stage claims: bucket by bucket heaviest first, single-pass fan-in, own handles under max_safe_fds\n");
+	test_compressible_fanin_fits_budget();
+	test_reduce_shares_spill_handles();
+	printf("stage claims: bucket by bucket heaviest first, single-pass fan-in, own handles under max_safe_fds, decoded cursors in budget, shared handles\n");
 	return sift_check_summary();
 }

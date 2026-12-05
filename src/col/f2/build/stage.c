@@ -60,7 +60,7 @@ Size
 sift_f2_stage_work_cap_mode(Size budget, bool direct_spill)
 {
 	if (direct_spill)
-		return Max((Size) 128 * 1024, Min((Size) 512 << 20, budget * 7 / 8));
+		return Max((Size) 128 * 1024, Min((Size) 512 << 20, budget - budget / 8));
 	return Min(Max((Size) 128 * 1024, Min((Size) 512 << 20, budget / 4)),
 			   Max((Size) 128 * 1024, budget / 2));
 }
@@ -505,6 +505,7 @@ sift_f2_stage_flush_work(SiftF2Stage *st, SiftRowBuf *rb, const SiftPendDelRec *
 	{
 		int			hi = (p + 1 < st->nparts) ? sift_stage_find_split_perm(rb, st->perm, cur_lo, rb->n, st->splits[p + 1].lo) : rb->n;
 		int			ndels = 0;
+		Size		raw_len;
 
 		CHECK_FOR_INTERRUPTS();
 		if (hi <= cur_lo)
@@ -526,8 +527,8 @@ sift_f2_stage_flush_work(SiftF2Stage *st, SiftRowBuf *rb, const SiftPendDelRec *
 				st->dels_tmp[ndels++] = (SiftF2StageDel) {.row_idx = (uint32) (k - cur_lo),.xmax = d->xmax,.cmax = d->cmax};
 			}
 		}
-		sift_f2_stage_encode_slice_perm(rb, st->perm, cur_lo, hi, &st->f->spec, st->dels_tmp, ndels, &st->slice_buf);
-		store_slice(st, p, (uint32) (hi - cur_lo), (uint32) ndels, (uint32) st->slice_buf.len, st->slice_buf.data, (uint32) st->slice_buf.len);
+		raw_len = sift_f2_stage_encode_slice_perm(rb, st->perm, cur_lo, hi, &st->f->spec, st->dels_tmp, ndels, &st->slice_buf);
+		store_slice(st, p, (uint32) (hi - cur_lo), (uint32) ndels, (uint32) raw_len, st->slice_buf.data, (uint32) st->slice_buf.len);
 		cur_lo = hi;
 	}
 	if (dh.slots != NULL)
