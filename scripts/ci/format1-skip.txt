@@ -179,6 +179,8 @@ tap-shell-core/shm_multitenant_registry_f20
 installcheck-agg/scope/refusals installcheck-agg/scope/small_key_choice installcheck-agg/scope/unread
 # The guard of deletes the index did not hear is a test of the Format 2 scope summary.
 installcheck-agg/scope/deletes_heard_guard
+# A clean read of a scope of two paths that reads the summary alone, and the coverage it reports, is a test of the Format 2 scope summary.
+installcheck-agg/scope/twohop_clean_io
 # These fixtures select their format explicitly and run in the Format 2 plan.
 difftest-col difftest-col-tbl f2-perf-gate installcheck-agg/hybrid/partial_preds installcheck-agg/hybrid/wide_keep_row installcheck-agg/hybrid/rescan_table
 installcheck-agg/topn/plan_keys

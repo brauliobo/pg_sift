@@ -274,7 +274,7 @@ SELECT * FROM probe('events', 'tenant_scope')
  1 | every key, count and sum            | same    | Join           | 
  2 | every key, count(DISTINCT dim_a_id) | same    | none           | 
  3 | every key, min and max              | same    | Join           | 
- 4 | one key, count and sum              | same    | Stored summary | Corrected with changes
+ 4 | one key, count and sum              | same    | Stored summary | Current
  5 | one key, min and max                | same    | Stored summary | Corrected with changes
  6 | a list of keys, a row once          | same    | Member scan    | 
  7 | four keys, a row for each pair      | same    | Stored summary | Corrected with changes

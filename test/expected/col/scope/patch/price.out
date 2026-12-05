@@ -92,10 +92,10 @@ SELECT '100 dim_b, other group' AS state, * FROM probe(2);
 -- the pairs deleted again
 DELETE FROM membership WHERE group_id = 1 AND dim_a_id IN (SELECT dim_a_id FROM fresh WHERE n <= 100);
 SELECT 'restored pairs deleted' AS state, * FROM probe(1);
-         state          |    idx    | verdict |     route      |          cube          
-------------------------+-----------+---------+----------------+------------------------
- restored pairs deleted | by_member | same    | Stored summary | Corrected with changes
- restored pairs deleted | by_time   | same    | Stored summary | Corrected with changes
+         state          |    idx    | verdict |     route      |  cube   
+------------------------+-----------+---------+----------------+---------
+ restored pairs deleted | by_member | same    | Stored summary | Current
+ restored pairs deleted | by_time   | same    | Stored summary | Current
 (2 rows)
 
 -- random edits of the pairs (restores, new pairs, deletes, moves) and of the facts with a read of a random key on both indexes after each: every read is the join's, whichever route it takes
