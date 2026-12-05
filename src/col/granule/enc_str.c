@@ -750,33 +750,35 @@ sift_dict_code(const SiftDictEnc *d, const char *s, uint32 len)
 	return 0;
 }
 
-static uint64
-str_total(const SiftColIn *col, int n)
+uint64
+sift_chunk_payload(const SiftColIn *col, int n)
 {
 	uint64		total = 0;
 
-	if (col->kind != SIFT_CELL_STR || col->slen == NULL)
-		return 0;
 	for (int i = 0; i < n; i++)
-		if (col->isnull == NULL || !col->isnull[i])
+	{
+		if (col->kind == SIFT_CELL_STR && col->slen != NULL && (col->isnull == NULL || !col->isnull[i]))
 			total += col->slen[i];
+		if (col->xplen != NULL)
+			total += col->xplen[i];
+	}
 	return total;
 }
 
 bool
 sift_chunk_str_wide(const SiftColIn *col, int n)
 {
-	return str_total(col, n) >= SIFT_CHUNK_WIDE_STR_MIN;
+	return col->kind == SIFT_CELL_STR && col->slen != NULL && sift_chunk_payload(col, n) >= SIFT_CHUNK_WIDE_STR_MIN;
 }
 
 bool
 sift_chunk_put_wide_str_buf(SiftPartBuf *body, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt)
 {
-	uint64		total = str_total(col, n);
+	uint64		total = sift_chunk_payload(col, n);
 	StringInfoData prefix;
 	uint32		off = 0;
 
-	if (total < SIFT_CHUNK_WIDE_STR_MIN)
+	if (!sift_chunk_str_wide(col, n))
 		return false;
 	if (total > PG_UINT32_MAX - 65536)
 		SIFT_FAIL_LIMIT("Keep fewer or smaller values per row.", "sift: a string chunk of %llu bytes exceeds 4 GiB", (unsigned long long) total);

@@ -27,13 +27,23 @@ chunk_rows(const SiftGranuleIn *in, const SiftColIn *col)
 	return g->eoff[in->nrows] - g->eoff[0];
 }
 
+/* The most bytes a value takes in a chunk past its string and the payload of its tag, and a chunk past its values */
+#define VALUE_BYTES_MAX	32
+#define CHUNK_BYTES_MAX	(sizeof(SiftChunkRef) + 64)
+
+/* The strings and payloads of all the chunks together reach what one StringInfo can lay the granule in */
 bool
 sift_granule_has_wide_str(const SiftGranuleIn *in)
 {
+	uint64		bytes = (uint64) in->nrows * VALUE_BYTES_MAX + CHUNK_BYTES_MAX;
+
 	for (int c = 0; c < in->ncols; c++)
-		if (sift_chunk_str_wide(&in->cols[c], chunk_rows(in, &in->cols[c])))
-			return true;
-	return false;
+	{
+		int			n = chunk_rows(in, &in->cols[c]);
+
+		bytes += sift_chunk_payload(&in->cols[c], n) + (uint64) n * VALUE_BYTES_MAX + CHUNK_BYTES_MAX;
+	}
+	return bytes >= SIFT_CHUNK_WIDE_STR_MIN;
 }
 
 static void

@@ -355,13 +355,19 @@ run_wide_str_past_granule(void *arg)
 	(void) sift_chunk_put_wide_str_buf(&body, &col, NE, &ref, &(SiftChunkOpts) {0});
 }
 
-/* The wide threshold: below it the bound of every compressor fits one allocation and the raw bytes leave room for the lengths and prefix; at it the chunk is wide, nulls not counted */
+/*
+ * The wide threshold: below it the bound of every compressor fits one allocation and the raw bytes leave room for the lengths and prefix; at it the chunk is wide, nulls not counted. A
+ * granule adds up the strings and payloads of all its columns and the most its values take past them, so it is wide a little before a chunk of it is, or with no wide chunk at all.
+ */
 static void
 run_wide_threshold(void *arg)
 {
 	uint32		slen[3] = {(uint32) (SIFT_CHUNK_WIDE_STR_MIN / 2), (uint32) (SIFT_CHUNK_WIDE_STR_MIN - SIFT_CHUNK_WIDE_STR_MIN / 2) - 1, 1};
+	uint32		half[3] = {(uint32) (SIFT_CHUNK_WIDE_STR_MIN / 2), 0, 0};
+	uint32		xplen[3] = {0, 0, 1};
 	bool		isnull[3] = {false, false, true};
 	SiftColIn	cols[2] = {{.kind = SIFT_CELL_INT}, {.kind = SIFT_CELL_STR,.slen = slen,.isnull = isnull}};
+	SiftColIn	two[2] = {{.kind = SIFT_CELL_STR,.slen = half}, {.kind = SIFT_CELL_STR,.slen = half}};
 	SiftGranuleIn in = {.nrows = 3,.ncols = 2,.cols = cols};
 
 	(void) arg;
@@ -372,9 +378,18 @@ run_wide_threshold(void *arg)
 		SIFT_CHECKF(bound > 0 && bound <= MaxAllocSize, "alg %d: bound %zu below the wide threshold", alg, bound);
 	}
 	SIFT_CHECK(MaxAllocSize - SIFT_CHUNK_WIDE_STR_MIN >= (uint64) SIFT_GRANULE_ROWS * 2 * sizeof(int64) + 65536);
-	SIFT_CHECK(!sift_chunk_str_wide(&cols[1], 3) && !sift_granule_has_wide_str(&in));
+	SIFT_CHECK(!sift_chunk_str_wide(&cols[1], 3) && sift_granule_has_wide_str(&in));
+	slen[1] -= 4096;
+	SIFT_CHECK(!sift_granule_has_wide_str(&in));
+	cols[1].xplen = xplen;
+	xplen[2] = 4097;
+	SIFT_CHECK(sift_chunk_str_wide(&cols[1], 3) && sift_granule_has_wide_str(&in));
+	cols[1].xplen = NULL;
+	slen[1] += 4096;
 	isnull[2] = false;
 	SIFT_CHECK(sift_chunk_str_wide(&cols[1], 3) && sift_granule_has_wide_str(&in));
+	in.cols = two;
+	SIFT_CHECK(!sift_chunk_str_wide(&two[0], 3) && !sift_chunk_str_wide(&two[1], 3) && sift_granule_has_wide_str(&in));
 }
 
 /* A _tid chunk of steps between heap blocks asked for none of its rows writes none */
