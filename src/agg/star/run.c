@@ -556,7 +556,7 @@ build_dim(SiftAggStarRun *r, int d, uint32 pass)
 			share = NULL;
 			if (!sift_star_chunks(mode, r->x->on[d] != NIL))
 				ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("a dimension of a star join does not fit work_mem and no chunks of it answer the join"),
-								errdetail("A range semi or anti join, or an outer, semi or anti join with a condition on its pairs, is not read in chunks."), errhint("Increase work_mem.")));
+								errdetail("A range semi, anti or left join, or an outer, semi or anti join with a condition on its pairs, is not read in chunks."), errhint("Increase work_mem.")));
 			r->keyed[d] = mode == SAGG_J_SEMI_EQUI || mode == SAGG_J_ANTI_EQUI || sift_star_keeps_fact(mode);
 			r->chunk[d] = 0;
 			r->in_keys[d] = mode == SAGG_J_SEMI_EQUI || mode == SAGG_J_ANTI_EQUI;

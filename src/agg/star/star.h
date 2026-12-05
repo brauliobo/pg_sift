@@ -94,11 +94,11 @@ sift_star_keeps_fact(SiftAggJoinMode mode)
 	return mode == SAGG_J_LEFT_EQUI || mode == SAGG_J_FULL_EQUI || mode == SAGG_J_RANGE_LEFT;
 }
 
-/* A dimension too big for its share of work_mem is read in chunks of its rows (agg/star/run.h): its keys alone tell which fact rows match a row, including inner and right range joins. A range semi or anti join and a key join that keeps or filters fact rows with an ON condition on the pairs need the whole dimension */
+/* A dimension too big for its share of work_mem is read in chunks of its rows (agg/star/run.h): its keys alone tell which fact rows match a row, including inner and right range joins. A range semi, anti or left join (its unmatched fact rows need every period) and a key join that keeps or filters fact rows with an ON condition on the pairs need the whole dimension */
 static inline bool
 sift_star_chunks(SiftAggJoinMode mode, bool on_pairs)
 {
-	return mode != SAGG_J_RANGE_SEMI && mode != SAGG_J_RANGE_ANTI && !(on_pairs && (sift_star_filters(mode) || sift_star_keeps_fact(mode)));
+	return mode != SAGG_J_RANGE_SEMI && mode != SAGG_J_RANGE_ANTI && mode != SAGG_J_RANGE_LEFT && !(on_pairs && (sift_star_filters(mode) || sift_star_keeps_fact(mode)));
 }
 
 typedef enum SiftStarCls

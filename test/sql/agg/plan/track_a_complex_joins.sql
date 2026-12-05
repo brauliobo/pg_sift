@@ -90,8 +90,47 @@ SET sift.enable_agg = on;
 WITH c1 AS (SELECT k, 10 / (id - 777) AS q FROM ta_f), c2 AS (SELECT k, sum(q) AS s FROM c1 GROUP BY k) SELECT a.k, a.s FROM c2 a JOIN c2 b USING (k) JOIN c1 USING (k);
 SET sift.enable_agg = off;
 WITH c1 AS (SELECT k, 10 / (id - 777) AS q FROM ta_f), c2 AS (SELECT k, sum(q) AS s FROM c1 GROUP BY k) SELECT a.k, a.s FROM c2 a JOIN c2 b USING (k) JOIN c1 USING (k);
+-- c2 over that c1 is read twice too: it stays a copy, so that neither a filter on its group key nor an aggregate the statement drops skips the division of c1
+SET sift.enable_agg = on;
+WITH c1 AS (SELECT k, 10 / (id - 777) AS q FROM ta_f), c2 AS (SELECT k, sum(q) AS s, count(*) AS c FROM c1 GROUP BY k)
+	SELECT a.k, a.s FROM c2 a JOIN c2 b ON a.k = b.k JOIN (SELECT k, sum(q) AS t FROM c1 GROUP BY k) x ON x.k = a.k WHERE a.k = -999;
+WITH c1 AS (SELECT k, 10 / (id - 777) AS q FROM ta_f), c2 AS (SELECT k, sum(q) AS s, count(*) AS c FROM c1 GROUP BY k)
+	SELECT a.k, a.c, b.c FROM c2 a JOIN c2 b ON a.k = b.k JOIN (SELECT k, sum(q) AS t FROM c1 GROUP BY k) x ON x.k = a.k;
+SET sift.enable_agg = off;
+WITH c1 AS (SELECT k, 10 / (id - 777) AS q FROM ta_f), c2 AS (SELECT k, sum(q) AS s, count(*) AS c FROM c1 GROUP BY k)
+	SELECT a.k, a.s FROM c2 a JOIN c2 b ON a.k = b.k JOIN (SELECT k, sum(q) AS t FROM c1 GROUP BY k) x ON x.k = a.k WHERE a.k = -999;
+WITH c1 AS (SELECT k, 10 / (id - 777) AS q FROM ta_f), c2 AS (SELECT k, sum(q) AS s, count(*) AS c FROM c1 GROUP BY k)
+	SELECT a.k, a.c, b.c FROM c2 a JOIN c2 b ON a.k = b.k JOIN (SELECT k, sum(q) AS t FROM c1 GROUP BY k) x ON x.k = a.k;
+RESET sift.enable_agg;
+-- the same chain without the division: both inline into the aggregate scans
+EXPLAIN (COSTS OFF) WITH c1 AS (SELECT k, v AS q FROM ta_f), c2 AS (SELECT k, sum(q) AS s, count(*) AS c FROM c1 GROUP BY k)
+	SELECT a.k, a.c, b.c FROM c2 a JOIN c2 b ON a.k = b.k JOIN (SELECT k, sum(q) AS t FROM c1 GROUP BY k) x ON x.k = a.k;
+
+-- 4. a range join with an equality key under a LEFT, RIGHT or anti join; bounds of a date at the largest finite date and 'infinity'; a LEFT JOIN of a join read with COALESCE
+BEGIN;
+SELECT 'LEFT @> + equi' AS q, * FROM ta_check($$SELECT p.label, count(*), sum(f.v) FROM ta_f f LEFT JOIN ta_p p ON p.r @> f.d AND f.k = p.k GROUP BY 1$$);
+SELECT 'NOT EXISTS @> + equi' AS q, * FROM ta_check($$SELECT f.k, count(*) FROM ta_f f WHERE NOT EXISTS (SELECT FROM ta_p p WHERE p.r @> f.d AND p.k = f.k) GROUP BY 1$$);
+SELECT 'RIGHT @> + equi' AS q, * FROM ta_check($$SELECT p.label, count(f.id) FROM ta_f f RIGHT JOIN ta_p p ON p.r @> f.d AND f.k = p.k GROUP BY 1$$);
+SELECT 'date BETWEEN the largest date' AS q, * FROM ta_check($$SELECT p.label, count(*) FROM ta_f f JOIN (VALUES ('x', date '2024-01-10', date '5874897-12-31'),
+	('y', date '5874897-12-31', 'infinity'::date), ('z', date '2024-02-01', 'infinity'::date)) p(label, lo, hi) ON f.d BETWEEN p.lo AND p.hi GROUP BY 1$$);
+SELECT 'date > the largest date' AS q, * FROM ta_check($$SELECT p.label, count(*) FROM ta_f f JOIN (VALUES ('x', date '5874897-12-31', 'infinity'::date),
+	('y', date '2024-01-10', date '5874897-12-31'), ('z', date '5874897-12-31', date '5874897-12-31')) p(label, lo, hi) ON f.d > p.lo AND f.d <= p.hi GROUP BY 1$$);
+SELECT 'COALESCE of a LEFT JOIN of a join' AS q, * FROM ta_check($$SELECT coalesce(d2.region, 'none') AS region, count(d2.id) AS cd, count(*) AS c FROM ta_f f
+	LEFT JOIN (ta_d1 d1 JOIN ta_d2 d2 ON d1.d2_id = d2.id AND d2.region <> 'r0') ON f.d1_id = d1.id GROUP BY 1$$);
+COMMIT;
+-- the periods of a LEFT range join that grew past work_mem after ANALYZE: no chunk of them answers the join
+CREATE TABLE ta_pb (label text, k int, r daterange) WITH (autovacuum_enabled = false);
+INSERT INTO ta_pb SELECT 'l' || g % 50, g % 3, daterange(date '2024-01-01' + g % 60, date '2024-01-01' + g % 60 + 3) FROM generate_series(1, 20) g;
+ANALYZE ta_pb;
+INSERT INTO ta_pb SELECT 'l' || g % 50, g % 3, daterange(date '2024-01-01' + g % 60, date '2024-01-01' + g % 60 + 3) FROM generate_series(21, 1000) g;
+BEGIN;
+SET LOCAL work_mem = '64kB';
+SELECT f.k, count(*) AS c, count(p.label) AS cl, sum(f.v) FROM ta_f f LEFT JOIN ta_pb p ON f.d <@ p.r WHERE f.id <= 2000 GROUP BY 1 ORDER BY 1;
+ROLLBACK;
+SET sift.enable_agg = off;
+SELECT f.k, count(*) AS c, count(p.label) AS cl, sum(f.v) FROM ta_f f LEFT JOIN ta_pb p ON f.d <@ p.r WHERE f.id <= 2000 GROUP BY 1 ORDER BY 1;
 RESET sift.enable_agg;
 
 DROP FUNCTION ta_check(text);
-DROP TABLE ta_f, ta_d1, ta_d2, ta_p;
+DROP TABLE ta_f, ta_d1, ta_d2, ta_p, ta_pb;
 RESET sift.agg_force;

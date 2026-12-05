@@ -154,7 +154,7 @@ dim_rels_ok(PlannerInfo *root, SiftAggJoinShape *sh)
 			rel = find_join_rel(root, d->rels);
 		if (rel != NULL && rel->lateral_relids != NULL)
 		{
-			if (!sift_agg_lateral_join_dim(root, root, NULL, rel, rel->relid, sh, i) || !sift_agg_dim_rel_ok(root, d->rel, sh->nd))
+			if (rel->reloptkind != RELOPT_BASEREL || !sift_agg_lateral_join_dim(root, root, NULL, rel, rel->relid, sh, i) || !sift_agg_dim_rel_ok(root, d->rel, sh->nd))
 				return false;
 		}
 		else if (rel == NULL || !sift_agg_dim_rel_readable(root, rel))
@@ -345,7 +345,7 @@ place_key(SiftAggJoinShape *sh, const RestrictInfo *ri, Node *arg, Node *other, 
 	const Node *probe = column != NULL ? (const Node *) column : arg;
 	const int	d = dim_key_of(sh, other, &key, &kexpr);
 
-	if (d < 0 || sift_agg_join_expr_role(sh, probe) == ROLE_NONE || sift_agg_join_expr_role(sh, probe) >= d)
+	if (d < 0 || sift_star_period(sh->dim[d].mode) || sift_agg_join_expr_role(sh, probe) == ROLE_NONE || sift_agg_join_expr_role(sh, probe) >= d)
 		return false;
 	return (column != NULL || sift_agg_pgexpr_plan_ok(NULL, (const Expr *) probe)) && sift_agg_join_clause_level_ok(ri, sh->dim[d].mode) && sift_agg_join_add_expr_key(&sh->dim[d], probe, key, kexpr, opno, inputcollid);
 }
@@ -612,6 +612,7 @@ pairs_ok(const SiftAggJoinShape *sh)
 	{
 		const SiftAggJoinDim *d = &sh->dim[i];
 
+		Assert(!sift_star_period(d->mode) || d->nkeys == 1);
 		if ((d->nkeys == 0 || d->on != NIL) && (sift_star_filters(d->mode) || sift_star_period(d->mode)))
 			return false;
 	}

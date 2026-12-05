@@ -295,7 +295,121 @@ ERROR:  division by zero
 SET sift.enable_agg = off;
 WITH c1 AS (SELECT k, 10 / (id - 777) AS q FROM ta_f), c2 AS (SELECT k, sum(q) AS s FROM c1 GROUP BY k) SELECT a.k, a.s FROM c2 a JOIN c2 b USING (k) JOIN c1 USING (k);
 ERROR:  division by zero
+-- c2 over that c1 is read twice too: it stays a copy, so that neither a filter on its group key nor an aggregate the statement drops skips the division of c1
+SET sift.enable_agg = on;
+WITH c1 AS (SELECT k, 10 / (id - 777) AS q FROM ta_f), c2 AS (SELECT k, sum(q) AS s, count(*) AS c FROM c1 GROUP BY k)
+	SELECT a.k, a.s FROM c2 a JOIN c2 b ON a.k = b.k JOIN (SELECT k, sum(q) AS t FROM c1 GROUP BY k) x ON x.k = a.k WHERE a.k = -999;
+ERROR:  division by zero
+CONTEXT:  sift index "public.ta_f_col"
+WITH c1 AS (SELECT k, 10 / (id - 777) AS q FROM ta_f), c2 AS (SELECT k, sum(q) AS s, count(*) AS c FROM c1 GROUP BY k)
+	SELECT a.k, a.c, b.c FROM c2 a JOIN c2 b ON a.k = b.k JOIN (SELECT k, sum(q) AS t FROM c1 GROUP BY k) x ON x.k = a.k;
+ERROR:  division by zero
+CONTEXT:  sift index "public.ta_f_col"
+SET sift.enable_agg = off;
+WITH c1 AS (SELECT k, 10 / (id - 777) AS q FROM ta_f), c2 AS (SELECT k, sum(q) AS s, count(*) AS c FROM c1 GROUP BY k)
+	SELECT a.k, a.s FROM c2 a JOIN c2 b ON a.k = b.k JOIN (SELECT k, sum(q) AS t FROM c1 GROUP BY k) x ON x.k = a.k WHERE a.k = -999;
+ERROR:  division by zero
+WITH c1 AS (SELECT k, 10 / (id - 777) AS q FROM ta_f), c2 AS (SELECT k, sum(q) AS s, count(*) AS c FROM c1 GROUP BY k)
+	SELECT a.k, a.c, b.c FROM c2 a JOIN c2 b ON a.k = b.k JOIN (SELECT k, sum(q) AS t FROM c1 GROUP BY k) x ON x.k = a.k;
+ERROR:  division by zero
+RESET sift.enable_agg;
+-- the same chain without the division: both inline into the aggregate scans
+EXPLAIN (COSTS OFF) WITH c1 AS (SELECT k, v AS q FROM ta_f), c2 AS (SELECT k, sum(q) AS s, count(*) AS c FROM c1 GROUP BY k)
+	SELECT a.k, a.c, b.c FROM c2 a JOIN c2 b ON a.k = b.k JOIN (SELECT k, sum(q) AS t FROM c1 GROUP BY k) x ON x.k = a.k;
+                      QUERY PLAN                      
+------------------------------------------------------
+ Hash Join
+   Hash Cond: (a.k = x.k)
+   ->  Merge Join
+         Merge Cond: (a.k = b.k)
+         ->  Sort
+               Sort Key: a.k
+               ->  Subquery Scan on a
+                     ->  Custom Scan (Sift Aggregate)
+                           Index: ta_f_col
+                           Strategy: Hashed
+                           Group Key: k
+                           Aggregates: count(*)
+         ->  Sort
+               Sort Key: b.k
+               ->  Subquery Scan on b
+                     ->  Custom Scan (Sift Aggregate)
+                           Index: ta_f_col
+                           Strategy: Hashed
+                           Group Key: k
+                           Aggregates: count(*)
+   ->  Hash
+         ->  Subquery Scan on x
+               ->  Custom Scan (Sift Aggregate)
+                     Index: ta_f_col
+                     Strategy: Hashed
+                     Group Key: k
+(26 rows)
+
+-- 4. a range join with an equality key under a LEFT, RIGHT or anti join; bounds of a date at the largest finite date and 'infinity'; a LEFT JOIN of a join read with COALESCE
+BEGIN;
+SELECT 'LEFT @> + equi' AS q, * FROM ta_check($$SELECT p.label, count(*), sum(f.v) FROM ta_f f LEFT JOIN ta_p p ON p.r @> f.d AND f.k = p.k GROUP BY 1$$);
+       q        | n | diff | sift 
+----------------+---+------+------
+ LEFT @> + equi | 5 |    0 | f
+(1 row)
+
+SELECT 'NOT EXISTS @> + equi' AS q, * FROM ta_check($$SELECT f.k, count(*) FROM ta_f f WHERE NOT EXISTS (SELECT FROM ta_p p WHERE p.r @> f.d AND p.k = f.k) GROUP BY 1$$);
+          q           | n | diff | sift 
+----------------------+---+------+------
+ NOT EXISTS @> + equi | 3 |    0 | f
+(1 row)
+
+SELECT 'RIGHT @> + equi' AS q, * FROM ta_check($$SELECT p.label, count(f.id) FROM ta_f f RIGHT JOIN ta_p p ON p.r @> f.d AND f.k = p.k GROUP BY 1$$);
+        q        | n | diff | sift 
+-----------------+---+------+------
+ RIGHT @> + equi | 7 |    0 | f
+(1 row)
+
+SELECT 'date BETWEEN the largest date' AS q, * FROM ta_check($$SELECT p.label, count(*) FROM ta_f f JOIN (VALUES ('x', date '2024-01-10', date '5874897-12-31'),
+	('y', date '5874897-12-31', 'infinity'::date), ('z', date '2024-02-01', 'infinity'::date)) p(label, lo, hi) ON f.d BETWEEN p.lo AND p.hi GROUP BY 1$$);
+               q               | n | diff | sift 
+-------------------------------+---+------+------
+ date BETWEEN the largest date | 2 |    0 | t
+(1 row)
+
+SELECT 'date > the largest date' AS q, * FROM ta_check($$SELECT p.label, count(*) FROM ta_f f JOIN (VALUES ('x', date '5874897-12-31', 'infinity'::date),
+	('y', date '2024-01-10', date '5874897-12-31'), ('z', date '5874897-12-31', date '5874897-12-31')) p(label, lo, hi) ON f.d > p.lo AND f.d <= p.hi GROUP BY 1$$);
+            q            | n | diff | sift 
+-------------------------+---+------+------
+ date > the largest date | 1 |    0 | t
+(1 row)
+
+SELECT 'COALESCE of a LEFT JOIN of a join' AS q, * FROM ta_check($$SELECT coalesce(d2.region, 'none') AS region, count(d2.id) AS cd, count(*) AS c FROM ta_f f
+	LEFT JOIN (ta_d1 d1 JOIN ta_d2 d2 ON d1.d2_id = d2.id AND d2.region <> 'r0') ON f.d1_id = d1.id GROUP BY 1$$);
+                 q                 | n | diff | sift 
+-----------------------------------+---+------+------
+ COALESCE of a LEFT JOIN of a join | 3 |    0 | t
+(1 row)
+
+COMMIT;
+-- the periods of a LEFT range join that grew past work_mem after ANALYZE: no chunk of them answers the join
+CREATE TABLE ta_pb (label text, k int, r daterange) WITH (autovacuum_enabled = false);
+INSERT INTO ta_pb SELECT 'l' || g % 50, g % 3, daterange(date '2024-01-01' + g % 60, date '2024-01-01' + g % 60 + 3) FROM generate_series(1, 20) g;
+ANALYZE ta_pb;
+INSERT INTO ta_pb SELECT 'l' || g % 50, g % 3, daterange(date '2024-01-01' + g % 60, date '2024-01-01' + g % 60 + 3) FROM generate_series(21, 1000) g;
+BEGIN;
+SET LOCAL work_mem = '64kB';
+SELECT f.k, count(*) AS c, count(p.label) AS cl, sum(f.v) FROM ta_f f LEFT JOIN ta_pb p ON f.d <@ p.r WHERE f.id <= 2000 GROUP BY 1 ORDER BY 1;
+ERROR:  a dimension of a star join does not fit work_mem and no chunks of it answer the join
+DETAIL:  A range semi, anti or left join, or an outer, semi or anti join with a condition on its pairs, is not read in chunks.
+HINT:  Increase work_mem.
+ROLLBACK;
+SET sift.enable_agg = off;
+SELECT f.k, count(*) AS c, count(p.label) AS cl, sum(f.v) FROM ta_f f LEFT JOIN ta_pb p ON f.d <@ p.r WHERE f.id <= 2000 GROUP BY 1 ORDER BY 1;
+ k |   c   |  cl   |  sum  
+---+-------+-------+-------
+ 0 | 29813 | 29762 | 89494
+ 1 | 30345 | 30294 | 90861
+ 2 | 30857 | 30806 | 92588
+(3 rows)
+
 RESET sift.enable_agg;
 DROP FUNCTION ta_check(text);
-DROP TABLE ta_f, ta_d1, ta_d2, ta_p;
+DROP TABLE ta_f, ta_d1, ta_d2, ta_p, ta_pb;
 RESET sift.agg_force;
