@@ -515,7 +515,7 @@ sift_agg_pgexpr_derive(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBat
 {
 	const Oid	restype = x->restype;
 	bool		native,
-				all_valid = true;
+				all_valid = bs->all_active;
 	MemoryContext old;
 
 	if (x->res_of != restype)

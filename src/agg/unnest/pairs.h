@@ -23,4 +23,20 @@ extern uint32 *sift_un_pairs_eidx(SiftUnPairs *p);
 /* The m pairs of pidx and eidx (SIFT_GATHER_NONE: a NULL element) into the pipe: fact the columns of the rows, elems the columns of the element */
 extern void sift_un_pairs_emit(SiftUnPairs *p, const SiftVec *fact, const SiftVec *elems, uint32 m);
 
+/* The inputs of the derivations of the pairs of a run: derivation k reads the nin[k] slots in[k], where the slots ncols .. ncols + nel are the columns of the element and ncols + nel + j derivation j */
+typedef struct SiftUnDeriveIns
+{
+	int			ncols;
+	int			nel;
+	int			nderive;
+	int			nin[SIFT_AGG_MAX_DERIVE];
+	const int  *in[SIFT_AGG_MAX_DERIVE];
+} SiftUnDeriveIns;
+
+/* on[k]: derivation k is computed for the pair of a row whose read raised (SiftAggPipe.late_row), which goes through the join only to raise its error: a key of a dimension or a condition of the
+ * join reads it, or a derivation they read does */
+extern void sift_un_derive_joined(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, bool *on);
+/* on[k]: derivation k is computed for the pair of a member whose cast raised: it reads no late column of the element e, nor a derivation that does, as PostgreSQL computes those with the cast */
+extern void sift_un_derive_unlate(const SiftAggXElem *e, const SiftUnDeriveIns *di, bool *on);
+
 #endif							/* SIFT_AGG_UNNEST_PAIRS_H */

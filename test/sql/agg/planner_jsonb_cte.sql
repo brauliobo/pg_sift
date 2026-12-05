@@ -296,10 +296,63 @@ SELECT * FROM check_query('scope members scan, raising WHERE', $q$
 $q$);
 SELECT * FROM check_query('scope route, WHERE that raises nothing', $q$
  SELECT ent.group_id, count(*) FROM events e JOIN tenant_entities p ON p.entity_id = e.entity_id JOIN entities ent ON ent.id = e.entity_id
- WHERE p.tenant_id = 7 AND 100 / (e.id + 1) > -1000 GROUP BY 1
+ WHERE p.tenant_id = 7 AND e.val > -1000 GROUP BY 1
 $q$);
 RESET enable_nestloop;
 RESET enable_mergejoin;
+
+-- A row whose read raises, against what the WHERE, the elements and the join drop first: rx 90001 fails the WHERE test, rx 90002 joins no dimension, rx 90003 has no element the
+-- lateral keeps; the member n of rx 90002 holds no integer
+CREATE TABLE rx (id int, dim_id int, metrics jsonb, items jsonb, tags jsonb);
+INSERT INTO rx SELECT i, 1 + i % 40, jsonb_build_object('main', i % 9 + 1),
+  CASE WHEN i % 3 = 0 THEN '[{"kind": "x", "n": "1"}]'::jsonb ELSE '[{"kind": "y", "n": "2"}]'::jsonb END, '[{"t": "a"}]'::jsonb
+FROM generate_series(1, 30000) i;
+INSERT INTO rx VALUES (90001, 1, '{"main": "bad"}', '[{"kind": "y", "n": "1"}]', '{"t": "obj"}'), (90002, 999, '{"main": "bad"}', '[{"kind": "x", "n": "bad"}]', '[{"t": "a"}]'),
+  (90003, 2, '{"main": "bad"}', '[{"kind": "z", "n": "1"}]', '[{"t": "a"}]');
+CREATE INDEX rx_col ON rx USING sift_col (id, dim_id, metrics, items, tags) WITH (paths = 'metrics.* float8, items[]{kind text, n text}, tags[]{t text}');
+VACUUM (FREEZE, ANALYZE) rx;
+-- the EXISTS of a FILTER runs on the rows the WHERE keeps
+SELECT * FROM check_query('FILTER EXISTS of a row the WHERE drops', $q$
+ SELECT d.kind, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM jsonb_to_recordset(f.tags) AS t(t text) WHERE t.t = 'a')) FROM rx f JOIN rdims d ON d.id = f.dim_id
+ WHERE jsonb_path_exists(f.items, '$[*] ? (@.kind == "x")') AND f.id <> 90002 GROUP BY 1
+$q$);
+-- a value computed from a member whose cast raised is computed with the cast: a pair the join drops raises nothing, one it keeps the cast's error
+SELECT * FROM check_query('derivation of a raising member the join drops', $q$
+ SELECT x ->> 'kind', sum(100 / num_nonnulls((x ->> 'n')::int)) FROM rx f JOIN rdims d ON d.id = f.dim_id CROSS JOIN LATERAL jsonb_array_elements(f.items) x GROUP BY 1
+$q$);
+SELECT * FROM check_query('derivation of a raising member the join keeps', $q$
+ SELECT x ->> 'kind', sum(100 / num_nonnulls((x ->> 'n')::int)) FROM rx f LEFT JOIN rdims d ON d.id = f.dim_id CROSS JOIN LATERAL jsonb_array_elements(f.items) x GROUP BY 1
+$q$);
+-- the cast of the row is computed after the quals of the element
+SELECT * FROM check_query('cast of a row the elements drop', $q$
+ SELECT e.kind, avg((f.metrics ->> 'main')::float8), count(*) FROM rx f CROSS JOIN LATERAL jsonb_to_recordset(f.items) AS e(kind text, n text)
+ WHERE e.kind IN ('x', 'y') AND f.id NOT IN (90001, 90002) GROUP BY 1
+$q$);
+-- an expression of the joined rows and a condition of an ON clause that is no key read the cast of a row the join keeps: its error, not one of their own
+SELECT * FROM check_query('joined expression of a raising row', $q$
+ SELECT d.kind, sum(coalesce(d.score, 1) + 100 / num_nonnulls((f.metrics ->> 'main')::float8)) FROM rx f LEFT JOIN rdims d ON d.id = f.dim_id WHERE f.id = 90002 OR f.id < 100 GROUP BY 1
+$q$);
+SELECT * FROM check_query('ON inequality of a raising row', $q$
+ SELECT d.kind, count(*) FROM rx f LEFT JOIN rdims d ON d.id = f.dim_id AND d.score < (f.metrics ->> 'main')::float8 WHERE f.id = 90003 OR f.id < 100 GROUP BY 1
+$q$);
+SELECT * FROM check_query('ON inequality of a raising row no key matches', $q$
+ SELECT d.kind, count(*) FROM rx f JOIN rdims d ON d.id = f.dim_id AND d.score < (f.metrics ->> 'main')::float8 WHERE f.id = 90002 OR f.id < 100 GROUP BY 1
+$q$);
+-- a raising WHERE of the fact table: no join filter nor key aggregate prunes its rows first
+SELECT * FROM check_query('join filter, raising WHERE', $q$
+ SELECT f.id FROM rx f JOIN rdims d ON d.id = f.dim_id WHERE d.id <= 3 AND (f.metrics ->> 'main')::float8 > 5
+$q$);
+SELECT * FROM check_query('join key aggregate, raising WHERE', $q$
+ SELECT f.dim_id, count(*) FROM rx f JOIN rdims d ON d.id = f.dim_id WHERE d.kind = 'k1' AND (f.metrics ->> 'main')::float8 > 5 GROUP BY 1
+$q$);
+-- an equality of a LEFT JOIN's ON clause that may raise is hashed for every row
+SELECT * FROM check_query('LEFT JOIN raising ON equality', $q$
+ SELECT d.kind, count(*) FROM rx f LEFT JOIN rdims d ON d.id = f.dim_id AND d.score = (f.metrics ->> 'main')::float8 WHERE f.id <> 90001 GROUP BY 1
+$q$);
+-- an integer sum that overflows may raise like a cast
+SELECT * FROM check_query('overflow in WHERE beside a join', $q$
+ SELECT d.kind, count(*) FROM rx f JOIN rdims d ON d.id = f.dim_id WHERE f.id::int8 + 9223372036854775807 > 0 GROUP BY 1
+$q$);
 
 SET client_min_messages = warning;
 DROP SCHEMA pjc CASCADE;

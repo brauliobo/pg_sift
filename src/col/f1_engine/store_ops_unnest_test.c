@@ -170,9 +170,9 @@ heap_stream_flags(UnRun *u, int s, const bool *elems, bool *yes, ErrorData **err
 	}
 }
 
-/* every test of the heap row: a jsonpath is the call itself, an EXISTS the test of the elements of its array */
+/* the tests of the heap row the WHERE needs (where), or those of its FILTER clauses alone: a jsonpath is the call itself, an EXISTS the test of the elements of its array */
 static void
-heap_flags(UnRun *u, bool *yes, bool *known, ErrorData **err)
+heap_flags(UnRun *u, bool where, bool *yes, bool *known, ErrorData **err)
 {
 	bool		elems[SIFT_AGG_XTESTS] = {0};
 	bool		streams[SIFT_AGG_XSTREAMS] = {0};
@@ -181,9 +181,11 @@ heap_flags(UnRun *u, bool *yes, bool *known, ErrorData **err)
 	{
 		bool		isnull;
 
+		if ((u->x->test[k].need != 0) != where)
+			continue;
 		known[k] = true;
 		yes[k] = false;
-		if (!u->flag_used[k] && u->x->test[k].need == 0)
+		if (!u->flag_used[k] && !where)
 			continue;
 		if (u->heap_test[k] != NULL)
 		{
@@ -217,20 +219,18 @@ sift_f1_unnest_tests_from_heap(UnRun *u, uint64 tag, uint32 row)
 	SiftVec		none[SIFT_AGG_XELEM_COLS] = {0};
 
 	if (kept)
-		heap_flags(u, yes, known, &err);
-	if (err != NULL)
+		heap_flags(u, true, yes, known, &err);
+	for (int k = 0; kept && k < u->ntests; k++)
+		kept = need_met(&u->x->test[k], yes[k], known[k]);
+	if (kept && err == NULL)
+		heap_flags(u, false, yes, known, &err);
+	if (kept && err != NULL)
 	{
 		for (int c = 0; c < u->nel; c++)
 			none[c].type = u->st[0].etype[c];
-		u->pidx[0] = row;
-		u->eidx[0] = SIFT_GATHER_NONE;
-		u->pipe->late_row = err;
-		sift_f1_unnest_emit_pairs(u, u->fv, none, 1);
-		u->pipe->late_row = NULL;
+		sift_f1_unnest_emit_late_row(u, none, row, err);
 		kept = false;
 	}
-	for (int k = 0; kept && k < u->ntests; k++)
-		kept = need_met(&u->x->test[k], yes[k], known[k]);
 	for (int k = 0; kept && k < u->ntests; k++)
 	{
 		if (!u->flag_used[k])

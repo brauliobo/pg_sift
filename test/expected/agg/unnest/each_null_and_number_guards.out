@@ -270,9 +270,9 @@ SELECT arm, slug, reason FROM sift.explain_why($q$
 	CROSS JOIN LATERAL jsonb_each(e.metrics) kv
 	WHERE t.tenant_id = 2 AND t.deleted_at IS NULL AND e.deleted_at IS NULL AND kv.value > '0'::jsonb
 	GROUP BY 1 $q$) WHERE arm = 'single';
-  arm   | slug  |                                                                                                                       reason                                                                                                                       
---------+-------+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- single | where | a condition of the WHERE or ON clause is not one the scan can test (a condition of the elements of the lateral function is not one the scan tests: a comparison of their columns with constants, or of the value of jsonb_each with 'null'::jsonb)
+  arm   | slug  |                                                        reason                                                        
+--------+-------+----------------------------------------------------------------------------------------------------------------------
+ single | where | a condition of the WHERE or ON clause is not one the scan can test (the index does not hold the column "deleted_at")
 (1 row)
 
 DROP TABLE events, tenant_entities;

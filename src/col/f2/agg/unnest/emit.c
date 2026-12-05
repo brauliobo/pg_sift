@@ -86,51 +86,59 @@ sift_f2_unnest_row_numbers(UnRun *u, uint32 m)
 	u->outv[u->row_slot] = (SiftVec) {.data = rows,.valid = u->out_valid[u->row_slot],.len = (uint16) m,.all_valid = true,.dense = true,.type = SVEC_I64};
 }
 
-static void
-join_slot(const UnRun *u, bool *joined, int slot)
-{
-	const int	k = slot - u->ncols - u->nel;
-
-	if (k >= 0 && k < u->spec->nderive)
-		joined[k] = true;
-}
-
-/* the derivations a key or a condition of the join reads, with the derivations they read */
-static void
-joined_derivations(const UnRun *u, bool *joined)
-{
-	for (int d = 0; d < u->x->ndims; d++)
-		for (int k = 0; k < u->x->dim[d].nkeys; k++)
-			if (sift_agg_xdim_key_is_col(&u->x->dim[d], k))
-				join_slot(u, joined, u->pipe->fslot[d][k]);
-	for (int i = 0; i < u->x->nrcol; i++)
-		join_slot(u, joined, u->pipe->rslot[i]);
-	for (int k = u->spec->nderive - 1; k >= 0; k--)
-		for (int c = 0; joined[k] && c < (u->spec->derive[k].kind == SVD_PG_EXPR ? u->pg[k]->nin : u->arith[k].nin); c++)
-			join_slot(u, joined, u->spec->derive[k].kind == SVD_PG_EXPR ? u->pgslot[k][c] : u->arith[k].in[c]);
-}
-
-/*
- * the derivations of the first m pairs, for those obs keeps. The pair of a row whose read raised (SiftAggPipe.late_row) goes through the join only to raise its error at the end: the derivations
- * the join reads are computed for it, the others for no pair, as a value PostgreSQL computes after the join must not raise first from the NULL the read left
- */
+/* the derivations of the first m pairs, for those obs keeps: those of u->derive_on for none */
 void
 sift_f2_unnest_derive_pairs(UnRun *u, uint32 m)
 {
 	const SiftBatchSel pairs = u->obs;
-	bool	   *joined = u->pipe->late_row != NULL ? palloc0(Max(u->spec->nderive, 1) * sizeof(bool)) : NULL;
 
-	if (joined != NULL)
-		joined_derivations(u, joined);
 	for (int k = 0; k < u->spec->nderive; k++)
 	{
-		u->obs = joined == NULL || joined[k] ? pairs : (SiftBatchSel) {.n_raw = pairs.n_raw};
+		u->obs = u->derive_on == NULL || u->derive_on[k] ? pairs : (SiftBatchSel) {.n_raw = pairs.n_raw};
 		if (u->spec->derive[k].kind == SVD_PG_EXPR)
 			pg_pairs(u, k);
 		else
 			sift_f2_unnest_arith_pairs(u, k, m);
 	}
 	u->obs = pairs;
+}
+
+static SiftUnDeriveIns
+derive_ins(const UnRun *u)
+{
+	SiftUnDeriveIns di = {.ncols = u->ncols,.nel = u->nel,.nderive = u->spec->nderive};
+
+	for (int k = 0; k < di.nderive; k++)
+	{
+		const bool	pg = u->spec->derive[k].kind == SVD_PG_EXPR;
+
+		di.nin[k] = pg ? u->pg[k]->nin : u->arith[k].nin;
+		di.in[k] = pg ? u->pgslot[k] : u->arith[k].in;
+	}
+	return di;
+}
+
+/* the m pairs of pidx and eidx with the derivations of on alone, to sink when it is given (the pipe's own after, even when the pairs raise) */
+static void
+emit_gated(UnRun *u, const SiftVec *fact, const SiftVec *ev, uint32 m, const bool *on, SiftAggBatchFn sink, void *sink_arg)
+{
+	const SiftAggBatchFn own = u->pipe->sink;
+	void	   *const own_arg = u->pipe->sink_arg;
+
+	u->derive_on = on;
+	u->pipe->sink = sink != NULL ? sink : own;
+	u->pipe->sink_arg = sink != NULL ? sink_arg : own_arg;
+	PG_TRY();
+	{
+		sift_f2_unnest_emit_pairs(u, fact, ev, m);
+	}
+	PG_FINALLY();
+	{
+		u->derive_on = NULL;
+		u->pipe->sink = own;
+		u->pipe->sink_arg = own_arg;
+	}
+	PG_END_TRY();
 }
 
 /* the pairs the columns of the pairs hold, the first m of them, on to the groups */
@@ -272,22 +280,23 @@ reach_late(void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *c
 		sift_agg_group_update(lp->u->pipe->group, bs, keyvec, argvec);
 }
 
-/* the pair of a member whose cast raised: raised when a condition of the join reads the member, else decided when it reaches the groups, gone with it when a join drops it */
+/*
+ * the pair of a member whose cast raised: raised when a condition of the join reads the member, else decided when it reaches the groups, gone with it when a join drops it; the derivations that
+ * read the member are computed with it, so not for the pair
+ */
 static void
 emit_late_pair(UnRun *u, const SiftVec *fact, const SiftVec *ev, uint32 row, uint32 k, ErrorData *err)
 {
 	LatePair	lp = {u, k, err, u->pipe->sink, u->pipe->sink_arg};
+	const SiftUnDeriveIns di = derive_ins(u);
+	bool		on[SIFT_AGG_MAX_DERIVE];
 
 	if (u->x->late_joined)
 		ThrowErrorData(err);
-
+	sift_un_derive_unlate(&u->x->elem, &di, on);
 	u->pidx[0] = row;
 	u->eidx[0] = k;
-	u->pipe->sink = reach_late;
-	u->pipe->sink_arg = &lp;
-	sift_f2_unnest_emit_pairs(u, fact, ev, 1);
-	u->pipe->sink = lp.sink;
-	u->pipe->sink_arg = lp.sink_arg;
+	emit_gated(u, fact, ev, 1, on, reach_late, &lp);
 }
 
 /* the pairs of the elements of a chunk of a row in ev: those the bitmap keeps (NULL: all); late[k]: the error of the cast of member k (NULL: none); returns how many it keeps */
@@ -408,20 +417,48 @@ heap_next(UnRun *u, HeapElems *h, SiftVec *ev)
 	return n;
 }
 
-/* the row of an EXISTS whose function raised: one pair with no element, which raises the error when it reaches the test (agg/pipe.h) */
+/*
+ * the row of an EXISTS whose function raised, or whose read raised: one pair with no element, which raises the error when it reaches the conditions of the join (agg/pipe.h); it goes through the
+ * join only for that, so the derivations the join reads alone are computed for it, as a value PostgreSQL computes after the join must not raise first from the NULL the read left
+ */
 static void
 emit_late_row(UnRun *u, const SiftVec *fact, const SiftVec *ev, uint32 row, ErrorData *err)
 {
+	const SiftUnDeriveIns di = derive_ins(u);
+	bool		on[SIFT_AGG_MAX_DERIVE];
+
+	sift_un_derive_joined(u->pipe, &di, on);
 	u->pidx[0] = row;
 	u->eidx[0] = SIFT_GATHER_NONE;
 	u->pipe->late_row = err;
-	sift_f2_unnest_emit_pairs(u, fact, ev, 1);
-	u->pipe->late_row = NULL;
+	PG_TRY();
+	{
+		emit_gated(u, fact, ev, 1, on, NULL, NULL);
+	}
+	PG_FINALLY();
+	{
+		u->pipe->late_row = NULL;
+	}
+	PG_END_TRY();
 }
 
-/* the pairs of the heap row the quals of the table keep: the array of the pairs taken apart, a chunk at a time */
+/* the pairs of the chunk a row whose read raised would make: the elements the quals of the element keep, and the members whose cast raised */
+static uint32
+chunk_kept(const uint64 *keep, ErrorData *const *late, uint32 nel)
+{
+	uint32		n = 0;
+
+	for (uint32 k = 0; k < nel; k++)
+		n += (late != NULL && late[k] != NULL) || keep == NULL || ((keep[k >> 6] >> (k & 63)) & 1);
+	return n;
+}
+
+/*
+ * the pairs of the heap row the quals of the table keep: the array of the pairs taken apart, a chunk at a time. read: the error of a read of the row (NULL: none), which PostgreSQL meets after
+ * the quals of the element: the row raises it as one pair at the end of the join when some element passes them, else nothing
+ */
 static void
-heap_pairs(UnRun *u, const SiftVec *fact, uint32 row)
+heap_pairs(UnRun *u, const SiftVec *fact, uint32 row, ErrorData *read)
 {
 	SiftVec		ev[SIFT_AGG_XELEM_COLS] = {0};
 	HeapElems	h;
@@ -444,9 +481,11 @@ heap_pairs(UnRun *u, const SiftVec *fact, uint32 row)
 		ErrorData **late;
 		const uint64 *keep = sift_agg_late_keep(u->probe, u->eev, u->st[0].rec, u->econtext, u->ccx, ev, nel, &late);
 
-		kept += emit_chunk(u, fact, ev, keep, nel, row, late);
+		kept += read != NULL ? chunk_kept(keep, late, nel) : emit_chunk(u, fact, ev, keep, nel, row, late);
 	}
-	if (u->x->elem.left && kept == 0)
+	if (read != NULL && (kept > 0 || u->x->elem.left))
+		emit_late_row(u, fact, ev, row, read);
+	else if (u->x->elem.left && kept == 0)
 	{
 		u->pidx[0] = row;
 		u->eidx[0] = SIFT_GATHER_NONE;
@@ -454,16 +493,20 @@ heap_pairs(UnRun *u, const SiftVec *fact, uint32 row)
 	}
 }
 
-/* a row whose array the index cannot hold: the array of its heap row taken apart */
+/* a row whose array the index cannot hold: the array of its heap row taken apart, the error of a read of its members held for its pairs (heap_pairs) when it has a lateral relation */
 void
 sift_f2_unnest_emit_heap_row(UnRun *u, const SiftVec *fact, uint64 tid, uint32 row)
 {
 	MemoryContext old = MemoryContextSwitchTo(u->rmt.root_cx);
+	ErrorData  *read = NULL;
 
 	if (heap_row_kept(u, tid))
 	{
-		heap_row_reads(u, row);
-		heap_pairs(u, fact, row);
+		if (u->x->row_tests)
+			heap_row_reads(u, row);
+		else
+			held_row_reads(u, row, &read);
+		heap_pairs(u, fact, row, read);
 	}
 	MemoryContextSwitchTo(old);
 	MemoryContextResetOnly(u->rmt.root_cx);
@@ -515,9 +558,12 @@ heap_stream_flags(UnRun *u, int s, const bool *elems, SiftVec (*outer)[SIFT_AGG_
 	}
 }
 
-/* every test of the heap row: a jsonpath is the call itself, an EXISTS the test of the elements of its stream; *err as heap_stream_flags gives it */
+/*
+ * the tests of the heap row the WHERE needs (where), or those of its FILTER clauses alone: a jsonpath is the call itself, an EXISTS the test of the elements of its stream; *err as
+ * heap_stream_flags gives it
+ */
 static void
-heap_flags(UnRun *u, bool *yes, bool *known, ErrorData **err)
+heap_flags(UnRun *u, bool where, bool *yes, bool *known, ErrorData **err)
 {
 	SiftVec		outer[SIFT_AGG_XTESTS][SIFT_AGG_XCMPS];
 	HeapCell	cell[SIFT_AGG_XTESTS][SIFT_AGG_XCMPS];
@@ -529,6 +575,8 @@ heap_flags(UnRun *u, bool *yes, bool *known, ErrorData **err)
 	{
 		bool		isnull;
 
+		if ((u->x->test[k].need != 0) != where)
+			continue;
 		known[k] = true;
 		yes[k] = false;
 		if (u->heap_test[k] != NULL)
@@ -555,9 +603,9 @@ need_met(const SiftAggXTest *xt, bool yes, bool known)
 }
 
 /*
- * a row the leaves cannot hold: its tests from the heap row, and when the statement keeps it the pair it is (row_tests) or the pairs of its elements, with its flags. Its members are read once
- * the tests of the WHERE keep it, as PostgreSQL tests them before it reaches the casts. The error of the function of its EXISTS, else of a read of a row of tests, is raised by its pair at the
- * end of the join (SiftJsonbOps.tests_raise_in_groups)
+ * a row the leaves cannot hold: its tests from the heap row, and when the statement keeps it the pair it is (row_tests) or the pairs of its elements, with its flags. The tests of the WHERE decide
+ * it first, as PostgreSQL tests them before it reaches the FILTER clauses and the casts: then those of the FILTER clauses alone and its members. The error of the function of its EXISTS, else of a
+ * read of a row of tests, is raised by its pair at the end of the join (SiftJsonbOps.tests_raise_in_groups); that of a read of a row of pairs by heap_pairs
  */
 void
 sift_f2_unnest_emit_test_heap_row(UnRun *u, uint64 tid, uint32 row)
@@ -571,19 +619,18 @@ sift_f2_unnest_emit_test_heap_row(UnRun *u, uint64 tid, uint32 row)
 	SiftVec		none[SIFT_AGG_XELEM_COLS] = {0};
 
 	if (kept)
-		heap_flags(u, yes, known, &err);
-	for (int k = 0; kept && err == NULL && k < u->ntests; k++)
+		heap_flags(u, true, yes, known, &err);
+	for (int k = 0; kept && k < u->ntests; k++)
 		kept = need_met(&u->x->test[k], yes[k], known[k]);
-	if (kept && (u->x->row_tests || err != NULL))
+	if (kept && err == NULL)
+		heap_flags(u, false, yes, known, &err);
+	if (kept)
 		held_row_reads(u, row, &read);
-	else if (kept)
-		heap_row_reads(u, row);
-	err = err != NULL ? err : read;
-	if (err != NULL)
+	if (kept && (err != NULL || (read != NULL && u->x->row_tests)))
 	{
 		for (int c = 0; c < u->nel; c++)
 			none[c].type = u->st[0].etype[c];
-		emit_late_row(u, u->fv, none, row, err);
+		emit_late_row(u, u->fv, none, row, err != NULL ? err : read);
 		kept = false;
 	}
 	for (int k = 0; kept && k < u->ntests; k++)
@@ -598,7 +645,7 @@ sift_f2_unnest_emit_test_heap_row(UnRun *u, uint64 tid, uint32 row)
 		sift_f2_unnest_emit_pairs(u, u->fv, NULL, 1);
 	}
 	else if (kept)
-		heap_pairs(u, u->fv, row);
+		heap_pairs(u, u->fv, row, read);
 	MemoryContextSwitchTo(old);
 	MemoryContextResetOnly(u->rmt.root_cx);
 }

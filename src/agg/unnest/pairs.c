@@ -6,6 +6,7 @@
 
 #include <stdalign.h>
 
+#include "agg/unnest/jsonb.h"
 #include "agg/unnest/pairs.h"
 #include "agg/vexpr/vexpr.h"
 
@@ -74,4 +75,46 @@ sift_un_pairs_emit(SiftUnPairs *p, const SiftVec *fact, const SiftVec *elems, ui
 	bs->all_active = true;
 	bs->has_sel = false;
 	sift_agg_pipe_run(p->pipe, p->out, bs);
+}
+
+static void
+mark_slot(const SiftUnDeriveIns *di, bool *on, int slot)
+{
+	const int	k = slot - di->ncols - di->nel;
+
+	if (k >= 0 && k < di->nderive)
+		on[k] = true;
+}
+
+void
+sift_un_derive_joined(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, bool *on)
+{
+	const SiftAggExt *x = pipe->spec->ext;
+
+	memset(on, 0, Max(di->nderive, 1) * sizeof(bool));
+	for (int d = 0; d < x->ndims; d++)
+		for (int k = 0; k < x->dim[d].nkeys; k++)
+			if (sift_agg_xdim_key_is_col(&x->dim[d], k))
+				mark_slot(di, on, pipe->fslot[d][k]);
+	for (int i = 0; i < x->nrcol; i++)
+		mark_slot(di, on, pipe->rslot[i]);
+	for (int k = di->nderive - 1; k >= 0; k--)
+		for (int c = 0; on[k] && c < di->nin[k]; c++)
+			mark_slot(di, on, di->in[k][c]);
+}
+
+void
+sift_un_derive_unlate(const SiftAggXElem *e, const SiftUnDeriveIns *di, bool *on)
+{
+	for (int k = 0; k < di->nderive; k++)
+	{
+		on[k] = true;
+		for (int c = 0; on[k] && c < di->nin[k]; c++)
+		{
+			const int	el = di->in[k][c] - di->ncols,
+						j = el - di->nel;
+
+			on[k] = !(el >= 0 && el < di->nel && sift_agg_elem_late(e, el)) && !(j >= 0 && j < k && !on[j]);
+		}
+	}
 }

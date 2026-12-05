@@ -270,7 +270,7 @@ sift_agg_arm_used(const char *arm)
 		arm_of(arm)->used = true;
 }
 
-/* the first reason stays, but for one about the shape of another form of the statement, or about the scan of a larger table than the one the first names */
+/* the first reason stays, but for one about the shape of another form of the statement, or about the scan of a larger table than the one the first names (an unsized one names none) */
 static void
 arm_refused(const char *arm, AggRefusal why, const char *detail, bool of_shape, double rows)
 {
@@ -279,7 +279,7 @@ arm_refused(const char *arm, AggRefusal why, const char *detail, bool of_shape, 
 	if (!noting_arms())
 		return;
 	a = arm_of(arm);
-	if (a->why != AGG_REFUSE_NONE && (of_shape || !a->of_shape) && (a->why_rows == 0 || rows <= a->why_rows))
+	if (a->why != AGG_REFUSE_NONE && (of_shape || !a->of_shape) && rows <= a->why_rows)
 		return;
 	a->why = why;
 	a->detail = detail != NULL ? MemoryContextStrdup(arms_cx, detail) : NULL;

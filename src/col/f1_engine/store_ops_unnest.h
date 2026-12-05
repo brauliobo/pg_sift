@@ -93,6 +93,7 @@ typedef struct UnRun
 	SiftAggPgExpr *pg[SIFT_AGG_MAX_DERIVE];	/* an SVD_PG_EXPR derivation: its evaluator, the vector of the pairs each of its inputs is, and its result */
 	int			pgslot[SIFT_AGG_MAX_DERIVE][SIFT_AGG_MAX_COLS];
 	SiftVxOut	pgout[SIFT_AGG_MAX_DERIVE];
+	const bool *derive_on;		/* the derivations a pair whose read raised computes (agg/unnest/pairs.h sift_un_derive_joined, sift_un_derive_unlate), NULL: all */
 	int			nel;			/* the columns of the element */
 	int			row_slot;		/* the slot of the number of the row of each pair, for an EXISTS over the elements (-1: none) */
 	bool		eused[SIFT_AGG_XELEM_COLS];	/* the statement reads the column; the others are read for the values their leaf cannot hold */
@@ -200,6 +201,8 @@ extern void sift_f1_unnest_heap_att(UnRun *u, AttrNumber att);
 /* a row the leaves cannot hold: the array of its heap row taken apart and its pairs; _loaded: of the row sift_f1_unnest_heap_load loaded */
 extern void sift_f1_unnest_emit_heap_row(UnRun *u, const SiftAggBatch *b, uint32 row);
 extern void sift_f1_unnest_emit_loaded_row(UnRun *u, uint32 row);
+/* The row of an EXISTS whose function raised err: one pair with no element (ev: the types of the columns of the element), which raises it when it reaches the conditions of the join */
+extern void sift_f1_unnest_emit_late_row(UnRun *u, const SiftVec *ev, uint32 row, ErrorData *err);
 /* the tests of the rows of the batch on the elements of each array (eb NULL: none, every row is decided from the heap), and the flags the statement reads */
 extern void sift_f1_unnest_decide_tests(UnRun *u, const SiftAggBatch *b, const SiftF1ElemBatch *const *eb);
 /* the rows of the batch with no lateral relation: the rows the tests keep are one pair each, those the leaves cannot hold are the heap's */

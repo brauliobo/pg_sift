@@ -442,6 +442,12 @@ sift_vn_derive(const SiftAggDerive *d, SiftVec *const *cond, const SiftVec *pref
 	bool		all_valid,
 				has_nan;
 
+	if (bs->n_active == 0)
+	{
+		memset(o->valid, 0, sizeof(o->valid));
+		o->vec = (SiftVec) {.data = o->data,.valid = o->valid,.len = n,.dense = true,.type = SVEC_NUM64,.scale = (int16) d->aux};
+		return;
+	}
 	for (int i = 0; i < nf; i++)
 	{
 		const int	c = nprefix + i;
