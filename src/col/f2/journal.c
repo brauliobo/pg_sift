@@ -24,14 +24,13 @@
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/meta.h"
 #include "core/page_io.h"
+#include "core/quarantine/quarantine.h"
 #include "core/ring.h"
 
 #define KJ_GEN			1
 #define KJ_HOLD_MAX		65536
 #define JH(p)			((SiftKeyJrnlHeader *) SiftPageGetData(p))
 #define JP(p)			((SiftKeyJrnlPage *) SiftPageGetData(p))
-
-/* ---- the pages ---- */
 
 static void
 header_seal(Page page)
@@ -368,7 +367,7 @@ flush_index(Relation index, Held *recs, int n)
 {
 	SiftKeyJrnlHeader h;
 
-	if (!read_header(index, &h))
+	if (sift_index_quarantined(index) || !read_header(index, &h))
 	{
 		held.flushed += n;
 		return;

@@ -1,0 +1,41 @@
+-- A table whose sift_col index has a damaged metapage keeps taking UPDATE and DELETE: the track_changes triggers do not read block 0 of an index out of service to learn its format,
+-- the key journal of a connected parent that left service in the transaction is not appended at its commit, and the join of a child reads the parent from the heap.
+CREATE EXTENSION pg_sift_test CASCADE;
+CREATE EXTENSION pg_sift_helpers;
+SET client_min_messages = warning;
+SET sift.on_corruption = quarantine;
+CREATE TABLE dim (k int PRIMARY KEY, a int, b int);
+INSERT INTO dim SELECT i, i % 7, i % 3 FROM generate_series(0, 699) i;
+CREATE TABLE ev (id int PRIMARY KEY, k int, v int);
+INSERT INTO ev SELECT i, i % 750, i % 11 FROM generate_series(1, 3000) i;
+CREATE INDEX dim_col ON dim USING sift_col (k, a, b);
+CREATE INDEX ev_col ON ev USING sift_col (id, k, v) WITH (connect = 'k -> dim(k)');
+ANALYZE dim, ev;
+
+SELECT sift._test_poke('dim_col', 0, 24, 0, 4) IS NULL AS poked;
+SELECT sift_helpers.statement_outcome(format($$ %s $$, q), ': ') AS write FROM unnest(ARRAY[
+	'UPDATE dim SET a = 9 WHERE k < 10', 'DELETE FROM dim WHERE k BETWEEN 20 AND 30', 'UPDATE dim SET k = k + 10000 WHERE k BETWEEN 40 AND 45',
+	'UPDATE dim SET b = 1 WHERE k BETWEEN 50 AND 60']) q;
+SELECT index, error_code FROM sift.quarantine;
+REINDEX INDEX dim_col;
+
+BEGIN;
+DELETE FROM dim WHERE k BETWEEN 100 AND 110;
+SELECT sift._test_poke('dim_col', 0, 24, 0, 4) IS NULL AS poked;
+SAVEPOINT s;
+SELECT sift_helpers.statement_outcome($$ UPDATE dim SET a = 9 WHERE k < 10 $$, ': ') AS detecting_write;
+ROLLBACK TO s;
+COMMIT;
+SELECT count(*) AS dim_rows FROM dim;
+SET sift.agg_force = on;
+CREATE TEMP TABLE agg AS SELECT dim.a, count(*), sum(ev.v) FROM ev JOIN dim ON dim.k = ev.k GROUP BY 1;
+SET sift.agg_force = off;
+SET sift.enable_agg = off;
+SELECT count(*) AS differ FROM ((TABLE agg EXCEPT SELECT dim.a, count(*), sum(ev.v) FROM ev JOIN dim ON dim.k = ev.k GROUP BY 1)
+	UNION ALL (SELECT dim.a, count(*), sum(ev.v) FROM ev JOIN dim ON dim.k = ev.k GROUP BY 1 EXCEPT TABLE agg)) d;
+RESET sift.enable_agg;
+
+DROP TABLE agg, ev, dim;
+DROP EXTENSION pg_sift_helpers;
+DROP EXTENSION pg_sift_test;
+DROP EXTENSION pg_sift;

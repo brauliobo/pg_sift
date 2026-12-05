@@ -18,6 +18,7 @@
 #include "col/scope/scope.h"
 #include "col/track_hear.h"
 #include "core/meta_peek.h"
+#include "core/quarantine/quarantine.h"
 #include "core/sql/sql.h"
 
 /* ---- the journal of a parent index ---- */
@@ -27,7 +28,7 @@
 bool
 sift_jrnl_on(Relation index)
 {
-	return JOURNAL_OF(index)->on(index);
+	return !sift_index_quarantined(index) && JOURNAL_OF(index)->on(index);
 }
 
 SiftConnWhy
@@ -161,7 +162,7 @@ sift_conn_route_format1(Relation heap, Relation index)
 	Oid			origin = RelationGetRelid(index);
 	List	   *children = sift_conn_children(origin);
 
-	if (children == NIL && (origin = sift_col_swap_origin(heap, index, true)) != InvalidOid)
+	if (children == NIL && (origin = sift_col_swap_origin(heap, index, false)) != InvalidOid)
 		children = sift_conn_children(origin);
 	foreach_oid(child, children)
 		if (major_of(child) == SIFT_FORMAT_MAJOR)

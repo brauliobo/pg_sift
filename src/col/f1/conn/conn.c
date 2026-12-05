@@ -321,7 +321,7 @@ sift_conn_build(Relation heap, Relation index)
 	List	   *children = sift_conn_children(origin);
 	AttrNumber	tag_att = InvalidAttrNumber;
 
-	if (children == NIL && (origin = sift_col_swap_origin(heap, index, true)) != InvalidOid)
+	if (children == NIL && (origin = sift_col_swap_origin(heap, index, false)) != InvalidOid)
 		children = sift_conn_children(origin);
 	if (children != NIL && sift_col_track_on(index))
 	{

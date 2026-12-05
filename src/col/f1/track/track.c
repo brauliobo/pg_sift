@@ -32,6 +32,7 @@
 #include "catalog/pg_trigger.h"
 #include "commands/trigger.h"
 #include "funcapi.h"
+#include "mb/pg_wchar.h"
 #include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "storage/bufmgr.h"
@@ -52,6 +53,7 @@
 
 #include "agg/stats.h"
 #include "core/maint/maint.h"
+#include "core/quarantine/quarantine.h"
 #include "col/f1/am.h"
 #include "col/track_hear.h"
 #include "core/ring.h"
@@ -269,6 +271,38 @@ repack_witness(Relation heap, Relation index, uint32 witness[2])
 	relation_close(orig, AccessShareLock);
 }
 
+static bool
+copies(Relation heap, Relation index, Relation orig)
+{
+	return orig->rd_rel->relkind == RELKIND_INDEX && orig->rd_rel->relam == index->rd_rel->relam && orig->rd_index->indrelid == RelationGetRelid(heap) &&
+		orig->rd_index->indnkeyatts == index->rd_index->indnkeyatts &&
+		memcmp(orig->rd_index->indkey.values, index->rd_index->indkey.values, orig->rd_index->indnkeyatts * sizeof(int16)) == 0;
+}
+
+/* PostgreSQL cuts the name of the original (at a character) so that <cut>_ccnew<N> fits in NAMEDATALEN - 1 bytes: the one valid index of the table it copies named <cut>... */
+static Oid
+cut_origin(Relation heap, Relation index, const char *cut)
+{
+	Oid			found = InvalidOid;
+	int			n = 0;
+
+	foreach_oid(cand, RelationGetIndexList(heap))
+	{
+		const char *name = get_rel_name(cand);
+		Relation	c;
+
+		if (cand == RelationGetRelid(index) || name == NULL || strncmp(name, cut, strlen(cut)) != 0 || (c = try_relation_open(cand, AccessShareLock)) == NULL)
+			continue;
+		if (c->rd_index->indisvalid && copies(heap, index, c))
+		{
+			found = cand;
+			n++;
+		}
+		relation_close(c, AccessShareLock);
+	}
+	return n == 1 ? found : InvalidOid;
+}
+
 /*
  * The index that a concurrent build replaces by this copy, on the same table (triggered: and it has its two triggers): REINDEX CONCURRENTLY (<name>_ccnew, <name>_ccnew1, ..., not valid yet) and
  * pg_repack --only-indexes (index_<oid>, in the schema of the table). They are the triggers of the index after the swap: PostgreSQL moves what depends on the old index to the new one,
@@ -285,10 +319,14 @@ sift_col_swap_origin(Relation heap, Relation index, bool triggered)
 
 	if (p != NULL && !index->rd_index->indisvalid)
 	{
+		char	   *cut = pnstrdup(name, p - name);
+
 		for (const char *d = p + strlen("_ccnew"); *d != '\0'; d++)
 			if (*d < '0' || *d > '9')
 				return InvalidOid;
-		origin = get_relname_relid(pnstrdup(name, p - name), RelationGetNamespace(index));
+		origin = get_relname_relid(cut, RelationGetNamespace(index));
+		if (!OidIsValid(origin) && strlen(name) >= NAMEDATALEN - MAX_MULTIBYTE_CHAR_LEN)
+			origin = cut_origin(heap, index, cut);
 	}
 	else if (strncmp(name, "index_", 6) == 0)
 	{
@@ -302,9 +340,7 @@ sift_col_swap_origin(Relation heap, Relation index, bool triggered)
 	if (!OidIsValid(origin) || origin == RelationGetRelid(index) || (orig = try_relation_open(origin, AccessShareLock)) == NULL)
 		return InvalidOid;
 	origin = InvalidOid;
-	if (orig->rd_rel->relkind == RELKIND_INDEX && orig->rd_rel->relam == index->rd_rel->relam && orig->rd_index->indrelid == RelationGetRelid(heap) &&
-		orig->rd_index->indnkeyatts == index->rd_index->indnkeyatts &&
-		memcmp(orig->rd_index->indkey.values, index->rd_index->indkey.values, orig->rd_index->indnkeyatts * sizeof(int16)) == 0)
+	if (copies(heap, index, orig))
 	{
 		sift_col_hear_read(RelationGetRelid(heap), orig, sift_col_hear_find(orig, sift_col_track_ctid(orig)), h);
 		if (!triggered || (h[0].whole && h[1].whole))
@@ -529,7 +565,8 @@ sift_col_track_rechain(Oid relid)
 			{
 				Relation	index = index_open(ioid, RowExclusiveLock);
 
-				if (index->rd_rel->relkind == RELKIND_INDEX && sift_col_is_index(index) && sift_col_format_major(index) == SIFT_FORMAT_MAJOR &&
+				if (index->rd_rel->relkind == RELKIND_INDEX && sift_col_is_index(index) && !sift_index_quarantined(index) &&
+					sift_col_format_major(index) == SIFT_FORMAT_MAJOR &&
 					sift_col_track_on(index))
 					rechain_index(heap, index);
 				index_close(index, NoLock);

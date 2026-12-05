@@ -16,6 +16,7 @@
 
 #include "col/am.h"
 #include "core/meta_peek.h"
+#include "core/quarantine/quarantine.h"
 
 PG_FUNCTION_INFO_V1(sift_col_track_old_rows);
 
@@ -54,6 +55,21 @@ served_end(XactEvent event, void *arg)
 	served = NULL;
 }
 
+/* The table of the format of the index the trigger serves (format major 1 for none); NULL for an index out of service, whose block 0 may not say its format: its writes are skipped */
+static const SiftColFormatOps *
+served_ops(Oid indexoid)
+{
+	Relation	index = OidIsValid(indexoid) ? try_index_open(indexoid, AccessShareLock) : NULL;
+	const SiftColFormatOps *ops = sift_col_ops_of_major(SIFT_FORMAT_MAJOR);
+
+	if (index == NULL)
+		return ops;
+	if (index->rd_rel->relam == sift_col_am_oid())
+		ops = sift_quarantine_skips(index, SIFT_SKIP_WRITE) ? NULL : sift_col_ops(index);
+	index_close(index, AccessShareLock);
+	return ops;
+}
+
 SiftColTrackEntry *
 sift_col_track_entry(Oid trigger)
 {
@@ -87,10 +103,9 @@ sift_col_track_entry(Oid trigger)
 	{
 		uint64		generation = served_generation;
 		Oid			index = sift_col_track_trigger_index(trigger);
-		uint16		major = OidIsValid(index) ? sift_col_index_oid_format(index) : 0;
 
 		entry->index = index;
-		entry->ops = sift_col_ops_of_major(major ? major : SIFT_FORMAT_MAJOR);
+		entry->ops = served_ops(index);
 		entry->generation = generation;
 #ifdef SIFT_TESTING
 		entry->muted = false;
@@ -111,7 +126,7 @@ sift_col_track_old_rows(PG_FUNCTION_ARGS)
 	TriggerData *td = (TriggerData *) fcinfo->context;
 	const SiftColFormatOps *ops = CALLED_AS_TRIGGER(fcinfo) ? sift_col_track_entry(td->tg_trigger->tgoid)->ops : &sift_col_f1_ops;
 
-	return ops->track_trigger(fcinfo);
+	return ops == NULL ? PointerGetDatum(NULL) : ops->track_trigger(fcinfo);
 }
 
 void
