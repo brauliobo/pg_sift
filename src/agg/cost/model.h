@@ -12,7 +12,10 @@
 #include "nodes/nodes.h"
 
 #define SIFT_DIRECT_MAX			65536
+/* the bytes of a table of groups the private cache of a core holds, and the last level cache: past the first a lookup starts missing, past the second each one costs SIFT_LLC_MISS_FACTOR */
+#define SIFT_L2_EST_BYTES		(512.0 * 1024.0)
 #define SIFT_LLC_EST_BYTES		(16.0 * 1024.0 * 1024.0)
+#define SIFT_LLC_MISS_FACTOR	2.5
 /* the part of a worker that is not lost to the barrier of the two-phase merge and the traffic of the shared partitions */
 #define SIFT_PAR_EFFICIENCY		0.85
 /* a parallel plan must be this much cheaper than the serial one: the launch of the workers and the merge of their groups cost tens of milliseconds the plan prices only in part */

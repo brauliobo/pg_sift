@@ -5,6 +5,7 @@
 
 #include "catalog/pg_namespace_d.h"
 #include "catalog/pg_statistic.h"
+#include "catalog/pg_statistic_ext_d.h"
 #include "catalog/pg_type_d.h"
 #include "datatype/timestamp.h"
 #include "nodes/nodeFuncs.h"
@@ -747,6 +748,16 @@ mixed_groups(PlannerInfo *root, const List *group_exprs, double *d, double rows)
 	return Min(multi, all);
 }
 
+/* the table has extended statistics of its distinct values (CREATE STATISTICS ... (ndistinct)): PostgreSQL's count of the groups of several keys knows how they depend on each other */
+static bool
+ndistinct_stats(const RelOptInfo *rel)
+{
+	foreach_node(StatisticExtInfo, st, rel->statlist)
+		if (st->kind == STATS_EXT_NDISTINCT)
+			return true;
+	return false;
+}
+
 double
 sift_agg_card_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, const List *group_exprs, double rows)
 {
@@ -769,5 +780,9 @@ sift_agg_card_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix,
 	list_free(cq.rest);
 	if (n > 0 && known == 0)
 		return -1;
-	return known < n ? mixed_groups(root, group_exprs, d, rows) : n == 0 ? 1.0 : sift_card_ndv_multi(d, n, rows, 0);
+	if (known < n)
+		return mixed_groups(root, group_exprs, d, rows);
+	if (n > 1 && ndistinct_stats(rel))
+		return Min(sift_card_ndv_multi(d, n, rows, 0), estimate_num_groups(root, (List *) group_exprs, rows, NULL, NULL));
+	return n == 0 ? 1.0 : sift_card_ndv_multi(d, n, rows, 0);
 }

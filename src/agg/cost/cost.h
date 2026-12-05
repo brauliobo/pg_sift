@@ -26,6 +26,7 @@ typedef struct SiftAggCostIn
 	double		groups;
 	double		f_join;			/* star-join fanout (>= 1.0; 0 treated as 1.0) */
 	int			ncols_read;		/* the attributes of the host the statement reads: keys, aggregate arguments, quals */
+	int			natts;			/* the attributes of the relation, which its pages hold alike */
 } SiftAggCostIn;
 
 extern double sift_agg_key_pg_ndv(Oid relid, bool is_table, int attno, double rows);

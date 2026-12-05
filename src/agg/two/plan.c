@@ -24,6 +24,8 @@
 #include "utils/selfuncs.h"
 
 #include "agg/plan_id.h"
+#include "agg/cost/card.h"
+#include "agg/cost/cost.h"
 #include "agg/datum.h"
 #include "agg/ht/generic.h"
 #include "agg/ht/ht.h"
@@ -585,6 +587,22 @@ outer_parallel_safe(const TwoPlan *t, RelOptInfo *output_rel, List *having)
 		ops_parallel_safe(t);
 }
 
+/* What the fold of the cells pays beyond its lookups: the conditions of the join to the spine on each joined cell, the HAVING of each group it folds (groups: those the HAVING keeps), and
+ * the spill of the groups the hash memory does not hold */
+static Cost
+fold_cost(const TwoPlan *t, List *having, double cells, double groups)
+{
+	QualCost	join,
+				test;
+	double		need;
+
+	cost_qual_eval(&join, list_concat_copy(t->spine.match_quals, t->spine.post_quals), t->root);
+	cost_qual_eval(&test, having, t->root);
+	groups /= having == NIL ? 1.0 : Max(sift_agg_quals_sel(t->root, having, 0), 1.0 / Max(cells, 1.0));
+	return join.startup + test.startup + cells * join.per_tuple + groups * test.per_tuple +
+		sift_agg_group_spill_cost(t->spec, groups, cells, &need);
+}
+
 /*
  * The arms as they cost, and the fold of their cells into the outer groups: a hash lookup and a fold for each key and aggregate, as PostgreSQL's grouping prices them, without
  * the Append and the grouping node above the arms. An arm gives the cells its scan estimates (add_arm), not the rows PostgreSQL guesses of its sub-select (100 a call of a function that
@@ -619,7 +637,7 @@ add_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having)
 		arms = lappend(arms, t->spine.path);
 		cells = t->input->rows * cells / Max(pg_cells, 1.0);
 	}
-	cp->path.startup_cost += cells * cpu_operator_cost * (t->spec->nkeys + t->spec->naggs);
+	cp->path.startup_cost += cells * cpu_operator_cost * (t->spec->nkeys + t->spec->naggs) + fold_cost(t, having, cells, groups);
 	if (sorted && groups > 1)
 		cp->path.startup_cost += 2.0 * cpu_operator_cost * groups * log2(groups);
 	cp->path.pathtype = T_CustomScan;

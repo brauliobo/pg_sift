@@ -5,6 +5,8 @@
 /* check-memory: allow-allocs the constant keys of one statement */
 #include "postgres.h"
 
+#include <math.h>
+
 #include "catalog/pg_type_d.h"
 #include "common/int.h"
 #include "lib/qunique.h"
@@ -126,19 +128,26 @@ const_int_keys(const Expr *expr, int64 *stk, int stk_cap, int64 **out)
 	return (int) qunique(keys, k, sizeof(int64), cmp_i64);
 }
 
-/* Estimate granule share from manifest/card stats without opening the scope chunk tree at plan time */
+/*
+ * The share of the granules the router keeps for keys whose rows are row_share of the facts, from the statistics of the index without opening the summary: the share of the rows where the rows of
+ * a member gather in few granules, the granules rows spread at random reach (Yao) where they spread, and at least one granule. The zones of the member say how far they spread: from each zone
+ * spanning its own granule's share of the range (sorted by the member) to every zone spanning all of it. The router reads every granule above ROUTE_SHARE_MAX.
+ */
 static double
 card_route_share(const SiftCardStatsView *v, Oid indexoid, int member_col, double row_share)
 {
 	const int	leaf = member_col > 0 ? sift_agg_rel_card_leaf(indexoid, member_col - 1) : -1;
 	const SiftColCardStats *cs = leaf >= 0 ? sift_card_col(v, (uint32) leaf) : NULL;
-	double		est;
+	double		granules,
+				spread,
+				est;
 
 	if (route_refused(v == NULL || cs == NULL || v->total_granules == 0, "no_card_stats") || route_refused(row_share < 0.0 || row_share >= 1.0, "est_share >= 1"))
 		return 1.0;
-	if (route_refused(cs->zone_overlap_ratio >= ROUTE_SHARE_MAX, "zone_overlap > 0.60"))
-		return 1.0;
-	est = Min(row_share + Max(cs->zone_overlap_ratio, 1.0 / (double) v->total_granules), 1.0);
+	granules = (double) v->total_granules;
+	spread = granules > 1.0 ? Min(Max((cs->zone_overlap_ratio - 1.0 / granules) / (1.0 - 1.0 / granules), 0.0), 1.0) : 0.0;
+	est = (1.0 - spread) * row_share - spread * expm1(Max((double) v->total_live_rows, 1.0) / granules * log1p(-row_share));
+	est = Min(est + 1.0 / granules, 1.0);
 	return route_refused(est > ROUTE_SHARE_MAX, "est_share > 0.60") ? 1.0 : est;
 }
 

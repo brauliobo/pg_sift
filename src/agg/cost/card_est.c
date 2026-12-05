@@ -398,6 +398,19 @@ outside(const SiftCardZone *z, int64 lo, int64 hi)
 	return hi < z->min || lo > z->max;
 }
 
+/* the distinct values of the leaf a zone holds: the leaf's own spread over its range, at most the integers of the zone and its rows that are not NULL; the integers of the zone without counts */
+static double
+zone_ndv(const SiftColCardStats *cs, const SiftCardZone *z, uint32 nrows)
+{
+	const double width = (double) z->max - (double) z->min + 1.0,
+				rows = Max((double) nrows - (double) z->nnull, 1.0);
+	double		d = width;
+
+	if ((cs->flags & (SIFT_CSTAT_HAS_NDV | SIFT_CSTAT_HAS_RANGE)) == (SIFT_CSTAT_HAS_NDV | SIFT_CSTAT_HAS_RANGE))
+		d = width * Max(cs->ndv_est, 1.0) / Max((double) cs->max_i64 - (double) cs->min_i64 + 1.0, 1.0);
+	return Min(Max(d, 1.0), Min(width, rows));
+}
+
 /*
  * key = ANY ($1): the chance that the granule holds one of the values of a list the planner does not know, taken as single_in's count of distinct values of the leaf drawn at
  * random: a zone that spans d of them holds one with 1 - (1 - d / ndv)^k
@@ -406,15 +419,12 @@ static double
 param_list_hit(const SiftColCardStats *cs, const SiftCardZone *z, uint32 nrows)
 {
 	const double ndv = (cs->flags & SIFT_CSTAT_HAS_NDV) ? Max(cs->ndv_est, 1.0) : 0;
-	double		d;
 
 	if (z->nnull >= nrows)
 		return 0;
 	if (ndv == 0 || !(cs->flags & SIFT_CSTAT_HAS_RANGE))
 		return 1;
-	d = ((double) z->max - (double) z->min + 1.0) * ndv / Max((double) cs->max_i64 - (double) cs->min_i64 + 1.0, 1.0);
-	d = Min(Max(d, 1.0), Min(ndv, (double) nrows));
-	return 1.0 - pow(1.0 - d / ndv, Min(PARAM_IN_MAX, ndv * PARAM_IN_FRACTION));
+	return 1.0 - pow(1.0 - zone_ndv(cs, z, nrows) / ndv, Min(PARAM_IN_MAX, ndv * PARAM_IN_FRACTION));
 }
 
 /* the zone tells the predicate of every row of the granule: one value and no NULL for a comparison, every document or none for a key test */
@@ -452,7 +462,7 @@ zone_shared(const SiftCardZone *z)
 }
 
 static double
-zone_sel(const SiftCardPred *p, const PredVals *pv, const SiftCardZone *z, uint32 nrows, double single)
+zone_sel(const SiftCardPred *p, const SiftColCardStats *cs, const PredVals *pv, const SiftCardZone *z, uint32 nrows, double single)
 {
 	const uint32 nonnull = nrows > z->nnull ? nrows - z->nnull : 0;
 	const double nn_frac = frac_of(nonnull, nrows);
@@ -477,7 +487,7 @@ zone_sel(const SiftCardPred *p, const PredVals *pv, const SiftCardZone *z, uint3
 
 				if (at == pv->n || (int64) pv->vals[at] > z->max)
 					return 0;
-				return Max(single, nn_frac * Min(zone_vals(pv, at, z->max) / ((double) z->max - (double) z->min + 1.0), 1.0));
+				return Max(single, nn_frac * Min(zone_vals(pv, at, z->max) / zone_ndv(cs, z, nrows), 1.0));
 			}
 			return single;
 		case SCP_RANGE:
@@ -677,7 +687,7 @@ estimate(const SiftCardStatsView *s, const SiftCardQuery *q, SiftCardEst *out, V
 				const SiftCardZone z = pr->col < s->ncols && pr->kind != SCP_SCOPE_IN ? sift_card_zone(s, pr->col, g) : (SiftCardZone) {0};
 
 				pj[i] = pr->col < s->ncols && pr->kind != SCP_SCOPE_IN ?
-					zone_sel(pr, &pv[i], &z, sgr->nrows, sg[i].sel) : sg[i].sel;
+					zone_sel(pr, &s->cols[pr->col], &pv[i], &z, sgr->nrows, sg[i].sel) : sg[i].sel;
 				out->shared[i] |= pj[i] > 0 && zone_valued(pr) && pr->col < s->ncols && zone_shared(&z);
 				if (pj[i] <= 0)
 					pg = 0;
