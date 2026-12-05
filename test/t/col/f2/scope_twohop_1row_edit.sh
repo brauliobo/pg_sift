@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # A scope of two paths whose via relation has only its (group, member) btree, read after one-row edits: a read of the members of a key probes that btree index only on the vacuumed
 # via relation and, outside SERIALIZABLE, keeps the members of each group for the next statement of the snapshot; keys past work_mem stop the probe, and the read says so.
-# A backend that has read a key reads it again after an edit of the via relation or of the links with the changes (Summary Coverage: Corrected with changes), asking the journals and
+# A clean read is current and probes no member of the key. A backend that has read a key reads it again after an edit of the via relation or of the links with the changes (Summary Coverage: Corrected with changes), asking the journals and
 # the btrees for the edited members only, and keeps the pairs of the key it reads when hundreds of members of other keys changed, also when it had to load every pair. Every read answers as the join does.
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
-plan 17
+plan 18
 
 n=f2_twohop_edit
 node_init "$n" 6 "autovacuum = off
@@ -75,14 +75,18 @@ check "a key within work_mem answers as the join" test "$out" == t
 out=$(sql "$n" "SET work_mem = '64kB'" "SELECT (count(*), sum(val))::text FROM facts f WHERE sift.in_scope('facts_col'::regclass, 'k', f.m, ARRAY[1, 2, 3]::int8[])" 2>&1)
 check "keys past work_mem stop the probe of their groups" grep -q "more than work_mem (64 kB)" <<<"$out"
 
-# a backend that read key 1 reads it again after a one-row edit of the via relation, then of the links: with the changes, the edited members only
+# a clean read of key 1 is Current without a probe of its members; after a member moves into key 1, a backend that read it reads it again after a one-row edit of the via
+# relation, then of the links: with the changes, the edited members only
+clean=$(sql "$n" "$rq")
+check "a clean read is current without a probe of the members of the key" test "$(field 1 "$clean")|$(field 2 "$clean")" == "t|Current" -a "$(field 3 "$clean")" -lt 20
+sql "$n" "UPDATE members SET g = 21 WHERE m = 6" >/dev/null || bail "move of a member into the key failed"
 warm=$(sql "$n" "$rq" "$rq")
 cold=$(sed -n 1p <<<"$warm")
 base=$(sed -n 2p <<<"$warm")
-check "the first read probes the members of the key" test "$(field 3 "$cold")" -ge 20
+check "the first read after the move probes the members of the key, with the changes" test "$(field 1 "$cold")|$(field 2 "$cold")" == "t|Corrected with changes" -a "$(field 3 "$cold")" -ge 20
 sess_open "$n" w
 sess_say w "SELECT 'w0:' || ($rq);"
-sql "$n" "UPDATE members SET g = 21 WHERE m = 1" >/dev/null || bail "edit of the via relation failed"
+sql "$n" "UPDATE members SET g = 21 WHERE m = 7" >/dev/null || bail "edit of the via relation failed"
 sess_say w "SELECT 'w1:' || ($rq);"
 sql "$n" "INSERT INTO links VALUES (2000, 1, 70001, NULL)" >/dev/null || bail "edit of the links failed"
 sess_say w "SELECT 'w2:' || ($rq);"
@@ -97,7 +101,6 @@ for e in "via relation:$w1" "links:$w2"; do
 done
 out=$(sql "$n" "$rq")
 check "fresh backend after the edits: answers as the join, with the changes" test "$(field 1 "$out")|$(field 2 "$out")" == "t|Corrected with changes"
-
 # without a btree led by the key, a read loads every pair; when 400 members of key 3 move between its groups, past the edits a backend tells for every key, it keeps the pairs
 # of key 1 for the next statement, which then asks for the edited members only
 sql "$n" "DROP INDEX links_key" "UPDATE members SET g = 23 WHERE g = 3" "UPDATE members SET g = 63 WHERE g = 43" >/dev/null || bail "churn failed"

@@ -624,7 +624,7 @@ load_partitions(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftScope
 	SiftF2KeySet ks;
 	bool		ks_empty = false,
 				ok = true;
-	const bool	use_ks = sift_f2s_slab_keyset(p, &f, &ks, &ks_empty);
+	const bool	use_ks = sift_f2s_slab_keyset(p, mr, &f, &ks, &ks_empty);
 	const SiftScopeReadMask *mask = NULL;
 	const bool	have_mask = p->nfkeys > 0 && p->nchanged == 0 && m != NULL && sift_f2s_pend_need_mask(p, mr);
 	bool	   *wanted = palloc0(Max(mr->n, 1));
@@ -889,8 +889,7 @@ added_open(SiftF2ScopeParts *p, const SiftManifestRead *mr, MemoryContext cx, ui
 	const SiftF2Rel f = sift_f2_store_rel(p->store);
 	SiftF2KeySet ks;
 	bool		ks_empty = false,
-				use_ks = false,
-				any_slab = false;
+				use_ks;
 
 	*ok = true;
 	if (sift_scope_span_empty(p->added_span))
@@ -903,10 +902,7 @@ added_open(SiftF2ScopeParts *p, const SiftManifestRead *mr, MemoryContext cx, ui
 		a = sift_f2s_rowset_new(p, true);
 		*ok = added_parts_rows(a, p);
 	}
-	for (int k = 0; k < mr->n && !any_slab; k++)
-		any_slab = mr->entries[k].l0_slab_blk != InvalidBlockNumber;
-	if (any_slab)
-		use_ks = sift_f2s_slab_keyset(p, &f, &ks, &ks_empty);
+	use_ks = sift_f2s_slab_keyset(p, mr, &f, &ks, &ks_empty);
 	for (int k = 0; *ok && !ks_empty && k < mr->n; k++)
 	{
 		if (mr->entries[k].l0_slab_blk == InvalidBlockNumber)
