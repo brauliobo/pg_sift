@@ -128,6 +128,18 @@ extern void sift_idix_rebuild(uint32 **ht, uint32 *cap, const void *base, Size s
 extern void sift_idix_note(uint32 *ht, uint32 cap, const void *base, Size stride, uint32 slot);
 extern int32 sift_idix_find(const uint32 *ht, uint32 cap, const void *base, Size stride, int32 id);
 
+/* The order of the object a builder's parts end up in, where its rings break ties of time: by the rank of the part of a granule, then by granule */
+typedef struct SiftTopKOrder
+{
+	uint32	   *base;			/* the first granule of each part, ascending */
+	uint32	   *rank;			/* of each part */
+	uint32		nparts;
+	uint32		cap;
+} SiftTopKOrder;
+
+/* Appends the part whose first granule is base (above those before it), allocating in cx */
+extern void sift_topk_order_add(SiftTopKOrder *o, MemoryContext cx, uint32 base, uint32 rank);
+
 /* the ring of a key under construction: a min-heap of the newest depth rows (0: SIFT_SCOPE_TOPK_CAP), its array grown 4, 16, depth as the key gets rows */
 typedef struct SiftTopKHeap
 {
@@ -137,6 +149,7 @@ typedef struct SiftTopKHeap
 	bool		dropped;		/* a row went by that the heap did not keep */
 	uint64		excl_bits;
 	SiftScopeNewest *e;
+	const SiftTopKOrder *order; /* NULL: ties of time by granule */
 } SiftTopKHeap;
 
 typedef struct SiftMonthMapEntry
@@ -173,6 +186,8 @@ extern void sift_topk_read(const char *slot, uint32 n, bool wide, SiftScopeNewes
 /* The set entries of the ring, compact or wide, newest first, and no more bytes; returns the entries */
 extern uint32 sift_topk_write(const SiftTopKHeap *h, bool wide, StringInfo out);
 extern uint32 sift_topk_entry_size(bool wide);
+/* The rings of b break ties of time in order, which its caller owns and extends as it adds parts */
+extern void sift_scope_build_ring_order(SiftScopeBuild *b, const SiftTopKOrder *order);
 
 /* The rings of an object: the count its header says (1 for a header without a description) */
 extern uint32 sift_hdr_rings(const SiftScopeMetaHeader *hdr);

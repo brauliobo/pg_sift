@@ -483,14 +483,15 @@ worker_builders_init(SiftF2ScopeFuse *fz, SiftF2Store *store)
 		spec.mem_budget = fz->h->mem_budget;
 		spec.pool_limit = sift_scope_inline_pool_cap(Max(fz->h->mem_budget / 8, (uint64) BLCKSZ));
 		wb->b = sift_scope_build_begin(&spec, &wb->pm);
+		sift_scope_build_ring_order(wb->b, &wb->ring_order);
 		sift_f2s_dims_seed(wb->b, &wb->dim_plan);
 	}
 	MemoryContextSwitchTo(old);
 }
 
-/* Feeds one written part into this participant's persistent builder for scope s */
+/* Feeds one written part of a range into this participant's persistent builder for scope s */
 static void
-fuse_feed(SiftF2ScopeFuse *fz, SiftF2Store *store, int s, uint64 part_id, const SiftPartDesc *d, SiftPart *part)
+fuse_feed(SiftF2ScopeFuse *fz, SiftF2Store *store, int s, int range, uint64 part_id, const SiftPartDesc *d, SiftPart *part)
 {
 	FuseScope  *fs = &fz->h->scope[s];
 	FuseBuilder *wb = &fz->wb[s];
@@ -499,6 +500,7 @@ fuse_feed(SiftF2ScopeFuse *fz, SiftF2Store *store, int s, uint64 part_id, const 
 	uint32		local_base;
 
 	local_base = sift_scope_build_add_part(wb->b, d->part_gen, part->hdr.ngranules);
+	sift_topk_order_add(&wb->ring_order, fz->bcx, local_base, (uint32) range);
 	sift_f2s_parts_add(p, d, part_id, local_base, part->hdr.ngranules)->part = part;
 	p->excl_leaf = fs->excl_leaf;
 	p->dim_plan = &wb->dim_plan;
@@ -515,13 +517,12 @@ sift_f2_scope_fuse_part(SiftF2ScopeFuse *fz, int range, uint64 part_id, const Si
 	SiftF2Store *store = sift_f2_store_open(fz->index);
 	SiftPart   *part = sift_part_open_desc(fz->index, d, (uint32) part_id);
 
-	(void) range;
 	if (part->hdr.ngranules > 0)
 	{
 		if (fz->wb == NULL)
 			worker_builders_init(fz, store);
 		for (int s = 0; s < fz->h->nscopes; s++)
-			fuse_feed(fz, store, s, part_id, d, part);
+			fuse_feed(fz, store, s, range, part_id, d, part);
 	}
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);

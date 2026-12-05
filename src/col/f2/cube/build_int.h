@@ -97,6 +97,7 @@ struct SiftScopeBuild
 	SiftScopeBuildStats stats;
 	uint32		nrings;
 	uint32		depth[SIFT_SCOPE_TOPK_RINGS_CAP];	/* the rows each ring keeps for a key */
+	const SiftTopKOrder *ring_order;	/* NULL: the parts are in the order of the object */
 	SiftHomeSet homes;			/* the entity runs of the granule in hand and the homes of every entity so far (a scope clustered by primary key) */
 	SiftEntityMonthAcc *em;		/* shared per-entity monthly summary accumulator */
 	MemoryContextCallback reset_cb;

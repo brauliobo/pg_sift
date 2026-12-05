@@ -118,6 +118,54 @@ sift_newest_cmp(const SiftScopeNewest *a, const SiftScopeNewest *b)
 	return a->row_ord < b->row_ord ? -1 : a->row_ord > b->row_ord;
 }
 
+void
+sift_topk_order_add(SiftTopKOrder *o, MemoryContext cx, uint32 base, uint32 rank)
+{
+	SIFT_INVARIANT(o->nparts == 0 || o->base[o->nparts - 1] < base, "scope ring: part at granule %u below the last", base);
+	if (o->nparts == o->cap)
+	{
+		o->cap = Max(o->cap * 2, 16);
+		SIFT_REGROW_IN(cx, o->base, sizeof(uint32) * o->cap);
+		SIFT_REGROW_IN(cx, o->rank, sizeof(uint32) * o->cap);
+	}
+	o->base[o->nparts] = base;
+	o->rank[o->nparts++] = rank;
+}
+
+static uint32
+order_rank(const SiftTopKOrder *o, uint32 gidx)
+{
+	uint32		lo = 0,
+				hi = o->nparts;
+
+	SIFT_INVARIANT(hi > 0 && gidx >= o->base[0], "scope ring: granule %u before the first part", gidx);
+	while (hi - lo > 1)
+	{
+		uint32		mid = lo + (hi - lo) / 2;
+
+		if (o->base[mid] <= gidx)
+			lo = mid;
+		else
+			hi = mid;
+	}
+	return o->rank[lo];
+}
+
+/* sift_newest_cmp, with the ties of time across parts broken by their rank in the order of the heap */
+static int
+ring_cmp(const SiftTopKHeap *h, const SiftScopeNewest *a, const SiftScopeNewest *b)
+{
+	if (h->order != NULL && a->time == b->time && a->gidx != b->gidx)
+	{
+		uint32		ra = order_rank(h->order, a->gidx),
+					rb = order_rank(h->order, b->gidx);
+
+		if (ra != rb)
+			return ra < rb ? -1 : 1;
+	}
+	return sift_newest_cmp(a, b);
+}
+
 static inline uint32
 depth_of(const SiftTopKHeap *h)
 {
@@ -170,9 +218,9 @@ heap_sift_down(SiftTopKHeap *h, uint32 i)
 					r = l + 1,
 					m = i;
 
-		if (l < h->n && sift_newest_cmp(&h->e[l], &h->e[m]) < 0)
+		if (l < h->n && ring_cmp(h, &h->e[l], &h->e[m]) < 0)
 			m = l;
-		if (r < h->n && sift_newest_cmp(&h->e[r], &h->e[m]) < 0)
+		if (r < h->n && ring_cmp(h, &h->e[r], &h->e[m]) < 0)
 			m = r;
 		if (m == i)
 			return;
@@ -198,13 +246,13 @@ sift_topk_offer_excl(SiftTopKHeap *h, int64 time, uint32 gidx, uint32 row_ord, b
 		}
 		h->e[i] = c;
 		heap_set_excl(h, i, excl);
-		for (; i > 0 && sift_newest_cmp(&h->e[i], &h->e[(i - 1) / 2]) < 0; i = (i - 1) / 2)
+		for (; i > 0 && ring_cmp(h, &h->e[i], &h->e[(i - 1) / 2]) < 0; i = (i - 1) / 2)
 			heap_swap(h, i, (i - 1) / 2);
 	}
 	else
 	{
 		h->dropped = true;
-		if (sift_newest_cmp(&c, &h->e[0]) > 0)
+		if (ring_cmp(h, &c, &h->e[0]) > 0)
 		{
 			h->e[0] = c;
 			heap_set_excl(h, 0, excl);
@@ -230,9 +278,9 @@ sift_topk_release(SiftTopKHeap *h)
 }
 
 static int
-newest_desc(const void *a, const void *b)
+newest_desc(const void *a, const void *b, void *h)
 {
-	return -sift_newest_cmp(a, b);
+	return -ring_cmp(h, a, b);
 }
 
 typedef struct TopKIdx
@@ -242,9 +290,9 @@ typedef struct TopKIdx
 } TopKIdx;
 
 static int
-topk_idx_desc(const void *a, const void *b)
+topk_idx_desc(const void *a, const void *b, void *h)
 {
-	return -sift_newest_cmp(&((const TopKIdx *) a)->e, &((const TopKIdx *) b)->e);
+	return -ring_cmp(h, &((const TopKIdx *) a)->e, &((const TopKIdx *) b)->e);
 }
 
 uint64
@@ -257,7 +305,7 @@ sift_topk_excl_mask(const SiftTopKHeap *h)
 		return 0;
 	for (uint32 i = 0; i < h->n; i++)
 		s[i] = (TopKIdx) {h->e[i], (uint8) ((h->excl_bits >> i) & 1)};
-	qsort(s, h->n, sizeof(TopKIdx), topk_idx_desc);
+	qsort_arg(s, h->n, sizeof(TopKIdx), topk_idx_desc, (void *) h);
 	for (uint32 i = 0; i < h->n; i++)
 		if (s[i].excl)
 			mask |= UINT64_C(1) << i;
@@ -277,7 +325,7 @@ sift_topk_write(const SiftTopKHeap *h, bool wide, StringInfo out)
 
 	for (uint32 i = 0; i < h->n; i++)
 		s[i] = h->e[i];
-	qsort(s, h->n, sizeof(SiftScopeNewest), newest_desc);
+	qsort_arg(s, h->n, sizeof(SiftScopeNewest), newest_desc, (void *) h);
 	for (uint32 i = 0; i < h->n; i++)
 	{
 		const int64 time = i == 0 ? s[0].time : (int64) ((uint64) s[i - 1].time - (uint64) s[i].time);
