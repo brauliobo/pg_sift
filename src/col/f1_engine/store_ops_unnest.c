@@ -395,9 +395,6 @@ sift_f1_unnest_batch(UnRun *u, const SiftAggBatch *b, const SiftF1ElemBatch *con
 	compute_columns(u, b, bs);
 	if (u->bq != NULL && eb != NULL)
 		restrict_quals(u, b, eb[0]);
-	for (int i = 0; i < u->ncols; i++)
-		if (u->cols[i].nan_refused)
-			sift_agg_refuse_nan(&b->col[i], bs);
 	for (int w = 0; w < words; w++)
 		u->stats->rows += sift_pc64(bs->mask[w]);
 	if (u->x->row_tests)
