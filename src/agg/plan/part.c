@@ -667,14 +667,15 @@ groups_end_with_partition(PlannerInfo *root, const RelOptInfo *parent, const Sif
 	return true;
 }
 
-/* The price of the read of a partition: its open, its run, the open a standalone scan of it pays, the rows it returns and whether its run emits the groups */
+/* The price of the read of a partition: the open of its source, its open with the reads before its first row, its run, the groups it emits, the open a standalone scan of it pays and its rows */
 typedef struct LeafPrice
 {
+	Cost		fixed;
 	Cost		open;
 	Cost		run;
+	Cost		emit;
 	Cost		alone;
 	double		rows;
-	bool		emits;
 } LeafPrice;
 
 typedef void (*LeafPriceFn) (const AggPlan *p, RelOptInfo *leaf, const SiftAggRelSource *s, const SiftAggSpec *spec, double groups, LeafPrice *out);
@@ -713,20 +714,23 @@ typedef struct LeafSum
 	Cost		total;
 	Cost		alone;
 	double		rows;
-	double		emitting;
+	Cost		emit;
 } LeafSum;
 
-/* A partition priced for `fixed` partitions, its rows standing for `var` times its own: each is opened as a partition, the source once as a standalone scan of its dearest partition */
+/*
+ * A partition priced for `fixed` partitions, its rows standing for `var` times its own: each is opened as a partition, the source once as a standalone scan of its dearest partition, and the
+ * groups are emitted once
+ */
 static void
 add_leaf(LeafSum *sum, const LeafPrice *lp, double fixed, double var)
 {
-	const Cost	open = lp->open + (SIFT_OPEN_PART_OPS - SIFT_OPEN_OPS) * cpu_operator_cost;
+	const Cost	open = (lp->fixed + (SIFT_OPEN_PART_OPS - SIFT_OPEN_OPS) * cpu_operator_cost) * fixed;
 
-	sum->open += open * fixed;
-	sum->total += open * fixed + (lp->run - lp->open) * var;
+	sum->open += open + (lp->open - lp->fixed) * var;
+	sum->total += open + (lp->run - lp->fixed - lp->emit) * var;
 	sum->rows += lp->rows * var;
 	sum->alone = Max(sum->alone, lp->alone);
-	sum->emitting += lp->emits * fixed;
+	sum->emit = Max(sum->emit, lp->emit);
 }
 
 /* The partitions are priced alike: each reads the same kind of source of the same format, an index with the same plain keys and no predicate */
@@ -745,7 +749,7 @@ leaves_alike(const AggPlan *p)
 			return false;
 		if (s.is_table)
 			continue;
-		if (s.ix->indexprs != NIL || s.ix->indpred != NIL || s.ix->ncolumns != first.ix->ncolumns)
+		if (s.ix->indexprs != NIL || s.ix->indpred != NIL || s.ix->ncolumns != first.ix->ncolumns || s.ix->nkeycolumns != first.ix->nkeycolumns)
 			return false;
 		for (int c = 0; c < s.ix->ncolumns; c++)
 			if (sift_agg_top_attno_of(p->root, leaf, p->rel->relid, s.ix->indexkeys[c]) != sift_agg_top_attno_of(p->root, lead, p->rel->relid, first.ix->indexkeys[c]))
@@ -788,8 +792,8 @@ sum_template(const AggPlan *p, LeafPriceFn price, double groups, LeafSum *sum)
 	pfree(at);
 }
 
-/* Every partition the scan reads, and the groups the node returns once, which the price of each partition that emits them holds (a scan pruned to one partition is priced as the same scan of that
- * table); one partition of the average size when the parameters prune them as it starts */
+/* Every partition the scan reads, and the groups the node returns once (a scan pruned to one partition is priced as the same scan of that table); one partition of the average size when the
+ * parameters prune them as it starts */
 static double
 sum_leaves(const AggPlan *p, LeafPriceFn price, double groups, Cost *startup, Cost *total)
 {
@@ -817,10 +821,8 @@ sum_leaves(const AggPlan *p, LeafPriceFn price, double groups, Cost *startup, Co
 		*total *= share;
 		sum.rows *= share;
 	}
-	else
-		*total -= Max(sum.emitting - 1, 0) * Max(groups, 1.0) * cpu_tuple_cost;
 	*startup += sum.alone - part_open;
-	*total += sum.alone - part_open;
+	*total += sum.alone - part_open + sum.emit;
 	return sum.rows;
 }
 
@@ -834,18 +836,20 @@ leaf_agg_price(const AggPlan *p, RelOptInfo *leaf, const SiftAggRelSource *s, co
 		sift_agg_table_spec_cost(p->root, leaf, s->reloid, spec, groups, &out->open, &out->run);
 	else
 		sift_agg_agg_cost(p->root, leaf, s->ix, spec, groups, &out->open, &out->run);
+	out->fixed = s->is_table ? sift_agg_open_cost(p->root, leaf, spec, s->reloid, true) : sift_agg_agg_price(p->root, leaf, s->ix, spec, groups).open;
+	out->emit = Max(groups, 1.0) * cpu_tuple_cost;
 	out->alone = sift_agg_open_cost(p->root, leaf, &alone, s->reloid, s->is_table);
 	out->rows = leaf->rows;
-	out->emits = true;
 }
 
 static void
 leaf_scan_price(const AggPlan *p, RelOptInfo *leaf, const SiftAggRelSource *s, const SiftAggSpec *spec, double groups, LeafPrice *out)
 {
 	sift_agg_source_scan_price(p->root, leaf, s, 0, &out->open, &out->run);
+	out->fixed = out->open;
+	out->emit = 0;
 	out->alone = SIFT_OPEN_OPS * cpu_operator_cost;
 	out->rows = leaf->rows;
-	out->emits = true;
 }
 
 /* The read of a partition for the best rows: the walk of its index in the order of the statement where its format walks one, which emits no groups */
@@ -860,8 +864,9 @@ leaf_rows_price(const AggPlan *p, RelOptInfo *leaf, const SiftAggRelSource *s, c
 		return;
 	}
 	out->rows = sift_agg_rows_index_price(p->root, leaf, s->ix, spec, &out->open, &out->run, &walks);
+	out->fixed = out->open;
+	out->emit = 0;
 	out->alone = SIFT_OPEN_OPS * cpu_operator_cost;
-	out->emits = !walks;
 }
 
 void
