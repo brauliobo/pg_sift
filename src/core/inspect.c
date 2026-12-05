@@ -150,15 +150,15 @@ sift_may_inspect_rel(Oid rel)
 }
 
 void
-sift_check_inspect(Relation rel)
+sift_check_inspect(Oid relid)
 {
-	bool		is_index = rel->rd_rel->relkind == RELKIND_INDEX;
-	Oid			heap = is_index ? rel->rd_index->indrelid : RelationGetRelid(rel);
+	bool		is_index = get_rel_relkind(relid) == RELKIND_INDEX;
+	Oid			heap = is_index ? IndexGetRelation(relid, false) : relid;
 
 	if (!sift_may_inspect(heap))
 		ereport(ERROR,
 				(errcode(ERRCODE_INSUFFICIENT_PRIVILEGE),
-				 errmsg("permission denied for %s \"%s\"", is_index ? "index" : "table", RelationGetRelationName(rel)),
+				 errmsg("permission denied for %s \"%s\"", is_index ? "index" : "table", get_rel_name(relid)),
 				 errdetail("Only a role that can read table \"%s\", maintain it, or is a member of pg_monitor can do this.", get_rel_name(heap))));
 }
 

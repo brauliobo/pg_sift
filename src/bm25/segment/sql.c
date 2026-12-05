@@ -190,7 +190,7 @@ worker_open(Oid relid)
 		ereport(ERROR,
 				(errcode(ERRCODE_WRONG_OBJECT_TYPE),
 				 errmsg("\"%s\" is not a sift index", RelationGetRelationName(index))));
-	sift_check_inspect(index);
+	sift_check_inspect(RelationGetRelid(index));
 	if (index->rd_rel->relkind == RELKIND_INDEX)
 		sift_inspect_require_ready(index);
 	return index;
@@ -821,7 +821,7 @@ bm25_verify_sql(PG_FUNCTION_ARGS)
 {
 	Relation	index = open_sift(PG_GETARG_OID(0), NULL);
 
-	sift_check_maintain(index);	/* it holds the maintenance lock: a role that only reads must not hold maintenance back */
+	sift_check_maintain(RelationGetRelid(index));	/* it holds the maintenance lock: a role that only reads must not hold maintenance back */
 	bm25_verify(NULL, index, PG_GETARG_BOOL(1));
 	index_close(index, AccessShareLock);
 	PG_RETURN_VOID();
@@ -832,7 +832,7 @@ sift_bm25_check(SiftCheck *ck, Oid indexoid, bool heapallindexed)
 {
 	Relation	index = open_sift(indexoid, NULL);
 
-	sift_check_maintain(index);
+	sift_check_maintain(RelationGetRelid(index));
 	bm25_verify(ck, index, heapallindexed);
 	index_close(index, AccessShareLock);
 }

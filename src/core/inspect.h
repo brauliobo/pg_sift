@@ -43,8 +43,8 @@ extern bool sift_may_inspect_rel(Oid rel);
 /* Errors unless the trigger function fn was called as a BEFORE ROW trigger of the catalog table ("sift.table_paths") of the extension */
 extern void sift_check_catalog_trigger(FunctionCallInfo fcinfo, const char *fn, const char *catalog);
 
-/* Errors unless sift_may_inspect: rel is a sift index, or a sift_table */
-extern void sift_check_inspect(Relation rel);
+/* Errors unless sift_may_inspect: relid is a sift index, or a sift_table */
+extern void sift_check_inspect(Oid relid);
 
 /* Errors unless the relation uses the access method want ("sift", "sift_col"; NULL: any sift one); one of another sift access method is named with the function that serves it (use, may be NULL) */
 extern void sift_inspect_expect(Oid relid, const char *want, const char *use);

@@ -569,7 +569,7 @@ NOTICE:  sift_col index "ins_col": parts=1 granules=1 rows=300 exact
                                             stmt                                            |                    result                    |              by_role               
 --------------------------------------------------------------------------------------------+----------------------------------------------+------------------------------------
  SELECT count(*) > 0 FROM sift.col_sections('rrd.ins_col')                                  | ok: (t)                                      | rrd_owner, rrd_reader, rrd_monitor
- SELECT count(*) > 0 FROM sift.col_sections('rrd.ins_col')                                  | ERROR: permission denied for index ins_col   | rrd_none
+ SELECT count(*) > 0 FROM sift.col_sections('rrd.ins_col')                                  | ERROR: permission denied for index "ins_col" | rrd_none
  SELECT count(*) >= 0 FROM sift.col_stamps('rrd.ins_col')                                   | ok: (t)                                      | rrd_owner, rrd_reader, rrd_monitor
  SELECT count(*) >= 0 FROM sift.col_stamps('rrd.ins_col')                                   | ERROR: permission denied for index "ins_col" | rrd_none
  SELECT count(*) >= 0 FROM sift.col_unit_agg('rrd.ins_col', 'v')                            | ok: (t)                                      | rrd_owner, rrd_reader

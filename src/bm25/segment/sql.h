@@ -21,7 +21,7 @@ open_sift(Oid relid, const char *col_use)
 		sift_require_acl(relid, ACL_SELECT | ACL_MAINTAIN);
 	index = index_open(relid, AccessShareLock);
 	sift_inspect_require_ready(index);
-	sift_check_inspect(index);
+	sift_check_inspect(RelationGetRelid(index));
 	return index;
 }
 

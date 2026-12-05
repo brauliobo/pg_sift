@@ -43,7 +43,7 @@ is_metapage(Page page)
 {
 	const SiftMetaPageData *meta = (const SiftMetaPageData *) SiftPageGetData(page);
 
-	return !PageIsNew(page) && PageGetSpecialSize(page) == MAXALIGN(sizeof(SiftPageOpaqueData)) &&
+	return !PageIsNew(page) && sift_page_layout_ok(page) &&
 		SiftPageGetOpaque(page)->type == SIFT_PT_META && SiftPageGetUsed(page) >= SIFT_META_BASE_SIZE && meta->magic == SIFT_MAGIC;
 }
 
@@ -178,7 +178,7 @@ sift_maint_rescan_db(void)
 				SiftMetaPeek peek = sift_meta_peek_format(rel);
 
 				if ((rel->rd_rel->relkind == RELKIND_INDEX && peek.major == SIFT_FORMAT2_MAJOR) ||
-					(rel->rd_rel->relkind == RELKIND_RELATION && sift_tbl_is_table(rel) && sift_meta_resolve_major(rel) == SIFT_FORMAT2_MAJOR))
+					(rel->rd_rel->relkind == RELKIND_RELATION && sift_tbl_is_table(rel) && peek.major == SIFT_FORMAT2_MAJOR))
 					sift_f2_rescan_rel(rel);
 				else if (peek.major == SIFT_FORMAT_MAJOR && sift_mops_of(rel) != NULL)
 					(void) sift_maint_enqueue_here(&(SiftMaintReq) {.db = MyDatabaseId,.rel = relid,.kind = SIFT_MK_BM25_MERGE,.tier = SIFT_MAINT_TIER_DEFAULT});

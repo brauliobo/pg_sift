@@ -577,7 +577,7 @@ maintain_f2(const SiftApiRel *r, MaintainResult *res, bool force)
 				after;
 
 	if (col)
-		sift_check_maintain(rel);
+		sift_check_maintain(RelationGetRelid(rel));
 	else
 		sift_inspect_maintain_table_acl(rel);
 	if (maintenance_busy(rel, true) || !ConditionalLockRelationOid(heapoid, ShareUpdateExclusiveLock))

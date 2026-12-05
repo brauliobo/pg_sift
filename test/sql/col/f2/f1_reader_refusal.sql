@@ -27,16 +27,36 @@ SET ROLE f1_reader_refusal_role;
 SELECT * FROM sift.col_verify('bad_idx');
 SELECT * FROM sift.col_space('bad_idx');
 SELECT * FROM sift.col_index_info('bad_idx');
+SELECT count(*) FROM sift.check('bad_idx');
 RESET ROLE;
+-- A role that reads the table but does not maintain it is refused what changes or verifies the index, before block 0 is read
+GRANT SELECT ON bad TO f1_reader_refusal_role;
+SET ROLE f1_reader_refusal_role;
+SELECT * FROM sift.col_verify('bad_idx');
+SELECT * FROM sift.col_maintain('bad_idx');
+SELECT count(*) FROM sift.check('bad_idx');
+RESET ROLE;
+REVOKE SELECT ON bad FROM f1_reader_refusal_role;
 SELECT * FROM sift.col_verify('bad_idx');
 SELECT * FROM sift.col_space('bad_idx');
 SELECT * FROM sift.col_segments('bad_idx');
 SELECT count(*) > 0 AS problems FROM sift.check('bad_idx');
 SELECT count(*) AS quarantined FROM sift.quarantine;
+-- The history of the workers reads block 0 to describe the index: it fails and takes no index out of service
+SELECT count(*) AS history FROM sift.worker_history('bad_idx');
+SELECT count(*) AS quarantined FROM sift.quarantine;
+-- A query planned on it quarantines it; EXPLAIN (sift) of the quarantined index then reads no block of it
+EXPLAIN (SIFT, COSTS OFF) SELECT sum(v) FROM bad WHERE id < 50;
+SELECT count(*) AS quarantined FROM sift.quarantine;
+EXPLAIN (SIFT, COSTS OFF) SELECT sum(v) FROM bad WHERE id < 50;
+-- EXPLAIN (sift) of the scan of an index of another access method reads nothing of the index
+CREATE TABLE plain AS SELECT i AS id FROM generate_series(1, 100) i;
+CREATE INDEX plain_idx ON plain (id);
+EXPLAIN (SIFT, COSTS OFF) SELECT id FROM plain WHERE id = 5;
 
 RESET ALL;
 REVOKE USAGE ON SCHEMA sift FROM f1_reader_refusal_role;
 DROP ROLE f1_reader_refusal_role;
-DROP TABLE fact, bad;
+DROP TABLE fact, bad, plain;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

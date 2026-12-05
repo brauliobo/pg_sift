@@ -6,6 +6,7 @@
 
 #include "access/relation.h"
 #include "access/xact.h"
+#include "catalog/index.h"
 #include "catalog/objectaccess.h"
 #include "catalog/pg_class.h"
 #include "catalog/pg_index.h"
@@ -42,14 +43,15 @@ int			sift_vacuum_parallel_workers = 0;
 static object_access_hook_type prev_object_access_hook;
 
 void
-sift_check_maintain(Relation index)
+sift_check_maintain(Oid relid)
 {
-	Oid			heap = index->rd_index->indrelid;
+	bool		is_index = get_rel_relkind(relid) == RELKIND_INDEX;
+	Oid			heap = is_index ? IndexGetRelation(relid, false) : relid;
 
 	if (pg_class_aclcheck(heap, GetUserId(), ACL_MAINTAIN) != ACLCHECK_OK)
 		ereport(ERROR,
 				(errcode(ERRCODE_INSUFFICIENT_PRIVILEGE),
-				 errmsg("permission denied for index \"%s\"", RelationGetRelationName(index)),
+				 errmsg("permission denied for %s \"%s\"", is_index ? "index" : "table", get_rel_name(relid)),
 				 errdetail("Only the owner of table \"%s\" or a role with the MAINTAIN privilege on it can do this.",
 						   get_rel_name(heap))));
 }

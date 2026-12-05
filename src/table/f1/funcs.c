@@ -32,7 +32,7 @@ inspect_open(FunctionCallInfo fcinfo)
 {
 	Relation	rel = table_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
 
-	sift_check_inspect(rel);
+	sift_check_inspect(RelationGetRelid(rel));
 	return rel;
 }
 

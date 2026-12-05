@@ -874,7 +874,7 @@ sift_col_f1_verify(PG_FUNCTION_ARGS)
 {
 	Relation	index = sift_col_open_inspect(PG_GETARG_OID(0), NULL);
 
-	sift_check_maintain(index);
+	sift_check_maintain(RelationGetRelid(index));
 	col_verify(NULL, index, PG_GETARG_BOOL(1));
 	index_close(index, AccessShareLock);
 	PG_RETURN_VOID();
@@ -885,7 +885,7 @@ sift_col_f1_check(SiftCheck *ck, Oid indexoid, bool heapallindexed)
 {
 	Relation	index = sift_col_open_inspect(indexoid, NULL);
 
-	sift_check_maintain(index);
+	sift_check_maintain(RelationGetRelid(index));
 	col_verify(ck, index, heapallindexed);
 	index_close(index, AccessShareLock);
 }
