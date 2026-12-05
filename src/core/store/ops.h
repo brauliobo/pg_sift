@@ -188,6 +188,7 @@ typedef struct SiftProjOps
 /* The leaves of the facts the summary of a scope keeps, as columns of the relation that keeps it (the attribute of a table, the position in an index) */
 #define SIFT_SCOPE_LAYOUT_MEAS	16
 #define SIFT_SCOPE_LAYOUT_DIMS	8
+#define SIFT_SCOPE_DIM_VALUES	32	/* the most values a dimension of the summary keeps: a column of more is no dimension */
 #define SIFT_SCOPE_LAYOUT_ROLLUPS 4
 #define SIFT_SCOPE_LAYOUT_FLAGS	3
 #define SIFT_SCOPE_LAYOUT_FLAG_LEN 64

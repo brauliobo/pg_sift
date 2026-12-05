@@ -70,6 +70,24 @@ period_mode(SiftAggJoinMode mode)
 	}
 }
 
+static SiftAggJoinMode
+equi_mode(SiftAggJoinMode mode)
+{
+	switch (mode)
+	{
+		case SAGG_J_RANGE_SMALL:
+			return SAGG_J_INNER_EQUI;
+		case SAGG_J_RANGE_LEFT:
+			return SAGG_J_LEFT_EQUI;
+		case SAGG_J_RANGE_SEMI:
+			return SAGG_J_SEMI_EQUI;
+		case SAGG_J_RANGE_ANTI:
+			return SAGG_J_ANTI_EQUI;
+		default:
+			return SAGG_J_RIGHT_EQUI;
+	}
+}
+
 /* the dimension of the column of, probed by the column col of the fact table: a join of a period form with no key yet, of which the clause is a condition */
 static SiftAggJoinDim *
 period_dim(SiftAggJoinShape *sh, const RestrictInfo *ri, const Var *col, const Var *of)
@@ -109,6 +127,7 @@ sift_agg_join_place_period(SiftAggJoinShape *sh, const RestrictInfo *ri)
 	if ((d = period_dim(sh, ri, col, range)) == NULL || range_of(col->vartype, &ctor) != range->vartype)
 		return false;
 	set_period(d, col, range, NULL);
+	d->range = (RestrictInfo *) ri;
 	return true;
 }
 
@@ -258,19 +277,38 @@ pair(SiftAggJoinDim *d, const SiftAggJoinShape *sh)
 	return true;
 }
 
+/* the dimension of a range back to the join it was: its keys after the period, and the range a condition of its pairs */
+static RestrictInfo *
+unperiod(SiftAggJoinDim *d)
+{
+	RestrictInfo *range = d->range;
+	const int	n = --d->nkeys;
+
+	d->mode = equi_mode(d->mode);
+	memmove(d->probe, d->probe + 1, n * sizeof(d->probe[0]));
+	memmove(d->key, d->key + 1, n * sizeof(d->key[0]));
+	memmove(d->kpos, d->kpos + 1, n * sizeof(d->kpos[0]));
+	memmove(d->kcoll, d->kcoll + 1, n * sizeof(d->kcoll[0]));
+	memmove(d->kopno, d->kopno + 1, n * sizeof(d->kopno[0]));
+	memmove(d->kexpr, d->kexpr + 1, n * sizeof(d->kexpr[0]));
+	d->range = NULL;
+	return range;
+}
+
 bool
-sift_agg_join_pair_bounds(SiftAggJoinShape *sh, bool (*place) (SiftAggJoinShape *sh, RestrictInfo *ri))
+sift_agg_join_make_periods(SiftAggJoinShape *sh, bool (*place) (SiftAggJoinShape *sh, RestrictInfo *ri))
 {
 	for (int i = 0; i < sh->nd; i++)
 	{
 		SiftAggJoinDim *d = &sh->dim[i];
-		RestrictInfo *lo = d->bound[0],
+		RestrictInfo *range = d->range != NULL && d->on != NIL ? unperiod(d) : NULL,
+				   *lo = d->bound[0],
 				   *hi = d->bound[1];
 
-		if (pair(d, sh))
+		if (d->on == NIL && pair(d, sh))
 			lo = hi = NULL;
-		d->bound[0] = d->bound[1] = NULL;
-		if ((lo != NULL && !place(sh, lo)) || (hi != NULL && !place(sh, hi)))
+		d->range = d->bound[0] = d->bound[1] = NULL;
+		if ((range != NULL && !place(sh, range)) || (lo != NULL && !place(sh, lo)) || (hi != NULL && !place(sh, hi)))
 			return false;
 	}
 	return true;

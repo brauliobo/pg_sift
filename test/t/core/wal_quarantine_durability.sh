@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Durability of what sift writes and of what it takes out of service, in four cases: (1) a part written into a file that a commit made already goes through the shared buffers (no
-# page of smgr_bulk_write on disk ahead of its WAL), while a file this transaction creates keeps the bulk run; (2) a quarantined index stays out of service whatever sift.on_corruption says,
+# page of smgr_bulk_write on disk ahead of its WAL), while a file this transaction creates, and the index of CREATE INDEX CONCURRENTLY that no backend reads or writes until it is ready
+# and that a crash leaves invalid (btbuild of PostgreSQL bulk-writes it too), keep the bulk run; (2) a quarantined index stays out of service whatever sift.on_corruption says,
 # across a restart, with the flag in its metapage written before the write that skips the index, and a hot standby's session forgets the flag it read when the flag is written; (3) VACUUM
 # VERBOSE and sift.col_maintain open a part in object storage by its descriptor; (4) a logical slot with no publication decodes the changes of a sift_table.
 # Format 2 only: tiering and the flag that a write puts in the metapage before it skips the index are Format 2's.
@@ -45,7 +46,7 @@ no_bulk_pages() { local from=$(lsn) to; sql p "${@:2}" >/dev/null || return 1; t
 # 1: files that exist before the statement
 from=$(lsn)
 sql p "CREATE INDEX CONCURRENTLY w_cic ON w USING sift_col (id, v)" >/dev/null || bail "CREATE INDEX CONCURRENTLY failed"
-check "CREATE INDEX CONCURRENTLY writes no bulk full-page records into the committed index file" test "$(full_pages "$from" "$(lsn)" w_cic)" == 0
+check "CREATE INDEX CONCURRENTLY keeps the bulk run for the index no backend uses before it is ready" test "$(full_pages "$from" "$(lsn)" w_cic)" -gt 0
 sql p "CREATE TABLE c (id int, v int)" "INSERT INTO c SELECT i, i % 7 FROM generate_series(1, 1000) i" "CREATE INDEX c_idx ON c USING sift_col (id, v)" >/dev/null || bail "setup of c failed"
 check "writes and sift.col_maintain rewrite parts without bulk full-page records" no_bulk_pages c_idx \
 	"INSERT INTO c SELECT i, i % 7 FROM generate_series(1001, $WRITE_ROWS) i" "SELECT sift.col_maintain('c_idx')"
