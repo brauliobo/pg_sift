@@ -202,6 +202,27 @@ presence_column(UnRun *u, int i, const SiftF2ExtBatch *b)
 	u->fv[i] = (SiftVec) {.data = u->jdata[i],.len = b->n,.all_valid = true,.dense = true,.type = SVEC_I64};
 }
 
+/* the months of the dates of column i for the rows of bs */
+static void
+month_column(UnRun *u, int i, const SiftF2ExtBatch *b, const SiftBatchSel *bs)
+{
+	const SiftVec *src = &b->col[i];
+
+	memset(u->mvalid[i], 0, SIFT_VEC_WORDS * sizeof(uint64));
+	for (uint32 w = 0; w < (uint32) ((b->n + 63) / 64); w++)
+		for (uint64 bits = bs->mask[w]; bits != 0; bits &= bits - 1)
+		{
+			const uint32 r = w * 64 + (uint32) __builtin_ctzll(bits);
+
+			if (src->all_valid || (src->valid[r >> 6] >> (r & 63)) & 1)
+			{
+				u->mdata[i][r] = month_of(u, (int32) ((const int64 *) src->data)[r]);
+				u->mvalid[i][r >> 6] |= UINT64CONST(1) << (r & 63);
+			}
+		}
+	u->fv[i] = (SiftVec) {.data = u->mdata[i],.valid = u->mvalid[i],.len = b->n,.all_valid = false,.dense = true,.type = SVEC_I64};
+}
+
 /*
  * the columns of the rows of the batch the statement computes from them, for the rows it keeps; a row whose cast raises is read from the heap (UnRun.heap) with the rows whose array the index
  * cannot hold, and the quals of the statement decide there whether PostgreSQL reaches the cast
@@ -212,30 +233,15 @@ compute_columns(UnRun *u, const SiftF2ExtBatch *b, const SiftBatchSel *bs)
 	memset(u->raised, 0, sizeof(u->raised));
 	for (int i = 0; i < u->ncols; i++)
 	{
-		const SiftVec *src = &b->col[i];
-
-		u->fv[i] = *src;
+		u->fv[i] = b->col[i];
 		if (u->cols[i].mask > 0)
 			presence_column(u, i, b);
 		else if (u->cols[i].member)
 			sift_f2_unnest_member_column(u, i, b, bs);
 		else if (u->cols[i].json && u->cols[i].read)
 			sift_f2_unnest_json_column(u, i, b, bs);
-		if (!u->cols[i].month)
-			continue;
-		memset(u->mvalid[i], 0, SIFT_VEC_WORDS * sizeof(uint64));
-		for (uint32 w = 0; w < (uint32) ((b->n + 63) / 64); w++)
-			for (uint64 bits = bs->mask[w]; bits != 0; bits &= bits - 1)
-			{
-				const uint32 r = w * 64 + (uint32) __builtin_ctzll(bits);
-
-				if (src->all_valid || (src->valid[r >> 6] >> (r & 63)) & 1)
-				{
-					u->mdata[i][r] = month_of(u, (int32) ((const int64 *) src->data)[r]);
-					u->mvalid[i][r >> 6] |= UINT64CONST(1) << (r & 63);
-				}
-			}
-		u->fv[i] = (SiftVec) {.data = u->mdata[i],.valid = u->mvalid[i],.len = b->n,.all_valid = false,.dense = true,.type = SVEC_I64};
+		if (u->cols[i].month)
+			month_column(u, i, b, bs);
 	}
 	for (int w = 0; w < (b->n + 63) / 64; w++)
 		u->heap[w] = b->elem->poison[w] | u->raised[w];
@@ -440,7 +446,7 @@ sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b)
 }
 
 /* a statement of plain columns of the table and of the element, the pairs of which the compute threads can fold as the serial run does (no qual of the element PostgreSQL evaluates, no numeric
- * column, whose NaN the words of the threads cannot hold) */
+ * column, whose NaN the words of the threads cannot hold); the months and key presences the leader computes (par_columns) */
 static bool
 par_plain(const UnRun *u)
 {
@@ -451,7 +457,7 @@ par_plain(const UnRun *u)
 		(u->eev != NULL && sift_agg_elem_eval_pg(u->eev)))
 		return false;
 	for (int i = 0; i < u->ncols; i++)
-		if (u->cols[i].month || u->cols[i].json || u->cols[i].mask > 0 || sift_f2_unnest_nan_col(&u->cols[i]))
+		if (u->cols[i].json || sift_f2_unnest_nan_col(&u->cols[i]))
 			return false;
 	return sift_f2_unnest_par_ok(u);
 }
@@ -493,8 +499,25 @@ par_fold_heap_rows(UnRun *u, const SiftF2ExtBatch *b, uint64 *mask)
 	}
 }
 
+/* The columns of the batch the threads read: those the leader computes (months, through the zone of the session, and key presences) for the rows of mask, the others as the pull decoded them */
+static const SiftVec *
+par_columns(UnRun *u, const SiftF2ExtBatch *b, const uint64 *mask)
+{
+	SiftBatchSel bs = {.n_raw = b->n};
+
+	memcpy(bs.mask, mask, sizeof(bs.mask));
+	for (int i = 0; i < u->ncols; i++)
+		if (u->cols[i].mask > 0)
+			presence_column(u, i, b);
+		else if (u->cols[i].month)
+			month_column(u, i, b, &bs);
+		else
+			u->fv[i] = b->col[i];
+	return u->fv;
+}
+
 static bool
-par_next_batch(void *arg, const SiftF2ExtBatch **bp, uint64 *mask)
+par_next_batch(void *arg, const SiftF2ExtBatch **bp, const SiftVec **cols, uint64 *mask)
 {
 	UnRun	   *u = arg;
 
@@ -510,8 +533,10 @@ par_next_batch(void *arg, const SiftF2ExtBatch **bp, uint64 *mask)
 		par_fold_heap_rows(u, *bp, mask);
 		for (int w = 0; w < SIFT_VEC_WORDS; w++)
 			any |= mask[w];
-		if (any != 0)
-			return true;
+		if (any == 0)
+			continue;
+		*cols = par_columns(u, *bp, mask);
+		return true;
 	}
 	return false;
 }

@@ -146,6 +146,7 @@ sift_agg_pipe_new(MemoryContext cx, const SiftAggSpec *spec, SiftAggGroup *group
 				p->kexpr[d][k] = sift_agg_key_expr_new(cx, NULL, x, list_nth(x->kexpr, x->dim[d].kx[k] - 1));
 	p->semi_slot = -1;
 	p->pass_dim = p->ndims;
+	p->pre_dim = -1;
 	p->match = MemoryContextAlloc(cx, SIFT_VEC_LEN * sizeof(uint32));
 	p->fact_idx = MemoryContextAlloc(cx, SIFT_VEC_LEN * sizeof(uint16));
 	p->dim_row = MemoryContextAlloc(cx, SIFT_VEC_LEN * sizeof(uint32));
@@ -514,12 +515,43 @@ pairs_pass(SiftAggPipe *p, SiftAggPipeBatch *b)
 	return bs->n_active > 0;
 }
 
+/* the rows of dimension d for the rows of b, or NULL when the dimension sent its pairs on itself (or kept no row) */
+static const uint32 *
+probe_dim(SiftAggPipe *p, int d, SiftAggPipeBatch *b)
+{
+	const SiftStarDim *dim = p->dim[d];
+	SiftStarProbe pr = {.n = b->bs->n_raw,.active = b->bs->mask};
+
+	if (d == p->pre_dim && b == p->lvl[0])
+		return p->pre_match;
+	for (int k = 0; k < dim->shape.nkeys; k++)
+		pr.key[k] = p->kexpr[d][k] != NULL ? key_expr_vec(p, p->kexpr[d][k], b) : &b->vec[p->fslot[d][k]];
+	if (p->nparts[d] > 1)
+	{
+		restrict_part(p, d, b, &pr);
+		if (b->bs->n_active == 0)
+			return NULL;
+	}
+	if (sift_agg_resid_has(p->resid, d))
+	{
+		expand_on(p, d, b, &pr);
+		return NULL;
+	}
+	if (!dim->unique_keys && !sift_star_filters(dim->shape.mode))
+	{
+		expand(p, d, b, &pr);
+		return NULL;
+	}
+	sift_star_probe(dim, &pr, p->match);
+	return p->match;
+}
+
 static void
 stage(SiftAggPipe *p, int d, SiftAggPipeBatch *b)
 {
 	SiftBatchSel *bs = b->bs;
 	const SiftStarDim *dim;
-	SiftStarProbe pr;
+	const uint32 *match;
 
 	if (bs->n_active == 0)
 		return;
@@ -541,34 +573,16 @@ stage(SiftAggPipe *p, int d, SiftAggPipeBatch *b)
 		stage(p, d + 1, b);
 		return;
 	}
+	if ((match = probe_dim(p, d, b)) == NULL)
+		return;
 	dim = p->dim[d];
-	pr = (SiftStarProbe) {.n = bs->n_raw,.active = bs->mask};
-	for (int k = 0; k < dim->shape.nkeys; k++)
-		pr.key[k] = p->kexpr[d][k] != NULL ? key_expr_vec(p, p->kexpr[d][k], b) : &b->vec[p->fslot[d][k]];
-	if (p->nparts[d] > 1)
-	{
-		restrict_part(p, d, b, &pr);
-		if (bs->n_active == 0)
-			return;
-	}
-	if (sift_agg_resid_has(p->resid, d))
-	{
-		expand_on(p, d, b, &pr);
-		return;
-	}
-	if (!dim->unique_keys && !sift_star_filters(dim->shape.mode))
-	{
-		expand(p, d, b, &pr);
-		return;
-	}
-	sift_star_probe(dim, &pr, p->match);
-	sift_star_apply(dim, p->match, NULL, bs->n_raw, bs->mask);
+	sift_star_apply(dim, match, NULL, bs->n_raw, bs->mask);
 	if (dim->matched != NULL)
-		sift_agg_lookup_mark(dim, p->match, bs->n_raw);
+		sift_agg_lookup_mark(dim, match, bs->n_raw);
 	count_active(bs);
-	if (bs->n_active == 0 || sift_star_only_marks(p->dim[d]->shape.mode))
+	if (bs->n_active == 0 || sift_star_only_marks(dim->shape.mode))
 		return;
-	gather_payload(p, d, p->dim[d], b, p->match, bs->n_raw);
+	gather_payload(p, d, dim, b, match, bs->n_raw);
 	stage(p, d + 1, b);
 }
 
@@ -613,6 +627,15 @@ sift_agg_pipe_run(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs)
 		series_stage(p, b);
 	else
 		stage(p, 0, b);
+}
+
+void
+sift_agg_pipe_run_matched(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs, int d, const uint32 *match)
+{
+	p->pre_dim = d;
+	p->pre_match = match;
+	sift_agg_pipe_run(p, fact, bs);
+	p->pre_dim = -1;
 }
 
 void

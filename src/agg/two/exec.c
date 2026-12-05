@@ -17,6 +17,7 @@
 #include "agg/exec/int.h"
 #include "agg/explain.h"
 #include "agg/qual/qual.h"
+#include "agg/star/run.h"
 #include "agg/two/fold.h"
 #include "agg/unnest/cells.h"
 #include "core/memtrack.h"
@@ -207,6 +208,25 @@ sort_groups(TwoState *st)
 	tuplesort_performsort(st->sorted);
 }
 
+/* The dimensions of the star join of the arm, read for the one pass every source of it shares: false when they need more (the arm then runs as its node does) */
+static bool
+arm_star_open(SiftAggState *ist)
+{
+	if (ist->star == NULL)
+		return true;
+	if (sift_agg_star_open(ist->star, 0, ist->nsources) == SSO_SCAN && sift_agg_star_one_pass(ist->star))
+		return true;
+	sift_agg_star_close(ist->star);
+	return false;
+}
+
+static void
+arm_star_close(SiftAggState *ist)
+{
+	if (ist->star != NULL)
+		sift_agg_star_close(ist->star);
+}
+
 static bool
 two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 {
@@ -239,13 +259,13 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 	if (css->methods == NULL || css->methods->CustomName == NULL || strcmp(css->methods->CustomName, "Sift Aggregate") != 0 || css->ss.ps.qual != NULL)
 		return false;
 	ist = (SiftAggState *) css;
-	if (ist->spec == NULL || ist->spec->ext == NULL || !ist->spec->ext->unnest || ist->spec->ext->ndims != 0 || ist->spec->par_strategy != 0 ||
+	if (ist->spec == NULL || ist->spec->ext == NULL || !ist->spec->ext->unnest || ist->spec->par_strategy != 0 ||
 		OidIsValid(ist->spec->text_indexoid) || ist->spec->rows || ist->spec->topk != 0 || ist->nsources < 1)
 		return false;
 	for (int k = 0; k < ist->nsources; k++)
 		if (ist->sources[k].ops == NULL || ist->sources[k].ops->jsonb == NULL || ist->sources[k].ops->jsonb->unnest_two_level == NULL)
 			return false;
-	if (!sift_agg_two_cells_plan(st->spec, st->inputs, ist->spec, sub_tlist, css->ss.ps.plan->targetlist, st->id_attno, &plan))
+	if (!sift_agg_two_cells_plan(st->spec, st->inputs, ist->spec, sub_tlist, css->ss.ps.plan->targetlist, st->id_attno, &plan) || !arm_star_open(ist))
 		return false;
 	outer_spec = MemoryContextAlloc(st->gcx, sizeof(SiftAggSpec));
 	*outer_spec = *st->spec;
@@ -264,13 +284,17 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 		TupleTableSlot *iscan = css->ss.ss_ScanTupleSlot;
 		SiftAggGroup *igroup = sift_agg_group_new(src->spec, icx, iscan->tts_tupleDescriptor);
 		bool		used_fallback = false;
+		ScanKey		keys = src->keys;
+		int			nkeys = src->nkeys;
 		bool		ok;
 
 		if (src->nrt > 0)
 			ExecIndexEvalRuntimeKeys(css->ss.ps.ps_ExprContext, src->rtkeys, src->nrt);
+		if (ist->star != NULL && src->index != NULL)
+			keys = sift_agg_star_scan_keys(ist->star, src->index, src->keys, 0, src->ops->zone->in_keys_max, &nkeys);
 		ok = src->ops->jsonb->unnest_two_level(outer_spec, sift_two_fold_group(fold), &plan, src->spec, igroup,
-											   src->heap, src->index, src->keys, src->nkeys, estate->es_snapshot,
-											   src->router, &ist->stats, &used_fallback);
+											   src->heap, src->index, keys, nkeys, estate->es_snapshot,
+											   src->router, &ist->stats, ist->star, &used_fallback);
 		if (!ok)
 		{
 			if (k == 0 && ist->stats.grans_preagg == grans0)
@@ -279,10 +303,11 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 				MemoryContextDelete(icx);
 				sift_agg_group_free(sift_two_fold_group(fold));
 				MemoryContextReset(st->gcx);
+				arm_star_close(ist);
 				return false;
 			}
-			src->ops->jsonb->unnest_run(src->spec, igroup, src->heap, src->index, src->keys, src->nkeys, estate->es_snapshot,
-										src->router, &ist->stats, NULL);
+			src->ops->jsonb->unnest_run(src->spec, igroup, src->heap, src->index, keys, nkeys, estate->es_snapshot,
+										src->router, &ist->stats, ist->star);
 			used_fallback = true;
 		}
 		if (used_fallback)
@@ -316,6 +341,7 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 		sift_agg_group_free(igroup);
 		MemoryContextDelete(icx);
 	}
+	arm_star_close(ist);
 	st->preagg_grans = ist->stats.grans_preagg - grans0;
 	*fold_out = fold;
 	return true;

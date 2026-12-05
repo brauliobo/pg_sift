@@ -37,6 +37,7 @@ typedef struct UnChunk
 typedef struct UnCursor
 {
 	const SiftF2ExtBatch *batch;
+	const SiftVec *cols;
 	const uint64 *keep;
 	uint64		mask[SIFT_VEC_WORDS];
 	uint32		parent;
@@ -331,8 +332,8 @@ slot_fill(UnPar *r, UnParSlot *sl, const UnCursor *cur, const UnChunk *chunk)
 	memcpy(sl->base.doc_valid, es->doc_valid, words * sizeof(uint64));
 	for (int i = 0; i < r->ncols; i++)
 	{
-		memcpy(sl->base.data[i], b->col[i].data, n * sift_gather_width(r->type[i]));
-		copy_valid(sl->base.valid[i], &b->col[i], 0, n);
+		memcpy(sl->base.data[i], cur->cols[i].data, n * sift_gather_width(r->type[i]));
+		copy_valid(sl->base.valid[i], &cur->cols[i], 0, n);
 		sl->base.col[i] = (SiftVec) {.data = sl->base.data[i],.valid = sl->base.valid[i],.len = (uint16) n,.dense = true,.type = r->type[i]};
 		own_strings(&strings, &sl->base.col[i], n, sl->base.mask);
 	}
@@ -375,7 +376,7 @@ read_chunk(UnPar *r, UnChunk *chunk)
 
 	while (cur->batch == NULL || !next_chunk(r, cur, chunk))
 	{
-		if (!src->next(src->arg, &cur->batch, cur->mask))
+		if (!src->next(src->arg, &cur->batch, &cur->cols, cur->mask))
 			return false;
 		cur->keep = src->elem_keep(src->arg, cur->batch);
 		cur->parent = 0;

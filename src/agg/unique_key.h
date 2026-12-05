@@ -30,6 +30,14 @@ typedef struct SiftAggKey
  */
 extern bool sift_agg_unique_key(Oid relid, Index varno, int nkey, int nord, const SiftAggKey *keys);
 
+#define SIFT_AGG_UNIQUE_KEYS	32
+
+/*
+ * the same for the rows of the table quals keep (conditions of range table entry varno): a column or an expression of it one of them ties to a non-NULL constant with an equality is a key
+ * too, and a partial index counts when quals imply its predicate
+ */
+extern bool sift_agg_unique_key_under(Oid relid, Index varno, int nkey, const SiftAggKey *keys, const List *quals);
+
 /*
  * does a unique index of base relation rel the planner may use hold only keys (columns or expressions of rel; a NULL expr: none) and columns its conditions pin to one non-NULL constant or parameter with
  * an equality of the index? A partial index counts when its conditions imply its predicate. Then a row of rel is the only one with its values of the keys.

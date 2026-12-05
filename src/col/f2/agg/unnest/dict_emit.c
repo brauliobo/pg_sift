@@ -199,7 +199,7 @@ attr_int_at(const SiftVec *v, uint32 r)
 static bool
 resolve_2key_matches(UnRun *u, UnDictMap *dm, uint32 m, uint32 *match_out)
 {
-	const SiftStarDim *dim = u->pipe->dim[0];
+	const SiftStarDim *dim = u->pipe->dim[dm->dim];
 	const SiftVec *av = u->out[dm->attr_slot];
 	const uint32 n = dm->dict->n;
 	uint16		miss_idx[SIFT_VEC_LEN];
@@ -314,72 +314,6 @@ resolve_2key_matches(UnRun *u, UnDictMap *dm, uint32 m, uint32 *match_out)
 	return has_multi;
 }
 
-static void
-emit_dim_bypass(UnRun *u, UnDictMap *dm, uint32 m)
-{
-	SiftAggPipe *p = u->pipe;
-	const SiftStarDim *dim = p->dim[0];
-	const int	npay = u->x->dim[0].npay;
-	const int	pay0 = p->pay_slot[0];
-
-	for (int s = 0; s < p->nfact; s++)
-		dm->slot_vec[s] = u->out[s];
-	for (int c = 0; c < npay; c++)
-	{
-		const int	s = pay0 + c;
-		SiftVec	   *pv = &dm->pay_vec[c];
-
-		*pv = (SiftVec) {.data = dm->pay_data[c],.valid = dm->pay_valid[c],.len = (uint16) m,.all_valid = false,.dense = true,.type = p->type[s]};
-		if (p->type[s] == SVEC_STRVIEW)
-			sift_star_gather_str(dim, c, dm->match_buf, (uint16) m, (SiftStrView *) dm->pay_data[c], dm->pay_valid[c]);
-		else if (p->type[s] == SVEC_DATUM && dim->shape.pcls[c] == SSC_STR)
-			sift_star_gather_datum(dim, c, dm->match_buf, (uint16) m, (uint64 *) dm->pay_data[c], dm->pay_valid[c]);
-		else
-			sift_star_gather_bits(dim, c, dm->match_buf, (uint16) m, (uint64 *) dm->pay_data[c], dm->pay_valid[c]);
-		if (p->type[s] == SVEC_DATUM)
-		{
-			pv->typid = u->x->dim[0].ptype[c];
-			pv->typlen = p->typlen[s];
-			pv->typbyval = p->typbyval[s];
-		}
-		dm->slot_vec[s] = pv;
-	}
-	if (p->resid != NULL && sift_agg_resid_has(p->resid, SIFT_AGG_RESID_JOIN))
-	{
-		const SiftVec *rv[SIFT_AGG_RESID_COLS];
-		uint16		n_act = 0;
-
-		for (int i = 0; i < u->x->nrcol; i++)
-			rv[i] = dm->slot_vec[p->rslot[i]];
-		sift_agg_resid_filter(p->resid, SIFT_AGG_RESID_JOIN, rv, &u->obs);
-		for (uint32 w = 0; w < (u->obs.n_raw + 63) / 64; w++)
-			n_act += (uint16) sift_pc64(u->obs.mask[w]);
-		u->obs.n_active = n_act;
-		u->obs.all_active = n_act == u->obs.n_raw;
-		if (n_act == 0)
-			return;
-	}
-	for (int j = 0; j < dm->njoined; j++)
-	{
-		UnDictJoinExpr *uj = &dm->joined[j];
-		const SiftVec *in[SIFT_AGG_MAX_COLS];
-
-		for (int v = 0; v < uj->nin; v++)
-			in[v] = dm->slot_vec[p->rslot[uj->rcol[v]]];
-		sift_agg_pgexpr_derive(uj->pg, in, &u->obs, &uj->out);
-		dm->slot_vec[p->pay_slot[SIFT_AGG_JOINED_DIM] + j] = &uj->out.vec;
-	}
-	for (int i = 0; i < u->spec->nkeys; i++)
-		dm->keyvec[i] = dm->slot_vec[p->key_slot[i]];
-	for (int j = 0; j < sift_agg_spec_nvec(u->spec); j++)
-		dm->argvec[j] = p->arg_slot[j] < 0 ? NULL : dm->slot_vec[p->arg_slot[j]];
-	if (p->sink != NULL)
-		p->sink(p->sink_arg, &u->obs, dm->keyvec, dm->argvec);
-	else
-		sift_agg_group_update(p->group, &u->obs, dm->keyvec, dm->argvec);
-	p->rows_out += u->obs.n_active;
-}
-
 bool
 sift_f2_unnest_dict_emit_pairs(UnRun *u, const SiftVec *fact, const SiftVec *elems, uint32 m)
 {
@@ -456,6 +390,7 @@ sift_f2_unnest_dict_emit_pairs(UnRun *u, const SiftVec *fact, const SiftVec *ele
 			sift_agg_pipe_run(u->pipe, u->out, bs);
 		return true;
 	}
-	emit_dim_bypass(u, dm, m);
+	if (bs->n_active > 0)
+		sift_agg_pipe_run_matched(u->pipe, u->out, bs, dm->dim, dm->match_buf);
 	return true;
 }

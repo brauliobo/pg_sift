@@ -14,6 +14,7 @@ struct SiftAggGroup;
 struct SiftAggScanStats;
 struct SiftAggSpec;
 struct SiftScopeRouter;
+struct SiftAggStarRun;
 struct SiftTwoCellsPlan;
 
 extern bool sift_agg_unnest_two_level(const struct SiftAggSpec *outer_spec, struct SiftAggGroup *outer_group,
@@ -21,6 +22,6 @@ extern bool sift_agg_unnest_two_level(const struct SiftAggSpec *outer_spec, stru
 									  struct SiftAggGroup *inner_group, Relation heap, Relation index,
 									  ScanKey keys, int nkeys, Snapshot snap,
 									  const struct SiftScopeRouter *router, struct SiftAggScanStats *stats,
-									  bool *used_fallback);
+									  struct SiftAggStarRun *star, bool *used_fallback);
 
 #endif							/* SIFT_COL_F2_AGG_TWO_PREAGG_H */

@@ -278,7 +278,7 @@ extern const uint64 *sift_f2_unnest_dict_elem_keep(UnRun *u, const SiftF2ExtBatc
 extern bool sift_f2_unnest_dict_emit_pairs(UnRun *u, const SiftVec *fact, const SiftVec *elems, uint32 m);
 extern bool sift_f2_unnest_dict_fill_slot(UnRun *u, const SiftF2ExtBatch *b, UnParSlot *sl, uint32 first, uint32 nelems);
 extern bool sift_f2_unnest_dict_drv_active(const UnRun *u, int k);
-extern bool sift_f2_unnest_dict_dim_active(const UnRun *u);
+extern int	sift_f2_unnest_dict_dim(const UnRun *u);
 extern bool sift_f2_unnest_dict_dim_1key(const UnRun *u);
 extern bool sift_f2_unnest_dict_dim_2key(const UnRun *u, int *attr_slot, int *attr_key_idx, int *elem_key_idx);
 /* emit.c */

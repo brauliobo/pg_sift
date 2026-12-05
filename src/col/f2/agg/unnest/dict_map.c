@@ -99,49 +99,60 @@ is_elem0_join_key(const SiftAggExt *x, const SiftAggXDim *xd, int k, Oid *kexpr_
 	return kexpr_reads_only_elem0(x, *kexpr_out, kexpr_intype);
 }
 
+/* dimension d is keyed by the element alone (*attr_k -1) or by it and a scalar column of the table (*attr_k): the key the dictionary answers is *elem_k */
+static bool
+dict_dim_keys(const UnRun *u, int d, int *elem_k, int *attr_k)
+{
+	const SiftAggXDim *xd = &u->x->dim[d];
+	Oid			in_typid;
+	Expr	   *ke;
+
+	*attr_k = -1;
+	*elem_k = 0;
+	if (xd->nkeys == 1)
+		return is_elem0_join_key(u->x, xd, 0, &in_typid, &ke);
+	for (int a = 0; xd->nkeys == 2 && a < 2; a++)
+		if (is_attr_scalar_key(xd, a) && is_elem0_join_key(u->x, xd, 1 - a, &in_typid, &ke))
+		{
+			*attr_k = a;
+			*elem_k = 1 - a;
+			return true;
+		}
+	return false;
+}
+
+/* the one LEFT JOIN of the element whose rows the dictionary of the granule answers, whatever other dimensions the statement joins */
 static bool
 init_dim_mapping(UnRun *u, UnDictMap *dm)
 {
 	const SiftAggExt *x = u->x;
-	const SiftAggXDim *xd;
 	const SiftAggPipe *p = u->pipe;
-	const SiftAggExec *ex = u->spec->exec;
 	Oid			in_typid = InvalidOid;
 	Expr	   *ke = NULL;
 
-	if (x->ndims != 1 || x->on[0] != NIL || x->series.lo > 0 || x->elem.semi || p->rows != NULL || p->found[0] != NULL || p->nparts[0] != 1)
+	if (x->series.lo > 0 || x->elem.semi || p->rows != NULL)
 		return false;
-	xd = &x->dim[0];
-	if (xd->mode != SAGG_J_LEFT_EQUI || xd->first_row || xd->probed)
-		return false;
-	if (x->jexpr != NIL && ex != NULL && ex->joined != NULL)
-		return false;
-	if (xd->nkeys == 1)
+	dm->dim = -1;
+	for (int d = 0; d < x->ndims; d++)
 	{
-		if (!is_elem0_join_key(x, xd, 0, &in_typid, &ke))
+		const SiftAggXDim *xd = &x->dim[d];
+		int			elem_k,
+					attr_k;
+
+		if (xd->mode != SAGG_J_LEFT_EQUI || xd->first_row || xd->probed || x->on[d] != NIL || p->found[d] != NULL || p->nparts[d] != 1 ||
+			!dict_dim_keys(u, d, &elem_k, &attr_k))
+			continue;
+		if (dm->dim >= 0)
 			return false;
-		dm->dim_1key = true;
-		dm->elem_key_idx = 0;
+		dm->dim = d;
+		dm->dim_1key = attr_k < 0;
+		dm->elem_key_idx = elem_k;
+		dm->attr_key_idx = attr_k;
+		dm->attr_slot = attr_k < 0 ? -1 : p->fslot[d][attr_k];
 	}
-	else if (xd->nkeys == 2)
-	{
-		if (is_attr_scalar_key(xd, 0) && is_elem0_join_key(x, xd, 1, &in_typid, &ke))
-		{
-			dm->attr_key_idx = 0;
-			dm->elem_key_idx = 1;
-		}
-		else if (is_attr_scalar_key(xd, 1) && is_elem0_join_key(x, xd, 0, &in_typid, &ke))
-		{
-			dm->attr_key_idx = 1;
-			dm->elem_key_idx = 0;
-		}
-		else
-			return false;
-		dm->dim_1key = false;
-		dm->attr_slot = p->fslot[0][dm->attr_key_idx];
-	}
-	else
+	if (dm->dim < 0)
 		return false;
+	is_elem0_join_key(x, &x->dim[dm->dim], dm->elem_key_idx, &in_typid, &ke);
 	if (ke != NULL)
 	{
 		MemoryContext old = MemoryContextSwitchTo(dm->cx);
@@ -151,41 +162,6 @@ init_dim_mapping(UnRun *u, UnDictMap *dm)
 		dm->dim_ktype = sift_agg_type_native(dm->dim_kexpr->restype) ? sift_agg_result_vec_type(dm->dim_kexpr->restype) : SVEC_DATUM;
 		dm->dim_kwidth = sift_gather_width(dm->dim_ktype);
 		get_typlenbyval(dm->dim_kexpr->restype, &dm->dim_ktyplen, &dm->dim_ktypbyval);
-		MemoryContextSwitchTo(old);
-	}
-	for (int c = 0; c < xd->npay; c++)
-	{
-		const int	s = p->pay_slot[0] + c;
-
-		dm->pay_data[c] = MemoryContextAllocAligned(dm->cx, SIFT_VEC_LEN * sift_gather_width(p->type[s]) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
-		dm->pay_valid[c] = MemoryContextAllocZero(dm->cx, SIFT_VEC_WORDS * sizeof(uint64));
-	}
-	if (x->jexpr != NIL)
-	{
-		MemoryContext old = MemoryContextSwitchTo(dm->cx);
-
-		dm->njoined = list_length(x->jexpr);
-		dm->joined = MemoryContextAllocZero(dm->cx, dm->njoined * sizeof(UnDictJoinExpr));
-		for (int j = 0; j < dm->njoined; j++)
-		{
-			Expr	   *je = (Expr *) list_nth(x->jexpr, j);
-			List	   *vars = NIL;
-			SiftAggPgIn pin[SIFT_AGG_MAX_COLS];
-			UnDictJoinExpr *uj = &dm->joined[j];
-
-			sift_agg_pgexpr_vars(je, SIFT_AGG_PGX_RELID, 0, &vars);
-			uj->nin = list_length(vars);
-			for (int v = 0; v < uj->nin; v++)
-			{
-				const SiftAggCol *rc = &x->rcol[((const Var *) list_nth(vars, v))->varattno - 1];
-
-				uj->rcol[v] = (int) (rc - x->rcol);
-				pin[v] = (SiftAggPgIn) {.typid = rc->typid,.scale = rc->scale};
-			}
-			uj->pg = sift_agg_pgexpr_open(dm->cx, NULL, sift_agg_pgexpr_renumber(je, SIFT_AGG_PGX_RELID, 0, vars), uj->nin, pin);
-			uj->pg->restype = getBaseType(exprType((Node *) je));
-			sift_vx_out_init(&uj->out, dm->cx);
-		}
 		MemoryContextSwitchTo(old);
 	}
 	dm->dim_active = true;
@@ -222,7 +198,7 @@ elem0_needed_outside_dict(const UnRun *u, const UnDictMap *dm)
 				if (u->arith[k].in[c] == slot0)
 					return true;
 		}
-	if (!dm->dim_active)
+	if (!dm->dim_active || u->x->ndims > 1)
 	{
 		for (int d = 0; d < u->x->ndims; d++)
 		{
@@ -239,7 +215,7 @@ elem0_needed_outside_dict(const UnRun *u, const UnDictMap *dm)
 				if (p->rslot[i] == slot0)
 					return true;
 	}
-	else if (u->x->resid != NIL || dm->njoined > 0)
+	else if (u->x->resid != NIL || u->x->jexpr != NIL)
 	{
 		for (int i = 0; i < u->x->nrcol; i++)
 			if (p->rslot[i] == slot0)
@@ -284,9 +260,6 @@ sift_f2_unnest_dict_open(UnRun *u)
 	}
 	(void) init_dim_mapping(u, dm);
 	dm->need_elem0_sv = elem0_needed_outside_dict(u, dm);
-	dm->slot_vec = MemoryContextAllocZero(cx, Max(u->pipe->nslots, 1) * sizeof(SiftVec *));
-	dm->keyvec = MemoryContextAllocZero(cx, Max(u->spec->nkeys, 1) * sizeof(SiftVec *));
-	dm->argvec = MemoryContextAllocZero(cx, Max(sift_agg_spec_nvec(u->spec), 1) * sizeof(SiftVec *));
 	u->dict_map = dm;
 }
 
@@ -301,11 +274,6 @@ sift_f2_unnest_dict_close(UnRun *u)
 	{
 		FreeExprContext(dm->dim_kexpr->econtext, true);
 		ExecDropSingleTupleTableSlot(dm->dim_kexpr->slot);
-	}
-	for (int j = 0; j < dm->njoined; j++)
-	{
-		FreeExprContext(dm->joined[j].pg->econtext, true);
-		ExecDropSingleTupleTableSlot(dm->joined[j].pg->slot);
 	}
 	MemoryContextDelete(dm->cx);
 	u->dict_map = NULL;
@@ -427,7 +395,7 @@ udm_eval_expr_on_todo(MemoryContext dst_cx, SiftAggPgExpr *pg, SiftVecType vtype
 void
 udm_probe_1key_todo(UnRun *u, UnDictMap *dm, const uint32 *todo, uint32 ntodo)
 {
-	const SiftStarDim *dim = u->pipe->dim[0];
+	const SiftStarDim *dim = u->pipe->dim[dm->dim];
 	SiftStrView key_sv[SIFT_VEC_LEN] pg_attribute_aligned(SIFT_VEC_ALIGN);
 	char		key_buf[SIFT_VEC_LEN * 32 + SIFT_VEC_PAD] pg_attribute_aligned(SIFT_VEC_ALIGN);
 	uint64		key_valid[SIFT_VEC_WORDS];
@@ -644,10 +612,10 @@ sift_f2_unnest_dict_drv_active(const UnRun *u, int k)
 	return u->dict_map != NULL && k >= 0 && k < u->spec->nderive && u->dict_map->drv[k].active;
 }
 
-bool
-sift_f2_unnest_dict_dim_active(const UnRun *u)
+int
+sift_f2_unnest_dict_dim(const UnRun *u)
 {
-	return u->dict_map != NULL && u->dict_map->dim_active;
+	return u->dict_map != NULL && u->dict_map->dim_active ? u->dict_map->dim : -1;
 }
 
 bool

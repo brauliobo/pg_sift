@@ -51,7 +51,7 @@ typedef struct UnParPlan
 	SiftAggJoinMode dmode[SIFT_STAR_MAX_DIMS];
 	int			dnkeys[SIFT_STAR_MAX_DIMS];
 	UnParSrc	dkey[SIFT_STAR_MAX_DIMS][SIFT_STAR_MAX_KEYS];
-	bool		dict_dim0;
+	int			dict_dim;		/* the dimension the dictionary of the granule answers (-1: none) */
 } UnParPlan;
 
 typedef struct UnParWorker

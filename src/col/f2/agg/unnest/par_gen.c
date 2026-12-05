@@ -30,7 +30,7 @@ slot_to_src(const UnRun *u, int pipe_slot, Oid typid, UnParSrc *out)
 		return false;
 	if (pipe_slot < u->ncols)
 	{
-		if (u->cols[pipe_slot].month || u->cols[pipe_slot].json || u->cols[pipe_slot].mask > 0)
+		if (u->cols[pipe_slot].json)
 			return false;
 		*out = (UnParSrc) {.kind = UPS_ATTR,.slot = pipe_slot,.typid = typid};
 		return true;
@@ -87,14 +87,14 @@ sift_f2_unnest_par_build_plan(const UnRun *u, SiftParWordShape *sh, UnParPlan *p
 	sp = u->spec;
 	p = u->pipe;
 	x = u->x;
-	if (sp->is_table || sp->nparts != 0 || sp->rows || sp->nsets != 0 || sp->nbins != 0 ||
+	if (sp->is_table || sp->nparts != 0 || sp->rows || sp->nsets != 0 ||
 		sp->nfilters != 0 || sp->lock_k != 0 || sp->affine || sp->jsonqual != NIL || OidIsValid(sp->text_indexoid) ||
 		sp->naggs < 1 || sp->naggs > SIFT_PAR_WORD_AGGS || sp->topk != 0 || sp->nkeys > SIFT_PAR_GROUP_MAX_KEYS ||
 		x->series.lo > 0 || x->elem.semi || x->resid != NIL || x->jexpr != NIL || x->ndims > SIFT_STAR_MAX_DIMS ||
 		p->rows != NULL || u->ncols > SIFT_UN_COLS_MAX)
 		return false;
 	*sh = (SiftParWordShape) {.nk = sp->nkeys};
-	*plan = (UnParPlan) {.active = true,.ndims = x->ndims};
+	*plan = (UnParPlan) {.active = true,.ndims = x->ndims,.dict_dim = -1};
 	for (int d = 0; d < x->ndims; d++)
 	{
 		const SiftAggXDim *xd = &x->dim[d];
@@ -106,9 +106,9 @@ sift_f2_unnest_par_build_plan(const UnRun *u, SiftParWordShape *sh, UnParPlan *p
 		plan->dim[d] = p->dim[d];
 		plan->dmode[d] = xd->mode;
 		plan->dnkeys[d] = xd->nkeys;
-		if (d == 0 && sift_f2_unnest_dict_dim_1key(u))
+		if (d == sift_f2_unnest_dict_dim(u) && sift_f2_unnest_dict_dim_1key(u))
 		{
-			plan->dict_dim0 = true;
+			plan->dict_dim = d;
 			continue;
 		}
 		for (int k = 0; k < xd->nkeys; k++)
@@ -126,7 +126,7 @@ sift_f2_unnest_par_build_plan(const UnRun *u, SiftParWordShape *sh, UnParPlan *p
 							ak,
 							ek;
 
-				if (d != 0 || !sift_f2_unnest_dict_dim_2key(u, &aslot, &ak, &ek) || k != ek)
+				if (d != sift_f2_unnest_dict_dim(u) || !sift_f2_unnest_dict_dim_2key(u, &aslot, &ak, &ek) || k != ek)
 					return false;
 				plan->dkey[d][k] = (UnParSrc) {.kind = UPS_DIM_KEXPR,.typid = xd->ftype[k]};
 			}
@@ -424,7 +424,7 @@ sift_f2_unnest_par_gen_fill(const SiftAggSpec *spec, const SiftParWordShape *sh,
 		{
 			const SiftStarDim *dim = plan->dim[d];
 
-			if (d == 0 && plan->dict_dim0)
+			if (d == plan->dict_dim)
 			{
 				if (!sl->has_dict_dim)
 					return sift_err_fill(err, SIFT_ERR_SERIAL, 0, 0, "missing dict dim"), false;
@@ -433,7 +433,7 @@ sift_f2_unnest_par_gen_fill(const SiftAggSpec *spec, const SiftParWordShape *sh,
 					const uint32 e = w->eidx[i];
 					const uint32 code = e == SIFT_UNNEST_NONE ? sl->dict_n : sl->dict_codes[e];
 
-					w->match[0][i] = sl->dim_row[code];
+					w->match[d][i] = sl->dim_row[code];
 					if (sl->dim_multi[code])
 						return sift_err_fill(err, SIFT_ERR_SERIAL, 0, 0, "multi-match dimension key"), false;
 				}

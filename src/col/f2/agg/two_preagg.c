@@ -12,6 +12,7 @@
 #include "agg/vexpr/str.h"
 #include "col/f2/f2.h"
 #include "col/f2/agg/colstat.h"
+#include "col/f2/agg/map_preagg.h"
 #include "col/f2/agg/preagg.h"
 #include "col/f2/agg/two_preagg.h"
 #include "col/f2/agg/unnest/int.h"
@@ -581,7 +582,7 @@ two_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		return false;
 	if (!(o->desc->ext_flags & SIFT_PART_EXT_PREAGG) || !(o->gd->flags & SIFT_GDESC_HAS_PREAGG) || o->patch != NULL)
 		return false;
-	if (ctx->inner_spec->ext->where != NIL && !o->rows_pass)
+	if (ctx->u->ps.npred > 0 && !o->rows_pass)
 		return false;
 	if (!pb->bound || pb->gen != o->desc->part_gen)
 		bind_part(ctx, o);
@@ -617,7 +618,7 @@ sift_agg_unnest_two_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_gro
 						  SiftAggGroup *inner_group, Relation heap, Relation index,
 						  ScanKey keys, int nkeys, Snapshot snap,
 						  const struct SiftScopeRouter *router, SiftAggScanStats *stats,
-						  bool *used_fallback)
+						  struct SiftAggStarRun *star, bool *used_fallback)
 {
 	UnRun		run;
 	UnRun	   *u = &run;
@@ -627,8 +628,8 @@ sift_agg_unnest_two_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_gro
 	*used_fallback = false;
 	if (!sift_agg_preagg_fn_ok(inner_spec->ext->elem.fn) || !sift_agg_group_takes_cells(outer_group))
 		return false;
-	sift_f2_unnest_open(u, inner_spec, inner_group, heap, index, keys, nkeys, snap, stats, NULL);
-	if (inner_spec->ext->where != NIL && !u->where_preds)
+	sift_f2_unnest_open(u, inner_spec, inner_group, heap, index, keys, nkeys, snap, stats, star);
+	if ((inner_spec->ext->where != NIL && !u->where_preds) || !sift_agg_unnest_joins_once(u))
 	{
 		sift_f2_unnest_close(u);
 		return false;
