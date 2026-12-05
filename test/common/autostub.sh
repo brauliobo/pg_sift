@@ -14,11 +14,13 @@ echo 'extern long write(int, const void *, unsigned long);' >"$out"
 echo '#include "postgres.h"' >"$vars"
 for s in $syms; do
 	size=$(awk -v s="$s" '$1 == s { print $2 }' <<<"$data")
-	header=$(grep -rlE --include='*.h' "^extern [^(]*\\b$s\\b *(\\[[^]]*\\])* *;" "$src" | head -1 || true)
+	decl=$(grep -rHE --include='*.h' "^extern [^(]*\\b$s\\b *(\\[[^]]*\\])* *;" "$src" | head -1 || true)
+	header=${decl%%:*}
+	tls=$(grep -oE '\b(_Thread_local|__thread)\b' <<<"${decl#*:}" || true)
 	if [[ -n $size ]]; then
 		echo "unsigned char $s[0x$size] __attribute__((aligned(16)));" >>"$out"
 	elif [[ -n $header ]]; then
-		printf '#include "%s"\n__typeof__(%s) %s;\n' "${header#"$src"/}" "$s" "$s" >>"$vars"
+		printf '#include "%s"\n%s__typeof__(%s) %s;\n' "${header#"$src"/}" "${tls:+$tls }" "$s" "$s" >>"$vars"
 	else
 		echo "void $s(void) { write(2, \"autostub: $s reached\\n\", sizeof(\"autostub: $s reached\\n\") - 1); __builtin_trap(); }" >>"$out"
 	fi

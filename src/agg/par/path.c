@@ -454,12 +454,13 @@ sift_agg_par_rows_serial_why(PlannerInfo *root, const RelOptInfo *rel, bool join
 /*
  * A plan only the leader runs: the leader reads each lookup table once and publishes it before the workers start, and a worker starts no plan of a lookup table (agg/exec.c begin_star). A CTE or
  * a sub-select that PostgreSQL keeps out of workers (a CTE scan, a LIMIT or OFFSET) is such a plan: what a worker may not run in it, a function that is not parallel safe, keeps the statement
- * serial (statement_serial_why)
+ * serial (statement_serial_why). The plan of a sub-select runs below the node, so it is one the leader runs alone: a Gather in it would start workers under the Gather of the node
  */
 static bool
 leader_plan(const Path *p)
 {
-	return p->parallel_safe || (p->parent->reloptkind == RELOPT_BASEREL && (p->parent->rtekind == RTE_CTE || p->parent->rtekind == RTE_SUBQUERY));
+	return p->parallel_safe || (p->parent->reloptkind == RELOPT_BASEREL &&
+								(p->parent->rtekind == RTE_CTE || (IsA(p, SubqueryScanPath) && ((const SubqueryScanPath *) p)->subpath->parallel_safe)));
 }
 
 /*

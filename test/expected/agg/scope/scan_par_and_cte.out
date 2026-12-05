@@ -56,17 +56,21 @@ SELECT tag, c.* FROM (VALUES
 	('large_scope', 'SELECT f.kind, count(*), sum(f.amount), avg(f.amount) FROM facts f JOIN members m ON m.member_id = f.member_id WHERE m.scope_id = 1 AND m.deleted_at IS NULL AND f.id > 0 GROUP BY f.kind'),
 	('min_max', 'SELECT f.kind, count(f.amount), min(f.amount), max(f.amount) FROM facts f JOIN members m ON m.member_id = f.member_id WHERE m.scope_id = 1 AND m.deleted_at IS NULL AND f.id > 0 GROUP BY f.kind'),
 	('vqual_filter_trunc_distinct', 'SELECT date_trunc(''month'', f.event_date) AS month, count(*) FILTER (WHERE f.kind = 2), count(DISTINCT f.kind), count(DISTINCT f.amount), sum(f.amount) FROM facts f JOIN members m ON m.member_id = f.member_id WHERE m.scope_id = 1 AND m.deleted_at IS NULL AND f.amount % 7 <> 3 GROUP BY 1'),
+	('distinct_fused_filter', 'SELECT count(DISTINCT f.kind) FILTER (WHERE f.amount < 500), count(DISTINCT f.kind) FILTER (WHERE f.amount >= 500), count(DISTINCT f.event_date) FILTER (WHERE f.kind = 1), count(DISTINCT f.event_date) FILTER (WHERE f.kind = 2) FROM facts f JOIN members m ON m.member_id = f.member_id WHERE m.scope_id = 1 AND m.deleted_at IS NULL AND f.id > 0'),
+	('distinct_fused_filter_text', 'SELECT count(DISTINCT f.kind) FILTER (WHERE f.amount < 500), count(DISTINCT f.kind) FILTER (WHERE f.amount >= 500), count(DISTINCT f.amount::text) FROM facts f JOIN members m ON m.member_id = f.member_id WHERE m.scope_id = 1 AND m.deleted_at IS NULL AND f.id > 0'),
 	('distinct_no_keys', 'SELECT count(DISTINCT f.event_date), count(DISTINCT f.kind), count(*) FROM facts f JOIN members m ON m.member_id = f.member_id WHERE m.scope_id = 1 AND m.deleted_at IS NULL AND f.id > 0'),
 	('current_date', 'SELECT f.kind, count(*), sum(f.amount) FROM facts f JOIN members m ON m.member_id = f.member_id WHERE m.scope_id = 1 AND m.deleted_at IS NULL AND f.event_date < CURRENT_DATE - 300 AND f.id > 0 GROUP BY f.kind')
 ) v(tag, q), LATERAL pg_temp.check(q) c ORDER BY tag;
              tag             |      node       | workers | serial_parity | heap_parity 
 -----------------------------+-----------------+---------+---------------+-------------
  current_date                | Sift Scope Scan | t       | t             | t
+ distinct_fused_filter       | Sift Scope Scan | t       | t             | t
+ distinct_fused_filter_text  | Sift Scope Scan | t       | t             | t
  distinct_no_keys            | Sift Scope Scan | t       | t             | t
  large_scope                 | Sift Scope Scan | t       | t             | t
  min_max                     | Sift Scope Scan | t       | t             | t
  vqual_filter_trunc_distinct | Sift Scope Scan | t       | t             | t
-(5 rows)
+(7 rows)
 
 -- 2. A generic plan: the parameters and CURRENT_DATE are keys of the scan that the leader evaluates for its workers. Its rows equal those with no worker and
 -- those of the statement with the values written, without Sift; scope 2, and a date past every row, leave too few granules to share with workers.
@@ -119,7 +123,7 @@ BEGIN
 	FOR i IN 1..20 LOOP
 		EXECUTE 'EXPLAIN (ANALYZE, SIFT, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF, FORMAT JSON) ' || q INTO plan;
 		workers := jsonb_path_exists(plan, 'strict $.** ? (@."Custom Plan Provider" == "Sift Scope Scan" && @."Workers Launched" >= 1)');
-		EXIT WHEN workers OR current_setting('sift.parallel_scan')::bool = false;
+		EXIT WHEN workers OR current_setting('sift.parallel_scan')::bool = false OR current_setting('max_parallel_workers_per_gather')::int = 0;
 		PERFORM pg_sleep(0.2);
 	END LOOP;
 	granules := (jsonb_path_query_first(plan, 'strict $.**."Granules Scanned"') #>> '{}')::bigint;
@@ -134,10 +138,14 @@ SET sift.test_limits = 'f2_granule_rows=256';
 SET sift.parallel_scan = off;
 INSERT INTO stats SELECT 'serial', * FROM pg_temp.scan_stats(:'q_large');
 SET sift.parallel_scan = on;
+SET max_parallel_workers_per_gather = 0;
+INSERT INTO stats SELECT 'no_workers', * FROM pg_temp.scan_stats(:'q_large');
+SET max_parallel_workers_per_gather = 4;
 SELECT current_setting('server_version_num')::int < 180000 OR (
 	(SELECT workers AND serial_because IS NULL FROM stats WHERE path = 'array') AND (SELECT workers FROM stats WHERE path = 'hash') AND
 	(SELECT a.granules < h.granules AND a.granules = s.granules FROM stats a, stats h, stats s WHERE a.path = 'array' AND h.path = 'hash' AND s.path = 'serial') AND
-	(SELECT NOT workers AND serial_because = 'sift.parallel_scan is off' FROM stats WHERE path = 'serial')) AS array_prunes_in_workers;
+	(SELECT NOT workers AND serial_because = 'sift.parallel_scan is off' FROM stats WHERE path = 'serial') AND
+	(SELECT NOT workers AND serial_because IS NULL FROM stats WHERE path = 'no_workers')) AS array_prunes_in_workers;
  array_prunes_in_workers 
 -------------------------
  t
@@ -196,6 +204,54 @@ SELECT pg_temp.explain_runs('WITH g AS MATERIALIZED (SELECT group_id, label FROM
 ---------------------------------
  t
 (1 row)
+
+-- A sub-select whose plan starts workers runs below a node of one process: a Gather under the Gather of the node would start its workers twice. A CTE plan runs
+-- apart, in the leader.
+SET seq_page_cost = 1;
+SET random_page_cost = 4;
+\set q_sub 'SELECT f.kind, count(*), sum(f.amount) FROM facts f JOIN (SELECT member_id FROM members WHERE deleted_at IS NULL OFFSET 0) m ON m.member_id = f.member_id GROUP BY f.kind'
+\set q_cte 'WITH m AS MATERIALIZED (SELECT member_id % 7 AS kind, count(*) AS n FROM members WHERE deleted_at IS NULL GROUP BY 1) SELECT m.n, count(*), sum(f.amount) FROM facts f JOIN m ON m.kind = f.kind GROUP BY m.n'
+SELECT tag, c.* FROM (VALUES ('subquery_gather', :'q_sub'), ('cte_gather', :'q_cte')) v(tag, q), LATERAL pg_temp.check(q) c ORDER BY tag;
+       tag       |      node      | workers | serial_parity | heap_parity 
+-----------------+----------------+---------+---------------+-------------
+ cte_gather      | Sift Aggregate | t       | t             | t
+ subquery_gather | Sift Aggregate | t       | t             | t
+(2 rows)
+
+EXPLAIN (COSTS OFF) :q_sub;
+                 QUERY PLAN                 
+--------------------------------------------
+ Custom Scan (Sift Aggregate)
+   Index: facts_col
+   Strategy: Hashed
+   Group Key: kind
+   Aggregates: count(*), sum(amount)
+   Lookup Joins: members
+   ->  Gather
+         Workers Planned: 2
+         ->  Parallel Seq Scan on members
+               Filter: (deleted_at IS NULL)
+(10 rows)
+
+EXPLAIN (COSTS OFF) :q_cte;
+                        QUERY PLAN                        
+----------------------------------------------------------
+ Gather
+   Workers Planned: 2
+   CTE m
+     ->  HashAggregate
+           Group Key: ((members.member_id % 7))
+           ->  Gather
+                 Workers Planned: 2
+                 ->  Parallel Seq Scan on members
+                       Filter: (deleted_at IS NULL)
+   ->  Parallel Custom Scan (Sift Aggregate)
+         Index: facts_col
+         Strategy: Hashed
+         Aggregates: count(*), sum(amount)
+         Parallel Strategy: Partial aggregation and merge
+         ->  CTE Scan on m
+(15 rows)
 
 DROP TABLE facts, members, groups;
 DROP FUNCTION unsafe_label(text), restricted_label(text);
