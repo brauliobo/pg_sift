@@ -32,6 +32,7 @@
 #include "agg/safety.h"
 #include "agg/unique_key.h"
 #include "core/compat.h"
+#include "core/host.h"
 
 typedef struct InnerCluster
 {
@@ -645,33 +646,74 @@ dml_walker(Node *n, void *cx)
 	return ((Query *) n)->commandType != CMD_SELECT || ((Query *) n)->rowMarks != NIL || query_tree_walker((Query *) n, dml_walker, cx, 0);
 }
 
-/* contain_outer_selfref of PostgreSQL's subselect.c: a recursive self-reference to a CTE above the query the walk starts at */
+typedef struct SelfrefWalk
+{
+	List	   *qstack;			/* the queries above the CTE, its owner first */
+	int			base;			/* the index in qstack of the owner of the CTE the walk is in */
+	Index		depth;
+} SelfrefWalk;
+
+static const CommonTableExpr *
+owned_cte(const Query *owner, const char *name)
+{
+	const CommonTableExpr *found = NULL;
+
+	foreach_node(CommonTableExpr, cte, owner->cteList)
+		if (strcmp(cte->ctename, name) == 0)
+			found = cte;
+	SIFT_INVARIANT(found != NULL, "could not find CTE \"%s\"", name);
+	return found;
+}
+
+static bool outer_selfref_walker(Node *n, SelfrefWalk *w);
+
 static bool
-outer_selfref_walker(Node *n, Index *depth)
+outer_selfref(const CommonTableExpr *cte, List *qstack, int base)
+{
+	SelfrefWalk w = {.qstack = qstack, .base = base};
+
+	return outer_selfref_walker(cte->ctequery, &w);
+}
+
+/* whether SS_process_ctes inlines the CTE of qstack[base] rather than plan it as a CTE Scan, which evaluates every output */
+static bool
+pg_inlines(const CommonTableExpr *cte, List *qstack, int base)
+{
+	return (cte->ctematerialized == CTEMaterializeNever || (cte->ctematerialized == CTEMaterializeDefault && cte->cterefcount == 1)) &&
+		!cte->cterecursive && castNode(Query, cte->ctequery)->commandType == CMD_SELECT && !dml_walker(cte->ctequery, NULL) &&
+		(cte->cterefcount <= 1 || !outer_selfref(cte, qstack, base)) && !contain_volatile_functions(cte->ctequery);
+}
+
+/*
+ * contain_outer_selfref of PostgreSQL's subselect.c, a recursive self-reference to a CTE above the query the walk starts at, as it reads the CTE once SS_process_ctes has
+ * inlined the CTEs read before it: one at or above the owner that PostgreSQL inlines brings its own outer self-references in
+ */
+static bool
+outer_selfref_walker(Node *n, SelfrefWalk *w)
 {
 	bool		r;
 
 	if (n == NULL)
 		return false;
 	if (IsA(n, RangeTblEntry))
-		return ((RangeTblEntry *) n)->rtekind == RTE_CTE && ((RangeTblEntry *) n)->self_reference && ((RangeTblEntry *) n)->ctelevelsup >= *depth;
+	{
+		const RangeTblEntry *rte = (const RangeTblEntry *) n;
+		const int	owner = w->base + (int) rte->ctelevelsup - (int) w->depth;
+		const CommonTableExpr *read;
+
+		if (rte->rtekind != RTE_CTE || rte->ctelevelsup < w->depth)
+			return false;
+		if (rte->self_reference)
+			return true;
+		read = owned_cte(list_nth(w->qstack, owner), rte->ctename);
+		return read->cterefcount <= 1 && pg_inlines(read, w->qstack, owner) && outer_selfref(read, w->qstack, owner);
+	}
 	if (!IsA(n, Query))
-		return expression_tree_walker(n, outer_selfref_walker, depth);
-	(*depth)++;
-	r = query_tree_walker((Query *) n, outer_selfref_walker, depth, QTW_EXAMINE_RTES_BEFORE);
-	(*depth)--;
+		return expression_tree_walker(n, outer_selfref_walker, w);
+	w->depth++;
+	r = query_tree_walker((Query *) n, outer_selfref_walker, w, QTW_EXAMINE_RTES_BEFORE);
+	w->depth--;
 	return r;
-}
-
-/* whether SS_process_ctes inlines the CTE rather than plan it as a CTE Scan, which evaluates every output */
-static bool
-pg_inlines(const CommonTableExpr *cte)
-{
-	Index		depth = 0;
-
-	return (cte->ctematerialized == CTEMaterializeNever || (cte->ctematerialized == CTEMaterializeDefault && cte->cterefcount == 1)) &&
-		!cte->cterecursive && castNode(Query, cte->ctequery)->commandType == CMD_SELECT && !dml_walker(cte->ctequery, NULL) &&
-		(cte->cterefcount <= 1 || !outer_selfref_walker(cte->ctequery, &depth)) && !contain_volatile_functions(cte->ctequery);
 }
 
 /*
@@ -679,12 +721,13 @@ pg_inlines(const CommonTableExpr *cte)
  * names no column of the parent, which may be stripped. An output that groups, sorts, returns a set or calls a volatile function stays
  */
 static void
-null_unread_outputs(Query *owner, CommonTableExpr *cte)
+null_unread_outputs(List *qstack, CommonTableExpr *cte)
 {
+	Query	   *owner = linitial(qstack);
 	Query	   *body = castNode(Query, cte->ctequery);
 	CteReadWalk w = {.name = cte->ctename};
 
-	if (!pg_inlines(cte) || body->setOperations != NULL)
+	if (!pg_inlines(cte, qstack, 0) || body->setOperations != NULL)
 		return;
 	cte_read_walker((Node *) owner, &w);
 	if (w.all)
@@ -699,19 +742,14 @@ typedef struct StripWalk
 {
 	bool		apply;
 	bool		found;
+	List	   *qstack;			/* the queries above, the innermost first */
 } StripWalk;
 
-static bool
-strip_walker(Node *n, StripWalk *w)
-{
-	Query	   *q;
+static bool strip_walker(Node *n, StripWalk *w);
 
-	if (n == NULL)
-		return false;
-	SIFT_SKIP_CONST_LIST(n, false);
-	if (!IsA(n, Query))
-		return expression_tree_walker(n, strip_walker, w);
-	q = (Query *) n;
+static bool
+strip_query(Query *q, StripWalk *w)
+{
 	if (q->commandType != CMD_SELECT || q->rowMarks != NIL)
 		return false;
 	if (q->setOperations == NULL && q->jointree != NULL)
@@ -726,7 +764,7 @@ strip_walker(Node *n, StripWalk *w)
 	foreach_node(CommonTableExpr, cte, q->cteList)
 	{
 		if (w->apply)
-			null_unread_outputs(q, cte);
+			null_unread_outputs(w->qstack, cte);
 		if (strip_walker(cte->ctequery, w) && !w->apply)
 			return true;
 	}
@@ -736,6 +774,22 @@ strip_walker(Node *n, StripWalk *w)
 	if (q->hasSubLinks)
 		return query_tree_walker(q, strip_walker, w, QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES);
 	return false;
+}
+
+static bool
+strip_walker(Node *n, StripWalk *w)
+{
+	bool		r;
+
+	if (n == NULL)
+		return false;
+	SIFT_SKIP_CONST_LIST(n, false);
+	if (!IsA(n, Query))
+		return expression_tree_walker(n, strip_walker, w);
+	w->qstack = lcons(n, w->qstack);
+	r = strip_query((Query *) n, w);
+	w->qstack = list_delete_first(w->qstack);
+	return r;
 }
 
 bool
