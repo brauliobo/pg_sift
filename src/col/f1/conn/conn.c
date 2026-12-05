@@ -31,6 +31,7 @@
 #include "col/f1/conn/conn.h"
 #include "col/scope/scope.h"
 #include "core/cmp.h"
+#include "core/errctx.h"
 #include "core/memtrack.h"
 #include "core/quarantine/quarantine.h"
 #include "core/restrict.h"
@@ -359,8 +360,10 @@ journal_for(Relation heap, Relation index, Snapshot snap, SiftTombLog **log)
 	return SIFT_CONN_OK;
 }
 
-SiftConnWhy
-sift_conn_take(Relation heap, Relation index, Snapshot resolve, SiftConnStamp *stamp, SiftConnGen *gen)
+static bool gen_of(Relation index, SiftConnGen *gen);
+
+static SiftConnWhy
+take(Relation heap, Relation index, Snapshot resolve, SiftConnStamp *stamp, SiftConnGen *gen)
 {
 	SiftTombLog *log;
 	SiftConnWhy why = journal_for(heap, index, resolve, &log);
@@ -371,12 +374,25 @@ sift_conn_take(Relation heap, Relation index, Snapshot resolve, SiftConnStamp *s
 		return SIFT_CONN_TRIMMED;
 	*stamp = (SiftConnStamp) {.lineage = log->keys.lineage,.xmin = resolve->xmin};
 	if (gen != NULL)
-		(void) sift_conn_gen(index, gen);
+		(void) gen_of(index, gen);
 	return SIFT_CONN_OK;
 }
 
-bool
-sift_conn_gen(Relation index, SiftConnGen *gen)
+/* A journal is read under its own error scope: its damage is its own, not that of the index whose scope reads it */
+SiftConnWhy
+sift_conn_take(Relation heap, Relation index, Snapshot resolve, SiftConnStamp *stamp, SiftConnGen *gen)
+{
+	SiftErrCtx	ctx;
+	SiftConnWhy why;
+
+	sift_errctx_push(&ctx, RelationGetRelid(index));
+	why = take(heap, index, resolve, stamp, gen);
+	sift_errctx_pop(&ctx);
+	return why;
+}
+
+static bool
+gen_of(Relation index, SiftConnGen *gen)
 {
 	SiftDirSnapshot *dir;
 	SiftTombKeys k;
@@ -389,6 +405,18 @@ sift_conn_gen(Relation index, SiftConnGen *gen)
 	sift_dir_free(dir);
 	*gen = (SiftConnGen) {.lineage = k.lineage,.records = n,.trim = k.trim,.flags = 0};
 	return cover && k.lineage != 0;
+}
+
+bool
+sift_conn_gen(Relation index, SiftConnGen *gen)
+{
+	SiftErrCtx	ctx;
+	bool		cover;
+
+	sift_errctx_push(&ctx, RelationGetRelid(index));
+	cover = gen_of(index, gen);
+	sift_errctx_pop(&ctx);
+	return cover;
 }
 
 static SiftConnWhy
@@ -413,8 +441,13 @@ SiftConnWhy
 sift_conn_vouches(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap)
 {
 	SiftTombLog *log;
+	SiftErrCtx	ctx;
+	SiftConnWhy why;
 
-	return vouch(heap, index, stamp, snap, &log);
+	sift_errctx_push(&ctx, RelationGetRelid(index));
+	why = vouch(heap, index, stamp, snap, &log);
+	sift_errctx_pop(&ctx);
+	return why;
 }
 
 typedef struct KeyRec
@@ -491,11 +524,17 @@ inserted_since(Relation index, const SiftConnStamp *stamp)
 uint64
 sift_conn_inserted_rows(Relation heap, Relation index, const SiftConnStamp *stamp)
 {
-	return inserted_since(index, stamp);
+	SiftErrCtx	ctx;
+	uint64		since;
+
+	sift_errctx_push(&ctx, RelationGetRelid(index));
+	since = inserted_since(index, stamp);
+	sift_errctx_pop(&ctx);
+	return since;
 }
 
-uint32
-sift_conn_horizon(Relation index)
+static uint32
+horizon_of(Relation index)
 {
 	SiftDirSnapshot *dir;
 	uint32		horizon;
@@ -516,8 +555,32 @@ sift_conn_horizon(Relation index)
 	return horizon;
 }
 
-static SiftConnWhy changed_by(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, bool adds, bool moved_only, SiftConnTags *tags,
-							  SiftConnKeys *out);
+uint32
+sift_conn_horizon(Relation index)
+{
+	SiftErrCtx	ctx;
+	uint32		horizon;
+
+	sift_errctx_push(&ctx, RelationGetRelid(index));
+	horizon = horizon_of(index);
+	sift_errctx_pop(&ctx);
+	return horizon;
+}
+
+static SiftConnWhy changed_keys(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, bool adds, bool moved_only, SiftConnTags *tags,
+								SiftConnKeys *out);
+
+static SiftConnWhy
+changed_by(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, bool adds, bool moved_only, SiftConnTags *tags, SiftConnKeys *out)
+{
+	SiftErrCtx	ctx;
+	SiftConnWhy why;
+
+	sift_errctx_push(&ctx, RelationGetRelid(index));
+	why = changed_keys(heap, index, stamp, snap, cap, adds, moved_only, tags, out);
+	sift_errctx_pop(&ctx);
+	return why;
+}
 
 SiftConnWhy
 sift_conn_changed_by(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, bool adds, SiftConnTags *tags, SiftConnKeys *out)
@@ -697,7 +760,7 @@ journal_keys(SiftTombLog *log, const SiftConnStamp *stamp, uint32 cap, bool adds
 
 /* adds: the keys of the records of inserted entries (KEYADD, a scope relation's journal) are in the set as well as those of ended ones; tags: only those of the pairs of the keys it names; moved_only: the records of updates that kept the key are left out and counted in nkept */
 static SiftConnWhy
-changed_by(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, bool adds, bool moved_only, SiftConnTags *tags, SiftConnKeys *out)
+changed_keys(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, bool adds, bool moved_only, SiftConnTags *tags, SiftConnKeys *out)
 {
 	SiftTombLog *log;
 	SiftConnWhy why = vouch(heap, index, stamp, snap, &log);

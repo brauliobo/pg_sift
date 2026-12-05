@@ -41,7 +41,7 @@ src/col/f2/agg/two_preagg.c	src/col/f2/agg/bridge.c src/col/f2/scan/fetch.c src/
 src/col/f2/preagg/v2_read.c	src/col/f2/agg/bridge.c src/col/f2/scan/fetch.c src/col/f2/write.c
 src/col/granule/enc_frame.c	src/col/f2/agg/bridge.c src/col/f2/scan/fetch.c src/col/f2/write.c
 src/col/f2/tid/hash.c	-
-src/table/f2/row/pack.c	-
+src/table/f2/row/pack.c	src/table/f2/ops.c
 src/col/f2/locate.c	-
 src/core/f2/vm_xlog.c	-
 src/table/f2/col_delta/xlog.c	-
