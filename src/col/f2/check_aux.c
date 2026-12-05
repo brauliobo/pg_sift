@@ -107,26 +107,7 @@ check_variant_exc(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 static const char *
 check_tstride(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 {
-	SiftTStrideHeader h;
-	uint64		data;
-	uint32		prev = 0;
-
-	if (len < sizeof(h))
-		return "the time strides are shorter than their header";
-	memcpy(&h, sec, sizeof(h));
-	data = MAXALIGN(sizeof(h) + ((uint64) h.ngranules + 1) * sizeof(uint32));
-	if (h.ngranules != p->ngranules || len != data + (uint64) h.total_strides * sizeof(SiftTimeStride))
-		return "the time strides are not of the granules of the part";
-	for (uint64 g = 0; g < (uint64) h.ngranules + 1; g++)
-	{
-		uint32		off;
-
-		memcpy(&off, sec + sizeof(h) + g * sizeof(off), sizeof(off));
-		if (off < prev || off > h.total_strides || (g == 0 && off != 0) || (g == h.ngranules && off != h.total_strides))
-			return "the time strides of the granules do not ascend from 0 to their total";
-		prev = off;
-	}
-	return NULL;
+	return sift_tstride_check((const char *) sec, len, p->ngranules);
 }
 
 static const char *
