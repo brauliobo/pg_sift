@@ -168,6 +168,9 @@ single_res=$(sql pcm \
 	   EXCEPTION WHEN disk_full THEN
 	     st1 := SQLSTATE;
 	   END;
+	   PERFORM set_config('sift.test_dsm_fail', '', true);
+	   PERFORM sift.col_maintain('mf_single_idx');
+	   PERFORM set_config('sift.test_dsm_fail', 'sift_shm_mc,manifest_reserve', true);
 	   BEGIN
 	     PERFORM sift._test_f2_split('mf_single_idx', 1, NULL, 1000);
 	   EXCEPTION WHEN disk_full THEN
@@ -177,7 +180,6 @@ single_res=$(sql pcm \
 	     RAISE EXCEPTION 'expected 53100/53100, got %/%', st1, st2;
 	   END IF;
 	   PERFORM set_config('sift.test_dsm_fail', '', true);
-	   PERFORM sift.col_maintain('mf_single_idx');
 	   PERFORM sift._test_f2_split('mf_single_idx', 1, NULL, 1000);
 	 END \$\$" \
 	"INSERT INTO mf_single SELECT i, i % 1000, DATE '2025-01-01' + (i % 10), i FROM generate_series(1001, 1200) i" \
