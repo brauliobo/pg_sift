@@ -95,6 +95,12 @@ index_close(Relation relation, LOCKMODE lockmode)
 {
 }
 
+bool
+sift_index_quarantined(Relation index)
+{
+	return false;
+}
+
 Buffer
 sift_blk_read(Relation rel, BlockNumber blk, int lockmode)
 {

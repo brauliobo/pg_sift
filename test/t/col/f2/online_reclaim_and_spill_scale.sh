@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# tap: pooled
 # Production-readiness TAP regression test covering:
 #   (a) Online lock-free pack_tails, tail_shrink, and orphan sweep on a sift_col index
 #       while an active foreground DML writer holds RowExclusiveLock and a reader holds
@@ -11,6 +10,8 @@
 #       on BOTH sift_col and sift_table: Sift Aggregate with Spill Count > 0, O(1)
 #       bounded RSS delta growth across the 4x group jump, 0 leftover pg_ls_tmpdir()
 #       files, and exact EXCEPT ALL parity vs PG SeqScan.
+# A server of its own, not `# tap: pooled`: the snapshot of a backend reaches back to the oldest xid running in any database, so an open transaction of another
+# test in the cluster of a lane keeps the extents the setup frees from maturing, the setup writes past them and the end of the file stays live.
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 

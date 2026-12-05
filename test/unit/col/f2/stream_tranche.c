@@ -1,9 +1,7 @@
 /*
  * test/unit/col/f2/stream_tranche.c - Batch 17A unit regressions:
- *   - C1: sift_stream_km_add() deep-copies string key bytes into w->cx instead of
- *         dangling into freed w->gbuf->strs across granules (zero ASan UAF)
- *   - H5: sift_f2_build_par() allocates SIFT_STAGE_DSA_TRANCHE once globally in shmem
- *         instead of leaking a new named tranche per build (PG19+ MAX_NAMED_TRANCHES=256)
+ *   - C1: sift_stream_km_add() deep-copies string key bytes into w->cx instead of dangling into freed w->gbuf->strs across granules (zero ASan UAF)
+ *   - H5: sift_f2_build_par() allocates SIFT_STAGE_DSA_TRANCHE once globally in shmem instead of leaking a new named tranche per build (PG19+ MAX_NAMED_TRANCHES=256)
  *   - H6a: SiftPartStreamWriter.vers uses SiftPartBuf (64-bit len + MCXT_ALLOC_HUGE)
  *   - T3-6: sift_stream_write_bytes() uses cursor advance + single tail shift (O(L), exact parity)
  *   - T3-18b: sift_f2_stage_scan_done() + collect_part_slices() indexed by part_idx
@@ -315,6 +313,12 @@ sift_f2_build_fuse_begin(SiftF2Build *bs)
 void
 sift_f2_build_fuse_end(SiftF2Build *bs, bool leader, bool concurrent)
 {
+}
+
+void
+sift_f2_build_drop(SiftF2Build *bs, bool unwind)
+{
+	Assert(bs->fuse == NULL && bs->stage == NULL);
 }
 
 /* ---- T3-6 streaming page capture mocks ---- */

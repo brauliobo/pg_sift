@@ -9,6 +9,8 @@ Manifests (no PostgreSQL, no build):
   - every TESTING_REGRESS line of scripts/build/testing-regress{.mk,/*.mk} names a test (or a pattern with %) that test/sql has;
   - scripts/weights-*.tsv, scratch.tsv name no job twice (the loader keeps the last row, so the first one lied);
   - a regression test never sorts by a constant (`ORDER BY 1::text` casts the number 1, it names no column): its rows come out in scan order;
+  - the output of a plain EXPLAIN in an expected file shows no SubPlan N or InitPlan N: PostgreSQL 19 names them after their kind (SubPlan any_1, InitPlan expr_1),
+    so the test reads the plan through regexp_replace(..., 'SubPlan ([a-z]+_)?(\\d+)', 'SubPlan \\2', 'g'), or an alternate NAME_N.out holds the other spelling;
   - a `# tap: pooled` shell test (test/t) that runs CREATE DATABASE pins no sift. setting in node_init: the pool sets it on the database of the node alone, never on the ones the test creates.
   - a `# tap: pooled` shell test connects through $(node_sock NAME), never $(dir NAME)/sock: a pooled node is a database of the cluster of the lane, its directory holds no socket.
   - a test/t compare never calls a SQL function after set_config in the same call: the function runs the plan it cached under the settings before (EXECUTE the query text).
@@ -146,6 +148,30 @@ def check_constant_order(root):
     return sorted(errs)
 
 
+PLAN_LABEL = re.compile(r'\b(?:SubPlan|InitPlan) \d+\b')
+
+
+def check_plan_labels(root):
+    errs = []
+    for d in ('test/expected', 'test/isolation/expected'):
+        for r, _, files in os.walk(os.path.join(root, d)):
+            for f in sorted(x for x in files if x.endswith('.out') and not re.search(r'_\d+\.out$', x)):
+                path = os.path.join(r, f)
+                if glob.glob(path[:-4] + '_[0-9].out'):
+                    continue
+                explain = False
+                with open(path, encoding='utf-8', errors='replace') as fh:
+                    for n, line in enumerate(fh, 1):
+                        if line.startswith('EXPLAIN'):
+                            explain = True
+                        elif re.match(r'\(\d+ rows?\)$', line):
+                            explain = False
+                        elif explain and line.startswith(' ') and PLAN_LABEL.search(line):
+                            errs.append(f"{os.path.relpath(path, root)}:{n}: a plain EXPLAIN shows {PLAN_LABEL.search(line).group(0)}, which PostgreSQL 19 names after its kind "
+                                        "(SubPlan any_1): read the plan through regexp_replace(..., 'SubPlan ([a-z]+_)?(\\d+)', 'SubPlan \\2', 'g')")
+    return errs
+
+
 def harness_files(root):
     out = [f for f in HARNESS_FILES if os.path.isfile(os.path.join(root, f))]
     for d in HARNESS_DIRS:
@@ -186,7 +212,7 @@ def check_harnesses(root, strict):
 
 def run(root, strict):
     tests = sql_tests(root)
-    errs = check_regress_times(root, tests) + check_testing_regress(root, tests) + check_weights(root) + check_pooled_taps(root) + check_cached_compares(root) + check_constant_order(root)
+    errs = check_regress_times(root, tests) + check_testing_regress(root, tests) + check_weights(root) + check_pooled_taps(root) + check_cached_compares(root) + check_constant_order(root) + check_plan_labels(root)
     h_errs, notes = check_harnesses(root, strict)
     return errs + h_errs, notes
 
@@ -254,6 +280,12 @@ def selftest():
          {'test/t/x.sh': "#!/bin/bash\nq \"BEGIN\n PERFORM set_config('sift.enable_agg', 'off', true); EXECUTE q INTO n; END\"\n"}, False, {}, []),
         ('a sort by a constant', {'test/sql/a.sql': 'SELECT r::regclass FROM t ORDER BY 1::text;\n'}, False, {}, ['test/sql/a.sql:1: ORDER BY a cast number']),
         ('a sort by a column is fine', {'test/sql/a.sql': 'SELECT r::regclass FROM t ORDER BY 1, r::text COLLATE "C";\n'}, False, {}, []),
+        ('a SubPlan number in a plain EXPLAIN', {'test/expected/a.out': 'EXPLAIN (COSTS OFF) SELECT 1;\n QUERY PLAN\n Result\n   SubPlan 1\n(2 rows)\n'}, False, {},
+         ['test/expected/a.out:4: a plain EXPLAIN shows SubPlan 1']),
+        ('an InitPlan number in a plain EXPLAIN', {'test/expected/a.out': 'EXPLAIN SELECT 1;\n Result\n   InitPlan 2\n(2 rows)\n'}, False, {},
+         ['test/expected/a.out:3: a plain EXPLAIN shows InitPlan 2']),
+        ('a normalized plan is fine', {'test/expected/a.out': "SELECT regexp_replace(l, 'SubPlan ([a-z]+_)?(\\d+)', 'SubPlan \\2', 'g') FROM p();\n SubPlan 1\n(1 row)\n"}, False, {}, []),
+        ('a plan with an alternate is fine', {'test/expected/a.out': 'EXPLAIN SELECT 1;\n   SubPlan 1\n(1 row)\n', 'test/expected/a_1.out': 'EXPLAIN SELECT 1;\n   SubPlan any_1\n(1 row)\n'}, False, {}, []),
         ('an exact spaced aggregate in a text plan', {'test/plan/run.sql': "p LIKE '%Custom Scan (Sift Aggregate)%'\n"}, False, {},
          ['test/plan/run.sql:1: an exact Sift Aggregate plan node']),
         ('an exact spaced aggregate in serialized JSON', {'test/plan/run.sql': "j::text LIKE '%\"Sift Aggregate\"%'\n"}, False, {},
