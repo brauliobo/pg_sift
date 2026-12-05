@@ -58,6 +58,17 @@ typedef struct SiftF2StageDel
 
 typedef struct SiftF2Stage SiftF2Stage;
 
+/*
+ * The partitions of a parallel merge in shared memory: claimed heaviest first (order, nparts uint32 in the DSA of the build), so the largest merges do not
+ * start last; a bucket's spill files are deleted when the last of its partitions is merged
+ */
+typedef struct SiftF2StageClaims
+{
+	pg_atomic_uint32 next;
+	pg_atomic_uint32 bucket_rem[SIFT_STAGE_DIRECT_BUCKETS];
+	dsa_pointer order;
+} SiftF2StageClaims;
+
 #ifdef SIFT_TESTING
 typedef struct SiftF2StageStats
 {
@@ -71,6 +82,7 @@ typedef struct SiftF2StageStats
 	pg_atomic_uint64 chunks_decoded;
 	pg_atomic_uint64 evictions;
 	pg_atomic_uint64 reduce_passes;
+	pg_atomic_uint64 first_claim;	/* the partition a parallel merge claims first */
 } SiftF2StageStats;
 
 /* The counters of the stage this process runs (NULL outside a build): staging code without the stage at hand counts into them */
@@ -113,7 +125,8 @@ extern void sift_f2_stage_set_shared_codecs(SiftF2Stage *st, SiftBuildSharedCode
 extern dsa_area *sift_f2_stage_dsa(const SiftF2Stage *st);
 extern SiftP1WorkerSummary *sift_f2_stage_p1_summary(const SiftF2Stage *st);
 extern void sift_f2_stage_merge_serial(SiftF2Stage *st, SiftF2Build *bs);
-extern void sift_f2_stage_merge_parallel(SiftF2Stage *st, SiftF2Build *bs, pg_atomic_uint32 *next_part);
+extern void sift_f2_stage_plan_claims(const SiftF2Stage *st, SiftF2StageClaims *claims);
+extern void sift_f2_stage_merge_parallel(SiftF2Stage *st, SiftF2Build *bs, SiftF2StageClaims *claims);
 extern void sift_f2_stage_end(SiftF2Stage *st);
 
 /* Record finished partition part descriptor + pending deletes (batched at leader commit). */

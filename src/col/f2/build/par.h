@@ -54,6 +54,7 @@ struct SiftBuildSharedCodecs;
 struct SiftP1WorkerSummary;
 struct SiftF2StageStats;
 struct SiftF2StageWorkerSlot;
+struct SiftF2StageClaims;
 
 extern int	sift_f2_build_ranges(const SiftF2Build *bs, const SiftF2BuildRange **ranges);
 extern void sift_f2_build_use_ranges(SiftF2Build *bs, const SiftF2BuildRange *ranges, int n);
@@ -70,7 +71,8 @@ extern void sift_f2_build_stage_begin(SiftF2Build *bs, bool parallel, bool direc
 );
 extern struct SiftP1WorkerSummary *sift_f2_build_stage_p1_summary(const SiftF2Build *bs);
 extern void sift_f2_build_stage_set_shared_codecs(SiftF2Build *bs, struct SiftBuildSharedCodecs *sc);
-extern void sift_f2_build_stage_merge(SiftF2Build *bs, pg_atomic_uint32 *next_part);
+extern void sift_f2_build_stage_plan_claims(const SiftF2Build *bs, struct SiftF2StageClaims *claims);
+extern void sift_f2_build_stage_merge(SiftF2Build *bs, struct SiftF2StageClaims *claims);
 extern void sift_f2_build_stage_end(SiftF2Build *bs);
 
 extern bool sift_f2_build_tiny(const SiftF2Build *bs);

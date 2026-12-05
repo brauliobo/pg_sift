@@ -4,6 +4,7 @@
  */
 #include "postgres.h"
 
+#include "common/int.h"
 #include "lib/stringinfo.h"
 #include "miscadmin.h"
 #include "port/atomics.h"
@@ -163,6 +164,80 @@ void
 sift_stage_spill_bucket_name(char *buf, Size len, int bucket_id, int worker_id)
 {
 	spill_bucket_name(buf, len, bucket_id, worker_id);
+}
+
+/* The last partition of the bucket is merged: its spill files go now, not with the parallel context */
+void
+sift_stage_drop_bucket(SiftF2Stage *st, int bucket_id)
+{
+	if (!st->parallel)
+	{
+		if (st->spill_buckets[bucket_id] != NULL)
+			BufFileClose(st->spill_buckets[bucket_id]);
+		st->spill_buckets[bucket_id] = NULL;
+		return;
+	}
+	for (int w = 0; w < st->nparticipants; w++)
+	{
+		char		name[32];
+
+		if (!st->slots[w].spilled)
+			continue;
+		spill_bucket_name(name, sizeof(name), bucket_id, w);
+		BufFileDeleteFileSet(&st->fileset->fs, name, true);
+	}
+}
+
+static int
+heavier_first(const void *a, const void *b, void *arg)
+{
+	const uint64 *weight = arg;
+	uint32		pa = *(const uint32 *) a;
+	uint32		pb = *(const uint32 *) b;
+
+	if (weight[pa] != weight[pb])
+		return weight[pa] > weight[pb] ? -1 : 1;
+	return pg_cmp_u32(pa, pb);
+}
+
+/* The leader, once every participant published its slices: the partitions by their compressed bytes, heaviest first, and the partitions of each bucket */
+void
+sift_f2_stage_plan_claims(const SiftF2Stage *st, SiftF2StageClaims *claims)
+{
+	uint64	   *weight = palloc0((Size) st->nparts * sizeof(uint64));
+	dsa_pointer dp = dsa_allocate(st->dsa, (Size) st->nparts * sizeof(uint32));
+	uint32	   *order = dsa_get_address(st->dsa, dp);
+	uint32		rem[SIFT_STAGE_DIRECT_BUCKETS] = {0};
+
+	for (int w = 0; w < st->nparticipants; w++)
+	{
+		const SiftF2StageWorkerSlot *slot = &st->slots[w];
+		const SiftF2StageSlice *ws;
+		const uint32 *part_off;
+
+		if (slot->nslices == 0)
+			continue;
+		ws = dsa_get_address(st->dsa, slot->slices_dp);
+		part_off = (const uint32 *) (ws + slot->nslices);
+		for (int p = 0; p < st->nparts; p++)
+			for (uint32 i = part_off[p]; i < part_off[p + 1]; i++)
+				weight[p] += ws[i].comp_len;
+	}
+	for (int p = 0; p < st->nparts; p++)
+	{
+		order[p] = (uint32) p;
+		rem[p % st->nbuckets]++;
+	}
+	pg_atomic_init_u32(&claims->next, 0);
+	for (int b = 0; b < SIFT_STAGE_DIRECT_BUCKETS; b++)
+		pg_atomic_init_u32(&claims->bucket_rem[b], rem[b]);
+	qsort_arg(order, st->nparts, sizeof(uint32), heavier_first, weight);
+#ifdef SIFT_TESTING
+	if (st->stats != NULL)
+		pg_atomic_write_u64(&st->stats->first_claim, order[0]);
+#endif
+	claims->order = dp;
+	pfree(weight);
 }
 
 void
@@ -552,14 +627,6 @@ sift_f2_stage_end(SiftF2Stage *st)
 				BufFileClose(st->spill_buckets[b]);
 				st->spill_buckets[b] = NULL;
 			}
-		}
-	}
-	for (int r = 0; r < 2; r++)
-	{
-		if (st->reduce_files[r] != NULL)
-		{
-			BufFileClose(st->reduce_files[r]);
-			st->reduce_files[r] = NULL;
 		}
 	}
 	if (st->p1 != NULL)

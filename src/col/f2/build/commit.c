@@ -90,12 +90,18 @@ sift_f2_build_stage_set_shared_codecs(SiftF2Build *bs, struct SiftBuildSharedCod
 }
 
 void
-sift_f2_build_stage_merge(SiftF2Build *bs, pg_atomic_uint32 *next_part)
+sift_f2_build_stage_plan_claims(const SiftF2Build *bs, SiftF2StageClaims *claims)
+{
+	sift_f2_stage_plan_claims(bs->stage, claims);
+}
+
+void
+sift_f2_build_stage_merge(SiftF2Build *bs, SiftF2StageClaims *claims)
 {
 	if (bs->stage == NULL)
 		return;
-	if (next_part != NULL)
-		sift_f2_stage_merge_parallel(bs->stage, bs, next_part);
+	if (claims != NULL)
+		sift_f2_stage_merge_parallel(bs->stage, bs, claims);
 	else
 		sift_f2_stage_merge_serial(bs->stage, bs);
 	if (bs->fuse != NULL)
