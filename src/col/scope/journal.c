@@ -11,9 +11,14 @@
 #include "postgres.h"
 
 #include "access/genam.h"
+#include "access/reloptions.h"
 #include "access/relation.h"
 #include "access/table.h"
 #include "access/xact.h"
+#include "catalog/namespace.h"
+#include "catalog/pg_class.h"
+#include "catalog/pg_index.h"
+#include "commands/defrem.h"
 #include "common/int.h"
 #include "executor/tuptable.h"
 #include "miscadmin.h"
@@ -23,6 +28,9 @@
 #include "utils/rel.h"
 #include "utils/resowner.h"
 #include "utils/snapmgr.h"
+#include "utils/lsyscache.h"
+#include "utils/memutils.h"
+#include "utils/syscache.h"
 
 #include "core/ring.h"
 #include "col/f1/am.h"
@@ -589,24 +597,71 @@ sift_scope_changed(Relation index, int scope, const SiftConnStamp *stamp, Snapsh
 	return why;
 }
 
-AttrNumber
-sift_scope_journal_tagatt(Oid owner, Oid journal)
+/* The tag of the journal index if hop j of the scope is the journal's relation and the journal's first column the column that hop journals: the declaration resolved by names, nothing locked */
+static AttrNumber
+hop_tagatt(const SiftScopeSpec *s, int j, Oid home, Relation heap, Relation index)
 {
-	Relation	rel = index_open(owner, AccessShareLock);
-	SiftScopeSpecs *specs = sift_col_is_index(rel) ? sift_scope_specs(rel) : NULL;
+	const SiftScopeRel *r = j == 0 ? &s->rel : j == 1 ? s->joined : s->via;
+	Oid			nsp = r->schema != NULL ? get_namespace_oid(r->schema, true) : home;
+	AttrNumber	a,
+				b;
+
+	if (!OidIsValid(nsp) || get_relname_relid(r->name, nsp) != RelationGetRelid(heap))
+		return InvalidAttrNumber;
+	a = get_attnum(RelationGetRelid(heap), r->a);
+	b = get_attnum(RelationGetRelid(heap), r->b);
+	if (index->rd_index->indkey.values[0] != (j == 2 ? b : a) || sift_conn_index_column(index, j == 2 ? a : b) == InvalidAttrNumber)
+		return InvalidAttrNumber;
+	return j == 2 ? a : b;
+}
+
+/* The option scope of the ready, valid index owner as its pg_class row holds it, NULL when it has none or is no index of the access method am */
+static char *
+owner_scope_text(Oid owner, Oid am, Oid *fact)
+{
+	HeapTuple	itup = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(owner));
+	HeapTuple	ctup;
+	char	   *text = NULL;
+	bool		isnull;
+	Datum		opts;
+
+	if (!HeapTupleIsValid(itup))
+		return NULL;
+	*fact = ((Form_pg_index) GETSTRUCT(itup))->indrelid;
+	ctup = ((Form_pg_index) GETSTRUCT(itup))->indisvalid && ((Form_pg_index) GETSTRUCT(itup))->indisready ? SearchSysCache1(RELOID, ObjectIdGetDatum(owner)) : NULL;
+	ReleaseSysCache(itup);
+	if (!HeapTupleIsValid(ctup))
+		return NULL;
+	opts = SysCacheGetAttr(RELOID, ctup, Anum_pg_class_reloptions, &isnull);
+	if (((Form_pg_class) GETSTRUCT(ctup))->relam == am && !isnull)
+		foreach_node(DefElem, d, untransformRelOptions(opts))
+			if (strcmp(d->defname, "scope") == 0)
+				text = defGetString(d);
+	ReleaseSysCache(ctup);
+	return text;
+}
+
+/*
+ * The column the first scope of owner that journals the relation heap by the first column of the journal index tags its records by (0: none does): a REINDEX of the journal, plain or concurrent,
+ * keeps it. It reads the catalogs only, and locks nothing: the owner, its table and the other relations of its scopes may be dropped or rebuilt by other sessions meanwhile.
+ */
+AttrNumber
+sift_scope_journal_tagatt(Oid owner, Relation heap, Relation index)
+{
+	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "sift scope journal tag", ALLOCSET_SMALL_SIZES);
+	MemoryContext old = MemoryContextSwitchTo(cx);
+	Oid			fact = InvalidOid;
+	char	   *text = owner_scope_text(owner, index->rd_rel->relam, &fact);
+	const char *err = NULL;
+	SiftScopeSpecs *specs = text != NULL && strcmp(text, "off") != 0 ? sift_scope_parse(text, &err) : NULL;
+	Oid			home = OidIsValid(fact) ? get_rel_namespace(fact) : InvalidOid;
 	AttrNumber	att = InvalidAttrNumber;
 
 	for (int i = 0; specs != NULL && i < specs->n && att == InvalidAttrNumber; i++)
-	{
-		ScopeJournals J;
-
-		if (journals_open(rel, i, AccessShareLock, &J))
-			for (int j = 0; j < J.n && att == InvalidAttrNumber; j++)
-				if (RelationGetRelid(J.jidx[j]) == journal)
-					att = J.skey[j];
-		journals_close(&J);
-	}
-	index_close(rel, AccessShareLock);
+		for (int j = 0; j < sift_scope_njournals(specs->s[i]) && att == InvalidAttrNumber; j++)
+			att = hop_tagatt(specs->s[i], j, home, heap, index);
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(cx);
 	return att;
 }
 

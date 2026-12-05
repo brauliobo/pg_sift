@@ -164,8 +164,8 @@ extern Oid	sift_scope_journal_index(Relation rel, AttrNumber member, AttrNumber 
 extern Oid	sift_scope_pairs_journal(Relation rel, AttrNumber member, AttrNumber scope_key, Oid pair_btree);
 /* ... of relation hop of the declaration (0 the pairs relation, 1 the joined one, 2 the via one) with the columns (a, b) it names and the btree that defines its rows: the journaled column is a, and b for the via relation (its member) */
 extern Oid	sift_scope_hop_journal(Relation rel, int hop, AttrNumber a, AttrNumber b, Oid btree);
-/* The column the first scope of owner that reads the journal index journal tags its records by (0: none of its scopes reads it): a journal made anew keeps it */
-extern AttrNumber sift_scope_journal_tagatt(Oid owner, Oid journal);
+/* The column the first scope of owner that journals heap by the first column of the journal index tags its records by (0: none): a journal made anew keeps it. Catalogs only, no lock */
+extern AttrNumber sift_scope_journal_tagatt(Oid owner, Relation heap, Relation index);
 extern bool sift_scope_has_journal(Relation index, int scope);
 /* Does the index declare a scope of two paths (column format minor 49) */
 extern bool sift_scope_two_paths(Relation index);

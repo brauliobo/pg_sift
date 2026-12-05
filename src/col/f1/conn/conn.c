@@ -322,14 +322,16 @@ sift_conn_build(Relation heap, Relation index)
 
 	if (children == NIL && (origin = sift_col_swap_origin(heap, index, true)) != InvalidOid)
 		children = sift_conn_children(origin);
-	if (children == NIL || !sift_col_track_on(index))
-		return;
-	check_key(heap, index);
-	/* a REINDEX writes the journal anew (a new file, or the index that replaces origin): its tag column is the one the scopes of its children read it by */
-	foreach_oid(child, children)
-		if (tag_att == InvalidAttrNumber)
-			tag_att = sift_scope_journal_tagatt(child, origin);
-	(void) journal_make(heap, index, InvalidTransactionId, tag_att);
+	if (children != NIL && sift_col_track_on(index))
+	{
+		check_key(heap, index);
+		/* a REINDEX writes the journal anew (a new file, or the index that replaces origin): its tag column is the one the scopes of its children read it by */
+		foreach_oid(child, children)
+			if (tag_att == InvalidAttrNumber)
+				tag_att = sift_scope_journal_tagatt(child, heap, index);
+		(void) journal_make(heap, index, InvalidTransactionId, tag_att);
+	}
+	list_free(children);
 }
 
 static bool

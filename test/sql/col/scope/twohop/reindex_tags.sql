@@ -63,6 +63,20 @@ INSERT INTO states VALUES
 	(7, 'a member of group 1 moved to group 6', ARRAY['UPDATE via SET g = 6 WHERE member_id = 3']);
 SELECT c FROM states, LATERAL unnest(format('SELECT %s AS n, %L AS state', n, label) || edits || 'SELECT * FROM read_key()'::text) WITH ORDINALITY u(c, o) ORDER BY n, o \gexec
 
+-- the tag comes from the catalogs alone: the REINDEX of a journal locks no scope index that reads it nor its table, and passes over a scope index that is not valid (a failed concurrent build)
+CREATE INDEX facts_sib ON facts USING sift_col (id, member_id) WITH (scope = 'k: member_id -> links(member_id, k) | links(group_id, k) via via(g, member_id)');
+UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'facts_sib'::regclass;
+BEGIN;
+SET LOCAL sift.test_create_format1 = on;
+REINDEX TABLE via;
+REINDEX TABLE links;
+SELECT count(*) AS scope_locks FROM pg_locks WHERE pid = pg_backend_pid() AND locktype = 'relation' AND relation IN ('facts'::regclass, 'facts_col'::regclass, 'facts_sib'::regclass);
+COMMIT;
+SELECT sift.col_maintain('facts_col') IS NOT NULL AS refreshed;
+INSERT INTO via (g, member_id) SELECT 6, 3000 + i FROM generate_series(1, 300) i;
+INSERT INTO links (k, member_id) SELECT 6, 4000 + i FROM generate_series(1, 300) i;
+SELECT 'after REINDEX beside an invalid scope index' AS state, * FROM read_key();
+
 SELECT sift.col_verify('facts_col', true);
 DROP TABLE states;
 DROP FUNCTION read_key();

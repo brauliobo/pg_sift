@@ -171,6 +171,34 @@ SELECT * FROM read_key()
  t    | Corrected with changes
 (1 row)
 
+-- the tag comes from the catalogs alone: the REINDEX of a journal locks no scope index that reads it nor its table, and passes over a scope index that is not valid (a failed concurrent build)
+CREATE INDEX facts_sib ON facts USING sift_col (id, member_id) WITH (scope = 'k: member_id -> links(member_id, k) | links(group_id, k) via via(g, member_id)');
+UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'facts_sib'::regclass;
+BEGIN;
+SET LOCAL sift.test_create_format1 = on;
+REINDEX TABLE via;
+REINDEX TABLE links;
+SELECT count(*) AS scope_locks FROM pg_locks WHERE pid = pg_backend_pid() AND locktype = 'relation' AND relation IN ('facts'::regclass, 'facts_col'::regclass, 'facts_sib'::regclass);
+ scope_locks 
+-------------
+           0
+(1 row)
+
+COMMIT;
+SELECT sift.col_maintain('facts_col') IS NOT NULL AS refreshed;
+ refreshed 
+-----------
+ t
+(1 row)
+
+INSERT INTO via (g, member_id) SELECT 6, 3000 + i FROM generate_series(1, 300) i;
+INSERT INTO links (k, member_id) SELECT 6, 4000 + i FROM generate_series(1, 300) i;
+SELECT 'after REINDEX beside an invalid scope index' AS state, * FROM read_key();
+                    state                    | same |  cube   
+---------------------------------------------+------+---------
+ after REINDEX beside an invalid scope index | t    | Current
+(1 row)
+
 SELECT sift.col_verify('facts_col', true);
  col_verify 
 ------------
