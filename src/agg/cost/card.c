@@ -55,11 +55,11 @@ sift_agg_card_leaf(const IndexOptInfo *ix, int col)
 	return sift_agg_rel_card_leaf(ix->indexoid, col);
 }
 
-/* the units of an integer leaf of the type: 0 the integers, 1 the days of a date, 2 the microseconds of a timestamp */
+/* the units of an integer leaf of the type: 0 the integers, 1 the days of a date, 2 the microseconds of a timestamp, 3 those of a timestamptz (UTC, unlike a timestamp's local time) */
 static int
 leaf_units(Oid typid)
 {
-	return typid == DATEOID ? 1 : typid == TIMESTAMPOID || typid == TIMESTAMPTZOID ? 2 : 0;
+	return typid == DATEOID ? 1 : typid == TIMESTAMPOID ? 2 : typid == TIMESTAMPTZOID ? 3 : 0;
 }
 
 /* e without a cast that keeps the order of the integers it reads: a relabel, an integer widened, or turned into a numeric or a float8 */
@@ -184,7 +184,7 @@ real_pred(SiftAggCardQuery *o, const char *name, int leaf, const Const *k, bool 
 		default:
 			return false;
 	}
-	if (isnan(c) || fabs(c) >= (double) PG_INT64_MAX / 2)
+	if (isnan(c) || fabs(c) >= (double) (INT64CONST(1) << 53))
 		return false;
 	if (c == floor(c))
 		return compare_pred(o, name, leaf, (int64) c, flipped);
@@ -296,7 +296,7 @@ key_leaf_of(const IndexOptInfo *ix, Index relid, const Node *doc, const char *ke
 	const int	col = ix != NULL && IsA(v, Var) && v->varno == relid && v->varlevelsup == 0 && v->vartype == JSONBOID ? agg_index_col(ix, v->varattno) : -1;
 	const SiftStoreOps *ops = col >= 0 ? sift_store_ops_for_oid(ix->indexoid, false) : NULL;
 
-	return ops != NULL && ops->jsonb != NULL ? ops->jsonb->key_leaf(ix->indexoid, false, col + 1, list_make1(makeString(pstrdup(key)))) : -1;
+	return ops != NULL && ops->jsonb != NULL && ops->jsonb->key_leaf != NULL ? ops->jsonb->key_leaf(ix->indexoid, false, col + 1, list_make1(makeString(pstrdup(key)))) : -1;
 }
 
 /* the leaf of the key a test of its presence reads: doc ? 'k', and doc ->> 'k' IS NOT NULL (a key that holds a JSON null counted on); -1: no such test */
