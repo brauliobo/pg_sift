@@ -425,7 +425,7 @@ extern uint32 sift_f2s_added_months(void *arg, int64 scope_key, const int32 **mo
 /* An entry of the snapshot of p can be kept for later reads: they match it by its SiftSnapVisKey, which keeps the subxids a standby snapshot lists, or by xids before its xmin */
 extern bool sift_f2s_snap_cacheable(const SiftF2ScopeParts *p);
 extern void sift_f2s_added_slab_rows(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, const struct SiftRowBuf *rb, const SiftPendDelIndex *px, uint32 buf);
-extern bool sift_f2s_slab_keyset(SiftF2ScopeParts *p, const SiftF2Rel *f, SiftF2KeySet *ks, bool *empty);
+extern bool sift_f2s_slab_keyset(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftF2Rel *f, SiftF2KeySet *ks, bool *empty);
 extern bool sift_f2s_added_slab_cached(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, const SiftPartitionEntry *e, const SiftPendDelIndex *px, MemoryContext cx, uint64 *rows, uint64 max_rows);
 extern void sift_f2s_cached_slab_cells(SiftF2ScopeParts *p, const SiftF2CachedSlabRef *ref, const SiftF2ScopeAdded *const *order, int count, const SiftF2ScopeAdded *base,
 									   const int *leaves, int nleaves, SiftF2ScopeCell *cells, MemoryContext out);

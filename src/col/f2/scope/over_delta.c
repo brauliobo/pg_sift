@@ -78,8 +78,18 @@ slot_dv_stamp(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
 
 /* ---- 1. Partition keyset pruning for L0 slabs (time_leaf or member_leaf) ---- */
 
+/* The read has L0 slabs, pending deletes or unsettled parts to prune by the members of the keys: a clean read loads no pairs for it */
+static bool
+slab_or_pending(const SiftF2ScopeParts *p, const SiftManifestRead *mr)
+{
+	for (int k = 0; k < mr->n; k++)
+		if (mr->entries[k].l0_slab_blk != InvalidBlockNumber)
+			return true;
+	return sift_f2s_pend_need_mask(p, mr);
+}
+
 bool
-sift_f2s_slab_keyset(SiftF2ScopeParts *p, const SiftF2Rel *f, SiftF2KeySet *ks, bool *empty)
+sift_f2s_slab_keyset(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftF2Rel *f, SiftF2KeySet *ks, bool *empty)
 {
 	SiftColPred preds[2];
 	SiftColValue vals[2];
@@ -128,7 +138,7 @@ sift_f2s_slab_keyset(SiftF2ScopeParts *p, const SiftF2Rel *f, SiftF2KeySet *ks, 
 	}
 	if (f->key_cols[0] == p->sc->member_leaf && p->nfkeys > 0 && p->nchanged == 0 && p->sc->mem == NULL)
 	{
-		const SiftScopePairMap *pm = p->pm;
+		const SiftScopePairMap *pm = p->pm != NULL || slab_or_pending(p, mr) ? sift_f2s_pairs(p) : NULL;
 		int64		min_m = PG_INT64_MAX;
 		int64		max_m = PG_INT64_MIN;
 		bool		found = false;
