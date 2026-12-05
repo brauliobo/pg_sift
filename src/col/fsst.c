@@ -146,6 +146,8 @@ readable(const char *s, uint32 len, uint8 *pad)
 {
 	if (len >= 8)
 		return (const uint8 *) s;
+	if (len == 0)
+		return pad + 8;
 	memset(pad, 0, 8);
 	memcpy(pad + 8, s, len);
 	return pad + 8;
