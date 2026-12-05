@@ -71,8 +71,34 @@ SET sift.test_create_format1 = off;
 SELECT child, parent, stamp FROM sift.col_connections WHERE child::text LIKE 'facts2%' ORDER BY child::text;
 SELECT count(*) AS quarantined FROM sift._quarantine();
 
+-- a sibling that serves no connection with a checksum that fails in block 0 (its magic intact) is passed over by its catalog entry: CREATE INDEX, ALTER INDEX and sift.col_connections
+-- connect to the parent that serves, and nothing is quarantined
+CREATE TABLE parents3 (id int PRIMARY KEY, label text) WITH (autovacuum_enabled = false);
+INSERT INTO parents3 SELECT i, 'p' || i FROM generate_series(1, 100) i;
+CREATE INDEX parents3_crc ON parents3 USING sift_col (id, label) WITH (track_changes = 'off');
+CREATE INDEX parents3_ok ON parents3 USING sift_col (id, label) WITH (track_changes = 'id');
+CREATE TABLE facts3 (id int PRIMARY KEY, parent_id int NOT NULL REFERENCES parents3, v int NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO facts3 SELECT i, 1 + i % 100, i FROM generate_series(1, 500) i;
+SELECT sift._test_poke('parents3_crc', 0, 64, 12345, 4) IS NOT NULL AS poked;
+CREATE INDEX facts3_named ON facts3 USING sift_col (id, parent_id, v) WITH (connect = 'off');
+ALTER INDEX facts3_named SET (connect = 'parent_id -> parents3(id)');
+CREATE INDEX facts3_auto ON facts3 USING sift_col (id, parent_id, v) WITH (connect = 'auto');
+SELECT child, parent, stamp FROM sift.col_connections WHERE child::text LIKE 'facts3%' ORDER BY child::text;
+SELECT count(*) AS quarantined FROM sift._quarantine();
+
+-- a connected child whose block 0 is damaged: the listing and the fill of its connections answer, the state of its journal says the damage; none of them quarantines it
+SELECT sift._test_poke('facts3_auto', 0, 64, 12345, 4) IS NOT NULL AS poked;
+SELECT child, parent, stamp FROM sift.col_connections WHERE child::text LIKE 'facts3%' ORDER BY child::text;
+SELECT * FROM sift.col_connection_fill('facts3_auto');
+SELECT sift_helpers.statement_outcome($q$ SELECT sift.col_connection_state('facts3_auto') $q$, ': ') AS state;
+SELECT lineage IS NOT NULL AS has_lineage, records, stamp FROM sift.col_connection_state('parents3_ok');
+SELECT sift._test_poke('facts3_auto', 0, 24, 0, 4) IS NOT NULL AS poked;
+SELECT * FROM sift.col_connection_fill('facts3_auto');
+SELECT * FROM sift.col_connection_state('facts3_auto');
+SELECT count(*) AS quarantined FROM sift._quarantine();
+
 DROP VIEW conns, majors;
-DROP TABLE facts, parents, facts2, parents2;
+DROP TABLE facts, parents, facts2, parents2, facts3, parents3;
 DROP EXTENSION pg_sift_helpers;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

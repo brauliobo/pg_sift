@@ -24,6 +24,7 @@
 #include "col/am.h"
 #include "col/scope/scope.h"
 #include "core/catname.h"
+#include "core/meta_peek.h"
 #include "core/quarantine/quarantine.h"
 
 /* The predicate of an index as an implicit-AND list over Vars of varno 1 (a copy), NIL for a plain one */
@@ -46,11 +47,30 @@ journal_rank(Relation idx, AttrNumber scope_key)
 	return tag == scope_key ? 2 : tag == InvalidAttrNumber ? 1 : 0;
 }
 
+/* A journal index by its catalog entry: ready, valid (or made by the statement), track_changes = 'ctid', the member its first column and the scope key one of its columns */
+static bool
+journal_shape(Relation idx, AttrNumber member, AttrNumber scope_key)
+{
+	return sift_col_is_index(idx) && sift_index_ready(idx) && (idx->rd_index->indisvalid || sift_scope_journal_pending(RelationGetRelid(idx))) &&
+		strcmp(sift_col_options_row_key(idx), "ctid") == 0 && idx->rd_index->indkey.values[0] == member && sift_conn_index_column(idx, scope_key) != InvalidAttrNumber;
+}
+
+/* A journal in service: of format major 1 (the key log is that format's) and not quarantined, told by a peek of block 0 that neither raises nor quarantines */
+static bool
+journal_healthy(Relation idx)
+{
+	SiftMetaPeek peek;
+
+	if (sift_index_quarantined(idx))
+		return false;
+	peek = sift_meta_peek_format(idx);
+	return peek.status == SIFT_FMT_KNOWN && peek.major == SIFT_FORMAT_MAJOR && !(peek.flags & SIFT_META_QUARANTINED);
+}
+
 /*
- * The journal indexes of the scope relation: ready sift_col indexes of format major 1 (the key log is that format's) with track_changes = 'ctid' whose first column is the member and that hold
- * the scope key; of those that hear of every pair, the lowest oid of the best journal_rank, one in service over one quarantined. A journal records the pairs a statement ends and inserts, so a partial one qualifies only when the
- * predicate of the btree that defines the pairs implies its predicate (every pair row is in it): else it never hears of a pair inserted outside its predicate and a read would take the member
- * for unchanged.
+ * The journal indexes of the scope relation: journal_shape ones in service that hear of every pair; of those, the lowest oid of the best journal_rank, InvalidOid when none is in
+ * service (a read joins the heap). A journal records the pairs a statement ends and inserts, so a partial one qualifies only when the predicate of the btree that defines the pairs
+ * implies its predicate (every pair row is in it): else it never hears of a pair inserted outside its predicate and a read would take the member for unchanged.
  * The restore of a binary upgrade makes the dumped journal an empty index of the new default format, whose file the old one replaces when the upgrade ends: its format and its tags say
  * nothing, so the journal the scope made (its comment, which the dump keeps) is the one taken, over an index of the user's that the same test passes.
  */
@@ -64,19 +84,14 @@ journal_scan(Relation rel, AttrNumber member, AttrNumber scope_key, Oid pair_btr
 	foreach_oid(ioid, RelationGetIndexList(rel))
 	{
 		Relation	idx = index_open(ioid, AccessShareLock);
-		bool		ok = sift_col_is_index(idx) && (IsBinaryUpgrade || sift_col_format_major(idx) == SIFT_FORMAT_MAJOR) && sift_index_ready(idx) && (idx->rd_index->indisvalid || sift_scope_journal_pending(ioid)) && sift_col_track_ctid(idx) &&
-			idx->rd_index->indkey.values[0] == member && sift_conn_index_column(idx, scope_key) != InvalidAttrNumber;
+		bool		ok = journal_shape(idx, member, scope_key) && (IsBinaryUpgrade || journal_healthy(idx));
+		List	   *jpred = ok ? RelationGetIndexPredicate(idx) : NIL;
 		int			rank;
 
-		if (ok)
-		{
-			List	   *jpred = RelationGetIndexPredicate(idx);
-
-			ok = jpred == NIL || predicate_implied_by(jpred, pair_pred, false);
-		}
-		rank = !ok ? -1 : 2 * (IsBinaryUpgrade ? (sift_scope_journal_managed(ioid) ? 2 : 0) : journal_rank(idx, scope_key)) + !sift_index_quarantined(idx);
+		ok = ok && (jpred == NIL || predicate_implied_by(jpred, pair_pred, false));
+		rank = !ok ? -1 : IsBinaryUpgrade ? (sift_scope_journal_managed(ioid) ? 2 : 0) : journal_rank(idx, scope_key);
 		index_close(idx, AccessShareLock);
-		if (rank == 5)
+		if (rank == 2)
 			return ioid;
 		if (rank > best_rank)
 		{

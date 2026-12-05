@@ -306,6 +306,11 @@ sift_scope_journal_drop_unused(void)
 
 		if (!OidIsValid(heap) || sift_conn_children(index) != NIL || !ConditionalLockRelationOid(heap, AccessExclusiveLock))
 			continue;
+		if (IndexGetRelation(index, true) != heap || sift_conn_children(index) != NIL)
+		{
+			UnlockRelationOid(heap, AccessExclusiveLock);
+			continue;
+		}
 		ObjectAddressSet(obj, RelationRelationId, index);
 		sift_drop_object(&obj);
 	}

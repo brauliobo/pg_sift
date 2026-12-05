@@ -1,5 +1,7 @@
 -- The dependency of a scope index on the journal index of its scope is the scope's (col/scope/decl.c): a change of the connections of the index keeps it, and the journal the scope made goes
 -- with the last index that depends on it, not with the first one dropped (col/scope/make.c).
+CREATE EXTENSION pg_sift_test;
+CREATE EXTENSION pg_sift_helpers;
 SET max_parallel_workers_per_gather = 0;
 SET client_min_messages = warning;
 CREATE TABLE parents (id int PRIMARY KEY, label text) WITH (autovacuum_enabled = false);
@@ -37,5 +39,37 @@ SELECT index, journal FROM edges WHERE depends_on NOT IN ('pairs_uq', 'parents_s
 DROP INDEX facts_s2;
 SELECT * FROM journals;
 
+-- a parent of format major 2 back on track_changes = 'auto' is no journal: connect = 'off' removes its edge and keeps the journal's, scope = 'off' removes the journal's and keeps its
+SET sift.test_create_format1 = off;
+CREATE TABLE parents_a (id int PRIMARY KEY, label text) WITH (autovacuum_enabled = false);
+CREATE INDEX parents_a_sift ON parents_a USING sift_col (id, label) WITH (track_changes = 'id');
+CREATE TABLE facts_a (id int PRIMARY KEY, member_id int NOT NULL, parent_id int NOT NULL, val int NOT NULL) WITH (autovacuum_enabled = false);
+CREATE INDEX facts_a_s ON facts_a USING sift_col (id, member_id, parent_id, val) WITH (scope = 'scope_id: member_id -> pairs(member_id, scope_id)', connect = 'parent_id -> parents_a(id)');
+RESET sift.test_create_format1;
+ALTER INDEX parents_a_sift RESET (track_changes);
+ALTER INDEX facts_a_s SET (connect = 'off');
+SELECT * FROM edges WHERE index = 'facts_a_s';
+ALTER INDEX facts_a_s SET (connect = 'parent_id -> parents_a(id)');
+ALTER INDEX facts_a_s SET (scope = 'off');
+SELECT * FROM edges WHERE index = 'facts_a_s';
+DROP TABLE facts_a, parents_a;
+
+-- a quarantined journal tagged by the scope key is passed over for a journal in service that is not tagged yet: the new scope index takes that one
+CREATE TABLE pairs2 (member_id int NOT NULL, scope_id int NOT NULL) WITH (autovacuum_enabled = false);
+CREATE UNIQUE INDEX pairs2_uq ON pairs2 (member_id, scope_id);
+INSERT INTO pairs2 SELECT i, i % 5 FROM generate_series(1, 100) i;
+CREATE INDEX facts_q1 ON facts USING sift_col (id, member_id, val) WITH (scope = 'scope_id: member_id -> pairs2(member_id, scope_id)', connect = 'off');
+SET sift.test_create_format1 = on;
+CREATE INDEX pairs2_spare ON pairs2 USING sift_col (member_id, scope_id) WITH (track_changes = 'ctid');
+RESET sift.test_create_format1;
+SET sift.on_corruption = quarantine;
+SELECT sift_helpers.statement_outcome($q$ SELECT sift._test_raise_extending('pairs2_member_id_scope_id_sift_journal', 'index') $q$, ': ') <> 'ok' AS raised;
+SELECT q.index::regclass AS quarantined FROM sift._quarantine() q;
+CREATE INDEX facts_q2 ON facts USING sift_col (id, member_id, val) WITH (scope = 'scope_id: member_id -> pairs2(member_id, scope_id)', connect = 'off');
+SELECT * FROM edges WHERE index LIKE 'facts_q%';
+RESET sift.on_corruption;
+
 DROP VIEW edges, journals;
-DROP TABLE facts, pairs, parents;
+DROP TABLE facts, pairs, parents, pairs2;
+DROP EXTENSION pg_sift_helpers;
+DROP EXTENSION pg_sift_test;

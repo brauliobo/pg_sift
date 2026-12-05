@@ -202,6 +202,7 @@ TESTING_REGRESS += col/scope/journal/basic
 TESTING_REGRESS += col/scope/journal/format
 TESTING_REGRESS += col/scope/journal/tag_choice
 TESTING_REGRESS += col/scope/journal/tags
+TESTING_REGRESS += col/scope/journal_edges
 TESTING_REGRESS += col/scope/keyed_patch
 TESTING_REGRESS += col/scope/maint
 TESTING_REGRESS += col/scope/manymany

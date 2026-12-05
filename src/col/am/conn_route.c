@@ -5,6 +5,7 @@
 #include "postgres.h"
 
 #include "access/htup_details.h"
+#include "access/relation.h"
 #include "access/table.h"
 #include "funcapi.h"
 #include "utils/builtins.h"
@@ -17,6 +18,7 @@
 #include "col/am/format_ops.h"
 #include "col/scope/scope.h"
 #include "col/track_hear.h"
+#include "core/errctx.h"
 #include "core/meta_peek.h"
 #include "core/quarantine/quarantine.h"
 #include "core/sql/sql.h"
@@ -55,12 +57,6 @@ sift_jrnl_changed(Relation heap, Relation index, const SiftConnStamp *stamp, Sna
 	return JOURNAL_OF(index)->changed(heap, index, stamp, snap, cap, out);
 }
 
-bool
-sift_jrnl_state(Relation index, uint64 *lineage, uint64 *records)
-{
-	return JOURNAL_OF(index)->state(index, lineage, records);
-}
-
 /* ---- the parent index of a declaration ---- */
 
 /* The format major the metapage of a sift_col index tells, 0 when it tells none: a peek, which neither raises nor quarantines for a damaged index */
@@ -84,21 +80,37 @@ in_service_major(Relation idx)
 	return peek.status == SIFT_FMT_KNOWN && !(peek.flags & SIFT_META_QUARANTINED) ? peek.major : 0;
 }
 
+/* Does the track_changes of the index name the column of the index over the key: read from the catalog entry, not the segments */
+static bool
+tracks_key(Relation idx, AttrNumber key)
+{
+	const char *rk = sift_col_options_row_key(idx);
+
+	for (int i = 0; i < IndexRelationGetNumberOfKeyAttributes(idx); i++)
+		if (strcmp(NameStr(TupleDescAttr(RelationGetDescr(idx), i)->attname), rk) == 0)
+			return idx->rd_index->indkey.values[i] == key;
+	return false;
+}
+
 /*
  * The format major of a sift_col index of the parent in service that serves the key, 0 when it serves none: one that tracks it, or of format major 2 and not yet decided (track_changes auto)
- * with the key the primary key of the table
+ * with the key the primary key of the table. The catalog decides first and a peek of block 0 last, so that a damaged sibling is passed over, not read
  */
 static uint16
 serving_major(Relation parent, Relation idx, AttrNumber key)
 {
 	AttrNumber	pk;
+	bool		automatic;
 	uint16		major;
 
-	if (!sift_index_ready(idx) || !idx->rd_index->indisvalid || (major = in_service_major(idx)) == 0)
+	if (!sift_col_is_index(idx) || !sift_index_ready(idx) || !idx->rd_index->indisvalid)
 		return 0;
-	if (sift_col_row_key_on(idx))
-		return idx->rd_index->indkey.values[sift_col_rel(idx)->rowkey_attno - 1] == key ? major : 0;
-	return JOURNAL_OF(idx)->accepts_auto_key && strcmp(sift_col_options_row_key(idx), "auto") == 0 && sift_col_row_key_why(parent, idx, &pk) == NULL && pk == key ? major : 0;
+	automatic = strcmp(sift_col_options_row_key(idx), "auto") == 0;
+	if (!(sift_col_row_key_on(idx) ? tracks_key(idx, key) : automatic && sift_col_row_key_why(parent, idx, &pk) == NULL && pk == key))
+		return 0;
+	if ((major = in_service_major(idx)) == 0)
+		return 0;
+	return !automatic || sift_col_ops_of_major(major)->journal->accepts_auto_key ? major : 0;
 }
 
 /* Does an index of format major serve better than found: the first of want_major, or with want_major 0 the first of format major 2 and else the first of any */
@@ -165,7 +177,7 @@ route_parent(Relation heap, Relation index, const SiftConnSpec *s, Relation *par
 		ereport(ERROR, (errcode(ERRCODE_UNDEFINED_COLUMN), errmsg("connect: table \"%s\" has no column \"%s\"", s->parent_table, s->parent_key)));
 	if (OidIsValid(pidx = sift_conn_serving_index(*parent, key, want_major)))
 		return pidx;
-	if (OidIsValid(pidx = sift_conn_serving_index(*parent, key, 0)))
+	if (want_major != 0 && OidIsValid(pidx = sift_conn_serving_index(*parent, key, 0)))
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("connect: index \"%s\" is in format major %u, and the index that connects to it is built in format major %u", get_rel_name(pidx), major_of(pidx), want_major),
 						errhint("REINDEX the parent index, then this one: a connection joins two indexes of one format.")));
 	ereport(ERROR, (errcode(ERRCODE_UNDEFINED_OBJECT), errmsg("connect: table \"%s\" has no sift_col index that tracks \"%s\"", s->parent_table, s->parent_key),
@@ -249,22 +261,49 @@ Datum
 sift_col_conn_state(PG_FUNCTION_ARGS)
 {
 	Relation	index = sift_col_open_inspect(PG_GETARG_OID(0), NULL);
+	uint16		major = in_service_major(index);
 	Relation	heap = table_open(index->rd_index->indrelid, AccessShareLock);
 	SiftConnStamp st;
+	SiftErrCtx	ctx;
 	Datum		v[3];
-	bool		nulls[3] = {false};
+	bool		nulls[3] = {true, true, false};
 	uint64		lineage = 0,
 				records = 0;
-	bool		has = sift_jrnl_state(index, &lineage, &records);
-	SiftConnWhy why = sift_jrnl_take(heap, index, GetTransactionSnapshot(), &st);
 
+	v[2] = CStringGetTextDatum(sift_conn_why_name(SIFT_CONN_NO_JOURNAL));
+	if (major != 0)
+	{
+		const SiftColJournalOps *j = sift_col_ops_of_major(major)->journal;
+
+		sift_errctx_push_diagnostic(&ctx, RelationGetRelid(index));
+		nulls[0] = nulls[1] = !j->state(index, &lineage, &records);
+		v[2] = CStringGetTextDatum(sift_conn_why_name(j->take(heap, index, GetTransactionSnapshot(), &st)));
+		sift_errctx_pop(&ctx);
+	}
 	v[0] = Int64GetDatum((int64) lineage);
 	v[1] = Int64GetDatum((int64) records);
-	v[2] = CStringGetTextDatum(sift_conn_why_name(why));
-	nulls[0] = nulls[1] = !has;
 	table_close(heap, NoLock);
 	index_close(index, NoLock);
 	PG_RETURN_DATUM(sift_result_row(fcinfo, v, nulls));
+}
+
+/* The fill of an index that keeps no found flags (format major 2, or no journal in service): each connection has no segment filled */
+Datum
+sift_conn_fill_none(Relation index, FunctionCallInfo fcinfo)
+{
+	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
+	SiftConnSpecs *specs;
+
+	InitMaterializedSRF(fcinfo, 0);
+	specs = sift_conn_specs(index);
+	for (int c = 0; specs != NULL && c < specs->n; c++)
+	{
+		Datum		v[3] = {Int32GetDatum(c + 1), Int64GetDatum(0), Int64GetDatum(0)};
+		bool		nulls[3] = {false};
+
+		tuplestore_putvalues(rsi->setResult, rsi->setDesc, v, nulls);
+	}
+	return (Datum) 0;
 }
 
 PG_FUNCTION_INFO_V1(sift_col_conn_fill);
@@ -274,7 +313,18 @@ Datum
 sift_col_conn_fill(PG_FUNCTION_ARGS)
 {
 	Relation	index = sift_col_open_inspect(PG_GETARG_OID(0), NULL);
-	Datum		result = JOURNAL_OF(index)->fill(index, fcinfo);
+	uint16		major = in_service_major(index);
+	SiftErrCtx	ctx;
+	Datum		result;
+
+	if (major == 0)
+		result = sift_conn_fill_none(index, fcinfo);
+	else
+	{
+		sift_errctx_push_diagnostic(&ctx, RelationGetRelid(index));
+		result = sift_col_ops_of_major(major)->journal->fill(index, fcinfo);
+		sift_errctx_pop(&ctx);
+	}
 
 	index_close(index, NoLock);
 	return result;
@@ -308,8 +358,9 @@ listed_parent(Relation index, const SiftConnSpec *s)
 
 	if (!OidIsValid(poid) || peek_major(index) == 0)
 		return InvalidOid;
-	parent = table_open(poid, AccessShareLock);
-	if ((key = get_attnum(poid, s->parent_key)) != InvalidAttrNumber)
+	if ((parent = try_relation_open(poid, AccessShareLock)) == NULL)
+		return InvalidOid;
+	if (parent->rd_rel->relkind == RELKIND_RELATION && parent->rd_rel->relam == HEAP_TABLE_AM_OID && (key = get_attnum(poid, s->parent_key)) != InvalidAttrNumber)
 		pidx = sift_conn_serving_index(parent, key, peek_major(index));
 	table_close(parent, NoLock);
 	return pidx;
