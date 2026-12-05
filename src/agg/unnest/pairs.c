@@ -6,6 +6,8 @@
 
 #include <stdalign.h>
 
+#include "optimizer/optimizer.h"
+
 #include "agg/unnest/jsonb.h"
 #include "agg/unnest/pairs.h"
 #include "agg/vexpr/vexpr.h"
@@ -86,35 +88,113 @@ mark_slot(const SiftUnDeriveIns *di, bool *on, int slot)
 		on[k] = true;
 }
 
-void
-sift_un_derive_joined(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, bool *on)
+/* the slot holds the column col of the row, or a derivation that reads it */
+static bool
+slot_reads(const SiftUnDeriveIns *di, int slot, int col)
+{
+	const int	k = slot - di->ncols - di->nel;
+
+	for (int c = 0; slot != col && k >= 0 && k < di->nderive && c < di->nin[k]; c++)
+		if (slot_reads(di, di->in[k][c], col))
+			return true;
+	return slot == col;
+}
+
+/* the pair of a member whose cast raised holds the slot: no late column of the element e, nor a derivation before below that is not computed for it */
+static bool
+slot_holds(const SiftAggXElem *e, const SiftUnDeriveIns *di, const bool *on, int slot, int below)
+{
+	const int	el = slot - di->ncols,
+				j = el - di->nel;
+
+	return !(el >= 0 && el < di->nel && sift_agg_elem_late(e, el)) && !(j >= 0 && j < below && !on[j]);
+}
+
+/* the pair reached the groups or a condition of the join that reads the value its row's read raised */
+static void
+raise_row(void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec)
+{
+	if (bs->n_active > 0)
+		ThrowErrorData(arg);
+}
+
+/* the Vars of e, over the columns of the pairs (SiftAggExt.rcol) */
+static List *
+vars_of(const void *e)
+{
+	return pull_var_clause((Node *) e, PVC_RECURSE_PLACEHOLDERS);
+}
+
+static bool
+vars_read(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, const void *e, int col)
+{
+	bool		reads = false;
+
+	foreach_node(Var, v, vars_of(e))
+		reads |= slot_reads(di, pipe->rslot[v->varattno - 1], col);
+	return reads;
+}
+
+/* the keys of the dimensions, their ON clauses and the conditions of the join */
+static List *
+join_exprs(const SiftAggExt *x)
+{
+	List	   *conds = list_concat(list_copy(x->kexpr), x->resid);
+
+	for (int d = 0; d < x->ndims; d++)
+		conds = list_concat(conds, x->on[d]);
+	return conds;
+}
+
+SiftAggPipeGate
+sift_un_late_row_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *err, int col, bool *on)
 {
 	const SiftAggExt *x = pipe->spec->ext;
+	SiftAggPipeGate g = {.late_row = err,.derive_on = on};
 
 	memset(on, 0, Max(di->nderive, 1) * sizeof(bool));
 	for (int d = 0; d < x->ndims; d++)
 		for (int k = 0; k < x->dim[d].nkeys; k++)
 			if (sift_agg_xdim_key_is_col(&x->dim[d], k))
+			{
+				if (col >= 0 && slot_reads(di, pipe->fslot[d][k], col))
+					ThrowErrorData(err);
 				mark_slot(di, on, pipe->fslot[d][k]);
-	for (int i = 0; i < x->nrcol; i++)
-		mark_slot(di, on, pipe->rslot[i]);
+			}
+	foreach_node(Var, v, vars_of(join_exprs(x)))
+		mark_slot(di, on, pipe->rslot[v->varattno - 1]);
 	for (int k = di->nderive - 1; k >= 0; k--)
 		for (int c = 0; on[k] && c < di->nin[k]; c++)
 			mark_slot(di, on, di->in[k][c]);
+	if (col < 0)
+		return g;
+	if (vars_read(pipe, di, x->kexpr, col))
+		ThrowErrorData(err);
+	for (int k = 0; k < di->nderive; k++)
+		on[k] &= !slot_reads(di, di->ncols + di->nel + k, col);
+	g = (SiftAggPipeGate) {.reach = raise_row,.reach_arg = err,.raising = true,.conds = SIFT_AGG_RAISE_GROUPS | vars_read(pipe, di, x->resid, col),.derive_on = on};
+	for (int d = 0; d < x->ndims; d++)
+		g.conds |= (uint32) vars_read(pipe, di, x->on[d], col) << (d + 1);
+	return g;
 }
 
-void
-sift_un_derive_unlate(const SiftAggXElem *e, const SiftUnDeriveIns *di, bool *on)
+SiftAggPipeGate
+sift_un_late_pair_gate(const SiftAggPipe *pipe, const SiftAggXElem *e, const SiftUnDeriveIns *di, bool *on, bool *off)
 {
+	int			j = 0;
+
 	for (int k = 0; k < di->nderive; k++)
 	{
 		on[k] = true;
 		for (int c = 0; on[k] && c < di->nin[k]; c++)
-		{
-			const int	el = di->in[k][c] - di->ncols,
-						j = el - di->nel;
-
-			on[k] = !(el >= 0 && el < di->nel && sift_agg_elem_late(e, el)) && !(j >= 0 && j < k && !on[j]);
-		}
+			on[k] = slot_holds(e, di, on, di->in[k][c], k);
 	}
+	foreach_ptr(Expr, jx, pipe->spec->ext->jexpr)
+	{
+		off[j] = false;
+		foreach_node(Var, v, vars_of(jx))
+			off[j] |= !slot_holds(e, di, on, pipe->rslot[v->varattno - 1], di->nderive);
+		j++;
+	}
+	return (SiftAggPipeGate) {.joined_off = off,.derive_on = on};
 }

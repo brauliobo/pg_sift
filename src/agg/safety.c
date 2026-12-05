@@ -334,21 +334,33 @@ jsp_raises(JsonPathItem *v)
 	return jspGetNext(v, &a) && jsp_raises(&a);
 }
 
-/* jsonb_path_exists and the queries raise only on a structural error of a strict path or an item that raises (jsp_raises): a constant lax path of comparisons raises for no document */
+/*
+ * jsonb_path_exists and the queries raise on vars that are no object even when silent; else, unless silent, only on a structural error of a strict path or an item that raises (jsp_raises): a
+ * constant lax path of comparisons raises for no document
+ */
 static bool
 path_call_raises(List *args)
 {
 	const Const *path = list_length(args) >= 2 ? lsecond(args) : NULL;
 	const Const *vars = list_length(args) >= 3 ? lthird(args) : NULL;
 	const Const *silent = list_length(args) >= 4 ? lfourth(args) : NULL;
+	const bool	no_object = vars != NULL && !(IsA(vars, Const) && (vars->constisnull || JB_ROOT_IS_OBJECT(DatumGetJsonbP(vars->constvalue))));
 	const bool	quiet = silent != NULL && IsA(silent, Const) && !silent->constisnull && DatumGetBool(silent->constvalue);
-	const bool	known = path != NULL && IsA(path, Const) && !path->constisnull &&
-		(vars == NULL || (IsA(vars, Const) && !vars->constisnull && JB_ROOT_IS_OBJECT(DatumGetJsonbP(vars->constvalue))));
+	const bool	lax = path != NULL && IsA(path, Const) && !path->constisnull && (DatumGetJsonPathP(path->constvalue)->header & JSONPATH_LAX);
 	JsonPathItem v;
 
-	if (!quiet && known)
+	if (lax)
 		jspInit(&v, DatumGetJsonPathP(path->constvalue));
-	return !quiet && (!known || !(DatumGetJsonPathP(path->constvalue)->header & JSONPATH_LAX) || jsp_raises(&v));
+	return no_object || (!quiet && (!lax || jsp_raises(&v)));
+}
+
+/* split_part raises for a field position of 0 */
+static bool
+field_raises(List *args)
+{
+	const Const *k = list_length(args) == 3 ? lthird(args) : NULL;
+
+	return k == NULL || !IsA(k, Const) || (!k->constisnull && DatumGetInt32(k->constvalue) == 0);
 }
 
 static bool
@@ -356,13 +368,15 @@ raising_name(const char *name, List *args)
 {
 	static const char *const names[] = {"int2div", "int4div", "int8div", "int24div", "int42div", "int28div", "int82div", "int48div", "int84div",
 		"int2mod", "int4mod", "int8mod", "numeric_div", "numeric_mod", "numeric_div_trunc", "float8div", "float4div", "float48div",
-		"float84div", "dpow", "numeric_power", "dlog1", "dlog10", "numeric_ln", "numeric_log", "dsqrt", "numeric_sqrt", "dcbrt", "acos",
-		"asin", "acosh", "atanh", "trunc_div", "int84", "int82", "i4toi2", "dtoi2", "dtoi4", "dtoi8", "ftoi2", "ftoi4", "ftoi8", "dtof",
-		"numeric_int2", "numeric_int4", "numeric_int8", "jsonb_int2", "jsonb_int4", "jsonb_int8", "jsonb_float4", "jsonb_float8",
-		"jsonb_numeric", "jsonb_bool", "date_bin", "timestamp_bin", "timestamptz_bin", "to_date", "to_timestamp", "float8_timestamptz",
-		"to_number", "numeric_to_number", "textregexeq", "textregexne", "texticregexeq", "texticregexne", "nameregexeq", "nameregexne",
-		"regexp_match", "regexp_matches", "textregexreplace", "textregexreplace_noopt", "regexp_like", "regexp_count", "regexp_instr",
-		"regexp_substr", "regexp_split_to_array", "textregexsubstr", "text_substr", "text_substr_no_len", "bytea_substr",
+		"float84div", "float4pl", "float4mi", "float4mul", "float8pl", "float8mi", "float8mul", "float48pl", "float48mi", "float48mul",
+		"float84pl", "float84mi", "float84mul", "dpow", "numeric_power", "dexp", "numeric_exp", "dlog1", "dlog10", "numeric_ln",
+		"numeric_log", "dsqrt", "numeric_sqrt", "dcbrt", "acos", "asin", "acosh", "atanh", "int84", "int82", "i4toi2", "dtoi2", "dtoi4",
+		"dtoi8", "ftoi2", "ftoi4", "ftoi8", "dtof", "numeric_int2", "numeric_int4", "numeric_int8", "numeric_float4", "numeric_float8",
+		"jsonb_int2", "jsonb_int4", "jsonb_int8", "jsonb_float4", "jsonb_float8", "jsonb_numeric", "jsonb_bool", "jsonb_array_length",
+		"date_bin", "timestamp_bin", "timestamptz_bin", "to_date", "to_timestamp", "float8_timestamptz", "to_number", "numeric_to_number",
+		"textregexeq", "textregexne", "texticregexeq", "texticregexne", "nameregexeq", "nameregexne", "nameicregexeq", "nameicregexne",
+		"regexp_match", "regexp_matches", "regexp_replace", "textregexreplace", "textregexreplace_noopt", "regexp_like", "regexp_count",
+		"regexp_instr", "regexp_substr", "regexp_split_to_array", "textregexsubstr", "text_substr", "text_substr_no_len", "bytea_substr",
 		"bytea_substr_no_len"};
 
 	if (strncmp(name, "jsonb_path_", 11) == 0)
@@ -370,7 +384,8 @@ raising_name(const char *name, List *args)
 	for (int i = 0; i < lengthof(names); i++)
 		if (strcmp(name, names[i]) == 0)
 			return !safe_int_divisor(name, args);
-	return int_overflow(name) || (strcmp(name, "numeric") == 0 && list_length(args) == 2);
+	return int_overflow(name) || (strcmp(name, "numeric") == 0 && list_length(args) == 2) || (strcmp(name, "substring") == 0 && list_length(args) == 3) ||
+		(strcmp(name, "split_part") == 0 && field_raises(args));
 }
 
 /*
@@ -381,14 +396,16 @@ static bool
 raising_call(Oid fid, List *args)
 {
 	HeapTuple	tup;
+	char	   *src;
 	bool		r;
 
 	if (fid >= FirstNormalObjectId)
 		return true;
 	tup = SearchSysCache1(PROCOID, ObjectIdGetDatum(fid));
 	SIFT_INVARIANT(HeapTupleIsValid(tup), "function %u of an expression is in pg_proc", fid);
-	r = raising_name(NameStr(((Form_pg_proc) GETSTRUCT(tup))->proname), args) ||
-		raising_name(TextDatumGetCString(SysCacheGetAttrNotNull(PROCOID, tup, Anum_pg_proc_prosrc)), args);
+	src = TextDatumGetCString(SysCacheGetAttrNotNull(PROCOID, tup, Anum_pg_proc_prosrc));
+	r = raising_name(NameStr(((Form_pg_proc) GETSTRUCT(tup))->proname), args) || raising_name(src, args);
+	pfree(src);
 	ReleaseSysCache(tup);
 	return r;
 }

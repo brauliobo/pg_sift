@@ -41,6 +41,8 @@ struct SiftAggPipeBatch
 	SiftBatchSel *bs;
 };
 
+static const SiftAggPipeGate no_gate = {0};
+
 /* the virtual attribute of a Var of the expression is the 1-based place of its column in x->rcol: the inputs of the evaluator are those the expression reads */
 SiftAggKeyExpr *
 sift_agg_key_expr_new(MemoryContext cx, PlanState *ps, const SiftAggExt *x, Expr *e)
@@ -147,6 +149,7 @@ sift_agg_pipe_new(MemoryContext cx, const SiftAggSpec *spec, SiftAggGroup *group
 	p->semi_slot = -1;
 	p->pass_dim = p->ndims;
 	p->pre_dim = -1;
+	p->gate = &no_gate;
 	p->match = MemoryContextAlloc(cx, SIFT_VEC_LEN * sizeof(uint32));
 	p->fact_idx = MemoryContextAlloc(cx, SIFT_VEC_LEN * sizeof(uint16));
 	p->dim_row = MemoryContextAlloc(cx, SIFT_VEC_LEN * sizeof(uint32));
@@ -274,7 +277,9 @@ update_groups(SiftAggPipe *p, SiftAggPipeBatch *b)
 		p->keyvec[i] = &b->vec[p->key_slot[i]];
 	for (int j = 0; j < sift_agg_spec_nvec(spec); j++)
 		p->argvec[j] = p->arg_slot[j] < 0 ? NULL : &b->vec[p->arg_slot[j]];
-	if (p->sink != NULL)
+	if (p->gate->reach != NULL)
+		p->gate->reach(p->gate->reach_arg, b->bs, p->keyvec, p->argvec);
+	else if (p->sink != NULL)
 		p->sink(p->sink_arg, b->bs, p->keyvec, p->argvec);
 	else
 	{
@@ -441,7 +446,7 @@ mark_kept(SiftAggPipe *p, int d, const SiftAggPipeBatch *nb, const uint32 *dim_r
 static void
 reach_raising(SiftAggPipe *p, int d, SiftAggPipeBatch *b)
 {
-	if (p->raising && b->bs->n_active > 0 && ((p->raise_conds >> (d + 1)) & 1))
+	if (p->gate->raising && b->bs->n_active > 0 && ((p->gate->conds >> (d + 1)) & 1))
 		update_groups(p, b);
 }
 
@@ -508,8 +513,8 @@ pairs_pass(SiftAggPipe *p, SiftAggPipeBatch *b)
 {
 	SiftBatchSel *bs = b->bs;
 
-	if (p->late_row != NULL)
-		ThrowErrorData(p->late_row);
+	if (p->gate->late_row != NULL)
+		ThrowErrorData(p->gate->late_row);
 	if (sift_agg_resid_has(p->resid, SIFT_AGG_RESID_JOIN))
 	{
 		const SiftVec *rv[SIFT_AGG_RESID_COLS];
@@ -556,6 +561,27 @@ probe_dim(SiftAggPipe *p, int d, SiftAggPipeBatch *b)
 	return p->match;
 }
 
+/* the expressions of the joined rows, NULL those the gate turns off; a raising row computes none, and reaches the groups only when they read its value */
+static void
+reach_groups(SiftAggPipe *p, SiftAggPipeBatch *b)
+{
+	for (int j = 0; !p->gate->raising && j < p->njoined; j++)
+	{
+		const int	s = p->pay_slot[SIFT_AGG_JOINED_DIM] + j;
+
+		if (p->gate->joined_off != NULL && p->gate->joined_off[j])
+		{
+			memset(b->valid + (size_t) s * SIFT_VEC_WORDS, 0, SIFT_VEC_WORDS * sizeof(uint64));
+			b->vec[s] = (SiftVec) {.data = b->data[s],.valid = b->valid + (size_t) s * SIFT_VEC_WORDS,.len = b->bs->n_raw,.dense = true,.type = p->type[s],
+				.typid = p->joined[j]->x->restype,.typlen = p->typlen[s],.typbyval = p->typbyval[s]};
+		}
+		else
+			b->vec[s] = *key_expr_vec(p, p->joined[j], b);
+	}
+	if (!p->gate->raising || (p->gate->conds & SIFT_AGG_RAISE_GROUPS))
+		update_groups(p, b);
+}
+
 static void
 stage(SiftAggPipe *p, int d, SiftAggPipeBatch *b)
 {
@@ -569,9 +595,7 @@ stage(SiftAggPipe *p, int d, SiftAggPipeBatch *b)
 		return;
 	if (d == p->ndims)
 	{
-		for (int j = 0; !p->raising && j < p->njoined; j++)
-			b->vec[p->pay_slot[SIFT_AGG_JOINED_DIM] + j] = *key_expr_vec(p, p->joined[j], b);
-		update_groups(p, b);
+		reach_groups(p, b);
 		return;
 	}
 	if (p->found[d] != NULL)
@@ -640,27 +664,41 @@ sift_agg_pipe_run(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs)
 }
 
 void
-sift_agg_pipe_run_raising(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs, uint32 conds, SiftAggBatchFn reach, void *reach_arg)
+sift_agg_pipe_gated(SiftAggPipe *p, const SiftAggPipeGate *g, void (*run) (void *), void *arg)
 {
-	const SiftAggBatchFn sink = p->sink;
-	void	   *const sink_arg = p->sink_arg;
-
-	p->sink = reach;
-	p->sink_arg = reach_arg;
-	p->raising = true;
-	p->raise_conds = conds;
+	p->gate = g;
 	PG_TRY();
 	{
-		sift_agg_pipe_run(p, fact, bs);
+		run(arg);
 	}
 	PG_FINALLY();
 	{
-		p->sink = sink;
-		p->sink_arg = sink_arg;
-		p->raising = false;
-		p->raise_conds = 0;
+		p->gate = &no_gate;
 	}
 	PG_END_TRY();
+}
+
+typedef struct PipeRun
+{
+	SiftAggPipe *p;
+	SiftVec    *const *fact;
+	SiftBatchSel *bs;
+} PipeRun;
+
+static void
+pipe_run(void *arg)
+{
+	const PipeRun *r = arg;
+
+	sift_agg_pipe_run(r->p, r->fact, r->bs);
+}
+
+void
+sift_agg_pipe_run_gated(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs, const SiftAggPipeGate *g)
+{
+	PipeRun		r = {p, fact, bs};
+
+	sift_agg_pipe_gated(p, g, pipe_run, &r);
 }
 
 void

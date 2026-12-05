@@ -70,16 +70,13 @@ sift_f2_unnest_json_column(UnRun *u, int i, const SiftF2ExtBatch *b, const SiftB
 }
 
 void
-sift_f2_unnest_json_raise(UnRun *u, uint32 r)
+sift_f2_unnest_json_raise_col(UnRun *u, int i, uint32 r)
 {
-	for (int i = 0; i < u->ncols; i++)
-	{
-		uint32		len;
-		const char *payload;
-		SiftAggJsonValue val;
+	uint32		len;
+	const char *payload;
+	SiftAggJsonValue val;
 
-		if (u->cols[i].json && u->cols[i].read && !u->cols[i].member && u->cols[i].mask == 0 && !((u->jvalid[i][r >> 6] >> (r & 63)) & 1) &&
-			json_read(u, i, (uint16) r, &val, &payload, &len) == SAGG_JX_RAISES)
-			sift_agg_json_exception_raise(json_type(u, i), false, payload, len, u->bcx);
-	}
+	if (u->cols[i].json && u->cols[i].read && !u->cols[i].member && u->cols[i].mask == 0 && !((u->jvalid[i][r >> 6] >> (r & 63)) & 1) &&
+		json_read(u, i, (uint16) r, &val, &payload, &len) == SAGG_JX_RAISES)
+		sift_agg_json_exception_raise(json_type(u, i), false, payload, len, u->bcx);
 }

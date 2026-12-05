@@ -33,10 +33,16 @@ typedef struct SiftUnDeriveIns
 	const int  *in[SIFT_AGG_MAX_DERIVE];
 } SiftUnDeriveIns;
 
-/* on[k]: derivation k is computed for the pair of a row whose read raised (SiftAggPipe.late_row), which goes through the join only to raise its error: a key of a dimension or a condition of the
- * join reads it, or a derivation they read does */
-extern void sift_un_derive_joined(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, bool *on);
-/* on[k]: derivation k is computed for the pair of a member whose cast raised: it reads no late column of the element e, nor a derivation that does, as PostgreSQL computes those with the cast */
-extern void sift_un_derive_unlate(const SiftAggXElem *e, const SiftUnDeriveIns *di, bool *on);
+/*
+ * The gate of the pair of a row whose read of the column col of the row raised err (-1: the function of its EXISTS raised it), which goes through the join only to raise: the error at once when a key
+ * of a dimension reads the column, else when the pair reaches a condition of the join that reads it or the groups. on[k]: derivation k is computed for the pair, as a key or a condition of the join
+ * reads it, not the value that raised
+ */
+extern SiftAggPipeGate sift_un_late_row_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *err, int col, bool *on);
+/*
+ * The gate of the pair of a member of the element e whose cast raised: on[k], derivation k is computed for the pair, as it reads no late column of the element nor a derivation that does (PostgreSQL
+ * computes those with the cast); off[j], expression j of the joined rows reads one, and is NULL for the pair. The caller gives the reach that decides the error
+ */
+extern SiftAggPipeGate sift_un_late_pair_gate(const SiftAggPipe *pipe, const SiftAggXElem *e, const SiftUnDeriveIns *di, bool *on, bool *off);
 
 #endif							/* SIFT_AGG_UNNEST_PAIRS_H */

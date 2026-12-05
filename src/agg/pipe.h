@@ -25,6 +25,21 @@ typedef struct SiftAggPipeBatch SiftAggPipeBatch;
 
 typedef struct SiftAggKeyExpr SiftAggKeyExpr;
 
+/* SiftAggPipeGate.conds: the groups read the value that raised */
+#define SIFT_AGG_RAISE_GROUPS	(UINT32_C(1) << 31)
+
+/* How the pairs of one row the pipe runs apart reach the groups (sift_agg_pipe_gated): a row whose value raised, or the pair of a member whose cast raised */
+typedef struct SiftAggPipeGate
+{
+	SiftAggBatchFn reach;		/* where the pairs that reach the groups go instead of the pipe's sink (NULL: the sink) */
+	void	   *reach_arg;
+	bool		raising;		/* reach raises the row's error: a pair that reaches a condition of conds calls it, and the expressions of the joined rows are not computed */
+	uint32		conds;			/* the conditions that read the value: bit 0 those of the join, bit d + 1 the ON clause of dimension d, and SIFT_AGG_RAISE_GROUPS (else the groups drop the pairs) */
+	ErrorData  *late_row;		/* the data exception of the function of an EXISTS of the row: raised when the pair reaches the conditions of the join */
+	const bool *joined_off;		/* [njoined] the expressions of the joined rows that read a value the pairs do not hold: NULL for them (NULL: none) */
+	const bool *derive_on;		/* the derivations of the caller computed for the pairs (agg/unnest/pairs.h; NULL: all) */
+} SiftAggPipeGate;
+
 /* An expression of the columns of the pairs (SiftAggExt.rcol): a key a dimension is probed by, or an expression of the joined rows; ps: the node, when it runs a sub-plan */
 extern SiftAggKeyExpr *sift_agg_key_expr_new(MemoryContext cx, PlanState *ps, const SiftAggExt *x, Expr *e);
 
@@ -67,9 +82,7 @@ typedef struct SiftAggPipe
 	uint32	   *dim_row;
 	int			semi_slot;		/* the slot of the number of the fact row of each pair: only the first pair of a row that goes through every dimension and condition goes on to the groups (-1: all do) */
 	uint64	   *semi_seen;		/* the rows of the batch whose pair has gone on */
-	ErrorData  *late_row;		/* the data exception of the function of an EXISTS of the row of the pair being run: raised when the pair reaches the conditions of the join */
-	bool		raising;		/* the row being run raises its error when it reaches the groups (sift_agg_pipe_run_raising): the expressions of the joined rows are not computed for it */
-	uint32		raise_conds;	/* ... or a condition that reads the value that raised: bit 0 the conditions of the join, bit d + 1 the ON clause of dimension d */
+	const SiftAggPipeGate *gate;	/* the gate of the row being run (sift_agg_pipe_gated), an empty one outside */
 	int			pass_dim;		/* the level the conditions of the join and the semi run at: the dimensions (ndims), or the RIGHT or FULL one of an EXISTS, which the row that passed probes once */
 	int			pre_dim;		/* the dimension whose rows pre_match names for the rows of the fact batch (sift_agg_pipe_run_matched; -1: every dimension is probed) */
 	const uint32 *pre_match;
@@ -98,9 +111,10 @@ extern void sift_agg_pipe_semi(SiftAggPipe *p, int slot);
 extern void sift_agg_pipe_semi_reset(SiftAggPipe *p);
 /* One batch of the fact side: fact[i] is slot i; bs gives its rows. The vectors must live until the call returns */
 extern void sift_agg_pipe_run(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs);
-/* One batch of a row whose read raised: reach raises its error if a pair of the row reaches the groups, before the expressions of the joined rows PostgreSQL computes with the value, or reaches
- * a condition of conds (SiftAggPipe.raise_conds) that reads it; the batches go to the pipe's own sink after, even when reach raises */
-extern void sift_agg_pipe_run_raising(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs, uint32 conds, SiftAggBatchFn reach, void *reach_arg);
+/* run(arg) runs batches of one row through the pipe gated by g; the pipe is as it was after, even when run raises */
+extern void sift_agg_pipe_gated(SiftAggPipe *p, const SiftAggPipeGate *g, void (*run) (void *), void *arg);
+/* sift_agg_pipe_run of one batch gated by g */
+extern void sift_agg_pipe_run_gated(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs, const SiftAggPipeGate *g);
 /* As sift_agg_pipe_run, with the rows of dimension d (a key at most once, no part, no ON condition) that the caller found: match[r] for fact row r (0: none). The dimensions a batch of pairs
  * reaches d through are probed as usual */
 extern void sift_agg_pipe_run_matched(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs, int d, const uint32 *match);

@@ -761,10 +761,9 @@ resid_order_ok(AggPlan *p, const SiftAggJoinShape *sh)
 				raises = false;
 
 	for (int d = 0; d < sh->nd; d++)
-	{
 		keyed |= sh->dim[d].nkeys > 0 && !sift_star_preserves_dim(sh->dim[d].mode);
-		raises |= sh->dim[d].nkeys > 0 && raising_equality(sh->dim[d].on);
-	}
+	for (int d = 0; d < sh->nd; d++)
+		raises |= (sh->dim[d].nkeys > 0 || keyed) && raising_equality(sh->dim[d].on);
 	if (!raises && !(keyed && raising_equality(sh->resid)))
 		return true;
 	sift_agg_arm_refused_rows("single", AGG_REFUSE_JOIN, NULL, p->rel->tuples);
