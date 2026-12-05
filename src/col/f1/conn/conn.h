@@ -108,6 +108,7 @@ typedef struct SiftConnTags
 	uint32		n;				/* the keys in the map */
 	void		(*fill) (struct SiftConnTags *tags, void *arg);	/* sets the keys at the first record that has a tag, for a read that has none to look at (NULL: the map is whole) */
 	void	   *arg;
+	struct SiftErrCtx *journal;	/* the error scope of the journal read: set aside while fill reads the relations of the keys */
 	uint8		map[(SIFT_TOMB_TAG_MAX + 8) / 8];	/* the tags of the keys: bit tag */
 } SiftConnTags;
 /* The tag of a scope key (1..SIFT_TOMB_TAG_MAX) */

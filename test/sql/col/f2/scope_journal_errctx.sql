@@ -30,7 +30,7 @@ BEGIN
 	RETURN 'ok';
 EXCEPTION WHEN OTHERS THEN
 	GET STACKED DIAGNOSTICS st = RETURNED_SQLSTATE, ctx = PG_EXCEPTION_CONTEXT;
-	RETURN st || ': ' || (SELECT string_agg(l, ' < ' ORDER BY n) FROM regexp_split_to_table(ctx, E'\n') WITH ORDINALITY s(l, n) WHERE l LIKE 'sift index %');
+	RETURN st || ': ' || (SELECT string_agg(l, ' < ' ORDER BY n) FROM regexp_split_to_table(ctx, E'\n') WITH ORDINALITY s(l, n) WHERE l LIKE 'sift %');
 END $$;
 \set scope_query 'SELECT s.tenant_id, count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 5 GROUP BY 1'
 CREATE TABLE answer AS :scope_query;
@@ -48,7 +48,20 @@ VACUUM events;
 SELECT sift._test_f2_scope_current('events_s', 0) AS summary_current, outcome(:'scope_query') AS after_reindex,
 	   (SELECT count(*) FROM (:scope_query EXCEPT SELECT * FROM answer) d) AS rows_differ;
 
-DROP TABLE events, tenant_scope, answer;
+-- a damaged granule of a Format 2 sift_table read for a sift index (table/f2/slot.c decodes a column of a row after the fetch returned it): the context names the table innermost,
+-- the index stays in service, and sift.check of the table reports the damage without taking anything out of service
+CREATE TABLE notes (id int PRIMARY KEY, kind int NOT NULL, v int NOT NULL, note text) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO notes SELECT i, i % 7, i % 1000, 'n' || i FROM generate_series(1, 30000) i;
+VACUUM notes;
+CREATE INDEX notes_b ON notes USING sift (note);
+SELECT b AS note_block FROM generate_series(0, pg_relation_size('notes') / 8192 - 1) b WHERE (sift._test_page('notes', b)).type = 4 ORDER BY b OFFSET 1 LIMIT 1 \gset
+SELECT count(sift._test_poke('notes', :note_block, o, 0, 8)) AS poked FROM generate_series(24, 8000, 8) o;
+SELECT outcome($$ SELECT note FROM notes WHERE note @@> 'n5' $$) AS reading_the_damaged_table;
+SELECT count(*) FILTER (WHERE index = 'notes_b'::regclass) AS bm25_index_listed FROM sift.quarantine;
+SELECT index, problem FROM sift.check('notes', true);
+SELECT count(*) FILTER (WHERE index IN ('notes'::regclass, 'notes_b'::regclass)) AS listed_after_check FROM sift.quarantine;
+
+DROP TABLE events, tenant_scope, answer, notes;
 DROP FUNCTION outcome(text);
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;
