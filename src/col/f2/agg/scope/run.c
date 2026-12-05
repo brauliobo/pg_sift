@@ -94,19 +94,20 @@ scope_begin(CustomScanState *node, EState *estate, int eflags)
 	const Bitmapset *kept = sift_agg_scope_parts_kept(cs, &node->ss.ps, eflags);
 
 	foreach_ptr(List, packed, (List *) linitial(cs->custom_private))
-		if (kept == NULL || bms_is_member(foreach_current_index(packed), kept))
+		if (bms_is_member(foreach_current_index(packed), kept))
 			st->scopes = lappend(st->scopes, sift_agg_scope_spec_unpack(packed));
-	st->spec = linitial(st->scopes);
+	st->spec = st->scopes != NIL ? linitial(st->scopes) : sift_agg_scope_spec_unpack(linitial(linitial(cs->custom_private)));
 	for (int i = 0; i < st->spec->ncols; i++)
 	{
 		st->emit_key |= st->spec->col[i] == SCOPE_COL_KEY;
 		if (st->spec->col[i] == SCOPE_COL_MONTH && i < list_length(cs->custom_scan_tlist))
 			st->time_grain = sift_agg_scope_expr_grain((const Node *) list_nth_node(TargetEntry, cs->custom_scan_tlist, i)->expr);
 	}
-	st->rel = st->spec->is_table ? table_open(st->spec->relid, AccessShareLock) : index_open(st->spec->relid, AccessShareLock);
+	if (st->scopes != NIL)
+		st->rel = st->spec->is_table ? table_open(st->spec->relid, AccessShareLock) : index_open(st->spec->relid, AccessShareLock);
 	st->rcx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg scope rows");
 	st->nkeys = -1;
-	if (sift_keymap_type(st->spec->key_type))
+	if (st->rel != NULL && sift_keymap_type(st->spec->key_type))
 		st->km = sift_f2_scope_keymap(st->rel, st->spec->ord);
 	foreach_ptr(Plan, child, cs->custom_plans)
 		node->custom_ps = lappend(node->custom_ps, ExecInitNode(child, estate, eflags));
@@ -801,10 +802,11 @@ static bool
 read_sources(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 {
 	Relation	first = st->rel;
+	ScopeSpec  *spec0 = st->spec;
 	SiftKeyMap *km = st->km;
 	bool		ok = true;
 	SiftErrCtx	ctx;
-	SiftScopeMerge *merge = list_length(st->scopes) > 1 ? sift_scope_merge_begin(st->spec) : NULL;
+	SiftScopeMerge *merge = list_length(st->scopes) != 1 ? sift_scope_merge_begin(st->spec) : NULL;
 
 	st->merge = merge;
 	PG_TRY();
@@ -831,7 +833,7 @@ read_sources(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 	{
 		if (st->rel != first)
 			relation_close(st->rel, NoLock);
-		st->spec = linitial(st->scopes);
+		st->spec = spec0;
 		st->rel = first;
 		st->km = km;
 		st->sc = NULL;
@@ -943,7 +945,8 @@ scope_end(CustomScanState *node)
 	foreach_ptr(PlanState, child, node->custom_ps)
 		ExecEndNode(child);
 	MemoryContextDelete(st->rcx);
-	relation_close(st->rel, NoLock);
+	if (st->rel != NULL)
+		relation_close(st->rel, NoLock);
 }
 
 static void
@@ -959,10 +962,11 @@ scope_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	ScopeState *st = (ScopeState *) node;
 	const ScopeShow show = {st->rel, st->spec, st->spec->key_given ? linitial(((CustomScan *) node->ss.ps.plan)->custom_exprs) : NULL, st->started ? st->nkeys : -1, st->fallback};
 
-	ExplainPropertyText(st->spec->is_table ? "Table" : "Index", RelationGetRelationName(st->rel), es);
-	if (list_length(st->scopes) > 1)
+	ExplainPropertyText(st->spec->is_table ? "Table" : "Index", get_rel_name(st->spec->relid), es);
+	if (list_length(st->scopes) != 1)
 		ExplainPropertyInteger("Partitions Considered", NULL, list_length(st->scopes), es);
-	sift_agg_scope_show(&show, &node->ss.ps, ancestors, es);
+	if (st->rel != NULL)
+		sift_agg_scope_show(&show, &node->ss.ps, ancestors, es);
 	ExplainPropertyText("Scope Source", !st->started ? "Summary or join" : st->from_summary ? (st->spec->topk ? "Stored Top-N" : "Stored summary") : "Join", es);
 	if (st->started && st->from_summary && !st->spec->topk)
 	{

@@ -417,8 +417,8 @@ f_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCa
 
 	if (tids >= 0)
 		rest = others;
-	share = (zones < 0 ? 1.0 : zones) * (tids < 0 ? 1.0 : tids) * sift_agg_clause_prune(root, rest, lead);
-
+	share = sift_agg_card_shape_prune(root, rel, ix, view, rest, &rest);
+	share *= (zones < 0 ? 1.0 : zones) * (tids < 0 ? 1.0 : tids) * sift_agg_clause_prune(root, rest, lead);
 	return Min(Max(share, 1.0 / granules), 1.0);
 }
 

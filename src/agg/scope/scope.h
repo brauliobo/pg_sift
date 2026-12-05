@@ -223,7 +223,7 @@ extern bool sift_agg_par_shareable(const SiftAggSpec *spec);
 /* members NULL: the scan keys hold no member array, the scope weights of the spec pick the rows; *why: the reason it launched no worker (NULL: none to tell) */
 extern int sift_agg_par_run(const struct SiftAggScanSrc *src, SiftAggGroup *group, struct ArrayType *members, AttrNumber member_col, Snapshot snap, SiftAggScanStats *stats, const char **why);
 
-/* path.c; sift_agg_scope_parts_kept: the partitions of a partitioned scope node the steps that prune them keep as it begins, by their place (NULL: every one) */
+/* path.c; sift_agg_scope_parts_kept: the partitions of a scope node the steps that prune them keep as it begins, by their place (every one without steps; NULL: none) */
 extern void sift_agg_scope_add_path(List *parts, RelOptInfo *input_rel, RelOptInfo *out, GroupPathExtraData *extra);
 extern Bitmapset *sift_agg_scope_parts_kept(const CustomScan *cs, PlanState *ps, int eflags);
 

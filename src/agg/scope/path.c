@@ -176,15 +176,16 @@ sift_agg_scope_exprs(const ScopePlan *p)
 	return l;
 }
 
-/* A read of the summary reads two pages of the relation, as cold as a scan of it finds them (agg/cost/model.h) */
+/* A read of the summary reads two pages of the relation: a random read of the share a scan of it finds cold, the work of a page in the buffers for the rest (agg/cost/model.h) */
 void
 sift_agg_scope_read_price(const ScopePlan *p, Path *path)
 {
 	const double cold = sift_agg_cold_share(p->index != NULL ? p->index->pages : p->leaf != NULL ? p->leaf->pages : p->fact->pages);
 	const double parts = p->spec.excl_col != 0 && p->index != NULL ? sift_agg_index_parts(p->index) : 0;
+	const Cost	page = random_page_cost * cold + SIFT_SCOPE_PAGE_OPS * cpu_operator_cost * (1.0 - cold);
 
-	path->startup_cost = parts * (cpu_tuple_cost + random_page_cost * cold);
-	path->total_cost = path->startup_cost + 2 * random_page_cost * cold;
+	path->startup_cost = parts * (cpu_tuple_cost + page);
+	path->total_cost = path->startup_cost + 2 * page;
 }
 
 /* What the node pays once, however many partitions it reads: a record for each of the rows it leaves (a cube of a key or a month, a row of a ring), the dimensions it joins and the keys it reads */
@@ -204,22 +205,34 @@ sift_agg_scope_out_price(const ScopePlan *p, double rows, Path *path)
 	}
 }
 
+/* The keys of an array the statement names: the elements of a constant, PostgreSQL's ten of a parameter */
+static double
+array_keys(const ScopePlan *p)
+{
+	const uint32 n = sift_agg_const_array_len((const Node *) p->key_expr);
+
+	return n > 0 ? n : 10.0;
+}
+
+/* The groups of the summary: the keys of the pairs, or of the statement, times the groups of the time buckets and the dimensions over the facts the quals keep */
 double
 sift_agg_scope_summary_groups(const ScopePlan *p)
 {
-	double		keys = 1.0;
+	double		keys = p->spec.by_key && p->spec.key_array ? array_keys(p) : 1.0;
+	List	   *others = NIL;
 
-	if (p->spec.by_key && !p->spec.key_given)
-		foreach_node(SortGroupClause, group, p->root->processed_groupClause)
-		{
-			Node	   *expr = get_sortgroupclause_expr(group, p->root->parse->targetList);
+	foreach_node(SortGroupClause, group, p->root->processed_groupClause)
+	{
+		Node	   *expr = get_sortgroupclause_expr(group, p->root->parse->targetList);
 
-			if (sift_agg_scope_key_var(p, expr))
-				keys = estimate_num_groups(p->root, list_make1(expr), p->pairs->rows, NULL, NULL);
-		}
-	else if (p->spec.by_key && p->spec.key_array)
-		keys = 10.0;
-	return clamp_row_est(keys * (p->spec.by_month ? 24 : 1) * (p->spec.group_dim >= 0 ? 16 : 1));
+		if (!sift_agg_scope_key_var(p, expr))
+			others = lappend(others, expr);
+		else if (p->spec.by_key && !p->spec.key_given)
+			keys = estimate_num_groups(p->root, list_make1(expr), p->pairs->rows, NULL, NULL);
+	}
+	if (others != NIL && (p->spec.by_month || p->spec.group_dim >= 0))
+		keys *= sift_agg_card_group_estimate(p->root, p->fact, p->index, others, p->fact->rows);
+	return clamp_row_est(keys);
 }
 
 /* What the first limit rows of p cost (-1: all of them) */
@@ -258,8 +271,8 @@ scan_kept(const ScopePlan *p, const RelOptInfo *input_rel)
 	return is_table ? 1.0 : sift_agg_scope_route_share(p->ops, p->spec.relid, p->spec.ord, p->key_expr, p->layout.member_col, join_share);
 }
 
-/* The steps that prune the partitions of a partitioned scope as it begins (agg/part_prune.c), the last item of the private list of its plan; NIL for one relation */
-static List *
+/* The steps that prune the partitions of a partitioned scope as it begins (agg/part_prune.c), packed as the last item of the private list of its plan; none for one relation */
+static SiftAggSpec
 scope_prune(List *parts)
 {
 	const ScopePlan *p = linitial(parts);
@@ -267,20 +280,21 @@ scope_prune(List *parts)
 	List	   *leaves = NIL;
 
 	if (p->leaf == NULL)
-		return NIL;
+		return spec;
 	foreach_ptr(ScopePlan, part, parts)
 		leaves = lappend(leaves, part->leaf);
 	sift_agg_part_prune_plan(p->root, p->fact, leaves, &spec);
-	return sift_agg_part_prune_pack(&spec);
+	return spec;
 }
 
 Bitmapset *
 sift_agg_scope_parts_kept(const CustomScan *cs, PlanState *ps, int eflags)
 {
 	const List *priv = cs->custom_private;
-	const int	n = list_length(priv) > 1 ? list_length(linitial(priv)) : 0;
+	const int	n = priv != NIL ? list_length(linitial(priv)) : 0;
+	Bitmapset  *kept;
 
-	return n > 1 ? sift_agg_part_prune_packed(llast(priv), n, ps, eflags) : NULL;
+	return n > 1 && sift_agg_part_prune_packed(llast(priv), n, ps, eflags, &kept) ? kept : bms_add_range(NULL, 0, n - 1);
 }
 
 void
@@ -291,6 +305,8 @@ sift_agg_scope_add_path(List *parts, RelOptInfo *input_rel, RelOptInfo *out, Gro
 	List	   *scopes = NIL,
 			   *scans = NIL,
 			   *prices = NIL;
+	SiftAggSpec prune;
+	double		share;
 	List	   *gexprs = p->spec.scan && p->scan_spec.nkeys > 0 ? sift_agg_group_exprs_of(p->root) : NIL;
 	const double groups = p->spec.scan ? (gexprs == NIL ? 1.0 : clamp_row_est(estimate_num_groups(p->root, gexprs, input_rel->rows, NULL, NULL))) :
 		sift_agg_scope_summary_groups(p);
@@ -305,6 +321,7 @@ sift_agg_scope_add_path(List *parts, RelOptInfo *input_rel, RelOptInfo *out, Gro
 	if (p->key_path != NULL)
 		cp->custom_paths = lappend(cp->custom_paths, p->key_path);
 	cp->methods = &sift_agg_scope_path_methods;
+	prune = scope_prune(parts);
 	foreach_ptr(ScopePlan, part, parts)
 	{
 		Path		price = {0};
@@ -323,12 +340,15 @@ sift_agg_scope_add_path(List *parts, RelOptInfo *input_rel, RelOptInfo *out, Gro
 		cp->path.startup_cost += price.startup_cost;
 		cp->path.total_cost += price.total_cost;
 	}
+	share = sift_agg_part_prune_start_share(p->root, &prune, list_length(parts));
+	cp->path.startup_cost *= share;
+	cp->path.total_cost *= share;
 	if (!p->spec.scan)
 		sift_agg_scope_out_price(p, groups, &cp->path);
 	cp->custom_private = list_make4(scopes, p->spec.scan ? p->fact_tlist : p->scan_tlist, extra->havingQual, sift_agg_scope_exprs(p));
 	if (p->spec.scan)
 		cp->custom_private = lappend(lappend(cp->custom_private, scans), prices);
-	cp->custom_private = lappend(cp->custom_private, scope_prune(parts));
+	cp->custom_private = lappend(cp->custom_private, sift_agg_part_prune_pack(&prune));
 	sift_agg_force_price(&cp->path);
 	sift_agg_arm_priced("scope", cp->path.total_cost, sift_agg_normal_cost(out, -1));
 	add_path(out, &cp->path);

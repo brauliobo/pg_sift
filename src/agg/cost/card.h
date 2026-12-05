@@ -41,6 +41,13 @@ extern int sift_agg_card_leaf(const IndexOptInfo *ix, int col);
  * clause) when the statistics are not used */
 extern double sift_agg_card_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, List *clauses, List **rest);
 
+/*
+ * The share of the granules of the index the equalities and order comparisons of clauses leave that hold one integer leaf against no column of rel (a parameter of a generic plan, a
+ * cast constant): the share of the rows PostgreSQL gives each, widened by the share of the range a sampled zone of its leaf spans (as a scope router prices its members); in others the
+ * rest
+ */
+extern double sift_agg_card_shape_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, List *clauses, List **others);
+
 /* The groups of the keys (Vars of the index) over rows rows, a key without a distinct count of its own taken from PostgreSQL; -1 when no key has one or the relation is under row security */
 /*
  * Of each leaf of the index, the share of the rows of the granules the quals keep whose column the scan still decodes to test them: a granule whose zone decides every

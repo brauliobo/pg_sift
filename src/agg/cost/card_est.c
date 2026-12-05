@@ -315,6 +315,19 @@ single_range(const SiftCardPred *p, const SiftColCardStats *cs)
 	return r;
 }
 
+/*
+ * a key whose presence the zones do not count (some documents of a granule hold it, others not): the documents that hold a value of its leaf, a value no leaf holds included; a JSON null
+ * of the key counts as absent. Without a count of the NULLs of the leaf, PostgreSQL's default
+ */
+static Single
+key_held(const SiftCardPred *p, const SiftColCardStats *cs)
+{
+	const bool	counted = (cs->flags & (SIFT_CSTAT_HAS_NDV | SIFT_CSTAT_HAS_RANGE)) != 0 && cs->total_rows > 0;
+	const double held = counted ? clamp01(1.0 - null_frac(cs) + frac_of(cs->unheld_rows, cs->total_rows)) : DEFAULT_KEY_SEL;
+
+	return (Single) {p->kind == SCP_KEY_EXISTS ? held : 1.0 - held, counted ? CONF_LINEAR : CONF_DEFAULT, false};
+}
+
 static Single
 single_of(const SiftCardStatsView *s, const SiftCardPred *p, const PredVals *pv)
 {
@@ -351,11 +364,7 @@ single_of(const SiftCardStatsView *s, const SiftCardPred *p, const PredVals *pv)
 		case SCP_KEY_EXISTS:
 		case SCP_KEY_ABSENT:
 			if (!(cs->flags & SIFT_CSTAT_HAS_KEY_PRESENT))
-			{
-				r.sel = p->kind == SCP_KEY_EXISTS ? DEFAULT_KEY_SEL : 1.0 - DEFAULT_KEY_SEL;
-				r.conf = CONF_DEFAULT;
-				return r;
-			}
+				return key_held(p, cs);
 			r.sel = p->kind == SCP_KEY_EXISTS ? frac_of(cs->key_present_rows, cs->total_rows) :
 				frac_of(cs->total_rows - cs->null_rows - Min(cs->key_present_rows, cs->total_rows - cs->null_rows), cs->total_rows);
 			r.exact_zero = r.sel == 0 && !(cs->flags & SIFT_CSTAT_SAMPLED);

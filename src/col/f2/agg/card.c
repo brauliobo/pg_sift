@@ -265,12 +265,13 @@ part_zones(Relation index, SiftPart *part, const F2CardPart *p, int leaf)
 	return z;
 }
 
+/* the zone of a granule for the estimator: the integer range when it has one, and whether the key of a document leaf is on none or all of its rows whatever the type of its values */
 static SiftCardZone
 card_zone(const SiftZone *z)
 {
-	if (!sift_zone_has_int_range(z))
-		return (SiftCardZone) {.min = INT64_MIN,.max = INT64_MAX,.nnull = z->nnull};
-	return (SiftCardZone) {.min = z->min,.max = z->max,.nnull = z->nnull,
+	const bool	ints = sift_zone_has_int_range(z);
+
+	return (SiftCardZone) {.min = ints ? z->min : INT64_MIN,.max = ints ? z->max : INT64_MAX,.nnull = z->nnull,
 	.flags = (z->flags & SIFT_ZONE_KEY_ALL_ABSENT ? SIFT_CZONE_KEY_NONE : 0) | (z->flags & SIFT_ZONE_KEY_ALL_PRESENT ? SIFT_CZONE_KEY_ALL : 0)};
 }
 
