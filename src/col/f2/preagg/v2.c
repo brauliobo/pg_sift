@@ -32,14 +32,37 @@ typedef struct MeasAcc
 				fmax;
 } MeasAcc;
 
+/* The distinct values of a cell: the list (vals, then cap multiplicities of 1, 2 or 3 for >= 3) grows by doubling up to SIFT_PAG_DIST_LIST_MAX, the bitmap of dictionary codes comes with its first code */
 typedef struct DistAcc
 {
-	uint32		n;
+	uint8		n;
+	uint8		cap;
 	bool		over;
-	int64		vals[SIFT_PAG_DIST_LIST_MAX];
-	uint8		mult[SIFT_PAG_DIST_LIST_MAX];	/* 1, 2, or 3 (>= 3) */
+	int64	   *vals;
 	uint8	   *bm;
 } DistAcc;
+
+static inline uint8 *
+dist_mult(const DistAcc *a)
+{
+	return (uint8 *) (a->vals + a->cap);
+}
+
+static void
+dist_grow(DistAcc *a)
+{
+	const uint8 cap = a->cap == 0 ? 4 : (uint8) (a->cap * 2);
+	int64	   *vals = palloc((Size) cap * (sizeof(int64) + 1));
+
+	if (a->n > 0)
+	{
+		memcpy(vals, a->vals, (Size) a->n * sizeof(int64));
+		memcpy(vals + cap, dist_mult(a), a->n);
+		pfree(a->vals);
+	}
+	a->vals = vals;
+	a->cap = cap;
+}
 
 typedef struct Grp
 {
@@ -191,17 +214,19 @@ dist_add(DistAcc *a, int64 v, const SiftDictEnc *dict)
 	for (uint32 i = 0; i < a->n; i++)
 		if (a->vals[i] == v)
 		{
-			if (a->mult[i] < 3)
-				a->mult[i]++;
+			if (dist_mult(a)[i] < 3)
+				dist_mult(a)[i]++;
 			return;
 		}
 	if (a->n == SIFT_PAG_DIST_LIST_MAX)
-		a->over = true;
-	else
 	{
-		a->mult[a->n] = 1;
-		a->vals[a->n++] = v;
+		a->over = true;
+		return;
 	}
+	if (a->n == a->cap)
+		dist_grow(a);
+	dist_mult(a)[a->n] = 1;
+	a->vals[a->n++] = v;
 }
 
 /* The value of row r of a dimension or distinct column: false for NULL; a NULL flag always has one */
@@ -414,7 +439,7 @@ put_dist(SiftPartBuf *dist, DistAcc *a, const SiftDictEnc *dict)
 		uint8		mbytes[(SIFT_PAG_DIST_LIST_MAX + 3) / 4] = {0};
 
 		for (uint32 i = 0; i < a->n; i++)
-			items[i] = (DistItem) {a->vals[i], a->mult[i]};
+			items[i] = (DistItem) {a->vals[i], dist_mult(a)[i]};
 		qsort(items, a->n, sizeof(DistItem), u32_cmp);
 		for (uint32 i = 0; i < a->n; i++)
 		{
@@ -682,10 +707,13 @@ sift_preagg_v2_add_granule(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, 
 		const bool	elements = (b->plan.cube[k].flags & SIFT_PCUBE_ELEMENTS) != 0;
 		bool		ok;
 
-		ok = cube_granule(&b->plan.cube[k], cols, b->plan.ncols, nrows, dicts, &cells, &dist, &ncells, &cflags) &&
+		const bool	budgeted = !((b->plan.exempt >> k) & 1);
+
+		ok = (!budgeted || sift_preagg_v2_fits(b->budget, elements, nrows > 0 ? sift_pag_cell_size(&b->plan.cube[k]) : 0)) &&
+			cube_granule(&b->plan.cube[k], cols, b->plan.ncols, nrows, dicts, &cells, &dist, &ncells, &cflags) &&
 			(uint64) b->ncells[k] + ncells <= PG_UINT32_MAX &&
 			b->dist.len + dist.len <= off_max &&
-			(((b->plan.exempt >> k) & 1) || sift_preagg_v2_fits(b->budget, elements, cells.len + dist.len));
+			(!budgeted || sift_preagg_v2_fits(b->budget, elements, cells.len + dist.len));
 		if (ok)
 		{
 			uint64		dir_off = sizeof(SiftPreaggSecHdr) + (uint64) b->plan.ncubes * sizeof(SiftPreaggCubeDesc);

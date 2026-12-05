@@ -24,7 +24,6 @@
 #include "core/range.h"
 #include "core/tempfile.h"
 
-#define STAGE_MERGE_FANIN_CAP	512
 #define STAGE_EPOCH_OPEN_MIN	2
 #define STAGE_EPOCH_WRITER_MEM	(512 * 1024)
 #define STAGE_EPOCH_OPEN_MAX	128
@@ -124,7 +123,7 @@ open_batch_cursors(SiftF2Stage *st, MemoryContext batch_cx, SiftF2StageSlice *ba
 {
 	const SiftPartSpec *spec = &st->f->spec;
 	int			nhandles = 0;
-	int			own_fd_budget = (int) Min((Size) 128, Max((Size) 16, st->budget / (32 * 1024)));
+	int			own_fd_budget = sift_f2_stage_own_fds(st->budget, k);
 	int			own_fds = 0;
 
 	for (int i = 0; i < k; i++)
@@ -861,6 +860,30 @@ merge_one(SiftF2Stage *st, SiftF2Build *bs, int part_idx, MemoryContext caller, 
 	PG_END_TRY();
 }
 
+/* Spill handles a merge of k cursors opens for its own: one file descriptor and buffer each, at most half the descriptors PostgreSQL keeps open */
+int
+sift_f2_stage_own_fds(Size budget, int k)
+{
+	return (int) Min((Size) Max(k, 1), Min((Size) Max(16, max_safe_fds / 2), Max((Size) 16, budget / (32 * 1024))));
+}
+
+/*
+ * The cursors one merge pass opens: as many as the budget holds at 24 kB each, or at the mean chunk a cursor decodes when that is larger, and at least 16
+ * over spill files (SIFT_STAGE_FANIN_CAP in memory); all k, with no reduce pass, when they fit. Cursors of one spill file beyond sift_f2_stage_own_fds
+ * share a handle, so the descriptors a pass opens do not grow with k
+ */
+int
+sift_f2_stage_merge_fanin(const SiftF2Stage *st, const SiftF2StageSlice *slices, int k, bool any_spilled)
+{
+	uint64		chunks = 0;
+	Size		cursor;
+
+	for (int i = 0; i < k; i++)
+		chunks += Min(slices[i].raw_len, (uint32) SIFT_STAGE_CHUNK_TARGET_RAW);
+	cursor = Max((Size) 24 * 1024, (Size) (chunks / (uint64) Max(k, 1)) + BLCKSZ);
+	return (int) Min((Size) k, Max(st->budget / cursor, (Size) (any_spilled ? 16 : SIFT_STAGE_FANIN_CAP)));
+}
+
 static void
 merge_slices(SiftF2Stage *st, SiftF2Build *bs, int part_idx, MemoryContext caller, MemoryContext merge_cx, StageReduce *rd)
 {
@@ -878,13 +901,9 @@ merge_slices(SiftF2Stage *st, SiftF2Build *bs, int part_idx, MemoryContext calle
 		return;
 	for (int i = 0; i < k && !any_spilled; i++)
 		any_spilled = slices[i].in_spill;
-	fanin = any_spilled
-		? (int) Min((Size) STAGE_MERGE_FANIN_CAP, Max((Size) 16, st->budget / (24 * 1024)))
-		: (int) Min((Size) STAGE_MERGE_FANIN_CAP, Max((Size) SIFT_STAGE_FANIN_CAP, st->budget / (24 * 1024)));
+	fanin = !any_spilled && temp_file_limit == 0 ? k : sift_f2_stage_merge_fanin(st, slices, k, any_spilled);
 	is_group_parent = sift_stage_group_parents(merge_cx, &st->f->spec);
-	if (!any_spilled && temp_file_limit == 0 && k > fanin)
-		fanin = k;
-	if (any_spilled || temp_file_limit != 0)
+	if (k > fanin)
 		k = reduce_passes(st, merge_cx, slices, k, fanin, is_group_parent, rd);
 	if (split_epochs)
 		merge_epochs(st, bs, part_idx, caller, merge_cx, slices, k, is_group_parent, rd, total_rows, est_bytes);
@@ -932,12 +951,19 @@ merge_partition(SiftF2Stage *st, SiftF2Build *bs, int part_idx)
 void
 sift_f2_stage_merge_serial(SiftF2Stage *st, SiftF2Build *bs)
 {
-	for (int p = 0; p < st->nparts; p++)
+	uint32	   *order = palloc((Size) st->nparts * sizeof(uint32));
+	uint32		rem[SIFT_STAGE_DIRECT_BUCKETS];
+
+	sift_f2_stage_claim_order(st, order, rem);
+	for (int i = 0; i < st->nparts; i++)
 	{
+		int			p = (int) order[i];
+
 		merge_partition(st, bs, p);
-		if (p + st->nbuckets >= st->nparts)
+		if (--rem[p % st->nbuckets] == 0)
 			sift_stage_drop_bucket(st, p % st->nbuckets);
 	}
+	pfree(order);
 }
 
 void

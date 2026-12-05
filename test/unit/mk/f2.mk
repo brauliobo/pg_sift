@@ -58,10 +58,20 @@ AUTOSTUB += col/f2/build/stream_row_elems
 XFLAGS_col/f2/build/stream_row_elems = $(XFLAGS_BASE)
 LIB_col/f2/build/stream_row_elems = core/par/arena.c col/f2/build/stream_write.c col/granule/part/write.c
 
+TESTS += col/f2/build/stage_claims
+AUTOSTUB += col/f2/build/stage_claims
+XFLAGS_col/f2/build/stage_claims = $(XFLAGS_BASE)
+LIB_col/f2/build/stage_claims = col/f2/build/stage.c col/f2/build/stage_merge.c
+
 TESTS += col/f2/preagg/delta_fact
 AUTOSTUB += col/f2/preagg/delta_fact
 XFLAGS_col/f2/preagg/delta_fact = $(XFLAGS_BASE)
 LIB_col/f2/preagg/delta_fact = col/f2/preagg/v2.c col/f2/preagg/delta.c
+
+TESTS += col/f2/preagg/v2_dist_lazy
+AUTOSTUB += col/f2/preagg/v2_dist_lazy
+XFLAGS_col/f2/preagg/v2_dist_lazy = $(XFLAGS_BASE)
+LIB_col/f2/preagg/v2_dist_lazy =
 
 TESTS += col/f2/build_regress
 AUTOSTUB += col/f2/build_regress
