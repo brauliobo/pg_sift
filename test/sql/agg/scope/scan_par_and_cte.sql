@@ -174,5 +174,17 @@ SELECT tag, c.* FROM (VALUES ('subquery_gather', :'q_sub'), ('cte_gather', :'q_c
 EXPLAIN (COSTS OFF) :q_sub;
 EXPLAIN (COSTS OFF) :q_cte;
 
+-- A sub-select or a CTE filtered by a hashed SubPlan whose plan starts workers: the SubPlan runs in the scan of the lookup table, below the node, so the node
+-- runs in one process.
+SET parallel_setup_cost = 0;
+SET min_parallel_table_scan_size = 0;
+ALTER TABLE groups SET (parallel_workers = 0);
+\set q_sub_subplan 'SELECT g.label, count(*), sum(f.amount) FROM facts f JOIN (SELECT group_id, label FROM groups OFFSET 0) g ON g.group_id = f.kind WHERE g.group_id < 0 OR g.group_id IN (SELECT member_id % 7 FROM members WHERE deleted_at IS NULL) GROUP BY g.label'
+\set q_cte_subplan 'WITH g AS MATERIALIZED (SELECT group_id, label FROM groups) SELECT g.label, count(*), sum(f.amount) FROM facts f JOIN g ON g.group_id = f.kind WHERE g.group_id < 0 OR g.group_id IN (SELECT member_id % 7 FROM members WHERE deleted_at IS NULL) GROUP BY g.label'
+SELECT tag, c.serial_parity, c.heap_parity FROM (VALUES ('subquery_subplan', :'q_sub_subplan'), ('cte_subplan', :'q_cte_subplan')) v(tag, q), LATERAL pg_temp.check(q) c ORDER BY tag;
+EXPLAIN (COSTS OFF) :q_sub_subplan;
+EXPLAIN (COSTS OFF) :q_cte_subplan;
+ALTER TABLE groups RESET (parallel_workers);
+
 DROP TABLE facts, members, groups;
 DROP FUNCTION unsafe_label(text), restricted_label(text);
