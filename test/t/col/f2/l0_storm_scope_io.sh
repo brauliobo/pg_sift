@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # One-row writes spread over the partitions of a Format 2.0 index leave each partition fewer level-0 parts than merge its own: once the index holds SIFT_COMPACT_L0_MAX of them
-# together, sift.col_maintenance_due names their compaction and a pass of it leaves fewer than that. A summary read of a key of ten members beside those parts and soft deletes
+# together, sift.col_maintenance_due and sift.status name their compaction and a pass of it leaves fewer than that. A summary read of a key of ten members beside those parts and soft deletes
 # pending in every partition (Summary Coverage: Corrected with changes) opens only the added parts its members' keys reach, asks only the granules it visits for their pending
 # deletes, and answers as the join does.
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
@@ -10,7 +10,7 @@ if [[ ${SIFT_FORMAT:-2} == 1 ]]; then echo '1..0 # SKIP Format 2 only'; exit 0; 
 [[ -n ${SIFT_TESTING:-} ]] || { echo '1..0 # SKIP needs pg_sift_test'; exit 0; }
 
 PARTS=8
-plan 8
+plan 9
 node_init l0s 0 "autovacuum = off
 sift.async_maintenance = off
 sift.test_create_format1 = off
@@ -53,6 +53,7 @@ check "the storm leaves each partition under the level-0 count that merges its o
 due=$(sql l0s "SELECT coalesce(sift.col_maintenance_due('facts_col', false), 'none')")
 diag "maintenance due: $due"
 check "sift.col_maintenance_due names the compaction of the crowded level-0 parts" test "$due" != none
+check "sift.status names the compaction of the crowded level-0 parts as due" test "$(sql l0s "SELECT maint_due FROM sift.status('facts_col')")" == l0_compact
 
 # soft deletes pending in every partition, a row added for a member of key 18 and one of its rows deleted: the summary is read with the changes
 for r in 1 2 3; do

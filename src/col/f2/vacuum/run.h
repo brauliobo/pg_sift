@@ -40,8 +40,10 @@ extern bool sift_f2_maint_wake(Relation rel, SiftMaintKind kind, uint64 part_id)
  * wanted (NULL: every partition) says which of the entries the caller touched
  */
 extern void sift_f2_maint_note_parts(Relation rel, const struct SiftPartitionEntry *entries, int n, bool (*wanted) (const struct SiftPartitionEntry *e, void *arg), void *arg);
-/* A flush added a part of level 0 to the partition e: its compaction asked for, woken past SIFT_COMPACT_L0_FANOUT, and that of every partition once the index is crowded with them */
-extern void sift_f2_maint_note_flush(Relation rel, const struct SiftPartitionEntry *e);
+/* A flush added a part of level 0 to each of the partitions entries: their compaction asked for, woken past SIFT_COMPACT_L0_FANOUT, and that of every partition once the index is crowded with them */
+extern void sift_f2_maint_note_flushes(Relation rel, const struct SiftPartitionEntry *entries, int n);
+/* Whether the directory of rel is crowded with parts of level 0 (sift_compact_l0_crowded) */
+extern bool sift_f2_l0_crowded(Relation rel);
 extern void sift_f2_rescan_rel(Relation rel);
 
 #endif							/* SIFT_COL_F2_VACUUM_RUN_H */

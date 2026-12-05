@@ -70,7 +70,7 @@ gone_granules(SiftF2ScopeParts *p, struct GoneGranule **out, uint32 *ngran, uint
 		SiftF2ScopeSlot *s = &p->s[i];
 
 		if (i % SIFT_TIER_FETCH_BATCH == 0)
-			sift_f2s_prime_slots(p, i, Min(p->n, i + SIFT_TIER_FETCH_BATCH), mask, true);
+			sift_f2s_prime_slots(p, i, Min(p->n, i + SIFT_TIER_FETCH_BATCH), mask, NULL, true);
 
 		if (s->part_gen == 0 || !sift_rmask_want_span(mask, s->base, s->ng) || !sift_f2s_slot_dirty(p, s))
 			continue;

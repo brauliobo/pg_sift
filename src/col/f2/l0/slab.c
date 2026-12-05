@@ -895,7 +895,7 @@ sift_l0_slab_flush_at(Relation rel, uint64 part_id, const uint8 *key_lo, const S
 	sift_manifest_find_key(rel, key_lo, &entry);
 	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
 	UnlockPage(rel, flush_lock, ExclusiveLock);
-	sift_f2_maint_note_flush(rel, &entry);
+	sift_f2_maint_note_flushes(rel, &entry, 1);
 	return true;
 }
 

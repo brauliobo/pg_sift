@@ -657,15 +657,17 @@ write_stage(Relation rel, SiftTxnStage *st, bool at_end)
 			drop_done_deletes(st, runs, nruns);
 	}
 	sift_stage_reset_parts(st);
-	for (int i = 0; i < nflushed; i++)
-	{
-		SiftPartitionEntry entry;
-
-		if (sift_manifest_find_entry(rel, flushed[i].part_id, flushed[i].key_lo, &entry))
-			sift_f2_maint_note_flush(rel, &entry);
-	}
 	if (flushed != NULL)
+	{
+		SiftPartitionEntry *entries = palloc(nflushed * sizeof(SiftPartitionEntry));
+		int			n = 0;
+
+		for (int i = 0; i < nflushed; i++)
+			n += sift_manifest_find_entry(rel, flushed[i].part_id, flushed[i].key_lo, &entries[n]);
+		sift_f2_maint_note_flushes(rel, entries, n);
+		pfree(entries);
 		pfree(flushed);
+	}
 	if (at_end)
 	{
 		drop_done_deletes(st, runs, nruns);

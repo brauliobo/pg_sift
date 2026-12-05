@@ -284,6 +284,7 @@ sift_f2s_tid_granules(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint64 *tids, uin
 	{
 		pfree(*gran);
 		*gran = NULL;
+		*ngran = 0;
 		return false;
 	}
 	sift_sort_u32(*gran, *ngran);

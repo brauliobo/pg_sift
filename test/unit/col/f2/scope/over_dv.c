@@ -60,7 +60,7 @@ sift_rmask_want_span(const SiftScopeReadMask *k, uint32 first, uint32 n)
 }
 
 void
-sift_f2s_prime_slots(SiftF2ScopeParts *p, int first, int end, const SiftScopeReadMask *mask, bool gone)
+sift_f2s_prime_slots(SiftF2ScopeParts *p, int first, int end, const SiftScopeReadMask *mask, const SiftF2KeySet *ks, bool gone)
 {
 }
 
