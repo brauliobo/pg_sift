@@ -229,7 +229,7 @@ sift_scope_journal_make(const SiftScopeSpec *s, Relation rel, int hop, AttrNumbe
 	stmt->relation = makeRangeVar(get_namespace_name(RelationGetNamespace(rel)), pstrdup(RelationGetRelationName(rel)), -1);
 	stmt->accessMethod = "sift_col";
 	stmt->indexParams = list_make2(journal_column(mname), journal_column(kname));
-	stmt->options = list_make1(makeDefElem("track_changes", (Node *) makeString("ctid"), -1));
+	stmt->options = list_make2(makeDefElem("track_changes", (Node *) makeString("ctid"), -1), makeDefElem("connect", (Node *) makeString("off"), -1));
 	stmt = transformIndexStmt(relid, stmt, journal_statement(rel, mname, kname, false));
 	if (make == SIFT_JOURNAL_EMPTY)
 		ereport(NOTICE,

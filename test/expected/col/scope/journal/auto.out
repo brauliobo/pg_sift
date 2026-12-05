@@ -52,9 +52,9 @@ NOTICE:  sift_col index "events_col" has a scope: column format minor 45, which 
 HINT:  The scope option needs this format: build the index without it for the older library.
 SET client_min_messages = warning;
 SELECT * FROM journals;
-                   journal                    |  owner   |                options                | commented |  used_by   
-----------------------------------------------+----------+---------------------------------------+-----------+------------
- tenant_scope_dim_a_id_tenant_id_sift_journal | postgres | {track_changes=ctid,key_columns=auto} | t         | events_col
+                   journal                    |  owner   |                      options                      | commented |  used_by   
+----------------------------------------------+----------+---------------------------------------------------+-----------+------------
+ tenant_scope_dim_a_id_tenant_id_sift_journal | postgres | {track_changes=ctid,connect=off,key_columns=auto} | t         | events_col
 (1 row)
 
 SELECT unfilled('events_col') AS unfilled, same_as_join() AS same;
@@ -83,9 +83,9 @@ NOTICE:  sift_col index "events_col2" has a scope: column format minor 45, which
 HINT:  The scope option needs this format: build the index without it for the older library.
 SET client_min_messages = warning;
 SELECT * FROM journals;
-                   journal                    |  owner   |                options                | commented |        used_by         
-----------------------------------------------+----------+---------------------------------------+-----------+------------------------
- tenant_scope_dim_a_id_tenant_id_sift_journal | postgres | {track_changes=ctid,key_columns=auto} | t         | events_col events_col2
+                   journal                    |  owner   |                      options                      | commented |        used_by         
+----------------------------------------------+----------+---------------------------------------------------+-----------+------------------------
+ tenant_scope_dim_a_id_tenant_id_sift_journal | postgres | {track_changes=ctid,connect=off,key_columns=auto} | t         | events_col events_col2
 (1 row)
 
 -- the journal goes with the last scope index that uses it
