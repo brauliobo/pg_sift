@@ -5,6 +5,7 @@
 #include "storage/bulk_write.h"
 
 #include "col/dsmreg.h"
+#include "core/compat.h"
 #include "core/extlock.h"
 #include "core/f2/bulk_run.h"
 #include "core/f2/fsm/int.h"
@@ -22,11 +23,16 @@ sift_bulk_run_set_building(Oid relid)
 }
 
 bool
+sift_bulk_run_file_private(Relation rel)
+{
+	return sift_maint_file_is_new(rel) || (rel->rd_rel->relkind == RELKIND_INDEX && !sift_index_ready(rel));
+}
+
+bool
 sift_bulk_run_eligible(Relation rel)
 {
 	return !RelationUsesLocalBuffers(rel) &&
-		(sift_maint_file_is_new(rel) ||
-		 (OidIsValid(bulk_building_relid) && RelationGetRelid(rel) == bulk_building_relid));
+		(sift_bulk_run_file_private(rel) || (OidIsValid(bulk_building_relid) && RelationGetRelid(rel) == bulk_building_relid));
 }
 
 struct SiftBulkRun

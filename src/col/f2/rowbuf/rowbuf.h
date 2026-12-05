@@ -238,6 +238,18 @@ extern void sift_rowbuf_permute(SiftRowBuf *rb, const int *perm);
  */
 extern bool sift_rowbuf_cluster(SiftRowBuf *rb, const SiftPartSpec *spec, SiftCompressTier tier);
 
+/*
+ * The trial of the order of a stream of granules of one part: the first two granules, then one in 128, measure it, and the granules between take the order the last trial kept, unmeasured
+ */
+typedef struct SiftClusterGate
+{
+	uint32		probes;
+	uint32		since;
+	bool		moved;
+} SiftClusterGate;
+
+extern bool sift_rowbuf_cluster_gated(SiftRowBuf *rb, const SiftPartSpec *spec, SiftCompressTier tier, SiftClusterGate *gate);
+
 /* The rows as the view a part is written from (the arrays are the buffer's) */
 extern SiftRows sift_rowbuf_rows(SiftRowBuf *rb, SiftColIn *cols, const SiftPartSpec *spec);
 

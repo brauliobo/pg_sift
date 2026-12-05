@@ -18,6 +18,7 @@
 #include "core/f2/extent.h"
 
 #define SIFT_GRANULE_BYTES_MAX	((uint64) MaxAllocSize / 4)
+#define STREAM_KEEP_BUF_BYTES	(UINT64CONST(8) << 20)
 #define STREAM_PHDR(p)			((SiftPartHeaderData *) SiftPageGetData(p))
 
 typedef struct SkipStreamCol
@@ -63,6 +64,9 @@ struct SiftPartStreamWriter
 	SiftPartBuf *chunk_bodies;
 	SiftChunkRef *chunk_refs;
 	SiftColIn  *gcols;
+	SiftPartBuf *dcodes;		/* per column: the shared dictionary codes of the granule's values */
+	uint64	  **dict_seen;		/* per shared dictionary column: the codes the part holds, for the NDV of SEC_COL_STATS */
+	SiftClusterGate cluster_gate;
 
 	/* Streaming extent writer */
 	SiftPartBuf stream_buf;
@@ -182,5 +186,6 @@ extern void sift_stream_skip_add(SiftPartStreamWriter *w, uint32 g, const SiftCo
 extern bool sift_stream_skip_finish(SiftPartStreamWriter *w, const SiftAuxBudget *aux, SiftPartBuf *out);
 extern void sift_stream_point_add(SiftPartStreamWriter *w, uint32 g, const SiftColIn *gcols, int cnt);
 extern bool sift_stream_point_finish(SiftPartStreamWriter *w, uint64 part_bytes, StringInfo out);
+extern void sift_stream_point_free(SiftPartStreamWriter *w);
 
 #endif							/* SIFT_F2_BUILD_STREAM_INT_H */

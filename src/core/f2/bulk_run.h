@@ -10,12 +10,14 @@
  * page of them built, summed and copied before it is queued, never under one. The extension lock is held for the one extension of the file to the end of the extents of the run
  * (sift_bulk_run_begin), which the blocks of no other writer of the file are in: the blocks of the run are in the file, zeroed, when the first page is queued. A block that is already in the
  * file may be cached in shared buffers and is never written this way (sift_bulk_run_fresh says which). The pages reach the file ahead of the flush of their WAL, which only a file that no recovery
- * or standby can have yet allows (the file this transaction made: CREATE INDEX, REINDEX): a relation of an earlier commit, and one with local buffers (a temporary one), has no run,
+ * or standby can have yet allows (the file this transaction made: CREATE INDEX, REINDEX), or a file no backend reads or writes but its build and that a crash leaves invalid (the index
+ * of CREATE INDEX CONCURRENTLY or REINDEX CONCURRENTLY not yet ready, sift_index_ready): any other relation, and one with local buffers (a temporary one), has no run,
  * sift_bulk_run_begin gives NULL and its pages go through the buffers and generic WAL.
  */
 typedef struct SiftBulkRun SiftBulkRun;
 
 extern Oid	sift_bulk_run_set_building(Oid relid);
+extern bool sift_bulk_run_file_private(Relation rel);
 extern bool sift_bulk_run_eligible(Relation rel);
 extern SiftBulkRun *sift_bulk_run_begin(Relation rel, const SiftExtent *ext, int next);
 extern SiftBulkRun *sift_bulk_run_start_fresh(Relation rel, const SiftExtent *ext, int next);

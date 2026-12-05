@@ -307,6 +307,9 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 			pfree(sift_key_marks_finish(w->km_builder, &marks_len));
 		w->km_builder = NULL;
 	}
+	for (int c = 0; c < nc; c++)
+		if (w->dict_seen[c] != NULL)
+			sift_f2_col_stats_codes(w->col_stats, c, w->shared->dicts[c], w->dict_seen[c]);
 	statsec = sift_f2_col_stats_finish(w->col_stats, nc, NULL, w->ngranules, &stats_len);
 	w->col_stats = NULL;
 	stats_in = sift_aux_col_stats(&aux, stats_len);
@@ -318,6 +321,7 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 	initStringInfo(&pointsec);
 	if (sift_stream_point_finish(w, w->gdata_bytes, &pointsec))
 		sift_part_add_section(secs, &nsec, SEC_POINT, 0, pointsec.data, (uint64) pointsec.len, false);
+	sift_stream_point_free(w);
 	if (w->has_kll && sift_aux_kll_k(&aux, UINT16_MAX) > 0)
 	{
 		int			nsec_before = nsec;

@@ -259,14 +259,21 @@ skip_put(SkipStreamCol *s, uint32 g, const void *payload, uint32 len)
 	sift_part_buf_append(&s->data, payload, len);
 }
 
-static int
-skip_distinct_hashes(SiftPartStreamWriter *w, const SiftColIn *c, int n, int cap)
+/* A scan of the distinct hashes of a column of one granule into skip_tab, which a later call with a greater cap resumes where it stopped */
+typedef struct SkipDistinct
 {
-	int			nd = 0;
-	uint32		gen = ++w->skip_gen;
+	int			r;
+	int			nd;
+} SkipDistinct;
 
-	for (int r = 0; r < n; r++)
+static int
+skip_distinct_hashes(SiftPartStreamWriter *w, const SiftColIn *c, int n, int cap, SkipDistinct *d)
+{
+	uint32		gen = d->r == 0 ? ++w->skip_gen : w->skip_gen;
+
+	while (d->r < n && d->nd <= cap)
 	{
+		int			r = d->r++;
 		uint64		h;
 		uint32		at;
 
@@ -289,11 +296,10 @@ skip_distinct_hashes(SiftPartStreamWriter *w, const SiftColIn *c, int n, int cap
 		{
 			w->skip_tab_gen[at] = gen;
 			w->skip_tab[at] = h;
-			if (++nd > cap)
-				return nd;
+			d->nd++;
 		}
 	}
-	return nd;
+	return d->nd;
 }
 
 /* The exact set of the n distinct 8-byte values of a column in granule g, sorted */
@@ -396,6 +402,7 @@ sift_stream_skip_add(SiftPartStreamWriter *w, uint32 g, const SiftColIn *gcols, 
 		const bool	exp_bloom = (decl & SIFT_SKIP_DECL_BLOOM) != 0;
 		const bool	exp_trigram = (decl & SIFT_SKIP_DECL_TRIGRAM) != 0;
 		bool		exact_done = false;
+		SkipDistinct distinct = {0};
 		bool		eligible = col->group1 == 0 && col->eoff == NULL &&
 			((col->kind == SIFT_CELL_INT && (col->hint == SIFT_CHINT_AUTO || col->hint == SIFT_CHINT_NUM64 || col->hint == SIFT_CHINT_BOOL)) ||
 			 (col->kind == SIFT_CELL_STR && (col->hint == SIFT_CHINT_AUTO || col->hint == SIFT_CHINT_VIEW || col->hint == SIFT_CHINT_UUID)));
@@ -480,7 +487,7 @@ sift_stream_skip_add(SiftPartStreamWriter *w, uint32 g, const SiftColIn *gcols, 
 			}
 			else
 			{
-				nd = skip_distinct_hashes(w, col, cnt, SIFT_SKIP_EXACT_MAX);
+				nd = skip_distinct_hashes(w, col, cnt, SIFT_SKIP_EXACT_MAX, &distinct);
 				if (nd <= SIFT_SKIP_EXACT_MAX)
 				{
 					uint64		h[SIFT_SKIP_EXACT_MAX];
@@ -505,7 +512,7 @@ sift_stream_skip_add(SiftPartStreamWriter *w, uint32 g, const SiftColIn *gcols, 
 			 w->skip_filter_bytes < stream_cap))
 		{
 			uint32		bpk = exp_bloom ? SIFT_SBBF_BPK : SIFT_SBBF_BPK_LEAN;
-			uint32		nd = (uint32) skip_distinct_hashes(w, col, cnt, SKIP_TAB_N);
+			uint32		nd = (uint32) skip_distinct_hashes(w, col, cnt, SKIP_TAB_N, &distinct);
 			uint32		nb = sift_sbbf_nblocks(nd, bpk);
 			uint8	   *blocks = palloc0((Size) nb * SIFT_SBBF_BLOCK_BYTES);
 
@@ -754,4 +761,23 @@ sift_stream_point_finish(SiftPartStreamWriter *w, uint64 part_bytes, StringInfo 
 	}
 	memcpy(out->data + sizeof(hdr), cols, (Size) nkeep * sizeof(SiftPointCol));
 	return true;
+}
+
+/* The hashes of the point directory freed once its section is built or given up */
+void
+sift_stream_point_free(SiftPartStreamWriter *w)
+{
+	for (int k = 0; k < w->npt_cols; k++)
+	{
+		PointStreamCol *pc = &w->pt_cols[k];
+
+		if (pc->hashes != NULL)
+			pfree(pc->hashes);
+		if (pc->refs != NULL)
+			pfree(pc->refs);
+		pc->hashes = NULL;
+		pc->refs = NULL;
+		pc->n = pc->cap = 0;
+	}
+	w->pt_mem_used = 0;
 }

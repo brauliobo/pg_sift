@@ -81,6 +81,51 @@ sift_build_rowbuf_reset(SiftRowBuf *rb)
 	rb->mem_bytes = (uint64) rb->max * rb->row_slot_bytes;
 }
 
+/* A granule's buffer kept in the writer's context for the next granule, unless one wide granule grew it */
+static void
+buf_recycle(SiftPartBuf *b)
+{
+	if (b->cap > STREAM_KEEP_BUF_BYTES)
+	{
+		pfree(b->data);
+		*b = (SiftPartBuf) {0};
+	}
+	sift_part_buf_reset(b);
+	sift_part_buf_reserve(b, 1);
+}
+
+static const SiftDictEnc *
+shared_dict_col(const SiftPartStreamWriter *w, int c)
+{
+	const SiftColIn *col = &w->gcols[c];
+
+	return w->shared != NULL && col->kind == SIFT_CELL_STR && col->s != NULL ? w->shared->dicts[c] : NULL;
+}
+
+/* The codes of the values of column c in the shared dictionary (0 for a null), each noted seen by the part */
+static uint32 *
+dict_codes(SiftPartStreamWriter *w, int c, int cnt)
+{
+	const SiftColIn *col = &w->gcols[c];
+	int			nv = col->group1 > 0 ? (int) w->gcols[col->group1 - 1].eoff[cnt] : cnt;
+	uint32	   *dc;
+	uint64	   *seen;
+
+	if (w->dict_seen[c] == NULL)
+		w->dict_seen[c] = palloc0((Size) (w->shared->dicts[c]->n + 63) / 64 * sizeof(uint64));
+	seen = w->dict_seen[c];
+	sift_part_buf_reset(&w->dcodes[c]);
+	sift_part_buf_reserve(&w->dcodes[c], (uint64) Max(nv, 1) * sizeof(uint32));
+	dc = (uint32 *) w->dcodes[c].data;
+	for (int i = 0; i < nv; i++)
+	{
+		dc[i] = col->isnull != NULL && col->isnull[i] ? 0 : sift_shared_dict_code(w->shared, c, col->s[i], col->slen[i]);
+		if (col->isnull == NULL || !col->isnull[i])
+			seen[dc[i] >> 6] |= UINT64CONST(1) << (dc[i] & 63);
+	}
+	return dc;
+}
+
 static bool
 single_xact(const SiftRowBuf *rb, int cnt)
 {
@@ -116,30 +161,15 @@ sift_stream_flush_granule(SiftPartStreamWriter *w)
 	}
 	memcpy(w->kmax, rb->keys[cnt - 1], SIFT_BOUND_BYTES);
 	if (cnt >= 64)
-		(void) sift_rowbuf_cluster(rb, &w->f->spec, w->tier);
+		(void) sift_rowbuf_cluster_gated(rb, &w->f->spec, w->tier, &w->cluster_gate);
 
 	sift_stream_ensure_gran_arrays(w, g);
 	rows0 = sift_rowbuf_rows(rb, w->gcols, &w->f->spec);
+	for (int c = 0; c < nc; c++)
 	{
-		MemoryContext g_old = MemoryContextSwitchTo(w->granule_cx);
-
-		for (int c = 0; c < nc; c++)
-		{
-			w->gcols[c].promo = (w->shared != NULL && w->shared->promos[c].kind != SIFT_PROMO_NONE)
-				? &w->shared->promos[c] : NULL;
-			if (w->shared != NULL && w->shared->dicts[c] != NULL &&
-				w->gcols[c].kind == SIFT_CELL_STR && w->gcols[c].s != NULL)
-			{
-				int			nv = w->gcols[c].group1 > 0 ? (int) w->gcols[w->gcols[c].group1 - 1].eoff[cnt] : cnt;
-				uint32	   *dc = palloc((Size) Max(nv, 1) * sizeof(uint32));
-
-				for (int i = 0; i < nv; i++)
-					dc[i] = (w->gcols[c].isnull != NULL && w->gcols[c].isnull[i]) ? 0
-						: sift_shared_dict_code(w->shared, c, w->gcols[c].s[i], w->gcols[c].slen[i]);
-				w->gcols[c].dcode = dc;
-			}
-		}
-		MemoryContextSwitchTo(g_old);
+		w->gcols[c].promo = (w->shared != NULL && w->shared->promos[c].kind != SIFT_PROMO_NONE) ? &w->shared->promos[c] : NULL;
+		if (shared_dict_col(w, c) != NULL)
+			w->gcols[c].dcode = dict_codes(w, c, cnt);
 	}
 	if (w->want_preagg && w->pa == NULL && g == 0)
 	{
@@ -291,7 +321,7 @@ sift_stream_flush_granule(SiftPartStreamWriter *w)
 				if (key_exact)
 					z->flags |= SIFT_ZONE_KEY_EXACT;
 			}
-			sift_f2_col_stats_granule(w->col_stats, c, &w->gcols[c], nv, z->nnull, ref, NULL);
+			sift_f2_col_stats_granule(w->col_stats, c, &w->gcols[c], nv, z->nnull, ref, shared_dict_col(w, c));
 			if (w->gcols[c].kind == SIFT_CELL_STR && w->gcols[c].hint == SIFT_CHINT_UUID)
 				w->gdata_comp_bytes += 0;
 			else
@@ -340,8 +370,9 @@ sift_stream_flush_granule(SiftPartStreamWriter *w)
 	w->ngranules++;
 	w->total_rows += (uint64) cnt;
 	MemoryContextReset(w->granule_cx);
-	memset(w->chunk_bodies, 0, (Size) (nc + 1) * sizeof(SiftPartBuf));
-	w->granule_enc = (SiftPartBuf) {0};
+	for (int c = 0; c <= nc; c++)
+		buf_recycle(&w->chunk_bodies[c]);
+	buf_recycle(&w->granule_enc);
 	sift_build_rowbuf_reset(rb);
 	w->gbuf_str_bytes = 0;
 	MemoryContextSwitchTo(old);
@@ -564,6 +595,11 @@ sift_part_stream_begin(SiftF2Build *bs, int part_idx, const SiftBuildSharedCodec
 	w->chunk_refs = palloc0((Size) (nc + 1) * sizeof(SiftChunkRef));
 	w->gcols = palloc0((Size) nc * sizeof(SiftColIn));
 	w->codec_plans = palloc0((Size) (nc + 1) * sizeof(SiftColCodecPlan));
+	w->dcodes = palloc0((Size) nc * sizeof(SiftPartBuf));
+	w->dict_seen = palloc0((Size) nc * sizeof(uint64 *));
+	for (int c = 0; c <= nc; c++)
+		buf_recycle(&w->chunk_bodies[c]);
+	buf_recycle(&w->granule_enc);
 	w->est_pages = Max(UINT64CONST(64), SIFT_PAYLOAD_PAGES(est_bytes) + 64);
 	w->extlist_blk = InvalidBlockNumber;
 	w->hdr_blk = InvalidBlockNumber;
