@@ -27,7 +27,7 @@ static bool
 put_strs(StringInfo out, const uint32 *off, const char *bytes, uint32 n, const SiftCcPolicy *pol, SiftCcScan *scan, const void *cdict)
 {
 	CcW			w = {pol, SIFT_CC_INT};
-	int64	   *lens = sift_alloc(sizeof(int64) * (n + 1));
+	int64	   *lens;
 	StringInfoData ln;
 	uint32		total = n ? off[n] - off[0] : 0;
 	CcZTry		z;
@@ -35,6 +35,24 @@ put_strs(StringInfo out, const uint32 *off, const char *bytes, uint32 n, const S
 	bool		wrapped;
 
 	check_policy(pol);
+	if (cdict != NULL)
+	{
+		Size		cap = sift_colz_bound(SIFT_CC_ALG_ZSTD, total);
+
+		if (total == 0)
+			return false;
+		z.alg = SIFT_CC_ALG_ZSTD_DICT;
+		z.len = sift_colz_compress_zdict(cdict, src, total, z.buf = sift_alloc(cap), cap);
+		if (z.len == 0 || z.len >= (uint64) total * 95 / 100)
+		{
+			sift_free(z.buf);
+			return false;
+		}
+		wrapped = true;
+	}
+	else
+		wrapped = scan ? wrap_choose_scan(&w, src, total, &z, scan) : wrap_choose(&w, src, total, CCR_COLD, &z);
+	lens = sift_alloc(sizeof(int64) * (n + 1));
 	for (uint32 i = 0; i < n; i++)
 		lens[i] = off[i + 1] - off[i];
 	sift_sb_init(&ln);
@@ -44,19 +62,6 @@ put_strs(StringInfo out, const uint32 *off, const char *bytes, uint32 n, const S
 	put32(out, (uint32) ln.len);
 	put32(out, total);
 	sift_sb_append(out, ln.data, ln.len);
-	if (cdict != NULL)
-	{
-		Size		cap = sift_colz_bound(SIFT_CC_ALG_ZSTD, total),
-					zlen = total > 0 ? sift_colz_compress_zdict(cdict, src, total, z.buf = sift_alloc(cap), cap) : 0;
-
-		wrapped = zlen > 0 && zlen < (uint64) total * 95 / 100;
-		z.alg = SIFT_CC_ALG_ZSTD_DICT;
-		z.len = zlen;
-		if (!wrapped && total > 0)
-			sift_free(z.buf);
-	}
-	else
-		wrapped = scan ? wrap_choose_scan(&w, src, total, &z, scan) : wrap_choose(&w, src, total, CCR_COLD, &z);
 	if (wrapped)
 	{
 		put32(out, (uint32) z.alg);
@@ -73,7 +78,7 @@ put_strs(StringInfo out, const uint32 *off, const char *bytes, uint32 n, const S
 	sift_sb_pad8(out);
 	sift_free(lens);
 	sift_free(ln.data);
-	return wrapped && z.alg == SIFT_CC_ALG_ZSTD_DICT;
+	return cdict != NULL;
 }
 
 void

@@ -142,6 +142,20 @@ check_sections(Relation rel, const SiftPartSpec *spec, const SiftPartDesc *d, co
 		sift_row_pack_check(rel, part, part->hdr.nrows);
 }
 
+/* The string lists of a granule decoded whole: a list that does not end where its chunk does fails here, not at the first scan of its rows */
+static void
+check_strings(const SiftGranuleView *v, int ncols)
+{
+	for (int c = 0; c < ncols; c++)
+	{
+		uint16		enc = v->hdr->chunks[c + 1].enc & SIFT_ENC_MASK;
+
+		if (enc == SIFT_CENC_STR_BLOCK || enc == SIFT_CENC_DICT_CODE)
+			/* check-memory: allow the values of one chunk, at most the elements of a granule */
+			sift_granule_strs(v, c, palloc(Max(sift_granule_chunk_len(v, c), 1) * sizeof(SiftStrCell)));
+	}
+}
+
 static void
 check_part(Relation rel, const SiftPartSpec *current, const SiftPartitionEntry *e, const SiftPartDesc *d, uint64 *granules, uint64 *rows)
 {
@@ -167,7 +181,7 @@ check_part(Relation rel, const SiftPartSpec *current, const SiftPartitionEntry *
 	for (uint32 g = 0; g < part->hdr.ngranules; g++)
 	{
 		MemoryContext old = MemoryContextSwitchTo(granule_cx);
-		bool	   *want = palloc0(Max(part->hdr.ncols, 1));
+		bool	   *want = palloc(Max(part->hdr.ncols, 1));
 		SiftGranuleDesc gd;
 		char	   *rec;
 		SiftGranuleView v;
@@ -178,13 +192,13 @@ check_part(Relation rel, const SiftPartSpec *current, const SiftPartitionEntry *
 					zmax = PG_INT64_MIN;
 
 		CHECK_FOR_INTERRUPTS();
-		for (int k = 0; k < nint; k++)
-			want[spec->sort_cols[k]] = true;
+		memset(want, true, Max(part->hdr.ncols, 1));
 		rec = sift_part_read_granule_cols(rel, part, g, want, &gd);
 		v = sift_granule_open_part(rel, part, rec, gd.data_len, &gd);
 		/* check-memory: allow the rows of one granule, at most SIFT_GRANULE_ROWS */
 		tids = palloc(gd.nrows * sizeof(uint64));
 		sift_granule_tids(&v, tids);
+		check_strings(&v, part->hdr.ncols);
 		for (int k = 0; k < nint; k++)
 		{
 			/* check-memory: allow the rows of one granule, at most SIFT_GRANULE_ROWS */
