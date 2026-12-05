@@ -1,6 +1,7 @@
 /*
  * test/unit/core/maint/drain.c - the hold of core/maint/drain.c on a database whose workers must leave: a statement that runs inside another one (an event trigger, a DO block) takes and lets
- * go its own hold (HELD_MAX deep at most), an error lets go every hold, and the jobs of a database that is gone are forgotten before its hold is let go (the launcher starts no worker for them in between).
+ * go its own hold (HELD_MAX deep at most), an error lets go every hold, each hold let go kicks the queue unless maintenance is off (the workers of the database
+ * that were put back wait for no one else without a launcher), and the jobs of a database that is gone are forgotten before its hold is let go (the launcher starts no worker for them in between).
  */
 #include "postgres.h"
 
@@ -17,13 +18,16 @@ static Latch latch;
 struct Latch *MyLatch = &latch;
 
 static SiftMaintShmem table;
+const SiftMaintHost sift_maint_server_host;
 static int	holds,
 			releases,
+			kicks,
 			purges,
 			nested,
 			depth;
 static bool purged_while_held,
-			fail_inner;
+			fail_inner,
+			available = true;
 static void (*exit_cb) (int, Datum);
 
 SiftMaintShmem *
@@ -44,6 +48,20 @@ sift_maint_db_release(SiftMaintShmem *m, Oid db)
 {
 	SIFT_CHECK(releases < holds);
 	releases++;
+}
+
+bool
+sift_maint_here_available(void)
+{
+	return available;
+}
+
+SiftMaintKick
+sift_maint_kick(SiftMaintShmem *m, const SiftMaintHost *host)
+{
+	SIFT_CHECKF(kicks < releases, "a kick follows the release of a hold: %d kicks, %d releases", kicks, releases);
+	kicks++;
+	return SIFT_KICK_NONE;
 }
 
 int
@@ -118,7 +136,7 @@ statement(PlannedStmt *p, const char *q, bool ro, ProcessUtilityContext c, Param
 static void
 reset(int n, bool fail)
 {
-	holds = releases = purges = depth = 0;
+	holds = releases = kicks = purges = depth = 0;
 	purged_while_held = false;
 	nested = n;
 	fail_inner = fail;
@@ -129,8 +147,13 @@ test_single(void)
 {
 	reset(0, false);
 	run_drop();
-	SIFT_CHECKF(holds == 1 && releases == 1 && purges == 1, "one hold, let go: %d holds, %d releases", holds, releases);
+	SIFT_CHECKF(holds == 1 && releases == 1 && kicks == 1 && purges == 1, "one hold, let go, kicked: %d holds, %d releases, %d kicks", holds, releases, kicks);
 	SIFT_CHECKF(purged_while_held, "the jobs of the database are forgotten while it is still held");
+	reset(0, false);
+	available = false;
+	run_drop();
+	available = true;
+	SIFT_CHECKF(releases == 1 && kicks == 0, "no kick while maintenance is off: %d kicks", kicks);
 }
 
 static void
@@ -138,7 +161,7 @@ test_nested(void)
 {
 	reset(3, false);
 	run_drop();
-	SIFT_CHECKF(holds == 4 && releases == 4, "every nested statement lets go its own hold: %d holds, %d releases", holds, releases);
+	SIFT_CHECKF(holds == 4 && releases == 4 && kicks == 4, "every nested statement lets go its own hold: %d holds, %d releases, %d kicks", holds, releases, kicks);
 	SIFT_CHECKF(purges == 4, "each statement forgets the jobs: %d purges", purges);
 }
 
@@ -158,7 +181,7 @@ test_nested_error(void)
 	}
 	PG_END_TRY();
 	SIFT_CHECK(failed);
-	SIFT_CHECKF(holds == 3 && releases == 3 && purges == 0, "an error lets go every hold and forgets no job: %d holds, %d releases, %d purges", holds, releases, purges);
+	SIFT_CHECKF(holds == 3 && releases == 3 && kicks == 3 && purges == 0, "an error lets go every hold and forgets no job: %d holds, %d releases, %d purges", holds, releases, purges);
 	SIFT_CHECK(exit_cb != NULL);
 	exit_cb(1, (Datum) 0);
 	SIFT_CHECKF(releases == 3, "the exit lets go nothing twice: %d releases", releases);

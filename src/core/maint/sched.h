@@ -473,8 +473,8 @@ extern SiftMaintTicket sift_maint_worker_reserve(SiftMaintShmem *m, const SiftMa
 /* False when the slot was given up (its lease lapsed) and reserved again since: the worker must exit; a slot no one took again runs the worker for db */
 extern bool sift_maint_worker_started(SiftMaintShmem *m, SiftMaintTicket t, Oid db, int pid, int procno);
 extern void sift_maint_worker_exit(SiftMaintShmem *m, int worker, int pid);
-/* A worker that could not connect to db (dropped, closed to connections): its slot goes back at once to the queue (a kick: a request another kick found no slot for would wait for no one), db is not tried again for a while, and its queued requests go after SIFT_MAINT_CONNECT_GIVE_UP failures in a row */
-extern void sift_maint_worker_unconnected(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintTicket t, Oid db);
+/* A worker that left before it connected to db: its slot goes back at once to the queue (a kick: a request another kick found no slot for would wait for no one). One that could not connect (db dropped, closed to connections) and was not terminated also keeps db from being tried again for a while, and its queued requests go after SIFT_MAINT_CONNECT_GIVE_UP failures in a row */
+extern void sift_maint_worker_unconnected(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintTicket t, Oid db, bool terminated);
 /* The state of a database for the launcher (core/maint/db.c): the lock of the table is not held by the caller, except for sift_maint_db_held and sift_maint_db_state_blocks */
 extern bool sift_maint_db_state_blocks(const SiftMaintDbState *e, TimestampTz now);
 extern bool sift_maint_db_held(const SiftMaintShmem *m, Oid db, TimestampTz now);
