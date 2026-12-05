@@ -42,17 +42,26 @@ flusher() {
 	done
 }
 
+# a burst of the 16 writers; each one appends its log, which pgbench_bg starts anew
+burst() {
+	pgbench_bg sc 16 "$1" -D n=60000 -f "$D/ins.sql"@6 -f "$D/upd.sql"@3 -f "$D/del.sql"@1
+	wait "$PGBENCH_PID"; bench=$?
+	cat "$D/pgbench.log" >>"$D/pgbench.all.log"
+}
+# the writers go on in short bursts (10 at most) until the flusher has run its 5 sessions under them: a gated session takes about a second
+flushed() { [[ $TESTING == 0 || -s $D/flusher.err || $(wc -l <"$D/flush.n") -ge 5 ]]; }
+
 rm -f "$D/stop"
-: >"$D/flusher.err" >"$D/flush.n"
+: >"$D/flusher.err" >"$D/flush.n" >"$D/pgbench.all.log"
 if [[ $TESTING == 1 ]]; then gatekeeper & gp=$!; flusher & fp=$!; fi
-pgbench_bg sc 16 "$SECS" -D n=60000 -f "$D/ins.sql"@6 -f "$D/upd.sql"@3 -f "$D/del.sql"@1
-wait "$PGBENCH_PID"; bench=$?
+burst "$SECS"
+for ((extra = 0; bench == 0 && extra < 10; extra++)); do flushed && break; burst 2; done
 touch "$D/stop"
 wait ${gp:-} ${fp:-}
-diag "$(grep -E 'transactions actually processed|tps' "$D/pgbench.log" | tr '\n' ' ') flush sessions: $(wc -l <"$D/flush.n" | tr -d ' ')"
+diag "$(grep -E 'transactions actually processed|tps' "$D/pgbench.all.log" | tr '\n' ' ') flush sessions: $(wc -l <"$D/flush.n" | tr -d ' ')"
 diag "first damage in the log: $(grep -a -m2 -A1 -E 'is damaged|is corrupted' <(node_log sc) | cut -c1-240)"$'\n'"flusher: $(head -n 3 "$D/flusher.err" | cut -c1-240)"
 check "pgbench ran its 16 clients to the end" test "$bench" -eq 0
-check "no statement of the 16 clients failed" test "$(grep -ac -E '^(pgbench: error|ERROR)|failed transactions: [1-9]' "$D/pgbench.log")" -eq 0
+check "no statement of the 16 clients failed" test "$(grep -ac -E '^(pgbench: error|ERROR)|failed transactions: [1-9]' "$D/pgbench.all.log")" -eq 0
 check "the flusher ran and met no damage" test ! -s "$D/flusher.err" -a "$(wc -l <"$D/flush.n")" -ge "$((TESTING * 5))"
 check "no slab is damaged and no index quarantined (log of the server)" test "$(grep -ac -E 'is damaged|is corrupted|quarantine' <(node_log sc))" -eq 0
 sql sc "VACUUM facts" >/dev/null
