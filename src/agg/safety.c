@@ -390,6 +390,20 @@ raising_name(const char *name, List *args)
 
 static bool raising_walker(Node *n, void *context);
 
+/* a sub-select whose value is its row: it raises when it gives more than one */
+static bool
+row_sublink(SubLinkType t)
+{
+	return t == EXPR_SUBLINK || t == ROWCOMPARE_SUBLINK || t == MULTIEXPR_SUBLINK;
+}
+
+/* an aggregate of no group: exactly one row, so a sub-select of it raises only through what it computes */
+bool
+agg_query_one_row(const Query *q)
+{
+	return q->hasAggs && q->groupClause == NIL && q->groupingSets == NIL && q->havingQual == NULL && !q->hasTargetSRFs && q->setOperations == NULL;
+}
+
 /* a user's function raises unless PostgreSQL inlines it (a SQL function of one expression) into a body that does not: the body over parameters for its arguments */
 static bool
 user_call_raises(Oid fid, List *args)
@@ -437,9 +451,9 @@ raising_call(Oid fid, List *args)
 }
 
 /*
- * Functions that raise an error for some values of their input (raising_call, a user's function, a domain's check, a JSON query, a cast through text); a sub-plan may raise too (more than one
- * row), and with a context the parameter of an init plan, where a sub-select that is an EXISTS, an IN or an ARRAY raises only through what it contains, which is walked. Without one a parameter
- * is taken for a correlated one, which reads a column of the query above.
+ * Functions that raise an error for some values of their input (raising_call, a user's function, a domain's check, a JSON query, a cast through text); a sub-plan, and a sub-select of a value
+ * or a row, may raise too (more than one row, unless it is one aggregate row), and with a context the parameter of an init plan, where a sub-select that is an EXISTS, an IN or an ARRAY raises only
+ * through what it contains, which is walked. Without one a parameter is taken for a correlated one, which reads a column of the query above.
  */
 static bool
 raising_walker(Node *n, void *context)
@@ -450,7 +464,7 @@ raising_walker(Node *n, void *context)
 		return query_tree_walker((Query *) n, raising_walker, context, 0);
 	if (IsA(n, CoerceViaIO) || IsA(n, CoerceToDomain) || IsA(n, JsonExpr) || IsA(n, SubPlan) || (context && IsA(n, Param) && ((Param *) n)->paramkind == PARAM_EXEC))
 		return true;
-	if (IsA(n, SubLink) && (((SubLink *) n)->subLinkType == EXPR_SUBLINK || ((SubLink *) n)->subLinkType == ROWCOMPARE_SUBLINK))
+	if (IsA(n, SubLink) && row_sublink(((SubLink *) n)->subLinkType) && !agg_query_one_row(castNode(Query, ((SubLink *) n)->subselect)))
 		return true;
 	if (IsA(n, FuncExpr) && raising_call(((FuncExpr *) n)->funcid, ((FuncExpr *) n)->args))
 		return true;

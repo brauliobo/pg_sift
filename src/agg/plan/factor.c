@@ -25,10 +25,8 @@ asked_walker(Node *n, int *asked)
 	if (IsA(n, SubLink))
 	{
 		const SubLink *sl = (const SubLink *) n;
-		const Query *s = (const Query *) sl->subselect;
 
-		if (sl->subLinkType != EXPR_SUBLINK || !s->hasAggs || s->groupClause != NIL || s->groupingSets != NIL || s->havingQual != NULL || s->hasTargetSRFs ||
-			s->setOperations != NULL)
+		if (sl->subLinkType != EXPR_SUBLINK || !agg_query_one_row(castNode(Query, sl->subselect)))
 			return true;
 		(*asked)++;
 	}
