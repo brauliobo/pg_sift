@@ -10,9 +10,11 @@
 #include "catalog/pg_collation_d.h"
 #include "catalog/pg_operator_d.h"
 #include "catalog/pg_type_d.h"
+#include "datatype/timestamp.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "utils/builtins.h"
+#include "utils/date.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 #include "utils/typcache.h"
@@ -167,19 +169,54 @@ compare(Oid type, int strategy, const Var *a, const Node *b)
 	return (Expr *) e;
 }
 
+static Node *
+range_call(const Bound *lo, Node *lower, Node *upper, const char *flags)
+{
+	Oid			ctor;
+	const Oid	range = range_of(lo->col->vartype, &ctor);
+
+	return (Node *) makeFuncExpr(ctor, range, list_make3(lower, upper, makeConst(TEXTOID, -1, DEFAULT_COLLATION_OID, -1, CStringGetTextDatum(flags), false, false)), InvalidOid,
+								 DEFAULT_COLLATION_OID, COERCE_EXPLICIT_CALL);
+}
+
+static CaseWhen *
+arm(Expr *cond, Node *result)
+{
+	CaseWhen   *w = makeNode(CaseWhen);
+
+	w->expr = cond;
+	w->result = (Expr *) result;
+	w->location = -1;
+	return w;
+}
+
+static Const *
+date_const(DateADT d)
+{
+	return makeConst(DATEOID, -1, InvalidOid, 4, DateADTGetDatum(d), false, true);
+}
+
+/* WHEN the bounds hold a point AND the bound of is the date: what the range constructor cannot take as is */
+static Expr *
+at_date(const Bound *lo, const Bound *hi, const Bound *of, DateADT d)
+{
+	return make_andclause(list_make2(compare(DATEOID, lo->inc ? BTLessEqualStrategyNumber : BTLessStrategyNumber, lo->of, (Node *) hi->of),
+									 compare(DATEOID, BTEqualStrategyNumber, of->of, (Node *) date_const(d))));
+}
+
 /*
  * the period of the bounds: NULL when one is NULL or the bounds hold no point in the order the range constructor needs (PostgreSQL's comparisons then match no row, where the constructor
- * would raise); the inclusive upper bound of the largest integer is no bound, as the canonical form of its range is past the type
+ * would raise). The canonical form of a range past the largest value of its type raises: the inclusive upper bound of the largest integer is no bound, the inclusive upper bound of the
+ * largest finite date is 'infinity' excluded, and above an exclusive lower bound of that date is only 'infinity'
  */
 static Node *
 bounds_range(const Bound *lo, const Bound *hi)
 {
 	const Oid	type = lo->col->vartype;
 	Oid			ctor;
-	const Oid	range = range_of(type, &ctor);
+	const DateADT last = DATE_END_JULIAN - POSTGRES_EPOCH_JDATE - 1;
 	const char	flags[3] = {lo->inc ? '[' : '(', hi->inc ? ']' : ')', '\0'};
 	Node	   *upper = (Node *) copyObject(hi->of);
-	CaseWhen   *w = makeNode(CaseWhen);
 	CaseExpr   *c = makeNode(CaseExpr);
 
 	if (hi->inc && (type == INT4OID || type == INT8OID))
@@ -191,13 +228,15 @@ bounds_range(const Bound *lo, const Bound *hi)
 		n->opresulttype = type;
 		upper = (Node *) n;
 	}
-	w->expr = compare(type, lo->inc ? BTLessEqualStrategyNumber : BTLessStrategyNumber, lo->of, (Node *) hi->of);
-	w->result = (Expr *) makeFuncExpr(ctor, range, list_make3((Node *) copyObject(lo->of), upper, makeConst(TEXTOID, -1, DEFAULT_COLLATION_OID, -1, CStringGetTextDatum(flags), false, false)),
-									  InvalidOid, DEFAULT_COLLATION_OID, COERCE_EXPLICIT_CALL);
-	w->location = -1;
-	c->casetype = range;
-	c->args = list_make1(w);
-	c->defresult = (Expr *) makeNullConst(range, -1, InvalidOid);
+	c->casetype = range_of(type, &ctor);
+	if (type == DATEOID && !lo->inc)
+		c->args = lappend(c->args, arm(at_date(lo, hi, lo, last), hi->inc ? range_call(lo, (Node *) date_const(DATEVAL_NOEND), (Node *) date_const(DATEVAL_NOEND), "[]") :
+									   (Node *) makeNullConst(c->casetype, -1, InvalidOid)));
+	if (type == DATEOID && hi->inc)
+		c->args = lappend(c->args, arm(at_date(lo, hi, hi, last), range_call(lo, (Node *) copyObject(lo->of), (Node *) date_const(DATEVAL_NOEND), lo->inc ? "[)" : "()")));
+	c->args = lappend(c->args, arm(compare(type, lo->inc ? BTLessEqualStrategyNumber : BTLessStrategyNumber, lo->of, (Node *) hi->of),
+								   range_call(lo, (Node *) copyObject(lo->of), upper, flags)));
+	c->defresult = (Expr *) makeNullConst(c->casetype, -1, InvalidOid);
 	c->location = -1;
 	return (Node *) c;
 }

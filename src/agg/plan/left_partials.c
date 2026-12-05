@@ -14,6 +14,7 @@
 #include "catalog/pg_aggregate_d.h"
 #include "catalog/pg_namespace_d.h"
 #include "catalog/pg_type_d.h"
+#include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
@@ -88,6 +89,87 @@ plain_sub(const Query *s)
 	return s != NULL && s->commandType == CMD_SELECT && !s->hasAggs && s->groupClause == NIL && s->groupingSets == NIL && s->havingQual == NULL && !s->hasWindowFuncs &&
 		!s->hasTargetSRFs && s->distinctClause == NIL && s->sortClause == NIL && s->limitCount == NULL && s->limitOffset == NULL && s->setOperations == NULL &&
 		s->rowMarks == NIL && !s->hasModifyingCTE && !contain_volatile_functions((Node *) s);
+}
+
+typedef struct Deep
+{
+	List	   *levels;			/* the query of each level, the innermost first */
+	bool		unsafe;			/* a whole-row column of a level */
+} Deep;
+
+static Node *deep_mutator(Node *n, Deep *d);
+
+static Query *
+inline_cte(const Query *owner, const char *name)
+{
+	foreach_node(CommonTableExpr, cte, owner->cteList)
+		if (strcmp(cte->ctename, name) == 0)
+			return !cte->cterecursive && cte->cterefcount == 1 && cte->ctematerialized != CTEMaterializeAlways && plain_sub(castNode(Query, cte->ctequery)) ?
+				castNode(Query, cte->ctequery) : NULL;
+	return NULL;
+}
+
+/* the expression of a column of a level: through a join, and through a plain sub-select or an inlined CTE, which PostgreSQL pulls up; NULL: the column of a relation or of a query it keeps */
+static Node *
+deep_var(const Var *v, Deep *d)
+{
+	List	   *outer = list_copy_tail(d->levels, v->varlevelsup);
+	const RangeTblEntry *rte = rt_fetch(v->varno, linitial_node(Query, outer)->rtable);
+	List	   *saved = d->levels;
+	Query	   *body = NULL;
+	Node	   *e;
+
+	if (rte->rtekind == RTE_SUBQUERY && !rte->lateral && plain_sub(rte->subquery))
+		body = rte->subquery;
+	else if (rte->rtekind == RTE_CTE && !rte->self_reference && rte->ctelevelsup < (Index) list_length(outer))
+	{
+		outer = list_copy_tail(outer, rte->ctelevelsup);
+		body = inline_cte(linitial_node(Query, outer), rte->ctename);
+	}
+	if (rte->rtekind != RTE_JOIN && body == NULL)
+		return NULL;
+	d->unsafe |= v->varattno <= 0;
+	if (d->unsafe)
+		return (Node *) v;
+	e = body != NULL ? (Node *) get_tle_by_resno(body->targetList, v->varattno)->expr : list_nth(rte->joinaliasvars, v->varattno - 1);
+	d->levels = body != NULL ? lcons(body, outer) : outer;
+	e = deep_mutator(e, d);
+	d->levels = saved;
+	return e;
+}
+
+static Node *
+deep_mutator(Node *n, Deep *d)
+{
+	Node	   *e;
+
+	check_stack_depth();
+	if (n == NULL || IsA(n, Query))
+		return n;
+	if (IsA(n, Var) && ((Var *) n)->varlevelsup < (Index) list_length(d->levels) && (e = deep_var((Var *) n, d)) != NULL)
+		return e;
+	return expression_tree_mutator(n, deep_mutator, d);
+}
+
+/*
+ * the expression with the columns of r read through every level PostgreSQL pulls up into the statement (into_sub reads one): what the checks of raising and of NULL inputs see. NULL: a
+ * level it cannot read through, which the checks take as one that raises and gives a value for NULL
+ */
+static Node *
+deep_sub(const Partials *p, Node *n)
+{
+	Deep		d = {.levels = list_make1(p->q)};
+	Node	   *e = deep_mutator(n, &d);
+
+	return d.unsafe ? NULL : e;
+}
+
+static bool
+deep_may_raise(const Partials *p, Node *n)
+{
+	Node	   *e = deep_sub(p, n);
+
+	return e == NULL || agg_node_may_raise(e);
 }
 
 /* the sub-select of r: a sub-select in FROM, or the CTE of the statement that PostgreSQL would inline there, read once and not materialized */
@@ -188,7 +270,7 @@ split_on(Partials *p)
 				return false;
 			p->key_vars = lappend(p->key_vars, rv);
 		}
-		else if (bms_is_member(p->rti, rels) && (bms_membership(rels) != BMS_SINGLETON || agg_node_may_raise(into_sub(c, p))))
+		else if (bms_is_member(p->rti, rels) && (bms_membership(rels) != BMS_SINGLETON || deep_may_raise(p, c)))
 			return false;
 		else if (bms_is_member(p->rti, rels))
 			p->pushed = lappend(p->pushed, c);
@@ -216,7 +298,9 @@ aggs_walker(Node *n, Partials *p)
 static bool
 null_with_r(const Partials *p, Node *n)
 {
-	return n == NULL || (!agg_node_nonstrict(n) && !agg_node_nonstrict(into_sub(n, (Partials *) p)) && bms_is_member(p->rti, pull_varnos(NULL, n)));
+	Node	   *deep = n == NULL ? NULL : deep_sub(p, n);
+
+	return n == NULL || (!agg_node_nonstrict(n) && deep != NULL && !agg_node_nonstrict(deep) && bms_is_member(p->rti, pull_varnos(NULL, n)));
 }
 
 static bool
@@ -228,7 +312,7 @@ part_kind(const Partials *p, const Aggref *a, PartKind *kind)
 	Relids		rels = pull_varnos(NULL, (Node *) a);
 
 	if (unmovable((Node *) a, p) || a->agglevelsup != 0 || a->aggkind != AGGKIND_NORMAL || a->aggorder != NIL || a->aggdirectargs != NIL || name == NULL || get_func_namespace(a->aggfnoid) != PG_CATALOG_NAMESPACE ||
-		!bms_is_empty(bms_del_member(bms_del_member(rels, p->rti), p->join->rtindex)) || !null_with_r(p, (Node *) a->aggfilter) || agg_node_may_raise(into_sub((Node *) a, (Partials *) p)))
+		!bms_is_empty(bms_del_member(bms_del_member(rels, p->rti), p->join->rtindex)) || !null_with_r(p, (Node *) a->aggfilter) || deep_may_raise(p, (Node *) a))
 		return false;
 	foreach_node(TargetEntry, te, a->args)
 		if (!null_with_r(p, (Node *) te->expr))

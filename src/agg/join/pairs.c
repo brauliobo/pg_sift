@@ -131,7 +131,7 @@ pair_var(Node *n, PairCtx *c)
 	return n;
 }
 
-/* the expression is NULL when its columns are: strict all through, or NULLIF of such an expression and of b that gives a value and does not raise (PG runs both) */
+/* the expression is NULL when its columns are: strict all through, or NULLIF of such an expression and of b that gives a value */
 static bool
 null_on_null(Node *e)
 {
@@ -139,9 +139,16 @@ null_on_null(Node *e)
 	{
 		Node	   *rhs = lsecond(((NullIfExpr *) e)->args);
 
-		return null_on_null(linitial(((NullIfExpr *) e)->args)) && !agg_node_nonstrict(rhs) && !agg_node_may_raise(rhs);
+		return null_on_null(linitial(((NullIfExpr *) e)->args)) && !agg_node_nonstrict(rhs);
 	}
 	return agg_node_null_on_null(e);
+}
+
+/* a part of the expression that reads no column and may raise: PostgreSQL evaluates it on a row with no match, before the strict function over it sees a NULL argument */
+static bool
+raises_without_columns(Node *n, void *cx)
+{
+	return n != NULL && (contain_var_clause(n) ? expression_tree_walker(n, raises_without_columns, cx) : agg_node_may_raise(n));
 }
 
 bool
@@ -151,7 +158,7 @@ sift_agg_placeholder_is_expr(PlannerInfo *root, PlaceHolderVar *phv)
 	const Relids vars = pull_varnos(root, e);
 
 	return phv->phlevelsup == 0 && !bms_is_empty(vars) && bms_is_subset(vars, find_placeholder_info(root, phv)->ph_eval_at) && null_on_null(e) &&
-		!contain_volatile_functions(e) && !contain_subplans(e);
+		!raises_without_columns(e, NULL) && !contain_volatile_functions(e) && !contain_subplans(e);
 }
 
 Node *

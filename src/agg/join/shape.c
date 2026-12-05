@@ -54,11 +54,24 @@ preserved_dim(SiftAggJoinShape *sh, Relids rels, SiftAggJoinMode mode, const Spe
 	return true;
 }
 
+/* the relations read nothing of a relation outside within, as the arguments of a lateral function do */
+static bool
+lateral_within(PlannerInfo *root, Relids rels, Relids within)
+{
+	int			r = -1;
+
+	while ((r = bms_next_member(rels, r)) >= 0)
+		if (root->simple_rel_array[r] != NULL && !bms_is_subset(root->simple_rel_array[r]->lateral_relids, within))
+			return false;
+	return true;
+}
+
 /* the nullable side of a LEFT join is an inner join of relations of the statement (f LEFT JOIN (d1 JOIN d2 ON ..) ON ..): no other special join is within it */
 static bool
 inner_join_in(PlannerInfo *root, const SpecialJoinInfo *sj, Relids rest)
 {
-	if (bms_membership(sj->min_righthand) != BMS_MULTIPLE || !bms_is_subset(sj->min_righthand, rest) || !bms_equal(sj->min_righthand, sj->syn_righthand))
+	if (bms_membership(sj->min_righthand) != BMS_MULTIPLE || !bms_is_subset(sj->min_righthand, rest) || !bms_equal(sj->min_righthand, sj->syn_righthand) ||
+		!lateral_within(root, sj->min_righthand, sj->min_righthand))
 		return false;
 	foreach_node(SpecialJoinInfo, o, root->join_info_list)
 		if (o != sj && bms_overlap(bms_union(o->min_lefthand, o->min_righthand), sj->syn_righthand))
@@ -128,18 +141,6 @@ elem_left_join(PlannerInfo *root, SiftAggJoinShape *sh, const SpecialJoinInfo *s
 	if (!bms_is_empty(rest))
 		return false;
 	sh->elem_nest = bms_del_member(bms_difference(sj->min_righthand, root->outer_join_rels), sh->elem->relid);
-	return true;
-}
-
-/* the relations read nothing of a relation outside within, as the arguments of a lateral function do */
-static bool
-lateral_within(PlannerInfo *root, Relids rels, Relids within)
-{
-	int			r = -1;
-
-	while ((r = bms_next_member(rels, r)) >= 0)
-		if (root->simple_rel_array[r] != NULL && !bms_is_subset(root->simple_rel_array[r]->lateral_relids, within))
-			return false;
 	return true;
 }
 

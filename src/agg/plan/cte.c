@@ -71,6 +71,7 @@ typedef struct CteRead
 	CteKey		key;
 	bool		scannable;
 	int			copies;			/* the copies of the shared CTEs below that inlining them makes of one copy of this body (1: none) */
+	bool		raises_below;	/* a CTE the body reads, or one below it, may raise */
 } CteRead;
 
 typedef struct RelRead
@@ -94,6 +95,7 @@ typedef struct ScanWalk
 	List	   *outer;
 	bool		scannable;
 	int			copies;
+	bool		raises;
 } ScanWalk;
 
 static bool reads_scannable_walker(Node *n, ScanWalk *w);
@@ -118,10 +120,12 @@ cte_read(ScanMemo *memo, List *outer, const CteKey *key)
 
 		read->scannable = false;
 		read->copies = 1;
+		read->raises_below = false;
 		reads_scannable_walker(key->cte->ctequery, &w);
 		list_free(w.outer);
 		read->scannable = w.scannable;
 		read->copies = w.copies;
+		read->raises_below = w.raises;
 	}
 	return read;
 }
@@ -176,6 +180,7 @@ cte_reference(ScanWalk *w, const RangeTblEntry *rte)
 		list_free(with);
 	}
 	w->scannable |= read->scannable;
+	w->raises |= read->raises_below || agg_node_may_raise(entry->cte->ctequery);
 	w->copies = Max(w->copies, Min(read->copies * (read->scannable ? Max(key.cte->cterefcount, 1) : 1), CTE_MAX_COPIES + 1));
 }
 
@@ -223,7 +228,8 @@ reads_scannable_walker(Node *n, ScanWalk *w)
 
 /*
  * a CTE that PostgreSQL keeps as a shared copy, over a table an aggregate scan reads, that locks no row and whose inline plan raises what the copy raises (agg/plan/cte_read.h);
- * inlined with the shared CTEs below it, its readers make at most CTE_MAX_COPIES copies of a body (c1 read twice, by c2 read twice, inline; a third level does not). PostgreSQL itself refuses to inline the volatile, writing and self-referencing ones
+ * inlined with the shared CTEs below it, its readers make at most CTE_MAX_COPIES copies of a body (c1 read twice, by c2 read twice, inline; a third level does not). PostgreSQL itself refuses to inline the volatile, writing and self-referencing ones.
+ * The readers of a CTE below that may raise are proven with this one kept as a copy that computes all of them: one over such a CTE stays a copy
  */
 static bool
 shared_cte(const CommonTableExpr *cte, const Query *owner, Query *top, ScanMemo *memo)
@@ -233,7 +239,7 @@ shared_cte(const CommonTableExpr *cte, const Query *owner, Query *top, ScanMemo 
 	const CteRead *read = hash_search(memo->ctes, &key, HASH_FIND, NULL);
 
 	return !cte->cterecursive && cte->ctematerialized != CTEMaterializeNever && (cte->cterefcount > 1 || cte->ctematerialized == CTEMaterializeAlways) &&
-		body->commandType == CMD_SELECT && body->rowMarks == NIL && read != NULL && read->scannable &&
+		body->commandType == CMD_SELECT && body->rowMarks == NIL && read != NULL && read->scannable && !read->raises_below &&
 		(cte->cterefcount <= 1 || cte->cterefcount * read->copies <= CTE_MAX_COPIES) &&
 		(sift_cte_readers_raise_alike(top, owner, cte, SIFT_CTE_READERS_TAKE) || sift_cte_readers_raise_alike(top, owner, cte, SIFT_CTE_READERS_EVALUATE));
 }
