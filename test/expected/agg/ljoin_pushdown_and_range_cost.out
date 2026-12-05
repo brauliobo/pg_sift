@@ -1,0 +1,109 @@
+-- A small list LEFT JOINed to a sub-select of the facts and grouped by its key aggregates the facts by that key first, which the aggregate scan answers (the plan as written
+-- pulls the facts up to the nullable side of the join). Every answer is the normal plan's: unmatched keys, count(*) against count(col), FILTER, HAVING, duplicate and NULL keys.
+-- The scan of the facts of a scope group is priced by the granules of its members that the range on the next key column keeps, as the range join of a list of periods is.
+SET client_min_messages = warning;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
+SET max_parallel_workers_per_gather = 0;
+SET max_parallel_maintenance_workers = 0;
+SET jit = off;
+SET sift.async_maintenance = off;
+SET sift.test_limits = 'f2_granule_rows=256';
+CREATE TABLE grp (entity_id int NOT NULL, grp_id int NOT NULL, PRIMARY KEY (entity_id, grp_id)) WITH (autovacuum_enabled = false);
+INSERT INTO grp SELECT e, 1 + e % 10 FROM generate_series(1, 30) e;
+CREATE TABLE facts (id bigint PRIMARY KEY, entity_id int NOT NULL, event_date date NOT NULL, deleted_at timestamptz, amount numeric(12,2) NOT NULL, qty int,
+                    metrics jsonb) WITH (autovacuum_enabled = false);
+INSERT INTO facts
+SELECT i, 1 + i % 30, DATE '2025-01-01' + (i / 30) % 720, CASE WHEN i % 31 = 0 THEN TIMESTAMPTZ '2025-06-01 00:00:00+00' END, (i % 100) * 0.5,
+       CASE WHEN i % 7 <> 0 THEN i % 13 END, jsonb_build_object('main', i % 7, 'x' || (i % 3), 1.5)
+FROM generate_series(1, 43200) i;
+CREATE INDEX facts_col ON facts USING sift_col (id, entity_id, event_date, deleted_at, amount, qty, metrics)
+WITH (key_order = 'entity_id, event_date', paths = 'metrics.* float8', scope = 'grp_id: entity_id -> grp(entity_id, grp_id)', track_changes = 'ctid');
+VACUUM (FREEZE, ANALYZE) facts, grp;
+-- the statement of a list of periods (keys) LEFT JOINed to the facts of a scope group in the ranges of the periods
+CREATE FUNCTION ljoin_sql(keys text, sel text, tail text DEFAULT '', cond text DEFAULT '') RETURNS text LANGUAGE sql AS $$
+SELECT format($q$WITH all_dates(period, flag) AS (VALUES %s),
+periods(period, rng) AS (VALUES ('p1', daterange('2026-09-01', '2026-10-01')), ('p2', daterange('2026-10-01', '2026-11-01')), ('p4', daterange('2026-11-01', '2026-12-01'))),
+filtered AS (
+  SELECT p.period, f.id, f.entity_id, f.amount, f.qty
+  FROM facts f INNER JOIN periods p ON f.event_date <@ p.rng
+  WHERE f.deleted_at IS NULL AND f.entity_id IN (SELECT entity_id FROM grp WHERE grp_id = 3))
+SELECT d.period, %s FROM all_dates d LEFT JOIN filtered ON d.period = filtered.period %s GROUP BY d.period %s$q$, keys, sel, cond, tail) $$;
+CREATE FUNCTION rows_of(sql text, enable_agg text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE r text;
+BEGIN
+	PERFORM set_config('sift.enable_agg', enable_agg, false);
+	EXECUTE 'SELECT string_agg(t::text, '' | '' ORDER BY t::text) FROM (' || sql || ') t' INTO r;
+	PERFORM set_config('sift.enable_agg', 'on', false);
+	RETURN r;
+END $$;
+-- where the plan aggregates the facts: by the aggregate scan below the join, by the scan above the join, or by the normal plan
+CREATE FUNCTION plan_of(sql text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE l text; p text := '';
+BEGIN
+	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || sql LOOP
+		p := p || l || E'\n';
+	END LOOP;
+	RETURN CASE WHEN p !~ 'Sift Aggregate' THEN 'normal plan' WHEN p ~ 'Join' AND strpos(p, ' Join') < strpos(p, 'Sift Aggregate')
+				THEN 'scan below the join' ELSE 'scan above the join' END;
+END $$;
+SELECT label, plan_of(ljoin_sql(keys, sel, tail, cond)) AS plan, rows_of(ljoin_sql(keys, sel, tail, cond), 'on') = rows_of(ljoin_sql(keys, sel, tail, cond), 'off') AS same_rows
+FROM (VALUES
+	('count and sum', $$('p1', true), ('p2', true)$$, 'count(filtered.id), sum(filtered.amount)', '', ''),
+	('unmatched key', $$('p1', true), ('p3', true)$$, 'count(*), count(filtered.id), sum(filtered.amount), coalesce(sum(filtered.amount), 0), avg(filtered.amount)', '', ''),
+	('min max avg of int', $$('p1', true), ('p2', true), ('p3', true)$$, 'min(filtered.amount), max(filtered.qty), avg(filtered.qty), sum(filtered.qty), count(filtered.qty)', '', ''),
+	('FILTER', $$('p1', true), ('p3', true)$$,
+	 'count(*) FILTER (WHERE filtered.amount > 10), sum(filtered.amount) FILTER (WHERE filtered.qty > 3), count(*)', '', ''),
+	('count DISTINCT', $$('p1', true), ('p2', true), ('p3', true)$$, 'count(DISTINCT filtered.entity_id), count(DISTINCT filtered.qty)', '', ''),
+	('HAVING and ORDER BY', $$('p1', true), ('p2', true), ('p3', true)$$, 'count(*) AS n, sum(filtered.amount) AS s', 'HAVING count(*) > 1 ORDER BY s DESC NULLS FIRST', ''),
+	('HAVING keeps an unmatched key', $$('p1', true), ('p3', true)$$, 'count(*)', 'HAVING coalesce(sum(filtered.amount), 0) = 0', ''),
+	('duplicate keys', $$('p1', true), ('p1', true), ('p2', true), ('p3', true), ('p3', true)$$,
+	 'count(*), count(filtered.id), sum(filtered.amount), avg(filtered.amount), min(filtered.qty), count(DISTINCT filtered.qty)', '', ''),
+	('NULL key', $$('p1', true), (NULL, true), (NULL, true), ('p3', true)$$, 'count(*), count(filtered.id), sum(filtered.qty)', '', ''),
+	('ON a condition of the list', $$('p1', true), ('p2', false), ('p2', true)$$, 'count(*), sum(filtered.amount)', '', 'AND d.flag'),
+	('ON a condition of the facts', $$('p1', true), ('p2', true), ('p3', true)$$, 'count(*), sum(filtered.amount)', '', 'AND filtered.qty > 5'),
+	('an argument not NULL for a missing row', $$('p1', true), ('p3', true)$$, 'sum(coalesce(filtered.amount, 0)), count(*)', '', ''),
+	('an aggregate the partials do not give', $$('p1', true), ('p3', true)$$, 'count(*), bool_or(filtered.qty > 3)', '', ''),
+	('a WHERE condition on the facts', $$('p1', true), ('p3', true)$$, 'count(*), sum(filtered.amount)', '', 'WHERE filtered.qty IS DISTINCT FROM 3')
+) AS v(label, keys, sel, tail, cond);
+                 label                  |        plan         | same_rows 
+----------------------------------------+---------------------+-----------
+ count and sum                          | scan below the join | t
+ unmatched key                          | scan below the join | t
+ min max avg of int                     | scan below the join | t
+ FILTER                                 | scan below the join | t
+ count DISTINCT                         | scan below the join | t
+ HAVING and ORDER BY                    | scan below the join | t
+ HAVING keeps an unmatched key          | scan below the join | t
+ duplicate keys                         | scan below the join | t
+ NULL key                               | scan below the join | t
+ ON a condition of the list             | scan below the join | t
+ ON a condition of the facts            | scan below the join | t
+ an argument not NULL for a missing row | scan above the join | t
+ an aggregate the partials do not give  | scan above the join | t
+ a WHERE condition on the facts         | scan above the join | t
+(14 rows)
+
+-- the scan of the facts as the plan of the aggregate scan alone prices it: of one entity, of the three entities of a scope group, with a range on the
+-- next key column written as bounds or as the range join of a list of periods, and with a test of a document field on the rows
+CREATE FUNCTION single_cost(sql text) RETURNS float8 LANGUAGE sql AS $$ SELECT scan_cost FROM sift.explain_why(sql) WHERE arm = 'single' $$;
+CREATE FUNCTION range_sql(scope text, extra text DEFAULT '') RETURNS text LANGUAGE sql AS $$
+SELECT format('SELECT f.deleted_at IS NULL, count(f.id), sum(f.amount) FROM facts f WHERE f.deleted_at IS NULL AND %s
+               AND f.event_date >= DATE ''2026-10-01'' AND f.event_date <= DATE ''2026-10-31'' %s GROUP BY 1', scope, extra) $$;
+WITH c AS (
+	SELECT single_cost(range_sql('f.entity_id = 3')) AS entity,
+	       single_cost(range_sql('f.entity_id IN (SELECT entity_id FROM grp WHERE grp_id = 3)')) AS grp,
+	       single_cost(range_sql('f.entity_id IN (SELECT entity_id FROM grp WHERE grp_id = 3)', $$AND (f.metrics ->> 'main')::float8 IS NOT NULL$$)) AS grp_field,
+	       single_cost($$WITH periods(period, rng) AS (VALUES ('p2', daterange('2026-10-01', '2026-11-01')))
+	                     SELECT p.period, count(f.id), sum(f.amount) FROM facts f INNER JOIN periods p ON f.event_date <@ p.rng
+	                     WHERE f.deleted_at IS NULL AND f.entity_id IN (SELECT entity_id FROM grp WHERE grp_id = 3) GROUP BY p.period$$) AS grp_values)
+SELECT grp < 8 * entity AS group_near_its_three_entities, grp < 2 * grp_values AND grp_values < 2 * grp AS bounds_near_range_join,
+       grp_field < 2 * grp AS field_test_near_plain
+FROM c;
+ group_near_its_three_entities | bounds_near_range_join | field_test_near_plain 
+-------------------------------+------------------------+-----------------------
+ t                             | t                      | t
+(1 row)
+
+RESET sift.test_limits;
+DROP FUNCTION ljoin_sql(text, text, text, text), rows_of(text, text), plan_of(text), single_cost(text), range_sql(text, text);
+DROP TABLE facts, grp;

@@ -113,7 +113,7 @@ SELECT * FROM same($$WITH periods AS (SELECT * FROM (VALUES ('a', daterange('202
  ks AS MATERIALIZED (SELECT id FROM ents2 WHERE grp IN (7, 8)),
  rev AS (SELECT ev.id, ev.amount, periods.period AS bucket FROM ev JOIN periods ON ev.day <@ range JOIN ents2 e ON e.id = ev.dim_a_id JOIN ks ON ks.id = e.id)
  SELECT all_dates.period, count(DISTINCT rev.id) AS n, sum(rev.amount) AS total FROM all_dates LEFT JOIN rev ON rev.bucket = all_dates.period GROUP BY 1$$);
--- count(DISTINCT rev.id) reads ev.id, no column of the index: the normal plan. Aggregates of the columns it holds join the calendar to the period of each event's pair
+-- rev grouped by its period below the join answers count(DISTINCT rev.id) too (agg/plan/left_partials.c). Aggregates of the columns it holds join the calendar to the period of each event's pair
 SELECT * FROM same($$WITH periods AS (SELECT * FROM (VALUES ('a', daterange('2024-02-01', '2024-04-01', '[]')), ('b', daterange('2024-06-01', '2024-07-01', '[]')), ('c', daterange('2030-01-01', '2030-02-01', '[]'))) p (period, range)),
  all_dates AS (SELECT period FROM periods),
  rev AS (SELECT ev.amount, periods.period AS bucket FROM ev JOIN periods ON ev.day <@ range JOIN ents2 e ON e.id = ev.dim_a_id WHERE e.grp = 7)

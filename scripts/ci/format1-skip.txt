@@ -188,6 +188,7 @@ installcheck-agg/group/count_order_nan installcheck-agg/join/dim_parity installc
 installcheck-agg/olap_jsonb_scope_suite
 installcheck-agg/scope_composition
 installcheck-agg/scope_route_compose
+installcheck-agg/ljoin_pushdown_and_range_cost
 installcheck-agg/scope/delta_slabs_and_mvcc_budgets
 installcheck-agg/scope/summary_relative_and_param_bounds
 installcheck-agg/scope/window_buffers_key_order

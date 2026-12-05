@@ -4,6 +4,7 @@
  */
 #include "postgres.h"
 
+#include "access/sysattr.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
@@ -120,4 +121,22 @@ sift_agg_join_key_share(PlannerInfo *root, RelOptInfo *fact, const IndexOptInfo 
 		return clause_selectivity(root, (Node *) clause, fact->relid, JOIN_INNER, NULL);
 	*keys = Max(dim->rows, 1.0) * sift_agg_lookup_keys_guess(root, fact, fvar->varattno, dim);
 	return Min(*keys / Max(ndistinct(root, fvar), 1.0), 1.0);
+}
+
+double
+sift_agg_off_key_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, double cap, double *sel)
+{
+	const AttrNumber lead = sift_agg_lead_heap_att(ix);
+	List	   *rest = NIL;
+
+	foreach_node(RestrictInfo, ri, rel->baserestrictinfo)
+	{
+		Bitmapset  *atts = NULL;
+
+		pull_varattnos((Node *) ri->clause, rel->relid, &atts);
+		if (lead == 0 || !bms_is_member(lead - FirstLowInvalidHeapAttributeNumber, atts))
+			rest = lappend(rest, ri);
+	}
+	*sel = Min(clauselist_selectivity(root, rest, rel->relid, JOIN_INNER, NULL), cap);
+	return Min(sift_agg_index_prune(root, rel, ix, rest), cap);
 }

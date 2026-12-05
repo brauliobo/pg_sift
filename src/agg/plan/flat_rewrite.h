@@ -1,5 +1,5 @@
 /*
- * agg/plan/flat_rewrite.h - the rewrites of a statement before it is planned that let the aggregate scan take it (agg/plan/flat_rewrite.c, agg/plan/invert.c)
+ * agg/plan/flat_rewrite.h - the rewrites of a statement before it is planned that let the aggregate scan take it (agg/plan/flat_rewrite.c, agg/plan/invert.c, agg/plan/left_partials.c)
  */
 #ifndef SIFT_AGG_PLAN_FLAT_REWRITE_H
 #define SIFT_AGG_PLAN_FLAT_REWRITE_H
@@ -29,8 +29,11 @@ extern bool sift_agg_place_dimension_unnests(Query *q, bool apply);
 /* ... a scalar sub-select of one aggregate, an EXISTS or a LATERAL sub-select of aggregates tied to the query by equalities of columns made a join to the table grouped by them, taken when it costs less */
 extern bool sift_agg_flat_decorrelate(Query *q, bool apply);
 
-/* ... and the count of the parents that have (or lack) a child of a unique key counted as the distinct keys of the children, taken when it costs less */
+/* ... the count of the parents that have (or lack) a child of a unique key counted as the distinct keys of the children, taken when it costs less */
 extern bool sift_agg_invert_parents(Query *q, bool apply);
+
+/* ... and the aggregates of a LEFT JOIN of a sub-select grouped by the keys of the left side taken over the sub-select grouped by its keys first (agg/plan/left_partials.c), taken when it costs less */
+extern bool sift_agg_left_join_partials(Query *q, bool apply);
 
 /* A sum of a numeric column times a value asked once becomes the sum of the column times that value. */
 extern bool sift_agg_factor_constants(Query *q, bool apply);
