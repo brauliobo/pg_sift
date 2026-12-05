@@ -144,11 +144,28 @@ null_on_null(Node *e)
 	return agg_node_null_on_null(e);
 }
 
+/* what reads no column and cannot raise: eval_const_expressions folded every such immutable expression into a Const */
+static bool
+column_free_safe(Node *n)
+{
+	if (n != NULL && IsA(n, RelabelType))
+		return column_free_safe((Node *) ((RelabelType *) n)->arg);
+	if (n != NULL && IsA(n, List))
+	{
+		bool		safe = true;
+
+		foreach_ptr(Node, e, (List *) n)
+			safe &= column_free_safe(e);
+		return safe;
+	}
+	return n == NULL || IsA(n, Const) || (IsA(n, Param) && ((Param *) n)->paramkind == PARAM_EXTERN);
+}
+
 /* a part of the expression that reads no column and may raise: PostgreSQL evaluates it on a row with no match, before the strict function over it sees a NULL argument */
 static bool
 raises_without_columns(Node *n, void *cx)
 {
-	return n != NULL && (contain_var_clause(n) ? expression_tree_walker(n, raises_without_columns, cx) : agg_node_may_raise(n));
+	return n != NULL && (contain_var_clause(n) ? expression_tree_walker(n, raises_without_columns, cx) : !column_free_safe(n));
 }
 
 bool

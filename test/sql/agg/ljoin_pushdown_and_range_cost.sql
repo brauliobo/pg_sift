@@ -136,19 +136,36 @@ SELECT label, plan_of(q) AS plan, rows_of(q, 'on') AS rows, rows_of(q, 'on') = r
 FROM (VALUES ('NULLIF of a division', '1 / (pg_backend_pid() - pg_backend_pid())'), ('NULLIF of a missing setting', $$current_setting('ljoin.missing')::int$$)) AS v(label, e),
 	format($q$SELECT f.entity_id %% 3 AS k, array_agg(DISTINCT g.nl), count(g.nl), count(*) FROM facts f
 	LEFT JOIN (SELECT entity_id, NULLIF(grp_id + %s, 0) AS nl FROM grp WHERE grp_id = 99) g ON g.entity_id = f.entity_id GROUP BY 1$q$, e) q;
+-- a part without columns that PostgreSQL does not fold raises the same way: a setting read as text, an integer overflow, a date out of range
+SELECT label, plan_of(q) AS plan, rows_of(q, 'on') AS rows, rows_of(q, 'on') = rows_of(q, 'off') AS same_rows
+FROM (VALUES ('missing setting as text', $$NULLIF(grp_id::text || current_setting('ljoin.missing'), '')$$),
+	('integer overflow', 'NULLIF(grp_id + (2147483647 + pg_backend_pid()), 0)'),
+	('date out of range', 'NULLIF(grp_id + extract(day FROM make_date(pg_backend_pid(), 2, 30))::int, 0)')) AS v(label, e),
+	format($q$SELECT f.entity_id %% 3 AS k, array_agg(DISTINCT g.nl), count(g.nl), count(*) FROM facts f
+	LEFT JOIN (SELECT entity_id, %s AS nl FROM grp WHERE grp_id = 99) g ON g.entity_id = f.entity_id GROUP BY 1$q$, e) q;
 
 -- the facts read through a sub-select of a sub-select or of a view: a JSON query of a constant document is not NULL for a key without rows, and a NOT NULL domain raises for it
 CREATE VIEW ljoin_v AS SELECT f.event_date, f.qty, JSON_VALUE('{"a": 1}'::jsonb, '$.a' PASSING f.qty AS x) AS jv, (mod(f.id, 5) + 1)::int::pos_int_nn AS pos_nn
 	FROM facts f WHERE f.deleted_at IS NULL AND f.entity_id IN (SELECT entity_id FROM grp WHERE grp_id = 3);
+CREATE VIEW ljoin_vo AS SELECT * FROM ljoin_v ORDER BY event_date;
 SELECT label, plan_of(q) AS plan, error_of(q, 'on') AS on_answer, error_of(q, 'on') = error_of(q, 'off') AS same_answer
 FROM (VALUES
 	('nested sub-select, JSON query', 'count(filtered.jv), count(*)', '(SELECT * FROM (SELECT * FROM filtered) s) filtered'),
 	('nested sub-select, NOT NULL domain', 'count(filtered.pos_nn), count(*)', '(SELECT * FROM (SELECT * FROM filtered) s) filtered'),
 	('view, JSON query', 'count(filtered.jv), count(*)', $$(SELECT p.period, v.* FROM ljoin_v v JOIN periods p ON v.event_date <@ p.rng) filtered$$),
-	('view, NOT NULL domain', 'count(filtered.pos_nn), count(*)', $$(SELECT p.period, v.* FROM ljoin_v v JOIN periods p ON v.event_date <@ p.rng) filtered$$)
+	('view, NOT NULL domain', 'count(filtered.pos_nn), count(*)', $$(SELECT p.period, v.* FROM ljoin_v v JOIN periods p ON v.event_date <@ p.rng) filtered$$),
+	('ORDER BY view, JSON query', 'count(filtered.jv), count(*)', $$(SELECT p.period, v.* FROM ljoin_vo v JOIN periods p ON v.event_date <@ p.rng) filtered$$),
+	('ORDER BY view, NOT NULL domain', 'count(filtered.pos_nn), count(*)', $$(SELECT p.period, v.* FROM ljoin_vo v JOIN periods p ON v.event_date <@ p.rng) filtered$$),
+	('nested LATERAL, JSON query', 'count(filtered.jv), count(*)', '(SELECT l.* FROM (VALUES (1)) o(x), LATERAL (SELECT * FROM filtered WHERE filtered.one = o.x) l) filtered'),
+	('nested LATERAL, NOT NULL domain', 'count(filtered.pos_nn), count(*)', '(SELECT l.* FROM (VALUES (1)) o(x), LATERAL (SELECT * FROM filtered WHERE filtered.one = o.x) l) filtered')
 ) AS v(label, sel, sub),
 	replace(ljoin_sql($$('p3', true)$$, sel), 'LEFT JOIN filtered ON', 'LEFT JOIN ' || sub || ' ON') q;
-DROP VIEW ljoin_v;
+-- a CTE read twice AS NOT MATERIALIZED is inlined at both reads
+SELECT label, plan_of(q) AS plan, error_of(q, 'on') AS on_answer, error_of(q, 'on') = error_of(q, 'off') AS same_answer
+FROM (VALUES ('NOT MATERIALIZED, JSON query', 'count(filtered.jv), count(*)'), ('NOT MATERIALIZED, NOT NULL domain', 'count(filtered.pos_nn), count(*)')) AS v(label, sel),
+	replace(replace(ljoin_sql($$('p3', true)$$, sel), 'filtered AS (', 'filtered AS NOT MATERIALIZED ('), 'LEFT JOIN filtered ON',
+		'LEFT JOIN (SELECT a.* FROM filtered a JOIN filtered b ON b.id = a.id AND b.period = a.period) filtered ON') q;
+DROP VIEW ljoin_vo, ljoin_v;
 
 -- a placeholder over a placeholder of a constant: outer_sub.two is NULL for a key without rows, not the 2 of its stripped expression
 CREATE FUNCTION nested_sql(sel text) RETURNS text LANGUAGE sql AS $$
