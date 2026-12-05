@@ -851,6 +851,47 @@ levels(SiftSimdLevel lv[3])
 	return n;
 }
 
+/* A list the part's dictionary does not shrink (random or no bytes) leaves the output as it was, so the plain list written after it is the whole blob */
+static void
+test_dict_refused(SiftRng *r, const void *cdict)
+{
+	SiftCcPolicy p;
+
+	SIFT_CHECK(sift_cc_policy_parse("zstd", &p) == NULL);
+	for (int k = 0; k < 2; k++)
+	{
+		uint32		n = 300,
+					total,
+				   *off,
+				   *doff;
+		char	   *bytes,
+				   *dbytes;
+		StringInfoData s;
+		uint8	   *blob;
+
+		if (k == 0)
+			gen_strs(r, 2, n, &off, &bytes, &total);
+		else
+		{
+			off = xalloc(sizeof(uint32) * (n + 1));
+			bytes = xalloc(8);
+			memset(off, 0, sizeof(uint32) * (n + 1));
+			total = 0;
+		}
+		initStringInfo(&s);
+		SIFT_CHECK(!sift_cc_encode_strs_dict(&s, off, bytes, n, &p, cdict));
+		SIFT_CHECK(s.len == 0);
+		sift_cc_encode_strs(&s, off, bytes, n, &p, NULL);
+		blob = aligned_copy(&s);
+		sift_cc_decode_strs(CurrentMemoryContext, blob, s.len, n, 0, 0, &doff, &dbytes);
+		SIFT_CHECK(memcmp(doff, off, sizeof(uint32) * (n + 1)) == 0 && memcmp(dbytes, bytes, total) == 0);
+		pfree(s.data);
+		free(blob);
+		free(off);
+		free(bytes);
+	}
+}
+
 static void
 build_strings(SiftRng *r, Corpus *c)
 {
@@ -878,6 +919,7 @@ build_strings(SiftRng *r, Corpus *c)
 	ddict = sift_colz_zstd_create_ddict(CurrentMemoryContext, dict, dictlen);
 	c->strs[c->nstrs++] = add_strs(r, 0, 2000, "zstd", cdict, ddict);
 	c->strs[c->nstrs++] = add_strs(r, 0, 64, "zstd", cdict, ddict);
+	test_dict_refused(r, cdict);
 	sift_colz_zstd_free_cdict(cdict);
 	for (int i = 0; i < c->nstrs; i++)
 		forms[c->strs[i].form < 4 ? c->strs[i].form : 3]++;

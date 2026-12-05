@@ -223,7 +223,7 @@ put_block(StringInfo s, const char *const *p, const uint32 *len, const bool *isn
 		}
 	}
 	sift_cc_encode_strs(&blob, off, bytes, nn, &pol, NULL);
-	if (opt->cdict != NULL && !(str_plan_active && str_plan_mode == 3))
+	if (opt->cdict != NULL && !(str_plan_active && (str_plan_mode == 2 || str_plan_mode == 3)))
 	{
 		StringInfoData zblob;
 

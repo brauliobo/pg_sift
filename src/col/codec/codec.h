@@ -224,7 +224,7 @@ typedef struct SiftCcScanTerms
 extern void sift_cc_scan_terms(double z, double l, double raw, SiftCcScanTerms *t);
 extern bool sift_cc_scan_lz4(Size zlen, Size llen, Size rawlen);
 extern void sift_cc_encode_strs(StringInfo out, const uint32 *off, const char *bytes, uint32 n, const SiftCcPolicy *pol, SiftCcScan *scan);
-/* The same list, its bytes compressed with a dictionary of zstd (cdict: a handle of sift_colz_zstd_create_cdict) when that makes them at least a twentieth smaller; whether it did */
+/* The same list, its bytes compressed with a dictionary of zstd (cdict: a handle of sift_colz_zstd_create_cdict) when that makes them at least a twentieth smaller; whether it did, out untouched when not */
 extern bool sift_cc_encode_strs_dict(StringInfo out, const uint32 *off, const char *bytes, uint32 n, const SiftCcPolicy *pol, const void *cdict);
 /* The list of exactly n strings (its count is compared before anything is allocated for it); off[n + 1] and bytes palloc'd in mcxt, with room for at least min_n strings and min_bytes bytes (a caller that keeps the arrays as they are asks for the room its owner needs) */
 extern void sift_cc_decode_strs(MemoryContext mcxt, const uint8 *blob, Size len, uint32 n, uint32 min_n, Size min_bytes, uint32 **off, char **bytes);
