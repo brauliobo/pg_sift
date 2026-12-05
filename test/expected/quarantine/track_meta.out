@@ -213,6 +213,58 @@ SELECT count(*) AS problems FROM sift.check('twin_sib', true);
 
 DROP TABLE twin;
 RESET sift.test_create_format1;
+-- REINDEX INDEX CONCURRENTLY of an index whose block 0 is damaged and that no write found yet does not read that block either. A copy that a REINDEX of another index left
+-- behind (ready, not valid) and whose block 0 is damaged is not one the writes of this index look at: they are neither skipped nor fail.
+SET sift.test_create_format1 = off;
+CREATE TABLE twin (k int PRIMARY KEY, a int, b int) WITH (autovacuum_enabled = false);
+INSERT INTO twin SELECT i, i % 7, i % 3 FROM generate_series(0, 699) i;
+CREATE INDEX twin_col ON twin USING sift_col (k, a, b);
+SELECT sift._test_poke('twin_col', 0, 24, 0, 4) IS NULL AS poked;
+ poked 
+-------
+ f
+(1 row)
+
+REINDEX INDEX CONCURRENTLY twin_col;
+SELECT index, skipped_writes FROM sift.quarantine WHERE index::text LIKE 'twin%';
+ index | skipped_writes 
+-------+----------------
+(0 rows)
+
+SELECT count(*) AS problems FROM sift.check('twin_col', true);
+ problems 
+----------
+        0
+(1 row)
+
+DROP TABLE twin;
+CREATE TABLE twin (k int PRIMARY KEY, a int, b int) WITH (autovacuum_enabled = false);
+INSERT INTO twin SELECT i, i % 7, i % 3 FROM generate_series(0, 699) i;
+CREATE INDEX twin_col ON twin USING sift_col (k, a, b);
+CREATE INDEX twin_a ON twin USING sift_col (a, k) WITH (track_changes = 'off');
+CREATE INDEX twin_a_ccnew ON twin USING sift_col (a, k) WITH (track_changes = 'off');
+UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'twin_a_ccnew'::regclass;
+SELECT sift._test_poke('twin_a_ccnew', 0, 24, 0, 4) IS NULL AS poked;
+ poked 
+-------
+ f
+(1 row)
+
+DELETE FROM twin WHERE k BETWEEN 20 AND 25;
+DELETE FROM twin WHERE k % 9 = 0;
+SELECT index, skipped_writes FROM sift.quarantine WHERE index::text LIKE 'twin%';
+ index | skipped_writes 
+-------+----------------
+(0 rows)
+
+SELECT count(*) AS problems FROM sift.check('twin_col', true);
+ problems 
+----------
+        0
+(1 row)
+
+DROP TABLE twin;
+RESET sift.test_create_format1;
 DROP FUNCTION twin_reads;
 DROP TABLE agg, ev, dim;
 DROP EXTENSION pg_sift_helpers;
