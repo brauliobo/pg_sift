@@ -181,6 +181,34 @@ put_row_compact(StringInfo s, const SiftRowBuf *rb, int r)
 	}
 }
 
+/* The most bytes a cell takes in a compact batch past its string and the payload of its tag: its state, its tag and two numbers */
+#define CELL_BYTES_MAX	(2 + 2 * 10)
+
+static uint64
+cell_bytes(const SiftRowBuf *rb, int c, int idx)
+{
+	SiftCell	cell = sift_rowbuf_cell(rb, c, idx);
+
+	return CELL_BYTES_MAX + (cell.isnull ? 0 : cell.slen) + (cell.xp != NULL ? cell.xplen : 0);
+}
+
+/* At most the bytes of the compact batch of rows [from, to), read from the lengths of its strings and payloads alone */
+static uint64
+compact_bytes(const SiftRowBuf *rb, int from, int to)
+{
+	uint64		bytes = SIFT_L0_COMPACT_HDR + 7 + (uint64) (to - from) * (10 + (2 * rb->ncols + 7) / 8);
+
+	for (int c = 0; c < rb->ncols; c++)
+	{
+		uint32		lo = sift_rowbuf_is_child(rb, c) ? rb->estart[rb->parent[c]][from] : (uint32) from,
+					hi = sift_rowbuf_is_child(rb, c) ? rb->estart[rb->parent[c]][to] : (uint32) to;
+
+		for (uint32 j = lo; j < hi; j++)
+			bytes += cell_bytes(rb, c, (int) j);
+	}
+	return bytes;
+}
+
 /* The record of rows [from, to) as a compact batch */
 static StringInfo
 encode_compact(const SiftRowBuf *rb, int from, int to)
@@ -293,7 +321,7 @@ read_compact(SiftRowBuf *rb, const SiftPartSpec *spec, const SiftL0BatchHeader *
 	}
 }
 
-/* The batches of rows [0, n) of rb, one for each run of the same (xmin, cmin); false, with the batches made so far in recs, when a batch holds a string too wide to be one */
+/* The batches of rows [0, n) of rb, one for each run of the same (xmin, cmin); false, with the batches made so far in recs, when a batch holds strings too wide to be one */
 bool
 sift_l0_encode_batches(const SiftRowBuf *rb, StringInfo *recs, int *nrecs)
 {
@@ -317,6 +345,8 @@ sift_l0_encode_batches(const SiftRowBuf *rb, StringInfo *recs, int *nrecs)
 			to++;
 		if (to - from < SIFT_L0_COMPACT_ROWS)
 		{
+			if (compact_bytes(rb, from, to) >= MaxAllocSize)
+				return false;
 			recs[(*nrecs)++] = encode_compact(rb, from, to);
 			from = to;
 			continue;

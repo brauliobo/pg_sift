@@ -226,6 +226,8 @@ extern uint8 sift_granule_sample_f8(const SiftColIn *col, int n, SiftCompressTie
 extern int	sift_chunk_put_prefix(StringInfo s, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt);
 extern void sift_chunk_put_str(StringInfo s, const SiftColIn *col, int n, int nn, SiftChunkRef *ref, const SiftChunkOpts *opt);
 extern void sift_chunk_put(StringInfo body, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt);
+/* The bytes of the strings and of the payloads of the tags of the n values of a column */
+extern uint64 sift_chunk_payload(const SiftColIn *col, int n);
 extern bool sift_chunk_str_wide(const SiftColIn *col, int n);
 extern bool sift_chunk_put_wide_str_buf(SiftPartBuf *body, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt);
 extern void sift_chunk_put_int(StringInfo s, const SiftColIn *col, int n, int nn, SiftChunkRef *ref, const SiftChunkOpts *opt);
