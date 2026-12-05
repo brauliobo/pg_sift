@@ -169,10 +169,27 @@ test_trained_table_round_trips(void)
 	pfree(t);
 }
 
+static void
+test_null_empty_strings(void)
+{
+	SiftFsst   *t = palloc(sizeof(SiftFsst));
+	const char *p[] = {NULL, "a null pointer of no bytes codes to nothing", NULL};
+	uint32		len[] = {0, 44, 0},
+				permille,
+				raw = 1;
+	uint8		enc[2];
+
+	sift_fsst_train(t, p, len, lengthof(p), &permille);
+	SIFT_CHECK(sift_fsst_encode(t, NULL, 0, enc) == 0);
+	SIFT_CHECK(sift_fsst_encode_safe_prefix(t, NULL, 0, enc, &raw) == 0 && raw == 0);
+	pfree(t);
+}
+
 int
 main(void)
 {
 	test_encode_matches_the_reference();
 	test_trained_table_round_trips();
+	test_null_empty_strings();
 	return sift_check_summary();
 }
