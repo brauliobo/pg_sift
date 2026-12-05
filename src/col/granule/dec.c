@@ -212,15 +212,6 @@ exc_check(const SiftExcHeader *h, int nrows)
 			SIFT_FAIL_CORRUPT("sift: the mask of the exceptions of a chunk of %d rows names a row past them", nrows);
 }
 
-/* The rows of a key listed as 16-bit indexes: ascending inside the chunk, as the slices of vec.c bisect them */
-static void
-key_rows_check(const uint16 *rows, uint32 count, int nrows)
-{
-	for (uint32 i = 0; i < count; i++)
-		if (rows[i] >= nrows || (i > 0 && rows[i] <= rows[i - 1]))
-			SIFT_FAIL_CORRUPT("sift: row %u of a key of a chunk of %d rows is out of order or past its rows", i, nrows);
-}
-
 void
 sift_chunk_open(const SiftGranuleView *v, int idx, SiftChunk *c)
 {
@@ -323,8 +314,7 @@ sift_chunk_open(const SiftGranuleView *v, int idx, SiftChunk *c)
 		if ((h->mode != SIFT_KP_ARRAY16 && h->mode != SIFT_KP_NEG_ARRAY16 && h->mode != SIFT_KP_BITMAP) || h->count > c->nrows || h->npresent > c->nrows ||
 			(h->mode == SIFT_KP_BITMAP && h->count != c->nrows) || (uint64) (p - c->raw) + sizeof(*h) + bytes > len)
 			SIFT_FAIL_CORRUPT("sift: the rows of a key (mode %u, %u of them) do not fit the chunk of %d rows", h->mode, h->count, c->nrows);
-		if (h->mode != SIFT_KP_BITMAP)
-			key_rows_check((const uint16 *) (h + 1), h->count, c->nrows);
+		sift_key_present_check(h, c->nrows);
 		c->keyp = h;
 		p += sizeof(*h) + bytes;
 	}

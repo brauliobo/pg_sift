@@ -36,6 +36,9 @@ src/col/granule/cfilt/str_simd.c	src/col/f2/scan/fetch.c
 src/table/f2/ddl.c	-
 src/col/f2/point_dir.c	src/col/f2/scan/fetch.c
 src/col/granule/codes.c	src/col/f2/agg/bridge.c src/col/f2/scan/fetch.c src/col/f2/write.c
+src/col/f2/agg/map_preagg.c	src/col/f2/agg/bridge.c src/col/f2/scan/fetch.c src/col/f2/write.c
+src/col/f2/agg/two_preagg.c	src/col/f2/agg/bridge.c src/col/f2/scan/fetch.c src/col/f2/write.c
+src/col/f2/preagg/v2_read.c	src/col/f2/agg/bridge.c src/col/f2/scan/fetch.c src/col/f2/write.c
 src/col/granule/enc_frame.c	src/col/f2/agg/bridge.c src/col/f2/scan/fetch.c src/col/f2/write.c
 src/col/f2/tid/hash.c	-
 src/table/f2/row/pack.c	-

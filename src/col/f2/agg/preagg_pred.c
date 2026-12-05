@@ -253,8 +253,8 @@ dim_passes(const PartBind *pb, const SiftPreaggCubeDesc *cd, const SiftPreaggGro
 {
 	const bool	null = cd->dim_kind[d] == SIFT_PDIM_NULLFLAG ? grp->keys[d] == 0 : (grp->dim_null_mask >> d) & 1;
 	const SiftGranuleDict *dict = &pb->dict[d].d;
-	const uint32 code = (uint32) grp->keys[d];
-	uint32		off;
+	uint32		code,
+				off;
 
 	if (p->op == SIFT_COLOP_ISNULL || p->op == SIFT_COLOP_NOTNULL)
 		return null == (p->op == SIFT_COLOP_ISNULL);
@@ -262,6 +262,7 @@ dim_passes(const PartBind *pb, const SiftPreaggCubeDesc *cd, const SiftPreaggGro
 		return false;
 	if (cd->dim_kind[d] == SIFT_PDIM_INT64)
 		return int_pred(ps, p, grp->keys[d]);
+	code = sift_granule_dict_code(grp->keys[d], dict);
 	off = dict->off[code];
 	return sift_f2_str_pred_in(ps, p, dict->bytes + off, dict->off[code + 1] - off);
 }

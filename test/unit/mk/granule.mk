@@ -41,3 +41,8 @@ TESTS    += col/granule/str_corrupt
 AUTOSTUB += col/granule/str_corrupt
 LIB_col/granule/str_corrupt = $(GRANULE_LIB)
 FX_col/granule/str_corrupt  = $(GRANULE_FX)
+
+TESTS    += col/granule/key_present
+AUTOSTUB += col/granule/key_present
+LIB_col/granule/key_present = $(GRANULE_LIB)
+FX_col/granule/key_present  = $(GRANULE_FX)

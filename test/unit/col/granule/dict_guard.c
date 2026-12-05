@@ -1,6 +1,7 @@
 /*
  * test/unit/col/granule/dict_guard.c - col/granule/codes.c and vec.c on real granules: a code past the dictionary of the part (the dictionary is cut to one string) is the corruption error of
  * sift_granule_str_codes, sift_granule_point_str_codes and the SVEC_DICT32 vector, not a read past the strings; a column with no dictionary answers false and leaves nothing allocated.
+ * sift_granule_dict_code, the check of the codes the readers of pre-aggregates take from cells and sets of distinct values, refuses a negative code and one at or past the dictionary.
  */
 #include "postgres.h"
 
@@ -96,6 +97,38 @@ test_code_past_dict(const GranuleFixture *fx)
 	pfree(cut.d);
 }
 
+typedef struct Code
+{
+	int64		v;
+	SiftGranuleDict d;
+} Code;
+
+static void
+dict_code(void *arg)
+{
+	Code	   *c = arg;
+
+	(void) sift_granule_dict_code(c->v, &c->d);
+}
+
+static void
+test_dict_code(void)
+{
+	static const int64 bad[] = {-1, INT64_MIN, (int64) UINT32_MAX + 1, 5, 6, INT64_MAX};
+	Code		c = {.v = 4,.d = {.n = 5}};
+
+	SIFT_CHECKF(pgshim_try(dict_code, &c), "the last code: %s", pgshim_errmsg);
+	for (size_t i = 0; i < lengthof(bad); i++)
+	{
+		bool		ok;
+
+		c.v = bad[i];
+		ok = pgshim_try(dict_code, &c);
+		SIFT_CHECKF(!ok && pgshim_sqlstate == ERRCODE_DATA_CORRUPTED && strstr(pgshim_errmsg, "past its dictionary") != NULL, "code " INT64_FORMAT ": %s", c.v, ok ? "taken" : pgshim_errmsg);
+		pgshim_reset();
+	}
+}
+
 static void
 test_no_dict_closes(const GranuleFixture *fx)
 {
@@ -123,6 +156,7 @@ main(void)
 	fx = granule_fixture_build(FX_CFGS, 1);
 	pgshim_keep();
 	test_code_past_dict(fx);
+	test_dict_code();
 	test_no_dict_closes(fx);
 	granule_fixture_free(fx);
 	sift_colz_thread_fini();

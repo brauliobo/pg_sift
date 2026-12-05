@@ -535,7 +535,7 @@ kb_put(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggGroupHdr *grp)
 		const bool	null = (grp->dim_null_mask >> d) & 1;
 
 		if (pa->key_text[i])
-			((uint32 *) kb->data[i])[r] = null ? pb->dict[d].d.n : (uint32) grp->keys[d];
+			((uint32 *) kb->data[i])[r] = null ? pb->dict[d].d.n : sift_granule_dict_code(grp->keys[d], &pb->dict[d].d);
 		else
 			((int64 *) kb->data[i])[r] = null ? 0 : grp->keys[d];
 		if (!null)
@@ -591,6 +591,8 @@ read_dist(SiftAggPreagg *pa, const PartBind *pb, const SiftF2GranOffer *o, const
 			return false;
 		bytes = sift_preagg_gran_dist_read(o->rel, gran, ref);
 		out[i].n = sift_preagg_dist_values(ref, bytes, pa->scratch, SIFT_PAG_DIST_BM_BITS);
+		if (out[i].n > SIFT_PAG_DIST_BM_BITS)
+			return false;
 		out[i].v = out[i].n > 0 ? memcpy(palloc(out[i].n * sizeof(int64)), pa->scratch, out[i].n * sizeof(int64)) : NULL;
 	}
 	return true;
@@ -624,7 +626,11 @@ merge_dist(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggCubeDesc *cd, 
 			const int	r = pa->kb->n;
 
 			if (text)
-				((SiftStrView *) pa->ddata)[r] = sift_vstr_make(pd->bytes + pd->off[sets[i].v[k]], pd->off[sets[i].v[k] + 1] - pd->off[sets[i].v[k]]);
+			{
+				const uint32 code = sift_granule_dict_code(sets[i].v[k], pd);
+
+				((SiftStrView *) pa->ddata)[r] = sift_vstr_make(pd->bytes + pd->off[code], pd->off[code + 1] - pd->off[code]);
+			}
 			else
 				((int64 *) pa->ddata)[r] = sets[i].v[k];
 			kb_put(pa, pb, sift_pag_group(cd, gran->cells, cells[i]));

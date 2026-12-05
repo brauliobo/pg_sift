@@ -71,7 +71,6 @@ sift_agg_preagg_fold_map(SiftAggPreagg *pa, const SiftAggSpec *spec, const PartB
 	{
 		const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, i);
 		const bool	rows = (grp->dim_null_mask >> dim) & 1;
-		const uint32 code = (uint32) grp->keys[dim];
 		AggAcc	   *out = &acc[ncells * spec->naggs];
 
 		if (grp->row_count == 0 || !sift_agg_preagg_cell_passes(pb, cd, o, grp))
@@ -84,6 +83,7 @@ sift_agg_preagg_fold_map(SiftAggPreagg *pa, const SiftAggSpec *spec, const PartB
 		}
 		else
 		{
+			const uint32 code = sift_granule_dict_code(grp->keys[dim], dict);
 			const uint32 off = dict->off[code];
 			const uint32 len = dict->off[code + 1] - off;
 			bool		matched = false;

@@ -151,8 +151,8 @@ extern void sift_chunk_block_strs_own(const SiftChunk *c, uint32 **offs, char **
 extern void sift_chunk_dict(const SiftChunk *c, SiftGranuleDict *d, const char **codes, uint32 *codes_len);
 /* Opens the chunk of column col and its dictionary when it is dictionary coded (the codes in codes/codes_len); false, the chunk closed, for another encoding */
 extern bool sift_chunk_open_dict_codes(const SiftGranuleView *v, int col, SiftChunk *c, SiftGranuleDict *d, const char **codes, uint32 *codes_len);
-/* A decoded code, checked against the dictionary before it is narrowed */
-extern uint32 sift_granule_dict_code(int64 v, const SiftGranuleDict *d);
+/* The rows of a key of a chunk of nrows rows: indexes ascending inside the chunk, as the slices of vec.c bisect them, naming the npresent rows of the header */
+extern void sift_key_present_check(const SiftKeyPresentHdr *h, int nrows);
 
 /* A codec blob behind a length: [u32 length, u32 0, blob, padding to 8 bytes]; the length of the whole in the return value */
 extern uint32 sift_cc_blob_put(StringInfo s, const StringInfoData *blob);

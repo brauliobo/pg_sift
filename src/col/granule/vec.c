@@ -517,8 +517,10 @@ sift_granule_array_layout(const SiftGranuleView *v, int col, SiftArrayLayout *ou
 		isnull[i] = !sift_chunk_row_valid(&c, i);
 		vals[i] = isnull[i] ? 0 : vals[--k];
 	}
-	sift_chunk_close(&c);
 	sift_array_layout_from_lengths(vals, isnull, n, out);
+	if (((const uint32 *) c.body)[1] != out->n_elems || memcmp(c.body + 8, out->block_elem_off, nb * sizeof(uint32)) != 0)
+		SIFT_FAIL_CORRUPT("sift: the lengths of the arrays of column %d sum to %u elements, their header says another layout", col, out->n_elems);
+	sift_chunk_close(&c);
 	pfree(vals);
 	pfree(isnull);
 	return true;
@@ -546,6 +548,37 @@ sift_array_layout_from_lengths(const int64 *len, const bool *isnull, uint32 n, S
 	*out = (SiftArrayLayout) {.n_parents = n,.n_elems = offsets[n],.block_elem_off = blocks,.lengths = lengths,.offsets = offsets};
 }
 
+/* The bits set among the first nrows of a bitmap stored in whole 8-byte words */
+static uint32
+bitmap_rows(const uint8 *bm, int nrows)
+{
+	uint32		n = 0;
+
+	for (int w = 0; w * 64 < nrows; w++)
+	{
+		uint64		word;
+
+		memcpy(&word, bm + w * 8, 8);
+		n += sift_pc64(nrows - w * 64 >= 64 ? word : word & ((UINT64CONST(1) << (nrows - w * 64)) - 1));
+	}
+	return n;
+}
+
+void
+sift_key_present_check(const SiftKeyPresentHdr *h, int nrows)
+{
+	const uint16 *rows = (const uint16 *) (h + 1);
+	uint32		named = h->count;
+
+	if (h->mode == SIFT_KP_BITMAP)
+		named = bitmap_rows((const uint8 *) rows, nrows);
+	else
+		for (uint32 i = 0; i < h->count; i++)
+			if (rows[i] >= nrows || (i > 0 && rows[i] <= rows[i - 1]))
+				SIFT_FAIL_CORRUPT("sift: row %u of a key of a chunk of %d rows is out of order or past its rows", i, nrows);
+	if ((h->mode == SIFT_KP_NEG_ARRAY16 ? nrows - named : named) != h->npresent)
+		SIFT_FAIL_CORRUPT("sift: a key is on %u of the %d rows of a chunk, its rows name %u", h->npresent, nrows, named);
+}
 
 void
 sift_vec_cursor_open_key_present(const SiftGranuleView *v, int col, SiftGranVecCursor *cur)
@@ -569,9 +602,6 @@ sift_vec_cursor_open_key_present(const SiftGranuleView *v, int col, SiftGranVecC
 	{
 		sift_chunk_open(v, col + 1, &cur->chunk);
 		cur->open = true;
-		if (cur->chunk.keyp != NULL && cur->chunk.keyp->mode != SIFT_KP_BITMAP && cur->chunk.keyp->count > 0 &&
-			((const uint16 *) (cur->chunk.keyp + 1))[cur->chunk.keyp->count - 1] >= v->hdr->nrows)
-			SIFT_DAMAGE_DATA(NULL, errmsg("sift: a row of a key is past the %d rows of its granule", v->hdr->nrows));
 	}
 }
 
@@ -581,10 +611,10 @@ sift_vec_cursor_key_present(SiftGranVecCursor *cur, uint16 row_off, uint16 nrows
 	const SiftChunk *c = &cur->chunk;
 	int			hits = 0;
 
-	if (nrows > SIFT_VEC_LEN || (uint32) row_off + nrows > c->view->hdr->nrows)
-		SIFT_DAMAGE_DATA(NULL, errmsg("sift: rows %u..%u of column %d are not in the granule", row_off, row_off + nrows, c->idx - 1));
 	if (cur->keyp_const != 0)
 		return cur->keyp_const == 1 ? SIFT_MASK_ALL_ZERO : SIFT_MASK_ALL_ONE;
+	if (nrows > SIFT_VEC_LEN || (uint32) row_off + nrows > c->nrows)
+		SIFT_DAMAGE_DATA(NULL, errmsg("sift: rows %u..%u of column %d are not in its chunk of %d rows", row_off, row_off + nrows, c->idx - 1, c->nrows));
 	if (c->ref->enc & SIFT_ENC_KEY_EQ_VALID)
 		validity_slice(c, row_off, nrows, out_mask);
 	else if (c->keyp->mode == SIFT_KP_BITMAP)

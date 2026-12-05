@@ -7,6 +7,7 @@
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/v2.h"
 #include "core/limits.h"
+#include "core/par/arena.h"
 #include "core/page_io.h"
 #include "core/span.h"
 
@@ -186,7 +187,7 @@ sift_preagg_dist_values(const SiftPreaggDistRef *ref, const uint8 *bytes, int64 
 				const uint32 mb = (count + 3) / 4;
 
 				if (count > SIFT_PAG_DIST_LIST_MAX || (uint64) count * sizeof(int64) + mb > ref->len)
-					return cap + 1;
+					SIFT_FAIL_CORRUPT("sift: a list of distinct values is longer than its bytes");
 				for (uint32 i = 0; i < count; i++)
 				{
 					const uint8 m = (bytes[count * sizeof(int64) + (i >> 2)] >> ((i & 3) * 2)) & 3;

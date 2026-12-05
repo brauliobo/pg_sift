@@ -328,7 +328,7 @@ cell_dims(TwoPreaggCtx *ctx, const SiftPreaggGroupHdr *grp, uint32 n)
 			if (ctx->ev[c].type == SVEC_STRVIEW)
 			{
 				const SiftKeyDict *dict = &pb->dict[d];
-				const uint32 code = (uint32) grp->keys[d];
+				const uint32 code = sift_granule_dict_code(grp->keys[d], &dict->d);
 
 				((SiftStrView *) ctx->ev[c].data)[n] = sift_vstr_make(dict->d.bytes + dict->d.off[code], dict->d.off[code + 1] - dict->d.off[code]);
 			}
@@ -536,14 +536,16 @@ fold_dist(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const SiftPreaggGran 
 				if ((ref->mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_EMPTY)
 					continue;
 				bytes = sift_preagg_gran_dist_read(gran->rel, gran, ref);
-				nv = Min(sift_preagg_dist_values(ref, bytes, ctx->dvals, cap), cap);
+				nv = sift_preagg_dist_values(ref, bytes, ctx->dvals, cap);
+				if (nv > cap)
+					SIFT_FAIL_CORRUPT("sift: a set of distinct values names more codes than its dictionary holds");
 				for (uint32 v = 0; v < nv; v++)
 				{
 					cell_dims(ctx, grp, n);
 					if (is_str)
 					{
 						const SiftKeyDict *dict = &pb->ddict[d];
-						const uint32 code = (uint32) ctx->dvals[v];
+						const uint32 code = sift_granule_dict_code(ctx->dvals[v], &dict->d);
 
 						((SiftStrView *) ctx->dv.data)[n] = sift_vstr_make(dict->d.bytes + dict->d.off[code], dict->d.off[code + 1] - dict->d.off[code]);
 					}
