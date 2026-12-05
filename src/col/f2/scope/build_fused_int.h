@@ -73,6 +73,7 @@ typedef struct FuseBuilder
 	SiftScopePairMap pm;
 	SiftScopeDimPlan dim_plan;
 	SiftScopeWrite out;
+	SiftTopKOrder ring_order;	/* its parts by range: the order of the merged object */
 	char	   *dstr[FUSE_DICT_CAP];
 	uint32		dlen[FUSE_DICT_CAP];
 } FuseBuilder;

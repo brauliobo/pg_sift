@@ -2,7 +2,8 @@
  * test/unit/col/f2/cube/merge.c - the merge of the objects of several builders of a scope summary (col/f2/cube/merge.c, join.c) against the build of one builder
  * over the same granules: participants over runs of parts that number granules as the whole build does, and one builder a part numbering its own from 0.
  * Every key has the rows, cubes and ring of the serial build and every level-0 slice is named once. Every key is in every granule, fewer than a node holds: the
- * small nodes of the builders are coalesced into the one node of the serial build.
+ * small nodes of the builders are coalesced into the one node of the serial build. A builder that takes its parts out of the order of the object ranks
+ * them, so that its ring breaks ties of time as the serial build does: over rows that share their times too, every ring is the serial one.
  */
 #define SIFT_S49_STANDALONE 1
 
@@ -56,14 +57,16 @@ typedef struct Src
 	uint32		shift;
 } Src;
 
+/* Distinct times rising with the granule, or (tied) two days shared by every granule, most rows on the later one */
 static void
-fill_world(void)
+fill_world(bool tied)
 {
 	for (uint32 g = 0; g < NGRAN; g++)
 		for (uint32 r = 0; r < GROWS; r++)
 		{
 			grans[g].member[r] = 1 + (g * 7 + r) % NMEMBERS;
-			grans[g].time[r] = INT64CONST(789004800000000) + (int64) g * 9 * DAY_USEC + (int64) r * 3600 * INT64CONST(1000000);
+			grans[g].time[r] = INT64CONST(789004800000000) + (tied ? (r % 8 != 0) * DAY_USEC :
+																	(int64) g * 9 * DAY_USEC + (int64) r * 3600 * INT64CONST(1000000));
 			grans[g].meas[r] = (g * 31 + r * 17) % 997;
 		}
 }
@@ -149,8 +152,9 @@ build(const SiftScopeBuildSpec *spec, SiftScopePairMap *pm, uint32 p0, uint32 p1
 	sift_scope_build_end(b, out, NULL);
 }
 
+/* Every slice is named by one node; the refs of a node ascend unless a builder took its parts out of order */
 static void
-check_slices(const SiftScopeMeta *m)
+check_slices(const SiftScopeMeta *m, bool ascending)
 {
 	uint8	   *named = palloc0(Max(m->hdr.nl0_slices, 1));
 
@@ -162,7 +166,7 @@ check_slices(const SiftScopeMeta *m)
 		for (uint32 i = 0; i < n; i++)
 		{
 			SIFT_CHECKF(refs[i].global_granule_idx < NGRAN, "node %u names granule %u", k, refs[i].global_granule_idx);
-			SIFT_CHECKF(i == 0 || refs[i - 1].global_granule_idx < refs[i].global_granule_idx, "node %u: granules not ascending", k);
+			SIFT_CHECKF(!ascending || i == 0 || refs[i - 1].global_granule_idx < refs[i].global_granule_idx, "node %u: granules not ascending", k);
 			if (SIFT_SCOPE_REF_SLICED(refs[i].slice_id))
 			{
 				SIFT_CHECKF(refs[i].slice_id < m->hdr.nl0_slices, "node %u names slice %u of %u", k, refs[i].slice_id, m->hdr.nl0_slices);
@@ -221,11 +225,14 @@ build_list(const SiftScopeBuildSpec *spec, SiftScopePairMap *pm, const uint32 *p
 	ListSrc		ls = {plist, nplist};
 	SiftScopeGranSource src = {&ls, plist_head, NULL, NULL, plist_rows, NULL, NULL};
 	SiftScopeBuild *b = sift_scope_build_begin(spec, pm);
+	SiftTopKOrder order = {0};
 
+	sift_scope_build_ring_order(b, &order);
 	for (uint32 i = 0; i < nplist; i++)
 	{
 		uint32		lbase = sift_scope_build_add_part(b, 10 + plist[i], PART_GRANS);
 
+		sift_topk_order_add(&order, CurrentMemoryContext, lbase, plist[i]);
 		gmap[i] = (SiftPartGidxMap) {.local_base = lbase,.ngranules = PART_GRANS,.global_base = plist[i] * PART_GRANS};
 	}
 	for (uint32 g = 0; g < nplist * PART_GRANS; g++)
@@ -235,7 +242,7 @@ build_list(const SiftScopeBuildSpec *spec, SiftScopePairMap *pm, const uint32 *p
 }
 
 static void
-check_like_ex(const SiftScopeMeta *s, const SiftScopeMeta *m, bool check_l1_count, const char *label)
+check_like_ex(const SiftScopeMeta *s, const SiftScopeMeta *m, bool check_l1_count, bool in_order, const char *label)
 {
 	SIFT_CHECKF(s->hdr.nkeys == m->hdr.nkeys && s->hdr.total_granules == m->hdr.total_granules && s->hdr.nparts == m->hdr.nparts,
 				"%s: %u/%u keys", label, s->hdr.nkeys, m->hdr.nkeys);
@@ -259,20 +266,20 @@ check_like_ex(const SiftScopeMeta *s, const SiftScopeMeta *m, bool check_l1_coun
 		if (check_l1_count)
 			SIFT_CHECKF(b->l1_count == a->l1_count, "%s: key %lld has %u nodes, the serial build %u", label, (long long) a->scope_key, b->l1_count, a->l1_count);
 	}
-	check_slices(m);
+	check_slices(m, in_order);
 }
 
 static void
 check_like(const SiftScopeMeta *s, const SiftScopeMeta *m, const char *label)
 {
-	check_like_ex(s, m, true, label);
+	check_like_ex(s, m, true, true, label);
 }
 
+/* Two builders over alternate parts, each taking its parts in the order given (in_order: that of the object) */
 static void
-merge_interleaved(const SiftScopeBuildSpec *spec, SiftScopePairMap *pm, const SiftScopeMeta *serial, const char *label)
+merge_interleaved(const SiftScopeBuildSpec *spec, SiftScopePairMap *pm, const SiftScopeMeta *serial, const uint32 *w0, const uint32 *w1,
+				  bool in_order, const char *label)
 {
-	static const uint32 w0[] = {0, 2},
-				w1[] = {1, 3};
 	SiftPartGidxMap map0[2],
 				map1[2];
 	SiftScopeMeta metas[2],
@@ -293,7 +300,7 @@ merge_interleaved(const SiftScopeBuildSpec *spec, SiftScopePairMap *pm, const Si
 	initStringInfo(&out);
 	sift_scope_merge(&(SiftScopeMergeJob) {.spec = spec,.pm = pm,.parts = parts,.nparts = NPARTS,.src = src,.nsrc = 2}, &out);
 	SIFT_CHECKF(sift_scope_meta_open(&m, out.data, out.len), "%s: merged open", label);
-	check_like_ex(serial, &m, false, label);
+	check_like_ex(serial, &m, false, in_order, label);
 	sift_scope_meta_close(&m);
 	sift_scope_meta_close(&metas[0]);
 	sift_scope_meta_close(&metas[1]);
@@ -331,23 +338,28 @@ main(void)
 {
 	static const uint32 halves[] = {0, 2, NPARTS},
 				uneven[] = {0, 1, 3, NPARTS},
-				each[] = {0, 1, 2, 3, NPARTS};
+				each[] = {0, 1, 2, 3, NPARTS},
+				even[] = {0, 2},
+				odd[] = {1, 3},
+				even_back[] = {2, 0},
+				odd_back[] = {3, 1};
 	SiftScopeBuildSpec spec;
 	SiftScopePairMap *pm;
 	StringInfoData ser;
 	SiftScopeMeta s;
 
-	fill_world();
 	pm = pairs();
-	for (int round = 0; round < 2; round++)
+	for (int round = 0; round < 4; round++)
 	{
-		spec_of(&spec, round == 0 ? 0 : SIFT_SMETA_ENTITY_MONTH);
+		fill_world(round >= 2);
+		spec_of(&spec, round % 2 == 0 ? 0 : SIFT_SMETA_ENTITY_MONTH);
 		build(&spec, pm, 0, NPARTS, true, &ser);
 		SIFT_CHECK(sift_scope_meta_open(&s, ser.data, ser.len));
 		merge_round(&spec, pm, &s, halves, 2, true, "two participants");
 		merge_round(&spec, pm, &s, uneven, 3, true, "three participants");
 		merge_round(&spec, pm, &s, each, NPARTS, false, "a builder a part");
-		merge_interleaved(&spec, pm, &s, "interleaved part_gidx_map");
+		merge_interleaved(&spec, pm, &s, even, odd, true, "interleaved part_gidx_map");
+		merge_interleaved(&spec, pm, &s, even_back, odd_back, false, "interleaved part_gidx_map, parts taken backwards");
 		sift_scope_meta_close(&s);
 	}
 	return sift_check_summary();

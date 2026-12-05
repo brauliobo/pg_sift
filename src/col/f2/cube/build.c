@@ -124,6 +124,12 @@ sift_scope_build_add_part(SiftScopeBuild *b, uint64 part_gen, uint32 ngranules)
 	return base;
 }
 
+void
+sift_scope_build_ring_order(SiftScopeBuild *b, const SiftTopKOrder *order)
+{
+	b->ring_order = order;
+}
+
 const uint32 *
 sift_scope_dict_map(SiftScopeBuild *b, uint32 n, const char *const *strs)
 {
@@ -217,7 +223,7 @@ key_acc(SiftScopeBuild *b, uint32 ord)
 		/* MEM[MEM-SCOPE-09]: key ring heap headers only until a row arrives (nrings * 24 B; was 1,040 B) */
 		k->ring = palloc0(sizeof(SiftTopKHeap) * b->nrings);
 		for (uint32 q = 0; q < b->nrings; q++)
-			k->ring[q].depth = b->depth[q];
+			k->ring[q] = (SiftTopKHeap) {.depth = b->depth[q],.order = b->ring_order};
 		k->ord = ord;
 		k->scope_key = b->pm->scope_keys[ord];
 		sift_scube_init(&k->l1_all, sh);
