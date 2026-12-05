@@ -13,7 +13,8 @@ plan 10
 
 NROWS=${NROWS:-200000}
 LIMITS=${LIMITS:-"64kB 256kB 1MB 4MB 6MB 10MB"}
-CAUGHT=${CAUGHT:-"5MB 6MB 9MB 10MB"}
+# the caught limits stop distinct merge stages below the peak of a parallel leader (9 to 11MB, by the share of the merge it takes)
+CAUGHT=${CAUGHT:-"5MB 6MB 7MB"}
 
 node_init ftl 0 "autovacuum = off
 sift.async_maintenance = off
