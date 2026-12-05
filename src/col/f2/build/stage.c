@@ -60,7 +60,7 @@ Size
 sift_f2_stage_work_cap_mode(Size budget, bool direct_spill)
 {
 	if (direct_spill)
-		return Max((Size) 128 * 1024, Min((Size) 512 << 20, budget * 3 / 4));
+		return Max((Size) 128 * 1024, Min((Size) 512 << 20, budget * 7 / 8));
 	return Min(Max((Size) 128 * 1024, Min((Size) 512 << 20, budget / 4)),
 			   Max((Size) 128 * 1024, budget / 2));
 }
@@ -187,27 +187,40 @@ sift_stage_drop_bucket(SiftF2Stage *st, int bucket_id)
 	}
 }
 
-static int
-heavier_first(const void *a, const void *b, void *arg)
+typedef struct StageClaim
 {
-	const uint64 *weight = arg;
-	uint32		pa = *(const uint32 *) a;
-	uint32		pb = *(const uint32 *) b;
+	uint64		bucket_weight;
+	uint64		weight;
+	uint32		bucket;
+	uint32		part;
+} StageClaim;
 
-	if (weight[pa] != weight[pb])
-		return weight[pa] > weight[pb] ? -1 : 1;
-	return pg_cmp_u32(pa, pb);
+static int
+claim_cmp(const void *a, const void *b)
+{
+	const StageClaim *x = a;
+	const StageClaim *y = b;
+
+	if (x->bucket_weight != y->bucket_weight)
+		return x->bucket_weight > y->bucket_weight ? -1 : 1;
+	if (x->bucket != y->bucket)
+		return pg_cmp_u32(x->bucket, y->bucket);
+	if (x->weight != y->weight)
+		return x->weight > y->weight ? -1 : 1;
+	return pg_cmp_u32(x->part, y->part);
 }
 
-/* The leader, once every participant published its slices: the partitions by their compressed bytes, heaviest first, and the partitions of each bucket */
-void
-sift_f2_stage_plan_claims(const SiftF2Stage *st, SiftF2StageClaims *claims)
+/* The compressed bytes of each partition, over the slices every participant published (parallel) or this process staged (serial) */
+static void
+part_weights(const SiftF2Stage *st, uint64 *weight)
 {
-	uint64	   *weight = palloc0((Size) st->nparts * sizeof(uint64));
-	dsa_pointer dp = dsa_allocate(st->dsa, (Size) st->nparts * sizeof(uint32));
-	uint32	   *order = dsa_get_address(st->dsa, dp);
-	uint32		rem[SIFT_STAGE_DIRECT_BUCKETS] = {0};
-
+	if (!st->parallel)
+	{
+		for (int p = 0; p < st->nparts; p++)
+			for (int idx = st->part_head[p]; idx >= 0; idx = st->local[idx].next_in_part)
+				weight[p] += st->local[idx].s.comp_len;
+		return;
+	}
 	for (int w = 0; w < st->nparticipants; w++)
 	{
 		const SiftF2StageWorkerSlot *slot = &st->slots[w];
@@ -222,21 +235,54 @@ sift_f2_stage_plan_claims(const SiftF2Stage *st, SiftF2StageClaims *claims)
 			for (uint32 i = part_off[p]; i < part_off[p + 1]; i++)
 				weight[p] += ws[i].comp_len;
 	}
+}
+
+/*
+ * The order the partitions merge in: bucket by bucket, the heaviest bucket first, and in a bucket the heaviest partition first. A bucket's spill files go
+ * once its last partition merged, so the largest ones go first and the rest of the merge holds fewer; rem: the partitions of each bucket
+ */
+void
+sift_f2_stage_claim_order(const SiftF2Stage *st, uint32 *order, uint32 *rem)
+{
+	uint64	   *weight = palloc0((Size) st->nparts * sizeof(uint64));
+	uint64		bucket_weight[SIFT_STAGE_DIRECT_BUCKETS] = {0};
+	StageClaim *claim = palloc((Size) st->nparts * sizeof(StageClaim));
+
+	part_weights(st, weight);
+	memset(rem, 0, SIFT_STAGE_DIRECT_BUCKETS * sizeof(uint32));
 	for (int p = 0; p < st->nparts; p++)
 	{
-		order[p] = (uint32) p;
+		bucket_weight[p % st->nbuckets] += weight[p];
 		rem[p % st->nbuckets]++;
 	}
+	for (int p = 0; p < st->nparts; p++)
+		claim[p] = (StageClaim) {
+			.bucket_weight = bucket_weight[p % st->nbuckets],.weight = weight[p],.bucket = (uint32) (p % st->nbuckets),.part = (uint32) p
+		};
+	qsort(claim, st->nparts, sizeof(StageClaim), claim_cmp);
+	for (int p = 0; p < st->nparts; p++)
+		order[p] = claim[p].part;
+	pfree(claim);
+	pfree(weight);
+}
+
+/* The leader, once every participant published its slices: the claim order of the partitions and the partitions of each bucket */
+void
+sift_f2_stage_plan_claims(const SiftF2Stage *st, SiftF2StageClaims *claims)
+{
+	dsa_pointer dp = dsa_allocate(st->dsa, (Size) st->nparts * sizeof(uint32));
+	uint32	   *order = dsa_get_address(st->dsa, dp);
+	uint32		rem[SIFT_STAGE_DIRECT_BUCKETS];
+
+	sift_f2_stage_claim_order(st, order, rem);
 	pg_atomic_init_u32(&claims->next, 0);
 	for (int b = 0; b < SIFT_STAGE_DIRECT_BUCKETS; b++)
 		pg_atomic_init_u32(&claims->bucket_rem[b], rem[b]);
-	qsort_arg(order, st->nparts, sizeof(uint32), heavier_first, weight);
 #ifdef SIFT_TESTING
 	if (st->stats != NULL)
 		pg_atomic_write_u64(&st->stats->first_claim, order[0]);
 #endif
 	claims->order = dp;
-	pfree(weight);
 }
 
 void

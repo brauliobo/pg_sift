@@ -221,6 +221,9 @@ sift_stage_rowbuf_used(const SiftRowBuf *rb)
 
 extern void sift_stage_spill_bucket_name(char *buf, Size len, int bucket_id, int worker_id);
 extern void sift_stage_drop_bucket(SiftF2Stage *st, int bucket_id);
+extern void sift_f2_stage_claim_order(const SiftF2Stage *st, uint32 *order, uint32 *rem);
+extern int	sift_f2_stage_merge_fanin(const SiftF2Stage *st, const SiftF2StageSlice *slices, int k, bool any_spilled);
+extern int	sift_f2_stage_own_fds(Size budget, int k);
 extern void sift_stage_pool_used_add(SiftF2Stage *st, int64 delta);
 extern void sift_stage_stats_add_spill(SiftF2Stage *st, uint64 bytes, uint64 files, uint64 slices);
 
