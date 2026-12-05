@@ -29,6 +29,7 @@
 
 #include "col/f1/am.h"
 #include "col/f1/conn/conn.h"
+#include "col/scope/scope.h"
 #include "core/cmp.h"
 #include "core/memtrack.h"
 #include "core/quarantine/quarantine.h"
@@ -316,15 +317,19 @@ void
 sift_conn_build(Relation heap, Relation index)
 {
 	Oid			origin = RelationGetRelid(index);
-	bool		wanted = sift_conn_children(origin) != NIL;
+	List	   *children = sift_conn_children(origin);
+	AttrNumber	tag_att = InvalidAttrNumber;
 
-	if (!wanted && (origin = sift_col_swap_origin(heap, index, true)) != InvalidOid)
-		wanted = sift_conn_children(origin) != NIL;
-	if (wanted && sift_col_track_on(index))
-	{
-		check_key(heap, index);
-		(void) journal_make(heap, index, InvalidTransactionId, InvalidAttrNumber);
-	}
+	if (children == NIL && (origin = sift_col_swap_origin(heap, index, true)) != InvalidOid)
+		children = sift_conn_children(origin);
+	if (children == NIL || !sift_col_track_on(index))
+		return;
+	check_key(heap, index);
+	/* a REINDEX writes the journal anew (a new file, or the index that replaces origin): its tag column is the one the scopes of its children read it by */
+	foreach_oid(child, children)
+		if (tag_att == InvalidAttrNumber)
+			tag_att = sift_scope_journal_tagatt(child, origin);
+	(void) journal_make(heap, index, InvalidTransactionId, tag_att);
 }
 
 static bool
@@ -597,8 +602,13 @@ tag_wanted(SiftConnTags *tags, const SiftTombLog *log, uint16 flags)
 {
 	uint16		tag = SIFT_TOMB_TAG(flags);
 
-	if (tags == NULL || tag == 0 || tags->att != SIFT_TOMB_KEYS_TAGATT(log->keys.flags))
+	if (tags == NULL)
 		return true;
+	if (tag == 0 || tags->att != SIFT_TOMB_KEYS_TAGATT(log->keys.flags))
+	{
+		tags->saw_untagged = true;
+		return true;
+	}
 	if (tags->fill != NULL)
 	{
 		void		(*fill) (SiftConnTags *, void *) = tags->fill;

@@ -104,6 +104,7 @@ typedef struct SiftConnTags
 {
 	AttrNumber	att;			/* the column the tags are of */
 	bool		all;			/* too many keys: every record is wanted */
+	bool		saw_untagged;	/* a record of no tag of this column was wanted: it may be of any key */
 	uint32		n;				/* the keys in the map */
 	void		(*fill) (struct SiftConnTags *tags, void *arg);	/* sets the keys at the first record that has a tag, for a read that has none to look at (NULL: the map is whole) */
 	void	   *arg;
