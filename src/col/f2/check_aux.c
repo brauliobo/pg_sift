@@ -6,6 +6,7 @@
 
 #include "col/compress.h"
 #include "col/f2/check_aux.h"
+#include "col/f2/defaults.h"
 #include "col/f2/part/format.h"
 #include "col/f2/point_dir.h"
 #include "col/f2/preagg/v2.h"
@@ -46,8 +47,8 @@ check_tid_offsets(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 		uint32		end;
 
 		memcpy(&end, sec + (uint64) g * sizeof(end), sizeof(end));
-		if (end > p->dir[g].data_len)
-			return "the row addresses of a granule end past its bytes";
+		if (end > p->dir[g].data_len || end < offsetof(SiftGranuleHeader, chunks) + ((uint64) p->ncols + 1) * sizeof(SiftChunkRef))
+			return "the row addresses of a granule end past its bytes, or inside its header";
 	}
 	return NULL;
 }
@@ -208,24 +209,122 @@ check_point(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 	return NULL;
 }
 
-/* The sets of distinct values the cells of a cube name lie in the stream of the section */
+/* The strings of the dictionary of the part of column col, 0: the part has none */
+static uint32
+dict_strings(const SiftAuxPart *p, uint16 col)
+{
+	return p->dict_n != NULL && col < p->ncols ? p->dict_n[col] : 0;
+}
+
+/* A set of distinct values of the codes of a dictionary of n strings, or of integers: ascending, inside the dictionary, of the length its mode makes */
 static const char *
-check_cells_dist(const SiftPreaggSecHdr *h, const SiftPreaggCubeDesc *cd, const uint8 *sec, uint64 len, uint32 ncells)
+check_dist_set(const SiftAuxPart *p, const SiftPreaggDistRef *ref, const uint8 *set, uint16 leaf)
+{
+	const uint32 n = dict_strings(p, leaf);
+	const uint32 mb = (ref->count + 3) / 4;
+
+	switch (ref->mode)
+	{
+		case SIFT_PDIST_EMPTY:
+		case SIFT_PDIST_OVERFLOW:
+			return ref->len == 0 ? NULL : "an empty or overflowed set of distinct values of the pre-aggregates holds bytes";
+		case SIFT_PDIST_DICT_BM:
+			if (n == 0 || ref->len != (n + 7) / 8 || ((n & 7) != 0 && (set[ref->len - 1] >> (n & 7)) != 0))
+				return "a bitmap of distinct codes of the pre-aggregates is not one bit for each string of the dictionary";
+			return NULL;
+		case SIFT_PDIST_U32_LIST:
+			if (n == 0 || ref->len == 0 || ref->len % sizeof(uint32) != 0 || ref->len / sizeof(uint32) > SIFT_PAG_DIST_LIST_MAX)
+				return "a list of distinct codes of the pre-aggregates has a length its codes cannot have";
+			for (uint32 i = 0, prev = 0; i < ref->len / sizeof(uint32); i++)
+			{
+				uint32		code;
+
+				memcpy(&code, set + (uint64) i * sizeof(code), sizeof(code));
+				if (code >= n || (i > 0 && code <= prev))
+					return "a list of distinct codes of the pre-aggregates does not ascend inside the dictionary";
+				prev = code;
+			}
+			return NULL;
+		case SIFT_PDIST_I64_LIST:
+			if (ref->count == 0 || ref->count > SIFT_PAG_DIST_LIST_MAX || ref->len != (uint64) ref->count * sizeof(int64) + mb)
+				return "a list of distinct values of the pre-aggregates has a length its values cannot have";
+			for (uint32 i = 1; i < ref->count; i++)
+			{
+				int64		a,
+							b;
+
+				memcpy(&a, set + (uint64) (i - 1) * sizeof(a), sizeof(a));
+				memcpy(&b, set + (uint64) i * sizeof(b), sizeof(b));
+				if (a >= b)
+					return "a list of distinct values of the pre-aggregates does not ascend";
+			}
+			return NULL;
+		default:
+			return "a set of distinct values of the pre-aggregates has a mode this build does not read";
+	}
+}
+
+/* The sets of distinct values the cells of a cube name lie in the stream of the section and hold what their mode says */
+static const char *
+check_cells_dist(const SiftAuxPart *p, const SiftPreaggSecHdr *h, const SiftPreaggCubeDesc *cd, const uint8 *sec, uint64 len, uint32 ncells)
 {
 	const uint32 csize = sift_pag_cell_size(cd);
 	const uint32 nd = sift_pag_cell_ndist(cd);
+	const uint32 per = cd->bin_meas != 0 ? SIFT_PAG_NBINS + 1 : 1;
 
 	for (uint64 i = 0; i < ncells; i++)
 		for (uint32 d = 0; d < nd; d++)
 		{
 			SiftPreaggDistRef ref;
+			const char *err;
 
 			memcpy(&ref, sec + cd->cells_off + (i + 1) * csize - (uint64) (nd - d) * sizeof(ref), sizeof(ref));
-			if (ref.mode > SIFT_PDIST_OVERFLOW)
-				return "a set of distinct values of the pre-aggregates has a mode this build does not read";
 			if (ref.len > 0 && (h->dist_off == 0 || !sift_range_within(ref.off, ref.len, len - h->dist_off)))
 				return "a set of distinct values of the pre-aggregates lies past their end";
+			if ((err = check_dist_set(p, &ref, sec + h->dist_off + ref.off, cd->dist_leaf[d / per])) != NULL)
+				return err;
 		}
+	return NULL;
+}
+
+/* The leaves and kinds of a cube are of the part */
+static const char *
+check_cube_leaves(const SiftAuxPart *p, const SiftPreaggCubeDesc *cd)
+{
+	for (int d = 0; d < cd->ndims; d++)
+		if (cd->dim_leaf[d] >= p->ncols || cd->dim_kind[d] < SIFT_PDIM_INT64 || cd->dim_kind[d] > SIFT_PDIM_NULLFLAG ||
+			(cd->dim_kind[d] == SIFT_PDIM_DICT32 && dict_strings(p, cd->dim_leaf[d]) == 0))
+			return "a dimension of a cube of the pre-aggregates is no column of the part, or of a kind it cannot be";
+	for (int m = 0; m < cd->nmeasures; m++)
+		if (cd->meas_leaf[m] >= p->ncols || cd->meas_kind[m] < SIFT_PMEAS_INT64 || cd->meas_kind[m] > SIFT_PMEAS_F8)
+			return "a measure of a cube of the pre-aggregates is no column of the part, or of a kind it cannot be";
+	for (int d = 0; d < cd->ndistinct; d++)
+		if (cd->dist_leaf[d] >= p->ncols)
+			return "a set of distinct values of a cube of the pre-aggregates is of no column of the part";
+	return NULL;
+}
+
+/* The keys of the cells of a cube: a NULL of a dimension it has, a code inside the dictionary of a string, a flag of NULLs that is 0 or 1 */
+static const char *
+check_cells_keys(const SiftAuxPart *p, const SiftPreaggCubeDesc *cd, const uint8 *sec, uint32 ncells)
+{
+	for (uint32 i = 0; i < ncells; i++)
+	{
+		SiftPreaggGroupHdr gh;
+
+		memcpy(&gh, sec + cd->cells_off + (uint64) i * sift_pag_cell_size(cd), sizeof(gh));
+		if ((gh.dim_null_mask >> cd->ndims) != 0)
+			return "a cell of the pre-aggregates has a NULL of a dimension its cube does not have";
+		for (int d = 0; d < cd->ndims; d++)
+		{
+			const int64 k = gh.keys[d];
+
+			if (gh.dim_null_mask & (1 << d))
+				continue;
+			if ((cd->dim_kind[d] == SIFT_PDIM_DICT32 && (k < 0 || k >= dict_strings(p, cd->dim_leaf[d]))) || (cd->dim_kind[d] == SIFT_PDIM_NULLFLAG && (k < 0 || k > 1)))
+				return "a cell of the pre-aggregates has a key its dimension cannot hold";
+		}
+	}
 	return NULL;
 }
 
@@ -257,7 +356,8 @@ check_preagg(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 			return "the first cells of the granules of a cube do not ascend from 0";
 		if (!sift_range_within(cd.cells_off, (uint64) ncells * sift_pag_cell_size(&cd), len))
 			return "the cells of a cube of the pre-aggregates lie past their end";
-		if ((err = check_cells_dist(&h, &cd, sec, len, ncells)) != NULL)
+		if ((err = check_cube_leaves(p, &cd)) != NULL || (err = check_cells_keys(p, &cd, sec, ncells)) != NULL ||
+			(err = check_cells_dist(p, &h, &cd, sec, len, ncells)) != NULL)
 			return err;
 	}
 	return NULL;
@@ -312,6 +412,18 @@ sift_aux_schema(const SiftAuxPart *p, const uint8 *sec, uint64 len, SiftAuxSchem
 	return NULL;
 }
 
+static const char *
+check_schema_defaults(const SiftAuxPart *p, const uint8 *sec, uint64 len)
+{
+	SiftSchemaDefaults *d;
+	SiftDefaultsStatus st = sift_defaults_decode(sec, len, &d);
+
+	if (st != SIFT_DEFAULTS_OK)
+		return sift_defaults_status_text(st);
+	sift_defaults_free(d);
+	return NULL;
+}
+
 typedef const char *(*AuxCheck) (const SiftAuxPart *p, const uint8 *sec, uint64 len);
 
 static const struct
@@ -331,6 +443,7 @@ static const struct
 	{SEC_KEY_MARKS, check_key_marks},
 	{SEC_COL_STATS, check_col_stats},
 	{SEC_POINT, check_point},
+	{SEC_SCHEMA_DEFAULTS, check_schema_defaults},
 };
 
 bool

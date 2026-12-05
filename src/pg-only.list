@@ -537,6 +537,10 @@ col/f2/check.c
 col/f2/check_aux.c
 col/f2/check_aux.h
 col/f2/check_blocks.c
+col/f2/check_chunks.c
+col/f2/check_int.h
+col/f2/check_objects.c
+col/f2/check_test.c
 col/f2/choices.c
 col/f2/choices.h
 col/f2/cluster.c
