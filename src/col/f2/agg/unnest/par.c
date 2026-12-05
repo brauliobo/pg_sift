@@ -248,7 +248,7 @@ next_chunk(UnPar *r, UnCursor *cur, UnChunk *chunk)
 
 		if (selected)
 			for (int c = 0; c < r->ncols; c++)
-				row_bytes += string_bytes(&b->col[c], row);
+				row_bytes += string_bytes(&cur->cols[c], row);
 		if (progress && bytes + row_bytes > CHUNK_STR_BYTES)
 			break;
 		bytes += row_bytes;
