@@ -1,8 +1,8 @@
 /*
  * col/f2/cube/merge_par.c - shared parallel key-range scope merge engine (merge_par.h).
  *
- * Leader partitions [0, pm->nkeys) into skew-weighted contiguous key-range items, isolating
- * heavy keys (> total_l1 / (2 * np)) into 1-key items and sorting the work-steal order by
+ * Leader partitions [0, pm->nkeys) into skew-weighted contiguous key-range items (a key weighs its nodes and
+ * months, four times when several sources hold it), isolating heavy keys (> total / (2 * np)) into 1-key items and sorting the work-steal order by
  * descending weight so mega-keys start at T=0. Participants steal items via atomic counter,
  * stream-merge each key range into a per-item SharedFileSet shard with O(1) L1 RAM, and
  * after the barrier the leader stitches shards 0..nitems-1 in ascending key order by copying
@@ -74,14 +74,38 @@ order_desc_cmp(const void *a, const void *b, void *arg)
 	return ia < ib ? -1 : (ia > ib ? 1 : 0);
 }
 
+/* The merge cost of key o: its nodes and months in every source that holds it, four times over when several hold it (a join, not a copy) */
+static uint64
+key_weight(const SiftScopeMergeJob *job, uint32 o, uint32 *cursor, SiftScopeL2Root *rbuf)
+{
+	const int64 key = job->pm->scope_keys[o];
+	uint64		w = 0;
+	uint32		nhave = 0;
+
+	for (uint32 s = 0; s < job->nsrc; s++)
+	{
+		const SiftScopeMeta *m = job->src[s].meta;
+		const SiftScopeL2Root *r = cursor[s] < m->hdr.nkeys ? sift_scope_root_at(m, cursor[s], &rbuf[s]) : NULL;
+
+		if (r != NULL && r->scope_key == key)
+		{
+			w += Max(r->l1_count, 1) + r->nmonths;
+			nhave++;
+			cursor[s]++;
+		}
+	}
+	return nhave > 1 ? 4 * w : w;
+}
+
 bool
 sift_scope_par_merge_plan(const SiftScopeMergeJob *job, int np, SiftScopeParMergePlan *plan)
 {
 	const SiftScopeMeta *m0;
 	uint64		total_l1 = 0;
+	uint64		total_w = 0;
 	uint64		total_l0 = 0;
 	uint64		heavy_thresh;
-	uint64		rem_l1;
+	uint64		rem_w;
 	uint32		target_items;
 	uint32		max_items;
 	uint32		total_grans;
@@ -122,29 +146,24 @@ sift_scope_par_merge_plan(const SiftScopeMergeJob *job, int np, SiftScopeParMerg
 	target_items = Min(max_items, (uint32) (12 * np));
 	if (target_items < 2)
 		return false;
-	heavy_thresh = Max((uint64) 1, total_l1 / (uint64) (2 * np));
-	rem_l1 = total_l1;
+	for (uint32 o = 0; o < job->pm->nkeys; o++)
+	{
+		CHECK_FOR_INTERRUPTS();
+		total_w += key_weight(job, o, cursor, rbuf);
+	}
+	memset(cursor, 0, sizeof(cursor));
+	heavy_thresh = Max((uint64) 1, total_w / (uint64) (2 * np));
+	rem_w = total_w;
 
 	for (uint32 o = 0; o < job->pm->nkeys; o++)
 	{
-		const int64 key = job->pm->scope_keys[o];
-		uint64		w = 0;
 		uint32		rem_slots = nitems < target_items ? target_items - nitems : 1;
-		uint64		target_w = Max((uint64) 1, (rem_l1 + rem_slots - 1) / rem_slots);
+		uint64		target_w = Max((uint64) 1, (rem_w + rem_slots - 1) / rem_slots);
+		uint64		w;
 
 		CHECK_FOR_INTERRUPTS();
-		for (uint32 s = 0; s < job->nsrc; s++)
-		{
-			const SiftScopeMeta *m = job->src[s].meta;
-			const SiftScopeL2Root *r = cursor[s] < m->hdr.nkeys ? sift_scope_root_at(m, cursor[s], &rbuf[s]) : NULL;
-
-			if (r != NULL && r->scope_key == key)
-			{
-				w += r->l1_count > 0 ? r->l1_count : 1;
-				cursor[s]++;
-			}
-		}
-		rem_l1 = w < rem_l1 ? rem_l1 - w : 0;
+		w = key_weight(job, o, cursor, rbuf);
+		rem_w = w < rem_w ? rem_w - w : 0;
 
 		if (w > heavy_thresh)
 		{

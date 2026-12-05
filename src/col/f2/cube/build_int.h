@@ -1,5 +1,5 @@
 /*
- * col/f2/cube/build_int.h - what build.c (the granules, the nodes) and evict.c (the budget: evict open nodes, spill month cubes) of the summary
+ * col/f2/cube/build_int.h - what build.c (the granules, the nodes) and evict.c (the budget: evict open nodes, drop month cubes) of the summary
  * build share: the accumulators of a key and the state of one build.
  */
 #ifndef SIFT_COL_SCOPE_BUILD_INT_H
@@ -9,13 +9,6 @@
 
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/wire.h"
-
-/* Where a spill of the month cubes of level 2 of a key begins in the spill file of the build; file -1: none */
-typedef struct SpillAt
-{
-	int			file;
-	off_t		off;
-} SpillAt;
 
 typedef struct KeyExclAcc
 {
@@ -57,7 +50,7 @@ typedef struct KeyAcc
 	Size		est_base;		/* the bytes the accumulators of the key hold, in three parts: what stays, the open node, the month cubes of level 2 */
 	Size		est_open;
 	Size		est_l2m;
-	SpillAt		spill;			/* the latest spill of the month cubes of level 2 (evict.c, SpillHead) */
+	bool		l2_from_l1;		/* the month/day cubes of level 2 left memory: the end sums them from the key's level-1 nodes */
 } KeyAcc;
 
 typedef struct NodeRec
@@ -86,7 +79,6 @@ struct SiftScopeBuild
 	SiftMaxHeap open;			/* keys with >= SIFT_SCOPE_L1_MIN refs in their open node, largest on top */
 	SiftMaxHeap open_small;		/* keys with < SIFT_SCOPE_L1_MIN refs in their open node, largest on top */
 	SiftMaxHeap l2m_heap;		/* keys with level-2 month/day cubes in memory, largest est_l2m on top */
-	BufFile    *spills;			/* the month cubes of level 2 that went out of memory */
 	const SiftScopeGranMask *mask;
 	SiftScopePool l0pool;
 	SiftScopeL0SliceEntry *slices;
@@ -132,11 +124,9 @@ extern void sift_sbld_l1_push_rows(SiftScopeBuild *b, KeyAcc *k, const SiftScope
 extern void sift_sbld_l1_materialize(SiftScopeBuild *b, KeyAcc *k);
 /* Brings the bytes the build counts for a key and the eviction heaps up to what the key holds now */
 extern void sift_sbld_account(SiftScopeBuild *b, KeyAcc *k);
-/* The month cubes of level 2 of a key that went to the spill file come back into its table */
-extern void sift_sbld_unspill(SiftScopeBuild *b, KeyAcc *k);
-/* Brings the accumulators back under the budget: flushes open nodes, then spills month cubes */
+/* Brings the accumulators back under the budget: flushes open nodes, then drops month cubes that the level-1 nodes hold */
 extern void sift_sbld_evict_if_over(SiftScopeBuild *b);
-/* MemoryContext reset callback closing spill/pool BufFiles and entity-month state on abort */
+/* MemoryContext reset callback closing pool BufFiles and entity-month state on abort */
 extern void sift_scope_build_reset_cb(void *arg);
 
 #endif							/* SIFT_COL_SCOPE_BUILD_INT_H */

@@ -220,7 +220,6 @@ key_acc(SiftScopeBuild *b, uint32 ord)
 			k->ring[q].depth = b->depth[q];
 		k->ord = ord;
 		k->scope_key = b->pm->scope_keys[ord];
-		k->spill.file = -1;
 		sift_scube_init(&k->l1_all, sh);
 		sift_scube_init(&k->l2_all, sh);
 		sift_smonth_init(&k->l1_months);
@@ -388,19 +387,24 @@ open_node_reset(SiftScopeBuild *b, KeyAcc *k, bool release)
 void
 sift_sbld_fold_l1_to_l2(SiftScopeBuild *b, KeyAcc *k)
 {
+	const bool	excl = k->l1_excl != NULL && k->l1_excl->all.row_count > 0;
+
 	sift_scube_merge(&k->l2_all, &k->l1_all, NULL);
+	if (excl && k->excl == NULL)
+	{
+		k->excl = palloc0(sizeof(KeyExclAcc));
+		sift_scube_init(&k->excl->all, b->spec.shape);
+		sift_smonth_init(&k->excl->months);
+		sift_sday_init(&k->excl->days);
+	}
+	if (excl)
+		sift_scube_merge(&k->excl->all, &k->l1_excl->all, NULL);
+	if (k->l2_from_l1)
+		return;
 	sift_smonth_merge(&k->l2_months, b->spec.shape, &k->l1_months, NULL);
 	sift_sday_merge(&k->l2_days, b->spec.shape, &k->l1_days, NULL);
-	if (k->l1_excl != NULL && k->l1_excl->all.row_count > 0)
+	if (excl)
 	{
-		if (k->excl == NULL)
-		{
-			k->excl = palloc0(sizeof(KeyExclAcc));
-			sift_scube_init(&k->excl->all, b->spec.shape);
-			sift_smonth_init(&k->excl->months);
-			sift_sday_init(&k->excl->days);
-		}
-		sift_scube_merge(&k->excl->all, &k->l1_excl->all, NULL);
 		sift_smonth_merge(&k->excl->months, b->spec.shape, &k->l1_excl->months, NULL);
 		sift_sday_merge(&k->excl->days, b->spec.shape, &k->l1_excl->days, NULL);
 	}

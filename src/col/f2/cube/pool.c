@@ -81,7 +81,10 @@ pool_append_file(SiftScopePool *p, const char *src, uint64 len)
 		src += take;
 		len -= take;
 		if (p->wlen == SIFT_SCPOOL_BLK)
+		{
 			pool_flush_block(p);
+			CHECK_FOR_INTERRUPTS();
+		}
 	}
 }
 
