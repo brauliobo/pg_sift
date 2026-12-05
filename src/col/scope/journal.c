@@ -357,6 +357,7 @@ group_members(const ScopeJournals *J, const SiftConnKeys *groups, Snapshot snap,
 	if (groups->n == 0)
 		return;
 	p = sift_conn_probe_begin_on(CurrentMemoryContext, J->rel[2], J->via_btree, J->via, snap);
+	sift_conn_probe_reads(p, J->member, InvalidAttrNumber);
 	sift_conn_probe_open(p, &s);
 	for (uint32 i = 0; i < groups->n && !ms->over; i++)
 		sift_conn_probe_key(p, &s, groups->keys[i], member_of_group, arg);
@@ -610,7 +611,7 @@ hop_tagatt(const SiftScopeSpec *s, int j, Oid home, Relation heap, Relation inde
 		return InvalidAttrNumber;
 	a = get_attnum(RelationGetRelid(heap), r->a);
 	b = get_attnum(RelationGetRelid(heap), r->b);
-	if (index->rd_index->indkey.values[0] != (j == 2 ? b : a) || sift_conn_index_column(index, j == 2 ? a : b) == InvalidAttrNumber)
+	if (a <= 0 || b <= 0 || index->rd_index->indkey.values[0] != (j == 2 ? b : a) || sift_conn_index_column(index, j == 2 ? a : b) == InvalidAttrNumber)
 		return InvalidAttrNumber;
 	return j == 2 ? a : b;
 }
@@ -642,21 +643,29 @@ owner_scope_text(Oid owner, Oid am, Oid *fact)
 }
 
 /*
- * The column the first scope of owner that journals the relation heap by the first column of the journal index tags its records by (0: none does): a REINDEX of the journal, plain or concurrent,
+ * The column the first scope of owner that journals the relation heap by the first column of the journal index tags its records by (0: none does, or the index tracks no ctid: no scope
+ * journal); a REINDEX of the journal, plain or concurrent,
  * keeps it. It reads the catalogs only, and locks nothing: the owner, its table and the other relations of its scopes may be dropped or rebuilt by other sessions meanwhile.
  */
 AttrNumber
 sift_scope_journal_tagatt(Oid owner, Relation heap, Relation index)
 {
-	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "sift scope journal tag", ALLOCSET_SMALL_SIZES);
-	MemoryContext old = MemoryContextSwitchTo(cx);
-	Oid			fact = InvalidOid;
-	char	   *text = owner_scope_text(owner, index->rd_rel->relam, &fact);
+	MemoryContext cx,
+				old;
+	Oid			fact = InvalidOid,
+				home;
+	char	   *text;
 	const char *err = NULL;
-	SiftScopeSpecs *specs = text != NULL && strcmp(text, "off") != 0 ? sift_scope_parse(text, &err) : NULL;
-	Oid			home = OidIsValid(fact) ? get_rel_namespace(fact) : InvalidOid;
+	SiftScopeSpecs *specs;
 	AttrNumber	att = InvalidAttrNumber;
 
+	if (!sift_col_track_ctid(index))
+		return InvalidAttrNumber;
+	cx = AllocSetContextCreate(CurrentMemoryContext, "sift scope journal tag", ALLOCSET_SMALL_SIZES);
+	old = MemoryContextSwitchTo(cx);
+	text = owner_scope_text(owner, index->rd_rel->relam, &fact);
+	specs = text != NULL && strcmp(text, "off") != 0 ? sift_scope_parse(text, &err) : NULL;
+	home = OidIsValid(fact) ? get_rel_namespace(fact) : InvalidOid;
 	for (int i = 0; specs != NULL && i < specs->n && att == InvalidAttrNumber; i++)
 		for (int j = 0; j < sift_scope_njournals(specs->s[i]) && att == InvalidAttrNumber; j++)
 			att = hop_tagatt(specs->s[i], j, home, heap, index);

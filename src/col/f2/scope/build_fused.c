@@ -65,7 +65,10 @@ prepare(Relation heap, Relation index, SiftF2Store *store, int ord, Snapshot sna
 		return false;
 	*pm = sift_f2s_build_pairs(heap, index, cfg, snap, sift_f2s_key_map(heap, index, cfg->spec, true));
 	if ((*pm)->probe != NULL)
+	{
+		sift_spm_free(*pm);
 		return false;
+	}
 	sift_f2s_spec_init(index, store, cfg, snap, sift_manifest_new_gen(index, 1), spec);
 	return true;
 }

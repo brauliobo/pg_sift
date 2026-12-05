@@ -27,7 +27,6 @@ src/col/f1/keycols/keycols.c	write_options	unreachable	the OID is the constant o
 src/col/f2/scope/cur.c	index_heard	guarded	the OID is indrelid of the scoped index the statement holds open, whose table the planner or executor locked first; table_open raises for a missing relation
 src/col/f2/scope/probe.c	member_leads	guarded	the btree is the one the index recorded for its scope (sift_scope_relation_index raises when there is none); the index depends on it, and the pair relation it indexes is open and locked by the caller, so DROP INDEX of the btree waits
 src/col/f2/scope/probe.c	source_open	guarded	the btree is the one the index recorded for its scope (sift_scope_relation_index raises when there is none); the index depends on it, and the pair relation it indexes is open and locked by the caller, so DROP INDEX of the btree waits
-src/col/f2/scope/probe.c	survey_pass	guarded	the btree is the one the index recorded for its scope (sift_scope_relation_index raises when there is none); the index depends on it, and the pair relation it indexes is open and locked by the caller, so DROP INDEX of the btree waits
 src/col/keystore/rel.c	each_store	unreachable	the OID is the constant of a system catalog, which cannot be dropped
 src/col/keystore/rel.c	index_depends_on	unreachable	the OID is the constant of a system catalog, which cannot be dropped
 src/col/keystore/rel.c	init_store	guarded	the store is the relation this transaction just created or found depending on the open heap (the callers in this file): it cannot be dropped before the heap lock is released

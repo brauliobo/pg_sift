@@ -20,8 +20,8 @@
 #include "utils/snapmgr.h"
 
 #include "col/api/journal.h"
+#include "col/ixscan.h"
 #include "col/f2/scope/int.h"
-#include "col/f2/scope/ixscan.h"
 #include "col/f2/scope/mem.h"
 #include "col/f2/scope/spool.h"
 #include "col/scope/scope.h"
@@ -43,7 +43,7 @@ scan_pairs(Oid btree, Relation rel, AttrNumber a, SiftKeyMap *ma, AttrNumber b, 
 	Relation	ix = index_open(btree, AccessShareLock);
 	const Oid	ta = TupleDescAttr(rel->rd_att, a - 1)->atttypid,
 				tb = TupleDescAttr(rel->rd_att, b - 1)->atttypid;
-	SiftF2sIxScan s;
+	SiftIxScan s;
 	Datum		x,
 				y;
 	bool		na,
@@ -53,9 +53,9 @@ scan_pairs(Oid btree, Relation rel, AttrNumber a, SiftKeyMap *ma, AttrNumber b, 
 		sift_keymap_hold(ma);
 	if (mb != NULL)
 		sift_keymap_hold(mb);
-	sift_f2s_ixscan_init(&s, rel, ix, snap, 0, a, b);
-	sift_f2s_ixscan_rescan(&s, NULL);
-	while (sift_f2s_ixscan_next(&s, &x, &na, &y, &nb))
+	sift_ixscan_init2(&s, rel, ix, snap, 0, a, b);
+	sift_ixscan_rescan(&s, NULL);
+	while (sift_ixscan_next(&s, &x, &na, &y, &nb))
 	{
 		CHECK_FOR_INTERRUPTS();
 		if (!na && !nb)
@@ -71,7 +71,7 @@ scan_pairs(Oid btree, Relation rel, AttrNumber a, SiftKeyMap *ma, AttrNumber b, 
 		sift_keymap_release(mb);
 	if (ma != NULL)
 		sift_keymap_release(ma);
-	sift_f2s_ixscan_end(&s);
+	sift_ixscan_end(&s);
 	index_close(ix, NoLock);
 }
 
@@ -379,7 +379,7 @@ same_predicate(Relation rel, Relation a, Relation b, AttrNumber key, AttrNumber 
 static bool
 covers(Relation ix, AttrNumber key, AttrNumber cover)
 {
-	return cover == InvalidAttrNumber || (sift_f2s_ix_att_pos(ix, key) > 0 && sift_f2s_ix_att_pos(ix, cover) > 0);
+	return cover == InvalidAttrNumber || (sift_ix_att_pos(ix, key) > 0 && sift_ix_att_pos(ix, cover) > 0);
 }
 
 /* A btree of rel led by key with the rows of btree: one that also holds cover when there is one, else the first; open, or NULL */
@@ -483,7 +483,7 @@ budget_exceeded(const ProbeBudget *b)
 /* The a of the rows of a btree led by b, for one b at a time: from the probe cache of the backend while the read is not SERIALIZABLE (whose probes take the predicate locks), else the btree */
 typedef struct Prober
 {
-	SiftF2sIxScan s;
+	SiftIxScan s;
 	Form_pg_attribute a,
 				b;
 	SiftKeyMap *ma,
@@ -505,7 +505,7 @@ prober_init(Prober *pr, Relation rel, Relation ix, Form_pg_attribute a, Form_pg_
 {
 	*pr = (Prober) {.a = a,.b = b,.ma = ma,.mb = mb,.budget = budget,.keys = keys,.nkeys = nkeys,
 		.cacheable = ma == NULL && mb == NULL && snap != NULL && snap->snapshot_type == SNAPSHOT_MVCC && !IsolationIsSerializable()};
-	sift_f2s_ixscan_init(&pr->s, rel, ix, snap, 1, a->attnum, b->attnum);
+	sift_ixscan_init2(&pr->s, rel, ix, snap, 1, a->attnum, b->attnum);
 	sift_scope_key_eq_init(&pr->sk, 1, b->atttypid, b->attcollation, 0);
 	if (mb != NULL)
 		sift_keymap_hold(mb);
@@ -522,7 +522,7 @@ prober_end(Prober *pr)
 		sift_keymap_release(pr->ma);
 	if (pr->mb != NULL)
 		sift_keymap_release(pr->mb);
-	sift_f2s_ixscan_end(&pr->s);
+	sift_ixscan_end(&pr->s);
 }
 
 static bool
@@ -556,8 +556,8 @@ prober_key(Prober *pr, int64 key, ProbeSink sink, void *arg)
 	if (prober_cached(pr, key, sink, arg, &over))
 		return !over;
 	pr->sk.sk_argument = sift_scope_key_datum(pr->b->atttypid, pr->mb, key);
-	sift_f2s_ixscan_rescan(&pr->s, &pr->sk);
-	while (sift_f2s_ixscan_next(&pr->s, &x, &na, &y, &nb))
+	sift_ixscan_rescan(&pr->s, &pr->sk);
+	while (sift_ixscan_next(&pr->s, &x, &na, &y, &nb))
 	{
 		int64		code;
 

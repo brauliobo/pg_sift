@@ -822,8 +822,6 @@ col/f2/scope/ent_batch.c
 col/f2/scope/hot_cache.c
 col/f2/scope/hot_cache.h
 col/f2/scope/int.h
-col/f2/scope/ixscan.c
-col/f2/scope/ixscan.h
 col/f2/scope/lz4file.c
 col/f2/scope/lz4file.h
 col/f2/scope/map_meas.c
@@ -974,6 +972,8 @@ col/granule/put.c
 col/granule/tid.c
 col/granule/tstride.h
 col/granule/vec.c
+col/ixscan.c
+col/ixscan.h
 col/jsonb.c
 col/keystore/
 col/leafshm.c

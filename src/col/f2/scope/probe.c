@@ -11,13 +11,12 @@
 #include "access/skey.h"
 #include "access/stratnum.h"
 #include "access/table.h"
-#include "access/tableam.h"
 #include "catalog/pg_type_d.h"
-#include "executor/tuptable.h"
 #include "miscadmin.h"
 #include "utils/fmgroids.h"
 
 #include "col/f2/part/idx.h"
+#include "col/ixscan.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/mem.h"
 #include "col/f2/scope/spool.h"
@@ -61,9 +60,9 @@ typedef struct PairSource
 {
 	Relation	rel;
 	Relation	ix;
-	IndexScanDesc scan;			/* one key: the member */
-	IndexScanDesc range;		/* two keys: the least and the greatest member */
-	TupleTableSlot *slot;
+	SiftIxScan scan;			/* one key: the member */
+	SiftIxScan range;		/* two keys: the least and the greatest member */
+	AttrNumber	member;
 	AttrNumber	key;
 	Oid			mtype;
 	Oid			ktype;
@@ -117,12 +116,14 @@ source_member_keys(void *arg, int64 member, const int64 **keys)
 	if (member >= s->ops.min && member <= s->ops.max)
 	{
 		ScanKeyEntryInitialize(&skey, 0, 1, BTEqualStrategyNumber, InvalidOid, InvalidOid, s->ops.eq, int_datum(s->mtype, member));
-		index_rescan(s->scan, &skey, 1, NULL, 0);
-		while (index_getnext_slot(s->scan, ForwardScanDirection, s->slot))
-		{
-			bool		isnull;
-			const Datum key = slot_getattr(s->slot, s->key, &isnull);
+		Datum		m,
+					key;
+		bool		nm,
+					isnull;
 
+		sift_ixscan_rescan(&s->scan, &skey);
+		while (sift_ixscan_next(&s->scan, &m, &nm, &key, &isnull))
+		{
 			CHECK_FOR_INTERRUPTS();
 			if (!isnull)
 				keys_add(s, n++, sift_scope_key_code(s->ktype, s->km, key));
@@ -140,15 +141,19 @@ source_range_hits(void *arg, int64 lo, int64 hi)
 	PairSource *s = arg;
 	ScanKeyData skey[2];
 	MemoryContext old;
-	bool		hit;
+	Datum		m,
+				k;
+	bool		nm,
+				nk,
+				hit;
 
 	if (lo > hi || hi < s->ops.min || lo > s->ops.max)
 		return false;
 	ScanKeyEntryInitialize(&skey[0], 0, 1, BTGreaterEqualStrategyNumber, InvalidOid, InvalidOid, s->ops.ge, int_datum(s->mtype, Max(lo, s->ops.min)));
 	ScanKeyEntryInitialize(&skey[1], 0, 1, BTLessEqualStrategyNumber, InvalidOid, InvalidOid, s->ops.le, int_datum(s->mtype, Min(hi, s->ops.max)));
 	old = MemoryContextSwitchTo(s->cx);
-	index_rescan(s->range, skey, 2, NULL, 0);
-	hit = index_getnext_slot(s->range, ForwardScanDirection, s->slot);
+	sift_ixscan_rescan(&s->range, skey);
+	hit = sift_ixscan_next(&s->range, &m, &nm, &k, &nk);
 	MemoryContextSwitchTo(old);
 	return hit;
 }
@@ -158,9 +163,8 @@ source_close(void *arg)
 {
 	PairSource *s = arg;
 
-	ExecDropSingleTupleTableSlot(s->slot);
-	index_endscan(s->scan);
-	index_endscan(s->range);
+	sift_ixscan_end(&s->scan);
+	sift_ixscan_end(&s->range);
 	index_close(s->ix, NoLock);
 	table_close(s->rel, NoLock);
 	if (s->keys != NULL)
@@ -236,19 +240,18 @@ survey_run(Survey *sv)
 
 /* The rows of the btree in its order: sv NULL, the keys are only met, so that a writer's map holds every one of them */
 static void
-survey_pass(PairSource *s, Oid btree, AttrNumber member, Snapshot snap, Survey *sv)
+survey_pass(PairSource *s, Snapshot snap, Survey *sv)
 {
-	Relation	ix = index_open(btree, AccessShareLock);
-	IndexScanDesc scan = sift_index_beginscan(s->rel, ix, snap, 0);
-	TupleTableSlot *slot = table_slot_create(s->rel, NULL);
+	SiftIxScan scan;
+	Datum		m,
+				k;
+	bool		nm,
+				nk;
 
-	index_rescan(scan, NULL, 0, NULL, 0);
-	while (index_getnext_slot(scan, ForwardScanDirection, slot))
+	sift_ixscan_init2(&scan, s->rel, s->ix, snap, 0, s->member, s->key);
+	sift_ixscan_rescan(&scan, NULL);
+	while (sift_ixscan_next(&scan, &m, &nm, &k, &nk))
 	{
-		bool		nm,
-					nk;
-		const Datum m = slot_getattr(slot, member, &nm),
-					k = slot_getattr(slot, s->key, &nk);
 		int64		kcode,
 					mcode;
 
@@ -266,9 +269,7 @@ survey_pass(PairSource *s, Oid btree, AttrNumber member, Snapshot snap, Survey *
 	}
 	if (sv != NULL && sv->nrun > 0)
 		survey_run(sv);
-	ExecDropSingleTupleTableSlot(slot);
-	index_endscan(scan);
-	index_close(ix, NoLock);
+	sift_ixscan_end(&scan);
 }
 
 static PairSource *
@@ -278,6 +279,7 @@ source_open(Relation rel, Oid btree, AttrNumber member, AttrNumber key, SiftKeyM
 
 	s->rel = rel;
 	s->ix = index_open(btree, AccessShareLock);
+	s->member = member;
 	s->key = key;
 	s->mtype = TupleDescAttr(rel->rd_att, member - 1)->atttypid;
 	s->ktype = TupleDescAttr(rel->rd_att, key - 1)->atttypid;
@@ -285,9 +287,8 @@ source_open(Relation rel, Oid btree, AttrNumber member, AttrNumber key, SiftKeyM
 	s->km = km;
 	s->multiset = multiset;
 	s->cx = CurrentMemoryContext;
-	s->scan = sift_index_beginscan(rel, s->ix, snap, 1);
-	s->range = sift_index_beginscan(rel, s->ix, snap, 2);
-	s->slot = table_slot_create(rel, NULL);
+	sift_ixscan_init2(&s->scan, rel, s->ix, snap, 1, member, key);
+	sift_ixscan_init2(&s->range, rel, s->ix, snap, 2, member, key);
 	return s;
 }
 
@@ -388,7 +389,7 @@ sift_f2s_build_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Sn
 	if (km != NULL)
 	{
 		sift_keymap_collect(km, true);
-		survey_pass(s, btree, member, snap, NULL);
+		survey_pass(s, snap, NULL);
 		sift_keymap_collect(km, false);
 	}
 	probe = palloc0(sizeof(SiftScopePairProbe));
@@ -401,7 +402,7 @@ sift_f2s_build_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Sn
 	sv.probe = probe;
 	sv.s = s;
 	old = MemoryContextSwitchTo(mem.root_cx);
-	survey_pass(s, btree, member, snap, &sv);
+	survey_pass(s, snap, &sv);
 	MemoryContextSwitchTo(old);
 	keys = set_keys(&sv, &nkeys);
 	sift_mem_end(&mem);

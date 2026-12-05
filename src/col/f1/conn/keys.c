@@ -10,15 +10,12 @@
 #include "access/relation.h"
 #include "access/table.h"
 #include "access/tableam.h"
-#include "access/visibilitymap.h"
-#include "catalog/pg_am_d.h"
 #include "catalog/pg_type_d.h"
 #include "access/genam.h"
 #include "catalog/index.h"
 #include "executor/executor.h"
 #include "executor/tuptable.h"
 #include "miscadmin.h"
-#include "storage/predicate.h"
 #include "utils/snapmgr.h"
 
 #include "col/am.h"
@@ -135,65 +132,26 @@ sift_conn_pred_end(SiftConnPred *pr)
 	*pr = (SiftConnPred) {0};
 }
 
-/* The position of the table's column att in the btree */
-static int
-btree_pos(Relation idx, AttrNumber att)
-{
-	for (int j = 0; j < idx->rd_index->indnkeyatts; j++)
-		if (idx->rd_index->indkey.values[j] == att)
-			return j + 1;
-	Assert(false);
-	return 0;
-}
-
-/* The integer key of the column at position pos of the index tuple, false for a NULL */
-static bool
-itup_key(IndexScanDesc scan, int pos, SiftKeyMap *km, int64 *k)
-{
-	bool		isnull;
-	Datum		d = index_getattr(scan->xs_itup, pos, scan->xs_itupdesc, &isnull);
-
-	return !isnull && value_key(TupleDescAttr(scan->xs_itupdesc, pos - 1)->atttypid, d, km, k);
-}
-
-/* The rows of the btree, which holds both columns, as an index only scan reads them: the entries of its partial predicate are its rows, and the heap is asked only for those on a page the map does not hold all-visible */
+/* The rows of the btree, which holds both columns, as an index only scan reads them where it can (col/ixscan.h): the entries of its partial predicate are its rows */
 static void
 scan_btree_keys(Relation rel, Oid btree, AttrNumber key, SiftKeyMap *km1, AttrNumber key2, SiftKeyMap *km2, Snapshot snap, SiftConnKeyFn f, void *arg)
 {
 	Relation	idx = index_open(btree, AccessShareLock);
-	IndexScanDesc scan = sift_index_beginscan(rel, idx, snap, 0);
-	TupleTableSlot *slot = table_slot_create(rel, NULL);
-	Buffer		vmbuf = InvalidBuffer;
-	int			pos = btree_pos(idx, key),
-				pos2 = key2 == InvalidAttrNumber ? 0 : btree_pos(idx, key2);
-	bool		ios = rel->rd_rel->relam == HEAP_TABLE_AM_OID && snap->snapshot_type == SNAPSHOT_MVCC;
+	const AttrNumber atts[] = {key, key2};
+	SiftIxScan	s;
 
-	scan->xs_want_itup = ios;
-	index_rescan(scan, NULL, 0, NULL, 0);
-	for (ItemPointer tid; (tid = index_getnext_tid(scan, ForwardScanDirection)) != NULL;)
+	sift_ixscan_init(&s, rel, idx, snap, 0, atts, key2 == InvalidAttrNumber ? 1 : 2);
+	sift_ixscan_rescan(&s, NULL);
+	for (TupleTableSlot *slot; (slot = sift_ixscan_next_slot(&s)) != NULL;)
 	{
-		BlockNumber blk = ItemPointerGetBlockNumber(tid);
 		int64		k,
 					k2 = 0;
 
-		if (ios && VM_ALL_VISIBLE(rel, blk, &vmbuf))
-		{
-			PredicateLockPage(rel, blk, snap);
-			if (itup_key(scan, pos, km1, &k) && (pos2 == 0 || itup_key(scan, pos2, km2, &k2)))
-				f(arg, k, k2);
-		}
-		else
-			do
-			{
-				if (index_fetch_heap(scan, slot) && sift_conn_slot_code(slot, key, km1, &k) && (key2 == InvalidAttrNumber || sift_conn_slot_code(slot, key2, km2, &k2)))
-					f(arg, k, k2);
-			} while (scan->xs_heap_continue);
+		if (sift_conn_slot_code(slot, key, km1, &k) && (key2 == InvalidAttrNumber || sift_conn_slot_code(slot, key2, km2, &k2)))
+			f(arg, k, k2);
 		CHECK_FOR_INTERRUPTS();
 	}
-	if (vmbuf != InvalidBuffer)
-		ReleaseBuffer(vmbuf);
-	ExecDropSingleTupleTableSlot(slot);
-	index_endscan(scan);
+	sift_ixscan_end(&s);
 	index_close(idx, NoLock);
 }
 

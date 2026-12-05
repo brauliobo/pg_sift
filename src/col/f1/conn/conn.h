@@ -117,8 +117,6 @@ extern SiftConnTags *sift_conn_tags(AttrNumber att, const int64 *keys, uint32 nk
 /* Tags of no key yet: fill(tags, arg) adds them (sift_conn_tags_add) when a record of a tag is first looked at */
 extern SiftConnTags *sift_conn_tags_lazy(AttrNumber att, void (*fill) (SiftConnTags *tags, void *arg), void *arg);
 extern void sift_conn_tags_add(SiftConnTags *tags, const int64 *keys, uint32 nkeys);
-/* The column the records of the journal of the index are tagged by (0: none) */
-extern AttrNumber sift_conn_journal_tagatt(Relation index);
 extern SiftConnWhy sift_conn_changed_by(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, bool adds, SiftConnTags *tags, SiftConnKeys *out);
 
 /*

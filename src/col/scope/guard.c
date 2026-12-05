@@ -36,24 +36,36 @@ sift_scope_index_predicate(Oid indexoid)
 	return pred;
 }
 
+/* How well the journal serves a read of the scope key: its records tagged by the key (a read of the changes of some keys walks only theirs), untagged (the first scope it serves tags it), tagged by another column (a read walks all of them) */
+static int
+journal_rank(Relation idx, AttrNumber scope_key)
+{
+	const AttrNumber tag = sift_conn_journal_tagatt(idx);
+
+	return tag == scope_key ? 2 : tag == InvalidAttrNumber ? 1 : 0;
+}
+
 /*
- * The journal indexes of the scope relation: ready sift_col indexes of format major 1 (the key log is that format's) with track_changes = 'ctid' whose first column is the member and that hold the scope key; the lowest oid of those that hear of
- * every pair. A journal records the pairs a statement ends and inserts, so a partial one qualifies only when the predicate of the btree that defines the pairs implies its predicate (every pair
- * row is in it): else it never hears of a pair inserted outside its predicate and a read would take the member for unchanged.
- * The restore of a binary upgrade makes the dumped journal an empty index of the new default format, whose file the old one replaces when the upgrade ends: its format says nothing, so the
- * journal the scope made (its comment, which the dump keeps) is the one taken, over an index of the user's that the same test passes.
+ * The journal indexes of the scope relation: ready sift_col indexes of format major 1 (the key log is that format's) with track_changes = 'ctid' whose first column is the member and that hold
+ * the scope key; of those that hear of every pair, the lowest oid of the best journal_rank. A journal records the pairs a statement ends and inserts, so a partial one qualifies only when the
+ * predicate of the btree that defines the pairs implies its predicate (every pair row is in it): else it never hears of a pair inserted outside its predicate and a read would take the member
+ * for unchanged.
+ * The restore of a binary upgrade makes the dumped journal an empty index of the new default format, whose file the old one replaces when the upgrade ends: its format and its tags say
+ * nothing, so the journal the scope made (its comment, which the dump keeps) is the one taken, over an index of the user's that the same test passes.
  */
 static Oid
 journal_scan(Relation rel, AttrNumber member, AttrNumber scope_key, Oid pair_btree)
 {
 	List	   *pair_pred = sift_scope_index_predicate(pair_btree);
-	Oid			first = InvalidOid;
+	Oid			best = InvalidOid;
+	int			best_rank = -1;
 
 	foreach_oid(ioid, RelationGetIndexList(rel))
 	{
 		Relation	idx = index_open(ioid, AccessShareLock);
 		bool		ok = sift_col_is_index(idx) && (IsBinaryUpgrade || sift_col_format_major(idx) == SIFT_FORMAT_MAJOR) && sift_index_ready(idx) && (idx->rd_index->indisvalid || sift_scope_journal_pending(ioid)) && sift_col_track_ctid(idx) &&
 			idx->rd_index->indkey.values[0] == member && sift_conn_index_column(idx, scope_key) != InvalidAttrNumber;
+		int			rank;
 
 		if (ok)
 		{
@@ -61,13 +73,17 @@ journal_scan(Relation rel, AttrNumber member, AttrNumber scope_key, Oid pair_btr
 
 			ok = jpred == NIL || predicate_implied_by(jpred, pair_pred, false);
 		}
+		rank = !ok ? -1 : IsBinaryUpgrade ? (sift_scope_journal_managed(ioid) ? 2 : 0) : journal_rank(idx, scope_key);
 		index_close(idx, AccessShareLock);
-		if (ok && (!IsBinaryUpgrade || sift_scope_journal_managed(ioid)))
+		if (rank == 2)
 			return ioid;
-		if (ok && !OidIsValid(first))
-			first = ioid;
+		if (rank > best_rank)
+		{
+			best = ioid;
+			best_rank = rank;
+		}
 	}
-	return first;
+	return best;
 }
 
 Oid
