@@ -5,6 +5,8 @@
  * joined to the one group of r of that key, or to none (a NULL k, a key r lacks, a false ON condition of l). Over m outer rows of a key that has n rows of r, count(*) is m * n, or m
  * when n is 0; count, sum and avg add the partials of each outer row; min, max and count(DISTINCT) take the one partial. An aggregate may read r alone, through an expression that is
  * NULL when its columns are (the row of a missing key counts in none), and may not raise (the partials evaluate it on rows of keys l lacks); the statement reads r nowhere else.
+ * Nothing the rewrite moves is volatile (it runs once per row of r, not per joined row), reads the whole row of r (the select list of r is replaced), or adds floats (the
+ * partials of keys l lacks may overflow, and their sum differs from the sum in another order).
  */
 #include "postgres.h"
 
@@ -56,8 +58,28 @@ into_sub(Node *n, Partials *p)
 	if (n == NULL)
 		return NULL;
 	if (IsA(n, Var) && ((Var *) n)->varlevelsup == 0 && ((Var *) n)->varno == p->rti)
+	{
+		Assert(((Var *) n)->varattno > 0);
 		return copyObject((Node *) get_tle_by_resno(p->sub->targetList, ((Var *) n)->varattno)->expr);
+	}
 	return expression_tree_mutator(n, into_sub, p);
+}
+
+static bool
+whole_row_walker(Node *n, const Partials *p)
+{
+	if (n == NULL)
+		return false;
+	if (IsA(n, Var) && ((Var *) n)->varlevelsup == 0 && ((Var *) n)->varno == p->rti && ((Var *) n)->varattno <= 0)
+		return true;
+	return expression_tree_walker(n, whole_row_walker, (void *) p);
+}
+
+/* a whole-row Var of r, or a volatile function: what the rewrite cannot move into the sub-select */
+static bool
+unmovable(Node *n, const Partials *p)
+{
+	return contain_volatile_functions(n) || whole_row_walker(n, p);
 }
 
 static bool
@@ -140,6 +162,8 @@ groups_by(Partials *p, const Var *lv)
 static bool
 split_on(Partials *p)
 {
+	if (unmovable(p->join->quals, p))
+		return false;
 	foreach_ptr(Node, c, make_ands_implicit((Expr *) p->join->quals))
 	{
 		Relids		rels = pull_varnos(NULL, c);
@@ -190,10 +214,10 @@ part_kind(const Partials *p, const Aggref *a, PartKind *kind)
 {
 	const char *name = get_func_name(a->aggfnoid);
 	const Oid	t = a->aggargtypes != NIL ? linitial_oid(a->aggargtypes) : InvalidOid;
-	const bool	number = t == INT2OID || t == INT4OID || t == INT8OID || t == NUMERICOID || t == FLOAT8OID;
+	const bool	number = t == INT2OID || t == INT4OID || t == INT8OID || t == NUMERICOID;
 	Relids		rels = pull_varnos(NULL, (Node *) a);
 
-	if (a->agglevelsup != 0 || a->aggkind != AGGKIND_NORMAL || a->aggorder != NIL || a->aggdirectargs != NIL || name == NULL || get_func_namespace(a->aggfnoid) != PG_CATALOG_NAMESPACE ||
+	if (unmovable((Node *) a, p) || a->agglevelsup != 0 || a->aggkind != AGGKIND_NORMAL || a->aggorder != NIL || a->aggdirectargs != NIL || name == NULL || get_func_namespace(a->aggfnoid) != PG_CATALOG_NAMESPACE ||
 		!bms_is_empty(bms_del_member(bms_del_member(rels, p->rti), p->join->rtindex)) || !null_with_r(p, (Node *) a->aggfilter) || agg_node_may_raise(into_sub((Node *) a, (Partials *) p)))
 		return false;
 	foreach_node(TargetEntry, te, a->args)
@@ -205,7 +229,7 @@ part_kind(const Partials *p, const Aggref *a, PartKind *kind)
 		*kind = a->aggdistinct != NIL ? PART_DISTINCT : PART_ADD;
 	else if (strcmp(name, "min") == 0 || strcmp(name, "max") == 0)
 		*kind = PART_ONE;
-	else if (strcmp(name, "sum") == 0 && a->aggdistinct == NIL && (number || t == FLOAT4OID))
+	else if (strcmp(name, "sum") == 0 && a->aggdistinct == NIL && number)
 		*kind = PART_ADD;
 	else if (strcmp(name, "avg") == 0 && a->aggdistinct == NIL && number)
 		*kind = PART_AVG;
@@ -290,21 +314,13 @@ int8_const(int64 v)
 	return (Expr *) makeConst(INT8OID, -1, InvalidOid, sizeof(int64), Int64GetDatum(v), false, true);
 }
 
-/* the sum of the partials of a sum: of int8 partials an int8 as the sum of int2 and int4 is, else of their type */
+/* the sum of the partials of a sum: of int8 partials an int8 as the sum of int2 and int4 is, else a numeric */
 static Expr *
 sum_of(Expr *col)
 {
-	switch (exprType((Node *) col))
-	{
-		case INT8OID:
-			return func(F_INT8_NUMERIC, INT8OID, (Expr *) make_agg(F_SUM_INT8, NUMERICOID, col, NULL));
-		case FLOAT4OID:
-			return (Expr *) make_agg(F_SUM_FLOAT4, FLOAT4OID, col, NULL);
-		case FLOAT8OID:
-			return (Expr *) make_agg(F_SUM_FLOAT8, FLOAT8OID, col, NULL);
-		default:
-			return (Expr *) make_agg(F_SUM_NUMERIC, NUMERICOID, col, NULL);
-	}
+	if (exprType((Node *) col) == INT8OID)
+		return func(F_INT8_NUMERIC, INT8OID, (Expr *) make_agg(F_SUM_INT8, NUMERICOID, col, NULL));
+	return (Expr *) make_agg(F_SUM_NUMERIC, NUMERICOID, col, NULL);
 }
 
 static Expr *
@@ -318,19 +334,19 @@ divide(Expr *l, Expr *r)
 	return (Expr *) e;
 }
 
-/* avg(x): the sums of x over the counts, as avg divides them (numeric, or float8 for a float8 x) */
+/* avg(x): the numeric sums of x over the counts, as avg divides them */
 static Expr *
 avg_of(Partials *p, Aggref *a)
 {
 	const Oid	t = linitial_oid(a->aggargtypes);
 	Expr	   *x = linitial_node(TargetEntry, a->args)->expr;
-	const Oid	sum_fn = t == INT2OID ? F_SUM_INT2 : t == INT4OID ? F_SUM_INT4 : t == INT8OID ? F_SUM_INT8 : t == FLOAT8OID ? F_SUM_FLOAT8 : F_SUM_NUMERIC;
-	const Oid	sum_type = t == INT2OID || t == INT4OID ? INT8OID : t == FLOAT8OID ? FLOAT8OID : NUMERICOID;
-	Expr	   *sums = (Expr *) make_agg(t == FLOAT8OID ? F_SUM_FLOAT8 : sum_type == INT8OID ? F_SUM_INT8 : F_SUM_NUMERIC, t == FLOAT8OID ? FLOAT8OID : NUMERICOID,
-										 part_col(p, make_agg(sum_fn, sum_type, copyObject(x), copyObject(a->aggfilter))), NULL);
+	const Oid	sum_fn = t == INT2OID ? F_SUM_INT2 : t == INT4OID ? F_SUM_INT4 : t == INT8OID ? F_SUM_INT8 : F_SUM_NUMERIC;
+	const Oid	sum_type = t == INT2OID || t == INT4OID ? INT8OID : NUMERICOID;
+	Expr	   *part = part_col(p, make_agg(sum_fn, sum_type, copyObject(x), copyObject(a->aggfilter)));
+	Expr	   *sums = (Expr *) make_agg(sum_type == INT8OID ? F_SUM_INT8 : F_SUM_NUMERIC, NUMERICOID, part, NULL);
 	Expr	   *counts = (Expr *) make_agg(F_SUM_INT8, NUMERICOID, part_col(p, make_agg(F_COUNT_ANY, INT8OID, copyObject(x), copyObject(a->aggfilter))), NULL);
 
-	return divide(sums, t == FLOAT8OID ? func(F_FLOAT8_NUMERIC, FLOAT8OID, counts) : counts);
+	return divide(sums, counts);
 }
 
 /* the aggregate of the statement over the partials of r */
@@ -426,6 +442,8 @@ group_sub(Partials *p)
 	jrte->joinaliasvars = aliases;
 	jrte->joinrightcols = right;
 	jrte->eref = makeAlias(jrte->eref->aliasname, list_concat(jnames, names));
+	if (jrte->alias != NULL)
+		jrte->alias->colnames = NIL;
 	p->join->quals = (Node *) make_ands_explicit(list_difference_ptr(make_ands_implicit((Expr *) p->join->quals), p->pushed));
 }
 
