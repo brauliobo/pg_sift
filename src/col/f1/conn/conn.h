@@ -185,42 +185,11 @@ extern SiftConnKeySet *sift_conn_keyset_load(MemoryContext cx, Relation parent, 
 extern bool sift_conn_keyset_has_one(const SiftConnKeySet *set, int64 k);
 
 /* Calls f(arg, k, k2) for every visible row of rel whose integer column key (and column key2, InvalidAttrNumber: none, k2 is 0) is not NULL; the keys of a parent table and the pairs of a scope relation. pred_index: a btree of rel that holds both columns, whose entries are the rows (a partial one: those of its predicate), read as an index only scan; InvalidOid: every row, read from the heap */
-extern bool sift_conn_slot_code(TupleTableSlot *slot, AttrNumber att, SiftKeyMap *km, int64 *k);
 extern bool sift_conn_slot_word(TupleTableSlot *slot, AttrNumber att, int64 *w);
 typedef void (*SiftConnKeyFn) (void *arg, int64 k, int64 k2);
 extern void sift_conn_scan_keys(Relation rel, Oid pred_index, AttrNumber key, AttrNumber key2, Snapshot snap, SiftConnKeyFn f, void *arg);
 /* ... with km1 and km2 the maps of the columns key and key2 (NULL: an integer column): the values of a mapped column are handed to f as its codes */
 extern void sift_conn_scan_pairs(Relation rel, Oid pred_index, AttrNumber key, SiftKeyMap *km1, AttrNumber key2, SiftKeyMap *km2, Snapshot snap, SiftConnKeyFn f, void *arg);
-/* The predicate of a partial btree (InvalidOid, or a plain one: none), tested on the rows of its table: a row that fails it is no row of the btree */
-typedef struct SiftConnPred
-{
-	struct EState *estate;
-	struct ExprState *qual;
-} SiftConnPred;
-extern void sift_conn_pred_begin(SiftConnPred *pr, Oid btree);
-extern bool sift_conn_pred_test(const SiftConnPred *pr, TupleTableSlot *slot);
-extern void sift_conn_pred_end(SiftConnPred *pr);
-
-/*
- * The probe of any btree by one of its columns: a scan opened for a run of keys, each key looked up with each(arg, slot) called for every visible row of the table it names (the scan
- * stops when it returns false). sift_conn_probe_begin_on names the btree and the probed column of the table (a pair index of a scope relation holds it first or second).
- */
-typedef struct SiftConnProbeScan
-{
-	Relation	heap,
-				idx;
-	IndexScanDesc scan;
-	TupleTableSlot *slot;
-} SiftConnProbeScan;
-typedef bool (*SiftConnProbeFn) (void *arg, TupleTableSlot *slot);
-extern SiftConnProbe *sift_conn_probe_begin_on(MemoryContext cx, Relation parent, Oid btree, AttrNumber key, Snapshot snap);
-/* The probed column is a text, varchar or uuid column: the keys the probe is given and the codes of its map */
-extern void sift_conn_probe_codec(SiftConnProbe *p, SiftKeyMap *km);
-extern void sift_conn_probe_open(SiftConnProbe *p, SiftConnProbeScan *s);
-extern void sift_conn_probe_key(SiftConnProbe *p, SiftConnProbeScan *s, int64 key, SiftConnProbeFn each, void *arg);
-/* ... all the n keys in one search of the index (an array key: a sift_col index reads its segments once for them, a btree is asked for each) */
-extern void sift_conn_probe_keys(SiftConnProbe *p, SiftConnProbeScan *s, const int64 *keys, uint32 n, SiftConnProbeFn each, void *arg);
-extern void sift_conn_probe_close(SiftConnProbeScan *s);
 
 /*
  * Refresh: is a segment of a connected index worth a rewrite for what its stamps say? For a connection whose parent journal vouches now, a segment is stale when it was never filled

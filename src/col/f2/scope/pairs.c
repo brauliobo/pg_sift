@@ -21,6 +21,7 @@
 #include "col/scope/scope.h"
 
 #include "col/f2/scope/int.h"
+#include "col/f2/scope/ixscan.h"
 #include "col/f2/scope/mem.h"
 #include "core/cache_slot.h"
 #include "core/cachebudget.h"
@@ -208,14 +209,36 @@ object_pairs_from_meta(SiftF2ScopeParts *p, const SiftScopePairMap *live, bool p
 	return out;
 }
 
+/* The pairs of the map with one of the keys */
+static SiftScopePairMap *
+keys_only(const SiftScopePairMap *pm, const int64 *keys, uint32 nkeys, bool multiset)
+{
+	SiftScopeMemberKey *flat = sift_f2s_pairs_array(pm->npairs, sizeof(*flat));
+	SiftScopePairMap *out;
+	uint64		n = 0;
+
+	for (uint32 i = 0; i < pm->nmembers; i++)
+		for (uint64 q = pm->offsets[i]; q < pm->offsets[i + 1]; q++)
+			if (key_asked(keys, nkeys, pm->scope_keys[pm->key_ordinals[q]]))
+				flat[n++] = (SiftScopeMemberKey) {pm->member_ids[i], pm->scope_keys[pm->key_ordinals[q]]};
+	out = sift_spm_build(flat, n, multiset);
+	pfree(flat);
+	return out;
+}
+
+/*
+ * Keeps the object map of the read for the statements that follow: the probed pairs of the keys of the read, or every pair while the edits of every key can be told; past that, the pairs of
+ * the keys of the read, as a probe would have kept them
+ */
 static void
-cache_keep(SiftF2ScopeParts *p, const SiftScopePairMap *pm, bool probed, bool exact_obj)
+cache_keep(SiftF2ScopeParts *p, const SiftScopePairMap *live, const SiftScopePairMap *obj, bool probed, bool exact_obj)
 {
 	int64	   *all_changed;
 	const int64 *unknown = exact_obj ? NULL : p->changed;
 	uint32		nunknown = exact_obj ? 0 : p->nchanged;
-	const uint32 nkeys = probed ? p->nfkeys : 0;
-	const SiftScopePairMap *store_pm = pm;
+	uint32		nkeys = probed ? p->nfkeys : 0;
+	const SiftScopePairMap *store_pm = probed ? obj : live;
+	const SiftScopePairMap *pm = store_pm;
 	SiftScopePairMap *rebuilt = NULL;
 	SiftScopePairMap *kept;
 	int64	   *keys,
@@ -225,10 +248,8 @@ cache_keep(SiftF2ScopeParts *p, const SiftScopePairMap *pm, bool probed, bool ex
 
 	if (sift_f2s_mem_transient(p->sc->mem) || (p->km != NULL && sift_keymap_transient_n(p->km) > 0))
 		return;
-	if (!probed)
+	if (!probed && sift_f2s_all_pair_edits(p, &all_changed, &nunknown))
 	{
-		if (!sift_f2s_all_pair_edits(p, &all_changed, &nunknown))
-			return;
 		unknown = all_changed;
 		if (nunknown > 0)
 		{
@@ -242,6 +263,15 @@ cache_keep(SiftF2ScopeParts *p, const SiftScopePairMap *pm, bool probed, bool ex
 				nunknown = 0;
 			}
 		}
+	}
+	else if (!probed)
+	{
+		if (p->nfkeys == 0)
+			return;
+		store_pm = rebuilt = keys_only(obj, p->fkeys, p->nfkeys, sift_scope_pairs_multiset(p->rel, p->sc->spec));
+		nkeys = p->nfkeys;
+		unknown = exact_obj ? NULL : p->changed;
+		nunknown = exact_obj ? 0 : p->nchanged;
 	}
 	if (nunknown > 0 && sift_scope_pairs_multiset(p->rel, p->sc->spec))
 	{
@@ -330,6 +360,20 @@ now_add(SiftScopeMemberKey **now, uint32 *n, uint32 *cap, int64 member, int64 ke
 	(*now)[(*n)++] = (SiftScopeMemberKey) {member, key};
 }
 
+static void
+hold(SiftKeyMap *m)
+{
+	if (m != NULL)
+		sift_keymap_hold(m);
+}
+
+static void
+release(SiftKeyMap *m)
+{
+	if (m != NULL)
+		sift_keymap_release(m);
+}
+
 static SiftScopePairMap *
 edited_one_hop(SiftF2ScopeParts *p, const SiftScopePairMap *object)
 {
@@ -342,14 +386,18 @@ edited_one_hop(SiftF2ScopeParts *p, const SiftScopePairMap *object)
 	const int	key_pos = index_position(ix, b);
 	const bool	by_member = member_pos == 1;
 	SiftKeyMap *mm = sift_f2s_mem_map(p->sc->mem);
-	TupleTableSlot *slot = table_slot_create(prel, NULL);
-	IndexScanDesc scan = sift_index_beginscan(prel, ix, p->snap, by_member ? 1 : 2);
+	SiftF2sIxScan s;
 	SiftScopeMemberKey *now = NULL;
 	uint32		n = 0, cap = 0;
 	ScanKeyData sk[2];
 	ScanKey		member_sk = &sk[!by_member];
 	ScanKey		key_sk = &sk[by_member];
+	Datum		x, y;
+	bool		nx, ny;
 
+	hold(mm);
+	hold(p->km);
+	sift_f2s_ixscan_init(&s, prel, ix, p->snap, by_member ? 1 : 2, a, b);
 	sift_scope_key_eq_init(member_sk, member_pos, ma->atttypid, ma->attcollation, 0);
 	sift_scope_key_eq_init(key_sk, key_pos, ka->atttypid, ka->attcollation, 0);
 	for (uint32 i = 0; i < p->npair_changed; i++)
@@ -360,15 +408,13 @@ edited_one_hop(SiftF2ScopeParts *p, const SiftScopePairMap *object)
 		member_sk->sk_argument = sift_scope_key_datum(ma->atttypid, mm, member);
 		if (by_member)
 		{
-			index_rescan(scan, sk, 1, NULL, 0);
-			while (index_getnext_slot(scan, ForwardScanDirection, slot))
+			sift_f2s_ixscan_rescan(&s, sk);
+			while (sift_f2s_ixscan_next(&s, &x, &nx, &y, &ny))
 			{
-				bool		isnull;
-				const Datum d = slot_getattr(slot, b, &isnull);
-				const int64 key = isnull ? 0 : sift_scope_key_code(ka->atttypid, p->km, d);
+				const int64 key = ny ? 0 : sift_scope_key_code(ka->atttypid, p->km, y);
 
 				CHECK_FOR_INTERRUPTS();
-				if (!isnull && key_asked(p->fkeys, p->nfkeys, key))
+				if (!ny && key_asked(p->fkeys, p->nfkeys, key))
 					now_add(&now, &n, &cap, member, key);
 			}
 		}
@@ -376,8 +422,8 @@ edited_one_hop(SiftF2ScopeParts *p, const SiftScopePairMap *object)
 			for (uint32 k = 0; k < p->nfkeys; k++)
 			{
 				key_sk->sk_argument = sift_scope_key_datum(ka->atttypid, p->km, p->fkeys[k]);
-				index_rescan(scan, sk, 2, NULL, 0);
-				if (index_getnext_slot(scan, ForwardScanDirection, slot))
+				sift_f2s_ixscan_rescan(&s, sk);
+				if (sift_f2s_ixscan_next(&s, &x, &nx, &y, &ny))
 					now_add(&now, &n, &cap, member, p->fkeys[k]);
 				if (!ka->attbyval)
 					pfree(DatumGetPointer(key_sk->sk_argument));
@@ -385,8 +431,9 @@ edited_one_hop(SiftF2ScopeParts *p, const SiftScopePairMap *object)
 		if (!ma->attbyval)
 			pfree(DatumGetPointer(member_sk->sk_argument));
 	}
-	ExecDropSingleTupleTableSlot(slot);
-	index_endscan(scan);
+	sift_f2s_ixscan_end(&s);
+	release(p->km);
+	release(mm);
 	index_close(ix, NoLock);
 	table_close(prel, NoLock);
 	return patch_with(object, p->pair_changed, p->npair_changed, now == NULL ? palloc(sizeof(*now)) : now, n);
@@ -471,7 +518,7 @@ sift_f2s_object_pairs(SiftF2ScopeParts *p)
 		p->pm_object = obj_pm;
 		p->pair_unknown = exact_obj ? NULL : p->changed;
 		p->npair_unknown = exact_obj ? 0 : p->nchanged;
-		cache_keep(p, probed ? obj_pm : pm, probed, exact_obj);
+		cache_keep(p, pm, obj_pm, probed, exact_obj);
 	}
 	MemoryContextSwitchTo(old);
 	return pm;

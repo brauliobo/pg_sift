@@ -1,6 +1,8 @@
 #ifndef SIFT_COL_JOURNAL_H
 #define SIFT_COL_JOURNAL_H
 
+#include "access/genam.h"
+#include "executor/tuptable.h"
 #include "nodes/pg_list.h"
 #include "utils/rel.h"
 #include "utils/snapshot.h"
@@ -91,6 +93,39 @@ extern void sift_conn_probe_batch(SiftConnProbe *p, const int64 *keys, const uin
 
 typedef struct SiftKeyMap SiftKeyMap;
 struct SiftCDict;
+
+/* The code of the column of the row: its integer, or its code in km (a text, varchar or uuid column); false for a NULL */
+extern bool sift_conn_slot_code(TupleTableSlot *slot, AttrNumber att, SiftKeyMap *km, int64 *k);
+/* The predicate of a partial btree (InvalidOid, or a plain one: none), tested on the rows of its table: a row that fails it is no row of the btree */
+typedef struct SiftConnPred
+{
+	struct EState *estate;
+	struct ExprState *qual;
+} SiftConnPred;
+extern void sift_conn_pred_begin(SiftConnPred *pr, Oid btree);
+extern bool sift_conn_pred_test(const SiftConnPred *pr, TupleTableSlot *slot);
+extern void sift_conn_pred_end(SiftConnPred *pr);
+
+/*
+ * The probe of any btree by one of its columns: a scan opened for a run of keys, each key looked up with each(arg, slot) called for every visible row of the table it names (the scan
+ * stops when it returns false). sift_conn_probe_begin_on names the btree and the probed column of the table (a pair index of a scope relation holds it first or second).
+ */
+typedef struct SiftConnProbeScan
+{
+	Relation	heap,
+				idx;
+	IndexScanDesc scan;
+	TupleTableSlot *slot;
+} SiftConnProbeScan;
+typedef bool (*SiftConnProbeFn) (void *arg, TupleTableSlot *slot);
+extern SiftConnProbe *sift_conn_probe_begin_on(MemoryContext cx, Relation parent, Oid btree, AttrNumber key, Snapshot snap);
+/* The probed column is a text, varchar or uuid column: the keys the probe is given and the codes of its map */
+extern void sift_conn_probe_codec(SiftConnProbe *p, SiftKeyMap *km);
+extern void sift_conn_probe_open(SiftConnProbe *p, SiftConnProbeScan *s);
+extern void sift_conn_probe_key(SiftConnProbe *p, SiftConnProbeScan *s, int64 key, SiftConnProbeFn each, void *arg);
+/* ... all the n keys in one search of the index (an array key: a sift_col index reads its segments once for them, a btree is asked for each) */
+extern void sift_conn_probe_keys(SiftConnProbe *p, SiftConnProbeScan *s, const int64 *keys, uint32 n, SiftConnProbeFn each, void *arg);
+extern void sift_conn_probe_close(SiftConnProbeScan *s);
 
 extern void sift_keymap_batch_codes(SiftKeyMap *m, const struct SiftCDict *dict, const int64 *key, const uint64 *nulls, uint32 nrows, bool intern, int64 *out);
 

@@ -20,6 +20,7 @@ src/col/f1/conn/decl.c	sift_conn_relation_oid	guarded	index_table is the OID of 
 src/col/f1/conn/fill.c	sift_conn_fill_begin	guarded	the heap of an index this function holds open with a lock: DROP TABLE needs AccessExclusiveLock on the table and its indexes, so it waits for the lock held
 src/col/f1/conn/fill.c	sift_conn_stale_begin	guarded	the heap of an index this function holds open with a lock: DROP TABLE needs AccessExclusiveLock on the table and its indexes, so it waits for the lock held
 src/col/f1/conn/keys.c	scan_btree_keys	guarded	btree is the pair btree found by find_recorded_btree/parent_index_for in the same statement under a lock on its table
+src/col/f1/conn/keys.c	sift_conn_pred_begin	guarded	btree is InvalidOid or the pair btree of a scope relation the caller resolved from the declaration in the same statement (sift_scope_relation_index, sift_scope_hop_index) under a lock on its table
 src/col/f1/conn/probe.c	sift_conn_probe_begin_on	guarded	the btree OID is the one the caller just found and locked (the Assert on the lock)
 src/col/f1/conn/probe.c	sift_conn_probe_open	guarded	the relations were locked by sift_conn_probe_begin_on and the locks are held to the end of the transaction (the Assert on the lock)
 src/col/f1/keycols/keycols.c	write_options	unreachable	the OID is the constant of a system catalog, which cannot be dropped
