@@ -19,6 +19,7 @@ typedef struct SiftF2BuildGens
 {
 	pg_atomic_uint64 next;
 	uint64		end;
+	uint64		first;			/* a staged build: the first part of range r takes first + r, whoever merges it, so the generations follow the key order */
 } SiftF2BuildGens;
 
 /* The parts of one participant that no commit has taken yet, and whether any of them is small enough to be packed (sift_compact_pack_tails) */

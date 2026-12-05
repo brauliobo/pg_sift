@@ -564,9 +564,16 @@ build_ranges(BuildState *bs, IndexInfo *info)
 }
 
 uint64
-sift_f2_build_next_gen(SiftF2Build *bs)
+sift_f2_build_part_gen(SiftF2Build *bs, int range)
 {
-	return next_gen(bs);
+	if (bs->stage == NULL || bs->gens == NULL)
+		return next_gen(bs);
+	if (bs->range_gen_taken == NULL)
+		bs->range_gen_taken = MemoryContextAllocZero(bs->cx, (Size) bs->ranges * sizeof(bool));
+	if (bs->range_gen_taken[range])
+		return sift_manifest_new_gen(bs->index, 1);
+	bs->range_gen_taken[range] = true;
+	return bs->gens->first + (uint64) range;
 }
 
 uint64

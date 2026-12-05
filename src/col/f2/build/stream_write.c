@@ -566,7 +566,7 @@ sift_part_stream_begin(SiftF2Build *bs, int part_idx, const SiftBuildSharedCodec
 	w->rel = sift_f2_build_index(bs);
 	w->f = f;
 	w->part_id = (uint32) sift_f2_build_part_id(bs, part_idx);
-	w->part_gen = sift_f2_build_next_gen(bs);
+	w->part_gen = sift_f2_build_part_gen(bs, part_idx);
 	w->level = SIFT_MAX_PART_LEVEL;
 	w->tier = SIFT_TIER_COLD_L2;
 	w->budget = sift_f2_build_worker_budget(bs);
