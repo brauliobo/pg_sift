@@ -89,9 +89,9 @@ SELECT q.n, t.rel, runq(format(q.sql, t.rel), true) = runq(format(q.sql, t.rel),
 FROM dq q, (VALUES ('dn'), ('dnh')) t(rel) ORDER BY 1, 2;
 DROP TABLE dq;
 
--- count(DISTINCT k) of a numeric(10, 2) key folds no NaN: a NaN of a pair the statement keeps is refused as the plain scan refuses it (dka, n = 2), and a NaN of a row that gives no pair
--- is no NaN of the statement: one a qual of the table leaves out, compacted (dka) or in the rows the store has not compacted (dkb), and one whose elements are none (dkc) or fail the
--- qual of the elements (dkd).
+-- count(DISTINCT k) of a numeric(10, 2) key counts its distinct values, not the rows of the key: a NaN of a pair the statement keeps is one value, as PostgreSQL counts it (dka, n = 2),
+-- and a NaN of a row that gives no pair is no value of the statement: one a qual of the table leaves out, compacted (dka) or in the rows the store has not compacted (dkb), and one
+-- whose elements are none (dkc) or fail the qual of the elements (dkd).
 CREATE TABLE dka (k numeric(10, 2) PRIMARY KEY, items jsonb) USING sift_table WITH (autovacuum_enabled = false);
 INSERT INTO dka SELECT i + 0.5, jsonb_build_array(jsonb_build_object('c', 'c' || (i % 3), 'q', i % 4)) FROM generate_series(1, 2000) i;
 CREATE TABLE dkb (LIKE dka INCLUDING ALL) USING sift_table WITH (autovacuum_enabled = false);

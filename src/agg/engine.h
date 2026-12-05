@@ -45,7 +45,7 @@ typedef enum SiftAggKind
 	SAGG_OSA,					/* ordered-set / hypothetical-set aggregate (WITHIN GROUP: mode, percentile_disc/cont, rank/dense_rank/...) */
 	SAGG_SUM_DISTINCT,			/* sum(DISTINCT x) of an integer, numeric or float column: each distinct value of a group joins the sum of SAGG_SUM once (group_dist.c) */
 	SAGG_AVG_DISTINCT,
-	SAGG_COUNT_ROWS,				/* COUNT(DISTINCT x) of pairs of an unnest, x the key of a row of the scanned table: the rows of a group, each counted at its first pair (group/ext.c) */
+	SAGG_COUNT_ROWS,				/* COUNT(DISTINCT x) of pairs of an unnest, x an integer key of a row of the scanned table (a numeric key stays SAGG_COUNT_DISTINCT, which counts its NaN): the rows of a group, each counted at its first pair (group/ext.c) */
 	SAGG_STRING_AGG
 } SiftAggKind;
 
