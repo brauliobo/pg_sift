@@ -29,7 +29,9 @@
 #include "utils/partcache.h"
 #include "utils/selfuncs.h"
 
+#include "agg/ext.h"
 #include "agg/part_prune.h"
+#include "agg/star/star.h"
 #include "core/memtrack.h"
 
 /* the template parameter: no statement numbers a parameter 0 */
@@ -267,14 +269,27 @@ elem_values(const SiftAggSpec *spec, PlanState *ps, Const **slot, Datum **values
 	*slot = makeConst(elemtype, -1, exprCollation((Node *) spec->prune_array), len, (Datum) 0, true, byval);
 }
 
-/* the partitions the steps keep, in their order; when they keep none, the first one stays as the shape of the plan and the node opens no partition: its groups are those of no row */
+/* a dimension of the join keeps the rows no fact row matches: they come out when the scan of a partition ends */
+static bool
+preserves_dims(const SiftAggExt *x)
+{
+	for (int d = 0; x != NULL && d < x->ndims; d++)
+		if (sift_star_preserves_dim(x->dim[d].mode))
+			return true;
+	return false;
+}
+
+/*
+ * the partitions the steps keep, in their order; when they keep none, the first one stays as the shape of the plan and the node opens no partition (its groups are those of no row), or
+ * opens it when a join keeps dimension rows, whose quals then pass no fact row
+ */
 static void
 keep_parts(SiftAggSpec *s, Bitmapset *keep)
 {
 	int			n = 0;
 
-	s->parts_none = bms_is_empty(keep);
-	if (s->parts_none)
+	s->parts_none = bms_is_empty(keep) && !preserves_dims(s->ext);
+	if (bms_is_empty(keep))
 		keep = bms_make_singleton(0);
 	for (int k = -1; (k = bms_next_member(keep, k)) >= 0; n++)
 	{
@@ -427,5 +442,5 @@ sift_agg_part_prune_start_share(PlannerInfo *root, const SiftAggSpec *spec, int 
 			equal &= steps_equal(root->simple_rel_array[pi->rtindex], pi->initial_pruning_steps);
 	if (!equal)
 		return Max(DEFAULT_INEQ_SEL, one);
-	return spec->prune_array == NULL ? one : 1.0 - pow(1.0 - one, estimate_array_length(root, (Node *) spec->prune_array));
+	return spec->prune_array == NULL ? one : 1.0 - pow(1.0 - one, Max(estimate_array_length(root, (Node *) spec->prune_array), 1));
 }

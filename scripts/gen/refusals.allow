@@ -63,7 +63,7 @@ order/rank_plan.c: sort_keys_ok # shape test of a finished plan: false keeps the
 osa/mode.c: count_pair countable agg_mode_take_count # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
 osa/osa.c: sift_agg_osa_eligible # shape and cost predicates and walkers of the planner: false is not this shape and the caller that gives the arm up names the refusal
 osa/ship.c: agg_osa_put # false ends the stream of ordered-set input chunks
-part_prune.c: sift_agg_part_prune_at_start part_key_eq part_prune_keep steps_equal # shape and cost predicates and walkers of the planner: false is not this shape and the caller that gives the arm up names the refusal
+part_prune.c: sift_agg_part_prune_at_start part_key_eq part_prune_keep preserves_dims steps_equal # shape and cost predicates and walkers of the planner: false is not this shape and the caller that gives the arm up names the refusal
 pct.c: sift_agg_pct_cont_of # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
 periodic.c: column_span equality_of operand_of sift_agg_periodic_ranges step_of # shape tests of an equality of a periodic calendar step: false is not this shape, and the source reads the granules the other quals leave
 plan_id.c: sift_is_scope_scan # scope scan method identity predicate

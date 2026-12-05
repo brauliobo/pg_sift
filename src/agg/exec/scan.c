@@ -194,7 +194,7 @@ exec_agg_scan(SiftAggState *st, Snapshot snap)
 	if (st->spec->ext != NULL)
 		agg_scan_ext(st, snap);
 	else if (st->spec->part_finish || st->gpu.nskip > 0 || st->gpu.cpu_rows != NULL || !sift_agg_dist_sweep(&st->group, st->gcx, st->spec, st->sources, st->nsources, snap, &st->stats, desc))
-		for (int k = 0; k < (st->spec->part_finish ? 1 : st->nsources); k++)
+		for (int k = 0; k < (st->spec->part_finish ? Min(1, st->nsources) : st->nsources); k++)
 			agg_scan_source(st, &st->sources[k], snap);
 	sift_agg_group_finish(st->group);
 }

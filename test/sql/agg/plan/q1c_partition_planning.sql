@@ -1,6 +1,7 @@
 -- A Sift Aggregate over many partitions alike prices three of them for all, and gives the price every partition priced alone gives; a partition with no index of the others, or whose
 -- index is quarantined, keeps every answer of the plan without the extension. A generic plan whose parameters keep no partition opens none and answers as SQL does over no row: one row of
--- an aggregate without groups, no row of one with them. = ANY of a parameter is priced for the share of partitions its elements keep.
+-- an aggregate without groups, no row of one with them, serial or parallel; a join that keeps the rows of its dimension opens the first partition, whose quals pass no row. = ANY of a
+-- parameter is priced for the share of partitions its elements keep. Partitions of skewed sizes priced by three of them cost what they cost one by one.
 CREATE EXTENSION pg_sift_test CASCADE;
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
@@ -11,14 +12,15 @@ SET jit = off;
 
 \ir test/common/sql/agg/same.sql
 
-CREATE FUNCTION node_cost(q text) RETURNS float8 LANGUAGE plpgsql AS $$
+CREATE FUNCTION node_costs(q text) RETURNS float8[] LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN ' || q LOOP
-		IF l ~ 'Sift Aggregate' THEN RETURN substring(l from 'cost=[0-9.]+\.\.([0-9.]+)')::float8; END IF;
+		IF l ~ 'Sift Aggregate' THEN RETURN regexp_match(l, 'cost=(-?[0-9.]+)\.\.(-?[0-9.]+)')::float8[]; END IF;
 	END LOOP;
 	RETURN NULL;
 END $$;
+CREATE FUNCTION node_cost(q text) RETURNS float8 LANGUAGE sql AS $$ SELECT (node_costs(q))[2] $$;
 CREATE FUNCTION parts_of(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; r text := '';
 BEGIN
@@ -26,6 +28,32 @@ BEGIN
 		IF l ~ 'Partitions (Considered|Removed):|Sift Aggregate' THEN r := r || btrim(regexp_replace(l, '\(actual.*\)', '')) || ' '; END IF;
 	END LOOP;
 	RETURN btrim(r);
+END $$;
+CREATE FUNCTION plan_of(q text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE l text; r text := '';
+BEGIN
+	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
+		IF l ~ 'Gather|Sift Aggregate|Partitions Considered' THEN r := r || btrim(l) || ' '; END IF;
+	END LOOP;
+	RETURN btrim(r);
+END $$;
+-- the sorted rows of a statement; psame(name, q, arg) prepares q as name (planned at its first EXECUTE, with the settings of the session) and compares its rows for arg with those of
+-- q with the literal arg and the aggregate scan off
+CREATE FUNCTION prows(q text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE r record; s text[] := '{}';
+BEGIN
+	FOR r IN EXECUTE q LOOP s := s || to_jsonb(r)::text; END LOOP;
+	RETURN array_to_string(ARRAY(SELECT x FROM unnest(s) x ORDER BY 1), ',');
+END $$;
+CREATE FUNCTION psame(name text, q text, arg text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE a text; b text;
+BEGIN
+	PERFORM set_config('sift.enable_agg', 'off', true);
+	a := prows(replace(q, '$1', arg));
+	PERFORM set_config('sift.enable_agg', 'on', true);
+	EXECUTE format('PREPARE %I AS %s', name, q);
+	b := prows(format('EXECUTE %I(%s)', name, arg));
+	RETURN CASE WHEN a = b THEN 'same' ELSE format('DIFF off=%s on=%s', left(a, 200), left(b, 200)) END;
 END $$;
 
 -- 64 partitions alike: three priced for all give the price of the 64 priced one by one (the same cost as below the threshold, scaled by the partitions)
@@ -86,16 +114,37 @@ BEGIN;
 EXECUTE none_total(1000);
 SELECT count(*) AS partition_index_locks FROM pg_locks WHERE relation = 'qp0_id_k_g_val_idx'::regclass AND pid = pg_backend_pid();
 COMMIT;
+CREATE TABLE qd (g int, name text);
+INSERT INTO qd SELECT i, 'd' || i FROM generate_series(0, 9) i;
+ANALYZE qd;
+SELECT psame('none_dist', 'SELECT k, count(DISTINCT val) AS n FROM qp WHERE k = $1 GROUP BY k', '1000') AS part_finish,
+	psame('none_having', 'SELECT count(*) AS n FROM qp WHERE k = $1 HAVING count(*) > 0', '1000') AS having,
+	psame('none_rollup', 'SELECT g, val % 2 AS v, count(*) AS n FROM qp WHERE k = $1 GROUP BY ROLLUP (g, val % 2)', '1000') AS rollup,
+	psame('none_sets', 'SELECT g, val AS v, count(*) AS n FROM qp WHERE k = $1 GROUP BY GROUPING SETS ((g), (val), ())', '1000') AS sets,
+	psame('none_not_all', 'SELECT count(*) AS n, sum(val) AS s FROM qp WHERE k <> ALL ($1)', format('%L', (SELECT array_agg(i) FROM generate_series(0, 63) i))) AS not_all;
+SELECT parts_of('EXECUTE none_dist(1000)') AS dist_parts, parts_of('EXECUTE none_having(1000)') AS having_parts;
+\set left 'SELECT d.g, count(f.val) AS n, sum(f.val) AS s FROM qd d LEFT JOIN qp f ON f.g = d.g AND f.k = $1 GROUP BY d.g'
+\set right 'SELECT d.g, count(f.val) AS n FROM qp f RIGHT JOIN qd d ON f.g = d.g AND f.k = $1 GROUP BY d.g'
+\set full 'SELECT d.g AS dg, f.g AS fg, count(f.val) AS n FROM qd d FULL JOIN (SELECT * FROM qp WHERE k = $1) f ON f.g = d.g GROUP BY d.g, f.g'
+\set anti 'SELECT count(*) AS n FROM qd d WHERE NOT EXISTS (SELECT FROM qp f WHERE f.g = d.g AND f.k = $1)'
+SELECT psame('s_left', :'left', '1000') AS s_left, psame('s_right', :'right', '1000') AS s_right, psame('s_full', :'full', '1000') AS s_full, psame('s_anti', :'anti', '1000') AS s_anti;
+SELECT plan_of('EXECUTE s_left(1000)') AS left_plan, plan_of('EXECUTE s_anti(1000)') AS anti_plan;
 SET max_parallel_workers_per_gather = 2;
 SET parallel_setup_cost = 0;
 SET parallel_tuple_cost = 0;
-SET debug_parallel_query = on;
-EXECUTE none_total(1000);
-EXECUTE none_groups(1000);
-RESET debug_parallel_query;
+SET min_parallel_table_scan_size = 0;
+SET min_parallel_index_scan_size = 0;
+SELECT psame('p_total', 'SELECT count(*) AS n, sum(val) AS s FROM qp WHERE k = $1', '1000') AS p_total,
+	psame('p_groups', 'SELECT g, count(*) AS n, sum(val) AS s FROM qp WHERE k = $1 GROUP BY g', '1000') AS p_groups,
+	psame('p_dist', 'SELECT k, count(DISTINCT val) AS n FROM qp WHERE k = $1 GROUP BY k', '1000') AS p_dist;
+SELECT psame('p_left', :'left', '1000') AS p_left, psame('p_right', :'right', '1000') AS p_right, psame('p_full', :'full', '1000') AS p_full, psame('p_anti', :'anti', '1000') AS p_anti;
+SELECT plan_of('EXECUTE p_total(1000)') AS total_plan, plan_of('EXECUTE p_left(1000)') AS left_plan;
+RESET min_parallel_index_scan_size;
+RESET min_parallel_table_scan_size;
 RESET parallel_tuple_cost;
 RESET parallel_setup_cost;
 SET max_parallel_workers_per_gather = 0;
+DROP TABLE qd;
 
 -- = ANY of a parameter: priced for 1 - (1 - 1/n)^k of the partitions (k the estimated elements), between one partition and all of them; every answer is the same
 PREPARE any_total(int[]) AS SELECT count(*), sum(val) FROM qp WHERE k = ANY ($1);
@@ -113,7 +162,26 @@ SELECT same('SELECT count(*), sum(val) FROM qp WHERE k = ANY (''{1,2,1000}''::in
 	same('SELECT count(*), sum(val) FROM qp WHERE k = 1000') AS none_parity,
 	same('SELECT g, count(*) FROM qp WHERE k = 1000 GROUP BY g') AS none_group_parity;
 DROP TABLE qp, qs;
-DROP FUNCTION node_cost(text), parts_of(text), same(text), runq(text, bool), pushed(text), outcome(text, bool), runs_in_scan(text);
+
+-- skewed partitions: one holds every row but one per other partition; three of 16 priced for all cost what the 8 of the same shape priced one by one cost, with 8 more partitions of
+-- one row (which the single-row partition costs alone), whether it emits few groups or one a row
+CREATE TABLE qk (id bigint, k int, g int, val int) PARTITION BY LIST (k);
+SELECT format('CREATE TABLE qk%s PARTITION OF qk FOR VALUES IN (%s)', i, i) FROM generate_series(0, 15) i \gexec
+INSERT INTO qk SELECT i, 0, i % 7, i % 100 FROM generate_series(1, 20000) i;
+INSERT INTO qk SELECT i, i, i % 7, i % 100 FROM generate_series(1, 15) i;
+CREATE INDEX qk_col ON qk USING sift_col (id, k, g, val);
+CREATE TABLE qj (LIKE qk) PARTITION BY LIST (k);
+SELECT format('CREATE TABLE qj%s PARTITION OF qj FOR VALUES IN (%s)', i, i) FROM generate_series(0, 7) i \gexec
+INSERT INTO qj SELECT * FROM qk WHERE k < 8;
+CREATE INDEX qj_col ON qj USING sift_col (id, k, g, val);
+VACUUM ANALYZE qk, qj;
+SET enable_seqscan = off;
+SELECT q, c16[1] <= c16[2] AND c16[1] > 0 AS ordered, round((c16[2] / (c8[2] + 8 * one[2]))::numeric, 1) AS ratio_to_one_by_one
+FROM (VALUES ('SELECT g, count(*) FROM %s GROUP BY g'), ('SELECT id, count(*) FROM %s GROUP BY id'), ('SELECT count(*), sum(val) FROM %s')) v(q),
+	LATERAL (SELECT node_costs(format(q, 'qk')) AS c16, node_costs(format(q, 'qj')) AS c8, node_costs(format(q, 'qk1')) AS one) c;
+RESET enable_seqscan;
+DROP TABLE qk, qj;
+DROP FUNCTION node_cost(text), node_costs(text), plan_of(text), psame(text, text, text), prows(text), parts_of(text), same(text), runq(text, bool), pushed(text), outcome(text, bool), runs_in_scan(text);
 DROP EXTENSION pg_sift_helpers;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;
