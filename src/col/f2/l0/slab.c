@@ -316,23 +316,25 @@ place_or_add(Relation rel, uint64 part_id, SlabChain *c, const char *rec)
 	c->rows += ((const SiftL0BatchHeader *) rec)->nrows;
 }
 
-/* The batch records of the rows, of one transaction batch, which work_mem bounds */
-static StringInfo *
-recs_encode(const SiftRowBuf *rows, int *nrecs)
-{
-	/* check-memory: allow the rows of one transaction batch, which work_mem bounds */
-	StringInfo *recs = palloc((rows->n + 1) * sizeof(StringInfo));
-
-	sift_l0_encode_batches(rows, recs, nrecs);
-	return recs;
-}
-
 static void
 recs_free(StringInfo *recs, int nrecs)
 {
 	for (int i = 0; i < nrecs; i++)
 		destroyStringInfo(recs[i]);
 	pfree(recs);
+}
+
+/* The batch records of the rows, of one transaction batch, which work_mem bounds; NULL when a batch cannot be a record of a slab */
+static StringInfo *
+recs_encode(const SiftRowBuf *rows, int *nrecs)
+{
+	/* check-memory: allow the rows of one transaction batch, which work_mem bounds */
+	StringInfo *recs = palloc((rows->n + 1) * sizeof(StringInfo));
+
+	if (sift_l0_encode_batches(rows, recs, nrecs))
+		return recs;
+	recs_free(recs, *nrecs);
+	return NULL;
 }
 
 static SiftL0Append
@@ -423,8 +425,11 @@ sift_l0_slab_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uin
 {
 	int			nrecs;
 	StringInfo *recs = recs_encode(rows, &nrecs);
-	SiftL0Append res = append_recs(rel, part_id, key_lo, key_hi, spec, recs, nrecs);
+	SiftL0Append res;
 
+	if (recs == NULL)
+		return SIFT_L0_NO_ROOM;
+	res = append_recs(rel, part_id, key_lo, key_hi, spec, recs, nrecs);
 	recs_free(recs, nrecs);
 	return res;
 }
@@ -513,8 +518,11 @@ sift_l0_slab_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, 
 {
 	int			nrecs;
 	StringInfo *recs = recs_encode(rows, &nrecs);
-	SiftL0Append res = append_deleting_recs(rel, part_id, key_lo, key_hi, recs, nrecs, dels, ndel);
+	SiftL0Append res;
 
+	if (recs == NULL)
+		return SIFT_L0_NO_ROOM;
+	res = append_deleting_recs(rel, part_id, key_lo, key_hi, recs, nrecs, dels, ndel);
 	recs_free(recs, nrecs);
 	return res;
 }

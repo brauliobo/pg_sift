@@ -718,9 +718,13 @@ sift_chunk_tids_head(const SiftChunk *c, int n, int w, uint64 *out)
 {
 	SiftTidBlockHeader h;
 	const char *p = c->body;
-	int64	   *scratch = sift_alloc((n + SIFT_COL_PAD / 8 + 8) * sizeof(int64));
-	uint32	   *blk = sift_alloc(n * sizeof(uint32));
+	int64	   *scratch;
+	uint32	   *blk;
 
+	if (w <= 0)
+		return;
+	scratch = sift_alloc((n + SIFT_COL_PAD / 8 + 8) * sizeof(int64));
+	blk = sift_alloc(n * sizeof(uint32));
 	if (c->enc != SIFT_CENC_TID_BLOCK)
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("sift: chunk encoding %u is not supported for _tid", c->enc),
 						errhint("The part was written by another pg_sift release: REINDEX the index.")));
