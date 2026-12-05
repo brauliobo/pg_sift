@@ -11,6 +11,7 @@
 #include "col/am.h"
 #include "core/check.h"
 #include "core/errctx.h"
+#include "core/inspect.h"
 #include "core/meta_peek.h"
 #include "core/sql/api.h"
 #include "core/sql/sql.h"
@@ -44,10 +45,35 @@ ops_of_index(Oid indexoid)
 	return sift_col_ops_of_major(major ? major : SIFT_FORMAT_MAJOR);
 }
 
+/* Block 0 that is no metapage of a format this build reads, of a sift relation: only a caller who may inspect it learns so */
+static void
+check_unread_block0(Oid relid)
+{
+	Relation	rel = try_relation_open(relid, AccessShareLock);
+	SiftApiAm	am;
+	SiftFormatStatus status;
+
+	if (rel == NULL)
+		return;
+	if (RELKIND_HAS_STORAGE(rel->rd_rel->relkind) && sift_api_am_of(rel, &am) &&
+		((status = sift_meta_peek_format(rel).status) == SIFT_FMT_BAD || status == SIFT_FMT_OTHER))
+		sift_check_inspect(rel);
+	relation_close(rel, AccessShareLock);
+}
+
+/* The format is read from block 0 in a diagnostic scope: a block 0 that is no metapage fails the call and takes no index out of service */
 static Datum
 dispatch(SiftColSqlFn fn, FunctionCallInfo fcinfo)
 {
-	return ops_of_index(PG_GETARG_OID(0))->sql(fn, fcinfo);
+	Oid			relid = PG_GETARG_OID(0);
+	SiftErrCtx	ctx;
+	const SiftColFormatOps *ops;
+
+	check_unread_block0(relid);
+	sift_errctx_push_diagnostic(&ctx, relid);
+	ops = ops_of_index(relid);
+	sift_errctx_pop(&ctx);
+	return ops->sql(fn, fcinfo);
 }
 
 /* Choices and worker history use the directory answer when there is no readable on-disk format. */

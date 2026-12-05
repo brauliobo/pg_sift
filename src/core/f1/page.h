@@ -92,6 +92,8 @@ typedef struct SiftMetaPageData
 #define SIFT_META_LONG_WORDS	0x00000100
 /* The bytes of a metapage of a build without the note and the configuration */
 #define SIFT_META_BASE_SIZE		offsetof(SiftMetaPageData, maint_failed_at)
+/* The bytes of a metapage that name its format, which every format major starts with */
+#define SIFT_META_FORMAT_SIZE	(offsetof(SiftMetaPageData, format_minor) + sizeof(uint16))
 /* Does the metapage hold a byte past its base, so that pd_lower must cover all of the struct: whatever the tail holds, a field of a later build included, the log carries only what pd_lower covers */
 static inline bool
 sift_meta_extended(const SiftMetaPageData *meta)

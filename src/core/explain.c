@@ -14,6 +14,8 @@
 #include "col/am.h"
 #include "col/pg.h"
 #include "core/explain.h"
+#include "core/meta_peek.h"
+#include "core/quarantine/quarantine.h"
 #include "core/sift.h"
 
 void
@@ -174,15 +176,22 @@ void
 sift_explain_index(ExplainState *es, Oid indexoid)
 {
 	Relation	index;
+	SiftMetaPeek peek;
 	SiftIndexStats st = {0};
 	SiftExplainLine ln;
 
 	if (!sift_explain_wanted(es))
 		return;
 	index = index_open(indexoid, AccessShareLock);
+	peek = sift_meta_peek_format(index);
+	if (peek.status != SIFT_FMT_KNOWN || sift_index_quarantined(index))
+	{
+		index_close(index, NoLock);
+		return;
+	}
 	if (index->rd_rel->relam == sift_catalog()->am)
 		sift_bm25_stats(index, &st);
-	else if (sift_col_is_index(index) && sift_col_format_major(index) == SIFT_FORMAT2_MAJOR)
+	else if (sift_col_is_index(index) && peek.major == SIFT_FORMAT2_MAJOR)
 		sift_f2_index_stats(index, &st);
 	else if (sift_col_is_index(index))
 		sift_col_stats(index, &st);

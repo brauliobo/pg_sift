@@ -175,10 +175,12 @@ sift_maint_rescan_db(void)
 		{
 			if (!sift_index_quarantined(rel))
 			{
-				if ((rel->rd_rel->relkind == RELKIND_INDEX && sift_meta_is_f2(rel)) ||
+				SiftMetaPeek peek = sift_meta_peek_format(rel);
+
+				if ((rel->rd_rel->relkind == RELKIND_INDEX && peek.major == SIFT_FORMAT2_MAJOR) ||
 					(rel->rd_rel->relkind == RELKIND_RELATION && sift_tbl_is_table(rel) && sift_meta_resolve_major(rel) == SIFT_FORMAT2_MAJOR))
 					sift_f2_rescan_rel(rel);
-				else if (sift_mops_of(rel) != NULL)
+				else if (peek.major == SIFT_FORMAT_MAJOR && sift_mops_of(rel) != NULL)
 					(void) sift_maint_enqueue_here(&(SiftMaintReq) {.db = MyDatabaseId,.rel = relid,.kind = SIFT_MK_BM25_MERGE,.tier = SIFT_MAINT_TIER_DEFAULT});
 			}
 			relation_close(rel, AccessShareLock);
@@ -204,7 +206,7 @@ sift_meta_inspect_ops(SiftMetaPeek peek, bool table)
 const SiftInspectOps *
 sift_meta_quarantine_ops(SiftMetaPeek peek)
 {
-	return peek.major == SIFT_FORMAT2_MAJOR ? &sift_f2_inspect_ops : &sift_directory_inspect_ops;
+	return peek.status == SIFT_FMT_KNOWN ? sift_meta_inspect_ops(peek, false) : NULL;
 }
 
 bool		sift_new_format_journal;

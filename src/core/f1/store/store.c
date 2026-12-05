@@ -272,7 +272,7 @@ check_meta(Relation index, Buffer buf)
 	SiftMetaPageData *meta = META(page);
 
 	sift_store_check_page(index, buf, SIFT_PT_META, 0);
-	if (meta->magic != SIFT_MAGIC || SiftPageGetUsed(page) < SIFT_META_BASE_SIZE || SiftPageGetUsed(page) > sizeof(SiftMetaPageData))
+	if (meta->magic != SIFT_MAGIC || SiftPageGetUsed(page) < SIFT_META_FORMAT_SIZE)
 		corrupt(index, "Bad metapage (magic 0x%08x, %u bytes).", meta->magic, SiftPageGetUsed(page));
 	if (meta->format_major != SIFT_FORMAT_MAJOR || meta->format_minor > SIFT_FORMAT_MINOR)
 		ereport(ERROR,
@@ -280,6 +280,8 @@ check_meta(Relation index, Buffer buf)
 				 errmsg("sift index \"%s\" uses on-disk format %u.%u, newer than this pg_sift supports (up to %u.%u)",
 						RelationGetRelationName(index), meta->format_major, meta->format_minor, SIFT_FORMAT_MAJOR, SIFT_FORMAT_MINOR),
 				 errhint("Upgrade the pg_sift library to the release that wrote this index, on every node that reads it.")));
+	if (SiftPageGetUsed(page) < SIFT_META_BASE_SIZE || SiftPageGetUsed(page) > sizeof(SiftMetaPageData))
+		corrupt(index, "Bad metapage (magic 0x%08x, %u bytes).", meta->magic, SiftPageGetUsed(page));
 	if (meta->high_water < FIRST_DATA_BLKNO)
 		corrupt(index, "High-water mark %u is below the first data block.", meta->high_water);
 }
@@ -324,6 +326,27 @@ lock_dir(Relation index, int mode)
 	return buf;
 }
 
+/* Block 1 for a caller that holds no lock on block 0: a block 1 that is no directory is damage only once check_meta shows an index of Format 1 */
+static Buffer
+lock_dir_alone(Relation index, int mode)
+{
+	Buffer		buf;
+	Page		page;
+
+	if (RelationGetNumberOfBlocks(index) <= SIFT_DIRECTORY_BLKNO)
+		UnlockReleaseBuffer(lock_meta(index, BUFFER_LOCK_SHARE));
+	buf = read_locked(index, SIFT_DIRECTORY_BLKNO, mode);
+	page = BufferGetPage(buf);
+	if (sift_page_layout_ok(page) && SiftPageGetOpaque(page)->type == SIFT_PT_DIRECTORY)
+	{
+		check_dir(index, buf);
+		return buf;
+	}
+	UnlockReleaseBuffer(buf);
+	UnlockReleaseBuffer(lock_meta(index, BUFFER_LOCK_SHARE));
+	return lock_dir(index, mode);
+}
+
 uint32
 sift_store_meta_flags(Relation index)
 {
@@ -336,22 +359,6 @@ sift_store_meta_flags(Relation index)
 	flags = META(BufferGetPage(buf))->flags;
 	UnlockReleaseBuffer(buf);
 	return flags;
-}
-
-bool
-sift_store_meta_has_flag(Relation index, uint32 flag)
-{
-	Buffer		buf;
-	SiftMetaPageData *meta;
-	bool		on;
-
-	if (RelationGetNumberOfBlocks(index) == 0)
-		return false;
-	buf = read_locked(index, SIFT_METAPAGE_BLKNO, BUFFER_LOCK_SHARE);
-	meta = META(BufferGetPage(buf));
-	on = meta->magic == SIFT_MAGIC && (meta->flags & flag) != 0;
-	UnlockReleaseBuffer(buf);
-	return on;
 }
 
 /* The metapage a snapshot carries: an older one holds fewer fields, and the rest are zero */
@@ -430,7 +437,7 @@ sift_dir_read_range(Relation index, const SiftKeyRange *keys)
 SiftDirSnapshot *
 sift_dir_read_segs(Relation index)
 {
-	Buffer		dirbuf = lock_dir(index, BUFFER_LOCK_SHARE);
+	Buffer		dirbuf = lock_dir_alone(index, BUFFER_LOCK_SHARE);
 	SiftDirectoryData *dir = DIR(BufferGetPage(dirbuf));
 	SiftDirSnapshot *snap;
 
@@ -575,7 +582,7 @@ sift_dir_version_peek(Buffer dirbuf)
 uint32
 sift_dir_version(Relation index)
 {
-	Buffer		dirbuf = lock_dir(index, BUFFER_LOCK_SHARE);
+	Buffer		dirbuf = lock_dir_alone(index, BUFFER_LOCK_SHARE);
 	uint32		version = DIR(BufferGetPage(dirbuf))->version;
 
 	UnlockReleaseBuffer(dirbuf);

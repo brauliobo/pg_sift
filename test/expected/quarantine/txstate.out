@@ -257,7 +257,7 @@ CALL fixtures();
 CREATE FUNCTION poke_tc() RETURNS int LANGUAGE sql AS $$ SELECT 1 FROM sift._test_poke('tc_idx', 0, 24, 0, 4) $$;
 INSERT INTO tc SELECT 80000 + i, 1, CASE WHEN i = 2 THEN poke_tc() ELSE 1 END FROM generate_series(1, 50) i;
 ERROR:  sift index "tc_idx" is corrupted
-DETAIL:  Bad metapage (magic 0x00000000, 64 bytes).
+DETAIL:  Block 0 is not a metapage.
 HINT:  REINDEX INDEX public.tc_idx rebuilds it from the table.
 SELECT count(*) AS committed_rows FROM tc WHERE id > 80000;
  committed_rows 
@@ -284,7 +284,7 @@ SELECT sift._test_poke('tc_idx', 0, 24, 0, 4) IS NOT NULL AS poked;
 
 COMMIT;
 ERROR:  sift index "tc_idx" is corrupted
-DETAIL:  Bad metapage (magic 0x00000000, 64 bytes).
+DETAIL:  Block 0 is not a metapage.
 HINT:  REINDEX INDEX public.tc_idx rebuilds it from the table.
 SELECT count(*) AS committed_rows FROM tc WHERE id > 80000;
  committed_rows 
@@ -320,7 +320,7 @@ SELECT sift._test_poke('tc_idx', 0, 24, 0, 4) IS NOT NULL AS poked;
 
 SAVEPOINT s;
 ERROR:  sift index "tc_idx" is corrupted
-DETAIL:  Bad metapage (magic 0x00000000, 64 bytes).
+DETAIL:  Block 0 is not a metapage.
 HINT:  REINDEX INDEX public.tc_idx rebuilds it from the table.
 ROLLBACK;
 SELECT index FROM sift.quarantine;

@@ -12,6 +12,8 @@
 #include "core/limits.h"
 #include "core/maint/vacuum.h"
 #include "core/memtrack.h"
+#include "core/meta_peek.h"
+#include "core/quarantine/quarantine.h"
 #include "core/ops.h"
 #include "core/worker.h"
 #include "storage/lmgr.h"
@@ -250,6 +252,13 @@ sift_col_maint_merge_step(Relation index, bool wait)
 	return sift_mops_merge_step(&maint_col_ops, index, wait);
 }
 
+/* A worker step works on a sift_col index of Format 1 in service: a REINDEX may have rewritten the queued index in Format 2 under the same oid, and a quarantined one waits for its repair */
+static bool
+col_f1_worker_ready(Relation index)
+{
+	return sift_col_is_index(index) && !sift_index_quarantined(index) && sift_meta_peek_format(index).major == SIFT_FORMAT_MAJOR;
+}
+
 /*
  * The re-baseline of a log that is due for it (sift_col_track_rebaseline), in a transaction of its own: it holds ShareUpdateExclusiveLock on the table, which keeps VACUUM
  * and the autovacuum worker waiting or skipping for as long as the transaction lasts, and the merges of the worker are longer. A table that is busy with a VACUUM is left to it (it re-baselines too).
@@ -270,7 +279,7 @@ rebaseline_step(Oid indexoid, MemoryContext cx, const char *volatile *name)
 		(index = try_index_open(indexoid, RowExclusiveLock)) != NULL)
 	{
 		*name = MemoryContextStrdup(cx, RelationGetRelationName(index));
-		if (sift_col_is_index(index))
+		if (col_f1_worker_ready(index))
 		{
 			TimestampTz start = GetCurrentTimestamp();
 
@@ -311,9 +320,9 @@ sweep_step(Oid indexoid, bool cut)
 	index = sift_try_open_index(indexoid, RowExclusiveLock);
 	if (index != NULL)
 	{
-		if (sift_col_is_index(index) && !RecoveryInProgress() && cut)
+		if (col_f1_worker_ready(index) && !RecoveryInProgress() && cut)
 			sift_mops_cut_free_end(&maint_col_ops, index);
-		else if (sift_col_is_index(index) && !RecoveryInProgress() && sift_maint_lock(index, false))
+		else if (col_f1_worker_ready(index) && !RecoveryInProgress() && sift_maint_lock(index, false))
 		{
 			freed = sift_maint_orphan_sweep(index);
 			sift_maint_unlock(index);
@@ -366,7 +375,7 @@ seal_step(Oid indexoid, MemoryContext cx, const char *volatile *name)
 	if (index != NULL)
 	{
 		*name = MemoryContextStrdup(cx, RelationGetRelationName(index));
-		if (sift_col_is_index(index) && (maint_wbuf_read_due(index) || maint_wbuf_share_due(index)))
+		if (col_f1_worker_ready(index) && (maint_wbuf_read_due(index) || maint_wbuf_share_due(index)))
 			sift_cwbuf_seal(index, true);
 		index_close(index, RowExclusiveLock);
 	}
@@ -393,7 +402,7 @@ col_worker_step(Oid indexoid, TimestampTz start, bool last)
 
 		StartTransactionCommand();
 		index = sift_try_open_index(indexoid, RowExclusiveLock);
-		if (index != NULL && sift_col_is_index(index))
+		if (index != NULL && col_f1_worker_ready(index))
 		{
 			TimestampTz began = GetCurrentTimestamp();
 			SiftJob		job = SIFT_JOB_PROMOTE;
@@ -440,7 +449,7 @@ fold_step(Oid indexoid, MemoryContext cx, const char *volatile *name)
 	if (index != NULL)
 	{
 		*name = MemoryContextStrdup(cx, RelationGetRelationName(index));
-		if (sift_col_is_index(index) && sift_col_fold_due(index))
+		if (col_f1_worker_ready(index) && sift_col_fold_due(index))
 		{
 			TimestampTz start = GetCurrentTimestamp();
 			uint64		rows = sift_col_fold_marks(index);
