@@ -8,6 +8,7 @@
 #include "access/tableam.h"
 
 #include "core/compat.h"
+#include "core/errctx.h"
 #include "core/f2/inspect.h"
 #include "col/f2/f2.h"
 #include "table/dispatch.h"
@@ -39,6 +40,31 @@ options_unapplied(Relation rel)
 	return unkeyed || (store->paths != NULL && !sift_tbl_f2_paths_ready(rel, store));
 }
 
+/* A read of the table runs under its error scope, as one of Format 1 does: damage a decoder finds in it is the table's, not that of an index whose scope reads it */
+#define SIFT_TBL_F2_SCOPED(fn, params, rel, args) \
+	static bool fn##_in_scope params \
+	{ \
+		SiftErrCtx	ctx; \
+		bool		found; \
+		sift_errctx_push(&ctx, RelationGetRelid(rel)); \
+		found = fn args; \
+		sift_errctx_pop(&ctx); \
+		return found; \
+	}
+
+SIFT_TBL_F2_SCOPED(sift_tbl_f2_scan_getnextslot, (TableScanDesc scan, ScanDirection dir, TupleTableSlot *slot), scan->rs_rd, (scan, dir, slot))
+SIFT_TBL_F2_SCOPED(sift_tbl_f2_scan_getnextslot_tidrange, (TableScanDesc scan, ScanDirection dir, TupleTableSlot *slot), scan->rs_rd, (scan, dir, slot))
+SIFT_TBL_F2_SCOPED(sift_tbl_f2_index_fetch_tuple, (IndexFetchTableData *scan, ItemPointer tid, Snapshot snap, TupleTableSlot *slot, bool *again, bool *dead),
+				   scan->rel, (scan, tid, snap, slot, again, dead))
+SIFT_TBL_F2_SCOPED(sift_tbl_f2_fetch_row_scoped, (Relation rel, ItemPointer tid, Snapshot snap, TupleTableSlot *slot), rel, (rel, tid, snap, slot))
+SIFT_TBL_F2_SCOPED(sift_tbl_f2_scan_analyze_next_tuple, (TableScanDesc scan, SIFT_TAM_ANALYZE_XMIN double *live, double *dead, TupleTableSlot *slot), scan->rs_rd,
+				   (scan, SIFT_TAM_ANALYZE_XMIN_ARG live, dead, slot))
+SIFT_TBL_F2_SCOPED(sift_tbl_f2_scan_sample_next_tuple, (TableScanDesc scan, struct SampleScanState *state, TupleTableSlot *slot), scan->rs_rd, (scan, state, slot))
+#if PG_VERSION_NUM >= 180000
+SIFT_TBL_F2_SCOPED(sift_tbl_f2_scan_bitmap_next_tuple, (TableScanDesc scan, TupleTableSlot *slot, bool *recheck, uint64 *lossy, uint64 *exact), scan->rs_rd,
+				   (scan, slot, recheck, lossy, exact))
+#endif
+
 SIFT_TAM_DELETE_ADAPTER(sift_tbl_f2_tuple_delete)
 SIFT_TAM_UPDATE_ADAPTER(sift_tbl_f2_tuple_update)
 
@@ -48,17 +74,17 @@ const TableAmRoutine sift_tbl_v2_methods = {
 	.scan_begin = sift_tbl_f2_scan_begin,
 	.scan_end = sift_tbl_f2_scan_end,
 	.scan_rescan = sift_tbl_f2_scan_rescan,
-	.scan_getnextslot = sift_tbl_f2_scan_getnextslot,
+	.scan_getnextslot = sift_tbl_f2_scan_getnextslot_in_scope,
 	.scan_set_tidrange = sift_tbl_f2_scan_set_tidrange,
-	.scan_getnextslot_tidrange = sift_tbl_f2_scan_getnextslot_tidrange,
+	.scan_getnextslot_tidrange = sift_tbl_f2_scan_getnextslot_tidrange_in_scope,
 	.parallelscan_estimate = sift_tbl_f2_parallelscan_estimate,
 	.parallelscan_initialize = sift_tbl_f2_parallelscan_initialize,
 	.parallelscan_reinitialize = sift_tbl_f2_parallelscan_reinitialize,
 	.index_fetch_begin = sift_tbl_f2_index_fetch_begin,
 	.index_fetch_reset = sift_tbl_f2_index_fetch_reset,
 	.index_fetch_end = sift_tbl_f2_index_fetch_end,
-	.index_fetch_tuple = sift_tbl_f2_index_fetch_tuple,
-	.tuple_fetch_row_version = sift_tbl_f2_fetch_row_scoped,
+	.index_fetch_tuple = sift_tbl_f2_index_fetch_tuple_in_scope,
+	.tuple_fetch_row_version = sift_tbl_f2_fetch_row_scoped_in_scope,
 	.tuple_tid_valid = sift_tbl_f2_tuple_tid_valid,
 	.tuple_get_latest_tid = sift_tbl_f2_tuple_get_latest_tid,
 	.tuple_satisfies_snapshot = sift_tbl_f2_tuple_satisfies_snapshot,
@@ -77,17 +103,17 @@ const TableAmRoutine sift_tbl_v2_methods = {
 	.relation_copy_for_cluster = sift_tbl_f2_relation_copy_for_cluster,
 	.relation_vacuum = sift_tbl_f2_relation_vacuum,
 	.scan_analyze_next_block = sift_tbl_f2_scan_analyze_next_block,
-	.scan_analyze_next_tuple = sift_tbl_f2_scan_analyze_next_tuple,
+	.scan_analyze_next_tuple = sift_tbl_f2_scan_analyze_next_tuple_in_scope,
 	.index_build_range_scan = sift_tbl_f2_index_build_range_scan,
 	.index_validate_scan = sift_tbl_f2_index_validate_scan,
 	.relation_size = sift_tbl_f2_relation_size,
 	.relation_needs_toast_table = sift_tbl_f2_relation_needs_toast_table,
 	.relation_estimate_size = sift_tbl_f2_relation_estimate_size,
 #if PG_VERSION_NUM >= 180000
-	.scan_bitmap_next_tuple = sift_tbl_f2_scan_bitmap_next_tuple,
+	.scan_bitmap_next_tuple = sift_tbl_f2_scan_bitmap_next_tuple_in_scope,
 #endif
 	.scan_sample_next_block = sift_tbl_f2_scan_sample_next_block,
-	.scan_sample_next_tuple = sift_tbl_f2_scan_sample_next_tuple,
+	.scan_sample_next_tuple = sift_tbl_f2_scan_sample_next_tuple_in_scope,
 };
 
 const SiftTableFormatOps sift_tbl_v2_ops = {
