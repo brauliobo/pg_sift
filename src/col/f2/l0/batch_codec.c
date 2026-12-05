@@ -293,8 +293,8 @@ read_compact(SiftRowBuf *rb, const SiftPartSpec *spec, const SiftL0BatchHeader *
 	}
 }
 
-/* The batches of rows [0, n) of rb, one for each run of the same (xmin, cmin) */
-void
+/* The batches of rows [0, n) of rb, one for each run of the same (xmin, cmin); false, with the batches made so far in recs, when a batch holds a string too wide to be one */
+bool
 sift_l0_encode_batches(const SiftRowBuf *rb, StringInfo *recs, int *nrecs)
 {
 	SiftColIn  *cols = palloc(Max(rb->ncols, 1) * sizeof(SiftColIn));
@@ -328,11 +328,13 @@ sift_l0_encode_batches(const SiftRowBuf *rb, StringInfo *recs, int *nrecs)
 		}
 		room = sift_rows_granule_len(&all, from);
 		to = Min(to, from + room);
-		s = makeStringInfo();
 		for (int c = 0; c < rb->ncols; c++)
 			gcols[c] = sift_colin_slice(&all.cols[c], all.cols[c].group1 > 0 ? (int) all.cols[all.cols[c].group1 - 1].eoff[from] : from);
 		gi = (SiftGranuleIn) {.nrows = to - from,.ncols = rb->ncols,.tid = rb->tid + from,.cols = gcols,.min_xid = InvalidFullTransactionId,
 		.max_xid = InvalidFullTransactionId};
+		if (sift_granule_has_wide_str(&gi))
+			return false;
+		s = makeStringInfo();
 		for (uint32 i = 0; i < sizeof(SiftL0BatchHeader); i++)
 			appendStringInfoChar(s, '\0');
 		(void) sift_granule_encode(s, &gi);
@@ -355,6 +357,7 @@ sift_l0_encode_batches(const SiftRowBuf *rb, StringInfo *recs, int *nrecs)
 		recs[(*nrecs)++] = s;
 		from = to;
 	}
+	return true;
 }
 
 /* The batch is longer than its header, and a batch of a granule holds the rows its header says */

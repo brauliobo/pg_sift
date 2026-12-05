@@ -12,6 +12,30 @@
 #include "core/page_io.h"
 #include "core/par/sbuf.h"
 
+/* The values of a column in the granule: its rows, or the elements of its rows when it holds the elements of arrays */
+static int
+chunk_rows(const SiftGranuleIn *in, const SiftColIn *col)
+{
+	const SiftColIn *g;
+
+	if (col->group1 <= 0)
+		return in->nrows;
+	if (col->group1 - 1 > SIFT_CHUNK_GROUP_MAX)
+		SIFT_FAIL_LIMIT("Keep fewer arrays of objects in the paths of the index.",
+						"sift: column %d holds the lengths of arrays whose elements are kept, past the %d columns a granule can name", col->group1 - 1, SIFT_CHUNK_GROUP_MAX);
+	g = &in->cols[col->group1 - 1];
+	return g->eoff[in->nrows] - g->eoff[0];
+}
+
+bool
+sift_granule_has_wide_str(const SiftGranuleIn *in)
+{
+	for (int c = 0; c < in->ncols; c++)
+		if (sift_chunk_str_wide(&in->cols[c], chunk_rows(in, &in->cols[c])))
+			return true;
+	return false;
+}
+
 static void
 chunk_put_buf(SiftPartBuf *body, SiftChunkRef *ref, const SiftGranuleIn *in, int c)
 {
@@ -22,18 +46,9 @@ chunk_put_buf(SiftPartBuf *body, SiftChunkRef *ref, const SiftGranuleIn *in, int
 	if (c != SIFT_COL_TID_IDX)
 	{
 		const SiftColIn *col = &in->cols[c - 1];
-		int			n = in->nrows;
+		int			n = chunk_rows(in, col);
 		SiftChunkOpts opt = {.tier = in->tier,.alg = in->compress_alg,.framed = in->framed};
 
-		if (col->group1 > 0)
-		{
-			const SiftColIn *g = &in->cols[col->group1 - 1];
-
-			if (col->group1 - 1 > SIFT_CHUNK_GROUP_MAX)
-				SIFT_FAIL_LIMIT("Keep fewer arrays of objects in the paths of the index.",
-								"sift: column %d holds the lengths of arrays whose elements are kept, past the %d columns a granule can name", col->group1 - 1, SIFT_CHUNK_GROUP_MAX);
-			n = g->eoff[in->nrows] - g->eoff[0];
-		}
 		opt.f8_codec = in->f8_codec != NULL ? in->f8_codec[c - 1] : 0;
 		opt.dict = in->dicts != NULL ? in->dicts[c - 1] : NULL;
 		opt.fsst = in->part_fsst != NULL ? in->part_fsst[c - 1] : NULL;
@@ -64,17 +79,8 @@ sift_granule_chunk_put(StringInfo body, SiftChunkRef *ref, const SiftGranuleIn *
 	else
 	{
 		const SiftColIn *col = &in->cols[c - 1];
-		int			n = in->nrows;
+		int			n = chunk_rows(in, col);
 
-		if (col->group1 > 0)
-		{
-			const SiftColIn *g = &in->cols[col->group1 - 1];
-
-			if (col->group1 - 1 > SIFT_CHUNK_GROUP_MAX)
-				SIFT_FAIL_LIMIT("Keep fewer arrays of objects in the paths of the index.",
-								"sift: column %d holds the lengths of arrays whose elements are kept, past the %d columns a granule can name", col->group1 - 1, SIFT_CHUNK_GROUP_MAX);
-			n = g->eoff[in->nrows] - g->eoff[0];
-		}
 		opt.f8_codec = in->f8_codec != NULL ? in->f8_codec[c - 1] : 0;
 		opt.dict = in->dicts != NULL ? in->dicts[c - 1] : NULL;
 		opt.fsst = in->part_fsst != NULL ? in->part_fsst[c - 1] : NULL;
@@ -198,6 +204,7 @@ sift_granule_encode(StringInfo out, const SiftGranuleIn *in)
 	SiftChunkRef *refs = sift_alloc(nchunks * sizeof(SiftChunkRef));
 	SiftGranuleDesc d;
 
+	SIFT_INVARIANT(!sift_granule_has_wide_str(in), "a granule laid in a StringInfo holds no wide string chunk");
 	for (int c = 0; c < nchunks; c++)
 		sift_granule_chunk_put(&bodies[c], &refs[c], in, c);
 	d = sift_granule_assemble(out, in, bodies, refs);

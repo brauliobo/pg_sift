@@ -6,6 +6,8 @@
  *   - sift_granule_assemble handles >= 1 GiB single-row granules without StringInfo failure
  *   - sift_part_read_nonnull_rows reads a compressed chunk shorter than its uncompressed validity list
  *   - sift_granule_chunk_put and the wide string chunk refuse a chunk of more values than a granule holds
+ *   - a string chunk short of the wide threshold has a compressor bound that fits one allocation; a granule holding a wide one says so
+ *   - a _tid chunk asked for no rows decodes none
  *   - sift_part_read_granule_into reads the lengths of the arrays of a wanted column of elements, past the first page of the granule
  *   - damaged parts are refused before a byte past them is read or written: a dictionary chunk whose count wraps, a granule whose offset wraps past
  *     its section, a record without its granule header, versions past their section
@@ -26,6 +28,8 @@
 #include "col/f2/part/read.c"
 #include "col/granule/part/read.c"
 #include "col/granule/put.c"
+#include "col/compress.h"
+#include "col/f2/build/stream_write.h"
 
 static FormData_pg_class fake_class;
 static RelationData fake_rel = {.rd_rel = &fake_class};
@@ -351,6 +355,57 @@ run_wide_str_past_granule(void *arg)
 	(void) sift_chunk_put_wide_str_buf(&body, &col, NE, &ref, &(SiftChunkOpts) {0});
 }
 
+/* The wide threshold: below it the bound of every compressor fits one allocation and the raw bytes leave room for the lengths and prefix; at it the chunk is wide, nulls not counted */
+static void
+run_wide_threshold(void *arg)
+{
+	uint32		slen[3] = {(uint32) (SIFT_CHUNK_WIDE_STR_MIN / 2), (uint32) (SIFT_CHUNK_WIDE_STR_MIN - SIFT_CHUNK_WIDE_STR_MIN / 2) - 1, 1};
+	bool		isnull[3] = {false, false, true};
+	SiftColIn	cols[2] = {{.kind = SIFT_CELL_INT}, {.kind = SIFT_CELL_STR,.slen = slen,.isnull = isnull}};
+	SiftGranuleIn in = {.nrows = 3,.ncols = 2,.cols = cols};
+
+	(void) arg;
+	for (int alg = SIFT_CC_ALG_LZ4; alg <= SIFT_CC_ALG_ZSTD; alg++)
+	{
+		Size		bound = sift_colz_bound(alg, SIFT_CHUNK_WIDE_STR_MIN - 1);
+
+		SIFT_CHECKF(bound > 0 && bound <= MaxAllocSize, "alg %d: bound %zu below the wide threshold", alg, bound);
+	}
+	SIFT_CHECK(MaxAllocSize - SIFT_CHUNK_WIDE_STR_MIN >= (uint64) SIFT_GRANULE_ROWS * 2 * sizeof(int64) + 65536);
+	SIFT_CHECK(!sift_chunk_str_wide(&cols[1], 3) && !sift_granule_has_wide_str(&in));
+	isnull[2] = false;
+	SIFT_CHECK(sift_chunk_str_wide(&cols[1], 3) && sift_granule_has_wide_str(&in));
+}
+
+/* A _tid chunk of steps between heap blocks asked for none of its rows writes none */
+static void
+run_tids_head_none(void *arg)
+{
+	enum { NT = 64 };
+	uint64		tid[NT],
+				out[NT];
+	StringInfoData s;
+	SiftChunkRef ref = {0};
+	uint8		mode;
+	SiftChunk	c = {.enc = SIFT_CENC_TID_BLOCK};
+
+	(void) arg;
+	for (int i = 0; i < NT; i++)
+		tid[i] = ((uint64) (10 + i / 4) << 16) | (1 + i % 4);
+	sift_sb_init(&s);
+	sift_tid_plan_begin(SIFT_TID_MODE_SEQ_DELTA, 0);
+	sift_chunk_put_tids(&s, tid, NT, &ref, &(SiftChunkOpts) {0});
+	sift_tid_plan_end(&mode, NULL);
+	SIFT_CHECK(mode == SIFT_TID_MODE_SEQ_DELTA);
+	c.body = memcpy(palloc(s.len), s.data, s.len);
+	c.body_len = s.len;
+	memset(out, 0xAB, sizeof(out));
+	sift_chunk_tids_head(&c, NT, 0, out);
+	SIFT_CHECK(out[0] == UINT64CONST(0xABABABABABABABAB));
+	sift_chunk_tids_head(&c, NT, NT, out);
+	SIFT_CHECK(memcmp(out, tid, sizeof(tid)) == 0);
+}
+
 /* A granule whose chunk of lengths lies two pages past its chunk of elements: a read of the elements alone takes the lengths that count them */
 static void
 run_elems_lengths_read(void *arg)
@@ -501,6 +556,10 @@ main(void)
 	pgshim_reset();
 	SIFT_CHECKF(!pgshim_try(run_wide_str_past_granule, NULL) && strstr(pgshim_errmsg, "past the 8192 of a granule") != NULL,
 				"a wide string chunk of more values than a granule holds is refused: %s", pgshim_errmsg);
+	pgshim_reset();
+	SIFT_CHECKF(pgshim_try(run_wide_threshold, NULL), "the wide string threshold: %s", pgshim_errmsg);
+	pgshim_reset();
+	SIFT_CHECKF(pgshim_try(run_tids_head_none, NULL), "a _tid chunk asked for no rows: %s", pgshim_errmsg);
 	pgshim_reset();
 	SIFT_CHECKF(pgshim_try(run_elems_lengths_read, NULL), "a read of elements takes their lengths: %s", pgshim_errmsg);
 	pgshim_reset();

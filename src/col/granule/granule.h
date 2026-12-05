@@ -297,6 +297,8 @@ extern FullTransactionId sift_xid_to_fxid(TransactionId xid);
 /* Rows [from, ...) of a column */
 extern SiftColIn sift_colin_slice(const SiftColIn *c, int from);
 
+/* Whether a string chunk of the granule is too wide for a StringInfo: such a granule is written by sift_granule_encode_buf, not sift_granule_encode */
+extern bool sift_granule_has_wide_str(const SiftGranuleIn *in);
 /* Appends the record of a granule to out (which holds a multiple of 8 bytes) and returns its directory entry */
 extern SiftGranuleDesc sift_granule_encode(StringInfo out, const SiftGranuleIn *in);
 extern SiftGranuleDesc sift_granule_encode_buf(SiftPartBuf *out, const SiftGranuleIn *in);
