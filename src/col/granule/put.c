@@ -47,28 +47,49 @@ sift_granule_has_wide_str(const SiftGranuleIn *in)
 }
 
 static void
-chunk_put_buf(SiftPartBuf *body, SiftChunkRef *ref, const SiftGranuleIn *in, int c)
+granule_rows_check(const SiftGranuleIn *in)
 {
+	if (in->nrows < 1 || in->nrows > SIFT_GRANULE_ROWS)
+		SIFT_FAIL_INVALID("sift: a granule holds 1 to %d rows, not %d", SIFT_GRANULE_ROWS, in->nrows);
+}
+
+static SiftChunkOpts
+chunk_opts(const SiftGranuleIn *in, int c)
+{
+	SiftChunkOpts opt = {.tier = in->tier,.alg = in->compress_alg,.framed = in->framed};
+
+	if (c == SIFT_COL_TID_IDX)
+		return opt;
+	opt.f8_codec = in->f8_codec != NULL ? in->f8_codec[c - 1] : 0;
+	opt.dict = in->dicts != NULL ? in->dicts[c - 1] : NULL;
+	opt.fsst = in->part_fsst != NULL ? in->part_fsst[c - 1] : NULL;
+	opt.cdict = in->part_cdict != NULL ? in->part_cdict[c - 1] : NULL;
+	return opt;
+}
+
+static void
+chunk_mark_elems(SiftChunkRef *ref, const SiftColIn *col)
+{
+	if (col->group1 > 0)
+		ref->flags |= SIFT_CHUNK_ELEMS | ((col->group1 - 1) << SIFT_CHUNK_GROUP_SHIFT);
+}
+
+void
+sift_granule_chunk_put_buf(SiftPartBuf *body, SiftChunkRef *ref, const SiftGranuleIn *in, int c)
+{
+	const SiftColIn *col = c != SIFT_COL_TID_IDX ? &in->cols[c - 1] : NULL;
 	StringInfoData tmp;
 
-	*ref = (SiftChunkRef) {0};
+	granule_rows_check(in);
 	sift_part_buf_reset(body);
-	if (c != SIFT_COL_TID_IDX)
+	if (col != NULL && sift_chunk_payload(col, chunk_rows(in, col)) >= SIFT_CHUNK_WIDE_STR_MIN)
 	{
-		const SiftColIn *col = &in->cols[c - 1];
-		int			n = chunk_rows(in, col);
-		SiftChunkOpts opt = {.tier = in->tier,.alg = in->compress_alg,.framed = in->framed};
+		SiftChunkOpts opt = chunk_opts(in, c);
 
-		opt.f8_codec = in->f8_codec != NULL ? in->f8_codec[c - 1] : 0;
-		opt.dict = in->dicts != NULL ? in->dicts[c - 1] : NULL;
-		opt.fsst = in->part_fsst != NULL ? in->part_fsst[c - 1] : NULL;
-		opt.cdict = in->part_cdict != NULL ? in->part_cdict[c - 1] : NULL;
-		if (sift_chunk_put_wide_str_buf(body, col, n, ref, &opt))
-		{
-			if (col->group1 > 0)
-				ref->flags |= SIFT_CHUNK_ELEMS | ((col->group1 - 1) << SIFT_CHUNK_GROUP_SHIFT);
-			return;
-		}
+		*ref = (SiftChunkRef) {0};
+		sift_chunk_put_spliced(body, col, chunk_rows(in, col), ref, &opt);
+		chunk_mark_elems(ref, col);
+		return;
 	}
 	sift_granule_chunk_put(&tmp, ref, in, c);
 	sift_part_buf_append(body, tmp.data, tmp.len);
@@ -78,26 +99,17 @@ chunk_put_buf(SiftPartBuf *body, SiftChunkRef *ref, const SiftGranuleIn *in, int
 void
 sift_granule_chunk_put(StringInfo body, SiftChunkRef *ref, const SiftGranuleIn *in, int c)
 {
-	SiftChunkOpts opt = {.tier = in->tier,.alg = in->compress_alg,.framed = in->framed};
+	SiftChunkOpts opt = chunk_opts(in, c);
 
-	if (in->nrows < 1 || in->nrows > SIFT_GRANULE_ROWS)
-		SIFT_FAIL_INVALID("sift: a granule holds 1 to %d rows, not %d", SIFT_GRANULE_ROWS, in->nrows);
+	granule_rows_check(in);
 	*ref = (SiftChunkRef) {0};
 	sift_sb_init(body);
 	if (c == SIFT_COL_TID_IDX)
 		sift_chunk_put_tids(body, in->tid, in->nrows, ref, &opt);
 	else
 	{
-		const SiftColIn *col = &in->cols[c - 1];
-		int			n = chunk_rows(in, col);
-
-		opt.f8_codec = in->f8_codec != NULL ? in->f8_codec[c - 1] : 0;
-		opt.dict = in->dicts != NULL ? in->dicts[c - 1] : NULL;
-		opt.fsst = in->part_fsst != NULL ? in->part_fsst[c - 1] : NULL;
-		opt.cdict = in->part_cdict != NULL ? in->part_cdict[c - 1] : NULL;
-		sift_chunk_put(body, col, n, ref, &opt);
-		if (col->group1 > 0)
-			ref->flags |= SIFT_CHUNK_ELEMS | ((col->group1 - 1) << SIFT_CHUNK_GROUP_SHIFT);
+		sift_chunk_put(body, &in->cols[c - 1], chunk_rows(in, &in->cols[c - 1]), ref, &opt);
+		chunk_mark_elems(ref, &in->cols[c - 1]);
 	}
 }
 
@@ -196,7 +208,7 @@ sift_granule_encode_buf(SiftPartBuf *out, const SiftGranuleIn *in)
 	SiftGranuleDesc d;
 
 	for (int c = 0; c < nchunks; c++)
-		chunk_put_buf(&bodies[c], &refs[c], in, c);
+		sift_granule_chunk_put_buf(&bodies[c], &refs[c], in, c);
 	d = sift_granule_assemble_buf(out, in, bodies, refs);
 	for (int c = 0; c < nchunks; c++)
 		if (bodies[c].data != NULL)

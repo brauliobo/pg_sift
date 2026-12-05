@@ -187,8 +187,6 @@ sift_stream_flush_granule(SiftPartStreamWriter *w)
 				bool		use_cc = c > 0 && (w->gcols[c - 1].kind == SIFT_CELL_INT || (gi.dicts != NULL && gi.dicts[c - 1] != NULL));
 				bool		use_str = c > 0 && w->gcols[c - 1].kind == SIFT_CELL_STR && (gi.dicts == NULL || gi.dicts[c - 1] == NULL);
 
-				sift_part_buf_reset(&w->chunk_bodies[c]);
-				w->chunk_refs[c] = (SiftChunkRef) {0};
 				if (c == 0)
 					sift_tid_plan_begin(probe ? 0 : cp->tid_mode, cp->tid_off_guessed);
 				else if (use_cc)
@@ -196,20 +194,7 @@ sift_stream_flush_granule(SiftPartStreamWriter *w)
 				else if (use_str)
 					sift_str_plan_begin(probe ? 0 : cp->str_mode);
 
-				if (c > 0 && sift_chunk_put_wide_str_buf(&w->chunk_bodies[c], &w->gcols[c - 1], nv, &w->chunk_refs[c],
-														 &(SiftChunkOpts) {.tier = gi.tier,.alg = gi.compress_alg,.framed = gi.framed}))
-				{
-					if (w->gcols[c - 1].group1 > 0)
-						w->chunk_refs[c].flags |= SIFT_CHUNK_ELEMS | ((w->gcols[c - 1].group1 - 1) << SIFT_CHUNK_GROUP_SHIFT);
-				}
-				else
-				{
-					StringInfoData tmp;
-
-					sift_granule_chunk_put(&tmp, &w->chunk_refs[c], &gi, c);
-					sift_part_buf_append(&w->chunk_bodies[c], tmp.data, (uint64) tmp.len);
-					pfree(tmp.data);
-				}
+				sift_granule_chunk_put_buf(&w->chunk_bodies[c], &w->chunk_refs[c], &gi, c);
 
 				if (c == 0)
 					sift_tid_plan_end(&cp->tid_mode, &cp->tid_off_guessed);

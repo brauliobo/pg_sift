@@ -143,6 +143,7 @@ static const WideCase wide_cases[] = {
 	{"16 rows, a near-wide string and a 5 MiB payload in another column", SIFT_L0_COMPACT_ROWS, {{NEAR_WIDE, 0, 5 * MIB}}, 0},
 	{"16 rows, a near-wide string and a 5 MiB payload in one column", SIFT_L0_COMPACT_ROWS, {{0, NEAR_WIDE, 5 * MIB}}, 0},
 	{"two rows, a near-wide string and a 5 MiB payload", 2, {{NEAR_WIDE, 0, 5 * MIB}}, 0},
+	{"one row, a string and payload whose lengths wrap 32 bits", 1, {{0, UINT32_MAX - 10, 100}}, 0},
 };
 
 /* Rows of one statement, small but for the lengths k->wide claims for its first rows: the strings stay one byte, so a batch that reads one past it fails under ASan */

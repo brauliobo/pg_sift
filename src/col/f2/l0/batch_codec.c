@@ -189,7 +189,7 @@ cell_bytes(const SiftRowBuf *rb, int c, int idx)
 {
 	SiftCell	cell = sift_rowbuf_cell(rb, c, idx);
 
-	return CELL_BYTES_MAX + (cell.isnull ? 0 : cell.slen) + (cell.xp != NULL ? cell.xplen : 0);
+	return (uint64) CELL_BYTES_MAX + (cell.isnull ? 0 : cell.slen) + (cell.xp != NULL ? cell.xplen : 0);
 }
 
 /* At most the bytes of the compact batch of rows [from, to), read from the lengths of its strings and payloads alone */

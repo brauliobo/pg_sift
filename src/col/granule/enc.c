@@ -137,33 +137,28 @@ put_packed_kinds(StringInfo s, const uint8 *tag, int n, const SiftChunkOpts *opt
 
 /* The rows with a tag: one entry each in row order (behind the mask of the rows when there are many), then the payloads of the entries that keep the value itself (the entry gives where its payload starts); rows that keep only their kind are held as the kinds of all rows when that is smaller */
 static void
-put_exceptions(StringInfo s, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt)
+put_exceptions(StringInfo s, SiftChunkSplices *sp, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt)
 {
 	SiftExcHeader h = {0};
 	SiftVariantExcEntry e = {0};
-	StringInfoData pay;
 	const uint8 *tag = col->tag;
+	uint64		pay = 0;
+	uint32		off = 0;
 
-	sift_sb_init(&pay);
 	for (int i = 0; i < n; i++)
 		if (tag[i] != 0)
 		{
 			h.n_entries++;
 			ref->flags |= tag[i] == SIFT_COLTAG_JNULL || col->isnull == NULL || !col->isnull[i] ? SIFT_CHUNK_HAS_KINDS : SIFT_CHUNK_HAS_OVERFLOW;
+			pay += sift_xp_len(col, i);
 		}
-	for (int i = 0; i < n; i++)
-		if (tag[i] != 0)
-		{
-			uint32		len = col->xplen != NULL ? col->xplen[i] : 0;
-
-			if (len > 0)
-				sift_sb_append(&pay, col->xpay[i], len);
-		}
-	h.payload_bytes = pay.len;
+	if (pay > PG_UINT32_MAX)
+		SIFT_FAIL_LIMIT("Keep fewer or smaller values per row.", "sift: the payloads of a chunk take %llu bytes, past 4 GiB", (unsigned long long) pay);
+	h.payload_bytes = (uint32) pay;
 	/* STOR[STOR-CODEC-07]: the 1024 B exception mask is written only for granules of 2048 rows or more (the reader rebuilds it from the entries) */
 	if (h.n_entries > SIFT_EXC_SPARSE_MAX && n >= SIFT_EXC_MASK_MIN_ROWS)
 		h.flags |= SIFT_EXC_MASKED;
-	if (pay.len == 0)
+	if (pay == 0)
 	{
 		StringInfoData kinds;
 
@@ -177,7 +172,6 @@ put_exceptions(StringInfo s, const SiftColIn *col, int n, SiftChunkRef *ref, con
 			sift_sb_append(s, kinds.data, kinds.len);
 			sift_sb_pad8(s);
 			sift_free(kinds.data);
-			sift_free(pay.data);
 			return;
 		}
 		sift_free(kinds.data);
@@ -192,20 +186,19 @@ put_exceptions(StringInfo s, const SiftColIn *col, int n, SiftChunkRef *ref, con
 				mask[i >> 6] |= UINT64CONST(1) << (i & 63);
 		sift_sb_append(s, (char *) mask, sizeof(mask));
 	}
-	for (int i = 0, off = 0; i < n; i++)
+	for (int i = 0; i < n; i++)
 		if (tag[i] != 0)
 		{
-			uint32		len = col->xplen != NULL ? col->xplen[i] : 0;
-
 			e = (SiftVariantExcEntry) {.row_idx = i,.kind = sift_exc_kind(tag[i]),.reserved = tag[i],.payload_off = off};
 			sift_sb_append(s, (char *) &e, sizeof(e));
-			off += len;
+			off += sift_xp_len(col, i);
 		}
-	e = (SiftVariantExcEntry) {.payload_off = pay.len};
+	e = (SiftVariantExcEntry) {.payload_off = (uint32) pay};
 	sift_sb_append(s, (char *) &e, sizeof(e));
-	sift_sb_append(s, pay.data, pay.len);
-	sift_sb_pad8(s);
-	sift_free(pay.data);
+	for (int i = 0; i < n; i++)
+		if (tag[i] != 0 && sift_xp_len(col, i) > 0)
+			sift_chunk_bytes(s, sp, col->xpay[i], sift_xp_len(col, i));
+	sift_chunk_pad8(s, sp);
 }
 
 static bool
@@ -956,39 +949,46 @@ wrap_alg(const SiftChunkOpts *opt)
 	return sift_colz_available(SIFT_CC_ALG_ZSTD) ? SIFT_CC_ALG_ZSTD : sift_colz_available(SIFT_CC_ALG_LZ4) ? SIFT_CC_ALG_LZ4 : 0;
 }
 
-int
-sift_chunk_put_prefix(StringInfo s, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt)
+static int
+chunk_put_prefix(StringInfo s, SiftChunkSplices *sp, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt)
 {
 	int			nn;
 
 	SIFT_INVARIANT(n >= 0 && n <= SIFT_GRANULE_ROWS, "sift: a chunk holds %d values, past the %d of a granule", n, SIFT_GRANULE_ROWS);
 	nn = put_validity(s, col->isnull, n, ref);
-
 	if (has_tags(col, n))
-		put_exceptions(s, col, n, ref, opt);
+		put_exceptions(s, sp, col, n, ref, opt);
 	if (col->key_leaf || col->hint == SIFT_CHINT_KEY_PRESENT)
 		put_key_present(s, col, n, ref);
 	return nn;
 }
 
 void
-sift_chunk_put(StringInfo body, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt)
+sift_chunk_put_unwrapped(StringInfo out, SiftChunkSplices *sp, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt)
 {
-	StringInfoData out;
-	int			nn;
+	int			nn = chunk_put_prefix(out, sp, col, n, ref, opt);
 
-	sift_sb_init(&out);
-	nn = sift_chunk_put_prefix(&out, col, n, ref, opt);
 	if (nn == 0)
 		ref->enc |= SIFT_CENC_ALL_NULL;
 	else if (col->hint == SIFT_CHINT_KEY_PRESENT)
 		ref->enc |= SIFT_CENC_KEY_PRESENT;
 	else if (col->kind == SIFT_CELL_INT)
-		sift_chunk_put_int(&out, col, n, nn, ref, opt);
+		sift_chunk_put_int(out, col, n, nn, ref, opt);
 	else if (col->kind == SIFT_CELL_F8)
-		put_f8(&out, col, n, nn, ref, opt);
-	else if (col->promo == NULL || !sift_chunk_put_promo(&out, col, n, nn, ref, opt))
-		sift_chunk_put_str(&out, col, n, nn, ref, opt);
+		put_f8(out, col, n, nn, ref, opt);
+	else if (sift_chunk_str_wide(col, n))
+		sift_chunk_put_inline(out, sp, col, n, ref);
+	else if (col->promo == NULL || !sift_chunk_put_promo(out, col, n, nn, ref, opt))
+		sift_chunk_put_str(out, col, n, nn, ref, opt);
+}
+
+void
+sift_chunk_put(StringInfo body, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt)
+{
+	StringInfoData out;
+
+	sift_sb_init(&out);
+	sift_chunk_put_unwrapped(&out, NULL, col, n, ref, opt);
 	if (wrappable(ref->enc) && !(col->hint == SIFT_CHINT_UUID && SIFT_TIER_IS_COLD(opt->tier)))
 		wrap_chunk(&out, wrap_alg(opt), ref, !SIFT_TIER_IS_COLD(opt->tier), opt->tier == SIFT_TIER_COLD_L2);
 	sift_sb_append(body, out.data, out.len);
