@@ -874,8 +874,11 @@ static MemoryContext memo_cx;
 static void
 memo_forget(void *arg)
 {
-	memo.valid = false;
-	memo_cx = NULL;
+	if (memo_cx == arg)
+	{
+		memo.valid = false;
+		memo_cx = NULL;
+	}
 }
 
 /* the memo is of the planning of root: forgotten when its context is reset or deleted */
@@ -891,7 +894,7 @@ memo_bind(PlannerInfo *root)
 	memo_cx = cx;
 	cb = MemoryContextAlloc(cx, sizeof(*cb));
 	cb->func = memo_forget;
-	cb->arg = NULL;
+	cb->arg = cx;
 	MemoryContextRegisterResetCallback(cx, cb);
 }
 
@@ -901,6 +904,7 @@ price_key(const SiftAggSpec *spec, SiftAggSpec *key)
 	memcpy(key, spec, sizeof(*key));
 	key->groups_est = key->lock_k = 0;
 	key->proj = key->serial_because = NULL;
+	key->route = NULL;
 }
 
 SiftAggAggPrice
