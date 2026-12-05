@@ -273,6 +273,7 @@ subtest 'reclaiming extents logs the snapshot conflict a standby replays' => sub
 
 subtest 'crash recovery' => sub {
 	my ($id, $lo) = split /\|/, $primary->safe_psql('postgres', "SELECT part_id, key_lo FROM sift._test_f2_partitions('$idx') WHERE key_hi IS NULL");
+	is($primary->safe_psql('postgres', "SELECT sift._test_f2_slab_flush('$idx', $id, $lo)"), 't', 'the slab of the last partition is flushed into parts: only a settled partition splits');
 	$primary->safe_psql('postgres', qq{
 		SELECT sift._test_f2_split_many('$idx', $id, $lo, 20, 1000000000);
 		BEGIN;

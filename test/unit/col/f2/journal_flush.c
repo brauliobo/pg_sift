@@ -42,6 +42,12 @@ index_close(Relation relation, LOCKMODE lockmode)
 {
 }
 
+bool
+sift_index_quarantined(Relation index)
+{
+	return false;
+}
+
 SiftColMetaPageData
 sift_col_meta_read(Relation r)
 {

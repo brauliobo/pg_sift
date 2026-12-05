@@ -267,7 +267,12 @@ SELECT tag, c.serial_parity, c.heap_parity FROM (VALUES ('subquery_subplan', :'q
  subquery_subplan | t             | t
 (2 rows)
 
-EXPLAIN (COSTS OFF) :q_sub_subplan;
+-- PostgreSQL 19 names a sub-plan after its kind (SubPlan any_1): the plans read its number alone
+CREATE FUNCTION pg_temp.plan(q text) RETURNS TABLE ("QUERY PLAN" text) LANGUAGE plpgsql AS $$
+BEGIN
+	RETURN QUERY EXECUTE 'EXPLAIN (COSTS OFF) ' || q;
+END $$;
+SELECT regexp_replace("QUERY PLAN", 'SubPlan ([a-z]+_)?(\d+)', 'SubPlan \2', 'g') AS "QUERY PLAN" FROM pg_temp.plan(:'q_sub_subplan');
                                      QUERY PLAN                                     
 ------------------------------------------------------------------------------------
  Custom Scan (Sift Aggregate)
@@ -285,7 +290,7 @@ EXPLAIN (COSTS OFF) :q_sub_subplan;
                        Filter: (deleted_at IS NULL)
 (13 rows)
 
-EXPLAIN (COSTS OFF) :q_cte_subplan;
+SELECT regexp_replace("QUERY PLAN", 'SubPlan ([a-z]+_)?(\d+)', 'SubPlan \2', 'g') AS "QUERY PLAN" FROM pg_temp.plan(:'q_cte_subplan');
                                    QUERY PLAN                                   
 --------------------------------------------------------------------------------
  Custom Scan (Sift Aggregate)
