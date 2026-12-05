@@ -5,7 +5,8 @@
 -- (sift.agg_force = off): every check runs the planner's own choice.
 -- parity(q, force): 'same' when the rows of q with sift.enable_agg on (sift.agg_force on with force, off without: the Sift paths the cost model leaves out at this
 -- size run only forced) and off agree as multisets (EXCEPT ALL both ways), else the count of rows that differ. Both settings return to the caller's after the call.
--- search_parity(q): the same with sift.enable_scan and sift.enable_agg both on (the BM25 and hybrid nodes) and both off (the search operator on the heap rows).
+-- search_parity(q): the same with sift.enable_scan, sift.enable_agg, enable_bitmapscan and enable_indexscan all on (the BM25 and hybrid nodes) and all off (the search
+-- operator on a sequential scan of the heap: no index of facts answers the reference).
 -- spills(q): the forced Sift node of q spills under the session's work_mem (EXPLAIN ANALYZE).
 -- nrows(q): the number of rows of q (a parity of no rows proves nothing). pushed(q): the plan of q with sift.enable_agg on has a Sift aggregate, hybrid or BM25 node.
 -- why(q): the sorted distinct refusal slugs of sift.explain_why.
@@ -86,17 +87,17 @@ VACUUM (FREEZE, ANALYZE) dim_regions, dim_tiers, dim_categories, dim_accounts, s
 	tag_mappings, events, wide_hits;
 
 CREATE FUNCTION verdict(d bigint) RETURNS text LANGUAGE sql AS $$ SELECT CASE WHEN d = 0 THEN 'same' ELSE 'DIFF ' || d END $$;
-CREATE FUNCTION parity(q text, force bool DEFAULT false) RETURNS text LANGUAGE plpgsql SET sift.agg_force FROM CURRENT SET sift.enable_agg FROM CURRENT AS $$
+CREATE FUNCTION parity(q text, force bool DEFAULT false) RETURNS text LANGUAGE plpgsql SET sift.agg_force = off SET sift.enable_agg FROM CURRENT AS $$
 BEGIN
-	PERFORM set_config('sift.agg_force', CASE WHEN force THEN 'on' ELSE 'off' END, true);
 	RETURN verdict(sift_helpers.agg_check(q, force));
 END $$;
-CREATE FUNCTION search_parity(q text) RETURNS text LANGUAGE plpgsql SET sift.enable_scan FROM CURRENT SET sift.enable_agg FROM CURRENT AS $$
+CREATE FUNCTION search_parity(q text) RETURNS text LANGUAGE plpgsql SET sift.enable_scan FROM CURRENT SET sift.enable_agg FROM CURRENT
+SET enable_bitmapscan FROM CURRENT SET enable_indexscan FROM CURRENT AS $$
 DECLARE d bigint;
 BEGIN
-	PERFORM set_config('sift.enable_scan', 'off', true), set_config('sift.enable_agg', 'off', true);
+	PERFORM set_config(s, 'off', true) FROM unnest(ARRAY['sift.enable_scan', 'sift.enable_agg', 'enable_bitmapscan', 'enable_indexscan']) s;
 	EXECUTE format('CREATE TEMP TABLE r_off ON COMMIT DROP AS %s', q);
-	PERFORM set_config('sift.enable_scan', 'on', true), set_config('sift.enable_agg', 'on', true);
+	PERFORM set_config(s, 'on', true) FROM unnest(ARRAY['sift.enable_scan', 'sift.enable_agg', 'enable_bitmapscan', 'enable_indexscan']) s;
 	EXECUTE format('CREATE TEMP TABLE r_on ON COMMIT DROP AS %s', q);
 	d := sift_helpers.table_diff('r_on', 'r_off');
 	DROP TABLE r_on, r_off;

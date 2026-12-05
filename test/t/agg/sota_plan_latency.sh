@@ -80,7 +80,8 @@ workers() {
 	local out
 	out=$(sql spl "${PAR[@]}" "SELECT sift_helpers.plan_text(\$q\$$2\$q\$, true)")
 	check "$1 launches workers under the Sift node" parallel_node "$out"
-	check "$1 answers with workers as PostgreSQL" test "$(sql spl "${PAR[@]}" "SELECT parity(\$q\$$2\$q\$, true)")" == same
+	out=$(sql spl "${PAR[@]}" "SELECT parity(\$q\$$2\$q\$, true)")
+	check "$1 answers with workers as PostgreSQL" test "$out" == same
 }
 
 workers S05 "$S05"

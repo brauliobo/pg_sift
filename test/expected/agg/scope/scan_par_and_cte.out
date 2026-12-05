@@ -267,32 +267,32 @@ SELECT tag, c.serial_parity, c.heap_parity FROM (VALUES ('subquery_subplan', :'q
  subquery_subplan | t             | t
 (2 rows)
 
--- PostgreSQL 19 names a sub-plan after its kind (SubPlan any_1): the plans read its number alone
+-- PostgreSQL 19 names and numbers sub-plans per kind (SubPlan any_1): the plans drop the name and number
 CREATE FUNCTION pg_temp.plan(q text) RETURNS TABLE ("QUERY PLAN" text) LANGUAGE plpgsql AS $$
 BEGIN
 	RETURN QUERY EXECUTE 'EXPLAIN (COSTS OFF) ' || q;
 END $$;
-SELECT regexp_replace("QUERY PLAN", 'SubPlan ([a-z]+_)?(\d+)', 'SubPlan \2', 'g') AS "QUERY PLAN" FROM pg_temp.plan(:'q_sub_subplan');
-                                     QUERY PLAN                                     
-------------------------------------------------------------------------------------
+SELECT regexp_replace("QUERY PLAN", 'SubPlan ([a-z]+_)?\d+', 'SubPlan', 'g') AS "QUERY PLAN" FROM pg_temp.plan(:'q_sub_subplan');
+                                    QUERY PLAN                                    
+----------------------------------------------------------------------------------
  Custom Scan (Sift Aggregate)
    Index: facts_col
    Strategy: Hashed
    Aggregates: count(*), sum(amount)
    Lookup Joins: g (subquery)
    ->  Subquery Scan on g
-         Filter: ((g.group_id < 0) OR (ANY (g.group_id = (hashed SubPlan 1).col1)))
+         Filter: ((g.group_id < 0) OR (ANY (g.group_id = (hashed SubPlan).col1)))
          ->  Seq Scan on groups
-         SubPlan 1
+         SubPlan
            ->  Gather
                  Workers Planned: 2
                  ->  Parallel Seq Scan on members
                        Filter: (deleted_at IS NULL)
 (13 rows)
 
-SELECT regexp_replace("QUERY PLAN", 'SubPlan ([a-z]+_)?(\d+)', 'SubPlan \2', 'g') AS "QUERY PLAN" FROM pg_temp.plan(:'q_cte_subplan');
-                                   QUERY PLAN                                   
---------------------------------------------------------------------------------
+SELECT regexp_replace("QUERY PLAN", 'SubPlan ([a-z]+_)?\d+', 'SubPlan', 'g') AS "QUERY PLAN" FROM pg_temp.plan(:'q_cte_subplan');
+                                  QUERY PLAN                                  
+------------------------------------------------------------------------------
  Custom Scan (Sift Aggregate)
    Index: facts_col
    Strategy: Hashed
@@ -301,8 +301,8 @@ SELECT regexp_replace("QUERY PLAN", 'SubPlan ([a-z]+_)?(\d+)', 'SubPlan \2', 'g'
    CTE g
      ->  Seq Scan on groups
    ->  CTE Scan on g
-         Filter: ((group_id < 0) OR (ANY (group_id = (hashed SubPlan 2).col1)))
-         SubPlan 2
+         Filter: ((group_id < 0) OR (ANY (group_id = (hashed SubPlan).col1)))
+         SubPlan
            ->  Gather
                  Workers Planned: 2
                  ->  Parallel Seq Scan on members
