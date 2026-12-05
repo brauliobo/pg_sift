@@ -29,6 +29,7 @@
 
 #include "core/maint/pacer.h"
 #include "core/shm/manifest.h"
+#include "core/sift.h"
 #include "core/waits.h"
 
 #define SIFT_EXTENSION	"pg_sift"
@@ -37,7 +38,7 @@
 #define HELD_MAX		8
 
 static ProcessUtility_hook_type prev_utility;
-static Oid	held[HELD_MAX];		/* the database each statement that runs holds (InvalidOid: the table was full), the innermost last: let go at its end, or all at exit by a FATAL error that ran no PG_FINALLY */
+static Oid	held[HELD_MAX];		/* the database each statement that runs holds (InvalidOid: the table was full), the innermost last: let go at its end, or all at exit by a FATAL error that ran no PG_CATCH */
 static int	nheld;
 static bool exit_hook_set = false;
 
@@ -139,23 +140,53 @@ drain(SiftMaintShmem *m, Oid db)
 	}
 }
 
-static void
-release_innermost(void)
+/* Lets go the hold of the innermost statement; true when it held a database. Throws nothing, so an error unwinding or the exit lets go every hold before anything else runs */
+static bool
+release_hold(void)
 {
 	Oid			db = held[--nheld];
 
-	if (!OidIsValid(db))
-		return;
-	sift_maint_db_release(sift_maint_table(), db);
-	if (sift_maint_here_available())
-		(void) sift_maint_kick(sift_maint_table(), &sift_maint_server_host);
+	if (OidIsValid(db))
+		sift_maint_db_release(sift_maint_table(), db);
+	return OidIsValid(db);
+}
+
+/* The workers of the databases that waited for the hold start now, unless maintenance is off */
+static void
+kick_if_available(void)
+{
+	SiftMaintShmem *m = sift_maint_table();
+
+	if (m != NULL && sift_maint_here_available())
+		(void) sift_maint_kick(m, &sift_maint_server_host);
+}
+
+/* The kick of an error unwinding or of the exit: its own error is dropped, and the launcher starts the waiting workers at its next nap */
+static void
+kick_quiet(void)
+{
+	HOLD_INTERRUPTS();
+	SIFT_PG_TRY_QUIET();
+	{
+		kick_if_available();
+	}
+	SIFT_PG_CATCH_QUIET();
+	{
+		FlushErrorState();
+	}
+	SIFT_PG_END_TRY_QUIET();
+	RESUME_INTERRUPTS();
 }
 
 static void
 release_all(int code pg_attribute_unused(), Datum arg pg_attribute_unused())
 {
+	bool		released = false;
+
 	while (nheld > 0)
-		release_innermost();
+		released |= release_hold();
+	if (released)
+		kick_quiet();
 }
 
 static void
@@ -176,6 +207,8 @@ drain_utility(PlannedStmt *pstmt, const char *queryString, bool readOnlyTree, Pr
 {
 	Oid			db = target_db(pstmt->utilityStmt);
 	SiftMaintShmem *m = OidIsValid(db) ? sift_maint_table() : NULL;
+	MemoryContext cx;
+	uint32		holdoff;
 
 	refuse_schema_rename(pstmt->utilityStmt);
 	if (m == NULL)
@@ -184,6 +217,8 @@ drain_utility(PlannedStmt *pstmt, const char *queryString, bool readOnlyTree, Pr
 		return;
 	}
 	hold(m, db);
+	cx = CurrentMemoryContext;
+	holdoff = InterruptHoldoffCount;
 	PG_TRY();
 	{
 		drain(m, db);
@@ -196,11 +231,22 @@ drain_utility(PlannedStmt *pstmt, const char *queryString, bool readOnlyTree, Pr
 				sift_pacer_forget_db(db);
 		}
 	}
-	PG_FINALLY();
+	PG_CATCH();
 	{
-		release_innermost();
+		bool		held_db = release_hold();
+		ErrorData  *err;
+
+		InterruptHoldoffCount = holdoff;
+		MemoryContextSwitchTo(cx);
+		err = CopyErrorData();
+		FlushErrorState();
+		if (held_db && err->sqlerrcode != ERRCODE_OUT_OF_MEMORY)
+			kick_quiet();
+		ReThrowError(err);
 	}
 	PG_END_TRY();
+	if (release_hold())
+		kick_if_available();
 }
 
 void

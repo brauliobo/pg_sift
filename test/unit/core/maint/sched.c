@@ -364,7 +364,7 @@ test_unconnected_terminated(void)
 	sift_maint_worker_unconnected(m, &host, t, 5, true);
 	SIFT_CHECKF(spawns == 2 && m->worker[spawned.worker].db == 6, "the slot of a terminated worker goes to db 6: %d spawns", spawns);
 	d = dbs_hash_find(m, 5);
-	SIFT_CHECKF(d >= 0 && m->dbstate[d].failures == 0 && m->dbstate[d].until == 0, "a terminated worker backs db 5 off: %u failures", m->dbstate[d].failures);
+	SIFT_CHECKF(d >= 0 && m->dbstate[d].failures == 0 && m->dbstate[d].until == 0, "a terminated worker does not back db 5 off: %u failures", m->dbstate[d].failures);
 	sift_maint_db_release(m, 5);
 	SIFT_CHECKF(m->nqueued == 2, "db 5 keeps its requests: %u queued", m->nqueued);
 }
