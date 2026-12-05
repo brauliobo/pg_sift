@@ -38,7 +38,7 @@ SELECT c, o, chunk_case(c, o) FROM (VALUES (0, 0), (0, 8), (1, 0), (1, 8), (1, 1
 	(6, 16)) v(c, o) ORDER BY c, o;
 
 -- a section written again with its checksum: 0 a null count of a zone, 1 a code of a cube past the dictionary, 2 a set of distinct values of a cube, 3 two strings of a dictionary out of
--- order, 4 the first key mark, 5 the end of the addresses of the first granule
+-- order, 4 the first key mark, 5 the end of the addresses of the first granule, 6 a bitmap of distinct codes without its trailing zero byte, 7 a chunk read as a list of strings
 CREATE FUNCTION rewrite_case(mode int, col int, rel text DEFAULT 'kinds') RETURNS text LANGUAGE plpgsql AS $$
 DECLARE
 	what text;
@@ -108,6 +108,31 @@ SELECT problems('wv', '%');
 SELECT check_flip('wv', 3, 0, 100);
 SELECT problems('wv', '%wide value%');
 DROP TABLE wv;
+
+-- a micro-slab of a sift_table marked as references to heap tuples, which only an index keeps: a problem, never a read of a heap the table does not have
+CREATE TABLE sh (id int, n bigint) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO sh SELECT i, i * 7 FROM generate_series(1, 50) i;
+SELECT problems('sh', '%');
+SELECT check_flip('sh', 4, 0, 0);
+SELECT problems('sh', '%references to a heap%');
+DROP TABLE sh;
+
+-- the chunk of a uuid key column read as a list of strings, its granule header sealed again: a problem, never an assertion on the length of a uuid
+CREATE TABLE uk (id int, u uuid, t text) WITH (autovacuum_enabled = false);
+INSERT INTO uk SELECT i, md5(i::text)::uuid, md5(i::text) FROM generate_series(1, 20000) i;
+CREATE INDEX uk_idx ON uk USING sift_col (u, id, t) WITH (key_order = 'u');
+SELECT problems('uk_idx', '%');
+SELECT check_rewrite('uk_idx', 7, 0);
+SELECT problems('uk_idx', '%');
+DROP TABLE uk;
+
+-- a bitmap of distinct codes that leaves out its trailing zero bytes, as hybrid compaction writes one for a dictionary grown past the codes of a granule: no problem
+CREATE TABLE bt (id int, d int, c text, v int) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO bt SELECT i, (i % 12) / 8, 'v' || chr(97 + i % 12), i FROM generate_series(1, 20000) i;
+SELECT problems('bt', '%');
+SELECT check_rewrite('bt', 6, 0);
+SELECT problems('bt', '%');
+DROP TABLE bt;
 
 DROP FUNCTION chunk_case(int, int), rewrite_case(int, int, text), kinds(text), wide(int), problems(regclass, text), check_flip(regclass, int, int, int), check_rewrite(regclass, int, int),
 	dec_damage(regclass, int);

@@ -108,9 +108,8 @@ decode_values(const SiftChunkCheck *cc, uint32 g, int c, const SiftChunk *ck)
 			{
 				const char **p = palloc(Max(nn, 1) * sizeof(char *));
 				uint32	   *len = palloc(Max(nn, 1) * sizeof(uint32));
-				SiftStrOwn	own = {0};
 
-				sift_chunk_strs_own(ck, 0, nn, p, len, &own);
+				sift_chunk_strs(ck, 0, nn, p, len);
 				if (ck->enc == SIFT_CENC_STR_FSST)
 					check_fsst(cc, g, c, ck, len);
 			}
@@ -254,6 +253,7 @@ check_wide(const SiftChunkCheck *cc, const SiftGranuleView *v, int c, int nvals)
 			uint32		len;
 			const char *ref = sift_granule_exc_payload_in(v, c, r, &er, &len);
 
+			CHECK_FOR_INTERRUPTS();
 			pfree(DatumGetPointer(cc->read_wide(cc->rel, ref, len, InvalidOid, -1, CurrentMemoryContext)));
 		}
 	sift_exc_reader_close(&er);
@@ -308,7 +308,11 @@ row_mark(const SiftChunkCheck *cc, const SiftGranuleView *v, uint16 row, uint8 *
 	bool		cut = false;
 
 	for (int k = 0; k < cc->km_spec.ncols; k++)
+	{
 		kv[k] = key_val(v, cc->sort_cols[k], cc->kinds[cc->sort_cols[k]], row);
+		if (!sift_key_val_encodable(&cc->km_spec.cols[k], &kv[k]))
+			SIFT_CORRUPT(cc->rel, "Part %llu: row %u of a granule holds a value of key column %d its kind cannot have.", (unsigned long long) cc->part_gen, row, k);
+	}
 	(void) sift_key_enc_tuple(&cc->km_spec, kv, cc->km_spec.ncols, out, &cut);
 }
 

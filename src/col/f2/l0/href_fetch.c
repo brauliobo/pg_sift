@@ -378,8 +378,11 @@ sift_l0_href_read(Relation rel, uint64 part_id, BlockNumber tail, SiftRowBuf *rb
 {
 	uint32		n,
 				np;
-	SiftL0HeapRef *refs = read_chain(rel, part_id, tail, &n, pages, &np);
+	SiftL0HeapRef *refs;
 
+	if (rel->rd_index == NULL)
+		SIFT_CORRUPT(rel, "Block %u: the slab of partition %u is marked as references to a heap, which a table does not have.", tail, (uint32) part_id);
+	refs = read_chain(rel, part_id, tail, &n, pages, &np);
 	if (npages != NULL)
 		*npages = np;
 	sift_href_rows(rel, snap, px, refs, n, rb);

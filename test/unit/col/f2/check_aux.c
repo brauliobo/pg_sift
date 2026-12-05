@@ -455,7 +455,7 @@ test_preagg(void)
 	expect_err(SEC_PREAGG, "pre-aggregates set tail", pa, PA_LEN, preagg_dist_tail_past, 0, "lies past their end");
 	expect_err(SEC_PREAGG, "pre-aggregates bins of no measure", pa, PA_LEN, preagg_bins_no_measure, 0, "has bins");
 	expect_err(SEC_PREAGG, "pre-aggregates code past the dictionary", pa, PA_LEN, preagg_code_past, 0, "inside the dictionary");
-	expect_err(SEC_PREAGG, "pre-aggregates bitmap of another dictionary", pa, PA_LEN, preagg_bitmap_long, 0, "one bit for each string");
+	expect_err(SEC_PREAGG, "pre-aggregates bitmap of another dictionary", pa, PA_LEN, preagg_bitmap_long, 0, "past the strings of the dictionary");
 	expect_err(SEC_PREAGG, "pre-aggregates integers counted past", pa, PA_LEN, preagg_ints_count, 0, "a length its values cannot have");
 	expect_err(SEC_PREAGG, "pre-aggregates dimension past the columns", pa, PA_LEN, preagg_dim_past, 0, "no column of the part");
 	expect_err(SEC_PREAGG, "pre-aggregates dimension kind", pa, PA_LEN, preagg_dim_kind, 0, "no column of the part");
@@ -468,6 +468,35 @@ test_preagg(void)
 	SIFT_CHECKF(!bins_refused(pa, preagg_bins_no_measure), "finite ascending cuts of a measure pass the check of the bins");
 	SIFT_CHECKF(bins_refused(pa, preagg_bins_nan), "a NaN cut of the bins is refused");
 	SIFT_CHECKF(bins_refused(pa, preagg_bins_descending), "cuts of the bins that do not ascend are refused");
+}
+
+/* A bitmap of the codes of a dictionary of 20 strings (3 bytes): hybrid compaction omits its trailing zero bytes, so a shorter one is whole; none is longer, empty or with a bit past the strings */
+static void
+test_preagg_bitmap(void)
+{
+	static const uint32 dict20[1] = {20};
+	static const SiftAuxPart p20 = {.ngranules = 2,.ncols = 1,.dir = dir,.km_spec = &km_spec,.dict_n = dict20};
+	static const struct
+	{
+		uint32		len;
+		uint8		last;
+		bool		ok;
+	}			cases[] = {
+		{1, 0xFF, true}, {2, 0xFF, true}, {3, 0x0F, true}, {0, 0, false}, {4, 0, false}, {3, 0x10, false}, {3, 0x80, false},
+	};
+
+	for (int i = 0; i < lengthof(cases); i++)
+	{
+		SiftPreaggDistRef ref = {.len = cases[i].len,.mode = SIFT_PDIST_DICT_BM};
+		uint8	   *set = malloc(Max(cases[i].len, 1));
+		const char *err;
+
+		memset(set, 0xFF, Max(cases[i].len, 1));
+		set[Max(cases[i].len, 1) - 1] = cases[i].last;
+		err = check_dist_set(&p20, &ref, set, 0);
+		SIFT_CHECKF((err == NULL) == cases[i].ok, "a bitmap of %u bytes ending in 0x%02x of 20 strings: %s", cases[i].len, cases[i].last, err);
+		free(set);
+	}
 }
 
 /* A schema of ncols columns sorted by sort_col: 4 bytes of header, a kind for each column (padded to 2 bytes), the sort column and its flags, then (ids) the identities 8-aligned */
@@ -571,6 +600,7 @@ main(void)
 	test_vers_absent();
 	test_point();
 	test_preagg();
+	test_preagg_bitmap();
 	test_schema();
 	test_range_within();
 	return sift_check_summary();

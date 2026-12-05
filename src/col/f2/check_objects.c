@@ -67,7 +67,7 @@ sift_f2_check_l0(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntr
 }
 
 static void
-check_scopes(Relation rel, const SiftColMetaPageData *meta)
+check_scopes(Relation rel, const SiftColMetaPageData *meta, MemoryContext part_cx)
 {
 	int			n;
 	SiftManifestScopeRef *refs = sift_manifest_read_scopes(rel, meta, &n);
@@ -75,10 +75,14 @@ check_scopes(Relation rel, const SiftColMetaPageData *meta)
 	for (int i = 0; i < n; i++)
 		if ((refs[i].flags & SIFT_SCOPEREF_HELD) && refs[i].header_blk != InvalidBlockNumber)
 		{
+			MemoryContext old = MemoryContextSwitchTo(part_cx);
 			SiftPart   *part = sift_part_open(rel, refs[i].header_blk, refs[i].meta_gen, 0);
 
+			CHECK_FOR_INTERRUPTS();
 			sift_f2_check_section_sums(rel, part);
 			sift_scope_ctree_verify(rel, part);
+			MemoryContextSwitchTo(old);
+			MemoryContextReset(part_cx);
 		}
 }
 
@@ -93,7 +97,8 @@ proj_def(const SiftManifestProjRef *ref, const SiftProjDef *defs, int ndefs)
 }
 
 static void
-check_projection(Relation rel, const SiftF2Store *store, const SiftProjColumns *cols, const SiftManifestProjRef *ref, const SiftProjDef *def)
+check_projection(Relation rel, const SiftF2Store *store, const SiftProjColumns *cols, const SiftManifestProjRef *ref, const SiftProjDef *def,
+				 MemoryContext part_cx)
 {
 	SiftProjParts parts = sift_manifest_read_proj_parts(rel, ref);
 	SiftPartitionEntry whole = {.part_id = SIFT_PROJ_PART_ID};
@@ -105,16 +110,20 @@ check_projection(Relation rel, const SiftF2Store *store, const SiftProjColumns *
 		sift_proj_part_spec(store, &def->spec, cols, &pps);
 	for (int k = 0; k < parts.nparts; k++)
 	{
+		MemoryContext old = MemoryContextSwitchTo(part_cx);
+
 		CHECK_FOR_INTERRUPTS();
 		if (def != NULL)
 			sift_f2_check_part(rel, &pps.spec, &whole, &parts.parts[k], &granules, &rows);
 		else
 			sift_f2_check_section_sums(rel, sift_part_open(rel, parts.parts[k].header_blk, parts.parts[k].part_gen, SIFT_PROJ_PART_ID));
+		MemoryContextSwitchTo(old);
+		MemoryContextReset(part_cx);
 	}
 }
 
 static void
-check_projections(Relation rel, const SiftColMetaPageData *meta)
+check_projections(Relation rel, const SiftColMetaPageData *meta, MemoryContext part_cx)
 {
 	SiftF2Store *store;
 	SiftProjColumns cols;
@@ -130,7 +139,7 @@ check_projections(Relation rel, const SiftColMetaPageData *meta)
 	defs = sift_proj_defs_load(rel, &cols, &ndefs);
 	refs = sift_manifest_read_projs(rel, meta, &nrefs);
 	for (int i = 0; i < nrefs; i++)
-		check_projection(rel, store, &cols, &refs[i], refs[i].state == SIFT_PROJ_READY ? proj_def(&refs[i], defs, ndefs) : NULL);
+		check_projection(rel, store, &cols, &refs[i], refs[i].state == SIFT_PROJ_READY ? proj_def(&refs[i], defs, ndefs) : NULL, part_cx);
 }
 
 void
@@ -138,10 +147,11 @@ sift_f2_check_objects(Relation rel)
 {
 	SiftColMetaPageData meta = sift_col_meta_read(rel);
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 check objects");
+	MemoryContext part_cx = sift_mem_allocset_create(cx, "sift f2 check object part");
 	MemoryContext old = MemoryContextSwitchTo(cx);
 
-	check_scopes(rel, &meta);
-	check_projections(rel, &meta);
+	check_scopes(rel, &meta, part_cx);
+	check_projections(rel, &meta, part_cx);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
 }
