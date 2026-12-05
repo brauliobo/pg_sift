@@ -42,6 +42,9 @@ struct SiftAggPreagg
 	bool		key_text[SIFT_AGG_MAX_KEYS];
 	SiftPreaggQual *quals;
 	int			nquals;
+	SiftPreaggFcols *fc;		/* the columns of the FILTER clauses, NULL for none */
+	const int  *first;
+	int64	   *bin_out[SIFT_AGG_MAX_KEYS];	/* of a binned key, its bins */
 	int		   *agg_leaf;		/* of each aggregate, -1 for count(*) */
 	MemoryContext pcx;			/* what the part in hand is bound to */
 	MemoryContext gcx;			/* what a granule reads */
@@ -118,7 +121,7 @@ sift_agg_preagg_begin(const SiftAggSpec *spec, SiftAggGroup *g, const int *first
 	SiftPreaggQual *quals = NULL;
 	bool		dist = false;
 
-	if (!sift_agg_spec_cubeable(spec, false, true) || spec->nfilters != 0)
+	if (!sift_agg_spec_cubeable(spec, false, true, true) || !sift_agg_preagg_fcols_cubeable(spec))
 		return NULL;
 	if (nquals > 0)
 	{
@@ -133,6 +136,8 @@ sift_agg_preagg_begin(const SiftAggSpec *spec, SiftAggGroup *g, const int *first
 	pa = palloc0(sizeof(SiftAggPreagg));
 	pa->quals = quals;
 	pa->nquals = nquals;
+	pa->fc = sift_agg_preagg_fcols_begin(spec);
+	pa->first = first;
 	pa->spec = spec;
 	pa->group = g;
 	pa->vet = vet;
@@ -148,14 +153,18 @@ sift_agg_preagg_begin(const SiftAggSpec *spec, SiftAggGroup *g, const int *first
 	{
 		const SiftAggCol *a = &spec->agg[j].arg;
 
-		pa->agg_leaf[j] = spec->agg[j].kind == SAGG_COUNT_STAR ? -1 : a->jleaf > 0 ? a->jleaf - 1 : first[a->attno];
+		pa->agg_leaf[j] = spec->agg[j].kind == SAGG_COUNT_STAR || spec->agg[j].kind == SAGG_GROUPING ? -1 : a->jleaf > 0 ? a->jleaf - 1 : first[a->attno];
 		dist |= spec->agg[j].kind == SAGG_COUNT_DISTINCT;
 	}
 	pa->pcx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg preagg part");
 	pa->gcx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg preagg granule");
 	pa->kb = palloc0(sizeof(KeyBatch));
 	for (int i = 0; i < spec->nkeys; i++)
+	{
 		pa->kb->data[i] = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * sizeof(int64) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
+		if (sift_agg_key_bin(spec, i) != NULL)
+			pa->bin_out[i] = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * sizeof(int64) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
+	}
 	if (dist)
 	{
 		pa->ddata = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * sizeof(SiftStrView) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
@@ -199,7 +208,7 @@ sift_agg_preagg_finish(SiftAggPreagg *pa, const SiftAggSpec *spec, Relation inde
 	if (!elig || index == NULL || scanned == 0)
 		return;
 	slug = spec->tid_range ? "tid_range" : spec->nfilters != 0 ? "filter_clause" :
-		!sift_agg_spec_cubeable(spec, false, true) ? "query_not_in_cube" : "qual_not_in_cube";
+		!sift_agg_spec_cubeable(spec, false, true, true) ? "query_not_in_cube" : "qual_not_in_cube";
 	sift_stats_rollup_miss(RelationGetRelid(index), slug, false, 1, (int64) scanned);
 	sift_stat_add(SIFT_STAT_UNITS_NO_ROLLUP, (int64) scanned);
 }
@@ -250,7 +259,9 @@ bind_agg(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCube
 	const SiftColDef *d = today >= 0 ? &schema->cols[today] : NULL;
 	int			m;
 
-	if (a->kind == SAGG_COUNT_STAR)
+	if (a->kind == SAGG_GROUPING)
+		*out = (AggBind) {ASRC_NONE, 0, -1};
+	else if (a->kind == SAGG_COUNT_STAR)
 		*out = (AggBind) {ASRC_ROWS, 0, -1};
 	else if (leaf < 0 || (a->arg.jleaf > 0 ?
 			 ((d->parent >= 0) != elements || !(path_measure(&a->arg, d) || (count && sift_agg_preagg_path_count(&a->arg, d)))) :
@@ -323,6 +334,8 @@ bind_cube(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCub
 	}
 	if ((cd->flags & SIFT_PCUBE_ELEMENTS) && !sift_agg_preagg_bind_map(pa->spec, pa->agg_leaf, o, cd, pb))
 		return -1;
+	if (!sift_agg_preagg_fcols_bind(pa->spec, pa->first, o, cd, pb->fcol_dim))
+		return -1;
 	preds = sift_agg_preagg_bind_preds(o, cd, pb);
 
 	return preds < 0 ? -1 : cd->ndims + preds;
@@ -352,6 +365,7 @@ bind_part(SiftAggPreagg *pa, const SiftF2GranOffer *o)
 	pb->quals = pa->quals;
 	pb->nquals = pa->nquals;
 	pb->qual_dim = pa->nquals > 0 ? palloc(pa->nquals * sizeof(int)) : NULL;
+	pb->fcol_dim = palloc(Max(pa->spec->nfcols, 1) * sizeof(int));
 	pb->pp = sift_preagg_part_open(o->rel, o->part);
 	pb->rel = o->rel;
 	pb->part = o->part;
@@ -498,6 +512,7 @@ cell_acc(const PartBind *pb, const SiftAggSpec *spec, const SiftPreaggCubeDesc *
 				break;
 			case ASRC_DIST:
 			case ASRC_DIM_DIST:
+			case ASRC_NONE:
 				break;
 		}
 	}
@@ -512,6 +527,8 @@ kb_reset(SiftAggPreagg *pa, const PartBind *pb)
 	KeyBatch   *kb = pa->kb;
 
 	kb->n = 0;
+	if (pa->fc != NULL)
+		sift_agg_preagg_fcols_reset(pa->fc, pb);
 	memset(kb->valid, 0, sizeof(kb->valid));
 	memset(kb->any_null, 0, sizeof(kb->any_null));
 	for (int i = 0; i < pa->spec->nkeys; i++)
@@ -542,6 +559,8 @@ kb_put(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggGroupHdr *grp)
 			kb->valid[i][r >> 6] |= UINT64CONST(1) << (r & 63);
 		kb->any_null[i] |= null;
 	}
+	if (pa->fc != NULL)
+		sift_agg_preagg_fcols_put(pa->fc, pb, grp, r);
 }
 
 static SiftVec *const *
@@ -554,6 +573,8 @@ kb_finish(SiftAggPreagg *pa)
 		kb->vec[i].len = (uint16) kb->n;
 		kb->vec[i].all_valid = !kb->any_null[i];
 		kb->vec[i].valid = kb->any_null[i] ? kb->valid[i] : NULL;
+		if (pa->bin_out[i] != NULL)
+			sift_agg_preagg_bin_key(sift_agg_key_bin(pa->spec, i), &kb->vec[i], pa->bin_out[i]);
 	}
 	return kb->vp;
 }
@@ -608,7 +629,7 @@ dist_flush(SiftAggPreagg *pa, const PartBind *pb, int j)
 	v->all_valid = true;
 	v->valid = NULL;
 	v->dense = true;
-	sift_agg_group_merge_dist(pa->group, j, keys, v, (uint16) pa->kb->n);
+	sift_agg_preagg_dist_to(pa->group, pa->fc, j, keys, v, (uint16) pa->kb->n);
 	kb_reset(pa, pb);
 }
 
@@ -646,7 +667,7 @@ merge_dist(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggCubeDesc *cd, 
 static void
 cells_flush(SiftAggPreagg *pa, const PartBind *pb, const AggAcc *acc)
 {
-	sift_agg_group_merge_cells(pa->group, kb_finish(pa), acc, (uint16) pa->kb->n);
+	sift_agg_preagg_cells_to(pa->group, pa->fc, kb_finish(pa), acc, (uint16) pa->kb->n);
 	kb_reset(pa, pb);
 }
 
@@ -772,6 +793,9 @@ patch_answerable(const SiftAggPreagg *pa, const PartBind *pb, const SiftF2GranOf
 			return false;
 	for (int j = 0; j < pa->spec->naggs; j++)
 		if (leaf_patched(o, pa->agg_leaf[j]) && (pa->spec->agg[j].arg.jleaf > 0 || !repatchable(pb, j)))
+			return false;
+	for (int c = 0; c < pa->spec->nfcols; c++)
+		if (pb->fcol_dim[c] >= 0 && leaf_patched(o, pa->first[pa->spec->fcol[c].attno]))
 			return false;
 	return true;
 }
