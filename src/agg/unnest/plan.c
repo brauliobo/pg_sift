@@ -208,6 +208,13 @@ is_non_native(const AggPlan *p, const SiftAggCol *c)
 		(cls == SAGG_C_NONE || cls == SAGG_C_DATUM || (c->typid == NUMERICOID && c->scale == SIFT_AGG_SCALE_DATUM));
 }
 
+/* a column a qual of the table reads that no vector of the batches holds: a document there is only the test IS [NOT] NULL of it, which the store decides on its presence (qual_null_test) */
+static bool
+is_non_native_qual(const AggPlan *p, const SiftAggCol *c)
+{
+	return c->typid != JSONBOID && is_non_native(p, c);
+}
+
 /* the store scans the elements of an array (SiftJsonbOps) and reads the columns of the table the statement names beside them */
 static bool
 store_reads_cols(const AggPlan *p)
@@ -242,7 +249,7 @@ sift_agg_unnest_where(AggPlan *p)
 		return false;
 	p->spec.ext->where = p->spec.indexqual;
 	p->spec.indexqual = NIL;
-	return !any_col(p, is_non_native);
+	return !any_col(p, is_non_native_qual);
 }
 
 /* a numeric the batches hold as the 64-bit scaled integer of its typmod: a precision of at most 18 digits and a scale of 0 to the precision */
@@ -287,8 +294,8 @@ sift_agg_unnest_match_type(Oid typid)
 }
 
 /* the keys of the joins and the inputs of their residuals are columns the scan matches rows on (sift_agg_unnest_match_type) */
-static bool
-matches_native(const AggPlan *p)
+bool
+sift_agg_unnest_matches_native(const AggPlan *p)
 {
 	const SiftAggExt *x = p->spec.ext;
 
@@ -320,7 +327,7 @@ sift_agg_unnest_compile(AggPlan *p, GroupPathExtraData *extra, List *group_exprs
 bool
 sift_agg_unnest_ready(AggPlan *p)
 {
-	return unnest_computes(p) && !any_col(p, is_type_tag) && sift_agg_unnest_elem_quals(p) && sift_agg_unnest_where(p) && matches_native(p);
+	return unnest_computes(p) && !any_col(p, is_type_tag) && sift_agg_unnest_elem_quals(p) && sift_agg_unnest_where(p) && sift_agg_unnest_matches_native(p);
 }
 
 /* the pairs the filter of an aggregate drops are not skipped by an argument PostgreSQL computes for every pair: as the CASE of its filter, the executor leaves them out of the argument; the members of jsonb_each of a map are float8 leaves, a cast of one that raises is the statement's error only where an expression reads it (agg/unnest/late.h), and its filter is a clause of the pairs */

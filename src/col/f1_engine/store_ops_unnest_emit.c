@@ -99,22 +99,14 @@ derive_pairs(UnRun *u, uint32 m)
 }
 
 /* the pairs the columns of the pairs hold, the first m of them, on to the groups */
-void
-sift_f1_unnest_run_pairs(UnRun *u, uint32 m)
+static void
+run_pairs(UnRun *u, uint32 m)
 {
-	SiftBatchSel *bs = &u->obs;
-
-	memset(bs->mask, 0, sizeof(bs->mask));
-	for (uint32 i = 0; i < m; i++)
-		bs->mask[i >> 6] |= UINT64CONST(1) << (i & 63);
-	bs->n_raw = bs->n_active = (uint16) m;
-	bs->all_active = true;
-	bs->has_sel = false;
 	derive_pairs(u, m);
 	if (u->row_slot >= 0)
 		row_numbers(u, m);
-	if (bs->n_active > 0)
-		sift_agg_pipe_run(u->pipe, u->out, bs);
+	if (u->obs.n_active > 0)
+		sift_agg_pipe_run(u->pipe, u->out, &u->obs);
 }
 
 void
@@ -136,13 +128,24 @@ sift_f1_unnest_emit_cells(UnRun *u, const SiftVec *ev, const uint64 *keep, const
 		sift_agg_pipe_cells(u->pipe, u->out, bs, acc);
 }
 
+/* the pairs of (row, element), obs keeping all m: a NaN of a pair in a column one of whose uses folds no NaN refuses the statement as the plain scan does */
 void
 sift_f1_unnest_emit_pairs(UnRun *u, const SiftVec *fact, const SiftVec *elems, uint32 m)
 {
+	SiftBatchSel *bs = &u->obs;
+
+	memset(bs->mask, 0, sizeof(bs->mask));
+	for (uint32 i = 0; i < m; i++)
+		bs->mask[i >> 6] |= UINT64CONST(1) << (i & 63);
+	bs->n_raw = bs->n_active = (uint16) m;
+	bs->all_active = true;
+	bs->has_sel = false;
 	for (int i = 0; i < u->ncols; i++)
 	{
 		sift_vec_gather(u->out[i], u->out_valid[i], u->out_data[i], &fact[i], u->pidx, m);
 		sift_vec_gather_nan(u->out[i], u->out_nan[i], &fact[i], u->pidx, m);
+		if (u->cols[i].nan_refused)
+			sift_agg_refuse_nan(u->out[i], bs);
 	}
 	for (int c = 0; c < u->nel; c++)
 		if (u->eused[c])
@@ -150,7 +153,7 @@ sift_f1_unnest_emit_pairs(UnRun *u, const SiftVec *fact, const SiftVec *elems, u
 	for (int k = 0; k < u->ntests; k++)
 		if (u->flag_used[k])
 			sift_vec_gather(u->out[flag_slot(u, k)], u->out_valid[flag_slot(u, k)], u->out_data[flag_slot(u, k)], &u->flagv[k], u->pidx, m);
-	sift_f1_unnest_run_pairs(u, m);
+	run_pairs(u, m);
 }
 
 /* the elements of an array of a row as columns: unnest(array) of a NULL or empty array has none */

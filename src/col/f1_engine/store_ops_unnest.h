@@ -185,8 +185,6 @@ extern int	sift_f1_unnest_col_index(UnRun *u, const SiftAggCol *c, bool month);
 extern void sift_f1_unnest_emit_pairs(UnRun *u, const SiftVec *fact, const SiftVec *elems, uint32 m);
 /* the pairs of one row whose elements are in ev: those the bitmap keeps (NULL: all), and for a left join a NULL element when it has none */
 extern void sift_f1_unnest_emit_row(UnRun *u, const SiftVec *fact, const SiftVec *ev, const uint64 *keep, uint32 nel, uint32 row, ErrorData *const *late);
-/* the pairs of m rows that are one pair each, the members of a map already gathered */
-extern void sift_f1_unnest_run_pairs(UnRun *u, uint32 m);
 /* the m tuples of a rollup of the elements as pairs of no row, the element columns of the dimensions in ev: those keep has go through the derivations, the FILTER clauses and the sets of keys, acc[t * naggs + j] the state of aggregate j of tuple t */
 extern void sift_f1_unnest_emit_cells(UnRun *u, const SiftVec *ev, const uint64 *keep, const AggAcc *acc, uint32 m);
 extern void sift_f1_unnest_heap_open(UnRun *u, Relation heap);

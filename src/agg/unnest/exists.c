@@ -932,7 +932,7 @@ sift_agg_unnest_exists_seed(AggPlan *p, GroupPathExtraData *extra)
 bool
 sift_agg_unnest_exists_compile(AggPlan *p, GroupPathExtraData *extra, List *group_exprs)
 {
-	return sift_agg_unnest_compile(p, extra, group_exprs) && sift_agg_unnest_where(p);
+	return sift_agg_unnest_compile(p, extra, group_exprs) && sift_agg_unnest_where(p) && sift_agg_unnest_matches_native(p);
 }
 
 static void

@@ -101,19 +101,11 @@ sift_f2_unnest_derive_pairs(UnRun *u, uint32 m)
 static void
 run_pairs(UnRun *u, uint32 m)
 {
-	SiftBatchSel *bs = &u->obs;
-
-	memset(bs->mask, 0, sizeof(bs->mask));
-	for (uint32 i = 0; i < m; i++)
-		bs->mask[i >> 6] |= UINT64CONST(1) << (i & 63);
-	bs->n_raw = bs->n_active = (uint16) m;
-	bs->all_active = true;
-	bs->has_sel = false;
 	sift_f2_unnest_derive_pairs(u, m);
 	if (u->row_slot >= 0)
 		sift_f2_unnest_row_numbers(u, m);
-	if (bs->n_active > 0)
-		sift_agg_pipe_run(u->pipe, u->out, bs);
+	if (u->obs.n_active > 0)
+		sift_agg_pipe_run(u->pipe, u->out, &u->obs);
 }
 
 void
@@ -154,14 +146,24 @@ sift_f2_unnest_emit_dist_cells(UnRun *u, int agg, const SiftVec *ev, const uint6
 		sift_agg_pipe_dist_cells(u->pipe, agg, u->out, bs, dist_arg);
 }
 
-/* the columns of the rows of the m pairs, pidx[i] the row of pair i, with the NaN cells of a numeric column */
+/* the columns of the rows of the m pairs, pidx[i] the row of pair i, with the NaN cells of a numeric column, and obs keeping all m: a NaN of a pair in a column one of whose uses folds no NaN refuses the statement as the plain scan does */
 void
 sift_f2_unnest_gather_fact(UnRun *u, const SiftVec *fact, uint32 m)
 {
+	SiftBatchSel *bs = &u->obs;
+
+	memset(bs->mask, 0, sizeof(bs->mask));
+	for (uint32 i = 0; i < m; i++)
+		bs->mask[i >> 6] |= UINT64CONST(1) << (i & 63);
+	bs->n_raw = bs->n_active = (uint16) m;
+	bs->all_active = true;
+	bs->has_sel = false;
 	for (int i = 0; i < u->ncols; i++)
 	{
 		sift_vec_gather(u->out[i], u->out_valid[i], u->out_data[i], &fact[i], u->pidx, m);
 		sift_vec_gather_nan(u->out[i], u->out_nan[i], &fact[i], u->pidx, m);
+		if (u->cols[i].nan_refused)
+			sift_agg_refuse_nan(u->out[i], bs);
 	}
 }
 

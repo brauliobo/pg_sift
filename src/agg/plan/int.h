@@ -290,6 +290,7 @@ extern bool sift_agg_unnest_compile(AggPlan *p, GroupPathExtraData *extra, List 
 /* the quals of a relation (RestrictInfo) as the executor of the statement runs them: the cheaper first (a row that fails one is not given to a cast that raises for it), the order of the statement among equals */
 extern List *sift_agg_quals_in_order(PlannerInfo *root, List *infos);
 extern bool sift_agg_unnest_where(AggPlan *p);
+extern bool sift_agg_unnest_matches_native(const AggPlan *p);
 /* agg/unnest/exists.c: the qual of the flag of the test a conjunct of a FILTER is (the virtual attribute SIFT_AGG_XFLAG_VATT + the test against true or false); NULL when it is none of the tests of the plan */
 extern Expr *sift_agg_unnest_test_qual(const AggPlan *p, const Node *conjunct);
 /* the virtual attribute of the flag of the test of the plan e is (SIFT_AGG_XFLAG_VATT + the test), a column an expression of the scan reads; InvalidAttrNumber: none */

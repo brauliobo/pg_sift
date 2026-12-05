@@ -77,20 +77,59 @@ SELECT q.n, t.rel, runs_in_scan(format(q.sql, t.rel)) FROM dq q, (VALUES ('dn'),
 
 DROP TABLE dq;
 
--- A NaN of a key of a star join is matched as PostgreSQL matches it (NaN = NaN): the unnest leaves such a key to the normal plan. A NaN of a row a qual or a test leaves out is no NaN of the
--- statement.
+-- A NaN of a key of a star join is matched as PostgreSQL matches it (NaN = NaN): the unnest leaves such a key to the normal plan.
 CREATE TABLE dnd (k numeric(10, 2) PRIMARY KEY, label text);
 INSERT INTO dnd VALUES ('NaN', 'nan'), (0.5, 'half'), (1.5, 'one'), (2.5, 'two');
 ANALYZE dnd;
 CREATE TABLE dq (n int, sql text);
 INSERT INTO dq VALUES
 	(1, $$SELECT d.label, i.c, count(*) FROM %s o JOIN dnd d ON o.nm = d.k CROSS JOIN LATERAL jsonb_to_recordset(o.items) AS i(c text, q int) WHERE i.q > 1 GROUP BY 1, 2$$),
-	(2, $$SELECT d.label, i.c, count(*) FROM %s o JOIN dnd d ON o.nm = d.k CROSS JOIN LATERAL jsonb_to_recordset(o.items) AS i(c text, q int) WHERE o.nm * 2 < 20 AND i.q > 1 GROUP BY 1, 2$$),
-	(3, $$SELECT i.c, sift.arg_max(o.g, o.nm), stddev(o.nm) FROM %s o CROSS JOIN LATERAL jsonb_to_recordset(o.items) AS i(c text, q int) WHERE o.nm * 2 < 20 AND i.q > 1 GROUP BY 1$$),
-	(4, $$SELECT g, sift.arg_max(g, nm), stddev(nm) FROM %s WHERE nm < 5 AND doc ? 'k' GROUP BY 1$$);
+	(2, $$SELECT d.label, i.c, count(*) FROM %s o JOIN dnd d ON o.nm = d.k CROSS JOIN LATERAL jsonb_to_recordset(o.items) AS i(c text, q int) WHERE o.nm * 2 < 20 AND i.q > 1 GROUP BY 1, 2$$);
 SELECT q.n, t.rel, runq(format(q.sql, t.rel), true) = runq(format(q.sql, t.rel), false) AS same, left(runq(format(q.sql, t.rel), true), 50) AS rows
 FROM dq q, (VALUES ('dn'), ('dnh')) t(rel) ORDER BY 1, 2;
 DROP TABLE dq;
+
+-- count(DISTINCT k) of a numeric(10, 2) key folds no NaN: a NaN of a pair the statement keeps is refused as the plain scan refuses it (dka, n = 2), and a NaN of a row that gives no pair
+-- is no NaN of the statement: one a qual of the table leaves out, compacted (dka) or in the rows the store has not compacted (dkb), and one whose elements are none (dkc) or fail the
+-- qual of the elements (dkd).
+CREATE TABLE dka (k numeric(10, 2) PRIMARY KEY, items jsonb) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO dka SELECT i + 0.5, jsonb_build_array(jsonb_build_object('c', 'c' || (i % 3), 'q', i % 4)) FROM generate_series(1, 2000) i;
+CREATE TABLE dkb (LIKE dka INCLUDING ALL) USING sift_table WITH (autovacuum_enabled = false);
+CREATE TABLE dkc (LIKE dka INCLUDING ALL) USING sift_table WITH (autovacuum_enabled = false);
+CREATE TABLE dkd (LIKE dka INCLUDING ALL) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO dka VALUES ('NaN', '[{"c": "c0", "q": 3}]');
+INSERT INTO dkb SELECT * FROM dka WHERE k <> 'NaN';
+INSERT INTO dkc SELECT * FROM dkb;
+INSERT INTO dkc VALUES ('NaN', '[]');
+INSERT INTO dkd SELECT * FROM dkb;
+INSERT INTO dkd VALUES ('NaN', '[{"c": "c0", "q": 0}]');
+VACUUM FULL dka;
+VACUUM FULL dkb;
+VACUUM FULL dkc;
+VACUUM FULL dkd;
+CREATE TABLE dkah (LIKE dka INCLUDING ALL) WITH (autovacuum_enabled = false);
+CREATE TABLE dkbh (LIKE dka INCLUDING ALL) WITH (autovacuum_enabled = false);
+CREATE TABLE dkch (LIKE dka INCLUDING ALL) WITH (autovacuum_enabled = false);
+CREATE TABLE dkdh (LIKE dka INCLUDING ALL) WITH (autovacuum_enabled = false);
+INSERT INTO dkah SELECT * FROM dka;
+INSERT INTO dkbh SELECT * FROM dkb;
+INSERT INTO dkch SELECT * FROM dkc;
+INSERT INTO dkdh SELECT * FROM dkd;
+CREATE INDEX dkah_col ON dkah USING sift_col (k, items) WITH (paths = 'items[].c text, items[].q int4');
+CREATE INDEX dkbh_col ON dkbh USING sift_col (k, items) WITH (paths = 'items[].c text, items[].q int4');
+CREATE INDEX dkch_col ON dkch USING sift_col (k, items) WITH (paths = 'items[].c text, items[].q int4');
+CREATE INDEX dkdh_col ON dkdh USING sift_col (k, items) WITH (paths = 'items[].c text, items[].q int4');
+VACUUM ANALYZE dka, dkb, dkc, dkd, dkah, dkbh, dkch, dkdh;
+INSERT INTO dkb VALUES ('NaN', '[{"c": "c0", "q": 3}]');
+INSERT INTO dkbh VALUES ('NaN', '[{"c": "c0", "q": 3}]');
+CREATE TABLE dq (n int, sql text, rels text[]);
+INSERT INTO dq VALUES
+	(1, $$SELECT i.c, count(DISTINCT o.k) FROM %s o CROSS JOIN LATERAL jsonb_to_recordset(o.items) AS i(c text, q int) WHERE o.k * 2 < 20 AND i.q > 1 GROUP BY 1$$,
+		'{dka, dkah, dkb, dkbh}'),
+	(2, $$SELECT i.c, count(DISTINCT o.k) FROM %s o CROSS JOIN LATERAL jsonb_to_recordset(o.items) AS i(c text, q int) WHERE i.q > 1 GROUP BY 1$$, '{dka, dkah, dkc, dkch, dkd, dkdh}');
+SELECT q.n, t.rel, runs_in_scan(format(q.sql, t.rel)), runq(format(q.sql, t.rel), true) = runq(format(q.sql, t.rel), false) AS same, left(runq(format(q.sql, t.rel), true), 50) AS rows
+FROM dq q, unnest(q.rels) t(rel) ORDER BY 1, 2;
+DROP TABLE dq, dka, dkb, dkc, dkd, dkah, dkbh, dkch, dkdh;
 
 -- A numeric the batches hold as no 64-bit scaled integer (no typmod, a precision over 18 digits, a negative scale) is no column of the batch quals of an unnest: the statement keeps the
 -- normal plan, which compares 1e20 as it is.

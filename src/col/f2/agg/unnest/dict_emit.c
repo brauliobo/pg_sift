@@ -399,12 +399,6 @@ sift_f2_unnest_dict_emit_pairs(UnRun *u, const SiftVec *fact, const SiftVec *ele
 	for (int k = 0; k < u->ntests; k++)
 		if (u->flag_used[k])
 			sift_vec_gather(u->out[flag_slot(u, k)], u->out_valid[flag_slot(u, k)], u->out_data[flag_slot(u, k)], &u->flagv[k], u->pidx, m);
-	memset(bs->mask, 0, sizeof(bs->mask));
-	for (uint32 i = 0; i < m; i++)
-		bs->mask[i >> 6] |= UINT64CONST(1) << (i & 63);
-	bs->n_raw = bs->n_active = (uint16) m;
-	bs->all_active = true;
-	bs->has_sel = false;
 	for (int k = 0; k < u->spec->nderive; k++)
 		if (dm->drv[k].active)
 		{
