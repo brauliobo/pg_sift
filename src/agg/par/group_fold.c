@@ -913,6 +913,13 @@ sift_agg_par_merge_group(SiftAggParRun *r, SiftAggGroup *group)
 			group_table_only(group, &group->set[s]);
 	for (uint32 p = 0; p < r->coord->n_parts; p++)
 		sift_agg_par_merge_part(r, &into, p);
+	if (into.dist != NULL)
+	{
+		MemoryContext old = MemoryContextSwitchTo(group->cx);
+
+		sift_agg_par_dist_flush(into.dist);
+		MemoryContextSwitchTo(old);
+	}
 }
 
 void

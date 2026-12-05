@@ -7,14 +7,17 @@
 #include "access/xact.h"
 #include "executor/instrument.h"
 #include "miscadmin.h"
+#include "nodes/nodeFuncs.h"
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
 #include "utils/array.h"
 #include "utils/datum.h"
+#include "utils/lsyscache.h"
 #include "utils/snapmgr.h"
 #include "utils/typcache.h"
 
 #include "agg/datum.h"
+#include "agg/expr/pg.h"
 #include "agg/par/pg.h"
 #include "agg/par/run.h"
 #include "agg/qual/qual.h"
@@ -29,6 +32,7 @@
 #define SCOPE_PAR_SNAPSHOT	4
 #define SCOPE_PAR_USAGE		5
 #define SCOPE_PAR_WEIGHTS	6
+#define SCOPE_PAR_RTKEYS	7
 
 typedef struct ScopeParInput
 {
@@ -117,24 +121,99 @@ sift_agg_scope_member_key(ScanKey key, AttrNumber col, ArrayType *members)
 	*key = (ScanKeyData) {.sk_flags = SK_SEARCHARRAY,.sk_attno = col,.sk_strategy = BTEqualStrategyNumber,.sk_argument = PointerGetDatum(members)};
 }
 
+/* A worker has no executor: an expression that reads a parameter the leader sets or runs a sub-plan stays in the leader */
+static bool
+needs_executor(const SiftAggSpec *spec)
+{
+	foreach_ptr(List, item, spec->pgexpr)
+		if (sift_agg_pgexpr_exec(linitial(item)))
+			return true;
+	return sift_agg_pgexpr_exec((const Node *) spec->vqual) || sift_agg_pgexpr_exec((const Node *) spec->filter);
+}
+
+/* The aggregates a participant folds into records the leader merges into its groups exactly: a distinct count merges its values, not its counts */
+static bool
+mergeable(const SiftAggCall *a)
+{
+	switch (a->kind)
+	{
+		case SAGG_COUNT_STAR:
+		case SAGG_COUNT:
+		case SAGG_COUNT_DISTINCT:
+		case SAGG_MIN:
+		case SAGG_MAX:
+			return true;
+		case SAGG_SUM:
+		case SAGG_AVG:
+			return !sift_agg_exact_float || sift_agg_class(a->arg.typid) != SAGG_C_F64;
+		default:
+			return false;
+	}
+}
+
 bool
 sift_agg_par_shareable(const SiftAggSpec *spec)
 {
-	if (spec->vqual != NIL || spec->pgexpr != NIL || spec->filter != NIL || spec->ext != NULL || spec->tid_range || spec->constant_groups)
+	if (spec->ext != NULL || spec->tid_range || spec->constant_groups || needs_executor(spec))
 		return false;
 	for (int k = 0; k < spec->nkeys; k++)
 		if (sift_agg_key_generic(spec, &spec->key[k]))
 			return false;
 	for (int j = 0; j < spec->naggs; j++)
-	{
-		const SiftAggCall *a = &spec->agg[j];
-
-		if (a->kind != SAGG_COUNT_STAR && a->kind != SAGG_COUNT && a->kind != SAGG_SUM && a->kind != SAGG_AVG && a->kind != SAGG_MIN && a->kind != SAGG_MAX)
+		if (!mergeable(&spec->agg[j]))
 			return false;
-		if (sift_agg_exact_float && (a->kind == SAGG_SUM || a->kind == SAGG_AVG) && sift_agg_class(a->arg.typid) == SAGG_C_F64)
-			return false;
-	}
 	return true;
+}
+
+/* The values the leader gave the keys that read a parameter or a stable expression: its count, then each argument */
+static Size
+rtkeys_size(const IndexRuntimeKeyInfo *rt, int nrt)
+{
+	Size		bytes = sizeof(int);
+
+	for (int i = 0; i < nrt; i++)
+	{
+		int16		typlen;
+		bool		byval;
+
+		get_typlenbyval(exprType((Node *) rt[i].key_expr->expr), &typlen, &byval);
+		bytes = add_size(bytes, datumEstimateSpace(rt[i].scan_key->sk_argument, (rt[i].scan_key->sk_flags & SK_ISNULL) != 0, byval, typlen));
+	}
+	return bytes;
+}
+
+static void
+rtkeys_share(char *out, const IndexRuntimeKeyInfo *rt, int nrt)
+{
+	memcpy(out, &nrt, sizeof(int));
+	out += sizeof(int);
+	for (int i = 0; i < nrt; i++)
+	{
+		int16		typlen;
+		bool		byval;
+
+		get_typlenbyval(exprType((Node *) rt[i].key_expr->expr), &typlen, &byval);
+		datumSerialize(rt[i].scan_key->sk_argument, (rt[i].scan_key->sk_flags & SK_ISNULL) != 0, byval, typlen, &out);
+	}
+}
+
+/* A worker builds the keys of the spec as the leader did, in the same order, and takes the leader's values for those it cannot evaluate */
+static void
+rtkeys_attach(char *in, IndexRuntimeKeyInfo *rt, int nrt)
+{
+	int			n;
+
+	memcpy(&n, in, sizeof(int));
+	in += sizeof(int);
+	SIFT_INVARIANT(n == nrt, "a scope worker built %d runtime keys where the leader evaluated %d", nrt, n);
+	for (int i = 0; i < nrt; i++)
+	{
+		bool		isnull;
+		ScanKey		k = rt[i].scan_key;
+
+		k->sk_argument = datumRestore(&in, &isnull);
+		k->sk_flags = isnull ? k->sk_flags | SK_ISNULL : k->sk_flags & ~SK_ISNULL;
+	}
 }
 
 static void
@@ -177,6 +256,7 @@ sift_agg_scope_worker(dsm_segment *seg, shm_toc *toc)
 	SiftAggParEngine eng;
 
 	sift_agg_qual_scankeys(NULL, spec->jsonqual, index, spec->indexqual, 1, &src.keys, &src.nkeys, &src.rtkeys, &src.nrt);
+	rtkeys_attach(shm_toc_lookup(toc, SCOPE_PAR_RTKEYS, false), src.rtkeys, src.nrt);
 	if (members != NULL)
 		sift_agg_scope_member_key(&src.keys[src.nkeys++], input->member_col, members);
 	sift_par_worker_attach_custom(sift_agg_par_coord(hdr), seg);
@@ -194,14 +274,17 @@ sift_agg_scope_worker(dsm_segment *seg, shm_toc *toc)
 }
 
 static void
-share_input(ParallelContext *pcxt, const char *spec, const ArrayType *members, AttrNumber member_col, const SiftScopeWeights *weights, Snapshot snap)
+share_input(ParallelContext *pcxt, const char *spec, const SiftAggScanSrc *src, const ArrayType *members, AttrNumber member_col, const SiftScopeWeights *weights, Snapshot snap)
 {
 	const Size	spec_len = strlen(spec) + 1;
 	ScopeParInput *input = shm_toc_allocate(pcxt->toc, offsetof(ScopeParInput, spec) + spec_len);
+	char	   *rtkeys = shm_toc_allocate(pcxt->toc, rtkeys_size(src->rtkeys, src->nrt));
 
 	input->member_col = member_col;
 	memcpy(input->spec, spec, spec_len);
 	shm_toc_insert(pcxt->toc, SCOPE_PAR_SPEC, input);
+	rtkeys_share(rtkeys, src->rtkeys, src->nrt);
+	shm_toc_insert(pcxt->toc, SCOPE_PAR_RTKEYS, rtkeys);
 	if (members != NULL)
 		shm_toc_insert(pcxt->toc, SCOPE_PAR_MEMBERS, memcpy(shm_toc_allocate(pcxt->toc, VARSIZE(members)), members, VARSIZE(members)));
 	if (weights != NULL)
@@ -227,17 +310,18 @@ launch(SiftAggParNode *pn, ParallelContext *pcxt, SiftAggGroup *group, const Arr
 
 	shm_toc_estimate_chunk(&pcxt->estimator, run_size);
 	shm_toc_estimate_chunk(&pcxt->estimator, offsetof(ScopeParInput, spec) + strlen(spec) + 1);
+	shm_toc_estimate_chunk(&pcxt->estimator, rtkeys_size(pn->sources->rtkeys, pn->sources->nrt));
 	if (members != NULL)
 		shm_toc_estimate_chunk(&pcxt->estimator, VARSIZE(members));
 	if (weights != NULL)
 		shm_toc_estimate_chunk(&pcxt->estimator, weights_size(weights));
 	shm_toc_estimate_chunk(&pcxt->estimator, EstimateSnapshotSpace(pn->snap));
 	shm_toc_estimate_chunk(&pcxt->estimator, usage_bytes);
-	shm_toc_estimate_keys(&pcxt->estimator, 4 + (members != NULL) + (weights != NULL));
+	shm_toc_estimate_keys(&pcxt->estimator, 5 + (members != NULL) + (weights != NULL));
 	InitializeParallelDSM(pcxt);
 	if (pcxt->seg == NULL)
 		return 0;
-	share_input(pcxt, spec, members, member_col, weights, pn->snap);
+	share_input(pcxt, spec, pn->sources, members, member_col, weights, pn->snap);
 	void *chunk = shm_toc_allocate(pcxt->toc, run_size);
 	ScopeParUsage *usage = shm_toc_allocate(pcxt->toc, usage_bytes);
 
@@ -264,6 +348,11 @@ launch(SiftAggParNode *pn, ParallelContext *pcxt, SiftAggGroup *group, const Arr
 		stats->heap_vet_rows += s->heap_vet_rows;
 		stats->heap_rows_dead += s->heap_rows_dead;
 		stats->heap_vet_blocks += s->heap_vet_blocks;
+		stats->rows += s->rows_scanned;
+		stats->grans += s->grans_scanned;
+		stats->grans_pruned_zone += s->grans_pruned_zone;
+		stats->grans_pruned_skip += s->grans_pruned_skip;
+		stats->grans_pruned_dict += s->grans_pruned_dict;
 		for (int w = 0; w < SIFT_VET_NWHY; w++)
 			stats->heap_vet_why[w] += s->heap_vet_why[w];
 		if (i > 0)
@@ -272,13 +361,31 @@ launch(SiftAggParNode *pn, ParallelContext *pcxt, SiftAggGroup *group, const Arr
 	return workers;
 }
 
+/* Why the scope scan of src stays in this process (NULL: it may share its granules with workers) */
+static const char *
+serial_why(const SiftAggScanSrc *src, Snapshot snap)
+{
+	if (!sift_parallel_scan)
+		return "sift.parallel_scan is off";
+	if (src->ops->par == NULL)
+		return "its format has no parallel scan";
+	if (IsParallelWorker())
+		return "it runs in a parallel worker";
+	if (!IsMVCCSnapshot(snap))
+		return "its snapshot is no MVCC snapshot";
+	if (!sift_agg_par_shareable(src->spec))
+		return "an aggregate, a group key or an expression it computes has no merge of the partial states of workers";
+	return NULL;
+}
+
 int
-sift_agg_par_run(const SiftAggScanSrc *src, SiftAggGroup *group, ArrayType *members, AttrNumber member_col, Snapshot snap, SiftAggScanStats *stats)
+sift_agg_par_run(const SiftAggScanSrc *src, SiftAggGroup *group, ArrayType *members, AttrNumber member_col, Snapshot snap, SiftAggScanStats *stats, const char **why)
 {
 	int max_workers = Min(max_parallel_workers_per_gather, max_parallel_workers);
 	int launched = 0;
 
-	if (max_workers <= 0 || !sift_parallel_scan || src->nrt != 0 || src->ops->par == NULL || IsInParallelMode() || !IsMVCCSnapshot(snap) || !sift_agg_par_shareable(src->spec))
+	*why = NULL;
+	if (max_workers <= 0 || (*why = serial_why(src, snap)) != NULL)
 		return 0;
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift parallel scope scan");
 	MemoryContext old = MemoryContextSwitchTo(cx);
@@ -301,6 +408,7 @@ sift_agg_par_run(const SiftAggScanSrc *src, SiftAggGroup *group, ArrayType *memb
 		PG_TRY();
 		{
 			launched = launch(pn, pcxt, group, members, member_col, src->spec->scope_weights, stats);
+			*why = launched == 0 ? "no background worker was free to launch" : NULL;
 		}
 		PG_FINALLY();
 		{
@@ -309,6 +417,8 @@ sift_agg_par_run(const SiftAggScanSrc *src, SiftAggGroup *group, ArrayType *memb
 		}
 		PG_END_TRY();
 	}
+	else
+		*why = "it reads too few granules to share with workers";
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
 	return launched;

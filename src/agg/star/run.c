@@ -98,7 +98,7 @@ sift_agg_star_begin(const SiftAggExt *x, PlanState *const *children, MemoryConte
 	for (int d = 0; d < x->ndims; d++)
 	{
 		r->ps[d] = children[d];
-		r->leaves[d] = sift_agg_dim_leaves(children[d], cx);
+		r->leaves[d] = children[d] != NULL ? sift_agg_dim_leaves(children[d], cx) : NULL;
 		r->nparts[d] = 1;
 		SIFT_INVARIANT(!sift_star_preserves_dim(x->dim[d].mode) || d == x->ndims - 1, "the RIGHT or FULL dimension %d of a star join of %d is its last (preserved_ok)", d, x->ndims);
 	}

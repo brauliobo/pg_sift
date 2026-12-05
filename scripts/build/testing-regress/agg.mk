@@ -204,6 +204,7 @@ TESTING_REGRESS += agg/scope/preserved
 TESTING_REGRESS += agg/scope/recognition
 TESTING_REGRESS += agg/scope/route_member_equality
 TESTING_REGRESS += agg/scope/router_time_window
+TESTING_REGRESS += agg/scope/scan_par_and_cte
 TESTING_REGRESS += agg/scope/shredded_map_scope_summary
 TESTING_REGRESS += agg/scope/shredded_path_float4_numeric
 TESTING_REGRESS += agg/scope/shredded_path_preagg_summary
