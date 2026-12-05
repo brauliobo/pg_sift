@@ -277,24 +277,22 @@ pair(SiftAggJoinDim *d, const SiftAggJoinShape *sh)
 	return true;
 }
 
-/* the dimension of a range back to the join it was: its keys after the period, and the range a condition of its pairs */
+/* the dimension of a range back to the join it was: no key, as a period is its only one, and the range a condition of its pairs */
 static RestrictInfo *
 unperiod(SiftAggJoinDim *d)
 {
 	RestrictInfo *range = d->range;
-	const int	n = --d->nkeys;
 
+	Assert(d->nkeys == 1);
+	d->nkeys = 0;
 	d->mode = equi_mode(d->mode);
-	memmove(d->probe, d->probe + 1, n * sizeof(d->probe[0]));
-	memmove(d->key, d->key + 1, n * sizeof(d->key[0]));
-	memmove(d->kpos, d->kpos + 1, n * sizeof(d->kpos[0]));
-	memmove(d->kcoll, d->kcoll + 1, n * sizeof(d->kcoll[0]));
-	memmove(d->kopno, d->kopno + 1, n * sizeof(d->kopno[0]));
-	memmove(d->kexpr, d->kexpr + 1, n * sizeof(d->kexpr[0]));
 	d->range = NULL;
 	return range;
 }
 
+/*
+ * the periods of the dimensions. A range with conditions of its own in the ON clause is a join again, and those conditions are placed again: an equality a period kept from being a key is one
+ */
 bool
 sift_agg_join_make_periods(SiftAggJoinShape *sh, bool (*place) (SiftAggJoinShape *sh, RestrictInfo *ri))
 {
@@ -304,10 +302,16 @@ sift_agg_join_make_periods(SiftAggJoinShape *sh, bool (*place) (SiftAggJoinShape
 		RestrictInfo *range = d->range != NULL && d->on != NIL ? unperiod(d) : NULL,
 				   *lo = d->bound[0],
 				   *hi = d->bound[1];
+		List	   *on = range != NULL ? d->on : NIL;
 
-		if (d->on == NIL && pair(d, sh))
+		if (range != NULL)
+			d->on = NIL;
+		if (d->on == NIL && range == NULL && pair(d, sh))
 			lo = hi = NULL;
 		d->range = d->bound[0] = d->bound[1] = NULL;
+		foreach_node(RestrictInfo, ri, on)
+			if (!place(sh, ri))
+				return false;
 		if ((range != NULL && !place(sh, range)) || (lo != NULL && !place(sh, lo)) || (hi != NULL && !place(sh, hi)))
 			return false;
 	}
