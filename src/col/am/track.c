@@ -55,17 +55,29 @@ served_end(XactEvent event, void *arg)
 	served = NULL;
 }
 
-/* The table of the format of the index the trigger serves (format major 1 for none); NULL for an index out of service, whose block 0 may not say its format: its writes are skipped */
+/*
+ * The table of the format of the index the trigger serves (format major 1 for none, or one out of service by DROP INDEX CONCURRENTLY); NULL for an index out of service, whose block 0 may
+ * not say its format: its writes are skipped, and the first one flags its block 0 under the lock a write holds until the transaction ends
+ */
 static const SiftColFormatOps *
 served_ops(Oid indexoid)
 {
-	Relation	index = OidIsValid(indexoid) ? try_index_open(indexoid, AccessShareLock) : NULL;
+	Relation	index = OidIsValid(indexoid) && sift_col_track_index_live(indexoid) ? try_index_open(indexoid, AccessShareLock) : NULL;
 	const SiftColFormatOps *ops = sift_col_ops_of_major(SIFT_FORMAT_MAJOR);
 
 	if (index == NULL)
 		return ops;
+	if (index->rd_rel->relam == sift_col_am_oid() && sift_index_quarantined(index))
+	{
+		Relation	written = index_open(indexoid, RowExclusiveLock);
+
+		ops = sift_quarantine_skips(written, SIFT_SKIP_WRITE) ? NULL : sift_col_ops(written);
+		index_close(written, NoLock);
+		index_close(index, AccessShareLock);
+		return ops;
+	}
 	if (index->rd_rel->relam == sift_col_am_oid())
-		ops = sift_quarantine_skips(index, SIFT_SKIP_WRITE) ? NULL : sift_col_ops(index);
+		ops = sift_col_ops(index);
 	index_close(index, AccessShareLock);
 	return ops;
 }

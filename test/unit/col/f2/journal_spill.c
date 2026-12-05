@@ -96,7 +96,7 @@ index_close(Relation relation, LOCKMODE lockmode)
 }
 
 bool
-sift_index_quarantined(Relation index)
+sift_quarantine_skips(Relation index, SiftQuarSkip kind)
 {
 	return false;
 }

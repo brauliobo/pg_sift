@@ -367,7 +367,7 @@ flush_index(Relation index, Held *recs, int n)
 {
 	SiftKeyJrnlHeader h;
 
-	if (sift_index_quarantined(index) || !read_header(index, &h))
+	if (sift_quarantine_skips(index, SIFT_SKIP_WRITE) || !read_header(index, &h))
 	{
 		held.flushed += n;
 		return;
@@ -590,7 +590,7 @@ fill_header(Relation heap, Relation index, SiftKeyJrnlHeader *h)
 	h->nslots = SIFT_KJ_SLOTS;
 	h->lineage = new_lineage();
 	h->trim = ReadNextTransactionId();
-	if (!track_state(heap, index, ok, h->witness))
+	if (!track_state(heap, index, ok, h->witness) || (!(ok[0] && ok[1]) && !sift_col_swap_witness(heap, index, h->witness)))
 		memset(h->witness, 0, sizeof(h->witness));
 }
 
@@ -937,8 +937,8 @@ drop_records(Relation index, const SiftKeyJrnlHeader *h, int slot, const Voids *
 	}
 }
 
-static void
-raise_trim(Relation index, TransactionId trim)
+void
+sift_f2_journal_raise_trim(Relation index, TransactionId trim)
 {
 	SiftXlog	x = sift_xlog_start(index);
 	Page		pg = sift_xlog_register(&x, lock_page(index, anchor(index), BUFFER_LOCK_EXCLUSIVE), 0);
@@ -958,7 +958,7 @@ sift_f2_journal_trim(Relation index)
 		return;
 	(void) walk(index, &h, FirstNormalTransactionId, false, note_void, &v);
 	if (v.aged)
-		raise_trim(index, v.horizon);
+		sift_f2_journal_raise_trim(index, v.horizon);
 	if (v.aged || v.n > 0)
 		for (int s = 0; s < SIFT_KJ_SLOTS; s++)
 			drop_records(index, &h, s, &v);
