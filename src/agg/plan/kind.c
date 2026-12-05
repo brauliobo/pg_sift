@@ -142,7 +142,7 @@ sift_agg_kind_takes(SiftAggKind kind, Oid typid)
 		case SAGG_ARG_MIN:
 			return sift_agg_arg_val_type(typid);
 		case SAGG_COUNT_ROWS:
-			return cls == SAGG_C_I32 || cls == SAGG_C_I64;
+			return typid != NUMERICOID && (cls == SAGG_C_I32 || cls == SAGG_C_I64);
 		default:
 			return true;
 	}

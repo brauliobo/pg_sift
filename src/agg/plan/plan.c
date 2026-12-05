@@ -192,7 +192,8 @@ agg_kind_of(const AggPlan *p, const Aggref *unfiltered, SiftAggCall *g)
 		return false;
 	if ((g->kind == SAGG_COUNT || g->kind == SAGG_COUNT_DISTINCT) && sift_agg_count_counts_rows(p->root, unfiltered))
 		g->kind = SAGG_COUNT_STAR;
-	else if (g->kind == SAGG_COUNT_DISTINCT && p->elem_rel != NULL && sift_agg_distinct_key_of_row(unfiltered, p->rel))
+	else if (g->kind == SAGG_COUNT_DISTINCT && p->elem_rel != NULL && sift_agg_distinct_key_of_row(unfiltered, p->rel) &&
+			 sift_agg_kind_takes(SAGG_COUNT_ROWS, getBaseType(exprType((const Node *) linitial_node(TargetEntry, unfiltered->args)->expr))))
 		g->kind = SAGG_COUNT_ROWS;
 	return true;
 }
