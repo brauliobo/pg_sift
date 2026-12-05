@@ -24,6 +24,15 @@
 
 #define SIFT_SCOPE_PART_META_PAGES 1.0
 
+/* What the fold of the rows of the members pays beyond the counts and sums of the kernels: the generic aggregates and distinct values of each row, and the spill of the groups past hash memory */
+static Cost
+fold_cost(const ScopePlan *p, double rows, double groups)
+{
+	double		need;
+
+	return sift_agg_aggs_row_cost(p->root, &p->scan_spec) * rows + sift_agg_group_spill_cost(&p->scan_spec, groups, rows, &need);
+}
+
 /*
  * The scan of the members of the keys reads the granules of its keys: the plan keeps its price over every granule, which the node scales by the share the keys of its run route to (scan.c),
  * and the pairs the planner expects, by which the node scales the price of the join for the members its keys have. A table has no router: its price is the share it keeps. The first
@@ -43,7 +52,7 @@ sift_agg_scope_scan_price(ScopePlan *p, double kept, RelOptInfo *input_rel, doub
 	const Cost join = sift_agg_read_cost(input_rel->cheapest_total_path) + fallback->total_cost - input_rel->cheapest_total_path->total_cost;
 
 	if (ix != NULL)
-		sift_agg_scan_price(p->root, rel, ix, 0, NIL, &open, &scan);
+		sift_agg_scan_price(p->root, rel, ix, 0, p->scan_spec.vqual, &open, &scan);
 	else
 	{
 		sift_agg_table_spec_cost(p->root, rel, p->spec.relid, &p->scan_spec, groups, &open, &scan);
@@ -53,7 +62,7 @@ sift_agg_scope_scan_price(ScopePlan *p, double kept, RelOptInfo *input_rel, doub
 	open = p->leaf != NULL ? part_cpu : open - parts * part_cpu;
 	if (p->spec.key_array && IsA(p->key_expr, Param) && ((const Param *) p->key_expr)->paramkind == PARAM_EXEC)
 		open += SIFT_OPEN_PART_OPS * cpu_operator_cost;
-	const Cost	out = first ? cpu_tuple_cost * groups : 0;
+	const Cost	out = first ? cpu_tuple_cost * groups + fold_cost(p, input_rel->rows, groups) : 0;
 
 	if (ix == NULL)
 		scan *= kept;

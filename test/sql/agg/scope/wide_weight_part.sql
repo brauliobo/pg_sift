@@ -124,7 +124,8 @@ SELECT jsonb_path_exists(pg_temp.plan_of(:'q_t312_ungrouped'), '$.**."Custom Pla
        pg_temp.same(:'q_t312_ungrouped') AS t312_ungrouped_parity;
 
 \set q_t312_grouped 'SELECT f.extra, count(*), count(f.m1), sum(f.m2), round(avg(f.m14)::numeric, 6), sum(f.n1), min(f.m1), max(f.m1), min(f.code), max(f.code), count(DISTINCT f.m1), count(*) FILTER (WHERE f.m2 > 0) FROM wide_facts f JOIN scope_pairs s ON s.entity_id = f.entity_id WHERE s.scope_id = ANY(' :scopes100 ') AND f.extra > 0 GROUP BY f.extra ORDER BY f.extra'
-SELECT jsonb_path_exists(pg_temp.plan_of(:'q_t312_grouped'), '$.**."Scope Source" ? (@ == "Member scan")') AS t312_grouped_scan,
+-- grouped, the aggregate scan routed by the scope prices below the member scan once both pay for the distinct values and the generic states they fold
+SELECT jsonb_path_exists(pg_temp.plan_of(:'q_t312_grouped'), '$.**."Scope Route"') AS t312_grouped_routed,
        pg_temp.same(:'q_t312_grouped') AS t312_grouped_parity;
 
 -- =========================================================================

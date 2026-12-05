@@ -4,7 +4,7 @@
 # the first reason it gets), so a try never names one.
 
 bounds.c: bound_operand ranges_of range_add range_set_of ranges_of_any sift_agg_param_value agg_range_empty # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
-cost/card.c: compare_pred in_pred leaf_value op_pred real_pred sift_agg_card_rel # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
+cost/card.c: compare_pred in_pred leaf_value ndistinct_stats op_pred real_pred sift_agg_card_rel # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
 cost/card_est.c: mcv_find vals_ordered zone_decides # shape and cost predicates and walkers of the planner: false is not this shape and the caller that gives the arm up names the refusal
 cost/cost.c: cheap_native_path row_search sift_agg_proj_plan_price # predicates for the cached scan open cost and projection plan pricing
 cost/price.c: match_walker zone_answers # a qual walker and a zone capability test for pricing: false gives up no arm of the planner
@@ -131,6 +131,7 @@ star/exec.c: hash_add key_matches key_slot leave_dense rows_equal sift_star_dim_
 star/keys.c: sift_agg_star_emit_push_keys sift_agg_star_fit_push # shape and cost predicates and walkers of the planner: false is not this shape and the caller that gives the arm up names the refusal
 star/plan.c: add_key clause_key equivalence_keys joins_ok seed_dims seen_add sift_agg_star_column sift_agg_star_joined_col # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
 star/plan.c: dim_rel_readable image_key_type outer_nullable placeholders_ok reads_volatile sift_agg_in_target # shape and cost predicates and walkers of the planner: false is not this shape and the caller that gives the arm up names the refusal
+star/plan.c: dims_dominated fact_connects # cost predicates of the choice of the fact: false tries the fact, whose arm names its own refusal
 star/leaves.c: dim_scan index_holds next_batch pick_index # the reader of a lookup table from the leaves of its index (agg/star/leaves.h): false is a plan it does not read, or the end of the rows, and the table is read through its plan
 star/plan.c: probing_col # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
 star/run.c: filters_fact find_kept next_pass next_taken sift_agg_star_found_col sift_agg_star_joins_none sift_agg_star_one_pass take_row # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal

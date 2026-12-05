@@ -39,6 +39,7 @@
 #include "agg/join/push.h"
 #include "agg/join/series_plan.h"
 #include "agg/scope/route.h"
+#include "agg/settings.h"
 #include "agg/source_rel.h"
 #include "agg/star/run.h"
 
@@ -606,6 +607,39 @@ guessed_keys(PlannerInfo *root, RelOptInfo *fact, const StarDim *dims, int nd, d
 	return sift_agg_lookups_guess(root, fact, atts, rels, nd, input_rows);
 }
 
+/* an index of the fact may answer a lookup by the flags of its connection to the table of the lookup, which then reads nothing of it (agg/join/found.h) */
+static bool
+fact_connects(const RelOptInfo *fact)
+{
+	foreach_ptr(IndexOptInfo, ix, fact->indexlist)
+	{
+		const SiftStoreOps *ops = sift_store_ops_for_oid(ix->indexoid, false);
+
+		if (ops != NULL && ops->conn != NULL)
+			return true;
+	}
+	return false;
+}
+
+/*
+ * a plan of the output already costs no more than a star of this fact pays to read its lookups alone, before and in all, and gives the order the statement wants: no path of the star can win.
+ * A forced star is priced below its reads, and a fact that may answer a lookup by its flags reads none for sure.
+ */
+static bool
+dims_dominated(PlannerInfo *root, const RelOptInfo *fact, const StarDim *dims, int nd, const RelOptInfo *output_rel)
+{
+	Cost		reads = 0;
+
+	if (sift_agg_force || fact_connects(fact))
+		return false;
+	for (int d = 0; d < nd; d++)
+		reads += sift_agg_dim_cost(dims[d].path);
+	foreach_ptr(Path, p, output_rel->pathlist)
+		if (p->total_cost <= reads && pathkeys_contained_in(root->query_pathkeys, p->pathkeys))
+			return true;
+	return false;
+}
+
 static void
 try_fact(PlannerInfo *root, RelOptInfo *input_rel, Relids base, RelOptInfo *output_rel, RelOptInfo *fact, const StarGoal *goal)
 {
@@ -645,7 +679,18 @@ try_fact(PlannerInfo *root, RelOptInfo *input_rel, Relids base, RelOptInfo *outp
 	if (goal->charge != NULL)
 		sift_agg_charge_probes(fact, guess, &goal->charge[fact->relid], output_rel);
 	stmt.lift_rows = guess > 1.0 ? input_rel->rows * guess : 0;
-	sift_agg_fact_paths(root, fact, output_rel, star_compile_fn, star_add_fn, &stmt);
+	if (!dims_dominated(root, fact, dims, nd, output_rel))
+		sift_agg_fact_paths(root, fact, output_rel, star_compile_fn, star_add_fn, &stmt);
+}
+
+/* larger tables first: a smaller one is the fact only when the larger ones are read into lookups, which the plans of a larger fact rarely lose to (dims_dominated) */
+static int
+by_tuples_desc(const ListCell *a, const ListCell *b)
+{
+	const RelOptInfo *x = lfirst(a),
+			   *y = lfirst(b);
+
+	return x->tuples != y->tuples ? (x->tuples > y->tuples ? -1 : 1) : (int) x->relid - (int) y->relid;
 }
 
 /* an outer join of the statement may null the rows of rels */
@@ -677,11 +722,16 @@ try_facts(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, cons
 	Relids		base = sift_agg_plan_base_relids(root, input_rel);
 	const int	nrels = bms_num_members(base);
 	int			r = -1;
+	List	   *facts = NIL;
 
 	if (nrels < 2 || nrels > 1 + SIFT_STAR_MAX_DIMS || root->hasLateralRTEs || !placeholders_ok(root))
 		return;
 	while ((r = bms_next_member(base, r)) >= 0)
-		try_fact(root, input_rel, base, output_rel, root->simple_rel_array[r], goal);
+		facts = lappend(facts, root->simple_rel_array[r]);
+	list_sort(facts, by_tuples_desc);
+	foreach_ptr(RelOptInfo, fact, facts)
+		try_fact(root, input_rel, base, output_rel, fact, goal);
+	list_free(facts);
 }
 
 void

@@ -9,6 +9,7 @@ TESTING_REGRESS += agg/combo/cap
 TESTING_REGRESS += agg/connect_dim_cache_f1
 TESTING_REGRESS += agg/core_suite
 TESTING_REGRESS += agg/correlated/fanout
+TESTING_REGRESS += agg/cost/groups_spill_route
 TESTING_REGRESS += agg/cost/losers_f1
 TESTING_REGRESS += agg/cost_unlocks
 TESTING_REGRESS += agg/cte/flat_f2

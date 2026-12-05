@@ -322,7 +322,8 @@ rows_table_scan(AggPlan *p, Oid relid, uint32 k, Cost *scan)
 	if (!sift_agg_plan_table(p, relid) || !sift_agg_rows_compile(p, k))
 		return false;
 	in = (SiftAggCostIn) {.open = SIFT_OPEN_OPS * cpu_operator_cost,.tuples = p->rel->tuples,.rows = p->rel->rows,.pages = p->rel->pages,.f_prune = sift_agg_clause_prune(p->root, p->rel->baserestrictinfo, p->ops->order != NULL ? p->ops->order->lead_att(p->relid, true) : 0),.groups = k,
-	.row_frac = sift_agg_rel_row_frac(p->relid),.ncols_read = sift_agg_spec_ncols_read(&p->spec),.qual_row = sift_agg_table_qual_cost(p->root, relid, p->spec.vqual)};
+	.row_frac = sift_agg_rel_row_frac(p->relid),.ncols_read = sift_agg_spec_ncols_read(&p->spec),.natts = p->rel->max_attr,
+	.qual_row = sift_agg_table_qual_cost(p->root, relid, p->spec.vqual)};
 	sift_agg_scan_cost(&in, &open, scan);
 	return true;
 }

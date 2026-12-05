@@ -236,7 +236,7 @@ sift_agg_scan_cost(const SiftAggCostIn *in, Cost *startup, Cost *total)
 	const SiftCostInputs costs = {
 		.g_eff = decoded / sift_f2_granule_rows(),
 		.b_dec = decoded * Max(in->ncols_read, 1) * sizeof(int64),
-		.b_io = decoded * Max(in->ncols_read, 1) * sizeof(int64),
+		.b_io = decoded * in->pages * BLCKSZ / Max(in->tuples, 1.0) * Min((double) Max(in->ncols_read, 1) / Max(in->natts, 1), 1.0),
 		.n_groups = Max(in->groups, 1.0),
 		.f_join = in->f_join > 1.0 ? in->f_join : 1.0,
 		.r_bw_cpu = SIFT_COST_R_BW_CPU,
