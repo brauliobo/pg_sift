@@ -22,13 +22,12 @@ typedef struct SiftColJournalOps
 	Datum		(*fill) (Relation index, FunctionCallInfo fcinfo);
 } SiftColJournalOps;
 
+extern Datum sift_conn_fill_none(Relation index, FunctionCallInfo fcinfo);
 extern bool sift_jrnl_on(Relation index);
 extern SiftConnWhy sift_jrnl_take(Relation heap, Relation index, Snapshot snap, SiftConnStamp *stamp);
 extern SiftConnWhy sift_jrnl_vouches(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap);
 extern uint64 sift_jrnl_inserted_rows(Relation heap, Relation index, const SiftConnStamp *stamp);
 extern SiftConnWhy sift_jrnl_changed(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, SiftConnKeys *out);
-/* The lineage of the journal of the index and the records appended to it (false: it keeps none) */
-extern bool sift_jrnl_state(Relation index, uint64 *lineage, uint64 *records);
 
 /*
  * The sift_col index in service of the parent table that serves the key (the lowest oid of those that track it; an index of a format that keeps a journal and has not chosen its key, track_changes

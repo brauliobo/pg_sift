@@ -857,24 +857,6 @@ f2_state(Relation index, uint64 *lineage, uint64 *records)
 	return true;
 }
 
-static Datum
-f2_fill(Relation index, FunctionCallInfo fcinfo)
-{
-	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
-	SiftConnSpecs *specs;
-
-	InitMaterializedSRF(fcinfo, 0);
-	specs = sift_conn_specs(index);
-	for (int c = 0; specs != NULL && c < specs->n; c++)
-	{
-		Datum		v[3] = {Int32GetDatum(c + 1), Int64GetDatum(0), Int64GetDatum(0)};
-		bool		nulls[3] = {false};
-
-		tuplestore_putvalues(rsi->setResult, rsi->setDesc, v, nulls);
-	}
-	return (Datum) 0;
-}
-
 const SiftColJournalOps sift_f2_journal_ops = {
 	.accepts_auto_key = true,
 	.on = sift_f2_journal_on,
@@ -884,7 +866,7 @@ const SiftColJournalOps sift_f2_journal_ops = {
 	.changed = f2_changed,
 	.state = f2_state,
 	.alter = sift_f2_connect_alter,
-	.fill = f2_fill,
+	.fill = sift_conn_fill_none,
 };
 
 /* ---- vacuum, maintenance and check ---- */
