@@ -168,7 +168,7 @@ scan_btree_keys(Relation rel, Oid btree, AttrNumber key, SiftKeyMap *km1, AttrNu
 				pos2 = key2 == InvalidAttrNumber ? 0 : btree_pos(idx, key2);
 	bool		ios = rel->rd_rel->relam == HEAP_TABLE_AM_OID && snap->snapshot_type == SNAPSHOT_MVCC;
 
-	scan->xs_want_itup = true;
+	scan->xs_want_itup = ios;
 	index_rescan(scan, NULL, 0, NULL, 0);
 	for (ItemPointer tid; (tid = index_getnext_tid(scan, ForwardScanDirection)) != NULL;)
 	{

@@ -91,7 +91,7 @@ SELECT sift.col_verify('facts_col', true);
 (1 row)
 
 CREATE VIEW own_locks AS
-	SELECT l.mode FROM pg_locks l WHERE l.pid = pg_backend_pid() AND l.locktype = 'relation' AND l.relation = 'facts_col'::regclass;
+	SELECT l.mode FROM pg_locks l WHERE l.pid = pg_backend_pid() AND l.locktype = 'relation' AND l.relation::regclass::text = 'facts_col';
 SET plan_cache_mode = force_generic_plan;
 PREPARE q(int) AS SELECT count(*), sum(amount) FROM facts f WHERE f.member_id IN (SELECT member_id FROM links WHERE k = $1 AND member_id IS NOT NULL
 	UNION SELECT v.member_id FROM links l JOIN via v ON v.g = l.group_id WHERE l.k = $1);
@@ -166,6 +166,122 @@ SELECT count(*) AS after_commit FROM own_locks;
             0
 (1 row)
 
+-- a qual on a leaf of the facts that no summary answers: the scan of the members of the key (Sift Scope Scan) keeps its locks to the COMMIT the same way
+CREATE FUNCTION top_node(q text, OUT node text) LANGUAGE plpgsql AS $$
+BEGIN
+	EXECUTE 'EXPLAIN (COSTS OFF, FORMAT JSON) ' || q INTO node;
+	node := node::jsonb #>> '{0,Plan,Custom Plan Provider}';
+END $$;
+CREATE FUNCTION scan_line(k int, OUT node text, OUT same boolean) LANGUAGE plpgsql AS $$
+DECLARE
+	q text := replace(pairs_query(k), 'WHERE f.member_id', 'WHERE f.amount > 3 AND f.member_id');
+	a text;
+	b text;
+BEGIN
+	node := top_node(q);
+	EXECUTE q INTO a;
+	SET LOCAL sift.enable_agg = off;
+	EXECUTE q INTO b;
+	SET LOCAL sift.enable_agg = on;
+	same := a = b;
+END $$;
+SET sift.agg_force = on;
+SELECT 'Format 2' AS format, * FROM scan_line(3);
+  format  |      node       | same 
+----------+-----------------+------
+ Format 2 | Sift Scope Scan | t
+(1 row)
+
+SET plan_cache_mode = force_generic_plan;
+PREPARE s(int) AS SELECT count(*), sum(amount) FROM facts f WHERE f.amount > 3 AND f.member_id IN (SELECT member_id FROM links WHERE k = $1 AND member_id IS NOT NULL
+	UNION SELECT v.member_id FROM links l JOIN via v ON v.g = l.group_id WHERE l.k = $1);
+SELECT top_node('EXECUTE s(1)') AS generic;
+     generic     
+-----------------
+ Sift Scope Scan
+(1 row)
+
+BEGIN;
+EXECUTE s(1);
+ count | sum  
+-------+------
+   300 | 1943
+(1 row)
+
+SELECT * FROM own_locks;
+      mode       
+-----------------
+ AccessShareLock
+(1 row)
+
+COMMIT;
+RESET plan_cache_mode;
+BEGIN;
+DECLARE c CURSOR FOR SELECT count(*), sum(amount) FROM facts f WHERE f.amount > 3 AND f.member_id IN (SELECT member_id FROM links WHERE k = 2 AND member_id IS NOT NULL
+	UNION SELECT v.member_id FROM links l JOIN via v ON v.g = l.group_id WHERE l.k = 2);
+FETCH c;
+ count | sum  
+-------+------
+   297 | 1944
+(1 row)
+
+CLOSE c;
+SELECT * FROM own_locks;
+      mode       
+-----------------
+ AccessShareLock
+(1 row)
+
+COMMIT;
+SELECT count(*) AS after_commit FROM own_locks;
+ after_commit 
+--------------
+            0
+(1 row)
+
+-- Format 1 reads the pairs from the btrees of the relations for its build and for each read of a key (no summary): over the HOT chains, every key reads the join's rows
+DROP INDEX facts_col;
+SET sift.test_create_format1 = on;
+CREATE INDEX facts_col ON facts USING sift_col (id, member_id, amount)
+	WITH (scope = 'k: member_id -> links(member_id, k) | links(group_id, k) via via(g, member_id)');
+SET sift.test_create_format1 = off;
+SELECT sift.col_verify('facts_col', true);
+ col_verify 
+------------
+ 
+(1 row)
+
+SELECT 'Format 1' AS format, k, s.* FROM generate_series(1, 6) k, scan_line(k) s;
+  format  | k |      node       | same 
+----------+---+-----------------+------
+ Format 1 | 1 | Sift Scope Scan | t
+ Format 1 | 2 | Sift Scope Scan | t
+ Format 1 | 3 | Sift Scope Scan | t
+ Format 1 | 4 | Sift Scope Scan | t
+ Format 1 | 5 | Sift Scope Scan | t
+ Format 1 | 6 | Sift Scope Scan | t
+(6 rows)
+
+BEGIN;
+DECLARE c CURSOR FOR SELECT count(*), sum(amount) FROM facts f WHERE f.amount > 3 AND f.member_id IN (SELECT member_id FROM links WHERE k = 4 AND member_id IS NOT NULL
+	UNION SELECT v.member_id FROM links l JOIN via v ON v.g = l.group_id WHERE l.k = 4);
+FETCH c;
+ count | sum  
+-------+------
+   302 | 1971
+(1 row)
+
+CLOSE c;
+SELECT * FROM own_locks;
+      mode       
+-----------------
+ AccessShareLock
+(1 row)
+
+COMMIT;
+RESET sift.agg_force;
+DEALLOCATE s;
+DROP FUNCTION scan_line(int), top_node(text);
 DEALLOCATE q;
 DROP VIEW own_locks;
 DROP FUNCTION keys_line();
