@@ -19,6 +19,7 @@
 #include "core/hash.h"
 #include "core/memtrack.h"
 #include "core/range.h"
+#include "core/tempfile.h"
 
 #ifdef SIFT_TESTING
 static void
@@ -172,9 +173,7 @@ sift_stage_drop_bucket(SiftF2Stage *st, int bucket_id)
 {
 	if (!st->parallel)
 	{
-		if (st->spill_buckets[bucket_id] != NULL)
-			BufFileClose(st->spill_buckets[bucket_id]);
-		st->spill_buckets[bucket_id] = NULL;
+		sift_buffile_close(&st->spill_buckets[bucket_id]);
 		return;
 	}
 	for (int w = 0; w < st->nparticipants; w++)
@@ -608,8 +607,8 @@ sift_f2_stage_p1_summary(const SiftF2Stage *st)
 	return st->p1;
 }
 
-void
-sift_f2_stage_end(SiftF2Stage *st)
+static void
+stage_close(SiftF2Stage *st, void (*close_file) (BufFile *volatile *))
 {
 	Size		freed;
 
@@ -618,17 +617,8 @@ sift_f2_stage_end(SiftF2Stage *st)
 #ifdef SIFT_TESTING
 	sift_f2_stage_stats_cur = NULL;
 #endif
-	if (st->spill_buckets != NULL)
-	{
-		for (int b = 0; b < st->nbuckets; b++)
-		{
-			if (st->spill_buckets[b] != NULL)
-			{
-				BufFileClose(st->spill_buckets[b]);
-				st->spill_buckets[b] = NULL;
-			}
-		}
-	}
+	for (int b = 0; st->spill_buckets != NULL && b < st->nbuckets; b++)
+		close_file(&st->spill_buckets[b]);
 	if (st->p1 != NULL)
 	{
 		sift_p1_summary_free(st->p1);
@@ -642,4 +632,16 @@ sift_f2_stage_end(SiftF2Stage *st)
 	freed = Max(st->pool_used, MemoryContextMemAllocated(st->cx, true));
 	MemoryContextDelete(st->cx);
 	sift_mem_release_os(freed);
+}
+
+void
+sift_f2_stage_end(SiftF2Stage *st)
+{
+	stage_close(st, sift_buffile_close);
+}
+
+void
+sift_f2_stage_abort(SiftF2Stage *st)
+{
+	stage_close(st, sift_buffile_close_unwind);
 }

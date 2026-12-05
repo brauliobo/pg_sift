@@ -222,9 +222,9 @@ stream_close(SiftEmitStream *st, void (*close_pool) (SiftScopePool *))
 {
 	if (st == NULL || st->closed)
 		return;
-	st->closed = true;
 	free_all_arrays(st);
 	close_all_pools(st, close_pool);
+	st->closed = true;
 	MemoryContextDelete(st->mcxt);
 }
 

@@ -22,6 +22,7 @@
 #include "core/hash.h"
 #include "core/memtrack.h"
 #include "core/range.h"
+#include "core/tempfile.h"
 
 #define STAGE_MERGE_FANIN_CAP	512
 #define STAGE_EPOCH_OPEN_MIN	2
@@ -524,17 +525,9 @@ epoch_sink_abort(StageEpochSink *es)
 			}
 	es->nopen = 0;
 	for (int b = 0; b < STAGE_EPOCH_OVF_FILES; b++)
-		if (es->ovf[b].file != NULL)
-		{
-			BufFileClose(es->ovf[b].file);
-			es->ovf[b].file = NULL;
-		}
+		sift_buffile_close_unwind(&es->ovf[b].file);
 	for (int d = 0; d < es->ndrain; d++)
-		if (es->drain[d] != NULL)
-		{
-			BufFileClose(es->drain[d]);
-			es->drain[d] = NULL;
-		}
+		sift_buffile_close_unwind(&es->drain[d]);
 	for (int b = 0; b < STAGE_EPOCH_OVF_FILES; b++)
 		if (es->ovf[b].rb != NULL)
 		{
@@ -801,29 +794,26 @@ static void
 merge_epochs(SiftF2Stage *st, SiftF2Build *bs, int part_idx, MemoryContext caller, MemoryContext merge_cx, SiftF2StageSlice *slices, int k,
 			 const bool *is_group_parent, const StageReduce *rd, uint64 total_rows, uint64 est_bytes)
 {
-	StageEpochSink es = {0};
+	StageEpochSink *es = MemoryContextAllocZero(merge_cx, sizeof(StageEpochSink));
 	bool volatile recorded = false;
 
-	epoch_sink_init(&es, bs, st, part_idx, sift_f2_rel_cut(st->f), total_rows, est_bytes, merge_cx);
+	epoch_sink_init(es, bs, st, part_idx, sift_f2_rel_cut(st->f), total_rows, est_bytes, merge_cx);
 	PG_TRY();
 	{
-		stage_merge_batch(st, merge_cx, slices, k, is_group_parent, rd, 0, NULL, NULL, &es);
-		epoch_sink_finish_all(&es, is_group_parent);
-		if (es.ndone > 0)
+		stage_merge_batch(st, merge_cx, slices, k, is_group_parent, rd, 0, NULL, NULL, es);
+		epoch_sink_finish_all(es, is_group_parent);
+		if (es->ndone > 0)
 		{
-			sift_f2_build_record_parts(bs, part_idx, es.done, es.ndone, es.ended, es.nended);
+			sift_f2_build_record_parts(bs, part_idx, es->done, es->ndone, es->ended, es->nended);
 			recorded = true;
 		}
 	}
 	PG_CATCH();
 	{
-		ErrorData  *edata;
+		ErrorData  *edata = sift_error_take(caller);
 
-		MemoryContextSwitchTo(caller);
-		edata = CopyErrorData();
-		FlushErrorState();
 		if (!recorded)
-			epoch_sink_abort(&es);
+			epoch_sink_abort(es);
 		ReThrowError(edata);
 	}
 	PG_END_TRY();
@@ -902,32 +892,41 @@ merge_slices(SiftF2Stage *st, SiftF2Build *bs, int part_idx, MemoryContext calle
 		merge_one(st, bs, part_idx, caller, merge_cx, slices, k, is_group_parent, rd, total_rows, est_bytes);
 }
 
+static void
+merge_partition_end(StageReduce *rd, MemoryContext merge_cx, void (*close_file) (BufFile *volatile *))
+{
+	Size		merge_freed = MemoryContextMemAllocated(merge_cx, true);
+
+	for (int r = 0; r < 2; r++)
+		close_file(&rd->files[r]);
+	MemoryContextDelete(merge_cx);
+	sift_mem_release_os(merge_freed);
+}
+
 /* The memory and the reduce files of the merge of a partition go with it, on an error too: none is held while the next partition merges */
 static void
 merge_partition(SiftF2Stage *st, SiftF2Build *bs, int part_idx)
 {
 	MemoryContext caller = CurrentMemoryContext;
 	MemoryContext merge_cx = sift_mem_allocset_create(st->cx, "sift f2 stage merge");
-	StageReduce rd = {0};
+	StageReduce *rd = palloc0(sizeof(StageReduce));
 
 	MemoryContextSwitchTo(merge_cx);
 	PG_TRY();
 	{
-		merge_slices(st, bs, part_idx, caller, merge_cx, &rd);
+		merge_slices(st, bs, part_idx, caller, merge_cx, rd);
 	}
-	PG_FINALLY();
+	PG_CATCH();
 	{
-		Size		merge_freed;
+		ErrorData  *e = sift_error_take(caller);
 
-		MemoryContextSwitchTo(caller);
-		for (int r = 0; r < 2; r++)
-			if (rd.files[r] != NULL)
-				BufFileClose(rd.files[r]);
-		merge_freed = MemoryContextMemAllocated(merge_cx, true);
-		MemoryContextDelete(merge_cx);
-		sift_mem_release_os(merge_freed);
+		merge_partition_end(rd, merge_cx, sift_buffile_close_unwind);
+		ReThrowError(e);
 	}
 	PG_END_TRY();
+	MemoryContextSwitchTo(caller);
+	merge_partition_end(rd, merge_cx, sift_buffile_close);
+	pfree(rd);
 }
 
 void

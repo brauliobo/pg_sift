@@ -111,11 +111,10 @@ sift_f2_build_stage_merge(SiftF2Build *bs, SiftF2StageClaims *claims)
 void
 sift_f2_build_stage_end(SiftF2Build *bs)
 {
-	if (bs->stage != NULL)
-	{
-		sift_f2_stage_end(bs->stage);
-		bs->stage = NULL;
-	}
+	SiftF2Stage *st = bs->stage;
+
+	bs->stage = NULL;
+	sift_f2_stage_end(st);
 }
 
 Relation
@@ -265,6 +264,19 @@ sift_f2_build_fuse_end(SiftF2Build *bs, bool leader, bool concurrent)
 		bs->scopes_fused = sift_f2_scope_fuse_finish(bs->fuse, concurrent ? SIFT_SCOPEREF_PREBUILT : SIFT_SCOPEREF_ACTIVE);
 	sift_f2_scope_fuse_end(bs->fuse);
 	bs->fuse = NULL;
+}
+
+void
+sift_f2_build_drop(SiftF2Build *bs, bool unwind)
+{
+	SiftF2ScopeFuse *fz = bs->fuse;
+	SiftF2Stage *st = bs->stage;
+
+	bs->fuse = NULL;
+	bs->stage = NULL;
+	if (fz != NULL)
+		(unwind ? sift_f2_scope_fuse_abort : sift_f2_scope_fuse_end) (fz);
+	(unwind ? sift_f2_stage_abort : sift_f2_stage_end) (st);
 }
 
 bool

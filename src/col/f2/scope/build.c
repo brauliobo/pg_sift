@@ -160,14 +160,15 @@ sift_f2s_write_object(Relation rel, int ord, ScopeObjectOutput *obj, uint64 len,
 			 ScopeChunkReader *old_ctree, const bool *chunk_dirty, bool prebuilt)
 {
 	SiftSecInput section = {.tag = SEC_SCOPE_HDR,.flags = SIFT_SEC_FLAG_REQUIRED};
-	PackedObjectOutput packed = {.limit = obj->limit};
+	PackedObjectOutput *packed = palloc0(sizeof(PackedObjectOutput));
 	SiftScopeSection raw = sift_scpool_section(&obj->pool);
-	SiftScopeWrite pw = {.append = packed_append, .arg = &packed, .read = packed_read, .write_at = packed_write_at};
+	SiftScopeWrite pw = {.append = packed_append, .arg = packed, .read = packed_read, .write_at = packed_write_at};
 	SiftManifestScopeRef ref;
 	MemoryContext cx = CurrentMemoryContext;
 
 	(void) len;
-	initStringInfo(&packed.bytes);
+	packed->limit = obj->limit;
+	initStringInfo(&packed->bytes);
 	PG_TRY();
 	{
 		if (prebuilt)
@@ -175,29 +176,30 @@ sift_f2s_write_object(Relation rel, int ord, ScopeObjectOutput *obj, uint64 len,
 		else
 			sift_scope_ctree_pack(&raw, &pw, old_ctree, chunk_dirty);
 		sift_f2s_obj_close(obj);
-		if (packed.file != NULL)
+		if (packed->file != NULL)
 		{
 			section.len = pw.len;
 			section.fill = sift_f2_scope_file_read;
-			section.fill_arg = packed.file;
+			section.fill_arg = packed->file;
 		}
 		else
 		{
-			section.data = packed.bytes.data;
-			section.len = packed.bytes.len;
+			section.data = packed->bytes.data;
+			section.len = packed->bytes.len;
 		}
 		ref = sift_f2s_write_summary(rel, ord, &section, gen, nkeys);
-		packed_close(&packed, sift_buffile_close);
+		packed_close(packed, sift_buffile_close);
 	}
 	PG_CATCH();
 	{
 		ErrorData  *e = sift_error_take(cx);
 
 		sift_scpool_close_unwind(&obj->pool);
-		packed_close(&packed, sift_buffile_close_unwind);
+		packed_close(packed, sift_buffile_close_unwind);
 		ReThrowError(e);
 	}
 	PG_END_TRY();
+	pfree(packed);
 	return ref;
 }
 

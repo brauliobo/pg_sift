@@ -531,6 +531,22 @@ sift_f2_scope_fuse_part(SiftF2ScopeFuse *fz, int range, uint64 part_id, const Si
 	MemoryContextDelete(cx);
 }
 
+/* The builders of this participant released; unwind: in a PG_CATCH after sift_error_take, their files closed quietly first */
+static void
+builders_close(SiftF2ScopeFuse *fz, bool unwind)
+{
+	MemoryContext bcx = fz->bcx;
+	FuseBuilder *wb = fz->wb;
+
+	if (bcx == NULL)
+		return;
+	fz->bcx = NULL;
+	fz->wb = NULL;
+	for (int s = 0; unwind && wb != NULL && s < fz->h->nscopes; s++)
+		sift_scope_build_abort(wb[s].b);
+	MemoryContextDelete(bcx);
+}
+
 void
 sift_f2_scope_fuse_flush(SiftF2ScopeFuse *fz)
 {
@@ -567,15 +583,14 @@ sift_f2_scope_fuse_flush(SiftF2ScopeFuse *fz)
 			ErrorData  *e = sift_error_take(old);
 
 			obj_close(fz, &f, sift_buffile_close_unwind);
+			builders_close(fz, true);
 			MemoryContextDelete(fcx);
 			ReThrowError(e);
 		}
 		PG_END_TRY();
 		MemoryContextDelete(fcx);
 	}
-	MemoryContextDelete(fz->bcx);
-	fz->bcx = NULL;
-	fz->wb = NULL;
+	builders_close(fz, false);
 }
 
 /* Verifies that participants' SEC_SCOPE_PARTMAP entries cover every manifest part 1-to-1 (supports nparts > 1 per range) */
@@ -853,17 +868,24 @@ sift_f2_scope_fuse_finish(SiftF2ScopeFuse *fz, uint8 flags)
 	return ok;
 }
 
+static void
+fuse_close(SiftF2ScopeFuse *fz, bool unwind)
+{
+	sift_par_barrier_leave(&fz->phase3);
+	builders_close(fz, unwind);
+	for (int i = 0; fz->fs == NULL && i < fz->h->nscopes * fz->h->max_participants; i++)
+		(unwind ? sift_buffile_close_unwind : sift_buffile_close) (&fz->local[i]);
+	UnregisterSnapshot(fz->snap);
+}
+
 void
 sift_f2_scope_fuse_end(SiftF2ScopeFuse *fz)
 {
-	sift_par_barrier_leave(&fz->phase3);
-	if (fz->bcx != NULL)
-	{
-		MemoryContextDelete(fz->bcx);
-		fz->bcx = NULL;
-		fz->wb = NULL;
-	}
-	for (int i = 0; fz->fs == NULL && i < fz->h->nscopes * fz->h->max_participants; i++)
-		sift_buffile_close(&fz->local[i]);
-	UnregisterSnapshot(fz->snap);
+	fuse_close(fz, false);
+}
+
+void
+sift_f2_scope_fuse_abort(SiftF2ScopeFuse *fz)
+{
+	fuse_close(fz, true);
 }
