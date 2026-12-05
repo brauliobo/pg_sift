@@ -140,7 +140,7 @@ fusable_source(const SiftAggState *st)
 static bool
 agg_fusable(const SiftAggState *st)
 {
-	return st->sources[0].ops->zone != NULL && st->spec->nparts == 0 && !st->spec->is_table && sift_agg_fuse_batch_quals_ok(st->spec) && fusable_source(st) &&
+	return st->spec->nparts == 0 && st->sources[0].ops->zone != NULL && !st->spec->is_table && sift_agg_fuse_batch_quals_ok(st->spec) && fusable_source(st) &&
 		st->spec->par_strategy == 0 && !OidIsValid(st->spec->text_indexoid) && !st->spec->rows && st->spec->topk == 0;
 }
 
@@ -192,8 +192,8 @@ agg_begin(CustomScanState *node, EState *estate, int eflags)
 	sift_agg_part_prune_exec(st->spec, &node->ss.ps, eflags);
 	st->dict_shared0[0] = sift_stat_v[SIFT_STAT_DICT_SHARED_HITS];
 	st->dict_shared0[1] = sift_stat_v[SIFT_STAT_DICT_SHARED_MISSES];
-	st->nsources = Max(st->spec->nparts, 1);
-	st->sources = palloc0(sizeof(SiftAggScanSrc) * st->nsources);
+	st->nsources = st->spec->parts_none ? 0 : Max(st->spec->nparts, 1);
+	st->sources = palloc0(sizeof(SiftAggScanSrc) * Max(st->nsources, 1));
 	for (int k = 0; k < st->nsources; k++)
 		if (sift_agg_spec_part_is_table(st->spec, k))
 			open_table(&st->sources[k], sift_agg_spec_part_oid(st->spec, k));
@@ -212,7 +212,7 @@ agg_begin(CustomScanState *node, EState *estate, int eflags)
 		st->sources[k].spec = sift_agg_spec_of_source(st->spec, k);
 		begin_source(st, node, estate, &st->sources[k]);
 	}
-	paths = st->spec->ext == NULL && plan->custom_plans != NIL ? sift_agg_numeric_paths(st->spec) : NULL;
+	paths = st->nsources > 0 && st->spec->ext == NULL && plan->custom_plans != NIL ? sift_agg_numeric_paths(st->spec) : NULL;
 	if (paths != NULL)
 	{
 		const SiftAggScanSrc *src = &st->sources[0];
@@ -222,7 +222,7 @@ agg_begin(CustomScanState *node, EState *estate, int eflags)
 	}
 	if (st->fallback != NULL)
 		return;
-	st->path_avgs = sift_agg_spec_path_avgs(st->spec);
+	st->path_avgs = st->nsources > 0 ? sift_agg_spec_path_avgs(st->spec) : 0;
 	if (paths != NULL || st->path_avgs)
 		return;
 	if (st->star != NULL && st->nsources == 1)
@@ -811,9 +811,10 @@ agg_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 		return;
 	}
 
-	sift_agg_explain_index(es, RelationGetRelid(st->sources[0].index == NULL ? st->sources[0].heap : st->sources[0].index), st->sources[0].index == NULL);
+	sift_agg_explain_index(es, sift_agg_spec_part_oid(st->spec, 0), sift_agg_spec_part_is_table(st->spec, 0));
 	sift_agg_explain_parts(st->spec, es);
-	sift_agg_explain_reads(st->sources[0].spec, st->sources[0].heap, st->sources[0].index, es);
+	if (st->nsources > 0)
+		sift_agg_explain_reads(st->sources[0].spec, st->sources[0].heap, st->sources[0].index, es);
 	if (st->spec->rows)
 		sift_agg_rows_explain(es, st->spec);
 	if (es->analyze && st->stats.global_order_reads > 0)
@@ -827,7 +828,7 @@ agg_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 		ExplainPropertyUInteger("Rows Skipped Using Encoded Sort Keys", NULL, sift_agg_rows_coded_out(st->rows), es);
 	if (!st->spec->rows)
 	{
-		sift_agg_explain_group_keys(node, ancestors, st->sources[0].spec, es);
+		sift_agg_explain_group_keys(node, ancestors, sift_agg_spec_of_source(st->spec, 0), es);
 		sift_agg_explain_sets(st->spec, es);
 		if (st->spec->topk > 0)
 			sift_agg_explain_topn_groups(st->spec, es);
@@ -861,7 +862,8 @@ agg_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 			ExplainPropertyInteger("Lookup Relation Count", NULL, st->spec->ext->ndims, es);
 		sift_agg_explain_lookup_joins(&st->css, st->spec->ext, st->par != NULL ? sift_agg_par_node_lookup_rows(st->par) : 0, es);
 	}
-	sift_agg_explain_doc_reads(st->sources[0].spec, RelationGetDescr(source_host(&st->sources[0])), es);
+	if (st->nsources > 0)
+		sift_agg_explain_doc_reads(st->sources[0].spec, RelationGetDescr(source_host(&st->sources[0])), es);
 	if (st->star_passes > 1)
 		ExplainPropertyInteger("Lookup Passes", NULL, st->star_passes, es);
 	if (st->star != NULL && sift_agg_star_key_filters(st->star) > 0)
