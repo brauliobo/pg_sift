@@ -143,7 +143,7 @@ topn/topk_run.c: sift_agg_topk_run_next # helpers and iterators of the aggregate
 topn/topn.c: compile_keys compile_outputs compile_quals count_value shape_ok tournament_rows # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
 topn/topn.c: int_order_type key_col tournament_keys_ok # shape and cost predicates and walkers of the planner: false is not this shape and the caller that gives the arm up names the refusal
 topn/tbl_src.c: sift_agg_topn_table_open # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
-two/exec.c: two_run_preagg # executor fast-path check for two-level post-cube re-aggregation: false falls back to the row-level inner scan
+two/exec.c: two_run_preagg arm_star_open # executor fast-path check for two-level post-cube re-aggregation: false falls back to the row-level inner scan
 two/hash.c: keys_can_match row_equals # the equality and null-match tests of a cell and a spine row in the executor: false is no match
 two/label.c: outer_key # a predicate of the EXPLAIN labels: false is not an outer key
 two/plan.c: compile_agg compile_grouping compile_key in_scan_tlist ops_parallel_safe refused sift_two_cell_expr sift_two_has_phv sort_op_parallel_safe # shape tests and walkers of the two-level planner: false is not this shape or not parallel safe, and sift_agg_two_upper_paths names the refusal (two_arms, aggregate) with the reason refused() kept

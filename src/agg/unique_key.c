@@ -82,8 +82,9 @@ index_holds_keys(Relation index, Index varno, int nkey, int nord, const SiftAggK
 	return true;
 }
 
-bool
-sift_agg_unique_key(Oid relid, Index varno, int nkey, int nord, const SiftAggKey *keys)
+/* a usable unique index of the table holds only keys, and a partial one has a predicate quals (of varno) imply */
+static bool
+unique_index_on(Oid relid, Index varno, int nkey, int nord, const SiftAggKey *keys, const List *quals)
 {
 	Relation	rel = table_open(relid, AccessShareLock);
 	List	   *indexes = RelationGetIndexList(rel);
@@ -93,9 +94,12 @@ sift_agg_unique_key(Oid relid, Index varno, int nkey, int nord, const SiftAggKey
 	{
 		Relation	index = index_open(indexoid, AccessShareLock);
 		Form_pg_index ix = index->rd_index;
+		List	   *pred = RelationGetIndexPredicate(index);
 
-		/* as the planner's own use of an index (get_relation_info): one that is not valid yet, is deferrable or partial proves nothing */
-		found = ix->indisunique && ix->indimmediate && ix->indisvalid && ix->indislive && ix->indnkeyatts > 0 && RelationGetIndexPredicate(index) == NIL &&
+		ChangeVarNodes((Node *) pred, 1, varno, 0);
+		/* as the planner's own use of an index (get_relation_info): one that is not valid yet or is deferrable proves nothing, a partial one only for rows of its predicate */
+		found = ix->indisunique && ix->indimmediate && ix->indisvalid && ix->indislive && ix->indnkeyatts > 0 &&
+			(pred == NIL || predicate_implied_by(pred, (List *) quals, false)) &&
 			(!ix->indcheckxmin || TransactionIdPrecedes(HeapTupleHeaderGetXmin(index->rd_indextuple->t_data), TransactionXmin)) &&
 			index_holds_keys(index, varno, nkey, nord, keys);
 		index_close(index, AccessShareLock);
@@ -105,6 +109,40 @@ sift_agg_unique_key(Oid relid, Index varno, int nkey, int nord, const SiftAggKey
 	list_free(indexes);
 	table_close(rel, AccessShareLock);
 	return found;
+}
+
+bool
+sift_agg_unique_key(Oid relid, Index varno, int nkey, int nord, const SiftAggKey *keys)
+{
+	return unique_index_on(relid, varno, nkey, nord, keys, NIL);
+}
+
+bool
+sift_agg_unique_key_under(Oid relid, Index varno, int nkey, const SiftAggKey *keys, const List *quals)
+{
+	SiftAggKey	all[SIFT_AGG_UNIQUE_KEYS];
+	int			n = Min(nkey, SIFT_AGG_UNIQUE_KEYS);
+
+	memcpy(all, keys, n * sizeof(SiftAggKey));
+	foreach_ptr(OpExpr, op, quals)
+	{
+		const Node *e = IsA(op, OpExpr) && list_length(op->args) == 2 ? strip_relabel(linitial(op->args)) : NULL;
+		const Node *c = e != NULL ? strip_relabel(lsecond(op->args)) : NULL;
+		Oid			opno = e != NULL ? op->opno : InvalidOid;
+
+		if (e != NULL && IsA(e, Const))
+		{
+			const Node *t = e;
+
+			e = c;
+			c = t;
+			opno = get_commutator(opno);
+		}
+		if (n < SIFT_AGG_UNIQUE_KEYS && c != NULL && IsA(c, Const) && !((const Const *) c)->constisnull && OidIsValid(opno) && !IsA(e, Const) &&
+			!contain_volatile_functions((Node *) e))
+			all[n++] = (SiftAggKey) {.expr = e,.opno = opno,.collid = op->inputcollid};
+	}
+	return unique_index_on(relid, varno, n, 0, all, quals);
 }
 
 static List *

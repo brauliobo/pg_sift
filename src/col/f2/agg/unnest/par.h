@@ -44,8 +44,9 @@ typedef struct UnParSlot
 
 typedef struct SiftAggUnnestSrc
 {
-	/* The next batch of the index with at least one row to expand, and the rows of it that take part (the rows the index cannot hold are folded by next, from the heap); false after the last */
-	bool		(*next) (void *arg, const SiftF2ExtBatch **b, uint64 *mask);
+	/* The next batch of the index with at least one row to expand, its columns as the statement reads them (*cols[i]: column i, valid until the next call) and the rows of it that take
+	 * part (the rows the index cannot hold are folded by next, from the heap); false after the last */
+	bool		(*next) (void *arg, const SiftF2ExtBatch **b, const SiftVec **cols, uint64 *mask);
 	/* The scan of the index starts over; next gives the batches again, and not their rows of the heap */
 	void		(*redo) (void *arg);
 	/* The elements of the batch that pass the quals of the element, bit i for element i of its layout; NULL: all of them. Valid until the next call of next */

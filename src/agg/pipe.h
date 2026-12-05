@@ -69,6 +69,8 @@ typedef struct SiftAggPipe
 	uint64	   *semi_seen;		/* the rows of the batch whose pair has gone on */
 	ErrorData  *late_row;		/* the data exception of the function of an EXISTS of the row of the pair being run: raised when the pair reaches the conditions of the join */
 	int			pass_dim;		/* the level the conditions of the join and the semi run at: the dimensions (ndims), or the RIGHT or FULL one of an EXISTS, which the row that passed probes once */
+	int			pre_dim;		/* the dimension whose rows pre_match names for the rows of the fact batch (sift_agg_pipe_run_matched; -1: every dimension is probed) */
+	const uint32 *pre_match;
 	SiftAggPipeBatch *lvl[SIFT_STAR_MAX_DIMS + 1];
 	MemoryContext cx;
 	uint64		rows_out;
@@ -94,6 +96,9 @@ extern void sift_agg_pipe_semi(SiftAggPipe *p, int slot);
 extern void sift_agg_pipe_semi_reset(SiftAggPipe *p);
 /* One batch of the fact side: fact[i] is slot i; bs gives its rows. The vectors must live until the call returns */
 extern void sift_agg_pipe_run(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs);
+/* As sift_agg_pipe_run, with the rows of dimension d (a key at most once, no part, no ON condition) that the caller found: match[r] for fact row r (0: none). The dimensions a batch of pairs
+ * reaches d through are probed as usual */
+extern void sift_agg_pipe_run_matched(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs, int d, const uint32 *match);
 /*
  * The cells of a pre-aggregate bs keeps, a batch of the fact side that skips the dimensions: fact[i] is slot i, acc[c * naggs + j] the state of aggregate j of cell c (sift_agg_group_update_cells).
  * A pipe with dimensions takes them only from rows the caller proved join each dimension once, of which the statement reads nothing (agg/unnest/cells.h)

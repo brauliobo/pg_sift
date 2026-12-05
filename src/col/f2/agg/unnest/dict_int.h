@@ -36,14 +36,6 @@ typedef struct UnDictPairSlot
 	uint8		used;
 } UnDictPairSlot;
 
-typedef struct UnDictJoinExpr
-{
-	SiftAggPgExpr *pg;
-	int			nin;
-	int			rcol[SIFT_AGG_MAX_COLS];
-	SiftVxOut	out;
-} UnDictJoinExpr;
-
 typedef struct UnDictMap
 {
 	MemoryContext cx;
@@ -62,6 +54,7 @@ typedef struct UnDictMap
 	bool		any_drv;
 	UnDictDrv	drv[SIFT_AGG_MAX_DERIVE];
 	bool		dim_active;
+	int			dim;			/* the dimension of the statement the dictionary answers */
 	bool		dim_1key;
 	int			attr_key_idx;
 	int			elem_key_idx;
@@ -78,14 +71,6 @@ typedef struct UnDictMap
 	uint8	   *dim_multi;
 	UnDictPairSlot *pair_ht;
 	uint32		pair_used;
-	SiftVec		pay_vec[SIFT_STAR_MAX_PAY];
-	void	   *pay_data[SIFT_STAR_MAX_PAY];
-	uint64	   *pay_valid[SIFT_STAR_MAX_PAY];
-	int			njoined;
-	UnDictJoinExpr *joined;
-	SiftVec   **slot_vec;
-	SiftVec   **keyvec;
-	SiftVec   **argvec;
 	uint64		keep_gen;
 	uint64	   *dict_keep;
 	uint64	   *batch_keep;

@@ -123,9 +123,8 @@ dim_keys_pulled(const UnRun *u, int d)
 	return false;
 }
 
-/* Every fact row a granule of rows_pass holds joins each dimension once: one row of unique keys, or a semi join */
-static bool
-joins_once(const UnRun *u)
+bool
+sift_agg_unnest_joins_once(const UnRun *u)
 {
 	if (u->x->ndims > 0 && !u->where_preds)
 		return false;
@@ -142,7 +141,7 @@ sift_agg_map_preagg_begin(UnRun *u)
 	SiftAggMapPreagg *m;
 	uint64		dims;
 
-	if (u->x->elem.image != 0 || !sift_agg_elem_cells_ok(spec, u->eev, &dims) || !sift_agg_preagg_fn_ok(u->x->elem.fn) || (u->x->where != NIL && !u->where_preds) || !joins_once(u))
+	if (u->x->elem.image != 0 || !sift_agg_elem_cells_ok(spec, u->eev, &dims) || !sift_agg_preagg_fn_ok(u->x->elem.fn) || (u->x->where != NIL && !u->where_preds) || !sift_agg_unnest_joins_once(u))
 		return NULL;
 	m = palloc0(sizeof(SiftAggMapPreagg));
 	*m = (SiftAggMapPreagg) {.u = u,.spec = spec,.dims = dims,.fonly = sift_agg_elem_filter_only(spec, u->eev)};

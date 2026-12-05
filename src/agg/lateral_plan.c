@@ -251,7 +251,7 @@ sort_clause(Query *q, TargetEntry *tle)
 	return sgc;
 }
 
-/* the table holds one row for each key */
+/* the table holds one row for each key among the rows its own conditions keep */
 static bool
 unique_key(const RangeTblEntry *rte, const Ties *t)
 {
@@ -260,7 +260,7 @@ unique_key(const RangeTblEntry *rte, const Ties *t)
 
 	for (int k = 0; k < nkeys; k++)
 		keys[k] = (SiftAggKey) {.expr = list_nth(t->keys, k),.opno = list_nth_oid(t->ops, k),.collid = list_nth_oid(t->colls, k)};
-	return sift_agg_unique_key(rte->relid, 1, nkeys, 0, keys);
+	return sift_agg_unique_key_under(rte->relid, 1, nkeys, keys, t->rest);
 }
 
 /* the column is read above the sub-select, or by a condition of its own relation (which the plan of the dimension applies to the rows of a key) */

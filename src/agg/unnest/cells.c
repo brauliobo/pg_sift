@@ -450,7 +450,7 @@ two_inner_ok(const SiftAggSpec *inner, uint64 *elem_dims)
 		inner->text_queries != NIL || inner->jsonqual != NIL || inner->vqual != NIL || inner->genref != NIL ||
 		inner->constant_groups || inner->lock_k != 0 || inner->rows || inner->affine || inner->tid_range || inner->indexqual != NIL)
 		return false;
-	if (x == NULL || !x->unnest || x->ndims != 0 || x->nrcol != 0 || x->ntests != 0 || x->resid != NIL || x->jexpr != NIL ||
+	if (x == NULL || !x->unnest || !filter_dims(x) || x->nrcol != 0 || x->ntests != 0 || x->resid != NIL || x->jexpr != NIL ||
 		x->elem.left || x->elem.semi || sift_agg_elem_null_cast_raises(&x->elem, 1) || may_raise(inner))
 		return false;
 	for (int c = 0; c < x->elem.ncols; c++)

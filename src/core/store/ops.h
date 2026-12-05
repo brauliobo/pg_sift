@@ -427,7 +427,7 @@ typedef struct SiftJsonbOps
 	/* Two-level aggregate over an unnest arm: clean granules answered from preagg per-fact cubes into outer_group; dirty/L0 granules run into inner_group (returns true if handled) */
 	bool		(*unnest_two_level) (const struct SiftAggSpec *outer_spec, struct SiftAggGroup *outer_group, const struct SiftTwoCellsPlan *plan,
 									 const struct SiftAggSpec *inner_spec, struct SiftAggGroup *inner_group, Relation heap, Relation index, ScanKey keys, int nkeys,
-									 Snapshot snap, const struct SiftScopeRouter *router, struct SiftAggScanStats *stats, bool *used_fallback);
+									 Snapshot snap, const struct SiftScopeRouter *router, struct SiftAggScanStats *stats, struct SiftAggStarRun *star, bool *used_fallback);
 	const SiftStoreParOps *unnest_par;	/* the unnest of an index in the participants of a parallel run, NULL: it runs in one process */
 } SiftJsonbOps;
 
