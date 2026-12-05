@@ -793,6 +793,7 @@ sift_maint_worker_unconnected(SiftMaintShmem *m, const SiftMaintHost *host, Sift
 	sift_maint_end(m);
 	if (sift_maint_db_connect_failed(m, now, db) >= SIFT_MAINT_CONNECT_GIVE_UP)
 		sift_maint_db_purge(m, db);
+	(void) sift_maint_kick(m, host);
 }
 
 /* The queued requests of db (of its relation rel, when valid) and the refused ones are dropped; the slots go to the requests refused for other relations */

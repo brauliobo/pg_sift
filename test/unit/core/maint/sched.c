@@ -31,6 +31,7 @@ static int	spawns;
 static int	starved;
 static uint32 woken;
 static bool spawn_ok = true;
+static SiftMaintTicket spawned;
 static SiftMaintShmem *m;
 
 void
@@ -52,7 +53,7 @@ sift_shm_before_exit(void (*fn) (int, Datum))
 static TimestampTz host_now(void) { return clock_now; }
 static int	host_pid(void) { return 4242; }
 static bool host_alive(int pid) { return true; }
-static bool host_spawn(Oid db, SiftMaintTicket t) { spawns++; return spawn_ok; }
+static bool host_spawn(Oid db, SiftMaintTicket t) { spawns++; spawned = t; return spawn_ok; }
 static void host_wake(int procno) { woken |= UINT32_C(1) << (procno % 32); }
 static bool host_defer_cold(Oid db) { return false; }
 static void host_starved(SiftPacerTier tier, TimestampTz now) { starved++; }
@@ -322,6 +323,24 @@ test_late_worker_no_hijack(void)
 	SIFT_CHECK(t2.worker == t.worker);
 	sift_maint_worker_unconnected(m, &host, t, 5);
 	SIFT_CHECKF(m->worker[t2.worker].state == 1, "a late worker that cannot connect frees no reservation of another");
+}
+
+/* A worker of a dropped database gives its slot to the request of another that a kick found no slot for: without a launcher no one else starts its worker */
+static void
+test_unconnected_kicks(void)
+{
+	SiftMaintReq r5 = req(5, 1, SIFT_MK_SLAB_FLUSH),
+				r6 = req(6, 2, SIFT_MK_SLAB_FLUSH);
+	SiftMaintTicket t;
+
+	fresh(1);
+	(void) sift_maint_request(m, &host, SIFT_MAINT_MODE_DYNAMIC, &r5);
+	t = spawned;
+	(void) sift_maint_request(m, &host, SIFT_MAINT_MODE_DYNAMIC, &r6);
+	SIFT_CHECKF(spawns == 1 && m->worker[t.worker].db == 5, "the only slot is reserved for db 5: %d spawns", spawns);
+	sift_maint_worker_unconnected(m, &host, t, 5);
+	SIFT_CHECKF(spawns == 2 && m->worker[spawned.worker].state == 1 && m->worker[spawned.worker].db == 6,
+				"the slot of the worker that could not connect goes to db 6: %d spawns, db %u", spawns, m->worker[spawned.worker].db);
 }
 
 /* The host calls of a kick run without the lock: the lease lapses in them and the slot is reaped, and maybe reserved again for db 6 */
@@ -785,6 +804,7 @@ main(void)
 	test_slots_65536_and_coalesce_75pct();
 	test_late_worker_keeps_db();
 	test_late_worker_no_hijack();
+	test_unconnected_kicks();
 	test_reaped_ticket_not_freed();
 	test_reused_pid_not_reaped();
 	test_l0_backoff_and_watchdog();
