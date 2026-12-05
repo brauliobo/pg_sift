@@ -37,6 +37,9 @@ BEGIN
 	RETURN NEXT;
 END $$;
 
+-- the lines of the plan of the query
+CREATE FUNCTION ta_plan(q text) RETURNS SETOF text LANGUAGE plpgsql AS $$ BEGIN RETURN QUERY EXECUTE 'EXPLAIN (COSTS OFF) ' || q; END $$;
+
 -- 1. a snowflake (fact -> d1 -> d2) in the order of its joins and reversed
 BEGIN;
 SELECT 'snowflake' AS q, * FROM ta_check($$SELECT d2.region, count(*), sum(f.v) FROM ta_f f JOIN ta_d1 d1 ON f.d1_id = d1.id JOIN ta_d2 d2 ON d1.d2_id = d2.id GROUP BY 1$$);
@@ -112,6 +115,16 @@ WITH c1 AS (SELECT k, 10 / (id - 777) AS q FROM ta_f), c2 AS (SELECT k, sum(q) A
 	SELECT a.k, a.s, x.t FROM c2 a JOIN (SELECT k, sum(q) AS t FROM c1 GROUP BY k) x ON x.k = a.k WHERE a.k = -999;
 WITH c1 AS (SELECT k, 10 / (id - 777) AS q FROM ta_f), c2 AS (SELECT k, sum(q) AS s, count(*) AS c FROM c1 GROUP BY k)
 	SELECT a.k, a.c, x.c FROM c2 a JOIN (SELECT k, count(*) AS c FROM c1 GROUP BY k) x ON x.k = a.k;
+-- c2 AS NOT MATERIALIZED read twice reads c1 once, and a sub-select in VALUES reads c1 again without its division: c1 stays a copy that divides by zero
+SET sift.enable_agg = on;
+SELECT string_agg(l, E'\n') ~ 'CTE c1' AS c1_a_copy
+FROM ta_plan($q$WITH c1 AS (SELECT k, 10 / (id - 777) AS q FROM ta_f), c2 AS NOT MATERIALIZED (SELECT sum(q) AS s FROM c1)
+	SELECT a.s, b.s, v.n FROM c2 a, c2 b, (VALUES ((SELECT count(*) FROM c1))) v(n) WHERE v.n < 0$q$) l;
+WITH c1 AS (SELECT k, 10 / (id - 777) AS q FROM ta_f), c2 AS NOT MATERIALIZED (SELECT sum(q) AS s FROM c1)
+	SELECT a.s, b.s, v.n FROM c2 a, c2 b, (VALUES ((SELECT count(*) FROM c1))) v(n) WHERE v.n < 0;
+SET sift.enable_agg = off;
+WITH c1 AS (SELECT k, 10 / (id - 777) AS q FROM ta_f), c2 AS NOT MATERIALIZED (SELECT sum(q) AS s FROM c1)
+	SELECT a.s, b.s, v.n FROM c2 a, c2 b, (VALUES ((SELECT count(*) FROM c1))) v(n) WHERE v.n < 0;
 RESET sift.enable_agg;
 -- the same chain without the division: both inline into the aggregate scans
 EXPLAIN (COSTS OFF) WITH c1 AS (SELECT k, v AS q FROM ta_f), c2 AS (SELECT k, sum(q) AS s, count(*) AS c FROM c1 GROUP BY k)
@@ -154,6 +167,6 @@ SET sift.enable_agg = off;
 SELECT f.k, count(*) AS c, count(p.label) AS cl, sum(f.v) FROM ta_f f LEFT JOIN ta_pb p ON f.d <@ p.r WHERE f.id <= 2000 GROUP BY 1 ORDER BY 1;
 RESET sift.enable_agg;
 
-DROP FUNCTION ta_check(text);
+DROP FUNCTION ta_check(text), ta_plan(text);
 DROP TABLE ta_f, ta_d1, ta_d2, ta_p, ta_pb;
 RESET sift.agg_force;
