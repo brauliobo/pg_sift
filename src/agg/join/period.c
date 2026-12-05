@@ -290,6 +290,13 @@ unperiod(SiftAggJoinDim *d)
 	return range;
 }
 
+/* a condition of the ON clause of the dimension beside its range: one placed there, or a bound placed before the range took the dimension */
+static bool
+has_on(const SiftAggJoinDim *d)
+{
+	return d->on != NIL || (d->bound[0] != NULL && !d->bound[0]->is_pushed_down) || (d->bound[1] != NULL && !d->bound[1]->is_pushed_down);
+}
+
 /*
  * the periods of the dimensions. A range with conditions of its own in the ON clause is a join again, and those conditions are placed again: an equality a period kept from being a key is one
  */
@@ -299,7 +306,7 @@ sift_agg_join_make_periods(SiftAggJoinShape *sh, bool (*place) (SiftAggJoinShape
 	for (int i = 0; i < sh->nd; i++)
 	{
 		SiftAggJoinDim *d = &sh->dim[i];
-		RestrictInfo *range = d->range != NULL && d->on != NIL ? unperiod(d) : NULL,
+		RestrictInfo *range = d->range != NULL && has_on(d) ? unperiod(d) : NULL,
 				   *lo = d->bound[0],
 				   *hi = d->bound[1];
 		List	   *on = range != NULL ? d->on : NIL;
