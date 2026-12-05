@@ -59,7 +59,7 @@ $(B)/%: $(B)/%.o $$(call objs,$$*) $(SHIM) $$(FX_$$*) $(COMMON)/trapped.def
 HEAVY    = agg/distinct/set agg/group/fast agg/ht/core agg/ht/dist agg/ht/rec agg/join/grace agg/par/group_fold agg/par/sink_limit agg/spill \
            agg/star/exec agg/two/hash bm25/analyze_huge bm25/bounds_huge bm25/doctext_window bm25/livestream_huge bm25/phrase_huge \
            bm25/posblk_huge bm25/pos_records_huge bm25/step_safety bm25/wbind_export_huge bm25/wread_huge bm25/writer_posblk_huge \
-           col/f2/compact/adopt col/f2/del/bulk_big col/f2/del/delvec_big col/f2/del/pend_big col/f2/scope/probe col/granule/part/limits \
+           col/f2/compact/adopt col/f2/compact/hybrid_dict col/f2/del/bulk_big col/f2/del/delvec_big col/f2/del/pend_big col/f2/scope/probe col/granule/part/limits \
            core/f2/fsm core/f2/manifest
 
 test:

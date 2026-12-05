@@ -124,6 +124,12 @@ AUTOSTUB += col/f2/card_zones_skip
 XFLAGS_col/f2/card_zones_skip = $(XFLAGS_BASE)
 LIB_col/f2/card_zones_skip = col/f2/scan/zones.c col/f2/compact/hybrid_splice.c col/f2/aux_budget.c col/f2/stats.c
 
+TESTS += col/f2/compact/hybrid_dict
+AUTOSTUB += col/f2/compact/hybrid_dict
+XFLAGS_col/f2/compact/hybrid_dict = $(XFLAGS_BASE)
+LIB_col/f2/compact/hybrid_dict = core/par/arena.c $(CODEC_SRC) col/granule/enc.c col/granule/enc_frame.c col/granule/put.c col/granule/enc_str.c col/granule/promo.c col/granule/promo_prefix.c col/granule/tid.c col/granule/granule.c col/granule/dec.c col/granule/dec_alprd.c col/granule/dec_fsst.c col/granule/dec_a.c col/granule/codes.c col/granule/point_decode.c col/granule/vec.c col/f2/view.c col/granule/cfilt/str_simd.c col/like/simd.c col/like/x86.c col/like/neon.c
+FX_col/f2/compact/hybrid_dict = $(CPU)
+
 TESTS += col/f2/compact/hybrid_splice
 AUTOSTUB += col/f2/compact/hybrid_splice
 XFLAGS_col/f2/compact/hybrid_splice = -D_GNU_SOURCE -DSIFT_TESTING -Wno-unused-function
