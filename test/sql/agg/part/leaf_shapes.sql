@@ -57,9 +57,11 @@ EXECUTE any_key('{1,2}', '{2025-01-05,2025-03-07}');
 SET sift.enable_agg = off;
 EXECUTE any_key('{1,2}', '{2025-01-05,2025-03-07}');
 RESET sift.enable_agg;
--- `<> ANY` of the key before its `= ANY`: the partitions of the `= ANY` are pruned
+-- `<> ANY` of the key before its `= ANY`: the partitions of the `= ANY` are pruned (an array of unknown length is priced for most of three partitions, so the scans of the table are turned off)
+SET enable_seqscan = off;
 PREPARE ne_key(date[], date[]) AS SELECT count(*), sum(score) FROM sp WHERE at <> ANY ($1) AND at = ANY ($2);
 SELECT pg_temp.plan('EXECUTE ne_key(''{2025-02-05}'', ''{2025-01-05,2025-03-07}'')');
+RESET enable_seqscan;
 EXECUTE ne_key('{2025-02-05}', '{2025-01-05,2025-03-07}');
 SET sift.enable_agg = off;
 EXECUTE ne_key('{2025-02-05}', '{2025-01-05,2025-03-07}');

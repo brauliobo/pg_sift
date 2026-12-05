@@ -1,0 +1,306 @@
+-- A Sift Aggregate over many partitions alike prices three of them for all, and gives the price every partition priced alone gives; a partition with no index of the others, or whose
+-- index is quarantined, keeps every answer of the plan without the extension. A generic plan whose parameters keep no partition opens none and answers as SQL does over no row: one row of
+-- an aggregate without groups, no row of one with them. = ANY of a parameter is priced for the share of partitions its elements keep.
+CREATE EXTENSION pg_sift_test CASCADE;
+NOTICE:  installing required extension "pg_sift"
+CREATE EXTENSION pg_sift_helpers;
+SET client_min_messages = warning;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
+SET max_parallel_workers_per_gather = 0;
+SET jit = off;
+\ir test/common/sql/agg/base.sql
+\set ECHO none
+\ir test/common/sql/agg/same.sql
+\set ECHO none
+CREATE FUNCTION node_cost(q text) RETURNS float8 LANGUAGE plpgsql AS $$
+DECLARE l text;
+BEGIN
+	FOR l IN EXECUTE 'EXPLAIN ' || q LOOP
+		IF l ~ 'Sift Aggregate' THEN RETURN substring(l from 'cost=[0-9.]+\.\.([0-9.]+)')::float8; END IF;
+	END LOOP;
+	RETURN NULL;
+END $$;
+CREATE FUNCTION parts_of(q text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE l text; r text := '';
+BEGIN
+	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
+		IF l ~ 'Partitions (Considered|Removed):|Sift Aggregate' THEN r := r || btrim(regexp_replace(l, '\(actual.*\)', '')) || ' '; END IF;
+	END LOOP;
+	RETURN btrim(r);
+END $$;
+-- 64 partitions alike: three priced for all give the price of the 64 priced one by one (the same cost as below the threshold, scaled by the partitions)
+CREATE TABLE qp (id bigint, k int, g int, val int) PARTITION BY LIST (k);
+SELECT format('CREATE TABLE qp%s PARTITION OF qp FOR VALUES IN (%s)', i, i) FROM generate_series(0, 63) i \gexec
+CREATE TABLE qp0 PARTITION OF qp FOR VALUES IN (0)
+CREATE TABLE qp1 PARTITION OF qp FOR VALUES IN (1)
+CREATE TABLE qp2 PARTITION OF qp FOR VALUES IN (2)
+CREATE TABLE qp3 PARTITION OF qp FOR VALUES IN (3)
+CREATE TABLE qp4 PARTITION OF qp FOR VALUES IN (4)
+CREATE TABLE qp5 PARTITION OF qp FOR VALUES IN (5)
+CREATE TABLE qp6 PARTITION OF qp FOR VALUES IN (6)
+CREATE TABLE qp7 PARTITION OF qp FOR VALUES IN (7)
+CREATE TABLE qp8 PARTITION OF qp FOR VALUES IN (8)
+CREATE TABLE qp9 PARTITION OF qp FOR VALUES IN (9)
+CREATE TABLE qp10 PARTITION OF qp FOR VALUES IN (10)
+CREATE TABLE qp11 PARTITION OF qp FOR VALUES IN (11)
+CREATE TABLE qp12 PARTITION OF qp FOR VALUES IN (12)
+CREATE TABLE qp13 PARTITION OF qp FOR VALUES IN (13)
+CREATE TABLE qp14 PARTITION OF qp FOR VALUES IN (14)
+CREATE TABLE qp15 PARTITION OF qp FOR VALUES IN (15)
+CREATE TABLE qp16 PARTITION OF qp FOR VALUES IN (16)
+CREATE TABLE qp17 PARTITION OF qp FOR VALUES IN (17)
+CREATE TABLE qp18 PARTITION OF qp FOR VALUES IN (18)
+CREATE TABLE qp19 PARTITION OF qp FOR VALUES IN (19)
+CREATE TABLE qp20 PARTITION OF qp FOR VALUES IN (20)
+CREATE TABLE qp21 PARTITION OF qp FOR VALUES IN (21)
+CREATE TABLE qp22 PARTITION OF qp FOR VALUES IN (22)
+CREATE TABLE qp23 PARTITION OF qp FOR VALUES IN (23)
+CREATE TABLE qp24 PARTITION OF qp FOR VALUES IN (24)
+CREATE TABLE qp25 PARTITION OF qp FOR VALUES IN (25)
+CREATE TABLE qp26 PARTITION OF qp FOR VALUES IN (26)
+CREATE TABLE qp27 PARTITION OF qp FOR VALUES IN (27)
+CREATE TABLE qp28 PARTITION OF qp FOR VALUES IN (28)
+CREATE TABLE qp29 PARTITION OF qp FOR VALUES IN (29)
+CREATE TABLE qp30 PARTITION OF qp FOR VALUES IN (30)
+CREATE TABLE qp31 PARTITION OF qp FOR VALUES IN (31)
+CREATE TABLE qp32 PARTITION OF qp FOR VALUES IN (32)
+CREATE TABLE qp33 PARTITION OF qp FOR VALUES IN (33)
+CREATE TABLE qp34 PARTITION OF qp FOR VALUES IN (34)
+CREATE TABLE qp35 PARTITION OF qp FOR VALUES IN (35)
+CREATE TABLE qp36 PARTITION OF qp FOR VALUES IN (36)
+CREATE TABLE qp37 PARTITION OF qp FOR VALUES IN (37)
+CREATE TABLE qp38 PARTITION OF qp FOR VALUES IN (38)
+CREATE TABLE qp39 PARTITION OF qp FOR VALUES IN (39)
+CREATE TABLE qp40 PARTITION OF qp FOR VALUES IN (40)
+CREATE TABLE qp41 PARTITION OF qp FOR VALUES IN (41)
+CREATE TABLE qp42 PARTITION OF qp FOR VALUES IN (42)
+CREATE TABLE qp43 PARTITION OF qp FOR VALUES IN (43)
+CREATE TABLE qp44 PARTITION OF qp FOR VALUES IN (44)
+CREATE TABLE qp45 PARTITION OF qp FOR VALUES IN (45)
+CREATE TABLE qp46 PARTITION OF qp FOR VALUES IN (46)
+CREATE TABLE qp47 PARTITION OF qp FOR VALUES IN (47)
+CREATE TABLE qp48 PARTITION OF qp FOR VALUES IN (48)
+CREATE TABLE qp49 PARTITION OF qp FOR VALUES IN (49)
+CREATE TABLE qp50 PARTITION OF qp FOR VALUES IN (50)
+CREATE TABLE qp51 PARTITION OF qp FOR VALUES IN (51)
+CREATE TABLE qp52 PARTITION OF qp FOR VALUES IN (52)
+CREATE TABLE qp53 PARTITION OF qp FOR VALUES IN (53)
+CREATE TABLE qp54 PARTITION OF qp FOR VALUES IN (54)
+CREATE TABLE qp55 PARTITION OF qp FOR VALUES IN (55)
+CREATE TABLE qp56 PARTITION OF qp FOR VALUES IN (56)
+CREATE TABLE qp57 PARTITION OF qp FOR VALUES IN (57)
+CREATE TABLE qp58 PARTITION OF qp FOR VALUES IN (58)
+CREATE TABLE qp59 PARTITION OF qp FOR VALUES IN (59)
+CREATE TABLE qp60 PARTITION OF qp FOR VALUES IN (60)
+CREATE TABLE qp61 PARTITION OF qp FOR VALUES IN (61)
+CREATE TABLE qp62 PARTITION OF qp FOR VALUES IN (62)
+CREATE TABLE qp63 PARTITION OF qp FOR VALUES IN (63)
+INSERT INTO qp SELECT i, i % 64, i % 7, i % 100 FROM generate_series(1, 32000) i;
+CREATE INDEX qp_col ON qp USING sift_col (id, k, g, val);
+CREATE TABLE qs (LIKE qp) PARTITION BY LIST (k);
+SELECT format('CREATE TABLE qs%s PARTITION OF qs FOR VALUES IN (%s)', i, i) FROM generate_series(0, 7) i \gexec
+CREATE TABLE qs0 PARTITION OF qs FOR VALUES IN (0)
+CREATE TABLE qs1 PARTITION OF qs FOR VALUES IN (1)
+CREATE TABLE qs2 PARTITION OF qs FOR VALUES IN (2)
+CREATE TABLE qs3 PARTITION OF qs FOR VALUES IN (3)
+CREATE TABLE qs4 PARTITION OF qs FOR VALUES IN (4)
+CREATE TABLE qs5 PARTITION OF qs FOR VALUES IN (5)
+CREATE TABLE qs6 PARTITION OF qs FOR VALUES IN (6)
+CREATE TABLE qs7 PARTITION OF qs FOR VALUES IN (7)
+INSERT INTO qs SELECT i, i % 8, i % 7, i % 100 FROM generate_series(1, 4000) i;
+CREATE INDEX qs_col ON qs USING sift_col (id, k, g, val);
+VACUUM ANALYZE qp, qs;
+SET enable_seqscan = off;
+SELECT runs_in_scan('SELECT g, count(*), sum(val) FROM qp GROUP BY g') AS scan,
+	round((node_cost('SELECT g, count(*), sum(val) FROM qp GROUP BY g') / node_cost('SELECT g, count(*), sum(val) FROM qs GROUP BY g'))::numeric, 1) AS cost_ratio_64_to_8;
+ scan | cost_ratio_64_to_8 
+------+--------------------
+ t    |                8.0
+(1 row)
+
+RESET enable_seqscan;
+SELECT same('SELECT g, count(*), sum(val) FROM qp GROUP BY g') AS template,
+	same('SELECT count(*), sum(val), min(id), max(id) FROM qp WHERE k IN (3, 40, 63)') AS pruned;
+ template | pruned 
+----------+--------
+ same     | same
+(1 row)
+
+-- a partition with no sift index of the others, and one more without any: the scan reads what each has, or the plan is PostgreSQL's; every answer is the same
+CREATE TABLE qp64 (id bigint, k int, g int, val int);
+INSERT INTO qp64 SELECT i, 64, i % 7, i % 100 FROM generate_series(1, 500) i;
+CREATE INDEX qp64_col ON qp64 USING sift_col (id, g, k, val);
+ALTER TABLE qp ATTACH PARTITION qp64 FOR VALUES IN (64);
+VACUUM ANALYZE qp64;
+SELECT same('SELECT g, count(*), sum(val) FROM qp GROUP BY g') AS other_index;
+ other_index 
+-------------
+ same
+(1 row)
+
+CREATE TABLE qp65 (id bigint, k int, g int, val int);
+INSERT INTO qp65 SELECT i, 65, i % 7, i % 100 FROM generate_series(1, 500) i;
+ALTER TABLE qp ATTACH PARTITION qp65 FOR VALUES IN (65);
+VACUUM ANALYZE qp65;
+SELECT same('SELECT g, count(*), sum(val) FROM qp GROUP BY g') AS no_index;
+ no_index 
+----------
+ same
+(1 row)
+
+DROP TABLE qp64, qp65;
+-- a quarantined partition index: the plan reads around it, and the answers stay those of PostgreSQL
+SET sift.on_corruption = quarantine;
+SELECT sift._test_poke('qp7_id_k_g_val_idx', first_block, 8176, 9, 2) IS NOT NULL AS poked FROM (SELECT min(first_block) AS first_block FROM sift.col_extents('qp7_id_k_g_val_idx') WHERE what IN ('segment extent', 'part')) s;
+ poked 
+-------
+ t
+(1 row)
+
+SET enable_seqscan = off;
+SET sift.agg_force = on;
+SELECT sift_helpers.statement_outcome($q$ SELECT count(*) FROM qp WHERE k = 7 $q$, ': ') <> 'ok' AS detected;
+ detected 
+----------
+ t
+(1 row)
+
+RESET sift.agg_force;
+RESET enable_seqscan;
+SELECT count(*) AS quarantined FROM sift._quarantine() WHERE index = 'qp7_id_k_g_val_idx'::regclass;
+ quarantined 
+-------------
+           1
+(1 row)
+
+SELECT same('SELECT g, count(*), sum(val) FROM qp GROUP BY g') AS quarantined_partition;
+ quarantined_partition 
+-----------------------
+ same
+(1 row)
+
+REINDEX INDEX qp7_id_k_g_val_idx;
+RESET sift.on_corruption;
+-- the parameters keep no partition: the node opens none, and answers one row without groups, no row with them
+SET plan_cache_mode = force_generic_plan;
+SET enable_seqscan = off;
+PREPARE none_total(int) AS SELECT count(*), sum(val) FROM qp WHERE k = $1;
+PREPARE none_groups(int) AS SELECT g, count(*), sum(val) FROM qp WHERE k = $1 GROUP BY g ORDER BY g;
+SELECT parts_of('EXECUTE none_total(1000)') AS total_parts, parts_of('EXECUTE none_groups(1000)') AS group_parts;
+                                 total_parts                                  |                                 group_parts                                  
+------------------------------------------------------------------------------+------------------------------------------------------------------------------
+ Custom Scan (Sift Aggregate) Partitions Considered: 0 Partitions Removed: 64 | Custom Scan (Sift Aggregate) Partitions Considered: 0 Partitions Removed: 64
+(1 row)
+
+EXECUTE none_total(1000);
+ count | sum 
+-------+-----
+     0 |    
+(1 row)
+
+EXECUTE none_groups(1000);
+ g | count | sum 
+---+-------+-----
+(0 rows)
+
+EXECUTE none_total(5);
+ count |  sum  
+-------+-------
+   500 | 24500
+(1 row)
+
+EXECUTE none_groups(5);
+ g | count | sum  
+---+-------+------
+ 0 |    72 | 3464
+ 1 |    71 | 3567
+ 2 |    71 | 3511
+ 3 |    71 | 3455
+ 4 |    71 | 3399
+ 5 |    72 | 3548
+ 6 |    72 | 3556
+(7 rows)
+
+BEGIN;
+EXECUTE none_total(1000);
+ count | sum 
+-------+-----
+     0 |    
+(1 row)
+
+SELECT count(*) AS partition_index_locks FROM pg_locks WHERE relation = 'qp0_id_k_g_val_idx'::regclass AND pid = pg_backend_pid();
+ partition_index_locks 
+-----------------------
+                     0
+(1 row)
+
+COMMIT;
+SET max_parallel_workers_per_gather = 2;
+SET parallel_setup_cost = 0;
+SET parallel_tuple_cost = 0;
+SET debug_parallel_query = on;
+EXECUTE none_total(1000);
+ count | sum 
+-------+-----
+     0 |    
+(1 row)
+
+EXECUTE none_groups(1000);
+ g | count | sum 
+---+-------+-----
+(0 rows)
+
+RESET debug_parallel_query;
+RESET parallel_tuple_cost;
+RESET parallel_setup_cost;
+SET max_parallel_workers_per_gather = 0;
+-- = ANY of a parameter: priced for 1 - (1 - 1/n)^k of the partitions (k the estimated elements), between one partition and all of them; every answer is the same
+PREPARE any_total(int[]) AS SELECT count(*), sum(val) FROM qp WHERE k = ANY ($1);
+PREPARE one_total(int) AS SELECT count(*), sum(val) FROM qp WHERE k = $1;
+SELECT node_cost('EXECUTE any_total(''{1,2}'')') > node_cost('EXECUTE one_total(1)') AS above_one,
+	node_cost('EXECUTE any_total(''{1,2}'')') < node_cost('SELECT count(*), sum(val) FROM qp') AS below_all;
+ above_one | below_all 
+-----------+-----------
+ t         | t
+(1 row)
+
+SELECT parts_of('EXECUTE any_total(''{1,2,1000}'')') AS any_parts;
+                                  any_parts                                   
+------------------------------------------------------------------------------
+ Custom Scan (Sift Aggregate) Partitions Considered: 2 Partitions Removed: 62
+(1 row)
+
+EXECUTE any_total('{1,2,1000}');
+ count |  sum  
+-------+-------
+  1000 | 49500
+(1 row)
+
+EXECUTE any_total('{1000}');
+ count | sum 
+-------+-----
+     0 |    
+(1 row)
+
+EXECUTE any_total(NULL);
+ count | sum 
+-------+-----
+     0 |    
+(1 row)
+
+DEALLOCATE ALL;
+RESET enable_seqscan;
+RESET plan_cache_mode;
+SELECT same('SELECT count(*), sum(val) FROM qp WHERE k = ANY (''{1,2,1000}''::int[])') AS any_parity,
+	same('SELECT count(*), sum(val) FROM qp WHERE k = 1000') AS none_parity,
+	same('SELECT g, count(*) FROM qp WHERE k = 1000 GROUP BY g') AS none_group_parity;
+ any_parity | none_parity | none_group_parity 
+------------+-------------+-------------------
+ same       | same        | same
+(1 row)
+
+DROP TABLE qp, qs;
+DROP FUNCTION node_cost(text), parts_of(text), same(text), runq(text, bool), pushed(text), outcome(text, bool), runs_in_scan(text);
+DROP EXTENSION pg_sift_helpers;
+DROP EXTENSION pg_sift_test;
+DROP EXTENSION pg_sift;

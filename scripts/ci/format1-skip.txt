@@ -205,3 +205,5 @@ installcheck-agg/plan/track_a_complex_joins
 installcheck-agg/sota_* tap-shell-agg/sota_plan_latency
 # SEC_PREAGG cubes answering FILTER, date_trunc and grouping sets are a Format 2 capability.
 installcheck-agg/plan/q1d_algebraic_rollups
+# Template costing and 0-open partition pruning test Format 2 plans.
+installcheck-agg/plan/q1c_partition_planning

@@ -679,52 +679,149 @@ typedef struct LeafPrice
 
 typedef void (*LeafPriceFn) (const AggPlan *p, RelOptInfo *leaf, const SiftAggRelSource *s, const SiftAggSpec *spec, double groups, LeafPrice *out);
 
-/* Every partition the scan reads, each opened as a partition, the source opened once as a standalone scan of its dearest partition opens (a scan pruned to one partition is priced as the same
- * scan of that table), and the groups the node returns once, which the price of each partition that emits them holds; one partition of the average size when the parameters prune them as it
- * starts */
+/* Past this many partitions alike, three of them are priced for all (sum_leaves) */
+#define TEMPLATE_MIN_PARTS	8
+#define TEMPLATE_SAMPLES	3
+
+/* The source of the k-th partition, with the index of the leaf that is it */
+static SiftAggRelSource
+leaf_source(const AggPlan *p, const RelOptInfo *leaf, int k)
+{
+	SiftAggRelSource s = {.reloid = sift_agg_spec_part_oid(&p->spec, k),.is_table = sift_agg_spec_part_is_table(&p->spec, k)};
+
+	foreach_ptr(IndexOptInfo, ix, leaf->indexlist)
+		if (ix->indexoid == s.reloid)
+			s.ix = ix;
+	Assert(s.is_table == (s.ix == NULL));
+	return s;
+}
+
+static void
+price_leaf(const AggPlan *p, LeafPriceFn price, double groups, RelOptInfo *leaf, int k, LeafPrice *lp)
+{
+	SiftAggSpec spec = *sift_agg_spec_of_source(&p->spec, k);
+	const SiftAggRelSource s = leaf_source(p, leaf, k);
+
+	spec.relid = s.reloid;
+	spec.is_table = s.is_table;
+	price(p, leaf, &s, &spec, groups, lp);
+}
+
+typedef struct LeafSum
+{
+	Cost		open;
+	Cost		total;
+	Cost		alone;
+	double		rows;
+	double		emitting;
+} LeafSum;
+
+/* A partition priced for `fixed` partitions, its rows standing for `var` times its own: each is opened as a partition, the source once as a standalone scan of its dearest partition */
+static void
+add_leaf(LeafSum *sum, const LeafPrice *lp, double fixed, double var)
+{
+	const Cost	open = lp->open + (SIFT_OPEN_PART_OPS - SIFT_OPEN_OPS) * cpu_operator_cost;
+
+	sum->open += open * fixed;
+	sum->total += open * fixed + (lp->run - lp->open) * var;
+	sum->rows += lp->rows * var;
+	sum->alone = Max(sum->alone, lp->alone);
+	sum->emitting += lp->emits * fixed;
+}
+
+/* The partitions are priced alike: each reads the same kind of source of the same format, an index with the same plain keys and no predicate */
+static bool
+leaves_alike(const AggPlan *p)
+{
+	RelOptInfo *lead = linitial(p->part_leaves);
+	const SiftAggRelSource first = leaf_source(p, lead, 0);
+	const SiftStoreOps *ops = sift_store_ops_for_oid(first.reloid, first.is_table);
+
+	foreach_ptr(RelOptInfo, leaf, p->part_leaves)
+	{
+		const SiftAggRelSource s = leaf_source(p, leaf, foreach_current_index(leaf));
+
+		if (sift_store_ops_for_oid(s.reloid, s.is_table) != ops || s.is_table != first.is_table)
+			return false;
+		if (s.is_table)
+			continue;
+		if (s.ix->indexprs != NIL || s.ix->indpred != NIL || s.ix->ncolumns != first.ix->ncolumns)
+			return false;
+		for (int c = 0; c < s.ix->ncolumns; c++)
+			if (sift_agg_top_attno_of(p->root, leaf, p->rel->relid, s.ix->indexkeys[c]) != sift_agg_top_attno_of(p->root, lead, p->rel->relid, first.ix->indexkeys[c]))
+				return false;
+	}
+	return true;
+}
+
+static int
+by_tuples(const void *a, const void *b, void *leaves)
+{
+	const double ta = list_nth_node(RelOptInfo, leaves, *(const int *) a)->tuples;
+	const double tb = list_nth_node(RelOptInfo, leaves, *(const int *) b)->tuples;
+
+	return ta < tb ? -1 : ta > tb;
+}
+
+/* Many partitions alike: the smallest, the median and the largest are priced, their opens for all the partitions and their reads for all the rows */
+static void
+sum_template(const AggPlan *p, LeafPriceFn price, double groups, LeafSum *sum)
+{
+	const int	n = list_length(p->part_leaves);
+	int		   *at = palloc(n * sizeof(int));
+	const int	pick[TEMPLATE_SAMPLES] = {0, n / 2, n - 1};
+	double		tuples = 0,
+				sampled = 0;
+
+	for (int k = 0; k < n; k++)
+		tuples += Max(list_nth_node(RelOptInfo, p->part_leaves, at[k] = k)->tuples, 0);
+	qsort_arg(at, n, sizeof(int), by_tuples, p->part_leaves);
+	for (int i = 0; i < TEMPLATE_SAMPLES; i++)
+		sampled += Max(list_nth_node(RelOptInfo, p->part_leaves, at[pick[i]])->tuples, 0);
+	for (int i = 0; i < TEMPLATE_SAMPLES; i++)
+	{
+		LeafPrice	lp;
+
+		price_leaf(p, price, groups, list_nth(p->part_leaves, at[pick[i]]), at[pick[i]], &lp);
+		add_leaf(sum, &lp, (double) n / TEMPLATE_SAMPLES, sampled > 0 ? tuples / sampled : (double) n / TEMPLATE_SAMPLES);
+	}
+	pfree(at);
+}
+
+/* Every partition the scan reads, and the groups the node returns once, which the price of each partition that emits them holds (a scan pruned to one partition is priced as the same scan of that
+ * table); one partition of the average size when the parameters prune them as it starts */
 static double
 sum_leaves(const AggPlan *p, LeafPriceFn price, double groups, Cost *startup, Cost *total)
 {
 	const Cost	part_open = SIFT_OPEN_PART_OPS * cpu_operator_cost;
-	Cost		alone = 0;
-	int			k = 0,
-				emitting = 0;
-	double		rows = 0;
+	const int	n = list_length(p->part_leaves);
+	LeafSum		sum = {0};
 
-	*startup = *total = 0;
-	foreach_ptr(RelOptInfo, leaf, p->part_leaves)
-	{
-		SiftAggSpec spec = *sift_agg_spec_of_source(&p->spec, k);
-		SiftAggRelSource s = {.reloid = sift_agg_spec_part_oid(&p->spec, k),.is_table = sift_agg_spec_part_is_table(&p->spec, k)};
-		LeafPrice	lp;
+	if (n > TEMPLATE_MIN_PARTS && leaves_alike(p))
+		sum_template(p, price, groups, &sum);
+	else
+		foreach_ptr(RelOptInfo, leaf, p->part_leaves)
+		{
+			LeafPrice	lp;
 
-		k++;
-		spec.relid = s.reloid;
-		spec.is_table = s.is_table;
-		foreach_ptr(IndexOptInfo, ix, leaf->indexlist)
-			if (ix->indexoid == s.reloid)
-				s.ix = ix;
-		Assert(s.is_table == (s.ix == NULL));
-		price(p, leaf, &s, &spec, groups, &lp);
-		rows += lp.rows;
-		alone = Max(alone, lp.alone);
-		emitting += lp.emits;
-		*startup += lp.open - SIFT_OPEN_OPS * cpu_operator_cost + part_open;
-		*total += lp.run - SIFT_OPEN_OPS * cpu_operator_cost + part_open;
-	}
+			price_leaf(p, price, groups, leaf, foreach_current_index(leaf), &lp);
+			add_leaf(&sum, &lp, 1, 1);
+		}
+	*startup = sum.open;
+	*total = sum.total;
 	if (sift_agg_part_prune_at_start(&p->spec))
 	{
-		const double share = sift_agg_part_prune_start_share(p->root, &p->spec, k);
+		const double share = sift_agg_part_prune_start_share(p->root, &p->spec, n);
 
 		*startup *= share;
 		*total *= share;
-		rows *= share;
+		sum.rows *= share;
 	}
 	else
-		*total -= Max(emitting - 1, 0) * Max(groups, 1.0) * cpu_tuple_cost;
-	*startup += alone - part_open;
-	*total += alone - part_open;
-	return rows;
+		*total -= Max(sum.emitting - 1, 0) * Max(groups, 1.0) * cpu_tuple_cost;
+	*startup += sum.alone - part_open;
+	*total += sum.alone - part_open;
+	return sum.rows;
 }
 
 static void

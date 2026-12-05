@@ -1,0 +1,1 @@
+agg/plan/q1c_partition_planning	src/agg/exec.c:agg_begin src/agg/exec.c:agg_explain src/agg/part_prune.c:keep_parts src/agg/part_prune.c:sift_agg_part_prune_start_share src/agg/plan/part.c:add_leaf src/agg/plan/part.c:leaves_alike src/agg/plan/part.c:price_leaf src/agg/plan/part.c:sum_leaves src/agg/plan/part.c:sum_template

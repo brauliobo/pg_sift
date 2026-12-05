@@ -8,6 +8,8 @@
  */
 #include "postgres.h"
 
+#include <math.h>
+
 #include "access/stratnum.h"
 #include "access/table.h"
 #include "executor/executor.h"
@@ -265,7 +267,7 @@ elem_values(const SiftAggSpec *spec, PlanState *ps, Const **slot, Datum **values
 	*slot = makeConst(elemtype, -1, exprCollation((Node *) spec->prune_array), len, (Datum) 0, true, byval);
 }
 
-/* the partitions the steps keep, in their order; the first one when the steps keep none, whose quals then pass no row: the scan has a source, and its groups are those of no row */
+/* the partitions the steps keep, in their order; when they keep none, the first one stays as the shape of the plan and the node opens no partition: its groups are those of no row */
 static void
 keep_parts(SiftAggSpec *s, Bitmapset *keep)
 {
@@ -415,6 +417,7 @@ steps_equal(const RelOptInfo *rel, const List *steps)
 double
 sift_agg_part_prune_start_share(PlannerInfo *root, const SiftAggSpec *spec, int nparts)
 {
+	const double one = 1.0 / Max(nparts, 1);
 	bool		equal = true;
 
 	if (!sift_agg_part_prune_at_start(spec))
@@ -422,5 +425,7 @@ sift_agg_part_prune_start_share(PlannerInfo *root, const SiftAggSpec *spec, int 
 	foreach_ptr(List, levels, spec->prune->prune_infos)
 		foreach_node(PartitionedRelPruneInfo, pi, levels)
 			equal &= steps_equal(root->simple_rel_array[pi->rtindex], pi->initial_pruning_steps);
-	return equal ? 1.0 / Max(nparts, 1) : Max(DEFAULT_INEQ_SEL, 1.0 / Max(nparts, 1));
+	if (!equal)
+		return Max(DEFAULT_INEQ_SEL, one);
+	return spec->prune_array == NULL ? one : 1.0 - pow(1.0 - one, estimate_array_length(root, (Node *) spec->prune_array));
 }

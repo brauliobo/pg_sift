@@ -144,6 +144,7 @@ TESTING_REGRESS += agg/parity_workload
 TESTING_REGRESS += agg/partition_scale
 TESTING_REGRESS += agg/partitions
 TESTING_REGRESS += agg/partitions_many
+TESTING_REGRESS += agg/plan/q1c_partition_planning
 TESTING_REGRESS += agg/plan/tables
 TESTING_REGRESS += agg/plan/validate_once
 TESTING_REGRESS += agg/plan_inval
