@@ -814,6 +814,8 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 
 			if (sift_f2_track_trigger_witness(info->heaprel, rel, &witness) && witness != 0)
 				sift_col_meta_set_probed(rel, witness);
+			if (sift_f2_journal_on(rel))
+				sift_f2_journal_raise_trim(rel, ReadNextTransactionId());
 			(void) sift_f2_maint_request(rel, SIFT_MK_TRACK_SEAL, 0);
 		}
 	}

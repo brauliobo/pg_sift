@@ -48,6 +48,7 @@
 #include "agg/stats.h"
 #include "core/dispatch.h"
 #include "core/maint/maint.h"
+#include "core/quarantine/quarantine.h"
 #include "col/f1/am.h"
 #include "core/f1/tomb/tomb.h"
 
@@ -159,6 +160,11 @@ track_row(TriggerData *td)
 	if (!rowmemo.live)
 		return PointerGetDatum(NULL);
 	index = index_open(rowmemo.index, RowExclusiveLock);
+	if (sift_quarantine_skips(index, SIFT_SKIP_WRITE))
+	{
+		index_close(index, NoLock);
+		return PointerGetDatum(NULL);
+	}
 	sift_col_tomb_hold_tid(index, &tid);
 	if (sift_conn_journal_on(index))
 		sift_conn_ended_row(index, td->tg_relation, td->tg_trigtuple);
@@ -221,13 +227,15 @@ sift_col_f1_track_old_rows(PG_FUNCTION_ARGS)
 	if (heapoid != RelationGetRelid(old_rel) && !sift_col_ends_rows(heapoid))
 		return PointerGetDatum(NULL);
 	index = index_open(indexoid, RowExclusiveLock);
+	if (sift_quarantine_skips(index, SIFT_SKIP_WRITE)
 #ifdef SIFT_TESTING
-	if (sift_test_no_track)
+		|| sift_test_no_track
+#endif
+		)
 	{
 		index_close(index, NoLock);
 		return PointerGetDatum(NULL);
 	}
-#endif
 	oatt = sift_col_row_key_attno(index, old_rel);
 	heap = heapoid == RelationGetRelid(old_rel) ? old_rel : table_open(heapoid, RowExclusiveLock);
 	/*

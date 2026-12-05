@@ -271,62 +271,108 @@ repack_witness(Relation heap, Relation index, uint32 witness[2])
 	relation_close(orig, AccessShareLock);
 }
 
+/* The index has the definition of orig, as a concurrent build copies it: table, access method, key and INCLUDE columns, operator families, collations, uniqueness, expressions, predicate */
 static bool
 copies(Relation heap, Relation index, Relation orig)
 {
-	return orig->rd_rel->relkind == RELKIND_INDEX && orig->rd_rel->relam == index->rd_rel->relam && orig->rd_index->indrelid == RelationGetRelid(heap) &&
-		orig->rd_index->indnkeyatts == index->rd_index->indnkeyatts &&
-		memcmp(orig->rd_index->indkey.values, index->rd_index->indkey.values, orig->rd_index->indnkeyatts * sizeof(int16)) == 0;
+	Form_pg_index a = index->rd_index,
+				b = orig->rd_index;
+
+	return orig->rd_rel->relkind == RELKIND_INDEX && orig->rd_rel->relam == index->rd_rel->relam && b->indrelid == RelationGetRelid(heap) &&
+		b->indnatts == a->indnatts && b->indnkeyatts == a->indnkeyatts && b->indisunique == a->indisunique &&
+		memcmp(b->indkey.values, a->indkey.values, a->indnatts * sizeof(int16)) == 0 &&
+		memcmp(orig->rd_opfamily, index->rd_opfamily, a->indnkeyatts * sizeof(Oid)) == 0 &&
+		memcmp(orig->rd_indcollation, index->rd_indcollation, a->indnkeyatts * sizeof(Oid)) == 0 &&
+		equal(RelationGetIndexExpressions(orig), RelationGetIndexExpressions(index)) && equal(RelationGetIndexPredicate(orig), RelationGetIndexPredicate(index));
 }
 
-/* PostgreSQL cuts the name of the original (at a character) so that <cut>_ccnew<N> fits in NAMEDATALEN - 1 bytes: the one valid index of the table it copies named <cut>... */
-static Oid
-cut_origin(Relation heap, Relation index, const char *cut)
+/* The trailing _ccnew<N> of the name of a copy of REINDEX CONCURRENTLY (no N, or 1, 2, ...); NULL for any other name */
+static const char *
+ccnew_suffix(const char *name)
 {
+	const char *p = NULL;
+
+	for (const char *s = name; (s = strstr(s, "_ccnew")) != NULL; s++)
+		p = s;
+	if (p == NULL || p[strlen("_ccnew")] == '0')
+		return NULL;
+	for (const char *d = p + strlen("_ccnew"); *d != '\0'; d++)
+		if (*d < '0' || *d > '9')
+			return NULL;
+	return p;
+}
+
+/*
+ * PostgreSQL cuts the name of the original at a character so that <cut><suffix> fits in NAMEDATALEN - 1 bytes (makeObjectName): the one valid index of the table it copies whose name is
+ * cut to exactly <cut>
+ */
+static Oid
+cut_origin(Relation heap, Relation index, const char *cut, int suffix_len)
+{
+	List	   *list = RelationGetIndexList(heap);
+	int			cut_len = strlen(cut);
 	Oid			found = InvalidOid;
 	int			n = 0;
 
-	foreach_oid(cand, RelationGetIndexList(heap))
+	foreach_oid(cand, list)
 	{
-		const char *name = get_rel_name(cand);
+		char	   *name = cand == RelationGetRelid(index) ? NULL : get_rel_name(cand);
+		int			len = name != NULL ? strlen(name) : 0;
 		Relation	c;
 
-		if (cand == RelationGetRelid(index) || name == NULL || strncmp(name, cut, strlen(cut)) != 0 || (c = try_relation_open(cand, AccessShareLock)) == NULL)
-			continue;
-		if (c->rd_index->indisvalid && copies(heap, index, c))
+		if (len + suffix_len > NAMEDATALEN - 1 && strncmp(name, cut, cut_len) == 0 && pg_mbcliplen(name, len, NAMEDATALEN - 1 - suffix_len) == cut_len &&
+			(c = try_relation_open(cand, AccessShareLock)) != NULL)
 		{
-			found = cand;
-			n++;
+			if (c->rd_index->indisvalid && copies(heap, index, c))
+			{
+				found = cand;
+				n++;
+			}
+			relation_close(c, AccessShareLock);
 		}
-		relation_close(c, AccessShareLock);
+		if (name != NULL)
+			pfree(name);
 	}
+	list_free(list);
 	return n == 1 ? found : InvalidOid;
+}
+
+/* The two triggers of orig are on every table that must be heard (it is not out of service: its block 0 says its format) */
+static bool
+heard_whole(Relation heap, Relation orig)
+{
+	List	   *trigs;
+	Hear		h[2];
+
+	if (sift_index_quarantined(orig))
+		return false;
+	trigs = sift_col_hear_find(orig, sift_col_track_ctid(orig));
+	sift_col_hear_read(RelationGetRelid(heap), orig, trigs, h);
+	list_free_deep(trigs);
+	return h[0].whole && h[1].whole;
 }
 
 /*
  * The index that a concurrent build replaces by this copy, on the same table (triggered: and it has its two triggers): REINDEX CONCURRENTLY (<name>_ccnew, <name>_ccnew1, ..., not valid yet) and
  * pg_repack --only-indexes (index_<oid>, in the schema of the table). They are the triggers of the index after the swap: PostgreSQL moves what depends on the old index to the new one,
- * pg_repack swaps the files and leaves the oids. InvalidOid for any other index, and for an old index on another key, or (triggered) one that has no triggers of its own.
+ * pg_repack swaps the files and leaves the oids. InvalidOid for any other index, and for an old index of another definition, or (triggered) one that has no triggers of its own.
  */
 Oid
 sift_col_swap_origin(Relation heap, Relation index, bool triggered)
 {
 	const char *name = RelationGetRelationName(index);
-	const char *p = strstr(name, "_ccnew");
+	const char *p = ccnew_suffix(name);
 	Oid			origin;
 	Relation	orig;
-	Hear		h[2];
 
 	if (p != NULL && !index->rd_index->indisvalid)
 	{
 		char	   *cut = pnstrdup(name, p - name);
 
-		for (const char *d = p + strlen("_ccnew"); *d != '\0'; d++)
-			if (*d < '0' || *d > '9')
-				return InvalidOid;
 		origin = get_relname_relid(cut, RelationGetNamespace(index));
-		if (!OidIsValid(origin) && strlen(name) >= NAMEDATALEN - MAX_MULTIBYTE_CHAR_LEN)
-			origin = cut_origin(heap, index, cut);
+		if (!OidIsValid(origin))
+			origin = cut_origin(heap, index, cut, strlen(p));
+		pfree(cut);
 	}
 	else if (strncmp(name, "index_", 6) == 0)
 	{
@@ -339,17 +385,36 @@ sift_col_swap_origin(Relation heap, Relation index, bool triggered)
 		return InvalidOid;
 	if (!OidIsValid(origin) || origin == RelationGetRelid(index) || (orig = try_relation_open(origin, AccessShareLock)) == NULL)
 		return InvalidOid;
-	origin = InvalidOid;
-	if (copies(heap, index, orig))
-	{
-		sift_col_hear_read(RelationGetRelid(heap), orig, sift_col_hear_find(orig, sift_col_track_ctid(orig)), h);
-		if (!triggered || (h[0].whole && h[1].whole))
-			origin = RelationGetRelid(orig);
-	}
+	if (!copies(heap, index, orig) || (triggered && !heard_whole(heap, orig)))
+		origin = InvalidOid;
 	relation_close(orig, AccessShareLock);
 	return origin;
 }
 
+/* The identities of the triggers the copy of a concurrent build takes at the swap: those of its origin, when they are as the option made them */
+bool
+sift_col_swap_witness(Relation heap, Relation index, uint32 witness[2])
+{
+	Oid			origin = sift_col_swap_origin(heap, index, false);
+	Relation	orig = OidIsValid(origin) ? try_relation_open(origin, AccessShareLock) : NULL;
+	bool		ok = false;
+	List	   *trigs;
+	Hear		h[2];
+
+	if (orig == NULL)
+		return false;
+	if (!sift_index_quarantined(orig))
+	{
+		trigs = sift_col_hear_find(orig, true);
+		sift_col_hear_read(RelationGetRelid(heap), orig, trigs, h);
+		list_free_deep(trigs);
+		ok = h[0].ok && h[1].ok;
+		witness[0] = h[0].witness;
+		witness[1] = h[1].witness;
+	}
+	relation_close(orig, AccessShareLock);
+	return ok;
+}
 
 /*
  * Installs the two triggers and makes the log complete: unless all is in place already (a new baseline whenever a trigger is new or another row). A NOTICE says it. Triggers that are not what

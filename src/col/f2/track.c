@@ -73,7 +73,8 @@ typedef struct TrackCtx
 	bool		busy;
 	bool		live;
 	TrackTarget own;
-	TrackTarget copy;			/* the copy a REINDEX CONCURRENTLY builds of the index, ready and not valid yet (InvalidOid: none): it hears every version the index hears until the swap */
+	TrackTarget *copies;		/* the copies a REINDEX CONCURRENTLY builds of the index, ready and not valid yet (one left by a REINDEX that failed too): they hear every version the index hears */
+	int			ncopies;
 	MemoryContext diff_cx;		/* what the diff of one update copies of its tuples: reset after each */
 	Oid			root_rel;		/* the roots of the chains of the page of the last version ended */
 	RelFileNumber root_number;
@@ -98,7 +99,8 @@ ctx_release(void *state)
 	TrackCtx   *ctx = state;
 
 	target_release(&ctx->own);
-	target_release(&ctx->copy);
+	for (int i = 0; i < ctx->ncopies; i++)
+		target_release(&ctx->copies[i]);
 }
 
 static void
@@ -137,24 +139,31 @@ ctx_key_columns(TrackTarget *t, MemoryContext cx, Relation index, Relation heap)
 		read_through(t, cx, index, heap);
 }
 
-/* The copy of the index that a REINDEX CONCURRENTLY has made ready (it takes the rows the writers insert) and not swapped in yet: InvalidOid when there is none */
-static Oid
-concurrent_copy(Relation heap, Oid index)
+/*
+ * The copies of the index that a REINDEX CONCURRENTLY has made ready (they take the rows the writers insert) and not swapped in yet, and that are in service: one out of service is not
+ * read for its format, and its writes are skipped
+ */
+static void
+ctx_copies(TrackCtx *ctx, Relation heap, Oid index)
 {
-	Oid			copy = InvalidOid;
+	List	   *list = RelationGetIndexList(heap);
 
-	foreach_oid(cand, RelationGetIndexList(heap))
+	ctx->copies = MemoryContextAllocZero(ctx->cx, list_length(list) * sizeof(TrackTarget));
+	foreach_oid(cand, list)
 	{
-		const char *name = get_rel_name(cand);
-		Relation	c;
+		char	   *name = get_rel_name(cand);
+		Relation	c = name != NULL && cand != index && strstr(name, "_ccnew") != NULL ? try_relation_open(cand, RowExclusiveLock) : NULL;
 
-		if (cand == index || name == NULL || strstr(name, "_ccnew") == NULL || (c = try_relation_open(cand, RowExclusiveLock)) == NULL)
+		if (name != NULL)
+			pfree(name);
+		if (c == NULL)
 			continue;
-		if (c->rd_index->indisready && sift_col_is_index(c) && sift_col_ops(c)->tracks_addresses && sift_col_swap_origin(heap, c, false) == index)
-			copy = cand;
+		if (c->rd_index->indisready && !c->rd_index->indisvalid && sift_col_is_index(c) && !sift_quarantine_skips(c, SIFT_SKIP_WRITE) &&
+			sift_col_ops(c)->tracks_addresses && sift_col_swap_origin(heap, c, false) == index)
+			ctx_key_columns(&ctx->copies[ctx->ncopies++], ctx->cx, c, heap);
 		relation_close(c, NoLock);
 	}
-	return copy;
+	list_free(list);
 }
 
 static TrackCtx *
@@ -181,18 +190,9 @@ ctx_make(TrackCtx *ctx, const SiftColTrackEntry *entry, TriggerData *td)
 		ctx->live = index->rd_index->indisready && !sift_quarantine_skips(index, SIFT_SKIP_WRITE);
 		if (ctx->live)
 		{
-			Oid			copy;
-
 			ctx->diff_cx = sift_mem_allocset_create(ctx->cx, "sift_col track diff");
 			ctx_key_columns(&ctx->own, ctx->cx, index, td->tg_relation);
-			copy = concurrent_copy(td->tg_relation, entry->index);
-			if (OidIsValid(copy))
-			{
-				Relation	c = index_open(copy, RowExclusiveLock);
-
-				ctx_key_columns(&ctx->copy, ctx->cx, c, td->tg_relation);
-				index_close(c, NoLock);
-			}
+			ctx_copies(ctx, td->tg_relation, entry->index);
 		}
 		index_close(index, NoLock);
 	}
@@ -453,7 +453,8 @@ track_row(TrackCtx *ctx, TriggerData *td)
 	ItemPointerData tid;
 
 	journal_ended(&ctx->own, td->tg_relation, old);
-	journal_ended(&ctx->copy, td->tg_relation, old);
+	for (int i = 0; i < ctx->ncopies; i++)
+		journal_ended(&ctx->copies[i], td->tg_relation, old);
 	if (TRIGGER_FIRED_BY_UPDATE(td->tg_event) && HeapTupleHeaderIsHeapOnly(td->tg_newtuple->t_data))
 		return;
 	tid = old->t_self;
@@ -464,8 +465,8 @@ track_row(TrackCtx *ctx, TriggerData *td)
 		)
 		ItemPointerSetOffsetNumber(&tid, chain_root(ctx, td->tg_relation, &tid));
 	stage_for(&ctx->own, ctx->diff_cx, td, &tid);
-	if (OidIsValid(ctx->copy.index))
-		stage_for(&ctx->copy, ctx->diff_cx, td, &tid);
+	for (int i = 0; i < ctx->ncopies; i++)
+		stage_for(&ctx->copies[i], ctx->diff_cx, td, &tid);
 }
 
 Datum

@@ -35,6 +35,54 @@ SELECT count(*) AS differ FROM ((TABLE agg EXCEPT SELECT dim.a, count(*), sum(ev
 	UNION ALL (SELECT dim.a, count(*), sum(ev.v) FROM ev JOIN dim ON dim.k = ev.k GROUP BY 1 EXCEPT TABLE agg)) d;
 RESET sift.enable_agg;
 
+-- In either format a healthy sibling keeps tracking the writes that skip the damaged index (the first write that finds the damage fails once), and REINDEX INDEX CONCURRENTLY
+-- of the damaged index puts it back in service
+CREATE FUNCTION twin_reads(OUT heap text, OUT by_index text) LANGUAGE plpgsql AS $$
+BEGIN
+	SET LOCAL enable_indexscan = off; SET LOCAL enable_indexonlyscan = off; SET LOCAL enable_bitmapscan = off;
+	SELECT count(*) || '/' || sum(k) INTO heap FROM twin WHERE a = 9;
+	SET LOCAL enable_seqscan = off; SET LOCAL enable_indexscan = on; SET LOCAL enable_indexonlyscan = on;
+	SELECT count(*) || '/' || sum(k) INTO by_index FROM twin WHERE a = 9;
+END $$ SET enable_seqscan = on;
+SET sift.test_create_format1 = off;
+CREATE TABLE twin (k int PRIMARY KEY, a int, b int) WITH (autovacuum_enabled = false);
+INSERT INTO twin SELECT i, i % 7, i % 3 FROM generate_series(0, 699) i;
+CREATE INDEX twin_col ON twin USING sift_col (k, a, b);
+CREATE INDEX twin_sib ON twin USING sift_col (a, k, b);
+SELECT relname, format_major, sift._test_poke('twin_col', 0, 24, 0, 4) IS NULL AS poked FROM pg_class c, sift.status(c.oid) WHERE relname = 'twin_col';
+SELECT sift_helpers.statement_outcome(format($$ %s $$, q), ': ') AS write FROM unnest(ARRAY[
+	'UPDATE twin SET b = 2 WHERE k < 5', 'UPDATE twin SET a = 9 WHERE k < 10', 'UPDATE twin SET b = 0 WHERE k BETWEEN 3 AND 6',
+	'DELETE FROM twin WHERE k IN (1, 2)', 'UPDATE twin SET k = k + 10000 WHERE k = 8']) q;
+SELECT index, error_code FROM sift.quarantine;
+SELECT * FROM twin_reads();
+REINDEX INDEX CONCURRENTLY twin_col;
+SELECT count(*) AS quarantined FROM sift.quarantine WHERE index::text = 'twin_col';
+UPDATE twin SET a = 9 WHERE k BETWEEN 100 AND 102;
+SELECT * FROM twin_reads();
+SELECT count(*) AS problems FROM sift.check('twin_col', true);
+SELECT count(*) AS problems FROM sift.check('twin_sib', true);
+DROP TABLE twin;
+SET sift.test_create_format1 = on;
+CREATE TABLE twin (k int PRIMARY KEY, a int, b int) WITH (autovacuum_enabled = false);
+INSERT INTO twin SELECT i, i % 7, i % 3 FROM generate_series(0, 699) i;
+CREATE INDEX twin_col ON twin USING sift_col (k, a, b);
+CREATE INDEX twin_sib ON twin USING sift_col (a, k, b);
+SELECT relname, format_major, sift._test_poke('twin_col', 0, 24, 0, 4) IS NULL AS poked FROM pg_class c, sift.status(c.oid) WHERE relname = 'twin_col';
+SELECT sift_helpers.statement_outcome(format($$ %s $$, q), ': ') AS write FROM unnest(ARRAY[
+	'UPDATE twin SET b = 2 WHERE k < 5', 'UPDATE twin SET a = 9 WHERE k < 10', 'UPDATE twin SET b = 0 WHERE k BETWEEN 3 AND 6',
+	'DELETE FROM twin WHERE k IN (1, 2)', 'UPDATE twin SET k = k + 10000 WHERE k = 8']) q;
+SELECT index, error_code FROM sift.quarantine;
+SELECT * FROM twin_reads();
+REINDEX INDEX CONCURRENTLY twin_col;
+SELECT count(*) AS quarantined FROM sift.quarantine WHERE index::text = 'twin_col';
+UPDATE twin SET a = 9 WHERE k BETWEEN 100 AND 102;
+SELECT * FROM twin_reads();
+SELECT count(*) AS problems FROM sift.check('twin_col', true);
+SELECT count(*) AS problems FROM sift.check('twin_sib', true);
+DROP TABLE twin;
+RESET sift.test_create_format1;
+DROP FUNCTION twin_reads;
+
 DROP TABLE agg, ev, dim;
 DROP EXTENSION pg_sift_helpers;
 DROP EXTENSION pg_sift_test;
