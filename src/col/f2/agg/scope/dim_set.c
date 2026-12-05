@@ -1,0 +1,123 @@
+/*
+ * col/f2/agg/scope/dim_set.c - the arrays of `dim = ANY(set)` and `dim <> ALL(set)` (SDFLT_IN_SET, agg/scope/dim_set.c), evaluated once per read of the summary: an INT dim's values
+ * sorted, a DICT dim's the codes of its dictionary (a value it does not hold is a cell of unseen values only). SQL's three values: no NULL dim value is ANY or ALL but of an empty set
+ * for ALL, and a NULL in the set (or a NULL set) leaves no row of ALL.
+ */
+/* check-memory: allow-allocs one sorted array per filter of the statement, bounded by the array it names */
+#include "postgres.h"
+
+#include "catalog/pg_type_d.h"
+#include "executor/executor.h"
+#include "utils/array.h"
+#include "utils/lsyscache.h"
+
+#include "col/f2/agg/scope/int.h"
+#include "core/cmp.h"
+
+static bool
+set_value(Oid elem, Datum d, const SiftF2Scope *sc, int64 *out)
+{
+	switch (elem)
+	{
+		case INT2OID:
+			*out = DatumGetInt16(d);
+			return true;
+		case INT4OID:
+			*out = DatumGetInt32(d);
+			return true;
+		case INT8OID:
+			*out = DatumGetInt64(d);
+			return true;
+		default:
+			{
+				const text *t = DatumGetTextPP(d);
+
+				*out = sift_scope_dict_find(&sc->meta, VARDATA_ANY(t), (uint32) VARSIZE_ANY_EXHDR(t));
+				return *out >= 0;
+			}
+	}
+}
+
+static void
+prepare_set(ExprState *es, ExprContext *ec, const SiftF2Scope *sc, SiftScopeDimSet *set)
+{
+	bool		isnull;
+	const Datum arr = ExecEvalExprSwitchContext(es, ec, &isnull);
+	ArrayType  *a;
+	Datum	   *elems;
+	bool	   *nulls;
+	int			n,
+				u = 0;
+	int16		typlen;
+	bool		byval;
+	char		align;
+
+	set->has_null = isnull;
+	if (isnull)
+		return;
+	a = DatumGetArrayTypeP(arr);
+	get_typlenbyvalalign(ARR_ELEMTYPE(a), &typlen, &byval, &align);
+	deconstruct_array(a, ARR_ELEMTYPE(a), typlen, byval, align, &elems, &nulls, &n);
+	set->vals = palloc(Max(n, 1) * sizeof(int64));
+	for (int i = 0; i < n; i++)
+	{
+		if (nulls[i])
+			set->has_null = true;
+		else if (set_value(ARR_ELEMTYPE(a), elems[i], sc, &set->vals[set->n]))
+			set->n++;
+		else
+			set->missing = true;
+	}
+	qsort(set->vals, set->n, sizeof(int64), sift_cmp_i64);
+	for (int i = 0; i < set->n; i++)
+		if (u == 0 || set->vals[u - 1] != set->vals[i])
+			set->vals[u++] = set->vals[i];
+	set->n = u;
+	set->empty = n == 0;
+}
+
+void
+sift_f2_scope_dim_sets_prepare(CustomScanState *css, const ScopeSpec *sp, const SiftF2Scope *sc, SiftScopeDimExec *dx)
+{
+	const List *exprs = ((CustomScan *) css->ss.ps.plan)->custom_exprs;
+	const int	base = sp->key_given + sp->nlo + sp->nhi;
+
+	for (int f = 0; f < sp->ndim_filters; f++)
+		if (sp->dim_filters[f].op == SDFLT_IN_SET)
+			prepare_set(ExecInitExpr(list_nth(exprs, base + (int) sp->dim_filters[f].ival), &css->ss.ps), css->ss.ps.ps_ExprContext, sc, &dx->sets[f]);
+}
+
+static bool
+set_has(const SiftScopeDimSet *set, int64 v)
+{
+	int			lo = 0,
+				hi = set->n;
+
+	while (lo < hi)
+	{
+		const int	mid = lo + (hi - lo) / 2;
+
+		if (set->vals[mid] == v)
+			return true;
+		if (set->vals[mid] < v)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	return false;
+}
+
+bool
+sift_f2_scope_dim_set_match(const SiftScopeDimSet *set, bool neg, SiftScopeDimKind kind, int64 v, bool *inexact)
+{
+	if (neg && set->empty && !set->has_null)
+		return true;
+	if (v == (kind == SIFT_SDIM_DICT ? SIFT_SCOPE_DIM_DICT_NULL : SIFT_SCOPE_DIM_NULL) || (neg && set->has_null))
+		return false;
+	if (kind == SIFT_SDIM_DICT && v == SIFT_SCOPE_DIM_DICT_UNSEEN && set->missing)
+	{
+		*inexact = true;
+		return false;
+	}
+	return set_has(set, v) != neg;
+}

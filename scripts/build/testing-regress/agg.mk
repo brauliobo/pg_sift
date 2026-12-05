@@ -186,6 +186,7 @@ TESTING_REGRESS += agg/scope/join_unnest_cost
 TESTING_REGRESS += agg/scope/key_count_and_key_rels
 TESTING_REGRESS += agg/scope/key_table
 TESTING_REGRESS += agg/scope/key_table_choice
+TESTING_REGRESS += agg/scope/layer_b_coverage
 TESTING_REGRESS += agg/scope/live_overlay
 TESTING_REGRESS += agg/scope/low_io_sparse_scan
 TESTING_REGRESS += agg/scope/member_array_limit

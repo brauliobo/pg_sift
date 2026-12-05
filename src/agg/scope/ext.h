@@ -48,5 +48,11 @@ extern bool sift_agg_scope_ec_equality(const EquivalenceClass *ec, Oid type);
 extern bool sift_agg_scope_unique_col(const RelOptInfo *rel, AttrNumber att, const EquivalenceClass *ec);
 extern bool sift_agg_scope_compile_dim_filter(ScopePlan *p, const Node *filter, int *fclause_out);
 extern bool sift_agg_scope_compile_dim_out_group(ScopePlan *p, Node *g);
+/* the layout dim a plain INT/BOOL/TEXT column or a shredded ->> TEXT leaf of the facts is (-1: none), and a filter on it */
+extern int	sift_agg_scope_scalar_dim(const ScopePlan *p, const Node *n, SiftScopeLayoutDimKind *kind_out);
+extern bool sift_agg_scope_add_dim_filter(ScopePlan *p, ScopeDimFilter flt);
+
+/* dim_set.c: dim = ANY(array) or dim <> ALL(array) of a value of the run, the array evaluated when the summary is read */
+extern bool sift_agg_scope_compile_dim_set(ScopePlan *p, const ScalarArrayOpExpr *sa);
 
 #endif							/* SIFT_AGG_SCOPE_EXT_H */

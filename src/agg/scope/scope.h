@@ -36,7 +36,8 @@ typedef enum ScopeDimFilterOp
 	SDFLT_ARR_FLAG_HAS = 3,
 	SDFLT_JOIN_KEYS = 4,
 	SDFLT_IS_NULL = 5,
-	SDFLT_IS_NOT_NULL = 6
+	SDFLT_IS_NOT_NULL = 6,
+	SDFLT_IN_SET = 7			/* dim = ANY(set), neg: dim <> ALL(set); ival: the set's position among dim_set_exprs */
 } ScopeDimFilterOp;
 
 typedef struct ScopeDimFilter
@@ -161,6 +162,7 @@ typedef struct ScopePlan
 	AttrNumber	dim_fk_att[SCOPE_DIM_JOINS_MAX];
 	Oid			dim_pk_type[SCOPE_DIM_JOINS_MAX];
 	List	   *dim_filter_exprs[SCOPE_DIM_JOINS_MAX];
+	List	   *dim_set_exprs;	/* the arrays of SDFLT_IN_SET, in the plan's exprs after the window bounds */
 	Path	   *key_path;		/* the keys of the relations joined to the scope key, one column (NULL: none) */
 } ScopePlan;
 

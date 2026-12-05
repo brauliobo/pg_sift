@@ -71,8 +71,8 @@ find_layout_dim(const ScopePlan *p, int col, int path, SiftScopeLayoutDimKind ki
 	return -1;
 }
 
-static bool
-add_dim_filter(ScopePlan *p, ScopeDimFilter flt)
+bool
+sift_agg_scope_add_dim_filter(ScopePlan *p, ScopeDimFilter flt)
 {
 	if (p->spec.ndim_filters >= SCOPE_DIM_FILTERS_MAX)
 		return false;
@@ -121,8 +121,8 @@ const_int_or_bool(const Const *c, int64 *out)
 }
 
 /* Match a dim expression: plain INT/BOOL/TEXT/VARCHAR Var or shredded JSONB ->> TEXT scalar */
-static int
-match_scalar_dim_expr(const ScopePlan *p, const Node *n, SiftScopeLayoutDimKind *kind_out)
+int
+sift_agg_scope_scalar_dim(const ScopePlan *p, const Node *n, SiftScopeLayoutDimKind *kind_out)
 {
 	const Node *bare = sift_agg_strip_relabel((Node *) n);
 
@@ -376,7 +376,7 @@ sift_agg_scope_compile_dim_filter(ScopePlan *p, const Node *filter, int *fclause
 	{
 		const NullTest *nt = (const NullTest *) clause;
 
-		if (nt->argisrow || (d = match_scalar_dim_expr(p, (const Node *) nt->arg, &kind)) < 0)
+		if (nt->argisrow || (d = sift_agg_scope_scalar_dim(p, (const Node *) nt->arg, &kind)) < 0)
 			return false;
 		p->spec.dim_mask |= UINT32_C(1) << d;
 		*fclause_out = SCOPE_FCLAUSE_DIM_MAKE(SCOPE_FCLAUSE_DIM_NULL, d, nt->nulltesttype == IS_NOT_NULL ? 1 : 0, 0);
@@ -437,7 +437,7 @@ sift_agg_scope_compile_dim_filter(ScopePlan *p, const Node *filter, int *fclause
 			l = r;
 			r = t;
 		}
-		if (!IsA(r, Const) || ((const Const *) r)->constisnull || (d = match_scalar_dim_expr(p, l, &kind)) < 0)
+		if (!IsA(r, Const) || ((const Const *) r)->constisnull || (d = sift_agg_scope_scalar_dim(p, l, &kind)) < 0)
 			return false;
 		if (kind == SIFT_SLDIM_INT)
 		{
@@ -504,7 +504,7 @@ sift_agg_scope_compile_dim_group(ScopePlan *p, Node *g)
 
 	if (p->spec.group_dim >= 0 || !agg_coll_det(exprCollation(g)))
 		return false;
-	d = match_scalar_dim_expr(p, g, &kind);
+	d = sift_agg_scope_scalar_dim(p, g, &kind);
 	if (d < 0)
 		return false;
 	p->spec.group_dim = d;
@@ -551,7 +551,7 @@ compile_key_exists_expr(ScopePlan *p, const Node *n, uint8 neg)
 	d = find_layout_dim(p, col, leaf + 1, SIFT_SLDIM_KEY_EXISTS);
 	if (d < 0)
 		return false;
-	return add_dim_filter(p, (ScopeDimFilter) {.dim = d,.op = SDFLT_KEY_EXISTS,.neg = neg,.ival = 1});
+	return sift_agg_scope_add_dim_filter(p, (ScopeDimFilter) {.dim = d,.op = SDFLT_KEY_EXISTS,.neg = neg,.ival = 1});
 }
 
 bool
@@ -565,10 +565,10 @@ sift_agg_scope_compile_dim_qual(ScopePlan *p, Expr *clause)
 
 		if (nt->argisrow)
 			return false;
-		d = match_scalar_dim_expr(p, (const Node *) nt->arg, &kind);
+		d = sift_agg_scope_scalar_dim(p, (const Node *) nt->arg, &kind);
 		if (d < 0)
 			return false;
-		return add_dim_filter(p, (ScopeDimFilter) {
+		return sift_agg_scope_add_dim_filter(p, (ScopeDimFilter) {
 			.dim = d,
 			.op = nt->nulltesttype == IS_NULL ? SDFLT_IS_NULL : SDFLT_IS_NOT_NULL
 		});
@@ -579,7 +579,7 @@ sift_agg_scope_compile_dim_qual(ScopePlan *p, Expr *clause)
 		const int	d = col > 0 ? find_layout_dim(p, col, 0, SIFT_SLDIM_INT) : -1;
 
 		if (d >= 0)
-			return add_dim_filter(p, (ScopeDimFilter) {.dim = d,.op = SDFLT_EQ_INT,.ival = 1});
+			return sift_agg_scope_add_dim_filter(p, (ScopeDimFilter) {.dim = d,.op = SDFLT_EQ_INT,.ival = 1});
 		return false;
 	}
 	if (IsA(clause, BoolExpr) && ((BoolExpr *) clause)->boolop == NOT_EXPR && list_length(((BoolExpr *) clause)->args) == 1)
@@ -593,13 +593,13 @@ sift_agg_scope_compile_dim_qual(ScopePlan *p, Expr *clause)
 
 			d = col > 0 ? find_layout_dim(p, col, 0, SIFT_SLDIM_INT) : -1;
 			if (d >= 0)
-				return add_dim_filter(p, (ScopeDimFilter) {.dim = d,.op = SDFLT_EQ_INT,.ival = 0});
+				return sift_agg_scope_add_dim_filter(p, (ScopeDimFilter) {.dim = d,.op = SDFLT_EQ_INT,.ival = 0});
 			return false;
 		}
 		if (compile_key_exists_expr(p, arg, 1))
 			return true;
 		if (match_arr_flag_call(p, arg, &d, &bit))
-			return add_dim_filter(p, (ScopeDimFilter) {.dim = d,.op = SDFLT_ARR_FLAG_HAS,.neg = 1,.ival = INT64_C(1) << bit});
+			return sift_agg_scope_add_dim_filter(p, (ScopeDimFilter) {.dim = d,.op = SDFLT_ARR_FLAG_HAS,.neg = 1,.ival = INT64_C(1) << bit});
 		return false;
 	}
 	if (IsA(clause, FuncExpr))
@@ -607,9 +607,11 @@ sift_agg_scope_compile_dim_qual(ScopePlan *p, Expr *clause)
 		int			d, bit;
 
 		if (match_arr_flag_call(p, (const Node *) clause, &d, &bit))
-			return add_dim_filter(p, (ScopeDimFilter) {.dim = d,.op = SDFLT_ARR_FLAG_HAS,.ival = INT64_C(1) << bit});
+			return sift_agg_scope_add_dim_filter(p, (ScopeDimFilter) {.dim = d,.op = SDFLT_ARR_FLAG_HAS,.ival = INT64_C(1) << bit});
 		return false;
 	}
+	if (IsA(clause, ScalarArrayOpExpr))
+		return sift_agg_scope_compile_dim_set(p, (const ScalarArrayOpExpr *) clause);
 	if (IsA(clause, OpExpr))
 	{
 		const OpExpr *op = (const OpExpr *) clause;
@@ -620,7 +622,7 @@ sift_agg_scope_compile_dim_qual(ScopePlan *p, Expr *clause)
 		if (compile_key_exists_expr(p, (const Node *) clause, 0))
 			return true;
 		if (match_arr_flag_call(p, (const Node *) clause, &d, &bit))
-			return add_dim_filter(p, (ScopeDimFilter) {.dim = d,.op = SDFLT_ARR_FLAG_HAS,.ival = INT64_C(1) << bit});
+			return sift_agg_scope_add_dim_filter(p, (ScopeDimFilter) {.dim = d,.op = SDFLT_ARR_FLAG_HAS,.ival = INT64_C(1) << bit});
 		if (list_length(op->args) != 2)
 			return false;
 		l = sift_agg_strip_relabel(linitial(op->args));
@@ -637,7 +639,7 @@ sift_agg_scope_compile_dim_qual(ScopePlan *p, Expr *clause)
 		}
 		if (!IsA(r, Const) || ((const Const *) r)->constisnull)
 			return false;
-		d = match_scalar_dim_expr(p, l, &kind);
+		d = sift_agg_scope_scalar_dim(p, l, &kind);
 		if (d < 0)
 			return false;
 		if (kind == SIFT_SLDIM_INT)
@@ -646,7 +648,7 @@ sift_agg_scope_compile_dim_qual(ScopePlan *p, Expr *clause)
 
 			if (!const_int_or_bool((const Const *) r, &iv))
 				return false;
-			return add_dim_filter(p, (ScopeDimFilter) {.dim = d,.op = SDFLT_EQ_INT,.neg = st == AGG_OP_NE,.ival = iv});
+			return sift_agg_scope_add_dim_filter(p, (ScopeDimFilter) {.dim = d,.op = SDFLT_EQ_INT,.neg = st == AGG_OP_NE,.ival = iv});
 		}
 		if (kind == SIFT_SLDIM_DICT)
 		{
@@ -656,7 +658,7 @@ sift_agg_scope_compile_dim_qual(ScopePlan *p, Expr *clause)
 			if (c->consttype != TEXTOID || (OidIsValid(op->inputcollid) && !get_collation_isdeterministic(op->inputcollid)))
 				return false;
 			str = TextDatumGetCString(c->constvalue);
-			return add_dim_filter(p, (ScopeDimFilter) {.dim = d,.op = SDFLT_EQ_STR,.neg = st == AGG_OP_NE,.str_idx = add_dim_str(p, str)});
+			return sift_agg_scope_add_dim_filter(p, (ScopeDimFilter) {.dim = d,.op = SDFLT_EQ_STR,.neg = st == AGG_OP_NE,.str_idx = add_dim_str(p, str)});
 		}
 	}
 	return false;
@@ -676,7 +678,7 @@ sift_agg_scope_compile_dim_joins(ScopePlan *p)
 
 		if (d < 0)
 			return false;
-		if (!add_dim_filter(p, (ScopeDimFilter) {.dim = d,.op = SDFLT_JOIN_KEYS,.ival = k}))
+		if (!sift_agg_scope_add_dim_filter(p, (ScopeDimFilter) {.dim = d,.op = SDFLT_JOIN_KEYS,.ival = k}))
 			return false;
 	}
 	p->spec.ndim_joins = p->ndim_rels;
@@ -902,7 +904,7 @@ sift_agg_scope_try_dim_compose(const SiftScopeOps *scope, PlannerInfo *root, Rel
 	int			rtis[2 + SCOPE_DIM_JOINS_MAX];
 	int			nr = 0, r = -1;
 
-	if (root->join_info_list != NIL || nrels < 3 || nrels > 2 + SCOPE_DIM_JOINS_MAX)
+	if (list_length(root->join_info_list) > 1 || nrels < 3 || nrels > 2 + SCOPE_DIM_JOINS_MAX)
 		return false;
 	while ((r = bms_next_member(rels, r)) >= 0)
 		rtis[nr++] = r;
@@ -918,7 +920,7 @@ sift_agg_scope_try_dim_compose(const SiftScopeOps *scope, PlannerInfo *root, Rel
 			bool		dims_ok = true;
 
 			if (pi == fi || p.pairs == NULL || p.pairs->joininfo != NIL ||
-				!sift_agg_scope_pairs_ok(&p) || !sift_agg_scope_pairs_joined(&p))
+				!sift_agg_scope_pairs_ok(&p) || !sift_agg_scope_pairs_joined(&p) || p.outer)
 				continue;
 			int			n_out_dims = 0;
 

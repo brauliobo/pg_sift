@@ -468,6 +468,18 @@ paths_exclusive(const SiftScopeLeg legs[2])
 	return exclusive;
 }
 
+/* The WHERE of the union but `COALESCE(g.member, m.member) IS NOT NULL`: a NULL member joins no fact */
+static List *
+member_quals(const Query *q, const Node *member)
+{
+	List	   *where = NIL;
+
+	foreach_ptr(Node, x, quals_of(q->jointree->quals))
+		if (!(IsA(x, NullTest) && ((NullTest *) x)->nulltesttype == IS_NOT_NULL && !((NullTest *) x)->argisrow && equal(((NullTest *) x)->arg, member)))
+			where = lappend(where, x);
+	return where;
+}
+
 /* g LEFT JOIN m ON m.group = g.group AND (the predicate of the via relation) WHERE g.key = K AND (the predicate of both paths), DISTINCT COALESCE(g.member, m.member) */
 static Query *
 match_left(const Query *q, const SiftScopeLeg legs[2])
@@ -475,7 +487,7 @@ match_left(const Query *q, const SiftScopeLeg legs[2])
 	const JoinExpr *j = q->jointree != NULL && list_length(q->jointree->fromlist) == 1 && IsA(linitial(q->jointree->fromlist), JoinExpr) ? linitial(q->jointree->fromlist) : NULL;
 	const CoalesceExpr *co = list_length(q->targetList) == 1 ? (const CoalesceExpr *) ((TargetEntry *) linitial(q->targetList))->expr : NULL;
 	List	   *on_via = NIL,
-			   *where = quals_of(q->jointree->quals);
+			   *where = member_quals(q, (const Node *) co);
 	bool		joined = false;
 	int			g,
 				m;
