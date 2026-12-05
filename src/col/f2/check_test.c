@@ -10,6 +10,8 @@
 #include "col/codec/codec.h"
 #include "col/f2/key_sig.h"
 #include "col/f2/key/marks.h"
+#include "col/f2/l0/href.h"
+#include "col/f2/l0/shard_dir.h"
 #include "col/f2/preagg/v2.h"
 #include "col/f2/store/store.h"
 #include "col/f2/test_int.h"
@@ -72,6 +74,29 @@ flip_chunk(Relation rel, const SiftPart *part, int col, uint32 off)
 	return psprintf("encoding %u", (unsigned) (ref->enc & SIFT_ENC_MASK));
 }
 
+/* The first micro-slab of the relation marked as a chain of references to heap tuples */
+static void
+slab_heapref(Relation rel)
+{
+	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
+
+	for (int i = 0; i < mr.n; i++)
+		if (mr.entries[i].l0_slab_blk != InvalidBlockNumber)
+		{
+			Buffer		buf = sift_blk_read(rel, mr.entries[i].l0_slab_blk, BUFFER_LOCK_EXCLUSIVE);
+			char	   *pg = BufferGetPage(buf);
+
+			if (sift_l0_page_is_dir(pg))
+				SIFT_L0_DIR(pg)->dir_flags |= SIFT_L0_DIR_HEAPREF;
+			else
+				SIFT_L0_SL(pg)->flags |= SIFT_L0_SLAB_HEAPREF;
+			MarkBufferDirty(buf);
+			UnlockReleaseBuffer(buf);
+			return;
+		}
+	elog(ERROR, "the relation has no micro-slab");
+}
+
 static const SiftPart *
 first_projection_part(Relation rel)
 {
@@ -129,7 +154,8 @@ first_wide_block(const SiftPart *part, Relation rel)
 
 /*
  * One byte xored where no checksum covers it, by target: 0, of the chunk of column col of the first granule of the first part, off bytes in; 1, the same of the first part of the first
- * projection; 2, byte off of the summary of the first scope (its section keeps a checksum and its sub-chunks theirs); 3, byte off of the payload of the first page of the first wide value
+ * projection; 2, byte off of the summary of the first scope (its section keeps a checksum and its sub-chunks theirs); 3, byte off of the payload of the first page of the first wide value;
+ * 4, the first micro-slab marked as references to heap tuples
  */
 Datum
 sift_test_check_flip(PG_FUNCTION_ARGS)
@@ -161,6 +187,9 @@ sift_test_check_flip(PG_FUNCTION_ARGS)
 			SiftPageGetData(BufferGetPage(buf))[off] ^= 0x55;
 			MarkBufferDirty(buf);
 			UnlockReleaseBuffer(buf);
+			break;
+		case 4:
+			slab_heapref(rel);
 			break;
 		default:
 			elog(ERROR, "no such target");
@@ -239,12 +268,36 @@ dist_set_broken(Rewrite *w, const SiftPreaggSecHdr *h, const SiftPreaggCubeDesc 
 				w->what = "a count past the values";
 				return true;
 			case SIFT_PDIST_DICT_BM:
-				ref->len--;
-				w->what = "a bitmap a byte short";
+				ref->len++;
+				w->what = "a bitmap a byte long";
 				return true;
 		}
 	}
 	return false;
+}
+
+/* A bitmap of codes whose last byte is zero cut by that byte, as hybrid compaction writes one of a dictionary that grew past the codes of its granule */
+static bool
+dist_bitmap_trimmed(Rewrite *w, const SiftPreaggSecHdr *h, const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *grp)
+{
+	for (uint32 d = 0; d < sift_pag_cell_ndist(cd); d++)
+	{
+		SiftPreaggDistRef *ref = (SiftPreaggDistRef *) sift_pag_dist(cd, grp, (int) d);
+
+		if (ref->mode == SIFT_PDIST_DICT_BM && ref->len > 1 && ((uint8 *) w->sec.data)[h->dist_off + ref->off + ref->len - 1] == 0)
+		{
+			ref->len--;
+			w->what = "a bitmap without its trailing zero byte";
+			return true;
+		}
+	}
+	return false;
+}
+
+static void
+preagg_dist_trimmed(Rewrite *w)
+{
+	preagg_cells(w, dist_bitmap_trimmed);
 }
 
 static void
@@ -347,10 +400,42 @@ tid_offset_short(Rewrite *w)
 	w->what = "the end of the addresses 8 bytes early";
 }
 
+/* The chunk of column col of the first granule read as a list of strings, and the checksum of the granule header sealed again over that encoding */
+static uint16
+str_list_enc(uint16 was)
+{
+	return (was & ~SIFT_ENC_MASK) | SIFT_CENC_STR_BLOCK;
+}
+
+static void
+granule_enc_str(Rewrite *w)
+{
+	SiftGranuleDesc gd;
+	SiftChunkRef *ref;
+
+	(void) sift_part_read_granule(w->rel, w->part, 0, &gd);
+	ref = &((SiftGranuleHeader *) (w->sec.data + gd.data_off))->chunks[w->col + 1];
+	w->what = psprintf("encoding %u to %u", (unsigned) (ref->enc & SIFT_ENC_MASK), (unsigned) SIFT_CENC_STR_BLOCK);
+	ref->enc = str_list_enc(ref->enc);
+}
+
+static void
+granule_dir_sealed(Rewrite *w)
+{
+	SiftGranuleDesc gd;
+	char	   *rec = sift_part_read_granule(w->rel, w->part, 0, &gd);
+	SiftGranuleHeader *h = (SiftGranuleHeader *) rec;
+
+	h->chunks[w->col + 1].enc = str_list_enc(h->chunks[w->col + 1].enc);
+	((SiftGranuleDesc *) w->sec.data)[0].crc32c = sift_crc32c(rec, offsetof(SiftGranuleHeader, chunks) + h->nchunks * sizeof(SiftChunkRef));
+}
+
 static const struct
 {
 	uint16		tag;
 	void		(*fn) (Rewrite *w);
+	uint16		tag2;
+	void		(*fn2) (Rewrite *w);
 }			rewrites[] = {
 	{SEC_ZONES, zones_nnull},
 	{SEC_PREAGG, preagg_dict_key},
@@ -358,6 +443,8 @@ static const struct
 	{SEC_DICTS, dicts_unsorted},
 	{SEC_KEY_MARKS, marks_low},
 	{SEC_TID_OFFSETS, tid_offset_short},
+	{SEC_PREAGG, preagg_dist_trimmed},
+	{SEC_GRANULES, granule_enc_str, SEC_GRANULE_DIR, granule_dir_sealed},
 };
 
 /* The first part written again, its section changed by the rewrite: the new part takes the place of the old one in the manifest */
@@ -385,10 +472,10 @@ rewrite_part(Relation rel, int mode, int col)
 		uint64		len;
 		char	   *data = sift_part_read_section(rel, part, part->secdir[i].tag, &len);
 
-		if (part->secdir[i].tag == rewrites[mode].tag)
+		if (part->secdir[i].tag == rewrites[mode].tag || (rewrites[mode].fn2 != NULL && part->secdir[i].tag == rewrites[mode].tag2))
 		{
 			w.sec = (StringInfoData) {.data = data,.len = (int) len,.maxlen = (int) len};
-			rewrites[mode].fn(&w);
+			(part->secdir[i].tag == rewrites[mode].tag ? rewrites[mode].fn : rewrites[mode].fn2) (&w);
 			data = w.sec.data;
 			len = w.sec.len;
 		}

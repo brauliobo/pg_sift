@@ -100,38 +100,53 @@ is_word(const uint8 *p, uint32 len, const char *w)
  * A decimal text as sign, exponent and digits: the value is 0.d1d2...dn * 10^e with d1 not 0, as the digits of the text with the zeros at both ends taken off. The sign tag orders
  * -Infinity < negative < zero < positive < Infinity < NaN; the bytes after the tag of a negative number are complemented, which reverses their order.
  */
+static bool
+is_special(const uint8 *p, uint32 len)
+{
+	return is_word(p, len, "NaN") || is_word(p, len, "Infinity") || is_word(p, len, "+Infinity") || is_word(p, len, "-Infinity");
+}
+
+/* The sign, the integer digits [ip, ie) and the fraction digits [fp, fe) of a decimal text: false when the text is not one */
+static bool
+numeric_spans(const uint8 *p, uint32 len, bool *neg, uint32 *ip, uint32 *ie, uint32 *fp, uint32 *fe)
+{
+	uint32		i = 0;
+
+	*neg = false;
+	if (i < len && (p[i] == '-' || p[i] == '+'))
+		*neg = p[i++] == '-';
+	*ip = i;
+	while (i < len && p[i] >= '0' && p[i] <= '9')
+		i++;
+	*ie = i;
+	*fp = *fe = i;
+	if (i < len && p[i] == '.')
+	{
+		*fp = ++i;
+		while (i < len && p[i] >= '0' && p[i] <= '9')
+			i++;
+		*fe = i;
+	}
+	return i == len && (*ie != *ip || *fe != *fp);
+}
+
 static void
 enc_numeric(Emit *e, const uint8 *p, uint32 len)
 {
-	uint32		i = 0,
-				ip,
+	uint32		ip,
 				ie,
 				fp,
 				fe;
-	bool		neg = false;
+	bool		neg;
 	int32		exp10;
 	uint8		saved = e->xor;
 
-	if (is_word(p, len, "NaN") || is_word(p, len, "Infinity") || is_word(p, len, "+Infinity") || is_word(p, len, "-Infinity"))
+	if (is_special(p, len))
 	{
 		put(e, is_word(p, len, "NaN") ? 0xF0 : p[0] == '-' ? 0x20 : 0xE0);
 		return;
 	}
-	if (i < len && (p[i] == '-' || p[i] == '+'))
-		neg = p[i++] == '-';
-	ip = i;
-	while (i < len && p[i] >= '0' && p[i] <= '9')
-		i++;
-	ie = i;
-	fp = fe = i;
-	if (i < len && p[i] == '.')
-	{
-		fp = ++i;
-		while (i < len && p[i] >= '0' && p[i] <= '9')
-			i++;
-		fe = i;
-	}
-	SIFT_INVARIANT(i == len && (ie != ip || fe != fp), "malformed numeric key value");
+	SIFT_INVARIANT(numeric_spans(p, len, &neg, &ip, &ie, &fp, &fe), "malformed numeric key value");
 	while (ip < ie && p[ip] == '0')
 		ip++;
 	while (fe > fp && p[fe - 1] == '0')
@@ -165,6 +180,24 @@ enc_numeric(Emit *e, const uint8 *p, uint32 len)
 		put(e, (uint8) (p[k] - '0' + 1));
 	put(e, 0x00);
 	e->xor = saved;
+}
+
+bool
+sift_key_val_encodable(const SiftKeyCol *c, const SiftKeyVal *v)
+{
+	bool		neg;
+	uint32		ip,
+				ie,
+				fp,
+				fe;
+
+	if (v->isnull)
+		return true;
+	if (c->kind == SIFT_KK_UUID)
+		return v->len == 16;
+	if (c->kind == SIFT_KK_NUMERIC)
+		return is_special(v->p, v->len) || numeric_spans(v->p, v->len, &neg, &ip, &ie, &fp, &fe);
+	return true;
 }
 
 uint32

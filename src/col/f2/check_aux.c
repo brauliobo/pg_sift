@@ -216,7 +216,7 @@ dict_strings(const SiftAuxPart *p, uint16 col)
 	return p->dict_n != NULL && col < p->ncols ? p->dict_n[col] : 0;
 }
 
-/* A set of distinct values of the codes of a dictionary of n strings, or of integers: ascending, inside the dictionary, of the length its mode makes */
+/* A set of distinct values of the codes of a dictionary of n strings, or of integers: ascending, inside the dictionary, of the length its mode makes (a bitmap may omit its trailing zero bytes) */
 static const char *
 check_dist_set(const SiftAuxPart *p, const SiftPreaggDistRef *ref, const uint8 *set, uint16 leaf)
 {
@@ -229,8 +229,8 @@ check_dist_set(const SiftAuxPart *p, const SiftPreaggDistRef *ref, const uint8 *
 		case SIFT_PDIST_OVERFLOW:
 			return ref->len == 0 ? NULL : "an empty or overflowed set of distinct values of the pre-aggregates holds bytes";
 		case SIFT_PDIST_DICT_BM:
-			if (n == 0 || ref->len != (n + 7) / 8 || ((n & 7) != 0 && (set[ref->len - 1] >> (n & 7)) != 0))
-				return "a bitmap of distinct codes of the pre-aggregates is not one bit for each string of the dictionary";
+			if (n == 0 || ref->len == 0 || ref->len > (n + 7) / 8 || (ref->len == (n + 7) / 8 && (n & 7) != 0 && (set[ref->len - 1] >> (n & 7)) != 0))
+				return "a bitmap of distinct codes of the pre-aggregates holds a bit past the strings of the dictionary";
 			return NULL;
 		case SIFT_PDIST_U32_LIST:
 			if (n == 0 || ref->len == 0 || ref->len % sizeof(uint32) != 0 || ref->len / sizeof(uint32) > SIFT_PAG_DIST_LIST_MAX)

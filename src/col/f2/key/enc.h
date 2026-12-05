@@ -65,6 +65,9 @@ typedef struct SiftKeyVal
 /* A spec the marks can be made with: false for a column count, a stride or a kind that is none */
 extern bool sift_key_spec_valid(const SiftKeySpec *s);
 
+/* A value of column c the encoding can take: false for a malformed numeric text or a uuid that is not 16 bytes, what a damaged part can decode to */
+extern bool sift_key_val_encodable(const SiftKeyCol *c, const SiftKeyVal *v);
+
 /*
  * The encoding of a value of column c, at most cap bytes of it written to out: the number of bytes written. *truncated is set when the value takes more than cap (it is not cleared otherwise).
  * A malformed numeric text or a uuid that is not 16 bytes is an error.
