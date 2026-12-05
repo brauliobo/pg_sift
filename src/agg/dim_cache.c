@@ -263,7 +263,7 @@ identity(const PlanState *ps, const DimScan *s, const SiftAggXDim *xd, const Sif
 	StringInfoData id;
 
 	initStringInfo(&id);
-	appendStringInfo(&id, "%u:%u:%u:%d:%d:%d:%d%d%d%d%d", RelationGetRelid(s->heap), GetUserId(), s->indexid, sh->mode, sh->nkeys, sh->npay, sh->left, sh->on, sh->lo_inc,
+	appendStringInfo(&id, "%u:%u:%u:%d:%d:%d:%d%d%d%d", RelationGetRelid(s->heap), GetUserId(), s->indexid, sh->mode, sh->nkeys, sh->npay, sh->on, sh->lo_inc,
 					 sh->hi_inc, sh->sparse);
 	for (int k = 0; k < sh->nkeys; k++)
 		appendStringInfo(&id, "|%d:%s", sh->kcls[k], nodeToString(scan_expr(ps, xd->kcol[k])));

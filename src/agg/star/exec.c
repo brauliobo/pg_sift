@@ -53,17 +53,11 @@ is_range(const SiftStarShape *sh)
 	return sift_star_period(sh->mode);
 }
 
-static inline bool
-keeps_fact(const SiftStarShape *sh)
-{
-	return sift_star_keeps_fact(sh->mode) || (is_range(sh) && sh->left);
-}
-
 /* an unmatched fact row is one pair with no dimension row: not when a condition of the pairs decides, which also needs the matched rows' pairs */
 static inline bool
 is_left(const SiftStarShape *sh)
 {
-	return !sh->on && keeps_fact(sh);
+	return !sh->on && sift_star_keeps_fact(sh->mode);
 }
 
 void

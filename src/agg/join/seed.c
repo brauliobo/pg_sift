@@ -54,7 +54,7 @@ rel_outputs(const RelOptInfo *rel, const Var *v)
 static bool
 payload_before(const SiftAggJoinShape *sh, int d, int dim)
 {
-	return d == SIFT_AGG_SERIES_DIM || (d < dim && (sh->dim[d].mode == SAGG_J_INNER_EQUI || sh->dim[d].mode == SAGG_J_LEFT_EQUI || sh->dim[d].mode == SAGG_J_RANGE_SMALL));
+	return d == SIFT_AGG_SERIES_DIM || (d < dim && (sh->dim[d].mode == SAGG_J_INNER_EQUI || sh->dim[d].mode == SAGG_J_LEFT_EQUI || sh->dim[d].mode == SAGG_J_RANGE_SMALL || sh->dim[d].mode == SAGG_J_RANGE_LEFT));
 }
 
 /* the column of the probing side a key is: of the index, of the unnest's element, or a payload column of an earlier dimension */

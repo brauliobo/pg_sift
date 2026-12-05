@@ -6,6 +6,7 @@
 #include "nodes/pathnodes.h"
 #include "optimizer/clauses.h"
 #include "optimizer/cost.h"
+#include "optimizer/joininfo.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
 #include "optimizer/paths.h"
@@ -53,7 +54,19 @@ preserved_dim(SiftAggJoinShape *sh, Relids rels, SiftAggJoinMode mode, const Spe
 	return true;
 }
 
-/* the special join of the statement as a dimension: a left join to a relation, the relation a RIGHT or FULL join keeps, the relations under a semi or anti join; false for any other */
+/* the nullable side of a LEFT join is an inner join of relations of the statement (f LEFT JOIN (d1 JOIN d2 ON ..) ON ..): no other special join is within it */
+static bool
+inner_join_in(PlannerInfo *root, const SpecialJoinInfo *sj, Relids rest)
+{
+	if (bms_membership(sj->min_righthand) != BMS_MULTIPLE || !bms_is_subset(sj->min_righthand, rest) || !bms_equal(sj->min_righthand, sj->syn_righthand))
+		return false;
+	foreach_node(SpecialJoinInfo, o, root->join_info_list)
+		if (o != sj && bms_overlap(bms_union(o->min_lefthand, o->min_righthand), sj->syn_righthand))
+			return false;
+	return true;
+}
+
+/* the special join of the statement as a dimension: a left join to a relation or an inner join of relations, the relation a RIGHT or FULL join keeps, the relations under a semi or anti join; false for any other */
 static bool
 special_dim(PlannerInfo *root, SiftAggJoinShape *sh, const SpecialJoinInfo *sj, Relids rest)
 {
@@ -65,7 +78,7 @@ special_dim(PlannerInfo *root, SiftAggJoinShape *sh, const SpecialJoinInfo *sj, 
 	switch (sj->jointype)
 	{
 		case JOIN_LEFT:
-			if (single_in(r, rest))
+			if (single_in(r, rest) || inner_join_in(root, sj, rest))
 				return sift_agg_join_add_dim(sh, r, SAGG_J_LEFT_EQUI);
 			if (single_in(l, rest) && bms_equal(bms_intersect(sj->syn_righthand, before), bms_del_members(bms_copy(before), l)))
 				return preserved_dim(sh, l, SAGG_J_RIGHT_EQUI, sj, true);
@@ -237,6 +250,43 @@ fold_dim_functions(PlannerInfo *root, SiftAggJoinShape *sh, Relids funcs, Relids
 	return true;
 }
 
+/* a clause or an equivalence joins relation r to one of the relations reached */
+static bool
+joined_to(PlannerInfo *root, int r, Relids reached)
+{
+	int			m = -1;
+
+	while ((m = bms_next_member(reached, m)) >= 0)
+		if (root->simple_rel_array[m] != NULL && have_relevant_joinclause(root, root->simple_rel_array[r], root->simple_rel_array[m]))
+			return true;
+	return false;
+}
+
+/*
+ * the inner dimensions in the order their joins reach them from the fact table (a snowflake's d1 before the d2 it joins), whatever the order of the FROM list: a key is probed by the
+ * relations before its dimension. Of those reached at once, and of those no join reaches, the order of the relations
+ */
+static void
+order_by_reach(PlannerInfo *root, const SiftAggJoinShape *sh, const int *rs, int n, int *out)
+{
+	Relids		reached = bms_make_singleton(sh->fact->relid);
+	bool		taken[SIFT_STAR_MAX_DIMS] = {0};
+
+	if (sh->elem != NULL)
+		reached = bms_add_member(reached, sh->elem->relid);
+	for (int i = 0; i < n; i++)
+	{
+		int			pick = -1;
+
+		for (int j = 0; j < n && (pick < 0 || !joined_to(root, rs[pick], reached)); j++)
+			if (!taken[j] && (pick < 0 || joined_to(root, rs[j], reached)))
+				pick = j;
+		taken[pick] = true;
+		out[i] = rs[pick];
+		reached = bms_add_member(reached, rs[pick]);
+	}
+}
+
 bool
 sift_agg_join_make_dims(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 {
@@ -244,6 +294,8 @@ sift_agg_join_make_dims(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 	Relids		funcs = NULL,
 				ojs = NULL;
 	SiftAggJoinDim		inner[SIFT_STAR_MAX_DIMS];
+	int			rs[SIFT_STAR_MAX_DIMS],
+				order[SIFT_STAR_MAX_DIMS];
 	List	   *filters = NIL;
 	Relids		filtering = NULL;
 	int			ni = 0,
@@ -287,8 +339,11 @@ sift_agg_join_make_dims(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 	{
 		if (sh->nd + ni >= SIFT_STAR_MAX_DIMS)
 			return false;
-		inner[ni++] = (SiftAggJoinDim) {.rels = filtered_rels(r, filters),.mode = SAGG_J_INNER_EQUI};
+		rs[ni++] = r;
 	}
+	order_by_reach(root, sh, rs, ni, order);
+	for (int i = 0; i < ni; i++)
+		inner[i] = (SiftAggJoinDim) {.rels = filtered_rels(order[i], filters),.mode = SAGG_J_INNER_EQUI};
 	memmove(&sh->dim[ni], &sh->dim[0], sh->nd * sizeof(SiftAggJoinDim));
 	memcpy(&sh->dim[0], inner, ni * sizeof(SiftAggJoinDim));
 	sh->nd += ni;

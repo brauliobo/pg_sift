@@ -42,6 +42,9 @@
 
 static planner_hook_type prev_planner_hook;
 
+/* the most copies of the body of a shared CTE that inlining the shared CTEs over it makes, as the product of their readers: a chain of them grows by that product a level */
+#define CTE_MAX_COPIES	4
+
 /* PostgreSQL's fuzz factor of path costs (STD_FUZZ_FACTOR, optimizer/util/pathnode.c): its planner takes plans this close as costing the same */
 #define CTE_COST_FUZZ	1.01
 
@@ -67,7 +70,7 @@ typedef struct CteRead
 {
 	CteKey		key;
 	bool		scannable;
-	bool		shared_dependency;
+	int			copies;			/* the copies of the shared CTEs below that inlining them makes of one copy of this body (1: none) */
 } CteRead;
 
 typedef struct RelRead
@@ -90,7 +93,7 @@ typedef struct ScanWalk
 	ScanMemo   *memo;
 	List	   *outer;
 	bool		scannable;
-	bool		shared_dependency;
+	int			copies;
 } ScanWalk;
 
 static bool reads_scannable_walker(Node *n, ScanWalk *w);
@@ -111,13 +114,14 @@ cte_read(ScanMemo *memo, List *outer, const CteKey *key)
 
 	if (!exists)
 	{
-		ScanWalk w = {.memo = memo, .outer = list_copy(outer)};
+		ScanWalk w = {.memo = memo, .outer = list_copy(outer), .copies = 1};
 
-		read->scannable = read->shared_dependency = false;
+		read->scannable = false;
+		read->copies = 1;
 		reads_scannable_walker(key->cte->ctequery, &w);
 		list_free(w.outer);
 		read->scannable = w.scannable;
-		read->shared_dependency = w.shared_dependency;
+		read->copies = w.copies;
 	}
 	return read;
 }
@@ -172,7 +176,7 @@ cte_reference(ScanWalk *w, const RangeTblEntry *rte)
 		list_free(with);
 	}
 	w->scannable |= read->scannable;
-	w->shared_dependency |= (read->scannable && key.cte->cterefcount > 1) || read->shared_dependency;
+	w->copies = Max(w->copies, Min(read->copies * (read->scannable ? Max(key.cte->cterefcount, 1) : 1), CTE_MAX_COPIES + 1));
 }
 
 static bool
@@ -191,7 +195,7 @@ reads_scannable_walker(Node *n, ScanWalk *w)
 			const CteRead *read = cte_read(w->memo, w->outer, &key);
 
 			w->scannable |= read->scannable;
-			w->shared_dependency |= read->shared_dependency;
+			w->copies = Max(w->copies, read->copies);
 		}
 		query_tree_walker((Query *) n, reads_scannable_walker, w, QTW_EXAMINE_RTES_BEFORE | QTW_IGNORE_CTE_SUBQUERIES);
 		w->outer = list_delete_last(w->outer);
@@ -219,7 +223,7 @@ reads_scannable_walker(Node *n, ScanWalk *w)
 
 /*
  * a CTE that PostgreSQL keeps as a shared copy, over a table an aggregate scan reads, that locks no row and whose inline plan raises what the copy raises (agg/plan/cte_read.h);
- * PostgreSQL itself refuses to inline the volatile, writing and self-referencing ones
+ * inlined with the shared CTEs below it, its readers make at most CTE_MAX_COPIES copies of a body (c1 read twice, by c2 read twice, inline; a third level does not). PostgreSQL itself refuses to inline the volatile, writing and self-referencing ones
  */
 static bool
 shared_cte(const CommonTableExpr *cte, const Query *owner, Query *top, ScanMemo *memo)
@@ -230,7 +234,7 @@ shared_cte(const CommonTableExpr *cte, const Query *owner, Query *top, ScanMemo 
 
 	return !cte->cterecursive && cte->ctematerialized != CTEMaterializeNever && (cte->cterefcount > 1 || cte->ctematerialized == CTEMaterializeAlways) &&
 		body->commandType == CMD_SELECT && body->rowMarks == NIL && read != NULL && read->scannable &&
-		(cte->cterefcount <= 1 || !read->shared_dependency) &&
+		(cte->cterefcount <= 1 || cte->cterefcount * read->copies <= CTE_MAX_COPIES) &&
 		(sift_cte_readers_raise_alike(top, owner, cte, SIFT_CTE_READERS_TAKE) || sift_cte_readers_raise_alike(top, owner, cte, SIFT_CTE_READERS_EVALUATE));
 }
 
@@ -480,7 +484,7 @@ clear_cte_memo(ScanMemo *memo)
 static void
 inline_ctes(Query *q, CteWalk *w, bool scope_only)
 {
-	ScanWalk	scan = {.memo = w->memo};
+	ScanWalk	scan = {.memo = w->memo, .copies = 1};
 
 	w->top = q;
 	w->scope_only = scope_only;
@@ -590,7 +594,7 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	if (!sift_enable_agg || parse->rowMarks != NIL || parse->hasModifyingCTE || parse->commandType == CMD_UTILITY)
 		return plan_query(SIFT_PLANNER_ARGS(parse));
 	memo.rels = scan_memo_table("sift scannable relations", sizeof(Oid), sizeof(RelRead));
-	scan = (ScanWalk) {.memo = &memo};
+	scan = (ScanWalk) {.memo = &memo, .copies = 1};
 	reads_scannable_walker((Node *) parse, &scan);
 	if (!scan.scannable)
 	{
