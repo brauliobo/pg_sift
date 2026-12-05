@@ -27,6 +27,7 @@
 #include "core/maint/pace.h"
 #include "core/maint/pacer.h"
 #include "core/quarantine/quarantine.h"
+#include "core/sift.h"
 #include "core/waits.h"
 #include "core/worker.h"
 
@@ -293,17 +294,28 @@ worker_term(SIGNAL_ARGS)
 #endif
 }
 
+/* Runs at exit, where an error would skip the exit callbacks after it: an error of the kick (out of memory) is dropped, and the launcher starts the waiting workers at its next nap */
 static void
 worker_exit_cb(int code, Datum arg pg_attribute_unused())
 {
-	if (!worker_connected)
+	HOLD_INTERRUPTS();
+	SIFT_PG_TRY_QUIET();
 	{
-		sift_maint_worker_unconnected(table, &sift_maint_server_host, worker_ticket, worker_db, worker_terminated);
-		return;
+		if (!worker_connected)
+			sift_maint_worker_unconnected(table, &sift_maint_server_host, worker_ticket, worker_db, worker_terminated);
+		else
+		{
+			sift_maint_release_pid(table, &sift_maint_server_host, MyProcPid, code != 0 && !worker_terminated);
+			sift_maint_worker_exit(table, worker_ticket.worker, MyProcPid);
+			(void) sift_maint_kick(table, &sift_maint_server_host);
+		}
 	}
-	sift_maint_release_pid(table, &sift_maint_server_host, MyProcPid, code != 0 && !worker_terminated);
-	sift_maint_worker_exit(table, worker_ticket.worker, MyProcPid);
-	sift_maint_kick(table, &sift_maint_server_host);
+	SIFT_PG_CATCH_QUIET();
+	{
+		FlushErrorState();
+	}
+	SIFT_PG_END_TRY_QUIET();
+	RESUME_INTERRUPTS();
 }
 
 static void
