@@ -75,7 +75,7 @@ typedef struct SiftColTrackEntry
 	Oid			trigger;
 	Oid			index;
 	uint64		generation;
-	const SiftColFormatOps *ops;
+	const SiftColFormatOps *ops;	/* NULL: the index is out of service, its writes are skipped */
 	MemoryContext cx;
 	void	   *state;
 	void		(*release) (void *);

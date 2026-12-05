@@ -61,6 +61,7 @@ typedef struct TrackTarget
 	EState	   *estate;
 	TupleTableSlot *slot;
 	ExprState  *pred;
+	AttrNumber	journal_att;	/* the column of the table that is the key of the journal of the index: every version a statement ends is told to it (InvalidAttrNumber: no journal) */
 } TrackTarget;
 
 typedef struct TrackCtx
@@ -71,8 +72,6 @@ typedef struct TrackCtx
 	MemoryContext cx;
 	bool		busy;
 	bool		live;
-	bool		journal;		/* the index keeps a key journal: every version a statement ends is told to it, by the column of the table that is its key */
-	AttrNumber	journal_att;
 	TrackTarget own;
 	TrackTarget copy;			/* the copy a REINDEX CONCURRENTLY builds of the index, ready and not valid yet (InvalidOid: none): it hears every version the index hears until the swap */
 	MemoryContext diff_cx;		/* what the diff of one update copies of its tuples: reset after each */
@@ -125,6 +124,7 @@ ctx_key_columns(TrackTarget *t, MemoryContext cx, Relation index, Relation heap)
 	t->stage = sift_stage_get(index, &f->spec);
 	t->cells = MemoryContextAllocZero(cx, f->ncols * sizeof(SiftCell));
 	t->direct = RelationGetIndexPredicate(index) == NIL;
+	t->journal_att = sift_f2_journal_on(index) ? sift_f2_journal_key(index) : InvalidAttrNumber;
 	r = sift_col_rel(index);
 	for (int k = 0; k < f->nkey; k++)
 	{
@@ -184,8 +184,6 @@ ctx_make(TrackCtx *ctx, const SiftColTrackEntry *entry, TriggerData *td)
 			Oid			copy;
 
 			ctx->diff_cx = sift_mem_allocset_create(ctx->cx, "sift_col track diff");
-			ctx->journal = sift_f2_journal_on(index);
-			ctx->journal_att = ctx->journal ? sift_f2_journal_key(index) : InvalidAttrNumber;
 			ctx_key_columns(&ctx->own, ctx->cx, index, td->tg_relation);
 			copy = concurrent_copy(td->tg_relation, entry->index);
 			if (OidIsValid(copy))
@@ -442,13 +440,20 @@ stage_for(TrackTarget *t, MemoryContext diff_cx, TriggerData *td, const ItemPoin
 }
 
 static void
+journal_ended(const TrackTarget *t, Relation heap, HeapTuple old)
+{
+	if (t->journal_att != InvalidAttrNumber)
+		sift_f2_journal_ended(t->index, t->journal_att, heap, old);
+}
+
+static void
 track_row(TrackCtx *ctx, TriggerData *td)
 {
 	HeapTuple	old = td->tg_trigtuple;
 	ItemPointerData tid;
 
-	if (ctx->journal)
-		sift_f2_journal_ended(ctx->own.index, ctx->journal_att, td->tg_relation, old);
+	journal_ended(&ctx->own, td->tg_relation, old);
+	journal_ended(&ctx->copy, td->tg_relation, old);
 	if (TRIGGER_FIRED_BY_UPDATE(td->tg_event) && HeapTupleHeaderIsHeapOnly(td->tg_newtuple->t_data))
 		return;
 	tid = old->t_self;

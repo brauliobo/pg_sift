@@ -177,7 +177,7 @@ sift_f2_connect_build(Relation heap, Relation index)
 	Oid			origin = RelationGetRelid(index);
 	bool		wanted = sift_conn_children(origin) != NIL;
 
-	if (!wanted && (origin = sift_col_swap_origin(heap, index, true)) != InvalidOid)
+	if (!wanted && (origin = sift_col_swap_origin(heap, index, false)) != InvalidOid)
 		wanted = sift_conn_children(origin) != NIL;
 	if (wanted && sift_col_track_on(index))
 		(void) sift_f2_journal_make(heap, index);

@@ -166,6 +166,7 @@ TESTING_REGRESS += col/read_ahead
 TESTING_REGRESS += col/refresh
 TESTING_REGRESS += col/reindex/from_index
 TESTING_REGRESS += col/reindex/heap_reads
+TESTING_REGRESS += col/reindex/long_names
 TESTING_REGRESS += col/relcache_inval
 TESTING_REGRESS += col/reloption_aliases
 TESTING_REGRESS += col/removed_options
