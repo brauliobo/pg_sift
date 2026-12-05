@@ -144,6 +144,8 @@ agg_cubeable(const SiftAggSpec *spec, const SiftAggCall *a, bool sketches, bool 
 	const SiftAggClass cls = sift_agg_class(a->arg.typid);
 	SiftAggLinear lin;
 
+	if (a->kind == SAGG_GROUPING)
+		return true;
 	if (a->nxcols != 0 || a->arg.src != SAGG_SRC_ATTR || (!paths && a->arg.jleaf > 0))
 		return false;
 	if (a->arg.derive > 0)
@@ -169,27 +171,26 @@ agg_cubeable(const SiftAggSpec *spec, const SiftAggCall *a, bool sketches, bool 
 }
 
 static bool
-key_cubeable(const SiftAggSpec *spec, int i, bool paths)
+key_cubeable(const SiftAggSpec *spec, int i, bool paths, bool sets)
 {
 	const SiftAggCol *k = &spec->key[i];
 	const SiftAggClass cls = sift_agg_class(k->typid);
 
-	for (int b = 0; b < spec->nbins; b++)
-		if (spec->bin[b].key == i)
-			return false;
+	if (!sets && sift_agg_key_bin(spec, i) != NULL)
+		return false;
 	return k->src == SAGG_SRC_ATTR && (k->jleaf == 0 || (paths && k->jmember == 0 && !k->jtype)) && k->derive == 0 && (cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_BOOL || cls == SAGG_C_TEXT) && !sift_agg_key_generic(spec, k);
 }
 
 bool
 sift_agg_key_cubeable(const SiftAggSpec *spec, int i)
 {
-	return key_cubeable(spec, i, false);
+	return key_cubeable(spec, i, false, false);
 }
 
 static bool
-spec_cube_aggs(const SiftAggSpec *spec, bool sketches, bool paths)
+spec_cube_aggs(const SiftAggSpec *spec, bool sketches, bool paths, bool sets)
 {
-	if (spec->nsets != 0 || spec->nfuncs != 0 || spec->ext != NULL || spec->text_queries != NIL || spec->jsonqual != NIL || spec->constant_groups ||
+	if (((spec->nsets != 0 || spec->nfuncs != 0) && !sets) || spec->ext != NULL || spec->text_queries != NIL || spec->jsonqual != NIL || spec->constant_groups ||
 		spec->lock_k != 0 || spec->rows || spec->affine || spec->scope_weights != NULL || spec->naggs < 1)
 		return false;
 	for (int j = 0; j < spec->naggs; j++)
@@ -201,14 +202,14 @@ spec_cube_aggs(const SiftAggSpec *spec, bool sketches, bool paths)
 bool
 sift_agg_spec_cube_aggs(const SiftAggSpec *spec, bool sketches)
 {
-	return spec_cube_aggs(spec, sketches, false);
+	return spec_cube_aggs(spec, sketches, false, false);
 }
 
 bool
-sift_agg_spec_cubeable(const SiftAggSpec *spec, bool sketches, bool paths)
+sift_agg_spec_cubeable(const SiftAggSpec *spec, bool sketches, bool paths, bool sets)
 {
 	for (int i = 0; i < spec->nkeys; i++)
-		if (!key_cubeable(spec, i, paths))
+		if (!key_cubeable(spec, i, paths, sets))
 			return false;
-	return spec_cube_aggs(spec, sketches, paths);
+	return spec_cube_aggs(spec, sketches, paths, sets);
 }

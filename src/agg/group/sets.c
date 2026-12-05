@@ -12,14 +12,13 @@
 #include "agg/gpu/scan.h"
 #include "agg/group/int.h"
 
-/* Counts, sums and averages of integers and numerics, minima and maxima: float sums would add in another order than the rows came in, the others keep what does not add */
+/* Counts, sums and averages of integers and numerics, minima and maxima, under a FILTER or not (a group of the set summed from has the rows of each of its groups whether
+ * or not they pass the clause, and the state of an aggregate holds only those that do): float sums would add in another order than the rows came in, the others keep what does not add */
 static bool
 fold_agg(const SiftAggCall *a)
 {
 	const SiftAggClass c = sift_agg_col_class(&a->arg);
 
-	if (a->fclause != 0)
-		return false;
 	switch (a->kind)
 	{
 		case SAGG_COUNT_STAR:

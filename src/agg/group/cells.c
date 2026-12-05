@@ -139,31 +139,17 @@ sift_agg_group_update_cells(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *co
 	cells_update(g, bs, keyvec, argvec, acc);
 }
 
+/* The distinct values of n cells, as update_dist_cells takes them with no FILTER to evaluate */
 void
 sift_agg_group_merge_dist(SiftAggGroup *g, int agg, SiftVec *const *keyvec, SiftVec *arg, uint16 n)
 {
-	AggSet	   *set = &g->set[0];
-	MemoryContext old = MemoryContextSwitchTo(g->cx);
 	SiftVec   **argvec = palloc0(Max(g->spec->naggs, 1) * sizeof(SiftVec *));
 	SiftBatchSel bs;
 
-	SIFT_INVARIANT(!g->frozen, "distinct values of cells reached a table that sends the rows of its other groups away");
 	all_rows(&bs, n);
 	argvec[agg] = arg;
-	g->frows = NULL;
-	if (set->nk > 0)
-	{
-		group_table_only(g, set);
-		group_grouped_slots(g, set, sift_aggk->mask_to_sel16(g->sel, bs.mask, n), cell_keys(g, keyvec, &bs));
-	}
-	dist_nan(g, set, agg, arg, set->nk == 0 ? bs.mask : NULL, n, n);
-	if (set->nk == 0)
-		group_dist_plain(g, set, agg, n, bs.mask, argvec);
-	else
-		group_dist_group_rows(g, set, agg, argvec, n);
+	sift_agg_group_update_dist_cells(g, agg, &bs, keyvec, argvec, false);
 	pfree(argvec);
-	group_spill_if_over(g);
-	MemoryContextSwitchTo(old);
 }
 
 void

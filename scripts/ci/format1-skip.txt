@@ -203,3 +203,5 @@ installcheck-agg/planner_jsonb_cte
 installcheck-agg/plan/track_a_complex_joins
 # The SOTA end-to-end suite builds a scope, a BM25 index and native tables on one fixture, and asserts the Format 2 plans of each phase.
 installcheck-agg/sota_* tap-shell-agg/sota_plan_latency
+# SEC_PREAGG cubes answering FILTER, date_trunc and grouping sets are a Format 2 capability.
+installcheck-agg/plan/q1d_algebraic_rollups

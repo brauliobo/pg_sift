@@ -22,10 +22,11 @@ extern bool sift_agg_linear_fits(const SiftAggLinear *lin, int64 lo, int64 hi);
 /* mul * sum + add * n, the sum of the line over n values whose sum is sum: false when it leaves 128 bits */
 extern bool sift_agg_linear_sum(const SiftAggLinear *lin, SiftI128 sum, int64 n, SiftI128 *out);
 
-/* No set, bin, derived value (but a line of a column a sum or an average reads), function, extension, text query, document, generated expression, constant group, lock or row output; keys that are columns of an integer, boolean or text class
- * (not numeric), aggregates of a column that count, sum, average, take the least or the greatest of an integer, a float or a text, or count the distinct values of one, under a FILTER or not, and with
- * sketches the estimates of sift.approx_count_distinct a format answers from the sketches it keeps (sift_agg_agg_sketch); the format decides which FILTER and which quals no scan key says (vqual) its cubes test */
-extern bool sift_agg_spec_cubeable(const SiftAggSpec *spec, bool sketches, bool paths);
+/* No derived value (but a line of a column a sum or an average reads), extension, text query, document, generated expression, constant group, lock or row output, and no grouping set, GROUPING(..)
+ * or binned key but with sets (a format that feeds the keys of its cells to every set and bins them as the scan bins a row's); keys that are columns of an integer, boolean or text class
+ * (not numeric), aggregates of a column that count, sum, average, take the least or the greatest of an integer, a float or a text, or count the distinct values of one, under a FILTER or not,
+ * and with sketches the estimates of sift.approx_count_distinct a format answers from the sketches it keeps (sift_agg_agg_sketch); the format decides which FILTER and which quals no scan key says (vqual) its cubes test */
+extern bool sift_agg_spec_cubeable(const SiftAggSpec *spec, bool sketches, bool paths, bool sets);
 /* The same but for its keys, which a format may compute from what its cubes hold (the calendar cells of Format 1) */
 extern bool sift_agg_spec_cube_aggs(const SiftAggSpec *spec, bool sketches);
 /* Key i of spec is one a cube holds as it is: a column of an integer, boolean or text class (not numeric), not binned */
