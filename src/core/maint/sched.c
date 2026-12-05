@@ -784,14 +784,14 @@ sift_maint_worker_exit(SiftMaintShmem *m, int worker, int pid)
 }
 
 void
-sift_maint_worker_unconnected(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintTicket t, Oid db)
+sift_maint_worker_unconnected(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintTicket t, Oid db, bool terminated)
 {
 	TimestampTz now = host->now();
 
 	sift_maint_begin(m);
 	ticket_free_locked(m, t);
 	sift_maint_end(m);
-	if (sift_maint_db_connect_failed(m, now, db) >= SIFT_MAINT_CONNECT_GIVE_UP)
+	if (!terminated && sift_maint_db_connect_failed(m, now, db) >= SIFT_MAINT_CONNECT_GIVE_UP)
 		sift_maint_db_purge(m, db);
 	(void) sift_maint_kick(m, host);
 }

@@ -321,7 +321,7 @@ test_late_worker_no_hijack(void)
 	t = lapsed(5);
 	t2 = sift_maint_worker_reserve(m, &host, 5, SIFT_TIER_P0);
 	SIFT_CHECK(t2.worker == t.worker);
-	sift_maint_worker_unconnected(m, &host, t, 5);
+	sift_maint_worker_unconnected(m, &host, t, 5, false);
 	SIFT_CHECKF(m->worker[t2.worker].state == 1, "a late worker that cannot connect frees no reservation of another");
 }
 
@@ -338,9 +338,89 @@ test_unconnected_kicks(void)
 	t = spawned;
 	(void) sift_maint_request(m, &host, SIFT_MAINT_MODE_DYNAMIC, &r6);
 	SIFT_CHECKF(spawns == 1 && m->worker[t.worker].db == 5, "the only slot is reserved for db 5: %d spawns", spawns);
-	sift_maint_worker_unconnected(m, &host, t, 5);
+	sift_maint_worker_unconnected(m, &host, t, 5, false);
 	SIFT_CHECKF(spawns == 2 && m->worker[spawned.worker].state == 1 && m->worker[spawned.worker].db == 6,
 				"the slot of the worker that could not connect goes to db 6: %d spawns, db %u", spawns, m->worker[spawned.worker].db);
+	fresh(1);
+	(void) sift_maint_request(m, &host, SIFT_MAINT_MODE_DYNAMIC, &r5);
+	sift_maint_worker_unconnected(m, &host, spawned, 5, false);
+	SIFT_CHECKF(spawns == 1 && workers_taken(m) == 0, "db 5 that cannot connect backs off instead of a loop of workers: %d spawns", spawns);
+}
+
+/* A worker terminated before it connected (the drain of DROP DATABASE holds db 5) says nothing of its database: db 5 keeps its requests and no backoff, the slot goes to db 6 */
+static void
+test_unconnected_terminated(void)
+{
+	SiftMaintReq r5 = req(5, 1, SIFT_MK_SLAB_FLUSH),
+				r6 = req(6, 2, SIFT_MK_SLAB_FLUSH);
+	SiftMaintTicket t;
+	int			d;
+
+	fresh(1);
+	(void) sift_maint_request(m, &host, SIFT_MAINT_MODE_DYNAMIC, &r5);
+	t = spawned;
+	(void) sift_maint_request(m, &host, SIFT_MAINT_MODE_DYNAMIC, &r6);
+	SIFT_CHECK(sift_maint_db_hold(m, 5));
+	sift_maint_worker_unconnected(m, &host, t, 5, true);
+	SIFT_CHECKF(spawns == 2 && m->worker[spawned.worker].db == 6, "the slot of a terminated worker goes to db 6: %d spawns", spawns);
+	d = dbs_hash_find(m, 5);
+	SIFT_CHECKF(d >= 0 && m->dbstate[d].failures == 0 && m->dbstate[d].until == 0, "a terminated worker backs db 5 off: %u failures", m->dbstate[d].failures);
+	sift_maint_db_release(m, 5);
+	SIFT_CHECKF(m->nqueued == 2, "db 5 keeps its requests: %u queued", m->nqueued);
+}
+
+/* A connected worker that fails (FATAL) puts its claim back with a backoff and gives its slot to db 6 at once; db 5 gets no worker until the backoff ends */
+static void
+test_connected_exit_kicks(void)
+{
+	SiftMaintReq r5 = req(5, 1, SIFT_MK_SLAB_FLUSH),
+				r6 = req(6, 2, SIFT_MK_SLAB_FLUSH);
+	SiftMaintClaim c;
+	SiftMaintTicket t;
+
+	for (int both = 0; both <= 1; both++)
+	{
+		fresh(1);
+		(void) sift_maint_request(m, &host, SIFT_MAINT_MODE_DYNAMIC, &r5);
+		t = spawned;
+		SIFT_CHECK(sift_maint_worker_started(m, t, 5, 4242, 1) && sift_maint_claim(m, &host, 5, true, &c));
+		if (both)
+			(void) sift_maint_request(m, &host, SIFT_MAINT_MODE_DYNAMIC, &r6);
+		sift_maint_release_pid(m, &host, 4242, true);
+		sift_maint_worker_exit(m, t.worker, 4242);
+		(void) sift_maint_kick(m, &host);
+		SIFT_CHECKF(spawns == 1 + both && (!both || m->worker[spawned.worker].db == 6),
+					"a failed worker of db 5 starts db 6 (%d) and no worker of its own: %d spawns", both, spawns);
+	}
+}
+
+/* Workers of a held database leave: the kick of the one terminated starts db 6, the release of the hold starts db 5 again */
+static void
+test_held_release_kicks(void)
+{
+	SiftMaintReq r5 = req(5, 1, SIFT_MK_SLAB_FLUSH),
+				r6 = req(6, 2, SIFT_MK_SLAB_FLUSH);
+	SiftMaintClaim c;
+	SiftMaintTicket t;
+
+	fresh(1);
+	(void) sift_maint_request(m, &host, SIFT_MAINT_MODE_DYNAMIC, &r5);
+	t = spawned;
+	SIFT_CHECK(sift_maint_worker_started(m, t, 5, 4242, 1) && sift_maint_claim(m, &host, 5, true, &c));
+	(void) sift_maint_request(m, &host, SIFT_MAINT_MODE_DYNAMIC, &r6);
+	SIFT_CHECK(sift_maint_db_hold(m, 5));
+	sift_maint_release_pid(m, &host, 4242, false);
+	sift_maint_worker_exit(m, t.worker, 4242);
+	(void) sift_maint_kick(m, &host);
+	SIFT_CHECKF(spawns == 2 && m->worker[spawned.worker].db == 6, "the terminated worker of held db 5 starts db 6: %d spawns", spawns);
+	SIFT_CHECK(sift_maint_worker_started(m, spawned, 6, 4242, 2) && sift_maint_claim(m, &host, 6, true, &c));
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+	sift_maint_worker_exit(m, spawned.worker, 4242);
+	(void) sift_maint_kick(m, &host);
+	SIFT_CHECKF(spawns == 2, "held db 5 gets no worker: %d spawns", spawns);
+	sift_maint_db_release(m, 5);
+	(void) sift_maint_kick(m, &host);
+	SIFT_CHECKF(spawns == 3 && m->worker[spawned.worker].db == 5, "the release of db 5 starts its worker again: %d spawns", spawns);
 }
 
 /* The host calls of a kick run without the lock: the lease lapses in them and the slot is reaped, and maybe reserved again for db 6 */
@@ -805,6 +885,9 @@ main(void)
 	test_late_worker_keeps_db();
 	test_late_worker_no_hijack();
 	test_unconnected_kicks();
+	test_unconnected_terminated();
+	test_connected_exit_kicks();
+	test_held_release_kicks();
 	test_reaped_ticket_not_freed();
 	test_reused_pid_not_reaped();
 	test_l0_backoff_and_watchdog();

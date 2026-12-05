@@ -133,7 +133,6 @@ static bool
 host_spawn(Oid db, SiftMaintTicket t)
 {
 	BackgroundWorker bw = {0};
-	BackgroundWorkerHandle *handle;
 
 	bw.bgw_flags = BGWORKER_SHMEM_ACCESS | BGWORKER_BACKEND_DATABASE_CONNECTION;
 #ifdef BGWORKER_INTERRUPTIBLE
@@ -147,7 +146,7 @@ host_spawn(Oid db, SiftMaintTicket t)
 	snprintf(bw.bgw_type, BGW_MAXLEN, "sift maintenance");
 	bw.bgw_main_arg = ObjectIdGetDatum(db);
 	memcpy(bw.bgw_extra, &t, sizeof(t));
-	return RegisterDynamicBackgroundWorker(&bw, &handle);
+	return RegisterDynamicBackgroundWorker(&bw, NULL);
 }
 
 static bool
@@ -299,13 +298,12 @@ worker_exit_cb(int code, Datum arg pg_attribute_unused())
 {
 	if (!worker_connected)
 	{
-		sift_maint_worker_unconnected(table, &sift_maint_server_host, worker_ticket, worker_db);
+		sift_maint_worker_unconnected(table, &sift_maint_server_host, worker_ticket, worker_db, worker_terminated);
 		return;
 	}
 	sift_maint_release_pid(table, &sift_maint_server_host, MyProcPid, code != 0 && !worker_terminated);
 	sift_maint_worker_exit(table, worker_ticket.worker, MyProcPid);
-	if (code == 0)
-		sift_maint_kick(table, &sift_maint_server_host);
+	sift_maint_kick(table, &sift_maint_server_host);
 }
 
 static void

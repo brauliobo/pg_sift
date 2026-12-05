@@ -144,8 +144,11 @@ release_innermost(void)
 {
 	Oid			db = held[--nheld];
 
-	if (OidIsValid(db))
-		sift_maint_db_release(sift_maint_table(), db);
+	if (!OidIsValid(db))
+		return;
+	sift_maint_db_release(sift_maint_table(), db);
+	if (sift_maint_here_available())
+		(void) sift_maint_kick(sift_maint_table(), &sift_maint_server_host);
 }
 
 static void
