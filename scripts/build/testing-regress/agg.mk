@@ -214,6 +214,7 @@ TESTING_REGRESS += agg/scope/summary_io_hygiene
 TESTING_REGRESS += agg/scope/topn_delta
 TESTING_REGRESS += agg/scope/topn_l0_and_dated
 TESTING_REGRESS += agg/scope/two_indexes
+TESTING_REGRESS += agg/scope/twohop_clean_io
 TESTING_REGRESS += agg/scope/twohop_recognition
 TESTING_REGRESS += agg/scope/union_group
 TESTING_REGRESS += agg/scope/virtual_leaf

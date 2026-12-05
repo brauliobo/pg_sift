@@ -95,7 +95,7 @@ WITH d AS (DELETE FROM tenant_scope WHERE tenant_id = 1 AND dim_a_id IN (SELECT 
 SELECT * FROM state_line()
  same | scope |  cubes   | list_cube | region_cubes 
 ------+-------+----------+-----------+--------------
- t    | t     | dccccccc | c         | dddc
+ t    | t     | cccccccc | c         | dddc
 (1 row)
 
 SELECT 3 AS n, 'a pair moved from key 2 to key 3' AS state
@@ -108,7 +108,7 @@ UPDATE tenant_scope SET tenant_id = 3 WHERE tenant_id = 2 AND dim_a_id = (SELECT
 SELECT * FROM state_line()
  same | scope |  cubes   | list_cube | region_cubes 
 ------+-------+----------+-----------+--------------
- t    | t     | dddccccc | d         | dddc
+ t    | t     | cddccccc | d         | dddc
 (1 row)
 
 SELECT 4 AS n, 'a pair of key 5 deleted' AS state
@@ -121,7 +121,7 @@ DELETE FROM tenant_scope WHERE tenant_id = 5 AND dim_a_id = (SELECT min(dim_a_id
 SELECT * FROM state_line()
  same | scope |  cubes   | list_cube | region_cubes 
 ------+-------+----------+-----------+--------------
- t    | t     | dddcdccc | d         | dddc
+ t    | t     | cddcdccc | d         | dddc
 (1 row)
 
 SELECT 5 AS n, 'pairs of key 8 inserted for dim_a_id values with events and none yet in it' AS state
@@ -134,7 +134,7 @@ INSERT INTO tenant_scope SELECT d, 8, 5 FROM generate_series(1, 64) d WHERE d % 
 SELECT * FROM state_line()
  same | scope |  cubes   | list_cube | region_cubes 
 ------+-------+----------+-----------+--------------
- t    | t     | dddcdccd | d         | dddc
+ t    | t     | cddcdccd | d         | dddc
 (1 row)
 
 SELECT 6 AS n, 'a pair of key 1 and region 2 gets region 4' AS state
@@ -147,14 +147,14 @@ UPDATE tenant_scope SET region_id = 4 WHERE dim_a_id = 40 AND tenant_id = 1
 SELECT * FROM state_line()
  same | scope |  cubes   | list_cube | region_cubes 
 ------+-------+----------+-----------+--------------
- t    | t     | dddcdccd | d         | dddd
+ t    | t     | cddcdccd | d         | dddd
 (1 row)
 
 -- the reads of each key after the states: the keys whose pairs changed read the changes, the others are clean
 SELECT k, r.* FROM generate_series(1, 8) k, LATERAL read_keys('events', 'tenant_id', ARRAY[k]::int8[]) r ORDER BY k;
  k | same |     route      |          cube          
 ---+------+----------------+------------------------
- 1 | t    | Stored summary | Corrected with changes
+ 1 | t    | Stored summary | Current
  2 | t    | Stored summary | Corrected with changes
  3 | t    | Stored summary | Corrected with changes
  4 | t    | Stored summary | Current

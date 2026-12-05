@@ -310,13 +310,33 @@ sift_f2_scoped(Relation rel)
 }
 
 static SiftF2Scope *
-scope_abandon(MemoryContext cx, MemoryContext old, Relation rel, Relation heap)
+scope_abandon(SiftF2Scope *sc, MemoryContext cx, MemoryContext old, Relation rel, Relation heap)
 {
+	sift_scope_meta_close(&sc->meta);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
 	if (heap != rel)
 		table_close(heap, NoLock);
 	return NULL;
+}
+
+/* The queried keys hold the same members as in the summary: the journal named members of other keys whose tags collide with theirs */
+static bool
+keys_unmoved(SiftF2Scope *sc, SiftF2ScopeParts *p)
+{
+	const SiftScopeEntity e = sift_f2s_entity(p);
+	bool		unmoved = p->nfkeys > 0;
+
+	for (uint32 i = 0; unmoved && i < p->nfkeys; i++)
+	{
+		const SiftScopeL2Root *r = sift_scope_l2_find(&sc->meta, p->fkeys[i], &(SiftScopeL2Root) {0});
+		SiftScopeEdit ed;
+
+		sift_scope_overlay_classify(&sc->meta, r, p->fkeys[i], &e, sc->changed, NULL, sc->nchanged, &ed);
+		unmoved = ed.exact && ed.nadded == 0 && ed.nremoved == 0;
+		sift_scope_edit_free(&ed);
+	}
+	return unmoved;
 }
 
 /* EXPLAIN (ANALYZE, SIFT): the rows the read adds of the parts the summary does not name and of the slabs they were read from */
@@ -505,21 +525,21 @@ retry_manifest:;
 	Relation	heap = sift_f2s_is_table(store) ? rel : table_open(sift_scope_fact_oid(rel), AccessShareLock);
 
 	if (ref == NULL)
-		return scope_abandon(cx, old, rel, heap);
+		return scope_abandon(sc, cx, old, rel, heap);
 	sift_f2_scope_open_ref(rel, ref, &sc->meta, SIFT_SMETA_OPEN_LAZY_TOPK);
 	if (!sift_f2s_schema_matches(store, &sc->meta))
 	{
 		if (live)
-			return scope_abandon(cx, old, rel, heap);
+			return scope_abandon(sc, cx, old, rel, heap);
 		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("the summary of scope %d of \"%s\" is of the columns the table had before it was altered", ord, RelationGetRelationName(rel)),
 						errhint("Run VACUUM on the table: it builds the summary again.")));
 	}
 	sift_f2s_cfg(rel, store, ord, cfg);
 	if (!sift_f2s_maps_of(cfg, store, &sc->meta))
-		return scope_abandon(cx, old, rel, heap);
+		return scope_abandon(sc, cx, old, rel, heap);
 	cfg->shape.nmeas = sift_f2s_stored_measures(cfg, &sc->meta);
 	if (measures >> cfg->shape.nmeas || !sift_f2s_maps_match(cfg, maps))
-		return scope_abandon(cx, old, rel, heap);
+		return scope_abandon(sc, cx, old, rel, heap);
 	cfg->shape.float_meas &= (UINT32_C(1) << cfg->shape.nmeas) - 1;
 	sift_f2s_cfg_rings_of(cfg, store, &sc->meta);
 	sift_f2s_dims_of(cfg, store, &sc->meta);
@@ -546,29 +566,27 @@ retry_manifest:;
 		if (!retried && sift_col_meta_read(rel).manifest_version != plan->manifest_version)
 		{
 			retried = true;
-			sift_scope_meta_close(&sc->meta);
-			(void) scope_abandon(cx, old, rel, heap);
+			(void) scope_abandon(sc, cx, old, rel, heap);
 			goto retry_manifest;
 		}
-		sift_scope_meta_close(&sc->meta);
-		return scope_abandon(cx, old, rel, heap);
+		return scope_abandon(sc, cx, old, rel, heap);
 	}
 	if (missing != 0)
 		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("the summary of scope %d of \"%s\" describes part %llu, which a compaction has replaced", ord,
 																					RelationGetRelationName(rel), (unsigned long long) missing),
 						errhint("Run VACUUM on the table: it builds the summary again.")));
 	if (live && !sift_f2s_deltas_clear(rel, store, ord, &mr))
-		return scope_abandon(cx, old, rel, heap);
+		return scope_abandon(sc, cx, old, rel, heap);
 	if (!sift_scope_serves_null_filter(&sc->meta, p->excl_leaf))
 	{
 		if (live)
-			return scope_abandon(cx, old, rel, heap);
+			return scope_abandon(sc, cx, old, rel, heap);
 		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
 						errmsg("the summary of scope %d of \"%s\" does not serve that NULL filter", ord, RelationGetRelationName(rel)),
 						errhint("Run VACUUM on the table: it builds the summary again.")));
 	}
 	if (live && !sift_f2s_pair_edits(rel, ord, &sc->meta, snap, keys, nkeys, km, &sc->changed, &sc->nchanged))
-		return scope_abandon(cx, old, rel, heap);
+		return scope_abandon(sc, cx, old, rel, heap);
 	p->pair_gen = live ? ref->meta_gen : 0;
 	p->meta = &sc->meta;
 	p->fkeys = keys;
@@ -584,18 +602,18 @@ retry_manifest:;
 			bool		all_stored;
 
 			if (!sift_f2s_mem_translate_stored(cfg, words, nwords, &sc->changed, &sc->nchanged, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS, &all_stored))
-				return scope_abandon(cx, old, rel, heap);
+				return scope_abandon(sc, cx, old, rel, heap);
 			p->changed = sc->changed;
 			p->nchanged = sc->nchanged;
-			if (all_stored)
+			if (all_stored && sc->nchanged > 0)
 				p->pm = sift_f2s_object_pairs(p);
-			else
+			else if (!all_stored)
 			{
 				p->pm = sift_f2s_probe_pairs(heap, rel, cfg, snap, km, keys, nkeys);
 				if (p->pm == NULL)
 					p->pm = sift_f2s_load_pairs(heap, rel, cfg, snap, km, false);
 				if (!sift_f2s_mem_translate_transient(cfg, words, nwords, &sc->changed, &sc->nchanged, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS))
-					return scope_abandon(cx, old, rel, heap);
+					return scope_abandon(sc, cx, old, rel, heap);
 				p->changed = sc->changed;
 				p->nchanged = sc->nchanged;
 			}
@@ -603,8 +621,10 @@ retry_manifest:;
 		else
 			p->pm = sift_f2s_object_pairs(p);
 	}
+	if (live && sc->nchanged > 0 && keys_unmoved(sc, p))
+		sc->nchanged = p->nchanged = 0;
 	if (live && !sift_f2s_overlay_open(p, plan, &sc->meta))
-		return scope_abandon(cx, old, rel, heap);
+		return scope_abandon(sc, cx, old, rel, heap);
 	if (live && p->added != NULL)
 		count_added(p);
 	if (!live)

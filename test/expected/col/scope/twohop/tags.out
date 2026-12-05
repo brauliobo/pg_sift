@@ -108,7 +108,7 @@ WITH d AS (DELETE FROM memberships WHERE group_id = 1 RETURNING *) INSERT INTO m
 SELECT * FROM state_line()
  same | scope | cubes  
 ------+-------+--------
- t    | t     | dccccc
+ t    | t     | cccccc
 (1 row)
 
 SELECT 3 AS n, 'a member moved from group 2 to group 3' AS state
@@ -121,7 +121,7 @@ UPDATE memberships SET group_id = 3 WHERE group_id = 2 AND dim_a_id = 11
 SELECT * FROM state_line()
  same | scope | cubes  
 ------+-------+--------
- t    | t     | dddccc
+ t    | t     | cddccc
 (1 row)
 
 SELECT 4 AS n, 'group 4 granted to tenant 5' AS state
@@ -134,7 +134,7 @@ INSERT INTO grants (tenant_id, group_id) VALUES (5, 4)
 SELECT * FROM state_line()
  same | scope | cubes  
 ------+-------+--------
- t    | t     | dddcdc
+ t    | t     | cddcdc
 (1 row)
 
 SELECT 5 AS n, 'a member of group 4 deleted: tenants 4 and 5 have it' AS state
@@ -147,7 +147,7 @@ DELETE FROM memberships WHERE group_id = 4 AND dim_a_id = 31
 SELECT * FROM state_line()
  same | scope | cubes  
 ------+-------+--------
- t    | t     | dddddc
+ t    | t     | cddddc
 (1 row)
 
 SELECT 6 AS n, 'the grant of group 4 to tenant 5 deleted: the dim_a_id values of the group left it' AS state
@@ -160,7 +160,7 @@ DELETE FROM grants WHERE tenant_id = 5 AND group_id = 4
 SELECT * FROM state_line()
  same | scope | cubes  
 ------+-------+--------
- t    | t     | dddddc
+ t    | t     | cdddcc
 (1 row)
 
 SELECT 7 AS n, 'a member of group 5 added to group 2' AS state
@@ -173,7 +173,7 @@ INSERT INTO memberships (group_id, dim_a_id) VALUES (2, 45)
 SELECT * FROM state_line()
  same | scope | cubes  
 ------+-------+--------
- t    | t     | dddddc
+ t    | t     | cdddcc
 (1 row)
 
 SELECT sift.col_verify('facts_col', true);

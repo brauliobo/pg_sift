@@ -128,7 +128,7 @@ sift_f2s_slab_keyset(SiftF2ScopeParts *p, const SiftF2Rel *f, SiftF2KeySet *ks, 
 	}
 	if (f->key_cols[0] == p->sc->member_leaf && p->nfkeys > 0 && p->nchanged == 0 && p->sc->mem == NULL)
 	{
-		SiftScopePairMap *pm = sift_f2s_pairs(p);
+		const SiftScopePairMap *pm = p->pm;
 		int64		min_m = PG_INT64_MAX;
 		int64		max_m = PG_INT64_MIN;
 		bool		found = false;

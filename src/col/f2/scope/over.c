@@ -915,10 +915,10 @@ added_open(SiftF2ScopeParts *p, const SiftManifestRead *mr, MemoryContext cx, ui
 			continue;
 		*ok = sift_f2s_added_slab_cached(&a, p, &mr->entries[k], p->px_part[k], cx, &rows, max_rows);
 	}
-	if (*ok && a != NULL)
+	if (*ok && a != NULL && a->n > 0)
 		sift_f2s_rowset_finish(p, a);
 	MemoryContextSwitchTo(old);
-	return *ok ? a : NULL;
+	return *ok && a != NULL && a->n > 0 ? a : NULL;
 }
 
 static bool

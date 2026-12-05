@@ -105,16 +105,16 @@ SELECT n, label, same, scope, cubes FROM lines ORDER BY n;
 ----+---------------------------------------------------------------+------+-------+--------
   1 | a direct grant of tenant 3 to a new dim_a_id                  | t    | t     | ccdccc
   2 | a direct grant of tenant 3 soft deleted                       | t    | t     | ccdccc
-  3 | a direct grant of tenant 1 deleted                            | t    | t     | dccccc
+  3 | a direct grant of tenant 1 deleted                            | t    | t     | cccccc
   4 | a direct grant of tenant 6 moved to a group                   | t    | t     | cccccd
   5 | a grant of tenant 2 to a group soft deleted                   | t    | t     | cdcccc
   6 | a grant of tenant 4 to a group added                          | t    | t     | cccdcc
   7 | a dim_a_id added to a group: it is granted to tenants 4 and 5 | t    | t     | cccddc
   8 | a dim_a_id added to a group: it is granted to nobody          | t    | t     | cccccc
-  9 | a dim_a_id soft deleted from the group of tenant 4            | t    | t     | cccddc
+  9 | a dim_a_id soft deleted from the group of tenant 4            | t    | t     | ccccdc
  10 | a dim_a_id moved to another group                             | t    | t     | cccccc
  11 | an update that keeps every column                             | t    | t     | cccccc
- 12 | a dim_a_id reached by two paths loses one                     | t    | t     | dccccc
+ 12 | a dim_a_id reached by two paths loses one                     | t    | t     | cccccc
 (12 rows)
 
 SELECT sift.col_verify('facts_col', true);
