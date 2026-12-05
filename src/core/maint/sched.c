@@ -793,7 +793,7 @@ sift_maint_worker_unconnected(SiftMaintShmem *m, const SiftMaintHost *host, Sift
 	sift_maint_end(m);
 	if (!terminated && sift_maint_db_connect_failed(m, now, db) >= SIFT_MAINT_CONNECT_GIVE_UP)
 		sift_maint_db_purge(m, db);
-	(void) sift_maint_kick(m, host);
+	(void) sift_maint_kick_but(m, host, terminated ? db : InvalidOid);
 }
 
 /* The queued requests of db (of its relation rel, when valid) and the refused ones are dropped; the slots go to the requests refused for other relations */
@@ -861,12 +861,14 @@ spawn_reserved(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, SiftMaintTi
 	return ok;
 }
 
+SiftMaintKick sift_maint_kick(SiftMaintShmem *m, const SiftMaintHost *host) { return sift_maint_kick_but(m, host, InvalidOid); }
+
 /* Wake the workers of the best request, and give unserved databases first claim on spare workers. */
 SiftMaintKick
-sift_maint_kick(SiftMaintShmem *m, const SiftMaintHost *host)
+sift_maint_kick_but(SiftMaintShmem *m, const SiftMaintHost *host, Oid skip)
 {
 	TimestampTz now = host->now();
-	SiftMaintDeferDbs defer = {0};
+	SiftMaintDeferDbs defer = {.skip = skip};
 	bool		busy = false, rescan = false, p0_blocked = false, lower_claimed = false;
 	SiftPacerTier tier = SIFT_TIER_P0;
 	SiftMaintKick res = SIFT_KICK_WOKE;
@@ -881,7 +883,7 @@ sift_maint_kick(SiftMaintShmem *m, const SiftMaintHost *host)
 	if (i < 0)
 	{
 		if (m->rescan_needed && m->nrefused == 0 && m->nqueued + m->nclaimed < SIFT_MAINT_COALESCE_OCCUPANCY &&
-			OidIsValid(db = sift_maint_db_rescan_next(m, now)))
+			OidIsValid(db = sift_maint_db_rescan_next(m, now, skip)))
 		{
 			tier = SIFT_TIER_P3;
 			rescan = true;
@@ -910,7 +912,7 @@ sift_maint_kick(SiftMaintShmem *m, const SiftMaintHost *host)
 			db = m->slot[j].db;
 			tier = (SiftPacerTier) m->slot[j].tier;
 		}
-		else if (sift_maint_needs_worker(m, best_db, !sift_maint_defer_has(&defer, best_db), now))
+		else if (best_db != skip && sift_maint_needs_worker(m, best_db, !sift_maint_defer_has(&defer, best_db), now))
 		{
 			j = 0;
 			busy = true;

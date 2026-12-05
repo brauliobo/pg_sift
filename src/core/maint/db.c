@@ -283,7 +283,7 @@ sift_maint_take_rescan(SiftMaintShmem *m, Oid db)
 }
 
 Oid
-sift_maint_db_rescan_next(const SiftMaintShmem *m, TimestampTz now)
+sift_maint_db_rescan_next(const SiftMaintShmem *m, TimestampTz now, Oid skip)
 {
 	if (!m->rescan_needed || m->dbstate_active == 0)
 		return InvalidOid;
@@ -291,7 +291,7 @@ sift_maint_db_rescan_next(const SiftMaintShmem *m, TimestampTz now)
 	{
 		const SiftMaintDbState *e = &m->dbstate[i];
 
-		if (e->rescan_needed && !sift_maint_db_state_blocks(e, now))
+		if (e->rescan_needed && e->db != skip && !sift_maint_db_state_blocks(e, now))
 		{
 			bool		has_worker = false;
 
