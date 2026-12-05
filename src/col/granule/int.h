@@ -19,7 +19,7 @@ bits_for(uint64 v)
 
 /* The most bytes a chunk has raw when it is wrapped: what one palloc holds with the 8 bytes its reader adds, the most a writer can make one of in a StringInfo */
 #define SIFT_CHUNK_RAW_MAX	((uint64) MaxAllocSize - 8)
-/* A string chunk of this many bytes or more is kept raw and inline: below it the bound of a compressor (LZ4 and zstd add 1/255 at most) and the chunk's lengths and prefix fit one allocation */
+/* A chunk whose strings and payloads take this many bytes or more is laid straight from its values, unwrapped (its strings inline): below it the bound of a compressor (LZ4 and zstd add 1/255 at most) and the chunk's lengths and prefix fit one allocation */
 #define SIFT_CHUNK_WIDE_STR_MIN	((uint64) MaxAllocSize / 256 * 255 - 65536)
 #define SIFT_DICT_GRANULE_MAX	65536
 #define SIFT_ALP_RD_DICT		8
@@ -223,13 +223,43 @@ extern void sift_frames_f8(const SiftChunk *c, int k0, int k1, double *out);
 
 extern int	sift_put_cc_ints(StringInfo s, const int64 *vals, int n, const SiftChunkOpts *opt);
 extern uint8 sift_granule_sample_f8(const SiftColIn *col, int n, SiftCompressTier tier, int alg);
-extern int	sift_chunk_put_prefix(StringInfo s, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt);
 extern void sift_chunk_put_str(StringInfo s, const SiftColIn *col, int n, int nn, SiftChunkRef *ref, const SiftChunkOpts *opt);
 extern void sift_chunk_put(StringInfo body, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt);
+
+/* Bytes of a chunk kept out of the StringInfo it is encoded in, for a chunk too wide for one: each goes into the part at offset at of that StringInfo (p NULL: zeros) */
+typedef struct SiftChunkSplice
+{
+	uint32		at;
+	uint32		len;
+	const char *p;
+} SiftChunkSplice;
+
+/* The splices of a chunk, in order (room for two per value); bytes is their sum */
+typedef struct SiftChunkSplices
+{
+	SiftChunkSplice *v;
+	int			n;
+	uint64		bytes;
+} SiftChunkSplices;
+
+static inline uint32
+sift_xp_len(const SiftColIn *col, int i)
+{
+	return col->xplen != NULL ? col->xplen[i] : 0;
+}
+
+/* The chunk without its wrap; with sp, the payloads of its tags and the strings of a wide string chunk are left to sp instead of laid in out */
+extern void sift_chunk_put_unwrapped(StringInfo out, SiftChunkSplices *sp, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt);
+/* p laid in s, or left to sp at the end of s; then s, with what sp holds, padded to 8 bytes */
+extern void sift_chunk_bytes(StringInfo s, SiftChunkSplices *sp, const char *p, uint32 len);
+extern void sift_chunk_pad8(StringInfo s, SiftChunkSplices *sp);
+/* The chunk appended to body with its payloads and wide strings copied straight from the values, never wrapped: the bytes sift_chunk_put lays unwrapped, of any size up to 4 GiB */
+extern void sift_chunk_put_spliced(SiftPartBuf *body, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt);
+extern void sift_chunk_put_inline(StringInfo s, SiftChunkSplices *sp, const SiftColIn *col, int n, SiftChunkRef *ref);
 /* The bytes of the strings and of the payloads of the tags of the n values of a column */
 extern uint64 sift_chunk_payload(const SiftColIn *col, int n);
+/* The strings with a value alone are too wide for a StringInfo: such a chunk is held inline */
 extern bool sift_chunk_str_wide(const SiftColIn *col, int n);
-extern bool sift_chunk_put_wide_str_buf(SiftPartBuf *body, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt);
 extern void sift_chunk_put_int(StringInfo s, const SiftColIn *col, int n, int nn, SiftChunkRef *ref, const SiftChunkOpts *opt);
 extern void sift_chunk_put_tids(StringInfo s, const uint64 *tid, int n, SiftChunkRef *ref, const SiftChunkOpts *opt);
 

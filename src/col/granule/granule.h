@@ -304,6 +304,8 @@ extern SiftGranuleDesc sift_granule_encode(StringInfo out, const SiftGranuleIn *
 extern SiftGranuleDesc sift_granule_encode_buf(SiftPartBuf *out, const SiftGranuleIn *in);
 /* The record in two steps: chunk c (0: the addresses, c: column c - 1) encoded into body (initialised here; its bytes are not padded), then the record laid from the bodies and references of its in->ncols + 1 chunks */
 extern void sift_granule_chunk_put(StringInfo body, SiftChunkRef *ref, const SiftGranuleIn *in, int c);
+/* Chunk c into body (reset here): a chunk whose strings and payloads are too wide for a StringInfo is laid straight from its values */
+extern void sift_granule_chunk_put_buf(SiftPartBuf *body, SiftChunkRef *ref, const SiftGranuleIn *in, int c);
 extern SiftGranuleDesc sift_granule_assemble(StringInfo out, const SiftGranuleIn *in, const StringInfoData *bodies, const SiftChunkRef *refs);
 extern SiftGranuleDesc sift_granule_assemble_buf(SiftPartBuf *out, const SiftGranuleIn *in, const SiftPartBuf *bodies, const SiftChunkRef *refs);
 

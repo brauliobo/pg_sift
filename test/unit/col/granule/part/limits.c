@@ -6,7 +6,9 @@
  *   - sift_granule_assemble handles >= 1 GiB single-row granules without StringInfo failure
  *   - sift_part_read_nonnull_rows reads a compressed chunk shorter than its uncompressed validity list
  *   - sift_granule_chunk_put and the wide string chunk refuse a chunk of more values than a granule holds
- *   - a string chunk short of the wide threshold has a compressor bound that fits one allocation; a granule holding a wide one says so
+ *   - a string chunk short of the wide threshold has a compressor bound that fits one allocation; a granule holding a wide one says so; payloads of tags never make strings wide
+ *   - a chunk laid straight into a part buffer (sift_chunk_put_spliced) holds the bytes sift_chunk_put lays unwrapped, for every kind of column; one whose payloads pass 1 GiB keeps
+ *     the encoding of its column (codes of the part's dictionary, all null, integers, doubles) and every payload byte
  *   - a _tid chunk asked for no rows decodes none
  *   - sift_part_read_granule_into reads the lengths of the arrays of a wanted column of elements, past the first page of the granule
  *   - damaged parts are refused before a byte past them is read or written: a dictionary chunk whose count wraps, a granule whose offset wraps past
@@ -352,7 +354,7 @@ run_wide_str_past_granule(void *arg)
 	for (int i = 0; i < NE; i++)
 		slen[i] = 1 << 17;
 	memset(tag, SIFT_COLTAG_OBJECT, NE);
-	(void) sift_chunk_put_wide_str_buf(&body, &col, NE, &ref, &(SiftChunkOpts) {0});
+	sift_chunk_put_spliced(&body, &col, NE, &ref, &(SiftChunkOpts) {0});
 }
 
 /*
@@ -383,13 +385,181 @@ run_wide_threshold(void *arg)
 	SIFT_CHECK(!sift_granule_has_wide_str(&in));
 	cols[1].xplen = xplen;
 	xplen[2] = 4097;
-	SIFT_CHECK(sift_chunk_str_wide(&cols[1], 3) && sift_granule_has_wide_str(&in));
+	SIFT_CHECK(!sift_chunk_str_wide(&cols[1], 3) && sift_chunk_payload(&cols[1], 3) == SIFT_CHUNK_WIDE_STR_MIN && sift_granule_has_wide_str(&in));
 	cols[1].xplen = NULL;
 	slen[1] += 4096;
 	isnull[2] = false;
 	SIFT_CHECK(sift_chunk_str_wide(&cols[1], 3) && sift_granule_has_wide_str(&in));
 	in.cols = two;
 	SIFT_CHECK(!sift_chunk_str_wide(&two[0], 3) && !sift_chunk_str_wide(&two[1], 3) && sift_granule_has_wide_str(&in));
+}
+
+/* Rows of a column for a chunk: values by kind, every null_every-th row null (1: all), every tag_every-th row tagged with a payload of up to xp_max bytes */
+typedef struct SpliceCase
+{
+	const char *name;
+	SiftCellKind kind;
+	uint8		hint;
+	int			n;
+	int			null_every;
+	int			tag_every;
+	uint32		xp_max;
+	bool		dict;
+	uint16		want;			/* the encoding of the chunk, or 0: any */
+} SpliceCase;
+
+static const SpliceCase splice_cases[] = {
+	{"int, sparse payloads", SIFT_CELL_INT, SIFT_CHINT_AUTO, 1000, 7, 3, 3000, false, 0},
+	{"int, masked exceptions", SIFT_CELL_INT, SIFT_CHINT_AUTO, 3000, 0, 1, 40, false, 0},
+	{"int, kinds only", SIFT_CELL_INT, SIFT_CHINT_AUTO, 700, 4, 2, 0, false, 0},
+	{"f8", SIFT_CELL_F8, SIFT_CHINT_AUTO, 500, 5, 2, 900, false, 0},
+	{"str", SIFT_CELL_STR, SIFT_CHINT_AUTO, 400, 9, 4, 2000, false, 0},
+	{"str coded by its part's dictionary", SIFT_CELL_STR, SIFT_CHINT_AUTO, 300, 10, 5, 5000, true, SIFT_CENC_DICT_CODE},
+	{"str all null", SIFT_CELL_STR, SIFT_CHINT_AUTO, 200, 1, 1, 100, false, SIFT_CENC_ALL_NULL},
+	{"uuid", SIFT_CELL_STR, SIFT_CHINT_UUID, 256, 0, 8, 300, false, SIFT_CENC_UUID16},
+};
+
+static SiftColIn
+splice_col(const SpliceCase *k, const char *pay)
+{
+	int64	   *iv = palloc(k->n * sizeof(int64));
+	double	   *fv = palloc(k->n * sizeof(double));
+	const char **sv = palloc(k->n * sizeof(char *));
+	uint32	   *slen = palloc(k->n * sizeof(uint32));
+	bool	   *isnull = palloc(k->n);
+	uint8	   *tag = palloc(k->n);
+	const char **xpay = palloc(k->n * sizeof(char *));
+	uint32	   *xplen = palloc(k->n * sizeof(uint32));
+
+	for (int r = 0; r < k->n; r++)
+	{
+		char	   *str = psprintf(k->hint == SIFT_CHINT_UUID ? "%016d" : k->dict ? "v%d" : "row-%d", k->dict ? r % 4 : r);
+
+		isnull[r] = k->null_every > 0 && r % k->null_every == 0;
+		iv[r] = r * 37 % 1000;
+		fv[r] = r * 0.25;
+		sv[r] = str;
+		slen[r] = strlen(str);
+		tag[r] = r % k->tag_every == 0 ? SIFT_COLTAG_OBJECT : 0;
+		xplen[r] = tag[r] != 0 && k->xp_max > 0 ? (uint32) (r * 131) % (k->xp_max + 1) : 0;
+		xpay[r] = pay + r % 64;
+	}
+	return (SiftColIn) {.kind = k->kind,.i = iv,.f = fv,.s = sv,.slen = slen,.isnull = isnull,.tag = tag,.hint = k->hint,.xpay = xpay,.xplen = xplen};
+}
+
+/* The chunk laid into a part buffer is the chunk sift_chunk_put lays, byte for byte, with the same reference */
+static void
+run_splice_parity(void *arg)
+{
+	const SpliceCase *k = arg;
+	char	   *pay = palloc(k->xp_max + 64);
+	SiftColIn	col;
+	SiftChunkOpts opt = {.alg = -1};
+	StringInfoData want;
+	SiftPartBuf got = {0};
+	SiftChunkRef rw = {0},
+				rg = {0};
+
+	for (uint32 i = 0; i < k->xp_max + 64; i++)
+		pay[i] = (char) (i * 7 + 3);
+	col = splice_col(k, pay);
+	opt.dict = k->dict ? sift_dict_enc_build(&col, k->n) : NULL;
+	SIFT_CHECKF(!k->dict || opt.dict != NULL, "%s: the part has a dictionary", k->name);
+	sift_sb_init(&want);
+	sift_chunk_put(&want, &col, k->n, &rw, &opt);
+	sift_chunk_put_spliced(&got, &col, k->n, &rg, &opt);
+	SIFT_CHECKF(got.len == (uint64) want.len && memcmp(got.data, want.data, want.len) == 0, "%s: %llu bytes, want %d", k->name, (unsigned long long) got.len, want.len);
+	SIFT_CHECKF(memcmp(&rg, &rw, sizeof(rw)) == 0, "%s: enc %x flags %x, want enc %x flags %x", k->name, rg.enc, rg.flags, rw.enc, rw.flags);
+	SIFT_CHECKF(k->want == 0 || (rg.enc & SIFT_ENC_MASK) == k->want, "%s: enc %x, want %x", k->name, rg.enc, k->want);
+}
+
+/* A granule of one column whose payloads pass what one allocation holds; each payload's first and last bytes are marked */
+typedef struct WideXpCase
+{
+	const char *name;
+	SiftCellKind kind;
+	bool		dict;
+	bool		all_null;
+	uint32		xp[2];
+	uint16		want;
+} WideXpCase;
+
+#define NEAR_GIB	UINT32_C(1073741800)
+#define MIB600		(UINT32_C(600) << 20)
+
+static const WideXpCase wide_xp_cases[] = {
+	{"str coded by its part's dictionary, a payload near 1 GiB", SIFT_CELL_STR, true, false, {NEAR_GIB, 16}, SIFT_CENC_DICT_CODE},
+	{"str all null, two payloads of 600 MiB", SIFT_CELL_STR, false, true, {MIB600, MIB600}, SIFT_CENC_ALL_NULL},
+	{"int, two payloads of 600 MiB", SIFT_CELL_INT, false, false, {MIB600, MIB600}, 0},
+	{"f8, a payload near 1 GiB", SIFT_CELL_F8, false, false, {NEAR_GIB, 16}, 0},
+};
+
+static void
+run_wide_payloads(void *arg)
+{
+	const WideXpCase *k = arg;
+	SpliceCase	sc = {k->name, k->kind, SIFT_CHINT_AUTO, 100, k->all_null ? 1 : 0, 1000, 0, k->dict, 0};
+	uint64		total = (uint64) k->xp[0] + k->xp[1];
+	char	   *big = mmap(NULL, total, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+	char		small_pay[64] = {0};
+	SiftColIn	col,
+				small;
+	const SiftDictEnc *dicts[1];
+	uint64		tid[100];
+	SiftGranuleIn in = {.nrows = 100,.ncols = 1,.tid = tid,.cols = &col,.compress_alg = -1,.dicts = dicts};
+	SiftPartBuf got = {0};
+	StringInfoData want;
+	SiftChunkRef rg,
+				rw = {0};
+	const SiftExcHeader *h;
+	const char *pay;
+	uint64		head,
+				tail;
+
+	SIFT_CHECK(big != MAP_FAILED);
+	for (int r = 0; r < 100; r++)
+		tid[r] = ((uint64) 1 << 16) | (r + 1);
+	col = splice_col(&sc, small_pay);
+	small = col;
+	for (int r = 0; r < 2; r++)
+	{
+		char	   *p = big + (r == 0 ? 0 : k->xp[0]);
+
+		((bool *) col.isnull)[r] = true;
+		((uint8 *) col.tag)[r] = SIFT_COLTAG_OBJECT;
+		((const char **) col.xpay)[r] = p;
+		((uint32 *) col.xplen)[r] = k->xp[r];
+		p[0] = 'A' + r;
+		p[k->xp[r] - 1] = 'a' + r;
+	}
+	small.xplen = memcpy(palloc(100 * sizeof(uint32)), col.xplen, 100 * sizeof(uint32));
+	small.xpay = memcpy(palloc(100 * sizeof(char *)), col.xpay, 100 * sizeof(char *));
+	((uint32 *) small.xplen)[0] = 8;
+	((uint32 *) small.xplen)[1] = 16;
+	dicts[0] = k->dict ? sift_dict_enc_build(&col, 100) : NULL;
+	SIFT_CHECKF(!k->dict || dicts[0] != NULL, "%s: the part has a dictionary", k->name);
+	SIFT_CHECK(sift_granule_has_wide_str(&in) && !sift_chunk_str_wide(&col, 100));
+	sift_granule_chunk_put_buf(&got, &rg, &in, 1);
+	sift_sb_init(&want);
+	sift_chunk_put(&want, &small, 100, &rw, &(SiftChunkOpts) {.alg = -1,.dict = dicts[0]});
+	SIFT_CHECKF(rg.enc == rw.enc && rg.flags == rw.flags && rg.nnonnull == rw.nnonnull, "%s: enc %x flags %x, want enc %x flags %x", k->name, rg.enc, rg.flags, rw.enc, rw.flags);
+	SIFT_CHECKF(k->want == 0 || (rg.enc & SIFT_ENC_MASK) == k->want, "%s: enc %x, want %x", k->name, rg.enc, k->want);
+	h = (const SiftExcHeader *) (got.data + sift_chunk_validity_len(&rg, 100));
+	pay = (const char *) (sift_exc_entries(h) + h->n_entries + 1);
+	SIFT_CHECKF(h->n_entries == 2 && h->payload_bytes == total && sift_exc_entries(h)[1].payload_off == k->xp[0], "%s: %u entries of %u bytes", k->name, h->n_entries, h->payload_bytes);
+	for (int r = 0; r < 2; r++)
+	{
+		const char *p = pay + (r == 0 ? 0 : k->xp[0]);
+
+		SIFT_CHECKF(p[0] == 'A' + r && p[k->xp[r] - 1] == 'a' + r && memcmp(p + 1, big + (p - pay) + 1, Min(k->xp[r] - 2, 4096)) == 0, "%s: payload %d", k->name, r);
+	}
+	head = (uint64) (pay - got.data);
+	tail = (uint64) want.len - head - SIFT_EXC_PAYLOAD_PADDED(&(SiftExcHeader) {.payload_bytes = 24});
+	SIFT_CHECKF(memcmp(got.data, want.data, sift_chunk_validity_len(&rg, 100)) == 0, "%s: the validity", k->name);
+	SIFT_CHECKF(got.len == head + SIFT_EXC_PAYLOAD_PADDED(h) + tail && memcmp(got.data + got.len - tail, want.data + want.len - tail, tail) == 0,
+				"%s: %llu bytes, the body after the payloads", k->name, (unsigned long long) got.len);
+	pfree(got.data);
+	munmap(big, total);
 }
 
 /* A _tid chunk of steps between heap blocks asked for none of its rows writes none */
@@ -574,6 +744,16 @@ main(void)
 	pgshim_reset();
 	SIFT_CHECKF(pgshim_try(run_wide_threshold, NULL), "the wide string threshold: %s", pgshim_errmsg);
 	pgshim_reset();
+	for (int i = 0; i < lengthof(splice_cases); i++)
+	{
+		SIFT_CHECKF(pgshim_try(run_splice_parity, (void *) &splice_cases[i]), "%s: %s", splice_cases[i].name, pgshim_errmsg);
+		pgshim_reset();
+	}
+	for (int i = 0; i < lengthof(wide_xp_cases); i++)
+	{
+		SIFT_CHECKF(pgshim_try(run_wide_payloads, (void *) &wide_xp_cases[i]), "%s: %s", wide_xp_cases[i].name, pgshim_errmsg);
+		pgshim_reset();
+	}
 	SIFT_CHECKF(pgshim_try(run_tids_head_none, NULL), "a _tid chunk asked for no rows: %s", pgshim_errmsg);
 	pgshim_reset();
 	SIFT_CHECKF(pgshim_try(run_elems_lengths_read, NULL), "a read of elements takes their lengths: %s", pgshim_errmsg);

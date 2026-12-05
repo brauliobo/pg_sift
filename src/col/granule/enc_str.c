@@ -118,7 +118,7 @@ put_dict(StringInfo s, const char *const *p, const uint32 *len, uint32 *code, in
 }
 
 static void
-put_inline(StringInfo s, const char *const *p, const uint32 *len, const bool *isnull, int n)
+put_inline(StringInfo s, SiftChunkSplices *sp, const char *const *p, const uint32 *len, const bool *isnull, int n)
 {
 	uint32		off = 0;
 
@@ -131,8 +131,8 @@ put_inline(StringInfo s, const char *const *p, const uint32 *len, const bool *is
 		}
 	for (int i = 0; i < n; i++)
 		if (isnull == NULL || !isnull[i])
-			sift_sb_append(s, p[i], len[i]);
-	sift_sb_pad8(s);
+			sift_chunk_bytes(s, sp, p[i], len[i]);
+	sift_chunk_pad8(s, sp);
 }
 
 typedef struct BlockFrames
@@ -639,10 +639,7 @@ sift_chunk_put_str(StringInfo s, const SiftColIn *col, int n, int nn, SiftChunkR
 		str_last_mode = (cenc & SIFT_ENC_MASK) == SIFT_CENC_STR_FSST ? 4 : ((cenc & SIFT_ENC_PART_DICT) ? 2 : 3);
 	}
 	else
-	{
-		put_inline(s, col->s, col->slen, col->isnull, n);
-		ref->enc |= SIFT_CENC_STR_INLINE;
-	}
+		sift_chunk_put_inline(s, NULL, col, n, ref);
 }
 
 
@@ -750,54 +747,86 @@ sift_dict_code(const SiftDictEnc *d, const char *s, uint32 len)
 	return 0;
 }
 
-uint64
-sift_chunk_payload(const SiftColIn *col, int n)
+static uint64
+str_total(const SiftColIn *col, int n)
 {
 	uint64		total = 0;
 
+	if (col->kind != SIFT_CELL_STR || col->slen == NULL)
+		return 0;
 	for (int i = 0; i < n; i++)
-	{
-		if (col->kind == SIFT_CELL_STR && col->slen != NULL && (col->isnull == NULL || !col->isnull[i]))
+		if (col->isnull == NULL || !col->isnull[i])
 			total += col->slen[i];
-		if (col->xplen != NULL)
-			total += col->xplen[i];
-	}
+	return total;
+}
+
+uint64
+sift_chunk_payload(const SiftColIn *col, int n)
+{
+	uint64		total = str_total(col, n);
+
+	for (int i = 0; i < n; i++)
+		total += sift_xp_len(col, i);
 	return total;
 }
 
 bool
 sift_chunk_str_wide(const SiftColIn *col, int n)
 {
-	return col->kind == SIFT_CELL_STR && col->slen != NULL && sift_chunk_payload(col, n) >= SIFT_CHUNK_WIDE_STR_MIN;
+	return str_total(col, n) >= SIFT_CHUNK_WIDE_STR_MIN;
 }
 
-bool
-sift_chunk_put_wide_str_buf(SiftPartBuf *body, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt)
+void
+sift_chunk_put_inline(StringInfo s, SiftChunkSplices *sp, const SiftColIn *col, int n, SiftChunkRef *ref)
 {
-	uint64		total = sift_chunk_payload(col, n);
-	StringInfoData prefix;
-	uint32		off = 0;
-
-	if (!sift_chunk_str_wide(col, n))
-		return false;
-	if (total > PG_UINT32_MAX - 65536)
-		SIFT_FAIL_LIMIT("Keep fewer or smaller values per row.", "sift: a string chunk of %llu bytes exceeds 4 GiB", (unsigned long long) total);
-	sift_sb_init(&prefix);
-	(void) sift_chunk_put_prefix(&prefix, col, n, ref, opt);
-	sift_part_buf_append(body, prefix.data, prefix.len);
-	sift_free(prefix.data);
-	sift_part_buf_append(body, &off, 4);
-	for (int i = 0; i < n; i++)
-		if (col->isnull == NULL || !col->isnull[i])
-		{
-			off += col->slen[i];
-			sift_part_buf_append(body, &off, 4);
-		}
-	for (int i = 0; i < n; i++)
-		if (col->isnull == NULL || !col->isnull[i])
-			sift_part_buf_append(body, col->s[i], col->slen[i]);
-	sift_part_buf_pad8(body);
+	put_inline(s, sp, col->s, col->slen, col->isnull, n);
 	ref->enc |= SIFT_CENC_STR_INLINE;
-	return true;
 }
 
+void
+sift_chunk_bytes(StringInfo s, SiftChunkSplices *sp, const char *p, uint32 len)
+{
+	if (sp == NULL)
+		sift_sb_append(s, p, len);
+	else
+	{
+		sp->v[sp->n++] = (SiftChunkSplice) {.at = s->len,.len = len,.p = p};
+		sp->bytes += len;
+	}
+}
+
+void
+sift_chunk_pad8(StringInfo s, SiftChunkSplices *sp)
+{
+	uint32		pad = (uint32) (-(s->len + (sp != NULL ? sp->bytes : 0)) & 7);
+
+	if (sp == NULL)
+		sift_sb_pad8(s);
+	else if (pad > 0)
+		sift_chunk_bytes(s, sp, NULL, pad);
+}
+
+void
+sift_chunk_put_spliced(SiftPartBuf *body, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt)
+{
+	StringInfoData s;
+	SiftChunkSplices sp = {.v = sift_alloc((2 * (Size) Max(n, 0) + 2) * sizeof(SiftChunkSplice))};
+	uint32		at = 0;
+
+	sift_sb_init(&s);
+	sift_chunk_put_unwrapped(&s, &sp, col, n, ref, opt);
+	if (sp.bytes > PG_UINT32_MAX - (uint64) s.len)
+		SIFT_FAIL_LIMIT("Keep fewer or smaller values per row.", "sift: a chunk of %llu bytes exceeds 4 GiB", (unsigned long long) (sp.bytes + s.len));
+	for (int i = 0; i < sp.n; i++)
+	{
+		sift_part_buf_append(body, s.data + at, sp.v[i].at - at);
+		if (sp.v[i].p != NULL)
+			sift_part_buf_append(body, sp.v[i].p, sp.v[i].len);
+		else
+			sift_part_buf_zero(body, sp.v[i].len);
+		at = sp.v[i].at;
+	}
+	sift_part_buf_append(body, s.data + at, s.len - at);
+	sift_free(s.data);
+	sift_free(sp.v);
+}
