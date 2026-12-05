@@ -255,9 +255,15 @@ SharedFileSetInit(SharedFileSet *fileset, dsm_segment *seg)
 }
 
 void
-ConditionVariableInit(ConditionVariable *cv)
+sift_par_barrier_init(SiftParBarrier *b)
 {
-	memset(cv, 0, sizeof(*cv));
+	memset(b, 0, sizeof(*b));
+}
+
+void
+sift_par_barrier_join(SiftParMember *m, SiftParBarrier *b, ParallelContext *pcxt)
+{
+	*m = (SiftParMember) {.b = b,.pcxt = pcxt,.joined = true};
 }
 
 int

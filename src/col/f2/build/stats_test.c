@@ -26,6 +26,7 @@ typedef struct BuildStats
 	int64		evictions;
 	int64		reduce_passes;
 	bool		sample_monotonic;
+	int32		first_claim;
 } BuildStats;
 
 static BuildStats last_build_stats;
@@ -66,6 +67,7 @@ sift_f2_build_set_stats(const SiftF2StageStats *stage, int32 partitions, int32 p
 	last_build_stats.chunks_decoded = stat_of(&stage->chunks_decoded);
 	last_build_stats.evictions = stat_of(&stage->evictions);
 	last_build_stats.reduce_passes = stat_of(&stage->reduce_passes);
+	last_build_stats.first_claim = (int32) stat_of(&stage->first_claim);
 }
 
 PG_FUNCTION_INFO_V1(sift_test_build_stats);
@@ -75,8 +77,8 @@ sift_test_build_stats(PG_FUNCTION_ARGS)
 {
 	const BuildStats *s = &last_build_stats;
 	TupleDesc	desc;
-	Datum		values[13];
-	bool		nulls[13] = {false};
+	Datum		values[14];
+	bool		nulls[14] = {false};
 
 	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &desc) == TYPEFUNC_COMPOSITE, "return type must be a row type");
 	values[0] = Int64GetDatum(s->ambuild_temp_bytes);
@@ -92,6 +94,7 @@ sift_test_build_stats(PG_FUNCTION_ARGS)
 	values[10] = Int64GetDatum(s->evictions);
 	values[11] = Int64GetDatum(s->reduce_passes);
 	values[12] = BoolGetDatum(s->sample_monotonic);
+	values[13] = Int32GetDatum(s->first_claim);
 	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(desc, values, nulls)));
 }
 

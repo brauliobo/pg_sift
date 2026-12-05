@@ -257,12 +257,13 @@ CREATE FUNCTION sift._test_preagg_v2_check(index regclass, OUT parts int4, OUT w
 CREATE FUNCTION sift._test_col_delta_reencodes() RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_col_delta_reencodes' LANGUAGE C STRICT;
 
 -- src/col/f2/build/stats_test.c: telemetry from the most recent sift_f2_ambuild (serial or parallel): spill, staged chunks encoded and decoded, spill seeks,
--- partitions evicted to spill, reduce passes of a merge wider than its fan-in, and whether the sample found the rows already in key order
+-- partitions evicted to spill, reduce passes of a merge wider than its fan-in, whether the sample found the rows already in key order, and the partition a parallel
+-- merge claimed first (the heaviest)
 CREATE FUNCTION sift._test_build_stats(OUT ambuild_temp_bytes int8, OUT ambuild_temp_files int8, OUT partitions int4,
 									  OUT parts_written int4, OUT workers_launched int4, OUT peak_stage_bytes int8,
 									  OUT spilled_slices int8, OUT buf_file_seeks int8, OUT stage_chunks_encoded int8,
 									  OUT stage_chunks_decoded int8, OUT stage_evictions int8, OUT reduce_passes int8,
-									  OUT sample_monotonic bool) RETURNS record
+									  OUT sample_monotonic bool, OUT first_claim int4) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_build_stats' LANGUAGE C STRICT;
 -- src/col/f2/tid/offsets_test.c: SEC_TID_OFFSETS of every entity part against the headers of its granules
 CREATE FUNCTION sift._test_f2_tid_offsets(index regclass) RETURNS text AS 'MODULE_PATHNAME', 'sift_test_f2_tid_offsets' LANGUAGE C STRICT;

@@ -163,7 +163,7 @@ CREATE INDEX events_spill_idx ON events_spill USING sift_col (tenant_id, val, la
 
 SELECT spilled_slices > 0 AS did_spill,
        reduce_passes >= 1 AS had_reduce_passes,
-       ambuild_temp_files <= 2 * (workers_launched + 1) + 2 AS bounded_temp_files,
+       ambuild_temp_files <= 2 * (workers_launched + 1 + partitions) AS bounded_temp_files,
        ambuild_temp_bytes <= (pg_relation_size('events_spill_idx') * 135) / 100 AS bounded_temp_bytes,
        buf_file_seeks <= 5 * stage_chunks_decoded AS bounded_seeks,
        stage_chunks_encoded > 0 AND stage_chunks_decoded >= stage_chunks_encoded AS chunks_decoded_ok

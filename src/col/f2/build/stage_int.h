@@ -189,9 +189,6 @@ struct SiftF2Stage
 	/* Per-partition (or per-bucket if nparts > 64) spill files */
 	int			nbuckets;
 	BufFile   **spill_buckets;
-	BufFile    *reduce_files[2];
-	int			reduce_end_fileno[2];
-	int64		reduce_end_offset[2];
 
 	/* Reusable Phase 1 sort/flush scratch (eliminates per-flush allocations & permute) */
 	int		   *perm;
@@ -223,6 +220,7 @@ sift_stage_rowbuf_used(const SiftRowBuf *rb)
 }
 
 extern void sift_stage_spill_bucket_name(char *buf, Size len, int bucket_id, int worker_id);
+extern void sift_stage_drop_bucket(SiftF2Stage *st, int bucket_id);
 extern void sift_stage_pool_used_add(SiftF2Stage *st, int64 delta);
 extern void sift_stage_stats_add_spill(SiftF2Stage *st, uint64 bytes, uint64 files, uint64 slices);
 
