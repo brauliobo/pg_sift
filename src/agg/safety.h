@@ -54,6 +54,8 @@ extern bool agg_node_has_param(const Node *node);
 
 /* The expression calls a function that raises for some values of its input (a zero divisor, a negative root, a text that is no number): a plan that evaluates it for rows PostgreSQL's plan never reaches may raise where it does not */
 extern bool agg_node_may_raise(Node *n);
+/* A condition of the table may raise (agg_node_may_raise): PostgreSQL tests it on every row of the table before a join drops one, so no key of a joined table may narrow the rows ahead of it */
+extern bool agg_rel_quals_may_raise(const RelOptInfo *rel);
 
 /* The expression may be non-NULL, or raise, where its columns are NULL: contain_nonstrict_functions, and the JSON queries and domain coercions it takes for strict */
 extern bool agg_node_nonstrict(Node *n);

@@ -38,6 +38,7 @@
 #include "agg/source_rel.h"
 #include "agg/join/shape.h"
 #include "agg/lateral_plan.h"
+#include "agg/safety.h"
 #include "agg/expr/pg.h"
 #include "agg/unnest/exists.h"
 #include "agg/unnest/jsonb.h"
@@ -766,6 +767,34 @@ typedef struct JoinStmt
 	double		lift_rows;		/* AggPlan.lift_rows */
 } JoinStmt;
 
+/* an equality PostgreSQL hashes in a join, which it computes for every row of the side it probes */
+static bool
+hashed_equality(Node *e)
+{
+	return IsA(e, OpExpr) && list_length(((OpExpr *) e)->args) == 2 && op_hashjoinable(((OpExpr *) e)->opno, exprType(linitial(((OpExpr *) e)->args)));
+}
+
+/*
+ * an equality of the join no key says that may raise is tested on the pairs the keys of an inner or semi dimension matched, where PostgreSQL hashes it for each fact row: the scan would drop a row
+ * by its keys without the error PostgreSQL raises for it, and is refused for that
+ */
+static bool
+resid_order_ok(AggPlan *p)
+{
+	const SiftAggExt *x = p->xseed;
+	bool		keyed = false,
+				raises = false;
+
+	for (int d = 0; d < x->ndims; d++)
+		keyed |= x->dim[d].nkeys > 0 && !sift_star_preserves_dim(x->dim[d].mode);
+	foreach_ptr(Node, e, x->resid)
+		raises |= hashed_equality(e) && agg_node_may_raise(e);
+	if (!keyed || !raises)
+		return true;
+	sift_agg_arm_refused_rows("single", AGG_REFUSE_JOIN, NULL, p->rel->tuples);
+	return agg_refused_at(p, AGG_REFUSE_JOIN, NULL);
+}
+
 static bool
 join_compile(AggPlan *p, const void *arg)
 {
@@ -774,7 +803,7 @@ join_compile(AggPlan *p, const void *arg)
 	p->sub_qual = js->sh->sub_qual;
 	return sift_agg_join_seed_dims(p, js->sh, js->extra) &&
 		(js->topk > 0 ? sift_agg_rows_compile(p, js->topk) : sift_agg_compile_on(p, js->extra, js->group_exprs)) &&
-		sift_agg_join_seed_resid(p, js->sh) && (!p->xseed->unnest || sift_agg_unnest_ready(p));
+		sift_agg_join_seed_resid(p, js->sh) && resid_order_ok(p) && (!p->xseed->unnest || sift_agg_unnest_ready(p));
 }
 
 /* the fewest rows an inner or semi dimension keyed on the lead key of the index keeps of the fact (agg/cost/card.h sift_agg_join_key_share) */

@@ -13,6 +13,7 @@
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
+#include "optimizer/restrictinfo.h"
 #include "parser/parse_relation.h"
 #include "parser/parsetree.h"
 #include "utils/lsyscache.h"
@@ -340,6 +341,12 @@ bool
 agg_node_null_on_null(Node *n)
 {
 	return column_walker(n, NULL) && !agg_node_nonstrict(n);
+}
+
+bool
+agg_rel_quals_may_raise(const RelOptInfo *rel)
+{
+	return agg_node_may_raise((Node *) extract_actual_clauses(rel->baserestrictinfo, false));
 }
 
 static bool

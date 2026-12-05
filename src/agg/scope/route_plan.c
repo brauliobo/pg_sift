@@ -242,7 +242,7 @@ sift_agg_scope_route_attach(AggPlan *p)
 
 	if (p->spec.route != NULL)
 		return;
-	if (!sift_agg_scope || x == NULL || p->index == NULL || p->spec.nparts != 0 || p->ops == NULL || p->ops->scope == NULL || p->ops->scope->route_key == NULL)
+	if (!sift_agg_scope || x == NULL || x->quals_first || p->index == NULL || p->spec.nparts != 0 || p->ops == NULL || p->ops->scope == NULL || p->ops->scope->route_key == NULL)
 		return;
 	for (int d = 0; d < x->ndims; d++)
 		for (int k = 0; k < x->dim[d].nkeys; k++)

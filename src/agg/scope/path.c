@@ -15,6 +15,7 @@
 #include "agg/expr/pg.h"
 #include "agg/part_prune.h"
 #include "agg/plan_id.h"
+#include "agg/safety.h"
 #include "agg/scope/route.h"
 #include "agg/scope/scope.h"
 #include "agg/settings.h"
@@ -114,6 +115,8 @@ sift_agg_scope_compile_scan_fact(ScopePlan *p, GroupPathExtraData *extra, RelOpt
 	AggPlan		fact = {.root = p->root,.rel = p->fact,.out = out,.relid = p->spec.relid,.index = p->index};
 	bool		ok;
 
+	if (agg_rel_quals_may_raise(p->fact))
+		return false;
 	if (p->spec.is_table)
 		fact.tab_att = sift_agg_table_attnos(p->root, p->leaf, p->fact);
 	ok = sift_agg_compile_fact_source(&fact, extra, p->irel);

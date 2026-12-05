@@ -318,12 +318,19 @@ sift_agg_arms_noted(void)
 	return noting_arms();
 }
 
+/* the arm refused the scan of a larger table than any it priced: its reason is that table's, and the costs it priced are of smaller ones */
+static bool
+refused_larger(const ArmPrice *a)
+{
+	return !a->used && a->why_rows > a->scan_rows;
+}
+
 static AggRefusal
 arm_why(const ArmPrice *a)
 {
 	if (a->used)
 		return AGG_REFUSE_NONE;
-	if (isinf(a->scan) || a->placed || a->why_rows > a->scan_rows)
+	if (isinf(a->scan) || a->placed || refused_larger(a))
 		return a->why;
 	return a->spill > 0 && a->normal >= 0 && a->scan - a->spill <= a->normal ? AGG_REFUSE_GROUP_MEMORY : AGG_REFUSE_COST;
 }
@@ -387,7 +394,11 @@ static bool
 why_arms(void)
 {
 	foreach_ptr(ArmPrice, a, arms)
-		agg_report(a->name, arm_why(a), arm_detail(a), a->used, isinf(a->scan) ? 0 : a->scan, a->normal);
+	{
+		const bool	priced = !isinf(a->scan) && !refused_larger(a);
+
+		agg_report(a->name, arm_why(a), arm_detail(a), a->used, priced ? a->scan : 0, priced ? a->normal : -1);
+	}
 	return arms != NIL;
 }
 

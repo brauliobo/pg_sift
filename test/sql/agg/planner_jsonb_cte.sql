@@ -213,6 +213,94 @@ RESET sift.explain_refusals;
 -- a fact table the scan plans is priced against the joined one as before
 SELECT arm, used, slug FROM sift.explain_why($q$SELECT d.kind, sum(f.id) FROM facts f JOIN dims_big d ON d.id = f.dim_id GROUP BY 1$q$);
 
+-- A row whose cast raises: rf 90001 joins a dimension but fails the WHERE test of its elements, rf 90002 has no dimension
+SET client_min_messages = warning;
+CREATE TABLE rdims (id int PRIMARY KEY, kind text, score float8);
+INSERT INTO rdims SELECT g, 'k' || g % 3, g % 9 + 1 FROM generate_series(1, 40) g;
+CREATE TABLE rf (id int, dim_id int, metrics jsonb, items jsonb);
+INSERT INTO rf SELECT i, 1 + i % 40, jsonb_build_object('main', i % 9 + 1), CASE WHEN i % 3 = 0 THEN '[{"kind": "x"}]'::jsonb ELSE '[{"kind": "y"}]'::jsonb END
+FROM generate_series(1, 30000) i;
+INSERT INTO rf VALUES (90001, 1, '{"main": "bad"}', '[{"kind": "y"}]'), (90002, 999, '{"main": "bad"}', '[{"kind": "x"}]');
+CREATE INDEX rf_col ON rf USING sift_col (id, dim_id, metrics, items) WITH (paths = 'metrics.* float8, items[]{kind text}');
+VACUUM (FREEZE, ANALYZE) rf, rdims;
+-- the test of the WHERE drops the row before its cast in the key
+SELECT * FROM check_query('WHERE path test drops a raising row', $q$
+ SELECT CASE WHEN (f.metrics ->> 'main')::float8 > 6 THEN 'hi' ELSE 'lo' END AS band, count(*) FROM rf f JOIN rdims d ON d.id = f.dim_id
+ WHERE jsonb_path_exists(f.items, '$[*] ? (@.kind == "x")') GROUP BY 1
+$q$);
+SELECT * FROM check_query('WHERE EXISTS drops a raising row', $q$
+ SELECT CASE WHEN (f.metrics ->> 'main')::float8 > 6 THEN 'hi' ELSE 'lo' END AS band, count(*) FROM rf f JOIN rdims d ON d.id = f.dim_id
+ WHERE EXISTS (SELECT 1 FROM jsonb_to_recordset(f.items) AS e(kind text) WHERE e.kind = 'x') GROUP BY 1
+$q$);
+-- a value computed from the cast of a row the join keeps raises the cast's error, not its own on the NULL; a row the join drops raises neither
+SELECT * FROM check_query('derivation of a LEFT JOIN row, path FILTER', $q$
+ SELECT d.kind, sum(100 / num_nonnulls((f.metrics ->> 'main')::float8)), count(f.id) FILTER (WHERE jsonb_path_exists(f.items, '$[*] ? (@.kind == "x")'))
+ FROM rf f LEFT JOIN rdims d ON d.id = f.dim_id WHERE f.id <> 90001 GROUP BY 1
+$q$);
+SELECT * FROM check_query('derivation of a LEFT JOIN row', $q$
+ SELECT d.kind, sum(100 / num_nonnulls((f.metrics ->> 'main')::float8)), count(*) FROM rf f LEFT JOIN rdims d ON d.id = f.dim_id WHERE f.id <> 90001 GROUP BY 1
+$q$);
+SELECT * FROM check_query('derivation of a row the join drops', $q$
+ SELECT d.kind, sum(100 / num_nonnulls((f.metrics ->> 'main')::float8)), count(*) FROM rf f JOIN rdims d ON d.id = f.dim_id WHERE f.id <> 90001 GROUP BY 1
+$q$);
+-- PostgreSQL hashes the cast of a join key for every row: a key of another column does not drop the row first
+SELECT * FROM check_query('cast join key beside a column key', $q$
+ SELECT d.kind, count(*) FROM rf f JOIN rdims d ON d.id = f.dim_id AND d.score = (f.metrics ->> 'main')::float8 WHERE f.id <> 90001 GROUP BY 1
+$q$);
+SELECT * FROM check_query('cast join key beside a column key, path FILTER', $q$
+ SELECT d.kind, count(*) FILTER (WHERE jsonb_path_exists(f.items, '$[*] ? (@.kind == "x")')) FROM rf f JOIN rdims d ON d.id = f.dim_id AND d.score = (f.metrics ->> 'main')::float8
+ WHERE f.id <> 90001 GROUP BY 1
+$q$);
+SELECT * FROM check_query('cast join key alone', $q$
+ SELECT d.kind, count(*) FROM rf f JOIN rdims d ON d.score = (f.metrics ->> 'main')::float8 WHERE f.id <> 90001 GROUP BY 1
+$q$);
+-- a parallel scan whose row raises and is dropped by the join keeps every later row of its worker
+CREATE TABLE pf (id int, dim_id int, metrics jsonb);
+INSERT INTO pf VALUES (1, 999, '{"main": "bad"}');
+-- 200000 rows, about 26 granules: the workers each read many morsels after the one that holds the raising row
+INSERT INTO pf SELECT i, 1 + i % 40, jsonb_build_object('main', i % 9 + 1) FROM generate_series(2, 200000) i;
+CREATE INDEX pf_col ON pf USING sift_col (id, dim_id, metrics) WITH (paths = 'metrics.* float8');
+VACUUM (FREEZE, ANALYZE) pf;
+SET max_parallel_workers_per_gather = 2;
+SET parallel_setup_cost = 0;
+SET parallel_tuple_cost = 0;
+SET min_parallel_index_scan_size = 0;
+SET min_parallel_table_scan_size = 0;
+SELECT * FROM check_query('parallel star, a dropped raising row', $q$
+ SELECT d.kind, avg((f.metrics ->> 'main')::float8), count(*) FROM pf f JOIN rdims d ON d.id = f.dim_id WHERE 100 / f.id >= 0 GROUP BY 1
+$q$);
+SET max_parallel_workers_per_gather = 0;
+RESET parallel_setup_cost;
+RESET parallel_tuple_cost;
+RESET min_parallel_index_scan_size;
+RESET min_parallel_table_scan_size;
+-- a WHERE clause of the fact table that may raise runs on the rows the scope of the joined pairs would prune (hash joins: PostgreSQL scans every fact row)
+CREATE TABLE tenant_entities (entity_id int NOT NULL, tenant_id int NOT NULL, PRIMARY KEY (entity_id, tenant_id));
+INSERT INTO tenant_entities SELECT e, CASE WHEN e <= 100 THEN 7 ELSE 8 END FROM generate_series(1, 1000) e;
+CREATE TABLE entities (id int PRIMARY KEY, group_id int NOT NULL);
+INSERT INTO entities SELECT e, 1 + e % 7 FROM generate_series(1, 1000) e;
+CREATE TABLE events (id bigint PRIMARY KEY, entity_id int NOT NULL, val int NOT NULL);
+-- 100000 rows, 100 of each entity in key order: about 12 granules, so a route by the pairs of tenant 7 would prune the one of the raising row
+INSERT INTO events SELECT i, 1 + (i - 1) / 100, i % 100 FROM generate_series(1, 100000) i;
+CREATE INDEX events_col ON events USING sift_col (id, entity_id, val)
+  WITH (key_order = 'entity_id', scope = 'tenant_id: entity_id -> tenant_entities(entity_id, tenant_id)');
+VACUUM (FREEZE, ANALYZE) tenant_entities, entities, events;
+SET enable_nestloop = off;
+SET enable_mergejoin = off;
+SELECT * FROM check_query('scope route, raising WHERE', $q$
+ SELECT ent.group_id, count(*) FROM events e JOIN tenant_entities p ON p.entity_id = e.entity_id JOIN entities ent ON ent.id = e.entity_id
+ WHERE p.tenant_id = 7 AND 100 / (e.id - 99950) > -1000 GROUP BY 1
+$q$);
+SELECT * FROM check_query('scope members scan, raising WHERE', $q$
+ SELECT sum(e.val), count(*) FROM events e JOIN tenant_entities p ON p.entity_id = e.entity_id WHERE p.tenant_id = 7 AND 100 / (e.id - 99950) > -1000
+$q$);
+SELECT * FROM check_query('scope route, WHERE that raises nothing', $q$
+ SELECT ent.group_id, count(*) FROM events e JOIN tenant_entities p ON p.entity_id = e.entity_id JOIN entities ent ON ent.id = e.entity_id
+ WHERE p.tenant_id = 7 AND 100 / (e.id + 1) > -1000 GROUP BY 1
+$q$);
+RESET enable_nestloop;
+RESET enable_mergejoin;
+
 SET client_min_messages = warning;
 DROP SCHEMA pjc CASCADE;
 RESET ALL;

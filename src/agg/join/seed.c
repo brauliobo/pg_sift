@@ -9,7 +9,6 @@
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
-#include "optimizer/restrictinfo.h"
 #include "optimizer/paths.h"
 #include "optimizer/tlist.h"
 #include "catalog/pg_collation_d.h"
@@ -169,6 +168,6 @@ SiftAggExt *
 sift_agg_spec_ext(AggPlan *p)
 {
 	if (p->xseed != NULL)
-		p->xseed->quals_first = agg_node_may_raise((Node *) extract_actual_clauses(p->rel->baserestrictinfo, false));
+		p->xseed->quals_first = agg_rel_quals_may_raise(p->rel);
 	return p->xseed;
 }
