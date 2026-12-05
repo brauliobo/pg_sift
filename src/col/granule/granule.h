@@ -307,6 +307,8 @@ extern void sift_granule_chunk_put(StringInfo body, SiftChunkRef *ref, const Sif
 /* Chunk c into body (reset here): a chunk whose strings and payloads are too wide for a StringInfo is laid straight from its values */
 extern void sift_granule_chunk_put_buf(SiftPartBuf *body, SiftChunkRef *ref, const SiftGranuleIn *in, int c);
 extern SiftGranuleDesc sift_granule_assemble(StringInfo out, const SiftGranuleIn *in, const StringInfoData *bodies, const SiftChunkRef *refs);
+/* off as the 32-bit offset of a chunk of len bytes in a granule record; a record past 4 GiB fails the statement */
+extern uint32 sift_granule_chunk_off(uint64 off, uint64 len);
 extern SiftGranuleDesc sift_granule_assemble_buf(SiftPartBuf *out, const SiftGranuleIn *in, const SiftPartBuf *bodies, const SiftChunkRef *refs);
 
 /* What SEC_DICTS holds for a column of a part: its distinct strings (the codes of its chunks), the table of symbols all its chunks are coded by, or a dictionary of zstd for the bytes of its chunks */

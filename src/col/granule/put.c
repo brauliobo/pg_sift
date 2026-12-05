@@ -131,6 +131,14 @@ granule_fill_desc(SiftGranuleDesc *d, const SiftGranuleIn *in, uint64 start, uin
 	d->row_base = in->row_base;
 }
 
+uint32
+sift_granule_chunk_off(uint64 off, uint64 len)
+{
+	if (off > PG_UINT32_MAX || len > PG_UINT32_MAX - off)
+		SIFT_FAIL_LIMIT("Keep fewer or smaller values per row.", "sift: a granule record exceeds 4 GiB");
+	return (uint32) off;
+}
+
 SiftGranuleDesc
 sift_granule_assemble_buf(SiftPartBuf *out, const SiftGranuleIn *in, const SiftPartBuf *bodies, const SiftChunkRef *refs)
 {
@@ -147,23 +155,19 @@ sift_granule_assemble_buf(SiftPartBuf *out, const SiftGranuleIn *in, const SiftP
 	{
 		SiftChunkRef ref = refs[c];
 
-		if (out->len - start > PG_UINT32_MAX || bodies[c].len > PG_UINT32_MAX - (out->len - start))
-			SIFT_FAIL_LIMIT("Keep fewer or smaller values per row.", "sift: a granule record exceeds 4 GiB");
+		ref.off = sift_granule_chunk_off(out->len - start, bodies[c].len);
 		nulls |= ref.nnonnull != (uint32) in->nrows;
-		ref.off = (uint32) (out->len - start);
 		ref.len = (uint32) bodies[c].len;
 		sift_part_buf_append(out, bodies[c].data, bodies[c].len);
 		sift_part_buf_pad8(out);
 		memcpy(out->data + start + offsetof(SiftGranuleHeader, chunks) + c * sizeof(SiftChunkRef), &ref, sizeof(ref));
 	}
-	if (out->len - start > PG_UINT32_MAX)
-		SIFT_FAIL_LIMIT("Keep fewer or smaller values per row.", "sift: a granule record exceeds 4 GiB");
 	h = (SiftGranuleHeader *) (out->data + start);
 	h->magic = SIFT_GRANULE_MAGIC;
 	h->nrows = in->nrows;
 	h->nchunks = nchunks;
 	d.crc32c = sift_crc32c(h, hdrlen);
-	granule_fill_desc(&d, in, start, (uint32) (out->len - start), nulls);
+	granule_fill_desc(&d, in, start, sift_granule_chunk_off(out->len - start, 0), nulls);
 	return d;
 }
 
