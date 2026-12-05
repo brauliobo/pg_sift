@@ -165,6 +165,20 @@ sift_agg_placeholder_strip(Node *n)
 	return below_join_stripped(n, NULL);
 }
 
+static bool
+nonstrict_below_join(Node *n, void *cx)
+{
+	if (sift_agg_placeholder_below_join(n))
+		return !contain_var_clause((Node *) ((PlaceHolderVar *) n)->phexpr) || contain_nonstrict_functions((Node *) ((PlaceHolderVar *) n)->phexpr);
+	return expression_tree_walker(n, nonstrict_below_join, cx);
+}
+
+Node *
+sift_agg_placeholder_strip_strict(Node *n)
+{
+	return nonstrict_below_join(n, NULL) ? NULL : sift_agg_placeholder_strip(n);
+}
+
 static Node *
 below_join_as_null(Node *n, void *cx)
 {

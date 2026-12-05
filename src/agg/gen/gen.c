@@ -982,9 +982,8 @@ sift_agg_gen_compile(AggPlan *p, Aggref *a, SiftAggCall *out)
 	ref = copyObject(a);
 	foreach_node(TargetEntry, te, ref->args)
 	{
-		if (!stable_arg(te->expr))
+		if (!stable_arg(te->expr) || (te->expr = (Expr *) sift_agg_placeholder_strip_strict((Node *) sift_agg_plan_json_vars(p, te->expr, true))) == NULL)
 			return NULL;
-		te->expr = sift_agg_plan_json_vars(p, te->expr, true);
 	}
 	foreach_node(Var, v, argument_vars(ref))
 	{

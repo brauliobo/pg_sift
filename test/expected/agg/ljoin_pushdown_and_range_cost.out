@@ -19,12 +19,13 @@ FROM generate_series(1, 43200) i;
 CREATE INDEX facts_col ON facts USING sift_col (id, entity_id, event_date, deleted_at, amount, qty, metrics)
 WITH (key_order = 'entity_id, event_date', paths = 'metrics.* float8', scope = 'grp_id: entity_id -> grp(entity_id, grp_id)', track_changes = 'ctid');
 VACUUM (FREEZE, ANALYZE) facts, grp;
--- the statement of a list of periods (keys) LEFT JOINed to the facts of a scope group in the ranges of the periods
+-- the statement of a list of periods (keys) LEFT JOINed to the facts of a scope group in the ranges of the periods; the floats of period p4, which no list holds, overflow a sum
 CREATE FUNCTION ljoin_sql(keys text, sel text, tail text DEFAULT '', cond text DEFAULT '') RETURNS text LANGUAGE sql AS $$
 SELECT format($q$WITH all_dates(period, flag) AS (VALUES %s),
 periods(period, rng) AS (VALUES ('p1', daterange('2026-09-01', '2026-10-01')), ('p2', daterange('2026-10-01', '2026-11-01')), ('p4', daterange('2026-11-01', '2026-12-01'))),
 filtered AS (
-  SELECT p.period, f.id, f.entity_id, f.amount, f.qty
+  SELECT p.period, f.id, f.entity_id, f.amount, f.qty, CASE WHEN p.period = 'p4' THEN 1e308 ELSE f.amount::float8 END AS big8,
+         CASE WHEN p.period = 'p4' THEN 1e38::float4 ELSE f.amount::float4 END AS big4, f.amount::float4 AS amt4, upper(p.period) AS up, 1 AS one
   FROM facts f INNER JOIN periods p ON f.event_date <@ p.rng
   WHERE f.deleted_at IS NULL AND f.entity_id IN (SELECT entity_id FROM grp WHERE grp_id = 3))
 SELECT d.period, %s FROM all_dates d LEFT JOIN filtered ON d.period = filtered.period %s GROUP BY d.period %s$q$, keys, sel, cond, tail) $$;
@@ -63,7 +64,15 @@ FROM (VALUES
 	('ON a condition of the facts', $$('p1', true), ('p2', true), ('p3', true)$$, 'count(*), sum(filtered.amount)', '', 'AND filtered.qty > 5'),
 	('an argument not NULL for a missing row', $$('p1', true), ('p3', true)$$, 'sum(coalesce(filtered.amount, 0)), count(*)', '', ''),
 	('an aggregate the partials do not give', $$('p1', true), ('p3', true)$$, 'count(*), bool_or(filtered.qty > 3)', '', ''),
-	('a WHERE condition on the facts', $$('p1', true), ('p3', true)$$, 'count(*), sum(filtered.amount)', '', 'WHERE filtered.qty IS DISTINCT FROM 3')
+	('a WHERE condition on the facts', $$('p1', true), ('p3', true)$$, 'count(*), sum(filtered.amount)', '', 'WHERE filtered.qty IS DISTINCT FROM 3'),
+	('the whole row of the facts', $$('p1', true), ('p3', true)$$, 'count(filtered), count(*)', '', ''),
+	('ON the whole row of the facts', $$('p1', true), ('p3', true)$$, 'count(*), sum(filtered.amount)', '', 'AND filtered IS NOT NULL'),
+	('a volatile FILTER', $$('p1', true), ('p3', true)$$, 'avg(filtered.qty) FILTER (WHERE random() < 2), count(*)', '', ''),
+	('a volatile ON condition', $$('p1', true), ('p3', true)$$, 'count(*), sum(filtered.amount)', '', 'AND random() < 2'),
+	('float sums of a key no list holds', $$('p1', true), ('p3', true)$$, 'sum(filtered.big8), sum(filtered.big4), avg(filtered.big8), count(*)', '', ''),
+	('float sums of a key ON drops', $$('p1', true), ('p4', false)$$, 'sum(filtered.big8), sum(filtered.big4), avg(filtered.big8), count(*)', '', 'AND d.flag'),
+	('float sums of duplicate keys', $$('p1', true), ('p1', true), ('p2', true)$$, 'sum(filtered.big8), avg(filtered.big8), sum(filtered.big4)', '', ''),
+	('computed columns of the facts', $$('p1', true), ('p3', true)$$, 'sum(filtered.amt4), count(filtered.up), count(filtered.one), string_agg(filtered.up, '','')', '', '')
 ) AS v(label, keys, sel, tail, cond);
                  label                  |        plan         | same_rows 
 ----------------------------------------+---------------------+-----------
@@ -81,7 +90,24 @@ FROM (VALUES
  an argument not NULL for a missing row | scan above the join | t
  an aggregate the partials do not give  | scan above the join | t
  a WHERE condition on the facts         | scan above the join | t
-(14 rows)
+ the whole row of the facts             | normal plan         | t
+ ON the whole row of the facts          | scan above the join | t
+ a volatile FILTER                      | normal plan         | t
+ a volatile ON condition                | normal plan         | t
+ float sums of a key no list holds      | normal plan         | t
+ float sums of a key ON drops           | normal plan         | t
+ float sums of duplicate keys           | normal plan         | t
+ computed columns of the facts          | scan above the join | t
+(22 rows)
+
+-- a FILTER and an ON condition that keep about half the rows at random: the statement runs (no division by zero of mismatched partials)
+SELECT rows_of(ljoin_sql($$('p1', true), ('p2', true)$$, 'avg(filtered.qty) FILTER (WHERE random() < 0.5), sum(filtered.amount) FILTER (WHERE random() < 0.5)'), 'on')
+         IS NOT NULL AS filter_runs,
+       rows_of(ljoin_sql($$('p1', true), ('p2', true)$$, 'count(*), avg(filtered.qty)', '', 'AND random() < 0.5'), 'on') IS NOT NULL AS on_runs;
+ filter_runs | on_runs 
+-------------+---------
+ t           | t
+(1 row)
 
 -- the scan of the facts as the plan of the aggregate scan alone prices it: of one entity, of the three entities of a scope group, with a range on the
 -- next key column written as bounds or as the range join of a list of periods, and with a test of a document field on the rows

@@ -215,6 +215,8 @@ extern bool sift_agg_placeholder_values(AggPlan *p, Node *n, Node **out);
 extern bool sift_agg_placeholder_below_join(const Node *n);
 /* n with each such placeholder as its expression */
 extern Node *sift_agg_placeholder_strip(Node *n);
+/* the same when each such placeholder is NULL where its columns are (a strict expression of them), as where the scan adds a row; NULL: one is not */
+extern Node *sift_agg_placeholder_strip_strict(Node *n);
 /* n with each such placeholder as a NULL: what n is above the join, besides them */
 extern Node *sift_agg_placeholder_above_join(Node *n);
 /* the same for a group key, which may also read a placeholder of the fact table that the outer join of a preserved dimension nulls when the scan cannot tell its rows: its expression when
