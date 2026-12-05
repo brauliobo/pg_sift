@@ -89,7 +89,8 @@ same_answer() { # INDEX KIND: the index answers as the heap does
 	[[ $2 == btree || $2 == gin ]] && return 0
 	[[ $(sql cl "SET sift.agg_force = on" "SET max_parallel_workers_per_gather = 0" "$ANSWER") == "$(sql cl "SET sift.enable_agg = off" "$ANSWER")" ]]
 }
-stored() { # INDEX: the scope is read from the summary the build filled and stamped, not from the join
+stored() { # INDEX: once TRACK_SEAL ran after the build (track_seal), the scope is read from the summary the build filled and stamped, not from the join
+	track_seal cl "$1"
 	sift_explain=$(sql cl "SET sift.enable_agg = on" "SET max_parallel_workers_per_gather = 0" "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) SELECT count(*), sum(v) FROM t e WHERE e.m IN (SELECT m FROM $PT WHERE t = 5)")
 	grep -q "Index: $1" <<<"$sift_explain" && grep -q 'Scope Source: Stored summary' <<<"$sift_explain" && return 0
 	diag "$sift_explain"
@@ -149,7 +150,7 @@ run_kind() {
 	check "$kind: the writers of the pairs table complete after the build" test $? == 0
 	check "$kind: the index answers as the heap does, for the rows written before, during and after each phase" same_answer "$idx" "$shape"
 	[[ $shape != sift* ]] || check "$kind: the index verifies" verifies "$idx"
-	[[ $shape != sift_scope ]] || check "$kind: the scope is read from its summary as soon as the build ends" stored "$idx"
+	[[ $shape != sift_scope ]] || check "$kind: the scope is read from its summary once the build is sealed" stored "$idx"
 	[[ $shape != sift_scope ]] || check "$kind: DROP INDEX CONCURRENTLY of the journal the scope index uses is refused at once, holding no lock" journal_in_use "$idx"
 	[[ $PT != pairs2 ]] || check "$kind: the journal the build made is valid, verifies against the pairs written while it was filled, and no scope index waits for it" journal_whole
 }
