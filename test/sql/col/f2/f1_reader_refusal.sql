@@ -97,6 +97,8 @@ SELECT pg_temp.explain_sift('SELECT sum(v) FROM bad WHERE id < 50');
 -- EXPLAIN (sift) of the scan of an index of another access method reads nothing of the index
 CREATE TABLE plain AS SELECT i AS id FROM generate_series(1, 100) i;
 CREATE INDEX plain_idx ON plain (id);
+VACUUM (ANALYZE) plain;
+SET enable_seqscan = off;
 SELECT pg_temp.explain_sift('SELECT id FROM plain WHERE id = 5');
 
 RESET ALL;
