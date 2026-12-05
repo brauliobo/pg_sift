@@ -382,6 +382,16 @@ $q$);
 SELECT * FROM check_query('LEFT JOIN raising ON equality', $q$
  SELECT d.kind, count(*) FROM rx f LEFT JOIN rdims d ON d.id = f.dim_id AND d.score = (f.metrics ->> 'main')::float8 WHERE f.id <> 90001 GROUP BY 1
 $q$);
+-- ... and so is one written after the period of a LEFT JOIN, which is a key of the join again
+CREATE TABLE rper (dim int, r int4range, score float8);
+INSERT INTO rper SELECT g, int4range(0, 100000), g % 9 + 1 FROM generate_series(1, 40) g;
+ANALYZE rper;
+SELECT * FROM check_query('LEFT JOIN period, then raising equalities', $q$
+ SELECT p.dim, count(*) FROM rx f LEFT JOIN rper p ON p.r @> f.id AND f.dim_id = p.dim AND (f.metrics ->> 'main')::float8 = p.score WHERE f.id <> 90001 GROUP BY 1
+$q$);
+SELECT * FROM check_query('LEFT JOIN period, then an equality', $q$
+ SELECT p.dim, count(*) FROM rx f LEFT JOIN rper p ON p.r @> f.id AND f.dim_id = p.dim WHERE f.id < 1000 GROUP BY 1
+$q$);
 -- an integer sum that overflows may raise like a cast
 SELECT * FROM check_query('overflow in WHERE beside a join', $q$
  SELECT d.kind, count(*) FROM rx f JOIN rdims d ON d.id = f.dim_id WHERE f.id::int8 + 9223372036854775807 > 0 GROUP BY 1
