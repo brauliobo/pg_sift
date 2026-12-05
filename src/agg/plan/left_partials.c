@@ -83,12 +83,19 @@ unmovable(Node *n, const Partials *p)
 	return contain_volatile_functions(n) || whole_row_walker(n, p);
 }
 
+/* a sub-select whose columns the checks read through: one PostgreSQL may pull up, an ORDER BY without LIMIT taken as one it does */
+static bool
+pullable_sub(const Query *s)
+{
+	return s != NULL && s->commandType == CMD_SELECT && !s->hasAggs && s->groupClause == NIL && s->groupingSets == NIL && s->havingQual == NULL && !s->hasWindowFuncs &&
+		!s->hasTargetSRFs && s->distinctClause == NIL && s->limitCount == NULL && s->limitOffset == NULL && s->setOperations == NULL &&
+		s->rowMarks == NIL && !s->hasModifyingCTE && !contain_volatile_functions((Node *) s);
+}
+
 static bool
 plain_sub(const Query *s)
 {
-	return s != NULL && s->commandType == CMD_SELECT && !s->hasAggs && s->groupClause == NIL && s->groupingSets == NIL && s->havingQual == NULL && !s->hasWindowFuncs &&
-		!s->hasTargetSRFs && s->distinctClause == NIL && s->sortClause == NIL && s->limitCount == NULL && s->limitOffset == NULL && s->setOperations == NULL &&
-		s->rowMarks == NIL && !s->hasModifyingCTE && !contain_volatile_functions((Node *) s);
+	return pullable_sub(s) && s->sortClause == NIL;
 }
 
 typedef struct Deep
@@ -104,8 +111,8 @@ inline_cte(const Query *owner, const char *name)
 {
 	foreach_node(CommonTableExpr, cte, owner->cteList)
 		if (strcmp(cte->ctename, name) == 0)
-			return !cte->cterecursive && cte->cterefcount == 1 && cte->ctematerialized != CTEMaterializeAlways && plain_sub(castNode(Query, cte->ctequery)) ?
-				castNode(Query, cte->ctequery) : NULL;
+			return !cte->cterecursive && (cte->ctematerialized == CTEMaterializeNever || (cte->cterefcount == 1 && cte->ctematerialized != CTEMaterializeAlways)) &&
+				pullable_sub(castNode(Query, cte->ctequery)) ? castNode(Query, cte->ctequery) : NULL;
 	return NULL;
 }
 
@@ -119,7 +126,7 @@ deep_var(const Var *v, Deep *d)
 	Query	   *body = NULL;
 	Node	   *e;
 
-	if (rte->rtekind == RTE_SUBQUERY && !rte->lateral && plain_sub(rte->subquery))
+	if (rte->rtekind == RTE_SUBQUERY && pullable_sub(rte->subquery))
 		body = rte->subquery;
 	else if (rte->rtekind == RTE_CTE && !rte->self_reference && rte->ctelevelsup < (Index) list_length(outer))
 	{

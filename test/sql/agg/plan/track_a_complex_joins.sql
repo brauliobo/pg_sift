@@ -101,6 +101,17 @@ WITH c1 AS (SELECT k, 10 / (id - 777) AS q FROM ta_f), c2 AS (SELECT k, sum(q) A
 	SELECT a.k, a.s FROM c2 a JOIN c2 b ON a.k = b.k JOIN (SELECT k, sum(q) AS t FROM c1 GROUP BY k) x ON x.k = a.k WHERE a.k = -999;
 WITH c1 AS (SELECT k, 10 / (id - 777) AS q FROM ta_f), c2 AS (SELECT k, sum(q) AS s, count(*) AS c FROM c1 GROUP BY k)
 	SELECT a.k, a.c, b.c FROM c2 a JOIN c2 b ON a.k = b.k JOIN (SELECT k, sum(q) AS t FROM c1 GROUP BY k) x ON x.k = a.k;
+-- c1 read once by a c2 read once, and by a grouped sub-select: PostgreSQL inlines c2 and keeps c1 a copy, whose division a filter on the key or a dropped sum does not skip
+SET sift.enable_agg = on;
+WITH c1 AS (SELECT k, 10 / (id - 777) AS q FROM ta_f), c2 AS (SELECT k, sum(q) AS s, count(*) AS c FROM c1 GROUP BY k)
+	SELECT a.k, a.s, x.t FROM c2 a JOIN (SELECT k, sum(q) AS t FROM c1 GROUP BY k) x ON x.k = a.k WHERE a.k = -999;
+WITH c1 AS (SELECT k, 10 / (id - 777) AS q FROM ta_f), c2 AS (SELECT k, sum(q) AS s, count(*) AS c FROM c1 GROUP BY k)
+	SELECT a.k, a.c, x.c FROM c2 a JOIN (SELECT k, count(*) AS c FROM c1 GROUP BY k) x ON x.k = a.k;
+SET sift.enable_agg = off;
+WITH c1 AS (SELECT k, 10 / (id - 777) AS q FROM ta_f), c2 AS (SELECT k, sum(q) AS s, count(*) AS c FROM c1 GROUP BY k)
+	SELECT a.k, a.s, x.t FROM c2 a JOIN (SELECT k, sum(q) AS t FROM c1 GROUP BY k) x ON x.k = a.k WHERE a.k = -999;
+WITH c1 AS (SELECT k, 10 / (id - 777) AS q FROM ta_f), c2 AS (SELECT k, sum(q) AS s, count(*) AS c FROM c1 GROUP BY k)
+	SELECT a.k, a.c, x.c FROM c2 a JOIN (SELECT k, count(*) AS c FROM c1 GROUP BY k) x ON x.k = a.k;
 RESET sift.enable_agg;
 -- the same chain without the division: both inline into the aggregate scans
 EXPLAIN (COSTS OFF) WITH c1 AS (SELECT k, v AS q FROM ta_f), c2 AS (SELECT k, sum(q) AS s, count(*) AS c FROM c1 GROUP BY k)
@@ -115,6 +126,18 @@ SELECT 'date BETWEEN the largest date' AS q, * FROM ta_check($$SELECT p.label, c
 	('y', date '5874897-12-31', 'infinity'::date), ('z', date '2024-02-01', 'infinity'::date)) p(label, lo, hi) ON f.d BETWEEN p.lo AND p.hi GROUP BY 1$$);
 SELECT 'date > the largest date' AS q, * FROM ta_check($$SELECT p.label, count(*) FROM ta_f f JOIN (VALUES ('x', date '5874897-12-31', 'infinity'::date),
 	('y', date '2024-01-10', date '5874897-12-31'), ('z', date '5874897-12-31', date '5874897-12-31')) p(label, lo, hi) ON f.d > p.lo AND f.d <= p.hi GROUP BY 1$$);
+COMMIT;
+-- fact rows at the largest finite date and at 'infinity', against bounds there and periods that exclude both bounds
+BEGIN;
+INSERT INTO ta_f VALUES (20001, 1, '5874897-12-31', 1, 0, 1), (20002, 2, 'infinity', 2, 1, 2), (20003, 3, '-infinity', 3, 2, 3);
+SELECT 'date BETWEEN, fact rows at the end' AS q, * FROM ta_check($$SELECT p.label, count(*), sum(f.v) FROM ta_f f JOIN (VALUES ('x', date '2024-01-10', date '5874897-12-31'),
+	('y', date '5874897-12-31', 'infinity'::date), ('z', date '2024-02-01', 'infinity'::date)) p(label, lo, hi) ON f.d BETWEEN p.lo AND p.hi GROUP BY 1$$);
+SELECT 'date >, fact rows at the end' AS q, * FROM ta_check($$SELECT p.label, count(*), sum(f.v) FROM ta_f f JOIN (VALUES ('x', date '5874897-12-31', 'infinity'::date),
+	('y', date '2024-01-10', date '5874897-12-31'), ('z', '-infinity'::date, date '2024-01-03')) p(label, lo, hi) ON f.d > p.lo AND f.d <= p.hi GROUP BY 1$$);
+SELECT '() date bounds, fact rows at the end' AS q, * FROM ta_check($$SELECT p.label, count(*), sum(f.v) FROM ta_f f JOIN (VALUES
+	('x', daterange('2024-01-10', '5874897-12-31', '()')), ('y', daterange('5874897-12-30', 'infinity', '()')), ('z', daterange('-infinity', '2024-01-03', '()'))) p(label, r) ON f.d <@ p.r GROUP BY 1$$);
+ROLLBACK;
+BEGIN;
 SELECT 'COALESCE of a LEFT JOIN of a join' AS q, * FROM ta_check($$SELECT coalesce(d2.region, 'none') AS region, count(d2.id) AS cd, count(*) AS c FROM ta_f f
 	LEFT JOIN (ta_d1 d1 JOIN ta_d2 d2 ON d1.d2_id = d2.id AND d2.region <> 'r0') ON f.d1_id = d1.id GROUP BY 1$$);
 COMMIT;

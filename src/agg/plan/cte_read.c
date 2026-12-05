@@ -2,9 +2,10 @@
  * agg/plan/cte_read.c - the readers of a shared CTE evaluate the columns of its body that may raise on every row (agg/plan/cte_read.h).
  *
  * The columns a query level keeps are those its parent reads (all of them at the top, and of a UNION ALL arm those of the union): PostgreSQL replaces an output no level above reads
- * with a NULL, and an aggregate there is not computed at all. A reader evaluates a column on every row when it has no WHERE, no LIMIT and no other relation (it takes every row of the
- * CTE) and the column is a key of its GROUP BY or the argument of an aggregate without FILTER that it keeps: an aggregate evaluates its arguments on each row it folds, wherever its
- * result is used. A reader of any other shape takes a column on every row when the queries around the body keep every row they read and the reader computes the column, as an
+ * with a NULL, and an aggregate there is not computed at all. A CTE PostgreSQL inlines is a level of the query that reads it, a kept one a level of its own. A reader evaluates a column
+ * on every row when it has no WHERE, no LIMIT and no other relation (it takes every row of the CTE), it groups only when it runs whole (PostgreSQL pushes a condition of the query
+ * around a sub-select on its group keys into it), and the column is a key of its GROUP BY or the argument of an aggregate without FILTER that it keeps: an aggregate evaluates its
+ * arguments on each row it folds, wherever its result is used. A reader of any other shape takes a column on every row when the queries around the body keep every row they read and the reader computes the column, as an
  * output or an aggregate argument without FILTER, in a part of its statement the planner keeps.
  */
 #include "postgres.h"
@@ -117,14 +118,14 @@ col_evaluated(const Query *q, Index rti, AttrNumber col, bool all, const Bitmaps
 	return agg_arg_walker(q->havingQual, &a);
 }
 
-/* the reader at rti takes every row of the CTE and evaluates each raising column on it */
+/* the reader at rti takes every row of the CTE and evaluates each raising column on it; whole: no query around it pushes a condition into it */
 static bool
-reader_covers(const Query *q, Index rti, bool all, const Bitmapset *used, const Bitmapset *raising)
+reader_covers(const Query *q, Index rti, bool all, const Bitmapset *used, bool whole, const Bitmapset *raising)
 {
 	const List *from = q->jointree->fromlist;
 	int			col = -1;
 
-	if (!(q->hasAggs || q->groupClause != NIL) || q->groupingSets != NIL || q->setOperations != NULL || q->limitCount != NULL || q->limitOffset != NULL ||
+	if (!(q->hasAggs || q->groupClause != NIL) || (!whole && q->groupClause != NIL) || q->groupingSets != NIL || q->setOperations != NULL || q->limitCount != NULL || q->limitOffset != NULL ||
 		q->rowMarks != NIL || q->jointree->quals != NULL || list_length(from) != 1 || !IsA(linitial(from), RangeTblRef) || linitial_node(RangeTblRef, from)->rtindex != (int) rti)
 		return false;
 	while ((col = bms_next_member(raising, col)) >= 0)
@@ -187,7 +188,25 @@ typedef struct ReadWalk
 	bool		ok;
 } ReadWalk;
 
-static void walk_level(Query *q, bool all, const Bitmapset *used, ReadWalk *rw);
+static void walk_level(Query *q, bool all, const Bitmapset *used, bool whole, ReadWalk *rw);
+
+static bool
+inlined(const CommonTableExpr *cte)
+{
+	return cte->ctematerialized == CTEMaterializeNever || sift_cte_inlined(cte);
+}
+
+/* the body of the CTE an inlined reference of the level reads, other than the one walked */
+static Query *
+inlined_body(const RangeTblEntry *rte, const ReadWalk *rw)
+{
+	if (rte->rtekind != RTE_CTE || rte->self_reference || rte->ctelevelsup >= (Index) list_length(rw->stack))
+		return NULL;
+	foreach_node(CommonTableExpr, cte, list_nth_node(Query, rw->stack, rte->ctelevelsup)->cteList)
+		if (strcmp(cte->ctename, rte->ctename) == 0)
+			return inlined(cte) ? castNode(Query, cte->ctequery) : NULL;
+	return NULL;
+}
 
 /* a sub-select of an expression keeps every output it has */
 static bool
@@ -197,14 +216,14 @@ sublink_walker(Node *n, ReadWalk *rw)
 		return false;
 	if (IsA(n, Query))
 	{
-		walk_level((Query *) n, true, NULL, rw);
+		walk_level((Query *) n, true, NULL, false, rw);
 		return false;
 	}
 	return expression_tree_walker(n, sublink_walker, rw);
 }
 
 static void
-walk_level(Query *q, bool all, const Bitmapset *used, ReadWalk *rw)
+walk_level(Query *q, bool all, const Bitmapset *used, bool whole, ReadWalk *rw)
 {
 	Index		rti = 0;
 
@@ -213,24 +232,34 @@ walk_level(Query *q, bool all, const Bitmapset *used, ReadWalk *rw)
 	{
 		bool		sall;
 		const Bitmapset *sub;
+		Query	   *body;
+		List	   *stack = rw->stack;
 
 		rti++;
 		if (rte->rtekind == RTE_CTE && strcmp(rte->ctename, rw->name) == 0 && rte->ctelevelsup < (Index) list_length(rw->stack) &&
 			list_nth(rw->stack, rte->ctelevelsup) == rw->owner)
 		{
 			rw->readers++;
-			rw->ok = rw->ok && (rw->how == SIFT_CTE_READERS_TAKE ? reader_takes : reader_covers) (q, rti, all, used, rw->raising);
+			rw->ok = rw->ok && (rw->how == SIFT_CTE_READERS_TAKE ? reader_takes(q, rti, all, used, rw->raising) : reader_covers(q, rti, all, used, whole, rw->raising));
 		}
 		else if (rte->rtekind == RTE_SUBQUERY && q->setOperations != NULL)
-			walk_level(rte->subquery, all || !union_all(q->setOperations), used, rw);
+			walk_level(rte->subquery, all || !union_all(q->setOperations), used, whole, rw);
 		else if (rte->rtekind == RTE_SUBQUERY)
 		{
 			sub = cols_read(q, rti, all, used, &sall);
-			walk_level(rte->subquery, sall, sub, rw);
+			walk_level(rte->subquery, sall, sub, false, rw);
+		}
+		else if ((body = inlined_body(rte, rw)) != NULL)
+		{
+			sub = cols_read(q, rti, all, used, &sall);
+			rw->stack = list_copy_tail(stack, rte->ctelevelsup);
+			walk_level(body, sall, sub, false, rw);
+			rw->stack = stack;
 		}
 	}
 	foreach_node(CommonTableExpr, cte, q->cteList)
-		walk_level(castNode(Query, cte->ctequery), true, NULL, rw);
+		if (cte->cterefcount > 0 && !inlined(cte))
+			walk_level(castNode(Query, cte->ctequery), true, NULL, true, rw);
 	query_tree_walker(q, sublink_walker, rw, QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES);
 	rw->stack = list_delete_first(rw->stack);
 }
@@ -254,7 +283,7 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 	if (how == SIFT_CTE_READERS_TAKE && drops_rows((Node *) owner, body))
 		return false;
 	rw.raising = raising;
-	walk_level(top, true, NULL, &rw);
+	walk_level(top, true, NULL, true, &rw);
 	return rw.ok && rw.readers == cte->cterefcount;
 }
 
