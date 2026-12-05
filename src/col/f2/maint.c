@@ -59,7 +59,7 @@ open_f2_under(Oid relid, LOCKMODE table_lock)
 	index = sift_try_open_index_under(relid, table_lock, AccessShareLock);
 	if (index == NULL)
 		sift_rel_missing(relid);
-	sift_check_inspect(index);
+	sift_check_inspect(RelationGetRelid(index));
 	sift_inspect_require_ready(index);
 	return index;
 }
@@ -85,7 +85,7 @@ open_f2_worker(Oid relid)
 		UnlockRelationOid(relid, AccessShareLock);
 		return NULL;
 	}
-	sift_check_inspect(rel);
+	sift_check_inspect(RelationGetRelid(rel));
 	return rel;
 }
 
@@ -509,7 +509,7 @@ f2_verify(FunctionCallInfo fcinfo)
 	SiftErrCtx	ctx;
 
 	sift_errctx_push_diagnostic(&ctx, RelationGetRelid(index));
-	sift_check_maintain(index);
+	sift_check_maintain(RelationGetRelid(index));
 	(void) sift_fsm_check(index);
 	check_manifest(index);
 	check_col_delta(index);
@@ -575,6 +575,7 @@ sift_f2_check(SiftCheck *ck, Oid indexoid, bool heapallindexed)
 	Relation	index = open_f2(indexoid);
 	SiftErrCtx	ctx;
 
+	sift_check_maintain(RelationGetRelid(index));
 	sift_errctx_push_diagnostic(&ctx, indexoid);
 	sift_f2_check_relation(ck, index);
 	(void) sift_check_step(ck, SIFT_CHECK_WHOLE, check_journal, index);
@@ -605,7 +606,7 @@ f2_maintain(FunctionCallInfo fcinfo)
 	PreventCommandIfReadOnly("sift.col_maintain()");
 	PreventCommandDuringRecovery("sift.col_maintain()");
 	index = open_f2_under(PG_GETARG_OID(0), ShareUpdateExclusiveLock);
-	sift_check_maintain(index);
+	sift_check_maintain(RelationGetRelid(index));
 	sift_f2_maintain(index);
 	index_close(index, AccessShareLock);
 	PG_RETURN_BOOL(true);
@@ -737,7 +738,7 @@ f2_refresh(FunctionCallInfo fcinfo)
 	Datum		v[2] = {Int32GetDatum(0), Int32GetDatum(0)};
 	bool		nulls[2] = {false};
 
-	sift_check_maintain(index);
+	sift_check_maintain(RelationGetRelid(index));
 	index_close(index, AccessShareLock);
 	return sift_result_row(fcinfo, v, nulls);
 }

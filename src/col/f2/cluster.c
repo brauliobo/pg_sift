@@ -76,7 +76,7 @@ sift_f2_col_clustering(PG_FUNCTION_ARGS)
 	index = sift_try_open_index(relid, AccessShareLock);
 	if (index == NULL)
 		sift_rel_missing(relid);
-	sift_check_inspect(index);
+	sift_check_inspect(RelationGetRelid(index));
 	sift_inspect_require_ready(index);
 	InitMaterializedSRF(fcinfo, 0);
 

@@ -318,11 +318,16 @@ sweep_step(Oid indexoid, bool cut)
 
 	StartTransactionCommand();
 	index = sift_try_open_index(indexoid, RowExclusiveLock);
-	if (index != NULL)
+	if (index == NULL)
 	{
-		if (col_f1_worker_ready(index) && !RecoveryInProgress() && cut)
+		CommitTransactionCommand();
+		return 0;
+	}
+	if (col_f1_worker_ready(index) && !RecoveryInProgress())
+	{
+		if (cut)
 			sift_mops_cut_free_end(&maint_col_ops, index);
-		else if (col_f1_worker_ready(index) && !RecoveryInProgress() && sift_maint_lock(index, false))
+		else if (sift_maint_lock(index, false))
 		{
 			freed = sift_maint_orphan_sweep(index);
 			sift_maint_unlock(index);
@@ -330,8 +335,8 @@ sweep_step(Oid indexoid, bool cut)
 				ereport(LOG, (errmsg("sift: returned %lld blocks that no segment lists to index \"%s\"", (long long) freed, RelationGetRelationName(index)),
 							  errdetail("A rewrite or merge that was shut down or failed had written them.")));
 		}
-		index_close(index, RowExclusiveLock);
 	}
+	index_close(index, RowExclusiveLock);
 	CommitTransactionCommand();
 	return freed;
 }

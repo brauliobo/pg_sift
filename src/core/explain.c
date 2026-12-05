@@ -179,27 +179,26 @@ sift_explain_index(ExplainState *es, Oid indexoid)
 	SiftMetaPeek peek;
 	SiftIndexStats st = {0};
 	SiftExplainLine ln;
+	bool		bm25,
+				col;
 
 	if (!sift_explain_wanted(es))
 		return;
 	index = index_open(indexoid, AccessShareLock);
-	peek = sift_meta_peek_format(index);
+	bm25 = index->rd_rel->relam == sift_catalog()->am;
+	col = sift_col_is_index(index);
+	peek = bm25 || col ? sift_meta_peek_format(index) : (SiftMetaPeek) {.status = SIFT_FMT_EMPTY};
 	if (peek.status != SIFT_FMT_KNOWN || sift_index_quarantined(index))
 	{
 		index_close(index, NoLock);
 		return;
 	}
-	if (index->rd_rel->relam == sift_catalog()->am)
+	if (bm25)
 		sift_bm25_stats(index, &st);
-	else if (sift_col_is_index(index) && peek.major == SIFT_FORMAT2_MAJOR)
+	else if (peek.major == SIFT_FORMAT2_MAJOR)
 		sift_f2_index_stats(index, &st);
-	else if (sift_col_is_index(index))
-		sift_col_stats(index, &st);
 	else
-	{
-		index_close(index, NoLock);
-		return;
-	}
+		sift_col_stats(index, &st);
 	index_close(index, NoLock);
 	sift_explain_begin(&ln, es, "Sift Index State");
 	sift_explain_int(&ln, "Sift Segments", NULL, "segments", st.segments, SIFT_XI_KEEP);

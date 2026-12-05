@@ -29,7 +29,7 @@ sift_col_open_inspect(Oid relid, const char *bm25_use)
 
 	sift_inspect_expect(relid, "sift_col", bm25_use);
 	index = sift_mops_open(&maint_col_ops, relid, AccessShareLock);
-	sift_check_inspect(index);
+	sift_check_inspect(RelationGetRelid(index));
 	return index;
 }
 

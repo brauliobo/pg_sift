@@ -517,7 +517,7 @@ sift_mops_open_maintain(const SiftMaintOps *ops, Oid indexoid)
 {
 	Relation	index = sift_mops_open(ops, indexoid, RowExclusiveLock);
 
-	sift_check_maintain(index);
+	sift_check_maintain(RelationGetRelid(index));
 	return index;
 }
 

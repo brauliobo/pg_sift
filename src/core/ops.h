@@ -15,8 +15,8 @@
 extern int	sift_log_min_duration;
 extern PGDLLIMPORT int sift_vacuum_parallel_workers;
 
-/* Errors unless the caller may maintain the table of the index: its owner, or MAINTAIN on it (as for VACUUM and REINDEX) */
-extern void sift_check_maintain(Relation index);
+/* Errors unless the caller may maintain the table (of an index: the table of the index): its owner, or MAINTAIN on it (as for VACUUM and REINDEX) */
+extern void sift_check_maintain(Oid relid);
 
 /* LOG line for an operation that started at start and took at least sift.log_min_duration; docs or bytes < 0 are left out */
 extern void sift_log_maint(Relation index, const char *what, TimestampTz start, int64 docs, int64 bytes);

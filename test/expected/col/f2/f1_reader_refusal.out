@@ -50,7 +50,20 @@ SELECT * FROM sift.col_space('bad_idx');
 ERROR:  permission denied for index "bad_idx"
 SELECT * FROM sift.col_index_info('bad_idx');
 ERROR:  permission denied for index "bad_idx"
+SELECT count(*) FROM sift.check('bad_idx');
+ERROR:  permission denied for index "bad_idx"
 RESET ROLE;
+-- A role that reads the table but does not maintain it is refused what changes or verifies the index, before block 0 is read
+GRANT SELECT ON bad TO f1_reader_refusal_role;
+SET ROLE f1_reader_refusal_role;
+SELECT * FROM sift.col_verify('bad_idx');
+ERROR:  permission denied for index "bad_idx"
+SELECT * FROM sift.col_maintain('bad_idx');
+ERROR:  permission denied for index "bad_idx"
+SELECT count(*) FROM sift.check('bad_idx');
+ERROR:  permission denied for index "bad_idx"
+RESET ROLE;
+REVOKE SELECT ON bad FROM f1_reader_refusal_role;
 SELECT * FROM sift.col_verify('bad_idx');
 ERROR:  sift index "bad_idx" is corrupted
 SELECT * FROM sift.col_space('bad_idx');
@@ -69,9 +82,48 @@ SELECT count(*) AS quarantined FROM sift.quarantine;
            0
 (1 row)
 
+-- The history of the workers reads block 0 to describe the index: it fails and takes no index out of service
+SELECT count(*) AS history FROM sift.worker_history('bad_idx');
+ERROR:  sift index "bad_idx" is corrupted
+SELECT count(*) AS quarantined FROM sift.quarantine;
+ quarantined 
+-------------
+           0
+(1 row)
+
+-- A query planned on it quarantines it; EXPLAIN (sift) of the quarantined index then reads no block of it
+EXPLAIN (SIFT, COSTS OFF) SELECT sum(v) FROM bad WHERE id < 50;
+ERROR:  sift index "bad_idx" is corrupted
+SELECT count(*) AS quarantined FROM sift.quarantine;
+ quarantined 
+-------------
+           1
+(1 row)
+
+EXPLAIN (SIFT, COSTS OFF) SELECT sum(v) FROM bad WHERE id < 50;
+                                       QUERY PLAN                                       
+----------------------------------------------------------------------------------------
+ Aggregate
+   ->  Seq Scan on bad
+         Filter: (id < 50)
+ Sift Refusal: Aggregate [no_source] — no sift_col index or sift_table covers the table
+(4 rows)
+
+-- EXPLAIN (sift) of the scan of an index of another access method reads nothing of the index
+CREATE TABLE plain AS SELECT i AS id FROM generate_series(1, 100) i;
+CREATE INDEX plain_idx ON plain (id);
+EXPLAIN (SIFT, COSTS OFF) SELECT id FROM plain WHERE id = 5;
+              QUERY PLAN              
+--------------------------------------
+ Bitmap Heap Scan on plain
+   Recheck Cond: (id = 5)
+   ->  Bitmap Index Scan on plain_idx
+         Index Cond: (id = 5)
+(4 rows)
+
 RESET ALL;
 REVOKE USAGE ON SCHEMA sift FROM f1_reader_refusal_role;
 DROP ROLE f1_reader_refusal_role;
-DROP TABLE fact, bad;
+DROP TABLE fact, bad, plain;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

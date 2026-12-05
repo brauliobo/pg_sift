@@ -7,12 +7,14 @@
 #include "access/relation.h"
 #include "catalog/pg_class.h"
 #include "fmgr.h"
+#include "utils/lsyscache.h"
 
 #include "col/am.h"
 #include "core/check.h"
 #include "core/errctx.h"
 #include "core/inspect.h"
 #include "core/meta_peek.h"
+#include "core/ops.h"
 #include "core/sql/api.h"
 #include "core/sql/sql.h"
 #include "table/dispatch.h"
@@ -45,20 +47,18 @@ ops_of_index(Oid indexoid)
 	return sift_col_ops_of_major(major ? major : SIFT_FORMAT_MAJOR);
 }
 
-/* Block 0 that is no metapage of a format this build reads, of a sift relation: only a caller who may inspect it learns so */
+/* Checked from the catalog before block 0 is locked or read: what changes the index wants MAINTAIN, what reads it the right to inspect it */
 static void
-check_unread_block0(Oid relid)
+require_acl(Oid relid, SiftColSqlFn fn)
 {
-	Relation	rel = try_relation_open(relid, AccessShareLock);
 	SiftApiAm	am;
-	SiftFormatStatus status;
 
-	if (rel == NULL)
+	if (!RELKIND_HAS_STORAGE(get_rel_relkind(relid)) || !sift_api_am_by_oid(get_rel_relam(relid), &am))
 		return;
-	if (RELKIND_HAS_STORAGE(rel->rd_rel->relkind) && sift_api_am_of(rel, &am) &&
-		((status = sift_meta_peek_format(rel).status) == SIFT_FMT_BAD || status == SIFT_FMT_OTHER))
-		sift_check_inspect(rel);
-	relation_close(rel, AccessShareLock);
+	if (fn == SIFT_SQL_VERIFY || fn == SIFT_SQL_MAINTAIN || fn == SIFT_SQL_REFRESH)
+		sift_check_maintain(relid);
+	else
+		sift_check_inspect(relid);
 }
 
 /* The format is read from block 0 in a diagnostic scope: a block 0 that is no metapage fails the call and takes no index out of service */
@@ -69,21 +69,24 @@ dispatch(SiftColSqlFn fn, FunctionCallInfo fcinfo)
 	SiftErrCtx	ctx;
 	const SiftColFormatOps *ops;
 
-	check_unread_block0(relid);
+	require_acl(relid, fn);
 	sift_errctx_push_diagnostic(&ctx, relid);
 	ops = ops_of_index(relid);
 	sift_errctx_pop(&ctx);
 	return ops->sql(fn, fcinfo);
 }
 
-/* Choices and worker history use the directory answer when there is no readable on-disk format. */
+/* Choices and worker history use the directory answer when there is no readable on-disk format; they report on the index, so damage they meet takes it out of service no more than a check does */
 static Datum
 dispatch_stored(SiftColSqlFn fn, FunctionCallInfo fcinfo)
 {
 	Relation	rel = try_relation_open(PG_GETARG_OID(0), AccessShareLock);
 	uint16		major = SIFT_FORMAT_MAJOR;
 	SiftApiAm	am;
+	SiftErrCtx	ctx;
+	Datum		result;
 
+	sift_errctx_push_diagnostic(&ctx, PG_GETARG_OID(0));
 	if (rel != NULL)
 	{
 		if (RELKIND_HAS_STORAGE(rel->rd_rel->relkind) && sift_api_am_of(rel, &am) && am != SIFT_API_BM25)
@@ -95,7 +98,9 @@ dispatch_stored(SiftColSqlFn fn, FunctionCallInfo fcinfo)
 		}
 		relation_close(rel, AccessShareLock);
 	}
-	return sift_col_ops_of_major(major)->sql(fn, fcinfo);
+	result = sift_col_ops_of_major(major)->sql(fn, fcinfo);
+	sift_errctx_pop(&ctx);
+	return result;
 }
 
 typedef struct OpsOf
@@ -120,6 +125,8 @@ sift_col_check(SiftCheck *ck, Oid indexoid, bool heapallindexed)
 	OpsOf		o = {.indexoid = indexoid};
 	bool		resolved;
 
+	sift_inspect_expect(indexoid, "sift_col", NULL);
+	sift_check_maintain(indexoid);
 	sift_errctx_push_diagnostic(&ctx, indexoid);
 	resolved = sift_check_step(ck, SIFT_CHECK_WHOLE, resolve_ops, &o);
 	sift_errctx_pop(&ctx);

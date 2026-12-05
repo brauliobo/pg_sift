@@ -34,6 +34,8 @@
 #include "col/f1/seg/seg.h"
 #include "col/f1/setsum.h"
 #include "core/maint/maint.h"
+#include "core/meta_peek.h"
+#include "core/quarantine/quarantine.h"
 #include "core/ops.h"
 #include "core/sql/sql.h"
 #include "core/inspect.h"
@@ -318,7 +320,8 @@ process(const RollupReq *r, const char *volatile *name, MemoryContext cx)
 
 	StartTransactionCommand();
 	index = sift_try_open_index(r->index, RowExclusiveLock);
-	if (index != NULL && sift_col_is_index(index) && !RecoveryInProgress() && options_hash(index) == r->hash && sift_col_format_minor >= SIFT_COL_FORMAT_TAGS)
+	if (index != NULL && sift_col_is_index(index) && !sift_index_quarantined(index) && sift_meta_peek_format(index).major == SIFT_FORMAT_MAJOR &&
+		!RecoveryInProgress() && options_hash(index) == r->hash && sift_col_format_minor >= SIFT_COL_FORMAT_TAGS)
 	{
 		TimestampTz start = GetCurrentTimestamp();
 
@@ -384,7 +387,7 @@ sift_col_rollup_refresh(PG_FUNCTION_ARGS)
 
 	sift_require_writable("sift.col_rollup_refresh()");
 	index = sift_col_open_index(PG_GETARG_OID(0), RowExclusiveLock);
-	sift_check_maintain(index);
+	sift_check_maintain(RelationGetRelid(index));
 	while (pop(MyDatabaseId, RelationGetRelid(index), &r))
 	{
 		uint64		gen = options_hash(index) == r.hash ? refresh_segment(index, r.gen) : 0;
@@ -661,7 +664,7 @@ sift_col_f1_refresh(PG_FUNCTION_ARGS)
 	if (limit < 0)
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("max_segments must not be negative")));
 	index = sift_col_open_index(PG_GETARG_OID(0), RowExclusiveLock);
-	sift_check_maintain(index);
+	sift_check_maintain(RelationGetRelid(index));
 	hash = options_hash(index);
 	n = stale_segments(index, &gens);
 	for (; visited < n && done < limit; visited++)

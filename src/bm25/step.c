@@ -45,6 +45,7 @@
 #include "core/varint.h"
 #include "core/visibility/visibility.h"
 #include "core/memtrack.h"
+#include "core/meta_peek.h"
 #include "table/dispatch.h"
 
 #define CLAIM_TRIES			8		/* picks of a step whose segments others replaced meanwhile */
@@ -144,7 +145,8 @@ sift_maint_record_failure(Oid indexoid, ErrorData *err)
 	index = sift_try_open_index(indexoid, RowExclusiveLock);
 	if (index != NULL)
 	{
-		sift_meta_update(index, stamp_failure, err);
+		if (sift_meta_peek_format(index).major == SIFT_FORMAT_MAJOR)
+			sift_meta_update(index, stamp_failure, err);
 		index_close(index, RowExclusiveLock);
 	}
 	CommitTransactionCommand();
