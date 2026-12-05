@@ -42,6 +42,8 @@ struct SiftConnProbe
 	Oid			keytype;
 	SiftKeyMap *km;				/* the probed column is not an integer: a key is its code (sift_conn_probe_codec) */
 	AttrNumber	pos;			/* the probed column in the btree */
+	AttrNumber	reads[SIFT_IXSCAN_ATTS];	/* the columns a row is read for (sift_conn_probe_reads) */
+	int			nreads;
 	Snapshot	snap;
 	MemoryContext cx;
 	HTAB	   *seen;
@@ -81,7 +83,16 @@ sift_conn_probe_begin_on(MemoryContext cx, Relation parent, Oid btree, AttrNumbe
 	p->snap = snap;
 	p->cx = cx;
 	p->seen = seen_new(cx);
+	p->nreads = SIFT_IXSCAN_ROW;
 	return p;
+}
+
+void
+sift_conn_probe_reads(SiftConnProbe *p, AttrNumber a, AttrNumber b)
+{
+	p->reads[0] = a != InvalidAttrNumber ? a : b;
+	p->reads[1] = b;
+	p->nreads = (a != InvalidAttrNumber) + (b != InvalidAttrNumber);
 }
 
 void
@@ -125,8 +136,7 @@ sift_conn_probe_open(SiftConnProbe *p, SiftConnProbeScan *s)
 	s->heap = table_open(p->parent, AccessShareLock);
 	s->idx = index_open(p->index, AccessShareLock);
 	Assert(CheckRelationLockedByMe(s->heap, AccessShareLock, true) && CheckRelationLockedByMe(s->idx, AccessShareLock, true));
-	s->scan = sift_index_beginscan(s->heap, s->idx, p->snap, 1);
-	s->slot = table_slot_create(s->heap, NULL);
+	sift_ixscan_init(&s->ix, s->heap, s->idx, p->snap, 1, p->reads, p->nreads);
 }
 
 void
@@ -139,8 +149,8 @@ sift_conn_probe_key(SiftConnProbe *p, SiftConnProbeScan *s, int64 key, SiftConnP
 	if (!key_datum(p, key, &d, &eq))
 		return;
 	ScanKeyEntryInitialize(&skey, 0, p->pos, BTEqualStrategyNumber, InvalidOid, p->km != NULL ? sift_keymap_collation(p->km) : InvalidOid, eq, d);
-	index_rescan(s->scan, &skey, 1, NULL, 0);
-	while (index_getnext_slot(s->scan, ForwardScanDirection, s->slot) && each(arg, s->slot))
+	sift_ixscan_rescan(&s->ix, &skey);
+	for (TupleTableSlot *slot; (slot = sift_ixscan_next_slot(&s->ix)) != NULL && each(arg, slot);)
 		;
 	CHECK_FOR_INTERRUPTS();
 }
@@ -163,8 +173,8 @@ sift_conn_probe_keys(SiftConnProbe *p, SiftConnProbeScan *s, const int64 *keys, 
 		get_typlenbyvalalign(p->keytype, &len, &byval, &align);
 		ScanKeyEntryInitialize(&skey, SK_SEARCHARRAY, p->pos, BTEqualStrategyNumber, p->keytype, p->km != NULL ? sift_keymap_collation(p->km) : InvalidOid, eq,
 							   PointerGetDatum(construct_array(vals, nv, p->keytype, len, byval, align)));
-		index_rescan(s->scan, &skey, 1, NULL, 0);
-		while (index_getnext_slot(s->scan, ForwardScanDirection, s->slot) && each(arg, s->slot))
+		sift_ixscan_rescan(&s->ix, &skey);
+		for (TupleTableSlot *slot; (slot = sift_ixscan_next_slot(&s->ix)) != NULL && each(arg, slot);)
 			CHECK_FOR_INTERRUPTS();
 	}
 	pfree(vals);
@@ -173,8 +183,7 @@ sift_conn_probe_keys(SiftConnProbe *p, SiftConnProbeScan *s, const int64 *keys, 
 void
 sift_conn_probe_close(SiftConnProbeScan *s)
 {
-	ExecDropSingleTupleTableSlot(s->slot);
-	index_endscan(s->scan);
+	sift_ixscan_end(&s->ix);
 	index_close(s->idx, NoLock);
 	table_close(s->heap, NoLock);
 }
@@ -192,6 +201,7 @@ sift_conn_probe_batch(SiftConnProbe *p, const int64 *keys, const uint64 *nulls, 
 {
 	SiftConnProbeScan s;
 
+	sift_conn_probe_reads(p, InvalidAttrNumber, InvalidAttrNumber);
 	sift_conn_probe_open(p, &s);
 	for (uint32 row = 0; row < nrows; row++)
 	{

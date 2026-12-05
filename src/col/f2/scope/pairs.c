@@ -18,10 +18,10 @@
 #include "catalog/pg_type.h"
 #include "utils/memutils.h"
 
+#include "col/ixscan.h"
 #include "col/scope/scope.h"
 
 #include "col/f2/scope/int.h"
-#include "col/f2/scope/ixscan.h"
 #include "col/f2/scope/mem.h"
 #include "core/cache_slot.h"
 #include "core/cachebudget.h"
@@ -386,7 +386,7 @@ edited_one_hop(SiftF2ScopeParts *p, const SiftScopePairMap *object)
 	const int	key_pos = index_position(ix, b);
 	const bool	by_member = member_pos == 1;
 	SiftKeyMap *mm = sift_f2s_mem_map(p->sc->mem);
-	SiftF2sIxScan s;
+	SiftIxScan s;
 	SiftScopeMemberKey *now = NULL;
 	uint32		n = 0, cap = 0;
 	ScanKeyData sk[2];
@@ -397,7 +397,7 @@ edited_one_hop(SiftF2ScopeParts *p, const SiftScopePairMap *object)
 
 	hold(mm);
 	hold(p->km);
-	sift_f2s_ixscan_init(&s, prel, ix, p->snap, by_member ? 1 : 2, a, b);
+	sift_ixscan_init2(&s, prel, ix, p->snap, by_member ? 1 : 2, a, b);
 	sift_scope_key_eq_init(member_sk, member_pos, ma->atttypid, ma->attcollation, 0);
 	sift_scope_key_eq_init(key_sk, key_pos, ka->atttypid, ka->attcollation, 0);
 	for (uint32 i = 0; i < p->npair_changed; i++)
@@ -408,8 +408,8 @@ edited_one_hop(SiftF2ScopeParts *p, const SiftScopePairMap *object)
 		member_sk->sk_argument = sift_scope_key_datum(ma->atttypid, mm, member);
 		if (by_member)
 		{
-			sift_f2s_ixscan_rescan(&s, sk);
-			while (sift_f2s_ixscan_next(&s, &x, &nx, &y, &ny))
+			sift_ixscan_rescan(&s, sk);
+			while (sift_ixscan_next(&s, &x, &nx, &y, &ny))
 			{
 				const int64 key = ny ? 0 : sift_scope_key_code(ka->atttypid, p->km, y);
 
@@ -422,8 +422,8 @@ edited_one_hop(SiftF2ScopeParts *p, const SiftScopePairMap *object)
 			for (uint32 k = 0; k < p->nfkeys; k++)
 			{
 				key_sk->sk_argument = sift_scope_key_datum(ka->atttypid, p->km, p->fkeys[k]);
-				sift_f2s_ixscan_rescan(&s, sk);
-				if (sift_f2s_ixscan_next(&s, &x, &nx, &y, &ny))
+				sift_ixscan_rescan(&s, sk);
+				if (sift_ixscan_next(&s, &x, &nx, &y, &ny))
 					now_add(&now, &n, &cap, member, p->fkeys[k]);
 				if (!ka->attbyval)
 					pfree(DatumGetPointer(key_sk->sk_argument));
@@ -431,7 +431,7 @@ edited_one_hop(SiftF2ScopeParts *p, const SiftScopePairMap *object)
 		if (!ma->attbyval)
 			pfree(DatumGetPointer(member_sk->sk_argument));
 	}
-	sift_f2s_ixscan_end(&s);
+	sift_ixscan_end(&s);
 	release(p->km);
 	release(mm);
 	index_close(ix, NoLock);

@@ -235,6 +235,7 @@ probe_begin(ScopeProbe *p, MemoryContext cx, const ScopeSrc *src, AttrNumber by,
 {
 	p->cx = cx;
 	p->probe = sift_conn_probe_begin_on(cx, src->rel, src->btree, by, snap);
+	sift_conn_probe_reads(p->probe, out, InvalidAttrNumber);
 	p->out = out;
 	p->km = out == src->b ? src->km : out == src->a ? src->kma : NULL;
 	if (by == src->b && src->km != NULL)

@@ -279,6 +279,7 @@ probe_all(PairScan *ps, AttrNumber lead, const int64 *vals, uint32 n, SiftConnPr
 
 	if (lead == ps->skey && ps->km != NULL)
 		sift_conn_probe_codec(p, ps->km);
+	sift_conn_probe_reads(p, ps->member, ps->skey);
 	sift_conn_probe_open(p, &s);
 	if (ps->km != NULL)
 		sift_keymap_hold(ps->km);

@@ -8,6 +8,7 @@
 #include "utils/snapshot.h"
 
 #include "col/col.h"
+#include "col/ixscan.h"
 
 /* Why the parent cannot vouch (SIFT_CONN_OK: it can). EXPLAIN says it as "fallback: <why>" */
 typedef enum SiftConnWhy
@@ -71,6 +72,8 @@ extern SiftConnSpecs *sift_conn_parse(const char *text, const char **err);
 extern const char *sift_conn_skip_ws(const char *p);
 extern const char *sift_conn_read_name(const char *p, char **out, const char **err);
 extern AttrNumber sift_conn_index_column(Relation index, AttrNumber heap_att);
+/* The column the records of the journal of the index are tagged by (0: none) */
+extern AttrNumber sift_conn_journal_tagatt(Relation index);
 extern bool sift_conn_integer_type(Oid typid);
 extern Oid	sift_conn_relation_oid(Oid index_table, const char *schema, const char *name, LOCKMODE lock, bool missing_ok);
 /* The connections a child index declares (ERROR for text that does not parse), NULL when it declares none */
@@ -114,11 +117,12 @@ typedef struct SiftConnProbeScan
 {
 	Relation	heap,
 				idx;
-	IndexScanDesc scan;
-	TupleTableSlot *slot;
+	SiftIxScan	ix;
 } SiftConnProbeScan;
 typedef bool (*SiftConnProbeFn) (void *arg, TupleTableSlot *slot);
 extern SiftConnProbe *sift_conn_probe_begin_on(MemoryContext cx, Relation parent, Oid btree, AttrNumber key, Snapshot snap);
+/* each reads only the columns a and b of a row (0: none): a btree that can return them is read index only (col/ixscan.h); without it, each reads the whole row */
+extern void sift_conn_probe_reads(SiftConnProbe *p, AttrNumber a, AttrNumber b);
 /* The probed column is a text, varchar or uuid column: the keys the probe is given and the codes of its map */
 extern void sift_conn_probe_codec(SiftConnProbe *p, SiftKeyMap *km);
 extern void sift_conn_probe_open(SiftConnProbe *p, SiftConnProbeScan *s);
