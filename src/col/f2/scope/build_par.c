@@ -193,23 +193,35 @@ build_claimed(SiftF2ScopeParts *p, ParShared *sh, SiftScopePairMap *pm, const Si
 	SiftLz4Writer lz4w;
 	SiftScopeWrite out = {.append = sift_lz4w_write,.arg = &lz4w};
 	SiftScopeGranSource src = sift_f2s_source(p);
-	SiftScopeBuild *b;
+	SiftScopeBuild *volatile b = NULL;
+	MemoryContext cx = CurrentMemoryContext;
 	ParItem		it;
 
 	sift_lz4w_init(&lz4w, f);
 	spec.map_meas = &maps;
 	spec.output = &out;
 	spec.em_dropped = &sh->em_dropped;
-	b = sift_scope_build_begin(&spec, pm);
-	p->dim_plan = dim_plan;
-	sift_f2s_dims_seed(b, dim_plan);
-	for (uint32 i = 0; i < sh->nparts; i++)
-		(void) sift_scope_build_add_part(b, p->s[i].part_gen, p->s[i].ng);
-	while (claim(sh, &it))
-		for (uint32 i = it.lo; i < it.hi; i++)
-			for (uint32 g = 0; g < p->s[i].ng; g++)
-				sift_scope_build_on_granule(b, &src, p->s[i].base + g);
-	sift_scope_build_end(b, NULL, NULL);
+	PG_TRY();
+	{
+		b = sift_scope_build_begin(&spec, pm);
+		p->dim_plan = dim_plan;
+		sift_f2s_dims_seed(b, dim_plan);
+		for (uint32 i = 0; i < sh->nparts; i++)
+			(void) sift_scope_build_add_part(b, p->s[i].part_gen, p->s[i].ng);
+		while (claim(sh, &it))
+			for (uint32 i = it.lo; i < it.hi; i++)
+				for (uint32 g = 0; g < p->s[i].ng; g++)
+					sift_scope_build_on_granule(b, &src, p->s[i].base + g);
+		sift_scope_build_end(b, NULL, NULL);
+	}
+	PG_CATCH();
+	{
+		ErrorData  *e = sift_error_take(cx);
+
+		sift_scope_build_abort(b);
+		ReThrowError(e);
+	}
+	PG_END_TRY();
 	return sift_lz4w_finish(&lz4w);
 }
 
@@ -738,13 +750,18 @@ collect_objects(void *arg, SiftParLeader *ldr, SiftParMember *phase, ParShared *
 		}
 		peak = Max(peak, (uint64) MemoryContextMemAllocated(mcx, true));
 	}
-	PG_FINALLY();
+	PG_CATCH();
 	{
+		ErrorData  *e = sift_error_take(old);
+
 		close_merge_readers(&mr);
-		MemoryContextSwitchTo(old);
 		MemoryContextDelete(mcx);
+		ReThrowError(e);
 	}
 	PG_END_TRY();
+	close_merge_readers(&mr);
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(mcx);
 	sift_f2_scope_refreshes.merge_peak_bytes = (int64) peak;
 }
 

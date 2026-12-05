@@ -243,7 +243,8 @@ entity_months_kept(const SiftScopeSection *sec, uint64 nrows)
 
 /* The object of the sources up to the per-key work of keys_fn: the merged slices go out (and their pools close) before it, the per-entity months after it */
 static void
-merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKeysFn keys_fn, void *arg, MergeL0 *l0, SiftScopePool *em_pool)
+merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKeysFn keys_fn, void *arg, MergeL0 *l0, SiftScopePool *em_pool,
+				 SiftEmitStream *volatile *stp)
 {
 	const SiftScopeMeta *m0 = job->src[0].meta;
 	const uint32 total = job->nparts == 0 ? 0 : job->parts[job->nparts - 1].base_granule_idx + job->parts[job->nparts - 1].ngranules;
@@ -297,7 +298,7 @@ merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKey
 	em.route_union = routes;
 	em.route_nunion = nroutes;
 
-	st = sift_emit_stream_begin(out, job->spec->output, &em, pool_limit);
+	st = *stp = sift_emit_stream_begin(out, job->spec->output, &em, pool_limit);
 	sift_emit_stream_set_peak(st, root_cx, job->peak_bytes);
 	merge_sample_peak(job, root_cx);
 	/* SEC_SCOPE_L0_SLICE is already emitted; release L0 pools before per-key work */
@@ -318,6 +319,7 @@ merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKey
 	}
 	merge_sample_peak(job, root_cx);
 	sift_emit_stream_finish(st, &em);
+	*stp = NULL;
 	pfree(slice_base);
 	pfree(routes);
 }
@@ -326,26 +328,30 @@ void
 sift_scope_merge_with(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKeysFn keys_fn, void *arg)
 {
 	MemoryContext cx = CurrentMemoryContext;
-	MergeL0		l0 = {0};
-	SiftScopePool em_pool = {0};
+	MergeL0    *l0 = palloc0(sizeof(MergeL0));
+	SiftScopePool *em_pool = palloc0(sizeof(SiftScopePool));
+	SiftEmitStream *volatile st = NULL;
 
 	PG_TRY();
 	{
-		merge_with_pools(job, out, keys_fn, arg, &l0, &em_pool);
-		sift_scpool_close(&l0.pool);
-		sift_scpool_close(&l0.entries_pool);
-		sift_scpool_close(&em_pool);
+		merge_with_pools(job, out, keys_fn, arg, l0, em_pool, &st);
+		sift_scpool_close(&l0->pool);
+		sift_scpool_close(&l0->entries_pool);
+		sift_scpool_close(em_pool);
 	}
 	PG_CATCH();
 	{
 		ErrorData  *e = sift_error_take(cx);
 
-		sift_scpool_close_unwind(&l0.pool);
-		sift_scpool_close_unwind(&l0.entries_pool);
-		sift_scpool_close_unwind(&em_pool);
+		sift_emit_stream_abort(st);
+		sift_scpool_close_unwind(&l0->pool);
+		sift_scpool_close_unwind(&l0->entries_pool);
+		sift_scpool_close_unwind(em_pool);
 		ReThrowError(e);
 	}
 	PG_END_TRY();
+	pfree(l0);
+	pfree(em_pool);
 }
 
 void

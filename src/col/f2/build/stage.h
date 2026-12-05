@@ -128,6 +128,8 @@ extern void sift_f2_stage_merge_serial(SiftF2Stage *st, SiftF2Build *bs);
 extern void sift_f2_stage_plan_claims(const SiftF2Stage *st, SiftF2StageClaims *claims);
 extern void sift_f2_stage_merge_parallel(SiftF2Stage *st, SiftF2Build *bs, SiftF2StageClaims *claims);
 extern void sift_f2_stage_end(SiftF2Stage *st);
+/* sift_f2_stage_end in a PG_CATCH after sift_error_take (core/tempfile.h): the spill files are closed quietly */
+extern void sift_f2_stage_abort(SiftF2Stage *st);
 
 /* Record finished partition part descriptor + pending deletes (batched at leader commit). */
 /*
@@ -139,6 +141,8 @@ extern void sift_f2_build_fuse_begin(SiftF2Build *bs);
 extern struct SiftF2ScopeFuse *sift_f2_build_fuse_decide(SiftF2Build *bs, const SiftBuildSharedCodecs *sc, int nparticipants);
 extern void sift_f2_build_fuse_attach(SiftF2Build *bs, void *at, FileSet *fs, int who);
 extern void sift_f2_build_fuse_end(SiftF2Build *bs, bool leader, bool concurrent);
+/* The summaries and the stage dropped unfinished; unwind: in a PG_CATCH after sift_error_take (core/tempfile.h), their files closed quietly */
+extern void sift_f2_build_drop(SiftF2Build *bs, bool unwind);
 extern bool sift_f2_build_scopes_fused(const SiftF2Build *bs);
 extern void sift_f2_build_record_part(SiftF2Build *bs, int range, const SiftPartDesc *desc,
 									  const SiftPendDelRec *ended, int nended);

@@ -560,6 +560,10 @@ extern void sift_em_add_row(SiftEntityMonthAcc *a, int64 entity_id, const SiftSc
 extern bool sift_em_fold_granule(SiftEntityMonthAcc *a, const SiftScopeGranSource *src, uint32 gidx, const SiftScopeGranHead *h, const SiftScopeGranCube *gc,
 								 bool by_month, uint8 is_excl);
 extern void sift_em_drop(SiftEntityMonthAcc *a);
+/* sift_em_drop in a PG_CATCH after sift_error_take (core/tempfile.h) */
+extern void sift_em_drop_unwind(SiftEntityMonthAcc *a);
+/* In a PG_CATCH after sift_error_take (core/tempfile.h): the files of b closed quietly, so that deleting its context closes none */
+extern void sift_scope_build_abort(SiftScopeBuild *b);
 /* Streams the summary into out; false and nothing when it has more entries than the rows of its build are worth */
 extern bool sift_em_finish(SiftEntityMonthAcc *a, SiftScopeWrite *out);
 extern void sift_em_merge_sections(const SiftScopeSection *secs, uint32 nsecs, SiftScopeWrite *out);

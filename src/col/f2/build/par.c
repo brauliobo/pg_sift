@@ -26,6 +26,7 @@
 #include "core/maint/maint.h"
 #include "core/memtrack.h"
 #include "core/parbuild.h"
+#include "core/tempfile.h"
 
 #define SIFT_STAGE_DSA_TRANCHE	"sift_f2_build_dsa"
 
@@ -380,6 +381,29 @@ lead(F2BuildShared *sh, SiftParLeader *ldr, SiftParMember *phase, Relation heap,
 #endif
 }
 
+/* The parallel build of the leader ended; unwind: in a PG_CATCH after sift_error_take, its files closed quietly */
+static void
+leader_end(SiftParLeader *ldr, SiftParMember *phase, SiftF2Build *leader, bool live, bool entered, bool ranged, dsa_area *dsa, bool unwind)
+{
+	if (live)
+	{
+		sift_par_barrier_leave(phase);
+		sift_par_stop(ldr);
+		sift_f2_build_abort_ranged(leader);
+		if (ranged)
+			sift_f2_build_use_range_out(leader, NULL);
+	}
+	sift_f2_build_drop(leader, unwind);
+	if (live)
+	{
+		ConditionVariableCancelSleep();
+		if (dsa != NULL)
+			dsa_detach(dsa);
+	}
+	if (entered)
+		sift_par_end(ldr);
+}
+
 /*
  * False when no worker could be launched: the leader then builds alone, and the summaries begun for the participants that never came are dropped, for the serial build to
  * begin its own
@@ -388,6 +412,7 @@ bool
 sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *leader, IndexBuildResult *res)
 {
 	int			nworkers = info->ii_ParallelWorkers;
+	MemoryContext cx = CurrentMemoryContext;
 	SortCoordinateData sort = {.isWorker = true,.nParticipants = -1};
 	SiftParLeader *ldr;
 	SiftParMember phase = {0};
@@ -421,36 +446,39 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 			lead(sh, ldr, &phase, heap, info, leader, &sort, dsa, res);
 		}
 	}
-	PG_FINALLY();
+	PG_CATCH();
 	{
-		if (live)
-		{
-			sift_par_barrier_leave(&phase);
-			sift_par_stop(ldr);
-			sift_f2_build_abort_ranged(leader);
-			if (ranged)
-				sift_f2_build_use_range_out(leader, NULL);
-		}
-		sift_f2_build_fuse_end(leader, false, false);
-		if (live)
-		{
-			sift_f2_build_stage_end(leader);
-			ConditionVariableCancelSleep();
-			if (dsa != NULL)
-				dsa_detach(dsa);
-		}
-		if (entered)
-			sift_par_end(ldr);
+		ErrorData  *e = sift_error_take(cx);
+
+		leader_end(ldr, &phase, leader, live, entered, ranged, dsa, true);
+		ReThrowError(e);
 	}
 	PG_END_TRY();
+	leader_end(ldr, &phase, leader, live, entered, ranged, dsa, false);
 	return live;
 }
 
 PGDLLEXPORT void sift_f2_build_worker(dsm_segment *seg, shm_toc *toc);
 
+/* The build of a worker ended; unwind: in a PG_CATCH after sift_error_take, its files closed quietly */
+static void
+worker_end(SiftParWorker *w, SiftParMember *phase, SiftF2Build *bs, dsa_area *dsa, Oid outer_building, Oid outer_bulk, bool unwind)
+{
+	ConditionVariableCancelSleep();
+	sift_par_barrier_leave(phase);
+	sift_f2_build_drop(bs, unwind);
+	if (dsa != NULL)
+		dsa_detach(dsa);
+	sift_f2_build_end(bs);
+	sift_bulk_run_set_building(outer_bulk);
+	sift_col_building = outer_building;
+	sift_par_worker_end(w);
+}
+
 void
 sift_f2_build_worker(dsm_segment *seg, shm_toc *toc)
 {
+	MemoryContext cx = CurrentMemoryContext;
 	SiftParWorker w;
 	F2BuildShared *sh;
 	SiftF2Build *bs;
@@ -522,18 +550,13 @@ sift_f2_build_worker(dsm_segment *seg, shm_toc *toc)
 #endif
 			);
 	}
-	PG_FINALLY();
+	PG_CATCH();
 	{
-		ConditionVariableCancelSleep();
-		sift_par_barrier_leave(&phase);
-		sift_f2_build_fuse_end(bs, false, false);
-		sift_f2_build_stage_end(bs);
-		if (dsa != NULL)
-			dsa_detach(dsa);
-		sift_f2_build_end(bs);
-		sift_bulk_run_set_building(outer_bulk);
-		sift_col_building = outer_building;
-		sift_par_worker_end(&w);
+		ErrorData  *e = sift_error_take(cx);
+
+		worker_end(&w, &phase, bs, dsa, outer_building, outer_bulk, true);
+		ReThrowError(e);
 	}
 	PG_END_TRY();
+	worker_end(&w, &phase, bs, dsa, outer_building, outer_bulk, false);
 }

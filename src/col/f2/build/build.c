@@ -50,6 +50,7 @@
 #include "core/memtrack.h"
 #include "core/page_io.h"
 #include "core/shm/manifest.h"
+#include "core/tempfile.h"
 #include "core/visibility/visibility.h"
 
 /* STOR[STOR-COL-02]: a run ends at its share of memory, at the whole granule that would overshoot it, or before rowbuf hits its row/element cap */
@@ -767,13 +768,35 @@ sift_test_f2_build_tail_held_sre(PG_FUNCTION_ARGS)
 {
 	PG_RETURN_BOOL(last_cic_tail_held_sre);
 }
+
+/* The index a build of this backend runs for: none once every build ended, caught or not */
+PG_FUNCTION_INFO_V1(sift_test_col_building);
+
+Datum
+sift_test_col_building(PG_FUNCTION_ARGS)
+{
+	PG_RETURN_OID(sift_col_building);
+}
 #endif
+
+/* The build of the backend ended; unwind: in a PG_CATCH after sift_error_take, its files closed quietly */
+static void
+serial_end(SiftF2Build *bs, Oid outer, bool unwind)
+{
+	if (bs != NULL)
+	{
+		sift_f2_build_abort_ranged(bs);
+		sift_f2_build_drop(bs, unwind);
+	}
+	sift_col_building = outer;
+}
 
 IndexBuildResult *
 sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 {
 	IndexBuildResult *res = palloc0(sizeof(IndexBuildResult));
 	Oid			outer = sift_col_building;
+	MemoryContext cx = CurrentMemoryContext;
 	SiftF2Build *volatile bs = NULL;
 	TimestampTz start = GetCurrentTimestamp();
 	SiftF2Choices choices;
@@ -844,17 +867,15 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 #endif
 		}
 	}
-	PG_FINALLY();
+	PG_CATCH();
 	{
-		if (bs != NULL)
-		{
-			sift_f2_build_abort_ranged(bs);
-			sift_f2_build_fuse_end(bs, false, false);
-			sift_f2_build_stage_end(bs);
-		}
-		sift_col_building = outer;
+		ErrorData  *e = sift_error_take(cx);
+
+		serial_end(bs, outer, true);
+		ReThrowError(e);
 	}
 	PG_END_TRY();
+	serial_end(bs, outer, false);
 	res->index_tuples += bs->rows;
 	tiny = bs->tiny;
 	fused = bs->scopes_fused;

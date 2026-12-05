@@ -383,22 +383,21 @@ sift_em_set_abort(SiftEntityMonthAcc *a, volatile uint32 *flag)
 }
 
 static void
-em_close_runs(SiftEntityMonthAcc *a)
+em_close_runs(SiftEntityMonthAcc *a, void (*close_file) (BufFile *volatile *))
 {
 	for (uint32 r = 0; r < a->nruns; r++)
-		sift_buffile_close(&a->runs[r].f);
+		close_file(&a->runs[r].f);
 	a->nruns = 0;
 }
 
-/* The entries hold too few rows each or a granule was skipped: drop the summary so reads scan the parts */
-void
-sift_em_drop(SiftEntityMonthAcc *a)
+static void
+em_drop(SiftEntityMonthAcc *a, void (*close_file) (BufFile *volatile *))
 {
 	if (a == NULL || a->sparse)
 		return;
 	a->n = 0;
 	a->bytes = 0;
-	em_close_runs(a);
+	em_close_runs(a, close_file);
 	if (a->slots != NULL)
 	{
 		pfree(a->slots);
@@ -414,6 +413,19 @@ sift_em_drop(SiftEntityMonthAcc *a)
 	a->sparse = true;
 	if (a->abort_flag != NULL)
 		__atomic_store_n(a->abort_flag, 1, __ATOMIC_RELAXED);
+}
+
+/* The entries hold too few rows each or a granule was skipped: drop the summary so reads scan the parts */
+void
+sift_em_drop(SiftEntityMonthAcc *a)
+{
+	em_drop(a, sift_buffile_close);
+}
+
+void
+sift_em_drop_unwind(SiftEntityMonthAcc *a)
+{
+	em_drop(a, sift_buffile_close_unwind);
 }
 
 static inline bool
@@ -514,35 +526,62 @@ em_run_end(SiftEntityMonthAcc *a, EmRunWriter *w)
 typedef bool (*EmEmitFn) (void *arg, const EmKey *k, const SiftScopeCubeAcc *cube);
 static bool em_merge(SiftEntityMonthAcc *a, EmEmitFn emit, void *arg);
 
-/* The runs merged into one, equal entries summed, once there are EM_MAX_RUNS of them: the build never holds more temporary files than that */
+/* A run written by fill: the writer is not a local of the PG_TRY, and its file is closed quietly when the write raises */
 static void
-em_compact_runs(SiftEntityMonthAcc *a)
+em_write_run(SiftEntityMonthAcc *a, void (*fill) (SiftEntityMonthAcc *a, EmRunWriter *w), MemoryContext cx)
 {
-	MemoryContext cx = CurrentMemoryContext;
-	EmRunWriter w = {0};
+	EmRunWriter *w = palloc0(sizeof(EmRunWriter));
 
-	Assert(a->n == 0);
 	PG_TRY();
 	{
-		em_run_begin(&w);
-		(void) em_merge(a, em_run_put, &w);
-		em_close_runs(a);
-		em_run_end(a, &w);
+		em_run_begin(w);
+		fill(a, w);
+		em_run_end(a, w);
 	}
 	PG_CATCH();
 	{
 		ErrorData  *e = sift_error_take(cx);
 
-		sift_buffile_close_unwind(&w.run.f);
+		sift_buffile_close_unwind(&w->run.f);
 		ReThrowError(e);
 	}
 	PG_END_TRY();
+	pfree(w);
+}
+
+static void
+em_fill_merged(SiftEntityMonthAcc *a, EmRunWriter *w)
+{
+	(void) em_merge(a, em_run_put, w);
+	em_close_runs(a, sift_buffile_close);
+}
+
+/* The runs merged into one, equal entries summed, once there are EM_MAX_RUNS of them: the build never holds more temporary files than that */
+static void
+em_compact_runs(SiftEntityMonthAcc *a)
+{
+	Assert(a->n == 0);
+	em_write_run(a, em_fill_merged, CurrentMemoryContext);
+}
+
+static void
+em_fill_slots(SiftEntityMonthAcc *a, EmRunWriter *w)
+{
+	for (uint32 i = 0; i < a->n; i++)
+	{
+		const char *slot = em_slot_at(a, i);
+		SiftScopeCubeAcc cube;
+
+		if ((i & (EM_CHECK_STRIDE - 1)) == 0)
+			CHECK_FOR_INTERRUPTS();
+		em_slot_to_cube(a, slot, &cube);
+		(void) em_run_put(w, &((const EmSlotHdr *) slot)->k, &cube);
+	}
 }
 
 static void
 em_spill(SiftEntityMonthAcc *a)
 {
-	EmRunWriter w = {0};
 	MemoryContext old;
 
 	if (a->n == 0)
@@ -554,29 +593,7 @@ em_spill(SiftEntityMonthAcc *a)
 	}
 	old = MemoryContextSwitchTo(a->mcxt);
 	qsort(a->slots, a->n, a->slot_size, em_slot_cmp);
-	PG_TRY();
-	{
-		em_run_begin(&w);
-		for (uint32 i = 0; i < a->n; i++)
-		{
-			const char *slot = em_slot_at(a, i);
-			SiftScopeCubeAcc cube;
-
-			if ((i & (EM_CHECK_STRIDE - 1)) == 0)
-				CHECK_FOR_INTERRUPTS();
-			em_slot_to_cube(a, slot, &cube);
-			(void) em_run_put(&w, &((const EmSlotHdr *) slot)->k, &cube);
-		}
-		em_run_end(a, &w);
-	}
-	PG_CATCH();
-	{
-		ErrorData  *e = sift_error_take(old);
-
-		sift_buffile_close_unwind(&w.run.f);
-		ReThrowError(e);
-	}
-	PG_END_TRY();
+	em_write_run(a, em_fill_slots, old);
 	a->n = 0;
 	a->bytes = 0;
 	if (a->ht != NULL)
@@ -961,7 +978,7 @@ sift_em_finish(SiftEntityMonthAcc *a, SiftScopeWrite *out)
 	sift_em_out_init(&f.eo, out);
 	ok = em_merge(a, em_out_put, &f);
 	a->n = 0;
-	em_close_runs(a);
+	em_close_runs(a, sift_buffile_close);
 	if (ok)
 		sift_em_out_finish(&f.eo);
 	sift_em_out_free(&f.eo);

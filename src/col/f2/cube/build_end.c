@@ -471,22 +471,23 @@ emit_key_nodes_coalesced_stream(const SiftScopeBuild *b, SiftEmitStream *st, con
 								uint32 *out_nnodes, uint32 *out_final, uint64 *out_member_total)
 {
 	MemoryContext cx = CurrentMemoryContext;
-	SiftScopePool coal_pool = {0};
+	SiftScopePool *coal_pool = palloc0(sizeof(SiftScopePool));
 
 	PG_TRY();
 	{
-		emit_key_nodes_coalesced_pool(b, st, l1_sec, ev_nodes, ev_n, final_node, final_blk, pool_limit, remap, &coal_pool,
+		emit_key_nodes_coalesced_pool(b, st, l1_sec, ev_nodes, ev_n, final_node, final_blk, pool_limit, remap, coal_pool,
 									  out_nnodes, out_final, out_member_total);
-		sift_scpool_close(&coal_pool);
+		sift_scpool_close(coal_pool);
 	}
 	PG_CATCH();
 	{
 		ErrorData  *e = sift_error_take(cx);
 
-		sift_scpool_close_unwind(&coal_pool);
+		sift_scpool_close_unwind(coal_pool);
 		ReThrowError(e);
 	}
 	PG_END_TRY();
+	pfree(coal_pool);
 }
 
 static void
@@ -639,8 +640,9 @@ release_key_acc(KeyAcc *k)
 	pfree(k);
 }
 
-void
-sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *stats)
+/* The summary of b streamed into out: the open stream in *stp and the entity months in em_pool, for the caller to close them on an error */
+static void
+build_end_emit(SiftScopeBuild *b, StringInfo out, SiftEmitStream *volatile *stp, SiftScopePool *em_pool)
 {
 	uint32		n = 0;
 	SiftEmit	em;
@@ -650,7 +652,6 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 	bool		has_time = b->spec.time_leaf >= 0;
 	MemoryContext old = MemoryContextSwitchTo(b->mcxt);
 	MemoryContext key_cx;
-	SiftScopePool em_pool = {0};
 	uint64		pool_limit = b->spec.pool_limit != 0 ? b->spec.pool_limit :
 		sift_scope_inline_pool_cap((uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1));
 
@@ -707,7 +708,7 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 	em.l0_nentries = b->nslices;
 
 	MemoryContextSwitchTo(old);
-	st = sift_emit_stream_begin(out, b->spec.output, &em, pool_limit);
+	st = *stp = sift_emit_stream_begin(out, b->spec.output, &em, pool_limit);
 	if (b->spec.end_peak_bytes != NULL)
 		sift_emit_stream_set_peak(st, b->mcxt, b->spec.end_peak_bytes);
 	MemoryContextSwitchTo(b->mcxt);
@@ -905,52 +906,74 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 	em.parts = b->parts;
 	em.pairs = b->mask == NULL ? b->pm : NULL;
 	em.dict_src = &b->dict;
-	PG_TRY();
+	if (b->em != NULL)
 	{
-		if (b->em != NULL)
-		{
-			SiftScopeWrite em_wr = {.append = sift_scpool_write_cb, .arg = &em_pool};
+		SiftScopeWrite em_wr = {.append = sift_scpool_write_cb, .arg = em_pool};
 
-			sift_scpool_init(&em_pool, b->mcxt, pool_limit);
-			if (sift_em_finish(b->em, &em_wr))
-				em.entity_month = sift_scpool_section(&em_pool);
-			else
-				em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
-			b->em = NULL;
-		}
+		sift_scpool_init(em_pool, b->mcxt, pool_limit);
+		if (sift_em_finish(b->em, &em_wr))
+			em.entity_month = sift_scpool_section(em_pool);
 		else
 			em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
-		MemoryContextSwitchTo(old);
-		sift_emit_stream_finish(st, &em);
-		sift_scpool_close(&em_pool);
+		b->em = NULL;
+	}
+	else
+		em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
+	MemoryContextSwitchTo(old);
+	sift_emit_stream_finish(st, &em);
+	*stp = NULL;
+}
+
+void
+sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *stats)
+{
+	MemoryContext cx = CurrentMemoryContext;
+	SiftEmitStream *volatile st = NULL;
+	SiftScopePool *em_pool = palloc0(sizeof(SiftScopePool));
+
+	PG_TRY();
+	{
+		build_end_emit(b, out, &st, em_pool);
+		sift_scpool_close(em_pool);
 	}
 	PG_CATCH();
 	{
-		ErrorData  *e = sift_error_take(old);
+		ErrorData  *e = sift_error_take(cx);
 
-		sift_scpool_close_unwind(&em_pool);
+		sift_emit_stream_abort(st);
+		sift_scpool_close_unwind(em_pool);
+		sift_scope_build_abort(b);
 		ReThrowError(e);
 	}
 	PG_END_TRY();
+	pfree(em_pool);
 	if (stats != NULL)
 		*stats = b->stats;
 	b->closed = true;
 	MemoryContextDelete(b->mcxt);
 }
 
-void
-sift_scope_build_reset_cb(void *arg)
+static void
+build_close_files(SiftScopeBuild *b, void (*close_file) (BufFile *volatile *), void (*drop_em) (SiftEntityMonthAcc *))
 {
-	SiftScopeBuild *b = arg;
-
 	if (b->closed)
 		return;
 	b->closed = true;
-	sift_buffile_close(&b->l0pool.file);
-	sift_buffile_close(&b->l1pool.file);
-	if (b->em != NULL)
-	{
-		sift_em_drop(b->em);
-		b->em = NULL;
-	}
+	close_file(&b->l0pool.file);
+	close_file(&b->l1pool.file);
+	drop_em(b->em);
+	b->em = NULL;
+}
+
+void
+sift_scope_build_abort(SiftScopeBuild *b)
+{
+	if (b != NULL)
+		build_close_files(b, sift_buffile_close_unwind, sift_em_drop_unwind);
+}
+
+void
+sift_scope_build_reset_cb(void *arg)
+{
+	build_close_files(arg, sift_buffile_close, sift_em_drop);
 }

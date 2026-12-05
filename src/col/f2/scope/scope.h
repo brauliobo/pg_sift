@@ -44,6 +44,8 @@ extern void sift_f2_scope_fuse_part(SiftF2ScopeFuse *fz, int range, uint64 part_
 extern void sift_f2_scope_fuse_flush(SiftF2ScopeFuse *fz);
 extern bool sift_f2_scope_fuse_finish(SiftF2ScopeFuse *fz, uint8 flags);
 extern void sift_f2_scope_fuse_end(SiftF2ScopeFuse *fz);
+/* sift_f2_scope_fuse_end in a PG_CATCH after sift_error_take (core/tempfile.h): the files are closed quietly */
+extern void sift_f2_scope_fuse_abort(SiftF2ScopeFuse *fz);
 
 /* Does a scope of the index read one of the leaves: a column delta that patches none of them leaves every summary as it is */
 extern bool sift_f2_scope_reads_any(Relation rel, const int16 *leaves, int n);

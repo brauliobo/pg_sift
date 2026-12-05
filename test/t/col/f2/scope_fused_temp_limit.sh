@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
-# A parallel CREATE INDEX that summarizes two scopes with its parts and runs out of temp_file_limit while its participants and its leader write and
-# join the scope objects stops with that error alone: the cleanup that closes the files it was writing raises no second error, double-closes nothing
-# and leaves no temporary file, and a build that catches the error in PL/pgSQL commits without a leaked file warning. The build run again verifies.
+# A parallel or serial CREATE INDEX that summarizes two scopes with its parts and runs out of temp_file_limit while its participants and its leader write
+# and join the scope objects stops with that error alone: the cleanup that closes the files it was writing raises no second error, double-closes nothing
+# and leaves no temporary file. A build that catches the error in PL/pgSQL commits without a leaked file warning and leaves its session building no
+# index, and the next build of that session summarizes the scopes as the serial build does. The build run again verifies.
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 if [[ ${SIFT_FORMAT:-2} == 1 ]]; then echo '1..0 # SKIP Format 2 only'; exit 0; fi
 
-plan 6
-[[ -n ${SIFT_TESTING:-} ]] || { skip 6 "needs pg_sift_test"; finish; }
+plan 10
+[[ -n ${SIFT_TESTING:-} ]] || { skip 10 "needs pg_sift_test"; finish; }
 
 NROWS=${NROWS:-200000}
-LIMITS=${LIMITS:-"64kB 256kB 1MB 2MB 4MB"}
+LIMITS=${LIMITS:-"64kB 256kB 1MB 4MB 6MB 10MB"}
+CAUGHT=${CAUGHT:-"5MB 6MB 9MB 10MB"}
 
 node_init ftl 0 "autovacuum = off
 sift.async_maintenance = off
@@ -37,7 +39,6 @@ sql ftl "CREATE EXTENSION pg_sift_test CASCADE" \
 
 SPEC="USING sift_col (id, member_id, ts, metric, payload) WITH (key_order = 'member_id, id',
 	scope = 'group_id: member_id -> links_g(member_id, group_id); kind_id: member_id -> links_k(member_id, kind_id)')"
-SETUP="SET maintenance_work_mem = '8MB'; SET max_parallel_maintenance_workers = 4;"
 digests() {
 	sql ftl "SELECT md5(string_agg(scope_key || ':' || rows || ':' || coalesce(time_min::text, '') || ':' || sums::text, '|' ORDER BY scope_key))
 		FROM sift._test_f2_scope_keys('$1', 0)" "SELECT md5(string_agg(scope_key || ':' || rows || ':' || coalesce(time_min::text, '') || ':' || sums::text,
@@ -49,26 +50,51 @@ sql ftl "SET max_parallel_maintenance_workers = 0" "SET maintenance_work_mem = '
 serial=$(digests facts_ser)
 sql ftl "DROP INDEX facts_ser" || bail "drop failed"
 
-limited=0 others="" dirty=""
-for lim in $LIMITS; do
-	out=$(sql ftl "$SETUP SET temp_file_limit = '$lim'; CREATE INDEX facts_idx ON facts $SPEC;" 2>&1)
-	if [[ $out =~ ^ERROR:\ +temporary\ file\ size\ exceeds[^$'\n']*$ ]]; then
-		limited=$((limited + 1))
-	elif [[ -n $out ]]; then
-		others+="$lim: $out; "
-	fi
-	sql ftl "DROP INDEX IF EXISTS facts_idx" >/dev/null
-	[[ $(left) == "0 0" ]] || dirty+="$lim "
-done
-diag "temp_file_limit builds that ran out: $limited of $(wc -w <<<"$LIMITS")"
-check "a parallel build runs out of temp_file_limit" test "$limited" -ge 1
-check "running out raises temp_file_limit alone (${others:-none})" test -z "$others"
-check "no temporary file is left after each limited build (${dirty:-none})" test -z "$dirty"
+# limit_builds WORKERS LABEL: a build with WORKERS parallel workers at every limit of LIMITS
+limit_builds() {
+	local lim out limited=0 others="" dirty=""
+	for lim in $LIMITS; do
+		out=$(sql ftl "SET maintenance_work_mem = '8MB'; SET max_parallel_maintenance_workers = $1; SET temp_file_limit = '$lim';
+			CREATE INDEX facts_idx ON facts $SPEC;" 2>&1)
+		if [[ $out =~ ^ERROR:\ +temporary\ file\ size\ exceeds[^$'\n']*$ ]]; then
+			limited=$((limited + 1))
+		elif [[ -n $out ]]; then
+			others+="$lim: $out; "
+		fi
+		sql ftl "DROP INDEX IF EXISTS facts_idx" >/dev/null
+		[[ $(left) == "0 0" ]] || dirty+="$lim "
+	done
+	diag "$2 temp_file_limit builds that ran out: $limited of $(wc -w <<<"$LIMITS")"
+	check "a $2 build runs out of temp_file_limit" test "$limited" -ge 1
+	check "running out raises temp_file_limit alone in a $2 build (${others:-none})" test -z "$others"
+	check "no temporary file is left after each limited $2 build (${dirty:-none})" test -z "$dirty"
+}
 
-sql ftl "DO \$\$ BEGIN SET LOCAL maintenance_work_mem = '8MB'; SET LOCAL max_parallel_maintenance_workers = 4; SET LOCAL temp_file_limit = '256kB';
-	CREATE INDEX facts_idx ON facts $SPEC; EXCEPTION WHEN configuration_limit_exceeded THEN RAISE NOTICE 'caught'; END \$\$" >/dev/null 2>&1
+# caught WORKERS: a build per limit of CAUGHT caught in PL/pgSQL, each followed by the index the session builds for (none once a build ended), then a build
+# of the same session that completes: the builds caught, the limits that left an index behind, the digests of that build
+caught() {
+	local lim out cmds=()
+	for lim in $CAUGHT; do
+		cmds+=("DO \$\$ BEGIN SET LOCAL maintenance_work_mem = '8MB'; SET LOCAL max_parallel_maintenance_workers = $1; SET LOCAL temp_file_limit = '$lim';
+			CREATE INDEX facts_c ON facts $SPEC; DROP INDEX facts_c; EXCEPTION WHEN configuration_limit_exceeded THEN RAISE WARNING 'caught'; END \$\$"
+			"SELECT '$lim' WHERE _building() <> 0")
+	done
+	out=$(sql ftl "${cmds[@]}" "SET maintenance_work_mem = '8MB'" "SET max_parallel_maintenance_workers = $1" "CREATE INDEX facts_c ON facts $SPEC" 2>&1)
+	echo "$(grep -c caught <<<"$out") caught, left: $(grep -v caught <<<"$out" | tr '\n' ' ')|$(digests facts_c)"
+	sql ftl "DROP INDEX IF EXISTS facts_c" >/dev/null
+}
+
+limit_builds 4 parallel
+limit_builds 0 serial
+sql ftl "CREATE FUNCTION _building() RETURNS oid AS 'pg_sift', 'sift_test_col_building' LANGUAGE C STRICT" >/dev/null
+par_caught=$(caught 4)
+ser_caught=$(caught 0)
+diag "parallel: $par_caught"
+diag "serial: $ser_caught"
+check "a parallel and a serial build caught at each of $CAUGHT leave their session building no index, and its next build the serial summaries" \
+	test "$par_caught|$ser_caught" = "$(wc -w <<<"$CAUGHT") caught, left: |$serial|$(wc -w <<<"$CAUGHT") caught, left: |$serial"
 leaks=$(grep -cE 'temporary file leak|snapshot reference leak|resource was not closed|while in ABORT state|TRAP:|PANIC:|terminated by signal' <(node_log ftl) || true)
-check "no leak warning or crash, a caught error committed too ($leaks)" test "$leaks" -eq 0
+check "no leak warning or crash, the caught errors committed too ($leaks)" test "$leaks" -eq 0
 
 sql ftl "DROP INDEX IF EXISTS facts_idx" "SET maintenance_work_mem = '8MB'" "SET max_parallel_maintenance_workers = 4" "CREATE INDEX facts_idx ON facts $SPEC" ||
 	bail "the build run again failed"
