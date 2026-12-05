@@ -288,6 +288,10 @@ SELECT pg_temp.raises('WITH RECURSIVE r AS (SELECT 1 AS id UNION ALL (WITH a AS 
 selfref_sibling_materialized
 off: no error on: no error 
 (1 row)
+SELECT pg_temp.raises('WITH RECURSIVE r AS (SELECT 1 AS id UNION (WITH a0 AS (SELECT id FROM r WHERE id < 2), a AS (SELECT ff.id, (SELECT max(id) FROM a0) AS unread FROM facts ff WHERE ff.id < 2), b AS NOT MATERIALIZED (' || :'sr_raise' || ' FROM a JOIN facts ff ON ff.id = a.id JOIN dims dd ON dd.id = ff.dim_id) ' || :'sr_twice' || ')' || :'sr_read') AS selfref_through_unread_sublink;
+selfref_through_unread_sublink
+off: division by zero on: division by zero 
+(1 row)
 -- 7. the two paths of a LEFT JOIN (a member granted directly, or through its group) with COALESCE(...) IS NOT NULL
 CREATE TABLE groups (id int PRIMARY KEY, tenant_id int NOT NULL, member_id int, group_id int, deleted_at timestamptz, CHECK (member_id IS NULL OR group_id IS NULL)) WITH (autovacuum_enabled = false);
 CREATE UNIQUE INDEX groups_direct ON groups (member_id, tenant_id) WHERE deleted_at IS NULL;

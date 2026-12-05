@@ -718,7 +718,8 @@ outer_selfref_walker(Node *n, SelfrefWalk *w)
 
 /*
  * The outputs of a CTE that PostgreSQL inlines and no reader names are NULL, as remove_unused_subquery_outputs makes them once it is a sub-select: `SELECT parent.*` of its body then
- * names no column of the parent, which may be stripped. An output that groups, sorts, returns a set or calls a volatile function stays
+ * names no column of the parent, which may be stripped. An output that groups, sorts, returns a set, calls a volatile function or reads an outer self-reference stays: a CTE
+ * that reads it is a CTE Scan
  */
 static void
 null_unread_outputs(List *qstack, CommonTableExpr *cte)
@@ -726,6 +727,7 @@ null_unread_outputs(List *qstack, CommonTableExpr *cte)
 	Query	   *owner = linitial(qstack);
 	Query	   *body = castNode(Query, cte->ctequery);
 	CteReadWalk w = {.name = cte->ctename};
+	SelfrefWalk sr = {.qstack = qstack, .base = 0, .depth = 1};
 
 	if (!pg_inlines(cte, qstack, 0) || body->setOperations != NULL)
 		return;
@@ -734,7 +736,7 @@ null_unread_outputs(List *qstack, CommonTableExpr *cte)
 		return;
 	foreach_node(TargetEntry, te, body->targetList)
 		if (!te->resjunk && te->ressortgroupref == 0 && !bms_is_member(te->resno, w.read) && !IsA(te->expr, Const) &&
-			!contain_volatile_functions((Node *) te->expr) && !expression_returns_set((Node *) te->expr))
+			!contain_volatile_functions((Node *) te->expr) && !expression_returns_set((Node *) te->expr) && !outer_selfref_walker((Node *) te->expr, &sr))
 			te->expr = (Expr *) makeNullConst(exprType((Node *) te->expr), exprTypmod((Node *) te->expr), exprCollation((Node *) te->expr));
 }
 
