@@ -79,6 +79,8 @@ extern Oid	sift_conn_relation_oid(Oid index_table, const char *schema, const cha
 /* The connections a child index declares (ERROR for text that does not parse), NULL when it declares none */
 extern SiftConnSpecs *sift_conn_specs(Relation child_index);
 extern void sift_conn_specs_free(SiftConnSpecs *all);
+/* The text of one connection, as the option writes it */
+extern char *sift_conn_text(const SiftConnSpec *s);
 /* The sift_col indexes connected to the parent index */
 extern List *sift_conn_children(Oid parent_index);
 /* CREATE INDEX, REINDEX and ALTER INDEX of the child: connects to the parent indexes the option names, or removes the connections */

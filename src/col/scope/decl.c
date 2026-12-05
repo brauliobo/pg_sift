@@ -471,9 +471,8 @@ sift_scope_hop_index(Relation heap, Relation index, const SiftScopeSpec *s, int 
 	return path_index(heap, index, s, hop, rel, a, b);
 }
 
-/* Is the sift_col index a scope relation's journal index (it tracks the addresses of the rows, as opposed to the parent index of a connection, which tracks a key column)? */
-static bool
-is_journal_index(Oid oid)
+bool
+sift_scope_is_journal(Oid oid)
 {
 	Relation	idx = index_open(oid, AccessShareLock);
 	bool		ctid = sift_col_track_ctid(idx) && !sift_col_row_key_on(idx);
@@ -496,7 +495,7 @@ sync_edges(Oid index, List *keep)
 	CommandCounterIncrement();
 	foreach_oid(edge, dependent_indexes(index))
 	{
-		if (sift_col_is_index_oid(edge) && !is_journal_index(edge))
+		if (sift_col_is_index_oid(edge) && !sift_scope_is_journal(edge))
 			continue;
 		if (list_member_oid(keep, edge))
 			present = lappend_oid(present, edge);

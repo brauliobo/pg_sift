@@ -20,19 +20,19 @@
 #include "catalog/pg_constraint.h"
 #include "catalog/pg_depend.h"
 #include "catalog/pg_type_d.h"
-#include "funcapi.h"
 #include "nodes/bitmapset.h"
 #include "nodes/makefuncs.h"
 #include "utils/builtins.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
-#include "utils/snapmgr.h"
 #include "utils/syscache.h"
 
+#include "col/am/conn_route.h"
 #include "col/f1/am.h"
 #include "col/f1/conn/conn.h"
 #include "col/pg.h"
+#include "col/scope/scope.h"
 #include "core/meta_peek.h"
 #include "core/restrict.h"
 #include "core/sql/sql.h"
@@ -221,31 +221,7 @@ sift_conn_integer_type(Oid typid)
 	return typid == INT2OID || typid == INT4OID || typid == INT8OID;
 }
 
-/* The sift_col index of the parent table that tracks the key in the format of the child index; the lowest oid when several do */
-static Oid
-parent_index_for(Relation parent, AttrNumber key, Relation child)
-{
-	uint16		major = sift_meta_resolve_major(child);
-	List	   *oids = RelationGetIndexList(parent);
-	Oid			found = InvalidOid;
-
-	foreach_oid(ioid, oids)
-	{
-		Relation	idx;
-
-		if (OidIsValid(found))
-			break;
-		idx = index_open(ioid, AccessShareLock);
-		if (sift_index_ready(idx) && idx->rd_index->indisvalid && sift_col_is_index(idx) && sift_meta_resolve_major(idx) == major && sift_col_row_key_on(idx) &&
-			idx->rd_index->indkey.values[sift_col_rel(idx)->rowkey_attno - 1] == key)
-			found = ioid;
-		index_close(idx, AccessShareLock);
-	}
-	list_free(oids);
-	return found;
-}
-
-/* The dependencies of the child index on indexes that are not in keep: a connection that was changed or removed */
+/* The dependencies of the child index on sift_col indexes that are not in keep: a connection that was changed or removed (the journal indexes of its scopes are kept by its scopes) */
 static void
 drop_stale_edges(Oid child, List *keep)
 {
@@ -255,7 +231,6 @@ drop_stale_edges(Oid child, List *keep)
 	HeapTuple	tup;
 	List	   *stale = NIL;
 
-
 	ScanKeyInit(&key[0], Anum_pg_depend_classid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(RelationRelationId));
 	ScanKeyInit(&key[1], Anum_pg_depend_objid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(child));
 	scan = systable_beginscan(drel, DependDependerIndexId, true, NULL, 2, key);
@@ -264,7 +239,7 @@ drop_stale_edges(Oid child, List *keep)
 		Form_pg_depend d = (Form_pg_depend) GETSTRUCT(tup);
 
 		if (d->refclassid == RelationRelationId && d->deptype == DEPENDENCY_NORMAL && d->objsubid == 0 && !list_member_oid(keep, d->refobjid) &&
-			sift_col_is_index_oid(d->refobjid))
+			sift_col_is_index_oid(d->refobjid) && !sift_scope_is_journal(d->refobjid))
 			stale = lappend_oid(stale, d->refobjid);
 	}
 	systable_endscan(scan);
@@ -288,45 +263,6 @@ sift_conn_relation_oid(Oid index_table, const char *schema, const char *name, LO
 	return relid;
 }
 
-/*
- * The checks of one connection and the sift_col index of its parent table that serves it (the one that tracks the key; the lowest oid when several do). The
- * parent table is left open in *parent, locked AccessShare. ERROR with a hint for what is wrong with the connection.
- */
-Oid
-sift_conn_parent_index(Relation heap, Relation index, const SiftConnSpec *s, Relation *parent)
-{
-	Oid			poid,
-				pidx;
-	AttrNumber	fk,
-				key;
-	Form_pg_attribute att;
-
-	fk = get_attnum(RelationGetRelid(heap), s->fk);
-	if (fk == InvalidAttrNumber || sift_conn_index_column(index, fk) == InvalidAttrNumber)
-		ereport(ERROR, (errcode(ERRCODE_UNDEFINED_COLUMN), errmsg("connect: \"%s\" is not a column of this index", s->fk),
-						errhint("Name the column of the index that holds the key of the parent table.")));
-	att = TupleDescAttr(RelationGetDescr(heap), fk - 1);
-	if (!sift_conn_integer_type(att->atttypid))
-		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("connect: column \"%s\" is not an integer", s->fk),
-						errhint("The key of a connection is an int2, int4 or int8 column.")));
-	poid = sift_conn_relation_oid(RelationGetRelid(heap), s->parent_schema, s->parent_table, AccessShareLock, false);
-	if (poid == RelationGetRelid(heap))
-		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("connect: the parent table is the table of the index"),
-						errhint("Name the table that this table joins.")));
-	*parent = table_open(poid, AccessShareLock);
-	if ((*parent)->rd_rel->relkind != RELKIND_RELATION || (*parent)->rd_rel->relam != HEAP_TABLE_AM_OID)
-		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("connect: \"%s\" is not a heap table", s->parent_table),
-						errhint("The parent is a plain heap table.")));
-	key = get_attnum(poid, s->parent_key);
-	if (key == InvalidAttrNumber)
-		ereport(ERROR, (errcode(ERRCODE_UNDEFINED_COLUMN), errmsg("connect: table \"%s\" has no column \"%s\"", s->parent_table, s->parent_key)));
-	pidx = parent_index_for(*parent, key, index);
-	if (!OidIsValid(pidx))
-		ereport(ERROR, (errcode(ERRCODE_UNDEFINED_OBJECT), errmsg("connect: table \"%s\" has no sift_col index that tracks \"%s\"", s->parent_table, s->parent_key),
-						errhint("CREATE INDEX .. ON %s USING sift_col (%s, ...) with track_changes naming %s (the default for a primary key).", s->parent_table, s->parent_key, s->parent_key)));
-	return pidx;
-}
-
 /* The parent index of each connection the option names, once for a parent two connections share: the dependency of the child on it (AccessShareLock keeps it from being dropped, and
  * holds out no ALTER or VACUUM of it while the child builds), or its journal when start */
 static void
@@ -340,7 +276,7 @@ connect_each(Relation heap, Relation index, SiftConnSpecs *specs, bool start)
 	for (int i = 0; i < specs->n; i++)
 	{
 		Relation	parent;
-		Oid			pidx = sift_conn_parent_index(heap, index, specs->c[i], &parent);
+		Oid			pidx = sift_conn_route_parent(heap, index, specs->c[i], &parent);
 
 		if (!list_member_oid(seen, pidx))
 		{
@@ -448,87 +384,15 @@ sift_conn_find(Relation heap, Relation index, AttrNumber fk, Oid parent_relid, A
 		for (int i = 0; i < meta->ncols; i++)
 			if ((meta->cols[i].flags & SIFT_COLD_FOUND) && strcmp(meta->cols[i].path, flag) == 0)
 				*found = i;
-		*parent_index = sift_conn_parent_index(heap, index, s, &parent);
+		*parent_index = sift_conn_route_parent(heap, index, s, &parent);
 		table_close(parent, NoLock);
 		return c;
 	}
 	return -1;
 }
 
-PG_FUNCTION_INFO_V1(sift_col_connection_state);
-
-/* sift.col_connection_state(parent index): the lineage of its key journal, the records appended so far, and what a stamp taken now says ('ok' or why not); NULL lineage and records without a journal */
-Datum
-sift_col_connection_state(PG_FUNCTION_ARGS)
-{
-	Relation	index = sift_col_open_inspect(PG_GETARG_OID(0), NULL);
-	Relation	heap = table_open(index->rd_index->indrelid, AccessShareLock);
-	SiftConnStamp st;
-	SiftConnGen gen;
-	Datum		v[3];
-	bool		nulls[3] = {false};
-	bool		has = sift_conn_gen(index, &gen);
-	SiftConnWhy why = sift_conn_take(heap, index, GetTransactionSnapshot(), &st, NULL);
-
-	v[0] = Int64GetDatum((int64) gen.lineage);
-	v[1] = Int64GetDatum((int64) gen.records);
-	v[2] = CStringGetTextDatum(sift_conn_why_name(why));
-	nulls[0] = nulls[1] = !has;
-	table_close(heap, NoLock);
-	index_close(index, NoLock);
-	PG_RETURN_DATUM(sift_result_row(fcinfo, v, nulls));
-}
-
-PG_FUNCTION_INFO_V1(sift_col_connection_fill);
-
-/*
- * sift.col_connection_fill(child index): for each connection, the segments of the index and those that hold the found flags under a stamp. Reads the stamps of the segments, which are in their schemas.
- */
-Datum
-sift_col_connection_fill(PG_FUNCTION_ARGS)
-{
-	Relation	index = sift_col_open_inspect(PG_GETARG_OID(0), NULL);
-	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
-	SiftConnSpecs *specs;
-	int64		segments = 0,
-				filled[SIFT_CONN_MAX_CONNECTIONS] = {0};
-
-	InitMaterializedSRF(fcinfo, 0);
-	specs = sift_conn_specs(index);
-	if (specs != NULL && specs->n > 0)
-	{
-		SiftDirSnapshot *snap;
-
-		snap = sift_dir_read(index);
-		for (int i = 0; i < snap->nsegs; i++)
-		{
-			SiftColSegment *seg;
-
-			if (snap->segs[i].kind != SIFT_SEG_IMMUTABLE || (snap->segs[i].flags & SIFT_SEG_UNIT))
-				continue;
-			seg = sift_cseg_open(index, &snap->segs[i], CurrentMemoryContext);
-			segments++;
-			for (int c = 0; c < specs->n && c < seg->nconn; c++)
-				filled[c] += seg->conn[c].lineage != 0;
-			sift_cseg_close(seg);
-		}
-	}
-	for (int c = 0; specs != NULL && c < specs->n; c++)
-	{
-		Datum		v[3] = {Int32GetDatum(c + 1), Int64GetDatum(segments), Int64GetDatum(filled[c])};
-		bool		nulls[3] = {false};
-
-		tuplestore_putvalues(rsi->setResult, rsi->setDesc, v, nulls);
-	}
-	index_close(index, NoLock);
-	return (Datum) 0;
-}
-
-PG_FUNCTION_INFO_V1(sift_col_connection_list);
-
-/* The text of one connection, as the option writes it */
-static char *
-connection_text(const SiftConnSpec *s)
+char *
+sift_conn_text(const SiftConnSpec *s)
 {
 	StringInfoData t;
 
@@ -538,48 +402,6 @@ connection_text(const SiftConnSpec *s)
 		appendStringInfo(&t, "%s.", quote_identifier(s->parent_schema));
 	appendStringInfo(&t, "%s(%s)", quote_identifier(s->parent_table), quote_identifier(s->parent_key));
 	return t.data;
-}
-
-/*
- * sift.col_connection_list(child index): one row for each connection of the option: its place in the option, the column that holds the key, the text, the parent index that serves it
- * (NULL when the names do not resolve now: a listing of every index must not stop at one) and whether it was chosen from the foreign keys. Reads the catalogs, not the segments.
- */
-Datum
-sift_col_connection_list(PG_FUNCTION_ARGS)
-{
-	Relation	index = sift_col_open_inspect(PG_GETARG_OID(0), NULL);
-	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
-	SiftConnSpecs *specs;
-
-	InitMaterializedSRF(fcinfo, 0);
-	specs = sift_conn_specs(index);
-	for (int c = 0; specs != NULL && c < specs->n; c++)
-	{
-		const SiftConnSpec *s = specs->c[c];
-		Datum		v[5];
-		bool		nulls[5] = {false};
-		Oid			poid = sift_conn_relation_oid(index->rd_index->indrelid, s->parent_schema, s->parent_table, NoLock, true);
-		Oid			pidx = InvalidOid;
-
-		if (OidIsValid(poid))
-		{
-			Relation	parent = table_open(poid, AccessShareLock);
-			AttrNumber	key = get_attnum(poid, s->parent_key);
-
-			if (key != InvalidAttrNumber)
-				pidx = parent_index_for(parent, key, index);
-			table_close(parent, NoLock);
-		}
-		v[0] = Int32GetDatum(c + 1);
-		v[1] = CStringGetTextDatum(s->fk);
-		v[2] = CStringGetTextDatum(connection_text(s));
-		v[3] = ObjectIdGetDatum(pidx);
-		nulls[3] = !OidIsValid(pidx);
-		v[4] = BoolGetDatum(specs->automatic);
-		tuplestore_putvalues(rsi->setResult, rsi->setDesc, v, nulls);
-	}
-	index_close(index, NoLock);
-	return (Datum) 0;
 }
 
 /* ---- automatic connections: the validated foreign keys of the table (docs/COL-CONNECT.md) ---- */
@@ -658,7 +480,7 @@ auto_one(Relation heap, Relation index, const ForeignKeyCacheInfo *fk, char **co
 		*why = "its column is not an int2, int4 or int8";
 	else if (!sift_conn_integer_type(TupleDescAttr(RelationGetDescr(parent), key - 1)->atttypid))
 		*why = "the referenced column is not an int2, int4 or int8";
-	else if (!OidIsValid(parent_index_for(parent, key, index)))
+	else if (!OidIsValid(sift_conn_serving_index(parent, key, sift_col_format_major(index))))
 		*why = "no sift_col index of the referenced table in the format of this index is ready and tracks the referenced column";
 	if (*why)
 	{
@@ -704,7 +526,7 @@ sift_conn_auto(Relation heap, Relation index)
 			continue;
 		}
 		used = bms_add_member(used, fk->conkey[0]);
-		appendStringInfo(&text, "%s%s", n++ ? "; " : "", connection_text(s));
+		appendStringInfo(&text, "%s%s", n++ ? "; " : "", sift_conn_text(s));
 		ereport(NOTICE, (errmsg("sift_col index \"%s\" connected to %s(%s) through foreign key \"%s\"", sift_col_final_name(index),
 								quote_identifier(s->parent_table), quote_identifier(s->parent_key), conname),
 						 errhint("connect = 'off' on the index turns it off.")));

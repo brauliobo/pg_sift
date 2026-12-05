@@ -16,7 +16,7 @@ sql jc "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" \
 	"CREATE TABLE facts (id int PRIMARY KEY, member_id int REFERENCES parents (id), val int)" "INSERT INTO facts SELECT i, 1 + i % 100, i FROM generate_series(1, 1000) i" \
 	"CREATE INDEX parents_sift ON parents USING sift_col (id, label) WITH (track_changes = 'id')" >/dev/null || bail "setup failed"
 
-clean() { test "$(sql jc "SELECT count(*) FROM sift.check('parents_sift', true)")" == 0; }
+clean() { test "$(sql jc "SELECT count(*) FROM sift.check('parents_sift', true)")" == 0 && test "$(sql jc "SELECT count(*) FROM sift.quarantine")" == 0; }
 routed() { # ID: a new row of parents is in parents_sift
 	sql jc "INSERT INTO parents VALUES ($1, 'new')" >/dev/null
 	test "$(sql jc "SET enable_seqscan = off" "SET sift.agg_force = on" "SELECT count(*) FROM parents WHERE id = $1")" == 1 && clean

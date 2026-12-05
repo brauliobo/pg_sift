@@ -13,6 +13,7 @@
 #include "utils/lsyscache.h"
 #include "utils/snapmgr.h"
 
+#include "col/am/conn_route.h"
 #include "col/f1/am.h"
 #include "col/f1/conn/conn.h"
 
@@ -141,7 +142,7 @@ sift_conn_fill_begin(Relation index, MemoryContext mcxt, uint64 rows)
 			if (index->rd_index->indkey.values[j] == get_attnum(RelationGetRelid(heap), s->fk))
 				a = j + 1;
 		fc->fk_leaf = r->first[a];
-		pindex = index_open(sift_conn_parent_index(heap, index, s, &parent), AccessShareLock);
+		pindex = index_open(sift_conn_route_parent(heap, index, s, &parent), AccessShareLock);
 #ifdef SIFT_TESTING
 		sift_col_test_inval(index);
 #endif
@@ -280,7 +281,7 @@ sift_conn_stale_begin(Relation index, MemoryContext mcxt)
 	s->snap = IsInParallelMode() ? GetActiveSnapshot() : GetTransactionSnapshot();
 	for (int i = 0; i < s->n; i++)
 	{
-		s->c[i].index = index_open(sift_conn_parent_index(heap, index, specs->c[i], &s->c[i].heap), AccessShareLock);
+		s->c[i].index = index_open(sift_conn_route_parent(heap, index, specs->c[i], &s->c[i].heap), AccessShareLock);
 #ifdef SIFT_TESTING
 		sift_col_test_inval(index);
 #endif
