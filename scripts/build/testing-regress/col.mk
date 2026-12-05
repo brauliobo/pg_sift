@@ -243,6 +243,7 @@ TESTING_REGRESS += col/scope/twohop/choice
 TESTING_REGRESS += col/scope/twohop/declare
 TESTING_REGRESS += col/scope/twohop/hot_chain_locks
 TESTING_REGRESS += col/scope/twohop/journal
+TESTING_REGRESS += col/scope/twohop/key_index_leak
 TESTING_REGRESS += col/scope/twohop/patch
 TESTING_REGRESS += col/scope/twohop/reindex_tags
 TESTING_REGRESS += col/scope/twohop/tags
