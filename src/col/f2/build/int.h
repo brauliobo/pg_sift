@@ -42,6 +42,7 @@ struct SiftF2Build
 	SiftF2UniqueBuild *unique;	/* the rows of a unique index by key, to find two of one key (NULL: the index is not unique) */
 	SiftF2BuildHand *hand;		/* a participant of a parallel build: where the parts it ends with wait for the commit of the leader (NULL: it commits them) */
 	SiftF2BuildGens *gens;		/* the generations the leader reserved for the runs of the participants */
+	bool	   *range_gen_taken;	/* a staged parallel build: the ranges whose first part took its reserved generation */
 	int			ranges;
 	int			range;
 	const SiftF2BuildRange *splits;

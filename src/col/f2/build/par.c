@@ -231,8 +231,9 @@ init_ranged(F2BuildShared *sh, const ParLayout *lay, Relation index, IndexInfo *
 
 	sh->direct_spill = sift_f2_stage_direct_spill(est_comp, total_pool_cap);
 	sh->est_worker_stage_bytes = (Size) (est_comp / (double) sh->nparticipants);
-	pg_atomic_init_u64(&sh->gens.next, first_gen);
+	sh->gens.first = first_gen;
 	sh->gens.end = first_gen + (uint64) lay->nranges;
+	pg_atomic_init_u64(&sh->gens.next, sh->gens.end);
 	memcpy((char *) sh + lay->range_offset, lay->ranges, (Size) lay->nranges * sizeof(*lay->ranges));
 	memset(RANGE_OUT_OF(sh), 0, (Size) lay->nranges * sizeof(SiftF2BuildRangeOut));
 	for (int i = 0; i < lay->nranges; i++)

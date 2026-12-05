@@ -41,7 +41,7 @@ extern void sift_part_stream_release_parts(Relation rel, uint64 part_id, const S
 /* Build accessors used by stream_write.c */
 extern Relation sift_f2_build_index(const SiftF2Build *bs);
 extern const SiftF2Rel *sift_f2_build_rel(const SiftF2Build *bs);
-extern uint64 sift_f2_build_next_gen(SiftF2Build *bs);
+extern uint64 sift_f2_build_part_gen(SiftF2Build *bs, int range);
 extern uint64 sift_f2_build_part_id(const SiftF2Build *bs, int range);
 extern Size sift_f2_build_worker_budget(const SiftF2Build *bs);
 extern void sift_f2_build_note_tiny(SiftF2Build *bs, bool tiny);
