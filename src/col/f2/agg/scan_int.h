@@ -204,7 +204,9 @@ extern void sift_f2_agg_scan_set_ext(IndexScanDesc scan, const SiftAggSpec *spec
 extern void sift_f2_agg_flush_grans(AggScan *s);
 extern int	sift_f2_agg_slot_of(AggScan *s, const int *first, const SiftAggCol *c, bool takes_nan);
 extern void sift_f2_agg_derive_columns(AggScan *s);
-extern void sift_f2_agg_bin_keys(AggScan *s);
+/* derivation k of the scan arg (an AggScan) for the rows of bs (SiftAggDeriveFn) */
+extern void sift_f2_agg_derive_rows(void *arg, int k, const SiftBatchSel *bs);
+extern void sift_f2_agg_bin_keys(AggScan *s, const SiftBatchSel *bs);
 /* The rows of the slice of n rows from off that are live and visible, in s->bs */
 extern uint16 sift_f2_agg_vet_slice(AggScan *s, const SiftPartDesc *part, const uint64 *live, const uint64 *tid, SiftVetWhy why, int off, int n);
 extern void sift_f2_agg_fold_slice(AggScan *s, const ColView *views, const float4 *score, const uint64 *tid, uint64 part_gen, int off, int n);

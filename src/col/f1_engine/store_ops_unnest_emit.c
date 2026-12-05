@@ -191,6 +191,8 @@ typedef struct LatePair
 	UnRun	   *u;
 	uint32		member;
 	ErrorData  *err;
+	SiftAggBatchFn sink;		/* where the pipe sent its batches before the pair (a participant of a parallel run), NULL: its groups */
+	void	   *sink_arg;
 } LatePair;
 
 /* the pair reached the groups: the error is the statement's when a key or an aggregate whose FILTER passes reads the member; otherwise the pair goes to the groups without its value */
@@ -202,14 +204,17 @@ reach_late(void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *c
 	if (bs->n_active == 0)
 		return;
 	sift_agg_late_probe_check(lp->u->probe, lp->u->econtext, lp->member, lp->err);
-	sift_agg_group_update(lp->u->pipe->group, bs, keyvec, argvec);
+	if (lp->sink != NULL)
+		lp->sink(lp->sink_arg, bs, keyvec, argvec);
+	else
+		sift_agg_group_update(lp->u->pipe->group, bs, keyvec, argvec);
 }
 
 /* the pair of a member whose cast raised: raised when a condition of the join reads the member, else decided when it reaches the groups, gone with it when a join drops it */
 static void
 emit_late_pair(UnRun *u, const SiftVec *fact, const SiftVec *ev, uint32 row, uint32 k, ErrorData *err)
 {
-	LatePair	lp = {u, k, err};
+	LatePair	lp = {u, k, err, u->pipe->sink, u->pipe->sink_arg};
 
 	if (u->x->late_joined)
 		ThrowErrorData(err);
@@ -219,8 +224,8 @@ emit_late_pair(UnRun *u, const SiftVec *fact, const SiftVec *ev, uint32 row, uin
 	u->pipe->sink = reach_late;
 	u->pipe->sink_arg = &lp;
 	sift_f1_unnest_emit_pairs(u, fact, ev, 1);
-	u->pipe->sink = NULL;
-	u->pipe->sink_arg = NULL;
+	u->pipe->sink = lp.sink;
+	u->pipe->sink_arg = lp.sink_arg;
 }
 
 /* late[k]: the error of the cast of member k (NULL: none) */

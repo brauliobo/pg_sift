@@ -1,7 +1,8 @@
 -- A statement that reads a value the scan computes from a leaf (the length of an array, the members of an object by key, the type of a path, the bound of a range) tests it over the
 -- batches of the scan (a batch qual). The scope read of a key is the scan of the facts of its members, which takes those quals as the scan of the facts alone does: the scope arm is priced
 -- for them (sift.explain_why: cost, never a refusal of the join), and the node priced cheapest answers. Table-driven: each such expression, over the facts as built, after the pairs of 14
--- members moved and after rows were inserted for members of that and another key; every row is that of the plain join.
+-- members moved and after rows were inserted for members of that and another key; every row is that of the plain join. A condition that may raise (the cast of the text of a member)
+-- has no scope read: its members would narrow the facts ahead of the condition, which PostgreSQL tests on every fact row.
 CREATE EXTENSION pg_sift_test;
 SET max_parallel_workers_per_gather = 0;
 SET sift.test_create_format1 = off;
@@ -63,7 +64,7 @@ SELECT * FROM run_shapes('built');
  built | array length           | t    | scope read | read
  built | array length, not null | t    | scope read | read
  built | member of an object    | t    | star       | scope
- built | text of a member       | t    | scope read | read
+ built | text of a member       | t    | star       | scope
  built | type of a path         | t    | scope read | read
  built | bound of a range       | t    | scope read | read
  built | upper bound of a range | t    | scope read | read
@@ -76,7 +77,7 @@ SELECT * FROM run_shapes('pairs moved');
  pairs moved | array length           | t    | scope read | read
  pairs moved | array length, not null | t    | scope read | read
  pairs moved | member of an object    | t    | star       | scope
- pairs moved | text of a member       | t    | scope read | read
+ pairs moved | text of a member       | t    | star       | scope
  pairs moved | type of a path         | t    | scope read | read
  pairs moved | bound of a range       | t    | scope read | read
  pairs moved | upper bound of a range | t    | scope read | read
@@ -90,7 +91,7 @@ SELECT * FROM run_shapes('write buffer');
  write buffer | array length           | t    | scope read | read
  write buffer | array length, not null | t    | scope read | read
  write buffer | member of an object    | t    | star       | scope
- write buffer | text of a member       | t    | scope read | read
+ write buffer | text of a member       | t    | star       | scope
  write buffer | type of a path         | t    | scope read | read
  write buffer | bound of a range       | t    | scope read | read
  write buffer | upper bound of a range | t    | scope read | read

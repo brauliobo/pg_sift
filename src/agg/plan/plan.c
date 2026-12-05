@@ -726,14 +726,14 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 
 	if (lack != NULL)
 	{
-		sift_agg_arm_refused_by("single", AGG_REFUSE_FORMAT, lack);
+		sift_agg_arm_refused_rows("single", AGG_REFUSE_FORMAT, lack, p->rel->tuples);
 		return;
 	}
 	if (postgres && (p->spec.ext != NULL || p->spec.nparts != 0 || p->text != NULL || p->root->parse->groupingSets != NIL))
 		return;
 	if (!sift_agg_gen_fits(&p->spec, groups))
 	{
-		sift_agg_arm_refused_by("single", AGG_REFUSE_AGGREGATE, "the states of a generic aggregate for the groups pass the hash memory limit");
+		sift_agg_arm_refused_rows("single", AGG_REFUSE_AGGREGATE, "the states of a generic aggregate for the groups pass the hash memory limit", p->rel->tuples);
 		return;
 	}
 	if (p->text != NULL && sift_agg_search_key_first(p->root, p->rel, p->rel->tuples * sift_agg_quals_sel(p->root, p->text_quals, p->rel->relid)))

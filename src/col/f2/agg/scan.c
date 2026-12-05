@@ -431,8 +431,8 @@ sift_f2_agg_scan_end(AggScan *s)
 	MemoryContextDelete(s->cx);
 }
 
-static void
-derive_rows(void *arg, int k, const SiftBatchSel *bs)
+void
+sift_f2_agg_derive_rows(void *arg, int k, const SiftBatchSel *bs)
 {
 	AggScan	   *s = arg;
 	const AggDerived *dv = &s->derived[k];
@@ -450,21 +450,21 @@ sift_f2_agg_derive_columns(AggScan *s)
 {
 	SiftAggGroup *g = s->pipe != NULL ? NULL : s->emit == NULL ? s->group : s->into;
 
-	sift_agg_derive_batch(g, s->nderived, &s->bs, s->argvec, derive_rows, s);
+	sift_agg_derive_batch(g, s->nderived, &s->bs, s->argvec, sift_f2_agg_derive_rows, s);
 	if (s->spec->affine)
 		sift_vx_affine_check(s->spec, s->keyvec[0], &s->bs);
 }
 
-/* The keys that are date_bin() of a column, for the rows of the batch: the error of PostgreSQL for a row that overflows, raised only for a row the scan keeps */
+/* The keys that are date_bin() of a column, for the rows of bs: the error of PostgreSQL for a row that overflows, raised only for a row the scan keeps */
 void
-sift_f2_agg_bin_keys(AggScan *s)
+sift_f2_agg_bin_keys(AggScan *s, const SiftBatchSel *bs)
 {
 	for (int i = 0; i < s->nbins; i++)
 	{
 		AggBin	   *b = &s->bins[i];
 		uint32		err_row;
 
-		sift_datebin_raise(sift_datebin_batch(&b->bin, &s->bs, b->src, b->out, &err_row));
+		sift_datebin_raise(sift_datebin_batch(&b->bin, bs, b->src, b->out, &err_row));
 		b->vec = *b->src;
 		b->vec.data = b->out;
 	}
@@ -602,7 +602,7 @@ sift_f2_agg_fold_slice(AggScan *s, const ColView *views, const float4 *score, co
 	}
 	sift_f2_agg_refuse_nans(s);
 	sift_f2_agg_derive_columns(s);
-	sift_f2_agg_bin_keys(s);
+	sift_f2_agg_bin_keys(s, &s->bs);
 	s->stats->rows += s->bs.n_active;
 	if (s->emit != NULL && s->scope_member != NULL)
 		sift_agg_scope_emit(s->spec->scope_weights, s->scope_member, &s->bs, s->keyvec, s->argvec, s->emit, s->emit_arg);

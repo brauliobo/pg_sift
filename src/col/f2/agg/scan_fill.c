@@ -423,6 +423,36 @@ reach_groups(void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec 
 		sift_f2_agg_raise_at(lr->s, lr->views, lr->tid, lr->r, lr->off, lr->i);
 }
 
+static void
+join_derive(const AggScan *s, bool *joined, int slot)
+{
+	for (const AggDerived *dv = slot >= s->ncols && slot < s->ncols + s->nderived ? &s->derived[slot - s->ncols] : NULL; dv != NULL; dv = dv->prefix)
+		joined[dv - s->derived] = true;
+}
+
+/*
+ * the derived columns of the row of the batch a key or a condition of the join reads (with the derivations they multiply); the other derivations and the bins for no row, as the row goes
+ * through the join only to raise its error at the end, and a value PostgreSQL computes after the join must not raise first from the NULL its read left
+ */
+static void
+derive_joined(AggScan *s)
+{
+	const SiftAggExt *x = s->spec->ext;
+	const SiftBatchSel none = {.n_raw = s->bs.n_raw};
+	bool	   *joined = palloc0(Max(s->nderived, 1) * sizeof(bool));
+
+	for (int d = 0; d < x->ndims; d++)
+		for (int k = 0; k < x->dim[d].nkeys; k++)
+			if (sift_agg_xdim_key_is_col(&x->dim[d], k))
+				join_derive(s, joined, s->pipe->fslot[d][k]);
+	for (int i = 0; i < x->nrcol; i++)
+		join_derive(s, joined, s->pipe->rslot[i]);
+	for (int k = 0; k < s->nderived; k++)
+		sift_f2_agg_derive_rows(s, k, joined[k] ? &s->bs : &none);
+	sift_f2_agg_bin_keys(s, &none);
+	pfree(joined);
+}
+
 /*
  * The rows of a star join whose casts raise, in their order: the error of a batch qual's cast at once, as PostgreSQL tests the quals of the fact table before the join; a row whose error is a
  * read of a row the quals keep goes alone through the pipe, and raises when it reaches the groups (a row the join drops raises nothing). The rows that did not raise leave the batch
@@ -431,6 +461,8 @@ void
 sift_f2_agg_pipe_raises(AggScan *s, const ColView *views, const uint64 *tid, const AggRaises *r, int off, int n)
 {
 	const SiftBatchSel all = s->bs;
+	const SiftAggBatchFn sink = s->pipe->sink;
+	void	   *const sink_arg = s->pipe->sink_arg;
 	LateRow		lr = {s, views, tid, r, off};
 	uint32		left = 0;
 
@@ -445,13 +477,12 @@ sift_f2_agg_pipe_raises(AggScan *s, const ColView *views, const uint64 *tid, con
 			s->bs.n_active = 1;
 			s->bs.all_active = n == 1;
 			s->bs.has_sel = false;
-			sift_f2_agg_derive_columns(s);
-			sift_f2_agg_bin_keys(s);
+			derive_joined(s);
 			s->pipe->sink = reach_groups;
 			s->pipe->sink_arg = &lr;
 			sift_agg_pipe_run(s->pipe, s->fact, &s->bs);
-			s->pipe->sink = NULL;
-			s->pipe->sink_arg = NULL;
+			s->pipe->sink = sink;
+			s->pipe->sink_arg = sink_arg;
 		}
 	s->bs = all;
 	for (int w = 0; w < (n + 63) / 64; w++)

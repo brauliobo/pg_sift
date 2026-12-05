@@ -95,7 +95,7 @@ arms_consume(void *ctx, int arm, const uint64 *mask, uint16 n_active)
 		arms_select(a, s, mask, n_active);
 	sift_f2_agg_refuse_nans(s);
 	sift_f2_agg_derive_columns(s);
-	sift_f2_agg_bin_keys(s);
+	sift_f2_agg_bin_keys(s, &s->bs);
 	s->stats->rows += s->bs.n_active;
 	if (s->pipe != NULL)
 		sift_agg_pipe_run(s->pipe, s->fact, &s->bs);

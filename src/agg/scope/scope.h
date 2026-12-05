@@ -257,6 +257,7 @@ extern void sift_agg_scope_out_price(const ScopePlan *p, double rows, Path *path
 /* The cheapest sorted plan of the ordered relation out that is no scope read, for the first limit rows (-1: all), out of its list: the child the read runs when the summary cannot answer */
 extern Path *sift_agg_scope_take_child(RelOptInfo *out, double limit);
 extern bool sift_agg_scope_alike(const ScopePlan *a, const ScopePlan *b);
+/* the fact scan of a members scan: none when a condition of the fact table may raise, as the members narrow its rows ahead of it (agg_rel_quals_may_raise) */
 extern bool sift_agg_scope_compile_scan_fact(ScopePlan *p, GroupPathExtraData *extra, RelOptInfo *out);
 extern void sift_agg_scope_scan_price(ScopePlan *p, double kept, RelOptInfo *input_rel, double groups, bool first, Path *path, const Path *fallback, List **prices);
 
