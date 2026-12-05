@@ -6,7 +6,7 @@ F2_TESTS = col/f2/check_blocks core/xid_cache core/f2/fsm_corrupt_pages core/f2/
 
 TESTS    += col/f2/preagg_join col/f2/preagg_buckets col/f2/prefetch_plan $(F2_TESTS)
 AUTOSTUB += $(F2_TESTS)
-LIB_col/f2/preagg_join = col/f2/preagg/v2_read.c col/f2/preagg/decl.c
+LIB_col/f2/preagg_join = core/par/arena.c col/f2/preagg/v2_read.c col/f2/preagg/decl.c
 LIB_col/f2/preagg_buckets = col/f2/preagg/decl.c
 LIB_col/f2/prefetch_plan = col/f2/prefetch/prefetch.c
 LIB_col/f2/vis_snapshots = col/f2/del/delvec.c
@@ -49,7 +49,7 @@ LIB_col/f2/cube/refresh = col/f2/cube/object.c col/f2/cube/sdict.c col/f2/cube/e
 TESTS += col/f2/delvec_preagg_keystore
 AUTOSTUB += col/f2/delvec_preagg_keystore
 XFLAGS_col/f2/delvec_preagg_keystore = $(XFLAGS_BASE)
-LIB_col/f2/delvec_preagg_keystore = col/f2/preagg/plan.c col/f2/preagg/v2.c col/f2/preagg/v2_read.c col/f2/preagg/elem.c col/f2/preagg/decl.c col/f2/preagg/delta.c col/f2/del/delvec_delta.c col/f2/del/delvec_write.c col/f2/del/delvec.c col/f2/del/delvec_append.c col/keystore/run.c col/f1/dict/dict.c
+LIB_col/f2/delvec_preagg_keystore = core/par/arena.c col/f2/preagg/plan.c col/f2/preagg/v2.c col/f2/preagg/v2_read.c col/f2/preagg/elem.c col/f2/preagg/decl.c col/f2/preagg/delta.c col/f2/del/delvec_delta.c col/f2/del/delvec_write.c col/f2/del/delvec.c col/f2/del/delvec_append.c col/keystore/run.c col/f1/dict/dict.c
 
 TESTS += col/f2/build/stream_row_elems
 AUTOSTUB += col/f2/build/stream_row_elems
@@ -135,7 +135,7 @@ LIB_col/f2/check_aux = col/f2/key/enc.c col/f2/key/marks.c col/f2/stats.c
 TESTS += col/f2/preagg_hybrid_safety
 AUTOSTUB += col/f2/preagg_hybrid_safety
 XFLAGS_col/f2/preagg_hybrid_safety = -D_GNU_SOURCE -DSIFT_TESTING -Wno-unused-function
-LIB_col/f2/preagg_hybrid_safety = col/f2/preagg/v2.c col/f2/preagg/v2_read.c col/f2/preagg/delta.c
+LIB_col/f2/preagg_hybrid_safety = core/par/arena.c col/f2/preagg/v2.c col/f2/preagg/v2_read.c col/f2/preagg/delta.c
 
 TESTS += col/f2/cube/sdict_grow
 AUTOSTUB += col/f2/cube/sdict_grow
@@ -147,3 +147,7 @@ LIB_core/f2/fsm = core/f2/fsm/lists.c
 
 TESTS += col/scope/journal_pending
 AUTOSTUB += col/scope/journal_pending
+
+TESTS += col/f2/preagg/dist_values
+AUTOSTUB += col/f2/preagg/dist_values
+LIB_col/f2/preagg/dist_values = core/par/arena.c col/f2/preagg/v2_read.c col/f2/preagg/decl.c

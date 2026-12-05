@@ -535,6 +535,9 @@ extern void sift_granule_point_strs(const SiftGranuleView *v, int col, const uin
 /* The same for the ascending rows only, codes[j] and isnull[j] for rows[j]: the code stream is read at those rows and no string is decoded; false when the chunk is not coded */
 extern bool sift_granule_point_str_codes(const SiftGranuleView *v, int col, const uint16 *rows, uint16 nrows, uint32 *codes, bool *isnull, SiftGranuleDict *dict);
 
+/* A decoded or stored code, checked against the dictionary before it is narrowed */
+extern uint32 sift_granule_dict_code(int64 v, const SiftGranuleDict *d);
+
 /* The code of each row of a column held as a dictionary of strings, with isnull per row and the dictionary the codes name (valid with the granule); false, with nothing written, when the chunk is not coded */
 extern bool sift_granule_str_codes(const SiftGranuleView *v, int col, uint32 *codes, bool *isnull, SiftGranuleDict *dict);
 

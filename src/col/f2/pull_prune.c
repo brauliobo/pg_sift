@@ -130,7 +130,7 @@ elem_dicts(SiftF2PullPrune *pr, Relation index, const SiftPart *part)
 	for (int k = 0; k < pr->nelem; k++)
 	{
 		const SiftPartDict *d = sift_part_dict_load(index, part, pr->elem[k].col, SIFT_DICT_KIND_STR);
-		const SiftDictPredCache *dc = d != NULL && !SIFT_COLOP_IS_EXT(pr->elem[k].op) ? sift_dict_pred_prepare(&pr->elem[k], d->n, d->off, d->bytes) : NULL;
+		const SiftDictPredCache *dc = d != NULL && !SIFT_COLOP_IS_EXT(pr->elem[k].op) && !sift_f2_collation_undecided(&pr->elem[k]) ? sift_dict_pred_prepare(&pr->elem[k], d->n, d->off, d->bytes) : NULL;
 
 		pr->elem_dict_none[k] = dc != NULL && dc->n_matches + dc->n_maybe == 0;
 	}
