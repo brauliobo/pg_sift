@@ -14,6 +14,7 @@
 #ifdef SIFT_TESTING
 #include "bm25/build/build.h"
 #endif
+#include "col/am/conn_route.h"
 #include "col/f1/build/int.h"
 #include "col/f1/conn/conn.h"
 #include "col/scope/scope.h"
@@ -199,6 +200,7 @@ build_index(Relation heap, Relation index, IndexInfo *info)
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("sift_col indexes require a heap table"),
 						errhint("Index a heap table, or copy the rows into one with CREATE TABLE ... AS SELECT.")));
 	sift_conn_auto(heap, index);
+	sift_conn_route_check_parents(heap, index, SIFT_FORMAT_MAJOR);
 	sift_conn_resolve(heap, index);
 	sift_scope_resolve(heap, index, false, info->ii_Concurrent ? SIFT_JOURNAL_DEFER : SIFT_JOURNAL_PLAIN);
 	sift_scope_precheck(heap, index);

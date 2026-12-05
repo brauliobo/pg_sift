@@ -33,6 +33,7 @@
 #include "col/f1/am.h"
 #include "col/f1/conn/conn.h"
 #include "col/pg.h"
+#include "core/meta_peek.h"
 #include "core/restrict.h"
 #include "core/sql/sql.h"
 
@@ -220,10 +221,11 @@ sift_conn_integer_type(Oid typid)
 	return typid == INT2OID || typid == INT4OID || typid == INT8OID;
 }
 
-/* The sift_col index of the parent table that tracks the key; the lowest oid when several do */
+/* The sift_col index of the parent table that tracks the key in the format of the child index; the lowest oid when several do */
 static Oid
-parent_index_for(Relation parent, AttrNumber key)
+parent_index_for(Relation parent, AttrNumber key, Relation child)
 {
+	uint16		major = sift_meta_resolve_major(child);
 	List	   *oids = RelationGetIndexList(parent);
 	Oid			found = InvalidOid;
 
@@ -234,7 +236,7 @@ parent_index_for(Relation parent, AttrNumber key)
 		if (OidIsValid(found))
 			break;
 		idx = index_open(ioid, AccessShareLock);
-		if (sift_index_ready(idx) && idx->rd_index->indisvalid && sift_col_is_index(idx) && sift_col_row_key_on(idx) &&
+		if (sift_index_ready(idx) && idx->rd_index->indisvalid && sift_col_is_index(idx) && sift_meta_resolve_major(idx) == major && sift_col_row_key_on(idx) &&
 			idx->rd_index->indkey.values[sift_col_rel(idx)->rowkey_attno - 1] == key)
 			found = ioid;
 		index_close(idx, AccessShareLock);
@@ -318,7 +320,7 @@ sift_conn_parent_index(Relation heap, Relation index, const SiftConnSpec *s, Rel
 	key = get_attnum(poid, s->parent_key);
 	if (key == InvalidAttrNumber)
 		ereport(ERROR, (errcode(ERRCODE_UNDEFINED_COLUMN), errmsg("connect: table \"%s\" has no column \"%s\"", s->parent_table, s->parent_key)));
-	pidx = parent_index_for(*parent, key);
+	pidx = parent_index_for(*parent, key, index);
 	if (!OidIsValid(pidx))
 		ereport(ERROR, (errcode(ERRCODE_UNDEFINED_OBJECT), errmsg("connect: table \"%s\" has no sift_col index that tracks \"%s\"", s->parent_table, s->parent_key),
 						errhint("CREATE INDEX .. ON %s USING sift_col (%s, ...) with track_changes naming %s (the default for a primary key).", s->parent_table, s->parent_key, s->parent_key)));
@@ -565,7 +567,7 @@ sift_col_connection_list(PG_FUNCTION_ARGS)
 			AttrNumber	key = get_attnum(poid, s->parent_key);
 
 			if (key != InvalidAttrNumber)
-				pidx = parent_index_for(parent, key);
+				pidx = parent_index_for(parent, key, index);
 			table_close(parent, NoLock);
 		}
 		v[0] = Int32GetDatum(c + 1);
@@ -656,8 +658,8 @@ auto_one(Relation heap, Relation index, const ForeignKeyCacheInfo *fk, char **co
 		*why = "its column is not an int2, int4 or int8";
 	else if (!sift_conn_integer_type(TupleDescAttr(RelationGetDescr(parent), key - 1)->atttypid))
 		*why = "the referenced column is not an int2, int4 or int8";
-	else if (!OidIsValid(parent_index_for(parent, key)))
-		*why = "no sift_col index of the referenced table is ready and tracks the referenced column";
+	else if (!OidIsValid(parent_index_for(parent, key, index)))
+		*why = "no sift_col index of the referenced table in the format of this index is ready and tracks the referenced column";
 	if (*why)
 	{
 		table_close(parent, NoLock);
