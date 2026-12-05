@@ -71,6 +71,7 @@ SIFT_TBL_F2_SCOPED(Size, sift_tbl_f2_parallelscan_estimate, (Relation rel), rel,
 SIFT_TBL_F2_SCOPED(bool, sift_tbl_f2_index_fetch_tuple, (IndexFetchTableData *scan, ItemPointer tid, Snapshot snap, TupleTableSlot *slot, bool *again, bool *dead),
 				   scan->rel, (scan, tid, snap, slot, again, dead))
 SIFT_TBL_F2_SCOPED(bool, sift_tbl_f2_fetch_row_scoped, (Relation rel, ItemPointer tid, Snapshot snap, TupleTableSlot *slot), rel, (rel, tid, snap, slot))
+SIFT_TBL_F2_SCOPED_VOID(sift_tbl_f2_tuple_get_latest_tid, (TableScanDesc scan, ItemPointer tid), scan->rs_rd, (scan, tid))
 SIFT_TBL_F2_SCOPED(bool, sift_tbl_f2_tuple_satisfies_snapshot, (Relation rel, TupleTableSlot *slot, Snapshot snap), rel, (rel, slot, snap))
 SIFT_TBL_F2_SCOPED(TM_Result, sift_tbl_f2_tuple_delete, (Relation rel, ItemPointer tid, CommandId cid, Snapshot snap, Snapshot crosscheck, bool wait, TM_FailureData *tmfd, bool moving),
 				   rel, (rel, tid, cid, snap, crosscheck, wait, tmfd, moving))
@@ -79,6 +80,7 @@ SIFT_TBL_F2_SCOPED(TM_Result, sift_tbl_f2_tuple_update, (Relation rel, ItemPoint
 				   rel, (rel, otid, slot, cid, snap, crosscheck, wait, tmfd, lockmode, update_indexes))
 SIFT_TBL_F2_SCOPED(TM_Result, sift_tbl_f2_tuple_lock, (Relation rel, ItemPointer tid, Snapshot snap, TupleTableSlot *slot, CommandId cid, LockTupleMode mode, LockWaitPolicy wait_policy,
 													uint8 flags, TM_FailureData *tmfd), rel, (rel, tid, snap, slot, cid, mode, wait_policy, flags, tmfd))
+SIFT_TBL_F2_SCOPED(TransactionId, sift_tbl_f2_index_delete_tuples, (Relation rel, TM_IndexDeleteOp *delstate), rel, (rel, delstate))
 SIFT_TBL_F2_SCOPED(bool, sift_tbl_f2_scan_analyze_next_block, (TableScanDesc scan, ReadStream *stream), scan->rs_rd, (scan, stream))
 SIFT_TBL_F2_SCOPED(bool, sift_tbl_f2_scan_analyze_next_tuple, (TableScanDesc scan, SIFT_TAM_ANALYZE_XMIN double *live, double *dead, TupleTableSlot *slot), scan->rs_rd,
 				   (scan, SIFT_TAM_ANALYZE_XMIN_ARG live, dead, slot))
@@ -123,9 +125,9 @@ const TableAmRoutine sift_tbl_v2_methods = {
 	.index_fetch_tuple = sift_tbl_f2_index_fetch_tuple_in_scope,
 	.tuple_fetch_row_version = sift_tbl_f2_fetch_row_scoped_in_scope,
 	.tuple_tid_valid = sift_tbl_f2_tuple_tid_valid,
-	.tuple_get_latest_tid = sift_tbl_f2_tuple_get_latest_tid,
+	.tuple_get_latest_tid = sift_tbl_f2_tuple_get_latest_tid_in_scope,
 	.tuple_satisfies_snapshot = sift_tbl_f2_tuple_satisfies_snapshot_in_scope,
-	.index_delete_tuples = sift_tbl_f2_index_delete_tuples,
+	.index_delete_tuples = sift_tbl_f2_index_delete_tuples_in_scope,
 	.tuple_insert = sift_tbl_f2_tuple_insert,
 	.tuple_insert_speculative = sift_tbl_f2_tuple_insert_speculative,
 	.tuple_complete_speculative = sift_tbl_f2_tuple_complete_speculative,
