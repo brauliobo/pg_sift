@@ -23,6 +23,7 @@
 #include "core/f2/gate.h"
 #include "core/limits.h"
 #include "core/memtrack.h"
+#include "core/tempfile.h"
 
 #include "col/f2/scope/build_fused_int.h"
 
@@ -429,11 +430,13 @@ obj_open(SiftF2ScopeFuse *fz, int s, int who)
 	return BufFileOpenFileSet(fz->fs, name, O_RDONLY, false);
 }
 
+/* A shared object is closed, a local one stays open in fz->local for the merge */
 static void
-obj_close(SiftF2ScopeFuse *fz, BufFile *f)
+obj_close(SiftF2ScopeFuse *fz, BufFile *volatile *f, void (*close_file) (BufFile *volatile *))
 {
 	if (fz->fs != NULL)
-		BufFileClose(f);
+		close_file(f);
+	*f = NULL;
 }
 
 /* The config of a scope as it was decided */
@@ -550,19 +553,21 @@ sift_f2_scope_fuse_flush(SiftF2ScopeFuse *fz)
 			sift_scope_build_end(wb->b, NULL, NULL);
 			wb->b = NULL;
 			disk_len = sift_lz4w_finish(&lz4w);
-			obj_close(fz, f);
-			f = NULL;
+			MemoryContextSwitchTo(old);
+			obj_close(fz, &f, sift_buffile_close);
 			pg_write_barrier();
 			sift_f2s_fuse_lens(fz->h)[s * fz->h->max_participants + fz->who] = disk_len;
 		}
-		PG_FINALLY();
+		PG_CATCH();
 		{
-			if (f != NULL)
-				obj_close(fz, f);
-			MemoryContextSwitchTo(old);
+			ErrorData  *e = sift_error_take(old);
+
+			obj_close(fz, &f, sift_buffile_close_unwind);
 			MemoryContextDelete(fcx);
+			ReThrowError(e);
 		}
 		PG_END_TRY();
+		MemoryContextDelete(fcx);
 	}
 	MemoryContextDelete(fz->bcx);
 	fz->bcx = NULL;
@@ -632,8 +637,7 @@ parts_covered(SiftF2ScopeFuse *fz, int s, SiftF2ScopeParts *p)
 				sift_scope_meta_close(&m);
 			if (reader_open)
 				sift_lz4r_close(&reader);
-			if (f != NULL)
-				obj_close(fz, f);
+			obj_close(fz, &f, sift_buffile_close);
 		}
 		PG_END_TRY();
 	}
@@ -689,11 +693,8 @@ objs_drop(SiftF2ScopeFuse *fz, int s)
 			sift_f2s_fuse_obj_name(name, fz->h->scope[s].ord, who);
 			BufFileDeleteFileSet(fz->fs, name, true);
 		}
-		else if (*local != NULL)
-		{
-			BufFileClose(*local);
-			*local = NULL;
-		}
+		else
+			sift_buffile_close(local);
 	}
 }
 
@@ -740,6 +741,7 @@ merge_scope(SiftF2ScopeFuse *fz, int s, SiftF2ScopeParts *p, SiftScopePairMap *p
 	SiftScopeBuildSpec spec = fs->spec;
 	SiftScopeMapMeasures maps = fs->maps;
 	SiftManifestScopeRef ref;
+	MemoryContext cx = CurrentMemoryContext;
 
 	for (int i = 0; i < p->n; i++)
 		parts[i] = (SiftScopePartMapEntry) {p->s[i].part_gen, p->s[i].base, p->s[i].ng};
@@ -756,10 +758,13 @@ merge_scope(SiftF2ScopeFuse *fz, int s, SiftF2ScopeParts *p, SiftScopePairMap *p
 		objs_drop(fz, s);
 		ref = sift_f2s_write_object(fz->index, fs->ord, &out, output.len, fs->gen, pm->nkeys, NULL, NULL, prebuilt);
 	}
-	PG_FINALLY();
+	PG_CATCH();
 	{
+		ErrorData  *e = sift_error_take(cx);
+
 		sift_f2s_fuse_srcs_close(&srcs);
-		sift_f2s_obj_close(&out);
+		sift_scpool_close_unwind(&out.pool);
+		ReThrowError(e);
 	}
 	PG_END_TRY();
 	return ref;
@@ -855,7 +860,6 @@ sift_f2_scope_fuse_end(SiftF2ScopeFuse *fz)
 		fz->wb = NULL;
 	}
 	for (int i = 0; fz->fs == NULL && i < fz->h->nscopes * fz->h->max_participants; i++)
-		if (fz->local[i] != NULL)
-			BufFileClose(fz->local[i]);
+		sift_buffile_close(&fz->local[i]);
 	UnregisterSnapshot(fz->snap);
 }

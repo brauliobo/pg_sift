@@ -36,7 +36,7 @@ extern void sift_emit_stream_key(SiftEmitStream *st, SiftKeyRec *rec);
 /* Finishes SEC_SCOPE_L1, streams remaining section pools out, writes tail sections and trailer, and frees state */
 extern void sift_emit_stream_finish(SiftEmitStream *st, SiftEmit *em);
 
-/* Closes all open section pools and deletes the stream's MemoryContext without writing output */
+/* In a PG_CATCH after sift_error_take (core/tempfile.h): closes all open section pools and deletes the stream's MemoryContext without writing output */
 extern void sift_emit_stream_abort(SiftEmitStream *st);
 
 /* Parallel merge shard mode & leader stitch helpers (emit_stream.c / merge_par.c) */
