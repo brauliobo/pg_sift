@@ -45,18 +45,6 @@ bytes_for(uint64 range)
 	return b ? b : 1;
 }
 
-typedef struct CcStats
-{
-	int64		min,
-				max;
-	uint64		range;			/* max - min */
-	int64		dmin,
-				dmax;			/* of v[i] - v[i - 1] */
-	uint64		drange;
-	uint32		nruns;
-	bool		same;
-} CcStats;
-
 static void
 stats_of(const int64 *v, uint32 n, CcStats *st)
 {
@@ -166,12 +154,7 @@ cc_emit_forbyte(StringInfo out, const int64 *v, uint32 n, int64 base, uint32 B)
 {
 	cc_put_head(out, SIFT_CCN_FORBYTE, (uint8) B, 0);
 	cc_put64(out, base);
-	for (uint32 i = 0; i < n; i++)
-	{
-		uint64		x = (uint64) v[i] - (uint64) base;
-
-		sift_sb_append(out, (const char *) &x, (int) B);
-	}
+	cc_put_widths(out, v, n, base, B);
 	sift_sb_pad8(out);
 }
 
@@ -765,7 +748,7 @@ emit_leaf(const CcW *w, StringInfo out, const int64 *v, uint32 n, const CcStats 
 	else
 		cc_emit_forbyte(out, v, n, st->min, W);
 	if (cc_cold_active(w, role))
-		return cc_cold_leaf(w, out, start, v, n, st->min, st->range, tag, W, role);
+		return cc_cold_leaf(w, out, start, v, n, st, tag, W, role);
 	maybe_wrap(w, out, start, role);
 	return tag;
 }

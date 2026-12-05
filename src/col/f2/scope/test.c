@@ -163,7 +163,7 @@ sift_test_f2_scope_rebuild(PG_FUNCTION_ARGS)
 	Relation	heap = table_open(rel->rd_index->indrelid, ShareLock);
 
 	sift_f2_scope_refreshes.par_workers = 0;
-	sift_f2_scope_build(heap, rel);
+	sift_f2_scope_build(heap, rel, 0);
 	table_close(heap, NoLock);
 	index_close(rel, NoLock);
 	PG_RETURN_INT32(sift_f2_scope_refreshes.par_workers);

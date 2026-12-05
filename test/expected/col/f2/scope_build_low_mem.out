@@ -42,6 +42,23 @@ FROM sift._test_build_stats();
  t           | t
 (1 row)
 
+-- the build summarizes the parts as it writes them; the summary built again after them reads the parts under the same budget
+SELECT (regexp_match(sift._test_f2_scope_info('events_idx', 0), 'fused=([0-9]+)'))[1]::int AS fused;
+ fused 
+-------
+     1
+(1 row)
+
+SELECT FROM sift._test_f2_scope_build_stats(true);
+--
+(1 row)
+
+SELECT sift._test_f2_scope_rebuild('events_idx') IS NOT NULL AS rebuilt;
+ rebuilt 
+---------
+ t
+(1 row)
+
 SELECT l2_spills > 0 AS l2_spilled,
        l2_spill_bytes > 0 AS spill_bytes,
        peak_live <= 2 * 1024 * 1024 AS scope_bounded

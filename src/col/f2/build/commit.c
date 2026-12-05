@@ -10,7 +10,6 @@
 
 #include "col/f2/build/int.h"
 #include "col/f2/build/p1_summary.h"
-#include "col/f2/compact/epoch.h"
 #include "col/f2/part/format.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/build/stream_write.h"
@@ -227,10 +226,6 @@ sift_f2_build_record_part(SiftF2Build *bs, int range, const SiftPartDesc *desc,
 void
 sift_f2_build_fuse_begin(SiftF2Build *bs)
 {
-	SiftCompactCut cut = sift_f2_rel_cut(bs->f);
-
-	if (cut.epoch_kind != SIFT_EPOCH_NONE && sift_epoch_cut_splits(&cut, &bs->f->spec))
-		return;
 	if (bs->index->rd_index != NULL && !bs->index->rd_index->indisvalid &&
 		!sift_f2_scope_prebuildable(bs->index))
 		return;
@@ -277,12 +272,6 @@ sift_f2_build_drop(SiftF2Build *bs, bool unwind)
 	if (fz != NULL)
 		(unwind ? sift_f2_scope_fuse_abort : sift_f2_scope_fuse_end) (fz);
 	(unwind ? sift_f2_stage_abort : sift_f2_stage_end) (st);
-}
-
-bool
-sift_f2_build_scopes_fused(const SiftF2Build *bs)
-{
-	return bs->scopes_fused;
 }
 
 void

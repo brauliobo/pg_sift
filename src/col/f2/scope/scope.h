@@ -29,8 +29,9 @@ extern bool sift_f2_scoped(Relation rel);
 
 /*
  * The summaries an index build writes with its parts (build_fused.c): begun by the leader before the parallel mode of the build (the pairs, NULL when a scope is built after the
- * parts), decided from the rows of the first phase before the parts are written (false: built after them), placed in shared memory for the participants of a parallel build, fed each part a participant wrote, and finished by the leader once the parts are in the manifest:
- * published under flags, or false when the parts decide otherwise and the summaries are built after them.
+ * parts), decided from the rows of the first phase before the parts are written (each scope those rows cannot decide is left to be built after them; false: every one is), placed in shared
+ * memory for the participants of a parallel build, fed each part a participant wrote, and finished by the leader once the parts are in the manifest: the scopes whose decisions the parts
+ * confirm published under flags, a bit each by ordinal; the others are built after the parts (sift_f2_scope_build, sift_f2_scope_prebuild).
  */
 typedef struct SiftF2ScopeFuse SiftF2ScopeFuse;
 struct SiftBuildSharedCodecs;
@@ -42,7 +43,7 @@ extern void sift_f2_scope_fuse_share(SiftF2ScopeFuse *fz, void *at, struct FileS
 extern SiftF2ScopeFuse *sift_f2_scope_fuse_attach(Relation heap, Relation index, void *at, struct FileSet *fs, int who);
 extern void sift_f2_scope_fuse_part(SiftF2ScopeFuse *fz, int range, uint64 part_id, const SiftPartDesc *d);
 extern void sift_f2_scope_fuse_flush(SiftF2ScopeFuse *fz);
-extern bool sift_f2_scope_fuse_finish(SiftF2ScopeFuse *fz, uint8 flags);
+extern uint32 sift_f2_scope_fuse_finish(SiftF2ScopeFuse *fz, uint8 flags);
 extern void sift_f2_scope_fuse_end(SiftF2ScopeFuse *fz);
 /* sift_f2_scope_fuse_end in a PG_CATCH after sift_error_take (core/tempfile.h): the files are closed quietly */
 extern void sift_f2_scope_fuse_abort(SiftF2ScopeFuse *fz);
@@ -50,10 +51,15 @@ extern void sift_f2_scope_fuse_abort(SiftF2ScopeFuse *fz);
 /* Does a scope of the index read one of the leaves: a column delta that patches none of them leaves every summary as it is */
 extern bool sift_f2_scope_reads_any(Relation rel, const int16 *leaves, int n);
 
-/* The summaries of the scopes of the relation a summary can be made of (an integer member), built over the entity parts of the manifest as it is, replace the ones the directory names, in one commit; heap: the table of the index, rel for a table */
-extern void sift_f2_scope_build(Relation heap, Relation rel);
+/*
+ * The summaries of the scopes of the relation a summary can be made of (an integer member) but those of done (a bit each by ordinal, as sift_f2_scope_fuse_finish gives them), built
+ * over the entity parts of the manifest as it is, replace the ones the directory names, in one commit; heap: the table of the index, rel for a table
+ */
+extern void sift_f2_scope_build(Relation heap, Relation rel, uint32 done);
 /* The first pass of a concurrent build: the summaries are written as SIFT_SCOPEREF_PREBUILT, which no read opens */
-extern void sift_f2_scope_prebuild(Relation heap, Relation rel);
+extern void sift_f2_scope_prebuild(Relation heap, Relation rel, uint32 done);
+/* Does a scope of rel a summary can be made of remain to be built after those of done */
+extern bool sift_f2_scope_pending(Relation rel, uint32 done);
 /* True when at least one scope of rel can be patched/flipped in CIC Phase 2 (not unconditionally rejected by patchable()) */
 extern bool sift_f2_scope_prebuildable(Relation rel);
 /* The validation pass: each prebuilt summary flipped in-place or patched with what changed since (sift_spm_diff) and published active; true if any old summary extents were replaced */
@@ -186,8 +192,8 @@ typedef struct SiftF2ScopeRefreshes
 	int			prebuilt_rebuilt;	/* a prebuilt summary the validation pass could not patch, built again */
 	int			par_built;		/* summaries built by the participants of a parallel build */
 	int			par_workers;	/* the workers of the last of them */
-	int			fused;			/* summaries an index build took from the parts it wrote, with no read of them */
-	int			fused_declined;	/* index builds whose summaries were built after the parts: the decisions of the write did not hold */
+	int			fused;			/* summaries an index build took from the parts it wrote, with no read of them, one a scope */
+	int			fused_declined;	/* summaries of an index build built after the parts: the decisions of the write did not hold */
 	int			fused_sources;	/* fused intermediate objects fed into sift_scope_merge for the last fused build */
 	int64		reread_granules;	/* granules a build of a summary read from parts written before it (none for the summaries written with the parts) */
 	int64		merge_peak_bytes;	/* peak memory allocated in the merge context of the last sift_scope_merge */

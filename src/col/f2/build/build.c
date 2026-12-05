@@ -800,8 +800,8 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 	SiftF2Build *volatile bs = NULL;
 	TimestampTz start = GetCurrentTimestamp();
 	SiftF2Choices choices;
-	bool		tiny,
-				fused;
+	bool		tiny;
+	uint32		fused;
 
 #ifdef SIFT_TESTING
 	sift_f2_build_stats_reset();
@@ -880,14 +880,14 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 	tiny = bs->tiny;
 	fused = bs->scopes_fused;
 	sift_f2_build_end(bs);
-	if (sift_f2_scoped(index) && !IsBinaryUpgrade && !fused &&
+	if (sift_f2_scoped(index) && !IsBinaryUpgrade && sift_f2_scope_pending(index, fused) &&
 		(!info->ii_Concurrent || sift_f2_scope_prebuildable(index)))
 	{
 		sift_f2_progress_scopes(heap, index);
 		if (info->ii_Concurrent)
-			sift_f2_scope_prebuild(heap, index);
+			sift_f2_scope_prebuild(heap, index, fused);
 		else
-			sift_f2_scope_build(heap, index);
+			sift_f2_scope_build(heap, index, fused);
 		sift_f2_progress_scopes_done(heap, index);
 	}
 	/*

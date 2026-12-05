@@ -126,6 +126,7 @@ TESTING_REGRESS += col/f2/scope_f2_refresh_fuse
 TESTING_REGRESS += col/f2/scope_flip_error
 TESTING_REGRESS += col/f2/scope_fuse_holds_tombstone
 TESTING_REGRESS += col/f2/scope_fused_maps_dims
+TESTING_REGRESS += col/f2/scope_fused_per_scope
 TESTING_REGRESS += col/f2/scope_journal_errctx
 TESTING_REGRESS += col/f2/scope_layerb_query_matrix
 TESTING_REGRESS += col/f2/scope_live

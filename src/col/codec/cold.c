@@ -158,10 +158,11 @@ width_of(uint64 range)
 	return b ? b : 1;
 }
 
+/* The residues of a delta node: 0 for row 0, then each step less the smallest, in B bytes */
 static void
 dbyte_node(StringInfo cand, const int64 *v, uint32 n, int64 dmin, uint32 B)
 {
-	uint8	   *res = sift_alloc0((size_t) n * B + 8);
+	char	   *p;
 
 	sift_sb_init(cand);
 	cc_put_head(cand, SIFT_CCN_DELTA_BYTE, (uint8) B, 0);
@@ -169,22 +170,30 @@ dbyte_node(StringInfo cand, const int64 *v, uint32 n, int64 dmin, uint32 B)
 	cc_put64(cand, dmin);
 	for (uint32 i = CC_DBYTE_BLOCK; i < n; i += CC_DBYTE_BLOCK)
 		cc_put64(cand, v[i]);
+	sift_sb_need(cand, (int) ((size_t) n * B + 8));
+	p = cand->data + cand->len;
+	memset(p, 0, 8);
 	for (uint32 i = 1; i < n; i++)
 	{
 		uint64		x = (uint64) v[i] - (uint64) v[i - 1] - (uint64) dmin;
 
-		memcpy(res + (size_t) i * B, &x, B);
+		memcpy(p + (size_t) i * B, &x, 8);
 	}
-	sift_sb_append(cand, (const char *) res, (int) ((size_t) n * B));
+	cand->len += (int) ((size_t) n * B);
+	cand->data[cand->len] = '\0';
 	sift_sb_pad8(cand);
-	sift_free(res);
 }
 
 static void
 bss_node(StringInfo cand, const int64 *v, uint32 n, int64 base, uint32 B)
 {
-	uint8	   *planes = sift_alloc((size_t) n * B + 8);
+	uint8	   *planes;
 
+	sift_sb_init(cand);
+	cc_put_head(cand, SIFT_CCN_BSS, (uint8) B, 0);
+	cc_put64(cand, base);
+	sift_sb_need(cand, (int) ((size_t) n * B));
+	planes = (uint8 *) cand->data + cand->len;
 	for (uint32 i = 0; i < n; i++)
 	{
 		uint64		x = (uint64) v[i] - (uint64) base;
@@ -192,12 +201,9 @@ bss_node(StringInfo cand, const int64 *v, uint32 n, int64 base, uint32 B)
 		for (uint32 b = 0; b < B; b++)
 			planes[(size_t) b * n + i] = (uint8) (x >> (8 * b));
 	}
-	sift_sb_init(cand);
-	cc_put_head(cand, SIFT_CCN_BSS, (uint8) B, 0);
-	cc_put64(cand, base);
-	sift_sb_append(cand, (const char *) planes, (int) ((size_t) n * B));
+	cand->len += (int) ((size_t) n * B);
+	cand->data[cand->len] = '\0';
 	sift_sb_pad8(cand);
-	sift_free(planes);
 }
 
 typedef struct ColdPick
@@ -239,25 +245,6 @@ pick_offer(ColdPick *pk, StringInfo cand, int tag, int gain_pct, bool need_wrapp
 	pk->tag = tag;
 }
 
-static void
-delta_stats(const int64 *v, uint32 n, int64 *dmin, uint64 *drange)
-{
-	int64		lo = 0,
-				hi = 0;
-
-	for (uint32 i = 1; i < n; i++)
-	{
-		int64		d = (int64) ((uint64) v[i] - (uint64) v[i - 1]);
-
-		if (i == 1 || d < lo)
-			lo = d;
-		if (i == 1 || d > hi)
-			hi = d;
-	}
-	*dmin = lo;
-	*drange = (uint64) hi - (uint64) lo;
-}
-
 extern void sift_cc_cold_pin(uint8 tag);
 extern uint8 sift_cc_cold_last_tag(void);
 
@@ -281,8 +268,10 @@ sift_cc_cold_last_tag(void)
  * whichever is the smallest after the wrapper of the policy; then wrapped. Returns the tag of the node before any wrapper.
  */
 int
-cc_cold_leaf(const CcW *w, StringInfo out, int start, const int64 *v, uint32 n, int64 min, uint64 range, int tag, uint32 W, CcRole role)
+cc_cold_leaf(const CcW *w, StringInfo out, int start, const int64 *v, uint32 n, const CcStats *st, int tag, uint32 W, CcRole role)
 {
+	const int64 min = st->min;
+	const uint64 range = st->range;
 	ColdPick	pk = {.w = w,.role = role};
 	StringInfoData cand;
 	bool		more = new_nodes(w, n);
@@ -315,13 +304,9 @@ cc_cold_leaf(const CcW *w, StringInfo out, int start, const int64 *v, uint32 n, 
 		}
 		if (pin == SIFT_CCN_DELTA_BYTE && more)
 		{
-			int64		dmin;
-			uint64		drange;
-
-			delta_stats(v, n, &dmin, &drange);
-			if (drange <= 0xFFFFFFFFu)
+			if (st->drange <= 0xFFFFFFFFu)
 			{
-				dbyte_node(&cand, v, n, dmin, width_of(drange));
+				dbyte_node(&cand, v, n, st->dmin, width_of(st->drange));
 				pick_offer(&pk, &cand, SIFT_CCN_DELTA_BYTE, gain, true);
 				goto done;
 			}
@@ -343,13 +328,9 @@ cc_cold_leaf(const CcW *w, StringInfo out, int start, const int64 *v, uint32 n, 
 	}
 	if (more)
 	{
-		int64		dmin;
-		uint64		drange;
-
-		delta_stats(v, n, &dmin, &drange);
-		if (drange <= 0xFFFFFFFFu)
+		if (st->drange <= 0xFFFFFFFFu)
 		{
-			dbyte_node(&cand, v, n, dmin, width_of(drange));
+			dbyte_node(&cand, v, n, st->dmin, width_of(st->drange));
 			pick_offer(&pk, &cand, SIFT_CCN_DELTA_BYTE, gain, true);
 		}
 		if (B >= 2)

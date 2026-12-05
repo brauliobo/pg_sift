@@ -709,9 +709,26 @@ sift_f2s_commit_scopes_cas(Relation rel, SiftManifestScopeRef *refs, const SiftM
 	return applied;
 }
 
-/* Every supported scope summarized by one, published under flags in one commit */
 static bool
-build_all(Relation heap, Relation rel, ScopeBuilder one, uint8 flags, const SiftF2ScopeRun *run)
+pending(Relation rel, const SiftF2Store *store, int s, uint32 done)
+{
+	return (done & (1u << s)) == 0 && sift_f2s_supported(rel, store, s);
+}
+
+bool
+sift_f2_scope_pending(Relation rel, uint32 done)
+{
+	SiftF2Store *store = sift_f2_store_open(rel);
+
+	for (int s = 0; s < sift_f2s_nscopes(store); s++)
+		if (pending(rel, store, s, done))
+			return true;
+	return false;
+}
+
+/* Every supported scope but those of done summarized by one, published under flags in one commit */
+static bool
+build_all(Relation heap, Relation rel, ScopeBuilder one, uint8 flags, const SiftF2ScopeRun *run, uint32 done)
 {
 	SiftF2Store *store = sift_f2_store_open(rel);
 	const int	nscope = sift_f2s_nscopes(store);
@@ -727,7 +744,7 @@ build_all(Relation heap, Relation rel, ScopeBuilder one, uint8 flags, const Sift
 		{
 			SiftF2ScopeCfg sc;
 
-			if (!sift_f2s_supported(rel, store, s))
+			if (!pending(rel, store, s, done))
 				continue;
 			sift_f2s_cfg(rel, store, s, &sc);
 			sc.run = run;
@@ -747,21 +764,21 @@ build_all(Relation heap, Relation rel, ScopeBuilder one, uint8 flags, const Sift
 }
 
 void
-sift_f2_scope_build(Relation heap, Relation rel)
+sift_f2_scope_build(Relation heap, Relation rel, uint32 done)
 {
-	(void) build_all(heap, rel, sift_f2s_build_one, SIFT_SCOPEREF_ACTIVE, &(SiftF2ScopeRun) {0});
+	(void) build_all(heap, rel, sift_f2s_build_one, SIFT_SCOPEREF_ACTIVE, &(SiftF2ScopeRun) {0}, done);
 }
 
 void
-sift_f2_scope_prebuild(Relation heap, Relation rel)
+sift_f2_scope_prebuild(Relation heap, Relation rel, uint32 done)
 {
-	(void) build_all(heap, rel, prebuild_one, SIFT_SCOPEREF_PREBUILT, &(SiftF2ScopeRun) {.concurrent = true});
+	(void) build_all(heap, rel, prebuild_one, SIFT_SCOPEREF_PREBUILT, &(SiftF2ScopeRun) {.concurrent = true}, done);
 }
 
 bool
 sift_f2_scope_validate(Relation heap, Relation rel)
 {
-	return build_all(heap, rel, sift_f2s_validate_one, SIFT_SCOPEREF_ACTIVE, &(SiftF2ScopeRun) {.concurrent = true,.sort_resident = true});
+	return build_all(heap, rel, sift_f2s_validate_one, SIFT_SCOPEREF_ACTIVE, &(SiftF2ScopeRun) {.concurrent = true,.sort_resident = true}, 0);
 }
 
 bool

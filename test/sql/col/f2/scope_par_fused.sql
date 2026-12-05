@@ -76,7 +76,8 @@ SELECT info('facts_c', 'fused') AS fused, info('facts_c', 'reread_granules') = :
 	sift._test_f2_scope_current('facts_c', 0) AS current, cube_diff('facts_c') AS cube_differences, (SELECT count(*) FROM sift.check('facts_c')) AS problems;
 DROP INDEX facts_c;
 
--- 6. Map measures are inferred from the parts: the build after the parts does it, the participants count the keys of the parts they claim, the leader picks the same
+-- 6. Map measures are inferred from the first phase: the build summarizes the parts with them as it writes them; a build after the parts counts the keys of the parts,
+-- alone or by the participants that claim them, and picks the same
 CREATE TABLE grp (item_id int, grp_id int, PRIMARY KEY (item_id, grp_id));
 INSERT INTO grp SELECT i, 1 + i % 4 FROM generate_series(1, 400) i;
 CREATE TABLE fact (id int PRIMARY KEY, item_id int, ts date, score int, meta jsonb) WITH (autovacuum_enabled = false);
@@ -87,7 +88,11 @@ VACUUM ANALYZE fact, grp;
 SET max_parallel_maintenance_workers = 0;
 CREATE INDEX fact_scope ON fact USING sift_col (id, item_id, ts, score, meta)
 	WITH (key_order = 'item_id, id', paths = 'meta.* float8', scope = 'grp_id: item_id -> grp(item_id, grp_id)');
-SELECT info('fact_scope', 'declined') AS maps_built_after, info('fact_scope', 'reread_granules') > :reread AS maps_read_parts;
+SELECT info('fact_scope', 'declined') AS declined, info('fact_scope', 'reread_granules') = :reread AS maps_from_first_phase, (SELECT count(*) FROM sift.check('fact_scope')) AS problems;
+SET sift.agg_force = on;
+SELECT grp_id, sum((meta->>'k1')::float8), count((meta->>'k2')::float8), sum(score) FROM fact JOIN grp USING (item_id) WHERE grp_id = 2 GROUP BY 1;
+RESET sift.agg_force;
+SELECT sift._test_f2_scope_rebuild('fact_scope') IS NOT NULL AS rebuilt;
 SELECT sift._test_f2_scope_digest('fact_scope', 0) AS map_digest \gset
 SET max_parallel_maintenance_workers = 2;
 SET maintenance_work_mem = '64MB';

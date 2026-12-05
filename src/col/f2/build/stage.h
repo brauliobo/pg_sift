@@ -134,7 +134,7 @@ extern void sift_f2_stage_abort(SiftF2Stage *st);
 /* Record finished partition part descriptor + pending deletes (batched at leader commit). */
 /*
  * The summaries of the parts (col/f2/scope/scope.h sift_f2_scope_fuse_*) of a build: begun by the leader before its parallel mode, decided once the codecs are known (NULL: built after
- * the parts), attached by a worker, ended by each participant, the leader finishing them under the flags of the build (scopes_fused: they were published)
+ * the parts), attached by a worker, ended by each participant, the leader finishing them under the flags of the build (scopes_fused: the ones it published)
  */
 struct SiftF2ScopeFuse;
 extern void sift_f2_build_fuse_begin(SiftF2Build *bs);
@@ -143,7 +143,6 @@ extern void sift_f2_build_fuse_attach(SiftF2Build *bs, void *at, FileSet *fs, in
 extern void sift_f2_build_fuse_end(SiftF2Build *bs, bool leader, bool concurrent);
 /* The summaries and the stage dropped unfinished; unwind: in a PG_CATCH after sift_error_take (core/tempfile.h), their files closed quietly */
 extern void sift_f2_build_drop(SiftF2Build *bs, bool unwind);
-extern bool sift_f2_build_scopes_fused(const SiftF2Build *bs);
 extern void sift_f2_build_record_part(SiftF2Build *bs, int range, const SiftPartDesc *desc,
 									  const SiftPendDelRec *ended, int nended);
 extern void sift_f2_build_record_parts(SiftF2Build *bs, int range, const SiftPartDesc *descs, int nparts,
