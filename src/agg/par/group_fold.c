@@ -908,6 +908,8 @@ sift_agg_par_merge_group(SiftAggParRun *r, SiftAggGroup *group)
 {
 	ParLocal	into = {.env = r->eng->env,.g = group};
 
+	if (group->set[0].nk == 0)
+		group_dist_unfuse(group);
 	for (int s = 0; s < group->nsets; s++)
 		if (group->set[s].nk > 0)
 			group_table_only(group, &group->set[s]);

@@ -73,7 +73,7 @@ typedef struct ScopeScanState
 	ExprState  *key;
 	Oid			key_type;
 	bool		started;
-	bool		parallel_safe;
+	const char *serial_why;
 	int			par_workers;
 	int			workers;
 	const char *serial_because;
@@ -129,8 +129,9 @@ scan_begin(CustomScanState *node, EState *estate, int eflags)
 	st->sources = palloc0((kept != NULL ? bms_num_members(kept) : list_length(scopes)) * sizeof(*st->sources));
 	st->pairs = floatVal(lfourth(first_price));
 	st->join = floatVal(list_nth(first_price, 4));
-	st->parallel_safe = list_length(scopes) == 1 && intVal(list_nth(first_price, 7));
-	st->par_workers = st->parallel_safe && list_length(first_price) > 8 ? intVal(list_nth(first_price, 8)) : 0;
+	st->serial_why = list_length(scopes) > 1 ? "a scope scan of more than one partition runs in one process" :
+		!intVal(list_nth(first_price, 7)) ? "PostgreSQL plans no workers for the statement or its table, or an expression it computes is not parallel safe" : NULL;
+	st->par_workers = st->serial_why == NULL && list_length(first_price) > 8 ? intVal(list_nth(first_price, 8)) : 0;
 	forthree(scope, scopes, scan, scans, price, prices)
 		if (kept == NULL || bms_is_member(foreach_current_index(scope), kept))
 			scan_source_begin(&st->sources[st->nsources++], &node->ss.ps, lfirst(scope), lfirst(scan), lfirst(price));
@@ -796,8 +797,8 @@ scan_members(ScopeScanState *st, ScopeScanSource *source, EState *estate)
 		source->ops->jsonb->unnest_run(spec, st->group, source->heap, source->rel, src.keys, src.nkeys, estate->es_snapshot, source->router, &st->stats, NULL);
 		return;
 	}
-	st->serial_because = st->parallel_safe ? NULL : "PostgreSQL plans no workers for the statement or its table, or an expression it computes is not parallel safe";
-	if (st->parallel_safe)
+	st->serial_because = max_parallel_workers_per_gather > 0 ? st->serial_why : NULL;
+	if (st->serial_why == NULL)
 		st->workers = sift_agg_par_run(&src, st->group, members, source->spec->member_col, estate->es_snapshot, &st->stats, &st->serial_because);
 	if (st->workers == 0)
 		source->ops->zone->scan_run(spec, st->group, source->heap, source->rel, src.keys, src.nkeys, estate->es_snapshot, NULL, 0, source->router, &st->stats, NULL, NULL, NULL);
