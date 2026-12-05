@@ -82,9 +82,9 @@ SELECT id, pushed(q) FROM cases ORDER BY id;
 
 -- 3. diagnostics: the refusal slugs of every arm sift.explain_why plans
 SELECT id, why(q) FROM cases ORDER BY id;
-  id  |   why    
-------+----------
- S07  | two_arms
+  id  |  why  
+------+-------
+ S07  | cost
  S08a | cost
  S08b | cost
  S09a | other
@@ -103,7 +103,7 @@ SELECT id, why(q) FROM cases ORDER BY id;
 SELECT count(*) > 1 AS s07_arms FROM sift.explain_why((SELECT q FROM cases WHERE id = 'S07'));
  s07_arms 
 ----------
- t
+ f
 (1 row)
 
 DROP SCHEMA sota CASCADE;

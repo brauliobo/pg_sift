@@ -178,6 +178,7 @@ sift_vx_derive(const SiftAggDerive *d, const SiftVec *src, SiftVec *const *cond,
 	SiftStrView *ov = o->data;
 	int64	   *oi = o->data;
 	const SiftStrView else_view = sift_vx_strview(d->else_bytes, d->else_len);
+	const bool	all_valid = bs->all_active && src->all_valid;
 
 	memset(o->valid, 0, sizeof(o->valid));
 	switch (d->kind)
@@ -190,7 +191,7 @@ sift_vx_derive(const SiftAggDerive *d, const SiftVec *src, SiftVec *const *cond,
 				oi[r] = ok ? sift_vx_strlen(d, sift_strview_bytes(&sv[r]), sv[r].len) : 0;
 				set_valid(o, r, ok);
 			}
-			o->vec = (SiftVec) {.data = o->data,.valid = o->valid,.len = bs->n_raw,.all_valid = src->all_valid,.dense = true,.type = SVEC_I64};
+			o->vec = (SiftVec) {.data = o->data,.valid = o->valid,.len = bs->n_raw,.all_valid = all_valid,.dense = true,.type = SVEC_I64};
 			break;
 		case SVD_URL_HOST:
 			FOR_ACTIVE(bs, r)
@@ -205,10 +206,10 @@ sift_vx_derive(const SiftAggDerive *d, const SiftVec *src, SiftVec *const *cond,
 					ov[r] = sv[r];
 				set_valid(o, r, ok);
 			}
-			o->vec = (SiftVec) {.data = o->data,.valid = o->valid,.len = bs->n_raw,.all_valid = src->all_valid,.dense = true,.type = SVEC_STRVIEW};
+			o->vec = (SiftVec) {.data = o->data,.valid = o->valid,.len = bs->n_raw,.all_valid = all_valid,.dense = true,.type = SVEC_STRVIEW};
 			break;
 		case SVD_EXTRACT:
-			o->vec = (SiftVec) {.data = o->data,.valid = o->valid,.len = bs->n_raw,.all_valid = extract_batch(d, src, bs, o),.dense = true,.type = SVEC_I64};
+			o->vec = (SiftVec) {.data = o->data,.valid = o->valid,.len = bs->n_raw,.all_valid = extract_batch(d, src, bs, o) && bs->all_active,.dense = true,.type = SVEC_I64};
 			break;
 		case SVD_CASE_STR:
 			FOR_ACTIVE(bs, r)
@@ -220,7 +221,7 @@ sift_vx_derive(const SiftAggDerive *d, const SiftVec *src, SiftVec *const *cond,
 				ov[r] = hold ? sv[r] : else_view;
 				set_valid(o, r, !hold || valid_at(src, r));
 			}
-			o->vec = (SiftVec) {.data = o->data,.valid = o->valid,.len = bs->n_raw,.all_valid = src->all_valid,.dense = true,.type = SVEC_STRVIEW};
+			o->vec = (SiftVec) {.data = o->data,.valid = o->valid,.len = bs->n_raw,.all_valid = all_valid,.dense = true,.type = SVEC_STRVIEW};
 			break;
 		default:
 			break;

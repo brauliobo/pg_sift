@@ -156,16 +156,19 @@ EXPLAIN (COSTS OFF) SELECT l.cat, count(*) FROM facts f LEFT JOIN LATERAL (SELEC
 (7 rows)
 
 EXPLAIN (COSTS OFF) SELECT l.cat, count(*) FROM facts f LEFT JOIN LATERAL (SELECT m.cat FROM skus m WHERE m.src_id = f.entity_id AND lower(m.sku) = 'k2' AND m.cat = f.entity_id * 10 + 2 LIMIT 1) l ON true GROUP BY 1;
-                QUERY PLAN                 
--------------------------------------------
- Custom Scan (Sift Aggregate)
-   Index: facts_col
-   Strategy: Hashed
-   Aggregates: count(*)
-   Lookup Joins: m (left)
-   ->  Seq Scan on skus m
-         Filter: (lower(sku) = 'k2'::text)
-(7 rows)
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
+ HashAggregate
+   Group Key: m.cat
+   ->  Nested Loop Left Join
+         ->  Seq Scan on facts f
+         ->  Memoize
+               Cache Key: f.entity_id
+               Cache Mode: binary
+               ->  Limit
+                     ->  Seq Scan on skus m
+                           Filter: ((src_id = f.entity_id) AND (lower(sku) = 'k2'::text) AND (cat = ((f.entity_id * 10) + 2)))
+(10 rows)
 
 SELECT l, pushed(q) AS scan, runq(q, true) = runq(q, false) AS same FROM (VALUES ('partial_unique', $q$
 	SELECT l.cat, count(*) FROM facts f LEFT JOIN LATERAL (SELECT m.cat FROM skus m WHERE m.src_id = f.entity_id AND m.sku = 'k1' AND m.active LIMIT 1) l ON true GROUP BY 1
@@ -177,7 +180,7 @@ $q$)) q(l, q);
           l          | scan | same 
 ---------------------+------+------
  partial_unique      | t    | t
- expression_unique   | t    | t
+ expression_unique   | f    | t
  partial_not_implied | t    | t
 (3 rows)
 

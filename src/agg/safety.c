@@ -5,8 +5,10 @@
 #include "postgres.h"
 
 #include "access/nbtree.h"
+#include "access/transam.h"
 #include "access/xact.h"
 #include "catalog/pg_class.h"
+#include "catalog/pg_proc.h"
 #include "catalog/pg_type_d.h"
 #include "executor/executor.h"
 #include "nodes/makefuncs.h"
@@ -16,13 +18,16 @@
 #include "optimizer/restrictinfo.h"
 #include "parser/parse_relation.h"
 #include "parser/parsetree.h"
+#include "utils/builtins.h"
 #include "utils/lsyscache.h"
 #include "utils/rls.h"
+#include "utils/syscache.h"
 #include "utils/typcache.h"
 
 #include "agg/jsonpath.h"
 #include "agg/safety.h"
 #include "agg/unique_key.h"
+#include "core/host.h"
 
 typedef struct RlsWalk
 {
@@ -267,47 +272,149 @@ safe_int_divisor(const char *name, List *args)
 		DatumGetInt64(k->constvalue) != 0 && DatumGetInt64(k->constvalue) != -1;
 }
 
-/*
- * Functions that raise an error for some values of their input (a zero divisor, a negative root, a text that is no number, a domain check, a JSON query); a sub-plan or
- * init plan may raise too (more than one row), where a sub-select that is an EXISTS, an IN or an ARRAY raises only through what it contains, which is walked.
- */
+/* an integer operation that overflows its type (int4pl, int48mul, int8um, int2abs) */
 static bool
-raising_walker(Node *n, void *context)
+int_overflow(const char *name)
+{
+	static const char *const ops[] = {"pl", "mi", "mul", "um", "abs"};
+	const size_t w = strncmp(name, "int", 3) == 0 ? strspn(name + 3, "248") : 0;
+	bool		hit = false;
+
+	for (int i = 0; w >= 1 && w <= 2 && i < lengthof(ops); i++)
+		hit |= strcmp(name + 3 + w, ops[i]) == 0;
+	return hit;
+}
+
+/* a jsonpath item that raises for some document in lax mode: arithmetic, an item method, a variable, a subscript */
+static bool
+jsp_raises(JsonPathItem *v)
+{
+	JsonPathItem a;
+
+	switch (v->type)
+	{
+		case jpiRoot:
+		case jpiCurrent:
+		case jpiKey:
+		case jpiAnyArray:
+		case jpiAnyKey:
+		case jpiAny:
+		case jpiNull:
+		case jpiString:
+		case jpiNumeric:
+		case jpiBool:
+			break;
+		case jpiAnd:
+		case jpiOr:
+		case jpiEqual:
+		case jpiNotEqual:
+		case jpiLess:
+		case jpiGreater:
+		case jpiLessOrEqual:
+		case jpiGreaterOrEqual:
+		case jpiStartsWith:
+			jspGetLeftArg(v, &a);
+			if (jsp_raises(&a))
+				return true;
+			jspGetRightArg(v, &a);
+			if (jsp_raises(&a))
+				return true;
+			break;
+		case jpiNot:
+		case jpiIsUnknown:
+		case jpiExists:
+		case jpiFilter:
+			jspGetArg(v, &a);
+			if (jsp_raises(&a))
+				return true;
+			break;
+		default:
+			return true;
+	}
+	return jspGetNext(v, &a) && jsp_raises(&a);
+}
+
+/* jsonb_path_exists and the queries raise only on a structural error of a strict path or an item that raises (jsp_raises): a constant lax path of comparisons raises for no document */
+static bool
+path_call_raises(List *args)
+{
+	const Const *path = list_length(args) >= 2 ? lsecond(args) : NULL;
+	const Const *vars = list_length(args) >= 3 ? lthird(args) : NULL;
+	const Const *silent = list_length(args) >= 4 ? lfourth(args) : NULL;
+	const bool	quiet = silent != NULL && IsA(silent, Const) && !silent->constisnull && DatumGetBool(silent->constvalue);
+	const bool	known = path != NULL && IsA(path, Const) && !path->constisnull &&
+		(vars == NULL || (IsA(vars, Const) && !vars->constisnull && JB_ROOT_IS_OBJECT(DatumGetJsonbP(vars->constvalue))));
+	JsonPathItem v;
+
+	if (!quiet && known)
+		jspInit(&v, DatumGetJsonPathP(path->constvalue));
+	return !quiet && (!known || !(DatumGetJsonPathP(path->constvalue)->header & JSONPATH_LAX) || jsp_raises(&v));
+}
+
+static bool
+raising_name(const char *name, List *args)
 {
 	static const char *const names[] = {"int2div", "int4div", "int8div", "int24div", "int42div", "int28div", "int82div", "int48div", "int84div",
 		"int2mod", "int4mod", "int8mod", "numeric_div", "numeric_mod", "numeric_div_trunc", "float8div", "float4div", "float48div",
 		"float84div", "dpow", "numeric_power", "dlog1", "dlog10", "numeric_ln", "numeric_log", "dsqrt", "numeric_sqrt", "dcbrt", "acos",
-		"asin", "acosh", "atanh", "trunc_div"};
-	Oid			fid = InvalidOid;
-	List	   *args = NIL;
+		"asin", "acosh", "atanh", "trunc_div", "int84", "int82", "i4toi2", "dtoi2", "dtoi4", "dtoi8", "ftoi2", "ftoi4", "ftoi8", "dtof",
+		"numeric_int2", "numeric_int4", "numeric_int8", "jsonb_int2", "jsonb_int4", "jsonb_int8", "jsonb_float4", "jsonb_float8",
+		"jsonb_numeric", "jsonb_bool", "date_bin", "timestamp_bin", "timestamptz_bin", "to_date", "to_timestamp", "float8_timestamptz",
+		"to_number", "numeric_to_number", "textregexeq", "textregexne", "texticregexeq", "texticregexne", "nameregexeq", "nameregexne",
+		"regexp_match", "regexp_matches", "textregexreplace", "textregexreplace_noopt", "regexp_like", "regexp_count", "regexp_instr",
+		"regexp_substr", "regexp_split_to_array", "textregexsubstr", "text_substr", "text_substr_no_len", "bytea_substr",
+		"bytea_substr_no_len"};
 
+	if (strncmp(name, "jsonb_path_", 11) == 0)
+		return strstr(name, "_opr") == NULL && (strncmp(name + 11, "match", 5) == 0 || path_call_raises(args));
+	for (int i = 0; i < lengthof(names); i++)
+		if (strcmp(name, names[i]) == 0)
+			return !safe_int_divisor(name, args);
+	return int_overflow(name) || (strcmp(name, "numeric") == 0 && list_length(args) == 2);
+}
+
+/*
+ * a call that raises for some values of its input: a user's function, or a builtin whose name or C function is a zero divisor, a negative root, an overflow, a narrowing cast (int4(int8) is
+ * int84), a text that is no date, number or pattern, a JSON path
+ */
+static bool
+raising_call(Oid fid, List *args)
+{
+	HeapTuple	tup;
+	bool		r;
+
+	if (fid >= FirstNormalObjectId)
+		return true;
+	tup = SearchSysCache1(PROCOID, ObjectIdGetDatum(fid));
+	SIFT_INVARIANT(HeapTupleIsValid(tup), "function %u of an expression is in pg_proc", fid);
+	r = raising_name(NameStr(((Form_pg_proc) GETSTRUCT(tup))->proname), args) ||
+		raising_name(TextDatumGetCString(SysCacheGetAttrNotNull(PROCOID, tup, Anum_pg_proc_prosrc)), args);
+	ReleaseSysCache(tup);
+	return r;
+}
+
+/*
+ * Functions that raise an error for some values of their input (raising_call, a user's function, a domain's check, a JSON query, a cast through text); a sub-plan may raise too (more than one
+ * row), and with a context the parameter of an init plan, where a sub-select that is an EXISTS, an IN or an ARRAY raises only through what it contains, which is walked. Without one a parameter
+ * is taken for a correlated one, which reads a column of the query above.
+ */
+static bool
+raising_walker(Node *n, void *context)
+{
 	if (n == NULL)
 		return false;
 	if (IsA(n, Query))
 		return query_tree_walker((Query *) n, raising_walker, context, 0);
-	if (IsA(n, CoerceViaIO) || IsA(n, CoerceToDomain) || IsA(n, JsonExpr) || (context && (IsA(n, SubPlan) || (IsA(n, Param) && ((Param *) n)->paramkind == PARAM_EXEC))))
+	if (IsA(n, CoerceViaIO) || IsA(n, CoerceToDomain) || IsA(n, JsonExpr) || IsA(n, SubPlan) || (context && IsA(n, Param) && ((Param *) n)->paramkind == PARAM_EXEC))
 		return true;
-	if (context && IsA(n, SubLink) && (((SubLink *) n)->subLinkType == EXPR_SUBLINK || ((SubLink *) n)->subLinkType == ROWCOMPARE_SUBLINK))
+	if (IsA(n, SubLink) && (((SubLink *) n)->subLinkType == EXPR_SUBLINK || ((SubLink *) n)->subLinkType == ROWCOMPARE_SUBLINK))
 		return true;
-	if (IsA(n, FuncExpr))
-	{
-		fid = ((FuncExpr *) n)->funcid;
-		args = ((FuncExpr *) n)->args;
-	}
-	else if (IsA(n, OpExpr))
-	{
-		set_opfuncid((OpExpr *) n);
-		fid = ((OpExpr *) n)->opfuncid;
-		args = ((OpExpr *) n)->args;
-	}
-	if (OidIsValid(fid))
-	{
-		const char *name = get_func_name(fid);
-
-		for (int i = 0; name && i < lengthof(names); i++)
-			if (strcmp(name, names[i]) == 0 && !safe_int_divisor(name, args))
-				return true;
-	}
+	if (IsA(n, FuncExpr) && raising_call(((FuncExpr *) n)->funcid, ((FuncExpr *) n)->args))
+		return true;
+	if ((IsA(n, OpExpr) || IsA(n, DistinctExpr) || IsA(n, NullIfExpr)) && (set_opfuncid((OpExpr *) n), raising_call(((OpExpr *) n)->opfuncid, ((OpExpr *) n)->args)))
+		return true;
+	if (IsA(n, ScalarArrayOpExpr) && (set_sa_opfuncid((ScalarArrayOpExpr *) n), raising_call(((ScalarArrayOpExpr *) n)->opfuncid, ((ScalarArrayOpExpr *) n)->args)))
+		return true;
 	return expression_tree_walker(n, raising_walker, context);
 }
 

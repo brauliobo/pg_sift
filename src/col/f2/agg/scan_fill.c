@@ -5,6 +5,7 @@
 #include "postgres.h"
 
 #include "nodes/nodeFuncs.h"
+#include "optimizer/optimizer.h"
 #include "port/pg_bitutils.h"
 #include "utils/memutils.h"
 
@@ -423,6 +424,73 @@ reach_groups(void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec 
 		sift_f2_agg_raise_at(lr->s, lr->views, lr->tid, lr->r, lr->off, lr->i);
 }
 
+static bool derived_raises(const AggScan *s, const AggRaises *r, const AggDerived *dv, int i);
+
+/* the vector v of the batch is a column whose cast raised in row i, or a derivation of one */
+static bool
+vec_raises(const AggScan *s, const AggRaises *r, const SiftVec *v, int i)
+{
+	for (int k = 0; k < s->ncols; k++)
+		if (v == &s->cols[k].vec)
+			return r->cols[k] != NULL && ((r->cols[k][i >> 6] & cast_rows(s, &s->cols[k], r)[i >> 6]) >> (i & 63)) & 1;
+	for (int k = 0; k < s->nderived; k++)
+		if (v == &s->derived[k].out.vec)
+			return derived_raises(s, r, &s->derived[k], i);
+	return false;
+}
+
+static bool
+derived_raises(const AggScan *s, const AggRaises *r, const AggDerived *dv, int i)
+{
+	bool		raises = (dv->src != NULL && vec_raises(s, r, dv->src, i)) || (dv->prefix != NULL && derived_raises(s, r, dv->prefix, i));
+
+	for (int c = 0; !raises && c < dv->d->ncond; c++)
+		raises = vec_raises(s, r, dv->cond[c], i);
+	for (int c = 0; !raises && dv->pg != NULL && c < dv->pg->nin; c++)
+		raises = vec_raises(s, r, dv->pgin[c], i);
+	return raises;
+}
+
+static bool
+slot_raises(const AggScan *s, const AggRaises *r, int slot, int i)
+{
+	return slot < s->pipe->nfact && vec_raises(s, r, s->fact[slot], i);
+}
+
+static bool
+conds_read_raising(const AggScan *s, const AggRaises *r, List *conds, int i)
+{
+	foreach_node(Var, v, pull_var_clause((Node *) conds, PVC_RECURSE_PLACEHOLDERS))
+		if (slot_raises(s, r, s->pipe->rslot[v->varattno - 1], i))
+			return true;
+	return false;
+}
+
+/* a key of a dimension reads in row i a value whose cast raised: PostgreSQL hashes it for the row before the join can drop it */
+static bool
+key_reads_raising(const AggScan *s, const AggRaises *r, int i)
+{
+	const SiftAggExt *x = s->spec->ext;
+
+	for (int d = 0; d < x->ndims; d++)
+		for (int k = 0; k < x->dim[d].nkeys; k++)
+			if (sift_agg_xdim_key_is_col(&x->dim[d], k) && slot_raises(s, r, s->pipe->fslot[d][k], i))
+				return true;
+	return conds_read_raising(s, r, x->kexpr, i);
+}
+
+/* the conditions of the join that read in row i a value whose cast raised (SiftAggPipe.raise_conds): PostgreSQL evaluates them on the pairs of the row */
+static uint32
+conds_raising(const AggScan *s, const AggRaises *r, int i)
+{
+	const SiftAggExt *x = s->spec->ext;
+	uint32		conds = conds_read_raising(s, r, x->resid, i);
+
+	for (int d = 0; d < x->ndims; d++)
+		conds |= (uint32) conds_read_raising(s, r, x->on[d], i) << (d + 1);
+	return conds;
+}
+
 static void
 join_derive(const AggScan *s, bool *joined, int slot)
 {
@@ -431,11 +499,11 @@ join_derive(const AggScan *s, bool *joined, int slot)
 }
 
 /*
- * the derived columns of the row of the batch a key or a condition of the join reads (with the derivations they multiply); the other derivations and the bins for no row, as the row goes
- * through the join only to raise its error at the end, and a value PostgreSQL computes after the join must not raise first from the NULL its read left
+ * the derived columns of row i of the batch a key or a condition of the join reads (with the derivations they multiply) but those that read a value whose cast raised; the other derivations and
+ * the bins for no row, as the row goes through the join only to raise its error, and a value PostgreSQL computes with the cast must not raise first from the NULL its read left
  */
 static void
-derive_joined(AggScan *s)
+derive_joined(AggScan *s, const AggRaises *r, int i)
 {
 	const SiftAggExt *x = s->spec->ext;
 	const SiftBatchSel none = {.n_raw = s->bs.n_raw};
@@ -445,24 +513,23 @@ derive_joined(AggScan *s)
 		for (int k = 0; k < x->dim[d].nkeys; k++)
 			if (sift_agg_xdim_key_is_col(&x->dim[d], k))
 				join_derive(s, joined, s->pipe->fslot[d][k]);
-	for (int i = 0; i < x->nrcol; i++)
-		join_derive(s, joined, s->pipe->rslot[i]);
+	for (int c = 0; c < x->nrcol; c++)
+		join_derive(s, joined, s->pipe->rslot[c]);
 	for (int k = 0; k < s->nderived; k++)
-		sift_f2_agg_derive_rows(s, k, joined[k] ? &s->bs : &none);
+		sift_f2_agg_derive_rows(s, k, joined[k] && !derived_raises(s, r, &s->derived[k], i) ? &s->bs : &none);
 	sift_f2_agg_bin_keys(s, &none);
 	pfree(joined);
 }
 
 /*
- * The rows of a star join whose casts raise, in their order: the error of a batch qual's cast at once, as PostgreSQL tests the quals of the fact table before the join; a row whose error is a
- * read of a row the quals keep goes alone through the pipe, and raises when it reaches the groups (a row the join drops raises nothing). The rows that did not raise leave the batch
+ * The rows of a star join whose casts raise, in their order: the error of a batch qual's cast at once, as PostgreSQL tests the quals of the fact table before the join, and so the error of a value
+ * a key of the join reads; another row whose error is a read of a row the quals keep goes alone through the pipe, and raises when a pair of it reaches a condition of the join that reads the value,
+ * or the groups (a row the join drops raises nothing). The rows that did not raise leave the batch
  */
 void
 sift_f2_agg_pipe_raises(AggScan *s, const ColView *views, const uint64 *tid, const AggRaises *r, int off, int n)
 {
 	const SiftBatchSel all = s->bs;
-	const SiftAggBatchFn sink = s->pipe->sink;
-	void	   *const sink_arg = s->pipe->sink_arg;
 	LateRow		lr = {s, views, tid, r, off};
 	uint32		left = 0;
 
@@ -470,19 +537,15 @@ sift_f2_agg_pipe_raises(AggScan *s, const ColView *views, const uint64 *tid, con
 		for (uint64 bits = r->rows[w]; bits != 0; bits &= bits - 1)
 		{
 			lr.i = w * 64 + __builtin_ctzll(bits);
-			if ((r->where[w] >> (lr.i & 63)) & 1)
+			if (((r->where[w] >> (lr.i & 63)) & 1) || key_reads_raising(s, r, lr.i))
 				sift_f2_agg_raise_at(s, views, tid, r, off, lr.i);
 			memset(s->bs.mask, 0, sizeof(s->bs.mask));
 			s->bs.mask[w] = UINT64CONST(1) << (lr.i & 63);
 			s->bs.n_active = 1;
 			s->bs.all_active = n == 1;
 			s->bs.has_sel = false;
-			derive_joined(s);
-			s->pipe->sink = reach_groups;
-			s->pipe->sink_arg = &lr;
-			sift_agg_pipe_run(s->pipe, s->fact, &s->bs);
-			s->pipe->sink = sink;
-			s->pipe->sink_arg = sink_arg;
+			derive_joined(s, r, lr.i);
+			sift_agg_pipe_run_raising(s->pipe, s->fact, &s->bs, conds_raising(s, r, lr.i), reach_groups, &lr);
 		}
 	s->bs = all;
 	for (int w = 0; w < (n + 63) / 64; w++)

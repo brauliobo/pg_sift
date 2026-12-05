@@ -84,6 +84,7 @@ typedef struct AggBin
 	SiftDateBin bin;
 	const SiftVec *src;
 	int64	   *out;
+	uint64	   *nulls;			/* [SIFT_VEC_WORDS] zero: the validity of the keys of a batch no row of which is computed */
 	SiftVec		vec;
 } AggBin;
 

@@ -437,6 +437,14 @@ mark_kept(SiftAggPipe *p, int d, const SiftAggPipeBatch *nb, const uint32 *dim_r
 	sift_agg_lookup_mark(p->dim[d], p->match, m);
 }
 
+/* the pairs of b reach the conditions d (SIFT_AGG_RESID_JOIN: of the join) that read the value the row being run raised: PostgreSQL evaluates them on the pairs, so the row raises there */
+static void
+reach_raising(SiftAggPipe *p, int d, SiftAggPipeBatch *b)
+{
+	if (p->raising && b->bs->n_active > 0 && ((p->raise_conds >> (d + 1)) & 1))
+		update_groups(p, b);
+}
+
 /* the rows of b no pair of a condition kept, for a LEFT or FULL join: each is one pair with no dimension row */
 static void
 keep_unmatched(SiftAggPipe *p, int d, SiftAggPipeBatch *b, const SiftStarProbe *pr, const uint8 *hit)
@@ -477,6 +485,7 @@ expand_on(SiftAggPipe *p, int d, SiftAggPipeBatch *b, const SiftStarProbe *pr)
 		nb = pairs_batch(p, d, b, idx, p->dim_row, m);
 		for (int i = 0; i < p->spec->ext->nrcol; i++)
 			rv[i] = &nb->vec[p->rslot[i]];
+		reach_raising(p, d, nb);
 		sift_agg_resid_filter(p->resid, d, rv, &nb->own);
 		count_active(&nb->own);
 		for (uint32 i = 0; i < m; i++)
@@ -507,6 +516,7 @@ pairs_pass(SiftAggPipe *p, SiftAggPipeBatch *b)
 
 		for (int i = 0; i < p->spec->ext->nrcol; i++)
 			rv[i] = &b->vec[p->rslot[i]];
+		reach_raising(p, SIFT_AGG_RESID_JOIN, b);
 		sift_agg_resid_filter(p->resid, SIFT_AGG_RESID_JOIN, rv, bs);
 		count_active(bs);
 	}
@@ -559,7 +569,7 @@ stage(SiftAggPipe *p, int d, SiftAggPipeBatch *b)
 		return;
 	if (d == p->ndims)
 	{
-		for (int j = 0; j < p->njoined; j++)
+		for (int j = 0; !p->raising && j < p->njoined; j++)
 			b->vec[p->pay_slot[SIFT_AGG_JOINED_DIM] + j] = *key_expr_vec(p, p->joined[j], b);
 		update_groups(p, b);
 		return;
@@ -627,6 +637,30 @@ sift_agg_pipe_run(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs)
 		series_stage(p, b);
 	else
 		stage(p, 0, b);
+}
+
+void
+sift_agg_pipe_run_raising(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs, uint32 conds, SiftAggBatchFn reach, void *reach_arg)
+{
+	const SiftAggBatchFn sink = p->sink;
+	void	   *const sink_arg = p->sink_arg;
+
+	p->sink = reach;
+	p->sink_arg = reach_arg;
+	p->raising = true;
+	p->raise_conds = conds;
+	PG_TRY();
+	{
+		sift_agg_pipe_run(p, fact, bs);
+	}
+	PG_FINALLY();
+	{
+		p->sink = sink;
+		p->sink_arg = sink_arg;
+		p->raising = false;
+		p->raise_conds = 0;
+	}
+	PG_END_TRY();
 }
 
 void

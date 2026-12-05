@@ -461,7 +461,7 @@ sift_agg_join_push_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *o
 	{
 		PushJoin	j = {.fact = root->simple_rel_array[swap ? b : a],.dim = root->simple_rel_array[swap ? a : b],.rows = input_rel->rows};
 
-		if (j.fact == NULL || j.dim == NULL || !plain_table(root, j.fact) || !sift_agg_push_small_side(root, j.dim) || !find_join(root, &j) || !(j.semi ? semi_inner(&j) : dim_unique(&j)))
+		if (j.fact == NULL || j.dim == NULL || !plain_table(root, j.fact) || agg_rel_quals_may_raise(j.fact) || !sift_agg_push_small_side(root, j.dim) || !find_join(root, &j) || !(j.semi ? semi_inner(&j) : dim_unique(&j)))
 			continue;
 		j.dim_path = sift_agg_dim_path(root, j.fact, j.dim, j.semi ? SAGG_J_SEMI_EQUI : SAGG_J_INNER_EQUI, 1, &j.fact_attno, (const Var *const *) &j.dim_var);
 		price_probes(root, &j, input_rel, out);

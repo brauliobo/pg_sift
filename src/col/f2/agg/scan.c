@@ -392,6 +392,7 @@ setup_spec(AggScan *s, const int *first)
 		bn->bin = (SiftDateBin) {.stride_us = spec->bin[b].stride_us,.origin = spec->bin[b].origin,.stride_status = spec->bin[b].status};
 		bn->src = s->keyvec[bn->key];
 		bn->out = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * sizeof(int64) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
+		bn->nulls = palloc0(SIFT_VEC_WORDS * sizeof(uint64));
 		s->keyvec[bn->key] = &bn->vec;
 	}
 }
@@ -464,9 +465,12 @@ sift_f2_agg_bin_keys(AggScan *s, const SiftBatchSel *bs)
 		AggBin	   *b = &s->bins[i];
 		uint32		err_row;
 
-		sift_datebin_raise(sift_datebin_batch(&b->bin, bs, b->src, b->out, &err_row));
+		if (bs->n_active > 0)
+			sift_datebin_raise(sift_datebin_batch(&b->bin, bs, b->src, b->out, &err_row));
 		b->vec = *b->src;
 		b->vec.data = b->out;
+		b->vec.valid = bs->n_active > 0 ? b->vec.valid : b->nulls;
+		b->vec.all_valid &= bs->n_active > 0;
 	}
 }
 
