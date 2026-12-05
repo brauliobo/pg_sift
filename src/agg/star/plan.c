@@ -611,6 +611,8 @@ guessed_keys(PlannerInfo *root, RelOptInfo *fact, const StarDim *dims, int nd, d
 static bool
 fact_connects(const RelOptInfo *fact)
 {
+	if (fact->part_scheme != NULL)
+		return true;
 	foreach_ptr(IndexOptInfo, ix, fact->indexlist)
 	{
 		const SiftStoreOps *ops = sift_store_ops_for_oid(ix->indexoid, false);
@@ -623,7 +625,7 @@ fact_connects(const RelOptInfo *fact)
 
 /*
  * a plan of the output already costs no more than a star of this fact pays to read its lookups alone, before and in all, and gives the order the statement wants: no path of the star can win.
- * A forced star is priced below its reads, and a fact that may answer a lookup by its flags reads none for sure.
+ * A forced star is priced below its reads, a disabled plan does not compete on cost, and a fact that may answer a lookup by its flags (or a partitioned fact, whose leaves may) reads none for sure.
  */
 static bool
 dims_dominated(PlannerInfo *root, const RelOptInfo *fact, const StarDim *dims, int nd, const RelOptInfo *output_rel)
@@ -635,7 +637,11 @@ dims_dominated(PlannerInfo *root, const RelOptInfo *fact, const StarDim *dims, i
 	for (int d = 0; d < nd; d++)
 		reads += sift_agg_dim_cost(dims[d].path);
 	foreach_ptr(Path, p, output_rel->pathlist)
-		if (p->total_cost <= reads && pathkeys_contained_in(root->query_pathkeys, p->pathkeys))
+		if (
+#if PG_VERSION_NUM >= 180000
+			p->disabled_nodes == 0 &&
+#endif
+			p->total_cost <= reads && pathkeys_contained_in(root->query_pathkeys, p->pathkeys))
 			return true;
 	return false;
 }

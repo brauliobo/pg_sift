@@ -405,11 +405,14 @@ zone_ndv(const SiftColCardStats *cs, const SiftCardZone *z, uint32 nrows)
 {
 	const double width = (double) z->max - (double) z->min + 1.0,
 				rows = Max((double) nrows - (double) z->nnull, 1.0);
-	double		d = width;
+	double		d = width,
+				cap = Min(width, rows);
 
 	if ((cs->flags & (SIFT_CSTAT_HAS_NDV | SIFT_CSTAT_HAS_RANGE)) == (SIFT_CSTAT_HAS_NDV | SIFT_CSTAT_HAS_RANGE))
 		d = width * Max(cs->ndv_est, 1.0) / Max((double) cs->max_i64 - (double) cs->min_i64 + 1.0, 1.0);
-	return Min(Max(d, 1.0), Min(width, rows));
+	if (cs->flags & SIFT_CSTAT_HAS_NDV)
+		cap = Min(cap, Max(cs->ndv_est, 1.0));
+	return Min(Max(d, 1.0), cap);
 }
 
 /*
@@ -420,12 +423,14 @@ static double
 param_list_hit(const SiftColCardStats *cs, const SiftCardZone *z, uint32 nrows)
 {
 	const double ndv = (cs->flags & SIFT_CSTAT_HAS_NDV) ? Max(cs->ndv_est, 1.0) : 0;
+	double		d;
 
 	if (z->nnull >= nrows)
 		return 0;
 	if (ndv == 0 || !(cs->flags & SIFT_CSTAT_HAS_RANGE))
 		return 1;
-	return 1.0 - pow(1.0 - zone_ndv(cs, z, nrows) / ndv, Min(PARAM_IN_MAX, ndv * PARAM_IN_FRACTION));
+	d = zone_ndv(cs, z, nrows);
+	return d >= ndv ? 1.0 : 1.0 - pow(Max(0.0, 1.0 - d / ndv), Min(PARAM_IN_MAX, ndv * PARAM_IN_FRACTION));
 }
 
 /* the zone tells the predicate of every row of the granule: one value and no NULL for a comparison, every document or none for a key test */

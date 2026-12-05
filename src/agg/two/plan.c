@@ -599,6 +599,7 @@ fold_cost(const TwoPlan *t, List *having, double cells, double groups)
 	cost_qual_eval(&join, list_concat_copy(t->spine.match_quals, t->spine.post_quals), t->root);
 	cost_qual_eval(&test, having, t->root);
 	groups /= having == NIL ? 1.0 : Max(sift_agg_quals_sel(t->root, having, 0), 1.0 / Max(cells, 1.0));
+	groups = Min(groups, Max(cells, 1.0));
 	return join.startup + test.startup + cells * join.per_tuple + groups * test.per_tuple +
 		sift_agg_group_spill_cost(t->spec, groups, cells, &need);
 }

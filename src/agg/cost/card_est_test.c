@@ -5,7 +5,8 @@
  * the first column), then estimates the predicates written as text; the SQL test holds the estimate to the rows that the same predicates select in the table.
  *
  * The predicates, separated by ';': `c1 = 5`, `c1 in 1,2,3`, `c1 >= 3`, `c1 <= 9`, `c1 between 3 9`, `c2 isnull`, `c2 notnull`, `doc exists`, `doc absent`,
- * `c0 scope 1,2` and `win 10 20` (the partitions that overlap the values 10 to 20 of c0).
+ * `c1 in $` (= ANY of a parameter array), `c0 scope 1,2`, `win 10 20` (the partitions that overlap the values 10 to 20 of c0) and `stats c1 1.6 0 2` (the distinct values
+ * and the range the statistics of c1 claim, as sampled or stale statistics would, in place of those of the arrays).
  */
 #include "postgres.h"
 
@@ -158,15 +159,26 @@ parse_list(const char *s, uint32 *n)
 }
 
 static void
-parse_pred(char *text, SiftCardPred *p, SiftCardQuery *q)
+parse_pred(char *text, SiftCardPred *p, SiftCardQuery *q, SiftColCardStats *cs)
 {
 	char		col[16],
 				op[16],
 				a[256],
-				b[64];
-	int			n = sscanf(text, " %15s %15s %255s %63s", col, op, a, b);
+				b[64],
+				c[64];
+	int			n = sscanf(text, " %15s %15s %255s %63s %63s", col, op, a, b, c);
 
 	memset(p, 0, sizeof(*p));
+	if (!strcmp(col, "stats") && n == 5)
+	{
+		SiftColCardStats *st = &cs[op[1] - '0'];
+
+		st->ndv_est = strtod(a, NULL);
+		st->min_i64 = strtoll(b, NULL, 10);
+		st->max_i64 = strtoll(c, NULL, 10);
+		p->kind = (SiftCardPredKind) -1;
+		return;
+	}
 	if (!strcmp(col, "win"))
 	{
 		q->has_window = true;
@@ -186,12 +198,10 @@ parse_pred(char *text, SiftCardPred *p, SiftCardQuery *q)
 		p->kind = SCP_KEY_ABSENT;
 	else if (n >= 3 && (!strcmp(op, "=") || !strcmp(op, "in") || !strcmp(op, "scope")))
 	{
-		uint32		nv;
-		int64	   *v = parse_list(a, &nv);
-
 		p->kind = !strcmp(op, "=") ? SCP_EQ : !strcmp(op, "in") ? SCP_IN : SCP_SCOPE_IN;
-		p->vals = (const uint64 *) v;
-		p->nvals = nv;
+		p->unknown_len = p->kind == SCP_IN && !strcmp(a, "$");
+		if (!p->unknown_len)
+			p->vals = (const uint64 *) parse_list(a, &p->nvals);
 	}
 	else if (n >= 3)
 	{
@@ -369,7 +379,7 @@ sift_test_card_est(PG_FUNCTION_ARGS)
 	q.lead_col = 0;
 	for (tok = strtok_r(pred_text, ";", &save); tok && np < SIFT_CARD_MAX_PREDS; tok = strtok_r(NULL, ";", &save))
 	{
-		parse_pred(tok, &preds[np], &q);
+		parse_pred(tok, &preds[np], &q, cs);
 		if (preds[np].kind != (SiftCardPredKind) -1)
 			np++;
 	}
