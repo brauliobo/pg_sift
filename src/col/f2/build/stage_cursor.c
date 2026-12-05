@@ -383,7 +383,7 @@ sift_f2_stage_chunk_scratch(const SiftPartSpec *spec, uint32 nrows, uint32 ndels
 		MAXALIGN((Size) nrows * sizeof(uint64)) +
 		MAXALIGN((Size) nrows * sizeof(uint32)) * 2 +
 		MAXALIGN((Size) ndels * sizeof(SiftF2StageDel)) +
-		(Size) spec->ncols * (MAXALIGN((Size) (nrows + 1) * sizeof(uint32)) + MAXALIGN((Size) nrows * 24) + 64) +
+		(Size) spec->ncols * (MAXALIGN(((Size) nrows + 1) * sizeof(uint32)) + MAXALIGN((Size) nrows * 24) + 64) +
 		(spec->parent != NULL ? (Size) raw_len * 2 : 0) + 512;
 }
 

@@ -666,6 +666,8 @@ stage_close(SiftF2Stage *st, void (*close_file) (BufFile *volatile *))
 #endif
 	for (int b = 0; st->spill_buckets != NULL && b < st->nbuckets; b++)
 		close_file(&st->spill_buckets[b]);
+	for (int r = 0; r < 2; r++)
+		close_file(&st->reduce.files[r]);
 	if (st->p1 != NULL)
 	{
 		sift_p1_summary_free(st->p1);

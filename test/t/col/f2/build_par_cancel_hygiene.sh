@@ -57,8 +57,10 @@ check "the leader stopped with the terminated worker's error within 5 s (killed=
 	test "${killed:-0}" -eq 1 -a "$elapsed_ms" -lt 5000 -a -n "$msg"
 wait_for "[[ \$(sql pch \"SELECT count(*) FROM pg_stat_activity WHERE application_name = 'pch_build'\") == 0 ]]" 20
 check "no worker of the build is left" test "$(sql pch "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'pch_build'")" -eq 0
+# the cache of an object store tier lives in pgsql_tmp across sessions by design (scripts/mem/leakcheck.sh): a pooled lane may hold one of an earlier job
 check "no temp file is left (pg_ls_tmpdir, pgsql_tmp)" \
-	test "$(sql pch "SELECT (SELECT count(*) FROM pg_ls_tmpdir()) + (SELECT count(*) FROM pg_ls_dir('base/pgsql_tmp', true, false))")" -eq 0
+	test "$(sql pch "SELECT (SELECT count(*) FROM pg_ls_tmpdir()) + (SELECT count(*) FROM pg_ls_dir('base/pgsql_tmp', true, false) f
+		WHERE f NOT LIKE 'pgsql\_tmp\_sift\_tier.%')")" -eq 0
 
 sql pch "$SETUP" "CREATE INDEX facts_idx ON facts $SPEC" >/dev/null
 check "the build run again succeeds" test "$(sql pch "SELECT count(*) FROM pg_class WHERE relname = 'facts_idx'")" -eq 1

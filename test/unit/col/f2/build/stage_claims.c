@@ -150,16 +150,16 @@ test_merge_fanin(void)
 
 /* A parallel direct-spill stage of one partition whose slices go to the spill file of worker 0 */
 static SiftF2Stage *
-spill_stage(Size budget)
+spill_stage(Size budget, int nslices)
 {
 	SiftF2Stage *st = palloc0(sizeof(SiftF2Stage));
 
 	*st = (SiftF2Stage) {
 		.f = &rel,.nparts = 1,.budget = budget,.parallel = true,.direct_spill = true,.keys_cover_order = true,.nparticipants = 1,
-		.fileset = palloc0(sizeof(SharedFileSet)),.cx = CurrentMemoryContext,.nbuckets = 1,.caplocal = NSLICES
+		.fileset = palloc0(sizeof(SharedFileSet)),.cx = CurrentMemoryContext,.nbuckets = 1,.caplocal = nslices
 	};
 	st->spill_buckets = palloc0(sizeof(BufFile *));
-	st->local = palloc(NSLICES * sizeof(StageLocalSlice));
+	st->local = palloc((Size) nslices * sizeof(StageLocalSlice));
 	st->part_head = palloc0(sizeof(int));
 	st->part_head[0] = -1;
 	st->in_ram_bytes = palloc0(sizeof(Size));
@@ -167,17 +167,17 @@ spill_stage(Size budget)
 	return st;
 }
 
-/* Slice j holds the rows j, j + NSLICES, ...: past the key, wide values of four repeating ones, so its chunks compress well over 4 to 1 */
+/* Slice j holds the rows j, j + nslices, ...: past the key, wide values of four repeating ones, so its chunks compress well over 4 to 1 */
 static void
-flush_slices(SiftF2Stage *st)
+flush_slices(SiftF2Stage *st, int nslices, int nrows)
 {
-	for (int j = 0; j < NSLICES; j++)
+	for (int j = 0; j < nslices; j++)
 	{
 		SiftRowBuf *rb = sift_rowbuf_new(&rel.spec);
 
-		for (int r = 0; r < SIFT_STAGE_CHUNK_ROWS; r++)
+		for (int r = 0; r < nrows; r++)
 		{
-			int64		v = (int64) r * NSLICES + j;
+			int64		v = (int64) r * nslices + j;
 			uint64		be = pg_hton64((uint64) v);
 			uint8		key[SIFT_BOUND_BYTES] = {0};
 			SiftCell	cells[NCOLS] = {{.i = v}};
@@ -215,7 +215,7 @@ open_cursor(SiftF2Stage *st, const SiftF2StageSlice *s, const StageReduce *rd, S
 static void
 test_compressible_fanin_fits_budget(void)
 {
-	SiftF2Stage *st = spill_stage((Size) 40 << 20);
+	SiftF2Stage *st = spill_stage((Size) 40 << 20, NSLICES);
 	SiftF2StageSlice slices[NSLICES];
 	StageSliceCursor *cur[NSLICES];
 	StringInfoData comp;
@@ -223,7 +223,7 @@ test_compressible_fanin_fits_budget(void)
 	size_t		base;
 	size_t		at_fanin = 0;
 
-	flush_slices(st);
+	flush_slices(st, NSLICES, SIFT_STAGE_CHUNK_ROWS);
 	SIFT_CHECKF(st->nlocal == NSLICES, "%d slices staged", st->nlocal);
 	for (int i = 0; i < NSLICES; i++)
 	{
@@ -261,6 +261,7 @@ test_compressible_fanin_fits_budget(void)
 				pgshim_live_bytes() - base);
 	for (int i = 0; i < NSLICES; i++)
 		sift_f2_stage_cursor_close(cur[i]);
+	BufFileDeleteFileSet(&st->fileset->fs, "f2_b00_w00", false);
 	pgshim_reset();
 }
 
@@ -268,7 +269,7 @@ test_compressible_fanin_fits_budget(void)
 static void
 test_reduce_shares_spill_handles(void)
 {
-	SiftF2Stage *st = spill_stage((Size) 40 << 20);
+	SiftF2Stage *st = spill_stage((Size) 40 << 20, NSLICES);
 	SiftF2StageSlice slices[NSLICES];
 	StageReduce rd = {0};
 	StringInfoData comp;
@@ -277,7 +278,7 @@ test_reduce_shares_spill_handles(void)
 	int			k;
 
 	max_safe_fds = 20;
-	flush_slices(st);
+	flush_slices(st, NSLICES, SIFT_STAGE_CHUNK_ROWS);
 	for (int i = 0; i < NSLICES; i++)
 		slices[i] = st->local[i].s;
 	SIFT_CHECK(sift_f2_stage_own_fds(st->budget, 60) == 10);
@@ -312,6 +313,30 @@ test_reduce_shares_spill_handles(void)
 	pgshim_reset();
 }
 
+/* Many tiny slices narrow the fan-in after a pass that carried reduce slices: those move out of the slot the next pass writes */
+static void
+test_reduce_narrowing_fanin_moves_carried_slices(void)
+{
+	const int	nslices = 480;
+	SiftF2Stage *st = spill_stage((Size) 2000 * 1024, nslices);
+	SiftF2StageSlice *slices = palloc((Size) nslices * sizeof(SiftF2StageSlice));
+	StageReduce rd = {0};
+	uint64		rows = 0;
+	int			k;
+
+	flush_slices(st, nslices, 15);
+	for (int i = 0; i < nslices; i++)
+		slices[i] = st->local[i].s;
+	k = sift_f2_stage_reduce(st, CurrentMemoryContext, slices, nslices, 20, no_groups, &rd);
+	for (int i = 0; i < k; i++)
+		rows += slices[i].nrows;
+	SIFT_CHECKF(k <= sift_f2_stage_merge_fanin(st, slices, k, true) && rows == (uint64) nslices * 15, "%d slices keep %" PRIu64 " rows", k, rows);
+	for (int r = 0; r < 2; r++)
+		BufFileClose(rd.files[r]);
+	BufFileDeleteFileSet(&st->fileset->fs, "f2_b00_w00", false);
+	pgshim_reset();
+}
+
 static void
 test_own_fds(void)
 {
@@ -334,6 +359,7 @@ main(void)
 	test_own_fds();
 	test_compressible_fanin_fits_budget();
 	test_reduce_shares_spill_handles();
+	test_reduce_narrowing_fanin_moves_carried_slices();
 	printf("stage claims: bucket by bucket heaviest first, single-pass fan-in, own handles under max_safe_fds, decoded cursors in budget, shared handles\n");
 	return sift_check_summary();
 }
