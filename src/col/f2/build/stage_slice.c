@@ -598,7 +598,7 @@ encode_chunk(const SiftRowBuf *rb, const int *perm, int lo, int hi, int row_base
 	appendBinaryStringInfo(payloads, raw->data, raw->len);
 }
 
-void
+Size
 sift_f2_stage_encode_slice_perm(const SiftRowBuf *rb, const int *perm, int lo, int hi, const SiftPartSpec *spec pg_attribute_unused(),
 								const SiftF2StageDel *dels, int ndels, StringInfo out)
 {
@@ -611,6 +611,7 @@ sift_f2_stage_encode_slice_perm(const SiftRowBuf *rb, const int *perm, int lo, i
 	StageSliceHdr shdr = {.magic = STAGE_SLICE_MAGIC,.nrows = (uint32) total_rows,.ndels = (uint32) ndels};
 	int			nchunks = 0;
 	int			d_at = 0;
+	Size		raw_len = 0;
 
 	initStringInfo(&raw);
 	initStringInfo(&comp_tmp);
@@ -637,7 +638,8 @@ sift_f2_stage_encode_slice_perm(const SiftRowBuf *rb, const int *perm, int lo, i
 			hdr_cap = Max(hdr_cap * 2, nchunks + 1);
 			hdrs = repalloc(hdrs, (Size) hdr_cap * sizeof(StageChunkHdr));
 		}
-		encode_chunk(rb, perm, c_lo, c_hi, lo, dels + d_start, d_at - d_start, &raw, &comp_tmp, &hdrs[nchunks++], &payloads);
+		encode_chunk(rb, perm, c_lo, c_hi, lo, dels + d_start, d_at - d_start, &raw, &comp_tmp, &hdrs[nchunks], &payloads);
+		raw_len += hdrs[nchunks++].raw_len;
 		c_lo = c_hi;
 	}
 	shdr.nchunks = (uint32) nchunks;
@@ -649,6 +651,7 @@ sift_f2_stage_encode_slice_perm(const SiftRowBuf *rb, const int *perm, int lo, i
 	pfree(raw.data);
 	pfree(comp_tmp.data);
 	pfree(payloads.data);
+	return raw_len;
 }
 
 void
