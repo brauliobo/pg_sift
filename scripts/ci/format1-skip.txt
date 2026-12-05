@@ -201,3 +201,5 @@ tap-shell-table/vacuum_unsettled_deleter tap-shell-table/vm
 installcheck-agg/planner_jsonb_cte
 # Format 1 prices the equality-and-bounds join above the stock plan; the parity is the same, the scan it asserts is Format 2
 installcheck-agg/plan/track_a_complex_joins
+# The SOTA end-to-end suite builds a scope, a BM25 index and native tables on one fixture, and asserts the Format 2 plans of each phase.
+installcheck-agg/sota_* tap-shell-agg/sota_plan_latency
