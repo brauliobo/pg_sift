@@ -20,6 +20,7 @@
 #include "table/f2/tbl.h"
 #include "core/cachebudget.h"
 #include "core/catname.h"
+#include "core/errctx.h"
 #include "core/host.h"
 
 /* The part map a slot reads the patches of its rows from, kept across the rows of a partition: given back when the slot goes or its memory does (the holder lives in the slot's own context, which is what ends on an error) */
@@ -328,19 +329,26 @@ is_decoded_ahead(const SiftF2Slot *ss, int a)
 	return (ss->decoded_ahead[(a - 1) / 64] & (UINT64CONST(1) << ((a - 1) % 64))) != 0;
 }
 
-/* Attributes from..to of the row, decoded in the row context; a column the granule decoded whole is charged to the cache */
+/* Attributes from..to of the row, decoded in the row context under the table's error scope (the slot is read after the scan that filled it returned); a column the granule decoded whole is charged to the cache */
 static void
 fill_atts(SiftF2Slot *ss, int from, int to)
 {
 	TupleTableSlot *slot = &ss->base.base;
-	const CellSource src = slot_source(ss);
-	MemoryContext old = MemoryContextSwitchTo(ss->rowcx);
+	CellSource	src;
+	MemoryContext old;
 	bool		decoded = false;
+	SiftErrCtx	ctx;
 
+	if (from > to)
+		return;
+	src = slot_source(ss);
+	sift_errctx_push(&ctx, RelationGetRelid(ss->rel));
+	old = MemoryContextSwitchTo(ss->rowcx);
 	for (int a = from; a <= to; a++)
 		if (!is_decoded_ahead(ss, a))
 			decoded |= fill_att(ss->rel, ss->store, &src, ss->gm, slot, a, ss->rowcx);
 	MemoryContextSwitchTo(old);
+	sift_errctx_pop(&ctx);
 	if (decoded && ss->gb != NULL && ss->gb->cached)
 		(void) sift_cache_commit();
 }
@@ -389,8 +397,11 @@ f2_slot_getsysattr(TupleTableSlot *slot, int attnum, bool *isnull)
 	if (!ss->sysattrs.found || ss->sysattr_snap != snap || ss->sysattr_cid != cid)
 	{
 		Relation	rel = sift_relation_get(slot->tts_tableOid);
+		SiftErrCtx	ctx;
 
+		sift_errctx_push(&ctx, slot->tts_tableOid);
 		ss->sysattrs = sift_row_sysattr_read(rel, sift_tbl_tid_pack(&slot->tts_tid), snap);
+		sift_errctx_pop(&ctx);
 		ss->sysattr_snap = snap;
 		ss->sysattr_cid = cid;
 		SIFT_INVARIANT(ss->sysattrs.found, "the row (%u,%u) of \"%s\" is gone", ItemPointerGetBlockNumberNoCheck(&slot->tts_tid), ItemPointerGetOffsetNumberNoCheck(&slot->tts_tid),

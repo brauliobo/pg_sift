@@ -53,13 +53,16 @@ journal_lineage(Relation index)
 	SiftTombKeys k;
 	uint64		n;
 	SiftDirSnapshot *dir;
+	SiftErrCtx	ctx;
 
 	if (sift_col_rel(index)->journal_known)
 		return sift_col_rel(index)->journal_lineage;
+	sift_errctx_push(&ctx, RelationGetRelid(index));
 	dir = sift_dir_read(index);
 	if (!sift_tomb_peek_keys(index, dir, &k, &n))
 		memset(&k, 0, sizeof(k));
 	sift_dir_free(dir);
+	sift_errctx_pop(&ctx);
 	sift_col_rel(index)->journal_known = true;
 	sift_col_rel(index)->journal_lineage = k.lineage;
 	sift_col_rel(index)->f1->journal_tagatt = SIFT_TOMB_KEYS_TAGATT(k.flags);
@@ -252,6 +255,8 @@ uint64
 sift_conn_enable(Relation heap, Relation index, bool read_after, AttrNumber tag_att)
 {
 	SiftConnGen gen;
+	SiftErrCtx	ctx;
+	uint64		lineage;
 
 	check_key(heap, index);
 	/* a child that was connected before (its dependency is committed) made the journal under the lock, and every writer records since: nothing to hold out */
@@ -267,7 +272,10 @@ sift_conn_enable(Relation heap, Relation index, bool read_after, AttrNumber tag_
 	 * A snapshot taken now sees every write before the lock, and the transactions that write after it have ids from its xmin on (the older ones are over): the journal is complete from that id for
 	 * the stamp of a read under such a snapshot, which the first id after the lock (its own transaction's is below) would refuse.
 	 */
-	return journal_make(heap, index, read_after ? GetLatestSnapshot()->xmin : InvalidTransactionId, tag_att);
+	sift_errctx_push(&ctx, RelationGetRelid(index));
+	lineage = journal_make(heap, index, read_after ? GetLatestSnapshot()->xmin : InvalidTransactionId, tag_att);
+	sift_errctx_pop(&ctx);
+	return lineage;
 }
 
 List *
@@ -577,6 +585,8 @@ changed_by(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot s
 	SiftConnWhy why;
 
 	sift_errctx_push(&ctx, RelationGetRelid(index));
+	if (tags != NULL)
+		tags->journal = &ctx;
 	why = changed_keys(heap, index, stamp, snap, cap, adds, moved_only, tags, out);
 	sift_errctx_pop(&ctx);
 	return why;
@@ -679,7 +689,9 @@ tag_wanted(SiftConnTags *tags, const SiftTombLog *log, uint16 flags)
 		void		(*fill) (SiftConnTags *, void *) = tags->fill;
 
 		tags->fill = NULL;
+		sift_errctx_pop(tags->journal);
 		fill(tags, tags->arg);
+		sift_errctx_push(tags->journal, tags->journal->relid);
 	}
 	return tags->all || (tags->map[tag / 8] & (1 << (tag % 8))) != 0;
 }

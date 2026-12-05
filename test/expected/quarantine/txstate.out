@@ -194,6 +194,7 @@ CONTEXT:  sift index "public.tc_idx"
 ERROR:  sift index "tu_idx" is corrupted
 DETAIL:  Block 2: expected page type 6 generation 1, found type 9 generation 1.
 HINT:  REINDEX INDEX public.tu_idx rebuilds it from the table.
+CONTEXT:  sift index "public.tu_idx"
 ERROR:  division by zero
 ERROR:  division by zero
 SELECT count(*) AS indexes_out_of_service FROM sift.quarantine;
