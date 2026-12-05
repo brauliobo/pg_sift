@@ -816,12 +816,20 @@ bm25_verify(SiftCheck *ck, Relation index, bool heapallindexed)
 	MemoryContextDelete(bv->cxt);
 }
 
+/* A verify holds the maintenance lock: a role that only reads must not hold maintenance back, nor lock the index or learn whether it is ready */
+static Relation
+open_maintained(Oid indexoid)
+{
+	sift_inspect_expect(sift_rel_must_exist(indexoid), "sift", NULL);
+	sift_check_maintain(indexoid);
+	return open_sift(indexoid, NULL);
+}
+
 static Datum
 bm25_verify_sql(PG_FUNCTION_ARGS)
 {
-	Relation	index = open_sift(PG_GETARG_OID(0), NULL);
+	Relation	index = open_maintained(PG_GETARG_OID(0));
 
-	sift_check_maintain(RelationGetRelid(index));	/* it holds the maintenance lock: a role that only reads must not hold maintenance back */
 	bm25_verify(NULL, index, PG_GETARG_BOOL(1));
 	index_close(index, AccessShareLock);
 	PG_RETURN_VOID();
@@ -830,9 +838,8 @@ bm25_verify_sql(PG_FUNCTION_ARGS)
 void
 sift_bm25_check(SiftCheck *ck, Oid indexoid, bool heapallindexed)
 {
-	Relation	index = open_sift(indexoid, NULL);
+	Relation	index = open_maintained(indexoid);
 
-	sift_check_maintain(RelationGetRelid(index));
 	bm25_verify(ck, index, heapallindexed);
 	index_close(index, AccessShareLock);
 }

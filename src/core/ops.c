@@ -24,6 +24,7 @@
 
 #include "core/cachebudget.h"
 #include "core/catalog.h"
+#include "core/catname.h"
 #include "core/dispatch.h"
 #include "core/sift.h"
 #include "bm25/analyze/analyze.h"
@@ -45,15 +46,17 @@ static object_access_hook_type prev_object_access_hook;
 void
 sift_check_maintain(Oid relid)
 {
-	bool		is_index = get_rel_relkind(relid) == RELKIND_INDEX;
-	Oid			heap = is_index ? IndexGetRelation(relid, false) : relid;
+	Oid			heap = sift_heap_of_rel(relid);
+	bool		missing = false;
 
-	if (pg_class_aclcheck(heap, GetUserId(), ACL_MAINTAIN) != ACLCHECK_OK)
-		ereport(ERROR,
-				(errcode(ERRCODE_INSUFFICIENT_PRIVILEGE),
-				 errmsg("permission denied for %s \"%s\"", is_index ? "index" : "table", get_rel_name(relid)),
-				 errdetail("Only the owner of table \"%s\" or a role with the MAINTAIN privilege on it can do this.",
-						   get_rel_name(heap))));
+	if (pg_class_aclcheck_ext(heap, GetUserId(), ACL_MAINTAIN, &missing) == ACLCHECK_OK)
+		return;
+	if (missing)
+		sift_rel_missing(relid);
+	ereport(ERROR,
+			(errcode(ERRCODE_INSUFFICIENT_PRIVILEGE),
+			 errmsg("permission denied for %s \"%s\"", heap == relid ? "table" : "index", sift_rel_name(relid)),
+			 errdetail("Only the owner of table \"%s\" or a role with the MAINTAIN privilege on it can do this.", sift_rel_name(heap))));
 }
 
 static long

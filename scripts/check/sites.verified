@@ -81,7 +81,7 @@ src/core/errctx.c	sift_index_ident	guarded	the namespace of an open index
 src/core/handler.c	sift_func	guarded	SearchSysCacheList1 returns a list that may be empty; the function loops over its members (n_members) and raises when none matches
 src/core/inspect.c	sift_require_owner	fixed	sift_rel_must_exist runs first in the same expression; the name is only for the error
 src/core/inspect.c	sift_require_select	guarded	pg_class_aclcheck raises 42P01 for a relation that is gone before the name is read; the name is only for the error
-src/core/ops.c	sift_check_maintain	guarded	heap is the heap of an index of the caller's statement, held open; the name is only for the error
+src/core/catname.h	sift_heap_of_rel	guarded	get_rel_relkind gives the NUL kind for a relation that is gone and IndexGetRelation(missing_ok) an invalid OID for an index that is gone: both raise the error of a missing relation (sift_rel_missing)
 src/table/am.c	paths_row_changed	guarded	the OID is read from a row of sift.table_paths and SearchSysCacheExists1 has just found the relation; the statement that changes the row holds the lock of the table it declares paths for, and relation_open raises for a missing one, it never returns NULL
 src/table/f2/options.c	auto_key_attr	guarded	the OID is rd_pkindex of the open table, tested with OidIsValid right above; index_open raises for a missing index, it never returns NULL
 src/table/f2/options.c	sift_tbl_f2_apply_key_order	guarded	the OID is that of the open relation the function is applied to; get_attnum returns InvalidAttrNumber for a name the table lacks and the code right below raises for a == 0

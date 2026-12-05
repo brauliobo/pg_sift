@@ -7,6 +7,7 @@
 #include "access/relation.h"
 #include "catalog/pg_class.h"
 #include "fmgr.h"
+#include "storage/lmgr.h"
 #include "utils/lsyscache.h"
 
 #include "col/am.h"
@@ -53,7 +54,7 @@ require_acl(Oid relid, SiftColSqlFn fn)
 {
 	SiftApiAm	am;
 
-	if (!RELKIND_HAS_STORAGE(get_rel_relkind(relid)) || !sift_api_am_by_oid(get_rel_relam(relid), &am))
+	if (get_rel_relkind(relid) == '\0' || !sift_api_am_by_oid(get_rel_relam(relid), &am))
 		return;
 	if (fn == SIFT_SQL_VERIFY || fn == SIFT_SQL_MAINTAIN || fn == SIFT_SQL_REFRESH)
 		sift_check_maintain(relid);
@@ -76,17 +77,38 @@ dispatch(SiftColSqlFn fn, FunctionCallInfo fcinfo)
 	return ops->sql(fn, fcinfo);
 }
 
-/* Choices and worker history use the directory answer when there is no readable on-disk format; they report on the index, so damage they meet takes it out of service no more than a check does */
+/*
+ * Choices and worker history use the directory answer when there is no readable on-disk format; they report on the index, so damage they meet takes it out of service no more
+ * than a check does. Worker history waits behind no REINDEX, as its workers' probes do not: an index locked away keeps the default format, whose probe answers nothing.
+ */
+static Relation
+open_stored(Oid relid, SiftColSqlFn fn)
+{
+	Relation	rel;
+
+	if (fn == SIFT_SQL_CHOICES)
+		LockRelationOid(relid, AccessShareLock);
+	else if (!ConditionalLockRelationOid(relid, AccessShareLock))
+		return NULL;
+	rel = try_relation_open(relid, NoLock);
+	if (rel == NULL)
+		UnlockRelationOid(relid, AccessShareLock);
+	return rel;
+}
+
 static Datum
 dispatch_stored(SiftColSqlFn fn, FunctionCallInfo fcinfo)
 {
-	Relation	rel = try_relation_open(PG_GETARG_OID(0), AccessShareLock);
+	Oid			relid = PG_GETARG_OID(0);
+	Relation	rel;
 	uint16		major = SIFT_FORMAT_MAJOR;
 	SiftApiAm	am;
 	SiftErrCtx	ctx;
 	Datum		result;
 
-	sift_errctx_push_diagnostic(&ctx, PG_GETARG_OID(0));
+	require_acl(relid, fn);
+	rel = open_stored(relid, fn);
+	sift_errctx_push_diagnostic(&ctx, relid);
 	if (rel != NULL)
 	{
 		if (RELKIND_HAS_STORAGE(rel->rd_rel->relkind) && sift_api_am_of(rel, &am) && am != SIFT_API_BM25)
