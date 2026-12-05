@@ -174,6 +174,15 @@ SELECT pg_temp.raises('WITH c AS (' || :'cte_raise' || ', random() AS r ' || :'c
 SELECT pg_temp.raises('WITH c AS (' || :'cte_raise' || ' ' || :'cte_from' || ' FOR UPDATE' || :'cte_read') AS for_update;
 SELECT pg_temp.raises('WITH c AS NOT MATERIALIZED (' || :'cte_raise' || ' ' || :'cte_from' || ' FOR UPDATE' || :'cte_read') AS for_update_not_materialized;
 SELECT pg_temp.raises('WITH c AS NOT MATERIALIZED (' || :'cte_raise' || ' FROM (SELECT * FROM facts FOR SHARE) ff JOIN dims dd ON dd.id = ff.dim_id' || :'cte_read') AS nested_for_share;
+-- a CTE read twice that reads an outer recursive CTE is a CTE Scan, also through a CTE PostgreSQL inlines into it first (a sibling, one of an outer WITH, a chain of them)
+\set sr_raise 'SELECT ff.id, dd.enabled, 1 / (ff.id * 0) AS boom'
+\set sr_twice 'SELECT b1.id + 1 FROM b b1 JOIN b b2 ON b1.id = b2.id'
+\set sr_read ') SELECT f.dim_id, count(*) FROM facts f JOIN links l ON l.member_id = f.member_id WHERE l.group_id = 3 AND l.deleted_at IS NULL AND f.dim_id IN (SELECT id FROM r) GROUP BY 1'
+SELECT pg_temp.raises('WITH RECURSIVE r AS (SELECT 1 AS id UNION ALL (WITH b AS NOT MATERIALIZED (' || :'sr_raise' || ' FROM r JOIN facts ff ON ff.id = r.id JOIN dims dd ON dd.id = ff.dim_id WHERE r.id < 2) ' || :'sr_twice' || ')' || :'sr_read') AS selfref_direct;
+SELECT pg_temp.raises('WITH RECURSIVE r AS (SELECT 1 AS id UNION ALL (WITH a AS (SELECT id FROM r WHERE id < 2), b AS NOT MATERIALIZED (' || :'sr_raise' || ' FROM a JOIN facts ff ON ff.id = a.id JOIN dims dd ON dd.id = ff.dim_id) ' || :'sr_twice' || ')' || :'sr_read') AS selfref_through_sibling;
+SELECT pg_temp.raises('WITH RECURSIVE r AS (SELECT 1 AS id UNION ALL (WITH a AS (SELECT id FROM r WHERE id < 2) SELECT s.x FROM (WITH b AS NOT MATERIALIZED (' || :'sr_raise' || ' FROM a JOIN facts ff ON ff.id = a.id JOIN dims dd ON dd.id = ff.dim_id) ' || :'sr_twice' || ') s(x))' || :'sr_read') AS selfref_through_outer_with;
+SELECT pg_temp.raises('WITH RECURSIVE r AS (SELECT 1 AS id UNION ALL (WITH a0 AS (SELECT id FROM r WHERE id < 2), a AS (SELECT id FROM a0) SELECT s.x FROM (WITH b AS NOT MATERIALIZED (' || :'sr_raise' || ' FROM a JOIN facts ff ON ff.id = a.id JOIN dims dd ON dd.id = ff.dim_id) ' || :'sr_twice' || ') s(x))' || :'sr_read') AS selfref_through_chain;
+SELECT pg_temp.raises('WITH RECURSIVE r AS (SELECT 1 AS id UNION ALL (WITH a AS MATERIALIZED (SELECT id FROM r WHERE id < 2), b AS NOT MATERIALIZED (' || :'sr_raise' || ' FROM a JOIN facts ff ON ff.id = a.id JOIN dims dd ON dd.id = ff.dim_id) ' || :'sr_twice' || ')' || :'sr_read') AS selfref_sibling_materialized;
 
 -- 7. the two paths of a LEFT JOIN (a member granted directly, or through its group) with COALESCE(...) IS NOT NULL
 CREATE TABLE groups (id int PRIMARY KEY, tenant_id int NOT NULL, member_id int, group_id int, deleted_at timestamptz, CHECK (member_id IS NULL OR group_id IS NULL)) WITH (autovacuum_enabled = false);
