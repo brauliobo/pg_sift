@@ -268,8 +268,8 @@ safe_int_divisor(const char *name, List *args)
 }
 
 /*
- * Functions that raise an error for some values of their input (a zero divisor, a negative root, a text that is no number); a sub-plan or init plan may raise too (more than
- * one row), where a sub-select that is an EXISTS, an IN or an ARRAY raises only through what it contains, which is walked.
+ * Functions that raise an error for some values of their input (a zero divisor, a negative root, a text that is no number, a domain check, a JSON query); a sub-plan or
+ * init plan may raise too (more than one row), where a sub-select that is an EXISTS, an IN or an ARRAY raises only through what it contains, which is walked.
  */
 static bool
 raising_walker(Node *n, void *context)
@@ -285,7 +285,7 @@ raising_walker(Node *n, void *context)
 		return false;
 	if (IsA(n, Query))
 		return query_tree_walker((Query *) n, raising_walker, context, 0);
-	if (IsA(n, CoerceViaIO) || (context && (IsA(n, SubPlan) || (IsA(n, Param) && ((Param *) n)->paramkind == PARAM_EXEC))))
+	if (IsA(n, CoerceViaIO) || IsA(n, CoerceToDomain) || IsA(n, JsonExpr) || (context && (IsA(n, SubPlan) || (IsA(n, Param) && ((Param *) n)->paramkind == PARAM_EXEC))))
 		return true;
 	if (context && IsA(n, SubLink) && (((SubLink *) n)->subLinkType == EXPR_SUBLINK || ((SubLink *) n)->subLinkType == ROWCOMPARE_SUBLINK))
 		return true;
