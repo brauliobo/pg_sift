@@ -298,6 +298,8 @@ emit_late_pair(UnRun *u, const SiftVec *fact, const SiftVec *ev, uint32 row, uin
 	if (u->x->late_joined)
 		ThrowErrorData(err);
 	g = sift_un_late_pair_gate(u->pipe, &u->x->elem, &di, on, off);
+	for (int j = 0; u->pipe->gate->derive_on != NULL && j < di.nderive; j++)
+		on[j] &= u->pipe->gate->derive_on[j];
 	g.reach = reach_late;
 	g.reach_arg = &lp;
 	u->pidx[0] = row;
@@ -353,12 +355,20 @@ heap_row_reads(UnRun *u, uint32 row)
 		heap_read(u, p, row);
 }
 
-/* the same, the data exception of a read held in *err (made in the context of the call), of the column *col, for the row to raise in the join as sift_un_late_row_gate says */
-static void
-held_row_reads(UnRun *u, uint32 row, ErrorData **err, int *col)
+/*
+ * the same, the data exception of each read held for its column (made in the context of the call), for the row to raise in the join as sift_un_late_row_gate says: NULL when no read raised, else
+ * [ncols] the first error of each column (NULL: none)
+ */
+static ErrorData **
+held_row_reads(UnRun *u, uint32 row)
 {
-	for (int p = 0; *err == NULL && p < 2 * u->ncols; p++)
+	ErrorData **read = palloc0(Max(u->ncols, 1) * sizeof(ErrorData *));
+	bool		any = false;
+
+	for (int p = 0; p < 2 * u->ncols; p++)
 	{
+		if (read[p % u->ncols] != NULL)
+			continue;
 		SIFT_PG_TRY_QUIET();
 		{
 			heap_read(u, p, row);
@@ -367,12 +377,13 @@ held_row_reads(UnRun *u, uint32 row, ErrorData **err, int *col)
 		{
 			if (ERRCODE_TO_CATEGORY(geterrcode()) != ERRCODE_DATA_EXCEPTION)
 				PG_RE_THROW();
-			*err = CopyErrorData();
-			*col = p % u->ncols;
+			read[p % u->ncols] = CopyErrorData();
+			any = true;
 			FlushErrorState();
 		}
 		SIFT_PG_END_TRY_QUIET();
 	}
+	return any ? read : NULL;
 }
 
 /*
@@ -437,17 +448,48 @@ heap_next(UnRun *u, HeapElems *h, SiftVec *ev)
 	return n;
 }
 
-/* the row of an EXISTS whose function raised, or whose read of column col raised (-1: none): one pair with no element, which raises the error as sift_un_late_row_gate says */
-static void
+/*
+ * the row of an EXISTS whose function raised, or whose read of column col raised (-1: none): one pair with no element, which raises the error as sift_un_late_row_gate says; the conditions of
+ * its gate
+ */
+static uint32
 emit_late_row(UnRun *u, const SiftVec *fact, const SiftVec *ev, uint32 row, ErrorData *err, int col)
 {
 	const SiftUnDeriveIns di = derive_ins(u);
 	bool		on[SIFT_AGG_MAX_DERIVE];
 	const SiftAggPipeGate g = sift_un_late_row_gate(u->pipe, &di, err, col, on);
 
-	u->pidx[0] = row;
-	u->eidx[0] = SIFT_GATHER_NONE;
-	emit_gated(u, fact, ev, &g);
+	if (!g.raising || g.conds != 0)
+	{
+		u->pidx[0] = row;
+		u->eidx[0] = SIFT_GATHER_NONE;
+		emit_gated(u, fact, ev, &g);
+	}
+	return g.conds;
+}
+
+/*
+ * the reads of the row that raised (read[c]: column c), each one pair with no element that raises its error where PostgreSQL meets it: true when no group reads a column that raised, so the
+ * pairs of the row go on, with on[k] the derivations that read none of those columns (PostgreSQL computes them with the cast, and no pair reaches them)
+ */
+static bool
+late_reads(UnRun *u, const SiftVec *fact, uint32 row, ErrorData *const *read, bool *on)
+{
+	const SiftUnDeriveIns di = derive_ins(u);
+	SiftVec		none[SIFT_AGG_XELEM_COLS] = {0};
+	bool		keep = true;
+
+	for (int c = 0; c < u->nel; c++)
+		none[c].type = u->st[0].etype[c];
+	for (int k = 0; k < di.nderive; k++)
+		on[k] = true;
+	for (int c = 0; c < u->ncols; c++)
+		if (read[c] != NULL)
+		{
+			keep &= !(emit_late_row(u, fact, none, row, read[c], c) & SIFT_AGG_RAISE_GROUPS);
+			sift_un_derive_clear(&di, c, on);
+		}
+	return keep;
 }
 
 /* the pairs of the chunk a row whose read raised would make: the elements the quals of the element keep, and the members whose cast raised */
@@ -462,26 +504,24 @@ chunk_kept(const uint64 *keep, ErrorData *const *late, uint32 nel)
 }
 
 /*
- * the pairs of the heap row the quals of the table keep: the array of the pairs taken apart, a chunk at a time. read: the error of a read of column read_col of the row (NULL: none), which
- * PostgreSQL meets after the quals of the element: the row raises it as one pair at the end of the join when some element passes them, else nothing
+ * the elements of the heap row the quals of the table keep, a chunk at a time into ev: their pairs (count: only how many the row would make, chunk_kept) in *kept. false when the function of its
+ * EXISTS raised, which its pair raises
  */
-static void
-heap_pairs(UnRun *u, const SiftVec *fact, uint32 row, ErrorData *read, int read_col)
+static bool
+heap_chunks(UnRun *u, const SiftVec *fact, uint32 row, bool count, SiftVec *ev, uint32 *kept)
 {
-	SiftVec		ev[SIFT_AGG_XELEM_COLS] = {0};
 	HeapElems	h;
-	uint32		kept = 0;
 	uint32		nel;
-
 	ErrorData  *err = NULL;
 
+	*kept = 0;
 	for (int c = 0; c < u->nel; c++)
 		ev[c].type = u->st[0].etype[c];
 	heap_open(u, 0, &h, u->x->elem.semi ? &err : NULL);
 	if (err != NULL)
 	{
 		emit_late_row(u, fact, ev, row, err, -1);
-		return;
+		return false;
 	}
 	MemoryContextSwitchTo(u->ccx);
 	while ((nel = heap_next(u, &h, ev)) > 0)
@@ -489,11 +529,19 @@ heap_pairs(UnRun *u, const SiftVec *fact, uint32 row, ErrorData *read, int read_
 		ErrorData **late;
 		const uint64 *keep = sift_agg_late_keep(u->probe, u->eev, u->st[0].rec, u->econtext, u->ccx, ev, nel, &late);
 
-		kept += read != NULL ? chunk_kept(keep, late, nel) : emit_chunk(u, fact, ev, keep, nel, row, late);
+		*kept += count ? chunk_kept(keep, late, nel) : emit_chunk(u, fact, ev, keep, nel, row, late);
 	}
-	if (read != NULL && (kept > 0 || u->x->elem.left))
-		emit_late_row(u, fact, ev, row, read, read_col);
-	else if (u->x->elem.left && kept == 0)
+	return true;
+}
+
+/* the pairs of the heap row: those of its elements, else one with no element for a LEFT lateral */
+static void
+heap_emit(UnRun *u, const SiftVec *fact, uint32 row)
+{
+	SiftVec		ev[SIFT_AGG_XELEM_COLS] = {0};
+	uint32		kept;
+
+	if (heap_chunks(u, fact, row, false, ev, &kept) && u->x->elem.left && kept == 0)
 	{
 		u->pidx[0] = row;
 		u->eidx[0] = SIFT_GATHER_NONE;
@@ -501,21 +549,59 @@ heap_pairs(UnRun *u, const SiftVec *fact, uint32 row, ErrorData *read, int read_
 	}
 }
 
+/* the heap row makes a pair: an element the quals of the element keep, a member whose cast raised, or none of a LEFT lateral */
+static bool
+heap_reaches(UnRun *u, const SiftVec *fact, uint32 row)
+{
+	SiftVec		ev[SIFT_AGG_XELEM_COLS] = {0};
+	uint32		kept;
+
+	return heap_chunks(u, fact, row, true, ev, &kept) && (kept > 0 || u->x->elem.left);
+}
+
+typedef struct HeapRow
+{
+	UnRun	   *u;
+	const SiftVec *fact;
+	uint32		row;
+} HeapRow;
+
+static void
+heap_row_run(void *arg)
+{
+	const HeapRow *hr = arg;
+
+	heap_emit(hr->u, hr->fact, hr->row);
+}
+
+/*
+ * the pairs of the heap row. read: the errors of the reads of its columns (NULL: none), which PostgreSQL meets after the quals of the element: when some pair is made, each raises as one pair
+ * where the join or the groups read it (late_reads), else the pairs of the row go on without the derivations of those columns
+ */
+static void
+heap_pairs(UnRun *u, const SiftVec *fact, uint32 row, ErrorData *const *read)
+{
+	bool		on[SIFT_AGG_MAX_DERIVE];
+	const SiftAggPipeGate g = {.derive_on = on};
+	HeapRow		hr = {u, fact, row};
+
+	if (read == NULL)
+		heap_emit(u, fact, row);
+	else if (heap_reaches(u, fact, row) && late_reads(u, fact, row, read, on))
+		sift_agg_pipe_gated(u->pipe, &g, heap_row_run, &hr);
+}
+
 /* a row whose array the index cannot hold: the array of its heap row taken apart, the error of a read of its members held for its pairs (heap_pairs) when it has a lateral relation */
 void
 sift_f2_unnest_emit_heap_row(UnRun *u, const SiftVec *fact, uint64 tid, uint32 row)
 {
 	MemoryContext old = MemoryContextSwitchTo(u->rmt.root_cx);
-	ErrorData  *read = NULL;
-	int			read_col = -1;
 
 	if (heap_row_kept(u, tid))
 	{
 		if (u->x->row_tests)
 			heap_row_reads(u, row);
-		else
-			held_row_reads(u, row, &read, &read_col);
-		heap_pairs(u, fact, row, read, read_col);
+		heap_pairs(u, fact, row, u->x->row_tests ? NULL : held_row_reads(u, row));
 	}
 	MemoryContextSwitchTo(old);
 	MemoryContextResetOnly(u->rmt.root_cx);
@@ -623,9 +709,10 @@ sift_f2_unnest_emit_test_heap_row(UnRun *u, uint64 tid, uint32 row)
 	bool		yes[SIFT_AGG_XTESTS] = {0},
 				known[SIFT_AGG_XTESTS] = {0};
 	ErrorData  *err = NULL,
-			   *read = NULL;
-	int			read_col = -1;
+			  **read = NULL;
 	bool		kept = heap_row_kept(u, tid);
+	bool		on[SIFT_AGG_MAX_DERIVE];
+	const SiftAggPipeGate g = {.derive_on = on};
 	SiftVec		none[SIFT_AGG_XELEM_COLS] = {0};
 
 	if (kept)
@@ -635,14 +722,16 @@ sift_f2_unnest_emit_test_heap_row(UnRun *u, uint64 tid, uint32 row)
 	if (kept && err == NULL)
 		heap_flags(u, false, yes, known, &err);
 	if (kept)
-		held_row_reads(u, row, &read, &read_col);
-	if (kept && (err != NULL || (read != NULL && u->x->row_tests)))
+		read = held_row_reads(u, row);
+	if (kept && err != NULL)
 	{
 		for (int c = 0; c < u->nel; c++)
 			none[c].type = u->st[0].etype[c];
-		emit_late_row(u, u->fv, none, row, err != NULL ? err : read, err != NULL ? -1 : read_col);
+		emit_late_row(u, u->fv, none, row, err, -1);
 		kept = false;
 	}
+	else if (kept && read != NULL && u->x->row_tests)
+		kept = late_reads(u, u->fv, row, read, on);
 	for (int k = 0; kept && k < u->ntests; k++)
 	{
 		u->flag_data[k][row] = yes[k];
@@ -652,10 +741,13 @@ sift_f2_unnest_emit_test_heap_row(UnRun *u, uint64 tid, uint32 row)
 	{
 		u->pidx[0] = row;
 		u->eidx[0] = SIFT_GATHER_NONE;
-		sift_f2_unnest_emit_pairs(u, u->fv, NULL, 1);
+		if (read != NULL)
+			emit_gated(u, u->fv, NULL, &g);
+		else
+			sift_f2_unnest_emit_pairs(u, u->fv, NULL, 1);
 	}
 	else if (kept)
-		heap_pairs(u, u->fv, row, read, read_col);
+		heap_pairs(u, u->fv, row, read);
 	MemoryContextSwitchTo(old);
 	MemoryContextResetOnly(u->rmt.root_cx);
 }

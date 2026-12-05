@@ -8,6 +8,7 @@
 
 #include "optimizer/optimizer.h"
 
+#include "agg/engine.h"
 #include "agg/unnest/jsonb.h"
 #include "agg/unnest/pairs.h"
 #include "agg/vexpr/vexpr.h"
@@ -146,6 +147,27 @@ join_exprs(const SiftAggExt *x)
 	return conds;
 }
 
+/* a key or an aggregate of the groups, an expression of the joined rows or the row of a row Top-N reads the column col of the row: PostgreSQL computes it for each pair that reaches them */
+static bool
+groups_read(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, int col)
+{
+	const SiftAggSpec *spec = pipe->spec;
+	bool		reads = pipe->rows != NULL || vars_read(pipe, di, spec->ext->jexpr, col);
+
+	for (int k = 0; !reads && k < spec->nkeys; k++)
+		reads = slot_reads(di, pipe->key_slot[k], col);
+	for (int j = 0; !reads && j < sift_agg_spec_nvec(spec); j++)
+		reads = pipe->arg_slot[j] >= 0 && slot_reads(di, pipe->arg_slot[j], col);
+	return reads;
+}
+
+void
+sift_un_derive_clear(const SiftUnDeriveIns *di, int col, bool *on)
+{
+	for (int k = 0; k < di->nderive; k++)
+		on[k] &= !slot_reads(di, di->ncols + di->nel + k, col);
+}
+
 SiftAggPipeGate
 sift_un_late_row_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *err, int col, bool *on)
 {
@@ -170,9 +192,9 @@ sift_un_late_row_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorD
 		return g;
 	if (vars_read(pipe, di, x->kexpr, col))
 		ThrowErrorData(err);
-	for (int k = 0; k < di->nderive; k++)
-		on[k] &= !slot_reads(di, di->ncols + di->nel + k, col);
-	g = (SiftAggPipeGate) {.reach = raise_row,.reach_arg = err,.raising = true,.conds = SIFT_AGG_RAISE_GROUPS | vars_read(pipe, di, x->resid, col),.derive_on = on};
+	sift_un_derive_clear(di, col, on);
+	g = (SiftAggPipeGate) {.reach = raise_row,.reach_arg = err,.raising = true,.derive_on = on,
+		.conds = (groups_read(pipe, di, col) ? SIFT_AGG_RAISE_GROUPS : 0) | vars_read(pipe, di, x->resid, col)};
 	for (int d = 0; d < x->ndims; d++)
 		g.conds |= (uint32) vars_read(pipe, di, x->on[d], col) << (d + 1);
 	return g;

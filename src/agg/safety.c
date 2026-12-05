@@ -4,13 +4,16 @@
  */
 #include "postgres.h"
 
+#include "access/htup_details.h"
 #include "access/nbtree.h"
 #include "access/transam.h"
 #include "access/xact.h"
 #include "catalog/pg_class.h"
+#include "catalog/pg_language.h"
 #include "catalog/pg_proc.h"
 #include "catalog/pg_type_d.h"
 #include "executor/executor.h"
+#include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
@@ -388,7 +391,13 @@ raising_name(const char *name, List *args)
 		(strcmp(name, "split_part") == 0 && field_raises(args));
 }
 
-static bool raising_walker(Node *n, void *context);
+/* the walk of raising_walker: with a query, a PARAM_EXEC is the parameter of one of its init plans; the user's SQL functions whose inlined bodies it is in, innermost last */
+typedef struct RaiseWalk
+{
+	PlannerInfo *root;
+	Oid			active[8];
+	int			depth;
+} RaiseWalk;
 
 /* a sub-select whose value is its row: it raises when it gives more than one */
 static bool
@@ -404,15 +413,44 @@ agg_query_one_row(const Query *q)
 	return q->hasAggs && q->groupClause == NIL && q->groupingSets == NIL && q->havingQual == NULL && !q->hasTargetSRFs && q->setOperations == NULL;
 }
 
-/* a user's function raises unless PostgreSQL inlines it (a SQL function of one expression) into a body that does not: the body over parameters for its arguments */
+/* a call of a function: the types its node resolved, and whether PostgreSQL may inline it (no ScalarArrayOpExpr over an array, no VARIADIC call) */
+typedef struct RaiseCall
+{
+	Oid			fid;
+	List	   *args;
+	Oid			type;
+	Oid			collid;
+	Oid			inputcollid;
+	bool		inlinable;
+} RaiseCall;
+
+static bool raising_walker(Node *n, RaiseWalk *w);
+
+/* the conditions of inline_function that pg_proc holds: a plain SQL function of its own settings, no set, no support function, called with every argument */
 static bool
-user_call_raises(Oid fid, List *args)
+sql_inlinable(const RaiseCall *c)
+{
+	HeapTuple	tup = SearchSysCache1(PROCOID, ObjectIdGetDatum(c->fid));
+	Form_pg_proc p;
+	bool		r;
+
+	SIFT_INVARIANT(HeapTupleIsValid(tup), "function %u of an expression is in pg_proc", c->fid);
+	p = (Form_pg_proc) GETSTRUCT(tup);
+	r = p->prolang == SQLlanguageId && p->prokind == PROKIND_FUNCTION && !p->prosecdef && !p->proretset && !OidIsValid(p->prosupport) &&
+		p->pronargs == list_length(c->args) && heap_attisnull(tup, Anum_pg_proc_proconfig, NULL);
+	ReleaseSysCache(tup);
+	return r;
+}
+
+/* the body PostgreSQL inlines for the call, over parameters for its arguments; a call it keeps is the function itself, which may raise */
+static bool
+inlined_body_raises(const RaiseCall *c, RaiseWalk *w)
 {
 	List	   *params = NIL;
 	Node	   *body;
 	int			i = 0;
 
-	foreach_ptr(Node, a, args)
+	foreach_ptr(Node, a, c->args)
 	{
 		Param	   *pa = makeNode(Param);
 
@@ -424,8 +462,31 @@ user_call_raises(Oid fid, List *args)
 		pa->location = -1;
 		params = lappend(params, pa);
 	}
-	body = eval_const_expressions(NULL, (Node *) makeFuncExpr(fid, get_func_rettype(fid), params, InvalidOid, InvalidOid, COERCE_EXPLICIT_CALL));
-	return (IsA(body, FuncExpr) && ((FuncExpr *) body)->funcid == fid) || raising_walker(body, NULL);
+	body = eval_const_expressions(NULL, (Node *) makeFuncExpr(c->fid, c->type, params, c->collid, c->inputcollid, COERCE_EXPLICIT_CALL));
+	return (IsA(body, FuncExpr) && ((FuncExpr *) body)->funcid == c->fid) || raising_walker(body, w);
+}
+
+/*
+ * a user's function raises unless PostgreSQL inlines it (a SQL function of one expression) into a body that does not. A call of no argument is not inlined but run by
+ * eval_const_expressions, and a recursive one is not inlined again, so both raise, as a call nested deeper than the active list holds
+ */
+static bool
+user_call_raises(const RaiseCall *c, RaiseWalk *w)
+{
+	bool		r;
+
+	if (!c->inlinable || c->args == NIL || IsPolymorphicType(c->type) || w->depth == lengthof(w->active))
+		return true;
+	for (int i = 0; i < w->depth; i++)
+		if (w->active[i] == c->fid)
+			return true;
+	if (!sql_inlinable(c))
+		return true;
+	check_stack_depth();
+	w->active[w->depth++] = c->fid;
+	r = inlined_body_raises(c, w);
+	w->depth--;
+	return r;
 }
 
 /*
@@ -433,52 +494,78 @@ user_call_raises(Oid fid, List *args)
  * int84), a text that is no date, number or pattern, a JSON path
  */
 static bool
-raising_call(Oid fid, List *args)
+raising_call(const RaiseCall *c, RaiseWalk *w)
 {
 	HeapTuple	tup;
 	char	   *src;
 	bool		r;
 
-	if (fid >= FirstNormalObjectId)
-		return user_call_raises(fid, args);
-	tup = SearchSysCache1(PROCOID, ObjectIdGetDatum(fid));
-	SIFT_INVARIANT(HeapTupleIsValid(tup), "function %u of an expression is in pg_proc", fid);
+	if (c->fid >= FirstNormalObjectId)
+		return user_call_raises(c, w);
+	tup = SearchSysCache1(PROCOID, ObjectIdGetDatum(c->fid));
+	SIFT_INVARIANT(HeapTupleIsValid(tup), "function %u of an expression is in pg_proc", c->fid);
 	src = TextDatumGetCString(SysCacheGetAttrNotNull(PROCOID, tup, Anum_pg_proc_prosrc));
-	r = raising_name(NameStr(((Form_pg_proc) GETSTRUCT(tup))->proname), args) || raising_name(src, args);
+	r = raising_name(NameStr(((Form_pg_proc) GETSTRUCT(tup))->proname), c->args) || raising_name(src, c->args);
 	pfree(src);
 	ReleaseSysCache(tup);
 	return r;
 }
 
+/* the call of a node that calls a function: DISTINCT and NULLIF call the equality of their arguments, which returns a boolean */
+static bool
+node_call_raises(Node *n, RaiseWalk *w)
+{
+	RaiseCall	c = {0};
+
+	if (IsA(n, FuncExpr))
+	{
+		const FuncExpr *f = (FuncExpr *) n;
+
+		c = (RaiseCall) {f->funcid, f->args, f->funcresulttype, f->funccollid, f->inputcollid, !f->funcvariadic};
+	}
+	else if (IsA(n, OpExpr) || IsA(n, DistinctExpr) || IsA(n, NullIfExpr))
+	{
+		OpExpr	   *o = (OpExpr *) n;
+
+		set_opfuncid(o);
+		c = IsA(n, OpExpr) ? (RaiseCall) {o->opfuncid, o->args, o->opresulttype, o->opcollid, o->inputcollid, true} :
+			(RaiseCall) {o->opfuncid, o->args, BOOLOID, InvalidOid, o->inputcollid, true};
+	}
+	else if (IsA(n, ScalarArrayOpExpr))
+	{
+		ScalarArrayOpExpr *sa = (ScalarArrayOpExpr *) n;
+
+		set_sa_opfuncid(sa);
+		c = (RaiseCall) {sa->opfuncid, sa->args, BOOLOID, InvalidOid, sa->inputcollid, false};
+	}
+	return OidIsValid(c.fid) && raising_call(&c, w);
+}
+
 /*
  * Functions that raise an error for some values of their input (raising_call, a user's function, a domain's check, a JSON query, a cast through text); a sub-plan, and a sub-select of a value
- * or a row, may raise too (more than one row, unless it is one aggregate row), and with a context the parameter of an init plan, where a sub-select that is an EXISTS, an IN or an ARRAY raises only
+ * or a row, may raise too (more than one row, unless it is one aggregate row), and with a query the parameter of an init plan, where a sub-select that is an EXISTS, an IN or an ARRAY raises only
  * through what it contains, which is walked. Without one a parameter is taken for a correlated one, which reads a column of the query above.
  */
 static bool
-raising_walker(Node *n, void *context)
+raising_walker(Node *n, RaiseWalk *w)
 {
 	if (n == NULL)
 		return false;
 	if (IsA(n, Query))
-		return query_tree_walker((Query *) n, raising_walker, context, 0);
-	if (IsA(n, CoerceViaIO) || IsA(n, CoerceToDomain) || IsA(n, JsonExpr) || IsA(n, SubPlan) || (context && IsA(n, Param) && ((Param *) n)->paramkind == PARAM_EXEC))
+		return query_tree_walker((Query *) n, raising_walker, w, 0);
+	if (IsA(n, CoerceViaIO) || IsA(n, CoerceToDomain) || IsA(n, JsonExpr) || IsA(n, SubPlan) || (w->root && IsA(n, Param) && ((Param *) n)->paramkind == PARAM_EXEC))
 		return true;
 	if (IsA(n, SubLink) && row_sublink(((SubLink *) n)->subLinkType) && !agg_query_one_row(castNode(Query, ((SubLink *) n)->subselect)))
 		return true;
-	if (IsA(n, FuncExpr) && raising_call(((FuncExpr *) n)->funcid, ((FuncExpr *) n)->args))
-		return true;
-	if ((IsA(n, OpExpr) || IsA(n, DistinctExpr) || IsA(n, NullIfExpr)) && (set_opfuncid((OpExpr *) n), raising_call(((OpExpr *) n)->opfuncid, ((OpExpr *) n)->args)))
-		return true;
-	if (IsA(n, ScalarArrayOpExpr) && (set_sa_opfuncid((ScalarArrayOpExpr *) n), raising_call(((ScalarArrayOpExpr *) n)->opfuncid, ((ScalarArrayOpExpr *) n)->args)))
-		return true;
-	return expression_tree_walker(n, raising_walker, context);
+	return node_call_raises(n, w) || expression_tree_walker(n, raising_walker, w);
 }
 
 bool
 agg_node_may_raise(Node *n)
 {
-	return raising_walker(n, NULL);
+	RaiseWalk	w = {0};
+
+	return raising_walker(n, &w);
 }
 
 /* the nodes contain_nonstrict_functions passes that give a value for a NULL input (a JSON query of a constant document passing it) or raise on one (a domain that is NOT NULL) */
@@ -519,11 +606,12 @@ subplan_runs_at_start(PlannerInfo *root, SubPlan *sp)
 	PlannerGlobal *glob = root->glob;
 	Query	   *q;
 	OuterRef	oref = {root, 0, 0};
+	RaiseWalk	w = {.root = root};
 
 	if (sp->plan_id < 1 || sp->plan_id > list_length(glob->subroots))
 		return false;
 	q = ((PlannerInfo *) list_nth(glob->subroots, sp->plan_id - 1))->parse;
-	return q->rowMarks == NIL && !contain_volatile_functions((Node *) q) && !raising_walker((Node *) q, root) &&
+	return q->rowMarks == NIL && !contain_volatile_functions((Node *) q) && !raising_walker((Node *) q, &w) &&
 		!query_tree_walker(q, outer_ref_walker, &oref, QTW_EXAMINE_RTES_BEFORE);
 }
 

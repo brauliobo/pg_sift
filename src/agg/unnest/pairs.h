@@ -35,9 +35,11 @@ typedef struct SiftUnDeriveIns
 
 /*
  * The gate of the pair of a row whose read of the column col of the row raised err (-1: the function of its EXISTS raised it), which goes through the join only to raise: the error at once when a key
- * of a dimension reads the column, else when the pair reaches a condition of the join that reads it or the groups. on[k]: derivation k is computed for the pair, as a key or a condition of the join
+ * of a dimension reads the column, else when the pair reaches a condition of the join that reads it, or the groups when they read it (SIFT_AGG_RAISE_GROUPS). on[k]: derivation k is computed for the pair, as a key or a condition of the join
  * reads it, not the value that raised
  */
+/* on[k] &= derivation k reads no column col of the row (with the derivations it reads) */
+extern void sift_un_derive_clear(const SiftUnDeriveIns *di, int col, bool *on);
 extern SiftAggPipeGate sift_un_late_row_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *err, int col, bool *on);
 /*
  * The gate of the pair of a member of the element e whose cast raised: on[k], derivation k is computed for the pair, as it reads no late column of the element nor a derivation that does (PostgreSQL

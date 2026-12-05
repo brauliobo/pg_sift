@@ -666,6 +666,8 @@ sift_agg_pipe_run(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs)
 void
 sift_agg_pipe_gated(SiftAggPipe *p, const SiftAggPipeGate *g, void (*run) (void *), void *arg)
 {
+	const SiftAggPipeGate *volatile outer = p->gate;
+
 	p->gate = g;
 	PG_TRY();
 	{
@@ -673,7 +675,7 @@ sift_agg_pipe_gated(SiftAggPipe *p, const SiftAggPipeGate *g, void (*run) (void 
 	}
 	PG_FINALLY();
 	{
-		p->gate = &no_gate;
+		p->gate = outer;
 	}
 	PG_END_TRY();
 }
