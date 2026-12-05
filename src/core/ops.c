@@ -48,15 +48,19 @@ sift_check_maintain(Oid relid)
 {
 	Oid			heap = sift_heap_of_rel(relid);
 	bool		missing = false;
+	char	   *name;
+	char	   *table;
 
 	if (pg_class_aclcheck_ext(heap, GetUserId(), ACL_MAINTAIN, &missing) == ACLCHECK_OK)
 		return;
 	if (missing)
 		sift_rel_missing(relid);
+	name = sift_rel_name(relid);
+	table = sift_rel_name(heap);
 	ereport(ERROR,
 			(errcode(ERRCODE_INSUFFICIENT_PRIVILEGE),
-			 errmsg("permission denied for %s \"%s\"", heap == relid ? "table" : "index", sift_rel_name(relid)),
-			 errdetail("Only the owner of table \"%s\" or a role with the MAINTAIN privilege on it can do this.", sift_rel_name(heap))));
+			 errmsg("permission denied for %s \"%s\"", heap == relid ? "table" : "index", name),
+			 errdetail("Only the owner of table \"%s\" or a role with the MAINTAIN privilege on it can do this.", table)));
 }
 
 static long

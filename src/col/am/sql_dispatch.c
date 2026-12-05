@@ -79,7 +79,7 @@ dispatch(SiftColSqlFn fn, FunctionCallInfo fcinfo)
 
 /*
  * Choices and worker history use the directory answer when there is no readable on-disk format; they report on the index, so damage they meet takes it out of service no more
- * than a check does. Worker history waits behind no REINDEX, as its workers' probes do not: an index locked away keeps the default format, whose probe answers nothing.
+ * than a check does. Worker history waits behind no REINDEX, as its workers' probes do not: an index locked away answers nothing here, so no format's probe meets it once released.
  */
 static Relation
 open_stored(Oid relid, SiftColSqlFn fn)
@@ -108,6 +108,11 @@ dispatch_stored(SiftColSqlFn fn, FunctionCallInfo fcinfo)
 
 	require_acl(relid, fn);
 	rel = open_stored(relid, fn);
+	if (rel == NULL && fn != SIFT_SQL_CHOICES)
+	{
+		sift_inspect_expect(relid, NULL, NULL);
+		PG_RETURN_NULL();
+	}
 	sift_errctx_push_diagnostic(&ctx, relid);
 	if (rel != NULL)
 	{
