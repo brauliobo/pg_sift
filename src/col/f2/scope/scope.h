@@ -171,7 +171,8 @@ typedef struct SiftF2ScopeAdded
 extern bool sift_f2_scope_added_null_time(SiftF2Scope *sc, int64 key);
 extern uint32 sift_f2_scope_added_keys(const SiftF2Scope *sc, int64 **keys);
 extern uint32 sift_f2_scope_added_top(const SiftF2Scope *sc, int64 key, uint32 n, SiftF2ScopeAdded **out);
-extern uint32 sift_f2_scope_added_top_ring(const SiftF2Scope *sc, int64 key, int ring, uint32 n, SiftF2ScopeAdded **out);
+/* The n rows the summary lacks of a key with the largest value of the order leaf of ring within [lo, hi], largest first; UINT32_MAX: more tie at the cut than a read keeps */
+extern uint32 sift_f2_scope_added_top_ring(const SiftF2Scope *sc, int64 key, int ring, uint32 n, int64 lo, int64 hi, SiftF2ScopeAdded **out);
 
 /* The leaves[0 .. nleaves - 1] of the rows of the entity parts that rows (gidx, row_ord of a ring) name, as cells[k * nleaves + j]; a string is made in the current memory context */
 extern void sift_f2_scope_cells(SiftF2Scope *sc, const SiftScopeNewest *rows, int nrows, const int *leaves, int nleaves, SiftF2ScopeCell *cells);

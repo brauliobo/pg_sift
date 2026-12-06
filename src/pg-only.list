@@ -136,6 +136,7 @@ agg/scope/marker.h
 agg/scope/match.c
 agg/scope/path.c
 agg/scope/plan.c
+agg/scope/periods.c
 agg/scope/plan_ext.c
 agg/scope/rewrite.c
 agg/scope/route.c
@@ -145,6 +146,7 @@ agg/scope/scan.c
 agg/scope/scope.h
 agg/scope/shape.c
 agg/scope/show.c
+agg/scope/spec.c
 agg/scope/unread.c
 agg/scope/window.c
 agg/settings.c
@@ -484,6 +486,7 @@ col/f2/agg/scope/run_ext.c
 col/f2/agg/scope/run_time.c
 col/f2/agg/scope/topn.c
 col/f2/agg/scope/topn_ext.h
+col/f2/agg/scope/topn_fetch.c
 col/f2/agg/scope/window.c
 col/f2/agg/source.c
 col/f2/agg/topn.c
