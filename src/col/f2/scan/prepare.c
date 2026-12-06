@@ -7,6 +7,7 @@
 #include "access/skey.h"
 #include "access/stratnum.h"
 #include "catalog/pg_type_d.h"
+#include "utils/lsyscache.h"
 #include "utils/memutils.h"
 
 #include "col/am/preds.h"
@@ -91,7 +92,7 @@ row_bound(const SiftColRel *r, const SiftF2Rel *f, TupleDesc desc, const ScanKey
 	for (const ScanKeyData *m = sub;; m++)
 	{
 		if (n >= f->nkey || r->first[m->sk_attno] != f->key_cols[n] || (m->sk_flags & SK_ISNULL) || !row_type(m->sk_subtype) ||
-			xtime_pair(TupleDescAttr(desc, m->sk_attno - 1)->atttypid, m->sk_subtype))
+			xtime_pair(getBaseType(TupleDescAttr(desc, m->sk_attno - 1)->atttypid), m->sk_subtype))
 			return false;
 		key_value(m->sk_subtype, -1, m->sk_argument, &cv);
 		rb->vals[n] = (SiftKeyVal) {.i = cv.v.i};

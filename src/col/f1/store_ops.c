@@ -777,7 +777,7 @@ bind_column(SiftF1Src *s, int i)
 		return;
 	}
 
-	if (c->type == SVEC_DATUM && c->typid == JSONBOID)
+	if (c->type == SVEC_DATUM && getBaseType(c->typid) == JSONBOID)
 	{
 		bind_doc(s, i);
 		return;

@@ -726,8 +726,14 @@ make_slot(AggGen *gen)
 	for (int i = 1; i <= gen->natts; i++)
 		TupleDescInitEntry(desc, i, "a", INT4OID, -1, 0);
 	for (int j = 0; j < gen->spec->naggs; j++)
-		for (int c = 0; gen->agg[j] != NULL && c < gen->agg[j]->ncols; c++)
-			TupleDescInitEntry(desc, gen->agg[j]->col[c].att, "a", gen->agg[j]->col[c].typid, -1, 0);
+		if (gen->agg[j] != NULL)
+			foreach_node(TargetEntry, te, gen->agg[j]->ref->args)
+				foreach_node(Var, v, pull_var_clause((Node *) te->expr, PVC_RECURSE_PLACEHOLDERS))
+				{
+					TupleDescInitEntry(desc, v->varattno, "a", v->vartype, v->vartypmod, 0);
+					if (OidIsValid(v->varcollid))
+						TupleDescInitEntryCollation(desc, v->varattno, v->varcollid);
+				}
 	sift_tupdesc_finalize(desc);
 	gen->slot = MakeSingleTupleTableSlot(desc, &TTSOpsVirtual);
 	ExecClearTuple(gen->slot);

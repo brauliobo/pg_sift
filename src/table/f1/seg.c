@@ -485,7 +485,7 @@ value_in(const SiftColDef *def, Form_pg_attribute att, Datum d, SiftColValue *v,
 			fits = f8_exact(DatumGetFloat8(d));
 			break;
 		case SIFT_COLS_STR:
-			if (att->atttypid == UUIDOID)
+			if (getBaseType(att->atttypid) == UUIDOID)
 			{
 				v->v.s = DatumGetPointer(d);
 				v->len = UUID_LEN;
@@ -523,7 +523,7 @@ value_out(const SiftColDef *def, Form_pg_attribute att, const SiftColVec *vec, u
 		case SIFT_COLS_F8:
 			return Float8GetDatum(vec->f[i]);
 		case SIFT_COLS_STR:
-			if (att->atttypid == UUIDOID)
+			if (getBaseType(att->atttypid) == UUIDOID)
 				return image_datum(att, SIFT_COL_DICT_STR(vec->dict, vec->codes[i]), UUID_LEN);
 			{
 				uint32		code = vec->codes[i],

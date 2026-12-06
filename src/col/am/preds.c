@@ -547,7 +547,7 @@ sift_col_eq_pred(int leaf, const OpExpr *eq, SiftColPred *p, SiftColValue *v)
 
 	if (OidIsValid(eq->inputcollid) && !get_collation_isdeterministic(eq->inputcollid))
 		return false;
-	key_value(k->consttype, k->consttypmod, k->constvalue, v);
+	key_value(getBaseType(k->consttype), k->consttypmod, k->constvalue, v);
 	*p = (SiftColPred) {.col = leaf,.op = SIFT_COLOP_EQ,.nvals = 1,.vals = v,.collid = eq->inputcollid};
 	return true;
 }
@@ -744,7 +744,8 @@ sift_col_key_preds(const ScanKeyData *keys, int nkeys, ColKeys *k, SiftColPred *
 		const ScanKeyData *key = &keys[i];
 		int			leaf = k->first[key->sk_attno];
 		Form_pg_attribute att = TupleDescAttr(k->idesc, key->sk_attno - 1);
-		Oid			argtype = OidIsValid(key->sk_subtype) ? key->sk_subtype : att->atttypid;
+		Oid			coltype = getBaseType(att->atttypid);
+		Oid			argtype = OidIsValid(key->sk_subtype) ? getBaseType(key->sk_subtype) : coltype;
 		SiftColPred *p = &preds[i];
 
 		*p = (SiftColPred) {.col = leaf,.collid = k->defs[leaf].store == SIFT_COLS_STR ? key->sk_collation : InvalidOid};
@@ -771,7 +772,7 @@ sift_col_key_preds(const ScanKeyData *keys, int nkeys, ColKeys *k, SiftColPred *
 			*p = (SiftColPred) {.col = COL_JSON_LENGTH_LEAF(arg),.op = strategy_op(COL_JSON_LENGTH_STRAT(arg)),.nvals = 1,.vals = v,.exc_pass = true};
 			continue;
 		}
-		if (att->atttypid == JSONBOID && !k->whole_jsonb && (key->sk_flags & (SK_SEARCHNULL | SK_SEARCHNOTNULL)))
+		if (coltype == JSONBOID && !k->whole_jsonb && k->defs[leaf].path[0] != '\0' && (key->sk_flags & (SK_SEARCHNULL | SK_SEARCHNOTNULL)))
 		{
 			json_null_pred(k, key, p);
 			continue;
@@ -792,7 +793,7 @@ sift_col_key_preds(const ScanKeyData *keys, int nkeys, ColKeys *k, SiftColPred *
 			p->op = SIFT_COLOP_NOTNULL;
 		else if (key->sk_flags & SK_ISNULL)
 			return false;
-		else if (!leaf_decides(&k->defs[leaf], att->atttypid, key->sk_collation))
+		else if (!leaf_decides(&k->defs[leaf], coltype, key->sk_collation))
 			key_any(p, k);
 		else if (key->sk_strategy == COL_STRAT_NE && sift_col_def_shape(&k->defs[leaf]))
 			key_any(p, k);
@@ -811,14 +812,14 @@ sift_col_key_preds(const ScanKeyData *keys, int nkeys, ColKeys *k, SiftColPred *
 			}
 			op = sift_col_shape_op(&k->defs[leaf], key->sk_strategy);
 			SIFT_INVARIANT(op != 0, "sift_col: strategy %d is not an operator of a range or network column", key->sk_strategy);
-			sift_colw_test(&k->defs[leaf], att->atttypid, op, 1, &key->sk_argument, &nul, CurrentMemoryContext, t);
+			sift_colw_test(&k->defs[leaf], coltype, op, 1, &key->sk_argument, &nul, CurrentMemoryContext, t);
 			v->v.s = (const char *) t;
 			p->op = SIFT_COLOP_SHAPE;
 			p->nvals = 1;
 			p->vals = v;
 		}
-		else if (key->sk_strategy >= COL_STRAT_RANGE_FIRST || (key->sk_strategy == BTEqualStrategyNumber && type_is_range(getBaseType(att->atttypid))) ||
-				 (key->sk_strategy == COL_STRAT_NE && ((argtype != att->atttypid && !sift_int_pair(att->atttypid, argtype)) || k->defs[leaf].type == SIFT_COLT_NUMERIC)))
+		else if (key->sk_strategy >= COL_STRAT_RANGE_FIRST || (key->sk_strategy == BTEqualStrategyNumber && type_is_range(coltype)) ||
+				 (key->sk_strategy == COL_STRAT_NE && ((argtype != coltype && !sift_int_pair(coltype, argtype)) || k->defs[leaf].type == SIFT_COLT_NUMERIC)))
 			key_any(p, k);			/* a containment operator or = on a range the lanes do not cover (numrange, a range of a user type): the heap decides */
 		else if (k->defs[leaf].type == SIFT_COLT_NUMERIC)
 		{
@@ -842,7 +843,7 @@ sift_col_key_preds(const ScanKeyData *keys, int nkeys, ColKeys *k, SiftColPred *
 			SiftColValue *vals;
 
 			/* a list of another temporal type than the column's: the heap tests it */
-			if (xtime_pair(getBaseType(att->atttypid), elemtype))
+			if (xtime_pair(coltype, elemtype))
 			{
 				key_any(p, k);
 				continue;
@@ -892,7 +893,7 @@ sift_col_key_preds(const ScanKeyData *keys, int nkeys, ColKeys *k, SiftColPred *
 			SiftColValue *v = palloc(sizeof(SiftColValue));
 			int			strat = key->sk_strategy;
 			int64		bound;
-			int			x = xtime_bound(getBaseType(att->atttypid), argtype, key->sk_argument, &strat, &bound);
+			int			x = xtime_bound(coltype, argtype, key->sk_argument, &strat, &bound);
 
 			if (x == 3)
 				return false;
