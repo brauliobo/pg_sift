@@ -13,9 +13,11 @@ typedef void (*SiftSubxactFn) (void *arg);
 enum
 {
 	SIFT_SUBXACT_ROLLBACK = 1 << 0,		/* roll back even on normal return (e.g. decoder tests) */
-	SIFT_SUBXACT_CATCH_CANCEL = 1 << 1,	/* test-only: return cancel ErrorData instead of rethrowing */
+	SIFT_SUBXACT_CATCH_CANCEL = 1 << 1,	/* return cancel/shutdown/OOM ErrorData instead of rethrowing (tests or callers that clean up before rethrowing) */
 };
 
 extern ErrorData *sift_run_in_subxact(SiftSubxactFn fn, void *arg, MemoryContext run_cx, MemoryContext err_cx, int flags);
+extern bool sift_subxact_must_rethrow(const ErrorData *e);
+extern void sift_subxact_rethrow(ErrorData *e) __attribute__((noreturn));
 
 #endif							/* SIFT_CORE_SUBXACT_H */

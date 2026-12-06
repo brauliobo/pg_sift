@@ -24,6 +24,7 @@
 #include "agg/jsonpath.h"
 #include "agg/plan/ast.h"
 #include "agg/unique_key.h"
+#include "core/compat.h"
 
 /* a column of a relation one of its conditions ties to a constant or a parameter, with the operator and the collation it compares them with */
 typedef struct Pinned
@@ -199,7 +200,7 @@ key_among(const SiftAggKey *keys, int n, const IndexOptInfo *ix, int k, const No
 {
 	for (int i = 0; i < n; i++)
 		if (key_is(&keys[i], ix->rel->relid, ix->indexkeys[k], expr, ix->opfamily[k], ix->indexcollations[k]) &&
-			(!keys[i].null_safe || ix->nullsnotdistinct ||
+			(!keys[i].null_safe || sift_index_nulls_not_distinct(ix) ||
 			 (ix->indexkeys[k] > 0 && bms_is_member(ix->indexkeys[k], ix->rel->notnullattnums))))
 			return true;
 	return false;

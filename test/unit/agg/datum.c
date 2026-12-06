@@ -15,6 +15,7 @@
 #include "agg/ht/rawkey.c"
 
 static int	interned;
+static int	found;
 
 Oid
 getBaseType(Oid typid)
@@ -52,6 +53,13 @@ sift_genkey_intern(SiftGenKey *k, Datum value)
 	return DatumGetUInt32(value);
 }
 
+uint32
+sift_genkey_find(SiftGenKey *k, Datum value)
+{
+	found++;
+	return DatumGetUInt32(value) == 125 ? 125 : 0;
+}
+
 static SiftAggGenKeys
 keys_of(Oid typid, int scale, int64 *codes)
 {
@@ -70,7 +78,7 @@ test_nan_group(void)
 	int64		codes[SIFT_VEC_LEN];
 	SiftAggGenKeys g = keys_of(NUMERICOID, 2, codes);
 
-	key_codes(&g, 0, &v, &bs);
+	key_codes(&g, 0, &v, &bs, true);
 	SIFT_CHECKF(g.valid[0][0] == 0xD, "the rows that have a group: %llx, not the NULL row alone", (unsigned long long) g.valid[0][0]);
 	SIFT_CHECKF(codes[0] == (int64) DatumGetUInt32(sift_agg_numeric_nan()) && codes[3] == codes[0], "the NaN rows are the group of NaN");
 	SIFT_CHECKF(codes[2] != codes[0], "1.25 is a group apart from NaN");
@@ -87,13 +95,17 @@ test_interned_once(void)
 	SiftAggGenKeys g = keys_of(NUMERICOID, 2, codes);
 
 	interned = 0;
-	key_codes(&g, 0, &v, &bs);
-	key_codes(&g, 0, &v, &bs);
+	key_codes(&g, 0, &v, &bs, true);
+	key_codes(&g, 0, &v, &bs, true);
 	SIFT_CHECKF(interned == 2, "the interner was asked %d times for 2 values", interned);
 	SIFT_CHECKF(codes[0] == 125 && codes[2] == 125 && codes[1] == 250 && codes[3] == 250, "the rows of a value have its code");
 	sift_rawkeys_reset(g.raw[0][SVEC_NUM64]);
-	key_codes(&g, 0, &v, &bs);
+	key_codes(&g, 0, &v, &bs, true);
 	SIFT_CHECKF(interned == 4, "a reset interner is asked again: %d", interned);
+	found = 0;
+	key_codes(&g, 0, &v, &bs, false);
+	SIFT_CHECKF(interned == 4 && found == 4 && codes[0] == 125 && codes[1] == 0,
+				"insert=false probes without interning: interned=%d found=%d", interned, found);
 }
 
 /* the codes 0 1 0 1 of a dictionary of "a" and "b": its two strings, one question each */
@@ -109,7 +121,7 @@ test_dict_once(void)
 	SiftAggGenKeys g = keys_of(TEXTOID, 0, codes);
 
 	interned = 0;
-	key_codes(&g, 0, &v, &bs);
+	key_codes(&g, 0, &v, &bs, true);
 	SIFT_CHECKF(interned == 2 && codes[0] == codes[2] && codes[1] == codes[3] && codes[0] != codes[1], "two strings, %d questions", interned);
 }
 

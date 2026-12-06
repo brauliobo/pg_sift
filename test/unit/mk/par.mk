@@ -3,7 +3,7 @@ POOL_LIB     = core/par/arena.c core/par/morsel.c core/par/pool.c core/par/radix
 HOST         = $(B)/agg/par/host.o
 GROUP_LIB    = agg/par/group.c agg/par/group_key.c agg/group/cmp.c agg/distinct/u64.c agg/kern/hash.c
 DISTINCT_LIB = agg/par/distinct.c agg/par/distinct_p2.c agg/par/keytab.c agg/distinct/u64.c agg/kern/hash.c
-SINK_LIB     = $(POOL_LIB) agg/par/wordsink.c $(GROUP_LIB) agg/pipe.c agg/join/series.c agg/star/exec.c agg/star/dense.c agg/star/push.c agg/gather.c
+SINK_LIB     = $(POOL_LIB) agg/par/wordsink.c $(GROUP_LIB) agg/pipe.c agg/join/series.c agg/star/exec.c agg/star/probe.c agg/star/dense.c agg/star/push.c agg/gather.c
 WINDOW_LIB   = agg/win/datebin.c agg/tseries_fast.c agg/win/x_var.c
 
 TESTS   += core/par/arena core/par/pool core/par/ring agg/inset agg/gather agg/pct agg/jsonb_order agg/par/rows agg/par/radix agg/par/distinct \
@@ -65,7 +65,7 @@ LIB_agg/distinct/tiered_fused    = agg/distinct/u64.c
 
 TESTS    += agg/star/exec agg/ht/rec agg/group/fast agg/dictseen agg/par/scan
 AUTOSTUB += agg/star/exec agg/ht/rec agg/group/fast agg/dictseen agg/par/scan
-LIB_agg/star/exec = agg/star/exec.c agg/star/dense.c agg/star/push.c
+LIB_agg/star/exec = agg/star/exec.c agg/star/probe.c agg/star/dense.c agg/star/push.c
 LIB_agg/dictseen  = agg/kern/hash.c
 FX_agg/par/scan   = $(HOST)
 

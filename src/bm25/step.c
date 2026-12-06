@@ -208,21 +208,12 @@ run_step(Relation index, bool propagate, StepFn fn, const void *arg)
 	sift_recycle(index);
 	wt = sift_wt_begin(index, SIFT_WRITE_SHARED);
 	ctx = (RunStepCtx) {.index = index,.wt = wt,.fn = fn,.arg = arg};
-	PG_TRY();
-	{
-		err = sift_run_in_subxact(run_step_cb, &ctx, NULL, NULL, 0);
-	}
-	PG_CATCH();
-	{
-		sift_wt_abort(wt);
-		PG_RE_THROW();
-	}
-	PG_END_TRY();
+	err = sift_run_in_subxact(run_step_cb, &ctx, NULL, NULL, SIFT_SUBXACT_CATCH_CANCEL);
 	if (err == NULL)
 		return SIFT_STEP_DONE;
 	sift_wt_abort(wt);
-	if (propagate || ERRCODE_TO_CATEGORY(err->sqlerrcode) == ERRCODE_OPERATOR_INTERVENTION)
-		ReThrowError(err);
+	if (propagate || sift_subxact_must_rethrow(err))
+		sift_subxact_rethrow(err);
 	if (sift_damage_caught(err))
 	{
 		sift_quarantine_stopped(index, SIFT_SKIP_VACUUM);

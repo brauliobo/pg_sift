@@ -77,13 +77,15 @@ static void
 fake_process_interrupts(void)
 {
 	process_interrupts_calls++;
+	if (InterruptHoldoffCount != 0 || CritSectionCount != 0)
+		return;
 	if (ProcDiePending)
 	{
 		ProcDiePending = false;
 		InterruptPending = false;
 		ereport(ERROR, (errcode(ERRCODE_ADMIN_SHUTDOWN), errmsg("terminating connection due to administrator command")));
 	}
-	if (QueryCancelPending)
+	if (QueryCancelPending && QueryCancelHoldoffCount == 0)
 	{
 		QueryCancelPending = false;
 		InterruptPending = false;
@@ -109,6 +111,8 @@ reset_state(void)
 	ProcDiePending = false;
 	InterruptPending = false;
 	InterruptHoldoffCount = 2;
+	QueryCancelHoldoffCount = 0;
+	CritSectionCount = 0;
 	CurrentMemoryContext = outer_cx;
 	CurrentResourceOwner = outer_owner;
 }
@@ -130,8 +134,11 @@ typedef struct ThrowSpec
 {
 	int			code;
 	bool		set_cancel;
+	bool		set_cancel_only;
 	bool		set_die;
 	int			hold_extra;
+	bool		hold_cancel;
+	bool		in_crit;
 } ThrowSpec;
 
 static void
@@ -141,10 +148,16 @@ throw_fn(void *arg)
 
 	for (int i = 0; i < s->hold_extra; i++)
 		HOLD_INTERRUPTS();
+	if (s->hold_cancel)
+		HOLD_CANCEL_INTERRUPTS();
+	if (s->in_crit)
+		START_CRIT_SECTION();
 	CurrentMemoryContext = leaked_cx;
 	CurrentResourceOwner = leaked_owner;
 	if (s->set_cancel)
 		QueryCancelPending = InterruptPending = true;
+	if (s->set_cancel_only)
+		QueryCancelPending = true;
 	if (s->set_die)
 		ProcDiePending = InterruptPending = true;
 	ereport(ERROR, (errcode(s->code), errmsg("injected error")));
@@ -207,8 +220,15 @@ test_cancels_and_shutdown_rethrow(void)
 	} cases[] = {
 		{{.code = ERRCODE_QUERY_CANCELED}, ERRCODE_QUERY_CANCELED, "ERRCODE_QUERY_CANCELED"},
 		{{.code = ERRCODE_ADMIN_SHUTDOWN}, ERRCODE_ADMIN_SHUTDOWN, "ERRCODE_ADMIN_SHUTDOWN"},
+		{{.code = ERRCODE_CRASH_SHUTDOWN}, ERRCODE_CRASH_SHUTDOWN, "ERRCODE_CRASH_SHUTDOWN"},
+		{{.code = ERRCODE_CANNOT_CONNECT_NOW}, ERRCODE_CANNOT_CONNECT_NOW, "ERRCODE_CANNOT_CONNECT_NOW"},
+		{{.code = ERRCODE_OPERATOR_INTERVENTION}, ERRCODE_OPERATOR_INTERVENTION, "ERRCODE_OPERATOR_INTERVENTION"},
+		{{.code = ERRCODE_OUT_OF_MEMORY}, ERRCODE_OUT_OF_MEMORY, "ERRCODE_OUT_OF_MEMORY"},
 		{{.code = ERRCODE_DATA_CORRUPTED,.set_cancel = true}, ERRCODE_QUERY_CANCELED, "QueryCancelPending"},
 		{{.code = ERRCODE_DATA_CORRUPTED,.set_die = true}, ERRCODE_ADMIN_SHUTDOWN, "ProcDiePending"},
+		{{.code = ERRCODE_DATA_CORRUPTED,.set_cancel_only = true}, ERRCODE_DATA_CORRUPTED, "deferred cancel (InterruptPending == 0)"},
+		{{.code = ERRCODE_DATA_CORRUPTED,.set_cancel = true,.hold_cancel = true}, ERRCODE_DATA_CORRUPTED, "deferred cancel (QueryCancelHoldoffCount > 0)"},
+		{{.code = ERRCODE_DATA_CORRUPTED,.set_cancel = true,.in_crit = true}, ERRCODE_DATA_CORRUPTED, "deferred cancel (CritSectionCount > 0)"},
 	};
 
 	for (int i = 0; i < lengthof(cases); i++)
@@ -226,19 +246,56 @@ test_cancels_and_shutdown_rethrow(void)
 	}
 }
 
+typedef struct RethrowArg
+{
+	ErrorData  *e;
+} RethrowArg;
+
+static void
+call_subxact_rethrow(void *arg)
+{
+	RethrowArg *r = arg;
+
+	sift_subxact_rethrow(r->e);
+}
+
 static void
 test_catch_cancel_flag(void)
 {
-	ThrowSpec	s = {.code = ERRCODE_QUERY_CANCELED};
-	ErrorData  *e;
+	static const int codes[] = {ERRCODE_QUERY_CANCELED, ERRCODE_OUT_OF_MEMORY};
 
-	reset_state();
-	e = sift_run_in_subxact(throw_fn, &s, run_cx, err_cx, SIFT_SUBXACT_CATCH_CANCEL);
-	SIFT_CHECK(e != NULL && e->sqlerrcode == ERRCODE_QUERY_CANCELED);
-	SIFT_CHECK(subxact_depth == 0 && subxact_rollbacks == 1);
-	SIFT_CHECK(CurrentMemoryContext == outer_cx);
-	SIFT_CHECK(CurrentResourceOwner == outer_owner);
-	FreeErrorData(e);
+	for (int i = 0; i < lengthof(codes); i++)
+	{
+		ThrowSpec	s = {.code = codes[i]};
+		ErrorData  *e;
+
+		reset_state();
+		e = sift_run_in_subxact(throw_fn, &s, run_cx, err_cx, SIFT_SUBXACT_CATCH_CANCEL);
+		SIFT_CHECK(e != NULL && e->sqlerrcode == codes[i]);
+		SIFT_CHECK(subxact_depth == 0 && subxact_rollbacks == 1);
+		SIFT_CHECK(CurrentMemoryContext == outer_cx);
+		SIFT_CHECK(CurrentResourceOwner == outer_owner);
+		SIFT_CHECK(sift_subxact_must_rethrow(e));
+		FreeErrorData(e);
+	}
+
+	/* Deferred-cancel path via sift_subxact_rethrow() after SIFT_SUBXACT_CATCH_CANCEL */
+	{
+		ThrowSpec	s = {.code = ERRCODE_DATA_CORRUPTED,.set_cancel = true,.hold_cancel = true};
+		ErrorData  *e;
+		RethrowArg	r;
+		bool		ok;
+
+		reset_state();
+		InterruptHoldoffCount = 0;
+		e = sift_run_in_subxact(throw_fn, &s, run_cx, err_cx, SIFT_SUBXACT_CATCH_CANCEL);
+		SIFT_CHECK(e != NULL && e->sqlerrcode == ERRCODE_DATA_CORRUPTED);
+		SIFT_CHECK(sift_subxact_must_rethrow(e));
+		r.e = e;
+		ok = pgshim_try(call_subxact_rethrow, &r);
+		SIFT_CHECK(!ok && pgshim_sqlstate == ERRCODE_DATA_CORRUPTED);
+		FreeErrorData(e);
+	}
 }
 
 int

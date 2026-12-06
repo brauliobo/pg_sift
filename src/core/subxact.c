@@ -11,12 +11,20 @@
 #include "core/sift.h"
 #include "core/subxact.h"
 
-static bool
-should_rethrow_cancel(const ErrorData *e)
+bool
+sift_subxact_must_rethrow(const ErrorData *e)
 {
 	return QueryCancelPending || ProcDiePending ||
-		e->sqlerrcode == ERRCODE_QUERY_CANCELED ||
-		e->sqlerrcode == ERRCODE_ADMIN_SHUTDOWN;
+		ERRCODE_TO_CATEGORY(e->sqlerrcode) == ERRCODE_OPERATOR_INTERVENTION ||
+		e->sqlerrcode == ERRCODE_OUT_OF_MEMORY;
+}
+
+void
+sift_subxact_rethrow(ErrorData *e)
+{
+	if (InterruptHoldoffCount == 0 && (QueryCancelPending || ProcDiePending))
+		CHECK_FOR_INTERRUPTS();
+	ReThrowError(e);
 }
 
 ErrorData *
@@ -47,15 +55,8 @@ sift_run_in_subxact(SiftSubxactFn fn, void *arg, MemoryContext run_cx, MemoryCon
 		RollbackAndReleaseCurrentSubTransaction();
 		MemoryContextSwitchTo(old_cx);
 		CurrentResourceOwner = old_owner;
-		if (!(flags & SIFT_SUBXACT_CATCH_CANCEL) && should_rethrow_cancel(e))
-		{
-			if (InterruptHoldoffCount == 0 && (QueryCancelPending || ProcDiePending))
-			{
-				FreeErrorData(e);
-				CHECK_FOR_INTERRUPTS();
-			}
-			ReThrowError(e);
-		}
+		if (!(flags & SIFT_SUBXACT_CATCH_CANCEL) && sift_subxact_must_rethrow(e))
+			sift_subxact_rethrow(e);
 	}
 	SIFT_PG_END_TRY_QUIET();
 	return e;

@@ -647,7 +647,7 @@ test_register_many_kinds(void)
 	SIFT_CHECKF(SIFT_CACHE_MAX_KINDS >= 128, "expected SIFT_CACHE_MAX_KINDS >= 128, got %d", SIFT_CACHE_MAX_KINDS);
 	for (int i = 0; i < fill; i++)
 	{
-		extra[i] = (SiftCacheKind) {"extra", dummy_oldest, dummy_evict_one, dummy_evict_all};
+		extra[i] = (SiftCacheKind) {"extra", dummy_oldest, dummy_evict_one, NULL};
 		sift_cache_register(&extra[i]);
 	}
 	SIFT_CHECKF(nkinds == SIFT_CACHE_MAX_KINDS && nkinds > 48, "at_limit: expected %d registered kinds, got %d", SIFT_CACHE_MAX_KINDS, nkinds);

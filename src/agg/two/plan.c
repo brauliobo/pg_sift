@@ -838,7 +838,7 @@ two_gen_fits(const TwoPlan *t, double cells, double groups)
 		if (spec->nkeys > 1)
 			for (int i = 0; i < spec->nkeys; i++)
 			{
-				const Expr *e = list_nth_node(Expr, t->inputs, spec->key[i].attno - 1);
+				const Expr *e = (const Expr *) list_nth(t->inputs, spec->key[i].attno - 1);
 				const Oid	typid = getBaseType(exprType((Node *) e));
 
 				wide_per_group += !sift_agg_key_generic(spec, &spec->key[i]) && sift_agg_class(typid) == SAGG_C_TEXT
@@ -858,7 +858,7 @@ two_gen_fits(const TwoPlan *t, double cells, double groups)
 
 			if (!sift_agg_key_generic(spec, &spec->key[i]))
 				continue;
-			e = list_nth_node(Expr, t->inputs, spec->key[i].attno - 1);
+			e = (const Expr *) list_nth(t->inputs, spec->key[i].attno - 1);
 			typid = getBaseType(exprType((Node *) e));
 			get_typlenbyval(typid, &typlen, &typbyval);
 			avgw = input_avg_width(t, e, typid);
