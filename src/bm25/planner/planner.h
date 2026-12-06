@@ -92,6 +92,9 @@ extern bool sift_index_serves(Oid indexoid, Oid analyzer);
 /* bm25/planner/post.c: the finished plan, node by node (scans: the ones of the planner hook too; a plan made without the hook only has the first kind of fix) */
 extern void sift_finish_plan(PlannedStmt *stmt, bool scans);
 
+/* Is the path a Sift BM25 Search or Score Scan, or an Append of them, projected or not? */
+extern bool sift_bm25_scans_only(Path *path);
+
 /* true if expr is sift.score(ctid) / sift.max_score(ctid) of rel relid */
 extern bool sift_is_score_expr(Node *expr, Index relid, bool *is_max);
 

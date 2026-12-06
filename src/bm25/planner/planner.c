@@ -114,9 +114,8 @@ check_partition_scores(RelOptInfo *rel, List *scores)
 					 errhint("Call it on one partition, or use sift.score().")));
 }
 
-/* Is the path a Sift BM25 Search, or an Append of them, projected or not? */
-static bool
-scans_only(Path *path)
+bool
+sift_bm25_scans_only(Path *path)
 {
 	List	   *subpaths;
 
@@ -132,7 +131,7 @@ scans_only(Path *path)
 	else
 		return false;
 	foreach_ptr(Path, sub, subpaths)
-		if (!scans_only(sub))
+		if (!sift_bm25_scans_only(sub))
 			return false;
 	return true;
 }
@@ -147,7 +146,7 @@ static bool
 has_scan_path(RelOptInfo *rel)
 {
 	foreach_ptr(Path, p, rel->pathlist)
-		if (scans_only(p))
+		if (sift_bm25_scans_only(p))
 			return true;
 	return false;
 }
@@ -244,7 +243,7 @@ carry_parent_scores(PlannerInfo *root, RelOptInfo *rel)
 	List	   *scores = score_exprs(root, rel);
 
 	foreach_ptr(Path, p, rel->pathlist)
-		if (is_append(p) && scans_only(p))
+		if (is_append(p) && sift_bm25_scans_only(p))
 			carry_scores(p, scores);
 }
 

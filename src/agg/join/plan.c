@@ -11,6 +11,7 @@
 
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/appendinfo.h"
 #include "optimizer/clauses.h"
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
@@ -749,7 +750,20 @@ index_has(const IndexOptInfo *ix, const Var *v, Node *e)
 	return has;
 }
 
-/* a key column or expression of an index of a relation other than the fact table */
+/* a key column or expression of an index of rel, or of a partition or inheritance child of it, whose expressions name its own columns */
+static bool
+rel_index_key(PlannerInfo *root, RelOptInfo *rel, Node *e)
+{
+	bool		key = false;
+
+	if (rel->indexlist != NIL && rel->reloptkind == RELOPT_OTHER_MEMBER_REL)
+		e = adjust_appendrel_attrs_multilevel(root, e, rel, rel->top_parent);
+	foreach_node(IndexOptInfo, ix, rel->indexlist)
+		key |= index_has(ix, IsA(e, Var) ? (const Var *) e : NULL, e);
+	return key;
+}
+
+/* a key column or expression of an index of a relation other than the fact table or one of its partitions */
 static bool
 index_key(PlannerInfo *root, Index fact, Node *e)
 {
@@ -758,19 +772,44 @@ index_key(PlannerInfo *root, Index fact, Node *e)
 	while (IsA(e, RelabelType))
 		e = (Node *) ((RelabelType *) e)->arg;
 	for (int r = 1; !key && r < root->simple_rel_array_size; r++)
-		if (r != (int) fact && root->simple_rel_array[r] != NULL)
-			foreach_node(IndexOptInfo, ix, root->simple_rel_array[r]->indexlist)
-				key |= index_has(ix, IsA(e, Var) ? (const Var *) e : NULL, e);
+	{
+		RelOptInfo *rel = root->simple_rel_array[r];
+
+		if (rel != NULL && r != (int) fact && !bms_is_member(fact, rel->top_parent_relids))
+			key = rel_index_key(root, rel, e);
+	}
 	return key;
 }
 
-/* a comparison of a key of an index of a joined relation, which PostgreSQL may test as an Index Cond of a parameterized scan of it, for each row of the other side */
+static bool
+any_index_key(PlannerInfo *root, Index fact, List *args)
+{
+	bool		key = false;
+
+	foreach_ptr(Node, a, args)
+		key |= index_key(root, fact, a);
+	return key;
+}
+
+/*
+ * a comparison of a key of an index of a joined relation, which PostgreSQL may test as an Index Cond of a parameterized scan of it, for each row of the other side: an operator or a row
+ * comparison, or an arm of an AND or an OR (each arm of a BitmapOr is an index scan)
+ */
 static bool
 index_comparison(PlannerInfo *root, Index fact, Node *e)
 {
-	List	   *args = IsA(e, OpExpr) ? ((OpExpr *) e)->args : IsA(e, ScalarArrayOpExpr) ? ((ScalarArrayOpExpr *) e)->args : NIL;
+	bool		cmp = false;
 
-	return list_length(args) == 2 && (index_key(root, fact, linitial(args)) || (IsA(e, OpExpr) && index_key(root, fact, lsecond(args))));
+	if (IsA(e, OpExpr))
+		return list_length(((OpExpr *) e)->args) == 2 && any_index_key(root, fact, ((OpExpr *) e)->args);
+	if (IsA(e, ScalarArrayOpExpr))
+		return index_key(root, fact, linitial(((ScalarArrayOpExpr *) e)->args));
+	if (IsA(e, RowCompareExpr))
+		return any_index_key(root, fact, ((RowCompareExpr *) e)->largs) || any_index_key(root, fact, ((RowCompareExpr *) e)->rargs);
+	if (is_andclause(e) || is_orclause(e))
+		foreach_ptr(Node, a, ((BoolExpr *) e)->args)
+			cmp |= index_comparison(root, fact, a);
+	return cmp;
 }
 
 /* one of the conditions (RestrictInfo) that may raise is one PostgreSQL may compute for rows other than the pairs: an equality it hashes or merges by, or a comparison of an index key */
