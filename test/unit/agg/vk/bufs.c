@@ -195,10 +195,35 @@ test_release_frees_host_buffers(void)
 
 	vk->rbuf = malloc(1 << 20);
 	vk->rbuf_cap = 1 << 20;
+	account_job_host(vk, (int64_t) vk->rbuf_cap);
 	vk->topn_buf = malloc(1 << 20);
 	vk->topn_cap = (1 << 20) / 16;
+	account_job_host(vk, (int64_t) (vk->topn_cap * 16));
 	slots_release(vk);
 	SIFT_CHECK(vk->rbuf == NULL && vk->rbuf_cap == 0 && vk->topn_buf == NULL && vk->topn_cap == 0);
+	SIFT_CHECK(vk->job_host_bytes == 0);
+	free(vk);
+}
+
+static void
+test_host_budget_guards(void)
+{
+	SiftVk	   *vk = calloc(1, sizeof(*vk));
+	SiftVkJob	job = {.host_budget = 64 << 10};
+
+	SIFT_CHECK(job_host_budget(vk, &job) == (64 << 10));
+	SIFT_CHECK(host_alloc_fits(vk, &job, 64 << 10, 0));
+	SIFT_CHECK(!host_alloc_fits(vk, &job, (64 << 10) + 8, 0));
+	account_job_host(vk, 64 << 10);
+	SIFT_CHECK(vk->job_host_bytes == (64 << 10));
+	SIFT_CHECK(!host_alloc_fits(vk, &job, 8, 0));
+	SIFT_CHECK(host_alloc_fits(vk, &job, 64 << 10, 64 << 10));
+	account_job_host(vk, -(int64_t) (64 << 10));
+	SIFT_CHECK(vk->job_host_bytes == 0);
+	sift_vk_set_host_budget(vk, 32 << 10);
+	SIFT_CHECK(job_host_budget(vk, NULL) == (32 << 10));
+	slots_release(vk);
+	SIFT_CHECK(vk->job_host_bytes == 0);
 	free(vk);
 }
 
@@ -211,6 +236,7 @@ main(void)
 	test_ungrouped_after_lost_hash_table();
 	test_ungrouped_after_failed_trim();
 	test_release_frees_host_buffers();
+	test_host_budget_guards();
 	puts("test_vk_bufs: ok");
 	return 0;
 }

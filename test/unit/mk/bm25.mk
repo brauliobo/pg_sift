@@ -23,6 +23,9 @@ LIB_bm25/post_bounds_huge = $(BITMAP_KERNELS)
 LIB_bm25/post_attach_grouped = $(BITMAP_KERNELS)
 LIB_bm25/writer_posblk_huge = bm25/bitmap/bitmap.c bm25/bitmap/scalar.c bm25/bitmap/avx2.c bm25/bitmap/avx512.c bm25/bitmap/neon.c core/cpu.c
 
-TESTS    += bm25/corrupt_bounds
-AUTOSTUB += bm25/corrupt_bounds
+TESTS    += bm25/corrupt_bounds bm25/analyze_doc_guards
+AUTOSTUB += bm25/corrupt_bounds bm25/analyze_doc_guards
 XFLAGS_bm25/corrupt_bounds = -D_GNU_SOURCE -Wno-unused-function
+XFLAGS_bm25/analyze_doc_guards = -D_GNU_SOURCE -DSIFT_TESTING -Wno-unused-function
+LIB_bm25/analyze_doc_guards = $(SIMD_CPU) bm25/analyze/config.c bm25/analyze/stem.c
+FX_bm25/analyze_doc_guards  = $(SIMD_FX)

@@ -4,9 +4,11 @@
  */
 #include "postgres.h"
 
+#include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
 #include "parser/parse_agg.h"
 
+#include "agg/agg.h"
 #include "agg/plan/flat_rewrite.h"
 
 static bool
@@ -16,6 +18,8 @@ grouping_func_walker(Node *n, int *depth)
 
 	if (n == NULL)
 		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, GroupingFunc))
 		return ((GroupingFunc *) n)->agglevelsup == (Index) *depth;
 	if (!IsA(n, Query))
@@ -58,6 +62,8 @@ plain_level(Node *n, void *cx)
 {
 	if (n == NULL)
 		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, Query))
 	{
 		Query	   *q = (Query *) n;

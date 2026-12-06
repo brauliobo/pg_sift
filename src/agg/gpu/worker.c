@@ -136,7 +136,7 @@ wire_unpack(char *stage, const SiftGpuWireJob *wj)
 	SiftVkGranule *gran = palloc0(Max(wj->ngran, 1) * sizeof(SiftVkGranule));
 	SiftVkJob	job = {.mode = wj->mode,.ncols = wj->ncols,.ngran = wj->ngran,.nops = wj->nops,.npool = wj->npool,.where_slot = wj->where_slot,
 	.nkeys = wj->nkeys,.naggs = wj->naggs,.est_groups = wj->est_groups,.tables = wj->tables,.finish = wj->finish,.partial = wj->partial,.topk = wj->topk,.topn_k = wj->topn_k,.topn_desc = wj->topn_desc,
-	.topn_nulls = wj->topn_nulls,.sort_float = wj->sort_float,.sort_reg = wj->sort_reg,.max_cand = wj->max_cand,.tab = wj->tab};
+	.topn_nulls = wj->topn_nulls,.sort_float = wj->sort_float,.sort_reg = wj->sort_reg,.max_cand = wj->max_cand,.host_budget = wj->host_budget,.tab = wj->tab};
 
 	for (uint32 k = 0; k < wj->nchunks; k++)
 		chunk[k] = (SiftVkChunk) {.key = wc[k].key,.bytes = wc[k].data_off == SIFT_GPU_NOT_THERE ? NULL : stage + wc[k].data_off,.len = wc[k].len,.enc = wc[k].enc,
@@ -367,7 +367,9 @@ serve_run(WorkerState *w, SiftGpuSlot *s, char *stage)
 
 	if (s->job.wire_bytes > SIFT_GPU_STAGE_BYTES)
 	{
-		if (s->job.wire_bytes > MaxAllocSize)
+		const uint64 wire_max = Min((uint64) MaxAllocSize, s->job.host_budget > 0 ? Max(s->job.host_budget, SIFT_VK_HOST_MIN_BYTES) : SIFT_VK_HOST_MAX_BYTES);
+
+		if (s->job.wire_bytes > wire_max)
 		{
 			s->status = SIFT_VK_FAIL;
 			strlcpy(s->error, "the job exceeds the wire transfer limit", sizeof(s->error));
@@ -850,8 +852,19 @@ remote_run_impl(SiftGpuConn *c, const SiftVkJob *job, SiftVkResult *res, SiftGpu
 		{
 			MemoryContextReset(c->rcx);
 			if (sift_gpu_result_has_data(s->status))
-				answered = sink != NULL ? sift_gpu_slot_stream(shm, s, gen, stage, res, sink, arg)
-					: sift_gpu_slot_result(shm, s, gen, stage, c->rcx, res);
+			{
+				const uint64 res_bytes = s->acc_bytes + s->cand_bytes + (uint64) s->res.retry_words * 8;
+
+				if (sink == NULL && job->host_budget > 0 && res_bytes > job->host_budget)
+				{
+					s->status = SIFT_VK_FAIL;
+					strlcpy(s->error, "the device result exceeds the host memory budget", sizeof(s->error));
+					answered = true;
+				}
+				else
+					answered = sink != NULL ? sift_gpu_slot_stream(shm, s, gen, stage, res, sink, arg)
+						: sift_gpu_slot_result(shm, s, gen, stage, c->rcx, res);
+			}
 			else
 			{
 				*res = s->res;

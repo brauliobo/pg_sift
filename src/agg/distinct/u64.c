@@ -454,6 +454,17 @@ buckets_dedup(SiftDu64G *d)
 	return true;
 }
 
+static int
+du_pair_cmp(const void *a, const void *b)
+{
+	const DuPair *x = a,
+			   *y = b;
+
+	if (x->gid1 != y->gid1)
+		return x->gid1 < y->gid1 ? -1 : 1;
+	return x->val < y->val ? -1 : x->val > y->val;
+}
+
 static void
 bucket_dedup_final(SiftDu64G *d, DuBucket *b)
 {
@@ -464,8 +475,19 @@ bucket_dedup_final(SiftDu64G *d, DuBucket *b)
 		return;
 	if (cap <= d->scratch_cap)
 		tab = d->scratch;
-	else
+	else if (sift_du64g_bytes(d) + (cap - d->scratch_cap) * sizeof(DuPair) <= d->budget)
 		tab = MemoryContextAllocExtended(d->cx, cap * sizeof(DuPair), MCXT_ALLOC_HUGE);
+	else
+	{
+		uint32		out = 1;
+
+		qsort(b->p, b->n, sizeof(DuPair), du_pair_cmp);
+		for (uint32 i = 1; i < b->n; i++)
+			if (b->p[i].gid1 != b->p[out - 1].gid1 || b->p[i].val != b->p[out - 1].val)
+				b->p[out++] = b->p[i];
+		b->n = out;
+		return;
+	}
 	memset(tab, 0, cap * sizeof(DuPair));
 	b->n = sift_du64g_dedup_bucket(tab, cap, b->p, b->n);
 	if (tab != d->scratch)

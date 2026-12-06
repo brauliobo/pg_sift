@@ -25,6 +25,7 @@
 #include "miscadmin.h"
 #include "lib/binaryheap.h"
 #include "port/pg_bitutils.h"
+#include "storage/bufmgr.h"
 #include "storage/predicate.h"
 #include "utils/acl.h"
 #include "utils/builtins.h"
@@ -119,8 +120,7 @@ facet_fits(Size bytes)
 static void
 facet_budget_extra(const Facets *f, Size extra)
 {
-	sift_budget_check(facet_mem(f) + extra,
-					  work_mem, "sift.facets", "work_mem", "facet a keyword index with fewer matching rows, or raise work_mem");
+	sift_budget_check(facet_mem(f) + extra, work_mem, "sift.facets", "work_mem", "facet a keyword index with fewer matching rows, or raise work_mem");
 }
 
 static void
@@ -793,14 +793,10 @@ open_index(Oid oid)
 	Relation	index = index_open(sift_rel_must_exist(oid), AccessShareLock);
 
 	if (index->rd_rel->relam != sift_catalog()->am || index->rd_rel->relkind != RELKIND_INDEX)
-		ereport(ERROR,
-				(errcode(ERRCODE_WRONG_OBJECT_TYPE),
-				 errmsg("\"%s\" is not a sift index", RelationGetRelationName(index))));
+		ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("\"%s\" is not a sift index", RelationGetRelationName(index))));
 	if (!index->rd_index->indisvalid)
-		ereport(ERROR,
-				(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-				 errmsg("index \"%s\" is not valid", RelationGetRelationName(index)),
-				 errhint("Wait for its CREATE INDEX CONCURRENTLY to finish, or REINDEX it.")));
+		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("index \"%s\" is not valid", RelationGetRelationName(index)),
+						errhint("Wait for its CREATE INDEX CONCURRENTLY to finish, or REINDEX it.")));
 	return index;
 }
 
@@ -808,25 +804,18 @@ static void
 check_indexes(Facets *f)
 {
 	if (f->findex->rd_index->indrelid != f->index->rd_index->indrelid)
-		ereport(ERROR,
-				(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
-				 errmsg("indexes \"%s\" and \"%s\" are on different tables",
+		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("indexes \"%s\" and \"%s\" are on different tables",
 						RelationGetRelationName(f->index), RelationGetRelationName(f->findex)),
-				 errhint("Create the keyword index on the table of the main index.")));
+						errhint("Create the keyword index on the table of the main index.")));
 	if (sift_index_options(f->findex)->analyzer != SIFT_ANALYZER_KEYWORD)
-		ereport(ERROR,
-				(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
-				 errmsg("index \"%s\" is not a keyword index", RelationGetRelationName(f->findex)),
-				 errhint("Create it with WITH (analyzer = keyword).")));
+		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("index \"%s\" is not a keyword index", RelationGetRelationName(f->findex)),
+						errhint("Create it with WITH (analyzer = keyword).")));
 	if (!heap_attisnull(f->findex->rd_indextuple, Anum_pg_index_indpred, NULL))
-		ereport(ERROR,
-				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-				 errmsg("index \"%s\" is a partial index", RelationGetRelationName(f->findex)),
-				 errdetail("Rows outside its predicate would be counted as having no value."),
-				 errhint("Create the keyword index without a predicate and filter in the query.")));
+		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("index \"%s\" is a partial index", RelationGetRelationName(f->findex)),
+						errdetail("Rows outside its predicate would be counted as having no value."),
+						errhint("Create the keyword index without a predicate and filter in the query.")));
 	if (pg_class_aclcheck(RelationGetRelid(f->heap), GetUserId(), ACL_SELECT) != ACLCHECK_OK)
-		aclcheck_error(ACLCHECK_NO_PRIV, get_relkind_objtype(f->heap->rd_rel->relkind),
-					   RelationGetRelationName(f->heap));
+		aclcheck_error(ACLCHECK_NO_PRIV, get_relkind_objtype(f->heap->rd_rel->relkind), RelationGetRelationName(f->heap));
 }
 
 static void
@@ -877,6 +866,19 @@ finish_agg_sort(Tuplesortstate *agg, Tuplesortstate *out, TupleDesc desc, TupleT
 	ExecDropSingleTupleTableSlot(aslot);
 }
 
+/* Forward heap fetch is linear in matches and beats O(chunks * |dict|) when dictionary work exceeds heap fetch cost. */
+static bool
+want_forward(const Facets *f, const SiftIndexState *fst, uint32 lo_sb)
+{
+	uint64		span = f->chunk_cut && f->nqsb > 0 && f->cutoff_sb > f->qsb[0].sb ? f->cutoff_sb - f->qsb[0].sb : 1;
+	uint64		first_sb = f->nqsb > 0 ? f->qsb[0].sb : lo_sb;
+	uint64		heap_sbs = f->chunk_cut ? Max((uint64) (RelationGetNumberOfBlocks(f->heap) + SIFT_SB_PAGES - 1) / SIFT_SB_PAGES, (uint64) f->cutoff_sb) : 0;
+	uint64		est_chunks = (f->chunk_cut || lo_sb > 0) ? Min(Max(1ULL, (heap_sbs > first_sb ? heap_sbs - first_sb : 1ULL) / span), 256ULL) : 1ULL;
+	uint64		thresh = Max(1ULL, ((uint64) f->total * 32) / est_chunks);
+
+	return thresh < findex_dict_terms(f, fst, thresh);
+}
+
 static void
 facet_results(ReturnSetInfo *rsinfo, Facets *f, const char *query, int len, bool nulls)
 {
@@ -909,9 +911,13 @@ facet_results(ReturnSetInfo *rsinfo, Facets *f, const char *query, int len, bool
 		if (f->total == 0)
 			break;
 		fst = sift_state_open(f->findex, f->chunkcx);
-		use_forward = (f->total <= 4096 && (uint64) f->total * 32 < findex_dict_terms(f, fst, (uint64) f->total * 32));
+		use_forward = want_forward(f, fst, lo_sb);
 		if (!use_forward)
+		{
 			prepare_fsegs(f, fst);
+			if (f->chunk_cut && f->nqsb > 0)
+				use_forward = want_forward(f, fst, lo_sb);
+		}
 		chunked = (lo_sb > 0 || f->chunk_cut);
 		if (chunked && agg == NULL)
 			agg = tuplesort_begin_heap(rsinfo->setDesc, 1, &acol, &acols_op, &acoll, &anull, work_mem, NULL, TUPLESORT_NONE);
@@ -972,9 +978,7 @@ sift_facet_counts(PG_FUNCTION_ARGS)
 		return (Datum) 0;
 	f.lim = PG_ARGISNULL(3) ? -1 : PG_GETARG_INT32(3);
 	if (!PG_ARGISNULL(3) && f.lim < 0)
-		ereport(ERROR,
-				(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
-				 errmsg("the limit must not be negative")));
+		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("the limit must not be negative")));
 	query = PG_GETARG_TEXT_PP(2);
 	f.mcxt = sift_mem_allocset_create(CurrentMemoryContext, "sift facets");
 	f.chunkcx = sift_mem_allocset_create(f.mcxt, "sift facet chunk");

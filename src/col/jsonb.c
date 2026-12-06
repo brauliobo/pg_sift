@@ -9,6 +9,7 @@
 
 #include "access/htup_details.h"
 #include "lib/ilist.h"
+#include "miscadmin.h"
 #include "storage/ipc.h"
 #include "catalog/pg_type.h"
 #include "utils/jsonb.h"
@@ -528,6 +529,7 @@ fill_group(SiftColShredAdapter *a, const ShredAttr *at, int gl, SiftColRow *row,
 
 		for (uint32 k = 0; k < n; k++)
 		{
+			CHECK_FOR_INTERRUPTS();
 			if (l->kind == LEAF_MAP_KEY)
 				set_key(&e[k], shred_of(a), grp->keyid[k]);
 			else
@@ -575,13 +577,15 @@ sift_col_shred_row_rc(SiftColShredAdapter *a, const Datum *values, const bool *i
 	SiftShred  *sh = shred_of(a);
 	MemoryContext old = MemoryContextSwitchTo(mcxt);
 	SiftShredLimits limits = sh->limits;
+	const char *(*pay_fn) (const void *, uint32 *) = sh->pay_fn;
 	const char *text;
 
-	/* a row read again is the one SQL reads whole: the limits that keep a write from growing a unit without bound are wider */
+	/* a row read again is the one SQL reads whole: the limits that keep a write from growing a unit without bound are wider; recheck needs no stored overflow payloads */
 	if (rc)
 	{
 		sh->limits.max_elems = Max(limits.max_elems, SIFT_SHRED_RECHECK_ELEMS);
 		sh->limits.max_bytes = Max(limits.max_bytes, SIFT_SHRED_RECHECK_BYTES);
+		sh->pay_fn = NULL;
 	}
 	PG_TRY();
 	{
@@ -590,6 +594,7 @@ sift_col_shred_row_rc(SiftColShredAdapter *a, const Datum *values, const bool *i
 	PG_FINALLY();
 	{
 		sh->limits = limits;
+		sh->pay_fn = pay_fn;
 	}
 	PG_END_TRY();
 	text = sh->doc.ntext > 0 ? memcpy(palloc(sh->doc.ntext), sh->doc.text, sh->doc.ntext) : NULL;
@@ -601,6 +606,7 @@ sift_col_shred_row_rc(SiftColShredAdapter *a, const Datum *values, const bool *i
 		{
 			const ShredLeaf *lf = &at->leaf[l];
 
+			CHECK_FOR_INTERRUPTS();
 			if (lf->kind == LEAF_ROOT_COL)
 				set_value(&row->val[first[i] + at->base + l], &sh->doc, text, &sh->doc.col[lf->col], a->spec->cols[lf->col].type, 0);
 			else if (lf->kind == LEAF_GROUP)

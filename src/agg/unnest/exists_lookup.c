@@ -21,6 +21,7 @@
 #include "agg/plan/ast.h"
 #include "agg/safety.h"
 #include "agg/unnest/exists.h"
+#include "agg/agg.h"
 #include "agg/unnest/exists_lookup.h"
 
 typedef struct TablesampleWalk
@@ -685,6 +686,8 @@ rewrite_walker(Node *n, bool *changed)
 {
 	if (n == NULL)
 		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, SubLink))
 	{
 		SubLink    *sl = (SubLink *) n;
@@ -747,6 +750,8 @@ subplan_param_walker(Node *n, SubPlanParamWalk *w)
 {
 	if (n == NULL || w->found)
 		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, Param))
 	{
 		const Param *pr = (const Param *) n;
@@ -810,6 +815,8 @@ collect_inits_walker(Node *n, CollectInitCtx *c)
 {
 	if (n == NULL || !c->ok)
 		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, SubPlan) || IsA(n, AlternativeSubPlan) || IsA(n, SubLink))
 	{
 		c->ok = false;

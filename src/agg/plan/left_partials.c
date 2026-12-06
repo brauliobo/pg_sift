@@ -31,6 +31,7 @@
 #include "utils/lsyscache.h"
 #include "utils/typcache.h"
 
+#include "agg/agg.h"
 #include "agg/jsonpath.h"
 #include "agg/plan/ast.h"
 #include "agg/plan/flat_rewrite.h"
@@ -86,6 +87,7 @@ whole_row_walker(Node *n, const Partials *p)
 {
 	if (n == NULL)
 		return false;
+	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, Var) && ((Var *) n)->varlevelsup == 0 && ((Var *) n)->varno == p->rti && ((Var *) n)->varattno <= 0)
 		return true;
 	return expression_tree_walker(n, whole_row_walker, (void *) p);
@@ -309,6 +311,7 @@ aggs_walker(Node *n, Partials *p)
 {
 	if (n == NULL)
 		return false;
+	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, Aggref))
 	{
 		p->aggs = lappend(p->aggs, n);
@@ -371,6 +374,8 @@ join_var_walker(Node *n, const Partials *p)
 {
 	if (n == NULL)
 		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, Var) && ((Var *) n)->varlevelsup == 0 && ((Var *) n)->varno == p->join->rtindex)
 		return true;
 	return expression_tree_walker(n, join_var_walker, (void *) p);
@@ -400,6 +405,7 @@ outer_var_walker(Node *n, void *cx)
 {
 	if (n == NULL)
 		return false;
+	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, Var))
 		return ((Var *) n)->varlevelsup != 0;
 	return expression_tree_walker(n, outer_var_walker, cx);

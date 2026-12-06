@@ -62,6 +62,12 @@ sift_gpu_agg_init_gucs(void)
 #define GRANULES_PER_JOB_SHARED		16384
 #define GRANULES_PER_JOB_LOCAL		16384
 #define TOPK_MAX					1024	/* the K of an ORDER BY .. LIMIT K the device keeps (agg/vk/run.c reads back about 4K groups) */
+
+static inline uint64
+gpu_host_budget(void)
+{
+	return Min(Max((uint64) Max(work_mem, 1) * 1024ULL, SIFT_VK_HOST_MIN_BYTES), SIFT_VK_HOST_MAX_BYTES);
+}
 typedef struct Exec
 {
 	const SiftGpuQuery *q;
@@ -209,6 +215,7 @@ table_bytes(const SiftVkJob *j)
 	return slots * (j->nkeys + 3 + 3 * j->naggs) * 8;
 }
 
+static bool route(Exec *x);
 static void
 make_prime(Exec *x)
 {
@@ -267,6 +274,8 @@ choose_finish(Exec *x)
 	}
 	d->est_groups = pairs * 2 / 3 + 1024;
 	x->pairs = (double) pairs;
+	if ((uint64) x->dgroups * sizeof(int64) > gpu_host_budget())
+		return "the COUNT(DISTINCT) counts exceed the host memory budget";
 	x->dcount = palloc0(x->dgroups * sizeof(int64));
 	return NULL;
 }
@@ -312,7 +321,6 @@ resident_share(Exec *x)
 	return n == 0 ? 0 : (double) hit / n;
 }
 
-/* The room the tables of the jobs have in the memory of the worker: its peak less the fixed part and the least cache a job runs with; the cache the sift.gpu_cache_mb asks for is a ceiling that gives way to a table */
 static uint64
 table_room(const Exec *x)
 {
@@ -410,6 +418,8 @@ setup(Exec *x, const char *why)
 	const SiftGpuQuery *q = x->q;
 	const char *range;
 
+	x->job.host_budget = x->djob.host_budget = x->prime.host_budget = gpu_host_budget();
+
 	if (!GPU_BUILT)
 		return decline(run, "this build has no Vulkan support (make VULKAN=1)");
 	if (why != NULL)
@@ -447,12 +457,7 @@ setup(Exec *x, const char *why)
 static void
 raise_program_error(const SiftVkResult *res)
 {
-	static const struct
-	{
-		uint32		code;
-		int			sqlstate;
-		const char *msg;
-	}			errors[] = {
+	static const struct { uint32 code; int sqlstate; const char *msg; } errors[] = {
 		{SIFT_VK_PE_INT4, ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE, "integer out of range"},
 		{SIFT_VK_PE_INT8, ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE, "bigint out of range"},
 		{SIFT_VK_PE_DIV0, ERRCODE_DIVISION_BY_ZERO, "division by zero"},
@@ -461,20 +466,15 @@ raise_program_error(const SiftVkResult *res)
 		{SIFT_VK_PE_TIME, ERRCODE_DATETIME_VALUE_OUT_OF_RANGE, "timestamp out of range"},
 		{SIFT_VK_PE_DATE, ERRCODE_DATETIME_VALUE_OUT_OF_RANGE, "date out of range for timestamp"}
 	};
-
 	for (size_t i = 0; i < lengthof(errors); i++)
 		if (errors[i].code == res->err_code)
 			ereport(ERROR, (errcode(errors[i].sqlstate), errmsg("%s", errors[i].msg)));
 }
 
-static void
-count_run(SiftGpuRun *run, const SiftVkResult *res)
+static void count_run(SiftGpuRun *run, const SiftVkResult *res)
 {
-	run->resident += res->chunks_resident;
-	run->uploaded += res->chunks_uploaded;
-	run->batches += res->batches;
-	run->bytes_up += res->bytes_uploaded;
-	run->bytes_lz4 += res->bytes_lz4;
+	run->resident += res->chunks_resident; run->uploaded += res->chunks_uploaded; run->batches += res->batches;
+	run->bytes_up += res->bytes_uploaded; run->bytes_lz4 += res->bytes_lz4;
 	for (size_t i = 0; i < sizeof(SiftVkTimes) / sizeof(double); i++)
 		(&run->times.stage_ms)[i] += (&res->times.stage_ms)[i];
 }
@@ -641,15 +641,12 @@ static SiftAggAccIn
 acc_in(uint32 kind, const int64 *w)
 {
 	SiftAggAccIn a = {.n = w[2]};
-
 	if (kind == SIFT_VK_AK_COUNT_STAR || kind == SIFT_VK_AK_COUNT)
 		a.n = w[0];
 	else if (kind == SIFT_VK_AK_SUM_I)
 	{
 		__int128	sum = (__int128) w[1] * 4294967296 + (uint64) w[0];
-
-		a.v0 = (uint64) sum;
-		a.v1 = (int64) (sum >> 64);
+		a.v0 = (uint64) sum; a.v1 = (int64) (sum >> 64);
 	}
 	else if (a.n > 0)
 		a.v0 = kind == SIFT_VK_AK_MIN_F || kind == SIFT_VK_AK_MAX_F ? (uint64) w[0] ^ ((uint64) (w[0] >> 63) >> 1) : (uint64) w[0];
@@ -940,6 +937,8 @@ sift_gpu_agg_topn(const SiftGpuQuery *q, uint32 k, bool desc, bool nulls_first, 
 		ok = false;
 	else if (prunable)
 		ok = decline(x.run, "the zones prune this top-N on the CPU");
+	else if ((uint64) k * sizeof(SiftGpuCand) > gpu_host_budget())
+		ok = decline(x.run, "the top-N candidates exceed the host memory budget");
 	else if ((ok = drive(&x, sift_gpu_emit_topn(x.em, q, &x.job, k, desc, nulls_first), run_cands, &t)) && t.n < k && !nulls_first && x.plan->rows > t.n)
 		ok = decline(x.run, "fewer rows than the LIMIT have a sort key, and the rows without one sort last");
 	if (ok)
@@ -986,8 +985,9 @@ sift_gpu_agg_explain(const SiftGpuRun *run, ExplainState *es)
 void
 sift_gpu_agg_end(SiftGpuRun *run)
 {
-	if (run == NULL || run->plan == NULL)
-		return;
-	run->plan->ops->free(run->plan);
-	run->plan = NULL;
+	if (run != NULL && run->plan != NULL)
+	{
+		run->plan->ops->free(run->plan);
+		run->plan = NULL;
+	}
 }

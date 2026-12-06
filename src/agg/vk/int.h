@@ -153,6 +153,8 @@ struct SiftVk
 	void		(*account) (void *arg, int64_t delta);
 	void	   *account_arg;
 	int64_t		accounted;
+	uint64_t	host_budget;
+	uint64_t	job_host_bytes;	/* dynamic per-job host allocations: rbuf, topn_buf, tab_host, tab verify host copy */
 	VkCommandPool cpool, tpool;
 	VkShaderModule mod[PL_N];
 	VkDescriptorSetLayout dsl;
@@ -202,6 +204,9 @@ void sigs_restore(const sigset_t *old);
 void buf_free(SiftVk *vk, Buf *b);
 bool buf_new(SiftVk *vk, Buf *b, uint64_t size, VkBufferUsageFlags usage, int kind);
 void account(SiftVk *vk, int64_t delta);
+void account_job_host(SiftVk *vk, int64_t delta);
+uint64_t job_host_budget(const SiftVk *vk, const SiftVkJob *job);
+bool host_alloc_fits(const SiftVk *vk, const SiftVkJob *job, uint64_t need, uint64_t replacing);
 uint64_t heap_budget_free(SiftVk *vk);
 
 /* pipe.c */

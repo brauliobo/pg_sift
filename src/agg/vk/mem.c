@@ -58,6 +58,44 @@ account(SiftVk *vk, int64_t delta)
 		vk->account(vk->account_arg, delta);
 }
 
+void
+account_job_host(SiftVk *vk, int64_t delta)
+{
+	if (vk == NULL || delta == 0)
+		return;
+	if (delta < 0 && (uint64_t) (-delta) > vk->job_host_bytes)
+		vk->job_host_bytes = 0;
+	else
+		vk->job_host_bytes = (uint64_t) ((int64_t) vk->job_host_bytes + delta);
+	account(vk, delta);
+}
+
+uint64_t
+job_host_budget(const SiftVk *vk, const SiftVkJob *job)
+{
+	if (job != NULL && job->host_budget > 0)
+		return job->host_budget;
+	if (vk != NULL && vk->host_budget > 0)
+		return vk->host_budget;
+	return SIFT_VK_HOST_MAX_BYTES;
+}
+
+bool
+host_alloc_fits(const SiftVk *vk, const SiftVkJob *job, uint64_t need, uint64_t replacing)
+{
+	const uint64_t budget = job_host_budget(vk, job);
+	const uint64_t base = vk->job_host_bytes > replacing ? vk->job_host_bytes - replacing : 0;
+
+	return need <= budget && base <= budget - need;
+}
+
+void
+sift_vk_set_host_budget(SiftVk *vk, uint64_t bytes)
+{
+	if (vk != NULL)
+		vk->host_budget = bytes;
+}
+
 const char *
 sift_vk_error(const SiftVk *vk)
 {

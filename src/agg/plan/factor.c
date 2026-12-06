@@ -13,6 +13,7 @@
 #include "rewrite/rewriteManip.h"
 #include "utils/fmgroids.h"
 
+#include "agg/agg.h"
 #include "agg/plan/flat_rewrite.h"
 #include "agg/safety.h"
 
@@ -22,6 +23,7 @@ asked_walker(Node *n, int *asked)
 {
 	if (n == NULL || IsA(n, Query))
 		return false;
+	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, SubLink))
 	{
 		const SubLink *sl = (const SubLink *) n;

@@ -297,6 +297,9 @@ pay_ht_grow(SiftShred *sh, SiftShredDoc *doc)
 void
 sift_shred_begin(SiftShred *sh)
 {
+	for (uint32 i = 0; i < sh->doc.npay; i++)
+		if (sh->doc.pay[i].ptr != NULL)
+			pfree((void *) sh->doc.pay[i].ptr);
 	pay_ht_reset(&sh->doc);
 	release_large(sh);
 	for (int g = 0; g < sh->spec->ngroups; g++)
@@ -307,6 +310,7 @@ sift_shred_begin(SiftShred *sh)
 	sh->doc.nelems = 0;
 	sh->doc.npay = 0;
 	sh->doc.npaytext = 0;
+	sh->doc.pay_own_bytes = 0;
 	sh->ev = NULL;
 	sh->nframes = 0;
 	sh->root_done = false;
@@ -352,6 +356,8 @@ pay_grow(SiftShred *sh, void *p, uint32 *cap, Size min, Size need, Size width)
 	return q;
 }
 
+#define PAY_STANDALONE_MIN	8193	/* above PG AllocSet allocChunkLimit so standalone buffers return to free() on sift_shred_begin */
+
 /* Keeps the value of the current event as the payload of an OVERFLOW slot, when the driver can serialise it and the slot holds that value (not the absence of one) */
 static void
 pay_keep(SiftShred *sh, const void *ev, int32 key, uint32 slot, uint8 tag)
@@ -362,15 +368,35 @@ pay_keep(SiftShred *sh, const void *ev, int32 key, uint32 slot, uint8 tag)
 
 	if (sh->pay_fn == NULL || ev == NULL || tag == SIFT_COLTAG_UNKNOWN || tag == SIFT_COLTAG_NONE)
 		return;
+	/* run pay_fn in the caller's short-lived context so serializer scratch never leaks into sh->mcxt */
 	bytes = sh->pay_fn(ev, &len);
+	if ((Size) doc->npaytext + doc->pay_own_bytes + len > MaxAllocSize)
+	{
+		pfree((void *) bytes);
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+						errmsg("sift shred: the values of a document its columns cannot hold need more than %zu bytes", (size_t) MaxAllocSize),
+						errhint("Take the paths of those values out of the declared paths, or store them in smaller documents.")));
+	}
 	if (doc->npay == doc->paycap)
 		doc->pay = pay_grow(sh, doc->pay, &doc->paycap, 16, (Size) doc->npay + 1, sizeof(SiftShredPay));
-	if ((Size) doc->npaytext + len > doc->paytextcap)
-		doc->paytext = pay_grow(sh, doc->paytext, &doc->paytextcap, 256, (Size) doc->npaytext + len, 1);
-	memcpy(doc->paytext + doc->npaytext, bytes, len);
-	pfree((void *) bytes);
-	doc->pay[doc->npay++] = (SiftShredPay) {.key = key,.slot = slot,.off = doc->npaytext,.len = len,.tag = tag};
-	doc->npaytext += len;
+	if (len >= PAY_STANDALONE_MIN)
+	{
+		char	   *copy = MemoryContextAlloc(sh->mcxt, len);
+
+		memcpy(copy, bytes, len);
+		pfree((void *) bytes);
+		doc->pay[doc->npay++] = (SiftShredPay) {.key = key,.slot = slot,.len = len,.tag = tag,.ptr = copy};
+		doc->pay_own_bytes += len;
+	}
+	else
+	{
+		if ((Size) doc->npaytext + len > doc->paytextcap)
+			doc->paytext = pay_grow(sh, doc->paytext, &doc->paytextcap, 256, (Size) doc->npaytext + len, 1);
+		memcpy(doc->paytext + doc->npaytext, bytes, len);
+		pfree((void *) bytes);
+		doc->pay[doc->npay++] = (SiftShredPay) {.key = key,.slot = slot,.off = doc->npaytext,.len = len,.tag = tag};
+		doc->npaytext += len;
+	}
 	if (doc->pay_ht == NULL ? doc->npay > PAY_HT_MIN_PAYLOADS : doc->npay * 2 > doc->pay_ht_cap)
 		pay_ht_grow(sh, doc);
 	else if (doc->pay_ht != NULL)
@@ -400,7 +426,7 @@ sift_shred_pay(const SiftShredDoc *doc, int32 key, uint32 slot, uint32 *len, uin
 		return NULL;
 	*len = doc->pay[i].len;
 	*tag = doc->pay[i].tag;
-	return doc->paytext + doc->pay[i].off;
+	return doc->pay[i].ptr != NULL ? doc->pay[i].ptr : doc->paytext + doc->pay[i].off;
 }
 
 static void

@@ -27,9 +27,21 @@ sift_agg_par_barrier_event(void)
 }
 
 uint64
+sift_agg_par_worker_budget(const SiftAggParDsmHdr *hdr)
+{
+	const uint64 hash_lim = (uint64) get_hash_memory_limit();
+	const uint64 dsm_bytes = (uint64) hdr->radix_max_chunks * SIFT_RADIX_CHUNK_SIZE;
+	const uint64 avail = hash_lim > dsm_bytes ? hash_lim - dsm_bytes : hash_lim / 2;
+	const uint64 npart = (uint64) hdr->nworkers_planned + 1;
+	const uint64 floor = Min(hash_lim / npart, SIFT_PAR_MIN_SHARE_BYTES);
+
+	return Max(avail / npart, Max(floor, (uint64) 64 * 1024));
+}
+
+uint64
 sift_agg_par_share(const SiftAggParDsmHdr *hdr)
 {
-	return Max(Min((uint64) get_hash_memory_limit() / ((uint64) hdr->nworkers_planned + 1), SIFT_PAR_LOCAL_BYTES), SIFT_PAR_MIN_SHARE_BYTES);
+	return Min(sift_agg_par_worker_budget(hdr), SIFT_PAR_LOCAL_BYTES);
 }
 
 SiftAggParRun *
@@ -231,11 +243,17 @@ merge_block(void *arg, const uint8 *block, uint32 len)
 }
 
 void
-sift_agg_par_merge_part(SiftAggParRun *r, void *into, uint32 part)
+sift_agg_par_merge_part_keep(SiftAggParRun *r, void *into, uint32 part, bool keep)
 {
 	MergeArg	m = {r->eng, into};
 
-	sift_radix_scan_part(r->coord, part, pg_atomic_read_u32(&r->hdr->overflow_risk) != 0, merge_block, &m);
+	sift_radix_scan_part(r->coord, part, keep, merge_block, &m);
+}
+
+void
+sift_agg_par_merge_part(SiftAggParRun *r, void *into, uint32 part)
+{
+	sift_agg_par_merge_part_keep(r, into, part, false);
 }
 
 bool

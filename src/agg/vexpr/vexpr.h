@@ -39,6 +39,7 @@
 #define SIFT_VEXPR_MAX_MASKS	16
 #define SIFT_VEXPR_MAX_OPS		1024
 #define SIFT_VEXPR_MAX_ARGS		255
+#define SIFT_VEXPR_MAX_IN_ELEMS	4096
 
 typedef enum SiftVexprKind
 {

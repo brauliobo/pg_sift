@@ -26,6 +26,8 @@ typedef struct Plan
 	double		compile_ms;
 	Tab		   *tab;			/* the descriptor table of the job's granules, when the device holds it */
 	uint32_t   *tab_host;		/* else: the table as the batches build it, kept when the job ends well (NULL: not kept) */
+	uint64_t	tab_host_bytes;
+	SiftVk	   *tab_host_vk;
 	uint64_t	gen0;			/* vk->evict_gen when the job began */
 } Plan;
 

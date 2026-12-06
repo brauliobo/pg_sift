@@ -23,6 +23,7 @@
 #include "utils/hsearch.h"
 #include "utils/resowner.h"
 
+#include "agg/agg.h"
 #include "agg/plan/cte_read.h"
 #include "agg/safety.h"
 #include "agg/sort_raises.h"
@@ -102,6 +103,8 @@ col_refs_walker(Node *n, ColRefs *c)
 
 	if (n == NULL)
 		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, Var))
 	{
 		const Var  *v = (const Var *) n;
@@ -203,6 +206,8 @@ agg_arg_walker(Node *n, AggArg *a)
 {
 	if (n == NULL)
 		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, Aggref) && ((Aggref *) n)->agglevelsup == 0 && ((Aggref *) n)->aggfilter == NULL)
 		foreach_node(TargetEntry, arg, ((Aggref *) n)->args)
 			if (is_col((Node *) arg->expr, a->rti, a->col))
@@ -278,7 +283,11 @@ typedef struct ReadWalk
 static bool
 planner_replaces(Node *n, void *cx)
 {
-	return n != NULL && (IsA(n, Param) || IsA(n, SubLink) || expression_tree_walker(n, planner_replaces, cx));
+	if (n == NULL)
+		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
+	return IsA(n, Param) || IsA(n, SubLink) || expression_tree_walker(n, planner_replaces, cx);
 }
 
 /* the conditions of the reader (folded_query) on its rows: its WHERE, and the parts of its HAVING without an aggregate, which PostgreSQL moves to its WHERE */
@@ -484,6 +493,8 @@ drops_rows(Node *n, const Query *body)
 {
 	if (n == NULL || n == (const Node *) body)
 		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
 	if (stops_early(n))
 		return true;
 	if (!IsA(n, Query))
@@ -585,6 +596,8 @@ sublink_walker(Node *n, SublinkWalk *sw)
 {
 	if (n == NULL)
 		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, SubLink))
 	{
 		const SubLink *sl = (const SubLink *) n;
@@ -907,6 +920,7 @@ writes_or_locks(Node *n, void *cx)
 {
 	if (n == NULL)
 		return false;
+	SIFT_SKIP_CONST_LIST(n, false);
 	if (!IsA(n, Query))
 		return expression_tree_walker(n, writes_or_locks, cx);
 	return ((Query *) n)->commandType != CMD_SELECT || ((Query *) n)->rowMarks != NIL || query_tree_walker((Query *) n, writes_or_locks, cx, 0);
@@ -920,6 +934,8 @@ outer_selfref(Node *n, Index *depth)
 
 	if (n == NULL)
 		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, RangeTblEntry))
 		return ((RangeTblEntry *) n)->rtekind == RTE_CTE && ((RangeTblEntry *) n)->self_reference && ((RangeTblEntry *) n)->ctelevelsup >= *depth;
 	if (!IsA(n, Query))

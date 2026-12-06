@@ -16,6 +16,7 @@
 #include "catalog/pg_index.h"
 #include "catalog/pg_inherits.h"
 #include "catalog/pg_type_d.h"
+#include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
@@ -605,6 +606,8 @@ cte_read_walker(Node *n, CteReadWalk *w)
 
 	if (n == NULL || w->all)
 		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, Var))
 	{
 		const Var  *v = (const Var *) n;
@@ -640,6 +643,7 @@ dml_walker(Node *n, void *cx)
 {
 	if (n == NULL)
 		return false;
+	SIFT_SKIP_CONST_LIST(n, false);
 	if (!IsA(n, Query))
 		return expression_tree_walker(n, dml_walker, cx);
 	return ((Query *) n)->commandType != CMD_SELECT || ((Query *) n)->rowMarks != NIL || query_tree_walker((Query *) n, dml_walker, cx, 0);
@@ -694,6 +698,7 @@ outer_selfref_walker(Node *n, SelfrefWalk *w)
 
 	if (n == NULL)
 		return false;
+	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, RangeTblEntry))
 	{
 		const RangeTblEntry *rte = (const RangeTblEntry *) n;

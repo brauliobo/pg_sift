@@ -165,6 +165,11 @@ plan_job(SiftVk *vk, const SiftVkJob *job, Plan *p)
 	{
 		p->cand_cap = job->max_cand ? job->max_cand : (1u << 20);
 		p->out_bytes = (uint64_t) p->cand_cap * 16;
+		if (p->out_bytes > job_host_budget(vk, job))
+		{
+			snprintf(vk->err, sizeof(vk->err), "the top-N candidates exceed the host memory budget");
+			return false;
+		}
 		p->flags = (job->sort_float ? SIFT_VK_FL_SORT_FLOAT : 0) | (job->topn_nulls ? SIFT_VK_FL_NULLS : 0);
 	}
 	const uint64_t tables = job->mode == SIFT_VK_HASH ? hash_bytes(job, p) : p->out_bytes;
@@ -176,10 +181,22 @@ plan_job(SiftVk *vk, const SiftVkJob *job, Plan *p)
 	}
 	p->gen0 = vk->evict_gen;
 	p->tab = tab_find(vk, job);
-	if (job->tab.rel != 0 && job->ngran && job->ncols && !p->tab && (p->tab_host = calloc((size_t) job->ngran * job->ncols * 8, 4)) == NULL)
+	if (job->tab.rel != 0 && job->ngran && job->ncols && !p->tab)
 	{
-		snprintf(vk->err, sizeof(vk->err), "no memory for the table of the job");
-		return false;
+		const uint64_t tbytes = (uint64_t) job->ngran * job->ncols * 32;
+
+		if (tbytes <= UP_CAP && tbytes <= TAB_BYTES_MAX && host_alloc_fits(vk, job, tbytes, 0))
+		{
+			p->tab_host = calloc((size_t) job->ngran * job->ncols * 8, 4);
+			if (p->tab_host == NULL)
+			{
+				snprintf(vk->err, sizeof(vk->err), "no memory for the table of the job");
+				return false;
+			}
+			p->tab_host_bytes = tbytes;
+			p->tab_host_vk = vk;
+			account_job_host(vk, (int64_t) tbytes);
+		}
 	}
 	return pick_kernel(vk, job, p);
 }
@@ -187,8 +204,12 @@ plan_job(SiftVk *vk, const SiftVkJob *job, Plan *p)
 void
 plan_free(Plan *p)
 {
+	if (p->tab_host != NULL)
+		account_job_host(p->tab_host_vk, -(int64_t) p->tab_host_bytes);
 	free(p->tab_host);
 	p->tab_host = NULL;
+	p->tab_host_bytes = 0;
+	p->tab_host_vk = NULL;
 }
 
 static uint32_t

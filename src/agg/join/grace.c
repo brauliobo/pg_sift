@@ -189,23 +189,34 @@ sift_gjoin_create(MemoryContext cx, SiftJoinType type, uint64 hash_mem_bytes, ui
 	return gj_new(cx, type, hash_mem_bytes, est_build_bytes, 0);
 }
 
-/* the bytes a row of klen + plen takes in a table, and the growth the table needs to hold it */
+/* the bytes a row of klen + plen takes in a table, and the growth the table needs to hold it (including repalloc headroom) */
 static uint64
 gj_row_cost(const GjTab *t, uint32 klen, uint32 plen)
 {
 	uint64		c = (uint64) klen + plen + GJ_ROW_OVERHEAD;
 
 	if (t->nrows + 1 > t->rcap)
-		c += (uint64) Max(t->rcap, 64) * (sizeof(GjRow) + sizeof(uint32));
+	{
+		const uint64 ncap = Max(t->rcap * 2, 64);
+
+		c += ncap * sizeof(GjRow) + (uint64) pg_nextpower2_64(ncap) * sizeof(uint32);
+	}
 	return c;
 }
 
 static void
 gj_tab_rehash(GjTab *t, MemoryContext cx, uint32 hcap)
 {
-	/* check-memory: allow GjTab buckets are bounded by j->budget (half of the hash memory): past it rows spill to files */
-	uint32	   *h = MemoryContextAllocHuge(cx, sizeof(uint32) * (Size) hcap);
+	uint32	   *h;
 
+	if (t->head != NULL)
+	{
+		pfree(t->head);
+		t->head = NULL;
+		t->hcap = 0;
+	}
+	/* check-memory: allow GjTab buckets are bounded by j->budget (half of the hash memory): past it rows spill to files */
+	h = MemoryContextAllocHuge(cx, sizeof(uint32) * (Size) hcap);
 	memset(h, 0, sizeof(uint32) * (Size) hcap);
 	for (uint32 i = 0; i < t->nrows; i++)
 	{
@@ -215,8 +226,6 @@ gj_tab_rehash(GjTab *t, MemoryContext cx, uint32 hcap)
 		t->rows[i].next = h[b];
 		h[b] = i + 1;
 	}
-	if (t->head != NULL)
-		pfree(t->head);
 	t->head = h;
 	t->hcap = hcap;
 }
@@ -340,17 +349,34 @@ gj_put_rec(SiftGraceJoin *j, SiftSpillSet *s, uint32 part, uint64 hash, const vo
 	sift_spill_put(s, part, hash, j->rec.buf, j->rec.len);
 }
 
-/* The table is over its budget: the rows outside the resident partition go to their files; a second time the resident partition goes too */
+static uint32
+gj_nparts(uint64 expect, uint64 budget)
+{
+	const uint32 n = sift_spill_nparts(expect, budget);
+	const uint32 cap = (uint32) Max((uint64) SIFT_SPILL_MIN_PARTS, budget / (2 * 8192));
+
+	return Min(n, cap);
+}
+
+/* The table is over its budget: the rows outside the resident partition go to their files; a second time (or under heavy skew) the resident partition goes too */
 static void
 gj_evict(SiftGraceJoin *j)
 {
 	GjTab		old = j->tab;
 	uint32		nparts;
 	uint32		keep;
+	uint32		kept = 0;
+	uint64		kept_bytes = 0;
 
+	if (old.head != NULL)
+	{
+		pfree(old.head);
+		old.head = NULL;
+		old.hcap = 0;
+	}
 	if (j->bset == NULL)
 	{
-		nparts = sift_spill_nparts(j->expect ? j->expect : gj_tab_bytes(&old) * 4, j->budget);
+		nparts = gj_nparts(j->expect ? j->expect : gj_tab_bytes(&old) * 2, j->budget);
 		j->bset = sift_spill_create(j->cx, nparts);
 		j->resident = 0;
 		j->st.partitions = nparts;
@@ -361,6 +387,31 @@ gj_evict(SiftGraceJoin *j)
 	nparts = sift_spill_nparts_of(j->bset);
 	j->st.max_level = Max(j->st.max_level, 1);
 	gj_tab_init(&j->tab, j->budget);
+	if (keep != GJ_NO_PART)
+	{
+		for (uint32 i = 0; i < old.nrows; i++)
+		{
+			const GjRow *r = &old.rows[i];
+
+			if (sift_spill_part_of(r->hash, nparts) == keep)
+			{
+				kept++;
+				kept_bytes += sizeof(GjRow) + sizeof(uint32) + r->klen + r->plen;
+			}
+		}
+		if (kept == 0 || kept == old.nrows || kept_bytes > j->budget / 2)
+		{
+			keep = j->resident = GJ_NO_PART;
+			kept = 0;
+		}
+		else
+		{
+			j->tab.rcap = Max(kept, 64);
+			/* check-memory: allow pre-sized resident partition below budget/2, avoids repalloc spikes */
+			j->tab.rows = MemoryContextAllocHuge(j->cx, sizeof(GjRow) * (Size) j->tab.rcap);
+			gj_tab_rehash(&j->tab, j->cx, (uint32) pg_nextpower2_64(j->tab.rcap));
+		}
+	}
 	for (uint32 i = 0; i < old.nrows; i++)
 	{
 		const GjRow *r = &old.rows[i];
@@ -529,7 +580,7 @@ gj_pop(SiftGraceJoin *j)
 static void
 gj_resplit(SiftGraceJoin *j, GjFrame *f)
 {
-	const uint32 nsub = sift_spill_nparts(gj_est_bytes(f->bset, f->part), j->budget);
+	const uint32 nsub = gj_nparts(gj_est_bytes(f->bset, f->part), j->budget);
 	SiftSpillSet *bsub = sift_spill_create(j->cx, nsub);
 	SiftSpillSet *psub = sift_spill_create(j->cx, nsub);
 	uint64		hash;

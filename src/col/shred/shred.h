@@ -150,9 +150,10 @@ typedef struct SiftShredPay
 	int32		key;
 	uint32		slot;
 	uint32		off;
-	uint32 len;
-	uint8 tag;
-	uint32 hslot;               /* where pay_ht holds it, while the document has one */
+	uint32		len;
+	uint8		tag;
+	uint32		hslot;			/* where pay_ht holds it, while the document has one */
+	const char *ptr;			/* standalone buffer for large payloads in sh->mcxt (NULL when in paytext) */
 } SiftShredPay;
 
 typedef struct SiftShredDoc
@@ -171,6 +172,7 @@ typedef struct SiftShredDoc
 	char	   *paytext;		/* their bytes */
 	uint32		npaytext;
 	uint32		paytextcap;
+	uint64		pay_own_bytes;	/* sum of standalone ptr lengths kept in sh->mcxt */
 } SiftShredDoc;
 
 typedef struct SiftShredLimits

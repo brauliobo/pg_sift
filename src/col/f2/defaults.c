@@ -4,6 +4,7 @@
 #include "core/host.h"
 
 #include "col/f2/defaults.h"
+#include "core/limits.h"
 
 static inline uint64
 align8(uint64 n)
@@ -57,10 +58,18 @@ value_ok(const SiftDefaultVal *v)
 
 static bool sift_defaults_is_dropped(const SiftSchemaDefaults *d, int16 attnum);
 
+static uint32
+value_len(const SiftDefaultVal *v)
+{
+	return v->isnull ? 0 : v->kind == SIFT_DEFAULT_STR ? v->slen : 8;
+}
+
 SiftDefaultsStatus
 sift_defaults_add(SiftSchemaDefaults *d, const SiftDefaultVal *v)
 {
 	SiftDefaultVal *e;
+	uint64		add_bytes;
+	const uint64 max_bytes = (uint64) sift_limit(defaults_total_bytes, SIFT_DEFAULTS_MAX_BYTES);
 
 	if (!attnum_ok(v->attnum))
 		return SIFT_DEFAULTS_ATTNUM_BAD;
@@ -72,6 +81,9 @@ sift_defaults_add(SiftSchemaDefaults *d, const SiftDefaultVal *v)
 		return SIFT_DEFAULTS_TOO_BIG;
 	if (!value_ok(v))
 		return v->kind < SIFT_DEFAULT_INT || v->kind > SIFT_DEFAULT_STR ? SIFT_DEFAULTS_KIND_BAD : SIFT_DEFAULTS_VALUE_BAD;
+	add_bytes = align8(value_len(v));
+	if (add_bytes > max_bytes || d->values_bytes > max_bytes - add_bytes)
+		return SIFT_DEFAULTS_TOO_BIG;
 	if (d->n == d->cap)
 	{
 		d->cap = d->cap == 0 ? 8 : d->cap * 2;
@@ -88,6 +100,7 @@ sift_defaults_add(SiftSchemaDefaults *d, const SiftDefaultVal *v)
 			memcpy(copy, v->s, v->slen);
 		e->s = copy;
 	}
+	d->values_bytes += add_bytes;
 	return SIFT_DEFAULTS_OK;
 }
 
@@ -111,15 +124,10 @@ sift_defaults_add_dropped(SiftSchemaDefaults *d, int16 attnum)
 	return SIFT_DEFAULTS_OK;
 }
 
-static uint32
-value_len(const SiftDefaultVal *v)
-{
-	return v->isnull ? 0 : v->kind == SIFT_DEFAULT_STR ? v->slen : 8;
-}
-
 SiftDefaultsStatus
 sift_defaults_encode(SiftSchemaDefaults *d, uint8 **out, uint64 *len)
 {
+	const uint64 max_bytes = (uint64) sift_limit(defaults_total_bytes, SIFT_DEFAULTS_MAX_BYTES);
 	uint64		values = 0,
 				at;
 	uint8	   *buf;
@@ -129,9 +137,11 @@ sift_defaults_encode(SiftSchemaDefaults *d, uint8 **out, uint64 *len)
 
 	for (int i = 0; i < d->n; i++)
 		values += align8(value_len(&d->e[i]));
-	if (values > UINT32_MAX)
+	if (values > UINT32_MAX || values > max_bytes)
 		return SIFT_DEFAULTS_TOO_BIG;
 	at = sizeof(SiftDefaultsHdr) + (uint64) d->n * sizeof(SiftDefaultsEnt) + align8((uint64) d->ndropped * sizeof(int16));
+	if (at + values > MaxAllocSize)
+		return SIFT_DEFAULTS_TOO_BIG;
 	*len = at + values;
 	buf = palloc0(*len);
 	h = (SiftDefaultsHdr *) buf;
@@ -175,6 +185,8 @@ decode_header(const uint8 *buf, uint64 len, SiftDefaultsHdr *h, uint64 *dropped_
 		return SIFT_DEFAULTS_FLAGS_BAD;
 	if (h->nentries > SIFT_DEFAULTS_MAX_ATTNUM || h->ndropped > SIFT_DEFAULTS_MAX_ATTNUM || (h->values_len & 7) != 0)
 		return SIFT_DEFAULTS_COUNT_BAD;
+	if ((uint64) h->values_len > (uint64) sift_limit(defaults_total_bytes, SIFT_DEFAULTS_MAX_BYTES))
+		return SIFT_DEFAULTS_TOO_BIG;
 	*dropped_at = sizeof(*h) + (uint64) h->nentries * sizeof(SiftDefaultsEnt);
 	*values_at = *dropped_at + align8((uint64) h->ndropped * sizeof(int16));
 	need = *values_at + h->values_len;

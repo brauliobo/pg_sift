@@ -46,6 +46,9 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | reference test ceiling for a lookup whose dense capacity depends on memory | `524,288 slots` | keys outside the dense span use a hash table | — | `agg/star/dense.c` |
 | serialized member array passed to a scope scan | `1,073,741,799 (~1024 MiB) bytes` | falls back to the join | — | `agg/scope/scan.c` |
 | query-level visits while checking whether readers of a shared CTE raise alike | `4,096 steps` | the CTE stays materialized (normal plan) | — | `agg/plan/cte_read.h` `SIFT_CTE_READ_MAX_STEPS` |
+| elements of a constant IN list compiled into a batch filter expression | `4,096 elements` | larger IN lists are evaluated by PostgreSQL's expression evaluator | — | `agg/vexpr/vexpr.h` `SIFT_VEXPR_MAX_IN_ELEMS` |
+| UNION ALL arms rewritten into partial per-arm aggregates | `64 arms` | queries with more arms use the normal plan | — | `agg/plan/union_partial.h` `SIFT_UNION_PARTIAL_MAX_ARMS` |
+| host staging memory ceiling per GPU aggregate job | `67,108,864 (64 MiB) bytes` | jobs exceeding the budget fall back to CPU execution | `work_mem` | `agg/vk/vk.h` `SIFT_VK_HOST_MAX_BYTES` |
 
 ## Column index (`src/col`)
 
@@ -111,6 +114,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | constants of an equality or IN list the point directory answers | `4,096 values` | the granules are read (the rows are the same) | — | `col/f2/point_dir.h` `SIFT_POINT_MAX_VALUES` |
 | highest attribute number a part records the default of an added column for (the PostgreSQL limit of the columns of a table) | `1,664 attributes` | a record that names more is damage (the part is not read) | — | `col/f2/defaults.h` `SIFT_DEFAULTS_MAX_ATTNUM` |
 | the default of a text column added to a Format 2.0 table, which the parts record | `16,777,216 (16 MiB) bytes` | the default is refused: a default value is larger than a part keeps | — | `col/f2/defaults.h` `SIFT_DEFAULTS_MAX_VALUE` |
+| total value bytes across all defaults of a Format 2.0 table in SEC_SCHEMA_DEFAULTS | `67,108,864 (64 MiB) bytes` | the defaults section is refused (SIFT_DEFAULTS_TOO_BIG) | — | `col/f2/defaults.h` `SIFT_DEFAULTS_MAX_BYTES` |
 | rows the buffer of a Format 2 load, build or compaction holds before it writes them (no array of their keys passes 1 GB; the memory budget writes them sooner at its default) | `26,843,545 rows` | ERROR 54000 naming maintenance_work_mem | `maintenance_work_mem` | `col/f2/rowbuf/rowbuf.h` `ROWBUF_MAX_ROWS` |
 | array elements of one column of elements the buffer of a Format 2 load, build or compaction holds before it writes them (no array of them passes 1 GB) | `134,217,727 elements` | ERROR 54000 naming maintenance_work_mem | `maintenance_work_mem` | `col/f2/rowbuf/rowbuf.h` `ROWBUF_MAX_ELEMS` |
 | the dictionary of the zstd compression of a part | `16,384 (16 KiB) bytes` | a larger dictionary is not written; the part is compressed without it | — | `col/compress.h` `SIFT_ZSTD_DICT_MAX_BYTES` |
@@ -162,6 +166,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | slabs of the free-space map root | `200 slabs` | further slabs go in the chain | — | `core/f2/fsm/fsm.h` `SIFT_FSM_ROOT_SLABS` |
 | slabs of each free-space map chain page | `203 slabs` | a further slab needs a chain page | — | `core/f2/fsm/fsm.h` `SIFT_FSM_CHAIN_SLABS` |
 | rows in a Format 2 granule | `8,192 rows` | the writer starts another granule | — | `core/granule_rows.h` `SIFT_GRANULE_ROWS` |
+| distinct analyzed terms in a single BM25 document | `1,048,576 terms` | ERROR 54000 before the bag overflows | — | `core/sift.h` `SIFT_MAX_DOC_TERMS` |
 
 ## `sift_table` (`src/table`)
 

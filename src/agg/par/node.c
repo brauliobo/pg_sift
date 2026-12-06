@@ -235,7 +235,7 @@ chunk_budget(const SiftAggParNode *pn, int nparticipants, uint32 radix_nparts)
 	else
 		bytes = rows * (sizeof(SiftAggDistRec) + 8 * (spec->nkeys + 2)) + group_recs * rec_size;
 	bytes = bytes * (groups >= SIFT_PAR_POOL_BIG_GROUPS ? SIFT_PAR_POOL_BIG : SIFT_PAR_POOL_SAFETY) + (double) radix_nparts * SIFT_RADIX_CHUNK_SIZE;
-	return Min(Min((double) get_hash_memory_limit(), (double) SIFT_RADIX_DSM_POOL_MAX_BYTES), bytes);
+	return Min(Min((double) get_hash_memory_limit() / 2.0, (double) SIFT_RADIX_DSM_POOL_MAX_BYTES), bytes);
 }
 
 static void

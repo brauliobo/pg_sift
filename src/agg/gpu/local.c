@@ -7,6 +7,7 @@
 #include "postgres.h"
 
 #include "access/xact.h"
+#include "miscadmin.h"
 #include "storage/ipc.h"
 
 #include "agg/gpu/shm.h"
@@ -21,13 +22,29 @@ static struct LocalDevice
 {
 	SiftVkSeat	seat;
 	uint64		tick;
+	int64		host_bytes;
 	bool		hooks;
 }			local;
+
+static void
+local_account(void *arg, int64_t delta)
+{
+	int64	   *bytes = arg;
+
+	*bytes = Max(*bytes + (int64) delta, 0);
+}
+
+static Size
+local_bytes(void *ctx pg_attribute_unused())
+{
+	return (Size) Max(local.host_bytes, 0);
+}
 
 static void
 local_exit(pg_attribute_unused() int code, pg_attribute_unused() Datum arg)
 {
 	sift_vk_seat_close(&local.seat);
+	local.host_bytes = 0;
 }
 
 static void
@@ -52,7 +69,7 @@ local_evict_one(void *ctx pg_attribute_unused())
 static void
 local_hooks(void)
 {
-	static const SiftCacheKind kind = {"gpu local", local_oldest, local_evict_one, NULL};
+	static const SiftCacheKind kind = {"gpu local", local_oldest, local_evict_one, NULL, NULL, local_bytes};
 
 	if (local.hooks)
 		return;
@@ -66,6 +83,7 @@ SiftVk *
 sift_gpu_local_open(const char **why)
 {
 	const uint32 opens = local.seat.opens;
+	const uint64 host_budget = Min(Max((uint64) Max(work_mem, 1) * 1024ULL, SIFT_VK_HOST_MIN_BYTES), SIFT_VK_HOST_MAX_BYTES);
 	SiftVk	   *vk = sift_vk_seat_follow(&local.seat, sift_gpu_device, sift_gpu_mode == SIFT_GPU_ON, (uint64) sift_gpu_cache_mb << 20);
 
 	if (vk == NULL)
@@ -74,7 +92,11 @@ sift_gpu_local_open(const char **why)
 		return NULL;
 	}
 	if (local.seat.opens != opens)
+	{
 		local_hooks();
+		sift_vk_set_account(vk, local_account, &local.host_bytes);
+	}
+	sift_vk_set_host_budget(vk, host_budget);
 	local.tick = sift_cache_tick();
 	return vk;
 }

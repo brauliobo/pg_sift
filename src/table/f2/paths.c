@@ -137,19 +137,46 @@ path_hash(const SiftColDef *d)
 }
 
 /* ERROR when two of the k leaves of column `name` hash alike, or one hashes as the column itself (0): a part could not tell them apart */
+static int
+cmp_path_hash_entry(const void *a, const void *b)
+{
+	const uint64 x = *(const uint64 *) a,
+				y = *(const uint64 *) b;
+
+	return x < y ? -1 : x > y;
+}
+
 static void
 paths_distinct(Relation rel, const SiftColDef *d, int k, const char *name)
 {
+	uint64	   *entries;
+
+	if (k <= 0)
+		return;
+	entries = palloc(sizeof(uint64) * k);
 	for (int i = 0; i < k; i++)
 	{
-		if (path_hash(&d[i]) == 0)
+		uint32		h = path_hash(&d[i]);
+
+		if (h == 0)
 			ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("the path \"%s\" of column \"%s\" of table \"%s\" cannot be told apart from the column", d[i].path, name,
 																			 RelationGetRelationName(rel))));
-		for (int j = 0; j < i; j++)
-			if (path_hash(&d[j]) == path_hash(&d[i]))
-				ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("the paths \"%s\" and \"%s\" of column \"%s\" of table \"%s\" cannot be told apart", d[j].path, d[i].path, name,
-																				 RelationGetRelationName(rel))));
+		entries[i] = ((uint64) h << 32) | (uint32) i;
 	}
+	if (k > 1)
+	{
+		qsort(entries, k, sizeof(uint64), cmp_path_hash_entry);
+		for (int i = 1; i < k; i++)
+			if ((entries[i - 1] >> 32) == (entries[i] >> 32))
+			{
+				int			a = (int) (entries[i - 1] & PG_UINT32_MAX),
+							b = (int) (entries[i] & PG_UINT32_MAX);
+
+				ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("the paths \"%s\" and \"%s\" of column \"%s\" of table \"%s\" cannot be told apart", d[a].path, d[b].path, name,
+																				 RelationGetRelationName(rel))));
+			}
+	}
+	pfree(entries);
 }
 
 /* The count of the leaves the paths make for attribute a; ERROR when two of them hash alike */

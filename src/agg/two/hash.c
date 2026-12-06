@@ -164,14 +164,23 @@ spill_row(TwoHash *h, const HashRow *r)
 	sift_spill_put(h->spill, part, r->hash, h->record, size);
 }
 
+static uint32
+two_spill_nparts(uint64 expect, uint64 budget)
+{
+	const uint32 n = sift_spill_nparts(expect, budget);
+	const uint32 cap = (uint32) Max((uint64) SIFT_SPILL_MIN_PARTS, budget / (2 * 8192));
+
+	return Min(n, cap);
+}
+
 static void
 spill_begin(TwoHash *h, uint64 budget, const PlanState *ps)
 {
 	const uint64 row_bytes = h->nrows > 0 ? Max(h->bytes / (uint64) h->nrows, 64) : 128;
 	const double plan_rows = ps != NULL && ps->plan != NULL ? Max(ps->plan->plan_rows, 0.0) : 0.0;
-	const uint64 expect = Max(h->bytes * 4, (uint64) Min(plan_rows * (double) row_bytes, (double) (UINT64_MAX / 2)));
+	const uint64 expect = Max(h->bytes * 2, (uint64) Min(plan_rows * (double) row_bytes, (double) (UINT64_MAX / 2)));
 
-	h->nparts = sift_spill_nparts(expect, budget);
+	h->nparts = two_spill_nparts(expect, budget);
 	h->spill = sift_spill_create(h->cx, h->nparts);
 	for (int64 i = 0; i < h->nrows; i++)
 		spill_row(h, &h->row[i]);
@@ -204,8 +213,12 @@ add_row(TwoHash *h, TupleTableSlot *s, int64 *cap, uint64 budget, const PlanStat
 			bytes = add_size(bytes, datumGetSize(row.key[k], false, h->key_len[k]));
 
 	MemoryContextSwitchTo(h->cx);
-	if (h->allow_spill && h->spill == NULL && h->bytes + bytes > budget)
-		spill_begin(h, budget, ps);
+	{
+		const Size	grow = h->nrows == *cap ? (Size) (*cap) * sizeof(HashRow) : 0;
+
+		if (h->allow_spill && h->spill == NULL && h->bytes + bytes + grow > budget)
+			spill_begin(h, budget, ps);
+	}
 	if (h->spill != NULL)
 		spill_row(h, &row);
 	else
@@ -392,7 +405,7 @@ load_spilled_chunk(TwoHash *h, SiftSpillSet *sp, uint32 part, bool *pending, uin
 			break;
 
 		bytes = sizeof(HashRow) + len + h->nkeys * (sizeof(Datum) + sizeof(bool)) + 4 * sizeof(*h->bucket);
-		if (h->nrows > 0 && h->bytes + bytes > h->budget)
+		if (h->nrows > 0 && h->bytes + bytes + (h->nrows == cap ? (Size) cap * sizeof(HashRow) : 0) > h->budget)
 		{
 			*pending = true;
 			*pending_hash = hash;
@@ -492,7 +505,7 @@ static void
 repartition_spilled_part(TwoHash *h, SiftSpillSet *sp, SiftSpillSet *cell_sp, uint32 p, uint32 level, uint64 est,
 						 TupleTableSlot *cell_slot, TupleTableSlot *none_slot, SiftTwoPairFn emit, void *arg)
 {
-	const uint32 nsub = sift_spill_nparts(est, h->budget);
+	const uint32 nsub = two_spill_nparts(est, h->budget);
 	SiftSpillSet *sp_sub = sift_spill_create(h->cx, nsub);
 	SiftSpillSet *cell_sub = sift_spill_create(h->cx, nsub);
 	uint64		hash;

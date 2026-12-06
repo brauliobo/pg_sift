@@ -11,12 +11,14 @@
 
 #include "access/transam.h"
 #include "catalog/pg_type_d.h"
+#include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
 #include "utils/lsyscache.h"
 
+#include "agg/agg.h"
 #include "agg/plan/lineage.h"
 
 /* the types whose equal values are the same value: a condition on one holds for the other */
@@ -34,6 +36,8 @@ outer_var_walker(Node *n, int *depth)
 
 	if (n == NULL)
 		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, Var))
 		return ((Var *) n)->varlevelsup > *depth;
 	if (!IsA(n, Query))
@@ -50,6 +54,8 @@ cte_ref_walker(Node *n, void *context)
 {
 	if (n == NULL)
 		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, RangeTblEntry))
 		return ((RangeTblEntry *) n)->rtekind == RTE_CTE;
 	if (IsA(n, Query))

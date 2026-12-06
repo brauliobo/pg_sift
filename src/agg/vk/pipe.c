@@ -206,6 +206,10 @@ slots_release(SiftVk *vk)
 	buf_free(vk, &vk->ht);
 	buf_free(vk, &vk->out);
 	buf_free(vk, &vk->hout);
+	if (vk->rbuf != NULL)
+		account_job_host(vk, -(int64_t) vk->rbuf_cap);
+	if (vk->topn_buf != NULL)
+		account_job_host(vk, -(int64_t) (vk->topn_cap * 16));
 	free(vk->rbuf);
 	free(vk->topn_buf);
 	vk->rbuf = NULL;

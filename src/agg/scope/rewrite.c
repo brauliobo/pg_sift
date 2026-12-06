@@ -14,6 +14,7 @@
 #include "catalog/pg_index.h"
 #include "catalog/pg_inherits.h"
 #include "catalog/pg_type_d.h"
+#include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
@@ -24,6 +25,7 @@
 #include "utils/rel.h"
 #include "utils/syscache.h"
 
+#include "agg/agg.h"
 #include "agg/scope/scope.h"
 #include "core/catalog.h"
 
@@ -118,6 +120,8 @@ tables_walker(Node *n, ScopeRels *s)
 {
 	if (n == NULL)
 		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, Query))
 		return query_tree_walker((Query *) n, tables_walker, s, QTW_EXAMINE_RTES_BEFORE);
 	if (!IsA(n, RangeTblEntry))
@@ -138,6 +142,8 @@ reads_walker(Node *n, ScopeRels *s)
 {
 	if (n == NULL)
 		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, Query))
 		return query_tree_walker((Query *) n, reads_walker, s, QTW_EXAMINE_RTES_BEFORE);
 	if (IsA(n, RangeTblEntry))
@@ -276,6 +282,8 @@ query_walker(Node *n, ScopeRels *s)
 
 	if (n == NULL)
 		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
 	if (!IsA(n, Query))
 		return expression_tree_walker(n, query_walker, s);
 	q = (Query *) n;

@@ -394,7 +394,8 @@ dist_evict(SiftDistinct *d)
 	DistEntry  *old = d->tab;
 	Size			oldcap = d->cap;
 	DistChunk  *oldchunks = d->chunks;
-	uint64		kept = 0;
+	uint64		kept = 0,
+				kept_bytes = 0;
 
 	if (d->spill == NULL)
 	{
@@ -411,20 +412,10 @@ dist_evict(SiftDistinct *d)
 
 	for (Size i = 0; i < oldcap; i++)
 		if (old[i].key != NULL && dist_part(d, old[i].hash, old[i].key) == keep)
-			kept++;
-	d->tab = NULL;
-	d->cap = 0;
-	d->chunks = NULL;
-	d->arena_bytes = 0;
-	if (kept > 0)
-	{
-		Size			ncap = DIST_MIN_CAP;
-
-		while ((uint64) ncap * 7 < kept * 10 + 10)
-			ncap <<= 1;
-		dist_tab_resize(d, ncap);
-	}
-	d->nent = 0;
+			kept++, kept_bytes += old[i].len;
+	if (kept > 0 && (kept == d->nent || kept_bytes + kept * 2 * sizeof(DistEntry) > d->budget / 2))
+		keep = d->resident = DIST_NO_PART, kept = 0;
+	d->tab = NULL; d->cap = 0; d->chunks = NULL; d->arena_bytes = 0; d->nent = 0;
 	for (Size i = 0; i < oldcap; i++)
 	{
 		DistEntry  *e = &old[i];
@@ -432,29 +423,37 @@ dist_evict(SiftDistinct *d)
 		if (e->key == NULL)
 			continue;
 		if (dist_part(d, e->hash, e->key) == keep)
-		{
-			DistEntry	ne = *e;
-
-			ne.key = dist_arena_copy(d, e->key, e->len);
-			dist_tab_insert_raw(d->tab, d->cap, &ne);
-			d->nent++;
-		}
+			old[d->nent++] = *e;
 		else
 		{
 			dist_put_spill(d, dist_part(d, e->hash, e->key), e->hash, e->slot, e->key, e->len);
 			if (d->emit == NULL)
 				d->count[e->slot]--;
+			e->key = NULL;
 		}
+	}
+	if (d->nent > 0)
+	{
+		Size		ncap = DIST_MIN_CAP;
+		/* check-memory: allow temporary compact array bounded by kept <= budget / 4 while freeing old table */
+		DistEntry  *tmp = MemoryContextAllocHuge(d->cx, (Size) d->nent * sizeof(DistEntry));
+
+		memcpy(tmp, old, (Size) d->nent * sizeof(DistEntry));
+		pfree(old);
+		old = NULL;
+		for (uint64 i = 0; i < d->nent; i++)
+			tmp[i].key = dist_arena_copy(d, tmp[i].key, tmp[i].len);
+		while (oldchunks != NULL) { DistChunk *c = oldchunks; oldchunks = c->next; pfree(c); }
+		while ((uint64) ncap * 7 < d->nent * 10 + 10)
+			ncap <<= 1;
+		dist_tab_resize(d, ncap);
+		for (uint64 i = 0; i < d->nent; i++)
+			dist_tab_insert_raw(d->tab, d->cap, &tmp[i]);
+		pfree(tmp);
 	}
 	if (old != NULL)
 		pfree(old);
-	while (oldchunks != NULL)
-	{
-		DistChunk  *c = oldchunks;
-
-		oldchunks = c->next;
-		pfree(c);
-	}
+	while (oldchunks != NULL) { DistChunk *c = oldchunks; oldchunks = c->next; pfree(c); }
 	dist_note_peak(d);
 }
 

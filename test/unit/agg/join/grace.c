@@ -11,8 +11,23 @@
 #include "test/common/pgshim.h"
 
 volatile sig_atomic_t InterruptPending = false;
+ErrorContextCallback *error_context_stack = NULL;
 static int	interrupts;
 static int	emitted;
+
+int
+set_errcontext_domain(const char *domain)
+{
+	(void) domain;
+	return 0;
+}
+
+int
+errcontext_msg(const char *fmt,...)
+{
+	(void) fmt;
+	return 0;
+}
 
 void
 ProcessInterrupts(void)
@@ -148,6 +163,41 @@ test_large_work_mem_budget_and_huge_tab(void)
 	pgshim_reset();
 }
 
+static void
+skew_build_and_evict(void *arg)
+{
+	uint64	   *peak_out = arg;
+	const uint64 budget = 64 * 1024;
+	SiftGraceJoin *j = sift_gjoin_create(CurrentMemoryContext, SGJ_INNER, budget * 2, 0);
+	char		payload[1024];
+
+	memset(payload, 'x', sizeof(payload));
+	SIFT_CHECK(j->budget == budget);
+	/* 4x skewed payload spill: many identical keys force gj_evict without 4x peak */
+	for (uint32 i = 0; i < 200; i++)
+	{
+		uint32		k = (i % 4 == 0) ? 1 : i;
+
+		sift_gjoin_build(j, &k, sizeof(k), false, payload, sizeof(payload));
+	}
+	sift_gjoin_build_done(j);
+	SIFT_CHECKF(j->st.peak_bytes <= (budget * 5) / 2, "skewed grace join peak %llu > 2.5x budget %llu",
+				(unsigned long long) j->st.peak_bytes, (unsigned long long) ((budget * 5) / 2));
+	SIFT_CHECK(gj_nparts(1ULL << 30, budget) <= Max(SIFT_SPILL_MIN_PARTS, budget / (2 * 8192)));
+	*peak_out = j->st.peak_bytes;
+	sift_gjoin_free(j);
+}
+
+static void
+test_skew_evict_peak_within_budget(void)
+{
+	uint64		peak = 0;
+
+	SIFT_CHECKF(pgshim_try(skew_build_and_evict, &peak), "skew_build_and_evict failed: %s", pgshim_errmsg);
+	SIFT_CHECK(peak > 0);
+	pgshim_reset();
+}
+
 int
 main(void)
 {
@@ -156,5 +206,6 @@ main(void)
 	test_skewed_bucket_takes_a_cancel();
 	test_row_past_4gb_does_not_wrap();
 	test_large_work_mem_budget_and_huge_tab();
+	test_skew_evict_peak_within_budget();
 	return sift_check_summary();
 }

@@ -36,6 +36,8 @@
 /* the device memory the shared worker holds at its peak: the cache, what it holds besides (its context, the work buffers of the slots, the result buffers: 100 MiB measured) and the table of a job */
 #define SIFT_VK_VRAM_FIXED		((uint64_t) 100 << 20)
 #define SIFT_VK_CACHE_MIN		((uint64_t) 28 << 20)	/* the cache a job with the largest table leaves: the sizes the cache is asked for are a ceiling it gives back down to this */
+#define SIFT_VK_HOST_MIN_BYTES	(8ULL << 20)
+#define SIFT_VK_HOST_MAX_BYTES	(64ULL << 20)
 
 typedef struct SiftVk SiftVk;
 
@@ -169,6 +171,7 @@ typedef struct SiftVkJob
 	bool		sort_float;		/* the sort register holds doubles */
 	uint32_t	sort_reg;
 	uint32_t	max_cand;		/* TOPN: the capacity of the list of candidates (0: a default) */
+	uint64_t	host_budget;	/* per-job cap on host result, top-N and tab buffers (0: default) */
 	SiftVkTabKey tab;			/* the descriptor table of the granules kept on the device (rel 0: none) */
 } SiftVkJob;
 
@@ -281,6 +284,8 @@ extern double sift_vk_resident_share(SiftVk *vk, const SiftVkKey *keys, uint32_t
 extern uint32_t sift_vk_resident_batch(SiftVk *vk, const SiftVkKey *keys, uint32_t n, uint8_t *resident);
 /* delta is called with the bytes of host memory the device layer holds when that changes (SiftMemTracker); may be NULL */
 extern void sift_vk_set_account(SiftVk *vk, void (*account) (void *arg, int64_t delta), void *arg);
+/* caps per-job dynamic host allocations (rbuf, topn_buf, tab_host) on the device */
+extern void sift_vk_set_host_budget(SiftVk *vk, uint64_t bytes);
 /* The next run ends as the device had failed: SIFT_VK_LOST or SIFT_VK_TIMEOUT (tests of the fallback) */
 extern void sift_vk_test_inject(SiftVk *vk, SiftVkStatus status);
 /* True when the job runs on a fast kernel (agg/vk/fast.c): a program of columns and comparisons with constants, aggregates without a FILTER; job->gran may be NULL. The router's cost differs. */

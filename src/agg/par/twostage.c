@@ -92,6 +92,11 @@ run_body(SiftAggParRun *r)
 		if (keeper)
 			hand_over_keeper(r);
 		BarrierArriveAndWait(&r->hdr->phase_barrier, sift_agg_par_barrier_event());
+		if (pg_atomic_read_u32(&r->hdr->overflow_risk) != 0)
+		{
+			sift_agg_par_check_overflow(r);
+			BarrierArriveAndWait(&r->hdr->phase_barrier, sift_agg_par_barrier_event());
+		}
 		sift_agg_par_leave(r);
 		r->stage = pg_atomic_read_u32(&r->hdr->aborted) == 0 ? SAGG_S_PARTS : SAGG_S_DONE;
 	}

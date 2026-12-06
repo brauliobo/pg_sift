@@ -6,6 +6,7 @@
 #include "catalog/pg_aggregate_d.h"
 #include "catalog/pg_namespace_d.h"
 #include "catalog/pg_type_d.h"
+#include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
@@ -25,6 +26,7 @@
 #include "agg/plan/ast.h"
 #include "agg/plan/flat_rewrite.h"
 #include "agg/plan/union_partial.h"
+#include "core/limits.h"
 
 typedef struct Partial
 {
@@ -54,20 +56,22 @@ plain_arm(const Query *a)
 
 /* the arms of the tree n under UNION ALL alone, each a plain sub-select */
 static bool
-collect_arms(Partial *p, const Node *n)
+collect_arms(Partial *p, const Node *n, int max_arms)
 {
 	const SetOperationStmt *op = (const SetOperationStmt *) n;
 
+	CHECK_FOR_INTERRUPTS();
 	if (IsA(n, RangeTblRef))
 	{
 		const RangeTblEntry *rte = rt_fetch(((const RangeTblRef *) n)->rtindex, p->setop->rtable);
 
-		if (rte->rtekind != RTE_SUBQUERY || !plain_arm(rte->subquery))
+		if (list_length(p->arms) >= max_arms || rte->rtekind != RTE_SUBQUERY || !plain_arm(rte->subquery))
 			return false;
 		p->arms = lappend(p->arms, (Node *) n);
 		return true;
 	}
-	return IsA(n, SetOperationStmt) && op->op == SETOP_UNION && op->all && collect_arms(p, op->larg) && collect_arms(p, op->rarg);
+	return IsA(n, SetOperationStmt) && op->op == SETOP_UNION && op->all &&
+		collect_arms(p, op->larg, max_arms) && collect_arms(p, op->rarg, max_arms);
 }
 
 typedef enum PartialKind
@@ -122,6 +126,8 @@ collect_aggs(Node *n, Partial *p)
 {
 	if (n == NULL || !p->ok)
 		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, Aggref))
 	{
 		Aggref	   *a = (Aggref *) n;
@@ -153,6 +159,8 @@ collect_reads(Node *n, Partial *p)
 
 	if (n == NULL || !p->ok)
 		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, Var))
 	{
 		p->ok = v->varlevelsup == 0 && v->varno == (int) p->rti && v->varattno > 0;
@@ -241,6 +249,7 @@ discriminates(const Partial *p, AttrNumber attno)
 		List	   *cols = arm_columns(p, ref);
 		const Const *k = attno <= list_length(cols) ? list_nth(cols, attno - 1) : NULL;
 
+		CHECK_FOR_INTERRUPTS();
 		if (k == NULL || !IsA(k, Const) || k->constisnull)
 			return false;
 		foreach_node(Const, other, seen)
@@ -346,7 +355,8 @@ partial_of(Partial *p)
 	p->rti = ((const RangeTblRef *) from)->rtindex;
 	rte = rt_fetch(p->rti, q->rtable);
 	if (rte->rtekind != RTE_SUBQUERY || rte->lateral || rte->security_barrier || (p->setop = rte->subquery)->setOperations == NULL || p->setop->sortClause != NIL ||
-		p->setop->limitCount != NULL || p->setop->limitOffset != NULL || p->setop->rowMarks != NIL || p->setop->cteList != NIL || !collect_arms(p, p->setop->setOperations))
+		p->setop->limitCount != NULL || p->setop->limitOffset != NULL || p->setop->rowMarks != NIL || p->setop->cteList != NIL ||
+		!collect_arms(p, p->setop->setOperations, (int) sift_limit(union_partial_arms, SIFT_UNION_PARTIAL_MAX_ARMS)))
 		return false;
 	clauses = p->distinct ? q->distinctClause : q->groupClause;
 	foreach_node(SortGroupClause, sgc, clauses)

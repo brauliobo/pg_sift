@@ -368,6 +368,8 @@ outer_ref_walker(Node *n, int *depth)
 
 	if (n == NULL)
 		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, Var) && ((Var *) n)->varlevelsup > *depth)
 		return true;
 	if (IsA(n, PlaceHolderVar) && ((PlaceHolderVar *) n)->phlevelsup > *depth)
@@ -654,6 +656,7 @@ plan_statement(SIFT_PLANNER_PARAMS)
 
 	for (int i = 0; i < lengthof(passes); i++)
 	{
+		CHECK_FOR_INTERRUPTS();
 		if (passes[i].role == 3 && !sift_agg_scope)
 			continue;
 		const bool	hit = passes[i].fn(alt);

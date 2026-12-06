@@ -28,12 +28,13 @@ dsm_chunks(uint32 max_chunks)
 	return Min(Max(max_chunks, 1U), SIFT_RADIX_DSM_POOL_MAX_CHUNKS);
 }
 
-/* MEM[MEM-AGG-18]: parallel DSM chunk pool (expected exchange bytes capped independently of hash memory; overflow goes to temporary files) */
+/* MEM[MEM-AGG-18]: parallel DSM chunk pool (coordinated against half of hash memory and capped at SIFT_RADIX_DSM_POOL_MAX_BYTES; overflow goes to temporary files) */
 uint32
 sift_agg_par_chunks(SiftAggParStrategy strategy, double expected_bytes)
 {
 	const double share = strategy == SAGG_P_TWO_STAGE ? 0.5 : 1.0;
-	const double capped = Min(expected_bytes * share, (double) SIFT_RADIX_DSM_POOL_MAX_BYTES);
+	const double pool_cap = Min((double) get_hash_memory_limit() / 2.0, (double) SIFT_RADIX_DSM_POOL_MAX_BYTES);
+	const double capped = Min(expected_bytes * share, pool_cap);
 
 	return dsm_chunks((uint32) Max(1.0, capped / SIFT_RADIX_CHUNK_SIZE));
 }
@@ -84,6 +85,7 @@ init_shared_words(SiftAggParDsmHdr *h)
 	pg_atomic_init_u32(&h->final_emitter, 0);
 	pg_atomic_init_u32(&h->escalated, 0);
 	pg_atomic_init_u32(&h->overflow_risk, 0);
+	pg_atomic_init_u32(&h->overflow_next_part, 0);
 	pg_atomic_init_u32(&h->aborted, 0);
 	pg_atomic_init_u64(&h->ring.total_recs, 0);
 	pg_atomic_init_u64(&h->ring.total_bytes, 0);

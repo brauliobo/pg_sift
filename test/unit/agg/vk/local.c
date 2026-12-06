@@ -21,6 +21,7 @@ struct SiftVk
 				lost;
 };
 
+int			work_mem = 65536;
 int			sift_gpu_mode = SIFT_GPU_ON;
 int			sift_gpu_min_rows = 1;
 char	   *sift_gpu_device = "";
@@ -86,6 +87,16 @@ bool
 sift_vk_set_cache(SiftVk *vk, uint64_t bytes)
 {
 	return true;
+}
+
+void
+sift_vk_set_account(SiftVk *vk, void (*account) (void *arg, int64_t delta), void *arg)
+{
+}
+
+void
+sift_vk_set_host_budget(SiftVk *vk, uint64_t bytes)
+{
 }
 
 void

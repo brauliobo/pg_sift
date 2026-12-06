@@ -32,30 +32,33 @@ recycled(SiftAggParRun *r, void *local)
 	return r->eng->local_new(r->eng->env, false);
 }
 
-/* PostgreSQL raises the overflow of a state before its first group, and a LIMIT above may stop before the partition that has it: when a state handed over may overflow, every partition is
- * finished once, which raises it, before the participant emits a group */
-static void
-read_overflow(SiftAggParRun *r)
+/* PostgreSQL raises the overflow of a state before its first group, and a LIMIT above may stop before the partition that has it: when a state handed over may overflow, participants
+ * cooperatively finish every partition once before leaving the barrier to emit groups */
+void
+sift_agg_par_check_overflow(SiftAggParRun *r)
 {
-	r->overflow_read = true;
-	if (pg_atomic_read_u32(&r->hdr->overflow_risk) == 0)
-		return;
-	for (uint32 p = 0; p < r->coord->n_parts; p++)
-	{
-		void	   *l = r->eng->local_new(r->eng->env, false);
+	void	   *l;
+	uint32		part;
 
-		sift_agg_par_merge_part(r, l, p);
+	if (pg_atomic_read_u32(&r->hdr->overflow_risk) == 0 ||
+		pg_atomic_read_u32(&r->hdr->aborted) != 0)
+		return;
+	l = r->eng->local_new(r->eng->env, false);
+	while (pg_atomic_read_u32(&r->hdr->aborted) == 0 &&
+		   (part = pg_atomic_fetch_add_u32(&r->hdr->overflow_next_part, 1)) < r->coord->n_parts)
+	{
+		CHECK_FOR_INTERRUPTS();
+		sift_agg_par_merge_part_keep(r, l, part, true);
 		r->eng->local_finish(l);
-		r->eng->local_free(l);
+		l = recycled(r, l);
 	}
+	r->eng->local_free(l);
 }
 
 /* Phase 1 for a participant that takes part in no other: its partitions, one at a time as the Gather asks, all in one state that is emptied between them */
 bool
 sift_agg_par_emit_parts(SiftAggParRun *r, Datum *values, bool *isnull)
 {
-	if (!r->overflow_read)
-		read_overflow(r);
 	for (;;)
 	{
 		uint32		part;
@@ -96,6 +99,17 @@ wait_for_exports(SiftAggParRun *r)
 }
 
 static void
+settle_exports(SiftAggParRun *r)
+{
+	wait_for_exports(r);
+	if (pg_atomic_read_u32(&r->hdr->overflow_risk) != 0)
+	{
+		sift_agg_par_check_overflow(r);
+		wait_for_exports(r);
+	}
+}
+
+static void
 grouped_body(SiftAggParRun *r)
 {
 	r->local = r->eng->scan_new(r->eng->env);
@@ -107,7 +121,7 @@ grouped_body(SiftAggParRun *r)
 	r->eng->local_free(r->local);
 	r->local = NULL;
 	sift_agg_par_finish_stages(r);
-	wait_for_exports(r);
+	settle_exports(r);
 }
 
 static void
@@ -118,7 +132,7 @@ run_grouped(SiftAggParRun *r)
 	if (phase == 0)
 		sift_agg_par_guarded(r, grouped_body);
 	else if (phase == 1 && r->eng->scan_unmatched != NULL)
-		sift_agg_par_guarded(r, wait_for_exports);
+		sift_agg_par_guarded(r, settle_exports);
 	sift_agg_par_leave(r);
 	r->stage = pg_atomic_read_u32(&r->hdr->aborted) == 0 ? SAGG_S_PARTS : SAGG_S_DONE;
 }

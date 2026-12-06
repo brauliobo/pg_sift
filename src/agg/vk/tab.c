@@ -67,6 +67,8 @@ tab_free(SiftVk *vk, Tab *t)
 	buf_free(vk, &t->buf);
 	free(t->slabs);
 	free(t->sgen);
+	if (t->host != NULL)
+		account_job_host(vk, -(int64_t) tab_bytes(t->ngran, t->ncols));
 	free(t->host);
 	memset(t, 0, sizeof(*t));
 }
@@ -200,8 +202,11 @@ tab_store(SiftVk *vk, const SiftVkJob *job, const uint32_t *host, uint64_t gen)
 		tab_free(vk, t);
 		return false;
 	}
-	if (vk->verify_tabs && (t->host = malloc(bytes)) != NULL)
+	if (vk->verify_tabs && host_alloc_fits(vk, job, bytes, 0) && (t->host = malloc(bytes)) != NULL)
+	{
 		memcpy(t->host, host, bytes);
+		account_job_host(vk, (int64_t) bytes);
+	}
 	return true;
 }
 

@@ -14,6 +14,7 @@
 #include "bm25/analyze/memo.h"
 #include "bm25/analyze/tables.h"
 #include "core/fmv.h"
+#include "core/limits.h"
 #include "core/neon.h"
 #include "core/varint.h"
 #include "core/cmp.h"
@@ -275,6 +276,12 @@ term_cmp(const SiftTermFreq *x, const SiftTermFreq *y)
 	return c ? c : (int) x->len - (int) y->len;
 }
 
+static int
+qsort_term_cmp(const void *a, const void *b)
+{
+	return term_cmp((const SiftTermFreq *) a, (const SiftTermFreq *) b);
+}
+
 /* Empties slots[0..nslots) and reinserts the first nterms terms */
 static void
 bag_table(SiftAnalyzer *a, uint32 nslots, int nterms)
@@ -298,7 +305,7 @@ bag_table(SiftAnalyzer *a, uint32 nslots, int nterms)
  * bag index; a new term keeps its bytes (*used moves past them).
  */
 static inline int
-bag_add(SiftAnalyzer *a, size_t *used, int *nterms, int n, int tf)
+bag_add(SiftAnalyzer *a, size_t *used, int *nterms, int n, int tf, int max_terms)
 {
 	const char *dst = a->buf + *used;
 	uint64		h = hash64(dst, n);
@@ -312,8 +319,18 @@ bag_add(SiftAnalyzer *a, size_t *used, int *nterms, int n, int tf)
 			a->bag[t].tf += tf;
 			return t;
 		}
+	if (*nterms >= max_terms)
+		ereport(ERROR,
+				(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+				 errmsg("sift: document has more than %d distinct terms", max_terms),
+				 errhint("Index smaller documents.")));
+	if (*used > PG_UINT32_MAX - (size_t) n)
+		ereport(ERROR,
+				(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+				 errmsg("sift: distinct term bytes of document exceed 4 GB"),
+				 errhint("Index smaller documents.")));
 	ENSURE(a, bag, bagcap, *nterms + 1);
-	a->bag[*nterms] = (BagTerm) {.h = h, .off = *used, .tf = tf, .len = n};
+	a->bag[*nterms] = (BagTerm) {.h = h, .off = (uint32) *used, .tf = tf, .len = n};
 	a->slots[slot] = *nterms;
 	*used += n;
 	if ((uint32) ++*nterms * 2 > a->nslots)
@@ -328,7 +345,7 @@ bag_add(SiftAnalyzer *a, size_t *used, int *nterms, int n, int tf)
  */
 /* STOR[STOR-BM25-11]: prefix_index 1..prefix_len synthetic expansion (3x-5x postings; cost-based LIST/PACKED helps) */
 static void
-bag_add_prefixes(SiftAnalyzer *a, size_t *used, int *nterms, int nwords)
+bag_add_prefixes(SiftAnalyzer *a, size_t *used, int *nterms, int nwords, int max_terms)
 {
 	for (int t = 0; t < nwords; t++)
 	{
@@ -359,7 +376,7 @@ bag_add_prefixes(SiftAnalyzer *a, size_t *used, int *nterms, int nwords)
 				*dst++ = field;
 			*dst++ = SIFT_PREFIX_SEP;
 			memcpy(dst, a->buf + a->bag[t].off + skip, n);
-			bag_add(a, used, nterms, (dst - (a->buf + *used)) + n, tf);
+			bag_add(a, used, nterms, (dst - (a->buf + *used)) + n, tf, max_terms);
 			prev = n;
 		}
 	}
@@ -379,10 +396,10 @@ sift_term_encode_field(char *dst, int field, const char *word, int n)
 
 /* Counts the field term of the word the bag holds at index t; its bag index */
 static int
-bag_add_field_word(SiftAnalyzer *a, size_t *used, int *nterms, int t, int field)
+bag_add_field_word(SiftAnalyzer *a, size_t *used, int *nterms, int t, int field, int max_terms)
 {
 	ENSURE(a, buf, bufcap, *used + SIFT_MAX_TERM_BYTES + DST_CAP);
-	return bag_add(a, used, nterms, sift_term_encode_field(a->buf + *used, field, a->buf + a->bag[t].off, a->bag[t].len), 1);
+	return bag_add(a, used, nterms, sift_term_encode_field(a->buf + *used, field, a->buf + a->bag[t].off, a->bag[t].len), 1, max_terms);
 }
 
 void
@@ -464,6 +481,7 @@ analyze_doc(SiftAnalyzer *a, const char *text, int len, SiftTermFreq **out, uint
 				cur,
 				section = 0;
 	const uint8 *sep = a->cfg.nfields ? memchr(s, SIFT_FIELD_SEP, len) : NULL;
+	const int	max_terms = (int) sift_limit(doc_terms, SIFT_MAX_DOC_TERMS);
 
 	a->gap = 0;
 	bag_table(a, pg_nextpower2_32(Min(Max(len / 4, 64), 1 << 16)), 0);
@@ -483,19 +501,19 @@ analyze_doc(SiftAnalyzer *a, const char *text, int len, SiftTermFreq **out, uint
 			if (section >= a->cfg.nfields)
 				sep = NULL;
 		}
-		cur = bag_add(a, &used, &nterms, n, 1);
+		cur = bag_add(a, &used, &nterms, n, 1, max_terms);
 		pos = ts ? ntok + (gaps += a->gap) : ntok;
 		a->gap = 0;
 		if (a->positions)
 			occ_add(a, &nocc, cur, pos);
 		ntok++;
-		if (section < a->cfg.nfields && (cur = bag_add_field_word(a, &used, &nterms, cur, section + 1)) >= 0 && a->positions)
+		if (section < a->cfg.nfields && (cur = bag_add_field_word(a, &used, &nterms, cur, section + 1, max_terms)) >= 0 && a->positions)
 			occ_add(a, &nocc, cur, pos);
 	}
 	if (a->positions && nocc > 0)
 		group_positions(a, nocc, nbag = nterms, ts);
 	if (a->cfg.prefix_len)
-		bag_add_prefixes(a, &used, &nterms, nterms);
+		bag_add_prefixes(a, &used, &nterms, nterms, max_terms);
 
 	/* compact the occupied slots in place, without branches */
 	for (uint32 slot = 0; slot < a->nslots; slot++)
@@ -522,14 +540,9 @@ analyze_doc(SiftAnalyzer *a, const char *text, int len, SiftTermFreq **out, uint
 			a->terms[k].pos = (const uint8 *) (uintptr_t) (used + 1);
 			a->terms[k].poslen = put_positions(a, t, &used);
 		}
-		for (int j = k; j > 0 && term_cmp(&a->terms[j - 1], &a->terms[j]) > 0; j--)
-		{
-			SiftTermFreq tmp = a->terms[j];
-
-			a->terms[j] = a->terms[j - 1];
-			a->terms[j - 1] = tmp;
-		}
 	}
+	if (nterms > 1)
+		qsort(a->terms, nterms, sizeof(SiftTermFreq), qsort_term_cmp);
 	for (k = 0; k < nterms; k++)
 		if (a->terms[k].poslen)
 			a->terms[k].pos = a->pbuf + ((uintptr_t) a->terms[k].pos - 1);

@@ -135,6 +135,7 @@ typedef struct HybridState
 				vals_cap,
 				pos;
 	MemoryContext chunk_cxt;
+	Size		chunk_bytes;
 	bool		chunk_full;
 	bool		chunks_done;
 	uint64		granules_seen,

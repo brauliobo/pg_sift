@@ -98,6 +98,7 @@ extern PGDLLIMPORT bool sift_test_no_roots;	/* testing: write as before the flag
 #define SIFT_MAX_LEAVES			65535
 #define SIFT_MAX_DEPTH			1024
 #define SIFT_MAX_PHRASE			4096
+#define SIFT_MAX_DOC_TERMS		(1 << 20)
 #define SIFT_LANES				8
 
 StaticAssertDecl(BLCKSZ == 8192, "sift requires BLCKSZ 8192");

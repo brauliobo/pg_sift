@@ -3,11 +3,13 @@
  */
 #include "postgres.h"
 
+#include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
 #include "parser/parse_relation.h"
 #include "parser/parsetree.h"
 #include "utils/rls.h"
 
+#include "agg/agg.h"
 #include "agg/safety.h"
 
 typedef struct RlsWalk
@@ -43,6 +45,8 @@ rls_walker(Node *node, RlsWalk *w)
 {
 	if (node == NULL)
 		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(node, false);
 	if (IsA(node, RangeTblEntry))
 		return rte_has_rls(w->query, (RangeTblEntry *) node, true);
 	if (IsA(node, Query))

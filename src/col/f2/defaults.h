@@ -17,6 +17,7 @@
 #define SIFT_DEFAULTS_VERSION		1
 #define SIFT_DEFAULTS_MAX_ATTNUM	1664
 #define SIFT_DEFAULTS_MAX_VALUE		(16U << 20)
+#define SIFT_DEFAULTS_MAX_BYTES		(64U << 20)
 
 typedef enum SiftDefaultKind
 {
@@ -91,6 +92,7 @@ typedef struct SiftSchemaDefaults
 	int			ndropped;
 	int			dropcap;
 	int16	   *dropped;		/* ascending */
+	uint64		values_bytes;
 	uint32		stamp;			/* set by sift_defaults_encode and sift_defaults_decode */
 } SiftSchemaDefaults;
 

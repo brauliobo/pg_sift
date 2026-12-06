@@ -83,6 +83,25 @@ sift_agg_unnest_path_call(const Node *e, bool table)
 
 static bool numeric_int(Numeric num, int64 *out);
 
+static bool
+scalar_seen(const List *out, enum jbvType type, const JsonbValue *v, int64 iv)
+{
+	foreach_ptr(void, cur, out)
+	{
+		if (type == jbvString)
+		{
+			const text *t = cur;
+
+			if ((int) VARSIZE_ANY_EXHDR(t) == v->val.string.len &&
+				memcmp(VARDATA_ANY(t), v->val.string.val, v->val.string.len) == 0)
+				return true;
+		}
+		else if (DatumGetInt64(((const Const *) cur)->constvalue) == iv)
+			return true;
+	}
+	return false;
+}
+
 /* the scalars of a containment pattern that is a list of strings (type jbvString: their texts) or of integers (jbvNumeric: their int8 Consts), NIL for another pattern */
 static List *
 pattern_scalars(const Node *e, enum jbvType type)
@@ -91,9 +110,9 @@ pattern_scalars(const Node *e, enum jbvType type)
 	JsonbIterator *it;
 	JsonbValue	v;
 	List	   *out = NIL;
-	int64		iv;
+	int64		iv = 0;
 
-	if (arr == NULL)
+	if (arr == NULL || JsonContainerSize(arr) > SIFT_AGG_XPARTS)
 		return NIL;
 	it = JsonbIteratorInit(arr);
 	(void) JsonbIteratorNext(&it, &v, true);
@@ -101,6 +120,8 @@ pattern_scalars(const Node *e, enum jbvType type)
 	{
 		if (v.type != type || (type == jbvNumeric && !numeric_int(v.val.numeric, &iv)))
 			return NIL;
+		if (scalar_seen(out, type, &v, iv))
+			continue;
 		out = lappend(out, type == jbvString ? (void *) cstring_to_text_with_len(v.val.string.val, v.val.string.len) : (void *) makeConst(INT8OID, -1, InvalidOid, 8, Int64GetDatum(iv), false, true));
 	}
 	return out;
@@ -456,6 +477,7 @@ filter_cnf(PathCtx *c, JsonPathItem *v, bool neg)
 	char	   *key;
 	Lit			lit;
 
+	CHECK_FOR_INTERRUPTS();
 	if (jspHasNext(v) || (v->type == jpiNot && c->strict))
 	{
 		c->ok = false;
@@ -480,7 +502,16 @@ filter_cnf(PathCtx *c, JsonPathItem *v, bool neg)
 		b = c->ok ? filter_cnf(c, &r, neg) : NIL;
 		if (!c->ok)
 			return NIL;
-		return (v->type == jpiAnd) != neg ? list_concat(a, b) : or_product(c, a, b);
+		if ((v->type == jpiAnd) != neg)
+		{
+			if (list_length(a) + list_length(b) > PATH_CNF_CLAUSES)
+			{
+				c->ok = false;
+				return NIL;
+			}
+			return list_concat(a, b);
+		}
+		return or_product(c, a, b);
 	}
 	if ((key = jsonpath_key(&l)) != NULL && jsonpath_lit(&r, c->vars, &lit))
 		;
@@ -662,9 +693,22 @@ sift_agg_unnest_path_quals(const AggPlan *p, SiftAggElemRte *rte, const Node *e,
 {
 	PathCtx		c = {.p = p,.rte = rte,.ok = true};
 	const Oid	fid = call_func(e);
-	List	   *clauses = sift_agg_array_test_call(e) ? sift_agg_array_test_parts(e) : exists_call(fid) ? string_parts(&c, exists_keys(e), fid == F_JSONB_EXISTS_ANY) :
-		pattern_strings(e) != NIL ? string_parts(&c, pattern_strings(e), false) : pattern_ints(e) != NIL ? int_parts(&c, pattern_ints(e)) :
-		contains_call(fid) ? contains_parts(&c, e) : list_make1(path_clauses(&c, e));
+	List	   *strings = NIL,
+			   *ints = NIL,
+			   *clauses;
+
+	if (sift_agg_array_test_call(e))
+		clauses = sift_agg_array_test_parts(e);
+	else if (exists_call(fid))
+		clauses = string_parts(&c, exists_keys(e), fid == F_JSONB_EXISTS_ANY);
+	else if ((strings = pattern_strings(e)) != NIL)
+		clauses = string_parts(&c, strings, false);
+	else if ((ints = pattern_ints(e)) != NIL)
+		clauses = int_parts(&c, ints);
+	else if (contains_call(fid))
+		clauses = contains_parts(&c, e);
+	else
+		clauses = list_make1(path_clauses(&c, e));
 
 	if (!c.ok || clauses == NIL || list_member(clauses, NIL))
 		return false;

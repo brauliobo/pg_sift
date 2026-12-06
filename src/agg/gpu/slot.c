@@ -362,6 +362,7 @@ sift_gpu_wire_layout(SiftGpuWireJob *wj, const SiftVkJob *job)
 	wj->sort_float = job->sort_float;
 	wj->sort_reg = job->sort_reg;
 	wj->max_cand = job->max_cand;
+	wj->host_budget = job->host_budget;
 	wj->tab = job->tab;
 }
 

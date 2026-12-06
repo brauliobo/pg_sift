@@ -168,7 +168,10 @@ sift_test_shred_payloads(PG_FUNCTION_ARGS)
 	for (uint32 i = 0; i < sh->doc.npay; i++)
 	{
 		const SiftShredPay *p = &sh->doc.pay[i];
-		Datum		d[3] = {Int32GetDatum(p->key), Int64GetDatum(p->slot), PointerGetDatum(memcpy(palloc(p->len), sh->doc.paytext + p->off, p->len))};
+		uint32		plen;
+		uint8		ptag;
+		const char *pay = sift_shred_pay(&sh->doc, p->key, p->slot, &plen, &ptag);
+		Datum		d[3] = {Int32GetDatum(p->key), Int64GetDatum(p->slot), PointerGetDatum(memcpy(palloc(plen), pay, plen))};
 		bool		n[3] = {false, false, false};
 
 		tuplestore_putvalues(rsi->setResult, rsi->setDesc, d, n);

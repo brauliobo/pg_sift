@@ -36,6 +36,7 @@
 #include "utils/syscache.h"
 #include "utils/typcache.h"
 
+#include "agg/agg.h"
 #include "agg/call_raises.h"
 #include "agg/int_bounds.h"
 #include "agg/safety.h"
@@ -79,6 +80,8 @@ param_walker(Node *node, const ParamWalk *w)
 {
 	if (node == NULL)
 		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(node, false);
 	if (IsA(node, Param))
 		return ((Param *) node)->paramkind == w->kind;
 	if (w->in_query && IsA(node, Query))
@@ -119,7 +122,10 @@ agg_node_has_exec_param(const Node *node)
 static bool
 any_param_walker(Node *n, void *context)
 {
-	return n != NULL && (IsA(n, Param) || expression_tree_walker(n, any_param_walker, context));
+	if (n == NULL)
+		return false;
+	SIFT_SKIP_CONST_LIST(n, false);
+	return IsA(n, Param) || expression_tree_walker(n, any_param_walker, context);
 }
 
 bool
@@ -179,6 +185,8 @@ outer_ref_walker(Node *n, OuterRef *o)
 {
 	if (n == NULL)
 		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, Var))
 		return ((Var *) n)->varlevelsup > o->depth + o->skip;
 	if (IsA(n, Aggref) && ((Aggref *) n)->agglevelsup > o->depth + o->skip)
@@ -670,6 +678,8 @@ raising_walker(Node *n, RaiseWalk *w)
 {
 	if (n == NULL || IsA(n, IntList) || IsA(n, OidList) || IsA(n, XidList))
 		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, RangeTblEntry))
 		return agg_rte_raises_itself((RangeTblEntry *) n) || (((RangeTblEntry *) n)->rtekind == RTE_CTE && cte_raises((RangeTblEntry *) n, w));
 	if (agg_node_raises_itself(n))
@@ -840,7 +850,10 @@ agg_planned_query_may_raise(PlannerInfo *root)
 static bool
 aggs_raise_walker(Node *n, Query *q)
 {
-	return n != NULL && (IsA(n, Aggref) ? agg_query_expr_may_raise(q, n) : expression_tree_walker(n, aggs_raise_walker, q));
+	if (n == NULL)
+		return false;
+	SIFT_SKIP_CONST_LIST(n, false);
+	return IsA(n, Aggref) ? agg_query_expr_may_raise(q, n) : expression_tree_walker(n, aggs_raise_walker, q);
 }
 
 bool
@@ -875,7 +888,11 @@ agg_cte_query_may_raise(Node *n)
 static bool
 nonstrict_walker(Node *n, void *context)
 {
-	return n != NULL && (IsA(n, JsonExpr) || IsA(n, CoerceToDomain) || expression_tree_walker(n, nonstrict_walker, context));
+	if (n == NULL)
+		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
+	return IsA(n, JsonExpr) || IsA(n, CoerceToDomain) || expression_tree_walker(n, nonstrict_walker, context);
 }
 
 bool
@@ -888,7 +905,11 @@ agg_node_nonstrict(Node *n)
 static bool
 column_walker(Node *n, void *context)
 {
-	return n != NULL && (IsA(n, Var) ? ((Var *) n)->varlevelsup == 0 : expression_tree_walker(n, column_walker, context));
+	if (n == NULL)
+		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
+	return IsA(n, Var) ? ((Var *) n)->varlevelsup == 0 : expression_tree_walker(n, column_walker, context);
 }
 
 bool

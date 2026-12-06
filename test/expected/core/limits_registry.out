@@ -24,6 +24,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  cube_measures          | SIFT_PAGG_MAX_MEAS              |                   8 | t         | f
  defaults_attnum        | SIFT_DEFAULTS_MAX_ATTNUM        |                1664 | t         | f
  defaults_bytes         | SIFT_DEFAULTS_MAX_VALUE         |            16777216 | t         | f
+ defaults_total_bytes   | SIFT_DEFAULTS_MAX_BYTES         |            67108864 | t         | t
  dict_block_bytes       | SIFT_DICT_BLOCK_MAX_BYTES       |               65535 | t         | t
  dict_bytes             | SIFT_COL_DICT_MAX_BYTES         |            67108864 | t         | f
  dict_entry             | SIFT_COL_DICT_MAX_ENTRY         |                 255 | t         | f
@@ -31,6 +32,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  dict_shm_cap_kb        | -                               |                4096 | t         | t
  dict_tsig_min          | CDICT_TSIG_MIN_KB               |                1024 | t         | t
  doc_length             | SIFT_MAX_DL                     |               65535 | t         | f
+ doc_terms              | SIFT_MAX_DOC_TERMS              |             1048576 | t         | t
  eset_rows              | SIFT_ESET_ROWS                  |               16384 | t         | t
  explicit_groups        | SIFT_PAGG_CUBE_GROUPS           |                4096 | t         | f
  f2_granule_rows        | SIFT_GRANULE_ROWS               |                8192 | t         | t
@@ -133,12 +135,15 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  term_bytes             | SIFT_MAX_TERM_BYTES             |                 255 | t         | f
  term_tf                | SIFT_MAX_TF                     |                 255 | t         | f
  tier_single_put_max    | SIFT_TIER_SINGLE_PUT_MAX        |          5368709120 | t         | t
+ union_partial_arms     | SIFT_UNION_PARTIAL_MAX_ARMS     |                  64 | t         | t
  unit_bytes             | SIFT_COL_UNIT_MAX_BYTES         |          1073741823 | t         | t
  unit_rows              | SIFT_COL_UNIT_MAX_ROWS          |               74496 | t         | f
  vexpr_args             | SIFT_VEXPR_MAX_ARGS             |                 255 | t         | f
+ vexpr_in_elems         | SIFT_VEXPR_MAX_IN_ELEMS         |                4096 | t         | t
  vexpr_masks            | SIFT_VEXPR_MAX_MASKS            |                  16 | t         | f
  vexpr_ops              | SIFT_VEXPR_MAX_OPS              |                1024 | t         | f
  vexpr_regs             | SIFT_VEXPR_MAX_REGS             |                  16 | t         | f
+ vk_host_max_bytes      | SIFT_VK_HOST_MAX_BYTES          |            67108864 | t         | f
  wide_dict_bytes        | -                               |          1073741823 | t         | t
  wide_digits            | SIFT_COL_MAX_WIDE_SCALE         |                  38 | t         | f
  win_funcs              | SIFT_WIN_MAX_FUNCS              |                   8 | t         | f
@@ -152,7 +157,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  winx_offset            | SIFT_WINX_MAX_OFFSET            |                4096 | t         | f
  write_buffer_kb        | SIFT_DEFAULT_WRITE_BUFFER_LIMIT |                4096 | t         | f
  zstd_dict_bytes        | SIFT_ZSTD_DICT_MAX_BYTES        |               16384 | t         | f
-(149 rows)
+(154 rows)
 
 -- a hooked limit is lowered for the session and comes back with RESET
 SET sift.test_limits = 'query_bytes=64, phrase_terms=3';

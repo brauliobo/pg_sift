@@ -12,6 +12,7 @@
 #include "catalog/pg_class_d.h"
 #include "catalog/pg_inherits.h"
 #include "catalog/pg_type_d.h"
+#include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
@@ -386,6 +387,8 @@ reads_beyond_keys(Node *n, KeyReads *k)
 
 	if (n == NULL)
 		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, Var))
 		return ((Var *) n)->varlevelsup == k->depth && !image_key(k->q, (Var *) n);
 	if (IsA(n, OpExpr))
@@ -484,6 +487,7 @@ having_walker(Node *n, bool *found)
 {
 	if (n == NULL)
 		return false;
+	CHECK_FOR_INTERRUPTS();
 	SIFT_SKIP_CONST_LIST(n, false);
 	if (!IsA(n, Query))
 		return expression_tree_walker(n, having_walker, found);

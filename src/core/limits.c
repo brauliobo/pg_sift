@@ -10,6 +10,9 @@
 #include "utils/builtins.h"
 #include "core/test_guc.h"
 
+#include "agg/plan/union_partial.h"
+#include "agg/vexpr/vexpr.h"
+#include "agg/vk/vk.h"
 #include "agg/win/datebin.h"
 #include "agg/filter/pivot.h"
 #include "agg/first/first.h"
@@ -126,7 +129,8 @@ limits_check(char **newval, void **extra, GucSource source)
 					   i == SIFT_LIM_tbl_wbuf_min_kb || i == SIFT_LIM_max_wide_alloc_bytes ||
 					   i == SIFT_LIM_s3_part_min || i == SIFT_LIM_rowbuf_rows ||
 					   i == SIFT_LIM_rowbuf_elems || i == SIFT_LIM_proj_cube_budget ||
-					   i == SIFT_LIM_probe_batch_bytes))
+					   i == SIFT_LIM_probe_batch_bytes || i == SIFT_LIM_doc_terms ||
+					   i == SIFT_LIM_defaults_total_bytes))
 		{
 			GUC_check_errmsg("limit \"%s\" must be positive", item);
 			goto bad;

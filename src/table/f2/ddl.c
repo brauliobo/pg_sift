@@ -13,6 +13,7 @@
 #include "common/hashfn.h"
 #include "executor/spi.h"
 #include "miscadmin.h"
+#include "port/pg_bitutils.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
@@ -348,22 +349,48 @@ set_found(SiftF2ColMap *m, const SiftF2Store *store, const SiftPartColIdentity *
 }
 
 /* The chunk of the part that holds each leaf of the store, -1 where it has none: a column by its attribute, a path by its attribute and the hash of it (a part is read through the identities it was written with) */
+static uint32
+leaf_slot_hash(int16 attnum, uint16 path_hash16)
+{
+	return hash_combine((uint32) (uint16) attnum, path_hash16);
+}
+
 static void
 map_leaves(const SiftF2Store *store, const SiftPartColIdentity *ids, int nids, int16 *phys)
 {
+	uint32		cap = pg_nextpower2_32(Max((uint32) nids * 2, 16));
+	uint32		mask = cap - 1;
+	int32	   *head = palloc(sizeof(int32) * cap);
+	int32	   *next = palloc(sizeof(int32) * Max(nids, 1));
+
+	memset(head, -1, sizeof(int32) * cap);
+	for (int p = nids - 1; p >= 0; p--)
+	{
+		uint32		b = leaf_slot_hash(ids[p].attnum, ids[p].path_hash16) & mask;
+
+		next[p] = head[b];
+		head[b] = p;
+	}
 	for (int c = 0; c < store->ncols; c++)
 	{
 		const bool	path = sift_f2_leaf_is_path(store, c);
 		uint8		flags = 0;
 		uint16		hash = 0;
+		uint32		b;
 
 		if (path)
 			sift_tbl_f2_path_identity(store, c, &flags, &hash);
+		b = leaf_slot_hash(store->leaf_attno[c], hash) & mask;
 		phys[c] = -1;
-		for (int p = 0; p < nids && phys[c] < 0; p++)
+		for (int p = head[b]; p >= 0; p = next[p])
 			if (ids[p].attnum == store->leaf_attno[c] && ids[p].path_hash16 == hash && (!path || ids[p].flags == flags))
+			{
 				phys[c] = (int16) p;
+				break;
+			}
 	}
+	pfree(next);
+	pfree(head);
 }
 
 SiftF2ColMap *

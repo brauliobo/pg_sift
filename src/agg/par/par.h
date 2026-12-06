@@ -268,7 +268,8 @@ typedef struct SiftAggParDsmHdr
 	pg_atomic_uint32 keeper pg_attribute_aligned(PG_CACHE_LINE_SIZE);		/* the participant that keeps its table (two-stage) */
 	pg_atomic_uint32 final_emitter pg_attribute_aligned(PG_CACHE_LINE_SIZE);	/* the one that emits the single row (distinct) */
 	pg_atomic_uint32 escalated pg_attribute_aligned(PG_CACHE_LINE_SIZE);	/* the two-stage run turned into a radix one */
-	pg_atomic_uint32 overflow_risk pg_attribute_aligned(PG_CACHE_LINE_SIZE);	/* a state handed to the partitions may overflow: each participant reads them all before it emits */
+	pg_atomic_uint32 overflow_risk pg_attribute_aligned(PG_CACHE_LINE_SIZE);	/* a state handed to the partitions may overflow: checked once cooperatively before emission */
+	pg_atomic_uint32 overflow_next_part pg_attribute_aligned(PG_CACHE_LINE_SIZE);
 	pg_atomic_uint32 aborted pg_attribute_aligned(PG_CACHE_LINE_SIZE);		/* a participant aborted: no survivor emits partial rows */
 	SiftParPartialRing ring;
 } pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftAggParDsmHdr;
@@ -370,7 +371,6 @@ typedef struct SiftAggParRun
 	void	   *local;				/* the state the scan folds into; the kept table, or the one of the final row */
 	void	   *plocal;				/* the state of the partitions: holds the one being emitted while emitting, else it is empty */
 	bool		emitting;
-	bool		overflow_read;	/* the partitions were all finished once for the overflow of their states (sift_agg_par_emit_parts) */
 	SiftRadixLocal *rl;
 	uint32		parts_seen;
 	SiftAggParWorkerStats stats;
@@ -380,7 +380,8 @@ typedef struct SiftAggParRun
 	uint32		tick;				/* tuples since the last interrupt check */
 } SiftAggParRun;
 
-/* The bytes a participant of the run folds before it hands them over: its share of the hash memory of the statement, at most SIFT_PAR_LOCAL_BYTES */
+/* The hash memory share of one participant after accounting for the DSM chunk pool, and its export threshold (at most SIFT_PAR_LOCAL_BYTES) */
+extern uint64 sift_agg_par_worker_budget(const SiftAggParDsmHdr *hdr);
 extern uint64 sift_agg_par_share(const SiftAggParDsmHdr *hdr);
 extern SiftAggParRun *sift_agg_par_run_new(SiftAggParDsmHdr *hdr, const SiftAggParEngine *eng, SiftAggTopKRun *topk);
 /* The next finished group of this participant, false when it has no more; the first call runs the scan */
@@ -401,6 +402,8 @@ extern void sift_agg_par_export(SiftAggParRun *r);
 extern void sift_agg_par_export_plain(SiftAggParRun *r);
 extern void sift_agg_par_finish_stages(SiftAggParRun *r);
 extern void sift_agg_par_merge_part(SiftAggParRun *r, void *into, uint32 part);
+extern void sift_agg_par_merge_part_keep(SiftAggParRun *r, void *into, uint32 part, bool keep);
+extern void sift_agg_par_check_overflow(SiftAggParRun *r);
 extern bool sift_agg_par_claim_part(SiftAggParRun *r, uint32 *part);
 extern uint32 sift_agg_par_barrier_event(void);
 

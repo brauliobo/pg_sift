@@ -20,6 +20,7 @@
 #include "utils/inval.h"
 #include "utils/syscache.h"
 
+#include "agg/agg.h"
 #include "agg/refuse.h"
 #include "core/catalog.h"
 #include "core/compat.h"
@@ -190,6 +191,8 @@ plain_walker(Node *node, void *context)
 {
 	if (node == NULL)
 		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(node, false);
 	switch (nodeTag(node))
 	{
 		case T_Var:

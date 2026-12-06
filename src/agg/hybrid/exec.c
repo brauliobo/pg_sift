@@ -94,16 +94,66 @@ view_datum(const HybridCol *col, const ColView *cv, int r, Datum *out, bool *isn
 	return true;
 }
 
+static Size
+row_var_bytes(const HybridState *st, const SiftHybridBatch *b, int r)
+{
+	const ColView *views = b->cols;
+	Size		bytes = 0;
+
+	for (int c = 0; c < st->ncols; c++)
+	{
+		const HybridCol *col = &st->col[c];
+		const ColView *cv;
+
+		if (col->kind != HC_VAR)
+			continue;
+		cv = &views[col->leaf];
+		if (cv->isnull != NULL && cv->isnull[r])
+			continue;
+		switch (col->typid)
+		{
+			case TEXTOID:
+			case VARCHAROID:
+				bytes += MAXALIGN(cv->slen[r] + VARHDRSZ) + 16;
+				break;
+			case TEXTARRAYOID:
+			case INT4ARRAYOID:
+			case INT8ARRAYOID:
+				bytes += MAXALIGN(cv->slen[r]) + 16;
+				break;
+			case UUIDOID:
+				bytes += MAXALIGN(UUID_LEN) + 16;
+				break;
+			case NUMERICOID:
+				bytes += 48;
+				break;
+			default:
+				break;
+		}
+	}
+	return bytes;
+}
+
 static void
 keep_row(HybridState *st, const SiftHybridBatch *b, int r)
 {
 	const ColView *views = b->cols;
+	const Size	budget = (Size) Max(work_mem, 1) * 1024 / 2;
+	const Size	rows_budget = Max(budget, (Size) 64 * 1024);
 	HybridRow  *row;
+	Size		vbytes;
 
 	if (st->nrows == st->rows_cap)
 	{
-		st->rows_cap = Max((int64) 64, 2 * st->rows_cap);
-		/* check-memory: allow bounded to one chunk of hits under the bridge budget */
+		const int64 max_rows = (int64) Max(rows_budget / sizeof(HybridRow), 64);
+		int64		next_cap = Max((int64) 64, 2 * st->rows_cap);
+
+		if (st->rows_cap < max_rows && next_cap > max_rows)
+			next_cap = max_rows;
+		else if (next_cap > max_rows)
+			next_cap = st->rows_cap + 64;
+		st->rows_cap = next_cap;
+		/* check-memory: allow bounded to one chunk of hits under work_mem */
 		SIFT_REGROW_HUGE_IN(st->cxt, st->rows, (Size) st->rows_cap * sizeof(HybridRow));
 	}
 	row = &st->rows[st->nrows++];
@@ -114,7 +164,6 @@ keep_row(HybridState *st, const SiftHybridBatch *b, int r)
 		return;
 	if (st->nrows > st->vals_cap)
 	{
-		const Size	budget = (Size) work_mem * 1024 / 2;
 		int64		next_cap = (int64) pg_nextpower2_64((uint64) st->nrows);
 		Size		cap = (Size) next_cap * (Size) st->ncols;
 		Size		need = cap * (sizeof(Datum) + sizeof(bool));
@@ -125,6 +174,7 @@ keep_row(HybridState *st, const SiftHybridBatch *b, int r)
 		Size		reclaim = (old_vals > SIFT_MEM_INIT_BLOCK ? old_vals : 0) + (old_nulls > SIFT_MEM_INIT_BLOCK ? old_nulls : 0);
 		Size		proj = (used > reclaim ? used - reclaim : 0) + need;
 
+		st->chunk_bytes = used;
 		if (proj > budget)
 		{
 			row->need_heap = true;
@@ -136,6 +186,15 @@ keep_row(HybridState *st, const SiftHybridBatch *b, int r)
 		SIFT_REGROW_HUGE_IN(st->chunk_cxt, st->vals, cap * sizeof(Datum));
 		/* check-memory: allow bounded by pre-grow check against work_mem / 2 */
 		SIFT_REGROW_HUGE_IN(st->chunk_cxt, st->nulls, cap * sizeof(bool));
+		st->chunk_bytes = proj;
+	}
+	vbytes = row_var_bytes(st, b, r);
+	if (vbytes > 0 && st->chunk_bytes + vbytes > budget)
+	{
+		row->need_heap = true;
+		if (st->chunk_bytes >= budget || vbytes <= budget)
+			st->chunk_full = true;
+		return;
 	}
 	row->value_at = (Size) (st->nrows - 1) * st->ncols;
 	for (int c = 0; c < st->ncols; c++)
@@ -146,19 +205,24 @@ keep_row(HybridState *st, const SiftHybridBatch *b, int r)
 			row->need_heap |= !view_datum(&st->col[c], &views[st->col[c].leaf], r, &st->vals[row->value_at + c], &st->nulls[row->value_at + c]);
 			MemoryContextSwitchTo(old);
 		}
+	st->chunk_bytes += vbytes;
 }
 
-/* the values of the chunk's rows take the other half of work_mem: past it a row is read from the heap (the size is read every 64 rows) */
+/* the values of the chunk's rows take the other half of work_mem: past it a row is read from the heap (exact check every 64 rows, wide rows checked per row) */
 static void
 row_sink(void *arg, const SiftHybridBatch *b)
 {
 	HybridState *st = arg;
+	const Size	budget = (Size) Max(work_mem, 1) * 1024 / 2;
 
 	for (int r = 0; r < b->n; r++)
 	{
 		if ((r & 63) == 0 && !st->chunk_full)
+		{
 			/* check-complexity: allow mem-alloc-hot: a stride of 64 rows over a context of no children */
-			st->chunk_full = MemoryContextMemAllocated(st->chunk_cxt, false) > (Size) work_mem * 1024 / 2;
+			st->chunk_bytes = MemoryContextMemAllocated(st->chunk_cxt, false);
+			st->chunk_full = st->chunk_bytes > budget;
+		}
 		if (b->live[r / 64] >> (r % 64) & 1)
 			keep_row(st, b, r);
 	}
@@ -219,11 +283,20 @@ next_chunk(HybridState *st)
 static void
 fill_chunk(HybridState *st)
 {
+	const Size	rows_budget = Max((Size) Max(work_mem, 1) * 1024 / 2, (Size) 64 * 1024);
+
 	MemoryContextReset(st->chunk_cxt);
+	if (st->rows != NULL && (Size) st->rows_cap * sizeof(HybridRow) > rows_budget)
+	{
+		pfree(st->rows);
+		st->rows = NULL;
+		st->rows_cap = 0;
+	}
 	st->nrows = st->pos = 0;
 	st->vals_cap = 0;
 	st->vals = NULL;
 	st->nulls = NULL;
+	st->chunk_bytes = 0;
 	st->chunk_full = false;
 	while (st->nrows == 0 && !st->chunks_done)
 	{
@@ -662,6 +735,7 @@ hybrid_rescan(CustomScanState *node)
 	MemoryContextReset(st->cxt);
 	st->nrows = st->pos = st->rows_cap = 0;
 	st->rows = NULL;
+	st->chunk_bytes = 0;
 	st->chunks_done = st->or_matches = st->or_overflow = st->chunk_full = false;
 	st->granules_seen = st->granules_skipped = st->parts_skipped = st->point_verifies = 0;
 	st->empty = false;

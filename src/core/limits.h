@@ -241,6 +241,9 @@
 	X(defaults_bytes, "SIFT_DEFAULTS_MAX_VALUE", "col/f2/defaults.h", SIFT_DEFAULTS_MAX_VALUE, "bytes", \
 	  "the default of a text column added to a Format 2.0 table, which the parts record", \
 	  "the default is refused: a default value is larger than a part keeps", "-", 0) \
+	X(defaults_total_bytes, "SIFT_DEFAULTS_MAX_BYTES", "col/f2/defaults.h", SIFT_DEFAULTS_MAX_BYTES, "bytes", \
+	  "total value bytes across all defaults of a Format 2.0 table in SEC_SCHEMA_DEFAULTS", \
+	  "the defaults section is refused (SIFT_DEFAULTS_TOO_BIG)", "-", 1) \
 	X(win_keys, "SIFT_WIN_MAX_KEYS", "agg/window.h", 4, "keys", \
 	  "PARTITION BY keys, and ORDER BY keys, of a window the window operator runs", \
 	  "normal plan", "-", 0) \
@@ -399,7 +402,19 @@
 	X(probe_vm_bytes, "-", "col/f2/heap_probe.c", MaxAllocSize, "bytes", \
 	  "validation visibility bitset cache before falling back to per-block VM reads", "VM pages beyond the cached range are checked in heap block order", "maintenance_work_mem", 1) \
 	X(cte_read_steps, "SIFT_CTE_READ_MAX_STEPS", "agg/plan/cte_read.h", 4096, "steps", \
-	  "query-level visits while checking whether readers of a shared CTE raise alike", "the CTE stays materialized (normal plan)", "-", 1)
+	  "query-level visits while checking whether readers of a shared CTE raise alike", "the CTE stays materialized (normal plan)", "-", 1) \
+	X(vexpr_in_elems, "SIFT_VEXPR_MAX_IN_ELEMS", "agg/vexpr/vexpr.h", SIFT_VEXPR_MAX_IN_ELEMS, "elements", \
+	  "elements of a constant IN list compiled into a batch filter expression", \
+	  "larger IN lists are evaluated by PostgreSQL's expression evaluator", "-", 1) \
+	X(union_partial_arms, "SIFT_UNION_PARTIAL_MAX_ARMS", "agg/plan/union_partial.h", SIFT_UNION_PARTIAL_MAX_ARMS, "arms", \
+	  "UNION ALL arms rewritten into partial per-arm aggregates", \
+	  "queries with more arms use the normal plan", "-", 1) \
+	X(doc_terms, "SIFT_MAX_DOC_TERMS", "core/sift.h", SIFT_MAX_DOC_TERMS, "terms", \
+	  "distinct analyzed terms in a single BM25 document", \
+	  "ERROR 54000 before the bag overflows", "-", 1) \
+	X(vk_host_max_bytes, "SIFT_VK_HOST_MAX_BYTES", "agg/vk/vk.h", SIFT_VK_HOST_MAX_BYTES, "bytes", \
+	  "host staging memory ceiling per GPU aggregate job", \
+	  "jobs exceeding the budget fall back to CPU execution", "work_mem", 0)
 
 typedef enum SiftLimitId
 {

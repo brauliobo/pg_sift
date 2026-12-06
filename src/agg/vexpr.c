@@ -21,6 +21,7 @@
 #include "agg/qual/step.h"
 #include "agg/vexpr.h"
 #include "agg/vexpr/ext.h"
+#include "core/limits.h"
 #include "core/zoneoff.h"
 #include "core/memtrack.h"
 #include "core/store/ops.h"
@@ -766,8 +767,10 @@ any_node(Comp *c, const ScalarArrayOpExpr *sa)
 	if (!arr->constisnull)
 	{
 		ArrayType  *a = DatumGetArrayTypeP(arr->constvalue);
+		const int64 nitems = ArrayGetNItems(ARR_NDIM(a), ARR_DIMS(a));
 
-		if ((Size) ArrayGetNItems(ARR_NDIM(a), ARR_DIMS(a)) > MaxAllocSize / sizeof(*set->values))
+		if (nitems > sift_limit(vexpr_in_elems, SIFT_VEXPR_MAX_IN_ELEMS) ||
+			(Size) nitems > MaxAllocSize / sizeof(*set->values))
 			return NULL;
 		sift_agg_array_elems(a, &el, &nulls, &n);
 	}

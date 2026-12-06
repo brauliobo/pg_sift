@@ -469,12 +469,23 @@ read_result(RunCtx *rc, uint64_t bytes)
 		return read_out(rc, 0, bytes) ? vk->hout.map : NULL;
 	if (vk->rbuf_cap < bytes)
 	{
-		void	   *b = realloc(vk->rbuf, bytes);
+		const uint64_t prev = vk->rbuf != NULL ? vk->rbuf_cap : 0;
+		void	   *b;
 
-		if (!b)
+		if (!host_alloc_fits(vk, rc->job, bytes, prev))
+		{
+			snprintf(vk->err, sizeof(vk->err), "the device result exceeds the host memory budget");
 			return NULL;
+		}
+		b = realloc(vk->rbuf, bytes);
+		if (!b)
+		{
+			snprintf(vk->err, sizeof(vk->err), "no host memory for the device result");
+			return NULL;
+		}
 		vk->rbuf = b;
 		vk->rbuf_cap = bytes;
+		account_job_host(vk, (int64_t) bytes - (int64_t) prev);
 	}
 	while (off < bytes)
 	{
@@ -726,29 +737,51 @@ keep_best(Cand *c, uint32_t n, uint32_t k, const CandOrder *o)
 
 /* the candidates of a pass that the next one keeps, in the buffer of the device, which the pass overwrites */
 static Cand *
-stash_cands(SiftVk *vk, uint32_t keep, const Cand *c, uint32_t n)
+stash_cands(SiftVk *vk, const SiftVkJob *job, uint32_t keep, const Cand *c, uint32_t n)
 {
-	if (vk->topn_cap < (uint64_t) keep + n)
-	{
-		void	   *b = realloc(vk->topn_buf, ((uint64_t) keep + n) * sizeof(Cand));
+	const uint64_t cap = (uint64_t) keep + n;
+	const uint64_t need = cap * sizeof(Cand);
 
-		if (!b)
+	if (vk->topn_cap < cap)
+	{
+		const uint64_t prev = vk->topn_buf != NULL ? vk->topn_cap * sizeof(Cand) : 0;
+		void	   *b;
+
+		if (!host_alloc_fits(vk, job, need, prev))
+		{
+			snprintf(vk->err, sizeof(vk->err), "the top-N candidates exceed the host memory budget");
 			return NULL;
+		}
+		b = realloc(vk->topn_buf, need);
+		if (!b)
+		{
+			snprintf(vk->err, sizeof(vk->err), "no host memory for the top-N candidates");
+			return NULL;
+		}
 		vk->topn_buf = b;
-		vk->topn_cap = (uint64_t) keep + n;
+		vk->topn_cap = cap;
+		account_job_host(vk, (int64_t) need - (int64_t) prev);
 	}
 	memcpy((Cand *) vk->topn_buf + keep, c, (size_t) n * sizeof(Cand));
 	return vk->topn_buf;
 }
 
 static SiftVkGranule *
-sample_granules(const SiftVkJob *job, uint32_t sample)
+sample_granules(SiftVk *vk, const SiftVkJob *job, uint32_t sample)
 {
-	SiftVkGranule *gran = malloc((size_t) job->ngran * sizeof(*gran));
+	const uint64_t need = (uint64_t) job->ngran * sizeof(SiftVkGranule);
+	SiftVkGranule *gran;
 	uint32_t next = 0, other = sample;
 
+	if (!host_alloc_fits(vk, job, need, 0))
+	{
+		snprintf(vk->err, sizeof(vk->err), "the sampled granule array exceeds the host memory budget");
+		return NULL;
+	}
+	gran = malloc(need);
 	if (gran == NULL)
 		return NULL;
+	account_job_host(vk, (int64_t) need);
 	for (uint32_t g = 0; g < job->ngran; g++)
 		if (next < sample && g == (uint64_t) next * job->ngran / sample)
 			gran[next++] = job->gran[g];
@@ -783,7 +816,7 @@ run_topn(RunCtx *rc, SiftVkResult *res)
 		if (st != SIFT_VK_OK)
 			return st;
 		kept = keep_best((Cand *) res->cand, res->ncand, k, &o);
-		if (!(c = stash_cands(vk, 0, (const Cand *) res->cand, kept)))
+		if (!(c = stash_cands(vk, job, 0, (const Cand *) res->cand, kept)))
 			return SIFT_VK_FAIL;
 		if (!o.nulls_first && k > 0 && kept == k && !cand_null(&c[k - 1]))
 		{
@@ -798,7 +831,7 @@ run_topn(RunCtx *rc, SiftVkResult *res)
 		st = publish_tab(rc);
 	if (st != SIFT_VK_OK)
 		return st;
-	if (!(c = stash_cands(vk, kept, (const Cand *) res->cand, res->ncand)))
+	if (!(c = stash_cands(vk, job, kept, (const Cand *) res->cand, res->ncand)))
 		return SIFT_VK_FAIL;
 	res->ncand = keep_best(c, kept + res->ncand, k, &o);
 	sift_nth_sort(c, res->ncand, sizeof(Cand), cand_cmp, (void *) &o);
@@ -869,9 +902,16 @@ sift_vk_run(SiftVk *vk, const SiftVkJob *job, bool (*cancelled) (void), SiftVkRe
 	if (vk->inflight && !settle_all(vk))
 		return vk->lost ? SIFT_VK_LOST : SIFT_VK_TIMEOUT;
 	vk->done_batch = vk->batch;
+	if (vk->rbuf != NULL)
+		account_job_host(vk, -(int64_t) vk->rbuf_cap);
 	free(vk->rbuf);
 	vk->rbuf = NULL;
 	vk->rbuf_cap = 0;
+	if (vk->topn_buf != NULL)
+		account_job_host(vk, -(int64_t) (vk->topn_cap * sizeof(Cand)));
+	free(vk->topn_buf);
+	vk->topn_buf = NULL;
+	vk->topn_cap = 0;
 	if ((vk->released || vk->trimmed) && !revive(vk))
 		return SIFT_VK_FAIL;
 	reap_tabs(vk);
@@ -884,15 +924,17 @@ sift_vk_run(SiftVk *vk, const SiftVkJob *job, bool (*cancelled) (void), SiftVkRe
 	rc->res = res;
 	SiftVkJob ordered;
 	SiftVkGranule *sample = NULL;
+	uint64_t sample_bytes = 0;
 
 	if (job->mode == SIFT_VK_TOPN && job->ngran > 8)
 	{
-		sample = sample_granules(job, 8);
+		sample = sample_granules(vk, job, 8);
 		if (sample == NULL)
 		{
 			free(rc);
 			return SIFT_VK_FAIL;
 		}
+		sample_bytes = (uint64_t) job->ngran * sizeof(*sample);
 		ordered = *job;
 		ordered.gran = sample;
 		ordered.tab.strided = 1;
@@ -901,6 +943,8 @@ sift_vk_run(SiftVk *vk, const SiftVkJob *job, bool (*cancelled) (void), SiftVkRe
 	if (!plan_job(vk, job, &rc->plan))
 	{
 		plan_free(&rc->plan);
+		if (sample != NULL)
+			account_job_host(vk, -(int64_t) sample_bytes);
 		free(sample);
 		free(rc);
 		return SIFT_VK_FAIL;
@@ -908,6 +952,8 @@ sift_vk_run(SiftVk *vk, const SiftVkJob *job, bool (*cancelled) (void), SiftVkRe
 	if (!job_resident(vk, job))
 	{
 		plan_free(&rc->plan);
+		if (sample != NULL)
+			account_job_host(vk, -(int64_t) sample_bytes);
 		free(sample);
 		free(rc);
 		return SIFT_VK_NEED_BYTES;
@@ -931,6 +977,8 @@ sift_vk_run(SiftVk *vk, const SiftVkJob *job, bool (*cancelled) (void), SiftVkRe
 	trim_job_buffers(vk);
 	res->times.compile_ms = rc->plan.compile_ms;
 	res->times.wall_ms = now_ms() - t0;
+	if (sample != NULL)
+		account_job_host(vk, -(int64_t) sample_bytes);
 	free(sample);
 	free(rc);
 	return st;

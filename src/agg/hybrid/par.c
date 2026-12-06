@@ -248,7 +248,7 @@ chunk_budget(const SiftAggSpec *spec, int nparticipants, uint32 radix_nparts)
 	const double rec_size = sizeof(SiftAggRecHdr) + (Size) Max(spec->naggs, 1) * sizeof(AggAcc) + 32;
 	double		bytes = (double) nparticipants * groups * rec_size * 1.25 + (double) radix_nparts * SIFT_RADIX_CHUNK_SIZE;
 
-	return Min(Min((double) get_hash_memory_limit(), (double) SIFT_RADIX_DSM_POOL_MAX_BYTES), bytes);
+	return Min(Min((double) get_hash_memory_limit() / 2.0, (double) SIFT_RADIX_DSM_POOL_MAX_BYTES), bytes);
 }
 
 HybridAggPar *

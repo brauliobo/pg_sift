@@ -36,6 +36,7 @@ TESTING_REGRESS += table/f2/generated_alter_part_col_delta
 TESTING_REGRESS += table/f2/index_fetch_l0_slabs
 TESTING_REGRESS += table/f2/join_parts
 TESTING_REGRESS += table/f2/key_order_check
+TESTING_REGRESS += table/f2/l2_defaults_shred_guards
 TESTING_REGRESS += table/f2/lock_escalation
 TESTING_REGRESS += table/f2/lock_savepoint_promote
 TESTING_REGRESS += table/f2/merge_promote

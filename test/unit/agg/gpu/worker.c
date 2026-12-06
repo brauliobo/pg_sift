@@ -559,6 +559,29 @@ test_caps_whole(void)
 	SIFT_CHECK(pg_atomic_read_u32(&caps_torn) == 0);
 }
 
+static void
+test_result_host_budget_limit(void)
+{
+	uint32		ops[SIFT_VK_OP_WORDS] = {0};
+	SiftVkJob	job = {.ops = ops, .nops = 1, .host_budget = SIFT_VK_HOST_MIN_BYTES};
+	SiftGpuConn conn = {.shm = shm, .rcx = CurrentMemoryContext};
+	SiftVkResult res;
+
+	fresh_shm();
+	answer_slot = 0;
+	answer_bytes = SIFT_VK_HOST_MIN_BYTES + 8;
+	answer_pages = 0;
+	SIFT_CHECK(remote_run(&conn, &job, &res) == SIFT_VK_FAIL);
+	SIFT_CHECK(slot_state(0) == SIFT_GPU_S_FREE);
+
+	answer_bytes = SIFT_VK_HOST_MIN_BYTES;
+	answer_pages = 0;
+	SIFT_CHECK(remote_run(&conn, &job, &res) == SIFT_VK_OK);
+	SIFT_CHECK(slot_state(0) == SIFT_GPU_S_FREE);
+	answer_slot = -1;
+	answer_bytes = MaxAllocSize + 1;
+}
+
 int
 main(void)
 {
@@ -575,6 +598,8 @@ main(void)
 #endif
 	if (unit_wants("gpu_result_pages"))
 		test_result_spans_pages();
+	if (unit_wants("gpu_result_host_budget"))
+		test_result_host_budget_limit();
 	if (unit_wants("gpu_page_past_end"))
 		test_page_past_end_abandons();
 	if (unit_wants("gpu_abandon_aba"))

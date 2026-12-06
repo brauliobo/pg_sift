@@ -529,6 +529,8 @@ release(SiftVk *vk)
 		drop_instance(vk);
 	free(vk->slab);
 	free(vk->ent);
+	if (vk->topn_buf != NULL)
+		account_job_host(vk, -(int64_t) (vk->topn_cap * 16));
 	free(vk->topn_buf);
 	vk->slab = NULL;
 	vk->ent = NULL;

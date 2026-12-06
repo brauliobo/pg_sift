@@ -132,6 +132,8 @@ cols_walker(Node *n, Inline *in)
 
 	if (n == NULL)
 		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, Var) && ((Var *) n)->varlevelsup == in->depth && in->jrti != 0 && ((Var *) n)->varno == in->jrti)
 		in->whole = true;
 	if (IsA(n, Var) && ((Var *) n)->varlevelsup == in->depth && ((Var *) n)->varno == in->rti)
@@ -170,6 +172,7 @@ agg_args_walker(Node *n, Inline *in)
 {
 	if (n == NULL || IsA(n, Query))
 		return false;
+	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, Aggref) && ((Aggref *) n)->agglevelsup == 0)
 	{
 		if (((Aggref *) n)->aggfilter == NULL)
@@ -834,6 +837,7 @@ reads_walker(Node *n, Reads *c)
 
 	if (n == NULL || c->found)
 		return false;
+	CHECK_FOR_INTERRUPTS();
 	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, Var))
 	{
@@ -913,6 +917,7 @@ drop_sublinks(Node *n, void *cx)
 {
 	if (n == NULL)
 		return false;
+	CHECK_FOR_INTERRUPTS();
 	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, Query))
 	{
