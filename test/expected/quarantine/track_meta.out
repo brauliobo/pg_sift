@@ -38,6 +38,12 @@ SELECT index, error_code FROM sift.quarantine;
 (1 row)
 
 REINDEX INDEX dim_col;
+SELECT stamp FROM sift.col_connection_state('dim_col');
+ stamp 
+-------
+ ok
+(1 row)
+
 BEGIN;
 DELETE FROM dim WHERE k BETWEEN 100 AND 110;
 SELECT sift._test_poke('dim_col', 0, 24, 0, 4) IS NULL AS poked;
@@ -61,18 +67,69 @@ SELECT count(*) AS dim_rows FROM dim;
       678
 (1 row)
 
-SET sift.agg_force = on;
-CREATE TEMP TABLE agg AS SELECT dim.a, count(*), sum(ev.v) FROM ev JOIN dim ON dim.k = ev.k GROUP BY 1;
-SET sift.agg_force = off;
-SET sift.enable_agg = off;
-SELECT count(*) AS differ FROM ((TABLE agg EXCEPT SELECT dim.a, count(*), sum(ev.v) FROM ev JOIN dim ON dim.k = ev.k GROUP BY 1)
-	UNION ALL (SELECT dim.a, count(*), sum(ev.v) FROM ev JOIN dim ON dim.k = ev.k GROUP BY 1 EXCEPT TABLE agg)) d;
+CREATE FUNCTION join_differ() RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE n bigint;
+BEGIN
+	SET LOCAL sift.agg_force = on;
+	CREATE TEMP TABLE agg AS SELECT dim.a, count(*), sum(ev.v) FROM ev JOIN dim ON dim.k = ev.k GROUP BY 1;
+	SET LOCAL sift.agg_force = off; SET LOCAL sift.enable_agg = off;
+	SELECT count(*) INTO n FROM ((TABLE agg EXCEPT SELECT dim.a, count(*), sum(ev.v) FROM ev JOIN dim ON dim.k = ev.k GROUP BY 1)
+		UNION ALL (SELECT dim.a, count(*), sum(ev.v) FROM ev JOIN dim ON dim.k = ev.k GROUP BY 1 EXCEPT TABLE agg)) d;
+	DROP TABLE agg;
+	RETURN n;
+END $$;
+SELECT join_differ() AS differ;
  differ 
 --------
       0
 (1 row)
 
-RESET sift.enable_agg;
+-- REINDEX INDEX CONCURRENTLY of a connected format 2.0 parent out of service: the copy takes the triggers of the old index at the swap, and its key journal is complete under them at once
+-- (format major 1 re-baselines the log of any concurrent build)
+SET sift.test_create_format1 = off;
+DROP INDEX ev_col, dim_col;
+CREATE INDEX dim_col ON dim USING sift_col (k, a, b);
+CREATE INDEX ev_col ON ev USING sift_col (id, k, v) WITH (connect = 'k -> dim(k)');
+SELECT sift._test_poke('dim_col', 0, 24, 0, 4) IS NULL AS poked;
+ poked 
+-------
+ f
+(1 row)
+
+SELECT sift_helpers.statement_outcome($$ UPDATE dim SET a = 8 WHERE k BETWEEN 200 AND 210 $$, ': ') AS write;
+                  write                   
+------------------------------------------
+ XX002: sift index "dim_col" is corrupted
+(1 row)
+
+SELECT index, error_code FROM sift.quarantine;
+  index  | error_code 
+---------+------------
+ dim_col | XX002
+(1 row)
+
+REINDEX INDEX CONCURRENTLY dim_col;
+SELECT count(*) AS quarantined, (SELECT stamp FROM sift.col_connection_state('dim_col')) FROM sift.quarantine;
+ quarantined | stamp 
+-------------+-------
+           0 | ok
+(1 row)
+
+UPDATE dim SET a = 8 WHERE k BETWEEN 300 AND 310;
+SELECT stamp FROM sift.col_connection_state('dim_col');
+ stamp 
+-------
+ ok
+(1 row)
+
+SELECT join_differ() AS differ;
+ differ 
+--------
+      0
+(1 row)
+
+DROP FUNCTION join_differ;
+RESET sift.test_create_format1;
 -- In either format a healthy sibling keeps tracking the writes that skip the damaged index (the first write that finds the damage fails once), and REINDEX INDEX CONCURRENTLY
 -- of the damaged index puts it back in service
 CREATE FUNCTION twin_reads(OUT heap text, OUT by_index text) LANGUAGE plpgsql AS $$
@@ -110,9 +167,8 @@ HINT:  Queries and maintenance run without it. REINDEX INDEX public.twin_col put
 SELECT index, error_code FROM sift.quarantine;
   index   | error_code 
 ----------+------------
- dim_col  | XX002
  twin_col | XX002
-(2 rows)
+(1 row)
 
 SELECT * FROM twin_reads();
   heap   | by_index 
@@ -175,9 +231,8 @@ HINT:  Queries and maintenance run without it. REINDEX INDEX public.twin_col put
 SELECT index, error_code FROM sift.quarantine;
   index   | error_code 
 ----------+------------
- dim_col  | XX002
  twin_col | XX002
-(2 rows)
+(1 row)
 
 SELECT * FROM twin_reads();
   heap   | by_index 
@@ -266,7 +321,7 @@ SELECT count(*) AS problems FROM sift.check('twin_col', true);
 DROP TABLE twin;
 RESET sift.test_create_format1;
 DROP FUNCTION twin_reads;
-DROP TABLE agg, ev, dim;
+DROP TABLE ev, dim;
 DROP EXTENSION pg_sift_helpers;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

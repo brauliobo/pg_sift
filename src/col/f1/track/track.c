@@ -407,29 +407,27 @@ sift_col_swap_origin(Relation heap, Relation index, bool triggered)
 	return copied_from(heap, index, origin, triggered) ? origin : InvalidOid;
 }
 
-/* The identities of the triggers the copy of a concurrent build takes at the swap: those of its origin, when they are as the option made them */
+/*
+ * The identities of the triggers the copy of a concurrent build takes at the swap: those of its origin, when they are as the option made them for the copy, which they serve after the swap
+ * (read against the copy, so that the block 0 of an origin out of service is not read)
+ */
 bool
 sift_col_swap_witness(Relation heap, Relation index, uint32 witness[2])
 {
 	Oid			origin = sift_col_swap_origin(heap, index, false);
 	Relation	orig = OidIsValid(origin) ? try_relation_open(origin, AccessShareLock) : NULL;
-	bool		ok = false;
 	List	   *trigs;
 	Hear		h[2];
 
 	if (orig == NULL)
 		return false;
-	if (!out_of_service(orig))
-	{
-		trigs = sift_col_hear_find(orig, true);
-		sift_col_hear_read(RelationGetRelid(heap), orig, trigs, h);
-		list_free_deep(trigs);
-		ok = h[0].ok && h[1].ok;
-		witness[0] = h[0].witness;
-		witness[1] = h[1].witness;
-	}
+	trigs = sift_col_hear_find(orig, true);
 	relation_close(orig, AccessShareLock);
-	return ok;
+	sift_col_hear_read(RelationGetRelid(heap), index, trigs, h);
+	list_free_deep(trigs);
+	witness[0] = h[0].witness;
+	witness[1] = h[1].witness;
+	return h[0].ok && h[1].ok;
 }
 
 /*

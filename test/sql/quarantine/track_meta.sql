@@ -18,6 +18,7 @@ SELECT sift_helpers.statement_outcome(format($$ %s $$, q), ': ') AS write FROM u
 	'UPDATE dim SET b = 1 WHERE k BETWEEN 50 AND 60']) q;
 SELECT index, error_code FROM sift.quarantine;
 REINDEX INDEX dim_col;
+SELECT stamp FROM sift.col_connection_state('dim_col');
 
 BEGIN;
 DELETE FROM dim WHERE k BETWEEN 100 AND 110;
@@ -27,13 +28,35 @@ SELECT sift_helpers.statement_outcome($$ UPDATE dim SET a = 9 WHERE k < 10 $$, '
 ROLLBACK TO s;
 COMMIT;
 SELECT count(*) AS dim_rows FROM dim;
-SET sift.agg_force = on;
-CREATE TEMP TABLE agg AS SELECT dim.a, count(*), sum(ev.v) FROM ev JOIN dim ON dim.k = ev.k GROUP BY 1;
-SET sift.agg_force = off;
-SET sift.enable_agg = off;
-SELECT count(*) AS differ FROM ((TABLE agg EXCEPT SELECT dim.a, count(*), sum(ev.v) FROM ev JOIN dim ON dim.k = ev.k GROUP BY 1)
-	UNION ALL (SELECT dim.a, count(*), sum(ev.v) FROM ev JOIN dim ON dim.k = ev.k GROUP BY 1 EXCEPT TABLE agg)) d;
-RESET sift.enable_agg;
+CREATE FUNCTION join_differ() RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE n bigint;
+BEGIN
+	SET LOCAL sift.agg_force = on;
+	CREATE TEMP TABLE agg AS SELECT dim.a, count(*), sum(ev.v) FROM ev JOIN dim ON dim.k = ev.k GROUP BY 1;
+	SET LOCAL sift.agg_force = off; SET LOCAL sift.enable_agg = off;
+	SELECT count(*) INTO n FROM ((TABLE agg EXCEPT SELECT dim.a, count(*), sum(ev.v) FROM ev JOIN dim ON dim.k = ev.k GROUP BY 1)
+		UNION ALL (SELECT dim.a, count(*), sum(ev.v) FROM ev JOIN dim ON dim.k = ev.k GROUP BY 1 EXCEPT TABLE agg)) d;
+	DROP TABLE agg;
+	RETURN n;
+END $$;
+SELECT join_differ() AS differ;
+
+-- REINDEX INDEX CONCURRENTLY of a connected format 2.0 parent out of service: the copy takes the triggers of the old index at the swap, and its key journal is complete under them at once
+-- (format major 1 re-baselines the log of any concurrent build)
+SET sift.test_create_format1 = off;
+DROP INDEX ev_col, dim_col;
+CREATE INDEX dim_col ON dim USING sift_col (k, a, b);
+CREATE INDEX ev_col ON ev USING sift_col (id, k, v) WITH (connect = 'k -> dim(k)');
+SELECT sift._test_poke('dim_col', 0, 24, 0, 4) IS NULL AS poked;
+SELECT sift_helpers.statement_outcome($$ UPDATE dim SET a = 8 WHERE k BETWEEN 200 AND 210 $$, ': ') AS write;
+SELECT index, error_code FROM sift.quarantine;
+REINDEX INDEX CONCURRENTLY dim_col;
+SELECT count(*) AS quarantined, (SELECT stamp FROM sift.col_connection_state('dim_col')) FROM sift.quarantine;
+UPDATE dim SET a = 8 WHERE k BETWEEN 300 AND 310;
+SELECT stamp FROM sift.col_connection_state('dim_col');
+SELECT join_differ() AS differ;
+DROP FUNCTION join_differ;
+RESET sift.test_create_format1;
 
 -- In either format a healthy sibling keeps tracking the writes that skip the damaged index (the first write that finds the damage fails once), and REINDEX INDEX CONCURRENTLY
 -- of the damaged index puts it back in service
@@ -108,7 +131,7 @@ DROP TABLE twin;
 RESET sift.test_create_format1;
 DROP FUNCTION twin_reads;
 
-DROP TABLE agg, ev, dim;
+DROP TABLE ev, dim;
 DROP EXTENSION pg_sift_helpers;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;
