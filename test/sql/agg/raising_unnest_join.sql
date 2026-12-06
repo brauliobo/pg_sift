@@ -121,6 +121,52 @@ SELECT * FROM check_query('JOIN, raising comparison of the second column of an i
 SELECT * FROM check_query('LEFT JOIN, raising comparison of the second column of an index', $q$
  SELECT d.kind, count(*) FROM facts f LEFT JOIN dims_big d ON d.id = f.dim_id AND d.score < 100.0 / (f.id - 90006) WHERE f.id < 100 OR f.dim_id = 99999 GROUP BY 1 $q$);
 
+-- Past 255 conditions of an ON clause before the cast: the cast still raises when a pair passes all of them, and none when one before is false
+SELECT * FROM check_query('LEFT JOIN, cast after 255 conditions', (SELECT format($q$
+ SELECT d.kind, count(*) FROM facts f LEFT JOIN dims d ON d.id = f.dim_id AND %s AND d.score < (f.metrics -> 'main')::float8
+ WHERE f.id = 90002 OR f.id < 50 GROUP BY 1 $q$, string_agg(format('d.score > f.id - %s', 100000 + k), ' AND ')) FROM generate_series(1, 255) k));
+SELECT * FROM check_query('lateral LEFT JOIN, cast after 255 conditions', (SELECT format($q$
+ SELECT x ->> 'kind' AS k, d.kind, count(*) FROM facts f LEFT JOIN dims d ON d.id = f.dim_id AND %s AND d.score < (f.metrics -> 'main')::float8
+ CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id = 90002 OR f.id < 50 GROUP BY 1, 2 $q$, string_agg(format('d.score > f.id - %s', 100000 + k), ' AND '))
+ FROM generate_series(1, 255) k));
+SELECT * FROM check_query('LEFT JOIN, cast after 256 conditions, one false', (SELECT format($q$
+ SELECT d.kind, count(*) FROM facts f LEFT JOIN dims d ON d.id = f.dim_id AND %s AND d.score < (f.metrics -> 'main')::float8
+ WHERE f.id = 90002 OR f.id < 50 GROUP BY 1 $q$, string_agg(format('d.score > f.id - %s', CASE WHEN k = 7 THEN 1000 ELSE 100000 + k END), ' AND '))
+ FROM generate_series(1, 256) k));
+SELECT * FROM check_query('lateral LEFT JOIN, cast after 256 conditions, one false', (SELECT format($q$
+ SELECT x ->> 'kind' AS k, d.kind, count(*) FROM facts f LEFT JOIN dims d ON d.id = f.dim_id AND %s AND d.score < (f.metrics -> 'main')::float8
+ CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id = 90002 OR f.id < 50 GROUP BY 1, 2 $q$,
+ string_agg(format('d.score > f.id - %s', CASE WHEN k = 7 THEN 1000 ELSE 100000 + k END), ' AND ')) FROM generate_series(1, 256) k));
+
+-- Two casts of a row raise: the error is that of the cast PostgreSQL meets first, the ON clause before the groups when a key matches the row
+CREATE TABLE facts_ab (LIKE facts);
+INSERT INTO facts_ab SELECT * FROM facts WHERE id <= 3000;
+INSERT INTO facts_ab VALUES (90001, 999, '{"a": "bad_int", "b": "bad_f8"}', '[{"kind": "x"}]', ARRAY[70]),
+  (90002, 5, '{"a": "bad_int", "b": "bad_f8"}', '[{"kind": "x"}]', ARRAY[70]);
+CREATE INDEX facts_ab_col ON facts_ab USING sift_col (id, dim_id, metrics, items, tags) WITH (paths = 'metrics.* float8, items[]{kind text}');
+VACUUM (FREEZE, ANALYZE) facts_ab;
+SELECT * FROM check_query('two casts, ON before the groups, matched', $q$
+ SELECT d.kind, sum((f.metrics ->> 'a')::float8) FROM facts_ab f LEFT JOIN dims d ON d.id = f.dim_id AND d.score < (f.metrics -> 'b')::float8
+ WHERE f.id = 90002 OR f.id < 50 GROUP BY 1 $q$);
+SELECT * FROM check_query('lateral, two casts, ON before the groups, matched', $q$
+ SELECT x ->> 'kind' AS k, d.kind, sum((f.metrics ->> 'a')::float8) FROM facts_ab f LEFT JOIN dims d ON d.id = f.dim_id AND d.score < (f.metrics -> 'b')::float8
+ CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id = 90002 OR f.id < 50 GROUP BY 1, 2 $q$);
+SELECT * FROM check_query('two casts, non-strict ON before the groups, matched', $q$
+ SELECT d.kind, sum((f.metrics ->> 'a')::float8) FROM facts_ab f LEFT JOIN dims d ON d.id = f.dim_id AND d.score IS DISTINCT FROM (f.metrics -> 'b')::float8
+ WHERE f.id = 90002 OR f.id < 50 GROUP BY 1 $q$);
+SELECT * FROM check_query('lateral, two casts, non-strict ON before the groups, matched', $q$
+ SELECT x ->> 'kind' AS k, d.kind, sum((f.metrics ->> 'a')::float8) FROM facts_ab f LEFT JOIN dims d ON d.id = f.dim_id
+ AND d.score IS DISTINCT FROM (f.metrics -> 'b')::float8 CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id = 90002 OR f.id < 50 GROUP BY 1, 2 $q$);
+SELECT * FROM check_query('two casts, non-strict ON condition first, matched', $q$
+ SELECT d.kind, count(*) FROM facts_ab f LEFT JOIN dims d ON d.id = f.dim_id AND d.score IS DISTINCT FROM (f.metrics -> 'b')::float8
+ AND d.score < (f.metrics ->> 'a')::float8 WHERE f.id = 90002 OR f.id < 50 GROUP BY 1 $q$);
+SELECT * FROM check_query('two casts, ON never runs, unmatched', $q$
+ SELECT d.kind, sum((f.metrics ->> 'a')::float8) FROM facts_ab f LEFT JOIN dims d ON d.id = f.dim_id AND d.score < (f.metrics -> 'b')::float8
+ WHERE f.id = 90001 OR f.id < 50 GROUP BY 1 $q$);
+SELECT * FROM check_query('lateral, two casts, ON never runs, unmatched', $q$
+ SELECT x ->> 'kind' AS k, d.kind, sum((f.metrics ->> 'a')::float8) FROM facts_ab f LEFT JOIN dims d ON d.id = f.dim_id AND d.score < (f.metrics -> 'b')::float8
+ CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id = 90001 OR f.id < 50 GROUP BY 1, 2 $q$);
+
 SET client_min_messages = warning;
 DROP SCHEMA runjoin CASCADE;
 RESET ALL;
