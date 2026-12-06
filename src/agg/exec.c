@@ -30,6 +30,7 @@
 #include "agg/open_scan.h"
 #include "agg/par/node.h"
 #include "agg/part_prune.h"
+#include "agg/star/first_row.h"
 #include "agg/star/run.h"
 #include "agg/qual/qual.h"
 #include "agg/scan_src.h"
@@ -96,6 +97,7 @@ begin_star(SiftAggState *st, CustomScanState *node, EState *estate, int eflags)
 {
 	PlanState  *children[SIFT_STAR_MAX_DIMS] = {0};
 	const bool	leader_reads = !(IsParallelWorker() && node->ss.ps.plan->parallel_aware && st->spec->par_strategy != 0);
+	SiftAggFirstRow *first = leader_reads && st->spec->ext->empty_reads == SAGG_EMPTY_FIRST ? palloc0(sizeof(SiftAggFirstRow)) : NULL;
 	int			d = 0;
 
 	foreach_ptr(Plan, plan, ((CustomScan *) node->ss.ps.plan)->custom_plans)
@@ -105,7 +107,9 @@ begin_star(SiftAggState *st, CustomScanState *node, EState *estate, int eflags)
 			node->custom_ps = lappend(node->custom_ps, children[d] = ExecInitNode(plan, estate, eflags));
 		d++;
 	}
-	st->star = sift_agg_star_begin(st->spec->ext, children, estate->es_query_cxt);
+	if (first != NULL)
+		*first = (SiftAggFirstRow) {.ps = &node->ss.ps,.heap = st->sources[0].heap};
+	st->star = sift_agg_star_begin(st->spec->ext, children, first, estate->es_query_cxt);
 }
 
 /* the relation whose columns the scan reads: the index, or the table */

@@ -34,15 +34,22 @@ extern bool sift_agg_join_seed_dims(AggPlan *p, const SiftAggJoinShape *sh, Grou
  */
 extern bool sift_agg_join_raise_order_ok(AggPlan *p, const SiftAggJoinShape *sh, Relids cut);
 /*
- * The base relations PostgreSQL's own plan of the stage out (its cheapest path, and its cheapest to start under a LIMIT, before a path of sift is added) may not test every row of before a join
+ * The base relations PostgreSQL's own plan of the stage out (its cheapest path, and under a LIMIT or a fraction of its rows its cheapest to start and its cheapest for the
+ * fraction, before a path of sift is added) may not test every row of before a join
  * drops it: one it scans parameterized or as the inner side of a nested loop, a side of a merge join it does not fill, or one below a node not known here; all of them when out has no such path
  */
 extern Relids sift_agg_join_cut_rels(PlannerInfo *root, RelOptInfo *out);
+/* What PostgreSQL's own plan of out reads of the fact table fact when a dimension of an inner or semi join has no row (SiftAggEmptyReads, unknown for a plan not known here) */
+extern SiftAggEmptyReads sift_agg_join_empty_reads(PlannerInfo *root, RelOptInfo *out, Index fact);
+/* The conditions of the fact table that are no pseudo-constant, in the order PostgreSQL's scan of it tests them (SiftAggExt.first_quals) */
+extern List *sift_agg_join_first_quals(PlannerInfo *root, const RelOptInfo *fact);
 /*
  * fact has a condition that may raise (agg_node_may_raise: its sibling conditions need not run before it), and PostgreSQL's plan may not test it on every fact row (fact is in cut, of
- * sift_agg_join_cut_rels): the scan of a plan of sift tests every row
+ * sift_agg_join_cut_rels), or reads its rows in a way the scan cannot match when a dimension has no row (sift_agg_join_empty_reads): the scan of a plan of sift tests every row
  */
-extern bool sift_agg_join_fact_probed_raises(PlannerInfo *root, Relids cut, const RelOptInfo *fact);
+extern bool sift_agg_join_fact_probed_raises(PlannerInfo *root, RelOptInfo *out, Relids cut, const RelOptInfo *fact);
+/* A condition of a relation of rels (or the WHERE of a sub-select of them) may raise: the node reads a dimension before the first fact row, where PostgreSQL may never read it */
+extern bool sift_agg_join_dim_quals_raise(PlannerInfo *root, Relids rels);
 /* No key, ON clause or condition of the join of a row Top-N may raise: the scan skips the rows of the granules past its bound; else the refusal of p */
 extern bool sift_agg_join_rows_quiet(AggPlan *p, const SiftAggJoinShape *sh);
 

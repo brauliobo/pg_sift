@@ -64,6 +64,8 @@ extern bool agg_query_one_row(const Query *q);
 /* A condition (RestrictInfo, other than a pseudo-constant) may raise (agg_node_may_raise): PostgreSQL tests those of a table on every row of it before a join drops one, so no key of a joined
  * table may narrow the rows ahead of them */
 extern bool agg_rinfos_may_raise(const List *rinfos);
+/* The same for the conditions of a relation root plans, where a sub-plan raises only through its sub-select (as a SubLink does) */
+extern bool agg_planned_rinfos_may_raise(PlannerInfo *root, const List *rinfos);
 
 /* The expression may be non-NULL, or raise, where its columns are NULL: contain_nonstrict_functions, and the JSON queries and domain coercions it takes for strict */
 extern bool agg_node_nonstrict(Node *n);

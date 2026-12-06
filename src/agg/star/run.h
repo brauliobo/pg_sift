@@ -18,6 +18,7 @@
 #include "agg/pipe.h"
 
 typedef struct SiftAggStarRun SiftAggStarRun;
+struct SiftAggFirstRow;
 
 typedef enum SiftStarOpen
 {
@@ -26,7 +27,8 @@ typedef enum SiftStarOpen
 	SSO_SCAN					/* the dimensions of the pass are read: scan the fact table */
 } SiftStarOpen;
 
-extern SiftAggStarRun *sift_agg_star_begin(const SiftAggExt *x, PlanState *const *children, MemoryContext cx);
+/* The run of the dimensions of x read from the plans children, in cx; first: the fact rows PostgreSQL reads when one has no row (agg/star/first_row.h; NULL in a worker, which opens no pass) */
+extern SiftAggStarRun *sift_agg_star_begin(const SiftAggExt *x, PlanState *const *children, struct SiftAggFirstRow *first, MemoryContext cx);
 /* The scan of the fact table the dimensions are joined to: the found flags of its index may answer a dimension (agg/join/found.h) from the first pass on */
 extern void sift_agg_star_fact(SiftAggStarRun *r, const SiftAggSpec *spec, const SiftAggFoundFact *fact);
 /* The column of the fact scan that holds the found flag dimension d is answered by; false when it is read from its plan */
@@ -34,7 +36,8 @@ extern bool sift_agg_star_found_col(const SiftAggStarRun *r, int d, SiftAggCol *
 extern const SiftAggFoundStats *sift_agg_star_found_stats(const SiftAggStarRun *r);
 /* Reads the dimensions of the pass, which the node joins in scans fact scans (one for each partition of a partitioned fact); the first call (pass 0) chooses the classes of the ones that do not fit */
 extern SiftStarOpen sift_agg_star_open(SiftAggStarRun *r, uint32 pass, uint32 scans);
-/* No fact row of the pass gets past the dimensions before the first one whose rows the join keeps: one of them is an inner or semi join with no row; a scan then reads no fact row */
+/* No fact row of the pass gets past the dimensions before the first one whose rows the join keeps: one of them is an inner or semi join with no row; a scan then reads no fact row, unless
+ * PostgreSQL's plan reads every one (SAGG_EMPTY_ALL) */
 extern bool sift_agg_star_joins_none(const SiftAggStarRun *r);
 /* A scan of the pass has read its fact rows: the last one sends the rows of the dimensions of a RIGHT or FULL join that no scan matched through the pipe of that scan */
 extern void sift_agg_star_scan_end(SiftAggStarRun *r, SiftAggPipe *p);
