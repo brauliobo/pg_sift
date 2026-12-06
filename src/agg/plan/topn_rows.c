@@ -222,7 +222,7 @@ rows_quiet(AggPlan *p)
 		row_raises(p->root, (Node *) get_sortgrouplist_exprs((List *) sorted, q->targetList));
 	const bool	bounded = !unbounded && lead->derive == 0 && lead->src != SAGG_SRC_DIM;
 	const List *tied = list_copy_tail(q->sortClause, p->spec.ntopk);
-	bool		raises = unbounded && reads_in_order(p->out);
+	bool		raises = (unbounded && reads_in_order(p->out)) || (p->spec.ext != NULL && p->spec.ext->jexpr_row);
 
 	p->spec.rows_unbounded = unbounded;
 	foreach_node(TargetEntry, te, q->targetList)

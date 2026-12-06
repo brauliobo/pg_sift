@@ -305,7 +305,7 @@ sift_agg_ext_pack(const SiftAggExt *x)
 	ints = lappend_int(ints, x->nrcol);
 	for (int c = 0; c < x->nrcol; c++)
 		ints = put_col(ints, &x->rcol[c]);
-	ints = list_concat(list_concat(ints, list_make5_int(x->unnest, x->row_tests, x->nstreams, x->ntests, x->late_joined)), list_make4_int(x->quals_first, (int) x->empty_reads, x->nmain, (int) x->probe_empty));
+	ints = list_concat(list_concat(ints, list_make5_int(x->unnest, x->row_tests, x->nstreams, x->ntests, x->late_joined)), list_make5_int(x->quals_first, (int) x->empty_reads, x->nmain, (int) x->probe_empty, x->jexpr_row));
 	ints = put_int64(list_concat(ints, list_make2_int(x->series.lo, x->series.hi)), x->series.step);
 	ints = list_concat(ints, list_make2_int((int) x->series.type, x->series.left));
 	for (int s = 0; s <= x->nstreams; s++)
@@ -503,7 +503,8 @@ sift_agg_ext_unpack(const List *l)
 	x->empty_reads = (SiftAggEmptyReads) list_nth_int(ints, at + 6);
 	x->nmain = list_nth_int(ints, at + 7);
 	x->probe_empty = (SiftAggEmptyReads) list_nth_int(ints, at + 8);
-	at += 9;
+	x->jexpr_row = list_nth_int(ints, at + 9) != 0;
+	at += 10;
 	x->series.lo = list_nth_int(ints, at);
 	x->series.hi = list_nth_int(ints, at + 1);
 	at += 2;

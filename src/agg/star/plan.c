@@ -533,20 +533,30 @@ sift_agg_star_joined_col(AggPlan *p, Expr *e, bool key, SiftAggCol *out)
 {
 	SiftAggExt  *x = p->spec.ext;
 	const Oid	restype = getBaseType(exprType((Node *) e));
+	const bool	raises = agg_node_may_raise((Node *) e);
 	Node	   *je;
 
 	if (!sift_agg_ext_piped(x) ||
-		((p->derive_raises || (x->jexpr != NIL && agg_node_may_raise((Node *) x->jexpr)) ||
-		  sift_agg_gen_raises(p->spec.gen_written)) && agg_node_may_raise((Node *) e)) ||
+		((p->derive_raises || sift_agg_gen_raises(p->spec.gen_written)) && raises) ||
 		!sift_agg_pgexpr_plan_ok(p->root, (Expr *) sift_agg_placeholder_above_join((Node *) e)) || !contain_var_clause((Node *) e) ||
 		!(sift_agg_type_native(restype) || (key && sift_agg_type_generic(restype) && sift_genkey_supported(restype))))
 		return false;
 	if ((je = sift_agg_pair_expr(p, (Node *) e)) == NULL)
 		return false;
+	x->jexpr_row |= raises && x->jexpr != NIL && agg_node_may_raise((Node *) x->jexpr);
 	x->jexpr = lappend(x->jexpr, je);
 	*out = (SiftAggCol) {.typid = restype,.scale = sift_agg_type_native(restype) ? 0 : SIFT_AGG_SCALE_DATUM,.src = SAGG_SRC_DIM,.dim = SIFT_AGG_JOINED_DIM,
 	.slot = list_length(x->jexpr) - 1,.collid = exprCollation((Node *) e)};
 	return true;
+}
+
+void
+sift_agg_star_joined_reset(AggPlan *p, int njexpr, bool jexpr_row)
+{
+	if (p->spec.ext == NULL)
+		return;
+	p->spec.ext->jexpr = list_truncate(p->spec.ext->jexpr, njexpr);
+	p->spec.ext->jexpr_row = jexpr_row;
 }
 
 /* the column of the index an inner join probes key column v of dimension xd with: equal to it on every row the join keeps, of the same type, and one whose equal values are the same value (an integer, a date, a timestamp), so the scan reads it in place of the dimension's */

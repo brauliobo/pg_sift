@@ -512,6 +512,8 @@ lookup_serial_why(PlannerInfo *root, const SiftAggSpec *spec, List *child_paths,
 		return "the plan of a lookup table is not parallel safe";
 	if (!is_parallel_safe(root, (Node *) x->kexpr) || !is_parallel_safe(root, (Node *) x->jexpr) || !is_parallel_safe(root, (Node *) x->resid))
 		return "an expression of its joins is not parallel safe";
+	if (x->jexpr_row)
+		return "expressions of its joins may raise";
 	for (int d = 0; d < x->ndims; d++)
 	{
 		if (!is_parallel_safe(root, (Node *) x->on[d]))

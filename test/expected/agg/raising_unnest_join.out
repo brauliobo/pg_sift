@@ -1918,7 +1918,7 @@ SELECT c.* FROM unnest(ARRAY['fe_late', 'fe_late_c', 'fe_late1', 'fe_late_c1']) 
  fe_late: LEFT JOIN, raising array_agg then raising pre-join derivation     | f    | t    | ERR 22012 division by zero
  fe_late: LEFT JOIN, raising pre-join derivation then raising array_agg     | f    | t    | ERR 22012 division by zero
  fe_late: LEFT JOIN, raising jsonb_agg then raising pre-join derivation     | f    | t    | ERR 22012 division by zero
- fe_late: LEFT JOIN, two raising post-join derivations                      | f    | t    | ERR 22012 division by zero
+ fe_late: LEFT JOIN, two raising post-join derivations                      | t    | t    | ERR 22012 division by zero
  fe_late: LEFT JOIN, raising post-join derivation then raising array_agg    | f    | t    | ERR 22012 division by zero
  fe_late: LEFT JOIN, raising array_agg then raising post-join derivation    | f    | t    | ERR 22012 division by zero
  fe_late_c: LEFT JOIN, residual WHERE drops raising pre-join derivation     | f    | t    | [{"sum": 999, "kind": "k1"}]
@@ -1926,7 +1926,7 @@ SELECT c.* FROM unnest(ARRAY['fe_late', 'fe_late_c', 'fe_late1', 'fe_late_c1']) 
  fe_late_c: LEFT JOIN, raising array_agg then raising pre-join derivation   | f    | t    | ERR 22012 division by zero
  fe_late_c: LEFT JOIN, raising pre-join derivation then raising array_agg   | f    | t    | ERR 22012 division by zero
  fe_late_c: LEFT JOIN, raising jsonb_agg then raising pre-join derivation   | f    | t    | ERR 22012 division by zero
- fe_late_c: LEFT JOIN, two raising post-join derivations                    | f    | t    | ERR 22012 division by zero
+ fe_late_c: LEFT JOIN, two raising post-join derivations                    | t    | t    | ERR 22012 division by zero
  fe_late_c: LEFT JOIN, raising post-join derivation then raising array_agg  | f    | t    | ERR 22012 division by zero
  fe_late_c: LEFT JOIN, raising array_agg then raising post-join derivation  | f    | t    | ERR 22012 division by zero
  fe_late1: LEFT JOIN, residual WHERE drops raising pre-join derivation      | f    | t    | [{"sum": 999, "kind": "k1"}]
@@ -1934,7 +1934,7 @@ SELECT c.* FROM unnest(ARRAY['fe_late', 'fe_late_c', 'fe_late1', 'fe_late_c1']) 
  fe_late1: LEFT JOIN, raising array_agg then raising pre-join derivation    | f    | t    | ERR 22012 division by zero
  fe_late1: LEFT JOIN, raising pre-join derivation then raising array_agg    | f    | t    | ERR 22012 division by zero
  fe_late1: LEFT JOIN, raising jsonb_agg then raising pre-join derivation    | f    | t    | ERR 22012 division by zero
- fe_late1: LEFT JOIN, two raising post-join derivations                     | f    | t    | ERR 22012 division by zero
+ fe_late1: LEFT JOIN, two raising post-join derivations                     | t    | t    | ERR 22012 division by zero
  fe_late1: LEFT JOIN, raising post-join derivation then raising array_agg   | f    | t    | ERR 22012 division by zero
  fe_late1: LEFT JOIN, raising array_agg then raising post-join derivation   | f    | t    | ERR 22012 division by zero
  fe_late_c1: LEFT JOIN, residual WHERE drops raising pre-join derivation    | f    | t    | [{"sum": 999, "kind": "k1"}]
@@ -1942,7 +1942,7 @@ SELECT c.* FROM unnest(ARRAY['fe_late', 'fe_late_c', 'fe_late1', 'fe_late_c1']) 
  fe_late_c1: LEFT JOIN, raising array_agg then raising pre-join derivation  | f    | t    | ERR 22012 division by zero
  fe_late_c1: LEFT JOIN, raising pre-join derivation then raising array_agg  | f    | t    | ERR 22012 division by zero
  fe_late_c1: LEFT JOIN, raising jsonb_agg then raising pre-join derivation  | f    | t    | ERR 22012 division by zero
- fe_late_c1: LEFT JOIN, two raising post-join derivations                   | f    | t    | ERR 22012 division by zero
+ fe_late_c1: LEFT JOIN, two raising post-join derivations                   | t    | t    | ERR 22012 division by zero
  fe_late_c1: LEFT JOIN, raising post-join derivation then raising array_agg | f    | t    | ERR 22012 division by zero
  fe_late_c1: LEFT JOIN, raising array_agg then raising post-join derivation | f    | t    | ERR 22012 division by zero
 (32 rows)

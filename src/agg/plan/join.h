@@ -22,6 +22,7 @@ extern double sift_agg_reported_groups(const struct AggPlan *p, List *group_expr
 /* The columns the planners of joins answer for plan.c: false when the expression is not one of theirs */
 extern bool sift_agg_star_column(struct AggPlan *p, const Expr *e, SiftAggCol *out);
 extern bool sift_agg_star_joined_col(struct AggPlan *p, Expr *e, bool key, SiftAggCol *out);
+extern void sift_agg_star_joined_reset(struct AggPlan *p, int njexpr, bool jexpr_row);
 /* the class equates expressions of the query: a sort key (GROUP BY, ORDER BY) is a class of its one expression, which joins nothing */
 extern bool sift_agg_ec_equates(const EquivalenceClass *ec);
 extern bool sift_agg_std_ec_ops(const EquivalenceClass *ec);

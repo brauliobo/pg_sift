@@ -287,9 +287,11 @@ compile_agg(AggPlan *p, Aggref *a)
 {
 	const int	nderive = p->spec.nderive;
 	const bool	derive_raises = p->derive_raises;
+	const int	njexpr = p->spec.ext != NULL ? list_length(p->spec.ext->jexpr) : 0;
+	const bool	jexpr_row = p->spec.ext != NULL && p->spec.ext->jexpr_row;
 	Aggref	   *cand[2] = {a, sift_vn_filter_to_case(a)};
 
-	for (int i = 0; i < 2 && cand[i] != NULL; i++, p->spec.nderive = nderive, p->derive_raises = derive_raises)
+	for (int i = 0; i < 2 && cand[i] != NULL; i++, p->spec.nderive = nderive, p->derive_raises = derive_raises, sift_agg_star_joined_reset(p, njexpr, jexpr_row))
 		if (sift_agg_compile_agg_native(p, cand[i]))
 			return true;
 	return compile_agg_gen(p, a);

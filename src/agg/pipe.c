@@ -132,6 +132,7 @@ sift_agg_pipe_new(MemoryContext cx, const SiftAggSpec *spec, SiftAggGroup *group
 	}
 	p->pay_slot[SIFT_AGG_JOINED_DIM] = at;
 	p->njoined = x != NULL ? list_length(x->jexpr) : 0;
+	p->row_jexpr = x != NULL && x->jexpr_row;
 	p->nslots = at + p->njoined;
 	p->type = MemoryContextAlloc(cx, p->nslots * sizeof(SiftVecType));
 	p->typlen = MemoryContextAllocZero(cx, p->nslots * sizeof(int16));
@@ -302,7 +303,7 @@ count_active(SiftBatchSel *bs)
 }
 
 static void
-update_groups(SiftAggPipe *p, SiftAggPipeBatch *b)
+update_groups(SiftAggPipe *p, SiftAggPipeBatch *b, SiftBatchSel *bs)
 {
 	const SiftAggSpec *spec = p->spec;
 
@@ -311,17 +312,17 @@ update_groups(SiftAggPipe *p, SiftAggPipeBatch *b)
 	for (int j = 0; j < sift_agg_spec_nvec(spec); j++)
 		p->argvec[j] = p->arg_slot[j] < 0 ? NULL : &b->vec[p->arg_slot[j]];
 	if (p->gate->reach != NULL)
-		p->gate->reach(p->gate->reach_arg, b->bs, p->keyvec, p->argvec);
+		p->gate->reach(p->gate->reach_arg, bs, p->keyvec, p->argvec);
 	else if (p->sink != NULL)
-		p->sink(p->sink_arg, b->bs, p->keyvec, p->argvec);
+		p->sink(p->sink_arg, bs, p->keyvec, p->argvec);
 	else
 	{
 		if (p->rows != NULL)
-			sift_agg_rows_update(p->rows, b->bs, p->keyvec, (const uint64 *) b->vec[p->nfact - 1].data);
+			sift_agg_rows_update(p->rows, bs, p->keyvec, (const uint64 *) b->vec[p->nfact - 1].data);
 		if (p->group != NULL)
-			sift_agg_group_update(p->group, b->bs, p->keyvec, p->argvec);
+			sift_agg_group_update(p->group, bs, p->keyvec, p->argvec);
 	}
-	p->rows_out += b->bs->n_active;
+	p->rows_out += bs->n_active;
 }
 
 void
@@ -402,14 +403,20 @@ static void stage(SiftAggPipe *p, int d, SiftAggPipeBatch *b);
 
 /* the vector of the key for the rows of the batch, from the columns the batch holds before the dimension */
 static const SiftVec *
-key_expr_vec(SiftAggPipe *p, SiftAggKeyExpr *ke, SiftAggPipeBatch *b)
+key_expr_vec_bs(SiftAggPipe *p, SiftAggKeyExpr *ke, SiftAggPipeBatch *b, const SiftBatchSel *bs)
 {
 	const SiftVec *in[SIFT_AGG_MAX_COLS];
 
 	for (int j = 0; j < ke->nin; j++)
 		in[j] = &b->vec[p->rslot[ke->col[j]]];
-	sift_agg_pgexpr_derive(ke->x, in, b->bs, &ke->out);
+	sift_agg_pgexpr_derive(ke->x, in, bs, &ke->out);
 	return &ke->out.vec;
+}
+
+static const SiftVec *
+key_expr_vec(SiftAggPipe *p, SiftAggKeyExpr *ke, SiftAggPipeBatch *b)
+{
+	return key_expr_vec_bs(p, ke, b, b->bs);
 }
 
 /* nb holds the m pairs of the rows idx[i] of b: the slots before own follow their row, the mask has them all */
@@ -655,6 +662,25 @@ probe_dim(SiftAggPipe *p, int d, SiftAggPipeBatch *b)
 	return p->match;
 }
 
+static void
+reach_groups_bs(SiftAggPipe *p, SiftAggPipeBatch *b, SiftBatchSel *bs)
+{
+	for (int j = 0; j < p->njoined; j++)
+	{
+		const int	s = p->pay_slot[SIFT_AGG_JOINED_DIM] + j;
+
+		if (p->gate->joined_off != NULL && p->gate->joined_off[j])
+		{
+			memset(b->valid + (size_t) s * SIFT_VEC_WORDS, 0, SIFT_VEC_WORDS * sizeof(uint64));
+			b->vec[s] = (SiftVec) {.data = b->data[s],.valid = b->valid + (size_t) s * SIFT_VEC_WORDS,.len = bs->n_raw,.dense = true,.type = p->type[s],
+				.typid = p->joined[j]->x->restype,.typlen = p->typlen[s],.typbyval = p->typbyval[s]};
+		}
+		else
+			b->vec[s] = *key_expr_vec_bs(p, p->joined[j], b, bs);
+	}
+	update_groups(p, b, bs);
+}
+
 /* the expressions of the joined rows, NULL those the gate turns off; a raising row computes none, and raises when the groups read its value */
 static void
 reach_groups(SiftAggPipe *p, SiftAggPipeBatch *b)
@@ -665,20 +691,23 @@ reach_groups(SiftAggPipe *p, SiftAggPipeBatch *b)
 			p->gate->raise(p->gate->raise_arg, p->gate->groups_col);
 		return;
 	}
-	for (int j = 0; j < p->njoined; j++)
+	if (p->row_jexpr && b->bs->n_active > 1)
 	{
-		const int	s = p->pay_slot[SIFT_AGG_JOINED_DIM] + j;
+		const SiftBatchSel *orig = b->bs;
+		SiftBatchSel one = {.n_raw = orig->n_raw,.n_active = 1,.all_active = orig->n_raw == 1};
 
-		if (p->gate->joined_off != NULL && p->gate->joined_off[j])
-		{
-			memset(b->valid + (size_t) s * SIFT_VEC_WORDS, 0, SIFT_VEC_WORDS * sizeof(uint64));
-			b->vec[s] = (SiftVec) {.data = b->data[s],.valid = b->valid + (size_t) s * SIFT_VEC_WORDS,.len = b->bs->n_raw,.dense = true,.type = p->type[s],
-				.typid = p->joined[j]->x->restype,.typlen = p->typlen[s],.typbyval = p->typbyval[s]};
-		}
-		else
-			b->vec[s] = *key_expr_vec(p, p->joined[j], b);
+		for (uint32 w = 0; w < (uint32) ((orig->n_raw + 63) / 64); w++)
+			for (uint64 bits = orig->mask[w]; bits != 0; bits &= bits - 1)
+			{
+				const uint32 r = w * 64 + (uint32) __builtin_ctzll(bits);
+
+				one.mask[w] = UINT64CONST(1) << (r & 63);
+				reach_groups_bs(p, b, &one);
+				one.mask[w] = 0;
+			}
+		return;
 	}
-	update_groups(p, b);
+	reach_groups_bs(p, b, b->bs);
 }
 
 static void
