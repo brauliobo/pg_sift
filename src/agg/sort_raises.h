@@ -1,0 +1,16 @@
+/*
+ * agg/sort_raises.h - whether a sort, grouping or window of a query may raise for its rows (agg/sort_raises.c)
+ */
+#ifndef SIFT_AGG_SORT_RAISES_H
+#define SIFT_AGG_SORT_RAISES_H
+
+#include "postgres.h"
+
+#include "nodes/parsenodes.h"
+
+/* A sort or grouping of expressions of tlist may raise: one of a type but a builtin scalar one (a record, array or range compares its members by their own operators), or by a user's operator */
+extern bool agg_sort_raises(List *clauses, List *tlist);
+/* A window, grouping, DISTINCT or ORDER BY of the query may raise: by its comparison, or a frame offset out of range */
+extern bool agg_query_sorts_raise(const Query *q);
+
+#endif
