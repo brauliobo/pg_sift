@@ -276,9 +276,11 @@ CREATE INDEX fthr_col ON fthr USING sift_col (k, v);
 -- a table that outgrows work_mem keeps its groups and sends the rows of the others to files, which it reads after its own groups leave; a generic aggregate with no combine function
 -- cannot spill its states, and keeps its table so even with a float sum beside it
 CREATE TABLE ffrz (k int, v float8, f float4);
+-- under sift.agg_exact_float the rows of a group the table no longer holds sum in their order: six 1.0 then 1e16 and -1e16 (6), 1.7e308 then 1.6e308 and -1.7e308 (overflow)
+INSERT INTO ffrz SELECT 90001 + g / 6, CASE g WHEN 6 THEN 1.7e308 ELSE 1 END, 1 FROM generate_series(1, 6) g;
 -- 12000 groups of 5 rows: past the hash memory of work_mem 768kB for the scan, within it for PostgreSQL's aggregate, which raises
 INSERT INTO ffrz SELECT g % 12000, 1, 1 FROM generate_series(1, 60000) g;
-INSERT INTO ffrz VALUES (11999, 1.7e308, 3e38), (11999, 1.7e308, 3e38);
+INSERT INTO ffrz VALUES (11999, 1.7e308, 3e38), (11999, 1.7e308, 3e38), (90001, 1, 1), (90001, 1e16, 1), (90001, -1e16, 1), (90002, 1.6e308, 1), (90002, -1.7e308, 1);
 CREATE INDEX ffrz_col ON ffrz USING sift_col (k, v, f);
 CREATE AGGREGATE sum_nocombine(float4) (sfunc = float4pl, stype = float4);
 CREATE TABLE fgen (k int, f float4);
@@ -336,6 +338,8 @@ SELECT * FROM check_query('exact float LIMIT of a table past work_mem', $q$ SELE
 SELECT * FROM check_query('exact float MATERIALIZED CTE of a table past work_mem read by EXISTS', $q$ WITH s AS MATERIALIZED (SELECT k, sum(v) a FROM ffrz GROUP BY 1)
  SELECT EXISTS (SELECT 1 FROM s) $q$);
 SELECT * FROM check_query('exact float GROUPING SETS of a table past work_mem', $q$ SELECT k, sum(v) FROM ffrz GROUP BY GROUPING SETS ((k), ()) LIMIT 1 $q$);
+SELECT * FROM check_query('exact float sum of a table past work_mem in the order of the rows', $q$ SELECT a FROM (SELECT k, sum(v) a FROM ffrz WHERE k NOT IN (11999, 90002) GROUP BY 1 OFFSET 0) x WHERE k = 90001 $q$);
+SELECT * FROM check_query('exact float sum of a table past work_mem overflowing before it cancels', $q$ SELECT count(*) FROM (SELECT k, sum(v) a FROM ffrz WHERE k <> 11999 GROUP BY 1 OFFSET 0) x WHERE a > 0 $q$);
 SELECT c.* FROM unnest(ARRAY['sum(v)', 'avg(v)']) a,
  check_query('exact float MATERIALIZED CTE of a spilled float read by EXISTS: ' || a, format($q$ WITH s AS MATERIALIZED (SELECT k, %s a, min(t) b FROM fspl GROUP BY 1)
  SELECT EXISTS (SELECT a FROM s) $q$, a)) c;
