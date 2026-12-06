@@ -10,7 +10,7 @@
 
 /* A sort or grouping of expressions of tlist may raise: one of a type but a builtin scalar one (a record, array or range compares its members by their own operators), or by a user's operator */
 extern bool agg_sort_raises(List *clauses, List *tlist);
-/* A window, grouping, DISTINCT or ORDER BY of the query may raise: by its comparison, or a frame offset out of range */
+/* A window, grouping, DISTINCT, ORDER BY or set operation of the query may raise: by its comparison, or a frame offset out of range */
 extern bool agg_query_sorts_raise(const Query *q);
 
 #endif

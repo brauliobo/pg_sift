@@ -449,9 +449,11 @@ aggref_raises(const Aggref *a)
 {
 	const Node *arg = list_length(a->args) == 1 ? (Node *) linitial_node(TargetEntry, a->args)->expr : NULL;
 
-	if (a->aggkind == AGGKIND_NORMAL && (a->aggfnoid == F_SUM_NUMERIC || a->aggfnoid == F_AVG_NUMERIC))
+	if (a->aggkind != AGGKIND_NORMAL || agg_sort_raises(a->aggorder, a->args) || agg_sort_raises(a->aggdistinct, a->args))
+		return true;
+	if (a->aggfnoid == F_SUM_NUMERIC || a->aggfnoid == F_AVG_NUMERIC)
 		return !IsA(arg, Var) || exprTypmod(arg) < (int32) VARHDRSZ;
-	return a->aggkind != AGGKIND_NORMAL || agg_fn_raises(a->aggfnoid) || agg_sort_raises(a->aggorder, a->args) || agg_sort_raises(a->aggdistinct, a->args);
+	return agg_fn_raises(a->aggfnoid);
 }
 
 /* a call of a function: the types its node resolved, and whether PostgreSQL may inline it (no ScalarArrayOpExpr over an array, no VARIADIC call) */
