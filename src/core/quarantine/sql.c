@@ -3,15 +3,20 @@
  */
 #include "postgres.h"
 
+#include "access/genam.h"
 #include "access/htup_details.h"
 #include "access/relation.h"
+#include "access/skey.h"
+#include "access/table.h"
 #include "access/xact.h"
 #include "catalog/pg_class.h"
 #include "catalog/pg_database.h"
 #include "funcapi.h"
 #include "miscadmin.h"
 #include "storage/lmgr.h"
+#include "utils/fmgroids.h"
 #include "utils/rel.h"
+#include "utils/relfilenumbermap.h"
 #include "utils/syscache.h"
 #include "utils/tuplestore.h"
 
@@ -42,14 +47,38 @@ file_current(const QuarEntry *e)
 	return current;
 }
 
+static bool
+spill_live(const QuarKey *k)
+{
+	Oid			spc = k->spc == MyDatabaseTableSpace ? InvalidOid : k->spc;
+	Relation	pg_class;
+	ScanKeyData skey[2];
+	SysScanDesc scan;
+	bool		live;
+
+	if (k->db != MyDatabaseId)
+		return SearchSysCacheExists1(DATABASEOID, ObjectIdGetDatum(k->db));
+	if (OidIsValid(RelidByRelfilenumber(spc, k->rel)))
+		return true;
+	/* RelidByRelfilenumber ignores RELPERSISTENCE_TEMP: check pg_class by (reltablespace, relfilenode) */
+	pg_class = table_open(RelationRelationId, AccessShareLock);
+	ScanKeyInit(&skey[0], Anum_pg_class_reltablespace, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(spc));
+	ScanKeyInit(&skey[1], Anum_pg_class_relfilenode, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(k->rel));
+	scan = systable_beginscan(pg_class, ClassTblspcRelfilenodeIndexId, true, NULL, 2, skey);
+	live = HeapTupleIsValid(systable_getnext(scan));
+	systable_endscan(scan);
+	table_close(pg_class, AccessShareLock);
+	return live;
+}
+
 /*
  * The entries of copy whose index still has their file, first, and how many; those of the files gone leave the registry. A transaction with an id may have dropped or rebuilt the index
  * itself and not committed: the catalog it reads is not the one every other backend reads, so it reaps nothing (a ROLLBACK would leave the damaged index out of the registry)
  */
 static int
-reap_gone(QuarShm *q, QuarEntry *copy, int n, int nforeign, const QuarEntry *foreign, bool *reaped)
+reap_gone(QuarShm *q, QuarEntry *copy, int n, int nforeign, const QuarEntry *foreign, int nspill, const QuarKey *spill, bool *reaped)
 {
-	QuarEntry  *gone = palloc(sizeof(QuarEntry) * Max(n + nforeign, 1));
+	QuarEntry  *gone = palloc(sizeof(QuarEntry) * Max(n + nforeign + nspill, 1));
 	int			live = 0,
 				ngone = 0;
 
@@ -61,6 +90,9 @@ reap_gone(QuarShm *q, QuarEntry *copy, int n, int nforeign, const QuarEntry *for
 	for (int i = 0; i < nforeign; i++)
 		if (!SearchSysCacheExists1(DATABASEOID, ObjectIdGetDatum(foreign[i].file.db)))
 			gone[ngone++] = foreign[i];
+	for (int i = 0; i < nspill; i++)
+		if (!spill_live(&spill[i]))
+			gone[ngone++] = (QuarEntry) {.file = spill[i],.indexoid = InvalidOid};
 	if (ngone > 0 && !TransactionIdIsValid(GetTopTransactionIdIfAny()))
 	{
 		sift_quar_reap(q, gone, ngone);
@@ -72,11 +104,13 @@ reap_gone(QuarShm *q, QuarEntry *copy, int n, int nforeign, const QuarEntry *for
 }
 
 static int
-collect_rows(QuarShm *q, QuarEntry *copy, QuarEntry *foreign, int *nforeign)
+collect_rows(QuarShm *q, QuarEntry *copy, QuarEntry *foreign, int *nforeign, QuarKey *spill, int *nspill)
 {
 	int n = 0;
 
 	*nforeign = 0;
+	if (nspill != NULL)
+		*nspill = 0;
 	if (q != NULL)
 	{
 		LWLockAcquire(&q->lock, LW_SHARED);
@@ -88,6 +122,13 @@ collect_rows(QuarShm *q, QuarEntry *copy, QuarEntry *foreign, int *nforeign)
 				copy[n++] = q->entry[i];
 			else if (foreign != NULL)
 				foreign[(*nforeign)++] = q->entry[i];
+		}
+		if (spill != NULL && nspill != NULL)
+		{
+			uint32		ns = Min(pg_atomic_read_u32(&q->nspill), QUAR_SPILL);
+
+			for (uint32 i = 0; i < ns; i++)
+				spill[(*nspill)++] = q->spill[i];
 		}
 		LWLockRelease(&q->lock);
 	}
@@ -105,23 +146,25 @@ sift_quarantine_rows(PG_FUNCTION_ARGS)
 	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
 	QuarEntry  *copy = palloc(sizeof(QuarEntry) * QUAR_ENTRIES);
 	QuarEntry  *foreign = palloc(sizeof(QuarEntry) * QUAR_ENTRIES);
+	QuarKey		spill[QUAR_SPILL];
 	QuarShm    *q;
 	int			n,
 				nforeign,
+				nspill,
 				live;
 	bool		reaped = false;
 
 	InitMaterializedSRF(fcinfo, 0);
 	sift_quar_publish(sift_quar_table());
 	q = sift_quar_table();
-	n = collect_rows(q, copy, foreign, &nforeign);
-	live = reap_gone(q, copy, n, nforeign, foreign, &reaped);
+	n = collect_rows(q, copy, foreign, &nforeign, spill, &nspill);
+	live = reap_gone(q, copy, n, nforeign, foreign, nspill, spill, &reaped);
 	if (q != NULL && reaped && !TransactionIdIsValid(GetTopTransactionIdIfAny()) &&
 		pg_atomic_read_u32(&q->overflowed) > 0)
 	{
 		sift_quar_publish(q);
-		n = collect_rows(q, copy, foreign, &nforeign);
-		live = reap_gone(q, copy, n, nforeign, foreign, NULL);
+		n = collect_rows(q, copy, foreign, &nforeign, spill, &nspill);
+		live = reap_gone(q, copy, n, nforeign, foreign, nspill, spill, NULL);
 	}
 	pfree(foreign);
 	n = live;
@@ -169,22 +212,37 @@ sift_meta_quarantined(PG_FUNCTION_ARGS)
 void
 sift_quar_spill_add(QuarShm *q, const QuarKey *key)
 {
-	for (uint32 i = 0; i < q->nspill; i++)
+	uint32		n = Min(pg_atomic_read_u32(&q->nspill), QUAR_SPILL);
+
+	for (uint32 i = 0; i < n; i++)
 		if (q->spill[i].rel == key->rel && q->spill[i].db == key->db && q->spill[i].spc == key->spc)
 			return;
-	if (q->nspill < QUAR_SPILL)
-		q->spill[q->nspill++] = *key;
+	if (n < QUAR_SPILL)
+	{
+		q->spill[n] = *key;
+		pg_write_barrier();
+		pg_atomic_write_u32(&q->nspill, n + 1);
+		pg_write_barrier();
+		pg_atomic_fetch_add_u64(&q->gen, 1);
+	}
 }
 
-void
+bool
 sift_quar_spill_del(QuarShm *q, const QuarKey *key)
 {
-	for (uint32 i = 0; i < q->nspill; i++)
+	uint32		n = Min(pg_atomic_read_u32(&q->nspill), QUAR_SPILL);
+
+	for (uint32 i = 0; i < n; i++)
 		if (q->spill[i].rel == key->rel && q->spill[i].db == key->db && q->spill[i].spc == key->spc)
 		{
-			q->spill[i] = q->spill[--q->nspill];
-			return;
+			q->spill[i] = q->spill[--n];
+			pg_write_barrier();
+			pg_atomic_write_u32(&q->nspill, n);
+			pg_write_barrier();
+			pg_atomic_fetch_add_u64(&q->gen, 1);
+			return true;
 		}
+	return false;
 }
 
 #ifdef SIFT_TESTING

@@ -81,6 +81,7 @@ quar_init(SIFT_DSM_INIT_ARGS)
 	LWLockInitialize(&q->lock, sift_tranche_new(QUAR_NAME));
 	pg_atomic_init_u32(&q->active_count, 0);
 	pg_atomic_init_u32(&q->overflowed, 0);
+	pg_atomic_init_u32(&q->nspill, 0);
 	pg_atomic_init_u64(&q->gen, 1);
 }
 
@@ -263,7 +264,7 @@ sift_quar_reap(QuarShm *q, const QuarEntry *gone, int n)
 
 	for (int i = 0; i < n; i++)
 		for (int j = 0; j < QUAR_LOCAL; j++)
-			if (same_file(&sift_quar_local[j], &gone[i].file) && sift_quar_local[j].indexoid == gone[i].indexoid)
+			if (same_file(&sift_quar_local[j], &gone[i].file) && (!OidIsValid(gone[i].indexoid) || sift_quar_local[j].indexoid == gone[i].indexoid))
 				sift_quar_local[j] = (QuarEntry) {0};
 	if (q == NULL)
 		return;
@@ -272,7 +273,7 @@ sift_quar_reap(QuarShm *q, const QuarEntry *gone, int n)
 	{
 		QuarEntry  *e = quar_find_raw(q, &gone[i].file);
 
-		sift_quar_spill_del(q, &gone[i].file);
+		reaped |= sift_quar_spill_del(q, &gone[i].file);
 		if (e == NULL || e->indexoid != gone[i].indexoid)
 			continue;
 		delta -= e->confirmed;
@@ -722,14 +723,18 @@ cache_has(const QuarKey *key)
 static void
 cache_refresh(QuarShm *q)
 {
-	QuarKey keys[QUAR_ENTRIES];
-	int n = 0;
+	QuarKey		keys[QUAR_ENTRIES + QUAR_SPILL];
+	int			n = 0;
+	uint32		ns;
 
 	LWLockAcquire(&q->lock, LW_SHARED);
 	confirmed_set.gen = pg_atomic_read_u64(&q->gen);
 	for (int i = 0; i < Min(q->nused, sift_quar_entries()); i++)
 		if (q->entry[i].confirmed)
 			keys[n++] = q->entry[i].file;
+	ns = Min(pg_atomic_read_u32(&q->nspill), QUAR_SPILL);
+	for (uint32 i = 0; i < ns; i++)
+		keys[n++] = q->spill[i];
 	LWLockRelease(&q->lock);
 	memset(confirmed_set.used, 0, sizeof(confirmed_set.used));
 	for (int i = 0; i < n; i++)
@@ -746,7 +751,7 @@ overlay_has(Relation index)
 	for (int i = 0; i < QUAR_LOCAL; i++)
 		if (same_file(&sift_quar_local[i], &key) && sift_quar_local[i].confirmed)
 			return true;
-	if (q == NULL || pg_atomic_read_u32(&q->active_count) == 0)
+	if (q == NULL || (pg_atomic_read_u32(&q->active_count) == 0 && pg_atomic_read_u32(&q->nspill) == 0))
 		return false;
 	if (pg_atomic_read_u64(&q->gen) != confirmed_set.gen)
 		cache_refresh(q);
@@ -786,12 +791,12 @@ sift_quarantine_planned(Relation index)
 	QuarEntry  *e;
 	bool		unflagged;
 
-	if (q == NULL || pg_atomic_read_u32(&q->active_count) == 0)
+	if (q == NULL || (pg_atomic_read_u32(&q->active_count) == 0 && pg_atomic_read_u32(&q->nspill) == 0))
 		return;
 	key_of(index, &key);
 	LWLockAcquire(&q->lock, LW_SHARED);
 	e = quar_find(q, &key);
-	unflagged = e != NULL && e->confirmed && !e->persisted && !e->unflaggable;
+	unflagged = (e != NULL && e->confirmed && !e->persisted && !e->unflaggable) || (e == NULL && sift_quar_spill_has(q, &key));
 	LWLockRelease(&q->lock);
 	if (unflagged)
 		ask_persist(index);

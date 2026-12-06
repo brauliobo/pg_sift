@@ -150,7 +150,7 @@ pack_window(PackWindow *w, int nthreads)
 	PG_FINALLY();
 	{
 		pack_stop(w);
-		sift_par_pool_wait();
+		sift_par_pool_drain();
 	}
 	PG_END_TRY();
 }
@@ -481,7 +481,7 @@ pack_small_batch(const char *raw_buf, SmallPackJob *jobs, uint32 njobs,
 		PG_FINALLY();
 		{
 			small_pack_stop(&w);
-			sift_par_pool_wait();
+			sift_par_pool_drain();
 		}
 		PG_END_TRY();
 	}

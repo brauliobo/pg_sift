@@ -118,9 +118,12 @@ sift_f2_wal_deficit_ms(uint64 wal_bytes, int kbps, int64 elapsed_ms)
 #ifndef SIFT_S49_STANDALONE
 #include "access/xlog.h"
 #include "catalog/pg_class.h"
+#include "miscadmin.h"
 #include "postmaster/autovacuum.h"
+#include "postmaster/interrupt.h"
 #include "storage/procarray.h"
 #include "executor/instrument.h"
+#include "utils/guc.h"
 #include "utils/syscache.h"
 #include "utils/timestamp.h"
 
@@ -214,10 +217,20 @@ wal_pace(void)
 	}
 	for (;;)
 	{
-		TimestampTz now = GetCurrentTimestamp();
-		uint64		wal_bytes = pgWalUsage.wal_bytes - wal_base;
-		int64		elapsed_ms = Max((now - wal_t0) / 1000, 0);
-		int			kbps = sift_pacer_wal_rate_kbps(wal_bytes, elapsed_ms);
+		TimestampTz now;
+		uint64		wal_bytes;
+		int64		elapsed_ms;
+		int			kbps;
+
+		if (ConfigReloadPending && MyBackendType == B_BG_WORKER)
+		{
+			ConfigReloadPending = false;
+			ProcessConfigFile(PGC_SIGHUP);
+		}
+		now = GetCurrentTimestamp();
+		wal_bytes = pgWalUsage.wal_bytes - wal_base;
+		elapsed_ms = Max((now - wal_t0) / 1000, 0);
+		kbps = sift_pacer_wal_rate_kbps(wal_bytes, elapsed_ms);
 
 		if (kbps <= 0)
 		{

@@ -92,9 +92,11 @@ sift_quar_meta_flagged(Relation index)
 }
 
 bool
-sift_quar_spill_has(const QuarShm *q, const QuarKey *key)
+sift_quar_spill_has(QuarShm *q, const QuarKey *key)
 {
-	for (uint32 i = 0; i < q->nspill; i++)
+	uint32		n = Min(pg_atomic_read_u32(&q->nspill), QUAR_SPILL);
+
+	for (uint32 i = 0; i < n; i++)
 		if (q->spill[i].rel == key->rel && q->spill[i].db == key->db && q->spill[i].spc == key->spc)
 			return true;
 	return false;

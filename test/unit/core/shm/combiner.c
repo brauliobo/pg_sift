@@ -22,9 +22,10 @@
 #include "test/common/bench.h"
 
 static __thread bool test_intr_pending;
+static __thread bool test_intr_throw = true;
 extern __thread sigjmp_buf *sift_shm_jmp;
 static inline bool sift_shm_interrupts_pending(void) { return test_intr_pending; }
-static inline void sift_shm_check_interrupts(void) { if (test_intr_pending) { test_intr_pending = false; siglongjmp(*sift_shm_jmp, 1); } }
+static inline void sift_shm_check_interrupts(void) { if (test_intr_pending) { test_intr_pending = false; if (test_intr_throw) siglongjmp(*sift_shm_jmp, 1); } }
 
 #include "core/shm/combiner.c"
 #include "core/manifest_combiner.h"
@@ -605,34 +606,33 @@ test_manifest_queue_routing(void)
 static int retry_calls;
 
 static void
-apply_retry_bound(void *ctx, SiftCombHdr *const *batch, uint32 n)
+apply_retry_ok(void *ctx, SiftCombHdr *const *batch, uint32 n)
 {
-	int		   *fail_until = ctx;
-
 	retry_calls++;
-	if (sift_shm_procno == F && retry_calls <= *fail_until)
-		SIFT_SHM_RETHROW();
 	for (uint32 i = 0; i < n; i++)
-		batch[i]->out = (uint64) retry_calls;
+		batch[i]->out = 42;
 }
 
 static void *
 retry_follower_main(void *arg)
 {
 	TestSlot	req = {.who = F};
-	int			fail_until = *(int *) arg;
-	const SiftCombOps ops = {.same_group = same_group,.apply = apply_retry_bound,.max_batch = 8};
+	const SiftCombOps ops = {.same_group = same_group,.apply = apply_retry_ok,.max_batch = 8};
 
 	sift_shm_procno = F;
+	test_intr_throw = *(bool *) arg;
+	test_intr_pending = !test_intr_throw;
 	SIFT_SHM_TRY();
 	{
-		sift_comb_submit(&arena, &queue, &ops, &fail_until, &req.hdr, sizeof(req));
+		sift_comb_submit(&arena, &queue, &ops, NULL, &req.hdr, sizeof(req));
 	}
 	SIFT_SHM_CATCH();
 	{
 		f_threw = true;
 	}
 	SIFT_SHM_END_TRY();
+	test_intr_throw = true;
+	test_intr_pending = false;
 	pg_atomic_write_u32(&f_done, (uint32) req.hdr.out);
 	return NULL;
 }
@@ -650,22 +650,82 @@ test_wait_slot_cancel_and_retry_bound(void)
 	SIFT_CHECK(join_f());
 	SIFT_CHECKF(slot_free(f_idx) && queue_lock_free(), "cancelled waiter slot must be released and queue lock free");
 
-	/* Case 2: boundary test at SIFT_COMB_MAX_RETRIES vs SIFT_COMB_MAX_RETRIES + 1 fallback to leader_locked */
-	for (int limit_delta = 0; limit_delta <= 1; limit_delta++)
+	/* Case 2: retries >= SIFT_COMB_MAX_RETRIES releases pool slot and falls back to leader_locked */
 	{
-		int			fail_until = SIFT_COMB_MAX_RETRIES + limit_delta;
+		bool		intr_throw = true;
+		int32		kept;
 
 		reset(11);
 		retry_calls = 0;
 		SIFT_CHECK(sift_shm_lock_try(&queue.lock));
-		SIFT_CHECK(pthread_create(&f_thread, NULL, retry_follower_main, &fail_until) == 0);
-		while (pg_atomic_read_u32(&queue.wait_head) == SIFT_COMB_NONE)
-			sched_yield();
-		sift_shm_unlock(&queue.lock);
+		push_manual();
+		kept = manual[0];
+		SIFT_CHECK(pthread_create(&f_thread, NULL, retry_follower_main, &intr_throw) == 0);
+		for (int r = 0; r <= SIFT_COMB_MAX_RETRIES; r++)
+		{
+			CombLead	ld = {.n = 0,.handoff = -1};
+			int32		got = -1;
+
+			while (pg_atomic_read_u32(&queue.wait_head) == (uint32) kept)
+				sched_yield();
+			detach(&arena, &queue, &ld);
+			for (uint32 i = 0; i < ld.n; i++)
+				if ((int32) ld.idx[i] != kept)
+					got = (int32) ld.idx[i];
+			SIFT_CHECK(got >= 0);
+			if (r < SIFT_COMB_MAX_RETRIES)
+			{
+				pg_atomic_write_u32(&slots[kept].hdr.state, SIFT_COMB_WAITING);
+				(void) push(&queue, &slots[kept].hdr, (uint32) kept);
+			}
+			else
+				sift_shm_unlock(&queue.lock);
+			ld.idx[0] = (uint32) got;
+			ld.fin[0] = SIFT_COMB_RETRY;
+			ld.n = 1;
+			resolve(&arena, &ld, SIFT_COMB_NONE);
+		}
 		SIFT_CHECK(pthread_join(f_thread, NULL) == 0);
-		SIFT_CHECKF(f_threw, "parked leader failure throws on leader's own apply()");
+		SIFT_CHECKF(!f_threw && pg_atomic_read_u32(&f_done) == 42 && retry_calls == 1,
+					"SIFT_COMB_MAX_RETRIES fallback must run leader_locked once without throwing");
+		pool_release(&pool, (uint32) kept);
 		for (int i = 0; i < SIFT_COMB_MAX_SLOTS; i++)
 			SIFT_CHECK(slot_free(i));
+		SIFT_CHECK(queue_lock_free() && pg_atomic_read_u32(&queue.wait_head) == SIFT_COMB_NONE);
+	}
+
+	/* Case 3: non-throwing sift_shm_check_interrupts() after SIFT_COMB_RETRY does not reuse or double-release pool slot */
+	{
+		bool		intr_throw = false;
+		CombLead	ld = {.n = 0,.handoff = -1};
+		int32		kept,
+					got = -1;
+
+		reset(12);
+		retry_calls = 0;
+		SIFT_CHECK(sift_shm_lock_try(&queue.lock));
+		push_manual();
+		kept = manual[0];
+		SIFT_CHECK(pthread_create(&f_thread, NULL, retry_follower_main, &intr_throw) == 0);
+		while (pg_atomic_read_u32(&queue.wait_head) == (uint32) kept)
+			sched_yield();
+		detach(&arena, &queue, &ld);
+		for (uint32 i = 0; i < ld.n; i++)
+			if ((int32) ld.idx[i] != kept)
+				got = (int32) ld.idx[i];
+		SIFT_CHECK(got >= 0);
+		sift_shm_unlock(&queue.lock);
+		ld.idx[0] = (uint32) got;
+		ld.fin[0] = SIFT_COMB_CANCELLED;
+		ld.n = 1;
+		resolve(&arena, &ld, SIFT_COMB_NONE);
+		SIFT_CHECK(pthread_join(f_thread, NULL) == 0);
+		SIFT_CHECKF(!f_threw && pg_atomic_read_u32(&f_done) == 42 && retry_calls == 1,
+					"non-throwing interrupt fallback must run leader_locked once");
+		pool_release(&pool, (uint32) kept);
+		for (int i = 0; i < SIFT_COMB_MAX_SLOTS; i++)
+			SIFT_CHECK(slot_free(i));
+		SIFT_CHECK(queue_lock_free() && pg_atomic_read_u32(&queue.wait_head) == SIFT_COMB_NONE);
 	}
 }
 

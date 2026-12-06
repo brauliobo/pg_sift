@@ -53,7 +53,7 @@ typedef struct QuarShm
 	pg_atomic_uint32 active_count;	/* the entries in force: the test that costs nothing while no index is quarantined */
 	pg_atomic_uint32 overflowed;	/* refused evictions when every slot holds !persisted or unflaggable */
 	pg_atomic_uint64 gen;		/* bumped, under the mutex, whenever the set of files in force changes: a backend's copy of the set is good while it equals this */
-	uint32		nspill;
+	pg_atomic_uint32 nspill;
 	QuarKey		spill[QUAR_SPILL];
 	QuarEntry	entry[QUAR_ENTRIES];
 } QuarShm;
@@ -66,8 +66,8 @@ extern void sift_quar_publish(QuarShm *q);
 extern void sift_quar_reap(QuarShm *q, const QuarEntry *gone, int n);
 extern bool sift_quar_is_sift_index(Relation rel);
 extern void sift_quar_spill_add(QuarShm *q, const QuarKey *key);
-extern void sift_quar_spill_del(QuarShm *q, const QuarKey *key);
-extern bool sift_quar_spill_has(const QuarShm *q, const QuarKey *key);
+extern bool sift_quar_spill_del(QuarShm *q, const QuarKey *key);
+extern bool sift_quar_spill_has(QuarShm *q, const QuarKey *key);
 extern bool sift_quar_is_spilled(Relation index);
 
 #endif

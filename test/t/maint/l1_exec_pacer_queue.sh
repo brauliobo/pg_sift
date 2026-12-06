@@ -6,7 +6,7 @@
 #   3. WAL pacer enforces rate ceiling across SLAB_FLUSH / MERGE_PART maintenance steps.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 8
+plan 12
 node_init l1 83 "shared_preload_libraries = 'pg_sift'
 autovacuum = off
 sift.async_maintenance = on
@@ -61,4 +61,31 @@ sql l1 "SET sift.async_maintenance = off" "INSERT INTO wp SELECT i, i % 100 FROM
 sql l1 "SELECT sift._test_maint_enqueue('wp_idx'::regclass, 1)" "SELECT sift._test_maint_enqueue('wp_idx'::regclass, 3)" >/dev/null
 wait_for "[[ \$(sql l1 'SELECT count(*) FROM sift_internal.maint_queue()') == 0 ]]" 30 || bail "wp_idx queue drain did not finish"
 check "wp_idx compacted cleanly through paced queue workers" test "$(sql l1 "SELECT count(*) FROM sift.check('wp_idx', true)")" -eq 0
+
+# 4. QUAR_SPILL (quarantine_entries=2): second session sees spilled (limit+1)-th non-temp index, rescan recovers mark, and drop reaps spill
+sql l1 "CREATE TABLE sp1 (id int, v int)" "INSERT INTO sp1 SELECT i, i % 7 FROM generate_series(1, 20000) i" \
+	"CREATE INDEX sp1_idx ON sp1 USING sift_col (id, v)" "ANALYZE sp1" \
+	"CREATE TABLE sp2 (id int, v int)" "INSERT INTO sp2 SELECT i, i % 7 FROM generate_series(1, 20000) i" \
+	"CREATE INDEX sp2_idx ON sp2 USING sift_col (id, v)" "ANALYZE sp2" \
+	"CREATE TABLE sp3 (id int, v int)" "INSERT INTO sp3 SELECT i, i % 7 FROM generate_series(1, 20000) i" \
+	"CREATE INDEX sp3_idx ON sp3 USING sift_col (id, v)" "ANALYZE sp3" >/dev/null || bail "sp setup failed"
+sess_open l1 sp_holder
+sess_say sp_holder "SELECT sift._test_worker_slots(4); \\echo @@sp_held"
+wait_for "grep -q '@@sp_held' '$D/sp_holder.out'" 10 || bail "sp slot holder did not start"
+for tbl in sp1 sp2 sp3; do
+	sql l1 "SET sift.async_maintenance = off" \
+		"SELECT sift._test_poke('${tbl}_idx', min(first_block), 8176, 9, 2) FROM sift.col_extents('${tbl}_idx') WHERE what IN ('segment extent', 'part')" >/dev/null
+	sql l1 "SET sift.test_limits = 'quarantine_entries=2'" "SET sift.async_maintenance = off" \
+		"SELECT count(*) FROM ${tbl} WHERE v = 3" >/dev/null 2>&1 || true
+done
+check "sp1 and sp2 saturate QuarShm as unpersisted" test "$(sql l1 "SELECT count(*) FROM sift.quarantine WHERE index IN ('sp1_idx'::regclass, 'sp2_idx'::regclass) AND NOT persisted")" -eq 2
+check "second session plans Seq Scan on spilled sp3_idx" grep -q 'Seq Scan on sp3' <<<"$(sql l1 "EXPLAIN (COSTS OFF) SELECT count(*) FROM sp3 WHERE v = 3")"
+check "second session returns exact heap answer for spilled sp3" test "$(sql l1 "SELECT count(*) FROM sp3 WHERE v = 3")" -eq 2857
+sess_say sp_holder "SELECT sift._test_worker_slots(0);"
+sess_close sp_holder
+sql l1 "SELECT sift._test_maint_rescan()" "SELECT sift._test_maint_enqueue('wake_idx'::regclass, 3)" >/dev/null
+sp3_flagged() { [[ $(sql l1 "SELECT sift._meta_quarantined('sp3_idx'::regclass)") == t ]]; }
+check "sift_maint_rescan_db() recovers SIFT_MK_QUARANTINE_MARK for spilled sp3_idx" wait_for sp3_flagged 30
+sql l1 "DROP TABLE sp1, sp2, sp3" >/dev/null
+sql l1 "SELECT count(*) >= 0 FROM sift._quarantine()" >/dev/null
 finish

@@ -547,6 +547,9 @@ sift_comb_submit(const SiftCombArena *a, SiftCombQueue *q, const SiftCombOps *op
 		{
 			pool_release(a->pool, idx);
 			sift_shm_check_interrupts();
+			sift_shm_lock(&q->lock);
+			leader_locked(a, q, ops, ctx, req);
+			return;
 		}
 		if (retries >= SIFT_COMB_MAX_RETRIES)
 		{

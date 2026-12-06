@@ -190,7 +190,8 @@ sift_shm_backoff(int tries)
 static inline bool
 sift_shm_interrupts_pending(void)
 {
-	return InterruptPending && InterruptHoldoffCount == 0;
+	return InterruptHoldoffCount == 0 &&
+		((QueryCancelPending && QueryCancelHoldoffCount == 0) || ProcDiePending);
 }
 
 static inline void

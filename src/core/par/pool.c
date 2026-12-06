@@ -55,6 +55,7 @@ typedef struct SiftParPool
 {
 	pthread_mutex_t mu;
 	pthread_cond_t cv_done;
+	bool		cv_done_init;
 	PoolWorker worker[SIFT_PAR_MAX_THREADS - 1];
 	int			live;
 	int			leased;			/* the helpers of the job in flight, taken from the counter of the server */
@@ -183,17 +184,41 @@ pool_main(void *p)
 }
 
 static void
+pool_init_cv_done(void)
+{
+	if (pool.cv_done_init)
+		return;
+#ifdef __APPLE__
+	pthread_cond_init(&pool.cv_done, NULL);
+#else
+	pthread_condattr_t attr;
+
+	pthread_condattr_init(&attr);
+	pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+	pthread_cond_init(&pool.cv_done, &attr);
+	pthread_condattr_destroy(&attr);
+#endif
+	pool.cv_done_init = true;
+}
+
+static void
 pool_wait(bool check_interrupts)
 {
 	bool		stopped = false;
 	int			leased;
 
 	pthread_mutex_lock(&pool.mu);
+	pool_init_cv_done();
 	while (pool.finished_n < pool.active_n - 1)
 	{
+#ifdef __APPLE__
+		struct timespec delay = {.tv_nsec = POOL_WAIT_POLL_NS};
+
+		(void) pthread_cond_timedwait_relative_np(&pool.cv_done, &pool.mu, &delay);
+#else
 		struct timespec until;
 
-		clock_gettime(CLOCK_REALTIME, &until);
+		clock_gettime(CLOCK_MONOTONIC, &until);
 		until.tv_nsec += POOL_WAIT_POLL_NS;
 		if (until.tv_nsec >= 1000000000L)
 		{
@@ -201,7 +226,10 @@ pool_wait(bool check_interrupts)
 			until.tv_nsec -= 1000000000L;
 		}
 		(void) pthread_cond_timedwait(&pool.cv_done, &pool.mu, &until);
-		if (check_interrupts && InterruptPending && InterruptHoldoffCount == 0 && !stopped && pool.finished_n < pool.active_n - 1)
+#endif
+		if (check_interrupts && InterruptHoldoffCount == 0 &&
+			((QueryCancelPending && QueryCancelHoldoffCount == 0) || ProcDiePending) &&
+			!stopped && pool.finished_n < pool.active_n - 1)
 		{
 			SiftParStopFn stop = pool.stop;
 			void	   *ctx = pool.ctx;
@@ -265,6 +293,7 @@ pool_fork_child(void)
 {
 	pool.mu = (pthread_mutex_t) PTHREAD_MUTEX_INITIALIZER;
 	pool.cv_done = (pthread_cond_t) PTHREAD_COND_INITIALIZER;
+	pool.cv_done_init = false;
 	memset(pool.worker, 0, sizeof(pool.worker));
 	pool.live = 0;
 	pool.leased = 0;
@@ -341,6 +370,7 @@ sift_par_pool_start(int nthreads, SiftParJobFn fn, SiftParStopFn stop, void *ctx
 	if (helpers > 0)
 		pool_register();
 	pthread_mutex_lock(&pool.mu);
+	pool_init_cv_done();
 	pool.leased = helpers > 0 ? pool_create(helpers) : 0;
 	lease_give(helpers - pool.leased);
 	pool.fn = fn;
@@ -399,16 +429,28 @@ sift_test_par_pool_idle(PG_FUNCTION_ARGS)
 	pthread_mutex_unlock(&pool.mu);
 	for (int i = 0; i < 3 && retired; i++)
 	{
-		struct timespec until;
-		int rc = 0;
+		int			rc = 0;
 
 		sift_par_pool_start(2, idle_job, idle_stop, &jobs);
 		sift_par_pool_wait();
-		clock_gettime(CLOCK_REALTIME, &until);
-		until.tv_sec++;
 		pthread_mutex_lock(&pool.mu);
+#ifdef __APPLE__
 		while (pool.live > 0 && rc != ETIMEDOUT)
-			rc = pthread_cond_timedwait(&pool.cv_done, &pool.mu, &until);
+		{
+			struct timespec delay = {.tv_sec = 1};
+
+			rc = pthread_cond_timedwait_relative_np(&pool.cv_done, &pool.mu, &delay);
+		}
+#else
+		{
+			struct timespec until;
+
+			clock_gettime(CLOCK_MONOTONIC, &until);
+			until.tv_sec++;
+			while (pool.live > 0 && rc != ETIMEDOUT)
+				rc = pthread_cond_timedwait(&pool.cv_done, &pool.mu, &until);
+		}
+#endif
 		retired = pool.live == 0;
 		pthread_mutex_unlock(&pool.mu);
 	}

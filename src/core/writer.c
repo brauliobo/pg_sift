@@ -7,11 +7,13 @@
 #include "access/xloginsert.h"
 #include "executor/instrument.h"
 #include "miscadmin.h"
+#include "postmaster/interrupt.h"
 #include "storage/bufpage.h"
 #include "storage/bulk_write.h"
 #include "storage/latch.h"
 #include "storage/proc.h"
 #include "storage/smgr.h"
+#include "utils/guc.h"
 #include "utils/memutils.h"
 #include "utils/timestamp.h"
 #include "utils/wait_event.h"
@@ -283,12 +285,24 @@ wt_wal_wait(SiftWriteTarget *wt)
 	}
 	for (;;)
 	{
-		TimestampTz now = GetCurrentTimestamp();
-		uint64		wal_bytes = pgWalUsage.wal_bytes - wt->wal_base;
-		int64		elapsed_ms = Max((now - wt->wal_t0) / 1000, 0);
-		int			kbps = wt->wal_kbps > 0 ? wt->wal_kbps : (wt->paced ? sift_pacer_wal_rate_kbps(wal_bytes, elapsed_ms) : 0);
+		TimestampTz now;
+		uint64		wal_bytes;
+		int64		elapsed_ms;
+		int			kbps;
 		uint64		due_ms;
 		int64		ahead;
+
+		if (ConfigReloadPending && MyBackendType == B_BG_WORKER)
+		{
+			ConfigReloadPending = false;
+			ProcessConfigFile(PGC_SIGHUP);
+			if (wt->paced)
+				wt->wal_kbps = sift_maintenance_wal_rate;
+		}
+		now = GetCurrentTimestamp();
+		wal_bytes = pgWalUsage.wal_bytes - wt->wal_base;
+		elapsed_ms = Max((now - wt->wal_t0) / 1000, 0);
+		kbps = wt->wal_kbps > 0 ? wt->wal_kbps : (wt->paced ? sift_pacer_wal_rate_kbps(wal_bytes, elapsed_ms) : 0);
 
 		if (kbps <= 0)
 		{
