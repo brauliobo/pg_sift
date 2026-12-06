@@ -932,6 +932,16 @@ scope_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlis
 	cs->custom_exprs = lfourth(best->custom_private);
 	cs->methods = spec->scan ? &sift_agg_scope_scan_methods : sift_store_ops_require(spec->relid, spec->is_table)->scope->exec;
 	foreach_ptr(List, scope, scopes)
-		root->glob->relationOids = lappend_oid(root->glob->relationOids, (Oid) linitial_int(scope));
+	{
+		const List *ints = linitial(scope);
+
+		root->glob->relationOids = lappend_oid(root->glob->relationOids, (Oid) linitial_int(ints));
+		{
+			const Oid fetch_idx = (Oid) list_nth_int(ints, 32);
+
+			if (OidIsValid(fetch_idx))
+				root->glob->relationOids = lappend_oid(root->glob->relationOids, fetch_idx);
+		}
+	}
 	return &cs->scan.plan;
 }

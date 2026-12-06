@@ -377,7 +377,7 @@ topn_collect_key(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMonthWindo
 	}
 	qsort_arg(c, nr, sizeof(TopRow), top_cmp, &order);
 	have = Min(nr, sp->limit);
-	if (root != NULL && have != sp->limit && !not_null)
+	if (have != sp->limit && !not_null)
 		return topn_refuse(why, "the key has fewer rows than the limit, and rows with a NULL order value may follow");
 	if (edited && gained_rank(sc, root, key, have == sp->limit ? c[have - 1].time : PG_INT64_MIN))
 		return topn_refuse(why, "a member the key gained since the summary has rows among the newest");

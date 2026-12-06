@@ -12,12 +12,14 @@
 #include "catalog/pg_type_d.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
 #include "utils/datum.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 
+#include "agg/safety.h"
 #include "agg/scope/ext.h"
 #include "agg/scope/scope.h"
 #include "core/opclass.h"
@@ -147,6 +149,17 @@ values_mutator(Node *n, ValuesRow *v)
 	return expression_tree_mutator(n, values_mutator, v);
 }
 
+/* Every expression in every row of the VALUES is a constant or a pure expression that cannot raise or have side effects */
+static bool
+values_all_safe(const RangeTblEntry *rte)
+{
+	foreach_ptr(List, row, rte->values_lists)
+		foreach_ptr(Node, expr, row)
+			if (!IsA(expr, Const) && (contain_volatile_functions(expr) || contain_subplans(expr) || agg_node_may_raise(expr)))
+				return false;
+	return true;
+}
+
 /* The rows of the VALUES, constants each: the join clauses of the facts with a row's constants in place of its columns */
 static List *
 values_periods(ScopePlan *p)
@@ -154,6 +167,8 @@ values_periods(ScopePlan *p)
 	const RangeTblEntry *rte = planner_rt_fetch(p->period_rel->relid, p->root);
 	List	   *periods = NIL;
 
+	if (!values_all_safe(rte))
+		return NIL;
 	foreach_ptr(List, row, rte->values_lists)
 	{
 		ValuesRow	v = {.varno = p->period_rel->relid,.row = row,.ok = true};
