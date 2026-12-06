@@ -6,8 +6,10 @@
 
 #include "commands/explain.h"
 
+#include "agg/engine.h"
 #include "agg/vec.h"
 #include "agg/fuse/keys.h"
+#include "common/hashfn.h"
 #include "nodes/nodeFuncs.h"
 
 /* ---- the unions ---- */
@@ -57,6 +59,34 @@ sift_agg_fuse_union_time(const SiftF2TimeWin *a, const SiftF2TimeWin *b, SiftF2T
 		if (wu > 1.25 * (wa + wb))
 			return false;
 	}
+	return true;
+}
+
+/* ---- partition cohort matching ---- */
+
+uint64
+sift_agg_fuse_parts_sig(const SiftAggSpec *spec, int nsources)
+{
+	uint64		sig = 0;
+
+	for (int k = 0; k < nsources; k++)
+	{
+		uint64		item[2] = {(uint64) sift_agg_spec_part_oid(spec, k), (uint64) sift_agg_spec_part_is_table(spec, k)};
+
+		sig ^= DatumGetUInt64(hash_any_extended((const unsigned char *) item, sizeof(item), (uint64) k + 1));
+	}
+	return sig;
+}
+
+bool
+sift_agg_fuse_same_parts(const SiftAggSpec *a, int na, const SiftAggSpec *b, int nb)
+{
+	if (na != nb)
+		return false;
+	for (int k = 0; k < na; k++)
+		if (sift_agg_spec_part_oid(a, k) != sift_agg_spec_part_oid(b, k) ||
+			sift_agg_spec_part_is_table(a, k) != sift_agg_spec_part_is_table(b, k))
+			return false;
 	return true;
 }
 
@@ -137,7 +167,9 @@ nested(const SiftAggFuseArm *a, const SiftAggFuseArm *b)
 static bool
 may_join(const SiftAggFuseArm *lead, const SiftAggFuseArm *b)
 {
-	return b != lead && !b->started && !b->detached && !excluded(b) && b->indexoid == lead->indexoid && b->snap == lead->snap && b->ordered == lead->ordered && b->unnest == lead->unnest &&
+	return b != lead && !b->started && !b->detached && !excluded(b) && b->indexoid == lead->indexoid &&
+		b->is_table == lead->is_table && b->nparts == lead->nparts && b->parts_sig == lead->parts_sig &&
+		b->snap == lead->snap && b->ordered == lead->ordered && b->unnest == lead->unnest &&
 		equal(b->jsonqual, lead->jsonqual) && !nested(lead, b);
 }
 

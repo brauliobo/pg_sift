@@ -45,9 +45,10 @@ static planner_hook_type prev_planner_hook;
 
 /*
  * the most copies of the body of a shared CTE that inlining the shared CTEs over it makes, as the product of their readers: a chain of them grows by that product a level.
- * Eight covers the five to eight sibling aggregates of one fact CTE an analytics statement writes, and three levels of two readers; planning grows linearly in it
+ * Single-level fanout allows up to SIFT_AGG_FUSE_MAX_ARMS (32) sibling readers; nested chains remain capped at CTE_MAX_NESTED_COPIES (8) to prevent exponential expansion.
  */
-#define CTE_MAX_COPIES	8
+#define CTE_MAX_COPIES			32
+#define CTE_MAX_NESTED_COPIES	8
 
 /* PostgreSQL's fuzz factor of path costs (STD_FUZZ_FACTOR, optimizer/util/pathnode.c): its planner takes plans this close as costing the same */
 #define CTE_COST_FUZZ	1.01
@@ -241,10 +242,11 @@ shared_cte(const CommonTableExpr *cte, const Query *owner, Query *top, ScanMemo 
 	const Query *body = castNode(Query, cte->ctequery);
 	const CteKey key = {owner, cte};
 	const CteRead *read = hash_search(memo->ctes, &key, HASH_FIND, NULL);
+	const int	cap = read != NULL && read->copies > 1 ? CTE_MAX_NESTED_COPIES : CTE_MAX_COPIES;
 
 	return !cte->cterecursive && cte->ctematerialized != CTEMaterializeNever && (cte->cterefcount > 1 || cte->ctematerialized == CTEMaterializeAlways) &&
 		body->commandType == CMD_SELECT && body->rowMarks == NIL && read != NULL && read->scannable && !read->raises_below &&
-		(cte->cterefcount <= 1 || cte->cterefcount * read->copies <= CTE_MAX_COPIES) &&
+		(cte->cterefcount <= 1 || cte->cterefcount * read->copies <= cap) &&
 		(sift_cte_readers_raise_alike(top, owner, cte, SIFT_CTE_READERS_TAKE) || sift_cte_readers_raise_alike(top, owner, cte, SIFT_CTE_READERS_EVALUATE));
 }
 
@@ -322,16 +324,21 @@ scope_cte_refs_walker(Node *n, ScopeCteWalk *w)
 }
 
 /*
- * Non-recursive, side-effect-free CTE producing a scope-key / entity-group filter set (explicit MATERIALIZED is preserved).
- * Inlined across separate queries/UNION ALL arms so the downstream scope planner sees the base relation directly.
+ * Non-recursive, side-effect-free CTE producing a non-scannable scope-key / entity-group filter set (explicit MATERIALIZED is preserved).
+ * Inlined across separate queries/UNION ALL arms so the downstream scope planner sees the base relation directly; scannable fact CTEs are
+ * governed solely by shared_cte() and CTE_MAX_COPIES.
  */
 static bool
-scope_key_cte(const CommonTableExpr *cte, const Query *owner, Query *top)
+scope_key_cte(const CommonTableExpr *cte, const Query *owner, Query *top, ScanMemo *memo)
 {
 	const Query *body = castNode(Query, cte->ctequery);
+	const CteKey key = {owner, cte};
+	const CteRead *read = memo != NULL && memo->ctes != NULL ? hash_search(memo->ctes, &key, HASH_FIND, NULL) : NULL;
 	ScopeCteWalk rw = {.owner = owner, .name = cte->ctename};
 
-	if (cte->cterecursive || cte->ctematerialized != CTEMaterializeDefault || cte->cterefcount <= 1)
+	if (cte->cterecursive || cte->ctematerialized != CTEMaterializeDefault || cte->cterefcount <= 1 || cte->cterefcount > CTE_MAX_COPIES)
+		return false;
+	if (read != NULL && read->scannable)
 		return false;
 	if (body->commandType != CMD_SELECT || body->hasModifyingCTE || body->hasSubLinks || body->rowMarks != NIL || body->hasRowSecurity ||
 		body->limitCount != NULL || body->limitOffset != NULL || body->hasTargetSRFs || body->hasWindowFuncs ||
@@ -463,7 +470,7 @@ mark_ctes(Query *q, CteWalk *w)
 		Query	   *body = castNode(Query, cte->ctequery);
 
 		const bool	shared = shared_cte(cte, q, w->top, w->memo);
-		const bool	scope_key = !shared && scope_key_cte(cte, q, w->top);
+		const bool	scope_key = !shared && scope_key_cte(cte, q, w->top, w->memo);
 
 		if ((shared && !w->scope_only) || scope_key)
 		{

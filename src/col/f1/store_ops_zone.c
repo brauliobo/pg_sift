@@ -355,10 +355,11 @@ static void
 zone_scan_arms(struct SiftAggFuseCohort *cohort, const struct SiftAggScanArm *arms, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap)
 {
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f1 zone arms");
-	SiftF1Scan	scan = sift_f1_key_scan(index, keys, nkeys, NIL);
+	SiftF1Scan	scan = index != NULL ? sift_f1_key_scan(index, keys, nkeys, NIL) : (SiftF1Scan) {0};
 	F1Open		o = {.cx = cx,.snap = snap,.scan = &scan};
 
-	sift_srcfold_arms(cohort, arms, &(SiftSrcFoldArgs) {.host = index,.quals = sift_srcfold_scankey_quals(index, keys, nkeys)}, open_source, &o);
+	sift_srcfold_arms(cohort, arms, &(SiftSrcFoldArgs) {.host = index != NULL ? index : heap,.is_table = index == NULL,
+					  .quals = index != NULL ? sift_srcfold_scankey_quals(index, keys, nkeys) : NIL}, open_source, &o);
 	MemoryContextDelete(cx);
 }
 

@@ -72,8 +72,8 @@ SELECT s.label, r.cte_scans, r.scans > 0 AS scanned FROM scopes s, LATERAL plan_
 -- A MATERIALIZED CTE whose body can raise stays one copy, which computes every row and column of the body: inline, the division no reader takes would not run.
 SET sift.agg_force = on;
 WITH c AS MATERIALIZED (SELECT tenant_id, 10 / (id % 7) AS r FROM events) SELECT tenant_id, count(*) FROM c GROUP BY 1;
--- Inline when every reader is an aggregate of all the rows that evaluates the column that may raise (a key, an argument of an aggregate it keeps): the copy and the inline plan
--- run it on the same rows, so a guarded cast is inline and a division by zero raises both ways; a reader with a WHERE, or whose aggregate of the column no level above reads, keeps the copy
+-- Inline when unconditional readers evaluate every column that may raise (a key, an argument of an aggregate it keeps) and no non-covering reader reads a raising column: the copy and the inline plan
+-- run it on the same rows, so a guarded cast is inline and a division by zero raises both ways; a reader with a WHERE keeps the copy, while an aggregate no level reads does not evaluate it inline
 CREATE FUNCTION shared_copy(q text) RETURNS bool LANGUAGE plpgsql AS $$
 DECLARE l text; n int := 0;
 BEGIN

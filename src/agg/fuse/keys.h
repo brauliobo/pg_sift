@@ -14,18 +14,24 @@
 #include "agg/fuse/fuse.h"
 
 struct SiftClause;
+struct SiftAggScanSrc;
 
 /* The batch quals of the arm (those no scan key says) can run on the rows of a pass its gate allows: none of them raises an error for some rows or runs a sub-plan */
 extern bool sift_agg_fuse_batch_quals_ok(const SiftAggSpec *spec);
 
 /* Fills the key set and the quals of the arm from the quals of the spec, and the check of arms that may fuse with different keys */
-extern void sift_agg_fuse_describe(SiftAggFuseArm *arm, Relation index, const SiftAggSpec *spec);
+extern void sift_agg_fuse_describe(SiftAggFuseArm *arm, Relation rel, bool is_table, const SiftAggSpec *spec);
 
 /* The quals of the pass of a cohort of different keys: the quals every arm has, and the lead key in the union of the values when they are few; common: the first of them */
-extern List *sift_agg_fuse_union_quals(const SiftAggFuseCohort *c, Relation index, List **common);
+extern List *sift_agg_fuse_union_quals(const SiftAggFuseCohort *c, Relation rel, bool is_table, List **common);
+
+/* True when the cohort has at least one qual shared by every arm */
+extern bool sift_agg_fuse_has_common(const SiftAggFuseCohort *c);
+
+/* Common quals, ScanKeys, and per-arm gates for one source of a fused cohort (arms[i].spec must already hold each arm's source spec) */
+extern ScanKey sift_agg_fuse_prep_pass(SiftAggFuseCohort *c, SiftAggScanArm *arms, PlanState *ps, MemoryContext cx, const struct SiftAggScanSrc *src, bool is_part, int *nkeys);
 
 /* The spec of an arm for the pass (the spec with the columns its gate reads added) and its gate: the quals of the arm that are not common; false when the arm has none */
 extern bool sift_agg_fuse_gates_fit(const SiftAggFuseCohort *cohort);
-extern bool sift_agg_fuse_gate(MemoryContext cx, const SiftAggFuseArm *arm, const List *common, const SiftAggSpec *spec, SiftAggSpec **pass_spec, struct SiftClause **gate);
 
 #endif							/* SIFT_AGG_FUSE_KEYS_H */

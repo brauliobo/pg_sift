@@ -32,6 +32,9 @@ typedef struct SiftAggFuseArm
 {
 	void	   *owner;			/* the node of the arm, its PlanState first */
 	Oid			indexoid;
+	bool		is_table;		/* the arm scans a sift_table directly (no index) */
+	int			nparts;			/* partitioned table source count (0: non-partitioned) */
+	uint64		parts_sig;		/* hash of partition OIDs and is_table flags */
 	const void *snap;			/* compared as a pointer: the arms of one statement share the snapshot of its estate */
 	uint64		scan_sig;		/* of the scan keys: equal signatures are equal keys */
 	bool		ordered;		/* the arm reads its rows in the order of the index */
@@ -77,6 +80,10 @@ extern bool sift_agg_fuse_union_keys(const SiftScanSpans *a, const SiftScanSpans
 
 /* The window of both: the time columns every arm narrows, from the least lower bound to the greatest upper one; false when the gap that leaves between the arms is more than a quarter of what they ask for */
 extern bool sift_agg_fuse_union_time(const SiftF2TimeWin *a, const SiftF2TimeWin *b, SiftF2TimeWin *out);
+
+/* Partition list signature and equality check for SiftAggFuse cohorts over partitioned tables */
+extern uint64 sift_agg_fuse_parts_sig(const struct SiftAggSpec *spec, int nsources);
+extern bool sift_agg_fuse_same_parts(const struct SiftAggSpec *a, int na, const struct SiftAggSpec *b, int nb);
 
 /* The registry of the estate (made on first use, gone with the memory of the query) */
 extern SiftAggFuseReg *sift_agg_fuse_reg(EState *estate);

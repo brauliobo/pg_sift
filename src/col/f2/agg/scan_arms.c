@@ -14,6 +14,8 @@
 #include "agg/vet.h"
 #include "col/f2/scan/int.h"
 #include "col/f2/sink/sink.h"
+#include "col/f2/store/scan.h"
+#include "col/f2/store/store.h"
 #include "col/f2/agg/scan_int.h"
 
 typedef struct AggArms
@@ -127,7 +129,11 @@ arms_sink(void *arg, const SiftF2Batch *b)
 void
 sift_agg_scan_run_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap)
 {
+	const bool	is_table = index == NULL;
 	AggArms		a = {.cohort = cohort};
+	SiftF2Store *store = is_table ? sift_f2_store_open(heap) : NULL;
+	const SiftColSchema *schema = is_table ? store->schema : sift_col_rel(index)->schema;
+	const int  *first = is_table ? store->att_first : sift_col_rel(index)->first;
 	IndexScanDesc scan;
 	int		   *leaves;
 	int			nleaves = 0;
@@ -135,8 +141,8 @@ sift_agg_scan_run_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, Re
 	a.s = sift_palloc0_aligned(AggScan, cohort->narms);
 	for (int i = 0; i < cohort->narms; i++)
 	{
-		a.s[i] = (AggScan) {.spec = arms[i].spec,.group = arms[i].group,.stats = arms[i].stats,.gate = arms[i].gate,.host = index,.rows_rel = heap,.rows_snap = snap};
-		sift_f2_agg_scan_setup(&a.s[i], sift_col_rel(index)->schema->cols, sift_col_rel(index)->first, arms[i].star);
+		a.s[i] = (AggScan) {.spec = arms[i].spec,.group = arms[i].group,.stats = arms[i].stats,.gate = arms[i].gate,.is_table = is_table,.host = is_table ? heap : index,.rows_rel = heap,.rows_snap = snap};
+		sift_f2_agg_scan_setup(&a.s[i], schema->cols, first, arms[i].star);
 		nleaves += a.s[i].ncols;
 	}
 	leaves = palloc(Max(nleaves, 1) * sizeof(int));
@@ -144,18 +150,44 @@ sift_agg_scan_run_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, Re
 	for (int i = 0; i < cohort->narms; i++)
 		for (int c = 0; c < a.s[i].ncols; c++)
 			leaves[nleaves++] = a.s[i].cols[c].leaf;
-	sift_agg_vet_begin(&a.s[0].vet, heap, snap, a.s[0].stats);
-	sift_agg_vis_open(&a.s[0].vis, &a.s[0].vet, index);
-	scan = sift_index_beginscan(heap, index, snap, nkeys);
-	index_rescan(scan, keys, nkeys, NULL, 0);
-	if (!cohort->same_keys && cohort->union_keys.n > 0)
-		((F2Scan *) scan->opaque)->union_keys = &cohort->union_keys;
-	sift_f2_scan_count_granules(scan, &a.s[0].grans);
-	sift_f2_scan_sink(scan, arms_sink, &a, leaves, nleaves);
-	sift_f2_agg_flush_grans(&a.s[0]);
-	index_endscan(scan);
-	sift_agg_vis_free(&a.s[0].vis);
-	sift_agg_vet_end(&a.s[0].vet);
+	if (is_table)
+	{
+		SiftStoreQuals sq = {0};
+		bool	   *nan_leaves = palloc(Max(schema->ncols, 1));
+		bool		tids_unneeded = true;
+
+		memset(nan_leaves, 1, Max(schema->ncols, 1));
+		for (int i = 0; i < cohort->narms; i++)
+			tids_unneeded &= a.s[i].rows == NULL && !a.s[i].members && !a.s[i].spec->tid_range;
+		if (nkeys < 0)
+			sq.possible = false;
+		else
+			sift_f2_store_key_preds(heap, store, keys, nkeys, CurrentMemoryContext, &sq);
+		SIFT_INVARIANT(!sq.recheck, "sift: a fused aggregate scan of a table with a qual its store does not decide");
+		if (sq.possible)
+		{
+			SiftStoreScanOpts o = {.rel = heap,.store = store,.snap = snap,.preds = sq.preds,.npreds = sq.npreds,.leaves = leaves,.nleaves = nleaves,
+				.nan_leaves = nan_leaves,.grans = &a.s[0].grans,.tids_unneeded = tids_unneeded};
+
+			sift_f2_store_scan_sink(&o, arms_sink, &a);
+			sift_f2_agg_flush_grans(&a.s[0]);
+		}
+	}
+	else
+	{
+		sift_agg_vet_begin(&a.s[0].vet, heap, snap, a.s[0].stats);
+		sift_agg_vis_open(&a.s[0].vis, &a.s[0].vet, index);
+		scan = sift_index_beginscan(heap, index, snap, nkeys);
+		index_rescan(scan, keys, nkeys, NULL, 0);
+		if (!cohort->same_keys && cohort->union_keys.n > 0)
+			((F2Scan *) scan->opaque)->union_keys = &cohort->union_keys;
+		sift_f2_scan_count_granules(scan, &a.s[0].grans);
+		sift_f2_scan_sink(scan, arms_sink, &a, leaves, nleaves);
+		sift_f2_agg_flush_grans(&a.s[0]);
+		index_endscan(scan);
+		sift_agg_vis_free(&a.s[0].vis);
+		sift_agg_vet_end(&a.s[0].vet);
+	}
 	for (int i = 0; i < cohort->narms; i++)
 		if (a.s[i].pipe != NULL)
 			sift_agg_star_scan_end(arms[i].star, a.s[i].pipe);

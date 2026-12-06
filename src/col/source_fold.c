@@ -413,7 +413,7 @@ sift_srcfold_new(const SiftSrcFoldArgs *a, MemoryContext cx)
 	f->a = *a;
 	f->cx = cx;
 	setup_quals(f);
-	f->count_only = spec->scope_weights == NULL && a->emit == NULL && spec->rows == false && spec->ext == NULL && spec->vqual == NIL && f->residual == NIL && sift_agg_spec_count_only(spec);
+	f->count_only = a->gate == NULL && spec->scope_weights == NULL && a->emit == NULL && spec->rows == false && spec->ext == NULL && spec->vqual == NIL && f->residual == NIL && sift_agg_spec_count_only(spec);
 	f->keyvec = palloc0(Max(spec->nkeys, 1) * sizeof(SiftVec *));
 	f->argvec = palloc0(Max(nvec, 1) * sizeof(SiftVec *));
 	if (!f->count_only)
@@ -804,8 +804,10 @@ sift_srcfold_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, const S
 		a.spec = arms[i].spec;
 		a.group = arms[i].group;
 		a.stats = arms[i].stats;
-		a.gate = arms[i].gate;
+		a.gate = common->is_table ? NULL : arms[i].gate;
 		a.star = arms[i].star;
+		if (common->is_table)
+			a.quals = sift_srcfold_heap_quals(common->host, arms[i].spec->indexqual);
 		f = sift_srcfold_new(&a, sift_mem_allocset_create(CurrentMemoryContext, "sift source fold arm"));
 		sift_srcfold_run(f, open, open_arg);
 		sift_srcfold_finish(f);

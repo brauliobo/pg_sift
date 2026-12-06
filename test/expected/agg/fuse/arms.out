@@ -228,7 +228,7 @@ SELECT arms_shared(:'periods' || 'SELECT p.label, e.kind, count(*) FROM ev e JOI
 SELECT arms_shared(:'two_lists') AS two_lists_shared, same(:'two_lists') AS two_lists_same;
  two_lists_shared | two_lists_same 
 ------------------+----------------
-                0 | t
+                2 | t
 (1 row)
 
 -- the lines of each event (a list the index cannot always store): the rows read again from the heap are read once for the three arms

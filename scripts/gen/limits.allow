@@ -327,3 +327,4 @@ SIFT_SCOPE_PAR_MERGE_MAX_ITEMS	maximum skew-weighted key-range work-stealing ite
 SIFT_SCOPE_PAR_MERGE_MAX_SRC	maximum per-participant sources for parallel scope merge (64 in col/f2/cube/merge_par.h): wider builds fall back to serial merge with identical output
 EM_MAX_RUNS	spill runs of the per-entity months (8 in col/f2/cube/ent_month.c) merged into one when they pile up: bounds the temporary files of a build at once, the summary is the same
 CTE_MAX_COPIES	copies of a shared CTE body that inlining a chain of shared CTEs may make: a planning bound, the CTEs past it stay one shared copy as PostgreSQL plans them
+CTE_MAX_NESTED_COPIES	copies of a shared CTE body allowed when nested shared CTEs multiply readers: prevents exponential expansion across levels

@@ -33,6 +33,7 @@
 #include "agg/star/first_row.h"
 #include "agg/star/run.h"
 #include "agg/qual/qual.h"
+#include "agg/safety.h"
 #include "agg/scan_src.h"
 #include "agg/scope/marker.h"
 #include "agg/scope/route.h"
@@ -137,15 +138,26 @@ fusable_source(const SiftAggState *st)
 	const SiftAggExt *x = st->spec->ext;
 
 	if (x != NULL && x->unnest)
-		return st->sources[0].ops->jsonb != NULL && st->sources[0].ops->jsonb->unnest_arms != NULL;
-	return x == NULL || st->star != NULL;
+		return st->spec->nparts == 0 && !st->spec->is_table && st->sources[0].ops->jsonb != NULL && st->sources[0].ops->jsonb->unnest_arms != NULL;
+	return (x == NULL || st->spec->nparts == 0) && (x == NULL || st->star != NULL);
 }
 
 static bool
 agg_fusable(const SiftAggState *st)
 {
-	return st->spec->nparts == 0 && st->sources[0].ops->zone != NULL && !st->spec->is_table && sift_agg_fuse_batch_quals_ok(st->spec) && fusable_source(st) &&
-		st->spec->par_strategy == 0 && !OidIsValid(st->spec->text_indexoid) && !st->spec->rows && st->spec->topk == 0;
+	if (st->nsources == 0 || st->spec->part_finish || st->spec->tid_range || st->spec->scope_weights != NULL ||
+		!sift_agg_fuse_batch_quals_ok(st->spec) || !fusable_source(st) ||
+		st->spec->par_strategy != 0 || OidIsValid(st->spec->text_indexoid) || st->spec->rows || st->spec->topk != 0)
+		return false;
+	for (int k = 0; k < st->nsources; k++)
+	{
+		const SiftAggScanSrc *s = &st->sources[k];
+
+		if (s->ops->zone == NULL || s->ops->zone->scan_arms == NULL ||
+			(s->index == NULL && !s->ops->zone->table_json && agg_node_has_extern_param((Node *) s->spec->indexqual)))
+			return false;
+	}
+	return true;
 }
 
 static void
@@ -156,9 +168,11 @@ begin_arm(SiftAggState *st, CustomScanState *node, EState *estate, int eflags)
 	if (!agg_fusable(st))
 		return;
 	st->explain_only = (eflags & EXEC_FLAG_EXPLAIN_ONLY) != 0;
-	st->arm = (SiftAggFuseArm) {.owner = st,.indexoid = st->spec->relid,.snap = estate->es_snapshot,.scan_sig = scan_signature(st->spec),
-	.parallel = node->ss.ps.plan->parallel_aware,.param_exec = node->ss.ps.plan->extParam != NULL,.unnest = st->spec->ext != NULL && st->spec->ext->unnest};
-	sift_agg_fuse_describe(&st->arm, src->index, st->spec);
+	st->arm = (SiftAggFuseArm) {.owner = st,.indexoid = st->spec->relid,.is_table = sift_agg_spec_part_is_table(st->spec, 0),
+		.nparts = st->spec->nparts,.parts_sig = st->spec->nparts > 0 ? sift_agg_fuse_parts_sig(st->spec, st->nsources) : 0,
+		.snap = estate->es_snapshot,.scan_sig = scan_signature(st->spec),
+		.parallel = node->ss.ps.plan->parallel_aware,.param_exec = node->ss.ps.plan->extParam != NULL,.unnest = st->spec->ext != NULL && st->spec->ext->unnest};
+	sift_agg_fuse_describe(&st->arm, source_host(src), src->index == NULL, src->spec);
 	sift_agg_fuse_arm_add(estate, &st->arm);
 }
 
@@ -227,7 +241,7 @@ agg_begin(CustomScanState *node, EState *estate, int eflags)
 	if (st->fallback != NULL)
 		return;
 	st->path_avgs = st->nsources > 0 ? sift_agg_spec_path_avgs(st->spec) : 0;
-	if (paths != NULL || st->path_avgs)
+	if (paths != NULL)
 		return;
 	if (st->star != NULL && st->nsources == 1)
 		sift_agg_star_fact(st->star, st->spec, &(SiftAggFoundFact) {st->sources[0].ops, st->sources[0].heap, st->sources[0].index, estate->es_snapshot});
@@ -261,23 +275,6 @@ arm_groups(SiftAggState *st, EState *estate)
 	st->group = sift_agg_group_new(st->spec, st->gcx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
 	st->ran = true;
 	return (SiftAggScanArm) {.spec = st->spec,.group = st->group,.stats = &st->stats};
-}
-
-/* The keys of the pass: those of the leader when every arm has them, else the rest of the quals with the lead key in the union of the values of the arms (each arm takes its own by its gate) */
-static ScanKey
-pass_keys(SiftAggState *st, const SiftAggFuseCohort *c, List *quals, int *nkeys)
-{
-	const SiftAggScanSrc *src = &st->sources[0];
-	IndexRuntimeKeyInfo *rtkeys = NULL;
-	ScanKey		keys;
-	int			nrt = 0;
-
-	if (c->same_keys)
-		return (*nkeys = src->nkeys, src->keys);
-	sift_agg_qual_scankeys(&st->css.ss.ps, st->spec->jsonqual, src->index, quals, 0, &keys, nkeys, &rtkeys, &nrt);
-	if (nrt > 0)
-		ExecIndexEvalRuntimeKeys(st->css.ss.ps.ps_ExprContext, rtkeys, nrt);
-	return keys;
 }
 
 /* The dimensions of a star join of an arm, read for the pass: false when they need more than one pass or join no fact row (the arm then scans alone) */
@@ -337,50 +334,81 @@ run_fused_unnest(SiftAggState *st, SiftAggFuseCohort *c, EState *estate)
 			sift_agg_fuse_detach(c->arms[i]);
 }
 
+static void bind_params(SiftAggState *st);
+
+static bool
+path_avgs_safe(const SiftAggState *st, Snapshot snap)
+{
+	for (int k = 0; k < st->nsources; k++)
+		if (!exec_agg_path_avg_safe(&st->sources[k], snap, st->path_avgs))
+			return false;
+	return true;
+}
+
 /* One pass for the arms of the cohort that this node leads: the groups of each are done when its node is asked */
 static void
 agg_run_fused(SiftAggState *st, SiftAggFuseCohort *c, EState *estate)
 {
-	const SiftAggScanSrc *src = &st->sources[0];
-	SiftAggState    *alone[SIFT_AGG_FUSE_MAX_ARMS];
+	SiftAggState *alone[SIFT_AGG_FUSE_MAX_ARMS];
+	SiftAggState *unsafe[SIFT_AGG_FUSE_MAX_ARMS];
 	SiftAggScanArm *arms;
-	List	   *common = NIL;
-	List	   *quals;
-	const int	narms = c->narms;
 	int			nkeys,
-				nalone = 0;
-	ScanKey		keys;
+				nalone = 0,
+				nunsafe = 0,
+				left;
 
-	for (int i = 0; i < narms; i++)
-		if (!star_fits_pass(c->arms[i]->owner))
-			alone[nalone++] = c->arms[i]->owner;
+	for (int i = 0; i < c->narms; i++)
+	{
+		SiftAggState *owner = c->arms[i]->owner;
+
+		if (!star_fits_pass(owner) || !sift_agg_fuse_same_parts(st->spec, st->nsources, owner->spec, owner->nsources))
+			alone[nalone++] = owner;
+		else if (owner != st && owner->path_avgs > 0)
+		{
+			bind_params(owner);
+			if (!path_avgs_safe(owner, estate->es_snapshot))
+				unsafe[nunsafe++] = owner;
+		}
+	}
+	left = c->narms - nunsafe - nalone;
+	for (int i = 0; i < nunsafe; i++)
+	{
+		sift_agg_fuse_detach(&unsafe[i]->arm);
+		use_postgres(unsafe[i]);
+		unsafe[i]->ran = true;
+	}
 	for (int i = 0; i < nalone; i++)
 		run_alone(alone[i], estate);
-	if (nalone == narms)
+	if (left == 0)
 		return;
+	if (left == 1)
+	{
+		run_alone(c->arms[0]->owner, estate);
+		return;
+	}
 	if (st->spec->ext != NULL && st->spec->ext->unnest)
 	{
 		run_fused_unnest(st, c, estate);
 		return;
 	}
-	quals = c->same_keys ? NIL : sift_agg_fuse_union_quals(c, src->index, &common);
-	keys = pass_keys(st, c, quals, &nkeys);
 	arms = palloc(c->narms * sizeof(SiftAggScanArm));
 	for (int i = 0; i < c->narms; i++)
 	{
-		SiftAggState    *owner = c->arms[i]->owner;
-		SiftAggSpec *pass_spec;
-		struct SiftClause *gate;
+		SiftAggState *owner = c->arms[i]->owner;
 
 		arms[i] = arm_groups(owner, estate);
 		arms[i].star = owner->star;
-		if (!c->same_keys && sift_agg_fuse_gate(estate->es_query_cxt, c->arms[i], common, owner->spec, &pass_spec, &gate))
-		{
-			arms[i].spec = pass_spec;
-			arms[i].gate = gate;
-		}
 	}
-	src->ops->zone->scan_arms(c, arms, src->heap, src->index, keys, nkeys, estate->es_snapshot);
+	for (int k = 0; k < st->nsources; k++)
+	{
+		const SiftAggScanSrc *src = &st->sources[k];
+		ScanKey		keys;
+
+		for (int i = 0; i < c->narms; i++)
+			arms[i].spec = ((SiftAggState *) c->arms[i]->owner)->sources[k].spec;
+		keys = sift_agg_fuse_prep_pass(c, arms, &st->css.ss.ps, st->spec->nparts > 0 ? estate->es_query_cxt : st->rcx, src, st->spec->nparts > 0, &nkeys);
+		src->ops->zone->scan_arms(c, arms, src->heap, src->index, keys, nkeys, estate->es_snapshot);
+	}
 	finish_arms(c, arms);
 }
 
@@ -550,8 +578,9 @@ agg_run_scan(SiftAggState *st, EState *estate)
 
 	bind_params(st);
 	st->ran = true;
-	if (st->path_avgs && !exec_agg_path_avg_safe(&st->sources[0], estate->es_snapshot, st->path_avgs))
+	if (st->path_avgs && !path_avgs_safe(st, estate->es_snapshot))
 	{
+		sift_agg_fuse_detach(&st->arm);
 		use_postgres(st);
 		MemoryContextSwitchTo(old);
 		return;

@@ -14,17 +14,21 @@
 #include "optimizer/optimizer.h"
 #include "utils/array.h"
 #include "utils/lsyscache.h"
+#include "utils/typcache.h"
 
 #include "agg/ext.h"
 #include "agg/node_hash.h"
 #include "agg/filter/eval.h"
 #include "agg/filter/pg.h"
+#include "agg/qual/qual.h"
+#include "agg/scan_src.h"
 #include "agg/vexpr.h"
 #include "agg/fuse/keys.h"
 #include "agg/safety.h"
 #include "col/am.h"
 #include "core/errctx.h"
 #include "col/am/preds.h"
+#include "executor/nodeIndexscan.h"
 
 static bool
 int_of(const Node *e, int64 *v)
@@ -153,11 +157,25 @@ bounded_keys(const List *quals, int att, Oid family, SiftScanSpans *ks)
 }
 
 static int
-lead_att_of(Relation index)
+lead_att_of(Relation rel, bool is_table)
 {
-	const SiftStoreOps *ops = sift_store_ops_for_oid(RelationGetRelid(index), false);
+	const SiftStoreOps *ops = sift_store_ops_for_oid(RelationGetRelid(rel), is_table);
 
-	return ops != NULL && ops->order != NULL ? ops->order->lead_att(RelationGetRelid(index), false) : 0;
+	return ops != NULL && ops->order != NULL ? ops->order->lead_att(RelationGetRelid(rel), is_table) : 0;
+}
+
+static Oid
+rel_opfamily(Relation rel, bool is_table, int att, Oid typid)
+{
+	const SiftStoreOps *ops;
+	SiftStoreSchema sch;
+
+	if (!is_table)
+		return rel->rd_opfamily[att - 1];
+	ops = sift_store_ops_for_oid(RelationGetRelid(rel), true);
+	if (ops != NULL && ops->schema(RelationGetRelid(rel), true, &sch) && sch.att_opfamily != NULL && att <= sch.natts && OidIsValid(sch.att_opfamily[att]))
+		return sch.att_opfamily[att];
+	return lookup_type_cache(typid, TYPECACHE_BTREE_OPFAMILY)->btree_opf;
 }
 
 typedef struct QualEnt
@@ -236,9 +254,7 @@ may_union(const SiftAggFuseArm *a, const SiftAggFuseArm *b)
 {
 	if (looks_up(a) && looks_up(b))
 		return true;
-	if (a->lead_att == 0 || a->lead_att != b->lead_att)
-		return false;
-	if (a->key_set.n > 0 && b->key_set.n > 0)
+	if (a->lead_att > 0 && a->lead_att == b->lead_att && a->key_set.n > 0 && b->key_set.n > 0)
 		return true;
 	for (int i = 0; i < a->qset->n; i++)
 		if (qual_has(b->qset, &a->qset->ent[i]))
@@ -262,12 +278,12 @@ sift_agg_fuse_batch_quals_ok(const SiftAggSpec *spec)
 }
 
 void
-sift_agg_fuse_describe(SiftAggFuseArm *arm, Relation index, const SiftAggSpec *spec)
+sift_agg_fuse_describe(SiftAggFuseArm *arm, Relation rel, bool is_table, const SiftAggSpec *spec)
 {
 	List	   *lead = NIL;
 
 	arm->spec = (const struct SiftAggSpec *) spec;
-	arm->lead_att = lead_att_of(index);
+	arm->lead_att = spec->nparts > 0 ? 0 : lead_att_of(rel, is_table);
 	arm->quals = spec->indexqual;
 	arm->jsonqual = spec->jsonqual;
 	arm->qset = qual_set(spec->indexqual);
@@ -281,8 +297,14 @@ sift_agg_fuse_describe(SiftAggFuseArm *arm, Relation index, const SiftAggSpec *s
 			lead = lappend(lead, q);
 	}
 	arm->key_set = (SiftScanSpans) {0};
-	if (lead != NIL && !bounded_keys(lead, arm->lead_att, index->rd_opfamily[arm->lead_att - 1], &arm->key_set))
-		arm->key_set = (SiftScanSpans) {0};
+	if (arm->lead_att > 0 && lead != NIL)
+	{
+		const Oid	typid = TupleDescAttr(RelationGetDescr(rel), arm->lead_att - 1)->atttypid;
+		const Oid	opf = rel_opfamily(rel, is_table, arm->lead_att, typid);
+
+		if (!OidIsValid(opf) || !bounded_keys(lead, arm->lead_att, opf, &arm->key_set))
+			arm->key_set = (SiftScanSpans) {0};
+	}
 	qsort(arm->key_set.span, arm->key_set.n, sizeof(SiftScanSpan), key_range_cmp);
 }
 
@@ -306,7 +328,7 @@ common_quals(const SiftAggFuseCohort *c)
 }
 
 List *
-sift_agg_fuse_union_quals(const SiftAggFuseCohort *c, Relation index, List **common)
+sift_agg_fuse_union_quals(const SiftAggFuseCohort *c, Relation rel, bool is_table, List **common)
 {
 	const SiftAggFuseArm *lead = c->arms[0];
 	const SiftScanSpans *u = &c->union_keys;
@@ -318,21 +340,25 @@ sift_agg_fuse_union_quals(const SiftAggFuseCohort *c, Relation index, List **com
 	int16		len;
 	bool		byval;
 	char		align;
+	Oid			opf;
 	Oid			opno;
 
 	*common = quals;
-	if (u->n == 0)
+	if (u->n == 0 || lead->lead_att <= 0)
 		return quals;
-	typid = TupleDescAttr(RelationGetDescr(index), lead->lead_att - 1)->atttypid;
+	typid = TupleDescAttr(RelationGetDescr(rel), lead->lead_att - 1)->atttypid;
 	for (int i = 0; i < u->n; i++)
 	{
 		if (u->span[i].hi - 1 != u->span[i].lo)
 			return quals;
 		el[i] = (typid == INT8OID || typid == TIMESTAMPOID || typid == TIMESTAMPTZOID) ? Int64GetDatum(u->span[i].lo) : typid == INT2OID ? Int16GetDatum((int16) u->span[i].lo) : Int32GetDatum((int32) u->span[i].lo);
 	}
+	opf = rel_opfamily(rel, is_table, lead->lead_att, typid);
+	opno = OidIsValid(opf) ? get_opfamily_member(opf, typid, typid, BTEqualStrategyNumber) : InvalidOid;
+	if (!OidIsValid(opno))
+		return quals;
 	get_typlenbyvalalign(typid, &len, &byval, &align);
 	arr = construct_array(el, u->n, typid, len, byval, align);
-	opno = get_opfamily_member(index->rd_opfamily[lead->lead_att - 1], typid, typid, BTEqualStrategyNumber);
 	sa = makeNode(ScalarArrayOpExpr);
 	sa->opno = opno;
 	sa->opfuncid = get_opcode(opno);
@@ -345,13 +371,13 @@ sift_agg_fuse_union_quals(const SiftAggFuseCohort *c, Relation index, List **com
 }
 
 static List *
-own_quals(const SiftAggFuseArm *arm, const SiftAggQualSet *shared)
+own_quals(const SiftAggQualSet *qset, const SiftAggQualSet *shared)
 {
 	List	   *own = NIL;
 
-	for (int i = 0; i < arm->qset->n; i++)
-		if (!qual_has(shared, &arm->qset->ent[i]))
-			own = lappend(own, (void *) arm->qset->ent[i].q);
+	for (int i = 0; i < qset->n; i++)
+		if (!qual_has(shared, &qset->ent[i]))
+			own = lappend(own, (void *) qset->ent[i].q);
 	return own;
 }
 
@@ -360,25 +386,51 @@ sift_agg_fuse_gates_fit(const SiftAggFuseCohort *c)
 {
 	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "sift fuse gate check", ALLOCSET_SMALL_SIZES);
 	MemoryContext old = MemoryContextSwitchTo(cx);
-	const SiftAggQualSet *shared = qual_set(common_quals(c));
+	List	   *common = common_quals(c);
+	const SiftAggQualSet *shared = qual_set(common);
+	bool		all_lookup = true;
 	bool		ok = true;
 
+	for (int i = 0; i < c->narms; i++)
+		all_lookup &= looks_up(c->arms[i]);
+	if (c->narms > 1 && !c->same_keys && c->union_keys.n == 0 && common == NIL && !all_lookup)
+		ok = false;
 	for (int i = 0; i < c->narms && ok; i++)
 	{
 		SiftAggSpec spec = *c->arms[i]->spec;
 		SiftClause gate;
 
-		ok = sift_agg_clause_make(cx, own_quals(c->arms[i], shared), &spec, &gate, NULL);
+		ok = sift_agg_clause_make(cx, own_quals(c->arms[i]->qset, shared), &spec, &gate, NULL);
 	}
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
 	return ok;
 }
 
-bool
-sift_agg_fuse_gate(MemoryContext cx, const SiftAggFuseArm *arm, const List *common, const SiftAggSpec *spec, SiftAggSpec **pass_spec, struct SiftClause **gate)
+static List *
+source_common(const List *const *arm_quals, int narms)
 {
-	List	   *own = own_quals(arm, qual_set(common));
+	const SiftAggQualSet *qsets[SIFT_AGG_FUSE_MAX_ARMS];
+	List	   *common = NIL;
+
+	for (int i = 0; i < narms; i++)
+		qsets[i] = qual_set(arm_quals[i]);
+	for (int e = 0; e < qsets[0]->n; e++)
+	{
+		bool		all = true;
+
+		for (int i = 1; i < narms && all; i++)
+			all = qual_has(qsets[i], &qsets[0]->ent[e]);
+		if (all)
+			common = lappend(common, (void *) qsets[0]->ent[e].q);
+	}
+	return common;
+}
+
+static bool
+source_gate(MemoryContext cx, const List *arm_quals, const List *common, const SiftAggSpec *spec, SiftAggSpec **pass_spec, struct SiftClause **gate)
+{
+	List	   *own = own_quals(qual_set(arm_quals), qual_set(common));
 
 	if (own == NIL)
 		return false;
@@ -387,4 +439,91 @@ sift_agg_fuse_gate(MemoryContext cx, const SiftAggFuseArm *arm, const List *comm
 	*gate = MemoryContextAlloc(cx, sizeof(SiftClause));
 	SIFT_INVARIANT(sift_agg_clause_make(cx, own, *pass_spec, *gate, NULL), "the quals of an arm of index %u are not compiled", spec->relid);
 	return true;
+}
+
+static ScanKey
+fuse_pass_keys(PlanState *ps, MemoryContext cx, const SiftAggScanSrc *src, const SiftAggSpec *spec, bool same_keys, List *quals, int *nkeys)
+{
+	IndexRuntimeKeyInfo *rtkeys = NULL;
+	ScanKey		keys;
+	int			nrt = 0;
+
+	if (same_keys)
+	{
+		if (src->index != NULL)
+			return (*nkeys = src->nkeys, src->keys);
+		if (!src->ops->zone->table_json)
+			return (*nkeys = 0, NULL);
+		if (!src->ops->zone->quals_keys(src->quals, &keys, nkeys))
+			*nkeys = -1;
+		return keys;
+	}
+	if (src->index != NULL)
+	{
+		sift_agg_qual_scankeys(ps, spec->jsonqual, src->index, quals, 0, &keys, nkeys, &rtkeys, &nrt);
+		if (nrt > 0)
+			ExecIndexEvalRuntimeKeys(ps->ps_ExprContext, rtkeys, nrt);
+		return keys;
+	}
+	if (!src->ops->zone->table_json)
+		return (*nkeys = 0, NULL);
+	{
+		struct SiftStoreQuals *sq = src->ops->zone->compile_quals(src->heap, quals, spec->jsonqual, cx);
+
+		src->ops->zone->bind_quals(src->heap, sq, ps->ps_ExprContext);
+		if (!src->ops->zone->quals_keys(sq, &keys, nkeys))
+			*nkeys = -1;
+		return keys;
+	}
+}
+
+static bool
+fuse_gate(MemoryContext cx, const SiftAggFuseArm *arm, const List *common, const SiftAggSpec *spec, SiftAggSpec **pass_spec, struct SiftClause **gate)
+{
+	List	   *own = own_quals(arm->qset, qual_set(common));
+
+	if (own == NIL)
+		return false;
+	*pass_spec = MemoryContextAlloc(cx, sizeof(SiftAggSpec));
+	**pass_spec = *spec;
+	*gate = MemoryContextAlloc(cx, sizeof(SiftClause));
+	SIFT_INVARIANT(sift_agg_clause_make(cx, own, *pass_spec, *gate, NULL), "the quals of an arm of index %u are not compiled", spec->relid);
+	return true;
+}
+
+ScanKey
+sift_agg_fuse_prep_pass(SiftAggFuseCohort *c, SiftAggScanArm *arms, PlanState *ps, MemoryContext cx, const SiftAggScanSrc *src, bool is_part, int *nkeys)
+{
+	const List *arm_quals[SIFT_AGG_FUSE_MAX_ARMS];
+	List	   *common = NIL,
+			   *quals = NIL;
+	ScanKey		keys;
+
+	if (!c->same_keys)
+	{
+		if (!is_part)
+			quals = sift_agg_fuse_union_quals(c, src->index != NULL ? src->index : src->heap, src->index == NULL, &common);
+		else
+		{
+			for (int i = 0; i < c->narms; i++)
+				arm_quals[i] = arms[i].spec->indexqual;
+			quals = common = source_common(arm_quals, c->narms);
+		}
+	}
+	keys = fuse_pass_keys(ps, cx, src, src->spec, c->same_keys, quals, nkeys);
+	for (int i = 0; i < c->narms; i++)
+	{
+		const SiftAggSpec *sp = arms[i].spec;
+		SiftAggSpec *pass_spec;
+		struct SiftClause *gate;
+
+		arms[i].gate = NULL;
+		if (!c->same_keys && (!is_part ? fuse_gate(cx, c->arms[i], common, sp, &pass_spec, &gate)
+									   : source_gate(cx, arm_quals[i], common, sp, &pass_spec, &gate)))
+		{
+			arms[i].spec = pass_spec;
+			arms[i].gate = gate;
+		}
+	}
+	return keys;
 }
