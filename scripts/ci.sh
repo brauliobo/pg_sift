@@ -32,7 +32,7 @@
 # however many lanes there are. The scratch directory is $SIFT_CI_TMP (default $TMPDIR/sift-ci-<pid>, /tmp when unset and on macOS), removed
 # when everything passed or the run was interrupted (INT, TERM; KEEP=1 keeps it; a failure keeps it for the logs, a day); a job that passed leaves it at once. On exit, and at the start of
 # the next run (the directories of dead pids), every postmaster under the directory is stopped and the directory removed: no run leaves a cluster behind. The ports are
-# SIFT_PORT (default 56130) and +10 per lane. A watchdog stops the run when the directory exceeds CI_MAX_MB (3072, the shard fails). SIFT_CI_STATS=1 prints the footprint of the run (peak by component, lane and job, and the
+# SIFT_PORT (default 56130) and up, a block for each lane (lane_ports of scripts/ci/lane.sh). A watchdog stops the run when the directory exceeds CI_MAX_MB (3072, the shard fails). SIFT_CI_STATS=1 prints the footprint of the run (peak by component, lane and job, and the
 # memory of the postgres processes) and is how EST_MB is kept up to date. SIFT_CI_JOBS, a regex on the job names
 # (installcheck-bm25/facets, tap-bm25/crash, tap-shell-bm25/store/crash, difftest-mutants, soak, fuzz...), runs just those (the regression tests of
 # SLOW_REGRESS and the tests of roles and of the extension's recreation are jobs of their own, the others run 24 to a job, installcheck-batch1..., each one pg_regress run with one leak and

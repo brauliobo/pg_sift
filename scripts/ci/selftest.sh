@@ -146,6 +146,27 @@ if [[ $MODE == --selftest ]]; then
 		got=$(bash -c 'REPO=$1; . "$REPO/scripts/ci/weights.sh"; . "$REPO/scripts/ci/lane.sh"; declare -A J_AFTER=([late]=last)
 			for c in "4 4 3600 a" "1 4 3600 a" "4 4 3600 late" "1 4 1800 a" "8 32 1800 a" "1 32 3600 a"; do read -r LANES CORES BUDGET_MB id <<<"$c"; job_par "$id"; printf "%s " "$JOB_PAR"; done' _ "$REPO")
 		[[ $got == '1 4 4 2 1 5 ' ]] || { echo "FAIL: job_par of scripts/ci/lane.sh gives '$got' for the lanes, cores and budgets of its cases, want '1 4 4 2 1 5 '"; bad=1; }
+		# SIFT_CI_JOBS=assert (assert.yml: 4 cores, CI_BUDGET_MB 3600) has 2 jobs in the pool and 3 after it: 2 lanes of 2 batches each, and the runner for each job after the pool
+		got=$(env SIFT_CI_PG_MAJOR=18 SIFT_CI_JOBS=assert "$0" --plan quick | bash -c 'REPO=$1; . "$REPO/scripts/ci/weights.sh"; . "$REPO/scripts/ci/lane.sh"; declare -A J_AFTER=(); J_ID=()
+			while read -r id _ where _; do J_ID+=("$id"); [[ $where == pool ]] || J_AFTER[$id]=last; done
+			LANES=4 CORES=4 BUDGET_MB=3600; pool_lanes; job_par assert; echo "$LANES $JOB_PAR $(job_par fast-gate-assert-a; echo "$JOB_PAR")"' _ "$REPO")
+		[[ $got == '2 2 4' ]] || { echo "FAIL: SIFT_CI_JOBS=assert on 4 cores gives '$got' (lanes, batches of a pool job, of a job after it), want '2 2 4' (pool_lanes of scripts/ci/lane.sh counts the pool)"; bad=1; }
+		# the ports of the lanes (lane_ports) never meet and stay under 56999, and each holds the JOB_PAR regression clusters (port + slot) and TAP slots (10 ports from port + 10 slot)
+		# that scripts/pgtest.sh runs in it (port_slots; one runs on the port of the lane and the 9 above it); a block too small for them makes port_slots run fewer, down to 1 at the top of the range, never 0 and never past the block
+		got=$(bash -c 'REPO=$1; . "$REPO/scripts/ci/weights.sh"; . "$REPO/scripts/ci/lane.sh"; eval "$(sed -n "/^port_slots() {/,/^}/p" "$REPO/scripts/pgtest.sh")"
+			for c in "4 4 3600 56130" "2 4 3600 56130" "8 32 30000 56130" "4 16 30000 56900" "3 8 30000 56970"; do
+				read -r LANES CORES BUDGET_MB BASE_PORT <<<"$c"; prev=$(( BASE_PORT - 1 ))
+				for (( k = 1; k <= LANES; k++ )); do
+					lane_ports "$k"; PORT=$SIFT_PORT PORT_MAX=$SIFT_PORT_MAX; r=$(port_slots "$JOB_PAR" 1) t=$(port_slots "$JOB_PAR" 10)
+					(( PORT > prev && PORT_MAX <= 56999 && PORT + (r > 1 ? r : 0) <= PORT_MAX && PORT + (t > 1 ? 10 * t : 0) + 9 <= PORT_MAX && r >= 1 && t >= 1 )) || echo "lane $k of \"$c\": $PORT-$PORT_MAX, $r and $t of $JOB_PAR"
+					(( BASE_PORT > 56800 || (r == JOB_PAR && t == JOB_PAR) )) || echo "lane $k of \"$c\" runs $r and $t of $JOB_PAR batches"
+					prev=$PORT_MAX
+				done
+			done
+			for c in "56998 56999 3 1 1" "56990 56999 4 10 1" "56970 56999 4 10 2" "56100 56999 4 1 4" "56100 56129 4 10 2"; do
+				read -r PORT PORT_MAX jobs span want <<<"$c"; [[ $(port_slots "$jobs" "$span") == "$want" ]] || echo "port_slots $jobs $span at $PORT-$PORT_MAX: $(port_slots "$jobs" "$span"), want $want"
+			done' _ "$REPO")
+		[[ -z $got ]] || { echo "FAIL: the ports of the lanes (lane_ports of scripts/ci/lane.sh, port_slots of scripts/pgtest.sh):"; sed 's/^/  /' <<<"$got"; bad=1; }
 	fi
 	if st_on flavors; then
 		# the smoke of the release library (release_library_tests): each name is a test the release build runs, or the quick tier would silently drop it

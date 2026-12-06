@@ -92,7 +92,6 @@ if [[ ${SIFT_CI_SHARD:-} =~ ^([0-9]+)/([0-9]+)$ ]]; then
 	done
 	J_ID=("${KEEP_IDS[@]}")
 fi
-(( LANES <= ${#J_ID[@]} )) || LANES=$(( ${#J_ID[@]} > 0 ? ${#J_ID[@]} : 1 ))   # a shard with no job still builds
 # --toolchain: yes when a job of this shard compiles (the workflow installs the compiler and the headers only then), else no; --history: yes when a job of this shard reads a release tag
 # (the workflow fetches the history of the tags only then), else no
 if [[ $PLAN == toolchain || $PLAN == history ]]; then
