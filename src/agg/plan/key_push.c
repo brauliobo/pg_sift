@@ -101,9 +101,9 @@ join_equality(Node *c, Index d, Index a, Var **dv, Var **av)
 	return true;
 }
 
-/* `key = ANY (SELECT d.col FROM d WHERE dconds)`, the sublink a parsed IN makes; d is entry 1 of the sub-select, with its permission entry */
-static SubLink *
-key_sublink(Query *q, RangeTblEntry *drte, Index d, Var *dv, Node *key, OpExpr *eq, List *dconds)
+/* `key = ANY (SELECT d.col FROM d WHERE dconds)`, the sublink a parsed IN makes; d is entry 1 of the sub-select, with its permission entry if it has one */
+SubLink *
+sift_agg_key_sublink(Query *q, RangeTblEntry *drte, Index d, Var *dv, Node *key, OpExpr *eq, List *dconds)
 {
 	Query	   *k = makeNode(Query);
 	SubLink    *sl = makeNode(SubLink);
@@ -115,12 +115,13 @@ key_sublink(Query *q, RangeTblEntry *drte, Index d, Var *dv, Node *key, OpExpr *
 	RangeTblRef *ref = makeNode(RangeTblRef);
 
 	ChangeVarNodes((Node *) quals, d, 1, 0);
-	out->varno = out->varnosyn = ref->rtindex = rte->perminfoindex = 1;
+	out->varno = out->varnosyn = ref->rtindex = 1;
+	rte->perminfoindex = drte->perminfoindex == 0 ? 0 : 1;
 	k->commandType = CMD_SELECT;
 	k->querySource = QSRC_ORIGINAL;
 	k->canSetTag = true;
 	k->rtable = list_make1(rte);
-	k->rteperminfos = list_make1(copyObject(getRTEPermissionInfo(q->rteperminfos, drte)));
+	k->rteperminfos = drte->perminfoindex == 0 ? NIL : list_make1(copyObject(getRTEPermissionInfo(q->rteperminfos, drte)));
 	k->jointree = makeFromExpr(list_make1(ref), (Node *) make_ands_explicit(quals));
 	k->targetList = list_make1(makeTargetEntry((Expr *) out, 1, "k", false));
 	p->paramkind = PARAM_SUBLINK;
@@ -211,7 +212,7 @@ keys_of(Query *q, List *quals, Index a, Index d)
 		dconds = alone_conds(quals, d, c);
 		if (dconds == NIL)
 			return NULL;
-		return key_sublink(q, drte, d, dv, key, (OpExpr *) c, dconds);
+		return sift_agg_key_sublink(q, drte, d, dv, key, (OpExpr *) c, dconds);
 	}
 	return NULL;
 }
