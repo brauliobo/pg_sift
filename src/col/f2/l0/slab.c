@@ -816,7 +816,9 @@ sift_l0_slab_publish(Relation rel, uint64 part_id, const uint8 *key_lo, const Si
 	SiftExtent *rel_ext = palloc(Max(npages, 1) * sizeof(SiftExtent));
 	SiftPartDesc d = {0};
 	volatile int written = 0;
-	SiftManifestEdit e = {.part_id = part_id,.key_lo = key_lo,.set_l0_slab = true,.new_l0_slab_blk = InvalidBlockNumber,.add_parts = &d,.key_sig = sift_f2_spec_key_sig(spec)};
+	volatile bool committed = false;
+	SiftManifestEdit e = {.part_id = part_id,.key_lo = key_lo,.set_l0_slab = true,.new_l0_slab_blk = InvalidBlockNumber,.add_parts = &d,.key_sig = sift_f2_spec_key_sig(spec),.committed = &committed};
+	MemoryContext old_cx = CurrentMemoryContext;
 
 	for (int i = 0; i < npages; i++)
 		rel_ext[i] = (SiftExtent) {pages[i], 1};
@@ -831,13 +833,18 @@ sift_l0_slab_publish(Relation rel, uint64 part_id, const uint8 *key_lo, const Si
 	}
 	PG_CATCH();
 	{
+		ErrorData  *edata;
+
+		MemoryContextSwitchTo(old_cx);
+		edata = CopyErrorData();
+		FlushErrorState();
 		HOLD_INTERRUPTS();
-		if (written > 0)
+		if (written > 0 && !committed)
 			sift_compact_release_outputs_quiet(rel, part_id, &d, written);
-		else
+		else if (written == 0)
 			sift_fsm_note_orphans(&rel->rd_locator);
 		RESUME_INTERRUPTS();
-		PG_RE_THROW();
+		ReThrowError(edata);
 	}
 	PG_END_TRY();
 	pfree(rel_ext);

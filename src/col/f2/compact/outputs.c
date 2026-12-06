@@ -67,20 +67,26 @@ sift_compact_release_outputs_dv(Relation rel, const SiftPartDesc *out)
 }
 
 void
-sift_compact_release_outputs(Relation rel, uint64 part_id, const SiftPartDesc *out, int nout)
+sift_compact_release_outputs(Relation rel, uint64 part_id, SiftPartDesc *out, int nout)
 {
 	for (int k = 0; k < nout; k++)
 	{
+		SiftPartDesc d = out[k];
 		int			nb;
-		SiftExtent *blocks = sift_part_blocks(sift_part_open(rel, out[k].header_blk, out[k].part_gen, (uint32) part_id), &nb);
+		SiftExtent *blocks;
 
+		if (d.header_blk == InvalidBlockNumber)
+			continue;
+		out[k].header_blk = InvalidBlockNumber;
+		out[k].dv_blk = InvalidBlockNumber;
+		blocks = sift_part_blocks(sift_part_open(rel, d.header_blk, d.part_gen, (uint32) part_id), &nb);
 		sift_fsm_release(rel, blocks, nb, InvalidFullTransactionId);
-		sift_compact_release_outputs_dv(rel, &out[k]);
+		sift_compact_release_outputs_dv(rel, &d);
 	}
 }
 
 void
-sift_compact_release_outputs_quiet(Relation rel, uint64 part_id, const SiftPartDesc *out, int nout)
+sift_compact_release_outputs_quiet(Relation rel, uint64 part_id, SiftPartDesc *out, int nout)
 {
 	if (out == NULL || nout <= 0)
 		return;
@@ -97,7 +103,7 @@ sift_compact_release_outputs_quiet(Relation rel, uint64 part_id, const SiftPartD
 }
 
 bool
-sift_compact_abandon(Relation rel, uint64 part_id, const SiftPartDesc *out, int nout, bool packed, void *fold)
+sift_compact_abandon(Relation rel, uint64 part_id, SiftPartDesc *out, int nout, bool packed, void *fold)
 {
 	if (fold != NULL)
 		sift_compact_fold->forget(fold);

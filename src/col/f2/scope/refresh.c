@@ -514,6 +514,7 @@ sift_f2_scope_refresh(Relation rel)
 		SiftManifestScopeRef *volatile expect = NULL;
 		volatile int nbuilt = 0;
 		volatile bool applied;
+		MemoryContext old_cx = CurrentMemoryContext;
 
 		CHECK_FOR_INTERRUPTS();
 		(void) sift_fsm_reclaim(rel);
@@ -558,11 +559,16 @@ sift_f2_scope_refresh(Relation rel)
 		}
 		PG_CATCH();
 		{
-			refresh_read_end(rel, snap);
+			ErrorData  *edata;
+
+			MemoryContextSwitchTo(old_cx);
+			edata = CopyErrorData();
+			FlushErrorState();
 			HOLD_INTERRUPTS();
+			refresh_read_end(rel, snap);
 			sift_f2s_release_made_quiet(rel, news, nbuilt);
 			RESUME_INTERRUPTS();
-			PG_RE_THROW();
+			ReThrowError(edata);
 		}
 		PG_END_TRY();
 		refresh_read_end(rel, snap);
@@ -573,18 +579,7 @@ sift_f2_scope_refresh(Relation rel)
 			break;
 		}
 		nnews = nbuilt;
-		PG_TRY();
-		{
-			applied = nnews == 0 || sift_f2s_commit_scopes_cas(rel, news, expect, nnews);
-		}
-		PG_CATCH();
-		{
-			HOLD_INTERRUPTS();
-			sift_f2s_release_made_quiet(rel, news, nnews);
-			RESUME_INTERRUPTS();
-			PG_RE_THROW();
-		}
-		PG_END_TRY();
+		applied = nnews == 0 || sift_f2s_commit_scopes_cas(rel, news, expect, nnews);
 		pfree(news);
 		pfree(expect);
 		pfree(needs_refresh);

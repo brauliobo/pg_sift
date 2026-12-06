@@ -137,7 +137,7 @@ typedef struct SiftProjDelta
 	const SiftPartDesc *move_from;
 	const SiftExtent *move_release;
 	int			nmove_release;
-	bool	   *move_applied;	/* move_if_present: set by the commit, whether the move was applied */
+	volatile bool *move_applied;	/* move_if_present: set by the commit, whether the move was applied */
 	const uint64 *drop_proj_gens;
 	int			ndrop_parts;
 	const SiftPartDesc *add_parts;

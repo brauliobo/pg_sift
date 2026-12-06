@@ -632,6 +632,9 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *vers
 			sift_fsm_release_in(rel, x, rel_ext, first_batch, sx);
 			sift_xlog_done(x);
 			created->n = 0;
+			*version = new_version;
+			if (ch->committed != NULL)
+				*ch->committed = true;
 		}
 	}
 	PG_CATCH();
@@ -920,6 +923,7 @@ build_commit(Relation rel, Tree *t, Change *ch, BlkVec *created, void *arg)
 {
 	const SiftManifestEdit *e = arg;
 
+	ch->committed = e->committed;
 	sift_mf_read_leaves(rel, t, sift_mf_find_leaf(t, e->key_lo), 1, ch, 2);
 	sift_mf_apply_edit(rel, t, ch, created, e);
 	if (e->scope_applied == NULL || *e->scope_applied)

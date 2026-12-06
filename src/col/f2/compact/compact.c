@@ -718,11 +718,7 @@ sift_compact_write_slice(Relation rel, uint64 part_id, const SiftPartSpec *spec,
 	rel_ext = palloc(sizeof(SiftExtent));
 	ci = read_inputs(rel, part_id, in, nin, gens, nin, &hc);
 	for (int i = 0; i < nin; i++)
-	{
-		ci[i].g_lo = lo[i];
-		ci[i].g_hi = hi[i];
-		ci[i].share = true;
-	}
+		ci[i] = (CompactIn) {.d = ci[i].d,.part = ci[i].part,.dir = ci[i].dir,.ngranules = ci[i].ngranules,.dead = ci[i].dead,.cx = ci[i].cx,.g_lo = lo[i],.g_hi = hi[i],.share = true};
 	result = write_outputs(rel, part_id, ci, nin, spec, cut, bounds_hold, false, true, false, &hc, NULL, SIFT_PAG_BUDGET_SLACK, res, &rel_ext, &nrel, &mem, &written, nout) ? SIFT_COMPACT_PAR_DONE : SIFT_COMPACT_PAR_UNSETTLED;
 	if (*nout > out_cap)
 	{
@@ -813,7 +809,7 @@ any_packed_slot(const CompactIn *in, int ngens)
  */
 static bool
 compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec, const SiftCompactCut *cut, FullTransactionId horizon,
-			   bool join_only, bool keep_level, SiftCompactResult *res, SiftMemTracker *mem, SiftPartDesc **out_uncommitted, int *nout_uncommitted)
+			   bool join_only, bool keep_level, SiftCompactResult *res, SiftMemTracker *mem, SiftPartDesc **out_uncommitted, int *nout_uncommitted, volatile bool *committed)
 {
 	SiftPartitionEntry entry;
 	SiftPartDesc *parts;
@@ -908,10 +904,7 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 		*nout_uncommitted = 0;
 		return sift_compact_abandon(rel, part_id, out, nout, packed, fold);
 	}
-	e.nadd = nout;
-	e.add_parts = out;
-	e.release = rel_ext;
-	e.nrelease = nrel;
+	e.nadd = nout; e.add_parts = out; e.release = rel_ext; e.nrelease = nrel; e.committed = committed;
 	sift_compact_record_outputs(rel, res, out, nout, delta.n > 0);
 	(void) sift_wal_snapshot_conflict(rel, InvalidBlockNumber, res->stripped);
 	sift_manifest_commit(rel, &e);
@@ -931,13 +924,13 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
  * manifest: the orphan sweep is told to look for them.
  */
 static bool
-compact_budgeted(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec, SiftCompactCut cut, FullTransactionId horizon, bool join_only,
-				 bool keep_level, SiftCompactResult *res)
+compact_budgeted(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec, SiftCompactCut cut, FullTransactionId horizon, bool join_only, bool keep_level, SiftCompactResult *res)
 {
 	SiftMemTracker mem;
 	MemoryContext old;
 	SiftPartDesc *volatile out_uncommitted = NULL;
 	int volatile nout_uncommitted = 0;
+	volatile bool committed = false;
 	bool		done;
 
 	sift_host_pin_heap();
@@ -946,16 +939,22 @@ compact_budgeted(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64
 	PG_TRY();
 	{
 		done = compact_online(rel, part_id, key_lo, gens, ngens, spec, &cut, horizon, join_only, keep_level, res, &mem,
-							  (SiftPartDesc **) &out_uncommitted, (int *) &nout_uncommitted);
+							  (SiftPartDesc **) &out_uncommitted, (int *) &nout_uncommitted, &committed);
 	}
 	PG_CATCH();
 	{
+		MemoryContextSwitchTo(old);
+		ErrorData *edata = CopyErrorData();
+		FlushErrorState();
 		HOLD_INTERRUPTS();
-		sift_compact_release_outputs_quiet(rel, part_id, out_uncommitted, nout_uncommitted);
-		if (nout_uncommitted == 0)
-			sift_fsm_note_orphans(&rel->rd_locator);
+		if (!committed)
+		{
+			sift_compact_release_outputs_quiet(rel, part_id, out_uncommitted, nout_uncommitted);
+			if (nout_uncommitted == 0)
+				sift_fsm_note_orphans(&rel->rd_locator);
+		}
 		RESUME_INTERRUPTS();
-		PG_RE_THROW();
+		ReThrowError(edata);
 	}
 	PG_END_TRY();
 	SIFT_COMPACT_NOTE(res, join_only, done);

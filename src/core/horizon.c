@@ -4,26 +4,38 @@
 #include "core/host.h"
 
 #include "access/transam.h"
+#include "access/xact.h"
 #include "miscadmin.h"
 #include "storage/lock.h"
 #include "storage/proc.h"
 #include "storage/procarray.h"
 
 #include "core/catname.h"
+#include "core/dispatch.h"
 #include "core/horizon.h"
 #include "core/part_lock.h"
 
-#define MAX_VACUUM_READ_HOLDS 32
+#define MAX_VACUUM_READ_HOLDS	32
+#define MAX_VACUUM_HOLD_FRAMES	32
+
+typedef struct VacuumHoldFrame
+{
+	SubTransactionId subxid;
+	bool		is_pin;
+} VacuumHoldFrame;
 
 typedef struct VacuumReadHold
 {
 	LockRelId	lock_rel;
 	uint32		depth;
+	uint32		pin_depth;
 	FullTransactionId fence;
-	bool		block_all;
+	uint32		nframes;
+	VacuumHoldFrame frames[MAX_VACUUM_HOLD_FRAMES];
 } VacuumReadHold;
 
 static VacuumReadHold vacuum_holds[MAX_VACUUM_READ_HOLDS];
+static bool horizon_callbacks_registered;
 
 static bool
 lockrel_eq(LockRelId a, LockRelId b)
@@ -64,6 +76,57 @@ sift_horizon_removable(Relation index, FullTransactionId xid)
 }
 
 static void
+horizon_xact_cb(XactEvent event, void *arg pg_attribute_unused())
+{
+	if (sift_xact_is_end(event))
+		memset(vacuum_holds, 0, sizeof(vacuum_holds));
+}
+
+static void
+horizon_subxact_cb(SubXactEvent event, SubTransactionId mySubid, SubTransactionId parentSubid, void *arg pg_attribute_unused())
+{
+	if (event == SUBXACT_EVENT_ABORT_SUB)
+	{
+		for (int i = 0; i < MAX_VACUUM_READ_HOLDS; i++)
+		{
+			VacuumReadHold *h = &vacuum_holds[i];
+			uint32		kept = 0;
+
+			if (h->depth == 0)
+				continue;
+			for (uint32 k = 0; k < h->nframes && k < MAX_VACUUM_HOLD_FRAMES; k++)
+			{
+				if (h->frames[k].subxid == mySubid)
+				{
+					if (h->depth > 0)
+						h->depth--;
+					if (h->frames[k].is_pin && h->pin_depth > 0)
+						h->pin_depth--;
+				}
+				else if (kept < MAX_VACUUM_HOLD_FRAMES)
+					h->frames[kept++] = h->frames[k];
+			}
+			h->nframes = kept;
+			if (h->depth == 0)
+				*h = (VacuumReadHold) {0};
+		}
+	}
+	else if (event == SUBXACT_EVENT_COMMIT_SUB)
+	{
+		for (int i = 0; i < MAX_VACUUM_READ_HOLDS; i++)
+		{
+			VacuumReadHold *h = &vacuum_holds[i];
+
+			if (h->depth == 0)
+				continue;
+			for (uint32 k = 0; k < h->nframes; k++)
+				if (h->frames[k].subxid == mySubid)
+					h->frames[k].subxid = parentSubid;
+		}
+	}
+}
+
+static void
 vacuum_read_acquire(Relation index, bool pin_existing)
 {
 	LOCKTAG		tag;
@@ -75,20 +138,32 @@ vacuum_read_acquire(Relation index, bool pin_existing)
 	{
 		h = hold_find(lr, false);
 		if (h != NULL)
-			h->depth = 0;
+			*h = (VacuumReadHold) {0};
 	}
 	LockPage(index, SIFT_F2_VACUUM_READ_LOCK_BLKNO, ShareLock);
+	sift_xact_touch();
+	if (!horizon_callbacks_registered)
+	{
+		sift_xact_callback(horizon_xact_cb, NULL);
+		sift_subxact_callback(horizon_subxact_cb, NULL);
+		horizon_callbacks_registered = true;
+	}
 	h = hold_find(lr, true);
 	if (h == NULL)
 		return;
 	if (h->depth == 0)
 	{
-		h->block_all = pin_existing;
+		h->pin_depth = 0;
+		h->nframes = 0;
 		h->fence = pin_existing ? InvalidFullTransactionId : sift_horizon(index);
 	}
-	else if (pin_existing)
-		h->block_all = true;
+	else if (!pin_existing && !FullTransactionIdIsValid(h->fence))
+		h->fence = sift_horizon(index);
 	h->depth++;
+	if (pin_existing)
+		h->pin_depth++;
+	if (h->nframes < MAX_VACUUM_HOLD_FRAMES)
+		h->frames[h->nframes++] = (VacuumHoldFrame) {.subxid = GetCurrentSubTransactionId(),.is_pin = pin_existing};
 }
 
 void
@@ -103,13 +178,43 @@ sift_horizon_vacuum_read_pin(Relation index)
 	vacuum_read_acquire(index, true);
 }
 
+static void
+vacuum_read_release(LockRelId lr, bool prefer_pin)
+{
+	VacuumReadHold *h = hold_find(lr, false);
+
+	if (h == NULL || h->depth == 0)
+		return;
+	h->depth--;
+	if (h->nframes > 0)
+	{
+		uint32		idx = h->nframes - 1;
+
+		if (prefer_pin && h->pin_depth > 0)
+		{
+			for (uint32 k = h->nframes; k > 0; k--)
+				if (h->frames[k - 1].is_pin)
+				{
+					idx = k - 1;
+					break;
+				}
+		}
+		if (h->frames[idx].is_pin && h->pin_depth > 0)
+			h->pin_depth--;
+		if (idx + 1 < h->nframes)
+			memmove(&h->frames[idx], &h->frames[idx + 1], (h->nframes - idx - 1) * sizeof(VacuumHoldFrame));
+		h->nframes--;
+	}
+	else if (h->pin_depth > h->depth)
+		h->pin_depth = h->depth;
+	if (h->depth == 0)
+		*h = (VacuumReadHold) {0};
+}
+
 void
 sift_horizon_vacuum_read_end(Relation index)
 {
-	VacuumReadHold *h = hold_find(index->rd_lockInfo.lockRelId, false);
-
-	if (h != NULL && h->depth > 0)
-		h->depth--;
+	vacuum_read_release(index->rd_lockInfo.lockRelId, false);
 	UnlockPage(index, SIFT_F2_VACUUM_READ_LOCK_BLKNO, ShareLock);
 }
 
@@ -117,10 +222,8 @@ void
 sift_horizon_vacuum_read_end_lockrel(LockRelId lock_rel)
 {
 	LOCKTAG		tag;
-	VacuumReadHold *h = hold_find(lock_rel, false);
 
-	if (h != NULL && h->depth > 0)
-		h->depth--;
+	vacuum_read_release(lock_rel, true);
 	SET_LOCKTAG_PAGE(tag, lock_rel.dbId, lock_rel.relId, SIFT_F2_VACUUM_READ_LOCK_BLKNO);
 	if (LockHeldByMe(&tag, ShareLock, false))
 		LockRelease(&tag, ShareLock, false);
@@ -173,7 +276,7 @@ sift_horizon_vacuum_reading_other(Relation index, FullTransactionId *self_fence)
 	{
 		const VacuumReadHold *h = hold_find(index->rd_lockInfo.lockRelId, false);
 
-		if (h == NULL || h->depth == 0 || h->block_all || !FullTransactionIdIsValid(h->fence))
+		if (h == NULL || h->depth == 0 || h->pin_depth > 0 || !FullTransactionIdIsValid(h->fence))
 			return true;
 		*self_fence = h->fence;
 		return false;

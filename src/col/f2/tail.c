@@ -639,7 +639,7 @@ refresh_scopes_below(Relation rel, const Tail *t, BlockNumber high_water)
 static bool
 relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, MemoryContext pass, bool skip_scope)
 {
-	SiftColMetaPageData meta = sift_col_meta_read(rel);
+	SiftColMetaPageData meta;
 	Tail		t;
 	MemoryContext move = sift_mem_allocset_create(pass, "sift tail move");
 	MemoryContext old = MemoryContextSwitchTo(move);
@@ -652,6 +652,7 @@ relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, 
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
 	{
+		meta = sift_col_meta_read(rel);
 		MemoryContextSwitchTo(pass);
 		t = collect(rel, &meta, slab_run_start(rel, meta.high_water));
 		MemoryContextSwitchTo(move);

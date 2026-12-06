@@ -77,6 +77,7 @@ typedef struct Change
 	uint64		key_cut;		/* the generation from which the parts are in that key, when the change moves the key of the metapage */
 	int			key_lists;		/* the lists of partitions it writes again, and the least generation of a part they hold (0: a partition it changes and does not list) */
 	uint64		key_least_gen;
+	volatile bool *committed;	/* set to true as soon as WAL commit succeeds */
 } Change;
 
 #define PLIST(p)	((SiftPartListPageData *) SiftPageGetData(p))

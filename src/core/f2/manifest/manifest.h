@@ -293,7 +293,8 @@ typedef struct SiftManifestEdit
 	const SiftManifestScopeRef *update_scopes;	/* swapped into the metapage by scope_ord in the same record */
 	int			nupdate_scopes;
 	const SiftManifestScopeRef *expect_scopes;	/* NULL, or nupdate_scopes refs that must match current scope dir (for online tail moves) */
-	bool	   *scope_applied;	/* if non-NULL with expect_scopes, set to whether every expected ref matched */
+	volatile bool *scope_applied;	/* if non-NULL with expect_scopes, set to whether every expected ref matched */
+	volatile bool *committed;	/* if non-NULL, set to true as soon as WAL commit succeeds */
 	bool		relist_scopes;	/* rewrite the scope directory chain in place even if refs are unchanged (for slab rehoming) */
 	const struct SiftManifestProjUpdate *update_projs;	/* the projection directory changed in the same record (core/f2/proj.h); the parts the edit drops take their projection parts with them */
 	const SiftTierPartRef *set_tier;	/* added to the tier directory, or replacing the ref of their part_gen, in the same record */

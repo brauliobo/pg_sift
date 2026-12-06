@@ -68,7 +68,7 @@ extern bool sift_f2s_buildable(Relation heap, Relation rel, SiftF2Store *store, 
 extern SiftManifestScopeRef sift_f2s_build_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, Snapshot snap);
 /* one(...) in a memory context of its own: the reference to the part it wrote is all that stays */
 extern SiftManifestScopeRef sift_f2s_build_scratch(ScopeBuilder one, Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, Snapshot snap);
-extern bool sift_f2s_commit_scopes(Relation rel, SiftManifestScopeRef *refs, int nrefs);
+extern bool sift_f2s_commit_scopes(Relation rel, SiftManifestScopeRef *refs, int nrefs, volatile bool *committed);
 extern SiftManifestScopeRef *sift_f2s_expect_refs(Relation rel, int nscope);
 extern bool sift_f2s_commit_scopes_cas(Relation rel, SiftManifestScopeRef *refs, const SiftManifestScopeRef *expect, int nrefs);
 /* What the decisions of a build read of the leaves: whether each reads as the cubes need, and its rows, NULLs and zones; of the parts, or of the rows a build is about to write */

@@ -274,43 +274,53 @@ later_of(SiftMaintStep a, SiftMaintStep b)
 	return a == SIFT_MSTEP_DEFERRED ? a : b;
 }
 
+static SiftManifestRead
+maint_read_all(Relation rel)
+{
+	return sift_manifest_read_range(rel, NULL, NULL);
+}
+
 /* The claimed partitions, compacted at the claim's tier; a claim of the whole relation (part_id 0) ends its step after the first partition that wrote or dropped parts, and seals only that one, so that one snapshot never holds the xmin horizon over all of them */
 static SiftMaintStep
-compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim, const SiftManifestRead *mr, FullTransactionId horizon, SiftCompactCut cut, MemoryContext cx, uint64 *written, bool *progress, bool backpressure)
+compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim, FullTransactionId horizon, SiftCompactCut cut, MemoryContext cx, uint64 *written, bool *progress, bool backpressure)
 {
 	const bool	scoped = sift_f2_scoped(rel);
 	bool		refreshed = false;
 	SiftMaintStep r = SIFT_MSTEP_DONE;
 	uint64		sealed = claim->part_id;
+	volatile int nparts = 0;
 
 	if (backpressure && claim->tier >= SIFT_TIER_P2)
 		return SIFT_MSTEP_DEFERRED;
 	(void) sift_fsm_reclaim(rel);
-	if (scoped)
-		sift_horizon_vacuum_read_begin(rel);
+	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
 	{
-		for (int i = 0; i < mr->n && r != SIFT_MSTEP_MORE; i++)
-			if (claimed(claim, &mr->entries[i]))
+		SiftManifestRead mr = maint_read_all(rel);
+
+		nparts = mr.n;
+		for (int i = 0; i < mr.n && r != SIFT_MSTEP_MORE; i++)
+			if (claimed(claim, &mr.entries[i]))
 			{
 				uint64		before = *written;
 				bool		here = false;
 
-				if (claim->tier < SIFT_TIER_P2 && sift_f2_vac_compact_tier(&mr->entries[i]) >= SIFT_TIER_P2 &&
+				if (claim->tier < SIFT_TIER_P2 && sift_f2_vac_compact_tier(&mr.entries[i]) >= SIFT_TIER_P2 &&
 					!sift_f2_l0_crowded(rel) && sift_worker_paced() && sift_pacer_defer(SIFT_TIER_P2, RelationGetRelid(rel)))
 				{
 					r = later_of(r, SIFT_MSTEP_DEFERRED);
 					continue;
 				}
-				r = later_of(r, sift_f2_vac_compact_partition(rel, spec, &mr->entries[i], horizon, cut, cx, UINT64_MAX, written, claim, false, backpressure, &here));
+				r = later_of(r, sift_f2_vac_compact_partition(rel, spec, &mr.entries[i], horizon, cut, cx, UINT64_MAX, written, claim, false, backpressure, &here));
 				*progress |= here;
 				if (claim->part_id == 0 && (*written > before || here))
 				{
-					sealed = mr->entries[i].part_id;
-					if (i + 1 < mr->n)
+					sealed = mr.entries[i].part_id;
+					if (i + 1 < mr.n)
 						r = SIFT_MSTEP_MORE;
 				}
 			}
+		pfree(mr.entries);
 		if (*written > 0 || *progress)
 		{
 			sift_f2_vac_seal_parts(rel, horizon, sealed);
@@ -326,16 +336,14 @@ compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *
 	PG_FINALLY();
 	{
 		if (scoped)
-		{
 			sift_f2s_bridge_clear_rel(rel);
-			sift_horizon_vacuum_read_end(rel);
-		}
+		sift_horizon_vacuum_read_end(rel);
 	}
 	PG_END_TRY();
 	if (*written > 0 || *progress)
 	{
 		(void) sift_fsm_reclaim(rel);
-		chain_after_compaction(rel, mr->n, refreshed, backpressure);
+		chain_after_compaction(rel, nparts, refreshed, backpressure);
 	}
 	return r;
 }
@@ -361,6 +369,24 @@ job_of(SiftMaintKind kind)
 }
 
 /* One request of a worker for a sift_col index: the kinds it is asked, one partition or one pass of the relation for each */
+static void
+note_pend_del_parts(Relation rel, const SiftMaintClaim *claim)
+{
+	sift_horizon_vacuum_read_begin(rel);
+	PG_TRY();
+	{
+		SiftManifestRead mr = maint_read_all(rel);
+
+		sift_f2_maint_note_parts(rel, mr.entries, mr.n, claimed_wanted, (void *) claim);
+		pfree(mr.entries);
+	}
+	PG_FINALLY();
+	{
+		sift_horizon_vacuum_read_end(rel);
+	}
+	PG_END_TRY();
+}
+
 SiftMaintStep
 sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 {
@@ -371,7 +397,7 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 	SiftCompactCut cut = sift_f2_store_cut(store);
 	int64		hot_cut = cut.at;
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift compaction");
-	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
+	SiftManifestRead mr;
 	SiftTailShrinkResult shrink;
 	uint64		written = 0;
 	SiftMaintStep r = SIFT_MSTEP_DONE;
@@ -387,6 +413,7 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 			case SIFT_MK_SLAB_FLUSH:
 				if (index && !rel->rd_index->indisvalid)
 					break;
+				mr = maint_read_all(rel);
 				for (int i = 0; i < mr.n; i++)
 					if (claimed(claim, &mr.entries[i]) && mr.entries[i].l0_slab_blk != InvalidBlockNumber)
 					{
@@ -394,8 +421,10 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 						sift_vacuum_delay_point();
 						sift_f2_pace_pay();
 					}
+				pfree(mr.entries);
 				break;
 			case SIFT_MK_PEND_DEL_FOLD:
+				mr = maint_read_all(rel);
 				for (int i = 0; i < mr.n; i++)
 					if (claimed(claim, &mr.entries[i]) && mr.entries[i].pend_del_blk != InvalidBlockNumber)
 					{
@@ -403,11 +432,11 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 						sift_vacuum_delay_point();
 						sift_f2_pace_pay();
 					}
-				mr = sift_manifest_read_range(rel, NULL, NULL);
-				sift_f2_maint_note_parts(rel, mr.entries, mr.n, claimed_wanted, (void *) claim);
+				pfree(mr.entries);
+				note_pend_del_parts(rel, claim);
 				break;
 			case SIFT_MK_COMPACT_PART:
-				r = compact_part_step(rel, spec, claim, &mr, horizon, cut, cx, &written, &progress, sift_fsm_quarantine_backpressure(rel));
+				r = compact_part_step(rel, spec, claim, horizon, cut, cx, &written, &progress, sift_fsm_quarantine_backpressure(rel));
 				break;
 			case SIFT_MK_MERGE_PART:
 				if (sift_fsm_quarantine_backpressure(rel))

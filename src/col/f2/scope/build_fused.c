@@ -915,7 +915,7 @@ sift_f2_scope_fuse_finish(SiftF2ScopeFuse *fz, uint8 flags)
 			MemoryContextSwitchTo(prev);
 			MemoryContextDelete(scx);
 		}
-		(void) sift_f2s_commit_scopes(fz->index, refs, nrefs);
+		(void) sift_f2s_commit_scopes(fz->index, refs, nrefs, NULL);
 	}
 	PG_CATCH();
 	{

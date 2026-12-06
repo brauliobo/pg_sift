@@ -608,7 +608,7 @@ refs_extents(Relation rel, const SiftManifestScopeRef *refs, int nrefs, int *nre
 
 /* Publish the new summaries in scope order and release the blocks of the summaries (active or prebuilt) they replace in the same commit; returns true if any old extents were released */
 bool
-sift_f2s_commit_scopes(Relation rel, SiftManifestScopeRef *refs, int nrefs)
+sift_f2s_commit_scopes(Relation rel, SiftManifestScopeRef *refs, int nrefs, volatile bool *committed)
 {
 	int			nrel;
 	SiftExtent *release;
@@ -617,7 +617,7 @@ sift_f2s_commit_scopes(Relation rel, SiftManifestScopeRef *refs, int nrefs)
 		return false;
 	release = replaced_extents(rel, refs, nrefs, &nrel);
 	SIFT_F2_GATE(SIFT_F2_GATE_SCOPE);
-	(void) sift_manifest_commit_directory(rel, &(SiftManifestEdit) {.update_scopes = refs,.nupdate_scopes = nrefs,.release = release,.nrelease = nrel});
+	(void) sift_manifest_commit_directory(rel, &(SiftManifestEdit) {.update_scopes = refs,.nupdate_scopes = nrefs,.committed = committed,.release = release,.nrelease = nrel});
 	sift_f2s_unnamed_named(rel);
 	return nrel > 0;
 }
@@ -652,11 +652,13 @@ scopes_match_expect(Relation rel, const SiftManifestScopeRef *expect, int nrefs)
 
 /* The blocks of summaries that no commit named go back to the free space map */
 static void
-release_made(Relation rel, const SiftManifestScopeRef *refs, int nrefs)
+release_made(Relation rel, SiftManifestScopeRef *refs, int nrefs)
 {
 	int			nmade = 0;
 	SiftExtent *made = refs_extents(rel, refs, nrefs, &nmade);
 
+	for (int i = 0; i < nrefs; i++)
+		refs[i].flags = 0;
 	if (nmade > 0)
 		sift_fsm_release(rel, made, nmade, InvalidFullTransactionId);
 	if (made != NULL)
@@ -664,7 +666,7 @@ release_made(Relation rel, const SiftManifestScopeRef *refs, int nrefs)
 }
 
 void
-sift_f2s_release_made_quiet(Relation rel, const SiftManifestScopeRef *refs, int nrefs)
+sift_f2s_release_made_quiet(Relation rel, SiftManifestScopeRef *refs, int nrefs)
 {
 	if (refs == NULL || nrefs <= 0)
 		return;
@@ -681,46 +683,70 @@ sift_f2s_release_made_quiet(Relation rel, const SiftManifestScopeRef *refs, int 
 }
 
 /* Compare-and-swap variant for concurrent scope refreshes: rejects stale summaries if another refresh committed first */
-bool
-sift_f2s_commit_scopes_cas(Relation rel, SiftManifestScopeRef *refs, const SiftManifestScopeRef *expect, int nrefs)
+static bool
+match_and_collect_expect(Relation rel, const SiftManifestScopeRef *expect, int nrefs, SiftExtent **release_out, int *nrel_out)
 {
-	int			nrel = 0;
-	SiftExtent *volatile release = NULL;
 	volatile bool matched = false;
-	bool		applied = false;
+	SiftExtent *volatile release = NULL;
+	int volatile nrel = 0;
 
-	if (nrefs == 0)
-		return true;
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
 	{
 		matched = scopes_match_expect(rel, expect, nrefs);
 		if (matched)
-			release = refs_extents(rel, expect, nrefs, &nrel);
+			release = refs_extents(rel, expect, nrefs, (int *) &nrel);
 	}
 	PG_FINALLY();
 	{
 		sift_horizon_vacuum_read_end(rel);
 	}
 	PG_END_TRY();
+	*release_out = release;
+	*nrel_out = nrel;
+	return matched;
+}
+
+bool
+sift_f2s_commit_scopes_cas(Relation rel, SiftManifestScopeRef *refs, const SiftManifestScopeRef *expect, int nrefs)
+{
+	int			nrel = 0;
+	SiftExtent *volatile release = NULL;
+	bool		matched = false;
+	volatile bool applied = false;
+	volatile bool committed = false;
+	MemoryContext old_cx = CurrentMemoryContext;
+
+	if (nrefs == 0)
+		return true;
 	PG_TRY();
 	{
+		matched = match_and_collect_expect(rel, expect, nrefs, (SiftExtent **) &release, &nrel);
 		if (matched)
 		{
 			applied = true;
 			SIFT_F2_GATE(SIFT_F2_GATE_SCOPE);
 			(void) sift_manifest_commit_directory(rel, &(SiftManifestEdit) {.update_scopes = refs,.nupdate_scopes = nrefs,.expect_scopes = expect,.scope_applied = &applied,
-				.release = release,.nrelease = nrel});
+				.committed = &committed,.release = release,.nrelease = nrel});
 		}
 		if (!applied)
 			release_made(rel, refs, nrefs);
 	}
 	PG_CATCH();
 	{
+		ErrorData  *edata;
+
+		MemoryContextSwitchTo(old_cx);
+		edata = CopyErrorData();
+		FlushErrorState();
 		HOLD_INTERRUPTS();
-		sift_f2s_release_made_quiet(rel, refs, nrefs);
+		if (!(committed && applied))
+		{
+			sift_f2s_release_made_quiet(rel, refs, nrefs);
+			sift_fsm_note_orphans(&rel->rd_locator);
+		}
 		RESUME_INTERRUPTS();
-		PG_RE_THROW();
+		ReThrowError(edata);
 	}
 	PG_END_TRY();
 	if (release != NULL)
@@ -756,7 +782,9 @@ build_all(Relation heap, Relation rel, ScopeBuilder one, uint8 flags, const Sift
 	Snapshot	snap = RegisterSnapshot(GetLatestSnapshot());
 	SiftManifestScopeRef *refs = palloc(nscope * sizeof(SiftManifestScopeRef));
 	volatile int nrefs = 0;
+	volatile bool committed = false;
 	bool		replaced = false;
+	MemoryContext old_cx = CurrentMemoryContext;
 
 	PG_TRY();
 	{
@@ -772,14 +800,24 @@ build_all(Relation heap, Relation rel, ScopeBuilder one, uint8 flags, const Sift
 			refs[nrefs].flags = flags;
 			nrefs++;
 		}
-		replaced = sift_f2s_commit_scopes(rel, refs, nrefs);
+		replaced = sift_f2s_commit_scopes(rel, refs, nrefs, &committed);
 	}
 	PG_CATCH();
 	{
+		ErrorData  *edata;
+
+		MemoryContextSwitchTo(old_cx);
+		edata = CopyErrorData();
+		FlushErrorState();
 		HOLD_INTERRUPTS();
-		sift_f2s_release_made_quiet(rel, refs, nrefs);
+		if (!committed)
+		{
+			sift_f2s_release_made_quiet(rel, refs, nrefs);
+			if (nrefs > 0)
+				sift_fsm_note_orphans(&rel->rd_locator);
+		}
 		RESUME_INTERRUPTS();
-		PG_RE_THROW();
+		ReThrowError(edata);
 	}
 	PG_END_TRY();
 	UnregisterSnapshot(snap);

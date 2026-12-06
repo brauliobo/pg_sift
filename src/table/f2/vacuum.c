@@ -824,57 +824,64 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 		vac_open_indexes(rel, RowExclusiveLock, &vc.nindexes, &vc.indexes);
 		vc.stats = palloc0(sizeof(IndexBulkDeleteResult *) * Max(vc.nindexes, 1));
 		sift_horizon_vacuum_read_begin(rel);
-		sift_stage_flush(rel);
-		mr = sift_manifest_read_range(rel, NULL, NULL);
-		sift_f2_vacuum_progress_total(rel);
-		vc.nblocks = RelationGetNumberOfBlocks(rel);
-		for (int i = 0; i < mr.n; i++)
-			vc.parts_total += (int) mr.entries[i].nparts;
-		uint32		seen_orphans = 0;
-		bool		already_swept;
-
-		collect_all(&vc, store, &mr, oldest_fx, raw_oldest_fx, aggressive);
-		sift_f2_vacuum_progress_scanned(1, 1);
-		if (vc.ntids > 0 && vc.nindexes > 0)
-			vc.orphan_prep = sift_tbl_vm_orphan_prep(rel, raw_oldest_fx, &seen_orphans);
-		flush_batch(&vc);
-		already_swept = sift_tbl_vm_orphan_prep_complete(vc.orphan_prep);
-		sift_tbl_vm_orphan_prep_free(vc.orphan_prep);
-		vc.orphan_prep = NULL;
-		if (vc.tids != NULL)
-			drop_tids(&vc);
-		sift_f2_vacuum_progress_phase(PROGRESS_VACUUM_PHASE_VACUUM_HEAP);
-		if (aggressive)
-			sift_tbl_rowlock_clear_lockers(rel);
-		cutoffs.OldestMxact = sift_tbl_rowlock_vacuum_mxid(rel, cutoffs.OldestMxact);
-		if (truncate && !sift_maint_standby_streams() && !sift_fsm_scanned_here(rel) &&
-			ConditionalLockRelation(rel, AccessExclusiveLock))
+		PG_TRY();
 		{
-			(void) sift_fsm_reclaim_exclusive(rel);
-			UnlockRelation(rel, AccessExclusiveLock);
-		}
-		settle_all(rel, store, &mr, &cutoffs, oldest_fx, raw_oldest_fx, target_fx, aggressive, vc.nblocks, elevel);
-		sift_f2_tier_maintain(rel, store, oldest_fx);
-		sift_tbl_vm_vacuum(rel, raw_oldest_fx, freeze_fx, vc.indexes, vc.nindexes, vc.stats, bstrategy, already_swept, seen_orphans);
-		sift_f2_vacuum_progress_phase(PROGRESS_VACUUM_PHASE_INDEX_CLEANUP);
-		sift_f2_vacuum_progress_indexes(vc.nindexes, 0);
-		for (int i = 0; i < vc.nindexes; i++)
-		{
-			IndexVacuumInfo ivinfo = {.index = vc.indexes[i],.heaprel = rel,.estimated_count = true,.message_level = DEBUG2,.strategy = bstrategy,
-			.num_heap_tuples = (double) (sift_col_meta_read(rel).total_rows)};
+			uint32		seen_orphans = 0;
+			bool		already_swept;
 
-			vc.stats[i] = index_vacuum_cleanup(&ivinfo, vc.stats[i]);
-			sift_f2_vacuum_progress_indexes(vc.nindexes, i + 1);
+			sift_stage_flush(rel);
+			mr = sift_manifest_read_range(rel, NULL, NULL);
+			sift_f2_vacuum_progress_total(rel);
+			vc.nblocks = RelationGetNumberOfBlocks(rel);
+			for (int i = 0; i < mr.n; i++)
+				vc.parts_total += (int) mr.entries[i].nparts;
+			collect_all(&vc, store, &mr, oldest_fx, raw_oldest_fx, aggressive);
+			sift_f2_vacuum_progress_scanned(1, 1);
+			if (vc.ntids > 0 && vc.nindexes > 0)
+				vc.orphan_prep = sift_tbl_vm_orphan_prep(rel, raw_oldest_fx, &seen_orphans);
+			flush_batch(&vc);
+			already_swept = sift_tbl_vm_orphan_prep_complete(vc.orphan_prep);
+			sift_tbl_vm_orphan_prep_free(vc.orphan_prep);
+			vc.orphan_prep = NULL;
+			if (vc.tids != NULL)
+				drop_tids(&vc);
+			sift_f2_vacuum_progress_phase(PROGRESS_VACUUM_PHASE_VACUUM_HEAP);
+			if (aggressive)
+				sift_tbl_rowlock_clear_lockers(rel);
+			cutoffs.OldestMxact = sift_tbl_rowlock_vacuum_mxid(rel, cutoffs.OldestMxact);
+			if (truncate && !sift_maint_standby_streams() && !sift_fsm_scanned_here(rel) &&
+				ConditionalLockRelation(rel, AccessExclusiveLock))
+			{
+				(void) sift_fsm_reclaim_exclusive(rel);
+				UnlockRelation(rel, AccessExclusiveLock);
+			}
+			settle_all(rel, store, &mr, &cutoffs, oldest_fx, raw_oldest_fx, target_fx, aggressive, vc.nblocks, elevel);
+			sift_f2_tier_maintain(rel, store, oldest_fx);
+			sift_tbl_vm_vacuum(rel, raw_oldest_fx, freeze_fx, vc.indexes, vc.nindexes, vc.stats, bstrategy, already_swept, seen_orphans);
+			sift_f2_vacuum_progress_phase(PROGRESS_VACUUM_PHASE_INDEX_CLEANUP);
+			sift_f2_vacuum_progress_indexes(vc.nindexes, 0);
+			for (int i = 0; i < vc.nindexes; i++)
+			{
+				IndexVacuumInfo ivinfo = {.index = vc.indexes[i],.heaprel = rel,.estimated_count = true,.message_level = DEBUG2,.strategy = bstrategy,
+				.num_heap_tuples = (double) (sift_col_meta_read(rel).total_rows)};
+
+				vc.stats[i] = index_vacuum_cleanup(&ivinfo, vc.stats[i]);
+				sift_f2_vacuum_progress_indexes(vc.nindexes, i + 1);
+			}
+			vac_close_indexes(vc.nindexes, vc.indexes, NoLock);
+			(void) sift_proj_refresh(rel, store);
+			if (store->nscopes > 0)
+				(void) sift_f2_scope_refresh(rel);
+			sift_f2_vacuum_progress_phase(PROGRESS_VACUUM_PHASE_FINAL_CLEANUP);
+			new_oldest = recompute_oldest(rel, oldest_fx);
+			store_oldest_active(rel, new_oldest, oldest_fx);
+			update_relstats(rel, new_oldest, &cutoffs);
 		}
-		vac_close_indexes(vc.nindexes, vc.indexes, NoLock);
-		(void) sift_proj_refresh(rel, store);
-		if (store->nscopes > 0)
-			(void) sift_f2_scope_refresh(rel);
-		sift_f2_vacuum_progress_phase(PROGRESS_VACUUM_PHASE_FINAL_CLEANUP);
-		new_oldest = recompute_oldest(rel, oldest_fx);
-		store_oldest_active(rel, new_oldest, oldest_fx);
-		update_relstats(rel, new_oldest, &cutoffs);
-		sift_horizon_vacuum_read_end(rel);
+		PG_FINALLY();
+		{
+			sift_horizon_vacuum_read_end(rel);
+		}
+		PG_END_TRY();
 		sift_f2_vacuum_progress_phase(PROGRESS_VACUUM_PHASE_TRUNCATE);
 		sift_fsm_reclaim(rel);
 		if (truncate)

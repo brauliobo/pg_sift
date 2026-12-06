@@ -316,6 +316,58 @@ SELECT sift._test_f2_sweep('sb_tiny_i') = 0 AS sweep1_gave_up_over_50pct;
 SELECT sift._test_f2_sweep('sb_tiny_i') >= 32 AS sweep2_recovered_over_50pct;
 SELECT count(*) = 0 AS tiny_clean_after_sweep2 FROM sift.check('sb_tiny_i', true);
 
+-- ============================================================================
+-- 5. Scope refresh failure cleanup (no XX002 duplicate release / ErrorContext abort)
+-- ============================================================================
+INSERT INTO sb_facts
+SELECT 400000 + i,
+       1 + (i % 600),
+       DATE '2025-11-01' + (i % 10),
+       (i % 20) + 1,
+       1.0,
+       md5((400000 + i)::text)
+FROM generate_series(1, 100) i;
+SELECT pg_temp.sb_flush_slabs() IS NOT NULL AS pre_fail_flush_1;
+
+-- Pre-commit failure (manifest_reserve) inside subxact: no double release, no ErrorContext crash
+UPDATE sb_groups SET group_id = 99 WHERE entity_id = 1;
+DO $$
+BEGIN
+	SET LOCAL sift.test_dsm_fail = 'manifest_reserve';
+	PERFORM sift._test_f2_scope_refresh('sb_facts_idx');
+	RAISE EXCEPTION 'expected manifest_reserve error';
+EXCEPTION
+	WHEN disk_full THEN
+		NULL;
+END $$;
+
+-- Populate SHM snapshot, insert another batch, then inject post-WAL failure (manifest_drop_snap)
+SELECT pg_temp.sb_agg_ok() AS warm_shm_before_post_commit_fail;
+INSERT INTO sb_facts
+SELECT 401000 + i,
+       1 + (i % 600),
+       DATE '2025-11-15' + (i % 10),
+       (i % 20) + 1,
+       1.0,
+       md5((401000 + i)::text)
+FROM generate_series(1, 100) i;
+SELECT pg_temp.sb_flush_slabs() IS NOT NULL AS pre_fail_flush_2;
+UPDATE sb_groups SET group_id = 98 WHERE entity_id = 1;
+
+DO $$
+BEGIN
+	SET LOCAL sift.test_dsm_fail = 'manifest_drop_snap';
+	PERFORM sift._test_f2_scope_refresh('sb_facts_idx');
+	RAISE EXCEPTION 'expected manifest_drop_snap error';
+EXCEPTION
+	WHEN insufficient_resources THEN
+		NULL;
+END $$;
+
+SELECT sift._test_f2_scope_refresh('sb_facts_idx') >= 0 AS refresh_ok_after_dsm_fail;
+SELECT count(*) = 0 AS clean_after_dsm_fail FROM sift.check('sb_facts_idx', true);
+SELECT pg_temp.sb_agg_ok() AS parity_after_dsm_fail;
+
 DROP TABLE sb_tiny, sb_metrics, sb_facts, sb_groups;
 RESET max_parallel_maintenance_workers;
 RESET max_parallel_workers_per_gather;

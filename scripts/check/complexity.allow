@@ -30,7 +30,7 @@ manifest-unbounded	src/col/f2/rel.c	1	ALTER INDEX asks whether the index holds a
 manifest-unbounded	src/col/f2/tail.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/tier/check.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/tier/maint.c	2	maintenance or inspection of a whole relation
-manifest-unbounded	src/col/f2/vacuum/maint.c	2	maintenance or inspection of a whole relation
+manifest-unbounded	src/col/f2/vacuum/maint.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/vacuum/run.c	3	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/write.c	3	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/part/format.c	1	maintenance or inspection of a whole relation

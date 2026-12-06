@@ -152,10 +152,10 @@ extern void sift_compact_release_part(const SiftPart *part, SiftExtent **rel_ext
 extern int	sift_compact_release_packed_pages(Relation rel, uint64 part_id, const char *base, Size stride, int ngens, SiftExtent *out);
 
 /* The output parts given back at once, as no manifest ever held them; the deletion vector an output carried over, which is replaced */
-extern void sift_compact_release_outputs(Relation rel, uint64 part_id, const SiftPartDesc *out, int nout);
-extern void sift_compact_release_outputs_quiet(Relation rel, uint64 part_id, const SiftPartDesc *out, int nout);
+extern void sift_compact_release_outputs(Relation rel, uint64 part_id, SiftPartDesc *out, int nout);
+extern void sift_compact_release_outputs_quiet(Relation rel, uint64 part_id, SiftPartDesc *out, int nout);
 /* The compaction gives up under its locks: the outputs and what the fold wrote go back, nothing was committed; false */
-extern bool sift_compact_abandon(Relation rel, uint64 part_id, const SiftPartDesc *out, int nout, bool packed, void *fold);
+extern bool sift_compact_abandon(Relation rel, uint64 part_id, SiftPartDesc *out, int nout, bool packed, void *fold);
 extern void sift_compact_release_outputs_dv(Relation rel, const SiftPartDesc *out);
 
 /* The slack of the cubes of the outputs of the parts gens: the share of SIFT_PAG_BUDGET_SLACK their live rows are of the partition's (col/f2/preagg/v2.h) */

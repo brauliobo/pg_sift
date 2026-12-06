@@ -450,7 +450,7 @@ append_slab(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const
 
 /* The part goes to the manifest while the partition is still the one its rows were routed to; false, the part given back, when a split or a merge changed it */
 static bool
-commit_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, const uint8 *key_hi, SiftPartDesc *d)
+commit_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, const uint8 *key_hi, SiftPartDesc *d, volatile bool *committed)
 {
 	SiftPartitionEntry now;
 
@@ -459,7 +459,8 @@ commit_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, const uint8 *key_h
 		sift_compact_release_outputs(rel, p->part_id, d, 1);
 		return false;
 	}
-	sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = p->part_id,.key_lo = p->key_lo,.add_parts = d,.nadd = 1,.key_sig = sift_f2_spec_key_sig(&st->spec)});
+	sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = p->part_id,.key_lo = p->key_lo,.add_parts = d,.nadd = 1,
+		.key_sig = sift_f2_spec_key_sig(&st->spec),.committed = committed});
 	sift_part_page_unlock(rel, p->part_id, ExclusiveLock);
 	return true;
 }
@@ -477,7 +478,9 @@ write_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, const uint8 *key_hi
 	SiftRows	r;
 	SiftPartDesc d = {0};
 	volatile bool written = false;
-	bool		committed = false;
+	volatile bool committed = false;
+	bool		applied = false;
+	MemoryContext old_cx;
 
 	sift_rowbuf_sort(p->rb, &st->spec);
 	sift_rowbuf_cluster(p->rb, &st->spec, tier);
@@ -486,21 +489,27 @@ write_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, const uint8 *key_hi
 	SIFT_L0_NOTE_IF(level > 0, SIFT_L0_EV_DIRECT_L1);
 	d = sift_part_write_rows(rel, (uint32) p->part_id, sift_manifest_new_gen(rel, 1), level, tier, &r);
 	written = true;
+	old_cx = CurrentMemoryContext;
 	PG_TRY();
 	{
-		committed = commit_part(rel, st, p, key_hi, &d);
+		applied = commit_part(rel, st, p, key_hi, &d, &committed);
 		written = false;
 	}
 	PG_CATCH();
 	{
+		ErrorData  *edata;
+
+		MemoryContextSwitchTo(old_cx);
+		edata = CopyErrorData();
+		FlushErrorState();
 		HOLD_INTERRUPTS();
-		if (written)
+		if (written && !committed)
 			sift_compact_release_outputs_quiet(rel, p->part_id, &d, 1);
 		RESUME_INTERRUPTS();
-		PG_RE_THROW();
+		ReThrowError(edata);
 	}
 	PG_END_TRY();
-	return committed ? SIFT_L0_APPENDED : SIFT_L0_MOVED;
+	return applied ? SIFT_L0_APPENDED : SIFT_L0_MOVED;
 }
 
 /*

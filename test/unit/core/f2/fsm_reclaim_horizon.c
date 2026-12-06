@@ -15,12 +15,14 @@
 #undef snprintf
 #undef qsort
 
+#include "access/xact.h"
 #include "catalog/pg_class.h"
 #include "catalog/index.h"
 #include "storage/bufmgr.h"
 #include "storage/lock.h"
 #include "storage/proc.h"
 #include "utils/rel.h"
+#include "core/dispatch.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
@@ -31,6 +33,66 @@ static bool mock_other_vac_read = false;
 static bool mock_self_vac_share = false;
 static bool mock_self_vac_excl = false;
 static int mock_lock_count = 0;
+static int mock_xlog_finishes = 0;
+static SubTransactionId mock_subxid = 1;
+static XactCallback mock_xact_cb = NULL;
+static void *mock_xact_arg = NULL;
+static SubXactCallback mock_subxact_cb = NULL;
+static void *mock_subxact_arg = NULL;
+
+typedef struct MockShareLock
+{
+	Oid			relId;
+	int			count;
+} MockShareLock;
+
+static MockShareLock mock_share_locks[64];
+
+static void
+mock_share_locks_reset(void)
+{
+	memset(mock_share_locks, 0, sizeof(mock_share_locks));
+	mock_self_vac_share = false;
+	mock_lock_count = 0;
+}
+
+static int *
+mock_share_slot(Oid relId, bool create)
+{
+	int			free_i = -1;
+
+	for (int i = 0; i < 64; i++)
+	{
+		if (mock_share_locks[i].count > 0 && mock_share_locks[i].relId == relId)
+			return &mock_share_locks[i].count;
+		if (mock_share_locks[i].count == 0 && free_i < 0)
+			free_i = i;
+	}
+	if (!create || free_i < 0)
+		return NULL;
+	mock_share_locks[free_i].relId = relId;
+	return &mock_share_locks[free_i].count;
+}
+
+void
+sift_xact_callback(XactCallback fn, void *arg)
+{
+	mock_xact_cb = fn;
+	mock_xact_arg = arg;
+}
+
+void
+sift_subxact_callback(SubXactCallback fn, void *arg)
+{
+	mock_subxact_cb = fn;
+	mock_subxact_arg = arg;
+}
+
+SubTransactionId
+GetCurrentSubTransactionId(void)
+{
+	return mock_subxid;
+}
 
 static FormData_pg_class mock_heap_rel = {.relkind = RELKIND_RELATION};
 static FormData_pg_class mock_idx_rel = {.relkind = RELKIND_INDEX};
@@ -83,15 +145,21 @@ GlobalVisCheckRemovableFullXid(Relation rel, FullTransactionId xid)
 bool
 LockHeldByMe(const LOCKTAG *locktag, LOCKMODE lockmode, bool sessionLock)
 {
-	(void) locktag;
 	(void) sessionLock;
-	return lockmode == ShareLock ? mock_self_vac_share : mock_self_vac_excl;
+	if (lockmode != ShareLock)
+		return mock_self_vac_excl;
+	if (locktag != NULL)
+	{
+		int		   *cnt = mock_share_slot((Oid) locktag->locktag_field2, false);
+
+		return cnt != NULL && *cnt > 0;
+	}
+	return mock_self_vac_share;
 }
 
 LockAcquireResult
 LockAcquire(const LOCKTAG *locktag, LOCKMODE lockmode, bool sessionLock, bool dontWait)
 {
-	(void) locktag;
 	(void) sessionLock;
 	if (lockmode == ExclusiveLock)
 	{
@@ -99,6 +167,13 @@ LockAcquire(const LOCKTAG *locktag, LOCKMODE lockmode, bool sessionLock, bool do
 			return LOCKACQUIRE_NOT_AVAIL;
 		mock_self_vac_excl = true;
 		return LOCKACQUIRE_OK;
+	}
+	if (locktag != NULL)
+	{
+		int		   *cnt = mock_share_slot((Oid) locktag->locktag_field2, true);
+
+		if (cnt != NULL)
+			(*cnt)++;
 	}
 	mock_self_vac_share = true;
 	mock_lock_count++;
@@ -108,12 +183,18 @@ LockAcquire(const LOCKTAG *locktag, LOCKMODE lockmode, bool sessionLock, bool do
 bool
 LockRelease(const LOCKTAG *locktag, LOCKMODE lockmode, bool sessionLock)
 {
-	(void) locktag;
 	(void) sessionLock;
 	if (lockmode == ExclusiveLock)
 		mock_self_vac_excl = false;
 	else
 	{
+		if (locktag != NULL)
+		{
+			int		   *cnt = mock_share_slot((Oid) locktag->locktag_field2, false);
+
+			if (cnt != NULL && *cnt > 0)
+				(*cnt)--;
+		}
 		if (mock_lock_count > 0)
 			mock_lock_count--;
 		if (mock_lock_count == 0)
@@ -125,25 +206,31 @@ LockRelease(const LOCKTAG *locktag, LOCKMODE lockmode, bool sessionLock)
 void
 LockPage(Relation relation, BlockNumber blkno, LOCKMODE lockmode)
 {
-	(void) relation;
-	(void) blkno;
-	(void) LockAcquire(NULL, lockmode, false, false);
+	LOCKTAG		tag;
+
+	if (relation != NULL)
+		SET_LOCKTAG_PAGE(tag, relation->rd_lockInfo.lockRelId.dbId, relation->rd_lockInfo.lockRelId.relId, blkno);
+	(void) LockAcquire(relation != NULL ? &tag : NULL, lockmode, false, false);
 }
 
 bool
 ConditionalLockPage(Relation relation, BlockNumber blkno, LOCKMODE lockmode)
 {
-	(void) relation;
-	(void) blkno;
-	return LockAcquire(NULL, lockmode, false, true) == LOCKACQUIRE_OK;
+	LOCKTAG		tag;
+
+	if (relation != NULL)
+		SET_LOCKTAG_PAGE(tag, relation->rd_lockInfo.lockRelId.dbId, relation->rd_lockInfo.lockRelId.relId, blkno);
+	return LockAcquire(relation != NULL ? &tag : NULL, lockmode, false, true) == LOCKACQUIRE_OK;
 }
 
 void
 UnlockPage(Relation relation, BlockNumber blkno, LOCKMODE lockmode)
 {
-	(void) relation;
-	(void) blkno;
-	(void) LockRelease(NULL, lockmode, false);
+	LOCKTAG		tag;
+
+	if (relation != NULL)
+		SET_LOCKTAG_PAGE(tag, relation->rd_lockInfo.lockRelId.dbId, relation->rd_lockInfo.lockRelId.relId, blkno);
+	(void) LockRelease(relation != NULL ? &tag : NULL, lockmode, false);
 }
 
 bool
@@ -345,6 +432,7 @@ GenericXLogFinish(GenericXLogState *state)
 	for (int i = 0; i < mock_xlog_n; i++)
 		memcpy(BufferGetPage(mock_xlog_bufs[i]), mock_xlog_copy[i], BLCKSZ);
 	mock_xlog_n = 0;
+	mock_xlog_finishes++;
 	return 1;
 }
 
@@ -629,11 +717,122 @@ test_rotate_past_unmatured_head(void)
 	}
 }
 
+static void
+test_vacuum_read_subxact_and_aborts(void)
+{
+	FullTransactionId fence = InvalidFullTransactionId;
+
+	mock_other_vac_read = false;
+	mock_share_locks_reset();
+	mock_subxid = 1;
+	mock_next_xid = FullTransactionIdFromEpochAndXid(0, 300);
+	mock_oldest_xid = FullTransactionIdFromEpochAndXid(0, 220);
+
+	/* 40 aborted transactions across distinct relations must not exhaust vacuum_holds[32] */
+	for (Oid r = 1001; r <= 1040; r++)
+	{
+		RelationData rel = mock_rel;
+
+		rel.rd_id = r;
+		rel.rd_lockInfo.lockRelId.relId = r;
+		sift_horizon_vacuum_read_begin(&rel);
+		SIFT_CHECK(!sift_horizon_vacuum_reading_other(&rel, &fence));
+		SIFT_CHECK(FullTransactionIdEquals(fence, FullTransactionIdFromEpochAndXid(0, 220)));
+		SIFT_CHECK(mock_xact_cb != NULL);
+		mock_xact_cb(XACT_EVENT_ABORT, mock_xact_arg);
+		mock_share_locks_reset();
+	}
+
+	/* Nested begin -> pin -> end must clear pin_depth while keeping outer fence */
+	sift_horizon_vacuum_read_begin(&mock_rel);
+	SIFT_CHECK(!sift_horizon_vacuum_reading_other(&mock_rel, &fence));
+	SIFT_CHECK(FullTransactionIdEquals(fence, FullTransactionIdFromEpochAndXid(0, 220)));
+	sift_horizon_vacuum_read_pin(&mock_rel);
+	SIFT_CHECK(sift_horizon_vacuum_reading_other(&mock_rel, &fence));
+	sift_horizon_vacuum_read_end(&mock_rel);
+	SIFT_CHECK(!sift_horizon_vacuum_reading_other(&mock_rel, &fence));
+	SIFT_CHECK(FullTransactionIdEquals(fence, FullTransactionIdFromEpochAndXid(0, 220)));
+
+	/* Subxact abort inside outer hold unwinds only subxact's pin frame */
+	mock_subxid = 2;
+	sift_horizon_vacuum_read_pin(&mock_rel);
+	SIFT_CHECK(sift_horizon_vacuum_reading_other(&mock_rel, &fence));
+	SIFT_CHECK(mock_subxact_cb != NULL);
+	mock_subxact_cb(SUBXACT_EVENT_ABORT_SUB, 2, 1, mock_subxact_arg);
+	UnlockPage(&mock_rel, SIFT_F2_VACUUM_READ_LOCK_BLKNO, ShareLock);
+	mock_subxid = 1;
+	SIFT_CHECK(!sift_horizon_vacuum_reading_other(&mock_rel, &fence));
+	SIFT_CHECK(FullTransactionIdEquals(fence, FullTransactionIdFromEpochAndXid(0, 220)));
+
+	sift_horizon_vacuum_read_end(&mock_rel);
+	SIFT_CHECK(!sift_horizon_vacuum_reading(&mock_rel));
+}
+
+static void
+test_two_page_pinned_rotation_stops_on_wraparound(void)
+{
+	Page		p0 = mock_pages[0].data;
+	Page		p1 = mock_pages[1].data;
+	Page		pq2 = mock_pages[2].data;
+	Page		pq3 = mock_pages[3].data;
+	SiftColMetaPageData *m0;
+	SiftFsmMetaPageData *m1;
+
+	mock_other_vac_read = false;
+	mock_share_locks_reset();
+	mock_next_xid = FullTransactionIdFromEpochAndXid(0, 200);
+	mock_oldest_xid = FullTransactionIdFromEpochAndXid(0, 140);
+
+	memset(mock_pages, 0, sizeof(mock_pages));
+	sift_page_init_part(p0, SIFT_PT_META, 0, 0);
+	m0 = SIFT_COL_META(p0);
+	m0->common.struct_size = sizeof(SiftColMetaPageData);
+	m0->high_water = 200;
+	sift_meta_seal(p0, m0->common.struct_size);
+
+	sift_fsm_build_root(p1, 2);
+	m1 = FSMM(p1);
+
+	/* Both pq2 and pq3 hold unmatured extents (xid=160); 2-page queue must stop at wraparound (2 rotations, not 17) */
+	sift_fsm_init_list_page(pq2, SIFT_FSM_CLASS_QUEUE, SIFT_FSM_PAGE_DEFERRED, 3);
+	for (int i = 0; i < 20; i++)
+		FSMP(pq2)->ext[i] = (SiftFsmExtent) {.start = (BlockNumber) (50 + i), .nblocks = 1, .safexid = FullTransactionIdFromEpochAndXid(0, 160)};
+	FSMP(pq2)->nentries = 20;
+	sift_fsm_list_seal(pq2);
+
+	sift_fsm_init_list_page(pq3, SIFT_FSM_CLASS_QUEUE, SIFT_FSM_PAGE_DEFERRED, InvalidBlockNumber);
+	for (int i = 0; i < 20; i++)
+		FSMP(pq3)->ext[i] = (SiftFsmExtent) {.start = (BlockNumber) (80 + i), .nblocks = 1, .safexid = FullTransactionIdFromEpochAndXid(0, 160)};
+	FSMP(pq3)->nentries = 20;
+	sift_fsm_list_seal(pq3);
+
+	m1->quarantine_head = 2;
+	m1->quarantine_tail = 3;
+	m1->quarantine_extents = 40;
+	m1->quarantine_blocks = 40;
+	SLABS(p1)->slab[0].free[0] &= ~((UINT64CONST(1) << 1) | (UINT64CONST(1) << 2));
+	m1->meta_free_count -= 2;
+	sift_fsm_root_seal(p1);
+
+	mock_xlog_finishes = 0;
+	{
+		FsmCtx		c = sift_fsm_ctx_open(&mock_rel);
+
+		sift_fsm_reclaim_batch(&c);
+		sift_fsm_ctx_close(&c);
+	}
+	SIFT_CHECK(mock_xlog_finishes == 2);
+	SIFT_CHECK(FSMM(p1)->quarantine_head == 2);
+	SIFT_CHECK(FSMM(p1)->quarantine_tail == 3);
+}
+
 int
 main(void)
 {
 	test_vacuum_read_fence();
+	test_vacuum_read_subxact_and_aborts();
 	test_quarantine_backpressure();
 	test_rotate_past_unmatured_head();
+	test_two_page_pinned_rotation_stops_on_wraparound();
 	return sift_check_summary();
 }

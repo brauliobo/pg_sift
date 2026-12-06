@@ -15,6 +15,7 @@
 #include "core/shm/dsmreg.h"
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/scope/bridge.h"
+#include "core/dispatch.h"
 #include "core/horizon.h"
 
 #define SIFT_BRIDGE_NAME		"sift_scope_bridge_2"
@@ -352,6 +353,7 @@ typedef struct BridgeSkipSet
 {
 	const void *owner;
 	bool		pinned;
+	SubTransactionId pin_subxid;
 	LockRelId	pin_lock_rel;
 	uint64	   *gens;
 	uint32		n;
@@ -364,6 +366,33 @@ typedef struct BridgeSkipSet
 } BridgeSkipSet;
 
 static BridgeSkipSet *skip_head = NULL;
+static bool skip_callbacks_registered;
+
+static void
+skip_xact_cb(XactEvent event, void *arg pg_attribute_unused())
+{
+	if (!sift_xact_is_end(event))
+		return;
+	for (BridgeSkipSet *it = skip_head; it != NULL; it = it->next)
+		it->pinned = false;
+}
+
+static void
+skip_subxact_cb(SubXactEvent event, SubTransactionId mySubid, SubTransactionId parentSubid, void *arg pg_attribute_unused())
+{
+	if (event == SUBXACT_EVENT_ABORT_SUB)
+	{
+		for (BridgeSkipSet *it = skip_head; it != NULL; it = it->next)
+			if (it->pinned && it->pin_subxid == mySubid)
+				it->pinned = false;
+	}
+	else if (event == SUBXACT_EVENT_COMMIT_SUB)
+	{
+		for (BridgeSkipSet *it = skip_head; it != NULL; it = it->next)
+			if (it->pinned && it->pin_subxid == mySubid)
+				it->pin_subxid = parentSubid;
+	}
+}
 
 static void
 skip_unlink(void *arg)
@@ -412,8 +441,16 @@ sift_f2s_bridge_pin(const void *owner, MemoryContext cx, Relation rel)
 
 	if (set->pinned)
 		return;
+	sift_xact_touch();
+	if (!skip_callbacks_registered)
+	{
+		sift_xact_callback(skip_xact_cb, NULL);
+		sift_subxact_callback(skip_subxact_cb, NULL);
+		skip_callbacks_registered = true;
+	}
 	sift_horizon_vacuum_read_pin(rel);
 	set->pin_lock_rel = rel->rd_lockInfo.lockRelId;
+	set->pin_subxid = GetCurrentSubTransactionId();
 	set->pinned = true;
 }
 

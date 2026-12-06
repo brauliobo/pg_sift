@@ -406,21 +406,25 @@ sift_compact_pack_tails(Relation rel)
 	PackCand   *cands;
 	PackBin    *bins;
 	int			nbins;
-	int			packed;
+	volatile int packed = 0;
 
 	sift_horizon_vacuum_read_begin(rel);
-	cands = survey(rel, &n);
-	if (n < SIFT_PACKED_MIN_BATCH)
+	PG_TRY();
 	{
+		cands = survey(rel, &n);
+		if (n >= SIFT_PACKED_MIN_BATCH)
+		{
+			bins = palloc(Max(n, 1) * sizeof(PackBin));
+			nbins = assign_bins(cands, n, bins);
+			packed = pack_batch(rel, cands, bins, nbins);
+			pfree(bins);
+		}
 		pfree(cands);
-		sift_horizon_vacuum_read_end(rel);
-		return 0;
 	}
-	bins = palloc(Max(n, 1) * sizeof(PackBin));
-	nbins = assign_bins(cands, n, bins);
-	packed = pack_batch(rel, cands, bins, nbins);
-	pfree(bins);
-	pfree(cands);
-	sift_horizon_vacuum_read_end(rel);
+	PG_FINALLY();
+	{
+		sift_horizon_vacuum_read_end(rel);
+	}
+	PG_END_TRY();
 	return packed;
 }

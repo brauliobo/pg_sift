@@ -781,8 +781,15 @@ sift_f2_track_probe_heap(Relation rel, Relation heap)
 	IndexBulkDeleteResult stats = {0};
 
 	sift_horizon_vacuum_read_begin(rel);
-	probe_index_parts(rel, heap, &stats, NULL, NULL, true, false, true);
-	sift_horizon_vacuum_read_end(rel);
+	PG_TRY();
+	{
+		probe_index_parts(rel, heap, &stats, NULL, NULL, true, false, true);
+	}
+	PG_FINALLY();
+	{
+		sift_horizon_vacuum_read_end(rel);
+	}
+	PG_END_TRY();
 }
 
 IndexBulkDeleteResult *
@@ -791,35 +798,42 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 	Relation	rel = info->index;
 	SiftErrCtx	ctx;
 	SiftF2Trace tr;
-	bool		scope_replaced = false;
+	volatile bool scope_replaced = false;
 
 	if (stats == NULL)
 		stats = palloc0(sizeof(IndexBulkDeleteResult));
 	sift_f2_trace_begin(&tr, rel, SIFT_JOB_VACUUM, false);
 	sift_errctx_push(&ctx, RelationGetRelid(rel));
 	sift_horizon_vacuum_read_begin(rel);
-	sift_stage_flush(rel);
-	sift_f2_trace_phase(&tr, "bulkdelete");
-	probe_index_parts(rel, info->heaprel, stats, callback, callback_state, info->report_progress, info->report_progress, false);
-	sift_f2_trace_step(1, 0);
-	if (info->report_progress)
+	PG_TRY();
 	{
-		SIFT_TEST_GATE(sift_test_build_gate, 20);
-		if (sift_f2_scoped(rel))
-			scope_replaced = scope_validated(rel);
-		log_older_snapshots("validation");
-		if (sift_col_track_on(rel))
+		sift_stage_flush(rel);
+		sift_f2_trace_phase(&tr, "bulkdelete");
+		probe_index_parts(rel, info->heaprel, stats, callback, callback_state, info->report_progress, info->report_progress, false);
+		sift_f2_trace_step(1, 0);
+		if (info->report_progress)
 		{
-			uint32		witness = 0;
+			SIFT_TEST_GATE(sift_test_build_gate, 20);
+			if (sift_f2_scoped(rel))
+				scope_replaced = scope_validated(rel);
+			log_older_snapshots("validation");
+			if (sift_col_track_on(rel))
+			{
+				uint32		witness = 0;
 
-			if (sift_f2_track_trigger_witness(info->heaprel, rel, &witness) && witness != 0)
-				sift_col_meta_set_probed(rel, witness);
-			if (sift_f2_journal_on(rel))
-				sift_f2_journal_raise_trim(rel, ReadNextTransactionId());
-			(void) sift_f2_maint_request(rel, SIFT_MK_TRACK_SEAL, 0);
+				if (sift_f2_track_trigger_witness(info->heaprel, rel, &witness) && witness != 0)
+					sift_col_meta_set_probed(rel, witness);
+				if (sift_f2_journal_on(rel))
+					sift_f2_journal_raise_trim(rel, ReadNextTransactionId());
+				(void) sift_f2_maint_request(rel, SIFT_MK_TRACK_SEAL, 0);
+			}
 		}
 	}
-	sift_horizon_vacuum_read_end(rel);
+	PG_FINALLY();
+	{
+		sift_horizon_vacuum_read_end(rel);
+	}
+	PG_END_TRY();
 	if (scope_replaced)
 	{
 		SiftFsmStats fs;

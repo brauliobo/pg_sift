@@ -142,11 +142,18 @@ collect_release(Relation rel, const SiftManifestEntryDelta *d, Change *ch, SiftE
 	}
 }
 
+typedef struct CombineCtx
+{
+	Relation	rel;
+	volatile bool *committed;
+} CombineCtx;
+
 /* Under the queue lock, once for the batch: the directory read, the entries put in their leaves, the record made; the version it made */
 static uint64
 publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 {
-	Relation	rel = ctx;
+	CombineCtx *c = ctx;
+	Relation	rel = c->rel;
 	Size		nrelease = 0;
 	int			leaves[SIFT_MC_MAX_BATCH];
 	uint8		keys[SIFT_MC_MAX_BATCH][SIFT_BOUND_BYTES];
@@ -154,6 +161,7 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 	MemoryContext scratch = sift_mem_allocset_create(old, "sift manifest batch");
 	BlkVec	   *created = palloc0(sizeof(BlkVec));
 	uint64		version = 0;
+	volatile bool batch_committed = false;
 
 	for (uint32 i = 0; i < n; i++)
 	{
@@ -167,7 +175,7 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 		{
 			SiftColMetaPageData meta;
 			Tree	   *t;
-			Change		ch = {0};
+			Change		ch = {.committed = &batch_committed};
 			SiftExtent *freed;
 			int			nleaves;
 
@@ -216,17 +224,33 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 		ErrorData  *edata;
 
 		MemoryContextSwitchTo(old);
+		if (batch_committed)
+		{
+			if (c->committed != NULL)
+				*c->committed = true;
+			if (n > 1)
+			{
+				FlushErrorState();
+				sift_fsm_note_orphans(&rel->rd_locator);
+				MemoryContextDelete(scratch);
+				pfree(created);
+				return version;
+			}
+		}
 		edata = CopyErrorData();
 		FlushErrorState();
 		HOLD_INTERRUPTS();
 		sift_mf_free_created_quiet(rel, created);
 		RESUME_INTERRUPTS();
-		sift_fsm_note_orphans(&rel->rd_locator);
+		if (!batch_committed)
+			sift_fsm_note_orphans(&rel->rd_locator);
 		MemoryContextDelete(scratch);
 		pfree(created);
 		ReThrowError(edata);
 	}
 	PG_END_TRY();
+	if (c->committed != NULL)
+		*c->committed = true;
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(scratch);
 	pfree(created);
@@ -238,6 +262,7 @@ sift_mf_commit_combined(Relation rel, Change *ch, uint64 part_id, const uint8 *k
 {
 	McTable    *t = entry_only(ch) ? mc_get() : NULL;
 	SiftManifestEntryDelta d = {.part_id = part_id,.min_xid = U64FromFullTransactionId(ch->new_min_xid),.key_sig = ch->key_sig,.key_least_gen = ch->key_lists > 0 ? ch->key_least_gen : 0};
+	CombineCtx	ctx = {.rel = rel,.committed = ch->committed};
 
 	if (t == NULL)
 		return false;
@@ -261,7 +286,9 @@ sift_mf_commit_combined(Relation rel, Change *ch, uint64 part_id, const uint8 *k
 		d.release_blk = sift_extlist_write(rel, 0, (uint32) part_id, ext, d.nrelease);
 		pfree(ext);
 	}
-	*version = sift_mc_commit(&t->mc, &rel->rd_locator, &d, publish_batch, rel);
+	*version = sift_mc_commit(&t->mc, &rel->rd_locator, &d, publish_batch, &ctx);
+	if (ch->committed != NULL)
+		*ch->committed = true;
 	return true;
 }
 

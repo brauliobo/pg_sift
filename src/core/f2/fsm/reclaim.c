@@ -709,78 +709,86 @@ sift_fsm_reclaim_batch(FsmCtx *c)
 	}
 	horizon = c->horizon;
 	vacuum_reading = !c->exclusive && c->vacuum_reading;
-	for (uint32 rotated = 0;;)
 	{
-		bool		any_eligible = false;
+		BlockNumber first_head = head;
 
-		conflict = InvalidFullTransactionId;
-		buf = sift_fsm_lock_list_page(rel, head, SIFT_FSM_CLASS_QUEUE);
-		q = FSMP(BufferGetPage(buf));
-		for (int i = 0; i < q->nentries; i++)
+		for (uint32 rotated = 0;;)
 		{
-			eligible[i] = matured(c, q->ext[i].safexid, horizon, lag, vacuum_reading);
-			any_eligible |= eligible[i];
-			if (eligible[i] && FullTransactionIdFollows(q->ext[i].safexid, conflict))
-				conflict = q->ext[i].safexid;
-		}
-		UnlockReleaseBuffer(buf);
-		for (;;)
-		{
-			SiftXlog	x = sift_xlog_start(rel);
-			Page		root = sift_xlog_register(&x, sift_fsm_lock_root(rel), 0);
-			Page		page = sift_xlog_register(&x, sift_fsm_lock_list_page(rel, head, SIFT_FSM_CLASS_QUEUE), 0);
-			SiftFsmPageData *queue = FSMP(page);
-			int			first = 0;
-			int			n;
+			bool		any_eligible = false;
 
-			while (first < queue->nentries && !eligible[first])
-				first++;
-			if (first == queue->nentries || promoted == RECLAIM_BATCH_EXTENTS)
+			conflict = InvalidFullTransactionId;
+			buf = sift_fsm_lock_list_page(rel, head, SIFT_FSM_CLASS_QUEUE);
+			q = FSMP(BufferGetPage(buf));
+			for (int i = 0; i < q->nentries; i++)
 			{
-				bool		rotate_next = first == queue->nentries && promoted == 0 && FSMM(root)->quarantine_tail != head && rotated < 16;
+				eligible[i] = matured(c, q->ext[i].safexid, horizon, lag, vacuum_reading);
+				any_eligible |= eligible[i];
+				if (eligible[i] && FullTransactionIdFollows(q->ext[i].safexid, conflict))
+					conflict = q->ext[i].safexid;
+			}
+			UnlockReleaseBuffer(buf);
+			for (;;)
+			{
+				SiftXlog	x = sift_xlog_start(rel);
+				Page		root = sift_xlog_register(&x, sift_fsm_lock_root(rel), 0);
+				Page		page = sift_xlog_register(&x, sift_fsm_lock_list_page(rel, head, SIFT_FSM_CLASS_QUEUE), 0);
+				SiftFsmPageData *queue = FSMP(page);
+				int			first = 0;
+				int			n;
 
-				if (queue->nentries == 0 || FSMM(root)->quarantine_tail != head)
+				while (first < queue->nentries && !eligible[first])
+					first++;
+				if (first == queue->nentries || promoted == RECLAIM_BATCH_EXTENTS)
 				{
-					advance_queue(c, &x, root, page, head);
-					head = FSMM(root)->quarantine_head;
-					sift_fsm_list_seal(page);
-					sift_fsm_root_seal(root);
-					sift_fsm_xlog_done(c, &x);
+					bool		was_empty = queue->nentries == 0;
+					BlockNumber prev_head = head;
+					bool		rotate_next = first == queue->nentries && promoted == 0 && FSMM(root)->quarantine_tail != head && rotated < 16;
+
+					if (was_empty || FSMM(root)->quarantine_tail != head)
+					{
+						advance_queue(c, &x, root, page, head);
+						head = FSMM(root)->quarantine_head;
+						if (was_empty && prev_head == first_head)
+							first_head = head;
+						sift_fsm_list_seal(page);
+						sift_fsm_root_seal(root);
+						sift_fsm_xlog_done(c, &x);
+					}
+					else
+					{
+						sift_xlog_abort(&x);
+						UnlockReleaseBuffer(x.buf[1]);
+						UnlockReleaseBuffer(x.buf[0]);
+						rotate_next = false;
+					}
+					if (rotate_next && head != InvalidBlockNumber && head != first_head)
+					{
+						rotated++;
+						goto next_page;
+					}
+					c->in_reclaim = false;
+					return;
 				}
-				else
+				n = promote_entries(c, &x, root, queue, eligible, first, RECLAIM_BATCH_EXTENTS - promoted);
+				if (n == 0)
 				{
 					sift_xlog_abort(&x);
 					UnlockReleaseBuffer(x.buf[1]);
 					UnlockReleaseBuffer(x.buf[0]);
-					rotate_next = false;
+					sift_fsm_claim_slab(c);
+					continue;
 				}
-				if (rotate_next && head != InvalidBlockNumber)
-				{
-					rotated++;
-					goto next_page;
-				}
-				c->in_reclaim = false;
-				return;
+				if (promoted == 0)
+					(void) sift_wal_snapshot_conflict(rel, InvalidBlockNumber, conflict);
+				promoted += n;
+				compact_queue(queue, eligible);
+				sift_fsm_list_seal(page);
+				sift_fsm_root_seal(root);
+				sift_fsm_xlog_done(c, &x);
 			}
-			n = promote_entries(c, &x, root, queue, eligible, first, RECLAIM_BATCH_EXTENTS - promoted);
-			if (n == 0)
-			{
-				sift_xlog_abort(&x);
-				UnlockReleaseBuffer(x.buf[1]);
-				UnlockReleaseBuffer(x.buf[0]);
-				sift_fsm_claim_slab(c);
-				continue;
-			}
-			if (promoted == 0)
-				(void) sift_wal_snapshot_conflict(rel, InvalidBlockNumber, conflict);
-			promoted += n;
-			compact_queue(queue, eligible);
-			sift_fsm_list_seal(page);
-			sift_fsm_root_seal(root);
-			sift_fsm_xlog_done(c, &x);
-		}
 next_page:;
-		(void) any_eligible;
+			(void) any_eligible;
+		}
 	}
 	c->in_reclaim = false;
 }

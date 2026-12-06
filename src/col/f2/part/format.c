@@ -275,28 +275,6 @@ part_desc(const SiftPartIn *in, BlockNumber header_blk, uint64 nbytes)
 	return d;
 }
 
-/*
- * The blocks a part took from the allocator and failed to write (a full disk, a cancel) are given back: its stream extents, the pages of its extent list and its header page. The extents a move
- * prefers are the move's, and none of these blocks is in a manifest. The error is held while the allocator is asked, which takes locks and logs: no lock of the allocator is held where the
- * write can fail (the allocation is done), and the lock of the extension is given back by write_stream before this runs.
- */
-static void
-part_abandon(Relation rel, const SiftPartIn *in, const SiftExtent *ext, int n, BlockNumber extlist, int nlisted, BlockNumber hdr_blk)
-{
-	BlockNumber *pages = NULL;
-	int			npages = 0;
-	SiftExtent *back;
-
-	if (extlist != InvalidBlockNumber)
-		(void) sift_extlist_read(rel, extlist, in->part_gen, in->part_id, nlisted, &pages, &npages);
-	back = palloc((n + npages + 1) * sizeof(SiftExtent));
-	memcpy(back, ext, n * sizeof(SiftExtent));
-	for (int i = 0; i < npages; i++)
-		back[n + i] = (SiftExtent) {pages[i], 1};
-	back[n + npages] = (SiftExtent) {hdr_blk, 1};
-	sift_fsm_release(rel, back, n + npages + 1, InvalidFullTransactionId);
-}
-
 /* The extents of a stream of npages pages: those of the preferred run first (*taken of them), then from the allocator, a bulk run of the tail when it may (*pre_extended); how many */
 static void
 part_alloc(Relation rel, const SiftPartIn *in, uint64 npages, uint64 chunk, SiftExtent *ext, volatile int *next_out, volatile int *taken, volatile bool *pre_extended)
@@ -309,10 +287,9 @@ part_alloc(Relation rel, const SiftPartIn *in, uint64 npages, uint64 chunk, Sift
 		uint64		want = remaining;
 
 		next += sift_part_take_preferred(rel, &want, chunk, ext + next);
-		*next_out = next;
+		*taken = *next_out = next;
 		remaining = want;
 	}
-	*taken = next;
 	*pre_extended = remaining > 0 && next == 0 && in->bulk_tail && sift_bulk_run_eligible(rel);
 	while (remaining > 0)
 	{
@@ -368,7 +345,8 @@ sift_part_write(Relation rel, const SiftPartIn *in)
 	SiftSecInput *secs = palloc(Max(nsec, 1) * sizeof(SiftSecInput));
 	SiftSecDirEntry *dir = palloc0(Max(nsec, 1) * sizeof(SiftSecDirEntry));
 	uint64		stream_bytes = 0, npages;
-	uint32		inline_bytes = 0, ninline, fixed;
+	uint32		inline_bytes = 0, fixed;
+	volatile uint32 ninline;
 	bool		inline_stream;
 	volatile bool pre_extended = false;
 	SiftExtent *ext;
@@ -414,6 +392,7 @@ sift_part_write(Relation rel, const SiftPartIn *in)
 	ext = palloc((npages + 1) * sizeof(SiftExtent));
 	ninline = Min((SIFT_PAGE_PAYLOAD - fixed - inline_bytes) / sizeof(SiftExtent), in->inline_extent_cap >= 0 ? (uint32) in->inline_extent_cap : UINT32_MAX);
 	/* until the header names them, the extents taken are named by nothing: release them quietly on error before committing */
+	cx = CurrentMemoryContext;
 	PG_TRY();
 	{
 		part_alloc(rel, in, npages, chunk, ext, &next, &taken, &pre_extended);
@@ -424,13 +403,19 @@ sift_part_write(Relation rel, const SiftPartIn *in)
 	}
 	PG_CATCH();
 	{
+		ErrorData  *e;
+
+		MemoryContextSwitchTo(cx);
+		e = CopyErrorData();
+		FlushErrorState();
 		HOLD_INTERRUPTS();
 		part_abandon_quiet(rel, in, ext + taken, next - taken, extlist, next - (int) ninline, hdr_blk);
+		if (taken > 0)
+			sift_fsm_note_orphans(&rel->rd_locator);
 		RESUME_INTERRUPTS();
-		PG_RE_THROW();
+		ReThrowError(e);
 	}
 	PG_END_TRY();
-	cx = CurrentMemoryContext;
 	PG_TRY();
 	{
 		if (npages > 0)
@@ -441,11 +426,14 @@ sift_part_write(Relation rel, const SiftPartIn *in)
 	{
 		ErrorData  *e;
 
-		MemoryContextSwitchTo(CurTransactionContext);
+		MemoryContextSwitchTo(cx);
 		e = CopyErrorData();
 		FlushErrorState();
-		MemoryContextSwitchTo(cx);
-		part_abandon(rel, in, ext + taken, next - taken, extlist, next - (int) ninline, hdr_blk);
+		HOLD_INTERRUPTS();
+		part_abandon_quiet(rel, in, ext + taken, next - taken, extlist, next - (int) ninline, hdr_blk);
+		if (taken > 0)
+			sift_fsm_note_orphans(&rel->rd_locator);
+		RESUME_INTERRUPTS();
 		ReThrowError(e);
 	}
 	PG_END_TRY();

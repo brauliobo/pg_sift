@@ -516,9 +516,9 @@ refresh_partition(Relation rel, const SiftF2Store *store, const SiftProjColumns 
 }
 
 static void
-commit_directory(Relation rel, const SiftManifestProjUpdate *upd)
+commit_directory(Relation rel, const SiftManifestProjUpdate *upd, volatile bool *committed)
 {
-	(void) sift_manifest_commit_directory(rel, &(SiftManifestEdit) {.update_projs = upd});
+	(void) sift_manifest_commit_directory(rel, &(SiftManifestEdit) {.update_projs = upd,.committed = committed});
 }
 
 static uint16
@@ -550,7 +550,7 @@ register_projection(Relation rel, const char *name, const SiftProjSpec *spec, ui
 	d.ref.spec_hash = spec_hash;
 	d.ref.flags = sift_proj_spec_flags(spec);
 	strlcpy(d.ref.name, name, sizeof(d.ref.name));
-	commit_directory(rel, &upd);
+	commit_directory(rel, &upd, NULL);
 }
 
 static uint16
@@ -649,7 +649,7 @@ register_lost(Relation rel, const SiftProjDef *defs, int ndefs)
 	{
 		SiftManifestProjUpdate upd = {.drop_ids = drop_ids, .ndrop = ndrop, .deltas = deltas, .ndeltas = ndeltas};
 
-		commit_directory(rel, &upd);
+		commit_directory(rel, &upd, NULL);
 		if (ndrop > 0)
 			SIFT_CRASH_POINT(f2_proj_drop_post_p2);
 	}
@@ -678,7 +678,7 @@ ready_built(Relation rel)
 		SiftManifestProjUpdate upd = {.deltas = deltas, .ndeltas = nd};
 
 		SIFT_CRASH_POINT(f2_proj_build_pre_commit);
-		commit_directory(rel, &upd);
+		commit_directory(rel, &upd, NULL);
 	}
 	pfree(deltas);
 }
@@ -746,7 +746,7 @@ sift_proj_drop(Relation rel, const char *name)
 	if (ref == NULL)
 		return false;
 	id = ref->proj_id;
-	commit_directory(rel, &upd);
+	commit_directory(rel, &upd, NULL);
 	SIFT_CRASH_POINT(f2_proj_drop_post_p2);
 	return true;
 }
@@ -762,55 +762,64 @@ ref_by_id(const SiftManifestProjRef *refs, int nrefs, uint16 id)
 
 /* The commit of a move: the directory is left as it is when the projection, the part or its link is gone by then (a compaction or a drop got there first); true when it was applied */
 static bool
-commit_move(Relation rel, SiftProjDelta *d)
+commit_move(Relation rel, SiftProjDelta *d, volatile bool *committed, volatile bool *applied_out)
 {
 	SiftManifestProjUpdate upd = {.deltas = d,.ndeltas = 1};
-	bool		applied = false;
+	volatile bool local_applied = false;
+	volatile bool *applied = applied_out != NULL ? applied_out : &local_applied;
 
 	d->move_if_present = true;
-	d->move_applied = &applied;
-	commit_directory(rel, &upd);
-	return applied;
+	d->move_applied = applied;
+	commit_directory(rel, &upd, committed);
+	return *applied;
 }
 
 bool
 sift_proj_move_part(Relation rel, uint16 proj_id, uint64 proj_gen)
 {
-	SiftColMetaPageData meta = sift_col_meta_read(rel);
-	int			nrefs,
-				nb;
-	const SiftManifestProjRef *refs = sift_manifest_read_projs(rel, &meta, &nrefs);
-	const SiftManifestProjRef *ref = ref_by_id(refs, nrefs, proj_id);
-	SiftProjParts cur;
-	const SiftPartDesc *d = NULL;
-	SiftProjLink *link = NULL;
-	SiftPart   *src;
+	int			nb;
 	SiftPartDesc moved = {0};
-	SiftProjLink moved_link;
-	bool		joinable;
+	SiftProjLink moved_link = {0};
+	volatile bool joinable = false;
 	uint64		gen = 0,
 				granules,
 				writer_bytes;
 	SiftProjDelta delta;
+	volatile bool committed = false;
+	volatile bool applied = false;
+	MemoryContext old_cx = CurrentMemoryContext;
 
-	if (ref == NULL)
-		return false;
-	cur = sift_manifest_read_proj_parts(rel, ref);
-	for (int i = 0; i < cur.nparts; i++)
-		d = cur.parts[i].part_gen == proj_gen ? &cur.parts[i] : d;
-	for (int i = 0; i < cur.nlinks; i++)
-		link = cur.links[i].proj_gen == proj_gen ? &cur.links[i] : link;
-	if (d == NULL || link == NULL)
-		return false;
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
 	{
-		src = sift_part_open_desc(rel, d, SIFT_PROJ_PART_ID);
-		joinable = sift_parts_joinable(rel, &src, 1, false);
-		if (joinable)
+		SiftColMetaPageData meta = sift_col_meta_read(rel);
+		int			nrefs;
+		const SiftManifestProjRef *refs = sift_manifest_read_projs(rel, &meta, &nrefs);
+		const SiftManifestProjRef *ref = ref_by_id(refs, nrefs, proj_id);
+		SiftProjParts cur;
+		const SiftPartDesc *d = NULL;
+		SiftProjLink *link = NULL;
+		SiftPart   *src;
+
+		if (ref != NULL)
 		{
-			gen = sift_manifest_new_gen(rel, 1);
-			moved = sift_part_write_joined(rel, SIFT_PROJ_PART_ID, gen, d->level, &src, d, 1, false, NULL, NULL, &granules, &writer_bytes);
+			cur = sift_manifest_read_proj_parts(rel, ref);
+			for (int i = 0; i < cur.nparts; i++)
+				d = cur.parts[i].part_gen == proj_gen ? &cur.parts[i] : d;
+			for (int i = 0; i < cur.nlinks; i++)
+				link = cur.links[i].proj_gen == proj_gen ? &cur.links[i] : link;
+			if (d != NULL && link != NULL)
+			{
+				src = sift_part_open_desc(rel, d, SIFT_PROJ_PART_ID);
+				joinable = sift_parts_joinable(rel, &src, 1, false);
+				if (joinable)
+				{
+					gen = sift_manifest_new_gen(rel, 1);
+					moved = sift_part_write_joined(rel, SIFT_PROJ_PART_ID, gen, d->level, &src, d, 1, false, NULL, NULL, &granules, &writer_bytes);
+					moved_link = *link;
+					moved_link.proj_gen = gen;
+				}
+			}
 		}
 	}
 	PG_CATCH();
@@ -823,21 +832,25 @@ sift_proj_move_part(Relation rel, uint16 proj_id, uint64 proj_gen)
 	sift_horizon_vacuum_read_end(rel);
 	if (!joinable)
 		return false;
-	moved_link = *link;
-	moved_link.proj_gen = gen;
 	delta = (SiftProjDelta) {.proj_id = proj_id,.drop_proj_gens = &proj_gen,.ndrop_parts = 1,.add_parts = &moved,.nadd_parts = 1,
-		.drop_src_gens = &link->src_gen,.ndrop_links = 1,.add_links = &moved_link,.nadd_links = 1};
+		.drop_src_gens = &moved_link.src_gen,.ndrop_links = 1,.add_links = &moved_link,.nadd_links = 1};
 	PG_TRY();
 	{
-		if (commit_move(rel, &delta))
+		if (commit_move(rel, &delta, &committed, &applied))
 			return true;
 	}
 	PG_CATCH();
 	{
+		ErrorData  *edata;
+
+		MemoryContextSwitchTo(old_cx);
+		edata = CopyErrorData();
+		FlushErrorState();
 		HOLD_INTERRUPTS();
-		sift_compact_release_outputs_quiet(rel, SIFT_PROJ_PART_ID, &moved, 1);
+		if (!(committed && applied))
+			sift_compact_release_outputs_quiet(rel, SIFT_PROJ_PART_ID, &moved, 1);
 		RESUME_INTERRUPTS();
-		PG_RE_THROW();
+		ReThrowError(edata);
 	}
 	PG_END_TRY();
 	SiftExtent *extents = sift_part_blocks(sift_part_open_desc(rel, &moved, SIFT_PROJ_PART_ID), &nb);
@@ -847,15 +860,34 @@ sift_proj_move_part(Relation rel, uint16 proj_id, uint64 proj_gen)
 }
 
 /* The tail of a projection part moved, its blocks read under the guard that keeps the reclaim from reusing them (no part lock is held) */
-static SiftPartMove
-move_tail_guarded(Relation rel, const SiftPartDesc *from, BlockNumber cut, const SiftExtent *to, int nto)
+bool
+sift_proj_move_tail(Relation rel, uint16 proj_id, uint64 gen, BlockNumber header, BlockNumber cut, const SiftExtent *to, int nto)
 {
-	SiftPartMove mv;
+	SiftPartMove mv = {0};
+	SiftPartDesc moved = {0};
+	volatile bool found = false;
 
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
 	{
-		mv = sift_part_move_tail(rel, sift_part_open_desc(rel, from, SIFT_PROJ_PART_ID), cut, to, nto);
+		SiftColMetaPageData meta = sift_col_meta_read(rel);
+		int			nrefs;
+		const SiftManifestProjRef *refs = sift_manifest_read_projs(rel, &meta, &nrefs);
+		const SiftManifestProjRef *ref = ref_by_id(refs, nrefs, proj_id);
+		SiftProjParts parts = ref != NULL ? sift_manifest_read_proj_parts(rel, ref) : (SiftProjParts) {0};
+
+		for (int i = 0; i < parts.nparts; i++)
+		{
+			const SiftPartDesc *from = &parts.parts[i];
+
+			if (from->part_gen == gen && from->header_blk == header)
+			{
+				mv = sift_part_move_tail(rel, sift_part_open_desc(rel, from, SIFT_PROJ_PART_ID), cut, to, nto);
+				moved = *from;
+				found = true;
+				break;
+			}
+		}
 	}
 	PG_CATCH();
 	{
@@ -865,35 +897,18 @@ move_tail_guarded(Relation rel, const SiftPartDesc *from, BlockNumber cut, const
 	}
 	PG_END_TRY();
 	sift_horizon_vacuum_read_end(rel);
-	return mv;
-}
-
-bool
-sift_proj_move_tail(Relation rel, uint16 proj_id, uint64 gen, BlockNumber header, BlockNumber cut, const SiftExtent *to, int nto)
-{
-	SiftColMetaPageData meta = sift_col_meta_read(rel);
-	int			nrefs;
-	const SiftManifestProjRef *refs = sift_manifest_read_projs(rel, &meta, &nrefs);
-	const SiftManifestProjRef *ref = ref_by_id(refs, nrefs, proj_id);
-	SiftProjParts parts = ref != NULL ? sift_manifest_read_proj_parts(rel, ref) : (SiftProjParts) {0};
-
-	for (int i = 0; i < parts.nparts; i++)
+	if (found)
 	{
-		const SiftPartDesc *from = &parts.parts[i];
+		SiftProjDelta delta = {.proj_id = proj_id,.move_from = &moved,.move_release = mv.freed,.nmove_release = mv.nfreed,
+			.drop_proj_gens = &gen,.ndrop_parts = 1,.add_parts = &moved,.nadd_parts = 1};
+		SiftPartDesc orig = moved;
 
-		if (from->part_gen == gen && from->header_blk == header)
-		{
-			SiftPartMove mv = move_tail_guarded(rel, from, cut, to, nto);
-			SiftPartDesc moved = *from;
-			SiftProjDelta delta = {.proj_id = proj_id,.move_from = from,.move_release = mv.freed,.nmove_release = mv.nfreed,
-				.drop_proj_gens = &gen,.ndrop_parts = 1,.add_parts = &moved,.nadd_parts = 1};
-
-			moved.header_blk = mv.header_blk;
-			if (commit_move(rel, &delta))
-				return true;
-			sift_fsm_release(rel, mv.made, mv.nmade, InvalidFullTransactionId);
-			return false;
-		}
+		delta.move_from = &orig;
+		moved.header_blk = mv.header_blk;
+		if (commit_move(rel, &delta, NULL, NULL))
+			return true;
+		sift_fsm_release(rel, mv.made, mv.nmade, InvalidFullTransactionId);
+		return false;
 	}
 	sift_fsm_release(rel, to, nto, InvalidFullTransactionId);
 	return false;
@@ -904,5 +919,5 @@ sift_proj_move_dir(Relation rel, uint16 proj_id)
 {
 	SiftProjDelta delta = {.proj_id = proj_id};
 
-	return commit_move(rel, &delta);
+	return commit_move(rel, &delta, NULL, NULL);
 }

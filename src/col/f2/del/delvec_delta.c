@@ -942,39 +942,44 @@ sift_dv_consolidate(Relation rel, uint64 part_id, const uint8 *key_lo)
 	MemoryContext scratch;
 	Fold	   *folds;
 	int			np,
-				n = 0,
-				total = 0;
+				n = 0;
+	volatile int total = 0;
 
 	sift_horizon_vacuum_read_begin(rel);
-	if (!sift_manifest_find_entry(rel, part_id, key_lo, &entry))
+	PG_TRY();
 	{
-		sift_horizon_vacuum_read_end(rel);
-		return 0;
-	}
-	parts = sift_manifest_read_parts(rel, &entry, &np);
-	folds = palloc(Max(np, 1) * sizeof(*folds));
-	sift_mem_init(&mem, "f2_dv_consolidate", CurrentMemoryContext, true, SIFT_BUDGET_MAINT_MEM, 1, 1);
-	scratch = AllocSetContextCreate(mem.root_cx, "sift deletion vector fold", ALLOCSET_SMALL_SIZES);
-	for (int p = 0; p < np; p++)
-	{
-		bool flush;
-
-		if (!tail_stamp(rel, &parts[p], &folds[n].stamp))
-			continue;
-		fold_prepare(rel, part_id, &parts[p], &folds[n++], mem.root_cx, scratch);
-		flush = sift_mem_pressure(&mem, true) != SIFT_MEM_OK;
-		MemoryContextReset(scratch);
-		if (flush)
+		if (sift_manifest_find_entry(rel, part_id, key_lo, &entry))
 		{
+			parts = sift_manifest_read_parts(rel, &entry, &np);
+			folds = palloc(Max(np, 1) * sizeof(*folds));
+			sift_mem_init(&mem, "f2_dv_consolidate", CurrentMemoryContext, true, SIFT_BUDGET_MAINT_MEM, 1, 1);
+			scratch = AllocSetContextCreate(mem.root_cx, "sift deletion vector fold", ALLOCSET_SMALL_SIZES);
+			for (int p = 0; p < np; p++)
+			{
+				bool		flush;
+
+				if (!tail_stamp(rel, &parts[p], &folds[n].stamp))
+					continue;
+				fold_prepare(rel, part_id, &parts[p], &folds[n++], mem.root_cx, scratch);
+				flush = sift_mem_pressure(&mem, true) != SIFT_MEM_OK;
+				MemoryContextReset(scratch);
+				if (flush)
+				{
+					total += folds_flush(rel, part_id, key_lo, folds, n, mem.root_cx);
+					n = 0;
+				}
+			}
 			total += folds_flush(rel, part_id, key_lo, folds, n, mem.root_cx);
-			n = 0;
+			sift_mem_end(&mem);
+			pfree(folds);
+			pfree(parts);
 		}
 	}
-	total += folds_flush(rel, part_id, key_lo, folds, n, mem.root_cx);
-	sift_mem_end(&mem);
-	pfree(folds);
-	pfree(parts);
-	sift_horizon_vacuum_read_end(rel);
+	PG_FINALLY();
+	{
+		sift_horizon_vacuum_read_end(rel);
+	}
+	PG_END_TRY();
 	return total;
 }
 
