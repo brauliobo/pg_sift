@@ -46,14 +46,22 @@ sift_agg_lookup_unmatched(const SiftStarDim *d, uint32 *next, uint32 *dim_row, u
 	return n;
 }
 
+/* a list of conditions as one test, with the columns it reads (0-based) */
+typedef struct ResidQual
+{
+	ExprState  *qual;
+	Bitmapset  *used;
+} ResidQual;
+
 struct SiftAggResid
 {
 	int			ncols;
 	const SiftAggCol *col;
 	EState	   *estate;
 	ExprContext *econtext;
-	ExprState  *qual[1 + SIFT_STAR_MAX_DIMS];	/* [0] the conditions of the join, [1 + d] those of the ON clause of dimension d; NULL for none */
-	Bitmapset  *used[1 + SIFT_STAR_MAX_DIMS];	/* the columns each reads (0-based) */
+	List	   *quals[1 + SIFT_STAR_MAX_DIMS];	/* [0] the conditions of the join, [1 + d] those of the ON clause of dimension d */
+	ResidQual	all[1 + SIFT_STAR_MAX_DIMS];	/* all of them; qual NULL for none */
+	ResidQual  *head[1 + SIFT_STAR_MAX_DIMS];	/* [n - 1] the first n of them, made when first asked */
 	TupleTableSlot *slot;
 };
 
@@ -70,10 +78,16 @@ columns_of(List *quals)
 	return cols;
 }
 
+static ResidQual
+resid_qual(EState *estate, List *quals)
+{
+	return (ResidQual) {.qual = ExecPrepareQual(quals, estate),.used = columns_of(quals)};
+}
+
 bool
 sift_agg_resid_has(const SiftAggResid *r, int dim)
 {
-	return r != NULL && r->qual[1 + dim] != NULL;
+	return r != NULL && r->all[1 + dim].qual != NULL;
 }
 
 SiftAggResid *
@@ -94,17 +108,12 @@ sift_agg_resid_new(MemoryContext cx, const SiftAggExt *x)
 	old = MemoryContextSwitchTo(cx);
 	r->estate = CreateExecutorState();
 	MemoryContextSwitchTo(r->estate->es_query_cxt);
-	if (x->resid != NIL)
-	{
-		r->qual[0] = ExecPrepareQual(x->resid, r->estate);
-		r->used[0] = columns_of(x->resid);
-	}
+	r->quals[0] = x->resid;
 	for (int d = 0; d < x->ndims; d++)
-		if (x->on[d] != NIL)
-		{
-			r->qual[1 + d] = ExecPrepareQual(x->on[d], r->estate);
-			r->used[1 + d] = columns_of(x->on[d]);
-		}
+		r->quals[1 + d] = x->on[d];
+	for (int i = 0; i <= x->ndims; i++)
+		if (r->quals[i] != NIL)
+			r->all[i] = resid_qual(r->estate, r->quals[i]);
 	r->econtext = CreateExprContext(r->estate);
 	desc = CreateTemplateTupleDesc(r->ncols);
 	for (int i = 0; i < r->ncols; i++)
@@ -125,12 +134,9 @@ sift_agg_resid_free(SiftAggResid *r)
 	FreeExecutorState(r->estate);
 }
 
-void
-sift_agg_resid_filter(SiftAggResid *r, int dim, const SiftVec *const *cols, SiftBatchSel *bs)
+static void
+resid_filter(SiftAggResid *r, const ResidQual *q, const SiftVec *const *cols, SiftBatchSel *bs)
 {
-	ExprState  *qual = r->qual[1 + dim];
-	const Bitmapset *used = r->used[1 + dim];
-
 	for (uint32 w = 0; w < (uint32) ((bs->n_raw + 63) / 64); w++)
 		for (uint64 bits = bs->mask[w]; bits != 0; bits &= bits - 1)
 		{
@@ -143,16 +149,41 @@ sift_agg_resid_filter(SiftAggResid *r, int dim, const SiftVec *const *cols, Sift
 			old = MemoryContextSwitchTo(r->econtext->ecxt_per_tuple_memory);
 			ExecClearTuple(r->slot);
 			memset(r->slot->tts_isnull, true, r->ncols * sizeof(bool));
-			while ((i = bms_next_member(used, i)) >= 0)
+			while ((i = bms_next_member(q->used, i)) >= 0)
 			{
 				r->slot->tts_values[i] = sift_agg_vec_datum(cols[i], (uint16) row, r->col[i].typid, r->col[i].scale, &r->slot->tts_isnull[i]);
 			}
 			ExecStoreVirtualTuple(r->slot);
-			keep = ExecQual(qual, r->econtext);
+			keep = ExecQual(q->qual, r->econtext);
 			MemoryContextSwitchTo(old);
 			if (!keep)
 				bs->mask[w] &= ~(UINT64CONST(1) << (row & 63));
 		}
+}
+
+void
+sift_agg_resid_filter(SiftAggResid *r, int dim, const SiftVec *const *cols, SiftBatchSel *bs)
+{
+	resid_filter(r, &r->all[1 + dim], cols, bs);
+}
+
+void
+sift_agg_resid_filter_head(SiftAggResid *r, int dim, int n, const SiftVec *const *cols, SiftBatchSel *bs)
+{
+	ResidQual **head = &r->head[1 + dim];
+
+	if (n == 0)
+		return;
+	if (*head == NULL)
+		*head = MemoryContextAllocZero(r->estate->es_query_cxt, list_length(r->quals[1 + dim]) * sizeof(ResidQual));
+	if ((*head)[n - 1].qual == NULL)
+	{
+		MemoryContext old = MemoryContextSwitchTo(r->estate->es_query_cxt);
+
+		(*head)[n - 1] = resid_qual(r->estate, list_copy_head(r->quals[1 + dim], n));
+		MemoryContextSwitchTo(old);
+	}
+	resid_filter(r, &(*head)[n - 1], cols, bs);
 }
 
 /* ---- the tables of the dimensions of the statement ---- */

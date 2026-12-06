@@ -136,6 +136,16 @@ vars_read(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, const void *e, int
 	return reads;
 }
 
+/* the place, from 1, of the first of the conditions that reads the column col of the row (0: none) */
+static uint8
+first_read(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, List *conds, int col)
+{
+	foreach_ptr(Expr, e, conds)
+		if (vars_read(pipe, di, e, col))
+			return (uint8) (foreach_current_index(e) + 1);
+	return 0;
+}
+
 /* the keys of the dimensions, their ON clauses and the conditions of the join */
 static List *
 join_exprs(const SiftAggExt *x)
@@ -193,10 +203,9 @@ sift_un_late_row_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorD
 	if (vars_read(pipe, di, x->kexpr, col))
 		ThrowErrorData(err);
 	sift_un_derive_clear(di, col, on);
-	g = (SiftAggPipeGate) {.reach = raise_row,.reach_arg = err,.raising = true,.derive_on = on,
-		.conds = (groups_read(pipe, di, col) ? SIFT_AGG_RAISE_GROUPS : 0) | vars_read(pipe, di, x->resid, col)};
-	for (int d = 0; d < x->ndims; d++)
-		g.conds |= (uint32) vars_read(pipe, di, x->on[d], col) << (d + 1);
+	g = (SiftAggPipeGate) {.reach = raise_row,.reach_arg = err,.raising = true,.derive_on = on,.raise_groups = groups_read(pipe, di, col)};
+	for (int d = -1; d < x->ndims; d++)
+		g.first[d + 1] = first_read(pipe, di, d < 0 ? x->resid : x->on[d], col);
 	return g;
 }
 

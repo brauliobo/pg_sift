@@ -301,7 +301,10 @@ emit_late_pair(UnRun *u, const SiftVec *fact, const SiftVec *ev, uint32 row, uin
 	for (int j = 0; u->pipe->gate->derive_on != NULL && j < di.nderive; j++)
 		on[j] &= u->pipe->gate->derive_on[j];
 	if (u->pipe->gate->raising)
-		g = (SiftAggPipeGate) {.reach = u->pipe->gate->reach,.reach_arg = u->pipe->gate->reach_arg,.raising = true,.conds = u->pipe->gate->conds,.derive_on = on};
+	{
+		g = *u->pipe->gate;
+		g.derive_on = on;
+	}
 	else
 	{
 		g.reach = reach_late;
@@ -578,9 +581,9 @@ late_reads(const HeapRow *hr, ErrorData *const *read, bool *on)
 			bool		gon[SIFT_AGG_MAX_DERIVE];
 			const SiftAggPipeGate g = sift_un_late_row_gate(hr->u->pipe, &di, read[c], c, gon);
 
-			if (g.conds != 0)
+			if (sift_agg_gate_reads(&g))
 				sift_agg_pipe_gated(hr->u->pipe, &g, heap_row_run, unconstify(HeapRow *, hr));
-			keep &= !(g.conds & SIFT_AGG_RAISE_GROUPS);
+			keep &= !g.raise_groups;
 			sift_un_derive_clear(&di, c, on);
 		}
 	return keep;

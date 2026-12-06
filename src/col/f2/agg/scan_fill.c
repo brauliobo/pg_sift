@@ -458,7 +458,7 @@ slot_raises(const AggScan *s, const AggRaises *r, int slot, int i)
 }
 
 static bool
-conds_read_raising(const AggScan *s, const AggRaises *r, List *conds, int i)
+conds_read_raising(const AggScan *s, const AggRaises *r, const void *conds, int i)
 {
 	foreach_node(Var, v, pull_var_clause((Node *) conds, PVC_RECURSE_PLACEHOLDERS))
 		if (slot_raises(s, r, s->pipe->rslot[v->varattno - 1], i))
@@ -479,16 +479,24 @@ key_reads_raising(const AggScan *s, const AggRaises *r, int i)
 	return conds_read_raising(s, r, x->kexpr, i);
 }
 
-/* the conditions of the join that read in row i a value whose cast raised (SiftAggPipe.raise_conds): PostgreSQL evaluates them on the pairs of the row */
-static uint32
-conds_raising(const AggScan *s, const AggRaises *r, int i)
+/* the place, from 1, of the first of the conditions that reads in row i a value whose cast raised (0: none) */
+static uint8
+first_raising(const AggScan *s, const AggRaises *r, List *conds, int i)
+{
+	foreach_ptr(Expr, e, conds)
+		if (conds_read_raising(s, r, e, i))
+			return (uint8) (foreach_current_index(e) + 1);
+	return 0;
+}
+
+/* the conditions of the join that read in row i a value whose cast raised (SiftAggPipeGate.first): PostgreSQL evaluates them on the pairs of the row, in order */
+static void
+conds_raising(const AggScan *s, const AggRaises *r, int i, SiftAggPipeGate *g)
 {
 	const SiftAggExt *x = s->spec->ext;
-	uint32		conds = conds_read_raising(s, r, x->resid, i);
 
-	for (int d = 0; d < x->ndims; d++)
-		conds |= (uint32) conds_read_raising(s, r, x->on[d], i) << (d + 1);
-	return conds;
+	for (int d = -1; d < x->ndims; d++)
+		g->first[d + 1] = first_raising(s, r, d < 0 ? x->resid : x->on[d], i);
 }
 
 /* a key or an aggregate of the groups, an expression of the joined rows or the row of a row Top-N reads in row i a value whose cast raised: PostgreSQL computes it for each pair that reaches them */
@@ -557,9 +565,10 @@ sift_f2_agg_pipe_raises(AggScan *s, const ColView *views, const uint64 *tid, con
 			lr.i = w * 64 + __builtin_ctzll(bits);
 			if (((r->where[w] >> (lr.i & 63)) & 1) || key_reads_raising(s, r, lr.i))
 				sift_f2_agg_raise_at(s, views, tid, r, off, lr.i);
-			g.conds = conds_raising(s, r, lr.i) | (groups_read_raising(s, r, lr.i) ? SIFT_AGG_RAISE_GROUPS : 0);
-			gone[w] |= (uint64) ((g.conds & SIFT_AGG_RAISE_GROUPS) != 0) << (lr.i & 63);
-			if (g.conds == 0)
+			conds_raising(s, r, lr.i, &g);
+			g.raise_groups = groups_read_raising(s, r, lr.i);
+			gone[w] |= (uint64) g.raise_groups << (lr.i & 63);
+			if (!sift_agg_gate_reads(&g))
 				continue;
 			memset(s->bs.mask, 0, sizeof(s->bs.mask));
 			s->bs.mask[w] = UINT64CONST(1) << (lr.i & 63);

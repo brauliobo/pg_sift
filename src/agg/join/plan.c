@@ -731,35 +731,71 @@ typedef struct JoinStmt
 	double		lift_rows;		/* AggPlan.lift_rows */
 } JoinStmt;
 
-/* an equality PostgreSQL hashes in a join, which it computes for every row of the side it probes */
+/* an equality PostgreSQL may hash or merge a join by (each side reads one side of the join), which it computes for every row of the side it reads */
 static bool
-hashed_equality(Node *e)
+join_key_equality(const RestrictInfo *ri)
 {
-	return IsA(e, OpExpr) && list_length(((OpExpr *) e)->args) == 2 && op_hashjoinable(((OpExpr *) e)->opno, exprType(linitial(((OpExpr *) e)->args)));
+	return ri->can_join && (OidIsValid(ri->hashjoinoperator) || ri->mergeopfamilies != NIL);
 }
 
-/* one of the conditions (RestrictInfo) is an equality PostgreSQL hashes that may raise */
+/* a key column of the index is the column v, or a key expression is e */
 static bool
-raising_equality(List *conds)
+index_has(const IndexOptInfo *ix, const Var *v, Node *e)
+{
+	bool		has = list_member(ix->indexprs, e);
+
+	for (int k = 0; !has && v != NULL && k < ix->nkeycolumns; k++)
+		has = v->varno == ix->rel->relid && v->varlevelsup == 0 && v->varattno != 0 && ix->indexkeys[k] == v->varattno;
+	return has;
+}
+
+/* a key column or expression of an index of a relation other than the fact table */
+static bool
+index_key(PlannerInfo *root, Index fact, Node *e)
+{
+	bool		key = false;
+
+	while (IsA(e, RelabelType))
+		e = (Node *) ((RelabelType *) e)->arg;
+	for (int r = 1; !key && r < root->simple_rel_array_size; r++)
+		if (r != (int) fact && root->simple_rel_array[r] != NULL)
+			foreach_node(IndexOptInfo, ix, root->simple_rel_array[r]->indexlist)
+				key |= index_has(ix, IsA(e, Var) ? (const Var *) e : NULL, e);
+	return key;
+}
+
+/* a comparison of a key of an index of a joined relation, which PostgreSQL may test as an Index Cond of a parameterized scan of it, for each row of the other side */
+static bool
+index_comparison(PlannerInfo *root, Index fact, Node *e)
+{
+	List	   *args = IsA(e, OpExpr) ? ((OpExpr *) e)->args : IsA(e, ScalarArrayOpExpr) ? ((ScalarArrayOpExpr *) e)->args : NIL;
+
+	return list_length(args) == 2 && (index_key(root, fact, linitial(args)) || (IsA(e, OpExpr) && index_key(root, fact, lsecond(args))));
+}
+
+/* one of the conditions (RestrictInfo) that may raise is one PostgreSQL may compute for rows other than the pairs: an equality it hashes or merges by, or a comparison of an index key */
+static bool
+raising_unordered(PlannerInfo *root, Index fact, List *conds)
 {
 	bool		raises = false;
 
 	foreach_node(RestrictInfo, ri, conds)
-		raises |= hashed_equality((Node *) ri->clause) && agg_node_may_raise((Node *) ri->clause);
+		raises |= (join_key_equality(ri) || index_comparison(root, fact, (Node *) ri->clause)) && agg_node_may_raise((Node *) ri->clause);
 	return raises;
 }
 
 /*
- * PostgreSQL hashes an equality of the join no key says for each row of the side it probes, even with nothing on the other: one that may raise would raise for other rows than the pairs the scan
- * tests, and refuses it. The conditions are the statement's, as the pairs read them only once rewritten
+ * PostgreSQL hashes or merges a join by an equality no key says for each row of the side it reads, and tests a comparison of an index key in the Index Cond of a parameterized scan for each row
+ * of the other side, even with nothing on the other: one that may raise would raise for other rows than the pairs the scan tests, and refuses it. The conditions are the statement's, as the
+ * pairs read them only once rewritten
  */
 static bool
 resid_order_ok(AggPlan *p, const SiftAggJoinShape *sh)
 {
-	bool		raises = raising_equality(sh->resid);
+	bool		raises = raising_unordered(p->root, sh->fact->relid, sh->resid);
 
 	for (int d = 0; d < sh->nd; d++)
-		raises |= raising_equality(sh->dim[d].on);
+		raises |= raising_unordered(p->root, sh->fact->relid, sh->dim[d].on);
 	if (!raises)
 		return true;
 	sift_agg_arm_refused_rows("single", AGG_REFUSE_JOIN, NULL, p->rel->tuples);
