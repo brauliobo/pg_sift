@@ -1,6 +1,6 @@
 /*
  * agg/call_raises.c - whether a builtin function raises for some values of its arguments (agg/call_raises.h): by its name or C symbol (a zero divisor, an overflow, a text that is no
- * number, date or pattern, a JSON path, a range whose bounds are out of order or not contiguous), or by a range or multirange of a user's type, whose subtype's comparison it runs
+ * number, date or pattern, a JSON path, a range whose bounds are out of order or not contiguous), or by a value it compares by a comparison of a user's: a range of a user's type, or an array or composite of one
  */
 #include "postgres.h"
 
@@ -10,6 +10,7 @@
 #include "utils/jsonb.h"
 #include "utils/jsonpath.h"
 #include "utils/lsyscache.h"
+#include "utils/typcache.h"
 
 #include "agg/call_raises.h"
 #include "agg/int_bounds.h"
@@ -134,8 +135,7 @@ name_raises(const char *name, List *args, Node *quals, List *rtable)
 		((strcmp(name, "text_substr") == 0 || strcmp(name, "bytea_substr") == 0) && !agg_int_const_in(llast(args), 0, PG_INT32_MAX, true));
 }
 
-
-/* a range or multirange of a user's type (of a domain too): a builtin range function compares its bounds by the subtype's comparison, which may raise */
+/* a range or multirange of a user's type (of a domain too): a builtin that returns one constructs it by the comparison of its subtype */
 static bool
 user_range(Oid type)
 {
@@ -144,12 +144,42 @@ user_range(Oid type)
 	return t >= FirstNormalObjectId && (type_is_range(t) || type_is_multirange(t));
 }
 
+/* the levels of arrays, ranges and composites user_compared looks into: deeper, a value is taken for one that runs a user's comparison */
+#define COMPARED_DEPTH 8
+
+/*
+ * a value (of a domain too) a builtin function compares by a comparison of a user's: a range or multirange of a user's type, whose subtype's comparison it runs, or an array or
+ * composite that holds one or a value of any type of a user's but an enum (whose order is builtin); a record, whose members are not known, may hold one
+ */
+static bool
+user_compared(Oid type, int depth)
+{
+	Oid			t = getBaseType(type);
+	Oid			elem = get_element_type(t);
+	TupleDesc	td;
+	bool		r = false;
+
+	if (t == RECORDOID || depth > COMPARED_DEPTH)
+		return true;
+	if (OidIsValid(elem))
+		return user_compared(elem, depth + 1);
+	if (type_is_multirange(t))
+		t = get_multirange_range(t);
+	if (get_typtype(t) != TYPTYPE_COMPOSITE)
+		return t >= FirstNormalObjectId && (type_is_range(t) || (depth > 0 && get_typtype(t) != TYPTYPE_ENUM));
+	td = lookup_rowtype_tupdesc(t, -1);
+	for (int i = 0; i < td->natts && !r; i++)
+		r = !TupleDescAttr(td, i)->attisdropped && user_compared(TupleDescAttr(td, i)->atttypid, depth + 1);
+	ReleaseTupleDesc(td);
+	return r;
+}
+
 bool
 agg_builtin_call_raises(const char *name, const char *src, List *args, Oid result, Node *quals, List *rtable)
 {
 	bool		raises = user_range(result) || name_raises(name, args, quals, rtable) || name_raises(src, args, quals, rtable);
 
 	foreach_ptr(Node, a, args)
-		raises |= user_range(exprType(a));
+		raises |= user_compared(exprType(a), 0);
 	return raises;
 }

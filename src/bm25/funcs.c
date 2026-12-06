@@ -331,16 +331,22 @@ query_quiet(text *q, Oid index)
 	return quiet;
 }
 
-/* a match of the table varno: @@> or sift.match_idx of an expression of its columns, at the top of the conditions (not in a sub-select) */
+/* a match of the table varno: @@> or sift.match_idx of an expression of its columns, one of the conditions the table's rows all pass (not under an OR, a NOT or a CASE; a list of a planned query's is their AND) */
 static bool
-matches_walker(Node *n, Index *varno)
+conjunct_matches(Node *n, Index varno)
 {
 	const SiftCatalog *cat = sift_catalog();
 	Oid			fid = InvalidOid;
 	List	   *args = NIL;
+	List	   *vars;
 
-	if (n == NULL || IsA(n, Query))
+	if (is_andclause(n) || IsA(n, List))
+	{
+		foreach_ptr(Node, arg, is_andclause(n) ? ((BoolExpr *) n)->args : (List *) n)
+			if (conjunct_matches(arg, varno))
+				return true;
 		return false;
+	}
 	if (IsA(n, OpExpr))
 	{
 		set_opfuncid((OpExpr *) n);
@@ -352,25 +358,33 @@ matches_walker(Node *n, Index *varno)
 		fid = ((FuncExpr *) n)->funcid;
 		args = ((FuncExpr *) n)->args;
 	}
-	if (fid == cat->match_func || fid == cat->match_idx_func)
-		foreach_node(Var, v, pull_vars_of_level(linitial(args), 0))
-			if (v->varno == *varno)
-				return true;
-	return expression_tree_walker(n, matches_walker, varno);
+	if (fid != cat->match_func && fid != cat->match_idx_func)
+		return false;
+	vars = pull_vars_of_level(linitial(args), 0);
+	foreach_node(Var, v, vars)
+		if (v->varno != varno)
+			return false;
+	return vars != NIL;
 }
 
-/* sift.score or sift.max_score of the row of a table the conditions of q match: the BM25 scan of the table computes it */
+/*
+ * sift.score or sift.max_score of the row of the one table a query reads, a table a sift scan serves (scannable in bm25/planner/planner.c), whose conditions match: the BM25 scan of the
+ * table computes it
+ */
 static bool
 scored_by_match(List *args, const Query *q)
 {
 	const Var  *v = linitial(args);
-	Index		varno;
+	const RangeTblRef *only;
+	const RangeTblEntry *rte;
 
-	if (q == NULL || q->jointree == NULL || !IsA(v, Var) || v->varlevelsup != 0 || v->varattno != SelfItemPointerAttributeNumber ||
-		rt_fetch(v->varno, q->rtable)->rtekind != RTE_RELATION)
+	if (q == NULL || q->jointree == NULL || q->jointree->quals == NULL || list_length(q->jointree->fromlist) != 1 || !IsA(v, Var) || v->varlevelsup != 0 ||
+		v->varattno != SelfItemPointerAttributeNumber)
 		return false;
-	varno = v->varno;
-	return matches_walker(q->jointree->quals, &varno);
+	only = linitial(q->jointree->fromlist);
+	rte = rt_fetch(v->varno, q->rtable);
+	return IsA(only, RangeTblRef) && only->rtindex == (int) v->varno && rte->rtekind == RTE_RELATION && rte->tablesample == NULL &&
+		(rte->relkind == RELKIND_RELATION || rte->relkind == RELKIND_MATVIEW || rte->relkind == RELKIND_PARTITIONED_TABLE) && conjunct_matches(q->jointree->quals, v->varno);
 }
 
 bool
