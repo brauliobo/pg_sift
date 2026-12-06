@@ -1159,3 +1159,5 @@ src/col/f2/cube/ent_month_read.c	src/col/f2/cube/ent_month.c
 src/col/f2/cube/sdict.c	src/col/f2/cube/object.c	
 src/col/f2/cube/route_parts.c	src/col/f2/cube/route.c	
 src/agg/topn/node.c	src/agg/topn/topn.c	sift_agg_topn_
+src/col/f2/vacuum/maint.c	src/col/f2/vacuum/run.c	sift_f2_vac_
+src/col/f2/vacuum/run.c	src/col/f2/vacuum/run.c	sift_f2_vac_

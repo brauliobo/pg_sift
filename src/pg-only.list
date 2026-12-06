@@ -941,6 +941,8 @@ col/f2/uniq/unique.h
 col/f2/uniq/unique_test.c
 col/f2/vac_sparse.c
 col/f2/vac_sparse.h
+col/f2/vacuum/int.h
+col/f2/vacuum/maint.c
 col/f2/vacuum/run.c
 col/f2/vacuum/run.h
 col/f2/vacuum/vm.c
