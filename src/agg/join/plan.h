@@ -14,10 +14,10 @@
 
 #include "nodes/pathnodes.h"
 
-/* charge: what each fact relation's probes are charged for the lookups PostgreSQL guesses (sift_agg_lookup_paths, sift_agg_charge_probes), by relid */
-extern void sift_agg_join_upper_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs, double *charge);
+/* charge: what each fact relation's probes are charged for the lookups PostgreSQL guesses (sift_agg_lookup_paths, sift_agg_charge_probes), by relid; cut: sift_agg_join_cut_rels */
+extern void sift_agg_join_upper_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs, double *charge, Relids cut);
 /* the same joins for the best k rows of the join in the order of its ORDER BY (agg/plan/topn_rows.c) */
-extern void sift_agg_join_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, uint32 k);
+extern void sift_agg_join_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, uint32 k, Relids cut);
 
 /*
  * The paths of the star and of the lookup joins (below) of an aggregate or a DISTINCT over a join; the plans of PostgreSQL that probe a fact relation once a key of a lookup it

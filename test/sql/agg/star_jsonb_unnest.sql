@@ -93,7 +93,7 @@ SELECT same(q) FROM unnest(ARRAY[
 	'SELECT d1.name, d3.cat, count(*), sum(sf.v) FROM sf JOIN d1 ON sf.k = d1.k LEFT JOIN d3 ON sf.g = d3.g GROUP BY 1, 2',
 	'SELECT d1.name, d2.tag, d3.cat, count(*), sum(sf.v) FROM sf JOIN d1 ON sf.k = d1.k JOIN d2 ON sf.g = d2.g LEFT JOIN d3 ON sf.g = d3.g GROUP BY 1, 2, 3',
 	'SELECT d1.name, d2.tag, d3.cat, d4.band, count(*) FROM sf JOIN d1 ON sf.k = d1.k JOIN d2 ON sf.g = d2.g JOIN d3 ON sf.g = d3.g JOIN d4 ON sf.v = d4.v GROUP BY 1, 2, 3, 4',
-	'SELECT d1.name, d2.tag, d3.cat, d4.band, e.w, f.cat, h.band, count(*), sum(sf.v), max(i.name) FROM sf JOIN d1 ON sf.k = d1.k JOIN d2 ON sf.g = d2.g JOIN d3 ON sf.g = d3.g JOIN d4 ON sf.v = d4.v LEFT JOIN d1 e ON sf.k = e.k LEFT JOIN d3 f ON sf.g = f.g AND f.cat <> ''c1'' LEFT JOIN d4 h ON sf.v = h.v + 1 LEFT JOIN d1 i ON sf.k = i.k AND i.w = 1 GROUP BY 1, 2, 3, 4, 5, 6, 7'
+	'SELECT d1.name, d2.tag, d3.cat, d4.band, e.w, f.cat, h.band, count(*), sum(sf.v), max(i.name) FROM sf JOIN d1 ON sf.k = d1.k JOIN d2 ON sf.g = d2.g JOIN d3 ON sf.g = d3.g JOIN d4 ON sf.v = d4.v LEFT JOIN d1 e ON sf.k = e.k LEFT JOIN d3 f ON sf.g = f.g AND f.cat <> ''c1'' LEFT JOIN d4 h ON sf.v = h.v::bigint + 1 LEFT JOIN d1 i ON sf.k = i.k AND i.w = 1 GROUP BY 1, 2, 3, 4, 5, 6, 7'
 ]) q;
 
 -- Q-C04. A dimension of more rows than the planner counted does not fit work_mem in one pass: the fact table is read once per part of its keys

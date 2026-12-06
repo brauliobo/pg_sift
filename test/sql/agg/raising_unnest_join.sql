@@ -427,6 +427,19 @@ SELECT c.* FROM unnest(ARRAY['facts_pk', 'facts_pk1']) t, (VALUES
    AND (f.id + length(f.kind)) %% 3 <> 1 AND d.tag = 'f1' GROUP BY 1$q$)) v(name, q),
  check_query(t || ': ' || v.name, format(v.q, t)) c;
 
+-- The same beside a dimension of one row, where the only index of the fact table is its sift_col index: PostgreSQL scans that index for the key of the row (Index Cond) and never
+-- tests the row whose division by zero a scan of the whole table raises
+CREATE TABLE facts_one_key (k int, v int);
+INSERT INTO facts_one_key SELECT i, i % 7 + 2 FROM generate_series(1, 50000) i;
+INSERT INTO facts_one_key VALUES (200000, 1);
+CREATE INDEX facts_one_key_col ON facts_one_key USING sift_col (k, v);
+CREATE TABLE one_dim (id int, tag text);
+INSERT INTO one_dim VALUES (7, 'a');
+VACUUM (FREEZE, ANALYZE) facts_one_key, one_dim;
+EXPLAIN (COSTS OFF) SELECT d.tag, count(*) FROM facts_one_key f JOIN one_dim d ON f.k = d.id WHERE 100 / (f.v - 1) > 0 GROUP BY 1;
+SELECT * FROM check_query('raising division beside a one-row dimension probed by the sift_col index', $q$
+ SELECT d.tag, count(*) FROM facts_one_key f JOIN one_dim d ON f.k = d.id WHERE 100 / (f.v - 1) > 0 GROUP BY 1 $q$);
+
 SET client_min_messages = warning;
 DROP SCHEMA runjoin CASCADE;
 RESET ALL;

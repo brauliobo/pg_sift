@@ -290,8 +290,8 @@ INSERT INTO mt SELECT i, 'k' || i % 3 FROM generate_series(1, 25) i;
 ANALYZE mt;
 SELECT same(q, w) FROM (VALUES
 	('SELECT t.kind, count(*), sum((o.metrics ->> ''m_total'')::float8) FROM mt t JOIN mo o ON o.id = t.id GROUP BY 1', 'node'),
-	('SELECT t.kind, count(*), sum((o.metrics ->> ''m_total'')::float8) FROM mt t JOIN mo o ON o.id = t.id + 100 GROUP BY 1', 'node'),
-	('SELECT t.kind, count(o.id), sum((o.metrics ->> ''m_total'')::float8) FROM mt t LEFT JOIN mo o ON o.id = t.id + 100 GROUP BY 1', 'node')
+	('SELECT t.kind, count(*), sum((o.metrics ->> ''m_total'')::float8) FROM mt t JOIN mo o ON o.id = t.id::bigint + 100 GROUP BY 1', 'node'),
+	('SELECT t.kind, count(o.id), sum((o.metrics ->> ''m_total'')::float8) FROM mt t LEFT JOIN mo o ON o.id = t.id::bigint + 100 GROUP BY 1', 'node')
 ) t(q, w);
 
 DROP FUNCTION same(text, text), answer(text), plan_of(text), reread(text);

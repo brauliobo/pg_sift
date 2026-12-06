@@ -737,6 +737,7 @@ typedef struct JoinStmt
 	uint32		topk;
 	double	   *charge;			/* what each fact relation's probes are charged for the lookups PostgreSQL guesses (sift_agg_lookup_paths), by relid; NULL: nothing */
 	double		lift_rows;		/* AggPlan.lift_rows */
+	Relids		cut;			/* sift_agg_join_cut_rels */
 } JoinStmt;
 
 static bool
@@ -747,7 +748,7 @@ join_compile(AggPlan *p, const void *arg)
 	p->sub_qual = js->sh->sub_qual;
 	return sift_agg_join_seed_dims(p, js->sh, js->extra) &&
 		(js->topk > 0 ? sift_agg_join_rows_quiet(p, js->sh) && sift_agg_rows_compile(p, js->topk) : sift_agg_compile_on(p, js->extra, js->group_exprs)) &&
-		sift_agg_join_seed_resid(p, js->sh) && sift_agg_join_raise_order_ok(p, js->sh) && (!p->xseed->unnest || sift_agg_unnest_ready(p));
+		sift_agg_join_seed_resid(p, js->sh) && sift_agg_join_raise_order_ok(p, js->sh, js->cut) && (!p->xseed->unnest || sift_agg_unnest_ready(p));
 }
 
 /* the fewest rows an inner or semi dimension keyed on the lead key of the index keeps of the fact (agg/cost/card.h sift_agg_join_key_share) */
@@ -859,18 +860,18 @@ try_facts(PlannerInfo *root, RelOptInfo *output_rel, const JoinStmt *js)
 }
 
 void
-sift_agg_join_upper_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs, double *charge)
+sift_agg_join_upper_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs, double *charge, Relids cut)
 {
-	const JoinStmt js = {.input_rel = input_rel,.extra = extra,.group_exprs = group_exprs,.charge = charge};
+	const JoinStmt js = {.input_rel = input_rel,.extra = extra,.group_exprs = group_exprs,.charge = charge,.cut = cut};
 
 	if (sift_agg_plan_query_ok(root, output_rel))
 		try_facts(root, output_rel, &js);
 }
 
 void
-sift_agg_join_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, uint32 k)
+sift_agg_join_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, uint32 k, Relids cut)
 {
-	const JoinStmt js = {.input_rel = input_rel,.topk = k};
+	const JoinStmt js = {.input_rel = input_rel,.topk = k,.cut = cut};
 
 	try_facts(root, output_rel, &js);
 }
@@ -879,10 +880,11 @@ void
 sift_agg_lookup_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs)
 {
 	double	   *charge = palloc(root->simple_rel_array_size * sizeof(double));
+	const Relids cut = sift_agg_join_cut_rels(root, output_rel);
 
 	for (int r = 0; r < root->simple_rel_array_size; r++)
 		charge[r] = 1.0;
-	sift_agg_star_upper_paths(root, input_rel, output_rel, extra, group_exprs, charge);
-	sift_agg_join_upper_paths(root, input_rel, output_rel, extra, group_exprs, charge);
+	sift_agg_star_upper_paths(root, input_rel, output_rel, extra, group_exprs, charge, cut);
+	sift_agg_join_upper_paths(root, input_rel, output_rel, extra, group_exprs, charge, cut);
 	pfree(charge);
 }
