@@ -596,13 +596,18 @@ semi_resid_ok(PlannerInfo *root, const SiftAggJoinShape *sh)
 	return true;
 }
 
-/* a RIGHT or FULL join keeps the rows of its dimension that no pair matched (a row, or a row and an element of its unnest), and nothing else of the statement may change what matches */
+/*
+ * a RIGHT or FULL join keeps the rows of its dimension that no pair matched (a row, or a row and an element of its unnest), and nothing else of the statement may change what matches: not
+ * an EXISTS above it (a condition of the join, not one of the fact table's own, sub_qual), which drops those rows, nor the join of another dimension beside a lateral unnest, which
+ * PostgreSQL may run before the function, whose error the pairs raise before any join (sift_un_fn_late)
+ */
 static bool
 preserved_ok(PlannerInfo *root, const SiftAggJoinShape *sh)
 {
 	for (int i = 0; i < sh->nd; i++)
 		if (sift_star_preserves_dim(sh->dim[i].mode))
-			return (sh->nd == 1 || (sh->dim[i].closing && last_preserved(sh, i))) && !(sh->semi && resid_reads(root, sh, &sh->dim[i]));
+			return (sh->nd == 1 || ((sh->elem == NULL || sh->semi) && sh->dim[i].closing && last_preserved(sh, i))) &&
+				!(sh->semi && (sh->sub_qual == NULL || resid_reads(root, sh, &sh->dim[i])));
 	return true;
 }
 
@@ -663,7 +668,7 @@ shape_ok(PlannerInfo *root, Relids base, SiftAggJoinShape *sh, bool rows)
 	if (!join_clauses(root, base, sh) || !dims_fit(root, sh) || !sift_agg_exists_main_unique(root, sh))
 		return false;
 	sift_agg_join_elem_keys_late(root, sh);
-	return pairs_ok(sh) && needs_lookup(root, sh, rows) && preserved_ok(root, sh) && (!sh->semi || semi_resid_ok(root, sh)) && sift_agg_join_elem_nest_ok(sh) &&
+	return pairs_ok(sh) && needs_lookup(root, sh, rows) && preserved_ok(root, sh) && (!sh->semi || ((sh->nmain == 1 || sh->sub_qual != NULL) && semi_resid_ok(root, sh))) && sift_agg_join_elem_nest_ok(sh) &&
 		(sh->splits == NIL || sh->resid == NIL);
 }
 
@@ -734,113 +739,6 @@ typedef struct JoinStmt
 	double		lift_rows;		/* AggPlan.lift_rows */
 } JoinStmt;
 
-/* an equality PostgreSQL may hash or merge a join by (each side reads one side of the join), which it computes for every row of the side it reads */
-static bool
-join_key_equality(const RestrictInfo *ri)
-{
-	return ri->can_join && (OidIsValid(ri->hashjoinoperator) || ri->mergeopfamilies != NIL);
-}
-
-static bool
-nulled_var(Node *n, void *cx)
-{
-	return n != NULL && ((IsA(n, Var) && ((Var *) n)->varnullingrels != NULL) || expression_tree_walker(n, nulled_var, cx));
-}
-
-/* a key column or expression of an index of rel, or of a partition or inheritance child of it, whose expressions name its own columns */
-static bool
-rel_index_key(PlannerInfo *root, RelOptInfo *rel, Node *e)
-{
-	bool		key = false;
-
-	if (rel->indexlist != NIL && rel->reloptkind == RELOPT_OTHER_MEMBER_REL)
-		e = adjust_appendrel_attrs_multilevel(root, e, rel, rel->top_parent);
-	foreach_node(IndexOptInfo, ix, rel->indexlist)
-		for (int k = 0; !key && k < ix->nkeycolumns; k++)
-			key = match_index_to_operand(e, k, ix);
-	return key;
-}
-
-/* key of an index of a joined relation (including fact); nulled outer-join Vars live above the join, never in a relation scan */
-static bool
-index_key(PlannerInfo *root, Node *e)
-{
-	bool		key = false;
-
-	if (!nulled_var(e, NULL))
-		for (int r = 1; !key && r < root->simple_rel_array_size; r++)
-			key = root->simple_rel_array[r] != NULL && rel_index_key(root, root->simple_rel_array[r], e);
-	return key;
-}
-
-static bool
-any_index_key(PlannerInfo *root, List *args)
-{
-	bool		key = false;
-
-	foreach_ptr(Node, a, args)
-		key |= index_key(root, a);
-	return key;
-}
-
-/* index-key comparison PostgreSQL may test as a parameterized Index Cond (operator, row comparison, or AND/OR arm for BitmapOr) */
-static bool
-index_comparison(PlannerInfo *root, Node *e)
-{
-	bool		cmp = false;
-
-	if (IsA(e, OpExpr))
-		return list_length(((OpExpr *) e)->args) == 2 && any_index_key(root, ((OpExpr *) e)->args);
-	if (IsA(e, ScalarArrayOpExpr))
-		return index_key(root, linitial(((ScalarArrayOpExpr *) e)->args));
-	if (IsA(e, RowCompareExpr))
-		return any_index_key(root, ((RowCompareExpr *) e)->largs) || any_index_key(root, ((RowCompareExpr *) e)->rargs);
-	if (is_andclause(e) || is_orclause(e))
-		foreach_ptr(Node, a, ((BoolExpr *) e)->args)
-			cmp |= index_comparison(root, a);
-	return cmp;
-}
-
-/* one of the conditions (RestrictInfo) that may raise is one PostgreSQL may compute for rows other than the pairs: an equality it hashes or merges by, or a comparison of an index key */
-static bool
-raising_unordered(PlannerInfo *root, List *conds)
-{
-	bool		raises = false;
-
-	foreach_node(RestrictInfo, ri, conds)
-		raises |= agg_node_may_raise((Node *) ri->clause) && (join_key_equality(ri) || index_comparison(root, (Node *) ri->clause));
-	return raises;
-}
-
-/* refuse when a raising clause may run in hash/merge join or parameterized Index Cond on rows outside the pairs (checked on statement clauses before rewrite) */
-static bool
-resid_order_ok(AggPlan *p, const SiftAggJoinShape *sh)
-{
-	bool		raises = raising_unordered(p->root, sh->resid);
-
-	for (int d = 0; d < sh->nd; d++)
-		raises |= raising_unordered(p->root, sh->dim[d].on);
-	if (!raises)
-		return true;
-	sift_agg_arm_refused_rows("single", AGG_REFUSE_JOIN, NULL, p->rel->tuples);
-	return agg_refused_at(p, AGG_REFUSE_JOIN, NULL);
-}
-
-/* row Top-N prunes granules and skips join keys/conditions on skipped rows; refuse if any may raise */
-static bool
-rows_join_quiet(AggPlan *p, const SiftAggJoinShape *sh)
-{
-	bool		raises = agg_node_may_raise((Node *) get_actual_clauses(sh->resid));
-
-	for (int d = 0; d < sh->nd; d++)
-	{
-		raises |= agg_node_may_raise((Node *) get_actual_clauses(sh->dim[d].on));
-		for (int k = 0; k < sh->dim[d].nkeys; k++)
-			raises |= agg_node_may_raise(unconstify(Node *, sh->dim[d].probe[k]));
-	}
-	return !raises || agg_refused_at(p, AGG_REFUSE_JOIN, NULL);
-}
-
 static bool
 join_compile(AggPlan *p, const void *arg)
 {
@@ -848,8 +746,8 @@ join_compile(AggPlan *p, const void *arg)
 
 	p->sub_qual = js->sh->sub_qual;
 	return sift_agg_join_seed_dims(p, js->sh, js->extra) &&
-		(js->topk > 0 ? rows_join_quiet(p, js->sh) && sift_agg_rows_compile(p, js->topk) : sift_agg_compile_on(p, js->extra, js->group_exprs)) &&
-		sift_agg_join_seed_resid(p, js->sh) && resid_order_ok(p, js->sh) && (!p->xseed->unnest || sift_agg_unnest_ready(p));
+		(js->topk > 0 ? sift_agg_join_rows_quiet(p, js->sh) && sift_agg_rows_compile(p, js->topk) : sift_agg_compile_on(p, js->extra, js->group_exprs)) &&
+		sift_agg_join_seed_resid(p, js->sh) && sift_agg_join_raise_order_ok(p, js->sh) && (!p->xseed->unnest || sift_agg_unnest_ready(p));
 }
 
 /* the fewest rows an inner or semi dimension keyed on the lead key of the index keeps of the fact (agg/cost/card.h sift_agg_join_key_share) */

@@ -26,5 +26,12 @@ extern bool sift_agg_join_placeholder_in_quals(PlannerInfo *root, Relids base);
 extern bool sift_agg_join_seed_resid(AggPlan *p, const SiftAggJoinShape *sh);
 /* The Ext of p for the join of sh (seed.c): the unnest of the join, or the tests of the elements of the arrays of its rows, and its dimensions; false when a key is not one the pipe probes */
 extern bool sift_agg_join_seed_dims(AggPlan *p, const SiftAggJoinShape *sh, GroupPathExtraData *extra);
+/*
+ * The join of sh keeps no condition that may raise where PostgreSQL may compute it for rows other than the pairs (an equality it hashes or merges by, an Index Cond), nor a key, ON clause
+ * or condition that may raise beside a join of another dimension that drops fact rows, which PostgreSQL may run before or after it; else the refusal of p
+ */
+extern bool sift_agg_join_raise_order_ok(AggPlan *p, const SiftAggJoinShape *sh);
+/* No key, ON clause or condition of the join of a row Top-N may raise: the scan skips the rows of the granules past its bound; else the refusal of p */
+extern bool sift_agg_join_rows_quiet(AggPlan *p, const SiftAggJoinShape *sh);
 
 #endif							/* SIFT_AGG_JOIN_PAIRS_H */

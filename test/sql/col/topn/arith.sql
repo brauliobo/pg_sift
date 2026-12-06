@@ -93,6 +93,7 @@ INSERT INTO ta_q VALUES
 	('timestamp_plus',   $q$SELECT id, t FROM ta ORDER BY t + interval '1 day' DESC, id LIMIT 25$q$),
 	('timestamp_date',   $q$SELECT id, t FROM ta ORDER BY t::date, id LIMIT 25$q$),
 	('expr_then_col',    $q$SELECT id, a, g FROM ta WHERE a < 2147483647 ORDER BY a + 1, g DESC, id LIMIT 30$q$),
+	-- a key after a column that may raise keeps the normal plan: the scan skips the granules past the bound of the column, PostgreSQL computes the key for every row
 	('col_then_expr',    $q$SELECT id, a, g FROM ta WHERE a BETWEEN -1000000 AND 1000000 ORDER BY g, a * 2 DESC, id LIMIT 30$q$),
 	('two_exprs',        $q$SELECT id, a, c FROM ta WHERE a < 2147483647 ORDER BY c % 10, a + 1 DESC, id LIMIT 30$q$),
 	('string_then_expr', $q$SELECT id, s, a FROM ta WHERE a < 2147483647 ORDER BY s, a + 1, id LIMIT 30$q$),

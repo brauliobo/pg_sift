@@ -92,6 +92,7 @@ INSERT INTO ta_q VALUES
 	('timestamp_plus',   $q$SELECT id, t FROM ta ORDER BY t + interval '1 day' DESC, id LIMIT 25$q$),
 	('timestamp_date',   $q$SELECT id, t FROM ta ORDER BY t::date, id LIMIT 25$q$),
 	('expr_then_col',    $q$SELECT id, a, g FROM ta WHERE a < 2147483647 ORDER BY a + 1, g DESC, id LIMIT 30$q$),
+	-- a key after a column that may raise keeps the normal plan: the scan skips the granules past the bound of the column, PostgreSQL computes the key for every row
 	('col_then_expr',    $q$SELECT id, a, g FROM ta WHERE a BETWEEN -1000000 AND 1000000 ORDER BY g, a * 2 DESC, id LIMIT 30$q$),
 	('two_exprs',        $q$SELECT id, a, c FROM ta WHERE a < 2147483647 ORDER BY c % 10, a + 1 DESC, id LIMIT 30$q$),
 	('string_then_expr', $q$SELECT id, s, a FROM ta WHERE a < 2147483647 ORDER BY s, a + 1, id LIMIT 30$q$),
@@ -119,7 +120,7 @@ NOTICE:  table "ta_b" does not exist, skipping
  cast_to_text      | same+topn 25
  cast_to_text_c    | same+topn 25
  cast_widen        | same+topn 25
- col_then_expr     | same+topn 30
+ col_then_expr     | same 30
  compare           | same+topn 40
  date_minus_date   | same+topn 25
  date_plus         | same+topn 25
@@ -147,10 +148,10 @@ NOTICE:  table "ta_b" does not exist, skipping
  numeric_sum       | same+topn 25
  numeric_times     | same+topn 25
  past_the_heap     | same 22800
- six_keys          | same+topn 30
+ six_keys          | same 30
  smallint_minus    | same+topn 25
  smallint_widen    | same+topn 25
- string_then_expr  | same+topn 30
+ string_then_expr  | same 30
  text_of_id        | same+topn 25
  three_columns     | same+topn 25
  three_exprs       | same+topn 30
@@ -173,7 +174,7 @@ SELECT tag, ta_check(q, 2) FROM ta_q WHERE tag IN ('int_plus', 'int_plus_desc', 
  int_plus_desc  | same+topn 25
  int_ties       | same+topn 40
  numeric_times  | same+topn 25
- six_keys       | same+topn 30
+ six_keys       | same 30
  timestamp_plus | same+topn 25
  two_columns    | same+topn 25
  two_exprs      | same+topn 30

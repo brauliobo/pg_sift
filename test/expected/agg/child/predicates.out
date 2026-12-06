@@ -134,7 +134,7 @@ SELECT * FROM check_query($q$
 $q$);
  pushed | differences 
 --------+-------------
- t      |           0
+ f      |           0
 (1 row)
 
 -- An expression inside the nullable input differs from its outside default.

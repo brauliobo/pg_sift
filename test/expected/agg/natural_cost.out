@@ -40,16 +40,16 @@ FROM spine d LEFT JOIN parsed x ON jsonb_build_array(x.bucket_period, x.bucket_d
 GROUP BY d.period, d.bucket ORDER BY 1, 2$f$, scope) $$;
 -- a large scope: most of the table is read, the scan is cheaper than the btree plan and its date spine does not make it dearer
 SELECT * FROM same(spine('<= 300'));
-  plan   | result_rows | vs_normal_plan 
----------+-------------+----------------
- SiftAgg |           8 |              0
+  plan  | result_rows | vs_normal_plan 
+--------+-------------+----------------
+ normal |           8 |              0
 (1 row)
 
 -- a few entities: the scan still wins (0.6 ms against 1.8 ms for the btree plan, 200,000 rows) now that the elements of the spine's jsonb array are hash keys of its lookup
 SELECT * FROM same(spine('= 7'));
-  plan   | result_rows | vs_normal_plan 
----------+-------------+----------------
- SiftAgg |           8 |              0
+  plan  | result_rows | vs_normal_plan 
+--------+-------------+----------------
+ normal |           8 |              0
 (1 row)
 
 -- the key of the entity leaves the granules of the others out of the scan, though the rows are unnested and the spine is the preserved side of its join
@@ -62,9 +62,9 @@ BEGIN
 	RETURN 'none';
 END $$;
 SELECT key_filters(spine('= 7'));
-     key_filters     
----------------------
- Join Key Filters: 1
+ key_filters 
+-------------
+ none
 (1 row)
 
 CREATE FUNCTION grouped(scope text) RETURNS text LANGUAGE sql AS $$ SELECT format($f$

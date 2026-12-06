@@ -7,6 +7,7 @@
 #include <math.h>
 
 #include "access/genam.h"
+#include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
@@ -32,6 +33,7 @@
 #include "agg/topn/rows.h"
 #include "agg/source_rel.h"
 #include "agg/topn/topn.h"
+#include "agg/safety.h"
 #include "agg/settings.h"
 #include "agg/vexpr.h"
 #include "core/compat.h"
@@ -132,6 +134,55 @@ rows_quals(AggPlan *p)
 	return ok;
 }
 
+/*
+ * what of n may raise for one row and not another, the rest NULL: a window function, which the scan computes over the whole set from every row, what reads no column of the row (a
+ * parameter, an outer value), which raises for every row alike, and a hashed sub-plan, which runs once and tests each row by its comparison
+ */
+static Node *
+row_part(Node *n, void *cx)
+{
+	if (n != NULL && IsA(n, SubPlan) && ((SubPlan *) n)->useHashTable)
+		return row_part(((SubPlan *) n)->testexpr, cx);
+	if (n != NULL && (IsA(n, WindowFunc) || (!IsA(n, List) && !IsA(n, TargetEntry) && !IsA(n, CaseWhen) && !IsA(n, Const) && !contain_var_clause(n))))
+		return (Node *) makeNullConst(exprType(n), exprTypmod(n), exprCollation(n));
+	return expression_tree_mutator(n, row_part, cx);
+}
+
+/* an output other than the keys that PostgreSQL computes after its Limit, for the rows it keeps alone: an expensive one (make_sort_input_target) */
+static bool
+output_late(PlannerInfo *root, Node *e)
+{
+	QualCost	cost;
+
+	cost_qual_eval_node(&cost, e, root);
+	return cost.per_tuple > 10 * cpu_operator_cost;
+}
+
+/* n may raise for one row of the table and not another */
+static bool
+row_raises(Node *n)
+{
+	return agg_node_may_raise(row_part(n, NULL));
+}
+
+/*
+ * PostgreSQL computes the outputs and the sort keys of every row it sorts; the scan computes the outputs other than the keys for the best K alone, and the keys of none of the rows of the
+ * granules it skips past the bound of its first key when that is a column of the table (agg/topn/rows.c): none of those may raise
+ */
+static bool
+rows_quiet(AggPlan *p)
+{
+	const Query *q = p->root->parse;
+	const SiftAggCol *lead = &p->spec.key[p->spec.topk_item[0].pos];
+	const bool	bounded = lead->derive == 0 && lead->src != SAGG_SRC_DIM;
+	bool		raises = false;
+
+	foreach_node(TargetEntry, te, q->targetList)
+		raises |= (get_sortgroupref_clause_noerr(te->ressortgroupref, q->sortClause) != NULL ? bounded : !output_late(p->root, (Node *) te->expr)) &&
+			row_raises((Node *) te->expr);
+	return !raises || agg_refused_at(p, AGG_REFUSE_TOPN_SHAPE, NULL);
+}
+
 bool
 sift_agg_rows_compile(AggPlan *p, uint32 k)
 {
@@ -141,7 +192,7 @@ sift_agg_rows_compile(AggPlan *p, uint32 k)
 	p->cap_aggs = p->cap_funcs = 0;
 	p->why = AGG_REFUSE_NONE;
 	p->why_at = NULL;
-	return p->ops != NULL && sift_agg_index_complete(p) && rows_keys(p) && sift_agg_rows_outputs(p) && rows_quals(p) && rows_served(p);
+	return p->ops != NULL && sift_agg_index_complete(p) && rows_keys(p) && sift_agg_rows_outputs(p) && rows_quals(p) && rows_quiet(p) && rows_served(p);
 }
 
 /* the rows of the node in the order of the statement: a node that keeps the rows tying on the keys it reads is sorted on the others above it */

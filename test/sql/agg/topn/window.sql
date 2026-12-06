@@ -69,6 +69,7 @@ INSERT INTO pw_q VALUES
 	('ties',         $q$SELECT id, grp, count(*) OVER () AS total FROM {t} WHERE n < 300 ORDER BY grp, id LIMIT 30$q$),
 	('nulls_first',  $q$SELECT id, grp, count(grp) OVER () AS nonnull, count(*) OVER () AS total FROM {t} WHERE n < 300 ORDER BY grp NULLS FIRST, id DESC LIMIT 30$q$),
 	('text_key',     $q$SELECT id, note, count(*) OVER () AS total FROM {t} WHERE n < 300 ORDER BY note DESC NULLS LAST, id LIMIT 20$q$),
+	-- an output that may raise (a division, n * 2) is computed for the best rows alone by the scan and for every row by PostgreSQL: the normal plan
 	('expression',   $q$SELECT id, round(100 * amount / nullif(sum(amount) OVER (), 0), 4) AS share, count(*) OVER () - 1 AS others FROM {t} WHERE kind = 'cat_a' AND amount < 'NaN' ORDER BY id LIMIT 10$q$),
 	('filter',       $q$SELECT id, count(*) FILTER (WHERE grp = 3) OVER () AS g3, sum(n) FILTER (WHERE kind = 'cat_a') OVER () AS na FROM {t} WHERE n < 500 ORDER BY id LIMIT 10$q$),
 	('nan',          $q$SELECT id, sum(amount) OVER () AS s, avg(amount) OVER () AS a, max(amount) OVER () AS m FROM {t} WHERE id % 997 < 3 ORDER BY id LIMIT 6$q$),

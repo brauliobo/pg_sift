@@ -302,6 +302,45 @@ split_cands(PlannerInfo *root, const List *splits, bool table, List *cands, cons
 	return cands;
 }
 
+/* a sub-plan as the constant false: the scan tests it as its FILTER reaches it */
+static Node *
+no_subplans(Node *n, void *cx)
+{
+	return n != NULL && IsA(n, SubPlan) ? (Node *) makeBoolConst(false, false) : expression_tree_mutator(n, no_subplans, cx);
+}
+
+/* a key of the groups or an aggregate (its argument, its FILTER) that may raise, which PostgreSQL may compute for a row before the EXISTS of the FILTER of another aggregate */
+static bool
+raises_beside_exists(Node *n, void *cx)
+{
+	if (n != NULL && (IsA(n, Aggref) || !contain_agg_clause(n)))
+		return agg_node_may_raise(no_subplans(n, NULL));
+	return n != NULL && expression_tree_walker(n, raises_beside_exists, cx);
+}
+
+/* the FILTER f tests its one sub-plan first: f is the test, or an AND or an OR whose first arm does and whose other arms hold none (PostgreSQL tests the arms from the left) */
+static bool
+test_first(const Node *f)
+{
+	bool		negated;
+
+	if (is_andclause(f) || is_orclause(f))
+		return test_first(linitial(((const BoolExpr *) f)->args)) && !contain_subplans((Node *) list_delete_first(list_copy(((const BoolExpr *) f)->args)));
+	return test_node(f, false, &negated) != NULL;
+}
+
+/* the error of the function of an EXISTS of a FILTER is raised when the pair reaches the groups, after their keys and before the arguments of the aggregates: PostgreSQL tests the arms of the
+ * FILTER from the left and computes the keys and aggregates of the row in their order, so an EXISTS after another arm, or beside a key or an aggregate that may raise, keeps the normal plan */
+static bool
+filter_exists_ordered(const List *filters, const List *exprs)
+{
+	bool		ordered = !(contain_subplans((Node *) filters) && raises_beside_exists((Node *) exprs, NULL));
+
+	foreach_ptr(Node, f, filters)
+		ordered &= !contain_subplans(f) || test_first(f);
+	return ordered;
+}
+
 /* the tests the WHERE and the FILTERs of the statement have (a SELECT DISTINCT has no extra, and no FILTER): a WHERE that is a test, the tests of the arms of an OR of the WHERE where the scan reads their flags
  * (agg/plan/filter.c), and those of the splits of its join */
 static List *
@@ -328,7 +367,7 @@ collect_cands(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, GroupPathExtr
 		cands = member_cands(root, (Node *) filter, table, filter_cands(root, (Node *) filter, table, cands, aggrel), aggrel);
 	if (splits != NIL && (cands = split_cands(root, splits, table, cands, aggrel)) == NIL)
 		return NIL;
-	return aggrel == NULL || list_length(cands) <= SIFT_AGG_XTESTS ? cands : NIL;
+	return filter_exists_ordered(w.filters, out->reltarget->exprs) && (aggrel == NULL || list_length(cands) <= SIFT_AGG_XTESTS) ? cands : NIL;
 }
 
 /* ---- the columns of the elements the tests of the plan read, and one test's comparisons with the columns of its row ---- */
