@@ -702,9 +702,20 @@ piped_derive_order_unsafe(const AggPlan *p, const SiftAggJoinShape *sh)
 	if (gen_raises && x->jexpr != NIL && agg_node_may_raise((Node *) x->jexpr))
 		return true;
 	for (int d = 0; d < sh->nd; d++)
-		if (sift_star_keeps_fact(x->dim[d].mode) && x->on[d] != NIL &&
-			x->jexpr != NIL && agg_node_may_raise((Node *) x->jexpr))
-			return true;
+		if (sift_star_keeps_fact(x->dim[d].mode) && x->on[d] != NIL)
+		{
+			if (gen_raises || (x->jexpr != NIL && agg_node_may_raise((Node *) x->jexpr)) ||
+				agg_rinfos_may_raise(sh->resid) || (x->resid != NIL && agg_node_may_raise((Node *) x->resid)))
+				return true;
+			for (int j = d + 1; j < sh->nd; j++)
+			{
+				if (dim_raises(&sh->dim[j]) || (x->on[j] != NIL && agg_node_may_raise((Node *) x->on[j])))
+					return true;
+				for (int k = 0; k < x->dim[j].nkeys; k++)
+					if (x->dim[j].kx[k] > 0 && agg_node_may_raise((Node *) list_nth(x->kexpr, x->dim[j].kx[k] - 1)))
+						return true;
+			}
+		}
 	if (!pre_derive_raises(p))
 		return false;
 	if (!sift_agg_piped_keeps_fact(p) || sh->series != NULL || sh->resid != NIL || sh->splits != NIL)

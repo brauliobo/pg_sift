@@ -12,6 +12,7 @@
 #include "utils/lsyscache.h"
 
 #include "agg/plan/int.h"
+#include "agg/plan/join.h"
 #include "agg/plan/qual.h"
 #include "agg/plan/unnest.h"
 #include "agg/filter/pg.h"
@@ -268,6 +269,8 @@ native_filter_quals(AggPlan *p, Expr *filter)
 bool
 sift_agg_compile_filter(AggPlan *p, Expr *filter, int *fclause)
 {
+	SiftAggCompileSnap snap;
+	Expr	   *orig;
 	List	   *quals;
 	Expr	   *q;
 	SiftClause *clause = palloc(sizeof(SiftClause));
@@ -276,18 +279,22 @@ sift_agg_compile_filter(AggPlan *p, Expr *filter, int *fclause)
 
 	if (!sift_agg_placeholder_values(p, (Node *) filter, (Node **) &filter))
 		return false;
-	filter = sift_agg_plan_json_test(p, filter, false);
+	snap = sift_agg_compile_snap(p);
+	orig = filter;
+	filter = sift_agg_plan_json_test(p, orig, false);
 	quals = native_filter_quals(p, filter);
 	sift_bytes_init(&canon, CurrentMemoryContext);
 	if (quals == NIL || !sift_agg_clause_make_params(CurrentMemoryContext, quals, &p->spec, clause, &canon))
 	{
+		sift_agg_compile_restore(p, &snap);
+		filter = sift_agg_plan_json_test(p, orig, false);
 		sift_bytes_init(&canon, CurrentMemoryContext);
 		quals = (q = derived_qual(p, filter)) != NULL ? list_make1(q) : NIL;
 		if (quals == NIL || !sift_agg_clause_make_params(CurrentMemoryContext, quals, &p->spec, clause, &canon))
-			return false;
+			return sift_agg_compile_fail(p, &snap);
 	}
 	if ((id = sift_freg_add(p->freg, canon.buf, canon.len)) < 0)
-		return false;
+		return sift_agg_compile_fail(p, &snap);
 	if (id == p->spec.nfilters)
 	{
 		p->spec.filter = lappend(p->spec.filter, quals);

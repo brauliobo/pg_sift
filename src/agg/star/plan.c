@@ -545,7 +545,14 @@ sift_agg_compile_snap(const AggPlan *p)
 		s.njexpr = list_length(x->jexpr);
 		s.jexpr_row = x->jexpr_row;
 		s.nrcol = x->nrcol;
-		s.elem_ncols = x->elem.ncols;
+		s.elem = x->elem;
+		s.elem_nnames = list_length(x->elem_names);
+		s.nstreams = x->nstreams;
+		for (int i = 0; i < x->nstreams; i++)
+		{
+			s.streams[i] = x->streams[i];
+			s.stream_nnames[i] = i < list_length(x->stream_names) ? list_length((const List *) list_nth(x->stream_names, i)) : 0;
+		}
 		for (int d = 0; d < x->ndims; d++)
 			s.npay[d] = x->dim[d].npay;
 	}
@@ -573,7 +580,17 @@ sift_agg_compile_restore(AggPlan *p, const SiftAggCompileSnap *s)
 		x->jexpr = list_truncate(x->jexpr, s->njexpr);
 		x->jexpr_row = s->jexpr_row;
 		x->nrcol = s->nrcol;
-		x->elem.ncols = s->elem_ncols;
+		x->elem = s->elem;
+		x->elem_names = list_truncate(x->elem_names, s->elem_nnames);
+		x->nstreams = s->nstreams;
+		x->stream_names = list_truncate(x->stream_names, s->nstreams);
+		for (int i = 0; i < s->nstreams; i++)
+		{
+			x->streams[i] = s->streams[i];
+			if (i < list_length(x->stream_names))
+				list_nth_cell(x->stream_names, i)->ptr_value =
+					list_truncate((List *) list_nth(x->stream_names, i), s->stream_nnames[i]);
+		}
 		for (int d = 0; d < x->ndims; d++)
 			x->dim[d].npay = s->npay[d];
 	}

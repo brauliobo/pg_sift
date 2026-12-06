@@ -956,7 +956,38 @@ SELECT c.* FROM unnest(ARRAY['jr_f', 'jr_f_c', 'jr_f1', 'jr_f_c1']) t, (VALUES
  ('GROUP BY 2, 1 with two raising jexprs',
   'SELECT 1 / (f.a - d.b) AS x1, (f.s || d.s)::int AS x2, count(*) FROM %s f JOIN jr_dim d ON f.dim_id = d.id WHERE f.id <= 2 GROUP BY 2, 1'),
  ('GROUP BY 1, 2 with two raising jexprs',
-  'SELECT 1 / (f.a - d.b) AS x1, (f.s || d.s)::int AS x2, count(*) FROM %s f JOIN jr_dim d ON f.dim_id = d.id WHERE f.id <= 2 GROUP BY 1, 2')) v(name, q),
+  'SELECT 1 / (f.a - d.b) AS x1, (f.s || d.s)::int AS x2, count(*) FROM %s f JOIN jr_dim d ON f.dim_id = d.id WHERE f.id <= 2 GROUP BY 1, 2'),
+ ('LEFT JOIN with cross-table ON and raising bit_and',
+  'SELECT d.kind, bit_and(CASE WHEN f.id = 1 THEN (f.s || ''a'')::int ELSE 1 / (f.id - 2) END) FROM %s f LEFT JOIN jr_dim d ON f.dim_id = d.id AND f.v > d.b GROUP BY d.kind'),
+ ('LEFT JOIN with cross-table ON and raising residual WHERE',
+  'SELECT d.kind, count(*) FROM %s f LEFT JOIN jr_dim d ON f.dim_id = d.id AND f.v > d.b WHERE CASE WHEN f.id = 1 THEN (f.s || ''a'')::int ELSE 1 / (f.id - 2) END > coalesce(d.b, 0) - 10 GROUP BY d.kind'),
+ ('LEFT JOIN with cross-table ON and 2nd dim raising probe key',
+  'SELECT d.kind, d2.kind, count(*) FROM %s f LEFT JOIN jr_dim d ON f.dim_id = d.id AND f.v > d.b LEFT JOIN jr_dim d2 ON d2.id = CASE WHEN f.id = 1 THEN (f.s || ''a'')::int ELSE 1 / (f.id - 2) END + coalesce(d.b, 0) GROUP BY d.kind, d2.kind'),
+ ('LEFT JOIN with cross-table ON and 2nd dim raising ON',
+  'SELECT d.kind, d2.kind, count(*) FROM %s f LEFT JOIN jr_dim d ON f.dim_id = d.id AND f.v > d.b LEFT JOIN jr_dim d2 ON d2.id = f.dim_id AND d2.b > CASE WHEN f.id = 1 THEN (f.s || ''a'')::int ELSE 1 / (f.id - 2) END + coalesce(d.b, 0) GROUP BY d.kind, d2.kind')) v(name, q),
+ check_query(t || ': ' || v.name, format(v.q, t)) c;
+
+-- Snapshot rollback of elem and elem_names on native aggregate failure (stddev_pop with JSONB element FILTER)
+CREATE TABLE jr_u (id int, a int, items jsonb);
+INSERT INTO jr_u VALUES
+  (1, 1, '[{"a": "va1", "b": "vb1"}, {"a": "va2", "b": "vb2"}]'),
+  (2, 3, '[{"a": "va1", "b": "vb1"}, {"a": "va2", "b": "vb3"}]'),
+  (3, 5, '[{"a": "va2", "b": "vb2"}]');
+INSERT INTO jr_u SELECT i, i % 4, '[{"a": "va2", "b": "vb4"}]'::jsonb FROM generate_series(4, 300) i;
+CREATE TABLE jr_u1 (LIKE jr_u);
+INSERT INTO jr_u1 SELECT * FROM jr_u;
+CREATE INDEX jr_u_col ON jr_u USING sift_col (id, a, items) WITH (paths = 'items[]{a text, b text}');
+SET sift.test_create_format1 = on;
+CREATE INDEX jr_u1_col ON jr_u1 USING sift_col (id, a, items) WITH (paths = 'items[]{a text, b text}');
+RESET sift.test_create_format1;
+VACUUM (FREEZE, ANALYZE) jr_u, jr_u1;
+SELECT c.* FROM unnest(ARRAY['jr_u', 'jr_u1']) t, (VALUES
+ ('stddev_pop with JSONB element FILTER then count and count distinct',
+  $q$SELECT stddev_pop((f.a + 1)::float8) FILTER (WHERE e->>'a' = 'va1') AS sd1, count(e->>'b') AS cb, count(DISTINCT e->>'b') AS cdb
+    FROM %s f CROSS JOIN LATERAL jsonb_array_elements(f.items) e$q$),
+ ('stddev_pop with compound JSONB element FILTER fallback then count distinct',
+  $q$SELECT stddev_pop((f.a + 1)::float8) FILTER (WHERE e->>'a' = 'va1' AND length(e->>'b') > 0) AS sd1, count(e->>'b') AS cb, count(DISTINCT e->>'b') AS cdb
+    FROM %s f CROSS JOIN LATERAL jsonb_array_elements(f.items) e$q$)) v(name, q),
  check_query(t || ': ' || v.name, format(v.q, t)) c;
 
 SET client_min_messages = warning;

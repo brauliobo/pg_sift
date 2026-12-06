@@ -35,7 +35,11 @@ typedef struct SiftAggCompileSnap
 	int			njexpr;
 	bool		jexpr_row;
 	int			nrcol;
-	int			elem_ncols;
+	SiftAggXElem elem;
+	int			elem_nnames;
+	int			nstreams;
+	SiftAggXElem streams[SIFT_AGG_XSTREAMS - 1];
+	int			stream_nnames[SIFT_AGG_XSTREAMS - 1];
 	int			npay[SIFT_STAR_MAX_DIMS];
 	int			jexpr_last_order;
 	bool		jexpr_unordered;
