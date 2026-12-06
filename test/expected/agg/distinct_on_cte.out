@@ -113,7 +113,7 @@ SELECT s.id, r.engine, r.spilled, r.result_rows, r.vs_heap FROM stmts s, LATERAL
  16 | Sift Distinct On         | t       |        1501 |       0
  17 | Sift Distinct On         | t       |        3000 |       0
  18 | Sift Two-Level Aggregate | f       |           6 |       0
- 19 | Sift Aggregate           | f       |           6 |       0
+ 19 | Sift Two-Level Aggregate | f       |           6 |       0
  20 | Sift Aggregate           | f       |         925 |       0
 (20 rows)
 

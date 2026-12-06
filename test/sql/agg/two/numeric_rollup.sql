@@ -209,9 +209,45 @@ SELECT name, pg_temp.tn_two(q, seq) AS two_level, pg_temp.tn_same(q, seq) AS sam
     ('spill_distinct_freeze',
      'SELECT grp % 50 AS g, sum(DISTINCT an), avg(DISTINCT s8)
       FROM (SELECT id, grp, avg(vns) an, sum(v8) s8 FROM tn_col GROUP BY id, grp) s
-      GROUP BY grp % 50', false)
+      GROUP BY grp % 50', false),
+    ('generic_key_distinct_col',
+     'SELECT knum, sum(DISTINCT an)
+      FROM (SELECT id, knum, avg(vns) an FROM tn_col GROUP BY id, knum) s
+      GROUP BY knum HAVING count(*) >= 5', false),
+    ('generic_key_distinct_table',
+     'SELECT knum, sum(DISTINCT an)
+      FROM (SELECT id, knum, avg(vns) an FROM tn_tbl GROUP BY id, knum) s
+      GROUP BY knum HAVING count(*) >= 5', true),
+    ('generic_key_rollup_col',
+     'SELECT knum, avg(an), grouping(knum)
+      FROM (SELECT id, knum, avg(vns) an FROM tn_col GROUP BY id, knum) s
+      GROUP BY ROLLUP(knum) HAVING count(*) >= 5', false),
+    ('generic_key_rollup_table',
+     'SELECT knum, avg(an), grouping(knum)
+      FROM (SELECT id, knum, avg(vns) an FROM tn_tbl GROUP BY id, knum) s
+      GROUP BY ROLLUP(knum) HAVING count(*) >= 5', true),
+    ('generic_highcard_distinct_col',
+     'SELECT k, sum(DISTINCT an)
+      FROM (SELECT id, id::numeric AS k, avg(vns) an FROM tn_col GROUP BY id) s
+      GROUP BY k HAVING count(*) >= 1', false),
+    ('generic_highcard_rollup_table',
+     'SELECT k, avg(an), grouping(k)
+      FROM (SELECT id, id::numeric AS k, avg(vns) an FROM tn_tbl GROUP BY id) s
+      GROUP BY ROLLUP(k) HAVING count(*) >= 1', true)
 ) v(name, q, seq) ORDER BY name;
 RESET work_mem;
+
+-- Default work_mem still engages Sift Two-Level Aggregate for bounded generic-key queries
+SELECT name, pg_temp.tn_two(q, seq) AS two_level, pg_temp.tn_same(q, seq) AS same FROM (VALUES
+    ('default_mem_distinct_col',
+     'SELECT knum, sum(DISTINCT an)
+      FROM (SELECT id, knum, avg(vns) an FROM tn_col GROUP BY id, knum) s
+      GROUP BY knum HAVING count(*) >= 5', false),
+    ('default_mem_rollup_table',
+     'SELECT knum, avg(an), grouping(knum)
+      FROM (SELECT id, knum, avg(vns) an FROM tn_tbl GROUP BY id, knum) s
+      GROUP BY ROLLUP(knum) HAVING count(*) >= 5', true)
+) v(name, q, seq) ORDER BY name;
 
 -- 5. Parallel execution (max_parallel_workers_per_gather = 4) on sift_col and sift_table
 SET max_parallel_workers_per_gather = 4;

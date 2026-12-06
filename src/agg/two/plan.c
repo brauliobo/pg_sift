@@ -13,6 +13,8 @@
 #include "catalog/pg_namespace_d.h"
 #include "catalog/pg_proc.h"
 #include "catalog/pg_type_d.h"
+#include "executor/nodeHash.h"
+#include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
@@ -22,9 +24,12 @@
 #include "optimizer/paths.h"
 #include "optimizer/planmain.h"
 #include "optimizer/tlist.h"
+#include "parser/parse_agg.h"
 #include "parser/parsetree.h"
+#include "port/pg_bitutils.h"
 #include "utils/lsyscache.h"
 #include "utils/selfuncs.h"
+#include "utils/syscache.h"
 
 #include "agg/plan_id.h"
 #include "agg/cost/card.h"
@@ -696,9 +701,121 @@ two_gen_can_spill(const SiftAggSpec *spec)
 		if (spec->set_mask[s] == 0)
 			return false;
 	foreach_node(Aggref, a, spec->genref)
+	{
+		HeapTuple	tup;
+		Form_pg_aggregate ag;
+		Oid			input_types[FUNC_MAX_ARGS];
+		Oid			transtype;
+		bool		ok;
+
 		if (a->aggdistinct != NIL || a->aggorder != NIL || a->aggkind != AGGKIND_NORMAL)
 			return false;
+		tup = SearchSysCache1(AGGFNOID, ObjectIdGetDatum(a->aggfnoid));
+		SIFT_INVARIANT(HeapTupleIsValid(tup), "cache lookup failed for aggregate %u", a->aggfnoid);
+		ag = (Form_pg_aggregate) GETSTRUCT(tup);
+		transtype = resolve_aggregate_transtype(a->aggfnoid, ag->aggtranstype, input_types, get_aggregate_argtypes(a, input_types));
+		ok = OidIsValid(ag->aggcombinefn) &&
+			(transtype != INTERNALOID || (OidIsValid(ag->aggserialfn) && OidIsValid(ag->aggdeserialfn)));
+		ReleaseSysCache(tup);
+		if (!ok)
+			return false;
+	}
 	return true;
+}
+
+/* Whether the non-spillable generic aggregates of a two-level plan fit the hash memory limit without hitting ERROR 54000 */
+static bool
+two_gen_fits(const TwoPlan *t, double cells, double groups)
+{
+	const SiftAggSpec *spec = t->spec;
+	int			keyed_sets = 0;
+	bool		has_gen_key = false,
+				has_dist = false;
+	double		budget,
+				avail,
+				g_set,
+				bytes;
+
+	if (spec->nsets == 0)
+		keyed_sets = spec->nkeys > 0 ? 1 : 0;
+	else
+		for (int s = 0; s < spec->nsets; s++)
+			keyed_sets += spec->set_mask[s] != 0;
+	for (int i = 0; i < spec->nkeys; i++)
+		has_gen_key |= sift_agg_key_generic(spec, &spec->key[i]);
+	for (int j = 0; j < spec->naggs; j++)
+		has_dist |= sift_agg_kind_distinct(spec->agg[j].kind);
+	budget = (double) get_hash_memory_limit();
+	avail = budget - (has_dist ? Min(budget / 2.0, (double) work_mem * 1024.0) : 0.0);
+
+	if (keyed_sets == 0)
+		return 1024.0 + (double) list_length(spec->genref) * 8192.0 + (double) Max(spec->nsets, 1) * 128.0 <= avail &&
+			sift_agg_gen_fits(spec, (double) Max(spec->nsets, 1));
+
+	/* Native keys (g->gkeys == NULL) can freeze and spill rows via AggRows; check pre-HAVING group estimate */
+	if (!has_gen_key)
+	{
+		const double pre_having = estimate_num_groups(t->root, t->group_exprs, Max(cells, 1.0), NULL, NULL) * Max(spec->nsets, 1);
+
+		return sift_agg_gen_fits(spec, Max(groups, pre_having));
+	}
+
+	/*
+	 * Generic keys (g->gkeys != NULL) cannot freeze (group_can_freeze == false) and cannot spill states here
+	 * (!two_gen_can_spill), so any underestimation that overflows (budget - dist_budget) at runtime aborts with
+	 * ERROR 54000. Gate against the upper bound (cells per keyed set), accounting for hash-table doubling headroom,
+	 * extended state blocks, generic-key interners, wide-key arenas, and distinct budget.
+	 */
+	g_set = Max(Max(cells, 1.0), groups / keyed_sets);
+	if (g_set >= (double) (1ULL << 30))
+		return false;
+
+	{
+		const uint64 need_slots = Max((uint64) ceil(g_set * SIFT_HT_MAX_LOAD_DEN / SIFT_HT_MAX_LOAD_NUM), (uint64) SIFT_HT_MIN_SLOTS);
+		const uint64 ht_cap = pg_nextpower2_64(need_slots);
+		const uint64 grow_at = ht_cap * SIFT_HT_MAX_LOAD_NUM / SIFT_HT_MAX_LOAD_DEN;
+		const uint64 ext_cap = spec->naggs > 1 ? pg_nextpower2_64(Max((uint64) ceil(g_set), (uint64) SIFT_HT_MIN_SLOTS)) : 0;
+		const double ht_mult = ((uint64) ceil(g_set) + SIFT_VEC_LEN > grow_at) ? 3.0 : 1.0;
+		const double set_bytes = ht_mult * (double) ht_cap * (sizeof(SiftAggSlot64) + 1) +
+			(double) ext_cap * (double) spec->naggs * sizeof(AggAcc);
+		const uint64 vcap = pg_nextpower2_64(Max((uint64) ceil(g_set), 64));
+		const uint64 tslots = pg_nextpower2_64(Max((uint64) ceil(g_set * 2.0) + 1, 64));
+		double		wide_per_group = 0;
+
+		if (spec->nkeys > 1)
+			for (int i = 0; i < spec->nkeys; i++)
+			{
+				const Expr *e = list_nth_node(Expr, t->inputs, spec->key[i].attno - 1);
+				const Oid	typid = getBaseType(exprType((Node *) e));
+
+				wide_per_group += !sift_agg_key_generic(spec, &spec->key[i]) && sift_agg_class(typid) == SAGG_C_TEXT
+					? 4.0 + (double) Max(get_typavgwidth(typid, exprTypmod((Node *) e)), 16)
+					: (double) sizeof(int64);
+			}
+		bytes = (double) keyed_sets * (set_bytes + (spec->nkeys > 1 ? g_set * wide_per_group : 0.0));
+		for (int i = 0; i < spec->nkeys; i++)
+		{
+			const Expr *e;
+			Oid			typid;
+			int16		typlen;
+			bool		typbyval;
+			double		w,
+						raw_w;
+
+			if (!sift_agg_key_generic(spec, &spec->key[i]))
+				continue;
+			e = list_nth_node(Expr, t->inputs, spec->key[i].attno - 1);
+			typid = getBaseType(exprType((Node *) e));
+			get_typlenbyval(typid, &typlen, &typbyval);
+			w = typbyval ? 0.0 : (double) Max(get_typavgwidth(typid, exprTypmod((Node *) e)), 24);
+			raw_w = (double) Max(get_typavgwidth(typid, exprTypmod((Node *) e)), 8);
+			bytes += (double) SIFT_VEC_LEN * sizeof(int64) +
+				g_set * w + (double) vcap * (sizeof(Datum) + sizeof(uint32)) + (double) tslots * sizeof(uint32) +
+				(raw_w > 8.0 ? g_set * raw_w : 0.0) + (double) vcap * 24.0 + (double) tslots * sizeof(uint32);
+		}
+		bytes += 1024.0 + (double) list_length(spec->genref) * 8192.0 + g_set * (double) keyed_sets * 128.0;
+	}
+	return bytes <= avail;
 }
 
 static bool
@@ -711,9 +828,6 @@ add_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having)
 	const double normal = cheapest_total(output_rel, &groups);
 	List	   *arms = NIL;
 	const bool	sorted = t->sorted && t->sort != NIL;
-
-	if (sift_agg_spec_has_gen(t->spec) && !two_gen_can_spill(t->spec) && !sift_agg_gen_fits(t->spec, groups))
-		return refused(t, pstrdup("the states of a generic aggregate for the groups pass the hash memory limit"));
 
 	cp->path.parallel_safe = outer_parallel_safe(t, output_rel, having);
 	for (int i = 0; i < t->narms; i++)
@@ -733,6 +847,8 @@ add_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having)
 		arms = lappend(arms, t->spine.path);
 		cells = t->input->rows * cells / Max(pg_cells, 1.0);
 	}
+	if (sift_agg_spec_has_gen(t->spec) && !two_gen_can_spill(t->spec) && !two_gen_fits(t, cells, groups))
+		return refused(t, pstrdup("the states of a generic aggregate for the groups pass the hash memory limit"));
 	cp->path.startup_cost += cells * cpu_operator_cost * (t->spec->nkeys + t->spec->naggs) + fold_cost(t, having, cells, groups);
 	if (sorted && groups > 1)
 		cp->path.startup_cost += 2.0 * cpu_operator_cost * groups * log2(groups);
