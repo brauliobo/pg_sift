@@ -79,6 +79,10 @@ sift_maint_step(const SiftMaintClaim *claim, void *arg pg_attribute_unused())
 	Relation	rel;
 	SiftMaintStep step = SIFT_MSTEP_GONE;
 
+	SiftMaintShmem *m = sift_maint_table();
+
+	if (m != NULL && sift_maint_rel_held_locked(m, claim->db, claim->rel))
+		return SIFT_MSTEP_BUSY;
 	if (claim->tier >= SIFT_TIER_P2 && sift_pacer_defer_db(claim->db, claim->tier, claim->rel))
 		return SIFT_MSTEP_DEFERRED;
 	StartTransactionCommand();

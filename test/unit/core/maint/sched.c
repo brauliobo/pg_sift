@@ -883,6 +883,63 @@ test_req_merge(void)
 	SIFT_CHECK(prev.tier == SIFT_TIER_P3);
 }
 
+static int	dead_pid_val = 9999;
+static int	dead_self_pid(void) { return dead_pid_val; }
+static bool dead_holder_alive(int pid) { return pid == 4242; }
+
+/* A held relation is skipped by claim and due_soon, wakes on active claim completion, and is reaped if its holder dies */
+static void
+test_rel_hold(void)
+{
+	SiftMaintClaim c;
+	SiftMaintHost dead_host = host;
+	SiftMaintReq r;
+
+	fresh(4);
+	r = req(5, 100, SIFT_MK_COMPACT_PART);
+	r.part_id = 1;
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c));
+	SIFT_CHECK(sift_maint_rel_claimed(m, 5, 100));
+
+	/* Second request on another rel (101) stays claimable while 100 is held */
+	SIFT_CHECK(enq(5, 101, SIFT_MK_SLAB_FLUSH) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_rel_hold(m, &host, 5, 100, 7));
+	SIFT_CHECK(sift_maint_rel_held_locked(m, 5, 100));
+	SIFT_CHECK(!sift_maint_rel_held_locked(m, 5, 101));
+
+	/* Completing the active claim on 100 wakes the waiter */
+	woken = 0;
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+	SIFT_CHECK((woken & (1U << 7)) != 0);
+	SIFT_CHECK(!sift_maint_rel_claimed(m, 5, 100));
+
+	/* Re-enqueued request on held 100 is not claimed or considered due_soon, while 101 is claimed */
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_due_soon(m, &host, 5));
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c));
+	SIFT_CHECK(c.rel == 101);
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+	SIFT_CHECK(!sift_maint_due_soon(m, &host, 5));
+	SIFT_CHECK(!sift_maint_claim(m, &host, 5, true, &c));
+
+	/* Releasing the hold lets 100 be claimed again */
+	sift_maint_rel_release(m, &host, 5, 100);
+	SIFT_CHECK(!sift_maint_rel_held_locked(m, 5, 100));
+	SIFT_CHECK(sift_maint_due_soon(m, &host, 5));
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.rel == 100);
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+
+	/* A hold from a dead pid is cleared by sift_maint_reap */
+	dead_host.self_pid = dead_self_pid;
+	dead_host.pid_alive = dead_holder_alive;
+	SIFT_CHECK(sift_maint_rel_hold(m, &dead_host, 5, 102, 3));
+	SIFT_CHECK(sift_maint_rel_held_locked(m, 5, 102));
+	(void) sift_maint_reap(m, &dead_host);
+	SIFT_CHECK(!sift_maint_rel_held_locked(m, 5, 102));
+	SIFT_CHECK(m->rel_holds_active == 0);
+}
+
 int
 main(void)
 {
@@ -910,6 +967,7 @@ main(void)
 	test_reused_pid_not_reaped();
 	test_l0_backoff_and_watchdog();
 	test_defer_wake_and_covered();
+	test_rel_hold();
 #ifndef __SANITIZE_THREAD__
 	/* the read of covered() races the writer by design (a seqlock): ThreadSanitizer reports every one */
 	test_probe_while_freed();

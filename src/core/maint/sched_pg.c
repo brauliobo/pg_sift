@@ -24,6 +24,7 @@
 
 #include "col/dsmreg.h"
 #include "core/compat.h"
+#include "core/dispatch.h"
 #include "core/maint/pace.h"
 #include "core/maint/pacer.h"
 #include "core/quarantine/quarantine.h"
@@ -256,6 +257,119 @@ sift_maint_enqueue_here(const SiftMaintReq *req)
 	if (mode == SIFT_MAINT_MODE_OFF)
 		return SIFT_ENQ_UNAVAILABLE;
 	return sift_maint_request(m, &sift_maint_server_host, mode, req);
+}
+
+#define REL_HELD_MAX	16
+
+typedef struct HeldRel
+{
+	Oid			db;
+	Oid			rel;
+} HeldRel;
+
+static HeldRel rel_held[REL_HELD_MAX];
+static int	n_rel_held;
+
+static void
+rel_hold_release_all_quiet(void)
+{
+	SiftMaintShmem *m = table;
+
+	if (n_rel_held == 0)
+		return;
+	if (m == NULL)
+	{
+		n_rel_held = 0;
+		return;
+	}
+	HOLD_INTERRUPTS();
+	SIFT_PG_TRY_QUIET();
+	{
+		while (n_rel_held > 0)
+		{
+			HeldRel		h = rel_held[--n_rel_held];
+
+			sift_maint_rel_release(m, &sift_maint_server_host, h.db, h.rel);
+		}
+		if (sift_maint_here_available())
+			(void) sift_maint_kick(m, &sift_maint_server_host);
+	}
+	SIFT_PG_CATCH_QUIET();
+	{
+		FlushErrorState();
+	}
+	SIFT_PG_END_TRY_QUIET();
+	RESUME_INTERRUPTS();
+}
+
+static void
+rel_hold_exit_cb(int code pg_attribute_unused(), Datum arg pg_attribute_unused())
+{
+	rel_hold_release_all_quiet();
+}
+
+static void
+rel_hold_xact_cb(XactEvent event, void *arg pg_attribute_unused())
+{
+	if (n_rel_held == 0 || (event != XACT_EVENT_COMMIT && event != XACT_EVENT_ABORT && event != XACT_EVENT_PREPARE))
+		return;
+	rel_hold_release_all_quiet();
+}
+
+bool
+sift_maint_rel_vacuum_begin(Oid relid)
+{
+	static bool hooked;
+	SiftMaintShmem *m;
+
+	if (!OidIsValid(relid) || RecoveryInProgress() || IsParallelWorker())
+		return false;
+	if ((m = sift_maint_table()) == NULL)
+		return false;
+	if (!hooked)
+	{
+		before_shmem_exit(rel_hold_exit_cb, (Datum) 0);
+		sift_xact_callback(rel_hold_xact_cb, NULL);
+		hooked = true;
+	}
+	sift_xact_touch();
+	if (n_rel_held >= REL_HELD_MAX || !sift_maint_rel_hold(m, &sift_maint_server_host, MyDatabaseId, relid, MyProcNumber))
+		return false;
+	rel_held[n_rel_held++] = (HeldRel) {MyDatabaseId, relid};
+	sift_maint_rel_purge(m, MyDatabaseId, relid);
+	while (sift_maint_rel_claimed(m, MyDatabaseId, relid))
+	{
+		CHECK_FOR_INTERRUPTS();
+		(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH,
+						 5, sift_wait_event(SIFT_WAIT_NAP));
+		ResetLatch(MyLatch);
+		(void) sift_maint_reap(m, &sift_maint_server_host);
+	}
+	sift_maint_rel_purge(m, MyDatabaseId, relid);
+	return true;
+}
+
+void
+sift_maint_rel_vacuum_end(Oid relid)
+{
+	SiftMaintShmem *m = table;
+
+	if (!OidIsValid(relid) || n_rel_held == 0)
+		return;
+	for (int i = n_rel_held - 1; i >= 0; i--)
+	{
+		if (rel_held[i].db == MyDatabaseId && rel_held[i].rel == relid)
+		{
+			rel_held[i] = rel_held[--n_rel_held];
+			if (m != NULL)
+			{
+				sift_maint_rel_release(m, &sift_maint_server_host, MyDatabaseId, relid);
+				if (sift_maint_here_available())
+					(void) sift_maint_kick(m, &sift_maint_server_host);
+			}
+			break;
+		}
+	}
 }
 
 Relation

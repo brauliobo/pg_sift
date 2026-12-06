@@ -230,7 +230,9 @@ vacuumcleanup_index(void *arg)
 	SiftDirSnapshot *snap;
 	SiftErrCtx	ctx;
 	bool		began,
-				limited;
+				limited,
+				vac_hold = !AmAutoVacuumWorkerProcess() ? sift_maint_rel_vacuum_begin(RelationGetRelid(index)) : false,
+				vac_owed = false;
 	SiftMemTracker mt_index_vacuum;
 
 	sift_mem_init_sub(&mt_index_vacuum, "index_vacuum", cx, false, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1));
@@ -260,11 +262,14 @@ vacuumcleanup_index(void *arg)
 	sift_recycle(index);
 	sift_maint_orphan_sweep(index);
 	sift_progress_phase(index, "space");
-	if (!sift_vacuum_owes(info, owed_space, ops))
+	vac_owed = sift_vacuum_owes(info, owed_space, ops);
+	if (!vac_owed)
 		vacuum_space(ops, index, info->message_level);
 	sift_progress_end(began);
 	sift_errctx_pop(&ctx);
 	sift_maint_unlock(index);
+	if (vac_hold && !vac_owed)
+		sift_maint_rel_vacuum_end(RelationGetRelid(index));
 	if (limited && ops->worker == SIFT_WK_BM25_READ_PROMOTE)
 		request_merges(index);
 	if (ops->vacuum_done)

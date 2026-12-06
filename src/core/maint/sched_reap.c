@@ -37,10 +37,17 @@ int
 sift_maint_release_pid(SiftMaintShmem *m, const SiftMaintHost *host, int pid, bool failed)
 {
 	int			n;
+	int			wakes[SIFT_MAINT_REL_HOLDS];
+	int			nwake = 0;
 
 	sift_maint_begin(m);
 	n = release_pid_locked(m, host, pid, failed);
+	if (n > 0)
+		nwake = sift_maint_rel_hold_wakes(m, InvalidOid, InvalidOid, wakes);
 	sift_maint_end(m);
+	if (host->wake != NULL)
+		for (int k = 0; k < nwake; k++)
+			host->wake(wakes[k]);
 	return n;
 }
 
@@ -53,7 +60,7 @@ typedef struct Pids
 static Pids
 pids_new(void)
 {
-	return (Pids) {.pid = palloc((SIFT_MAINT_SLOTS + SIFT_MAINT_MAX_WORKERS) * sizeof(int))};
+	return (Pids) {.pid = palloc((SIFT_MAINT_SLOTS + SIFT_MAINT_MAX_WORKERS + SIFT_MAINT_REL_HOLDS) * sizeof(int))};
 }
 
 static int
@@ -103,6 +110,10 @@ owner_pids(SiftMaintShmem *m, TimestampTz now, Pids *p, Owners *o)
 	}
 	for (uint32 at = 0; at < m->nclaimed; at++)
 		p->pid[n++] = m->slot[m->claimed[at]].pid;
+	if (m->rel_holds_active > 0)
+		for (int i = 0; i < SIFT_MAINT_REL_HOLDS; i++)
+			if (m->rel_holds[i].count > 0)
+				p->pid[n++] = m->rel_holds[i].pid;
 	sift_shm_unlock(&m->lock);
 	qsort(p->pid, n, sizeof(int), pid_order);
 	p->n = 0;
@@ -112,9 +123,11 @@ owner_pids(SiftMaintShmem *m, TimestampTz now, Pids *p, Owners *o)
 }
 
 static int
-reap_dead(SiftMaintShmem *m, TimestampTz now, const Pids *dead, const Owners *o)
+reap_dead(SiftMaintShmem *m, const SiftMaintHost *host, TimestampTz now, const Pids *dead, const Owners *o)
 {
 	int			n = 0;
+	int			wakes[SIFT_MAINT_REL_HOLDS];
+	int			nwake = 0;
 
 	sift_maint_begin(m);
 	for (int w = 0; w < SIFT_MAINT_MAX_WORKERS; w++)
@@ -129,6 +142,17 @@ reap_dead(SiftMaintShmem *m, TimestampTz now, const Pids *dead, const Owners *o)
 		else if (ws->state == 2 && ws->gen == o->worker_gen[w] && pids_has(dead, ws->pid))
 			sift_maint_worker_free(m, w);
 	}
+	if (m->rel_holds_active > 0)
+		for (int i = 0; i < SIFT_MAINT_REL_HOLDS; i++)
+		{
+			SiftMaintRelHold *h = &m->rel_holds[i];
+
+			if (h->count > 0 && pids_has(dead, h->pid))
+			{
+				memset(h, 0, sizeof(*h));
+				m->rel_holds_active--;
+			}
+		}
 	for (int at = (int) m->nclaimed - 1; at >= 0; at--)
 	{
 		SiftMaintSlot *s = &m->slot[m->claimed[at]];
@@ -144,7 +168,12 @@ reap_dead(SiftMaintShmem *m, TimestampTz now, const Pids *dead, const Owners *o)
 			n++;
 		}
 	}
+	if (n > 0)
+		nwake = sift_maint_rel_hold_wakes(m, InvalidOid, InvalidOid, wakes);
 	sift_maint_end(m);
+	if (host->wake != NULL)
+		for (int k = 0; k < nwake; k++)
+			host->wake(wakes[k]);
 	return n;
 }
 
@@ -161,7 +190,7 @@ sift_maint_reap(SiftMaintShmem *m, const SiftMaintHost *host)
 	Owners		o;
 	int			n = 0;
 
-	if (sift_maint_idle(m))
+	if (sift_maint_idle(m) && m->rel_holds_active == 0)
 		return 0;
 	owners = pids_new();
 	dead = pids_new();
@@ -170,7 +199,7 @@ sift_maint_reap(SiftMaintShmem *m, const SiftMaintHost *host)
 		if (!host->pid_alive(owners.pid[k]))
 			dead.pid[dead.n++] = owners.pid[k];
 	if (dead.n > 0 || o.lapsed)
-		n = reap_dead(m, now, &dead, &o);
+		n = reap_dead(m, host, now, &dead, &o);
 	pfree(owners.pid);
 	pfree(dead.pid);
 	return n;

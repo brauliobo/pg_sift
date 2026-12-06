@@ -148,3 +148,19 @@ sift_maint_note_skip(SiftMaintShmem *m, const SiftMaintClaim *claim, int pid, Si
 	}
 	sift_maint_end(m);
 }
+
+void
+sift_maint_progress(SiftMaintShmem *m, const SiftMaintClaim *claim, SiftMaintPhase phase, uint64 done, uint64 total, uint64 bytes)
+{
+	SiftMaintSlot *s = &m->slot[claim->slot];
+
+	sift_maint_begin(m);
+	if (s->state == SIFT_SLOT_CLAIMED && s->gen == claim->gen)
+	{
+		s->phase = phase;
+		s->done = done;
+		s->total = total;
+		s->bytes_written = bytes;
+	}
+	sift_maint_end(m);
+}

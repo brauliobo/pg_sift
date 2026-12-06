@@ -28,6 +28,7 @@
 #include "core/compat.h"
 #include "core/maint/maint.h"
 #include "core/maint/pace.h"
+#include "core/maint/sched.h"
 #include "core/f2/progress.h"
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/del/pend.h"
@@ -886,6 +887,7 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 	uint64		manifest_before = meta.manifest_version;
 	/* STOR[STOR-TBL-01]: vacuum_rel resolves UNSPECIFIED to ENABLED/DISABLED before the AM runs, so the gate is the resolved value (tail shrink of the free trailing extents) */
 	const bool	truncate = params->truncate == VACOPTVALUE_ENABLED && store->opts.vacuum_truncate;
+	bool		vac_hold = (!AmAutoVacuumWorkerProcess() || aggressive) ? sift_maint_rel_vacuum_begin(RelationGetRelid(rel)) : false;
 
 	sift_f2_vacuum_progress_begin(rel);
 	if (elevel == INFO)
@@ -953,6 +955,8 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 		sift_f2_tail_relocate(rel, sift_f2_store_open(rel), oldest_fx, PG_INT64_MIN);
 		(void) sift_fsm_tail_shrink(rel, false);
 	}
+	if (vac_hold)
+		sift_maint_rel_vacuum_end(RelationGetRelid(rel));
 	meta = sift_col_meta_read(rel);
 	if (vc.total_dead > 0 || meta.manifest_version != manifest_before)
 		sift_col_meta_note_ok(rel, SIFT_JOB_VACUUM, start, false);

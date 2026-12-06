@@ -497,6 +497,26 @@ ask_queue(XactEvent event, void *arg pg_attribute_unused())
 	asked_set = NULL;
 }
 
+static void
+clear_asked_rel(Oid relid)
+{
+	ListCell   *lc;
+
+	if (asked == NIL)
+		return;
+	foreach(lc, asked)
+	{
+		SiftMaintReq *req = (SiftMaintReq *) lfirst(lc);
+
+		if (req->rel == relid)
+		{
+			if (asked_set != NULL)
+				(void) hash_search(asked_set, &(AskedKey) {req->rel, req->kind, req->part_id}, HASH_REMOVE, NULL);
+			asked = foreach_delete_current(asked, lc);
+		}
+	}
+}
+
 static bool
 maint_request_opts(Relation rel, SiftMaintKind kind, int tier, uint32 urgency, uint64 part_id, bool wake_backoff)
 {
@@ -853,7 +873,9 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 	bool		within = false,
 				here;
 	int			scopes_refreshed = 0;
-	volatile bool vac_read = false;
+	volatile bool vac_read = false,
+				vac_hold = false,
+				vac_owed = false;
 	BufferAccessStrategy prev_ring;
 	TimestampTz start = GetCurrentTimestamp();
 	uint64		wal_base = pgWalUsage.wal_bytes;
@@ -869,6 +891,8 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 	sift_maint_ring_open();
 	PG_TRY();
 	{
+		if (!AmAutoVacuumWorkerProcess() || full)
+			vac_hold = sift_maint_rel_vacuum_begin(RelationGetRelid(rel));
 		sift_f2_trace_begin(&tr, rel, SIFT_JOB_VACUUM, info->message_level == INFO);
 		sift_errctx_push(&ctx, RelationGetRelid(rel));
 		sift_horizon_vacuum_read_begin(rel);
@@ -917,11 +941,17 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 		vac_read = false;
 		if (here && within)
 			relocate_tail(rel, horizon, hot_cut, scopes_refreshed > 0);
-		if (here && !sift_vacuum_owes(info, owed_tail, NULL))
+		if (here)
 		{
-			sift_f2_trace_phase(&tr, "shrink");
-			shrink = sift_fsm_tail_shrink(rel, false);
+			vac_owed = sift_vacuum_owes(info, owed_tail, NULL);
+			if (!vac_owed)
+			{
+				sift_f2_trace_phase(&tr, "shrink");
+				shrink = sift_fsm_tail_shrink(rel, false);
+			}
 		}
+		if (here && within)
+			clear_asked_rel(RelationGetRelid(rel));
 		pfree(mr.entries);
 		if (rel->rd_index->indisvalid && (pgWalUsage.wal_bytes != wal_base || stats->tuples_removed > 0))
 			sift_col_meta_note_ok(rel, SIFT_JOB_VACUUM, start, false);
@@ -937,6 +967,8 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 		sift_f2s_bridge_clear_rel(rel);
 		if (vac_read)
 			sift_horizon_vacuum_read_end(rel);
+		if (vac_hold && !vac_owed)
+			sift_maint_rel_vacuum_end(RelationGetRelid(rel));
 		sift_maint_ring = prev_ring;
 		MemoryContextDelete(cx);
 	}

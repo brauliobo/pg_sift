@@ -198,6 +198,124 @@ sift_maint_db_release(SiftMaintShmem *m, Oid db)
 	sift_shm_unlock(&m->lock);
 }
 
+StaticAssertDecl(sizeof(SiftMaintRelHold) == 24, "a rel hold is 24 bytes");
+
+bool
+sift_maint_rel_hold(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, Oid rel, int procno)
+{
+	int			pid = host->self_pid();
+	int			free_idx = -1;
+
+	sift_maint_begin(m);
+	for (int i = 0; i < SIFT_MAINT_REL_HOLDS; i++)
+	{
+		SiftMaintRelHold *h = &m->rel_holds[i];
+
+		if (h->count > 0 && h->db == db && h->rel == rel && h->pid == pid)
+		{
+			h->count++;
+			h->procno = procno;
+			sift_maint_end(m);
+			return true;
+		}
+		if (h->count == 0 && free_idx < 0)
+			free_idx = i;
+	}
+	if (free_idx >= 0)
+	{
+		m->rel_holds[free_idx] = (SiftMaintRelHold) {.db = db,.rel = rel,.pid = pid,.procno = procno,.count = 1};
+		m->rel_holds_active++;
+	}
+	sift_maint_end(m);
+	return free_idx >= 0;
+}
+
+void
+sift_maint_rel_release(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, Oid rel)
+{
+	int			pid = host->self_pid();
+
+	sift_maint_begin(m);
+	for (int i = 0; i < SIFT_MAINT_REL_HOLDS; i++)
+	{
+		SiftMaintRelHold *h = &m->rel_holds[i];
+
+		if (h->count > 0 && h->db == db && h->rel == rel && h->pid == pid)
+		{
+			if (--h->count == 0)
+			{
+				memset(h, 0, sizeof(*h));
+				m->rel_holds_active--;
+			}
+			break;
+		}
+	}
+	sift_maint_end(m);
+}
+
+bool
+sift_maint_rel_held(const SiftMaintShmem *m, Oid db, Oid rel)
+{
+	if (m->rel_holds_active == 0)
+		return false;
+	for (int i = 0; i < SIFT_MAINT_REL_HOLDS; i++)
+	{
+		const SiftMaintRelHold *h = &m->rel_holds[i];
+
+		if (h->count > 0 && h->db == db && h->rel == rel)
+			return true;
+	}
+	return false;
+}
+
+bool
+sift_maint_rel_held_locked(SiftMaintShmem *m, Oid db, Oid rel)
+{
+	bool		held;
+
+	sift_shm_lock_shared(&m->lock);
+	held = sift_maint_rel_held(m, db, rel);
+	sift_shm_unlock(&m->lock);
+	return held;
+}
+
+bool
+sift_maint_rel_claimed(SiftMaintShmem *m, Oid db, Oid rel)
+{
+	bool		found = false;
+
+	sift_shm_lock_shared(&m->lock);
+	for (uint32 k = 0; k < m->nclaimed; k++)
+	{
+		const SiftMaintSlot *s = &m->slot[m->claimed[k]];
+
+		if (s->db == db && s->rel == rel)
+		{
+			found = true;
+			break;
+		}
+	}
+	sift_shm_unlock(&m->lock);
+	return found;
+}
+
+int
+sift_maint_rel_hold_wakes(const SiftMaintShmem *m, Oid db, Oid rel, int *procnos)
+{
+	int			n = 0;
+
+	if (m->rel_holds_active == 0)
+		return 0;
+	for (int i = 0; i < SIFT_MAINT_REL_HOLDS; i++)
+	{
+		const SiftMaintRelHold *h = &m->rel_holds[i];
+
+		if (h->count > 0 && h->procno >= 0 && (!OidIsValid(rel) || (h->db == db && h->rel == rel)))
+			procnos[n++] = h->procno;
+	}
+	return n;
+}
+
 int
 sift_maint_db_workers(SiftMaintShmem *m, Oid db)
 {

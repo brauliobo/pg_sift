@@ -514,6 +514,8 @@ sift_maint_complete(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMain
 {
 	TimestampTz now = host->now();
 	SiftMaintSlot *s = &m->slot[claim->slot];
+	int			wakes[SIFT_MAINT_REL_HOLDS];
+	int			nwake = 0;
 
 	sift_maint_begin(m);
 	if (!owns(s, claim, host->self_pid()))
@@ -521,6 +523,7 @@ sift_maint_complete(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMain
 		sift_maint_end(m);
 		return false;
 	}
+	nwake = sift_maint_rel_hold_wakes(m, s->db, s->rel, wakes);
 	sift_maint_unclaim(m, s);
 	m->stats.completed++;
 	switch (result)
@@ -555,23 +558,10 @@ sift_maint_complete(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMain
 	}
 	requeue_refused(m);
 	sift_maint_end(m);
+	if (host->wake != NULL)
+		for (int k = 0; k < nwake; k++)
+			host->wake(wakes[k]);
 	return true;
-}
-
-void
-sift_maint_progress(SiftMaintShmem *m, const SiftMaintClaim *claim, SiftMaintPhase phase, uint64 done, uint64 total, uint64 bytes)
-{
-	SiftMaintSlot *s = &m->slot[claim->slot];
-
-	sift_maint_begin(m);
-	if (s->state == SIFT_SLOT_CLAIMED && s->gen == claim->gen)
-	{
-		s->phase = phase;
-		s->done = done;
-		s->total = total;
-		s->bytes_written = bytes;
-	}
-	sift_maint_end(m);
 }
 
 /* A request of another database has waited SIFT_MAINT_STARVED_NAPS naps without a worker (waited: no wait at all, for a worker that has nothing to do): the worker that serves db leaves and the next one goes to that database */

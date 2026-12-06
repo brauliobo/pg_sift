@@ -552,6 +552,7 @@ pick_eligible(const PickCtx *ctx, int i)
 	const SiftMaintSlot *s = &ctx->m->slot[i];
 
 	if (!sift_maint_runnable(s, ctx->mode == PICK_STARVED ? InvalidOid : ctx->db, ctx->allow_cold, ctx->now) ||
+		sift_maint_rel_held(ctx->m, s->db, s->rel) ||
 		stepped(ctx->m, ctx->claims, ctx->mask, s))
 		return false;
 	if (s->tier > SIFT_TIER_P1 && sift_maint_defer_has(ctx->defer, s->db))
@@ -867,23 +868,42 @@ sift_maint_due_soon_idx(const SiftMaintShmem *m, Oid db, TimestampTz horizon)
 	if (m->nqueued == 0)
 		return false;
 	if (!OidIsValid(db))
-		return m->nready_max[0] + m->nready_max[1] > 0 || (m->ndelay > 0 && m->slot[m->delay_heap[0]].not_before <= horizon);
+	{
+		if (m->rel_holds_active == 0)
+			return m->nready_max[0] + m->nready_max[1] > 0 || (m->ndelay > 0 && m->slot[m->delay_heap[0]].not_before <= horizon);
+		for (uint32 at = 0; at < m->nqueued; at++)
+		{
+			const SiftMaintSlot *s = &m->slot[m->queued[at]];
+
+			if (sift_maint_runnable(s, db, true, horizon) && !sift_maint_rel_held(m, s->db, s->rel))
+				return true;
+		}
+		return false;
+	}
 	if (m->db_dir_overflow == 0)
 	{
 		int			d = sift_maint_db_dir_find(m, db);
 
 		if (d < 0)
 			return false;
-		if (m->db_dir[d].count == m->nqueued)
+		if (m->rel_holds_active == 0 && m->db_dir[d].count == m->nqueued)
 			return m->nready_max[0] + m->nready_max[1] > 0 || (m->ndelay > 0 && m->slot[m->delay_heap[0]].not_before <= horizon);
 		for (int i = m->db_dir[d].head; i >= 0; i = m->slot[i].db_next)
-			if (sift_maint_runnable(&m->slot[i], db, true, horizon))
+		{
+			const SiftMaintSlot *s = &m->slot[i];
+
+			if (sift_maint_runnable(s, db, true, horizon) && !sift_maint_rel_held(m, s->db, s->rel))
 				return true;
+		}
 		return false;
 	}
 	for (uint32 at = 0; at < m->nqueued; at++)
-		if (sift_maint_runnable(&m->slot[m->queued[at]], db, true, horizon))
+	{
+		const SiftMaintSlot *s = &m->slot[m->queued[at]];
+
+		if (sift_maint_runnable(s, db, true, horizon) && !sift_maint_rel_held(m, s->db, s->rel))
 			return true;
+	}
 	return false;
 }
 
@@ -912,14 +932,14 @@ sift_maint_needs_worker(const SiftMaintShmem *m, Oid db, bool allow_cold, Timest
 	if (d >= 0)
 	{
 		for (int i = m->db_dir[d].head; i >= 0 && runnable <= workers; i = m->slot[i].db_next)
-			runnable += sift_maint_runnable(&m->slot[i], db, allow_cold, now) && !stepped(m, claims, mask, &m->slot[i]);
+			runnable += sift_maint_runnable(&m->slot[i], db, allow_cold, now) && !sift_maint_rel_held(m, m->slot[i].db, m->slot[i].rel) && !stepped(m, claims, mask, &m->slot[i]);
 		return runnable > workers;
 	}
 	for (uint32 at = 0; at < m->nqueued && runnable <= workers; at++)
 	{
 		const SiftMaintSlot *s = &m->slot[m->queued[at]];
 
-		runnable += sift_maint_runnable(s, db, allow_cold, now) && !stepped(m, claims, mask, s);
+		runnable += sift_maint_runnable(s, db, allow_cold, now) && !sift_maint_rel_held(m, s->db, s->rel) && !stepped(m, claims, mask, s);
 	}
 	return runnable > workers;
 }

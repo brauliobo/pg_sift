@@ -74,6 +74,7 @@ typedef enum SiftPacerTier
 #define SIFT_MAINT_DB_DIR_HASH		(2 * SIFT_MAINT_DB_DIR_CAP)
 #define SIFT_MAINT_DB_DIR_WORDS		(SIFT_MAINT_DB_DIR_CAP / 64)
 #define SIFT_MAINT_DBSTATE_HASH		(2 * SIFT_MAINT_DBSTATE)
+#define SIFT_MAINT_REL_HOLDS		64
 #define SIFT_MAINT_NO_POS			UINT16_MAX
 #define SIFT_HEAP_IN_READY			0x01
 #define SIFT_HEAP_IN_DELAY			0x02
@@ -250,6 +251,17 @@ typedef struct SiftMaintDbState
 	bool		rescan_needed;
 } SiftMaintDbState;
 
+/* A relation whose background maintenance is paused while a foreground VACUUM compacts and shrinks it; dead pids are reaped by sift_maint_reap */
+typedef struct SiftMaintRelHold
+{
+	Oid			db;
+	Oid			rel;
+	int32		pid;
+	int32		procno;
+	uint32		count;
+	uint32		pad;
+} SiftMaintRelHold;
+
 /* A request the full queue refused: queued again when a slot frees */
 typedef struct SiftMaintRefused
 {
@@ -367,6 +379,9 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMaintShmem
 	int16		db_dir_hash[SIFT_MAINT_DB_DIR_HASH];
 	uint64		db_dir_free[SIFT_MAINT_DB_DIR_WORDS];
 	int16		dbstate_hash[SIFT_MAINT_DBSTATE_HASH];
+	SiftMaintRelHold rel_holds[SIFT_MAINT_REL_HOLDS];
+	uint32		rel_holds_active;
+	uint8		rel_holds_pad[PG_CACHE_LINE_SIZE - sizeof(uint32)];
 } SiftMaintShmem;
 
 typedef struct SiftMaintRow
@@ -488,6 +503,13 @@ extern int	sift_maint_db_workers(SiftMaintShmem *m, Oid db);
 extern void sift_maint_db_purge(SiftMaintShmem *m, Oid db);
 /* The same for the requests of a relation that is dropped */
 extern void sift_maint_rel_purge(SiftMaintShmem *m, Oid db, Oid rel);
+/* Pauses background claims for (db, rel) while a foreground VACUUM runs; procno is woken when an active claim completes */
+extern bool sift_maint_rel_hold(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, Oid rel, int procno);
+extern void sift_maint_rel_release(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, Oid rel);
+extern bool sift_maint_rel_held(const SiftMaintShmem *m, Oid db, Oid rel);
+extern bool sift_maint_rel_held_locked(SiftMaintShmem *m, Oid db, Oid rel);
+extern bool sift_maint_rel_claimed(SiftMaintShmem *m, Oid db, Oid rel);
+extern int	sift_maint_rel_hold_wakes(const SiftMaintShmem *m, Oid db, Oid rel, int *procnos);
 extern void sift_maint_db_mark_rescan(SiftMaintShmem *m, Oid db);
 extern void sift_maint_db_clear_rescan(SiftMaintShmem *m, Oid db);
 extern bool sift_maint_take_rescan(SiftMaintShmem *m, Oid db);
@@ -560,6 +582,8 @@ extern SiftMaintShmem *sift_maint_table(void);
 /* sift.async_maintenance, sift.max_maint_workers and sift.maintenance_naptime as the GUC hooks of worker.c give them */
 extern void sift_maint_configure(bool async_maintenance, int max_workers, int naptime_ms);
 extern SiftMaintEnq sift_maint_enqueue_here(const SiftMaintReq *req);
+extern bool sift_maint_rel_vacuum_begin(Oid relid);
+extern void sift_maint_rel_vacuum_end(Oid relid);
 
 /* Can a request made in this backend be served (the queue is on and a worker or a launcher is there)? */
 extern bool sift_maint_here_available(void);
