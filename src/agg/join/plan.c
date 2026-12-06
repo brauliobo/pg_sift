@@ -761,10 +761,7 @@ rel_index_key(PlannerInfo *root, RelOptInfo *rel, Node *e)
 	return key;
 }
 
-/*
- * a key column or expression of an index of a relation of the join: PostgreSQL may parameterize a scan of the fact table too, by a dimension on the outer side. A column an outer join
- * nulls is read above that join, never by a scan of its relation
- */
+/* key of an index of a joined relation (including fact); nulled outer-join Vars live above the join, never in a relation scan */
 static bool
 index_key(PlannerInfo *root, Node *e)
 {
@@ -786,10 +783,7 @@ any_index_key(PlannerInfo *root, List *args)
 	return key;
 }
 
-/*
- * a comparison of a key of an index of a joined relation, which PostgreSQL may test as an Index Cond of a parameterized scan of it, for each row of the other side: an operator or a row
- * comparison, or an arm of an AND or an OR (each arm of a BitmapOr is an index scan)
- */
+/* index-key comparison PostgreSQL may test as a parameterized Index Cond (operator, row comparison, or AND/OR arm for BitmapOr) */
 static bool
 index_comparison(PlannerInfo *root, Node *e)
 {
@@ -818,11 +812,7 @@ raising_unordered(PlannerInfo *root, List *conds)
 	return raises;
 }
 
-/*
- * PostgreSQL hashes or merges a join by an equality no key says for each row of the side it reads, and tests a comparison of an index key in the Index Cond of a parameterized scan for each row
- * of the other side, even with nothing on the other: one that may raise would raise for other rows than the pairs the scan tests, and refuses it. The conditions are the statement's, as the
- * pairs read them only once rewritten
- */
+/* refuse when a raising clause may run in hash/merge join or parameterized Index Cond on rows outside the pairs (checked on statement clauses before rewrite) */
 static bool
 resid_order_ok(AggPlan *p, const SiftAggJoinShape *sh)
 {
@@ -836,10 +826,7 @@ resid_order_ok(AggPlan *p, const SiftAggJoinShape *sh)
 	return agg_refused_at(p, AGG_REFUSE_JOIN, NULL);
 }
 
-/*
- * a row Top-N leaves out the granules that hold no better row, and computes the keys and conditions of the join only for the rows it reads: PostgreSQL computes them for every row, and
- * one that may raise refuses it
- */
+/* row Top-N prunes granules and skips join keys/conditions on skipped rows; refuse if any may raise */
 static bool
 rows_join_quiet(AggPlan *p, const SiftAggJoinShape *sh)
 {
